@@ -7,6 +7,9 @@ import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-
 import { NETWORK_FAILURE_MESSAGE } from '@/lib/api/transport/errors'
 import { resendAwayParts, resendFailureText, resendHasProblem, resendToastText, unnotifiedHeading, type StatementResendOutcome } from './statement-resend-outcome'
 import { useOptionalAccount } from '@/contexts/account-context'
+import { invalidateApiReads } from '@/lib/api/transport/read-cache'
+import { isUncertainFailure } from './uncertain-failure'
+import { readHeldPayoutExport } from './payout-export-memory'
 import { daysUntilClose } from './payment-dates'
 import { acceptLedger, createStatementClock, newStatementMemory, type LedgerRead, type ScopedStatementMemory, type FailedStatementRecord, type StatementNoticeState } from './statement-memory'
 import { FolderDotName } from '@/components/shared/folder-dot'
@@ -38,6 +41,8 @@ import {
   BulkStatementConfirmDialog,
   PayoutStepUpDialog,
   SettlementCloseDialog,
+  existingPayoutBatch,
+  payoutBatchText,
   type StatementConfirmSnapshot,
   type StatementIssueTarget,
 } from './payment-dialogs'
@@ -153,6 +158,7 @@ export default function PaymentTab() {
       : ''
     return matched || accountId || ''
   }, [accountId, optionalAccount?.accounts, shellAccountName])
+  /* 店の番号。店を替えて戻った時も、前の番号で待っていた返事を今の画面に入れない。 */
   const accountScope = useRef({ id: accountId, generation: 0 })
   if (accountScope.current.id !== accountId) {
     accountScope.current = { id: accountId, generation: accountScope.current.generation + 1 }
@@ -180,6 +186,8 @@ export default function PaymentTab() {
   const [batch, setBatch] = useState<PayoutResumeBatch | null>(null)
   const [preparedBatch, setPreparedBatch] = useState<PayoutResumeBatch | null>(null)
   const [operationError, setOperationError] = useState('')
+  /* 振込データの準備が済んだか分からない時の知らせ。失敗とは言わない。 */
+  const [payoutUnsure, setPayoutUnsure] = useState(false)
   const [busyAccounts, setBusyAccounts] = useState<Record<string, number>>({})
   const operationBusy = Boolean(accountId && (busyAccounts[accountId] ?? 0) > 0)
   const [payoutKey, setPayoutKey] = useState('')
@@ -190,6 +198,8 @@ export default function PaymentTab() {
   const statementConfirmRef = useRef<StatementConfirmSnapshot | null>(null)
   statementConfirmRef.current = statementConfirm
   const issuingScopesRef = useRef(new Set<string>())
+  /* 同じ締めの振込データがもうあって、作る・書き出すを断られた時の知らせ。 */
+  const [existingPayout, setExistingPayout] = useState<PayoutResumeBatch | null>(null)
   /* アカウント切替で遅れて戻った前アカウントの応答を捨てる。 */
   const loadSeq = useRef(0)
   const [statementClock] = useState(createStatementClock)
@@ -241,7 +251,9 @@ export default function PaymentTab() {
       setResumed(null)
       setBatch(null)
       setPreparedBatch(null)
+      setExistingPayout(null)
       setPayoutKey('')
+      setPayoutUnsure(false)
       setOperationError('')
     }
     try {
@@ -285,6 +297,7 @@ export default function PaymentTab() {
   }, [accountId, period, readonly, saveErrors, acceptScopeLedger, statementClock])
 
   useEffect(() => { void load() }, [load])
+
 
   const summaries = useMemo(() => new Map(items.map((item) => [item.affiliateId, item])), [items])
   const rows = useMemo(() => preview?.affiliates ?? [], [preview])
@@ -959,10 +972,13 @@ export default function PaymentTab() {
     }
   }
 
+  const csvExported = Boolean(preparedBatch && preparedBatch.state !== 'created')
+  /* 書き出しは済んだのに、返事が途切れるなどでファイルを受け取っていない。 */
+  const csvUnreceived = Boolean(csvExported && preparedBatch && readHeldPayoutExport(preparedBatch.id))
   const preparePayout = async () => {
     if (!closed || !accountId || operationBusy) return
     if (preparedBatch) {
-      if (preparedBatch.state !== 'created') return
+      if (csvExported && !csvUnreceived) return
       setBatch(preparedBatch)
       return
     }
@@ -970,20 +986,44 @@ export default function PaymentTab() {
     const key = payoutKey || crypto.randomUUID()
     setPayoutKey(key)
     beginAccountBusy(targetAccountId)
+    const generation = accountScope.current.generation
+    const stillHere = () => accountScope.current.generation === generation
     setOperationError('')
+    setPayoutUnsure(false)
+    setExistingPayout(null)
     try {
       const response = await api.affiliates.createPayoutBatch({ lineAccountId: targetAccountId, settlementId: closed.settlementId, expectedVersion: closed.version, bankFormat: 'zengin_csv' }, key)
       if (!response.success) throw new Error(response.error)
-      if (mountedRef.current && accountScope.current.id === targetAccountId) {
-        setBatch(response.data)
-        setPreparedBatch(response.data)
+      if (!stillHere()) {
+        notifyToast('切り替え前の店の振込データを作りました。その店に戻ると続けられます。', { tone: 'info' })
+        return
       }
+      setBatch(response.data)
+      setPreparedBatch(response.data)
     } catch (cause) {
-      if (mountedRef.current && accountScope.current.id === targetAccountId) {
-        const fieldFailure = saveErrors.capture(cause)
-        { if (!fieldFailure)
-        setOperationError(describeApiFailure(cause, '振込先の確認')) }
+      if (!stillHere()) return
+      const existing = existingPayoutBatch(cause, 'PAYOUT_BATCH_ALREADY_EXISTS')
+      if (existing) {
+        setPreparedBatch(existing)
+        setExistingPayout(existing)
+        return
       }
+      if (isUncertainFailure(cause)) {
+        /* 作れたかは読むだけで確かめる。できていれば、そのまま本人確認へ進む。 */
+        invalidateApiReads('/api/affiliate-settlements')
+        const current = await api.affiliates.settlementCurrent(targetAccountId, period).catch(() => null)
+        if (!stillHere()) return
+        const found = current?.success ? current.data?.batch ?? null : null
+        if (found) {
+          setPreparedBatch(found)
+          if (found.state === 'created') setBatch(found)
+          else setExistingPayout(found)
+        } else setPayoutUnsure(true)
+        return
+      }
+      const fieldFailure = saveErrors.capture(cause)
+      { if (!fieldFailure)
+      setOperationError(describeApiFailure(cause, '振込先の確認')) }
     } finally {
       endAccountBusy(targetAccountId)
     }
@@ -1091,7 +1131,7 @@ export default function PaymentTab() {
 
   const notices = (
     <>
-      <ToolbarNotices error={operationError || undefined}>
+      <ToolbarNotices error={operationError || undefined} warn={payoutUnsure ? '振込データを作れたか、確認できませんでした。もう一度押しても、二重には作りません。' : undefined}>
         {failedStatements.length > 0 ? (
           <div className={styles.fullRow}>
             <Notice
@@ -1162,18 +1202,32 @@ export default function PaymentTab() {
         {preview?.excludedZeroAmount && preview.excludedZeroAmount.count > 0 ? (
           <div className={styles.fullRow}><Notice tone="warn">{`報酬が0円の成果 ${formatNumber(preview.excludedZeroAmount.count)} 件は、支払えないため今回の締め対象から外れています。対象は「期間を締める」の確かめで見られます。`}</Notice></div>
         ) : null}
+        {existingPayout ? (
+          <div className={styles.fullRow}>
+            <Notice
+              tone="warn"
+              role="alert"
+              message={existingPayout.state === 'created'
+                ? `この締めの振込データはすでにあります（${payoutBatchText(existingPayout)}）。新しくは作っていません。`
+                : `この締めの振込データはすでにあり、書き出し済みです（${payoutBatchText(existingPayout)}）。二重の振込を防ぐため、もう1つは書き出せません。`}
+              action={existingPayout.state === 'created' && !readonly ? (
+                <Button type="button" onClick={() => { setBatch(existingPayout); setExistingPayout(null) }}>すでにある振込データを開く</Button>
+              ) : undefined}
+            />
+          </div>
+        ) : null}
         {closed ? (
           <div className={styles.fullRow}>
             <Notice tone="success">
               {resumed
                 ? allStatementsIssued
-                  ? `${formatDate(closed.closedAt)} に締めた記録を読み出しました。全員分の支払明細を発行済みです。${resumed.batch ? '振込用CSVの準備も作成済みです。' : '銀行用CSVの準備を続けられます。'}`
-                  : `${formatDate(closed.closedAt)} に締めた記録を読み出しました。${effectiveIssuedCount > 0 ? `明細は ${formatNumber(settlementMembers.length)} 人中 ${formatNumber(effectiveIssuedCount)} 人分が発行済みです。` : ''}${resumed.batch ? '振込用CSVの準備も作成済みです。' : '明細と銀行用CSVの準備を続けられます。'}`
+                  ? `${formatDate(closed.closedAt)} に締めた記録を読み出しました。全員分の支払明細を発行済みです。${csvExported ? '銀行用CSVは書き出し済みです。' : resumed.batch ? '振込用CSVの準備も作成済みです。' : '銀行用CSVの準備を続けられます。'}`
+                  : `${formatDate(closed.closedAt)} に締めた記録を読み出しました。${effectiveIssuedCount > 0 ? `明細は ${formatNumber(settlementMembers.length)} 人中 ${formatNumber(effectiveIssuedCount)} 人分が発行済みです。` : ''}${csvExported ? '銀行用CSVは書き出し済みです。' : resumed.batch ? '振込用CSVの準備も作成済みです。' : '明細と銀行用CSVの準備を続けられます。'}`
                 : allStatementsIssued
                   ? `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。全員分の支払明細を発行済みです。`
                   : effectiveIssuedCount > 0
                     ? `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。明細は ${formatNumber(settlementMembers.length)} 人中 ${formatNumber(effectiveIssuedCount)} 人分が発行済みです。`
-                    : `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。明細と銀行用CSVを準備できます。`}
+                    : `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。${csvExported ? '明細を準備できます。銀行用CSVは書き出し済みです。' : '明細と銀行用CSVを準備できます。'}`}
             </Notice>
           </div>
         ) : null}
@@ -1326,10 +1380,10 @@ export default function PaymentTab() {
       <Button
         type="button"
         onClick={() => { void preparePayout() }}
-        disabled={!closed || operationBusy || Boolean(preparedBatch && preparedBatch.state !== 'created')}
+        disabled={!closed || operationBusy || (csvExported && !csvUnreceived)}
         title={!closed ? '期間を締めると書き出せます' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
       >
-        <Landmark size={16} aria-hidden="true" /> {preparedBatch && preparedBatch.state !== 'created' ? '銀行用 CSV は出力済み' : preparedBatch ? '銀行用 CSV の出力を再開…' : '銀行用 CSV…'}
+        <Landmark size={16} aria-hidden="true" /> {csvUnreceived ? '銀行用 CSV を受け取る…' : csvExported ? '銀行用 CSV は出力済み' : preparedBatch ? '銀行用 CSV の出力を再開…' : '銀行用 CSV…'}
       </Button>
       <Button
         type="button"
@@ -1374,7 +1428,7 @@ export default function PaymentTab() {
               notifyToast('締めの記録を追記しました。')
             }}
           />
-          <PayoutStepUpDialog batch={batch} accountId={accountId} onClose={() => setBatch(null)} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
+          <PayoutStepUpDialog batch={batch} accountId={accountId} period={period} onFoundExported={setPreparedBatch} onClose={() => setBatch(null)} onAlreadyExported={(exported) => { setPreparedBatch(exported); setExistingPayout(exported) }} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
           <AffiliatePaymentConfirmDialog
             target={confirmTarget}
             accountId={accountId}
