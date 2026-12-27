@@ -18,9 +18,9 @@ afterEach(cleanup)
 
 /** 画面側の作りが変わって見分けられなくなった時に、むすぼんが出てしまう前に気づけるようにする。 */
 describe('本物の部品で、リッチメッセージの画面を見分ける', () => {
-  it.each(['page', 'dialog'] as const)('作る窓・ページ（%s）', (presentation) => {
+  it('作るページ', () => {
     expect(isRichMessageOpen()).toBe(false)
-    render(<TemplateRichEditor presentation={presentation} />)
+    render(<TemplateRichEditor />)
     expect(isRichMessageOpen()).toBe(true)
   })
 
