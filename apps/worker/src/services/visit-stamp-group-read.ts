@@ -45,7 +45,7 @@ export async function stampCardViewAt(db: D1Database, card: VisitStampCard, acco
 /** 店の一覧に出す共通カード。その人が見られる店の番号と、その店で使える特典だけにする。 */
 export function groupCardWithin(card: VisitStampCard, visibleIds: string[]): VisitStampCard {
   const within = (ids: string[]) => ids.filter(id => visibleIds.includes(id));
-  return { ...card, accountIds: within(card.accountIds), settings: { ...card.settings, rewards: card.settings.rewards
+  return { ...card, shared: true, accountIds: within(card.accountIds), settings: { ...card.settings, rewards: card.settings.rewards
     .filter(reward => !reward.accountIds || within(reward.accountIds).length).map(reward => reward.accountIds ? { ...reward, accountIds: within(reward.accountIds) } : reward) } };
 }
 
