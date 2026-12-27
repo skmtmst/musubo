@@ -1,8 +1,12 @@
 'use client'
+import { Component, Fragment, useEffect, useState, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
+import { createClientLogger } from '@line-crm/shared'
 import Sidebar from './layout/sidebar'
-import StoreDeviceShell from './layout/store-device-shell'
 import SettingsInnerNav, { isSettingsAreaPath } from './layout/settings-inner-nav'
+import deferredComponent from './shared/deferred-component'
+import ListState from './shared/list-state'
+import TargetMissing from './shared/target-missing'
 import AuthGuard, { useOnboardingAccess } from './auth-guard'
 import HqAccessGate from './hq-access-gate'
 import { AccountProvider } from '@/contexts/account-context'
@@ -13,7 +17,6 @@ import FeatureDisabledGate from './feature-disabled-gate'
 import AppTopBar from './shell/app-top-bar'
 import NewVersionNotice, { NewVersionProvider } from './shell/new-version-notice'
 import { PageChromeProvider, usePageChrome } from './shell/page-chrome'
-import { StoreDeviceChromeProvider } from './shell/store-device-chrome'
 import { useIsStoreDevice } from '@/lib/store-device-identity'
 import styles from './app-shell.module.css'
 import { isPublicAuthPath } from '@/lib/auth-email'
@@ -31,7 +34,6 @@ import TopBar from './shared/top-bar'
 import NoteBar from './shared/note-bar'
 import PlatformNotices from './hq/platform-notices'
 import { logoutAndGoToLogin } from '@/lib/logout'
-import { useEffect, useState } from 'react'
 import ViewPermissionGate from './view-permission-gate'
 import { PagePendingLayout } from './templates/page-pending'
 import { routePendingForPath } from '@/lib/route-pending'
@@ -40,6 +42,90 @@ import { GuideHost } from '@/v8/onboarding/public/guide-overlay/index'
 import { MusubotHost } from '@/v8/musubot'
 import { useAuthSessionRefreshing } from './auth-refresh-context'
 import PagePending from './templates/page-pending'
+
+const clientLogger = createClientLogger('admin')
+
+/** 店舗共用端末の外枠が読み終わるまで、通常の管理画面も予約本文もマウントしない。 */
+function StoreDeviceShellPending() {
+  return (
+    <main
+      id="main-content"
+      tabIndex={-1}
+      aria-label="画面を読み込んでいます"
+      aria-busy="true"
+      data-store-device-pending=""
+      className={styles.storeDeviceMain}
+    >
+      <div className={styles.storeDeviceStage}>
+        <ListState kind="loading" />
+      </div>
+    </main>
+  )
+}
+
+const LazyStoreDeviceShell = deferredComponent<{ children: ReactNode }>(
+  () =>
+    Promise.all([
+      import('./shell/store-device-chrome'),
+      import('./layout/store-device-shell'),
+    ]).then(([{ StoreDeviceChromeProvider }, { default: StoreDeviceShell }]) => {
+      return function StoreDeviceShellHost({ children }: { children: ReactNode }) {
+        return (
+          <StoreDeviceChromeProvider>
+            <StoreDeviceShell>{children}</StoreDeviceShell>
+          </StoreDeviceChromeProvider>
+        )
+      }
+    }),
+  { loading: StoreDeviceShellPending },
+)
+
+interface StoreDeviceShellBoundaryState {
+  failed: boolean
+  attempt: number
+}
+
+/** 外枠の遅延読み込みが失敗しても白い画面や通常画面へ落とさず、再読み込みの口を出す。 */
+class StoreDeviceShellBoundary extends Component<{ children: ReactNode }, StoreDeviceShellBoundaryState> {
+  state: StoreDeviceShellBoundaryState = { failed: false, attempt: 0 }
+
+  static getDerivedStateFromError(): Partial<StoreDeviceShellBoundaryState> {
+    return { failed: true }
+  }
+
+  componentDidCatch() {
+    clientLogger.error('store_device_shell_load_failed')
+  }
+
+  private retry = () => {
+    this.setState((state) => ({ failed: false, attempt: state.attempt + 1 }))
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <main
+          id="main-content"
+          tabIndex={-1}
+          aria-label="画面を読み込めませんでした"
+          data-store-device-load-error=""
+          className={styles.storeDeviceMain}
+        >
+          <SessionLostNotice />
+          <div className={styles.storeDeviceStage}>
+            <TargetMissing
+              kind="error"
+              title="画面を読み込めませんでした"
+              description="通信状況を確認して、もう一度読み込んでください。"
+              onRetry={this.retry}
+            />
+          </div>
+        </main>
+      )
+    }
+    return <Fragment key={this.state.attempt}>{this.props.children}</Fragment>
+  }
+}
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
@@ -117,11 +203,12 @@ function AuthenticatedAppShell({ children, pathname }: { children: React.ReactNo
   return (
       <AccountProvider>
         <PageChromeProvider>
-          <StoreDeviceChromeProvider>
           {storeDevice && !onboarding ? (
-            <StoreDeviceShell>
-              {refreshing ? <PagePending stage="auth" /> : children}
-            </StoreDeviceShell>
+            <StoreDeviceShellBoundary>
+              <LazyStoreDeviceShell>
+                {refreshing ? <PagePending stage="auth" /> : children}
+              </LazyStoreDeviceShell>
+            </StoreDeviceShellBoundary>
           ) : (
             /*
               はじめの設定ガイドの重ね表示。全画面で1つ。画面側は置かない。
@@ -159,7 +246,6 @@ function AuthenticatedAppShell({ children, pathname }: { children: React.ReactNo
             {!onboarding ? <MusubotHost surface="desktop" /> : null}
             </GuideHost>
           )}
-          </StoreDeviceChromeProvider>
         </PageChromeProvider>
       </AccountProvider>
   )
