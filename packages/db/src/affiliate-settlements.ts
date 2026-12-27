@@ -459,126 +459,114 @@ export async function ensureConversionRewardSnapshot(
   };
 }
 
-export interface AffiliateRewardReversal {
-  /** 取り消された確定(credit)のentry。 */
-  creditEntryId: string;
-  /** 相殺のために起こしたdebit entry。 */
-  reversalEntryId: string;
-  amountMinor: number;
+/** 1つの成果の、承認の判断と、確定(credit)・取り消し(debit)の台帳。 */
+export interface RewardLedgerState {
+  approval: 'pending' | 'approved' | 'rejected';
+  creditStatus: string | null;
+  debitAmount: number | null;
 }
 
 /**
- * 確定済みの成果が後から取り消されたときの反対仕訳。
- *
- * 締めが終わった金額は「その時点で約束した額」なので、確定を消して
- * なかったことにはしない(締めの合計が後から変わると説明できなくなる)。
- * 代わりに同額のdebitを起こし、元のcreditを reversed にする。支払い画面の
- * 確定済みはcredit - debitで相殺され、締めの記録はそのまま残る。
- *
- * 書込みは fence 付き: 成果が本当に rejected のときだけ起票する。debitは
- * 成果ごとに1件(UNIQUE)なので、二重押し・再送では既存の反対仕訳へ回収する。
+ * 判断と台帳の食い違い。却下なのに確定が有効か、承認なのに取り消し済みのまま。
+ * 差し引きの額が変わるので、1件でも残る店は締めない。
+ * 成果に紹介者が付いているかは見ない。台帳の行が、払った相手を自分で持っている。
  */
-export async function reverseSettledRewardOnRejection(
+const UNSYNCED_REWARD = `credit.entry_type = 'credit' AND (
+          (ce.approval_status = 'rejected' AND credit.status <> 'reversed')
+          OR (ce.approval_status = 'approved' AND credit.status = 'reversed' AND EXISTS (
+            SELECT 1 FROM affiliate_reward_entries d
+             WHERE d.conversion_event_id = ce.id AND d.entry_type = 'debit')))`;
+
+/** 店の中の、判断と台帳が食い違う成果。`?` は組織と店。 */
+export const UNSYNCED_REWARDS_SQL = `FROM affiliate_reward_entries credit
+        JOIN conversion_events ce ON ce.id = credit.conversion_event_id
+       WHERE credit.organization_id = ? AND credit.line_account_id = ? AND ${UNSYNCED_REWARD}`;
+
+/**
+ * 台帳を、今の判断に合わせる文。判断を変える文と同じまとまりで送る。
+ *
+ * 締めた額は「その時点で約束した額」なので、確定は消さない。却下では同額の debit を起こして
+ * 確定を reversed にし、再承認では確定を settled へ戻す。締めの明細はどちらでも残る。
+ * debit は成果ごとに1件。却下→再承認→却下では、前の行を生かして足さない。
+ *
+ * どの文も、書く瞬間の判断が status と同じ時だけ書く。確定が無い成果では何も書かない。
+ */
+export function rewardLedgerStatements(
   db: D1Database,
   eventId: string,
-  now = new Date().toISOString(),
-): Promise<AffiliateRewardReversal | null> {
-  const credit = await db.prepare(
-    `SELECT re.id AS id
-       FROM affiliate_reward_entries re
-       JOIN conversion_events ce ON ce.id = re.conversion_event_id
-      WHERE re.conversion_event_id = ?
-        AND re.entry_type = 'credit'
-        AND re.status <> 'reversed'
-        AND COALESCE(ce.approval_status, 'pending') = 'rejected'`,
-  ).bind(eventId).first<{ id: string }>();
-  if (!credit) return null;
-
-  try {
-    await db.batch([
-      db.prepare(
-        `INSERT INTO affiliate_reward_entries
-           (id, organization_id, line_account_id, affiliate_id, conversion_event_id,
-            offer_id, reward_calculation_id, entry_type, amount_minor, currency, status,
-            approved_at, payable_at, idempotency_key, created_at)
-         SELECT ?, re.organization_id, re.line_account_id, re.affiliate_id, re.conversion_event_id,
-                re.offer_id, re.reward_calculation_id, 'debit', re.amount_minor, re.currency,
-                'reversed', re.approved_at, NULL, ?, ?
-           FROM affiliate_reward_entries re
-           JOIN conversion_events ce ON ce.id = re.conversion_event_id
-          WHERE re.id = ?
-            AND re.entry_type = 'credit'
-            AND re.status <> 'reversed'
-            AND COALESCE(ce.approval_status, 'pending') = 'rejected'`,
-      ).bind(crypto.randomUUID(), `reversal:${credit.id}`, now, credit.id),
-      db.prepare(
-        `UPDATE affiliate_reward_entries
-            SET status = 'reversed'
-          WHERE id = ?
-            AND status <> 'reversed'
-            AND EXISTS (
-              SELECT 1 FROM affiliate_reward_entries d
-               WHERE d.conversion_event_id = affiliate_reward_entries.conversion_event_id
-                 AND d.entry_type = 'debit'
-            )`,
-      ).bind(credit.id),
-    ]);
-  } catch (error) {
-    // 並行する取消が先に反対仕訳を書いた場合は、その結果へ回収する(冪等)。
-    if (!/UNIQUE|constraint|busy|locked/i.test(error instanceof Error ? error.message : String(error))) throw error;
+  status: 'approved' | 'rejected',
+  now: string,
+): D1PreparedStatement[] {
+  const decided = `EXISTS (SELECT 1 FROM conversion_events ce
+             WHERE ce.id = credit.conversion_event_id AND ce.affiliate_id IS NOT NULL AND ce.approval_status = '${status}')`;
+  const debitExists = `EXISTS (SELECT 1 FROM affiliate_reward_entries d
+             WHERE d.conversion_event_id = credit.conversion_event_id AND d.entry_type = 'debit')`;
+  if (status === 'approved') {
+    return [db.prepare(
+      `UPDATE affiliate_reward_entries AS credit SET status = 'settled'
+        WHERE credit.conversion_event_id = ? AND credit.entry_type = 'credit' AND credit.status = 'reversed'
+          AND ${decided}`,
+    ).bind(eventId)];
   }
+  return [
+    db.prepare(
+      `INSERT INTO affiliate_reward_entries
+         (id, organization_id, line_account_id, affiliate_id, conversion_event_id,
+          offer_id, reward_calculation_id, entry_type, amount_minor, currency, status,
+          approved_at, payable_at, idempotency_key, created_at)
+       SELECT ?, credit.organization_id, credit.line_account_id, credit.affiliate_id, credit.conversion_event_id,
+              credit.offer_id, credit.reward_calculation_id, 'debit', credit.amount_minor, credit.currency,
+              'reversed', credit.approved_at, NULL, 'reversal:' || credit.id, ?
+         FROM affiliate_reward_entries credit
+        WHERE credit.conversion_event_id = ? AND credit.entry_type = 'credit' AND credit.status <> 'reversed'
+          AND NOT ${debitExists} AND ${decided}`,
+    ).bind(crypto.randomUUID(), now, eventId),
+    db.prepare(
+      `UPDATE affiliate_reward_entries AS credit SET status = 'reversed'
+        WHERE credit.conversion_event_id = ? AND credit.entry_type = 'credit' AND credit.status <> 'reversed'
+          AND ${debitExists} AND ${decided}`,
+    ).bind(eventId),
+  ];
+}
 
-  const reversal = await db.prepare(
-    `SELECT id, amount_minor FROM affiliate_reward_entries
-      WHERE conversion_event_id = ? AND entry_type = 'debit'`,
-  ).bind(eventId).first<{ id: string; amount_minor: number }>();
-  if (!reversal) return null;
+/**
+ * 書いた後の判断と台帳の組を読む。判断が status のままなのに台帳が合っていなければ例外にする。
+ * ほかの人が判断を変えていた時は、その判断を返す。
+ */
+export async function readDecidedReward(
+  db: D1Database,
+  eventId: string,
+  status: 'approved' | 'rejected',
+): Promise<RewardLedgerState> {
+  const row = await db.prepare(
+    `SELECT COALESCE(ce.approval_status, 'pending') AS approval,
+            credit.status AS credit_status, debit.amount_minor AS debit_amount
+       FROM conversion_events ce
+       LEFT JOIN affiliate_reward_entries credit
+         ON credit.conversion_event_id = ce.id AND credit.entry_type = 'credit'
+       LEFT JOIN affiliate_reward_entries debit
+         ON debit.conversion_event_id = ce.id AND debit.entry_type = 'debit'
+      WHERE ce.id = ?`,
+  ).bind(eventId).first<{ approval: RewardLedgerState['approval']; credit_status: string | null; debit_amount: number | null }>();
+  if (!row) throw new Error('conversion event disappeared');
+  const synced = row.credit_status === null || row.approval !== status
+    || (status === 'rejected') === (row.credit_status === 'reversed');
+  if (!synced) throw new Error('affiliate reward ledger does not match the decision');
   return {
-    creditEntryId: credit.id,
-    reversalEntryId: reversal.id,
-    amountMinor: Number(reversal.amount_minor),
+    approval: row.approval, creditStatus: row.credit_status,
+    debitAmount: row.debit_amount === null ? null : Number(row.debit_amount),
   };
 }
 
-/**
- * 締め済みの成果を却下→再承認したときの復活。
- *
- * 締めは成果ごとに確定(credit)を1件しか持てない（UNIQUE のため再承認で
- * 新しい確定は作れない）。そのため再承認では、却下で reversed にした確定を
- * settled へ戻し、締めの記録（settlement-1 の明細）をそのまま生かす。
- * 却下で起こした相殺(debit)は行として残すが、有効な確定が戻った分は
- * 未適用の取り立てから外す（affiliate-payouts 側の判定で見る）。
- *
- * 書込みは fence 付き：いま承認中で、取り消し済みの確定と相殺の組がある
- * ときだけ戻す。再送では確定が有効のため 0 行で終わる（調整は1回）。
- */
-export async function restoreSettledRewardOnReapproval(
+/** 判断は変えず、残っている台帳の反映だけを済ませる。 */
+export async function syncRewardLedger(
   db: D1Database,
   eventId: string,
-): Promise<string | null> {
-  const result = await db.prepare(
-    `UPDATE affiliate_reward_entries
-        SET status = 'settled'
-      WHERE conversion_event_id = ?
-        AND entry_type = 'credit'
-        AND status = 'reversed'
-        AND EXISTS (
-          SELECT 1 FROM affiliate_reward_entries d
-           WHERE d.conversion_event_id = affiliate_reward_entries.conversion_event_id
-             AND d.entry_type = 'debit'
-        )
-        AND EXISTS (
-          SELECT 1 FROM conversion_events ce
-           WHERE ce.id = affiliate_reward_entries.conversion_event_id
-             AND COALESCE(ce.approval_status, 'pending') = 'approved'
-        )`,
-  ).bind(eventId).run();
-  if ((result.meta?.changes ?? 0) === 0) return null;
-  const restored = await db.prepare(
-    `SELECT id FROM affiliate_reward_entries
-      WHERE conversion_event_id = ? AND entry_type = 'credit' AND status = 'settled'`,
-  ).bind(eventId).first<{ id: string }>();
-  return restored?.id ?? null;
+  status: 'approved' | 'rejected',
+  now = new Date().toISOString(),
+): Promise<RewardLedgerState> {
+  await db.batch(rewardLedgerStatements(db, eventId, status, now));
+  return readDecidedReward(db, eventId, status);
 }
 
 interface SettlementPreviewInternal extends AffiliateSettlementPreview {

@@ -11,6 +11,7 @@ import {
   getAffiliateLinkStats,
 } from '../src/affiliate-report.js';
 import { getAffiliateReport } from '../src/affiliates.js';
+import { asD1 } from './d1-test-helper.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = join(__dirname, '..');
@@ -67,40 +68,6 @@ function setupDb(): Database.Database {
   }
   migratedSnapshot = db.serialize();
   return db;
-}
-
-function asD1(sqlite: Database.Database): D1Database {
-  return {
-    prepare(query: string) {
-      return {
-        bind(...params: unknown[]) {
-          const stmt = sqlite.prepare(query);
-          return {
-            async run() {
-              stmt.run(...params);
-              return { results: [], success: true, meta: {} };
-            },
-            async first<T>() {
-              return (stmt.get(...params) as T) ?? null;
-            },
-            async all<T>() {
-              return { results: stmt.all(...params) as T[], success: true, meta: {} };
-            },
-          };
-        },
-        async run() {
-          sqlite.prepare(query).run();
-          return { results: [], success: true, meta: {} };
-        },
-        async first<T>() {
-          return (sqlite.prepare(query).get() as T) ?? null;
-        },
-        async all<T>() {
-          return { results: sqlite.prepare(query).all() as T[], success: true, meta: {} };
-        },
-      };
-    },
-  } as unknown as D1Database;
 }
 
 // ── Fixture helpers ──────────────────────────────────────────────────────────
@@ -736,31 +703,7 @@ describe('report confirmedReward — 承認時の版を確定額に使う', () =
 
   beforeEach(() => {
     sqlite = setupDb();
-    // このファイル共有のasD1はmeta.changesを返さないため、承認の成否が
-    // 判定できない。ここだけ変更件数を返す包みを使う。
-    db = {
-      prepare(query: string) {
-        const all = async <T>() => ({ results: sqlite.prepare(query).all() as T[], success: true, meta: {} });
-        return {
-          all,
-          bind(...params: unknown[]) {
-            const stmt = sqlite.prepare(query);
-            return {
-              async run() {
-                const info = stmt.run(...params);
-                return { results: [], success: true, meta: { changes: info.changes } };
-              },
-              async first<T>() {
-                return (stmt.get(...params) as T) ?? null;
-              },
-              async all<T>() {
-                return { results: stmt.all(...params) as T[], success: true, meta: {} };
-              },
-            };
-          },
-        };
-      },
-    } as unknown as D1Database;
+    db = asD1(sqlite);
     sqlite.exec(`
       INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, tenant_id)
       VALUES ('account-1', 'ch-1', '本店', 'token', 'secret', '${TENANT_ID}');

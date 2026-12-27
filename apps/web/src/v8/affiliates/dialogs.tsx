@@ -212,6 +212,8 @@ async function readPendingDeduction(affiliateId: string, accountId: string): Pro
     const response = await api.affiliates.settlementPreview(accountId, currentSettlementPeriod())
     if (!response.success) return 'unknown'
     const row = response.data.affiliates.find((item) => item.affiliateId === affiliateId)
+    /* 反映が終わっていない成果があると、見込みの差し引きは当てにならない。 */
+    if ((response.data.unsyncedRewards?.count ?? 0) > 0) return 'unknown'
     const carried = response.data.carriedDeduction?.amount
     if (row && row.deduction < row.grossAmount) return { amount: row.deduction, maybeMore: false }
     if (carried === undefined) return 'unknown'

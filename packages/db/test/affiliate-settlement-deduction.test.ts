@@ -10,7 +10,7 @@ import {
   previewAffiliateAccountSettlement,
   saveAffiliateBankProfile,
 } from '../src/affiliate-payouts.js';
-import { reverseSettledRewardOnRejection } from '../src/affiliate-settlements.js';
+import { syncRewardLedger } from '../src/affiliate-settlements.js';
 import { ensureConversionRewardSnapshot } from '../src/affiliate-settlements.js';
 import { asD1 } from './d1-test-helper.js';
 
@@ -89,8 +89,8 @@ async function closeAugust(key: string, fingerprint: string) {
 
 async function rejectAndReverse(eventId: string) {
   sqlite.prepare(`UPDATE conversion_events SET approval_status = 'rejected' WHERE id = ?`).run(eventId);
-  const reversal = await reverseSettledRewardOnRejection(db, eventId, '2026-09-21T10:00:00.000Z');
-  expect(reversal?.amountMinor).toBe(300);
+  const reversal = await syncRewardLedger(db, eventId, 'rejected', '2026-09-21T10:00:00.000Z');
+  expect(reversal).toEqual({ approval: 'rejected', creditStatus: 'reversed', debitAmount: 300 });
   return reversal;
 }
 
