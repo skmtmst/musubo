@@ -1180,7 +1180,7 @@ export type {
 } from './billing-invoices';
 export {
   bumpAuthThrottle, clearAuthThrottle, consumeAuthEmailToken, consumeOtherSignupTokens, countAuthEmailTokensSince, createAuthEmailToken, createTrialTenant,
-  deleteExpiredAuthEmailTokens, getActiveStaffByEmail, getAuthEmailToken, getStaffWithPasswordByEmail, hasStaffWithEmail, hasTenantWithDeviceMarker,
+  deleteExpiredAuthEmailTokens, getActiveStaffByEmail, getAuthEmailToken, getStaffWithPasswordByEmail, hasStaffWithEmail, promoteAgencyStaffToOwner, hasTenantWithDeviceMarker,
   readAuthThrottle,
 } from './auth-email';
 export {
@@ -1189,10 +1189,11 @@ export {
   markRegistrationApplicationContacted, markRegistrationApplicationInviteSent,
 } from './registration-applications.js';
 export {
-  AGENCY_STAFF_BUNDLE, acceptAgencyInvite, addAgencyRewardTerm, agencyOverviews, assignTenantAgency, cancelAgencyPayout, createAgency,
+  acceptAgencyInvite, addAgencyRewardTerm, agencyOverviews, assignTenantAgency, cancelAgencyPayout, createAgency,
   getAgency, getAgencyByEmail, getAgencyByInvite, getAgencyByLinkCode, getAgencyByStaffId, getTenantAgency,
   listAgencies, listAgencyRewardTerms, recordAgencyPayout, renewAgencyLink, setAgencyInvite, setAgencyStatus,
   syncAgencyRewards, updateAgencyInfo,
+  recordHeadquartersCharge,
 } from './agencies.js';
 export type { AgencyOverview, AgencyWithState, RewardBase, RewardMonth, RewardTerm } from './agencies.js';
 export { jstMonthOf, latestEffective } from './agency-reward-rules.js';

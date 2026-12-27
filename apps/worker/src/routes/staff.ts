@@ -14,8 +14,9 @@ import {
   getStaffMembers, getStaffById, getStaffByInviteTokenHash, getStaffByEmailChangeTokenHash,
   createStaffMemberWithScopes, updateStaffMember, deleteStaffMemberWithScopes, countLoginAudit, getLastLoginByStaff,
   getStaffAccountScopeIds, getStaffAccountScopeMap, replaceStaffAccountScopes, revokeStaffAuthentication,
-  reserveTwoFactorSetupAttempt, clearTwoFactorSetupAttempts,
+  reserveTwoFactorSetupAttempt, clearTwoFactorSetupAttempts, 
 } from '@line-crm/db';
+import { AGENCY_STAFF_BUNDLE } from '@line-crm/shared';
 import { consumeStepUpToken, sensitiveStepUpSatisfied } from '../lib/step-up.js';
 import type { StaffMember } from '@line-crm/db';
 import { requireRole } from '../middleware/role-guard.js';
@@ -591,7 +592,8 @@ staff.post('/api/staff', requireRole('owner', 'admin'), inputJsonBoundary({"name
     const duplicateInvite = (await getStaffMembers(c.env.DB, currentTenantId(c)))
       .find((item) => item.email?.toLowerCase() === email);
     if (duplicateInvite) {
-      if (!await canAccessStaffMember(c.env.DB, current, duplicateInvite)) {
+      // 招待中の代理店の人は、ここでは作り直さない（代理店の画面に入れなくなる）。
+      if (duplicateInvite.role_bundle === AGENCY_STAFF_BUNDLE || !await canAccessStaffMember(c.env.DB, current, duplicateInvite)) {
         return c.json({ success: false, error: 'このメールアドレスは登録済みです' }, 409);
       }
       if (duplicateInvite.invite_status === 'pending_email' || duplicateInvite.invite_status === 'pending_line' || duplicateInvite.invite_status === 'expired') {

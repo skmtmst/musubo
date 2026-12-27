@@ -1,11 +1,8 @@
 import { jstNow } from './utils.js';
 import {
-  addMonths, buildRewardMonths, jstMonthOf, latestEffective, monthEnd, openRewardMonth, paymentReward, refundedShare, rewardTermFor,
-  type RewardBase, type RewardEntry, type RewardMonth, type RewardPayout, type RewardTerm, type RewardTermRow,
+  addMonths, buildRewardMonths, jstMonthOf, latestEffective, lineAdditionPrepaid, monthEnd, openRewardMonth, paymentReward, refundedShare, rewardTermFor,
+  type PrepaidPart, type RewardBase, type RewardEntry, type RewardMonth, type RewardPayout, type RewardTerm, type RewardTermRow,
 } from './agency-reward-rules.js';
-
-/** 代理店としてだけ招待した人の印。この印の人は、店・統括・運営のAPIを使えない。 */
-export const AGENCY_STAFF_BUNDLE = 'agency';
 
 export interface Agency {
   id: string; name: string; contact_name: string; email: string; status: 'active' | 'stopped'; link_code: string;
@@ -143,7 +140,8 @@ export async function assignTenantAgency(db: D1Database, input: {
 
 type InvoiceRow = {
   id: string; tenant_id: string; company_name: string; amount_paid: number; amount_refunded: number;
-  interval: 'month' | 'year' | null; paid_at: string; is_option: number; first_paid_at: string;
+  interval: 'month' | 'year' | null; paid_at: string; first_paid_at: string;
+  is_options_contract: number; headquarters_yen: number | null; addition_kind: 'line' | 'linked_slot' | null; addition_price: string | null;
   entry_agency_id: string | null; entry_gross: number | null; entry_base: number | null; entry_reward: number | null;
   entry_rate: number | null; entry_company: string | null; entry_paid_month: string | null;
   refunded_done: number; refunded_base: number; refunded_reward: number;
@@ -151,9 +149,10 @@ type InvoiceRow = {
 
 const INVOICES_WITHOUT_ENTRY = `
   SELECT bi.id, bi.tenant_id, t.name AS company_name, bi.amount_paid, bi.amount_refunded, bi.interval, bi.paid_at,
-    CASE WHEN tb.options_subscription_id IS NOT NULL AND bi.subscription_id = tb.options_subscription_id THEN 1
-      WHEN EXISTS (SELECT 1 FROM musubo_pending_additions pa WHERE pa.stripe_invoice_id = bi.id AND pa.kind <> 'line') THEN 1
-      ELSE 0 END AS is_option,
+    CASE WHEN tb.options_subscription_id IS NOT NULL AND bi.subscription_id = tb.options_subscription_id THEN 1 ELSE 0 END AS is_options_contract,
+    (SELECT h.headquarters_yen FROM musubo_headquarters_charges h WHERE h.tenant_id = bi.tenant_id AND julianday(h.created_at) <= julianday(bi.created_at)
+      ORDER BY julianday(h.created_at) DESC, h.rowid DESC LIMIT 1) AS headquarters_yen,
+    pa.kind AS addition_kind, pa.price_snapshot_json AS addition_price,
     (SELECT f.paid_at FROM billing_invoices f WHERE f.tenant_id = bi.tenant_id AND f.paid_at IS NOT NULL AND f.amount_paid > 0
       ORDER BY julianday(f.paid_at) ASC LIMIT 1) AS first_paid_at,
     pe.agency_id AS entry_agency_id, pe.gross_yen AS entry_gross, pe.base_yen AS entry_base, pe.reward_yen AS entry_reward,
@@ -164,6 +163,7 @@ const INVOICES_WITHOUT_ENTRY = `
   FROM billing_invoices bi
   JOIN tenants t ON t.id = bi.tenant_id
   LEFT JOIN musubo_tenant_billing tb ON tb.tenant_id = bi.tenant_id
+  LEFT JOIN musubo_pending_additions pa ON pa.id = (SELECT p.id FROM musubo_pending_additions p WHERE p.tenant_id = bi.tenant_id AND p.stripe_invoice_id = bi.id LIMIT 1)
   LEFT JOIN agency_reward_entries pe ON pe.invoice_id = bi.id AND pe.kind = 'payment'
   WHERE bi.currency = 'jpy' AND bi.paid_at IS NOT NULL AND bi.amount_paid > 0
     AND (EXISTS (SELECT 1 FROM registration_applications ra WHERE ra.tenant_id = bi.tenant_id AND ra.agency_id IS NOT NULL)
@@ -172,8 +172,30 @@ const INVOICES_WITHOUT_ENTRY = `
       WHERE r.invoice_id = bi.id AND r.kind = 'refund'))
   ORDER BY julianday(bi.paid_at) ASC, bi.id ASC`;
 
+/** 請求のうち、基本料金（LINE と統括の料金）の額。追加料金の契約と連携の追加は、統括の分だけ。 */
+function basicYen(invoice: InvoiceRow): number {
+  if (invoice.addition_kind === 'linked_slot') return 0;
+  return invoice.is_options_contract ? invoice.headquarters_yen ?? 0 : invoice.amount_paid;
+}
+function prepaidPart(invoice: InvoiceRow, paidMonth: string): PrepaidPart | null {
+  if (invoice.interval === 'year') return { yen: invoice.amount_paid, months: 12 };
+  return invoice.addition_kind === 'line' && invoice.addition_price ? lineAdditionPrepaid(invoice.addition_price, invoice.amount_paid, paidMonth) : null;
+}
+
+/**
+ * 毎月の追加料金のうち、統括の料金を残す。額が変わった時だけ1行増える。
+ * 報酬の計算のためだけの記録なので、書けなくても料金の処理は止めない。次の見回りでもう一度書く。
+ */
+export async function recordHeadquartersCharge(db: D1Database, tenantId: string, headquartersYen: number): Promise<void> {
+  await db.prepare(`INSERT INTO musubo_headquarters_charges (id, tenant_id, headquarters_yen, created_at)
+    SELECT ?, ?, ?, ? WHERE COALESCE((SELECT h.headquarters_yen FROM musubo_headquarters_charges h WHERE h.tenant_id = ?
+      ORDER BY julianday(h.created_at) DESC, h.rowid DESC LIMIT 1), -1) <> ?`)
+    .bind(crypto.randomUUID(), tenantId, headquartersYen, new Date().toISOString(), tenantId, headquartersYen).run().catch(() => undefined);
+}
+
 /**
  * 入金と返金の記録から、まだ無い明細を足す。何度動かしても同じ結果になる。
+ * 返金は、読んだ後に別の処理が先に書いていたら足さない（二重に引かない）。
  * 割合が決まっていない月・代理店が無い月の入金は飛ばす。
  */
 export async function syncAgencyRewards(db: D1Database, now: Date): Promise<{ added: number }> {
@@ -182,12 +204,14 @@ export async function syncAgencyRewards(db: D1Database, now: Date): Promise<{ ad
   const [terms, links] = await Promise.all([listAgencyRewardTerms(db), tenantAgencyRows(db)]);
   const open = openRewardMonth(now);
   const statements: D1PreparedStatement[] = [];
-  const insert = (row: RewardEntry & { agency_id: string; rate_permille: number; refunded_total_yen: number }) => {
+  const insert = (row: RewardEntry & { agency_id: string; rate_permille: number; refunded_total_yen: number }, refundedBefore = 0) => {
     statements.push(db.prepare(`INSERT OR IGNORE INTO agency_reward_entries
       (id, agency_id, tenant_id, company_name, invoice_id, kind, refunded_total_yen, month, paid_month, gross_yen, base_yen, rate_permille, covered_months, reward_yen, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      WHERE COALESCE((SELECT MAX(e.refunded_total_yen) FROM agency_reward_entries e WHERE e.invoice_id = ?), 0) = ?`)
       .bind(crypto.randomUUID(), row.agency_id, row.tenant_id, row.company_name, row.invoice_id, row.kind, row.refunded_total_yen,
-        row.month, row.paid_month, row.gross_yen, row.base_yen, row.rate_permille, row.covered_months, row.reward_yen, jstNow()));
+        row.month, row.paid_month, row.gross_yen, row.base_yen, row.rate_permille, row.covered_months, row.reward_yen, jstNow(),
+        row.invoice_id, refundedBefore));
   };
   for (const invoice of invoices) {
     const common = { tenant_id: invoice.tenant_id, invoice_id: invoice.id };
@@ -200,7 +224,7 @@ export async function syncAgencyRewards(db: D1Database, now: Date): Promise<{ ad
       const agencyId = latestEffective(links.filter((link) => link.tenant_id === invoice.tenant_id), paidMonth)?.agency_id;
       const term = agencyId ? rewardTermFor(terms, agencyId, paidMonth) : null;
       const amount = agencyId && term ? paymentReward({
-        grossYen: invoice.amount_paid, interval: invoice.interval, isOption: invoice.is_option === 1,
+        grossYen: invoice.amount_paid, basicYen: basicYen(invoice), prepaid: prepaidPart(invoice, paidMonth),
         paidMonth, firstPaidMonth: jstMonthOf(invoice.first_paid_at), term,
       }) : null;
       if (!agencyId || !term || !amount) continue;
@@ -213,7 +237,7 @@ export async function syncAgencyRewards(db: D1Database, now: Date): Promise<{ ad
       insert({ ...common, ...paid, kind: 'refund', refunded_total_yen: refunded, covered_months: null, month: jstMonthOf(now),
         gross_yen: invoice.refunded_done - refunded,
         base_yen: invoice.refunded_base - refundedShare(paid.base_yen, paid.gross_yen, refunded),
-        reward_yen: invoice.refunded_reward - refundedShare(paid.reward_yen, paid.gross_yen, refunded) });
+        reward_yen: invoice.refunded_reward - refundedShare(paid.reward_yen, paid.gross_yen, refunded) }, invoice.refunded_done);
     }
   }
   let added = 0;

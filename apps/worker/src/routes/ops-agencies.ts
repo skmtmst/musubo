@@ -1,11 +1,12 @@
 import { Hono, type Context } from 'hono';
 import {
-  AGENCY_STAFF_BUNDLE, addAgencyRewardTerm, agencyOverviews, assignTenantAgency, cancelAgencyPayout, createAgency, createStaffMember,
+  addAgencyRewardTerm, agencyOverviews, assignTenantAgency, cancelAgencyPayout, createAgency, createStaffMember,
   getActiveStaffByEmail, getAgency, getAgencyByEmail, getAgencyByStaffId, getStaffById, getStaffWithPasswordByEmail, getTenantAgency,
   latestEffective, listAgencies, listAgencyRewardTerms, recordAgencyPayout, recordPlatformAudit, renewAgencyLink,
   setAgencyInvite, setAgencyStatus, syncAgencyRewards, updateAgencyInfo, updateStaffMember,
   type PlatformAuditAction, type RewardTerm,
 } from '@line-crm/db';
+import { AGENCY_STAFF_BUNDLE } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
@@ -212,10 +213,17 @@ opsAgencies.patch('/api/ops/agencies/:id', requirePlatformAdminWrite(), inputJso
 opsAgencies.post('/api/ops/agencies/:id/resend-invite', requirePlatformAdminWrite(), inputJsonBoundary(), async (c) => {
   const row = await getAgency(c.env.DB, c.req.param('id'));
   if (!row) return c.json({ success: false, error: NOT_FOUND }, 404);
-  if (row.state !== 'invited' || !row.staff_id) return c.json({ success: false, error: 'この代理店は、もう画面に入れます' }, 409);
+  if (row.state !== 'invited') return c.json({ success: false, error: 'この代理店は、もう画面に入れます' }, 409);
+  const staff = row.staff_id ? await getStaffById(c.env.DB, row.staff_id) : null;
+  if (staff && !staff.is_active && staff.role_bundle !== AGENCY_STAFF_BUNDLE) {
+    return c.json({ success: false, error: 'この人のログインは、お店の側で止められています。「代理店の情報」の［変更］で、別のメールアドレスにしてください' }, 409);
+  }
+  // 店の解約などでログインが消えていたら、作り直す。
+  const staffId = staff?.id ?? (await loginForEmail(c, { email: row.email, contactName: row.contact_name }))?.staffId;
+  if (!staffId) return c.json({ success: false, error: EMAIL_TAKEN }, 409);
   const invite = await newInvite();
-  await setAgencyInvite(c.env.DB, row.id, { tokenHash: invite.tokenHash, expiresAt: invite.expiresAt, email: row.email, staffId: row.staff_id });
-  const mailSent = await sendInvite(c, { id: row.id, name: row.name, contactName: row.contact_name, email: row.email, staffId: row.staff_id }, invite.token);
+  await setAgencyInvite(c.env.DB, row.id, { tokenHash: invite.tokenHash, expiresAt: invite.expiresAt, email: row.email, staffId });
+  const mailSent = await sendInvite(c, { id: row.id, name: row.name, contactName: row.contact_name, email: row.email, staffId }, invite.token);
   if (!mailSent) return c.json({ success: false, error: '招待メールを送れませんでした。時間をおいて、もう一度お試しください' }, 502);
   await audit(c, 'agency.invite', { agencyId: row.id, name: row.name });
   return c.json({ success: true, data: { mailSent } });

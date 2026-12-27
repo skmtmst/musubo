@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addMonths, buildRewardMonths, jstMonthOf, openRewardMonth, paymentReward, refundedShare, rewardPayDate, rewardTermFor, taxExcluded,
+  addMonths, buildRewardMonths, jstMonthOf, lineAdditionPrepaid, openRewardMonth, paymentReward, refundedShare, rewardPayDate, rewardTermFor, taxExcluded,
   type RewardEntry, type RewardTermRow,
 } from './agency-reward-rules.js';
 
 const term = { ratePermille: 200, base: 'basic' as const, months: 12 };
-const paid = { grossYen: 35_200, interval: 'month' as const, isOption: false, paidMonth: '2026-10', firstPaidMonth: '2026-10', term };
+const paid = { grossYen: 35_200, basicYen: 35_200, prepaid: null, paidMonth: '2026-10', firstPaidMonth: '2026-10', term };
 const entry = (input: Partial<RewardEntry>): RewardEntry => ({
   tenant_id: 't1', company_name: '見本カフェ', invoice_id: 'in_1', kind: 'payment', month: '2026-10', paid_month: '2026-10',
   gross_yen: 35_200, base_yen: 32_000, covered_months: null, reward_yen: 6_400, ...input,
@@ -33,8 +33,10 @@ describe('入金1件の報酬', () => {
     expect(paymentReward(paid)).toEqual({ baseYen: 32_000, rewardYen: 6_400, coveredMonths: null });
   });
   it('追加の料金は「利用料ぜんぶ」の時だけ入れる', () => {
-    expect(paymentReward({ ...paid, isOption: true })).toBeNull();
-    expect(paymentReward({ ...paid, isOption: true, term: { ...term, base: 'all' } })?.rewardYen).toBe(6_400);
+    expect(paymentReward({ ...paid, basicYen: 0 })).toBeNull();
+    // 追加料金の契約に入っている統括の料金は、基本料金として数える。
+    expect(paymentReward({ ...paid, basicYen: 5_500 })).toEqual({ baseYen: 5_000, rewardYen: 1_000, coveredMonths: null });
+    expect(paymentReward({ ...paid, basicYen: 0, term: { ...term, base: 'all' } })?.rewardYen).toBe(6_400);
   });
   it('期間が終わった後は付かず、期間なしなら続く', () => {
     expect(paymentReward({ ...paid, paidMonth: '2027-09' })?.rewardYen).toBe(6_400);
@@ -42,10 +44,21 @@ describe('入金1件の報酬', () => {
     expect(paymentReward({ ...paid, paidMonth: '2030-10', term: { ...term, months: null } })?.rewardYen).toBe(6_400);
   });
   it('年払いは、残りの月数の分だけを対象にする', () => {
-    const year = { ...paid, grossYen: 396_000, interval: 'year' as const };
+    const year = { ...paid, grossYen: 396_000, basicYen: 396_000, prepaid: { yen: 396_000, months: 12 } };
     expect(paymentReward(year)).toEqual({ baseYen: 360_000, rewardYen: 72_000, coveredMonths: null });
     expect(paymentReward({ ...year, term: { ...term, months: 3 } })).toEqual({ baseYen: 90_000, rewardYen: 18_000, coveredMonths: 3 });
     expect(paymentReward({ ...year, paidMonth: '2027-10', term: { ...term, months: 18 } })?.coveredMonths).toBe(6);
+  });
+  it('年払いの途中で足した LINE は、更新の月までのうち期間の分だけ。統括の料金は月割りしない', () => {
+    const snapshot = JSON.stringify({ price: { headquartersIncrementMonthlyYen: 5_500 }, quotedAt: '2026-12-16T03:00:00.000Z',
+      monthlyPeriod: { start: '2026-12-01', end: '2027-01-01' }, annualPeriod: { start: '2026-10-01', end: '2027-10-01' } });
+    // 統括の料金は 5,500円 × 16日 / 31日 = 2,838円。残りが 10か月分の LINE の料金。
+    const prepaid = lineAdditionPrepaid(snapshot, 57_838, '2026-12');
+    expect(prepaid).toEqual({ yen: 55_000, months: 10 });
+    const added = { ...paid, grossYen: 57_838, basicYen: 57_838, prepaid, paidMonth: '2026-12' };
+    expect(paymentReward({ ...added, term: { ...term, months: 3 } })).toEqual({ baseYen: 7_580, rewardYen: 1_516, coveredMonths: 1 });
+    expect(paymentReward({ ...added, term: { ...term, months: null } })?.baseYen).toBe(52_580);
+    expect(lineAdditionPrepaid(JSON.stringify({ annualPeriod: null }), 5_000, '2026-12')).toBeNull();
   });
   it('何回に分けて返しても、全額を返した時の合計は元の報酬と同じ', () => {
     expect(refundedShare(6_401, 35_201, 10_000)).toBe(1_818);

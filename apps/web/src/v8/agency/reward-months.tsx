@@ -42,7 +42,7 @@ export default function RewardMonths({ months, onPaid, onUnpaid, paidLock }: { m
     {open ? <Dialog open title={`${monthWord(open.month)}の内訳`} description={open.status === 'counting' ? '集計中です。翌月5日に確定します。金額は税抜きです。' : `${STATUS[open.status].label}・${payWord(open)}。金額は税抜きです。`}
       contentLayout="form" designWidth={560} cancelLabel="閉じる" onCancel={() => setOpen(null)}>
       <ul className={styles.lines}>
-        {open.lines.map((line) => <li key={line.companyName + (line.note ?? '')} className={styles.line}>
+        {open.lines.map((line, index) => <li key={`${index}-${line.companyName}`} className={styles.line}>
           <span><strong>{line.companyName}</strong><small>{line.note ?? `入金 ${yen(line.paidAmount)}`}</small></span>
           <b>{line.reward < 0 ? `−${yen(-line.reward)}` : yen(line.reward)}</b>
         </li>)}

@@ -30,6 +30,7 @@ import {
   upsertPlatformAdminInvite,
   type PlatformAuditAction,
 } from '@line-crm/db';
+import { AGENCY_STAFF_BUNDLE } from '@line-crm/shared';
 
 import type { Env } from '../worker-env.js';
 import { requirePlatformAdmin, requirePlatformAdminWrite } from '../middleware/platform-admin.js';
@@ -491,7 +492,7 @@ ops.post('/api/ops/members', requirePlatformAdminWrite(), inputJsonBoundary(), a
   const existing = await db
     .prepare('SELECT * FROM staff_members WHERE lower(email) = lower(?) ORDER BY created_at ASC')
     .bind(email)
-    .all<{ id: string; name: string; tenant_id: string | null; is_active: number }>();
+    .all<{ id: string; name: string; tenant_id: string | null; is_active: number; role_bundle: string | null }>();
   const rows = existing.results ?? [];
   const inDefault = rows.find((r) => (r.tenant_id ?? DEFAULT_TENANT_ID) === DEFAULT_TENANT_ID);
   if (!inDefault && rows.length > 0) {
@@ -501,6 +502,9 @@ ops.post('/api/ops/members', requirePlatformAdminWrite(), inputJsonBoundary(), a
   let targetId: string;
   let targetName: string;
   if (inDefault) {
+    if (inDefault.role_bundle === AGENCY_STAFF_BUNDLE) {
+      return c.json({ success: false, error: 'このメールアドレスは代理店の人が使っています。別のメールアドレスで招待してください' }, 409);
+    }
     const record = await getPlatformAdminRecord(db, inDefault.id);
     if (record?.is_active === 1 && record.activation_state === 'active') {
       return c.json({ success: false, error: 'このメールアドレスはすでに運営メンバーです' }, 409);

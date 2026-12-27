@@ -7,7 +7,8 @@ import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
 import { sha256Hex } from '../middleware/auth.js';
 import { resolveAdminAuthConfig } from '../middleware/admin-auth-config.js';
-import { AGENCY_STAFF_BUNDLE, getAgencyByLinkCode, getAgencyByStaffId } from '@line-crm/db';
+import { getAgencyByLinkCode, getAgencyByStaffId } from '@line-crm/db';
+import { AGENCY_STAFF_BUNDLE } from '@line-crm/shared';
 import {
   bumpAuthThrottle,
   clearAuthThrottle,
@@ -25,6 +26,7 @@ import {
   getStaffById,
   getStaffWithPasswordByEmail,
   hasStaffWithEmail,
+  promoteAgencyStaffToOwner,
   hasTenantWithDeviceMarker,
   markRegistrationApplicationActivated,
   readAuthThrottle,
@@ -355,7 +357,7 @@ authEmail.post('/api/auth/register/complete', inputJsonBoundary(), async (c) => 
       trialEndsAt: toJstString(new Date(now.getTime() + TRIAL_DAYS * DAY_MS)),
       deviceMarker,
     });
-  const created = await createStaffMember(c.env.DB, {
+  const created = await promoteAgencyStaffToOwner(c.env.DB, { email: row!.email, name, tenantId }) ?? await createStaffMember(c.env.DB, {
     name,
     email: row!.email,
     role: 'owner',

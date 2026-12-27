@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { syncAgencyRewards } from '@line-crm/db';
+import { recordHeadquartersCharge, syncAgencyRewards } from '@line-crm/db';
 import { app } from '../index.js';
 import { totpAtStep } from '../lib/totp.js';
 import { sha256Hex } from '../middleware/auth.js';
@@ -34,9 +34,9 @@ async function member(id: string, input: { tenant?: string; role?: string; acces
   fixture.raw.prepare('INSERT INTO platform_settings (key, value) VALUES (?, ?)').run(`auth.mfa.session:${hash}`, id);
   return `token-${id}`;
 }
-function invoice(id: string, tenant: string, paidAt: string, paid: number, input: { refunded?: number; interval?: string } = {}) {
-  fixture.raw.prepare(`INSERT INTO billing_invoices (id, tenant_id, status, amount_paid, amount_due, amount_refunded, interval, paid_at, synced_at, created_at)
-    VALUES (?, ?, 'paid', ?, ?, ?, ?, ?, ?, ?)`).run(id, tenant, paid, paid, input.refunded ?? 0, input.interval ?? 'month', paidAt, paidAt, paidAt);
+function invoice(id: string, tenant: string, paidAt: string, paid: number, input: { refunded?: number; interval?: string | null; subscription?: string } = {}) {
+  fixture.raw.prepare(`INSERT INTO billing_invoices (id, tenant_id, status, amount_paid, amount_due, amount_refunded, interval, subscription_id, paid_at, synced_at, created_at)
+    VALUES (?, ?, 'paid', ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, tenant, paid, paid, input.refunded ?? 0, input.interval === undefined ? 'month' : input.interval, input.subscription ?? null, paidAt, paidAt, paidAt);
 }
 const inviteToken = () => decodeURIComponent(/#invite=(\S+)/.exec(mail.sendPlainMail.mock.calls.at(-1)![1].body)![1]!);
 
@@ -136,6 +136,45 @@ describe('代理店の招待とログイン', () => {
   });
 });
 
+describe('同じ人が店も使う時', () => {
+  it('店が止めた人は、代理店の招待でも、招待の送り直しでも戻らない', async () => {
+    await member('both', { tenant: 'shop', email: 'both@example.com' });
+    const id = await addAgency('both@example.com');
+    const invite = inviteToken();
+    fixture.raw.exec("UPDATE staff_members SET is_active = 0 WHERE id = 'both'");
+    expect((await call('GET', `/api/auth/agency-invite/check?token=${encodeURIComponent(invite)}`)).status).toBe(404);
+    expect((await call('POST', '/api/auth/agency-invite/accept', { body: { token: invite } })).status).toBe(404);
+    expect((await call('POST', `/api/ops/agencies/${id}/resend-invite`, { token: ops, body: {} })).status).toBe(409);
+    expect(fixture.raw.prepare("SELECT is_active FROM staff_members WHERE id = 'both'").get()).toEqual({ is_active: 0 });
+  });
+
+  it('代理店の人が後から店を登録すると、同じログインが店のオーナーになり、代理店の画面も使える', async () => {
+    const id = await addAgency();
+    const before = await acceptInvite();
+    fixture.raw.exec("INSERT INTO registration_applications (id, company_name, contact_name, email, phone, referral_source, status, created_at, updated_at) VALUES ('app-self', '山田商店', '山田 太郎', 'agency@example.com', '0', 'x', 'approved', '2026-12-01', '2026-12-01')");
+    fixture.raw.prepare("INSERT INTO auth_email_tokens (id, purpose, email, token_hash, application_id, expires_at, created_at) VALUES ('t', 'signup', 'agency@example.com', ?, 'app-self', '2027-01-01T00:00:00+09:00', '2026-12-27')").run(await sha256Hex('signup-token-for-agency-person'));
+    const done = await call('POST', '/api/auth/register/complete', { body: { token: 'signup-token-for-agency-person', password: PASSWORD } });
+    expect(done.status, JSON.stringify(done.json)).toBe(200);
+    expect(done.json.data).toMatchObject({ twoFactor: true, twoFactorSetup: false });
+    const rows = fixture.raw.prepare("SELECT s.id, s.role, s.access_level, s.account_scope, s.role_bundle, s.tenant_id, a.id AS agency FROM staff_members s LEFT JOIN agencies a ON a.staff_id = s.id WHERE s.email = 'agency@example.com'").all();
+    expect(rows).toEqual([expect.objectContaining({ role: 'owner', access_level: 'full', account_scope: 'all', role_bundle: null, tenant_id: done.json.data.tenantId, agency: id })]);
+    expect((await call('GET', '/api/agency/home', { token: before })).status).toBe(401);
+  });
+
+  it('ログインが消えた代理店にも、招待を送り直せる', async () => {
+    const id = await addAgency();
+    fixture.raw.exec("DELETE FROM staff_members WHERE email = 'agency@example.com'");
+    expect((await call('POST', `/api/ops/agencies/${id}/resend-invite`, { token: ops, body: {} })).status).toBe(200);
+    expect((await call('GET', '/api/agency/home', { token: await acceptInvite() })).status).toBe(200);
+  });
+
+  it('代理店の人は、運営メンバーに招待できない', async () => {
+    await addAgency();
+    fixture.raw.prepare("UPDATE admin_sessions SET step_up_at = ? WHERE staff_id = 'ops'").run(new Date().toISOString());
+    expect((await call('POST', '/api/ops/members', { token: ops, body: { email: 'agency@example.com' } })).status).toBe(409);
+  });
+});
+
 describe('登録リンク', () => {
   const application = (extra: Record<string, unknown>) => ({ companyName: '見本美容室', contactName: '見本 花子', email: 'shop@example.com', phone: '03-0000-0000', agreed: true, turnstileToken: 'x', ...extra });
 
@@ -211,6 +250,33 @@ describe('報酬', () => {
     expect(months.map((row: { month: string; reward: number }) => [row.month, row.reward])).toEqual([['2026-12', 0], ['2026-11', 6_400]]);
     expect(fixture.raw.prepare("SELECT refunded_total_yen AS total, reward_yen AS reward FROM agency_reward_entries WHERE kind = 'refund' ORDER BY total").all())
       .toEqual([{ total: 17_600, reward: -3_200 }, { total: 35_200, reward: -3_200 }]);
+  });
+
+  it('追加料金の契約は統括の分だけ、年払いの LINE 追加は期間の分だけを数える。同じ月の2件も別の行になる', async () => {
+    const id = await addAgency();
+    attach(id);
+    await call('PUT', '/api/ops/rates/agency-reward', { token: ops, body: { percent: 20, base: 'basic', months: 3, reason: 'x' } });
+    fixture.raw.exec("INSERT INTO musubo_tenant_billing (tenant_id, pricing_snapshot_json, billing_interval, options_subscription_id, created_at, updated_at) VALUES ('shop', '{}', 'year', 'sub_options', '2026-12-01', '2026-12-01')");
+    await recordHeadquartersCharge(fixture.db, 'shop', 0);
+    vi.setSystemTime(new Date('2026-12-27T13:00:00+09:00'));
+    await recordHeadquartersCharge(fixture.db, 'shop', 5_500);
+    await recordHeadquartersCharge(fixture.db, 'shop', 5_500);
+    expect(fixture.raw.prepare('SELECT COUNT(*) AS n FROM musubo_headquarters_charges').get()).toEqual({ n: 2 });
+    invoice('in_core', 'shop', '2026-12-27T12:00:00+09:00', 132_000, { interval: 'year' });
+    invoice('in_before', 'shop', '2026-12-27T12:30:00+09:00', 3_300, { subscription: 'sub_options' });
+    invoice('in_options', 'shop', '2026-12-27T14:00:00+09:00', 8_800, { subscription: 'sub_options' });
+    invoice('in_line', 'shop', '2026-12-27T15:00:00+09:00', 66_000, { interval: null });
+    const addition = (kind: string, invoiceId: string) => fixture.raw.prepare(`INSERT INTO musubo_pending_additions (id, tenant_id, kind, status, amount_due_yen, price_snapshot_json, stripe_invoice_id, expires_at, created_at, updated_at)
+      VALUES (?, 'shop', ?, 'activated', 0, ?, ?, 'x', 'x', 'x')`).run(invoiceId, kind, JSON.stringify({ annualPeriod: { end: '2027-06-01' } }), invoiceId);
+    addition('line', 'in_line');
+    invoice('in_slot', 'shop', '2026-12-27T16:00:00+09:00', 1_100, { interval: null });
+    addition('linked_slot', 'in_slot');
+    await syncAgencyRewards(fixture.db, new Date('2026-12-27T17:00:00+09:00'));
+    expect(fixture.raw.prepare('SELECT invoice_id, base_yen, reward_yen, covered_months FROM agency_reward_entries ORDER BY rowid').all()).toEqual([
+      { invoice_id: 'in_core', base_yen: 30_000, reward_yen: 6_000, covered_months: 3 },
+      { invoice_id: 'in_options', base_yen: 5_000, reward_yen: 1_000, covered_months: null },
+      { invoice_id: 'in_line', base_yen: 30_000, reward_yen: 6_000, covered_months: 3 },
+    ]);
   });
 
   it('条件と付け替えは次の月の入金から。前の代理店の過去の月は残る', async () => {

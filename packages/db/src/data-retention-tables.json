@@ -5503,6 +5503,7 @@
   "registration_applications": {"category":"retain","scope":{"by":"tenant","column":"tenant_id"}},
   "agencies": {"category":"global"},
   "agency_reward_terms": {"category":"global"},
+  "musubo_headquarters_charges": {"category":"retain","scope":{"by":"tenant","column":"tenant_id"}},
   "agency_payouts": {"category":"global"},
   "tenant_agency_assignments": {"category":"retain","scope":{"by":"tenant","column":"tenant_id"}},
   "agency_reward_entries": {"category":"retain","scope":{"by":"tenant","column":"tenant_id"}},

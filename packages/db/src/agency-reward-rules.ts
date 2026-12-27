@@ -63,21 +63,44 @@ export const taxExcluded = (gross: number): number => Math.floor((gross * 10) / 
 
 export type RewardAmount = { baseYen: number; rewardYen: number; coveredMonths: number | null };
 
-/** 入金1件の報酬。対象にならない時は null。 */
+/** 入金の中で、何か月分かをまとめて払っている部分（税込）。 */
+export type PrepaidPart = { yen: number; months: number };
+
+/** 年払いの店が LINE を足した請求。更新月までをまとめて払う分と、その月だけの統括の料金に分ける。 */
+export function lineAdditionPrepaid(snapshotJson: string, grossYen: number, paidMonth: string): PrepaidPart | null {
+  const snapshot = JSON.parse(snapshotJson) as {
+    price?: { headquartersIncrementMonthlyYen?: number }; quotedAt?: string;
+    monthlyPeriod?: { start: string; end: string }; annualPeriod?: { end: string } | null;
+  };
+  if (!snapshot.annualPeriod) return null;
+  let headquarters = 0;
+  const monthly = snapshot.price?.headquartersIncrementMonthlyYen ?? 0;
+  if (monthly > 0 && snapshot.monthlyPeriod && snapshot.quotedAt) {
+    const day = (date: string) => Date.parse(`${date.slice(0, 10)}T00:00:00Z`) / 86_400_000;
+    const today = Math.floor((Date.parse(snapshot.quotedAt) + 9 * 60 * 60 * 1000) / 86_400_000);
+    const end = day(snapshot.monthlyPeriod.end);
+    headquarters = Math.floor((monthly * (end - today)) / (end - day(snapshot.monthlyPeriod.start)));
+  }
+  return { yen: Math.max(0, grossYen - headquarters), months: Math.max(1, monthIndex(snapshot.annualPeriod.end.slice(0, 7)) - monthIndex(paidMonth)) };
+}
+
+/** 入金1件の報酬。対象にならない時は null。basicYen は、請求のうち基本料金の額（税込）。 */
 export function paymentReward(input: {
-  grossYen: number; interval: 'month' | 'year' | null; isOption: boolean;
+  grossYen: number; basicYen: number; prepaid: PrepaidPart | null;
   paidMonth: string; firstPaidMonth: string; term: RewardTerm;
 }): RewardAmount | null {
-  const { term } = input;
-  if (input.grossYen <= 0 || (input.isOption && term.base === 'basic')) return null;
-  let base = taxExcluded(input.grossYen);
+  const { term, prepaid } = input;
+  const target = term.base === 'all' ? input.grossYen : Math.min(input.grossYen, input.basicYen);
+  if (target <= 0) return null;
+  let base = taxExcluded(target);
   let coveredMonths: number | null = null;
   if (term.months !== null) {
     const remaining = term.months - (monthIndex(input.paidMonth) - monthIndex(input.firstPaidMonth));
     if (remaining <= 0) return null;
-    if (input.interval === 'year' && remaining < 12) {
+    if (prepaid && remaining < prepaid.months) {
+      const whole = taxExcluded(Math.min(target, prepaid.yen));
       coveredMonths = remaining;
-      base = Math.floor((base * remaining) / 12);
+      base += Math.floor((whole * remaining) / prepaid.months) - whole;
     }
   }
   return { baseYen: base, rewardYen: Math.floor((base * term.ratePermille) / 1000), coveredMonths };

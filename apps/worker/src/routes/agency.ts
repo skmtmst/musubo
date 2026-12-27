@@ -3,6 +3,7 @@ import {
   acceptAgencyInvite, agencyOverviews, bumpAuthThrottle, getAgencyByInvite, getAgencyByLinkCode, getStaffById,
   toJstString, updateStaffMember, type AgencyWithState,
 } from '@line-crm/db';
+import { AGENCY_STAFF_BUNDLE } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { resolveAdminAuthConfig } from '../middleware/admin-auth-config.js';
@@ -54,7 +55,9 @@ async function loadInvite(c: Context<Env>, token: string) {
   if (row.invite_accepted_at) return { ...none, state: 'used' as InviteState };
   if (!row.invite_expires_at || Date.parse(row.invite_expires_at) < Date.now()) return { ...none, state: 'expired' as InviteState };
   const staff = await getStaffById(c.env.DB, row.staff_id);
-  return staff ? { state: 'valid' as InviteState, row, staff } : none;
+  // 店が止めた人のログインを、代理店の招待で戻さない。
+  if (!staff || (!staff.is_active && staff.role_bundle !== AGENCY_STAFF_BUNDLE)) return none;
+  return { state: 'valid' as InviteState, row, staff };
 }
 
 function refuseInvite(c: Context<Env>, state: Exclude<InviteState, 'valid'>) {
@@ -78,7 +81,8 @@ agency.post('/api/auth/agency-invite/accept', inputJsonBoundary(), async (c) => 
   if (state !== 'valid' || !row || !staff) return refuseInvite(c, state as Exclude<InviteState, 'valid'>);
 
   const now = toJstString(new Date());
-  const updates: Record<string, unknown> = { is_active: 1, invite_status: 'active', email_verified_at: now };
+  const updates: Record<string, unknown> = { email_verified_at: now };
+  if (staff.role_bundle === AGENCY_STAFF_BUNDLE) Object.assign(updates, { is_active: 1, invite_status: 'active' });
   if (!staff.password_hash) {
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const password = typeof body.password === 'string' ? body.password : '';

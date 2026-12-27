@@ -76,6 +76,15 @@ CREATE TABLE agency_reward_entries (
 CREATE INDEX idx_agency_reward_entries_agency ON agency_reward_entries(agency_id, month);
 CREATE INDEX idx_agency_reward_entries_tenant ON agency_reward_entries(tenant_id);
 
+-- 追加料金の契約の請求は合計だけなので、そのうち統括の料金がいくらかを、変わるたびに残す。
+CREATE TABLE musubo_headquarters_charges (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  headquarters_yen INTEGER NOT NULL CHECK (headquarters_yen >= 0),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_musubo_headquarters_charges_tenant ON musubo_headquarters_charges(tenant_id, created_at);
+
 CREATE TABLE agency_payouts (
   id TEXT PRIMARY KEY,
   agency_id TEXT NOT NULL REFERENCES agencies(id),

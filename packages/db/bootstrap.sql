@@ -6054,6 +6054,13 @@ CREATE TABLE musubo_final_line_notices (
   delivered_at TEXT
 );
 
+CREATE TABLE musubo_headquarters_charges (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  headquarters_yen INTEGER NOT NULL CHECK (headquarters_yen >= 0),
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE musubo_individual_quotes (
   id TEXT PRIMARY KEY,
   application_id TEXT NOT NULL REFERENCES registration_applications(id),
@@ -12093,6 +12100,8 @@ CREATE INDEX idx_musubo_conditions_company
 
 CREATE INDEX idx_musubo_final_line_notices_pending
   ON musubo_final_line_notices(delivered_at, created_at);
+
+CREATE INDEX idx_musubo_headquarters_charges_tenant ON musubo_headquarters_charges(tenant_id, created_at);
 
 CREATE INDEX idx_musubo_line_removal_notices_pending
   ON musubo_line_removal_notices(delivered_at, created_at);
