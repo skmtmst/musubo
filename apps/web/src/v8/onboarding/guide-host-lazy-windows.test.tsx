@@ -373,7 +373,7 @@ describe('はじめの設定ガイドの6つの窓の遅延読み込み', () => 
     expect(await screen.findByRole('dialog', { name: 'リッチメニューを公開しますか？' })).toBeTruthy()
     expect(restaurantApiLoads).toBe(0)
 
-    // 途中で画面を読み直した（アンマウント→再マウント）時も同じ段の窓が出る
+    // 途中で画面を再読込（アンマウント→再マウント）した時も同じ段の窓が出る
     view.unmount()
     state.draft = true
     const reloaded = render(<Shell />)
