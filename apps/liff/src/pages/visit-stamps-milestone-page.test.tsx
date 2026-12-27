@@ -108,6 +108,70 @@ describe('来店スタンプ（紙のカードと同じ決まり）', () => {
     expect(screen.queryByRole('button', { name: '使用済みにする' })).toBeNull();
   });
 
+  /** 端末の履歴を手元で持ち、戻る・進むを1つずつ動かす。 */
+  const deviceHistory = () => {
+    const move = window.history.replaceState.bind(window.history);
+    const urls = ['/'];
+    let at = 0;
+    const push = vi.spyOn(window.history, 'pushState').mockImplementation((state, title, url) => {
+      urls.splice(at + 1, urls.length, String(url)); at += 1; move(state, title, url);
+    });
+    const replace = vi.spyOn(window.history, 'replaceState').mockImplementation((state, title, url) => {
+      urls[at] = String(url); move(state, title, url);
+    });
+    return {
+      go: (step: number) => { at = Math.min(urls.length - 1, Math.max(0, at + step)); move(null, '', urls[at]); fireEvent.popState(window); },
+      restore: () => { push.mockRestore(); replace.mockRestore(); },
+    };
+  };
+  const offer = async () => {
+    const button = await screen.findByRole('button', { name: MILESTONE_SHOW });
+    if ((button as HTMLButtonElement).disabled) fireEvent.click(screen.getAllByRole('radio').find((radio) => !(radio as HTMLButtonElement).disabled)!);
+    fireEvent.click(screen.getByRole('button', { name: MILESTONE_SHOW }));
+  };
+  const use = async () => {
+    fireEvent.change(await screen.findByLabelText(/暗証番号/), { target: { value: '1234' } });
+    fireEvent.click(screen.getByRole('button', { name: '使用済みにする' }));
+    expect(await screen.findByText(MILESTONE_USED_TITLE)).toBeTruthy();
+  };
+
+  it('一度戻ってから見せ直して使った後、端末の戻る・進むを何度押しても、使った特典の提示画面を出さない', async () => {
+    const device = deviceHistory();
+    try {
+      render(<VisitStamps />);
+      await offer();
+      fireEvent.click(await screen.findByRole('button', { name: '戻る' }));
+      await offer();
+      await use();
+      for (const step of [-1, -1, -1, 1, 1, 1]) {
+        device.go(step);
+        expect(await screen.findByRole('button', { name: MILESTONE_SHOW })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: '使用済みにする' })).toBeNull();
+        expect(screen.queryByText(MILESTONE_USED_TITLE)).toBeNull();
+      }
+    } finally { device.restore(); }
+  });
+
+  it('続けて2回使っても、完了画面から端末の戻る1回でカードへ戻り、失敗した読み直しをやり直す', async () => {
+    const device = deviceHistory();
+    try {
+      render(<VisitStamps />);
+      await offer(); await use();
+      fireEvent.click(screen.getByRole('button', { name: 'カードに戻る' }));
+      await screen.findByRole('button', { name: MILESTONE_SHOW });
+      device.go(-1);
+      await offer();
+      fx.cards.mockRejectedValueOnce(new Error('offline'));
+      const before = fx.cards.mock.calls.length;
+      await use();
+      await waitFor(() => expect(fx.cards).toHaveBeenCalledTimes(before + 1));
+      fx.cards.mockResolvedValue({ success: true, data: [{ card: sampleMilestoneCard, wallet: { ...choiceWallet, progress: 15 } }] });
+      device.go(-1);
+      expect(await screen.findByText('15 / 20')).toBeTruthy();
+      expect(screen.queryByText(MILESTONE_USED_TITLE)).toBeNull();
+    } finally { device.restore(); }
+  });
+
   it('提示画面から端末の戻るで戻って選び直すと、新しい依頼番号で送る', async () => {
     await openShow();
     window.history.replaceState(null, '', '/');

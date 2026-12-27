@@ -211,6 +211,11 @@ export default function VisitStamps() {
   useEffect(() => { if (view === 'card') offerRequest.current = { id: requestId(), target: '' }; }, [view]);
   /* 端末の戻るでカードへ戻った時も、使った後の読み直しが済んでいなければここで読む。 */
   useEffect(() => { if (view === 'card' && stale) void load(); }, [view, stale, load]);
+  /* カードへ戻ったら、見せていた特典と使った結果を片づける。端末の戻る・進むで古い画面の番地へ入ってもカードを出す。 */
+  useEffect(() => { if (view === 'card') { setRedemption(null); setUsed(null); } }, [view]);
+  useEffect(() => {
+    if ((view === 'show' && !redemption) || (view === 'used' && !(redemption && used))) setView('card', { replace: true });
+  }, [view, redemption, used, setView]);
 
   const milestone = entry ? isMilestoneWallet(entry.wallet) : false;
   async function show() {
@@ -264,11 +269,13 @@ export default function VisitStamps() {
       <ShowReward
         redemption={redemption}
         shopName={shopName}
-        onBack={() => setView('card')}
+        onBack={() => setView('card', { replace: true })}
         onUse={async (pin) => {
           const result = await visitStampsApi.useReward(accountId, redemption.id, pin);
           /* 使えたことを先に見せ、カードの数は裏で読み直す。店員とお客さまを待たせない。 */
           setUsed({ at: new Date(), balance: milestone ? wallet.progress ?? wallet.balance : null, staffName: result.data.staffName });
+          setRedemption(redemption);
+          setPicked('');
           setStale(true);
           setView('used', { replace: true });
           if (milestone) { void load(true); return; }
@@ -303,7 +310,7 @@ export default function VisitStamps() {
           ]} />
         </div>
         <BottomBar appearance="stamp">
-          <Button variant="secondary" className="min-h-12" onClick={() => { setView('card'); setRedemption(null); setUsed(null); setPicked(''); }}>カードに戻る</Button>
+          <Button variant="secondary" className="min-h-12" onClick={() => setView('card', { replace: true })}>カードに戻る</Button>
         </BottomBar>
       </LiffLookScope>
     );
