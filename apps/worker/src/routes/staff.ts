@@ -14,7 +14,7 @@ import {
   getStaffMembers, getStaffById, getStaffByInviteTokenHash, getStaffByEmailChangeTokenHash,
   createStaffMemberWithScopes, updateStaffMember, deleteStaffMemberWithScopes, countLoginAudit, getLastLoginByStaff,
   getStaffAccountScopeIds, getStaffAccountScopeMap, replaceStaffAccountScopes, revokeStaffAuthentication,
-  reserveTwoFactorSetupAttempt, clearTwoFactorSetupAttempts, 
+  reserveTwoFactorSetupAttempt, clearTwoFactorSetupAttempts,
 } from '@line-crm/db';
 import { AGENCY_STAFF_BUNDLE } from '@line-crm/shared';
 import { consumeStepUpToken, sensitiveStepUpSatisfied } from '../lib/step-up.js';
