@@ -156,6 +156,14 @@ describe('migration 349 承認済み報酬の版固定', () => {
       .toEqual({ c: 1 });
   });
 
+  it('済んでいない確定の鍵は、送った金額と今の金額が違えば何も確定しない', async () => {
+    expect(await confirmAffiliateSettlement(db, {
+      tenantId: TENANT_ID, lineAccountId: 'account-1', affiliateId: 'affiliate-rate',
+      actorId: 'staff-1', idempotencyKey: 'settle-rate-lost', expectedAmount: 700, now: '2026-09-01T00:00:00.000Z',
+    })).toEqual({ kind: 'changed' });
+    expect(sqlite.prepare('SELECT COUNT(*) AS c FROM affiliate_settlements').get()).toEqual({ c: 0 });
+  });
+
   describe('画面で見た対象と同じ時だけ確定する', () => {
     const now = '2026-09-01T00:00:00.000Z';
     const seen = async () => {

@@ -39,6 +39,7 @@ import {
   type ReportV2,
 } from './display'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
+import { readHeldPaymentConfirm } from './payment-confirm-memory'
 import { StatusPill } from './parts'
 import { isUncertainFailure } from './uncertain-failure'
 import { UnconfirmedBulkNote, acknowledgeUnconfirmed, heldUnconfirmed, rememberUnconfirmed, settleUnconfirmed, useUnconfirmedBulk } from './unconfirmed-bulk'
@@ -536,12 +537,15 @@ export default function AffiliateDrawer({
     </>
   )
 
+  /* 報酬が0件になっても、先に送った確定が済んだかは確かめられる。 */
+  const unsureConfirm = Boolean(accountId && readHeldPaymentConfirm(accountId, affiliate.id)?.unsure)
+
   return (
     <SaveErrorScope errors={saveErrors}><>
       <Drawer open title={affiliate.name} description={subLine} width="editor" heightMode="viewport" layout="inset" initialFocus="panel" dirty={settlementDirty || nameDirty} busy={paymentOpen || savingSettlement || nameSaving} onClose={onClose}
         status={<StatusPill tone={affiliate.isActive ? 'active' : 'neutral'}>{affiliate.isActive ? '計測中' : '停止中'}</StatusPill>}
         toolbar={<Tabs label="詳細の中身" items={DRAWER_TABS.map(item => ({ label: item.label, current: tab === item.key, onClick: () => { if (item.key !== tab) protectLocal(() => { if (settlementDirty) setEditing(false); setTab(item.key) }) } }))} />}
-        actions={{ primary: (editing && tab === 'payment' && !readonly ? <Button variant="primary" type="submit" form={settlementFormId} busy={savingSettlement} busyLabel="保存しています">取り決めを保存する</Button> : <Button type="button" variant="primary" disabled={!accountId || settlementState !== 'ready' || !settlement} title={settlement ? undefined : '今回締められる報酬がありません'} onClick={() => setPaymentOpen(true)}>
+        actions={{ primary: (editing && tab === 'payment' && !readonly ? <Button variant="primary" type="submit" form={settlementFormId} busy={savingSettlement} busyLabel="保存しています">取り決めを保存する</Button> : unsureConfirm && !settlement ? <Button type="button" variant="primary" onClick={() => setPaymentOpen(true)}>確定できたか確かめる</Button> : <Button type="button" variant="primary" disabled={!accountId || settlementState !== 'ready' || !settlement} title={settlement ? undefined : '今回締められる報酬がありません'} onClick={() => setPaymentOpen(true)}>
                 <Check size={16} aria-hidden="true"/>
                 支払いを確定する
               </Button>),

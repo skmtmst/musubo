@@ -60,14 +60,17 @@ import {
 import { AffiliateArchiveDialog } from './dialogs'
 import { AffiliateResumeDialog, followReferralSend, isUnknownReferralOutcome } from './referral-change'
 import { beginReferralRead, getReferralMark, settleReferralMarks, startReferralSend, useReferralMarks } from './referral-marks'
+import { CheckListSentence, UnconfirmedBulkActions, UnconfirmedBulkNote, acknowledgeUnconfirmed, rememberUnconfirmed, settleUnconfirmed, useUnconfirmedBulk } from './unconfirmed-bulk'
 import {
   AffiliateBulkStopDialog,
   BULK_STOP_REQUEST_TIMEOUT_MS,
   bulkStopFailureReason,
   bulkStopUnavailableReason,
+  formatBulkTargetWithCode,
   unconfirmedStopReason,
   formatBulkFailureSummary,
   formatBulkInterruptedToast,
+  formatBulkStoppedDetail,
   formatBulkStoppedSummary,
   hasAffiliatePendingConversions,
   isRetryableBulkStopFailure,
@@ -340,6 +343,7 @@ export default function AffiliatorsTab() {
       const report = new Map((reportRes.data as unknown as AffiliateReportRow[]).map((r) => [r.affiliateId, r]))
       if (!isLatest()) return
       settleReferralMarks(affiliates, readAt)
+      settleUnconfirmed('stop', startAccountId, new Map(affiliates.map((item) => [item.id, item.isActive ? 'active' : 'stopped'])))
       const mappedRows: AffiliateListRow[] = affiliates.map((a) => {
         const rep = report.get(a.id)
         return {
@@ -858,7 +862,9 @@ export default function AffiliatorsTab() {
               }
               void request.then(reread, reread)
             }
-            unknownItems.push({ id: target.id, name: liveRow.name, code: liveRow.code })
+            const unknownItem = { id: target.id, name: liveRow.name, code: liveRow.code }
+            unknownItems.push(unknownItem)
+            rememberUnconfirmed('stop', startAccountId, [{ id: target.id, label: formatBulkTargetWithCode(unknownItem), before: 'active' }])
             notSentItems.push(...queue.slice(index + 1))
             if (!isCurrent()) interrupted = true
             break
@@ -1093,31 +1099,35 @@ export default function AffiliatorsTab() {
   )
 
   const closedBulkOutcome = bulkSession ? null : lastBulkOutcome
+  const rereadList = () => {
+    void loadList()
+    void loadApprovals({ fresh: true })
+  }
+  /* 前の操作で止まったか分からない人。いまの結果の知らせに出ている人は、そちらに任せる。 */
+  const heldStops = useUnconfirmedBulk('stop', accountId)
+  const earlierStops = bulkSession ? [] : heldStops.filter((item) => !closedBulkOutcome?.unknown.some((entry) => entry.id === item.id))
   const bulkStoppedWarn =
     closedBulkOutcome && (closedBulkOutcome.unknown.length > 0 || closedBulkOutcome.notSent.length > 0)
-      ? formatBulkStoppedSummary(closedBulkOutcome)
+      ? formatBulkStoppedDetail(closedBulkOutcome)
       : undefined
   const bulkStoppedWarnNode = bulkStoppedWarn ? (
     <>
-      {bulkStoppedWarn}{' '}
-      <Button
-        type="button"
-        variant="text"
-        size="inline"
-        onClick={() => {
-          void loadList()
-          void loadApprovals({ fresh: true })
-        }}
-      >
-        一覧を読み直す
-      </Button>
+      {bulkStoppedWarn}
+      <CheckListSentence />
+      <UnconfirmedBulkActions
+        onReload={rereadList}
+        onAcknowledge={closedBulkOutcome && closedBulkOutcome.unknown.length > 0 ? () => {
+          acknowledgeUnconfirmed('stop', accountId, closedBulkOutcome.unknown.map((item) => item.id))
+          updateLastBulkOutcome(null)
+        } : undefined}
+      />
     </>
   ) : undefined
   const bulkFailureNotice =
     closedBulkOutcome && !bulkStoppedWarn && closedBulkOutcome.failures.length > 0
       ? formatBulkFailureSummary(closedBulkOutcome.failures, closedBulkOutcome.alreadyStopped)
       : undefined
-  const hasBulkNotice = Boolean(bulkStoppedWarn || bulkFailureNotice)
+  const hasBulkNotice = Boolean(bulkStoppedWarn || bulkFailureNotice || earlierStops.length > 0)
   const approvalWarning = !readonly && approvalState === 'error' ? (
     <>
       承認待ちの成果を確認できなかったため、まとめて紹介を止める操作を止めています。{' '}
@@ -1128,15 +1138,17 @@ export default function AffiliatorsTab() {
   ) : !readonly && approvalState === 'ready' && approvalTruncated ? (
     '承認待ちの成果が多いため一部のみ表示しています。まとめて紹介を止める代わりに、行の「…」から個別に確認して止めてください。'
   ) : undefined
-  const combinedWarn =
-    bulkStoppedWarnNode && approvalWarning ? (
-      <>
-        <div>{bulkStoppedWarnNode}</div>
-        <div>{approvalWarning}</div>
-      </>
-    ) : (
-      bulkStoppedWarnNode ?? approvalWarning
-    )
+  const earlierStopsNode = earlierStops.length > 0 ? (
+    <UnconfirmedBulkNote
+      items={earlierStops}
+      subject="前の操作で止まったか確認できない紹介者"
+      unit="人"
+      onReload={rereadList}
+      onAcknowledge={() => acknowledgeUnconfirmed('stop', accountId, earlierStops.map((item) => item.id))}
+    />
+  ) : undefined
+  const warnNodes = [bulkStoppedWarnNode, earlierStopsNode, approvalWarning].filter(Boolean)
+  const combinedWarn = warnNodes.length > 1 ? <>{warnNodes.map((node, index) => <div key={index}>{node}</div>)}</> : warnNodes[0]
   const notices = (
     <ToolbarNotices
       error={bulkFailureNotice}

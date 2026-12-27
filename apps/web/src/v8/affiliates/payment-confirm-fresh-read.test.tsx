@@ -23,13 +23,14 @@ beforeEach(() => {
     const { pathname } = new URL(String(input))
     if (pathname.endsWith('/confirm')) return json({ success: false, code: 'SETTLEMENT_CHANGED', error: 'x' }, 409)
     if (pathname.endsWith('/preview')) return server.hold ? new Promise<Response>((resolve) => { server.held.push(resolve) }) : server.now()
+    if (pathname.endsWith('/settlements')) return json({ success: true, data: { items: [], truncated: false } })
     return json({ success: true, data: { id: 'aff-1' } })
   }))
 })
 afterEach(async () => {
   for (const release of server.held) release(preview(1000, 'v1'))
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-  cleanup(); vi.unstubAllGlobals(); clearApiReadCache(); localStorage.clear()
+  cleanup(); vi.unstubAllGlobals(); clearApiReadCache(); localStorage.clear(); sessionStorage.clear()
 })
 
 it('対象が変わったと断られた後は、押す前に始まった読み取りの答えを使わない', async () => {

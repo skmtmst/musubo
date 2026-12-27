@@ -267,6 +267,27 @@ export type AffiliatePayoutBatch = {
   createdAt: string
 }
 
+/** 1人の確定済みの支払い1件。明細と、LINEの知らせの今の状態を持つ。 */
+export type AffiliateSettlementRecord = {
+  settlementId: string
+  state: string
+  version: number
+  kind: 'single' | 'period'
+  periodFrom: string
+  periodTo: string
+  closedAt: string | null
+  amount: number
+  conversionCount: number
+  statement: { id: string; createdAt: string; expiresAt: string | null } | null
+  /** 渡した確定の操作の鍵で作られた記録か。 */
+  matchesKey: boolean
+  /** 渡した鍵の記録だけ、確定した対象の版が入る。 */
+  targetVersion?: string | null
+  statementIssuable: boolean
+  notificationStatus?: 'sent' | 'failed' | 'unknown' | 'skipped'
+  notificationRetryable?: boolean
+}
+
 export type AffiliateStatement = {
   id: string
   lineAccountId: string
