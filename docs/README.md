@@ -1,3 +1,4 @@
+- [1件ずつ支払いを確定した人の支払明細の修正履歴](release-log/unreleased/0000-kenta-payout-partial-statement.md)
 - [紹介者をまとめて止めるときの対象と結果の知らせの修正履歴](release-log/unreleased/0000-kenta-affiliate-stop-bulk-1223.md)
 - [お店の共用タブレット用アカウントの金額非表示と機能制限の追加履歴](release-log/unreleased/701-kenta-store-device-api-guard.md)
 - [飲食店の予約取消時のLINE通知に日時と人数を入れる修正履歴](release-log/unreleased/700-kenta-restaurant-cancel-notice-1226.md)
