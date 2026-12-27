@@ -10,6 +10,8 @@ export interface VisitStampReward {
   id: string; name: string; stamps: number;
   /** 共通カードの特典を使える店。無しは全部の店。店だけの特典は、その店だけが入る。 */
   accountIds?: string[];
+  /** お客さまの画面だけに付く。この店では使えず、ここに書いた店で使える。 */
+  storeNames?: string[];
 }
 export interface VisitStampMultiplier {
   name?: string; active?: boolean; multiplier: number; from?: string; to?: string; weekdays?: number[];
@@ -39,7 +41,9 @@ export interface VisitStampCardInput { rewardRule?:VisitStampRewardRule; name: s
  /** 新しいカードを作る時の送信の鍵（UUID）。同じ鍵なら作らずに今の内容を返す。 */ requestId?: string }
 export interface VisitStampCard extends VisitStampCardInput { id: string; version: number;seriesId?:string;editionId?:string;
  /** 店の一覧だけに付く。統括が決める共通カードの印。 */
- shared?:true }
+ shared?:true;
+ /** お客さまの共通カードだけに付く。このカードをためて使える店。 */
+ storeNames?:string[] }
 export interface VisitStampWallet { cardId: string; friendId: string; balance: number; earnedTotal: number; expiresAt: string | null;
  rewardRule?:VisitStampRewardRule;editionId?:string;issuedCardId?:string;progress?:number;slotCount?:number;ordinal?:number;
  issuedStatus?:VisitStampIssuedCard['status'];memberRevision?:number;issueRevision?:number;rewardGroups?:VisitStampRewardGroup[];previousCards?:VisitStampIssuedCard[];

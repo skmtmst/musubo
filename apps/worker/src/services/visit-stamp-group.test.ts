@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { VisitStampCardInput, VisitStampSettings, VisitStampWallet } from '@line-crm/shared';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { readStoreGroupCard, saveGroupCard, saveStoreRules } from './visit-stamp-group.js';
+import { stampPlacesAt } from './visit-stamp-group-places.js';
+import { stampCardViewAt } from './visit-stamp-group-read.js';
 import { hasLeftoverRewards } from './visit-stamp-group-leftover.js';
 import { prepareGroupStamp, processGroupStampTransfers } from './visit-stamp-group-transfer.js';
 import { grantStamps, offerStampReward, reconcileStampVisit, reverseStampEntry, saveStampCard, setStampPin, stampWallet, useStampReward } from './visit-stamps.js';
@@ -136,6 +138,30 @@ describe('店ごとの決まり', () => {
     expect((await open(id, 'c1', 'cafe')).rewardGroups!.map(item => item.stamps)).toEqual([2, 5, 10]);
     await expect(use(id, 'c1', 'cafe', 'main3')).rejects.toThrow();
     await use(id, 'c1', 'cafe', 'cafe2');
+  });
+  it('お客さまの画面には、使える店の名前と、ほかの店だけの特典を店の名前つきで出す', async () => {
+    const made = await group({ settings: { ...base, rewards: [...base.rewards, { id: 'cafe-only', name: 'カフェの特典', stamps: 5, accountIds: ['cafe'] }] } });
+    const seat = (await readStoreGroupCard(f.db, 'a', 'cafe'))!.store;
+    await saveStoreRules(f.db, 'a', 'cafe', { ...seat.rules, rewards: [{ id: 'own', name: 'コーヒー', stamps: 3 }] }, seat.version);
+    await push(made.id, 'm1', 'main', 4);
+    const look = async (accountId: string, friendId: string) => {
+      const wallet = await open(made.id, friendId, accountId);
+      return (await stampPlacesAt(f.db, accountId)).seen({ card: await stampCardViewAt(f.db, { id: made.id, name: made.name, settings: made.settings, accountIds: [], active: true, version: 1, expectedVersion: 1 }, accountId), wallet });
+    };
+    const main = await look('main', 'm1');
+    expect(main.card.storeNames).toEqual(['本館', 'カフェ']);
+    expect(main.wallet.rewardGroups!.map(item => [item.stamps, item.status, item.rewards.map(reward => reward.storeNames ?? null)])).toEqual([[3, 'available', [['カフェ']]], [5, 'unreached', [null, ['カフェ']]], [10, 'unreached', [null]]]);
+    expect(JSON.stringify(main)).not.toContain('accountIds":["cafe');
+    const cafe = await look('cafe', 'c1');
+    expect(cafe.wallet.rewardGroups!.flatMap(item => item.rewards).every(reward => !reward.storeNames)).toBe(true);
+    await expect(offerStampReward(f.db, made.id, 'm1', 'main', 'own', 'x1', main.wallet.issuedCardId)).rejects.toThrow();
+    await use(made.id, 'c1', 'cafe', 'own');
+    expect((await look('main', 'm1')).wallet.rewardGroups![0].status).toBe('used');
+  });
+  it('店だけの特典は、ゴールのマスには付けられない', async () => {
+    await group();
+    const seat = (await readStoreGroupCard(f.db, 'a', 'cafe'))!.store;
+    await expect(saveStoreRules(f.db, 'a', 'cafe', { ...seat.rules, rewards: [{ id: 'own', name: 'コーヒー', stamps: 10 }] }, seat.version)).rejects.toThrow('ゴールより前');
   });
   it('統括の範囲の外の決まりは保存できない', async () => {
     await group(); const cafe = (await readStoreGroupCard(f.db, 'a', 'cafe'))!;

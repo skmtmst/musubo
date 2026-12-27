@@ -5,6 +5,7 @@ import {requireStampPublication,STAMP_NEXT_TIER_NOT_READY,requireStampClient,sta
 import {latestStampCard,rawStampCard,readStampCardState,stampProgramCards} from '../services/visit-stamp-definition-read.js';
 import {groupCardWithin,refuseGroupCardEdit,refuseGroupStores,replacedByGroupCard,stampCardViewAt} from '../services/visit-stamp-group-read.js';
 import {hasLeftoverRewards} from '../services/visit-stamp-group-leftover.js';
+import {stampPlacesAt} from '../services/visit-stamp-group-places.js';
 import {prepareGroupStamp} from '../services/visit-stamp-group-transfer.js';
 import {requireHqMediaAuthority} from '../services/hq-media-authority.js';
 import {stampIssueHistory,stampOwnedOperation,stampEntryAllocations} from '../services/visit-stamp-history.js';
@@ -218,7 +219,8 @@ visitStamps.post('/api/liff/visit-stamps/qr/redeem',inputJsonBoundary(),async c=
     const x=await customer(c,true),b=await body(c);
     const qr=typeof b.token==='string'?await x.db.prepare('SELECT card_id FROM visit_stamp_qr_codes WHERE token=? AND line_account_id=?').bind(b.token,x.a).first<{card_id:string}>():null;
     if(qr)await requireStampClient(x.db,qr.card_id,x.friendId,x.a,c.req.header('X-Visit-Stamp-Contract'));
-    return c.json({success:true,data:await redeemStampQr(x.db,x.a,x.friendId,b.token,stampId(b.requestId),typeof b.visitId==='string'?b.visitId:undefined)});
+    const result=await redeemStampQr(x.db,x.a,x.friendId,b.token,stampId(b.requestId),typeof b.visitId==='string'?b.visitId:undefined);
+    return c.json({success:true,data:'card' in result?await (await stampPlacesAt(x.db,x.a)).seen(result):result});
   } catch(e) {
     if(e instanceof StampError&&e.message==='友だち追加が必要です')return c.json({success:true,data:{status:'friend_required'}});
     throw e;
@@ -227,7 +229,7 @@ visitStamps.post('/api/liff/visit-stamps/qr/redeem',inputJsonBoundary(),async c=
 visitStamps.get('/api/liff/visit-stamps/cards',async c=>{
   const contract=c.req.header('X-Visit-Stamp-Contract'),milestone=contract===STAMP_MILESTONE_CONTRACT;
   const x=await customer(c),rows=(await x.db.prepare('SELECT a.card_id FROM visit_stamp_card_accounts a JOIN visit_stamp_cards c ON c.id=a.card_id WHERE a.line_account_id=? AND c.is_current=1').bind(x.a).all<{card_id:string}>()).results;
-  const data:VisitStampLiffCardItem[]=[];for(const r of rows){const card=await stampCard(x.db,r.card_id,x.tenantId);
+  const places=await stampPlacesAt(x.db,x.a),data:VisitStampLiffCardItem[]=[];for(const r of rows){const card=await stampCard(x.db,r.card_id,x.tenantId);
     if(await replacedByGroupCard(x.db,card,x.a)&&!await hasLeftoverRewards(x.db,card.id,x.friendId,x.a))continue;
     if(card.active&&!await stampCardLocked(x.db,card.id,x.friendId,x.a)&&!await stampTierPassed(x.db,card.id,x.friendId)){
       if(!await stampClientCompatible(x.db,card.id,x.friendId,x.a,contract))continue;
@@ -235,7 +237,7 @@ visitStamps.get('/api/liff/visit-stamps/cards',async c=>{
       if(data.some(item=>item.wallet.cardId===wallet.cardId))continue;
       const edition=!wallet.editionId||wallet.editionId===card.id?card:await rawStampCard(x.db,wallet.editionId);
       const viewed=await readStampCardState(x.db,edition,true);
-      data.push({card:await stampCardViewAt(x.db,viewed.card,x.a),wallet,...(milestone?{latestRule:viewed.latestRule}:{})});
+      data.push(await places.seen({card:await stampCardViewAt(x.db,viewed.card,x.a),wallet,...(milestone?{latestRule:viewed.latestRule}:{})}));
     }
   }
   return c.json({success:true,data});
@@ -247,7 +249,7 @@ visitStamps.get('/api/liff/visit-stamps/cards/:id',async c=>{
   const wallet=await stampWallet(x.db,card.id,x.friendId,x.a,undefined,true);
   const edition=!wallet.editionId||wallet.editionId===card.id?card:await rawStampCard(x.db,wallet.editionId);
   const viewed=await readStampCardState(x.db,edition,true);
-  return c.json({success:true,data:{card:await stampCardViewAt(x.db,viewed.card,x.a),wallet,entries:await stampEntries(x.db,card.id,x.friendId,x.a,wallet.friendId),...(milestone?{latestRule:viewed.latestRule}:{})}});
+  return c.json({success:true,data:await (await stampPlacesAt(x.db,x.a)).seen({card:await stampCardViewAt(x.db,viewed.card,x.a),wallet,entries:await stampEntries(x.db,card.id,x.friendId,x.a,wallet.friendId),...(milestone?{latestRule:viewed.latestRule}:{})})});
 });
 visitStamps.post('/api/liff/visit-stamps/cards/:id/rewards',inputJsonBoundary(), async c=>{
   const x=await customer(c),b=await body(c);await stampCard(x.db,c.req.param('id'),x.tenantId);
@@ -304,7 +306,8 @@ visitStamps.get('/api/visit-stamps/paper-photos/:id',async c=>{
 });
 
 visitStamps.get('/api/liff/visit-stamps/cards/:id/issues',async c=>{
- const x=await customer(c);return c.json({success:true,data:await stampIssueHistory(x.db,c.req.param('id'),x.friendId,x.a,c.req.query('cursor'))});
+ const x=await customer(c),page=await stampIssueHistory(x.db,c.req.param('id'),x.friendId,x.a,c.req.query('cursor'));
+ return c.json({success:true,data:{...page,items:await (await stampPlacesAt(x.db,x.a)).issues(page.items)}});
 });
 visitStamps.get('/api/visit-stamps/cards/:id/issues',async c=>{
  const a=await account(c,c.req.query('accountId')),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));
