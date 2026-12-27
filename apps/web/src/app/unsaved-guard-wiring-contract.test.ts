@@ -57,8 +57,8 @@ const GUARDED = [
   'v8/friend-detail/info-tab.tsx',
   'v8/restaurant/organization/store-groups.tsx',
   'v8/inbox-chat/screen.tsx',
-  // メールアドレスの下書きは use-email-connection.ts とカード内の離脱確認で保護する。
-  'v8/settings/sns/email-card.tsx',
+  // メールアドレスの下書きは use-email-connection.ts と窓の中の離脱確認で保護する。
+  'v8/settings/connections/mail-connect.tsx',
   // 電話のトーク。書きかけの返信は離れる前に確かめる。
   'v8/inbox-chat/mobile-talk-screen.tsx',
   'v8/settings/customer-look/screen.tsx',

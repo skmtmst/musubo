@@ -165,7 +165,7 @@ export * from './question-choice-actions.js';
 export * from './booking-notice-template.js';
 
 export { ACCOUNT_EMAIL_API } from './account-email.js';
-export type { AccountEmailStatus, AccountEmailConnection, AccountEmailIssue, AccountEmailThreadStatus, AccountEmailInboxItem, AccountEmailInboxList, AccountEmailAttachment, AccountEmailMessage, AccountEmailThreadDetail, AccountEmailCreateInput, AccountEmailStatusInput } from './account-email.js';
+export type { AccountEmailStatus, AccountEmailConnection, AccountEmailIssue, AccountEmailThreadStatus, AccountEmailInboxItem, AccountEmailInboxList, AccountEmailAttachment, AccountEmailMessage, AccountEmailThreadDetail, AccountEmailMethod, AccountEmailProvider, AccountEmailReplyTarget, AccountEmailLoginInput, AccountEmailCreateInput, AccountEmailReplyInput, AccountEmailStatusInput } from './account-email.js';
 export { accountEmailFixtures } from './account-email-fixtures.js';
 
 export type { InboxChannel, InboxChannelFilter, InboxConversationTarget, InboxChannelCounts, InboxQuickCounts, InboxListCursor } from './inbox-channels.js';
@@ -187,3 +187,6 @@ export type { AllergyState, AllergenIdentity } from './allergy-state.js';
 export {
   ANALYTICS_REPORT_DELIVERY_REASONS, ANALYTICS_REPORT_UNKNOWN_REASON, analyticsReportDeliveryReason, analyticsReportErrorCode,
 } from './analytics-report-reasons.js';
+
+export { AI_SCREENS, aiInputIsPast, checkAiInput, countAiFields, describeAiScreen } from './ai-input/index.js';
+export type { AiCheckResult, AiChoiceSource, AiChoices, AiField, AiScreen, AiValue, AiValues } from './ai-input/index.js';

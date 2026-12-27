@@ -6,7 +6,7 @@ import { GapError } from '../services/gap-common.js';
 import { EntitlementError } from '../features/booking/booking-entitlements/index.js';
 import { outputAuditMiddleware } from '../middleware/output-audit.js';
 import { evaluateBookingSyncNotices } from '../features/booking/booking-sync-rules/index.js';
-import { processVisitStampQueue } from '../services/visit-stamps.js';
+import { processVisitStampQueue, VISIT_STAMP_REPLY_QUERY_LIMIT } from '../services/visit-stamps.js';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
@@ -42,7 +42,8 @@ const booking = new Hono<Env>();
 
 booking.use('/api/booking/admin/bookings.csv', outputAuditMiddleware);
 
-booking.use('/api/booking/*',async(c,next)=>{await next();if(!['GET','HEAD','OPTIONS'].includes(c.req.method)&&c.res.ok)await processVisitStampQueue(c.env);});
+// 予約の来店で積まれた押印だけを小さい区切りで進め、返事を待たせない。残りと飲食店の来店・組の切り替えは定期処理が進める。
+booking.use('/api/booking/*',async(c,next)=>{await next();if(!['GET','HEAD','OPTIONS'].includes(c.req.method)&&c.res.ok)await processVisitStampQueue(c.env,{kind:'booking',queryLimit:VISIT_STAMP_REPLY_QUERY_LIMIT});});
 
 booking.onError((error,c)=>{if(/folder_assignment_invalid/.test(String(error)))return inputError(c,{error:'folder_invalid'},400,['folder_id']);if(error instanceof GapError||error instanceof EntitlementError)return (c.req.path.startsWith('/api/liff/') ? liffBookingJson(c, {error:error.code}, error.status) : c.json({error:error.code},error.status));if(/entitlement_month_change|entitlement_unavailable/.test(String(error)))return (c.req.path.startsWith('/api/liff/') ? liffBookingJson(c, {error:String(error).includes('entitlement_month_change')?'entitlement_month_change':'entitlement_unavailable'}, 409) : c.json({error:String(error).includes('entitlement_month_change')?'entitlement_month_change':'entitlement_unavailable'},409));if(/waitlist_hold_conflict|restaurant_table_conflict/.test(String(error)))return (c.req.path.startsWith('/api/liff/') ? liffBookingJson(c, {error:'slot_conflict'}, 409) : c.json({error:'slot_conflict'},409));throw error;});
 

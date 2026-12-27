@@ -726,7 +726,10 @@
     "839_folder_color_d1_compatibility.sql",
     "840_ikyu_reservation_email.sql",
     "841_scenario_action_kinds_repair.sql",
+    "843_visit_stamp_milestone_cards.sql",
+    "847_ai_connect.sql",
+    "848_store_email_login.sql",
     "855_unattributed_email_reviews.sql"
   ],
-  "migrationCount": 727
+  "migrationCount": 730
 }

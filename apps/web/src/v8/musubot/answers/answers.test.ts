@@ -5,8 +5,9 @@ import buttonScreens from './data/button-screens.json'
 import questions from './data/questions.json'
 import { AnswerFinder } from './finder'
 import { loadScreenButtons } from './library'
-import { featureOfScreen } from './screen-feature'
-import { selectReply } from './select-reply'
+import { featureOfScreen, leadsElsewhere } from './screen-feature'
+import { answersAbout, selectReply } from './select-reply'
+import { TOPICS } from './topics'
 
 const rows = questions as QuestionAnswer[]
 const finder = new AnswerFinder(rows)
@@ -23,14 +24,41 @@ describe('用意した回答', () => {
   })
 
   it('用意した質問をそのまま聞くと、その回答がほぼ必ず一番に出る', () => {
-    const missed = rows.filter((row) => finder.find(row.question, row.feature, 1)[0]?.answer.id !== row.id)
+    const missed = rows.filter((row) => finder.find(row.question, row.feature, null, 1)[0]?.answer.id !== row.id)
     expect(missed.length / rows.length).toBeLessThan(0.03)
   })
 
-  it('用意した質問と同じ言葉の時だけ言い切り、近いだけの時は候補を見せる', () => {
+  it('同じ言葉の時と、はっきり近い時は言い切り、似た答えが並ぶ時は候補を見せる', () => {
     const [row] = rows
-    expect(selectReply(row.question, { finder, buttons: [], feature: row.feature }).type).toBe('answer')
-    expect(selectReply(`${row.question}けど、やり方を忘れた`, { finder, buttons: [], feature: row.feature }).type).toBe('choose')
+    const ask = (question: string) => selectReply(question, { finder, buttons: [], feature: null })
+    expect(ask(row.question).type).toBe('answer')
+    expect(ask(`${row.question}けど、やり方を忘れた`)).toMatchObject({ type: 'answer', answer: { item: { id: row.id } } })
+    const reply = ask('メニューを変えたい')
+    if (reply.type !== 'choose') throw new Error('言い切っています')
+    expect(reply.candidates).toHaveLength(3)
+  })
+
+  it('どの答えも、話のまとまりのどれか1つに入る', () => {
+    expect([...new Set(rows.map((row) => row.feature))].filter((feature) => TOPICS.filter((topic) => topic.features.includes(feature)).length !== 1)).toEqual([])
+  })
+
+  it('話を選んだ後は、その話の答えだけを、もう見せた物を除いて近い順に出す', () => {
+    const topic = TOPICS.find(({ features }) => features.includes('自分の勤務'))!
+    const answers = answersAbout(topic, 'あさって歯医者だから午後だけ抜けたい', { finder, feature: null }, [{ kind: 'question', item: rows[0] }])
+    expect(answers).toHaveLength(5)
+    expect(answers.every((answer) => answer.kind === 'question' && topic.features.includes(answer.item.feature))).toBe(true)
+  })
+
+  it('店の型で使わない画面の答えは、後ろへ回す', () => {
+    const first = (style: 'restaurant' | 'salon' | null) => finder.find('予約の時間を変えたい', null, style)[0].answer.feature
+    expect(first('restaurant')).toBe('予約台帳')
+    expect(first('salon')).toBe('予約管理')
+  })
+
+  it('画面の機能の質問に「AIに頼む」と答えない。AIの話は、AIのことを聞かれた時だけ', () => {
+    const aboutAi = /AI|Claude|ChatGPT|MCP/
+    const sendsToAi = rows.filter((row) => /AIに(?:頼|聞|相談)|(?:Claude|ChatGPT|クロード|チャットGPT)(?:に|で|を)/.test(row.answer) && !aboutAi.test(row.question))
+    expect(sendsToAi.map((row) => row.id)).toEqual([])
   })
 
   it('別の画面にも通じる言葉では言い切らず、関係のある画面の質問を先に見せる', () => {
@@ -54,6 +82,13 @@ describe('用意した回答', () => {
     expect(featureOfScreen(rows, '/broadcasts')).toBe('一斉配信')
     expect(featureOfScreen(rows, '/broadcasts/new')).toBe('一斉配信')
     expect(featureOfScreen(rows, '/no-such-screen')).toBeNull()
+  })
+
+  it('同じ画面の別のタブへも案内し、もう開いているタブへは案内しない', () => {
+    const row = { ...rows[0], href: '/booking/menus?tab=rules' }
+    expect(leadsElsewhere(row, '/booking/menus', '?tab=staff')).toBe(true)
+    expect(leadsElsewhere(row, '/booking/menus', '?tab=rules')).toBe(false)
+    expect(leadsElsewhere({ ...row, href: '/booking/menus' }, '/booking/menus', '?tab=staff')).toBe(false)
   })
 })
 

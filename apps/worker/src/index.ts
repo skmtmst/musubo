@@ -21,6 +21,8 @@ import { bookingMonthly } from './routes/booking-monthly.js';
 import { bookingPassBilling } from './routes/booking-pass-billing.js';
 import { deliveryPurposePreview } from './routes/delivery-purpose-preview.js';
 import { mcpRpc } from './routes/mcp-rpc.js';
+import { aiConnectOauth } from './routes/ai-connect-oauth.js';
+import { aiConnectManage } from './routes/ai-connect.js';
 import { customerSegments } from './routes/customer-segments.js';
 import { memberRanks } from './routes/member-ranks.js';
 import { storeComparison } from './routes/store-comparison.js';
@@ -278,6 +280,7 @@ export const ADMIN_REQUEST_HEADERS = [
   'Idempotency-Key',
   'X-Confirm-Irreversible',
   'X-Line-Harness-Source',
+  'X-Visit-Stamp-Contract',
   'X-Impersonation-Reason',
   'X-Store-Device-Operator-Id',
   'x-step-up-token',
@@ -444,6 +447,8 @@ app.route('/', aiAnswerLogs);
 app.route('/', deliveryPurposePreview);
 app.route('/', mcpConnections);
 app.route('/', mcpRpc);
+app.route('/', aiConnectOauth);
+app.route('/', aiConnectManage);
 app.route('/', operatorPush);
 app.route('/', chats);
 app.route('/', chatMessages);

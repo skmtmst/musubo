@@ -2,12 +2,15 @@ import {
   threads,
   visible,
   latest,
+  lastIncomingAt,
+  newest,
   unread,
   storeEmailFilter,
   emailStatuses,
 } from '../services/account-email-filter.js';
+import { DAILY_LIMIT_TEXT, REPLY_COLUMNS, replyState, sendStoreReply, visibleMessage, type ReplyRow } from '../features/store-mail/index.js';
 import { denyReadOnly } from '../middleware/role-guard.js';
-import type { Context } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 import { fail } from '../lib/fail.js';
@@ -15,6 +18,9 @@ import { inputJsonBoundary, validatedInputBody } from '../lib/input-errors.js';
 import { parseOffsetPaging, buildCursorListResponse, buildOffsetListResponse } from '../lib/list-paging.js';
 
 export const accountEmailInbox = new Hono<Env>();
+/** 運営の代理ログインでは、お店のメールのつながりと返信に触らせない。 */
+export const denyImpersonation: MiddlewareHandler<Env> = async (c, next) =>
+  c.get('impersonation') ? c.json({ success: false, error: '代理ログイン中は、お店のメールの設定と返信はできません' }, 403) : next();
 accountEmailInbox.get('/inbox', async (c) => {
   const q = c.req.query();
   const latestFirst = q.sort === 'latest';
@@ -34,13 +40,13 @@ accountEmailInbox.get('/inbox', async (c) => {
       `SELECT 'email:'||t.id AS id,t.id AS threadId,'email' AS channel,c.account_id AS accountId,c.id AS connectionId,
       coalesce(nullif(t.customer_name,''),t.customer_email) AS customerName,t.customer_email AS customerIdentifier,
       t.subject,t.status,t.revision,NULL AS assignedStaffId,NULL AS assignedStaffName,
-      t.last_message_at AS lastMessageAt,t.last_message_at AS lastIncomingAt,NULL AS lastOutgoingAt,
-      ${unread} AS isUnread, (SELECT substr(body_text,1,300) FROM account_email_messages WHERE id=${latest}) AS preview
+      t.last_message_at AS lastMessageAt,${lastIncomingAt} AS lastIncomingAt,NULL AS lastOutgoingAt,${REPLY_COLUMNS},
+      ${unread} AS isUnread, (SELECT substr(body_text,1,300) FROM account_email_messages WHERE id=${newest}) AS preview
       ${filter.sql} ORDER BY ${order} LIMIT ? OFFSET ?`,
     ).bind(...binds, limit, offset),
     c.env.DB.prepare(
       `SELECT COUNT(*) AS total,COUNT(CASE WHEN ${unread} THEN 1 END) AS unread,
-      MIN(t.last_message_at) AS oldest ${filter.sql}`,
+      MIN(${lastIncomingAt}) AS oldest ${filter.sql}`,
     ).bind(...binds),
   ]);
   const count = counts.results[0];
@@ -49,7 +55,8 @@ accountEmailInbox.get('/inbox', async (c) => {
     data: buildCursorListResponse({
       offset,
       nextOffset: offset + limit < Number(count.total) ? offset + limit : null,
-      items: rows.results.map((row) => ({ ...row, canReply: false, isUnread: !!row.isUnread })),
+      items: rows.results.map(({ mailbox, account_name, customer_email, sender_email, login, failed_at, ...row }) => ({ ...row, isUnread: !!row.isUnread,
+        canReply: replyState({ mailbox, account_name, customer_email, sender_email, login, failed_at } as ReplyRow).canReply })),
       summary: {
         total: count.total,
         email: count.total,
@@ -77,21 +84,22 @@ accountEmailInbox.get('/threads/:id', async (c) => {
   const threadScope = `${threads} WHERE ${visible} AND t.id=?`;
   const order = q.after ? 'ASC' : 'DESC';
   const slice = `SELECT m.id FROM account_email_messages m JOIN (SELECT t.id ${threadScope}) t ON t.id=m.thread_id
-    ${parts ? 'WHERE (m.created_at,m.id) ' + (q.after ? '>' : '<') + ' (?,?)' : ''}
+    WHERE ${visibleMessage('m')} ${parts ? 'AND (m.created_at,m.id) ' + (q.after ? '>' : '<') + ' (?,?)' : ''}
     ORDER BY m.created_at ${order},m.id ${order} LIMIT ?`;
   const binds = [account, id, ...(parts || [])];
   const [threadRows, messageRows, files, totals] = await db.batch<Record<string, string | number | null>>([
     db
       .prepare(
         `SELECT t.id,c.id AS connection_id,t.customer_email,t.customer_name,t.subject,t.status,t.revision,
-      NULL AS assigned_staff_id,NULL AS notes,t.last_message_at,t.last_message_at AS last_incoming_at,
-      NULL AS last_outgoing_at,NULL AS resolved_at ${threadScope}`,
+      NULL AS assigned_staff_id,NULL AS notes,t.last_message_at,${lastIncomingAt} AS last_incoming_at,
+      NULL AS last_outgoing_at,NULL AS resolved_at,${REPLY_COLUMNS} ${threadScope}`,
       )
       .bind(account, id),
     db
       .prepare(
-        `SELECT m.id,'incoming' AS direction,t.customer_email AS sender_email,t.customer_name AS sender_name,
-      c.mailbox AS recipient_email,m.subject,m.body_text,NULL AS sent_by_staff_id,NULL AS sent_by_staff_name,m.created_at
+        `SELECT m.id,m.direction,CASE m.direction WHEN 'incoming' THEN coalesce(t.sender_email,t.customer_email) ELSE c.mailbox END AS sender_email,CASE m.direction WHEN 'incoming' THEN t.customer_name END AS sender_name,
+      CASE m.direction WHEN 'incoming' THEN c.mailbox ELSE t.customer_email END AS recipient_email,m.subject,m.body_text,m.sent_by_staff_id,m.sent_by_staff_name,m.created_at,
+      CASE m.send_status WHEN 'sending' THEN 'unknown' ELSE m.send_status END AS send_status
       FROM account_email_messages m JOIN account_email_threads t ON t.id=m.thread_id
       JOIN account_email_connections c ON c.id=t.connection_id WHERE m.id IN (${slice}) ORDER BY m.created_at ${order},m.id ${order}`,
       )
@@ -104,12 +112,14 @@ accountEmailInbox.get('/threads/:id', async (c) => {
       .bind(...binds, limit),
     db
       .prepare(
-        `SELECT COUNT(*) AS total,${q.after ? 'COUNT(CASE WHEN (created_at,id)<=(?,?) THEN 1 END)' : '0'} AS older FROM account_email_messages WHERE thread_id IN (SELECT t.id ${threadScope})`,
+        `SELECT COUNT(*) AS total,${q.after ? 'COUNT(CASE WHEN (created_at,id)<=(?,?) THEN 1 END)' : '0'} AS older FROM account_email_messages m WHERE thread_id IN (SELECT t.id ${threadScope}) AND ${visibleMessage('m')}`,
       )
       .bind(...(q.after && parts ? parts : []),account, id),
   ]);
-  const thread = threadRows.results[0];
-  if (!thread) return fail(c, 404, 'THREAD_NOT_FOUND');
+  const row = threadRows.results[0];
+  if (!row) return fail(c, 404, 'THREAD_NOT_FOUND');
+  const { mailbox, account_name, sender_email, login, failed_at, ...thread } = row;
+  const reply = replyState({ mailbox, account_name, customer_email: thread.customer_email, sender_email, login, failed_at } as ReplyRow);
   const page = messageRows.results.slice(0, limit);
   if (!q.after) page.reverse();
   const messages = page.map((m) => ({
@@ -120,7 +130,7 @@ accountEmailInbox.get('/threads/:id', async (c) => {
   return c.json({
     success: true,
     data: buildOffsetListResponse({
-      accountId: account, connectionId: thread.connection_id, channel: 'email', canReply: false,
+      accountId: account, connectionId: thread.connection_id, channel: 'email', ...reply,
       thread,
       messages,
       items: messages,
@@ -190,6 +200,28 @@ accountEmailInbox.patch(
     return c.json({ success: true, data: row });
   },
 );
+const REPLY_FAILURES = {
+  not_found: [404, 'THREAD_NOT_FOUND', '会話が見つかりません'],
+  blocked: [409, 'REPLY_BLOCKED', 'この会話には、ここから返信できません。読み直してください'],
+  daily_limit: [429, 'DAILY_LIMIT', DAILY_LIMIT_TEXT],
+  login_failed: [409, 'LOGIN_FAILED', 'お店のメールに入れませんでした。設定の「連携」でつなぎ直してください'],
+  sending: [409, 'SENDING', 'まだ送っています。1分ほど待ってから、もう一度押してください'],
+  not_sent: [503, 'NOT_SENT', '返信を送れませんでした。時間をおいて、もう一度お試しください'],
+} as const;
+accountEmailInbox.post('/threads/:id/replies', denyReadOnly(), denyImpersonation, inputJsonBoundary({ text: ['string'], requestId: ['string'] }, { maxBytes: 64 * 1024 }), async (c) => {
+  const { text, requestId } = validatedInputBody(c) as { text?: string; requestId?: string };
+  const body = text?.trim() ?? '';
+  if (!body || body.length > 10_000 || !/^[0-9a-f-]{36}$/.test(requestId ?? '')) return fail(c, 400, '返信の文を確認してください');
+  const staff = c.get('staff');
+  const later = (work: Promise<unknown>) => { try { c.executionCtx.waitUntil(work); } catch { void work; } };
+  const work = sendStoreReply(c.env, { accountId: c.req.param('accountId')!, threadId: c.req.param('id'), requestId: requestId!, text: body, staff: { id: staff.id, name: staff.name } }, later);
+  // 画面を閉じても、送り終わって結果を残すまで続ける。
+  later(work.catch(() => undefined));
+  const result = await work;
+  if (typeof result === 'object') return c.json({ success: true, data: { messageId: result.messageId, sendStatus: result.status } });
+  const [status, code, error] = REPLY_FAILURES[result];
+  return c.json({ success: false, code, error }, status);
+});
 async function markRead(c: Context<Env>) {
   const id = c.req.param('id');
   const result = await c.env.DB.prepare(

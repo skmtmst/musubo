@@ -147,6 +147,25 @@ describe('Stripe Connectの本人・店・state', () => {
     expect(fetchMock).toHaveBeenCalledWith('https://connect.stripe.com/oauth/token', expect.objectContaining({ method: 'POST', redirect: 'manual', body: 'grant_type=authorization_code&code=ac_fixture' }));
     expect((await callback(state)).status).toBe(400); expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+  describe('ブラウザの戻り先（連携の画面）', () => {
+    const back = (query: string, session?: string) => request(`${STRIPE_CONNECT_CALLBACK}?${query}`, 'GET', undefined, { ADMIN_PUBLIC_URL: 'https://admin.example.test/' }, session);
+    const location = (response: Response) => { expect(response.status).toBe(302); return response.headers.get('location'); };
+    const page = 'https://admin.example.test/settings/connections?stripe=';
+    it('つながった時・許可しなかった時・期限切れを、秘密の値なしで分けて戻す', async () => {
+      const first = await start(); fetchMock.mockResolvedValueOnce(token());
+      expect(location(await back(`state=${first.state}&code=ac_fixture`))).toBe(page + 'connected');
+      expect(location(await back(`state=${first.state}&code=ac_fixture`))).toBe(page + 'expired');
+      const second = await start();
+      expect(location(await back(`state=${second.state}&error=access_denied&error_description=PRIVATE`))).toBe(page + 'denied');
+    });
+    it('ほかのログインの戻りと通信の失敗では、つながない', async () => {
+      const other = await start();
+      expect(location(await back(`state=${other.state}&code=ac_fixture`, 'other-session'))).toBe(page + 'expired');
+      const failed = await start();
+      expect(location(await back(`state=${failed.state}&code=ac_fixture`))).toBe(page + 'failed');
+      expect(f.raw.prepare('SELECT count(*) n FROM booking_payment_connections').get()).toMatchObject({ n: 0 });
+    });
+  });
   it('同時callbackの交換は1件。処理中はつなぎ直しと切断を拒否する', async () => {
     const { state } = await start();
     let release!: (response: Response) => void;
