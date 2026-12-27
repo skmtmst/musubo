@@ -601,7 +601,6 @@ export default function QuestionEditor({
                     value={choice.reply ?? ''}
                     onValueChange={reply => setChoice(index, { reply })}
                     placeholder="「〇〇」ですね。わかりました！"
-                    className="mt-1.5"
                   /></SaveErrorField></MessageBody>
                 </div>
 
@@ -643,7 +642,6 @@ export default function QuestionEditor({
                         value={choice.repeatReply ?? ''}
                         onValueChange={repeatReply => setChoice(index, { repeatReply })}
                         placeholder="すでに押されています！"
-                        className="mt-1.5"
                       /></SaveErrorField></MessageBody>
                       <p className="text-ink-faint mt-1 text-xs leading-relaxed">
                         空欄なら「すでに押されています！」を返します。2度目はタグもシナリオも動かしません。

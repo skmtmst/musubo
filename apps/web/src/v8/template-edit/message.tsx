@@ -189,7 +189,9 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const loadFailed = editor.status === 'failed'
   const loading = Boolean(id) && (editor.status === 'idle' || editor.status === 'loading')
   const accountName = (accountId: string | null) => accounts.find((account) => account.id === accountId)?.name ?? null
-  const dirty = !loading && snapshot(editor.draft) !== clean
+  /* 統括のフォルダは呼ぶ側が持つ。変えただけでも未保存として確かめる。 */
+  const [cleanHostFolder, setCleanHostFolder] = useState(host?.folder ?? '')
+  const dirty = !loading && (snapshot(editor.draft) !== clean || (host?.folder ?? '') !== cleanHostFolder)
   const title = id || host?.initialMessage ? 'メッセージを編集' : 'メッセージを作る'
   usePageTitle(host ? 'テンプレート' : title)
   const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty: dirty || Boolean(!id && !host && autoCreated), busy: saving || publishing || discarding })
@@ -457,13 +459,14 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   }
 
   /* 統括の入口：中身を確かめて呼ぶ側へ渡す（保存・配る・失敗の知らせは呼ぶ側）。 */
-  const hostSave = (distribute: boolean) => {
+  const hostSave = async (distribute: boolean) => {
     if (!host) return
     const draft = editor.draft
     if (fields.submit().length > 0) { setError(''); return }
     setError('')
-    setClean(snapshot(draft))
-    host.onSave({ kind: 'message', name: draft.name.trim(), messageType: draft.messageType, messageContent: draft.messageContent }, distribute)
+    const result = await host.onSave({ kind: 'message', name: draft.name.trim(), messageType: draft.messageType, messageContent: draft.messageContent }, distribute)
+    /* 保存できなかった時は、入力を未保存のまま残す。 */
+    if (result !== false) { setClean(snapshot(draft)); setCleanHostFolder(host.folder) }
   }
 
   const onSaveDraft = async () => {

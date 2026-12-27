@@ -10,7 +10,7 @@ import { useFeatureAccess } from '@/lib/use-feature-access'
 import { useEffect, useMemo, useState } from 'react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { CircleSlash, Upload } from 'lucide-react'
-import { type TapExtras, type Folder, type MediaItem, type TemplateImagemapUpload } from '@line-crm/shared'
+import { type TapExtras, type MediaItem, type TemplateImagemapUpload } from '@line-crm/shared'
 import { api } from '@/lib/api'
 import { useStaffRole } from '@/lib/staff-role'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -23,7 +23,7 @@ import LayoutPicker from '@/components/shared/layout-picker'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import LinePreview from '@/components/shared/line-preview'
 import TapAreaEditor from '@/components/shared/tap-area-editor'
-import FolderSelect, { folderByName, folderCreator, hostFolderCreate } from '@/components/shared/folder-select'
+import FolderSelect, { FolderCreateError, folderCreator, hostFolderCreate } from '@/components/shared/folder-select'
 import { TextField } from '@/components/shared/text-field'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import TapActionField from '@/components/shared/tap-action-field'
@@ -32,6 +32,7 @@ import { useFormErrors } from '@/lib/use-form-errors'
 import { useTapActionSources } from '@/components/shared/use-tap-action-sources'
 import { TAP_ACTION_KINDS, tapActionDef, tapActionFromSavedUri, tapActionLiffUrl, tapActionNeedsLiff, tapActionProblem, tapExtraSaveError, type TapActionKind } from '@/lib/tap-actions'
 import { TemplateEditFrame, TemplatePublishNote } from './frame'
+import type { BroadcastAssetFolder } from '@/lib/api/types/broadcasts'
 import { AssetPublishError, useCouponPersistence } from './use-coupon-persistence'
 import MediaPickerDialog from '@/components/shared/media-picker-dialog'
 import MediaSlot from '@/components/shared/media-slot'
@@ -213,7 +214,7 @@ export default function TemplateRichEditor({ visual = false, host }: {
   const [hostInitial] = useState(() => richInitial(host))
   const [name, setName] = useState(hostInitial ? hostInitial.name : host?.composer ? 'リッチメッセージ' : visual ? '夏のキャンペーン告知' : '')
   const [folder, setFolder] = useState('')
-  const [folders, setFolders] = useState<Folder[]>([])
+  const [folders, setFolders] = useState<BroadcastAssetFolder[]>([])
   const [folderState, setFolderState] = useState<{ account: string; status: 'loading' | 'ready' | 'error' } | null>(null)
   const [folderRetry, setFolderRetry] = useState(0)
   const foldersReady = Boolean(host) || (folderState?.account === selectedAccountId && folderState.status === 'ready')
@@ -259,13 +260,13 @@ export default function TemplateRichEditor({ visual = false, host }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [richDraftSnapshot])
 
-  /* フォルダはアカウントの置き場一覧から選ぶ。保存値はフォルダ名。 */
+  /* フォルダは一覧と同じ素材の置き場から選ぶ。保存値はフォルダの ID。 */
   useEffect(() => {
     setFolders([])
     if (!selectedAccountId || host) return
     let cancelled = false
     setFolderState({ account: selectedAccountId, status: 'loading' })
-    void api.folders.list('template', selectedAccountId).then(res => {
+    void api.broadcastMessageAssets.folders.list(selectedAccountId).then(res => {
       if (cancelled) return
       if (!res.success || !Array.isArray(res.data)) throw new Error('folders unavailable')
       setFolders(res.data)
@@ -274,7 +275,9 @@ export default function TemplateRichEditor({ visual = false, host }: {
     return () => { cancelled = true }
   }, [selectedAccountId, Boolean(host), folderRetry])
 
-  const snapshot = useMemo(() => JSON.stringify({ name, folder, imageUrl, pickedMedia, shapeValue, areas }), [name, folder, imageUrl, pickedMedia, shapeValue, areas])
+  /* 統括のフォルダは呼ぶ側が持つ。変えただけでも未保存として確かめる。 */
+  const currentFolder = host ? host.folder : folder
+  const snapshot = useMemo(() => JSON.stringify({ name, currentFolder, imageUrl, pickedMedia, shapeValue, areas }), [name, currentFolder, imageUrl, pickedMedia, shapeValue, areas])
   const [clean, setClean] = useState(() => snapshot)
   const dirty = snapshot !== clean && !saved
   const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty, subject: '吹き出しの作成内容', busy: saving || publishing })
@@ -324,7 +327,7 @@ export default function TemplateRichEditor({ visual = false, host }: {
     setSaving(true)
     setError('')
     try {
-      const id = await persistAsset(name.trim(), { ...built.payload, folder }, null, snapshot, publishAsset)
+      const id = await persistAsset(name.trim(), { ...built.payload, folder: folders.find(item => item.id === folder)?.name ?? '' }, folder || null, snapshot, publishAsset)
       setSaved(true)
       setClean(snapshot)
       return id
@@ -354,7 +357,7 @@ export default function TemplateRichEditor({ visual = false, host }: {
     void _id; void _kind
     setError('')
     setSaving(true)
-    try { const inserted = await host.onSave({ kind: 'rich_message', name: name.trim(), payload: hqHost ? { ...uploaded!.payload, ...rest } : built.payload, media: uploaded?.media ?? [] }, distribute); if (inserted !== false) disarm() } finally { setSaving(false) }
+    try { const inserted = await host.onSave({ kind: 'rich_message', name: name.trim(), payload: hqHost ? { ...uploaded!.payload, ...rest } : built.payload, media: uploaded?.media ?? [] }, distribute); if (inserted !== false) { setClean(snapshot); disarm() } } finally { setSaving(false) }
   }
   const uploadImage = async (file: File) => {
     if (!host?.uploadRichImage) return
@@ -508,13 +511,13 @@ export default function TemplateRichEditor({ visual = false, host }: {
                 aria-label="フォルダ"
                 value={host ? host.folder : folder}
                 onChange={host ? host.onFolderChange : setFolder}
-                folders={host ? host.folders : foldersReady ? folders.map(folderByName) : []}
+                folders={host ? host.folders : foldersReady ? folders.map(item => ({ value: item.id, label: item.name })) : []}
                 disabled={!foldersReady}
-                colors
+                colors={Boolean(host)}
                 onCreate={host
                   ? hostFolderCreate(host)
                   : canMutate && selectedAccountId
-                    ? folderCreator((name, color) => api.folders.create({ kind: 'template', name, color, accountId: selectedAccountId }), folderByName, (created) => setFolders((current) => [...current, created]))
+                    ? folderCreator(name => api.broadcastMessageAssets.folders.create(selectedAccountId, name), item => { if (!item) throw new FolderCreateError('作成したフォルダを確認できませんでした。読み直してください'); return { value: item.id, label: item.name } }, (created) => { if (created) setFolders((current) => [...current, created]) })
                     : undefined}
               /></SaveErrorField>{!host && folderState?.account === selectedAccountId && folderState.status === 'error' ? <Notice tone="danger">フォルダを読み込めませんでした。 <Button variant="text" size="inline" onClick={() => setFolderRetry(value => value + 1)}>もう一度読み込む</Button></Notice> : null}</Field></div>
           </SettingsFormRow>
