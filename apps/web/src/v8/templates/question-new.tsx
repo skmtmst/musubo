@@ -211,7 +211,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
     fields.define(`extras-${index}`, `選択肢 ${index + 1} の追加処理`, () => tapExtrasError({ tagIds: choice.addTagIds, scoreChange: choice.scoreChange }) ?? (choice.behavior === 'action' ? !choice.actions?.length ? '押したあとに行うことを追加してください。' : choice.actions.map(action => actionIncompleteReason(action.actionType, action.config)).find(Boolean) ?? null : null))
     fields.define(`choice-${index}`, `選択肢 ${index + 1} のボタンの文字`, () => (!choice.label.trim() ? 'ボタンの文字を入力してください。' : choice.label.length > 20 ? 'ボタンの文字は20文字以内で入力してください。' : null), { required: true })
   })
-  const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty, busy: saving || publishing, subject: '質問への変更' })
+  const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty, busy: saving || publishing || Boolean(host?.busy), subject: '質問への変更' })
   /* H-18原文の再読込対策：入力が変わるたび呼ぶ側へ一時下書きを渡す。保存と同じ形。 */
   const questionDraftSnapshot = JSON.stringify([name, question])
   useEffect(() => {

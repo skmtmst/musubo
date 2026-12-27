@@ -403,7 +403,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
   }), [tapExtras, name, currentFolder, folderTouched, countTouched, description, couponTitle, imageUrl, pickedMedia, couponOnce, couponOpen, couponVisibility, lottery, lotteryRate, winnerLimit, couponDraft, couponStartsAt, couponEndsAt, couponUseActions, researchStartsAt, researchEndsAt, targetTagId, questions, answerActions])
   const [clean, setClean] = useState(() => snapshot)
   const dirty = snapshot !== clean && (!saved || standalone)
-  const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty, busy: saving || publishing || draftPending || publishPending })
+  const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty, busy: saving || publishing || draftPending || publishPending || Boolean(host?.busy) })
 
   const [pickedChoice, setPickedChoice] = useState<Record<string, number>>({})
   const activeChoice = (question: ResearchQuestion) => {
@@ -872,7 +872,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
         footerInfo={host ? undefined : <TemplatePublishNote />}
         footerActions={(
           <>
-            {host ? <Button type="button" onClick={() => guarded(host.onCancel)}>キャンセル</Button> : <Button href={home}>キャンセル</Button>}
+            {host ? <Button type="button" disabled={busy} onClick={() => guarded(host.onCancel)}>キャンセル</Button> : <Button href={home}>キャンセル</Button>}
             <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || Boolean(blocked) || !canMutate && !permissionReason} lockedReason={permissionReason} title={blocked ?? undefined} busy={draftWaiting} busyLabel="保存中…">
               下書きを保存
             </Button>

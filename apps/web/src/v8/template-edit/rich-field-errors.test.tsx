@@ -110,7 +110,7 @@ it('アカウント変更時は選択済みのフォルダ名を外す', async (
   expect(screen.getByRole('button', { name: 'フォルダ' }).textContent).not.toContain('夏')
 })
 
-/* 一覧と同じ素材の置き場から選び、選んだフォルダの ID で保存する（保存すると未分類になっていた）。 */
+/* 一覧と同じ素材の置き場から選び、選んだフォルダの ID で保存する。 */
 it('選んだフォルダの ID を付けて保存する', async () => {
   fixture.folders.mockResolvedValue({ success: true, data: [{ id: 'asset-folder-1', name: '夏' }] })
   create.mockReset().mockResolvedValue({ success: true, data: { id: 'rich-1' } })

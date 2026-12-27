@@ -280,7 +280,7 @@ export default function TemplateRichEditor({ visual = false, host }: {
   const snapshot = useMemo(() => JSON.stringify({ name, currentFolder, imageUrl, pickedMedia, shapeValue, areas }), [name, currentFolder, imageUrl, pickedMedia, shapeValue, areas])
   const [clean, setClean] = useState(() => snapshot)
   const dirty = snapshot !== clean && !saved
-  const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty, subject: '吹き出しの作成内容', busy: saving || publishing })
+  const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty, subject: '吹き出しの作成内容', busy: saving || publishing || uploading || Boolean(host?.busy) })
 
   const updateArea = (label: string, patch: Partial<AreaDraft>) =>
     setAreas((prev) => ({ ...prev, [label]: { ...(prev[label] ?? emptyAreaDraft()), ...patch } }))
@@ -482,7 +482,7 @@ export default function TemplateRichEditor({ visual = false, host }: {
         footerInfo={host ? undefined : <TemplatePublishNote />}
         footerActions={(
           <>
-            {host ? <Button type="button" onClick={() => guarded(host.onCancel)}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}
+            {host ? <Button type="button" disabled={busy} onClick={() => guarded(host.onCancel)}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}
             <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || Boolean(blocked)} title={blocked ?? undefined} busy={saving && !publishing} busyLabel="保存中…">
               下書きを保存
             </Button>

@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /*
- * 統括のひな形の未保存の確認：フォルダだけ変えた時・下書きを保存して続けて直した時・保存に失敗した時も、
+ * 統括のひな形の未保存の確認：フォルダだけ変えた時・下書きを保存して続けて入力した時・保存に失敗した時も、
  * 離れる前に確かめる（入力が黙って消えない）。
  */
 const state = vi.hoisted(() => ({ onSave: vi.fn(), create: vi.fn(), update: vi.fn(), assetsCreate: vi.fn() }))
@@ -59,11 +59,12 @@ const editors: Array<[string, Editor, string]> = [
   ['リサーチ', host => <TemplateAssetEditor kind="research" host={{ ...host, initialContent: content.research }} />, '保存する'],
 ]
 const onCancel = vi.fn()
+const left = vi.fn()
 /** 呼ぶ側（統括の画面）と同じように、フォルダは外が持つ。 */
-function Parent({ editor }: { editor: Editor }) {
+function Parent({ editor, busy = false }: { editor: Editor; busy?: boolean }) {
   const [folder, setFolder] = React.useState('')
   return <><button type="button" onClick={() => setFolder('f-1')}>外でフォルダを変える</button>
-    {editor({ description: '統括の見本', folders: [{ value: 'f-1', label: '夏' }], folder, onFolderChange: setFolder, busy: false, onSave: state.onSave, onCancel })}</>
+    {editor({ description: '統括の見本', folders: [{ value: 'f-1', label: '夏' }], folder, onFolderChange: setFolder, busy, onSave: state.onSave, onCancel })}</>
 }
 const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 60)) })
 const nameField = () => screen.getByDisplayValue(/の名前$/) as HTMLInputElement
@@ -71,7 +72,7 @@ const cancel = async () => { await act(async () => { fireEvent.click(screen.getA
 const save = async (label: string) => { await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: label }).find(button => button.getAttribute('data-variant') === 'primary')!) }); await settle() }
 const asked = () => screen.queryByText('保存していない変更があります')
 
-beforeEach(() => { verifiedStaffRole('owner'); onCancel.mockReset(); state.onSave.mockReset().mockResolvedValue(true) })
+beforeEach(() => { verifiedStaffRole('owner'); onCancel.mockReset(); left.mockReset(); state.onSave.mockReset().mockResolvedValue(true) })
 afterEach(() => { cleanup(); forgetStaffIdentity(); vi.clearAllMocks() })
 
 describe.each(editors)('統括の%s', (_kind, editor, saveLabel) => {
@@ -86,7 +87,7 @@ describe.each(editors)('統括の%s', (_kind, editor, saveLabel) => {
     await cancel()
     expect(asked()).not.toBeNull(); expect(onCancel).not.toHaveBeenCalled()
   })
-  it('保存して画面に残り、続けて直した分も離れる前に確かめる', async () => {
+  it('保存して画面に残り、続けて入力した分も離れる前に確かめる', async () => {
     render(<Parent editor={editor} />); await settle()
     fireEvent.change(nameField(), { target: { value: '次の名前' } })
     await save(saveLabel)
@@ -95,13 +96,22 @@ describe.each(editors)('統括の%s', (_kind, editor, saveLabel) => {
     await cancel()
     expect(asked()).not.toBeNull(); expect(onCancel).not.toHaveBeenCalled()
   })
-  it('保存できた後に何も直していなければ、確かめずに戻る', async () => {
+  it('保存できた後に続きの入力がなければ、確かめずに戻る', async () => {
     render(<Parent editor={editor} />); await settle()
     fireEvent.change(nameField(), { target: { value: '次の名前' } })
     fireEvent.click(screen.getByText('外でフォルダを変える'))
     await save(saveLabel)
     await cancel()
     expect(asked()).toBeNull(); expect(onCancel).toHaveBeenCalledTimes(1)
+  })
+  it('保存の通信中は、［キャンセル］でも別の画面へのリンクでも離れない', async () => {
+    const view = render(<><Parent editor={editor} /><a href="/friends" onClick={event => { left(event.defaultPrevented); event.preventDefault() }}>友だちへ</a></>); await settle()
+    fireEvent.change(nameField(), { target: { value: '次の名前' } })
+    view.rerender(<><Parent editor={editor} busy /><a href="/friends" onClick={event => { left(event.defaultPrevented); event.preventDefault() }}>友だちへ</a></>); await settle()
+    await cancel()
+    await act(async () => { fireEvent.click(screen.getByText('友だちへ')) })
+    expect(left).toHaveBeenCalledWith(true)
+    expect(onCancel).not.toHaveBeenCalled(); expect(asked()).toBeNull()
   })
   it('保存できなかった時は、未保存のまま離れる前に確かめる', async () => {
     state.onSave.mockResolvedValue(false)
