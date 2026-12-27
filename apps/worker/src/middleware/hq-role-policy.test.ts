@@ -9,7 +9,7 @@ describe('統括の担当者と管理者の境界', () => {
     expect(isHqBusinessOperation('POST', '/api/hq/templates/items', 'operator-1')).toBe(true);
     expect(isHqBusinessOperation('POST', '/api/booking/admin/menus', 'operator-1')).toBe(true);
     expect(isHqBusinessOperation('POST', '/api/mcp-connections', 'operator-1')).toBe(true);
-    for (const path of ['/api/staff', '/api/hq/billing/checkout', '/api/integrations/stripe/connect', '/api/booking/admin/payment-connection', '/api/booking/admin/payment-config', '/api/booking/admin/menus/menu-1/payment', '/api/events/admin/events/event-1/payment', '/api/restaurant-test/menus/menu-1/payment', '/api/booking/payments/pay-1/refund', '/api/booking/admin/charges/charge-1/refund', '/api/affiliate-payments/pay-1/confirm', '/api/affiliate-payout-batches/batch-1/download']) {
+    for (const path of ['/api/staff', '/api/hq/billing/checkout', '/api/integrations/stripe/connect', '/api/booking/admin/payment-connection', '/api/booking/admin/payment-config', '/api/booking/admin/menus/menu-1/payment', '/api/events/admin/events/event-1/payment', '/api/restaurant-test/menus/menu-1/payment', '/api/booking/payments/pay-1/refund', '/api/booking/admin/charges/charge-1/refund', '/api/affiliate-payments/pay-1/confirm', '/api/affiliate-statements', '/api/affiliate-payout-batches/batch-1/download']) {
       expect(isHqAdministratorOperation('POST', path, 'operator-1')).toBe(true);
       expect(isHqBusinessOperation('POST', path, 'operator-1')).toBe(false);
     }

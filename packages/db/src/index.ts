@@ -701,6 +701,8 @@ export type {
   AffiliateSettlementResume, AffiliateStatement, AffiliateStatementNotificationStatus, AffiliateStatementSnapshot, ClaimAffiliateStatementResult, CloseAffiliateAccountSettlementResult, CreateAffiliatePayoutBatchResult, EligibleRewardRow,
   MarkAffiliatePayoutExportedResult, SaveAffiliateBankProfileResult, StoredAffiliateStatementRecord,
 } from './affiliate-payouts';
+export { AFFILIATE_SETTLEMENT_RECORD_LIMIT, getStatementNoticeState, listAffiliateSettlementRecords } from './affiliate-settlement-records';
+export type { AffiliateSettlementRecord } from './affiliate-settlement-records';
 export {
   accountFeatureOffExclusionSql, getAccountSetting, getAccountSettings, getLinkBaseUrl, getMileageManualAdjustmentPolicy, getTrackedLinkBaseUrl,
   getVersionedAccountSetting, hasSavedFeatureConfiguration, isSavedFeatureConfiguration, isAccountFeatureEnabled, saveVersionedAccountSetting, setAccountSetting, setLinkBaseUrl,
