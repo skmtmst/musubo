@@ -1,0 +1,74 @@
+<div class="sky" id="dawn"></div>
+<div class="sky" id="dusk"></div>
+<canvas id="stage" aria-label="むすぼんが緑の紐の上を転がり、日本を旅する3Dの場面"></canvas>
+<header>
+  <a class="logo" href="/"><img src="/assets/home3d/logo.png" alt="musubo" width="157" height="24"></a>
+  <nav class="hnav"><a class="hlogin" href="{{APP}}/login">ログイン</a><a class="hbtn" href="{{APP}}/register">無料ではじめる</a></nav>
+</header>
+
+
+<div id="scrim"></div>
+
+
+
+
+<div id="bar"></div>
+<div id="hint" aria-hidden="true">↓</div>
+<div id="fps"></div>
+<div id="loading"><div><img src="/assets/home3d/logo.png" alt="musubo" width="157" height="24"><i></i></div></div>
+<main id="main">
+<section class="copy" data-h="ころがるたび、|つながっていく。"><h1>ころがるたび、<br>つながっていく。</h1>
+  <p class="lead">LINEで、お店とお客さまを結ぶ。</p>
+  <div class="row"><a class="cta" href="{{APP}}/register">無料ではじめる <span aria-hidden="true">→</span></a></div>
+</section>
+<section class="copy" data-fx="blur" data-h="LINE、つくっただけに|なっていませんか。" data-long="1"><h2 class="long">LINE、つくっただけに<br>なっていませんか。</h2>
+  <p class="lead">配信が続かない。返信が追いつかない。お客さまの顔が見えない。<br>静かなままの吹き出しが、並んでいます。</p>
+</section>
+<section class="copy" data-fx="pop" data-h="musuboをつなぐと、|LINEが動きだす。" data-long="1"><h2 class="long">musuboをつなぐと、<br>LINEが動きだす。</h2>
+  <p class="lead">むすぼんが通ると、お店とお客さまがつながっていく。<br>いま使っているLINE公式アカウントに、そのままつなげます。</p>
+</section>
+<section class="copy" data-h="届ける。知る。話す。|また、つながる。" data-long="1"><h2 class="long">届ける。知る。話す。<br>また、つながる。</h2>
+  <ul class="feat" id="feat">
+    <li><b>届ける</b><small>一斉配信も、順番に届くステップ配信も。</small></li>
+    <li><b>知る</b><small>タグと回答で、一人ひとりが見えてくる。</small></li>
+    <li><b>話す</b><small>よくある質問は自動応答に、大事な話は1対1で。</small></li>
+    <li><b>またつながる</b><small>予約・クーポン・来店スタンプを、LINEの中で。</small></li>
+  </ul>
+</section>
+<section class="copy" data-fx="side" data-h="LINEの外のしごとも、|ここでひとつに。" data-long="1"><h2 class="long">LINEの外のしごとも、<br>ここでひとつに。</h2>
+  <ul class="feat" id="more">
+    <li><b>投稿</b><small>GoogleとInstagramへ、同時に。</small></li>
+    <li><b>口コミ</b><small>Googleの口コミを、同じ画面で見て返信。</small></li>
+    <li><b>つくる</b><small>リッチメニューも、AIのバナーも。</small></li>
+  </ul>
+</section>
+<section class="copy" data-fx="wide" data-h="お店が増えても、|見る場所はひとつ。" data-long="1"><h2 class="long">お店が増えても、<br>見る場所はひとつ。</h2>
+  <p class="lead">何店舗あっても、ひとつの画面でまとめて管理。<br>メンバーごとに、できることを決められます。</p>
+</section>
+<div id="say">
+  <p>さあ、むすぼう。</p>
+  <a class="cta" href="{{APP}}/register">musuboを始める <span aria-hidden="true">→</span></a>
+  <a class="link" href="/contact/">資料請求・お問い合わせ →</a>
+</div>
+<div id="track" aria-hidden="true"></div>
+<div id="below">
+  <section class="blk" id="faq" aria-labelledby="faq-h">
+    <h2 id="faq-h">よくある質問</h2>
+    <div class="faq">
+{{FAQ}}
+    </div>
+  </section>
+  <section class="blk" id="news" aria-labelledby="news-h">
+    <h2 id="news-h">お知らせ</h2>
+    <ul class="news">
+{{NEWS}}
+    </ul>
+  </section>
+  <footer class="site-foot">
+    <div class="fb"><img src="/assets/home3d/logo.png" alt="musubo" width="157" height="24"><p>人と人を、結ぼう。</p></div>
+    <nav aria-label="フッターメニュー"><a href="{{APP}}/register">無料ではじめる</a><a href="{{APP}}/login">ログイン</a><a href="/contact/">お問い合わせ</a></nav>
+    <nav aria-label="法務情報"><a href="/terms/">利用規約</a><a href="/privacy/">プライバシーポリシー</a><a href="/legal/">特定商取引法に基づく表記</a></nav>
+    <p class="fine">© {{YEAR}} {{OPERATOR}}　LINEはLINEヤフー株式会社の商標または登録商標です。musuboは同社の公式サービスではありません。</p>
+  </footer>
+</div>
+</main>
