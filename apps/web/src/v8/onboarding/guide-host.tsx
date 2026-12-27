@@ -1,7 +1,7 @@
 'use client'
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
 import { useOptionalAccount } from '@/contexts/account-context'
 import { useAccountStyle } from '@/hooks/use-account-style'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
@@ -11,12 +11,13 @@ import { isAccountIndependentRoute } from '@/lib/store-route-guard'
 import { useFirstSteps } from '@/v8/dashboard/public/first-steps-model/index'
 import { GUIDE_ENGINE_EVENT, readGuideEngineState } from './guide-engine'
 import { GuideOverlay } from './guide-overlay'
-import { GuideSetupComplete } from './guide-last-step'
-import { GuideFirstMessage } from './guide-first-message'
-import { GuideBookingTrial } from './guide-booking-trial'
-import { GuideMenuPicker } from './guide-menu-picker'
-import { GuidePrecheck } from './guide-precheck'
-import { GuidePublishMenu } from './guide-publish-menu'
+import type { GuideSetupComplete as GuideSetupCompleteType } from './guide-last-step'
+import type { GuideFirstMessage as GuideFirstMessageType } from './guide-first-message'
+import type { GuideBookingTrial as GuideBookingTrialType } from './guide-booking-trial'
+import type { GuideMenuPicker as GuideMenuPickerType } from './guide-menu-picker'
+import type { GuidePrecheck as GuidePrecheckType } from './guide-precheck'
+import type { GuidePublishMenu as GuidePublishMenuType } from './guide-publish-menu'
+import { deferredGuideWindow } from './guide-window-slot'
 import { BOOKING_SITES_SAVED_SIGNAL, guideProcedure, MANUAL_HOURS_PROCEDURE } from './guide-script'
 import { GuideSharedProvider, type SharedGuide } from './guide-shared'
 import { useGuideSignal } from './guide-signal'
@@ -50,6 +51,97 @@ export function isGuideDetailScreen(pathname: string): boolean {
 export function opensFirstMessageWindow(style: string | null | undefined): boolean {
   return style === 'restaurant' || style === 'standard'
 }
+
+const ignoreFallbackCancel = () => {}
+
+const GuidePrecheck = deferredGuideWindow<ComponentProps<typeof GuidePrecheckType>>(
+  () => import('./guide-precheck').then((module) => module.GuidePrecheck),
+  (props) => ({
+    size: 'large',
+    headerIcon: false,
+    headerDivider: true,
+    showCloseButton: true,
+    onCancel: props.onClose,
+  }),
+)
+
+const GuideMenuPicker = deferredGuideWindow<ComponentProps<typeof GuideMenuPickerType>>(
+  () => import('./guide-menu-picker').then((module) => module.GuideMenuPicker),
+  (props) => ({
+    designLayout: 'stacked-picker',
+    designWidth: 860,
+    exactDesignWidth: true,
+    designMinHeight: 726,
+    headerIcon: false,
+    showCloseButton: true,
+    plainCloseButton: true,
+    footerDivider: false,
+    onCancel: props.onClose,
+  }),
+)
+
+const GuideBookingTrial = deferredGuideWindow<ComponentProps<typeof GuideBookingTrialType>>(
+  () => import('./guide-booking-trial').then((module) => module.GuideBookingTrial),
+  (props) => ({
+    size: 'large',
+    headerIcon: false,
+    showCloseButton: true,
+    plainCloseButton: true,
+    onCancel: props.onLater,
+  }),
+)
+
+const GuideFirstMessage = deferredGuideWindow<ComponentProps<typeof GuideFirstMessageType>>(
+  () => import('./guide-first-message').then((module) => module.GuideFirstMessage),
+  (props) => ({
+    designLayout: 'stacked-guided',
+    designWidth: 650,
+    exactDesignWidth: true,
+    designMinHeight: 350,
+    headerIcon: false,
+    showCloseButton: true,
+    plainCloseButton: true,
+    footerDivider: false,
+    onCancel: props.onLater,
+  }),
+)
+
+const GuideSetupComplete = deferredGuideWindow<ComponentProps<typeof GuideSetupCompleteType>>(
+  () => import('./guide-last-step').then((module) => module.GuideSetupComplete),
+  () => ({
+    designLayout: 'stacked-centered',
+    designWidth: 560,
+    exactDesignWidth: true,
+    designMinHeight: 472,
+    headerIcon: false,
+    footerDivider: false,
+    onCancel: ignoreFallbackCancel,
+  }),
+)
+
+type GuidePublishMenuSlotProps = ComponentProps<typeof GuidePublishMenuType> & {
+  onFallbackCancel: () => void
+}
+
+const GuidePublishMenu = deferredGuideWindow<GuidePublishMenuSlotProps>(
+  () =>
+    import('./guide-publish-menu').then((module) => {
+      const LoadedPublishMenu = module.GuidePublishMenu
+      return function GuidePublishMenuWindow({ onFallbackCancel: _onFallbackCancel, ...rest }: GuidePublishMenuSlotProps) {
+        return <LoadedPublishMenu {...rest} />
+      }
+    }),
+  (props) => ({
+    designLayout: 'stacked-centered',
+    designWidth: 540,
+    exactDesignWidth: true,
+    headerIcon: false,
+    showCloseButton: true,
+    plainCloseButton: true,
+    footerDivider: false,
+    onCancel: props.onFallbackCancel,
+  }),
+)
 
 export function GuideHost({ children }: { children: ReactNode }) {
   const account = useOptionalAccount()
@@ -351,7 +443,7 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
           return saved === true
         }} onNavigate={href => router.push(href)} /> : null}
       {offerPublishing && accountId ? <GuidePublishMenu key={accountId} accountId={accountId}
-        onLater={advance} onPublished={() => { setPublishedFor(accountId); refreshNow() }} onDone={advance} /> : null}
+        onFallbackCancel={pause} onLater={advance} onPublished={() => { setPublishedFor(accountId); refreshNow() }} onDone={advance} /> : null}
     </GuideSharedProvider>
   )
 }
