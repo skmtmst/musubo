@@ -283,6 +283,14 @@ export const affiliatesMethods = {
       `/api/affiliate-statements/${encodeURIComponent(statementId)}/resend-notice`,
       { method: 'POST', body: JSON.stringify(data) },
     ),
+    /** 期限が切れた明細の期限を延ばし、もう一度知らせる。番号・金額・PDFは変わらない。 */
+    extendStatement: (
+      statementId: string,
+      data: { lineAccountId: string; settlementId: string; affiliateId: string; expectedExpiresAt: string },
+    ) => fetchApi<ApiResponse<{ statementId: string; expiresAt: string }> & AffiliateStatementNoticeResult>(
+      `/api/affiliate-statements/${encodeURIComponent(statementId)}/extend`,
+      { method: 'POST', body: JSON.stringify(data) },
+    ),
   },
   affiliateOffers: {
     list: (params?: { activeOnly?: boolean }) => {

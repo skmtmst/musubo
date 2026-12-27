@@ -357,6 +357,12 @@ export type AffiliateSettlementRecord = {
   notificationRecorded?: boolean
   /** リンクのために知らせを送れない時だけ入る。 */
   statementLinkState?: AffiliateStatementLinkProblem
+  /** 保存済みの明細のリンクの期限が切れている。 */
+  statementExpired?: boolean
+  /** 期限が切れていて、延ばしても知らせられない理由。 */
+  statementExtendBlocked?: 'not_linked' | 'store_unready'
+  /** 今の期限まで延ばした日時。延ばしていなければ付かない。 */
+  statementExtendedAt?: string
 }
 
 /** 知らせの送信の結果。明細の発行と、知らせだけの送り直しで同じ形。 */

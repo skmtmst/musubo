@@ -24,6 +24,8 @@ import {
   confirmAffiliateSettlement,
   listAffiliateSettlementRecords,
   getStatementNoticeState,
+  listStatementExtensions,
+  statementLinkState,
   blockedStatementLink,
   statementFileState,
   listAffiliateLinks,
@@ -41,7 +43,7 @@ import type { Env } from '../worker-env.js';
 import { auditLog } from '../lib/audit-log.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
-import { affiliateStatementNoticeKey } from '../services/affiliate-notifier.js';
+import { currentStatementNotice, statementExtensionProblem } from '../services/affiliate-notifier.js';
 
 const affiliates = new Hono<Env>();
 
@@ -316,21 +318,32 @@ affiliates.get('/api/affiliate-payments/:id/settlements', requireRole('owner', '
     tenantId: scope.tenantId, lineAccountId, affiliateId: affiliate.id, settlementKey,
   });
   const nowMs = Date.now();
+  const extensions = await listStatementExtensions(c.env.DB, { tenantId: scope.tenantId, lineAccountId, affiliateId: affiliate.id });
+  const isExpired = (item: (typeof items)[number]) => Boolean(item.statement?.stored && statementLinkState(item.statement.expiresAt, nowMs) === 'expired');
+  // 店の設定と友だちのつながりはこの人の全部の明細で同じなので、1回だけ見る。明細ごとの理由は、押した時に確かめる。
+  const sample = items.find(isExpired)?.statement;
+  const problem = sample
+    ? await statementExtensionProblem({ env: c.env, lineAccountId, affiliateId: affiliate.id, statementId: sample.id, expiresAt: sample.expiresAt! })
+    : null;
+  const extendBlocked = problem === 'unopenable' ? null : problem;
   const data = await Promise.all(items.map(async (item) => {
     if (!item.statement) return item;
     const { stored, ...statement } = item.statement;
     const notice = await getStatementNoticeState(c.env.DB, {
-      idempotencyKey: await affiliateStatementNoticeKey(item.statement.id),
+      idempotencyKey: (await currentStatementNotice(c.env.DB, item.statement.id)).key,
     });
     const statementState = statementFileState({
       fileChecksum: stored ? 'stored' : null, createdAt: statement.createdAt, noticePending: notice.pending, nowMs,
     });
     if (statementState !== 'ready') return { ...item, statement, statementState };
     const blocked = blockedStatementLink(notice.status, statement.expiresAt, nowMs);
+    const extension = extensions.get(statement.id);
     return {
       ...item, statement, statementState,
       notificationStatus: notice.status, notificationRetryable: notice.retryable && !blocked, notificationRecorded: notice.recorded,
       ...(blocked ? { statementLinkState: blocked } : {}),
+      ...(isExpired(item) ? { statementExpired: true, ...(extendBlocked ? { statementExtendBlocked: extendBlocked } : {}) } : {}),
+      ...(extension?.until === statement.expiresAt ? { statementExtendedAt: extension.at } : {}),
     };
   }));
   return c.json({ success: true, data: { items: data, truncated } });
