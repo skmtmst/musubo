@@ -190,7 +190,7 @@ affiliatePayouts.post(
       if (result.kind === 'debit_left') {
         return c.json({
           success: false, code: 'DEDUCTION_LEFT',
-          error: '前の取り消しの差し引きが残っている人がいるため、まだ締められません。何も締めていません',
+          error: '差し引いた分を、もう一度返す必要がある人がいるため、まだ締められません。何も締めていません',
           data: { affiliateCount: result.affiliateCount, amount: result.amount },
         }, 409);
       }
@@ -209,6 +209,11 @@ function payoutAlreadyExported(batch: AffiliatePayoutBatch) {
     code: 'PAYOUT_SETTLEMENT_ALREADY_EXPORTED', data: { batch },
   };
 }
+
+const nothingToTransfer = (c: Context<Env>) =>
+  c.json({ success: false, error: '全員が差し引きなどで0円のため、振り込む相手がいません', code: 'NOTHING_TO_TRANSFER' }, 409);
+const amountMismatch = (c: Context<Env>) =>
+  c.json({ success: false, error: '金額が合いません。運営へお問い合わせください', code: 'PAYOUT_AMOUNT_MISMATCH' }, 409);
 
 affiliatePayouts.post(
   '/api/affiliate-payout-batches',
@@ -238,6 +243,8 @@ affiliatePayouts.post(
         idempotencyKey: key, requestFingerprint,
       });
       if (result.kind === 'not_found') return c.json({ success: false, error: '支払対象が見つかりません' }, 404);
+      if (result.kind === 'amount_mismatch') return amountMismatch(c);
+      if (result.kind === 'nothing_to_transfer') return nothingToTransfer(c);
       if (result.kind === 'bank_missing') return c.json({ success: false, error: '振込先が未登録の紹介者がいます', missingAffiliateIds: result.missingAffiliateIds }, 409);
       if (result.kind === 'already_exists') return c.json({
         success: false, error: 'この締めの振込データはすでにあります',
@@ -283,6 +290,13 @@ affiliatePayouts.post(
       if (!replay && exportData.otherExportedBatch) return c.json(payoutAlreadyExported(exportData.otherExportedBatch), 409);
       if (!replay && (Number(exportData.batch.version) !== version || exportData.batch.state !== 'created')) {
         return c.json({ success: false, error: '支払バッチが更新されています', code: 'VERSION_CONFLICT' }, 409);
+      }
+      if (!exportData.amountsAgree && (!replay || exportData.lines.length === 0)) return amountMismatch(c);
+      if (exportData.lines.length === 0) {
+        if (!replay) return nothingToTransfer(c);
+        // 書き出し済みの記録はそのまま。送金の行が1つも無いので、銀行用のファイルは渡さない。
+        c.set('outputAudit', { count: 0, accountId: lineAccountId, targetId: batchId, phase: 'requested' });
+        return c.json({ success: true, data: { id: exportData.batch.id, state: 'exported', version: Number(exportData.batch.version), totalAmount: 0, payeeCount: 0, downloadUrl: null } });
       }
       // Original exporter identity lives with the immutable CSV; legacy exports
       // without this metadata always require a new step-up grant (no migration).

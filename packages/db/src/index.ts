@@ -694,13 +694,15 @@ export type {
 export {
   EXCLUDED_ZERO_AMOUNT_PREVIEW_ROWS, LINE_STATEMENT_RETRY_KEY_TTL_MS, STATEMENT_LINK_MARGIN_MS, STATEMENT_NOTICE_PENDING_CODE, STATEMENT_NOTICE_SKIPPED_CODE, blockedStatementLink, claimOrGetAffiliateStatement, closeAffiliateAccountSettlement, createAffiliatePayoutBatch, createAffiliateStatement, getAffiliateBankProfile,
   getAffiliatePayoutBatchExport, getAffiliatePayoutDownload, getAffiliateStatementDownload, getAffiliateStatementReplay, getClosedAccountSettlement, getIssuedAffiliateStatement, isStatementExpired, listAffiliateStatementsForSelf,
-  markAffiliatePayoutExported, prepareAffiliateStatement, previewAffiliateAccountSettlement, saveAffiliateBankProfile, statementFileState, statementLinkState, unappliedSettlementDebits,
+  markAffiliatePayoutExported, prepareAffiliateStatement, previewAffiliateAccountSettlement, saveAffiliateBankProfile, statementFileState, statementLinkState,
 } from './affiliate-payouts';
 export type {
   AffiliateAccountSettlementPreview, AffiliateBankAccountType, AffiliateBankProfile, AffiliatePayoutBatch, AffiliateSettlementExcludedRow, AffiliateSettlementPreviewRow,
   AffiliateSettlementResume, AffiliateStatement, AffiliateStatementFileState, AffiliateStatementLinkState, AffiliateStatementNoticeState, AffiliateStatementNotificationStatus, AffiliateStatementSnapshot, ClaimAffiliateStatementResult, CloseAffiliateAccountSettlementResult, CreateAffiliatePayoutBatchResult, EligibleRewardRow,
   MarkAffiliatePayoutExportedResult, SaveAffiliateBankProfileResult, StoredAffiliateStatementRecord,
 } from './affiliate-payouts';
+export { secondReturnAmount, settlementCarries } from './affiliate-settlement-carry';
+export type { SettlementCarry } from './affiliate-settlement-carry';
 export { AFFILIATE_SETTLEMENT_RECORD_LIMIT, getStatementNoticeState, listAffiliateSettlementRecords } from './affiliate-settlement-records';
 export type { AffiliateSettlementRecord } from './affiliate-settlement-records';
 export {

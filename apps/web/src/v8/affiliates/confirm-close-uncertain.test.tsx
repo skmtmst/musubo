@@ -54,6 +54,7 @@ const server = {
   statement: null as null | (() => Response | Promise<Response>),
   deduction: 0 as number | null,
   carried: 0 as number | undefined,
+  returned: 0,
   unsynced: null as { count: number; unfixableCount: number; friendNames: string[] } | null,
   listed: true,
 }
@@ -68,7 +69,7 @@ beforeEach(() => {
   verifiedStaffRole('owner')
   flushListUrlState()
   window.history.replaceState(null, '', '/affiliates?tab=payment')
-  Object.assign(server, { left: { amount: 1000, conversionCount: 1 }, version: 'v1', records: {}, recordsDown: false, recordReads: 0, previewDown: false, closed: false, otherClose: null, currentDown: false, holdPreview: false, heldPreviews: [], confirm: lost, close: lost, period: { totalAmount: 1000, conversionCount: 1, previewVersion: 'a'.repeat(64) }, confirms: [], closes: [], statements: [], statement: null, deduction: 0, carried: 0, listed: true, unsynced: null })
+  Object.assign(server, { left: { amount: 1000, conversionCount: 1 }, version: 'v1', records: {}, recordsDown: false, recordReads: 0, previewDown: false, closed: false, otherClose: null, currentDown: false, holdPreview: false, heldPreviews: [], confirm: lost, close: lost, period: { totalAmount: 1000, conversionCount: 1, previewVersion: 'a'.repeat(64) }, confirms: [], closes: [], statements: [], statement: null, deduction: 0, carried: 0, returned: 0, listed: true, unsynced: null })
   setCsrfToken('csrf-test')
   clearApiReadCache()
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
@@ -92,7 +93,7 @@ beforeEach(() => {
     if (pathname === '/api/affiliates/aff-1') return json({ success: true, data: { id: 'aff-1', name: '山田太郎', friendId: null, email: null } })
     if (pathname === '/api/affiliate-statements') { server.statements.push(header ?? ''); return server.statement ? server.statement() : json({ success: true, data: { id: 'st-1' }, notificationStatus: 'sent' }) }
     if (pathname === '/api/affiliate-settlements' && init?.method === 'POST') { server.closes.push({ key: header, version: body.expectedPreviewVersion, account: body.lineAccountId }); return server.close() }
-    if (pathname === '/api/affiliate-settlements/preview') return server.deduction === null ? lost() : json({ success: true, data: { lineAccountId: 'acc-1', ...PERIOD, currency: 'JPY', ...server.period, unsyncedRewards: server.unsynced ?? undefined, carriedDeduction: server.carried === undefined ? undefined : { count: 1, amount: server.carried }, affiliates: server.listed ? [{ ...person, deduction: server.deduction }] : [] } })
+    if (pathname === '/api/affiliate-settlements/preview') return server.deduction === null ? lost() : json({ success: true, data: { lineAccountId: 'acc-1', ...PERIOD, currency: 'JPY', ...server.period, totalReturned: server.returned, unsyncedRewards: server.unsynced ?? undefined, carriedDeduction: server.carried === undefined ? undefined : { count: 1, amount: server.carried }, affiliates: server.listed ? [{ ...person, deduction: server.deduction, returned: server.returned }] : [] } })
     if (pathname === '/api/affiliate-settlements/current') {
       if (server.currentDown) return lost()
       return json({ success: true, data: server.closed ? { settlementId: 'stl-1', state: 'closed', version: 1, closedAt: '2026-10-31T15:00:00Z', totalAmount: 1000, conversionCount: 1, ...PERIOD, batch: null, affiliates: [{ ...person, amount: server.otherClose?.totalAmount ?? 1000, statementIssued: false }], ...server.otherClose } : null })
@@ -1036,18 +1037,18 @@ it('成果が多すぎて断られたら、締めていないと言い、押し�
 })
 
 it.each([
-  ['人数と残りの額', { affiliateCount: 2, amount: 1100 }, true],
+  ['人数と額', { affiliateCount: 2, amount: 1100 }, true],
   ['中身の無い返事', undefined, false],
   ['額だけ無い返事', { affiliateCount: 2 }, false],
-])('差し引きの残りがあって断られたら、内容が変わったとは言わず、理由を出して押し直させない（%s）', async (_name, data, known) => {
+])('もう一度返す分があって断られたら、内容が変わったとは言わず、理由を出して押し直させない（%s）', async (_name, data, known) => {
   const { dialog, submit } = await openClose()
   server.close = () => json({ success: false, code: 'DEDUCTION_LEFT', error: 'x', data }, 409)
   fireEvent.click(submit)
   await within(dialog).findByText('まだ締められません。')
-  expect(dialog.textContent).toContain('前の取り消しの差し引きが残っている人がいるため、まだ締められません。')
+  expect(dialog.textContent).toContain('差し引いた分を、もう一度返す必要がある人がいるため、まだ締められません。')
   expect(within(dialog).getByText('何も締めていません。')).toBeTruthy()
-  expect(Boolean(within(dialog).queryByText('残っているのは 2 人、¥1,100 です。'))).toBe(known)
-  expect(/残っているのは/.test(dialog.textContent ?? '')).toBe(known)
+  expect(Boolean(within(dialog).queryByText('対象は 2 人、¥1,100 です。'))).toBe(known)
+  expect(/対象は/.test(dialog.textContent ?? '')).toBe(known)
   expect(dialog.textContent).not.toMatch(/変わった|替えました/)
   expect(within(dialog).queryByRole('button', { name: '締める' })).toBeNull()
   fireEvent.click(within(dialog).getByText('閉じる'))
@@ -1316,4 +1317,26 @@ it.each([
   Object.assign(server, state)
   await openConfirm()
   expect(screen.queryByText(/取り消し分/)).toBeNull()
+})
+
+const RETURNED = '前に差し引いた分のうち ¥300 は、月末の締めで返します。この確定には入りません。'
+it.each([
+  ['返す分だけがある', { returned: 300 }, RETURNED],
+  ['取り消し分もある', { returned: 300, deduction: 200, carried: 500 }, `${DEDUCTED('¥200')}${RETURNED}`],
+  ['元の報酬を超えて引いても、返す分までに収まる', { returned: 300, deduction: 1200, carried: 500 }, `${DEDUCTED('¥1,200')}${RETURNED}`],
+])('1件ずつの確定に、返す分は入らないと伝える：%s', async (_name, state, text) => {
+  Object.assign(server, state)
+  await openConfirm()
+  expect(screen.getByText(/この確定には入りません/).textContent).toBe(`要確認：${text}`)
+})
+
+it('成果が無く返す分だけでも締められ、内訳を出す', async () => {
+  Object.assign(server, { returned: 300, period: { totalAmount: 300, conversionCount: 0, previewVersion: 'a'.repeat(64) } })
+  const { dialog, submit } = await openClose()
+  expect(within(dialog).getByText('元の報酬 ¥0 ＋ 返す分 ¥300')).toBeTruthy()
+  server.close = refuseClose('VERSION_CONFLICT')
+  fireEvent.click(submit)
+  await within(dialog).findByText('今の内容に替えました。')
+  expect(server.closes).toHaveLength(1)
+  expect(within(dialog).queryByText('今、締められる成果はありません。')).toBeNull()
 })

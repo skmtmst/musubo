@@ -1,3 +1,5 @@
+import { conversionLineSql } from './affiliate-settlement-carry.js';
+import { needsTransfer } from './affiliate-transfer.js';
 import { isStatementIssuable, STATEMENT_LINE_TOTALS_SQL, statementNoticeState, type AffiliateStatementNoticeState } from './affiliate-payouts.js';
 
 /** 1人の確定の記録。期間の締めも1件ずつの確定も、同じ形で返す。 */
@@ -11,6 +13,11 @@ export interface AffiliateSettlementRecord {
   periodTo: string;
   closedAt: string | null;
   amount: number;
+  /** 振り込む物があるか。 */
+  transferRequired: boolean;
+  /** この確定で差し引いた額と、返した額。無いときは 0。 */
+  deduction: number;
+  returned: number;
   conversionCount: number;
   /** 明細を作れるか。明細を作る時と同じ判定。 */
   statementIssuable: boolean;
@@ -46,7 +53,7 @@ export async function listAffiliateSettlementRecords(
             COALESCE(s.affiliate_id, s.affiliate_id_history) AS owner_id,
             (s.idempotency_key IS ?) AS matches_key, s.request_fingerprint,
             COUNT(CASE WHEN COALESCE(sl.affiliate_id, sl.affiliate_id_history) = ?
-                        AND sl.status = 'included' AND sl.amount_minor > 0 THEN 1 END) AS conversion_count,
+                        AND sl.status = 'included' AND ${conversionLineSql('sl')} THEN 1 END) AS conversion_count,
             ${STATEMENT_LINE_TOTALS_SQL}
        FROM affiliate_settlements s
        JOIN affiliate_settlement_lines sl ON sl.settlement_id = s.id
@@ -57,12 +64,12 @@ export async function listAffiliateSettlementRecords(
       ORDER BY matches_key DESC, s.closed_at DESC, s.id DESC
       LIMIT ?`,
   ).bind(
-    input.settlementKey ?? null, affiliateId, affiliateId, affiliateId, affiliateId, affiliateId,
+    input.settlementKey ?? null, ...Array<string>(6).fill(affiliateId),
     input.tenantId, input.lineAccountId, AFFILIATE_SETTLEMENT_RECORD_LIMIT + 1,
   ).all<{
     id: string; state: string; version: number; period_from: string; period_to: string; closed_at: string | null;
     owner_id: string | null; matches_key: number; request_fingerprint: string | null; conversion_count: number;
-    gross_amount: number; deduction_amount: number; line_count: number; other_line_count: number;
+    gross_amount: number; returned_amount: number; deduction_amount: number; line_count: number; other_line_count: number;
   }>();
   if (rows.results.length === 0) return { items: [], truncated: false };
 
@@ -80,6 +87,8 @@ export async function listAffiliateSettlementRecords(
     truncated: rows.results.length > AFFILIATE_SETTLEMENT_RECORD_LIMIT,
     items: rows.results.slice(0, AFFILIATE_SETTLEMENT_RECORD_LIMIT).sort(newestFirst).map((row) => {
       const statement = bySettlement.get(row.id);
+      const [deduction, returned] = [Number(row.deduction_amount), Number(row.returned_amount)];
+      const amount = Number(row.gross_amount) + returned - deduction;
       return {
         settlementId: row.id,
         state: row.state,
@@ -88,7 +97,10 @@ export async function listAffiliateSettlementRecords(
         periodFrom: row.period_from,
         periodTo: row.period_to,
         closedAt: row.closed_at,
-        amount: Number(row.gross_amount) - Number(row.deduction_amount),
+        amount,
+        transferRequired: needsTransfer(amount),
+        deduction,
+        returned,
         conversionCount: Number(row.conversion_count),
         statementIssuable: isStatementIssuable({
           state: row.state, ownerId: row.owner_id, affiliateId,

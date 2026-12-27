@@ -17,6 +17,7 @@ import { canAdministerRole, useStaffIdentityLoad, useStaffRole } from '@/lib/sta
 import { formatDate, formatYen } from './display'
 import { readHeldPaymentConfirm, replacePaymentConfirm } from './payment-confirm-memory'
 import { linkProblemText } from './statement-memory'
+import { hasTransfer } from './transfer'
 import { asSentence, isUncertainFailure } from './uncertain-failure'
 import styles from './affiliate-drawer.module.css'
 
@@ -226,6 +227,7 @@ export function SettledPayments({ person, accountId, readonly, settlementKey }: 
                   <span className={styles.listText}>
                     <span className={styles.listName}>{`${formatYen(record.amount)}（${formatNumber(record.conversionCount)} 件）`}</span>
                     <span className={styles.listSub}>{`${formatDate(record.closedAt)}に${record.kind === 'single' ? '1件ずつ確定' : '期間の締めで確定'}`}</span>
+                    {hasTransfer(record) ? null : <span className={styles.listSub}>{`差し引き ${formatYen(record.deduction ?? 0)}${record.returned ? `・返す分 ${formatYen(record.returned)}` : ''} で0円になり、振込はありません`}</span>}
                     <span className={styles.note}>{state.text}</span>
                   </span>
                   {record.matchesKey ? <StatusBadge tone="success">さきほどの確定</StatusBadge> : null}

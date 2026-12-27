@@ -1,5 +1,9 @@
 import type { AffiliateBankAccountType } from './affiliate-bank-profile.js';
 import { hasConversionApprovalRevision } from './conversion-approval-revision.js';
+import { conversionLineSql, isReturnLineSql, planSettlementCarries, returnedDeductionMonths, settlementCarries, SETTLEMENT_CARRIES_SQL, type SettlementCarry } from './affiliate-settlement-carry.js';
+import {
+  batchAmountsAgreeSql, batchPayeeCountSql, needsTransfer, SETTLEMENT_AMOUNTS_UNCHANGED_SQL, settlementAmountsAgree, settlementAmountsUnchangedBinds, TRANSFER_ACCOUNT_COLUMNS, transferLines,
+} from './affiliate-transfer.js';
 import { settlementSurvived, settlementWriteStatements, UNSYNCED_REWARDS_SQL, unsettledConversionBinds, unsettledConversionsSql } from './affiliate-settlements.js';
 
 export {
@@ -27,14 +31,18 @@ export interface AffiliateSettlementPreviewRow {
   affiliateId: string;
   affiliateName: string;
   code: string;
-  /** 今回払う額。取消の差し引き後。 */
+  /** 今回払う額。grossAmount + returned - deduction。 */
   amount: number;
-  /** 差し引き前の報酬額。amount + deduction と等しい。 */
+  /** 今回の成果の報酬額。返す分だけの人は 0。 */
   grossAmount: number;
   /** 今回差し引く取消額。無いときは 0。 */
   deduction: number;
+  /** 前に差し引いた後で認め直され、今回返す額。無いときは 0。 */
+  returned: number;
   conversionCount: number;
   bankProfileRegistered: boolean;
+  /** 振り込む物があるか。差し引きと返す分で0円になった人は false。 */
+  transferRequired: boolean;
 }
 
 /**
@@ -78,6 +86,8 @@ export interface AffiliateAccountSettlementPreview {
   };
   /** 今回差し引く取消額の合計。 */
   totalDeduction: number;
+  /** 前に差し引いた後で認め直され、今回返す額の合計。 */
+  totalReturned: number;
   /**
    * 今回引ききれず次回へ繰り越す取消額。次回200円・取消300円なら
    * 200を引き、残り100を繰り越す(正の振込はしない)。
@@ -146,80 +156,37 @@ const closeTargetKeySql = (hasRevision: boolean) =>
      || ':' || ${hasRevision ? "COALESCE(ce.approval_revision, '-')" : "'-'"} || ':' || COALESCE(a.hold_days, 0)`;
 
 /** 締める物の全部。版の計算と、書く瞬間の照合に、同じ一覧を渡す。 */
-type CloseTargets = { conversions: string[]; debits: string[] };
-const closeTargets = (rows: EligibleRewardRow[], debits: UnappliedDebit[]): CloseTargets =>
-  ({ conversions: rows.map((row) => row.close_key), debits: debits.map((debit) => debit.closeKey) });
+type CloseTargets = { conversions: string[]; carries: string[] };
+const closeTargets = (rows: EligibleRewardRow[], carries: SettlementCarry[]): CloseTargets =>
+  ({ conversions: rows.map((row) => row.close_key), carries: carries.map((carry) => carry.closeKey) });
 
 /**
  * 画面に見せた締めの版。店・期間と、締める物の全部から作る。
- * 差し引きの割り当ては、この一覧から決まる。
+ * 差し引きと返す分の割り当ては、この一覧から決まる。
  */
 async function accountPreviewVersion(
   input: { tenantId: string; lineAccountId: string; periodFrom: string; periodTo: string },
   targets: CloseTargets,
 ): Promise<string> {
   return sha256(JSON.stringify([
-    input.tenantId, input.lineAccountId, input.periodFrom, input.periodTo, targets.conversions, targets.debits,
+    input.tenantId, input.lineAccountId, input.periodFrom, input.periodTo, targets.conversions, targets.carries,
   ]));
 }
-
-type UnappliedDebit = {
-  id: string;
-  affiliateId: string;
-  amount: number;
-  unapplied: number;
-  createdAt: string;
-  closeKey: string;
-  /** 前の締めで一部を引いた残りか。1つの取り消しを引けるのは1回だけなので、残りは次の締めに書けない。 */
-  partlyApplied: boolean;
-};
-
-/** 未適用の取り消し。読む時と、締めを書く瞬間の照合で同じ式を使う。 */
-const UNAPPLIED_DEBITS_SQL = `SELECT u.*,
-            u.id || ':' || u.affiliate_id || ':' || CAST(ROUND(u.unapplied) AS INTEGER) || ':' || u.created_at AS close_key
-       FROM (SELECT d.id, d.affiliate_id,
-            d.amount_minor AS amount,
-            d.amount_minor + COALESCE(SUM(sl.amount_minor), 0) AS unapplied,
-            d.created_at,
-            EXISTS (SELECT 1 FROM affiliate_settlement_lines used WHERE used.entry_id = d.id) AS partly_applied
-       FROM affiliate_reward_entries d
-       LEFT JOIN affiliate_settlement_lines sl
-         ON sl.entry_id = d.id AND sl.status = 'included'
-      WHERE d.organization_id = ? AND d.line_account_id = ?
-        AND d.entry_type = 'debit'
-        -- 再承認で確定が戻った成果の相殺は取り立てない。
-        -- 確定が有効なまま残る限り、却下の取り消しは無かったことになる。
-        AND NOT EXISTS (
-          SELECT 1 FROM affiliate_reward_entries c
-           WHERE c.conversion_event_id = d.conversion_event_id
-             AND c.entry_type = 'credit'
-             AND c.status <> 'reversed'
-        )
-        -- 差し引くのは、締めの明細に入った確定の取り消しだけ。払う約束をしていない分は引かない。
-        -- だれから引くかは台帳の行が持つので、成果の紹介者が外れていても変わらない。
-        AND EXISTS (
-          SELECT 1 FROM affiliate_reward_entries c
-            JOIN affiliate_settlement_lines closed ON closed.entry_id = c.id AND closed.status = 'included'
-           WHERE c.conversion_event_id = d.conversion_event_id AND c.entry_type = 'credit'
-             AND c.affiliate_id = d.affiliate_id
-        )
-      GROUP BY d.id) u
-      WHERE ROUND(u.unapplied) > 0`;
 
 /** source の key が、渡した一覧（JSON の配列）と過不足なく同じか。件数が同じで、一覧に無い行が無ければ同じ。 */
 const sameSetSql = (source: string) =>
   `(SELECT COUNT(*) = ? AND COALESCE(SUM(key NOT IN (SELECT value FROM json_each(?))), 0) = 0 FROM (${source}))`;
 const sameSetBinds = (keys: string[]) => [keys.length, JSON.stringify(keys)];
 
-/** 締めの見出しを書く条件。見せた対象と差し引きが、書く瞬間の物と全部同じ時だけ真になる。 */
+/** 締めの見出しを書く条件。見せた対象と差し引き・返す分が、書く瞬間の物と全部同じ時だけ真になる。 */
 const closeTargetsUnchangedSql = (hasRevision: boolean) => `${sameSetSql(
   `SELECT ${closeTargetKeySql(hasRevision)} AS key ${unsettledConversionsSql('account')} AND ROUND(calc.amount_minor) > 0`,
-)} AND ${sameSetSql(`SELECT close_key AS key FROM (${UNAPPLIED_DEBITS_SQL})`)}
+)} AND ${sameSetSql(`SELECT close_key AS key FROM (${SETTLEMENT_CARRIES_SQL})`)}
      AND NOT EXISTS (SELECT 1 ${UNSYNCED_REWARDS_SQL})`;
 const closeTargetsUnchangedBinds = (input: { tenantId: string; lineAccountId: string; periodTo: string }, targets: CloseTargets) => [
   ...sameSetBinds(targets.conversions),
   ...unsettledConversionBinds({ lineAccountId: input.lineAccountId, tenantId: input.tenantId, now: input.periodTo }),
-  ...sameSetBinds(targets.debits),
+  ...sameSetBinds(targets.carries),
   input.tenantId, input.lineAccountId,
   input.tenantId, input.lineAccountId,
 ];
@@ -251,100 +218,11 @@ async function unsyncedRewards(db: D1Database, input: { tenantId: string; lineAc
   };
 }
 
-/**
- * まだ次の締めへ入れていない取消(debit)を古い順で返す。
- * 消費の記録は締め明細行(entry_id 参照)。行が付けば適用済みで、
- * もう次の締めには出てこない(二重控除しない)。
- * 台帳が無い環境(移行前)では空を返して既存表示を壊さない。
- */
-/**
- * 試験から確かめるために公開する、未適用の取り立て(clawback)の読み取り。
- * 締め→却下で起こした相殺は、再承認で確定が戻ると取り立て対象から外す。
- */
-export async function unappliedSettlementDebits(
-  db: D1Database,
-  input: { tenantId: string; lineAccountId: string },
-): Promise<UnappliedDebit[]> {
-  const tables = await db.prepare(
-    "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('affiliate_reward_entries','affiliate_settlement_lines')",
-  ).all<{ name: string }>();
-  if (tables.results.length < 2) return [];
-  const rows = await db.prepare(
-    `${UNAPPLIED_DEBITS_SQL}
-      ORDER BY u.created_at, u.id`,
-  ).bind(input.tenantId, input.lineAccountId).all<{
-    id: string; affiliate_id: string; amount: number; unapplied: number; created_at: string; close_key: string; partly_applied: number;
-  }>();
-  return rows.results.map((row) => ({
-    id: row.id,
-    affiliateId: row.affiliate_id,
-    amount: Math.round(Number(row.amount)),
-    unapplied: Math.round(Number(row.unapplied)),
-    createdAt: row.created_at,
-    closeKey: row.close_key,
-    partlyApplied: Boolean(row.partly_applied),
-  }));
-}
-
-type DeductionPlan = {
-  /** 紹介者ごとの今回差し引き額。 */
-  perAffiliate: Map<string, number>;
-  /** 書き込む取消行。amount は負数。 */
-  lines: Array<{ debitId: string; affiliateId: string; amount: number }>;
-  totalDeduction: number;
-  /** 今回引ききれず次回へ繰り越す分。 */
-  carried: { count: number; amount: number };
+const grossOf = (rows: EligibleRewardRow[]): Map<string, number> => {
+  const gross = new Map<string, number>();
+  for (const row of rows) gross.set(row.affiliate_id, (gross.get(row.affiliate_id) ?? 0) + Math.round(Number(row.reward_amount)));
+  return gross;
 };
-
-/**
- * 紹介者の今回報酬へ、未適用の古い取消から充てる計画。
- * 同一アカウント・同一紹介者の締めへ一度だけ適用する。
- * 報酬を超える取消は報酬分だけ引き、残りは繰り越す(正の振込はしない)。
- * プレビューと締めはこの同じ計画から作る。
- */
-function planDeductionApplication(
-  grossByAffiliate: Map<string, number>,
-  debits: UnappliedDebit[],
-): DeductionPlan {
-  const byAffiliate = new Map<string, UnappliedDebit[]>();
-  for (const debit of debits) {
-    const list = byAffiliate.get(debit.affiliateId) ?? [];
-    list.push(debit);
-    byAffiliate.set(debit.affiliateId, list);
-  }
-  const perAffiliate = new Map<string, number>();
-  const lines: DeductionPlan['lines'] = [];
-  const consumed = new Map<string, number>();
-  let totalDeduction = 0;
-  for (const [affiliateId, gross] of grossByAffiliate) {
-    let rest = gross;
-    let deduction = 0;
-    for (const debit of byAffiliate.get(affiliateId) ?? []) {
-      if (rest <= 0) break;
-      const use = Math.min(rest, debit.unapplied);
-      if (use <= 0) continue;
-      lines.push({ debitId: debit.id, affiliateId, amount: -use });
-      consumed.set(debit.id, (consumed.get(debit.id) ?? 0) + use);
-      deduction += use;
-      rest -= use;
-    }
-    perAffiliate.set(affiliateId, deduction);
-    totalDeduction += deduction;
-  }
-  let carriedCount = 0;
-  let carriedAmount = 0;
-  for (const debit of debits) {
-    const remainder = debit.unapplied - (consumed.get(debit.id) ?? 0);
-    if (remainder > 0) {
-      carriedCount += 1;
-      carriedAmount += remainder;
-    }
-  }
-  return {
-    perAffiliate, lines, totalDeduction,
-    carried: { count: carriedCount, amount: carriedAmount },
-  };
-}
 
 export async function previewAffiliateAccountSettlement(
   db: D1Database,
@@ -364,34 +242,35 @@ export async function previewAffiliateAccountSettlement(
       approvedAt: row.approved_at,
       rewardAmount: Math.round(Number(row.reward_amount)),
     }));
-  const grossByAffiliate = new Map<string, number>();
-  for (const row of rows) {
-    grossByAffiliate.set(
-      row.affiliate_id,
-      (grossByAffiliate.get(row.affiliate_id) ?? 0) + Math.round(Number(row.reward_amount)),
-    );
-  }
-  // 締め後の取消は次の締めで差し引く。紹介者ごとに未適用の
-  // 古い取消から充て、引ききれない分は次回へ繰り越す。
-  const debits = await unappliedSettlementDebits(db, input);
-  const plan = planDeductionApplication(grossByAffiliate, debits);
+  const grossByAffiliate = grossOf(rows);
+  // 締めた後の取り消しは差し引き、差し引いた後で認め直された分は返す。
+  // 返す分だけの人も、振込先の登録と一緒に見込みへ並べる。
+  const carries = await settlementCarries(db, input);
+  const plan = planSettlementCarries(grossByAffiliate, carries);
   const grouped = new Map<string, AffiliateSettlementPreviewRow>();
+  const include = (person: Pick<AffiliateSettlementPreviewRow, 'affiliateId' | 'affiliateName' | 'code' | 'bankProfileRegistered'>) => {
+    const current = grouped.get(person.affiliateId);
+    if (current) return current;
+    const grossAmount = grossByAffiliate.get(person.affiliateId) ?? 0;
+    const { deduction, returned } = plan.perAffiliate.get(person.affiliateId) ?? { deduction: 0, returned: 0 };
+    const amount = grossAmount + returned - deduction;
+    const created = { ...person, amount, grossAmount, deduction, returned, conversionCount: 0, transferRequired: needsTransfer(amount) };
+    grouped.set(person.affiliateId, created);
+    return created;
+  };
   for (const row of rows) {
-    const gross = grossByAffiliate.get(row.affiliate_id) ?? 0;
-    const deduction = plan.perAffiliate.get(row.affiliate_id) ?? 0;
-    const current = grouped.get(row.affiliate_id) ?? {
-      affiliateId: row.affiliate_id,
-      affiliateName: row.affiliate_name,
-      code: row.affiliate_code,
-      // amount は純額(報酬−差し引き)。元の報酬と差し引きは別に持つ。
-      amount: gross - deduction,
-      grossAmount: gross,
-      deduction,
-      conversionCount: 0,
+    include({
+      affiliateId: row.affiliate_id, affiliateName: row.affiliate_name, code: row.affiliate_code,
       bankProfileRegistered: row.bank_profile_version !== null,
-    };
-    current.conversionCount += 1;
-    grouped.set(row.affiliate_id, current);
+    }).conversionCount += 1;
+  }
+  for (const carry of carries) {
+    if (carry.left < 0) {
+      include({
+        affiliateId: carry.affiliateId, affiliateName: carry.affiliateName, code: carry.affiliateCode,
+        bankProfileRegistered: carry.bankProfileRegistered,
+      });
+    }
   }
   // 期間の始まりより前の承認分は「繰越」として別に数える。
   // 時刻は julianday 相当の瞬時比較(new Date の時刻値)で揃える。
@@ -414,9 +293,10 @@ export async function previewAffiliateAccountSettlement(
       amount: carried.reduce((sum, row) => sum + Math.round(Number(row.reward_amount)), 0),
     },
     totalDeduction: plan.totalDeduction,
+    totalReturned: plan.totalReturned,
     carriedDeduction: plan.carried,
     unsyncedRewards: await unsyncedRewards(db, input),
-    previewVersion: await accountPreviewVersion(input, closeTargets(rows, debits)),
+    previewVersion: await accountPreviewVersion(input, closeTargets(rows, carries)),
   };
 }
 
@@ -426,18 +306,18 @@ const REFUSED_BEFORE_RUN = /SQLITE_TOOBIG|string or blob too big|too many SQL va
 export type CloseAffiliateAccountSettlementResult =
   | { kind: 'created' | 'duplicate'; settlementId: string; totalAmount: number; conversionCount: number; version: number; closedAt: string }
   | { kind: 'empty' | 'changed' | 'idempotency_conflict' | 'too_many' }
-  /** 差し引きの残りがある人がいて、店の締めごと書けない。amount はその残りの合計。 */
+  /** 2回目の返しが要る人がいて、店の締めごと書けない。amount はその額の合計。 */
   | { kind: 'debit_left'; affiliateCount: number; amount: number }
   | ({ kind: 'unsynced_rewards' } & UnsyncedRewards);
 
-/** 同じキーで済んだ締め。件数は、差し引きの行を除いた成果の数。 */
+/** 同じキーで済んだ締め。件数は、差し引きと返す行を除いた成果の数。 */
 async function findClosedByKey(
   db: D1Database,
   input: { tenantId: string; lineAccountId: string; idempotencyKey: string; requestFingerprint: string },
 ): Promise<CloseAffiliateAccountSettlementResult | null> {
   const row = await db.prepare(
     `SELECT id, total_amount_minor, version, closed_at, request_fingerprint,
-            (SELECT COUNT(*) FROM affiliate_settlement_lines sl WHERE sl.settlement_id = s.id AND sl.amount_minor > 0) AS line_count
+            (SELECT COUNT(*) FROM affiliate_settlement_lines sl WHERE sl.settlement_id = s.id AND ${conversionLineSql('sl')}) AS line_count
        FROM affiliate_settlements s
       WHERE organization_id = ? AND line_account_id = ? AND idempotency_key = ?`,
   ).bind(input.tenantId, input.lineAccountId, input.idempotencyKey).first<{
@@ -470,41 +350,33 @@ export async function closeAffiliateAccountSettlement(
   // 行集合は1回だけ取得し、版照合と明細書込みの両方に使う。
   // 照合後に取り直すと、その隙に承認・締めが変わってheaderと明細がずれる。
   const rows = await eligibleRewards(db, input);
-  const debits = await unappliedSettlementDebits(db, input);
+  const carries = await settlementCarries(db, input);
   const unsynced = await unsyncedRewards(db, input);
   // 対象より後に読む。対象を読む前に済んだ同じ操作の締めは、必ずここで見つかる。
   const existing = await findClosedByKey(db, input);
   if (existing) return existing;
   if (unsynced.count > 0) return { kind: 'unsynced_rewards', ...unsynced };
-  if (rows.length === 0) return { kind: 'empty' };
+  if (rows.length === 0 && carries.every((carry) => carry.left > 0)) return { kind: 'empty' };
   // プレビューと同じ差し引き計画を作り、版で照合する。
   // 報酬だけでなく未適用の取消も版に入るため、プレビュー後に来た
   // 取消は changed で止まる(黙って別額では締めない)。
-  const grossByAffiliate = new Map<string, number>();
-  for (const row of rows) {
-    grossByAffiliate.set(
-      row.affiliate_id,
-      (grossByAffiliate.get(row.affiliate_id) ?? 0) + Math.round(Number(row.reward_amount)),
-    );
-  }
-  const plan = planDeductionApplication(grossByAffiliate, debits);
-  const targets = closeTargets(rows, debits);
+  const grossByAffiliate = grossOf(rows);
+  const plan = planSettlementCarries(grossByAffiliate, carries);
+  const targets = closeTargets(rows, carries);
   if (await accountPreviewVersion(input, targets) !== input.expectedPreviewVersion) {
     return { kind: 'changed' };
   }
-  const planned = new Set(plan.lines.map((line) => line.debitId));
-  const left = debits.filter((debit) => debit.partlyApplied && planned.has(debit.id));
+  // 承認の口が2回目の返しを断るので、普段は起きない。残っていれば、黙って払い足りないまま締めない。
+  const left = carries.filter((carry) => carry.left < 0 && carry.returnedBefore);
   if (left.length > 0) {
     return {
       kind: 'debit_left',
-      affiliateCount: new Set(left.map((debit) => debit.affiliateId)).size,
-      amount: left.reduce((sum, debit) => sum + debit.unapplied, 0),
+      affiliateCount: new Set(left.map((carry) => carry.affiliateId)).size,
+      amount: left.reduce((sum, carry) => sum - carry.left, 0),
     };
   }
-  const totalAmount = Array.from(grossByAffiliate).reduce(
-    (sum, [affiliateId, gross]) => sum + gross - (plan.perAffiliate.get(affiliateId) ?? 0),
-    0,
-  );
+  const totalAmount = Array.from(grossByAffiliate.values()).reduce((sum, gross) => sum + gross, 0)
+    + plan.totalReturned - plan.totalDeduction;
   const now = input.now ?? new Date().toISOString();
   const settlementId = crypto.randomUUID();
   const statements: D1PreparedStatement[] = [db.prepare(
@@ -534,10 +406,8 @@ export async function closeAffiliateAccountSettlement(
       amount: Math.round(Number(row.reward_amount)),
       approvedAt: row.approved_at,
     })),
-    // 取消の消費行。同じ取消を別締めが先に付けたら書かず、
-    // 巻き戻しで締めごと消える(部分適用は残らない)。
-    expectedDebitEntryIds: plan.lines.map((line) => line.debitId),
-    debitLines: plan.lines,
+    // 差し引きと返す行。1行でも書けなければ、締めごと巻き戻る。
+    carryLines: plan.lines,
   }));
   try {
     await db.batch(statements);
@@ -570,7 +440,7 @@ type PayoutBatchRow = {
   export_object_key: string | null; export_expires_at: string | null;
   exported_at: string | null;
   download_token_hash: string | null; export_idempotency_key: string | null;
-  export_request_fingerprint: string | null; created_at: string;
+  export_request_fingerprint: string | null; created_at: string; payee_count?: number;
 };
 
 export interface AffiliatePayoutBatch {
@@ -578,6 +448,8 @@ export interface AffiliatePayoutBatch {
   currency: string; lineCount: number; state: string; bankFormat: string | null;
   fileChecksum: string | null; version: number; downloadExpiresAt: string | null;
   createdAt: string;
+  /** 銀行用CSVに出る人の数。数えていない返事では付けない。 */
+  payeeCount?: number;
 }
 
 function payoutBatch(row: PayoutBatchRow): AffiliatePayoutBatch {
@@ -587,6 +459,7 @@ function payoutBatch(row: PayoutBatchRow): AffiliatePayoutBatch {
     lineCount: Number(row.line_count), state: row.state, bankFormat: row.bank_format,
     fileChecksum: row.file_checksum, version: Number(row.version),
     downloadExpiresAt: row.export_expires_at, createdAt: row.created_at,
+    ...(row.payee_count == null ? {} : { payeeCount: Number(row.payee_count) }),
   };
 }
 
@@ -596,12 +469,19 @@ export type CreateAffiliatePayoutBatchResult =
   | { kind: 'already_exists'; batch: AffiliatePayoutBatch }
   | { kind: 'not_found' }
   | { kind: 'changed' }
+  /** 全員が0円で、振り込む相手がいない。 */
+  | { kind: 'nothing_to_transfer' }
+  /** 締めの合計・行の合計・人ごとの振込額のどれかが違うか、CSVに出る行が1人1行のプラスの額にならない。 */
+  | { kind: 'amount_mismatch' }
   | { kind: 'bank_missing'; missingAffiliateIds: string[] }
   | { kind: 'idempotency_conflict' };
 
 // 同じ締めに古い準備が2つある時に選ぶ1つ。未書き出しの方を出すと、書き出しで断られて先へ進めない。
 const payoutBatchPriority = `ORDER BY CASE WHEN state IN ('exported','imported') OR exported_at IS NOT NULL THEN 0 ELSE 1 END,
                created_at, id`;
+/** 書いた行が合わない時に、作成のまとまりを丸ごと取り消すための、わざと断られる更新の返事。 */
+const PAYOUT_BATCH_REFUSED = /NOT NULL constraint failed: affiliate_payout_batches\.line_count/;
+const PAYOUT_BATCH_SQL = `SELECT b.*, ${batchPayeeCountSql('b')} AS payee_count FROM affiliate_payout_batches b`;
 
 export async function createAffiliatePayoutBatch(
   db: D1Database,
@@ -612,7 +492,7 @@ export async function createAffiliatePayoutBatch(
   },
 ): Promise<CreateAffiliatePayoutBatchResult> {
   const readReplay = () => db.prepare(
-    `SELECT * FROM affiliate_payout_batches
+    `${PAYOUT_BATCH_SQL}
       WHERE organization_id = ? AND line_account_id = ? AND idempotency_key = ?`,
   ).bind(input.tenantId, input.lineAccountId, input.idempotencyKey).first<PayoutBatchRow>();
   const replayResult = (row: PayoutBatchRow): CreateAffiliatePayoutBatchResult =>
@@ -620,7 +500,7 @@ export async function createAffiliatePayoutBatch(
       ? { kind: 'duplicate', batch: payoutBatch(row) }
       : { kind: 'idempotency_conflict' };
   const readExisting = () => db.prepare(
-    `SELECT * FROM affiliate_payout_batches
+    `${PAYOUT_BATCH_SQL}
       WHERE organization_id = ? AND line_account_id = ? AND settlement_id = ?
       ${payoutBatchPriority} LIMIT 1`,
   ).bind(input.tenantId, input.lineAccountId, input.settlementId).first<PayoutBatchRow>();
@@ -654,7 +534,10 @@ export async function createAffiliatePayoutBatch(
     account_number_encrypted: string | null; account_last4: string | null;
     account_holder_name: string | null;
   }>();
-  const missing = Array.from(new Set(lines.results
+  const transfers = transferLines(lines.results);
+  if (!settlementAmountsAgree(Number(settlement.total_amount_minor), lines.results, transfers.totalAmount)) return { kind: 'amount_mismatch' };
+  if (transfers.payeeCount === 0) return { kind: 'nothing_to_transfer' };
+  const missing = Array.from(new Set(transfers.lines
     .filter((line) => !line.account_number_encrypted)
     .map((line) => line.affiliate_id)));
   if (missing.length > 0) return { kind: 'bank_missing', missingAffiliateIds: missing };
@@ -670,6 +553,7 @@ export async function createAffiliatePayoutBatch(
        FROM affiliate_settlements s
       WHERE s.id = ? AND s.organization_id = ? AND s.line_account_id = ?
         AND s.version = ? AND s.state = 'closed'
+        AND ${SETTLEMENT_AMOUNTS_UNCHANGED_SQL}
         AND NOT EXISTS (
           SELECT 1 FROM affiliate_payout_batches existing
            WHERE existing.organization_id = s.organization_id AND existing.line_account_id = s.line_account_id
@@ -679,11 +563,12 @@ export async function createAffiliatePayoutBatch(
            WHERE replay.organization_id = s.organization_id AND replay.line_account_id = s.line_account_id
              AND replay.idempotency_key = ?)`,
   ).bind(
-    id, lines.results.length, input.bankFormat, input.actorId, now,
+    id, transfers.payeeCount, input.bankFormat, input.actorId, now,
     input.idempotencyKey, input.requestFingerprint, input.settlementId,
-    input.tenantId, input.lineAccountId, input.expectedVersion, input.idempotencyKey,
+    input.tenantId, input.lineAccountId, input.expectedVersion,
+    ...settlementAmountsUnchangedBinds(transfers), input.idempotencyKey,
   )];
-  for (const line of lines.results) {
+  for (const line of transfers.lines) {
     statements.push(db.prepare(
       `INSERT INTO affiliate_payout_batch_lines
          (id, batch_id, settlement_line_id, affiliate_id, amount_minor, bank_code,
@@ -698,14 +583,25 @@ export async function createAffiliatePayoutBatch(
       line.account_last4!, line.account_holder_name!, now, id,
     ));
   }
-  const [inserted] = await db.batch(statements);
+  // 実際に書いた行を、書き出す時と同じ式で確かめる。合わなければこの更新が断られ、見出しも行も残らない。
+  statements.push(db.prepare(
+    `UPDATE affiliate_payout_batches AS target SET line_count = NULL WHERE id = ? AND ${batchAmountsAgreeSql('target')} IS NOT 1`,
+  ).bind(id));
+  let inserted: D1Result;
+  try {
+    [inserted] = await db.batch(statements);
+  } catch (error) {
+    if (PAYOUT_BATCH_REFUSED.test(error instanceof Error ? error.message : String(error))) return { kind: 'amount_mismatch' };
+    throw error;
+  }
+  // 先に作った人がいるか、確かめた後に締めの版か額が変わった。1行も書いていない。
   if (Number(inserted.meta.changes ?? 0) !== 1) {
     const winnerByKey = await readReplay();
     if (winnerByKey) return replayResult(winnerByKey);
     const winner = await readExisting();
     return winner ? { kind: 'already_exists', batch: payoutBatch(winner) } : { kind: 'changed' };
   }
-  const row = await db.prepare('SELECT * FROM affiliate_payout_batches WHERE id = ?').bind(id).first<PayoutBatchRow>();
+  const row = await db.prepare(`${PAYOUT_BATCH_SQL} WHERE id = ?`).bind(id).first<PayoutBatchRow>();
   if (!row) throw new Error('affiliate payout batch was not created');
   return { kind: 'created', batch: payoutBatch(row) };
 }
@@ -715,7 +611,7 @@ const exportedPayoutCondition = "(other.state IN ('exported','imported') OR othe
 
 async function otherExportedPayoutBatch(db: D1Database, batch: PayoutBatchRow): Promise<AffiliatePayoutBatch | null> {
   const other = await db.prepare(
-    `SELECT other.* FROM affiliate_payout_batches other
+    `SELECT other.*, ${batchPayeeCountSql('other')} AS payee_count FROM affiliate_payout_batches other
       WHERE other.organization_id = ? AND other.line_account_id = ? AND other.settlement_id = ?
         AND other.id <> ? AND ${exportedPayoutCondition}
       ORDER BY other.exported_at, other.id LIMIT 1`,
@@ -726,23 +622,20 @@ async function otherExportedPayoutBatch(db: D1Database, batch: PayoutBatchRow): 
 export async function getAffiliatePayoutBatchExport(
   db: D1Database,
   input: { tenantId: string; lineAccountId: string; batchId: string },
-): Promise<{ batch: PayoutBatchRow; otherExportedBatch: AffiliatePayoutBatch | null; lines: Array<{
+): Promise<{ batch: PayoutBatchRow; amountsAgree: boolean; otherExportedBatch: AffiliatePayoutBatch | null; lines: Array<{
   affiliateId: string; amount: number; bankCode: string; bankName: string;
   branchCode: string; branchName: string; accountType: AffiliateBankAccountType;
   encryptedAccountNumber: string; accountLast4: string; accountHolderName: string;
 }> } | null> {
   const batch = await db.prepare(
-    `SELECT * FROM affiliate_payout_batches
+    `SELECT b.*, ${batchAmountsAgreeSql('b')} AS amounts_agree FROM affiliate_payout_batches b
       WHERE id = ? AND organization_id = ? AND line_account_id = ?`,
-  ).bind(input.batchId, input.tenantId, input.lineAccountId).first<PayoutBatchRow>();
+  ).bind(input.batchId, input.tenantId, input.lineAccountId).first<PayoutBatchRow & { amounts_agree: number | null }>();
   if (!batch) return null;
   const result = await db.prepare(
-    `SELECT COALESCE(affiliate_id, affiliate_id_history) AS affiliate_id, SUM(amount_minor) AS amount_minor, bank_code, bank_name,
-            branch_code, branch_name, account_type, account_number_encrypted,
-            account_last4, account_holder_name
+    `SELECT COALESCE(affiliate_id, affiliate_id_history) AS affiliate_id, SUM(amount_minor) AS amount_minor, ${TRANSFER_ACCOUNT_COLUMNS}
        FROM affiliate_payout_batch_lines WHERE batch_id = ?
-      GROUP BY COALESCE(affiliate_id, affiliate_id_history), bank_code, bank_name, branch_code, branch_name,
-               account_type, account_number_encrypted, account_last4, account_holder_name
+      GROUP BY COALESCE(affiliate_id, affiliate_id_history), ${TRANSFER_ACCOUNT_COLUMNS}
       ORDER BY affiliate_id`,
   ).bind(input.batchId).all<{
     affiliate_id: string; amount_minor: number; bank_code: string; bank_name: string;
@@ -750,8 +643,8 @@ export async function getAffiliatePayoutBatchExport(
     account_number_encrypted: string; account_last4: string; account_holder_name: string;
   }>();
   return {
-    batch, otherExportedBatch: await otherExportedPayoutBatch(db, batch),
-    lines: result.results.map((row) => ({
+    batch, amountsAgree: batch.amounts_agree === 1, otherExportedBatch: await otherExportedPayoutBatch(db, batch),
+    lines: transferLines(result.results).lines.map((row) => ({
       affiliateId: row.affiliate_id, amount: Number(row.amount_minor), bankCode: row.bank_code,
       bankName: row.bank_name, branchCode: row.branch_code, branchName: row.branch_name,
       accountType: row.account_type, encryptedAccountNumber: row.account_number_encrypted,
@@ -807,6 +700,7 @@ export async function markAffiliatePayoutExported(
             export_idempotency_key = ?, export_request_fingerprint = ?, version = version + 1
       WHERE id = ? AND organization_id = ? AND line_account_id = ?
         AND version = ? AND state = 'created'
+        AND ${batchAmountsAgreeSql('target')}
         AND NOT EXISTS (
           SELECT 1 FROM affiliate_payout_batches other
            WHERE other.organization_id = target.organization_id AND other.line_account_id = target.line_account_id
@@ -848,16 +742,21 @@ export interface AffiliateStatementSnapshot {
   /** 明細でも元報酬・差し引きを分けて見せる。無いときは 0。 */
   grossAmount: number;
   deductionAmount: number;
+  /** 前に差し引いた後で認め直され、この確定で返した額。無いときは 0。 */
+  returnedAmount: number;
+  /** 返した分を、元は何月の締めで差し引いたか（YYYY-MM）。台帳の行が消えていれば空。 */
+  returnedFrom: string[];
 }
 
 const STATEMENT_LINE_OWNER = 'COALESCE(sl.affiliate_id, sl.affiliate_id_history)';
 
 /**
- * 1つの確定の中の「その人の行」と「ほかの人の行」の集計。`?` は4つとも紹介者の番号。
+ * 1つの確定の中の「その人の行」と「ほかの人の行」の集計。`?` は5つとも紹介者の番号。
  * 元の報酬が消えても行は残るので、報酬の台帳ではなく締めの行そのものから数える。
  */
 export const STATEMENT_LINE_TOTALS_SQL = `
-  COALESCE(SUM(CASE WHEN ${STATEMENT_LINE_OWNER} = ? AND sl.status = 'included' AND sl.amount_minor > 0 THEN sl.amount_minor END), 0) AS gross_amount,
+  COALESCE(SUM(CASE WHEN ${STATEMENT_LINE_OWNER} = ? AND sl.status = 'included' AND ${conversionLineSql('sl')} THEN sl.amount_minor END), 0) AS gross_amount,
+  COALESCE(SUM(CASE WHEN ${STATEMENT_LINE_OWNER} = ? AND sl.status = 'included' AND ${isReturnLineSql('sl')} THEN sl.amount_minor END), 0) AS returned_amount,
   COALESCE(SUM(CASE WHEN ${STATEMENT_LINE_OWNER} = ? AND sl.status = 'included' AND sl.amount_minor < 0 THEN -sl.amount_minor END), 0) AS deduction_amount,
   COUNT(CASE WHEN ${STATEMENT_LINE_OWNER} = ? AND sl.status = 'included' THEN 1 END) AS line_count,
   COUNT(CASE WHEN ${STATEMENT_LINE_OWNER} IS NOT ? THEN 1 END) AS other_line_count`;
@@ -888,12 +787,12 @@ export async function prepareAffiliateStatement(
       WHERE s.id = ? AND s.organization_id = ? AND s.line_account_id = ?
       GROUP BY s.id`,
   ).bind(
-    affiliateId, affiliateId, affiliateId, affiliateId, affiliateId, affiliateId,
+    ...Array<string>(7).fill(affiliateId),
     input.settlementId, input.tenantId, input.lineAccountId,
   ).first<{
     settlement_id: string; version: number; state: string; period_from: string; period_to: string; currency: string;
     owner_id: string | null; affiliate_name: string | null; affiliate_code: string | null;
-    gross_amount: number; deduction_amount: number; line_count: number; other_line_count: number;
+    gross_amount: number; returned_amount: number; deduction_amount: number; line_count: number; other_line_count: number;
   }>();
   if (!row || !isStatementIssuable({
     state: row.state, ownerId: row.owner_id, affiliateId,
@@ -901,12 +800,14 @@ export async function prepareAffiliateStatement(
   })) return null;
   const grossAmount = Number(row.gross_amount);
   const deductionAmount = Number(row.deduction_amount);
+  const returnedAmount = Number(row.returned_amount);
   return {
     settlementId: row.settlement_id, settlementVersion: Number(row.version), affiliateId,
     affiliateName: row.affiliate_name ?? '削除済みのお客さま', affiliateCode: row.affiliate_code ?? '',
     periodFrom: row.period_from, periodTo: row.period_to,
-    totalAmount: grossAmount - deductionAmount, currency: row.currency, lineCount: Number(row.line_count),
-    grossAmount, deductionAmount,
+    totalAmount: grossAmount + returnedAmount - deductionAmount, currency: row.currency, lineCount: Number(row.line_count),
+    grossAmount, deductionAmount, returnedAmount,
+    returnedFrom: returnedAmount > 0 ? await returnedDeductionMonths(db, { settlementId: row.settlement_id, affiliateId }) : [],
   };
 }
 
@@ -1261,8 +1162,10 @@ export interface AffiliateSettlementResume {
     /** 知らせがまだで、リンクを開けない（または期限が近い）ために送れない時だけ付ける。 */
     statementLinkState?: Exclude<AffiliateStatementLinkState, 'open'>;
     bankProfileRegistered: boolean;
+    /** 振り込む物があるか。 */
+    transferRequired: boolean;
   }>;
-  batch: { id: string; state: string; lineCount: number; version: number; totalAmount: number } | null;
+  batch: { id: string; state: string; lineCount: number; payeeCount: number; version: number; totalAmount: number } | null;
 }
 
 /** 明細の知らせの送信記録から、画面に出す状態を決める。記録が無い時は不明とし、送り直しもさせない。 */
@@ -1306,7 +1209,7 @@ export async function getClosedAccountSettlement(
             s.period_from, s.period_to,
             (SELECT COUNT(*) FROM affiliate_settlement_lines sl
               WHERE sl.settlement_id = s.id AND sl.status = 'included'
-                AND sl.amount_minor > 0) AS line_count
+                AND ${conversionLineSql('sl')}) AS line_count
        FROM affiliate_settlements s
       WHERE s.organization_id = ? AND s.line_account_id = ?
         AND julianday(s.period_from) = julianday(?) AND julianday(s.period_to) = julianday(?)
@@ -1325,7 +1228,7 @@ export async function getClosedAccountSettlement(
               COALESCE(a.name, '削除済みのお客さま') AS affiliate_name,
               COALESCE(a.code, '') AS affiliate_code,
               SUM(sl.amount_minor) AS amount,
-              COUNT(CASE WHEN sl.amount_minor > 0 THEN 1 END) AS line_count,
+              COUNT(CASE WHEN ${conversionLineSql('sl')} THEN 1 END) AS line_count,
               (SELECT st.id FROM affiliate_statements st
                 WHERE st.settlement_id = sl.settlement_id
                   AND COALESCE(st.affiliate_id, st.affiliate_id_history) = COALESCE(sl.affiliate_id, sl.affiliate_id_history)
@@ -1369,11 +1272,11 @@ export async function getClosedAccountSettlement(
   }>();
 
   const batch = await db.prepare(
-    `SELECT id, state, line_count, version, total_amount_minor FROM affiliate_payout_batches
+    `SELECT id, state, line_count, version, total_amount_minor, ${batchPayeeCountSql('b')} AS payee_count FROM affiliate_payout_batches b
       WHERE organization_id = ? AND line_account_id = ? AND settlement_id = ?
       ${payoutBatchPriority} LIMIT 1`,
   ).bind(input.tenantId, input.lineAccountId, settlement.id).first<{
-    id: string; state: string; line_count: number; version: number; total_amount_minor: number;
+    id: string; state: string; line_count: number; version: number; total_amount_minor: number; payee_count: number;
   }>();
 
   const nowMs = Date.parse(input.now ?? new Date().toISOString());
@@ -1416,10 +1319,11 @@ export async function getClosedAccountSettlement(
             }
           : {}),
         bankProfileRegistered: line.bank_profile_registered === 1,
+        transferRequired: needsTransfer(Number(line.amount)),
       };
     }),
     batch: batch
-      ? { id: batch.id, state: batch.state, lineCount: Number(batch.line_count), version: Number(batch.version), totalAmount: Number(batch.total_amount_minor) }
+      ? { id: batch.id, state: batch.state, lineCount: Number(batch.line_count), payeeCount: Number(batch.payee_count), version: Number(batch.version), totalAmount: Number(batch.total_amount_minor) }
       : null,
   };
 }

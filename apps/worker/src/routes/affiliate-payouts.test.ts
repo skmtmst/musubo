@@ -94,7 +94,7 @@ beforeEach(() => {
   });
   dbMocks.consumeStepUpGrant.mockResolvedValue(true);
   dbMocks.getAffiliatePayoutBatchExport.mockResolvedValue({
-    batch: { id: 'batch-1', version: 1, state: 'created' },
+    batch: { id: 'batch-1', version: 1, state: 'created' }, amountsAgree: true,
     lines: [{
       affiliateId: 'affiliate-1', amount: 5000, bankCode: '0001', bankName: '銀行',
       branchCode: '001', branchName: '本店', accountType: 'ordinary',
@@ -244,6 +244,26 @@ describe('affiliate payout and statement API', () => {
     expect(await response.json()).toMatchObject({ missingAffiliateIds: ['affiliate-1'] });
   });
 
+  it('全員が0円なら、振込データを作らない理由を409で返す', async () => {
+    dbMocks.createAffiliatePayoutBatch.mockResolvedValueOnce({ kind: 'nothing_to_transfer' });
+    const response = await request('/api/affiliate-payout-batches', {
+      method: 'POST', headers: { 'Idempotency-Key': 'payout-batch-request-1' },
+      body: { lineAccountId: 'account-1', settlementId: 'settlement-1', expectedVersion: 1, bankFormat: 'zengin_csv' },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'NOTHING_TO_TRANSFER', error: expect.stringContaining('振り込む相手がいません') });
+  });
+
+  it('金額が合わない締めは、振込データを作らない理由を409で返す', async () => {
+    dbMocks.createAffiliatePayoutBatch.mockResolvedValueOnce({ kind: 'amount_mismatch' });
+    const response = await request('/api/affiliate-payout-batches', {
+      method: 'POST', headers: { 'Idempotency-Key': 'payout-batch-request-1' },
+      body: { lineAccountId: 'account-1', settlementId: 'settlement-1', expectedVersion: 1, bankFormat: 'zengin_csv' },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ success: false, code: 'PAYOUT_AMOUNT_MISMATCH', error: '金額が合いません。運営へお問い合わせください' });
+  });
+
   it('CSV出力にMFAを要求し、成功時だけ暗号口座を復号してR2へ保存する', async () => {
     dbMocks.consumeStepUpGrant.mockResolvedValueOnce(false);
     const missingMfa = await request('/api/affiliate-payout-batches/batch-1/export', {
@@ -325,6 +345,22 @@ describe('prelaunch CSV safety and retry checks', () => {
     expect(dbMocks.consumeStepUpGrant).not.toHaveBeenCalled();
     expect(bucket.put).not.toHaveBeenCalled();
   });
+  it('振り込む行が無いバッチは、本人確認を使わずに断り、空のCSVを作らない', async () => {
+    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce({ batch: { id: 'batch-1', version: 1, state: 'created' }, amountsAgree: true, lines: [] });
+    const response = await request(path, { method: 'POST', body, headers });
+    expect([response.status, (await response.json() as { code: string }).code]).toEqual([409, 'NOTHING_TO_TRANSFER']);
+    expect(dbMocks.consumeStepUpGrant).not.toHaveBeenCalled();
+    expect(bucket.put).not.toHaveBeenCalled();
+  });
+  it('金額が合わないバッチは、本人確認を使わずに断り、CSVを作らない', async () => {
+    const original = await dbMocks.getAffiliatePayoutBatchExport();
+    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce({ ...original, amountsAgree: false });
+    const response = await request(path, { method: 'POST', body, headers });
+    expect([response.status, (await response.json() as { code: string }).code]).toEqual([409, 'PAYOUT_AMOUNT_MISMATCH']);
+    expect(dbMocks.consumeStepUpGrant).not.toHaveBeenCalled();
+    expect(bucket.put).not.toHaveBeenCalled();
+    expect(dbMocks.markAffiliatePayoutExported).not.toHaveBeenCalled();
+  });
   it.each([null, { id: 'older-batch', state: 'exported' }])('allows an identical retry without consuming another one-time grant (%j)', async otherExportedBatch => {
     const { sha256Hex } = await import('../middleware/auth.js');
     const original = await dbMocks.getAffiliatePayoutBatchExport();
@@ -361,6 +397,29 @@ describe('bounded payout export retries', () => {
     expect((await request('/api/affiliate-payout-batches/batch-1/export', options)).status).toBe(428);
     expect((await request('/api/affiliate-payout-batches/batch-1/export', { ...options, headers: { ...headers, 'X-Step-Up-Token': 'fresh' } })).status).toBe(200);
     expect(dbMocks.consumeStepUpGrant).toHaveBeenCalledOnce();
+  });
+  it('全員が0円の書き出し済みデータの取り直しは、ファイルを渡さず、記録も本人確認も動かさない', async () => {
+    await prepareRetry(1);
+    const old = await dbMocks.getAffiliatePayoutBatchExport();
+    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValue({ ...old, lines: [] });
+    const response = await request('/api/affiliate-payout-batches/batch-1/export', { method: 'POST', body, headers });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true, data: { id: 'batch-1', state: 'exported', version: 2, totalAmount: 0, payeeCount: 0, downloadUrl: null } });
+    expect([dbMocks.markAffiliatePayoutExported, dbMocks.consumeStepUpGrant, dbMocks.decryptCredential, bucket.put].map((mock) => mock.mock.calls.length)).toEqual([0, 0, 0, 0]);
+  });
+  it('振り込む行のある書き出し済みデータの取り直しは、照合の結果によらず、その時のファイルを返す', async () => {
+    await prepareRetry(1);
+    const old = await dbMocks.getAffiliatePayoutBatchExport();
+    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValue({ ...old, amountsAgree: false });
+    expect((await request('/api/affiliate-payout-batches/batch-1/export', { method: 'POST', body, headers })).status).toBe(200);
+    expect(bucket.put).not.toHaveBeenCalled();
+  });
+  it('送金の行が無くても、金額が合わない書き出し済みデータは「振り込む人がいない」と言わない', async () => {
+    await prepareRetry(1);
+    const old = await dbMocks.getAffiliatePayoutBatchExport();
+    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValue({ ...old, amountsAgree: false, lines: [] });
+    const response = await request('/api/affiliate-payout-batches/batch-1/export', { method: 'POST', body, headers });
+    expect([response.status, (await response.json() as { code: string }).code]).toEqual([409, 'PAYOUT_AMOUNT_MISMATCH']);
   });
   it('lets the original staff retry within fifteen minutes without another grant or CSV write', async () => {
     await prepareRetry(14);

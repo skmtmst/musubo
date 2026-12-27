@@ -27,6 +27,7 @@ import { TextField as SharedTextField } from '@/components/shared/text-field'
 import { notifyToast } from '@/components/shared/toast'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { holdPayoutExport, readHeldPayoutExport, releasePayoutExport } from './payout-export-memory'
+import { NO_PAYOUT_FILE, hasNoPayoutFile, batchCountText, lacksBank, transferCounts } from './transfer'
 import { SentenceLines, WholeSentence } from './unconfirmed-bulk'
 
 /** 今読んだ締めの台帳。show は、読んだこの台帳をそのまま画面に出す（期間から取り直さない）。 */
@@ -35,7 +36,7 @@ export type ReadLedger = { ledger: AffiliateSettlementResume; show: () => void }
 /**
  * 締めを送った後の知らせ。1文ずつ並べ、言葉の途中で割らない。
  * lost は返事が途切れた時、refused は断られた時、tooMany は件数が多すぎて断られた時、
- * debitLeft は前の締めで引ききれなかった取り消しが残っていて断られた時（left は人数と残りの額）、
+ * debitLeft は差し引いた分をもう一度返す必要があって断られた時（left は人数とその額）、
  * unsynced は取り消しか承認の反映が終わっていない成果があって断られた時（left は件数と、画面から直せない件数と、直せる成果の友だちの名前）、
  * earlier は、その前に送った締めが済んだか分からないまま断られた時（この間は「何も締めていない」と言わない）、
  * duplicate は前に送った締めが済んでいた時（result はその締めの中身。今の対象とは額も件数も違うことがある）。
@@ -85,12 +86,12 @@ function stoppedReason(about: Stopped): string[] {
   if (about.reason === 'tooMany') return ['成果が多すぎて、一度に締められません。']
   if (about.reason === 'unsynced') return unsyncedReason()
   return [
-    '前の取り消しの差し引きが残っている人がいるため、', 'まだ締められません。',
-    ...(about.left ? [`残っているのは ${formatNumber(about.left.affiliateCount)} 人、${formatYen(about.left.amount)} です。`] : []),
+    '差し引いた分を、もう一度返す必要がある人がいるため、', 'まだ締められません。',
+    ...(about.left ? [`対象は ${formatNumber(about.left.affiliateCount)} 人、${formatYen(about.left.amount)} です。`] : []),
   ]
 }
 
-function closeCheckSentences(check: CloseCheck, left: number): string[] {
+function closeCheckSentences(check: CloseCheck, left: boolean): string[] {
   const about = check.stage === 'unreadable' ? check.target : check
   if (about.reason === 'duplicate') {
     const heading = `前に送った操作で、締めてありました（${closedSummary(about.result)}）。`
@@ -110,7 +111,7 @@ function closeCheckSentences(check: CloseCheck, left: number): string[] {
   if (lost) return [...heading, '締めた記録は、まだ見つかりません。', '少し待って、読み直してください。', 'もう一度［締める］を押しても、二重には締めません。']
   const wait = earlier ? ['少し待って、読み直してください。'] : []
   if (isStopped(about)) return [...heading, ...wait, ...(about.reason === 'unsynced' ? unsyncedFix(about.left) : ['担当へ連絡してください。'])]
-  if (left === 0) return [...heading, '今、締められる成果はありません。', ...wait]
+  if (!left) return [...heading, '今、締められる成果はありません。', ...wait]
   return [...heading, '今の内容に替えました。', '確かめてから、もう一度［締める］を押してください。', ...(earlier ? ['押しても、二重には締めません。'] : [])]
 }
 
@@ -131,6 +132,16 @@ function unsyncedLeftOf(data: unknown): UnsyncedLeft | null {
   if (typeof left?.count !== 'number' || typeof left.unfixableCount !== 'number') return null
   return { count: left.count, unfixableCount: left.unfixableCount, friendNames: Array.isArray(left.friendNames) ? left.friendNames.filter((name): name is string => typeof name === 'string') : [] }
 }
+
+/** 締める物があるか。成果が無くても、返す分だけで締められる。 */
+export const hasCloseTargets = (preview: Pick<AffiliateAccountSettlementPreview, 'conversionCount' | 'totalReturned'>) =>
+  preview.conversionCount > 0 || (preview.totalReturned ?? 0) > 0
+/** 払う額の内訳。差し引きも返す分も無ければ、元の報酬だけになる。 */
+export const amountBreakdown = (input: { gross: number; deduction: number; returned: number }, deductionWord: string) => [
+  `元の報酬 ${formatYen(input.gross)}`,
+  ...(input.deduction > 0 ? [`− ${deductionWord} ${formatYen(input.deduction)}`] : []),
+  ...(input.returned > 0 ? [`＋ 返す分 ${formatYen(input.returned)}`] : []),
+].join(' ')
 
 export const closedSummary = (result: Pick<AffiliateAccountSettlementResult, 'totalAmount' | 'conversionCount'>) =>
   `${formatYen(result.totalAmount)}・${formatNumber(result.conversionCount)} 件`
@@ -174,7 +185,8 @@ export function SettlementCloseDialog({
   const opened = useRef(0)
   const account = useRef(accountId)
   account.current = accountId
-  /* 返事を待つ間に店を替えていたら、前の店の結果は画面に入れず、短い知らせだけにする。 */
+  /* 返事や照合を待つ間に店を替えていたら、前の店の結果は画面に入れず、短い知らせだけにする。
+     締めたと言うのは、送った締めへの返事で分かった時だけ。後から読んだ台帳は別の締めかもしれないので、成立の証拠にしない。 */
   const tellLeftAccount = (closed: boolean) => {
     if (account.current === accountId) return
     if (closed) notifyToast('切り替え前の店の期間を締めました。その店に戻ると続けられます。', { tone: 'info' })
@@ -193,7 +205,8 @@ export function SettlementCloseDialog({
   }, [accountId, periodKey, scope])
 
   const excludedZero = preview?.excludedZeroAmount ?? null
-  const missing = preview?.affiliates.filter((item) => !item.bankProfileRegistered) ?? []
+  const missing = preview?.affiliates.filter(lacksBank) ?? []
+  const counts = preview ? transferCounts(preview.affiliates) : null
 
   /*
    * 締まったと分からない時は、台帳を読んで示す。取得中の読み取りは送る前の物かもしれないので使わない。
@@ -210,7 +223,7 @@ export function SettlementCloseDialog({
         readLedger(period),
         target.reason === 'refused' ? api.affiliates.settlementPreview(accountId, period) : null,
       ])
-      if (opened.current !== turn) return
+      if (opened.current !== turn) { tellLeftAccount(target.reason === 'duplicate'); return }
       if (target.reason === 'duplicate') {
         if (!found) throw new Error('closed settlement not readable yet')
         replaceHeldClose(accountId, period, target.sent, null)
@@ -233,6 +246,7 @@ export function SettlementCloseDialog({
       else setCheck({ reason: 'lost', stage: 'open' })
     } catch {
       if (opened.current === turn) setCheck({ reason: 'unreadable', stage: 'unreadable', target })
+      else tellLeftAccount(target.reason === 'duplicate')
     } finally {
       if (opened.current === turn) setBusy(false)
     }
@@ -330,17 +344,20 @@ export function SettlementCloseDialog({
                 <Button type="button" onClick={() => { void readAgain(reread) }} disabled={busy}>今の状態を読み直す</Button>
               ) : undefined}
             >
-              <SentenceLines sentences={closeCheckSentences(check, preview.conversionCount)} />
+              <SentenceLines sentences={closeCheckSentences(check, hasCloseTargets(preview))} />
             </Notice>
           ) : null}
           <dl className={styles.closeLines}>
-            <div><dt>対象</dt><dd>{duplicate ? `${formatNumber(duplicate.conversionCount)} 件` : `${formatNumber(preview.affiliates.length)} 人・${formatNumber(preview.conversionCount)} 件`}</dd></div>
+            <div><dt>対象</dt><dd>{duplicate ? `${formatNumber(duplicate.conversionCount)} 件` : `${formatNumber(preview.affiliates.length)} 人・${formatNumber(preview.conversionCount)} 件`}{!duplicate && counts ? <span className={styles.closeSub}>{counts}</span> : null}</dd></div>
             <div>
               <dt>合計</dt>
               <dd>
                 {formatYen((duplicate ?? preview).totalAmount)}
-                {!duplicate && (preview.totalDeduction ?? 0) > 0 ? (
-                  <span className={styles.closeSub}>{`元の報酬 ${formatYen(preview.totalAmount + (preview.totalDeduction ?? 0))} − 取消の差し引き ${formatYen(preview.totalDeduction ?? 0)}`}</span>
+                {!duplicate && ((preview.totalDeduction ?? 0) > 0 || (preview.totalReturned ?? 0) > 0) ? (
+                  <span className={styles.closeSub}>{amountBreakdown({
+                    gross: preview.totalAmount + (preview.totalDeduction ?? 0) - (preview.totalReturned ?? 0),
+                    deduction: preview.totalDeduction ?? 0, returned: preview.totalReturned ?? 0,
+                  }, '取消の差し引き')}</span>
                 ) : null}
               </dd>
             </div>
@@ -370,8 +387,8 @@ export function SettlementCloseDialog({
               <Button
                 type="button"
                 variant="primary"
-                onClick={() => { if (preview.conversionCount) void closeSettlement() }}
-                disabled={busy || !preview.conversionCount || unreadable}
+                onClick={() => { if (hasCloseTargets(preview)) void closeSettlement() }}
+                disabled={busy || !hasCloseTargets(preview) || unreadable}
                 title={unreadable ? '今の状態を読み直すと押せます' : undefined}
                 busy={busy}
                 busyLabel="締めています"
@@ -387,7 +404,7 @@ export function SettlementCloseDialog({
   )
 }
 
-export type PayoutBatchSummary = Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'version' | 'totalAmount'>
+export type PayoutBatchSummary = Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'payeeCount' | 'version' | 'totalAmount'>
 
 /** 同じ締めにもう振込データがあって断られた時の、その振込データ。別の理由の断りなら null。 */
 export function existingPayoutBatch(cause: unknown, code: 'PAYOUT_BATCH_ALREADY_EXISTS' | 'PAYOUT_SETTLEMENT_ALREADY_EXPORTED'): PayoutBatchSummary | null {
@@ -396,7 +413,7 @@ export function existingPayoutBatch(cause: unknown, code: 'PAYOUT_BATCH_ALREADY_
   return batch && typeof batch.id === 'string' && typeof batch.state === 'string' ? batch as PayoutBatchSummary : null
 }
 
-export const payoutBatchText = (batch: PayoutBatchSummary) => `${formatNumber(batch.lineCount)} 件・${formatYen(batch.totalAmount)}`
+export const payoutBatchText = (batch: PayoutBatchSummary) => `${batchCountText(batch)}・${formatYen(batch.totalAmount)}`
 
 const UNSURE_EXPORT = {
   exported: '銀行用CSVは書き出し済みですが、ファイルをまだ受け取っていません。もう一度本人確認をすると、同じファイルを受け取れます。振込データは増えません。',
@@ -418,7 +435,8 @@ export function PayoutStepUpDialog({
   accountId: string
   period: { periodFrom: string; periodTo: string }
   onClose: () => void
-  onExported: (downloadUrl: string) => void
+  /** 振り込む人がいない時は null。銀行用のファイルは無い。 */
+  onExported: (downloadUrl: string | null) => void
   /** 返事は途切れたが、今の状態は書き出し済みの時。ファイルはまだ受け取っていない。 */
   onFoundExported: (batch: PayoutBatchSummary) => void
   /** 同じ締めの別の振込データが、先に書き出されていた時。 */
@@ -471,6 +489,14 @@ export function PayoutStepUpDialog({
       if (!stillShown()) return
       const found = current.success ? current.data?.batch : null
       if (found?.id !== mine.id) throw new Error('payout batch not found')
+      /* 振り込む人がいないと確かめられた。受け取るファイルは無いので、この振込データの控えだけを外す。 */
+      if (hasNoPayoutFile(found)) {
+        releasePayoutExport(mine.id)
+        onFoundExported(found)
+        notifyToast(NO_PAYOUT_FILE)
+        onClose()
+        return
+      }
       const pending = readHeldPayoutExport(mine.id)
       /* 控えの版と違う振込データは書き出されていないので、控えの鍵では送れない。今の版で送る。 */
       if (found.state === 'created' && pending && pending.version !== found.version) {
@@ -506,6 +532,11 @@ export function PayoutStepUpDialog({
       const exported = await api.affiliates.exportPayoutBatch(mine.id, { lineAccountId: accountId, expectedVersion: held.version }, verified.data.token, held.key)
       if (!exported.success) throw new Error(exported.error)
       if (!stillShown()) {
+        if (exported.data.downloadUrl === null) {
+          releasePayoutExport(mine.id)
+          notifyToast('切り替え前の店に、振込する人はいません。銀行用のファイルはありません。', { tone: 'info' })
+          return
+        }
         notifyToast('切り替え前の店の銀行用CSVを書き出しました。ファイルは、その店に戻ると受け取れます。', { tone: 'info' })
         return
       }
@@ -537,7 +568,7 @@ export function PayoutStepUpDialog({
     }
   }
 
-  const summary = batch ? `書き出す中身：${payoutBatchText(batch)}` : undefined
+  const summary = batch ? `書き出す振込：${payoutBatchText(batch)}` : undefined
 
   return (
     <Dialog
