@@ -16,13 +16,28 @@ function faqItems() {
     .join("\n");
 }
 
-function newsItems() {
+const newsDate = (n) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(n.date)) throw new Error(`お知らせの日付は YYYY-MM-DD で書いてください：${n.date}`);
+  return n.date.replaceAll("-", ".");
+};
+
+// 行。スクリプトが動くときは窓で開き、動かないときは行の下に開く（:target）。
+function newsRows() {
   return newsData
-    .map((n) => {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(n.date)) throw new Error(`お知らせの日付は YYYY-MM-DD で書いてください：${n.date}`);
-      return `      <li><time datetime="${e(n.date)}">${e(n.date.replaceAll("-", "."))}</time><span>${e(n.title)}</span></li>`;
-    })
+    .map(
+      (n, i) =>
+        `      <li><a class="news-row" href="#news-${i + 1}" data-news="news-${i + 1}"><time datetime="${e(n.date)}">${newsDate(n)}</time><span class="nt"><b>${e(n.title)}</b><small>${e(n.category)}</small></span><span class="go" aria-hidden="true">→</span></a></li>`,
+    )
     .join("\n");
+}
+
+function newsArticles() {
+  return newsData
+    .map(
+      (n, i) =>
+        `<article class="news-full" id="news-${i + 1}" data-date="${newsDate(n)}" data-cat="${e(n.category)}">\n      <h3>${e(n.title)}</h3>\n${n.body.map((p) => `      <p>${e(p)}</p>`).join("\n")}\n    </article>`,
+    )
+    .join("\n    ");
 }
 
 // Promise given for Google Business Profile / Instagram (also checked by the Worker's
@@ -34,7 +49,8 @@ export function home(config, production) {
   const html = template
     .replaceAll("{{APP}}", e(app))
     .replace("{{FAQ}}", faqItems())
-    .replace("{{NEWS}}", newsItems())
+    .replace("{{NEWS}}", newsRows())
+    .replace("{{NEWS_FULL}}", newsArticles())
     .replace("{{YEAR}}", String(new Date().getFullYear()))
     .replace("{{OPERATOR}}", e(config.operator.name));
   if (!html.includes(NO_AUTO_SEND))

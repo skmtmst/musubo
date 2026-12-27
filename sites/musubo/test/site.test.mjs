@@ -281,7 +281,11 @@ test("トップは3Dなしでも読め、よくある質問・お知らせ・動
   assert.match(html, /<section class="blk" id="faq"/);
   // お知らせは content.mjs の newsData から出す。
   assert.ok(newsData.length >= 1);
-  assert.equal([...html.matchAll(/<time datetime="\d{4}-\d{2}-\d{2}">/g)].length, newsData.length);
+  assert.equal([...html.matchAll(/<a class="news-row" href="#news-\d+"[^>]*><time datetime="\d{4}-\d{2}-\d{2}">/g)].length, newsData.length);
+  // 行を押すと中身が開く。中身はHTMLに入っているので、スクリプトなしでも読める。
+  assert.equal([...html.matchAll(/<article class="news-full" id="news-\d+"/g)].length, newsData.length);
+  for (const n of newsData) for (const p of n.body) assert.ok(html.includes(escapeHtml(p)), n.title);
+  assert.match(html, /<dialog id="news-dialog" aria-labelledby="nd-title">/);
   assert.match(html, /<section class="blk" id="news"/);
   // 料金はトップに書かない（特定商取引法に基づく表記で案内する）。
   assert.doesNotMatch(html, /[0-9],[0-9]{3}円|¥[0-9]/);

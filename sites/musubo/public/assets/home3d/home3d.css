@@ -102,9 +102,35 @@ body.nogl .copy[data-fx=wide] :is(h1,h2){letter-spacing:.02em}
 .faq-item[open] .pm::after{transform:translate(-50%,-50%) rotate(0deg);background:#fff}
 .faq-a{padding:0 44px 26px 4px;color:var(--sub);font-size:15px;line-height:2}
 .faq-a p{margin:0}
+.blk-lead{margin:22px 0 0;color:var(--sub);font-size:14px;line-height:2}
 .news{list-style:none;margin:0;padding:0;border-bottom:1px solid #DDE2DC}
-.news li{display:grid;grid-template-columns:120px 1fr;gap:20px;align-items:baseline;padding:22px 4px;border-top:1px solid #DDE2DC;font-size:16px;line-height:1.7}
-.news time{font:600 13px/1 Inter,system-ui,sans-serif;letter-spacing:.06em;color:#12905C}
+.news li{border-top:1px solid #DDE2DC}
+.news-row{display:grid;grid-template-columns:130px 1fr 52px;gap:20px;align-items:center;padding:26px 4px;color:var(--ink);text-decoration:none}
+.news-row time,.nd-top time{font:500 14px/1 Inter,system-ui,sans-serif;letter-spacing:.08em;color:var(--sub)}
+.news-row .nt{display:grid;gap:8px;min-width:0}
+.news-row .nt b{font-weight:700;font-size:17px;line-height:1.6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.news-row .nt small,#nd-cat{font-size:12px;letter-spacing:.12em;color:#12905C}
+.news-row .go{width:52px;height:52px;border-radius:50%;border:1px solid #C9D0CA;display:grid;place-items:center;font-size:16px;transition:background .25s,border-color .25s,color .25s,transform .35s}
+.news-row:hover .go,.news-row:focus-visible .go{background:var(--green);border-color:var(--green);color:#fff;transform:translateX(4px)}
+.news-row:hover .nt b{color:#12905C}
+.news-full{display:none;padding:28px 4px 8px}
+.news-full:target{display:block}
+.news-full h3{margin:0 0 16px;font-size:18px}
+.news-full p{margin:0 0 14px;color:var(--sub);font-size:15px;line-height:2}
+html.modal{overflow:hidden}
+#news-dialog{width:min(920px,calc(100vw - 32px));max-height:min(86vh,860px);padding:0;border:0;border-radius:22px;background:var(--bg);color:var(--ink);box-shadow:0 30px 90px rgba(17,22,20,.28);overflow:hidden}
+#news-dialog[open]{display:grid;grid-template-rows:auto 1fr;animation:ndin .35s cubic-bezier(.2,.9,.2,1)}
+#news-dialog::backdrop{background:rgba(17,22,20,.55)}
+@keyframes ndin{from{opacity:0;transform:translateY(18px) scale(.98)}to{opacity:1;transform:none}}
+.nd-top{display:flex;align-items:center;gap:22px;padding:22px 28px 22px 40px;border-bottom:1px solid #DDE2DC}
+.nd-x{margin-left:auto;width:48px;height:48px;border-radius:50%;border:1px solid #C9D0CA;background:none;position:relative;cursor:pointer;transition:background .25s,border-color .25s}
+.nd-x::before,.nd-x::after{content:"";position:absolute;left:50%;top:50%;width:15px;height:1.5px;background:var(--ink);transform:translate(-50%,-50%) rotate(45deg);transition:background .25s}
+.nd-x::after{transform:translate(-50%,-50%) rotate(-45deg)}
+.nd-x:hover{background:var(--ink);border-color:var(--ink)}
+.nd-x:hover::before,.nd-x:hover::after{background:#fff}
+.nd-body{overflow:auto;padding:clamp(28px,5vw,56px) clamp(22px,8vw,120px) clamp(36px,6vw,64px);-webkit-overflow-scrolling:touch}
+#nd-title{margin:0;padding-bottom:26px;border-bottom:1px solid #DDE2DC;font-family:"Shippori Mincho B1","Hiragino Mincho ProN","Yu Mincho",serif;font-weight:800;font-size:clamp(22px,3vw,34px);line-height:1.5;letter-spacing:.04em}
+#nd-text p{margin:28px 0 0;color:var(--sub);font-size:16px;line-height:2.1}
 .site-foot{max-width:1120px;margin:clamp(72px,10vw,136px) auto 0;padding:40px 0 48px;border-top:1px solid #DDE2DC;display:grid;grid-template-columns:1fr auto auto;gap:24px 64px;align-items:start}
 .site-foot .fb img{height:24px;width:auto;display:block}
 .site-foot .fb p{margin:14px 0 0;font-family:"Shippori Mincho B1","Hiragino Mincho ProN","Yu Mincho",serif;font-weight:800;font-size:15px;letter-spacing:.08em;color:var(--sub)}
@@ -117,7 +143,13 @@ body.nogl #below{border-top:0;margin-top:72px}
   .blk{grid-template-columns:1fr;row-gap:28px;padding-top:72px}
   .faq-q{font-size:15px;padding:20px 2px;gap:14px}
   .faq-a{padding:0 2px 22px;font-size:14px;line-height:1.95}
-  .news li{grid-template-columns:1fr;gap:8px;padding:18px 2px;font-size:15px}
+  .blk-lead{margin-top:16px}
+  .news-row{grid-template-columns:1fr 44px;gap:8px 14px;padding:20px 2px}
+  .news-row time{grid-column:1/-1}
+  .news-row .nt b{font-size:15px;white-space:normal}
+  .news-row .go{width:44px;height:44px}
+  .nd-top{padding:14px 14px 14px 22px;gap:14px}
+  #nd-text p{font-size:15px;line-height:2;margin-top:22px}
   .site-foot{grid-template-columns:1fr 1fr;gap:28px 24px;margin-top:72px}
   .site-foot .fb{grid-column:1/-1}
 }

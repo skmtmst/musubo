@@ -1,3 +1,7 @@
+<dialog id="news-dialog" aria-labelledby="nd-title">
+  <div class="nd-top"><time id="nd-date"></time><span id="nd-cat"></span><button type="button" class="nd-x" aria-label="閉じる"></button></div>
+  <div class="nd-body"><h3 id="nd-title"></h3><div id="nd-text"></div></div>
+</dialog>
 <div class="sky" id="dawn"></div>
 <div class="sky" id="dusk"></div>
 <canvas id="stage" aria-label="むすぼんが緑の紐の上を転がり、日本を旅する3Dの場面"></canvas>
@@ -59,16 +63,22 @@
     </div>
   </section>
   <section class="blk" id="news" aria-labelledby="news-h">
-    <h2 id="news-h">お知らせ</h2>
+    <div class="blk-h">
+      <h2 id="news-h">お知らせ</h2>
+      <p class="blk-lead">新しい機能やサービスのお知らせをお届けします。</p>
+    </div>
+    <div class="news-wrap">
     <ul class="news">
 {{NEWS}}
     </ul>
+    {{NEWS_FULL}}
+    </div>
   </section>
   <footer class="site-foot">
     <div class="fb"><img src="/assets/home3d/logo.png" alt="musubo" width="157" height="24"><p>人と人を、結ぼう。</p></div>
     <nav aria-label="フッターメニュー"><a href="{{APP}}/register">無料ではじめる</a><a href="{{APP}}/login">ログイン</a><a href="/contact/">お問い合わせ</a></nav>
     <nav aria-label="法務情報"><a href="/terms/">利用規約</a><a href="/privacy/">プライバシーポリシー</a><a href="/legal/">特定商取引法に基づく表記</a></nav>
-    <p class="fine">© {{YEAR}} {{OPERATOR}}　LINEはLINEヤフー株式会社の商標または登録商標です。musuboは同社の公式サービスではありません。</p>
+    <p class="fine">© {{YEAR}} {{OPERATOR}}　LINEはLINEヤフー株式会社の商標または登録商標です。musuboは同社の公式サービスではありません。<br>GoogleとInstagramへ同時に投稿できます。外部へ送るのは、あなたが内容を確かめて実行したときだけ。確かめていない内容を自動で送ることはありません。</p>
   </footer>
 </div>
 </main>
