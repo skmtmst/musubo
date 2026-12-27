@@ -250,7 +250,8 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     href: ({ refId }) => `/auto-replies/edit?id=${enc(refId)}`,
   },
   {
-    kind: 'visit_stamp_card', table: 'visit_stamp_cards', name: 't.name',
+    // 絞り: 背景などの設定画像は現行の版だけから表示される。
+    kind: 'visit_stamp_card', table: 'visit_stamp_cards', where: 't.is_current = 1', id: 'COALESCE(t.series_id, t.id)', name: 't.name',
     accountIds: '(SELECT json_group_array(ca.line_account_id) FROM visit_stamp_card_accounts ca WHERE ca.card_id = t.id)',
     text: ['settings_json'], href: () => '/visit-stamps',
   },

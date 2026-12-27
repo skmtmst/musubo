@@ -12,7 +12,7 @@ import { forgetSessionSnapshot } from '@/lib/session-snapshot'
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }))
-vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner' }))
+vi.mock('@/lib/staff-role', async (original) => ({ ...await original<object>(), useStaffRole: () => 'owner' }))
 
 const fixture = accountEmailFixtures('A')
 

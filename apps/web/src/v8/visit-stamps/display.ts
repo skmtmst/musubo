@@ -52,13 +52,17 @@ export function sortedRewards(rewards: VisitStampReward[]): VisitStampReward[] {
 }
 
 /**
- * 特典の下の1行。サーバは使うと特典の個数だけスタンプを減らす。
- * いちばん大きい特典はカードが空になる＝「新しいカードへ」。途中の特典は減る数をそのまま書く。
+ * 特典の下の1行。カードの方式（milestoneRule）に応じて減らない案内と残高消費の案内を出し分ける。
  */
-export function rewardNote(reward: VisitStampReward, settings: VisitStampSettings): string {
-  return reward.stamps >= Math.max(...settings.rewards.map(r => r.stamps))
-    ? settings.completion === 'next_card' ? '使ったら次のカードへ' : '使ったら新しいカードへ'
-    : `使うとスタンプが ${reward.stamps} 個へる`
+export function rewardNote(reward: VisitStampReward, settings: VisitStampSettings, milestoneRule = true): string {
+  if (!milestoneRule) {
+    return reward.stamps >= Math.max(...settings.rewards.map(r => r.stamps))
+      ? settings.completion === 'next_card' ? '使ったら次のカードへ' : '使ったら新しいカードへ'
+      : `使うとスタンプが ${reward.stamps} 個へる`
+  }
+  return reward.stamps >= slotCount(settings)
+    ? settings.completion === 'next_card' ? '使うか次のスタンプで次のカード' : '使うか次のスタンプで新カード'
+    : '使ってもスタンプは減らない'
 }
 
 export function expiryLabel(months: number | null, basis: VisitStampSettings['expiryBasis'] = 'last_visit'): string {
@@ -125,7 +129,38 @@ export function shortDateTime(iso: string): string {
   return polishFormatDate(iso, { style: 'list', fallback: '—' })
 }
 
-export type HistoryRow = { id: string; friendId: string; at: string; count: string; why: string; actor: string; reversible: boolean; reversed: boolean }
+/**
+ * 旧ルールのカードで、使用の取り消しで返った分（サーバーが返却の行に付ける印）。
+ * cardId は旧カードの版の id（扱う口の :id）。available は旧カードで共有する残り、transferable は今のカードへ移せる上限。
+ */
+export type HistoryLegacyRefund = { entryId: string; cardId: string; refunded: number; available: number; transferable: number; expiresAt: string | null; expired: boolean; rewards: VisitStampReward[] }
+/** count は表に出す短い文、countTitle は吹き出しに出す全文（短くした時だけ）。 */
+export type HistoryRow = { id: string; friendId: string; at: string; count: string; countTitle?: string; why: string; actor: string; reversible: boolean; reversed: boolean; legacyRefund?: HistoryLegacyRefund | null }
+
+/** 返却の行の印のうち、移動が受け付け中のもの（サーバーの記録）。画面の再読み込み・別の端末でも［続ける］を出すために使う。 */
+export function pendingLegacyOperations(entries: readonly VisitStampEntry[]): Array<{ operationId: string; cardId: string; accountId: string; friendId: string }> {
+  return entries.flatMap((entry) => {
+    const raw = (entry as VisitStampEntry & { legacyRefund?: { cardId?: unknown; pendingOperationId?: unknown } | null }).legacyRefund
+    return raw && typeof raw.pendingOperationId === 'string' && raw.pendingOperationId && typeof raw.cardId === 'string' && raw.cardId && entry.accountId && entry.friendId
+      ? [{ operationId: raw.pendingOperationId, cardId: raw.cardId, accountId: entry.accountId, friendId: entry.friendId }] : []
+  })
+}
+
+/** 返却の行の印を読む。形が違う・期限内で残りが0のときは無い扱い（入口を出さない）。期限切れは残り0でも入口を出す（両方を灰色＋理由）。 */
+export function legacyRefundOf(entry: VisitStampEntry): HistoryLegacyRefund | null {
+  const raw = (entry as VisitStampEntry & { legacyRefund?: unknown }).legacyRefund
+  if (!raw || typeof raw !== 'object') return null
+  const value = raw as { cardId?: unknown; available?: unknown; transferable?: unknown; expiresAt?: unknown; expired?: unknown; rewards?: unknown }
+  if (typeof value.cardId !== 'string' || !value.cardId) return null
+  const expired = value.expired === true
+  if (!Number.isSafeInteger(value.available) || (value.available as number) < (expired ? 0 : 1)) return null
+  if (!Number.isSafeInteger(value.transferable) || (value.transferable as number) < 0) return null
+  if (value.expiresAt !== null && value.expiresAt !== undefined && typeof value.expiresAt !== 'string') return null
+  const rewards = Array.isArray(value.rewards)
+    ? value.rewards.filter((r): r is VisitStampReward => !!r && typeof r === 'object' && typeof (r as VisitStampReward).id === 'string' && typeof (r as VisitStampReward).name === 'string' && Number.isSafeInteger((r as VisitStampReward).stamps))
+    : []
+  return { entryId: entry.id, cardId: value.cardId, refunded: Math.abs(entry.delta), available: value.available as number, transferable: value.transferable as number, expiresAt: (value.expiresAt as string | null | undefined) ?? null, expired, rewards }
+}
 
 /**
  * 記録の行。取り消し（reverse）は元の行にまとめて「+1 個 → 取り消し」と書く（理由と誰が は取り消しのもの）。
@@ -134,13 +169,27 @@ export type HistoryRow = { id: string; friendId: string; at: string; count: stri
 export function historyRows(entries: VisitStampEntry[], name: (id: string) => string | undefined): HistoryRow[] {
   const reversedBy = new Map(entries.filter((e) => e.kind === 'reverse' && e.originalId).map((e) => [e.originalId!, e]))
   const who = (id: string | null) => (id ? name(id) ?? '担当者' : '自動')
+  const onPage = new Set(entries.map((e) => e.id))
+  // 元の行が別のページにある取り消しは単独の行にする（返却の印はサーバーが取り消しの行に付けるので、元の行が無くても入口を出せる）。
+  const alone: HistoryRow[] = entries
+    .filter((e) => e.kind === 'reverse' && !(e.originalId && onPage.has(e.originalId)))
+    .map((e) => ({
+      id: e.id, friendId: e.friendId, at: e.createdAt,
+      count: e.delta === 0 ? '特典 → 取り消し' : e.delta > 0 ? `+${Math.abs(e.delta)} 個（返却）` : `−${Math.abs(e.delta)} 個（取り消し）`,
+      countTitle: e.delta === 0 ? undefined : e.delta > 0 ? `+${Math.abs(e.delta)} 個（取り消しで戻った分）` : `−${Math.abs(e.delta)} 個（取り消しで減った分）`,
+      why: e.reason || KIND_LABEL[e.kind] || e.kind, actor: who(e.actorId),
+      reversed: false, reversible: false, legacyRefund: legacyRefundOf(e),
+    }))
   return entries
     .filter((e) => e.kind !== 'reverse')
-    .map((e) => {
+    .map((e): HistoryRow => {
       const reverse = reversedBy.get(e.id)
+      const milestoneRedeem = e.kind === 'redeem' && e.delta === 0
       const sign = e.delta >= 0 ? '+' : '−'
       const amount = `${sign}${Math.abs(e.delta)} 個`
-      const count = reverse ? `${amount} → 取り消し` : e.kind === 'redeem' ? `${amount}（特典）` : amount
+      const count = milestoneRedeem
+        ? (reverse ? '特典 → 取り消し' : '特典')
+        : reverse ? `${amount} → 取り消し` : e.kind === 'redeem' ? `${amount}（特典）` : amount
       let why = e.reason || KIND_LABEL[e.kind] || e.kind
       if (e.kind === 'redeem') why = `${e.reason}を使った`
       if (e.kind === 'paper') why = '紙のカードから移行'
@@ -153,9 +202,11 @@ export function historyRows(entries: VisitStampEntry[], name: (id: string) => st
       return {
         id: e.id, friendId: e.friendId, at: e.createdAt, count, why, actor,
         reversed: !!reverse,
-        reversible: !reverse && e.delta !== 0 && ['visit', 'manual', 'paper', 'redeem'].includes(e.kind),
+        legacyRefund: reverse ? legacyRefundOf(reverse) : null,
+        reversible: !reverse && (e.delta !== 0 || e.kind === 'redeem') && ['visit', 'manual', 'paper', 'redeem'].includes(e.kind),
       }
     })
+    .concat(alone)
     .sort((a, b) => b.at.localeCompare(a.at))
 }
 
@@ -213,4 +264,13 @@ export function settingsIssue(name: string, s: VisitStampSettings): { field: Sta
 }
 export function settingsProblem(name: string, s: VisitStampSettings): string | null {
   return settingsIssue(name, s)?.message ?? null
+}
+
+/**
+ * 店の手入力の知らせに足す、押した数が付いたカードの短い文。取消で空いた前のカードへ先に入った時など、
+ * 今のカード以外に付いた分がある時だけ返す。今のカードだけなら空文字。
+ */
+export function grantPlacementNote(grantedTo: ReadonlyArray<{ ordinal: number; count: number; current: boolean }> | undefined): string {
+  if (!grantedTo?.some(p => !p.current)) return ''
+  return grantedTo.map(p => p.current ? `今のカード（${p.ordinal}枚目）に${p.count}個` : `${p.ordinal}枚目のカードに${p.count}個`).join('、') + '付きました。'
 }

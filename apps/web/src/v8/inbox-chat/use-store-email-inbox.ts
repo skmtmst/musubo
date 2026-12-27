@@ -30,7 +30,7 @@ export function useStoreEmailInbox(accountId: string | null, query = '', enabled
       const result = await withRequestTimeout(api.accountEmail.inbox(accountId, params.toString()))
       if (currentScope.current !== scope || seq !== sequence.current) return
       if (!result.success || !result.data || !Array.isArray(result.data.items)) throw new Error('Invalid email list')
-      const items = result.data.items.filter(row => row.channel === 'email' && row.accountId === accountId && row.connectionId === connectionId && row.canReply === false && Boolean(row.connectionId))
+      const items = result.data.items.filter(row => row.channel === 'email' && row.accountId === accountId && row.connectionId === connectionId && Boolean(row.connectionId))
       const keepExtra = preserve && extraPages.current
       setValue(previous => ({ ...result.data, items: more && previous ? Array.from(new Map([...previous.items, ...items].map(row => [storeEmailKey(row), row])).values())
         : keepExtra && previous ? [...items, ...previous.items.filter(old => !items.some(row => storeEmailKey(row) === storeEmailKey(old)))] : items }))
