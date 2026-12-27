@@ -1,3 +1,4 @@
+import type { AffiliateBankAccountType } from './affiliate-bank-profile.js';
 import { hasConversionApprovalRevision } from './conversion-approval-revision.js';
 import { settlementSurvived, settlementWriteStatements, UNSYNCED_REWARDS_SQL, unsettledConversionBinds, unsettledConversionsSql } from './affiliate-settlements.js';
 
