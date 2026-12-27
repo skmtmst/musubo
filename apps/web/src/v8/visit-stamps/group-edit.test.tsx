@@ -94,5 +94,6 @@ it('ほかの人が先に保存した時はぶつかりの帯を出し、読み�
   expect(screen.getByText('ほかの人が共通カードを先に保存しました')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '最新を読み込んで続ける' }))
   await waitFor(() => expect(screen.queryByText('ほかの人が共通カードを先に保存しました')).toBeNull())
+  await waitFor(() => expect(screen.getByRole('button', { name: /店が決めてよい範囲/ }).textContent).toContain('500〜2,000円'))
   expect(screen.getByRole('button', { name: /店が決めてよい範囲/ }).textContent).not.toContain('1,500')
 })
