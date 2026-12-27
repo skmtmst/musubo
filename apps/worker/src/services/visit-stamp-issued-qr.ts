@@ -1,3 +1,4 @@
+import {stampReadScope} from './visit-stamp-read-scope.js';
 import {memberGuard} from './visit-stamp-issues.js';
 import {stampWriteBatch,stampCasGuard} from './visit-stamp-members.js';
 import type {VisitStampSettings,VisitStampQrResult} from '@line-crm/shared';
@@ -35,6 +36,7 @@ async function limited(db:D1Database,row:IssuedStampQr,friendId:string,ctx:Stamp
 }
 /** QRの消費と元台帳・操作の受理を同じ取引にする。受理済みの続行だけ期限後も許す。 */
 export async function redeemIssuedStampQr(db:D1Database,row:IssuedStampQr,friendId:string,requestId:string,visitId?:string):Promise<VisitStampQrResult>{
+  db=stampReadScope(db);
  const accountId=row.line_account_id,now=new Date().toISOString(),live=await latestStampCard(db,row.card_id);
  if(row.status==='used'){
   const same=await db.prepare(`SELECT 1 FROM friends owner JOIN friends caller ON caller.id=? JOIN line_accounts a ON a.id=owner.line_account_id
