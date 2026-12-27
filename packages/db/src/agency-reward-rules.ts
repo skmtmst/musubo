@@ -1,0 +1,138 @@
+/** 代理店の報酬の計算の決まり。DB は読まず、渡された値だけで決める。 */
+
+export type RewardBase = 'basic' | 'all';
+export type RewardTerm = { ratePermille: number; base: RewardBase; months: number | null };
+export type RewardTermRow = {
+  agency_id: string | null; uses_standard: number; rate_permille: number | null; base: RewardBase;
+  months: number | null; effective_month: string; created_at: string;
+};
+
+/** 月が締まる日。翌月のこの日の 0 時（日本時間）から、金額は変わらない。 */
+export const REWARD_CLOSING_DAY = 5;
+
+export function jstMonthOf(value: string | Date): string {
+  const ms = value instanceof Date ? value.getTime()
+    : Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value.replace(' ', 'T')}+09:00`);
+  if (!Number.isFinite(ms)) throw new Error('AGENCY_REWARD_DATE_INVALID');
+  return new Date(ms + 9 * 60 * 60 * 1000).toISOString().slice(0, 7);
+}
+
+function monthIndex(month: string): number {
+  return Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
+}
+
+export function addMonths(month: string, count: number): string {
+  const index = monthIndex(month) + count;
+  return `${String(Math.floor(index / 12)).padStart(4, '0')}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+/** まだ締めていない、いちばん古い月。 */
+export function openRewardMonth(now: Date): string {
+  const month = jstMonthOf(now);
+  const day = Number(new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(8, 10));
+  return day >= REWARD_CLOSING_DAY ? month : addMonths(month, -1);
+}
+
+export function monthEnd(month: string): string {
+  const day = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+  return `${month}-${String(day).padStart(2, '0')}`;
+}
+
+/** 月末締め・翌々月末払い。 */
+export const rewardPayDate = (month: string): string => monthEnd(addMonths(month, 2));
+
+/** その月までに効いている、いちばん新しい行。同じ月に2回変えた時は、後の方。 */
+export function latestEffective<T extends { effective_month: string; created_at: string }>(rows: readonly T[], month: string): T | null {
+  let found: T | null = null;
+  for (const row of rows) {
+    if (row.effective_month > month) continue;
+    if (!found || row.effective_month > found.effective_month
+      || (row.effective_month === found.effective_month && row.created_at >= found.created_at)) found = row;
+  }
+  return found;
+}
+
+export function rewardTermFor(rows: readonly RewardTermRow[], agencyId: string, month: string): RewardTerm | null {
+  const own = latestEffective(rows.filter((row) => row.agency_id === agencyId), month);
+  const row = own && !own.uses_standard ? own : latestEffective(rows.filter((item) => item.agency_id === null), month);
+  return row && row.rate_permille !== null ? { ratePermille: row.rate_permille, base: row.base, months: row.months } : null;
+}
+
+/** 税込の額を税抜きにする。1円未満は切り捨て。 */
+export const taxExcluded = (gross: number): number => Math.floor((gross * 10) / 11);
+
+export type RewardAmount = { baseYen: number; rewardYen: number; coveredMonths: number | null };
+
+/** 入金1件の報酬。対象にならない時は null。 */
+export function paymentReward(input: {
+  grossYen: number; interval: 'month' | 'year' | null; isOption: boolean;
+  paidMonth: string; firstPaidMonth: string; term: RewardTerm;
+}): RewardAmount | null {
+  const { term } = input;
+  if (input.grossYen <= 0 || (input.isOption && term.base === 'basic')) return null;
+  let base = taxExcluded(input.grossYen);
+  let coveredMonths: number | null = null;
+  if (term.months !== null) {
+    const remaining = term.months - (monthIndex(input.paidMonth) - monthIndex(input.firstPaidMonth));
+    if (remaining <= 0) return null;
+    if (input.interval === 'year' && remaining < 12) {
+      coveredMonths = remaining;
+      base = Math.floor((base * remaining) / 12);
+    }
+  }
+  return { baseYen: base, rewardYen: Math.floor((base * term.ratePermille) / 1000), coveredMonths };
+}
+
+/** 返金の合計に合わせた、引く額の合計。全額を返した時は、元の報酬とぴったり同じになる。 */
+export function refundedShare(amount: number, grossYen: number, refundedTotalYen: number): number {
+  return refundedTotalYen >= grossYen ? amount : Math.floor((amount * refundedTotalYen) / grossYen);
+}
+
+export type RewardEntry = {
+  tenant_id: string; company_name: string; invoice_id: string; kind: 'payment' | 'refund'; month: string; paid_month: string;
+  gross_yen: number; base_yen: number; covered_months: number | null; reward_yen: number;
+};
+export type RewardPayout = { month: string; amount_yen: number; paid_on: string };
+export type RewardLine = { companyName: string; paidAmount: number; reward: number; note?: string };
+export type RewardMonth = {
+  month: string; status: 'counting' | 'fixed' | 'paid'; companies: number; paidAmount: number;
+  reward: number; payOn: string; lines: RewardLine[];
+};
+
+const yen = (value: number) => `¥${value.toLocaleString('en-US')}`;
+
+/** 明細から月ごとの報酬を作る。引ききれない返金は、次の月に送る。新しい月が先。 */
+export function buildRewardMonths(entries: readonly RewardEntry[], payouts: readonly RewardPayout[], now: Date): RewardMonth[] {
+  if (entries.length === 0) return [];
+  const open = openRewardMonth(now);
+  const current = jstMonthOf(now);
+  const sorted = [...new Set(entries.map((entry) => entry.month))].sort();
+  const last = [sorted.at(-1)!, current].sort().at(-1)!;
+  const result: RewardMonth[] = [];
+  let carry = 0;
+  for (let month = sorted[0]!; month <= last; month = addMonths(month, 1)) {
+    const rows = entries.filter((entry) => entry.month === month);
+    if (rows.length === 0 && carry === 0) continue;
+    const lines: RewardLine[] = rows.map((row) => ({
+      companyName: row.company_name,
+      paidAmount: row.base_yen,
+      reward: row.reward_yen,
+      ...(row.kind === 'refund' ? { note: `${Number(row.paid_month.slice(5, 7))}月分の返金 ${yen(-row.base_yen)}` }
+        : row.covered_months !== null ? { note: `年払いのうち ${row.covered_months}か月分 ${yen(row.base_yen)}` } : {}),
+    }));
+    if (carry < 0) lines.push({ companyName: '先月からの繰り越し', paidAmount: 0, reward: carry, note: '返金の引ききれなかった分' });
+    const total = rows.reduce((sum, row) => sum + row.reward_yen, carry);
+    carry = Math.min(0, total);
+    const payout = payouts.find((item) => item.month === month);
+    result.push({
+      month,
+      status: payout ? 'paid' : month < open ? 'fixed' : 'counting',
+      companies: new Set(rows.filter((row) => row.kind === 'payment').map((row) => row.tenant_id)).size,
+      paidAmount: rows.reduce((sum, row) => sum + row.base_yen, 0),
+      reward: Math.max(0, total),
+      payOn: payout?.paid_on ?? rewardPayDate(month),
+      lines,
+    });
+  }
+  return result.reverse();
+}

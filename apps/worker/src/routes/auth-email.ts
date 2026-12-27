@@ -7,6 +7,7 @@ import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
 import { sha256Hex } from '../middleware/auth.js';
 import { resolveAdminAuthConfig } from '../middleware/admin-auth-config.js';
+import { AGENCY_STAFF_BUNDLE, getAgencyByLinkCode, getAgencyByStaffId } from '@line-crm/db';
 import {
   bumpAuthThrottle,
   clearAuthThrottle,
@@ -67,6 +68,8 @@ const EMAIL_MAX = 254;
 const NAME_MAX = 80;
 const PHONE_MAX = 24;
 const REFERRAL_SOURCES = new Set(['知人・取引先からの紹介', 'インターネット検索', 'SNS', '広告', 'イベント・セミナー', 'その他']);
+/** 代理店の登録リンクから来た申し込みに付くきっかけ。人は選べない。 */
+const AGENCY_REFERRAL = '代理店の紹介';
 const DEVICE_MARKER_COOKIE = 'lh_signup_marker';
 const DEVICE_MARKER_MAX_AGE = 365 * 24 * 60 * 60;
 
@@ -166,12 +169,13 @@ authEmail.post('/api/auth/register/request', inputJsonBoundary(), async (c) => {
   const companyName = text(body.companyName, NAME_MAX);
   const contactName = text(body.contactName, NAME_MAX);
   const phone = text(body.phone, PHONE_MAX);
-  const referralSource = text(body.referralSource, 40);
+  const agencyCode = typeof body.agencyCode === 'string' && /^\d{10}$/.test(body.agencyCode) ? body.agencyCode : null;
+  const referralSource = agencyCode ? AGENCY_REFERRAL : text(body.referralSource, 40);
   const errors: Record<string, string> = {};
   if (!companyName || companyName.length > NAME_MAX) errors.companyName = '会社名を1〜80文字で入力してください';
   if (!contactName || contactName.length > NAME_MAX) errors.contactName = '担当者名を1〜80文字で入力してください';
   if (phone.length > PHONE_MAX || !/^[+0-9()\- ]{9,24}$/.test(phone) || phone.replace(/\D/g, '').length < 9) errors.phone = '電話番号を正しく入力してください';
-  if (!REFERRAL_SOURCES.has(referralSource)) errors.referralSource = 'musuboを知ったきっかけを選んでください';
+  if (!agencyCode && !REFERRAL_SOURCES.has(referralSource)) errors.referralSource = 'musuboを知ったきっかけを選んでください';
   if (Object.keys(errors).length) return inputError(c, { success: false, error: Object.values(errors)[0], errors }, 400, Object.keys(errors));
 
   const turnstile = await verifyTurnstile(c.env, body.turnstileToken as string | undefined, clientIp(c));
@@ -202,7 +206,9 @@ authEmail.post('/api/auth/register/request', inputJsonBoundary(), async (c) => {
       return c.json({ success: true, data: { sent: true } });
     }
     const created = await createRegistrationApplication(c.env.DB, {
-      companyName, contactName, email, phone, referralSource, ipHash, deviceMarker: markers[0] ?? null,
+      companyName, contactName, email, phone, referralSource, ipHash,
+      // 申し込みの途中で止めた・作り直したリンクなら、代理店なしで受け付ける。
+      agencyId: agencyCode ? (await getAgencyByLinkCode(c.env.DB, agencyCode))?.id ?? null : null, deviceMarker: markers[0] ?? null,
     });
     let receiptSent = false;
     if (created) {
@@ -423,6 +429,11 @@ authEmail.post('/api/auth/password/login', inputJsonBoundary(), async (c) => {
 
   await clearAuthThrottle(c.env.DB, throttleKey);
   await clearAuthThrottle(c.env.DB, accountThrottleKey);
+  if (body.next === 'agency') {
+    const agency = await getAgencyByStaffId(c.env.DB, staff.id);
+    if (!agency) return c.json({ success: false, error: 'このアカウントは、代理店として登録されていません', code: 'not_agency' }, 403);
+    if (!agency.invite_accepted_at) return c.json({ success: false, error: '招待メールのリンクから登録を完了してください', code: 'agency_invite_pending' }, 403);
+  }
   if (body.next === 'ops') {
     const pending = await getPlatformAdminRecord(c.env.DB, staff.id);
     const awaitingTotp = pending?.is_active === 1 && pending.activation_state === 'awaiting_totp';
@@ -446,7 +457,8 @@ authEmail.post('/api/auth/password/login', inputJsonBoundary(), async (c) => {
       }, 403);
     }
   }
-  const challenge = await loginMfaChallenge(c, staff, remember);
+  // 代理店の画面は、契約先の決まりにかかわらず二段階認証を必ず使う。
+  const challenge = await loginMfaChallenge(c, staff, remember, body.next === 'agency' || staff.role_bundle === AGENCY_STAFF_BUNDLE);
   await mfaAudit(c, staff.id, 'auth.login.primary', 'success');
   if (challenge) return c.json({ success: true, data: challenge });
   const session = await issueSession(c, staff.id, config.sameSite, remember);
@@ -508,7 +520,7 @@ authEmail.post('/api/auth/password/forgot', inputJsonBoundary(), async (c) => {
       await sendPasswordResetMail(c.env, {
         email,
         name: target.name,
-        resetUrl: `${base}/password/reset?token=${encodeURIComponent(token)}`,
+        resetUrl: `${base}/password/reset?token=${encodeURIComponent(token)}${body.next === 'agency' || target.role_bundle === AGENCY_STAFF_BUNDLE ? '&next=agency' : ''}`,
       });
     }
     return c.json({ success: true, data: { sent: true } });

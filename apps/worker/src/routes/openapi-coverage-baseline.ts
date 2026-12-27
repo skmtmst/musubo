@@ -2,6 +2,7 @@ import { STRIPE_TEST_BASELINE } from './openapi-coverage-stripe-test-baseline.js
 import { ACCOUNT_EMAIL_BASELINE } from './openapi-coverage-account-email-baseline.js';
 import { AUTHENTICATION_BASELINE } from './openapi-coverage-authentication-baseline.js';
 import { STYLE_BASELINE } from './openapi-coverage-style-baseline.js';
+import { AGENCY_BASELINE } from './openapi-coverage-agency-baseline.js';
 import { ONBOARDING_BASELINE } from './openapi-coverage-onboarding-baseline.js';
 import { COUPONS_BASELINE } from './openapi-coverage-coupons-baseline.js';
 
@@ -26,6 +27,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/liff/booking/me/{id}/reminders',
   ...AUTHENTICATION_BASELINE,
   ...STYLE_BASELINE,
+  ...AGENCY_BASELINE,
   ...ONBOARDING_BASELINE,
   ...COUPONS_BASELINE,
   'GET /api/hq/onboarding/pricing',

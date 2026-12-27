@@ -1,3 +1,4 @@
+import { AGENCY_STAFF_BUNDLE } from '@line-crm/db';
 import { effectiveStaffEditKeys, hqRoleForStaff } from '@line-crm/shared';
 
 export type TenantStatus = 'active' | 'suspended' | 'archived';
@@ -24,6 +25,8 @@ export type AuthenticatedStaff = {
   emailMask?: 'full' | 'masked' | 'none' | null;
   assignedLineAccountId?: string | null;
   canAccessDescendantAccounts?: boolean;
+  /** 代理店としてだけ招待した人。代理店の画面のAPIのほかは使えない。 */
+  agencyOnly?: boolean;
   /** 所属する統括。認可への実適用は後続工程で行う。 */
   tenantId?: string | null;
   /** 所属統括の実効状態。既定の運営会社と env-owner は active。 */
@@ -85,6 +88,7 @@ export function toAuthenticatedStaff(staff: StaffAuthenticationRecord): Authenti
     role: staff.role,
     readOnly: staff.access_level === 'read_only',
     hqRole,
+    ...(staff.role_bundle === AGENCY_STAFF_BUNDLE ? { agencyOnly: true } : {}),
     permissionKeys,
     viewPermissionKeys,
     emailMask,
@@ -111,5 +115,7 @@ export function isTenantSuspensionExemptPath(method: string, path: string): bool
     || (upper === 'POST' && /^\/api\/hq\/notices\/[^/]+\/read$/.test(path))
     // 運営会社の統括と運営マスターは契約先停止の対象外。実際の許可は
     // 各 route の requirePlatformAdmin が引き続き担う。
-    || path.startsWith('/api/ops/');
+    || path.startsWith('/api/ops/')
+    // 代理店の画面は、店の契約とは別に使える。許可は requireAgency が確かめる。
+    || path.startsWith('/api/agency/');
 }

@@ -1188,6 +1188,14 @@ export {
   listRegistrationApplications, markRegistrationApplicationActivated, markRegistrationApplicationApproved,
   markRegistrationApplicationContacted, markRegistrationApplicationInviteSent,
 } from './registration-applications.js';
+export {
+  AGENCY_STAFF_BUNDLE, acceptAgencyInvite, addAgencyRewardTerm, agencyOverviews, assignTenantAgency, cancelAgencyPayout, createAgency,
+  getAgency, getAgencyByEmail, getAgencyByInvite, getAgencyByLinkCode, getAgencyByStaffId, getTenantAgency,
+  listAgencies, listAgencyRewardTerms, recordAgencyPayout, renewAgencyLink, setAgencyInvite, setAgencyStatus,
+  syncAgencyRewards, updateAgencyInfo,
+} from './agencies.js';
+export type { AgencyOverview, AgencyWithState, RewardBase, RewardMonth, RewardTerm } from './agencies.js';
+export { jstMonthOf, latestEffective } from './agency-reward-rules.js';
 export type { RegistrationApplication, RegistrationApplicationStatus } from './registration-applications.js';
 export {
   activateMusuboPricingCondition, approveRegistrationWithMusuboCondition,

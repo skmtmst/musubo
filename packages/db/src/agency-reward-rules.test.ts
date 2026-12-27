@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import {
+  addMonths, buildRewardMonths, jstMonthOf, openRewardMonth, paymentReward, refundedShare, rewardPayDate, rewardTermFor, taxExcluded,
+  type RewardEntry, type RewardTermRow,
+} from './agency-reward-rules.js';
+
+const term = { ratePermille: 200, base: 'basic' as const, months: 12 };
+const paid = { grossYen: 35_200, interval: 'month' as const, isOption: false, paidMonth: '2026-10', firstPaidMonth: '2026-10', term };
+const entry = (input: Partial<RewardEntry>): RewardEntry => ({
+  tenant_id: 't1', company_name: '見本カフェ', invoice_id: 'in_1', kind: 'payment', month: '2026-10', paid_month: '2026-10',
+  gross_yen: 35_200, base_yen: 32_000, covered_months: null, reward_yen: 6_400, ...input,
+});
+
+describe('月の区切り', () => {
+  it('日本時間で区切り、時差の無い古い記録は日本時間として読む', () => {
+    expect(jstMonthOf('2026-10-31T15:00:00Z')).toBe('2026-11');
+    expect(jstMonthOf('2026-10-31T23:59:59+09:00')).toBe('2026-10');
+    expect(jstMonthOf('2026-10-31T23:59:59')).toBe('2026-10');
+  });
+  it('翌月5日の0時に締まり、翌々月の末に支払う', () => {
+    expect(openRewardMonth(new Date('2026-12-04T23:59:59+09:00'))).toBe('2026-11');
+    expect(openRewardMonth(new Date('2026-12-05T00:00:00+09:00'))).toBe('2026-12');
+    expect(rewardPayDate('2026-12')).toBe('2027-02-28');
+    expect(rewardPayDate('2026-10')).toBe('2026-12-31');
+    expect(addMonths('2026-01', -1)).toBe('2025-12');
+  });
+});
+
+describe('入金1件の報酬', () => {
+  it('税抜きにしてから割合を掛け、1円未満は切り捨てる', () => {
+    expect(taxExcluded(35_200)).toBe(32_000);
+    expect(taxExcluded(100)).toBe(90);
+    expect(paymentReward(paid)).toEqual({ baseYen: 32_000, rewardYen: 6_400, coveredMonths: null });
+  });
+  it('追加の料金は「利用料ぜんぶ」の時だけ入れる', () => {
+    expect(paymentReward({ ...paid, isOption: true })).toBeNull();
+    expect(paymentReward({ ...paid, isOption: true, term: { ...term, base: 'all' } })?.rewardYen).toBe(6_400);
+  });
+  it('期間が終わった後は付かず、期間なしなら続く', () => {
+    expect(paymentReward({ ...paid, paidMonth: '2027-09' })?.rewardYen).toBe(6_400);
+    expect(paymentReward({ ...paid, paidMonth: '2027-10' })).toBeNull();
+    expect(paymentReward({ ...paid, paidMonth: '2030-10', term: { ...term, months: null } })?.rewardYen).toBe(6_400);
+  });
+  it('年払いは、残りの月数の分だけを対象にする', () => {
+    const year = { ...paid, grossYen: 396_000, interval: 'year' as const };
+    expect(paymentReward(year)).toEqual({ baseYen: 360_000, rewardYen: 72_000, coveredMonths: null });
+    expect(paymentReward({ ...year, term: { ...term, months: 3 } })).toEqual({ baseYen: 90_000, rewardYen: 18_000, coveredMonths: 3 });
+    expect(paymentReward({ ...year, paidMonth: '2027-10', term: { ...term, months: 18 } })?.coveredMonths).toBe(6);
+  });
+  it('何回に分けて返しても、全額を返した時の合計は元の報酬と同じ', () => {
+    expect(refundedShare(6_401, 35_201, 10_000)).toBe(1_818);
+    expect(refundedShare(6_401, 35_201, 35_201)).toBe(6_401);
+  });
+});
+
+describe('月ごとの条件', () => {
+  const row = (input: Partial<RewardTermRow>): RewardTermRow => ({ agency_id: null, uses_standard: 0, rate_permille: 200, base: 'basic', months: null, effective_month: '2026-10', created_at: '1', ...input });
+  const rows = [row({}), row({ agency_id: 'a', rate_permille: 300, effective_month: '2026-11', created_at: '2' }),
+    row({ agency_id: 'a', rate_permille: 350, effective_month: '2026-11', created_at: '3' }), row({ agency_id: 'a', uses_standard: 1, rate_permille: null, effective_month: '2027-01', created_at: '4' })];
+  it('その月に効く、いちばん新しい条件を使う。標準に戻すこともできる', () => {
+    expect(rewardTermFor(rows, 'a', '2026-09')).toBeNull();
+    expect(rewardTermFor(rows, 'a', '2026-10')?.ratePermille).toBe(200);
+    expect(rewardTermFor(rows, 'a', '2026-12')?.ratePermille).toBe(350);
+    expect(rewardTermFor(rows, 'a', '2027-01')?.ratePermille).toBe(200);
+    expect(rewardTermFor(rows, 'b', '2026-12')?.ratePermille).toBe(200);
+  });
+});
+
+describe('月ごとのまとめ', () => {
+  const now = new Date('2026-12-27T12:00:00+09:00');
+  it('集計中・確定・支払い済みを分け、新しい月から並べる', () => {
+    const months = buildRewardMonths([entry({}), entry({ month: '2026-11', invoice_id: 'in_2' }), entry({ month: '2026-12', invoice_id: 'in_3' })],
+      [{ month: '2026-10', amount_yen: 6_400, paid_on: '2026-12-26' }], now);
+    expect(months.map((row) => [row.month, row.status, row.reward, row.payOn])).toEqual([
+      ['2026-12', 'counting', 6_400, '2027-02-28'], ['2026-11', 'fixed', 6_400, '2027-01-31'], ['2026-10', 'paid', 6_400, '2026-12-26'],
+    ]);
+  });
+  it('返金を引き、引ききれない分は次の月に送る', () => {
+    const months = buildRewardMonths([entry({}), entry({ kind: 'refund', month: '2026-11', gross_yen: -35_200, base_yen: -32_000, reward_yen: -6_400 }),
+      entry({ month: '2026-12', invoice_id: 'in_3', base_yen: 40_000, reward_yen: 8_000 })], [], now);
+    expect(months.map((row) => [row.month, row.reward])).toEqual([['2026-12', 1_600], ['2026-11', 0], ['2026-10', 6_400]]);
+    expect(months[1]!.lines[0]!.note).toBe('10月分の返金 ¥32,000');
+    expect(months[0]!.lines.at(-1)).toMatchObject({ companyName: '先月からの繰り越し', reward: -6_400 });
+  });
+});

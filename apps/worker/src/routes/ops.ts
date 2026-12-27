@@ -17,6 +17,7 @@ import {
   getActiveImpersonation,
   getPlatformAdminByStaffId,
   getStaffById,
+  getTenantAgency,
   listPlatformAdminMembers,
   listPlatformAudit,
   PLATFORM_AUDIT_ACTIONS,
@@ -175,11 +176,12 @@ ops.get('/api/ops/tenants/:id', async (c) => {
               WHERE s2.tenant_id = ? AND l.action = 'login'`)
     .bind(tenant.id)
     .first<{ last_login_at: string | null }>();
+  const agency = await getTenantAgency(db, tenant.id);
   const { feature_packs, ...rest } = tenant;
   return c.json({
     success: true,
     data: {
-      tenant: { ...rest, featurePacks: safeParse(feature_packs), last_login_at: lastLogin?.last_login_at ?? null },
+      tenant: { ...rest, agency_id: agency?.id ?? null, agency_name: agency?.name ?? null, featurePacks: safeParse(feature_packs), last_login_at: lastLogin?.last_login_at ?? null },
       accounts: accounts.results ?? [],
       members: members.results ?? [],
       audit: audit.rows,
