@@ -53,6 +53,70 @@ describe('来店スタンプ（紙のカードと同じ決まり）', () => {
     expect(screen.getByText('12 / 20')).toBeTruthy();
   });
 
+  async function openShow() {
+    render(<VisitStamps />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'ソフトドリンク2杯' }));
+    fireEvent.click(screen.getByRole('button', { name: MILESTONE_SHOW }));
+    const pin = await screen.findByLabelText('店員の暗証番号（4桁）') as HTMLInputElement;
+    fireEvent.change(pin, { target: { value: '1234' } });
+    return pin;
+  }
+
+  it('使えたら、カードの読み直しを待たずに「特典を使いました」を出し、読み直しの間も消さない', async () => {
+    await openShow();
+    let finish = (_: unknown) => {};
+    fx.cards.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    fx.card.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole('button', { name: '使用済みにする' }));
+    expect(await screen.findByText(MILESTONE_USED_TITLE)).toBeTruthy();
+    await waitFor(() => expect(fx.cards).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(MILESTONE_USED_TITLE)).toBeTruthy();
+    finish({ success: true, data: [{ card: sampleMilestoneCard, wallet: { ...choiceWallet, progress: 13 } }] });
+    expect(await screen.findByText('13 / 20')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'カードに戻る' }));
+    expect(await screen.findByText('13 / 20')).toBeTruthy();
+    expect(fx.cards).toHaveBeenCalledTimes(2);
+  });
+
+  it('裏の読み直しに失敗しても使えた画面は残り、カードに戻る時に読み直す', async () => {
+    await openShow();
+    fx.cards.mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(screen.getByRole('button', { name: '使用済みにする' }));
+    expect(await screen.findByText(MILESTONE_USED_TITLE)).toBeTruthy();
+    await waitFor(() => expect(fx.cards).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(MILESTONE_USED_TITLE)).toBeTruthy();
+    fx.cards.mockResolvedValue({ success: true, data: [{ card: sampleMilestoneCard, wallet: { ...choiceWallet, progress: 14 } }] });
+    fireEvent.click(screen.getByRole('button', { name: 'カードに戻る' }));
+    expect(await screen.findByText('14 / 20')).toBeTruthy();
+    expect(fx.cards).toHaveBeenCalledTimes(3);
+  });
+
+  it('使用済みを送っている間は、進んでいる印を出して二度押しを止める', async () => {
+    await openShow();
+    fx.useReward.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole('button', { name: '使用済みにする' }));
+    const button = await screen.findByRole('button', { name: /使用済みにする/ }) as HTMLButtonElement;
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(fx.useReward).toHaveBeenCalledTimes(1);
+  });
+
+  it('キーボードで画面が縮んだら、4桁の枠を見える所へ送る', async () => {
+    const viewport = new EventTarget();
+    vi.stubGlobal('visualViewport', viewport);
+    try {
+      const pin = await openShow();
+      const scroll = vi.fn();
+      pin.closest('label')!.scrollIntoView = scroll;
+      viewport.dispatchEvent(new Event('resize'));
+      expect(scroll).not.toHaveBeenCalled();
+      pin.focus();
+      viewport.dispatchEvent(new Event('resize'));
+      expect(scroll).toHaveBeenCalledWith({ block: 'center' });
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('前のカードが21枚目より後まで続くときは最後まで読み、今のカードは前のカードに入れない', async () => {
     fx.cards.mockResolvedValue({ success: true, data: [{ card: sampleMilestoneCard, wallet: previousWallet }] });
     mx.issues.mockResolvedValueOnce({ success: true, data: { items: [{ ...previousSampleCard, issuedCardId: 'issued-2' }], nextCursor: 'c2' } })
