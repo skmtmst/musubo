@@ -113,7 +113,7 @@ async function transferOnce(db: D1Database, store: GroupStoreRow, friendId: stri
   const accountId = store.line_account_id;
   const read = () => db.prepare('SELECT * FROM visit_stamp_transfers WHERE from_card_id=? AND from_friend_id=? AND occasion=?').bind(store.previous_card_id, friendId, store.joined_at).first<TransferRow>();
   let row = await read();
-  // 移した後に直した記録が、途中で止まって共通カードへ届いていない時は、開いた時に続きを行う。
+  // 移す前の記録の訂正が途中で止まり、共通カードへ届いていない時は、開いた時に続きを行う。
   if (row?.applied_at) return correctGroupTransfer(db, row.id);
   if (!row) { await closeStoreCard(db, store, friendId); row = await read(); }
   if (!row) return;

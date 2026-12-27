@@ -452,7 +452,7 @@ describe('共通カードへ移した後に、移す前の記録を訂正する'
     await undo(entryOf('m1', 2));
     expect(await total()).toBe(11);
   });
-  it('移す前に取り消した分は、もう減らさない。移した記録そのものを取り消した後も、二重に動かさない', async () => {
+  it('移す前の取り消しでは減らさない。移した記録そのものの取り消しとも、二重に動かさない', async () => {
     const old = await storeCard('main'); await push(old, 'm1', 'main', 3); await push(old, 'm1', 'main', 2); await undo(entryOf('m1', 2));
     const { id } = await group();
     expect((await open(id, 'm1', 'main')).progress).toBe(3);
@@ -488,7 +488,7 @@ describe('共通カードへ移した後に、移す前の記録を訂正する'
     f.raw.exec("UPDATE visit_stamp_transfers SET operation_id=substr(operation_id,1,length(operation_id)-1)");
     expect((await open(id, 'm1', 'main')).progress).toBe(3);
   });
-  it('店が外れている間に取り消した分も、残った店のお客さまのカードから減る', async () => {
+  it('店が外れている間の取り消しでも、残った店のお客さまのカードから減る', async () => {
     const old = await storeCard('main'); await push(old, 'm1', 'main', 3); await push(old, 'm1', 'main', 2);
     const { id } = await group(); await open(id, 'm1', 'main'); await open(id, 'c1', 'cafe');
     await group({ expectedVersion: 1, stores: stores('cafe') }, id);
