@@ -188,6 +188,12 @@ describe('AIが使える道具', () => {
     expect((await call(access_token, 'prepare_input', broadcast)).isError).toBe(true);
   });
 
+  it('外部連携（Webhook）がオフの店でも、つないだ AI は使える', async () => {
+    const { access_token } = await connect();
+    d.raw.exec("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('off','a','feature.external_integrations','false')");
+    expect((await call(access_token, 'prepare_input', broadcast)).isError).toBe(false);
+  });
+
   it('選べる物は、その店の、その画面で使う名前だけを渡す', async () => {
     d.raw.exec("INSERT INTO tags(id,name,line_account_id) VALUES('t1','常連','a'),('t2','他店のタグ','b')");
     const { access_token } = await connect();

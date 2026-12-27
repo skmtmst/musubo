@@ -90,7 +90,7 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
   feature('/api/delivery-purposes','broadcasts'),
   feature('/api/mcp-connections','external_integrations'),
   exempt('/api/ai-connect/request','core','つなぐ前の画面に出すアプリの名前と戻り先。店の内容は返さない'),
-  feature('/api/ai-connect','external_integrations'),
+  exempt('/api/ai-connect','core','「設定」の連携に出す AI の接続。外部連携（Webhook）の画面とは別の機能で、routeで権限・所属・本人確認を確かめる'),
   exempt('/api/ai-inputs','core','AIが用意した入力。店・画面の権限・機能の可否は入力ごとに検査する'),
   feature('/api/auto-reply-runs', 'auto_replies'),
   feature('/api/rich-menus', 'rich_menus'),
@@ -296,6 +296,18 @@ export const FEATURE_ROUTE_PATTERN_MANIFEST: readonly FeatureRoutePatternMetadat
     methods: ['GET'],
     accountResolver: 'none',
     classification: { kind: 'core', reason: 'SNS連携設定のGoogle・Instagram接続一覧。機能停止中も既存接続を管理でき、routeで認証と所属を確認する' },
+  },
+  {
+    pattern: /^\/api\/mcp-connections(?:\/logs)?$/,
+    methods: ['GET'],
+    accountResolver: 'none',
+    classification: { kind: 'core', reason: '「設定」の AI 連携に出す、鍵の接続の一覧と記録。機能停止中も残っている接続を確かめられ、routeで権限と所属を確認する' },
+  },
+  {
+    pattern: /^\/api\/mcp-connections\/[^/]+\/stop$/,
+    methods: ['POST'],
+    accountResolver: 'none',
+    classification: { kind: 'core', reason: '鍵の接続を止める操作は、機能停止中もできる。routeで権限と所属を確認する' },
   },
   {
     pattern: /^\/api\/instagram\/(?:connection|oauth\/start|oauth\/callback|refresh)$/,
