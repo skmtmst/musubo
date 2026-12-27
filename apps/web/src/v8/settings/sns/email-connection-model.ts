@@ -55,6 +55,12 @@ export function emailIssueCopy(
   issue: AccountEmailIssue | null | undefined,
   { wasConnected }: { wasConnected: boolean },
 ): { title: string; fix: string } | null {
+  if (issue === 'login_failed') {
+    return { title: 'お店のメールに入れなくなりました', fix: 'パスワードを変えた時などに起きます。新しいパスワードを入れて、つなぎ直してください。つなぎ直すまでに届いたメールも、あとから受信箱に入ります。' }
+  }
+  if (issue === 'unreachable') {
+    return { title: 'しばらくお店のメールを読めていません', fix: 'メールのサーバーが止まっているか、変わったのかもしれません。続く時は、［パスワードを入れ直す］からつなぎ直してください。' }
+  }
   if (issue === 'confirmation_delayed') {
     return {
       title: '確認メールが届いていません',
@@ -96,7 +102,7 @@ export function forwardingSteps(provider: ForwardingProvider): string[] {
     return [
       'パソコンで Gmail を開き、右上の歯車 →［すべての設定を表示］→［メール転送と POP/IMAP］を開きます。',
       '［転送先アドレスを追加］に転送用アドレスを貼り付け、［次へ］→［続行］→［OK］を押します。',
-      'この枠に届く確認コードをコピーし、Gmail の確認コードの欄に貼り付けて［確認］を押します。',
+      'この画面に届く確認コードをコピーし、Gmail の確認コードの欄に貼り付けて［確認］を押します。',
       '［受信メールを…に転送して］を選び、Gmail のメールは受信トレイに残したまま［変更を保存］を押します。',
     ]
   }
@@ -110,7 +116,7 @@ export function forwardingSteps(provider: ForwardingProvider): string[] {
   if (provider === 'yahoo') {
     return [
       'Yahoo! JAPAN のメールアドレス情報のページで、「連絡用メールアドレス」に転送用アドレスを貼り付けて［追加］→［送信］を押します。',
-      'この枠に届く確認コードをコピーし、確認コードの欄に貼り付けて［登録］を押します。',
+      'この画面に届く確認コードをコピーし、確認コードの欄に貼り付けて［登録］を押します。',
       'Yahoo!メールのメール一覧の右上の設定ボタンからメール転送のページを開き、「自動転送を有効にする」に印を付けて転送用アドレスを入れ、［保存］を押します。',
       '転送したメールは Yahoo!メールに残りません。IMAP/POP/SMTP のアクセス機能とは一緒に使えません。',
     ]

@@ -27,7 +27,7 @@ export function InboxChannelSetupGuide({
   const canManage = canManageRole(staffRole)
   const lockedReason = staffRole !== null ? permissionLockReason(staffRole, canManage, 'manager') : undefined
   const isInstagram = channel === 'instagram'
-  const href = isInstagram ? '/settings/sns#instagram' : '/settings/sns'
+  const href = isInstagram ? '/settings/sns#instagram' : '/settings/connections?open=mail'
   return (
     <ListState
       kind="empty"
@@ -35,10 +35,10 @@ export function InboxChannelSetupGuide({
       icon={isInstagram ? <InstagramMark size={20} /> : <Mail aria-hidden="true" size={20} />}
       title={isInstagram
         ? 'Instagram をつなぐと、DM をここで読んで返せます'
-        : 'メールを設定すると、店の問い合わせメールをここで読めます'}
+        : 'メールをつなぐと、お店に届くメールをここで読んで返せます'}
       description={isInstagram
         ? '設定の SNS 連携から Instagram アカウントを接続すると、この受信箱で DM を確認・返信できます。'
-        : 'メール・SNS連携で転送を設定して受信確認を済ませると、この受信箱で店のメールを読めます。店のメールは受信専用です。'}
+        : 'お使いのメールのアドレスとパスワードを入れてつなぎます。'}
       action={(
         <Button
           variant="primary"
@@ -47,7 +47,7 @@ export function InboxChannelSetupGuide({
           lockedReason={lockedReason}
           onClick={() => onOpenSettings(href)}
         >
-          {isInstagram ? 'Instagram を設定する' : 'メールを設定する'}
+          {isInstagram ? 'Instagram を設定する' : 'メールをつなぐ'}
         </Button>
       )}
     />
