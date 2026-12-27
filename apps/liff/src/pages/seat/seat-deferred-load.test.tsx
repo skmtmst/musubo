@@ -162,23 +162,23 @@ describe('予約の一覧を後から読む', () => {
   });
 });
 
-describe('日時・人数を変える時の確認の段', () => {
-  it('欄を読み終えるまでは確認の段を開かず、読めずに終わったら読み直しを出して「この内容に変える」は押せない', async () => {
+describe('日時・人数を変更する時の確認の段', () => {
+  it('欄を読み終えるまでは確認の段を開かず、読めずに終わったら読み直しを出して「この内容に変更する」は押せない', async () => {
     let finish!: () => void;
     chunk.confirmGate = new Promise<void>((resolve) => { finish = resolve; });
     const original = booking({ id: 'booking-1', status: 'confirmed', version: 9, holdExpiresAt: null });
     vi.mocked(seat.mine).mockResolvedValue({ success: true, data: [original] });
     open('/restaurant/reserve/tok?view=mine');
-    fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変える' }));
+    fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変更する' }));
     fireEvent.click(await screen.findByRole('radio', { name: '18:00 空きあり' }));
     fireEvent.click(button('この時刻で進む'));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
-    expect(screen.queryByRole('button', { name: 'この内容に変える' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'この内容に変更する' })).toBeNull();
     expect(screen.getByRole('button', { name: 'この時刻で進む' })).toBeTruthy();
     chunk.confirmGate = null;
     finish();
     expect(await screen.findByRole('button', { name: RETRY_LABEL })).toBeTruthy();
-    expect(button('この内容に変える')).toHaveProperty('disabled', true);
+    expect(button('この内容に変更する')).toHaveProperty('disabled', true);
     expect(seat.reschedule).not.toHaveBeenCalled();
   });
 });

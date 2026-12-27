@@ -38,7 +38,7 @@ function measure(viewport) {
   const bar = document.querySelector('[data-liff-bottom-bar]');
   const conditions = document.querySelector('section[aria-label="スタンプがたまる条件"]');
   const rewards = document.querySelector('[aria-label="特典の一覧"]');
-  const controls = [...document.querySelectorAll('button')].filter(el => /空いたら知らせる|時間を変える|キャンセルする/.test(el.textContent) && el.getBoundingClientRect().height > 0);
+  const controls = [...document.querySelectorAll('button')].filter(el => /空いたら知らせる|時間を変更する|キャンセルする/.test(el.textContent) && el.getBoundingClientRect().height > 0);
   return {
     overflow: Math.max(0, document.documentElement.scrollWidth - viewport.width),
     slots: slots.map(el => ({ ...r(el), radius: parseFloat(getComputedStyle(el).borderRadius), round: getComputedStyle(el).borderRadius.includes('%') ? parseFloat(getComputedStyle(el).borderRadius) >= 50 : parseFloat(getComputedStyle(el).borderRadius) >= el.getBoundingClientRect().width / 2 })),
@@ -92,13 +92,13 @@ try {
     await page.getByRole('button', { name: /空いたら知らせる/ }).first().evaluate(el => { el.style.width = '24px'; el.style.height = '24px'; el.style.whiteSpace = 'normal'; });
     assert.ok((await page.evaluate(measure, page.viewportSize())).controls.some(c => !c.fits), '24pxへ長い文を入れる故障を検出');
     await page.goto(`${base}/events/me?liffId=qa`);
-    await page.getByRole('button', { name: '時間を変える', exact: true }).waitFor();
+    await page.getByRole('button', { name: '時間を変更する', exact: true }).waitFor();
     await settle(page);
     m = await page.evaluate(measure, page.viewportSize());
     assert.ok(m.controls.length >= 2 && m.controls.every(c => c.fits), 'イベントの操作が1行');
     assert.equal(m.overflow, 0); results.push({ page: 'event', width, measured: m });
     if (capture) await page.screenshot({ path: `${output}/event-${width}.png` });
-    await page.getByRole('button', { name: '時間を変える', exact: true }).click();
+    await page.getByRole('button', { name: '時間を変更する', exact: true }).click();
     await page.getByRole('dialog').waitFor();
     await page.getByRole('dialog').getByRole('button', { name: /今の時間/, exact: false }).waitFor();
     assert.ok(await page.getByRole('dialog').getByRole('button', { name: /今の時間/, exact: false }).isDisabled(), '今の時間を変更先として選ばせない');
