@@ -1,5 +1,5 @@
 {"sources":[
-{"screens":["/coupons","/templates","/templates/edit"],"buttons":[
+{"screens":["/coupons","/templates"],"buttons":[
 {"id":"b13caab29ef","revision":"0f0e2d22","label":"〇を作る（〇はカルーセルなど種類の名前）","alias":"を作る","place":"テンプレートの一覧（カルーセル・リッチメッセージ・リサーチ）と、クーポンの一覧","what":"開いている種類のテンプレートやクーポンを、新しく作る画面を開きます。","after":"開くだけです。保存するまで作られません。"},
 {"id":"b015510bc33","revision":"c9d5f1f1","label":"すべて","place":"テンプレートの種類ごとの一覧（よく使う絞り込み）","what":"公開中と下書きの、両方を出します。","after":"すぐ一覧が変わります。検索とフォルダの選びは残ります。"},
 {"id":"b28f357320e","revision":"47822c42","label":"公開中","place":"クーポンなどのテンプレートの一覧","what":"一覧を、公開中のものだけに絞ります。","after":"「よく使う絞り込み」の中にあります。公開・停止は変わりません。","undo":"戻せる"},
@@ -38,13 +38,13 @@
 {"id":"b8e37fbcd92","revision":"ddd5afea","label":"1人につき1回だけ","place":"「カルーセルを作る」「カルーセルを編集」の「押せる回数」","what":"「動きを実行する」ボタンを、1人1回だけ押せるようにします。","after":"2回目の返事の欄が出ます。保存して公開すると反映されます。","undo":"戻せる"},
 {"id":"bb36fe37325","revision":"273a244e","label":"公開する","place":"カルーセルを作る画面","what":"変えたカルーセルを公開し、使っている所へ反映します。","after":"確認の窓の中のボタンです。押しただけでは送りません。","undo":"一部だけ戻せる","reach":"お客さまに届く","warning":"使っている自動の配信や返信が、新しい内容でお客さまに届くようになります。"}
 ]},
-{"screens":["/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/templates","/templates/detail","/templates/edit"],"buttons":[
+{"screens":["/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/templates","/templates/detail"],"buttons":[
 {"id":"bb17a7e0ff4","revision":"82148fe0","label":"削除する","place":"テンプレートの一覧・詳細","what":"テンプレートを消します。","after":"確認の窓の中のボタンです。使用中や予約中の配信にあるものは消せません。","undo":"戻せない","warning":"消したテンプレートは元に戻せません。送ったメッセージは残ります。"}
 ]},
-{"screens":["/templates","/templates/edit"],"buttons":[
+{"screens":["/templates"],"buttons":[
 {"id":"b389ec68eb0","revision":"8bd0bf53","label":"この見本で作る","place":"テンプレートの一覧の「見本を選ぶ」の窓","what":"選んだ見本を入れて、メッセージを作る画面を開きます。","after":"見本が入った画面へ移ります。手直しすると、下書きが自動で残ります。"}
 ]},
-{"screens":["/templates","/templates/edit"],"buttons":[
+{"screens":["/templates"],"buttons":[
 {"id":"b3f4f552001","revision":"b223e867","label":"キャンセル","place":"テンプレートの一覧（作る種類を選ぶ窓）","what":"テンプレートを作らずに、窓を閉じます。","after":"一覧へ戻ります。まだ何も作られていません。"},
 {"id":"bedc17534ee","revision":"c017bd10","label":"まとめて削除する","place":"テンプレートの一覧","what":"チェックを付けた、使っていないテンプレートをまとめて消します。","after":"確認の窓の中のボタンです。書かれた件数が一度に消えます。","undo":"戻せない","warning":"まとめて消えて、元に戻せません。件数を確かめてください。"},
 {"id":"b64e2dba837","revision":"7e30ec81","label":"閉じる","place":"テンプレートの一覧（まだ削除できない窓）","what":"削除できない理由の窓を閉じます。","after":"テンプレートは消えず、そのまま残ります。"},
@@ -59,7 +59,7 @@
 {"id":"b6920b82e52","revision":"1c4143bf","label":"フォルダへ移す","place":"テンプレートの一覧の右の詳細の「…」","what":"このテンプレートを移すフォルダを選ぶ欄を出します。","after":"フォルダを選び、「移動する」を押すと移ります。","undo":"戻せる"},
 {"id":"b81eb31b47a","revision":"1bbdf6de","label":"もう一度読み込む","place":"テンプレートの一覧（右の詳細の知らせ）","what":"使っている所と、公開前の状態を読み直します。","after":"右の詳細だけ新しくなります。テンプレートは変わりません。"}
 ]},
-{"screens":["/templates","/templates/edit"],"buttons":[
+{"screens":["/templates"],"buttons":[
 {"id":"b470d929eba","revision":"f2d255a0","label":"もう一度読み込む","place":"テンプレートの一覧（読み込めなかった時）","what":"テンプレートの一覧を読み込み直します。","after":"検索や絞り込みは残ります。テンプレートは変わりません。"},
 {"id":"bd945dbbfc7","revision":"9af6862f","label":"最初の〇を作る","place":"テンプレートの一覧（まだ1件も無い時）","what":"開いている種類のテンプレートを、新しく作る画面を開きます。","after":"開くだけです。メッセージは書き始めると、下書きが自動で残ります。"},
 {"id":"b65da6cde2a","revision":"267a4d1b","label":"〇（テンプレートの名前）","place":"テンプレートの一覧","what":"そのテンプレートの編集画面を開きます。閲覧だけの人は詳細を開きます。","after":"開くだけです。直した内容は、公開するまで使われません。"},
@@ -67,7 +67,7 @@
 {"id":"b16bda886a7","revision":"9a284deb","label":"フォルダへ移す","place":"テンプレートの一覧で選んだ時に下に出る帯","what":"選んだテンプレートを、まとめてフォルダへ移す窓を開きます。","after":"フォルダを選び、「移動する」を押すと移ります。","undo":"戻せる"},
 {"id":"b66ddc3e6b4","revision":"895c35c8","label":"まとめて削除する","place":"テンプレートの一覧","what":"チェックを付けたテンプレートを、まとめて消す窓を開きます。","after":"件数が書かれた確認の窓が出ます。使用中のものは消しません。","undo":"戻せない","warning":"まとめて消えて、元に戻せません。件数を確かめてください。"}
 ]},
-{"screens":["/templates","/templates/edit"],"buttons":[
+{"screens":["/templates"],"buttons":[
 {"id":"b0812b53862","revision":"1905f2e6","label":"ホーム","place":"テンプレートの一覧の上の道しるべ","what":"ホームの画面へ移ります。","after":"開くだけです。"},
 {"id":"b00485e6491","revision":"a40d1f89","label":"編集する","place":"テンプレートの一覧の「…」","what":"このテンプレートを直す画面を開きます。","after":"開くだけです。直した内容は、公開するまで使われません。"},
 {"id":"b8024a9124d","revision":"302c010c","label":"使っている所を見る","place":"テンプレートの一覧（行の「…」）","what":"そのテンプレートの詳細を開き、使っている所を見ます。","after":"画面が移ります。配信などでの使い方は変わりません。"},

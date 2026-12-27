@@ -42,8 +42,7 @@
 ]},
 {"screens":["/broadcasts","/broadcasts/new","/coupons/edit","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/templates/carousel","/templates/edit","/templates/questions/new"],"buttons":[
 {"id":"be885306963","revision":"5d5b676b","label":"キャンセル","place":"配信などの吹き出しに入れる物を作る窓","what":"吹き出しに入れずに、作る窓を閉じます。","after":"変えた所があれば確認の窓が出ます。元の画面へ戻ります。","undo":"戻せない"},
-{"id":"b79a4eb70ba","revision":"7572bcf8","label":"この吹き出しに入れる","place":"一斉配信を作る（カルーセル・リッチメッセージ・リッチビデオを作る引き出し）","what":"作った中身を、いま作っている配信の吹き出しに入れます。","after":"引き出しが閉じ、まだ送られません。動画などは「テンプレートとしても保存する」も要ります。","undo":"戻せる"},
-{"id":"b12d884506a","revision":"39157224","label":"閉じる","place":"テンプレートの窓（見るだけの人）","what":"テンプレートの窓を閉じます。","after":"見るだけの窓なので、消える内容はありません。"}
+{"id":"b79a4eb70ba","revision":"7572bcf8","label":"この吹き出しに入れる","place":"一斉配信を作る（カルーセル・リッチメッセージ・リッチビデオを作る引き出し）","what":"作った中身を、いま作っている配信の吹き出しに入れます。","after":"引き出しが閉じ、まだ送られません。動画などは「テンプレートとしても保存する」も要ります。","undo":"戻せる"}
 ]},
 {"screens":["/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/templates/edit"],"buttons":[
 {"id":"bbe7c702a10","revision":"692f28c7","label":"その他の差し込みを選ぶ","place":"テンプレートの本文の下の差し込み","what":"予約のお知らせや、配信日の何日後などの差し込みを選びます。","after":"候補が開き、選ぶと本文に入ります。ボタンには「その他」と出ます。"}

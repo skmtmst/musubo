@@ -51,7 +51,7 @@
 {"screens":["/analytics/reports/new","/recipes"],"buttons":[
 {"id":"b75207bbc8f","revision":"036065d1","label":"〇（上の画面の名前）","place":"画面の上の道しるべ（分析のレポート作成・レシピなど）","what":"今いる画面の、1つ上の画面へ戻ります。","after":"その画面へ移ります。保存はされません。"}
 ]},
-{"screens":["/","/affiliates","/auto-replies","/automations","/booking/menus","/booking/menus/staff","/broadcasts","/common-actions","/contents","/contents/vars","/conversions/edit","/coupons","/events","/form-submissions","/friend-add-settings","/friends","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/media","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/inflow-links","/mileage","/nen-members","/reminders","/restaurant-test/dashboard","/restaurant-test/delivery","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/tags","/tags/folders/new","/templates","/templates/edit","/webhooks"],"buttons":[
+{"screens":["/","/affiliates","/auto-replies","/automations","/booking/menus","/booking/menus/staff","/broadcasts","/common-actions","/contents","/contents/vars","/conversions/edit","/coupons","/events","/form-submissions","/friend-add-settings","/friends","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/media","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/inflow-links","/mileage","/nen-members","/reminders","/restaurant-test/dashboard","/restaurant-test/delivery","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/tags","/tags/folders/new","/templates","/webhooks"],"buttons":[
 {"id":"bfef3e998d4","revision":"5b252fd9","label":"（条件に合う）〇件すべてを選択する","alias":"条件に合う","place":"一覧の下に出る「〇件を選択中」の帯","what":"今のページだけでなく、条件に合うものを全部選びます。","after":"選ぶだけです。まだ何も実行されません。","undo":"戻せる"},
 {"id":"b323336b255","revision":"5b252fd9","label":"すべてを選択する","place":"一覧（行を選ぶと出る帯）","what":"見えていない分も含めて、条件に合う物を全部選びます。","after":"選ぶだけです。まとめて行う操作は次のボタンで決めます。"},
 {"id":"bc057b99c9c","revision":"4c5f684b","label":"選択を外す","place":"各一覧（まとめ操作の帯）","what":"一覧で付けた選択の印を、すべて外します。","after":"すぐに印が外れます。選んでいた物は変わりません。","undo":"戻せる"}
@@ -171,12 +171,12 @@
 {"id":"b6fa200ec87","revision":"e4595a82","label":"キャンセル","place":"日付と時刻を選ぶ小さな窓","what":"日付と時刻の選び直しをやめて、窓を閉じます。","after":"開く前の日時のままです。"},
 {"id":"b7b5722210d","revision":"3742861b","label":"確定","place":"日付と時刻を選ぶ窓","what":"選んだ日付と時刻に決めて、窓を閉じます。","after":"日時が欄に入ります。画面の保存は別に要ります。","undo":"戻せる"}
 ]},
-{"screens":["/","/affiliates","/auto-replies","/automations","/automations/runs","/booking/bookings","/booking/menus","/booking/menus/new","/booking/menus/staff","/broadcasts","/common-actions","/contents","/contents/vars","/conversions/edit","/ec-commerce/identity-candidates","/events","/form-submissions","/friends","/hq/banners","/hq/broadcasts","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/mileage","/nen-campaigns","/reminders","/reminders/edit","/reminders/new","/restaurant-test/dashboard","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/tags","/tags/folders/new","/templates","/templates/edit","/webhooks","/webinars"],"buttons":[
+{"screens":["/","/affiliates","/auto-replies","/automations","/automations/runs","/booking/bookings","/booking/menus","/booking/menus/new","/booking/menus/staff","/broadcasts","/common-actions","/contents","/contents/vars","/conversions/edit","/ec-commerce/identity-candidates","/events","/form-submissions","/friends","/hq/banners","/hq/broadcasts","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/mileage","/nen-campaigns","/reminders","/reminders/edit","/reminders/new","/restaurant-test/dashboard","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/tags","/tags/folders/new","/templates","/webhooks","/webinars"],"buttons":[
 {"id":"b2e51e9de69","revision":"b84e67b4","label":"前の行","place":"一覧の行を開いた右の欄","what":"一覧で1つ上の行の内容に切り替えます。","after":"見る物が変わるだけです。一番上の行では押せません。"},
 {"id":"b571fff8043","revision":"b4959e18","label":"次の行","place":"一覧の行を開いた右の欄","what":"一覧で1つ下の行の内容に切り替えます。","after":"見る物が変わるだけです。一番下の行では押せません。"},
 {"id":"be5a16a6491","revision":"0ccfee88","label":"（印）×の印","place":"一覧の右に出る詳細の右上","what":"開いている詳細を閉じて、一覧に戻ります。","after":"詳細が閉じます。保存している間は押せません。"}
 ]},
-{"screens":["/templates","/templates/edit"],"buttons":[
+{"screens":["/templates"],"buttons":[
 {"id":"be544540793","revision":"723be169","label":"〇（テンプレートの種類の名前）","place":"テンプレートを作る窓","what":"押した種類のテンプレートを作る画面を開きます。","after":"作成画面へ移ります。まだ何も作られません。"}
 ]},
 {"screens":["/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/templates/detail"],"buttons":[
@@ -209,7 +209,7 @@
 {"screens":["/hq/members","/staff/new"],"buttons":[
 {"id":"bfa1bbd4e02","revision":"7263f6e7","label":"〇を外す","place":"ユーザー管理（招待）","what":"招待を送るメールアドレスを、欄から外します。","after":"すぐに空になります。招待はまだ送っていません。","undo":"戻せる"}
 ]},
-{"screens":["/","/affiliates","/auto-replies","/automations","/booking/menus","/booking/menus/staff","/broadcasts","/contents","/contents/vars","/conversions/edit","/coupons","/events","/form-submissions","/friend-add-settings","/hq","/hq/banners/project","/hq/broadcasts","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/media","/hq/rich-menus","/hq/support","/hq/templates","/hq/templates/starter-sets","/inflow-links","/mileage","/reminders","/restaurant-test/dashboard","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/settings/ai-connect","/tags","/tags/folders/new","/templates","/templates/edit","/webhooks","/webhooks/ai-log","/webinars"],"buttons":[
+{"screens":["/","/affiliates","/auto-replies","/automations","/booking/menus","/booking/menus/staff","/broadcasts","/contents","/contents/vars","/conversions/edit","/coupons","/events","/form-submissions","/friend-add-settings","/hq","/hq/banners/project","/hq/broadcasts","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/media","/hq/rich-menus","/hq/support","/hq/templates","/hq/templates/starter-sets","/inflow-links","/mileage","/reminders","/restaurant-test/dashboard","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/settings/ai-connect","/tags","/tags/folders/new","/templates","/webhooks","/webhooks/ai-log","/webinars"],"buttons":[
 {"id":"b5303c454d7","revision":"c090c1e5","label":"条件を外す","place":"一覧（条件に合う物がない時）","what":"一覧の検索や絞り込みを外して、全部並べます。","after":"一覧の中身や、保存した条件は消えません。"}
 ]},
 {"screens":"*","buttons":[
@@ -240,7 +240,7 @@
 {"screens":["/friends/detail"],"buttons":[
 {"id":"b2140746b76","revision":"4da6948a","label":"〇（分類の名前と数）","place":"友だちの詳細の「情報」","what":"押した分類の情報だけを出します。","after":"見える項目が変わるだけです。「すべて」で全部出ます。","undo":"戻せる"}
 ]},
-{"screens":["/","/affiliates","/auto-replies","/automations","/booking/menus","/booking/menus/new","/booking/menus/staff","/broadcasts","/common-actions","/contents","/contents/vars","/conversions/edit","/events","/form-submissions","/hq/banners","/hq/broadcasts","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/mileage","/reminders","/restaurant-test/dashboard","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/tags","/tags/folders/new","/templates","/templates/edit","/webhooks"],"buttons":[
+{"screens":["/","/affiliates","/auto-replies","/automations","/booking/menus","/booking/menus/new","/booking/menus/staff","/broadcasts","/common-actions","/contents","/contents/vars","/conversions/edit","/events","/form-submissions","/hq/banners","/hq/broadcasts","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/mileage","/reminders","/restaurant-test/dashboard","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/tags","/tags/folders/new","/templates","/webhooks"],"buttons":[
 {"id":"b58454910bb","revision":"4bca2e0c","label":"保存する","place":"フォルダの窓（直す時）","what":"直したフォルダの名前と色を保存します。","after":"すぐに保存され、窓が閉じます。","undo":"戻せる"},
 {"id":"b6862f1d0fa","revision":"4bca2e0c","label":"フォルダを追加","place":"フォルダの窓（新しく作る時）","what":"入れた名前と色で、新しいフォルダを作ります。","after":"すぐに作られ、窓が閉じます。名前を入れるまで押せません。","undo":"戻せる"}
 ]},
@@ -248,7 +248,7 @@
 {"id":"bb760509520","revision":"26ec1a4d","label":"（色の丸）","place":"フォルダやマークの色","what":"フォルダやマークの色を選びます。","after":"選んだ印が付きます。窓や画面の保存が要ります。","undo":"戻せる"},
 {"id":"bcb9f6d6d55","revision":"252fac9d","label":"（印）色の丸と下向きの印","place":"フォルダの名前の横","what":"フォルダの色の一覧を開きます。","after":"色が並びます。押した色が選ばれます。"}
 ]},
-{"screens":["/","/affiliates","/auto-replies","/automations","/booking/menus","/booking/menus/new","/booking/menus/staff","/broadcasts","/common-actions","/contents","/contents/vars","/conversions/edit","/events","/form-submissions","/friend-add-settings","/hq","/hq/banners","/hq/broadcasts","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/mileage","/reminders","/restaurant-test/dashboard","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/tags","/tags/folders/new","/templates","/templates/edit","/webhooks","/webinars"],"buttons":[
+{"screens":["/","/affiliates","/auto-replies","/automations","/booking/menus","/booking/menus/new","/booking/menus/staff","/broadcasts","/common-actions","/contents","/contents/vars","/conversions/edit","/events","/form-submissions","/friend-add-settings","/hq","/hq/banners","/hq/broadcasts","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/mileage","/reminders","/restaurant-test/dashboard","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/tags","/tags/folders/new","/templates","/webhooks","/webinars"],"buttons":[
 {"id":"ba8e57c20c7","revision":"6e27da8c","label":"キャンセル","place":"フォルダの窓","what":"保存せずに、フォルダの窓を閉じます。","after":"変えた所がある時は確認が出ます。"}
 ]},
 {"screens":"*","buttons":[
@@ -374,7 +374,7 @@
 {"id":"b07a3685918","revision":"48e01f1d","label":"〇（数）","place":"ダッシュボード・予約の売上・統括のホームの数のカード","what":"その数の内訳や、かかわる一覧を開きます。","after":"下に内訳が出ます。もう一度押すと閉じます。統括では一覧へ移ります。"},
 {"id":"bc58e3f5334","revision":"c5a3aa7e","label":"もう一度読み込む","place":"数のカード（読み込めなかった時）","what":"読み込めなかった数を、もう一度読み込みます。","after":"読み直すだけで、設定は変わりません。"}
 ]},
-{"screens":["/","/auto-replies","/automations","/booking/menus","/booking/menus/staff","/broadcasts","/common-actions","/contents/vars","/coupons","/events","/form-submissions","/friend-add-settings","/friends","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/inflow-links","/reminders","/restaurant-test/dashboard","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/tags","/tags/folders/new","/templates","/templates/edit","/webhooks"],"buttons":[
+{"screens":["/","/auto-replies","/automations","/booking/menus","/booking/menus/staff","/broadcasts","/common-actions","/contents/vars","/coupons","/events","/form-submissions","/friend-add-settings","/friends","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/inflow-links","/reminders","/restaurant-test/dashboard","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/tags","/tags/folders/new","/templates","/webhooks"],"buttons":[
 {"id":"bd50eb40247","revision":"c1ba569d","label":"（選ぶ四角）","place":"一覧の左はし","what":"まとめて操作する行を選びます。見出しの四角はこのページ全部です。","after":"下に選んだ件数の帯が出ます。まだ何も実行されません。","undo":"戻せる"}
 ]},
 {"screens":"*","buttons":[
