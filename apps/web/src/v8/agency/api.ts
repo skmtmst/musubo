@@ -1,6 +1,7 @@
 import { fetchApi } from '@/lib/api/transport/request'
-import type { RewardRate } from '@/v8/ops/rates-api'
 
+export type RewardBase = 'basic' | 'all'
+export type RewardRate = { percent: number | null; base: RewardBase; months: number | null }
 export type RewardLine = { companyName: string; paidAmount: number; reward: number; note?: string }
 export type RewardMonth = {
   /** 2026-11 の形。 */

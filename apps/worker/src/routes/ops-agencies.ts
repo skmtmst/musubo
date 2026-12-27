@@ -6,7 +6,7 @@ import {
   setAgencyInvite, setAgencyStatus, syncAgencyRewards, updateAgencyInfo, updateStaffMember,
   type PlatformAuditAction, type RewardTerm,
 } from '@line-crm/db';
-import { AGENCY_STAFF_BUNDLE } from '@line-crm/shared';
+import { AGENCY_STAFF_BUNDLE, jstDate } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
@@ -132,12 +132,13 @@ function infoFrom(body: Body) {
  * 同じメールで店を使っている人は、そのログインをそのまま使う（店の権限は変えない）。
  * 止めた人のログインを、招待で勝手に使えるようにはしない。
  */
-async function loginForEmail(c: Context<Env>, input: { email: string; contactName: string }): Promise<{ staffId: string; existing: boolean } | null> {
+async function loginForEmail(c: Context<Env>, input: { email: string; contactName: string }, agencyId?: string): Promise<{ staffId: string; existing: boolean } | null> {
   const db = c.env.DB;
   const withPassword = await getStaffWithPasswordByEmail(db, input.email);
   const active = withPassword ? (withPassword.is_active ? [withPassword] : []) : await getActiveStaffByEmail(db, input.email);
   if (active.length === 1) {
-    return await getAgencyByStaffId(db, active[0]!.id) ? null : { staffId: active[0]!.id, existing: true };
+    const used = await getAgencyByStaffId(db, active[0]!.id);
+    return used && used.id !== agencyId ? null : { staffId: active[0]!.id, existing: true };
   }
   if (active.length > 1) return null;
   // 前に代理店だけで使っていた、いまはどこにもつながっていないログインは、もう一度使える。
@@ -194,13 +195,13 @@ opsAgencies.patch('/api/ops/agencies/:id', requirePlatformAdminWrite(), inputJso
   let mailSent: boolean | null = null;
   if (info.email !== row.email.toLowerCase()) {
     if (await getAgencyByEmail(c.env.DB, info.email)) return c.json({ success: false, error: 'このメールアドレスの代理店は、もう追加されています' }, 409);
-    const login = await loginForEmail(c, info);
+    const login = await loginForEmail(c, info, row.id);
     if (!login) return c.json({ success: false, error: EMAIL_TAKEN }, 409);
     const invite = await newInvite();
     await setAgencyInvite(c.env.DB, row.id, { tokenHash: invite.tokenHash, expiresAt: invite.expiresAt, email: info.email, staffId: login.staffId });
     // 代理店だけの人のログインは、もう使わないので止める。店も使っている人のログインには触らない。
     const before = row.staff_id ? await getStaffById(c.env.DB, row.staff_id) : null;
-    if (before?.role_bundle === AGENCY_STAFF_BUNDLE) {
+    if (before?.role_bundle === AGENCY_STAFF_BUNDLE && before.id !== login.staffId) {
       await updateStaffMember(c.env.DB, before.id, { is_active: 0 });
     }
     mailSent = await sendInvite(c, { ...info, id: row.id, staffId: login.staffId }, invite.token);
@@ -218,8 +219,11 @@ opsAgencies.post('/api/ops/agencies/:id/resend-invite', requirePlatformAdminWrit
   if (staff && !staff.is_active && staff.role_bundle !== AGENCY_STAFF_BUNDLE) {
     return c.json({ success: false, error: 'この人のログインは、お店の側で止められています。「代理店の情報」の［変更］で、別のメールアドレスにしてください' }, 409);
   }
+  if (staff && staff.email?.toLowerCase() !== row.email.toLowerCase()) {
+    return c.json({ success: false, error: 'この人のログインのメールアドレスが変わっています。「代理店の情報」の［変更］で、いまのメールアドレスにしてください' }, 409);
+  }
   // 店の解約などでログインが消えていたら、作り直す。
-  const staffId = staff?.id ?? (await loginForEmail(c, { email: row.email, contactName: row.contact_name }))?.staffId;
+  const staffId = staff?.id ?? (await loginForEmail(c, { email: row.email, contactName: row.contact_name }, row.id))?.staffId;
   if (!staffId) return c.json({ success: false, error: EMAIL_TAKEN }, 409);
   const invite = await newInvite();
   await setAgencyInvite(c.env.DB, row.id, { tokenHash: invite.tokenHash, expiresAt: invite.expiresAt, email: row.email, staffId });
@@ -272,9 +276,8 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 /** 実在する日付で、今日（日本時間）まで。 */
 function paidDate(value: unknown): string | null {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const at = new Date(`${value}T00:00:00Z`);
-  const today = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === value && value <= today ? value : null;
+  const at = new Date(`${value}T00:00:00+09:00`);
+  return !Number.isNaN(at.getTime()) && jstDate(at) === value && value <= jstDate() ? value : null;
 }
 
 opsAgencies.post('/api/ops/agencies/:id/payouts', requirePlatformAdminWrite(), inputJsonBoundary(), async (c) => {

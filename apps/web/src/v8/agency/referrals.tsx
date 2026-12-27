@@ -3,7 +3,7 @@
 import Card from '@/components/shared/card'
 import ListState from '@/components/shared/list-state'
 import { PageFrame } from '@/components/templates/page-frame'
-import { OpsHead } from '@/v8/ops/shell'
+import { OpsHead } from '@/v8/ops/public/shell/index'
 import ReferralList from './referral-list'
 import { useAgencyHome } from './use-agency-home'
 

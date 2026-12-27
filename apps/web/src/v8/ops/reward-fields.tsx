@@ -1,8 +1,7 @@
 import { Field } from '@/components/shared/form-controls'
 import NumberInput from '@/components/shared/number-field'
 import Radio, { RadioGroup } from '@/components/shared/radio'
-import type { RewardRate } from './rates-api'
-import { baseWord, periodWord } from '@/v8/agency/words'
+import { type RewardRate, baseWord, periodWord } from '@/v8/agency/public/kit/index'
 import styles from '@/v8/agency/agency.module.css'
 
 export type RewardForm = { percent: string; base: RewardRate['base']; months: string | null }

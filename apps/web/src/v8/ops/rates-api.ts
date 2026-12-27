@@ -1,7 +1,6 @@
 import { fetchApi } from '@/lib/api/transport/request'
+import type { RewardRate } from '@/v8/agency/public/kit/index'
 
-export type RewardBase = 'basic' | 'all'
-export type RewardRate = { percent: number | null; base: RewardBase; months: number | null }
 export type OpsRates = {
   agencyReward: RewardRate & { updatedAt: string | null; updatedBy: string | null; customAgencies: number }
 }

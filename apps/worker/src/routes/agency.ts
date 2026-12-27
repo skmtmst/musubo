@@ -57,6 +57,8 @@ async function loadInvite(c: Context<Env>, token: string) {
   const staff = await getStaffById(c.env.DB, row.staff_id);
   // 店が止めた人のログインを、代理店の招待で戻さない。
   if (!staff || (!staff.is_active && staff.role_bundle !== AGENCY_STAFF_BUNDLE)) return none;
+  // 招待の後にログインのメールが変わっていたら、前のメールに届いた招待は使えない。
+  if (staff.email?.toLowerCase() !== row.email.toLowerCase()) return none;
   return { state: 'valid' as InviteState, row, staff };
 }
 
@@ -74,7 +76,7 @@ agency.get('/api/auth/agency-invite/check', async (c) => {
 agency.post('/api/auth/agency-invite/accept', inputJsonBoundary(), async (c) => {
   c.header('Cache-Control', 'private, no-store');
   const config = resolveAdminAuthConfig(c.env, { requestOrigin: new URL(c.req.url).origin });
-  if (config.misconfigured) return c.json({ success: false, error: config.misconfigured }, 500);
+  if (config.misconfigured) throw new Error('ADMIN_AUTH_MISCONFIGURED');
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
   const token = typeof body.token === 'string' ? body.token.trim() : '';
   const { state, row, staff } = await loadInvite(c, token);
@@ -97,7 +99,7 @@ agency.post('/api/auth/agency-invite/accept', inputJsonBoundary(), async (c) => 
   // 二重送信で2回進めないよう、先に招待を使用済みにする。
   if (!(await acceptAgencyInvite(c.env.DB, row.id, await sha256Hex(token)))) return refuseInvite(c, 'used');
   const updated = await updateStaffMember(c.env.DB, staff.id, updates);
-  if (!updated) return c.json({ success: false, error: '登録を進められませんでした' }, 500);
+  if (!updated) throw new Error('AGENCY_INVITE_LOGIN_MISSING');
   const challenge = await loginMfaChallenge(c, updated, false, true);
   await mfaAudit(c, staff.id, 'auth.invite.accept', 'success');
   return c.json({ success: true, data: { next: 'two-factor-setup', ...challenge } });

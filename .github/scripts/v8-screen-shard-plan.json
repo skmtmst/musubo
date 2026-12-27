@@ -85,7 +85,12 @@
         "/tags/marks/new",
         "/visual-qa/v8-parts",
         "/webinars/published",
-        "/settings/connections"
+        "/settings/connections",
+        "/ops/agencies",
+        "/ops/agencies/detail",
+        "/ops/rates",
+        "/agency",
+        "/agency/referrals"
       ],
       [
         "/booking/bookings",
@@ -304,14 +309,16 @@
         "/tags/fields/new",
         "/visual-qa/heading-band",
         "/webinars/edit",
-        "/ai-connect"
+        "/ai-connect",
+        "/agency/login",
+        "/agency/invite"
       ]
     ],
     "seconds": [
-      778.577796459198,
+      809.577796459198,
       776.9577894210815,
       775.7671084403992,
-      776.489251613617
+      786.489251613617
     ],
     "routeSeconds": {
       "/no-such-page": 2.8024137020111084,
@@ -590,7 +597,14 @@
       "/webhooks/ai-log": 8.72721791267395,
       "/webhooks/edit": 32.52470302581787,
       "/webinars/edit": 32.57706809043884,
-      "/webinars/published": 32.052366971969604
+      "/webinars/published": 32.052366971969604,
+      "/ops/agencies": 6,
+      "/ops/agencies/detail": 7,
+      "/ops/rates": 6,
+      "/agency": 6,
+      "/agency/referrals": 6,
+      "/agency/login": 5,
+      "/agency/invite": 5
     }
   },
   "comparison": {
@@ -615,7 +629,7 @@
         "/analytics/reports/new?id=report-weekly-friends",
         "/auto-replies/edit?id=ar-new&step=confirm",
         "/auto-replies/edit?id=ar-new&step=trigger",
-        "/conversions/new?name=\u5546\u54c1\u3092\u8cb7\u3063\u305f",
+        "/conversions/new?name=商品を買った",
         "/form-submissions/edit?id=form-1&tab=after",
         "/friend-add-settings?view=edit&id=rule-autumn&step=message",
         "/hq/billing",
@@ -705,7 +719,7 @@
       "/auto-replies/edit?id=ar-new&step=priority": 30.568095999999997,
       "/auto-replies/edit?id=ar-new&step=trigger": 29.905691,
       "/conversions/new": 30.914507,
-      "/conversions/new?name=\u5546\u54c1\u3092\u8cb7\u3063\u305f": 30.560553,
+      "/conversions/new?name=商品を買った": 30.560553,
       "/form-submissions/edit?id=form-1": 33.601918999999995,
       "/form-submissions/edit?id=form-1&tab=after": 31.416728000000003,
       "/friend-add-settings/publish?id=rule-shop": 28.703174,

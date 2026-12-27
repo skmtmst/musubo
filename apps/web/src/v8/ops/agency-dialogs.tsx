@@ -11,9 +11,7 @@ import Radio, { RadioGroup } from '@/components/shared/radio'
 import Select from '@/components/shared/select'
 import { TextField } from '@/components/shared/text-field'
 import styles from '@/v8/agency/agency.module.css'
-import type { AgencyInfo, RewardChange, RewardMonth } from '@/v8/agency/api'
-import { dayWord, monthWord, yen } from '@/v8/agency/words'
-import type { RewardRate } from './rates-api'
+import { type RewardRate, type AgencyInfo, type RewardChange, type RewardMonth, dayWord, monthWord, yen } from '@/v8/agency/public/kit/index'
 import RewardFields, { rewardForm, rewardFormOk, rewardOf, rewardWord } from './reward-fields'
 
 /** 保存できたら閉じる。できなかった時は、窓を開いたまま理由を出す。 */

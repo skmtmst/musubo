@@ -102,7 +102,7 @@ describe('代理店の招待とログイン', () => {
     expect((await call('GET', '/api/agency/home', { token: await member('owner', { tenant: 'shop' }) })).status).toBe(403);
   });
 
-  it('期限切れ・送り直した後の前の招待は使えない', async () => {
+  it('期限切れの招待と、新しい招待を送る前のリンクは使えない', async () => {
     const id = await addAgency();
     const first = inviteToken();
     expect((await call('POST', `/api/ops/agencies/${id}/resend-invite`, { token: ops, body: {} })).status).toBe(200);
@@ -148,6 +148,19 @@ describe('同じ人が店も使う時', () => {
     expect(fixture.raw.prepare("SELECT is_active FROM staff_members WHERE id = 'both'").get()).toEqual({ is_active: 0 });
   });
 
+  it('ログインのメールが変わったら、前のメールの招待は使えない。いまのメールに直すと送り直せる', async () => {
+    await member('both', { tenant: 'shop', email: 'both@example.com' });
+    const id = await addAgency('both@example.com');
+    const old = inviteToken();
+    fixture.raw.exec("UPDATE staff_members SET email = 'moved@example.com' WHERE id = 'both'");
+    expect((await call('POST', '/api/auth/agency-invite/accept', { body: { token: old } })).status).toBe(404);
+    expect((await call('POST', `/api/ops/agencies/${id}/resend-invite`, { token: ops, body: {} })).status).toBe(409);
+    const changed = await call('PATCH', `/api/ops/agencies/${id}`, { token: ops, body: { name: 'x', contactName: 'y', email: 'moved@example.com' } });
+    expect(changed.json.data).toMatchObject({ mailSent: true });
+    expect((await call('POST', '/api/auth/agency-invite/accept', { body: { token: inviteToken() } })).status).toBe(200);
+    expect(fixture.raw.prepare("SELECT is_active FROM staff_members WHERE id = 'both'").get()).toEqual({ is_active: 1 });
+  });
+
   it('代理店の人が後から店を登録すると、同じログインが店のオーナーになり、代理店の画面も使える', async () => {
     const id = await addAgency();
     const before = await acceptInvite();
@@ -178,7 +191,7 @@ describe('同じ人が店も使う時', () => {
 describe('登録リンク', () => {
   const application = (extra: Record<string, unknown>) => ({ companyName: '見本美容室', contactName: '見本 花子', email: 'shop@example.com', phone: '03-0000-0000', agreed: true, turnstileToken: 'x', ...extra });
 
-  it('リンクから来た申し込みに代理店が付き、止めた・作り直したリンクはふつうの申し込みになる', async () => {
+  it('リンクから来た申し込みに代理店が付き、使えないリンクはふつうの申し込みになる', async () => {
     const id = await addAgency();
     const code = linkCode(id);
     expect(code).toMatch(/^\d{10}$/);
@@ -216,7 +229,7 @@ describe('報酬', () => {
     invoice('in_oct', 'shop', '2026-10-31T23:30:00+09:00', 35_200);
     invoice('in_dec', 'shop', '2026-12-10T00:00:00+09:00', 35_200);
     invoice('in_other', 'other', '2026-12-10T00:00:00+09:00', 99_000);
-    // 割合が決まる前は数えない。決めた月（12月）の入金から数える。
+    // 割合が決まっていない月は数えない。決めた月（12月）の入金から数える。
     expect((await syncAgencyRewards(fixture.db, new Date())).added).toBe(0);
     expect((await setStandard()).json.data.effectiveMonth).toBe('2026-12');
     const home = (await call('GET', '/api/agency/home', { token })).json.data;

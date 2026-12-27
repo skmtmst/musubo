@@ -209,7 +209,7 @@ authEmail.post('/api/auth/register/request', inputJsonBoundary(), async (c) => {
     }
     const created = await createRegistrationApplication(c.env.DB, {
       companyName, contactName, email, phone, referralSource, ipHash,
-      // 申し込みの途中で止めた・作り直したリンクなら、代理店なしで受け付ける。
+      // 申し込みの途中で使えなくなったリンクなら、代理店なしで受け付ける。
       agencyId: agencyCode ? (await getAgencyByLinkCode(c.env.DB, agencyCode))?.id ?? null : null, deviceMarker: markers[0] ?? null,
     });
     let receiptSent = false;

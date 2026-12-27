@@ -919,8 +919,7 @@
   --tpl-af-cr-rail-gap: 14px; --tpl-af-cr-side-pad: var(--polish-space-card); --tpl-af-cr-list-lh: 19px; --tpl-af-cr-kv-pad: 8px 0; --tpl-af-cr-conflict-pad: 12px 16px; --tpl-af-cr-choice-pad: 12px 10px; --tpl-af-cr-choice-gap: 4px; --tpl-af-cr-choice-title-lh: 19px; --tpl-af-cr-choice-note-lh: 16px;
   --tpl-af-stack-gap: 2px; --tpl-af-pill-pad: 2px 8px; --tpl-af-pill-gap: 4px; --tpl-af-pill-lh: 18px; --tpl-af-ops-gap: 6px;
   --tpl-af-notice-after: 0px; --tpl-af-num-pad-end: 8px; --tpl-af-tab-pad-bottom: 6px; --tpl-af-ro-before: 8px; --tpl-af-ro-after: 16px; /* 振込先の注意の帯と今回の締めの箱の間（・帯の上下は12）。 */ --tpl-af-notice-stack-gap: 12px;
-  --tpl-agency-row-h: 52px; --tpl-agency-link-w: 640px;
-  --tpl-af-saved-w: 154px; --tpl-af-search-w: 240px; --tpl-af-foot-pad: 12px 24px; --tpl-af-viewer-create-h: 52px;
+  --tpl-agency-row-h: 52px; --tpl-agency-link-w: 640px; --tpl-af-saved-w: 154px; --tpl-af-search-w: 240px; --tpl-af-foot-pad: 12px 24px; --tpl-af-viewer-create-h: 52px;
   --tpl-af-dr-w: 620px; --tpl-af-dr-pad: 24px; --tpl-af-dr-gap: 16px; --tpl-af-dr-shadow: -8px 0 24px rgb(29 29 31 / 0.16); --tpl-af-dr-head-gap: 4px; --tpl-af-dr-title-lh: 32px; --tpl-af-dr-close: 36px;
   --tpl-af-dr-tab-gap: 24px; --tpl-af-dr-tab-pad-bottom: 8px; --tpl-af-dr-tab-line: 2px; --tpl-af-dr-kpi-value-lh: 23px; --tpl-af-dr-kpi-sub-lh: 14px; --tpl-af-dr-kpi-gap: 2px; --tpl-af-dr-kpi-pad: 10px 12px; --tpl-af-dr-row-gap: 10px; --tpl-af-dr-row-h: var(--polish-table-row); --tpl-af-dr-row-pad: 8px 12px;
   --tpl-af-dr-card-pad: var(--polish-space-card); --tpl-af-dr-text-lh: 18px; --tpl-af-dr-foot-pad: 12px;

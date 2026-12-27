@@ -1,5 +1,5 @@
 import { formatNumber } from '@/lib/format'
-import type { RewardRate } from '@/v8/ops/rates-api'
+import type { RewardRate } from './api'
 
 export const yen = (value: number) => `¥${formatNumber(value)}`
 export const monthWord = (month: string) => `${Number(month.slice(0, 4))}年${Number(month.slice(5, 7))}月`

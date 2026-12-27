@@ -1,3 +1,5 @@
+import { authRequest } from '@/lib/auth-email'
+
 const KEEP = 'musubo_agency_code'
 const DAYS = 30
 
@@ -5,12 +7,8 @@ const DAYS = 30
 export async function readAgency(): Promise<{ code: string; name: string } | null> {
   const code = currentCode()
   if (!code) return null
-  try {
-    const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/auth/register/agency?code=${code}`)
-    const body = await response.json() as { success?: boolean; data?: { name: string } }
-    if (!response.ok || !body.success || !body.data) return null
-    return { code, name: body.data.name }
-  } catch { return null }
+  const result = await authRequest<{ name: string }>(`/api/auth/register/agency?code=${code}`)
+  return result.ok && result.data ? { code, name: result.data.name } : null
 }
 
 function currentCode(): string | null {

@@ -5,10 +5,12 @@ import { useRouter } from 'next/navigation'
 import { Building2, Wallet } from 'lucide-react'
 import Button from '@/components/shared/button'
 import ListState from '@/components/shared/list-state'
-import { adminSessionHeaders, captureAdminSessionHandoff } from '@/lib/admin-session'
+import { captureAdminSessionHandoff } from '@/lib/admin-session'
 import { logoutAndGoToLogin } from '@/lib/logout'
 import type { OpsMe } from '@/lib/api'
-import OpsShellV8 from '@/v8/ops/shell'
+import { ApiError } from '@/lib/api/transport/errors'
+import { fetchApi } from '@/lib/api/transport/request'
+import { OpsShellV8 } from '@/v8/ops/public/shell/index'
 import styles from './agency.module.css'
 
 const LOGIN = '/agency/login'
@@ -26,15 +28,15 @@ export default function AgencyShell({ pathname, children }: { pathname: string; 
   const load = useCallback(async () => {
     setState('loading')
     try {
-      const headers = adminSessionHeaders(captureAdminSessionHandoff())
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/agency/me`, { credentials: 'include', headers })
-      if (response.status === 401) { router.replace(LOGIN); return }
-      if (response.status === 403) { setState('denied'); return }
-      const body = await response.json() as { success?: boolean; data?: OpsMe }
-      if (!response.ok || !body.success || !body.data) throw new Error('agency_me_unavailable')
+      captureAdminSessionHandoff()
+      const body = await fetchApi<{ data: OpsMe }>('/api/agency/me')
       setMe(body.data)
       setState('ready')
-    } catch { setState('failed') }
+    } catch (caught) {
+      const status = caught instanceof ApiError ? caught.status : 0
+      if (status === 401) router.replace(LOGIN)
+      else setState(status === 403 ? 'denied' : 'failed')
+    }
   }, [router])
   useEffect(() => { void load() }, [load])
 
