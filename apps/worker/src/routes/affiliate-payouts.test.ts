@@ -12,12 +12,19 @@ const dbMocks = {
   getAffiliatePayoutDownload: vi.fn(),
   prepareAffiliateStatement: vi.fn(),
   getAffiliateStatementReplay: vi.fn(),
+  claimOrGetAffiliateStatement: vi.fn(),
+  confirmAffiliateStatementFile: vi.fn(),
+  rollbackUnstoredAffiliateStatement: vi.fn(),
   createAffiliateStatement: vi.fn(),
   consumeStepUpGrant: vi.fn(),
   decryptCredential: vi.fn(),
 };
 const accountAccess = { getVisibleLineAccountScope: vi.fn() };
-const notifier = { notifyAffiliate: vi.fn() };
+const notifier = {
+  notifyAffiliate: vi.fn(),
+  buildAffiliateStatementOutboundMeta: vi.fn(),
+  deliverAffiliateStatementNotice: vi.fn(),
+};
 
 vi.mock('@line-crm/db', () => dbMocks);
 vi.mock('../services/account-access.js', () => accountAccess);
@@ -29,6 +36,7 @@ const bucket = {
   put: vi.fn(),
   head: vi.fn(),
   get: vi.fn(),
+  delete: vi.fn(),
 };
 const env = {
   DB: {} as D1Database,
@@ -97,16 +105,39 @@ beforeEach(() => {
   bucket.put.mockResolvedValue(undefined);
   bucket.head.mockResolvedValue({ customMetadata: { exportedByStaffId: 'staff-1' } });
   bucket.get.mockResolvedValue({ body: 'csv' });
+  bucket.delete.mockResolvedValue(undefined);
   dbMocks.getAffiliateStatementReplay.mockResolvedValue(null);
   dbMocks.prepareAffiliateStatement.mockResolvedValue({
     settlementId: 'settlement-1', settlementVersion: 1, affiliateId: 'affiliate-1',
     affiliateName: '田中', affiliateCode: 'tanaka', periodFrom: preview.periodFrom,
     periodTo: preview.periodTo, totalAmount: 5000, currency: 'JPY', lineCount: 1,
   });
+  dbMocks.claimOrGetAffiliateStatement.mockImplementation(async (_db: unknown, input: { objectKey: string; requestFingerprint: string }) => ({
+    kind: 'created',
+    statement: { id: 'statement-1', affiliateId: 'affiliate-1', settlementId: 'settlement-1', totalAmount: 5000, version: 1, createdAt: '2026-09-07T00:00:00.000Z' },
+    requestFingerprint: input.requestFingerprint,
+    objectKey: input.objectKey,
+    fileChecksum: null,
+    generatedBy: 'staff-1',
+    snapshotJson: '{}',
+  }));
+  dbMocks.confirmAffiliateStatementFile.mockResolvedValue(true);
+  dbMocks.rollbackUnstoredAffiliateStatement.mockResolvedValue(true);
   dbMocks.createAffiliateStatement.mockResolvedValue({
     id: 'statement-1', affiliateId: 'affiliate-1', settlementId: 'settlement-1', version: 1,
   });
   notifier.notifyAffiliate.mockResolvedValue(undefined);
+  notifier.buildAffiliateStatementOutboundMeta.mockImplementation(async (id: string) => ({
+    idempotencyKey: `outbound-${id}`,
+    resourceId: `affiliate-statement:${id}`,
+    payloadHash: 'payload-hash',
+  }));
+  notifier.deliverAffiliateStatementNotice.mockImplementation(async (input: { mode: 'initial' | 'retry_failed_only' }) => ({
+    attempted: input.mode === 'initial',
+    status: 'sent',
+    retryable: false,
+    retried: false,
+  }));
 });
 
 describe('affiliate settlement API', () => {
@@ -192,22 +223,35 @@ describe('affiliate payout and statement API', () => {
     });
     expect(response.status).toBe(201);
     expect(bucket.put).toHaveBeenCalledWith(expect.stringContaining('affiliate-statements/'), expect.any(Uint8Array), expect.anything());
-    expect(notifier.notifyAffiliate).toHaveBeenCalledWith(env.DB, env, 'affiliate-1', expect.stringContaining('¥5,000'));
-    const notice = notifier.notifyAffiliate.mock.calls[0][3];
+    expect(notifier.deliverAffiliateStatementNotice).toHaveBeenCalledWith(expect.objectContaining({
+      db: env.DB,
+      env,
+      affiliateId: 'affiliate-1',
+      mode: 'initial',
+      text: expect.stringContaining('¥5,000'),
+    }));
+    const notice = notifier.deliverAffiliateStatementNotice.mock.calls[0][0].text as string;
     expect(notice).toContain('/liff/statements/statement-1');
     expect(notice).not.toMatch(/signature=|lineAccessToken=/);
 
     dbMocks.getAffiliateStatementReplay.mockResolvedValueOnce({
-      statement: { id: 'statement-1', version: 1 }, requestFingerprint: await import('../middleware/auth.js').then(({ sha256Hex }) => sha256Hex(JSON.stringify({
+      statement: { id: 'statement-1', totalAmount: 5000, version: 1, createdAt: '2026-09-07T00:00:00.000Z' },
+      requestFingerprint: await import('../middleware/auth.js').then(({ sha256Hex }) => sha256Hex(JSON.stringify({
         lineAccountId: 'account-1', settlementId: 'settlement-1', affiliateId: 'affiliate-1', expectedVersion: 1,
-      }))), objectKey: 'statement.pdf',
+      }))),
+      objectKey: 'statement.pdf',
+      fileChecksum: 'pdf-checksum',
+      generatedBy: 'staff-1',
+      snapshotJson: '{}',
     });
     const replay = await request('/api/affiliate-statements', {
       method: 'POST', headers: { 'Idempotency-Key': 'statement-request-1' },
       body: { lineAccountId: 'account-1', settlementId: 'settlement-1', affiliateId: 'affiliate-1', expectedVersion: 1 },
     });
     expect(replay.status).toBe(200);
-    expect(notifier.notifyAffiliate).toHaveBeenCalledTimes(1);
+    expect(notifier.deliverAffiliateStatementNotice).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      mode: 'retry_failed_only',
+    }));
   });
 });
 
