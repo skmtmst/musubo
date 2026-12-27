@@ -1084,7 +1084,7 @@ function VisitStampsScreen() {
               <Card as="section" variant="form" className={styles.section} aria-label="スタンプ履歴">
                 <SectionTitle
                   help="この店のスタンプ履歴です（共通のカードでも、この店の分だけ）。来店・会計で自動で押したもの、店で足したもの、紙のカードから移したもの、特典で使ったものが新しい順に並びます。まちがいは「…」から取り消せます（取り消しも記録に残ります）。"
-                  extra={log ? <SaveErrorField names={["logPageSize","pageSize","log_page_size"]}><Select aria-label="記録の表示件数" value={String(logPageSize)} onChange={v => { setLogPageSize(Number(v)); setLogPage(1) }}
+                  extra={log ? <SaveErrorField names={["logPageSize","pageSize","log_page_size"]}><Select size="page-size" aria-label="記録の表示件数" value={String(logPageSize)} onChange={v => { setLogPageSize(Number(v)); setLogPage(1) }}
                     options={[10, 20, 50].map(n => ({ value: String(n), label: `${n} 件ずつ` }))} /></SaveErrorField> : null}
                 >スタンプ履歴</SectionTitle>
                 {logError && log === null ? <ListState kind="error" error={logError} onRetry={() => loadLog()} />
