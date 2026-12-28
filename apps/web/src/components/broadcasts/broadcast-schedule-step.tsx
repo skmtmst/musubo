@@ -129,7 +129,7 @@ export function BroadcastScheduleStep({ limitToQuota, setLimitToQuota, recipient
       </p>
           </div>}
           <div className={styles.quota}>
-            <p className={styles.quotaLine}><strong>今月あと {quota?.unlimited ? '上限なし' : `${quota?.remaining == null ? '—' : formatNumber(quota.remaining)}通`}</strong><span>{quota?.monthlyUsed == null || quota.monthlyLimit == null ? 'この配信で使う数は、次の画面で出ます' : `この配信で ${formatNumber(quota.planned)}通 使います`}</span></p>
+            <p className={styles.quotaLine}>{quota?.unlimited ? <strong>今月の送れる数に上限はありません</strong> : quota?.remaining == null ? <span>今月あと何通送れるかは、次の画面で確かめます</span> : <><strong>今月あと {formatNumber(quota.remaining)}通 送れます</strong><span>この配信で {formatNumber(quota.planned)}通 使います</span></>}</p>
             {quota?.state === 'unavailable' && <Notice tone="warn">{quota.reason ?? 'LINEから送信枠を確認できませんでした。'}{' '}<TextLink inline href={selectedAccountId ? `/accounts/detail?id=${encodeURIComponent(selectedAccountId)}` : '/accounts'}>LINEの接続設定を見る</TextLink>{' '}<Button variant="text" onClick={onRetryQuota}>もう一度確認する</Button></Notice>}
             {quotaInsufficient && <p className="text-caption text-danger">送信枠が不足しています。配信する人数を減らしてください</p>}
           </div>

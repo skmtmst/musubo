@@ -747,12 +747,8 @@ export default function BroadcastForm({
    * 1回で足りるので、手が止まって 600ms 経ってから走らせる。
    */
   useEffect(() => {
-    // 本文が空のうちは走らせない。何も書いていない状態で「文字数が足りません」
-    // と出しても、直しようがない。
-    if (
-      audienceError(targetMode, { scenarioId, tagId, condition })
-      || bubblesError(bubbles)
-    ) {
+    // 人数は宛先だけで決まる。本文を書く前の「送る相手」の段から数える。
+    if (audienceError(targetMode, { scenarioId, tagId, condition })) {
       setPreflightResult(null)
       setPreflightKey(null)
       setPreflightStatus('idle')
@@ -1114,7 +1110,6 @@ export default function BroadcastForm({
         return {
           ...step,
           anchor: correctionDraft&&step.key==='audience'||stepOrder.indexOf(step.key)>currentStepIndex?undefined:step.anchor,
-          label: ({ basic: '基本設定', audience: '配信対象', message: 'メッセージを作成', schedule: '送信設定', confirm: '最終確認' })[step.key],
           state: (needsFix ? 'attention' : filled && stepOrder.indexOf(step.key) < currentStepIndex ? 'done' : 'todo') as 'done' | 'todo' | 'attention',
           // 段ごとの画面にいるときは、済み・要修正の段を押すとその段へ移る。
           onSelect: !(correctionDraft&&step.key==='audience')&&stepOrder.indexOf(step.key) < currentStepIndex && onStepChange ? () => goToStep(step.key) : undefined,
@@ -1333,8 +1328,8 @@ export default function BroadcastForm({
         <p>{currentStepIndex >= 0 ? <><span data-step-count>{`${currentStepIndex + 1}/${stepOrder.length} ${steps[currentStepIndex]?.label ?? ''}`}</span>{' ・ '}</> : null}<span aria-live="polite">{draftStatusLabel || (editingDraft ? '保存した下書きの続き' : '下書き・未保存')}</span></p>
       </div>
       {/* ★V8：手順は題と説明のすぐ下・左寄せ・1行（型の共通部品 Steps・Fa8ED / q1xNMz）。v7 はこれまでの帯のまま。 */}
-      {<div className={styles.stepsBelow}><Steps connectorSize={currentStep === 'message' ? 'short' : undefined} label="配信作成の進み" unavailableReason="前の手順を完了してください" steps={steps} currentKey={currentStep ?? undefined} summaries={currentStep ? { basic: title.trim(), audience: confirmAudienceLabel, message: `${formatNumber(bubbles.length)}通・${bubbles.map(bubble => String(bubble.content.text ?? typeLabel(bubble.type))).join(' / ')}`, schedule: sendWhenLabel ?? '未設定' } : undefined} /></div>}
-      <Button ref={previewToggleRef} aria-expanded={previewOpen} aria-controls="broadcast-line-preview" className={styles.previewToggle} onClick={() => setPreviewOpen(true)}><Eye size={16} aria-hidden /> LINEの見え方</Button>
+      {<div className={styles.stepsBelow}><Steps connectorSize={currentStep === 'message' ? 'short' : undefined} label="配信作成の進み" unavailableReason="前の手順を完了してください" steps={steps} currentKey={currentStep ?? undefined} /></div>}
+      <Button ref={previewToggleRef} data-hidden={currentStep === 'basic' || currentStep === 'audience' || undefined} aria-expanded={previewOpen} aria-controls="broadcast-line-preview" className={styles.previewToggle} onClick={() => setPreviewOpen(true)}><Eye size={16} aria-hidden /> LINEの見え方</Button>
     </header>
     {/*
       R580: 保存を押した段で理由を示す。失敗の帯は1画面に1つまでなので、
@@ -1407,7 +1402,7 @@ export default function BroadcastForm({
             onCancel={() => setShowTemplatePicker(false)}
             onConfirm={(id) => { const asset = assets.find((row) => `asset:${row.id}` === id); if (asset) { placeTemplateBubble(contentTemplateToBubble(asset)); setShowTemplatePicker(false); return }; const template = messageTemplates.find((row) => row.id === id); if (template) void applyTemplate(template) }} />
         )}
-        {!showTemplatePicker ? <Disclosure size="compact" title="くわしい設定" hint="ボタン・送る名前・送った後の動きなど" detailsRef={(el) => { buttonsRef.current = el; fields.bind('buttons').ref(el) }} onBlur={fields.bind('buttons').onBlur}>
+        {!showTemplatePicker ? <Disclosure size="compact" title="くわしい設定" hint="ボタン・送る名前など" detailsRef={(el) => { buttonsRef.current = el; fields.bind('buttons').ref(el) }} onBlur={fields.bind('buttons').onBlur}>
         <div className={styles.moreFields}>
         {bubbles.some(bubble => bubble.type === 'text') ? <><SaveErrorField names={["trackLinks","track_links"]}><ToggleField checked={trackLinks} onChange={setTrackLinks}>URLを短縮してクリックを数える</ToggleField></SaveErrorField><MessageButtonsSection buttons={messageButtons} error={messageButtonsError(messageButtons, { hasLiff: Boolean(selectedAccount?.liffId) })} onChange={setMessageButtons} liffId={selectedAccount?.liffId ?? null} accountId={selectedAccountId ?? null} /></> : null}
         <SenderSelect layout="field" accountId={selectedAccountId} value={senderId} onChange={setSenderId} onResolved={setSenderInfo} preservedSender={editingDraft?.senderId&&editingDraft.sender?{id:editingDraft.senderId,...editingDraft.sender}:null} />
@@ -1459,7 +1454,7 @@ export default function BroadcastForm({
       <>
       {currentStep ? (
         <>
-          <Button variant="secondary" type="button" disabled={saving || composerBusy} onClick={() => saveDraftNow()} busy={saving}>{currentStep === 'message' && <Save size={16} aria-hidden />}{'下書きに保存'}</Button>
+          <Button variant="secondary" type="button" disabled={saving || composerBusy} onClick={() => saveDraftNow()} busy={saving}>{currentStep === 'message' && <Save size={16} aria-hidden />}{'下書きを保存'}</Button>
           {currentStep !== 'confirm' ? (
             <Button variant="primary" disabled={composerBusy || nextBlockReason !== null} aria-describedby={nextBlockReason ? 'broadcast-footer-reason' : undefined} onClick={() => { if (nextBlockReason === null) goToStep(stepOrder[nextStepIndex]) }}>
               {`次へ：${progressSteps[nextStepIndex]?.label ?? '確認'}`}<ArrowRight size={16} aria-hidden />

@@ -87,7 +87,7 @@ export function BroadcastBasicStep({ canCreateFolder, createFolder, deliveryMeth
               <div key={broadcast.id} className={styles.recentRow}>
                 <Send size={16} aria-hidden /><span className={styles.recentName} title={broadcast.title}>{broadcast.title}</span>
                 <span className="text-ink-faint">{broadcast.sentAt || broadcast.scheduledAt ? formatDateTime(broadcast.sentAt ?? broadcast.scheduledAt ?? '') : '下書き'}・{broadcast.totalCount == null ? '—' : `${formatNumber(broadcast.totalCount)}人`}</span>
-                <Button size="compact" onClick={() => duplicateRecent(broadcast)}>これをもとに作る</Button>
+                <Button size="compact" aria-label={`「${broadcast.title}」をもとに作る`} onClick={() => duplicateRecent(broadcast)}>選ぶ</Button>
               </div>
             )) : <p className="text-xs text-ink-faint">最近の配信はまだありません。</p>}
           </div>
