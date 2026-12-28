@@ -177,7 +177,7 @@ export async function computeUnansweredInbox(
   const countSql = `
     SELECT COUNT(*) AS total
       FROM chats AS c INDEXED BY idx_chats_unanswered_page
-      INNER JOIN friends f ON f.id = c.friend_id
+      CROSS JOIN friends f ON f.id = c.friend_id
       LEFT JOIN line_accounts la ON la.id = f.line_account_id
       ${hasSearch ? PREVIEW_JOIN_SQL : ''}
      WHERE ${filters.sql}`;

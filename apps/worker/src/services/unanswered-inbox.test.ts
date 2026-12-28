@@ -227,6 +227,9 @@ describe('未対応一覧のDBページング', () => {
     expect(result.rows).toHaveLength(25);
     expect(observed.map((query) => query.returnedRows).sort((a, b) => a - b)).toEqual([1, 25]);
     expect(observed.every((query) => !query.sql.includes('SELECT ml.friend_id, ml.message_type'))).toBe(true);
+    const countQuery = observed.find(query => /SELECT COUNT/.test(query.sql))!;
+    const countPlan = sqlite.prepare(`EXPLAIN QUERY PLAN ${countQuery.sql}`).all(...countQuery.params) as Array<{detail:string}>;
+    expect(countPlan[0].detail).toContain('idx_chats_unanswered_page');
     const pageQuery = observed.find((query) => query.sql.includes('LIMIT ? OFFSET ?'))!;
     const plan = sqlite.prepare(`EXPLAIN QUERY PLAN ${pageQuery.sql}`).all(...pageQuery.params) as Array<{
       detail: string;
