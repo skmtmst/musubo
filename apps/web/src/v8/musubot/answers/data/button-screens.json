@@ -101,6 +101,8 @@
 "/hq/support/detail":["v8-hq"],
 "/hq/templates":["app-hq","components-forms","components-friend-fields","components-rich-menus","components-scenarios","v8-coupons","v8-form-edit","v8-hq-deliveries","v8-hq-templates","v8-restaurant","v8-rich-menu-edit","v8-tag-edit","v8-tags","v8-template-detail","v8-template-edit","v8-templates"],
 "/hq/templates/starter-sets":["v8-hq-starter-sets","v8-hq-templates"],
+"/hq/visit-stamps":["v8-visit-stamps"],
+"/hq/visit-stamps/edit":["v8-visit-stamps"],
 "/inflow-links":["app-inflow-links","components-dashboard","v8-inflow-links"],
 "/inflow-links/detail":["components-dashboard","v8-inflow-links"],
 "/inflow-links/new":["components-dashboard","v8-inflow-links"],

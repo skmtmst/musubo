@@ -1,3 +1,4 @@
+import {stampCardViewAt} from './visit-stamp-group-read.js';
 import {memberGuard} from './visit-stamp-issues.js';
 import {stampWriteBatch,stampCasGuard} from './visit-stamp-members.js';
 import type {VisitStampSettings,VisitStampQrResult} from '@line-crm/shared';
@@ -6,32 +7,34 @@ import {getStampVisit} from './visit-stamps.js';
 import {currentStampIssueContext,stampProgramEntryScope,type StampIssueContext} from './visit-stamp-issues.js';
 import {latestStampCard,rawStampCard,readStampCard} from './visit-stamp-definition-read.js';
 import {milestoneStampWallet,acceptStampAward,applyAwardChunk,type AwardOperation,type StampWriteGuard} from './visit-stamp-awards.js';
-import {calculateVisitStamps,StampError,pendingOperationError} from './visit-stamp-rules.js';
+import {stampIntervalBefore,stampIntervalBeforeAt,stampIntervalStore,calculateVisitStamps,StampError,pendingOperationError} from './visit-stamp-rules.js';
 export interface IssuedStampQr {id:string;card_id:string;line_account_id:string;kind:'storefront'|'staff';status:'active'|'used'|'revoked';expires_at:string|null;card_version:number;base_count:number;amount:number|null;issued_by:string;consumed_friend_id:string|null;consumed_at:string|null;consumed_entry_id:string|null}
 interface Receipt {id:string;delta:number;occurred_at:string}
 async function success(db:D1Database,row:IssuedStampQr,friendId:string,e:Receipt,already=false):Promise<VisitStampQrResult>{
  const operation=await db.prepare("SELECT * FROM visit_stamp_award_operations WHERE source_entry_id=? AND status='pending'").bind(e.id).first<AwardOperation>();
  if(operation){const result=await applyAwardChunk(db,operation);if(result.status==='pending')throw pendingOperationError('押印を処理中です。同じQRでもう一度確認してください',result.parent_operation_id??result.id);}
  const wallet=await milestoneStampWallet(db,row.card_id,friendId,row.line_account_id),ctx=await currentStampIssueContext(db,row.card_id,friendId,row.line_account_id);
- const card=await readStampCard(db,await rawStampCard(db,wallet.editionId??ctx.card.id),true);
+ const card=await stampCardViewAt(db,await readStampCard(db,await rawStampCard(db,wallet.editionId??ctx.card.id),true),row.line_account_id);
  return {status:'success',...(already?{alreadyCounted:true}:{}),card,wallet,awarded:e.delta,at:e.occurred_at,entryId:e.id,nextReward:[...card.settings.rewards].sort((a,b)=>a.stamps-b.stamps).find(r=>r.stamps>wallet.balance)??null};
 }
 function interval(ctx:StampIssueContext,settings:VisitStampSettings,at:string,storefront:boolean){
  const mode=settings.stampInterval?.mode??'none',scope=stampProgramEntryScope(ctx);
  if(!storefront&&mode==='none')return {sql:'1=1',args:[] as unknown[]};
+ const store=stampIntervalStore(settings,'e');
  const daily=storefront||mode==='same_day',hours=mode==='hours'?settings.stampInterval!.hours!:0;
- return {sql:`NOT EXISTS(SELECT 1 FROM visit_stamp_entries e WHERE ${scope.sql} AND e.delta>0
+ const before=stampIntervalBefore(settings,ctx.holder.friendId,at,storefront);
+ return {sql:`${before.sql} AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries e WHERE ${scope.sql} AND ${store.sql} AND e.delta>0
  AND ${storefront?"e.kind IN('visit','restore') AND substr(e.visit_key,1,11)='storefront:'":"e.kind IN('visit','manual','restore') AND e.idempotency_key<>'@receipt-bonus'"}
  AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id AND r.kind='reverse')
- AND (${daily?"date(e.occurred_at,'+9 hours')>=date(?,'+9 hours')":'0'}${hours?' OR julianday(e.occurred_at)>julianday(?)-?/24.0':''}))`,args:[...scope.args,...daily?[at]:[],...hours?[at,hours]:[]]};
+ AND (${daily?"date(e.occurred_at,'+9 hours')>=date(?,'+9 hours')":'0'}${hours?' OR julianday(e.occurred_at)>julianday(?)-?/24.0':''}))`,args:[...before.args,...scope.args,...store.args,...daily?[at]:[],...hours?[at,hours]:[]]};
 }
 async function limited(db:D1Database,row:IssuedStampQr,friendId:string,ctx:StampIssueContext,s:VisitStampSettings,at:string,bound:boolean):Promise<VisitStampQrResult>{
- const scope=stampProgramEntryScope(ctx),last=await db.prepare(`SELECT MAX(e.occurred_at) AS at FROM visit_stamp_entries e WHERE ${scope.sql} AND e.delta>0
+ const scope=stampProgramEntryScope(ctx),store=stampIntervalStore(s,'e'),last=await db.prepare(`SELECT MAX(e.occurred_at) AS at FROM visit_stamp_entries e WHERE ${scope.sql} AND ${store.sql} AND e.delta>0
  AND ${bound?"e.kind IN('visit','manual','restore') AND e.idempotency_key<>'@receipt-bonus'":"e.kind IN('visit','restore') AND substr(e.visit_key,1,11)='storefront:'"}
- AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id AND r.kind='reverse')`).bind(...scope.args).first<{at:string|null}>();
- const ms=Date.parse(last?.at??at),jst=jstCalendar(new Date(ms)),midnight=Date.UTC(jst.getUTCFullYear(),jst.getUTCMonth(),jst.getUTCDate()+1)-9*3600000;
+ AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id AND r.kind='reverse')`).bind(...scope.args,...store.args).first<{at:string|null}>();
+ const ms=Date.parse([last?.at,await stampIntervalBeforeAt(db,s,ctx.holder.friendId,!bound)].reduce<string|null>((a,b)=>b&&(!a||b>a)?b:a,null)??at),jst=jstCalendar(new Date(ms)),midnight=Date.UTC(jst.getUTCFullYear(),jst.getUTCMonth(),jst.getUTCDate()+1)-9*3600000;
  const daily=!bound||s.stampInterval?.mode==='same_day',hours=s.stampInterval?.mode==='hours'?s.stampInterval.hours!:0;
- return {status:'limited',dailyLimit:daily,retryAt:new Date(daily?Math.max(midnight,ms+hours*3600000):ms+hours*3600000).toISOString(),card:await readStampCard(db,ctx.card,true),wallet:await milestoneStampWallet(db,row.card_id,friendId,row.line_account_id)};
+ return {status:'limited',dailyLimit:daily,retryAt:new Date(daily?Math.max(midnight,ms+hours*3600000):ms+hours*3600000).toISOString(),card:await stampCardViewAt(db,await readStampCard(db,ctx.card,true),row.line_account_id),wallet:await milestoneStampWallet(db,row.card_id,friendId,row.line_account_id)};
 }
 /** QRの消費と元台帳・操作の受理を同じ取引にする。受理済みの続行だけ期限後も許す。 */
 export async function redeemIssuedStampQr(db:D1Database,row:IssuedStampQr,friendId:string,requestId:string,visitId?:string):Promise<VisitStampQrResult>{
@@ -72,7 +75,7 @@ export async function redeemIssuedStampQr(db:D1Database,row:IssuedStampQr,friend
  AND EXISTS(SELECT 1 FROM rt_seat_visit_marks m WHERE m.reservation_id=r.id AND m.kind='visited' AND m.undone_at IS NULL))`:''}`,
  args:[friendId,live.id,row.id,...visit?[visit.id,visit.source_version,visit.source_updated_at,friendId,accountId]:[]]};
  const consume=(entry:string)=>db.prepare(`UPDATE visit_stamp_qr_codes SET status='used',consumed_friend_id=?,consumed_at=?,consumed_entry_id=? WHERE id=? AND kind='staff' AND status='active'`)
- .bind(ctx.member.friend_id,now,entry,row.id);
+ .bind(friendId,now,entry,row.id);
  const prior=await db.prepare(`SELECT e.id,e.delta,e.occurred_at FROM visit_stamp_entries e WHERE ${scope.sql} AND (e.idempotency_key=? OR (? IS NOT NULL AND e.visit_key=? AND e.kind='visit')) ORDER BY e.rowid LIMIT 1`).bind(...scope.args,key,visitId??null,visitKey).first<Receipt>();
  if(prior){
   if(!await db.prepare(`SELECT 1 WHERE ${qrGuard.sql}`).bind(...qrGuard.args).first())throw new StampError('QRまたは来店が更新されました。読み直してください',409);

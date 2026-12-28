@@ -10,6 +10,7 @@ import {stampCasGuard,stampWriteBatch,stampMemberId,type StampMember} from './vi
 import {newStampIssue,insertStampIssue,updateStampIssue,type StampIssue} from './visit-stamp-issues.js';
 import {stampAllocationGuard} from './visit-stamp-allocation-guards.js';
 import {legacyStampAllocation} from './visit-stamp-balance-allocations.js';
+import {stampCardAtStore} from './visit-stamp-group-read.js';
 import {stampRefillCandidates,stampRefillRoom} from './visit-stamp-refill.js';
 import type {AwardOperation,AwardPlan,StampWorkUnit} from './visit-stamp-operation-types.js';
 interface IssueChange {issue:StampIssue;revision:number;created:boolean}
@@ -112,7 +113,7 @@ async function applyStampAwardPage(db:D1Database,operation:AwardOperation):Promi
   // 引継の後ろに並んだ普通の押印なら、分けずに押した時と同じく付ける。
   const current=plan.units!.slice(plan.cursor!).find(u=>u.remaining>0);
   if(plan.legacyTransfer&&current?.kind!=='award')return;
-  const bonus=(JSON.parse(card.settings_json) as VisitStampSettings).receiptBonus??0,id=crypto.randomUUID(),entry=crypto.randomUUID();
+  const bonus=(JSON.parse((await stampCardAtStore(db,card,plan.accountId)).settings_json) as VisitStampSettings).receiptBonus??0,id=crypto.randomUUID(),entry=crypto.randomUUID();
   wallet(card,member);
   prelude.push(db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,occurred_at) VALUES(?,?,?,?,'manual',?,'受け取りボーナス','@receipt-bonus',?)`).bind(entry,card.id,member.friend_id,plan.accountId,bonus,plan.at),
    db.prepare(`INSERT INTO visit_stamp_award_operations(id,tenant_id,program_id,holder_key,operation_key,payload_hash,payload_json,source_entry_id,status,total_delta,applied_delta,parent_operation_id,completed_at)

@@ -77,7 +77,7 @@
 {"id":"b3aa9f1aea9","revision":"a9dc4ce8","label":"〇（日付）の棒","place":"分析・統括のお店の比較・売上のグラフ","what":"その棒の日付と数を、吹き出しで見せます。","after":"吹き出しが出るだけで、画面は移りません。"},
 {"id":"bff128f828e","revision":"4c699fef","label":"〇（段の名前）〇人","place":"分析のファネル「全体の流れ」","what":"その段まで進んだ人や止まった人を、横に出します。","after":"横の欄が切り替わります。ほかの画面の同じ図では何も起きません。"}
 ]},
-{"screens":["/form-submissions/edit","/hq/banners/project","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/settings/customer-look","/visit-stamps"],"buttons":[
+{"screens":["/form-submissions/edit","/hq/banners/project","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/visit-stamps/edit","/settings/customer-look","/visit-stamps"],"buttons":[
 {"id":"bcdc89af557","revision":"2019cf5d","label":"〇（今の色）","alias":"〇（今の色 〇）","place":"色を選ぶ欄（フォームの見た目・お客さまの画面の色・スタンプカードなど）","what":"色を選ぶ小さな窓を開きます。","after":"もう一度押すと閉じます。","undo":"戻せる"},
 {"id":"b37aa5991c7","revision":"c3a3cbe7","label":"（印）スポイトの印","alias":"画面の色をすくう","place":"色を選ぶ小さな窓","what":"画面に見えている色を、押した所から取ります。","after":"押した所の色がすぐ入ります。使えないブラウザでは押せません。","undo":"戻せる"},
 {"id":"bdfad7250d6","revision":"564b6426","label":"（色の四角）","place":"色を選ぶ小さな窓の「よく使う色」","what":"押した色に変えます。","after":"すぐに見本へ反映されます。画面の保存が要ります。","undo":"戻せる"},
@@ -233,6 +233,10 @@
 {"id":"bb83fbd30e2","revision":"f1574719","label":"よく使う絞り込み／絞り込み中／絞り込み（〇件）","alias":"絞り込み（〇件）絞り込み中よく使う絞り込み","place":"一覧の上（よく使う絞り込み）","what":"よく使う絞り込みの条件の一覧を開きます。","after":"選ぶとすぐ一覧に効きます。文字は使用中の条件で変わります。"},
 {"id":"b7ca27686e7","revision":"2b31072d","label":"すべて外す","place":"各一覧（よく使う絞り込み）","what":"一覧の絞り込みを、すべて外します。","after":"すぐに一覧の表示が変わります。登録した内容は変わりません。","undo":"戻せる"}
 ]},
+{"screens":["/chats"],"buttons":[
+{"id":"b712b3aae8b","revision":"e120ae3b","label":"〇（ファイルの名前） を見る・保存する","alias":"添付","place":"受信箱のメールの会話","what":"メールに付いていた写真とPDFはその場で見られ、ほかのファイルは保存します。","after":"お店のメールから取り寄せます。musuboには残りません。"},
+{"id":"b22afd24809","revision":"7a635db5","label":"PDFを開く","place":"メールの添付を見る窓（スマホ・タブレット）","what":"PDFを別の画面で開きます。","after":"元の画面は、そのまま残ります。"}
+]},
 {"screens":["/accounts","/broadcasts","/broadcasts/new","/contents","/coupons","/friends/migrations","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/tags","/tags/folders/new","/templates","/templates/edit"],"buttons":[
 {"id":"bf221b185ee","revision":"5ac03dce","label":"（印）回る矢印の印（「〇」をもう一度試す）","alias":"「〇」を〇","place":"登録メディアにファイルを足す窓（送れなかった時）","what":"送れなかったファイルを、もう一度送れる状態に戻します。","after":"まだ送られません。窓の下のボタンを押すと、送り直します。"},
 {"id":"b200e7a705b","revision":"66eb9364","label":"「〇」を外す","place":"ファイルを入れる欄","what":"選んだファイルを、欄から外します。","after":"すぐに外れます。パソコンの中のファイルは消えません。","undo":"戻せる"}
@@ -353,7 +357,7 @@
 {"screens":"*","buttons":[
 {"id":"b512ebbbf27","revision":"9e87847d","label":"〇（今の名前や値）","alias":"〇を変更する","place":"シナリオの詳細・受信箱の友だち情報など、その場で直せる所","what":"押した名前や値を、その場で書き換えられるようにします。","after":"Enterで保存、Escで取り消しです。ほかの所を押しただけでは保存されません。"}
 ]},
-{"screens":["/affiliates","/auto-replies/edit","/broadcasts","/broadcasts/new","/conversions/edit","/coupons/edit","/form-submissions/edit","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/inflow-links","/scenarios/detail","/scenarios/first-step","/staff","/staff/edit","/templates/carousel","/templates/edit","/templates/questions/new","/visit-stamps"],"buttons":[
+{"screens":["/affiliates","/auto-replies/edit","/broadcasts","/broadcasts/new","/conversions/edit","/coupons/edit","/form-submissions/edit","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/visit-stamps/edit","/inflow-links","/scenarios/detail","/scenarios/first-step","/staff","/staff/edit","/templates/carousel","/templates/edit","/templates/questions/new","/visit-stamps"],"buttons":[
 {"id":"b4de53d1ec6","revision":"b9b11cd6","label":"設定を閉じる","place":"設定を入れる所（フォームの詳しい設定など）","what":"開いている詳しい設定をたたみます。","after":"入れた内容は残ります。画面を保存すると決まります。"}
 ]},
 {"screens":["/auto-replies/edit","/broadcasts","/broadcasts/new","/chats","/ec-commerce","/ec-commerce/identity-candidates","/friend-add-settings","/hq/broadcasts","/hq/broadcasts/detail","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/m/chats","/nen-campaigns/edit","/reminders/edit","/restaurant-test/line-followup","/scenarios/detail","/scenarios/first-step","/templates/carousel","/templates/edit","/templates/questions/new"],"buttons":[
@@ -373,6 +377,9 @@
 {"id":"bcb4e8e0925","revision":"bcb6f51c","label":"〇（「受信箱へ」「予約へ」など）","place":"ダッシュボードなどの数のカード","what":"その数にかかわる画面を開きます。","after":"画面が移ります。"},
 {"id":"b07a3685918","revision":"48e01f1d","label":"〇（数）","place":"ダッシュボード・予約の売上・統括のホームの数のカード","what":"その数の内訳や、かかわる一覧を開きます。","after":"下に内訳が出ます。もう一度押すと閉じます。統括では一覧へ移ります。"},
 {"id":"bc58e3f5334","revision":"c5a3aa7e","label":"もう一度読み込む","place":"数のカード（読み込めなかった時）","what":"読み込めなかった数を、もう一度読み込みます。","after":"読み直すだけで、設定は変わりません。"}
+]},
+{"screens":["/chats"],"buttons":[
+{"id":"b60a94faec0","revision":"d1125ece","label":"（メールの中のURL）","place":"受信箱のメールの会話","what":"メールに書かれているURLを、別のタブで開きます。","after":"元の画面と書きかけの返信は、そのまま残ります。"}
 ]},
 {"screens":["/","/auto-replies","/automations","/booking/menus","/booking/menus/staff","/broadcasts","/common-actions","/contents/vars","/coupons","/events","/form-submissions","/friend-add-settings","/friends","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/inflow-links","/reminders","/restaurant-test/dashboard","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/tags","/tags/folders/new","/templates","/webhooks"],"buttons":[
 {"id":"bd50eb40247","revision":"c1ba569d","label":"（選ぶ四角）","place":"一覧の左はし","what":"まとめて操作する行を選びます。見出しの四角はこのページ全部です。","after":"下に選んだ件数の帯が出ます。まだ何も実行されません。","undo":"戻せる"}
@@ -402,7 +409,7 @@
 {"id":"b814b1e9cfa","revision":"a6e5ca8d","label":"ファイルから追加","place":"登録メディアから選ぶ窓","what":"手元のファイルを、お店の登録メディアに足します。","after":"ファイルを選ぶとすぐに登録され、選んだ状態になります。"},
 {"id":"bf6f20de5f5","revision":"12386525","label":"続きを読み込む","place":"登録した画像などを選ぶ窓","what":"まだ出ていない画像などの続きを、下に足します。","after":"今選んでいる物は外れません。"}
 ]},
-{"screens":["/","/accounts","/accounts/detail","/accounts/new","/auto-replies/edit","/booking/menus","/booking/menus/staff","/booking/staff","/booking/staff/new","/broadcasts","/broadcasts/new","/chats","/contents","/coupons","/coupons/edit","/events/edit","/form-submissions/edit","/friends","/friends/migrations","/hq","/hq/banners","/hq/banners/project","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/media","/hq/rich-menus","/hq/support","/hq/support/detail","/hq/templates","/line-notifications","/m/chats","/nen-campaigns/columns/new","/restaurant-test/dashboard","/restaurant-test/google","/restaurant-test/line-followup","/restaurant-test/menu/edit","/rich-menus/edit","/rich-menus/new","/scenarios/detail","/scenarios/first-step","/settings/sns","/tags","/tags/folders/new","/templates","/templates/carousel","/templates/edit","/visit-stamps"],"buttons":[
+{"screens":["/","/accounts","/accounts/detail","/accounts/new","/auto-replies/edit","/booking/menus","/booking/menus/staff","/booking/staff","/booking/staff/new","/broadcasts","/broadcasts/new","/chats","/contents","/coupons","/coupons/edit","/events/edit","/form-submissions/edit","/friends","/friends/migrations","/hq","/hq/banners","/hq/banners/project","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/media","/hq/rich-menus","/hq/support","/hq/support/detail","/hq/templates","/hq/visit-stamps/edit","/line-notifications","/m/chats","/nen-campaigns/columns/new","/restaurant-test/dashboard","/restaurant-test/google","/restaurant-test/line-followup","/restaurant-test/menu/edit","/rich-menus/edit","/rich-menus/new","/scenarios/detail","/scenarios/first-step","/settings/sns","/tags","/tags/folders/new","/templates","/templates/carousel","/templates/edit","/visit-stamps"],"buttons":[
 {"id":"bf5a7ad7d5e","revision":"e1249ab8","label":"登録メディアから選択する","place":"画像やファイルを入れる枠","what":"前に登録した画像やファイルから選びます。","after":"登録メディアの窓が出ます。選んだあと、画面の保存が要ります。","undo":"戻せる"},
 {"id":"b6a7278cb44","revision":"35a214de","label":"差し替える（リッチメニューでは「選び直す」）","place":"画像やファイルを入れる枠","what":"入れた画像やファイルを、別の物に替えます。","after":"手元のファイルを選ぶ窓が出ます。","undo":"戻せる"},
 {"id":"b654e3d3cd1","revision":"3c21aa6e","label":"範囲を調整する","place":"リッチメニューの作成・編集の画像の枠","what":"入れた画像の、どこを使うかを選び直します。","after":"枠で範囲を選ぶ欄が開きます。「この範囲で使う」で決まります。","undo":"戻せる"},
@@ -588,7 +595,7 @@
 {"id":"b4330e175e8","revision":"564b1134","label":"店ごとの内訳を畳む／店ごとの内訳を開く","alias":"店ごとの内訳を畳む","place":"統括の一斉配信の「送る前の確かめ」の窓","what":"お店ごとの送る人数の内訳を、開け閉めします。","after":"見え方が変わるだけで、まだ送られません。"},
 {"id":"b927665829a","revision":"564b1134","label":"店ごとの内訳を開く","place":"統括の一斉配信の「送る前の確かめ」の窓","what":"店ごとに、送る人数と止めている人数の一覧を開きます。","after":"開くと「店ごとの内訳を畳む」に変わり、押すと閉じます。"}
 ]},
-{"screens":["/visit-stamps"],"buttons":[
+{"screens":["/hq/visit-stamps/edit","/visit-stamps"],"buttons":[
 {"id":"b631b70257e","revision":"37379cfa","label":"カードの見た目〇／特典〇／有効期限〇／たまり方〇／ボーナス・倍率〇／店頭のQR〇／店員の暗証番号〇（〇は今の内容）","place":"来店スタンプ「カードの設定」の一覧の行","what":"その行のことだけを決める窓を開きます。","after":"窓が出るだけです。変えた時は、窓の中で保存します。"}
 ]},
 {"screens":["/hq/broadcasts/new"],"buttons":[

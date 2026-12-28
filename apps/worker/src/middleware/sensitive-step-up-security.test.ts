@@ -113,3 +113,16 @@ it.each(['read-only', 'impersonation'] as const)('%s stops before consuming a gr
   expect(response.status).toBe(403); expect(reached).toBe(0);
   expect(db.raw.prepare('SELECT COUNT(*) n FROM auth_step_up_grants WHERE consumed_at IS NOT NULL').get()).toEqual({ n: 0 });
 });
+
+it('予約の日時が入っていても、送る人数を数えるだけなら本人確認を求めない。予約の保存には求める',async()=>{
+  const db=createTestD1();
+  try{
+    const a=new Hono<Env>();
+    a.use('*',async(c,next)=>{c.set('staff',{id:'s1',name:'見本',role:'owner',tenantId:'t1'} as Env['Variables']['staff']);return next();});
+    a.use('*',sensitiveOperationMiddleware);
+    a.post('*',c=>c.json({success:true}));
+    const post=async(path:string)=>(await a.request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scheduledAt:'2030-01-01T00:00:00Z'})},{DB:db.db} as Env['Bindings'])).status;
+    expect(await post('/api/broadcasts/preflight')).toBe(200);
+    for(const path of ['/api/broadcasts','/api/broadcasts/item','/api/hq/broadcasts','/api/hq/broadcasts/preflight','/api/broadcasts/preflight/send'])expect(await post(path),path).toBe(401);
+  }finally{db.raw.close();}
+});
