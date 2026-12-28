@@ -116,6 +116,7 @@ it('店舗が別会社に付け替わっても保持プランの個人項目だ�
 });
 it('個人消去を無効にして退会を終えた会社も承認後に再処理できる', async () => {
   const { d } = await fixture();
+  d.raw.exec("INSERT INTO booking_sales_disclosures(line_account_id,seller_name,responsible_name,address,phone,email,refund_policy,updated_at) VALUES('a','seller','person','address','phone','email','policy','2026-12-01'); UPDATE booking_pass_plans SET line_sales_enabled=1 WHERE id='plan'");
   expect(await processTenantDataPurge({ DB: d.db })).toMatchObject({ completed: 1, failedTenants: 0 });
   const { data_purged_at: previousPurgedAt } = d.raw.prepare("SELECT data_purged_at FROM tenants WHERE id='t'").get() as { data_purged_at: string };
   const now = new Date(Date.parse(previousPurgedAt) + 1000).toISOString();
