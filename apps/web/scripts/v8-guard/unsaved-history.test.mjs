@@ -86,7 +86,8 @@ async function withPage(options, run) {
 }
 
 const pathOf = page => new URL(page.url()).pathname + new URL(page.url()).search
-const nameField = page => page.locator('[data-page-template] input[type="text"], [data-page-template] input:not([type])').first()
+const NAME_FIELD = '[data-page-template] input[type="text"], [data-page-template] input:not([type])'
+const nameField = page => page.locator(NAME_FIELD).first()
 const leaveAsk = page => page.getByRole('button', { name: '編集を続ける', exact: true })
 const discardAndLeave = page => page.getByRole('button', { name: '保存せずに移る', exact: true })
 const navLink = (page, name) => page.getByRole('link', { name, exact: true }).first()
@@ -112,6 +113,21 @@ async function openForm(page) {
 
 async function typeName(page) {
   await nameField(page).fill(TYPED)
+  await waitGuardArmed(page)
+}
+
+/** 人が触った印を残すため欄を押して1文字ずつ打ち、制御入力の値へ反映されてから次を打つ。 */
+async function typeNameWithKeyboard(page) {
+  const field = nameField(page)
+  await field.waitFor({ timeout: 60_000 })
+  await field.click()
+  await page.waitForFunction(selector => document.activeElement === document.querySelector(selector), NAME_FIELD, { timeout: 10_000 })
+  let typed = ''
+  for (const character of TYPED) {
+    typed += character
+    await page.keyboard.type(character)
+    await page.waitForFunction(([selector, expected]) => document.querySelector(selector)?.value === expected, [NAME_FIELD, typed], { timeout: 10_000 })
+  }
   await waitGuardArmed(page)
 }
 
@@ -381,10 +397,7 @@ for (const entry of crossDocumentCases) {
   test(`${entry.name}への戻るは、ブラウザの離脱確認に任せて入力を守る`, { skip: entry.skip }, () => withPage({}, async page => {
     await page.goto(entry.previous())
     await page.goto(`${base}/tags/new`)
-    await nameField(page).waitFor({ timeout: 60_000 })
-    await nameField(page).click()
-    await page.keyboard.type(TYPED)
-    await waitGuardArmed(page)
+    await typeNameWithKeyboard(page)
     const dialogs = []
     page.on('dialog', dialog => { dialogs.push(dialog.type()); void dialog.dismiss() })
     await page.goBack({ timeout: 5_000 }).catch(() => {})
