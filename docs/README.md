@@ -65,6 +65,7 @@
 - [公開サイトのトップを3Dのページに置きかえる反映履歴](release-log/unreleased/707-claude-site-3d-home.md)
 - [代理店のしくみ（登録リンク・報酬・代理店の画面）の反映履歴](release-log/unreleased/706-claude-agency.md) — 反映履歴、確認 2026-12-28。
 - [お店のメールのURLと添付の反映履歴](release-log/unreleased/712-claude-store-mail-files.md)
+- [AIをつなぐ案内の反映履歴](release-log/unreleased/claude-ai-connect-live.md)
 - [グループ共通の来店スタンプの反映履歴](release-log/unreleased/705-claude-group-stamp.md)
 - [初回案内窓・予約枠在庫・予約設定・共有メール・検索欄などの表示修正履歴](release-log/unreleased/699-kenta-screen-readability-fixes.md)
 - [端末へのお知らせの設定を追加](release-log/unreleased/622-kenta-c19-push-1221.md)
