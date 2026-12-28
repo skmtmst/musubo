@@ -50,6 +50,8 @@ export type GuideControl = {
   startAt?: (stepKey: string) => void
   /** 全項目が済んだあとに、設定や済みの印を変えずに最初から案内を見直す。 */
   reviewing?: boolean
+  /** 見直しを始められるか。通常のガイドが途中の間と読み込み中は始められない。 */
+  canReview?: boolean
   startReview?: () => void
 }
 

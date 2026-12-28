@@ -137,7 +137,7 @@ export default function GettingStartedV8() {
             <div className={styles.progress} role="note">
               <strong className={styles.progressText}>{progressHeadline(steps)}</strong>
               <ProgressBar className={styles.bar} value={100 * done / Math.max(steps.length, 1)} label="はじめの設定の進み具合" />
-              {allCompleted ? (
+              {allCompleted && (reviewLockKind !== null || shared?.guide.canReview) ? (
                 <Button
                   size="compact"
                   disabled={!role}
