@@ -1,4 +1,5 @@
 {
+  "booking_sales_disclosures": {"category":"purge","scope":{"by":"lineAccount","column":"line_account_id"}},
   "restaurant_payment_policies": {
     "category": "purge",
     "scope": {
