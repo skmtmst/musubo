@@ -595,7 +595,6 @@ export const ALLOWLIST = new Set<string>([
   'POST /api/support-marks/{id}/automation-rules',
 
   // core：受信箱の会話基盤（OpenAPI未記載・順次記載）（12件）
-  'GET /api/chats',
   'GET /api/chats/stats',
   'GET /api/chats/{id}',
   'GET /api/chats/{id}/events',
