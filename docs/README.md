@@ -2421,3 +2421,4 @@
 - [リッチメッセージの作成をページで開く形にし、差し込みつきの入力欄をそろえた反映履歴](release-log/unreleased/0000-kenta-insert-field-1227.md) — 反映履歴、確認 2026-12-27。
 - [紹介者詳細の支払いタブの間隔と重複検出一覧の列幅を整えた反映履歴](release-log/unreleased/0000-kenta-layout-fixes-1228.md) — 反映履歴、確認 2026-12-28。
 - [権限不足や一部読み込み失敗の案内保護と予約印刷の自動検査を追加した反映履歴](release-log/unreleased/0000-kenta-guards-1228.md) — 反映履歴、確認 2026-12-28。
+- [テンプレートの作成・編集やデリバリー受注などの操作途中と権限表示を直した反映履歴](release-log/unreleased/0000-kenta-flow-fixes-1228.md) — 反映履歴、確認 2026-12-28。

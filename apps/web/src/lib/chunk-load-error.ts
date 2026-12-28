@@ -13,9 +13,24 @@ export function isChunkLoadError(error: unknown): boolean {
   return false
 }
 
-/** 未保存の入力がある画面では離脱確認を通してから、画面全体を読み込み直す。 */
-export function reloadForChunkLoadError(): void {
+/** 通信が切れている間は画面ごと開き直すとブラウザの切断画面になるため、その場の取り直しに回す。 */
+export function shouldReloadForChunkLoadError(error: unknown): boolean {
+  if (!isChunkLoadError(error)) return false
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false
+  return true
+}
+
+/** 未保存の入力がある画面では離脱確認を通してから、画面全体を読み込み直す。通信切断中はその場の取り直しへ戻す。 */
+export function reloadForChunkLoadError(onOfflineFallback?: () => void): void {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    onOfflineFallback?.()
+    return
+  }
   requestUnsavedAction(() => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      onOfflineFallback?.()
+      return
+    }
     window.location.reload()
   })
 }

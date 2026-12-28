@@ -566,6 +566,137 @@ describe('はじめの設定ガイドの6つの窓の遅延読み込み', () => 
     expect(attempts).toBe(1)
   })
 
+  it('通信が切れている間に ChunkLoadError になった時は、もう一度読み込むでブラウザの切断画面へ飛ばさずその場で取り直す', async () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined)
+    let online = false
+    let failChunk = true
+    Object.defineProperty(window.navigator, 'onLine', {
+      configurable: true,
+      get: () => online,
+    })
+    mockWindowApis()
+    let attempts = 0
+    const precheckActualPromise = vi.importActual<typeof import('./guide-precheck')>('./guide-precheck')
+    vi.doMock('./guide-precheck', async () => {
+      attempts += 1
+      if (failChunk) {
+        const chunkError = new Error('Loading chunk guide-precheck failed.')
+        chunkError.name = 'ChunkLoadError'
+        throw chunkError
+      }
+      return precheckActualPromise
+    })
+
+    const { useUnsavedGuard } = await import('@/lib/use-unsaved-guard')
+    const { UnsavedLeaveDialog } = await import('@/lib/unsaved-leave-dialog')
+    const { writeGuideEngineState } = await import('./guide-engine')
+    const { GuideHost } = await import('./guide-host')
+
+    function DirtyEditor() {
+      const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty: true })
+      return (
+        <main>
+          <label>
+            タグ名
+            <input defaultValue="通信切断中の入力" />
+          </label>
+          <UnsavedLeaveDialog open={leaveTarget !== null} onConfirm={confirmLeave} onCancel={cancelLeave} />
+        </main>
+      )
+    }
+
+    state.guide = { ...state.guide, phase: 'active', stepKey: 'precheck' }
+    writeGuideEngineState(nav.accountId, { phase: 'active', stepKey: 'precheck', procedureIndex: 1 }, nav.staffId)
+
+    render(
+      <GuideHost>
+        <DirtyEditor />
+      </GuideHost>,
+    )
+
+    const errorDialog = await screen.findByRole('dialog', { name: '案内を読み込めませんでした' })
+    expect(attempts).toBe(1)
+
+    // オフラインのまま押しても画面全体の reload は呼ばず、離脱確認も出さずにその場で再取得する
+    fireEvent.click(within(errorDialog).getByRole('button', { name: 'もう一度読み込む' }))
+    const stillOfflineDialog = await screen.findByRole('dialog', { name: '案内を読み込めませんでした' })
+    expect(reload).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog', { name: '保存していない変更があります' })).toBeNull()
+    expect((screen.getByLabelText('タグ名') as HTMLInputElement).value).toBe('通信切断中の入力')
+    expect(attempts).toBe(2)
+
+    // まだ navigator.onLine が false と判定されている瞬間でも、その場の再取得でチャンクが届けば同じ画面のまま復帰できる
+    failChunk = false
+    fireEvent.click(within(stillOfflineDialog).getByRole('button', { name: 'もう一度読み込む' }))
+    expect(await screen.findByRole('dialog', { name: '事前確認' })).toBeTruthy()
+    expect(reload).not.toHaveBeenCalled()
+    expect(attempts).toBe(3)
+    online = true
+  })
+
+  it('完了の窓が失敗した時の「閉じる」は通信中の二度押しや Escape 連打を防ぎ、1回だけ完了記録を送る', async () => {
+    mockWindowApis()
+    vi.doMock('./guide-last-step', async () => {
+      const chunkError = new Error('Loading chunk guide-last-step failed.')
+      chunkError.name = 'ChunkLoadError'
+      throw chunkError
+    })
+
+    const { writeGuideEngineState } = await import('./guide-engine')
+    const { GuideHost } = await import('./guide-host')
+
+    let resolveComplete!: (saved: boolean) => void
+    state.arrived = true
+    state.steps = createRestaurantSteps({
+      accounts: true,
+      attributes: true,
+      firstMessage: true,
+      precheck: true,
+      richMenu: true,
+    })
+    state.complete = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveComplete = (saved) => {
+            if (saved) state.guide = { ...state.guide, phase: 'done' }
+            resolve(saved)
+          }
+        }),
+    )
+    state.dismissArrived = vi.fn(() => {
+      state.arrived = false
+    })
+    state.guide = { ...state.guide, complete: state.complete, phase: 'active', stepKey: 'firstMessage' }
+    writeGuideEngineState(nav.accountId, { phase: 'active', stepKey: 'firstMessage', procedureIndex: 1 }, nav.staffId)
+
+    const Shell = () => (
+      <GuideHost>
+        <main>
+          <button type="button">管理画面の操作</button>
+        </main>
+      </GuideHost>
+    )
+
+    const view = render(<Shell />)
+    const errorDialog = await screen.findByRole('dialog', { name: '案内を読み込めませんでした' })
+    const closeButton = within(errorDialog).getByRole('button', { name: '閉じる' }) as HTMLButtonElement
+
+    fireEvent.click(closeButton)
+    fireEvent.click(closeButton)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.mouseDown(errorDialog.parentElement as HTMLElement)
+
+    expect(state.complete).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(closeButton.disabled).toBe(true))
+
+    await act(async () => {
+      resolveComplete(true)
+    })
+    expect(state.dismissArrived).toHaveBeenCalledTimes(1)
+    view.rerender(<Shell />)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '案内を読み込めませんでした' })).toBeNull())
+  })
+
   it.each(['escape', 'backdrop', 'close-button', 'offline-save-failure'] as const)(
     '完了の窓が毎回失敗しても %s で閉じられ、管理画面が押せないまま残らない',
     async (mode) => {

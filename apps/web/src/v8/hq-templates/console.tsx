@@ -198,7 +198,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
   const [distributeFrom, setDistributeFrom] = useState<'list' | 'detail'>('list')
   const [pendingRun, setPendingRun] = useState<string | null>(null)
   /** 配った結果の窓（★V8-B ）。結果が出たら開く。閉じても同じ画面の進み具合と操作は残る。 */
-  const [requestBusy, setBusy] = useState(false)
+  const [requestBusy, setBusy] = useState(false), [savingMode, setSavingMode] = useState<'draft' | 'publish' | 'another' | null>(null)
   const [uploadBusy, setUploadBusy] = useState(false)
   const busy = requestBusy || uploadBusy
   const [ready, setReady] = useState(false)
@@ -539,7 +539,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
   const sharedEditorRef = useRef(false)
   const sharedEditorNow = () => sharedEditorRef.current
   const usesMessageForm = () => stage === 'edit' && type === 'template' && 'template' in definition && !sharedEditorNow()
-  const save = (distribute: boolean, sourceDefinition = definition, sourceName = name, sourceDescription = description, andAnother = false, options: { folderId?: string | null; preselect?: string[]; onSaved?: () => void } = {}) => { const saveTargetId = detail?.template.id ?? 'new'; return usesMessageForm() && messageFields.submit().length > 0 ? Promise.resolve() : perform(async () => {
+  const save = (distribute: boolean, sourceDefinition = definition, sourceName = name, sourceDescription = description, andAnother = false, options: { folderId?: string | null; preselect?: string[]; onSaved?: () => void } = {}) => { const saveTargetId = detail?.template.id ?? 'new'; const mode: 'draft' | 'publish' | 'another' = andAnother ? 'another' : distribute ? 'publish' : 'draft'; return usesMessageForm() && messageFields.submit().length > 0 ? Promise.resolve() : perform(async () => { setSavingMode(mode); try {
     const preparedDefinition = definitionForName(type, sourceDefinition, sourceName.trim(), sourceDescription.trim())
     const validation = !sourceName.trim() ? 'ひな形の名前を入力してください。' : definitionError(type, preparedDefinition, creationScope.current?.tenantId)
     if (validation) throw new Error(validation)
@@ -626,6 +626,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       window.history.replaceState(window.history.state, '', destination(entryHref(saved.template.id, 'edit')))
       notifyListLocation()
     }
+    } finally { if (alive.current) setSavingMode(null) }
   }, `${type}:save:${saveTargetId}`) }
   const textMessage = type === 'template' && 'template' in definition && definition.template.messageType === 'text'
   const batchStorageKey = () => creationScope.current ? `hq-folder-distribution:${creationScope.current.tenantId}:${creationScope.current.actorId}:${type}` : null
@@ -1034,8 +1035,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
         setFolderId(nextFolder)
         if (sharedDraft.current) persistSharedDraft(sharedDraft.current, nextFolder)
       },
-      createFolder: canEdit ? createFolder : undefined,
-      busy,
+      createFolder: canEdit ? createFolder : undefined, busy, savingMode: savingMode === 'draft' || savingMode === 'publish' ? savingMode : null,
       notice: <>{notices}{usesHqInsert ? <HqInterpolationTargets accounts={accounts} value={selected} onChange={setSelected} disabled={busy || !canEdit} failed={Boolean(loadError)} loading={!ready && !loadError} onRetry={()=>setLoadSeq(value=>value+1)}/> : null}</>,
       onSave: async (content, distribute) => {
         const next = hostDefinition(current, content)
@@ -1156,9 +1156,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       ),
       selectedCount: menuTargets.length,
       selectedIds: menuTargets,
-      friendTotal: menuFriendTotal,
-      busy,
-      notice: notices,
+      friendTotal: menuFriendTotal, busy, savingMode: savingMode === 'draft' || savingMode === 'publish' ? savingMode : null, notice: notices,
       onSave: (seed, distribute, duplicateMode) => {
         let next: RichMenuDefinition
         try {
@@ -1231,10 +1229,10 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
   if (stage === 'edit' && type === 'tag' && 'tag' in definition && !createUncertain) {
     /* 所属フォルダは統括のフォルダ（左の列）から選ぶ。選んだフォルダに、一覧でもこのひな形を置く。 */
     const folderOf = (next: TagDefinition) => folders.some((folder) => folder.id === next.tag.folderId) ? next.tag.folderId ?? null : !detail && foldersReady && !folderLoadFailed ? null : next.tag.folderId ? folderId : null
-    return <SaveErrorScope errors={saveErrors}><HqTagEditorV8 key={formKey} definition={definition} folders={folders} onCreateFolder={canEdit ? createFolder : undefined} editing={Boolean(detail)} saving={busy} readOnly={!canEdit}
+    return <SaveErrorScope errors={saveErrors}><HqTagEditorV8 key={formKey} definition={definition} folders={folders} onCreateFolder={canEdit ? createFolder : undefined} editing={Boolean(detail)} saving={busy} savingMode={savingMode} readOnly={!canEdit}
       onSaveDraft={async (next) => { const nextName = definitionName(type, next); const nextFolder = folderOf(next); setDefinition(next); setName(nextName); setFolderId(nextFolder); await save(false, next, nextName, description, false, { folderId: nextFolder }) }}
       conflictNotice={conflictNotice} onDraftChange={(next) => { tagDraft.current = next; persistTagCreateDraft(next) }} conflict={conflict} onReloadLatest={detail ? () => { void open(detail.template.id, 'edit') } : undefined}
-      error={error} draftNotice={draftFailureNotice} notice={message || undefined} onCancel={toList} onSave={async (next) => { const nextName = definitionName(type, next); const nextFolder = folderOf(next); setDefinition(next); setName(nextName); setFolderId(nextFolder); await save(true, next, nextName, description, false, { folderId: nextFolder }) }} /></SaveErrorScope>
+      error={error} draftNotice={draftFailureNotice} notice={message || undefined} onCancel={toList} onSave={async (next, andAnother) => { const nextName = definitionName(type, next); const nextFolder = folderOf(next); setDefinition(next); setName(nextName); setFolderId(nextFolder); await save(true, next, nextName, description, Boolean(andAnother), { folderId: nextFolder }) }} /></SaveErrorScope>
   }
 
   if (stage === 'edit') {
@@ -1244,8 +1242,8 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       : canonicalEditorOwnsSave ? null : <>
         <Button disabled={busy} onClick={toList}>キャンセル</Button>
         {/* テキスト・カードは押せるままにし、足りない欄は保存で欄ごとに知らせる（B-139）。 */}
-        <Button widthReserve="idle" disabled={busy || (Boolean(validation) && !usesMessageForm())} onClick={() => save(false)} busyLabel="保存中…">下書きを保存</Button>
-        <Button variant="primary" widthReserve="idle" disabled={busy || (Boolean(validation) && !usesMessageForm())} onClick={() => save(true)} busyLabel="保存中…">保存する</Button>
+        <Button widthReserve="idle" disabled={busy || (Boolean(validation) && !usesMessageForm())} busy={requestBusy && savingMode === 'draft'} onClick={() => save(false)} busyLabel="保存中…">下書きを保存</Button>
+        <Button variant="primary" widthReserve="idle" disabled={busy || (Boolean(validation) && !usesMessageForm())} busy={requestBusy && savingMode !== 'draft'} onClick={() => save(true)} busyLabel="保存中…">保存する</Button>
       </>
     return (
       <HqInterpolationProvider key={`${type}-${detail?.template.id ?? 'new'}-${formKey}`} surface="hq_template" targetAccountIds={type === 'template' && 'template' in definition ? selected : []} permissionKey={String(canEdit)}><SaveErrorScope errors={saveErrors}><PageFrame kind="wizard" boardId="X4JcOf">

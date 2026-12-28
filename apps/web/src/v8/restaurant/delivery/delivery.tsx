@@ -15,7 +15,7 @@
  */
 
 import { PackageX, Pause, RefreshCw } from 'lucide-react'
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAccount } from '@/contexts/account-context'
 import { ApiError } from '@/lib/api'
@@ -28,6 +28,8 @@ import Notice, { type NoticeTone } from '@/components/shared/notice'
 import { usePreparingDialog } from '@/components/shared/preparing-dialog'
 import EntitySelect from '@/components/shared/entity-select'
 import { useBulkRunner } from '@/components/shared/bulk-runner'
+import { PERMISSION_LOCK_REASON, permissionLockReason } from '@/components/shared/permission-lock'
+import { readPermissionSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-snapshot'
 import { canManageRole, useStaffIdentityLoad, useStaffRole } from '@/lib/staff-role'
 import { useSamePageUrl } from '@/lib/use-same-page-url'
 import { restaurantTestApi, type RestaurantStore } from '@/lib/restaurant-test-api'
@@ -94,6 +96,12 @@ const PAGE_META: Record<DeliveryView, { title: string; description: string }> = 
   },
 }
 
+const subscribeSessionSnapshot = (listener: () => void) => {
+  window.addEventListener(SESSION_SNAPSHOT_CHANGED, listener)
+  return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, listener)
+}
+const getServerSessionSnapshot = () => null
+
 function DeliveryInner() {
   const searchParams = useSearchParams()
   const samePageUrl = useSamePageUrl()
@@ -102,7 +110,13 @@ function DeliveryInner() {
   const { failed: roleFailed } = useStaffIdentityLoad()
   const preparing = usePreparingDialog({ note: 'Uber Eats の個別注文操作は、一覧で利用可能と確認できた店舗で使えます。営業状態の変更・メニュー同期・一括受付はまだ利用できません。' })
   /* 閲覧のみの人には送るボタンを置かず、閲覧のみの帯を出す（Worker側の 403 が最後の守り）。役割を読み込む前も置かない。 */
-  const canManage = role !== null && canManageRole(role)
+  const sessionSnapshot = useSyncExternalStore(subscribeSessionSnapshot, readPermissionSessionSnapshot, getServerSessionSnapshot)
+  const intakeLockedReason = role === null
+    ? undefined
+    : sessionSnapshot?.impersonation?.mode === 'read'
+      ? PERMISSION_LOCK_REASON.impersonation
+      : permissionLockReason(role, canManageRole(role), 'manager')
+  const canManage = role !== null && canManageRole(role) && !intakeLockedReason
   // 接続情報の読み口も管理者専用。閲覧のみでは照会せず、接続未確認として扱う。
   const uberConnectionStatus = useUberConnection(canManage ? selectedAccountId : null)
 
@@ -839,7 +853,7 @@ function DeliveryInner() {
       )
     }
     if ((loading || accountLoading) && !data) {
-      return <><DeliveryOverview data={null} uberConnectionStatus={null} canManage={canManage} busyService={null} onStopService={() => {}} onResumeService={() => {}} /><OrderStateTabs tab={tab} onTab={next => go({ tab: next === 'new' ? undefined : next })} /><ListState kind="loading" title="注文を読み込んでいます" /></>
+      return <><DeliveryOverview data={null} uberConnectionStatus={null} canManage={canManage} intakeLockedReason={intakeLockedReason} busyService={null} onStopService={() => {}} onResumeService={() => {}} /><OrderStateTabs tab={tab} onTab={next => go({ tab: next === 'new' ? undefined : next })} /><ListState kind="loading" title="注文を読み込んでいます" /></>
     }
     if (error && !data) {
       return <><OrderStateTabs tab={tab} onTab={next => go({ tab: next === 'new' ? undefined : next })} /><ListState
@@ -855,6 +869,7 @@ function DeliveryInner() {
         data={data}
         uberConnectionStatus={uberConnectionStatus}
         intakeDisabledReason={intakeDisabledReason}
+        intakeLockedReason={intakeLockedReason}
         page={page}
         perPage={perPage}
         busyOrderId={busyOrderId}

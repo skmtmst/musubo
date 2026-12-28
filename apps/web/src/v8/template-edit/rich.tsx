@@ -7,7 +7,8 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { createPageReturnHref } from '@/components/shared/create-page'
 import { notifySaved } from '@/components/shared/toast'
 import { useFeatureAccess } from '@/lib/use-feature-access'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { resolveInheritedFolder } from '@/v8/templates/public/folder-handoff/index'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { CircleSlash, Upload } from 'lucide-react'
 import { type TapExtras, type MediaItem, type TemplateImagemapUpload } from '@line-crm/shared'
@@ -189,8 +190,8 @@ function richInitial(host: TemplateEditHost | undefined) {
  * `host` を渡すと、統括のテンプレートから同じ画面を使う（host.ts）。保存は呼ぶ側、主ボタンは［保存して配る］。
  * 画像は統括の置き場へ送って LINE の5サイズを作る（host.uploadRichImage）。登録メディア・画像の URL・動きを実行するは出さない。
  */
-export default function TemplateRichEditor({ visual = false, host }: {
-  visual?: boolean; host?: TemplateEditHost
+export default function TemplateRichEditor({ visual = false, initialFolder = null, initialFolderName = null, host }: {
+  visual?: boolean; initialFolder?: string | null; initialFolderName?: string | null; host?: TemplateEditHost
 }) {
   const saveErrors = useSaveFormErrors()
 
@@ -214,6 +215,14 @@ export default function TemplateRichEditor({ visual = false, host }: {
   const [hostInitial] = useState(() => richInitial(host))
   const [name, setName] = useState(hostInitial ? hostInitial.name : host?.composer ? 'リッチメッセージ' : visual ? '夏のキャンペーン告知' : '')
   const [folder, setFolder] = useState('')
+  const folderTouchedRef = useRef(false)
+  const initialFolderAccountRef = useRef<string | null>(selectedAccountId)
+  const inheritedFolderAppliedRef = useRef(false)
+  if (initialFolderAccountRef.current === null && selectedAccountId !== null && !inheritedFolderAppliedRef.current) {
+    initialFolderAccountRef.current = selectedAccountId
+  } else if (initialFolderAccountRef.current !== null && selectedAccountId !== initialFolderAccountRef.current) {
+    inheritedFolderAppliedRef.current = true
+  }
   const [folders, setFolders] = useState<BroadcastAssetFolder[]>([])
   const [folderState, setFolderState] = useState<{ account: string; status: 'loading' | 'ready' | 'error' } | null>(null)
   const [folderRetry, setFolderRetry] = useState(0)
@@ -265,13 +274,22 @@ export default function TemplateRichEditor({ visual = false, host }: {
     setFolders([])
     if (!selectedAccountId || host) return
     let cancelled = false
-    setFolderState({ account: selectedAccountId, status: 'loading' })
-    void api.broadcastMessageAssets.folders.list(selectedAccountId).then(res => {
+    const account = selectedAccountId
+    setFolderState({ account, status: 'loading' })
+    void api.broadcastMessageAssets.folders.list(account).then(res => {
       if (cancelled) return
       if (!res.success || !Array.isArray(res.data)) throw new Error('folders unavailable')
       setFolders(res.data)
-      setFolderState({ account: selectedAccountId, status: 'ready' })
-    }).catch(() => { if (!cancelled) setFolderState({ account: selectedAccountId, status: 'error' }) })
+      setFolderState({ account, status: 'ready' })
+      if (!host && !inheritedFolderAppliedRef.current && account === initialFolderAccountRef.current) {
+        inheritedFolderAppliedRef.current = true
+        const matched = resolveInheritedFolder(res.data, initialFolder, initialFolderName)
+        if (matched && !folderTouchedRef.current) {
+          setFolder(matched.id)
+          setClean((prev) => JSON.stringify({ ...(JSON.parse(prev) as Record<string, unknown>), currentFolder: matched.id }))
+        }
+      }
+    }).catch(() => { if (!cancelled) setFolderState({ account, status: 'error' }) })
     return () => { cancelled = true }
   }, [selectedAccountId, Boolean(host), folderRetry])
 
@@ -357,7 +375,8 @@ export default function TemplateRichEditor({ visual = false, host }: {
     void _id; void _kind
     setError('')
     setSaving(true)
-    try { const inserted = await host.onSave({ kind: 'rich_message', name: name.trim(), payload: hqHost ? { ...uploaded!.payload, ...rest } : built.payload, media: uploaded?.media ?? [] }, distribute); if (inserted !== false) { setClean(snapshot); disarm() } } finally { setSaving(false) }
+    if (distribute) setPublishing(true)
+    try { const inserted = await host.onSave({ kind: 'rich_message', name: name.trim(), payload: hqHost ? { ...uploaded!.payload, ...rest } : built.payload, media: uploaded?.media ?? [] }, distribute); if (inserted !== false) { setClean(snapshot); disarm() } } finally { setSaving(false); if (distribute) setPublishing(false) }
   }
   const uploadImage = async (file: File) => {
     if (!host?.uploadRichImage) return
@@ -381,7 +400,7 @@ export default function TemplateRichEditor({ visual = false, host }: {
   const onSaveDraft = async () => {
     if (host) { hostSave(false); return }
     const savedId = await save()
-    if (savedId) { notifySaved('下書きを保存しました'); disarm(); router.push(createPageReturnHref('/templates', savedId)) }
+    if (savedId) { notifySaved('下書きを保存しました'); disarm(); router.push(createPageReturnHref('/templates?tab=rich_message', savedId)) }
   }
   const onPublish = async () => {
     if (host) { hostSave(true); return }
@@ -390,7 +409,7 @@ export default function TemplateRichEditor({ visual = false, host }: {
       const savedId = await save(true)
       if (savedId) {
         disarm()
-        router.push(createPageReturnHref('/templates', savedId))
+        router.push(createPageReturnHref('/templates?tab=rich_message', savedId))
       }
     } finally {
       setPublishing(false)
@@ -408,6 +427,9 @@ export default function TemplateRichEditor({ visual = false, host }: {
   const missingInput = { reason: missingReason, onPress: () => { setError(''); fields.submit() } }
   const blocked = saved ? '保存しました。一覧へ戻ってください。' : null
   const busy = saving || publishing || uploading || Boolean(host?.busy)
+  const activeHostMode = host ? (publishing ? 'publish' : saving ? 'draft' : host.savingMode ?? null) : null
+  const draftBusy = host ? activeHostMode === 'draft' : (saving && !publishing)
+  const primaryBusy = host ? (activeHostMode === 'publish' || (Boolean(host.busy) && activeHostMode === null && host.savingMode !== 'draft')) : publishing
   const imageSet = /^https?:\/\//.test(imageUrl.trim())
   const unsetAreas = shapeDef.areas.filter((area) => !areaDraftConfigured(areas[area.label]))
   /* 形を変えて選んでいた面が無くなったら、最初の面を選ぶ。 */
@@ -483,12 +505,12 @@ export default function TemplateRichEditor({ visual = false, host }: {
         footerActions={(
           <>
             {host ? <Button type="button" disabled={busy} onClick={() => guarded(host.onCancel)}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}
-            <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || Boolean(blocked)} title={blocked ?? undefined} busy={saving && !publishing} busyLabel="保存中…">
+            <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || Boolean(blocked)} title={blocked ?? undefined} busy={draftBusy} busyLabel="保存中…">
               下書きを保存
             </Button>
             <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || Boolean(blocked)}
               missingInput={missingInput}
-              title={blocked ?? undefined}  busy={publishing || Boolean(host?.busy)} busyLabel="保存中…">
+              title={blocked ?? undefined}  busy={primaryBusy} busyLabel="保存中…">
               {host ? null : <Upload size={16} aria-hidden="true" />}
               {host ? host.primaryLabel ?? '保存する' : '保存して公開'}
             </Button>
@@ -510,7 +532,7 @@ export default function TemplateRichEditor({ visual = false, host }: {
                 id="te-rich-folder"
                 aria-label="フォルダ"
                 value={host ? host.folder : folder}
-                onChange={host ? host.onFolderChange : setFolder}
+                onChange={host ? host.onFolderChange : (value) => { folderTouchedRef.current = true; setFolder(value) }}
                 folders={host ? host.folders : foldersReady ? folders.map(item => ({ value: item.id, label: item.name })) : []}
                 disabled={!foldersReady}
                 colors={Boolean(host)}

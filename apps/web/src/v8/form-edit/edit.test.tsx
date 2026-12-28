@@ -563,9 +563,21 @@ describe('回答フォームの編集（V8）', () => {
         : { success: true, data: [] }
     )) as typeof fetchApi)
     await render('id=form-1')
-    const panel = await screen.findByText('公開用の参照')
+    const panel = await screen.findByText('画像と店舗情報のひも付け')
     expect(await within(panel.closest('section')!).findByText('使える')).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: 'この版を公開する' })).toBeNull()
+  })
+
+  it('壊れたひも付けがある時は「画像と店舗情報のひも付け」の言葉で直す場所を知らせて保存を止める', async () => {
+    formsGet.mockResolvedValueOnce({
+      success: true,
+      data: { ...structuredClone(formData), layout: { ...layout, references: [{ blockId: 'h1', kind: 'image' }] as never } },
+    })
+    await render('id=form-1&tab=appearance')
+    await screen.findByLabelText('フォーム名')
+    await act(async () => { fireEvent.click(getPageAction({ name: '下書きを保存' })) })
+    expect(formsUpdate).not.toHaveBeenCalled()
+    expect(await screen.findByText('「画像と店舗情報のひも付け」に読み取れない項目があります。「中身」タブで外して選び直してください')).toBeTruthy()
   })
 
   it('ブロックを足すと、その設定が開いて並びの最後に入る', async () => {

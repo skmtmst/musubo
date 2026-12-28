@@ -49,6 +49,7 @@ import { MessageBody } from '@/components/shared/message-insert-row'
 import { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
 import { referenceTokenNames } from '@/components/shared/insert-tokens'
 import { loadTemplateExamples } from '@/v8/templates/public/examples/index'
+import { resolveInheritedFolder } from '@/v8/templates/public/folder-handoff/index'
 import styles from './edit.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -72,7 +73,7 @@ type Conflict = { name: string; at: string; latest: TemplateDraft | null }
  * `host` を渡すと、統括のテンプレートの入口から同じ画面を使う（host.ts）。保存は呼ぶ側、主ボタンは［保存して配る］、
  * 読み込み・自動保存・公開・店の差し込み候補（友だち情報・共通情報）は使わない。
  */
-export default function TemplateMessageEditor({ id, visual, example = null, host }: { id: string | null; visual: boolean; example?: string | null; host?: TemplateEditHost }) {
+export default function TemplateMessageEditor({ id, visual, example = null, initialFolder = null, initialFolderName = null, host }: { id: string | null; visual: boolean; example?: string | null; initialFolder?: string | null; initialFolderName?: string | null; host?: TemplateEditHost }) {
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const role = useStaffRole()
@@ -104,6 +105,16 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const [referenceState, setReferenceState] = useState<TemplateReferenceState>('idle')
   const [saving, setSaving] = useState(false)
   const [publishing, setPublishing] = useState(false)
+  const [hostSavingMode, setHostSavingMode] = useState<'draft' | 'publish' | null>(null)
+  const folderTouchedRef = useRef(false)
+  const initialFolderAccountRef = useRef<string | null>(selectedAccountId)
+  const inheritedFolderAppliedRef = useRef(false)
+  const inheritedFolderIdRef = useRef<string | null>(null)
+  if (initialFolderAccountRef.current === null && selectedAccountId !== null && !inheritedFolderAppliedRef.current) {
+    initialFolderAccountRef.current = selectedAccountId
+  } else if (initialFolderAccountRef.current !== null && selectedAccountId !== initialFolderAccountRef.current) {
+    inheritedFolderAppliedRef.current = true
+  }
   const [discarding, setDiscarding] = useState(false)
   const [discardError, setDiscardError] = useState('')
   const [discardUnknown, setDiscardUnknown] = useState(false)
@@ -207,13 +218,24 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
     setFolders([])
     if (!editorAccountId) return
     let cancelled = false
-    setFolderState({ account: editorAccountId, status: 'loading' })
-    void api.folders.list('template', editorAccountId).then(res => {
+    const account = editorAccountId
+    setFolderState({ account, status: 'loading' })
+    void api.folders.list('template', account).then(res => {
       if (cancelled) return
       if (!res.success || !Array.isArray(res.data)) throw new Error('folders unavailable')
       setFolders(res.data)
-      setFolderState({ account: editorAccountId, status: 'ready' })
-    }).catch(() => { if (!cancelled) setFolderState({ account: editorAccountId, status: 'error' }) })
+      setFolderState({ account, status: 'ready' })
+      if (!id && !host && !autoCreatedRef.current && !inheritedFolderAppliedRef.current && account === initialFolderAccountRef.current) {
+        inheritedFolderAppliedRef.current = true
+        const matched = resolveInheritedFolder(res.data, initialFolder, initialFolderName)
+        if (matched && !folderTouchedRef.current) {
+          inheritedFolderIdRef.current = matched.id
+          setEditor((prev) => (prev.requestedId === null ? { ...prev, draft: { ...prev.draft, folderId: matched.id } } : prev))
+          setClean((prev) => snapshot({ ...(JSON.parse(prev) as TemplateDraft), folderId: matched.id }))
+          setBeforeExample((prev) => (prev && prev.draft.folderId === null ? { ...prev, draft: { ...prev.draft, folderId: matched.id } } : prev))
+        }
+      }
+    }).catch(() => { if (!cancelled) setFolderState({ account, status: 'error' }) })
     return () => { cancelled = true }
   }, [editorAccountId, folderRetry])
 
@@ -301,7 +323,11 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
           return
         }
         if (!canMutateRef.current) return
-        if (latestDraft.current.name.length || latestDraft.current.messageContent.length || snapshot(latestDraft.current) !== initialDraft) {
+        const initialParsed = JSON.parse(initialDraft) as TemplateDraft
+        const comparableLatest = inheritedFolderIdRef.current && latestDraft.current.folderId === inheritedFolderIdRef.current
+          ? { ...latestDraft.current, folderId: initialParsed.folderId }
+          : latestDraft.current
+        if (latestDraft.current.name.length || latestDraft.current.messageContent.length || snapshot(comparableLatest) !== initialDraft) {
           setExampleNote('入力を続けているため、見本を入れませんでした。')
           return
         }
@@ -464,9 +490,14 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
     const draft = editor.draft
     if (fields.submit().length > 0) { setError(''); return }
     setError('')
-    const result = await host.onSave({ kind: 'message', name: draft.name.trim(), messageType: draft.messageType, messageContent: draft.messageContent }, distribute)
-    /* 保存できなかった時は、入力を未保存のまま残す。 */
-    if (result !== false) { setClean(snapshot(draft)); setCleanHostFolder(host.folder) }
+    setHostSavingMode(distribute ? 'publish' : 'draft')
+    try {
+      const result = await host.onSave({ kind: 'message', name: draft.name.trim(), messageType: draft.messageType, messageContent: draft.messageContent }, distribute)
+      /* 保存できなかった時は、入力を未保存のまま残す。 */
+      if (result !== false) { setClean(snapshot(draft)); setCleanHostFolder(host.folder) }
+    } finally {
+      if (alive.current) setHostSavingMode(null)
+    }
   }
 
   const onSaveDraft = async () => {
@@ -567,6 +598,9 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const selectedSender=editor.draft.senderId?(senderInfo??(editor.draft.senderSnapshotId===editor.draft.senderId?editor.draft.sender:null)):null
   const sendName = selectedSender?.name??accountName(editorAccountId)??undefined
   const busy = saving || publishing || Boolean(host?.busy)
+  const activeHostMode = host ? (hostSavingMode ?? host.savingMode ?? null) : null
+  const draftBusy = host ? activeHostMode === 'draft' : (saving && !publishing)
+  const primaryBusy = host ? (activeHostMode === 'publish' || (Boolean(host.busy) && activeHostMode === null && host.savingMode !== 'draft')) : publishing
   const requiredInputs = [{ label: 'テンプレート名', value: name }, { label: messageType === 'text' ? '本文' : 'メッセージ内容', value: messageContent }]
   const inputReason = conflict || loading || loadFailed || saveGuard ? null : requiredInputReason(requiredInputs)
   /*
@@ -635,7 +669,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
               onClick={() => void onSaveDraft()}
               disabled={busy || Boolean(blocked)}
               title={blocked ?? undefined}
-              busy={saving && !publishing}
+              busy={draftBusy}
               busyLabel="保存中…"
             >
               下書きを保存
@@ -647,7 +681,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
               disabled={busy || Boolean(blocked)}
               missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }}
               title={blocked ?? undefined}
-              busy={publishing || Boolean(host?.busy)}
+              busy={primaryBusy}
               busyLabel={host ? '保存中…' : '公開中…'}
             >
               {conflict ? <GitCompare size={16} aria-hidden="true" /> : host ? null : <Upload size={16} aria-hidden="true" />}
@@ -682,7 +716,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
                     id="te-folder"
                     aria-label="フォルダ"
                     value={host ? host.folder : folderId ?? ''}
-                    onChange={host ? host.onFolderChange : (value) => updateDraft({ folderId: value || null })}
+                    onChange={host ? host.onFolderChange : (value) => { folderTouchedRef.current = true; updateDraft({ folderId: value || null }) }}
                     folders={host ? host.folders : foldersReady ? folders.map(folderById) : []}
                     disabled={!foldersReady}
                     colors

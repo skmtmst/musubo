@@ -1178,7 +1178,7 @@ it.each(['rich_message', 'research'])('%s の「保存して公開」は下書�
   await flush()
   expect(assetsCreate).toHaveBeenCalledOnce()
   expect(assetsPublish).toHaveBeenCalledWith('asset-1', { expectedVersion: 0, expectedDraftRevision: 1 }, expect.any(String))
-  expect(push).toHaveBeenCalledWith('/templates?highlight=asset-1')
+  expect(push).toHaveBeenCalledWith(kind === 'rich_message' ? '/templates?tab=rich_message&highlight=asset-1' : '/templates?highlight=asset-1')
 })
 
 it.each(['rich_message', 'research'])('%s の公開失敗後は同じ下書きと受付番号で再試行する', async kind => {
@@ -1196,7 +1196,7 @@ it.each(['rich_message', 'research'])('%s の公開失敗後は同じ下書き�
   expect(assetsCreate).toHaveBeenCalledOnce()
   expect(assetsPublish).toHaveBeenCalledTimes(2)
   expect(assetsPublish.mock.calls[1]).toEqual(assetsPublish.mock.calls[0])
-  expect(push).toHaveBeenCalledWith('/templates?highlight=asset-1')
+  expect(push).toHaveBeenCalledWith(kind === 'rich_message' ? '/templates?tab=rich_message&highlight=asset-1' : '/templates?highlight=asset-1')
 })
 
 it('利用中メッセージは確認後に版が変わっても確認時の版で公開する', async () => {

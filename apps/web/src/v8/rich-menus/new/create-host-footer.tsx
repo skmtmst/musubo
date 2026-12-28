@@ -21,12 +21,15 @@ export function HqRichMenuFooterActions({ host, publishStep, busy, cropPending =
 }) {
   const draftBlocked = busy || cropPending
   const saveBlocked = draftBlocked || !host.canOperate || !sizeKnown
+  const activeMode = host.savingMode ?? null
+  const draftBusy = activeMode ? (saving || host.busy) && activeMode === 'draft' : !publishStep && saving
+  const distributeBusy = activeMode ? (saving || host.busy) && activeMode === 'publish' : (saving || host.busy)
   const saveButton = (
     <Button
       type="button"
       disabled={saveBlocked}
       title={!sizeKnown ? `${UNKNOWN_SIZE}保存できません${RETRY}` : cropPending ? '画像の範囲を決めてください' : undefined}
-      busy={publishStep ? saving || host.busy : saving}
+      busy={draftBusy}
       busyLabel="保存中…"
       onClick={() => onSave(false)}
     >
@@ -43,7 +46,7 @@ export function HqRichMenuFooterActions({ host, publishStep, busy, cropPending =
           variant="primary"
           disabled={saveBlocked}
           title={!sizeKnown ? `${UNKNOWN_SIZE}配布できません${RETRY}` : '保存したあとに、配る前の確認へ進みます'}
-          busy={saving || host.busy}
+          busy={distributeBusy}
           busyLabel="保存しています…"
           onClick={() => onSave(true)}
         >
