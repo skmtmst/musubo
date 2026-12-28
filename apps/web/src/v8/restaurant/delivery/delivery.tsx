@@ -24,7 +24,7 @@ import Button from '@/components/shared/button'
 import { DEFAULT_PAGE_SIZE } from '@/components/shared/page-size-select'
 import ListState from '@/components/shared/list-state'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
-import Notice, { type NoticeTone } from '@/components/shared/notice'
+import Notice from '@/components/shared/notice'
 import { usePreparingDialog } from '@/components/shared/preparing-dialog'
 import EntitySelect from '@/components/shared/entity-select'
 import { useBulkRunner } from '@/components/shared/bulk-runner'
@@ -39,12 +39,14 @@ import {
   type DeliveryCancelReasonCode,
   type DeliveryHistoryData,
   type DeliveryIntakeStopPreset,
+  type DeliveryIntakeSync,
   type DeliveryMenuItem,
   type DeliveryOrderDetailData,
   type DeliveryOrderMutationData,
   type DeliveryOrderSummary,
   type DeliveryOrderTab,
   type DeliveryOrdersData,
+  type DeliveryPendingResult,
   type DeliveryService,
   type DeliveryServiceState,
 } from '@/lib/restaurant-delivery-api'
@@ -52,12 +54,27 @@ import { BoundaryBanner, RestaurantPage } from '@/v8/restaurant/common-a/public/
 import OrdersBoard, { DeliveryOverview, OrderStateTabs } from './orders'
 import { CancelOrderDialog, OrderDetailDialog } from './order-detail'
 import HistoryBoard from './history'
+import { useConfirmDeliveryResult } from './confirm-result'
+import { leavesPendingResult, pendingBlockReason } from './pending-result'
 import SoldOutBoard, { IntakeStopDialog } from './bulk'
 import { intakeStopSelection } from './intake-stop-selection'
 import { DASH, errorMessage, formatClock, storeToday } from './format'
 import { useUberConnection } from './use-uber-connection'
 import styles from './delivery.module.css'
+import { intakeAutoSendingNotice, intakeConflictNotice, intakeResultNotice, latestSync } from './intake-sync'
+import { intakeAutoSendingOf, isIntakeConflict, useIntakeCheck, useIntakeSync } from './use-intake-sync'
 import { intakeActionReason, intakeContextReason, intakeOperationReason, type IntakeAccess } from './intake-access'
+import {
+  claimDeliveryOrderInFlight,
+  clearPersistedDeliveryBulkNotice,
+  hasPersistedUnconfirmedDeliveryBulkNotice,
+  isDeliveryOrderInFlight,
+  releaseDeliveryOrderInFlight,
+  resolvePersistedUnconfirmedOrder,
+  useDeliveryBulkAccept,
+  usePersistedDeliveryBulkNotice,
+  type DeliveryNoticeState,
+} from './bulk-accept'
 import { formatNumber } from '@/lib/format'
 
 /** 板の印（撮影と見張りの試験が読む）。 */
@@ -66,6 +83,9 @@ const VIEW_BOARDS = {
   history: 'OzHLO',
   'sold-out': 'h7OeT',
 } as const
+
+/** 同じ店で同時に走らせる受付の操作は1つだけ。 */
+type IntakeJob = { kind: 'stop' | 'resume' | 'check'; service?: DeliveryService }
 
 type DeliveryView = keyof typeof VIEW_BOARDS
 
@@ -144,35 +164,57 @@ function DeliveryInner() {
   /* ── 注文一覧（kDQHr） ───────────────────────────────────── */
   const [data, setData] = useState<DeliveryOrdersData | null>(null)
   const [dataAccountId, setDataAccountId] = useState<string | null>(null)
+  const latestLoadedRef = useRef<{ accountId: string; data: DeliveryOrdersData } | null>(null)
   const ordersRequestId = useRef(0)
+  const latestLoadTaskRef = useRef<{
+    id: number
+    accountId: string
+    tab: DeliveryOrderTab
+    promise: Promise<DeliveryOrdersData | null>
+  } | null>(null)
+  const liveQueryRef = useRef({ selectedAccountId, tab })
+  liveQueryRef.current = { selectedAccountId, tab }
   const [stores, setStores] = useState<RestaurantStore[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [loadedAt, setLoadedAt] = useState<number | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
-  const [notice, setNotice] = useState<{ tone: NoticeTone; text: string } | null>(null)
+  const [localNotice, setLocalNotice] = useState<DeliveryNoticeState | null>(null)
+  const persistedBulkNotice = usePersistedDeliveryBulkNotice(selectedAccountId)
+  const notice = localNotice ?? persistedBulkNotice
+  const setNotice = useCallback((next: DeliveryNoticeState | null) => {
+    setLocalNotice(next)
+    if (next !== null && !hasPersistedUnconfirmedDeliveryBulkNotice(liveQueryRef.current.selectedAccountId)) {
+      clearPersistedDeliveryBulkNotice(liveQueryRef.current.selectedAccountId)
+    }
+  }, [])
+  useEffect(() => {
+    setLocalNotice(null)
+  }, [selectedAccountId])
+  const noticeRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!notice || (notice.tone !== 'warn' && notice.tone !== 'danger')) return
+    noticeRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [notice])
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(DEFAULT_PAGE_SIZE)
-  const [selected, setSelected] = useState<string[]>([])
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null)
-  const intakeBusy = useRef(new Map<string, { kind: 'stop' | 'resume'; service?: DeliveryService }>())
-  const [intakeJobs, setIntakeJobs] = useState(() => new Map<string, { kind: 'stop' | 'resume'; service?: DeliveryService }>())
+  const intakeBusy = useRef(new Map<string, IntakeJob>())
+  const [intakeJobs, setIntakeJobs] = useState(() => new Map<string, IntakeJob>())
   const intakeStoreId = dataAccountId === selectedAccountId ? data?.store.id ?? null : null
   const currentIntakeJob = intakeStoreId ? intakeJobs.get(intakeStoreId) : undefined
   const busyService = currentIntakeJob?.kind === 'resume' ? currentIntakeJob.service ?? null : null
-  const claimIntake = useCallback((storeId: string, job: { kind: 'stop' | 'resume'; service?: DeliveryService }) => {
+  const claimIntake = useCallback((storeId: string, job: IntakeJob) => {
     if (intakeBusy.current.has(storeId)) return false
     intakeBusy.current.set(storeId, job)
     setIntakeJobs(new Map(intakeBusy.current))
     return true
   }, [])
-  const releaseIntake = useCallback((storeId: string, job: { kind: 'stop' | 'resume'; service?: DeliveryService }) => {
+  const releaseIntake = useCallback((storeId: string, job: IntakeJob) => {
     if (intakeBusy.current.get(storeId) !== job) return
     intakeBusy.current.delete(storeId)
     setIntakeJobs(new Map(intakeBusy.current))
   }, [])
-  const [bulkBusy, setBulkBusy] = useState(false)
-  const bulkBusyRef = useRef(false)
 
   /* ── 注文の詳細（hjdqV）とキャンセル（dgeTy） ─────────────── */
   const [detail, setDetail] = useState<DeliveryOrderDetailData | null>(null)
@@ -262,39 +304,84 @@ function DeliveryInner() {
    * `silent` のときは回る印も失敗の帯も出さない（30秒ごとの読み直しで画面が点滅しないため）。
    * 失敗したときは最後に読めた時刻をそのまま残し、古い数字を今の数字に見せない。
    */
-  const loadOrders = useCallback(async (silent = false) => {
+  const loadOrders = useCallback(async (silent = false): Promise<DeliveryOrdersData | null> => {
     const requestId = ++ordersRequestId.current
-    if (!silent) setDataAccountId(null)
-    if (!selectedAccountId) {
+    const requestedAccountId = selectedAccountId
+    const requestedTab = tab
+    if (!silent) {
+      setDataAccountId(null)
+      latestLoadedRef.current = null
+    }
+    if (!requestedAccountId) {
+      latestLoadedRef.current = null
+      latestLoadTaskRef.current = null
       setData(null)
       setStores([])
       setLoading(false)
-      return
+      return null
     }
     if (!silent) {
       setLoading(true)
       setError('')
     }
-    try {
-      const [orders, snapshot] = await Promise.all([
-        restaurantDeliveryApi.orders(selectedAccountId, { tab }),
-        restaurantTestApi.snapshot(selectedAccountId).catch(() => null),
-      ])
-      if (requestId !== ordersRequestId.current) return
-      setData(orders)
-      setDataAccountId(selectedAccountId)
-      setStores(snapshot?.data.stores ?? [])
-      setLoadedAt(Date.now())
-      setError('')
-    } catch (err) {
-      if (requestId !== ordersRequestId.current) return
-      if (silent) return
-      setData(null)
-      setDataAccountId(null)
-      setError(ordersErrorText(err))
-    } finally {
-      if (!silent && requestId === ordersRequestId.current) setLoading(false)
+    const followActiveReload = (): Promise<DeliveryOrdersData | null> | null => {
+      const newer = latestLoadTaskRef.current
+      if (
+        newer
+        && newer.id !== requestId
+        && newer.accountId === liveQueryRef.current.selectedAccountId
+        && newer.tab === liveQueryRef.current.tab
+      ) {
+        return newer.promise
+      }
+      return null
     }
+    const run = async (): Promise<DeliveryOrdersData | null> => {
+      try {
+        const [orders, snapshot] = await Promise.all([
+          restaurantDeliveryApi.orders(requestedAccountId, { tab: requestedTab }),
+          restaurantTestApi.snapshot(requestedAccountId).catch(() => null),
+        ])
+        if (requestId !== ordersRequestId.current) {
+          return await (followActiveReload() ?? Promise.resolve(null))
+        }
+        /* 到着時に画面のアカウントやタブが変わっていたら、別タブの一覧を今のタブへ絶対に並べない。 */
+        if (
+          liveQueryRef.current.selectedAccountId !== requestedAccountId
+          || liveQueryRef.current.tab !== requestedTab
+        ) {
+          return await (followActiveReload() ?? Promise.resolve(null))
+        }
+        latestLoadedRef.current = { accountId: requestedAccountId, data: orders }
+        setData(orders)
+        setDataAccountId(requestedAccountId)
+        setStores(snapshot?.data.stores ?? [])
+        setLoadedAt(Date.now())
+        /* 一覧を読んだ時の時刻で期限を見る（30秒ごとの更新を待つと、過ぎた期限を見落とす）。 */
+        setNowMs(Date.now())
+        setError('')
+        return orders
+      } catch (err) {
+        if (
+          requestId !== ordersRequestId.current
+          || liveQueryRef.current.selectedAccountId !== requestedAccountId
+          || liveQueryRef.current.tab !== requestedTab
+        ) {
+          return await (followActiveReload() ?? Promise.resolve(null))
+        }
+        if (silent && latestLoadedRef.current !== null) return null
+        latestLoadedRef.current = null
+        setData(null)
+        setDataAccountId(null)
+        setError(ordersErrorText(err))
+        return null
+      } finally {
+        if (requestId === ordersRequestId.current) setLoading(false)
+      }
+    }
+    const promise = run()
+    latestLoadTaskRef.current = { id: requestId, accountId: requestedAccountId, tab: requestedTab, promise }
+    return promise
   }, [selectedAccountId, tab, ordersErrorText])
 
   const uberOrderActionsEnabled = dataAccountId === selectedAccountId
@@ -311,11 +398,45 @@ function DeliveryInner() {
     return () => clearInterval(timer)
   }, [loadOrders])
 
-  /* タブを変えたら見せる件数と選択を初めに戻す。 */
+  /* タブを変えたら見せるページを初めに戻す（選択のリセットは useDeliveryBulkAccept が持つ）。 */
   useEffect(() => {
     setPage(1)
-    setSelected([])
   }, [tab])
+
+  /*
+   * 画面上の店舗選択（snapshot の stores）と、実際に注文を受け付ける店舗（orders の data.store）を突き合わせる。
+   * 店舗選択に出てくる店舗 ID と注文一覧の店舗 ID が一致したときだけ操作対象とし、
+   * 確認の窓に出す店舗名も選択中の店舗の名前と必ず同じにする。
+   */
+  const currentStoreId = useMemo(() => (
+    stores.find((item) => item.line_account_id === selectedAccountId)?.id
+      ?? stores.find((item) => item.id === data?.store.id)?.id
+      ?? ''
+  ), [stores, selectedAccountId, data])
+
+  const resolvedStore = useMemo(() => {
+    if (dataAccountId !== selectedAccountId || !data?.store.id) return null
+    if (!currentStoreId) return data.store
+    const matched = stores.find((item) => item.id === currentStoreId) ?? null
+    if (!matched || matched.id !== data.store.id) return null
+    return { id: data.store.id, name: matched.name.trim() || data.store.name }
+  }, [dataAccountId, selectedAccountId, data, stores, currentStoreId])
+
+  const bulkAcceptState = useDeliveryBulkAccept({
+    selectedAccountId,
+    data,
+    dataAccountId,
+    resolvedStore,
+    latestLoadedRef,
+    canManage,
+    view,
+    tab,
+    page,
+    perPage,
+    busyOrderId,
+    loadOrders,
+    setNotice,
+  })
 
   const loadDetail = useCallback(async (id: string, silent = false) => {
     const requestId = ++detailRequestId.current
@@ -358,6 +479,16 @@ function DeliveryInner() {
   }, [orderId, loadDetail])
 
   const currentDetail = detailAccountId === selectedAccountId ? detail : null
+
+  /* 送信中の注文を開いている間は、一覧の読み直しに合わせて詳細も読み直す（終わったら操作できるようにする）。 */
+  const openPendingSending = currentDetail?.order.pendingResult?.state === 'in_progress' ? currentDetail.order.id : null
+  useEffect(() => {
+    if (openPendingSending && openPendingSending === orderId) void loadDetail(openPendingSending, true)
+    // 読み直しのきっかけは、一覧を読み終えた時だけにする。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadedAt])
+
+  const confirmResult = useConfirmDeliveryResult({ selectedAccountId, openOrderId: orderId, canManage, store: resolvedStore, loadOrders, loadDetail, setNotice })
 
   const loadHistory = useCallback(async () => {
     const requestId = ++historyRequestId.current
@@ -450,6 +581,22 @@ function DeliveryInner() {
     fallback: string,
   ) => {
     const id = order.id
+    if (bulkAcceptState.isCurrentStoreBusy()) {
+      setNotice({ tone: 'warn', text: 'まとめて受け付けを実行中です。終わってから操作してください。' })
+      return
+    }
+    if (isDeliveryOrderInFlight(id, selectedAccountId)) {
+      setNotice({ tone: 'warn', text: 'この注文を送信中です。終わってから操作してください。' })
+      return
+    }
+    if (bulkAcceptState.selectionDisabledReason) {
+      setNotice({ tone: 'warn', text: `${bulkAcceptState.selectionDisabledReason}。` })
+      return
+    }
+    if (order.pendingResult) {
+      setNotice({ tone: 'warn', text: `${pendingBlockReason(order.pendingResult)}。` })
+      return
+    }
     if (currentIntake.current.scope !== intakeScope || !currentIntake.current.canManage) return
     if (!Number.isSafeInteger(order.version)) { setNotice({ tone: 'danger', text: '注文を読み直してから操作してください。' }); return }
     if (
@@ -458,21 +605,36 @@ function DeliveryInner() {
       || !order
       || (order.service === 'ubereats' && !uberOrderActionsEnabled)
     ) return
+    const flightToken = claimDeliveryOrderInFlight({
+      accountId: selectedAccountId,
+      storeId: resolvedStore?.id ?? null,
+      orderId: id,
+      source: 'single',
+    })
     setBusyOrderId(id)
     setDetailBusy(true)
+    if (!hasPersistedUnconfirmedDeliveryBulkNotice(selectedAccountId)) {
+      clearPersistedDeliveryBulkNotice(selectedAccountId)
+    }
     setNotice(null)
     try {
       await action(selectedAccountId, id, order.version)
+      resolvePersistedUnconfirmedOrder(selectedAccountId, id)
       setNotice({ tone: 'success', text: successText })
       await loadOrders(true)
       if (orderId === id) await loadDetail(id, true)
     } catch (err) {
       setNotice({ tone: 'danger', text: errorMessage(err, fallback) })
+      if (leavesPendingResult(err)) {
+        await loadOrders(true)
+        if (orderId === id) await loadDetail(id, true)
+      }
     } finally {
+      releaseDeliveryOrderInFlight(flightToken)
       setBusyOrderId(null)
       setDetailBusy(false)
     }
-  }, [canManage, intakeScope, selectedAccountId, uberOrderActionsEnabled, loadOrders, loadDetail, orderId])
+  }, [canManage, intakeScope, selectedAccountId, resolvedStore, uberOrderActionsEnabled, loadOrders, loadDetail, orderId, bulkAcceptState.isCurrentStoreBusy, bulkAcceptState.selectionDisabledReason, setNotice])
 
   const acceptOrder = useCallback((order: DeliveryOrderSummary | DeliveryOrderDetailData['order']) => {
     void runOrderAction(
@@ -510,50 +672,10 @@ function DeliveryInner() {
     )
   }, [runOrderAction])
 
-  /*
-   * 「まとめて受け付ける」。まとめ送りの口はWorkerに無いので、ここで1件ずつ順に送る。
-   * 途中で失敗しても残りは続け、終わったあとに数で伝える。
-   */
-  const bulkAccept = useCallback(async () => {
-    if (bulkBusyRef.current || currentIntake.current.scope !== intakeScope || !currentIntake.current.canManage) return
-    if (!canManage || !selectedAccountId || selected.length === 0) return
-    const targets = (data?.orders ?? []).filter(
-      (order) => order.status === 'new' && order.service !== 'ubereats' && selected.includes(order.id),
-    )
-    if (targets.length === 0) return
-    bulkBusyRef.current = true
-    setBulkBusy(true)
-    setNotice(null)
-    let done = 0
-    let failed = 0
-    try {
-      for (const order of targets) {
-        if (!intakeMounted.current || currentIntake.current.scope !== intakeScope || !currentIntake.current.canManage) return
-        try {
-          if (!Number.isSafeInteger(order.version)) throw new Error('注文の版を読み直してください')
-          await restaurantDeliveryApi.accept(selectedAccountId, order.id, order.version)
-          done += 1
-        } catch {
-          failed += 1
-        }
-      }
-      if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
-      setSelected([])
-      await loadOrders(true)
-      if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
-      if (failed === 0) {
-        setNotice({ tone: 'success', text: `${done}件の注文を受け付けました。` })
-      } else {
-        setNotice({
-          tone: 'warn',
-          text: `${done}件を受け付けました。${formatNumber(failed)}件は受け付けられませんでした。もう一度お試しください。`,
-        })
-      }
-    } finally {
-      bulkBusyRef.current = false
-      if (intakeMounted.current) setBulkBusy(false)
-    }
-  }, [canManage, intakeScope, selectedAccountId, selected, data, loadOrders])
+  /* 詳細を開いた後に一覧の読み直しで確認待ちになった時も、送る前に止める。 */
+  const pendingOf = useCallback((order: { id: string; pendingResult?: DeliveryPendingResult | null }) => (
+    order.pendingResult ?? data?.orders.find((item) => item.id === order.id)?.pendingResult ?? null
+  ), [data])
 
   const submitCancel = useCallback(async () => {
     const order = cancelTarget
@@ -564,11 +686,35 @@ function DeliveryInner() {
       || !order
       || (order.service === 'ubereats' && !uberOrderActionsEnabled)
     ) return
+    if (bulkAcceptState.isCurrentStoreBusy()) {
+      setCancelError('まとめて受け付けを実行中です。終わってから操作してください。')
+      return
+    }
+    if (isDeliveryOrderInFlight(order.id, selectedAccountId)) {
+      setCancelError('この注文を送信中です。終わってから操作してください。')
+      return
+    }
+    if (bulkAcceptState.selectionDisabledReason) {
+      setCancelError(`${bulkAcceptState.selectionDisabledReason}。`)
+      return
+    }
+    const pending = pendingOf(order)
+    if (pending) {
+      setCancelError(`${pendingBlockReason(pending)}。`)
+      return
+    }
     const requestScope = cancelScope.current
+    const flightToken = claimDeliveryOrderInFlight({
+      accountId: selectedAccountId,
+      storeId: resolvedStore?.id ?? null,
+      orderId: order.id,
+      source: 'single',
+    })
     setCancelBusy(true)
     setCancelError(null)
     try {
       await restaurantDeliveryApi.cancel(selectedAccountId, order.id, cancelReason, order.version)
+      resolvePersistedUnconfirmedOrder(selectedAccountId, order.id)
       if (requestScope !== cancelScope.current) return
       cancelTicket.current = null
       setCancelOpen(false)
@@ -577,13 +723,29 @@ function DeliveryInner() {
       closeDetail()
     } catch (err) {
       if (requestScope !== cancelScope.current) return
+      if (leavesPendingResult(err)) {
+        /* もう一度キャンセルを送らせず、確認待ちの詳細へ戻す。 */
+        cancelTicket.current = null
+        setCancelOpen(false)
+        setNotice({ tone: 'danger', text: errorMessage(err, 'キャンセルできたか確認できませんでした。') })
+        await Promise.all([loadOrders(true), loadDetail(order.id, true)])
+        return
+      }
       setCancelError(errorMessage(err, 'キャンセルできませんでした。'))
     } finally {
+      releaseDeliveryOrderInFlight(flightToken)
       if (requestScope === cancelScope.current) setCancelBusy(false)
     }
-  }, [canManage, selectedAccountId, cancelTarget, cancelReason, uberOrderActionsEnabled, loadOrders, closeDetail])
+  }, [canManage, selectedAccountId, resolvedStore, cancelTarget, cancelReason, pendingOf, uberOrderActionsEnabled, loadOrders, loadDetail, closeDetail, bulkAcceptState.isCurrentStoreBusy, bulkAcceptState.selectionDisabledReason, setNotice])
 
   /* ── 受付の停止・再開 ───────────────────────────────────── */
+  const syncData = dataAccountId === selectedAccountId ? data : null
+  const waitForSync = useIntakeSync({ data: syncData, enabled: view === 'orders', reload: loadOrders, notice: localNotice, setNotice })
+  const recordIntakeCheck = useIntakeCheck({ reload: loadOrders, setNotice })
+  const showIntakeResult = useCallback((direction: 'stop' | 'resume', applied: DeliveryService[], failed: DeliveryService[], sync: Partial<Record<DeliveryService, DeliveryIntakeSync>> | undefined, latest: DeliveryOrdersData | null, unsure: DeliveryService[] = []) => {
+    const result = intakeResultNotice({ direction, applied, failed, unsure, sync: latestSync(sync, latest?.services ?? null) })
+    waitForSync(result.notice, result.awaiting, direction, latest ? null : latestLoadedRef.current?.data ?? null)
+  }, [waitForSync])
   const openStop = useCallback((service?: DeliveryService) => {
     const current = currentIntake.current
     const reason = service
@@ -631,19 +793,32 @@ function DeliveryInner() {
       if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
       stopTicket.current = null
       setStopOpen(false)
-      await reload(true)
+      const latest = await reload(true)
       if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
-      if (result.failed.length === 0) {
-        setNotice({ tone: 'success', text: `${formatNumber(result.stopped.length)}件のサービスの受付を停止しました。` })
-      } else {
-        setNotice({ tone: 'warn', text: `${formatNumber(result.stopped.length)}件を停止しました。${formatNumber(result.failed.length)}件は停止できませんでした。もう一度お試しください。` })
-      }
+      showIntakeResult('stop', result.stopped, result.failed.map((entry) => entry.service), result.sync, latest, result.unsure)
     } catch (err) {
-      if (intakeMounted.current && currentIntake.current.scope === intakeScope) setStopError(errorMessage(err, '受付を停止できませんでした。'))
+      if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
+      const autoSending = intakeAutoSendingOf(err)
+      if (autoSending) {
+        /* 一部のサービスは止めていることがあるので、窓を閉じて読み直し、止めた分とまだ止めていない分を分けて伝える。 */
+        stopTicket.current = null
+        setStopOpen(false)
+        const latest = await reload(true)
+        if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
+        setNotice(intakeAutoSendingNotice({ direction: 'stop', applied: autoSending.stopped, autoSending: autoSending.autoSending, failed: autoSending.failed.map((entry) => entry.service), unsure: autoSending.unsure, sync: autoSending.sync ?? {}, latest: latest?.services ?? null }))
+        return
+      }
+      if (!isIntakeConflict(err)) { setStopError(errorMessage(err, '受付を停止できませんでした。')); return }
+      /* 窓が持っているのは古い版なので閉じ、今の状態を読み直して伝える。 */
+      stopTicket.current = null
+      setStopOpen(false)
+      const latest = await reload(true)
+      if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
+      setNotice(intakeConflictNotice(selection.services, latest?.services ?? null))
     } finally {
       releaseIntake(storeId, job)
     }
-  }, [intakeScope, stopSnapshot, claimIntake, releaseIntake])
+  }, [intakeScope, stopSnapshot, claimIntake, releaseIntake, showIntakeResult, setNotice])
 
   const resumeService = useCallback(async (service: DeliveryService) => {
     const current = currentIntake.current
@@ -657,17 +832,44 @@ function DeliveryInner() {
     try {
       const result = await restaurantDeliveryApi.resumeIntake(accountId, [service])
       if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
-      await loadOrders(true)
+      const latest = await loadOrders(true)
       if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
-      setNotice(result.failed.length === 0
-        ? { tone: 'success', text: `${DELIVERY_SERVICE_LABELS[service]}の受付を再開しました。` }
-        : { tone: 'warn', text: `${DELIVERY_SERVICE_LABELS[service]}の受付を再開できませんでした。もう一度お試しください。` })
+      showIntakeResult('resume', result.resumed, result.failed.map((entry) => entry.service), result.sync, latest, result.unsure)
     } catch (err) {
-      if (intakeMounted.current && currentIntake.current.scope === intakeScope) setNotice({ tone: 'danger', text: errorMessage(err, '受付を再開できませんでした。') })
+      if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
+      const autoSending = intakeAutoSendingOf(err)
+      if (autoSending) {
+        const latest = await loadOrders(true)
+        if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
+        setNotice(intakeAutoSendingNotice({ direction: 'resume', applied: autoSending.resumed, autoSending: autoSending.autoSending, failed: autoSending.failed.map((entry) => entry.service), unsure: autoSending.unsure, sync: autoSending.sync ?? {}, latest: latest?.services ?? null }))
+        return
+      }
+      if (!isIntakeConflict(err)) { setNotice({ tone: 'danger', text: errorMessage(err, '受付を再開できませんでした。') }); return }
+      const latest = await loadOrders(true)
+      if (!intakeMounted.current || currentIntake.current.scope !== intakeScope) return
+      setNotice(intakeConflictNotice([service], latest?.services ?? null))
     } finally {
       releaseIntake(storeId, job)
     }
-  }, [intakeScope, loadOrders, claimIntake, releaseIntake])
+  }, [intakeScope, loadOrders, claimIntake, releaseIntake, showIntakeResult, setNotice])
+
+  /* 押した時に見ていた版と印を付けて送る。ほかの人の操作や自動の再開で変わっていたら、サーバーが断る。 */
+  const checkService = useCallback(async (service: DeliveryService) => {
+    const current = currentIntake.current
+    const state = current.services.find((entry) => entry.service === service)
+    const reason = intakeContextReason(current, intakeScope)
+      ?? (current.storeId && intakeBusy.current.has(current.storeId) ? '受付の変更が終わるまでお待ちください。' : undefined)
+      ?? (state?.sync === 'needs_check' && Number.isSafeInteger(state.version) && Number.isSafeInteger(state.checkMark) ? undefined : 'サービスの状態を読み直してから操作してください。')
+    if (reason) { setNotice({ tone: 'warn', text: reason }); return }
+    const storeId = current.storeId!
+    const job: IntakeJob = { kind: 'check', service }
+    if (!claimIntake(storeId, job)) return
+    try {
+      await recordIntakeCheck(current.accountId!, service, { expectedVersion: state!.version!, checkMark: state!.checkMark! }, () => intakeMounted.current && currentIntake.current.scope === intakeScope)
+    } finally {
+      releaseIntake(storeId, job)
+    }
+  }, [intakeScope, claimIntake, releaseIntake, recordIntakeCheck, setNotice])
 
   /* ── 品切れの送信 ───────────────────────────────────────── */
   const submitSoldOut = async (soldOut: boolean) => {
@@ -783,12 +985,6 @@ function DeliveryInner() {
   })
 
   /* ── 板の頭の右 ───────────────────────────────────────── */
-  const currentStoreId = useMemo(() => (
-    stores.find((item) => item.line_account_id === selectedAccountId)?.id
-      ?? stores.find((item) => item.id === data?.store.id)?.id
-      ?? ''
-  ), [stores, selectedAccountId, data])
-
   // 作ってある店舗から選ぶ欄なので、共通の EntitySelect（EntityPickerField）を使う。
   // 置き場（フォルダ）は無いので kind は渡さない。
   // 86: 店が1つしか無い時は選ぶ欄を出さない。
@@ -830,12 +1026,10 @@ function DeliveryInner() {
             <PackageX size={16} aria-hidden="true" />
             品切れ一括設定
           </Button>
-          <span className={styles.intakeAction}>
-            <Button variant="danger-outline" disabled={Boolean(bulkStopReason) || stopBusy || busyService !== null} disabledReason={loading && !data ? undefined : bulkStopReason} aria-description={loading && !data ? '読み込み中です' : undefined} title={loading && !data ? '読み込み中です' : undefined} onClick={() => openStop()}>
-              <Pause size={16} aria-hidden="true" />
-              受付をまとめて止める
-            </Button>
-          </span>
+          <Button variant="danger-outline" disabled={(loading && !data) || stopBusy || busyService !== null} lockedReason={loading && !data ? undefined : bulkStopReason} aria-description={loading && !data ? '読み込み中です' : undefined} title={loading && !data ? '読み込み中です' : undefined} onClick={() => openStop()}>
+            <Pause size={16} aria-hidden="true" />
+            受付をまとめて止める
+          </Button>
         </>
       ) : null}
     </div>
@@ -877,15 +1071,16 @@ function DeliveryInner() {
         canManage={canManage}
         uberOrderActionsEnabled={uberOrderActionsEnabled}
         nowMs={nowMs}
-        selected={selected}
-        bulkBusy={bulkBusy}
-        onToggleSelect={(id, checked) => setSelected((prev) => (
-          checked ? [...new Set([...prev, id])] : prev.filter((item) => item !== id)
-        ))}
-        onToggleSelectAll={(checked) => setSelected(checked
-          ? data.orders.filter((order) => order.status === 'new' && order.service !== 'ubereats').map((order) => order.id)
-          : [])}
-        onBulkAccept={() => bulkAccept()}
+        selected={bulkAcceptState.selectedIds}
+        totalSelectable={bulkAcceptState.totalSelectable}
+        bulkBusy={bulkAcceptState.bulkBusy}
+        isOrderBusy={bulkAcceptState.isOrderBusy}
+        selectionDisabledReason={bulkAcceptState.selectionDisabledReason}
+        onToggleSelect={bulkAcceptState.toggleSelectOne}
+        onToggleSelectAll={bulkAcceptState.toggleSelectPage}
+        onSelectAllOrders={bulkAcceptState.selectAllAcrossPages}
+        onClearSelection={bulkAcceptState.clearSelection}
+        onBulkAccept={bulkAcceptState.openBulkAcceptConfirm}
         onTab={(next) => go({ tab: next === 'new' ? undefined : next })}
         onOpenHistory={() => go({ view: 'history' })}
         onOpenOrder={openOrder}
@@ -895,6 +1090,9 @@ function DeliveryInner() {
         onHandOver={handOverOrder}
         onStopService={(service) => openStop(service)}
         onResumeService={(service) => resumeService(service)}
+        syncVisible={syncData !== null}
+        checkingService={currentIntakeJob?.kind === 'check' ? currentIntakeJob.service ?? null : null}
+        onCheckService={(service) => { void checkService(service) }}
         onPage={setPage}
         onPerPage={(next) => { setPerPage(next); setPage(1) }}
       />
@@ -969,13 +1167,41 @@ function DeliveryInner() {
 
       <Button onClick={() => preparing.open('Uber Eats の営業状態変更・メニュー同期')}>Uber Eats の対応範囲を見る</Button>
 
-      {notice ? (
-        <Notice tone={notice.tone} density="compact" onClose={() => setNotice(null)}>
-          {notice.text}
+      {persistedBulkNotice ? (
+        <Notice
+          ref={noticeRef}
+          tone={persistedBulkNotice.tone}
+          density="compact"
+          heading={persistedBulkNotice.heading}
+          onClose={() => {
+            clearPersistedDeliveryBulkNotice(selectedAccountId)
+          }}
+        >
+          {persistedBulkNotice.text}
+        </Notice>
+      ) : null}
+
+      {localNotice ? (
+        <Notice
+          ref={persistedBulkNotice ? undefined : noticeRef}
+          tone={localNotice.tone}
+          density="compact"
+          heading={localNotice.heading}
+          onClose={() => {
+            setLocalNotice(null)
+          }}
+        >
+          {localNotice.text}
+        </Notice>
+      ) : !persistedBulkNotice && bulkAcceptState.selectionDisabledReason && !loading && !accountLoading ? (
+        <Notice tone="warn" density="compact">
+          {`${bulkAcceptState.selectionDisabledReason}。`}
         </Notice>
       ) : null}
 
       {body}
+
+      {bulkAcceptState.dialog}
 
       {/*
        * キャンセルの確認（絵 dgeTy）は、注文の詳細の上に重ねない。
@@ -985,12 +1211,14 @@ function DeliveryInner() {
        */}
       {preparing.dialog}
       <OrderDetailDialog
-        open={Boolean(orderId) && !cancelOpen}
+        open={Boolean(orderId) && !cancelOpen && !confirmResult.isOpen}
         loading={detailLoading}
         error={detailError}
         detail={currentDetail}
-        busy={detailBusy}
+        busy={detailBusy || Boolean(detailOrder && bulkAcceptState.isOrderBusy(detailOrder.id))}
+        actionDisabledReason={bulkAcceptState.selectionDisabledReason}
         canManage={canManage}
+        roleKnown={role !== null}
         uberOrderActionsEnabled={uberOrderActionsEnabled}
         onClose={closeDetail}
         onRetry={() => (orderId ? loadDetail(orderId) : undefined)}
@@ -1000,6 +1228,8 @@ function DeliveryInner() {
         onHandOver={() => { if (detailOrder) handOverOrder(detailOrder) }}
         onCancelOrder={() => {
           if (!detailOrder || !Number.isSafeInteger(detailOrder.version)) { setNotice({ tone: 'danger', text: '注文を読み直してから操作してください。' }); return }
+          const pending = pendingOf(detailOrder)
+          if (pending) { setNotice({ tone: 'warn', text: `${pendingBlockReason(pending)}。` }); void loadDetail(detailOrder.id, true); return }
           openedCancelScope.current = cancelScope.current
           setCancelTarget({ ...detailOrder })
           cancelTicket.current = {}
@@ -1007,12 +1237,15 @@ function DeliveryInner() {
           setCancelError(null)
           setCancelOpen(true)
         }}
+        onConfirmResult={() => { if (detailOrder) confirmResult.open(detailOrder) }}
       />
+
+      {confirmResult.dialog}
 
       <CancelOrderDialog
         open={cancelOpen && openedCancelScope.current === cancelScope.current}
         accountId={detailAccountId}
-        store={dataAccountId === selectedAccountId && data?.orders.some(order => order.id === cancelTarget?.id) ? data.store : undefined}
+        store={resolvedStore && data?.orders.some(order => order.id === cancelTarget?.id) ? resolvedStore : undefined}
         orderNumber={cancelTarget?.orderNumber ?? ''}
         serviceLabel={cancelTarget
           ? cancelTarget.serviceLabel || DELIVERY_SERVICE_LABELS[cancelTarget.service]
@@ -1028,7 +1261,7 @@ function DeliveryInner() {
 
       <IntakeStopDialog
         accountId={selectedAccountId}
-        store={dataAccountId === selectedAccountId ? data?.store : undefined}
+        store={resolvedStore ?? undefined}
         open={stopOpen}
         disabledReason={stopReason}
         services={stopServices}

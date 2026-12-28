@@ -43,6 +43,7 @@ export interface StaffMember {
   tenant_id: string | null;
   /** 認証用 JOIN でだけ付く所属統括の実効状態。既定の運営会社は常に active。 */
   tenant_status?: TenantStatus;
+  tenant_purged_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -53,9 +54,10 @@ export interface StaffMember {
  * 既定の運営会社は契約先の停止対象ではないため常に active とする。
  * それ以外で統括行が失われている場合は安全側の archived に倒す。
  */
-const STAFF_WITH_TENANT_STATUS = `SELECT sm.*,
+const STAFF_WITH_TENANT_STATUS = `SELECT sm.*, t.data_purged_at AS tenant_purged_at,
   CASE
     WHEN COALESCE(sm.tenant_id, ?) = ? THEN 'active'
+    WHEN t.data_purged_at IS NOT NULL THEN 'archived'
     WHEN t.status IN ('active', 'suspended', 'archived') THEN t.status
     ELSE 'archived'
   END AS tenant_status
@@ -701,9 +703,10 @@ export async function getStaffByAdminSession(
 ): Promise<StaffMember | null> {
   return db
     .prepare(
-      `SELECT sm.*,
+      `SELECT sm.*, t.data_purged_at AS tenant_purged_at,
               CASE
                 WHEN COALESCE(sm.tenant_id, ?) = ? THEN 'active'
+                WHEN t.data_purged_at IS NOT NULL THEN 'archived'
                 WHEN t.status IN ('active', 'suspended', 'archived') THEN t.status
                 ELSE 'archived'
               END AS tenant_status

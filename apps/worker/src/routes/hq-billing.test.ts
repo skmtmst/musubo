@@ -5,6 +5,7 @@ import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { createRegistrationApplication } from '@line-crm/db';
+import { processTenantDataPurge } from '../services/tenant-data-purge.js';
 
 const stripe = vi.hoisted(() => ({
   createInvoicePreview: vi.fn(),
@@ -620,6 +621,29 @@ describe('課金 Webhook', () => {
     expect(tenantRow().plan_status).toBe('active');
   });
 
+  it('旧プランの解約の通知を確かめる通信の間に musubo へ切り替わっても、状態と削除の起点を書き換えない', async () => {
+    setTenant({ plan_key: 'standard', plan_status: 'trialing', stripe_customer_id: 'cus_legacy_1', stripe_subscription_id: null });
+    const object = { id: 'sub_legacy', customer: 'cus_legacy_1', status: 'canceled', items: { data: [{ price: { id: 'price_standard' } }] } };
+    stripe.retrieveSubscription.mockImplementationOnce(async () => {
+      // 通信の間に、運営が新しい料金へ切り替える（切り替えが書く物と同じ）。
+      testDb.raw.prepare(`UPDATE tenants SET plan_key='musubo', plan_status='exempt', trial_ends_at=NULL, retention_anchor_at=NULL WHERE id=?`).run(DEFAULT_TENANT_ID);
+      testDb.raw.prepare(`INSERT INTO musubo_tenant_billing (tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+        VALUES (?,'{}','month','trialing','2026-12-26','2026-12-26')`).run(DEFAULT_TENANT_ID);
+      return object;
+    });
+    expect((await webhook({ id: 'evt_legacy_cancel_race', type: 'customer.subscription.updated', data: { object } })).status).toBe(200);
+    expect(tenantRow()).toMatchObject({ plan_key: 'musubo', plan_status: 'exempt' });
+    expect(testDb.raw.prepare('SELECT retention_anchor_at FROM tenants WHERE id=?').get(DEFAULT_TENANT_ID)).toEqual({ retention_anchor_at: null });
+    expect(testDb.raw.prepare("SELECT json_extract(summary,'$.applied') AS applied FROM billing_events WHERE id='evt_legacy_cancel_race'").get())
+      .toEqual({ applied: 0 });
+    // 新しい料金の印だけが残る（契約の行が無い）統括に後から届いた旧プランの解約も、状態を書き換えない（契約の確認待ちで再送になる）。
+    testDb.raw.prepare('DELETE FROM musubo_tenant_billing WHERE tenant_id=?').run(DEFAULT_TENANT_ID);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect((await webhook({ id: 'evt_legacy_cancel_after', type: 'customer.subscription.deleted', data: { object } })).status).toBe(503);
+    warn.mockRestore();
+    expect(tenantRow()).toMatchObject({ plan_key: 'musubo', plan_status: 'exempt' });
+  });
+
   it('新契約の後に旧契約の取消が来ても契約と削除期限を変えない', async () => {
     setTenant({ stripe_customer_id: 'cus_1', stripe_subscription_id: 'sub_new', plan_status: 'active' });
     const before = testDb.raw.prepare('SELECT * FROM tenants WHERE id=?').get(DEFAULT_TENANT_ID);
@@ -1149,4 +1173,62 @@ describe('統括の請求の数の帯（保存済み請求のみ）',()=>{
     expect((await call('GET','/api/hq/billing/metrics',undefined,{staff:staffOf({role:'staff'})})).status).toBe(403);
     testDb.raw.exec("UPDATE staff_members SET account_scope='accounts' WHERE id='staff-1'");expect((await call('GET','/api/hq/billing/metrics')).status).toBe(403);
   });
+});
+
+describe('請求控えの通知順序',()=>{
+ it.each(['purged', 'missing'] as const)('控えの4項目を遅れた通知や欠落で消さない: %s', async kind => {
+   setTenant({stripe_customer_id:'cus_keep',stripe_subscription_id:'sub_keep',plan_key:'light',plan_status:'active',
+     legal_company_name:'Tenant fallback',contact_name:'Retained contact',company_address:null});
+   const invoice = {id:'in_keep',customer:'cus_keep',subscription:'sub_keep',created:1767225600,currency:'jpy',
+     customer_name:'Retained company',customer_address:{line1:'Retained address'},
+     lines:{data:[{description:'Retained item',quantity:1,amount:100}]},amount_due:100,amount_paid:0,status:'open'};
+   expect((await webhook({id:'evt_keep_first',type:'invoice.payment_failed',created:1000,data:{object:invoice}})).status).toBe(200);
+   const read = () => testDb.raw.prepare("SELECT company_name,contact_name,address,line_items_json FROM billing_invoice_archives WHERE invoice_id='in_keep'").get();
+   const before = read();
+   expect(before).toMatchObject({company_name:'Retained company',contact_name:'Retained contact',address:'Retained address',line_items_json:expect.stringContaining('Retained item')});
+   if (kind === 'purged') {
+     setTenant({plan_status:'canceled',retention_anchor_at:'2025-01-01'});
+     expect(await processTenantDataPurge({DB:testDb.db},{now:'2026-12-26T00:00:00Z'})).toMatchObject({completed:1,failedTenants:0});
+   }
+   const late = kind === 'purged' ? {...invoice,customer_name:'New forbidden company',customer_address:{line1:'New forbidden address'}}
+     : {...invoice,customer_name:null,customer_address:null,lines:null};
+   expect((await webhook({id:'evt_keep_late',type:'invoice.voided',created:2000,data:{object:{...late,status:'void'}}})).status).toBe(200);
+   expect(read()).toEqual(before);
+   expect(testDb.raw.prepare("SELECT status FROM billing_invoices WHERE id='in_keep'").get()).toEqual({status:'void'});
+ });
+ it.each([[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]])('同秒の支払・失敗・返金をどの順に受けても金額が揃う %j',async(...order)=>{
+   setTenant({stripe_customer_id:'cus_archive',stripe_subscription_id:'sub_archive',plan_key:'light',plan_status:'active'});
+   const stamp=1767225600;
+   const invoice={id:'in_archive',customer:'cus_archive',subscription:'sub_archive',created:stamp,currency:'jpy',amount_due:100};
+   const events=[
+     {id:'evt_archive_failure',type:'invoice.payment_failed',created:stamp,data:{object:{...invoice,status:'open',amount_paid:0}}},
+     {id:'evt_archive_paid',type:'invoice.paid',created:stamp,data:{object:{...invoice,status:'paid',amount_paid:100,status_transitions:{paid_at:stamp}}}},
+     {id:'evt_archive_refund',type:'charge.refunded',created:stamp,data:{object:{id:'ch_archive',invoice:'in_archive',customer:'cus_archive',amount_refunded:30}}},
+   ];
+   for(const index of [...order,...order])expect((await webhook(events[index])).status).toBe(200);
+   expect(testDb.raw.prepare("SELECT amount_paid,amount_refunded,paid_at FROM billing_invoice_archives WHERE invoice_id='in_archive'").get()).toEqual({amount_paid:100,amount_refunded:30,paid_at:'2026-01-01T00:00:00.000Z'});
+ });
+ it('控えの表が無いと未完了のまま再送を待ち、復旧後に完了する',async()=>{
+   setTenant({stripe_customer_id:'cus_archive',stripe_subscription_id:'sub_archive',plan_key:'light',plan_status:'active'});
+   const event={id:'evt_archive_missing',type:'invoice.paid',created:1767225600,data:{object:{id:'in_archive',customer:'cus_archive',subscription:'sub_archive',status:'paid',amount_due:100,amount_paid:100}}};
+   testDb.raw.exec('ALTER TABLE billing_invoice_archives RENAME TO unavailable_archives');
+   expect((await webhook(event)).status).toBe(500);
+   expect(testDb.raw.prepare("SELECT summary FROM billing_events WHERE id='evt_archive_missing'").get()).toEqual({summary:'pending'});
+   testDb.raw.exec('ALTER TABLE unavailable_archives RENAME TO billing_invoice_archives');
+   expect((await webhook(event)).status).toBe(200);
+ });
+});
+
+it('日付未定の請求控えを返金通知の受信日時で確定しない',async()=>{
+ setTenant({stripe_customer_id:'cus_unknown',stripe_subscription_id:'sub_unknown',plan_key:'light',plan_status:'active'});
+ expect((await webhook({id:'evt_unknown_invoice',type:'invoice.paid',data:{object:{id:'in_unknown',customer:'cus_unknown',subscription:'sub_unknown',status:'paid',amount_paid:100,amount_due:100}}})).status).toBe(200);
+ expect((await webhook({id:'evt_unknown_refund',type:'charge.refunded',data:{object:{id:'ch_unknown',invoice:'in_unknown',customer:'cus_unknown',amount_refunded:10}}})).status).toBe(200);
+ expect(testDb.raw.prepare("SELECT invoiced_at,retain_until,amount_refunded FROM billing_invoice_archives WHERE invoice_id='in_unknown'").get()).toEqual({invoiced_at:null,retain_until:null,amount_refunded:10});
+});
+
+it('日付と通知時刻が無い請求より先に返金が届いても、正式な金額と宛名へ補完する',async()=>{
+ setTenant({stripe_customer_id:'cus_undated',stripe_subscription_id:'sub_undated',plan_key:'light',plan_status:'active'});
+ expect((await webhook({id:'evt_undated_refund',type:'charge.refunded',data:{object:{id:'ch_undated',invoice:'in_undated',customer:'cus_undated',amount_refunded:30}}})).status).toBe(200);
+ expect((await webhook({id:'evt_undated_paid',type:'invoice.paid',data:{object:{id:'in_undated',customer:'cus_undated',subscription:'sub_undated',customer_name:'正式な宛名',status:'paid',amount_due:100,amount_paid:100}}})).status).toBe(200);
+ expect(testDb.raw.prepare("SELECT amount_due,amount_paid,amount_refunded,company_name,retain_until FROM billing_invoice_archives WHERE invoice_id='in_undated'").get()).toEqual({amount_due:100,amount_paid:100,amount_refunded:30,company_name:'正式な宛名',retain_until:null});
 });
