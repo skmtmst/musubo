@@ -78,7 +78,7 @@ export default function LastLineEnd({
     <PageHeading title="LINEの利用を終了しました" subtitle={`「${lineName?.trim() || 'LINEアカウント（名前を確認できません）'}」の接続を停止しました。`} />
     <section className={styles.result} aria-label="利用終了の結果">
       <span className={styles.resultIcon} aria-hidden="true">✓</span>
-      <div><h2>有効なLINEは0個です</h2><p>請求履歴は「請求」の画面で確認できます。</p></div>
+      <div><h2>有効なLINEは0個です</h2><p className="text-body">請求履歴は「請求」の画面で確認できます。</p></div>
     </section>
     <DataKeepCard {...keep} endAt={endedAt} ended unpaid={unpaidInvoiceYen > 0} />
     <StickyBar actions={<> <Button variant="secondary" href="/hq/billing/resume">LINEの利用を再開する</Button><Button type="button" variant="primary" onClick={onBack}>アカウント一覧へ</Button> </>} />

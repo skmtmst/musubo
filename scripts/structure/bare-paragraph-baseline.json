@@ -744,12 +744,6 @@
     "reason": "apps/web/src/v8/hq/last-line-end.module.css: .result p { font-size: var(--mp-px-13) }"
   },
   {
-    "file": "apps/web/src/v8/hq/last-line-end.tsx",
-    "fingerprint": "ecca2f19ca6169dc47024a9771604c8f981cb39af227c4652d4e09b3a5175531",
-    "count": 1,
-    "reason": "apps/web/src/v8/hq/last-line-end.module.css: .result p { font-size: var(--mp-px-13) }"
-  },
-  {
     "file": "apps/web/src/v8/hq/line-resumption.tsx",
     "fingerprint": "1f06b3918b03976e7f31af7434cbec2fe35f67e317651e6aa4e4dd8d0482dbd5",
     "count": 1,
