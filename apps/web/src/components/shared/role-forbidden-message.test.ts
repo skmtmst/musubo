@@ -175,3 +175,7 @@ describe('役割と Worker 権限に応じた 403 文の出し分け', () => {
       .toBe(PERMISSION_LOCK_REASON.impersonation)
   })
 })
+
+it('削除済み会社の理由を運用者に案内する', () => {
+ expect(forbiddenMessageForRole('owner','hq',{error:new ApiError(403,'API error: 403','TENANT_DATA_PURGED')})).toBe('この会社のデータは削除済みです。運営にお問い合わせください。');
+});
