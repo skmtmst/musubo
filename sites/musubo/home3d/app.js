@@ -411,6 +411,25 @@ function dress(face, moving) { // まばたき・口・腕を、止まってい�
   const fl = 0.18 * Math.sin(clock * 11) * moving;
   parts.armL_up.rotation.z = fl; parts.armR_up.rotation.z = -fl;
 }
+// マウス（PCだけ）：むすぼんが気づく・花びらがマウスの風で舞う・押すとぴょんと跳ねる
+const fine = matchMedia("(hover: hover) and (pointer: fine)").matches && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+const ms = { x: -1e4, y: -1e4, px: 0, py: 0, vx: 0, vy: 0, t: -99 };
+const scr = { x: -1e4, y: -1e4, r: 80 };
+let lookYaw = 0, hopT = -9, hopLanded = true, canHop = false, happyT = -9, hot = false;
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitP = new THREE.Vector3();
+const camR = new THREE.Vector3(), camU = new THREE.Vector3(), pq = new THREE.Vector3();
+const pOff = new Float32Array(PETALS * 3), pVel = new Float32Array(PETALS * 3);
+if (fine) {
+  addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return;
+    if (ms.t < 0) { ms.px = e.clientX; ms.py = e.clientY; }
+    ms.x = e.clientX; ms.y = e.clientY; ms.t = clock;
+  }, { passive: true });
+  addEventListener("click", (e) => { // むすぼんを押すと、ぴょんと跳ねる（リンクやボタンの上では何もしない）
+    if (!canHop || clock - hopT < 0.75 || (e.target.closest && e.target.closest("a,button,summary,dialog,header"))) return;
+    if (Math.hypot(e.clientX - scr.x, e.clientY - scr.y) < scr.r) { hopT = clock; hopLanded = false; }
+  });
+}
 const qY = new THREE.Quaternion(), qR = new THREE.Quaternion(), qP = new THREE.Quaternion();
 const AX = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), nz: new THREE.Vector3(0, 0, -1) };
 
@@ -520,6 +539,35 @@ function tick(now) {
     const t = (clock - readyAt) / 1.15;
     if (t < 1 && prog < 0.03) { const e = 1 - t, b = Math.abs(Math.cos(t * Math.PI * 2.5)) * e * e; lift += 7 * b; sq += 0.12 * Math.max(0, 0.25 - b) * e; face = "roll"; }
   }
+  // マウス：止まっているときだけ、カーソルのほうを向く・近づくと手を振る・押すと跳ねる
+  canHop = fine && moving < 0.25 && piece !== 5 && lift < 0.3 && !(piece === 1 && clock - readyAt < 1.4);
+  const mdt = Math.max(dt, 1e-3);
+  ms.vx = lerp(ms.vx, (ms.x - ms.px) / mdt, 0.35); ms.vy = lerp(ms.vy, (ms.y - ms.py) / mdt, 0.35); ms.px = ms.x; ms.py = ms.y;
+  let wantLook = 0, isNear = false, over = false;
+  if (fine && clock - ms.t < 4) {
+    pv.copy(B(mx, my, lift + bridgeH(s) + 0.8)).project(camera);
+    scr.x = (pv.x * 0.5 + 0.5) * vw; scr.y = (-pv.y * 0.5 + 0.5) * vh;
+    pv.copy(B(mx, my, lift + bridgeH(s) + 1.6)).project(camera);
+    scr.r = Math.max(56, Math.abs((-pv.y * 0.5 + 0.5) * vh - scr.y) * 0.95);
+    const dist = Math.hypot(ms.x - scr.x, ms.y - scr.y);
+    if (canHop) {
+      ndc.set((ms.x / vw) * 2 - 1, -((ms.y / vh) * 2 - 1)); ray.setFromCamera(ndc, camera);
+      if (ray.ray.intersectPlane(ground, hitP)) {
+        const want = (Math.atan2(hitP.x - mx, hitP.z + my) * 180) / Math.PI;
+        const d = ((((want - yaw + 180) % 360) + 360) % 360) - 180;
+        wantLook = Math.max(-32, Math.min(32, d)) * (dist < scr.r * 0.5 ? dist / (scr.r * 0.5) : 1);
+      }
+      isNear = dist < scr.r * 1.5; over = dist < scr.r;
+    }
+  }
+  lookYaw = lerp(lookYaw, wantLook, 1 - Math.exp(-dt * (wantLook === 0 ? 3 : 6)));
+  const ht = (clock - hopT) / 0.55;
+  if (ht < 1) { lift += 0.95 * Math.sin(Math.PI * ht); sq -= 0.12 * Math.sin(Math.PI * ht); face = "hello"; }
+  else if (!hopLanded) { hopLanded = true; happyT = clock; ripple(mx, -my); }
+  if (clock - happyT < 0.9) { const a = clock - happyT; sq += 0.2 * Math.exp(-9 * a) * Math.cos(16 * a); face = "hello"; }
+  if (isNear && face === "idle") face = "hello";
+  if (over !== hot) { hot = over; document.documentElement.classList.toggle("hot", hot); }
+
   const air = lift > 0.45;
   if (prevAir && !air && (piece === 1 || piece === 5 || piece >= 9)) ripple(mx, -my);
   prevAir = air;
@@ -527,7 +575,7 @@ function tick(now) {
 
   const deck = bridgeH(s);
   mover.position.set(mx, lift + deck, -my);
-  qY.setFromAxisAngle(AX.y, THREE.MathUtils.degToRad(yaw + 4 * Math.sin(clock * 1.3) * (1 - moving)));
+  qY.setFromAxisAngle(AX.y, THREE.MathUtils.degToRad(yaw + lookYaw + 4 * Math.sin(clock * 1.3) * (1 - moving)));
   qR.setFromAxisAngle(AX.nz, THREE.MathUtils.degToRad(2.5 * Math.sin(clock * 2.1) * (1 - moving)));
   qP.setFromAxisAngle(AX.x, THREE.MathUtils.degToRad(pitch));
   spin.quaternion.copy(qY).multiply(qR).multiply(qP);
@@ -583,11 +631,28 @@ function tick(now) {
     bd.g.scale.setScalar(Math.max(0.001, (1 + (on ? 0.12 * Math.exp(-5 * age) * Math.cos(12 * age) : 0)) * (1 - sm(prog, 0.868, 0.9)))); // さいごの場面では、看板はしまう
   });
   ui.more.forEach((li, i) => li.classList.toggle("lit", prog > 0.64 + 0.035 * i));
+  const wind = fine && clock - ms.t < 1.5, mv = Math.hypot(ms.vx, ms.vy);
+  if (fine) { camR.setFromMatrixColumn(camera.matrixWorld, 0); camU.setFromMatrixColumn(camera.matrixWorld, 1); }
+  const damp = Math.exp(-dt * 2.4), back = Math.exp(-dt * 0.8);
   for (let i = 0; i < PETALS; i++) {
     const q = petalSeed[i], t = clock * (0.25 + 0.25 * q[3]);
     const px = mx + (((q[0] * 34 + t * 1.6) % 34) - 17), pz = -my + (((q[1] * 34 + t * 0.5) % 34) - 22), py = 7.5 - ((q[2] * 7.5 + t * 0.9) % 7.5);
-    dummy.position.set(px + 0.4 * Math.sin(t * 2 + i), py, pz);
-    dummy.rotation.set(t * 2.2 + i + 0.9 * Math.sin(t * 3 + i), t * 1.5 + i * 2, i + 0.5 * Math.sin(t * 2.3 + i));
+    const j = i * 3;
+    if (fine) { // マウスの風：近くの花びらが、動かした向きへふわっと流れる
+      if (wind && mv > 60) {
+        pq.set(px + pOff[j], py + pOff[j + 1], pz + pOff[j + 2]).project(camera);
+        const ex = (pq.x * 0.5 + 0.5) * vw - ms.x, ey = (-pq.y * 0.5 + 0.5) * vh - ms.y, dd = Math.hypot(ex, ey);
+        if (dd < 170 && pq.z < 1) {
+          const f = (1 - dd / 170) * Math.min(1, mv / 1100) * 46 * dt, ux = (ms.vx / mv) * 0.75 + (ex / (dd + 1)) * 0.25, uy = (ms.vy / mv) * 0.75 + (ey / (dd + 1)) * 0.25;
+          pVel[j] += (camR.x * ux - camU.x * uy) * f; pVel[j + 1] += (camR.y * ux - camU.y * uy) * f + 0.25 * f; pVel[j + 2] += (camR.z * ux - camU.z * uy) * f;
+        }
+      }
+      pVel[j] *= damp; pVel[j + 1] *= damp; pVel[j + 2] *= damp;
+      pOff[j] = (pOff[j] + pVel[j] * dt) * back; pOff[j + 1] = (pOff[j + 1] + pVel[j + 1] * dt) * back; pOff[j + 2] = (pOff[j + 2] + pVel[j + 2] * dt) * back;
+    }
+    dummy.position.set(px + 0.4 * Math.sin(t * 2 + i) + pOff[j], py + pOff[j + 1], pz + pOff[j + 2]);
+    const tw = 1.4 * (Math.abs(pVel[j]) + Math.abs(pVel[j + 1]) + Math.abs(pVel[j + 2]));
+    dummy.rotation.set(t * 2.2 + i + 0.9 * Math.sin(t * 3 + i) + tw, t * 1.5 + i * 2 + tw * 0.7, i + 0.5 * Math.sin(t * 2.3 + i));
     dummy.scale.setScalar(0.75 + 0.6 * q[3]);
     dummy.updateMatrix(); petals.setMatrixAt(i, dummy.matrix);
   }
@@ -657,5 +722,6 @@ resize(); readScroll();
 requestAnimationFrame(tick);
 loadMascot().then(() => {
   ui.load.classList.add("done"); setTimeout(() => { ui.load.hidden = true; }, 700); ready = true; readyAt = clock; window.__ready = true;
-  window.__p = (v) => { forced = v; }; // 確認用：進み具合を直接決める
+  window.__p = (v) => { forced = v; }; // 確認用：進み具合を直接決める 
+  window.__scr = scr; // 確認用：むすぼんの画面上の場所
 }).catch((e) => { document.body.classList.add("nogl"); ui.load.hidden = true; console.error(e); });
