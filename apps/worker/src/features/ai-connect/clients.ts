@@ -13,7 +13,7 @@ export interface RedirectTarget { app: string; host: string; desktop?: true }
 /**
  * パソコンに入れた AI のアプリ（ChatGPT など）は、そのパソコンの中だけで開く口へ戻る（RFC 8252）。
  * 鍵を受け取れるのは、申し込みを始めたアプリだけ（PKCE）。それがどのアプリかは確かめられないので、
- * 名前は総称で出し、許可の画面で「自分がつなぎ始めた時だけ進む」よう注意する。
+ * 総称の名前で出し、許可の画面で、自分から始めた接続かを確かめてもらう。
  */
 function desktopTarget(url: URL): RedirectTarget | null {
   const local = url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);

@@ -91,7 +91,7 @@ export const CONNECT_STEPS: Record<Exclude<AiApp, 'other'>, readonly [string, st
   claude: ['Claude の左のメニューの［プラグイン］を開き、右上の［追加］→［カスタムコネクタを追加］を押す', 'この URL を貼り、案内のとおりに進む', '［接続］を押す。musubo の画面が開いたら、アカウントを選んで［つなぐ］を押す'],
   chatgpt: ['ChatGPT のパソコンのアプリで［設定］→［プラグイン］を開き、右上の［追加］→［MCP サーバーを追加］を押す', '名前に「musubo」と入れ、種類で Streamable HTTP を選び、この URL を貼って保存する', 'ログインのボタンを押す。musubo の画面が開いたら、アカウントを選んで［つなぐ］を押す'],
 }
-/** 画面の名前は AI の会社が変えることがある。見つからない時の探し方を1つ添える。 */
+/** 画面の名前を決めるのは AI の会社。見つからない時の探し方を1つ添える。 */
 export const FIND_HINT: Record<Exclude<AiApp, 'other'>, string> = {
   claude: '［プラグイン］が無い時は、［カスタマイズ］か［設定］の中の［コネクタ］を開きます。',
   chatgpt: '保存した後にログインのボタンが出ない時は、ChatGPT を1度閉じて、開き直します。',

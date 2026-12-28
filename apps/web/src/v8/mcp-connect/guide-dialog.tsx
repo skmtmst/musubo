@@ -5,6 +5,7 @@ import { Copy } from 'lucide-react'
 import CopyTextButton from '@/components/shared/copy-text-button'
 import Dialog from '@/components/shared/dialog'
 import Notice from '@/components/shared/notice'
+import WaitingDot from '@/components/shared/waiting-dot'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import { Steps } from '@/components/templates'
 import { AI_APPS, CONNECT_STEPS, DESKTOP_APP, FIND_HINT, KEY_STEPS, type AiApp } from './words'
@@ -75,7 +76,7 @@ export default function AiConnectGuideDialog({ open, url, accountId, accountName
         {app !== 'other' ? <p className="text-caption text-ink-secondary">{FIND_HINT[app]}</p> : null}
         {app === 'other' ? null : stopped
           ? <p role="status" className={styles.waiting}>自動の確認を止めました。つないだ後に、この窓を開き直してください</p>
-          : <p role="status" className={styles.waiting}><span aria-hidden="true" className={styles.pulse} />{accountName ? `「${accountName}」に` : ''}つながると、この画面に自動で出ます</p>}
+          : <p role="status" className={styles.waiting}><WaitingDot />{accountName ? `「${accountName}」に` : ''}つながると、この画面に自動で出ます</p>}
       </div>
     </Dialog>
   )
