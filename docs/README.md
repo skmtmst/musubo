@@ -2426,3 +2426,5 @@
 - [過去の予約台帳の案内帯と見出しの間隔を整えた反映履歴](release-log/unreleased/0000-kenta-rollback-guide-1228.md) — 反映履歴、確認 2026-12-28。
 
 - [接続と顧客情報の修正履歴（server-c-1228）](release-log/unreleased/0000-kenta-server-c-1228.md) — 反映履歴の正本。確認 2026-12-28。
+
+- [サーバー小修正の反映履歴](release-log/unreleased/0000-kenta-server-d-1228.md)

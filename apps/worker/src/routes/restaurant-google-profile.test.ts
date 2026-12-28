@@ -224,6 +224,16 @@ afterEach(() => {
 });
 
 describe('Googleビジネス：プロフィール（GB-10）', () => {
+  it.each([true, false])('通常営業時間の取得可否を編集画面に返す: %s', async (known) => {
+    if (known) location.regularHours = { periods: [] };
+    else delete (location as Record<string, unknown>).regularHours;
+    const res = await call('/api/restaurant-test/google/profile');
+    expect(res.status).toBe(200);
+    const body = await res.json() as any;
+    expect(body.profile.regularHoursKnown).toBe(known);
+    expect(Object.values(body.profile.regularHours).every((periods: any) => periods.length === 0)).toBe(true);
+  });
+
   it('locations.get を readMask 付きで1回だけ呼び、今日の営業時間・祝日・写しを返す', async () => {
     const res = await call('/api/restaurant-test/google/profile');
     expect(res.status).toBe(200);

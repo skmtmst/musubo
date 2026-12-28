@@ -103,6 +103,7 @@ export type GoogleProfile = {
   websiteUri: string | null
   description: string | null
   openStatus: string | null
+  regularHoursKnown?: boolean
   regularHours: GoogleWeeklyHours
   specialHours: GoogleSpecialDay[]
   moreHours?: Array<{ hoursTypeId: string; weekly: GoogleWeeklyHours }>

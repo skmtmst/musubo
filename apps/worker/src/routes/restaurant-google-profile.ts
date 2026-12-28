@@ -309,6 +309,7 @@ function profilePayload(profile: GoogleProfile, extras: ProfileExtras, timeZone:
       description: profile.description,
       openStatus: profile.openStatus,
       regularHours: profile.regularHours,
+      regularHoursKnown: profile.regularHoursKnown ?? Object.values(profile.regularHours).some(periods => periods.length > 0),
       specialHours: profile.specialHours.filter((s) => s.date >= today),
       moreHours: profile.moreHours ?? [],
       moreHoursTypes: profile.moreHoursTypes ?? [],
