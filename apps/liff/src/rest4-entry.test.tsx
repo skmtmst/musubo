@@ -26,6 +26,8 @@ beforeEach(() => {
   vi.resetModules(); vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-10-12T00:00:00Z'));
   writes.length = 0; formBookingFailure = null; failHold = failConfirm = failFormBooking = true; peopleForm = dynamicCourse = failCourseSubmit = courseGone = allergyForm = thanksUrl = false; mineRows = () => []; secondSeat = null;
   sdk.closeWindow.mockClear();
+  // 確定の結果が分からなかった時の控えは端末に残るので、試験ごとに空にする。
+  window.localStorage.clear();
   workerSdk = { ...sdk, getProfile: async () => ({ userId: 'fixture', displayName: 'Workerの本人' }), closeWindow: vi.fn() };
   document.body.innerHTML = '<div id="app"></div>'; vi.stubGlobal('liff', workerSdk);
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, options: RequestInit = {}) => {
@@ -43,6 +45,8 @@ beforeEach(() => {
       return reply({ success: true, data: { storeId: 'st', date, guestCount: 2, slots: [{ startsAt: new Date(`${date}T18:00:00+09:00`).toISOString(), endsAt: new Date(`${date}T19:30:00+09:00`).toISOString(), available: true, remainingTables: 2, seatTypes: ['table'] }], cancelDeadlineMinutesBefore: 0, cutoffMinutesBefore: 0 } });
     }
     if (path === '/api/liff/restaurant/holds') return failHold ? reply({ error: 'booking_failed' }, 500) : reply({ success: true, data: booking() }, 201);
+    // 確定が 500 の時はその予約を1件だけ読み直す。お店はまだ仮押さえ（holdState: held）と答える。
+    if (path === '/api/liff/restaurant/reservations' && !options.method && url.searchParams.get('id') === 'r1') return reply({ success: true, data: [{ ...booking(), holdState: 'held' }] });
     if (path === '/api/liff/restaurant/reservations/r1/confirm') return failConfirm ? reply({ error: 'booking_failed' }, 500) : reply({ success: true, data: booking('confirmed') });
     if (path === '/api/forms/f') {
       const formLayout = structuredClone(layout);
@@ -260,7 +264,7 @@ it('終わりの画面で選んだ物が断られたら、書き方・「なし�
   formBookingFailure = () => {
     calls += 1;
     if (calls === 1) return reply({ success: false, code: 'allergy_required', message: 'アレルギーを選んでください', allergyLabel: 'アレルギー', allergyOptions: ['卵', 'そば'] }, 400);
-    if (calls === 2) return reply({ success: false, error: 'allergy_none_with_others', code: 'allergy_none_with_others', message: 'お店に「えび」の記録があるため、「なし」は選べません' }, 400);
+    if (calls === 2) return reply({ success: false, error: 'allergy_none_with_others', code: 'allergy_none_with_others', message: 'お店に「えび」の記録があるため、「アレルギーなし」は選べません' }, 400);
     if (calls === 3) return reply({ success: false, error: 'allergy_option_unavailable', code: 'allergy_option_unavailable', message: 'お店のアレルギーの選択肢が変わりました' }, 400);
     return reply({ success: true, data: booking('confirmed') });
   };
@@ -275,10 +279,11 @@ it('終わりの画面で選んだ物が断られたら、書き方・「なし�
     fireEvent.click(within(sheet).getByRole('button', { name: '決定' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   };
-  await pick('なし');
+  await pick('アレルギーなし');
+  expect(screen.getByRole('button', { name: /アレルギー/ }).textContent).toContain('アレルギーなし');
   fireEvent.click(screen.getByRole('button', { name: 'この内容で予約する' }));
   // 矛盾の理由は欄の下に1回だけ。見出しはそのまま、候補の変更とは言わない
-  expect(await screen.findAllByText('お店に「えび」の記録があるため、「なし」は選べません')).toHaveLength(1);
+  expect(await screen.findAllByText('お店に「えび」の記録があるため、「アレルギーなし」は選べません')).toHaveLength(1);
   expect(screen.getByText('ご予約にはアレルギーの回答が必要です。選んでから予約してください。')).toBeTruthy();
   expect(screen.queryByText(/選択肢が変わりました/)).toBeNull();
   await pick('卵');

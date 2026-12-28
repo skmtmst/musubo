@@ -93,7 +93,7 @@ export default function StripeConnect({ accountId, connection, returned, onChang
           <p className={styles.text}>アカウント：末尾 {connection.accountIdTail ?? '—'}{connection.connectedAt ? `・${formatDate(connection.connectedAt, { style: 'list-day', fallback: '—' })} から` : ''}</p>
           <div className={styles.actions}>
             {connection.dashboardUrl ? <Button href={connection.dashboardUrl} external>Stripe の管理画面を開く</Button> : null}
-            <Button href="/booking/menus/settings?tab=payments">お支払いの設定</Button>
+            <Button href="/booking/menus?tab=payments">お支払いの設定</Button>
             <Button variant="danger-outline" onClick={() => setStopping(true)}>連携を解除</Button>
           </div>
         </div>

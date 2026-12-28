@@ -5,7 +5,20 @@ export type RestaurantHoldInput = {
   tableId?: string | null; holdMinutes: number; note?: string | null; allergies?: RestaurantReservationAllergy[];
 };
 export type RestaurantHoldResult = { id: string; tableId: string; holdExpiresAt: string };
-export type RestaurantCustomer = { name: string; phone: string | null; lineUid: string | null };
+export type StoreDeviceFriendAllergyState =
+  | 'not_registered'
+  | 'unanswered'
+  | 'none'
+  | 'present'
+  | 'unreadable';
+export type RestaurantCustomer = {
+  name: string;
+  phone: string | null;
+  lineUid: string | null;
+  friendAllergyState?: StoreDeviceFriendAllergyState;
+  friendAllergyValues?: string[];
+  visitCount?: number;
+};
 export type RestaurantVisit = {
   id: string; starts_at: string; guest_count: number; table_label: string | null;
   course_name: string | null; allergy_note: string | null; allergies?: RestaurantReservationAllergy[] | null;

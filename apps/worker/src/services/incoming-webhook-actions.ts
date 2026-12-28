@@ -16,6 +16,8 @@ type ActionRunResult = {
   matchedFriendId: string | null;
   executed: number;
   failed: number;
+  /** ブロック中のため送らなかった数。0件の時は持たない。 */
+  notSent?: number;
   /** matched / not_found / ambiguous(複数一致で保留)のどれだったか。 */
   matchStatus: 'matched' | 'not_found' | 'ambiguous' | 'skipped';
 };
@@ -328,6 +330,7 @@ export async function executeIncomingWebhookActions(
   const executors = createAutomationActionExecutors({ ...input.dependencies, webhookDeliveryMode: 'immediate' });
   let executed = 0;
   let failed = 0;
+  let notSent = 0;
   let sequence = 0;
   const plans: Array<{ refIndex: number; ref: IncomingWebhookActionRef; plan: ActionDefinition[] }> = [];
   for (const [refIndex, ref] of input.actions.entries()) {
@@ -381,12 +384,11 @@ export async function executeIncomingWebhookActions(
         isTest: false,
       };
       try {
-        if (input.execution) {
-          await input.execution.step(stepKey, () => executor(context));
-        } else {
-          await executor(context);
-        }
-        executed++;
+        const outcome = input.execution
+          ? await input.execution.step(stepKey, () => executor(context))
+          : await executor(context);
+        if (outcome?.notSent) notSent++;
+        else executed++;
       } catch (error) {
         logger.error("incoming_webhooks.execute_actions_failed");
         // 副作用の成功後でも、checkpointが保存できなければ後続へ進まない。
@@ -396,7 +398,7 @@ export async function executeIncomingWebhookActions(
       }
     }
   }
-  return { matchedFriendId: friendId, executed, failed, matchStatus: 'matched' };
+  return { matchedFriendId: friendId, executed, failed, ...(notSent > 0 ? { notSent } : {}), matchStatus: 'matched' };
 }
 
 /**

@@ -91,15 +91,41 @@ export type FirstRunPopupProps = {
 }
 
 function firstRunCopy(style: AccountStyle | null | undefined) {
-  if (style === 'standard') {
-    return {
-      leadPc: '上から順に進めると、LINEで配信やお問い合わせ対応を始められるようになります。',
-      leadSp: '順番に進めるとLINE配信を始められます',
-    }
-  }
-  return {
-    leadPc: '上から順に進めると、LINEで予約を受け付けられるようになります。',
-    leadSp: '順番に進めるとLINE予約を受け付けられます',
+  switch (style) {
+    case 'standard':
+      return {
+        leadPc: '上から順に進めると、LINEで配信やお問い合わせ対応を始められるようになります。',
+        leadSp: '順番に進めるとLINE配信を始められます',
+      }
+    case 'ec':
+      return {
+        leadPc: '上から順に進めると、ストアとつないで注文の案内やLINE配信を始められるようになります。',
+        leadSp: '順番に進めると注文案内やLINE配信を始められます',
+      }
+    case 'lesson':
+      return {
+        leadPc: '上から順に進めると、LINEでクラスの予約を受け付けられるようになります。',
+        leadSp: '順番に進めるとクラスの予約を受け付けられます',
+      }
+    case 'consult':
+      return {
+        leadPc: '上から順に進めると、LINEで面談の予約を受け付けられるようになります。',
+        leadSp: '順番に進めると面談の予約を受け付けられます',
+      }
+    case 'restaurant':
+    case 'salon':
+    case null:
+    case undefined:
+      return {
+        leadPc: '上から順に進めると、LINEで予約を受け付けられるようになります。',
+        leadSp: '順番に進めるとLINE予約を受け付けられます',
+      }
+    default:
+      style satisfies never
+      return {
+        leadPc: '上から順に進めると、LINEで予約を受け付けられるようになります。',
+        leadSp: '順番に進めるとLINE予約を受け付けられます',
+      }
   }
 }
 

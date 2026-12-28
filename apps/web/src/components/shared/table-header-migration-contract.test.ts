@@ -15,7 +15,6 @@ const targets = baseline.tableHeaderMigrationTargets
 const nativeHeaderExceptions = new Set(baseline.nativeTableHeaderExceptions)
 const v8NativeHeaders: Record<string, number> = {
   'app/accounts/migration.tsx': 8,
-  'app/duplicates/page.tsx': 12,
 }
 const sources = Object.fromEntries(
   targets.map((path) => [path, readFileSync(join(SRC, path), 'utf8')]),

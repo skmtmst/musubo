@@ -210,7 +210,7 @@ it.each(['success', 'failure', 'throw'])('WEB-125: Aの保存の%sでBの窓・�
   expect(chatUpdate).toHaveBeenLastCalledWith('friend-b', { status: 'in_progress', operatorId: null, notes: '折り返し予定', revision: 8 })
 })
 
-it('WEB-125: シナリオの窓も同じIDのアカウント切り替えで捨てる', async () => {
+  it('WEB-125: シナリオの窓も同じIDのアカウント切り替えで捨てる', async () => {
   scenarioList.mockResolvedValue({ success: true, data: [{ id: 'sc-1', name: 'フォロー', isActive: true }] })
   await act(async () => root.render(<Picker id="friend-a" />))
   await act(async () => button('選ぶ')!.click()); await settle()
@@ -219,3 +219,21 @@ it('WEB-125: シナリオの窓も同じIDのアカウント切り替えで捨�
   expect(document.querySelector('[data-scenario-picker]')).toBeNull()
   expect(scenarioEnroll).not.toHaveBeenCalled()
  })
+
+it('シナリオ一覧の形が欠けた成功応答でも落ちずに読み込み失敗を案内する', async () => {
+  scenarioList.mockResolvedValue({ success: true, data: { items: [], total: 0 } })
+  await act(async () => root.render(<Picker id="friend-a" />))
+  await act(async () => button('選ぶ')!.click()); await settle()
+  expect(document.body.textContent).toContain('シナリオの選択肢を読み込めませんでした')
+  expect(scenarioEnroll).not.toHaveBeenCalled()
+})
+
+it('有効なシナリオが0件のとき、同じ理由文を本文とボタン下に重複して出さない', async () => {
+  scenarioList.mockResolvedValue({ success: true, data: [] })
+  await act(async () => root.render(<Picker id="friend-a" />))
+  await act(async () => button('選ぶ')!.click()); await settle()
+  const dialog = document.querySelector('[role="dialog"]')!
+  const matches = (dialog.textContent ?? '').match(/登録できるシナリオがありません。/g) ?? []
+  expect(matches).toHaveLength(1)
+  expect(dialog.textContent).toContain('有効なシナリオを作ると、ここから友だちを登録できます。')
+})

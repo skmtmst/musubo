@@ -6,6 +6,7 @@
 import { restaurantReservationAllergyAnswer, isAllergyNoneWord, sameAllergen, normalizeAllergen, pickRestaurantReservationAllergies, restaurantReservationAllergyLabels, restaurantReservationOtherProblem, RESTAURANT_RESERVATION_ALLERGY_CODES, RESTAURANT_RESERVATION_OTHER_MAX, type RestaurantReservationAllergy } from '@line-crm/shared';
 
 export const ALLERGY_NONE = 'なし';
+export const ALLERGY_NONE_LABEL = 'アレルギーなし';
 export const ALLERGY_OTHER_LABEL = 'そのほか（自由に書く）';
 export const ALLERGY_OTHER_MAX = RESTAURANT_RESERVATION_OTHER_MAX;
 export const ALLERGY_MAX_ITEMS = 32;
@@ -48,7 +49,7 @@ export function allergyDraftItems(draft: AllergyDraft): string[] {
   const list: RestaurantReservationAllergy[] = draft.picked.map(value => ({ kind: 'option', value }));
   const other = draft.otherText.trim();
   if (draft.otherOn && other) list.push({ kind: 'other', value: other });
-  return restaurantReservationAllergyLabels(list);
+  return restaurantReservationAllergyLabels(list).map(label => label === ALLERGY_NONE ? ALLERGY_NONE_LABEL : label);
 }
 
 /** 並べる候補：「なし」、店の候補、前の候補で選んだままの物（店の候補から外れても消さない）。 */
@@ -75,8 +76,8 @@ export function allergyPayload(draft: AllergyDraft, options: readonly string[] |
     // 空（「その他：」だけも）・長さ・読み取れない文字は、サーバーと同じ関数・同じ数え方（整えた後の文字）で見る。
     const problem = restaurantReservationOtherProblem(text);
     if (problem) return { ok: false, problem };
-    // 「なし」の言い方（無し・特になし など、決めた一覧に完全一致）を書いた時は、「なし」を選んでもらう（窓の中で直せる）。
-    if (isAllergyNoneWord(text)) return { ok: false, problem: 'アレルギーがない場合は「なし」を選んでください' };
+    // 「なし」の言い方（無し・特になし など、決めた一覧に完全一致）を書いた時は、「アレルギーなし」を選んでもらう（窓の中で直せる）。
+    if (isAllergyNoneWord(text)) return { ok: false, problem: 'アレルギーがない場合は「アレルギーなし」を選んでください' };
     const normalized = normalizeAllergen(text, options ?? []);
     list.push(!asOther && options?.includes(normalized) ? { kind: 'option', value: normalized } : { kind: 'other', value: text });
   }

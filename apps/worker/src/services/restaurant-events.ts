@@ -60,11 +60,14 @@ export async function processRestaurantEvents(env:Env['Bindings'],storeId?:strin
  const rows=skipUnused&&storeId
    ? (await db.batch<RestaurantEvent&{consumer_key:string}>([unusedRestaurantEventReceipts(db,storeId),selection]))[1]
    : await selection.all<RestaurantEvent&{consumer_key:string}>();
+ // 全店の来店の列は1回の起動で1度だけ流す。出来事ごとに流すと問い合わせの区切りが毎回数え直しになり、Cloudflare の上限を超え得る。
+ let stampQueueRun=false;
  for(const event of rows.results)await deliverRestaurantEvent(db,event,event.consumer_key,async(owned,e,execution)=>{
   if(event.consumer_key==='followup') { await scheduleRestaurantFollowup(owned,e); return; }
   if(event.consumer_key==='followup_targets') { await syncRestaurantReminderTargets(owned,e); return; }
   if(event.consumer_key==='visit_stamp_queue') {
-   await processVisitStampQueue(env,skipUnused?{visitId:e.reservation_id??''}:undefined);
+   if(skipUnused)await processVisitStampQueue(env,{visitId:e.reservation_id??''});
+   else if(!stampQueueRun){stampQueueRun=true;await processVisitStampQueue(env);}
    if(await db.prepare("SELECT 1 FROM visit_stamp_visit_queue WHERE kind='restaurant' AND visit_id=?").bind(e.reservation_id).first())throw new Error('stamp_queue_pending');
    return;
   }

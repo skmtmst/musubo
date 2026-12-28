@@ -191,7 +191,7 @@
 {"screens":["/ec-commerce/identity-candidates","/friends","/friends/identity-candidates","/users"],"buttons":[
 {"id":"b1dc3d664ba","revision":"3a54939b","label":"違う項目だけ","place":"同じ人かを比べる窓・友だちを比べる画面","what":"2人の情報のうち、違う項目だけを出します。","after":"オフにすると同じ項目も出ます。選んだ値や保存の内容は変わりません。","undo":"戻せる"}
 ]},
-{"screens":["/","/affiliates","/analytics","/booking/menus","/booking/menus/staff","/broadcasts","/broadcasts/new","/contents","/contents/vars","/conversions/edit","/conversions/new","/ec-commerce","/ec-commerce/identity-candidates","/emergency","/events/bookings","/hq","/hq/attention","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/mileage/earning-rules/new","/nen-members","/restaurant-test/dashboard","/restaurant-test/google","/restaurant-test/organization","/restaurant-test/reservations","/scenarios/detail","/scenarios/first-step","/settings/customer-look","/settings/google-hours","/settings/sns","/staff","/staff/edit","/templates/detail","/templates/questions/new","/webinars/edit"],"buttons":[
+{"screens":["/","/affiliates","/analytics","/booking/menus","/booking/menus/staff","/broadcasts","/broadcasts/new","/contents","/contents/vars","/conversions/edit","/conversions/new","/ec-commerce","/ec-commerce/identity-candidates","/emergency","/events/bookings","/hq","/hq/attention","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/mileage/earning-rules/new","/nen-members","/restaurant-test/dashboard","/restaurant-test/google","/restaurant-test/organization","/restaurant-test/reservations","/scenarios/detail","/scenarios/first-step","/settings/connections","/settings/customer-look","/settings/google-hours","/settings/sns","/staff","/staff/edit","/templates/detail","/templates/questions/new","/webinars/edit"],"buttons":[
 {"id":"bd963faa10e","revision":"7fa127d5","label":"開く／畳む","alias":"〇を〇","place":"ダッシュボードの「はじめにやること」「もっと使いこなす」、「今日の確認」","what":"その欄の中身を、開いたり畳んだりします。","after":"見え方が変わるだけです。"},
 {"id":"b38a7996a17","revision":"a62d5faa","label":"〇（見出し）","place":"いろいろな画面の、開け閉めする欄","what":"隠れている中身を開きます。","after":"すぐ下に中身が出ます。もう一度押すと閉じます。"},
 {"id":"be924e1ad40","revision":"464f9385","label":"〇（見出し）","place":"カードの中の、開け閉めする項目","what":"その項目の中身を開きます。","after":"すぐ下に中身が出ます。もう一度押すと閉じます。"}
@@ -481,12 +481,7 @@
 {"id":"ba437736153","revision":"4133a579","label":"＋ 予約追加（予約管理では「あき ＋」）","alias":"〇〇 〇に予約を入れる","place":"予約台帳の表の空いている所","what":"その時間と卓（担当）で、新しい予約を入れ始めます。","after":"日時が入った登録の画面が出ます。まだ予約は入りません。"},
 {"id":"bb6006160c3","revision":"410d3acc","label":"〇 〇 〇の詳細","place":"予約の台帳（時間×担当・時間×卓）の予約の札","what":"この予約の詳しい内容を開きます。","after":"押すだけでは変わりません。つかんで動かすとすぐ変わり、変更のLINEが届くことがあります。"},
 {"id":"b18da4a7bb1","revision":"410d3acc","label":"〇（お客さまの名前と人数）","alias":"〇 〇名 〇 〇","place":"予約台帳の表","what":"その予約の詳しい内容を開きます。","after":"予約の詳細が出ます。つかんで動かすと、日時や卓がすぐに変わります。"},
-{"id":"b494a15ed74","revision":"af48c88b","label":"印刷","place":"予約の台帳の上の「印刷」","what":"いま表示している予約の台帳を、紙に印刷する画面を出します。","after":"予約は変わりません。"},
-{"id":"b9c303e8d9a","revision":"0fa4694b","label":"時間×担当","place":"予約台帳の上（サロンなどの予約管理）","what":"担当ごとに、時間の表で予約を見ます。","after":"見え方が変わるだけです。","undo":"戻せる"},
-{"id":"b31214c411d","revision":"0fa4694b","label":"時間×卓","place":"予約台帳の上（飲食店）","what":"卓ごとに、時間の表で予約を見ます。","after":"見え方が変わるだけです。","undo":"戻せる"},
-{"id":"b733cfc3775","revision":"7f87e833","label":"座席表","place":"予約台帳の上（飲食店）","what":"お店の座席の図で予約を見ます。","after":"見え方が変わるだけです。図が無いお店では出ません。","undo":"戻せる"},
-{"id":"bc9db6fad9f","revision":"38772dd9","label":"一覧","place":"予約台帳の上","what":"予約を一覧で見ます。","after":"見え方が変わるだけです。","undo":"戻せる"},
-{"id":"b533241fa11","revision":"39c0ab40","label":"月","place":"予約台帳の上","what":"予約を1か月のカレンダーで見ます。","after":"見え方が変わるだけです。","undo":"戻せる"}
+{"id":"b494a15ed74","revision":"af48c88b","label":"印刷","place":"予約の台帳の上の「印刷」","what":"いま表示している予約の台帳を、紙に印刷する画面を出します。","after":"予約は変わりません。"}
 ]},
 {"screens":["/","/accounts/new","/booking/bookings","/restaurant-test/dashboard","/restaurant-test/reservations"],"buttons":[
 {"id":"bf2e04552d5","revision":"aa245b9e","label":"この日の台帳を開く","place":"予約の「月」表示で日を押すと出る、その日の予約の窓","what":"この日の予約の台帳を開きます。","after":"「月」の表示から、その日の台帳に切り替わります。"}

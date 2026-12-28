@@ -168,11 +168,13 @@ it('標準の初回ポップアップははじめの設定として表示し、�
   expect((await within(popup).findByRole('link', { name: 'スタイルを変更する' })).getAttribute('href')).toBe('/?setup=0&setupReturn=dashboard')
 })
 
-it('ECの初回ポップアップは予約の案内と6項目を保つ', async () => {
+it('ECの初回ポップアップはストア連携の案内と6項目を出す', async () => {
   window.localStorage.removeItem(firstRunPopupDismissedKey('A'))
   net.style.mockResolvedValue(ok({ ...style().data, style: 'ec' }))
   render(<DashboardV8 usageStyle="ec" />)
   const popup = await screen.findByRole('dialog', { name: 'はじめの設定を始めましょう' })
+  expect(popup.textContent).not.toContain('LINEで予約を受け付けられるようになります')
+  expect(popup.textContent).toContain('ストアとつないで注文の案内やLINE配信を始められるようになります')
   expect(popup.textContent).toContain('営業時間を決める')
   expect(popup.textContent).toContain('右上の「はじめの設定 1/6」からいつでも再開できます')
 })

@@ -14,7 +14,11 @@ vi.mock('@/components/shared/list-url-state', async original => {
   return { ...actual, useListLocation: () => null, useListUrlValue: (_key: string, initial: unknown) => React.useState(initial) }
 })
 vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
-vi.mock('@/lib/staff-role', () => ({ useStaffIdentity: () => ({ id: 'staff-test' }) }))
+vi.mock('@/lib/staff-role', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/staff-role')>()),
+  useStaffIdentity: () => ({ id: 'staff-test' }),
+  useStaffRole: () => 'owner',
+}))
 vi.mock('@/lib/use-narrow-viewport', () => ({ useNarrowViewport: () => false }))
 vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }))
 import DuplicatesList from './list'

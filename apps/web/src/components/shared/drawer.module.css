@@ -420,3 +420,41 @@ html:root .panel[data-width='hours'] .footer { min-height: var(--hours-editor-fo
 /* 営業時間の正本は枠のない36pxの閉じる操作。ほかの引き出しは維持する。 */
 html:root .panel[data-width='hours'] .close { width:36px; height:36px; flex-basis:36px; border:0; border-radius:0; box-shadow:none; background:transparent; }
 html:root .panel[data-width='hours'] .close:not(:focus-visible) { outline-color:transparent; }
+
+/* 店舗共用端末（StoreDeviceShell が付与）ではポータル引き出しの題・余白・閉じる操作・入力・文字を44px/14px基準にそろえる。PCには一切当たらない。 */
+html:root[data-store-device='true'] .panel {
+  border-radius: 16px 0 0 16px;
+}
+html:root[data-store-device='true'] .panel[data-width='editor'] {
+  width: min(520px, 100%);
+}
+html:root[data-store-device='true'] .panel.panel:not(.inline) .header {
+  padding: 14px 20px;
+}
+html:root[data-store-device='true'] .panel.panel .title {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+html:root[data-store-device='true'] .panel.panel:not(.inline) .body {
+  padding: 14px 20px;
+}
+html:root[data-store-device='true'] .panel.panel:not(.inline) .footer {
+  padding: 12px 20px;
+}
+html:root[data-store-device='true'] .panel .close {
+  width: 44px;
+  height: 44px;
+  flex-basis: 44px;
+  border: 1px solid var(--color-hairline);
+  border-radius: 10px;
+}
+@media (hover: none) {
+  html:root[data-store-device='true'] .panel .close:hover:not(:disabled):not(:focus-visible) {
+    background: transparent;
+  }
+}
+html:root[data-store-device='true'] .panel :is(button, [role='switch'], [role='combobox'], input, select) {
+  min-height: 44px;
+  min-width: 44px;
+}

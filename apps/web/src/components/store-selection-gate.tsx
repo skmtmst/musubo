@@ -8,8 +8,9 @@ import PagePending from '@/components/templates/page-pending'
 import { useListLocation } from '@/components/shared/list-url-state'
 import { useAccount } from '@/contexts/account-context'
 import { storeSelectionHref } from '@/lib/hq-navigation'
-import { decideStoreRoute, isAccountIndependentRoute, returnAccountTarget } from '@/lib/store-route-guard'
+import { bookingDetailLookupId, decideStoreRoute, isAccountIndependentRoute, returnAccountTarget } from '@/lib/store-route-guard'
 import LineAccountEntryGate from './line-account-entry-gate'
+import UnselectedBookingDetailGate from './unselected-booking-detail-gate'
 
 export default function StoreSelectionGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
@@ -47,7 +48,7 @@ export default function StoreSelectionGate({ children }: { children: React.React
     // 統括の一覧を通らないので、統括を開けない人も正しい詳細へ進める。名指しできないときは今までどおり統括へ。
     const target = returnAccountTarget(location, accounts)
     const targetName = target ? target.displayName || target.name : ''
-    return (
+    const unselectedCard = (
       <AccountRequiredState card={{
         title: 'LINE公式アカウントを選んでください',
         description: target
@@ -58,6 +59,19 @@ export default function StoreSelectionGate({ children }: { children: React.React
           : <Button href={selectHref} variant="primary">LINE公式アカウントを選択する</Button>,
       }} />
     )
+    const lookupBookingId = bookingDetailLookupId(pathname, location)
+    if (lookupBookingId) {
+      return (
+        <UnselectedBookingDetailGate
+          bookingId={lookupBookingId}
+          accounts={accounts}
+          selectHref={selectHref}
+          fallback={unselectedCard}
+          onSelectAccount={setSelectedAccountId}
+        />
+      )
+    }
+    return unselectedCard
   }
 
   return <>{children}</>

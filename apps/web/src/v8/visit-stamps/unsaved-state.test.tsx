@@ -45,6 +45,7 @@ vi.mock('@/lib/api', async importOriginal => ({
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import VisitStampsV8 from './visit-stamps'
 import { notifyToast } from '@/components/shared/toast'
+import { forgetAllCardCreateKeys, forgetUnsettledWrites } from './unsettled-writes'
 
 const card = {
   id: 'card-1', name: '然 来店スタンプカード', accountIds: ['acc-1'], active: true, version: 3, expectedVersion: 3,
@@ -56,6 +57,8 @@ const card = {
 
 beforeEach(() => {
   fx.accountId = 'acc-1'
+  forgetUnsettledWrites()
+  forgetAllCardCreateKeys()
   flushListUrlState()
   window.history.replaceState(null, '', '/visit-stamps')
   fx.replace.mockImplementation((href: string) => {
@@ -200,7 +203,8 @@ it('未作成の設定で始めたらカードを読み直し、始める帯と�
 
 it('未作成の保存失敗は入力と離脱確認を保ち、成功まで勝手に移らない', async () => {
   emptyCards()
-  fx.create.mockRejectedValue(new Error('保存できませんでした。'))
+  // はっきり断られた（4xx）時は失敗の知らせを出す。状態の無い失敗は結果が分からない扱いで、帯だけになる。
+  fx.create.mockRejectedValue(Object.assign(new Error('保存できませんでした。'), { status: 422 }))
   render(<VisitStampsV8 />)
   await draftName('来店スタンプカード', '保存待ちのカード')
   fireEvent.click(start())
@@ -245,16 +249,28 @@ const pickTwelve = async () => {
   press(look, '保存する')
 }
 
-it('公開中カードのマス数を変える場合だけ、影響を確認して保存する', async () => {
+it('公開中カードのマス数を変える場合だけ、カードの方式に合わせた影響を確認して保存する', async () => {
+  fx.cards.mockResolvedValue({ success: true, data: [{ ...card, rewardRule: 'milestone' as const }], milestoneEnabled: true })
+  fx.save.mockResolvedValue({ success: true, data: { ...card, rewardRule: 'milestone' as const, version: 4, expectedVersion: 4 } })
   render(<VisitStampsV8 />)
   await pickTwelve()
   const dialog = screen.getByRole('dialog', { name: 'マスの数を変更しますか？' })
-  expect(within(dialog).getByText(/お客さま/)).toBeTruthy()
+  expect(within(dialog).getByText('次に発行するカードから変わります。お客さまが今持っているカードは、そのままです。マスより多い個数を必要とする特典は、新しいマスの数に合わせて変わります。')).toBeTruthy()
+  expect(dialog.textContent).not.toContain('マス表示が変わります')
   expect(fx.save).not.toHaveBeenCalled()
   fireEvent.click(within(dialog).getByRole('button', { name: '変更して保存する' }))
   await waitFor(() => expect(fx.save).toHaveBeenCalledTimes(1))
   expect(fx.save.mock.calls[0][1].settings.slotCount).toBe(12)
+  expect(fx.save.mock.calls[0][1].rewardRule).toBe('milestone')
   await closed('カードの見た目')
+})
+
+it('残高方式の公開中カードでマス数を変える確認窓は、即時反映の案内文を出す', async () => {
+  render(<VisitStampsV8 />)
+  await pickTwelve()
+  const dialog = screen.getByRole('dialog', { name: 'マスの数を変更しますか？' })
+  expect(within(dialog).getByText('お客さまのカードのマス表示が変わります。マスより多い個数を必要とする特典は、新しいマスの数に合わせて変わります。')).toBeTruthy()
+  expect(dialog.textContent).not.toContain('次に発行するカードから変わります')
 })
 
 it('確認を取り消すと保存せず、窓と入力したマス数を保持する', async () => {

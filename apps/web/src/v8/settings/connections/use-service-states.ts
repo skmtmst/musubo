@@ -32,6 +32,7 @@ function readers(accountId: string, canManage: boolean, style: AccountStyle | nu
     } },
     { keys: ['mail'], read: async () => {
       const result = await api.accountEmail.connection(accountId)
+      if (result.success && result.data.issue === 'login_failed') return { states: { mail: 'paused' } }
       return { states: { mail: result.success ? MAIL[result.data.status] ?? 'unknown' : 'unknown' } }
     } },
     { keys: ['sheets'], read: async () => {

@@ -843,15 +843,31 @@ it('店別の再送確認は選んだ店と環境を示す', async () => {
 
 it.each([true, false])('送信前に止まった店は理由の有無が%sでも人数がまだ決まらないと示す', async hasReason => {
  params.value = new URLSearchParams('id=run-retry-unknown')
- hq.retryPreview.mockRejectedValue(new Error('確認できません'))
+ hq.retryPreview.mockRejectedValue(new Error('通信に失敗しました'))
  const target = { ...check('a3', '名古屋店', 10), status: 'failed', totalCount: 0, successCount: 0, version: 5, retryableCount: 5, stopped: false, broadcastId: 'b-a3', failureReasons: hasReason ? [{ code: 'before_send_failed', label: '送信前に止まりました', count: 0, retryable: true }] : [] }
  hq.get.mockResolvedValue({ data: { id: 'run-retry-unknown', title: '結果の確認', status: 'completed', version: 4, scheduledAt: null, targets: [target] } })
  render(<HqBroadcastDetail />)
  fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
  const dialog = await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
  expect(within(dialog).getByText('1店・人数は送る時に決まります')).toBeTruthy()
+ expect(await within(dialog).findByText('送る相手の人数を確認できませんでした。')).toBeTruthy()
+ expect(dialog.textContent).not.toContain('にだけ送ります。')
+ expect((dialog.textContent ?? '').match(/人数を確認できません/g)).toHaveLength(1)
  expect(within(dialog).getByRole('button',{name:'やり直す'}).hasAttribute('disabled')).toBe(true)
  expect(hq.retry).not.toHaveBeenCalled()
+})
+
+it('再送の確認APIが0人を返したときは「送ります」と言わず、やり直すを押せなくする', async () => {
+ params.value = new URLSearchParams('id=run-retry-zero')
+ hq.retryPreview.mockResolvedValue({ success: true, data: { count: 0, token: 'token-zero' } })
+ const target = { ...check('a3', '名古屋店', 10), status: 'sent', totalCount: 10, successCount: 5, version: 5, retryableCount: 5, stopped: false, broadcastId: 'b-a3' }
+ hq.get.mockResolvedValue({ data: { id: 'run-retry-zero', title: '結果の確認', status: 'completed', version: 4, scheduledAt: null, targets: [target] } })
+ render(<HqBroadcastDetail />)
+ fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
+ const dialog = await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
+ expect(await within(dialog).findByText('送り直せる人はいません。')).toBeTruthy()
+ expect(dialog.textContent).not.toContain('送ります')
+ expect(within(dialog).getByRole('button', { name: 'やり直す' }).hasAttribute('disabled')).toBe(true)
 })
 
 it.each([['既知', 7, '2店・約17人に送ります'], ['未確定', 0, '2店・人数は送る時に決まります']] as const)('一括再送で人数が%sの店を含むときは全店の人数を示す', async (_label, secondCount, expected) => {

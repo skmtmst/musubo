@@ -84,7 +84,8 @@
         "/staff/invite",
         "/tags/marks/new",
         "/visual-qa/v8-parts",
-        "/webinars/published"
+        "/webinars/published",
+        "/settings/connections"
       ],
       [
         "/booking/bookings",
@@ -156,7 +157,8 @@
         "/settings/google-hours",
         "/staff/new",
         "/updates",
-        "/webhooks/ai-log"
+        "/webhooks/ai-log",
+        "/settings/ai-connect"
       ],
       [
         "/booking/bookings?range=all",
@@ -228,7 +230,8 @@
         "/staff/edit",
         "/support",
         "/users",
-        "/webhooks/edit"
+        "/webhooks/edit",
+        "/ai-input"
       ],
       [
         "/auto-replies/edit",
@@ -300,7 +303,8 @@
         "/staff/email-change",
         "/tags/fields/new",
         "/visual-qa/heading-band",
-        "/webinars/edit"
+        "/webinars/edit",
+        "/ai-connect"
       ]
     ],
     "seconds": [

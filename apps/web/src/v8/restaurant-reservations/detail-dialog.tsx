@@ -2,6 +2,7 @@
 import { reservationRemark } from '@/v8/restaurant/reservations/public/note/index'
 import { CheckoutDialog } from './checkout-dialog'
 import { DetailPreview, DetailField } from '@/components/shared/detail-content'
+import ReservationAllergyNotice, { resolveRowAllergyNotice } from '@/components/shared/reservation-allergy-notice'
 import {ReservationDining,ReservationSource} from '@/components/shared/reservation-board'
 import { seatBoardEntry, withHonorific } from '@line-crm/shared'
 
@@ -170,8 +171,12 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
   const inactive = INACTIVE_STATUSES.includes(reservation.status)
   const remark = reservationRemark(reservation.source, reservation.note)
   const memo = reservation.staff_memo?.trim() || ''
+  const allergyNotice = resolveRowAllergyNotice(reservation, courses)
 
-  const entry = seatBoardEntry(reservation as unknown as Record<string, unknown>)
+  const entry = seatBoardEntry({
+    ...(reservation as unknown as Record<string, unknown>),
+    ...(reservation.course_allergens_json == null && course?.allergens_json ? { course_allergens_json: course.allergens_json } : {}),
+  })
   const knownStatus = ['confirmed', 'requested', 'pending', 'no_show', 'completed', 'done', 'cancelled', 'rejected', 'expired', 'visited', 'seated', 'active', 'in_progress', 'late', 'expiring'].includes(reservation.status) || !!entry.arrivedAt || !!entry.departedAt || !!entry.holdExpiresAt
   const state = reservationBookingState(entry)
   const currentStatus = knownStatus ? <BookingStatus state={state}>{reservationStatusLabel(entry, state)}</BookingStatus> : <StatusBadge tone="neutral">状態を確認できません</StatusBadge>
@@ -187,7 +192,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
     ...attendanceItems.filter(item => item !== quickButton).map(item => ({ ...item, lockedReason: permissionReason ?? (item.id === 'no-show' ? noShowReason : undefined), disabled: busy || waitingForReload || !canWrite, ...(item.id === 'no-show' ? { tone: 'danger' as const } : {}) })),
     ...(inactive ? [] : [{ id: 'cancel-reservation', label: '取り消す', tone: 'danger' as const, disabled: busy || waitingForReload || !canWrite, lockedReason: permissionReason, onSelect: () => { if (canWrite) onCancel(reservation.id) } }]),
   ]
-  const dining=<ReservationDining title="お客さまの食事情報" entry={seatBoardEntry(reservation as unknown as Record<string,unknown>)} />
+  const dining=<ReservationDining title="お客さまの食事情報" omitAllergy entry={entry} />
   const checkout = checkoutOpen===scope && canWrite && !reservation.departed_at && ['visited','seated'].includes(reservation.status) ? <CheckoutDialog key={`${accountId}/${id}/${reservation.customer_version}`} description={`${withHonorific(reservation.customer_name)}・${reservation.guest_count}名・${table?.label??reservation.table_label??'未配席'}`} canWrite={canWrite&&!busy&&!waitingForReload} onClose={()=>{if(currentScope.current===scope)setCheckoutOpen(null)}} onReload={onReload} onSave={async(checkoutAmount,requestId)=>performAttendance('depart',{checkoutAmount,requestId})}/> : null
   const confirmation = <ConfirmDialog open={canWrite && reservation.status === 'confirmed' && confirmNoShow?.id === reservation.id && confirmNoShow.scope === renderedScope && confirmNoShow.ticket === noShowTicket.current} title="無断にしますか？" description={`${withHonorific(reservation.customer_name)}・${mdWeek(new Date(reservation.starts_at))}${hm(reservation.starts_at)}〜${hm(reservation.ends_at)}。卓が空いていれば予約を有効に戻せます。送信済みの連絡は取り消せません。`} destructive titleIcon={<TriangleAlert size={20} />} confirmIcon={<UserRoundX size={16} />} confirmVariant="danger" confirmLabel="無断にする" busy={busy} busyLabel="処理しています…" onConfirm={() => { if (busy || working.current || renderedScope !== confirmationScope.current || !confirmNoShow || confirmNoShow.ticket !== noShowTicket.current) return; noShowTicket.current = null; setConfirmNoShow(null); if (canWrite && reservation.status === 'confirmed') return performAttendance('no_show') }} onCancel={() => { if (!busy && renderedScope === confirmationScope.current && confirmNoShow?.ticket === noShowTicket.current) { noShowTicket.current = null; setConfirmNoShow(null) } }}><OperationTargetSummary accounts={[{ id: accountId }]} store={{ id: reservation.store_id, name: reservation.store_name }} /></ConfirmDialog>
   if (inline) return <><DetailPreview title="予約の詳細"
@@ -204,7 +209,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
     <DetailField label="予約元"><ReservationSource value={reservation.source} entryPoint={reservation.entry_point} note={reservation.note} /></DetailField>
     <DetailField label="人数・コース">{`${reservation.guest_count}名・${reservation.course_name ?? '席のみ'}${course?.price ? ` ${polishFormatYen(course.price)}` : ''}`}</DetailField>
     <DetailField label="電話">{maskPhone(reservation.customer_phone) || '電話未登録'}</DetailField>
-    <ReservationDining dense presentation="detail" title="お客さまの食事情報" entry={seatBoardEntry(reservation as unknown as Record<string, unknown>)} />
+    <ReservationDining dense presentation="detail" title="お客さまの食事情報" entry={entry} />
     <DetailField label="来店"><span title={historyText(history)}>{history.state === 'ready' ? `${polishFormatNumber(history.count)}回` : '—'}</span></DetailField>
     {remark ? <DetailField multiline label={remark.label}>{remark.text}</DetailField> : null}
     <DetailField multiline label="店内メモ">{memo || emptyValue(canWrite ? 'none' : 'unknown')}</DetailField>
@@ -240,6 +245,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
       <div className={styles.facts}>
         <p className={styles.fact}>{detailWhen(reservation, table)}</p>
         <p className={styles.fact}>{detailCourse(reservation, course)}</p>
+        <ReservationAllergyNotice notice={allergyNotice} variant="detail" />
         <p className={styles.fact}>{`電話：${maskPhone(reservation.customer_phone) || '電話未登録'}`}</p>
         <p className={styles.fact}>{historyText(history)}</p>
         {remark ? <p className={`${styles.fact} ${styles.factText}`}>{`${remark.label}：${remark.text}`}</p> : null}

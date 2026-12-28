@@ -25,9 +25,9 @@ const RESTAURANT_SITES: ConnectionGenre = { title: '予約サイト', services: 
 ] }
 
 const SALON_SITES: ConnectionGenre = { title: '予約サイト・予定', services: [
-  { key: 'hotpepper-beauty', name: 'ホットペッパービューティー', note: '予約の重なりを防ぎます', icon: 'hotpepper-beauty', href: '/booking/menus/settings?tab=channels' },
-  { key: 'epark', name: 'EPARK', note: '予約のお知らせメールを読みます', icon: 'epark', href: '/booking/menus/settings?tab=channels' },
-  { key: 'google-calendar', name: 'Google カレンダー', note: 'スタッフの予定と重ならないようにします', icon: 'google-calendar', href: '/booking/menus/settings?tab=channels' },
+  { key: 'hotpepper-beauty', name: 'ホットペッパービューティー', note: '予約の重なりを防ぎます', icon: 'hotpepper-beauty', href: '/booking/menus?tab=channels' },
+  { key: 'epark', name: 'EPARK', note: '予約のお知らせメールを読みます', icon: 'epark', href: '/booking/menus?tab=channels' },
+  { key: 'google-calendar', name: 'Google カレンダー', note: 'スタッフの予定と重ならないようにします', icon: 'google-calendar', href: '/booking/menus?tab=channels' },
 ] }
 
 const COMMON: ConnectionGenre[] = [
@@ -36,7 +36,7 @@ const COMMON: ConnectionGenre[] = [
     { key: 'google', name: 'Google ビジネス', note: '口コミに返信し、営業時間を取り込みます', icon: 'google', href: '/settings/sns?service=google' },
   ] },
   { title: 'メール', services: [
-    { key: 'mail', name: 'メール', note: 'お店に届くメールを受信箱で読みます', generic: 'mail', href: '/settings/sns?service=mail' },
+    { key: 'mail', name: 'メール', note: 'お店に届くメールを受信箱で読んで返します', generic: 'mail', site: 'mail' },
   ] },
   { title: 'AI', services: [
     { key: 'claude', name: 'Claude', note: '話しかけるだけで、画面の入力が進みます', icon: 'claude', href: '/settings/ai-connect?app=claude' },

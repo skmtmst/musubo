@@ -1,7 +1,7 @@
 export { starter } from './style-starter-set.js';
 import { materializeInitialMenuAssets } from './style-initial-assets.js';
 import { starter } from './style-starter-set.js';
-import { AVAILABLE_ACCOUNT_STYLES, DEFAULT_TENANT_ID, restaurantDefaultFeatures, restaurantGuideMenu, type AccountStyle, type SetupAnswer } from '@line-crm/shared';
+import { checkSelectableAccountStyle, DEFAULT_TENANT_ID, restaurantDefaultFeatures, restaurantGuideMenu, type AccountStyle, type SetupAnswer } from '@line-crm/shared';
 import { storeFeatureInitialization } from '@line-crm/db/src/store-feature-initialization.js';
 
 export * from './style-setup-core.js';
@@ -53,8 +53,10 @@ export async function saveProfile(
   const style = checkStyle(
     input.style ?? chosenStyle ?? current?.style ?? 'standard',
   );
-  if (!options.initializingAccount && style !== (current?.style ?? 'standard') && !AVAILABLE_ACCOUNT_STYLES.includes(style))
-    throw new StyleError('style_not_available', 422);
+  if (!options.initializingAccount) {
+    const styleCheck = checkSelectableAccountStyle(style, current?.style ?? 'standard');
+    if (!styleCheck.ok) throw new StyleError(styleCheck.code, 422);
+  }
   if (submittedAnswers.restaurantMenuPreset && (
     !restaurantGuideMenu(style, submittedAnswers.restaurantMenuPreset)
     || submittedAnswers.image?.value !== 'simple'

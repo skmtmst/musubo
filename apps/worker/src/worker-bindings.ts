@@ -4,6 +4,8 @@ import type { CodexMentionQueueMessage } from './services/codex-cloud-types.js';
 export type BannerGenerationRequest = { generationId: string; tenantId: string };
 
 export type WorkerBindings = {
+    /** 案Aの画面とAPIの通し確認後だけ、新規の版保存を許可する。未設定は停止。 */
+    VISIT_STAMP_MILESTONE_ENABLED?:string;
     OPERATOR_PUSH_VAPID_PUBLIC_KEY?:string;
     OPERATOR_PUSH_VAPID_PRIVATE_KEY?:string;
     OPERATOR_PUSH_VAPID_SUBJECT?:string;

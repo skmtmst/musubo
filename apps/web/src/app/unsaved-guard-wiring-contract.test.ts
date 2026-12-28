@@ -57,8 +57,8 @@ const GUARDED = [
   'v8/friend-detail/info-tab.tsx',
   'v8/restaurant/organization/store-groups.tsx',
   'v8/inbox-chat/screen.tsx',
-  // メールアドレスの下書きは use-email-connection.ts とカード内の離脱確認で保護する。
-  'v8/settings/sns/email-card.tsx',
+  // メールアドレスの下書きは use-email-connection.ts と窓の中の離脱確認で保護する。
+  'v8/settings/connections/mail-connect.tsx',
   // 電話のトーク。書きかけの返信は離れる前に確かめる。
   'v8/inbox-chat/mobile-talk-screen.tsx',
   'v8/settings/customer-look/screen.tsx',
@@ -388,6 +388,8 @@ const EXEMPTIONS: Record<string, string> = {
   'v8/restaurant/front-desk/phone-drawer.tsx': '電話予約の引き出し（提案 E-2）。保存の口は引き出しの中だけで、開くたびに空から始まり、閉じると入力を破棄する（入力中は題に * が付く）。',
   'v8/restaurant/front-desk/walk-in-dialog.tsx': 'アレルギーの選択中は共通 Dialog の破棄確認を通してから閉じる。保存前の選択を保持する動きは窓の操作試験で守る。',
   'v8/restaurant/reservations/dialogs.tsx': '予約編集の入力とアレルギーの選択は RsDialog から共通 Dialog の破棄確認へ渡す。閉じる前の確認と編集継続を操作試験で守る。',
+  'v8/restaurant/reservations/store-device-intake-drawer.tsx': '店舗共用端末の「予約を入れる」引き出し。保存の口は引き出しの中だけで、開くたびに初期値から始まり、入力中に閉じる時は共通 Drawer の dirty 破棄確認を通す。',
+  'components/layout/store-device-shell.tsx': '編集を持たない店舗共用端末の外枠。ロック画面の説明文だけで下書きを持たず、各引き出し・窓の破棄確認はそれぞれの Drawer・Dialog が受け持つ。',
   'v8/restaurant/booking-kit/parts.tsx': 'RsDialog は入力変更の状態を共通 Dialog へ渡す外枠。保存前に閉じる確認は共通 Dialog が受け持つ。',
   'v8/restaurant/front-desk/reservation-create-dialog.tsx': '飲食店の共通「予約を入れる」ダイアログ。保存の口は窓の中だけで、開くたびに初期値から始まり、入力中に閉じる時は Dialog の dirty 破棄確認を通す。',
   'v8/reminders/basics-form.tsx':

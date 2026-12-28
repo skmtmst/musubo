@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LineClient } from '@line-crm/line-sdk';
 
 const dbMocks = vi.hoisted(() => ({
+  jstNow: () => '2026-12-23T14:00:00.000+09:00',
   ensureAutoReplyPublishedVersion: vi.fn(),
   isOperationCapabilityStopped: vi.fn(async () => false),
   finishAutoReplyActionRun: vi.fn(),

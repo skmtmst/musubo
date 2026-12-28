@@ -1,5 +1,5 @@
 {"sources":[
-{"screens":["/accounts","/duplicates","/users"],"buttons":[
+{"screens":["/accounts"],"buttons":[
 {"id":"b7a4697cb85","revision":"09163a1d","label":"CSVで書き出す","place":"友だちの管理画面（「データ管理」の中）","what":"友だちの情報をファイルに書き出す画面へ移ります。","after":"押しただけでは書き出しません。オーナーと管理者だけに出ます。"},
 {"id":"b3edabfd40e","revision":"638d191b","label":"CSVから取り込む","place":"「データ管理」の一覧（友だちにかかわる画面）","what":"友だちの情報を表のファイルから入れる画面を開きます。","after":"取り込みの画面へ移ります。まだ取り込みません。オーナーと管理者だけに出ます。"},
 {"id":"b0855109588","revision":"af4f8dce","label":"データ管理 ▾","alias":"データ管理","place":"友だちにかかわる画面の右上","what":"同じ人をまとめる画面や、CSVの出し入れの一覧を開きます。","after":"一覧が出るだけです。"}

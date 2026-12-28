@@ -1,7 +1,6 @@
 import type { Context } from 'hono';
 import { logger } from '@line-crm/shared/server';
 import type { Env } from '../../worker-env.js';
-import { accountFeatureIsEnabled } from '../../services/feature-enforcement.js';
 import { connectionForAccessToken, type AiConnection } from './connections.js';
 import { challengeHeader } from './clients.js';
 import { AI_TOOLS, isAiTool, runAiTool, type ToolAnswer } from './tools.js';
@@ -47,7 +46,7 @@ async function callTool(c: Context<Env>, connection: AiConnection, params: Recor
   const name = typeof params.name === 'string' ? params.name : '';
   const say = (data: unknown, isError: boolean) => ({ ...(isError ? { isError } : {}), content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data) }] });
   const adminUrl = c.env.ADMIN_PUBLIC_URL?.trim().replace(/\/+$/, '');
-  if (!isAiTool(name) || !adminUrl || !await accountFeatureIsEnabled(c.env.DB, connection.account_id, 'external_integrations')) {
+  if (!isAiTool(name) || !adminUrl) {
     await record(c.env.DB, connection, now, { kind: 'read', result: 'refused', summary: 'この接続ではできないこと', screen: null });
     return say('この操作は許可されていません', true);
   }

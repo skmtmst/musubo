@@ -154,7 +154,9 @@ async function measure(operation:string,method:string,path:string,body:unknown,s
   // 応答後の処理と混ぜず、到達した同期往復数そのものを回帰の上限にする。
   const ceilings:Record<string,number>={'cold-create':15,visited:20,'visited-retry':9,'undo-visit':17,'table-stop':8,'menu-save':7};
   const entranceCalls=fullWorker?(['visited','visited-retry','undo-visit'].includes(operation)?3:8):0;
-  expect(foreground,operation+' 同期D1往復').toBeLessThanOrEqual(ceilings[operation]+entranceCalls);
+  // 旧方式の押印・取消の後に、カードの公開版と会員方式の変更を1回照合する。
+  const stampEditionCheckCalls=operation==='visited'||operation==='undo-visit'?1:0;
+  expect(foreground,operation+' 同期D1往復').toBeLessThanOrEqual(ceilings[operation]+entranceCalls+stampEditionCheckCalls);
   if(process.env.ADMIN_SPEED_LATENCY_MS&&['cold-create','visited','table-stop','menu-save'].includes(operation))
     expect(elapsed,operation+' 応答は2秒以内').toBeLessThanOrEqual(2000);
   return res;

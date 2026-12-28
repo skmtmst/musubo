@@ -2,7 +2,7 @@ import type { ActionDraft } from './action-draft'
 import type { SegmentCondition } from '@/lib/segment-condition'
 import { missingInputsReason } from '@/lib/required-input-reason'
 import { hasUnknownCondition, UNKNOWN_CONDITION_REASON } from './draft-conditions'
-import { b244Requirements } from './draft-model'
+import { b244Requirements, isEditableTextSendMessage } from './draft-model'
 import { normalizeFriendIds, normalizeWeekdays } from './trigger-helpers'
 import { parseAutomationWait } from '@line-crm/shared'
 
@@ -72,7 +72,16 @@ export function missingAutomationInputsReason({
     if (forPublish && row.type === 'add_tag') pushMissingAction('付けるタグ', Boolean(row.tagId))
     if (row.type === 'start_scenario') pushMissingAction('始めるシナリオ', Boolean(row.scenarioId))
     if (row.type === 'common_action') pushMissingAction('使う共通アクション', Boolean(row.commonActionId))
-    if (row.type === 'send_message') pushMissingAction('送る文面', row.message)
+    if (row.type === 'send_message') {
+      if (isEditableTextSendMessage(row)) {
+        pushMissingAction('送る文面', row.message)
+      } else {
+        pushMissingAction(
+          'メッセージ設定',
+          Boolean(String(row.kept?.content ?? row.kept?.templateId ?? row.kept?.template_id ?? '').trim()),
+        )
+      }
+    }
     if (row.type === 'notify_staff') {
       pushMissingAction(
         '担当へ知らせる設定',
@@ -119,7 +128,15 @@ export function validateAutomationInput({ name, eventType, triggerConfig, condit
       if (forPublish && row.type === 'add_tag' && !row.tagId) return invalid(`v8-tag-${row.key}`, '付けるタグを選んでください', row.key)
       if (row.type === 'start_scenario' && !row.scenarioId) return invalid(`v8-scenario-${row.key}`, '始めるシナリオを選んでください', row.key)
       if (row.type === 'common_action' && !row.commonActionId) return invalid(`v8-common-action-${row.key}`, '使う共通アクションを選んでください', row.key)
-      if (row.type === 'send_message' && (b244Requirements.row_message.check(row.message) !== null)) return invalid(`v8-message-${row.key}`, '送る文面を入力してください', row.key)
+      if (row.type === 'send_message') {
+        if (isEditableTextSendMessage(row)) {
+          if (b244Requirements.row_message.check(row.message) !== null) {
+            return invalid(`v8-message-${row.key}`, '送る文面を入力してください', row.key)
+          }
+        } else if (!String(row.kept?.content ?? row.kept?.templateId ?? row.kept?.template_id ?? '').trim()) {
+          return invalid(`v8-action-${row.key}`, 'メッセージの中身が読めません。することを選び直してください', row.key)
+        }
+      }
       if (row.type === 'notify_staff'
         && (!String(row.kept?.notificationRuleId ?? '').trim() || !String(row.kept?.message ?? '').trim())) {
         return invalid(`v8-action-${row.key}`, '担当へ知らせる中身が読めません。することを選び直してください', row.key)

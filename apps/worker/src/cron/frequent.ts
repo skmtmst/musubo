@@ -372,6 +372,14 @@ export async function runFrequentHeavyJobs(
     },
   ];
 
+  jobs.push({
+    name: 'store mail',
+    run: async () => {
+      const { pullStoreMail } = await import('../features/store-mail/index.js');
+      await pullStoreMail(env);
+    },
+  });
+
   if (!env.XSERVER_RELAY_SECRET && env.XSERVER_MAIL_HOST && env.XSERVER_MAIL_USER && env.XSERVER_MAIL_PASSWORD) {
     jobs.push({
       name: 'support email sync',

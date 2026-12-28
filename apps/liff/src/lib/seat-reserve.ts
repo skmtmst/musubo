@@ -337,7 +337,9 @@ export function upcomingBookings(
     .filter(
       (r) =>
         r.status === 'confirmed' ||
-        (r.status === 'pending' && r.holdExpiresAt != null && Date.parse(r.holdExpiresAt) > now),
+        (r.status === 'pending' &&
+          r.holdState !== 'expired' &&
+          (r.holdState === 'held' || (r.holdExpiresAt != null && Date.parse(r.holdExpiresAt) > now))),
     )
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }
@@ -372,3 +374,12 @@ export function seatErrorMessage(e: unknown): string {
   if (code === 'course_period_unavailable') return 'このコースは選んだ時刻にはご用意していません。コースか時刻を選び直してください。';
   return '送信できませんでした。時間をおいて、もう一度お試しください。';
 }
+
+/** 席の予約で「確定の結果が分からない」間の文言（扱いの決まりは lib/seat-unconfirmed.ts）。 */
+export const SEAT_UNCONFIRMED_TEXT = {
+  unknown: 'ご予約を受け付けたか確認できませんでした。「もう一度確かめる」を押してください。',
+  blocked: '前のご予約が入っている可能性があります。予約の一覧で確かめてください。',
+  cancelled: 'このご予約は取り消されています。時刻を選び直してください。',
+  expired: 'お取りしていた時間が過ぎました。時刻を選び直してください。',
+  mineNotCompleted: '前のご予約は受け付けが完了していませんでした。「新しく予約する」からもう一度ご予約いただけます。',
+} as const;

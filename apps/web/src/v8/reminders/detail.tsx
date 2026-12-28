@@ -5,6 +5,9 @@ import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/
 
 import { knownValue } from '@/lib/known-value'
 import { describeApiFailure } from '@/components/shared/api-error-message'
+import { notifyToast } from '@/components/shared/toast'
+import { describeDuplicateFailure, requestDuplicate } from '@/components/shared/duplicate-request'
+import { reminderDuplicatedMessage } from './duplicate-message'
 
 import { JST_LOCAL, dateTimeLocalJst } from './detail-dates'
 export { dateTimeLocalJst } from './detail-dates'
@@ -382,22 +385,15 @@ function ReminderDetailV8() {
 
   const runDuplicate = async () => {
     if (duplicating) return
+    const name = `${data?.reminder.name ?? 'リマインダ'} のコピー`
     setDuplicating(true)
     setActionMessage('')
     try {
-      const draft = await api.reminders.getDraft(reminderId)
-      if (!draft.success) throw new Error(draft.error)
-      const res = await api.reminders.createDraft({
-        ...draft.data.settings,
-        name: `${data?.reminder.name ?? 'リマインダ'} のコピー`,
-      })
-      if (!res.success) throw new Error(res.error)
-      router.push(`/reminders/edit?id=${encodeURIComponent(String(res.data.reminderId))}&stage=target`)
+      const copied = await requestDuplicate(`reminder:${reminderId}:${name}`, (key) => api.reminders.duplicate(reminderId, name, key))
+      if (copied.folderCleared || copied.copiedFrom === 'published') notifyToast(reminderDuplicatedMessage(copied))
+      router.push(`/reminders/edit?id=${encodeURIComponent(String(copied.reminderId))}&stage=target`)
     } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setActionMessage('複製できませんでした。通信を確かめて、もう一度お試しください。') }
+      setActionMessage(describeDuplicateFailure(saveFailure, `「${name}」`))
     } finally {
       setDuplicating(false)
     }

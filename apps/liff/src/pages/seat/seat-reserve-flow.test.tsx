@@ -312,6 +312,8 @@ it('XL-01: 席予約の確定中に戻ると古い成功で完了画面へ進ま
   const pending=new Promise<{success:true;data:RestaurantCustomerBooking}>(r=>{resolve=r;});
   vi.mocked(seat.confirm).mockReturnValue(pending);
   vi.mocked(seat.cancel).mockResolvedValue({success:true,data:held({status:'cancelled'})});
+  // 送っている間に戻ると、その予約を読み直す（まだ仮押さえ）→ 返して読み直し、取り消し済みと分かったので日時の段へ。
+  vi.mocked(seat.mine).mockResolvedValueOnce({success:true,data:[held({holdState:'held'})]}).mockResolvedValueOnce({success:true,data:[held({status:'cancelled'})]});
   open();
   fireEvent.click(await screen.findByRole('radio',{name:'19:00 空きあり'}));
   fireEvent.click(screen.getByRole('button',{name:'この時刻で進む'}));
@@ -322,6 +324,26 @@ it('XL-01: 席予約の確定中に戻ると古い成功で完了画面へ進ま
   await act(async()=>{resolve({success:true,data:held({status:'confirmed',holdExpiresAt:null,version:4})});await pending;});
   expect(screen.queryByText('ご予約を受け付けました')).toBeNull();
   expect(screen.getByRole('button',{name:'この時刻で進む'})).toBeTruthy();
+});
+
+it('XL-02: 予約の変更を送っている間に戻ると古い成功で変更しましたへ進まない', async () => {
+  const original = held({ status: 'confirmed', version: 9, holdExpiresAt: null });
+  vi.mocked(seat.mine).mockResolvedValue({ success: true, data: [original] });
+  let resolve!: (value: { success: true; data: RestaurantCustomerBooking }) => void;
+  const pending = new Promise<{ success: true; data: RestaurantCustomerBooking }>((r) => { resolve = r; });
+  vi.mocked(seat.reschedule).mockReturnValue(pending);
+  open('/restaurant/reserve/tok?view=mine');
+  fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変える' }));
+  fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+  fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+  await screen.findByRole('heading', { name: 'この内容に変更します' });
+  fireEvent.click(screen.getByRole('button', { name: 'この内容に変える' }));
+  await waitFor(() => expect(seat.reschedule).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole('button', { name: /時刻を選び直す/ }));
+  await screen.findByRole('radio', { name: '19:00 空きあり' });
+  await act(async () => { resolve({ success: true, data: { ...original, version: 10 } }); await pending; });
+  expect(screen.queryByText('ご予約を変更しました')).toBeNull();
+  expect(screen.getByRole('button', { name: 'この時刻で進む' })).toBeTruthy();
 });
 
 // 現役 worker の restaurant/main も同じ SeatReserve を読む。

@@ -123,6 +123,7 @@ describe('席の予約の計算 (E-11)', () => {
       { ...base, id: 'gone', startsAt: at('2026-10-06T18:00:00+09:00'), status: 'confirmed' },
       { ...base, id: 'cancel', startsAt: at('2026-10-10T18:00:00+09:00'), status: 'cancelled' },
       { ...base, id: 'held', startsAt: at('2026-10-10T18:00:00+09:00'), status: 'pending', holdExpiresAt: at('2026-10-07T09:05:00+09:00') },
+      { ...base, id: 'server-expired', startsAt: at('2026-10-10T18:00:00+09:00'), status: 'pending', holdExpiresAt: at('2026-10-07T09:05:00+09:00'), holdState: 'expired' as const },
       { ...base, id: 'lapsed', startsAt: at('2026-10-10T18:00:00+09:00'), status: 'pending', holdExpiresAt: at('2026-10-07T08:55:00+09:00') },
     ];
     expect(upcomingBookings(rows, now).map((r) => r.id)).toEqual(['early', 'late', 'held']);

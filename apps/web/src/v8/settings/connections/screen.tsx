@@ -15,6 +15,7 @@ import { connectionGenres } from './catalog'
 import ConnectionList, { type ConnectionState } from './list'
 import { useServiceStates } from './use-service-states'
 import { useBookingSites, type BookingSite } from './use-booking-sites'
+import MailConnect from './mail-connect'
 import StoreChoice from './store-choice'
 import ShopifyConnect from './shopify-connect'
 import StripeConnect from './stripe-connect'
@@ -40,9 +41,10 @@ export default function ConnectionsScreen() {
   const { sites, failed, refresh } = useBookingSites(selectedAccountId, store.id)
   const services = useServiceStates(selectedAccountId, canManage, style.data?.styleSelected === true ? style.data.style : null)
   const { stripe, shopify } = services
-  const returned = useSearchParams().get('stripe')
-  const returnedShop = useSearchParams().get('shopify')
-  const [open, setOpen] = useState<string | null>(returned ? 'stripe' : returnedShop ? 'shopify' : null)
+  const search = useSearchParams()
+  const returned = search.get('stripe')
+  const returnedShop = search.get('shopify')
+  const [open, setOpen] = useState<string | null>(returned ? 'stripe' : returnedShop ? 'shopify' : search.get('open') === 'mail' ? 'mail' : null)
   const target = sites?.find((site) => site.code === open)
   const siteStates = sites ? Object.fromEntries(sites.map((site) => [site.code, siteState(site)]))
     : Object.fromEntries(SITE_CODES.map((code) => [code, failed || store.status === 'error' ? 'unknown' as const : store.status === 'ready' && !store.id ? 'off' as const : 'loading' as const]))
@@ -55,7 +57,7 @@ export default function ConnectionsScreen() {
   const choosingStore = open !== null && SITE_CODES.includes(open) && store.status === 'ready' && !store.id
   const openService = (key: string) => {
     if (!canManage && states[key] !== 'on') return
-    if (states[key] === 'paused') router.push('/settings/booking-media')
+    if (states[key] === 'paused' && SITE_CODES.includes(key)) router.push('/settings/booking-media')
     else setOpen(key)
   }
   const closeStripe = () => {
@@ -67,6 +69,7 @@ export default function ConnectionsScreen() {
       <div className={styles.body}><ConnectionList genres={connectionGenres({ restaurant, ecShop: services.ecShop, hidden })} states={states} onOpen={openService} onReload={() => { refresh(); services.refresh() }} lockedReason={lockedReason} /></div>
       {choosingStore ? <StoreChoice stores={store.stores} onChoose={store.choose} onClose={() => setOpen(null)} /> : null}
       {target && selectedAccountId ? <BookingSiteConnect key={target.code} accountId={selectedAccountId} storeId={store.id} site={target} onRefresh={refresh} onClose={() => setOpen(null)} /> : null}
+      {open === 'mail' && selectedAccountId ? <MailConnect key={selectedAccountId} accountId={selectedAccountId} canManage={canManage} lockedReason={lockedReason ?? ''} onChanged={services.refresh} onClose={() => setOpen(null)} /> : null}
       {open === 'stripe' && stripe && selectedAccountId ? <StripeConnect accountId={selectedAccountId} connection={stripe} returned={returned} onChanged={services.refresh} onClose={closeStripe} /> : null}
       {open === 'shopify' && shopify && selectedAccountId ? <ShopifyConnect accountId={selectedAccountId} connection={shopify} returned={returnedShop} onChanged={services.refresh} onClose={closeStripe} /> : null}
     </SettingsPage>

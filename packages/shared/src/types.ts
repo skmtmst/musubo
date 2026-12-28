@@ -1,3 +1,4 @@
+export type { BulkOperationScope, BulkSnapshotScope, WebhookRetryScope, BroadcastRetryScope, BroadcastRetryBreakdown, BroadcastRetryScopeSnapshot } from './types/bulk-operation-scope.js';
 // 共有型の互換入口。型の正本は types/ 配下の機能別ファイルに置く。
 // 新しい型も機能別ファイルで定義し、ここから同じ公開名で渡す。
 // D1: TEXT/BLOB・ID・日時は string、INTEGER/REAL は number、NULL は null。
