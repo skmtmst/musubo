@@ -1,3 +1,10 @@
+import { normalizePhone } from '@line-crm/shared';
+
+/** 店舗の電話検索で、完全な日本の国際番号を国内形式へそろえる。 */
+export function normalizePhoneSearch(query: string): string {
+  return normalizePhone(query.replace(/＋/g, '+')).replace(/^\+81(?=[1-9]\d{8,9}$)/, '0');
+}
+
 /** 固定した電話列だけを検索時に整える。入力値は必ず別のbindで渡す。 */
 export const normalizedPhoneSql = (() => {
   const digits = '０１２３４５６７８９';

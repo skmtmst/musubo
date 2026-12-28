@@ -1171,3 +1171,11 @@ describe('店舗端末アカウントのスタッフ一覧最小化とログア�
     expect(joinedConflict.status).toBe(409);
   });
 });
+
+it.each(['+81 90 8765 4321', '＋８１ ９０ ８７６５ ４３２１'])('店舗の電話検索が国際形式でも同じ予約を返す: %s', async query => {
+  const res = await callApi('/api/restaurant-test/customers/search?account_id=account-shibuya&storeId=store-shibuya&q=' + encodeURIComponent(query), {bearer:'lh_store_device'});
+  expect(res.status).toBe(200);
+  const body = await res.json() as {data:Array<{phone:string}>};
+  expect(body.data).toHaveLength(1);
+  expect(body.data[0]?.phone).toBe('090-****-4321');
+});
