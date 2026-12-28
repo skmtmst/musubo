@@ -528,7 +528,7 @@ export default function StoreDeviceVisitStamps() {
         <div className={styles.rightCol}>
           {!card ? (
             <Card as="section" className={styles.cardSummary} aria-label="来店スタンプカード">
-              <h1 className={styles.pageTitle}>来店スタンプ</h1>
+              <h2 className={styles.pageTitle}>来店スタンプ</h2>
               <p className={styles.emptyCardNote}>
                 この店舗で有効な来店スタンプカードはまだ設定されていません。管理画面からカードを作成すると、この端末で押印できるようになります。
               </p>
@@ -539,9 +539,9 @@ export default function StoreDeviceVisitStamps() {
                 <div className={styles.cardSummaryTop}>
                   <div className={styles.cardSummaryTitleGroup}>
                     <div className={styles.titleRow}>
-                      <h1 className={styles.pageTitle}>
+                      <h2 className={styles.pageTitle}>
                         <TruncatedText value={card.name} />
-                      </h1>
+                      </h2>
                       <StatusBadge tone="info">{`${polishFormatNumber(totalSlots)} マス`}</StatusBadge>
                     </div>
                     {rewards.length > 0 ? (

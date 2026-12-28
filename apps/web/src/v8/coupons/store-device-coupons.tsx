@@ -357,7 +357,7 @@ export default function StoreDeviceCoupons() {
           <Card as="section" className={styles.mainPanel} aria-label="お客さまの保有クーポン">
             <div className={styles.panelTop}>
               <div>
-                <h1 className={styles.pageTitle}>クーポンを使う</h1>
+                <h2 className={styles.pageTitle}>クーポンを使う</h2>
                 <p className={styles.pageSubtitle}>
                   お客さまが受け取り済みのクーポンを確認し、お会計時に使用済みにします
                 </p>
