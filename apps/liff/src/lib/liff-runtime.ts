@@ -18,6 +18,6 @@ export default {
   getProfile: () => (runtime ?? sdk).getProfile(),
   getAccessToken: () => (runtime ?? sdk).getAccessToken(),
   closeWindow: () => (runtime ?? sdk).closeWindow(),
-  isInClient: () => runtime?.isInClient ? runtime.isInClient() : sdk.isInClient(),
+  isInClient: () => runtime?.isInClient ? runtime.isInClient() : (sdk.isInClient?.() ?? false),
   openWindow: (params: { url: string; external?: boolean }) => runtime?.openWindow ? runtime.openWindow(params) : sdk.openWindow(params),
 };

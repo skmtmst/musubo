@@ -24,17 +24,17 @@ export function liffDocumentTitle(title: string): string {
  * onBack を渡した段では、左の × は「この段を閉じる」（前の段へ戻る）にする（絵 kwC8E の × のまま）。
  * ページの中に戻るリンクは置かない。backLabel は読み上げの名前。
  */
-export default function LiffHeader({ title, onBack, backLabel = '戻る', storeName }: { title: string; onBack?: () => void; backLabel?: string; storeName?: string }) {
+export default function LiffHeader({ title, onBack, backLabel = '戻る', storeName, storeFirst = false }: { storeFirst?: boolean; title: string; onBack?: () => void; backLabel?: string; storeName?: string }) {
   const key = accountKey();
   const [loadedName, setLoadedName] = useState<{ key: string; name: string } | null>(null);
   const [failedKey, setFailedKey] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const shopName = storeName ?? (loadedName?.key === key ? loadedName.name : cachedShopNames.get(key) ?? null);
 
-  // ブラウザ・LINE の上に出る題も、帯の題と同じ画面名にする（「<画面名> | musubo」）。
+  // 飲食店予約は店名を先に出す。ほかの画面は共通の画面名を使う。
   useEffect(() => {
-    document.title = liffDocumentTitle(title);
-  }, [title]);
+    document.title = storeFirst && shopName?.trim() ? `${shopName.trim()} | ${title}` : liffDocumentTitle(title);
+  }, [title, shopName, storeFirst]);
 
   useEffect(() => {
     if (storeName !== undefined || cachedShopNames.has(key)) return;
@@ -61,7 +61,7 @@ export default function LiffHeader({ title, onBack, backLabel = '戻る', storeN
           <Button variant="icon" type="button" aria-label={backLabel} onClick={onBack}>
             <Icon name="x" className="h-5 w-5" />
           </Button>
-        ) : (
+        ) : (!storeFirst || !liff.isInClient?.()) ? (
           <Button variant="icon"
             type="button"
             aria-label="閉じる"
@@ -69,17 +69,17 @@ export default function LiffHeader({ title, onBack, backLabel = '戻る', storeN
           >
             <Icon name="x" className="h-5 w-5" />
           </Button>
-        )}
+        ) : <span className="h-10 w-8 shrink-0" aria-hidden="true" />}
         <div className="flex min-w-0 flex-1 flex-col items-center py-1">
           <p className="max-w-full truncate text-[13px] font-bold text-ink">
-            {title}
+            {storeFirst ? shopName || title : title}
           </p>
           {shopName && (
             <p
               className="max-w-full truncate text-[10px] text-liff-sub"
               title={shopName}
             >
-              {shopName}
+              {storeFirst ? title : shopName}
             </p>
           )}
           {failedKey === key && !shopName && <Button variant="link" type="button" aria-label="店名を確認し直す" onClick={() => { setFailedKey(null); setAttempt(n => n + 1); }}>店名を再読込</Button>}
