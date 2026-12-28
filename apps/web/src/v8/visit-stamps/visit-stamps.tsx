@@ -69,7 +69,7 @@ import { withPermissionFailure } from '@/components/shared/api-error-message';
 import { emptyValue } from '@/components/shared/empty-value';
 import NumberInput from '@/components/shared/number-field'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
-import LinePreview from '@/components/shared/line-preview'
+import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
 import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 import PreviewLauncher from '@/components/templates/preview-launcher'
 import { PreviewAside } from '@/components/templates/preview-visibility'
@@ -80,6 +80,7 @@ import { CardSaveNotice, UnsettledNotice, reloadPage, type CardSaveState } from 
 import Toggle from '@/components/shared/toggle'
 import { useIsStoreDevice } from '@/lib/store-device-identity'
 import StoreDeviceVisitStamps from './store-device-visit-stamps'
+import { StampNotificationCard, useStampNotificationSettings } from './stamp-notification-card'
 
 /*
  * ★V8 来店スタンプ（G-8a〜a3）。マイル（オンライン・特定の動き）とは別のスタンプカード。
@@ -182,6 +183,12 @@ function VisitStampsScreen() {
   const stampLock = usePermissionLockReason(canStamp)
   /* 返却分を今のカードへ移すのはオーナーと管理者だけ（使うのは店員も可）。 */
   const transferLock = usePermissionLockReason(canManage, 'manager')
+  const stampNotify = useStampNotificationSettings({
+    accountId: selectedAccountId,
+    role,
+    canManage,
+    formatFailure: message,
+  })
   /*
    * 画面は店ごとに新しく作る（VisitStampsForStore の key）。この画面の店は selectedAccountId のまま変わらない。
    * 「この画面がまだ生きているか」の判定は alive の1つだけ。鍵・下書き・帯・一覧・知らせ・窓を動かす返事は、await の後で必ずここを通す。
@@ -490,7 +497,7 @@ function VisitStampsScreen() {
     try {
       await visitStampsApi.reviewPaper(row.id, action, reason)
       if (!alive()) return
-      notifyToast(action === 'approve' ? `${row.stamps} 個をカードに足しました。お客さまに LINE でお知らせします。` : '申請を却下しました。')
+      notifyToast(action === 'approve' ? `${row.stamps} 個をカードに足しました。${stampNotify.enabledForPreview ? 'お客さまに LINE でお知らせします。' : ''}` : '申請を却下しました。')
       setRejecting(null)
       await loadPaper()
       await loadLog()
@@ -767,8 +774,23 @@ function VisitStampsScreen() {
   const cardForm: CardForm = { name, setName, settings, setSettings, set, ro, saving, imageBusy, allowDraftEdit, issue, clearIssue: () => setIssue(null), uploadImage,
     onEditReward: setRewardEdit, isMilestoneRule, tierAt, tierMode, nextTierId, nextCards }
   const customerCard = <CustomerStampCard name={name} settings={settings} tierMode={tierMode} />
+  const currentAccountName = accounts.find(a => a.id === selectedAccountId)?.name
+  const previewSenderName = currentAccountName ?? '公式アカウント'
+  const previewAvatar = previewSenderName.trim().slice(0, 1) || '店'
   const customerLook = (
-    <LinePreview title="お客さまの見え方" accountName={accounts.find(a => a.id === selectedAccountId)?.name}>{customerCard}</LinePreview>
+    <LinePreview title="お客さまの見え方" accountName={currentAccountName}>
+      {stampNotify.preview ? (
+        <div data-preview-full="" className={styles.dialogBody}>
+          {customerCard}
+          <LinePreviewMessage accountName={previewSenderName} avatar={previewAvatar} time="12:15">
+            {stampNotify.preview.normal}
+          </LinePreviewMessage>
+          <LinePreviewMessage accountName={previewSenderName} avatar={previewAvatar} time="19:40">
+            {stampNotify.preview.reward}
+          </LinePreviewMessage>
+        </div>
+      ) : customerCard}
+    </LinePreview>
   )
   const closePart = () => {
     if (saving) return
@@ -799,7 +821,7 @@ function VisitStampsScreen() {
         title="来店スタンプ"
         statusNote={canManage && tab === 'settings' ? <FormSaveStatus dirty={!card && hasUnsavedChanges} /> : undefined}
         actions={<>{!stopped&&stampable&&selectedAccountId&&card?.accountIds.includes(selectedAccountId)?<Button variant="primary" onClick={()=>setQrOpen(true)}><QrCode size={16} aria-hidden="true"/>QR を出す</Button>:null}</>}
-        help={`お店に来たお客さまへ押すスタンプカードです。マイル（オンラインでの動きにたまるもの）とは別に数えます。決まった数がたまると特典を使えます。特典はお客さまの LINE の画面を店員に見せ、店員が暗証番号を打つと使用済みになります。${canManage && tab === 'settings' ? '変えたい行を押してください。' : ''}`}
+        help={`お店に来たお客さまへ押すスタンプカードです。マイル（オンラインでの動きにたまるもの）とは別に数えます。決まった数がたまると特典を使えます。特典はお客さまの LINE の画面を店員に見せ、店員が暗証番号を打つと使用済みになります。「スタンプが増えたら LINE で知らせる」をオンにすると、押印のたびに 1 通お知らせを送れます（最初はオフ）。${canManage && tab === 'settings' ? '変えたい行を押してください。' : ''}`}
       />
       {stampTabs}
       {stopped ? <div className={tpl.notice}><Notice tone="warn" message="統括がこのカードを止めています。再開するまで、ためることも使うこともできません。" /></div> : null}
@@ -817,6 +839,7 @@ function VisitStampsScreen() {
                 setTierIndex(next)
               }} /> : null}
               <SettingRows label="来店スタンプの設定" rows={stampRows} onOpen={openPart} />
+              <StampNotificationCard state={stampNotify} canManage={canManage} lockedReason={transferLock} />
               {group ? <>
                 <GroupCardWindow open={part === 'group'} group={group} expiry={expiryText} onClose={closePart} onOpenHq={href => router.push(href)} />
                 <EditorSurface {...partWindow} open={part === 'shop-rewards'} title="この店だけの特典">
@@ -952,7 +975,7 @@ function VisitStampsScreen() {
           ) : null}
           {tab === 'paper' ? (
             <Card as="section" variant="form" className={styles.section} aria-label="紙のカードからの移行の申請">
-              <SectionTitle help="お客さまが LINE から送った紙のスタンプカードの写真です。写真の押印数を確かめて［承認］すると、その数をカードに足します。承認は1回だけで、同じ申請を2回は足しません。">紙のカードからの移行の申請</SectionTitle>
+              <SectionTitle help="お客さまが LINE から送った紙のスタンプカードの写真です。写真の押印数を確かめて［承認］すると、その数をカードに足します。「スタンプが増えたら LINE で知らせる」がオンの店では、承認した時にも LINE で知らせます。承認は1回だけで、同じ申請を2回は足しません。">紙のカードからの移行の申請</SectionTitle>
               {paperError && paper === null ? <ListState kind="error" error={paperError} onRetry={() => loadPaper()} />
                 : paper === null ? <ListState kind="loading" />
                   : paper.length === 0 ? <p className={styles.empty}>まだ申請はありません。お客さまが LINE の来店スタンプから［紙のカードを移す］を押すと、ここに出ます。</p>
