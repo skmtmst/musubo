@@ -152,6 +152,7 @@ accountEmailInbox.get('/threads/:id', async (c) => {
     }),
   });
 });
+function runLater(c: Context<Env>, work: Promise<unknown>): void { try { c.executionCtx.waitUntil(work); } catch { void work; } }
 const FILE_FAILURES: Record<FileFailure, readonly [404 | 409 | 422 | 503, string, string]> = {
   not_found: [404, 'FILE_NOT_FOUND', '添付が見つかりません'],
   gone: [404, 'FILE_GONE', 'お店のメールに、このメールが見つかりません'],
@@ -160,7 +161,7 @@ const FILE_FAILURES: Record<FileFailure, readonly [404 | 409 | 422 | 503, string
   unavailable: [503, 'NOT_FETCHED', 'お店のメールから取り寄せられませんでした。時間をおいて、もう一度お試しください'],
 };
 
-/** 前から musubo に残っている中身。無い時は null。 */
+/** musubo に中身が残っている添付。無い時は null。 */
 async function keptFile(c: Context<Env>): Promise<{ filename: string; contentType: string; content: Blob } | null> {
   const rows = await c.env.DB.prepare(
     `SELECT a.filename,a.content_type,p.content FROM account_email_attachments a
@@ -188,7 +189,10 @@ const sendFile = (view: boolean) => async (c: Context<Env>) => {
       return c.json({ success: false, code: 'rate_limited', error: 'しばらく待ってからもう一度お試しください' }, 429);
     }
   }
-  const file = await keptFile(c) ?? await fetchStoreFile(c.env, accountId, id, c.req.raw.signal);
+  const work = (async () => await keptFile(c) ?? await fetchStoreFile(c.env, accountId, id, c.req.raw.signal))();
+  // 画面を閉じても片付けまで終え、次に取り寄せる人を待たせない。
+  runLater(c, work.catch(() => undefined));
+  const file = await work;
   if (typeof file === 'string') {
     const [status, code, error] = FILE_FAILURES[file];
     return c.json({ success: false, code, error }, status);
@@ -204,8 +208,13 @@ const sendFile = (view: boolean) => async (c: Context<Env>) => {
     },
   });
 };
-accountEmailInbox.get('/attachments/:id', denyReadOnly(), denyImpersonation, sendFile(false));
-accountEmailInbox.get('/attachments/:id/view', denyReadOnly(), denyImpersonation, sendFile(true));
+/** 受信箱を見るだけの鍵の人には、添付の中身を渡さない。 */
+const canHandleInbox: MiddlewareHandler<Env> = async (c, next) => {
+  const staff = c.get('staff');
+  return ['owner', 'admin'].includes(staff.role) || staff.hqRole === 'operator' || staff.permissionKeys?.includes('/chats') ? next() : c.json({ success: false, error: 'この操作を実行する権限がありません' }, 403);
+};
+accountEmailInbox.get('/attachments/:id', denyReadOnly(), canHandleInbox, denyImpersonation, sendFile(false));
+accountEmailInbox.get('/attachments/:id/view', denyReadOnly(), canHandleInbox, denyImpersonation, sendFile(true));
 accountEmailInbox.patch(
   '/threads/:id/status',
   denyReadOnly(),
@@ -248,7 +257,7 @@ accountEmailInbox.post('/threads/:id/replies', denyReadOnly(), denyImpersonation
   const body = text?.trim() ?? '';
   if (!body || body.length > 10_000 || !/^[0-9a-f-]{36}$/.test(requestId ?? '')) return fail(c, 400, '返信の文を確認してください');
   const staff = c.get('staff');
-  const later = (work: Promise<unknown>) => { try { c.executionCtx.waitUntil(work); } catch { void work; } };
+  const later = (work: Promise<unknown>) => runLater(c, work);
   const work = sendStoreReply(c.env, { accountId: c.req.param('accountId')!, threadId: c.req.param('id'), requestId: requestId!, text: body, staff: { id: staff.id, name: staff.name } }, later);
   // 画面を閉じても、送り終わって結果を残すまで続ける。
   later(work.catch(() => undefined));

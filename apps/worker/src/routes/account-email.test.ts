@@ -279,7 +279,7 @@ it('対応済み・未読・要返信を区別し、古い版の変更や他店�
   await incoming(address, '追記', 'お知らせ');
   expect((await list('quickFilter=reply')).summary.total).toBe(1);
 });
-it('前から分けて残っている添付は、元のバイト列のまま返す。新しく届いた物の中身は残さない', async () => {
+it('分けて残っている添付は、元のバイト列のまま返す。新しく届いた物の中身は残さない', async () => {
   const address = await connect('A');
   const original = Buffer.alloc(1200 * 1024, 85);
   const parts = [
@@ -511,7 +511,7 @@ it('全体一覧向けの最新順は未読優先を外し、既定順と同じ�
   expect(latest.summary).toEqual(normal.summary);
 });
 
-/** 中身を残していた頃に届いた添付と同じ形にする。 */
+/** musubo に中身が残っている添付の形にする。 */
 function keepContent(id: string, content: string | Buffer) {
   const bytes = Buffer.from(content);
   for (let part = 0; part * 262144 < bytes.length; part += 1) data.raw.prepare('INSERT INTO account_email_attachment_parts(attachment_id,part,content) VALUES (?,?,?)').run(id, part, bytes.subarray(part * 262144, (part + 1) * 262144));

@@ -355,6 +355,30 @@ describe('添付を見る', () => {
     expect((await get(files[2]!.id)).status).toBe(400);
     expect(data.raw.prepare('SELECT COUNT(*) AS n FROM account_email_attachment_parts').get()).toEqual({ n: 0 });
   });
+  it('文字のまま届く添付は、末尾の改行も同じ形で渡す', async () => {
+    const plain = (name: string, text: string) => [`Content-Type: text/csv; name="${name}"`, `Content-Disposition: attachment; filename="${name}"`, '', text];
+    const files = await arrive(withFiles(1, [plain('a.csv', 'a,b\r\nc,d\r\n'), plain('b.csv', 'x,y'), plain('c.csv', '')]));
+    for (const row of files) {
+      const response = await get(row.id, false);
+      expect([row.filename, response.status, (await bytes(response)).length]).toEqual([row.filename, 200, row.size]);
+    }
+    expect(files.length).toBeGreaterThan(1);
+  });
+  it('つなぐ相手が返事をしない時は30秒で戻り、受信箱を見るだけの鍵の人には渡さない', async () => {
+    const [photo] = await arrive(withFiles(1, [file('photo.jpg', 'image/jpeg', JPEG)]));
+    const viewer = new Hono<Env>();
+    viewer.use('*', async (c, next) => { c.set('staff', { id: 'V', name: '見本', role: 'staff', readOnly: false, permissionKeys: [], viewPermissionKeys: ['/chats'] } as unknown as Env['Variables']['staff']); return next(); });
+    viewer.route('/api/account-email/:accountId', accountEmail);
+    for (const tail of ['', '/view']) expect((await viewer.request(`/api/account-email/A/attachments/${photo!.id}${tail}`, {}, env)).status).toBe(403);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    net.connect = () => ({ readable: new ReadableStream(), writable: new WritableStream(), closed: new Promise(() => {}), opened: new Promise(() => {}), close: async () => {} });
+    try {
+      const waiting = get(photo!.id);
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(await code(await waiting)).toEqual([503, 'NOT_FETCHED']);
+    } finally { vi.useRealTimers(); net.connect = server.connect; }
+    expect((await get(photo!.id)).status).toBe(200);
+  });
   it('同じ名前と大きさの添付が並んでいても、押した方を渡す', async () => {
     const other = Buffer.from(JPEG); other[50] = 9;
     const files = await arrive(withFiles(1, [file('photo.jpg', 'image/jpeg', JPEG), file('photo.jpg', 'image/jpeg', other)]));

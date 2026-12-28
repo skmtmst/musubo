@@ -1,4 +1,4 @@
-import { Fragment } from 'react'
+import { Fragment, memo } from 'react'
 import TextLink from './text-link'
 import styles from './linked-text.module.css'
 
@@ -18,7 +18,7 @@ function splitTail(value: string): [url: string, tail: string] {
 const URL_TEXT = /(https?:\/\/(?:[\x21-\x3b\x3d\x3f-\x7e]|(?<=[/=_#-])[ァ-ヶ一-龠々][ぁ-んァ-ヶー一-龠々]*)+)/gi
 
 /** 文の中の URL を、別のタブで開くリンクにする。https と http だけを対象にし、文字は変えない。 */
-export default function LinkedText({ text }: { text: string }) {
+function LinkedText({ text }: { text: string }) {
   const parts = text.split(URL_TEXT)
   if (parts.length === 1) return text
   return parts.map((part, index) => {
@@ -27,3 +27,6 @@ export default function LinkedText({ text }: { text: string }) {
     return URL.canParse(url) ? <Fragment key={index}><TextLink external inline className={styles.link} href={url}>{url}</TextLink>{tail}</Fragment> : <Fragment key={index}>{part}</Fragment>
   })
 }
+
+/** 長いメールを、会話を描き直すたびに調べ直さない。 */
+export default memo(LinkedText)

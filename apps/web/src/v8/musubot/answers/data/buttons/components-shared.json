@@ -233,6 +233,10 @@
 {"id":"bb83fbd30e2","revision":"f1574719","label":"よく使う絞り込み／絞り込み中／絞り込み（〇件）","alias":"絞り込み（〇件）絞り込み中よく使う絞り込み","place":"一覧の上（よく使う絞り込み）","what":"よく使う絞り込みの条件の一覧を開きます。","after":"選ぶとすぐ一覧に効きます。文字は使用中の条件で変わります。"},
 {"id":"b7ca27686e7","revision":"2b31072d","label":"すべて外す","place":"各一覧（よく使う絞り込み）","what":"一覧の絞り込みを、すべて外します。","after":"すぐに一覧の表示が変わります。登録した内容は変わりません。","undo":"戻せる"}
 ]},
+{"screens":["/chats"],"buttons":[
+{"id":"b712b3aae8b","revision":"e120ae3b","label":"〇（ファイルの名前） を見る・保存する","alias":"添付","place":"受信箱のメールの会話","what":"メールに付いていた写真とPDFはその場で見られ、ほかのファイルは保存します。","after":"お店のメールから取り寄せます。musuboには残りません。"},
+{"id":"b22afd24809","revision":"7a635db5","label":"PDFを開く","place":"メールの添付を見る窓（スマホ・タブレット）","what":"PDFを別の画面で開きます。","after":"元の画面は、そのまま残ります。"}
+]},
 {"screens":["/accounts","/broadcasts","/broadcasts/new","/contents","/coupons","/friends/migrations","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/tags","/tags/folders/new","/templates","/templates/edit"],"buttons":[
 {"id":"bf221b185ee","revision":"5ac03dce","label":"（印）回る矢印の印（「〇」をもう一度試す）","alias":"「〇」を〇","place":"登録メディアにファイルを足す窓（送れなかった時）","what":"送れなかったファイルを、もう一度送れる状態に戻します。","after":"まだ送られません。窓の下のボタンを押すと、送り直します。"},
 {"id":"b200e7a705b","revision":"66eb9364","label":"「〇」を外す","place":"ファイルを入れる欄","what":"選んだファイルを、欄から外します。","after":"すぐに外れます。パソコンの中のファイルは消えません。","undo":"戻せる"}

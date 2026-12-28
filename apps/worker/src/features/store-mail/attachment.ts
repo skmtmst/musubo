@@ -7,6 +7,8 @@ import { parseStoreMail } from './mail-text.js';
 import { hashMail, mailCustomer } from './store.js';
 
 const TOTAL_MS = 30_000;
+/** 途中で処理ごと落ちた時に、鍵が残る長さ。待つ方は、これより少し長く待つ。 */
+const LOCK_MS = TOTAL_MS + 5_000;
 const MAX_MAIL_BYTES = 10 * 1024 * 1024;
 const DAY_MS = 86_400_000;
 
@@ -26,6 +28,9 @@ const WANTED = `SELECT a.filename,a.content_type,a.size,m.message_id,m.dedup_key
   JOIN account_email_connections c ON c.id=t.connection_id LEFT JOIN account_email_logins l ON l.connection_id=c.id
   WHERE c.account_id=? AND c.status='connected' AND a.id=?`;
 
+const NOTHING = new Uint8Array();
+/** 区切りの前の改行は部分の中身に入らずに届く。取り込みと同じ結果になるように、足してから読む。 */
+const LINE_END = new Uint8Array([13, 10]);
 const joined = (...parts: Uint8Array[]): ArrayBuffer => {
   const out = new Uint8Array(parts.reduce((sum, part) => sum + part.byteLength, 0));
   let at = 0;
@@ -44,7 +49,7 @@ async function sameMails(inbox: ImapInbox, want: Wanted): Promise<number[]> {
     }
     return found;
   }
-  // 番号の無いメールは、取り込んだ時の中身全体の印とくらべる。
+  // 番号の無いメールは、中身全体の印でくらべる。
   const day = Date.parse(want.created_at);
   for (const uid of (await inbox.uidsFrom(want.sender_email ?? want.customer_email, new Date(day - 3 * DAY_MS), new Date(day + 2 * DAY_MS))).slice(-20)) {
     const size = await inbox.size(uid);
@@ -55,15 +60,16 @@ async function sameMails(inbox: ImapInbox, want: Wanted): Promise<number[]> {
   return found;
 }
 
-/** 添付の部分だけを読み、取り込んだ時と同じ読み方で戻して、名前・種類・大きさをくらべる。 */
+/** 添付の部分だけを読み、取り込みと同じ読み方で戻して、名前・種類・大きさをくらべる。 */
 async function readFile(inbox: ImapInbox, uid: number, want: Wanted): Promise<ArrayBuffer | null> {
   let turn = want.turn;
   for (const part of await inbox.parts(uid)) {
     // 文字にして送る分だけ、元より大きくなる。明らかに違う大きさの部分は読まない。
-    if (part.octets < want.size || part.octets > want.size * 3.2 + 1024 || part.octets > MAX_MAIL_BYTES) continue;
+    // 末尾の改行は区切りの一部として数えられないので、その分だけ小さいことがある。
+    if (part.octets < want.size - 2 || part.octets > want.size * 3.2 + 1024 || part.octets > MAX_MAIL_BYTES) continue;
     const [head, body] = await inbox.part(uid, part);
     if (!body) continue;
-    const mail = await parseStoreMail(joined(head, body)).catch(() => null);
+    const mail = await parseStoreMail(joined(head, body, part.single ? NOTHING : LINE_END)).catch(() => null);
     const file = mail?.attachments[0];
     if (!file || !(file.content instanceof ArrayBuffer) || file.content.byteLength !== want.size
       || (file.filename || 'attachment').slice(0, 240) !== want.filename || file.mimeType !== want.content_type) continue;
@@ -95,7 +101,8 @@ const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolv
 async function inTurn(db: D1Database, connectionId: string, until: number, signal?: AbortSignal): Promise<(() => Promise<void>) | null> {
   const key = `sensitive:store-mail-fetch:${connectionId}`;
   while (Date.now() < until && !signal?.aborted) {
-    if (await bumpAuthThrottle(db, key, TOTAL_MS + 5_000) === 1) return () => clearAuthThrottle(db, key);
+    // 片付けに失敗しても、期限が過ぎれば次の人が使える。取れた添付は渡す。
+    if (await bumpAuthThrottle(db, key, LOCK_MS) === 1) return () => clearAuthThrottle(db, key).catch(() => undefined);
     await pause(1_000);
   }
   return null;
@@ -107,30 +114,41 @@ export async function fetchStoreFile(env: Bindings, accountId: string, attachmen
   if (!want) return 'not_found';
   if (!want.imap_host || !want.password_encrypted) return 'gone';
   if (want.failed_at) return 'login_failed';
-  const release = await inTurn(env.DB, want.connection_id, Date.now() + TOTAL_MS, signal);
+  const release = await inTurn(env.DB, want.connection_id, Date.now() + LOCK_MS + 2_000, signal);
   if (!release) return 'unavailable';
-  let inbox: ImapInbox | null = null;
-  let over = false;
-  const stop = () => { over = true; inbox?.drop(); };
-  const timer = setTimeout(stop, TOTAL_MS);
+  const session: { inbox: ImapInbox | null; over: boolean } = { inbox: null, over: false };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stop = () => {};
+  // つなぐ途中でも、時間が来たら必ず戻る。
+  const expired = new Promise<never>((_, reject) => {
+    stop = () => { session.over = true; session.inbox?.drop(); reject(new StoreMailError('unreachable')); };
+    timer = setTimeout(stop, TOTAL_MS);
+  });
   signal?.addEventListener('abort', stop);
   try {
-    const password = await decryptCredential(want.password_encrypted, env.LINE_CREDENTIAL_ENCRYPTION_KEY);
-    inbox = await ImapInbox.open(want.imap_host);
-    if (over) throw new StoreMailError('unreachable');
-    try { await inbox.login(want.mailbox, password); }
-    catch (error) { if (error instanceof StoreMailError && error.kind === 'refused') return 'login_failed'; throw error; }
-    const content = await search(inbox, want);
-    if (content === 'gone') return 'gone';
-    try { validateAccountEmailAttachment({ filename: want.filename, mimeType: want.content_type, content }); } catch { return 'unsafe'; }
-    return { filename: want.filename, contentType: want.content_type, content };
+    return await Promise.race([takeOut(env, want as Wanted & Login, session), expired]);
   } catch {
     logger.warn('store_mail_file_fetch_failed');
     return 'unavailable';
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', stop);
-    inbox?.drop();
+    session.over = true;
+    session.inbox?.drop();
     await release();
   }
+}
+
+type Login = { imap_host: string; password_encrypted: string };
+async function takeOut(env: Bindings, want: Wanted & Login, session: { inbox: ImapInbox | null; over: boolean }): Promise<StoreMailFile | FileFailure> {
+  const password = await decryptCredential(want.password_encrypted, env.LINE_CREDENTIAL_ENCRYPTION_KEY);
+  const inbox = await ImapInbox.open(want.imap_host);
+  session.inbox = inbox;
+  if (session.over) { inbox.drop(); return 'unavailable'; }
+  try { await inbox.login(want.mailbox, password); }
+  catch (error) { if (error instanceof StoreMailError && error.kind === 'refused') return 'login_failed'; throw error; }
+  const content = await search(inbox, want);
+  if (content === 'gone') return 'gone';
+  try { validateAccountEmailAttachment({ filename: want.filename, mimeType: want.content_type, content }); } catch { return 'unsafe'; }
+  return { filename: want.filename, contentType: want.content_type, content };
 }

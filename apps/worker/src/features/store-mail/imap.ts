@@ -7,6 +7,8 @@ export function quoteImap(value: string): string {
   return `"${value.replace(/["\\]/g, '\\$&')}"`;
 }
 
+/** 1回の返事で受け取る合計。相手が送り続けても、メモリを使い切らない。 */
+const MAX_REPLY_BYTES = 12 * 1024 * 1024;
 const NEVER_LOOK = /\\(?:Noselect|NonExistent|Junk|Trash|Drafts)\b/i;
 /** 印の無いサーバーのための、迷惑メール・ごみ箱・下書きの名前（後ろの4つは日本語の名前）。 */
 const NEVER_LOOK_NAME = /(?:^|[./"])(?:Trash|Junk|Junk E-?mail|Spam|Bulk Mail|Deleted(?: Items| Messages)?|Drafts?|&MFQwf3ux-|&MLQw33ux-|&j,dg0TDhMPww6w-|&Tgtm\+DBN-)"?$/i;
@@ -36,8 +38,11 @@ export class ImapInbox {
     await this.socket.write(`${tag} ${text}\r\n`);
     const lines: string[] = [];
     const literals: Uint8Array[] = [];
+    let held = 0;
     for (;;) {
       const line = await this.socket.readLine();
+      held += line.length;
+      if (held > MAX_REPLY_BYTES) throw new StoreMailError('protocol');
       if (line.startsWith('+')) {
         // 断りの説明を待っているサーバーには、空の返事を返して結果を受け取る。
         await this.socket.write(payload === undefined ? '\r\n' : `${payload}\r\n`);
@@ -47,14 +52,15 @@ export class ImapInbox {
       if (line.startsWith(`${tag} `)) {
         const result = line.slice(tag.length + 1);
         if (/^OK\b/i.test(result)) return { lines, literals };
-        throw new StoreMailError(/^NO\b/i.test(result) && !/\[(?:UNAVAILABLE|INUSE|LIMIT|SERVERBUG)\]/i.test(result) ? 'refused' : 'protocol');
+        throw new StoreMailError(/^NO\b/i.test(result) && !/\[(?:UNAVAILABLE|INUSE|LIMIT|SERVERBUG)\]|too many/i.test(result) ? 'refused' : 'protocol');
       }
       if (/^\* BYE\b/i.test(line)) throw new StoreMailError('unreachable');
       lines.push(line);
       const literal = /\{(\d+)\}$/.exec(line);
       if (literal) {
         const length = Number(literal[1]);
-        if (length > 11 * 1024 * 1024) throw new StoreMailError('protocol');
+        held += length;
+        if (held > MAX_REPLY_BYTES) throw new StoreMailError('protocol');
         literals.push(await this.socket.readExact(length));
       }
     }

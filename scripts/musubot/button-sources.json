@@ -249,6 +249,7 @@
     "components/shared/empty-list.tsx",
     "components/shared/entity-picker.tsx",
     "components/shared/favorite-filters-menu.tsx",
+    "components/shared/file-chip.tsx",
     "components/shared/file-drop.tsx",
     "components/shared/filter-link.tsx",
     "components/shared/folder-add-dialog.tsx",
