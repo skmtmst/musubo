@@ -139,8 +139,11 @@ it('同じURLで開く統括の詳細→編集→一覧も元の条件を保つ'
    const source = '/hq/templates?q=予約&folderFilter=f1&page=2'
    const detail = listNavigationHref('/hq/templates?item=t1&mode=detail', source, 'a', origin)
    const edit = listNavigationHref('/hq/templates?item=t1&mode=edit', detail, 'a', origin)
+   const create = listNavigationHref('/hq/templates?folderFilter=f1&mode=create', source, 'a', origin)
    expect(new URL(edit, origin).searchParams.get('returnTo')).toBe(new URL(source, origin).pathname + new URL(source, origin).search)
    expect(listNavigationHref('/hq/templates', edit, 'a', origin)).toBe(new URL(source, origin).pathname + new URL(source, origin).search)
+   expect(new URL(create, origin).searchParams.get('returnTo')).toBe(new URL(source, origin).pathname + new URL(source, origin).search)
+   expect(listNavigationHref('/hq/templates', create, 'a', origin)).toBe(new URL(source, origin).pathname + new URL(source, origin).search)
 })
 
 it('同じ一覧の詳細を開く名前もLinkを保ち、別タブ操作は選び直しを起こさない', () => {
