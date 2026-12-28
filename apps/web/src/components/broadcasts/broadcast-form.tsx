@@ -40,6 +40,8 @@ import { BroadcastPreviewRail } from './broadcast-preview-rail'
 import { BroadcastScheduleStep } from './broadcast-schedule-step'
 import { saveBroadcast } from './broadcast-send-actions'
 import { testBroadcast } from './broadcast-test-actions'
+import { BroadcastStepLead } from './broadcast-step-lead'
+import { BroadcastAbTabs } from '@/v8/broadcast-ab/public/tabs/index'
 import { broadcastSteps,type BroadcastStepKey } from '@/components/broadcasts/broadcast-steps'
 import { broadcastNextBlockReason,broadcastSaveProblem,broadcastSaveProblemStep,broadcastStepPassed,broadcastStepProblems } from './broadcast-step-gate'
 import { createLoadGeneration,filterSendableTemplates } from '@/components/scenarios/carousel-picker'
@@ -1262,16 +1264,16 @@ export default function BroadcastForm({
   }, [confirmOpen, previewSeq])
   // 確認する行と件数は同じ一覧を使い、未実施・未取得を確認済みにしない。
   const preflightChecks: { key: string; label: string; value: string; done: boolean; step?: BroadcastStepKey; action?: () => void; actionLabel?: string }[] = [
-    { key: 'basic', label: '配信名', value: title.trim() || '配信名を入力してください', done: Boolean(title.trim()) && title.trim().length <= TITLE_MAX, step: 'basic', actionLabel: '基本設定へ戻る' },
-    { key: 'audience', label: '配信対象', value: `${confirmAudienceLabel}・${audienceCount === null ? '—' : `${formatNumber(audienceCount)}人`}・${exclusionNote ?? '除外の内訳は未取得'}`, done: canConfirm, step: 'audience', actionLabel: '対象を一覧で見る' },
-    { key: 'message', label: 'メッセージ', value: `${formatNumber(bubbles.length)}件・${bubblesError(bubbles) || (previewConfirmed ? 'LINEプレビュー確認済み' : 'LINEプレビューが未確認です')}`, done: !bubblesError(bubbles) && previewConfirmed, step: 'message', actionLabel: 'メッセージへ戻る' },
-    { key: 'schedule', label: '送信設定', value: sendWhenLabel ?? '配信日時が未設定です', done: broadcastStepPassed(stepProblems(), 'schedule'), step: 'schedule', actionLabel: '送信設定へ戻る' },
-    { key: 'quota', label: '送信枠', value: quotaNote ?? '送信枠は未確認です', done: quota?.state === 'available', step: 'schedule', actionLabel: '送信枠を確認する' },
+    { key: 'basic', label: '名前', value: title.trim() || '配信名を入力してください', done: Boolean(title.trim()) && title.trim().length <= TITLE_MAX, step: 'basic', actionLabel: '基本設定へ戻る' },
+    { key: 'audience', label: 'だれに', value: `${confirmAudienceLabel}・${audienceCount === null ? '—' : `${formatNumber(audienceCount)}人`}`, done: canConfirm, step: 'audience', actionLabel: '対象を一覧で見る' },
+    { key: 'message', label: '何を', value: bubblesError(bubbles) || `${bubbles.map(bubble => bubble.type === 'text' ? String(bubble.content.text ?? '').trim().slice(0, 40) : typeLabel(bubble.type)).join(' ／ ')}（吹き出し${formatNumber(bubbles.length)}つ）`, done: !bubblesError(bubbles), step: 'message', actionLabel: 'メッセージへ戻る' },
+    { key: 'schedule', label: 'いつ', value: sendWhenLabel ?? '日時が決まっていません', done: broadcastStepPassed(stepProblems(), 'schedule'), step: 'schedule', actionLabel: '送信設定へ戻る' },
+    { key: 'quota', label: '今月の送れる数', value: quotaNote ?? '送信枠は未確認です', done: quota?.state === 'available', step: 'schedule', actionLabel: '送信枠を確認する' },
     { key: 'test', label: 'テスト送信', value: testResult?.kind === 'success' ? 'テスト送信が届きました' : testResult ? 'テスト送信で届かなかった宛先があります' : 'テスト送信がまだです', done: testResult?.kind === 'success', action: openTestDialog, actionLabel: 'テスト送信する' },
     ...(preflight?.warnings ?? []).filter(warning => warning.level === 'warning').map((warning, index) => ({ key: `warning-${index}`, label: '追加の確認', value: warning.message, done: false })),
     ...(concurrentBroadcasts.length > 0 ? [{ key: 'concurrent', label: '同じ時刻の配信', value: `同じ時刻の前後1時間に別の予約配信があります。対象が重なる場合は間隔を空けてください。${concurrentBroadcasts.map(item => `${formatScheduleTime(item.scheduledAt)} ${item.title}`).join('・')}`, done: false }] : []),
   ]
-  const pendingChecks = preflightChecks.filter(check => !check.done)
+  const pendingChecks = preflightChecks.filter(check => !check.done && check.key !== 'test')
   const unconfirmedCount = preflight ? pendingChecks.length : null
   // アカウント・保存内容・確認結果が変わったとき、前の了承を使わない。
   const confirmationKey = JSON.stringify([selectedAccountId, formFingerprint, preflightChecks.map(({ key, value, done }) => ({ key, value, done })), sendPreview.data, previewSeq])
@@ -1328,7 +1330,7 @@ export default function BroadcastForm({
     <header className={styles.header} data-steps-below={true}>
       <div className={styles.heading}>
         <h2>一斉配信を作る</h2>
-        <p>{currentStepIndex >= 0 ? <><span data-step-count>{`${currentStepIndex + 1}/${stepOrder.length} ${steps[currentStepIndex]?.label ?? ''}`}</span>{' ・ '}</> : null}<span aria-live="polite">{draftStatusLabel || '下書き・未保存'}</span></p>
+        <p>{currentStepIndex >= 0 ? <><span data-step-count>{`${currentStepIndex + 1}/${stepOrder.length} ${steps[currentStepIndex]?.label ?? ''}`}</span>{' ・ '}</> : null}<span aria-live="polite">{draftStatusLabel || (editingDraft ? '保存した下書きの続き' : '下書き・未保存')}</span></p>
       </div>
       {/* ★V8：手順は題と説明のすぐ下・左寄せ・1行（型の共通部品 Steps・Fa8ED / q1xNMz）。v7 はこれまでの帯のまま。 */}
       {<div className={styles.stepsBelow}><Steps connectorSize={currentStep === 'message' ? 'short' : undefined} label="配信作成の進み" unavailableReason="前の手順を完了してください" steps={steps} currentKey={currentStep ?? undefined} summaries={currentStep ? { basic: title.trim(), audience: confirmAudienceLabel, message: `${formatNumber(bubbles.length)}通・${bubbles.map(bubble => String(bubble.content.text ?? typeLabel(bubble.type))).join(' / ')}`, schedule: sendWhenLabel ?? '未設定' } : undefined} /></div>}
@@ -1357,12 +1359,7 @@ export default function BroadcastForm({
         {error === liveValidationProblem ? `保存できません。${error}` : error}
       </Notice>
     ) : null}
-    {editingDraft && currentStep !== 'message' ? (
-      <p className={`${styles.draftNotice} border-hairline bg-canvas-sunken text-ink-secondary mt-3 rounded-card border px-4 py-2 text-xs`}>
-        保存済みの下書き「{editingDraft.title}」を開いています。保存すると、この下書きへ上書きします。
-      </p>
-    ) : null}
-    <CreateColumns>
+    <CreateColumns {...(currentStep === 'basic' || currentStep === 'audience' ? { 'data-single': true } : {})}>
       <StepContent step={currentStep ? currentStepIndex : null} slide={false} className={`${styles.input} ${preflightDialogOpen ? 'broadcast-preflight-page-open' : ''}`}>
         {preflightDialogOpen ? (
           <section className="broadcast-preflight-page space-y-3">
@@ -1389,7 +1386,6 @@ export default function BroadcastForm({
         {correctionDraft ? <Notice tone="info" message="訂正は元の配信の宛先に送ります。送信済みの内容は変わりません。" /> : null}
         {!correctionDraft&&<BroadcastAudienceStep {...{ audienceDisplayCount, audienceNotice, condition, excludeTagId, exclusionNote, onRetryTags, openConditionDialog, preflight, preflightStatus, runPreflight, scenarioId, scenarios, scenariosStatus, selectedAccountId, setCondition, setExcludeTagId, setScenarioId, setTagId, setTargetMode, shows, tagId, tags, tagsStatus, targetMode }} />}
         <div className={shows('message') ? 'contents' : 'hidden'}>{messageVisited && <>
-        <SenderSelect layout="field" accountId={selectedAccountId} value={senderId} onChange={setSenderId} onResolved={setSenderInfo} preservedSender={editingDraft?.senderId&&editingDraft.sender?{id:editingDraft.senderId,...editingDraft.sender}:null} />
         <BroadcastMessageStep correction={!!correctionDraft} assetsStatus={templateCandidatesStatus === 'idle' ? 'loading' : templateCandidatesStatus} {...{ ab, assets, bubbles, composerBusy, fields, moveBubble, selectedAccountId, selectedAccountIdRef, setBubbles, setComposerBusy, setComposerTemplateIndex, setComposerTemplateKind, setInlineComposer, setShowTemplatePicker, setTemplateSaveCreatedId, setTemplateSaveError, setTemplateSaveIndex, setTemplateSaveName, targetMode, title, updateBubble }} />
         {showTemplatePicker && (
           <EntityPickerDialog key={selectedAccountId ?? ''} title="テンプレートを選ぶ" searchPlaceholder="テンプレート名・本文で探す"
@@ -1411,7 +1407,11 @@ export default function BroadcastForm({
             onCancel={() => setShowTemplatePicker(false)}
             onConfirm={(id) => { const asset = assets.find((row) => `asset:${row.id}` === id); if (asset) { placeTemplateBubble(contentTemplateToBubble(asset)); setShowTemplatePicker(false); return }; const template = messageTemplates.find((row) => row.id === id); if (template) void applyTemplate(template) }} />
         )}
-        {!showTemplatePicker && <section className="rounded-card border content-card bg-canvas p-4">
+        {!showTemplatePicker ? <Disclosure size="compact" title="くわしい設定" hint="ボタン・送る名前・送った後の動きなど" detailsRef={(el) => { buttonsRef.current = el; fields.bind('buttons').ref(el) }} onBlur={fields.bind('buttons').onBlur}>
+        <div className={styles.moreFields}>
+        {bubbles.some(bubble => bubble.type === 'text') ? <><SaveErrorField names={["trackLinks","track_links"]}><ToggleField checked={trackLinks} onChange={setTrackLinks}>URLを短縮してクリックを数える</ToggleField></SaveErrorField><MessageButtonsSection buttons={messageButtons} error={messageButtonsError(messageButtons, { hasLiff: Boolean(selectedAccount?.liffId) })} onChange={setMessageButtons} liffId={selectedAccount?.liffId ?? null} accountId={selectedAccountId ?? null} /></> : null}
+        <SenderSelect layout="field" accountId={selectedAccountId} value={senderId} onChange={setSenderId} onResolved={setSenderInfo} preservedSender={editingDraft?.senderId&&editingDraft.sender?{id:editingDraft.senderId,...editingDraft.sender}:null} />
+        <section className="rounded-card border content-card bg-canvas p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div><h4 className="text-sm font-bold text-ink">配信後のアクション</h4>{currentStep !== 'message' && <p className="mt-1 text-xs text-ink-faint">配信後にタグ追加などを実行します。</p>}</div>
             </div>
@@ -1422,25 +1422,25 @@ export default function BroadcastForm({
             addActions={afterActionVersionId ? null : <div className="flex flex-wrap gap-2"><ActionAddButton label="アクションを追加する" choices={afterActionChoices} onAdd={id => setAfterActionVersionId(id)} /></div>}
             renderEditor={(id, update) =>
           <EntityPickerField kind="common_action" label="配信後のアクション" noun="共通アクション" items={publishedActions.map(action => ({ id: action.versionId, name: action.name, folderId: action.folderId, meta: `第${action.version}版` }))} value={id} onChange={update}/>}/>
-        </section>}
-        {!showTemplatePicker && bubbles.some(bubble => bubble.type === 'text') ? <Disclosure size="compact" title="ほかの設定" hint="クリックを数える・ボタン" detailsRef={(el) => { buttonsRef.current = el; fields.bind('buttons').ref(el) }} onBlur={fields.bind('buttons').onBlur}><SaveErrorField names={["trackLinks","track_links"]}><ToggleField checked={trackLinks} onChange={setTrackLinks}>URLを短縮してクリックを数える</ToggleField></SaveErrorField><MessageButtonsSection buttons={messageButtons} error={messageButtonsError(messageButtons, { hasLiff: Boolean(selectedAccount?.liffId) })} onChange={setMessageButtons} liffId={selectedAccount?.liffId ?? null} accountId={selectedAccountId ?? null} /></Disclosure> : null}
+        </section>
+        {!correctionDraft && targetMode !== 'all' && !ab.hasB ? <BroadcastAbTabs ab={ab} aBubbles={bubbles} canEdit /> : null}
+        </div></Disclosure> : null}
         {!currentStep && error && <Notice tone="danger" message={error} />}
         </>}</div>
         <BroadcastScheduleStep onRetryQuota={() => void runPreflight()} {...{ selectedAccountId, limitToQuota, setLimitToQuota, recipientLimitInput, setRecipientLimitInput, ab, approvalConfig, audienceCount, concurrentBroadcasts, goToStep, measureOpens, quota, quotaInsufficient, scheduledAtIso, scheduledDate, scheduledTime, sendMode, sendChoice, setSendChoice, spreadStartMode, setSpreadStartMode, setMeasureOpens, setScheduledDate, setScheduledTime, setSpreadMinutes, shows, spreadMinutes, targetMode }} />
 
     <div id="broadcast-step-confirm" className={shows('confirm') ? styles.section : 'hidden'}>
-      <h3>配信前チェック</h3>
+      <BroadcastStepLead title="この内容で送ります" note={sendMode === 'scheduled' ? '予約した後も、送る時間の前なら直したり取り消したりできます。' : '「送る」を押すと、最後にもう一度だけ確かめます。送った後は取り消せません。'} />
       <div className={styles.checkList}>
-        {preflightChecks.map((row) => <div className={styles.checkRow} key={row.key} data-preflight-check={row.key} data-check-state={row.done ? 'done' : 'pending'}>
+        {preflightChecks.filter((row) => row.key !== 'test').map((row) => <div className={styles.checkRow} key={row.key} data-preflight-check={row.key} data-check-state={row.done ? 'done' : 'pending'}>
           {row.done ? <CheckCircle2 size={20} className="text-success" aria-hidden /> : <AlertTriangle size={20} className="text-warning" aria-hidden />}
-          <div><strong>{row.label}</strong><p>{row.value}</p></div>{row.actionLabel ? <Button variant="secondary" className={styles.textButton} size="compact" onClick={row.action ?? (() => { if (row.step) goToStep(row.step) })}>{row.actionLabel}</Button> : null}
+          <div><small>{row.label}</small><strong>{row.value}</strong></div>{row.step && row.key !== 'quota' ? <Button variant="secondary" className={styles.textButton} size="compact" aria-label={`${row.label}を直す`} onClick={() => { if (row.step) goToStep(row.step) }}>直す</Button> : null}
         </div>)}
       </div>
-      <Notice tone={unconfirmedCount || !canConfirm ? 'warn' : 'info'} action={<Button variant="secondary" className={styles.textButton} size="compact" onClick={() => setPreflightDialogOpen(true)}>配信前チェックを確認</Button>}>
-        {audienceCount === 0 ? 'この条件に当てはまる友だちがいません。条件を変えてください' : audienceCount === null ? '人数を確認してから送れます' : unconfirmedCount ? `${formatNumber(unconfirmedCount)}件の確認が残っています` : '配信する内容を確認してください'}
-      </Notice>
+      {!canConfirm ? <Notice tone="warn">{audienceCount === 0 ? 'この条件に当てはまる友だちがいません。条件を変えてください' : '人数を確認してから送れます'}</Notice> : null}
+      <Notice tone="info" action={<Button size="compact" onClick={() => void openTestDialog()}>自分に送ってみる</Button>}>{testResult?.kind === 'success' ? 'テスト送信が届きました' : testResult ? 'テスト送信で届かなかった宛先があります' : 'お客さまに送る前に、自分のLINEで見え方を確かめられます'}</Notice>
       <details className={styles.details}>
-        <summary>最終確認の内訳</summary>
+        <summary>くわしい内訳</summary>
         <dl className={styles.confirmDetails}>{[
           ['対象', `${confirmAudienceLabel} ${audienceCount === null ? '—' : `${formatNumber(audienceCount)}人`}`],
           ['除外', exclusionNote ?? '—'], ['除くタグ', tags.find((tag) => tag.id === excludeTagId)?.name ?? 'なし'],
@@ -1449,25 +1449,20 @@ export default function BroadcastForm({
           ['配信後', publishedActions.find((action) => action.versionId === afterActionVersionId)?.name ?? '未設定'],
         ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       </details>
-
-      <p className="text-xs text-ink-faint">{sendMode === 'scheduled' ? '予約後も配信開始前までは編集・取消できます。' : '「今すぐ送る」で確認の画面を開き、そこで送ると友だちに届きます。送信は取り消せません。'}</p>
     </div>
     <BroadcastLengthNotice visible={shows('message')} notice={lengthNotice} />
       </StepContent>
       <BroadcastPreviewRail senderName={senderInfo?.name} senderIconUrl={senderInfo?.iconUrl} reviewKey={visualQaAugustCampaign ? 'visual-example' : JSON.stringify([senderId,bubbles, ab.hasB, ab.b, messageButtons, selectedAccountId, scheduledDate, scheduledTime, sendMode, effectiveSpreadMinutes])} {...{ ab, afterActionVersionId, audienceDisplayCount, bubbles, confirmAudienceLabel, currentStep, excludeTagId, messageButtons, openTestDialog, preflight, preflightStatus, previewCloseRef, previewConfirmed, previewOpen, previewToggleRef, publishedActions, saving, scheduledLabel, selectedAccount, sendWhenLabel, setPreviewConfirmed, setPreviewOpen, tags, testBlockReason, tokenNames }} />
     </CreateColumns>
 
-    <StickyBar className={styles.footer} status={currentStep && footerReason ? <span id="broadcast-footer-reason" role="note">{footerReason}</span> : undefined} leadAction={currentStepIndex > 0 ? <Button type="button" disabled={saving || composerBusy} onClick={() => goToStep(stepOrder[previousStepIndex])}><ArrowLeft size={16} aria-hidden />{currentStep === 'schedule' ? 'メッセージ' : progressSteps[previousStepIndex].label}へ戻る</Button> : null} actions={(
+    <StickyBar className={styles.footer} status={currentStep && footerReason ? <span id="broadcast-footer-reason" role="note">{footerReason}</span> : undefined} leadAction={currentStepIndex > 0 ? <Button type="button" disabled={saving || composerBusy} onClick={() => goToStep(stepOrder[previousStepIndex])}><ArrowLeft size={16} aria-hidden />戻る</Button> : null} actions={(
       <>
       {currentStep ? (
         <>
-          <Button variant="secondary" type="button" disabled={saving || composerBusy} onClick={() => saveDraftNow()} busy={saving}>{currentStep === 'message' && <Save size={16} aria-hidden />}{'下書きを保存する'}</Button>
+          <Button variant="secondary" type="button" disabled={saving || composerBusy} onClick={() => saveDraftNow()} busy={saving}>{currentStep === 'message' && <Save size={16} aria-hidden />}{'下書きに保存'}</Button>
           {currentStep !== 'confirm' ? (
             <Button variant="primary" disabled={composerBusy || nextBlockReason !== null} aria-describedby={nextBlockReason ? 'broadcast-footer-reason' : undefined} onClick={() => { if (nextBlockReason === null) goToStep(stepOrder[nextStepIndex]) }}>
-              {currentStep === 'basic' ? (correctionDraft ? 'メッセージ設定へ' : '対象設定へ')
-                : currentStep === 'audience' ? 'メッセージ設定へ'
-                  : currentStep === 'message' ? '送信設定へ'
-                    : '配信前チェックへ'}<ArrowRight size={16} aria-hidden />
+              {`次へ：${progressSteps[nextStepIndex]?.label ?? '確認'}`}<ArrowRight size={16} aria-hidden />
             </Button>
           ) : (
             <Button variant="primary" disabled={saving} title={confirmBlockReason ?? undefined} aria-describedby={confirmBlockReason ? 'broadcast-footer-reason' : undefined} onClick={openConfirm} busy={saving}>

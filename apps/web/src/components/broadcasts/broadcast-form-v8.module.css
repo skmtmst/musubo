@@ -149,3 +149,24 @@
 .root[data-step='message'] .previewActions { margin-top: -6px; }
 /* 動画の枠とプレビュー画像の小さい枠を横に並べる（MediaSlot・Z7vd2）。 */
 .mediaRow { display: grid; grid-template-columns: minmax(0, 1fr) var(--tpl-slot-w-compact); gap: var(--tpl-slot-row-gap); align-items: start; }
+/* 手順ごとの問い。何を決める所かを、いちばん大きく出す。 */
+.lead { display: flex; flex-direction: column; gap: var(--space-4); }
+.root .lead h3 { font-size: 20px; font-weight: 700; line-height: 28px; }
+.lead p { color: var(--color-ink-secondary); font-size: 13px; line-height: 20px; }
+.root .audienceCount { padding: var(--space-16); background: var(--color-accent-soft); }
+.root .audienceCount strong { font-size: 22px; line-height: 28px; }
+.quotaLine { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-4) var(--space-12); }
+.root .quota .quotaLine strong { color: var(--color-ink); font-size: 14px; }
+.moreFields { display: flex; flex-direction: column; gap: var(--space-16); }
+.checkRow small { display: block; color: var(--color-ink-faint); font-size: 12px; }
+.checkRow strong { overflow-wrap: anywhere; }
+.root [data-single='true'] { grid-template-columns: minmax(0, 1fr); }
+.root [data-single='true'] .input { width: 100%; max-width: 760px; margin-inline: auto; }
+@container broadcast-create (max-width: 700px) {
+  .methodCards, .audienceCards, .basicFields { grid-template-columns: minmax(0, 1fr); }
+  .input { padding: var(--space-20) var(--space-16); }
+  .root .footer { flex-wrap: wrap; gap: var(--space-8); }
+  .root .footer > [data-sticky-lead] { flex: 0 0 auto; }
+  .root .footer > [data-sticky-actions] { flex: 1 1 0; }
+  .root .footer:has([role='note']) > :last-child { order: -1; flex: 1 0 100%; text-align: center; }
+}

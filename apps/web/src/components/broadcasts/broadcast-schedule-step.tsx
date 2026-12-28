@@ -6,7 +6,9 @@ import TextLink from '@/components/shared/text-link'
 import Checkbox from '@/components/shared/checkbox'
 import DateField from '@/components/shared/date-field'
 import { TimeField } from '@/components/shared/date-time-field'
+import Disclosure from '@/components/shared/disclosure'
 import HelpTip from '@/components/shared/help-tip'
+import { BroadcastStepLead } from './broadcast-step-lead'
 import Notice from '@/components/shared/notice'
 import RadioCard,{ RadioCardGroup } from '@/components/shared/radio-card'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
@@ -54,11 +56,11 @@ type BroadcastScheduleStepContext = {
 
 export function BroadcastScheduleStep({ limitToQuota, setLimitToQuota, recipientLimitInput, setRecipientLimitInput, selectedAccountId, onRetryQuota, ab, approvalConfig, audienceCount, concurrentBroadcasts, goToStep, measureOpens, quota, quotaInsufficient, scheduledAtIso, scheduledDate, scheduledTime, sendMode, sendChoice, setSendChoice, spreadStartMode, setSpreadStartMode, setMeasureOpens, setScheduledDate, setScheduledTime, setSpreadMinutes, shows, spreadMinutes, targetMode }: BroadcastScheduleStepContext) {
   return (<section id="broadcast-step-schedule" className={shows('schedule') ? styles.section : 'hidden'}>
-          <h3>配信日</h3>
+          <BroadcastStepLead title="いつ送りますか？" note="次の画面で内容を確かめてから送ります。ここではまだ届きません。" />
           <SaveErrorField names={["broadcast-send-mode","sendMode","spreadMinutes"]}><RadioCardGroup legend="配信日" className={styles.methodCards}>
-            <RadioCard name="broadcast-send-mode" value="now" checked={sendChoice === 'now'} onChange={() => setSendChoice('now')} title="今すぐ配信" note="最終確認で送ると、すぐに届きます" />
-            <RadioCard name="broadcast-send-mode" value="scheduled" checked={sendChoice === 'scheduled'} onChange={() => setSendChoice('scheduled')} title="日時を指定して予約" note="決めた日時に送ります" />
-            <RadioCard name="broadcast-send-mode" value="spread" checked={sendChoice === 'spread'} onChange={() => setSendChoice('spread')} title="時間を分散して送る" note="少しずつ送り、集中を避けます" />
+            <RadioCard name="broadcast-send-mode" value="now" checked={sendChoice === 'now'} onChange={() => setSendChoice('now')} title="今すぐ" note="確かめて「送る」を押すと、すぐ届きます" />
+            <RadioCard name="broadcast-send-mode" value="scheduled" checked={sendChoice === 'scheduled'} onChange={() => setSendChoice('scheduled')} title="日時を決める" note="その時間に自動で届きます" />
+            <RadioCard name="broadcast-send-mode" value="spread" checked={sendChoice === 'spread'} onChange={() => setSendChoice('spread')} title="少しずつ送る" note="電話や予約が一度に来るのを防ぎます" />
           </RadioCardGroup></SaveErrorField>
           {sendChoice === 'spread' && <RadioCardGroup legend="分散を始めるタイミング" legendVisible columns={2}>
             <RadioCard name="broadcast-spread-start" value="scheduled" checked={spreadStartMode === 'scheduled'} onChange={() => setSpreadStartMode('scheduled')} title="開始日時を指定する" variant="row" />
@@ -99,10 +101,7 @@ export function BroadcastScheduleStep({ limitToQuota, setLimitToQuota, recipient
                 **送信枠には触れない。** 残り通数を読む口がこの画面には無く、
                 「送信枠も再確認します」と書くと出せない数を約束することになる。
               */}
-              <Notice tone="warn" className="sm:col-span-2">
-                予約した時刻に、そのときの条件でもう一度対象を数え直してから送ります。
-                いま出ている人数から増減することがあります。
-              </Notice>
+              <p className="text-xs text-ink-faint sm:col-span-2">届く人は、その時間にもう一度数えます。人数が少し変わることがあります。</p>
             </div>
           )}
 
@@ -130,12 +129,11 @@ export function BroadcastScheduleStep({ limitToQuota, setLimitToQuota, recipient
       </p>
           </div>}
           <div className={styles.quota}>
-            <div className={styles.quotaHead}><strong>送信枠</strong><HelpTip label="送信枠の説明">LINE公式アカウントの月間送信枠です。テスト送信も枠を使用します</HelpTip><span>今月 残り {quota?.unlimited ? '上限未設定' : `${quota?.remaining == null ? '—' : formatNumber(quota.remaining)}通`}</span></div>
-            <div className={styles.quotaTrack}><div style={{ width: quota?.monthlyLimit ? `${Math.min(100, ((quota.monthlyUsed ?? 0) + quota.planned) / quota.monthlyLimit * 100)}%` : '0%' }} /></div>
-            <p>{quota?.monthlyUsed == null || quota.monthlyLimit == null ? '送信枠は配信前チェックで確認します' : `使った ${formatNumber(quota.monthlyUsed)} + 今回 ${formatNumber(quota.planned)} / 上限 ${formatNumber(quota.monthlyLimit)}通`}</p>
+            <p className={styles.quotaLine}><strong>今月あと {quota?.unlimited ? '上限なし' : `${quota?.remaining == null ? '—' : formatNumber(quota.remaining)}通`}</strong><span>{quota?.monthlyUsed == null || quota.monthlyLimit == null ? 'この配信で使う数は、次の画面で出ます' : `この配信で ${formatNumber(quota.planned)}通 使います`}</span></p>
             {quota?.state === 'unavailable' && <Notice tone="warn">{quota.reason ?? 'LINEから送信枠を確認できませんでした。'}{' '}<TextLink inline href={selectedAccountId ? `/accounts/detail?id=${encodeURIComponent(selectedAccountId)}` : '/accounts'}>LINEの接続設定を見る</TextLink>{' '}<Button variant="text" onClick={onRetryQuota}>もう一度確認する</Button></Notice>}
             {quotaInsufficient && <p className="text-caption text-danger">送信枠が不足しています。配信する人数を減らしてください</p>}
           </div>
+          <Disclosure size="compact" title="くわしい設定" hint="人数の上限・開封の数" defaultOpen={limitToQuota || Boolean(recipientLimitInput.trim())}>
           <SaveErrorField names={["deliveryLimit","messageOptions"]}>
             <section className="mt-4 space-y-3">
               <h4 className="text-sm font-semibold text-ink">送る人数の上限</h4>
@@ -145,7 +143,8 @@ export function BroadcastScheduleStep({ limitToQuota, setLimitToQuota, recipient
             </section>
           </SaveErrorField>
           <SaveErrorField names={["measureOpens","measure_opens"]}><Checkbox checked={measureOpens} onCheckedChange={setMeasureOpens}>開封数の集計を取る</Checkbox></SaveErrorField>
-          {sendMode === 'scheduled' && (
+          </Disclosure>
+          {sendMode === 'scheduled' && concurrentBroadcasts.length > 0 && (
             <section className="mt-4 rounded-control border border-hairline p-4">
               <h4 className="text-sm font-bold text-ink">配信スケジュール</h4>
               <p className="mt-1 text-xs text-ink-faint">前後の配信と重ならないかを確認します。</p>
