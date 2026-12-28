@@ -14,7 +14,7 @@ export function accountEmailFixtures(accountId = 'sample-store') {
     ...connected, status, issue, checkedAt: status === 'connected' ? at : null,
     ...(status === 'disconnected' || status === 'revoked' ? { connectionId: null, address: null, mailbox: null } : {}),
   });
-  const attachment = { id: `sample-file-${accountId}`, filename: 'お問い合わせ.pdf', contentType: 'application/pdf', size: 1024 };
+  const attachment = { id: `sample-file-${accountId}`, filename: 'お問い合わせ.pdf', contentType: 'application/pdf', size: 1024, access: 'view' as const, kept: false };
   const inbox: AccountEmailInboxList = {
     items: [{ id: `email:${threadId}`, threadId, channel: 'email', accountId, connectionId, canReply: false,
       customerName: '見本のお客さま', customerIdentifier: 'customer@example.org', subject: '商品の確認',

@@ -5,7 +5,6 @@ import { isStepUpRequired, useStepUpGate } from '@/components/step-up-prompt'
 import { PERMISSION_LOCK_REASON, permissionLockReason } from '@/components/shared/permission-lock'
 import { readPermissionSessionSnapshot } from '@/lib/session-snapshot'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
-import { describeApiFailure } from '@/components/shared/api-error-message'
 import { ApiError, api } from '@/lib/api'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
 import { withRequestTimeout } from '@/lib/request-timeout'
@@ -22,6 +21,8 @@ import { formatDayJa, sameYmd } from './inbox-model'
 import { InboxHistoryButton } from '@/components/shared/inbox-list'
 import { InboxMessage, InboxMessageActions, InboxMessageDay, InboxThreadLoading } from '@/components/shared/inbox-thread'
 import { InboxComposer, InboxConversationPane, InboxMessages } from '@/components/templates/inbox-page'
+import LinkedText from '@/components/shared/linked-text'
+import StoreEmailFiles from './store-email-files'
 import StoreEmailComposer from './store-email-composer'
 import { editStoreEmailReply, removeStoreEmailReply, resendStoreEmailReply, useStoreEmailDraft } from './use-store-email-draft'
 import { INBOX_READ_REFRESH_EVENT } from '@/lib/events'
@@ -41,7 +42,6 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
   const [error, setError] = useState('')
   const [readError, setReadError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [downloadError, setDownloadError] = useState('')
   const stepUp = useStepUpGate()
   const downloadLock = useRef(false)
   const seq = useRef(0)
@@ -89,7 +89,6 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
     extraHistoryRef.current = false
     markedReadKeyRef.current = null
     setReadError('')
-    setDownloadError('')
     void load()
     return () => { seq.current++ }
   }, [load])
@@ -165,7 +164,6 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
   const download = async (id: string, filename: string) => {
     if (downloadLock.current || !canWrite || readPermissionSessionSnapshot()?.impersonation) return
     downloadLock.current = true
-    setDownloadError('')
     try {
       try { await api.accountEmail.downloadAttachment(accountId, id, filename) }
       catch (error) {
@@ -174,8 +172,7 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
         if (!token || scopeRef.current !== scope || readPermissionSessionSnapshot()?.impersonation) return
         await api.accountEmail.downloadAttachment(accountId, id, filename, { stepUpToken: token })
       }
-    } catch (error) { if (scopeRef.current === scope) setDownloadError(describeApiFailure(error, '添付ファイルの保存')) }
-    finally { downloadLock.current = false }
+    } finally { downloadLock.current = false }
   }
   const cancelStepUp = stepUp.cancel
   useEffect(() => { if (impersonating) cancelStepUp(); return () => cancelStepUp() }, [scope, impersonating, cancelStepUp])
@@ -183,13 +180,12 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
     <ConversationHead name={detail?.thread.customer_name || item.customerName || 'メールの相手'} sub={`店のメール・${detail?.thread.subject || item.subject || ''}`} subTitle={`${detail?.thread.customer_email || item.customerIdentifier || ''}・${detail?.thread.subject || item.subject || ''}`} onBack={onBack} extra={detail ? <StatusBadge tone={SUPPORT_STATUS_TONES[detail.thread.status]}>{SUPPORT_STATUS_LABELS[detail.thread.status]}</StatusBadge> : undefined} />
     {error ? <Notice tone="danger" message={error} action={<Button variant="text" size="inline" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()}>もう一度読み込む</Button>} /> : null}
     {readError ? <Notice tone="warn" message={readError} action={<Button variant="text" size="inline" busyLabel="保存しています…" widthReserve="idle" onClick={() => markRead()}>既読を保存する</Button>} /> : null}
-    {downloadError ? <Notice tone="danger" message={downloadError} /> : null}
     <InboxMessages>
       {detail?.hasMoreOlder && detail.oldestCursor ? <InboxHistoryButton context="thread" busy={busy} onClick={() => void load(detail.oldestCursor)}>前のメールを読み込む</InboxHistoryButton> : null}
       <InboxThreadLoading loading={!detail && !error}>{detail?.messages.map((message, index, messages) => <Fragment key={message.id}>
         {index === 0 || !sameYmd(messages[index - 1].created_at, message.created_at) ? <InboxMessageDay first={index === 0}>{formatDayJa(message.created_at)}</InboxMessageDay> : null}
-        <InboxMessage outgoing={message.direction === 'outgoing'} last={index === messages.length - 1 && !waiting.length} time={formatTime(message.created_at)} senderName={message.direction === 'outgoing' ? message.sent_by_staff_name || '担当者' : undefined} sendStatus={message.direction === 'outgoing' ? message.send_status ?? 'sent' : undefined}>{message.body_text}
-          {message.attachments?.map(file => <Button key={file.id} variant="text" busyLabel="保存しています…" widthReserve="idle" disabled={role === null} lockedReason={attachmentLockedReason} onClick={() => download(file.id, file.filename)}>{file.filename} を保存する</Button>)}
+        <InboxMessage outgoing={message.direction === 'outgoing'} last={index === messages.length - 1 && !waiting.length} time={formatTime(message.created_at)} senderName={message.direction === 'outgoing' ? message.sent_by_staff_name || '担当者' : undefined} sendStatus={message.direction === 'outgoing' ? message.send_status ?? 'sent' : undefined}><LinkedText text={message.body_text} />
+          {message.attachments?.length ? <StoreEmailFiles accountId={accountId} files={message.attachments} disabled={role === null} lockedReason={attachmentLockedReason} onDownload={download} canConnect={canManageRole(role) && !impersonating} /> : null}
         </InboxMessage>
       </Fragment>)}
       {waiting.map((reply, index) => <Fragment key={reply.requestId}>

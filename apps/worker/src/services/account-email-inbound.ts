@@ -112,7 +112,7 @@ export async function receiveAccountEmail(message: ForwardableEmailMessage, env:
   const key = await hashMail(mail.messageId?.trim() || raw);
   const stored = await storeIncomingMail(db, {
     connectionId: connection.id, mailbox: connection.mailbox, mail, key,
-    attachments: mail.attachments.map((file) => ({ filename: file.filename || 'attachment', mimeType: file.mimeType, content: file.content as ArrayBuffer })),
+    attachments: mail.attachments.map((file) => ({ filename: file.filename || 'attachment', mimeType: file.mimeType, size: (file.content as ArrayBuffer).byteLength })),
   });
   if (stored === 'no_sender') message.setReject('送信元を確認できません');
 }
