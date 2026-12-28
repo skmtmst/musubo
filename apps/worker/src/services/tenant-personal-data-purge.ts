@@ -82,3 +82,13 @@ export async function clearTenantPersonalRows(db:D1Database,tenantId:string,now:
   }
   return {cleared,objects,finished:true};
 }
+
+
+/** 完了済み会社もon後は権限を縮小し、参照で残る担当者の個人欄を消す。 */
+export async function clearRemainingStaffPersonalRows(db:D1Database,tenantId:string,still:string,params:unknown[],limit:number):Promise<number> {
+  const result=await db.prepare(`UPDATE staff_members SET ${personalAssignments('staff_members',true)} WHERE rowid IN (
+    SELECT rowid FROM staff_members WHERE tenant_id=? AND NOT ${protectedPersonalStaffCondition('staff_members.id',false)}
+      AND ${personalDirtyCondition('staff_members',true)}${still} LIMIT ?)`)
+    .bind(tenantId,...params,limit).run();
+  return result.meta.changes??0;
+}
