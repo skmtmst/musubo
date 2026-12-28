@@ -40,7 +40,7 @@ export async function acceptStampAward(db:D1Database,ctx:StampIssueContext,input
   return {id:prior.id,program_id:ctx.member.program_id,holder_key:ctx.member.holder_key,operation_key:operationKey,payload_hash:payload,payload_json:payload,source_entry_id:prior.id,status:'completed',total_delta:prior.delta,applied_delta:prior.delta,allocation_plan_json:'{}'} as AwardOperation;
  }
  const blocking=queueAfter?null:await pendingStampOperationId(db,ctx);if(blocking)throw pendingOperationError('前の押印を処理中です。同じ依頼で確認してください',blocking);
- const live=await latestStampCard(db,ctx.card.id);if(!live.active)throw new StampError('カードは停止中です',409);
+ const live=await latestStampCard(db,ctx.card.id,ctx.member.tenant_id);if(!live.active)throw new StampError('カードは停止中です',409);
  if(!receipt&&!legacyTransfer&&!extra&&await replacedByGroupCard(db,live,input.accountId))throw new StampError('この店は共通カードに替わりました。画面を読み直してください',409);
  const cards=await stampAwardDefinitions(db,ctx);
  const at=input.at??new Date().toISOString(),id=crypto.randomUUID(),entry=crypto.randomUUID(),plan:AwardPlan={memberId:ctx.member.id,cards,at,accountId:input.accountId,receipt,legacyTransfer,part:0};
