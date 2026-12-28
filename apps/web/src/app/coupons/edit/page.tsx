@@ -9,12 +9,14 @@ import { createCouponLiveGeneration, type CouponLiveGeneration } from '@/v8/temp
 function CouponEdit({ pendingWrites, liveGeneration }: { pendingWrites: Set<string>; liveGeneration: CouponLiveGeneration }) {
   const params = useSearchParams()
   const id = params.get('id')
+  const initialFolder = id ? null : params.get('folder')
+  const initialFolderName = id ? null : params.get('folderName')
   const routeId = id ?? null
   if (liveGeneration.initialized && liveGeneration.id !== routeId) {
     liveGeneration.id = routeId
     liveGeneration.epoch += 1
   }
-  return <TemplateAssetEditor key={`coupon:${id ?? 'new'}`} id={id} kind="coupon" visual={params.get('visual') === '1'} pendingWrites={pendingWrites} liveGeneration={liveGeneration} />
+  return <TemplateAssetEditor key={`coupon:${id ?? 'new'}`} id={id} kind="coupon" visual={params.get('visual') === '1'} initialFolder={initialFolder} initialFolderName={initialFolderName} pendingWrites={pendingWrites} liveGeneration={liveGeneration} />
 }
 export default function CouponEditPage() {
   const pendingWrites = useRef(new Set<string>())
