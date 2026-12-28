@@ -1,5 +1,5 @@
 import {
-  PERSONAL_DATA_COLUMNS, RETENTION_TABLES, PURGE_KEPT_ROWS,
+  PERSONAL_DATA_COLUMNS, RETENTION_TABLES, PURGE_KEPT_ROWS, protectedPersonalStaffCondition,
   personalAssignments, personalDirtyCondition, personalTenantScope,
   tenantDueForPurgeCondition, tenantDueForPurgeParams, tenantPurgePermissionCondition,
   purgeTablesChildFirst, scopePassesSharingRoot, tenantScopeCondition,
@@ -28,6 +28,8 @@ export function personalSharedLinkCondition(table:string):string {
 const sharedPurgeTables=purgeTablesChildFirst().filter(scopePassesSharingRoot);
 /** 別実行が共有を解いた結果、先に通り過ぎた子が消せるようになったら、完了印を次回へ回す。 */
 export async function hasPendingPersonalSharedRows(db:D1Database,tenantId:string):Promise<boolean> {
+  // ログインを通り過ぎた後に代理店を外れた人も、次回の削除まで完了扱いにしない。
+  if(await db.prepare(`SELECT 1 FROM staff_members WHERE tenant_id=? AND NOT ${protectedPersonalStaffCondition('staff_members.id')}${purgeKeepReferencedCondition('staff_members')} LIMIT 1`).bind(tenantId).first())return true;
   for(const table of sharedPurgeTables){
     const condition=tenantScopeCondition(table)+purgeKeepReferencedCondition(table)+ownerTraceKeepCondition(table);
     if(await db.prepare(`SELECT 1 FROM ${table} WHERE ${condition} LIMIT 1`).bind(tenantId).first())return true;
@@ -40,10 +42,11 @@ export function personalPurgeTables(phase:'before'|'after'|'tenant'):string[] {
     if(table==='billing_invoice_archives'||!personalAssignments(table))return false;
     if(phase==='tenant')return table==='tenants';
     if(table==='tenants')return false;
+    if(phase==='before' && table==='staff_members')return true;
     if(phase==='before')return RETENTION_TABLES[table]?.category!=='purge';
     // 共有画像の台帳は既存の列規則に従い、最後の利用者が終わるまで鍵を残す。
     return RETENTION_TABLES[table]?.category==='purge' && (!PURGE_KEPT_ROWS[table] || table === 'line_accounts');
-  });
+  }).sort((a,b)=>phase==='before'?Number(b==='staff_members')-Number(a==='staff_members'):0);
 }
 
 export async function clearTenantPersonalRows(db:D1Database,tenantId:string,now:string,phase:'before'|'after'|'tenant',prepare:PersonalPurgePrepare,budget=5000, enabled=false):Promise<{cleared:number;objects:number;finished:boolean;table?:string}> {
@@ -52,7 +55,8 @@ export async function clearTenantPersonalRows(db:D1Database,tenantId:string,now:
   for(const table of personalPurgeTables(phase)){
     const scope=personalTenantScope(table,'?');
     if(!scope)continue;
-    const condition=`(${scope}) AND (${personalDirtyCondition(table)}) AND ${still}`;
+    const agencyBefore=phase==='before' && table==='staff_members' ? ` AND ${protectedPersonalStaffCondition('staff_members.id')}` : '';
+    const condition=`(${scope})${agencyBefore} AND (${personalDirtyCondition(table, true)}) AND ${still}`;
     const params=[tenantId,tenantId,...tenantDueForPurgeParams(now)];
     try { for(;;){
       if(cleared>=budget)return {cleared,objects,finished:false};
@@ -65,7 +69,7 @@ export async function clearTenantPersonalRows(db:D1Database,tenantId:string,now:
         db.prepare(`INSERT INTO tenant_purge_guard(tenant_id,table_name) SELECT id,? FROM tenants WHERE id=? AND ${tenantDueForPurgeCondition()} AND ${tenantPurgePermissionCondition('tenants', enabled)}`)
           .bind(table,tenantId,...tenantDueForPurgeParams(now)),
         ...(chunk.before??[]),
-        db.prepare(`UPDATE ${table} SET ${personalAssignments(table)} WHERE rowid IN (${chunk.pickSql})`).bind(...chunk.pickParams),
+        db.prepare(`UPDATE ${table} SET ${personalAssignments(table, true)} WHERE rowid IN (${chunk.pickSql})`).bind(...chunk.pickParams),
         db.prepare('DELETE FROM tenant_purge_guard WHERE tenant_id=? AND table_name=?').bind(tenantId,table),
       ];
       const result=await db.batch(statements);

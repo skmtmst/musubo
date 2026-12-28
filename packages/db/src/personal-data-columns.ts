@@ -21,10 +21,17 @@ export function personalClearColumns(table:string):Array<[string,PersonalColumn]
   return Object.entries(PERSONAL_DATA_COLUMNS[table]??{}).filter(([,c])=>c.action==='clear'||c.action==='invoice');
 }
 
-/** 運営または他社の現役の担当者は、所属元が退会してもログイン情報を残す。 */
-export function protectedPersonalStaffCondition(staffId:string):string {
+/** 保護する代理店は、代理店の利用条件と同じ状態をその文の中で確かめる。 */
+function agencyLoginCondition(staffId:string):string {
+  return `EXISTS (SELECT 1 FROM agencies ag JOIN staff_members ag_staff ON ag_staff.id=ag.staff_id
+    WHERE ag.staff_id=${staffId} AND ag.status='active' AND ag.invite_accepted_at IS NOT NULL
+      AND ag_staff.is_active=1 AND ag_staff.totp_enabled_at IS NOT NULL)`;
+}
+
+/** 運営・他社の現役の担当者・利用可能な代理店担当者は、所属元が退会してもログイン情報を残す。 */
+export function protectedPersonalStaffCondition(staffId:string, includeAgency = true):string {
   return `EXISTS (SELECT 1 FROM staff_members ps WHERE ps.id=${staffId} AND (
-    EXISTS (SELECT 1 FROM platform_admins pa WHERE pa.staff_id=ps.id AND pa.is_active=1)
+    ${includeAgency ? `${agencyLoginCondition('ps.id')} OR ` : ''}EXISTS (SELECT 1 FROM platform_admins pa WHERE pa.staff_id=ps.id AND pa.is_active=1)
     OR EXISTS (SELECT 1 FROM staff_account_scopes sa JOIN line_accounts la ON la.id=sa.line_account_id
       JOIN tenants ot ON ot.id=la.tenant_id WHERE sa.staff_id=ps.id AND ot.id<>ps.tenant_id AND NOT ${tenantPurgeFinishedCondition('ot')})
     OR EXISTS (SELECT 1 FROM line_account_hq_admin_memberships hm JOIN line_accounts la ON la.id=hm.line_account_id
@@ -41,10 +48,10 @@ export function protectedPersonalStaffCondition(staffId:string):string {
 }
 
 /** 本体とログイン用の子だけを保護する。他社の権限のために退会した店の権限を残さない。 */
-export function personalStaffProtection(table:string):string {
+export function personalStaffProtection(table:string, includeAgency = true):string {
   const scope=RETENTION_TABLES[table]?.scope;
-  if(table==='staff_members') return ` AND NOT ${protectedPersonalStaffCondition('staff_members.id')}`;
-  if(scope?.by==='parent' && scope.parent==='staff_members') return ` AND NOT ${protectedPersonalStaffCondition(`${table}.${scope.column}`)}`;
+  if(table==='staff_members') return ` AND NOT ${protectedPersonalStaffCondition('staff_members.id', includeAgency)}`;
+  if(scope?.by==='parent' && scope.parent==='staff_members') return ` AND NOT ${protectedPersonalStaffCondition(`${table}.${scope.column}`, includeAgency && ['auth_known_devices','auth_trusted_logins','staff_two_factor_setup_attempts','staff_passkey_challenges','staff_passkeys'].includes(table))}`;
   return '';
 }
 
@@ -61,11 +68,11 @@ export function personalTenantScope(table:string,target:string):string|null {
     WHERE app.pricing_condition_id=musubo_pricing_conditions.id AND app.tenant_id=${target}
     AND NOT EXISTS (SELECT 1 FROM registration_applications other WHERE other.pricing_condition_id=app.pricing_condition_id AND other.tenant_id IS NOT app.tenant_id))`;
   if(table==='tenants') return `tenants.id=${target}`;
-  if(RETENTION_TABLES[table]?.scope) return `(${tenantScopeConditionFor(table,target)})${personalStaffProtection(table)}`;
+  if(RETENTION_TABLES[table]?.scope) return `(${tenantScopeConditionFor(table,target)})${personalStaffProtection(table, table !== 'staff_members')}`;
   const staff= `SELECT ps.id FROM staff_members ps WHERE ps.tenant_id=${target} AND NOT ${protectedPersonalStaffCondition('ps.id')}`;
   const requests=`SELECT id FROM hq_support_requests WHERE tenant_id=${target}`;
   const staffTables=['admin_sessions','admin_two_factor_challenges','auth_email_tokens','auth_step_up_attempts','auth_step_up_grants','staff_line_link_codes','platform_admin_invites'];
-  if(staffTables.includes(table)) return `${table}.staff_id IN (${staff})`;
+  if(staffTables.includes(table)) return `${table}.staff_id IN (SELECT ps.id FROM staff_members ps WHERE ps.tenant_id=${target} AND NOT ${protectedPersonalStaffCondition('ps.id', !['staff_line_link_codes','platform_admin_invites'].includes(table))})`;
   if(table==='platform_ai_calls'||table==='platform_knowledge_usage') return `${table}.request_id IN (${requests})`;
   if(table==='platform_knowledge_jobs') return `${table}.request_id IN (${requests})`;
   if(table==='platform_knowledge_articles') return `${table}.source_request_id IN (${requests})`;
@@ -76,15 +83,34 @@ export function personalTenantScope(table:string,target:string):string|null {
   return null;
 }
 
-export function personalDirtyCondition(table:string):string {
-  const columns=personalClearColumns(table);
-  return columns.length?`NOT (${columns.map(([name,c])=>personalColumnIsEmpty(`${table}.${name}`,c.empty!)).join(' AND ')})`:'0';
+/** ログインだけを残す代理店担当者にも、会社の権限・LINE・通知の空値を適用する。 */
+function personalValues(table:string, preserveAgencyLogin:boolean):Array<[string,string]> {
+  const agency = preserveAgencyLogin && table === 'staff_members'
+    ? agencyLoginCondition('staff_members.id') : null;
+  const login = new Set(['name','email','password_hash','is_active','totp_secret_enc','totp_pending_secret_enc']);
+  const values:Array<[string,string]> = personalClearColumns(table).map(([name,c])=>{
+    const empty=personalEmptyValue(c.empty!);
+    const value=c.empty==='opaque'||c.empty==='digest'
+      ? `CASE WHEN ${personalColumnIsEmpty(name,c.empty)} THEN ${name} ELSE ${empty} END` : empty;
+    if(agency && login.has(name))return [name,`CASE WHEN ${agency} THEN ${name} ELSE ${value} END`];
+    if(agency && name==='role_bundle')return [name,`CASE WHEN ${agency} THEN 'agency' ELSE ${value} END`];
+    return [name,value];
+  });
+  if(agency) values.push(['assigned_line_account_id','NULL'],['can_access_descendant_accounts','0'],
+    ['role',`CASE WHEN ${agency} THEN 'staff' ELSE role END`],
+    ['access_level',`CASE WHEN ${agency} THEN 'read_only' ELSE access_level END`],
+    ['account_scope',`CASE WHEN ${agency} THEN 'accounts' ELSE account_scope END`]);
+  return values;
 }
-export function personalAssignments(table:string):string {
-  return personalClearColumns(table).map(([name,c])=>{
-    const value = personalEmptyValue(c.empty!);
-    // 生成済みの空値は変えず、再試行でも同じ行を保つ。元の秘密から値を作らない。
-    return `${name}=${c.empty === 'opaque' || c.empty === 'digest'
-      ? `CASE WHEN ${personalColumnIsEmpty(name,c.empty)} THEN ${name} ELSE ${value} END` : value}`;
-  }).join(',');
+
+export function personalDirtyCondition(table:string, preserveAgencyLogin=false):string {
+  const values=personalValues(table,preserveAgencyLogin);
+  return values.length?`NOT (${values.map(([name,value])=>{
+    const entry=PERSONAL_DATA_COLUMNS[table]?.[name];
+    if(entry?.empty && ['opaque','digest'].includes(entry.empty))return personalColumnIsEmpty(`${table}.${name}`,entry.empty);
+    return `${table}.${name} IS (${value})`;
+  }).join(' AND ')})`:'0';
+}
+export function personalAssignments(table:string, preserveAgencyLogin=false):string {
+  return personalValues(table,preserveAgencyLogin).map(([name,value])=>`${name}=${value}`).join(',');
 }

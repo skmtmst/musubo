@@ -24,8 +24,10 @@ it('台帳の全対象表を実際に点検し、見本の無い表も一段飛�
   try {
     // 行が無い場合も全表のSQLを通す。台帳の対象選択関数自体は期待値に使わない。
     for (const phase of ['before','after','tenant'] as const) {
+      const begin=executed.length;
       expect(await clearTenantPersonalRows(s.db,'coverage-absent-tenant','2026-12-26',phase,
         async () => { throw new Error('行が無いDBで更新が始まった'); })).toMatchObject({finished:true});
+      if(phase==='before')expect(executed[begin]).toBe('staff_members');
     }
     const expected = Object.entries(PERSONAL_DATA_COLUMNS).filter(([table,columns]) =>
       table !== 'billing_invoice_archives'
@@ -34,8 +36,11 @@ it('台帳の全対象表を実際に点検し、見本の無い表も一段飛�
       && (RETENTION_TABLES[table]?.category !== 'purge' || !PURGE_KEPT_ROWS[table] || table === 'line_accounts'))
       .map(([table]) => table).sort();
     expect(expected).toContain('booking_audit_logs');
-    expect(executed.sort()).toEqual(expected);
-    expect(new Set(executed).size).toBe(executed.length);
+    // 担当者は前段で代理店の権限を先に狭め、後段で残った行の個人欄を再点検する。
+    expect(executed.filter(table=>table==='staff_members')).toHaveLength(2);
+    expect(executed.sort()).toEqual([...expected,'staff_members'].sort());
+    const once=executed.filter(table=>table!=='staff_members');
+    expect(new Set(once).size).toBe(once.length);
   } finally { spy.mockRestore(); s.raw.close(); }
 });
 
