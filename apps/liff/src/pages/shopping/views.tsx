@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { withHonorific } from '@line-crm/shared';
 import { AddressFields } from '../../components/form-address-fields.js';
 import { CheckboxField } from '../../components/forms/checkbox-field.js';
 import { FieldError } from '../../components/forms/controls.js';
@@ -256,7 +257,7 @@ export function Confirm({ storeName, order, delivery, taxesIncluded = true, save
         <div className="flex items-start justify-between gap-3 p-3.5">
           <div className="min-w-0 text-[13px] leading-6 text-ink">
             <p className="flex items-center gap-2 font-bold">お届け先{saved && <Badge tone="neutral">保存した内容</Badge>}</p>
-            <p>{delivery.lastName} {delivery.firstName} 様</p>
+            <p>{withHonorific(`${delivery.lastName} ${delivery.firstName}`, '様', { space: true })}</p>
             <p>〒{delivery.postalCode} {delivery.prefecture}{delivery.city}{delivery.addressLine1} {delivery.addressLine2}</p>
             <p className="text-liff-sub">{delivery.phone}・{delivery.email}</p>
           </div>

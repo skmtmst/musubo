@@ -206,15 +206,28 @@ describe('PUT /api/account-settings/test-recipients', () => {
       expect((await put({ friendIds: ['friend-3'], staffFriend: { staffId: 'no-such-user', friendId: 'friend-3' } })).status).toBe(400);
       expect((await read()).staffFriends).toEqual({ other: 'friend-2', owner: 'friend-1' });
 
-      // 入っていない人は「自分」に使わない。選んだ組は残し、選び直せる。
+      // ほかの人の LINE は、自分のものにできない。
+      expect((await put({ friendIds: ['friend-1', 'friend-2'], staffFriend: { staffId: 'owner', friendId: 'friend-2' } })).status).toBe(400);
+      d.raw.exec("UPDATE staff_members SET line_user_id = (SELECT line_platform_user_id FROM friends WHERE id = 'friend-3') WHERE id = 'other'");
+      expect((await put({ friendIds: ['friend-1', 'friend-2', 'friend-3'], staffFriend: { staffId: 'owner', friendId: 'friend-3' } })).status).toBe(400);
+
+      // 送信先に入っていない人の組は残らず、ほかの人の LINE として選べる。
       expect((await put({ friendIds: ['friend-2'] })).status).toBe(200);
-      expect(await read()).toMatchObject({ self: null, staffFriends: { owner: 'friend-1' } });
+      expect((await read()).staffFriends).toEqual({ other: 'friend-2' });
+      expect((await read()).self).toBeNull();
       expect((await put({ friendIds: ['friend-2', 'friend-1'], expectedConfirmationRevision: 0 })).status).toBe(409);
-      expect((await put({ friendIds: ['friend-2', 'friend-1'] })).status).toBe(200);
+      expect((await put({ friendIds: ['friend-2', 'friend-1'], staffFriend: { staffId: 'owner', friendId: 'friend-1' } })).status).toBe(200);
       expect((await read()).self).toMatchObject({ id: 'friend-1' });
 
-      d.raw.prepare(`UPDATE friends SET is_following = 0 WHERE id = 'friend-1'`).run();
-      expect((await read()).self).toBeNull();
+      // ブロックした人は黙って消さず、届かない人として返す。新しくは登録できず、外すことはできる。
+      d.raw.prepare(`UPDATE friends SET is_following = 0 WHERE id IN ('friend-1', 'friend-3')`).run();
+      expect(await read()).toMatchObject({ self: null, data: [{ id: 'friend-2' }], unreachable: [{ id: 'friend-1' }] });
+      expect((await put({ friendIds: ['friend-1', 'friend-2', 'friend-3'] })).status).toBe(400);
+      expect((await put({ friendIds: ['friend-1'] })).status).toBe(200);
+
+      // 止めた人の LINE は、残っていると分かる。
+      d.raw.prepare(`UPDATE staff_members SET is_active = 0 WHERE id = 'owner'`).run();
+      expect(await read()).toMatchObject({ leftFriendIds: ['friend-1'] });
     } finally { d.raw.close(); }
   });
 
@@ -280,7 +293,7 @@ describe('PUT /api/account-settings/test-recipients', () => {
     expect(bind).toHaveBeenCalledWith('line-account-1', JSON.stringify(['friend-1', 'friend-other']));
   });
 
-  test('空配列は友だち照合をせず保存できる', async () => {
+  test('空配列は友だち照合をせず保存でき、だれのLINEかの組も空にする', async () => {
     const run = vi.fn(async () => ({ success: true }));
     const bind = vi.fn(() => ({ run }));
     const prepare = vi.fn(() => ({ bind }));
@@ -291,8 +304,8 @@ describe('PUT /api/account-settings/test-recipients', () => {
     }, { DB: { prepare } });
 
     expect(response.status).toBe(200);
-    expect(prepare).toHaveBeenCalledTimes(1);
-    expect(run).toHaveBeenCalledOnce();
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenCalledTimes(2);
   });
 
   test('上限を超える件数はDBを読まず400にする', async () => {

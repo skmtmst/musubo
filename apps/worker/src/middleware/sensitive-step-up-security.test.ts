@@ -5,6 +5,7 @@ import { app } from '../index.js';
 import { type Env } from '../worker-env.js';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import { sensitiveOperationMiddleware, dangerousOperationPurpose } from './sensitive-step-up.js';
+import { deleteOtherAdminSessions, rememberStepUpPlace } from '@line-crm/db';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { sha256Hex } from './auth.js';
 import { issueSession } from '../services/admin-session.js';
@@ -69,14 +70,14 @@ async function concurrentGrantFixture() {
   db.raw.prepare('INSERT INTO admin_sessions(token_hash,staff_id,expires_at) VALUES (?, ?, ?)')
     .run(await sha256Hex('session'), 'actor', expires);
   db.raw.prepare(`INSERT INTO auth_step_up_grants(token_hash,staff_id,purpose,session_token_hash,expires_at,created_at) VALUES (?, ?, ?, ?, ?, datetime('now'))`)
-    .run(await sha256Hex('grant'), 'actor', 'data.export', await sha256Hex('session'), expires);
+    .run(await sha256Hex('grant'), 'actor', 'staff.permissions.change', await sha256Hex('session'), expires);
   const app = new Hono<Env>();
   app.use('*', async (c, next) => {
     c.set('staff', { id: 'actor', name: 'Fixture', role: 'owner', readOnly: false });
     await next();
   });
   app.get('/export', async c => {
-    const checks = await Promise.all(Array.from({ length: 3 }, () => sensitiveStepUpSatisfied(c, 'data.export')));
+    const checks = await Promise.all(Array.from({ length: 3 }, () => sensitiveStepUpSatisfied(c, 'staff.permissions.change')));
     return c.json({ checks, otherPurpose: await sensitiveStepUpSatisfied(c, 'secrets.reveal') }, checks.every(Boolean) ? 200 : 401);
   });
   const request = () => app.request('/export', { headers: { Authorization: 'Bearer lh_session:session', 'X-Step-Up-Token': 'grant' } }, { DB: db.db } as Env['Bindings']);
@@ -129,7 +130,7 @@ it('予約の日時が入っていても、送る人数を数えるだけなら�
   }finally{db.raw.close();}
 });
 
-describe('店の一斉配信は、いつもの端末では聞かず、いつもと違うログインの時に1回だけ聞く', () => {
+describe('よく使う操作は、いつもの端末では聞かず、いつもと違うログインの時に1回だけ聞く', () => {
   const later = () => new Date(Date.now() + 60000).toISOString();
   const longAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   async function status(path: string, session: { staff?: string; unfamiliar?: boolean; confirmedAt?: string } | null, staff: { permissionKeys?: string[] } = {}, method = 'POST') {
@@ -143,7 +144,7 @@ describe('店の一斉配信は、いつもの端末では聞かず、いつも�
     a.on(method, path, (c) => c.text('ok'));
     return (await a.request(path, { method, headers: { Authorization: 'Bearer lh_session:session' } }, { DB: db.db } as Env['Bindings'])).status;
   }
-  it.each(['/api/broadcasts/b/send', '/api/broadcasts/b/send-segment', '/api/broadcasts/b/retry-failed'])('%s', async (path) => {
+  it.each(['/api/broadcasts/b/send', '/api/broadcasts/b/send-segment', '/api/broadcasts/b/retry-failed', '/api/hq/broadcasts/b/send', '/api/hq/broadcasts/b/targets/s/retry', '/api/friends/exports', '/api/mileage/exports'])('%s', async (path) => {
     expect(await status(path, {})).toBe(200);
     expect(await status(path, { unfamiliar: true })).toBe(401);
     expect(await status(path, { unfamiliar: true, confirmedAt: longAgo })).toBe(200);
@@ -153,11 +154,9 @@ describe('店の一斉配信は、いつもの端末では聞かず、いつも�
     expect(await status('/api/broadcasts/b/send', { staff: 'other' })).toBe(401);
     expect(await status('/api/broadcasts/b/send', {}, { permissionKeys: ['store.device'] })).toBe(401);
   });
-  it('統括からの一括配信・友だちの書き出し・スタッフの変更・鍵の表示は、いつもの端末でも聞く', async () => {
-    for (const [method, path] of [['POST', '/api/hq/broadcasts/b/send'], ['GET', '/api/friends/exports/j/download'], ['PATCH', '/api/staff/member'], ['GET', '/api/line-accounts/a/credentials']] as const) {
-      expect(await status(path, {}, {}, method), path).toBe(401);
-      expect(await status(path, { confirmedAt: longAgo }, {}, method), path).toBe(401);
-    }
+  it.each([['POST', '/api/ops/members'], ['POST', '/api/webhooks/incoming/w/rotate-secret'], ['PATCH', '/api/staff/member'], ['GET', '/api/line-accounts/a/credentials']])('スタッフ・鍵の操作（%s %s）は、いつもの端末でも聞く', async (method, path) => {
+    expect(await status(path, {}, {}, method)).toBe(401);
+    expect(await status(path, { confirmedAt: longAgo }, {}, method)).toBe(401);
   });
   it('代理ログイン中は、予約した配信を変える時もこれまでどおり聞く', async () => {
     const db = createTestD1(); opened.push(db);
@@ -193,21 +192,45 @@ describe('店の一斉配信は、いつもの端末では聞かず、いつも�
     a.post('/api/broadcasts/b/send', (c) => c.text('ok'));
     const login = async (ip: string, agent: string, cookie = '') => {
       const res = await a.request('/login', { method: 'POST', headers: { 'CF-Connecting-IP': ip, 'User-Agent': agent, Cookie: cookie } }, env);
-      return { token: (await res.json() as { sessionToken: string }).sessionToken, cookie: /lh_login_device=[^;]+/.exec(res.headers.get('Set-Cookie') ?? '')![0] };
+      return { ip, token: (await res.json() as { sessionToken: string }).sessionToken, cookie: /lh_login_device=[^;]+/.exec(res.headers.get('Set-Cookie') ?? '')![0] };
     };
-    const send = async (token: string) => (await a.request('/api/broadcasts/b/send', { method: 'POST', headers: { Authorization: `Bearer lh_session:${token}` } }, env)).status;
+    const send = async ({ ip, token }: { ip: string; token: string }) => (await a.request('/api/broadcasts/b/send', { method: 'POST', headers: { Authorization: `Bearer lh_session:${token}`, 'CF-Connecting-IP': ip } }, env)).status;
     const shop = await login('203.0.113.10', 'Shop Mac');
-    expect(await send(shop.token)).toBe(200);
+    expect(await send(shop)).toBe(200);
     const first = await login('198.51.100.20', 'Other PC');
-    expect(await send(first.token)).toBe(401);
+    expect(await send(first)).toBe(401);
     const again = await login('198.51.100.20', 'Other PC', first.cookie);
-    expect(await send(again.token)).toBe(401);
+    expect(await send(again)).toBe(401);
     // 端末の名乗りを店の物に変えても、場所が確かめられていなければ聞く。
-    expect(await send((await login('198.51.100.20', 'Shop Mac', first.cookie)).token)).toBe(401);
-    expect(await send(shop.token)).toBe(200);
+    expect(await send((await login('198.51.100.20', 'Shop Mac', first.cookie)))).toBe(401);
+    expect(await send(shop)).toBe(200);
     db.raw.prepare('UPDATE admin_sessions SET step_up_at=? WHERE token_hash=?').run(new Date().toISOString(), await sha256Hex(again.token));
-    expect(await send(again.token)).toBe(200);
-    expect(await send((await login('198.51.100.20', 'Other PC', first.cookie)).token)).toBe(200);
+    expect(await send(again)).toBe(200);
+    expect(await send((await login('198.51.100.20', 'Other PC', first.cookie)))).toBe(200);
+  });
+  it('送る時の場所がログインした時と違えば、10分以内でも1回聞き、確かめた場所では次から聞かない', async () => {
+    const db = createTestD1(); opened.push(db);
+    db.raw.exec("INSERT INTO staff_members(id,name,role,api_key) VALUES ('actor','Fixture','owner','unused-a')");
+    const token = await sha256Hex('session');
+    db.raw.prepare("INSERT INTO admin_sessions(token_hash,staff_id,expires_at,ip_prefix,step_up_at) VALUES (?,'actor',?,'203.0.*.*',?)").run(token, later(), new Date().toISOString());
+    const a = new Hono<Env>();
+    a.use('*', async (c, next) => { c.set('staff', { id: 'actor', name: 'Fixture', role: 'owner', readOnly: false } as never); await next(); });
+    a.use('*', sensitiveOperationMiddleware);
+    a.post('/api/broadcasts/b/send', (c) => c.text('ok'));
+    const send = async (ip: string) => (await a.request('/api/broadcasts/b/send', { method: 'POST', headers: { Authorization: 'Bearer lh_session:session', 'CF-Connecting-IP': ip } }, { DB: db.db } as Env['Bindings'])).status;
+    expect(await send('203.0.113.10')).toBe(200);
+    expect(await send('198.51.100.20')).toBe(401);
+    await rememberStepUpPlace(db.db, 'actor', '198.51.', new Date().toISOString());
+    expect(await send('198.51.7.9')).toBe(200);
+    expect(await send('203.0.113.10')).toBe(200);
+    expect(await send('2400:4051:1:2::3')).toBe(401);
+    await rememberStepUpPlace(db.db, 'actor', '2400:4051:', new Date(Date.now() - 91 * 86400000).toISOString());
+    expect(await send('2400:4051:1:2::3')).toBe(401);
+    await rememberStepUpPlace(db.db, 'actor', '2400:4051:', new Date().toISOString());
+    expect(await send('2400:4051:9:2::3')).toBe(200);
+    // ほかの端末のログインをまとめて切った時は、覚えた場所も消す。
+    await deleteOtherAdminSessions(db.db, 'actor', token);
+    expect(await send('198.51.100.20')).toBe(401);
   });
   it('APIキーで入ったセッションでは、1回目から聞く', async () => {
     const db = createTestD1(); opened.push(db);

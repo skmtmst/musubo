@@ -13,7 +13,7 @@ import {
 import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
-import { TEST_STAFF_FRIENDS_KEY, testSelfFriend, testStaffFriends } from '../services/operator-friend.js';
+import { TEST_STAFF_FRIENDS_KEY, testFriendTakenByOther, testRecipientIds, testSelfFriend, testStaffFriends } from '../services/operator-friend.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { getVersionedAccountSetting, saveVersionedAccountSetting } from '@line-crm/db';
 import {accountCustomerLook, CUSTOMER_LOOK_KEY} from '../services/customer-look.js';
@@ -100,26 +100,35 @@ accountSettings.get('/api/account-settings/test-recipients', async (c) => {
   const role = c.get('staff')?.role;
   const staffFriends = role === 'owner' || role === 'admin' ? await testStaffFriends(c.env.DB, accountId) : undefined;
 
+  // 止めた・削除した人の LINE が残っていたら、画面で気づいて外せるようにする。
+  const activeStaff = staffFriends && Object.keys(staffFriends).length ? await c.env.DB.prepare(`SELECT id FROM staff_members WHERE is_active = 1 AND id IN (${sqlIdSet(Object.keys(staffFriends)).sql})`)
+    .bind(...sqlIdSet(Object.keys(staffFriends)).binds).all<{ id: string }>() : null;
+  const leftFriendIds = Object.entries(staffFriends ?? {}).filter(([id]) => !activeStaff?.results.some((staff) => staff.id === id)).map(([, friendId]) => friendId);
+
   if (friendIds.length === 0) {
     return c.json({ success: true, data: [], self, staffFriends, operatorId: staffId ?? null, confirmationRevision: row?.confirmation_revision ?? 0 });
   }
   const placeholders = sqlIdSet(friendIds).sql;
   const friends = await c.env.DB.prepare(
-    `SELECT id, display_name, picture_url FROM friends WHERE line_account_id = ? AND is_following = 1 AND id IN (${placeholders})`
-  ).bind(accountId, ...sqlIdSet(friendIds).binds).all<{ id: string; display_name: string; picture_url: string | null }>();
+    `SELECT id, display_name, picture_url, is_following FROM friends WHERE line_account_id = ? AND id IN (${placeholders})`
+  ).bind(accountId, ...sqlIdSet(friendIds).binds).all<{ id: string; display_name: string; picture_url: string | null; is_following: number }>();
+  const inOrder = friends.results.sort((a, b) => friendIds.indexOf(a.id) - friendIds.indexOf(b.id));
 
   return c.json({
     success: true,
     confirmationRevision: row?.confirmation_revision ?? 0,
     self,
     staffFriends,
+    leftFriendIds,
     operatorId: staffId ?? null,
     // 保存した順のまま返す。読んで書き戻しても、先頭の人が入れ替わらないようにする。
-    data: friends.results.sort((a, b) => friendIds.indexOf(a.id) - friendIds.indexOf(b.id)).map(f => ({
+    data: inOrder.filter((f) => f.is_following).map(f => ({
       id: f.id,
       displayName: f.display_name,
       pictureUrl: f.picture_url,
     })),
+    // 登録したあとでブロックした人。黙って消さず、届かないことを画面で伝えて外せるようにする。
+    unreachable: inOrder.filter((f) => !f.is_following).map((f) => ({ id: f.id, displayName: f.display_name })),
   });
 });
 
@@ -208,10 +217,15 @@ accountSettings.put('/api/account-settings/test-recipients', requireRole('owner'
   if (uniqueFriendIds.length > 0) {
     const placeholders = sqlIdSet(uniqueFriendIds).sql;
     const matchingFriends = await c.env.DB.prepare(
-      `SELECT id FROM friends WHERE line_account_id = ? AND id IN (${placeholders})`
-    ).bind(body.accountId, ...(uniqueFriendIds.length ? sqlIdSet(uniqueFriendIds).binds : [])).all<{ id: string }>();
+      `SELECT id, is_following FROM friends WHERE line_account_id = ? AND id IN (${placeholders})`
+    ).bind(body.accountId, ...(uniqueFriendIds.length ? sqlIdSet(uniqueFriendIds).binds : [])).all<{ id: string; is_following: number }>();
     if (matchingFriends.results.length !== uniqueFriendIds.length) {
       return inputError(c, { success: false, error: 'One or more friendIds are invalid for this account' }, 400, ["accountId","friendIds"]);
+    }
+    // 前から入っている人は、外す操作のじゃまをしないようにそのまま通す。
+    const registered = new Set(await testRecipientIds(c.env.DB, body.accountId));
+    if (matchingFriends.results.some((friend) => !friend.is_following && !registered.has(friend.id))) {
+      return inputError(c, { success: false, error: 'この友だちはLINEをブロックしているため、テストが届きません。ほかの友だちを選んでください' }, 400, ["friendIds"]);
     }
   }
 
@@ -225,6 +239,9 @@ accountSettings.put('/api/account-settings/test-recipients', requireRole('owner'
     const owner = await c.env.DB.prepare(`SELECT 1 FROM staff_members WHERE id = ? AND is_active = 1 AND COALESCE(tenant_id, ?) = ?`)
       .bind(staffFriend.staffId, DEFAULT_TENANT_ID, c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID).first();
     if (!owner) return inputError(c, { success: false, error: 'ユーザーが見つかりません。一覧を読み直してください' }, 400, ["staffFriend"]);
+    if (await testFriendTakenByOther(c.env.DB, body.accountId, uniqueFriendIds, staffFriend, c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID)) {
+      return inputError(c, { success: false, error: 'このLINEは、ほかの人のものとして登録されています。本人のLINEを選んでください' }, 400, ["staffFriend"]);
+    }
   }
 
   const id = crypto.randomUUID();
@@ -240,14 +257,14 @@ accountSettings.put('/api/account-settings/test-recipients', requireRole('owner'
     return c.json({ success: false, error: 'ほかの人がテスト送信先を変えました。読み直してから、もう一度お試しください', code: 'VERSION_CONFLICT' }, 409);
   }
 
-  // だれの LINE かの組は、1人分だけを書き換える。ほかの人の組は消さない。
-  if (staffFriend) {
-    await c.env.DB.prepare(
-      `INSERT INTO account_settings (id, line_account_id, key, value, created_at, updated_at)
-       VALUES (?, ?, ?, json_object(?, ?), ?, ?)
-       ON CONFLICT (line_account_id, key) DO UPDATE SET value = json_patch(account_settings.value, excluded.value), updated_at = excluded.updated_at`
-    ).bind(crypto.randomUUID(), body.accountId, TEST_STAFF_FRIENDS_KEY, staffFriend.staffId, staffFriend.friendId, now, now).run();
-  }
+  // だれの LINE かの組は、テスト送信先に入っている人の分だけを残す。
+  const pairs = uniqueFriendIds.length === 0 ? {} : Object.fromEntries(Object.entries(await testStaffFriends(c.env.DB, body.accountId)).filter(([, friendId]) => uniqueFriendIds.includes(friendId)));
+  if (staffFriend) pairs[staffFriend.staffId] = staffFriend.friendId;
+  await c.env.DB.prepare(
+    `INSERT INTO account_settings (id, line_account_id, key, value, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (line_account_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  ).bind(crypto.randomUUID(), body.accountId, TEST_STAFF_FRIENDS_KEY, JSON.stringify(pairs), now, now).run();
 
   return c.json({ success: true });
 });

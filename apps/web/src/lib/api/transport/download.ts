@@ -6,11 +6,16 @@ import { adminSessionHeaders } from '../../admin-session'
 import type { ApiAccountEventDetail } from '../types/transport'
 import { SESSION_LOST_EVENT } from '../../session-events'
 import { csvFileName } from '../../csv-file-name'
+import { withStepUpWindow } from './step-up-window'
 
-export async function fetchApiBlob(
-  path: string,
-  init?: { method?: string; accountId?: string | null; body?: string; cache?: RequestCache; signal?: AbortSignal },
-): Promise<Blob> {
+/** 断られた時は、共通の本人確認の窓を出してやり直す。 */
+export function fetchApiBlob(path: string, init?: BlobInit): Promise<Blob> {
+  return withStepUpWindow('data.export', '書き出し・保存', (token) => loadBlob(path, init, token))
+}
+
+type BlobInit = { method?: string; accountId?: string | null; body?: string; cache?: RequestCache; signal?: AbortSignal }
+
+async function loadBlob(path: string, init?: BlobInit, stepUpToken?: string): Promise<Blob> {
   const context = apiAccountContext(path, init)
   const method = (init?.method ?? 'GET').toUpperCase()
   const token = MUTATING_METHODS.has(method) ? getCsrfToken() : ''
@@ -19,7 +24,7 @@ export async function fetchApiBlob(
     credentials: 'include',
     cache: init?.cache,
     signal: init?.signal,
-    headers: { ...adminSessionHeaders(), ...(token ? { 'X-CSRF-Token': token } : {}), ...(init?.body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { ...adminSessionHeaders(), ...(token ? { 'X-CSRF-Token': token } : {}), ...(stepUpToken ? { 'X-Step-Up-Token': stepUpToken } : {}), ...(init?.body ? { 'Content-Type': 'application/json' } : {}) },
     body: init?.body,
   })
   if (!res.ok) {
@@ -51,15 +56,19 @@ export async function fetchApiBlob(
  * R495: 上限で切れたCSVを見分けるため、応答の頭の件数も返す。
  * 既存の呼び出しは戻り値を使わないので、そのまま動く。
  */
-export async function downloadApiFile(path: string, fallbackFilename: string, options?: { stepUpToken?: string }): Promise<{
-  totalCount: number | null
-  returnedCount: number | null
-  truncated: boolean
-}> {
+type DownloadResult = { totalCount: number | null; returnedCount: number | null; truncated: boolean }
+
+/** 自分で本人確認の窓を出す画面は `ownStepUp` を渡す。ほかは、断られた時に共通の窓を出す。 */
+export function downloadApiFile(path: string, fallbackFilename: string, options?: { stepUpToken?: string; ownStepUp?: boolean }): Promise<DownloadResult> {
+  if (options?.stepUpToken || options?.ownStepUp) return saveFile(path, fallbackFilename, options.stepUpToken)
+  return withStepUpWindow('data.export', '書き出し・保存', (token) => saveFile(path, fallbackFilename, token))
+}
+
+async function saveFile(path: string, fallbackFilename: string, stepUpToken?: string): Promise<DownloadResult> {
   const context = apiAccountContext(path)
   const res = await fetchWithNetworkMessage(`${API_URL}${path}`, {
     credentials: 'include',
-    headers: { ...adminSessionHeaders(), ...(options?.stepUpToken ? { 'X-Step-Up-Token': options.stepUpToken } : {}) },
+    headers: { ...adminSessionHeaders(), ...(stepUpToken ? { 'X-Step-Up-Token': stepUpToken } : {}) },
   })
   if (!res.ok) {
     const raw = await res.text()

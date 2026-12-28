@@ -92,3 +92,13 @@ it('ユーザーと結び付いていない登録も、窓から来た時に外�
   await act(async () => { fireEvent.click(remove) })
   expect(net.update).toHaveBeenCalledWith('acc', ['friend-me'], undefined, 4)
 })
+
+it('ブロックした人と、止めた人の登録は、いつでも見えて外せる', async () => {
+  net.recipients.mockResolvedValue({ success: true, confirmationRevision: 4, data: people('friend-me', 'friend-left'), unreachable: [{ id: 'friend-blocked', displayName: '届かない' }], leftFriendIds: ['friend-left'], staffFriends: { gone: 'friend-left' } })
+  render(<Screen />)
+  expect(await screen.findByText(/ブロックしているため、テストが届かない人/)).toBeTruthy()
+  await act(async () => { fireEvent.click(screen.getByText('friend-leftさんを外す')) })
+  expect(net.update).toHaveBeenLastCalledWith('acc', ['friend-me', 'friend-blocked'], undefined, 4)
+  await act(async () => { fireEvent.click(screen.getByText('届かないさんを外す')) })
+  expect(net.update).toHaveBeenLastCalledWith('acc', ['friend-me', 'friend-left'], undefined, 4)
+})

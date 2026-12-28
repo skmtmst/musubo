@@ -41,6 +41,16 @@ export async function testRecipientIds(db: D1Database, lineAccountId: string): P
   return row ? JSON.parse(row.value) as string[] : [];
 }
 
+/** この友だちが、ほかの人の LINE として登録されているか（選んだ組と、スタッフの LINE 連携の両方を見る）。 */
+export async function testFriendTakenByOther(db: D1Database, lineAccountId: string, registered: string[], pair: { staffId: string; friendId: string }, tenantId: string): Promise<boolean> {
+  const pairs = await testStaffFriends(db, lineAccountId);
+  if (registered.includes(pair.friendId) && Object.entries(pairs).some(([staffId, friendId]) => staffId !== pair.staffId && friendId === pair.friendId)) return true;
+  const friend = await getFriendById(db, pair.friendId);
+  if (!friend?.line_user_id) return false;
+  return await db.prepare(`SELECT 1 AS found FROM staff_members WHERE line_user_id = ? AND id <> ? AND is_active = 1 AND COALESCE(tenant_id, ?) = ? LIMIT 1`)
+    .bind(friend.line_user_id, pair.staffId, tenantId, tenantId).first() !== null;
+}
+
 /** 試し送りの「自分」。LINE 連携で確かめられる人を先に、無ければユーザー管理で選んだ友だちにする。 */
 export async function testSelfFriend(db: D1Database, staffId: string, lineAccountId: string): Promise<OperatorFriend | null> {
   const linked = await operatorFriendInAccount(db, staffId, lineAccountId);

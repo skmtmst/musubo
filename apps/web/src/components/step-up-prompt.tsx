@@ -8,6 +8,9 @@ import { readSessionSnapshot } from '@/lib/session-snapshot'
 import StepUpDialog from '@/components/shared/step-up-dialog'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 
+/** いつもの端末・場所では聞かない操作。サーバーの `EVERYDAY_PURPOSES` と同じにする。 */
+const ONCE_ONLY: ReadonlySet<StepUpPurpose> = new Set<StepUpPurpose>(['broadcast.send', 'broadcast.approval', 'data.export', 'ai.settings'])
+
 export type StepUpRequest = {
   purpose: StepUpPurpose
   /** 運用者の言葉で操作名。例: 'LINEアカウントを停止する' */
@@ -129,7 +132,7 @@ export default function StepUpPrompt({
       showActionInTitle={showActionInTitle}
       fullWidthPassword={fullWidthPassword}
       presentation={request.purpose === 'auth.mfa.policy' ? 'mfa-off' : undefined}
-      onceOnly={request.purpose === 'broadcast.send' && method !== 'none'}
+      onceOnly={ONCE_ONLY.has(request.purpose) && method !== 'none'}
       method={method}
       busy={busy}
       error={method === 'none' ? undefined : error}

@@ -165,7 +165,7 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
     if (downloadLock.current || !canWrite || readPermissionSessionSnapshot()?.impersonation) return
     downloadLock.current = true
     try {
-      try { await api.accountEmail.downloadAttachment(accountId, id, filename) }
+      try { await api.accountEmail.downloadAttachment(accountId, id, filename, { ownStepUp: true }) }
       catch (error) {
         if (!isStepUpRequired(error) || scopeRef.current !== scope) throw error
         const token = await stepUp.gate('data.export', 'メールの添付を保存する')

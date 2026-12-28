@@ -3,7 +3,7 @@ import { testRecipientIds, testSelfFriend } from '../services/operator-friend.js
 import { commonVarTestError } from '../services/common-var-test-error.js';
 import { effectiveBroadcastSender, withBroadcastSender, mayUseBroadcastSender } from '../services/broadcast-sender.js';
 import { recipientBroadcastContext } from '../services/recipient-broadcast-context.js';
-import { jstCalendar as japanCalendar } from '@line-crm/shared';
+import { jstCalendar as japanCalendar, withHonorific } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { parseJsonArray } from './broadcast-json.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -305,6 +305,13 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
   const friendIds = [...new Set(chosen)];
   if (friendIds.length > 5) {
     return inputError(c, { success: false, error: 'テスト送信の送信先は5件までにしてください' }, 400, []);
+  }
+  // 届かない人が入ったまま送ると、送れた人数だけが成功と出る。1通も送る前に、だれに届かないかを伝える。
+  const targets = await c.env.DB.prepare(`SELECT display_name, is_following FROM friends WHERE line_account_id = ? AND id IN (${sqlIdSet(friendIds).sql})`)
+    .bind(accountId, ...sqlIdSet(friendIds).binds).all<{ display_name: string | null; is_following: number }>();
+  const blocked = targets.results.filter((friend) => !friend.is_following).map((friend) => withHonorific(friend.display_name || '名前未登録'));
+  if (blocked.length > 0 || targets.results.length !== friendIds.length) {
+    return inputError(c, { success: false, error: blocked.length ? `${blocked.join('、')}には、LINEをブロックしているため届きません。外してから送ってください` : '友だちに見つからない人が入っています。画面を読み直してください' }, 400, ['recipientIds']);
   }
 
   // D027: 10秒制限の確認と記録を1文の原子書き込みにまとめる。

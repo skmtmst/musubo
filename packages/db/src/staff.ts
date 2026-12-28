@@ -658,6 +658,21 @@ export async function adminSessionHasUnconfirmedOrigin(
   return row !== null;
 }
 
+/** 本人確認をした場所の記録。値は確認した時刻で、90日たつと効かない。場所は `maskIpPrefix` の `*` を除いた形。 */
+const stepUpPlaceKey = (staffId: string, place: string) => `auth.step_up.place:${staffId}:${place}`;
+const deleteStepUpPlaces = (db: D1Database, staffId: string) => db.prepare('DELETE FROM platform_settings WHERE substr(key, 1, length(?1)) = ?1').bind(stepUpPlaceKey(staffId, ''));
+
+export async function rememberStepUpPlace(db: D1Database, staffId: string, place: string, confirmedAt: string): Promise<void> {
+  await db.prepare(`INSERT INTO platform_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`).bind(stepUpPlaceKey(staffId, place), confirmedAt, staffId, confirmedAt).run();
+}
+
+/** この人が、90日以内にこの場所で本人確認をしたか。 */
+export async function stepUpPlaceRemembered(db: D1Database, staffId: string, place: string): Promise<boolean> {
+  return await db.prepare(`SELECT 1 AS found FROM platform_settings WHERE key = ? AND datetime(value) > datetime('now', '-90 days')`)
+    .bind(stepUpPlaceKey(staffId, place)).first() !== null;
+}
+
 /** 本人のセッション一覧用。token_hash は漏れても認証に使えない指紋として返す。 */
 export interface AdminSessionSummary {
   token_hash: string;
@@ -715,6 +730,7 @@ export async function deleteOtherAdminSessions(
     .bind(staffId, keepTokenHash, staffId, keepTokenHash),
     db.prepare('DELETE FROM admin_sessions WHERE staff_id = ? AND token_hash <> ?').bind(staffId, keepTokenHash),
     db.prepare('DELETE FROM auth_trusted_logins WHERE staff_id = ? AND NOT (marker_hash = ? AND ip_prefix = ?)').bind(staffId, keepTrust?.markerHash ?? '', keepTrust?.ipPrefix ?? ''),
+    deleteStepUpPlaces(db, staffId),
   ]);
   return result[1]?.meta.changes ?? 0;
 }
@@ -769,6 +785,7 @@ export async function revokeStaffAuthentication(db: D1Database, staffId: string)
     db.prepare('DELETE FROM admin_sessions WHERE staff_id = ?').bind(staffId),
     db.prepare('DELETE FROM admin_two_factor_challenges WHERE staff_id = ?').bind(staffId),
     db.prepare('DELETE FROM auth_trusted_logins WHERE staff_id = ?').bind(staffId),
+    deleteStepUpPlaces(db, staffId),
   ]);
 }
 

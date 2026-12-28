@@ -506,7 +506,7 @@ export {
   deleteExpiredTwoFactorChallenges, deleteOtherAdminSessions, deleteStaffMember, deleteStaffMemberWithScopes, deleteTwoFactorChallenge, getAdminSessionByTokenHash,
   getStaffAccountScopeIds, getStaffAccountScopeMap, getStaffByAdminSession, getStaffByApiKey, getStaffByEmailChangeTokenHash, getStaffById,
   getStaffByInviteTokenHash, getStaffByLineUserId, getStaffByLineUserIdIncludingInactive, getStaffMembers, getStaffNameMap, getStaffPermissionReceipt,
-  getTwoFactorChallenge, incrementTwoFactorChallengeAttempts, listAdminSessionsByStaff, markAdminSessionStepUp, regenerateStaffApiKey, replaceStaffAccountScopes,
+  getTwoFactorChallenge, incrementTwoFactorChallengeAttempts, listAdminSessionsByStaff, markAdminSessionStepUp, rememberStepUpPlace, stepUpPlaceRemembered, regenerateStaffApiKey, replaceStaffAccountScopes,
   revokeStaffAuthentication, saveStaffPermissionReceipt, updateStaffMember,
 } from './staff';
 export type {

@@ -24,6 +24,7 @@ import { isMobileShellPath } from '@/lib/mobile-shell'
 import { isAiEntryPath } from '@/lib/login-return'
 import ImpersonationNotice from './ops/impersonation-notice'
 import UnfamiliarLoginNotice from './unfamiliar-login-notice'
+import StepUpHost from './step-up-host'
 import SuspendedSidebar from './layout/suspended-sidebar'
 import CommandPalette from './shared/command-palette'
 import HoverPrefetch from './shared/hover-prefetch'
@@ -245,6 +246,7 @@ export function Workspace({ children }: { children: React.ReactNode }) {
       <main aria-label="管理画面の内容" id="main-content" tabIndex={-1} className={`${styles.main} ${onboarding ? styles.onboardingMain : ''}`}>
         {/* V-2: いつもと違う端末・場所からのログイン。そのログイン中だけ、白いカードで出す。 */}
         <UnfamiliarLoginNotice className={styles.securityNotice} />
+        <StepUpHost />
         {/* 新しいバージョンが配備されたら読み込み直しを案内する。取れない（手元など）ときは出さない。 */}
         <NewVersionNotice className={styles.securityNotice} />
         {/* V6 共通メニュー J33xq と同じ256pxサイドバーを基準にする。 */}

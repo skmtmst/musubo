@@ -1012,7 +1012,7 @@ export default function BroadcastForm({
   // 予約中の配信は、保存すると下書きに戻る。何も変えていない時は保存せず、予約のまま試し送りする。
   const persistForTest: typeof persistDraft = async (...args) => editingDraft?.status === 'scheduled' && !draftDirty ? editingDraft : persistDraft(...args)
   const testPeople = useTestPeople(renderedTestScope?.accountId ?? null, testDialogOpen && testScopeCurrent())
-  const handleTestSend = () => testScopeCurrent() ? testBroadcast({ testPeople, onPersisted: () => { cleanFingerprintRef.current = formFingerprint }, isCurrent: testScopeCurrent, onDraftSaved, persistDraft: persistForTest, rejectValidation, saveErrors, setError, setTestHistory, setTestResult, setTestSending, setTestRetryBlocked, validate }) : Promise.resolve()
+  const handleTestSend = () => testScopeCurrent() ? testBroadcast({ testPeople, onPersisted: () => { cleanFingerprintRef.current = formFingerprint }, isCurrent: testScopeCurrent, onDraftSaved, persistDraft: persistForTest, scheduledAtIso, rejectValidation, saveErrors, setError, setTestHistory, setTestResult, setTestSending, setTestRetryBlocked, validate }) : Promise.resolve()
 
   /**
    * テスト送信の前に、実際に登録されている送信先を読み合わせる。
@@ -1336,7 +1336,7 @@ export default function BroadcastForm({
     <header className={styles.header} data-steps-below={true}>
       <div className={styles.heading}>
         <h2>一斉配信を作る</h2>
-        <p>{currentStepIndex >= 0 ? <><span data-step-count>{`${currentStepIndex + 1}/${stepOrder.length} ${steps[currentStepIndex]?.label ?? ''}`}</span>{' ・ '}</> : null}<span aria-live="polite">{draftStatusLabel || (editingDraft?.status === 'scheduled' ? '予約した配信を直しています' : editingDraft ? '保存した下書きの続き' : '下書き・未保存')}</span></p>
+        <p className={styles.headingNote}>{currentStepIndex >= 0 ? <><span data-step-count>{`${currentStepIndex + 1}/${stepOrder.length} ${steps[currentStepIndex]?.label ?? ''}`}</span>{' ・ '}</> : null}<span aria-live="polite">{draftStatusLabel || (editingDraft?.status === 'scheduled' ? '予約した配信を直しています' : editingDraft ? '保存した下書きの続き' : '下書き・未保存')}</span></p>
       </div>
       {/* ★V8：手順は題と説明のすぐ下・左寄せ・1行（型の共通部品 Steps・Fa8ED / q1xNMz）。v7 はこれまでの帯のまま。 */}
       {<div className={styles.stepsBelow}><Steps connectorSize={currentStep === 'message' ? 'short' : undefined} label="配信作成の進み" unavailableReason="前の手順を完了してください" steps={steps} currentKey={currentStep ?? undefined} /></div>}

@@ -428,6 +428,8 @@ describe('確認の段の「自分に送ってみる」', () => {
     await flush()
     await confirmTestSend()
     expect(updateApi).toHaveBeenCalledTimes(1)
+    // 決めてあった日時は、下書きにも残す。
+    expect(new Date(updateApi.mock.calls[0][1].scheduledAt).toISOString()).toBe('2099-10-05T01:00:00.000Z')
     expect(container.textContent).toContain('予約は外れています')
   })
 })

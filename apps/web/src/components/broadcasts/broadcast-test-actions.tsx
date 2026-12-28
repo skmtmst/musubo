@@ -20,6 +20,8 @@ type TestBroadcastContext = {
   isCurrent: () => boolean
   onDraftSaved: ((broadcast: ApiBroadcast) => void) | undefined
   persistDraft: (scheduledAt: string | null, saveAsDraft?: boolean, confirmedCount?: number, autosaveStep?: BroadcastStepKey | null) => Promise<ApiBroadcast | null>
+  /** 予約の日時を決めてあれば、下書きにも残す。 */
+  scheduledAtIso: () => string | null
   rejectValidation: (validationError: string) => void
   saveErrors: ReturnType<typeof useSaveFormErrors>
   setError: Dispatch<SetStateAction<string>>
@@ -30,7 +32,7 @@ type TestBroadcastContext = {
   validate: () => string
 }
 
-export async function testBroadcast({ testPeople, onPersisted, isCurrent, onDraftSaved, persistDraft, rejectValidation, saveErrors, setError, setTestHistory, setTestResult, setTestSending, setTestRetryBlocked, validate }: TestBroadcastContext) {
+export async function testBroadcast({ testPeople, onPersisted, isCurrent, onDraftSaved, persistDraft, scheduledAtIso, rejectValidation, saveErrors, setError, setTestHistory, setTestResult, setTestSending, setTestRetryBlocked, validate }: TestBroadcastContext) {
     const validationError = validate()
     if (validationError) {
       rejectValidation(validationError)
@@ -44,7 +46,7 @@ export async function testBroadcast({ testPeople, onPersisted, isCurrent, onDraf
     let attempted = false
     let acknowledged = false
     try {
-      const draft = await persistDraft(null, true)
+      const draft = await persistDraft(scheduledAtIso(), true)
       if (!draft || !isCurrent()) return
       // BROADCAST-16: テスト送信でも下書きが増えるので、一覧と
       // フォルダ件数を読み直してもらう。

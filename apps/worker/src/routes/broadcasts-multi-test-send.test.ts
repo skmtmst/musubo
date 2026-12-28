@@ -136,6 +136,11 @@ describe('複数吹き出しのテスト送信', () => {
     expect(sentTo()).toEqual(['friend-2', 'friend-self']);
     line.pushMessage.mockClear();
     expect((await send('c', ['customer'])).status).toBe(400);
+    // ブロックした人が1人でも入っていれば、だれにも送らず、名前を伝える。
+    raw.exec("UPDATE friends SET is_following = 0, display_name = '見本' WHERE id = 'friend-1'");
+    const blocked = await send('c', ['friend-1', 'friend-2']);
+    expect(blocked.status).toBe(400);
+    expect(JSON.stringify(await blocked.json())).toContain('見本さんには、LINEをブロックしているため届きません');
     expect((await send('d', [])).status).toBe(400);
     expect((await app.request('/api/broadcasts/d/test-send', { method: 'POST' })).status).toBe(400);
     expect(line.pushMessage).not.toHaveBeenCalled();

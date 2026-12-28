@@ -83,7 +83,7 @@ export const settingsMethods = {
     getSetupPrecheck: (accountId: string) => fetchApi<{ success: boolean; data: { version: number; answers: import('@line-crm/shared').SetupPrecheckAnswers | null }; error?: string }>(`/api/account-settings/setup-precheck?accountId=${encodeURIComponent(accountId)}`),
     saveSetupPrecheck: (accountId: string, answers: import('@line-crm/shared').SetupPrecheckAnswers, expectedVersion: number) => fetchApi<{ success: boolean; data?: { version: number; answers: import('@line-crm/shared').SetupPrecheckAnswers }; error?: string }>('/api/account-settings/setup-precheck', { method: 'PUT', body: JSON.stringify({ accountId, answers, expectedVersion }) }),
     getTestRecipients: (accountId: string) =>
-      fetchApi<{ success: boolean; confirmationRevision: number; operatorId?: string | null; staffFriends?: Record<string, string>; self?: { id: string; displayName: string | null; pictureUrl: string | null } | null; data: Array<{ id: string; displayName: string; pictureUrl: string | null }> }>(`/api/account-settings/test-recipients?accountId=${accountId}`),
+      fetchApi<{ success: boolean; confirmationRevision: number; operatorId?: string | null; staffFriends?: Record<string, string>; self?: { id: string; displayName: string | null; pictureUrl: string | null } | null; data: Array<{ id: string; displayName: string; pictureUrl: string | null }>; unreachable?: Array<{ id: string; displayName: string }>; leftFriendIds?: string[] }>(`/api/account-settings/test-recipients?accountId=${accountId}`),
     getTestRecipientLoginUsers: (accountId: string) =>
       fetchApi<{
         success: boolean

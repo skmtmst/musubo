@@ -23,7 +23,7 @@ import {
   expiredCookie,
   sha256Hex,
 } from '../middleware/auth.js';
-import { clientIp, issueSession, maskIpPrefix, randomToken, recordSuccessfulLoginAudit, twoFactorLoginUrl, twoFactorSetupUrl } from '../services/admin-session.js';
+import { clientIp, issueSession, maskIpPrefix, placeOf, randomToken, recordSuccessfulLoginAudit, twoFactorLoginUrl, twoFactorSetupUrl } from '../services/admin-session.js';
 import { resolveAdminAuthConfig, resolveCorsOrigin } from '../middleware/admin-auth-config.js';
 import { recordAuditEvent, recordLoginAudit } from '@line-crm/db';
 import {
@@ -41,6 +41,7 @@ import {
   deleteTwoFactorChallenge,
   listAdminSessionsByStaff,
   markAdminSessionStepUp,
+  rememberStepUpPlace,
   getAdminSessionByTokenHash,
   getStaffById,
   getStaffByApiKey,
@@ -715,7 +716,11 @@ adminAuth.post('/api/auth/step-up', inputJsonBoundary({"code":["string"],"passwo
    * 何度も聞かれない。APIキー経路（セッション行が無い）は何もしない。
    */
   if (sessionTokenHash) {
-    await markAdminSessionStepUp(c.env.DB, sessionTokenHash, new Date().toISOString());
+    const confirmedAt = new Date().toISOString();
+    await markAdminSessionStepUp(c.env.DB, sessionTokenHash, confirmedAt);
+    // よく使う操作は、この場所ではもう聞かない。
+    const place = placeOf(maskIpPrefix(clientIp(c)));
+    if (place) await rememberStepUpPlace(c.env.DB, staff.id, place, confirmedAt);
   }
   if (totpStep === undefined) await clearStepUpAttempts(c.env.DB, staff.id);
   return c.json({ success: true, data: { token, purpose, expiresAt } }, 201);
