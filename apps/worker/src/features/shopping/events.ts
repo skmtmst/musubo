@@ -65,7 +65,7 @@ export async function acceptShopifyEvent(db: D1Database, input: { topic: string;
     await db.batch([
       db.prepare('INSERT OR IGNORE INTO shopping_orders(connection_id,order_id,customer_ref,order_number,attempt,awaiting_payment,created_at) VALUES(?,?,?,?,?,?,?)')
         .bind(row.id, order, mark.ref, String(payload.name ?? '').slice(0, 50), mark.attempt, ['paid', 'authorized'].includes(String(payload.financial_status)) ? 0 : 1, iso(now)),
-      // 空にするのは、その支払いで出したカートだけ。後から入れ直した物は残す。
+      // 空にするのは、その支払いで出したカートだけ。後で入れた物は残す。
       db.prepare("UPDATE shopping_customers SET cart_json='[]',cart_version=cart_version+1,attempt=NULL,updated_at=? WHERE ref=? AND attempt=?").bind(iso(now), mark.ref, mark.attempt),
       queue(db, row.id, order, 'confirmed', '', now),
       ...(payload.financial_status === 'paid' ? [queue(db, row.id, order, 'fee', '', now)] : []),
@@ -75,7 +75,7 @@ export async function acceptShopifyEvent(db: D1Database, input: { topic: string;
     // 注文の合図より先に届くことがある。まだ注文を残していない時は、Shopify に送り直してもらう。
     const known = await db.prepare('SELECT awaiting_payment FROM shopping_orders WHERE connection_id=? AND order_id=?').bind(row.id, order).first<{ awaiting_payment: number }>();
     if (!known) {
-      // 断り続けると、Shopify はお店の合図の登録ごと消す。お客さまの情報を消した後や、注文から時間がたった物は受け取って終える。
+      // 断り続けると、Shopify はお店の合図の登録ごと消す。お客さまの情報がもう無い時と、注文から1時間を過ぎた時は、受け取って終える。
       const customer = await db.prepare('SELECT 1 FROM shopping_customers WHERE ref=? AND connection_id=?').bind(mark.ref, row.id).first();
       if (customer && now - Date.parse(String(payload.created_at)) < ORDER_LAG_MS) throw new ShoppingError('order_not_ready', 409);
       return;
