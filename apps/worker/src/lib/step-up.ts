@@ -1,7 +1,8 @@
 import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
-import { consumeStepUpGrant, getAdminSessionByTokenHash } from '@line-crm/db';
+import { adminSessionHasUnconfirmedOrigin, consumeStepUpGrant, getAdminSessionByTokenHash, type AdminSessionSecurity } from '@line-crm/db';
 import { adminSessionTokenHashFromRequest, sha256Hex } from '../middleware/auth/credentials/auth.js';
+import { isStoreDeviceStaff } from '../middleware/store-device-guard.js';
 
 /**
  * 大事な操作の直前再確認（V：-26 §16・-30 §14・-33 §16）。
@@ -16,6 +17,11 @@ import { adminSessionTokenHashFromRequest, sha256Hex } from '../middleware/auth/
  *    （従来の確認ダイアログ→本操作のやり直し経路）。
  * 3. いつもと違う端末・場所（unfamiliar_at が立つ）のセッションは10分の再利用を
  *    効かせず、操作ごとに新しい grant を求める。
+ *
+ * 店の一斉配信の送信・予約（broadcast.send）だけは、よく使うので聞く回数を減らす。
+ * いつもの端末・場所のセッションには聞かず、いつもと違う端末・場所では1回だけ聞く。
+ * 誤送信は、送る前の人数と内容の確認の窓で防ぐ。店の共用端末、代理ログイン、API キー、統括からの一括配信、
+ * 配信の承認は、これまでどおり上の3段で確かめる。
  */
 export const STEP_UP_WINDOW_MS = 10 * 60 * 1000;
 
@@ -98,11 +104,29 @@ async function checkSensitiveStepUp(
   }
   // いつもと違うセッションは窓を使わせず、操作ごとに1回限りの grant を求める。
   // 窓を効かせるのは本人のセッションに限る（他人のセッション行で通さない）。
+  if (session?.staff_id === staff.id && await trustedStoreBroadcast(c, purpose, session)) {
+    // 付いてきた確認票は、ほかの口で使えないようにここで使い切る。
+    await consumeStepUpToken(c, purpose);
+    return true;
+  }
   if (session?.staff_id === staff.id && !session.unfamiliar_at && session.step_up_at
     && Date.parse(session.step_up_at) > Date.now() - STEP_UP_WINDOW_MS) {
     return true;
   }
   return consumeStepUpToken(c, purpose);
+}
+
+/** 店の一斉配信を、もう一度の確認なしで通してよいセッションか。読めない時は確認する側へ倒す。 */
+async function trustedStoreBroadcast(c: Context<Env>, purpose: StepUpPurpose, session: AdminSessionSecurity): Promise<boolean> {
+  if (purpose !== 'broadcast.send' || c.req.path.startsWith('/api/hq/')) return false;
+  if (c.get('impersonation') || isStoreDeviceStaff(c.get('staff'))) return false;
+  if (session.step_up_at) return true;
+  if (session.unfamiliar_at) return false;
+  try {
+    return !await adminSessionHasUnconfirmedOrigin(c.env.DB, session);
+  } catch {
+    return false;
+  }
 }
 
 /** 再確認が要るときの統一応答。 */

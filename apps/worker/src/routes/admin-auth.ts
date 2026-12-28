@@ -768,7 +768,11 @@ adminAuth.post('/api/auth/login', inputJsonBoundary(), async (c) => {
     if (!row) return c.json({ success: false, error: 'Unauthorized' }, 401);
     const challenge = await loginMfaChallenge(c, row, remember);
     if (challenge) return c.json({ success: true, data: challenge });
-    csrfToken = (await issueSession(c, staff.id, config.sameSite, remember)).csrfToken;
+    const session = await issueSession(c, staff.id, config.sameSite, remember);
+    // 鍵だけで入ったセッションは、本人のパスワードも6桁も確かめていない。大事な操作の前に必ず聞く。
+    await c.env.DB.prepare('UPDATE admin_sessions SET unfamiliar_at = COALESCE(unfamiliar_at, ?) WHERE token_hash = ?')
+      .bind(new Date().toISOString(), await sha256Hex(session.sessionToken)).run();
+    csrfToken = session.csrfToken;
   }
   await recordLoginAudit(c.env.DB, {
     adminUserId: staff.id,

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Send } from 'lucide-react'
+import { withHonorific } from '@line-crm/shared'
 import type { ActionMenuItem } from '@/components/shared/action-menu'
 import Button from '@/components/shared/button'
 import Dialog from '@/components/shared/dialog'
@@ -68,7 +69,7 @@ export function useTestRecipient({ accountId, enabled, me, guide }: { accountId:
       if (!result.success) throw new Error('not saved')
       await load()
       setPicking(null)
-      notifyToast(on ? `${person.name}さんをテスト送信先にしました。` : `${person.name}さんをテスト送信先から外しました。`, { tone: 'success' })
+      notifyToast(on ? `${withHonorific(person.name)}をテスト送信先にしました。` : `${withHonorific(person.name)}をテスト送信先から外しました。`, { tone: 'success' })
     } catch (cause) {
       const fieldFailure = saveErrors.capture(cause)
       const message = japaneseDetailOf(cause) || 'テスト送信先を変えられませんでした。通信を確認して、もう一度お試しください。'
@@ -88,12 +89,12 @@ export function useTestRecipient({ accountId, enabled, me, guide }: { accountId:
     onSelect: () => { close(); if (isOn(person.id)) void save(person, false); else open(person) },
   }]
   const empty = ready !== null && ready.registered.length === 0
-  const unknownNotice = guide && unknown.length ? <Notice tone="info">ユーザーと結び付いていない登録があります。<span className="mt-2 flex flex-wrap gap-2">{unknown.map((person) => <Button key={person.id} size="compact" disabled={busy} onClick={() => void save({ id: '', name: person.displayName }, false, person.id)}>{`${person.displayName}さんを外す`}</Button>)}</span></Notice> : null
+  const unknownNotice = guide && unknown.length ? <Notice tone="info">ユーザーと結び付いていない登録があります。<span className="mt-2 flex flex-wrap gap-2">{unknown.map((person) => <Button key={person.id} size="compact" disabled={busy} onClick={() => void save({ id: '', name: person.displayName }, false, person.id)}>{`${withHonorific(person.displayName)}を外す`}</Button>)}</span></Notice> : null
   const mine = !enabled || !ready || !me || !(guide || empty) ? null : isOn(me.id)
     ? <Notice tone="success">自分をテスト送信先に登録しています。配信のテストを、自分のLINEで受け取れます。</Notice>
     : <Notice tone="info" action={<Button size="compact" disabled={busy} onClick={() => open(me)}>自分を登録する</Button>}>{empty ? 'テスト送信先がまだ登録されていません。' : ''}自分を登録すると、配信のテストを自分のLINEで受け取れます。ほかの人は、名前の右の「…」から登録できます。</Notice>
   const notice = mine || unknownNotice ? <>{mine}{unknownNotice}</> : null
-  const dialog = <SaveErrorScope errors={saveErrors}><Dialog open={picking !== null} title={picking ? `${picking.name}さんのLINEを選ぶ` : ''} description="このLINEアカウントの友だちから、本人のLINEを選んでください。選んだ人に、配信のテストが届きます。" titleIcon={<Send size={20} />}
+  const dialog = <SaveErrorScope errors={saveErrors}><Dialog open={picking !== null} title={picking ? `${withHonorific(picking.name)}のLINEを選ぶ` : ''} description="このLINEアカウントの友だちから、本人のLINEを選んでください。選んだ人に、配信のテストが届きます。" titleIcon={<Send size={20} />}
     confirmLabel="テスト送信先にする" busy={busy} error={error || undefined} confirmDisabled={!friendId} confirmDisabledReason="友だちを選んでください"
     onConfirm={() => { if (picking && friendId) return save(picking, true, friendId) }} onCancel={() => { if (!busy) setPicking(null) }}>
     <div className="w-full space-y-3"><SaveErrorField names={['staffFriend', 'friendIds']}><FriendPickerField accountId={accountId} label="本人のLINE" value={friendId} names={Object.fromEntries((ready?.registered ?? []).map((item) => [item.id, item.displayName]))} onChange={setFriendId} disabled={busy} /></SaveErrorField>
