@@ -86,9 +86,9 @@ it('代理ログイン中は添付の取得と既読の更新を行わない', a
   rememberSessionSnapshot({ impersonation: { id: 'proxy', mode: 'write' } as never, unfamiliarAt: null, stepUpMethod: 'none' })
   vi.spyOn(api.accountEmail, 'thread').mockResolvedValue({ success: true, data: fixture.thread })
   const read = vi.spyOn(api.accountEmail, 'markRead')
-  const download = vi.spyOn(api.accountEmail, 'downloadAttachment')
+  const download = vi.spyOn(api.accountEmail, 'viewAttachment')
   render(<StoreEmailThread item={fixture.inbox.items[0]} onRead={() => {}} onBack={() => {}} />)
-  fireEvent.click(await screen.findByRole('button', { name: /お問い合わせ.pdf を保存する/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /お問い合わせ.pdf を見る/ }))
   expect(download).not.toHaveBeenCalled(); expect(read).not.toHaveBeenCalled()
 })
 it('開いたまま新着が届いたら追加済み履歴を保って本文を取り直し、表示後に既読を更新する', async () => {

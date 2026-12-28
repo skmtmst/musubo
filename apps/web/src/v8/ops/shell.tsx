@@ -6,7 +6,7 @@ import Link from '@/components/shared/list-navigation'
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import {
   Building2,
-  MessagesSquare,
+  MessagesSquare, Percent, Handshake,
   LayoutDashboard,
   Megaphone,
   Menu,
@@ -45,6 +45,8 @@ export const OPS_MENU: Array<{ href: string; label: string; icon: typeof LayoutD
   { href: '/ops/dashboard', label: 'ダッシュボード', icon: LayoutDashboard },
   { href: '/ops/applications', label: '申込アカウント', icon: Building2 },
   { href: '/ops/tenants', label: '契約先アカウント', icon: Building2 },
+  { href: '/ops/agencies', label: '代理店', icon: Handshake },
+  { href: '/ops/rates', label: '手数料・報酬の設定', icon: Percent },
   { href: '/ops/support', label: 'お問い合わせ', icon: MessagesSquare },
   { href: '/ops/announcements', label: 'お知らせ', icon: Megaphone },
   { href: '/ops/audit', label: '監査ログ', icon: ScrollText },
@@ -79,6 +81,8 @@ type OpsShellProps = {
   /** 代理ログイン中の帯など、板の上に出すもの。 */
   banner?: ReactNode
   children: ReactNode
+  /** 運営ではない人の画面で、メニューと呼び名を差し替える。 */
+  area?: { name: string; console: string; menu: typeof OPS_MENU; home: string; login: string }
 }
 
 /** 中の画面が usePageTitle で渡した名前（記事の題名など）を上の帯のパンくずの最後に出す。 */
@@ -93,6 +97,7 @@ function OpsShellFrame({
   pathname,
   banner,
   children,
+  area,
 }: OpsShellProps) {
   const pageChrome = usePageChrome()
   const [collapsed, setCollapsed] = useState(false)
@@ -110,22 +115,25 @@ function OpsShellFrame({
   useEffect(() => { setDrawer(false) }, [pathname])
 
   const cleanPath = normalizeOpsPath(pathname)
-  const isActive = (href: string) => pathMatches(cleanPath, href)
-  const title = opsTitleForPath(pathname)
+  const areaName = area?.name ?? '運営'
+  const entries = area?.menu ?? OPS_MENU
+  const loginPath = area?.login ?? '/ops/login'
+  const isActive = (href: string) => href === area?.home ? cleanPath === href : pathMatches(cleanPath, href)
+  const title = area ? entries.find((item) => isActive(item.href))?.label ?? '' : opsTitleForPath(pathname)
   const subTitle = pageChrome.title?.trim() ?? ''
   const topBarTitle = title
-    ? `運営 › ${title}${subTitle && subTitle !== title ? ` › ${subTitle}` : ''}`
-    : subTitle ? `運営 › ${subTitle}` : '運営'
+    ? `${areaName} › ${title}${subTitle && subTitle !== title ? ` › ${subTitle}` : ''}`
+    : subTitle ? `${areaName} › ${subTitle}` : areaName
 
   const menu = (
     <>
       <OpsBrand compact={collapsed && !drawer} />
-      <nav className={nav.nav} aria-label="運営メニュー">
+      <nav className={nav.nav} aria-label={`${areaName}メニュー`}>
         <div className={nav.section}>
           <p className={nav.sectionToggle}>
-            <span className="min-w-0 flex-1 truncate text-left">運営</span>
+            <span className="min-w-0 flex-1 truncate text-left">{areaName}</span>
           </p>
-          {OPS_MENU.map((item) => {
+          {entries.map((item) => {
             const Icon = item.icon
             const active = isActive(item.href)
             return (
@@ -144,15 +152,15 @@ function OpsShellFrame({
           })}
         </div>
       </nav>
-      <p className={styles.auditMark} title="契約先のデータを扱います。操作はすべて記録されます">
+      {area ? null : <p className={styles.auditMark} title="契約先のデータを扱います。操作はすべて記録されます">
         <ShieldCheck aria-hidden="true" />
         {collapsed && !drawer ? <span className="sr-only">操作は記録されます</span> : <span>操作は記録されます</span>}
-      </p>
+      </p>}
       <div className={nav.collapseHide}><SidebarVersion /></div>
-      <SidebarUserMenu name={me?.name || '—'} role="運営" collapsed={collapsed && !drawer} pathname={pathname} items={[
-        { id: 'members', label: 'メンバー管理', href: '/ops/members' },
-        { id: 'two-factor', label: me?.totpEnabled ? '二段階認証（設定済み）' : '二段階認証の設定', href: '/ops/two-factor' },
-        { id: 'logout', label: 'ログアウト', tone: 'danger', dividerBefore: true, onSelect: () => void logoutAndGoToLogin('/ops/login') },
+      <SidebarUserMenu name={me?.name || '—'} role={areaName} collapsed={collapsed && !drawer} pathname={pathname} items={[
+        ...(area ? [] : [{ id: 'members', label: 'メンバー管理', href: '/ops/members' }]),
+        ...(area ? [] : [{ id: 'two-factor', label: me?.totpEnabled ? '二段階認証（設定済み）' : '二段階認証の設定', href: '/ops/two-factor' }]),
+        { id: 'logout', label: 'ログアウト', tone: 'danger', dividerBefore: true, onSelect: () => void logoutAndGoToLogin(loginPath) },
       ]} />
     </>
   )
@@ -169,7 +177,7 @@ function OpsShellFrame({
       {drawer ? (
         <>
           <button type="button" aria-label="メニューを閉じる" onClick={() => setDrawer(false)} className={styles.scrim} />
-          <aside ref={drawerRef} aria-label="運営メニュー（開いた形）" className={styles.drawer}>
+          <aside ref={drawerRef} aria-label={`${areaName}メニュー（開いた形）`} className={styles.drawer}>
             <button type="button" aria-label="メニューを閉じる" onClick={() => setDrawer(false)} className={styles.drawerClose}>
               <X aria-hidden="true" />
             </button>
@@ -187,13 +195,13 @@ function OpsShellFrame({
             <TopBar
               title={topBarTitle}
               manualHref={null}
-              accounts={[{ id: 'ops', label: '運営コンソール', mark: 'm' }]}
+              accounts={[{ id: 'ops', label: area?.console ?? '運営コンソール', mark: 'm' }]}
               selectedAccountId="ops"
               onAccountChange={() => undefined}
-              roleLabel="運営"
-              accountScopeLabel="運営"
+              roleLabel={areaName}
+              accountScopeLabel={areaName}
               userName={me?.name ?? ''}
-              onLogout={() => logoutAndGoToLogin('/ops/login')}
+              onLogout={() => logoutAndGoToLogin(loginPath)}
               showIdentity={false}
               v8Chrome
               chromeVariant="shell"

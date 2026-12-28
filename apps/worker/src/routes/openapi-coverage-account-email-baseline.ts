@@ -12,4 +12,5 @@ export const ACCOUNT_EMAIL_BASELINE = [
   'POST /api/account-email/{accountId}/threads/{id}/read',
   'POST /api/account-email/{accountId}/read-all',
   'GET /api/account-email/{accountId}/attachments/{id}',
+  'GET /api/account-email/{accountId}/attachments/{id}/view',
 ];

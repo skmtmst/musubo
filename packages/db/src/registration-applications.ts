@@ -21,26 +21,33 @@ export interface RegistrationApplication {
   device_marker: string | null;
   pricing_condition_id: string | null;
   pricing_snapshot_json: string | null;
+  /** 代理店の登録リンクから来た申し込みだけに付く。 */
+  agency_id: string | null;
   created_at: string;
   updated_at: string;
 }
 
+/** 画面に出す時の形。代理店の名前を添える。 */
+export type RegistrationApplicationView = RegistrationApplication & { agency_name: string | null };
+
+const SELECT_VIEW = `SELECT ra.*, a.name AS agency_name FROM registration_applications ra LEFT JOIN agencies a ON a.id = ra.agency_id`;
+
 export async function createRegistrationApplication(db: D1Database, input: {
   companyName: string; contactName: string; email: string; phone: string;
-  referralSource: string; ipHash: string; deviceMarker: string | null;
+  referralSource: string; agencyId?: string | null; ipHash: string; deviceMarker: string | null;
 }): Promise<boolean> {
   const now = jstNow();
   const result = await db.prepare(`INSERT OR IGNORE INTO registration_applications
-    (id, company_name, contact_name, email, phone, referral_source, ip_hash, device_marker, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    (id, company_name, contact_name, email, phone, referral_source, agency_id, ip_hash, device_marker, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(crypto.randomUUID(), input.companyName, input.contactName, input.email,
-      input.phone, input.referralSource, input.ipHash, input.deviceMarker, now, now).run();
+      input.phone, input.referralSource, input.agencyId ?? null, input.ipHash, input.deviceMarker, now, now).run();
   return (result.meta?.changes ?? 0) > 0;
 }
 
-export async function getRegistrationApplication(db: D1Database, id: string): Promise<RegistrationApplication | null> {
-  return db.prepare('SELECT * FROM registration_applications WHERE id = ?')
-    .bind(id).first<RegistrationApplication>();
+export async function getRegistrationApplication(db: D1Database, id: string): Promise<RegistrationApplicationView | null> {
+  return db.prepare(`${SELECT_VIEW} WHERE ra.id = ?`)
+    .bind(id).first<RegistrationApplicationView>();
 }
 
 export async function getRegistrationApplicationByEmail(db: D1Database, email: string): Promise<RegistrationApplication | null> {
@@ -48,9 +55,9 @@ export async function getRegistrationApplicationByEmail(db: D1Database, email: s
     ORDER BY created_at DESC LIMIT 1`).bind(email).first<RegistrationApplication>();
 }
 
-export async function listRegistrationApplications(db: D1Database): Promise<RegistrationApplication[]> {
-  const result = await db.prepare(`SELECT * FROM registration_applications ORDER BY created_at DESC LIMIT 500`)
-    .all<RegistrationApplication>();
+export async function listRegistrationApplications(db: D1Database): Promise<RegistrationApplicationView[]> {
+  const result = await db.prepare(`${SELECT_VIEW} ORDER BY ra.created_at DESC LIMIT 500`)
+    .all<RegistrationApplicationView>();
   return result.results ?? [];
 }
 

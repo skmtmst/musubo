@@ -18,6 +18,9 @@ export const visitStampsApi={
  entries:(query:import('@line-crm/shared').VisitStampEntryQuery)=>milestoneGet<import('@line-crm/shared').VisitStampEntryPage>(`/entries?${new URLSearchParams(Object.entries(query).filter(([,v])=>v!==undefined).map(([k,v])=>[k,String(v)]))}`),
  paperPhoto:(accountId:string,id:string)=>fetchApiBlob(path(`/paper-photos/${encodeURIComponent(id)}?${new URLSearchParams({accountId})}`)),
  cards:()=>fetchApi<Response<VisitStampCard[]>&{milestoneEnabled?:boolean}>(path('/cards'),{headers:VISIT_STAMP_CONTRACT}),
+ /** この店が使う共通カード。使っていなければ null。 */
+ groupCard:(accountId:string)=>fetchApi<Response<import('@line-crm/shared').VisitStampStoreGroupCard|null>>(path(`/group-card?${new URLSearchParams({accountId})}`)),
+ saveStoreRules:(accountId:string,rules:import('@line-crm/shared').VisitStampStoreRules,expectedVersion:number)=>send<import('@line-crm/shared').VisitStampGroupStore>('/group-card','PUT',{accountId,rules,expectedVersion}),
  /** 同じ requestId のカードが既にあれば、作らずに今の内容と alreadyCreated（sameInput＝送った入力と同じか）を返す。next があれば次の種類も一緒に作る。 */
  create:(body:VisitStampCardInput&{next?:VisitStampCardInput})=>fetchApi<Response<VisitStampCard>&{alreadyCreated?:boolean;sameInput?:boolean}>(path('/cards'),{method:'POST',body:JSON.stringify(body),headers:VISIT_STAMP_CONTRACT}),
  /** 次の種類のカードを作り、元カードの次のカードにする（元カードの版が合う時だけ両方を書く）。 */
