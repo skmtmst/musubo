@@ -100,7 +100,7 @@ export function useTestRecipient({ accountId, enabled, me, guide }: { accountId:
   const blockedNotice = removable('warn', 'LINEをブロックしているため、テストが届かない人がいます。', ready?.unreachable ?? [])
   const unknownNotice = guide ? removable('info', 'ユーザーと結び付いていない登録があります。', unknown) : null
   const mine = !enabled || !ready || !me || !(guide || empty) ? null : isOn(me.id)
-    ? <Notice tone="success">自分をテスト送信先に登録しています。配信のテストを、自分のLINEで受け取れます。</Notice>
+    ? ready.registered.some((person) => person.id === friendOf(ready, me.id)) ? <Notice tone="success">自分をテスト送信先に登録しています。配信のテストを、自分のLINEで受け取れます。</Notice> : null
     : <Notice tone="info" action={<Button size="compact" disabled={busy} onClick={() => open(me)}>自分を登録する</Button>}>{empty ? 'テスト送信先がまだ登録されていません。' : ''}自分を登録すると、配信のテストを自分のLINEで受け取れます。ほかの人は、名前の右の「…」から登録できます。</Notice>
   const notice = mine || goneNotice || blockedNotice || unknownNotice ? <>{mine}{goneNotice}{blockedNotice}{unknownNotice}</> : null
   const dialog = <SaveErrorScope errors={saveErrors}><Dialog open={picking !== null} title={picking ? `${withHonorific(picking.name)}のLINEを選ぶ` : ''} description="このLINEアカウントの友だちから、本人のLINEを選んでください。選んだ人に、配信のテストが届きます。" titleIcon={<Send size={20} />}

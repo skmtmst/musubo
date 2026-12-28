@@ -25,9 +25,10 @@ export default function TestPeopleChoice({ testPeople, messageCount, busy = fals
   const full = chosen.length >= TEST_SEND_MAX
   if (state === 'error') return <Notice tone="danger" action={<Button size="compact" onClick={reload}>もう一度読み込む</Button>}>テスト送信先を読み込めませんでした。</Notice>
   if (state !== 'ready') return <p role="status" className="text-sm text-ink-faint">読み込んでいます…</p>
+  const blocked = unreachable.length ? <Notice tone="warn">{`${unreachable.map((name) => withHonorific(name)).join('、')}には、LINEをブロックしているため届きません。`}</Notice> : null
+  if (people.length === 0 && blocked) return blocked
   if (people.length === 0) return <Notice tone="info" action={register}>{canRegister ? 'テスト送信先がまだ登録されていません。ユーザー管理で、自分を登録してください。' : 'テスト送信先がまだ登録されていません。オーナーか管理者に、ユーザー管理での登録を頼んでください。'}</Notice>
   const mine = people.filter((person) => person.self)
-  const blocked = unreachable.length ? <Notice tone="warn">{`${unreachable.map((name) => withHonorific(name)).join('、')}には、LINEをブロックしているため届きません。`}</Notice> : null
   const others = people.filter((person) => !person.self)
   const card = (person: TestPerson) => <li key={person.id}><CheckCard size="row" checked={chosen.includes(person.id)} disabled={busy || (full && !chosen.includes(person.id))} onChange={() => toggle(person.id)}
     title={<span className="flex min-w-0 items-center gap-2"><Avatar name={person.displayName} src={person.pictureUrl} size={32} /><span className="truncate">{person.displayName}</span>{person.self ? <span className="text-xs text-ink-faint">自分</span> : null}</span>} /></li>

@@ -216,7 +216,10 @@ describe('PUT /api/account-settings/test-recipients', () => {
       expect((await read()).staffFriends).toEqual({ other: 'friend-2' });
       expect((await read()).self).toBeNull();
       expect((await put({ friendIds: ['friend-2', 'friend-1'], expectedConfirmationRevision: 0 })).status).toBe(409);
+      // 送信先に入っていない人の組が残っていても、じゃまをしない。同じLINEの組は1つだけになる。
+      d.raw.exec(`UPDATE account_settings SET value = '{"other":"friend-2","old":"friend-1"}' WHERE key = 'test_recipient_staff'`);
       expect((await put({ friendIds: ['friend-2', 'friend-1'], staffFriend: { staffId: 'owner', friendId: 'friend-1' } })).status).toBe(200);
+      expect((await read()).staffFriends).toEqual({ other: 'friend-2', owner: 'friend-1' });
       expect((await read()).self).toMatchObject({ id: 'friend-1' });
 
       // ブロックした人は黙って消さず、届かない人として返す。新しくは登録できず、外すことはできる。

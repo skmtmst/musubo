@@ -416,6 +416,14 @@ describe('確認の段の「自分に送ってみる」', () => {
     expect(sendApi).toHaveBeenCalledWith('draft-1', ['r1'])
   })
 
+  it('予約の日時が過ぎていても、日時なしの下書きにしてテストを送れる', async () => {
+    sendApi.mockResolvedValue({ success: true, sent: 1, failed: 0 })
+    await openFromConfirm(stored({ status: 'draft', scheduledAt: '2020-10-05T01:00:00.000Z' }))
+    await confirmTestSend()
+    expect(updateApi.mock.calls[0][1].scheduledAt).toBeNull()
+    expect(sendApi).toHaveBeenCalledTimes(1)
+  })
+
   it('予約中の配信を直してから試すと、予約が外れたことを画面に出す', async () => {
     sendApi.mockResolvedValue({ success: true, sent: 1, failed: 0 })
     await openFromConfirm(stored({ status: 'scheduled', scheduledAt: '2099-10-05T01:00:00.000Z' }))

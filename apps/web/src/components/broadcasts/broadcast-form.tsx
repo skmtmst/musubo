@@ -1011,8 +1011,10 @@ export default function BroadcastForm({
   const testScopeCurrent = () => renderedTestScope !== null && renderedTestScope === testScope.current && renderedTestScope.generation === accountGenerationRef.current
   // 予約中の配信は、保存すると下書きに戻る。何も変えていない時は保存せず、予約のまま試し送りする。
   const persistForTest: typeof persistDraft = async (...args) => editingDraft?.status === 'scheduled' && !draftDirty ? editingDraft : persistDraft(...args)
+  // 過ぎた日時は下書きにも保存できない。日時なしで残し、テストは送れるようにする。
+  const upcomingAtIso = () => { const at = scheduledAtIso(); return at && Date.parse(at) > Date.now() ? at : null }
   const testPeople = useTestPeople(renderedTestScope?.accountId ?? null, testDialogOpen && testScopeCurrent())
-  const handleTestSend = () => testScopeCurrent() ? testBroadcast({ testPeople, onPersisted: () => { cleanFingerprintRef.current = formFingerprint }, isCurrent: testScopeCurrent, onDraftSaved, persistDraft: persistForTest, scheduledAtIso, rejectValidation, saveErrors, setError, setTestHistory, setTestResult, setTestSending, setTestRetryBlocked, validate }) : Promise.resolve()
+  const handleTestSend = () => testScopeCurrent() ? testBroadcast({ testPeople, onPersisted: () => { cleanFingerprintRef.current = formFingerprint }, isCurrent: testScopeCurrent, onDraftSaved, persistDraft: persistForTest, scheduledAtIso: upcomingAtIso, rejectValidation, saveErrors, setError, setTestHistory, setTestResult, setTestSending, setTestRetryBlocked, validate }) : Promise.resolve()
 
   /**
    * テスト送信の前に、実際に登録されている送信先を読み合わせる。

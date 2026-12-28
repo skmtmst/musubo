@@ -8,9 +8,10 @@ import { SESSION_LOST_EVENT } from '../../session-events'
 import { csvFileName } from '../../csv-file-name'
 import { withStepUpWindow } from './step-up-window'
 
-/** 断られた時は、共通の本人確認の窓を出してやり直す。 */
-export function fetchApiBlob(path: string, init?: BlobInit): Promise<Blob> {
-  return withStepUpWindow('data.export', '書き出し・保存', (token) => loadBlob(path, init, token))
+/** 断られた時は、共通の本人確認の窓を出してやり直す。押す前に自動で読む時は `quiet` を渡し、窓を出さない。 */
+export function fetchApiBlob(path: string, init?: BlobInit, options: { action?: string; quiet?: boolean } = {}): Promise<Blob> {
+  if (options.quiet) return loadBlob(path, init)
+  return withStepUpWindow('data.export', options.action ?? '書き出し・保存', (token) => loadBlob(path, init, token))
 }
 
 type BlobInit = { method?: string; accountId?: string | null; body?: string; cache?: RequestCache; signal?: AbortSignal }

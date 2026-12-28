@@ -103,7 +103,11 @@ accountSettings.get('/api/account-settings/test-recipients', async (c) => {
   // 止めた・削除した人の LINE が残っていたら、画面で気づいて外せるようにする。
   const activeStaff = staffFriends && Object.keys(staffFriends).length ? await c.env.DB.prepare(`SELECT id FROM staff_members WHERE is_active = 1 AND id IN (${sqlIdSet(Object.keys(staffFriends)).sql})`)
     .bind(...sqlIdSet(Object.keys(staffFriends)).binds).all<{ id: string }>() : null;
-  const leftFriendIds = Object.entries(staffFriends ?? {}).filter(([id]) => !activeStaff?.results.some((staff) => staff.id === id)).map(([, friendId]) => friendId);
+  const leftByLine = staffFriends && friendIds.length ? await c.env.DB.prepare(`SELECT f.id FROM friends f WHERE f.line_account_id = ? AND f.id IN (${sqlIdSet(friendIds).sql})
+      AND EXISTS (SELECT 1 FROM staff_members sm WHERE sm.line_user_id = f.line_platform_user_id AND sm.is_active = 0 AND COALESCE(sm.tenant_id, ?) = ?)
+      AND NOT EXISTS (SELECT 1 FROM staff_members sm WHERE sm.line_user_id = f.line_platform_user_id AND sm.is_active = 1)`)
+    .bind(accountId, ...sqlIdSet(friendIds).binds, DEFAULT_TENANT_ID, c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID).all<{ id: string }>() : null;
+  const leftFriendIds = [...new Set([...(leftByLine?.results.map((friend) => friend.id) ?? []), ...Object.entries(staffFriends ?? {}).filter(([id]) => !activeStaff?.results.some((staff) => staff.id === id)).map(([, friendId]) => friendId)])];
 
   if (friendIds.length === 0) {
     return c.json({ success: true, data: [], self, staffFriends, operatorId: staffId ?? null, confirmationRevision: row?.confirmation_revision ?? 0 });
@@ -239,7 +243,7 @@ accountSettings.put('/api/account-settings/test-recipients', requireRole('owner'
     const owner = await c.env.DB.prepare(`SELECT 1 FROM staff_members WHERE id = ? AND is_active = 1 AND COALESCE(tenant_id, ?) = ?`)
       .bind(staffFriend.staffId, DEFAULT_TENANT_ID, c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID).first();
     if (!owner) return inputError(c, { success: false, error: 'ユーザーが見つかりません。一覧を読み直してください' }, 400, ["staffFriend"]);
-    if (await testFriendTakenByOther(c.env.DB, body.accountId, uniqueFriendIds, staffFriend, c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID)) {
+    if (await testFriendTakenByOther(c.env.DB, body.accountId, await testRecipientIds(c.env.DB, body.accountId), staffFriend, c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID)) {
       return inputError(c, { success: false, error: 'このLINEは、ほかの人のものとして登録されています。本人のLINEを選んでください' }, 400, ["staffFriend"]);
     }
   }
@@ -258,7 +262,7 @@ accountSettings.put('/api/account-settings/test-recipients', requireRole('owner'
   }
 
   // だれの LINE かの組は、テスト送信先に入っている人の分だけを残す。
-  const pairs = uniqueFriendIds.length === 0 ? {} : Object.fromEntries(Object.entries(await testStaffFriends(c.env.DB, body.accountId)).filter(([, friendId]) => uniqueFriendIds.includes(friendId)));
+  const pairs = uniqueFriendIds.length === 0 ? {} : Object.fromEntries(Object.entries(await testStaffFriends(c.env.DB, body.accountId)).filter(([, friendId]) => uniqueFriendIds.includes(friendId) && friendId !== staffFriend?.friendId));
   if (staffFriend) pairs[staffFriend.staffId] = staffFriend.friendId;
   await c.env.DB.prepare(
     `INSERT INTO account_settings (id, line_account_id, key, value, created_at, updated_at)

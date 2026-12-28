@@ -1,7 +1,7 @@
 'use client'
 
 import { describeApiFailure } from '@/components/shared/api-error-message'
-import React, { useCallback, useState } from 'react'
+import React, { useCallback, useRef, useState } from 'react'
 import { api, ApiError, type StepUpPurpose } from '@/lib/api'
 export { isStepUpRequired } from '@/lib/api/transport/errors'
 import { readSessionSnapshot } from '@/lib/session-snapshot'
@@ -59,14 +59,19 @@ export function useStepUpGate({ showActionInTitle = false, fullWidthPassword = f
   cancel: () => void
 } {
   const [pending, setPending] = useState<PendingStepUp | null>(null)
-  const gate = (purpose: StepUpPurpose, action: string) =>
-    new Promise<string | null>((resolve) => setPending({ purpose, action, resolve }))
+  // 待っている物は ref にも持つ。画面が消える時も、待ちを必ず終わらせるため。
+  const waiting = useRef<PendingStepUp | null>(null)
   const cancel = useCallback(() => {
-    setPending((current) => {
-      current?.resolve(null)
-      return null
-    })
+    waiting.current?.resolve(null)
+    waiting.current = null
+    setPending(null)
   }, [])
+  const gate = (purpose: StepUpPurpose, action: string) =>
+    new Promise<string | null>((resolve) => {
+      waiting.current?.resolve(null)
+      waiting.current = { purpose, action, resolve }
+      setPending(waiting.current)
+    })
   const prompt = pending ? (
     <StepUpPrompt
       showActionInTitle={showActionInTitle}
@@ -76,8 +81,8 @@ export function useStepUpGate({ showActionInTitle = false, fullWidthPassword = f
         action: pending.action,
         retry: async (token) => { pending.resolve(token) },
       }}
-      onDone={() => setPending(null)}
-      onClose={() => { pending.resolve(null); setPending(null) }}
+      onDone={() => { if (waiting.current === pending) waiting.current = null; setPending((now) => now === pending ? null : now) }}
+      onClose={cancel}
     />
   ) : null
   return { gate, prompt, cancel }

@@ -102,3 +102,10 @@ it('ブロックした人と、止めた人の登録は、いつでも見えて�
   await act(async () => { fireEvent.click(screen.getByText('届かないさんを外す')) })
   expect(net.update).toHaveBeenLastCalledWith('acc', ['friend-me', 'friend-left'], undefined, 4)
 })
+
+it('自分がブロックしている時は、受け取れるとは言わない', async () => {
+  net.recipients.mockResolvedValue({ success: true, confirmationRevision: 4, data: [], unreachable: [{ id: 'friend-me', displayName: '太郎' }], staffFriends: {} })
+  render(<Screen guide />)
+  expect(await screen.findByText('太郎さんを外す')).toBeTruthy()
+  expect(screen.queryByText(/自分のLINEで受け取れます/)).toBeNull()
+})
