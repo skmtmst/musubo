@@ -29,7 +29,12 @@ type Check = { email: string; name: string; needsPassword: boolean }
  * 動きは 管理画面（app/ops/invite）と同じ。メールの URL の `#invite=…` を読み、
  * パスワードが無い人は名前とパスワードを決める。進んだ先は 二段階認証の設定。
  */
-export default function OpsInviteV8() {
+export default function OpsInviteV8({ area = 'ops' }: { area?: 'ops' | 'agency' }) {
+  const agency = area === 'agency'
+  const place = agency ? '代理店の画面' : '運営コンソール'
+  const loginPath = agency ? '/agency/login' : '/ops/login'
+  const loginLabel = agency ? 'ログインへ' : '運営のログインへ'
+  const inviteApi = agency ? '/api/auth/agency-invite' : '/api/auth/ops-invite'
   const [token, setToken] = useState('')
   const [inviteCode, setInviteCode] = useState<string | null>(null)
   const [acceptCode, setAcceptCode] = useState<string | null>(null)
@@ -63,8 +68,8 @@ export default function OpsInviteV8() {
     setCheckFailed(null)
     setCheckRetryable(false)
     setInviteCode(null)
-    if (!value) { setState('invalid'); setMessage('この招待は見つかりません。招待した運営メンバーに確認してください'); return }
-    const res = await authRequest<Check>(`/api/auth/ops-invite/check?token=${encodeURIComponent(value)}`)
+    if (!value) { setState('invalid'); setMessage(`この招待は見つかりません。招待した${agency ? 'musubo の担当者' : '運営メンバー'}に確認してください`); return }
+    const res = await authRequest<Check>(`${inviteApi}/check?token=${encodeURIComponent(value)}`)
     if (!mountedRef.current || seq !== checkSeqRef.current) return
     if (!res.ok || !res.data) {
       setCheckFailed(new ApiError(res.status, res.error))
@@ -73,9 +78,9 @@ export default function OpsInviteV8() {
       setState('invalid'); setMessage(res.error || 'この招待は使えません'); return
     }
     setCheck(res.data)
-    setName(res.data.needsPassword ? '' : res.data.name)
+    setName(res.data.needsPassword && !agency ? '' : res.data.name)
     setState('ready')
-  }, [])
+  }, [agency, inviteApi])
 
   useEffect(() => {
     mountedRef.current = true
@@ -102,7 +107,7 @@ export default function OpsInviteV8() {
     setBusy(true)
     setError('')
     setAcceptCode(null)
-    const res = await authRequest<{ next: string; sessionToken?: string; challengeToken?: string; twoFactorSetup?: boolean }>('/api/auth/ops-invite/accept', {
+    const res = await authRequest<{ next: string; sessionToken?: string; challengeToken?: string; twoFactorSetup?: boolean }>(`${inviteApi}/accept`, {
       token,
       ...(check.needsPassword ? { name: name.trim(), password } : {}),
     })
@@ -120,7 +125,7 @@ export default function OpsInviteV8() {
     resetAuthSelectionCleared(localStorage, sessionStorage)
     if (res.data.challengeToken) {
       const path = res.data.twoFactorSetup ? '/login/two-factor/setup' : '/login/two-factor';
-      window.location.assign(twoFactorChallengeHandoffPath(`${path}?next=ops`, res.data.challengeToken))
+      window.location.assign(twoFactorChallengeHandoffPath(`${path}?next=${area}`, res.data.challengeToken))
       return
     }
 
@@ -128,7 +133,7 @@ export default function OpsInviteV8() {
     else if (res.csrfToken) {
       try { localStorage.setItem('lh_csrf', res.csrfToken) } catch { /* Cookie のセッションで足りる */ }
     }
-    window.location.assign(adminSessionHandoffPath('/ops/two-factor', res.data.sessionToken, res.csrfToken))
+    window.location.assign(adminSessionHandoffPath(agency ? '/agency' : '/ops/two-factor', res.data.sessionToken, res.csrfToken))
   }
 
   const usedInvite = inviteCode === 'used' || acceptCode === 'used'
@@ -136,8 +141,8 @@ export default function OpsInviteV8() {
   /* 名前とパスワードの説明は、招待が有効で入力へ進めるときだけ出す。確認中・使えない招待では出さない。 */
   const headingSubtitle = state === 'ready' ? (<>
     {check && !check.needsPassword
-      ? '運営コンソールに招待されました（有効期限は24時間）。続けると二段階認証の設定に進みます。'
-      : '運営コンソールに招待されました（有効期限は24時間）。名前とパスワードを決めると、次に二段階認証を設定します。'}
+      ? `${place}に招待されました（有効期限は${agency ? '7日' : '24時間'}）。続けると二段階認証の設定に進みます。`
+      : `${place}に招待されました（有効期限は${agency ? '7日' : '24時間'}）。名前とパスワードを決めると、次に二段階認証を設定します。`}
   </>) : undefined
   const invalidTitle = checkRetryable
     ? '招待を読み込めませんでした'
@@ -147,10 +152,10 @@ export default function OpsInviteV8() {
     <main className={styles.page} data-design-node="tVaUh">
       <div className={styles.brand}>
         <MusuboLogo size="ops" />
-        <span className={styles.brandSub}>運営コンソール</span>
+        <span className={styles.brandSub}>{place}</span>
       </div>
       <Card variant="form" className={styles.card} aria-labelledby="ops-invite-title">
-        <PageHeading inset="none" title="運営メンバーの招待" titleId="ops-invite-title" titleAs="h1" subtitleSize="body" subtitle={headingSubtitle} />
+        <PageHeading inset="none" title={agency ? '代理店の招待' : '運営メンバーの招待'} titleId="ops-invite-title" titleAs="h1" subtitleSize="body" subtitle={headingSubtitle} />
 
         {state === 'loading' ? (
           <ListState permissionScope="hq" kind="loading" title="招待を確認しています" />
@@ -164,12 +169,12 @@ export default function OpsInviteV8() {
               onRetry={checkRetryable ? () => void checkInvite() : undefined}
               action={checkRetryable ? undefined : null}
             />
-            {checkRetryable ? null : <Button href="/ops/login" className={styles.wide}>運営のログインへ</Button>}
+            {checkRetryable ? null : <Button href={loginPath} className={styles.wide}>{loginLabel}</Button>}
           </>
         ) : (
           <form onSubmit={(event) => void submit(event)} noValidate className={styles.form}>
             {error ? <Notice tone="danger" message={error} /> : null}
-            {usedInvite && error ? <Button href="/ops/login" className={styles.wide}>運営のログインへ</Button> : null}
+            {usedInvite && error ? <Button href={loginPath} className={styles.wide}>{loginLabel}</Button> : null}
             <div className={styles.field}><Field label="メールアドレス" htmlFor="ops-invite-email"><SaveErrorField names={["email","check?.email"]}><TextField id="ops-invite-email" type="email" value={check?.email ?? ''} readOnly /></SaveErrorField></Field></div>
             {check?.needsPassword ? (
               <>
@@ -188,7 +193,7 @@ export default function OpsInviteV8() {
           </form>
         )}
       </Card>
-      <p className={styles.foot}>この画面は運営メンバーだけが開けます。操作はすべて記録されます。</p>
+      <p className={styles.foot}>{agency ? 'この画面は、musubo の代理店の方だけが開けます。' : 'この画面は運営メンバーだけが開けます。操作はすべて記録されます。'}</p>
     </main>
   )
 }

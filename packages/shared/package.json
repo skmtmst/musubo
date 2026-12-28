@@ -2,7 +2,7 @@
   "name": "@line-crm/shared",
   "version": "0.3.0",
   "description": "Shared types and constants for LINE CRM",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

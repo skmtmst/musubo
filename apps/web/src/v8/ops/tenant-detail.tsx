@@ -20,8 +20,11 @@ import { TextField } from '@/components/shared/text-field'
 import { formatNumber, formatDate as polishFormatDate } from '@/lib/format'
 import { OpsHead } from './shell'
 import { PageFrame, PageHeading } from '@/components/templates/page-frame'
+import TextLink from '@/components/shared/text-link'
 import { DashboardColumns } from '@/components/templates/dashboard-page'
 import Card from '@/components/shared/card'
+import { assignAgency, loadAgencies } from '@/v8/agency/public/kit/index'
+import { AgencyAssignDialog } from './agency-dialogs'
 import SectionHeader from '@/components/shared/section-header'
 import { OPS_READONLY_LOCK_REASON, useOpsReadOnlyState } from './use-ops-read-only'
 import parts from './parts.module.css'
@@ -89,6 +92,7 @@ function DetailContent() {
   const statusWindowRef = useRef<object>({})
   const [busy, setBusy] = useState(false)
   const [impersonateConfirm, setImpersonateConfirm] = useState(false)
+  const [agencies, setAgencies] = useState<Array<{ id: string; name: string }> | null>(null)
   const access = useOpsReadOnlyState()
   const lock = access === 'readonly' ? OPS_READONLY_LOCK_REASON : undefined
   const unknown = access === 'unknown'
@@ -133,6 +137,10 @@ function DetailContent() {
       inFlightStatusRef.current.delete(lockKey)
       if (isStillCurrent()) setBusy(false)
     }
+  }
+
+  const openAgency = async () => {
+    try { setAgencies((await loadAgencies()).rows.filter((row) => row.status !== 'stopped')) } catch { setError('代理店を読み込めませんでした。もう一度お試しください。') }
   }
 
   if (!id) {
@@ -198,6 +206,7 @@ function DetailContent() {
                 <Kv k="統括名" v={tenant.name} />
                 <Kv k="メール" v={owner ? `${owner.email}（${ROLE_LABEL[owner.role] ?? owner.role}）` : emptyValue('unknown')} />
                 <Kv k="登録日" v={formatDate(tenant.created_at)} />
+                {tenant.agency_id !== undefined ? <Kv k="代理店" v={<span className={styles.fee}>{tenant.agency_id ? <TextLink inline href={`/ops/agencies/detail?id=${encodeURIComponent(tenant.agency_id)}`}>{tenant.agency_name ?? '名前を読み込めません'}</TextLink> : <span>なし</span>}<Button size="compact" lockedReason={lock} disabled={unknown} onClick={() => void openAgency()}>変更</Button></span>} /> : null}
                 <Kv k="最終ログイン" v={formatDateTime(tenant.last_login_at)} />
               </dl>
             </Card>,
@@ -317,6 +326,7 @@ function DetailContent() {
           }}
         />
       ) : null}
+      {agencies ? <AgencyAssignDialog tenantName={tenant.name} current={tenant.agency_id ?? ''} agencies={agencies} onSave={async (input) => { await assignAgency(tenant.id, input); setAgencies(null); await load() }} onClose={() => setAgencies(null)} /> : null}
       {impersonateConfirm ? (
         <ConfirmDialog
           open

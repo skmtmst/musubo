@@ -15,7 +15,7 @@ Funciona sobre el plan gratuito de Cloudflare. **Costo de servidor: $0/mes**. Op
 
 [![Haz clic para reproducir en YouTube — Guía de configuración de LINE Harness](https://img.youtube.com/vi/DiRuGaeq1sM/maxresdefault.jpg)](https://youtu.be/DiRuGaeq1sM)
 
-**Versión de este documento**: v0.13.2 (versión actual: [package.json](package.json)) ・ Licencia MIT ・ TypeScript / Cloudflare Workers + D1
+**Versión de este documento**: v0.13.2 (versión actual: [package.json](package.json)) ・ Licencia propietaria (todos los derechos reservados) ・ TypeScript / Cloudflare Workers + D1
 
 ---
 
@@ -35,7 +35,7 @@ Funciona sobre el plan gratuito de Cloudflare. **Costo de servidor: $0/mes**. Op
 | Detección de bloqueos y migración automática | ❌ | ❌ | **✅** |
 | Multi-cuenta | contrato adicional | contrato adicional | **incluido** |
 | Deduplicación de contactos | ❌ | ❌ | **✅** (entre cuentas, vía token de picture_url) |
-| Código fuente | cerrado | cerrado | **MIT (este repositorio)** |
+| Código fuente | cerrado | cerrado | **visible, sin licencia de uso** |
 
 ---
 
@@ -157,7 +157,7 @@ Tarda unos 5 minutos. Al finalizar, el panel en `https://<your-name>-admin.pages
 
 ## Licencia
 
-Licencia MIT. Libre para uso comercial, modificación y redistribución.
+Licencia propietaria. Prohibido usar, copiar, modificar, distribuir o vender sin permiso. Solo las partes de LINE Harness están bajo la licencia MIT. Véase [LICENSE](LICENSE).
 
 ---
 
