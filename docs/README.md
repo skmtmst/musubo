@@ -168,6 +168,7 @@
 
 - [店の3経路受信箱のAPI契約](api/inbox-channels.md)
 - [店の受信箱の経路切替の追加履歴](release-log/unreleased/0000-kenta-inbox-i3-1212.md)
+- [請求・統括テンプレート・読み直し中案内・店舗メールの修正履歴](release-log/unreleased/0000-kenta-screen-c-1228.md)
 
 - [受信箱のタグの連続追加を修正](release-log/unreleased/443-kenta-inbox-panel-tag-1211.md)
 
