@@ -30,6 +30,7 @@ vi.mock('./root-landing-gate', () => pass('landing'))
 vi.mock('./store-selection-gate', () => pass('store'))
 vi.mock('./feature-disabled-gate', () => pass('feature'))
 vi.mock('./ops/ops-shell', () => pass('ops-shell'))
+vi.mock('@/v8/agency/public/shell/index', () => ({ AgencyShell: pass('agency-shell').default }))
 vi.mock('./mobile/mobile-shell', () => pass('mobile-shell'))
 /* はじめの設定ガイドの入れ物（全画面で1つ）が店を見るので、選んでいない状態を返す。 */
 vi.mock('@/contexts/account-context', () => ({ AccountProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>, useOptionalAccount: () => null }))
@@ -85,7 +86,7 @@ it.each(cases)('$actor が $route を開くと明示した許可・拒否にな�
     expect(view.container.querySelector('[data-target-missing="forbidden"]')).not.toBeNull()
   }
   // 専用の外枠は今回の門を通らない。そちらの最終的な認可を許可したという意味ではない。
-  if (boundary === 'ops-shell' || boundary === 'mobile-shell') expect(view.container.querySelector(`[data-delegated="${boundary}"]`)).not.toBeNull()
+  if (boundary === 'ops-shell' || boundary === 'mobile-shell' || boundary === 'agency-shell') expect(view.container.querySelector(`[data-delegated="${boundary}"]`)).not.toBeNull()
 })
 
 // 全入口の「全部・無し」と別に、非メニュー口のキーの対応を1本ずつ見張る。

@@ -103,4 +103,17 @@ export const accountEmailPaths = {
       },
     },
   },
+  '/api/account-email/{accountId}/attachments/{id}/view': {
+    get: {
+      ...operation('写真とPDFの添付を、その場で見る', true),
+      responses: {
+        200: { description: '写真かPDF', content: { 'image/*': { schema: { type: 'string', format: 'binary' } }, 'application/pdf': { schema: { type: 'string', format: 'binary' } } } },
+        404: { description: '添付が見つからない（FILE_NOT_FOUND）か、お店のメールに無い（FILE_GONE）' },
+        409: { description: 'お店のメールに入れない（LOGIN_FAILED）' },
+        422: { description: '安全を確かめられない（FILE_UNSAFE）' },
+        429: { description: '1分に30回まで' },
+        503: { description: '取り寄せられない（NOT_FETCHED）' },
+      },
+    },
+  },
 };

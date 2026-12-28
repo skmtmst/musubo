@@ -2,7 +2,7 @@
   "name": "@line-crm/line-sdk",
   "version": "0.2.0",
   "description": "Typed LINE Messaging API wrapper with rich message builders",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
