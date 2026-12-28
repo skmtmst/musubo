@@ -155,8 +155,6 @@
 .lead p { color: var(--color-ink-secondary); font-size: 13px; line-height: 20px; }
 .root .audienceCount { padding: var(--space-16); background: var(--color-accent-soft); }
 .root .audienceCount strong { font-size: 22px; line-height: 28px; }
-.quotaLine { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-4) var(--space-12); }
-.root .quota .quotaLine strong { color: var(--color-ink); font-size: 14px; }
 .moreFields { display: flex; flex-direction: column; gap: var(--space-16); }
 .checkRow small { display: block; color: var(--color-ink-faint); font-size: 12px; }
 .checkRow strong { overflow-wrap: anywhere; }

@@ -1268,7 +1268,7 @@ export default function BroadcastForm({
     { key: 'schedule', label: 'いつ', value: sendMode === 'now' ? '今すぐ' : sendWhenLabel ?? '日時が決まっていません', done: broadcastStepPassed(stepProblems(), 'schedule'), step: 'schedule', actionLabel: '送信設定へ戻る' },
     ...(senderInfo?.name && senderId ? [{ key: 'sender', label: '送る名前', value: senderInfo.name, done: true, step: 'message' as const }] : []),
     ...(afterActionVersionId ? [{ key: 'after', label: '送った後の動き', value: publishedActions.find((action) => action.versionId === afterActionVersionId)?.name ?? '設定済みの共通アクション', done: true, step: 'message' as const }] : []),
-    { key: 'quota', label: '今月の送れる数', value: quotaNote ?? '送信枠は未確認です', done: quota?.state === 'available', step: 'schedule', actionLabel: '送信枠を確認する' },
+    { key: 'quota', label: '送信枠', value: quotaNote ?? '送信枠は未確認です', done: quota?.state === 'available', step: 'schedule', actionLabel: '送信枠を確認する' },
     { key: 'test', label: 'テスト送信', value: testResult?.kind === 'success' ? 'テスト送信が届きました' : testResult ? 'テスト送信で届かなかった宛先があります' : 'テスト送信がまだです', done: testResult?.kind === 'success', action: openTestDialog, actionLabel: 'テスト送信する' },
     ...(preflight?.warnings ?? []).filter(warning => warning.level === 'warning').map((warning, index) => ({ key: `warning-${index}`, label: '追加の確認', value: warning.message, done: false })),
     ...(concurrentBroadcasts.length > 0 ? [{ key: 'concurrent', label: '同じ時刻の配信', value: `同じ時刻の前後1時間に別の予約配信があります。対象が重なる場合は間隔を空けてください。${concurrentBroadcasts.map(item => `${formatScheduleTime(item.scheduledAt)} ${item.title}`).join('・')}`, done: false }] : []),
