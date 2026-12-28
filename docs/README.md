@@ -2421,3 +2421,5 @@
 - [店舗用タブレットの予約受付で受付方法切り替え時の入力案内表示を整理した反映履歴](release-log/unreleased/701-kenta-ipad-shop-followup-1226.md) — 反映履歴、確認 2026-12-26。
 
 - [契約終了後の保存期間の修正履歴](release-log/unreleased/0000-kenta-tenant-end-retention.md)
+
+- [配達受付とデータ削除の点検の修正履歴](release-log/unreleased/0000-kenta-db-followups-1228.md) — 運用者向けの説明。確認 2026-12-28。
