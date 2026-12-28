@@ -28,6 +28,7 @@ type BroadcastAudienceStepContext = {
   condition: SegmentCondition | null
   excludeTagId: string
   exclusionNote: string | null
+  preflightForbidden: boolean
   onRetryTags: (() => void) | undefined
   openConditionDialog: () => void
   preflight: BroadcastPreflight | null
@@ -57,7 +58,7 @@ const MODES: typeof TARGET_MODES = [
   { value: 'scenario', label: 'シナリオの途中の人', description: 'いまシナリオ配信が届いている人' },
 ]
 
-export function BroadcastAudienceStep({ audienceDisplayCount, audienceNotice, condition, excludeTagId, exclusionNote, onRetryTags, openConditionDialog, preflight, preflightStatus, runPreflight, scenarioId, scenarios, scenariosStatus, selectedAccountId, setCondition, setExcludeTagId, setScenarioId, setTagId, setTargetMode, shows, tagId, tags, tagsStatus, targetMode }: BroadcastAudienceStepContext) {
+export function BroadcastAudienceStep({ preflightForbidden, audienceDisplayCount, audienceNotice, condition, excludeTagId, exclusionNote, onRetryTags, openConditionDialog, preflight, preflightStatus, runPreflight, scenarioId, scenarios, scenariosStatus, selectedAccountId, setCondition, setExcludeTagId, setScenarioId, setTagId, setTargetMode, shows, tagId, tags, tagsStatus, targetMode }: BroadcastAudienceStepContext) {
   return (<section id="broadcast-step-audience" className={shows('audience') ? styles.section : 'hidden'}>
           <BroadcastStepLead title="だれに送りますか？" note="選ぶと、届く人数がすぐ下に出ます。" />
           <SaveErrorField names={["broadcast-target-mode","value","mode.value","targetMode"]}><RadioCardGroup legend="配信対象" className={styles.audienceCards}>
@@ -176,7 +177,7 @@ export function BroadcastAudienceStep({ audienceDisplayCount, audienceNotice, co
 
           </div>}
           <div className={styles.audienceCount} aria-live="polite"><span><Send size={16} aria-hidden /> 届く人</span><strong className={audienceDisplayCount === 0 ? 'text-danger' : preflightStatus === 'error' ? 'text-warning' : ''}>{audienceDisplayCount !== null ? `${formatNumber(audienceDisplayCount)}人` : preflightStatus === 'loading' ? '数えています…' : '—'}</strong></div>
-          {audienceDisplayCount === 0 ? <Notice tone="warn" role="alert">この条件に当てはまる友だちがいません。条件を変えてください</Notice> : preflightStatus === 'error' ? <Notice tone="warn" action={<Button size="compact" onClick={() => void runPreflight()}>もう一度数える</Button>}>人数を数えられませんでした。送る前にもう一度数えてください</Notice> : null}
+          {audienceDisplayCount === 0 ? <Notice tone="warn" role="alert">この条件に当てはまる友だちがいません。条件を変えてください</Notice> : preflightForbidden ? <Notice tone="info">人数は、送る権限のある人に見えます</Notice> : preflightStatus === 'error' ? <Notice tone="warn" action={<Button size="compact" onClick={() => void runPreflight()}>もう一度数える</Button>}>人数を数えられませんでした。送る前にもう一度数えてください</Notice> : null}
           <Disclosure size="compact" title="くわしい設定" hint={excludeTagId ? '除くタグ：1つ' : '送らない人をタグで決める'}>
           <label className={styles.excludeTag}><span className={styles.labelRow}>除くタグ <span className="text-xs text-ink-faint">任意</span></span><SaveErrorField names={["excludeTagId","exclude_tag_id"]}><EntitySelect kind="tag" aria-label="除くタグ" value={excludeTagId} onChange={setExcludeTagId} disabled={tagsStatus !== 'ready'} candidatesStatus={tagsStatus} options={[{ value: '', label: '除外なし' }, ...tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))]} size="full" /></SaveErrorField></label>
           {preflight?.audience && <details className={styles.details}><summary>対象プレビュー・除外の内訳</summary><p className="text-xs text-ink-secondary">条件一致 {formatNumber(preflight.audience.matched)}人・送信可能 {formatNumber(preflight.audience.sendable)}人・{exclusionNote ?? '除外 —'}</p>{preflight.audience.representatives.map((friend) => <Link key={friend.friendId} href={`/friends/detail?id=${encodeURIComponent(friend.friendId)}`} className="block text-xs text-action">{friend.displayName ?? '名前未登録'}　{friend.summary}</Link>)}</details>}

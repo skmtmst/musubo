@@ -48,11 +48,11 @@ export interface BroadcastStepInput {
  * 旧名「対象者・メッセージ・確認」を指す契約テストも同日に書き換え）。
  */
 const DEFINITIONS: ReadonlyArray<{ key: BroadcastStepKey; label: string; anchor: string }> = [
-  { key: 'basic', label: '作り方', anchor: 'broadcast-step-basic' },
-  { key: 'audience', label: '送る相手', anchor: 'broadcast-step-audience' },
-  { key: 'message', label: '内容', anchor: 'broadcast-step-message' },
-  { key: 'schedule', label: '日時', anchor: 'broadcast-step-schedule' },
-  { key: 'confirm', label: '確認', anchor: 'broadcast-step-confirm' },
+  { key: 'basic', label: '基本設定', anchor: 'broadcast-step-basic' },
+  { key: 'audience', label: '配信対象', anchor: 'broadcast-step-audience' },
+  { key: 'message', label: 'メッセージを作成', anchor: 'broadcast-step-message' },
+  { key: 'schedule', label: '送信設定', anchor: 'broadcast-step-schedule' },
+  { key: 'confirm', label: '最終確認', anchor: 'broadcast-step-confirm' },
 ]
 
 /**

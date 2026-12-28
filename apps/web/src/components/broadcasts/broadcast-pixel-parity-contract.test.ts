@@ -20,7 +20,7 @@ const CSS = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'broadcas
 describe('一斉配信のV8構造（視覚一致は撮影で確認）', () => {
   it('作成画面の列幅を設計にそろえ、画面ごとのプレビュー枠を持たない', () => {
     // 列幅と縮め方は共通の作成型が持つ。見た目の値なので実ブラウザの崩れの見張りに移すまで残す。
-    expect(FORM).toContain('<CreateColumns>')
+    expect(FORM).toMatch(/<CreateColumns[\s>]/)
     expect(CSS).toContain('@container broadcast-create (width < 1100px)')
     expect(FORM).not.toContain('className="broadcast-line-preview"')
     expect(FORM).not.toContain('LINE_MOCK')
@@ -40,12 +40,8 @@ describe('一斉配信のV8構造（視覚一致は撮影で確認）', () => {
   })
 
   it('配信枠不足の確認に、確かめていない「確認しました」や残り通数を置かない', () => {
-    const dialog = FORM.slice(
-      FORM.indexOf('open={preflightDialogOpen}'),
-      FORM.indexOf('<div data-design-node="FpgxH">'),
-    )
-    expect(dialog).not.toContain('対象人数を確認しました')
-    expect(dialog).not.toContain('quota.remaining')
+    expect(FORM).not.toContain('対象人数を確認しました')
+    expect(FORM.slice(FORM.indexOf('id="broadcast-step-confirm"'), FORM.indexOf('<BroadcastPreviewRail '))).not.toContain('quota.remaining')
   })
 
   it('確認窓の位置指定を同じnode名のページ本体へ漏らさない', () => {

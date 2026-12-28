@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 /*
- * 配信対象ステップの「この1週間に送った人を除く」は押せないまま置くが、
- * 理由（まだ使えない）は結び付ける（form-action-reason・FQA-1029）。
- * 見える small の文を変えず、aria-describedby で結ぶだけ。
+ * 送る相手の段には、押せない項目を置かない。人数が出せない時は、
+ * 直せる人には数え直し、直せない人には理由だけを出す。
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -27,7 +26,7 @@ afterEach(() => {
   host?.remove()
 })
 
-async function mount() {
+async function mount(over: Partial<React.ComponentProps<typeof BroadcastAudienceStep>> = {}) {
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -58,19 +57,31 @@ async function mount() {
         tags={[]}
         tagsStatus="ready"
         targetMode="all"
+        preflightForbidden={false}
+        {...over}
       />,
     )
   })
 }
 
-describe('配信対象の除外（押せない理由の結び付け）', () => {
-  it('押せない除外のチェックに理由が結び付く', async () => {
+describe('送る相手の段', () => {
+  it('押せない項目を置かず、除くタグは選べる', async () => {
     await mount()
-    const box = host.querySelector('input[type="checkbox"][disabled]') as HTMLInputElement | null
-    expect(box).not.toBeNull()
-    const describedId = box!.getAttribute('aria-describedby')
-    expect(describedId).toBeTruthy()
-    const note = describedId ? host.querySelector(`#${CSS.escape(describedId)}`) : null
-    expect(note?.textContent ?? '').toContain('最近送った人を除外できません')
+    expect(host.querySelector('input:disabled')).toBeNull()
+    expect(host.querySelector('[aria-label="除くタグ"]')).not.toBeNull()
+  })
+
+  it('数えられなかった時は、もう一度数えるを押せる', async () => {
+    const runPreflight = vi.fn(async () => {})
+    await mount({ preflightStatus: 'error', runPreflight })
+    const again = [...host.querySelectorAll('button')].find((button) => button.textContent === 'もう一度数える')!
+    await act(async () => { again.click() })
+    expect(runPreflight).toHaveBeenCalledTimes(1)
+  })
+
+  it('人数を見る権限が無い時は、押しても直らないボタンを出さずに理由を出す', async () => {
+    await mount({ preflightStatus: 'error', preflightForbidden: true })
+    expect(host.textContent).toContain('人数は、送る権限のある人に見えます')
+    expect([...host.querySelectorAll('button')].some((button) => button.textContent === 'もう一度数える')).toBe(false)
   })
 })
