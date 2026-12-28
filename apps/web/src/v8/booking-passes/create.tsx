@@ -490,7 +490,7 @@ function PassCreateInner() {
                 aria-label="期限"
                 value={String(form.validDays)}
                 onChange={(value) => patch({ validDays: Number(value) })}
-                options={validDayChoices.map((days) => ({ value: String(days), label: `買って ${validLabel(days)}（${days}日）` }))}
+                options={validDayChoices.map((days) => ({ value: String(days), label: `買って ${validLabel(days)}` }))}
               />
             </Field>
           ) : (

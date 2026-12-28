@@ -174,8 +174,8 @@ describe('回数券・月謝を作る', () => {
     fireEvent.click(screen.getByRole('button', { name: '次へ' }))
     expect(await screen.findByText(/上限180日/)).toBeTruthy()
     fireEvent.click(screen.getByLabelText('期限'))
-    expect(screen.queryByRole('option', { name: /365日/ })).toBeNull()
-    fireEvent.click(within(await screen.findByRole('option', { name: /180日/ })).getByRole('button'))
+    expect(screen.queryByRole('option', { name: /1 年/ })).toBeNull()
+    fireEvent.click(within(await screen.findByRole('option', { name: /6 か月/ })).getByRole('button'))
 
     await act(async () => { fireEvent.click(getPageAction({ name: '下書き保存' })) })
     await waitFor(() => expect(api.create).toHaveBeenCalledWith('a', expect.objectContaining({

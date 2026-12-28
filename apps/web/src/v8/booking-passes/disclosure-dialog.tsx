@@ -188,6 +188,7 @@ export default function DisclosureDialog({
     <SaveErrorScope errors={errorsScope}>
       <Dialog
         open={open}
+        contentLayout="form"
         title="特定商取引法に基づく表記"
         description="LINEで回数券を販売する際に必要な事業者の表記です。すべての項目を入力して保存してください。"
         confirmLabel="表記を保存する"

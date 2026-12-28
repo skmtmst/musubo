@@ -332,6 +332,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
+  width: 100%;
 }
 
 .confirmSummary {

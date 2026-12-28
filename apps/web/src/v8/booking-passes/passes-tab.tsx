@@ -232,18 +232,14 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
         {plans.map((plan) => {
           const names = plan.menuIds.map((id) => menuNames[id]).filter(Boolean)
           const storeLabel = plan.storeId ? storeNames[plan.storeId] : ''
-          const usable = plan.targetKind === 'store_checkout'
+          const baseUsable = plan.targetKind === 'store_checkout'
             ? (storeLabel ? `店頭のお会計（${storeLabel}）` : '店頭のお会計')
             : plan.menuIds.length === 0 ? 'すべての予約' : names.length === 0 ? `${formatNumber(plan.menuIds.length)} 件` : names.length > 2 ? `${names.slice(0, 2).join('・')} ほか ${names.length - 2}` : names.join('・')
+          const usable = plan.lineSalesEnabled ? `${baseUsable}・LINE販売印（購入は未公開）` : baseUsable
           const holders = holdersCount[plan.id]
           return (
             <Tr key={plan.id} data-row-id={plan.id}>
-              <Td grow>
-                <div className={styles.nameCell}>
-                  <span className={styles.name}><TruncatedText value={plan.name} /></span>
-                  {plan.lineSalesEnabled ? <span className={styles.sub}>LINEで売る印あり（購入は未公開）</span> : null}
-                </div>
-              </Td>
+              <Td grow><span className={styles.name}><TruncatedText value={plan.name} /></span></Td>
               <Td collapseAt="narrow">{KIND_LABEL[plan.kind]}</Td>
               <Td>{countLabel(plan)}</Td>
               <Td>{periodLabel(plan)}</Td>

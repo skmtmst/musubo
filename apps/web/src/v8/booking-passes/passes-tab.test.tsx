@@ -76,8 +76,7 @@ describe('回数券・月謝の表', () => {
     })
     render(<PassesTabV8 accountId="a" canEdit />)
     await screen.findByText('日替わりランチ 11回券')
-    await waitFor(() => expect(screen.getByText('店頭のお会計（ビストロ 見本 本店）')).toBeTruthy())
-    expect(screen.getByText('LINEで売る印あり（購入は未公開）')).toBeTruthy()
+    await waitFor(() => expect(screen.getByText('店頭のお会計（ビストロ 見本 本店）・LINE販売印（購入は未公開）')).toBeTruthy())
     const useLink = screen.getByRole('link', { name: '店頭で回数券を使う' })
     expect(useLink.getAttribute('href')).toBe('/restaurant-test/reservations/passes')
 
