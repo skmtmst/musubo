@@ -1,14 +1,20 @@
 import { fail } from '../lib/fail.js';
-import type { Hono, MiddlewareHandler } from 'hono';
+import type { Context, Hono, MiddlewareHandler } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { Env } from '../worker-env.js';
 import { adminSessionTokenHashFromRequest } from '../middleware/auth.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { inputJsonBoundary } from '../lib/input-errors.js';
 import { connectHash, exchangeStripeConnectCode, revokeStripeConnect, STRIPE_CONNECT_CALLBACK, stripeConnectConfig, StripeConnectError } from '../features/booking/booking-stripe-connect/index.js';
 
+type Outcome = { status: ContentfulStatusCode; code: string } | { data: Record<string, unknown> };
 type State = { line_account_id: string; state_hash: string };
 const base = '/api/booking/admin/payment-connection';
 const expiresAt = () => new Date(Date.now() + 10 * 60 * 1000).toISOString();
+/** 連携の画面が言葉にする、つなげなかった理由。ほかは failed にまとめる。 */
+const RETURN_CODES: Record<string, string> = {
+  stripe_connect_access_denied: 'denied', stripe_connect_invalid_state: 'expired', stripe_connect_account_in_use: 'in_use',
+};
 const opaqueState = () => crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
 
 /** 同じ店の外部操作を直列化。期限内の処理は保護し、停止した処理は期限後に取り直せる。 */
@@ -54,35 +60,35 @@ export function registerStripeConnectRoutes(app: Hono<Env>, guard: (write?: bool
   });
 
   // GETはStripeからのブラウザの戻り。POSTは同じ管理セッションで受け取ったcode/stateの交換用。
-  const callback: MiddlewareHandler<Env> = async c => {
+  const complete = async (c: Context<Env>): Promise<Outcome> => {
     const staff = c.get('staff'), session = await adminSessionTokenHashFromRequest(c);
     if (!staff || staff.readOnly || !['owner', 'admin'].includes(staff.role) || staff.credential !== 'session' || !session) {
-      return fail(c, 403, 'stripe_connect_session_required');
+      return { status: 403, code: 'stripe_connect_session_required' };
     }
     const body = c.req.method === 'GET' ? c.req.query() : await c.req.json<Record<string, unknown>>().catch(() => null);
-    if (!body || typeof body.state !== 'string' || !/^[a-f0-9]{64}$/.test(body.state)) return fail(c, 400, 'stripe_connect_invalid_state');
+    if (!body || typeof body.state !== 'string' || !/^[a-f0-9]{64}$/.test(body.state)) return { status: 400, code: 'stripe_connect_invalid_state' };
     const hash = await connectHash(body.state);
     const row = await c.env.DB.prepare(`SELECT line_account_id,state_hash FROM booking_stripe_connect_states
       WHERE state_hash=? AND staff_id=? AND session_hash=? AND status='pending' AND julianday(expires_at)>julianday(?)`)
       .bind(hash, staff.id, session, new Date().toISOString()).first<State>();
-    if (!row) return fail(c, 400, 'stripe_connect_invalid_state');
+    if (!row) return { status: 400, code: 'stripe_connect_invalid_state' };
     const account = row.line_account_id;
     if ((c.req.query('account_id') && c.req.query('account_id') !== account)
       || (staff.featureEnabledLineAccountIds && !staff.featureEnabledLineAccountIds.includes(account))
       || !await canAccessAllLineAccounts(c.env.DB, staff, [account])
-      || !await c.env.DB.prepare('SELECT id FROM line_accounts WHERE id=?').bind(account).first()) return fail(c, 403, 'forbidden');
+      || !await c.env.DB.prepare('SELECT id FROM line_accounts WHERE id=?').bind(account).first()) return { status: 403, code: 'forbidden' };
     if (body.error !== undefined) {
-      if (body.error !== 'access_denied') return fail(c, 400, 'stripe_connect_invalid_callback');
+      if (body.error !== 'access_denied') return { status: 400, code: 'stripe_connect_invalid_callback' };
       const denied = await c.env.DB.prepare("UPDATE booking_stripe_connect_states SET status='finished',updated_at=datetime('now') WHERE state_hash=? AND status='pending' RETURNING line_account_id").bind(hash).first();
-      if (!denied) return fail(c, 400, 'stripe_connect_invalid_state');
-      return fail(c, 400, 'stripe_connect_access_denied');
+      if (!denied) return { status: 400, code: 'stripe_connect_invalid_state' };
+      return { status: 400, code: 'stripe_connect_access_denied' };
     }
-    if (typeof body.code !== 'string' || !/^ac_[A-Za-z0-9]{1,1000}$/.test(body.code)) return fail(c, 400, 'stripe_connect_invalid_callback');
+    if (typeof body.code !== 'string' || !/^ac_[A-Za-z0-9]{1,1000}$/.test(body.code)) return { status: 400, code: 'stripe_connect_invalid_callback' };
     try {
       const config = stripeConnectConfig(c.env);
       // codeはStripeで再利用すると接続が失効する。外部通信より先に一度だけ獲得する。
       const claimed = await c.env.DB.prepare("UPDATE booking_stripe_connect_states SET status='exchanging',updated_at=datetime('now') WHERE state_hash=? AND status='pending' RETURNING line_account_id").bind(hash).first();
-      if (!claimed) return fail(c, 400, 'stripe_connect_invalid_state');
+      if (!claimed) return { status: 400, code: 'stripe_connect_invalid_state' };
       const providerAccount = await exchangeStripeConnectCode(config, body.code,{db:c.env.DB,accountId:account,operationId:hash,
         authorize:()=>canAccessAllLineAccounts(c.env.DB,staff,[account])});
       const at = new Date().toISOString();
@@ -99,17 +105,28 @@ export function registerStripeConnectRoutes(app: Hono<Env>, guard: (write?: bool
       ]);
       if (!results[0].results.length) {
         await finish(c.env.DB, hash, 'failed');
-        return fail(c, 409, 'stripe_connect_account_in_use');
+        return { status: 409, code: 'stripe_connect_account_in_use' };
       }
-      return c.json({ success: true, data: { connected: true, testMode: true, accountIdTail: providerAccount.slice(-4), connectedAt: at, dashboardUrl: null } });
+      return { data: { connected: true, testMode: true, accountIdTail: providerAccount.slice(-4), connectedAt: at, dashboardUrl: null } };
     } catch (error) {
       await finish(c.env.DB, hash, 'failed');
-      if (error instanceof StripeConnectError) return fail(c, 503, error.code);
+      if (error instanceof StripeConnectError) return { status: 503, code: error.code };
       throw error;
     }
   };
-  app.get(STRIPE_CONNECT_CALLBACK, callback);
-  app.post(STRIPE_CONNECT_CALLBACK, inputJsonBoundary(), callback);
+  const respond = async (c: Context<Env>) => {
+    const outcome = await complete(c);
+    return 'code' in outcome ? fail(c, outcome.status, outcome.code) : c.json({ success: true, data: outcome.data });
+  };
+  // ブラウザの戻りは、結果を付けて設定の「連携」へ戻す。戻り先が未設定の環境では、JSON を返す。
+  app.get(STRIPE_CONNECT_CALLBACK, async (c) => {
+    const admin = c.env.ADMIN_PUBLIC_URL?.trim().replace(/\/+$/, '');
+    if (!admin) return respond(c);
+    const outcome = await complete(c);
+    const result = 'code' in outcome ? RETURN_CODES[outcome.code] ?? 'failed' : 'connected';
+    return c.redirect(`${admin}/settings/connections?stripe=${result}`, 302);
+  });
+  app.post(STRIPE_CONNECT_CALLBACK, inputJsonBoundary(), respond);
 
   app.delete(base, guard(true), async c => {
     const staff = c.get('staff'), session = await adminSessionTokenHashFromRequest(c);

@@ -60,7 +60,7 @@ export async function featureReadiness(
     const cards = (
       await db
         .prepare(
-          `SELECT c.settings_json FROM visit_stamp_cards c JOIN visit_stamp_card_accounts ca ON ca.card_id=c.id WHERE ca.line_account_id=? AND c.active=1`,
+          `SELECT c.settings_json FROM visit_stamp_cards c JOIN visit_stamp_card_accounts ca ON ca.card_id=c.id WHERE ca.line_account_id=? AND c.is_current=1 AND c.active=1`,
         )
         .bind(account)
         .all<{ settings_json: string }>()

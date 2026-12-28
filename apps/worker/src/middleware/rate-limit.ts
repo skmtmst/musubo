@@ -63,6 +63,8 @@ const UNAUTHENTICATED_PATTERNS: Array<string | RegExp> = [
   // 公開受信の負荷抑制が緩むため、Authorization の有無によらず IP 枠で抑える。
   /^\/api\/webhooks\/incoming\/[^/]+\/receive$/,
   '/api/qr',
+  // 外の AI のログイン接続。認証前に誰でも叩ける。
+  /^\/oauth\/ai\//,
   // 公開の流入 URL も DB を使うため、ref・help・クエリを変えても同じ IP の予算を使う。未検証の資格情報で分散させない。
   /^\/r\//,
   /^\/liff\/(?:files|statements)\//,

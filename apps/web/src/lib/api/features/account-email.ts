@@ -1,9 +1,11 @@
 import { fetchApi } from '../transport/request'
-import { downloadApiFile } from '../transport/download'
+import { downloadApiFile, fetchApiBlob } from '../transport/download'
 import type { ApiResponse } from '@line-crm/shared'
 import type {
   AccountEmailConnection,
   AccountEmailInboxList,
+  AccountEmailReplyInput,
+  AccountEmailLoginInput,
   AccountEmailThreadDetail,
   AccountEmailThreadStatus,
 } from '../types/account-email'
@@ -22,6 +24,13 @@ export const accountEmailMethods = {
     /** 接続の状態。アドレスなどは管理者にだけ値が入る。 */
     connection: (accountId: string) =>
       fetchApi<ApiResponse<AccountEmailConnection>>(`${accountEmailPath(accountId)}/connection`, { accountId }),
+    /** お店のメールにログインしてつなぐ。受信と送信の両方を確かめてから保存する。 */
+    login: (accountId: string, input: AccountEmailLoginInput) =>
+      fetchApi<ApiResponse<AccountEmailConnection>>(`${accountEmailPath(accountId)}/connection/login`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+        accountId,
+      }),
     /** 転送用アドレスを発行する。有効な接続があるときは 409（解除してから発行し直す）。 */
     issue: (accountId: string, mailbox: string) =>
       fetchApi<ApiResponse<AccountEmailConnection>>(`${accountEmailPath(accountId)}/connection`, {
@@ -60,6 +69,12 @@ export const accountEmailMethods = {
         { accountId },
       )
     },
+    /** お客さまへ返信する。同じ requestId は1通だけ送る。 */
+    reply: (accountId: string, threadId: string, input: AccountEmailReplyInput) =>
+      fetchApi<ApiResponse<{ messageId: string; sendStatus: 'sent' | 'unknown' }>>(
+        `${accountEmailPath(accountId)}/threads/${encodeURIComponent(threadId)}/replies`,
+        { method: 'POST', body: JSON.stringify(input), accountId },
+      ),
     /** 対応状況を変える。読んだ版を送り、ほかの人の変更や新着と食い違えば 409。 */
     updateStatus: (accountId: string, threadId: string, status: AccountEmailThreadStatus, expectedRevision: number) =>
       fetchApi<ApiResponse<{ status: AccountEmailThreadStatus; revision: number }>>(
@@ -80,6 +95,9 @@ export const accountEmailMethods = {
         body: '{}',
         accountId,
       }),
+    /** 写真と PDF を、その場で見るために取り寄せる。musubo には残らない。 */
+    viewAttachment: (accountId: string, attachmentId: string, signal?: AbortSignal) =>
+      fetchApiBlob(`${accountEmailPath(accountId)}/attachments/${encodeURIComponent(attachmentId)}/view`, { signal }),
     /** 添付を認証付きで取り、ブラウザの保存へ渡す。 */
     downloadAttachment: (accountId: string, attachmentId: string, filename: string, options?: { stepUpToken?: string }) =>
       downloadApiFile(`${accountEmailPath(accountId)}/attachments/${encodeURIComponent(attachmentId)}`, filename, options),

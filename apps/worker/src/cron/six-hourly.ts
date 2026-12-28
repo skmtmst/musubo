@@ -19,6 +19,7 @@ import { deleteExpiredRestaurantRawEmails } from '../services/restaurant-email-i
 import { runIsolatedScheduledJobs, type ScheduledJob } from '../services/scheduled-job-isolation.js';
 
 import { googleBusinessEnabled, restaurantTestEnabled } from '../lib/environment-features.js';
+import { purgeExpiredAiInputs } from '../features/ai-connect/index.js';
 import { purgeExpiredTrustedLogins } from '../services/trusted-login-retention.js';
 
 export async function runSixHourlyHeavyJobs(
@@ -29,6 +30,10 @@ export async function runSixHourlyHeavyJobs(
     {
       name: 'expired trusted logins',
       run: () => purgeExpiredTrustedLogins(env.DB, new Date(event.scheduledTime)),
+    },
+    {
+      name: 'expired AI inputs',
+      run: () => purgeExpiredAiInputs(env.DB, new Date(event.scheduledTime)),
     },
     {
       name: 'NEN tag refresh',
@@ -132,6 +137,15 @@ export async function runSixHourlyHeavyJobs(
         if (result && (result.imported > 0 || result.failed > 0)) {
           logger.log("billing_invoice_sync");
         }
+      },
+    },
+    {
+      // 入金と返金の記録から、代理店の報酬の明細を足す。何度動いても結果は同じ。
+      name: 'agency rewards',
+      run: async () => {
+        const { syncAgencyRewards } = await import('@line-crm/db');
+        const { added } = await syncAgencyRewards(env.DB, new Date(event.scheduledTime));
+        if (added > 0) logger.log('agency_rewards_sync');
       },
     },
     {

@@ -27,6 +27,12 @@ const askAbout = (question: string) => {
   fireEvent.change(screen.getByRole('textbox', { name: '質問' }), { target: { value: question } })
   fireEvent.click(screen.getByRole('button', { name: '聞く' }))
 }
+/** 読み取れない言葉を聞き、話のまとまりにも無いと答える。 */
+const askUnknown = async () => {
+  askAbout('ぬぬぬ')
+  await screen.findByText('うまく読み取れませんでした。何の話ですか？')
+  fireEvent.click(screen.getByRole('button', { name: 'どれもちがう' }))
+}
 
 beforeEach(() => {
   push.mockClear()
@@ -52,20 +58,30 @@ describe('むすぼんに聞く', () => {
     expect(screen.queryByRole('button', { name: 'まだ解決しない' })).toBeNull()
   })
 
-  it('用意した質問と違う言い方の時は、言い切らずに3つまでの候補を見せる', async () => {
+  it('どの話か決まらない時は、言い切らずに3つまでの候補を見せ、違えば何の話かを聞く', async () => {
     show()
     await open()
-    askAbout('予約してた配信、やっぱり送るのやめたくなった')
+    askAbout('メニューを変えたい')
     expect(await screen.findByText('近いのは、どれですか？')).toBeTruthy()
     const options = [...screen.getByRole('log').querySelectorAll('button')]
     expect(options.length).toBeLessThanOrEqual(4)
     expect(options.at(-1)?.textContent).toBe('どれもちがう')
+    const shown = options.map((option) => option.textContent)
+    fireEvent.click(options.at(-1)!)
+    expect(await screen.findByText('何の話ですか？')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'メニュー・フォーム' }))
+    expect(await screen.findByText(/の中で近いのは、どれですか？/)).toBeTruthy()
+    const next = [...screen.getByRole('log').querySelectorAll('button')].map((option) => option.textContent)
+    expect(next).toHaveLength(6)
+    expect(next.slice(0, -1).filter((label) => shown.includes(label))).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'どれもちがう' }))
+    expect(await screen.findByRole('button', { name: 'お問い合わせページを開く' })).toBeTruthy()
   })
 
-  it('答えが無い時は作らずに、聞いた内容を持って問い合わせページへ進む', async () => {
+  it('読み取れない時は、答えを作らずに何の話かを聞き、それでも無ければ聞いた内容を持って問い合わせページへ進む', async () => {
     show()
     await open()
-    askAbout('ぬぬぬ')
+    await askUnknown()
     fireEvent.click(await screen.findByRole('button', { name: 'お問い合わせページを開く' }))
     expect(push).toHaveBeenCalledWith('/hq/support')
     expect(takeInquiry()).toEqual({ subject: 'ぬぬぬ', body: '開いていた画面：一斉配信\n聞いたこと：ぬぬぬ' })
@@ -76,7 +92,7 @@ describe('むすぼんに聞く', () => {
     identity.current = { accountScope: 'assigned' as StaffMember['accountScope'] }
     show()
     await open()
-    askAbout('ぬぬぬ')
+    await askUnknown()
     expect(await screen.findByRole('button', { name: '問い合わせの文をコピーする' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'お問い合わせページを開く' })).toBeNull()
   })
@@ -85,7 +101,7 @@ describe('むすぼんに聞く', () => {
     identity.current = { accountScope: 'all', role: 'admin', readOnly: true }
     show()
     await open()
-    askAbout('ぬぬぬ')
+    await askUnknown()
     expect(await screen.findByRole('button', { name: '問い合わせの文をコピーする' })).toBeTruthy()
   })
 
@@ -94,7 +110,7 @@ describe('むすぼんに聞く', () => {
     window.addEventListener(UNSAVED_ACTION_EVENT, stay)
     show()
     await open()
-    askAbout('ぬぬぬ')
+    await askUnknown()
     fireEvent.click(await screen.findByRole('button', { name: 'お問い合わせページを開く' }))
     window.removeEventListener(UNSAVED_ACTION_EVENT, stay)
     expect(push).not.toHaveBeenCalled()
@@ -105,7 +121,7 @@ describe('むすぼんに聞く', () => {
   it('問い合わせページを開いている時は、移らずに1度だけ渡す', async () => {
     show({ screen: '/hq/support' })
     await open()
-    askAbout('ぬぬぬ')
+    await askUnknown()
     fireEvent.click(await screen.findByRole('button', { name: 'お問い合わせページを開く' }))
     expect(push).not.toHaveBeenCalled()
     expect(takeInquiry()?.subject).toBe('ぬぬぬ')
@@ -126,7 +142,7 @@ describe('むすぼんに聞く', () => {
   it('小さくたたんでも、会話は残る', async () => {
     show()
     await open()
-    askAbout('ぬぬぬ')
+    await askUnknown()
     await screen.findByRole('button', { name: 'お問い合わせページを開く' })
     fireEvent.click(screen.getByRole('button', { name: '小さくたたむ' }))
     expect(screen.queryByRole('log')).toBeNull()
@@ -148,7 +164,7 @@ describe('むすぼんに聞く', () => {
   it('出さない画面へ移って戻っても、会話は残る', async () => {
     const view = show()
     await open()
-    askAbout('ぬぬぬ')
+    await askUnknown()
     await screen.findByRole('button', { name: 'お問い合わせページを開く' })
     view.rerender(<MusubotWidget surface="desktop" screen="/rich-menus" away />)
     expect(document.querySelector('[data-musubot]')).toBeNull()

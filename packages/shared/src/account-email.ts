@@ -17,8 +17,14 @@ export type AccountEmailConnection = {
   connectionId: string | null
   address: string | null
   mailbox: string | null
-  /** 店メールは受信専用。返信は既存の共通メールかLINEを使う。 */
-  canReply: false
+  /** login＝お店のメールにログインして読み書きする。forward＝転送で受け取るだけ。 */
+  method?: AccountEmailMethod | null
+  /** ログインでつないだ時に選んだ種類。つなぎ直す時に同じ物を選んでおく。 */
+  provider?: AccountEmailProvider | null
+  /** 受信箱から返信できるか。転送だけの店では false。 */
+  canReply: boolean
+  /** 返信の差出人に出す名前。返信できない時は null。 */
+  replyFromName?: string | null
   /** Gmail・Yahoo!メールなどが転送先へ送る確認コード、または確認用 URL の文字列。文字としてだけ出す。 */
   forwardingConfirmation: string | null
   /**
@@ -30,7 +36,11 @@ export type AccountEmailConnection = {
   checkedAt: string | null
 }
 
-export type AccountEmailIssue = 'confirmation_delayed' | 'verification_expired' | 'automated_mail'
+export type AccountEmailProvider = 'gmail' | 'domain' | 'yahoo' | 'outlook'
+export type AccountEmailMethod = 'login' | 'forward'
+
+/** login_failed は、パスワードの変更などでお店のメールに入れなくなった時。unreachable は、しばらく読みに行けていない時。 */
+export type AccountEmailIssue = 'login_failed' | 'unreachable' | 'confirmation_delayed' | 'verification_expired' | 'automated_mail'
 
 /** 会話の対応状況。既存のメール・LINE と同じ4つ。 */
 export type AccountEmailThreadStatus = 'unread' | 'in_progress' | 'on_hold' | 'resolved'
@@ -41,7 +51,7 @@ export type AccountEmailInboxItem = {
   channel: 'email'
   accountId: string
   connectionId: string
-  canReply: false
+  canReply: boolean
   threadId: string
   customerName: string
   customerIdentifier?: string
@@ -72,11 +82,17 @@ export type AccountEmailAttachment = {
   filename: string
   contentType: string
   size: number
+  /** 押した時にできること。view はその場で見る、save は保存、shop_mail はお店のメールで見る（転送で受け取る店）。 */
+  access: 'view' | 'save' | 'shop_mail'
+  /** 中身が musubo に残っているか。false は、押した時にお店のメールから取り寄せる。 */
+  kept: boolean
 }
 
 export type AccountEmailMessage = {
   id: string
-  direction: 'incoming'
+  direction: 'incoming' | 'outgoing'
+  /** 返信の結果。unknown は、届いたかを確かめられなかった物。 */
+  send_status?: 'sent' | 'unknown' | null
   sender_email?: string | null
   sender_name?: string | null
   subject?: string | null
@@ -85,6 +101,9 @@ export type AccountEmailMessage = {
   sent_by_staff_name: string | null
   attachments?: AccountEmailAttachment[]
 }
+
+/** 返信の宛先と差出人。differsFromSender は、メールが差出人と別の返信先を指している時。 */
+export type AccountEmailReplyTarget = { recipientEmail: string; senderEmail: string; fromName: string; differsFromSender: boolean }
 
 /** 会話の詳細。既存のメールの会話と同じ形で、続きの位置も同じ。 */
 export type AccountEmailThreadDetail = {
@@ -103,7 +122,11 @@ export type AccountEmailThreadDetail = {
   accountId: string
   connectionId: string
   channel: 'email'
-  canReply: false
+  canReply: boolean
+  /** 返信できる時だけ入る。 */
+  reply?: AccountEmailReplyTarget | null
+  /** 返信できない理由。 */
+  replyBlocked?: 'forward' | 'login_failed' | 'no_reply' | null
   messages: AccountEmailMessage[]
   hasMoreOlder?: boolean
   oldestCursor?: string | null
@@ -112,5 +135,9 @@ export type AccountEmailThreadDetail = {
 
 /** 店舗のメールだけを返す。共有メールを混ぜず、失敗時も代替取得しない。 */
 export const ACCOUNT_EMAIL_API = '/api/account-email/:accountId';
+/** パスワードは送るだけで、どの応答にも返さない。サーバー名は自動で分からない時だけ入れる。 */
+export type AccountEmailLoginInput = { provider: AccountEmailProvider; address: string; password: string; imapHost?: string; smtpHost?: string };
 export type AccountEmailCreateInput = { mailbox: string };
+/** requestId は、押し直しても1通だけ送るための印。 */
+export type AccountEmailReplyInput = { text: string; requestId: string };
 export type AccountEmailStatusInput = { status: AccountEmailThreadStatus; expectedRevision: number };

@@ -15,6 +15,7 @@ import { FieldError } from '@/components/shared/form-controls'
 import { useFormErrors, type FormErrors } from '@/lib/use-form-errors'
 import { WEEKDAYS, minuteLabel } from './display'
 import styles from './visit-stamps.module.css'
+import group from './group.module.css'
 import NumberInput from '@/components/shared/number-field'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import { EntityMultiPickerDialog } from '@/components/shared/entity-picker'
@@ -44,23 +45,29 @@ const checkedProps = (fields: FormErrors, name: string, id: string) => ({ ...fie
 
 const toInt = (v: string) => (v.trim() === '' ? NaN : Number(v.replace(/[,，]/g, '')))
 
-export function RewardDialog({ open, reward, onClose, onSave }: {
+export function RewardDialog({ open, reward, onClose, onSave, stores }: {
+  /** 統括の共通カードだけ。特典を使える店を選ぶ。全部選んでいれば、店を決めない特典にする。 */
+  stores?: Array<{ id: string; name: string }>
   open: boolean; reward: VisitStampReward | null; onClose: () => void; onSave: (reward: VisitStampReward) => void
 }) {
   const [name, setName] = useState('')
   const [stamps, setStamps] = useState('')
+  const [places, setPlaces] = useState<string[]>([])
   const fields = useFormErrors()
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 欄の印の片付けは開いたときだけ
-  useEffect(() => { if (open) { setName(reward?.name ?? ''); setStamps(reward ? String(reward.stamps) : ''); fields.reset() } }, [open, reward])
+  useEffect(() => { if (open) { setName(reward?.name ?? ''); setStamps(reward ? String(reward.stamps) : ''); setPlaces(reward?.accountIds ?? stores?.map(store => store.id) ?? []); fields.reset() } }, [open, reward])
   const n = toInt(stamps)
   fields.define('name', '特典の名前', () => (name.trim() ? null : '特典の名前を入れてください。'), { required: true })
   fields.define('stamps', '何個で使えるか', () => (Number.isInteger(n) && n >= 1 ? null : '何個で使えるかを 1 以上の数で入れてください。'), { required: true })
+  fields.define('places', '使える店', () => (stores?.length && !places.length ? '使える店を1つ以上選んでください。' : null), { required: Boolean(stores?.length) })
+  const only = stores?.length && places.length < stores.length ? { accountIds: places } : {}
   return (
     <EditorSurface surface="dialog" footerAlign="center" open={open} title={reward ? '特典を変える' : '特典を足す'} confirmLabel={reward ? '変更する' : '足す'} onCancel={onClose}
-      onConfirm={() => { if (fields.submit().length === 0) onSave({ id: reward?.id ?? `reward-${Date.now().toString(36)}`, name: name.trim(), stamps: n }) }}>
+      onConfirm={() => { if (fields.submit().length === 0) onSave({ id: reward?.id ?? `reward-${Date.now().toString(36)}`, name: name.trim(), stamps: n, ...only }) }}>
       <div className={styles.dialogBody}>
         <CheckedField id="vs-reward-name" label="特典の名前" fields={fields} name="name"><SaveErrorField names={["name"]}><TextField {...checkedProps(fields, 'name', 'vs-reward-name')} value={name} onChange={(e) => setName(e.target.value)} placeholder="例：ドリンク 1杯" maxLength={100} /></SaveErrorField></CheckedField>
         <CheckedField id="vs-reward-stamps" label="何個で使えるか" fields={fields} name="stamps"><SaveErrorField names={["stamps"]}><NumberInput numericText {...checkedProps(fields, 'stamps', 'vs-reward-stamps')} value={stamps} onChange={(e) => setStamps(e.target.value)} inputMode="numeric" placeholder="例：5" /></SaveErrorField></CheckedField>
+        {stores?.length ? <CheckedField id="vs-reward-places" label="使える店" fields={fields} name="places"><div id="vs-reward-places" className={group.rewardStores} role="group" aria-label="使える店">{stores.map(store => <Checkbox key={store.id} checked={places.includes(store.id)} onCheckedChange={on => setPlaces(list => on ? [...list, store.id] : list.filter(id => id !== store.id))}>{store.name}</Checkbox>)}</div></CheckedField> : null}
       </div>
     </EditorSurface>
   )
@@ -135,8 +142,8 @@ export function MultiplierDialog({ open, multiplier, onClose, onSave }: {
           </div>
         </div>
         <div className={styles.row2}>
-          <CheckedField id="vs-mul-start" label="時間の始まり" fields={fields} name="start"><div {...fields.bind('start')}><SaveErrorField names={["start"]}><Select id="vs-mul-start" aria-label="時間の始まり" size="full" value={start} error={fields.error('start') ?? undefined} onChange={(v) => { fields.clear('start'); setStart(v) }} options={timeOptions} /></SaveErrorField></div></CheckedField>
-          <CheckedField id="vs-mul-end" label="時間の終わり" fields={fields} name="end"><div {...fields.bind('end')}><SaveErrorField names={["end"]}><Select id="vs-mul-end" aria-label="時間の終わり" size="full" value={end} error={fields.error('end') ?? undefined} onChange={(v) => { fields.clear('end'); setEnd(v) }} options={endOptions} /></SaveErrorField></div></CheckedField>
+          <CheckedField id="vs-mul-start" label="時間の始まり" fields={fields} name="start"><div {...fields.bind('start')}><SaveErrorField names={["start"]}><Select id="vs-mul-start" aria-label="時間の始まり" size="full" value={start} invalid={fields.invalid('start')} onChange={(v) => { fields.clear('start'); setStart(v) }} options={timeOptions} /></SaveErrorField></div></CheckedField>
+          <CheckedField id="vs-mul-end" label="時間の終わり" fields={fields} name="end"><div {...fields.bind('end')}><SaveErrorField names={["end"]}><Select id="vs-mul-end" aria-label="時間の終わり" size="full" value={end} invalid={fields.invalid('end')} onChange={(v) => { fields.clear('end'); setEnd(v) }} options={endOptions} /></SaveErrorField></div></CheckedField>
         </div>
         <div className={styles.row2}>
           <Field label="期間の始まり"><SaveErrorField names={["from"]}><DateField value={from} onChange={setFrom} /></SaveErrorField></Field>
@@ -229,7 +236,7 @@ export function PinDialog({ open, staff, busy, error, onClose, onSave }: {
     <Dialog open={open} title="店員の暗証番号" description="特典を使用済みにするとき、店員がお客さまのスマホで打つ4桁の番号です。保存したあとは番号を表示しません。" confirmLabel="保存する" busy={busy} error={error}
       onCancel={onClose} onConfirm={() => { if (fields.submit().length === 0) onSave(staffId, pin) }}>
       <div className={styles.dialogBody}>
-        <CheckedField id="vs-pin-staff" label="店員" fields={fields} name="staff"><div {...fields.bind('staff')}><SaveErrorField names={["staffId","staff_id"]}><EntitySelect id="vs-pin-staff" aria-label="店員" size="full" value={staffId} error={fields.error('staff') ?? undefined} onChange={(v) => { fields.clear('staff'); setStaffId(v) }} options={staff.map((s) => ({ ...entityOptionMetadata(s), value: s.id, label: s.name }))} /></SaveErrorField></div></CheckedField>
+        <CheckedField id="vs-pin-staff" label="店員" fields={fields} name="staff"><div {...fields.bind('staff')}><SaveErrorField names={["staffId","staff_id"]}><EntitySelect id="vs-pin-staff" aria-label="店員" size="full" value={staffId} invalid={fields.invalid('staff')} aria-describedby={fields.invalid('staff') ? 'vs-pin-staff-error' : undefined} onChange={(v) => { fields.clear('staff'); setStaffId(v) }} options={staff.map((s) => ({ ...entityOptionMetadata(s), value: s.id, label: s.name }))} /></SaveErrorField></div></CheckedField>
         <CheckedField id="vs-pin" label="暗証番号（4桁）" fields={fields} name="pin"><SaveErrorField names={["pin"]}><TextField {...checkedProps(fields, 'pin', 'vs-pin')} className={styles.pin} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" autoComplete="off" type="password" /></SaveErrorField></CheckedField>
       </div>
     </Dialog>
