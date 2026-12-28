@@ -614,8 +614,8 @@ export async function executeR2RuntimeStore(options: R2StoreOptions): Promise<R2
 }
 
 /** 要求入力を信用せず、永続的な所有台帳から後片付けを再試行する。 */
-export async function reconcileFailedOwnedImages(b:R2RuntimeBinding,runId:string,account:string):Promise<boolean> {
-  const result=await b.db.prepare(`SELECT status FROM hq_template_distribution_results WHERE run_id=? AND tenant_id=? AND target_account_id=?`).bind(runId,b.authority.tenantId,account).first<{status:string}>().catch(()=>null);
+export async function reconcileFailedOwnedImages(b:R2RuntimeBinding,runId:string,account:string,onFailure?:()=>void):Promise<boolean> {
+  const result=await b.db.prepare(`SELECT status FROM hq_template_distribution_results WHERE run_id=? AND tenant_id=? AND target_account_id=?`).bind(runId,b.authority.tenantId,account).first<{status:string}>().catch(()=>{onFailure?.();return null;});
   if(!result||result.status==='pending'||result.status==='staged')return false;
   const rows=(await b.db.prepare(`SELECT object_key,owner_token,state FROM hq_template_owned_r2_keys WHERE run_id=? AND tenant_id=? AND target_account_id=? AND state IN ('staged','cleanup_pending','cleaned') ORDER BY object_key`).bind(runId,b.authority.tenantId,account).all<{object_key:string;owner_token:string;state:'staged'|'cleanup_pending'|'cleaned'}>()).results;
   let clean=true;
@@ -628,7 +628,7 @@ export async function reconcileFailedOwnedImages(b:R2RuntimeBinding,runId:string
     if(current&&current.customMetadata?.ownerToken!==row.owner_token){clean=false;continue;}
     if(current)await b.bucket.delete(row.object_key);
     if(row.state!=='cleaned'&&!await setHqTemplateOwnedR2KeyState(b.db,{...key,expectedState:'cleanup_pending',state:'cleaned'}))clean=false;
-  } catch {clean=false;}
+  } catch {clean=false;onFailure?.();}
   return clean;
 }
 
@@ -655,15 +655,26 @@ async function cleanupOwnedPlan(b:R2RuntimeBinding,runId:string,account:string,p
 
 /** 完了した配布の未参照画像だけを既存の所有台帳で再回収する。 */
 export async function retryFailedOwnedImages(db: D1Database, bucket: R2Bucket): Promise<void> {
-  const rows = (await db.prepare(`SELECT DISTINCT k.run_id,k.tenant_id,k.target_account_id,r.template_id,r.template_version_id
+  const rows = (await db.prepare(`SELECT k.run_id,k.tenant_id,k.target_account_id,r.template_id,r.template_version_id
     FROM hq_template_owned_r2_keys k
     JOIN hq_template_distribution_results r ON r.run_id=k.run_id AND r.tenant_id=k.tenant_id AND r.target_account_id=k.target_account_id
     WHERE k.state IN ('staged','cleanup_pending') AND r.status NOT IN ('pending','staged')
-    ORDER BY k.run_id,k.tenant_id,k.target_account_id LIMIT 100`).all<{
+    GROUP BY k.run_id,k.tenant_id,k.target_account_id,r.template_id,r.template_version_id
+    ORDER BY MIN(k.updated_at),k.run_id,k.tenant_id,k.target_account_id LIMIT 20`).all<{
       run_id:string;tenant_id:string;target_account_id:string;template_id:string;template_version_id:string;
     }>()).results;
+  let failures = 0;
   for (const row of rows) {
-    await reconcileFailedOwnedImages({db,bucket,templateId:row.template_id,templateVersionId:row.template_version_id,
-      authority:{tenantId:row.tenant_id,actorId:'scheduled-cleanup',role:'owner',readOnly:false,accountScoped:false}},row.run_id,row.target_account_id);
+    let failed = false;
+    try {
+      // 保留や外部障害でも試行時刻を進め、後続の片付けへ順番を回す。
+      await db.prepare(`UPDATE hq_template_owned_r2_keys SET updated_at=? WHERE run_id=? AND tenant_id=? AND target_account_id=? AND state IN ('staged','cleanup_pending')`)
+        .bind(new Date().toISOString(),row.run_id,row.tenant_id,row.target_account_id).run();
+      await reconcileFailedOwnedImages({db,bucket,templateId:row.template_id,templateVersionId:row.template_version_id,
+        authority:{tenantId:row.tenant_id,actorId:'scheduled-cleanup',role:'owner',readOnly:false,accountScoped:false}},row.run_id,row.target_account_id,()=>{failed=true;});
+    } catch { failed = true; }
+    if (failed) failures++;
   }
+  // 使用中・所有者不一致の正常な保留は、障害として数えない。
+  if (failures) throw new Error('hq_template_image_cleanup_failed');
 }
