@@ -205,6 +205,7 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
   exempt('/api/internal', 'system', '内部サービス間経路'),
   exempt('/api/operations', 'system', '運用状態と監視'),
   exempt('/api/tenants', 'core', '統括管理'),
+  exempt('/api/agency', 'core', '代理店の画面。ルート内で本人の代理店だけに絞る'),
   exempt('/api/ops', 'core', '運営コンソール。ルート内で platform_admins を検証し、統括をまたいで読む'),
   exempt('/api/hq/style-starter-sets','core','統括の初期セット配布。各口で統括の役割と可視店を検証'),
   exempt('/api/hq/store-comparison','core','統括の現在の可視店だけの集計とCSV。各口で統括の役割・代理・取得時の店権限を確認'),
@@ -361,6 +362,13 @@ export const FEATURE_ROUTE_PATTERN_MANIFEST: readonly FeatureRoutePatternMetadat
     methods: ['GET', 'POST'],
     accountResolver: 'none',
     classification: { kind: 'public', reason: '招待メールのトークンで本人確認する運営メンバー登録の入口' },
+  },
+  {
+    // 代理店の招待を受ける口。メールの URL のトークンだけで守る
+    pattern: /^\/api\/auth\/agency-invite\//,
+    methods: ['GET', 'POST'],
+    accountResolver: 'none',
+    classification: { kind: 'public', reason: '招待メールのトークンで本人確認する代理店の登録の入口' },
   },
   {
     pattern: /^\/api\/hq\/billing\/webhook$/,

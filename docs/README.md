@@ -62,6 +62,7 @@
 - [利用の再開が取り消される不具合の反映履歴](release-log/unreleased/709-claude-resume-termination.md)
 - [公開サイトのトップ（むすぼんの3D）のコード案内](../sites/musubo/home3d/README.md)
 - [公開サイトのトップを3Dのページに置きかえる反映履歴](release-log/unreleased/707-claude-site-3d-home.md)
+- [代理店のしくみ（登録リンク・報酬・代理店の画面）の反映履歴](release-log/unreleased/706-claude-agency.md) — 反映履歴、確認 2026-12-28。
 - [初回案内窓・予約枠在庫・予約設定・共有メール・検索欄などの表示修正履歴](release-log/unreleased/699-kenta-screen-readability-fixes.md)
 - [端末へのお知らせの設定を追加](release-log/unreleased/622-kenta-c19-push-1221.md)
 - [座席・卓管理の表示修正](release-log/unreleased/630-kenta-restaurant-tables.md)

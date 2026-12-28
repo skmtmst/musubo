@@ -1,3 +1,4 @@
+import { mockAgencyBody } from './mock-agency.mjs'
 import { inboxC12Read, inboxC12Write, writeInboxMockResponse } from './mock-inbox-response.mjs'
 import { mediaLibraryResponse } from './mock-media-library.mjs'
 import { installMockServerEvents } from './mock-server-events.mjs'
@@ -3188,9 +3189,8 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
   if (method === 'GET' && pathname === '/api/auth/ops-invite/check') {
     return { success: true, data: { email: 'invited@example.com', name: '', needsPassword: true } }
   }
-  if (method === 'GET' && pathname === '/api/ops/me') {
-    return { success: true, data: OPS_ME }
-  }
+  if (method === 'GET' && pathname === '/api/ops/me') return { success: true, data: OPS_ME }
+  const agencyBody = method === 'GET' && mockAgencyBody(pathname); if (agencyBody) return agencyBody
   if (method === 'GET' && pathname === '/api/ops/impersonation/current') {
     return { success: true, data: null }
   }

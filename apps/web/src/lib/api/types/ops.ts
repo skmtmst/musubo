@@ -32,6 +32,9 @@ export type OpsTenantRow = {
   plan_status: 'exempt' | 'trialing' | 'active' | 'past_due' | 'canceled'
   trial_ends_at: string | null
   current_period_ends_at: string | null
+  /** 紹介した代理店。無ければ null。 */
+  agency_id?: string | null
+  agency_name?: string | null
   created_at: string
   updated_at: string
   account_count: number
@@ -48,6 +51,8 @@ export type OpsApplication = {
   email: string
   phone: string
   referral_source: string
+  agency_id?: string | null
+  agency_name?: string | null
   status: 'pending' | 'contacted' | 'approved' | 'rejected' | 'activated'
   contact_note: string | null
   contacted_at: string | null

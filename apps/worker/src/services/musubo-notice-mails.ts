@@ -67,6 +67,19 @@ export const opsInviteMailHtml = (input: { inviterName: string; acceptUrl: strin
   ],
 });
 
+export const agencyInviteMailHtml = (input: { agencyName: string; contactName: string; acceptUrl: string; existingAccount: boolean }): Html => notice({
+  eyebrow: '代理店のご招待', title: '代理店の画面へのご招待', greeting: `${input.agencyName} ${input.contactName} 様`,
+  blocks: [
+    text('musubo の代理店の画面にご招待します。お店に渡す登録リンクと、月ごとの報酬を見られます。'),
+    text(input.existingAccount
+      ? '次のボタンを開いて進んでください。パスワードは、いまお使いの musubo と同じです。'
+      : '次のボタンを開いて、お名前とパスワードを決めてください。続けて二段階認証を設定すると、画面に入れます。'),
+    button(input.acceptUrl, '招待を受ける'),
+    note('このボタンの有効期限は 7 日です。期限が過ぎたときは、musubo の担当者に送り直しをご依頼ください。'),
+    note('お心当たりが無い場合は、このメールを破棄してください。登録は行われません。'),
+  ],
+});
+
 export type SupportMailContent = { rows: readonly MusuboMailSummaryRow[]; body: string; attachmentUrls: readonly string[] };
 
 const supportBlocks = (input: SupportMailContent): NoticeMailBlock[] => [
