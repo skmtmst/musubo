@@ -185,7 +185,7 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
       <InboxThreadLoading loading={!detail && !error}>{detail?.messages.map((message, index, messages) => <Fragment key={message.id}>
         {index === 0 || !sameYmd(messages[index - 1].created_at, message.created_at) ? <InboxMessageDay first={index === 0}>{formatDayJa(message.created_at)}</InboxMessageDay> : null}
         <InboxMessage outgoing={message.direction === 'outgoing'} last={index === messages.length - 1 && !waiting.length} time={formatTime(message.created_at)} senderName={message.direction === 'outgoing' ? message.sent_by_staff_name || '担当者' : undefined} sendStatus={message.direction === 'outgoing' ? message.send_status ?? 'sent' : undefined}><LinkedText text={message.body_text} />
-          {message.attachments?.length ? <StoreEmailFiles accountId={accountId} files={message.attachments} disabled={role === null} lockedReason={attachmentLockedReason} onSave={download} canConnect={canManageRole(role) && !impersonating} /> : null}
+          {message.attachments?.length ? <StoreEmailFiles accountId={accountId} files={message.attachments} disabled={role === null} lockedReason={attachmentLockedReason} onDownload={download} canConnect={canManageRole(role) && !impersonating} /> : null}
         </InboxMessage>
       </Fragment>)}
       {waiting.map((reply, index) => <Fragment key={reply.requestId}>
