@@ -578,6 +578,7 @@
 ## 運用と配備
 
 - [musubo 新リポジトリへの共有検証配備の切り替え準備](deploy/musubo-staging-cutover.md) — 旧経路の停止措置と残る切り替え手順、確認 2026-11-07。
+- [本番で問題が出たときに前の版へ戻す手順書](deploy/rollback-production.md) — 戻す目安・最初の5分・コードとDBの切り戻し・二重防止と確認表、確認 2026-12-28。
 
 - [開発ガイド](development.md)
 - [PULL_REQUEST_TEMPLATE.md](../.github/PULL_REQUEST_TEMPLATE.md)
@@ -2422,3 +2423,4 @@
 - [紹介者詳細の支払いタブの間隔と重複検出一覧の列幅を整えた反映履歴](release-log/unreleased/0000-kenta-layout-fixes-1228.md) — 反映履歴、確認 2026-12-28。
 - [権限不足や一部読み込み失敗の案内保護と予約印刷の自動検査を追加した反映履歴](release-log/unreleased/0000-kenta-guards-1228.md) — 反映履歴、確認 2026-12-28。
 - [テンプレートの作成・編集やデリバリー受注などの操作途中と権限表示を直した反映履歴](release-log/unreleased/0000-kenta-flow-fixes-1228.md) — 反映履歴、確認 2026-12-28。
+- [過去の予約台帳の案内帯と見出しの間隔を整えた反映履歴](release-log/unreleased/0000-kenta-rollback-guide-1228.md) — 反映履歴、確認 2026-12-28。

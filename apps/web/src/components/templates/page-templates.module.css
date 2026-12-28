@@ -10,6 +10,9 @@
   color: var(--color-ink); background: var(--color-board-tint);
 }
 :global(:root) .frame[data-standalone] { width: 100%; margin: 0; min-height: 100%; }
+/* 過去の飲食店予約の案内帯が先に出る板は、負の上余白で帯へ重ならず、帯の下余白（12）で題と離す。 */
+:global(:root) :global([data-past-restaurant-notice]) + .frame:not([data-standalone]) { margin-top: 0; }
+:global(:root) :global([data-past-restaurant-notice]) + .frame:not([data-standalone]) > .heading { padding-top: 0; }
 /* 比較・分析は見出しから下端まで同じ地にする。 */
 :global(:root) .frame[data-template-layout='store-comparison'] { background: var(--color-canvas); }
 :global(:root) .frame:is([data-template-layout='event-list'], [data-template-layout='event-roster'], [data-template-layout='distribution']) {
