@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { emptyHoursWorkspace, type HoursWorkspace, type HoursWorkspaceData } from '@line-crm/shared'
 import { restaurantGoogleApi, type GoogleProfileData, type GoogleChange } from '@/lib/restaurant-google-api'
 import { guideDraftKey, readGuideDraft, writeGuideDraft } from '@/lib/scoped-guide-draft'
+import { useAutosaveHeld } from '@/lib/use-autosave-held'
 import { errorMessage } from './format'
 import { importServices } from './hours-model'
 
@@ -21,6 +22,7 @@ export function useHoursWorkspace(accountId:string, retainDraft = false) {
  const version=useRef(0),current=useRef(workspace),savedRef=useRef(''),scopeGen=useRef(0),loadGen=useRef(0),prevAccount=useRef(accountId),queue=useRef<Promise<unknown>>(Promise.resolve()),blocked=useRef(false)
  const scope=useRef<string|null>(null)
  const editedHere=useRef(false)
+ const held=useAutosaveHeld()
  const load=useCallback(async(force=false, onRefreshError?: (message: string) => void)=>{
   const myScope=scopeGen.current,myLoad=++loadGen.current
   const isCurrent=()=>scopeGen.current===myScope&&loadGen.current===myLoad
@@ -78,8 +80,10 @@ export function useHoursWorkspace(accountId:string, retainDraft = false) {
     finally{if(scopeGen.current===myScope)setSaving(false)}
    });queue.current=task;return task
  },[accountId])
- useEffect(()=>{if(!editedHere.current||!config||JSON.stringify(workspace)===saved||blocked.current)return;const timer=setTimeout(()=>{void persist(workspace).catch(()=>undefined)},600);return()=>clearTimeout(timer)},[workspace,config,saved,persist])
+ useEffect(()=>{if(!editedHere.current||!config||JSON.stringify(workspace)===saved||blocked.current||held)return;const timer=setTimeout(()=>{void persist(workspace).catch(()=>undefined)},600);return()=>clearTimeout(timer)},[workspace,config,saved,persist,held])
  const flush=useCallback(async()=>{await queue.current;await persist(current.current)},[persist])
+ /** 残していない変更を捨てて、残してある案に戻す。 */
+ const revert=useCallback(()=>{if(savedRef.current)update(JSON.parse(savedRef.current) as HoursWorkspace)},[update])
  const restoreReview=useCallback(async()=>{
   const myScope=scopeGen.current
   const ids=current.current.draft.reviewIds
@@ -104,5 +108,5 @@ export function useHoursWorkspace(accountId:string, retainDraft = false) {
   if(scopeGen.current!==myScope)return
   const profile=await restaurantGoogleApi.profile(accountId);if(scopeGen.current===myScope)setData(profile)
  },[accountId,persist,update])
- return {data,config,workspace,update,loading,error,saveError,saving,saved:JSON.stringify(workspace)===saved,load,flush,review,restoreReview,changes,setChanges,complete}
+ return {data,config,workspace,update,loading,error,saveError,saving,saved:JSON.stringify(workspace)===saved,load,flush,revert,held,review,restoreReview,changes,setChanges,complete}
 }

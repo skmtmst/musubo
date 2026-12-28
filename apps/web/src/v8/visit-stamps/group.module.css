@@ -1,0 +1,52 @@
+.stores {
+  display: block;
+  contain: inline-size;
+  white-space: normal;
+  font-size: var(--tpl-e78-sub-size);
+  line-height: var(--tpl-e78-sub-lh);
+  color: var(--color-ink-secondary);
+}
+
+.storeList {
+  display: flex;
+  flex-direction: column;
+}
+
+.storeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tpl-stamp-store-gap);
+  padding: var(--tpl-stamp-store-pad);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.storeRow:last-child {
+  border-bottom: 0;
+}
+
+.moveNote {
+  padding-inline-start: var(--tpl-e78-indent);
+  font-size: var(--tpl-e78-sub-size);
+  line-height: var(--tpl-e78-sub-lh);
+  color: var(--color-ink-secondary);
+}
+
+.rewardStores {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.month {
+  width: min(var(--tpl-stamp-month-w), 100%);
+}
+
+.earn {
+  display: block;
+  white-space: nowrap;
+  font-size: var(--tpl-e78-sub-size);
+  line-height: var(--tpl-e78-sub-lh);
+  color: var(--color-ink-secondary);
+}

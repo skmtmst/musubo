@@ -404,5 +404,12 @@
     "disposition": "error-visible",
     "count": 1,
     "reason": "403 FEATURE_DISABLEDだけは機能がオフなので組なしで全店を表示する。他の取得失敗はstatus=errorで表示し再試行できる。hq-store-compare/listの両方の動作試験で確認し、一般失敗をreadyへ変える逆変異で赤を確かめる。"
+  },
+  {
+    "filename": "src/v8/visit-stamps/held-operation-memory.ts",
+    "fingerprint": "aac3e98b6909221a",
+    "disposition": "local-parser",
+    "count": 1,
+    "reason": "この画面で控えた押印の操作（結果待ち）をブラウザの保存から読む部品。壊れた値は控え無しとして扱い、サーバーからの読み込みの失敗ではない（結果はサーバーの記録で読み直す）。"
   }
 ]

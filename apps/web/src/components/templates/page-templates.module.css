@@ -75,6 +75,8 @@
 :global(:root) .toolbar:is([data-toolbar-spacing='section'], [data-toolbar-spacing='stats']) { padding-block: var(--polish-space-card); }
 /* 比較・分析だけは見出しと操作の間に余白を残す。 */
 :global(:root) .frame:not([data-template-layout='store-comparison']) > .heading + .listBody > .split:first-child > .main > .toolbar:first-child:not([data-collapsed-only]):not(:has(> [data-kpi-strip])) { padding-top: 0; }
+/* フォルダの列がある一覧は、道具の段の上端を左の［〇〇を作る］とそろえる。0 だと白い面の縁に検索欄が重なる。 */
+:global(:root) .frame:not([data-template-layout='store-comparison']) > .heading + .listBody > .split:first-child > .folders + .main > .toolbar:first-child:not([data-collapsed-only]):not(:has(> [data-kpi-strip])) { padding-top: var(--tpl-folder-pad-block); }
 :global(:root) .toolbar[data-notice-spacing='section'] { row-gap: var(--polish-space-card); }
 :global(:root) .toolbar[data-explanation-only] { padding-bottom: 0; }
 :global(:root) .toolbar[data-toolbar-row-gap='card'] { row-gap: var(--polish-space-card); }

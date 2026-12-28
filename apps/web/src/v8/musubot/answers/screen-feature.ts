@@ -1,3 +1,4 @@
+import type { AccountStyle } from '@line-crm/shared'
 import type { QuestionAnswer } from './answer-types'
 
 const pathOf = (href: string) => href.split(/[?#]/)[0]
@@ -22,7 +23,21 @@ export function featureOfScreen(rows: readonly QuestionAnswer[], screen: string)
   return best?.[0] ?? null
 }
 
-/** 回答の案内先が、いまの画面と違うか。 */
-export function leadsElsewhere(row: QuestionAnswer, screen: string): row is QuestionAnswer & { href: string } {
-  return Boolean(row.href) && pathOf(row.href as string) !== screen
+/** 回答の案内先が、いまの画面と違うか。同じ画面でも、別のタブなら違うとみなす。 */
+export function leadsElsewhere(row: QuestionAnswer, screen: string, search = ''): row is QuestionAnswer & { href: string } {
+  if (!row.href) return false
+  if (pathOf(row.href) !== screen) return true
+  const wanted = new URLSearchParams(row.href.split('?')[1] ?? '')
+  const current = new URLSearchParams(search)
+  return [...wanted].some(([name, value]) => current.get(name) !== value)
+}
+
+/** 飲食店の型だけで使う画面と、飲食店の型では使わない画面。同じ「予約」でも、使う画面が型で違う。 */
+const ONLY_RESTAURANT = new Set(['予約台帳', '座席・卓管理', '予約枠・在庫', 'メニュー管理', 'デリバリー受注', 'LINE来店フォロー'])
+const NOT_RESTAURANT = new Set(['予約管理', '予約設定', '自分の勤務'])
+
+/** その店の型では、ふだん使わない画面の回答か。型が分からない時は、どれも使うものとして扱う。 */
+export function isForOtherStyle(feature: string, style: AccountStyle | null): boolean {
+  if (style === null) return false
+  return (style === 'restaurant' ? NOT_RESTAURANT : ONLY_RESTAURANT).has(feature)
 }

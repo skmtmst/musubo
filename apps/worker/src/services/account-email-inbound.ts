@@ -1,17 +1,10 @@
 import { validateAccountEmailAttachment } from './account-email-attachments.js';
 import PostalMime from 'postal-mime';
 import type { Env } from '../worker-env.js';
+import { hashMail, mailText, storeIncomingMail } from '../features/store-mail/index.js';
 
-export const accountEmailPrefix = 'inbox-';
 const maxRawBytes = 10 * 1024 * 1024;
-const chunkBytes = 256 * 1024;
 export const verificationSubject = '【musubo】メール転送の受信確認';
-
-export async function hashMail(value: string | ArrayBuffer) {
-  const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
 
 export async function receiveAccountEmail(message: ForwardableEmailMessage, env: Env['Bindings']) {
   const db = env.DB;
@@ -20,9 +13,9 @@ export async function receiveAccountEmail(message: ForwardableEmailMessage, env:
     return message.setReject('受信用アドレスが無効です');
   }
   const connection = await db
-    .prepare("SELECT c.id,c.status FROM account_email_connections c JOIN line_accounts a ON a.id=c.account_id WHERE a.is_active=1 AND a.archived_at IS NULL AND c.address=? AND c.status <> 'revoked'")
+    .prepare("SELECT c.id,c.status,c.mailbox FROM account_email_connections c JOIN line_accounts a ON a.id=c.account_id WHERE a.is_active=1 AND a.archived_at IS NULL AND c.address=? AND c.status <> 'revoked'")
     .bind(address)
-    .first<{ id: string; status: string }>();
+    .first<{ id: string; status: string; mailbox: string }>();
   if (!connection) return message.setReject('受信用アドレスが無効です');
   if (message.rawSize > maxRawBytes) return message.setReject('メールは10 MiBまで受信できます');
   const reader = message.raw.getReader();
@@ -51,7 +44,7 @@ export async function receiveAccountEmail(message: ForwardableEmailMessage, env:
   });
   const subject = (mail.subject || '(件名なし)').slice(0, 1000);
   const sender = mail.from?.address?.trim().toLowerCase();
-  const body = (mail.text || stripHtml(mail.html || '')).slice(0, 200_000);
+  const body = mailText(mail);
   if (subject.includes(verificationSubject)) {
     const proof = body.match(/musubo-verify=([0-9a-f-]{36})\b/);
     if (proof)
@@ -117,72 +110,9 @@ export async function receiveAccountEmail(message: ForwardableEmailMessage, env:
     for (const file of mail.attachments) validateAccountEmailAttachment(file);
   } catch { return message.setReject('安全に扱えない形式の添付が含まれています'); }
   const key = await hashMail(mail.messageId?.trim() || raw);
-  const id = crypto.randomUUID();
-  const now = new Date().toISOString();
-  const thread = `SELECT t.id FROM account_email_threads t JOIN account_email_connections c ON c.id=t.connection_id
-    WHERE c.id=? AND c.status='connected' AND t.customer_email=?`;
-  await db.batch([
-    db
-      .prepare(
-        `INSERT INTO account_email_threads(id,connection_id,customer_email,customer_name,subject,last_message_at)
-      SELECT ?,id,?,?,?,? FROM account_email_connections WHERE id=? AND status='connected'
-      ON CONFLICT(connection_id,customer_email) DO NOTHING`,
-      )
-      .bind(crypto.randomUUID(), sender, mail.from?.name || null, subject, now, connection.id),
-    db
-      .prepare(
-        `INSERT INTO account_email_messages(id,thread_id,dedup_key,subject,body_text,created_at)
-      SELECT ?,t.id,?,?,?,max(?,coalesce((SELECT strftime('%Y-%m-%dT%H:%M:%fZ',max(created_at),'+0.001 seconds') FROM account_email_messages WHERE thread_id=t.id),'')) FROM (${thread}) t WHERE true ON CONFLICT(thread_id,dedup_key) DO NOTHING`,
-      )
-      .bind(id, key, subject, body, now, connection.id, sender),
-    db
-      .prepare(
-        `INSERT INTO notifications(id,event_type,title,body,channel,status,line_account_id,category)
-      SELECT m.id,'account_email_received','店舗メールを受信しました','受信箱のメールで確認できます。','dashboard','sent',c.account_id,'info'
-      FROM account_email_messages m JOIN account_email_threads t ON t.id=m.thread_id JOIN account_email_connections c ON c.id=t.connection_id
-      WHERE m.id=? AND c.id=? AND c.status='connected'`,
-      )
-      .bind(id, connection.id),
-    ...mail.attachments.flatMap((file) => {
-      const content = file.content as ArrayBuffer;
-      const fileId = crypto.randomUUID();
-      const statements = [
-        db
-          .prepare(
-            `INSERT INTO account_email_attachments(id,message_id,filename,content_type,size)
-        SELECT ?,id,?,?,? FROM account_email_messages WHERE id=?`,
-          )
-          .bind(fileId, (file.filename || 'attachment').slice(0, 240), file.mimeType, content.byteLength, id),
-      ];
-      for (let offset = 0; offset < content.byteLength; offset += chunkBytes) {
-        statements.push(
-          db
-            .prepare(
-              `INSERT INTO account_email_attachment_parts(attachment_id,part,content)
-          SELECT id,?,? FROM account_email_attachments WHERE id=?`,
-            )
-            .bind(offset / chunkBytes, new Uint8Array(content.slice(offset, offset + chunkBytes)), fileId),
-        );
-      }
-      return statements;
-    }),
-  ]);
-}
-
-// Plain text only. HTML is never served as markup.
-function stripHtml(html: string): string {
-  return html
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  const stored = await storeIncomingMail(db, {
+    connectionId: connection.id, mailbox: connection.mailbox, mail, key,
+    attachments: mail.attachments.map((file) => ({ filename: file.filename || 'attachment', mimeType: file.mimeType, size: (file.content as ArrayBuffer).byteLength })),
+  });
+  if (stored === 'no_sender') message.setReject('送信元を確認できません');
 }

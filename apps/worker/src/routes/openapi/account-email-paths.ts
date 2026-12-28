@@ -44,6 +44,28 @@ export const accountEmailPaths = {
       ],
     },
   },
+  '/api/account-email/{accountId}/connection/login': {
+    post: {
+      ...operation('店のメールにログインでつなぐ。受信と送信の両方を確かめてから保存する'),
+      requestBody: { required: true, content: { 'application/json': { schema: {
+        type: 'object',
+        required: ['provider', 'address', 'password'],
+        properties: {
+          provider: { type: 'string', enum: ['gmail', 'domain', 'yahoo'] },
+          address: { type: 'string', format: 'email' },
+          password: { type: 'string', format: 'password', writeOnly: true },
+          imapHost: { type: 'string', description: 'サーバーが見つからない時だけ、smtpHost と一緒に渡す' },
+          smtpHost: { type: 'string' },
+        },
+      } } } },
+      responses: {
+        200: { description: 'つながった接続の状態。パスワードは返さない' },
+        409: { description: 'つないでいるメールが変わりました' },
+        422: { description: 'つなげない理由（code）' },
+        429: { description: '何度も試したため、しばらくつなげません' },
+      },
+    },
+  },
   '/api/account-email/{accountId}/connection/verify': {
     post: operation('元の店舗窓口に転送確認メールを送信・再送'),
   },
@@ -52,6 +74,16 @@ export const accountEmailPaths = {
     parameters: [account, { name: 'sort', in: 'query', schema: { type: 'string', enum: ['latest'] }, description: 'latestは未読に関わらず最新順。省略時は未読優先。' }],
   } },
   '/api/account-email/{accountId}/threads/{id}': { get: operation('店舗メール会話の履歴と添付情報', true) },
+  '/api/account-email/{accountId}/threads/{id}/replies': {
+    post: {
+      ...operation('店のメールから返信を1通送る。同じ requestId は何度送っても1通', true),
+      requestBody: { required: true, content: { 'application/json': { schema: {
+        type: 'object',
+        required: ['text', 'requestId'],
+        properties: { text: { type: 'string', maxLength: 10_000 }, requestId: { type: 'string', format: 'uuid' } },
+      } } } },
+    },
+  },
   '/api/account-email/{accountId}/threads/{id}/status': {
     patch: operation('会話の対応状況を版番号つきで更新', true),
   },
@@ -68,6 +100,19 @@ export const accountEmailPaths = {
           content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } },
         },
         404: { description: '添付が見つかりません' },
+      },
+    },
+  },
+  '/api/account-email/{accountId}/attachments/{id}/view': {
+    get: {
+      ...operation('写真とPDFの添付を、その場で見る', true),
+      responses: {
+        200: { description: '写真かPDF', content: { 'image/*': { schema: { type: 'string', format: 'binary' } }, 'application/pdf': { schema: { type: 'string', format: 'binary' } } } },
+        404: { description: '添付が見つからない（FILE_NOT_FOUND）か、お店のメールに無い（FILE_GONE）' },
+        409: { description: 'お店のメールに入れない（LOGIN_FAILED）' },
+        422: { description: '安全を確かめられない（FILE_UNSAFE）' },
+        429: { description: '1分に30回まで' },
+        503: { description: '取り寄せられない（NOT_FETCHED）' },
       },
     },
   },

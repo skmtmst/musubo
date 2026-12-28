@@ -95,7 +95,7 @@ export function registerRestaurantSetupProgressRoutes(routes: Hono<Env>) {
         AND EXISTS(SELECT 1 FROM rt_store_followup_step_bindings b WHERE b.store_id=s.id AND b.enabled=1)) AS followup_ready,
       EXISTS(SELECT 1 FROM entry_routes er WHERE er.line_account_id=s.line_account_id AND er.is_active=1 AND er.stopped_at IS NULL) AS friend_add_url,
       EXISTS(SELECT 1 FROM broadcast_message_assets a WHERE a.line_account_id=s.line_account_id AND a.kind='coupon' AND a.published_version>0 AND a.coupon_stopped_at IS NULL) AS coupon_published,
-      EXISTS(SELECT 1 FROM visit_stamp_card_accounts va JOIN visit_stamp_cards vc ON vc.id=va.card_id AND vc.active=1 WHERE va.line_account_id=s.line_account_id) AS visit_stamp_card,
+      EXISTS(SELECT 1 FROM visit_stamp_card_accounts va JOIN visit_stamp_cards vc ON vc.id=va.card_id AND vc.is_current=1 AND vc.active=1 WHERE va.line_account_id=s.line_account_id) AS visit_stamp_card,
       EXISTS(SELECT 1 FROM (${restaurantFollowupEnabledRowsSql}) fe WHERE fe.store_id=s.id AND fe.trigger='review_request') AS review_request,
       EXISTS(SELECT 1 FROM rt_intake_addresses ia WHERE ia.store_id=s.id AND ia.status='active') AS intake_address_ready,
       EXISTS(SELECT 1 FROM account_settings st WHERE st.line_account_id=s.line_account_id

@@ -21,6 +21,8 @@ import { bookingMonthly } from './routes/booking-monthly.js';
 import { bookingPassBilling } from './routes/booking-pass-billing.js';
 import { deliveryPurposePreview } from './routes/delivery-purpose-preview.js';
 import { mcpRpc } from './routes/mcp-rpc.js';
+import { aiConnectOauth } from './routes/ai-connect-oauth.js';
+import { aiConnectManage } from './routes/ai-connect.js';
 import { customerSegments } from './routes/customer-segments.js';
 import { memberRanks } from './routes/member-ranks.js';
 import { storeComparison } from './routes/store-comparison.js';
@@ -61,6 +63,7 @@ import { scenarioDrafts } from './routes/scenario-drafts.js';
 import { broadcastMediaDirect } from './routes/broadcast-media-direct.js';
 import { hqBroadcasts } from './routes/hq-broadcasts.js';
 import { visitStamps } from './routes/visit-stamps.js';
+import { groupVisitStamps } from './routes/hq-visit-stamps.js';
 
 import { Hono, type Context } from 'hono';
 import { noindexHeaderMiddleware, robotsTxtHandler } from './lib/robots.js';
@@ -223,6 +226,8 @@ import { hqMediaLibrary } from './routes/hq-media-library.js';
 import { hqSupport } from './routes/hq-support.js';
 import { hqBilling } from './routes/hq-billing.js';
 import { authEmail } from './routes/auth-email.js';
+import { agency } from './routes/agency.js';
+import { opsAgencies } from './routes/ops-agencies.js';
 import { opsInvite } from './routes/ops-invite.js';
 import { opsSupport } from './routes/ops-support.js';
 import { opsDashboard } from './routes/ops-dashboard.js';
@@ -277,6 +282,7 @@ export const ADMIN_REQUEST_HEADERS = [
   'Idempotency-Key',
   'X-Confirm-Irreversible',
   'X-Line-Harness-Source',
+  'X-Visit-Stamp-Contract',
   'X-Impersonation-Reason',
   'X-Store-Device-Operator-Id',
   'x-step-up-token',
@@ -367,6 +373,7 @@ app.route('/', hqFormTests);
 app.route('/', hqBroadcasts);
 app.route('/', ops);
 app.route('/', opsApplications);
+app.route('/', opsAgencies);
 app.route('/', opsPricingConditions);
 app.route('/', opsMusuboExistingTenant);
 app.route('/', hqMusuboQuotes);
@@ -442,6 +449,8 @@ app.route('/', aiAnswerLogs);
 app.route('/', deliveryPurposePreview);
 app.route('/', mcpConnections);
 app.route('/', mcpRpc);
+app.route('/', aiConnectOauth);
+app.route('/', aiConnectManage);
 app.route('/', operatorPush);
 app.route('/', chats);
 app.route('/', chatMessages);
@@ -537,6 +546,7 @@ app.route('/', siteTracking);
 app.route('/', snsConnections);
 // 飲食店向けの検証専用領域。既存NEN機能とはAPI/DB名前空間を分離する。
 app.route('/', visitStamps);
+app.route('/', groupVisitStamps);
 app.route('/', restaurantExternalLinks);
 app.route('/', restaurantTest);
 app.route('/', restaurantCustomerBooking);
@@ -555,6 +565,7 @@ app.route('/', hqSupport);
 app.route('/', hqBilling);
 app.route('/', authEmail);
 app.route('/', opsInvite);
+app.route('/', agency);
 app.route('/', opsSupport);
 app.route('/', opsDashboard);
 app.route('/', opsBilling);

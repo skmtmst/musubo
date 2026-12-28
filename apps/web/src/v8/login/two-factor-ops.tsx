@@ -1,4 +1,5 @@
 'use client'
+import { isAgencyLoginReturn } from '@/lib/admin-session'
 import { twoFactorFailureMessage } from '@/v8/login/two-factor/two-factor-error'
 import { requestPasskeyLoginOptions, verifyPasskeyLogin } from '@/lib/passkey-login-transport'
 import { responseApiError } from '@/lib/api'
@@ -45,6 +46,8 @@ export function opsTwoFactorFailureMessage(caught: unknown, fallback = '認証�
 }
 
 export default function OpsTwoFactorV8({ scope = 'ops' }: { scope?: 'ops' | 'admin' }) {
+  const [agencyReturn, setAgencyReturn] = useState(false)
+  useEffect(() => { setAgencyReturn(isAgencyLoginReturn(window.location.search)) }, [])
   const saveErrors = useSaveFormErrors()
   const [typedCode, setCode] = useState('')
   const [succeeded, setSucceeded] = useState(false)
@@ -158,7 +161,7 @@ export default function OpsTwoFactorV8({ scope = 'ops' }: { scope?: 'ops' | 'adm
   const codeLabel = '認証コード（6桁）'
   const title = isAdmin ? '認証アプリで本人確認' : '6桁の確認'
   const adminHelp = '認証アプリの 6 桁のコードを入れてください。'
-  const backHref = scope === 'ops' ? '/ops/login' : '/login'
+  const backHref = scope === 'ops' ? '/ops/login' : agencyReturn ? '/agency/login' : '/login'
   /* 6 マスの下の 1 行：何が起きたかを言う（違った・通った・入れている時の案内）。確かめ中はボタンが言う。 */
   const status = error
     ? { tone: 'danger', text: error }

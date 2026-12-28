@@ -919,7 +919,7 @@
   --tpl-af-cr-rail-gap: 14px; --tpl-af-cr-side-pad: var(--polish-space-card); --tpl-af-cr-list-lh: 19px; --tpl-af-cr-kv-pad: 8px 0; --tpl-af-cr-conflict-pad: 12px 16px; --tpl-af-cr-choice-pad: 12px 10px; --tpl-af-cr-choice-gap: 4px; --tpl-af-cr-choice-title-lh: 19px; --tpl-af-cr-choice-note-lh: 16px;
   --tpl-af-stack-gap: 2px; --tpl-af-pill-pad: 2px 8px; --tpl-af-pill-gap: 4px; --tpl-af-pill-lh: 18px; --tpl-af-ops-gap: 6px;
   --tpl-af-notice-after: 0px; --tpl-af-num-pad-end: 8px; --tpl-af-tab-pad-bottom: 6px; --tpl-af-ro-before: 8px; --tpl-af-ro-after: 16px; /* 振込先の注意の帯と今回の締めの箱の間（・帯の上下は12）。 */ --tpl-af-notice-stack-gap: 12px;
-  --tpl-af-saved-w: 154px; --tpl-af-search-w: 240px; --tpl-af-foot-pad: 12px 24px; --tpl-af-viewer-create-h: 52px;
+  --tpl-agency-row-h: 52px; --tpl-agency-link-w: 640px; --tpl-af-saved-w: 154px; --tpl-af-search-w: 240px; --tpl-af-foot-pad: 12px 24px; --tpl-af-viewer-create-h: 52px;
   --tpl-af-dr-w: 620px; --tpl-af-dr-pad: 24px; --tpl-af-dr-gap: 16px; --tpl-af-dr-shadow: -8px 0 24px rgb(29 29 31 / 0.16); --tpl-af-dr-head-gap: 4px; --tpl-af-dr-title-lh: 32px; --tpl-af-dr-close: 36px;
   --tpl-af-dr-tab-gap: 24px; --tpl-af-dr-tab-pad-bottom: 8px; --tpl-af-dr-tab-line: 2px; --tpl-af-dr-kpi-value-lh: 23px; --tpl-af-dr-kpi-sub-lh: 14px; --tpl-af-dr-kpi-gap: 2px; --tpl-af-dr-kpi-pad: 10px 12px; --tpl-af-dr-row-gap: 10px; --tpl-af-dr-row-h: var(--polish-table-row); --tpl-af-dr-row-pad: 8px 12px;
   --tpl-af-dr-card-pad: var(--polish-space-card); --tpl-af-dr-text-lh: 18px; --tpl-af-dr-foot-pad: 12px;
@@ -1063,11 +1063,11 @@
   /* 隠れた所の誤りの数の丸（・ErrorCountBadge）。 */
   --tpl-error-badge-size: 18px;
   --tpl-error-badge-gap: 6px;
-  --tpl-stamp-history-date-w: 15%;
-  --tpl-stamp-history-friend-w: 20%;
-  --tpl-stamp-history-count-w: 18%;
-  --tpl-stamp-history-reason-w: 21%;
-  --tpl-stamp-history-actor-w: 17%;
+  --tpl-stamp-history-date-w: 16%; /* 日時は右の欄が出て表が狭い時も全部見せる。縮めるのは「何で」「誰が」。 */
+  --tpl-stamp-history-friend-w: 18%;
+  --tpl-stamp-history-count-w: 17%;
+  --tpl-stamp-history-reason-w: 20%;
+  --tpl-stamp-history-actor-w: 20%;
   --tpl-stamp-history-menu-w: 9%;
   --tpl-stamp-image-w: 96px;
   --tpl-stamp-image-h: 60px;
@@ -1078,7 +1078,7 @@
   --tpl-stamp-card-pad: var(--polish-space-card);
   --tpl-stamp-hours-w: 64px; --tpl-stamp-check-w: 18px;
   --tpl-stamp-expiry-slot-w: 140px;
-  --tpl-stamp-expiry-length-w: 120px;
+  --tpl-stamp-expiry-length-w: 120px; --tpl-stamp-month-w: 200px; --tpl-stamp-store-gap: 4px 16px; --tpl-stamp-store-pad: 12px 0;
   --tpl-stamp-appearance-gap: 16px;
   --tpl-e78-qr-zero: 0; --tpl-e78-qr-progress: 4px; --tpl-e78-qr-thumb: 96px; --tpl-e78-qr-count: 44px;
   /* 来店スタンプ（提案 E-7 w4SBbv）。 */ --tpl-e78-body-pad: 4px 24px 24px; --tpl-e78-body-gap: 24px; --tpl-e78-row-gap: 24px; --tpl-e78-card-pad: var(--polish-space-card); --tpl-e78-card-gap: var(--polish-space-row); --tpl-e78-card-gap-s: 12px; --tpl-e78-card-h: 579px; --tpl-e78-radius: var(--polish-radius-card); --tpl-e78-radius-s: var(--polish-radius-small); --tpl-e78-radius-xs: var(--polish-radius-small); --tpl-e78-title-gap: 6px; --tpl-e78-title-size: var(--polish-text-section); --tpl-e78-title-lh: 23px; --tpl-e78-field-gap: var(--polish-space-field); --tpl-e78-pair-gap: var(--polish-space-field); --tpl-e78-label-size: var(--polish-text-support); --tpl-e78-label-lh: 20px; --tpl-e78-name-size: var(--polish-text-body); --tpl-e78-name-lh: 21px; --tpl-e78-sub-size: var(--polish-text-support); --tpl-e78-sub-lh: 18px; --tpl-e78-tiny-size: 10px; --tpl-e78-tiny-lh: 15px; --tpl-e78-reward-pad: 10px 12px; --tpl-e78-chip-w: 56px; --tpl-e78-chip-h: 28px; --tpl-e78-pill: var(--polish-radius-pill); --tpl-e78-preview-pad: 14px; --tpl-e78-slot: 36px; --tpl-e78-slot-gap: 8px; --tpl-e78-slot-line: 1.5px; --tpl-e78-radio-gap: 8px; --tpl-e78-indent: 28px; --tpl-e78-switch-pad: 8px 0; --tpl-e78-section-gap: var(--polish-space-field); --tpl-e78-head-pad: 12px 20px; --tpl-e78-row-pad: 8px 20px; --tpl-e78-col-gap: 16px; --tpl-e78-col-photo: 72px; --tpl-e78-thumb-w: 56px; --tpl-e78-thumb-h: 40px; --tpl-e78-col-stamps: 64px; --tpl-e78-col-date: 110px; --tpl-e78-col-state: 250px; --tpl-e78-side-w: 380px; --tpl-e78-step-gap: 8px; --tpl-e78-step-size: 16px; --tpl-e78-step-lh: 24px; --tpl-e78-col-when: 120px; --tpl-e78-col-count: 150px; --tpl-e78-col-why: 240px; --tpl-e78-col-actor: 200px; --tpl-e78-col-menu: 36px; --tpl-e78-row-h: var(--polish-table-row); --tpl-e78-paper-row-h: var(--polish-table-row); --tpl-e78-edge: 20px; --tpl-e78-photo-max: 480px; --tpl-e78-icon: 16px; --tpl-e78-pin-w: 120px; --tpl-e78-ring: inset 0 0 0 1px var(--color-hairline); --tpl-e78-ring-reward: inset 0 0 0 1.5px var(--color-accent-deep);

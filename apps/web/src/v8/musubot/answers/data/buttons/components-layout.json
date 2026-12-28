@@ -1,12 +1,15 @@
 {"sources":[
+{"screens":["/settings/ai-connect","/settings/booking-media","/settings/sns"],"buttons":[
+{"id":"b0ce33fca1a","revision":"9eff1d31","label":"設定","place":"連携先の画面の上の道しるべ","what":"設定の画面へ移る、画面の上の道しるべです。","after":"設定の画面へ移ります。"},
+{"id":"bd7d569b106","revision":"dcd804d0","label":"連携","place":"連携先の画面の上の道しるべ","what":"つなげるサービスの一覧へ戻る道しるべです。","after":"「連携」の一覧へ移ります。"}
+]},
 {"screens":["/automations","/ec-commerce","/emergency","/inflow-links","/line-notifications","/staff","/staff/edit","/webhooks"],"buttons":[
 {"id":"b4d48f80d0e","revision":"68e1b604","label":"左側のタブを表示","place":"横に長いタブの並び","what":"左に隠れているタブが見えるように、並びを動かします。","after":"見える所が動くだけです。画面は切り替わりません。"},
 {"id":"bfde3a9e1da","revision":"40bde007","label":"右側のタブを表示","place":"横に長いタブの並び","what":"右に隠れているタブが見えるように、並びを動かします。","after":"見える所が動くだけです。画面は切り替わりません。"}
 ]},
 {"screens":"*","buttons":[
 {"id":"b568726e8cf","revision":"13f5447c","label":"お客さまのデザイン","place":"設定の画面の左の「設定の中のメニュー」","what":"予約や回答フォームなど、お客さまに見える画面の見た目を決める画面を開きます。","after":"開くだけです。直したら、開いた画面で保存します。"},
-{"id":"b26b350fcfc","revision":"950cd340","label":"メール・SNS連携","place":"設定の画面の左の「設定の中のメニュー」","what":"メール・Googleビジネス・Instagramをつなぐ画面を開きます。","after":"開くだけです。"},
-{"id":"be719163a78","revision":"47b2864d","label":"予約サイト・グルメ媒体","place":"設定の画面の左の「設定の中のメニュー」（飲食店だけ）","what":"店ごとの予約サイトやグルメ媒体のURLを登録する画面を開きます。","after":"開くだけです。"},
+{"id":"bc38941dfdc","revision":"5955d048","label":"連携","place":"設定の画面の左の「設定の中のメニュー」","what":"予約サイト・Instagram・Google・メール・AIなど、つなげるサービスの一覧を開きます。","after":"開くだけです。"},
 {"id":"b47fb46a3ff","revision":"9cca4de2","label":"〇（はじめの設定・機能設定など、設定の項目の名前）","place":"設定の画面と統括の設定の画面の左のメニュー","what":"選んだ名前の設定の画面を開きます。","after":"開くだけです。使えない項目は出ません。"}
 ]},
 {"screens":"*","buttons":[
