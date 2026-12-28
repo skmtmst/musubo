@@ -426,7 +426,7 @@ it('後続の確認事項は横並びを増やさず1枚へまとめ、次の手
 it('全手順が済みのときだけ達成帯の右端に「ガイドをもう一度見る」を出し、閲覧のみ・一般担当者は理由付きで止める', async () => {
   const { GuideSharedProvider } = await import('@/v8/onboarding/public/guide-shared/index')
   const startReview = vi.fn()
-  const guide = { phase: 'done' as const, stepKey: null, procedureIndex: 1, anchor: null, pausedAnchor: null, start: vi.fn(), pause: vi.fn(), resume: vi.fn(), reset: vi.fn(), advanceProcedure: vi.fn(), startReview }
+  const guide = { canReview: true, phase: 'done' as const, stepKey: null, procedureIndex: 1, anchor: null, pausedAnchor: null, start: vi.fn(), pause: vi.fn(), resume: vi.fn(), reset: vi.fn(), advanceProcedure: vi.fn(), startReview }
 
   state.stepState = 'todo'
   const view = render(<GuideSharedProvider value={{ guide, summary: null }}><GettingStarted /></GuideSharedProvider>)
@@ -440,6 +440,10 @@ it('全手順が済みのときだけ達成帯の右端に「ガイドをもう�
   expect(button.getAttribute('data-variant')).not.toBe('primary')
   fireEvent.click(button)
   expect(startReview).toHaveBeenCalledTimes(1)
+
+  /* 通常のガイドが途中で見直しを始められない間は、押せる人にも出さない。 */
+  view.rerender(<GuideSharedProvider value={{ guide: { ...guide, canReview: false }, summary: null }}><GettingStarted /></GuideSharedProvider>)
+  expect(screen.queryByRole('button', { name: 'ガイドをもう一度見る' })).toBeNull()
 
   startReview.mockClear()
   state.role = 'viewer'
