@@ -1,5 +1,5 @@
 import {
-  getLineAccountsByIds, getMusuboIndividualQuote, getMusuboTenantBilling, getTenantBilling, musuboQuoteFromRecord,
+  getLineAccountsByIds, getMusuboIndividualQuote, getMusuboTenantBilling, getTenantBilling, musuboQuoteFromRecord, recordHeadquartersCharge,
 } from '@line-crm/db';
 import {
   ADDITION_HOLD_DAYS, friendAllowanceForLineCount, jstDate, lineBasicDiscountForDate,
@@ -427,6 +427,7 @@ export async function reconcilePaidMusuboLine(env: WorkerBindings, additionId: s
   await reconcile(core, coreAmountYen, env.STRIPE_PRODUCT_MUSUBO_CORE,
     billing.billing_interval, 'core');
   await reconcile(options, optionsAmountYen, env.STRIPE_PRODUCT_MUSUBO_OPTIONS, 'month', 'options');
+  await recordHeadquartersCharge(env.DB, tenantId, count > 1 ? schedule.headquartersYen : 0);
   const activatedAt = new Date().toISOString();
   const updates = await env.DB.batch([
     env.DB.prepare(`UPDATE musubo_pending_additions SET status='activated',activated_at=?,updated_at=?,

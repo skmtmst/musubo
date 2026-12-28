@@ -35,7 +35,8 @@ const LINE_LOGIN_FAILURE_CODES = new Set([
  * 入れた後に /api/auth/session で運営メンバーかを確かめてから /ops へ進む。
  * 二段階認証が要る人は /login/two-factor（設定がまだなら setup）へ送る。
  */
-export default function OpsLoginV8() {
+export default function OpsLoginV8({ area = 'ops' }: { area?: 'ops' | 'agency' }) {
+  const agency = area === 'agency'
   const saveErrors = useSaveFormErrors()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -90,7 +91,7 @@ export default function OpsLoginV8() {
     const res = await authRequest<{ twoFactor: boolean; twoFactorSetup?: boolean; challengeToken?: string; sessionToken?: string }>('/api/auth/password/login', {
       email: email.trim(),
       password,
-      next: 'ops',
+      next: area,
       turnstileToken,
     })
     turnstileRef.current?.reset()
@@ -102,11 +103,11 @@ export default function OpsLoginV8() {
     }
     resetAuthSelectionCleared(localStorage, sessionStorage)
     if (res.data.twoFactorSetup && res.data.challengeToken) {
-      window.location.assign(twoFactorChallengeHandoffPath('/login/two-factor/setup?next=ops', res.data.challengeToken))
+      window.location.assign(twoFactorChallengeHandoffPath('/login/two-factor/setup?next=' + area, res.data.challengeToken))
       return
     }
     if (res.data.twoFactor && res.data.challengeToken) {
-      window.location.assign(twoFactorChallengeHandoffPath('/login/two-factor?next=ops', res.data.challengeToken))
+      window.location.assign(twoFactorChallengeHandoffPath('/login/two-factor?next=' + area, res.data.challengeToken))
       return
     }
     if (res.data.sessionToken) storeAdminSession(res.data.sessionToken, res.csrfToken)
@@ -114,6 +115,9 @@ export default function OpsLoginV8() {
       try { localStorage.setItem('lh_csrf', res.csrfToken) } catch (saveFailure) {
         saveErrors.capture(saveFailure) /* Cookie のセッションで足りる */ }
     }
+
+    // 代理店のログインは必ず二段階認証を通るので、ここへは来ない。来た時は、画面側の確認に任せる。
+    if (agency) { window.location.assign('/agency'); return }
 
     const apiUrl = process.env.NEXT_PUBLIC_API_URL
     try {
@@ -153,14 +157,14 @@ export default function OpsLoginV8() {
       busyRef.current = null
       return setBusy(null)
     }
-    window.location.assign(`${apiUrl}/api/auth/line?${new URLSearchParams({ next: 'ops', handoff: beginAdminLoginHandoff() })}`)
+    window.location.assign(`${apiUrl}/api/auth/line?${new URLSearchParams({ next: area, handoff: beginAdminLoginHandoff() })}`)
   }
 
   return (
     <SaveErrorScope errors={saveErrors}><main className={styles.page} data-design-node="D9JALJ">
       <div className={styles.brand}>
         <MusuboLogo size="ops" />
-        <span className={styles.brandSub}>運営コンソール</span>
+        <span className={styles.brandSub}>{agency ? '代理店の画面' : '運営コンソール'}</span>
       </div>
       <Card variant="form" className={styles.card} aria-labelledby="ops-login-title">
         <PageHeading inset="none" title="ログイン" titleId="ops-login-title" titleAs="h1" />
@@ -184,18 +188,18 @@ export default function OpsLoginV8() {
             <LogIn aria-hidden="true" />ログイン
           </Button>
         </form>
-        <div className={styles.or} aria-hidden="true">
+        {agency ? null : <><div className={styles.or} aria-hidden="true">
           <span className={styles.rule} />
           <span>または</span>
           <span className={styles.rule} />
         </div>
         <Button fullWidth variant="line" onClick={lineLogin} disabled={busy !== null} className={styles.wide} busy={busy === 'line'} busyLabel="LINEへ移動中…">
           <LineLoginMark />LINE でログイン
-        </Button>
-        <Link href="/password/forgot" className={styles.forgot}>パスワードを忘れた方はこちら</Link>
-        <p className={styles.note}>運営メンバーの招待を受けた方は、招待メールのリンクから設定してください</p>
+        </Button></>}
+        <Link href={agency ? '/password/forgot?next=agency' : '/password/forgot'} className={styles.forgot}>パスワードを忘れた方はこちら</Link>
+        <p className={styles.note}>{agency ? '初めての方は、招待メールのリンクからパスワードを決めてください' : '運営メンバーの招待を受けた方は、招待メールのリンクから設定してください'}</p>
       </Card>
-      <p className={styles.foot}>この画面は運営メンバーだけが開けます。操作はすべて記録されます。</p>
+      <p className={styles.foot}>{agency ? 'この画面は、musubo の代理店の方だけが開けます。' : 'この画面は運営メンバーだけが開けます。操作はすべて記録されます。'}</p>
     </main></SaveErrorScope>
   )
 }
