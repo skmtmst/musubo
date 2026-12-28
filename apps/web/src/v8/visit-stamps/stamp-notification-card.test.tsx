@@ -316,6 +316,26 @@ describe('スタンプが増えたら LINE で知らせる（管理画面）', (
     expect(screen.queryByText('サーバー見本（通常）：スタンプが1個たまりました。')).toBeNull()
   })
 
+  it('サーバーが切り替えの欄の理由を返したらスイッチの下に出し、店を変えたら残さない', async () => {
+    const reason = 'この店では通知をオンにできません。LINE の接続を確かめてください。'
+    fx.saveNotificationSettings.mockRejectedValueOnce(Object.assign(new Error('invalid'), { status: 422, fields: { enabled: reason } }))
+
+    const view = render(<VisitStampsV8 />)
+    const toggle = await screen.findByRole('switch', { name: 'スタンプが増えたら LINE で知らせる' })
+    fireEvent.click(toggle)
+
+    expect(await screen.findByText(reason)).toBeTruthy()
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect(toggle.getAttribute('aria-invalid')).toBe('true')
+    expect(screen.queryByText('通知の設定を保存できませんでした')).toBeNull()
+
+    fx.accountId = 'acc-2'
+    view.rerender(<VisitStampsV8 />)
+    await waitFor(() => expect(fx.notificationSettings).toHaveBeenLastCalledWith('acc-2'))
+    await screen.findByRole('switch', { name: 'スタンプが増えたら LINE で知らせる' })
+    expect(screen.queryByText(reason)).toBeNull()
+  })
+
   it('読み込みに失敗した時は「オフ」のスイッチに見せず、状態不明として操作を止めて再読み込みできる', async () => {
     fx.notificationSettings
       .mockRejectedValueOnce(new Error('取得失敗'))

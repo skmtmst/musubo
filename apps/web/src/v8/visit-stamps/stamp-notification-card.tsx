@@ -5,6 +5,7 @@ import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import Notice from '@/components/shared/notice'
 import { SaveConflictBand, isSaveConflict } from '@/components/shared/save-conflict'
+import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import StatusBadge from '@/components/shared/status-badge'
 import { notifySaved } from '@/components/shared/toast'
 import { ToggleField } from '@/components/shared/toggle'
@@ -39,6 +40,7 @@ function isSameAccount(left: string | null | undefined, right: string | null | u
 }
 
 export interface StampNotificationState {
+  saveErrors: ReturnType<typeof useSaveFormErrors>
   status: 'idle' | 'loading' | 'ready' | 'error'
   shownEnabled: boolean
   enabledForPreview: boolean
@@ -61,6 +63,7 @@ export function useStampNotificationSettings({
   canManage: boolean
   formatFailure: (caught: unknown, fallback: string) => string
 }): StampNotificationState {
+  const saveErrors = useSaveFormErrors()
   const mounted = useRef(true)
   const currentAccount = useRef(accountId)
   currentAccount.current = accountId
@@ -88,7 +91,8 @@ export function useStampNotificationSettings({
       savingLockAccount.current = null
       saveSeq.current += 1
     }
-  }, [accountId])
+    saveErrors.reset()
+  }, [accountId, saveErrors])
 
   const load = useCallback(async () => {
     if (!mounted.current || !accountId) return
@@ -172,7 +176,7 @@ export function useStampNotificationSettings({
       setPending(null)
       if (isSaveConflict(caught)) {
         setConflictAccount(targetAccount)
-      } else {
+      } else if (!saveErrors.capture(caught)) {
         setSaveFailure({
           accountId: targetAccount,
           text: formatFailure(caught, '通知の設定を保存できませんでした。もう一度お試しください。'),
@@ -186,11 +190,11 @@ export function useStampNotificationSettings({
         setSavingAccount(prev => (isSameAccount(prev, targetAccount) ? null : prev))
       }
     }
-  }, [accountId, canManage, formatFailure, record])
+  }, [accountId, canManage, formatFailure, record, saveErrors])
 
   const enabledForPreview = status === 'ready' && shownEnabled && saved !== null
 
-  return {
+  return { saveErrors,
     status,
     shownEnabled,
     enabledForPreview,
@@ -224,16 +228,20 @@ export function StampNotificationCard({
     >
       {state.status === 'ready' ? (
         <>
-          <ToggleField
-            checked={state.shownEnabled}
-            disabled={!canManage || state.saving}
-            disabledReason={state.saving ? '保存しています' : undefined}
-            lockedReason={lockedReason}
-            onChange={next => void state.toggle(next)}
-            description={NOTIFY_DESCRIPTION}
-          >
-            {NOTIFY_TITLE}
-          </ToggleField>
+          <SaveErrorScope errors={state.saveErrors}>
+            <SaveErrorField names={['enabled']}>
+              <ToggleField
+                checked={state.shownEnabled}
+                disabled={!canManage || state.saving}
+                disabledReason={state.saving ? '保存しています' : undefined}
+                lockedReason={lockedReason}
+                onChange={next => void state.toggle(next)}
+                description={NOTIFY_DESCRIPTION}
+              >
+                {NOTIFY_TITLE}
+              </ToggleField>
+            </SaveErrorField>
+          </SaveErrorScope>
           {state.conflict ? (
             <SaveConflictBand
               reloadVariant="secondary"
