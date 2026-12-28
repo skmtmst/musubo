@@ -141,7 +141,7 @@ export async function postMileageAdjustment(
     if (!current) throw new MileageAdjustmentError('friend_not_found');
     if (!lotsTable) {
       const results = await db.batch([insertAdjustment()]);
-      if (Number(results[0]?.meta?.changes ?? 0) === 1) break;
+      if (Number(results[0]?.meta?.changes ?? 0) > 0) break;
       const replay = await findAdjustment(db, programId, input.idempotencyKey);
       if (replay) return adjustmentResult(replay, fingerprint, true);
       throw new MileageAdjustmentError('insufficient_balance');
@@ -192,7 +192,7 @@ export async function postMileageAdjustment(
             AND EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ?)`,
       ).bind(plan, plan, plan, id),
     ]);
-    if (Number(results[0]?.meta?.changes ?? 0) === 1) break;
+    if (Number(results[0]?.meta?.changes ?? 0) > 0) break;
     const replay = await findAdjustment(db, programId, input.idempotencyKey);
     if (replay) {
       const result = adjustmentResult(replay, fingerprint, true);

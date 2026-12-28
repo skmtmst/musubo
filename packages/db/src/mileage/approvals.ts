@@ -423,7 +423,7 @@ export async function voidMileageLedgerEntry(
       const results = lots
         ? await db.batch([guardProbe(db, lots.guard), insert(lots.guard), ...lots.statements])
         : [null, await insert(null).run()];
-      if (Number(results[1]?.meta?.changes ?? 0) === 1) {
+      if (Number(results[1]?.meta?.changes ?? 0) > 0) {
         return { entry, reversalEntryId: reversalId, replayed: false };
       }
       const raced = await db
