@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { expect, it } from 'vitest';
-import { PERSONAL_DATA_COLUMNS, personalAssignments, personalClearColumns, personalEmptyValue } from '../src/personal-data-columns.js';
+import { PERSONAL_DATA_COLUMNS, personalAssignments, personalClearColumns, personalEmptyValue, personalTenantScope } from '../src/personal-data-columns.js';
 import { RETENTION_TABLES, PURGE_KEPT_ROWS } from '../src/data-retention-tables.js';
 import { checkExpressions } from '../src/personal-data-matrix.js';
 
@@ -16,7 +16,7 @@ it('保持する表の消去値は実DDLの単独CHECKをすべて満たす', ()
     const failures: string[] = [];
     const mixedTables = new Set<string>();
     for (const [table, columns] of Object.entries(PERSONAL_DATA_COLUMNS)) {
-      if (RETENTION_TABLES[table]?.category !== 'retain' && !PURGE_KEPT_ROWS[table]) continue;
+      if ((RETENTION_TABLES[table]?.category === 'purge' && !PURGE_KEPT_ROWS[table]) || !personalTenantScope(table, '?')) continue;
       const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(table) as { sql: string }).sql;
       const clear = new Map(personalClearColumns(table));
       for (const expression of checkExpressions(sql)) {
