@@ -499,7 +499,7 @@
 - [デリバリー受注の動き（BEHAVIOR.md）](../apps/web/src/v8/restaurant/delivery/BEHAVIOR.md)
 - [電話予約・ウォークイン（V8）の動き](../apps/web/src/v8/restaurant/front-desk/BEHAVIOR.md)
 - [Googleビジネス（V8）の動き](../apps/web/src/v8/restaurant/google/BEHAVIOR.md)
-- [予約枠・在庫の動き（BEHAVIOR.md）](../apps/web/src/v8/restaurant/inventory/BEHAVIOR.md)
+- [予約枠・休業日の動き（BEHAVIOR.md）](../apps/web/src/v8/restaurant/inventory/BEHAVIOR.md)
 - [LINE来店フォロー（V8・融合 B-186）の動き](../apps/web/src/v8/restaurant/line-followup/BEHAVIOR.md)
 - [メニュー管理の動き（BEHAVIOR.md）](../apps/web/src/v8/restaurant/menu/BEHAVIOR.md)
 - [組織・権限（V8）の動き](../apps/web/src/v8/restaurant/organization/BEHAVIOR.md)
@@ -2438,3 +2438,4 @@
 - [来店スタンプの確認と前のカード表示の修正](release-log/unreleased/0000-kenta-stamp-followups-1228.md) — 反映履歴、確認 2026-12-28。
 - [サーバー小修正の反映履歴](release-log/unreleased/0000-kenta-server-d-ipad-1228.md)
 - [店舗用iPadの通信断時のロック修正](release-log/unreleased/0000-kenta-ipad-lock-1228.md)
+- [休業日・貸切の入口整理と完了後ガイド見直しの反映履歴](release-log/unreleased/0000-kenta-screen-d-1228.md) — 反映履歴、確認 2026-12-28。

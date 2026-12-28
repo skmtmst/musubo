@@ -11,7 +11,7 @@ const output = process.env.LEDGER_SHOTS
 const screens = [
   ['reservations', '予約台帳'],
   ['tables', '座席・卓管理'],
-  ['inventory', '予約枠・在庫'],
+  ['inventory', '予約枠・休業日'],
 ]
 
 test('飲食店3画面は共通タブなしで左メニューと画面内の行き先から移動できる', async () => {

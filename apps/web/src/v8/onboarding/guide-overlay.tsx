@@ -28,6 +28,16 @@ const TABLE_GUIDE_WIDTH = 316
 const TABLE_GUIDE_GAP = 27
 const TABLE_GUIDE_TOP = 91
 
+export type GuideReviewOverlay = {
+  index: number
+  total: number
+  title: string
+  body: string
+  onBack: () => void
+  onNext: () => void
+  onEnd: () => void
+}
+
 export type GuideOverlayProps = {
   /** 案内中だけ出す。一時停止・未開始・完了では何も出さない。 */
   active: boolean
@@ -57,6 +67,8 @@ export type GuideOverlayProps = {
    * 同じ段でも店によって手順が違うときに渡す。渡した段は、この1手順だけとして数える。
    */
   procedureOverride?: GuideProcedure | null
+  /** 完了後のガイド見直し。保存状態を変えず各行き先で戻る・次へ・終わるを出す。 */
+  review?: GuideReviewOverlay | null
 }
 
 function readRect(element: Element): Rect {
@@ -76,17 +88,17 @@ function readVisibleRect(element: Element, container: Element): Rect | null {
 
 export function GuideOverlay({
   active, showOverlay = true, stepKey, stepLabel, stepOrder, procedureIndex, onTargetScreen = false,
-  segments, onAdvanceProcedure, onPause, scripted = true, nextLabel, showProcedure = true, procedureOverride = null,
+  segments, onAdvanceProcedure, onPause, scripted = true, nextLabel, showProcedure = true, procedureOverride = null, review = null,
 }: GuideOverlayProps) {
-  const total = !scripted ? 0 : procedureOverride ? 1 : guideProcedureTotal(stepKey)
+  const total = review ? review.total : !scripted ? 0 : procedureOverride ? 1 : guideProcedureTotal(stepKey)
   /*
     台本に無い手順番号（古い保存値など）でも案内を消さない。
     台本が分かっている段なら最後の手順に寄せて見せる。段そのものが分からない時だけ何も出さない。
   */
-  const courseEditorStep = scripted && stepKey === 'friendAdd' && procedureIndex >= 2
+  const courseEditorStep = !review && scripted && stepKey === 'friendAdd' && procedureIndex >= 2
   const safeIndex = total > 0 ? Math.min(Math.max(procedureIndex, 1), total) : procedureIndex
-  const procedure = scripted && showProcedure ? procedureOverride ?? guideProcedure(stepKey, safeIndex) : null
-  const anchorName = procedure?.anchor ?? null
+  const procedure = !review && scripted && showProcedure ? procedureOverride ?? guideProcedure(stepKey, safeIndex) : null
+  const anchorName = review ? null : procedure?.anchor ?? null
 
   const [bottomOffset, setBottomOffset] = useState(0)
   const [slot, setSlot] = useState<HTMLElement | null>(null)
@@ -232,7 +244,7 @@ export function GuideOverlay({
     対象を持つ手順で、待っても対象が現れない時だけ止める。
   */
   useEffect(() => {
-    if (!active || !stepLabel || (target && onTargetScreen) || (!anchorName && onTargetScreen)) return
+    if (!active || review || !stepLabel || (target && onTargetScreen) || (!anchorName && onTargetScreen)) return
     const timer = window.setTimeout(() => {
       if (anchorName && document.querySelector(`[data-guide-anchor="${anchorName}"]`)) { measure(); return }
       /*
@@ -244,17 +256,18 @@ export function GuideOverlay({
       onPause()
     }, MISSING_ANCHOR_WAIT_MS)
     return () => window.clearTimeout(timer)
-  }, [active, anchorName, target, measure, onPause, onTargetScreen, stepLabel])
+  }, [active, anchorName, target, measure, onPause, onTargetScreen, review, stepLabel])
 
-  /* ESCで一時停止（枠14 izsr5）。 */
+  /* ESCで一時停止（見直し中は見直しを終了）（枠14 izsr5）。 */
+  const onEscape = review ? review.onEnd : onPause
   useEffect(() => {
     if (!active) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) onPause()
+      if (event.key === 'Escape' && !event.defaultPrevented) onEscape()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [active, onPause])
+  }, [active, onEscape])
 
   /*
     対象を押した時に進む手順（trigger 'click'）。
@@ -279,9 +292,9 @@ export function GuideOverlay({
     const observer = new ResizeObserver(measureHeight)
     observer.observe(balloon)
     return () => observer.disconnect()
-  }, [active, procedure, slot, hasViewport])
+  }, [active, procedure, review, slot, hasViewport])
 
-  if (!active || !showOverlay || !stepKey || !viewport) return null
+  if (!active || !showOverlay || (!stepKey && !review) || !viewport) return null
 
   const desktopTable = slot && tableDialog && tableDialog.left + tableDialog.width + TABLE_GUIDE_GAP + TABLE_GUIDE_WIDTH + 16 <= viewport.width &&
     tableDialog.top + TABLE_GUIDE_TOP + balloonHeight + 16 <= viewport.height ? tableDialog : null
@@ -336,7 +349,29 @@ export function GuideOverlay({
       ) : null}
 
       <div ref={stackRef} className={styles.stack}>
-        {procedure ? <div
+        {review ? (
+          <div
+            ref={balloonRef}
+            className={styles.balloon}
+            style={{ left: placement.left, top: placement.top }}
+            role="status"
+            aria-live="polite"
+            data-guide-balloon={`review:${review.index + 1}`}
+          >
+            <div className={styles.balloonHeader}>
+              <span className={styles.pill}>{`手順 ${review.index + 1}/${review.total}`}</span>
+              <span className={styles.title}>{review.title}</span>
+            </div>
+            <p className={styles.body}>{review.body}</p>
+            <div className={styles.balloonFooter}>
+              <Button presentation="quiet-text" onClick={review.onEnd}>終わる</Button>
+              <div className={styles.balloonQuiet}>
+                <Button size="compact" disabled={review.index <= 0} onClick={review.onBack}>戻る</Button>
+                <Button size="compact" disabled={review.index >= review.total - 1} onClick={review.onNext}>次へ</Button>
+              </div>
+            </div>
+          </div>
+        ) : procedure ? <div
           ref={balloonRef}
           className={styles.balloon}
           style={{ left: placement.left, top: placement.top }}
@@ -388,7 +423,7 @@ export function GuideOverlay({
           </div>
         ) : null}
         {/* 吹き出しが出ない手順（台本が無い・公開の確かめ中）の操作。黒い帯は出さない（A03）。 */}
-        {!procedure ? <div className={styles.note} data-guide-note="">
+        {!review && !procedure ? <div className={styles.note} data-guide-note="">
           <span className={styles.noteLabel}>{label}</span>
           <div className={styles.noteActions}>
             {stepLabel ? <Button presentation="quiet-text" onClick={() => onAdvanceProcedure()}>この手順をスキップ</Button> : null}
