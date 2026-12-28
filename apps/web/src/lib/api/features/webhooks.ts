@@ -1,3 +1,4 @@
+import type { WebhookRetryScope } from '@line-crm/shared'
 import type {
   IncomingWebhookDetail,
   IncomingWebhookUnmatchedItem,
@@ -165,13 +166,13 @@ export const webhooksMethods = {
         fetchApi<ApiResponse<{ id: string; body: unknown; available: boolean }>>(
           `/api/webhooks/interactions/${id}/payload?lineAccountId=${encodeURIComponent(lineAccountId)}`,
         ),
-      retryFailed: (lineAccountId: string) =>
+      retryFailed: (lineAccountId: string, scope?: WebhookRetryScope) =>
         // remaining: 1回の外部通信上限で今回やり直せず残った失敗の件数(N-387)。
         // needsReview: 届いたか分からず、相手先で確かめてから1件ずつ
         // やり直す必要がある件数。まとめて再送には乗らない(IDEA-26)。
         fetchApi<ApiResponse<{ requested: number; succeeded: number; failed: number; skipped: number; remaining: number; needsReview: number; excluded: number }>>(
           `/api/webhooks/interactions/retry-failed?lineAccountId=${encodeURIComponent(lineAccountId)}`,
-          { method: 'POST', body: '{}' },
+          { method: 'POST', body: JSON.stringify({ scope }) },
         ),
     },
     /* 外部システムが公開APIを呼ぶための鍵(#939 N-380)。 */

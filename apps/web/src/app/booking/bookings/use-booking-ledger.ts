@@ -761,6 +761,7 @@ export function useBookingLedger() {
   const monthCount = summary.monthTabTotal ?? kpi.total
   return {
     styleProfile,
+    candidatesStatus,
     selectedAccountId,
     selectedAccount,
     urlParams,

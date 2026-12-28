@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { VisitStampSettings } from '@line-crm/shared';
 import { createMileageRule, processPendingMileageEvents, saveMileageEarningRuleDraft, publishMileageEarningRule, getMileageEarningRulesV6 } from '@line-crm/db';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
-import { grantStamps, processVisitStampQueue, saveStampCard } from '../services/visit-stamps.js';
+import { grantStamps, processVisitStampQueue, saveStampCard, VISIT_STAMP_REPLY_QUERY_LIMIT } from '../services/visit-stamps.js';
+import { countD1Calls } from '../test-utils/d1-call-counter.js';
 import { awardActivityMileage } from '../services/activity-mileage.js';
 import type { Env } from '../worker-env.js';
 vi.mock('../services/account-access.js', async (original) => ({
@@ -172,4 +173,19 @@ test('カード停止が再完了の復元書込みの直前に入っても付�
   }} as D1Database;
   const response=await app.request('/api/booking/admin/requests/b?account_id=a',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'complete'})},{DB:raced} as Env['Bindings']);
   expect(response.status).toBe(200);expect(stopped).toBe(true);expect(balance()).toBe(0);
+});
+test('予約の返事の後ろで流す押印は、来店がたくさん待っていても区切りの回数で止め、飲食店の来店は定期処理に残す',async()=>{
+  await card();
+  const backlog=f.raw.prepare("INSERT INTO visit_stamp_visit_queue(kind,visit_id,updated_at) VALUES(?,?,datetime('now','-1 day'))");
+  for(let i=0;i<300;i++)backlog.run('restaurant',`waiting-${i}`);
+  for(let i=0;i<40;i++)backlog.run('booking',`waiting-booking-${i}`);
+  const counter=countD1Calls(f.db);
+  const response=await app.request('/api/booking/admin/requests/b?account_id=a',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'complete'})},{DB:counter.db} as Env['Bindings']);
+  expect(response.status).toBe(200);
+  const stampQueries=counter.queries.filter(sql=>/visit_stamp/.test(sql)).length;
+  expect(stampQueries).toBeLessThanOrEqual(VISIT_STAMP_REPLY_QUERY_LIMIT);
+  expect(f.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_visit_queue WHERE kind='restaurant'").get()).toEqual({n:300});
+  // 残りは定期処理で進み、この予約の押印も1回だけ付く。
+  for(let i=0;i<5&&(f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_visit_queue').get() as {n:number}).n>0;i++)await processVisitStampQueue({DB:f.db} as Env['Bindings']);
+  expect(f.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_entries WHERE kind='visit' AND visit_key='booking:b'").get()).toEqual({n:1});
 });

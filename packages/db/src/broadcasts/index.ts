@@ -1,3 +1,20 @@
+import {
+  ADVANCE_DELIVERY_CONFIRMATION_SQL,
+  beginBroadcastRetryAttempt,
+  beginScopedBroadcastRetryAttempt,
+  beginUnscopedBroadcastRetryAttempt,
+  type BroadcastRetryAttemptInput,
+  type ScopedBroadcastRetryAttemptResult,
+  type UnscopedBroadcastRetryAttemptResult,
+} from './retry-attempt.js';
+export {
+  beginBroadcastRetryAttempt,
+  beginScopedBroadcastRetryAttempt,
+  beginUnscopedBroadcastRetryAttempt,
+  type BroadcastRetryAttemptInput,
+  type ScopedBroadcastRetryAttemptResult,
+  type UnscopedBroadcastRetryAttemptResult,
+};
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import {markInsightFailed} from '../broadcast-insight-retry.js';
 export {markInsightFailed} from '../broadcast-insight-retry.js';
@@ -873,14 +890,6 @@ export async function updateBroadcastFailedAccountIds(
  * （getQueuedBroadcasts / recoverStalledBroadcasts / バッチ取得の CAS）。
  */
 
-// 停止・再開・失敗分の再送は定義を変えない。正しい版の人数の確認印だけを
-// 同じCASの中で次の版へ引き継ぎ、人数と固定した宛先は変えない。
-const ADVANCE_DELIVERY_CONFIRMATION_SQL = `message_options_json = CASE WHEN json_valid(message_options_json)
-  THEN CASE WHEN json_extract(message_options_json, '$.deliveryLimitConfirmation.version') = lock_version
-    AND json_extract(message_options_json, '$.deliveryLimitConfirmation.broadcastId') = id
-    THEN json_set(message_options_json, '$.deliveryLimitConfirmation.version', lock_version + 1)
-    ELSE message_options_json END ELSE message_options_json END`;
-
 export interface BroadcastStopInput {
   id: string;
   expectedVersion: number;
@@ -936,61 +945,6 @@ export async function resumeBroadcastSending(
     .bind(...values)
     .run();
   return result.meta.changes ?? 0;
-}
-
-export interface BroadcastRetryAttemptInput {
-  id: string;
-  expectedVersion: number;
-  /**
-   * キューに載せるための絞り込み条件。tag 配信をキュー経路へ移すときだけ渡す。
-   * 500人以下の tag 配信はその場で送り切る作りで、キューを通らないため、
-   * 再送では条件の印を書いてキュー側へ寄せる。
-   */
-  segmentConditions?: string | null;
-}
-
-/**
- * 失敗した相手だけの再送を始める。試行番号を1つ進めて、キューへ戻す。
- *
- * 止まっている配信と、送り終わった配信のどちらからでも始められる。
- * **誰に送るかはここでは決めない。**台帳側（reopenFailedClaims）が
- * failed の行だけを開け直し、送信側が sent / unknown を飛ばす。
- */
-export async function beginBroadcastRetryAttempt(
-  db: D1Database,
-  input: BroadcastRetryAttemptInput,
-): Promise<{ changes: number; attemptNo: number | null }> {
-  const fields = [
-    'send_attempt_no = send_attempt_no + 1',
-    "status = 'sending'",
-    'sent_at = NULL',
-    'stopped_at = NULL',
-    'stopped_by = NULL',
-    'batch_offset = 0',
-    'batch_lock_at = NULL',
-    ADVANCE_DELIVERY_CONFIRMATION_SQL,
-    'lock_version = lock_version + 1',
-  ];
-  const values: unknown[] = [];
-  if (input.segmentConditions) {
-    fields.push('segment_conditions = ?');
-    values.push(input.segmentConditions);
-  }
-  values.push(input.id, input.expectedVersion);
-  const result = await db
-    .prepare(
-      `UPDATE broadcasts SET ${fields.join(', ')}
-        WHERE id = ? AND lock_version = ?
-          AND (status = 'sent' OR (status = 'sending' AND stopped_at IS NOT NULL))`,
-    )
-    .bind(...values)
-    .run();
-  if ((result.meta.changes ?? 0) !== 1) return { changes: 0, attemptNo: null };
-  const row = await db
-    .prepare(`SELECT send_attempt_no FROM broadcasts WHERE id = ?`)
-    .bind(input.id)
-    .first<{ send_attempt_no: number }>();
-  return { changes: 1, attemptNo: Number(row?.send_attempt_no ?? 1) };
 }
 
 /** 停止の印を読む。送信の途中で「もう止まっているか」を確かめるのに使う。 */

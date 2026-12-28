@@ -27,26 +27,32 @@ test.each(cases)('共通空値表示は指定された未設定を使い、実�
  expect(container.textContent).toBe(value?.trim() ? value : '未設定')
 })
 
-test.each(cases)('予約の飲食詳細は空値を既存の欠値表示にし、実値を保つ: %j', value => {
+test.each(cases)('予約の飲食詳細は空値を未回答・欠値表示にし、実値を保つ: %j', value => {
  const entry = { currentAllergy: value, dining: { allergy: value, anniversary: value, seatPreference: value } } as ReservationBoardEntry
  const { container } = render(<ReservationDining entry={entry} />)
  const shown = value?.trim() ? value : '—'
- /* アレルギーは確認の有無が大事なので「未設定」と書く。前後の空白は落とす。 */
- expect([...container.querySelectorAll('dd')].slice(0, 3).map(e => e.textContent)).toEqual([value?.trim() || '未設定', shown, shown])
+ const allergyExpected = value?.trim() ? `${value.trim()}予約で答えた ${value.trim()}` : '未回答'
+ expect([...container.querySelectorAll('dd')].slice(0, 3).map(e => e.textContent)).toEqual([allergyExpected, shown, shown])
 })
 
-const diningRows = (currentAllergy: string | null, allergy: string | null) => {
- const { container } = render(<ReservationDining entry={{ currentAllergy, dining: { allergy } } as ReservationBoardEntry} />)
- return [...container.querySelectorAll('dt')].map(dt => [dt.textContent, dt.nextElementSibling?.textContent]).slice(0, 2)
+const diningAllergyText = (currentAllergy: string | null, friendAllergy: string | null, friendAllergyStatus: 'ready' | 'unreadable' = 'ready') => {
+ const { container } = render(<ReservationDining entry={{ currentAllergy, friendAllergy, friendAllergyStatus, dining: null } as ReservationBoardEntry} />)
+ const firstDt = container.querySelector('dt')!
+ return [firstDt.textContent, firstDt.nextElementSibling?.textContent]
 }
-test.each([['えび', 'えび'], ['海老', 'えび'], ['その他：マンゴー', 'マンゴー'], ['えび', null], ['えび・かに', 'えび・かに']] as const)('同じ内容のアレルギーは1行だけ出す: %s / %s', (current, recorded) => {
- expect(diningRows(current, recorded)).toEqual([['アレルギー', current], ['記念日', '—']])
+test.each([
+ ['えび', '["えび"]', 'えび予約で答えた えび友だち情報 えび'],
+ ['海老', '["えび"]', 'えび予約で答えた えび友だち情報 えび'],
+ ['その他：マンゴー', null, 'マンゴー予約で答えた マンゴー'],
+ [null, '["小麦"]', '小麦友だち情報 小麦'],
+] as const)('予約と友だち情報の品目は整えた文字で合わせて出す: %s / %s', (current, friend, expected) => {
+ expect(diningAllergyText(current, friend)).toEqual(['アレルギー', expected])
 })
-test('控えだけにアレルギーがある時も、アレルギーの行に出す', () => {
- expect(diningRows(null, '小麦')[0]).toEqual(['アレルギー', '小麦'])
+test('予約がなしで友だち情報に品目があるときは予約のなしと琥珀注意の両方を出す', () => {
+ expect(diningAllergyText('なし', '["小麦"]')).toEqual(['アレルギー', 'なし予約で答えた友だち情報には 小麦 の登録があります'])
 })
-test.each([['えび', '小麦'], ['なし', '小麦']] as const)('内容が違うアレルギーは両方出す: %s / %s', (current, recorded) => {
- expect(diningRows(current, recorded)).toEqual([['アレルギー', recorded], ['今回の注意', current === 'なし' ? 'なし（確認済み）' : current]])
+test('友だち情報を読めなかったときは未回答に倒さず読めない旨を出す', () => {
+ expect(diningAllergyText(null, null, 'unreadable')).toEqual(['アレルギー', '友だち情報を確認できません'])
 })
 
 test.each(cases)('選んだ候補のフォルダ名は空値を欠値表示にし、実値を保つ: %j', value => {

@@ -1,3 +1,5 @@
+import type { BulkSnapshotScope } from '@line-crm/shared';
+import { bulkScopeMatches, bulkScopeToken } from './bulk-operation-scope.js';
 import { jstNow } from './utils.js';
 // 通知機能クエリヘルパー
 
@@ -234,21 +236,16 @@ const assignmentNoticeVisible = (alias: string) => `(${alias}.event_type NOT IN 
    )))
  )))`;
 
-export async function getNotificationCenter(
-  db: D1Database,
-  input: {
-    lineAccountId: string;
-    staffId: string;
-    category?: 'error' | 'update';
-    /** この担当者の未読だけ。ベルで先頭の数件に切ると、6件目以降の未読が埋もれるため口で絞る。 */
-    unreadOnly?: boolean;
-    limit?: number;
-    /** 通知一覧画面の「さらに読み込む」用。パネルは0のまま。 */
-    offset?: number;
-  },
-): Promise<NotificationCenterRow[]> {
-  // 'center' は旧実装が送信枠不足の通知へ付けていた値。画面は 'dashboard'
-  // しか読まなかったため書き込み済みの通知が見えなかった。両方を読む。
+type NotificationCenterInput = {
+  lineAccountId: string;
+  staffId: string;
+  category?: 'error' | 'update';
+  unreadOnly?: boolean;
+  limit?: number;
+  offset?: number;
+};
+
+function notificationCenterStatement(db: D1Database, input: NotificationCenterInput) {
   const conditions = ['n.line_account_id = ?', "n.channel IN ('dashboard', 'center')", assignmentNoticeVisible('n')];
   const values: unknown[] = [input.staffId, input.lineAccountId, input.staffId];
   if (input.category) {
@@ -257,47 +254,108 @@ export async function getNotificationCenter(
   }
   if (input.unreadOnly) conditions.push('r.notification_id IS NULL');
   values.push(input.limit ?? 20, input.offset ?? 0);
-  const result = await db.prepare(`
+  return db.prepare(`
     SELECT n.*, r.read_at
     FROM notifications n
-    LEFT JOIN staff_notification_reads r
-      ON r.notification_id = n.id AND r.staff_id = ?
+    LEFT JOIN staff_notification_reads r ON r.notification_id = n.id AND r.staff_id = ?
     WHERE ${conditions.join(' AND ')}
-    ORDER BY n.created_at DESC, n.id DESC
-    LIMIT ? OFFSET ?
-  `).bind(...values).all<NotificationCenterRow>();
-  return result.results;
+    ORDER BY n.created_at DESC, n.id DESC LIMIT ? OFFSET ?
+  `).bind(...values);
 }
 
-export async function getNotificationCenterCounts(
-  db: D1Database,
-  input: { lineAccountId: string; staffId: string; category?: 'error' | 'update' },
-): Promise<NotificationCenterCounts> {
+export async function getNotificationCenter(db: D1Database, input: NotificationCenterInput): Promise<NotificationCenterRow[]> {
+  return (await notificationCenterStatement(db,input).all<NotificationCenterRow>()).results;
+}
+
+function notificationCountsStatement(db: D1Database, input: Pick<NotificationCenterInput,'lineAccountId'|'staffId'|'category'>) {
   const values: unknown[] = [input.staffId, input.lineAccountId, input.staffId];
   if (input.category) values.push(input.category);
-  const row = await db.prepare(`
-    SELECT
-      COUNT(*) AS all_count,
+  return db.prepare(`
+    SELECT COUNT(*) AS all_count,
       SUM(CASE WHEN n.category = 'error' THEN 1 ELSE 0 END) AS error_count,
       SUM(CASE WHEN n.category = 'update' THEN 1 ELSE 0 END) AS update_count,
       SUM(CASE WHEN r.notification_id IS NULL THEN 1 ELSE 0 END) AS unread_count
     FROM notifications n
-    LEFT JOIN staff_notification_reads r
-      ON r.notification_id = n.id AND r.staff_id = ?
+    LEFT JOIN staff_notification_reads r ON r.notification_id = n.id AND r.staff_id = ?
     WHERE n.line_account_id = ? AND n.channel IN ('dashboard', 'center') AND ${assignmentNoticeVisible('n')}
       ${input.category ? 'AND n.category = ?' : ''}
-  `).bind(...values).first<{
-    all_count: number;
-    error_count: number | null;
-    update_count: number | null;
-    unread_count: number | null;
-  }>();
+  `).bind(...values);
+}
+
+type NotificationCountsRow = {all_count:number;error_count:number|null;update_count:number|null;unread_count:number|null};
+function notificationCounts(row: NotificationCountsRow | null): NotificationCenterCounts {
+  return {all:Number(row?.all_count??0),error:Number(row?.error_count??0),update:Number(row?.update_count??0),unread:Number(row?.unread_count??0)};
+}
+
+export async function getNotificationCenterCounts(db: D1Database, input: Pick<NotificationCenterInput,'lineAccountId'|'staffId'|'category'>): Promise<NotificationCenterCounts> {
+  return notificationCounts(await notificationCountsStatement(db,input).first<NotificationCountsRow>());
+}
+
+function unreadNotificationQuery(input: Pick<NotificationCenterInput,'lineAccountId'|'staffId'|'category'>, maxRowId?: number) {
+  const values: unknown[] = [input.staffId,input.lineAccountId,input.staffId];
+  const conditions = ['n.line_account_id=?',"n.channel IN ('dashboard','center')",assignmentNoticeVisible('n'),'r.notification_id IS NULL'];
+  if (input.category) { conditions.push('n.category=?'); values.push(input.category); }
+  if (maxRowId !== undefined) { conditions.push('n.rowid<=?'); values.push(maxRowId); }
+  return {sql:`SELECT n.id,n.category,n.rowid AS row_id FROM notifications n
+    LEFT JOIN staff_notification_reads r ON r.notification_id=n.id AND r.staff_id=?
+    WHERE ${conditions.join(' AND ')}`,values};
+}
+type UnreadNotification = {id:string;category:NotificationRow['category'];row_id:number};
+
+/** 表示行・件数・まとめて既読の対象を同じ読取batchで確定する。 */
+export async function getNotificationCenterSnapshot(db: D1Database,input: NotificationCenterInput) {
+  const query=unreadNotificationQuery({lineAccountId:input.lineAccountId,staffId:input.staffId});
+  const [itemsResult,countsResult,unreadResult]=await db.batch([
+    notificationCenterStatement(db,input),
+    notificationCountsStatement(db,{lineAccountId:input.lineAccountId,staffId:input.staffId}),
+    db.prepare(query.sql).bind(...query.values),
+  ]);
+  const unread=unreadResult.results as UnreadNotification[];
+  const maxRowId=unread.reduce((max,row)=>Math.max(max,row.row_id),0);
+  const before=jstNow();
+  const scopes=await Promise.all((['all','error','update'] as const).map(async category=>{
+    const ids=unread.filter(row=>category==='all'||row.category===category).map(row=>row.id);
+    return {before,maxRowId,expectedCount:ids.length,token:await bulkScopeToken(ids)};
+  }));
   return {
-    all: Number(row?.all_count ?? 0),
-    error: Number(row?.error_count ?? 0),
-    update: Number(row?.update_count ?? 0),
-    unread: Number(row?.unread_count ?? 0),
+    items:itemsResult.results as NotificationCenterRow[],
+    counts:notificationCounts(countsResult.results[0] as NotificationCountsRow),
+    readScopes:{all:scopes[0],error:scopes[1],update:scopes[2]},
   };
+}
+
+async function countCurrentUnreadNotifications(
+  db: D1Database,
+  input: Pick<NotificationCenterInput,'lineAccountId'|'staffId'|'category'>,
+): Promise<number> {
+  const allQuery = unreadNotificationQuery(input);
+  const row = await db.prepare(`SELECT COUNT(*) AS n FROM (${allQuery.sql})`).bind(...allQuery.values).first<{n:number}>();
+  return Number(row?.n ?? 0);
+}
+
+export async function markScopedNotificationsRead(db: D1Database, input: Pick<NotificationCenterInput,'lineAccountId'|'staffId'|'category'>, scope: BulkSnapshotScope) {
+  const query=unreadNotificationQuery(input,scope.maxRowId);
+  const candidates=(await db.prepare(query.sql).bind(...query.values).all<UnreadNotification>()).results;
+  const ids=candidates.map(row=>row.id);
+  if (!await bulkScopeMatches(scope,ids)) {
+    return {matched:false,updated:0,currentCount:await countCurrentUnreadNotifications(db,input)};
+  }
+  const [count,inserted]=await db.batch([
+    db.prepare(`SELECT COUNT(*) AS n FROM (${query.sql})`).bind(...query.values),
+    db.prepare(`WITH candidates AS MATERIALIZED (${query.sql})
+      INSERT OR IGNORE INTO staff_notification_reads(notification_id,staff_id,read_at)
+      SELECT id,?,? FROM candidates
+      WHERE (SELECT COUNT(*) FROM candidates)=?
+        AND NOT EXISTS(SELECT 1 FROM candidates WHERE id NOT IN(SELECT value FROM json_each(?)))
+      RETURNING notification_id`).bind(...query.values,input.staffId,jstNow(),scope.expectedCount,JSON.stringify(ids)),
+  ]);
+  const cappedCount=Number((count.results[0] as {n:number})?.n??0);
+  const updated=inserted.results.length;
+  const matched=cappedCount===scope.expectedCount&&updated===scope.expectedCount;
+  if (!matched) {
+    return {matched:false,updated,currentCount:await countCurrentUnreadNotifications(db,input)};
+  }
+  return {matched:true,updated,currentCount:cappedCount};
 }
 
 export async function markNotificationRead(
@@ -305,12 +363,17 @@ export async function markNotificationRead(
   input: { notificationId: string; lineAccountId: string; staffId: string },
 ): Promise<boolean> {
   const now = jstNow();
-  const result = await db.prepare(`
-    INSERT OR REPLACE INTO staff_notification_reads (notification_id, staff_id, read_at)
-    SELECT n.id, ?, ? FROM notifications n
-    WHERE n.id = ? AND n.line_account_id = ? AND n.channel IN ('dashboard', 'center') AND ${assignmentNoticeVisible('n')}
-  `).bind(input.staffId, now, input.notificationId, input.lineAccountId, input.staffId).run();
-  return Number(result.meta.changes ?? 0) > 0;
+  const visibleWhere = `n.id = ? AND n.line_account_id = ? AND n.channel IN ('dashboard', 'center') AND ${assignmentNoticeVisible('n')}`;
+  const [exists, inserted] = await db.batch([
+    db.prepare(`SELECT 1 AS ok FROM notifications n WHERE ${visibleWhere}`)
+      .bind(input.notificationId, input.lineAccountId, input.staffId),
+    db.prepare(`
+      INSERT OR IGNORE INTO staff_notification_reads (notification_id, staff_id, read_at)
+      SELECT n.id, ?, ? FROM notifications n
+      WHERE ${visibleWhere}
+    `).bind(input.staffId, now, input.notificationId, input.lineAccountId, input.staffId),
+  ]);
+  return Number(inserted.meta.changes ?? 0) > 0 || exists.results.length > 0;
 }
 
 export async function markAllNotificationsRead(
@@ -328,7 +391,7 @@ export async function markAllNotificationsRead(
     values.push(input.category);
   }
   const result = await db.prepare(`
-    INSERT OR REPLACE INTO staff_notification_reads (notification_id, staff_id, read_at)
+    INSERT OR IGNORE INTO staff_notification_reads (notification_id, staff_id, read_at)
     SELECT n.id, ?, ? FROM notifications n
     WHERE ${conditions.join(' AND ')}
   `).bind(...values).run();

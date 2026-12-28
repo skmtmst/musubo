@@ -119,6 +119,14 @@ beforeEach(() => {
 });
 
 describe('GET /api/auto-reply-runs', () => {
+  it('ブロック中で送らなかった処理があれば、すべて完了したとは言わない', async () => {
+    const found = await mocks.listAutoReplyEvaluationRuns();
+    mocks.listAutoReplyEvaluationRuns.mockResolvedValue({ total: 1, items: [{ ...found.items[0], action_summary: '{"executed":0,"notSent":1}' }] });
+    const response = await app().request('/api/auto-reply-runs?rule_id=rule-a&limit=20', {}, { DB: db } as Env['Bindings']);
+    const json = await response.json() as { data: { items: Array<{ detail: string }> } };
+    expect(json.data.items[0].detail).toBe('設定した処理を終えました。一部の処理は送らなかった（ブロック中）');
+  });
+
   it('担当者が見えるLINEアカウントだけをDB取得条件へ渡す', async () => {
     const response = await app().request('/api/auto-reply-runs?rule_id=rule-a&limit=20', {}, { DB: db } as Env['Bindings']);
     expect(response.status).toBe(200);

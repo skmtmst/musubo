@@ -38,7 +38,7 @@ import { useFriendInfoEditing } from './use-friend-info-editing'
 import { useFriendInfoPreferences } from './use-friend-info-preferences'
 import { useFriendInfoTags } from './use-friend-info-tags'
 
-export default function FriendInfoSidebar({ friendId, chatStatus, operatorName, chatId, revision, operators, operatorId, accountId, onChatChanged, lastContactAt }: Props) {
+export default function FriendInfoSidebar({ friendId, chatStatus, operatorName, chatId, revision, operators, operatorsStatus, onRetryOperators, operatorId, accountId, onChatChanged, lastContactAt }: Props) {
 
   /* 前払いのみの印を外せるのは店の管理者だけ（友だち詳細と同じ決まり）。 */
   const canClearPrepay = usePermissionAccess('administrator')
@@ -253,6 +253,8 @@ export default function FriendInfoSidebar({ friendId, chatStatus, operatorName, 
     saveChatStatus,
     chatStatus,
     operators,
+    operatorsStatus,
+    onRetryOperators,
     effectiveOperatorId,
     saveAssignee,
     operatorName,

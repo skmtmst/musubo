@@ -71,7 +71,7 @@ import ReorderHandle from '@/components/shared/reorder-handle'
 import ScenarioDeleteDialog from './delete-dialog'
 import ScenarioMoveDialog from './move-dialog'
 import { scenarioAccountTargets } from './list-account-targets';
-import { duplicateScenario, DuplicateAborted } from '@/components/scenarios/duplicate-scenario';
+import { describeDuplicateFailure, duplicatedMessage, requestDuplicate } from '@/components/shared/duplicate-request';
 import styles from './list.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
 
@@ -793,22 +793,18 @@ export default function ScenariosListV8() {
     setDuplicating(true)
     setDuplicateError('')
     try {
-      const copyId = await duplicateScenario(duplicateTarget.id, name, canWriteHere)
+      const { id: copyId, folderCleared } = await requestDuplicate(`scenario:${duplicateTarget.id}:${name}`, (key) => api.scenarios.duplicate(duplicateTarget.id, name, key))
       if (!currentScope() || duplicateRun.current !== ticket) return
       if (!canWriteHere()) { setDuplicateError('本人・権限が変わったため処理を止めました。作成済みのコピーを一覧で確認してください。'); void loadScenarios(); return }
 
-      notifyToast('複製しました', { tone: 'success' })
+      notifyToast(duplicatedMessage('複製しました', folderCleared), { tone: 'success' })
       void loadScenarios()
       void loadOverallTotal()
       void loadStats()
       duplicateFeedback.mark(duplicateTarget.id, copyId)
     } catch (e) {
       if (!currentScope() || duplicateRun.current !== ticket) return
-      if (e instanceof DuplicateAborted) {
-        setDuplicateError(`複製が「${e.stage}」で止まりました。作成済みのコピーを一覧で確認してください。`)
-      } else {
-        setDuplicateError(describeApiFailure(e, '複製'))
-      }
+      setDuplicateError(describeDuplicateFailure(e, `「${name}」`))
       void loadScenarios()
     } finally {
       if (currentScope() && duplicateRun.current === ticket) { duplicateLock.current = false; setDuplicating(false) }

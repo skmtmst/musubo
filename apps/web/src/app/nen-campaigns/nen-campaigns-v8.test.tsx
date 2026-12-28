@@ -147,6 +147,11 @@ describe('NEN配信 V8', () => {
     for (const head of ['配信', 'きっかけ', '対象', '9月 送信', '注文', '状態', '操作']) {
       expect(heads).toContain(head)
     }
+    const colWidths = Array.from(container.querySelectorAll('colgroup col')).map((col) =>
+      Number.parseFloat((col as HTMLElement).style.width),
+    )
+    expect(colWidths[1]).toBeGreaterThanOrEqual(20)
+    expect(colWidths[2]).toBeGreaterThanOrEqual(20)
     expect(screen.getByText('口コミのお願い')).toBeTruthy()
     expect(within(favoriteFiltersMenu()).getByTitle('止めている配信だけ出します')).toBeTruthy()
   })

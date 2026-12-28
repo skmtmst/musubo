@@ -7,7 +7,7 @@ import { Check, PanelsTopLeft, X } from 'lucide-react'
 import Button from './button'
 import IconButton from './icon-button'
 import { MissingInputHostLine, MissingInputHostProvider, useMissingInputHost } from './missing-input-host'
-import { OVERLAY_MODAL_OPEN_EVENT, OverlayDepthContext, useOverlayFocus, useOverlayLayer, useV8Leave } from './overlay-utils'
+import { announceModalOpen, OverlayDepthContext, OverlayPanelChainContext, useOverlayFocus, useOverlayLayer, useV8Leave } from './overlay-utils'
 import styles from './dialog.module.css'
 import { useFormInputDirty } from './form-input-dirty'
 import { captureOverlayClose, useOverlayDiscard } from './overlay-discard'
@@ -118,7 +118,7 @@ export type DialogProps = {
    * 押せる保存。渡した窓だけ、入力不足でも実行ボタンを押せる形にし、押すと実行せずに
    * `onPress`（足りない欄を赤くして最初の欄へ移す）を呼んで「保存できません。〜」を出す（共通 Button の missingInput）。
    */
-  confirmMissingInput?: { reason?: string | null; onPress: () => void }
+  confirmMissingInput?: { reason?: string | null; prefix?: string; onPress: () => void }
   actionWidthReserve?: 'states' | 'idle'
   guideSlot?: string
   /** 広い画面用の案内を本文に置く場合、フッター側は狭い画面だけで使う。 */
@@ -309,9 +309,12 @@ export default function Dialog({
       : primaryAction === 'cancel' ? () => cancelRef.current : undefined,
   )
   const layer = useOverlayLayer(open && modal)
+  const panelOwners = useContext(OverlayPanelChainContext)
+  const panelOwnersRef = useRef(panelOwners)
+  panelOwnersRef.current = panelOwners
   useLayoutEffect(() => {
     if (!open || !modal) return
-    document.dispatchEvent(new Event(OVERLAY_MODAL_OPEN_EVENT))
+    announceModalOpen(panelOwnersRef.current)
   }, [open, modal])
   const fullscreen = designLayout === 'fullscreen'
   const shortConfirmation = confirmation && !children && !steps

@@ -34,26 +34,40 @@ import { notifyToast } from '@/components/shared/toast'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
 import { useAccount } from '@/contexts/account-context'
 import { formatDate } from '@/lib/format'
+import { API_URL } from '@/lib/api/transport/session'
+import AiConnectGuideDialog from './guide-dialog'
 import { MCP_STEP_UP, mcpApi, type McpConnection, type McpIssued, type McpLevel } from './api'
-import { EXPIRY_OPTIONS, LEVEL_LABEL, mcpLevelLabel, LEVEL_NOTE, connectionState } from './words'
+import { loginApi } from './login-api'
+import { fromLogin, isLogin, mergeConnections, type ListedConnection } from './listed'
+import { AI_APPS, EXPIRY_OPTIONS, LEVEL_LABEL, mcpLevelLabel, LEVEL_NOTE, connectionState } from './words'
 import { useMcpPermissions, currentMcpPermissions, captureMcpCreation } from './write-access'
 export { useMcpPermissions } from './write-access'
 import styles from './section.module.css'
 
-type Load = { kind: 'loading' } | { kind: 'ready'; items: McpConnection[] } | { kind: 'error'; error: unknown }
+type Load = { kind: 'loading' } | { kind: 'ready'; items: ListedConnection[] } | { kind: 'error'; error: unknown }
 
 const LEVELS: McpLevel[] = ['read', 'draft', 'send_request']
 const day = (value: string | null) => formatDate(value, { style: 'list-day', fallback: '—' })
 const used = (value: string | null) => formatDate(value, { style: 'list', fallback: value ? '—' : 'まだ使っていません' })
 
-export default function McpConnectionsSection() {
+export default function McpConnectionsSection({ place = 'webhooks', chosen }: {
+  /** 置く画面。設定では題を「つないでいる AI」にし、ページの題と重ねない。 */
+  place?: 'webhooks' | 'settings'
+  /** 「連携」の一覧で選んだ AI（claude・chatgpt）。 */
+  chosen?: string | null
+} = {}) {
   const { selectedAccountId, selectedAccount, accounts } = useAccount()
   const permissions = useMcpPermissions()
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
   const [menuId, setMenuId] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
+  // 「連携」の一覧で AI を選んで来た時は、その AI のつなぎ方をすぐ開く。
+  const chosenApp = AI_APPS.find((item) => item.value === chosen)?.value
+  const [guideOpen, setGuideOpen] = useState(false)
+  const canCreate = permissions.create
+  useEffect(() => { if (chosenApp && canCreate) setGuideOpen(true) }, [chosenApp, canCreate])
   const [issued, setIssued] = useState<McpIssued | null>(null)
-  const [stopTarget, setStopTarget] = useState<McpConnection | null>(null)
+  const [stopTarget, setStopTarget] = useState<ListedConnection | null>(null)
   const [rotateTarget, setRotateTarget] = useState<McpConnection | null>(null)
   const [busy, setBusy] = useState(false)
   const [dialogError, setDialogError] = useState('')
@@ -63,8 +77,8 @@ export default function McpConnectionsSection() {
     if (!selectedAccountId) { setLoad({ kind: 'ready', items: [] }); return }
     setLoad({ kind: 'loading' })
     try {
-      const res = await mcpApi.list(selectedAccountId)
-      setLoad({ kind: 'ready', items: res.data })
+      const [keys, logins] = await Promise.all([mcpApi.list(selectedAccountId), loginApi.list(selectedAccountId)])
+      setLoad({ kind: 'ready', items: mergeConnections(logins.data.map(fromLogin), keys.data) })
     } catch (error) {
       setLoad({ kind: 'error', error })
     }
@@ -78,7 +92,7 @@ export default function McpConnectionsSection() {
     setBusy(true)
     setDialogError('')
     try {
-      await mcpApi.stop(stopTarget.id, stopTarget.version, selectedAccountId)
+      await (isLogin(stopTarget) ? loginApi : mcpApi).stop(stopTarget.id, stopTarget.version, selectedAccountId)
       notifyToast(`「${stopTarget.name}」を止めました。次の呼び出しから使えません`)
       setStopTarget(null)
       void fetchList()
@@ -108,24 +122,24 @@ export default function McpConnectionsSection() {
   }
 
   const failure = load.kind === 'error' ? loadFailureCopy(load.error, 'AI との接続') : null
-  const create = <Button disabled={!permissions.create} lockedReason={permissions.reason} onClick={() => { if (currentMcpPermissions().create) setCreateOpen(true) }}><Plus size={16} aria-hidden="true" />接続を作る</Button>
+  const create = <Button disabled={!permissions.create} lockedReason={permissions.reason} onClick={() => { if (currentMcpPermissions().create) setGuideOpen(true) }}><Plus size={16} aria-hidden="true" />接続を作る</Button>
 
   return (
     <Card padding="default" className={styles.card} data-design-node="Xb0yc">
       <CardHeader
-        title="AI とつなぐ（MCP）"
-        help={<HelpTip label="AI とつなぐの説明">MCP（AI のアプリとつなぐ決まり）で、Claude などの AI からこのアカウントの数を読んだり、下書きを作ったりできます。何をしたかは全部「AI の操作の記録」に残ります。</HelpTip>}
+        title={place === 'settings' ? 'つないでいる AI' : 'AI とつなぐ'}
+        help={<HelpTip label="AI とつなぐの説明">MCP（AI のアプリとつなぐ決まり）で、Claude や ChatGPT とつなぎます。何をしたかは全部「AI の操作の記録」に残ります。</HelpTip>}
         action={create}
       />
-      <p className={styles.purpose}>Claude などの AI から、このアカウントの情報を読む・下書きを作ることができます。送るのは人の承認が要ります。</p>
+      <p className={styles.purpose}>AI に頼むと、欄が埋まった画面が開きます。保存するのは、いつも人です。</p>
       {load.kind === 'loading' ? <ListState kind="loading" /> : null}
       {failure ? <ListState kind="error" title={failure.title} description={failure.description} onRetry={failure.retryable ? () => void fetchList() : undefined} /> : null}
       {load.kind === 'ready' && load.items.length === 0 ? (
         <EmptyList
           icon={<Bot aria-hidden="true" />}
           title="まだ AI との接続がありません"
-          description="AI とつなぐと、Claude などから数を読んだり下書きを作ったりできます。"
-          create={{ label: '接続を作る', onClick: () => { if (currentMcpPermissions().create) setCreateOpen(true) } }}
+          description="Claude や ChatGPT とつなぐと、話すだけで画面に入力してもらえます。"
+          create={{ label: '接続を作る', onClick: () => { if (currentMcpPermissions().create) setGuideOpen(true) } }}
           canCreate={permissions.create}
           lockedReason={permissions.reason ?? null}
         />
@@ -151,7 +165,7 @@ export default function McpConnectionsSection() {
               return (
                 <Tr key={connection.id} data-row-id={connection.id}>
                   <Td grow title={connection.name}><TruncatedText value={connection.name} /></Td>
-                  <Td>{mcpLevelLabel(connection.level)}</Td>
+                  <Td>{isLogin(connection) ? '画面に入力する' : mcpLevelLabel(connection.level)}</Td>
                   <Td title={accountsText}><TruncatedText value={accountsText} /></Td>
                   <Td>{day(connection.expiresAt)}</Td>
                   <Td>{used(connection.lastUsedAt)}</Td>
@@ -170,8 +184,8 @@ export default function McpConnectionsSection() {
                       open={menuId === connection.id}
                       onOpenChange={(next) => setMenuId(next ? connection.id : null)}
                       items={[
-                        { id: 'log', label: '記録を見る', href: `/webhooks/ai-log?connection=${encodeURIComponent(connection.id)}`, onSelect: () => setMenuId(null) },
-                        ...(live ? [{ id: 'rotate', label: '鍵を作り直す', disabled: !permissions.create && !permissions.reason, lockedReason: permissions.reason, onSelect: () => { setMenuId(null); setDialogError(''); setRotateTarget(connection) } }] : []),
+                        { id: 'log', label: '記録を見る', href: `/webhooks/ai-log?connection=${encodeURIComponent(connection.id)}${isLogin(connection) ? '&way=login' : ''}`, onSelect: () => setMenuId(null) },
+                        ...(live && !isLogin(connection) ? [{ id: 'rotate', label: '鍵を作り直す', disabled: !permissions.create && !permissions.reason, lockedReason: permissions.reason, onSelect: () => { setMenuId(null); setDialogError(''); setRotateTarget(connection) } }] : []),
                         ...(live ? [{ id: 'stop', label: '止める', disabled: !permissions.stop && !permissions.reason, lockedReason: permissions.stop ? undefined : permissions.reason, tone: 'danger' as const, onSelect: () => { setMenuId(null); setDialogError(''); setStopTarget(connection) } }] : []),
                       ]}
                     />
@@ -183,6 +197,13 @@ export default function McpConnectionsSection() {
         </DataTable>
       ) : null}
 
+      <AiConnectGuideDialog
+        open={guideOpen}
+        url={`${API_URL}/mcp`}
+        initialApp={chosenApp}
+        onMakeKey={() => { setGuideOpen(false); setCreateOpen(true) }}
+        onClose={() => setGuideOpen(false)}
+      />
       <McpCreateDialog
         open={createOpen}
         defaultAccountId={selectedAccountId}

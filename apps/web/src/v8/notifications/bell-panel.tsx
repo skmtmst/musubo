@@ -36,6 +36,8 @@ export type BellPanelProps = {
   items: BellPanelItem[]
   unreadCount: number | null
   partialNotice?: ReactNode
+  /** 操作の結果の知らせ（まとめて既読で数が変わった時など）。一部の店が読めない知らせの下に出す。 */
+  notice?: ReactNode
   tab: NotificationTab
   onTabChange: (tab: NotificationTab) => void
   errorMessage?: string
@@ -61,7 +63,7 @@ const EMPTY: Record<NotificationTab, string> = {
  * タブを「すべて・未読・システム」に、印をシステムは三角・それ以外は光にする。
  * 中身（取得・既読）は呼ぶ側が持つ。
  */
-export default function BellPanel({ items, tab, onTabChange, ...rest }: BellPanelProps) {
+export default function BellPanel({ items, tab, onTabChange, notice, ...rest }: BellPanelProps) {
   const safeItems = Array.isArray(items) ? items : []
   const rows: BellItem[] = safeItems.map(({ kind, ...item }) => ({ ...item, category: kind === 'system' ? 'error' : 'update' }))
   const emptyMessage = Object.prototype.hasOwnProperty.call(EMPTY, tab) ? EMPTY[tab] : EMPTY.all
@@ -73,6 +75,7 @@ export default function BellPanel({ items, tab, onTabChange, ...rest }: BellPane
       filters={NOTIFICATION_TABS}
       filter={tab}
       onFilterChange={onTabChange}
+      partialNotice={rest.partialNotice || notice ? <>{rest.partialNotice}{notice}</> : undefined}
       emptyText={rest.partialNotice ? '読み込めた店舗に該当する通知はありません。' : emptyMessage}
     />
   )

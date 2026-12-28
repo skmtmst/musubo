@@ -13,6 +13,8 @@ export interface RestaurantLinkResponse {
     name: string;
     timezone: string;
     reservationForm?: RestaurantReservationFormSettings;
+    /** アレルギーの候補（管理画面・友だち情報と同じアカウントの一覧）。 */
+    allergyOptions?: string[];
     initial?: {
       bookings?: RestaurantCustomerBooking[];
       dates: string[];

@@ -7,7 +7,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const actions = vi.hoisted(() => ({ setStatus: vi.fn(), clearFilters: vi.fn(), loadCandidates: vi.fn(), filtering: false, failure: '', stats: null as import('./use-duplicates-data').DuplicatesStatsData | null, candidates: [] as import('@line-crm/shared').IdentityCandidateListItem[] }))
 
 vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
-vi.mock('@/lib/staff-role', () => ({ useStaffIdentity: () => ({ id: 'staff-test' }) }))
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffIdentity: () => ({ id: 'staff-test', role: 'owner' }),
+}))
 vi.mock('@/lib/use-narrow-viewport', () => ({ useNarrowViewport: () => false }))
 vi.mock('./use-duplicates-data', () => ({
   CANDIDATE_PAGE_SIZE: 50,

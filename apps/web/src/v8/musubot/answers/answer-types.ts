@@ -11,6 +11,8 @@ export interface QuestionAnswer {
   labels: string[]
   /** 操作する画面。 */
   href?: string
+  /** 開く画面の名前。`feature` と違う時だけ書く。 */
+  destination?: string
   /** 取り消せない操作や、お客さまに届く操作が入る回答。 */
   caution?: boolean
 }

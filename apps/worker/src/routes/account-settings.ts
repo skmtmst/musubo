@@ -14,7 +14,7 @@ import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
-import { saveVersionedAccountSetting } from '@line-crm/db';
+import { getVersionedAccountSetting, saveVersionedAccountSetting } from '@line-crm/db';
 import {accountCustomerLook, CUSTOMER_LOOK_KEY} from '../services/customer-look.js';
 import {customerLookError, resolveCustomerLook} from '@line-crm/shared';
 import { validateAllergyValues } from '@line-crm/shared';
@@ -70,7 +70,9 @@ accountSettings.put('/api/account-settings/allergy-options', requireRole('owner'
   if (!body.accountId || !Number.isInteger(body.expectedVersion) || Number(body.expectedVersion)<0) return inputError(c,{success:false,error:'お店と保存した版を確認してください'},400,['accountId','expectedVersion']);
   if (!await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[body.accountId])) return c.json({success:false,error:'このお店の設定は変えられません'},403);
   if (!Array.isArray(body.options)) return inputError(c,{success:false,error:'選択肢を確認してください'},422,['options']);
-  const checked=validateAllergyValues(body.options);
+  // 今の候補は、前の決まりで保存できた長い物も断らない（変えていない候補で保存できなくしない）。
+  const current=await getVersionedAccountSetting<string[]>(c.env.DB,body.accountId,ALLERGY_OPTIONS_KEY);
+  const checked=validateAllergyValues(body.options,{keep:current?.data});
   if (!checked.ok) return inputError(c,{success:false,error:checked.error},422,['options']);
   const result=await saveVersionedAccountSetting(c.env.DB,{accountId:body.accountId,key:ALLERGY_OPTIONS_KEY,expectedVersion:body.expectedVersion!,data:canonicalAllergyOptions(checked.values)});
   return result.status==='conflict' ? c.json({success:false,code:'SAVE_CONFLICT',error:'ほかの人が先に保存しました',data:result.current},409) : c.json({success:true,data:{version:result.setting.version,options:result.setting.data}});

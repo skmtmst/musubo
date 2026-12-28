@@ -33,6 +33,6 @@ export function isHqBusinessOperation(method: string, path: string, staffId: str
   if (isHqAdministratorOperation(method, path, staffId)) return false;
   if (permissionForApiPath(path)) return true;
   if (method.toUpperCase() === 'GET' && (path === '/api/staff' || path.startsWith('/api/staff/'))) return true;
-  return ['/api/hq/', '/api/restaurant-test/', '/api/line-accounts/', '/api/accounts/', '/api/integrations/', '/api/mcp-connections', '/api/settings/company']
+  return ['/api/hq/', '/api/restaurant-test/', '/api/line-accounts/', '/api/accounts/', '/api/integrations/', '/api/mcp-connections', '/api/ai-connect/', '/api/ai-inputs/', '/api/settings/company']
     .some((prefix) => path.startsWith(prefix));
 }

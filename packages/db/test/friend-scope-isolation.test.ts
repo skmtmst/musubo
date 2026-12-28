@@ -69,6 +69,8 @@ function makeDb(opts: { globalUniqueLineUserId: boolean; beforeWrite?: BeforeWri
   sqlite.exec(`CREATE TABLE line_accounts(id TEXT PRIMARY KEY, tenant_id TEXT);
     INSERT INTO line_accounts(id,tenant_id) VALUES ('account-a',NULL),('account-b',NULL),('account-c',NULL);
     CREATE TABLE friends (${lineUserIdColumn}, ${FRIENDS_COLUMNS});`);
+  const bootstrap = readFileSync(new URL('../bootstrap.sql', import.meta.url), 'utf8');
+  sqlite.exec(bootstrap.match(/CREATE TABLE workflow_steps \([\s\S]*?\n\);/)![0]);
   return { sqlite, db: asD1(sqlite, opts.beforeWrite) };
 }
 

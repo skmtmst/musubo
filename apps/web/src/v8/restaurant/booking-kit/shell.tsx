@@ -5,6 +5,8 @@ import { BoundaryBanner } from '@/v8/restaurant/common-a/public/boundary-banner'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { phoneReservationFailure } from './phone-error'
 import { useStaffRole } from '@/lib/staff-role'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
+import { isStoreDeviceNetworkError } from '@/lib/store-device-network'
 import { notifySaved } from '@/components/shared/toast'
 import { type ComponentProps, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAccount } from '@/contexts/account-context'
@@ -44,6 +46,7 @@ export interface RestaurantV8Context {
   /** 店舗を選ぶ欄で今選んでいる店舗（先頭が既定）。 */
   store: RestaurantStore | null
   selectedStoreId: string
+  selectStore?: (storeId: string) => void
   busy: boolean
   /** 書き込み操作の共通処理。成功したら取り直して帯を出す。 */
   mutate: (action: () => Promise<unknown>, success: string, options?: { rethrow?: (error: unknown) => boolean; onCommitted?: () => boolean; onRefreshFailure?: () => void; suppressSuccessToast?: boolean; refreshInBackground?: boolean | (() => boolean) } | ((message: string) => void)) => Promise<boolean>
@@ -166,6 +169,7 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
   usePageCrumbs([{ label: 'ホーム', href: '/' }], pageChrome)
   const { selectedAccountId } = useAccount()
   const role = useStaffRole()
+  const storeDevice = useIsStoreDevice() && bare
   const [snapshot, setSnapshot] = useState<RestaurantSnapshot | null>(null)
   const [selectedStoreId, setSelectedStoreId] = useState(initialStoreId)
   const [loading, setLoading] = useState(true)
@@ -184,7 +188,9 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
     if (!selectedAccountId) { setSnapshot(null); setLoadError(null); setLoading(false); return false }
     setLoading(true)
     try {
-      const res = await restaurantTestApi.snapshot(selectedAccountId, query)
+      const res = storeDevice
+        ? await restaurantTestApi.reservationsLedger(selectedAccountId, query)
+        : await restaurantTestApi.snapshot(selectedAccountId, query)
       if (ticket !== latest.current) return false
       setSnapshot(res.data)
       accept(definitionRequest, res.data)
@@ -265,8 +271,14 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
     [snapshot, selectedStoreId],
   )
   const missingRequestedStore = Boolean(snapshot && initialStoreId && selectedStoreId && !store)
+  const selectStore = useCallback((next: string) => {
+    setSelectedStoreId((current) => {
+      if (next !== current) clearApiReadCache()
+      return next
+    })
+  }, [])
   const ctx: RestaurantV8Context | null = snapshot?.organization && !missingRequestedStore
-    ? { tableDefinition, data: snapshot, store, selectedStoreId, busy, mutate, reload: async () => { await load() }, patchReservation }
+    ? { tableDefinition, data: snapshot, store, selectedStoreId, selectStore, busy, mutate, reload: async () => { await load() }, patchReservation }
     : null
 
   const content = loading && !snapshot ? (
@@ -288,13 +300,20 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
       </SaveErrorField>
     </span>
   ) : null
-  const noticeBand = loadError !== null && snapshot?.organization ? <ListState kind="error" title={savedButUnread ? "保存しましたが、最新の表示を読み込めませんでした" : "最新の表示を読み込めませんでした"} error={loadError} onRetry={()=>load()}/> : notice ? (
+  const suppressStoreDeviceOfflineError =
+    storeDevice && loadError !== null && Boolean(snapshot?.organization) && isStoreDeviceNetworkError(loadError)
+  const noticeBand = loadError !== null && snapshot?.organization && !suppressStoreDeviceOfflineError ? <ListState kind="error" title={savedButUnread ? "保存しましたが、最新の表示を読み込めませんでした" : "最新の表示を読み込めませんでした"} error={loadError} onRetry={()=>load()}/> : notice ? (
     <Notice role="status" tone={notice.tone === 'success' ? 'success' : 'danger'} message={notice.text} />
   ) : null
 
   if (bare) {
     return (
-      <div data-design-node={boardId} className={styles.page} data-list-skeleton={layout === 'ledger' ? 'templates' : undefined}>
+      <div
+        data-design-node={boardId}
+        data-restaurant-fusion={templateHeading || undefined}
+        data-list-skeleton={layout === 'ledger' && !templateHeading ? 'templates' : undefined}
+        className={styles.page}
+      >
         {noticeBand}
         {content}
       </div>

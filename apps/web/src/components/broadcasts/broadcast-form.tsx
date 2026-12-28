@@ -1348,7 +1348,6 @@ export default function BroadcastForm({
     {currentStep && error ? (
       <Notice
         tone="danger"
-        className="mt-3"
         action={validationMoveStep && validationMoveStep !== currentStep ? (
           <Button variant="secondary" size="compact" onClick={() => goToValidationStep(validationMoveStep)}>
             {`${VALIDATION_STEP_LABEL[validationMoveStep]}へ移動`}

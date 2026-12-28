@@ -28,7 +28,6 @@ export function RichMenuCreateNotices({
         <Notice
           tone="danger"
           message={MISSING_DEFAULT_PAGE_ERROR}
-          className="mb-1"
           action={
             pages.length > 0 ? (
               <span className={styles.pageTools}>
@@ -54,7 +53,6 @@ export function RichMenuCreateNotices({
         <Notice
           tone="danger"
           message={error}
-          className="mb-1"
           action={
             onRetry ? (
               <Button type="button" onClick={onRetry} busyLabel="処理中…">
@@ -64,7 +62,7 @@ export function RichMenuCreateNotices({
           }
         />
       ) : null}
-      {notice ? <Notice tone="success" message={notice} className="mb-1" onClose={onCloseNotice} /> : null}
+      {notice ? <Notice tone="success" message={notice} onClose={onCloseNotice} /> : null}
       {pruneNotice ? <Notice tone="warn" message={pruneNotice} onClose={onClosePruneNotice} /> : null}
     </>
   )

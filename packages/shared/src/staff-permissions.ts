@@ -50,6 +50,39 @@ export const ACCESS_USER_VIEW_KEY = 'access.user.view';
 export const ACCESS_AUDIT_VIEW_KEY = 'access.audit.view';
 
 /**
+ * 店舗の共用端末アカウントを見分ける印。
+ * 機能の許可を増やす鍵ではなく、会計額・価格の非返却と対象外APIの403遮断を有効にする。
+ */
+export const STORE_DEVICE_PERMISSION_KEY = 'store.device';
+
+/** 店舗共用端末で操作中の担当者IDを伝えるヘッダ（監査記録用であり権限は一切増やさない）。 */
+export const STORE_DEVICE_OPERATOR_HEADER = 'X-Store-Device-Operator-Id';
+export const STORE_DEVICE_OPERATOR_REQUIRED_CODE = 'STORE_DEVICE_OPERATOR_REQUIRED';
+export const STORE_DEVICE_OPERATOR_INVALID_CODE = 'STORE_DEVICE_OPERATOR_INVALID';
+
+/** 店舗共用端末のログイン期限（16時間）と自動ロック（30分）・電話番号一時表示（10秒）。通常スタッフの8時間・7日間は変えない。 */
+export const STORE_DEVICE_SESSION_MAX_AGE_SECONDS = 16 * 60 * 60;
+export const STORE_DEVICE_SESSION_MAX_AGE_MS = STORE_DEVICE_SESSION_MAX_AGE_SECONDS * 1000;
+export const STORE_DEVICE_IDLE_LOCK_MS = 30 * 60 * 1000;
+export const STORE_DEVICE_PHONE_REVEAL_SECONDS = 10;
+
+const STORE_DEVICE_JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+/** 基準時刻（epoch ms）より後に最初に来る日本時間の朝4時（04:00:00.000+09:00）を返す。 */
+export function nextStoreDeviceJstFourAmMs(fromMs: number): number {
+  const jst = new Date(fromMs + STORE_DEVICE_JST_OFFSET_MS);
+  const sameDayFourAmMs =
+    Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth(), jst.getUTCDate(), 4, 0, 0, 0)
+    - STORE_DEVICE_JST_OFFSET_MS;
+  return fromMs < sameDayFourAmMs ? sameDayFourAmMs : sameDayFourAmMs + 24 * 60 * 60 * 1000;
+}
+
+/** 店舗共用端末セッションの失効時刻（ログインから16時間 と 次の朝4時JST の早い方）。 */
+export function computeStoreDeviceSessionExpiryMs(loginMs: number): number {
+  return Math.min(loginMs + STORE_DEVICE_SESSION_MAX_AGE_MS, nextStoreDeviceJstFourAmMs(loginMs));
+}
+
+/**
  * 一斉配信の操作キー（-06 §6 が正本）。
  * 下書き作成・編集／テスト送信／予約・即時送信／緊急停止／失敗再送／CSV。
  */
@@ -110,6 +143,14 @@ export function deliveryPermissionKey(feature: DeliveryFeature, operation: Staff
   const policy: { key: string; edit: string; test?: string; export?: string; publish?: string; archive?: string } = DELIVERY_FEATURE_POLICIES[feature];
   if (operation === 'view') return policy.key;
   return operation === 'edit' ? policy.edit : policy[operation] ?? policy.edit;
+}
+
+export function isStoreDeviceAccess(
+  subject: Pick<StaffAccessSubject, 'permissionKeys' | 'viewPermissionKeys'> | null | undefined,
+): boolean {
+  if (!subject) return false;
+  return subject.permissionKeys?.includes(STORE_DEVICE_PERMISSION_KEY) === true
+    || subject.viewPermissionKeys?.includes(STORE_DEVICE_PERMISSION_KEY) === true;
 }
 
 export function hasStaffAccess(subject: StaffAccessSubject | null | undefined, key: string, read = false): boolean {

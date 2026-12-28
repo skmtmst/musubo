@@ -5,6 +5,8 @@ import {
   isOperationCapabilityStopped,
   resolveLineCredential,
   jstNow,
+  beforeRestoreSql,
+  followTimeSql,
 } from '@line-crm/db';
 import { stoppedTenantLineAccountSql } from '../../services/tenant-runtime-status.js';
 import {
@@ -101,6 +103,7 @@ type DueJobRow = {
   account_id: string | null;
   line_user_id: string;
   is_following: number;
+  before_restore: number;
   line_account_id: string | null;
   channel_access_token: string | null;
   channel_access_token_encrypted: string | null;
@@ -595,6 +598,7 @@ export async function processWebinarNotificationJobs(
                WHERE v.webinar_id=j.webinar_id AND v.friend_id=j.friend_id
                  AND v.session_start_at=j.session_start_at
             ) AS viewed,
+            ${beforeRestoreSql('j.friend_id', `MAX(julianday(j.scheduled_at, 'unixepoch'), COALESCE(${followTimeSql('j.created_at')}, 0))`)} AS before_restore,
             s.missed_window_days AS missed_window_days
        FROM webinar_notification_jobs j
        JOIN webinar_notification_settings s
@@ -694,7 +698,7 @@ export async function processWebinarNotificationJobs(
           ? { code: 'missed_window_expired', message: '見逃し配信の期限を過ぎたため送信しませんでした。' }
           : isLateReminder
           ? { code: 'notification_expired', message: '対象回が終了済みのため送信しませんでした。' }
-          : !row.is_following
+          : !row.is_following || row.before_restore
             ? { code: 'friend_not_following', message: 'ブロックまたは友だち解除のため送信しませんでした。' }
             : !row.line_account_id || row.line_account_id !== row.account_id
               ? { code: 'line_account_mismatch', message: '送信先とウェビナーのLINEアカウントが一致しないため送信しませんでした。' }

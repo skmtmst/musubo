@@ -28,7 +28,7 @@ import { nenRanksApi, type NenMemberRow, type NenRankSettingsData } from '@/lib/
 import MembersListV8 from './list'
 import RankSettingsV8 from './ranks'
 import LifetimeV8 from './lifetime'
-import { csvLine, yen, type LoadStatus, type MemberTab, type SavedHandler } from './parts'
+import { csvLine, useActiveShop, yen, type LoadStatus, type MemberTab, type SavedHandler } from './parts'
 
 import styles from './members.module.css'
 import { csvFileName } from '@/lib/csv-file-name'
@@ -61,6 +61,7 @@ export default function MembersV8({
   onSaved: SavedHandler
   onChangeTab: (next: MemberTab) => void
 }) {
+  const activeShop = useActiveShop(accountId)
   const role = useStaffRole()
   const readonly = !canManageRole(role)
   const accountStyle = useAccountStyle(accountId)
@@ -98,7 +99,7 @@ export default function MembersV8({
   } else if (status === 'loading') {
     body = <ListState kind="loading" />
   } else if (tab === 'ranks') {
-    body = <RankSettingsV8 accountId={accountId} status={status} settings={settings} onSaved={onSaved} onRetry={onRetry} readonly={readonly} onTopBand={setTopBand} />
+    body = <RankSettingsV8 key={accountId} activeShop={activeShop} accountId={accountId} status={status} settings={settings} onSaved={onSaved} onRetry={onRetry} readonly={readonly} onTopBand={setTopBand} />
   } else if (tab === 'lifetime') {
     body = <LifetimeV8 accountId={accountId} status={status} settings={settings} onSaved={onSaved} onRetry={onRetry} readonly={readonly} />
   } else {

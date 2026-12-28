@@ -120,9 +120,11 @@ describe('予約の食事情報の現在値と履歴',()=>{
   const raw=testDb.raw.prepare('SELECT dining_snapshot_json FROM rt_reservations WHERE id=?').get(created.data.id) as {dining_snapshot_json:string};expect((JSON.parse(raw.dining_snapshot_json).original??JSON.parse(raw.dining_snapshot_json)).allergy).toBe('["えび"]');
  });
  it('作成時の空配列は友だちの注意を使い、明示なしと明示解除は区別する',async()=>{
-  seed();friend();const created=await createFriend([]);expect(created.data).toMatchObject({allergyState:'present',allergenOverlap:['えび'],dining:{allergy:'えび'}});
-  expect(await (await patch(created.data.id,{allergies:[{kind:'option',value:'なし'}]})).json()).toMatchObject({data:{allergyState:'none',allergenOverlap:[]}});
-  expect(await (await patch(created.data.id,{allergies:[]})).json()).toMatchObject({data:{allergyState:'unset',allergenOverlap:[],dining:{allergy:null}}});
+  seed();friend();const created=await createFriend([]);expect(created.data).toMatchObject({allergyState:'present',allergyNoticeKind:'danger',allergenOverlap:['えび'],dining:{allergy:'えび'}});
+  expect(await (await patch(created.data.id,{allergies:[{kind:'option',value:'なし'}]})).json()).toMatchObject({data:{allergyState:'none',allergyNoticeKind:'friend_caution',allergenOverlap:['えび'],dining:{allergy:'なし'}}});
+  expect(await (await patch(created.data.id,{allergies:[]})).json()).toMatchObject({data:{allergyState:'present',allergyNoticeKind:'danger',allergenOverlap:['えび'],dining:{allergy:null}}});
+  testDb.raw.exec("DELETE FROM friend_field_values WHERE friend_id='friend-review'");
+  expect(await (await patch(created.data.id,{guestCount:3})).json()).toMatchObject({data:{allergyState:'unset',allergyNoticeKind:'unset',allergenOverlap:[],dining:{allergy:null}}});
  });
  it('席のみの開始だけの移動は元の60分を保つ',async()=>{
   seed();testDb.raw.exec("UPDATE rt_reservations SET ends_at='2027-10-01T10:00:00Z' WHERE id='dining'");expect((await patch('dining',{startsAt:'2027-10-04T09:00:00Z'})).status).toBe(200);

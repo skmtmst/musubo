@@ -1,5 +1,5 @@
 import { accountEmailMethods } from './features/account-email'
-export type { AccountEmailStatus, AccountEmailIssue, AccountEmailConnection, AccountEmailThreadStatus, AccountEmailInboxItem, AccountEmailInboxList, AccountEmailAttachment, AccountEmailMessage, AccountEmailThreadDetail } from './types/account-email'
+export type { AccountEmailStatus, AccountEmailIssue, AccountEmailConnection, AccountEmailThreadStatus, AccountEmailInboxItem, AccountEmailInboxList, AccountEmailAttachment, AccountEmailMessage, AccountEmailThreadDetail, AccountEmailLoginInput, AccountEmailProvider } from './types/account-email'
 export type { BroadcastPreflight } from './types/broadcast-preflight-types';
 export type { AccountHealthSummary, PhotoAssetRun } from './types/publication-types';
 export { type RichMenuPublishRun } from './types/rich-menu-publish-types'
@@ -15,6 +15,14 @@ export type {
 } from '@line-crm/shared'
 export type { BroadcastMessageButton, BroadcastMessageOptions } from '@line-crm/shared';
 export type { BroadcastBubbleType, BroadcastBubble } from '@line-crm/shared';
+export type {
+  BulkOperationScope,
+  BulkSnapshotScope,
+  WebhookRetryScope,
+  BroadcastRetryScope,
+  BroadcastRetryBreakdown,
+  BroadcastRetryScopeSnapshot,
+} from '@line-crm/shared';
 /**
  * セッションがサーバーに届かなかったときに投げる合図。
  *

@@ -79,12 +79,17 @@ export default function BulkPreviewModal({ open, scenarioId, onClose }: Props) {
         .preview(scenarioId, iso, controller.signal)
         .then((res) => {
           if (!isCurrentPreviewRequest(requestGeneration, requestGenerationRef.current)) return
-          if (res.success) setSteps(res.data.steps)
-          else setError(res.error)
+          if (res.success && Array.isArray(res.data?.steps)) {
+            setSteps(res.data.steps)
+          } else {
+            setSteps([])
+            setError((!res.success && res.error) || 'プレビューの読み込みに失敗しました。もう一度読み込んでください。')
+          }
         })
         .catch((cause: unknown) => {
           if (cause instanceof Error && cause.name === 'AbortError') return
           if (isCurrentPreviewRequest(requestGeneration, requestGenerationRef.current)) {
+            setSteps([])
             setError('プレビューの読み込みに失敗しました。もう一度読み込んでください。')
           }
         })
@@ -150,7 +155,7 @@ export default function BulkPreviewModal({ open, scenarioId, onClose }: Props) {
             </details>
           ))}
         </div>
-      ) : (
+      ) : error ? null : (
         <p className="text-ink-faint text-sm">ステップがありません</p>
       )}
     </Dialog>
