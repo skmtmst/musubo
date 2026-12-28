@@ -186,6 +186,9 @@ function richInitial(host: TemplateEditHost | undefined) {
   return { name: content.name, shape: shape.value, areas, imageUrl, uploaded: { media: content.media, payload } as TemplateImagemapUpload }
 }
 
+/** 保存のあとに戻る、テンプレート一覧のリッチメッセージのタブ。 */
+const RICH_MESSAGE_LIST_HREF = '/templates?tab=rich_message'
+
 /**
  * `host` を渡すと、統括のテンプレートから同じ画面を使う（host.ts）。保存は呼ぶ側、主ボタンは［保存して配る］。
  * 画像は統括の置き場へ送って LINE の5サイズを作る（host.uploadRichImage）。登録メディア・画像の URL・動きを実行するは出さない。
@@ -400,7 +403,7 @@ export default function TemplateRichEditor({ visual = false, initialFolder = nul
   const onSaveDraft = async () => {
     if (host) { hostSave(false); return }
     const savedId = await save()
-    if (savedId) { notifySaved('下書きを保存しました'); disarm(); router.push(createPageReturnHref('/templates?tab=rich_message', savedId)) }
+    if (savedId) { notifySaved('下書きを保存しました'); disarm(); router.push(createPageReturnHref(RICH_MESSAGE_LIST_HREF, savedId)) }
   }
   const onPublish = async () => {
     if (host) { hostSave(true); return }
@@ -409,7 +412,7 @@ export default function TemplateRichEditor({ visual = false, initialFolder = nul
       const savedId = await save(true)
       if (savedId) {
         disarm()
-        router.push(createPageReturnHref('/templates?tab=rich_message', savedId))
+        router.push(createPageReturnHref(RICH_MESSAGE_LIST_HREF, savedId))
       }
     } finally {
       setPublishing(false)
