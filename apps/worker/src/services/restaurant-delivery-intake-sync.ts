@@ -9,7 +9,7 @@ import type { DeliveryService } from './delivery-service-types.js';
  * - 手動の停止・再開はその場で1回送る。届いた・結果が分からない時は状態をその操作にし、版を1つ進める。
  *   はっきり断られた・送れなかった時は状態を変えない。結果が分からない手動の操作は送り直さず「確かめて」にする。
  * - 同じ店×サービスへは自動と手動を一度に1つだけ送る。自動の再開が送信中（返事を受けて受付中を書き終えるまで）の間は、
- *   手動の操作を相手へ送る前に断る。手動が送信中の間は、自動は送る権利を取らない。どちらも権利を取る文の条件で決める。
+ *   同じ接続の別店を含め、手動の操作を相手へ送る前に断る。手動が送信中の間は、自動は送る権利を取らない。どちらも権利を取る文の条件で決める。
  * - 自動で送るのは、期限の過ぎた停止の再開だけ。送る権利は「状態の版と台帳の行の数が読んだ時のまま」の時だけ
  *   台帳に送信中の行を書けた1人が持つ。受付中への切り替えは「状態の版が権利を取った時のまま」の時だけ書く
  *   （誰が書いても同じ条件・同じ値なので、2回書いても1回しか効かない）。
@@ -358,13 +358,14 @@ async function startManualOp(db: D1Database, store: IntakeStore, service: Delive
        target_version, sent_stop_until, started_at_ms)
     SELECT ?, ?, ?, ?, '${action}', 'service', ?, 'pending', 0, ?, ?, ?, ?, ?, ${orderedNowMs('?', '?')}
     WHERE NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches a WHERE a.target_kind = 'service' AND a.target_id = ?
-        AND a.action = 'intake_resume' AND a.sent_stop_until IS NOT NULL AND a.target_version IS NOT NULL AND a.status = 'pending')
+        AND a.action = 'intake_resume' AND a.sent_stop_until IS NOT NULL AND a.target_version IS NOT NULL AND a.status = 'pending'
+        AND a.created_at > ?)
       AND NOT EXISTS (SELECT 1 FROM rt_delivery_service_states s JOIN rt_delivery_dispatches a
           ON a.store_id = s.store_id AND a.target_kind = 'service' AND a.target_id = s.service
         WHERE s.store_id = ? AND s.service = ? AND s.intake_status = 'stopped' AND a.action = 'intake_resume' AND a.reach = 'delivered'
           AND a.sent_stop_until = s.stop_until AND a.target_version = s.version + 1)`)
     .bind(id, store.lineAccountId, store.id, service, service, now, now, now, targetVersion,
-      op.action === 'intake_stop' ? op.stopUntil : null, store.id, service, service, store.id, service);
+      op.action === 'intake_stop' ? op.stopUntil : null, store.id, service, service, now - INTAKE_SENDING_SECONDS, store.id, service);
   const results = await db.batch([closeLostSendsStatement(db, store.id, service, now), insert]);
   return Number(results[1]?.meta?.changes ?? 0) === 1 ? id : null;
 }

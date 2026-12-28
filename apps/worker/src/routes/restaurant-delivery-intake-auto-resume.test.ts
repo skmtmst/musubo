@@ -493,18 +493,19 @@ describe('独立: 自動再開と手動停止の競合', () => {
   });
 });
 
- it('同じ接続の別店の自動送信中は、初回の手動停止を送らない', async () => {
+ it.each([19,20,3*24*3600])('別店の自動送信から%d秒後の初回手動停止は送信期限に従う', async (age) => {
    testDb.raw.prepare(`INSERT INTO rt_stores(id,organization_id,name,code,capacity,status,line_account_id)
      VALUES('other-store','org-1','別店','OTHER',20,'active',NULL)`).run();
    testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
      (id,account_id,store_id,service,action,target_kind,target_id,status,attempts,requested_at,created_at,updated_at,target_version,sent_stop_until,started_at_ms)
      VALUES('other-auto','account-2','other-store','demaecan','intake_resume','service','demaecan','pending',0,?,?,?,?,?,?)`)
-     .run(NOW_SEC,NOW_SEC,NOW_SEC,2,NOW_SEC,NOW_SEC*1000);
+     .run(NOW_SEC-age,NOW_SEC-age,NOW_SEC-age,2,NOW_SEC-age,(NOW_SEC-age)*1000);
+   await sweepIntakeSync(env,async()=>false);
    const before = vi.mocked(fetch).mock.calls.length;
    const response = await post('/intake/stop',{preset:'30m',services:['demaecan']},STOP_CONFIRM);
-   expect(response.status).toBe(409);
-   expect(vi.mocked(fetch).mock.calls).toHaveLength(before);
-   expect(testDb.raw.prepare("SELECT count(*) AS n FROM rt_delivery_dispatches WHERE store_id='store-shibuya'").get()).toEqual({n:0});
+   expect(response.status).toBe(age < INTAKE_SENDING_SECONDS ? 409 : 200);
+   expect(vi.mocked(fetch).mock.calls).toHaveLength(before + (age < INTAKE_SENDING_SECONDS ? 0 : 1));
+   expect(testDb.raw.prepare("SELECT count(*) AS n FROM rt_delivery_dispatches WHERE store_id='store-shibuya'").get()).toEqual({n:age < INTAKE_SENDING_SECONDS ? 0 : 1});
  });
 
 it('毎分の未確認候補は既存の接続と日時の索引で絞る',async()=>{
