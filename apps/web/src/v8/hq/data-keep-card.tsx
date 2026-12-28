@@ -3,20 +3,19 @@
 import Card from '@/components/shared/card'
 import TextLink from '@/components/shared/text-link'
 import { useAccount } from '@/contexts/account-context'
-import { DATA_RETENTION_DAYS, dataKeptUntilJst } from '@line-crm/shared'
+import { DATA_RETENTION_DAYS } from '@line-crm/shared'
+import { keptUntilLabel } from './data-kept-until'
 import styles from './data-keep-card.module.css'
 
-export const keptUntilLabel = (endAt: string) => new Intl.DateTimeFormat('ja-JP', {
-  timeZone: 'Asia/Tokyo', year: 'numeric', month: 'long', day: 'numeric',
-}).format(new Date(`${dataKeptUntilJst(endAt)}T12:00:00+09:00`))
+export type DataKeepBooking = 'booking' | 'event' | 'restaurant'
 
 /** 利用を終了する人へ、データがいつまで残るかと、先に保存する場所を案内する。 */
-export default function DataKeepCard({ endAt, lineAccountId, saves = ['booking'], endedLines = false, ended = false, unpaid = false }: {
+export default function DataKeepCard({ endAt, lineAccountId, saves = [], endedLines = false, ended = false, unpaid = false }: {
   /** 終了する（した）時刻。分からない時は日付を出さない。 */
   endAt?: string
   lineAccountId?: string | null
-  /** 予約のうち、まとめて書き出せる物。飲食店の予約台帳には書き出しが無いので空になる。 */
-  saves?: Array<'booking' | 'event'>
+  /** この会社にある予約。飲食店の予約台帳（restaurant）には、まとめて書き出すボタンが無い。 */
+  saves?: DataKeepBooking[]
   /** 前に終了したLINEがあるか。会社の契約が終わると、そのLINEのデータも消える。 */
   endedLines?: boolean
   ended?: boolean
@@ -37,6 +36,6 @@ export default function DataKeepCard({ endAt, lineAccountId, saves = ['booking']
       <li><TextLink href="/form-submissions" onClick={select}>フォームの回答を保存する</TextLink></li>
       <li><TextLink href="/hq/billing">請求書を開く</TextLink></li>
     </ul>
-    <p className={styles.note}>{endedLines && <>前に終了したLINEのデータも消えます。LINEごとに保存してください。<br /></>}フォームの回答は、フォームごとに開き、期間を「すべて」にして保存します。<br />{saves.includes('event') && <>イベント予約は、開催回ごとに保存します。<br /></>}{saves.length ? '' : '予約・'}トーク・タグ・友だち情報は、まとめて保存できません。</p>
+    <p className={styles.note}>{endedLines && <>前に終了したLINEのデータも消えます。LINEごとに保存してください。<br /></>}フォームの回答は、フォームごとに開き、期間を「すべて」にして保存します。<br />{saves.includes('event') && <>イベント予約は、開催回ごとに保存します。<br /></>}{saves.includes('restaurant') ? '予約・' : ''}トーク・タグ・友だち情報は、まとめて保存できません。</p>
   </Card></div>
 }

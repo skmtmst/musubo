@@ -45,15 +45,31 @@ function nextEnd(billing: MusuboTenantBillingRecord, now: string) {
   }, now);
 }
 
+/** 先に保存する物の案内に使う。会社の全LINEを見る（終了すると、前に終了したLINEの分も消えるため）。 */
+async function savedData(env: WorkerBindings, tenantId: string): Promise<{
+  saves: Array<'booking' | 'event' | 'restaurant'>; endedLines: boolean }> {
+  const row = await env.DB.prepare(`SELECT
+      EXISTS(SELECT 1 FROM bookings b JOIN line_accounts a ON a.id=b.line_account_id WHERE a.tenant_id=?1) AS booking,
+      EXISTS(SELECT 1 FROM event_bookings e JOIN line_accounts a ON a.id=e.line_account_id WHERE a.tenant_id=?1) AS event,
+      EXISTS(SELECT 1 FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id
+        JOIN line_accounts a ON a.id=s.line_account_id WHERE a.tenant_id=?1) AS restaurant,
+      (SELECT COUNT(*) FROM line_accounts a WHERE a.tenant_id=?1) AS lines`)
+    .bind(tenantId).first<{ booking: number; event: number; restaurant: number; lines: number }>();
+  return {
+    saves: (['booking', 'event', 'restaurant'] as const).filter((kind) => row?.[kind]),
+    endedLines: (row?.lines ?? 0) > 1,
+  };
+}
+
 export async function getMusuboFinalLineEnd(env: WorkerBindings, tenantId: string, now = new Date().toISOString()) {
   const billing = await getMusuboTenantBilling(env.DB, tenantId);
   if (!billing) throw new Error('musubo billing is unavailable');
   const line = await lastLine(env, tenantId);
   if (!line && billing.status !== 'ended') throw new Error('Exactly one active LINE is required');
-  const endedLine = billing.status === 'ended' ? await env.DB.prepare(`SELECT a.name
+  const endedLine = billing.status === 'ended' ? await env.DB.prepare(`SELECT a.id,a.name
     FROM musubo_line_usage u JOIN line_accounts a ON a.id=u.line_account_id
     WHERE u.tenant_id=? AND u.status='ended' ORDER BY u.ended_at DESC LIMIT 1`)
-    .bind(tenantId).first<{ name: string }>() : null;
+    .bind(tenantId).first<{ id: string; name: string }>() : null;
   let option: ReturnType<typeof nextEnd> | null = null;
   if (stateOf(billing, now) === 'choose') {
     try { option = nextEnd(billing, now); }
@@ -63,7 +79,7 @@ export async function getMusuboFinalLineEnd(env: WorkerBindings, tenantId: strin
     FROM billing_invoices WHERE tenant_id=? AND status IN ('open','uncollectible')
       AND amount_due>amount_paid`).bind(tenantId).first<{ yen: number }>();
   return {
-    phase: stateOf(billing, now), lineAccountId: line?.line_account_id ?? null,
+    phase: stateOf(billing, now), lineAccountId: line?.line_account_id ?? endedLine?.id ?? null,
     lineName: line?.name ?? endedLine?.name ?? 'LINE公式アカウント',
     billingState: billing.status, interval: billing.billing_interval,
     firstChargeDate: billing.first_charge_date,
@@ -73,6 +89,7 @@ export async function getMusuboFinalLineEnd(env: WorkerBindings, tenantId: strin
     lastUsableDateJst: option?.lastUsableDateJst ?? null,
     scheduledEndAt: billing.termination_effective_at,
     endedAt: billing.status === 'ended' ? billing.ended_at : null,
+    ...await savedData(env, tenantId),
     unpaidInvoiceYen: unpaid?.yen ?? 0,
   };
 }

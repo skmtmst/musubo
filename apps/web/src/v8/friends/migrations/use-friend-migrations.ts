@@ -13,6 +13,7 @@ import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useCallback, useEffect, useState, useRef } from 'react'
 import type { LineAccount } from '@line-crm/shared'
+import { useAccount } from '@/contexts/account-context'
 import { api, ApiError, downloadApiFile, type FriendMigrationJob } from '@/lib/api'
 import { describeApiFailure, japaneseDetailOf } from '@/components/shared/api-error-message'
 import { parseFriendCsv, type FriendImportRow } from './friend-csv'
@@ -41,6 +42,9 @@ export const MANAGE_FORBIDDEN = '書き出し・取り込みの操作はオー�
 
 export function useFriendMigrations() {
   const [accounts, setAccounts] = useState<LineAccount[]>([])
+  const { selectedAccountId } = useAccount()
+  const selectedRef = useRef(selectedAccountId)
+  selectedRef.current = selectedAccountId
   const [accountId, setAccountId] = useState('')
   const [jobs, setJobs] = useState<FriendMigrationJob[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error' | 'forbidden'>('loading')
@@ -67,7 +71,9 @@ export function useFriendMigrations() {
       const [accountResponse, jobResponse] = await Promise.all([api.lineAccounts.list(), api.friendMigrations.jobs()])
       if (!accountResponse.success || !jobResponse.success) throw new Error('load failed')
       setAccounts(accountResponse.data)
-      setAccountId((value) => value || accountResponse.data[0]?.id || '')
+      // いま選んでいるLINEから始める。別のLINEの友だちを、気づかずに保存しないようにする。
+      const selected = accountResponse.data.find((account) => account.id === selectedRef.current)
+      setAccountId((value) => value || (selected ?? accountResponse.data[0])?.id || '')
       setJobs(jobResponse.data)
       setStatus('ready')
     } catch (caught) {

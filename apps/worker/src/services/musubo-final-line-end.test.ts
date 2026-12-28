@@ -138,3 +138,21 @@ it('recovers a partial Stripe failure from the saved intent without reactivating
   expect(setup.sqlite.raw.prepare(`SELECT COUNT(*) AS count FROM musubo_final_line_notices
     WHERE tenant_id=? AND event='immediate'`).get(setup.tenantId)).toMatchObject({ count: 1 });
 });
+
+it('先に保存する物と、終了した時刻・LINEを、会社の全LINEから返す', async () => {
+  const { sqlite, tenantId, env } = fixture();
+  expect(await getMusuboFinalLineEnd(env, tenantId, '2027-01-09T00:00:00.000Z'))
+    .toMatchObject({ saves: [], endedLines: false, endedAt: null });
+  sqlite.raw.prepare(`INSERT INTO line_accounts
+    (id,channel_id,name,channel_access_token,channel_secret,tenant_id,is_active)
+    VALUES ('line-before','line-before','前のLINE','token','secret',?,0)`).run(tenantId);
+  sqlite.raw.prepare("INSERT INTO rt_organizations (id,account_id,name) VALUES ('org','org','見本')").run();
+  sqlite.raw.prepare("INSERT INTO rt_stores (id,organization_id,name,code,line_account_id) VALUES ('store','org','見本の店','a','line-before')").run();
+  sqlite.raw.prepare(`INSERT INTO rt_reservations (id,store_id,customer_name,guest_count,starts_at,ends_at,status,source)
+    VALUES ('reservation','store','見本',2,'2027-01-01T10:00:00+09:00','2027-01-01T12:00:00+09:00','visited','phone')`).run();
+  await requestMusuboFinalLineEnd(env, tenantId, 'now', '2027-01-09T00:00:00.000Z');
+  expect(await getMusuboFinalLineEnd(env, tenantId, '2027-01-10T00:00:00.000Z')).toMatchObject({
+    phase: 'ended', lineAccountId: 'line-one', endedAt: '2027-01-09T00:00:00.000Z',
+    saves: ['restaurant'], endedLines: true,
+  });
+});

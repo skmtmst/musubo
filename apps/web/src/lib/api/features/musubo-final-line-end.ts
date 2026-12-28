@@ -15,8 +15,8 @@ export interface MusuboFinalLineEndState {
   scheduledEndAt: string | null
   /** 利用を終了した時刻。終了前は null。 */
   endedAt?: string | null
-  /** 予約のうち、まとめて書き出せる物（飲食店は空）。 */
-  saves?: Array<'booking' | 'event'>
+  /** この会社にある予約の種類。 */
+  saves?: Array<'booking' | 'event' | 'restaurant'>
   /** 前に終了したLINEがあるか。 */
   endedLines?: boolean
   unpaidInvoiceYen: number

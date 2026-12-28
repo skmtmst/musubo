@@ -10,7 +10,7 @@ import { LoaderCircle } from 'lucide-react'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { useMemo, useState } from 'react'
 import { finalLineEndOption } from '@line-crm/shared'
-import DataKeepCard from './data-keep-card'
+import DataKeepCard, { type DataKeepBooking } from './data-keep-card'
 import styles from './last-line-end.module.css'
 
 export interface LastLineEndSchedule {
@@ -29,7 +29,7 @@ interface Props {
   scheduledEndAt?: string
   endedAt?: string
   lineAccountId?: string | null
-  saves?: Array<'booking' | 'event'>
+  saves?: DataKeepBooking[]
   endedLines?: boolean
   unpaidInvoiceYen?: number
   onSchedule: (endAt: string) => Promise<void> | void

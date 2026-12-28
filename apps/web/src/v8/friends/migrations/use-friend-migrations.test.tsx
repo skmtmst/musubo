@@ -5,14 +5,15 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
 import { useFriendMigrations } from './use-friend-migrations'
-const m = vi.hoisted(() => ({ role: 'owner', jobs: vi.fn(), createExport: vi.fn(), previewImport: vi.fn(), executeImport: vi.fn() }))
+const m = vi.hoisted(() => ({ role: 'owner', selected: null as string | null, jobs: vi.fn(), createExport: vi.fn(), previewImport: vi.fn(), executeImport: vi.fn() }))
 vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => m.role }))
 vi.mock('@/lib/api', async original => {
   const actual = await original<typeof import('@/lib/api')>()
-  return { ...actual, api: { ...actual.api, lineAccounts: { list: async () => ({ success: true, data: [{ id: 'A' }] }) }, friendMigrations: m } }
+  return { ...actual, api: { ...actual.api, lineAccounts: { list: async () => ({ success: true, data: [{ id: 'A' }, { id: 'B' }] }) }, friendMigrations: m } }
 })
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: m.selected }) }))
 beforeEach(() => {
-  vi.resetAllMocks(); m.role = 'owner'; vi.stubGlobal('crypto', webcrypto)
+  vi.resetAllMocks(); m.role = 'owner'; m.selected = null; vi.stubGlobal('crypto', webcrypto)
   m.jobs.mockResolvedValue({ success: true, data: [] })
   m.previewImport.mockResolvedValue({ success: true, data: { id: 'preview', result: { summary: { add: 1, update: 0, unchanged: 0, conflict: 0, error: 0 } } } })
 })
@@ -91,4 +92,11 @@ it('確認後に閲覧のみや本人未取得へ変わっても、管理APIを�
   expect(m.createExport).not.toHaveBeenCalled()
   expect(m.executeImport).not.toHaveBeenCalled()
   expect(m.previewImport).toHaveBeenCalledOnce()
+})
+
+it('いま選んでいるLINEから始める。一覧に無い時は先頭にする', async () => {
+  m.selected = 'B'
+  expect((await ready()).result.current.accountId).toBe('B')
+  cleanup(); m.selected = 'archived'
+  expect((await ready()).result.current.accountId).toBe('A')
 })

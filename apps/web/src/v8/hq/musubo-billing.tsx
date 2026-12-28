@@ -10,7 +10,7 @@ import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import type { BillingInvoice, BillingSummary } from '@/lib/hq-billing'
 import { formatYen } from '@line-crm/shared'
-import { keptUntilLabel } from './data-keep-card'
+import { keptUntilLabel } from './data-kept-until'
 import styles from './musubo-billing.module.css'
 import MusuboLineRemovalDialog from './musubo-line-removal-dialog'
 
