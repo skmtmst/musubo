@@ -495,4 +495,60 @@ describe('共通カードへ移した後に、移す前の記録を訂正する'
     await undo(entryOf('m1', 2));
     expect((await open(id, 'c1', 'cafe')).progress).toBe(3);
   });
+  it('店が外れている間の取り消しは、また加わった時に共通カードへ届く', async () => {
+    const old = await storeCard('main'); await push(old, 'm1', 'main', 5);
+    const { id } = await group(); await open(id, 'm1', 'main');
+    await group({ expectedVersion: 1, stores: [] }, id);
+    await undo(entryOf('m1', 5));
+    await group({ expectedVersion: 2, stores: stores('main') }, id);
+    expect((await open(id, 'm1', 'main')).progress).toBe(0);
+    expect((await open(id, 'm1', 'main')).progress).toBe(0);
+    await push(id, 'm1', 'main', 2);
+    expect((await open(id, 'm1', 'main')).progress).toBe(2);
+  });
+  it('数を移さない形でまた加わった時も、前に移した分の取り消しを拾う', async () => {
+    const old = await storeCard('main'); await push(old, 'm1', 'main', 3); await push(old, 'm1', 'main', 2);
+    const { id } = await group(); await open(id, 'm1', 'main');
+    await group({ expectedVersion: 1, stores: [] }, id);
+    await undo(entryOf('m1', 2));
+    await group({ expectedVersion: 2, stores: [{ accountId: 'main', transferMode: 'zero' }] }, id);
+    expect((await open(id, 'm1', 'main')).progress).toBe(3);
+  });
+  it('0個で移した後に来店へ戻すと、その分が載る。くり返しても、同時に来ても、増えすぎない', async () => {
+    await storeCard('main'); booking('v1', 'm1'); await reconcileStampVisit(f.db, 'booking', 'v1');
+    const set = async (state: string) => { f.raw.exec(`UPDATE bookings SET status='${state}' WHERE id='v1'`); await reconcileStampVisit(f.db, 'booking', 'v1'); };
+    await set('cancelled');
+    const { id } = await group();
+    expect((await open(id, 'm1', 'main')).progress).toBe(0);
+    for (const [state, count] of [['completed', 1], ['cancelled', 0], ['completed', 1]] as const) {
+      await set(state); await Promise.allSettled([open(id, 'm1', 'main'), open(id, 'm1', 'main')]);
+      expect((await open(id, 'm1', 'main')).progress).toBe(count);
+    }
+    await push(id, 'm1', 'main', 2);
+    expect((await open(id, 'm1', 'main')).progress).toBe(3);
+  });
+  it('一部を取り消してから移し、その来店を戻すと、移した数より多くなった分も載る', async () => {
+    const old = await storeCard('main'); await push(old, 'm1', 'main', 3); booking('v1', 'm1'); await reconcileStampVisit(f.db, 'booking', 'v1');
+    const set = async (state: string) => { f.raw.exec(`UPDATE bookings SET status='${state}' WHERE id='v1'`); await reconcileStampVisit(f.db, 'booking', 'v1'); };
+    await set('cancelled');
+    const { id } = await group();
+    expect((await open(id, 'm1', 'main')).progress).toBe(3);
+    await undo(entryOf('m1', 3));
+    expect((await open(id, 'm1', 'main')).progress).toBe(0);
+    for (const [state, count] of [['completed', 1], ['cancelled', 0], ['completed', 1]] as const) {
+      await set(state);
+      expect((await open(id, 'm1', 'main')).progress).toBe(count);
+    }
+  });
+  it('0個で移した店が外れている間に来店へ戻しても、また加わると載る', async () => {
+    await storeCard('main'); booking('v1', 'm1'); await reconcileStampVisit(f.db, 'booking', 'v1');
+    const set = async (state: string) => { f.raw.exec(`UPDATE bookings SET status='${state}' WHERE id='v1'`); await reconcileStampVisit(f.db, 'booking', 'v1'); };
+    await set('cancelled');
+    const { id } = await group(); await open(id, 'm1', 'main');
+    await group({ expectedVersion: 1, stores: [] }, id);
+    await set('completed');
+    await group({ expectedVersion: 2, stores: stores('main') }, id);
+    expect((await open(id, 'm1', 'main')).progress).toBe(1);
+    expect((await open(id, 'm1', 'main')).progress).toBe(1);
+  });
 });

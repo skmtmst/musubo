@@ -3,7 +3,7 @@ import { logger } from '@line-crm/shared/server';
 import { acceptStampAward } from './visit-stamp-awards.js';
 import { milestoneStampWallet } from './visit-stamp-awards.js';
 import { rawStampCard, latestStampCard, stampProgramCards, stampSeriesId } from './visit-stamp-definition-read.js';
-import { correctGroupTransfer } from './visit-stamp-group-correction.js';
+import { correctEarlierTransfers, correctGroupTransfer } from './visit-stamp-group-correction.js';
 import { groupStoreAt, stampRewardsAt, type GroupStoreRow } from './visit-stamp-group-read.js';
 import { assertNoStampOperation, currentStampIssueContext, insertStampIssue, memberGuard, newStampIssue, peekStampIssueContext, type StampIssue } from './visit-stamp-issues.js';
 import { stampCasGuard, stampMemberId, stampWriteBatch } from './visit-stamp-members.js';
@@ -113,8 +113,7 @@ async function transferOnce(db: D1Database, store: GroupStoreRow, friendId: stri
   const accountId = store.line_account_id;
   const read = () => db.prepare('SELECT * FROM visit_stamp_transfers WHERE from_card_id=? AND from_friend_id=? AND occasion=?').bind(store.previous_card_id, friendId, store.joined_at).first<TransferRow>();
   let row = await read();
-  // 移す前の記録の訂正が途中で止まり、共通カードへ届いていない時は、開いた時に続きを行う。
-  if (row?.applied_at) return correctGroupTransfer(db, row.id);
+  if (row?.applied_at) return;
   if (!row) { await closeStoreCard(db, store, friendId); row = await read(); }
   if (!row) return;
   if (!row.prepared_at) { await prepareGroupCard(db, row, friendId); row = (await read())!; }
@@ -135,11 +134,14 @@ export async function prepareGroupStamp(db: D1Database, accountId: string, frien
   const store = await groupStoreAt(db, accountId);
   if (!store || !await db.prepare('SELECT 1 FROM friends WHERE id=? AND line_account_id=?').bind(friendId, accountId).first()) return;
   await linkGroupHolder(db, store.card_id, friendId);
-  if (store.transfer_mode !== 'move' || !store.previous_card_id) return;
   // 統括が止めている間は移さない。再開した後に、同じ数を移す。
   if (!(await latestStampCard(db, store.card_id)).active) return;
   for (let attempt = 0; ; attempt++) {
-    try { return await transferOnce(db, store, friendId); }
+    try {
+      // 移す前の記録の訂正が共通カードへ届いていない時は、開いた時に続きを行う。
+      await correctEarlierTransfers(db, friendId, accountId, store.card_id);
+      return store.transfer_mode === 'move' && store.previous_card_id ? await transferOnce(db, store, friendId) : undefined;
+    }
     catch (error) { if (!(error instanceof StampError) || error.status !== 409 || error.code || !error.message.startsWith('カードが更新されました') || attempt >= 3) throw error; }
   }
 }
