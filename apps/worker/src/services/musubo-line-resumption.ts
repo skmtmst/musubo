@@ -136,10 +136,12 @@ export async function reconcileMusuboLineResumption(env: WorkerBindings, tenantI
   const nextMonthly = optionsDeferred ? jstDate(new Date(optionsDeferred * 1000)) : periodEnd(options);
   const nextAnnual = billing.billing_interval === 'year'
     ? coreDeferred ? jstDate(new Date(coreDeferred * 1000)) : periodEnd(core) : null;
+  // 前の終了の申込みも消す。残すと、定期処理が新しい契約を取り消してしまう。
   const updates = await env.DB.batch([
     env.DB.prepare(`UPDATE musubo_tenant_billing SET status=?,core_subscription_id=?,
       options_subscription_id=?,next_monthly_charge_at=?,next_annual_renewal_at=?,
       resumed_at=?,resumption_consented_at=NULL,
+      termination_requested_at=NULL,termination_effective_at=NULL,termination_synced_at=NULL,
       resumption_requested_at=NULL,resumption_line_account_id=NULL,
       resumption_friend_count=NULL,resumption_friend_measured_on=NULL,updated_at=?
       WHERE tenant_id=? AND status='ended'
@@ -156,6 +158,10 @@ export async function reconcileMusuboLineResumption(env: WorkerBindings, tenantI
       inactive_reason=NULL,inactive_reason_detail=NULL,inactivated_at=NULL,updated_at=?
       WHERE id=? AND tenant_id=? AND is_active=0 AND archived_at IS NULL AND changes()=1`)
       .bind(activatedAt, line.line_account_id, tenantId),
+    env.DB.prepare(`UPDATE tenants SET retention_anchor_at=NULL,purge_requested_at=NULL,data_purged_at=NULL,updated_at=?
+      WHERE id=? AND changes()=1 AND EXISTS (SELECT 1 FROM musubo_tenant_billing
+        WHERE tenant_id=? AND status IN ('active','trialing') AND resumed_at=?)`)
+      .bind(activatedAt, tenantId, tenantId, activatedAt),
   ]);
   if (updates.some((result) => (result.meta?.changes ?? 0) !== 1)) {
     throw new Error('LINE resumption was not committed');

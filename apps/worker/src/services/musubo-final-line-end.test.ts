@@ -1,3 +1,4 @@
+import { tenantDueForPurgeCondition, tenantDueForPurgeParams, requestTenantDataPurge } from '@line-crm/db';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DEFAULT_MUSUBO_PRICE_SCHEDULE } from '@line-crm/shared';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
@@ -5,7 +6,7 @@ import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import type { WorkerBindings } from '../worker-bindings.js';
 import { stripeApi, type StripeSubscription } from './stripe-api.js';
 import { getMusuboFinalLineEnd, requestMusuboFinalLineEnd,
-  sweepMusuboFinalLineEnds } from './musubo-final-line-end.js';
+  sweepMusuboFinalLineEnds, reconcileMusuboFinalLineEnd } from './musubo-final-line-end.js';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -137,4 +138,68 @@ it('recovers a partial Stripe failure from the saved intent without reactivating
     .get(setup.tenantId)).toMatchObject({ status: 'ended' });
   expect(setup.sqlite.raw.prepare(`SELECT COUNT(*) AS count FROM musubo_final_line_notices
     WHERE tenant_id=? AND event='immediate'`).get(setup.tenantId)).toMatchObject({ count: 1 });
+});
+
+it('starts retention once when the contract ends', async () => {
+  const setup = fixture();
+  setup.sqlite.raw.prepare("UPDATE tenants SET plan_status='exempt' WHERE id=?").run(setup.tenantId);
+  await requestMusuboFinalLineEnd(setup.env, setup.tenantId, 'now', '2027-01-09T15:00:00.000Z');
+  const anchor = () => setup.sqlite.raw.prepare('SELECT retention_anchor_at FROM tenants WHERE id=?').get(setup.tenantId);
+  expect(anchor()).toEqual({ retention_anchor_at: '2027-01-10T00:00:00.000+09:00' });
+  await reconcileMusuboFinalLineEnd(setup.env, setup.tenantId, '2027-01-10T15:00:00.000Z');
+  expect(anchor()).toEqual({ retention_anchor_at: '2027-01-10T00:00:00.000+09:00' });
+});
+
+it('replaces a stale retention start with the current contract end', async () => {
+  const setup = fixture();
+  setup.sqlite.raw.prepare("UPDATE tenants SET plan_status='exempt',retention_anchor_at=? WHERE id=?")
+    .run('2026-01-09T00:00:00.000+09:00', setup.tenantId);
+  const now = '2027-01-10T15:00:00.000Z';
+  await requestMusuboFinalLineEnd(setup.env, setup.tenantId, 'now', now);
+  expect(setup.sqlite.raw.prepare('SELECT retention_anchor_at FROM tenants WHERE id=?').get(setup.tenantId))
+    .toEqual({ retention_anchor_at: '2027-01-11T00:00:00.000+09:00' });
+  expect(setup.sqlite.raw.prepare(`SELECT id FROM tenants WHERE id=? AND ${tenantDueForPurgeCondition()}`)
+    .all(setup.tenantId, ...tenantDueForPurgeParams(now))).toEqual([]);
+});
+
+it('keeps the winning end time when concurrent ending attempts finish out of order', async () => {
+  const setup = fixture();
+  await requestMusuboFinalLineEnd(setup.env, setup.tenantId, 'schedule', '2027-01-09T00:00:00.000Z');
+  let entered!: () => void;
+  const firstEntered = new Promise<void>(resolve => { entered = resolve; });
+  let release!: () => void;
+  const released = new Promise<void>(resolve => { release = resolve; });
+  let calls = 0;
+  const original = setup.env.DB;
+  const DB = new Proxy(original, { get(target, prop) {
+    if (prop === 'batch') return async (statements: D1PreparedStatement[]) => {
+      calls += 1;
+      if (calls === 1) { entered(); await released; }
+      return target.batch(statements);
+    };
+    return Reflect.get(target, prop);
+  }});
+  const first = reconcileMusuboFinalLineEnd({ ...setup.env, DB }, setup.tenantId, '2027-02-09T00:00:00.000Z');
+  const rejected = expect(first).rejects.toThrow('Termination state changed');
+  await firstEntered;
+  try {
+    expect(await reconcileMusuboFinalLineEnd(setup.env, setup.tenantId, '2027-02-09T00:01:00.000Z')).toBe('ended');
+  } finally { release(); }
+  await rejected;
+  const anchor = () => setup.sqlite.raw.prepare('SELECT retention_anchor_at FROM tenants WHERE id=?').get(setup.tenantId);
+  expect(anchor()).toEqual({ retention_anchor_at: '2027-02-09T09:01:00.000+09:00' });
+  await reconcileMusuboFinalLineEnd(setup.env, setup.tenantId, '2027-02-10T00:01:00.000Z');
+  expect(anchor()).toEqual({ retention_anchor_at: '2027-02-09T09:01:00.000+09:00' });
+});
+
+it('retains an explicit early purge request across contract ending', async () => {
+  const setup = fixture();
+  setup.sqlite.raw.prepare("UPDATE tenants SET plan_status='exempt' WHERE id=?").run(setup.tenantId);
+  await requestTenantDataPurge(setup.env.DB, setup.tenantId, '2027-01-09T00:00:00.000+09:00');
+  const now = '2027-01-10T15:00:00.000Z';
+  await requestMusuboFinalLineEnd(setup.env, setup.tenantId, 'now', now);
+  expect(setup.sqlite.raw.prepare('SELECT purge_requested_at FROM tenants WHERE id=?').get(setup.tenantId))
+    .toEqual({ purge_requested_at: '2027-01-09T00:00:00.000+09:00' });
+  expect(setup.sqlite.raw.prepare(`SELECT id FROM tenants WHERE id=? AND ${tenantDueForPurgeCondition()}`)
+    .all(setup.tenantId, ...tenantDueForPurgeParams(now))).toHaveLength(1);
 });

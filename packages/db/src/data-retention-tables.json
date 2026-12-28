@@ -1473,8 +1473,10 @@
   "event_versions": {
     "category": "purge",
     "scope": {
-      "by": "lineAccount",
-      "column": "line_account_id"
+      "by": "parent",
+      "column": "event_id",
+      "parent": "events",
+      "parentColumn": "id"
     }
   },
   "event_waitlist": {
@@ -4029,8 +4031,8 @@
     "category": "purge",
     "scope": {
       "by": "parent",
-      "column": "form_id",
-      "parent": "forms",
+      "column": "webinar_id",
+      "parent": "webinars",
       "parentColumn": "id"
     }
   },
@@ -4038,8 +4040,8 @@
     "category": "purge",
     "scope": {
       "by": "parent",
-      "column": "registration_form_id",
-      "parent": "forms",
+      "column": "webinar_id",
+      "parent": "webinars",
       "parentColumn": "id"
     }
   },
@@ -4925,8 +4927,10 @@
   "event_payment_settings": {
     "category": "purge",
     "scope": {
-      "by": "lineAccount",
-      "column": "line_account_id"
+      "by": "parent",
+      "column": "event_id",
+      "parent": "events",
+      "parentColumn": "id"
     }
   },
   "booking_stripe_connect_states": {
@@ -5501,6 +5505,12 @@
   "musubo_pending_additions": {"category":"retain","scope":{"by":"tenant","column":"tenant_id"}},
   "musubo_final_line_notices": {"category":"purge","scope":{"by":"tenant","column":"tenant_id"}},
   "registration_applications": {"category":"retain","scope":{"by":"tenant","column":"tenant_id"}},
+  "agencies": {"category":"global"},
+  "agency_reward_terms": {"category":"global"},
+  "musubo_headquarters_charges": {"category":"retain","scope":{"by":"tenant","column":"tenant_id"}},
+  "agency_payouts": {"category":"global"},
+  "tenant_agency_assignments": {"category":"retain","scope":{"by":"tenant","column":"tenant_id"}},
+  "agency_reward_entries": {"category":"retain","scope":{"by":"tenant","column":"tenant_id"}},
   "staff_passkey_challenges": {"category":"purge","scope":{"by":"parent","column":"staff_id","parent":"staff_members","parentColumn":"id"}},
   "staff_passkeys": {"category":"purge","scope":{"by":"parent","column":"staff_id","parent":"staff_members","parentColumn":"id"}},
   "onboarding_guide_progress": {"category":"purge","scope":{"by":"lineAccount","column":"line_account_id"}},
@@ -5584,6 +5594,20 @@
       "column": "line_account_id"
     }
   },
+  "visit_stamp_group_stores": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
+  "visit_stamp_transfers": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
   "visit_stamp_holder_aliases": {
     "category": "purge",
     "scope": {
@@ -5592,16 +5616,20 @@
     }
   },
   "visit_stamp_series_members": {
-    "category": "retain"
+    "category": "retain",
+    "scope": {"by": "tenant", "column": "tenant_id"}
   },
   "visit_stamp_issued_cards": {
-    "category": "retain"
+    "category": "retain",
+    "scope": {"by": "parent", "column": "member_id", "parent": "visit_stamp_series_members", "parentColumn": "id"}
   },
   "visit_stamp_award_operations": {
-    "category": "retain"
+    "category": "retain",
+    "scope": {"by": "tenant", "column": "tenant_id"}
   },
   "visit_stamp_issue_allocations": {
-    "category": "retain"
+    "category": "retain",
+    "scope": {"by": "parent", "column": "operation_id", "parent": "visit_stamp_award_operations", "parentColumn": "id"}
   },
   "rt_inventory_window_tasks": {
     "category": "purge",
@@ -5630,4 +5658,6 @@
       "parentColumn": "id"
     }
   }
+,
+  "billing_invoice_archives": {"category": "retain", "financialRetention": "年度末6月から6か月の翌日から10年。既存期限を短くせず、宛名・内訳だけを消す", "scope": {"by": "tenant", "column": "tenant_id"}}
 }

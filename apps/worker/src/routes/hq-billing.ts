@@ -1,3 +1,5 @@
+import { prepareBillingInvoiceArchive } from '@line-crm/db';
+import { prepareInvoiceArchiveForEvent } from '../services/billing-invoice-archive.js';
 import { logger } from '@line-crm/shared/server';
 import { mapStripeSubscriptionStatus } from './hq-subscription-status.js';
 export { mapStripeSubscriptionStatus } from './hq-subscription-status.js';
@@ -37,6 +39,7 @@ import {
 import { billingInvoiceInput } from '../services/billing-invoices-sync.js';
 import { getBillingPaymentFailure, getRecentBillingPaymentRecovery } from '../services/billing-payment-failure.js';
 import { musuboBillingOverview } from '../services/musubo-billing-overview.js';
+import { hasDatabaseTable } from '../services/schema-presence.js';
 import { ensureMusuboCoreContract, ensureMusuboOptionsContract } from '../services/musubo-core-subscription.js';
 import { acceptedMusuboLineResumption } from '../services/musubo-line-resumption-review.js';
 import { processMusuboBillingEvent } from '../services/musubo-billing-webhook.js';
@@ -739,7 +742,7 @@ hqBilling.post('/api/hq/billing/webhook', async (c) => {
     const refundedInvoiceId = isRefund && tenant ? await resolveRefundedInvoiceId(c, object) : null;
     const statements: D1PreparedStatement[] = [];
     let refundStatementIndex: number | undefined;
-    let hasTenantWrite=false;
+    let tenantWrite: D1PreparedStatement | undefined;
     const pending = {sql:"EXISTS (SELECT 1 FROM billing_events WHERE id=? AND summary='pending')",values:[event.id] as unknown[]};
     const subscriptionId = event.type.startsWith('customer.subscription.') ? stripeExpandableId(object.id)
       : event.type.startsWith('invoice.') ? stripeInvoiceSubscriptionId(object)
@@ -747,6 +750,8 @@ hqBilling.post('/api/hq/billing/webhook', async (c) => {
     // 請求失敗の猶予は「請求書作成日」ではなく、この請求書の最初の失敗通知から数える。
     const subjectId = event.type.startsWith('invoice.') ? stripeExpandableId(object.id) : null;
     const created = typeof event.created === 'number' && Number.isSafeInteger(event.created) && event.created > 0 ? event.created : 0;
+    // 旧プランの書き込みは musubo の契約がある統括に効かせない。契約の表を入れる途中の環境では表の有無を見て確かめを省く。
+    const musuboContracts = tenant ? await hasDatabaseTable(c.env.DB, 'musubo_tenant_billing') : true;
     const writeTenant = (patch: Parameters<typeof updateTenantBilling>[2], subscription = false) => {
       const sql = [pending.sql]; const values = [...pending.values];
       if (subscription) {
@@ -799,11 +804,13 @@ hqBilling.post('/api/hq/billing/webhook', async (c) => {
           values.push(subjectId);
         }
       }
-      const statement=prepareTenantBillingUpdate(c.env.DB,tenant!.id,patch,{sql:sql.join(' AND '),values});
-      if(statement){statements.push(statement);hasTenantWrite=true;}
+      const statement=prepareTenantBillingUpdate(c.env.DB,tenant!.id,patch,{sql:sql.join(' AND '),values},{musuboContracts});
+      if(statement) tenantWrite=statement;
     };
     const finish = async () => {
-      statements.push(c.env.DB.prepare(`UPDATE billing_events SET summary=json_object('state','completed','created',?,'subscriptionId',?,'subjectId',?,'applied',${hasTenantWrite?'changes()':'0'}) WHERE id=? AND summary='pending'`)
+      // changes() は直前の文だけを見る。控えの更新件数を契約更新の成否として記録しない。
+      if (tenantWrite) statements.push(tenantWrite);
+      statements.push(c.env.DB.prepare(`UPDATE billing_events SET summary=json_object('state','completed','created',?,'subscriptionId',?,'subjectId',?,'applied',${tenantWrite?'changes()':'0'}) WHERE id=? AND summary='pending'`)
         .bind(created,subscriptionId,subjectId,event.id));
       const results = await c.env.DB.batch(statements);
       const completed = Boolean(results.at(-1)?.meta.changes);
@@ -919,6 +926,22 @@ hqBilling.post('/api/hq/billing/webhook', async (c) => {
       }
       default:
         break;
+    }
+    if (subjectId && ['invoice.paid','invoice.payment_failed','invoice.voided','invoice.marked_uncollectible'].includes(event.type)) {
+      statements.push(prepareInvoiceArchiveForEvent(c.env.DB, object, tenant.id, event.created, pending));
+    }
+    if (isRefund && refundedInvoiceId) {
+      const stored=await c.env.DB.prepare('SELECT created_at,paid_at,currency,amount_due,amount_paid FROM billing_invoices WHERE id=? AND tenant_id=?')
+        .bind(refundedInvoiceId,tenant.id).first<{created_at:string;paid_at:string|null;currency:string;amount_due:number;amount_paid:number}>();
+      statements.push(prepareBillingInvoiceArchive(c.env.DB,{
+        // 返金から作る仮の控えは、日時不明の正式な請求（0）より前に置く。
+        sourceEventCreated:-1,
+        invoiceId:refundedInvoiceId,tenantId:tenant.id,invoicedAt:stored?.created_at??null,paidAt:stored?.paid_at,
+        currency:stored?.currency??'jpy',amountDue:stored?.amount_due??0,amountPaid:stored?.amount_paid??0,
+        amountRefunded:Math.max(0,Math.floor(typeof object.amount_refunded==='number'?object.amount_refunded:0)),
+      },{sql:`${pending.sql} AND NOT EXISTS (SELECT 1 FROM billing_invoice_archives WHERE invoice_id=?)`,values:[...pending.values,refundedInvoiceId]}));
+      statements.push(c.env.DB.prepare(`UPDATE billing_invoice_archives SET amount_refunded=MAX(amount_refunded,?) WHERE invoice_id=? AND tenant_id=? AND ${pending.sql}`)
+        .bind(Math.max(0,Math.floor(typeof object.amount_refunded==='number'?object.amount_refunded:0)),refundedInvoiceId,tenant.id,...pending.values));
     }
     stage = 'commit';
     if (!await finish()) return c.json({ success: true, data: { received: true, duplicate: true } });

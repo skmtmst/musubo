@@ -6,7 +6,7 @@
 /** 移さない表。環境ごとに作り直されるもの、送信・実行の待ち行列、ログインや合言葉、請求、集計の途中結果。 */
 export const EXCLUDED: ReadonlyArray<readonly [reason: string, pattern: RegExp]> = [
   ['マイグレーションの控え', /^_|^migration_\d+_|^d1_|^sqlite_|^rt_media_(tenant_migration_map|unattributed)/],
-  ['請求と契約', /^musubo_|^stripe_|^booking_stripe_|^restaurant_reservation_pay|^booking_(payment|monthly)_|^billing_|^banner_usage_ledger$|^registration_applications$/],
+  ['請求と契約', /^musubo_|^stripe_|^booking_stripe_|^restaurant_reservation_pay|^booking_(payment|monthly)_|^billing_|^banner_usage_ledger$|^registration_applications$|^agencies$|^agency_/],
   ['ログイン・合言葉・権限の確認', /^admin_|^auth_|^login_|^staff_(passkey|line_link|permission)|^(meet|google_sheets|rt_google|instagram|google_calendar)_oauth|_tokens?$|^mcp_|_test_tokens$|^security_|^impersonation_sessions$|^pii_reveal_logs$|^staff_presence$|^operator_push_/],
   ['送信・実行の待ち行列', /_outbox$|_queue$|_jobs$|_job$|_leases$|_locks$|_claims$|_receipts$|_attempts$|^workflow_steps$|^scheduled_chat_sends$|^outbound_send_requests$|_deliveries$|_dispatches$|^line_webhook_events$|^rt_held_reservation_emails$|^notification_interactions$/],
   ['一回ごとの実行の記録', /_runs$|_run_|^operation_|^ops_|^platform_|_state$|_checks$|_op_keys$|_operations$|^booking_batch_assertions$|^photo_safety_rechecks$|^friend_bulk_|^recipe_clone_|_job_items$|^field_migration_items$|^operator_notification_occurrences$/],

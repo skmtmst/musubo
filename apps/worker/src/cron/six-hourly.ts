@@ -140,6 +140,15 @@ export async function runSixHourlyHeavyJobs(
       },
     },
     {
+      // 入金と返金の記録から、代理店の報酬の明細を足す。何度動いても結果は同じ。
+      name: 'agency rewards',
+      run: async () => {
+        const { syncAgencyRewards } = await import('@line-crm/db');
+        const { added } = await syncAgencyRewards(env.DB, new Date(event.scheduledTime));
+        if (added > 0) logger.log('agency_rewards_sync');
+      },
+    },
+    {
       // 広告費の日次取り込み。媒体の数字は前日分までしか確定しないので
       // 対象は常に昨日(JST)。実行台帳の媒体×日一意制約で、6時間ごとの
       // 再実行は成功済みの分を取り直さない。

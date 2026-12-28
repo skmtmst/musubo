@@ -3,6 +3,7 @@ import type {StampIssueContext,StampIssue} from './visit-stamp-issue-types.js';
 import {stampCasGuard,stampWriteBatch,stampMemberId,stampFriend,type StampMember} from './visit-stamp-members.js';
 import {latestStampCard,rawStampCard,stampSeriesId,type CardRow} from './visit-stamp-definition-read.js';
 import {StampError} from './visit-stamp-rules.js';
+import {stampCardAtStore} from './visit-stamp-group-read.js';
 /** 受領済みの上位財布は新しい受取ではない。ボーナス・押印を足さず今の種類として扱う。 */
 export async function acquiredStampContext(db:D1Database,ctx:StampIssueContext,readOnly:boolean):Promise<StampIssueContext>{
  const members=(await db.prepare('SELECT * FROM visit_stamp_series_members WHERE program_id=? AND holder_key=? ORDER BY stage DESC,rowid DESC').bind(ctx.member.program_id,ctx.member.holder_key).all<StampMember>()).results;
@@ -50,7 +51,7 @@ export async function acquiredStampContext(db:D1Database,ctx:StampIssueContext,r
   const card=await rawStampCard(db,member.current_card_id);if(member.legacy_closed_at&&card.reward_rule!=='milestone')continue;
   if(member.series_id!==ctx.holder.requestedSeriesId)await stampFriend(db,card.id,ctx.holder.friendId,ctx.holder.accountId);
   const programMember=statements.length?(await db.prepare('SELECT id,program_revision FROM visit_stamp_series_members WHERE id=?').bind(ctx.programMember.id).first<{id:string;program_revision:number}>())!:ctx.programMember;
-  return {...ctx,member,card,programMember,issue:member.current_issue_id?await db.prepare('SELECT * FROM visit_stamp_issued_cards WHERE id=?').bind(member.current_issue_id).first<StampIssue>():null};
+  return {...ctx,member,card:await stampCardAtStore(db,card,ctx.holder.accountId),programMember,issue:member.current_issue_id?await db.prepare('SELECT * FROM visit_stamp_issued_cards WHERE id=?').bind(member.current_issue_id).first<StampIssue>():null};
  }
  return ctx;
 }

@@ -1,6 +1,6 @@
 import { jstNow, toJstString } from './utils.js';
-import type { StaffMember } from './staff.js';
-import { DEFAULT_TENANT_ID } from '@line-crm/shared';
+import { revokeStaffAuthentication, type StaffMember } from './staff.js';
+import { AGENCY_STAFF_BUNDLE, DEFAULT_TENANT_ID } from '@line-crm/shared';
 
 /**
  * メールで送る URL（会員登録の本登録・パスワード再設定）と、回数制限。★36-4。
@@ -173,13 +173,26 @@ export async function getStaffWithPasswordByEmail(db: D1Database, email: string)
     .first<StaffMember>();
 }
 
-/** 同じメールで登録済みの権限者がいるか（有効・無効を問わず）。 */
+/** 同じメールで登録済みの権限者がいるか（有効・無効を問わず）。代理店だけの人は、店の登録を続けられるので数えない。 */
 export async function hasStaffWithEmail(db: D1Database, email: string): Promise<boolean> {
   const row = await db
-    .prepare('SELECT 1 AS one FROM staff_members WHERE lower(email) = lower(?) LIMIT 1')
-    .bind(email)
+    .prepare('SELECT 1 AS one FROM staff_members WHERE lower(email) = lower(?) AND COALESCE(role_bundle, ?) <> ? LIMIT 1')
+    .bind(email, '', AGENCY_STAFF_BUNDLE)
     .first<{ one: number }>();
   return !!row;
+}
+
+/**
+ * 代理店だけの人が店を登録した時に、同じログインを店のオーナーにする（パスワードを持つ人は 1 メール 1 人のため）。
+ * 代理店の画面にはそのまま入れる。前のログインの状態は切る。
+ */
+export async function promoteAgencyStaffToOwner(db: D1Database, input: { email: string; name: string; tenantId: string }): Promise<StaffMember | null> {
+  const row = await db.prepare(`UPDATE staff_members SET role = 'owner', access_level = 'full', account_scope = 'all', role_bundle = NULL,
+      name = ?, tenant_id = ?, is_active = 1, invite_status = 'active', policy_version = policy_version + 1, updated_at = ?
+    WHERE id = (SELECT id FROM staff_members WHERE lower(email) = lower(?) AND role_bundle = ? ORDER BY password_hash IS NULL, created_at LIMIT 1)
+    RETURNING *`).bind(input.name, input.tenantId, jstNow(), input.email, AGENCY_STAFF_BUNDLE).first<StaffMember>();
+  if (row) await revokeStaffAuthentication(db, row.id);
+  return row;
 }
 
 export interface CreateTrialTenantInput {

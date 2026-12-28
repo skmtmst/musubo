@@ -203,6 +203,7 @@ export async function setPlatformAdminActive(
 // ---------------------------------------------------------------------------
 
 export const PLATFORM_AUDIT_ACTIONS = [
+  'tenant.personal-data.preview',
   'application.contact',
   'application.approve',
   'application.invite',
@@ -240,6 +241,16 @@ export const PLATFORM_AUDIT_ACTIONS = [
   'member.invite',
   'member.deactivate',
   'member.activate',
+  'agency.create',
+  'agency.update',
+  'agency.invite',
+  'agency.stop',
+  'agency.resume',
+  'agency.link.renew',
+  'agency.reward.change',
+  'agency.assign',
+  'agency.payout.record',
+  'agency.payout.cancel',
 ] as const;
 export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number];
 

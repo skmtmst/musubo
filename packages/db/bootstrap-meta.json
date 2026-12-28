@@ -727,9 +727,14 @@
     "840_ikyu_reservation_email.sql",
     "841_scenario_action_kinds_repair.sql",
     "843_visit_stamp_milestone_cards.sql",
+    "844_delivery_intake_sync.sql",
+    "846_visit_stamp_group_cards.sql",
     "847_ai_connect.sql",
     "848_store_email_login.sql",
+    "853_billing_invoice_archives.sql",
+    "854_tenant_personal_data_guards.sql",
+    "855_agencies.sql",
     "857_unattributed_email_reviews.sql"
   ],
-  "migrationCount": 730
+  "migrationCount": 735
 }

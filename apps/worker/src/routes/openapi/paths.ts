@@ -1,4 +1,5 @@
 import { dailyRetentionPaths } from '../daily-retention-openapi.js';
+import { personalDataInspectionPaths } from './personal-data-inspection-paths.js';
 import { restaurantPaymentPaths } from './restaurant-payment-paths.js';
 import { bookingStripeTestPaths } from './booking-stripe-test-paths.js';
 import { interpolationPaths } from './interpolation-paths.js';
@@ -48,6 +49,7 @@ import { hqBannersPaths } from './hq-banners-paths.js';
 import { hqMediaPaths } from './hq-media-paths.js';
 import { nenMembersPaths } from './nen-members-paths.js';
 import { hqBillingPaths } from './hq-billing-paths.js';
+import { agencyPaths } from './agency-paths.js';
 import { musuboOnboardingPaths } from './musubo-onboarding-paths.js';
 import { gettingStartedGuidePaths } from './getting-started-guide-paths.js';
 import { opsSupportPaths } from './ops-support-paths.js';
@@ -142,9 +144,11 @@ export const paths = {
   ...hqMediaPaths,
   ...nenMembersPaths,
   ...hqBillingPaths,
+  ...agencyPaths,
   ...musuboOnboardingPaths,
   ...gettingStartedGuidePaths,
   ...opsSupportPaths,
+  ...personalDataInspectionPaths,
   ...hqTemplateUploadPaths,
   ...stylePaths,
   ...hqDistributionPaths,
