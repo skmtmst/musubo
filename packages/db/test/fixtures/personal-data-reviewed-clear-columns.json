@@ -65,6 +65,7 @@
   "ai_connections.name",
   "ai_connections.previous_refresh_hash",
   "ai_connections.refresh_hash",
+  "ai_connections.status",
   "ai_connections.stopped_by",
   "ai_loop_slack_reports.claim_token",
   "ai_loop_slack_reports.slack_ts",

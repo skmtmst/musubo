@@ -328,3 +328,11 @@ it('お金・権限・鍵・リッチメニューの画面は、入力の対象�
   expect(new Set(AI_SCREENS.map((screen) => screen.key)).size).toBe(18);
   for (const screen of AI_SCREENS) expect(screen.path).not.toMatch(/rich-menu|billing|payment|staff\/access|webhooks|accounts/);
 });
+
+it('消去済みの作成者を持つ古い接続も停止として表示する', async () => {
+  await connect();
+  d.raw.exec("UPDATE ai_connections SET created_by='',access_hash=NULL,refresh_hash=NULL");
+  const response = await server().request('/api/ai-connect/connections?account_id=a');
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({data:[{status:'stopped'}]});
+});

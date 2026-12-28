@@ -235,7 +235,6 @@
   "ai_connections.last_used_at",
   "ai_connections.organization_id",
   "ai_connections.refreshed_at",
-  "ai_connections.status",
   "analytics_cross_runs.completed_at",
   "analytics_cross_runs.created_at",
   "analytics_cross_runs.data_cutoff_at",
