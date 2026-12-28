@@ -59,11 +59,12 @@ export function expiryText(expiresAt: string | null): string {
 
 /** マスごとの見出しと右の1行。 */
 export function groupText(group: VisitStampRewardGroup, progress: number): { title: string; note: string } {
-  const choosing = group.rewards.length > 1 && (group.status === 'available' || group.status === 'selected');
+  const here = group.rewards.filter((reward) => !reward.storeNames);
+  const choosing = here.length > 1 && (group.status === 'available' || group.status === 'selected');
   const title = choosing ? `${group.stamps}個の特典から1つ選ぶ` : `${group.stamps}個の特典`;
   switch (group.status) {
     case 'unreached': return { title, note: `あと${Math.max(group.stamps - progress, 0)}個` };
-    case 'available': return { title, note: group.rewards.length > 1 ? '1つ選んで使えます' : '使えます' };
+    case 'available': return { title, note: here.length === 0 ? 'ほかの店で' : here.length > 1 ? '1つ選んで使えます' : '使えます' };
     case 'selected': {
       const picked = group.rewards.find((reward) => reward.id === group.selectedRewardId);
       return { title, note: picked ? `${picked.name}を選んでいます` : '選んでいます' };
@@ -84,6 +85,11 @@ export function canPick(group: VisitStampRewardGroup): boolean {
   return group.status === 'available' || group.status === 'selected';
 }
 
+/** この店で使える特典が、そのマスに1つでもあるか。共通カードは、ほかの店だけの特典も並ぶ。 */
+export function usableHere(group: VisitStampRewardGroup): boolean {
+  return canPick(group) && group.rewards.some((reward) => !reward.storeNames);
+}
+
 /** まだ使える特典の件数（マスの数で数える。同じマスの選択肢は1件）。 */
 export function usableGroupCount(groups: readonly VisitStampRewardGroup[]): number {
   return groups.filter(canPick).length;
@@ -101,7 +107,7 @@ export function previousUsableCount(cards: readonly VisitStampIssuedCard[] | und
 
 /** 選んだ特典。最初は何も選ばない。サーバーが選択中と返したものだけを初めの選択にする。 */
 export function initialPick(issuedCardId: string | undefined, groups: readonly VisitStampRewardGroup[]): MilestonePick | null {
-  const selected = groups.find((group) => group.status === 'selected' && group.selectedRewardId);
+  const selected = groups.find((group) => group.status === 'selected' && group.rewards.some((reward) => reward.id === group.selectedRewardId && !reward.storeNames));
   return issuedCardId && selected?.selectedRewardId ? { issuedCardId, rewardId: selected.selectedRewardId } : null;
 }
 
@@ -124,7 +130,7 @@ export async function loadAllPreviousCards(readPage: (cursor: string | null) => 
 
 /** 下の帯の形。使える特典が1つも無ければボタンを出さない。選んでいなければ理由を添えて押せない形。 */
 export function showBarState(pick: MilestonePick | null, currentGroups: readonly VisitStampRewardGroup[], previous: readonly VisitStampIssuedCard[] | undefined): 'none' | 'pick' | 'ready' {
-  if (usableGroupCount(currentGroups) === 0 && previousUsableCount(previous) === 0) return 'none';
+  if (!currentGroups.some(usableHere) && !(previous ?? []).some((card) => card.rewardGroups.some(usableHere))) return 'none';
   return pick ? 'ready' : 'pick';
 }
 

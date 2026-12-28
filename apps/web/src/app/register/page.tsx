@@ -2,7 +2,7 @@
 
 import TextLink from '@/components/shared/text-link'
 import { useRouter } from 'next/navigation'
-import { useCallback, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import AuthCard, { AuthField } from '@/components/auth/auth-card'
 import Turnstile, { type TurnstileHandle } from '@/components/auth/turnstile'
 import Button from '@/components/shared/button'
@@ -10,6 +10,7 @@ import Checkbox from '@/components/shared/checkbox'
 import Notice from '@/components/shared/notice'
 import { TextField } from '@/components/shared/text-field'
 import Select from '@/components/shared/select'
+import { readAgency } from './agency-link'
 import { authRequest, CONTACT_URL, emailError, LEGAL_LINKS, readDeviceMarker, rememberSignupEmail, TURNSTILE_SITE_KEY } from '@/lib/auth-email'
 
 const REFERRAL_OPTIONS = [
@@ -26,6 +27,8 @@ export default function RegisterPage() {
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [referralSource, setReferralSource] = useState('')
+  const [agency, setAgency] = useState<{ code: string; name: string } | null>(null)
+  useEffect(() => { void readAgency().then(setAgency) }, [])
   const [messages, setMessages] = useState<Record<string, string>>({})
   const [agreed, setAgreed] = useState(false)
   const [agreeMessage, setAgreeMessage] = useState<string | null>(null)
@@ -45,7 +48,7 @@ export default function RegisterPage() {
     if (!contactName.trim()) next.contactName = '担当者名を入力してください'
     if (emailProblem) next.email = emailProblem
     if (!/^[+0-9()\- ]{9,24}$/.test(phone.trim()) || phone.replace(/\D/g, '').length < 9) next.phone = '電話番号を正しく入力してください'
-    if (!referralSource) next.referralSource = 'musuboを知ったきっかけを選んでください'
+    if (!agency && !referralSource) next.referralSource = 'musuboを知ったきっかけを選んでください'
     setMessages(next)
     setAgreeMessage(agreed ? null : '利用規約とプライバシーポリシーに同意してください')
     if (Object.keys(next).length || !agreed) return
@@ -60,7 +63,8 @@ export default function RegisterPage() {
       companyName: companyName.trim(),
       contactName: contactName.trim(),
       phone: phone.trim(),
-      referralSource,
+      referralSource: agency ? '代理店の紹介' : referralSource,
+      ...(agency ? { agencyCode: agency.code } : {}),
       agreed: true,
       turnstileToken,
       deviceMarker: readDeviceMarker(),
@@ -86,6 +90,7 @@ export default function RegisterPage() {
         <strong className="block text-ink">お申し込み後の流れ</strong>
         内容確認・担当者から連絡 → 承認 → アカウント作成 → 料金確認・カード登録 → LINE接続から無料期間開始
       </div>
+      {agency ? <Notice tone="info" message={`${agency.name} の紹介でのお申し込みです。会社名・申し込みの日・契約の状況・お支払い額を、${agency.name} に伝えます。`} /> : null}
       <form onSubmit={(event) => void submit(event)} noValidate className="flex w-full flex-col gap-4">
         {error ? (
           <Notice tone="danger" message={error} />
@@ -115,11 +120,11 @@ export default function RegisterPage() {
           <TextField id="register-phone" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)}
             autoComplete="tel" maxLength={24} placeholder="03-0000-5678" invalid={Boolean(messages.phone)} />
         </AuthField>
-        <AuthField label="musuboを知ったきっかけ" htmlFor="register-referral" error={messages.referralSource}>
+        {agency ? null : <><AuthField label="musuboを知ったきっかけ" htmlFor="register-referral" error={messages.referralSource}>
           <Select id="register-referral" aria-label="musuboを知ったきっかけ" size="full" value={referralSource} onChange={setReferralSource}
             options={REFERRAL_OPTIONS} invalid={Boolean(messages.referralSource)} />
         </AuthField>
-        <p className="text-micro text-ink-faint">知人・取引先からの紹介／インターネット検索／SNS／広告／イベント・セミナー／その他</p>
+        <p className="text-micro text-ink-faint">知人・取引先からの紹介／インターネット検索／SNS／広告／イベント・セミナー／その他</p></>}
 
         <Turnstile onToken={setTurnstileToken} handleRef={setTurnstileHandle} />
 
