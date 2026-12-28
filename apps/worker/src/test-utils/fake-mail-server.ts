@@ -6,7 +6,7 @@ export class FakeMailServer {
   password = 'secret';
   uidValidity = '7';
   mails: FakeMail[] = [];
-  /** 受信トレイのほかのフォルダ。名前は LIST の返事と同じ形。 */
+  /** INBOX 以外のフォルダを、LIST の名前で引く。 */
   folders: Record<string, { flags: string; mails: FakeMail[] }> = {};
   sent: Array<{ from: string; to: string; raw: string }> = [];
   kept: string[] = [];
