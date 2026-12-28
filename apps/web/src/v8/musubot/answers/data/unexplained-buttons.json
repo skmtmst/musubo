@@ -1,8 +1,8 @@
 [
-{"label":"探す","screens":["/coupons","/visit-stamps"]},
-{"label":"検索をクリア","screens":["/coupons","/visit-stamps"]},
-{"label":"もう一度読み込む","screens":["/coupons","/visit-stamps"]},
-{"label":"選択中","screens":["/coupons","/visit-stamps"]},
+{"label":"探す","screens":["/coupons","/restaurant-test/reservations/passes","/visit-stamps"]},
+{"label":"検索をクリア","screens":["/coupons","/restaurant-test/reservations/passes","/visit-stamps"]},
+{"label":"もう一度読み込む","screens":["/coupons","/restaurant-test/reservations/passes","/visit-stamps"]},
+{"label":"選択中","screens":["/coupons","/restaurant-test/reservations/passes","/visit-stamps"]},
 {"label":"再ログインして解除","screens":"*"},
 {"label":"メニューを開く","screens":"*"},
 {"label":"操作している担当者","screens":"*"},

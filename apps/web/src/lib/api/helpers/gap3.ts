@@ -97,6 +97,26 @@ export const ecAutoLineApi={
  sends:(a:string,kind?:AutoLineKind,status?:string,offset=0)=>fetchApi<Result<Page<unknown>>>(query(account('/api/ec/auto-line/sends',a),{kind,status,offset})),
  stats:(a:string)=>fetchApi<Result<{sent:0;simulated:number;skipped:number;clicks:null;purchases:null;simulatedResults:{clickedMessages:number;purchases:number;purchaseAmount:number};testMode:true}>>(account('/api/ec/auto-line/stats',a)),
 };
+export type PassSalesDisclosure = {
+  line_account_id: string
+  seller_name: string
+  responsible_name: string
+  address: string
+  phone: string
+  email: string
+  refund_policy: string
+  version: number
+  updated_at: string
+}
+export type PassSalesDisclosureWrite = {
+  seller_name: string
+  responsible_name: string
+  address: string
+  phone: string
+  email: string
+  refund_policy: string
+  expectedVersion: number
+}
 export const bookingPassPlansApi={
  checkout:(liffId:string,token:string,planId:string,key:string)=>fetchApi<Result<unknown>>(query(`/api/liff/booking/pass-plans/${e(planId)}/checkout`,{liffId}),{...json('POST',{testMode:true}),headers:{Authorization:`Bearer ${token}`,'Idempotency-Key':key}}),
  purchase:(liffId:string,token:string,id:string)=>fetchApi<Result<unknown>>(query(`/api/liff/booking/pass-purchases/${e(id)}`,{liffId}),{headers:{Authorization:`Bearer ${token}`}}),
@@ -109,6 +129,8 @@ export const bookingPassPlansApi={
  stop:(a:string,id:string,expectedVersion:number)=>fetchApi<Result<{status:'stopped';version:number}>>(account(`/api/booking/admin/pass-plans/${e(id)}/stop`,a),json('POST',{expectedVersion})),
  holders:(a:string,id:string,offset=0,limit:10|20|50=20)=>fetchApi<Result<Page<unknown>>>(query(account(`/api/booking/admin/pass-plans/${e(id)}/holders`,a),{offset,limit})),
  grant:(a:string,planId:string,friendId:string,reason:string,key:string)=>fetchApi<Result<unknown>>(account('/api/booking/admin/entitlements',a),json('POST',{planId,friendId,reason},key)),
+ disclosure:(a:string)=>fetchApi<Result<PassSalesDisclosure|null>>(account('/api/booking/admin/pass-sales-disclosure',a)),
+ saveDisclosure:(a:string,b:PassSalesDisclosureWrite)=>fetchApi<Result<PassSalesDisclosure>>(account('/api/booking/admin/pass-sales-disclosure',a),json('PUT',b)),
 };
 export const gap3AiApi={
  typing:(chatId:string,typing:boolean)=>fetchApi<Result<{typing:boolean;expiresAt?:string}>>(`/api/chats/${e(chatId)}/ai/typing`,json('POST',{typing})),

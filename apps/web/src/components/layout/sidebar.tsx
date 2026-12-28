@@ -398,7 +398,7 @@ export default function Sidebar({
         const permissionKey = item.permissionKey ?? item.href
         if (staffReadRole === 'staff' && !canManageRole(staffReadRole) && (!item.required || item.staffPermissionApplies) && !staffPermissions.includes(permissionKey) && !staffViewPermissions.includes(permissionKey)) return false
         const gated = featureGateVisibility(item); if (gated !== undefined) return gated
-        const featureKey = SIDEBAR_FEATURE_BY_HREF[item.href]
+        const featureKey = SIDEBAR_FEATURE_BY_HREF[item.href] ?? item.featureKey
         if (!featureKey) return true
         if (!currentVisibility || currentVisibility[featureKey] !== true) return false
         if (section.id === 'specialized' && featureKey === 'ec_commerce' && currentVisibility.specialized_ec_commerce !== true) return false
@@ -886,7 +886,7 @@ export default function Sidebar({
                   }`}
                 >
                   <span className="shrink-0">{(() => {
-                    const V8Icon = V8_NAV_ICONS[item.id]
+                    const V8Icon = (restaurantStyle && item.id === 'booking-menus' ? V8_NAV_ICONS.events : undefined) ?? V8_NAV_ICONS[item.id]
                     return V8Icon ? <V8Icon className={styles.v8NavIcon} aria-hidden="true" /> : <NavIcon className={styles.v8NavIcon} d={item.iconV8 ? item.iconV8 : item.icon} />
                   })()}</span>
                   <span className={`${styles.itemLabel} min-w-0 flex-1 truncate`}>{visibleLabel}</span>

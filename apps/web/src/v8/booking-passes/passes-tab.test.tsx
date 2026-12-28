@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 /*
- * 予約設定「回数券・月謝」（B2-1）：表・数の帯・販売の始め／やめ・閲覧のみの扱い。
+ * 予約設定「回数券・月謝」（B2-1）：表・数の帯・販売の始め／やめ・店頭会計の表示と複製・閲覧のみの扱い。
  */
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({ list: vi.fn(), holders: vi.fn(), start: vi.fn(), stop: vi.fn(), create: vi.fn() }))
+const rtApi = vi.hoisted(() => ({ listStores: vi.fn() }))
 vi.mock('@/lib/api/helpers/gap3', () => ({ bookingPassPlansApi: api }))
+vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: rtApi }))
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   return { ...actual, bookingApi: { ...actual.bookingApi, listMenus: async () => ({ menus: [{ id: 'm1', name: 'ヨガ（初級）' }, { id: 'm2', name: '朝ヨガ' }, { id: 'm3', name: 'カット' }] }) } }
@@ -16,7 +18,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: 
 
 const { default: PassesTabV8 } = await import('./passes-tab')
 
-const plan = (over: Record<string, unknown>) => ({ id: 'p', kind: 'ticket', name: '回数券', price: 1000, count: 5, monthlyLimit: null, validDays: 180, menuIds: [], allowWithoutPass: true, status: 'draft', version: 1, ...over })
+const plan = (over: Record<string, unknown>) => ({ id: 'p', kind: 'ticket', targetKind: 'booking', storeId: null, lineSalesEnabled: false, name: '回数券', price: 1000, count: 5, monthlyLimit: null, validDays: 180, menuIds: [], allowWithoutPass: true, status: 'draft', version: 1, ...over })
 const PLANS = [
   plan({ id: 'p1', name: 'ヨガ 10 回券', price: 15000, count: 10, menuIds: ['m1', 'm2'], status: 'on_sale', version: 2 }),
   plan({ id: 'p2', kind: 'monthly', name: 'ヨガ 月 4 回', price: 9800, count: null, monthlyLimit: 4, validDays: 30, status: 'draft' }),
@@ -28,6 +30,7 @@ beforeEach(() => {
   api.start.mockResolvedValue({ success: true, data: { status: 'on_sale', version: 2 } })
   api.stop.mockResolvedValue({ success: true, data: { status: 'stopped', version: 3 } })
   api.create.mockResolvedValue({ success: true, data: PLANS[1] })
+  rtApi.listStores.mockResolvedValue({ success: true, data: { organization: null, stores: [{ id: 'store-main', name: 'ビストロ 見本 本店' }] } })
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
@@ -49,6 +52,43 @@ describe('回数券・月謝の表', () => {
     await waitFor(() => expect(screen.getByText('42 人')).toBeTruthy())
     expect(within(screen.getByText('ヨガ 10 回券').closest('tr')!).getByText('販売中')).toBeTruthy()
     expect(screen.getByText('下書き')).toBeTruthy()
+  })
+
+  it('店頭のお会計プランでは店舗名・LINE販売印・利用画面への導線を出し、複製時にも引き継ぐ', async () => {
+    const storePlan = plan({
+      id: 'p-store',
+      name: '日替わりランチ 11回券',
+      targetKind: 'store_checkout',
+      storeId: 'store-main',
+      lineSalesEnabled: true,
+      price: 10000,
+      count: 11,
+      status: 'on_sale',
+      version: 2,
+    })
+    api.list.mockResolvedValue({
+      success: true,
+      data: {
+        items: [storePlan],
+        total: 1,
+        summary: { onSale: 1, holders: 5, expiringIn30d: 0, billingFailed: null, billingStatus: 'unconfigured', billingSimulationFailed: 0, billingSimulationCancelled: 0 },
+      },
+    })
+    render(<PassesTabV8 accountId="a" canEdit />)
+    await screen.findByText('日替わりランチ 11回券')
+    await waitFor(() => expect(screen.getByText('店頭のお会計（ビストロ 見本 本店）')).toBeTruthy())
+    expect(screen.getByText('LINEで売る印あり（購入は未公開）')).toBeTruthy()
+    const useLink = screen.getByRole('link', { name: '店頭で回数券を使う' })
+    expect(useLink.getAttribute('href')).toBe('/restaurant-test/reservations/passes')
+
+    fireEvent.click(screen.getByRole('button', { name: '日替わりランチ 11回券の操作' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '複製' }))
+    await waitFor(() => expect(api.create).toHaveBeenCalledWith('a', expect.objectContaining({
+      targetKind: 'store_checkout',
+      storeId: 'store-main',
+      lineSalesEnabled: true,
+      menuIds: [],
+    }), expect.any(String)))
   })
 
   it('種類を API に渡し、絞った総数でページを送り、種類変更で最初に戻る', async () => {

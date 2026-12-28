@@ -25,6 +25,7 @@ import { useListNavigationRouter as useRouter } from '@/components/shared/list-n
 import { bookingApi } from '@/lib/api'
 import { bookingPassPlansApi } from '@/lib/api/helpers/gap3'
 import { bookingPassNoticesApi, type PassNoticeSettings } from '@/lib/api/helpers/booking-pass-notices'
+import { restaurantTestApi } from '@/lib/restaurant-test-api'
 import Toggle from '@/components/shared/toggle'
 import { formatNumber } from '@/lib/format'
 import { KIND_LABEL, STATUS_LABEL, countLabel, failureText, periodLabel, yen } from './words'
@@ -59,6 +60,7 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
   const [summary, setSummary] = useState<Summary | null>(null)
   const [holdersCount, setHoldersCount] = useState<Record<string, number>>({})
   const [menuNames, setMenuNames] = useState<Record<string, string>>({})
+  const [storeNames, setStoreNames] = useState<Record<string, string>>({})
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState<Kind>('')
   const [pageSize, setPageSize] = useState<10 | 20 | 50>(20)
@@ -111,6 +113,14 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
       for (const menu of response.menus ?? []) map[menu.id] = menu.name
       setMenuNames(map)
     }).catch(() => undefined)
+    if (typeof restaurantTestApi?.listStores === 'function') {
+      void restaurantTestApi.listStores(accountId).then((response) => {
+        if (!alive) return
+        const map: Record<string, string> = {}
+        for (const store of response.data?.stores ?? []) map[store.id] = store.name
+        setStoreNames(map)
+      }).catch(() => undefined)
+    }
     return () => { alive = false }
   }, [accountId])
 
@@ -141,8 +151,17 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
     setNotice('')
     try {
       const response = await bookingPassPlansApi.create(accountId, {
-        kind: plan.kind, name: `${plan.name}（コピー）`, price: plan.price, count: plan.count, monthlyLimit: plan.monthlyLimit,
-        validDays: plan.validDays, menuIds: plan.menuIds, allowWithoutPass: plan.allowWithoutPass,
+        kind: plan.kind,
+        targetKind: plan.targetKind === 'store_checkout' ? 'store_checkout' : 'booking',
+        storeId: plan.targetKind === 'store_checkout' ? (plan.storeId ?? null) : null,
+        lineSalesEnabled: Boolean(plan.lineSalesEnabled),
+        name: `${plan.name}（コピー）`,
+        price: plan.price,
+        count: plan.count,
+        monthlyLimit: plan.monthlyLimit,
+        validDays: plan.validDays,
+        menuIds: plan.targetKind === 'store_checkout' ? [] : plan.menuIds,
+        allowWithoutPass: plan.allowWithoutPass,
       }, crypto.randomUUID())
       if (!response.success) throw new Error('failed')
       notifySaved('複製しました。下書きとして入っています。')
@@ -212,11 +231,19 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
       <tbody>
         {plans.map((plan) => {
           const names = plan.menuIds.map((id) => menuNames[id]).filter(Boolean)
-          const usable = plan.menuIds.length === 0 ? 'すべての予約' : names.length === 0 ? `${formatNumber(plan.menuIds.length)} 件` : names.length > 2 ? `${names.slice(0, 2).join('・')} ほか ${names.length - 2}` : names.join('・')
+          const storeLabel = plan.storeId ? storeNames[plan.storeId] : ''
+          const usable = plan.targetKind === 'store_checkout'
+            ? (storeLabel ? `店頭のお会計（${storeLabel}）` : '店頭のお会計')
+            : plan.menuIds.length === 0 ? 'すべての予約' : names.length === 0 ? `${formatNumber(plan.menuIds.length)} 件` : names.length > 2 ? `${names.slice(0, 2).join('・')} ほか ${names.length - 2}` : names.join('・')
           const holders = holdersCount[plan.id]
           return (
             <Tr key={plan.id} data-row-id={plan.id}>
-              <Td grow><span className={styles.name}><TruncatedText value={plan.name} /></span></Td>
+              <Td grow>
+                <div className={styles.nameCell}>
+                  <span className={styles.name}><TruncatedText value={plan.name} /></span>
+                  {plan.lineSalesEnabled ? <span className={styles.sub}>LINEで売る印あり（購入は未公開）</span> : null}
+                </div>
+              </Td>
               <Td collapseAt="narrow">{KIND_LABEL[plan.kind]}</Td>
               <Td>{countLabel(plan)}</Td>
               <Td>{periodLabel(plan)}</Td>
@@ -250,9 +277,18 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
     </DataTable>
   )
 
+  const hasStoreCheckoutPlan = plans.some((plan) => plan.targetKind === 'store_checkout')
+
   return (
     <SaveErrorScope errors={errors}><section className={styles.panel} aria-label="回数券・月謝">
-      <Notice tone="info" compact message="回数券・月謝は、お客さまごとに入れます（店頭で売った物・紙の回数券の引き継ぎは、友だちの詳細の「予約」タブから）。" />
+      <div className={styles.noticeRow}>
+        <div className={styles.noticeGrow}>
+          <Notice tone="info" compact message="回数券・月謝は、お客さまごとに入れます（店頭で売った物・紙の回数券の引き継ぎは、友だちの詳細の「予約」タブから）。" />
+        </div>
+        {hasStoreCheckoutPlan ? (
+          <Button variant="secondary" href="/restaurant-test/reservations/passes">店頭で回数券を使う</Button>
+        ) : null}
+      </div>
       {stats}
       {notice ? <Notice tone="danger" message={notice} /> : null}
       {toolbar}
