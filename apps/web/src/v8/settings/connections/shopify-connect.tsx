@@ -7,7 +7,7 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import Dialog from '@/components/shared/dialog'
 import { Field } from '@/components/shared/form-controls'
 import Notice from '@/components/shared/notice'
-import Select from '@/components/shared/select'
+import EntitySelect from '@/components/shared/entity-select'
 import { ToggleField } from '@/components/shared/toggle'
 import { Steps } from '@/components/templates'
 import { shoppingApi, type ShoppingConnection } from '@/lib/api/helpers/shopping'
@@ -90,9 +90,9 @@ export default function ShopifyConnect({ accountId, connection, returned, onChan
             : !connection.legalNotice ? <Notice tone="warn" action={connection.adminUrl ? <Button size="compact" href={`${connection.adminUrl}/settings/legal`} external>Shopify で登録する</Button> : undefined}>特定商取引法に基づく表示がまだありません。登録すると公開できます。</Notice> : null}
           <ToggleField checked={published} disabled={!canPublish} description="オフの間は、お客さまに「ただいま準備中です」と出ます" onChange={setPublished}>LINE のショッピングを公開する</ToggleField>
           <Field label="見せる商品" optional={false}>
-            <Select
+            <EntitySelect
               aria-label="見せる商品"
-              size="full"
+              noun="商品のまとまり"
               value={collectionId}
               onChange={setCollectionId}
               options={[{ value: '', label: 'すべての商品' }, ...connection.collections.map((item) => ({ value: item.id, label: `${item.name}（${item.productCount}点）` }))]}
