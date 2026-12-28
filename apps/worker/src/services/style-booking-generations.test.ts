@@ -154,7 +154,7 @@ test('the Meet cron cannot send an obsolete generation and still uses the origin
 test('the approved nullable table rebuild preserves populated plans, balances, uses, audit rows and all foreign keys',async()=>{
   const e=await grant('ticket',2);await use('class-use',e.id);
   const tables=['booking_pass_plans','booking_entitlements','event_booking_entitlement_uses','booking_entitlement_events'];
-  // 作り直しより後に足した店頭の列は、当時の写しに無い。比べる対象から外し、作り直した後に同じ定義で足し戻す。
+  // 店頭の列は 734 の写しに含まれない。比較から外し、858・859 と同じ定義で加えて残りの検査へ進む。
   const laterColumns=['858_booking_pass_store_plans.sql','859_booking_store_pass_operations.sql'].flatMap(file=>
     [...readFileSync(new URL(`../../../../packages/db/migrations/${file}`,import.meta.url),'utf8').matchAll(/^ALTER TABLE (\w+) ADD COLUMN (\w+) .*;$/gm)].map(([sql,table,column])=>({sql,table,column})));
   expect(laterColumns).toHaveLength(6);
