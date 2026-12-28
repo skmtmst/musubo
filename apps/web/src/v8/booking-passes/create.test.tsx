@@ -149,6 +149,22 @@ describe('回数券・月謝を作る', () => {
     expect(api.create).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['機能がオフの時は店舗0件として案内する', () => new ApiError(403, 'disabled', 'FEATURE_DISABLED'), true],
+    ['ほかの読み込み失敗は店舗0件に見せない', () => new ApiError(500, 'failed'), false],
+  ])('店舗の候補：%s', async (_name, failure, absent) => {
+    rtApi.listStores.mockReset().mockRejectedValue(failure())
+    render(<PassCreateV8 />)
+    await screen.findByLabelText('名前')
+    const step2 = screen.getByRole('region', { name: /2 使える場所・予約/ })
+    fireEvent.click(within(step2).getByRole('button', { name: '変更する' }))
+    fireEvent.click(screen.getByRole('button', { name: '店頭のお会計（飲食店）' }))
+    await act(async () => { await Promise.resolve() })
+    const field = screen.getByRole('button', { name: /店舗/ }) as HTMLButtonElement
+    expect(Boolean(screen.queryByText('飲食店の店舗があるアカウントで選べます。'))).toBe(absent)
+    expect(field.disabled).toBe(absent)
+  })
+
   it('店頭のお会計（飲食店）では店舗選択を必須にし、期限欄のそばに180日の上限を出して保存する', async () => {
     render(<PassCreateV8 />)
     await screen.findByLabelText('名前')
