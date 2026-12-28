@@ -146,7 +146,7 @@ export default function VisitStamps() {
   const [view, setView] = useUrlStep<View>('card');
   const [picked, setPicked] = useState<string>('');
   const [redemption, setRedemption] = useState<(VisitStampRedemption & { shownAt: Date }) | null>(null);
-  const [used, setUsed] = useState<{ at: Date; balance: number | null; staffName: string } | null>(null);
+  const [used, setUsed] = useState<{ at: Date; balance: number | null; slotCount?: number; staffName: string } | null>(null);
   const loadSequence = useRef(0);
   const currentView = useRef(view);
   currentView.current = view;
@@ -196,6 +196,7 @@ export default function VisitStamps() {
       setPendingSince(null);
       setStale(false);
       setEntry(found);
+      if (quiet && found && isMilestoneWallet(found.wallet)) setUsed(current => current && { ...current, balance: found.wallet.progress ?? found.wallet.balance, slotCount: found.wallet.slotCount });
       setState(found ? 'ready' : 'empty');
     } catch (e) {
       logFailure('visit-stamps', e);
@@ -275,7 +276,8 @@ export default function VisitStamps() {
         onUse={async (pin) => {
           const result = await visitStampsApi.useReward(accountId, redemption.id, pin);
           /* 使えたことを先に見せ、カードの数は裏で読み直す。店員とお客さまを待たせない。 */
-          setUsed({ at: new Date(), balance: milestone ? wallet.progress ?? wallet.balance : null, staffName: result.data.staffName });
+          const usedWallet = result.data.wallet;
+          setUsed({ at: new Date(), balance: milestone ? usedWallet?.progress ?? usedWallet?.balance ?? wallet.progress ?? wallet.balance : null, slotCount: usedWallet?.slotCount ?? wallet.slotCount ?? count, staffName: result.data.staffName });
           setRedemption(redemption);
           setPicked('');
           setStale(true);
@@ -309,7 +311,7 @@ export default function VisitStamps() {
             ['日時', jpDateTime(used.at)],
             ['店舗', shopName || '—'],
             ['担当', used.staffName || '店員'],
-            ['カード', milestone ? progressText(entry.wallet.progress ?? used.balance ?? 0, entry.wallet.slotCount ?? count) : used.balance === null ? '確認しています…' : `残り ${used.balance}個${next ? `（次は${next.name}）` : ''}`],
+            ['カード', milestone ? progressText(used.balance ?? 0, used.slotCount ?? count) : used.balance === null ? '確認しています…' : `残り ${used.balance}個${next ? `（次は${next.name}）` : ''}`],
           ]} />
         </div>
         <BottomBar appearance="stamp">

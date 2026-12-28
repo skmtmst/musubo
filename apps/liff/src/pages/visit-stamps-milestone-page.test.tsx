@@ -78,6 +78,35 @@ describe('来店スタンプ（紙のカードと同じ決まり）', () => {
     expect(fx.cards).toHaveBeenCalledTimes(2);
   });
 
+  it('共通カードでも読み直しを待たず完了を出し、使用後の数と同じカードを保つ', async () => {
+    const card = { ...sampleMilestoneCard, shared: true, storeNames: ['本館', 'カフェ'] };
+    fx.cards.mockResolvedValueOnce({ success: true, data: [{ card, wallet: choiceWallet }] });
+    await openShow();
+    let finish = (_: unknown) => {};
+    fx.cards.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: '使用済みにする' }));
+    expect(await screen.findByText(MILESTONE_USED_TITLE)).toBeTruthy();
+    expect(screen.getByText('12 / 20')).toBeTruthy();
+    expect(fx.useReward).toHaveBeenCalledTimes(1);
+    finish({ success: true, data: [{ card, wallet: choiceWallet }] });
+    await waitFor(() => expect(fx.cards).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('button', { name: 'カードに戻る' }));
+    expect(await screen.findByText('12 / 20')).toBeTruthy();
+    expect(fx.useReward).toHaveBeenCalledTimes(1);
+    expect(fx.showReward).toHaveBeenCalledWith('acc-1', 'card-sample', 'r10b', expect.any(String), 'issued-2');
+  });
+
+  it('共通カードのゴール後は読み直しが失敗してもサーバーが返した次のカードの数を出す', async () => {
+    fx.cards.mockResolvedValueOnce({ success: true, data: [{ card: { ...sampleMilestoneCard, shared: true }, wallet: choiceWallet }] });
+    await openShow();
+    fx.useReward.mockResolvedValueOnce({ success: true, data: { id: 'red-1', status: 'used', staffName: '店員', wallet: { ...choiceWallet, issuedCardId: 'next-issue', progress: 2, balance: 2, slotCount: 10 } } });
+    fx.cards.mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(screen.getByRole('button', { name: '使用済みにする' }));
+    expect(await screen.findByText(MILESTONE_USED_TITLE)).toBeTruthy();
+    expect(screen.getByText('2 / 10')).toBeTruthy();
+    expect(screen.queryByText('12 / 20')).toBeNull();
+  });
+
   it('裏の読み直しに失敗しても使えた画面は残り、カードに戻る時に読み直す', async () => {
     await openShow();
     fx.cards.mockRejectedValueOnce(new Error('offline'));
