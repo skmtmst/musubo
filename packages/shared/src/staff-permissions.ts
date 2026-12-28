@@ -250,7 +250,7 @@ export const SCOPE_ITEMS: readonly ScopeItem[] = [
   },
   {
     id: 'restaurant_inventory',
-    label: '予約枠・在庫',
+    label: '予約枠・休業日',
     note: '予約枠・臨時休業・他サイトの受付',
     kind: 'feature',
     keys: ['/restaurant-test/inventory'],

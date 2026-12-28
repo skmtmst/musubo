@@ -32,7 +32,7 @@ export type StyleRoute = {
 const RESTAURANT_FEATURES: Record<string, string> = {
   reservations: '予約台帳',
   tables: '座席・卓管理',
-  inventory: '予約枠・在庫',
+  inventory: '予約枠・休業日',
   menu: 'メニュー管理',
   delivery: 'デリバリー受注',
   'line-followup': 'LINE来店フォロー',

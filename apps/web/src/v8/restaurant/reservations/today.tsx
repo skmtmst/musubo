@@ -604,7 +604,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
               <DisclosureItem title={`${dayShort(day)}の内訳`} summary={breakdown} empty={!countedBookings.length && !holds.length} open={sideOpen('breakdown')} onOpenChange={value => setSideOpen('breakdown', value)}><p className={styles.sideText}>{breakdown}</p></DisclosureItem>
               {!storeDevice ? (
                 <DisclosureItem title="つながる先" summary="関連する画面を開く" open={sideOpen('links')} onOpenChange={value => setSideOpen('links', value)}>
-                  <div className={styles.sideLinks}><Link className={styles.sideLink} href="/restaurant-test/inventory">予約枠・在庫 → 時間帯ごとの空き</Link>
+                  <div className={styles.sideLinks}><Link className={styles.sideLink} href="/restaurant-test/inventory">予約枠・休業日 → 時間帯ごとの空き</Link>
                   <Link className={styles.sideLink} href="/restaurant-test/tables">座席・卓管理 → 卓の結合・停止</Link>
                   <Link className={styles.sideLink} href="/restaurant-test/line-followup">LINE来店フォロー → 前日・当日のご案内</Link></div>
                 </DisclosureItem>

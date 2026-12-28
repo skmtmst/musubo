@@ -678,7 +678,7 @@ export default function SnsSettingsPage() {
         {role !== null && !canManage ? (
           <ReadOnlyNotice>閲覧のみの権限です。接続の追加・解除・主連携の変更はオーナーか管理者だけができます。</ReadOnlyNotice>
         ) : null}
-        {searchParams.get('source') === 'hours' ? <Notice tone="info" action={<Button href={MANUAL_HOURS_HREF}>営業時間を開く</Button>}>営業時間は、Googleとつなぐと取り込めます。つながない店は、予約枠・在庫の「営業時間」で入れます。</Notice> : null}
+        {searchParams.get('source') === 'hours' ? <Notice tone="info" action={<Button href={MANUAL_HOURS_HREF}>営業時間を開く</Button>}>営業時間は、Googleとつなぐと取り込めます。つながない店は、予約枠・休業日の「営業時間」で入れます。</Notice> : null}
         {flash ? (
           <Notice tone={flash.tone} role="status" onClose={() => router.replace('/settings/sns', { scroll: false })}>
             {flash.text}
