@@ -20,6 +20,7 @@
   "booking_calendar_switch_jobs.staff_id",
   "booking_charges.actor_staff_id",
   "booking_noshow_flag_events.staff_id",
+  "booking_store_pass_operations.operator_staff_id",
   "booking_stripe_connect_states.staff_id",
   "booking_sync_notices.staff_id",
   "booking_visit_marks.marked_by_staff_id",

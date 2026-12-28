@@ -3209,6 +3209,13 @@
   },
   {
     "table": "booking_pass_plans",
+    "column": "target_kind",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "booking_pass_plans",
     "column": "target_scope_json",
     "reasons": [
       "CHECK"
@@ -3669,6 +3676,63 @@
   {
     "table": "booking_series",
     "column": "status",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "booking_store_pass_operations",
+    "column": "action",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "booking_store_pass_operations",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "booking_store_pass_operations",
+    "column": "entitlement_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "booking_store_pass_operations",
+    "column": "friend_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "booking_store_pass_operations",
+    "column": "id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "booking_store_pass_operations",
+    "column": "line_account_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "booking_store_pass_operations",
+    "column": "original_id",
+    "reasons": [
+      "CHECK",
+      "FK"
+    ]
+  },
+  {
+    "table": "booking_store_pass_operations",
+    "column": "request_json",
     "reasons": [
       "CHECK"
     ]
