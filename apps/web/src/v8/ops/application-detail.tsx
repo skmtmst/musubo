@@ -238,6 +238,7 @@ function Detail() {
               <div><dt>メールアドレス</dt><dd>{activeApplication.email}</dd></div>
               <div><dt>電話番号</dt><dd>{activeApplication.phone}</dd></div>
               <div><dt>musuboを知ったきっかけ</dt><dd>{activeApplication.referral_source}</dd></div>
+              {activeApplication.agency_name ? <div><dt>代理店</dt><dd>{activeApplication.agency_id ? <TextLink inline href={`/ops/agencies/detail?id=${encodeURIComponent(activeApplication.agency_id)}`}>{activeApplication.agency_name}</TextLink> : activeApplication.agency_name}</dd></div> : null}
             </dl>
           </section>
           <section className={styles.progress} aria-labelledby="application-progress-heading">

@@ -255,6 +255,11 @@ export const FEATURE_JOB_MANIFEST: readonly FeatureJobMetadata[] = [
     enforcement: { mode: 'exempt', reason: '契約先の課金台帳同期で、アカウント機能に属さない' },
   },
   {
+    name: 'agency rewards',
+    classification: { kind: 'core', reason: '代理店の報酬の明細づくり' },
+    enforcement: { mode: 'exempt', reason: '契約先の入金の記録から計算し、アカウント機能に属さない' },
+  },
+  {
     name: 'friend field reminders',
     classification: { kind: 'feature', featureId: 'friend_fields' },
     enforcement: {
