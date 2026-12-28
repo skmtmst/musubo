@@ -1,3 +1,6 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
 /* 長い URL も、まわりの文と同じように途中で折り返す。 */
 :root .link, :root .link > span { display: inline; white-space: pre-wrap; overflow-wrap: anywhere; }
 :root .link { text-decoration: underline; text-underline-offset: 2px; }
+}
