@@ -28,10 +28,14 @@ export const EXPIRY_OPTIONS = [
   { value: '365', label: '期限：365 日' },
 ]
 
-export function connectionState(connection: Pick<McpConnection, 'status' | 'previousKeyExpiresAt'>): { label: string; tone: StatusBadgeTone } {
+/** パソコンに入れた AI のアプリの呼び名。サーバーの clients.ts と同じ。 */
+export const DESKTOP_APP = 'パソコンの AI アプリ'
+
+export function connectionState(connection: Pick<McpConnection, 'status' | 'previousKeyExpiresAt'> & { ready?: boolean }): { label: string; tone: StatusBadgeTone } {
   if (connection.status === 'stopped') return { label: '止めた', tone: 'neutral' }
   if (connection.status === 'expired') return { label: '期限切れ', tone: 'danger' }
   if (connection.status !== 'active') return { label: '状態を確認できません', tone: 'neutral' }
+  if (connection.ready === false) return { label: 'つなぎ終わっていません', tone: 'warning' }
   if (connection.previousKeyExpiresAt) return { label: '鍵の作り直し中', tone: 'warning' }
   return { label: '使える', tone: 'success' }
 }

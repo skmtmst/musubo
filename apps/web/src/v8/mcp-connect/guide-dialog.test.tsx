@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const list = vi.hoisted(() => vi.fn())
 vi.mock('./login-api', () => ({ loginApi: { list } }))
+import { ApiError } from '@/lib/api'
 import AiConnectGuideDialog from './guide-dialog'
 
 const row = (id: string, ready = true) => ({ id, name: 'Claude', accounts: [{ id: 'acc-1', name: '見本の店' }], expiresAt: '2027-03-01T00:00:00.000Z', lastUsedAt: null, status: 'active', version: 1, ready })
@@ -43,6 +44,31 @@ it('前からあった接続では変わらない。読めない時も案内を�
   await tick()
   expect(screen.getByText('つながると、この画面に自動で出ます')).toBeTruthy()
   answer(row('old'), row('new'))
-  await tick()
+  await tick(8_000)
   expect(connected()).not.toBeNull()
+})
+
+it('読めないまま続く時は、間を延ばし、5回でやめたと知らせる', async () => {
+  list.mockRejectedValue(new Error('offline'))
+  view()
+  await tick(0)
+  await tick(600_000)
+  expect(list).toHaveBeenCalledTimes(5)
+  expect(screen.getByText('自動の確認を止めました。つないだ後に、この窓を開き直してください')).toBeTruthy()
+})
+
+it('権限が無い時は、1回でやめる', async () => {
+  list.mockRejectedValue(new ApiError(403, 'x', 'forbidden'))
+  view()
+  await tick(60_000)
+  expect(list).toHaveBeenCalledTimes(1)
+})
+
+it('パソコンのアプリは、どのアプリか分からないので名前を決めつけない', async () => {
+  answer()
+  view()
+  await tick(0)
+  answer({ ...row('new'), name: 'パソコンの AI アプリ' })
+  await tick()
+  expect(screen.getByText('AI とつながりました')).toBeTruthy()
 })

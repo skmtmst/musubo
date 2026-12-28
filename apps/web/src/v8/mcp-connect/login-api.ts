@@ -27,7 +27,13 @@ export interface LoginLog {
   /** 人が保存した時刻。まだなら null。 */
   savedAt: string | null
 }
-export interface ConnectRequest { app: string; host: string; denyUrl: string }
+export interface ConnectRequest {
+  app: string
+  host: string
+  /** パソコンの中のアプリへ戻る。どのアプリかは確かめられない。 */
+  desktop: boolean
+  denyUrl: string
+}
 
 export const loginApi = {
   list: (accountId: string) => fetchApi<Result<LoginConnection[]>>(`/api/ai-connect/connections?account_id=${e(accountId)}`),

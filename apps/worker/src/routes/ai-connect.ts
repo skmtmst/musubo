@@ -88,7 +88,7 @@ function authorizeRequest(c: Context<Env>, read: (name: string) => string | unde
 aiConnectManage.get('/api/ai-connect/request', (c) => {
   const request = authorizeRequest(c, (name) => c.req.query(name));
   c.header('Cache-Control', 'no-store');
-  return c.json({ success: true, data: { app: request.target.app, host: request.target.host, denyUrl: redirectBack(request, issuerUrl(c), { error: 'access_denied' }) } });
+  return c.json({ success: true, data: { app: request.target.app, host: request.target.host, desktop: request.target.desktop === true, denyUrl: redirectBack(request, issuerUrl(c), { error: 'access_denied' }) } });
 });
 
 aiConnectManage.post('/api/ai-connect/approve', async (c) => {

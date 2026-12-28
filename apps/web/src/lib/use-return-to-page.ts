@@ -1,9 +1,16 @@
 import { useEffect } from 'react'
 
-/** ほかのタブやアプリから、この画面に戻って来た時に1回呼ぶ。 */
+const ONCE_MS = 1_000
+
+/** ほかのタブやアプリから、この画面に戻って来た時に1回呼ぶ。戻る合図は2つ続けて来るので、1つにまとめる。 */
 export function useReturnToPage(callback: () => void): void {
   useEffect(() => {
-    const back = () => { if (document.visibilityState === 'visible') callback() }
+    let last = 0
+    const back = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < ONCE_MS) return
+      last = Date.now()
+      callback()
+    }
     document.addEventListener('visibilitychange', back)
     window.addEventListener('focus', back)
     return () => {
