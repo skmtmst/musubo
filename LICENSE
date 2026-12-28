@@ -1,3 +1,39 @@
+musubo Proprietary License / musubo ソフトウェアの利用条件
+
+Copyright (c) 2026 Shed Products株式会社 and contributors. All rights reserved.
+
+This repository is made visible for reference only. Except for the portions
+described in "Third-party portions" below, no license or other right is
+granted. Without prior written permission from the copyright holder, you may
+not use, copy, modify, merge, publish, distribute, sublicense, sell, host, or
+offer as a service this software, or any part of it, for any purpose.
+Viewing the repository, and forking it within GitHub to the extent required by
+the GitHub Terms of Service, does not grant any other right.
+
+このリポジトリは、見られる状態に置いているだけです。下の「第三者の部分」を除き、
+利用の許可は与えていません。権利者から事前に書面で許可を得ずに、目的を問わず、
+使用・複製・改変・結合・公開・配布・再許諾・販売・サービスとしての提供をすることを
+禁じます。GitHub の利用規約で認められる範囲の閲覧と fork は、それ以外の権利を与える
+ものではありません。
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE.
+
+Copies obtained under an earlier license of this repository remain governed by
+the license that accompanied those copies.
+以前の利用条件のもとで入手された写しには、その時に付いていた条件が引き続き及びます。
+
+--------------------------------------------------------------------------------
+Third-party portions / 第三者の部分
+
+This software includes portions of LINE Harness
+(https://github.com/Shudesu/line-harness-oss). Those portions, as provided by
+their authors, remain available under the following license. The notice below
+must be kept.
+この製品は LINE Harness の一部を含みます。その部分には次の条件が適用され、
+この表示は消せません。
+
 MIT License
 
 Copyright (c) 2026 Shudesu
