@@ -29,7 +29,8 @@ interface Props {
   scheduledEndAt?: string
   endedAt?: string
   lineAccountId?: string | null
-  bookingExport?: boolean
+  saves?: Array<'booking' | 'event'>
+  endedLines?: boolean
   unpaidInvoiceYen?: number
   onSchedule: (endAt: string) => Promise<void> | void
   onEndNow: () => Promise<void> | void
@@ -43,7 +44,7 @@ const day = (iso: string) => new Intl.DateTimeFormat('ja-JP', {
 const yen = (value: number) => `¥${new Intl.NumberFormat('ja-JP').format(value)}`
 
 export default function LastLineEnd({
-  lineName, schedule, now, phase = 'choose', scheduledEndAt, endedAt, lineAccountId, bookingExport, unpaidInvoiceYen = 0,
+  lineName, schedule, now, phase = 'choose', scheduledEndAt, endedAt, lineAccountId, saves, endedLines, unpaidInvoiceYen = 0,
   onSchedule, onEndNow, onCancelSchedule, onBack,
 }: Props) {
   const [selection, setSelection] = useState<'scheduled' | 'immediate'>('scheduled')
@@ -72,7 +73,7 @@ export default function LastLineEnd({
     finally { setBusy(false) }
   }
 
-  const keep = { lineAccountId, bookingExport }
+  const keep = { lineAccountId, saves, endedLines }
   if (phase === 'ended') return <SaveErrorScope errors={saveErrors}><div className={styles.page}>
     <PageHeading title="LINEの利用を終了しました" subtitle={`「${lineName?.trim() || 'LINEアカウント（名前を確認できません）'}」の接続を停止しました。`} />
     <section className={styles.result} aria-label="利用終了の結果">

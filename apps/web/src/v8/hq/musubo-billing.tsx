@@ -14,6 +14,9 @@ import { keptUntilLabel } from './data-keep-card'
 import styles from './musubo-billing.module.css'
 import MusuboLineRemovalDialog from './musubo-line-removal-dialog'
 
+/** 初めに出す支払い履歴の数。残りは［すべて見る］で出す。 */
+const INVOICES_FIRST = 12
+
 type NewPricing = NonNullable<BillingSummary['newPricing']>
 
 function shortDate(value: string | null): string {
@@ -46,6 +49,7 @@ export default function MusuboBilling({ pricing, invoices, invoiceFailed, onRetr
   canManagePayment: boolean
   onPortal: () => void
 }) {
+  const [allInvoices, setAllInvoices] = useState(false)
   const [removalLineId, setRemovalLineId] = useState<string | null>(null)
   const openInvoices = invoices?.filter((invoice) => invoice.status === 'open').length ?? null
   const firstCharge = pricing.status === 'awaiting_first_line' ? 'LINE接続後に確定'
@@ -82,8 +86,9 @@ export default function MusuboBilling({ pricing, invoices, invoiceFailed, onRetr
           {pricing.activeLines.length === 1 && <Button variant="secondary" href="/hq/billing/last-line-end">最後のLINEの利用を終了する</Button>}
           </>}
         </div> : null}
-        {pricing.status === 'ended' && canManagePayment ? <div className={styles.actions}>
+        {pricing.status === 'ended' && canManagePayment ? <div className={`${styles.actions} ${styles.endedActions}`}>
           <Button href="/hq/billing/resume">LINEの利用を再開する</Button>
+          <Button variant="secondary" href="/hq/billing/last-line-end">データを保存する</Button>
         </div> : null}
       </Card>
       <Card as="section" layout="vertical" padding="default" gap="normal">
@@ -104,11 +109,13 @@ export default function MusuboBilling({ pricing, invoices, invoiceFailed, onRetr
     <section className={styles.history}>
       <h2 className={styles.heading}>支払い履歴</h2>
       {invoiceFailed ? <div className={styles.historyState}>支払い履歴を読み込めませんでした。<Button type="button" variant="text" onClick={onRetry}>再読み込み</Button></div>
-        : invoices?.length ? <ul className={styles.invoiceList}>{invoices.map((invoice) =>
+        : invoices?.length ? <ul className={styles.invoiceList}>{(allInvoices ? invoices : invoices.slice(0, INVOICES_FIRST)).map((invoice) =>
           <li className={styles.invoiceRow} key={invoice.id}><span className={styles.itemName}>{invoice.description ?? invoice.number ?? '請求'}</span>
             <strong>{formatYen(invoice.amountYen)}</strong>
             {invoice.hostedUrl ? <TextLink external href={invoice.hostedUrl}>明細を見る</TextLink> : null}</li>)}</ul>
           : <p className={styles.muted}>まだお支払いはありません。</p>}
+      {invoices && !allInvoices && invoices.length > INVOICES_FIRST
+        ? <div className={styles.actions}><Button type="button" variant="text" onClick={() => setAllInvoices(true)}>すべて見る（{invoices.length}件）</Button></div> : null}
     </section>
     {removalLineId && <MusuboLineRemovalDialog lineId={removalLineId}
       onClose={() => setRemovalLineId(null)} onChanged={onRetry} />}

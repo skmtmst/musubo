@@ -93,7 +93,7 @@ export default function MusuboFinalLineEndPage() {
     {error && <Notice tone="danger" role="alert">{error}</Notice>}
     <LastLineEnd lineName={end.lineName} schedule={schedule} now={now}
       phase={end.phase} scheduledEndAt={end.scheduledEndAt ?? undefined} endedAt={end.endedAt ?? undefined}
-      lineAccountId={end.lineAccountId} bookingExport={end.bookingExport ?? true}
+      lineAccountId={end.lineAccountId} saves={end.saves} endedLines={end.endedLines}
       unpaidInvoiceYen={end.unpaidInvoiceYen}
       onSchedule={() => change('schedule')} onEndNow={() => change('now')}
       onCancelSchedule={() => change('cancel')} onBack={() => router.push('/accounts')} />

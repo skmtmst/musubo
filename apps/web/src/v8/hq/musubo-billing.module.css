@@ -27,3 +27,5 @@
 }
 @media (max-width: 520px) {
 }
+/* 終了後は「再開」と「保存」の2つ。スマホでは折り返す。 */
+.endedActions { display: flex; flex-wrap: wrap; gap: var(--mp-px-8); }
