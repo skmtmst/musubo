@@ -1,3 +1,4 @@
+- [スタンプが増えた時のLINE通知を画面から切り替える追加履歴](release-log/unreleased/0000-kenta-stamp-notify-ui-1228.md)
 - [スタンプが増えた時のLINE通知の追加履歴](release-log/unreleased/0000-kenta-stamp-notify-1228.md)
 - [外部部品の安全対策版への更新履歴](release-log/unreleased/0000-kenta-deps-security.md)
 - [お店の共用タブレット用アカウントの金額非表示と機能制限の追加履歴](release-log/unreleased/701-kenta-store-device-api-guard.md)

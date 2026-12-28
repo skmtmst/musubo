@@ -475,7 +475,7 @@ export const visitStampsApi = {
   card: (accountId:string,id:string) => visitStampMilestoneApi.card(accountId,id),
   showReward: (accountId:string,id:string,rewardId:string,requestId:string,issuedCardId?:string) => visitStampMilestoneApi.showReward(accountId,id,rewardId,requestId,issuedCardId),
   useReward: (accountId:string,id:string,pin:string) => visitStampMilestoneApi.useReward(accountId,id,pin),
-  paperRequests:(accountId:string,id:string)=>get<{success:true;data:import('@line-crm/shared').VisitStampPaperRequest[]}>(`/api/liff/visit-stamps/cards/${encodeURIComponent(id)}/paper-requests?${new URLSearchParams({accountId})}`),
+  paperRequests:(accountId:string,id:string)=>get<{success:true;awardNotificationEnabled?:boolean;data:import('@line-crm/shared').VisitStampPaperRequest[]}>(`/api/liff/visit-stamps/cards/${encodeURIComponent(id)}/paper-requests?${new URLSearchParams({accountId})}`),
   uploadPaperPhoto:async(accountId:string,id:string,file:File)=>{
     const body=new FormData();body.append('file',file);
     const response=await fetch(`${BASE}/api/liff/visit-stamps/cards/${encodeURIComponent(id)}/paper-photos?${new URLSearchParams({accountId})}`,{method:'POST',headers:{Authorization:`Bearer ${getIdToken()}`},body});
@@ -499,8 +499,8 @@ const stampCardPath = (id: string) => `/api/liff/visit-stamps/cards/${encodeURIC
 
 /** 案Aの来店スタンプ。前のカードは20枚ずつ。処理中の操作は読み直すだけ（続きは店の画面）。 */
 export const visitStampMilestoneApi = {
-  cards: (accountId:string) => milestoneGet<{success:true;data:Array<{card:import('@line-crm/shared').VisitStampCard;wallet:import('@line-crm/shared').VisitStampWallet;latestRule?:import('@line-crm/shared').VisitStampRewardRule}>}>(`/api/liff/visit-stamps/cards?${new URLSearchParams({accountId})}`),
-  card: (accountId:string,id:string) => milestoneGet<{success:true;data:{card:import('@line-crm/shared').VisitStampCard;wallet:import('@line-crm/shared').VisitStampWallet;entries:import('@line-crm/shared').VisitStampEntry[];latestRule?:import('@line-crm/shared').VisitStampRewardRule}}>(`${stampCardPath(id)}?${new URLSearchParams({accountId})}`),
+  cards: (accountId:string) => milestoneGet<{success:true;awardNotificationEnabled?:boolean;data:Array<{card:import('@line-crm/shared').VisitStampCard;wallet:import('@line-crm/shared').VisitStampWallet;latestRule?:import('@line-crm/shared').VisitStampRewardRule}>}>(`/api/liff/visit-stamps/cards?${new URLSearchParams({accountId})}`),
+  card: (accountId:string,id:string) => milestoneGet<{success:true;awardNotificationEnabled?:boolean;data:{card:import('@line-crm/shared').VisitStampCard;wallet:import('@line-crm/shared').VisitStampWallet;entries:import('@line-crm/shared').VisitStampEntry[];latestRule?:import('@line-crm/shared').VisitStampRewardRule}}>(`${stampCardPath(id)}?${new URLSearchParams({accountId})}`),
   issues: (accountId:string,id:string,cursor?:string|null) => milestoneGet<{success:true;data:import('@line-crm/shared').VisitStampIssuedCardPage}>(`${stampCardPath(id)}/issues?${new URLSearchParams({accountId,...(cursor?{cursor}:{})})}`),
   operation: (accountId:string,id:string,operationId:string) => milestoneGet<{success:true;data:import('@line-crm/shared').VisitStampOperationStatus}>(`${stampCardPath(id)}/operations/${encodeURIComponent(operationId)}?${new URLSearchParams({accountId})}`),
   showReward: (accountId:string,id:string,rewardId:string,requestId:string,issuedCardId?:string) => post<{success:true;data:import('@line-crm/shared').VisitStampRedemption}>(`${stampCardPath(id)}/rewards?${new URLSearchParams({accountId})}`,{rewardId,requestId,...(issuedCardId?{issuedCardId}:{})},{ ...VISIT_STAMP_CONTRACT }),
