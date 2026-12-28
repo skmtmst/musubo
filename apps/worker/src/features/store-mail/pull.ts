@@ -42,7 +42,7 @@ function readable(mail: Email): { body: string; attachments: StoredAttachment[] 
   for (const file of mail.attachments.slice(0, 16)) {
     try {
       validateAccountEmailAttachment(file);
-      if (file.content instanceof ArrayBuffer) attachments.push({ filename: file.filename || 'attachment', mimeType: file.mimeType, content: file.content });
+      if (file.content instanceof ArrayBuffer) attachments.push({ filename: file.filename || 'attachment', mimeType: file.mimeType, size: file.content.byteLength });
     } catch { left = true; }
   }
   return { body: mailText(mail) + (left ? '\n\n（ここに出せない添付があります。お店のメールで見てください。）' : ''), attachments };

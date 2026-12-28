@@ -249,6 +249,7 @@
     "components/shared/empty-list.tsx",
     "components/shared/entity-picker.tsx",
     "components/shared/favorite-filters-menu.tsx",
+    "components/shared/file-chip.tsx",
     "components/shared/file-drop.tsx",
     "components/shared/filter-link.tsx",
     "components/shared/folder-add-dialog.tsx",
@@ -282,6 +283,7 @@
     "components/shared/inline-settings.tsx",
     "components/shared/interpolation-picker.tsx",
     "components/shared/kpi-card.tsx",
+    "components/shared/linked-text.tsx",
     "components/shared/list-lead.tsx",
     "components/shared/list-state.tsx",
     "components/shared/list-toolbar.tsx",
@@ -774,6 +776,7 @@
     "v8/inbox-chat/send-preview.tsx",
     "v8/inbox-chat/shared-email-inbox.tsx",
     "v8/inbox-chat/store-email-composer.tsx",
+    "v8/inbox-chat/store-email-files.tsx",
     "v8/inbox-chat/store-email-thread.tsx",
     "v8/inbox-chat/template-picker-view.tsx"
   ],

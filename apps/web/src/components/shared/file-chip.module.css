@@ -1,0 +1,19 @@
+.files { display: flex; flex-direction: column; gap: var(--space-8); margin-top: var(--space-12); white-space: normal; }
+.file { display: flex; align-items: center; gap: var(--tpl-inbox-composer-gap); width: var(--tpl-inbox-sent-file-w); max-width: 100%; min-height: 44px; padding: var(--space-8) var(--space-12); border: 1px solid var(--color-hairline); border-radius: var(--radius-control); background: var(--color-canvas); color: inherit; text-align: left; }
+button.file { cursor: pointer; }
+button.file:hover:not(:disabled) { background: var(--color-hover); }
+button.file:disabled { cursor: default; }
+div.file { background: var(--color-canvas-sunken); }
+.icon { flex: none; width: var(--tpl-inbox-attach-icon); height: var(--tpl-inbox-attach-icon); color: var(--color-ink-secondary); }
+.text { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+.name { overflow: hidden; color: var(--color-ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.sub { color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--tpl-inbox-badge-lh); }
+.stage { display: flex; width: 100%; height: min(56vh, 520px); align-items: center; justify-content: center; overflow: hidden; border-radius: var(--radius-control); background: var(--color-canvas-sunken); }
+.image { max-width: 100%; max-height: 100%; object-fit: contain; }
+.pdf { width: 100%; height: min(56vh, 520px); border: 1px solid var(--color-hairline); border-radius: var(--radius-control); }
+.pdfPhone { display: none; }
+/* タッチの端末は、枠の中では1ページ目しか出ないことがある。 */
+@media (max-width: 767px), (pointer: coarse) {
+  .pdf { display: none; }
+  .pdfPhone { display: flex; width: 100%; flex-direction: column; align-items: center; gap: var(--space-12); padding: var(--space-24) 0; }
+}
