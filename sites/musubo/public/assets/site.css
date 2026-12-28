@@ -718,3 +718,120 @@ body.sub { background: var(--bg); }
   .preview-note { font-size: 11px; }
 }
 .nf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; margin: 32px 0 0; }
+
+/* ==========================================================================
+   下層ページ v2：3Dのトップ（home3d.css）と同じ見た目にそろえる
+   白と緑・明朝の見出し・細い線。オレンジは使わない。上の古い決まりを、ここで上書きする。
+   ========================================================================== */
+body.sub {
+  --bg: #F7F8F5; --ink: #111614; --sub: #3A433F; --muted: #7C8782; --border: #DDE2DC;
+  --green: #16A36A; --green-strong: #12905C; --green-hover: #16A36A; --green-tint: #EAF4EE;
+  --warm: #16A36A; --warm-text: #12905C; --warm-tint: #EAF4EE;
+  --mincho: "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  background: var(--bg); color: var(--ink);
+}
+body.sub #page { overflow: visible; }
+
+/* 上の帯：トップと同じ、横いっぱいの細い帯 */
+body.sub .site-header { top: 0; padding: 0; display: block; pointer-events: auto; }
+body.sub .site-header .bar {
+  max-width: none; min-height: 72px; padding: 0 28px; border-radius: 0; box-shadow: none; flex-wrap: nowrap;
+  background: rgba(247, 248, 245, .9); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  border: 0; border-bottom: 1px solid rgba(17, 22, 20, .06);
+}
+body.sub .logo img { display: block; height: 24px; width: auto; }
+body.sub .site-nav a { color: var(--ink); font-size: 13px; font-weight: 500; }
+body.sub .site-nav a:hover { color: var(--green-strong); }
+body.sub .header-actions .login { color: var(--ink); font-size: 13px; font-weight: 500; min-height: 44px; display: inline-flex; align-items: center; }
+body.sub .header-actions .btn-dark {
+  height: 44px; padding: 0 20px; border: 1.5px solid var(--ink); border-radius: 999px; background: #fff; color: var(--ink);
+  font-size: 13px; font-weight: 700; letter-spacing: 0; transform: none;
+}
+body.sub .header-actions .btn-dark:hover { background: var(--ink); color: #fff; }
+body.sub .header-actions a { white-space: nowrap; }
+body.sub .menu-btn { background: #fff; border: 1.5px solid var(--ink); }
+body.sub .menu-btn i { background: var(--ink); }
+body.sub .mobile-menu { max-width: none; margin: 0; border-radius: 0 0 22px 22px; background: rgba(247, 248, 245, .98); box-shadow: 0 24px 48px -24px rgba(17, 22, 20, .28); }
+body.sub .mobile-menu nav a { color: var(--ink); }
+body.sub .mobile-menu nav a .en { display: none; }
+body.sub .mm-actions .btn-dark { justify-content: center; background: var(--ink); color: #fff; padding: 0 24px; min-height: 52px; }
+body.sub .mm-login { color: var(--ink); }
+
+/* 題：カードをやめ、明朝の大きな題と緑の短い線だけにする */
+body.sub .sub-hero { padding: 72px 6.5vw 0; }
+body.sub .sub-hero-card { max-width: 1120px; margin: 0 auto; padding: clamp(56px, 8vw, 104px) 0 0; border-radius: 0; background: none; overflow: visible; }
+body.sub .sub-hero-inner { max-width: none; }
+body.sub .crumbs { color: var(--muted); font-size: 12px; }
+body.sub .crumbs a { color: var(--muted); }
+body.sub .sub-hero h1 {
+  margin: 28px 0 0; font-family: var(--mincho); font-weight: 800; font-size: clamp(32px, 4.6vw, 56px); line-height: 1.4; letter-spacing: .06em; color: var(--ink);
+}
+body.sub .sub-hero h1::after { content: ""; display: block; width: 40px; height: 3px; margin-top: 22px; border-radius: 2px; background: var(--green); }
+body.sub .legal-date { margin: 22px 0 0; color: var(--muted); font-size: 13px; }
+body.sub .sub-lead { color: var(--sub); font-size: 16px; line-height: 2; letter-spacing: 0; }
+
+/* 本文 */
+body.sub .sub-body { padding: clamp(48px, 6vw, 80px) 6.5vw 0; }
+body.sub .sub-body > .wrap { max-width: 1120px; margin: 0 auto; padding: 0; }
+body.sub .sub-single { max-width: 1120px; }
+body.sub .sub-single .doc { max-width: 860px; }
+body.sub .doc p, body.sub .doc li, body.sub .doc dd, body.sub .commerce-table dd, body.sub .info-table td { color: var(--sub); letter-spacing: 0; line-height: 2; }
+body.sub .doc a { color: var(--green-strong); }
+body.sub .doc .legal-lead { padding: 0; border: 0; border-radius: 0; background: none; font-size: 16px; line-height: 2; letter-spacing: 0; color: var(--sub); }
+body.sub .doc .legal-section { border-top: 1px solid var(--border); }
+body.sub .doc .legal-lead + .legal-section { border-top: 1px solid var(--border); margin-top: 32px; }
+body.sub .doc .legal-section h2, body.sub .doc h2 { font-family: var(--mincho); font-weight: 800; font-size: clamp(18px, 2vw, 22px); letter-spacing: .04em; color: var(--ink); }
+body.sub .commerce-table dt, body.sub .info-table th { color: var(--ink); letter-spacing: 0; }
+body.sub .legal-notice { margin-bottom: 32px; padding: 18px 22px; border-radius: 14px; background: var(--green-tint); color: var(--sub); border-left: 3px solid var(--green); }
+body.sub .legal-notice strong { color: var(--ink); }
+body.sub .pending { color: var(--green-strong); }
+body.sub .toc summary { color: var(--muted); }
+body.sub .toc a { color: var(--sub); letter-spacing: 0; }
+body.sub .toc a:hover, body.sub .toc a.on { color: var(--green-strong); border-left-color: var(--green); }
+body.sub .legal-nav { margin-top: 56px; border-top: 1px solid var(--border); }
+body.sub .legal-nav a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 18px; border: 1px solid var(--border); background: #fff; color: var(--ink); font-weight: 500; }
+body.sub .legal-nav a:hover { border-color: var(--green); color: var(--green-strong); }
+body.sub .legal-back a { color: var(--ink); font-weight: 500; }
+body.sub .legal-back a:hover { color: var(--green-strong); }
+
+/* お問い合わせ：白い紙と、緑の丸いボタン */
+body.sub .contact-panel { margin: 32px 0; gap: 20px; }
+body.sub .contact-panel > div, body.sub .contact-panel > div:first-child { padding: clamp(28px, 4vw, 44px); border-radius: 22px; background: #fff; color: var(--ink); border: 1px solid var(--border); }
+body.sub .contact-panel h2 { font-family: var(--mincho); font-weight: 800; font-size: clamp(22px, 2.4vw, 28px); letter-spacing: .04em; }
+body.sub .contact-panel p, body.sub .contact-panel > div:first-child p { color: var(--sub); letter-spacing: 0; line-height: 2; }
+body.sub .contact-panel .btn-dark, body.sub .nf-actions .btn-dark {
+  min-height: 52px; margin-top: 8px; padding: 0 12px 0 28px; gap: 14px; border-radius: 999px; background: var(--green); color: #fff; font-size: 15px; letter-spacing: .04em;
+  transition: transform .3s, box-shadow .3s;
+}
+body.sub .contact-panel .btn-dark:hover, body.sub .nf-actions .btn-dark:hover { background: var(--green); color: #fff; transform: translateY(-2px); box-shadow: 0 10px 26px rgba(18, 144, 92, .28); }
+body.sub .contact-panel .btn-dark .arrow, body.sub .nf-actions .btn-dark .arrow { background: rgba(255, 255, 255, .22); }
+body.sub .contact-status { background: var(--green-tint); color: var(--green-strong); font-weight: 700; }
+body.sub .nf-actions .text-link { color: var(--ink); font-weight: 500; }
+
+/* 下：トップと同じフッター */
+body.sub .site-foot {
+  max-width: 1120px; margin: clamp(72px, 10vw, 136px) auto 0; padding: 40px 0 48px; border-top: 1px solid var(--border);
+  display: grid; grid-template-columns: 1fr auto auto; gap: 24px 64px; align-items: start; position: relative; z-index: 1;
+}
+body.sub #footer { width: calc(100% - 13vw); }
+body.sub .site-foot .fb img { height: 24px; width: auto; display: block; }
+body.sub .site-foot .fb p { margin: 14px 0 0; font-family: var(--mincho); font-weight: 800; font-size: 15px; letter-spacing: .08em; color: var(--sub); }
+body.sub .site-foot nav { display: grid; gap: 4px; }
+body.sub .site-foot nav a { color: var(--ink); font-size: 14px; min-height: 36px; display: inline-flex; align-items: center; }
+body.sub .site-foot nav a:hover { color: var(--green-strong); }
+body.sub .site-foot .fine { grid-column: 1 / -1; margin: 16px 0 0; color: var(--muted); font-size: 12px; line-height: 1.9; }
+body.sub .preview-note { background: var(--ink); }
+body.sub :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+
+@media (max-width: 760px) {
+  body.sub .site-header .bar { padding: 0 16px; min-height: 64px; }
+  body.sub .logo img { height: 21px; }
+  body.sub .header-actions .login { display: none; }
+  body.sub .header-actions { gap: 8px; }
+  body.sub .header-actions .btn-dark { padding: 0 16px; }
+  body.sub .sub-hero { padding-top: 64px; }
+  body.sub .sub-hero-card { padding-top: 44px; }
+  body.sub .sub-body { padding-top: 40px; }
+  body.sub .site-foot { grid-template-columns: 1fr 1fr; gap: 28px 24px; margin-top: 72px; }
+  body.sub .site-foot .fb { grid-column: 1 / -1; }
+}

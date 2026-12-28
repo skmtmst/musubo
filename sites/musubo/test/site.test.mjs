@@ -268,25 +268,44 @@ test("情報収集・追跡・外部スクリプトを静的サイトへ持ち�
   assert.match(htaccess, /frame-ancestors 'none'/);
 });
 
-test("スマホの入口・標準FAQ・動きを減らす指定・サンプルの説明を保つ", async () => {
+test("トップは3Dなしでも読め、よくある質問・お知らせ・動きを減らす指定を保つ", async () => {
   const html = await page("/");
-  assert.match(html, /aria-controls="mobile-nav"/);
-  assert.match(html, /id="mobile-nav"[^>]*hidden/);
-  // The admin tour is drawn from inert JSON; every screen is a labelled sample.
-  const tour = JSON.parse(html.match(/<script type="application\/json" id="tourData">([^<]*)<\/script>/)[1]);
-  assert.equal(tour.length, 10);
-  assert.ok(tour.some((t) => t.name === "Instagram"));
+  // 文はHTMLに入っている。3Dやスクリプトが動かない端末でも、見出しと説明が読める。
+  assert.match(html, /<h1>ころがるたび、<br>つながっていく。<\/h1>/);
+  assert.match(html, /LINEで、お店とお客さまを結ぶ。/);
+  assert.match(html, /届ける。知る。話す。<br>また、つながる。/);
   // FAQ is native <details>, so it works without JavaScript.
-  assert.equal([...html.matchAll(/<details class="faq-item">/g)].length, 5);
-  assert.match(html, /画面はいずれも説明用のサンプルです/);
-  assert.match(html, /実際の管理画面の表示とは異なります/);
+  const { faqData, newsData } = await import("../src/content.mjs");
+  assert.ok(faqData.length >= 5);
+  assert.equal([...html.matchAll(/<details class="faq-item">/g)].length, faqData.length);
+  assert.match(html, /<section class="blk" id="faq"/);
+  // ニュースは content.mjs の newsData から出す。
+  assert.ok(newsData.length >= 1);
+  assert.equal([...html.matchAll(/<a class="news-row" href="#news-\d+"[^>]*><time datetime="\d{4}-\d{2}-\d{2}">/g)].length, newsData.length);
+  // 行を押すと中身が開く。中身はHTMLに入っているので、スクリプトなしでも読める。
+  assert.equal([...html.matchAll(/<article class="news-full" id="news-\d+"/g)].length, newsData.length);
+  for (const n of newsData) for (const p of n.body) assert.ok(html.includes(escapeHtml(p)), n.title);
+  assert.match(html, /<dialog id="news-dialog" aria-labelledby="nd-title">/);
+  assert.match(html, /<section class="blk" id="news"/);
+  // 料金はトップに書かない（特定商取引法に基づく表記で案内する）。
+  assert.doesNotMatch(html, /[0-9],[0-9]{3}円|¥[0-9]/);
   const css = await readFile(
-    new URL("../public/assets/site.css", import.meta.url),
+    new URL("../public/assets/home3d/home3d.css", import.meta.url),
     "utf8",
   );
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
   assert.match(css, /focus-visible/);
   assert.match(css, /\[hidden\]/);
+  const entry = await readFile(new URL("../home3d/entry.js", import.meta.url), "utf8");
+  assert.match(entry, /prefers-reduced-motion: reduce/);
+  // 下層ページのスマホのメニューはこれまでどおり。
+  const sub = await page("/terms/");
+  assert.match(sub, /aria-controls="mobile-nav"/);
+  assert.match(sub, /id="mobile-nav"[^>]*hidden/);
+  const siteCss = await readFile(new URL("../public/assets/site.css", import.meta.url), "utf8");
+  assert.match(siteCss, /prefers-reduced-motion:\s*reduce/);
+  assert.match(siteCss, /focus-visible/);
+  assert.match(siteCss, /\[hidden\]/);
 });
 
 test("配布物に公開用の静的出力以外のソースと設定を含めない", async () => {
@@ -329,12 +348,19 @@ test("厳しい配信制限で消えるインライン指定と外部フォン�
     const html = await page(route);
     assert.doesNotMatch(html, /\sstyle="/, `${route}: style attribute is blocked by style-src 'self'`);
     assert.doesNotMatch(html, /fonts\.googleapis|fonts\.gstatic/);
-    assert.doesNotMatch(html, /<script(?![^>]*(?:src="\/assets\/site\.js"|type="application\/(?:ld\+)?json"))[^>]*>/);
+    // スクリプトは自分のサイトの2本だけ：下層ページの site.js と、トップの3D（home3d.js）。
+    assert.doesNotMatch(html, /<script(?![^>]*(?:src="\/assets\/site\.js"|src="\/assets\/home3d\/home3d\.js"|type="application\/(?:ld\+)?json"))[^>]*>/);
     for (const [, name] of html.matchAll(/class="[^"]*\b(s-[0-9a-f]{10})\b/g))
       assert.ok(css.includes(`.${name}{`), `${route}: missing generated rule ${name}`);
   }
   const js = await readFile(new URL("../public/assets/site.js", import.meta.url), "utf8");
   assert.doesNotMatch(js, /setAttribute\(\s*["']style/);
+  // トップの3Dの元ソースも、情報を集めたり外へ送ったりしない。
+  for (const file of ["entry.js", "app.js"]) {
+    const src = await readFile(new URL(`../home3d/${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(src, /setAttribute\(\s*["']style/, file);
+    assert.doesNotMatch(src, /fetch\(|XMLHttpRequest|sendBeacon|localStorage|sessionStorage|document\.cookie|eval\(|https?:\/\//, file);
+  }
 });
 
 test("GoogleとInstagramへの投稿は内容を確かめて実行すると案内する", async () => {

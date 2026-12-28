@@ -1,5 +1,5 @@
 import {
-  getLineAccountsByIds, getMusuboIndividualQuote, getMusuboTenantBilling, getTenantBilling,
+  recordHeadquartersCharge, getLineAccountsByIds, getMusuboIndividualQuote, getMusuboTenantBilling, getTenantBilling,
   musuboQuoteFromRecord,
 } from '@line-crm/db';
 import {
@@ -151,6 +151,7 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
       throw new Error('Stripe recurring price was not confirmed');
     }
   }
+  await recordHeadquartersCharge(env.DB, tenantId, optionsUsage.length > 1 ? schedule.headquartersYen : 0);
   return true;
 }
 

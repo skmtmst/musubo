@@ -82,6 +82,10 @@ export type AccountEmailAttachment = {
   filename: string
   contentType: string
   size: number
+  /** 押した時にできること。view はその場で見る、save は保存、shop_mail はお店のメールで見る（転送で受け取る店）。 */
+  access: 'view' | 'save' | 'shop_mail'
+  /** 中身が musubo に残っているか。false は、押した時にお店のメールから取り寄せる。 */
+  kept: boolean
 }
 
 export type AccountEmailMessage = {
