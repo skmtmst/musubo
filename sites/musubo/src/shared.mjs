@@ -187,7 +187,7 @@ ${symbols}
 <header class="site-header">
   <div class="bar">
     <a href="/" class="logo" aria-label="musubo ホーム">${mark()}<span>musubo</span></a>
-    <nav class="site-nav" aria-label="メインメニュー"><a href="/#faq">よくある質問</a><a href="/#news">お知らせ</a><a href="/contact/">お問い合わせ</a></nav>
+    <nav class="site-nav" aria-label="メインメニュー"><a href="/#faq">よくある質問</a><a href="/#news">ニュース</a><a href="/contact/">お問い合わせ</a></nav>
     <div class="header-actions">
       <a href="${app}/login" class="login">ログイン</a>
       <a href="${app}/register" class="btn-dark">新規登録${arrowIcon()}</a>
@@ -197,7 +197,7 @@ ${symbols}
   <div class="mobile-menu" id="mobile-nav" hidden>
     <nav aria-label="モバイルメニュー">
       <a href="/#faq">よくある質問<span class="en">FAQ</span></a>
-      <a href="/#news">お知らせ<span class="en">NEWS</span></a>
+      <a href="/#news">ニュース<span class="en">NEWS</span></a>
       <a href="/contact/">お問い合わせ<span class="en">CONTACT</span></a>
     </nav>
     <div class="mm-actions">
@@ -213,7 +213,7 @@ ${symbols}
       <div class="brand mk-light">${mark()}<span>musubo</span></div>
       <div class="slogan">人と人を、結ぼう。</div>
     </div>
-    <nav class="links" aria-label="フッターメニュー"><a href="/#faq">よくある質問</a><a href="/#news">お知らせ</a><a href="/contact/">お問い合わせ</a><a href="${app}/login">ログイン</a></nav>
+    <nav class="links" aria-label="フッターメニュー"><a href="/#faq">よくある質問</a><a href="/#news">ニュース</a><a href="/contact/">お問い合わせ</a><a href="${app}/login">ログイン</a></nav>
     <nav class="links" aria-label="法務情報"><a href="/terms/">利用規約</a><a href="/privacy/">プライバシーポリシー</a><a href="/legal/">特定商取引法に基づく表記</a></nav>
     <div class="contact">お問い合わせは公式LINEから（24時間受付）。返信は平日10:00〜18:00（土日祝・年末年始を除く）。</div>
   </div>

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { escapeHtml as e } from "./shared.mjs";
 import { faqData, newsData } from "./content.mjs";
 
-// トップページ（3D）。動く絵は /assets/home3d/home3d.js が描く。文・よくある質問・お知らせは
+// トップページ（3D）。動く絵は /assets/home3d/home3d.js が描く。文・よくある質問・ニュースは
 // ここで組み立てるので、3Dが動かない端末やスクリプトを切った端末でも読める。
 const template = readFileSync(new URL("./home3d.html", import.meta.url), "utf8");
 
@@ -17,7 +17,7 @@ function faqItems() {
 }
 
 const newsDate = (n) => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(n.date)) throw new Error(`お知らせの日付は YYYY-MM-DD で書いてください：${n.date}`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(n.date)) throw new Error(`ニュースの日付は YYYY-MM-DD で書いてください：${n.date}`);
   return n.date.replaceAll("-", ".");
 };
 

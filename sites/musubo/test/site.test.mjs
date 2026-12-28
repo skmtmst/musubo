@@ -279,7 +279,7 @@ test("トップは3Dなしでも読め、よくある質問・お知らせ・動
   assert.ok(faqData.length >= 5);
   assert.equal([...html.matchAll(/<details class="faq-item">/g)].length, faqData.length);
   assert.match(html, /<section class="blk" id="faq"/);
-  // お知らせは content.mjs の newsData から出す。
+  // ニュースは content.mjs の newsData から出す。
   assert.ok(newsData.length >= 1);
   assert.equal([...html.matchAll(/<a class="news-row" href="#news-\d+"[^>]*><time datetime="\d{4}-\d{2}-\d{2}">/g)].length, newsData.length);
   // 行を押すと中身が開く。中身はHTMLに入っているので、スクリプトなしでも読める。

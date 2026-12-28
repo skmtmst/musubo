@@ -9,7 +9,7 @@ document.querySelectorAll(".copy").forEach((sec) => {
     [...line].forEach((ch) => { const s = document.createElement("span"); s.className = "ch"; s.textContent = ch; s.style.transitionDelay = `${0.1 + n * 0.035}s`; ln.appendChild(s); n++; });
   });
 });
-// お知らせ：行を押すと、中身が窓で開く
+// ニュース：行を押すと、中身が窓で開く
 (() => {
   const dlg = document.getElementById("news-dialog");
   if (!dlg || !dlg.showModal) return; // 古い端末では、行の下にそのまま開く
