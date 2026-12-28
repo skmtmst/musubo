@@ -1,3 +1,4 @@
+import { imageDimensions } from '../features/media/media-metadata/index.js';
 import { builtinFileScan } from './file-scan.js';
 import { validateChatUpload } from './chat-attachments.js';
 
@@ -11,6 +12,11 @@ export function validateAccountEmailAttachment(file: { filename?: string | null;
   const bytes = new Uint8Array(file.content);
   if (/\.(txt|csv)$/i.test(filename) && ['text/plain', 'text/csv', 'application/octet-stream'].includes(file.mimeType)) {
     if (bytes.includes(0) || bytes[0] === 0x4d && bytes[1] === 0x5a || bytes[0] === 0x7f && bytes[1] === 0x45 && bytes[2] === 0x4c && bytes[3] === 0x46) throw new Error('invalid_text');
+    return;
+  }
+  if (file.mimeType === 'image/gif' || file.mimeType === 'image/webp') {
+    const side = imageDimensions(bytes, file.mimeType);
+    if (builtinFileScan(bytes, { filename, mimeType: file.mimeType, sizeBytes: bytes.length, width: side?.width, height: side?.height }).verdict !== 'clean') throw new Error('invalid_image');
     return;
   }
   validateChatUpload(bytes, file.mimeType, filename);
