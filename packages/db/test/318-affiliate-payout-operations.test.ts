@@ -573,7 +573,15 @@ it('明細の履歴トリガーを含む更新件数でも新規と再試行を�
     actorId: 'staff-1', expiresAt: '2026-10-01T00:00:00.000Z',
     now: '2026-09-01T00:00:00.000Z',
   };
-  expect(await claimOrGetAffiliateStatement(triggerDb, input)).toMatchObject({ kind: 'created' });
+  expect(await claimOrGetAffiliateStatement(triggerDb, input)).toMatchObject({
+    kind: 'created', objectKey: input.objectKey, requestFingerprint: input.requestFingerprint,
+    generatedBy: input.actorId, fileChecksum: null, snapshotJson: JSON.stringify(snapshot),
+    statement: {
+      lineAccountId: input.lineAccountId, affiliateId: snapshot.affiliateId,
+      settlementId: snapshot.settlementId, totalAmount: snapshot.totalAmount,
+      status: 'generated', version: 1, expiresAt: input.expiresAt, createdAt: input.now,
+    },
+  });
   expect(await claimOrGetAffiliateStatement(triggerDb, input)).toMatchObject({ kind: 'existing', sameKey: true });
   expect(await claimOrGetAffiliateStatement(triggerDb, { ...input, idempotencyKey: 'another-key' }))
     .toMatchObject({ kind: 'existing', sameKey: false });
