@@ -212,10 +212,11 @@ const LEFTOVER_TENANTS_PER_RUN = 2;
  * 先に消し終えた統括の画像の台帳（鍵を持つ行）と店の行が、もう誰にも使われずに残る。それを子から順に消す。
  * 消す時の保護（統括の印が付く表）が要る表は、消し終えた統括では印を付けられないので入れない。
  */
+const STAFF_LOGIN_TABLES = new Set(['staff_members','auth_known_devices','auth_trusted_logins','staff_two_factor_setup_attempts','staff_passkey_challenges','staff_passkeys']);
 const LEFTOVER_TABLES = (() => {
   // 台帳（行を残す台帳・鍵の残置台帳と、統括の削除の後にもう一度できることのある台帳）と、台帳の持ち主をたどる途中の表（店・本部の台帳）。
   // 台帳が無くなった後に途中の行も片付ける。
-  const wanted = new Set([...purgeLedgerTables(), ...ownerTraceLinks().keys(), 'line_accounts']);
+  const wanted = new Set([...purgeLedgerTables(), ...ownerTraceLinks().keys(), 'line_accounts', ...STAFF_LOGIN_TABLES]);
   return purgeTablesChildFirst().filter((table) => wanted.has(table) && !GUARDED_PURGE_TABLES.has(table));
 })();
 
@@ -224,7 +225,7 @@ const LEFTOVER_TABLES = (() => {
  * 全部、それぞれの所属（scope）で見る。店や本部の台帳だけを見ると、統括の列だけで持ち主の分かる台帳が拾われずに残る。
  */
 const LEFTOVER_ROWS_REMAIN = anyOf(LEFTOVER_TABLES.map((table) =>
-  `EXISTS (SELECT 1 FROM ${table} WHERE ${tenantScopeConditionFor(table, 't.id')})`));
+  `EXISTS (SELECT 1 FROM ${table} WHERE ${tenantScopeConditionFor(table, 't.id')}${STAFF_LOGIN_TABLES.has(table) ? personalStaffProtection(table) + purgeKeepReferencedCondition(table) : ''})`));
 
 /** 統括を消す回の決まり。due は保存期限の過ぎた統括を全部の表で、leftover は消し終えた統括の残りを片付ける。 */
 interface PurgePass {
@@ -528,6 +529,7 @@ async function purgeOneTenant(
       out.finished = false;
       break;
     }
+    if(pass.kind==='leftover' && !personalEnabled && STAFF_LOGIN_TABLES.has(table))continue;
     // 統括をまたいで使い回す行（回答フォームとその子）は、tenantScopeCondition が選ばない。
     // まだ指されている行は残す。指されたまま消すと外部キーに拒まれて止まるか、残す記録が消える。
     // 最後に、文を流すその時点でも統括が削除の対象のままかを確かめる。途中で契約に戻ったら何も消さない。
@@ -700,6 +702,7 @@ async function purgeOneTenant(
   }
   if (out.finished && personalEnabled && await hasPendingPersonalSharedRows(env.DB,tenant.id)) out.finished=false;
   if (out.finished && personalEnabled) await clearPersonal('after');
+  if (out.finished && personalEnabled && await hasPendingPersonalSharedRows(env.DB,tenant.id)) out.finished=false;
   if (out.finished && personalEnabled) await clearPersonal('tenant');
   if (out.finished) {
     // 残す行の中身を空にし、行を残さない台帳（個人情報を持つ添付など）に行が残っていないことを確かめる。

@@ -20,7 +20,7 @@ export async function inspectTenantPersonalData(db:D1Database,tenantId:string,no
     const canDelete=RETENTION_TABLES[table]?.category==='purge';
     const remove=canDelete?`1${purgeKeepReferencedCondition(table)}${ownerTraceKeepCondition(table)}`:'0';
     const row=await db.prepare(`SELECT SUM(CASE WHEN ${remove} THEN 1 ELSE 0 END) AS delete_now,
-      SUM(CASE WHEN ${personalDirtyCondition(table)} THEN 1 ELSE 0 END) AS clear_candidates FROM ${table} WHERE ${scope}`)
+      SUM(CASE WHEN ${personalDirtyCondition(table, true)} THEN 1 ELSE 0 END) AS clear_candidates FROM ${table} WHERE ${scope}`)
       .bind(tenantId).first<{delete_now:number|null;clear_candidates:number|null}>();
     rows.push({table,scope:'proven',deleteNow:row?.delete_now??0,clearCandidates:row?.clear_candidates??0});
   }
