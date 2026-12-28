@@ -236,7 +236,10 @@ describe('外部キー1本ずつの親子を、退会した統括から最後ま
       }
       if (category !== 'purge' || !exists(row)) continue;
       const values = raw.prepare(`SELECT * FROM "${row.table}" WHERE rowid = ?`).get(row.rowid) as Record<string, unknown>;
-      const referenced = keepEdges(row.table).some((edge) => {
+      // 招待の設定待ちも代理店の本人ログインを保持する。staff_idは外部キーではない。
+      const agencyLogin = row.table === 'staff_members' && values.is_active === 1
+        && Boolean(raw.prepare("SELECT 1 FROM agencies WHERE staff_id=? AND status='active'").get(values.id as string));
+      const referenced = agencyLogin || keepEdges(row.table).some((edge) => {
         const match = edge.columns.map((column) => `"${column}" = ?`).join(' AND ');
         const self = edge.child === row.table ? ' AND rowid <> ?' : '';
         const args = [...edge.parentColumns.map((column) => values[column]), ...(self ? [row.rowid] : [])];

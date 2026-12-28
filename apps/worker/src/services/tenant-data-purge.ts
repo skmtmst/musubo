@@ -1,9 +1,10 @@
-import { clearTenantPersonalRows, hasPendingPersonalSharedRows, personalSharedLinkCondition, type PersonalPurgePrepare } from './tenant-personal-data-purge.js';
+import { clearRemainingStaffPersonalRows, clearTenantPersonalRows, hasPendingPersonalSharedRows, personalSharedLinkCondition, type PersonalPurgePrepare } from './tenant-personal-data-purge.js';
 import { logger } from '@line-crm/shared/server';
 import {
   backfillBillingInvoiceArchives,
   expireBillingInvoiceArchives,
   personalStaffProtection,
+  personalDirtyCondition,
   protectedPersonalStaffCondition,
   reopenApprovedTenantPersonalPurge,
   listTenantsDueForPurge,
@@ -206,6 +207,9 @@ const stillPurged = (enabled: boolean) => ` AND EXISTS (SELECT 1 FROM (SELECT pu
 
 /** 1回のcronで残りを片付ける、消し終えた統括の数。 */
 const LEFTOVER_TENANTS_PER_RUN = 2;
+// ログインは画像などの残置行と独立した枠で先に処理する。
+const LOGIN_TENANTS_PER_RUN = 2;
+const LOGIN_ROWS_PER_RUN = 500;
 
 /**
  * 消し終えた統括の残りを片付ける表。複数の統括にまたがって残した行が、後から一覧の最後の統括の削除で消えると、
@@ -224,8 +228,13 @@ const LEFTOVER_TABLES = (() => {
  * 統括 t に、片付ける表（LEFTOVER_TABLES）の行が残っているか。台帳の種類（店・本部のメディア・統括の列を持つ問い合わせなど）を
  * 全部、それぞれの所属（scope）で見る。店や本部の台帳だけを見ると、統括の列だけで持ち主の分かる台帳が拾われずに残る。
  */
-const leftoverRowsRemain = (personalEnabled: boolean) => anyOf(LEFTOVER_TABLES.filter(table => personalEnabled || !STAFF_LOGIN_TABLES.has(table)).map((table) =>
-  `EXISTS (SELECT 1 FROM ${table} WHERE ${tenantScopeConditionFor(table, 't.id')}${STAFF_LOGIN_TABLES.has(table) ? personalStaffProtection(table) + purgeKeepReferencedCondition(table) : ''})`));
+const LOGIN_LEFTOVER_TABLES = LEFTOVER_TABLES.filter(table=>STAFF_LOGIN_TABLES.has(table));
+const IMAGE_LEFTOVER_TABLES = LEFTOVER_TABLES.filter(table=>!STAFF_LOGIN_TABLES.has(table));
+const LEFTOVER_ROWS_REMAIN = anyOf(IMAGE_LEFTOVER_TABLES.map(table=>
+  `EXISTS (SELECT 1 FROM ${table} WHERE ${tenantScopeConditionFor(table,'t.id')})`));
+const LOGIN_ROWS_REMAIN = anyOf([...LOGIN_LEFTOVER_TABLES.map(table=>
+  `EXISTS (SELECT 1 FROM ${table} WHERE ${tenantScopeConditionFor(table,'t.id')}${personalStaffProtection(table)}${purgeKeepReferencedCondition(table)})`),
+  `EXISTS (SELECT 1 FROM (SELECT tenant_id FROM staff_members WHERE NOT ${protectedPersonalStaffCondition('staff_members.id',false)} AND ${personalDirtyCondition('staff_members',true)}) dirty_staff WHERE dirty_staff.tenant_id=t.id)`]);
 
 /** 統括を消す回の決まり。due は保存期限の過ぎた統括を全部の表で、leftover は消し終えた統括の残りを片付ける。 */
 interface PurgePass {
@@ -240,8 +249,8 @@ function duePass(tenantId: string, now: string, enabled: boolean): PurgePass {
   return { kind: 'due', tables: purgeTablesChildFirst(), still: stillDue(enabled), stillParams: [tenantId, ...tenantDueForPurgeParams(now)] };
 }
 
-function leftoverPass(tenantId: string, enabled: boolean): PurgePass {
-  return { kind: 'leftover', tables: LEFTOVER_TABLES, still: stillPurged(enabled), stillParams: [tenantId] };
+function leftoverPass(tenantId: string, enabled: boolean, loginOnly=false): PurgePass {
+  return { kind: 'leftover', tables: loginOnly ? LOGIN_LEFTOVER_TABLES : IMAGE_LEFTOVER_TABLES, still: stillPurged(enabled), stillParams: [tenantId] };
 }
 
 /** 条件を OR で二分木に組む。D1 の式の深さの上限に当てない。 */
@@ -415,27 +424,36 @@ export async function processTenantDataPurge(
     if (purged.failure) result.failedTenants += 1;
   }
 
-  // 消し終えた統括の残りは、今回の削除で手放された物があれば片付ける。行数の上限の残りの中で行う。
-  if (budget > 0) {
-    let leftovers: TenantRetention[] = [];
+  // 完了したログインは候補から外れる。画像の共有が続く会社に枠を取らせない。
+  const processedLogins:string[]=[];
+  for(const loginOnly of musuboPurgeEnabled ? [true,false] : [false]) {
+    let remaining=loginOnly ? LOGIN_ROWS_PER_RUN : budget;
+    if(remaining<=0)continue;
+    let leftovers:TenantRetention[]=[];
     try {
-      const found = await env.DB.prepare(`SELECT ${'id, name, plan_status, trial_ends_at, retention_anchor_at, purge_requested_at, data_purged_at'}
-        FROM tenants t WHERE ${tenantPurgeFinishedCondition('t')} AND ${tenantPurgePermissionCondition('t', musuboPurgeEnabled)} AND ${leftoverRowsRemain(!result.personalDataDisabled)}
-        ORDER BY random() LIMIT ?`).bind(LEFTOVER_TENANTS_PER_RUN).all<TenantRetention>();
-      leftovers = found.results ?? [];
+      const excluded=loginOnly ? [] : processedLogins;
+      const exclude=excluded.length ? ` AND t.id NOT IN (${excluded.map(()=>'?').join(',')})` : '';
+      const found=await env.DB.prepare(`SELECT id, name, plan_status, trial_ends_at, retention_anchor_at, purge_requested_at, data_purged_at
+        FROM tenants t WHERE ${tenantPurgeFinishedCondition('t')} AND ${tenantPurgePermissionCondition('t',musuboPurgeEnabled)}
+        AND ${loginOnly ? LOGIN_ROWS_REMAIN : LEFTOVER_ROWS_REMAIN}${exclude}
+        ORDER BY random() LIMIT ?`).bind(...excluded,loginOnly ? LOGIN_TENANTS_PER_RUN : LEFTOVER_TENANTS_PER_RUN).all<TenantRetention>();
+      leftovers=found.results??[];
     } catch {
-      logger.error('tenant_data_purge.leftover_list_failed');
+      logger.error(loginOnly ? 'tenant_data_purge.login_leftover_list_failed' : 'tenant_data_purge.leftover_list_failed');
     }
-    for (const tenant of leftovers) {
-      if (budget <= 0) break;
-      const progress: OneTenantResult = { deletedRows: 0, deletedObjects: 0, failedObjects: 0, finished: true };
-      try { await purgeOneTenant(env, tenant, now, budget, progress, leftoverPass(tenant.id, musuboPurgeEnabled)); }
-      catch { logger.error('tenant_data_purge.leftover_failed'); }
-      budget -= progress.deletedRows;
-      result.leftoverRows += progress.deletedRows;
-      result.leftoverObjects += progress.deletedObjects;
-      result.failedObjects += progress.failedObjects;
+    for(const tenant of leftovers){
+      if(remaining<=0)break;
+      const progress:OneTenantResult={deletedRows:0,deletedObjects:0,failedObjects:0,finished:true};
+      if(loginOnly)processedLogins.push(tenant.id);
+      try {await purgeOneTenant(env,tenant,now,remaining,progress,leftoverPass(tenant.id,musuboPurgeEnabled,loginOnly));}
+      catch {logger.error(loginOnly ? 'tenant_data_purge.login_leftover_failed' : 'tenant_data_purge.leftover_failed');}
+      remaining-=progress.deletedRows+(progress.clearedRows??0);
+      result.leftoverRows+=progress.deletedRows;
+      result.clearedRows+=progress.clearedRows??0;
+      result.leftoverObjects+=progress.deletedObjects;
+      result.failedObjects+=progress.failedObjects;
     }
+    if(!loginOnly)budget=remaining;
   }
 
   return result;
@@ -505,6 +523,11 @@ async function purgeOneTenant(
     if(!cleared.finished){out.finished=false;out.failure={table:cleared.table??'personal_data',failureCode:'personal_data_left',r2DeletedBeforeFailure:0};}
   };
   const personalEnabled = env.TENANT_PERSONAL_DATA_PURGE_ENABLED === 'true';
+  if(pass.kind==='leftover' && personalEnabled && pass.tables.includes('staff_members')){
+    const cleared=await clearRemainingStaffPersonalRows(env.DB,tenant.id,pass.still,dueParams,remaining);
+    out.clearedRows=(out.clearedRows??0)+cleared;
+    remaining-=cleared;
+  }
   let archiveReady = true;
   if (pass.kind === 'due' && !out.failure) {
     try {
@@ -534,7 +557,7 @@ async function purgeOneTenant(
     // まだ指されている行は残す。指されたまま消すと外部キーに拒まれて止まるか、残す記録が消える。
     // 最後に、文を流すその時点でも統括が削除の対象のままかを確かめる。途中で契約に戻ったら何も消さない。
     // 残す台帳の持ち主をたどる行（店・本部のメディアの台帳・親の行）も残す。たどれなくなると片付けで拾えない。
-    const condition = tenantScopeCondition(table) + (personalEnabled ? personalStaffProtection(table) + personalSharedLinkCondition(table) : '') + purgeKeepReferencedCondition(table) + ownerTraceKeepCondition(table) + pass.still;
+    const condition = tenantScopeCondition(table) + (personalEnabled ? personalStaffProtection(table) + personalSharedLinkCondition(table) : personalStaffProtection(table)) + purgeKeepReferencedCondition(table) + ownerTraceKeepCondition(table) + pass.still;
     const tenantParams = [tenant.id, ...dueParams];
     const keyColumns = R2_KEY_COLUMNS_BY_TABLE[table] ?? [];
     // 訂正・取り消しのように同じ表の行を指す表は、指す側から順に消すので、1文で上限に届かなくても続ける。

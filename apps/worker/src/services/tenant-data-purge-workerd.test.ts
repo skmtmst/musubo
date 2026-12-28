@@ -16,7 +16,7 @@ let mf: Miniflare;
 let db: D1Database;
 
 beforeAll(async () => {
-  mf = new Miniflare({ modules: true, script: 'export default {fetch(){return new Response("ok")}}', d1Databases: ['DB'], d1Persist: false });
+  mf = new Miniflare({ modules: true, script: 'export default {fetch(){return new Response("ok")}}', d1Databases: ['DB','AGENCY_DB'], d1Persist: false });
   db = await mf.getD1Database('DB') as unknown as D1Database;
   const sql = readFileSync(new URL('../../../../packages/db/bootstrap.sql', import.meta.url), 'utf8');
   const statements = sql.split('\n').filter((line) => !line.trimStart().startsWith('--')).reduce<string[]>((result, line) => {
@@ -24,8 +24,10 @@ beforeAll(async () => {
     if (line.trimEnd().endsWith(';')) result.push('');
     return result;
   }, ['']).map((statement) => statement.trim()).filter(Boolean);
-  for (let index = 0; index < statements.length; index += 50) {
-    await db.batch(statements.slice(index, index + 50).map((statement) => db.prepare(statement)));
+  for(const database of [db,await mf.getD1Database('AGENCY_DB') as unknown as D1Database]) {
+    for (let index = 0; index < statements.length; index += 50) {
+      await database.batch(statements.slice(index, index + 50).map((statement) => database.prepare(statement)));
+    }
   }
 }, 180_000);
 
@@ -244,3 +246,29 @@ it('workerdの実DDLで個人項目を消し、全文字列点検で期限前の
   }
   expect(matches.sort()).toEqual(['billing_invoice_archives.address','billing_invoice_archives.company_name']);
 }, 180_000);
+
+it('実D1でも一人の会社を消し、未払いを残して支払い後の次の回でログインを消す',async()=>{
+  // 先行試験の残置候補が定期処理の枠を使わないよう、専用DBで検証する。
+  const db=await mf.getD1Database('AGENCY_DB') as unknown as D1Database;
+  const {syncAgencyRewards,recordAgencyPayout}=await import('@line-crm/db');
+  await db.batch([
+    db.prepare("INSERT INTO tenants(id,name,plan_status,retention_anchor_at) VALUES('agency-company','test','canceled','2025-01-01')"),
+    db.prepare("INSERT INTO tenants(id,name,plan_status,data_purged_at) VALUES('agency-ref','test','canceled','2026-05-01')"),
+    db.prepare("INSERT INTO line_accounts(id,tenant_id,name,channel_id,channel_access_token,channel_secret) VALUES('agency-store','agency-company','test','agency-channel','test','test')"),
+    db.prepare("INSERT INTO staff_members(id,tenant_id,name,email,role,api_key,line_user_id) VALUES('agency-person','agency-company','test','test@example.invalid','owner','agency-key','agency-line')"),
+    db.prepare("INSERT INTO agencies(id,name,contact_name,email,status,link_code,staff_id,invite_accepted_at,created_by,created_at,updated_at) VALUES('agency-d1','test','test','test@example.invalid','stopped','0123456789','agency-person','2025-01-01','ops','2025-01-01','2025-01-01')"),
+    db.prepare("INSERT INTO tenant_agency_assignments(id,tenant_id,agency_id,effective_month,reason,created_by,created_at) VALUES('agency-link','agency-ref','agency-d1','2025-01','test','ops','2025-01-01')"),
+    db.prepare("INSERT INTO agency_reward_terms(id,agency_id,rate_permille,base,effective_month,reason,created_by,created_by_name,created_at) VALUES('agency-term','agency-d1',100,'basic','2025-01','test','ops','test','2025-01-01')"),
+    db.prepare("INSERT INTO billing_invoices(id,tenant_id,status,amount_due,amount_paid,currency,paid_at,synced_at,created_at) VALUES('agency-invoice','agency-ref','paid',1100,1100,'jpy','2026-04-01T00:00:00Z','2026-04-01T00:00:00Z','2026-04-01T00:00:00Z')"),
+  ]);
+  expect(await syncAgencyRewards(db,new Date(NOW))).toMatchObject({added:1});
+  const env={DB:db,TENANT_PERSONAL_DATA_PURGE_ENABLED:'true'};
+  await processTenantDataPurge(env,{now:NOW});
+  expect(await db.prepare("SELECT line_user_id FROM staff_members WHERE id='agency-person'").first()).toEqual({line_user_id:'agency-line'});
+  expect((await db.prepare("SELECT data_purged_at FROM tenants WHERE id='agency-company'").first<{data_purged_at:string}>())?.data_purged_at).toBeTruthy();
+  expect(await db.prepare("SELECT count(*) AS n FROM line_accounts WHERE id='agency-store' AND channel_access_token IS NOT NULL").first()).toEqual({n:0});
+  const reward=await db.prepare("SELECT month,reward_yen FROM agency_reward_entries WHERE invoice_id='agency-invoice'").first<{month:string;reward_yen:number}>();
+  expect(await recordAgencyPayout(db,{agencyId:'agency-d1',month:reward!.month,amountYen:reward!.reward_yen,paidOn:'2026-06-01',staffId:'ops'})).toBe(true);
+  await processTenantDataPurge(env,{now:NOW});
+  expect(await db.prepare("SELECT id FROM staff_members WHERE id='agency-person'").first()).toBeNull();
+});
