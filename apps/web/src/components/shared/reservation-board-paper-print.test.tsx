@@ -525,7 +525,7 @@ describe('予約の盤（時間）の紙の省略帯と印の説明', () => {
   })
 
   it.each(['seats', 'people'] as const)(
-    '%s盤でwindow.print直後の最初のbeforeprintは読み直した紙を保ち、afterprint不発のまま次のbeforeprintが来ても古い紙を残さない',
+    '%s盤でwindow.print直後の最初のbeforeprintは再取得した紙を保ち、afterprint不発のまま次のbeforeprintが来ても古い紙を残さない',
     async (kind) => {
       const RELOAD_GUIDE =
         'この紙には予約を出していません。画面の［印刷］を押すと、全部の予約と最新のアレルギーを読み直して印刷します。'
@@ -574,7 +574,7 @@ describe('予約の盤（時間）の紙の省略帯と印の説明', () => {
       await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1))
       expect(document.querySelector('[data-reservation-print]')?.textContent).toContain('印刷時点の古い予約A')
 
-      // ボタン印刷に対する最初の beforeprint では読み直した紙をそのまま保つ
+      // ボタン印刷に対する最初の beforeprint では再取得した紙をそのまま保つ
       window.dispatchEvent(new Event('beforeprint'))
       expect(document.querySelector('[data-reservation-print]')?.textContent).toContain('印刷時点の古い予約A')
       expect(document.querySelector('[data-reservation-print]')?.textContent).not.toContain(RELOAD_GUIDE)
