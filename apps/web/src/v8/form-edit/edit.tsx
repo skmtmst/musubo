@@ -673,9 +673,9 @@ function FormEditInner({
       return false
     })
     if (dup) return { message: '回答キーが重なっています。複製した入力欄を確認してください' }
+    if (parseFormReferences(layout.references ?? []) === null) return { message: '「画像と店舗情報のひも付け」に読み取れない項目があります。「中身」タブで外して選び直してください', tab: 'content' }
     const layoutError = validateFormLayoutForSave(layout)
     if (layoutError) return { message: layoutError }
-    if (parseFormReferences(layout.references ?? []) === null) return { message: '公開用の参照の形が正しくありません。中身のタブで対応付けを直してください', tab: 'content' }
     const routingProblem = routingError(routingOf(layout), allBlocks)
     if (routingProblem) return { message: routingProblem.message }
     const ogImageError = ogImageUrlError(ogImageUrl)
