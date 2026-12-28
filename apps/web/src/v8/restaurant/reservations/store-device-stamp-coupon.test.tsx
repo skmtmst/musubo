@@ -570,3 +570,15 @@ describe('店舗共用端末の来店スタンプ押印・クーポン消込画�
     expect(mocks.toasts).toContain('1 個 押しました。')
   })
 })
+
+it('共用端末でも未発行の友だちの前のカードはなしにする', async () => {
+ setupStoreDeviceIdentity()
+ setStoreDeviceOperator({id:'operator-takahashi',name:'高橋',storeId:'store-shibuya'})
+ mocks.pathname='/visit-stamps'
+ mocks.wallet.mockResolvedValue({success:true,data:{wallet:{cardId:'card-shibuya',friendId:'friend-yamada',balance:0,earnedTotal:0,expiresAt:null,rewardRule:'milestone',progress:0,slotCount:10,rewardGroups:[]}}})
+ mocks.issues.mockRejectedValue(new Error('カードが見つかりません'))
+ renderInStoreShell(<VisitStampsV8 />)
+ fireEvent.click(await screen.findByRole('button',{name:/山田 見本/}))
+ expect(await screen.findByText('前のカード：なし')).toBeTruthy()
+ expect(mocks.issues).not.toHaveBeenCalled()
+})

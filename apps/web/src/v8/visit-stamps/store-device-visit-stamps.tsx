@@ -255,7 +255,7 @@ export default function StoreDeviceVisitStamps() {
           setBalanceTier(null)
           if (loadedWallet) {
             try {
-              const all = await loadAllPreviousCards(
+              const all = !loadedWallet.issuedCardId ? [] : await loadAllPreviousCards(
                 async (cursor) => (await visitStampMilestoneApi.issues(card.id, accountId, friendId, cursor)).data,
                 loadedWallet.issuedCardId,
               )

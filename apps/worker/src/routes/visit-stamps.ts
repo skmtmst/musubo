@@ -312,10 +312,16 @@ visitStamps.get('/api/visit-stamps/entries',async c=>{
  if(friend)stampId(friend);
  // 共有カードでも実際に押した店舗だけの記録。友だちの検索は共通会員の代表IDも含む。
  const where=`e.line_account_id=? AND (? IS NULL OR julianday(e.created_at)>=julianday(?)) AND (? IS NULL OR julianday(e.created_at)<julianday(?))
- AND (? IS NULL OR e.friend_id=? OR EXISTS(SELECT 1 FROM friends x JOIN friends y ON x.user_id=y.user_id WHERE x.id=e.friend_id AND y.id=? AND y.line_account_id=?)) AND (? IS NULL OR e.kind=?)`;
+ AND (? IS NULL OR e.friend_id=? OR EXISTS(SELECT 1 FROM friends x JOIN friends y ON x.user_id=y.user_id WHERE x.id=e.friend_id AND y.id=? AND y.line_account_id=?)) AND (? IS NULL OR e.kind=?) AND NOT(e.delta=0 AND (e.idempotency_key='@receipt-bonus' OR e.idempotency_key LIKE '@receipt-bonus:%')) ${from||to||kind||friend?'':"AND NOT(e.kind='reverse' AND EXISTS(SELECT 1 FROM visit_stamp_entries o WHERE o.id=e.original_id AND o.line_account_id=e.line_account_id))"}`;
  const args=[a,from??null,from??null,to??null,to??null,friend??null,friend??null,friend??null,a,kind??null,kind??null];
  const total=await db.prepare(`SELECT COUNT(*) AS n FROM visit_stamp_entries e WHERE ${where}`).bind(...args).first<{n:number}>();
  const rows=(await db.prepare(`SELECT e.id,e.card_id AS cardId,e.friend_id AS friendId,e.line_account_id AS accountId,e.kind,e.delta,e.actor_id AS actorId,e.reason,e.created_at AS createdAt,e.original_id AS originalId FROM visit_stamp_entries e WHERE ${where} ORDER BY e.created_at DESC,e.id DESC LIMIT ? OFFSET ?`).bind(...args,pageSize,(page-1)*pageSize).all<VisitStampEntry>()).results;
+ // 取消は元の記録と同じページに添える。件数とページ境界は表示する元の行で数える。
+ if(!from&&!to&&!kind&&!friend&&rows.length){
+  const ids=sqlIdSet(rows.filter(row=>row.kind!=='reverse').map(row=>row.id));
+  const inverses=(await db.prepare(`SELECT e.id,e.card_id AS cardId,e.friend_id AS friendId,e.line_account_id AS accountId,e.kind,e.delta,e.actor_id AS actorId,e.reason,e.created_at AS createdAt,e.original_id AS originalId FROM visit_stamp_entries e WHERE e.line_account_id=? AND e.kind='reverse' AND e.original_id IN (${ids.sql})`).bind(a,...ids.binds).all<VisitStampEntry>()).results;
+  rows.push(...inverses);
+ }
  // 旧特典の返却分の印は、案Aを扱える画面にだけ返す。
  const items=c.req.header('X-Visit-Stamp-Contract')===STAMP_MILESTONE_CONTRACT?await withLegacyRefunds(db,a,rows):rows;
  return c.json({success:true,data:buildOffsetListResponse({ items,total:total!.n,page,pageSize, paging: { limit: pageSize, offset: (page - 1) * pageSize }, sort: [{ field: 'created_at', direction: 'desc' }, { field: 'id', direction: 'desc' }] })});
