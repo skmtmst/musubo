@@ -1,5 +1,5 @@
 /** ログインでつないだ AI の見本。引数の無いつなぐ依頼は、本物と同じく受け付けない。 */
-const CONNECTIONS = [{ id: 'aic-1', name: 'Claude', accounts: [{ id: 'acc-1', name: '見本 アカウント' }], expiresAt: '2027-01-15T00:00:00.000Z', lastUsedAt: '2026-10-15T13:45:00.000Z', status: 'active', version: 1 }]
+const CONNECTIONS = [{ id: 'aic-1', name: 'Claude', accounts: [{ id: 'acc-1', name: '見本 アカウント' }], expiresAt: '2027-01-15T00:00:00.000Z', lastUsedAt: '2026-10-15T13:45:00.000Z', status: 'active', version: 1, ready: true }]
 const LOGS = [{ id: 'aio-1', at: '2026-10-15T13:41:00.000Z', connectionId: 'aic-1', connectionName: 'Claude', kind: 'prepare', result: 'ok', summary: '座席を6つ', savedAt: '2026-10-15T13:45:00.000Z' }]
 
 export function aiConnectMock(method, pathname, query) {

@@ -40,7 +40,7 @@ beforeEach(() => {
   h.mail.mockImplementation(() => ok({ status: 'pending' }))
   h.sheets.mockImplementation(() => ok({ oauthConfigured: true, connection: { status: 'expired' } }))
   h.stripe.mockImplementation(() => ok({ ready: true, connected: false, testMode: true, accountIdTail: null, connectedAt: null, dashboardUrl: null }))
-  h.get.mockImplementation(() => ok([{ name: 'Claude', status: 'active' }, { name: 'ChatGPT', status: 'stopped' }]))
+  h.get.mockImplementation(() => ok([{ name: 'Claude', status: 'active', ready: true }, { name: 'ChatGPT', status: 'stopped', ready: true }]))
   h.connector.mockImplementation(() => ok({ connector: null }))
   h.booking.mockImplementation(() => ok({ channels: [{ key: 'epark', status: 'preparing' }], staff: [{ status: 'connected' }] }))
 })

@@ -28,10 +28,14 @@ export const EXPIRY_OPTIONS = [
   { value: '365', label: '期限：365 日' },
 ]
 
-export function connectionState(connection: Pick<McpConnection, 'status' | 'previousKeyExpiresAt'>): { label: string; tone: StatusBadgeTone } {
+/** パソコンに入れた AI のアプリの呼び名。サーバーの clients.ts と同じ。 */
+export const DESKTOP_APP = 'パソコンの AI アプリ'
+
+export function connectionState(connection: Pick<McpConnection, 'status' | 'previousKeyExpiresAt'> & { ready?: boolean }): { label: string; tone: StatusBadgeTone } {
   if (connection.status === 'stopped') return { label: '止めた', tone: 'neutral' }
   if (connection.status === 'expired') return { label: '期限切れ', tone: 'danger' }
   if (connection.status !== 'active') return { label: '状態を確認できません', tone: 'neutral' }
+  if (connection.ready === false) return { label: 'つなぎ終わっていません', tone: 'warning' }
   if (connection.previousKeyExpiresAt) return { label: '鍵の作り直し中', tone: 'warning' }
   return { label: '使える', tone: 'success' }
 }
@@ -80,11 +84,16 @@ export function mcpPermissions(role: string | null, impersonating: boolean): Mcp
 export type AiApp = 'claude' | 'chatgpt' | 'other'
 export const AI_APPS: ReadonlyArray<{ value: AiApp; title: string; note: string }> = [
   { value: 'claude', title: 'Claude', note: 'アプリでも、パソコンでも' },
-  { value: 'chatgpt', title: 'ChatGPT', note: '契約しているプランによっては使えません' },
+  { value: 'chatgpt', title: 'ChatGPT', note: 'パソコンのアプリから' },
   { value: 'other', title: 'そのほかの AI', note: 'URL と鍵でつなぎます' },
 ]
 export const CONNECT_STEPS: Record<Exclude<AiApp, 'other'>, readonly [string, string, string]> = {
-  claude: ['Claude の［設定］→［コネクタ］を開き、［カスタムコネクタを追加］を押す（英語なら Add custom connector）', 'この URL を貼る', 'musubo のログイン画面が開いたら、アカウントを選んで［つなぐ］を押す'],
-  chatgpt: ['ChatGPT の［設定］→［アプリとコネクタ］を開き、新しく作る', 'この URL を貼る', 'musubo のログイン画面が開いたら、アカウントを選んで［つなぐ］を押す'],
+  claude: ['Claude の左のメニューの［プラグイン］を開き、右上の［追加］→［カスタムコネクタを追加］を押す', 'この URL を貼り、案内のとおりに進む', '［接続］を押す。musubo の画面が開いたら、アカウントを選んで［つなぐ］を押す'],
+  chatgpt: ['ChatGPT のパソコンのアプリで［設定］→［プラグイン］を開き、右上の［追加］→［MCP サーバーを追加］を押す', '名前に「musubo」と入れ、種類で Streamable HTTP を選び、この URL を貼って保存する', 'ログインのボタンを押す。musubo の画面が開いたら、アカウントを選んで［つなぐ］を押す'],
+}
+/** 画面の名前を決めるのは AI の会社。見つからない時の探し方を1つ添える。 */
+export const FIND_HINT: Record<Exclude<AiApp, 'other'>, string> = {
+  claude: '［プラグイン］が無い時は、［カスタマイズ］か［設定］の中の［コネクタ］を開きます。',
+  chatgpt: '保存した後にログインのボタンが出ない時は、ChatGPT を1度閉じて、開き直します。',
 }
 export const KEY_STEPS = ['下の［鍵を作る］を押す。URL と鍵が 1 回だけ出る', '使っている AI の設定に、URL と鍵を貼る', '数を読む・配信の下書きを作ることができる。画面に入力することはできない'] as const
