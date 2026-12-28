@@ -26,7 +26,7 @@ describe('複数吹き出しのテスト送信', () => {
       const app=new Hono<{Bindings:{DB:D1Database;WORKER_URL:string}}>();
       app.use('*',async(c,next)=>{c.env={DB:db,WORKER_URL:'https://worker.test'};c.set('staff' as never,{id:'owner',name:'Owner',role:'owner',readOnly:false} as never);await next()});
       app.route('/',broadcasts);
-      const send=()=>app.request('/api/broadcasts/broadcast-1/test-send',{method:'POST'});
+      const send=()=>app.request('/api/broadcasts/broadcast-1/test-send',{ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipientIds: ['friend-1'] }) });
       const rejected=await send();expect(rejected.status).toBe(422);expect(await rejected.json()).toMatchObject({code:'COMMON_VAR_UNRESOLVED',error:expect.stringContaining('テスト送信していません。'),data:{variables:[{key:'hours',displayName:'hours',reason:'missing'}]}});expect(line.pushMessage).not.toHaveBeenCalled();
       expect(raw.prepare('SELECT var_key,reason FROM common_var_resolution_failures').all()).toEqual([{var_key:'hours',reason:'missing'}]);
       raw.prepare("INSERT INTO common_vars(id,line_account_id,name,var_key,type,value) VALUES ('hours','account-1','営業時間','hours','text','10時')").run();
@@ -66,7 +66,7 @@ describe('複数吹き出しのテスト送信', () => {
       await next();
     });
     app.route('/', broadcasts);
-    const response = await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST' });
+    const response = await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipientIds: ['friend-1'] }) });
     expect(response.status).toBe(200);
     expect(line.pushMessage).toHaveBeenCalledTimes(1);
     expect(line.pushMessage.mock.calls[0][1]).toEqual([
@@ -107,7 +107,7 @@ describe('複数吹き出しのテスト送信', () => {
     });
     app.route('/', broadcasts);
 
-    const response = await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST' });
+    const response = await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipientIds: ['friend-1'] }) });
     expect(response.status).toBe(200);
     expect(line.pushMessage).toHaveBeenCalledTimes(1);
     expect(raw.prepare(`SELECT status FROM broadcasts WHERE id = 'broadcast-1'`).get()).toMatchObject({
@@ -137,6 +137,7 @@ describe('複数吹き出しのテスト送信', () => {
     line.pushMessage.mockClear();
     expect((await send('c', ['customer'])).status).toBe(400);
     expect((await send('d', [])).status).toBe(400);
+    expect((await app.request('/api/broadcasts/d/test-send', { method: 'POST' })).status).toBe(400);
     expect(line.pushMessage).not.toHaveBeenCalled();
   });
 
@@ -159,8 +160,8 @@ describe('複数吹き出しのテスト送信', () => {
     });
     app.route('/', broadcasts);
 
-    expect((await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST' })).status).toBe(200);
-    const second = await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST' });
+    expect((await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipientIds: ['friend-1'] }) })).status).toBe(200);
+    const second = await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipientIds: ['friend-1'] }) });
     expect(second.status).toBe(429);
     expect(second.headers.get('Retry-After')).toBe('10');
     expect(line.pushMessage).toHaveBeenCalledTimes(1);
@@ -186,7 +187,7 @@ describe('複数吹き出しのテスト送信', () => {
     });
     app.route('/', broadcasts);
 
-    const response = await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST' });
+    const response = await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipientIds: Array.from({ length: 6 }, (_, index) => `friend-${index + 1}`) }) });
     expect(response.status).toBe(400);
     expect(line.pushMessage).not.toHaveBeenCalled();
   });

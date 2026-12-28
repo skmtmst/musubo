@@ -20,7 +20,7 @@ const menu = (id: string) => document.querySelector<HTMLButtonElement>(`[data-st
 const people = (...ids: string[]) => ids.map((id) => ({ id, displayName: id, pictureUrl: null }))
 
 beforeEach(() => {
-  net.recipients.mockReset().mockResolvedValue({ success: true, data: people('friend-other'), staffFriends: { other: 'friend-other' } })
+  net.recipients.mockReset().mockResolvedValue({ success: true, confirmationRevision: 4, data: people('friend-other'), staffFriends: { other: 'friend-other' } })
   net.users.mockReset().mockResolvedValue({ success: true, data: [{ id: 'friend-me', staffId: 'me', staffName: '見本 太郎', displayName: '太郎', pictureUrl: null, sameAccount: true }] })
   net.update.mockReset().mockResolvedValue({ success: true })
 })
@@ -32,15 +32,15 @@ it('LINEが分かる人は1回で入り、ほかの人の登録を残す', async
   expect(menu('me').textContent).toBe('テスト送信先にする')
   expect(menu('other').textContent).toBe('テスト送信先から外す')
   await act(async () => { fireEvent.click(menu('me')) })
-  expect(net.update).toHaveBeenCalledWith('acc', ['friend-other', 'friend-me'], { staffId: 'me', friendId: 'friend-me' })
+  expect(net.update).toHaveBeenCalledWith('acc', ['friend-other', 'friend-me'], { staffId: 'me', friendId: 'friend-me' }, 4)
 })
 
 it('外す時は、その人だけを外す', async () => {
-  net.recipients.mockResolvedValue({ success: true, data: people('friend-other', 'friend-me'), staffFriends: { other: 'friend-other' } })
+  net.recipients.mockResolvedValue({ success: true, confirmationRevision: 4, data: people('friend-other', 'friend-me'), staffFriends: { other: 'friend-other' } })
   render(<Screen />)
   await waitFor(() => expect(menu('other').disabled).toBe(false))
   await act(async () => { fireEvent.click(menu('other')) })
-  expect(net.update).toHaveBeenCalledWith('acc', ['friend-me'], undefined)
+  expect(net.update).toHaveBeenCalledWith('acc', ['friend-me'], undefined, 4)
 })
 
 it('LINEが分からない人は、本人の友だちを選ぶまで登録しない', async () => {
@@ -53,7 +53,7 @@ it('LINEが分からない人は、本人の友だちを選ぶまで登録しな
   expect(submit().disabled).toBe(true)
   fireEvent.click(screen.getByText('見本の友だちを選ぶ'))
   await act(async () => { fireEvent.click(submit()) })
-  expect(net.update).toHaveBeenCalledWith('acc', ['friend-other', 'picked'], { staffId: 'me', friendId: 'picked' })
+  expect(net.update).toHaveBeenCalledWith('acc', ['friend-other', 'picked'], { staffId: 'me', friendId: 'picked' }, 4)
 })
 
 it('案内は、誰も登録していない時と、窓から来た時だけ出す', async () => {
@@ -63,7 +63,7 @@ it('案内は、誰も登録していない時と、窓から来た時だけ出�
   view.rerender(<Screen guide />)
   expect(screen.getByText('自分を登録する')).toBeTruthy()
   cleanup()
-  net.recipients.mockResolvedValue({ success: true, data: [], staffFriends: {} })
+  net.recipients.mockResolvedValue({ success: true, confirmationRevision: 4, data: [], staffFriends: {} })
   render(<Screen />)
   expect(await screen.findByText(/テスト送信先がまだ登録されていません/)).toBeTruthy()
 })
@@ -72,4 +72,23 @@ it('変えられない人には、読み込みも項目も出さない', () => {
   render(<Screen enabled={false} guide />)
   expect(menu('me')).toBeNull()
   expect(net.recipients).not.toHaveBeenCalled()
+})
+
+it('友だちから選んだ人は、外した後にもう一度入れる時、選び直せる', async () => {
+  net.recipients.mockResolvedValue({ success: true, confirmationRevision: 4, data: [], staffFriends: { other: 'wrong-person' } })
+  render(<Screen />)
+  await waitFor(() => expect(menu('other').disabled).toBe(false))
+  await act(async () => { fireEvent.click(menu('other')) })
+  expect(net.update).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('見本の友だちを選ぶ'))
+  await act(async () => { fireEvent.click([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((button) => button.textContent === 'テスト送信先にする')!) })
+  expect(net.update).toHaveBeenCalledWith('acc', ['picked'], { staffId: 'other', friendId: 'picked' }, 4)
+})
+
+it('ユーザーと結び付いていない登録も、窓から来た時に外せる', async () => {
+  net.recipients.mockResolvedValue({ success: true, confirmationRevision: 4, data: people('friend-me', 'old'), staffFriends: {} })
+  render(<Screen guide />)
+  const remove = await screen.findByText('oldさんを外す')
+  await act(async () => { fireEvent.click(remove) })
+  expect(net.update).toHaveBeenCalledWith('acc', ['friend-me'], undefined, 4)
 })

@@ -177,7 +177,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network is blocked in this test') }))
   createApi.mockResolvedValue({ success: true, data: { id: 'fake-draft', version: 1 } })
   recipientsApi.mockResolvedValue({
-    success: true, operatorId: 'staff-1', self: { id: 'r1', displayName: '架空担当A', pictureUrl: null },
+    success: true, operatorId: 'staff-1', staffFriends: {}, self: { id: 'r1', displayName: '架空担当A', pictureUrl: null },
     data: [
       { id: 'r1', displayName: '架空担当A', pictureUrl: null },
       { id: 'r2', displayName: '架空担当B', pictureUrl: null },
@@ -262,7 +262,7 @@ describe('一斉配信のテスト送信（#986）', () => {
 
   it('自分が分からない時は誰も選ばず、選ぶまで送れない。登録の場所を案内する', async () => {
     sendApi.mockResolvedValue({ success: true, sent: 1, failed: 0 })
-    recipientsApi.mockResolvedValue({ success: true, operatorId: 'staff-1', self: null, data: [{ id: 'r1', displayName: '架空担当A', pictureUrl: null }, { id: 'r2', displayName: '架空担当B', pictureUrl: null }] })
+    recipientsApi.mockResolvedValue({ success: true, operatorId: 'staff-1', staffFriends: {}, self: null, data: [{ id: 'r1', displayName: '架空担当A', pictureUrl: null }, { id: 'r2', displayName: '架空担当B', pictureUrl: null }] })
     await openTestDialog()
     expect(boxes().map((box) => box.checked)).toEqual([false, false])
     expect(dialog().querySelector('a')?.getAttribute('href')).toBe('/staff?guide=test')
@@ -271,6 +271,31 @@ describe('一斉配信のテスト送信（#986）', () => {
     await act(async () => { boxes()[1].click() })
     await confirmTestSend()
     expect(sendApi).toHaveBeenCalledWith('fake-draft', ['r2'])
+  })
+
+  it('変えられない人には登録のボタンを出さず、頼む相手を伝える', async () => {
+    recipientsApi.mockResolvedValue({ success: true, operatorId: 'staff-1', self: null, data: [] })
+    await openTestDialog()
+    expect(dialog().textContent).toContain('オーナーか管理者に、ユーザー管理での登録を頼んでください')
+    expect(dialog().querySelector('a')).toBeNull()
+  })
+
+  it('6人目は選べず、上限を伝える', async () => {
+    recipientsApi.mockResolvedValue({ success: true, operatorId: 'staff-1', self: null, staffFriends: {}, data: Array.from({ length: 6 }, (_, i) => ({ id: `p${i}`, displayName: `架空${i}`, pictureUrl: null })) })
+    await openTestDialog()
+    for (const box of boxes().slice(0, 5)) await act(async () => { box.click() })
+    expect(boxes()[5].disabled).toBe(true)
+    expect(dialog().textContent).toContain('1回に送れるのは5人までです')
+  })
+
+  it('サーバーに断られた時は、届いたかもしれないと言わず、送り直せる', async () => {
+    sendApi.mockRejectedValueOnce(new ApiError(429, '短時間に繰り返し送信しています。10秒待ってからやり直してください'))
+    await openTestDialog()
+    await confirmTestSend()
+    expect(dialog().textContent).toContain('送っていません。短時間に繰り返し送信しています')
+    expect(dialog().textContent).not.toContain('届いている可能性')
+    const actions = [...dialog().querySelectorAll('button')].map((b) => `${b.textContent?.trim()}:${b.disabled}`)
+    expect(actions.some((action) => /(送る|もう一度.*):false$/.test(action)), actions.join(' ')).toBe(true)
   })
 
   it('0成功2失敗はエラーとして知らせ、成功扱いにしない', async () => {
@@ -375,7 +400,7 @@ describe('確認の段の「自分に送ってみる」', () => {
   })
 
   it('送信先が登録されていない時は、送るボタンを出さず登録の場所を案内する', async () => {
-    recipientsApi.mockResolvedValue({ success: true, operatorId: 'staff-1', self: null, data: [] })
+    recipientsApi.mockResolvedValue({ success: true, operatorId: 'staff-1', staffFriends: {}, self: null, data: [] })
     await openFromConfirm(stored())
     expect(dialog().textContent).toContain('テスト送信先がまだ登録されていません')
     expect([...dialog().querySelectorAll('button')].some((b) => /送る$/.test(b.textContent?.trim() ?? ''))).toBe(false)
@@ -389,5 +414,20 @@ describe('確認の段の「自分に送ってみる」', () => {
     expect(updateApi).not.toHaveBeenCalled()
     expect(createApi).not.toHaveBeenCalled()
     expect(sendApi).toHaveBeenCalledWith('draft-1', ['r1'])
+  })
+
+  it('予約中の配信を直してから試すと、予約が外れたことを画面に出す', async () => {
+    sendApi.mockResolvedValue({ success: true, sent: 1, failed: 0 })
+    await openFromConfirm(stored({ status: 'scheduled', scheduledAt: '2099-10-05T01:00:00.000Z' }))
+    await act(async () => { dialog().querySelector<HTMLButtonElement>('button[aria-label="閉じる"]')!.click() })
+    const title = container.querySelector('input[placeholder="例：8月キャンペーンのお知らせ"]') as HTMLInputElement
+    await act(async () => { setNativeValue(title, '直した名前') })
+    await flush()
+    expect(container.textContent).not.toContain('予約は外れています')
+    await act(async () => { ([...container.querySelectorAll('#broadcast-step-confirm button')].find((b) => b.textContent === '自分に送ってみる') as HTMLButtonElement).click() })
+    await flush()
+    await confirmTestSend()
+    expect(updateApi).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain('予約は外れています')
   })
 })

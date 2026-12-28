@@ -96,10 +96,10 @@ export const settingsMethods = {
           sameAccount: boolean
         }>
       }>(`/api/account-settings/test-recipient-login-users?accountId=${accountId}`),
-    updateTestRecipients: (accountId: string, friendIds: string[], staffFriend?: { staffId: string; friendId: string }) =>
+    updateTestRecipients: (accountId: string, friendIds: string[], staffFriend?: { staffId: string; friendId: string }, expectedConfirmationRevision?: number) =>
       fetchApi<{ success: boolean }>('/api/account-settings/test-recipients', {
         method: 'PUT',
-        body: JSON.stringify({ accountId, friendIds, ...(staffFriend ? { staffFriend } : {}) }),
+        body: JSON.stringify({ accountId, friendIds, ...(staffFriend ? { staffFriend } : {}), ...(expectedConfirmationRevision === undefined ? {} : { expectedConfirmationRevision }) }),
       }),
     getLinkBaseUrl: () =>
       fetchApi<{ success: boolean; data: string | null }>('/api/account-settings/link-base-url'),

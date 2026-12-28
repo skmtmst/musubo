@@ -35,10 +35,18 @@ export async function testStaffFriends(db: D1Database, lineAccountId: string): P
   } catch { return {}; }
 }
 
+export async function testRecipientIds(db: D1Database, lineAccountId: string): Promise<string[]> {
+  const row = await db.prepare(`SELECT value FROM account_settings WHERE line_account_id = ? AND key = 'test_recipients'`)
+    .bind(lineAccountId).first<{ value: string }>();
+  return row ? JSON.parse(row.value) as string[] : [];
+}
+
 /** 試し送りの「自分」。LINE 連携で確かめられる人を先に、無ければユーザー管理で選んだ友だちにする。 */
 export async function testSelfFriend(db: D1Database, staffId: string, lineAccountId: string): Promise<OperatorFriend | null> {
   const linked = await operatorFriendInAccount(db, staffId, lineAccountId);
   if (linked) return linked;
   const friendId = (await testStaffFriends(db, lineAccountId))[staffId];
-  return friendId ? usable(await getFriendById(db, friendId), lineAccountId) : null;
+  // 選んだ友だちは、テスト送信先に入っている間だけ「自分」とする。外した人へは届けない。
+  if (!friendId || !(await testRecipientIds(db, lineAccountId)).includes(friendId)) return null;
+  return usable(await getFriendById(db, friendId), lineAccountId);
 }

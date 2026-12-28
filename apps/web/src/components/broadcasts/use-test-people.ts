@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '@/lib/api'
 
+/** 1回に試し送りできる人数。サーバーの上限と同じ。 */
+export const TEST_SEND_MAX = 5
+
 export type TestPerson = { id: string; displayName: string; pictureUrl: string | null; self: boolean }
 export type TestPeople = {
   state: 'idle' | 'loading' | 'ready' | 'error'
@@ -10,6 +13,8 @@ export type TestPeople = {
   chosen: string[]
   toggle: (id: string) => void
   reload: () => void
+  /** ユーザー管理でテスト送信先を変えられる人か。 */
+  canRegister: boolean
 }
 
 /**
@@ -20,6 +25,7 @@ export function useTestPeople(accountId: string | null, open: boolean): TestPeop
   const [state, setState] = useState<TestPeople['state']>('idle')
   const [people, setPeople] = useState<TestPerson[]>([])
   const [chosen, setChosen] = useState<string[]>([])
+  const [canRegister, setCanRegister] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -29,6 +35,7 @@ export function useTestPeople(accountId: string | null, open: boolean): TestPeop
     api.accountSettings.getTestRecipients(accountId).then((res) => {
       if (!live) return
       if (!res.success || !Array.isArray(res.data)) { setState('error'); return }
+      setCanRegister(res.staffFriends !== undefined)
       const selfId = res.self?.id ?? null
       const mine = res.data.find((person) => person.id === selfId) ?? (res.self ? { ...res.self, displayName: res.self.displayName ?? '自分' } : null)
       setPeople([
@@ -41,7 +48,7 @@ export function useTestPeople(accountId: string | null, open: boolean): TestPeop
     return () => { live = false }
   }, [open, accountId, attempt])
 
-  const toggle = useCallback((id: string) => setChosen((now) => now.includes(id) ? now.filter((value) => value !== id) : [...now, id]), [])
+  const toggle = useCallback((id: string) => setChosen((now) => now.includes(id) ? now.filter((value) => value !== id) : now.length < TEST_SEND_MAX ? [...now, id] : now), [])
   const reload = useCallback(() => setAttempt((value) => value + 1), [])
-  return { state, people, chosen, toggle, reload }
+  return { state, people, chosen, toggle, reload, canRegister }
 }

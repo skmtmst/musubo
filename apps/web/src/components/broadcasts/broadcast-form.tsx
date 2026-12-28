@@ -151,6 +151,8 @@ export default function BroadcastForm({
    */
   const appliedDraftFrom = useRef<string | null>(null)
   const [editingDraft, setEditingDraft] = useState<ApiBroadcast | null>(null)
+  /** 予約中の配信を直して保存し、予約が外れた。 */
+  const [reservationReleased, setReservationReleased] = useState(false)
   const [draftError, setDraftError] = useState('')
   const [draftReloadKey, setDraftReloadKey] = useState(0)
   const [draftReloadId, setDraftReloadId] = useState<string | null>(null)
@@ -949,7 +951,13 @@ export default function BroadcastForm({
    * #772: 更新は保持している版をその場で付けて送り、成功応答の版へ進める。
    * 版を閉じ込めた古い関数は作らない。409時は送り直さず、最新版を読み直して案内する。
    */
-  const persistDraft = (scheduledAt: string | null, saveAsDraft = false, confirmedCount?: number, autosaveStep?: typeof currentStep) => persistBroadcastFormDraft({ runStepUp: stepUp.run, createKeyByAccount, currentStep, draftPayload, draftSession, draftSessionsByAccount, editingDraft, saveConflict, saveErrors, saveInFlightRef, selectedAccountIdRef, setError }, scheduledAt, saveAsDraft, confirmedCount, autosaveStep)
+  const persistDraft = async (scheduledAt: string | null, saveAsDraft = false, confirmedCount?: number, autosaveStep?: typeof currentStep) => {
+    const saved = await persistBroadcastFormDraft({ runStepUp: stepUp.run, createKeyByAccount, currentStep, draftPayload, draftSession, draftSessionsByAccount, editingDraft, saveConflict, saveErrors, saveInFlightRef, selectedAccountIdRef, setError }, scheduledAt, saveAsDraft, confirmedCount, autosaveStep)
+    // 予約中の配信は、直して保存すると下書きに戻る。画面にも、予約が外れたことを出す。
+    if (saved && saveAsDraft && editingDraft?.status === 'scheduled') setEditingDraft((now) => now && now.id === saved.id ? { ...now, status: 'draft' } : now)
+    if (saved && saveAsDraft && editingDraft?.status === 'scheduled') setReservationReleased(true)
+    return saved
+  }
 
   /*
    * ★管理画面 sTJsh §5: 書きかけを守る。
@@ -1004,7 +1012,7 @@ export default function BroadcastForm({
   // 予約中の配信は、保存すると下書きに戻る。何も変えていない時は保存せず、予約のまま試し送りする。
   const persistForTest: typeof persistDraft = async (...args) => editingDraft?.status === 'scheduled' && !draftDirty ? editingDraft : persistDraft(...args)
   const testPeople = useTestPeople(renderedTestScope?.accountId ?? null, testDialogOpen && testScopeCurrent())
-  const handleTestSend = () => testScopeCurrent() ? testBroadcast({ testPeople, isCurrent: testScopeCurrent, onDraftSaved, persistDraft: persistForTest, rejectValidation, saveErrors, setError, setTestHistory, setTestResult, setTestSending, setTestRetryBlocked, validate }) : Promise.resolve()
+  const handleTestSend = () => testScopeCurrent() ? testBroadcast({ testPeople, onPersisted: () => { cleanFingerprintRef.current = formFingerprint }, isCurrent: testScopeCurrent, onDraftSaved, persistDraft: persistForTest, rejectValidation, saveErrors, setError, setTestHistory, setTestResult, setTestSending, setTestRetryBlocked, validate }) : Promise.resolve()
 
   /**
    * テスト送信の前に、実際に登録されている送信先を読み合わせる。
@@ -1262,7 +1270,7 @@ export default function BroadcastForm({
   // 確認する行と件数は同じ一覧を使い、未実施・未取得を確認済みにしない。
   const preflightChecks: { key: string; label: string; value: string; done: boolean; step?: BroadcastStepKey; action?: () => void; actionLabel?: string }[] = [
     { key: 'basic', label: '名前', value: title.trim() || '配信名を入力してください', done: Boolean(title.trim()) && title.trim().length <= TITLE_MAX, step: 'basic', actionLabel: '基本設定へ戻る' },
-    { key: 'audience', label: 'だれに', value: `${confirmAudienceLabel}・${audienceCount === null ? '—' : `${formatNumber(audienceCount)}人`}`, done: canConfirm, step: 'audience', actionLabel: '対象を一覧で見る' },
+    { key: 'audience', label: 'だれに', value: `${confirmAudienceLabel}・${audienceCount === null ? '—' : `${formatNumber(audienceCount)}人`}${excludeTagId ? `（タグ「${tags.find((tag) => tag.id === excludeTagId)?.name ?? '読み込み中'}」を除く）` : ''}`, done: canConfirm, step: 'audience', actionLabel: '対象を一覧で見る' },
     { key: 'message', label: '何を', value: bubblesError(bubbles) || `${bubbles.map(bubble => bubble.type === 'text' ? textExcerpt(String(bubble.content.text ?? '').trim()) : typeLabel(bubble.type)).join(' ／ ')}（吹き出し${formatNumber(bubbles.length)}つ）`, done: !bubblesError(bubbles), step: 'message', actionLabel: 'メッセージへ戻る' },
     { key: 'schedule', label: 'いつ', value: sendMode === 'now' ? '今すぐ' : sendWhenLabel ?? '日時が決まっていません', done: broadcastStepPassed(stepProblems(), 'schedule'), step: 'schedule', actionLabel: '送信設定へ戻る' },
     ...(senderInfo?.name && senderId ? [{ key: 'sender', label: '送る名前', value: senderInfo.name, done: true, step: 'message' as const }] : []),
@@ -1339,6 +1347,7 @@ export default function BroadcastForm({
       段ごとに分かれているときはここだけに出し、メッセージの段の中の帯は
       段分けなしの従来フォームのときだけ出す（下の `{!currentStep && ...}`）。
     */}
+    {reservationReleased ? <Notice tone="warn">直した内容を保存したので、予約は外れています。もう一度予約するまで、お客さまには届きません。</Notice> : null}
     {saveConflict.conflict ? <SaveConflictBand title="ほかの担当者が先に配信を保存しました" onCompare={() => void saveConflict.compare()} compareBusy={saveConflict.compareBusy} onReload={() => void saveConflict.reloadLatest()} /> : null}
     <SaveConflictCompareDialog open={saveConflict.compareOpen} busy={saveConflict.compareBusy} error={saveConflict.compareError} onCancel={saveConflict.closeCompare} onReload={() => void saveConflict.reloadLatest()} lines={saveConflict.latest ? [
       { text: `名前：入力 ${title} ／ 最新 ${saveConflict.latest.title}`, kind: title === saveConflict.latest.title ? undefined : 'change' },

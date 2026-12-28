@@ -96,15 +96,17 @@ accountSettings.get('/api/account-settings/test-recipients', async (c) => {
   const staffId = c.get('staff')?.id;
   const self = staffId ? await testSelfFriend(c.env.DB, staffId, accountId) : null;
 
-  const staffFriends = await testStaffFriends(c.env.DB, accountId);
+  // だれがどの友だちかの組は、登録を変えられる人にだけ返す。
+  const role = c.get('staff')?.role;
+  const staffFriends = role === 'owner' || role === 'admin' ? await testStaffFriends(c.env.DB, accountId) : undefined;
 
   if (friendIds.length === 0) {
     return c.json({ success: true, data: [], self, staffFriends, operatorId: staffId ?? null, confirmationRevision: row?.confirmation_revision ?? 0 });
   }
   const placeholders = sqlIdSet(friendIds).sql;
   const friends = await c.env.DB.prepare(
-    `SELECT id, display_name, picture_url FROM friends WHERE id IN (${placeholders})`
-  ).bind(...(friendIds.length ? sqlIdSet(friendIds).binds : [])).all<{ id: string; display_name: string; picture_url: string | null }>();
+    `SELECT id, display_name, picture_url FROM friends WHERE line_account_id = ? AND is_following = 1 AND id IN (${placeholders})`
+  ).bind(accountId, ...sqlIdSet(friendIds).binds).all<{ id: string; display_name: string; picture_url: string | null }>();
 
   return c.json({
     success: true,
@@ -112,7 +114,8 @@ accountSettings.get('/api/account-settings/test-recipients', async (c) => {
     self,
     staffFriends,
     operatorId: staffId ?? null,
-    data: friends.results.map(f => ({
+    // 保存した順のまま返す。読んで書き戻しても、先頭の人が入れ替わらないようにする。
+    data: friends.results.sort((a, b) => friendIds.indexOf(a.id) - friendIds.indexOf(b.id)).map(f => ({
       id: f.id,
       displayName: f.display_name,
       pictureUrl: f.picture_url,
@@ -186,7 +189,7 @@ accountSettings.get('/api/account-settings/test-recipient-login-users', async (c
 
 // PUT /api/account-settings/test-recipients
 accountSettings.put('/api/account-settings/test-recipients', requireRole('owner', 'admin'), inputJsonBoundary({"accountId":["string"],"friendIds":["array"]}), async (c) => {
-  const body = await c.req.json<{ accountId: string; friendIds: string[]; staffFriend?: { staffId: string; friendId: string } }>();
+  const body = await c.req.json<{ accountId: string; friendIds: string[]; staffFriend?: { staffId: string; friendId: string }; expectedConfirmationRevision?: number }>();
   if (!body.accountId) return fail(c, 400, 'ACCOUNT_ID_REQUIRED', {}, ["accountId"]);
   if (!Array.isArray(body.friendIds)) {
     return inputError(c, { success: false, error: 'friendIds must be an array' }, 400, ["friendIds"]);
@@ -212,6 +215,8 @@ accountSettings.put('/api/account-settings/test-recipients', requireRole('owner'
     }
   }
 
+  const expected = body.expectedConfirmationRevision ?? null;
+  if (expected !== null && !Number.isInteger(expected)) return inputError(c, { success: false, error: 'expectedConfirmationRevision must be an integer' }, 400, ["expectedConfirmationRevision"]);
   const staffFriend = body.staffFriend;
   if (staffFriend !== undefined) {
     if (typeof staffFriend?.staffId !== 'string' || !uniqueFriendIds.includes(staffFriend.friendId)) {
@@ -225,6 +230,16 @@ accountSettings.put('/api/account-settings/test-recipients', requireRole('owner'
   const id = crypto.randomUUID();
   const now = japanCalendar().toISOString().replace('Z', '+09:00');
 
+  const saved = await c.env.DB.prepare(
+    `INSERT INTO account_settings (id, line_account_id, key, value, created_at, updated_at)
+     VALUES (?, ?, 'test_recipients', ?, ?, ?)
+     ON CONFLICT (line_account_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, confirmation_revision = confirmation_revision + 1
+      WHERE ? IS NULL OR confirmation_revision = ?`
+  ).bind(id, body.accountId, JSON.stringify(uniqueFriendIds), now, now, expected, expected).run();
+  if (expected !== null && saved.meta?.changes === 0) {
+    return c.json({ success: false, error: 'ほかの人がテスト送信先を変えました。読み直してから、もう一度お試しください', code: 'VERSION_CONFLICT' }, 409);
+  }
+
   // だれの LINE かの組は、1人分だけを書き換える。ほかの人の組は消さない。
   if (staffFriend) {
     await c.env.DB.prepare(
@@ -233,15 +248,6 @@ accountSettings.put('/api/account-settings/test-recipients', requireRole('owner'
        ON CONFLICT (line_account_id, key) DO UPDATE SET value = json_patch(account_settings.value, excluded.value), updated_at = excluded.updated_at`
     ).bind(crypto.randomUUID(), body.accountId, TEST_STAFF_FRIENDS_KEY, staffFriend.staffId, staffFriend.friendId, now, now).run();
   }
-
-  await c.env.DB.prepare(
-    `INSERT INTO account_settings (id, line_account_id, key, value, created_at, updated_at)
-     VALUES (?, ?, 'test_recipients', ?, ?, ?)
-     ON CONFLICT (line_account_id, key) DO UPDATE SET value = ?, updated_at = ?, confirmation_revision = confirmation_revision + 1`
-  ).bind(
-    id, body.accountId, JSON.stringify(body.friendIds), now, now,
-    JSON.stringify(body.friendIds), now,
-  ).run();
 
   return c.json({ success: true });
 });
