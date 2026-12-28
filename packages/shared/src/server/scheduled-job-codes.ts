@@ -1,5 +1,6 @@
 /** Fixed job identifiers shared by the scheduler and structured logger. */
 export const SCHEDULED_JOB_CODES = Object.freeze({
+  'HQ template image cleanup': 'hq_template_image_cleanup',
   'restaurant events': 'restaurant_events',
   'customer segments and ranks': 'customer_segments_and_ranks',
   'store comparison snapshots': 'store_comparison_snapshots',

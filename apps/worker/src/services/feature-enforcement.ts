@@ -47,6 +47,7 @@ export const FEATURE_JOB_MANIFEST: readonly FeatureJobMetadata[] = [
   {name:'AB test decisions (test transport)',classification:{kind:'feature',featureId:'broadcasts'},enforcement:{mode:'gated',sources:['apps/worker/src/features/broadcasts/broadcast-ab.ts'],markers:["gate.canRun(db,t.line_account_id,'broadcasts','AB test decisions (test transport)')"]}},
   {name:'calendar busy cache and switch jobs',classification:{kind:'feature',featureId:'booking'},enforcement:{mode:'gated',sources:['apps/worker/src/features/booking/booking-calendar-settings.ts'],markers:["gate.canRun(db,j.line_account_id,'booking','calendar busy cache and switch jobs')","gate.canRun(db,r.line_account_id,'booking','calendar busy cache and switch jobs')"]}},
   PERSONAL_DATA_RETENTION_JOB,
+  { name: 'HQ template image cleanup', classification: { kind: 'core', reason: '統括ひな形の未使用画像の再回収' }, enforcement: { mode: 'exempt', reason: '保存済み所有台帳の片付けであり機能設定に依存しない' } },
   { name: 'expired trusted logins', classification: { kind: 'core', reason: '期限を過ぎた信頼済みログインの削除' }, enforcement: { mode: 'exempt', reason: 'アカウントの基本的な認証記録の期限管理であり、機能設定に依存しない' } },
   { name: 'expired AI inputs', classification: { kind: 'core', reason: 'AIが用意した入力の、24時間を過ぎた中身の削除' }, enforcement: { mode: 'exempt', reason: '預かった中身を残さないための掃除で、機能設定をオフにしても続ける' } },
   BOOKING_AUDIT_RETENTION_JOB,

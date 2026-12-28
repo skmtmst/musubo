@@ -651,3 +651,19 @@ async function cleanupOwnedPlan(b:R2RuntimeBinding,runId:string,account:string,p
   } catch {clean=false;}
   return clean;
 }
+
+
+/** 完了した配布の未参照画像だけを既存の所有台帳で再回収する。 */
+export async function retryFailedOwnedImages(db: D1Database, bucket: R2Bucket): Promise<void> {
+  const rows = (await db.prepare(`SELECT DISTINCT k.run_id,k.tenant_id,k.target_account_id,r.template_id,r.template_version_id
+    FROM hq_template_owned_r2_keys k
+    JOIN hq_template_distribution_results r ON r.run_id=k.run_id AND r.tenant_id=k.tenant_id AND r.target_account_id=k.target_account_id
+    WHERE k.state IN ('staged','cleanup_pending') AND r.status NOT IN ('pending','staged')
+    ORDER BY k.run_id,k.tenant_id,k.target_account_id LIMIT 100`).all<{
+      run_id:string;tenant_id:string;target_account_id:string;template_id:string;template_version_id:string;
+    }>()).results;
+  for (const row of rows) {
+    await reconcileFailedOwnedImages({db,bucket,templateId:row.template_id,templateVersionId:row.template_version_id,
+      authority:{tenantId:row.tenant_id,actorId:'scheduled-cleanup',role:'owner',readOnly:false,accountScoped:false}},row.run_id,row.target_account_id);
+  }
+}
