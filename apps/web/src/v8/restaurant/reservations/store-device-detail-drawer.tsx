@@ -948,17 +948,20 @@ export default function StoreDeviceDetailDrawer({
               <dt>回数券</dt>
               <dd>
                 {reservation.line_uid ? (
-                  <Button
-                    variant="secondary"
-                    href={`/restaurant-test/reservations/passes?${new URLSearchParams({
-                      storeId,
-                      reservationId: reservation.id,
-                      date: jstDate(new Date(reservation.starts_at)),
-                      ...(reservation.customer_name?.trim() ? { q: reservation.customer_name.trim() } : {}),
-                    }).toString()}`}
-                  >
-                    回数券を確認・使う
-                  </Button>
+                  <>
+                    <span aria-hidden="true" />
+                    <Button
+                      variant="secondary"
+                      href={`/restaurant-test/reservations/passes?${new URLSearchParams({
+                        storeId,
+                        reservationId: reservation.id,
+                        date: jstDate(new Date(reservation.starts_at)),
+                        ...(reservation.customer_name?.trim() ? { q: reservation.customer_name.trim() } : {}),
+                      }).toString()}`}
+                    >
+                      回数券を確認・使う
+                    </Button>
+                  </>
                 ) : (
                   <span>LINE未連携のため対象外</span>
                 )}

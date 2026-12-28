@@ -652,4 +652,207 @@ describe('店舗用iPadの回数券利用画面', () => {
     })
     expect(mocks.useCustomerPass).toHaveBeenCalledTimes(1)
   })
+
+  it('予約IDが一致した時だけ自動選択し、複数予約の重複排除・取消予約・検索結果1件や中断印では別人を自動選択しない', async () => {
+    setupStoreDeviceIdentity()
+    setStoreDeviceOperator({ id: 'operator-takahashi', name: '見本 スタッフ', storeId: 'store-shibuya' })
+
+    // (1) 同じ友だちの2件目の予約（res-taro-2）から遷移し、日別一覧には res-taro-1 しか無く、名前検索の先頭に同名の別人（friend-other-taro）が1件だけ返るケース
+    mocks.search = 'storeId=store-shibuya&reservationId=res-taro-2&date=2026-12-28&q=%E8%A6%8B%E6%9C%AC%20%E5%A4%AA%E9%83%8E'
+    mocks.checkoutCustomers.mockImplementation(async (_acc: string, params: { date?: string; q?: string }) => {
+      if (params.q) {
+        return {
+          success: true,
+          data: [
+            {
+              friendId: 'friend-other-taro',
+              displayName: '見本 太郎',
+              customerName: '見本 太郎（別人）',
+              maskedPhone: '***-****-9999',
+              reservationId: null,
+              tableLabel: null,
+              startsAt: null,
+              status: null,
+            },
+          ],
+        }
+      }
+      return {
+        success: true,
+        data: [
+          {
+            friendId: 'friend-taro',
+            displayName: '見本 太郎',
+            customerName: '見本 太郎',
+            maskedPhone: '***-****-1234',
+            reservationId: 'res-taro-1',
+            tableLabel: 'T2',
+            startsAt: '2026-12-28T09:00:00.000Z',
+            status: 'visited',
+          },
+        ],
+      }
+    })
+
+    renderInStoreShell()
+    await waitFor(() => expect(mocks.checkoutCustomers).toHaveBeenCalled())
+    // 予約IDが一致しない場合は誰の回数券も自動で読み込まない
+    await new Promise((r) => setTimeout(r, 30))
+    expect(mocks.customerPasses).not.toHaveBeenCalled()
+    expect(await screen.findByText(/予約のお客さまを自動で特定できませんでした/)).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '左の一覧からお客さまを選んでください' })).toBeTruthy()
+
+    // 左の検索欄で1件だけ結果が出ても自動で選ばず、人が押して初めて選ばれる
+    fireEvent.change(screen.getByLabelText('お名前・電話番号で探す'), { target: { value: '見本 太郎' } })
+    fireEvent.click(screen.getByRole('button', { name: '探す' }))
+    const searchCandidate = await screen.findByRole('button', { name: /9999/ })
+    expect(searchCandidate.getAttribute('aria-pressed')).toBe('false')
+    expect(mocks.customerPasses).not.toHaveBeenCalled()
+
+    fireEvent.click(searchCandidate)
+    await waitFor(() => expect(mocks.customerPasses).toHaveBeenCalledWith('account-shibuya', 'store-shibuya', 'friend-other-taro'))
+    cleanup()
+
+    // (2) 中断印の friendId が日別一覧に無いときも、名前検索の先頭の別人へフォールバックしない
+    mocks.customerPasses.mockClear()
+    mocks.search = ''
+    window.sessionStorage.setItem(
+      'lh_store_pass_interrupted_v1',
+      JSON.stringify({
+        accountId: 'account-shibuya',
+        storeId: 'store-shibuya',
+        friendId: 'friend-walkin-taro',
+        friendName: '見本 太郎',
+        passName: '日替わりランチ 11回券',
+        action: 'use',
+      }),
+    )
+    renderInStoreShell()
+    await waitFor(() => expect(mocks.customerPasses).toHaveBeenCalledWith('account-shibuya', 'store-shibuya', 'friend-walkin-taro'))
+    expect(mocks.customerPasses).not.toHaveBeenCalledWith('account-shibuya', 'store-shibuya', 'friend-other-taro')
+    cleanup()
+
+    // (3) 予約詳細から来て reservationId が一致した時だけ、その予約の本人を自動選択する
+    mocks.customerPasses.mockClear()
+    mocks.search = 'storeId=store-shibuya&reservationId=res-taro-1&date=2026-12-28&q=%E8%A6%8B%E6%9C%AC%20%E5%A4%AA%E9%83%8E'
+    renderInStoreShell()
+    await waitFor(() => expect(mocks.customerPasses).toHaveBeenCalledWith('account-shibuya', 'store-shibuya', 'friend-taro'))
+  })
+
+  it('手動でお客さまを選んだ後は遅れて届いた自動検索や担当者選択コールバックで上書きせず、確認の窓を開いた後に人が変われば窓を閉じる', async () => {
+    setupStoreDeviceIdentity()
+    // 初期は担当者未選択にして、担当者選択待ちの間の顧客切り替えも検証する
+    clearStoreDeviceOperatorAndLock()
+
+    mocks.search = 'storeId=store-shibuya&reservationId=res-taro&date=2026-12-20&q=%E8%A6%8B%E6%9C%AC%20%E5%A4%AA%E9%83%8E'
+    const todayCustomers = [
+      {
+        friendId: 'friend-taro',
+        displayName: '見本 太郎',
+        customerName: '見本 太郎',
+        maskedPhone: '***-****-1234',
+        reservationId: 'res-taro',
+        tableLabel: 'T2',
+        startsAt: '2026-12-20T09:00:00.000Z',
+        status: 'visited',
+      },
+      {
+        friendId: 'friend-hanako',
+        displayName: '見本 花子',
+        customerName: '見本 花子',
+        maskedPhone: '***-****-5678',
+        reservationId: 'res-hanako',
+        tableLabel: 'T5',
+        startsAt: '2026-12-20T10:00:00.000Z',
+        status: 'visited',
+      },
+    ]
+
+    let resolveSlowDeepLink!: (value: unknown) => void
+    mocks.checkoutCustomers.mockImplementation((_acc: string, params: { date?: string }) => {
+      // 予約詳細の指定日の自動引き当て通信だけを遅延させ、左の当日一覧は即座に返す
+      if (params.date === '2026-12-20') {
+        return new Promise((resolve) => { resolveSlowDeepLink = resolve })
+      }
+      return Promise.resolve({ success: true, data: todayCustomers })
+    })
+
+    renderInStoreShell()
+
+    // 自動引き当てが完了する前に、スタッフが左一覧から「見本 花子」を手動で選ぶ
+    const hanakoBtn = await screen.findByRole('button', { name: /見本 花子/ })
+    fireEvent.click(hanakoBtn)
+    await waitFor(() => expect(mocks.customerPasses).toHaveBeenCalledWith('account-shibuya', 'store-shibuya', 'friend-hanako'))
+    expect(await screen.findByRole('heading', { name: '日替わりランチ 11回券' })).toBeTruthy()
+
+    // 予約詳細の遅い自動取得が到着しても、手動選択した花子さまを維持する
+    await act(async () => {
+      resolveSlowDeepLink({ success: true, data: todayCustomers })
+    })
+    expect(mocks.customerPasses).not.toHaveBeenCalledWith('account-shibuya', 'store-shibuya', 'friend-taro')
+    expect(screen.getByRole('heading', { name: /見本 花子/ })).toBeTruthy()
+
+    // 担当未選択のまま花子さまで［1回使う］を押し、担当者選択窓が出ている間に太郎さまへ切り替えてから担当者を選んでも、花子さまの確認窓は開かない
+    fireEvent.click(screen.getByRole('button', { name: '1回使う' }))
+    const opDialog = await screen.findByRole('dialog', { name: '担当を切り替える' })
+    fireEvent.click(screen.getByRole('button', { name: /見本 太郎/ }))
+    await waitFor(() => expect(mocks.customerPasses).toHaveBeenCalledWith('account-shibuya', 'store-shibuya', 'friend-taro'))
+    fireEvent.click(await within(opDialog).findByRole('button', { name: /見本 スタッフ/ }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '担当を切り替える' })).toBeNull())
+    expect(screen.queryByRole('dialog', { name: '回数券を 1 回使いますか？' })).toBeNull()
+
+    // 太郎さまで確認の窓を開いた後（または通信失敗窓が開いている間）に花子さまへ切り替えたら、太郎さまの確認窓は即座に閉じる
+    fireEvent.click(screen.getByRole('button', { name: '1回使う' }))
+    const confirmDlg = await screen.findByRole('dialog', { name: '回数券を 1 回使いますか？' })
+    expect(confirmDlg.textContent).toContain('見本 太郎')
+    mocks.useCustomerPass.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await act(async () => {
+      fireEvent.click(within(confirmDlg).getByRole('button', { name: '1回使う' }))
+    })
+    expect(screen.getByRole('dialog', { name: '回数券を 1 回使いますか？' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /見本 花子/ }))
+    expect(screen.queryByRole('dialog', { name: '回数券を 1 回使いますか？' })).toBeNull()
+  })
+
+  it('iPad予約詳細ドロワーの［回数券を確認・使う］は他の行のボタンと同じく右端スロットに並ぶ', async () => {
+    setupStoreDeviceIdentity()
+    render(
+      <StoreDeviceDetailDrawer
+        reservation={reservation('res-taro', {
+          store_id: 'store-shibuya',
+          customer_name: '見本 太郎',
+          customer_phone: '***-****-1234',
+          line_uid: 'U-taro',
+          table_id: 'table-2',
+          table_label: 'T2',
+          starts_at: at(0, 18),
+          ends_at: at(0, 20),
+        })}
+        dayReservations={[]}
+        accountId="account-shibuya"
+        tables={[{ id: 'table-2', store_id: 'store-shibuya', code: 'T2', label: 'T2', seat_type: 'table', min_capacity: 1, max_capacity: 4, floor_x: 0, floor_y: 0, join_group: null, is_active: 1 }]}
+        courses={[]}
+        busy={false}
+        canWrite
+        onAssignTable={async () => true}
+        onClose={() => {}}
+        onCancel={() => {}}
+        onRestore={() => {}}
+        onEdit={() => {}}
+      />,
+    )
+
+    const changeTableBtn = await screen.findByRole('button', { name: '卓を変更する' })
+    const revealPhoneBtn = screen.getByRole('button', { name: '10秒だけ表示' })
+    const passLink = screen.getByRole('link', { name: '回数券を確認・使う' })
+
+    // 卓変更・電話表示と同じく dd の先頭ではなく末尾側（左に先頭要素がある状態）に配置され、space-between で右端にそろう
+    expect(changeTableBtn.parentElement?.tagName).toBe('DD')
+    expect(changeTableBtn.previousElementSibling).not.toBeNull()
+    expect(revealPhoneBtn.parentElement?.tagName).toBe('DD')
+    expect(revealPhoneBtn.previousElementSibling).not.toBeNull()
+    expect(passLink.parentElement?.tagName).toBe('DD')
+    expect(passLink.previousElementSibling).not.toBeNull()
+  })
 })

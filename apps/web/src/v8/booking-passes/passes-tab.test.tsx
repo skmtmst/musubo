@@ -177,4 +177,13 @@ describe('回数券・月謝の表', () => {
     expect(billingCard.textContent).toContain('読み込めませんでした')
     expect(billingCard.textContent).not.toContain('試験：失敗0')
   })
+
+  it('一覧の表は補助列を内容幅に締めて名前の列へ余白を配る（columnSizing=content）', async () => {
+    render(<PassesTabV8 accountId="a" canEdit />)
+    await screen.findByText('ヨガ 10 回券')
+    const tableFrame = screen.getByRole('table').closest('[data-shared-part="list-table"]')
+    expect(tableFrame?.getAttribute('data-column-sizing')).toBe('content')
+    const nameHeader = screen.getByRole('columnheader', { name: '名前' })
+    expect(nameHeader.getAttribute('data-cell-grow')).toBe('true')
+  })
 })

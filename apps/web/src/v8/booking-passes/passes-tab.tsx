@@ -214,15 +214,15 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
       filteredDescription="名前や種類の絞り込みを外すと、すべて出ます"
     />
   ) : (
-    <DataTable>
+    <DataTable columnSizing="content">
       <thead>
         <TableHeadRow>
-          <Th grow>名前</Th>
+          <Th grow weight={1.6}>名前</Th>
           <Th collapseAt="narrow">種類</Th>
           <Th>回数</Th>
           <Th>期限</Th>
           <Th align="right">値段</Th>
-          <Th collapseAt="narrow">使える予約</Th>
+          <Th collapseAt="narrow" grow weight={1.2}>使える予約</Th>
           <Th align="right">持っている人</Th>
           <Th>状態</Th>
           <Th>操作</Th>
@@ -239,12 +239,12 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
           const holders = holdersCount[plan.id]
           return (
             <Tr key={plan.id} data-row-id={plan.id}>
-              <Td grow><span className={styles.name}><TruncatedText value={plan.name} /></span></Td>
+              <Td grow weight={1.6}><span className={styles.name}><TruncatedText value={plan.name} /></span></Td>
               <Td collapseAt="narrow">{KIND_LABEL[plan.kind]}</Td>
               <Td>{countLabel(plan)}</Td>
               <Td>{periodLabel(plan)}</Td>
               <Td align="right">{yen(plan.price)}</Td>
-              <Td collapseAt="narrow"><TruncatedText value={usable} /></Td>
+              <Td collapseAt="narrow" grow weight={1.2}><TruncatedText value={usable} /></Td>
               <Td align="right">{holders === undefined ? <EmptyCell /> : `${formatNumber(holders)} 人`}</Td>
               <Td><StatusBadge tone={plan.status === 'on_sale' ? 'success' : 'neutral'}>{STATUS_LABEL[plan.status]}</StatusBadge></Td>
               <ActionCell>

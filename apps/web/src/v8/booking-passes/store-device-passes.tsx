@@ -272,8 +272,19 @@ function StoreDevicePassesInner() {
   const [pickerReload, setPickerReload] = useState(0)
   const [passesReload, setPassesReload] = useState(0)
   const [deepLinkError, setDeepLinkError] = useState('')
+  const [deepLinkUnresolved, setDeepLinkUnresolved] = useState(false)
   const [deepLinkLoading, setDeepLinkLoading] = useState(false)
   const [deepLinkRetry, setDeepLinkRetry] = useState(0)
+
+  const selectionGenRef = useRef(0)
+  const hasManualSelectionRef = useRef(false)
+  const navSignature = `${urlStoreId}\u0000${urlReservationId}\u0000${urlFriendId}\u0000${urlDate}\u0000${urlQuery}`
+  const lastNavSignatureRef = useRef(navSignature)
+  if (lastNavSignatureRef.current !== navSignature) {
+    lastNavSignatureRef.current = navSignature
+    hasManualSelectionRef.current = false
+    selectionGenRef.current += 1
+  }
 
   const [passesState, setPassesState] = useState<PassesLoadState>({
     scopeKey: '',
@@ -311,89 +322,150 @@ function StoreDevicePassesInner() {
 
   const storeScopeKey = `${accountId}\u0000${selectedStoreId}`
   const activeCustomer = customerScopeKey === storeScopeKey ? selectedCustomer : null
+  const currentStoreScopeRef = useRef(storeScopeKey)
+  currentStoreScopeRef.current = storeScopeKey
+
+  const prevStoreScopeRef = useRef(storeScopeKey)
+  useEffect(() => {
+    if (prevStoreScopeRef.current === storeScopeKey) return
+    prevStoreScopeRef.current = storeScopeKey
+    selectionGenRef.current += 1
+    loadSeqRef.current += 1
+    if (
+      urlStoreId
+      && selectedStoreId
+      && selectedStoreId !== urlStoreId
+      && appliedUrlStoreRef.current === `${accountId}:${urlStoreId}`
+    ) {
+      hasManualSelectionRef.current = true
+    }
+    setSelectedCustomer(null)
+    setCustomerScopeKey('')
+    setDeepLinkError('')
+    setDeepLinkUnresolved(false)
+    setDeepLinkLoading(false)
+    setLastResultMessage(null)
+    setReloadCheckNotice(null)
+    setPendingOp((prev) => (prev?.phase === 'network_error' ? { ...prev, dialogOpen: false } : null))
+  }, [accountId, selectedStoreId, storeScopeKey, urlStoreId])
 
   const selectCustomerForCurrentStore = useCallback(
     (customer: StoreDeviceCheckoutCustomer | null) => {
+      if (inFlightRef.current) return
+      hasManualSelectionRef.current = true
+      selectionGenRef.current += 1
+      loadSeqRef.current += 1
       setSelectedCustomer(customer)
       setCustomerScopeKey(customer ? storeScopeKey : '')
+      setDeepLinkLoading(false)
       setDeepLinkError('')
-      setPendingOp((prev) => (prev?.phase === 'network_error' ? prev : null))
+      setDeepLinkUnresolved(false)
+      setPendingOp((prev) => (prev?.phase === 'network_error' ? { ...prev, dialogOpen: false } : null))
       setLastResultMessage(null)
+      setReloadCheckNotice(null)
     },
     [storeScopeKey],
   )
 
-  // 予約の詳細から遷移したとき、または画面再読込時に直前のお客さまが記録されているときは対象のお客さまを先に引き当てる
+  // 予約の詳細から遷移したとき（予約ID一致のみ）、または画面再読込時に直前の操作対象 friendId が記録されているときだけ対象を引き当てる
+  // 名前検索の結果（1件でも）からの自動選択や、人が手動で選んだ後の上書きは一切行わない
   const appliedDeepLinkRef = useRef('')
   useEffect(() => {
     if (!accountId || !selectedStoreId) return
+    if (hasManualSelectionRef.current) return
     if (urlStoreId && stores.some((s) => s.id === urlStoreId) && selectedStoreId !== urlStoreId) {
       return
     }
-    const interrupted = readInterruptedMarker()
-    const targetFriendId =
-      urlFriendId
-      || (interrupted && interrupted.accountId === accountId && interrupted.storeId === selectedStoreId
+    const interrupted = !urlReservationId && !urlFriendId ? readInterruptedMarker() : null
+    const interruptedFriendId =
+      interrupted && interrupted.accountId === accountId && interrupted.storeId === selectedStoreId
         ? interrupted.friendId
-        : '')
-    const targetReservationId = urlReservationId
-    if (!targetFriendId && !targetReservationId) return
+        : ''
+    if (!urlReservationId && !urlFriendId && !interruptedFriendId) return
 
-    const linkKey = `${accountId}:${selectedStoreId}:${targetFriendId}:${targetReservationId}:${urlDate}:${urlQuery}:${deepLinkRetry}`
+    const linkKey = `${accountId}:${selectedStoreId}:${urlReservationId}:${urlFriendId}:${interruptedFriendId}:${urlDate}:${deepLinkRetry}`
     if (appliedDeepLinkRef.current === linkKey) return
     appliedDeepLinkRef.current = linkKey
 
     let active = true
+    const gen = ++selectionGenRef.current
+    const targetAccountId = accountId
+    const targetStoreId = selectedStoreId
+    const targetStoreScope = `${targetAccountId}\u0000${targetStoreId}`
     setDeepLinkLoading(true)
     setDeepLinkError('')
-    const lookupDate = /^\d{4}-\d{2}-\d{2}$/.test(urlDate) ? urlDate : jstTodayYmd()
+    setDeepLinkUnresolved(false)
+    const lookupDate =
+      urlReservationId && /^\d{4}-\d{2}-\d{2}$/.test(urlDate) ? urlDate : jstTodayYmd()
+
+    const canApplyAutoSelection = () =>
+      active
+      && mountedRef.current
+      && !hasManualSelectionRef.current
+      && gen === selectionGenRef.current
+      && currentStoreScopeRef.current === targetStoreScope
 
     void (async () => {
       try {
-        const byDate = await restaurantTestApi.checkoutCustomers(accountId, {
-          storeId: selectedStoreId,
+        const byDate = await restaurantTestApi.checkoutCustomers(targetAccountId, {
+          storeId: targetStoreId,
           date: lookupDate,
         })
-        if (!active || !mountedRef.current) return
+        if (!canApplyAutoSelection()) return
         const list = byDate.data ?? []
-        let found =
-          (targetReservationId ? list.find((item) => item.reservationId === targetReservationId) : undefined)
-          ?? (targetFriendId ? list.find((item) => item.friendId === targetFriendId) : undefined)
-          ?? null
 
-        if (!found && (urlQuery.length >= 2 || (interrupted?.friendName && interrupted.friendName.length >= 2))) {
-          const q = urlQuery.length >= 2 ? urlQuery : interrupted!.friendName
-          const byQuery = await restaurantTestApi.checkoutCustomers(accountId, {
-            storeId: selectedStoreId,
-            q,
-          })
-          if (!active || !mountedRef.current) return
-          const qList = byQuery.data ?? []
-          found =
-            (targetFriendId ? qList.find((item) => item.friendId === targetFriendId) : undefined)
-            ?? qList[0]
-            ?? null
-        }
-
-        if (found) {
-          setSelectedCustomer(found)
-          setCustomerScopeKey(`${accountId}\u0000${selectedStoreId}`)
-        } else if (targetFriendId) {
-          setSelectedCustomer({
-            friendId: targetFriendId,
-            displayName: urlQuery || interrupted?.friendName || 'LINEのお客さま',
-            customerName: urlQuery || interrupted?.friendName || null,
-            maskedPhone: null,
-            reservationId: targetReservationId || null,
-            tableLabel: null,
-            startsAt: null,
-            status: null,
-          })
-          setCustomerScopeKey(`${accountId}\u0000${selectedStoreId}`)
+        if (urlReservationId) {
+          // 予約詳細から来たときは reservationId が完全一致する本人のみを自動選択する（名前検索や先頭要素へのフォールバックは禁止）
+          const exactReservationMatch =
+            list.find(
+              (item) =>
+                Boolean(item.reservationId)
+                && item.reservationId === urlReservationId
+                && (!urlFriendId || item.friendId === urlFriendId),
+            ) ?? null
+          if (exactReservationMatch) {
+            setSelectedCustomer(exactReservationMatch)
+            setCustomerScopeKey(targetStoreScope)
+            setDeepLinkUnresolved(false)
+          } else {
+            setDeepLinkUnresolved(true)
+          }
+        } else if (urlFriendId) {
+          const exactFriendMatch = list.find((item) => item.friendId === urlFriendId) ?? null
+          setSelectedCustomer(
+            exactFriendMatch ?? {
+              friendId: urlFriendId,
+              displayName: urlQuery || 'LINEのお客さま',
+              customerName: urlQuery || null,
+              maskedPhone: null,
+              reservationId: null,
+              tableLabel: null,
+              startsAt: null,
+              status: null,
+            },
+          )
+          setCustomerScopeKey(targetStoreScope)
+        } else if (interruptedFriendId && interrupted) {
+          // 中断印の friendId が日別一覧に無い場合も、別人の検索結果へフォールバックせず記録された本人 ID だけを照合する
+          const exactInterruptedMatch =
+            list.find((item) => item.friendId === interruptedFriendId) ?? null
+          setSelectedCustomer(
+            exactInterruptedMatch ?? {
+              friendId: interruptedFriendId,
+              displayName: interrupted.friendName || 'LINEのお客さま',
+              customerName: interrupted.friendName || null,
+              maskedPhone: null,
+              reservationId: null,
+              tableLabel: null,
+              startsAt: null,
+              status: null,
+            },
+          )
+          setCustomerScopeKey(targetStoreScope)
         }
         markSyncedNow()
       } catch (caught) {
-        if (!active || !mountedRef.current) return
+        if (!canApplyAutoSelection()) return
         const offline = markNetworkErrorIfOffline(caught)
         setDeepLinkError(
           offline
@@ -401,7 +473,7 @@ function StoreDevicePassesInner() {
             : describeApiFailure(caught, 'お客さま情報の読み込み'),
         )
       } finally {
-        if (active && mountedRef.current) {
+        if (canApplyAutoSelection()) {
           setDeepLinkLoading(false)
         }
       }
@@ -435,6 +507,10 @@ function StoreDevicePassesInner() {
     accountId && selectedStoreId && activeCustomer
       ? `${accountId}\u0000${selectedStoreId}\u0000${activeCustomer.friendId}`
       : ''
+  const currentPassScopeRef = useRef(passScopeKey)
+  currentPassScopeRef.current = passScopeKey
+  const pendingOpRef = useRef(pendingOp)
+  pendingOpRef.current = pendingOp
 
   const loadSeqRef = useRef(0)
   const loadPasses = useCallback(
@@ -453,7 +529,7 @@ function StoreDevicePassesInner() {
           targetStoreId,
           targetFriendId,
         )
-        if (!mountedRef.current || seq !== loadSeqRef.current) return
+        if (!mountedRef.current || seq !== loadSeqRef.current || currentPassScopeRef.current !== scope) return
         setPassesState({
           scopeKey: scope,
           status: 'ready',
@@ -475,7 +551,7 @@ function StoreDevicePassesInner() {
         }
         markSyncedNow()
       } catch (caught) {
-        if (!mountedRef.current || seq !== loadSeqRef.current) return
+        if (!mountedRef.current || seq !== loadSeqRef.current || currentPassScopeRef.current !== scope) return
         const offline = markNetworkErrorIfOffline(caught)
         setPassesState({
           scopeKey: scope,
@@ -540,11 +616,22 @@ function StoreDevicePassesInner() {
   const hasUnsettledNetworkOp = scopedPendingOp?.phase === 'network_error'
 
   const runWithOperator = useCallback(
-    (fn: () => void, reason: string) => {
-      if (isStoreDevice) {
-        ensureStoreDeviceOperator(selectedStoreId, fn, reason)
-      } else {
+    (fn: () => void, reason: string, expectedScope: string) => {
+      const expectedGen = selectionGenRef.current
+      const guarded = () => {
+        if (
+          !mountedRef.current
+          || currentPassScopeRef.current !== expectedScope
+          || selectionGenRef.current !== expectedGen
+        ) {
+          return
+        }
         fn()
+      }
+      if (isStoreDevice) {
+        ensureStoreDeviceOperator(selectedStoreId, guarded, reason)
+      } else {
+        guarded()
       }
     },
     [isStoreDevice, selectedStoreId],
@@ -555,56 +642,72 @@ function StoreDevicePassesInner() {
       return
     }
     if (pass.unusableReason !== null) return
-    runWithOperator(() => {
-      setLastResultMessage(null)
-      setReloadCheckNotice(null)
-      setPendingOp({
-        scopeKey: passScopeKey,
-        accountId,
-        storeId: selectedStoreId,
-        friendId: activeCustomer.friendId,
-        friendName: activeCustomer.customerName || activeCustomer.displayName,
-        passId: pass.id,
-        passName: pass.name,
-        expiresAt: pass.expires_at,
-        action: 'use',
-        operationId: null,
-        remainingBefore: pass.remaining,
-        remainingAfter: Math.max(0, pass.remaining - 1),
-        idempotencyKey: makeIdempotencyKey(),
-        dialogOpen: true,
-        phase: 'confirm',
-        errorMessage: '',
-      })
-    }, '回数券を使う前に、操作する担当者を選んでください。')
+    const targetCustomer = activeCustomer
+    const targetScope = passScopeKey
+    const targetAccountId = accountId
+    const targetStoreId = selectedStoreId
+    runWithOperator(
+      () => {
+        setLastResultMessage(null)
+        setReloadCheckNotice(null)
+        setPendingOp({
+          scopeKey: targetScope,
+          accountId: targetAccountId,
+          storeId: targetStoreId,
+          friendId: targetCustomer.friendId,
+          friendName: targetCustomer.customerName || targetCustomer.displayName,
+          passId: pass.id,
+          passName: pass.name,
+          expiresAt: pass.expires_at,
+          action: 'use',
+          operationId: null,
+          remainingBefore: pass.remaining,
+          remainingAfter: Math.max(0, pass.remaining - 1),
+          idempotencyKey: makeIdempotencyKey(),
+          dialogOpen: true,
+          phase: 'confirm',
+          errorMessage: '',
+        })
+      },
+      '回数券を使う前に、操作する担当者を選んでください。',
+      targetScope,
+    )
   }
 
   const handleRequestReverse = (pass: StoreCustomerPass, use: StoreCustomerPassUse) => {
     if (!activeCustomer || !passScopeKey || writeLockedReason || hasUnsettledNetworkOp || inFlightRef.current) {
       return
     }
-    runWithOperator(() => {
-      setLastResultMessage(null)
-      setReloadCheckNotice(null)
-      setPendingOp({
-        scopeKey: passScopeKey,
-        accountId,
-        storeId: selectedStoreId,
-        friendId: activeCustomer.friendId,
-        friendName: activeCustomer.customerName || activeCustomer.displayName,
-        passId: pass.id,
-        passName: pass.name,
-        expiresAt: pass.expires_at,
-        action: 'reverse',
-        operationId: use.id,
-        remainingBefore: pass.remaining,
-        remainingAfter: pass.remaining + 1,
-        idempotencyKey: makeIdempotencyKey(),
-        dialogOpen: true,
-        phase: 'confirm',
-        errorMessage: '',
-      })
-    }, '使用記録を取り消す前に、操作する担当者を選んでください。')
+    const targetCustomer = activeCustomer
+    const targetScope = passScopeKey
+    const targetAccountId = accountId
+    const targetStoreId = selectedStoreId
+    runWithOperator(
+      () => {
+        setLastResultMessage(null)
+        setReloadCheckNotice(null)
+        setPendingOp({
+          scopeKey: targetScope,
+          accountId: targetAccountId,
+          storeId: targetStoreId,
+          friendId: targetCustomer.friendId,
+          friendName: targetCustomer.customerName || targetCustomer.displayName,
+          passId: pass.id,
+          passName: pass.name,
+          expiresAt: pass.expires_at,
+          action: 'reverse',
+          operationId: use.id,
+          remainingBefore: pass.remaining,
+          remainingAfter: pass.remaining + 1,
+          idempotencyKey: makeIdempotencyKey(),
+          dialogOpen: true,
+          phase: 'confirm',
+          errorMessage: '',
+        })
+      },
+      '使用記録を取り消す前に、操作する担当者を選んでください。',
+      targetScope,
+    )
   }
 
   const executePendingOperation = useCallback(
@@ -649,10 +752,12 @@ function StoreDevicePassesInner() {
           op.action === 'reverse'
             ? `「${op.passName}」の使用を取り消しました（残り ${formatNumber(remainingAfter)} 回）。`
             : `「${op.passName}」を 1 回使いました（残り ${formatNumber(remainingAfter)} 回）。`
-        setPendingOp(null)
+        setPendingOp((prev) => (prev?.idempotencyKey === op.idempotencyKey ? null : prev))
         setLastResultMessage({ scopeKey: op.scopeKey, text: summaryText })
         notifyToast(summaryText)
-        setPassesReload((n) => n + 1)
+        if (currentPassScopeRef.current === op.scopeKey) {
+          setPassesReload((n) => n + 1)
+        }
       } catch (caught) {
         const classified = classifyOperationFailure(caught, op.action)
         if (classified.kind === 'operator') {
@@ -662,6 +767,14 @@ function StoreDevicePassesInner() {
           requestStoreDeviceOperatorSelection({
             reason: describeApiFailure(caught, '担当者の確認'),
             onSelected: () => {
+              if (
+                !mountedRef.current
+                || currentPassScopeRef.current !== op.scopeKey
+                || pendingOpRef.current?.idempotencyKey !== op.idempotencyKey
+                || !pendingOpRef.current?.dialogOpen
+              ) {
+                return
+              }
               void executePendingOperation(op)
             },
           })
@@ -704,20 +817,31 @@ function StoreDevicePassesInner() {
   )
 
   const handleConfirmSubmit = () => {
-    if (!scopedPendingOp || inFlightRef.current) return
-    if (scopedPendingOp.phase === 'rejected_error') {
+    if (!currentCustomerOp || inFlightRef.current) return
+    if (
+      !activeCustomer
+      || activeCustomer.friendId !== currentCustomerOp.friendId
+      || selectedStoreId !== currentCustomerOp.storeId
+      || accountId !== currentCustomerOp.accountId
+    ) {
+      setPendingOp((prev) => (prev?.phase === 'network_error' ? { ...prev, dialogOpen: false } : null))
+      return
+    }
+    if (currentCustomerOp.phase === 'rejected_error') {
       // 409 の後は古いキーを再送せず、一覧を読み直して確認する（失敗理由自体は帯に残す）
       setPendingOp((prev) => (prev ? { ...prev, dialogOpen: false } : null))
       setPassesReload((n) => n + 1)
       return
     }
+    const targetOp = currentCustomerOp
     runWithOperator(
       () => {
-        void executePendingOperation(scopedPendingOp)
+        void executePendingOperation(targetOp)
       },
-      scopedPendingOp.action === 'reverse'
+      targetOp.action === 'reverse'
         ? '使用記録を取り消す前に、操作する担当者を選んでください。'
         : '回数券を使う前に、操作する担当者を選んでください。',
+      targetOp.scopeKey,
     )
   }
 
@@ -761,7 +885,7 @@ function StoreDevicePassesInner() {
     : ''
   const customerStartHm = jstHmFromIso(activeCustomer?.startsAt)
   const customerPhone = formatStoreDeviceMaskedPhone(activeCustomer?.maskedPhone)
-  const dialogOp = scopedPendingOp?.dialogOpen ? scopedPendingOp : null
+  const dialogOp = currentCustomerOp?.dialogOpen ? currentCustomerOp : null
 
   return (
     <div className={styles.layout} data-store-device-page="passes">
@@ -771,11 +895,16 @@ function StoreDevicePassesInner() {
             <EntitySelect
               aria-label="店舗"
               size="full"
+              disabled={submitting}
               value={selectedStoreId}
               onChange={(nextStoreId) => {
+                if (inFlightRef.current) return
+                hasManualSelectionRef.current = true
+                selectionGenRef.current += 1
                 setSelectedStoreId(nextStoreId)
                 setSelectedCustomer(null)
                 setCustomerScopeKey('')
+                setDeepLinkUnresolved(false)
                 setPendingOp(null)
                 setLastResultMessage(null)
               }}
@@ -792,6 +921,7 @@ function StoreDevicePassesInner() {
           onSynced={markSyncedNow}
           onNetworkError={markNetworkErrorIfOffline}
           reloadToken={pickerReload}
+          disabled={submitting}
         />
       </div>
 
@@ -806,9 +936,30 @@ function StoreDevicePassesInner() {
                 type="button"
                 variant="secondary"
                 size="compact"
-                onClick={() => setDeepLinkRetry((n) => n + 1)}
+                onClick={() => {
+                  appliedDeepLinkRef.current = ''
+                  setDeepLinkRetry((n) => n + 1)
+                }}
               >
                 もう一度読み込む
+              </Button>
+            }
+          />
+        ) : null}
+
+        {deepLinkUnresolved && !activeCustomer ? (
+          <Notice
+            tone="warn"
+            role="status"
+            message="予約のお客さまを自動で特定できませんでした。別のお客さまの回数券を誤って使わないよう、左の一覧またはお名前・電話番号の検索からご本人を選んでください。"
+            action={
+              <Button
+                type="button"
+                variant="secondary"
+                size="compact"
+                onClick={() => setDeepLinkUnresolved(false)}
+              >
+                閉じる
               </Button>
             }
           />
@@ -830,9 +981,26 @@ function StoreDevicePassesInner() {
                   busyLabel="送信中…"
                   lockedReason={writeLockedReason}
                   onClick={() => {
-                    runWithOperator(() => {
-                      void executePendingOperation(scopedPendingOp)
-                    }, '結果を確認する前に、操作する担当者を選んでください。')
+                    const targetOp = scopedPendingOp
+                    const expectedStoreScope = `${targetOp.accountId}\u0000${targetOp.storeId}`
+                    if (isStoreDevice) {
+                      ensureStoreDeviceOperator(
+                        selectedStoreId,
+                        () => {
+                          if (
+                            !mountedRef.current
+                            || currentStoreScopeRef.current !== expectedStoreScope
+                            || pendingOpRef.current?.idempotencyKey !== targetOp.idempotencyKey
+                          ) {
+                            return
+                          }
+                          void executePendingOperation(targetOp)
+                        },
+                        '結果を確認する前に、操作する担当者を選んでください。',
+                      )
+                    } else {
+                      void executePendingOperation(targetOp)
+                    }
                   }}
                 >
                   もう一度

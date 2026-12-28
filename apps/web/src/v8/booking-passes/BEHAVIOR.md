@@ -6,9 +6,9 @@
 
 ## 入口と受け付ける URL
 
-- `/booking/menus?tab=passes` → `passes-tab.tsx`（予約設定の「回数券・月謝」タブ。飲食スタイルでは左メニュー「予約・来店」の「回数券・月謝」からも直接開く）
+- `/booking/menus?tab=passes` → `passes-tab.tsx`（予約設定の「回数券・月謝」タブ。飲食スタイルでは左メニュー「予約・来店」の「回数券・月謝」から直接開き、見出しを「回数券・月謝」にして予約受付の3手順と他タブは出さない。飲食店以外の業種は従来どおり「予約設定」のタブとして表示する）
 - `/booking/passes/new`（下書きの編集は `?id=<planId>`） → `create.tsx`（回数券・月謝を作る／下書きを直す）
-- `/restaurant-test/reservations/passes` → `store-device-passes.tsx`（店舗用iPadメニュー「回数券」、予約の詳細ドロワーの［回数券を確認・使う］、または「店頭で回数券を使う」から開く。`?storeId=&reservationId=&friendId=&date=&q=` で対象のお客さまを引き当てる）
+- `/restaurant-test/reservations/passes` → `store-device-passes.tsx`（店舗用iPadメニュー「回数券」、予約の詳細ドロワーの［回数券を確認・使う］、または「店頭で回数券を使う」から開く。予約詳細からの遷移時は `reservationId` が完全一致した本人のみを自動選択し、検索結果からは1件でも自動選択せず必ず人が押して選ぶ。手動選択後は遅れて届いた自動取得応答を世代番号で捨てる）
 
 ## A. 店舗用iPad・店頭での回数券利用（store-device-passes.tsx）
 
