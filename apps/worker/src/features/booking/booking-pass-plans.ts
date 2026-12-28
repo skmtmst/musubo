@@ -23,7 +23,8 @@ export async function expandPlanGrant(db:D1Database,a:string,b:Record<string,unk
 export async function passUnusable(db:D1Database,e:{id:string;menu_id:string|null;kind:string;remaining:number|null;monthRemaining:number|null;valid_from:string;expires_at:string},a:string,menu:string|undefined,at:string){
  const monthly=await monthlyEntitlementAccess(db,a,e.id,'menu',menu,at);
  if(monthly?.reason)return monthly.reason;
- const extra=await db.prepare('SELECT e.billing_status,e.grace_until,p.target_scope_json FROM booking_entitlements e LEFT JOIN booking_pass_plans p ON p.id=e.plan_id AND p.line_account_id=e.line_account_id WHERE e.id=? AND e.line_account_id=?').bind(e.id,a).first<{billing_status:string;grace_until:string|null;target_scope_json:string|null}>();
+ const extra=await db.prepare('SELECT e.issuing_store_id,e.billing_status,e.grace_until,p.target_scope_json FROM booking_entitlements e LEFT JOIN booking_pass_plans p ON p.id=e.plan_id AND p.line_account_id=e.line_account_id WHERE e.id=? AND e.line_account_id=?').bind(e.id,a).first<{issuing_store_id:string|null;billing_status:string;grace_until:string|null;target_scope_json:string|null}>();
+ if(menu&&extra?.issuing_store_id)return 'store_checkout_only';
  if(!monthly && (extra?.billing_status==='stopped'||extra?.billing_status==='grace'&&extra.grace_until&&Date.parse(extra.grace_until)<=Date.now()))return 'billing_stopped';
  if(Date.parse(at)<Date.parse(e.valid_from)||Date.parse(at)>=Date.parse(e.expires_at))return 'expired';
  if(!monthly&&menu&&(e.menu_id&&e.menu_id!==menu||extra?.target_scope_json&&JSON.parse(extra.target_scope_json).length&&!JSON.parse(extra.target_scope_json).includes(menu)))return 'menu_out_of_scope';

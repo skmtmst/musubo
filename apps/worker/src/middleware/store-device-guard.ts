@@ -37,6 +37,7 @@ const STORE_DEVICE_ALLOWED_EXACT: ReadonlyArray<readonly [method: string, path: 
   ['GET', '/api/restaurant-test/reservations/operator-verify'],
   ['GET', '/api/restaurant-test/reservations/checkout-customers'],
   ['GET', '/api/restaurant-test/reservations/customer-coupons'],
+  ['GET', '/api/restaurant-test/reservations/customer-passes'],
   ['POST', '/api/restaurant-test/reservations/manual'],
   ['POST', '/api/restaurant-test/reservations/walk-in'],
   ['GET', '/api/restaurant-test/opening-hours'],
@@ -48,6 +49,8 @@ const STORE_DEVICE_ALLOWED_EXACT: ReadonlyArray<readonly [method: string, path: 
 ];
 
 const STORE_DEVICE_ALLOWED_PATTERNS: ReadonlyArray<readonly [method: string, pattern: RegExp]> = [
+  ['POST', /^\/api\/restaurant-test\/reservations\/customer-passes\/[^/]+\/use$/],
+  ['POST', /^\/api\/restaurant-test\/reservations\/customer-passes\/[^/]+\/operations\/[^/]+\/reverse$/],
   ['GET', /^\/api\/restaurant-test\/reservations\/[^/]+$/],
   ['PATCH', /^\/api\/restaurant-test\/reservations\/[^/]+$/],
   ['POST', /^\/api\/restaurant-test\/reservations\/[^/]+\/(?:attendance|reveal-phone)$/],

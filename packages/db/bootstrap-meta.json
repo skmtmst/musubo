@@ -731,7 +731,8 @@
     "847_ai_connect.sql",
     "848_store_email_login.sql",
     "855_agencies.sql",
-    "858_booking_pass_store_plans.sql"
+    "858_booking_pass_store_plans.sql",
+    "859_booking_store_pass_operations.sql"
   ],
-  "migrationCount": 732
+  "migrationCount": 733
 }

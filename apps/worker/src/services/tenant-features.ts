@@ -114,7 +114,8 @@ export async function hasPastRestaurantAccess(c: Context<Env>, accountId: string
       AND a.is_active=1 AND a.archived_at IS NULL
       AND NOT COALESCE(p.style='restaurant' AND p.selection_mode='configured' AND p.selected_at IS NOT NULL, 0)
       AND (
-        EXISTS (SELECT 1 FROM rt_reservations r WHERE r.store_id=s.id)
+        EXISTS (SELECT 1 FROM booking_entitlements e WHERE e.issuing_store_id=s.id AND e.line_account_id=a.id)
+        OR EXISTS (SELECT 1 FROM rt_reservations r WHERE r.store_id=s.id)
         OR EXISTS (
           SELECT 1 FROM account_style_preferences pref
           WHERE pref.line_account_id=a.id AND pref.style='restaurant'
@@ -143,6 +144,7 @@ export async function hasPastRestaurantAccess(c: Context<Env>, accountId: string
 /** 過去の予約を確かめ、既存の予約を変更・取消・復活する口だけ。 */
 export function isPastRestaurantReservationRoute(path: string, method: string, excludeReservationId?: string): boolean {
   const base = '/api/restaurant-test';
+  if(method==='POST'&&/^\/api\/restaurant-test\/reservations\/customer-passes\/[^/]+\/(?:use|operations\/[^/]+\/reverse)$/.test(path))return true;
   if (method === 'GET' && path === base + '/availability') return Boolean(excludeReservationId?.trim());
   if (method === 'GET' && [base + '/stores', base + '/snapshot', base + '/reservations/day'].includes(path)) return true;
   if (method === 'GET' && /^\/api\/restaurant-test\/reservations\/[^/]+(?:\/confirmations)?$/.test(path)) return true;

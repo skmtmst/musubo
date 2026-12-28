@@ -2438,3 +2438,4 @@
 - [サーバー小修正の反映履歴](release-log/unreleased/0000-kenta-server-d-ipad-1228.md)
 - [店舗用iPadの通信断時のロック修正](release-log/unreleased/0000-kenta-ipad-lock-1228.md)
 - [回数券の店頭区分とLINE販売設定の反映履歴](release-log/unreleased/0000-kenta-pass-1-1228.md) — 反映履歴の正本。確認 2026-12-28。
+- [店舗用iPadの回数券の使用・取り消しAPIの反映履歴](release-log/unreleased/0000-kenta-pass-2-1228.md) — 反映履歴の正本。確認 2026-12-28。
