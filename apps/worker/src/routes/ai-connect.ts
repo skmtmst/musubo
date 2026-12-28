@@ -23,10 +23,12 @@ async function managedAccount(c: Context<Env>): Promise<string> {
   return gapAccount(c);
 }
 
-interface ConnectionRow { id: string; name: string; status: string; expires_at: string; last_used_at: string | null; version: number; account_id: string; account_name: string }
-const CONNECTIONS = 'SELECT c.id,c.name,c.status,c.expires_at,c.last_used_at,c.version,c.account_id,a.name account_name FROM ai_connections c JOIN line_accounts a ON a.id=c.account_id WHERE c.account_id=?';
+interface ConnectionRow { id: string; name: string; status: string; expires_at: string; last_used_at: string | null; version: number; ready: number; account_id: string; account_name: string }
+const CONNECTIONS = 'SELECT c.id,c.name,c.status,c.expires_at,c.last_used_at,c.version,c.access_hash IS NOT NULL ready,c.account_id,a.name account_name FROM ai_connections c JOIN line_accounts a ON a.id=c.account_id WHERE c.account_id=?';
 const connectionView = (row: ConnectionRow) => ({
   id: row.id, name: row.name, accounts: [{ id: row.account_id, name: row.account_name }], expiresAt: row.expires_at, lastUsedAt: row.last_used_at, version: row.version,
+  // 人が許可しただけでは、まだ使えない。AI の方が鍵を受け取って、初めてつながる。
+  ready: row.ready === 1,
   status: row.status === 'active' && Date.parse(row.expires_at) <= Date.now() ? 'expired' : row.status,
 });
 

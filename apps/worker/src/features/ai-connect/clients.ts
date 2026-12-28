@@ -10,11 +10,23 @@ const APPS = [
 
 export interface RedirectTarget { app: string; host: string }
 
+/**
+ * パソコンに入れた AI のアプリ（ChatGPT など）は、そのパソコンの中だけで開く口へ戻る（RFC 8252）。
+ * どのアプリかは戻り先から分からないので、特定の名前では出さない。鍵は PKCE を持つアプリだけが受け取れる。
+ */
+function desktopTarget(url: URL): RedirectTarget | null {
+  const local = url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) && url.port !== '';
+  return local && /^\/(?:auth\/)?callback(?:\/[\w-]{1,128})?$/.test(url.pathname) ? { app: 'パソコンの AI アプリ', host: 'このパソコン' } : null;
+}
+
 /** 戻り先が、決めたアプリの物かを確かめる。違えば null。 */
 export function redirectTarget(uri: string): RedirectTarget | null {
   let url: URL;
   try { url = new URL(uri); } catch { return null; }
-  if (url.protocol !== 'https:' || url.port || url.username || url.password || url.search || url.hash) return null;
+  if (url.username || url.password || url.search || url.hash) return null;
+  const desktop = desktopTarget(url);
+  if (desktop) return desktop;
+  if (url.protocol !== 'https:' || url.port) return null;
   const app = APPS.find((item) => (item.hosts as readonly string[]).includes(url.hostname) && item.path.test(url.pathname));
   return app ? { app: app.name, host: url.hostname } : null;
 }

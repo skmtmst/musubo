@@ -1,17 +1,22 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Copy } from 'lucide-react'
 import CopyTextButton from '@/components/shared/copy-text-button'
 import Dialog from '@/components/shared/dialog'
+import Notice from '@/components/shared/notice'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import { Steps } from '@/components/templates'
-import { AI_APPS, CONNECT_STEPS, KEY_STEPS, type AiApp } from './words'
+import { AI_APPS, CONNECT_STEPS, FIND_HINT, KEY_STEPS, type AiApp } from './words'
+import { useNewConnection } from './use-new-connection'
 import styles from './section.module.css'
 
 /** つなぎ方の案内。Claude と ChatGPT は URL を貼ってログインするだけ。ほかの AI は鍵を作る窓へ進む。 */
-export default function AiConnectGuideDialog({ open, url, initialApp = 'claude', onMakeKey, onClose }: {
+export default function AiConnectGuideDialog({ open, url, accountId, initialApp = 'claude', onConnected, onMakeKey, onClose }: {
   open: boolean
+  accountId: string | null
+  /** 窓を開いている間に、AI のアプリの方でつながった時。 */
+  onConnected: () => void
   /** 最初に選んでおく AI。「連携」の一覧で選んだ物。 */
   initialApp?: AiApp
   url: string
@@ -20,6 +25,21 @@ export default function AiConnectGuideDialog({ open, url, initialApp = 'claude',
 }) {
   const [app, setApp] = useState<AiApp>(initialApp)
   useEffect(() => { if (open) setApp(initialApp) }, [open, initialApp])
+  const connected = useNewConnection(open ? accountId : null)
+  const notify = useRef(onConnected)
+  notify.current = onConnected
+  useEffect(() => { if (connected) notify.current() }, [connected])
+  if (connected) {
+    return (
+      <Dialog open={open} title={`${connected.name} とつながりました`} description="このまま AI のアプリに戻って、話しかけてください。" designWidth={620} cancelLabel="閉じる" onCancel={onClose}>
+        <div className={styles.form}>
+          <Notice tone="success">「{connected.accounts.map((account) => account.name).join('・')}」の画面に、入力できるようになりました。</Notice>
+          <p className="text-body text-ink">はじめの一言の例：「musubo で、28日と29日は休みにして」</p>
+          <p className="text-body text-ink-secondary">入力された画面が開きます。保存するのは、いつも人です。</p>
+        </div>
+      </Dialog>
+    )
+  }
   const steps = app === 'other' ? KEY_STEPS : CONNECT_STEPS[app]
   return (
     <Dialog
@@ -50,6 +70,8 @@ export default function AiConnectGuideDialog({ open, url, initialApp = 'claude',
             </span>
           ) }}
         />
+        {app !== 'other' ? <p className="text-caption text-ink-secondary">{FIND_HINT[app]}</p> : null}
+        {app !== 'other' ? <p role="status" className={styles.waiting}><span aria-hidden="true" className={styles.pulse} />つながると、この画面に自動で出ます</p> : null}
       </div>
     </Dialog>
   )

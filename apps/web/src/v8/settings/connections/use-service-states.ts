@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AccountStyle } from '@line-crm/shared'
 import { api, fetchApi } from '@/lib/api'
 import { bookingPaymentAdminApi, type StripeConnection } from '@/lib/api/helpers/booking-payment-admin'
+import { useReturnToPage } from '@/lib/use-return-to-page'
 import { loadFeatureVisibility } from '@/lib/feature-visibility-cache'
 import { restaurantGoogleApi } from '@/lib/restaurant-google-api'
 import { bookingChannelsApi } from '@/v8/booking-menus/public/lib-booking-channels/index'
@@ -91,5 +92,7 @@ export function useServiceStates(accountId: string | null, canManage: boolean, s
     }
   }, [accountId, canManage, style, key])
   useEffect(refresh, [refresh])
+  // AI のアプリや予約サイトの画面でつないで戻った時に、押し直さなくても今の状態を出す。
+  useReturnToPage(refresh)
   return loaded.key === key ? { states: loaded.states, stripe: loaded.stripe, ecShop: loaded.ecShop, refresh } : { ...EMPTY, refresh }
 }

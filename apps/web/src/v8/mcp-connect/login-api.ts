@@ -13,6 +13,8 @@ export interface LoginConnection {
   lastUsedAt: string | null
   status: 'active' | 'stopped' | 'expired'
   version: number
+  /** AI の方が鍵を受け取り終えて、使えるようになった。 */
+  ready: boolean
 }
 export interface LoginLog {
   id: string
