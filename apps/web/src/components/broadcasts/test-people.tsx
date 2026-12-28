@@ -35,6 +35,6 @@ export default function TestPeopleChoice({ testPeople, messageCount, busy = fals
       {mine.length ? <h4 className="mb-2 text-xs text-ink-secondary">ほかの登録した人（選んだ時だけ届きます）</h4> : null}
       <ul className="w-full space-y-2">{others.map(card)}</ul>
     </section> : null}
-    <p className="text-xs text-ink-faint">今月の送信枠を{formatNumber(chosen.length * messageCount)}通使います。{full ? `1回に送れるのは${formatNumber(TEST_SEND_MAX)}人までです。` : ''}{canRegister ? <Button variant="text" size="compact" href={settings}>テスト送信先を変える</Button> : null}</p>
+    <p className="text-xs text-ink-faint">今月の送信枠を{formatNumber(chosen.length * messageCount)}通使います。{full ? `1回に送れるのは${formatNumber(TEST_SEND_MAX)}人までです。` : ''}{canRegister ? <Button variant="text" size="compact" href={settings}>テスト送信先を変更する</Button> : null}</p>
   </div>
 }

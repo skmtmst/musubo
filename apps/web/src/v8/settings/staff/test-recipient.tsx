@@ -7,7 +7,7 @@ import Button from '@/components/shared/button'
 import Dialog from '@/components/shared/dialog'
 import FriendPickerField from '@/components/shared/friend-picker-field'
 import Notice from '@/components/shared/notice'
-import { SaveErrorField } from '@/components/shared/save-form-errors'
+import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { notifyToast } from '@/components/shared/toast'
 import { api, ApiError } from '@/lib/api'
 
@@ -25,6 +25,7 @@ export function useTestRecipient({ accountId, enabled, me, guide }: { accountId:
   const [friendId, setFriendId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const saveErrors = useSaveFormErrors()
   const lock = useRef(false)
   const current = useRef(accountId)
   current.current = accountId
@@ -68,8 +69,9 @@ export function useTestRecipient({ accountId, enabled, me, guide }: { accountId:
       setPicking(null)
       notifyToast(on ? `${person.name}さんをテスト送信先にしました。` : `${person.name}さんをテスト送信先から外しました。`, { tone: 'success' })
     } catch (cause) {
+      const fieldFailure = saveErrors.capture(cause)
       const message = cause instanceof ApiError && cause.status < 500 && cause.status !== 401 ? cause.message : 'テスト送信先を変えられませんでした。通信を確認して、もう一度お試しください。'
-      if (chosen && on) setError(message)
+      if (chosen && on) { if (!fieldFailure) setError(message) }
       else notifyToast(message, { tone: 'error' })
     } finally { lock.current = false; setBusy(false) }
   }
@@ -90,11 +92,11 @@ export function useTestRecipient({ accountId, enabled, me, guide }: { accountId:
     ? <Notice tone="success">自分をテスト送信先に登録しています。配信のテストを、自分のLINEで受け取れます。</Notice>
     : <Notice tone="info" action={<Button size="compact" disabled={busy} onClick={() => open(me)}>自分を登録する</Button>}>{empty ? 'テスト送信先がまだ登録されていません。' : ''}自分を登録すると、配信のテストを自分のLINEで受け取れます。ほかの人は、名前の右の「…」から登録できます。</Notice>
   const notice = mine || unknownNotice ? <>{mine}{unknownNotice}</> : null
-  const dialog = <Dialog open={picking !== null} title={picking ? `${picking.name}さんのLINEを選ぶ` : ''} description="このLINEアカウントの友だちから、本人のLINEを選んでください。選んだ人に、配信のテストが届きます。" titleIcon={<Send size={20} />}
+  const dialog = <SaveErrorScope errors={saveErrors}><Dialog open={picking !== null} title={picking ? `${picking.name}さんのLINEを選ぶ` : ''} description="このLINEアカウントの友だちから、本人のLINEを選んでください。選んだ人に、配信のテストが届きます。" titleIcon={<Send size={20} />}
     confirmLabel="テスト送信先にする" busy={busy} error={error || undefined} confirmDisabled={!friendId} confirmDisabledReason="友だちを選んでください"
     onConfirm={() => { if (picking && friendId) return save(picking, true, friendId) }} onCancel={() => { if (!busy) setPicking(null) }}>
     <div className="w-full space-y-3"><SaveErrorField names={['staffFriend', 'friendIds']}><FriendPickerField accountId={accountId} label="本人のLINE" value={friendId} names={Object.fromEntries((ready?.registered ?? []).map((item) => [item.id, item.displayName]))} onChange={setFriendId} disabled={busy} /></SaveErrorField>
       <p className="text-xs text-ink-faint">見つからない時は、先にこのLINEアカウントを友だち追加してもらってください。</p></div>
-  </Dialog>
+  </Dialog></SaveErrorScope>
   return { menuItem, notice, dialog }
 }
