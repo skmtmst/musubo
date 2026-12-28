@@ -324,3 +324,94 @@ describe('解除とつなぎ直し', () => {
     expect(await detail('T')).toMatchObject({ canReply: true });
   });
 });
+
+describe('添付を見る', () => {
+  const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 20, 0, 20, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]), Buffer.alloc(300, 7), Buffer.from([0xff, 0xd9])]);
+  const PDF = Buffer.from(`%PDF-1.4\n${'x'.repeat(200)}\n%%EOF`);
+  const file = (name: string, type: string, content: Buffer) => [`Content-Type: ${type}; name="${name}"`, `Content-Disposition: attachment; filename="${name}"`, 'Content-Transfer-Encoding: base64', '', content.toString('base64').replace(/(.{76})/g, '$1\r\n')];
+  const withFiles = (uid: number, files: string[][], id = `<f${uid}@example.net>`) => ({ uid, raw: ['From: hanako@example.net', 'Subject: files', ...(id ? [`Message-ID: ${id}`] : []), 'Content-Type: multipart/mixed; boundary=X', '', '--X', 'Content-Type: text/plain', '', 'hello', ...files.flatMap((part) => ['--X', ...part]), '--X--', ''].join('\r\n') });
+  const arrive = async (...mails: ReturnType<typeof withFiles>[]) => {
+    await call('/connection/login', 'POST', LOGIN);
+    server.mails = mails;
+    await pull();
+    return (await detail(threads()[0]!.id)).messages.flatMap((row) => row.attachments ?? []);
+  };
+  const get = (id: string, view = true, headers: Record<string, string> = {}) => app.request(`/api/account-email/A/attachments/${id}${view ? '/view' : ''}`, { headers }, env);
+  const bytes = async (response: Response) => Buffer.from(await response.arrayBuffer());
+  const code = async (response: Response) => [response.status, (await response.json() as { code?: string }).code];
+
+  it('中身は残さず、押した時にその添付の部分だけを取り寄せる。お店のメールは変えない', async () => {
+    const files = await arrive(withFiles(1, [file('photo.jpg', 'image/jpeg', JPEG), file('order.pdf', 'application/pdf', PDF), file('list.csv', 'text/csv', Buffer.from('a,b'))]));
+    expect(files.map((row) => [row.filename, row.size, row.access, row.kept])).toEqual([['photo.jpg', JPEG.length, 'view', false], ['order.pdf', PDF.length, 'view', false], ['list.csv', 3, 'save', false]]);
+    expect(data.raw.prepare('SELECT COUNT(*) AS n FROM account_email_attachment_parts').get()).toEqual({ n: 0 });
+    server.commands = [];
+    const photo = await get(files[0]!.id);
+    expect([photo.status, photo.headers.get('content-type'), photo.headers.get('cache-control'), photo.headers.get('x-content-type-options')]).toEqual([200, 'image/jpeg', 'private, no-store', 'nosniff']);
+    expect((await bytes(photo)).equals(JPEG)).toBe(true);
+    expect(server.commands.filter((row) => /STORE|EXPUNGE|SELECT|BODY\[|PEEK\[\]/.test(row))).toEqual([]);
+    expect((await bytes(await get(files[1]!.id))).equals(PDF)).toBe(true);
+    const csv = await get(files[2]!.id, false);
+    expect([csv.headers.get('content-type'), (await bytes(csv)).toString()]).toEqual(['application/octet-stream', 'a,b']);
+    expect((await get(files[2]!.id)).status).toBe(400);
+    expect(data.raw.prepare('SELECT COUNT(*) AS n FROM account_email_attachment_parts').get()).toEqual({ n: 0 });
+  });
+  it('同じ名前と大きさの添付が並んでいても、押した方を渡す', async () => {
+    const other = Buffer.from(JPEG); other[50] = 9;
+    const files = await arrive(withFiles(1, [file('photo.jpg', 'image/jpeg', JPEG), file('photo.jpg', 'image/jpeg', other)]));
+    expect((await bytes(await get(files[0]!.id))).equals(JPEG)).toBe(true);
+    expect((await bytes(await get(files[1]!.id))).equals(other)).toBe(true);
+  });
+  it('受信トレイから移したメールは、すべてのメールから探す。ごみ箱と迷惑メールは開かない', async () => {
+    const [photo] = await arrive(withFiles(1, [file('photo.jpg', 'image/jpeg', JPEG)]));
+    server.folders = { '"[Gmail]/Trash"': { flags: '\\Trash', mails: server.mails }, '&j,dg0TDhMPww6w-': { flags: '', mails: server.mails }, Work: { flags: '', mails: [] } };
+    server.mails = [];
+    server.commands = [];
+    expect(await code(await get(photo!.id))).toEqual([404, 'FILE_GONE']);
+    expect(server.commands.filter((row) => row.startsWith('EXAMINE'))).toEqual(['EXAMINE INBOX', 'EXAMINE "Sent Box"', 'EXAMINE Work']);
+    server.folders['"[Gmail]/All Mail"'] = { flags: '\\All', mails: [withFiles(40, [file('photo.jpg', 'image/jpeg', JPEG)], '<f1@example.net>')] };
+    server.commands = [];
+    expect((await get(photo!.id)).status).toBe(200);
+    expect(server.commands.filter((row) => row.startsWith('EXAMINE'))).toEqual(['EXAMINE INBOX', 'EXAMINE "[Gmail]/All Mail"']);
+  });
+  it('番号の無いメールは、中身が全部同じ物だけを渡す', async () => {
+    const [photo] = await arrive(withFiles(1, [file('photo.jpg', 'image/jpeg', JPEG)], ''));
+    expect((await bytes(await get(photo!.id))).equals(JPEG)).toBe(true);
+    server.mails = [{ uid: 2, raw: server.mails[0]!.raw.replace('hello', 'hullo') }];
+    expect(await code(await get(photo!.id))).toEqual([404, 'FILE_GONE']);
+  });
+  it('同じ番号でも、差出人が違う・中身が2通りある時は渡さない', async () => {
+    const [photo] = await arrive(withFiles(1, [file('photo.jpg', 'image/jpeg', JPEG)]));
+    const original = server.mails[0]!, other = Buffer.from(JPEG); other[50] = 9;
+    server.mails = [{ uid: 5, raw: original.raw.replace('hanako@', 'taro@') }];
+    expect(await code(await get(photo!.id))).toEqual([404, 'FILE_GONE']);
+    server.mails = [original, withFiles(6, [file('photo.jpg', 'image/jpeg', other)], '<f1@example.net>')];
+    expect(await code(await get(photo!.id))).toEqual([404, 'FILE_GONE']);
+  });
+  it('入れない・つながらない時は理由を分け、次の人を待たせたままにしない', async () => {
+    const [photo] = await arrive(withFiles(1, [file('photo.jpg', 'image/jpeg', JPEG)]));
+    server.password = 'changed';
+    expect(await code(await get(photo!.id))).toEqual([409, 'LOGIN_FAILED']);
+    expect(data.raw.prepare('SELECT failed_at,refused_count FROM account_email_logins').get()).toEqual({ failed_at: null, refused_count: 0 });
+    server.password = 'secret';
+    const hosts = server.hosts;
+    server.hosts = new Set();
+    expect(await code(await get(photo!.id))).toEqual([503, 'NOT_FETCHED']);
+    server.hosts = hosts;
+    expect((await Promise.all([get(photo!.id), get(photo!.id)])).map((row) => row.status)).toEqual([200, 200]);
+    data.raw.exec("UPDATE account_email_logins SET failed_at='2026-12-28T00:00:00.000Z'");
+    server.commands = [];
+    expect(await code(await get(photo!.id))).toEqual([409, 'LOGIN_FAILED']);
+    expect(server.commands).toEqual([]);
+  });
+  it('閲覧のみ・代理ログイン・ほかの店では見ることも保存もできず、1分30回で止まる', async () => {
+    const [photo] = await arrive(withFiles(1, [file('photo.jpg', 'image/jpeg', JPEG)]));
+    for (const view of [true, false]) for (const name of ['readonly', 'impersonating']) expect((await get(photo!.id, view, { [name]: '1' })).status).toBe(403);
+    expect((await app.request(`/api/account-email/B/attachments/${photo!.id}/view`, {}, env)).status).not.toBe(200);
+    data.raw.exec("INSERT OR REPLACE INTO auth_throttles(key,count,window_start) SELECT 'sensitive:store-mail-view:A',30,strftime('%Y-%m-%dT%H:%M:%f','now','+9 hours')");
+    expect(await code(await get(photo!.id))).toEqual([429, 'rate_limited']);
+  });
+  it('番号で書かれた文字は、元の文字で出す', () => {
+    expect(mailText({ html: '<p>Castles&#44; parks &#x2764; &#1; &amp;</p>' })).toBe('Castles, parks ❤ &#1; &');
+    expect(mailText({ text: 'A&#44; B' })).toBe('A, B');
+  });
+});

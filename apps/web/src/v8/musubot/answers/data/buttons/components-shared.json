@@ -374,6 +374,9 @@
 {"id":"b07a3685918","revision":"48e01f1d","label":"〇（数）","place":"ダッシュボード・予約の売上・統括のホームの数のカード","what":"その数の内訳や、かかわる一覧を開きます。","after":"下に内訳が出ます。もう一度押すと閉じます。統括では一覧へ移ります。"},
 {"id":"bc58e3f5334","revision":"c5a3aa7e","label":"もう一度読み込む","place":"数のカード（読み込めなかった時）","what":"読み込めなかった数を、もう一度読み込みます。","after":"読み直すだけで、設定は変わりません。"}
 ]},
+{"screens":["/chats"],"buttons":[
+{"id":"b60a94faec0","revision":"d1125ece","label":"（メールの中のURL）","place":"受信箱のメールの会話","what":"メールに書かれているURLを、別のタブで開きます。","after":"元の画面と書きかけの返信は、そのまま残ります。"}
+]},
 {"screens":["/","/auto-replies","/automations","/booking/menus","/booking/menus/staff","/broadcasts","/common-actions","/contents/vars","/coupons","/events","/form-submissions","/friend-add-settings","/friends","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/inflow-links","/reminders","/restaurant-test/dashboard","/rich-menus","/scenarios","/scenarios/detail","/scenarios/first-step","/tags","/tags/folders/new","/templates","/templates/edit","/webhooks"],"buttons":[
 {"id":"bd50eb40247","revision":"c1ba569d","label":"（選ぶ四角）","place":"一覧の左はし","what":"まとめて操作する行を選びます。見出しの四角はこのページ全部です。","after":"下に選んだ件数の帯が出ます。まだ何も実行されません。","undo":"戻せる"}
 ]},

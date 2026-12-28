@@ -1,3 +1,4 @@
+import { bodyParts, type BodyPart } from './body-parts.js';
 import { MailSocket, StoreMailError } from './mail-socket.js';
 
 /** 文字の中に改行を入れて、別の命令を差し込めないようにする。 */
@@ -5,6 +6,14 @@ export function quoteImap(value: string): string {
   if (/[\u0000-\u001f\u007f]/.test(value) || /[^\u0020-\u007e]/.test(value)) throw new StoreMailError('refused');
   return `"${value.replace(/["\\]/g, '\\$&')}"`;
 }
+
+const NEVER_LOOK = /\\(?:Noselect|NonExistent|Junk|Trash|Drafts)\b/i;
+/** 印の無いサーバーのための、迷惑メール・ごみ箱・下書きの名前（後ろの4つは日本語の名前）。 */
+const NEVER_LOOK_NAME = /(?:^|[./"])(?:Trash|Junk|Junk E-?mail|Spam|Bulk Mail|Deleted(?: Items| Messages)?|Drafts?|&MFQwf3ux-|&MLQw33ux-|&j,dg0TDhMPww6w-|&Tgtm\+DBN-)"?$/i;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const imapDay = (date: Date) => `${date.getUTCDate()}-${MONTHS[date.getUTCMonth()]}-${date.getUTCFullYear()}`;
+/** 命令に入れられない文字がある時は、断りではなく「探せない」として扱う。 */
+const searchable = (value: string) => value.length <= 400 && /^[\u0020-\u007e]+$/.test(value);
 
 export type MailboxState = { uidValidity: string; uidNext: number };
 
@@ -86,13 +95,61 @@ export class ImapInbox {
     return literals[0] ?? null;
   }
 
+  private async folders(): Promise<Array<{ flags: string; name: string }>> {
+    const { lines } = await this.command('LIST "" "*"').catch(asProtocol);
+    return lines.map((line) => /^\* LIST \(([^)]*)\) (?:"[^"]*"|NIL) (.+)$/i.exec(line))
+      .flatMap((row) => row && !/[\r\n{}]/.test(row[2]!) ? [{ flags: row[1]!, name: row[2]! }] : []);
+  }
+
+  /** 受信トレイのほかに探す所。すべてのメールが先で、迷惑メール・ごみ箱・下書きは見ない。 */
+  async otherFolders(): Promise<string[]> {
+    const rows = (await this.folders()).filter((row) => !NEVER_LOOK.test(row.flags) && !NEVER_LOOK_NAME.test(row.name) && !/^"?INBOX"?$/i.test(row.name));
+    return rows.sort((a, b) => Number(/\\All\b/i.test(b.flags)) - Number(/\\All\b/i.test(a.flags))).map((row) => row.name);
+  }
+
+  /** 読むだけで開く。開けないフォルダは飛ばせるように、偽を返す。 */
+  async openFolder(name: string): Promise<boolean> {
+    try { await this.command(`EXAMINE ${name}`); return true; }
+    catch (error) { if (error instanceof StoreMailError && error.kind === 'refused') return false; throw error; }
+  }
+
+  async uidsWithMessageId(id: string): Promise<number[]> {
+    return searchable(id) ? this.search(`HEADER Message-ID ${quoteImap(id)}`) : [];
+  }
+
+  async uidsFrom(sender: string, since: Date, before: Date): Promise<number[]> {
+    return searchable(sender) ? this.search(`SINCE ${imapDay(since)} BEFORE ${imapDay(before)} FROM ${quoteImap(sender)}`) : [];
+  }
+
+  /** 同じ1通かを確かめるための、番号と差出人の行だけ。 */
+  async identity(uid: number): Promise<Uint8Array | null> {
+    const { literals } = await this.command(`UID FETCH ${uid} (BODY.PEEK[HEADER.FIELDS (MESSAGE-ID FROM REPLY-TO)])`).catch(asProtocol);
+    return literals[0] ?? null;
+  }
+
+  async parts(uid: number): Promise<BodyPart[]> {
+    const { lines, literals } = await this.command(`UID FETCH ${uid} (BODYSTRUCTURE)`).catch(asProtocol);
+    let used = 0;
+    // 長さで届いた名前も、ほかと同じ引用符の形に直してから読む。
+    const text = lines.map((line) => line.replace(/\{\d+\}$/, () => `"${new TextDecoder().decode(literals[used++]).replace(/["\\]/g, '\\$&')}"`)).join('');
+    const at = text.search(/BODYSTRUCTURE \(/i);
+    return at < 0 ? [] : bodyParts(text.slice(at + 'BODYSTRUCTURE '.length));
+  }
+
+  /** 1つの部分の、見出しと中身。部分に分かれていないメールは、全体の見出しを使う。 */
+  async part(uid: number, part: BodyPart): Promise<[Uint8Array, Uint8Array | null]> {
+    const read = async (section: string) => (await this.command(`UID FETCH ${uid} (BODY.PEEK[${section}])`).catch(asProtocol)).literals[0] ?? null;
+    return [await read(part.single ? 'HEADER' : `${part.section}.MIME`) ?? new Uint8Array(), await read(part.section)];
+  }
+
+  /** 途中でもすぐ切る。 */
+  drop(): void { this.socket.close(); }
+
   /** 送った返信を、お店のメールの「送信済み」にも残す。入れ物が分からない時は何もしない。 */
   async keepSent(raw: string): Promise<void> {
-    const { lines } = await this.command('LIST "" "*"').catch(asProtocol);
-    const folders = lines.map((line) => /^\* LIST \(([^)]*)\) (?:"[^"]*"|NIL) (.+)$/i.exec(line)).filter((row) => row !== null);
-    const sent = folders.find((row) => /\\Sent\b/i.test(row[1]!)) ?? folders.find((row) => /(?:^|[./"])(?:Sent|Sent Messages|Sent Items|&kAFP4W4IMH8-)"?$/i.test(row[2]!));
-    const name = sent?.[2];
-    if (!name || /[\r\n{}]/.test(name)) return;
+    const folders = await this.folders();
+    const name = (folders.find((row) => /\\Sent\b/i.test(row.flags)) ?? folders.find((row) => /(?:^|[./"])(?:Sent|Sent Messages|Sent Items|&kAFP4W4IMH8-)"?$/i.test(row.name)))?.name;
+    if (!name) return;
     const length = new TextEncoder().encode(raw).byteLength;
     await this.command(`APPEND ${name} (\\Seen) {${length}}`, raw);
   }
