@@ -244,9 +244,6 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
   }
 
   const editTitle = `${EDIT_TITLES[type]}を${detail ? '編集' : '作る'}`
-  /* リッチメッセージの作る・直すは、一覧の上に開く窓で出す。上の帯の題とパンくずは一覧のまま。 */
-  const richMessageWindow = stage === 'edit' && !createUncertain
-    && type === 'template' && (detail && 'template' in detail.definition ? templateKind(detail.definition) : kind) === 'rich_message'
   /* 絵（ の進み具合・ の窓の後ろ）：配っている間も結果のあとも題は「アカウントへ配る：名前」のまま。 */
   const pageTitle = (stage === 'list' || stage === 'saved') ? listTitle : stage === 'edit' ? editTitle : `アカウントへ配る：${detail?.template.name ?? ''}`
   /* 絵（・）：店の作る・編集の画面を使うときは、上の帯は「ホーム › テンプレート／回答フォーム」だけ。 */
@@ -256,9 +253,9 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
    */
   const toListRef = useRef<() => void>(() => {})
   const windowOverList = !folderBatch && distributeFrom === 'list' && (stage === 'accounts' || stage === 'duplicates' || stage === 'result')
-  usePageTitle((stage === 'list' || stage === 'saved' || richMessageWindow || windowOverList) ? listTitle : stage === 'edit' ? editTitle : stage === 'detail' ? (detail?.template.name ?? listTitle) : pageTitle)
+  usePageTitle((stage === 'list' || stage === 'saved' || windowOverList) ? listTitle : stage === 'edit' ? editTitle : stage === 'detail' ? (detail?.template.name ?? listTitle) : pageTitle)
   /* 回答フォームの編集は、編集画面が上の帯の題を「回答フォーム」にする。一覧の段を重ねると「回答フォーム › 回答フォーム」になるので足さない。 */
-  usePageCrumbs(stage === 'list' || stage === 'saved' || richMessageWindow || windowOverList || (stage === 'edit' && type === 'form')
+  usePageCrumbs(stage === 'list' || stage === 'saved' || windowOverList || (stage === 'edit' && type === 'form')
     ? [{ label: 'ホーム', href: '/' }]
     : [{ label: listTitle, href: couponOnly ? '/hq/coupons' : LIST_HREFS[type], onSelect: () => toListRef.current() }])
 
@@ -1102,7 +1099,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
     const editorKey = `${editKind}-${detail?.template.id ?? 'new'}-${formKey}`
     const scoped = (node: React.ReactNode) => !usesHqInsert ? node : <HqInterpolationProvider key={editorKey} surface="hq_template" targetAccountIds={selected} permissionKey={String(canEdit)}>{node}</HqInterpolationProvider>
     if (editKind === 'rich_video') return scoped(<TemplateRichVideoEditor key={editorKey} host={host} inFlightSaves={hostLocks.richVideo} />)
-    if (editKind === 'rich_message') return scoped(<>{renderList()}<SaveErrorScope errors={saveErrors}><TemplateRichEditor key={editorKey} host={host} presentation="dialog" /></SaveErrorScope></>)
+    if (editKind === 'rich_message') return scoped(<SaveErrorScope errors={saveErrors}><TemplateRichEditor key={editorKey} host={host} /></SaveErrorScope>)
     if (editKind === 'message') return scoped(<SaveErrorScope errors={saveErrors}><TemplateMessageEditor key={editorKey} id={null} visual={false} host={host} /></SaveErrorScope>)
     if (editKind === 'carousel') return scoped(<SaveErrorScope errors={saveErrors}><CarouselV8 key={editorKey} host={host} /></SaveErrorScope>)
     if (editKind === 'question') return scoped(<SaveErrorScope errors={saveErrors}><QuestionNewV8 key={editorKey} host={host} /></SaveErrorScope>)

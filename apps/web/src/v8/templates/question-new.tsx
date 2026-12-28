@@ -126,7 +126,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
   const canMutate = useFeatureAccess('templates')
   const canMutateRef = useRef(canMutate)
   canMutateRef.current = canMutate
-  const [savedSnapshot, setSavedSnapshot] = useState(() => snapshotOf({ name: hostInitial?.name ?? '', category: '未分類', folderId: null, question: initialQuestion }))
+  const [savedSnapshot, setSavedSnapshot] = useState(() => snapshotOf({ name: hostInitial?.name ?? '', category: '未分類', folderId: host?.folder || null, question: initialQuestion }))
 
   const folderAccountId = id ? templateAccountId : selectedAccountId
   const storeTokenNames = useInsertTokenNames(host ? null : folderAccountId)
@@ -200,7 +200,9 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
     return () => { cancelled = true }
   }, [id, selectedAccountId, loadRetry])
 
-  const dirty = snapshotOf({ name, category, folderId, question }) !== savedSnapshot
+  /* 統括のフォルダは呼ぶ側が持つ。変えただけでも未保存として確かめる。 */
+  const currentSnapshot = snapshotOf({ name, category, folderId: host ? host.folder || null : folderId, question })
+  const dirty = currentSnapshot !== savedSnapshot
   /* 保存で落ちた欄は、その欄を赤くして真下に理由を出し、1つ目の欄へ移る。 */
   const fields = useFormErrors()
   fields.define('name', 'テンプレート名', () => (name.trim() ? null : 'テンプレート名を入力してください。'), { required: true })
@@ -209,7 +211,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
     fields.define(`extras-${index}`, `選択肢 ${index + 1} の追加処理`, () => tapExtrasError({ tagIds: choice.addTagIds, scoreChange: choice.scoreChange }) ?? (choice.behavior === 'action' ? !choice.actions?.length ? '押したあとに行うことを追加してください。' : choice.actions.map(action => actionIncompleteReason(action.actionType, action.config)).find(Boolean) ?? null : null))
     fields.define(`choice-${index}`, `選択肢 ${index + 1} のボタンの文字`, () => (!choice.label.trim() ? 'ボタンの文字を入力してください。' : choice.label.length > 20 ? 'ボタンの文字は20文字以内で入力してください。' : null), { required: true })
   })
-  const { leaveTarget, confirmLeave, cancelLeave, disarm } = useUnsavedGuard({ dirty, busy: saving || publishing, subject: '質問への変更' })
+  const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty, busy: saving || publishing || Boolean(host?.busy), subject: '質問への変更' })
   /* H-18原文の再読込対策：入力が変わるたび呼ぶ側へ一時下書きを渡す。保存と同じ形。 */
   const questionDraftSnapshot = JSON.stringify([name, question])
   useEffect(() => {
@@ -224,8 +226,9 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
     if (host) {
       if (fields.submit().length > 0) { setError(''); return false }
       setError('')
-      disarm()
-      host.onSave({ kind: 'question', name: name.trim(), question: question as unknown as Record<string, unknown>, messageContent: question.intro?.trim() || question.text }, questionStatus === 'published')
+      const result = await host.onSave({ kind: 'question', name: name.trim(), question: question as unknown as Record<string, unknown>, messageContent: question.intro?.trim() || question.text }, questionStatus === 'published')
+      /* 保存できなかった時は、入力を未保存のまま残す。 */
+      if (result !== false) setSavedSnapshot(currentSnapshot)
       return false
     }
     if (loadFailed) { setError('質問テンプレートを読み込めませんでした。もう一度読み込んでください。'); return false }
@@ -366,7 +369,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
         )}
         footerActions={(
           <>
-            <Button type="button" onClick={() => (host ? host.onCancel() : requestUnsavedAction(() => router.push('/templates')))} disabled={busy}>キャンセル</Button>
+            <Button type="button" onClick={() => (host ? guarded(host.onCancel) : requestUnsavedAction(() => router.push('/templates')))} disabled={busy}>キャンセル</Button>
             <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || loading || loadFailed} missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }} busy={saving && !publishing}>下書きを保存</Button>
             <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || loading || loadFailed || Boolean(publishReason)} disabledReason={publishReason} missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }} busy={publishing || Boolean(host?.busy)}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
           </>

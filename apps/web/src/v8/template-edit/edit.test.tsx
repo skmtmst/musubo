@@ -718,6 +718,19 @@ describe('V8 クーポン・リサーチを作る', () => {
     expect(document.activeElement).toBe(screen.getByLabelText('問 1 の選択肢 1'))
   })
 
+  it('リサーチ：一覧と同じ置き場のフォルダを選び、その ID で保存する', async () => {
+    assetsCreate.mockResolvedValue({ success: true, data: { id: 'research-1' } })
+    await mount('kind=research')
+    type(screen.getByLabelText('テンプレート名'), '満足度')
+    type(screen.getByLabelText('質問文'), '続けますか？')
+    type(screen.getByLabelText('問 1 の選択肢 1'), 'はい')
+    fireEvent.click(screen.getByRole('button', { name: 'フォルダ' }))
+    fireEvent.click(await screen.findByText('販促'))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+    await flush()
+    expect(assetsCreate).toHaveBeenCalledWith(expect.objectContaining({ kind: 'research', folderId: 'asset-folder-1' }))
+  })
+
   it('リサーチ：質問の並べ替えは、つまみのドラッグ・上下キー・押して出る「上へ／下へ」で同じ結果になる', async () => {
     const texts = () => screen.getAllByLabelText('質問文').map((el) => (el as HTMLInputElement).value)
     const results: string[][] = []
