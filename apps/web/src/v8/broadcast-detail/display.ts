@@ -47,10 +47,10 @@ export function rateText(rate: number | null | undefined): string {
  * key は作成画面の `?step=` と同じ。
  */
 export const CREATION_STEPS: ReadonlyArray<{ key: string; order: number; label: string }> = [
-  { key: 'basic', order: 1, label: '基本設定' },
-  { key: 'audience', order: 2, label: '対象者' },
-  { key: 'message', order: 3, label: 'メッセージ' },
-  { key: 'schedule', order: 4, label: '送信設定' },
+  { key: 'basic', order: 1, label: '作り方' },
+  { key: 'audience', order: 2, label: '送る相手' },
+  { key: 'message', order: 3, label: '内容' },
+  { key: 'schedule', order: 4, label: '日時' },
   { key: 'confirm', order: 5, label: '確認' },
 ]
 

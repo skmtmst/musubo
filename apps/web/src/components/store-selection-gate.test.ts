@@ -26,6 +26,7 @@ vi.mock('next/link', () => ({
 }))
 vi.mock('@/contexts/account-context', () => ({
   AccountProvider: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children),
+  useOptionalAccount: () => ({ selectedAccountId: state.selectedAccountId }),
   useAccount: () => ({
     loading: state.loading,
     selectedAccountId: state.selectedAccountId,

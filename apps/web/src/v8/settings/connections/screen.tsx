@@ -17,6 +17,7 @@ import { useServiceStates } from './use-service-states'
 import { useBookingSites, type BookingSite } from './use-booking-sites'
 import MailConnect from './mail-connect'
 import StoreChoice from './store-choice'
+import ShopifyConnect from './shopify-connect'
 import StripeConnect from './stripe-connect'
 import styles from './connections.module.css'
 
@@ -24,7 +25,7 @@ const siteState = (site: BookingSite): ConnectionState => site.paused ? 'paused'
 const SITE_CODES = ['tabelog', 'hotpepper', 'gurunavi', 'ikyu', 'retty']
 
 /** 使える店だけに出す行。使えると分かるまで出さない。 */
-const WAIT_CODES = ['stripe', 'hotpepper-beauty', 'epark', 'google-calendar']
+const WAIT_CODES = ['stripe', 'shopify', 'hotpepper-beauty', 'epark', 'google-calendar']
 
 /** 設定 › 連携。つなげるサービスを1つずつ並べ、［連携］からつなぎ始める。 */
 export default function ConnectionsScreen() {
@@ -39,10 +40,11 @@ export default function ConnectionsScreen() {
   const lockedReason = usePermissionLockReason(canManage, 'manager')
   const { sites, failed, refresh } = useBookingSites(selectedAccountId, store.id)
   const services = useServiceStates(selectedAccountId, canManage, style.data?.styleSelected === true ? style.data.style : null)
-  const { stripe } = services
+  const { stripe, shopify } = services
   const search = useSearchParams()
   const returned = search.get('stripe')
-  const [open, setOpen] = useState<string | null>(returned ? 'stripe' : search.get('open') === 'mail' ? 'mail' : null)
+  const returnedShop = search.get('shopify')
+  const [open, setOpen] = useState<string | null>(returned ? 'stripe' : returnedShop ? 'shopify' : search.get('open') === 'mail' ? 'mail' : null)
   const target = sites?.find((site) => site.code === open)
   const siteStates = sites ? Object.fromEntries(sites.map((site) => [site.code, siteState(site)]))
     : Object.fromEntries(SITE_CODES.map((code) => [code, failed || store.status === 'error' ? 'unknown' as const : store.status === 'ready' && !store.id ? 'off' as const : 'loading' as const]))
@@ -60,7 +62,7 @@ export default function ConnectionsScreen() {
   }
   const closeStripe = () => {
     setOpen(null)
-    if (returned) router.replace('/settings/connections', { scroll: false })
+    if (returned || returnedShop) router.replace('/settings/connections', { scroll: false })
   }
   return (
     <SettingsPage layout="narrow-nav" title="連携" help="ほかのサービスとつなぎます。［連携］を押すと、つなぎ方を順に案内します。" navigation={<SettingsInnerNav inline />}>
@@ -69,6 +71,7 @@ export default function ConnectionsScreen() {
       {target && selectedAccountId ? <BookingSiteConnect key={target.code} accountId={selectedAccountId} storeId={store.id} site={target} onRefresh={refresh} onClose={() => setOpen(null)} /> : null}
       {open === 'mail' && selectedAccountId ? <MailConnect key={selectedAccountId} accountId={selectedAccountId} canManage={canManage} lockedReason={lockedReason ?? ''} onChanged={services.refresh} onClose={() => setOpen(null)} /> : null}
       {open === 'stripe' && stripe && selectedAccountId ? <StripeConnect accountId={selectedAccountId} connection={stripe} returned={returned} onChanged={services.refresh} onClose={closeStripe} /> : null}
+      {open === 'shopify' && shopify && selectedAccountId ? <ShopifyConnect accountId={selectedAccountId} connection={shopify} returned={returnedShop} onChanged={services.refresh} onClose={closeStripe} /> : null}
     </SettingsPage>
   )
 }

@@ -232,18 +232,18 @@ describe('V8 一斉配信の詳細', () => {
     expect(buttonText('CSVで書き出す')).toBeUndefined()
   })
 
-  it('下書きは止まった手順（3 メッセージ）から続けるボタンと、テスト送信・CSV・「…」を置く', async () => {
+  it('下書きは止まった手順（3 内容）から続けるボタンと、テスト送信・CSV・「…」を置く', async () => {
     await render(<BroadcastDetail {...detailProps()} />)
-    const resume = linkText('3 メッセージから続ける')
+    const resume = linkText('3 内容から続ける')
     expect(resume?.getAttribute('href')).toBe('/broadcasts/new?draft=broadcast-1&step=message')
     expect(buttonText('テストを送る')).toBeTruthy()
     expect(buttonText('CSVで書き出す')).toBeTruthy()
     expect(document.querySelector('[aria-label="配信「未購入者フォロー」の操作"]')).toBeTruthy()
     // 済んだ手順は押すとその手順へ戻る（手順は型の共通部品 Steps。今の段・まだの段は押せない）。
     expect(document.querySelector('[aria-label="メッセージに戻る"]')).toBeNull()
-    await act(async () => { (document.querySelector('[aria-label="対象者に戻る"]') as HTMLButtonElement).click() })
+    await act(async () => { (document.querySelector('[aria-label="送る相手に戻る"]') as HTMLButtonElement).click() })
     expect(push).toHaveBeenCalledWith('/broadcasts/new?draft=broadcast-1&step=audience')
-    expect(host.textContent).toContain('「3 メッセージから続ける」で作るのを続けられます。')
+    expect(host.textContent).toContain('「3 内容から続ける」で作るのを続けられます。')
   })
 
   it.each(['削除する', '予約を取り消す'])('詳細の%sは記録済みの対象を示し配信の変更で閉じる', async action => {
@@ -301,10 +301,10 @@ describe('V8 一斉配信の詳細', () => {
     access.role = 'staff'
     rememberStaffIdentity({ role: 'staff', permissionViewKeys: ['/broadcasts', 'broadcast.result.export'] } as StaffMember)
     await render(<BroadcastDetail {...detailProps({ canEdit: false })} />)
-    expect(linkText('3 メッセージから続ける')).toBeUndefined()
+    expect(linkText('3 内容から続ける')).toBeUndefined()
     expect(buttonText('テストを送る')).toBeUndefined()
     expect(document.querySelector('[aria-label="配信「未購入者フォロー」の操作"]')).toBeNull()
-    expect(linkText('2 対象者')).toBeUndefined()
+    expect(linkText('2 送る相手')).toBeUndefined()
     expect(buttonText('CSVで書き出す')).toBeTruthy()
     expect(host.textContent).not.toContain('から続ける')
     expect(buttons().filter((button) => button.disabled).map((button) => button.textContent)).toEqual([])
@@ -499,13 +499,15 @@ it('予約完了は連携の有無を確認できないSlack通知を約束せ�
 it('詳細のテスト送信で共通情報の未送信理由を案内する', async () => {
   const message = 'テスト送信していません。「営業時間」の共通情報を確認してください。'
   const send = vi.spyOn(api.broadcasts, 'testSend').mockRejectedValueOnce(new ApiError(422, message, 'COMMON_VAR_UNRESOLVED'))
+  const recipients = vi.spyOn(api.accountSettings, 'getTestRecipients').mockResolvedValue({ success: true, confirmationRevision: 0, operatorId: 'staff-1', self: { id: 'me', displayName: '見本の自分', pictureUrl: null }, data: [{ id: 'me', displayName: '見本の自分', pictureUrl: null }, { id: 'other', displayName: '別の人', pictureUrl: null }] })
   try {
     await render(<BroadcastDetail {...detailProps()} />)
     await act(async () => { buttonText('テストを送る')!.click() })
+    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((el) => el.textContent?.trim() === '自分に送る')!.click() })
     expect(host.textContent).toContain(message)
     await render(<BroadcastDetail {...detailProps({broadcast:broadcast({id:'another-broadcast'})})} />)
     expect(host.textContent).not.toContain(message)
-  } finally { send.mockRestore() }
+  } finally { send.mockRestore(); recipients.mockRestore() }
 })
 describe('訂正の下書きへの導線',()=>{
  it('送信済みから下書きだけを作り、失敗後の再試行にも同じキーを使う',async()=>{

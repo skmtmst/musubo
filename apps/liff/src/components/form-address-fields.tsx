@@ -23,11 +23,13 @@ function AddressFields({
   draft,
   onChange,
   placeholder,
+  errors,
 }: {
   name: string;
   draft: AddressDraft;
   onChange: (name: string, value: unknown) => void;
   placeholder?: string;
+  errors?: Partial<Record<keyof AddressDraft, string>>;
 }) {
   const [candidates, setCandidates] = useState<PostalCodeCandidate[]>([]);
   const [looking, setLooking] = useState(false);
@@ -105,7 +107,7 @@ function AddressFields({
   };
 
   return (
-    <AddressControls draft={draft} placeholder={placeholder} looking={looking} onLookup={() => void lookup()} onChange={(next) => {
+    <AddressControls draft={draft} errors={errors} placeholder={placeholder} looking={looking} onLookup={() => void lookup()} onChange={(next) => {
       if (next.postalCode !== draft.postalCode) {
         lookupGenRef.current += 1;
         setLooking(false);

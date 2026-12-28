@@ -55,9 +55,9 @@ export const UNSENDABLE_TYPES: Partial<Record<BroadcastBubbleType, string>> = {
  * どれかにある）。
  */
 export const VALIDATION_STEP_LABEL: Record<'basic' | 'audience' | 'message', string> = {
-  basic: '基本設定',
-  audience: '対象者',
-  message: 'メッセージ',
+  basic: '作り方',
+  audience: '送る相手',
+  message: '内容',
 }
 
 export function moveMessageTypeTabFocus(

@@ -130,15 +130,7 @@
   }
 }
 
-.previewImage {
-  width: 100%;
-  aspect-ratio: 20 / 9;
-  object-fit: cover;
-}
 
-.previewBrand {
-  letter-spacing: var(--tpl-sb-ln-brand-track);
-}
 
 /*
  * 運用者へのお知らせ：数のマスは印つき（内側 16/20・間 8・数 22/26・題 12/18）。

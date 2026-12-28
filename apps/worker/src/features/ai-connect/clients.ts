@@ -8,13 +8,33 @@ const APPS = [
   { name: 'ChatGPT', hosts: ['chatgpt.com'], path: /^\/(?:connector_platform_oauth_redirect|connector\/oauth\/[\w-]{1,128})$/ },
 ] as const;
 
-export interface RedirectTarget { app: string; host: string }
+export interface RedirectTarget { app: string; host: string; desktop?: true }
+
+/**
+ * パソコンに入れた AI のアプリ（ChatGPT など）は、そのパソコンの中だけで開く口へ戻る（RFC 8252）。
+ * 鍵を受け取れるのは、申し込みを始めたアプリだけ（PKCE）。それがどのアプリかは確かめられないので、
+ * 総称の名前で出し、許可の画面で、自分から始めた接続かを確かめてもらう。
+ */
+function desktopTarget(url: URL): RedirectTarget | null {
+  const local = url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  return local && /^\/(?:auth\/)?callback(?:\/[\w-]{1,128})?$/.test(url.pathname) ? { app: 'パソコンの AI アプリ', host: `この端末の中（${url.host}）`, desktop: true } : null;
+}
+
+/** パソコンの中へ戻る時だけ、つなぐたびに変わるポートを除いて比べる（RFC 8252 7.3）。ほかは1文字も違わないこと。 */
+function sameRedirect(registered: string, requested: string): boolean {
+  if (registered === requested) return true;
+  const [a, b] = [new URL(registered), new URL(requested)];
+  return desktopTarget(a) !== null && desktopTarget(b) !== null && a.hostname === b.hostname && a.pathname === b.pathname;
+}
 
 /** 戻り先が、決めたアプリの物かを確かめる。違えば null。 */
 export function redirectTarget(uri: string): RedirectTarget | null {
   let url: URL;
   try { url = new URL(uri); } catch { return null; }
-  if (url.protocol !== 'https:' || url.port || url.username || url.password || url.search || url.hash) return null;
+  if (url.username || url.password || url.search || url.hash) return null;
+  const desktop = desktopTarget(url);
+  if (desktop) return desktop;
+  if (url.protocol !== 'https:' || url.port) return null;
   const app = APPS.find((item) => (item.hosts as readonly string[]).includes(url.hostname) && item.path.test(url.pathname));
   return app ? { app: app.name, host: url.hostname } : null;
 }
@@ -54,7 +74,7 @@ export function readAuthorizeRequest(read: (name: string) => string | undefined,
   const target = redirectTarget(redirectUri);
   const requested = read('resource');
   const valid = target !== null
-    && clientRedirectUris(clientId)?.includes(redirectUri) === true
+    && clientRedirectUris(clientId)?.some((uri) => sameRedirect(uri, redirectUri)) === true
     && read('response_type') === 'code'
     && read('code_challenge_method') === 'S256'
     && /^[\w-]{43}$/.test(codeChallenge)

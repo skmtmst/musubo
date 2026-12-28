@@ -1,5 +1,6 @@
 import { bookingAdvancedApi } from './booking-advanced'
 import { fetchApi, downloadApiFile } from '../../api'
+import { withStepUpWindow } from '../transport/step-up-window'
 import type {MemberCard,AccountAiFeature,AccountAiSetting,SavedSearchConditions,CancellationOptions,InboxRoutingTarget,InboxStrategy,CustomerSegments,RankProgram,RankTier,StoreComparisonResult,StoreComparisonDetail,AutoLineKind,AutoLineRule,BookingPassPlan,BookingPassPlanSummary,BookingPassPlanWrite,McpConnection,AiAnswerLog,QaEntry} from '@line-crm/shared';
 type Result<T>={success:true;data:T};
 type Page<T>={items:T[];total:number};
@@ -81,7 +82,7 @@ export const memberRanksApi={
 };
 export const storeComparisonApi={
  download:(id:string)=>downloadApiFile(`/api/hq/store-comparison/exports/${e(id)}/download`,'store-comparison.csv'),
- export:(filters:{from?:string;to?:string;compare?:'average'|'previous';poolId?:string;sort?:string;order?:'asc'|'desc'},key:string)=>fetchApi<Result<{id:string;replayed:boolean}>>('/api/hq/store-comparison/export',json('POST',filters,key)),
+ export:(filters:{from?:string;to?:string;compare?:'average'|'previous';poolId?:string;sort?:string;order?:'asc'|'desc'},key:string)=>withStepUpWindow('data.export','書き出し・保存',(token)=>{const init=json('POST',filters,key);return fetchApi<Result<{id:string;replayed:boolean}>>('/api/hq/store-comparison/export',token?{...init,headers:{...init.headers,'X-Step-Up-Token':token}}:init);}),
  exportStatus:(id:string)=>fetchApi<Result<{id:string;status:'pending'|'completed'|'failed';rowCount:number|null;downloadUrl:string|null;errorCode:string|null}>>(`/api/hq/store-comparison/exports/${e(id)}`),
  get:(filters:{from?:string;to?:string;compare?:'average'|'previous';sort?:string;order?:'asc'|'desc';page?:number;pageSize?:10|20|50;poolId?:string}={})=>fetchApi<Result<StoreComparisonResult>>(query('/api/hq/store-comparison',filters)),
  detail:(id:string,from?:string,to?:string)=>fetchApi<Result<StoreComparisonDetail>>(query(`/api/hq/store-comparison/${e(id)}`,{from,to})),

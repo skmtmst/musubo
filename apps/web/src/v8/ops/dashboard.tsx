@@ -114,10 +114,10 @@ export default function OpsDashboardV8() {
     try {
       const res = await opsCall(api.ops.billingSync())
       if (!res.success) {
-        setBillingSyncError(res.error || 'Stripe と同期できませんでした。時間をおいて、もう一度お試しください。')
+        setBillingSyncError(res.error || '決済サービスと同期できませんでした。時間をおいて、もう一度お試しください。')
         return
       }
-      setBillingSyncNotice(`Stripe から ${res.data.imported} 件取り込みました（失敗 ${formatNumber(res.data.failed)} 件）`)
+      setBillingSyncNotice(`決済サービスから ${res.data.imported} 件取り込みました（失敗 ${formatNumber(res.data.failed)} 件）`)
       await load()
     } finally {
       syncInFlight.current = false
@@ -192,7 +192,7 @@ export default function OpsDashboardV8() {
               {data ? <RevenueColumns rows={data.revenueByMonth} /> : <ListState permissionScope="ops" kind="loading" title="読み込んでいます" />}
               <div className={styles.chartFoot}>
                 <p className={parts.note}>単位：千円（月額の合計）・{data ? revenueSourceLabel(data.pricing, data.lastSyncedAt) : emptyValue('unknown')}</p>
-                <Button size="compact" lockedReason={lock} disabled={syncingBilling || access === 'unknown'} busy={syncingBilling} busyLabel="同期しています…" onClick={() => syncBilling()}>Stripe と同期</Button>
+                <Button size="compact" lockedReason={lock} disabled={syncingBilling || access === 'unknown'} busy={syncingBilling} busyLabel="同期しています…" onClick={() => syncBilling()}>決済サービスと同期</Button>
               </div>
               {billingSyncNotice ? <p role="status" className={parts.status}>{billingSyncNotice}</p> : null}
               {billingSyncError ? <Notice tone="danger" className={parts.alertNoticePlacement} >{billingSyncError}</Notice> : null}
@@ -312,10 +312,10 @@ function RevenueColumns({ rows }: { rows: Array<{ label: string; yen: number; cu
 
 function revenueSourceLabel(pricing: 'stripe_actual' | 'list_price', lastSyncedAt: string | null): string {
   if (pricing === 'list_price') return '定価で数えています'
-  if (!lastSyncedAt) return 'Stripe の入金実績'
+  if (!lastSyncedAt) return '決済サービスの入金実績'
   const date = new Date(lastSyncedAt)
-  if (!Number.isFinite(date.getTime())) return 'Stripe の入金実績'
-  return `Stripe の入金実績（最後に取り込んだ日時 ${formatDateTime(date)}）`
+  if (!Number.isFinite(date.getTime())) return '決済サービスの入金実績'
+  return `決済サービスの入金実績（最後に取り込んだ日時 ${formatDateTime(date)}）`
 }
 
 /** 平均の初回返信（2.4 時間のように小数1桁の時間）。 */

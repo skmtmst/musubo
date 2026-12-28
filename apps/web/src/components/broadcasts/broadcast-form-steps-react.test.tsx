@@ -74,7 +74,7 @@ describe('作成画面の5段の帯（設計 LMiL2）', () => {
     const band = container.querySelector('nav[aria-label="配信作成の進み"]')
     expect(band).not.toBeNull()
     expect(band!.querySelectorAll('li')).toHaveLength(5)
-    expect(band!.querySelector('li[data-step-state="current"]')?.textContent).toContain('配信対象')
+    expect(band!.querySelector('li[data-step-state="current"]')?.textContent).toContain('送る相手')
   })
 
   it('段の飛び先の id を持つ節が、作成画面に実在する', async () => {
@@ -100,36 +100,30 @@ describe('予約の注意書き（設計 Bw0zt）', () => {
   it('日時を指定したときだけ、送信直前に数え直し人数が増減しうることを書く', async () => {
     await render({ step: 'schedule', scheduled: true })
     const section = container.querySelector('#broadcast-step-schedule')!
-    expect(section.textContent).toContain('もう一度対象を数え直してから送ります')
-    expect(section.textContent).toContain('いま出ている人数から増減することがあります')
+    expect(section.textContent).toContain('届く人は、その時間にもう一度数えます')
+    expect(section.textContent).toContain('人数が少し変わることがあります')
     act(() => root.unmount()); container.remove()
 
     await render({ step: 'schedule', scheduled: false })
-    expect(container.querySelector('#broadcast-step-schedule')!.textContent).not.toContain('もう一度対象を数え直してから送ります')
+    expect(container.querySelector('#broadcast-step-schedule')!.textContent).not.toContain('その時間にもう一度数えます')
   })
 })
 
-describe('配信前チェックの窓（設計 vW4Es）', () => {
-  async function openPreflightDialog() {
-    await act(async () => { fireEvent.click(buttons('配信前チェックを確認')[0]) }); await flush()
-    const dialog = document.querySelector<HTMLElement>('[data-design-node="vW4Es"] [role="dialog"]')
-    if (!dialog) throw new Error('配信前チェックの窓（vW4Es）が開いていない')
-    return dialog
-  }
+describe('確認の段の人数', () => {
+  const audience = () => container.querySelector('[data-preflight-check="audience"]')!
 
-  it('数えた人数を確かめる項目として出す', async () => {
+  it('数えた人数を「だれに」の行に出す', async () => {
     await render({ step: 'confirm' })
-    const dialog = await openPreflightDialog()
-    expect(dialog.textContent).toContain('対象人数 37人を確認してください')
-    expect(dialog.textContent).not.toContain('対象人数をまだ取得できていません')
+    expect(audience().textContent).toContain('37人')
+    expect(audience().getAttribute('data-check-state')).toBe('done')
   })
 
-  it('数えられていないときは、確認したとは書かず未取得と書く', async () => {
+  it('数えられていないときは人数を出さず、済みにしない', async () => {
     mocks.preflight.mockRejectedValue(new Error('500'))
     await render({ step: 'confirm' })
-    const dialog = await openPreflightDialog()
-    expect(dialog.textContent).toContain('対象人数をまだ取得できていません')
-    expect(dialog.textContent).not.toMatch(/対象人数 [\d,]+人を確認してください/)
+    expect(audience().textContent).toContain('—')
+    expect(audience().textContent).not.toMatch(/\d人/)
+    expect(audience().getAttribute('data-check-state')).toBe('pending')
   })
 })
 
@@ -154,15 +148,10 @@ describe('撮影用の完成状態', () => {
   })
 })
 
-describe('配信前チェックの状態と設定へのリンク', () => {
-  async function openChecks() {
-    await act(async () => { fireEvent.click(buttons('配信前チェックを確認')[0]) }); await flush()
-    const dialog = document.querySelector<HTMLElement>('[data-design-node="vW4Es"] [role="dialog"]')!
-    expect(dialog).toBeTruthy()
-    return dialog
-  }
-  function icon(dialog: HTMLElement) { return dialog.querySelector('h2 svg')! }
-  function settingsLink(dialog: HTMLElement) { return [...dialog.querySelectorAll('a')].find(a => a.textContent?.includes('LINEの接続設定を見る')) }
+describe('確認の段の送信枠と、設定へのリンク', () => {
+  const row = () => container.querySelector<HTMLElement>('[data-preflight-check="quota"]')!
+  const settingsLink = () => [...row().querySelectorAll('a')].find(a => a.textContent?.includes('LINEの接続を見る'))
+  const recount = () => [...row().querySelectorAll('button')].find(b => b.textContent?.includes('もう一度確かめる'))
   function quota(state: 'available' | 'unavailable' | 'insufficient') {
     return { state, monthlyUsed: state === 'unavailable' ? null : 100, monthlyLimit: state === 'unavailable' ? null : 1000, remaining: state === 'unavailable' ? null : state === 'insufficient' ? 10 : 900, planned: 37, reason: state === 'unavailable' ? 'LINEの接続用の鍵が受け付けられていません。' : null }
   }
@@ -170,60 +159,50 @@ describe('配信前チェックの状態と設定へのリンク', () => {
     mocks.preflight.mockResolvedValue({ success: true, data: { audienceCount: 37, hiddenExcluded: 0, warnings: [], quota: quota(state) } })
   }
 
-  it('全行を確認できた窓だけ成功の印を示し、接続設定へのリンクは出さない', async () => {
+  it('全行を確認できた時だけ全部を済みにし、接続設定へのリンクは出さない', async () => {
     setQuota('available'); await render({ step: 'confirm', scheduled: true })
-    const dialog = await openChecks()
-    expect([...container.querySelectorAll('[data-preflight-check]')].every(row => row.getAttribute('data-check-state') === 'done')).toBe(true)
-    expect(icon(dialog).classList.contains('lucide-circle-check')).toBe(true)
-    expect(settingsLink(dialog)).toBeUndefined()
-    expect(dialog.textContent).toContain('確認結果です')
+    expect([...container.querySelectorAll('[data-preflight-check]')].every(item => item.getAttribute('data-check-state') === 'done')).toBe(true)
+    expect(settingsLink()).toBeUndefined()
+    expect(recount()).toBeUndefined()
   })
 
-  it.each(['unavailable', 'insufficient'] as const)('送信枠が%sの窓では警告の印と行をそろえる', async state => {
+  it.each(['unavailable', 'insufficient'] as const)('送信枠が%sの時は済みにせず、理由を出す', async state => {
     setQuota(state); await render({ step: 'confirm', scheduled: true })
-    const dialog = await openChecks()
-    expect(icon(dialog).classList.contains('lucide-triangle-alert')).toBe(true)
-    const pending = [...container.querySelectorAll('[data-check-state="pending"]')]
-    expect(pending.length).toBeGreaterThan(0)
-    expect([...dialog.querySelectorAll('li')].filter(row => row.textContent?.startsWith('⚠'))).toHaveLength(pending.length)
-    expect(container.querySelector('#broadcast-step-confirm')?.textContent).toContain(`${pending.length}件の確認が残っています`)
+    expect(row().getAttribute('data-check-state')).toBe('pending')
     if (state === 'unavailable') {
-      expect(dialog.textContent).toContain('LINEの接続用の鍵が受け付けられていません。')
-      expect(settingsLink(dialog)?.getAttribute('href')).toBe('/accounts/detail?id=acc-1')
+      expect(row().textContent).toContain('LINEの接続用の鍵が受け付けられていません。')
+      expect(settingsLink()?.getAttribute('href')).toBe('/accounts/detail?id=acc-1')
     } else {
-      expect(dialog.textContent).toContain('現在の送信枠では37通を送信できません')
-      expect(settingsLink(dialog)).toBeUndefined()
+      expect(container.textContent).toContain('今月の送信枠が足りません')
+      expect(settingsLink()).toBeUndefined()
     }
     expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.update).not.toHaveBeenCalled()
   })
 
-  it.each([false, true])('送信枠を取得できていない窓は成功と断定しない（取得失敗=%s）', async failed => {
+  it.each([false, true])('送信枠を取得できていない時は成功と断定せず、もう一度確かめられる（取得失敗=%s）', async failed => {
     if (failed) mocks.preflight.mockRejectedValue(new Error('fixture failure'))
     await render({ step: 'confirm', scheduled: true })
-    const dialog = await openChecks()
-    expect(icon(dialog).classList.contains('lucide-triangle-alert')).toBe(true)
-    expect(dialog.textContent).toContain('送信枠は未確認です')
-    expect(dialog.textContent).not.toContain('対象・メッセージ・日時・送信枠を確認しました')
-    expect(settingsLink(dialog)?.getAttribute('href')).toBe('/accounts/detail?id=acc-1')
+    expect(row().getAttribute('data-check-state')).toBe('pending')
+    expect(row().textContent).toContain('送信枠は未確認です')
+    setQuota('available')
+    await act(async () => { fireEvent.click(recount()!) }); await flush()
+    expect(row().getAttribute('data-check-state')).toBe('done')
   })
 
   it.each([['acc /?&', '/accounts/detail?id=acc%20%2F%3F%26'], [null, '/accounts']])('設定へのリンクは選択中のアカウントだけを使う（%s）', async (account, href) => {
     mocks.accountId = account; await render({ step: 'confirm' })
-    const dialog = await openChecks()
-    expect(settingsLink(dialog)?.getAttribute('href')).toBe(href)
+    expect(settingsLink()?.getAttribute('href')).toBe(href)
     expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.update).not.toHaveBeenCalled()
   })
 
-  it('窓を開いたままアカウントを切り替えると設定への行き先も新しい対象へ追従する', async () => {
+  it('アカウントを切り替えると設定への行き先も新しい対象へ追従する', async () => {
     setQuota('unavailable'); await render({ step: 'confirm' })
-    expect(settingsLink(await openChecks())?.getAttribute('href')).toBe('/accounts/detail?id=acc-1')
+    expect(settingsLink()?.getAttribute('href')).toBe('/accounts/detail?id=acc-1')
     mocks.accountId = 'acc-2'
     await act(async () => {
       root.render(<BroadcastForm visualQaAugustCampaign currentStep="confirm" tags={[]} initialCondition={{ operator: 'OR', rules: [{ type: 'tag_exists', value: 'vip' }] }} onSuccess={() => {}} onCancel={() => {}} />)
     }); await flush()
-    const dialog = document.querySelector<HTMLElement>('[data-design-node="vW4Es"] [role="dialog"]') ?? await openChecks()
-    expect(settingsLink(dialog)?.getAttribute('href')).toBe('/accounts/detail?id=acc-2')
-    expect(settingsLink(dialog)?.getAttribute('href')).not.toContain('acc-1')
+    expect(settingsLink()?.getAttribute('href')).toBe('/accounts/detail?id=acc-2')
     expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.update).not.toHaveBeenCalled()
   })
 
@@ -231,9 +210,7 @@ describe('配信前チェックの状態と設定へのリンク', () => {
     setQuota('unavailable'); await render({ step: 'confirm' })
     const input = container.querySelector<HTMLInputElement>('input[placeholder="例：8月キャンペーンのお知らせ"]')!
     await act(async () => { setTextControlValue(input, '入力を保持する配信') }); await flush()
-    const dialog = await openChecks(), link = settingsLink(dialog)!
-    expect(link).toBeTruthy()
-    await act(async () => { fireEvent.click(link) }); await flush()
+    await act(async () => { fireEvent.click(settingsLink()!) }); await flush()
     const leave = [...document.querySelectorAll<HTMLElement>('[role="dialog"],[role="alertdialog"]')].find(el => el.querySelector('h2')?.textContent?.includes('保存していない変更があります'))!
     expect(leave).toBeTruthy()
     expect(mocks.push).not.toHaveBeenCalled()
