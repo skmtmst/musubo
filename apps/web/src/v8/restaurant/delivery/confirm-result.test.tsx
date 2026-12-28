@@ -559,7 +559,9 @@ describe('確認待ちの注文', () => {
     const button = await within(detail).findByRole('button', { name: '結果を記録する' })
     expect(button.getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(button)
-    expect(await screen.findByText('この操作はオーナーか管理者だけができます。')).toBeTruthy()
+    /* 同じ理由は止める・再開のボタンにも付くので、押したボタン自身の理由だけを見る。 */
+    const reason = (button.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join('')
+    expect(reason).toContain('この操作はオーナーか管理者だけができます。')
     expect(screen.queryByRole('dialog', { name: '配達サービスで確かめた結果を記録' })).toBeNull()
   })
 
