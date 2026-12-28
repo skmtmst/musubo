@@ -2414,3 +2414,5 @@
 - [来店スタンプの特典を使った後の画面をすぐ出すようにした反映履歴](release-log/unreleased/0000-kenta-stamp-use-screen-1227.md) — 反映履歴、確認 2026-12-27。
 - [お店の共用タブレットで来店スタンプを押す画面とクーポンを使う画面の追加履歴](release-log/unreleased/0000-kenta-store-device-stamp-coupon.md) — 反映履歴、確認 2026-12-26。
 - [スタンプ履歴・飲食店予約の小修正](release-log/unreleased/0000-kenta-stamp-small-1228.md) — 反映履歴、確認 2026-12-28。
+
+- [来店スタンプの確認と前のカード表示の修正](release-log/unreleased/0000-kenta-stamp-followups-1228.md) — 反映履歴、確認 2026-12-28。
