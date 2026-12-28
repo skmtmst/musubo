@@ -293,10 +293,16 @@ async function authenticateRequest(c: Context<Env>, next: Next): Promise<Respons
     isStoreDeviceStaff(staff)
     && staff.credential === 'session'
     && isStoreDeviceHumanActionRequest(method, path, c.req.query('touch'));
+  const elapsedRaw = c.req.query('elapsedMs');
+  const elapsedMs = elapsedRaw === undefined ? 0 : Number(elapsedRaw);
+  if (trackHumanAction && elapsedRaw !== undefined && (!elapsedRaw.trim() || !Number.isFinite(elapsedMs) || elapsedMs < 0 || elapsedMs > STORE_DEVICE_IDLE_LOCK_MS)) {
+    return c.json({ success: false, error: 'Invalid elapsedMs' }, 400);
+  }
+  const actionAtMs = Date.now() - elapsedMs;
   const sessionTokenHash = trackHumanAction ? await adminSessionTokenHashFromRequest(c) : null;
   await next();
   if (sessionTokenHash && c.res.status < 400) {
-    await touchStoreDeviceSession(c.env.DB, sessionTokenHash, staff.id, Date.now());
+    await touchStoreDeviceSession(c.env.DB, sessionTokenHash, staff.id, actionAtMs);
   }
 }
 

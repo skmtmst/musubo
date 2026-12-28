@@ -40,14 +40,14 @@ function canSendStoreDeviceServerTouch(): boolean {
   return true
 }
 
-async function sendStoreDeviceServerTouch(sentAtMs: number): Promise<void> {
+async function sendStoreDeviceServerTouch(sentAtMs: number, humanAtMs = sentAtMs): Promise<void> {
   if (touchInFlight || !canSendStoreDeviceServerTouch()) return
   touchInFlight = true
   // タブをまたいだ二重送信を避けるため送信開始時点で時刻を記録する
   setStoreDeviceLastServerTouchAt(sentAtMs)
   try {
     const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/+$/, '')
-    const response = await fetch(`${apiUrl}/api/auth/session?touch=1`, {
+    const response = await fetch(`${apiUrl}/api/auth/session?touch=1&elapsedMs=${Math.max(0, Date.now() - humanAtMs)}`, {
       method: 'GET',
       credentials: 'include',
       cache: 'no-store',
@@ -103,7 +103,7 @@ export function notifyStoreDeviceServerTouchIfDue(
     if (latestTouch !== null && pendingAt <= latestTouch) return
     const fireAt = Date.now()
     if (latestTouch !== null && fireAt - latestTouch < minIntervalMs) return
-    void sendStoreDeviceServerTouch(fireAt)
+    void sendStoreDeviceServerTouch(fireAt, pendingAt)
   }, delayMs)
 }
 
@@ -114,6 +114,9 @@ export function notifyStoreDeviceServerTouchIfDue(
 export async function revokeStoreDeviceServerSession(): Promise<boolean> {
   cancelPendingStoreDeviceServerTouch()
   if (revokeInFlight) return revokeInFlight
+  const targetKey = 'lh_store_device_revoke_target'
+  const target = window.localStorage.getItem(targetKey)
+  if (!target) { setStoreDevicePendingLogout(true); return false }
   revokeInFlight = (async () => {
     try {
       const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/+$/, '')
@@ -125,7 +128,7 @@ export async function revokeStoreDeviceServerSession(): Promise<boolean> {
           // ignore
         }
       }
-      const response = await fetch(`${apiUrl}/api/auth/logout`, {
+      const response = await fetch(`${apiUrl}/api/auth/logout?sessionTarget=${encodeURIComponent(target)}`, {
         method: 'POST',
         credentials: 'include',
         headers: {
@@ -139,15 +142,10 @@ export async function revokeStoreDeviceServerSession(): Promise<boolean> {
         setStoreDevicePendingLogout(true)
         return false
       }
-      if (typeof window !== 'undefined') {
-        try {
-          window.localStorage.removeItem('lh_api_key')
-          window.localStorage.removeItem('lh_csrf')
-        } catch {
-          // ignore
-        }
-      }
-      clearAdminSession()
+      if (window.localStorage.getItem(targetKey) !== target) return true
+      window.localStorage.removeItem(targetKey)
+      // 再送は別タブで始まった新しいログインの資格情報を消さない。
+      // 手元の認証情報の掃除は、人が再ログインを選んだ時に行う。
       forgetAuthCheck()
       clearCommonCaches()
       setStoreDevicePendingLogout(false)
@@ -160,4 +158,32 @@ export async function revokeStoreDeviceServerSession(): Promise<boolean> {
     }
   })()
   return revokeInFlight
+}
+
+/** ロック前に現在のログインを照合する。秘密値は保存しない。 */
+export async function captureStoreDeviceSessionTarget(): Promise<boolean> {
+  try {
+    const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/+$/, '')
+    const response = await fetch(`${apiUrl}/api/auth/session`, { credentials: 'include', cache: 'no-store', headers: adminSessionHeaders() })
+    if (response.status === 401) { window.localStorage.setItem('lh_store_device_revoke_target', '0'.repeat(64)); return true }
+    if (!response.ok) return false
+    const result = await response.json()
+    const target = result.data?.sessionTarget
+    if (typeof target !== 'string' || !/^[a-f0-9]{64}$/.test(target)) return false
+    window.localStorage.setItem('lh_store_device_revoke_target', target)
+    return true
+  } catch { return false }
+}
+
+/** 人が選んだログアウトはタブの資格情報とCookieの両方の終了を確認する。 */
+export async function finishStoreDeviceServerLogout(): Promise<boolean> {
+  setStoreDevicePendingLogout(true)
+  if (!window.localStorage.getItem('lh_store_device_revoke_target') && !await captureStoreDeviceSessionTarget()) return false
+  if (!await revokeStoreDeviceServerSession()) return false
+  setStoreDevicePendingLogout(true)
+  if (!await captureStoreDeviceSessionTarget() || !await revokeStoreDeviceServerSession()) return false
+  clearAdminSession()
+  setStoreDevicePendingLogout(true)
+  if (!await captureStoreDeviceSessionTarget() || !await revokeStoreDeviceServerSession()) return false
+  return true
 }

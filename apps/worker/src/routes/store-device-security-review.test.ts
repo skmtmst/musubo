@@ -655,6 +655,19 @@ describe('店舗共用端末のサーバー側安全検査', () => {
     expect(sessions.map((item) => item.token_hash)).toEqual(['hash-later', 'hash-earlier']);
   });
 
+  it('遅れた操作通知は受信時刻へ延ばさず、不正な経過時間を拒否する', async () => {
+    const hash = await sha256Hex('tok-elapsed');
+    await createAdminSession(fixture.db, hash, 'staff-store-device', new Date(NOW.getTime()+12*3600_000).toISOString());
+    vi.setSystemTime(new Date(NOW.getTime()+25*60_000));
+    for (const elapsed of ['-1','NaN','1800001','']) {
+      expect((await callApi('/api/auth/session?touch=1&elapsedMs='+elapsed, {bearer:'lh_session:tok-elapsed'})).status).toBe(400);
+    }
+    expect((await callApi('/api/auth/session?touch=1&elapsedMs=1200000', {bearer:'lh_session:tok-elapsed'})).status).toBe(200);
+    expect(fixture.raw.prepare('SELECT value FROM platform_settings WHERE key=?').get('auth.store_device.last_action:'+hash)).toEqual({value:String(NOW.getTime()+5*60_000)});
+    vi.setSystemTime(new Date(NOW.getTime()+35*60_000));
+    expect((await callApi('/api/auth/session', {bearer:'lh_session:tok-elapsed'})).status).toBe(401);
+  });
+
   it('人が画面を触った時の GET /api/auth/session?touch=1 だけで30分無操作タイマーを延ばし、朝4時の上限や担当者必須の書き込み境界は緩めない', async () => {
     const touchHash = await sha256Hex('tok-touch-device');
     const plainHash = await sha256Hex('tok-plain-session-poll');
