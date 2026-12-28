@@ -162,6 +162,7 @@
   "visit_stamp_paper_photos": {"friendColumns":["friend_id"],"lineUserColumn":false,"references":[{"parent":"friends","columns":[{"column":"friend_id","parentColumn":"id"}]}]},
   "visit_stamp_paper_requests": {"friendColumns":["friend_id","submitted_friend_id"],"lineUserColumn":false,"references":[{"parent":"friends","columns":[{"column":"submitted_friend_id","parentColumn":"id"}]},{"parent":"friends","columns":[{"column":"friend_id","parentColumn":"id"}]}]},
   "visit_stamp_qr_codes": {"friendColumns":["consumed_friend_id"],"lineUserColumn":false,"references":[]},
+  "visit_stamp_transfers": {"friendColumns":["from_friend_id"],"lineUserColumn":false,"references":[]},
   "visit_stamp_wallets": {"friendColumns":["friend_id"],"lineUserColumn":false,"references":[{"parent":"friends","columns":[{"column":"friend_id","parentColumn":"id"}]}]},
   "webinar_action_executions": {"friendColumns":["friend_id"],"lineUserColumn":false,"references":[{"parent":"friends","columns":[{"column":"friend_id","parentColumn":"id"}]}]},
   "webinar_followups": {"friendColumns":["friend_id"],"lineUserColumn":false,"references":[{"parent":"friends","columns":[{"column":"friend_id","parentColumn":"id"}]}]},
