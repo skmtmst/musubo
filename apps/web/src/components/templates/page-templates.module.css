@@ -64,6 +64,8 @@
 /* 境目は帯が持つ。包みは同じ線を重ねない。 */
 :global(:root) .stats { border: 0; flex-shrink: 0; }
 :global(:root) .notice { padding: 0 var(--polish-space-section) var(--polish-space-card); }
+/* タブの下線の直後に知らせが来る時は、線と接しないよう上も空ける。 */
+:global(:root) .frame > :is(.tabs, :has([role='tablist'])):not(.heading) + .notice { padding-top: var(--space-12); }
 :global(:root) .section { padding: var(--tpl-section-pad); min-width: 0; display: flex; flex-direction: column; gap: var(--tpl-section-gap); border-bottom: 1px solid var(--color-hairline); }
 :global(:root) .split { display: flex; flex: 1; min-width: 0; }
 :global(:root) .main { min-width: 0; flex: 1; }
