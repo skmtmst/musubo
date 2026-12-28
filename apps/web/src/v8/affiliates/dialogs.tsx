@@ -7,7 +7,7 @@ import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-
 import Button from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
-import Dialog, { DialogActions } from '@/components/shared/dialog'
+import Dialog, { DialogActions, DialogColumns } from '@/components/shared/dialog'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import { TableHeadRow, Td, Th } from '@/components/shared/table'
@@ -629,7 +629,7 @@ export function AffiliatePaymentConfirmDialog({
   const finished = Boolean(created) || (Boolean(settled) && phase === 'empty')
 
   return (
-    <SaveErrorScope errors={saveErrors}><Dialog open title={finished ? `${target.name} への支払いは確定済みです` : title} description={finished ? undefined : '確定すると、この金額で固定されます。'} onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={(<DialogActions align="center">
+    <SaveErrorScope errors={saveErrors}><Dialog open title={finished ? `${target.name} への支払いは確定済みです` : title} description={finished ? undefined : '確定すると、この金額で固定されます。'} onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={(<DialogActions align="center" leadingAction={<p className="min-w-0 flex-1 text-xs text-ink-faint">振込そのものはここでは行いません。1件ずつ確定した分は、振込用CSVに入りません。</p>}>
 
           <>
             <Button type="button" onClick={onClose} disabled={busy} className="gap-1.5"><X size={16} />{finished ? '閉じる' : 'キャンセル'}</Button>
@@ -644,108 +644,130 @@ export function AffiliatePaymentConfirmDialog({
           </>
         </DialogActions>)}>
         <div className="w-full space-y-3">
-      <OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} />
       {settled && !invalidSession ? <div><Notice tone="info"><Sentences>{created
         ? `支払いは確定しました（${yen(settled.record.amount)}・${formatNumber(settled.record.conversionCount)}件）。\n${created.text}`
         : settledText(settled.record, settled.chosen)}</Sentences></Notice></div> : null}
       {unsureText && usable ? <div><Notice tone="warn" role="alert"><Sentences>{unsureText}</Sentences></Notice></div> : null}
       {invalidSession ? (
-        <Notice tone="warn">アカウントが変わりました。窓を閉じて選び直してください</Notice>
+        <>
+          <OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} />
+          <Notice tone="warn">アカウントが変わりました。窓を閉じて選び直してください</Notice>
+        </>
       ) : !scope?.accountId || scope.stale ? (
-        <Notice tone="warn" message={!scope?.accountId ? '対象のLINEアカウントを確認できません。閉じてから確認し直してください。' : 'アカウントが変わりました。窓を閉じて選び直してください'} />
+        <>
+          <OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} />
+          <Notice tone="warn" message={!scope?.accountId ? '対象のLINEアカウントを確認できません。閉じてから確認し直してください。' : 'アカウントが変わりました。窓を閉じて選び直してください'} />
+        </>
       ) : phase === 'loading' ? (
-        <ListState kind="loading" title="確定する内容を読み込んでいます" />
-      ) : created || phase === 'unchecked' ? null : phase === 'error' ? (
-        <ListState
-          kind="error"
-          title="確定する内容を表示できませんでした"
-          description="金額を0とは扱いません。読み直してから確定してください。"
-          onRetry={() => { void load(held) }}
-        />
+        <>
+          <OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} />
+          <ListState kind="loading" title="確定する内容を読み込んでいます" />
+        </>
+      ) : created || phase === 'unchecked' ? (
+        <OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} />
+      ) : phase === 'error' ? (
+        <>
+          <OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} />
+          <ListState
+            kind="error"
+            title="確定する内容を表示できませんでした"
+            description="金額を0とは扱いません。読み直してから確定してください。"
+            onRetry={() => { void load(held) }}
+          />
+        </>
       ) : phase === 'empty' ? (
-        <ListState
-          kind="empty"
-          title="確定できる報酬はありません"
-          description="保留期間を過ぎた承認済み成果があると、ここに内訳が表示されます。"
-        />
+        <>
+          <OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} />
+          <ListState
+            kind="empty"
+            title="確定できる報酬はありません"
+            description="保留期間を過ぎた承認済み成果があると、ここに内訳が表示されます。"
+          />
+        </>
       ) : preview ? (
-        <div className="space-y-3">
-          <dl className="grid grid-cols-2 gap-3 rounded-control bg-canvas-sunken p-4 sm:grid-cols-3">
-            <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">確定する額</dt><dd className="text-ink mt-1 text-lg font-medium">{yen(preview.amount)}</dd></div>
-            <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">成果の件数</dt><dd className="text-ink mt-1 text-lg font-medium">{formatNumber(preview.conversionCount)} 件</dd></div>
-            <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">締め日</dt><dd className="text-ink mt-1 whitespace-nowrap text-lg font-medium">{dateLabel(periodTo ?? preview.closeDate)}</dd></div>
-          </dl>
+        <DialogColumns
+          summary={
+            <div className="space-y-3">
+              <OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} />
+              <dl className="grid grid-cols-2 gap-3 rounded-control bg-canvas-sunken p-4 sm:grid-cols-3">
+                <div className="min-w-0"><dt className="text-ink-faint text-xs">確定する額</dt><dd className="text-ink mt-1 whitespace-nowrap text-lg font-medium">{yen(preview.amount)}</dd></div>
+                <div className="min-w-0"><dt className="text-ink-faint text-xs">成果の件数</dt><dd className="text-ink mt-1 whitespace-nowrap text-lg font-medium">{formatNumber(preview.conversionCount)} 件</dd></div>
+                <div className="min-w-0"><dt className="text-ink-faint text-xs">締め日</dt><dd className="text-ink mt-1 whitespace-nowrap text-lg font-medium">{dateLabel(periodTo ?? preview.closeDate)}</dd></div>
+              </dl>
 
-          {deductionNote ? <div><Notice tone="warn" message={deductionNote} /></div> : null}
-
-          <div className="border-hairline overflow-hidden rounded-control border">
-            <table className="w-full text-sm">
-              <thead><TableHeadRow><Th>案件</Th><Th align="right">認めた</Th><Th align="right">1件の報酬</Th><Th align="right">小計</Th></TableHeadRow></thead>
-              <tbody className="divide-hairline divide-y">
-                {preview.breakdown.map((line) => (
-                  <tr key={line.offerName}><Td emphasis="name">{line.offerName}</Td><Td align="right">{formatNumber(line.conversions)}件</Td><Td align="right">{line.unitReward == null ? emptyValue('unknown') : yen(line.unitReward)}</Td><Td align="right" emphasis="amount">{yen(line.subtotal)}</Td></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {/*
-            プレビューAPIは承認済み成果のみを返し却下・保留件数は含まないため、
-            取得できない件数は推測で出さず、内訳の対象範囲を文章で説明する。
-          */}
-          <p className="text-ink-faint text-xs">
-            この内訳には、認めて保留期間を過ぎた成果だけが入っています。却下した成果と保留期間中の成果は含まれません。
-          </p>
-
-          <div className="flex items-center gap-3 rounded-control border border-hairline bg-canvas-sunken px-4 py-3 text-sm">
-            <Landmark size={20} className="shrink-0 text-ink-faint" aria-hidden="true" />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-ink">振込先　{settlement?.bankProfileRegistered ? '登録済み' : '登録されていません'}</p>
-              <p className="mt-0.5 text-xs text-ink-faint">
-                口座番号は本人だけに表示します。登録と修正は、本人が自分のLINEから行います。
+              <div className="border-hairline overflow-hidden rounded-control border">
+                <table className="w-full text-sm">
+                  <thead><TableHeadRow><Th>案件</Th><Th align="right">認めた</Th><Th align="right">1件の報酬</Th><Th align="right">小計</Th></TableHeadRow></thead>
+                  <tbody className="divide-hairline divide-y">
+                    {preview.breakdown.map((line) => (
+                      <tr key={line.offerName}><Td emphasis="name">{line.offerName}</Td><Td align="right">{formatNumber(line.conversions)}件</Td><Td align="right">{line.unitReward == null ? emptyValue('unknown') : yen(line.unitReward)}</Td><Td align="right" emphasis="amount">{yen(line.subtotal)}</Td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {/*
+                プレビューAPIは承認済み成果のみを返し却下・保留件数は含まないため、
+                取得できない件数は推測で出さず、内訳の対象範囲を文章で説明する。
+              */}
+              <p className="text-ink-faint text-xs">
+                この内訳には、認めて保留期間を過ぎた成果だけが入っています。却下した成果と保留期間中の成果は含まれません。
               </p>
             </div>
+          }
+        >
+          <div className="space-y-3">
+            {deductionNote ? <div><Notice tone="warn" message={deductionNote} /></div> : null}
+
+            <div className="flex items-center gap-3 rounded-control border border-hairline bg-canvas-sunken px-4 py-3 text-sm">
+              <Landmark size={20} className="shrink-0 text-ink-faint" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-ink">振込先　{settlement?.bankProfileRegistered ? '登録済み' : '登録されていません'}</p>
+                <p className="mt-0.5 text-xs text-ink-faint">
+                  口座番号は本人だけに表示します。登録と修正は、本人が自分のLINEから行います。
+                </p>
+              </div>
+              {/*
+                未登録のときは「直す」ではなく、本人へ依頼する実際の導線だけを出す。
+                連絡手段が無い・読めなかったときは、押せる形の飾りは置かない。
+              */}
+              {hasTransfer(preview) && !settlement?.bankProfileRegistered ? (
+                contact?.friendId ? (
+                  <Button href={`/chats?friend=${encodeURIComponent(contact.friendId)}`}>
+                    本人にLINEで依頼する
+                  </Button>
+                ) : contact?.email ? (
+                  <Button href={`mailto:${contact.email}?subject=${encodeURIComponent('振込先の登録について')}`}>
+                    メールで依頼する
+                  </Button>
+                ) : contact ? (
+                  <span className="text-ink-faint shrink-0 text-xs">
+                    連絡先がありません。紹介者の管理画面で登録してください。
+                  </span>
+                ) : (
+                  <span className="text-ink-faint shrink-0 text-xs">
+                    連絡先を確認できませんでした。紹介者の管理画面で確認してください。
+                  </span>
+                )
+              ) : null}
+            </div>
+            <div><Notice tone="warn" message="確定したあとに成果を却下しても、この支払いからは外れません。次の未確定期間へマイナス調整として残します。" /></div>
             {/*
-              未登録のときは「直す」ではなく、本人へ依頼する実際の導線だけを出す。
-              連絡手段が無い・読めなかったときは、押せる形の飾りは置かない。
+              明細の作成とLINE通知は createStatement の単一処理で同時に実行されるため、
+              実際の動作に合わせて1つのチェックボックスにまとめている。
             */}
-            {hasTransfer(preview) && !settlement?.bankProfileRegistered ? (
-              contact?.friendId ? (
-                <Button href={`/chats?friend=${encodeURIComponent(contact.friendId)}`}>
-                  本人にLINEで依頼する
-                </Button>
-              ) : contact?.email ? (
-                <Button href={`mailto:${contact.email}?subject=${encodeURIComponent('振込先の登録について')}`}>
-                  メールで依頼する
-                </Button>
-              ) : contact ? (
-                <span className="text-ink-faint shrink-0 text-xs">
-                  連絡先がありません。紹介者の管理画面で登録してください。
-                </span>
-              ) : (
-                <span className="text-ink-faint shrink-0 text-xs">
-                  連絡先を確認できませんでした。紹介者の管理画面で確認してください。
-                </span>
-              )
-            ) : null}
+            <div className="space-y-2">
+              <SaveErrorField names={["issueStatement","issue_statement"]}><Checkbox
+                checked={statementChoice}
+                onCheckedChange={setIssueStatement}
+                disabled={fixedChoice !== undefined}
+                aria-description={fixedChoice !== undefined ? FIXED_CHOICE_REASON : undefined}
+                description={`明細を作り、「支払明細を発行しました。確定額: ${yen(preview.amount)}」と、明細を開くリンクを送ります。`}
+              >支払明細を作成して、この方のLINEに知らせる</Checkbox></SaveErrorField>
+              {fixedChoice !== undefined ? <p className="text-xs text-ink-secondary">{FIXED_CHOICE_REASON}</p> : null}
+            </div>
           </div>
-          <div><Notice tone="warn" message="確定したあとに成果を却下しても、この支払いからは外れません。次の未確定期間へマイナス調整として残します。" /></div>
-          {/*
-            明細の作成とLINE通知は createStatement の単一処理で同時に実行されるため、
-            実際の動作に合わせて1つのチェックボックスにまとめている。
-          */}
-          <div className="space-y-2">
-            <SaveErrorField names={["issueStatement","issue_statement"]}><Checkbox
-              checked={statementChoice}
-              onCheckedChange={setIssueStatement}
-              disabled={fixedChoice !== undefined}
-              aria-description={fixedChoice !== undefined ? FIXED_CHOICE_REASON : undefined}
-              description={`明細を作り、「支払明細を発行しました。確定額: ${yen(preview.amount)}」と、明細を開くリンクを送ります。`}
-            >支払明細を作成して、この方のLINEに知らせる</Checkbox></SaveErrorField>
-            {fixedChoice !== undefined ? <p className="text-xs text-ink-secondary">{FIXED_CHOICE_REASON}</p> : null}
-          </div>
-        </div>
+        </DialogColumns>
       ) : null}
-      <p className="text-xs text-ink-faint">振込そのものはここでは行いません。1件ずつ確定した分は、振込用CSVに入りません。</p>
         </div>
     </Dialog></SaveErrorScope>
   )

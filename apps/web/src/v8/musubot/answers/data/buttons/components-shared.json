@@ -56,7 +56,7 @@
 {"id":"b323336b255","revision":"5b252fd9","label":"すべてを選択する","place":"一覧（行を選ぶと出る帯）","what":"見えていない分も含めて、条件に合う物を全部選びます。","after":"選ぶだけです。まとめて行う操作は次のボタンで決めます。"},
 {"id":"bc057b99c9c","revision":"4c5f684b","label":"選択を外す","place":"各一覧（まとめ操作の帯）","what":"一覧で付けた選択の印を、すべて外します。","after":"すぐに印が外れます。選んでいた物は変わりません。","undo":"戻せる"}
 ]},
-{"screens":["/booking/menus","/booking/menus/staff","/coupons","/form-submissions","/friend-add-settings","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/rich-menus","/tags","/tags/folders/new"],"buttons":[
+{"screens":["/affiliates","/booking/menus","/booking/menus/staff","/coupons","/form-submissions","/friend-add-settings","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/rich-menus","/tags","/tags/folders/new"],"buttons":[
 {"id":"bcbed6a6c33","revision":"64cbc89c","label":"失敗した〇件をやり直す","place":"まとめて操作の結果の窓","what":"まとめて操作で、できなかった分だけをもう一度やり直します。","after":"すぐにやり直します。成功した分は変わりません。","undo":"一部だけ戻せる"},
 {"id":"bf134633358","revision":"38584559","label":"閉じる","place":"一覧のまとめて操作の窓（結果）","what":"まとめて行った操作の、結果の窓を閉じます。","after":"操作はもう終わっています。閉じても元には戻りません。"},
 {"id":"b5b82e7462d","revision":"e1ad8392","label":"キャンセル","place":"一覧のまとめて操作の窓（始める前）","what":"まとめて行う操作をやめて、窓を閉じます。","after":"選んだ物は何も変わりません。"},
@@ -264,7 +264,7 @@
 {"id":"b89355fb6be","revision":"afa35cca","label":"フォルダを削除する","place":"各一覧（フォルダの削除の窓）","what":"このフォルダを削除します。中に入っている物は消えません。","after":"すぐに削除されます。中の物は「未分類」に残ります。","undo":"戻せない","warning":"フォルダは元に戻せません。使う時は作り直して、入れ直します。"},
 {"id":"bc1d5e0410f","revision":"afa35cca","label":"キャンセル","place":"フォルダ（削除する前の窓）","what":"フォルダを消さずに、確認の窓を閉じます。","after":"フォルダも、中に入れた物もそのままです。"}
 ]},
-{"screens":["/","/accounts/detail","/accounts/new","/auto-replies","/auto-replies/edit","/booking/menus","/booking/menus/new","/booking/menus/staff","/booking/staff/new","/broadcasts","/broadcasts/new","/contents","/contents/vars/edit","/contents/vars/new","/coupons","/coupons/edit","/form-submissions","/form-submissions/edit","/friend-add-settings","/friends","/hq","/hq/banners/project","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/media","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/inflow-links","/inflow-links/detail","/inflow-links/new","/reminders","/reminders/edit","/reminders/new","/restaurant-test/dashboard","/restaurant-test/line-followup","/restaurant-test/menu/edit","/rich-menus","/rich-menus/edit","/rich-menus/new","/scenarios","/scenarios/detail","/scenarios/first-step","/scenarios/mode","/scenarios/new","/tags","/tags/edit","/tags/fields/edit","/tags/fields/migrate","/tags/fields/new","/tags/folders/new","/tags/new","/templates","/templates/carousel","/templates/edit","/templates/questions/new","/webinars/edit","/webinars/new"],"buttons":[
+{"screens":"*","buttons":[
 {"id":"b7cebc1e35e","revision":"94c41743","label":"フォルダの入力を確認","place":"フォルダを選ぶ欄の下","what":"作りかけのフォルダの入力に戻ります。","after":"フォルダを作る欄がもう一度開きます。"},
 {"id":"bb44ea8f12a","revision":"3e382f9f","label":"（印）色の丸と下向きの印","place":"フォルダを選ぶ欄の「新しいフォルダ」","what":"新しいフォルダの色の一覧を開きます。","after":"色が並びます。押した色が選ばれます。"},
 {"id":"bf4d5a1b338","revision":"4f97c5fa","label":"やめる","place":"フォルダを選ぶ所（新しく作る欄）","what":"フォルダを作るのをやめて、フォルダを選ぶ一覧に戻ります。","after":"名前を入れた後は先に確かめます。フォルダは作られません。"},
