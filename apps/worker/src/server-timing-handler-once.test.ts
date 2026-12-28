@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@line-crm/db', () => ({
+vi.mock('@line-crm/db', async (original) => ({
+  followTimeSql: (await original<typeof import('@line-crm/db')>()).followTimeSql,
   getLineAccounts: vi.fn().mockResolvedValue([]),
   getTrafficPoolBySlug: vi.fn(),
   getTrafficPoolById: vi.fn(),
