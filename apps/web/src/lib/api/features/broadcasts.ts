@@ -198,8 +198,9 @@ export const broadcastsMethods = {
       fetchApi<ApiResponse<BroadcastInsight | null>>(`/api/broadcasts/${id}/insight`),
     fetchInsight: (id: string) =>
       fetchApi<ApiResponse<BroadcastInsight>>(`/api/broadcasts/${id}/fetch-insight`, { method: 'POST' }),
-    testSend: (id: string) =>
-      fetchApi<{ success: boolean; sent?: number; failed?: number; error?: string }>(`/api/broadcasts/${id}/test-send`, { method: 'POST' }),
+    /** 選んだ人にだけ試し送りする。選べるのは、登録したテスト送信先と操作している本人だけ。 */
+    testSend: (id: string, recipientIds: string[]) =>
+      fetchApi<{ success: boolean; sent?: number; failed?: number; error?: string }>(`/api/broadcasts/${id}/test-send`, { method: 'POST', body: JSON.stringify({ recipientIds }) }),
     /**
      * 送信中の配信を止める（#662）。
      *

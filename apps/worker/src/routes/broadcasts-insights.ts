@@ -1,4 +1,5 @@
 import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../services/coupon-delivery-error.js';
+import { operatorFriendInAccount } from '../services/operator-friend.js';
 import { commonVarTestError } from '../services/common-var-test-error.js';
 import { effectiveBroadcastSender, withBroadcastSender, mayUseBroadcastSender } from '../services/broadcast-sender.js';
 import { recipientBroadcastContext } from '../services/recipient-broadcast-context.js';
@@ -288,15 +289,32 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
   const setting = await c.env.DB.prepare(
     `SELECT value FROM account_settings WHERE line_account_id = ? AND key = 'test_recipients'`
   ).bind(accountId).first<{ value: string }>();
-  if (!setting) return inputError(c, { success: false, error: 'No test recipients configured' }, 400, []);
+  const registeredIds: string[] = setting ? JSON.parse(setting.value) : [];
 
-  const friendIds: string[] = JSON.parse(setting.value);
+  const staffId = c.get('staff')!.id;
+  // 届く人を選んで送る。選べるのは、登録したテスト送信先と、操作している本人だけ。
+  const body = await c.req.json<{ recipientIds?: unknown }>().catch(() => null);
+  let friendIds = registeredIds;
+  if (body?.recipientIds !== undefined) {
+    const chosen = body.recipientIds;
+    if (!Array.isArray(chosen) || chosen.length === 0 || !chosen.every((value): value is string => typeof value === 'string')) {
+      return inputError(c, { success: false, error: 'テストを送る人を選んでください' }, 400, ['recipientIds']);
+    }
+    const allowed = new Set(registeredIds);
+    if (chosen.some((value) => !allowed.has(value))) {
+      const self = await operatorFriendInAccount(c.env.DB, staffId, accountId);
+      if (self) allowed.add(self.id);
+    }
+    if (chosen.some((value) => !allowed.has(value))) {
+      return inputError(c, { success: false, error: 'テスト送信先に登録していない人が入っています。選び直してください' }, 400, ['recipientIds']);
+    }
+    friendIds = [...new Set(chosen)];
+  }
   if (friendIds.length === 0) return inputError(c, { success: false, error: 'No test recipients configured' }, 400, []);
   if (friendIds.length > 5) {
     return inputError(c, { success: false, error: 'テスト送信の送信先は5件までにしてください' }, 400, []);
   }
 
-  const staffId = c.get('staff')!.id;
   // D027: 10秒制限の確認と記録を1文の原子書き込みにまとめる。
   // SELECT→INSERT の確認後書き込みだと、並行2件が両方確認を通り
   // 両方LINE送信する（check-then-act の窓）。記録できた件数で判定し、

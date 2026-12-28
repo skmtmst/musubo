@@ -20,7 +20,7 @@ import { broadcastAbSendProblem } from './broadcast-ab-send-guard'
 import BroadcastCheckAcknowledgement from './broadcast-check-acknowledgement'
 import { useBroadcastFormError } from './use-broadcast-form-error'
 import { confirmBroadcastMessage } from './broadcast-confirm-action'
-import { openBroadcastTest } from './broadcast-open-test'
+import { useTestPeople } from './use-test-people'
 import { saveBroadcastTemplate } from './broadcast-save-template'
 import { renderBroadcastConfirmDialogs } from './broadcast-confirm-dialogs'
 import { renderBroadcastEditorDialogs } from './broadcast-editor-dialogs'
@@ -311,8 +311,6 @@ export default function BroadcastForm({
   const [acknowledgementKey, setAcknowledgementKey] = useState<string | null>(null)
   const { open: testDialogOpen, setOpen: setTestDialogOpen, scope: testScope, renderedScope: renderedTestScope } = useScopedDialog()
   const [testResultOpen, setTestResultOpen] = useState(false)
-  const [testRecipients, setTestRecipients] = useState<Array<{ id: string; displayName: string; pictureUrl: string | null }>>([])
-  const [testRecipientState, setTestRecipientState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const [testSending, setTestSending] = useState(false)
   const [testRetryBlocked, setTestRetryBlocked] = useState(false)
   useEffect(() => { if (!testDialogOpen) setTestRetryBlocked(false) }, [testDialogOpen])
@@ -1005,19 +1003,19 @@ export default function BroadcastForm({
   const testScopeCurrent = () => renderedTestScope !== null && renderedTestScope === testScope.current && renderedTestScope.generation === accountGenerationRef.current
   // 予約中の配信は、保存すると下書きに戻る。何も変えていない時は保存せず、予約のまま試し送りする。
   const persistForTest: typeof persistDraft = async (...args) => editingDraft?.status === 'scheduled' && !draftDirty ? editingDraft : persistDraft(...args)
-  const handleTestSend = () => testScopeCurrent() ? testBroadcast({ isCurrent: testScopeCurrent, onDraftSaved, persistDraft: persistForTest, rejectValidation, saveErrors, setError, setTestHistory, setTestResult, setTestSending, setTestRetryBlocked, validate }) : Promise.resolve()
+  const testPeople = useTestPeople(renderedTestScope?.accountId ?? null, testDialogOpen && testScopeCurrent())
+  const handleTestSend = () => testScopeCurrent() ? testBroadcast({ testPeople, isCurrent: testScopeCurrent, onDraftSaved, persistDraft: persistForTest, rejectValidation, saveErrors, setError, setTestHistory, setTestResult, setTestSending, setTestRetryBlocked, validate }) : Promise.resolve()
 
   /**
    * テスト送信の前に、実際に登録されている送信先を読み合わせる。
    * 送信先を固定名で描くと、別アカウントでもその人へ届くように誤解される。
    */
-  const testRecipientsGeneration = useRef(0)
-  useEffect(() => { testRecipientsGeneration.current += 1; setTestDialogOpen(false); setTestResultOpen(false); setTestRecipients([]) }, [selectedAccountId])
+  useEffect(() => { setTestDialogOpen(false); setTestResultOpen(false) }, [selectedAccountId])
   const afterActionChoices = [{ id: 'common_action', label: '共通アクションを実行する', make: () => '', picker: {
     title: '公開済みの共通アクションを選ぶ', kind: 'common_action' as const, items: publishedActions.map(action => ({ id: action.versionId, name: action.name, folderId: action.folderId, meta: `第${action.version}版` })), apply: (_: string, ids: string[]) => ids[0],
   } }]
   const testBlockReason = bubblesError(bubbles) || messageButtonsError(messageButtons, { hasLiff: Boolean(selectedAccount?.liffId) })
-  const openTestDialog = async () => { if (!selectedAccountId) return; testScope.current = { accountId: selectedAccountId, generation: accountGenerationRef.current }; return openBroadcastTest({ rejectValidation, saveErrors, selectedAccountId, setTestDialogOpen, setTestRecipients, setTestRecipientState, testRecipientsGeneration, validate }) }
+  const openTestDialog = async () => { if (!selectedAccountId) return; testScope.current = { accountId: selectedAccountId, generation: accountGenerationRef.current }; const problem = validate(); if (problem) { rejectValidation(problem); return }; setTestDialogOpen(true) }
 
 
   /**
@@ -1466,6 +1464,6 @@ export default function BroadcastForm({
       保存できないときはこの画面へ戻って直す。
     */}
     {renderBroadcastConfirmDialogs({ bDraftUnsupported: ab.b !== null, selectedAccountId, canConfirm, confirmationBlocked, confirmationFields, approvalCandidates, approvalCandidatesState, approvalConfig, approvalConfigState, approvalNote, approverId, audienceCount, broadcastRole, bubbles, cancelLeave, canSendBroadcast, concurrentBroadcasts, conditionDialogOpen, conditionDraft, confirmAudienceLabel, confirmLeave, confirmMessage, confirmOpen: visibleConfirmOpen, currentStep, error, exclusionNote, goToStep, leaveTarget, needsApproval, needsApprovalSingle, quota, quotaInsufficient, quotaNote, runPreflight, save, saveDraftNow, saving, scheduledDate, scheduledLabel, scheduledTime, sendMode, sendWhenLabel, sendPreview, setApprovalNote, setApproverId, setCondition, setConditionDialogOpen, setConditionDraft, setConfirmOpen, setPreviewSeq, targetMode, title })}
-    {renderBroadcastEditorDialogs({ confirmationBlocked, confirmationFields, ab, approvalConfigState, approvalCountInput, audienceCount, bubbles, canConfirm, composerBusy, concurrentBroadcasts, confirmAudienceLabel, confirmOpen: visibleConfirmOpen, currentStep, error, evaluatedAtLabel, exclusionNote, handleTestSend, testTargetAccountId: renderedTestScope?.accountId ?? null, inlineComposer, inlineHost, measureOpens, needsApproval, needsApprovalSingle, quotaInsufficient, quotaNote, save, saveComposerTemplate, saving, scheduledAtIso, selectedAccountId, sendMode, sendWhenLabel, setApprovalCountInput, setConfirmOpen, setTemplateSaveIndex, setTemplateSaveName, setTestDialogOpen, templateSaveError, templateSaveIndex, templateSaveName, testDialogOpen: testDialogOpen && testScopeCurrent(), testHistory, testRecipients, testRecipientState, testResult, testSending, testRetryBlocked, testResultOpen, setTestResultOpen, title, trackLinks })}
+    {renderBroadcastEditorDialogs({ confirmationBlocked, confirmationFields, ab, approvalConfigState, approvalCountInput, audienceCount, bubbles, canConfirm, composerBusy, concurrentBroadcasts, confirmAudienceLabel, confirmOpen: visibleConfirmOpen, currentStep, error, evaluatedAtLabel, exclusionNote, handleTestSend, testTargetAccountId: renderedTestScope?.accountId ?? null, inlineComposer, inlineHost, measureOpens, needsApproval, needsApprovalSingle, quotaInsufficient, quotaNote, save, saveComposerTemplate, saving, scheduledAtIso, selectedAccountId, sendMode, sendWhenLabel, setApprovalCountInput, setConfirmOpen, setTemplateSaveIndex, setTemplateSaveName, setTestDialogOpen, templateSaveError, templateSaveIndex, templateSaveName, testDialogOpen: testDialogOpen && testScopeCurrent(), testHistory, testPeople, testResult, testSending, testRetryBlocked, testResultOpen, setTestResultOpen, title, trackLinks })}
   </div></MessageComposerPage></SaveErrorScope>
 }

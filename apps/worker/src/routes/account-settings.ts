@@ -13,6 +13,7 @@ import {
 import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
+import { operatorFriendInAccount } from '../services/operator-friend.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { getVersionedAccountSetting, saveVersionedAccountSetting } from '@line-crm/db';
 import {accountCustomerLook, CUSTOMER_LOOK_KEY} from '../services/customer-look.js';
@@ -91,9 +92,12 @@ accountSettings.get('/api/account-settings/test-recipients', async (c) => {
   ).bind(accountId).first<{ value: string; confirmation_revision: number }>();
 
   const friendIds: string[] = row ? JSON.parse(row.value) : [];
+  // 操作している本人の LINE。分からない時は null にし、画面は本人と言い切らない。
+  const staffId = c.get('staff')?.id;
+  const self = staffId ? await operatorFriendInAccount(c.env.DB, staffId, accountId) : null;
 
   if (friendIds.length === 0) {
-    return c.json({ success: true, data: [], confirmationRevision: row?.confirmation_revision ?? 0 });
+    return c.json({ success: true, data: [], self, operatorId: staffId ?? null, confirmationRevision: row?.confirmation_revision ?? 0 });
   }
   const placeholders = sqlIdSet(friendIds).sql;
   const friends = await c.env.DB.prepare(
@@ -103,6 +107,8 @@ accountSettings.get('/api/account-settings/test-recipients', async (c) => {
   return c.json({
     success: true,
     confirmationRevision: row?.confirmation_revision ?? 0,
+    self,
+    operatorId: staffId ?? null,
     data: friends.results.map(f => ({
       id: f.id,
       displayName: f.display_name,

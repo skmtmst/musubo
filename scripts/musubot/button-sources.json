@@ -118,7 +118,9 @@
     "components/broadcasts/broadcast-form.tsx",
     "components/broadcasts/broadcast-preview-rail.tsx",
     "components/broadcasts/broadcast-schedule-step.tsx",
-    "components/broadcasts/segment-preset-controls.tsx"
+    "components/broadcasts/segment-preset-controls.tsx",
+    "components/broadcasts/test-people.tsx",
+    "components/broadcasts/test-send-window.tsx"
   ],
   "components-chats": [
     "components/chats/friend-info-model.tsx",

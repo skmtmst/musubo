@@ -1,5 +1,7 @@
 'use client'
 
+import TestPeopleChoice, { TEST_SEND_NOTE, testSendLabel } from './test-people'
+import type { TestPeople } from './use-test-people'
 import { knownValue } from '@/lib/known-value'
 import { broadcastSendLabel, type BroadcastSendMode } from './broadcast-schedule'
 
@@ -69,8 +71,7 @@ type RenderBroadcastEditorDialogsContext = {
   templateSaveName: string
   testDialogOpen: boolean
   testHistory: TestSendView[]
-  testRecipients: { id: string; displayName: string; pictureUrl: string | null; }[]
-  testRecipientState: "loading" | "error" | "ready" | "idle"
+  testPeople: TestPeople
   testResult: TestSendView | null
   testSending: boolean
   testRetryBlocked?: boolean
@@ -80,7 +81,7 @@ type RenderBroadcastEditorDialogsContext = {
   trackLinks: boolean
 }
 
-export function renderBroadcastEditorDialogs({ confirmationBlocked, confirmationFields, ab, approvalConfigState, approvalCountInput, audienceCount, bubbles, canConfirm, composerBusy, concurrentBroadcasts, confirmAudienceLabel, confirmOpen, currentStep, error, evaluatedAtLabel, exclusionNote, handleTestSend, testTargetAccountId, inlineComposer, inlineHost, measureOpens, needsApproval, needsApprovalSingle, quotaInsufficient, quotaNote, save, saveComposerTemplate, saving, scheduledAtIso, selectedAccountId, sendMode, sendWhenLabel, setApprovalCountInput, setConfirmOpen, setTemplateSaveIndex, setTemplateSaveName, setTestDialogOpen, templateSaveError, templateSaveIndex, templateSaveName, testDialogOpen, testHistory, testRecipients, testRecipientState, testResult, testSending, testRetryBlocked, testResultOpen, setTestResultOpen, title, trackLinks }: RenderBroadcastEditorDialogsContext) {
+export function renderBroadcastEditorDialogs({ confirmationBlocked, confirmationFields, ab, approvalConfigState, approvalCountInput, audienceCount, bubbles, canConfirm, composerBusy, concurrentBroadcasts, confirmAudienceLabel, confirmOpen, currentStep, error, evaluatedAtLabel, exclusionNote, handleTestSend, testTargetAccountId, inlineComposer, inlineHost, measureOpens, needsApproval, needsApprovalSingle, quotaInsufficient, quotaNote, save, saveComposerTemplate, saving, scheduledAtIso, selectedAccountId, sendMode, sendWhenLabel, setApprovalCountInput, setConfirmOpen, setTemplateSaveIndex, setTemplateSaveName, setTestDialogOpen, templateSaveError, templateSaveIndex, templateSaveName, testDialogOpen, testHistory, testPeople, testResult, testSending, testRetryBlocked, testResultOpen, setTestResultOpen, title, trackLinks }: RenderBroadcastEditorDialogsContext) {
   return (<><div data-design-node="FpgxH">
       <ConfirmDialog
         open={confirmOpen && needsApprovalSingle}
@@ -205,8 +206,8 @@ export function renderBroadcastEditorDialogs({ confirmationBlocked, confirmation
     <ConfirmDialog
       open={testDialogOpen}
       title="テストを送る"
-      description="登録済みのテスト送信先全員のLINEへ、表示確認用のメッセージを送ります。"
-      confirmLabel={testSending ? '送信中…' : 'テストを送る'}
+      description={TEST_SEND_NOTE}
+      confirmLabel={testSending ? '送信中…' : testSendLabel(testPeople)}
       cancelLabel="キャンセル"
       busy={testSending}
       designNode="h0kahp"
@@ -214,51 +215,15 @@ export function renderBroadcastEditorDialogs({ confirmationBlocked, confirmation
       confirmIcon={<Send size={16} />}
       onCancel={() => { if (!testSending) setTestDialogOpen(false) }}
       error={testResult?.kind === 'error' ? testResult.message : error || undefined}
-      confirmDisabled={testRetryBlocked}
-      confirmDisabledReason="届いたかどうか、配信の記録を確認してください。"
+      confirmDisabled={testRetryBlocked || testPeople.chosen.length === 0}
+      confirmDisabledReason={testRetryBlocked ? '届いたかどうか、配信の記録を確認してください。' : '送る人を選んでください'}
       onSuccess={() => { setTestDialogOpen(false); setTestResultOpen?.(true) }}
-      onConfirm={testRecipientState === 'ready' && testRecipients.length > 0 ? () => handleTestSend() : undefined}
+      onConfirm={testPeople.state === 'ready' && testPeople.people.length > 0 ? () => handleTestSend() : undefined}
     >
-      <div className="space-y-3">
+      <div className="w-full space-y-3">
         <OperationTargetSummary accounts={[{ id: testTargetAccountId ?? '' }]} />
         {ab.hasB && <Notice tone="info">テスト送信は A案で送ります。</Notice>}
-        {testRecipientState === 'loading' && <p className="text-sm text-ink-faint">読み込んでいます</p>}
-        {testRecipientState === 'error' && <Notice tone="danger">テスト送信先を読み込めませんでした。</Notice>}
-        {testRecipientState === 'ready' && testRecipients.length === 0 && (
-          <p className="rounded-control bg-canvas-sunken p-3 text-sm text-ink-faint">
-            テスト送信先が登録されていません。アカウント設定で、LINE連携済みの担当者を登録してください。
-          </p>
-        )}
-        {testRecipientState === 'ready' && testRecipients.length > 0 && (
-          <>
-            {/*
-              **宛先は選ばない。** 送信APIは宛先を受け取らず、Workerは
-              登録済みのテスト送信先全員へ送る。先頭だけ緑の丸を付けると
-              1人を選んだように見えるので、全員を同じ見た目で並べる。
-              役職はAPIが返さないので、名前から推定して表示しない。
-            */}
-            <p className="rounded-control bg-canvas-sunken p-3 text-sm text-ink-secondary">
-              登録済みのテスト送信先 {formatNumber(testRecipients.length)}名全員へ送信します。
-            </p>
-            <ul className="space-y-2">
-              {testRecipients.map((recipient) => (
-                <li key={recipient.id} className="flex items-center gap-3 rounded-control border border-hairline p-3">
-                  {recipient.pictureUrl ? <img width={36} height={36} src={recipient.pictureUrl} alt="" className="h-9 w-9 rounded-pill object-cover" /> : (
-                    <span className="flex h-9 w-9 items-center justify-center rounded-pill bg-ink-secondary text-sm font-bold text-on-accent">{recipient.displayName.slice(0, 1)}</span>
-                  )}
-                  <span className="min-w-0 flex-1 truncate text-sm font-bold text-ink">{recipient.displayName}</span>
-                </li>
-              ))}
-            </ul>
-            {/*
-              テスト送信も通常の pushMessage を通すので、LINE公式アカウントの
-              送信枠を使う。「消費しません」と書くと実装と食い違う。
-            */}
-            <Notice tone="info">
-              テスト送信もLINE公式アカウントの送信枠を使用します（見込み {formatNumber((testRecipients.length * bubbles.length))}通）。
-            </Notice>
-          </>
-        )}
+        <TestPeopleChoice accountId={testTargetAccountId} testPeople={testPeople} messageCount={bubbles.length} busy={testSending} />
         {testResult && testResult.kind !== 'error' && (
           <Notice tone={testResult.kind === 'success' ? 'success' : testResult.kind === 'partial' ? 'warn' : 'danger'}>{testResult.message}</Notice>
         )}

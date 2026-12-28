@@ -115,6 +115,31 @@ describe('複数吹き出しのテスト送信', () => {
     });
   });
 
+  it('選んだ人にだけ送る。登録した人と操作している本人のほかは断る', async () => {
+    const { db, raw } = createTestD1();
+    raw.exec(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, is_active) VALUES ('account-1', 'channel-1', '本店', 'token', 'secret', 1);
+      INSERT INTO account_settings (id, line_account_id, key, value) VALUES ('setting-1', 'account-1', 'test_recipients', '["friend-1","friend-2"]');
+      INSERT INTO staff_members (id, name, role, api_key, is_active, line_user_id) VALUES ('owner', 'Owner', 'owner', 'key', 1, 'line-self');`);
+    for (const id of ['friend-1', 'friend-2', 'customer']) insertFriend(raw, id, { line_account_id: 'account-1' });
+    insertFriend(raw, 'friend-self', { line_account_id: 'account-1', line_user_id: 'line-self' });
+    for (const id of ['a', 'b', 'c', 'd']) raw.prepare(`INSERT INTO broadcasts (id, title, message_type, message_content, target_type, status, line_account_id, track_links, created_at)
+      VALUES (?, '試験', 'text', '本文', 'all', 'draft', 'account-1', 0, '2026-01-01')`).run(id);
+    const app = new Hono<{ Bindings: { DB: D1Database; WORKER_URL: string } }>();
+    app.use('*', async (c, next) => { c.env = { DB: db, WORKER_URL: 'https://worker.test' }; c.set('staff' as never, { id: 'owner', name: 'Owner', role: 'owner', readOnly: false } as never); await next(); });
+    app.route('/', broadcasts);
+    const send = (id: string, recipientIds: unknown) => app.request(`/api/broadcasts/${id}/test-send`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipientIds }) });
+    const sentTo = () => (raw.prepare("SELECT DISTINCT friend_id FROM messages_log WHERE delivery_type='test' ORDER BY friend_id").all() as Array<{ friend_id: string }>).map((row) => row.friend_id);
+
+    expect((await send('a', ['friend-2'])).status).toBe(200);
+    expect(sentTo()).toEqual(['friend-2']);
+    expect((await send('b', ['friend-self'])).status).toBe(200);
+    expect(sentTo()).toEqual(['friend-2', 'friend-self']);
+    line.pushMessage.mockClear();
+    expect((await send('c', ['customer'])).status).toBe(400);
+    expect((await send('d', [])).status).toBe(400);
+    expect(line.pushMessage).not.toHaveBeenCalled();
+  });
+
   it('同じ配信を同じ担当者が10秒以内に再送すると429で止める', async () => {
     const { db, raw } = createTestD1();
     raw.prepare(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, is_active)

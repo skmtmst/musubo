@@ -5,8 +5,7 @@ import { ApiError } from '@/lib/api/transport/errors'
  *
  * 見る筋書き:
  *   1. 送信先を読み込んだだけでは実行履歴は0件。固定の日付や「成功」は出ない。
- *   2. APIは宛先を受け取らず登録済み全員へ送るので、画面も全員を同じ見た目で
- *      「N名全員へ送信」と示す（選ぶ操作も、名前から推定した役職も出さない）。
+ *   2. 最初は自分だけを選び、ほかの登録した人には選んだ時だけ送る。
  *   3. HTTPの成功と配信の成功は別。0成功2失敗=エラー、1成功1失敗=要対応、
  *      2成功0失敗=成功で、文言と色が分かれる。
  *   4. テスト送信もLINE公式アカウントの送信枠を使うと説明する。
@@ -152,7 +151,7 @@ it('A/B有効時のテスト送信はA案だけと窓に示す', async () => {
 })
 
 async function confirmTestSend() {
-  const button = [...dialog().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'テストを送る')
+  const button = [...dialog().querySelectorAll('button')].find((b) => /に送る$/.test(b.textContent?.trim() ?? ''))
   expect(button).toBeDefined()
   await act(async () => {
     button!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -177,8 +176,9 @@ beforeEach(() => {
   }))
   vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network is blocked in this test') }))
   createApi.mockResolvedValue({ success: true, data: { id: 'fake-draft', version: 1 } })
+  window.localStorage.clear()
   recipientsApi.mockResolvedValue({
-    success: true,
+    success: true, operatorId: 'staff-1', self: { id: 'r1', displayName: '架空担当A', pictureUrl: null },
     data: [
       { id: 'r1', displayName: '架空担当A', pictureUrl: null },
       { id: 'r2', displayName: '架空担当B', pictureUrl: null },
@@ -219,7 +219,7 @@ describe('一斉配信のテスト送信（#986）', () => {
     let finish!: (value: unknown) => void
     createApi.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
     await openTestDialog()
-    const button = [...dialog().querySelectorAll('button')].find(b => b.textContent?.trim() === 'テストを送る')!
+    const button = [...dialog().querySelectorAll('button')].find(b => b.textContent?.trim() === '自分に送る')!
     await act(async () => { button.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
     expect(createApi).toHaveBeenCalled()
     account.id = 'acc-2'
@@ -237,27 +237,53 @@ describe('一斉配信のテスト送信（#986）', () => {
     expect(text).not.toContain('成功')
     // 画面のどこにも、実装と違う「送信枠を消費しない」説明を残さない。
     expect(document.body.textContent).not.toContain('送信枠を消費しません')
-    expect(document.body.textContent).toContain('LINE公式アカウントの送信枠を使用します')
+    expect(document.body.textContent).toContain('今月の送信枠を1通使います')
   })
 
-  it('宛先は選ばせず、登録済み全員を同じ見た目で「N名全員へ送信」と示す', async () => {
+  const boxes = () => [...dialog().querySelectorAll<HTMLInputElement>('input[type=checkbox]')]
+
+  it('最初は自分だけを選び、ほかの登録した人には選ばない限り送らない', async () => {
+    sendApi.mockResolvedValue({ success: true, sent: 1, failed: 0 })
     await openTestDialog()
-    const el = dialog()
-    expect(el.textContent).toContain('登録済みのテスト送信先 2名全員へ送信します')
-    // ラジオ風の丸や選択入力は置かない（APIは宛先を受け取らず全員へ送る）。
-    expect(el.querySelectorAll('input[type=radio],input[type=checkbox],[role=radio],[role=checkbox]')).toHaveLength(0)
-    // 名前から推定した役職は出さない。
-    expect(el.textContent).not.toContain('開発担当')
-    expect(el.textContent).not.toContain('管理者')
-    // 先頭だけ色を変えた「選ばれている風」の行がない。
-    expect(el.querySelectorAll('.bg-accent-soft, .border-accent')).toHaveLength(0)
+    expect(boxes().map((box) => box.checked)).toEqual([true, false])
+    expect(dialog().textContent).toContain('架空担当A自分')
+    expect(dialog().textContent).toContain('ほかの登録した人（選んだ時だけ届きます）')
+    await confirmTestSend()
+    expect(sendApi).toHaveBeenCalledWith('fake-draft', ['r1'])
+  })
+
+  it('ほかの人も選ぶと、人数をボタンに出してその人にも送る', async () => {
+    sendApi.mockResolvedValue({ success: true, sent: 2, failed: 0 })
+    await openTestDialog()
+    await act(async () => { boxes()[1].click() })
+    expect(dialog().textContent).toContain('2人に送る')
+    await confirmTestSend()
+    expect(sendApi).toHaveBeenCalledWith('fake-draft', ['r1', 'r2'])
+  })
+
+  it('自分が分からない時は誰も選ばず、選ぶまで送れない。1人に送れたら次から先に選ぶ', async () => {
+    sendApi.mockResolvedValue({ success: true, sent: 1, failed: 0 })
+    recipientsApi.mockResolvedValue({ success: true, operatorId: 'staff-1', self: null, data: [{ id: 'r1', displayName: '架空担当A', pictureUrl: null }, { id: 'r2', displayName: '架空担当B', pictureUrl: null }] })
+    await openTestDialog()
+    expect(boxes().map((box) => box.checked)).toEqual([false, false])
+    const pending = [...dialog().querySelectorAll('button')].find((b) => b.textContent?.trim() === '送る')!
+    expect(pending.disabled).toBe(true)
+    await act(async () => { boxes()[1].click() })
+    await confirmTestSend()
+    expect(sendApi).toHaveBeenCalledWith('fake-draft', ['r2'])
+    unmount()
+    recipientsApi.mockResolvedValue({ success: true, operatorId: 'staff-1', self: null, data: [{ id: 'r1', displayName: '架空担当A', pictureUrl: null }, { id: 'r2', displayName: '架空担当B', pictureUrl: null }] })
+    createApi.mockResolvedValue({ success: true, data: { id: 'fake-draft', version: 1 } })
+    await openTestDialog()
+    expect(boxes().map((box) => box.checked)).toEqual([true, false])
+    expect(dialog().textContent).toContain('架空担当B自分')
   })
 
   it('0成功2失敗はエラーとして知らせ、成功扱いにしない', async () => {
     sendApi.mockResolvedValue({ success: true, sent: 0, failed: 2 })
     await openTestDialog()
     await confirmTestSend()
-    expect(sendApi).toHaveBeenCalledWith('fake-draft')
+    expect(sendApi).toHaveBeenCalledWith('fake-draft', ['r1'])
     const banner = resultBanner()
     expect(banner.getAttribute('role')).toBe('alert')
     expect(banner.textContent).toContain('2名')
@@ -340,10 +366,10 @@ describe('確認の段の「自分に送ってみる」', () => {
     sendApi.mockResolvedValue({ success: true, sent: 2, failed: 0 })
     await openFromConfirm(stored())
     expect(sendApi).not.toHaveBeenCalled()
-    expect(dialog().textContent).toContain('2名全員へ送信します')
+    expect(dialog().textContent).toContain('自分に送る')
     await confirmTestSend()
     expect(updateApi).toHaveBeenCalledTimes(1)
-    expect(sendApi).toHaveBeenCalledWith('draft-1')
+    expect(sendApi).toHaveBeenCalledWith('draft-1', ['r1'])
     expect(container.querySelector('#broadcast-step-confirm')!.textContent).toContain('テスト送信が届きました')
   })
 
@@ -355,10 +381,11 @@ describe('確認の段の「自分に送ってみる」', () => {
   })
 
   it('送信先が登録されていない時は、送るボタンを出さず登録の場所を案内する', async () => {
-    recipientsApi.mockResolvedValue({ success: true, data: [] })
+    recipientsApi.mockResolvedValue({ success: true, operatorId: 'staff-1', self: null, data: [] })
     await openFromConfirm(stored())
-    expect(dialog().textContent).toContain('テスト送信先が登録されていません')
-    expect([...dialog().querySelectorAll('button')].some((b) => b.textContent?.trim() === 'テストを送る')).toBe(false)
+    expect(dialog().textContent).toContain('テスト送信先がまだ登録されていません')
+    expect([...dialog().querySelectorAll('button')].some((b) => /送る$/.test(b.textContent?.trim() ?? ''))).toBe(false)
+    expect(dialog().querySelector('a')?.getAttribute('href')).toBe('/accounts/detail?id=acc-1')
   })
 
   it('予約中の配信を変えずに試しても、保存し直さず予約を残す', async () => {
@@ -367,6 +394,6 @@ describe('確認の段の「自分に送ってみる」', () => {
     await confirmTestSend()
     expect(updateApi).not.toHaveBeenCalled()
     expect(createApi).not.toHaveBeenCalled()
-    expect(sendApi).toHaveBeenCalledWith('draft-1')
+    expect(sendApi).toHaveBeenCalledWith('draft-1', ['r1'])
   })
 })
