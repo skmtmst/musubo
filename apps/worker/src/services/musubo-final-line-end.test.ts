@@ -5,7 +5,7 @@ import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import type { WorkerBindings } from '../worker-bindings.js';
 import { stripeApi, type StripeSubscription } from './stripe-api.js';
 import { getMusuboFinalLineEnd, requestMusuboFinalLineEnd,
-  sweepMusuboFinalLineEnds } from './musubo-final-line-end.js';
+  sweepMusuboFinalLineEnds, reconcileMusuboFinalLineEnd } from './musubo-final-line-end.js';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -137,4 +137,23 @@ it('recovers a partial Stripe failure from the saved intent without reactivating
     .get(setup.tenantId)).toMatchObject({ status: 'ended' });
   expect(setup.sqlite.raw.prepare(`SELECT COUNT(*) AS count FROM musubo_final_line_notices
     WHERE tenant_id=? AND event='immediate'`).get(setup.tenantId)).toMatchObject({ count: 1 });
+});
+
+it('starts retention once when the contract ends', async () => {
+  const setup = fixture();
+  setup.sqlite.raw.prepare("UPDATE tenants SET plan_status='exempt' WHERE id=?").run(setup.tenantId);
+  await requestMusuboFinalLineEnd(setup.env, setup.tenantId, 'now', '2027-01-09T15:00:00.000Z');
+  const anchor = () => setup.sqlite.raw.prepare('SELECT retention_anchor_at FROM tenants WHERE id=?').get(setup.tenantId);
+  expect(anchor()).toEqual({ retention_anchor_at: '2027-01-10T00:00:00.000+09:00' });
+  await reconcileMusuboFinalLineEnd(setup.env, setup.tenantId, '2027-01-10T15:00:00.000Z');
+  expect(anchor()).toEqual({ retention_anchor_at: '2027-01-10T00:00:00.000+09:00' });
+});
+
+it('preserves the first retention start when ending is retried', async () => {
+  const setup = fixture();
+  setup.sqlite.raw.prepare('UPDATE tenants SET retention_anchor_at=? WHERE id=?')
+    .run('2027-01-09T00:00:00.000+09:00', setup.tenantId);
+  await requestMusuboFinalLineEnd(setup.env, setup.tenantId, 'now', '2027-01-10T15:00:00.000Z');
+  expect(setup.sqlite.raw.prepare('SELECT retention_anchor_at FROM tenants WHERE id=?').get(setup.tenantId))
+    .toEqual({ retention_anchor_at: '2027-01-09T00:00:00.000+09:00' });
 });

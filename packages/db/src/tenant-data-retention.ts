@@ -143,12 +143,14 @@ export function musuboContractLiveCondition(alias: string): string {
 /**
  * 契約が終わっている統括か。消す対象の判定（tenantDueForPurgeCondition）と、消し終えた統括の判定
  * （tenantPurgeFinishedCondition）で同じ考え方を使う。
- *   - 解約、または無料体験が trialEndedBy より前に終わっている
+ *   - 解約、musubo の契約終了、または無料体験が trialEndedBy より前に終わっている
  *   - musubo の契約（終了を除く）が残っていない
  * compare は無料体験の終わりと trialEndedBy の比べ方（'<' か '<='）。
  */
 function tenantContractEndedCondition(alias: string, compare: '<' | '<=', trialEndedBy: string): string {
   return `(${alias}.plan_status = 'canceled'
+      OR (${alias}.plan_status = 'exempt' AND EXISTS (SELECT 1 FROM musubo_tenant_billing ${alias}_ended_contract
+        WHERE ${alias}_ended_contract.tenant_id = ${alias}.id AND ${alias}_ended_contract.status = 'ended'))
       OR (${alias}.plan_status = 'trialing' AND julianday(${alias}.trial_ends_at) ${compare} julianday(${trialEndedBy})))
     AND NOT ${musuboContractLiveCondition(alias)}`;
 }
@@ -158,7 +160,7 @@ function tenantContractEndedCondition(alias: string, compare: '<' | '<=', trialE
  *
  * 複数の統括にまたがる行を残すか（ほかの統括がまだ使うか）と、消し終えた統括の残りの片付けで同じ物を使う。
  * 消し終えた印（data_purged_at）だけでは決めず、契約の状態も見る。印が残ったまま契約に戻る口があっても、
- * 契約中・無料体験中・免除・musubo の契約（終了を除く）があれば生きている統括として扱う（迷う時は残す側に倒す）。
+ * 契約中・無料体験中・運営による免除・musubo の契約（終了を除く）があれば生きている統括として扱う（迷う時は残す側に倒す）。
  * 無料体験のまま削除を終えた統括は、体験が印より前に終わっている時だけ消し終えた扱いにする（印の後に始まった体験は生きている）。
  */
 export function tenantPurgeFinishedCondition(alias: string): string {

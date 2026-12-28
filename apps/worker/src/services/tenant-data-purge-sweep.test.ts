@@ -207,14 +207,17 @@ interface World {
   sharedKeyColumns: number;
 }
 
-function buildWorld(): World {
+function buildWorld(musuboEnded = false): World {
   const sqlite = createTestD1({ foreignKeys: true });
   const raw = sqlite.raw;
   const seeder = new Seeder(sqlite);
   for (const tenant of ALL) {
     const state = TENANTS[tenant];
     raw.prepare('INSERT INTO tenants (id, name, plan_status, retention_anchor_at, purge_requested_at) VALUES (?, ?, ?, ?, ?)')
-      .run(tenant, `作り物の統括 ${tenant}`, state.planStatus, state.anchor, state.requested);
+      .run(tenant, `作り物の統括 ${tenant}`, musuboEnded && ENDED.includes(tenant) ? 'exempt' : state.planStatus, state.anchor, state.requested);
+    if (musuboEnded && ENDED.includes(tenant)) raw.prepare(`INSERT INTO musubo_tenant_billing
+      (tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+      VALUES (?,'{}','month','ended',?,?)`).run(tenant, at(-200), at(-200));
     raw.prepare(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, tenant_id)
       VALUES (?, ?, '作り物の店', 'token', 'secret', ?)`).run(`acc-${tenant}`, `channel-${tenant}`, tenant);
   }
@@ -428,8 +431,8 @@ function expectClean(result: Tally): void {
 }
 
 describe('全ての削除対象の表を、消しすぎ・消し残し・止まるの3つの目で総当たりする', () => {
-  test('順番に1本ずつ流す', async () => {
-    const world = buildWorld();
+  test.each([false, true])('順番に1本ずつ流す（musubo終了: %s）', async (musuboEnded) => {
+    const world = buildWorld(musuboEnded);
     // 作れなかった表は理由ごと出す。増えたら作り方を足す。
     expect(world.seededTables, world.notSeeded.join('\n')).toBeGreaterThan(purgeTablesChildFirst().length * 0.9);
     const runs = await runUntilQuiet({ DB: world.sqlite.db, IMAGES: bucket(world) });

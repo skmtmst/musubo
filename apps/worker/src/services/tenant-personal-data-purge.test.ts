@@ -8,8 +8,10 @@ const NOW='2026-12-01T00:00:00.000Z';
 function setup(){
   const sqlite=createTestD1({foreignKeys:true,now:()=>new Date(NOW)});
   sqlite.raw.exec(`INSERT INTO tenants(id,name,legal_company_name,contact_name,contact_email,company_address,plan_status,retention_anchor_at)
-    VALUES('ended','marker-name','marker-company','marker-contact','marker-mail','marker-address','canceled','2026-01-01'),
+    VALUES('ended','marker-name','marker-company','marker-contact','marker-mail','marker-address','exempt','2026-01-01'),
     ('live','other-company','other-company','other-contact','other-mail','other-address','active',NULL);
+    INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+    VALUES('ended','{}','month','ended','2026-01-01','2026-01-01');
     INSERT INTO line_accounts(id,tenant_id,name,channel_id,channel_access_token,channel_secret)
     VALUES('account','ended','marker-line-name','marker-channel','marker-token','marker-secret');
     INSERT INTO billing_invoices(id,tenant_id,amount_due,amount_paid,amount_refunded,created_at,synced_at,hosted_invoice_url)

@@ -1,3 +1,4 @@
+import { toJstString } from '@line-crm/db';
 import { finalLineEndOption } from '@line-crm/shared';
 import { getMusuboTenantBilling, getTenantBilling,
   type MusuboTenantBillingRecord } from '@line-crm/db';
@@ -201,6 +202,10 @@ export async function reconcileMusuboFinalLineEnd(env: WorkerBindings, tenantId:
       WHERE id=? AND tenant_id=? AND is_active=1
         AND EXISTS (SELECT 1 FROM musubo_tenant_billing WHERE tenant_id=? AND status='ended')`)
       .bind(now, now, line.line_account_id, tenantId, tenantId),
+    env.DB.prepare(`UPDATE tenants SET retention_anchor_at=COALESCE(retention_anchor_at,?),updated_at=?
+      WHERE id=? AND EXISTS (SELECT 1 FROM musubo_tenant_billing
+        WHERE tenant_id=? AND status='ended' AND ended_at=?)`)
+      .bind(toJstString(new Date(now)), now, tenantId, tenantId, now),
     finalLineNoticeInsert(env.DB, { tenantId, event: 'immediate',
       requestedAt: billing.termination_requested_at, createdAt: now,
       snapshot: { lineName: line.name, interval: billing.billing_interval, endAt: now } }),

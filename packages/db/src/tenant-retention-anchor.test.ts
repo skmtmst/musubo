@@ -163,6 +163,11 @@ describe('今消してよい統括か（消す対象の取り出しと、削除�
     ['無料体験が終わって期限切れ', 'trialing', OLD, null, true],
     ['契約中', 'active', null, null, false],
     ['免除', 'exempt', null, null, false],
+    ['musubo 終了後の免除', 'exempt', null, 'ended', true],
+    ['旧契約中のまま終了行が残る', 'active', null, 'ended', false],
+    ['旧猶予中のまま終了行が残る', 'past_due', null, 'ended', false],
+    ['musubo の契約中', 'exempt', null, 'active', false],
+    ['musubo の猶予中', 'exempt', null, 'past_due', false],
     ['旧プランは解約だが musubo の契約が無料期間中', 'canceled', null, 'trialing', false],
     ['旧プランは解約だが musubo の契約が最初の店を待つ', 'canceled', null, 'awaiting_first_line', false],
     ['旧プランは解約だが musubo の契約が支払い中', 'canceled', null, 'active', false],
@@ -200,6 +205,7 @@ describe('消し終えて契約にも戻っていない統括か（共有の行�
     ['印が残ったまま musubo の契約が無料期間中', 'canceled', null, MARK, 'trialing', false],
     ['印が残ったまま musubo の契約が最初の店を待つ', 'canceled', null, MARK, 'awaiting_first_line', false],
     ['印が残ったまま musubo の契約が支払い中', 'canceled', null, MARK, 'active', false],
+    ['musubo 終了後の免除で消し終えた', 'exempt', null, MARK, 'ended', true],
     ['musubo の契約が終わって消し終えた', 'canceled', null, MARK, 'ended', true],
   ];
 
@@ -215,4 +221,43 @@ describe('消し終えて契約にも戻っていない統括か（共有の行�
     const hit = sqlite.prepare(`SELECT id FROM tenants t WHERE ${tenantPurgeFinishedCondition('t')}`).all();
     expect(hit.length).toBe(finished ? 1 : 0);
   });
+});
+
+it('保存期限の瞬間までは残し、再開した契約は削除の直前でも残す', () => {
+  const sqlite = new Database(':memory:');
+  sqlite.exec(readFileSync(join(packageRoot, 'bootstrap.sql'), 'utf8'));
+  sqlite.exec(`INSERT INTO tenants(id,name,plan_status,retention_anchor_at) VALUES ('t','会社','exempt','2027-01-01T00:00:00+09:00');
+    INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+    VALUES ('t','{}','month','ended','2027-01-01','2027-01-01')`);
+  const query = sqlite.prepare(`SELECT id FROM tenants WHERE ${tenantDueForPurgeCondition()}`);
+  for (const now of ['2027-03-31T23:59:59.999+09:00','2027-04-01T00:00:00.000+09:00']) {
+    expect(query.all(...tenantDueForPurgeParams(now))).toEqual([]);
+  }
+  const now = '2027-04-01T00:00:00.001+09:00';
+  expect(query.all(...tenantDueForPurgeParams(now))).toHaveLength(1);
+  sqlite.exec("UPDATE musubo_tenant_billing SET status='active'");
+  const deletion = sqlite.prepare(`DELETE FROM tenants WHERE id='t' AND ${tenantDueForPurgeCondition()}`);
+  expect(deletion.run(...tenantDueForPurgeParams(now)).changes).toBe(0);
+  sqlite.exec("UPDATE musubo_tenant_billing SET status='ended'; UPDATE tenants SET retention_anchor_at='2027-03-01T00:00:00+09:00'");
+  expect(query.all(...tenantDueForPurgeParams(now))).toEqual([]);
+  expect(query.all(...tenantDueForPurgeParams('2027-06-01T00:00:00+09:00'))).toHaveLength(1);
+  sqlite.close();
+});
+
+it('終了した musubo の会社だけ保護された配信本文を空にでき、再開後は許可が残っていても拒否する', () => {
+  const sqlite = new Database(':memory:');
+  sqlite.exec(readFileSync(join(packageRoot, 'bootstrap.sql'), 'utf8'));
+  sqlite.exec(`INSERT INTO tenants(id,name,plan_status,retention_anchor_at) VALUES ('t','会社','exempt','2000-01-01T00:00:00+09:00');
+    INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+    VALUES ('t','{}','month','ended','2000-01-01','2000-01-01');
+    INSERT INTO line_accounts(id,tenant_id,channel_id,name,channel_access_token,channel_secret) VALUES ('a','t','c','店','token','secret');
+    INSERT INTO broadcasts(id,title,message_type,message_content,line_account_id) VALUES ('b','配信','text','個人本文','a');
+    INSERT INTO broadcast_ab_tests(broadcast_id,test_ratio_pct,decide_after_minutes,status) VALUES ('b',10,60,'testing');
+    INSERT INTO tenant_purge_guard(tenant_id,table_name) VALUES ('t','broadcasts')`);
+  sqlite.exec("UPDATE musubo_tenant_billing SET status='active'");
+  expect(() => sqlite.exec("UPDATE broadcasts SET message_content='' WHERE id='b'")).toThrow();
+  sqlite.exec("UPDATE musubo_tenant_billing SET status='ended'");
+  expect(() => sqlite.exec("UPDATE broadcasts SET message_content='' WHERE id='b'")).not.toThrow();
+  expect(sqlite.prepare("SELECT message_content FROM broadcasts WHERE id='b'").get()).toEqual({ message_content: '' });
+  sqlite.close();
 });

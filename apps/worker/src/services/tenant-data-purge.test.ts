@@ -355,14 +355,18 @@ describe('tenant data retention purge', () => {
     expect(result.deletedRows).toBe(1);
   });
 
-  test.each(['status', 'deadline'] as const)('削除中に対象の%sが変われば保護表の許可を発行しない', async (changed) => {
+  test.each(['status', 'deadline', 'musubo'] as const)('削除中に対象の%sが変われば保護表の許可を発行しない', async (changed) => {
     seedTenant('t1', { anchor: jst(-91) });
+    if (changed === 'musubo') sqlite.raw.exec(`UPDATE tenants SET plan_status='exempt' WHERE id='t1';
+      INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+      VALUES ('t1','{}','month','ended','2026-01-01','2026-01-01')`);
     let changedState = false;
     const DB = new Proxy(sqlite.db, { get(target, prop) {
       if (prop === 'batch') return async (statements: D1PreparedStatement[]) => {
         if (!changedState) {
           changedState = true;
           if (changed === 'status') sqlite.raw.prepare("UPDATE tenants SET plan_status='active' WHERE id='t1'").run();
+          else if (changed === 'musubo') sqlite.raw.exec("UPDATE musubo_tenant_billing SET status='active' WHERE tenant_id='t1'");
           else sqlite.raw.prepare("UPDATE tenants SET retention_anchor_at=? WHERE id='t1'").run(jst(-1));
         }
         return target.batch(statements);
