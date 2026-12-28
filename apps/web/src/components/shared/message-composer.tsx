@@ -3,6 +3,7 @@
 import { fillPreviewSample } from './preview-sample'
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { ArrowDown, ArrowUp, Plus, Save, Trash2, MessageSquare, Image, Video, Music, Smile, GalleryHorizontal, MapPin, FileText, Pencil, Bookmark } from 'lucide-react'
 import type { BroadcastBubble, BroadcastBubbleType } from '@line-crm/shared'
 import Button from './button'
@@ -128,7 +129,7 @@ export default function MessageComposer(props: MessageComposerProps) {
         }}>
           {shownTabs.map(([type, label], tabIndex) => <button key={type} type="button" role="tab" tabIndex={activeType === type || (activeType === null && tabIndex === 0) ? 0 : -1} aria-selected={activeType === type} aria-disabled={Boolean(unavailable[type]) || busy} aria-description={unavailable[type]} title={unavailable[type]}  onClick={() => { if (type !== bubble.type && !busy && !unavailable[type] && type !== 'intro' && type !== 'question') onChange(index, { id: bubble.id, type: type as BroadcastBubbleType, content: ['audio', 'sticker', 'location'].includes(type) ? { state: emptyMessageKindState() } : {} }) }}>{label}</button>)}
         </div>
-        {folded ? <div className={styles.moreKinds}><Button variant="text" size="compact" onClick={() => setAllKinds(true)}>ほかの種類（{formatNumber(tabs.length - shownTabs.length)}）</Button></div> : null}
+        {folded ? <div className={styles.moreKinds}><Button variant="text" size="compact" onClick={(event) => { const list = event.currentTarget.closest('[aria-label$="吹き出し"]')?.querySelector('[role="tablist"]'); const shown = new Set([...(list?.querySelectorAll('[role="tab"]') ?? [])]); flushSync(() => setAllKinds(true)); [...(list?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])].find((tab) => !shown.has(tab))?.focus() }}>ほかの種類（{formatNumber(tabs.length - shownTabs.length)}）</Button></div> : null}
         <div className={styles.content} {...props.bubbleFieldProps?.(index)} data-invalid={props.bubbleErrors?.[index] ? '' : undefined} aria-describedby={props.bubbleErrors?.[index] ? `composer-bubble-${bubble.id}-error` : undefined}>
           {activeType === null ? <p role="note">この種類は形式のタブから選べません。内容を確認してください。</p> : null}
           {reason ? <p role="note">{reason}</p> : bubble.type === 'text' ? <ComposerText surface={props.surface} interpolation={interpolation} accountId={accountId} busy={busy} tokenNames={tokenNames} bubble={bubble} index={index} onChange={(next) => onChange(index, next)} inserts={props.inserts} extraTokens={props.extraTokens} />

@@ -16,7 +16,7 @@ import { type TargetMode } from '@/lib/broadcast-audience'
 import { formatDay,formatNumber } from '@/lib/format'
 import { BroadcastAbSettings } from '@/v8/broadcast-ab/public/settings/index'
 import { useBroadcastAb } from '@/v8/broadcast-ab/public/use-ab/index'
-import type { Dispatch,SetStateAction } from 'react'
+import { useState, type Dispatch, type SetStateAction } from 'react'
 import type { BroadcastSendMode, BroadcastSendChoice, BroadcastSpreadStart } from './broadcast-schedule'
 import { formatScheduleTime } from './broadcast-form-model'
 import styles from './broadcast-form-v8.module.css'
@@ -55,6 +55,8 @@ type BroadcastScheduleStepContext = {
 }
 
 export function BroadcastScheduleStep({ limitToQuota, setLimitToQuota, recipientLimitInput, setRecipientLimitInput, selectedAccountId, onRetryQuota, ab, approvalConfig, audienceCount, concurrentBroadcasts, goToStep, measureOpens, quota, quotaInsufficient, scheduledAtIso, scheduledDate, scheduledTime, sendMode, sendChoice, setSendChoice, spreadStartMode, setSpreadStartMode, setMeasureOpens, setScheduledDate, setScheduledTime, setSpreadMinutes, shows, spreadMinutes, targetMode }: BroadcastScheduleStepContext) {
+  // 上限を入れた下書きは開いて出す。入力の途中では開け閉めしない。
+  const [limitOpen] = useState(limitToQuota || Boolean(recipientLimitInput.trim()))
   return (<section id="broadcast-step-schedule" className={shows('schedule') ? styles.section : 'hidden'}>
           <BroadcastStepLead title="いつ送りますか？" note="次の画面で内容を確かめてから送ります。ここではまだ届きません。" />
           <SaveErrorField names={["broadcast-send-mode","sendMode","spreadMinutes"]}><RadioCardGroup legend="配信日" className={styles.methodCards}>
@@ -129,11 +131,11 @@ export function BroadcastScheduleStep({ limitToQuota, setLimitToQuota, recipient
       </p>
           </div>}
           <div className={styles.quota}>
-            <p className={styles.quotaLine}>{quota?.unlimited ? <strong>今月の送れる数に上限はありません</strong> : quota?.remaining == null ? <span>今月あと何通送れるかは、次の画面で確かめます</span> : <><strong>今月あと {formatNumber(quota.remaining)}通 送れます</strong><span>この配信で {formatNumber(quota.planned)}通 使います</span></>}</p>
+            <p className={styles.quotaLine}>{quota?.unlimited ? <strong>今月の送れる数に上限はありません</strong> : quota?.state === 'unavailable' ? <span>今月あと何通送れるかを確かめられませんでした</span> : quota?.remaining == null ? <span>今月あと何通送れるかは、次の画面で確かめます</span> : <><strong>今月あと {formatNumber(quota.remaining)}通 送れます</strong><span>この配信で {formatNumber(quota.planned)}通 使います</span></>}</p>
             {quota?.state === 'unavailable' && <Notice tone="warn">{quota.reason ?? 'LINEから送信枠を確認できませんでした。'}{' '}<TextLink inline href={selectedAccountId ? `/accounts/detail?id=${encodeURIComponent(selectedAccountId)}` : '/accounts'}>LINEの接続設定を見る</TextLink>{' '}<Button variant="text" onClick={onRetryQuota}>もう一度確認する</Button></Notice>}
             {quotaInsufficient && <p className="text-caption text-danger">送信枠が不足しています。配信する人数を減らしてください</p>}
           </div>
-          <Disclosure size="compact" title="くわしい設定" hint="人数の上限・開封の数" defaultOpen={limitToQuota || Boolean(recipientLimitInput.trim())}>
+          <Disclosure size="compact" title="くわしい設定" hint="人数の上限・開封の数" defaultOpen={limitOpen}>
           <SaveErrorField names={["deliveryLimit","messageOptions"]}>
             <section className="mt-4 space-y-3">
               <h4 className="text-sm font-semibold text-ink">送る人数の上限</h4>

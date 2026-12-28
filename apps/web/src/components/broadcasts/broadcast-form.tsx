@@ -90,6 +90,9 @@ import styles from './broadcast-form-v8.module.css'
 import { MAX_BUBBLES,messageLengthNotice } from './message-limits'
 import { type TestSendView } from './test-send-view'
 import { ToggleField } from '@/components/shared/toggle'
+/** 確認で見せる本文。改行も残し、長い時だけ「…」で続きがあると分かるようにする。 */
+const textExcerpt = (text: string) => text.length > 200 ? `${text.slice(0, 200)}…` : text
+
 export default function BroadcastForm({
   tags,
   tagsStatus = 'ready',
@@ -1261,14 +1264,16 @@ export default function BroadcastForm({
   const preflightChecks: { key: string; label: string; value: string; done: boolean; step?: BroadcastStepKey; action?: () => void; actionLabel?: string }[] = [
     { key: 'basic', label: '名前', value: title.trim() || '配信名を入力してください', done: Boolean(title.trim()) && title.trim().length <= TITLE_MAX, step: 'basic', actionLabel: '基本設定へ戻る' },
     { key: 'audience', label: 'だれに', value: `${confirmAudienceLabel}・${audienceCount === null ? '—' : `${formatNumber(audienceCount)}人`}`, done: canConfirm, step: 'audience', actionLabel: '対象を一覧で見る' },
-    { key: 'message', label: '何を', value: bubblesError(bubbles) || `${bubbles.map(bubble => bubble.type === 'text' ? String(bubble.content.text ?? '').trim().slice(0, 40) : typeLabel(bubble.type)).join(' ／ ')}（吹き出し${formatNumber(bubbles.length)}つ）`, done: !bubblesError(bubbles), step: 'message', actionLabel: 'メッセージへ戻る' },
-    { key: 'schedule', label: 'いつ', value: sendWhenLabel ?? '日時が決まっていません', done: broadcastStepPassed(stepProblems(), 'schedule'), step: 'schedule', actionLabel: '送信設定へ戻る' },
+    { key: 'message', label: '何を', value: bubblesError(bubbles) || `${bubbles.map(bubble => bubble.type === 'text' ? textExcerpt(String(bubble.content.text ?? '').trim()) : typeLabel(bubble.type)).join(' ／ ')}（吹き出し${formatNumber(bubbles.length)}つ）`, done: !bubblesError(bubbles), step: 'message', actionLabel: 'メッセージへ戻る' },
+    { key: 'schedule', label: 'いつ', value: sendMode === 'now' ? '今すぐ' : sendWhenLabel ?? '日時が決まっていません', done: broadcastStepPassed(stepProblems(), 'schedule'), step: 'schedule', actionLabel: '送信設定へ戻る' },
+    ...(senderInfo?.name && senderId ? [{ key: 'sender', label: '送る名前', value: senderInfo.name, done: true, step: 'message' as const }] : []),
+    ...(afterActionVersionId ? [{ key: 'after', label: '送った後の動き', value: publishedActions.find((action) => action.versionId === afterActionVersionId)?.name ?? '設定済みの共通アクション', done: true, step: 'message' as const }] : []),
     { key: 'quota', label: '今月の送れる数', value: quotaNote ?? '送信枠は未確認です', done: quota?.state === 'available', step: 'schedule', actionLabel: '送信枠を確認する' },
     { key: 'test', label: 'テスト送信', value: testResult?.kind === 'success' ? 'テスト送信が届きました' : testResult ? 'テスト送信で届かなかった宛先があります' : 'テスト送信がまだです', done: testResult?.kind === 'success', action: openTestDialog, actionLabel: 'テスト送信する' },
     ...(preflight?.warnings ?? []).filter(warning => warning.level === 'warning').map((warning, index) => ({ key: `warning-${index}`, label: '追加の確認', value: warning.message, done: false })),
     ...(concurrentBroadcasts.length > 0 ? [{ key: 'concurrent', label: '同じ時刻の配信', value: `同じ時刻の前後1時間に別の予約配信があります。対象が重なる場合は間隔を空けてください。${concurrentBroadcasts.map(item => `${formatScheduleTime(item.scheduledAt)} ${item.title}`).join('・')}`, done: false }] : []),
   ]
-  const pendingChecks = preflightChecks.filter(check => !check.done && check.key !== 'test')
+  const pendingChecks = preflightChecks.filter(check => !check.done && (check.key !== 'test' || (testResult !== null && testResult.kind !== 'success')))
   const unconfirmedCount = preflight ? pendingChecks.length : null
   // アカウント・保存内容・確認結果が変わったとき、前の了承を使わない。
   const confirmationKey = JSON.stringify([selectedAccountId, formFingerprint, preflightChecks.map(({ key, value, done }) => ({ key, value, done })), sendPreview.data, previewSeq])
@@ -1325,11 +1330,11 @@ export default function BroadcastForm({
     <header className={styles.header} data-steps-below={true}>
       <div className={styles.heading}>
         <h2>一斉配信を作る</h2>
-        <p>{currentStepIndex >= 0 ? <><span data-step-count>{`${currentStepIndex + 1}/${stepOrder.length} ${steps[currentStepIndex]?.label ?? ''}`}</span>{' ・ '}</> : null}<span aria-live="polite">{draftStatusLabel || (editingDraft ? '保存した下書きの続き' : '下書き・未保存')}</span></p>
+        <p>{currentStepIndex >= 0 ? <><span data-step-count>{`${currentStepIndex + 1}/${stepOrder.length} ${steps[currentStepIndex]?.label ?? ''}`}</span>{' ・ '}</> : null}<span aria-live="polite">{draftStatusLabel || (editingDraft?.status === 'scheduled' ? '予約した配信を直しています' : editingDraft ? '保存した下書きの続き' : '下書き・未保存')}</span></p>
       </div>
       {/* ★V8：手順は題と説明のすぐ下・左寄せ・1行（型の共通部品 Steps・Fa8ED / q1xNMz）。v7 はこれまでの帯のまま。 */}
       {<div className={styles.stepsBelow}><Steps connectorSize={currentStep === 'message' ? 'short' : undefined} label="配信作成の進み" unavailableReason="前の手順を完了してください" steps={steps} currentKey={currentStep ?? undefined} /></div>}
-      <Button ref={previewToggleRef} data-hidden={currentStep === 'basic' || currentStep === 'audience' || undefined} aria-expanded={previewOpen} aria-controls="broadcast-line-preview" className={styles.previewToggle} onClick={() => setPreviewOpen(true)}><Eye size={16} aria-hidden /> LINEの見え方</Button>
+      <Button ref={previewToggleRef} data-hidden={currentStep === 'basic' || currentStep === 'audience' || currentStep === 'confirm' || undefined} aria-expanded={previewOpen} aria-controls="broadcast-line-preview" className={styles.previewToggle} onClick={() => setPreviewOpen(true)}><Eye size={16} aria-hidden /> LINEの見え方</Button>
     </header>
     {/*
       R580: 保存を押した段で理由を示す。失敗の帯は1画面に1つまでなので、
@@ -1402,10 +1407,10 @@ export default function BroadcastForm({
             onCancel={() => setShowTemplatePicker(false)}
             onConfirm={(id) => { const asset = assets.find((row) => `asset:${row.id}` === id); if (asset) { placeTemplateBubble(contentTemplateToBubble(asset)); setShowTemplatePicker(false); return }; const template = messageTemplates.find((row) => row.id === id); if (template) void applyTemplate(template) }} />
         )}
-        {!showTemplatePicker ? <Disclosure size="compact" title="くわしい設定" hint="ボタン・送る名前など" detailsRef={(el) => { buttonsRef.current = el; fields.bind('buttons').ref(el) }} onBlur={fields.bind('buttons').onBlur}>
+        {!showTemplatePicker ? <Disclosure size="compact" title="くわしい設定" hint={[messageButtons.length ? `ボタン${formatNumber(messageButtons.length)}つ` : '', senderId ? '送る名前' : '', afterActionVersionId ? '送った後の動き' : ''].filter(Boolean).join('・') || 'ボタン・送る名前など'} detailsRef={(el) => { buttonsRef.current = el; fields.bind('buttons').ref(el) }} onBlur={fields.bind('buttons').onBlur}>
         <div className={styles.moreFields}>
         {bubbles.some(bubble => bubble.type === 'text') ? <><SaveErrorField names={["trackLinks","track_links"]}><ToggleField checked={trackLinks} onChange={setTrackLinks}>URLを短縮してクリックを数える</ToggleField></SaveErrorField><MessageButtonsSection buttons={messageButtons} error={messageButtonsError(messageButtons, { hasLiff: Boolean(selectedAccount?.liffId) })} onChange={setMessageButtons} liffId={selectedAccount?.liffId ?? null} accountId={selectedAccountId ?? null} /></> : null}
-        <SenderSelect layout="field" accountId={selectedAccountId} value={senderId} onChange={setSenderId} onResolved={setSenderInfo} preservedSender={editingDraft?.senderId&&editingDraft.sender?{id:editingDraft.senderId,...editingDraft.sender}:null} />
+        <div><h4 className="mb-2 text-sm font-bold text-ink">送る名前</h4><SenderSelect layout="field" accountId={selectedAccountId} value={senderId} onChange={setSenderId} onResolved={setSenderInfo} preservedSender={editingDraft?.senderId&&editingDraft.sender?{id:editingDraft.senderId,...editingDraft.sender}:null} /></div>
         <section className="rounded-card border content-card bg-canvas p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div><h4 className="text-sm font-bold text-ink">配信後のアクション</h4>{currentStep !== 'message' && <p className="mt-1 text-xs text-ink-faint">配信後にタグ追加などを実行します。</p>}</div>
@@ -1429,11 +1434,12 @@ export default function BroadcastForm({
       <div className={styles.checkList}>
         {preflightChecks.filter((row) => row.key !== 'test').map((row) => <div className={styles.checkRow} key={row.key} data-preflight-check={row.key} data-check-state={row.done ? 'done' : 'pending'}>
           {row.done ? <CheckCircle2 size={20} className="text-success" aria-hidden /> : <AlertTriangle size={20} className="text-warning" aria-hidden />}
-          <div><small>{row.label}</small><strong>{row.value}</strong></div>{row.step && row.key !== 'quota' ? <Button variant="secondary" className={styles.textButton} size="compact" aria-label={`${row.label}を直す`} onClick={() => { if (row.step) goToStep(row.step) }}>直す</Button> : null}
+          <div><small>{row.label}</small><strong>{row.value}</strong></div>{row.key === 'quota' ? (row.done ? null : <span className={styles.checkActions}><Button size="compact" onClick={() => void runPreflight()}>もう一度確かめる</Button>{quota?.state === 'unavailable' ? <Button size="compact" href={selectedAccountId ? `/accounts/detail?id=${encodeURIComponent(selectedAccountId)}` : '/accounts'}>LINEの接続を見る</Button> : null}</span>)
+            : row.step && !(correctionDraft && row.key === 'audience') ? <Button variant="secondary" className={styles.textButton} size="compact" aria-label={`${row.label}を直す`} onClick={() => { if (row.step) goToStep(row.step) }}>直す</Button> : null}
         </div>)}
       </div>
       {!canConfirm ? <Notice tone="warn">{audienceCount === 0 ? 'この条件に当てはまる友だちがいません。条件を変えてください' : '人数を確認してから送れます'}</Notice> : null}
-      <Notice tone="info" action={<Button size="compact" onClick={() => void openTestDialog()}>自分に送ってみる</Button>}>{testResult?.kind === 'success' ? 'テスト送信が届きました' : testResult ? 'テスト送信で届かなかった宛先があります' : 'お客さまに送る前に、自分のLINEで見え方を確かめられます'}</Notice>
+      <Notice tone={testResult && testResult.kind !== 'success' ? 'warn' : 'info'} action={<Button size="compact" onClick={() => void openTestDialog()}>自分に送ってみる</Button>}>{testResult?.kind === 'success' ? 'テスト送信が届きました' : testResult ? 'テスト送信で届かなかった宛先があります' : 'お客さまに送る前に、自分のLINEで見え方を確かめられます'}</Notice>
       <details className={styles.details}>
         <summary>くわしい内訳</summary>
         <dl className={styles.confirmDetails}>{[

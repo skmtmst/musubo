@@ -160,8 +160,8 @@
 .moreFields { display: flex; flex-direction: column; gap: var(--space-16); }
 .checkRow small { display: block; color: var(--color-ink-faint); font-size: 12px; }
 .checkRow strong { overflow-wrap: anywhere; }
-.root [data-single='true'] { grid-template-columns: minmax(0, 1fr); }
-.root [data-single='true'] .input { width: 100%; max-width: 760px; margin-inline: auto; }
+.root.root [data-single='true'] { grid-template-columns: minmax(0, 1fr); }
+.root.root [data-single='true'] .input { width: 100%; max-width: 760px; margin-inline: auto; }
 @container broadcast-create (max-width: 1100px) {
   .root .previewToggle[data-hidden] { display: none; }
 }
@@ -173,9 +173,13 @@
   .recentRow > :last-child { grid-column: 3; grid-row: 1 / span 2; }
   .root .footer { flex-wrap: wrap; gap: var(--space-8); }
   .root .footer > [data-sticky-lead] { flex: 0 0 auto; order: 2; }
+  .root .footer > [data-sticky-lead]:empty { display: none; }
   .root .footer > [data-sticky-actions] { display: contents; }
+  .previewToggle { margin-top: var(--space-8); }
   .root .footer > [data-sticky-actions] > * { order: 3; flex: 1 1 0; }
   .root .footer > [data-sticky-actions] > :last-child { order: 1; flex: 1 0 100%; }
   .root .footer:has([role='note']) > :last-child { order: -1; flex: 1 0 100%; text-align: center; }
 }
 .recentHeader h4 { font-size: 13px; font-weight: 600; }
+.checkActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-8); }
+.checkRow strong { white-space: pre-wrap; }

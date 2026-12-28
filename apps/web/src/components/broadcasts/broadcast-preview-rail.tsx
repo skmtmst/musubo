@@ -89,8 +89,8 @@ export function BroadcastPreviewRail({ ab, afterActionVersionId, audienceDisplay
           </LinePreview>
         </div>
   if (reach) return null
-  return (<aside id="broadcast-line-preview" className={styles.preview} data-open={previewOpen || undefined} aria-label="LINEの見え方">
-        <div className={styles.previewHead}><h3>LINE の見え方</h3>{closeButton}</div>
+  return (<aside id="broadcast-line-preview" className={styles.preview} data-open={previewOpen || currentStep === 'confirm' || undefined} aria-label="LINEの見え方">
+        <div className={styles.previewHead}><h3>LINE の見え方</h3>{currentStep === 'confirm' ? null : closeButton}</div>
         {ab.hasB ? <SegmentedControl aria-label="見本の案" size="compact" value={ab.tab} options={[{ value: 'A', label: 'A 案の見本' }, { value: 'B', label: 'B 案の見本' }]} onChange={ab.setTab} /> : null}
         {messagePreview(true)}
         <div className={styles.previewActions}><Button type="button" disabled={Boolean(testBlockReason) || saving} title={testBlockReason || (saving ? '保存が終わるまでお待ちください' : undefined)} onClick={() => void openTestDialog()}><Send size={16} aria-hidden /> テストを送る</Button><PreviewLauncher key={reviewKey} label="大きく見る" onOpened={previewOpened}>{messagePreview(false)}{ab.hasB ? <SegmentedControl aria-label="見本の案" size="compact" value={ab.tab} options={[{ value: 'A', label: 'A 案の見本' }, { value: 'B', label: 'B 案の見本' }]} onChange={ab.setTab} /> : null}</PreviewLauncher></div>
