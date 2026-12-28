@@ -154,11 +154,16 @@ test('the Meet cron cannot send an obsolete generation and still uses the origin
 test('the approved nullable table rebuild preserves populated plans, balances, uses, audit rows and all foreign keys',async()=>{
   const e=await grant('ticket',2);await use('class-use',e.id);
   const tables=['booking_pass_plans','booking_entitlements','event_booking_entitlement_uses','booking_entitlement_events'];
-  const before=tables.map(table=>f.raw.prepare(`SELECT * FROM ${table}`).all());
+  // 作り直しより後に足した店頭の列は、当時の写しに無い。比べる対象から外し、作り直した後に同じ定義で足し戻す。
+  const laterColumns=['858_booking_pass_store_plans.sql','859_booking_store_pass_operations.sql'].flatMap(file=>
+    [...readFileSync(new URL(`../../../../packages/db/migrations/${file}`,import.meta.url),'utf8').matchAll(/^ALTER TABLE (\w+) ADD COLUMN (\w+) .*;$/gm)].map(([sql,table,column])=>({sql,table,column})));
+  expect(laterColumns).toHaveLength(6);
+  const rows=()=>tables.map(table=>(f.raw.prepare(`SELECT * FROM ${table}`).all() as Array<Record<string,unknown>>).map(row=>Object.fromEntries(Object.entries(row).filter(([column])=>!laterColumns.some(later=>later.table===table&&later.column===column)))));
+  const before=rows();
   const sql=readFileSync(new URL('../../../../packages/db/migrations/734_unlimited_monthly_passes.sql',import.meta.url),'utf8');
   // 後から追加された月謝・削除ガードは過去の作り直しの対象外。
   // 後から親表の参照を足した消去ガードも含め、一時的に外して同じtransactionで完全に戻す。
-  const extensions=f.raw.prepare("SELECT type,name,sql FROM sqlite_master WHERE type IN('view','trigger') AND (sql LIKE '%booking_monthly_%' OR sql LIKE '%tenant_purge_guard%' OR name IN('booking_entitlement_deletion_guard','event_entitlement_deletion_guard'))").all() as Array<{type:string;name:string;sql:string}>;
+  const extensions=f.raw.prepare("SELECT type,name,sql FROM sqlite_master WHERE type IN('view','trigger') AND (sql LIKE '%booking_monthly_%' OR sql LIKE '%tenant_purge_guard%' OR name LIKE 'store_pass_%' OR name LIKE 'pass_store_%' OR name IN('booking_entitlement_deletion_guard','event_entitlement_deletion_guard'))").all() as Array<{type:string;name:string;sql:string}>;
   const planIndex=f.raw.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='monthly_plan_scope'").get() as {sql:string}|undefined;
   const replacedTriggers=new Set([...sql.matchAll(/DROP TRIGGER (\w+)/g)].map(match=>match[1]));
   const rename='ALTER TABLE booking_pass_plans_new RENAME TO booking_pass_plans;';
@@ -166,10 +171,11 @@ test('the approved nullable table rebuild preserves populated plans, balances, u
   f.raw.transaction(()=>{
     for(const entry of extensions)if(entry.type==='view'||!replacedTriggers.has(entry.name))f.raw.exec(`DROP ${entry.type} "${entry.name}"`);
     f.raw.exec(sql.replace(rename,rename+(planIndex?`\n${planIndex.sql};`:'')));
+    for(const later of laterColumns)f.raw.exec(later.sql);
     for(const entry of extensions){f.raw.exec(`DROP ${entry.type} IF EXISTS "${entry.name}"`);f.raw.exec(entry.sql);}
   })();
   for(const entry of extensions)expect(f.raw.prepare('SELECT sql FROM sqlite_master WHERE type=? AND name=?').get(entry.type,entry.name)).toEqual({sql:entry.sql});
-  expect(tables.map(table=>f.raw.prepare(`SELECT * FROM ${table}`).all())).toEqual(before);
+  expect(rows()).toEqual(before);
   expect(f.raw.pragma('foreign_key_check')).toEqual([]);
   await use('after-rebuild',e.id);
   expect(f.raw.prepare('SELECT remaining FROM booking_entitlements').get()).toEqual({remaining:0});
