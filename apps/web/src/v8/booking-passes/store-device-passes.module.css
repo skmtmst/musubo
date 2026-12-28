@@ -1,0 +1,390 @@
+/* 店舗用iPadの回数券利用画面。寸法と色は globals.css の変数だけを使う。 */
+.stateBox {
+  padding: var(--space-16);
+}
+
+.layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-14);
+}
+
+.leftCol {
+  width: clamp(var(--tpl-sd-side-w), 33%, var(--tpl-sd-roster-w));
+  flex-shrink: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.storeSelectRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.rightCol {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.rightMainWrap {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.panelTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+}
+
+.pageTitle {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: 700;
+  line-height: var(--text-lh);
+  color: var(--color-ink);
+}
+
+.pageSubtitle {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-label);
+  line-height: var(--text-lh);
+  color: var(--color-ink-secondary);
+}
+
+.unselectedBox {
+  flex: 1 1 auto;
+  min-height: var(--tpl-sd-rail-min-h);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-10);
+  padding: var(--space-24) var(--space-20);
+  text-align: center;
+}
+
+.unselectedIcon {
+  width: var(--tpl-sd-hour);
+  height: var(--tpl-sd-hour);
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-edge);
+}
+
+.unselectedTitle {
+  margin: 0;
+  font-size: var(--tpl-sd-today-title-size);
+  font-weight: 700;
+  line-height: var(--text-lh);
+  color: var(--color-ink);
+}
+
+.unselectedNote {
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: var(--text-lh);
+  color: var(--color-ink-secondary);
+}
+
+.customerBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-14);
+}
+
+.selectedHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-10);
+  padding: var(--space-12) var(--space-14);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-pearl);
+  border: 1px solid var(--color-hairline);
+}
+
+.selectedTitleWrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-width: 0;
+}
+
+.selectedUserIcon {
+  flex-shrink: 0;
+  color: var(--color-accent-edge);
+}
+
+.selectedName {
+  margin: 0;
+  font-size: var(--tpl-sd-today-title-size);
+  font-weight: 700;
+  line-height: var(--text-lh);
+  color: var(--color-ink);
+}
+
+.selectedSub {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-label);
+  line-height: var(--text-lh);
+  color: var(--color-ink-secondary);
+}
+
+.selectedMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  font-size: var(--text-label);
+  font-weight: 600;
+  color: var(--color-ink-secondary);
+}
+
+.tabular {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.sectionsWrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-14);
+}
+
+.passSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.sectionCount {
+  font-size: var(--text-label);
+  font-weight: 600;
+  color: var(--color-ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.emptySectionText {
+  margin: 0;
+  padding: var(--space-14) var(--space-16);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-pearl);
+  border: 1px solid var(--color-hairline);
+  font-size: var(--text-body);
+  line-height: var(--text-lh);
+  color: var(--color-ink-secondary);
+}
+
+.passList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+.passRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-hairline);
+  background: var(--color-canvas);
+  box-shadow: var(--shadow-raised-control);
+}
+
+.passRowMuted {
+  background: var(--color-surface-pearl);
+  box-shadow: none;
+}
+
+.passInfo {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.passTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.passName {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--tpl-sd-today-title-size);
+  font-weight: 700;
+  line-height: var(--text-lh);
+  color: var(--color-ink);
+}
+
+.passRemainingRow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-10);
+}
+
+.passRemaining {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: 700;
+  line-height: var(--text-lh);
+  color: var(--color-accent-edge);
+  font-variant-numeric: tabular-nums;
+}
+
+.passRemainingMuted {
+  color: var(--color-ink-secondary);
+}
+
+.passMetaRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6) var(--space-14);
+  font-size: var(--text-label);
+  line-height: var(--text-lh);
+  color: var(--color-ink-secondary);
+}
+
+.passReason {
+  margin: 0;
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: var(--text-lh);
+  color: var(--color-ink-secondary);
+}
+
+.passAction {
+  flex-shrink: 0;
+}
+
+.useRecordRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-10);
+  padding: var(--space-10) var(--space-14);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-hairline);
+  background: var(--color-surface-pearl);
+}
+
+.useRecordMain {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  min-width: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.useRecordSub {
+  font-size: var(--text-label);
+  font-weight: 500;
+  color: var(--color-ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.confirmBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.confirmSummary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-12) var(--space-14);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-pearl);
+  border: 1px solid var(--color-hairline);
+}
+
+.confirmCustomer {
+  margin: 0;
+  font-size: var(--text-label);
+  font-weight: 600;
+  color: var(--color-ink-secondary);
+}
+
+.confirmPassTitle {
+  margin: 0;
+  font-size: var(--tpl-sd-today-title-size);
+  font-weight: 700;
+  line-height: var(--text-lh);
+  color: var(--color-ink);
+}
+
+.confirmTransition {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 700;
+  color: var(--color-accent-edge);
+  font-variant-numeric: tabular-nums;
+}
+
+.confirmMeta {
+  margin: 0;
+  font-size: var(--text-label);
+  line-height: var(--text-lh);
+  color: var(--color-ink-secondary);
+}
+
+.confirmExpiryWarn {
+  margin: 0;
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: var(--text-lh);
+  color: var(--color-ink-secondary);
+}
+
+.noticeActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}

@@ -116,7 +116,7 @@ function ResolvedViewPermissionGate({ children }: { children: ReactNode }) {
           <TargetMissing
             kind="forbidden"
             title="この端末ではこの画面を開けません"
-            description="店舗の共用端末では予約台帳・来店スタンプ・クーポンの会計操作のみ利用できます。"
+            description="店舗の共用端末では予約台帳・来店スタンプ・クーポン・回数券の会計操作のみ利用できます。"
             backHref="/restaurant-test/reservations"
             backLabel="予約台帳へ"
           />
