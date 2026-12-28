@@ -357,14 +357,14 @@ async function startManualOp(db: D1Database, store: IntakeStore, service: Delive
       (id, account_id, store_id, service, action, target_kind, target_id, status, attempts, requested_at, created_at, updated_at,
        target_version, sent_stop_until, started_at_ms)
     SELECT ?, ?, ?, ?, '${action}', 'service', ?, 'pending', 0, ?, ?, ?, ?, ?, ${orderedNowMs('?', '?')}
-    WHERE NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches a WHERE a.store_id = ? AND a.target_kind = 'service' AND a.target_id = ?
+    WHERE NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches a WHERE a.target_kind = 'service' AND a.target_id = ?
         AND a.action = 'intake_resume' AND a.sent_stop_until IS NOT NULL AND a.target_version IS NOT NULL AND a.status = 'pending')
       AND NOT EXISTS (SELECT 1 FROM rt_delivery_service_states s JOIN rt_delivery_dispatches a
           ON a.store_id = s.store_id AND a.target_kind = 'service' AND a.target_id = s.service
         WHERE s.store_id = ? AND s.service = ? AND s.intake_status = 'stopped' AND a.action = 'intake_resume' AND a.reach = 'delivered'
           AND a.sent_stop_until = s.stop_until AND a.target_version = s.version + 1)`)
     .bind(id, store.lineAccountId, store.id, service, service, now, now, now, targetVersion,
-      op.action === 'intake_stop' ? op.stopUntil : null, store.id, service, store.id, service, store.id, service);
+      op.action === 'intake_stop' ? op.stopUntil : null, store.id, service, service, store.id, service);
   const results = await db.batch([closeLostSendsStatement(db, store.id, service, now), insert]);
   return Number(results[1]?.meta?.changes ?? 0) === 1 ? id : null;
 }
