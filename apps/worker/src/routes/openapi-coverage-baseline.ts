@@ -2,6 +2,7 @@ import { STRIPE_TEST_BASELINE } from './openapi-coverage-stripe-test-baseline.js
 import { ACCOUNT_EMAIL_BASELINE } from './openapi-coverage-account-email-baseline.js';
 import { AUTHENTICATION_BASELINE } from './openapi-coverage-authentication-baseline.js';
 import { STYLE_BASELINE } from './openapi-coverage-style-baseline.js';
+import { AGENCY_BASELINE } from './openapi-coverage-agency-baseline.js';
 import { ONBOARDING_BASELINE } from './openapi-coverage-onboarding-baseline.js';
 import { COUPONS_BASELINE } from './openapi-coverage-coupons-baseline.js';
 
@@ -26,6 +27,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/liff/booking/me/{id}/reminders',
   ...AUTHENTICATION_BASELINE,
   ...STYLE_BASELINE,
+  ...AGENCY_BASELINE,
   ...ONBOARDING_BASELINE,
   ...COUPONS_BASELINE,
   'GET /api/hq/onboarding/pricing',
@@ -427,6 +429,14 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/traffic-pools/{id}',
   'PUT /api/traffic-pools/{id}',
   'DELETE /api/visit-stamps/staff-qr/{id}',
+  'GET /api/hq/visit-stamps/cards',
+  'GET /api/hq/visit-stamps/cards/{id}',
+  'GET /api/hq/visit-stamps/cards/{id}/stats',
+  'GET /api/hq/visit-stamps/stores',
+  'GET /api/visit-stamps/group-card',
+  'POST /api/hq/visit-stamps/cards',
+  'PUT /api/hq/visit-stamps/cards/{id}',
+  'PUT /api/visit-stamps/group-card',
   'GET /api/visit-stamps/cards/{id}/storefront-qr',
   'GET /api/visit-stamps/staff-qr/{id}',
   'POST /api/liff/visit-stamps/qr/redeem',
