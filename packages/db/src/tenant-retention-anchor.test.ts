@@ -115,7 +115,7 @@ describe('顧客データの保存起点', () => {
     );
   });
 
-  it('musubo の契約（終了を除く）がある統括には、旧プランの無料体験が終わっていても起点を入れない', async () => {
+  it('musubo の契約行がある統括には旧体験の終了を保存起点にしない', async () => {
     sqlite
       .prepare(`UPDATE tenants SET plan_status = 'trialing', trial_ends_at = ? WHERE id = ?`)
       .run('2026-03-01T09:00:00.000+09:00', 't1');
@@ -124,7 +124,7 @@ describe('顧客データの保存起点', () => {
 
     expect(await markExpiredTrialRetentionAnchors(db, '2026-06-01T09:00:00.000+09:00')).toBe(0);
     sqlite.prepare(`UPDATE musubo_tenant_billing SET status = 'ended' WHERE tenant_id = 't1'`).run();
-    expect(await markExpiredTrialRetentionAnchors(db, '2026-06-01T09:00:00.000+09:00')).toBe(1);
+    expect(await markExpiredTrialRetentionAnchors(db, '2026-06-01T09:00:00.000+09:00')).toBe(0);
   });
 
   it('旧プランの契約の書き込みは、musubo へ移った統括（新料金の印か musubo の契約の行がある）には効かない', async () => {
@@ -303,5 +303,18 @@ it('補完した起点から90日の瞬間まで保存する',async()=>{
   expect(query.all(...tenantDueForPurgeParams('2027-04-01T23:59:59.999+09:00'))).toEqual([]);
   expect(query.all(...tenantDueForPurgeParams('2027-04-02T00:00:00.000+09:00'))).toEqual([]);
   expect(query.all(...tenantDueForPurgeParams('2027-04-02T00:00:00.001+09:00'))).toHaveLength(1);
+  sqlite.close();
+});
+
+it.each(['exempt','canceled','trialing'])('旧プランの状態によらず終了したmusuboの起点を補う: %s',async status=>{
+  const sqlite=new Database(':memory:');sqlite.exec(readFileSync(join(packageRoot,'bootstrap.sql'),'utf8'));
+  sqlite.prepare("INSERT INTO tenants(id,name,plan_status,trial_ends_at) VALUES('t','会社',?,'2025-01-01')").run(status);
+  sqlite.exec(`INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,ended_at,created_at,updated_at)
+    VALUES('t','{}','month','ended','2026-01-01','2026-01-01','2026-01-01')`);
+  const db=asD1(sqlite);const now='2026-12-01T09:00:00.000+09:00';
+  expect(await markEndedMusuboRetentionAnchors(db,now)).toBe(1);
+  expect(await markExpiredTrialRetentionAnchors(db,now)).toBe(0);
+  expect(await markEndedMusuboRetentionAnchors(db,'2026-12-02T09:00:00.000+09:00')).toBe(0);
+  expect((await getTenantRetention(db,'t'))?.retention_anchor_at).toBe(now);
   sqlite.close();
 });

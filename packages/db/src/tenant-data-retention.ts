@@ -61,7 +61,7 @@ export async function markExpiredTrialRetentionAnchors(
           AND julianday(trial_ends_at) < julianday(?)
           AND retention_anchor_at IS NULL
           AND data_purged_at IS NULL
-          AND NOT ${musuboContractLiveCondition('tenants')}`,
+          AND NOT EXISTS (SELECT 1 FROM musubo_tenant_billing c WHERE c.tenant_id=tenants.id)`,
     )
     .bind(now, now)
     .run();
@@ -72,7 +72,7 @@ export async function markExpiredTrialRetentionAnchors(
 export async function markEndedMusuboRetentionAnchors(db: D1Database, now: string = jstNow()): Promise<number> {
   const anchor = toJstString(new Date(now));
   const result = await db.prepare(`UPDATE tenants SET retention_anchor_at=?,updated_at=?
-    WHERE plan_status='exempt' AND data_purged_at IS NULL
+    WHERE plan_status IN ('exempt','canceled','trialing') AND data_purged_at IS NULL
       AND NOT ${musuboContractLiveCondition('tenants')}
       AND EXISTS (SELECT 1 FROM musubo_tenant_billing c WHERE c.tenant_id=tenants.id AND c.status='ended'
         AND (julianday(tenants.retention_anchor_at) IS NULL
@@ -83,7 +83,7 @@ export async function markEndedMusuboRetentionAnchors(db: D1Database, now: strin
 
 /** 新しい終了経路の破壊操作だけは、明示許可が来るまで保留する。状態判定と分けて全ての実行入口で使う。 */
 export function tenantPurgePermissionCondition(alias: string, enabled = false): string {
-  return enabled ? '1=1' : `NOT (${alias}.plan_status='exempt' AND EXISTS
+  return enabled ? '1=1' : `NOT (${alias}.plan_status NOT IN ('active','past_due') AND EXISTS
     (SELECT 1 FROM musubo_tenant_billing permission_contract WHERE permission_contract.tenant_id=${alias}.id AND permission_contract.status='ended'))`;
 }
 

@@ -16,7 +16,7 @@ function setup(musubo = false){
     VALUES('account','ended','marker-line-name','marker-channel','marker-token','marker-secret');
     INSERT INTO billing_invoices(id,tenant_id,amount_due,amount_paid,amount_refunded,created_at,synced_at,hosted_invoice_url)
     VALUES('invoice','ended',100,100,10,'2026-01-01','2026-01-01','marker-hosted');`);
-  if (!musubo) sqlite.raw.exec("UPDATE tenants SET plan_status='canceled' WHERE id='ended'");
+  if (!musubo) sqlite.raw.exec("UPDATE tenants SET plan_status='canceled' WHERE id='ended'; DELETE FROM musubo_tenant_billing WHERE tenant_id='ended'");
   return sqlite;
 }
 describe('退会した会社の個人の項目',()=>{
@@ -160,5 +160,27 @@ it('再開手続き中は早期要請も期限も無効にし、行・画像・L
   expect(s.raw.prepare("SELECT line_account_id FROM musubo_line_usage WHERE tenant_id='ended'").all()).toHaveLength(1);
   s.raw.exec("UPDATE musubo_tenant_billing SET resumption_requested_at=NULL WHERE tenant_id='ended'");
   expect((await processTenantDataPurge({DB:s.db,IMAGES:images,TENANT_PERSONAL_DATA_PURGE_ENABLED:'true'},{now:NOW})).tenants).toBe(1);
+  s.raw.close();
+});
+
+it.each(['exempt','canceled','trialing'])('musubo終了なら旧プランの状態によらず許可なしの行と画像を保つ: %s',async status=>{
+  const s=setup(true);
+  s.raw.prepare("UPDATE tenants SET plan_status=?,trial_ends_at='2025-01-01',retention_anchor_at=NULL,purge_requested_at='2026-01-01' WHERE id='ended'").run(status);
+  s.raw.exec(`UPDATE musubo_tenant_billing SET ended_at='2026-11-20' WHERE tenant_id='ended';
+    INSERT INTO media(id,kind,filename,mime_type,size_bytes,r2_key,line_account_id) VALUES('protected','image','fixture','image/png',1,'protected-key','account')`);
+  const images={delete:vi.fn()} as unknown as R2Bucket;
+  const result=await processTenantDataPurge({DB:s.db,IMAGES:images},{now:NOW});
+  expect(result).toMatchObject({anchoredTrials:0,tenants:0,deletedRows:0,deletedObjects:0});
+  expect(images.delete).not.toHaveBeenCalled();
+  expect(s.raw.prepare("SELECT id FROM media WHERE id='protected'").get()).toBeDefined();
+  expect(s.raw.prepare("SELECT retention_anchor_at,purge_requested_at FROM tenants WHERE id='ended'").get())
+    .toEqual({retention_anchor_at:'2026-12-01T09:00:00.000+09:00',purge_requested_at:'2026-01-01'});
+  s.raw.close();
+});
+it.each(['canceled','trialing'])('musuboの行がない従来の終了会社は許可なしでも削除する: %s',async status=>{
+  const s=setup();
+  s.raw.prepare("UPDATE tenants SET plan_status=?,trial_ends_at='2025-01-01' WHERE id='ended'").run(status);
+  expect(s.raw.prepare("SELECT count(*) AS n FROM musubo_tenant_billing WHERE tenant_id='ended'").get()).toEqual({n:0});
+  expect((await processTenantDataPurge({DB:s.db},{now:NOW})).completed).toBe(1);
   s.raw.close();
 });

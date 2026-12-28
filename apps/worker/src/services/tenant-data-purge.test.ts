@@ -370,7 +370,8 @@ describe('tenant data retention purge', () => {
           else if (changed === 'permission') sqlite.raw.exec(`UPDATE tenants SET plan_status='exempt' WHERE id='t1';
             INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
             VALUES('t1','{}','month','ended','2026-01-01','2026-01-01')`);
-          else if (changed === 'musubo' || changed === 'resumption') sqlite.raw.exec("UPDATE musubo_tenant_billing SET status='active' WHERE tenant_id='t1'");
+          else if (changed === 'resumption') sqlite.raw.exec("UPDATE musubo_tenant_billing SET resumption_requested_at='2026-05-01',resumption_consented_at='2026-05-01',resumption_offer_json='{}',resumption_line_account_id='acc-t1',resumption_friend_count=0,resumption_friend_measured_on='2026-05-01' WHERE tenant_id='t1'");
+          else if (changed === 'musubo') sqlite.raw.exec("UPDATE musubo_tenant_billing SET status='active' WHERE tenant_id='t1'");
           else sqlite.raw.prepare("UPDATE tenants SET retention_anchor_at=? WHERE id='t1'").run(jst(-1));
         }
         return target.batch(statements);
@@ -379,6 +380,7 @@ describe('tenant data retention purge', () => {
     }});
     const result = await processTenantDataPurge({ DB, IMAGES: createR2(), TENANT_PERSONAL_DATA_PURGE_ENABLED: changed === 'musubo' || changed === 'resumption' ? 'true' : undefined }, { now: NOW });
     expect(changedState).toBe(true);
+    if(changed === 'resumption') expect(sqlite.raw.prepare("SELECT status,resumption_requested_at FROM musubo_tenant_billing WHERE tenant_id='t1'").get()).toEqual({status:'ended',resumption_requested_at:'2026-05-01'});
     if (changed === 'permission') expect(count('friends',"line_account_id='acc-t1'")).toBe(1);
     expect(result.failedTenants).toBe(1);
     expect(result.completed).toBe(0);

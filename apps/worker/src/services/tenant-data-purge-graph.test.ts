@@ -84,7 +84,7 @@ class Seeder {
         values[scope.column] = this.row(scope.parent, tenant)[scope.parentColumn];
       }
     }
-    // musubo の契約は、終了のほかは契約中として統括を消さない。作り物の契約は終了にして、統括の種類（退会・契約中など）を変えない。
+    // musubo の契約が終了以外なら統括を消さない。外部キー検証用の契約は終了にし、明示許可で削除できる状態にする。
     if (table === 'musubo_tenant_billing' && !('status' in values)) values.status = 'ended';
     const columns = this.columns(table);
     const integerKey = columns.filter((info) => info.pk > 0).length === 1
@@ -202,7 +202,8 @@ describe('外部キー1本ずつの親子を、退会した統括から最後ま
     const started = Date.now();
     let runs = 0;
     for (; runs < 400; runs += 1) {
-      const result = await processTenantDataPurge({ DB: sqlite.db, IMAGES: images }, { now: NOW });
+      // 模擬のmusubo契約行も含むので、承認された削除として全外部キーを検証する。
+      const result = await processTenantDataPurge({ DB: sqlite.db, IMAGES: images, TENANT_PERSONAL_DATA_PURGE_ENABLED: 'true' }, { now: NOW });
       if (result.tenants === 0) break;
     }
     const elapsed = Date.now() - started;

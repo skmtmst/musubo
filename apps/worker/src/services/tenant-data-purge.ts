@@ -350,8 +350,8 @@ export async function processTenantDataPurge(
   }
 
   // 無料体験の終了はStripeから通知が来ないので、ここで拾って起点を入れる。
-  const anchoredTrials = await markExpiredTrialRetentionAnchors(env.DB, now);
   await markEndedMusuboRetentionAnchors(env.DB, now);
+  const anchoredTrials = await markExpiredTrialRetentionAnchors(env.DB, now);
   const musuboPurgeEnabled = env.TENANT_PERSONAL_DATA_PURGE_ENABLED === 'true';
 
   const reprocessAccepted = options.reprocessApproval
