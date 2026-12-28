@@ -1003,7 +1003,9 @@ export default function BroadcastForm({
    * 確かめた内容と本番で送る内容を同じ実体にし、テスト回数ぶん下書きを増やさない。
    */
   const testScopeCurrent = () => renderedTestScope !== null && renderedTestScope === testScope.current && renderedTestScope.generation === accountGenerationRef.current
-  const handleTestSend = () => testScopeCurrent() ? testBroadcast({ isCurrent: testScopeCurrent, onDraftSaved, persistDraft, rejectValidation, saveErrors, setError, setTestHistory, setTestResult, setTestSending, setTestRetryBlocked, validate }) : Promise.resolve()
+  // 予約中の配信は、保存すると下書きに戻る。何も変えていない時は保存せず、予約のまま試し送りする。
+  const persistForTest: typeof persistDraft = async (...args) => editingDraft?.status === 'scheduled' && !draftDirty ? editingDraft : persistDraft(...args)
+  const handleTestSend = () => testScopeCurrent() ? testBroadcast({ isCurrent: testScopeCurrent, onDraftSaved, persistDraft: persistForTest, rejectValidation, saveErrors, setError, setTestHistory, setTestResult, setTestSending, setTestRetryBlocked, validate }) : Promise.resolve()
 
   /**
    * テスト送信の前に、実際に登録されている送信先を読み合わせる。

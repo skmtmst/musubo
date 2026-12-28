@@ -29,6 +29,9 @@ const sendApi = vi.hoisted(() => vi.fn())
 const createApi = vi.hoisted(() => vi.fn())
 const recipientsApi = vi.hoisted(() => vi.fn())
 const account = vi.hoisted(() => ({ id: 'acc-1' }))
+const updateApi = vi.hoisted(() => vi.fn())
+const getApi = vi.hoisted(() => vi.fn())
+const query = vi.hoisted(() => ({ value: '' }))
 
 vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
   const actual = await importOriginal()
@@ -42,11 +45,8 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
         create: createApi,
         testSend: sendApi,
         // 2回目以降のテスト送信は同じ下書きを版付きで更新する。
-        update: vi.fn(async (_id: string, payload: Record<string, unknown>) => ({
-          success: true,
-          data: { id: 'fake-draft', version: Number(payload.expectedVersion) + 1 },
-        })),
-        get: vi.fn(),
+        update: updateApi,
+        get: getApi,
         list: async () => ({ success: true, data: [] }),
         preflight: async () => ({ success: true, data: { audienceCount: 10 } }),
         previewCount: async () => ({ success: true, data: { count: 10 } }),
@@ -70,7 +70,7 @@ vi.mock('next/link', () => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
   usePathname: () => '/broadcasts/new',
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(query.value),
 }))
 
 vi.mock('@/contexts/account-context', () => ({
@@ -90,12 +90,12 @@ async function flush() {
   })
 }
 
-async function renderForm() {
+async function renderForm(props: Partial<React.ComponentProps<typeof BroadcastForm>> = {}) {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
   await act(async () => {
-    root.render(<BroadcastForm tags={[]} onSuccess={() => {}} onCancel={() => {}} />)
+    root.render(<BroadcastForm tags={[]} onSuccess={() => {}} onCancel={() => {}} {...props} />)
   })
   await flush()
 }
@@ -170,6 +170,11 @@ function resultBanner(): HTMLElement {
 
 beforeEach(() => {
   account.id = 'acc-1'
+  query.value = ''
+  updateApi.mockImplementation(async (id: string, payload: Record<string, unknown>) => ({
+    success: true,
+    data: { id, version: Number(payload.expectedVersion) + 1 },
+  }))
   vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network is blocked in this test') }))
   createApi.mockResolvedValue({ success: true, data: { id: 'fake-draft', version: 1 } })
   recipientsApi.mockResolvedValue({
@@ -314,4 +319,54 @@ it('共通情報の不足は未送信と表示し、設定後に再テストで�
   await act(async () => { retry.click() }); await flush()
   expect(sendApi).toHaveBeenCalledTimes(2)
   expect(dialog().textContent).toContain('テスト送信済み')
+})
+
+describe('確認の段の「自分に送ってみる」', () => {
+  const stored = (over: Record<string, unknown> = {}) => ({
+    id: 'draft-1', lineAccountId: 'acc-1', title: '秋の案内', messageType: 'text', messageContent: '保存した本文', messageBubbles: null,
+    targetType: 'all', targetTagId: null, segmentConditions: null, scheduledAt: null, status: 'draft', draftStep: 'confirm', draftPayload: null,
+    messageOptions: null, afterActionVersionId: null, trackLinks: false, version: 7, ...over,
+  })
+  async function openFromConfirm(row: Record<string, unknown>) {
+    query.value = 'draft=draft-1&step=confirm'
+    getApi.mockResolvedValue({ success: true, data: row })
+    await renderForm({ currentStep: 'confirm', onStepChange: () => {} })
+    const button = [...container.querySelectorAll('#broadcast-step-confirm button')].find((b) => b.textContent === '自分に送ってみる') as HTMLButtonElement
+    await act(async () => { button.click() })
+    await flush()
+  }
+
+  it('窓で宛先を見せてから送り、届いたことを確認の段にも出す', async () => {
+    sendApi.mockResolvedValue({ success: true, sent: 2, failed: 0 })
+    await openFromConfirm(stored())
+    expect(sendApi).not.toHaveBeenCalled()
+    expect(dialog().textContent).toContain('2名全員へ送信します')
+    await confirmTestSend()
+    expect(updateApi).toHaveBeenCalledTimes(1)
+    expect(sendApi).toHaveBeenCalledWith('draft-1')
+    expect(container.querySelector('#broadcast-step-confirm')!.textContent).toContain('テスト送信が届きました')
+  })
+
+  it('届かなかった時は、確認の段でも届いたと言わない', async () => {
+    sendApi.mockResolvedValue({ success: true, sent: 1, failed: 1 })
+    await openFromConfirm(stored())
+    await confirmTestSend()
+    expect(container.querySelector('#broadcast-step-confirm')!.textContent).toContain('テスト送信で届かなかった宛先があります')
+  })
+
+  it('送信先が登録されていない時は、送るボタンを出さず登録の場所を案内する', async () => {
+    recipientsApi.mockResolvedValue({ success: true, data: [] })
+    await openFromConfirm(stored())
+    expect(dialog().textContent).toContain('テスト送信先が登録されていません')
+    expect([...dialog().querySelectorAll('button')].some((b) => b.textContent?.trim() === 'テストを送る')).toBe(false)
+  })
+
+  it('予約中の配信を変えずに試しても、保存し直さず予約を残す', async () => {
+    sendApi.mockResolvedValue({ success: true, sent: 2, failed: 0 })
+    await openFromConfirm(stored({ status: 'scheduled', scheduledAt: '2099-10-05T01:00:00.000Z' }))
+    await confirmTestSend()
+    expect(updateApi).not.toHaveBeenCalled()
+    expect(createApi).not.toHaveBeenCalled()
+    expect(sendApi).toHaveBeenCalledWith('draft-1')
+  })
 })
