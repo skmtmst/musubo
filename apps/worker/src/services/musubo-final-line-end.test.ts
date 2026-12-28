@@ -138,3 +138,42 @@ it('recovers a partial Stripe failure from the saved intent without reactivating
   expect(setup.sqlite.raw.prepare(`SELECT COUNT(*) AS count FROM musubo_final_line_notices
     WHERE tenant_id=? AND event='immediate'`).get(setup.tenantId)).toMatchObject({ count: 1 });
 });
+
+it('先に保存する物と、終了した時刻・LINEを、会社の全LINEから返す', async () => {
+  const { sqlite, tenantId, env } = fixture();
+  expect(await getMusuboFinalLineEnd(env, tenantId, '2027-01-09T00:00:00.000Z'))
+    .toMatchObject({ saves: [], endedLines: false, endedAt: null });
+  sqlite.raw.prepare(`INSERT INTO line_accounts
+    (id,channel_id,name,channel_access_token,channel_secret,tenant_id,is_active)
+    VALUES ('line-before','line-before','前のLINE','token','secret',?,0)`).run(tenantId);
+  sqlite.raw.prepare("INSERT INTO rt_organizations (id,account_id,name) VALUES ('org','org','見本')").run();
+  sqlite.raw.prepare("INSERT INTO rt_stores (id,organization_id,name,code,line_account_id) VALUES ('store','org','見本の店','a','line-before')").run();
+  sqlite.raw.prepare(`INSERT INTO rt_reservations (id,store_id,customer_name,guest_count,starts_at,ends_at,status,source)
+    VALUES ('reservation','store','見本',2,'2027-01-01T10:00:00+09:00','2027-01-01T12:00:00+09:00','visited','phone')`).run();
+  await requestMusuboFinalLineEnd(env, tenantId, 'now', '2027-01-09T00:00:00.000Z');
+  expect(await getMusuboFinalLineEnd(env, tenantId, '2027-01-10T00:00:00.000Z')).toMatchObject({
+    phase: 'ended', lineAccountId: 'line-one', endedAt: '2027-01-09T00:00:00.000Z',
+    saves: ['restaurant'], endedLines: true,
+  });
+});
+
+it('予約とイベント予約を見分け、ほかの会社の予約は数えない', async () => {
+  const { sqlite, tenantId, env } = fixture();
+  const other = 'tenant-other';
+  sqlite.raw.prepare("INSERT INTO tenants (id,name,status) VALUES (?,'ほかの会社','active')").run(other);
+  sqlite.raw.prepare(`INSERT INTO line_accounts (id,channel_id,name,channel_access_token,channel_secret,tenant_id)
+    VALUES ('line-other','line-other','ほかのLINE','token','secret',?)`).run(other);
+  sqlite.raw.exec('PRAGMA foreign_keys=OFF');
+  const booking = (id: string, line: string) => sqlite.raw.prepare(`INSERT INTO bookings
+    (id,line_account_id,friend_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
+    VALUES (?,?,'friend','staff','menu','2027-01-01','2027-01-01','2027-01-01','completed',0,'2027-01-01')`).run(id, line);
+  const event = (id: string, line: string) => sqlite.raw.prepare(`INSERT INTO event_bookings
+    (id,line_account_id,event_id,slot_id,friend_id,status,requested_at) VALUES (?,?,'event','slot','friend','attended','2027-01-01')`).run(id, line);
+  booking('other-booking', 'line-other'); event('other-event', 'line-other');
+  const at = '2027-01-09T00:00:00.000Z';
+  expect(await getMusuboFinalLineEnd(env, tenantId, at)).toMatchObject({ saves: [], endedLines: false });
+  booking('own-booking', 'line-one');
+  expect(await getMusuboFinalLineEnd(env, tenantId, at)).toMatchObject({ saves: ['booking'] });
+  event('own-event', 'line-one');
+  expect(await getMusuboFinalLineEnd(env, tenantId, at)).toMatchObject({ saves: ['booking', 'event'] });
+});

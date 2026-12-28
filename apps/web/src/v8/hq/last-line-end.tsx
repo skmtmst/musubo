@@ -10,6 +10,7 @@ import { LoaderCircle } from 'lucide-react'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { useMemo, useState } from 'react'
 import { finalLineEndOption } from '@line-crm/shared'
+import DataKeepCard, { type DataKeepBooking } from './data-keep-card'
 import styles from './last-line-end.module.css'
 
 export interface LastLineEndSchedule {
@@ -26,6 +27,10 @@ interface Props {
   now: string
   phase?: 'choose' | 'scheduled' | 'ending' | 'ended'
   scheduledEndAt?: string
+  endedAt?: string
+  lineAccountId?: string | null
+  saves?: DataKeepBooking[]
+  endedLines?: boolean
   unpaidInvoiceYen?: number
   onSchedule: (endAt: string) => Promise<void> | void
   onEndNow: () => Promise<void> | void
@@ -39,7 +44,7 @@ const day = (iso: string) => new Intl.DateTimeFormat('ja-JP', {
 const yen = (value: number) => `¥${new Intl.NumberFormat('ja-JP').format(value)}`
 
 export default function LastLineEnd({
-  lineName, schedule, now, phase = 'choose', scheduledEndAt, unpaidInvoiceYen = 0,
+  lineName, schedule, now, phase = 'choose', scheduledEndAt, endedAt, lineAccountId, saves, endedLines, unpaidInvoiceYen = 0,
   onSchedule, onEndNow, onCancelSchedule, onBack,
 }: Props) {
   const [selection, setSelection] = useState<'scheduled' | 'immediate'>('scheduled')
@@ -52,6 +57,7 @@ export default function LastLineEnd({
     try { return finalLineEndOption(schedule, now) } catch { return null }
   }, [schedule, now, phase])
   const effectiveSelection = option ? selection : 'immediate'
+  const endAt = confirmImmediate || effectiveSelection === 'immediate' ? now : option!.defaultEndAt
   const isTrial = schedule.billingState === 'trialing'
   const dateLabel = isTrial ? '無料体験後の初回請求日' : schedule.interval === 'month' ? '次の請求日' : '次の年次更新日'
   const chargeDate = isTrial ? schedule.trialFirstChargeAt! : schedule.interval === 'month'
@@ -67,13 +73,15 @@ export default function LastLineEnd({
     finally { setBusy(false) }
   }
 
+  const keep = { lineAccountId, saves, endedLines }
   if (phase === 'ended') return <SaveErrorScope errors={saveErrors}><div className={styles.page}>
     <PageHeading title="LINEの利用を終了しました" subtitle={`「${lineName?.trim() || 'LINEアカウント（名前を確認できません）'}」の接続を停止しました。`} />
     <section className={styles.result} aria-label="利用終了の結果">
       <span className={styles.resultIcon} aria-hidden="true">✓</span>
-      <div><h2>有効なLINEは0個です</h2><p>アカウントと請求履歴は引き続き確認できます。</p></div>
+      <div><h2>有効なLINEは0個です</h2><p className="text-body">請求履歴は「請求」の画面で確認できます。</p></div>
     </section>
-    <StickyBar actions={<> <Button type="button" variant="primary" onClick={onBack}>アカウント一覧へ</Button> </>} />
+    <DataKeepCard {...keep} endAt={endedAt} ended unpaid={unpaidInvoiceYen > 0} />
+    <StickyBar actions={<> <Button variant="secondary" href="/hq/billing/resume">LINEの利用を再開する</Button><Button type="button" variant="primary" onClick={onBack}>アカウント一覧へ</Button> </>} />
   </div></SaveErrorScope>
 
   if (phase === 'ending') return <SaveErrorScope errors={saveErrors}><div className={styles.page}>
@@ -85,6 +93,7 @@ export default function LastLineEnd({
       <div><h2>「{lineName?.trim() || 'LINEアカウント（名前を確認できません）'}」の{scheduledEndAt && Date.parse(scheduledEndAt) > Date.parse(now)
         ? '終了予約を確認中' : '終了処理中'}</h2><p>確定済みの未払い分は請求対象です。</p></div>
     </section>
+    <DataKeepCard {...keep} endAt={scheduledEndAt} />
     <StickyBar actions={<> <Button type="button" variant="primary" onClick={onBack}>アカウント一覧へ</Button> </>} />
   </div></SaveErrorScope>
 
@@ -95,6 +104,7 @@ export default function LastLineEnd({
       <div><h2>{day(scheduledEndAt!)}に利用を終了します</h2>
         <p>終了後の次回請求は発生しません。すでに確定した未払い分は請求対象です。</p></div>
     </section>
+    <DataKeepCard {...keep} endAt={scheduledEndAt!} />
     <StickyBar actions={<> {onCancelSchedule && <Button type="button" variant="secondary" disabled={busy} onClick={() => void submit(onCancelSchedule)}>終了予約を取り消す</Button>}<Button type="button" variant="primary" onClick={onBack}>アカウント一覧へ</Button> </>} />
     {error && <Notice tone="danger" role="alert">{error}</Notice>}
   </div></SaveErrorScope>
@@ -102,7 +112,7 @@ export default function LastLineEnd({
   return <SaveErrorScope errors={saveErrors}><div className={styles.page}>
     <PageHeading title={confirmImmediate ? '今すぐLINEの利用を終了しますか' : '最後のLINEの利用を終了しますか'} subtitle={confirmImmediate
       ? 'この操作を確定すると、LINEの接続と有料機能はすぐに停止します。'
-      : '利用終了日を選んでください。終了後もアカウントと請求履歴を確認できます。'} />
+      : '利用終了日を選んでください。'} />
 
     <div className={styles.columns}>
       <section className={styles.card} aria-labelledby="end-choice-title">
@@ -123,7 +133,7 @@ export default function LastLineEnd({
             onChange={() => setSelection('immediate')} title="今すぐ終了する" height="fit"
             note={<>確定すると、LINEの接続と有料機能をすぐに停止します。{!isTrial && <>お支払い済み期間の返金はありません。</>}</>} />
         </RadioCardGroup>}
-        <p className={styles.small}>有効なLINEが0個になると、有料機能は利用できなくなります。請求履歴とアカウント情報は引き続き確認できます。</p>
+        <p className={styles.small}>有効なLINEが0個になると、有料機能は利用できなくなります。</p>
       </section>
       <Card variant="aside" padding="default" aria-labelledby="end-summary-title">
         <h2 id="end-summary-title">利用終了のご確認</h2>
@@ -137,6 +147,7 @@ export default function LastLineEnd({
         <p className={styles.summaryNote}>終了日以降の新しい請求はありません。すでに確定した未払い分は残ります。</p>
       </Card>
     </div>
+    <DataKeepCard {...keep} endAt={endAt} />
     {error && <Notice tone="danger" role="alert">{error}</Notice>}
     <StickyBar actions={<> <Button type="button" variant="secondary" onClick={confirmImmediate ? () => setConfirmImmediate(false) : onBack}>戻る</Button><Button type="button" variant={confirmImmediate ? 'danger' : 'primary'} busy={busy} busyLabel="処理中…"
         onClick={() => {

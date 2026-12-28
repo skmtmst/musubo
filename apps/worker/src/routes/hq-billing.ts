@@ -547,7 +547,7 @@ hqBilling.get('/api/hq/billing/invoices', requireRole('owner', 'admin'), async (
   try {
     const billing = await getTenantBilling(c.env.DB, tenantOf(c));
     if (!billing?.stripe_customer_id || !stripeReady(c)) return c.json({ success: true, data: [] });
-    const invoices = await stripeApi.listInvoices(c.env, billing.stripe_customer_id, { limit: 12 });
+    const invoices = await stripeApi.listInvoices(c.env, billing.stripe_customer_id, { limit: 100 });
     return c.json({
       success: true,
       data: invoices.data.map((inv) => ({

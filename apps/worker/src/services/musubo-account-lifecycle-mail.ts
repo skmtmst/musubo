@@ -1,5 +1,8 @@
-import { linkedAccountSlots, type LinkedAccountCounts } from '@line-crm/shared';
+import { dataKeptUntilJst, linkedAccountSlots, type LinkedAccountCounts } from '@line-crm/shared';
 import { mailJstDate, mailMoney, musuboSimpleMail } from './musubo-mail-layout.js';
+
+const keptUntil = (endAt: string) => mailJstDate(`${dataKeptUntilJst(endAt)}T12:00:00+09:00`);
+const KEEP_NOTE = '最終日を過ぎるとデータは消え、元に戻せません。ログインもできなくなります。必要なものは、先に管理画面で保存してください。';
 
 const count = (value: number, name: string) => {
   if (!Number.isSafeInteger(value) || value < 0) throw new RangeError(`${name} must be a nonnegative whole number`);
@@ -106,9 +109,10 @@ export function musuboFinalLineMail(input: {
       rows: [
         { label: '利用できる最終日', value: mailJstDate(input.lastUsableAt) },
         { label: '終了後の有効LINE', value: '1個 → 0個' },
+        { label: 'データが残る最終日', value: keptUntil(input.endAt) },
         { label: input.interval === 'year' ? '次の年次更新' : '次の月次請求', value: '¥0（税込）' },
       ], buttonLabel: '終了予約を確認', buttonUrl: input.actionUrl,
-      notes: ['未払いの請求がある場合は引き続きお支払いが必要です。', '利用終了前なら、請求画面から終了予約を取り消せます。', 'お支払い済みの料金がある場合、利用終了による返金はありません。'],
+      notes: ['未払いの請求がある場合は引き続きお支払いが必要です。', '利用終了前なら、請求画面から終了予約を取り消せます。', 'お支払い済みの料金がある場合、利用終了による返金はありません。', KEEP_NOTE],
     });
   }
   if (input.event === 'immediate') {
@@ -117,14 +121,15 @@ export function musuboFinalLineMail(input: {
       subject: '【musubo】LINEの利用終了と今後の請求', eyebrow: '利用終了のご案内',
       title: '最後のLINEの利用を終了しました',
       intro: 'LINEの配信・連携は停止しました。今後の請求をご確認ください。',
-      detail: `${mailJstDate(input.endAt)}に${lineName}の利用を終了しました。会社アカウントと請求履歴は引き続き確認できます。`,
+      detail: `${mailJstDate(input.endAt)}に${lineName}の利用を終了しました。データは${keptUntil(input.endAt)}まで残ります。`,
       summaryTitle: '終了後のご利用とお支払い',
       rows: [
         { label: '有効LINE', value: '1個 → 0個' },
+        { label: 'データが残る最終日', value: keptUntil(input.endAt) },
         { label: '次の月次請求', value: 'LINE関連の請求なし' },
         ...(input.interval === 'year' ? [{ label: '次の年次更新', value: '¥0（税込）' }] : []),
       ], buttonLabel: '請求履歴を確認', buttonUrl: input.actionUrl,
-      notes: ['未払いの請求は終了後もお支払いが必要です。', 'お支払い済みの料金がある場合、利用終了による返金はありません。', '再開するときは料金を再確認します。無料体験の再適用はありません。'],
+      notes: ['未払いの請求は終了後もお支払いが必要です。', 'お支払い済みの料金がある場合、利用終了による返金はありません。', '再開するときは料金を再確認します。無料体験の再適用はありません。', KEEP_NOTE, '最終日までに利用を再開すると、データは消えません。'],
     });
   }
   const charge = input.nextChargeAt && input.nextChargeYen !== undefined

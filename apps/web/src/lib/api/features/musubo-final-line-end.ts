@@ -13,6 +13,12 @@ export interface MusuboFinalLineEndState {
   defaultEndAt: string | null
   lastUsableDateJst: string | null
   scheduledEndAt: string | null
+  /** 契約の終了時刻。続いている間は null。 */
+  endedAt?: string | null
+  /** この会社にある予約の種類。 */
+  saves?: Array<'booking' | 'event' | 'restaurant'>
+  /** 前に終了したLINEがあるか。 */
+  endedLines?: boolean
   unpaidInvoiceYen: number
 }
 

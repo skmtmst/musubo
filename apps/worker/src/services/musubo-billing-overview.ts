@@ -22,6 +22,8 @@ export interface MusuboBillingOverview {
   quoteId: string | null;
   terminationPhase: 'none' | 'scheduled' | 'ending' | 'ended';
   terminationEffectiveAt: string | null;
+  /** 契約の終了時刻。続いている間は null。 */
+  endedAt: string | null;
   lineRemoval: { lineAccountId: string; phase: 'requested' | 'scheduled' | 'cancelling'; effectiveAt: string } | null;
 }
 
@@ -92,6 +94,7 @@ export async function musuboBillingOverview(
     quoteId: billing.quote_id,
     terminationPhase,
     terminationEffectiveAt: billing.termination_effective_at,
+    endedAt: billing.status === 'ended' ? billing.ended_at : null,
     lineRemoval: removal ? { lineAccountId: removal.line_account_id,
       phase: removal.status, effectiveAt: removal.effective_at } : null,
   };

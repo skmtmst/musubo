@@ -681,6 +681,7 @@
     "v8/hq/additional-line-payment.tsx",
     "v8/hq/billing.tsx",
     "v8/hq/company-contact.tsx",
+    "v8/hq/data-keep-card.tsx",
     "v8/hq/home.tsx",
     "v8/hq/last-line-end.tsx",
     "v8/hq/line-resumption.tsx",
