@@ -722,6 +722,6 @@ resize(); readScroll();
 requestAnimationFrame(tick);
 loadMascot().then(() => {
   ui.load.classList.add("done"); setTimeout(() => { ui.load.hidden = true; }, 700); ready = true; readyAt = clock; window.__ready = true;
-  window.__p = (v) => { forced = v; }; // 確認用：進み具合を直接決める 
+  window.__p = (v) => { forced = v; }; // 確認用：進み具合を直接決める
   window.__scr = scr; // 確認用：むすぼんの画面上の場所
 }).catch((e) => { document.body.classList.add("nogl"); ui.load.hidden = true; console.error(e); });
