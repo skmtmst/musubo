@@ -262,3 +262,32 @@ it('お支払いの記録から独立した要対応一覧を読み直せる', a
   expect(net.records).toHaveBeenCalledTimes(1)
   expect(net.refund).not.toHaveBeenCalled()
 })
+
+it('返金成功時に要対応も更新し、返金済みの支払いを表示しない', async () => {
+  net.refundReviews.mockResolvedValueOnce({ success: true, data: { items: [
+    { paymentId: 'review-payment', status: 'requires_review', code: 'customer_redacted_refund_review_required', amount: 1000, refundedAmount: 0, currency: 'JPY' },
+  ] } })
+  render(<PaymentRecords accountId="account-1" canEdit />)
+  await screen.findByText('review-payment')
+  await confirm(undefined, false)
+  await waitFor(() => expect(net.saved).toHaveBeenCalled())
+  await screen.findByText('返金の要対応はありません')
+  expect(net.refundReviews).toHaveBeenCalledTimes(2)
+  expect(screen.queryByText('review-payment')).toBeNull()
+})
+
+it('自動返金不能の応答後は要対応を読み直して追加分を表示し、成功とは知らせない', async () => {
+  const { ApiError } = await import('@/lib/api')
+  net.refundReviews.mockResolvedValueOnce({ success: true, data: { items: [] } })
+    .mockResolvedValue({ success: true, data: { items: [
+      { paymentId: 'review-payment', status: 'requires_review', code: 'customer_redacted_refund_review_required', amount: 1000, refundedAmount: 0, currency: 'JPY' },
+    ] } })
+  net.refund.mockRejectedValueOnce(new ApiError(409, 'conflict', 'customer_refund_review_required'))
+  render(<PaymentRecords accountId="account-1" canEdit />)
+  await screen.findByText('返金の要対応はありません')
+  await confirm(undefined, false)
+  await screen.findByText('review-payment')
+  expect(net.refundReviews).toHaveBeenCalledTimes(2)
+  expect(net.saved).not.toHaveBeenCalled()
+  expect(screen.getByText('自動で返金できなかったため、返金の要対応に記録しました。決済サービスの状態を確認してください。')).toBeTruthy()
+})

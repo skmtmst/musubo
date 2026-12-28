@@ -22,7 +22,7 @@ const amountLabel = (amount: number, currency: string) => !currency?.trim() ? '�
   : currency.toUpperCase() === 'JPY' ? formatYen(amount) : `${formatNumber(amount)} ${currency.toUpperCase()}`
 
 /** 表示・手順・読取のみ。返金APIや状態更新を呼ばない。 */
-export default function RefundReviewList({ accountId, canEdit }: { accountId: string; canEdit: boolean }) {
+export default function RefundReviewList({ accountId, canEdit, refreshRevision = 0 }: { accountId: string; canEdit: boolean; refreshRevision?: number }) {
   const inFlight = useRef(false)
   const [revision, setRevision] = useState(0)
   const [guide, setGuide] = useState(false)
@@ -38,7 +38,7 @@ export default function RefundReviewList({ accountId, canEdit }: { accountId: st
     }).catch(cause => { if (alive) setLoad({ accountId, state: cause instanceof ApiError && cause.status === 403 ? 'forbidden' : 'error' }) })
       .finally(() => { if (alive) inFlight.current = false })
     return () => { alive = false }
-  }, [accountId, revision])
+  }, [accountId, revision, refreshRevision])
   const current = load.accountId === accountId ? load : { accountId, state: 'loading' as const }
   const reload = () => {
     if (inFlight.current) return
