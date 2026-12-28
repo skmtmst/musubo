@@ -28,6 +28,7 @@ export async function logoutAndGoToLogin(loginPath: string = '/login', serverAlr
     // 通信に失敗しても、手元の後始末は必ず行う
   }
   try {
+    localStorage.removeItem('lh_store_device_relogin_requested')
     localStorage.removeItem('lh_api_key')
     localStorage.removeItem('lh_csrf')
     localStorage.removeItem('lh_staff_name')

@@ -24,6 +24,8 @@ import {
   cancelPendingStoreDeviceServerTouch,
   captureStoreDeviceSessionTarget,
   finishStoreDeviceServerLogout,
+  confirmStoreDeviceLogoutAfterReconnect,
+  returnToStoreDeviceLoginIfDenied,
   notifyStoreDeviceServerTouchIfDue,
   revokeStoreDeviceServerSession,
 } from '@/lib/store-device-session-revoke'
@@ -93,8 +95,9 @@ export default function StoreDeviceShell({
   const [bfcacheBlocked, setBfcacheBlocked] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
+  const [reloginNeedsConfirmation, setReloginNeedsConfirmation] = useState(false)
   const [reloginWaitingOnline, setReloginWaitingOnline] = useState(false)
-  const awaitingReloginRef = useRef(false)
+  const awaitingReloginRef = useRef(typeof window !== 'undefined' && window.localStorage.getItem('lh_store_device_relogin_requested') === '1')
   const [sessionExpired, setSessionExpired] = useState(false)
   const sessionCutoffTriggeredRef = useRef(false)
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -131,7 +134,7 @@ export default function StoreDeviceShell({
     clearStoreDeviceOperator()
     setStoreDevicePendingLogout(true)
     setStoreDeviceLockReason(reason)
-    if (revoke) void revokeStoreDeviceServerSession()
+    if (revoke) void revokeStoreDeviceServerSession(true)
   }, [])
 
   useLayoutEffect(() => {
@@ -149,7 +152,7 @@ export default function StoreDeviceShell({
     } else if (currentLock === null) {
       ensureStoreDeviceLastActiveAt()
     } else if (getStoreDevicePendingLogout()) {
-      void revokeStoreDeviceServerSession()
+      void revokeStoreDeviceServerSession(true)
     }
     return () => {
       delete document.documentElement.dataset.storeDevice
@@ -164,13 +167,13 @@ export default function StoreDeviceShell({
       if (!hasStoredStoreDeviceMarker()) {
         setBfcacheBlocked(true)
         if (persisted) {
-          void revokeStoreDeviceServerSession()
+          void revokeStoreDeviceServerSession(true)
         }
         return
       }
       if (getStoreDeviceLockReason() !== null) {
         if (getStoreDevicePendingLogout()) {
-          void revokeStoreDeviceServerSession()
+          void revokeStoreDeviceServerSession(true)
         }
         return
       }
@@ -201,7 +204,9 @@ export default function StoreDeviceShell({
   useEffect(() => {
     if (!locked || !pendingLogout) return
     const flushPendingLogout = async () => {
-      const revoked = await (awaitingReloginRef.current ? finishStoreDeviceServerLogout() : revokeStoreDeviceServerSession())
+      const result = awaitingReloginRef.current ? await confirmStoreDeviceLogoutAfterReconnect() : null
+      if (result === 'active') { setSessionExpired(false); setReloginNeedsConfirmation(true); return }
+      const revoked = result === null ? await revokeStoreDeviceServerSession(true) : result === 'done'
       if (revoked) {
         setReloginWaitingOnline(false)
         if (awaitingReloginRef.current) {
@@ -414,9 +419,10 @@ export default function StoreDeviceShell({
   const handleLogout = async () => {
     if (loggingOut) return
     awaitingReloginRef.current = true
+    window.localStorage.setItem('lh_store_device_relogin_requested', '1')
     lockScreen('manual', false)
-    const revoked = await finishStoreDeviceServerLogout()
-    if (!revoked) { setReloginWaitingOnline(true); return }
+    const revoked = await finishStoreDeviceServerLogout(true)
+    if (!revoked) { if (returnToStoreDeviceLoginIfDenied()) return; setReloginWaitingOnline(true); return }
     awaitingReloginRef.current = false
     setLoggingOut(true)
     await logoutAndGoToLogin('/login', true)
@@ -425,7 +431,8 @@ export default function StoreDeviceShell({
   const handleUnlockRelogin = async () => {
     if (loggingOut) return
     awaitingReloginRef.current = true
-    if (!await finishStoreDeviceServerLogout()) { setReloginWaitingOnline(true); return }
+    window.localStorage.setItem('lh_store_device_relogin_requested', '1')
+    if (!await finishStoreDeviceServerLogout(true)) { if (returnToStoreDeviceLoginIfDenied()) return; setReloginWaitingOnline(true); return }
     awaitingReloginRef.current = false
     setReloginWaitingOnline(false)
     setLoggingOut(true)
@@ -526,7 +533,7 @@ export default function StoreDeviceShell({
               <Notice
                 tone="warn"
                 role="alert"
-                message="ログアウトの完了を待っています。通信が戻るとログアウトを終えます。"
+                message={reloginNeedsConfirmation ? "ログインが残っています。「再ログインして解除」を押してください。" : "ログアウトの完了を待っています。通信が戻るとログアウトを終えます。"}
               />
             ) : null}
             <div className={styles.lockActions}>

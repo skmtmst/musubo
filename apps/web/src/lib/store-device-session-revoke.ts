@@ -11,6 +11,8 @@ import {
   setStoreDevicePendingLogout,
 } from './store-device-operator-state'
 
+let manualReloginRequired = false
+let lastRevokeStatus: number | null = null
 let revokeInFlight: Promise<boolean> | null = null
 let touchInFlight = false
 let trailingTouchTimerId: ReturnType<typeof setTimeout> | null = null
@@ -111,12 +113,13 @@ export function notifyStoreDeviceServerTouchIfDue(
  * 店舗端末のロック時にサーバー側のセッションを即座に失効させる。
  * 通信断で届かなかった場合は pending_logout の印を保ったまま false を返す。
  */
-export async function revokeStoreDeviceServerSession(): Promise<boolean> {
+export async function revokeStoreDeviceServerSession(verifyCompatibility = false): Promise<boolean> {
   cancelPendingStoreDeviceServerTouch()
   if (revokeInFlight) return revokeInFlight
   const targetKey = 'lh_store_device_revoke_target'
   const target = window.localStorage.getItem(targetKey)
   if (!target) { setStoreDevicePendingLogout(true); return false }
+  lastRevokeStatus = null
   revokeInFlight = (async () => {
     try {
       const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/+$/, '')
@@ -126,6 +129,17 @@ export async function revokeStoreDeviceServerSession(): Promise<boolean> {
           csrfToken = window.localStorage.getItem('lh_csrf') ?? ''
         } catch {
           // ignore
+        }
+      }
+      if (verifyCompatibility) {
+        const session = await fetch(`${apiUrl}/api/auth/session`, { credentials: 'include', cache: 'no-store', headers: adminSessionHeaders() })
+        if (!session.ok && session.status !== 401) { lastRevokeStatus = session.status; setStoreDevicePendingLogout(true); return false }
+        const current = session.ok ? (await session.json()).data?.sessionTarget : null
+        // 古いWorkerは照合パラメーターを解釈しないため、自動POSTしない。
+        if (session.ok && (typeof current !== 'string' || !/^[a-f0-9]{64}$/.test(current))) { setStoreDevicePendingLogout(true); return false }
+        if (session.status === 401 || current !== target) {
+          if (window.localStorage.getItem(targetKey) === target) { window.localStorage.removeItem(targetKey); setStoreDevicePendingLogout(false) }
+          return true
         }
       }
       const response = await fetch(`${apiUrl}/api/auth/logout?sessionTarget=${encodeURIComponent(target)}`, {
@@ -138,6 +152,7 @@ export async function revokeStoreDeviceServerSession(): Promise<boolean> {
         },
         body: '{}',
       })
+      lastRevokeStatus = response.status
       if (!response.ok && response.status !== 401) {
         setStoreDevicePendingLogout(true)
         return false
@@ -161,29 +176,80 @@ export async function revokeStoreDeviceServerSession(): Promise<boolean> {
 }
 
 /** ロック前に現在のログインを照合する。秘密値は保存しない。 */
-export async function captureStoreDeviceSessionTarget(): Promise<boolean> {
+async function captureSessionTarget(): Promise<'ready' | 'legacy' | 'denied' | 'waiting'> {
   try {
     const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/+$/, '')
     const response = await fetch(`${apiUrl}/api/auth/session`, { credentials: 'include', cache: 'no-store', headers: adminSessionHeaders() })
-    if (response.status === 401) { window.localStorage.setItem('lh_store_device_revoke_target', '0'.repeat(64)); return true }
-    if (!response.ok) return false
+    if (response.status === 401) { window.localStorage.setItem('lh_store_device_revoke_target', '0'.repeat(64)); return 'ready' }
+    if (!response.ok) return response.status >= 400 && response.status < 500 ? 'denied' : 'waiting'
     const result = await response.json()
     const target = result.data?.sessionTarget
-    if (typeof target !== 'string' || !/^[a-f0-9]{64}$/.test(target)) return false
+    if (typeof target !== 'string' || !/^[a-f0-9]{64}$/.test(target)) return 'legacy'
     window.localStorage.setItem('lh_store_device_revoke_target', target)
-    return true
-  } catch { return false }
+    return 'ready'
+  } catch { return 'waiting' }
+}
+
+export async function captureStoreDeviceSessionTarget(): Promise<boolean> {
+  return await captureSessionTarget() === 'ready'
 }
 
 /** 人が選んだログアウトはタブの資格情報とCookieの両方の終了を確認する。 */
-export async function finishStoreDeviceServerLogout(): Promise<boolean> {
+export async function finishStoreDeviceServerLogout(userInitiated = false): Promise<boolean> {
+  manualReloginRequired = false
   setStoreDevicePendingLogout(true)
-  if (!window.localStorage.getItem('lh_store_device_revoke_target') && !await captureStoreDeviceSessionTarget()) return false
-  if (!await revokeStoreDeviceServerSession()) return false
-  setStoreDevicePendingLogout(true)
-  if (!await captureStoreDeviceSessionTarget() || !await revokeStoreDeviceServerSession()) return false
+  const finishStage = async (): Promise<boolean> => {
+    const captured = await captureSessionTarget()
+    if (captured === 'waiting') return false
+    if (captured === 'ready') {
+      if (await revokeStoreDeviceServerSession()) return true
+      if (lastRevokeStatus === null || lastRevokeStatus >= 500) return false
+    }
+    // 自動再送には、照合なしで現在のログインを消す権限を与えない。
+    if (!userInitiated) return false
+    try {
+      const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/+$/, '')
+      const response = await fetch(`${apiUrl}/api/auth/logout`, {
+        method: 'POST', credentials: 'include',
+        headers: adminSessionHeaders(),
+      })
+      // 拒否された資格情報からも人はログイン画面へ戻れる。通信断・5xxは待機。
+      if (response.status >= 400 && response.status < 500 && response.status !== 401) manualReloginRequired = true
+      return response.ok || response.status === 401
+    } catch { return false }
+  }
+  if (window.localStorage.getItem('lh_store_device_revoke_target')) {
+    if (!await revokeStoreDeviceServerSession() && (!userInitiated || lastRevokeStatus === null || lastRevokeStatus >= 500)) return false
+    setStoreDevicePendingLogout(true)
+  }
+  if (!await finishStage()) return false
   clearAdminSession()
   setStoreDevicePendingLogout(true)
-  if (!await captureStoreDeviceSessionTarget() || !await revokeStoreDeviceServerSession()) return false
+  if (!await finishStage()) return false
+  window.localStorage.removeItem('lh_store_device_revoke_target')
+  setStoreDevicePendingLogout(false)
   return true
+}
+
+/** 拒否が続いても、人はロックを保持したまま本人確認の入口へ戻れる。 */
+export function returnToStoreDeviceLoginIfDenied(): boolean {
+  if (!manualReloginRequired) return false
+  clearAdminSession()
+  forgetAuthCheck()
+  clearCommonCaches()
+  window.location.href = '/login'
+  return true
+}
+
+/** 復帰後はCookieを読むだけにし、新しいログインを再送対象へ登録しない。 */
+export async function confirmStoreDeviceLogoutAfterReconnect(): Promise<'done' | 'active' | 'waiting'> {
+  if (window.localStorage.getItem('lh_store_device_revoke_target') && !await revokeStoreDeviceServerSession(true)) return 'waiting'
+  clearAdminSession()
+  try {
+    const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/+$/, '')
+    const response = await fetch(`${apiUrl}/api/auth/session`, { credentials: 'include', cache: 'no-store' })
+    if (response.status === 401) { setStoreDevicePendingLogout(false); return 'done' }
+    setStoreDevicePendingLogout(true)
+    return response.ok ? 'active' : 'waiting'
+  } catch { setStoreDevicePendingLogout(true); return 'waiting' }
 }

@@ -197,8 +197,9 @@ describe('店舗共用端末の画面ロック・タブ間同期・編集窓フ�
 
   it('別タブでロックされた storage イベントや、最後の操作から30分超で画面を開いた時に即ロックし、オフライン時ロックは復旧時に先にサーバーセッションを消す', async () => {
     let online = false
-    const fetchSpy = vi.fn(async () => {
+    const fetchSpy = vi.fn(async (url:string) => {
       if (!online) throw new TypeError('Failed to fetch')
+      if(url.endsWith('/api/auth/session')) return new Response('{}',{status:401})
       return new Response(JSON.stringify({ success: true, data: { sessionTarget: 'a'.repeat(64) } }), { status: 200 })
     })
     vi.stubGlobal('fetch', fetchSpy)
@@ -398,8 +399,9 @@ describe('店舗共用端末の画面ロック・タブ間同期・編集窓フ�
       get: () => online,
     })
 
-    const fetchSpy = vi.fn(async () => {
+    const fetchSpy = vi.fn(async (url:string) => {
       if (!online) throw new TypeError('Failed to fetch')
+      if(url.endsWith('/api/auth/session')) return new Response('{}',{status:401})
       return new Response(JSON.stringify({ success: true, data: { sessionTarget: 'a'.repeat(64) } }), { status: 200 })
     })
     vi.stubGlobal('fetch', fetchSpy)
