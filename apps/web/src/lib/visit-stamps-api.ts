@@ -17,7 +17,7 @@ export const visitStampsApi={
 
  entries:(query:import('@line-crm/shared').VisitStampEntryQuery)=>milestoneGet<import('@line-crm/shared').VisitStampEntryPage>(`/entries?${new URLSearchParams(Object.entries(query).filter(([,v])=>v!==undefined).map(([k,v])=>[k,String(v)]))}`),
  paperPhoto:(accountId:string,id:string)=>fetchApiBlob(path(`/paper-photos/${encodeURIComponent(id)}?${new URLSearchParams({accountId})}`)),
- cards:()=>fetchApi<Response<VisitStampCard[]>&{milestoneEnabled?:boolean}>(path('/cards'),{headers:VISIT_STAMP_CONTRACT}),
+ cards:(accountId?:string)=>fetchApi<Response<VisitStampCard[]>&{milestoneEnabled?:boolean}>(path(`/cards${accountId?`?${new URLSearchParams({accountId})}`:''}`),{headers:VISIT_STAMP_CONTRACT}),
  /** この店が使う共通カード。使っていなければ null。 */
  groupCard:(accountId:string)=>fetchApi<Response<import('@line-crm/shared').VisitStampStoreGroupCard|null>>(path(`/group-card?${new URLSearchParams({accountId})}`)),
  saveStoreRules:(accountId:string,rules:import('@line-crm/shared').VisitStampStoreRules,expectedVersion:number)=>send<import('@line-crm/shared').VisitStampGroupStore>('/group-card','PUT',{accountId,rules,expectedVersion}),

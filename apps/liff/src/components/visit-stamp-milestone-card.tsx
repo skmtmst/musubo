@@ -162,25 +162,26 @@ export function MilestoneCard({ card, wallet, pick, onPick, previous }: {
   );
 }
 
-/** 前のカードで使える特典。使える特典が無ければ欄ごと出さない。カードは loadAllPreviousCards で最後まで読んでから渡す。 */
+/** 前のカードの残ったスタンプと使える特典。カードは loadAllPreviousCards で最後まで読んでから渡す。 */
 export function MilestonePreviousCards({ cards, pick, onPick }: {
   cards: readonly VisitStampIssuedCard[]; pick: MilestonePick | null; onPick: (pick: MilestonePick) => void;
 }) {
-  const usable = usablePreviousCards(cards);
+  const usable = cards.filter(card => usablePreviousCards([card]).length > 0 || (card.progress > 0 && card.progress < card.slotCount && !['expired', 'revoked'].includes(card.status) && (!card.expiresAt || Date.parse(card.expiresAt) > Date.now())));
   if (usable.length === 0) return null;
   const count = previousUsableCount(cards);
   return (
     <section className="flex flex-col gap-3 border-t border-liff-line pt-4" aria-label="前のカード">
-      <h2 className="text-[15px] leading-[23px] font-semibold text-ink">{`前のカードで使える特典 ${count}件`}</h2>
+      <h2 className="text-[15px] leading-[23px] font-semibold text-ink">{count > 0 ? `前のカードで使える特典 ${count}件` : '前のカード'}</h2>
       {usable.map((card) => (
         <div key={card.issuedCardId} className="flex flex-col gap-2 rounded-xl bg-liff-off-bg p-4">
           <p className="flex items-center gap-2 text-[13px] leading-5">
             <span className="min-w-0 flex-1 truncate font-semibold text-ink">{ordinalText(card.ordinal) ?? '前のカード'}</span>
             <span className="shrink-0 text-liff-sub">{expiryText(card.expiresAt)}</span>
           </p>
-          <ul className="flex flex-col gap-3" aria-label={`${ordinalText(card.ordinal) ?? '前のカード'}の特典`}>
+          <p className="text-[13px] leading-5 text-ink">{progressText(card.progress, card.slotCount)}</p>
+          {card.rewardGroups.some(canPick) ? <ul className="flex flex-col gap-3" aria-label={`${ordinalText(card.ordinal) ?? '前のカード'}の特典`}>
             {card.rewardGroups.filter(canPick).map((group) => <RewardGroup key={group.stamps} group={group} progress={card.progress} issuedCardId={card.issuedCardId} pick={pick} onPick={onPick} />)}
-          </ul>
+          </ul> : null}
         </div>
       ))}
     </section>

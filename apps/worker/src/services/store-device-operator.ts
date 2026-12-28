@@ -214,6 +214,45 @@ export async function requireStoreDeviceOperatorIfDevice(
 }
 
 /**
+ * LINE アカウントIDを入口とする口（来店スタンプ等）で、そのアカウントに紐づく有効な店舗の担当者を検証する。
+ * 印のない通常スタッフでは素通しする。
+ */
+export async function requireStoreDeviceOperatorForLineAccountIfDevice(
+  c: Context<Env>,
+  lineAccountId: string,
+): Promise<
+  | { ok: true; operator: VerifiedStoreDeviceOperator | null }
+  | { ok: false; response: Response }
+> {
+  if (!isStoreDeviceContext(c)) {
+    return { ok: true, operator: null };
+  }
+  const store = await dbFor(c.env)
+    .prepare(
+      `SELECT id FROM rt_stores
+       WHERE line_account_id = ? AND status = 'active'
+       ORDER BY id ASC
+       LIMIT 1`,
+    )
+    .bind(lineAccountId)
+    .first<{ id: string }>();
+  if (!store?.id) {
+    return {
+      ok: false,
+      response: c.json(
+        {
+          success: false,
+          code: STORE_DEVICE_OPERATOR_INVALID_CODE,
+          error: '選んだ担当者はこの店舗で有効ではありません。担当者を選び直してください',
+        },
+        403,
+      ),
+    };
+  }
+  return verifyStoreDeviceOperator(c, store.id);
+}
+
+/**
  * 店舗共用端末からの業務更新で、予約の更新と同じ db.batch に含める監査記録文を作る。
  * これにより監査テーブルへの書き込みが失敗した場合は予約更新自体もロールバックされる。
  */

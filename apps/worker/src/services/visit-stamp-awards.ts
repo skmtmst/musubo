@@ -40,7 +40,7 @@ export async function acceptStampAward(db:D1Database,ctx:StampIssueContext,input
   return {id:prior.id,program_id:ctx.member.program_id,holder_key:ctx.member.holder_key,operation_key:operationKey,payload_hash:payload,payload_json:payload,source_entry_id:prior.id,status:'completed',total_delta:prior.delta,applied_delta:prior.delta,allocation_plan_json:'{}'} as AwardOperation;
  }
  const blocking=queueAfter?null:await pendingStampOperationId(db,ctx);if(blocking)throw pendingOperationError('前の押印を処理中です。同じ依頼で確認してください',blocking);
- const live=await latestStampCard(db,ctx.card.id);if(!live.active)throw new StampError('カードは停止中です',409);
+ const live=await latestStampCard(db,ctx.card.id,ctx.member.tenant_id);if(!live.active)throw new StampError('カードは停止中です',409);
  if(!receipt&&!legacyTransfer&&!extra&&await replacedByGroupCard(db,live,input.accountId))throw new StampError('この店は共通カードに替わりました。画面を読み直してください',409);
  const cards=await stampAwardDefinitions(db,ctx);
  const at=input.at??new Date().toISOString(),id=crypto.randomUUID(),entry=crypto.randomUUID(),plan:AwardPlan={memberId:ctx.member.id,cards,at,accountId:input.accountId,receipt,legacyTransfer,part:0};
@@ -221,7 +221,7 @@ export async function grantMilestoneStamps(db:D1Database,input:StampAwardInput,g
 }
 /** 押した数がどのカードに何個付いたか。店の知らせで、取消で空いた前のカードに入った分を伝える。 */
 async function stampGrantPlacement(db:D1Database,operationId:string,currentIssueId:string|null):Promise<NonNullable<VisitStampWallet['grantedTo']>>{
- const rows=(await db.prepare(`SELECT i.id,i.ordinal,SUM(a.delta) count FROM visit_stamp_issue_allocations a JOIN visit_stamp_issued_cards i ON i.id=a.issued_card_id
-  WHERE a.operation_id=? AND a.kind='award' AND a.delta>0 GROUP BY i.id ORDER BY i.rowid`).bind(operationId).all<{id:string;ordinal:number;count:number}>()).results;
- return rows.map(r=>({ordinal:r.ordinal,count:r.count,current:r.id===currentIssueId}));
+ const rows=(await db.prepare(`SELECT i.id,i.ordinal,c.name card_name,SUM(a.delta) count FROM visit_stamp_issue_allocations a JOIN visit_stamp_issued_cards i ON i.id=a.issued_card_id JOIN visit_stamp_cards c ON c.id=i.card_id
+  WHERE a.operation_id=? AND a.kind='award' AND a.delta>0 GROUP BY i.id ORDER BY i.rowid`).bind(operationId).all<{id:string;ordinal:number;count:number;card_name:string}>()).results;
+ return rows.map(r=>({ordinal:r.ordinal,count:r.count,current:r.id===currentIssueId,cardName:r.card_name}));
 }

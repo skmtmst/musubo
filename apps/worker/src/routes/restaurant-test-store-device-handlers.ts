@@ -1,6 +1,7 @@
 import {
   STORE_DEVICE_OPERATOR_HEADER,
   STORE_DEVICE_PHONE_REVEAL_SECONDS,
+  maskPhone,
   normalizePhone,
 } from '@line-crm/shared';
 import {
@@ -8,12 +9,18 @@ import {
   bumpAuthThrottle,
   maskAuditIp,
   recordAuditEvent,
+  type Friend,
 } from '@line-crm/db';
 import { logger } from '@line-crm/shared/server';
 import type { Context } from 'hono';
+import { normalizedPhoneSql as customerPhoneSql } from '../lib/phone-sql.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
+import { redeemCoupon } from '../services/coupon-redemption.js';
+import { couponReceiptFor, getFriendCoupon, listFriendCoupons } from '../services/coupon-wallet.js';
 import { dbFor } from '../services/db-router.js';
+import { restaurantCivilTime, validRestaurantDate } from '../services/restaurant-booking.js';
 import {
+  buildStoreDeviceMutationAuditStatement,
   requireStoreDeviceOperatorIfDevice,
   verifyStoreDeviceOperator,
 } from '../services/store-device-operator.js';
@@ -199,6 +206,387 @@ export const post__api_restaurant_test_reservations_id_reveal_phone = async (c: 
     data: {
       customerPhone: normalizePhone(rawPhone) || rawPhone,
       expiresInSeconds: STORE_DEVICE_PHONE_REVEAL_SECONDS,
+    },
+  });
+};
+
+const CHECKOUT_ID_PATTERN = /^[A-Za-z0-9_:-]{1,128}$/;
+const CUSTOMER_SEARCH_WINDOW_MS = 10 * 60_000;
+const CUSTOMER_SEARCH_LIMIT = 60;
+// 10分間で自動読み直し（30秒間隔で20回）＋会計時の画面切替・検索解除（30回）＋1か月分の日付めくり（30回）が重なっても約80回に収まる上限。
+const CHECKOUT_DATE_LIST_LIMIT = 120;
+
+function buildCheckoutPhoneSearchPredicate(
+  digits: string,
+): { sql: string; bind: string } | null {
+  if (/^0\d{9,10}$/.test(digits)) {
+    return { sql: `${customerPhoneSql.replaceAll('customer_phone', 'r.customer_phone')} = ?`, bind: digits };
+  }
+  if (/^\d{4}$/.test(digits)) {
+    const col = customerPhoneSql.replaceAll('customer_phone', 'r.customer_phone');
+    return { sql: `LENGTH(${col}) >= 4 AND substr(${col}, -4) = ?`, bind: digits };
+  }
+  return null;
+}
+
+/**
+ * 会計時のスタンプ押印・クーポン使用で対象のお客さま（自店のLINE連携友だち）を選ぶ狭い照会口。
+ * 友だち名簿一覧（/api/friends）を開けず、当日の自店来店予約または名前・電話番号（全文か下4桁）検索だけを伏せ字で返す。
+ */
+export const get__api_restaurant_test_reservations_checkout_customers = async (c: Context<Env>) => {
+  c.header('Cache-Control', 'private, no-store');
+  if (!hasOrganizationSelector(c)) return requiredAccount(c);
+  const org = await organizationFor(c);
+  if (!org) return c.json({ success: false, error: '組織が見つかりません' }, 404);
+  const storeId = (c.req.query('storeId') || org.scopedStoreId || '').trim();
+  if (!storeId || (org.scopedStoreId && org.scopedStoreId !== storeId) || !await storeBelongsTo(c, org.id, storeId)) {
+    return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
+  }
+  const db = dbFor(c.env, storeId);
+  const store = await db
+    .prepare('SELECT id, line_account_id, timezone FROM rt_stores WHERE id = ? LIMIT 1')
+    .bind(storeId)
+    .first<{ id: string; line_account_id: string | null; timezone: string }>();
+  if (!store?.line_account_id) {
+    return c.json({ success: true, data: [] });
+  }
+
+  const q = (c.req.query('q') ?? '').trim();
+  if (q.length > 0) {
+    if (q.length < 2 || q.length > 100) {
+      return c.json({ success: false, error: '検索文字は2〜100文字で入力してください' }, 400);
+    }
+    const staff = c.get('staff');
+    const now = new Date();
+    const throttleKey = `store_device:customer_search:${staff.id}`;
+    const searchCount = await bumpAuthThrottle(c.env.DB, throttleKey, CUSTOMER_SEARCH_WINDOW_MS, now);
+    if (searchCount > CUSTOMER_SEARCH_LIMIT) {
+      const waitSec = await throttleWaitSeconds(c.env.DB, throttleKey, CUSTOMER_SEARCH_WINDOW_MS, now);
+      c.header('Retry-After', String(waitSec));
+      return c.json(
+        {
+          success: false,
+          code: 'RATE_LIMITED',
+          error: `お客さま検索の回数が上限に達しました。あと約${formatJapaneseWaitTime(waitSec)}待ってからもう一度お試しください。`,
+        },
+        429,
+      );
+    }
+
+    const asciiQuery = q
+      .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+      .replace(/[ー－‐−]/g, '-')
+      .replace(/[（]/g, '(')
+      .replace(/[）]/g, ')')
+      .replace(/[＋]/g, '+')
+      .replace(/　/g, ' ');
+    const looksLikePhone = /^[\d\s()+-]+$/.test(asciiQuery);
+
+    if (looksLikePhone) {
+      const predicate = buildCheckoutPhoneSearchPredicate(normalizePhone(asciiQuery));
+      if (!predicate) {
+        return c.json({ success: true, data: [] });
+      }
+      const rows = await db
+        .prepare(
+          `SELECT
+             f.id AS friend_id,
+             COALESCE(f.display_name, r.customer_name) AS display_name,
+             r.customer_name,
+             r.customer_phone
+           FROM rt_reservations r
+           JOIN friends f
+             ON f.line_account_id = ? AND f.line_platform_user_id = r.line_uid AND f.is_following = 1
+           WHERE r.store_id = ? AND r.hold_expires_at IS NULL
+             AND (${predicate.sql})
+           ORDER BY r.starts_at DESC, r.id DESC
+           LIMIT 20`,
+        )
+        .bind(store.line_account_id, storeId, predicate.bind)
+        .all<{
+          friend_id: string;
+          display_name: string;
+          customer_name: string | null;
+          customer_phone: string | null;
+        }>();
+
+      const seen = new Set<string>();
+      const data = [];
+      for (const row of rows.results) {
+        if (seen.has(row.friend_id)) continue;
+        seen.add(row.friend_id);
+        data.push({
+          friendId: row.friend_id,
+          displayName: row.display_name || row.customer_name || 'LINEの友だち',
+          customerName: row.customer_name ?? null,
+          maskedPhone: row.customer_phone ? maskPhone(row.customer_phone) : null,
+          reservationId: null,
+          tableLabel: null,
+          startsAt: null,
+          status: null,
+        });
+      }
+      return c.json({ success: true, data });
+    }
+
+    const rows = await db
+      .prepare(
+        `SELECT
+           f.id AS friend_id,
+           COALESCE(f.display_name, 'LINEの友だち') AS display_name,
+           (SELECT r.customer_name FROM rt_reservations r
+            WHERE r.store_id = ? AND r.hold_expires_at IS NULL AND r.line_uid = f.line_platform_user_id
+            ORDER BY r.starts_at DESC LIMIT 1) AS customer_name,
+           (SELECT r.customer_phone FROM rt_reservations r
+            WHERE r.store_id = ? AND r.hold_expires_at IS NULL AND r.line_uid = f.line_platform_user_id AND r.customer_phone IS NOT NULL
+            ORDER BY r.starts_at DESC LIMIT 1) AS customer_phone
+         FROM friends f
+         WHERE f.line_account_id = ? AND f.is_following = 1
+           AND (
+             INSTR(COALESCE(f.display_name, ''), ?) > 0
+             OR EXISTS (
+               SELECT 1 FROM rt_reservations r
+               WHERE r.store_id = ? AND r.hold_expires_at IS NULL
+                 AND r.line_uid = f.line_platform_user_id
+                 AND INSTR(r.customer_name, ?) > 0
+             )
+           )
+         ORDER BY f.display_name ASC, f.id ASC
+         LIMIT 20`,
+      )
+      .bind(storeId, storeId, store.line_account_id, q, storeId, q)
+      .all<{
+        friend_id: string;
+        display_name: string;
+        customer_name: string | null;
+        customer_phone: string | null;
+      }>();
+
+    return c.json({
+      success: true,
+      data: rows.results.map((row) => ({
+        friendId: row.friend_id,
+        displayName: row.display_name,
+        customerName: row.customer_name ?? null,
+        maskedPhone: row.customer_phone ? maskPhone(row.customer_phone) : null,
+        reservationId: null,
+        tableLabel: null,
+        startsAt: null,
+        status: null,
+      })),
+    });
+  }
+
+  const date = (c.req.query('date') ?? '').trim();
+  if (!validRestaurantDate(date)) {
+    return c.json({ success: false, error: '日付または検索文字を指定してください' }, 400);
+  }
+  const staff = c.get('staff');
+  const now = new Date();
+  const dateThrottleKey = `store_device:checkout_customers_date:${staff.id}`;
+  const dateListCount = await bumpAuthThrottle(c.env.DB, dateThrottleKey, CUSTOMER_SEARCH_WINDOW_MS, now);
+  if (dateListCount > CHECKOUT_DATE_LIST_LIMIT) {
+    const waitSec = await throttleWaitSeconds(c.env.DB, dateThrottleKey, CUSTOMER_SEARCH_WINDOW_MS, now);
+    c.header('Retry-After', String(waitSec));
+    return c.json(
+      {
+        success: false,
+        code: 'RATE_LIMITED',
+        error: `お客さま一覧の読み込み回数が上限に達しました。あと約${formatJapaneseWaitTime(waitSec)}待ってからもう一度お試しください。`,
+      },
+      429,
+    );
+  }
+  const from = restaurantCivilTime(date, 0, store.timezone);
+  const to = restaurantCivilTime(date, 1440, store.timezone);
+  const rows = await db
+    .prepare(
+      `SELECT
+         r.id AS reservation_id,
+         r.customer_name,
+         r.customer_phone,
+         r.starts_at,
+         r.status,
+         r.departed_at,
+         COALESCE(t.code, t.label) AS table_label,
+         f.id AS friend_id,
+         COALESCE(f.display_name, r.customer_name) AS display_name
+       FROM rt_reservations r
+       JOIN friends f
+         ON f.line_account_id = ? AND f.line_platform_user_id = r.line_uid AND f.is_following = 1
+       LEFT JOIN rt_tables t ON t.id = r.table_id
+       WHERE r.store_id = ?
+         AND r.hold_expires_at IS NULL
+         AND r.status NOT IN ('cancelled', 'no_show')
+         AND datetime(r.starts_at) < datetime(?)
+         AND datetime(r.ends_at) > datetime(?)
+       ORDER BY
+         CASE
+           WHEN r.status IN ('visited', 'seated') AND r.departed_at IS NULL THEN 0
+           WHEN r.departed_at IS NOT NULL THEN 1
+           ELSE 2
+         END ASC,
+         r.starts_at ASC,
+         r.id ASC`,
+    )
+    .bind(store.line_account_id, storeId, to, from)
+    .all<{
+      reservation_id: string;
+      customer_name: string;
+      customer_phone: string | null;
+      starts_at: string;
+      status: string;
+      departed_at: string | null;
+      table_label: string | null;
+      friend_id: string;
+      display_name: string;
+    }>();
+
+  const seen = new Set<string>();
+  const data = [];
+  for (const row of rows.results) {
+    if (seen.has(row.friend_id)) continue;
+    seen.add(row.friend_id);
+    data.push({
+      friendId: row.friend_id,
+      displayName: row.display_name || row.customer_name,
+      customerName: row.customer_name,
+      maskedPhone: row.customer_phone ? maskPhone(row.customer_phone) : null,
+      reservationId: row.reservation_id,
+      tableLabel: row.table_label ?? null,
+      startsAt: row.starts_at,
+      status: row.departed_at ? 'departed' : row.status,
+    });
+  }
+  return c.json({ success: true, data });
+};
+
+/**
+ * 会計時に選んだお客さま1人分の自店クーポン一覧（listFriendCoupons の共通処理をそのまま使用）。
+ */
+export const get__api_restaurant_test_reservations_customer_coupons = async (c: Context<Env>) => {
+  c.header('Cache-Control', 'private, no-store');
+  if (!hasOrganizationSelector(c)) return requiredAccount(c);
+  const org = await organizationFor(c);
+  if (!org) return c.json({ success: false, error: '組織が見つかりません' }, 404);
+  const storeId = (c.req.query('storeId') || org.scopedStoreId || '').trim();
+  const friendId = (c.req.query('friendId') ?? '').trim();
+  if (!storeId || (org.scopedStoreId && org.scopedStoreId !== storeId) || !await storeBelongsTo(c, org.id, storeId)) {
+    return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
+  }
+  if (!CHECKOUT_ID_PATTERN.test(friendId)) {
+    return c.json({ success: false, error: 'お客さまを確認してください' }, 400);
+  }
+  const db = dbFor(c.env, storeId);
+  const store = await db
+    .prepare('SELECT id, line_account_id FROM rt_stores WHERE id = ? LIMIT 1')
+    .bind(storeId)
+    .first<{ id: string; line_account_id: string | null }>();
+  if (!store?.line_account_id) {
+    return c.json({ success: false, error: '店舗のLINE公式アカウントが見つかりません' }, 404);
+  }
+  const friend = await db
+    .prepare('SELECT * FROM friends WHERE id = ? AND line_account_id = ? AND is_following = 1 LIMIT 1')
+    .bind(friendId, store.line_account_id)
+    .first<Friend>();
+  if (!friend) {
+    return c.json({ success: false, error: 'この店舗の友だちが見つかりません' }, 404);
+  }
+  return c.json({
+    success: true,
+    data: await listFriendCoupons(db, friend, store.line_account_id, new Date()),
+  });
+};
+
+/**
+ * 会計時に選んだお客さまのクーポンを1回使用する（redeemCoupon の共通処理＋担当者同一batch監査＋requestId冪等）。
+ */
+export const post__api_restaurant_test_reservations_customer_coupons_id_use = async (c: Context<Env>) => {
+  c.header('Cache-Control', 'private, no-store');
+  if (!hasOrganizationSelector(c)) return requiredAccount(c);
+  const org = await organizationFor(c);
+  if (!org) return c.json({ success: false, error: '組織が見つかりません' }, 404);
+  const couponId = (c.req.param('couponId') ?? '').trim();
+  const body = await c.req
+    .json<{ storeId?: unknown; friendId?: unknown; requestId?: unknown }>()
+    .catch(() => ({} as { storeId?: unknown; friendId?: unknown; requestId?: unknown }));
+  const storeId = typeof body.storeId === 'string' ? body.storeId.trim() : org.scopedStoreId ?? '';
+  const friendId = typeof body.friendId === 'string' ? body.friendId.trim() : '';
+  const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
+
+  if (!CHECKOUT_ID_PATTERN.test(couponId) || !CHECKOUT_ID_PATTERN.test(friendId) || !CHECKOUT_ID_PATTERN.test(requestId)) {
+    return c.json({ success: false, error: '操作の番号または対象のお客さまを確認してください' }, 400);
+  }
+  if (!storeId || (org.scopedStoreId && org.scopedStoreId !== storeId) || !await storeBelongsTo(c, org.id, storeId)) {
+    return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
+  }
+
+  const opCheck = await requireStoreDeviceOperatorIfDevice(c, storeId);
+  if (!opCheck.ok) return opCheck.response;
+
+  const db = dbFor(c.env, storeId);
+  const store = await db
+    .prepare('SELECT id, line_account_id FROM rt_stores WHERE id = ? LIMIT 1')
+    .bind(storeId)
+    .first<{ id: string; line_account_id: string | null }>();
+  if (!store?.line_account_id) {
+    return c.json({ success: false, error: 'このクーポンは使えません' }, 404);
+  }
+
+  const friend = await db
+    .prepare('SELECT * FROM friends WHERE id = ? AND line_account_id = ? AND is_following = 1 LIMIT 1')
+    .bind(friendId, store.line_account_id)
+    .first<Friend>();
+  if (!friend) {
+    return c.json({ success: false, error: 'このクーポンは使えません' }, 404);
+  }
+
+  const now = new Date();
+  let receipt = await couponReceiptFor(db, store.line_account_id, friend.id, couponId);
+  if (!receipt) {
+    await listFriendCoupons(db, friend, store.line_account_id, now);
+    receipt = await couponReceiptFor(db, store.line_account_id, friend.id, couponId);
+  }
+  if (!receipt) {
+    return c.json({ success: false, error: 'このクーポンは使えません' }, 404);
+  }
+
+  const result = await redeemCoupon(
+    db,
+    friend,
+    store.line_account_id,
+    couponId,
+    `store-coupon:${friend.id}:${requestId}`,
+    now,
+    undefined,
+    {},
+    {
+      couponReceiptId: receipt.id,
+      ...(opCheck.operator
+        ? {
+            acceptedStatements: (redemptionId: string) => [
+              buildStoreDeviceMutationAuditStatement(c, db, {
+                operator: opCheck.operator!,
+                targetId: redemptionId,
+                tenantId: org.tenant_id,
+                guard: { sql: 'changes() > 0', params: [] },
+              }),
+            ],
+          }
+        : {}),
+    },
+  );
+  if (!result.ok) {
+    return c.json({ success: false, error: result.message }, 409);
+  }
+  const coupon = await getFriendCoupon(db, friend, store.line_account_id, couponId, now);
+  return c.json({
+    success: true,
+    data: {
+      message: result.message,
+      replayed: result.replayed ?? false,
+      usedAt: coupon?.lastUsedAt ?? null,
+      coupon,
     },
   });
 };

@@ -12,6 +12,7 @@ import {
 import {
   clearStoreDeviceOperatorAndLock,
   setStoreDeviceLockReason,
+  setStoreDevicePendingLogout,
 } from '@/lib/store-device-operator-state'
 import {
   notifyStoreDeviceServerTouchIfDue,
@@ -85,7 +86,9 @@ const SAMPLE_RESERVATION: RestaurantReservation = {
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
+  sessionStorage.setItem('lh_admin_session_fallback', 'test-device-session')
   clearStoreDeviceOperatorAndLock()
+  localStorage.setItem('lh_store_device_revoke_target', 'a'.repeat(64))
   resetStoreDeviceServerTouchStateForTest()
   forgetStaffIdentity()
   mockLogout.mockClear()
@@ -110,6 +113,24 @@ afterEach(() => {
   forgetStaffIdentity()
   vi.unstubAllGlobals()
   vi.useRealTimers()
+})
+
+it('対象のないロック画面で通信断中に解除を押しても復帰後に自動でログインへ進む', async () => {
+  localStorage.removeItem('lh_store_device_revoke_target')
+  setStoreDeviceLockReason('manual')
+  setStoreDevicePendingLogout(false)
+  let online = false
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    if (!online) throw new TypeError('offline')
+    return new Response('{}', {status:401})
+  }))
+  render(<StoreDeviceChromeProvider><StoreDeviceShell><div data-testid="private-ledger">台帳</div></StoreDeviceShell></StoreDeviceChromeProvider>)
+  await act(async () => { fireEvent.click(screen.getByRole('button', {name:/再ログインして解除/})) })
+  expect(mockLogout).not.toHaveBeenCalled()
+  expect(screen.queryByTestId('private-ledger')).toBeNull()
+  online = true
+  await act(async () => { window.dispatchEvent(new Event('online')) })
+  expect(mockLogout).toHaveBeenCalledWith('/login', true)
 })
 
 describe('店舗共用端末の画面ロック・タブ間同期・編集窓フック順の守り', () => {
@@ -147,7 +168,7 @@ describe('店舗共用端末の画面ロック・タブ間同期・編集窓フ�
   })
 
   it('ロック時にサーバーのログアウト口を呼び、localStorage と storage イベントで別タブも同時にロックする', async () => {
-    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 }))
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ success: true, data: { sessionTarget: 'a'.repeat(64) } }), { status: 200 }))
     vi.stubGlobal('fetch', fetchSpy)
 
     render(
@@ -169,7 +190,7 @@ describe('店舗共用端末の画面ロック・タブ間同期・編集窓フ�
     expect(
       fetchSpy.mock.calls.some(
         ([url, init]) =>
-          String(url).endsWith('/api/auth/logout')
+          String(url).includes('/api/auth/logout?sessionTarget=')
           && (init as RequestInit | undefined)?.method === 'POST',
       ),
     ).toBe(true)
@@ -178,9 +199,10 @@ describe('店舗共用端末の画面ロック・タブ間同期・編集窓フ�
 
   it('別タブでロックされた storage イベントや、最後の操作から30分超で画面を開いた時に即ロックし、オフライン時ロックは復旧時に先にサーバーセッションを消す', async () => {
     let online = false
-    const fetchSpy = vi.fn(async () => {
+    const fetchSpy = vi.fn(async (url:string) => {
       if (!online) throw new TypeError('Failed to fetch')
-      return new Response(JSON.stringify({ success: true }), { status: 200 })
+      if(url.endsWith('/api/auth/session')) return new Response('{}',{status:401})
+      return new Response(JSON.stringify({ success: true, data: { sessionTarget: 'a'.repeat(64) } }), { status: 200 })
     })
     vi.stubGlobal('fetch', fetchSpy)
 
@@ -215,13 +237,13 @@ describe('店舗共用端末の画面ロック・タブ間同期・編集窓フ�
     })
     expect(fetchSpy.mock.calls.length).toBeGreaterThan(logoutCallsBeforeOnline)
     expect(localStorage.getItem('lh_store_device_pending_logout')).toBeNull()
-    expect(mockLogout).toHaveBeenCalledWith('/login')
+    expect(mockLogout).toHaveBeenCalledWith('/login', true)
   })
 
   it('別タブからの storage イベントと戻るボタンの bfcache 復元（pageshow persisted）でも前の予約画面を残さない', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 })),
+      vi.fn(async () => new Response(JSON.stringify({ success: true, data: { sessionTarget: 'a'.repeat(64) } }), { status: 200 })),
     )
 
     render(
@@ -379,9 +401,10 @@ describe('店舗共用端末の画面ロック・タブ間同期・編集窓フ�
       get: () => online,
     })
 
-    const fetchSpy = vi.fn(async () => {
+    const fetchSpy = vi.fn(async (url:string) => {
       if (!online) throw new TypeError('Failed to fetch')
-      return new Response(JSON.stringify({ success: true }), { status: 200 })
+      if(url.endsWith('/api/auth/session')) return new Response('{}',{status:401})
+      return new Response(JSON.stringify({ success: true, data: { sessionTarget: 'a'.repeat(64) } }), { status: 200 })
     })
     vi.stubGlobal('fetch', fetchSpy)
 

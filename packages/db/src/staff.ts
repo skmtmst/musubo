@@ -716,6 +716,15 @@ export async function getStaffByAdminSession(
     .first<StaffMember>();
 }
 
+/** 失効と競合した操作で、親のない最終操作の印を復活させない。 */
+export async function touchStoreDeviceSession(db: D1Database, tokenHash: string, staffId: string, actionAtMs: number): Promise<void> {
+  await db.prepare(`INSERT INTO platform_settings (key,value,updated_by,updated_at)
+    SELECT 'auth.store_device.last_action:'||?, ?, ?, ?
+    WHERE EXISTS (SELECT 1 FROM admin_sessions WHERE token_hash=? AND staff_id=?)
+    ON CONFLICT(key) DO UPDATE SET value=MAX(CAST(platform_settings.value AS INTEGER), CAST(excluded.value AS INTEGER)),updated_by=excluded.updated_by,updated_at=excluded.updated_at`)
+    .bind(tokenHash, String(actionAtMs), staffId, jstNow(), tokenHash, staffId).run();
+}
+
 export async function deleteAdminSession(db: D1Database, tokenHash: string): Promise<void> {
   await db.batch([
     db.prepare(`UPDATE impersonation_sessions SET ended_at=? WHERE ended_at IS NULL

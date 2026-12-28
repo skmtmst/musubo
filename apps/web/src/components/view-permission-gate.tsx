@@ -104,6 +104,8 @@ function ResolvedViewPermissionGate({ children }: { children: ReactNode }) {
       || pathname === '/restaurant-test/stores'
       || pathname === '/restaurant-test/reservations'
       || pathname.startsWith('/restaurant-test/reservations/')
+      || pathname === '/visit-stamps'
+      || pathname === '/coupons'
     const canReadReservations =
       canEditFeature('/restaurant-test/reservations', role)
       || canViewFeature('/restaurant-test/reservations', role)
@@ -114,13 +116,14 @@ function ResolvedViewPermissionGate({ children }: { children: ReactNode }) {
           <TargetMissing
             kind="forbidden"
             title="この端末ではこの画面を開けません"
-            description="店舗の共用端末では予約台帳のみ利用できます。"
+            description="店舗の共用端末では予約台帳・来店スタンプ・クーポンの会計操作のみ利用できます。"
             backHref="/restaurant-test/reservations"
             backLabel="予約台帳へ"
           />
         </PageFrame>
       )
     }
+    return <>{children}</>
   }
 
   if ((pathname.startsWith('/hq/billing/') || pathname === '/hq/onboarding/card'

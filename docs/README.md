@@ -2385,6 +2385,7 @@
 - [来店スタンプの今のカード表示と結果不明時の控えの反映履歴](release-log/unreleased/703-kenta-visit-stamp-a-1224.md) — 反映履歴、確認 2026-12-24。
 - [来店スタンプの特典履歴・案内文・見た目反映・スマホ表示を整えた反映履歴](release-log/unreleased/703-kenta-stamp-milestone-polish.md) — 反映履歴、確認 2026-12-26。
 - [検証環境で来店スタンプの新しい決まりを動かす反映履歴](release-log/unreleased/704-kenta-stamp-staging.md) — 反映履歴、確認 2026-12-27。
+- [来店スタンプの履歴の表示件数を見出しの右へ移す反映履歴](release-log/unreleased/0000-kenta-stamp-history-toolbar.md) — 反映履歴、確認 2026-12-27。
 - [友だち追加URLの詳細とポスター作りの変更履歴](release-log/unreleased/673-kenta-inflow-detail.md) — 反映履歴、確認 2026-12-23。
 - [クーポンの下書き保存・未公開クーポン配信制御（サーバー側）の反映履歴](release-log/unreleased/673-kenta-usability-api-2.md) — 反映履歴、確認 2026-12-23。
 - [来店操作の待ち時間短縮の反映履歴](release-log/unreleased/673-kenta-visit-speed.md) — 反映履歴、確認 2026-12-23。
@@ -2427,7 +2428,12 @@
 - [過去の予約台帳の案内帯と見出しの間隔を整えた反映履歴](release-log/unreleased/0000-kenta-rollback-guide-1228.md) — 反映履歴、確認 2026-12-28。
 
 - [接続と顧客情報の修正履歴（server-c-1228）](release-log/unreleased/0000-kenta-server-c-1228.md) — 反映履歴の正本。確認 2026-12-28。
-
 - [サーバー小修正の反映履歴](release-log/unreleased/0000-kenta-server-d-1228.md)
-
 - [Google営業時間の保護と未返信件数の改善の反映履歴](release-log/unreleased/0000-kenta-server-e-1228.md) — 反映履歴の正本。確認 2026-12-28。
+- [来店スタンプの速度改善](release-log/unreleased/0000-kenta-stamp-speed.md) — 処理中の重複読み取りを削減した反映履歴。
+- [来店スタンプの特典を使った後の画面をすぐ出すようにした反映履歴](release-log/unreleased/0000-kenta-stamp-use-screen-1227.md) — 反映履歴、確認 2026-12-27。
+- [お店の共用タブレットで来店スタンプを押す画面とクーポンを使う画面の追加履歴](release-log/unreleased/0000-kenta-store-device-stamp-coupon.md) — 反映履歴、確認 2026-12-26。
+- [スタンプ履歴・飲食店予約の小修正](release-log/unreleased/0000-kenta-stamp-small-1228.md) — 反映履歴、確認 2026-12-28。
+- [来店スタンプの確認と前のカード表示の修正](release-log/unreleased/0000-kenta-stamp-followups-1228.md) — 反映履歴、確認 2026-12-28。
+- [サーバー小修正の反映履歴](release-log/unreleased/0000-kenta-server-d-ipad-1228.md)
+- [店舗用iPadの通信断時のロック修正](release-log/unreleased/0000-kenta-ipad-lock-1228.md)

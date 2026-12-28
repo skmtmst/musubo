@@ -29,7 +29,6 @@ import { FieldError, Field } from '@/components/shared/form-controls';
 import IconButton from '@/components/shared/icon-button'
 import ListState, { ListEmptyMessage } from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
-import { ListToolbarRow, ListToolbarEnd } from '@/components/shared/list-toolbar'
 import Radio from '@/components/shared/radio'
 import { RowActions } from '@/components/shared/row-actions';
 import Select from '@/components/shared/select'
@@ -79,6 +78,8 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { cardCreateKey, classifyReply, forgetCardCreateKey, readUnsettledWrite, settleCardCreateKey, replyUnsettledWrite, startUnsettledWrite, subscribeUnsettledWrites, type UnsettledKind, type UnsettledWrite } from './unsettled-writes'
 import { CardSaveNotice, UnsettledNotice, reloadPage, type CardSaveState } from './unsettled-notice'
 import Toggle from '@/components/shared/toggle'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
+import StoreDeviceVisitStamps from './store-device-visit-stamps'
 
 /*
  * ★V8 来店スタンプ（G-8a〜a3）。マイル（オンライン・特定の動き）とは別のスタンプカード。
@@ -1031,15 +1032,9 @@ function VisitStampsScreen() {
               <Card as="section" variant="form" className={styles.section} aria-label="スタンプ履歴">
                 <SectionTitle
                   help="この店のスタンプ履歴です（共通のカードでも、この店の分だけ）。来店・会計で自動で押したもの、店で足したもの、紙のカードから移したもの、特典で使ったものが新しい順に並びます。まちがいは「…」から取り消せます（取り消しも記録に残ります）。"
+                  extra={log ? <SaveErrorField names={["logPageSize","pageSize","log_page_size"]}><Select size="page-size" aria-label="記録の表示件数" value={String(logPageSize)} onChange={v => { setLogPageSize(Number(v)); setLogPage(1) }}
+                    options={[10, 20, 50].map(n => ({ value: String(n), label: `${n} 件ずつ` }))} /></SaveErrorField> : null}
                 >スタンプ履歴</SectionTitle>
-                {log ? (
-                  <ListToolbarRow>
-                    <ListToolbarEnd>
-                      <SaveErrorField names={["logPageSize","pageSize","log_page_size"]}><Select aria-label="記録の表示件数" value={String(logPageSize)} onChange={v => { setLogPageSize(Number(v)); setLogPage(1) }}
-                      options={[10, 20, 50].map(n => ({ value: String(n), label: `${n} 件ずつ` }))} /></SaveErrorField>
-                    </ListToolbarEnd>
-                  </ListToolbarRow>
-                ) : null}
                 {logError && log === null ? <ListState kind="error" error={logError} onRetry={() => loadLog()} />
                   : log === null ? <ListState kind="loading" />
                     : rows.length === 0 ? <ListEmptyMessage>この店の記録はまだありません。来店・会計で押したり、店で手入力したりすると、ここに出ます。</ListEmptyMessage>
@@ -1191,5 +1186,7 @@ function VisitStampsForStore() {
 }
 
 export default function VisitStampsV8() {
+  const isStoreDevice = useIsStoreDevice()
+  if (isStoreDevice) return <StoreDeviceVisitStamps />
   return <Suspense fallback={<PageFrame kind="visit-stamps"><PageHeading headingSize="regular" title="来店スタンプ" /><div className={tpl.tabs} data-template-region="tabs"><Tabs label="来店スタンプの表示" items={STAMP_TABS.filter(item => item.key !== 'paper').map(item => ({ label: item.label, current: item.key === 'settings', onClick: () => { const url = new URL(window.location.href); url.searchParams.set('tab', item.key); window.location.assign(url.toString()) } }))} /></div><StampsWaiting settings preview><ListState kind="loading" /></StampsWaiting></PageFrame>}><VisitStampsForStore /></Suspense>
 }

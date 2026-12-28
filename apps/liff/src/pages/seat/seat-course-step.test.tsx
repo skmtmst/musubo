@@ -201,7 +201,7 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
     expect(await screen.findByRole('heading', { name: '人数と日時を選んでください' })).toBeTruthy();
     expect(stepLabels()).toEqual(['1 人数・日時', '2 コース', '3 確認']);
     expect(currentStep()).toBe('1 人数・日時');
-    expect(headerTitle()).toBe('ご予約');
+    expect(headerTitle()).toBe('見本 本店');
     // 日時の段にコースの選択は置かない（別の段へ移した）。
     expect(screen.queryByRole('button', { name: /コース：/ })).toBeNull();
 
@@ -210,7 +210,7 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
     // URL はルーターが後から反映する（段の表示より遅れて届く）ので、届くまで待って確かめる。
     await waitFor(() => expect(urlStep()).toBe('course'));
     expect(currentStep()).toBe('2 コース');
-    expect(headerTitle()).toBe('ご予約');
+    expect(headerTitle()).toBe('見本 本店');
     const seatOnly = screen.getByRole('button', { name: /席のみ/ });
     expect(seatOnly.getAttribute('aria-pressed')).toBe('true');
     expect(seatOnly.querySelector('img')).toBeNull();
@@ -234,7 +234,7 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
     expect(screen.getByRole('heading', { name: '内容を確かめてください' })).toBeTruthy();
     await waitFor(() => expect(urlStep()).toBe('confirm'));
     expect(currentStep()).toBe('3 確認');
-    expect(headerTitle()).toBe('ご予約');
+    expect(headerTitle()).toBe('見本 本店');
     expect(stepLabels()).not.toContain('担当');
   });
 
@@ -567,7 +567,7 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
     await screen.findByText('ご予約の内容');
     expect(seat.hold).toHaveBeenCalledWith(expect.objectContaining({ courseId: null }));
     expect(currentStep()).toBe('2 確認');
-    expect(headerTitle()).toBe('ご予約');
+    expect(headerTitle()).toBe('見本 本店');
   });
 
   describe('日時・人数を変えている間の端末の戻る・進む', () => {

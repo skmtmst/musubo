@@ -783,6 +783,9 @@ adminAuth.post('/api/auth/login', inputJsonBoundary(), async (c) => {
 adminAuth.post('/api/auth/logout', inputJsonBoundary(), async (c) => {
   const bearer = bearerToken(c);
   const cookie = adminSessionTokenFromCookie(c);
+  const sessionTarget = c.req.query('sessionTarget');
+  if (sessionTarget !== undefined && !/^[a-f0-9]{64}$/.test(sessionTarget)) return c.json({ success: false, error: 'Invalid sessionTarget' }, 400);
+  if (sessionTarget && sessionTarget !== await adminSessionTokenHashFromRequest(c)) return c.json({ success: true, data: null });
   if (!bearer && cookie) {
     const expected = csrfTokenFromCookie(c);
     const origin = c.req.header('Origin');
@@ -810,6 +813,7 @@ adminAuth.post('/api/auth/logout', inputJsonBoundary(), async (c) => {
   // Bearer 要求に偶然付いた Cookie で別の人まで失効させないよう、認証時に選んだ資格情報だけを使う。
   const tokenHash = await adminSessionTokenHashFromRequest(c);
   if (tokenHash) await deleteAdminSession(c.env.DB, tokenHash);
+  if (sessionTarget) return c.json({ success: true, data: null });
   const { sameSite } = resolveAdminAuthConfig(c.env, { requestOrigin: new URL(c.req.url).origin });
   c.header('Set-Cookie', expiredCookie(ADMIN_AUTH_COOKIE, sameSite), { append: true });
   c.header('Set-Cookie', expiredCookie(CSRF_COOKIE, sameSite), { append: true });
@@ -867,6 +871,7 @@ adminAuth.get('/api/auth/session', async (c) => {
       platformAdmin,
       platformAdminState,
       impersonation,
+      sessionTarget: sessionTokenHash,
       unfamiliarAt: currentSession?.unfamiliar_at ?? null,
       stepUpMethod,
       onboarding,
