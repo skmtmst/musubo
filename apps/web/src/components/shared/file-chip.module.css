@@ -5,6 +5,7 @@
 button.file { cursor: pointer; }
 button.file:hover:not(:disabled) { background: var(--color-hover); }
 button.file:disabled { cursor: default; }
+button.file:focus-visible { outline: 2px solid var(--color-accent-deep); outline-offset: 2px; }
 div.file { background: var(--color-canvas-sunken); }
 .icon { flex: none; width: var(--tpl-inbox-attach-icon); height: var(--tpl-inbox-attach-icon); color: var(--color-ink-secondary); }
 .text { display: flex; min-width: 0; flex: 1; flex-direction: column; }

@@ -8,7 +8,7 @@ import StoreEmailFiles from './store-email-files'
 const file = (over: Partial<AccountEmailAttachment> = {}): AccountEmailAttachment => ({ id: 'f1', filename: '写真.jpg', contentType: 'image/jpeg', size: 2048, access: 'view', kept: false, ...over })
 const show = (files: AccountEmailAttachment[], over: Partial<Parameters<typeof StoreEmailFiles>[0]> = {}) => {
   const onSave = vi.fn().mockResolvedValue(undefined)
-  render(<StoreEmailFiles accountId="A" files={files} disabled={false} canConnect onSave={onSave} {...over} />)
+  render(<StoreEmailFiles accountId="A" files={files} disabled={false} canConnect onDownload={onSave} {...over} />)
   return onSave
 }
 const revoke = vi.fn()
