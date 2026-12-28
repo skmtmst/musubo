@@ -62,8 +62,8 @@ it('同意ずみ料金の実在する行を消去しても日時と状態を保�
   } finally { db.close(); }
 });
 
-// 既知の1件。承認済み見積はまだ消去できない。別枝の860が統合されたらfailsを外す。
-it.fails('既知の1件: 承認済み見積の個人消去は860が入るまでCHECKで止まる', () => {
+// 既知の1件。860が統合されたら、この再現試験を正常に消去する試験へ置き換える。
+it('既知の1件: 承認済み見積の個人消去は860が入るまでCHECKで止まる', () => {
   const db = schema();
   try {
     db.pragma('foreign_keys=OFF');
@@ -71,6 +71,6 @@ it.fails('既知の1件: 承認済み見積の個人消去は860が入るまでC
       INSERT INTO tenant_purge_guard(tenant_id,table_name) VALUES('ended','musubo_individual_quotes');
       INSERT INTO musubo_individual_quotes(id,application_id,tenant_id,revision,status,final_prices_json,customer_summary_json,expires_at,created_by,created_at,accepted_at,accepted_by)
       VALUES('accepted','application','ended',1,'accepted','{}','{}','2027-01-01','private','2026-01-01','2026-01-02','private');`);
-    expect(() => db.exec(`UPDATE musubo_individual_quotes SET ${personalAssignments('musubo_individual_quotes')}`)).not.toThrow();
+    expect(() => db.exec(`UPDATE musubo_individual_quotes SET ${personalAssignments('musubo_individual_quotes')}`)).toThrow(/CHECK constraint failed:[\s\S]*accepted_at/);
   } finally { db.close(); }
 });
