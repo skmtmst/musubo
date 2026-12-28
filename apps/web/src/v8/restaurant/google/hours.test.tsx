@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyHoursWorkspace, HOURS_WEEKDAYS, type HoursWorkspace, type OpeningWeek, type StaffMember } from '@line-crm/shared'
 import type { GoogleProfileData } from '@/lib/restaurant-google-api'
 import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
+import { ApiError } from '@/lib/api/transport/errors'
 import HoursPage from './hours'
 import { hoursHolidayRangeNote } from './hours-model'
 const mocks=vi.hoisted(()=>({profile:vi.fn(),hoursWorkspace:vi.fn(),saveHoursWorkspace:vi.fn(),reviewHoursWorkspace:vi.fn(),sendChange:vi.fn(),change:vi.fn(),proposeHours:vi.fn(),allowed:true}))
@@ -81,8 +82,8 @@ describe('営業時間ツールの操作',()=>{
  it('確認前にGoogleへ送らず、送信失敗後も同じ変更案で再試行する',async()=>{
   await open();const dialog=await dates();await pick(dialog,'2026-11-14');await waitFor(()=>expect(within(dialog).getByRole('button',{name:'変更内容を確認'})).toHaveProperty('disabled',false))
   fireEvent.click(within(dialog).getByRole('button',{name:'変更内容を確認'}));await screen.findByRole('heading',{name:'選択した2日の営業時間'});expect(mocks.sendChange).not.toHaveBeenCalled()
-  mocks.sendChange.mockRejectedValueOnce(new Error('connection failed'));mocks.change.mockResolvedValue({change:{id:'change-a',kind:'special_hours',status:'pending_confirm',target:{dates:['2026-11-14']},before:[],after:[{date:'2026-11-14',closed:true,periods:[]}],reservationImpactCount:0}})
-  fireEvent.click(screen.getByRole('button',{name:'Googleに反映する'}));await screen.findByText(/Googleに送信できませんでした/);expect(screen.getByRole('heading',{name:'営業時間',exact:true})).toBeTruthy();expect(stored.draft.reviewIds).toEqual(['change-a'])
+  mocks.sendChange.mockRejectedValueOnce(new ApiError(409,'Googleの今の営業時間を確認できないため、反映できません。7曜日すべての営業時間を入れてください'));mocks.change.mockResolvedValue({change:{id:'change-a',kind:'special_hours',status:'pending_confirm',target:{dates:['2026-11-14']},before:[],after:[{date:'2026-11-14',closed:true,periods:[]}],reservationImpactCount:0}})
+  fireEvent.click(screen.getByRole('button',{name:'Googleに反映する'}));await screen.findByText('Googleの今の営業時間を確認できないため、反映できません。7曜日すべての営業時間を入れてください');expect(screen.getByRole('heading',{name:'営業時間',exact:true})).toBeTruthy();expect(stored.draft.reviewIds).toEqual(['change-a'])
   fireEvent.click(screen.getByRole('button',{name:'確認して再送する'}));await screen.findByRole('heading',{name:'選択した1日の営業時間'});fireEvent.click(screen.getByRole('button',{name:'Googleに反映する'}));await screen.findByText('Googleに営業時間の変更を送信しました');expect(mocks.sendChange).toHaveBeenLastCalledWith('a','change-a')
  })
  it('保存が競合したときに入力を上書きせず、送信も起動しない',async()=>{
@@ -109,7 +110,7 @@ it('取得不能の通常営業時間は確認不能と表示し、編集で営�
  const closedRadio=within(dialog).getByRole('radio',{name:'定休日にする'})
  expect(openRadio).toHaveProperty('checked',false)
  expect(closedRadio).toHaveProperty('checked',false)
- expect(closedRadio).toHaveProperty('disabled',true)
+ expect(closedRadio).toHaveProperty('disabled',false)
  fireEvent.click(openRadio)
  await waitFor(()=>expect(mocks.saveHoursWorkspace).toHaveBeenCalled())
  expect(stored.draft.weekly?.MONDAY.length).toBeGreaterThan(0)
@@ -140,7 +141,7 @@ it('一部取得の既知の曜日は定休日を設定できる',async()=>{
  await waitFor(()=>expect(mocks.saveHoursWorkspace).toHaveBeenCalled());expect(stored.draft.weekly?.MONDAY).toEqual([])
 })
 
-it('未知の曜日の案を取り消すと未選択へ戻し、別曜日の案を保持する',async()=>{
+it('未知の曜日も明示した定休日を保存し、別曜日の案を保持する',async()=>{
  const empty=Object.fromEntries(Object.keys(weekly).map(d=>[d,[]]))
  mocks.profile.mockResolvedValue({...profile,profile:{...profile.profile,regularHoursKnown:false,regularHours:empty}})
  stored.draft.weekly={...empty,TUESDAY:[{open:'12:00',close:'13:00'}]} as GoogleProfileData['profile']['regularHours']
@@ -148,9 +149,33 @@ it('未知の曜日の案を取り消すと未選択へ戻し、別曜日の案�
  fireEvent.click(within(dialog).getByRole('radio',{name:'営業する'}));await waitFor(()=>expect(stored.draft.weekly?.MONDAY.length).toBeGreaterThan(0))
  fireEvent.click(within(dialog).getByRole('radio',{name:'定休日にする'}));await waitFor(()=>expect(stored.draft.weekly?.MONDAY).toEqual([]))
  expect(stored.draft.weekly?.TUESDAY).toEqual([{open:'12:00',close:'13:00'}]);
- expect(within(dialog).getByRole('radio',{name:'営業する'})).toHaveProperty('checked',false);expect(within(dialog).getByRole('radio',{name:'定休日にする'})).toHaveProperty('checked',false)
- expect(within(dialog).getByRole('button',{name:'変更内容を確認'})).toHaveProperty('disabled',true)
+ expect(within(dialog).getByRole('radio',{name:'営業する'})).toHaveProperty('checked',false);expect(within(dialog).getByRole('radio',{name:'定休日にする'})).toHaveProperty('checked',true)
+ expect(stored.draft.confirmedWeekdays).toContain('MONDAY')
  await waitFor(()=>expect(within(dialog).getAllByRole('button',{name:'閉じる'}).at(-1)).toHaveProperty('disabled',false));fireEvent.click(within(dialog).getAllByRole('button',{name:'閉じる'}).at(-1)!);await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull())
  fireEvent.click(screen.getByRole('button',{name:'火曜日を編集'}));dialog=await screen.findByRole('dialog');fireEvent.click(within(dialog).getByRole('radio',{name:'定休日にする'}));
- await waitFor(()=>expect(stored.draft.weekly).toBeNull())
+ await waitFor(()=>expect(stored.draft.weekly?.TUESDAY).toEqual([]))
+ expect(stored.draft.confirmedWeekdays).toEqual(expect.arrayContaining(['MONDAY','TUESDAY']))
+})
+
+it.each([true,false])('文章で日曜を指定しても他曜日の下書きと確認を保持する: 定休日%s',async closed=>{
+ const empty=Object.fromEntries(HOURS_WEEKDAYS.map(d=>[d,[]])) as OpeningWeek
+ mocks.profile.mockResolvedValue({...profile,profile:{...profile.profile,regularHoursKnown:false,regularHours:empty}})
+ stored.draft.weekly={...weekly,SUNDAY:[]};stored.draft.confirmedWeekdays=HOURS_WEEKDAYS.filter(d=>d!=='SUNDAY')
+ mocks.proposeHours.mockResolvedValue({change:{id:'text-week',kind:'regular_hours',summary:'日曜を変更',target:{weekdays:['SUNDAY']},after:{...empty,SUNDAY:closed?[]:[{open:'12:00',close:'18:00'}]}}})
+ await open();fireEvent.click(screen.getByRole('button',{name:'文章で入力'}));const dialog=await screen.findByRole('dialog');
+ fireEvent.change(within(dialog).getByRole('textbox',{name:'文章で入力'}),{target:{value:closed?'日曜は定休日':'日曜は12時から18時'}})
+ fireEvent.click(within(dialog).getByRole('button',{name:'変更案を作る'}))
+ await waitFor(()=>expect(stored.draft.confirmedWeekdays).toContain('SUNDAY'))
+ expect(stored.draft.weekly?.MONDAY).toEqual(weekly.MONDAY)
+ expect(stored.draft.weekly?.SUNDAY).toEqual(closed?[]:[{open:'12:00',close:'18:00'}])
+})
+
+it('文章を作り直すと前の読み取りを外し、Googleと同じ指定曜日も下書きへ戻す',async()=>{
+ stored.draft.weekly={...weekly,MONDAY:[{open:'10:00',close:'18:00'}]}
+ const after={...weekly,MONDAY:[{open:'11:00',close:'22:00'}],TUESDAY:[{open:'11:00',close:'22:00'}],SATURDAY:[],SUNDAY:[]}
+ mocks.proposeHours.mockResolvedValueOnce({weekdays:['SATURDAY'],change:{id:'first',kind:'regular_hours',summary:'土曜休み',target:{weekdays:['SATURDAY']},after}}).mockResolvedValueOnce({weekdays:['MONDAY','SUNDAY'],change:{id:'second',kind:'regular_hours',summary:'月日を変更',target:{weekdays:['SUNDAY']},after}})
+ await open();fireEvent.click(screen.getByRole('button',{name:'文章で入力'}));const dialog=await screen.findByRole('dialog');const textbox=within(dialog).getByRole('textbox',{name:'文章で入力'});
+ fireEvent.change(textbox,{target:{value:'土曜休み'}});fireEvent.click(within(dialog).getByRole('button',{name:'変更案を作る'}));await waitFor(()=>expect(stored.draft.weekly?.SATURDAY).toEqual([]));
+ fireEvent.change(textbox,{target:{value:'月曜は通常どおり、日曜休み'}});fireEvent.click(within(dialog).getByRole('button',{name:'変更案を作る'}));
+ await waitFor(()=>expect(stored.draft.weekly?.MONDAY).toEqual(weekly.MONDAY));expect(stored.draft.weekly?.SATURDAY).toEqual(weekly.SATURDAY);expect(stored.draft.confirmedWeekdays).not.toContain('SATURDAY');expect(stored.draft.confirmedWeekdays).toContain('MONDAY')
 })
