@@ -30,7 +30,7 @@ export interface BroadcastAfterActionResult {
   done: number;
   /** 今回実行して failed になった数。 */
   failed: number;
-  /** 宛先の所属が変わり処理を控えた数。 */
+  /** 宛先の所属が変わった、またはブロック中のため処理を控えた数。 */
   skipped: number;
 }
 
@@ -309,13 +309,14 @@ export async function processBroadcastAfterActions(
           commonActionVersionId: version.id,
           isTest: false,
         };
-        await executor(context);
+        const outcome = await executor(context);
         await db.prepare(
           `UPDATE broadcast_after_action_runs
-              SET status = 'done', error_code = NULL, updated_at = ?
+              SET status = 'done', error_code = ?, updated_at = ?
             WHERE broadcast_id = ? AND friend_id = ? AND action_id = ?`,
-        ).bind(jstNow(), input.broadcastId, friendId, action.id).run();
-        result.done += 1;
+        ).bind(outcome?.notSent?.code ?? null, jstNow(), input.broadcastId, friendId, action.id).run();
+        if (outcome?.notSent) result.skipped += 1;
+        else result.done += 1;
       } catch (error) {
         await db.prepare(
           `UPDATE broadcast_after_action_runs

@@ -234,7 +234,7 @@ export function useScenarioPicker(
     try {
       const res = await api.scenarios.list({ accountId: accountId || undefined })
       if (req !== reqRef.current) return
-      if (res.success) {
+      if (res.success && Array.isArray(res.data)) {
         setOptions(res.data)
         setListStatus('ready')
       } else {
@@ -300,7 +300,7 @@ export function useScenarioPicker(
             <button type="button" className={styles.retry} onClick={() => void openPicker()}>もう一度読み込む</button>
           </p>
         ) : active.length === 0 ? (
-          <p className={styles.secNote}>登録できるシナリオがありません。</p>
+          <p className={styles.secNote}>有効なシナリオを作ると、ここから友だちを登録できます。</p>
         ) : (
           <>
             <SaveErrorField names={["pick"]}><EntityKindField

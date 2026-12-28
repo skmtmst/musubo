@@ -23,6 +23,7 @@
   ],
   "app-broadcasts": [
     "app/broadcasts/detail/broadcast-recipients.tsx",
+    "app/broadcasts/detail/broadcast-retry-dialog.tsx",
     "app/broadcasts/detail/page.tsx",
     "app/broadcasts/new/page.tsx",
     "app/broadcasts/reserved/page.tsx"
@@ -92,7 +93,8 @@
     "components/store-selection-gate.tsx",
     "components/tenant-suspended.tsx",
     "components/trust-current-login.tsx",
-    "components/unfamiliar-login-notice.tsx"
+    "components/unfamiliar-login-notice.tsx",
+    "components/unselected-booking-detail-gate.tsx"
   ],
   "components-accounts": [
     "components/accounts/account-edit-modal.tsx",
@@ -168,6 +170,7 @@
     "components/identity/identity-decision-dialog.tsx"
   ],
   "components-layout": [
+    "components/layout/connection-crumbs.ts",
     "components/layout/scrollable-tabs.tsx",
     "components/layout/settings-inner-nav.tsx",
     "components/layout/sidebar-version.tsx",
@@ -246,6 +249,7 @@
     "components/shared/empty-list.tsx",
     "components/shared/entity-picker.tsx",
     "components/shared/favorite-filters-menu.tsx",
+    "components/shared/file-chip.tsx",
     "components/shared/file-drop.tsx",
     "components/shared/filter-link.tsx",
     "components/shared/folder-add-dialog.tsx",
@@ -279,6 +283,7 @@
     "components/shared/inline-settings.tsx",
     "components/shared/interpolation-picker.tsx",
     "components/shared/kpi-card.tsx",
+    "components/shared/linked-text.tsx",
     "components/shared/list-lead.tsx",
     "components/shared/list-state.tsx",
     "components/shared/list-toolbar.tsx",
@@ -770,6 +775,8 @@
     "v8/inbox-chat/screen.tsx",
     "v8/inbox-chat/send-preview.tsx",
     "v8/inbox-chat/shared-email-inbox.tsx",
+    "v8/inbox-chat/store-email-composer.tsx",
+    "v8/inbox-chat/store-email-files.tsx",
     "v8/inbox-chat/store-email-thread.tsx",
     "v8/inbox-chat/template-picker-view.tsx"
   ],
@@ -808,6 +815,8 @@
     "v8/login/two-factor-setup.tsx"
   ],
   "v8-mcp-connect": [
+    "v8/mcp-connect/consent.tsx",
+    "v8/mcp-connect/guide-dialog.tsx",
     "v8/mcp-connect/log.tsx",
     "v8/mcp-connect/section.tsx"
   ],
@@ -861,6 +870,7 @@
     "v8/nen-members/lifetime.tsx",
     "v8/nen-members/list.tsx",
     "v8/nen-members/members.tsx",
+    "v8/nen-members/rank-save-dialog.tsx",
     "v8/nen-members/ranks.tsx"
   ],
   "v8-nen-pets": [
@@ -965,6 +975,7 @@
     "v8/restaurant/inventory/channels.tsx",
     "v8/restaurant/inventory/inventory.tsx",
     "v8/restaurant/inventory/mail-forward-dialog.tsx",
+    "v8/restaurant/inventory/media-connect-dialog.tsx",
     "v8/restaurant/inventory/media-verification-card.tsx",
     "v8/restaurant/inventory/rules.tsx",
     "v8/restaurant/inventory/stock.tsx",
@@ -1048,6 +1059,14 @@
   "v8-settings": [
     "v8/settings/accounts/accounts.tsx",
     "v8/settings/booking-media/screen.tsx",
+    "v8/settings/connections/booking-site-connect.tsx",
+    "v8/settings/connections/list.tsx",
+    "v8/settings/connections/mail-connect.tsx",
+    "v8/settings/connections/mail-forward-steps.tsx",
+    "v8/settings/connections/mail-login-steps.tsx",
+    "v8/settings/connections/screen.tsx",
+    "v8/settings/connections/store-choice.tsx",
+    "v8/settings/connections/stripe-connect.tsx",
     "v8/settings/customer-look/screen.tsx",
     "v8/settings/delivery/delivery.tsx",
     "v8/settings/ec-commerce/connector.tsx",
@@ -1076,7 +1095,6 @@
     "v8/settings/pools/pools.tsx",
     "v8/settings/push/settings.tsx",
     "v8/settings/sns/connection-list.tsx",
-    "v8/settings/sns/email-card.tsx",
     "v8/settings/sns/slot-dialogs.tsx",
     "v8/settings/sns/sns.tsx",
     "v8/settings/staff/create.tsx",
@@ -1151,13 +1169,18 @@
     "v8/templates/question-new.tsx"
   ],
   "v8-visit-stamps": [
+    "v8/visit-stamps/card-parts.tsx",
     "v8/visit-stamps/current-card.tsx",
     "v8/visit-stamps/dialogs.tsx",
+    "v8/visit-stamps/group-card.tsx",
+    "v8/visit-stamps/group-edit.tsx",
+    "v8/visit-stamps/group-list.tsx",
     "v8/visit-stamps/history-table.tsx",
     "v8/visit-stamps/milestone-dialogs.tsx",
     "v8/visit-stamps/milestone-summary.tsx",
     "v8/visit-stamps/qr.tsx",
     "v8/visit-stamps/stamp-places.tsx",
+    "v8/visit-stamps/store-group.tsx",
     "v8/visit-stamps/unsettled-notice.tsx",
     "v8/visit-stamps/visit-stamps.tsx"
   ],

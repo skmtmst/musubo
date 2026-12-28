@@ -2,10 +2,9 @@
 import { useEffect, useState } from 'react'
 import type { VisitStampIssuedCard, VisitStampReward } from '@line-crm/shared'
 import { withHonorific } from '@line-crm/shared'
-import Dialog, { DialogActions } from '@/components/shared/dialog'
-import Button from '@/components/shared/button'
+import Dialog from '@/components/shared/dialog'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
-import Select from '@/components/shared/select'
+import EntitySelect from '@/components/shared/entity-select'
 import { TextField } from '@/components/shared/text-field'
 import { Field as SharedField, FieldError } from '@/components/shared/form-controls'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
@@ -115,7 +114,7 @@ export function LegacyCorrectionDialog({ open, friendName, count, transferable =
   const expired = expiredMark || (expiresAt !== null && Date.parse(expiresAt) <= Date.now())
   const transferOff = transferable < 1 || expired
   const useOff = usable.length === 0 || expired
-  // 選べる使い方が1つも無い時は、理由の欄と［決める］を出さず［閉じる］だけにする（灰色の選択肢と理由は残す）。
+  // 選べる使い方が1つも無い時は、理由の欄と［決める］を出さず、読むだけの窓として右上の×で閉じる（灰色の選択肢と理由は残す）。
   const nothing = (transferOff || !!transferLock) && (useOff || !!useLock)
   fields.define('choice', '返った分の使い方', () => (choice ? null : '使い方を選んでください。'), { required: true })
   fields.define('reward', '使う旧特典', () => (choice !== 'use' || rewardId ? null : '使う旧特典を選んでください。'), { required: choice === 'use' })
@@ -123,14 +122,13 @@ export function LegacyCorrectionDialog({ open, friendName, count, transferable =
   fields.define('reason', '理由', () => (reason.trim() ? null : '理由を入れてください。'), { required: true })
   return (
     <Dialog open={open} contentLayout="form" title="旧ルールの返却分" description={`${withHonorific(friendName)}の旧カードで、使用の取り消しで返った${count}個の扱いを選びます。どちらも1回だけです。`}
-      footer={nothing ? <DialogActions><Button onClick={onCancel}>閉じる</Button></DialogActions> : undefined}
       confirmLabel="決める" busy={busy} busyLabel="処理中…" onCancel={() => { if (!busy) onCancel() }}
-      confirmMissingInput={{ prefix: '決められません。', reason: requiredInputReason([
+      confirmMissingInput={nothing ? undefined : { prefix: '決められません。', reason: requiredInputReason([
         { label: '返った分の使い方', value: choice, select: true },
         ...(choice === 'use' ? [{ label: '使う旧特典', value: rewardId, select: true }, { label: '店員の暗証番号', value: /^\d{4}$/.test(pin) ? pin : '' }] : []),
         { label: '理由', value: reason.trim() },
       ]), onPress: () => { fields.submit() } }}
-      onConfirm={() => {
+      onConfirm={nothing ? undefined : () => {
         if (fields.submit().length > 0) return
         if (choice === 'transfer') onTransfer({ count: transferable, reason: reason.trim() })
         else onUse({ rewardId, reason: reason.trim(), pin })
@@ -149,9 +147,9 @@ export function LegacyCorrectionDialog({ open, friendName, count, transferable =
         {choice === 'use' ? (
           <>
             <CheckedField id="vs-legacy-reward" label="使う旧特典" fields={fields} name="reward"><div {...fields.bind('reward')}><SaveErrorField names={['rewardId']}>
-              <Select id="vs-legacy-reward" aria-label="使う旧特典" size="full" value={rewardId} invalid={fields.invalid('reward')}
+              <EntitySelect id="vs-legacy-reward" aria-label="使う旧特典" noun="旧特典" size="full" value={rewardId} invalid={fields.invalid('reward')} aria-describedby={fields.invalid('reward') ? 'vs-legacy-reward-error' : undefined}
                 onChange={(v) => { fields.clear('reward'); setRewardId(v) }}
-                options={[{ value: '', label: '旧特典を選んでください' }, ...usable.map((reward) => ({ value: reward.id, label: `${reward.name}（${reward.stamps}個）` }))]} />
+                options={usable.map((reward) => ({ value: reward.id, label: `${reward.name}（${reward.stamps}個）` }))} />
             </SaveErrorField></div></CheckedField>
             <CheckedField id="vs-legacy-pin" label="店員の暗証番号（4桁）" fields={fields} name="pin"><SaveErrorField names={['pin']}>
               <TextField {...checkedProps(fields, 'pin', 'vs-legacy-pin')} className={styles.pin} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" autoComplete="off" type="password" />

@@ -145,6 +145,25 @@ CREATE TABLE account_email_connections (
   checked_at TEXT,
   automated_at INTEGER,
   created_at TEXT NOT NULL
+, restorable INTEGER NOT NULL DEFAULT 0);
+
+CREATE TABLE account_email_logins (
+  connection_id TEXT PRIMARY KEY REFERENCES account_email_connections(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL CHECK(provider IN ('gmail','domain','yahoo','outlook')),
+  imap_host TEXT NOT NULL,
+  smtp_host TEXT NOT NULL,
+  smtp_port INTEGER NOT NULL CHECK(smtp_port IN (465,587)),
+  password_encrypted TEXT NOT NULL,
+  -- 受信トレイの世代と、読み終わった番号。つなぐ前に届いていたメールは取り込まない。
+  uid_validity TEXT NOT NULL,
+  last_uid INTEGER NOT NULL,
+  -- いま読んでいる番号と、読もうとした回数。読むたびに落ちる1通で、後ろのメールを止めない。
+  reading_uid INTEGER,
+  reading_count INTEGER NOT NULL DEFAULT 0,
+  polled_at INTEGER NOT NULL DEFAULT 0,
+  refused_count INTEGER NOT NULL DEFAULT 0,
+  failed_at TEXT,
+  updated_at TEXT NOT NULL
 );
 
 CREATE TABLE account_email_messages (
@@ -153,7 +172,7 @@ CREATE TABLE account_email_messages (
   dedup_key TEXT NOT NULL,
   subject TEXT NOT NULL,
   body_text TEXT NOT NULL,
-  created_at TEXT NOT NULL,
+  created_at TEXT NOT NULL, direction TEXT NOT NULL DEFAULT 'incoming' CHECK(direction IN ('incoming','outgoing')), message_id TEXT, reference_ids TEXT, send_status TEXT CHECK(send_status IN ('sending','sent','unknown')), sent_by_staff_id TEXT, sent_by_staff_name TEXT,
   UNIQUE(thread_id,dedup_key)
 );
 
@@ -172,7 +191,7 @@ CREATE TABLE account_email_threads (
   status TEXT NOT NULL DEFAULT 'unread' CHECK(status IN ('unread','in_progress','on_hold','resolved')),
   revision INTEGER NOT NULL DEFAULT 0,
   subject TEXT NOT NULL,
-  last_message_at TEXT NOT NULL,
+  last_message_at TEXT NOT NULL, sender_email TEXT,
   UNIQUE(connection_id,customer_email)
 );
 
@@ -771,10 +790,135 @@ CREATE TABLE affiliates (
 , email TEXT, hold_days INTEGER, payout_cycle TEXT, notify_on_conversion INTEGER NOT NULL DEFAULT 0, tenant_id TEXT REFERENCES tenants(id), line_account_id TEXT REFERENCES line_accounts(id), lifecycle_status TEXT NOT NULL DEFAULT 'active'
   CHECK (lifecycle_status IN ('active', 'paused', 'archived')), archived_at TEXT, operation_id TEXT, reward_mode TEXT CHECK (reward_mode IN ('none', 'fixed', 'rate')), folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL);
 
+CREATE TABLE agencies (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  contact_name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'stopped')),
+  -- 登録リンクの後ろに付ける、ランダムな数字10けた。
+  link_code TEXT NOT NULL UNIQUE CHECK (length(link_code) = 10 AND link_code NOT GLOB '*[^0-9]*'),
+  -- 代理店の画面に入る人。1つのログインは1つの代理店だけ。
+  staff_id TEXT UNIQUE REFERENCES staff_members(id) ON DELETE SET NULL,
+  invite_token_hash TEXT UNIQUE,
+  invite_expires_at TEXT,
+  invite_accepted_at TEXT,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE agency_payouts (
+  id TEXT PRIMARY KEY,
+  agency_id TEXT NOT NULL REFERENCES agencies(id),
+  month TEXT NOT NULL,
+  amount_yen INTEGER NOT NULL CHECK (amount_yen > 0),
+  paid_on TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  cancelled_at TEXT,
+  cancelled_by TEXT,
+  cancel_reason TEXT
+);
+
+CREATE TABLE agency_reward_entries (
+  id TEXT PRIMARY KEY,
+  agency_id TEXT NOT NULL REFERENCES agencies(id),
+  tenant_id TEXT NOT NULL,
+  company_name TEXT NOT NULL,
+  invoice_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('payment', 'refund')),
+  -- 返金の時は、その時点の返金の合計（税込）。入金は 0。
+  refunded_total_yen INTEGER NOT NULL DEFAULT 0 CHECK (refunded_total_yen >= 0),
+  -- 報酬を数える月。締めた後に見つかった入金は、まだ締めていない月に入れる。
+  month TEXT NOT NULL,
+  paid_month TEXT NOT NULL,
+  gross_yen INTEGER NOT NULL,
+  base_yen INTEGER NOT NULL,
+  rate_permille INTEGER NOT NULL,
+  -- 年払いのうち一部の月だけを数えた時の、数えた月数。
+  covered_months INTEGER,
+  reward_yen INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (invoice_id, kind, refunded_total_yen)
+);
+
+CREATE TABLE agency_reward_terms (
+  id TEXT PRIMARY KEY,
+  agency_id TEXT REFERENCES agencies(id),
+  uses_standard INTEGER NOT NULL DEFAULT 0 CHECK (uses_standard IN (0, 1)),
+  rate_permille INTEGER CHECK (rate_permille BETWEEN 0 AND 1000),
+  base TEXT NOT NULL DEFAULT 'basic' CHECK (base IN ('basic', 'all')),
+  months INTEGER CHECK (months BETWEEN 1 AND 60),
+  effective_month TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_by_name TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  CHECK (uses_standard = 0 OR agency_id IS NOT NULL),
+  CHECK (uses_standard = 1 OR rate_permille IS NOT NULL)
+);
+
 CREATE TABLE ai_answer_logs (
  id TEXT PRIMARY KEY,account_id TEXT NOT NULL REFERENCES line_accounts(id),chat_id TEXT,friend_id TEXT,
  question_text TEXT NOT NULL DEFAULT '',action TEXT NOT NULL CHECK(action IN('answered','handed_off','customer_asked_human')),
  handoff_reason TEXT,qa_entry_id TEXT,qa_version INTEGER,answer_snapshot_json TEXT,after_note TEXT,created_at TEXT NOT NULL
+);
+
+CREATE TABLE ai_connect_codes (
+ code_hash TEXT PRIMARY KEY,
+ connection_id TEXT NOT NULL REFERENCES ai_connections(id),
+ client_id TEXT NOT NULL,
+ redirect_uri TEXT NOT NULL,
+ code_challenge TEXT NOT NULL,
+ used_at TEXT,
+ expires_at TEXT NOT NULL
+);
+
+CREATE TABLE ai_connect_logs (
+ id TEXT PRIMARY KEY,
+ connection_id TEXT NOT NULL REFERENCES ai_connections(id),
+ kind TEXT NOT NULL CHECK(kind IN('call','read','input','manage')),
+ result TEXT NOT NULL CHECK(result IN('ok','refused','error','rate_limited')),
+ screen TEXT,
+ field_count INTEGER,
+ saved_at TEXT,
+ summary TEXT NOT NULL,
+ at TEXT NOT NULL
+);
+
+CREATE TABLE ai_connections (
+ id TEXT PRIMARY KEY,
+ organization_id TEXT NOT NULL REFERENCES tenants(id),
+ account_id TEXT NOT NULL REFERENCES line_accounts(id),
+ name TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'active' CHECK(status IN('active','stopped')),
+ access_hash TEXT UNIQUE,
+ access_expires_at TEXT,
+ refresh_hash TEXT UNIQUE,
+ previous_refresh_hash TEXT,
+ refreshed_at TEXT,
+ expires_at TEXT NOT NULL,
+ created_by TEXT NOT NULL,
+ stopped_by TEXT,
+ last_used_at TEXT,
+ version INTEGER NOT NULL DEFAULT 1,
+ created_at TEXT NOT NULL
+);
+
+CREATE TABLE ai_inputs (
+ id_hash TEXT PRIMARY KEY,
+ connection_id TEXT NOT NULL REFERENCES ai_connections(id),
+ account_id TEXT NOT NULL REFERENCES line_accounts(id),
+ screen TEXT NOT NULL,
+ items_json TEXT NOT NULL CHECK(json_valid(items_json)),
+ item_count INTEGER NOT NULL CHECK(item_count>0),
+ saved_count INTEGER NOT NULL DEFAULT 0 CHECK(saved_count BETWEEN 0 AND item_count),
+ claim_id TEXT,
+ claim_until TEXT,
+ log_id TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ expires_at TEXT NOT NULL
 );
 
 CREATE TABLE ai_loop_slack_reports (
@@ -5910,6 +6054,13 @@ CREATE TABLE musubo_final_line_notices (
   delivered_at TEXT
 );
 
+CREATE TABLE musubo_headquarters_charges (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  headquarters_yen INTEGER NOT NULL CHECK (headquarters_yen >= 0),
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE musubo_individual_quotes (
   id TEXT PRIMARY KEY,
   application_id TEXT NOT NULL REFERENCES registration_applications(id),
@@ -7349,7 +7500,7 @@ CREATE TABLE registration_applications (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 , pricing_condition_id TEXT, pricing_snapshot_json TEXT
-  CHECK (pricing_snapshot_json IS NULL OR json_valid(pricing_snapshot_json)));
+  CHECK (pricing_snapshot_json IS NULL OR json_valid(pricing_snapshot_json)), agency_id TEXT);
 
 CREATE TABLE reminder_delivery_runs (
   id                         TEXT PRIMARY KEY,
@@ -9656,6 +9807,16 @@ CREATE TABLE "templates" (
   CHECK(message_bubbles_json IS NULL OR (json_valid(message_bubbles_json) AND json_type(message_bubbles_json)='array' AND json_array_length(message_bubbles_json) BETWEEN 1 AND 5)), draft_message_bubbles_json TEXT
   CHECK(draft_message_bubbles_json IS NULL OR (json_valid(draft_message_bubbles_json) AND json_type(draft_message_bubbles_json)='array' AND json_array_length(draft_message_bubbles_json) BETWEEN 1 AND 5)), deleted_at TEXT, confirmation_revision INTEGER NOT NULL DEFAULT 1, sender_id TEXT REFERENCES line_senders(id), sender_snapshot_json TEXT CHECK(sender_snapshot_json IS NULL OR json_valid(sender_snapshot_json)), draft_sender_id TEXT REFERENCES line_senders(id), draft_sender_snapshot_json TEXT CHECK(draft_sender_snapshot_json IS NULL OR json_valid(draft_sender_snapshot_json)));
 
+CREATE TABLE tenant_agency_assignments (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  agency_id TEXT REFERENCES agencies(id),
+  effective_month TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE tenant_data_purge_audit (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL,
@@ -9925,7 +10086,7 @@ CREATE TABLE visit_stamp_cards (
  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), name TEXT NOT NULL,
  settings_json TEXT NOT NULL CHECK(json_valid(settings_json)), active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
  write_token TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT(datetime('now')), updated_at TEXT NOT NULL DEFAULT(datetime('now'))
-, reward_rule TEXT NOT NULL DEFAULT 'balance' CHECK(reward_rule IN('balance','milestone')), series_id TEXT REFERENCES visit_stamp_cards(id) CHECK(series_id IS NULL OR series_id<>id), is_current INTEGER NOT NULL DEFAULT 1 CHECK(is_current IN(0,1)));
+, reward_rule TEXT NOT NULL DEFAULT 'balance' CHECK(reward_rule IN('balance','milestone')), series_id TEXT REFERENCES visit_stamp_cards(id) CHECK(series_id IS NULL OR series_id<>id), is_current INTEGER NOT NULL DEFAULT 1 CHECK(is_current IN(0,1)), group_policy_json TEXT CHECK(group_policy_json IS NULL OR json_valid(group_policy_json)));
 
 CREATE TABLE visit_stamp_checkouts (
  kind TEXT NOT NULL CHECK(kind IN ('restaurant','booking')), visit_id TEXT NOT NULL, line_account_id TEXT NOT NULL,
@@ -9938,6 +10099,19 @@ CREATE TABLE visit_stamp_entries (
  actor_id TEXT, reason TEXT NOT NULL, idempotency_key TEXT NOT NULL, original_id TEXT UNIQUE REFERENCES visit_stamp_entries(id),
  visit_key TEXT, expires_at TEXT, occurred_at TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT(datetime('now')),
  UNIQUE(card_id,friend_id,idempotency_key)
+);
+
+CREATE TABLE visit_stamp_group_stores (
+  line_account_id TEXT PRIMARY KEY REFERENCES line_accounts(id),
+  card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
+  rules_json TEXT NOT NULL CHECK(json_valid(rules_json)),
+  previous_card_id TEXT REFERENCES visit_stamp_cards(id),
+  -- 数を移す元の、店のカードの種類（ノーマルから順）。
+  previous_chain_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(previous_chain_json)),
+  transfer_mode TEXT NOT NULL CHECK(transfer_mode IN ('move','zero')),
+  version INTEGER NOT NULL DEFAULT 1,
+  joined_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT(datetime('now'))
 );
 
 CREATE TABLE visit_stamp_holder_aliases (
@@ -10038,6 +10212,29 @@ CREATE TABLE visit_stamp_staff_pins (
  line_account_id TEXT NOT NULL REFERENCES line_accounts(id), staff_id TEXT NOT NULL REFERENCES staff_members(id),
  salt TEXT NOT NULL, hash TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, locked_until TEXT,
  updated_at TEXT NOT NULL DEFAULT(datetime('now')), PRIMARY KEY(line_account_id,staff_id)
+);
+
+CREATE TABLE visit_stamp_transfers (
+  id TEXT PRIMARY KEY,
+  reason TEXT NOT NULL CHECK(reason IN ('store_card','same_person')),
+  from_card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
+  from_friend_id TEXT NOT NULL,
+  to_card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
+  line_account_id TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK(amount>=0),
+  occasion TEXT NOT NULL,
+  -- 使い終わった特典の個数・ゴール回数・ランク（ノーマル=0）。carried は上のランクへ移る時に一緒に運ぶ、共通カードの今の個数。
+  used_stamps_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(used_stamps_json)),
+  completed_goals INTEGER NOT NULL DEFAULT 0 CHECK(completed_goals>=0),
+  stage INTEGER NOT NULL DEFAULT 0 CHECK(stage>=0),
+  carried INTEGER NOT NULL DEFAULT 0 CHECK(carried>=0),
+  -- 閉じた店のカードと、共通カードへ載せた操作。移した後に、移す前の記録を訂正した時に使う。
+  from_issue_id TEXT,
+  operation_id TEXT,
+  prepared_at TEXT,
+  applied_at TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE(from_card_id,from_friend_id,occasion)
 );
 
 CREATE TABLE visit_stamp_visit_queue (
@@ -10414,11 +10611,25 @@ CREATE INDEX account_email_files ON account_email_attachments(message_id);
 
 CREATE INDEX account_email_history ON account_email_connections(account_id, created_at DESC);
 
+CREATE INDEX account_email_incoming ON account_email_messages(thread_id,created_at DESC,id DESC) WHERE direction='incoming';
+
 CREATE INDEX account_email_latest ON account_email_threads(connection_id,last_message_at DESC,id);
+
+CREATE INDEX account_email_logins_due ON account_email_logins(polled_at) WHERE failed_at IS NULL;
 
 CREATE INDEX account_email_timeline ON account_email_messages(thread_id,created_at,id);
 
 CREATE INDEX ai_answer_logs_account ON ai_answer_logs(account_id,created_at,id);
+
+CREATE INDEX ai_connect_codes_expiry ON ai_connect_codes(expires_at);
+
+CREATE INDEX ai_connect_logs_connection ON ai_connect_logs(connection_id,at,id);
+
+CREATE INDEX ai_connections_account ON ai_connections(account_id,created_at,id);
+
+CREATE INDEX ai_connections_previous_refresh ON ai_connections(previous_refresh_hash) WHERE previous_refresh_hash IS NOT NULL;
+
+CREATE INDEX ai_inputs_expiry ON ai_inputs(expires_at);
 
 CREATE INDEX booking_entitlement_deletions ON operation_audit(friend_id)
 WHERE target_kind='customer_deletion' AND action IN ('deleting','retryable')
@@ -10621,6 +10832,16 @@ CREATE UNIQUE INDEX idx_affiliates_operation_id
 
 CREATE INDEX idx_affiliates_tenant_account_created
   ON affiliates(tenant_id, line_account_id, created_at DESC);
+
+CREATE UNIQUE INDEX idx_agencies_email ON agencies(lower(email));
+
+CREATE UNIQUE INDEX idx_agency_payouts_active ON agency_payouts(agency_id, month) WHERE cancelled_at IS NULL;
+
+CREATE INDEX idx_agency_reward_entries_agency ON agency_reward_entries(agency_id, month);
+
+CREATE INDEX idx_agency_reward_entries_tenant ON agency_reward_entries(tenant_id);
+
+CREATE INDEX idx_agency_reward_terms_agency ON agency_reward_terms(agency_id, effective_month, created_at);
 
 CREATE INDEX idx_analytics_cross_members_selection
   ON analytics_cross_run_members(run_id, lease_generation, row_key, col_key, friend_id);
@@ -11916,6 +12137,8 @@ CREATE INDEX idx_musubo_conditions_company
 CREATE INDEX idx_musubo_final_line_notices_pending
   ON musubo_final_line_notices(delivered_at, created_at);
 
+CREATE INDEX idx_musubo_headquarters_charges_tenant ON musubo_headquarters_charges(tenant_id, created_at);
+
 CREATE INDEX idx_musubo_line_removal_notices_pending
   ON musubo_line_removal_notices(delivered_at, created_at);
 
@@ -12240,11 +12463,15 @@ CREATE INDEX idx_ref_tracking_ref_created ON ref_tracking(ref_code, created_at);
 CREATE UNIQUE INDEX idx_registration_applications_active_email
   ON registration_applications(lower(email)) WHERE status <> 'rejected';
 
+CREATE INDEX idx_registration_applications_agency ON registration_applications(agency_id) WHERE agency_id IS NOT NULL;
+
 CREATE INDEX idx_registration_applications_pricing_condition
   ON registration_applications(pricing_condition_id);
 
 CREATE INDEX idx_registration_applications_status_created
   ON registration_applications(status, created_at DESC);
+
+CREATE INDEX idx_registration_applications_tenant ON registration_applications(tenant_id) WHERE tenant_id IS NOT NULL;
 
 CREATE INDEX idx_reminder_delivery_runs_due
   ON reminder_delivery_runs (status, next_retry_at, lease_expires_at, scheduled_at);
@@ -12722,6 +12949,8 @@ CREATE INDEX idx_templates_line_account
 
 CREATE INDEX idx_templates_publish_key ON templates (publish_idempotency_key);
 
+CREATE INDEX idx_tenant_agency_assignments_tenant ON tenant_agency_assignments(tenant_id, effective_month, created_at);
+
 CREATE INDEX idx_tenant_data_purge_audit_tenant
   ON tenant_data_purge_audit (tenant_id, created_at DESC);
 
@@ -12999,6 +13228,8 @@ CREATE INDEX visit_stamp_editions ON visit_stamp_cards(series_id,version);
 
 CREATE INDEX visit_stamp_entry_allocations ON visit_stamp_issue_allocations(entry_id);
 
+CREATE INDEX visit_stamp_group_stores_card ON visit_stamp_group_stores(card_id);
+
 CREATE INDEX visit_stamp_holder_alias_lookup ON visit_stamp_holder_aliases(program_id,holder_key);
 
 CREATE INDEX visit_stamp_holder_alias_tenant ON visit_stamp_holder_aliases(tenant_id);
@@ -13044,6 +13275,10 @@ CREATE INDEX visit_stamp_reverse_allocation ON visit_stamp_issue_allocations(ori
 
 CREATE INDEX visit_stamp_transfer_adjustments ON visit_stamp_award_operations(legacy_transfer_operation_id) WHERE legacy_transfer_operation_id IS NOT NULL;
 
+CREATE INDEX visit_stamp_transfers_issue ON visit_stamp_transfers(from_issue_id) WHERE from_issue_id IS NOT NULL;
+
+CREATE INDEX visit_stamp_transfers_to ON visit_stamp_transfers(to_card_id);
+
 CREATE INDEX workflow_customer_deletion_digest ON operation_audit(target_kind, json_extract(CASE WHEN json_valid(detail_json) THEN detail_json ELSE '{}' END,'$.recipientDigest'));
 
 CREATE INDEX workflow_customer_deletion_friend ON operation_audit(target_kind,friend_id,action);
@@ -13061,7 +13296,11 @@ BEGIN SELECT RAISE(ABORT,'ab_test_requires_test_transport'); END;
 CREATE TRIGGER ab_stop_broadcast AFTER UPDATE OF stopped_at ON broadcasts WHEN NEW.stopped_at IS NOT NULL
 BEGIN UPDATE broadcast_ab_tests SET status='stopped',version=version+1 WHERE broadcast_id=NEW.id AND status NOT IN('finished','expired','stopped'); END;
 
-CREATE TRIGGER account_email_received AFTER INSERT ON account_email_messages BEGIN
+CREATE TRIGGER account_email_forget_login AFTER UPDATE OF status ON account_email_connections
+WHEN NEW.status='revoked' BEGIN
+  DELETE FROM account_email_logins WHERE connection_id=NEW.id; END;
+
+CREATE TRIGGER account_email_received AFTER INSERT ON account_email_messages WHEN NEW.direction='incoming' BEGIN
   UPDATE account_email_threads SET status='unread', revision=revision+1, last_message_at = MAX(last_message_at, NEW.created_at),
     subject = CASE WHEN NEW.created_at >= last_message_at THEN NEW.subject ELSE subject END
   WHERE id = NEW.thread_id; END;
@@ -13081,6 +13320,10 @@ CREATE TRIGGER account_email_tenant_change AFTER UPDATE OF tenant_id ON line_acc
 WHEN OLD.tenant_id IS NOT NEW.tenant_id BEGIN
   UPDATE account_email_connections SET status='revoked',challenge_hash=NULL,forwarding_confirmation=NULL
     WHERE account_id=OLD.id AND status <> 'revoked'; END;
+
+CREATE TRIGGER account_email_tenant_seal AFTER UPDATE OF tenant_id ON line_accounts
+WHEN OLD.tenant_id IS NOT NEW.tenant_id BEGIN
+  UPDATE account_email_connections SET restorable=0 WHERE account_id=OLD.id; END;
 
 CREATE TRIGGER affiliate_offers_folder_insert BEFORE INSERT ON affiliate_offers WHEN NEW.folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM folders WHERE id=NEW.folder_id AND kind='affiliate_offer' AND account_id=NEW.line_account_id) BEGIN SELECT RAISE(ABORT,'folder_assignment_invalid'); END;
 

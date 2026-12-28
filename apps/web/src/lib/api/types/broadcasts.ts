@@ -1,5 +1,8 @@
+import type { BroadcastRetryScopeSnapshot } from '@line-crm/shared'
 import type { Broadcast, BroadcastTargetType, BroadcastBubble, BroadcastMessageOptions } from '@line-crm/shared'
 import type { SegmentCondition } from '../../segment-condition'
+
+export type { BroadcastRetryScopeSnapshot }
 
 /** Broadcast type from API (now camelCase after worker serialization) */
 export type ApiBroadcast = Omit<Broadcast, 'targetType'> & {

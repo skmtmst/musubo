@@ -402,7 +402,7 @@ it('店の必須項目と完了文を使い、入力した名前とアレルギ�
  // 必須で未回答：押す欄を赤い枠にするだけで、窓は勝手に開かない。
  const picker=screen.getByRole('button',{name:/食べられない物/});expect(picker.getAttribute('aria-invalid')).toBe('true');expect(screen.queryByRole('dialog',{name:'アレルギー'})).toBeNull();
  fireEvent.change(screen.getByRole('textbox',{name:/お名前/}),{target:{value:'予約する方'}});
- fireEvent.click(picker);const sheet=await screen.findByRole('dialog',{name:'アレルギー'});
+ fireEvent.click(picker);await screen.findByRole('group',{name:'アレルギー'});const sheet=screen.getByRole('dialog',{name:'アレルギー'});
  fireEvent.click(within(sheet).getByRole('checkbox',{name:'乳'}));fireEvent.click(within(sheet).getByRole('button',{name:'決定'}));
  expect(screen.getByRole('button',{name:/食べられない物/}).textContent).toContain('乳');
  fireEvent.click(screen.getByRole('button',{name:'予約を確定する'}));await screen.findByText('ご来店をお待ちしています');

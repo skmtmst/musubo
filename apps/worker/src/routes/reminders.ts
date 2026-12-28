@@ -8,6 +8,7 @@ import { requireDeliveryAccess, requireRole, denyReadOnly } from '../middleware/
 import { patch__api_reminders_reorder_1, get__api_reminders_2, post__api_reminders_drafts_3, get__api_reminders_id_4, get__api_reminders_id_draft_5, put__api_reminders_id_draft_6, post__api_reminders_id_validate_7, post__api_reminders_id_audience_8, post__api_reminders_id_message_preview_9, post__api_reminders_id_preview_10, get__api_reminders_id_test_recipient_11, post__api_reminders_id_test_send_12, post__api_reminders_id_publish_13 } from './reminders-drafts-handlers.js';
 import { readDraftSettings, validateReminderDraftReferences, requireVisibleReminder } from './reminders-definition.js';
 import { get__api_reminders_id_runs_1, post__api_reminders_2, put__api_reminders_id_3, delete__api_reminders_id_4, post__api_reminders_id_restore_5, post__api_reminders_id_steps_6, delete__api_reminders_id_steps_stepId_7, post__api_reminders_id_enroll_friendId_8, get__api_reminders_id_registrants_9, patch__api_reminders_id_registrants_enrollmentId_10, post__api_reminders_id_registrants_enrollmentId_cancel_11, post__api_reminders_id_registrants_enrollmentId_resume_12, get__api_friends_friendId_reminders_13, delete__api_friend_reminders_id_14, post__api_reminder_runs_runId_retry_15 } from './reminders-lifecycle-handlers.js';
+import { postReminderDuplicate } from './duplicate-handlers.js';
 
 const reminders = new Hono<Env>();
 export { readDraftSettings } from './reminders-definition.js';
@@ -33,6 +34,9 @@ reminders.use('/api/reminders/:id', requireVisibleReminder);
 reminders.use('/api/reminders/:id/*', requireVisibleReminder);
 
 reminders.get('/api/reminders/:id', get__api_reminders_id_4);
+
+/** 今の下書きを、別のリマインダの下書きとして1回で写す。 */
+reminders.post('/api/reminders/:id/duplicate', requireDeliveryAccess('reminders'), inputJsonBoundary({"name":["string"]}), postReminderDuplicate);
 
 reminders.get('/api/reminders/:id/draft', get__api_reminders_id_draft_5);
 

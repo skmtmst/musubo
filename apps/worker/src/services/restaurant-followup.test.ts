@@ -3,7 +3,7 @@ import { reservationInstant } from '@line-crm/shared';
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 import { createTestD1,type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { setRestaurantAttendance } from './restaurant-attendance.js';
-import { publishScenarioVersion } from '@line-crm/db';
+import { publishScenarioVersion, restoreFollowFromContact, updateFriendFollowStatus } from '@line-crm/db';
 import { requestRestaurantFollowupApproval,scheduleRestaurantFollowup } from './restaurant-followup.js';
 import { processScenarioSourceJobs, type SourceJobSend } from '../features/scenarios/scenario-source-jobs.js';
 import { respondToRestaurantConfirmation } from './restaurant-confirmations.js';
@@ -91,6 +91,44 @@ describe('飲食3・承認した共通版と予約ごとの送り方',()=>{
   await scheduleRestaurantFollowup(t.db,e);await scheduleRestaurantFollowup(t.db,e);
   expect(t.raw.prepare("SELECT COUNT(*) n FROM scenario_source_jobs WHERE source_id='r'").get()).toEqual({n:3});
   expect(await processScenarioSourceJobs(env,sender)).toBe(1);expect(sender).toHaveBeenCalledTimes(1);
+ });
+ it.each([['予約の確定',0,1],['前日の案内',1500,0]] as const)('受信でフォロー中へ戻した後、ブロック中に予定が来た%sは決まりどおりに扱う',async(_name,startsIn,sent)=>{
+  await activate();
+  // 確定の案内は今すぐ、前日の案内は1時間後が予定時刻。
+  await scheduleRestaurantFollowup(t.db,reservation('r',iso(startsIn||3000)));
+  t.raw.exec(`DELETE FROM scenario_source_jobs WHERE step_id NOT LIKE '%:${sent?0:1}'`);
+  expect(t.raw.prepare('SELECT count(*) n FROM scenario_source_jobs').get()).toEqual({n:1});
+  // 予定の登録はフォロー中に済ませ、どちらも期限が来る前にブロックする。
+  await updateFriendFollowStatus(t.db,'UID',false,'a',new Date().toISOString());
+  t.raw.exec("UPDATE scenario_source_jobs SET scheduled_at=strftime('%Y-%m-%dT%H:%M:%fZ',scheduled_at,'+1 minute')");
+  vi.setSystemTime(new Date(Date.now()+2*60*60000));
+  expect(await restoreFollowFromContact(t.db,{lineUserId:'UID',lineAccountId:'a',occurredAt:new Date().toISOString(),firstDelivery:true})).toBe(true);
+  expect(await processScenarioSourceJobs(env,sender)).toBe(sent);expect(sender).toHaveBeenCalledTimes(sent);
+  expect(t.raw.prepare('SELECT status FROM scenario_source_jobs').get()).toEqual({status:sent?'sent':'cancelled'});
+ });
+ it.each([['1分前',-60000,0],['1分後',60000,1]] as const)('前日の案内の予定が、受信でフォロー中へ戻した時の%sなら決まりどおりに扱う',async(_when,offset,sent)=>{
+  await activate();
+  await scheduleRestaurantFollowup(t.db,reservation('r',iso(1500)));
+  t.raw.exec("DELETE FROM scenario_source_jobs WHERE step_id NOT LIKE '%:1'");
+  await updateFriendFollowStatus(t.db,'UID',false,'a',new Date().toISOString());
+  vi.setSystemTime(new Date(Date.now()+60*60000));
+  const restored=Date.now();
+  expect(await restoreFollowFromContact(t.db,{lineUserId:'UID',lineAccountId:'a',occurredAt:new Date().toISOString(),firstDelivery:true})).toBe(true);
+  t.raw.prepare('UPDATE scenario_source_jobs SET scheduled_at=?').run(new Date(restored+offset).toISOString());
+  vi.setSystemTime(new Date(restored+2*60000));
+  expect(await processScenarioSourceJobs(env,sender)).toBe(sent);expect(sender).toHaveBeenCalledTimes(sent);
+ });
+ it('受信でフォロー中へ戻した後も、確保の期限内なら空きの案内は送る',async()=>{
+  await activate();
+  t.raw.prepare("INSERT INTO rt_seat_waitlist(id,store_id,starts_at,ends_at,guest_count,customer_name,line_uid,identity_key,status) VALUES('w','s',?,?,2,'友だち','UID','uid','waiting')").run(iso(120),iso(240));
+  t.raw.prepare("UPDATE rt_seat_waitlist SET status='invited',invited_at=?,hold_expires_at=?,notification_retry_key=? WHERE id='w'").run(iso(0),iso(30),crypto.randomUUID());
+  await scheduleRestaurantFollowup(t.db,t.raw.prepare("SELECT * FROM rt_reservation_events WHERE event_type='restaurant.waitlist.invited'").get() as RestaurantEvent);
+  t.raw.prepare('UPDATE scenario_source_jobs SET scheduled_at=?').run(iso(1));
+  await updateFriendFollowStatus(t.db,'UID',false,'a',new Date().toISOString());
+  vi.setSystemTime(new Date(Date.now()+10*60000));
+  expect(await restoreFollowFromContact(t.db,{lineUserId:'UID',lineAccountId:'a',occurredAt:new Date().toISOString(),firstDelivery:true})).toBe(true);
+  t.raw.exec("UPDATE line_accounts SET liff_id='liff-1' WHERE id='a'");
+  expect(await processScenarioSourceJobs(env,sender)).toBe(1);expect(sender).toHaveBeenCalledOnce();
  });
  it('同じ人の2予約を別ジョブにし、競争・再実行でも予約入りを1回ずつ送る',async()=>{
   await activate();const a=reservation('r1'),b=reservation('r2',iso(4500));

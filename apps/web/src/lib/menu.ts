@@ -82,6 +82,7 @@ export const HQ_MENU_SECTIONS: MenuSection[] = [
       { href: '/hq/templates', label: 'テンプレート', icon: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z', id: 'hq-templates', note: 'メッセージのひな形を作成し、アカウントへ配布します', required: true },
       /* 統括のクーポン（Pen hq-coupon H7-1 vDlau）。店と同じくテンプレートから独立。印は店のクーポンと同じ lucide の ticket-percent。 */
       { href: '/hq/coupons', label: 'クーポン', icon: 'M2 9a3 3 0 1 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 1 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2ZM9 9h.01M15 9l-6 6M15 15h.01', id: 'hq-coupons', note: 'クーポンのひな形を作成し、アカウントへ配布します', required: true },
+      { href: '/hq/visit-stamps', label: '来店スタンプ', icon: 'M5 22h14M19.27 13.73A2.5 2.5 0 0 0 17.5 13h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1.5c0-.66-.26-1.3-.73-1.77zM14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-6 0c0 2 1 2 1 3.5V13', id: 'hq-visit-stamps', note: 'グループ共通のスタンプカードを作り、参加する店を選びます', required: true },
       { href: '/hq/rich-menus', label: 'リッチメニュー', icon: 'M4 4h6v6H4V4zm0 10h6v6H4v-6zm10-10h6v6h-6V4zm0 10h6v6h-6v-6z', id: 'hq-rich-menus', note: 'リッチメニューのひな形を作成し、アカウントへ配布します', required: true },
       { href: '/hq/form-submissions', label: '回答フォーム', icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2', id: 'hq-forms', note: '回答フォームのひな形を作成し、アカウントへ配布します', required: true },
       { href: '/hq/banners', label: 'バナー生成', icon: 'M4 5a2 2 0 012-2h12a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V5zm4 5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zm12 5l-5-5L5 21', id: 'hq-banners', note: '配信やリッチメニューに使う画像をAIで作り、アカウントへ渡します', required: true },
@@ -334,6 +335,30 @@ export const SCREEN_MENU_OWNER: Record<string, string | readonly string[]> = {
 }
 
 /**
+ * 画面の門（ViewPermissionGate）では未所属の管理者限定入口（MANAGER_PATHS）として判定しつつ、
+ * 左メニューの現在地表示と組の展開だけ所属項目へ合わせる画面。
+ */
+export const SIDEBAR_ACTIVE_MENU_OWNER: Readonly<Record<string, string | readonly string[]>> = {
+  '/users': 'friends',
+}
+
+function matchScreenMenuOwner(
+  table: Readonly<Record<string, string | readonly string[]>>,
+  pathname: string,
+  search: string,
+): readonly string[] | undefined {
+  const current = new URLSearchParams(search)
+  for (const [screen, owner] of Object.entries(table)) {
+    const [path, query = ''] = screen.split('?')
+    if (path !== pathname) continue
+    const required = new URLSearchParams(query)
+    const satisfied = Array.from(required.entries()).every(([key, value]) => current.get(key) === value)
+    if (satisfied) return typeof owner === 'string' ? [owner] : owner
+  }
+  return undefined
+}
+
+/**
  * いまの画面が宣言済みの所属を持つなら、所属先候補の MenuItem.id を
  * 優先順で返す。宣言が無ければ undefined。
  *
@@ -345,15 +370,12 @@ export const SCREEN_MENU_OWNER: Record<string, string | readonly string[]> = {
  * 最初の項目」を選ぶ（Issue #708）。
  */
 export function menuOwnerForScreen(pathname: string, search: string): readonly string[] | undefined {
-  const current = new URLSearchParams(search)
-  for (const [screen, owner] of Object.entries(SCREEN_MENU_OWNER)) {
-    const [path, query = ''] = screen.split('?')
-    if (path !== pathname) continue
-    const required = new URLSearchParams(query)
-    const satisfied = Array.from(required.entries()).every(([key, value]) => current.get(key) === value)
-    if (satisfied) return typeof owner === 'string' ? [owner] : owner
-  }
-  return undefined
+  return matchScreenMenuOwner(SCREEN_MENU_OWNER, pathname, search)
+}
+
+/** 左メニューの現在地強調と組の自動展開に使う所属先候補を返す（門の権限継承には使わない）。 */
+export function sidebarMenuOwnerForScreen(pathname: string, search: string): readonly string[] | undefined {
+  return menuOwnerForScreen(pathname, search) ?? matchScreenMenuOwner(SIDEBAR_ACTIVE_MENU_OWNER, pathname, search)
 }
 
 /**

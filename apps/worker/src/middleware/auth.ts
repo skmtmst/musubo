@@ -16,6 +16,7 @@ import { ADMIN_SESSION_BEARER_PREFIX, CSRF_HEADER, adminSessionTokenFromCookie, 
 import { toAuthenticatedStaff, isTenantUnavailable, isTenantSuspensionExemptPath, TENANT_SUSPENDED_CODE, TENANT_SUSPENDED_ERROR, type AuthenticatedStaff } from './auth/principal/auth.js';
 import { gap2ReadOperation, gap2SelfPreference, readOperationPermissions, restaurantChannelTaskPermissions, permissionForApiPath, isStaffSelfEndpoint, isStaffExplicitAllow } from './auth/permissions/auth.js';
 import { isHqBusinessOperation } from './hq-role-policy.js';
+import { isAgencyApiPath, isAllowedForAgencyOnly } from './agency.js';
 import { isForbiddenForStoreDevice, isStoreDeviceStaff } from './store-device-guard.js';
 
 export { ADMIN_AUTH_COOKIE, ADMIN_SESSION_BEARER_PREFIX, CSRF_COOKIE, CSRF_HEADER, SESSION_DEFAULT_MAX_AGE, SESSION_REMEMBER_MAX_AGE, SESSION_MAX_AGE, adminSessionTokenHashFromRequest, adminSessionTokenFromCookie, csrfTokenFromCookie, adminSessionCookie, csrfCookie, expiredCookie, sha256Hex } from './auth/credentials/auth.js';
@@ -211,6 +212,10 @@ async function authenticateRequest(c: Context<Env>, next: Next): Promise<Respons
     return c.json({ success: false, error: 'Unauthorized' }, 401);
   }
 
+  if (staff.agencyOnly && !isAllowedForAgencyOnly(method, path)) {
+    return c.json({ success: false, code: 'agency_only', error: '代理店の画面だけを使えます' }, 403);
+  }
+
   // 代理ログイン（★37-5）。運営マスターが契約先の画面に入っている間だけ、
   // 見ている統括を差し替える。既定は閲覧のみなので、この直後の readOnly 判定に乗る。
   const authenticated = staff;
@@ -251,8 +256,10 @@ async function authenticateRequest(c: Context<Env>, next: Next): Promise<Respons
   // ここで通常スタッフ向けの画面権限へ落とすと、登録済みの運営メンバーまで
   // 専用判定へ到達する前に 403 になる。運営 API だけは専用の門番へ委ねる。
   const usesPlatformAdminAuthorization = path.startsWith('/api/ops/') || path === '/api/auth/two-factor/policy';
+  // 代理店の画面も同じ。店の権限表には載せず、route の requireAgency が本人の代理店だけに絞る。
   if (staff.role === 'staff'
       && !usesPlatformAdminAuthorization
+      && !isAgencyApiPath(path)
       && !isStaffSelfEndpoint(method, path, staff.id)
       && !isStaffExplicitAllow(method, path)
       && !(staff.hqRole === 'operator' && isHqBusinessOperation(method, path, staff.id))

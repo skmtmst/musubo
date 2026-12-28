@@ -25,7 +25,6 @@
   --sd-pill: 999px;
   --sd-border-strong: 1.5px;
   --sd-phone-tracking: 0.02em;
-  --sd-thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
 }
 
 .drawerStack {
@@ -206,36 +205,6 @@
   flex-wrap: wrap;
 }
 
-.dangerOutlineButton {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sd-s6);
-  min-height: var(--sd-s44);
-  height: var(--sd-s44);
-  padding: 0 var(--sd-s14);
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--sd-s10);
-  background: var(--color-canvas);
-  box-shadow: var(--shadow-board);
-  color: var(--color-danger);
-  font-size: var(--sd-s15);
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-@media (hover: hover) {
-  .dangerOutlineButton:hover:not(:disabled) {
-    background: var(--color-danger-bg);
-  }
-}
-
-.dangerOutlineButton:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
 .intakeGrid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -291,104 +260,10 @@
   gap: var(--sd-s6);
 }
 
-.choice {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sd-s6);
-  min-height: var(--sd-s44);
-  min-width: var(--sd-s48);
-  padding: 0 var(--sd-s10);
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--sd-s10);
-  background: var(--color-canvas);
-  box-shadow: var(--shadow-board);
-  color: var(--color-ink);
-  font-size: var(--sd-s14);
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.choiceGrow {
-  flex: 1 1 0;
-}
-
-@media (hover: hover) {
-  .choice:hover:not(:disabled):not([aria-disabled='true']) {
-    background: var(--color-canvas-sunken);
-  }
-}
-
-.choice:focus-visible {
-  outline: var(--sd-s2) solid var(--color-focus-ring);
-  outline-offset: var(--sd-s2);
-}
-
-.choicePicked {
-  font-weight: 700;
-  background: var(--color-accent-soft);
-  color: var(--color-accent-deep);
-  border-color: var(--color-accent-deep);
-  box-shadow: inset 0 0 0 1px var(--color-accent-deep);
-}
-
-.choiceFull {
-  opacity: 0.65;
-  cursor: not-allowed;
-  background: var(--color-shell);
-  color: var(--color-ink-secondary);
-  box-shadow: none;
-}
-
-.textInput {
-  width: 100%;
-  min-height: var(--sd-s46);
-  height: var(--sd-s46);
-  padding: 0 var(--sd-s12);
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--sd-s10);
-  background: var(--color-canvas);
-  box-shadow: var(--shadow-board);
-  color: var(--color-ink);
-  font-size: var(--sd-s16);
-  font-weight: 600;
-}
-
-.textInput:focus-visible {
-  outline: var(--sd-s2) solid var(--color-focus-ring);
-  outline-offset: 1px;
-}
-
-.textInputInvalid {
-  border-color: var(--color-danger);
-  box-shadow: inset 0 0 0 1px var(--color-danger);
-}
-
 .friendList {
   display: flex;
   flex-direction: column;
   gap: var(--sd-s6);
-}
-
-.friendCard {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sd-s8);
-  width: 100%;
-  min-height: var(--sd-s48);
-  padding: var(--sd-s8) var(--sd-s12);
-  border-radius: var(--sd-s10);
-  border: 1px solid var(--color-hairline);
-  background: var(--color-canvas);
-  cursor: pointer;
-  text-align: left;
-}
-
-.friendCardPicked {
-  background: var(--color-accent-soft);
-  border: var(--sd-border-strong) solid var(--color-accent-border);
 }
 
 .friendCardTitle {
@@ -463,65 +338,7 @@
   font-weight: 700;
 }
 
-.lineSwitch {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sd-s10);
-  min-height: var(--sd-s46);
-  height: var(--sd-s46);
-  padding: 0 var(--sd-s8);
-  border: 0;
-  border-radius: var(--sd-s10);
-  background: transparent;
-  color: var(--color-ink);
-  font-size: var(--sd-s15);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.lineSwitch:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.switchTrack {
-  position: relative;
-  width: var(--sd-s46);
-  height: var(--sd-s26);
-  border-radius: var(--sd-pill);
-  background: var(--color-toggle-off);
-  flex-shrink: 0;
-  transition: background-color 150ms ease-out;
-}
-
-.switchThumb {
-  position: absolute;
-  top: var(--sd-s3);
-  left: var(--sd-s3);
-  width: var(--sd-s20);
-  height: var(--sd-s20);
-  border-radius: 50%;
-  background: var(--color-canvas);
-  box-shadow: var(--sd-thumb-shadow);
-  transition: transform 150ms ease-out;
-}
-
-.lineSwitch[aria-checked='true'] .switchTrack {
-  background: var(--color-accent-deep);
-}
-
-.lineSwitch[aria-checked='true'] .switchThumb {
-  transform: translateX(var(--sd-s20));
-}
-
 .inlineDatePicker {
   margin-top: var(--sd-s4);
   max-width: var(--sd-s240);
-}
-
-.fieldErrorText {
-  margin: 0;
-  font-size: var(--sd-s14);
-  font-weight: 600;
-  color: var(--color-danger);
 }

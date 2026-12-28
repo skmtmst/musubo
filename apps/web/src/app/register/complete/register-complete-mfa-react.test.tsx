@@ -119,6 +119,15 @@ describe('N-426: 登録完了直後の二段階設定への分岐', () => {
     expect(window.location.search).toBe('?next=musubo-pricing')
   })
 
+  it('二段階認証を設定済みの人（代理店など）は、確認コードの画面へ合言葉付きで進む', async () => {
+    fixture.completeResponse = { ok: true, data: { tenantId: 't1', deviceMarker: 'dm-1', newPricingFlow: true, twoFactor: true, twoFactorSetup: false, challengeToken: 'verify-tok-1' } }
+    await render()
+    await fillAndSubmit()
+    expect(window.location.pathname).toBe('/login/two-factor')
+    expect(window.location.search).toBe('?next=musubo-pricing')
+    expect(captureTwoFactorChallenge()).toBe('verify-tok-1')
+  })
+
   it('従来の申込はセッションを受け取り統括へ進む', async () => {
     fixture.completeResponse = {
       ok: true,

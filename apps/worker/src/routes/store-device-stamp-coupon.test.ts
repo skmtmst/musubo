@@ -7,6 +7,7 @@ import {
 import type { Env } from '../worker-env.js';
 import { app } from '../index.js';
 import { saveStampCard, grantStamps, reverseStampEntry } from '../services/visit-stamps.js';
+import { saveGroupCard, saveStoreRules } from '../services/visit-stamp-group.js';
 import { STAMP_MILESTONE_CONTRACT } from '../services/visit-stamp-api-contract.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 
@@ -895,4 +896,50 @@ describe('店舗共用端末の来店スタンプ押印・クーポン消込API'
     );
     expect(qRecovered.status).toBe(200);
   });
+});
+
+it('共通カードでもiPadは自店のルールと特典だけを表示し、統括の口を使えない', async () => {
+  const settings = JSON.parse((fixture.raw.prepare('SELECT settings_json FROM visit_stamp_cards WHERE id=?').get(shibuyaCardId) as {settings_json:string}).settings_json);
+  settings.rewards = [{id:'goal',name:'共通ゴール',stamps:5},{id:'other',name:'他店限定',stamps:2,accountIds:['account-ebisu']}];
+  fixture.raw.prepare('DELETE FROM visit_stamp_card_accounts WHERE card_id=? AND line_account_id=?').run(shibuyaCardId,'account-ebisu');
+  const card = await saveGroupCard(fixture.db,TENANT_ID,{
+    name:'共通カード',active:true,expectedVersion:0,settings,
+    policy:{minAmountUnit:100,maxAmountUnit:2000,allowVisitMode:true,allowStoreRewards:true,maxStampsPerVisit:10},
+    stores:[{accountId:'account-shibuya',transferMode:'zero'},{accountId:'account-ebisu',transferMode:'zero'}],
+  });
+  await saveStoreRules(fixture.db,TENANT_ID,'account-shibuya',{
+    mode:'visit',amountUnit:500,maxPerVisit:3,firstVisitBonus:0,multipliers:[],rankMultipliers:[],
+    rewards:[{id:'local',name:'自店特典',stamps:2}],
+  },1);
+  const response=await callApi('/api/visit-stamps/cards?accountId=account-shibuya',{bearer:'lh_store_device'});
+  expect(response.status).toBe(200);
+  const result=await response.json() as {data:Array<{id:string,accountIds:string[],settings:{maxPerVisit:number,rewards:Array<{name:string}>}}>}
+  expect(result.data).toHaveLength(1);
+  expect(result.data[0]).toMatchObject({id:card.id,accountIds:['account-shibuya'],settings:{maxPerVisit:3}});
+  expect(result.data[0].settings.rewards.map(r=>r.name)).toEqual(['共通ゴール','自店特典']);
+  const grantOptions = {
+    method:'POST',bearer:'lh_store_device',
+    headers:{'X-Visit-Stamp-Contract':STAMP_MILESTONE_CONTRACT,'X-Store-Device-Operator-Id':'operator-takahashi'},
+    body:{accountId:'account-shibuya',friendId:'friend-yamada',count:2,reason:'来店',requestId:'group-ipad-grant',source:'manual'},
+  };
+  for(let attempt=0;attempt<2;attempt++){
+    const granted=await callApi(`/api/visit-stamps/cards/${card.id}/grants`,grantOptions);
+    expect(granted.status).toBe(200);
+  }
+  await grantStamps(fixture.db,{cardId:card.id,friendId:'friend-yamada-ebisu',accountId:'account-ebisu',count:1,reason:'他店の来店',actorId:'owner-sample',requestId:'group-other-grant',kind:'manual'});
+  const walletResponse=await callApi(`/api/visit-stamps/cards/${card.id}/wallet?accountId=account-shibuya&friendId=friend-yamada`,{bearer:'lh_store_device',headers:{'X-Visit-Stamp-Contract':STAMP_MILESTONE_CONTRACT}});
+  expect(walletResponse.status).toBe(200);
+  const walletBody=await walletResponse.json() as {data:{wallet:{progress:number},entries:Array<{accountId:string}>}};
+  expect(walletBody.data.wallet.progress).toBe(3);
+  expect(walletBody.data.entries.length).toBeGreaterThan(0);
+  expect(walletBody.data.entries.every(entry=>entry.accountId==='account-shibuya')).toBe(true);
+  for(const [method,path] of [
+    ['GET','/api/visit-stamps/group-card?accountId=account-shibuya'],
+    ['PUT','/api/visit-stamps/group-card'],
+    ['GET','/api/hq/visit-stamps/cards'],
+    ['POST','/api/hq/visit-stamps/cards'],
+  ]){
+    const denied=await callApi(path,{method,bearer:'lh_store_device',...(method==='GET'?{}:{body:{accountId:'account-shibuya'}})});
+    expect(denied.status).toBe(403);
+  }
 });

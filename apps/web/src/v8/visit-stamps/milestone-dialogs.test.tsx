@@ -203,7 +203,7 @@ describe('確定した見本との形合わせ', () => {
     expect((screen.getByRole('radio', { name: /旧特典として使う/ }) as HTMLInputElement).disabled).toBe(true)
     expect(screen.getByText(LEGACY_USE_EXPIRED)).toBeTruthy()
   })
-  it('選べる使い方が1つも無い時は、理由の欄と［決める］を出さず［閉じる］だけ。返った数は0と書かない', () => {
+  it('選べる使い方が1つも無い時は、理由の欄と［決める］を出さず、下に操作を置かず右上の×で閉じる。返った数は0と書かない', () => {
     const onCancel = vi.fn()
     render(<LegacyCorrectionDialog open friendName="山田" count={10} transferable={0} expired rewards={rewards} busy={false} onCancel={onCancel} onTransfer={() => {}} onUse={() => {}} />)
     expect(screen.queryByRole('button', { name: '決める' })).toBeNull()
@@ -211,8 +211,8 @@ describe('確定した見本との形合わせ', () => {
     expect(document.body.textContent).not.toContain('返った0個')
     expect(screen.getByText(/返った10個の扱いを選びます/)).toBeTruthy()
     const footer = document.querySelector('[data-window-actions]') as HTMLElement
-    expect(footer.textContent).toBe('閉じる')
-    fireEvent.click(within(footer).getByRole('button', { name: '閉じる' }))
+    expect(within(footer).queryAllByRole('button')).toHaveLength(0)
+    fireEvent.click(document.querySelector('[data-close-control]') as HTMLElement)
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
   it('片方でも選べる時は、理由の欄と［決める］を出す', () => {

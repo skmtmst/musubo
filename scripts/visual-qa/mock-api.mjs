@@ -1,9 +1,10 @@
+import { mockAgencyBody } from './mock-agency.mjs'
 import { inboxC12Read, inboxC12Write, writeInboxMockResponse } from './mock-inbox-response.mjs'
 import { mediaLibraryResponse } from './mock-media-library.mjs'
 import { installMockServerEvents } from './mock-server-events.mjs'
 import { lengthen } from './mock-long-data.mjs'
 import { accountEmailInboxMock } from './account-email-inbox-mock.mjs'
-import { instagramInboxMock } from './instagram-inbox-mock.mjs'
+import { instagramInboxMock } from './instagram-inbox-mock.mjs'; import { aiConnectMock } from './ai-connect-mock.mjs'; import { hqVisitStampsMock } from './hq-visit-stamps-mock.mjs'
 import { bookingSettingsRead } from './booking-settings-mock.mjs'
 import { EVENT_ADMIN_RAW_PATTERNS } from './event-admin-raw.mjs'
 import { createGoogleHoursWorkspace, createGoogleHoursProfile, GOOGLE_STORE, GOOGLE_CONNECTION, GOOGLE_REVIEWS, GOOGLE_POSTS, GOOGLE_POST_LIST, GOOGLE_PERFORMANCE } from './google-hours-profile-fixture.mjs'
@@ -60,9 +61,10 @@ import { BILLING_INVOICES, BILLING_SUMMARY, BILLING_METRICS } from './billing-fi
 import { opsFirstRunMock } from './ops-first-run-mock.mjs'; import { photoSafetyPreviewMock } from './photo-safety-mock.mjs'
 import { gettingStartedGuideRead, gettingStartedGuideWrite } from './getting-started-guide-mock.mjs'
 import { seatWaitlistRead } from './mock-seat-waitlist.mjs'
+import { nenRankSettingsRead } from './nen-rank-settings-mock.mjs'
 import { mockBookingAvailability } from './mock-booking-availability.mjs'
 import { inboxChannelsMock } from './inbox-channels-mock.mjs'
-import { friendAddRuleReadMock, friendAddRuleWriteMock } from './friend-add-rules-mock.mjs'
+import { friendAddRuleReadMock, friendAddRuleWriteMock } from './friend-add-rules-mock.mjs'; import { broadcastRetryScopeMock } from './broadcast-retry-mock.mjs'
 import {
   mileageWriteResponse,
   MILEAGE_REWARDS,
@@ -153,7 +155,7 @@ import {
   TEST_RECIPIENT_LOGIN_USERS,
   HQ_BANNER_PRESETS, HQ_BANNER_USAGE, HQ_BANNER_STATS, HQ_BANNER_PROJECTS, HQ_BANNER_IMAGES,
   HQ_BANNER_ARCHIVED_PROJECTS, HQ_BANNER_IMAGE_COUNTS,
-  NEN_RANK_SETTINGS, NEN_MEMBER_LIST, NEN_PET_LIST, NEN_HEALTH_LIST, NEN_FEEDING_PRODUCTS, NEN_HEALTH_SUMMARY_KOMUGI,
+  NEN_MEMBER_LIST, NEN_PET_LIST, NEN_HEALTH_LIST, NEN_FEEDING_PRODUCTS, NEN_HEALTH_SUMMARY_KOMUGI,
   FRIEND_ADD_RUN_DETAIL, FRIEND_ADD_RUN_DETAIL_FAILED, OPERATION_SEND_PATHS, REMINDER_REGISTRANTS,
 } from './fixtures.mjs'
 
@@ -3044,9 +3046,9 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
     return { success: true, data: RESTAURANT_CLOSURES.filter((c) => !month || (c.startDate.slice(0, 7) <= month && c.endDate.slice(0, 7) >= month)) }
   }
   const restaurantSettings = method === 'GET' ? {
-    '/api/restaurant-test/opening-hours': RESTAURANT_OPENING_HOURS,
+    '/api/restaurant-test/opening-hours': RESTAURANT_OPENING_HOURS, '/api/restaurant-test/table-auto-assignment-settings': { enabled: true, version: 0 },
+    '/api/restaurant-test/service-period-boundary': { storeId: query.get('storeId') || 'store-sby', dinnerFromMinute: null, defaultDinnerFromMinute: 900, revision: 0 },
     '/api/restaurant-test/close-notification-settings': { ...RESTAURANT_CLOSE_NOTIFICATION, storeId: query.get('storeId') || 'store-sby' },
-    '/api/restaurant-test/table-auto-assignment-settings': { enabled: true, version: 0 },
   } : null
   if (restaurantSettings && Object.hasOwn(restaurantSettings, pathname)) return { success: true, data: restaurantSettings[pathname] }
   {
@@ -3187,9 +3189,8 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
   if (method === 'GET' && pathname === '/api/auth/ops-invite/check') {
     return { success: true, data: { email: 'invited@example.com', name: '', needsPassword: true } }
   }
-  if (method === 'GET' && pathname === '/api/ops/me') {
-    return { success: true, data: OPS_ME }
-  }
+  if (method === 'GET' && pathname === '/api/ops/me') return { success: true, data: OPS_ME }
+  const agencyBody = method === 'GET' && mockAgencyBody(pathname); if (agencyBody) return agencyBody
   if (method === 'GET' && pathname === '/api/ops/impersonation/current') {
     return { success: true, data: null }
   }
@@ -4781,9 +4782,9 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
     return { success: true, data: BROADCAST_APPROVAL_STATE }
   }
   const broadcastInsight = pathname.match(/^\/api\/broadcasts\/([^/]+)\/insight$/)
-  if (broadcastInsight) {
-    return { success: true, data: BROADCAST_INSIGHTS[broadcastInsight[1]] ?? null }
-  }
+  if (broadcastInsight) return { success: true, data: BROADCAST_INSIGHTS[broadcastInsight[1]] ?? null }
+  const broadcastRetry = broadcastRetryScopeMock(pathname, BROADCAST_RECIPIENTS.summary.retryableCount)
+  if (broadcastRetry) return broadcastRetry
   const broadcastRecipients = pathname.match(/^\/api\/broadcasts\/([^/]+)\/recipients$/)
   if (broadcastRecipients) {
     const wanted = query.get('result') ?? 'all'
@@ -5485,14 +5486,8 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
     if (!rule) return { success: false, error: 'ルールが見つかりません' }
     return { success: true, data: rule }
   }
-  if (pathname === '/api/nen/rank-settings') {
-    /*
-     * 無いと既定の器が返り、`settings.kpis.members` で
-     * 「画面を表示できませんでした」になっていた。
-     * 本物は `settingsResponse` の形（`nen-ranks.ts`）。
-     */
-    return { success: true, data: NEN_RANK_SETTINGS }
-  }
+  const nenRankSettings = nenRankSettingsRead(pathname)
+  if (nenRankSettings) return nenRankSettings
   if (pathname === '/api/nen/members') {
     return { success: true, data: NEN_MEMBER_LIST }
   }
@@ -6542,7 +6537,7 @@ const server = createServer((req, res) => {
   }
   if (writeInboxMockResponse(res, accountEmailInboxMock(method, url.pathname, url.searchParams))) return
   if (writeInboxMockResponse(res, interpolationCandidatesRead(method, url.pathname, url.searchParams, { friendFields: FRIEND_FIELDS, commonVars: COMMON_VARS }))) return
-  if (writeInboxMockResponse(res, instagramInboxMock(method, url.pathname, url.searchParams))) return
+  if (writeInboxMockResponse(res, instagramInboxMock(method, url.pathname, url.searchParams) ?? aiConnectMock(method, url.pathname, url.searchParams) ?? hqVisitStampsMock(method, url.pathname))) return
 
   /* ③-2 第2弾（繰り返し・同伴・行き先を分ける）の見本。送られた回数・間隔から返す。保存はしない。 */
   if (/^\/api\/booking\/admin\/(series|bookings\/[^/]+\/group)/.test(url.pathname)) {

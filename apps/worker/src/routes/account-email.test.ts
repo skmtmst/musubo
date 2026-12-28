@@ -129,7 +129,8 @@ it('発行・確認・失効・再発行の世代を分ける', async () => {
   const b = await connect('A');
   expect(a).not.toBe(b);
   expect((await request('A', 'connection', 'DELETE', undefined, expected)).status).toBe(409);
-  expect((await (await request('A', 'inbox')).json<Payload>()).data.summary.total).toBe(0);
+  // 自分で解除して、もう一度同じアドレスでつないだ店には、これまでの会話が戻る。
+  expect((await (await request('A', 'inbox')).json<Payload>()).data.summary.total).toBe(1);
   expect(data.raw.prepare('SELECT count(*) FROM support_email_threads').pluck().get()).toBe(0);
 });
 it('送信失敗・再送・間違った証明・有効期限・普通のメールを区別する', async () => {
@@ -183,7 +184,10 @@ it('同じ差出人・Message-IDでも店舗内だけでまとめ、添付・検
   ]);
   expect(detail.total).toBe(1);
   const [file] = detail.messages[0].attachments;
-  expect(file).toMatchObject({ filename: 'sample.txt', size: 5 });
+  expect(file).toMatchObject({ filename: 'sample.txt', size: 5, access: 'shop_mail', kept: false });
+  expect(await (await request('A', 'attachments/' + file.id)).json()).toMatchObject({ code: 'FILE_GONE' });
+  keepContent(file.id, 'hello');
+  expect((await (await request('A', 'threads/' + id)).json<Payload>()).data.messages[0].attachments[0]).toMatchObject({ access: 'save', kept: true });
   expect(await (await request('A', 'attachments/' + file.id)).text()).toBe('hello');
   for (const path of ['threads/' + id, 'attachments/' + file.id])
     expect((await request('B', path)).status).toBe(404);
@@ -275,7 +279,7 @@ it('対応済み・未読・要返信を区別し、古い版の変更や他店�
   await incoming(address, '追記', 'お知らせ');
   expect((await list('quickFilter=reply')).summary.total).toBe(1);
 });
-it('写真サイズの添付を分割保存して元のバイト列を返す', async () => {
+it('分けて残っている添付は、元のバイト列のまま返す。新しく届いた物の中身は残さない', async () => {
   const address = await connect('A');
   const original = Buffer.alloc(1200 * 1024, 85);
   const parts = [
@@ -289,6 +293,8 @@ it('写真サイズの添付を分割保存して元のバイト列を返す', a
   ].join('\r\n');
   await incoming(address, '写真', parts, ['Content-Type: multipart/mixed; boundary=part']);
   const id = data.raw.prepare('SELECT id FROM account_email_attachments').pluck().get() as string;
+  expect(data.raw.prepare('SELECT COUNT(*) FROM account_email_attachment_parts').pluck().get()).toBe(0);
+  keepContent(id, original);
   const response = await request('A', 'attachments/' + id);
   expect(response.status).toBe(200);
   expect(Buffer.from(await response.arrayBuffer()).equals(original)).toBe(true);
@@ -466,6 +472,7 @@ it('実際の添付取得に本人確認と監査を適用し、確認票を再�
   const body = '--part\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename="memo.txt"\r\n\r\nhello\r\n--part--';
   await incoming(address, '添付', body, ['Content-Type: multipart/mixed; boundary=part']);
   const id = data.raw.prepare('SELECT id FROM account_email_attachments').pluck().get() as string;
+  keepContent(id, 'hello\n');
   const path = `/api/account-email/A/attachments/${id}`;
   const secure = new Hono<Env>();
   secure.use('*', async (c, next) => { c.set('staff', { id: 'A', name: '見本 担当A', role: 'owner', readOnly: false }); return next(); });
@@ -503,3 +510,9 @@ it('全体一覧向けの最新順は未読優先を外し、既定順と同じ�
   expect(latest.items.map(item => item.subject)).toEqual(['新しい既読', '古い未読']);
   expect(latest.summary).toEqual(normal.summary);
 });
+
+/** musubo に中身が残っている添付の形にする。 */
+function keepContent(id: string, content: string | Buffer) {
+  const bytes = Buffer.from(content);
+  for (let part = 0; part * 262144 < bytes.length; part += 1) data.raw.prepare('INSERT INTO account_email_attachment_parts(attachment_id,part,content) VALUES (?,?,?)').run(id, part, bytes.subarray(part * 262144, (part + 1) * 262144));
+}

@@ -119,4 +119,24 @@ describe('ディナーの始まり', () => {
     expect(screen.queryByRole('option', { name: '17:30' })).toBeNull()
     expect(fixture.saveServicePeriodBoundary).not.toHaveBeenCalled()
   })
+  it('既定時刻が欠けている場合でも NaN を出さず「決めない（15:00）」にそろえる', async () => {
+    fixture.servicePeriodBoundary.mockResolvedValue({
+      success: true,
+      data: { storeId: 'store-1', dinnerFromMinute: null, defaultDinnerFromMinute: undefined as unknown as number, revision: 0 },
+    })
+    render(<InventoryPage />)
+    const field = await screen.findByRole('button', { name: /^ディナーの始まり(?!の説明|を保存)/ })
+    expect(field.textContent).toContain('決めない（15:00）')
+    expect(field.textContent).not.toContain('NaN')
+  })
+  it('返事の形が合わない場合は欄を出さず、版なしの保存や NaN 表示を防ぐ', async () => {
+    fixture.servicePeriodBoundary.mockResolvedValue({
+      success: true,
+      data: { items: [], total: 0 } as unknown as { storeId: string; dinnerFromMinute: number | null; defaultDinnerFromMinute: number; revision: number },
+    })
+    render(<InventoryPage />)
+    await screen.findByText('営業日の基本配分')
+    expect(screen.queryByRole('button', { name: /^ディナーの始まり(?!の説明|を保存)/ })).toBeNull()
+    expect(document.body.textContent).not.toContain('NaN')
+  })
 })

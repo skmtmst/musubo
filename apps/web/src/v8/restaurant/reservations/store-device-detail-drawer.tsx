@@ -18,6 +18,7 @@ import Notice from '@/components/shared/notice'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { resolveRowAllergyNotice } from '@/components/shared/reservation-allergy-notice'
 import StatusBadge from '@/components/shared/status-badge'
+import TouchChoiceButton from '@/components/shared/touch-choice-button'
 import { formatDate, formatNumber } from '@/lib/format'
 import {
   compareRestaurantTables,
@@ -896,10 +897,9 @@ export default function StoreDeviceDetailDrawer({
                   {candidateTables.map((candidate, index) => {
                     const current = candidate.tableId === reservation.table_id
                     return (
-                      <button
+                      <TouchChoiceButton
                         key={candidate.key}
-                        type="button"
-                        className={`${styles.choice} ${current ? styles.choicePicked : ''}`}
+                        selected={current}
                         disabled={busy}
                         onClick={() => {
                           ensureStoreDeviceOperator(
@@ -918,7 +918,7 @@ export default function StoreDeviceDetailDrawer({
                         }}
                       >
                         {`${candidate.chipLabel}${index === 0 ? '・おすすめ' : ''}`}
-                      </button>
+                      </TouchChoiceButton>
                     )
                   })}
                 </div>

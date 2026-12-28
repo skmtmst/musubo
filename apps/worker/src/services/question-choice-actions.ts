@@ -1,11 +1,11 @@
 import { validateTemplateMessage } from './template-message-validation.js'
 import { checkAutomatedEventBookingConfig } from './event-questions.js'
-import { getTemplateById, validateScenarioActionReferences } from '@line-crm/db'
+import { collectQuestionResources, findOtherTenantResource, getTemplateById, scenarioResourceMissingMessage, validateScenarioActionReferences, type InheritedAction } from '@line-crm/db'
 import { questionActionsError, type QuestionChoiceAction } from '@line-crm/shared'
 import { isScenarioActionComplete } from '../features/scenarios/scenario-actions/index.js'
 import { validateAutoReplyOperatorAction, type AutoReplyExecutionAction } from '../features/auto-replies/auto-reply-operator-action/index.js'
 import { validateActionConfig } from '../routes/scenarios-definition.js'
-import type { ScenarioQuestion } from '../features/scenarios/scenario-question/index.js'
+import { parseQuestion, type ScenarioQuestion } from '../features/scenarios/scenario-question/index.js'
 
 export interface QuestionActionsIssue {
   message: string
@@ -19,6 +19,11 @@ export function questionActionRow(action: QuestionChoiceAction, id: string, scen
     sort_order: 0, action_type: action.actionType, config_json: JSON.stringify(action.config), condition_json: null, repeat_on_refire: 1 }
 }
 
+/** 保存済みの質問の選択肢に入っているアクション。保管済みの項目を保ってよいかの根拠に使う。 */
+export function questionInheritedActions(raw: string | null | undefined): InheritedAction[] {
+  return (parseQuestion(raw)?.choices ?? []).flatMap((choice) => choice.actions ?? [])
+}
+
 /** 質問JSONに含む処理の検査と版ごとの固定を行い、HTTP応答用の詳細（400欄別理由または422）を返す。 */
 export async function prepareQuestionActionsDetail(
   db: D1Database,
@@ -26,8 +31,13 @@ export async function prepareQuestionActionsDetail(
   accountId: string | null,
   pin = true,
   fieldPrefix = 'question',
+  inheritedActions?: () => Promise<InheritedAction[]>,
 ): Promise<QuestionActionsIssue | null> {
   const fail422 = (message: string): QuestionActionsIssue => ({ message, status: 422 })
+  if (!question) return null
+  // 保存の時は、無い物も別の統括の物と同じ結果にする。保存した後で消えた物は、押された時にその処理だけを飛ばす。
+  const unusable = await findOtherTenantResource(db, accountId, collectQuestionResources(question), { includeMissing: pin })
+  if (unusable) return fail422(scenarioResourceMissingMessage(unusable))
   for (const [choiceIndex, choice] of (question?.choices ?? []).entries()) {
     const bad = questionActionsError(choice.actions)
     if (bad) return fail422(bad)
@@ -55,7 +65,7 @@ export async function prepareQuestionActionsDetail(
         const shape = validateActionConfig(action.actionType, action.config)
         if (!shape.ok) return fail422(shape.error)
         if (!isScenarioActionComplete(action.actionType, action.config)) return fail422('押したあとに行うことの設定を最後まで入力してください')
-        const ref = await validateScenarioActionReferences(db, accountId, action.actionType, action.config)
+        const ref = await validateScenarioActionReferences(db, accountId, action.actionType, action.config, inheritedActions)
         if (!ref.ok) return fail422(ref.issue.message)
         if (action.actionType === 'event_booking') {
           const eventAnswers = await checkAutomatedEventBookingConfig(

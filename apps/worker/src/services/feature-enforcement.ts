@@ -48,6 +48,7 @@ export const FEATURE_JOB_MANIFEST: readonly FeatureJobMetadata[] = [
   {name:'calendar busy cache and switch jobs',classification:{kind:'feature',featureId:'booking'},enforcement:{mode:'gated',sources:['apps/worker/src/features/booking/booking-calendar-settings.ts'],markers:["gate.canRun(db,j.line_account_id,'booking','calendar busy cache and switch jobs')","gate.canRun(db,r.line_account_id,'booking','calendar busy cache and switch jobs')"]}},
   PERSONAL_DATA_RETENTION_JOB,
   { name: 'expired trusted logins', classification: { kind: 'core', reason: '期限を過ぎた信頼済みログインの削除' }, enforcement: { mode: 'exempt', reason: 'アカウントの基本的な認証記録の期限管理であり、機能設定に依存しない' } },
+  { name: 'expired AI inputs', classification: { kind: 'core', reason: 'AIが用意した入力の、24時間を過ぎた中身の削除' }, enforcement: { mode: 'exempt', reason: '預かった中身を残さないための掃除で、機能設定をオフにしても続ける' } },
   BOOKING_AUDIT_RETENTION_JOB,
   BOOKING_FINANCIAL_RETENTION_JOB,
   {name:'line webhook recovery',classification:{kind:'core',reason:'保存済みのLINE受信から未完の工程だけを再開する'},enforcement:{mode:'exempt',reason:'基本受信の回収は単一機能に属さない。停止した契約・アカウントを除外し、採点・マイル・自動化・配送は既存の個別停止判定に従う。返信鍵なしと送達不明は要確認に止める'}},
@@ -239,6 +240,11 @@ export const FEATURE_JOB_MANIFEST: readonly FeatureJobMetadata[] = [
     enforcement: { mode: 'exempt', reason: '運用の問い合わせ受信で、アカウント機能に属さない' },
   },
   {
+    name: 'store mail',
+    classification: { kind: 'core', reason: 'つないだお店のメールの受信' },
+    enforcement: { mode: 'exempt', reason: 'お店のメールの受信で、APIと同じく機能のオン・オフに属さない' },
+  },
+  {
     name: 'platform announcements',
     classification: { kind: 'core', reason: '運営からのお知らせ配信（★V6 37-7）' },
     enforcement: { mode: 'exempt', reason: '運営が契約先の権限者へ送るお知らせで、アカウント機能に属さない' },
@@ -247,6 +253,11 @@ export const FEATURE_JOB_MANIFEST: readonly FeatureJobMetadata[] = [
     name: 'billing invoice sync',
     classification: { kind: 'core', reason: '運営ダッシュボードのStripe入金実績' },
     enforcement: { mode: 'exempt', reason: '契約先の課金台帳同期で、アカウント機能に属さない' },
+  },
+  {
+    name: 'agency rewards',
+    classification: { kind: 'core', reason: '代理店の報酬の明細づくり' },
+    enforcement: { mode: 'exempt', reason: '契約先の入金の記録から計算し、アカウント機能に属さない' },
   },
   {
     name: 'friend field reminders',
@@ -277,7 +288,7 @@ export const FEATURE_JOB_MANIFEST: readonly FeatureJobMetadata[] = [
     classification: { kind: 'feature', featureId: 'photo_review' },
     enforcement: {
       mode: 'gated',
-      sources: ['apps/worker/src/services/nen-tag-sync.ts'],
+      sources: ['apps/worker/src/services/nen-tag-refresh-shops.ts'],
       markers: ["'photo_review', 'NEN tag refresh'"],
     },
   },

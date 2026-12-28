@@ -146,13 +146,14 @@ describe('R291 停止前の確認は対象の明細を開く', () => {
 })
 
 
-test('影響の読込・空・失敗を分け、失敗後に読み直せる', async () => {
+test('影響の読込と失敗を分け、中身の無い返事では止められず、失敗後に読み直せる', async () => {
   let resolve!: (value: unknown) => void
   fixture.archiveImpact.mockReturnValueOnce(new Promise(done => { resolve = done }))
   const view = render(<AffiliateArchiveDialog target={{ id: 'aff-a', name: '候補A' }} onClose={() => {}} onChanged={() => {}} />)
   expect(document.querySelector('[data-list-state="loading"]')?.getAttribute('aria-label')).toBe('使われている場所を確認しています')
   await act(async () => { resolve({ success: true, data: null }) })
-  expect(await screen.findByText('確認できる情報がありません')).toBeTruthy()
+  expect(await screen.findByText('使われている場所を確認できませんでした')).toBeTruthy()
+  expect((screen.getByRole('button', { name: '紹介を止める' }) as HTMLButtonElement).disabled).toBe(true)
   view.unmount()
   fixture.archiveImpact.mockRejectedValueOnce(new Error('private error'))
   render(<AffiliateArchiveDialog target={{ id: 'aff-a', name: '候補A' }} onClose={() => {}} onChanged={() => {}} />)

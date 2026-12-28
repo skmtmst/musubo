@@ -58,11 +58,11 @@ export default function SavedSearchDialog({
     }
     void api.friendSavedViews.list(accountId, { suppressFeatureDisabledEvent: true }).then((res) => {
       if (cancelled) return
-      if (res.success) {
+      if (res.success && Array.isArray(res.data?.items)) {
         setSaved(res.data.items)
       } else {
         /* FRIEND-18: 失敗は「保存なし」と混ぜない。 */
-        setError(res.error || '保存した検索を読み込めませんでした')
+        setError((!res.success && res.error) || '保存した検索を読み込めませんでした')
       }
     }).catch(() => {
       if (!cancelled) setError('保存した検索を読み込めませんでした')

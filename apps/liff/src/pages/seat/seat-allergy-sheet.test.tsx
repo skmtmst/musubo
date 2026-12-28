@@ -122,9 +122,11 @@ async function toConfirm() {
   await screen.findByText('ご予約の内容');
 }
 const picker = () => screen.getByRole('button', { name: /アレルギー/ });
+/** 窓は押した後に読むので、選ぶ欄が出るまで待ってから窓を返す。 */
 async function openSheet() {
   fireEvent.click(picker());
-  return screen.findByRole('dialog', { name: 'アレルギー' });
+  await screen.findByRole('group', { name: 'アレルギー' });
+  return screen.getByRole('dialog', { name: 'アレルギー' });
 }
 function check(sheet: HTMLElement, name: string) { fireEvent.click(within(sheet).getByRole('checkbox', { name })); }
 function decide(sheet: HTMLElement) { fireEvent.click(within(sheet).getByRole('button', { name: '決定' })); }

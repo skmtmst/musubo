@@ -1,3 +1,5 @@
+import {groupStoreAt,stampCardAtStore,stampCardViewAt} from './visit-stamp-group-read.js';
+import {stampReadScope} from './visit-stamp-read-scope.js';
 import {unmanagedStampWalletSql} from './visit-stamp-members.js';
 import {redeemIssuedStampQr} from './visit-stamp-issued-qr.js';
 import {latestStampCard,rawStampCard} from './visit-stamp-definition-read.js';
@@ -37,13 +39,15 @@ async function permittedCard(db:D1Database,cardId:string,accountId:string) {
   return card;
 }
 export async function storefrontQr(db:D1Database,cardId:string,accountId:string):Promise<VisitStampQr|null> {
+  db=stampReadScope(db);
   await permittedCard(db,cardId,accountId);
   const row=await db.prepare("SELECT * FROM visit_stamp_qr_codes WHERE card_id=? AND line_account_id=? AND kind='storefront' AND status='active'").bind(cardId,accountId).first<QrRow>();
   return row?qrView(db,row):null;
 }
 /** 交換のCASと発行を一つのbatchにする。再送は同じ世代を返し、別セッションには触れない。 */
 export async function issueStampQr(db:D1Database,cardId:string,accountId:string,actorId:string,kind:'storefront'|'staff',input:VisitStampQrInput,acceptedStatements?:(qrId:string)=>D1PreparedStatement[]):Promise<VisitStampQr> {
-  const card=await permittedCard(db,cardId,accountId),settings=JSON.parse(card.settings_json) as VisitStampSettings;
+  db=stampReadScope(db);
+  const card=await permittedCard(db,cardId,accountId),storeVersion=(await groupStoreAt(db,accountId))?.version??null,settings=JSON.parse((await stampCardAtStore(db,card,accountId)).settings_json) as VisitStampSettings;
   const requestId=stampId(input.requestId),sessionId=kind==='storefront'?'storefront':stampId(input.sessionId);
   const previousId=kind==='storefront'?input.expectedQrId:input.previousQrId;
   if(previousId!=null)stampId(previousId);
@@ -76,8 +80,9 @@ export async function issueStampQr(db:D1Database,cardId:string,accountId:string,
     :`NOT EXISTS(SELECT 1 FROM visit_stamp_qr_codes WHERE card_id=? AND line_account_id=? AND kind=? AND session_id=?)`;
   const args=previous?[previous.id,op,input.continueAfterUse?1:0,cardId,accountId,kind,sessionId,previous.generation]:[cardId,accountId,kind,sessionId];
   statements.push(db.prepare(`INSERT OR IGNORE INTO visit_stamp_qr_codes(id,card_id,line_account_id,kind,token,issued_by,issued_at,expires_at,card_version,base_count,amount,request_id,session_id,generation)
-    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${guard} AND EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND active=1 AND is_current=1 AND version=?)`)
-    .bind(id,cardId,accountId,kind,secret(),actorId,at,expires,card.version,count,amount,requestId,sessionId,generation,...args,card.id,card.version));
+    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${guard} AND EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND active=1 AND is_current=1 AND version=?)
+      AND (SELECT version FROM visit_stamp_group_stores WHERE line_account_id=?) IS ?`)
+    .bind(id,cardId,accountId,kind,secret(),actorId,at,expires,card.version,count,amount,requestId,sessionId,generation,...args,card.id,card.version,accountId,storeVersion));
   if(acceptedStatements)statements.push(...acceptedStatements(id));
   await db.batch(statements);
   const saved=await db.prepare('SELECT * FROM visit_stamp_qr_codes WHERE card_id=? AND line_account_id=? AND kind=? AND issued_by=? AND request_id=?')
@@ -87,6 +92,7 @@ export async function issueStampQr(db:D1Database,cardId:string,accountId:string,
   throw new StampError('QRが更新されました。読み直してください',409);
 }
 export async function stampQrStatus(db:D1Database,id:string,accountId:string,actorId:string):Promise<VisitStampQrStatus> {
+  db=stampReadScope(db);
   const row=await qrRow(db,id,accountId);
   if(row.kind!=='staff'||row.issued_by!==actorId)throw new StampError('このQRの権限がありません',403);
   const qr=await qrView(db,row);
@@ -97,6 +103,7 @@ export async function stampQrStatus(db:D1Database,id:string,accountId:string,act
   return {qr,result:{...await successResult(db,row,row.consumed_friend_id!,entry!.delta,row.consumed_at!,row.consumed_entry_id!,true),friendName:friend?.display_name??'お客さま'}};
 }
 export async function revokeStampQr(db:D1Database,id:string,accountId:string,actorId:string,acceptedStatements?:(qrId:string)=>D1PreparedStatement[]) {
+  db=stampReadScope(db);
   const row=await qrRow(db,id,accountId);
   if(row.kind!=='staff'||row.issued_by!==actorId)throw new StampError('このQRの権限がありません',403);
   const updateStmt=db.prepare("UPDATE visit_stamp_qr_codes SET status='revoked' WHERE id=? AND status='active'").bind(id);
@@ -107,7 +114,7 @@ export async function revokeStampQr(db:D1Database,id:string,accountId:string,act
 }
 async function successResult(db:D1Database,row:QrRow,friendId:string,awarded:number,at:string,entryId:string,allowPending=false):Promise<Extract<VisitStampQrResult,{status:'success'}>> {
   const managed=await usesManagedStamp(db,row.card_id,friendId),wallet=managed?await stampWallet(db,row.card_id,friendId,row.line_account_id,undefined,allowPending):await readStampWallet(db,row.card_id,friendId);
-  const card=await readStampCard(db,await rawStampCard(db,wallet.editionId??row.card_id),managed);
+  const card=await stampCardViewAt(db,await readStampCard(db,await rawStampCard(db,wallet.editionId??row.card_id),managed),row.line_account_id);
   const nextReward=[...card.settings.rewards].sort((a,b)=>a.stamps-b.stamps).find(r=>r.stamps>wallet.balance)??null;
   return {status:'success',card,wallet,awarded,at,entryId,nextReward};
 }
@@ -123,6 +130,7 @@ async function limitedResult(db:D1Database,row:QrRow,friendId:string,at:string,s
 }
 /** INSERTの条件で競合の勝者を決め、その押印IDを条件に使用済みを確定。同じD1トランザクション。 */
 export async function redeemStampQr(db:D1Database,accountId:string,friendId:string,token:unknown,requestId:string,visitId?:string,retries=2):Promise<VisitStampQrResult> {
+  db=stampReadScope(db);
   stampId(requestId);
   const submittedFriendId=friendId;
   if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))return {status:'invalid',reason:'invalid'};

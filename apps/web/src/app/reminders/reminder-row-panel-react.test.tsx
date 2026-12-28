@@ -28,6 +28,11 @@ vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({
   selectedAccountId: 'account-a', selectedAccount: null, loading: false,
 }) }))
 
+const toast = vi.hoisted(() => vi.fn())
+vi.mock('@/components/shared/toast', async (original) => ({
+  ...await original<typeof import('@/components/shared/toast')>(), notifyToast: toast,
+}))
+
 let root: Root
 let host: HTMLDivElement
 const response = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
@@ -76,6 +81,7 @@ async function eventually(check: () => void, timeout = 3000) {
 }
 beforeEach(() => {
   role = 'admin'
+  toast.mockClear()
   pushes.length = 0
   document.documentElement.dataset.theme = 'v8'
   host = document.createElement('div')
@@ -151,4 +157,21 @@ test('管理者は主・副とメニューから編集・複製・削除を使�
   const panel = await screen.findByRole('dialog')
   expect(within(panel).getByRole('button', { name: '編集する' })).toBeTruthy()
   for (const label of ['複製する', '削除する']) expect((await findDetailMenuItem(label, panel)).getAttribute('aria-disabled')).not.toBe('true')
+})
+
+test('複製は元のリマインダと名前だけを送り、断られた理由をそのまま知らせる', async () => {
+  const error = '条件に含まれる対応マークが見つかりません（削除された可能性があります）。'
+  const created: unknown[] = []
+  vi.stubGlobal('fetch', vi.fn((input: URL | RequestInfo, init?: RequestInit) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/api/reminders/r1/duplicate') {
+      created.push([init?.method, JSON.parse(String(init?.body)), new Headers(init?.headers).get('Idempotency-Key')])
+      return Promise.resolve(response({ success: false, error }, 422))
+    }
+    return Promise.resolve(handler(url))
+  }))
+  await openFirstRow()
+  fireEvent.click(await findDetailMenuItem('複製する', await screen.findByRole('dialog')))
+  await eventually(() => expect(toast).toHaveBeenCalledWith(error, { tone: 'error' }))
+  expect(created).toEqual([['POST', { name: '一つ目 のコピー' }, expect.stringMatching(/^[0-9a-f-]{36}$/)]])
 })

@@ -148,6 +148,20 @@ export const scenariosMethods = {
         method: 'PUT',
         body: JSON.stringify(data),
       }),
+    /** 中身を全部写した、停止中の別のシナリオを作る。同じ鍵なら2つ目を作らず、前に作った物を返す。 */
+    duplicate: (id: string, name: string, idempotencyKey: string) =>
+      fetchApi<ApiResponse<Scenario & { folderCleared: boolean }>>(`/api/scenarios/${id}/duplicate`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify({ name }),
+      }),
+    /** この通をすぐ下へ写す。後ろの番号もサーバーが同時にずらす。読んだ版と違えば 409。 */
+    duplicateStep: (id: string, stepId: string, expectedContentRevision: number | undefined, idempotencyKey: string) =>
+      fetchApi<ApiResponse<ScenarioStep>>(`/api/scenarios/${id}/steps/${stepId}/duplicate`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify({ expectedContentRevision }),
+      }),
     /** 配信を一時停止する。理由を省略しても止められる。 */
     stop: (id: string, data: ScenarioStopInput = {}) =>
       fetchApi<ApiResponse<Scenario>>(`/api/scenarios/${id}`, {

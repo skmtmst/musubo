@@ -381,7 +381,9 @@ const OPS: Record<string, () => Promise<Started>> = {
   'アレルギー候補の再読込（確認）': async () => {
     await toConfirm();
     fireEvent.click(screen.getByRole('button', { name: /アレルギー/ }));
-    const sheet = await screen.findByRole('dialog', { name: 'アレルギー' });
+    // 窓は開いた時に読むので、中身（候補）が出るまで待つ。
+    await screen.findByRole('checkbox', { name: '卵' });
+    const sheet = screen.getByRole('dialog', { name: 'アレルギー' });
     fireEvent.click(within(sheet).getByRole('checkbox', { name: '卵' }));
     fireEvent.click(within(sheet).getByRole('button', { name: '決定' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

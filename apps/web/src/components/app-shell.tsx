@@ -17,9 +17,11 @@ import { StoreDeviceChromeProvider } from './shell/store-device-chrome'
 import { useIsStoreDevice } from '@/lib/store-device-identity'
 import styles from './app-shell.module.css'
 import { isPublicAuthPath } from '@/lib/auth-email'
+import { AgencyShell } from '@/v8/agency/public/shell/index'
 import OpsShell from './ops/ops-shell'
 import MobileShell from './mobile/mobile-shell'
 import { isMobileShellPath } from '@/lib/mobile-shell'
+import { isAiEntryPath } from '@/lib/login-return'
 import ImpersonationNotice from './ops/impersonation-notice'
 import UnfamiliarLoginNotice from './unfamiliar-login-notice'
 import SuspendedSidebar from './layout/suspended-sidebar'
@@ -62,9 +64,19 @@ function AppShellContent({ children, pathname }: { children: React.ReactNode; pa
     return <>{children}</>
   }
 
+  // AI のアプリから開く画面。つなぐ前の確認と、入力を開く途中だけなので、メニューは出さない。
+  if (isAiEntryPath(pathname)) {
+    return <AuthGuard><AccountProvider><main id="main-content">{children}</main></AccountProvider></AuthGuard>
+  }
+
   // 運営コンソール（★管理画面 37）。統括・店舗の共通メニューとは別の外枠を使う。
   if (pathname === '/ops' || pathname.startsWith('/ops/')) {
     return <OpsShell>{children}</OpsShell>
+  }
+
+  // 代理店の画面。運営・店のデータとは別の口だけを読む。
+  if (pathname === '/agency' || pathname.startsWith('/agency/')) {
+    return <AgencyShell pathname={pathname}>{children}</AgencyShell>
   }
 
   // 電話の専用の画面（/m）。管理画面を縮めず、下のタブの別の外枠で開く。`/mileage` などは入れない。

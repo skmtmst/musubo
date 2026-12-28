@@ -114,6 +114,15 @@ describe('processStepDeliveries の版固定（実D1）', () => {
     expect(testDb.raw.prepare('SELECT status FROM friend_scenarios WHERE id=?').get(enrollment.id)).toEqual({status:'paused'});
   });
 
+  it.each([[1, 1, 'active'], [0, 0, 'completed']])('フォローの状態が %s の人へは %s 通送り、購読は %s になる', async (following, count, status) => {
+    const { enrollment } = await seedPublished();
+    testDb.raw.prepare("UPDATE friends SET is_following=? WHERE id='friend-1'").run(following);
+    const { sent, client } = pushHarness();
+    await processStepDeliveries(testDb.db, client as never);
+    expect(sent).toHaveLength(count);
+    expect(testDb.raw.prepare('SELECT status FROM friend_scenarios WHERE id=?').get(enrollment.id)).toEqual({ status });
+  });
+
   it('下書き編集のあとも固定版の文面を送る', async () => {
     const { scenario, step1 } = await seedPublished();
     await updateScenarioStep(testDb.db, step1.id, { message_content: '書き換えた1通目' }, step1.scenario_id);

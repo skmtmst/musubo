@@ -827,8 +827,8 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
   let row:CustomerReservationRow|null;
   try{
    row=await db.prepare('SELECT *,NULL seat_type FROM rt_reservations WHERE store_id=? AND line_uid=? AND customer_request_id=?').bind(picked!.storeId,lineUid,requestId).first<CustomerReservationRow>();
-  }catch(cause){
-   console.error('form booking conflict reload failed',cause);
+  }catch{
+   logger.error('restaurant_form_booking.conflict_reload_failed');
    return liffBookingJson(c,{...body,bookingCheck:'unavailable'},409);
   }
   if(row?.status==='confirmed')return liffBookingJson(c,{...body,bookingCheck:'confirmed',booking:customerBooking(row)},409);
