@@ -8,8 +8,10 @@ import {
   storeEmailFilter,
   emailStatuses,
 } from '../services/account-email-filter.js';
-import { DAILY_LIMIT_TEXT, REPLY_COLUMNS, replyState, sendStoreReply, visibleMessage, type ReplyRow } from '../features/store-mail/index.js';
+import { DAILY_LIMIT_TEXT, fetchStoreFile, type FileFailure, REPLY_COLUMNS, replyState, sendStoreReply, visibleMessage, type ReplyRow } from '../features/store-mail/index.js';
 import { denyReadOnly } from '../middleware/role-guard.js';
+import { bumpAuthThrottle } from '@line-crm/db';
+import type { AccountEmailAttachment } from '@line-crm/shared';
 import type { Context, MiddlewareHandler } from 'hono';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
@@ -18,6 +20,8 @@ import { inputJsonBoundary, validatedInputBody } from '../lib/input-errors.js';
 import { parseOffsetPaging, buildCursorListResponse, buildOffsetListResponse } from '../lib/list-paging.js';
 
 export const accountEmailInbox = new Hono<Env>();
+/** その場で見られる物。ほかは保存だけにする。 */
+const VIEWABLE = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf']);
 /** 運営の代理ログインでは、お店のメールのつながりと返信に触らせない。 */
 export const denyImpersonation: MiddlewareHandler<Env> = async (c, next) =>
   c.get('impersonation') ? c.json({ success: false, error: '代理ログイン中は、お店のメールの設定と返信はできません' }, 403) : next();
@@ -106,8 +110,9 @@ accountEmailInbox.get('/threads/:id', async (c) => {
       .bind(...binds, limit + 1),
     db
       .prepare(
-        `SELECT message_id,id,filename,content_type AS contentType,size FROM account_email_attachments
-      WHERE message_id IN (${slice})`,
+        `SELECT message_id,id,filename,content_type AS contentType,size,
+        EXISTS(SELECT 1 FROM account_email_attachment_parts p WHERE p.attachment_id=account_email_attachments.id) AS kept FROM account_email_attachments
+      WHERE message_id IN (${slice}) ORDER BY rowid`,
       )
       .bind(...binds, limit),
     db
@@ -124,7 +129,11 @@ accountEmailInbox.get('/threads/:id', async (c) => {
   if (!q.after) page.reverse();
   const messages = page.map((m) => ({
     ...m,
-    attachments: files.results.filter((f) => f.message_id === m.id),
+    attachments: files.results.filter((f) => f.message_id === m.id).map((f): AccountEmailAttachment => ({
+      id: String(f.id), filename: String(f.filename), contentType: String(f.contentType), size: Number(f.size), kept: !!f.kept,
+      // 転送の店は、取り寄せる先が無い。
+      access: !f.kept && !login ? 'shop_mail' : VIEWABLE.has(String(f.contentType)) ? 'view' : 'save',
+    })),
   }));
   const position = (m: (typeof page)[number] | undefined) => (m ? m.created_at + '~' + m.id : null);
   return c.json({
@@ -143,34 +152,69 @@ accountEmailInbox.get('/threads/:id', async (c) => {
     }),
   });
 });
-accountEmailInbox.get('/attachments/:id', denyReadOnly(), async (c) => {
+function runLater(c: Context<Env>, work: Promise<unknown>): void { try { c.executionCtx.waitUntil(work); } catch { void work; } }
+const FILE_FAILURES: Record<FileFailure, readonly [404 | 409 | 422 | 503, string, string]> = {
+  not_found: [404, 'FILE_NOT_FOUND', '添付が見つかりません'],
+  gone: [404, 'FILE_GONE', 'お店のメールに、このメールが見つかりません'],
+  login_failed: [409, 'LOGIN_FAILED', 'お店のメールに入れませんでした。設定の「連携」でつなぎ直してください'],
+  unsafe: [422, 'FILE_UNSAFE', '安全を確かめられないファイルのため、開けません'],
+  unavailable: [503, 'NOT_FETCHED', 'お店のメールから取り寄せられませんでした。時間をおいて、もう一度お試しください'],
+};
+
+/** musubo に中身が残っている添付。無い時は null。 */
+async function keptFile(c: Context<Env>): Promise<{ filename: string; contentType: string; content: Blob } | null> {
   const rows = await c.env.DB.prepare(
-    `SELECT a.filename,p.content FROM account_email_attachments a
+    `SELECT a.filename,a.content_type,p.content FROM account_email_attachments a
       JOIN account_email_messages m ON m.id=a.message_id JOIN account_email_threads t ON t.id=m.thread_id
       JOIN account_email_connections c ON c.id=t.connection_id
-      LEFT JOIN account_email_attachment_parts p ON p.attachment_id=a.id
+      JOIN account_email_attachment_parts p ON p.attachment_id=a.id
       WHERE ${visible} AND a.id=? ORDER BY p.part`,
-  )
-    .bind(c.req.param('accountId'), c.req.param('id'))
-    .all<{ filename: string; content: ArrayBuffer | number[] | null }>();
+  ).bind(c.req.param('accountId'), c.req.param('id')).all<{ filename: string; content_type: string; content: ArrayBuffer | number[] }>();
   const file = rows.results[0];
-  c.set('outputAudit', { count: file ? 1 : 0, accountId: c.req.param('accountId'), targetId: c.req.param('id') });
-  if (!file) return fail(c, 404, '添付が見つかりません');
-  const content = new Blob(
-    rows.results.map((row) =>
-      row.content instanceof ArrayBuffer ? row.content : new Uint8Array(row.content ?? []),
-    ),
-  );
-  return new Response(content, {
+  return file ? { filename: file.filename, contentType: file.content_type,
+    content: new Blob(rows.results.map((row) => row.content instanceof ArrayBuffer ? row.content : new Uint8Array(row.content))) } : null;
+}
+
+const sendFile = (view: boolean) => async (c: Context<Env>) => {
+  const accountId = c.req.param('accountId')!;
+  const id = c.req.param('id')!;
+  const audit = (count: number) => c.set('outputAudit', { count, accountId, targetId: id });
+  audit(0);
+  if (view) {
+    const type = await c.env.DB.prepare(`SELECT a.content_type FROM account_email_attachments a JOIN account_email_messages m ON m.id=a.message_id
+      JOIN account_email_threads t ON t.id=m.thread_id JOIN account_email_connections c ON c.id=t.connection_id WHERE ${visible} AND a.id=?`).bind(accountId, id).first<{ content_type: string }>();
+    if (!type) return fail(c, 404, '添付が見つかりません');
+    if (!VIEWABLE.has(type.content_type)) return fail(c, 400, 'この添付は、保存してから開いてください');
+    if (await bumpAuthThrottle(c.env.DB, `sensitive:store-mail-view:${c.get('staff').id}`, 60_000) > 30) {
+      return c.json({ success: false, code: 'rate_limited', error: 'しばらく待ってからもう一度お試しください' }, 429);
+    }
+  }
+  const work = (async () => await keptFile(c) ?? await fetchStoreFile(c.env, accountId, id, c.req.raw.signal))();
+  // 画面を閉じても片付けまで終え、次に取り寄せる人を待たせない。
+  runLater(c, work.catch(() => undefined));
+  const file = await work;
+  if (typeof file === 'string') {
+    const [status, code, error] = FILE_FAILURES[file];
+    return c.json({ success: false, code, error }, status);
+  }
+  audit(1);
+  return new Response(file.content, {
     headers: {
-      'Content-Type': 'application/octet-stream',
-      'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(file.filename),
+      'Content-Type': view ? file.contentType : 'application/octet-stream',
+      'Content-Disposition': `${view ? 'inline' : 'attachment'}; filename*=UTF-8''` + encodeURIComponent(file.filename),
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'; sandbox",
     },
   });
-});
+};
+/** 受信箱を見るだけの鍵の人には、添付の中身を渡さない。 */
+const canHandleInbox: MiddlewareHandler<Env> = async (c, next) => {
+  const staff = c.get('staff');
+  return ['owner', 'admin'].includes(staff.role) || staff.hqRole === 'operator' || staff.permissionKeys?.includes('/chats') ? next() : c.json({ success: false, error: 'この操作を実行する権限がありません' }, 403);
+};
+accountEmailInbox.get('/attachments/:id', denyReadOnly(), canHandleInbox, denyImpersonation, sendFile(false));
+accountEmailInbox.get('/attachments/:id/view', denyReadOnly(), canHandleInbox, denyImpersonation, sendFile(true));
 accountEmailInbox.patch(
   '/threads/:id/status',
   denyReadOnly(),
@@ -213,7 +257,7 @@ accountEmailInbox.post('/threads/:id/replies', denyReadOnly(), denyImpersonation
   const body = text?.trim() ?? '';
   if (!body || body.length > 10_000 || !/^[0-9a-f-]{36}$/.test(requestId ?? '')) return fail(c, 400, '返信の文を確認してください');
   const staff = c.get('staff');
-  const later = (work: Promise<unknown>) => { try { c.executionCtx.waitUntil(work); } catch { void work; } };
+  const later = (work: Promise<unknown>) => runLater(c, work);
   const work = sendStoreReply(c.env, { accountId: c.req.param('accountId')!, threadId: c.req.param('id'), requestId: requestId!, text: body, staff: { id: staff.id, name: staff.name } }, later);
   // 画面を閉じても、送り終わって結果を残すまで続ける。
   later(work.catch(() => undefined));

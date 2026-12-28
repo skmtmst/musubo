@@ -2,12 +2,13 @@
 
 import { Mail } from 'lucide-react'
 import TextLink from '@/components/shared/text-link'
-import { useCallback, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useRef, useState, type FormEvent, useEffect } from 'react'
 import AuthCard, { AuthField } from '@/components/auth/auth-card'
 import Turnstile, { type TurnstileHandle } from '@/components/auth/turnstile'
 import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
 import { TextField } from '@/components/shared/text-field'
+import { AGENCY_LOGIN_NEXT, isAgencyLoginReturn } from '@/lib/admin-session'
 import { authRequest, emailError, TURNSTILE_SITE_KEY } from '@/lib/auth-email'
 import styles from './forgot.module.css'
 
@@ -18,6 +19,9 @@ import styles from './forgot.module.css'
  * LINE だけの権限者もここからパスワードを持てる。
  */
 export default function PasswordForgotPage() {
+  const [agency, setAgency] = useState(false)
+  useEffect(() => { setAgency(isAgencyLoginReturn(window.location.search)) }, [])
+  const loginPath = agency ? '/agency/login' : '/login'
   const [email, setEmail] = useState('')
   const [emailMessage, setEmailMessage] = useState<string | null>(null)
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
@@ -40,7 +44,7 @@ export default function PasswordForgotPage() {
     }
     setBusy(true)
     setError('')
-    const res = await authRequest<{ sent: boolean }>('/api/auth/password/forgot', { email: email.trim(), turnstileToken })
+    const res = await authRequest<{ sent: boolean }>('/api/auth/password/forgot', { email: email.trim(), turnstileToken, ...(agency ? { next: AGENCY_LOGIN_NEXT } : {}) })
     if (!res.ok) {
       setError(res.error || '送信できませんでした。時間をおいて、もう一度お試しください。')
       turnstileRef.current?.reset()
@@ -67,7 +71,7 @@ export default function PasswordForgotPage() {
           <Mail className="h-7 w-7 text-accent-deep" />
         </span>
         <p className="text-caption text-ink-secondary">届かないときは、迷惑メールフォルダと、入れたメールアドレスを確かめてください。</p>
-        <Button fullWidth href="/login" className="w-full">
+        <Button fullWidth href={loginPath} className="w-full">
           ログインへ戻る
         </Button>
       </AuthCard>
@@ -104,7 +108,7 @@ export default function PasswordForgotPage() {
       </form>
       <p className="text-caption text-ink-faint">
         思い出した方は{' '}
-        <TextLink inline href="/login">
+        <TextLink inline href={loginPath}>
           ログイン
         </TextLink>
       </p>

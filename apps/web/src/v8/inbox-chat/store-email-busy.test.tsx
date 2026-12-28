@@ -32,8 +32,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it('店舗メールの添付保存ボタンは処理中にスピナー（aria-busy）を出し、連打を防ぎ、失敗時に元の表示へ戻る', async () => {
-  vi.spyOn(api.accountEmail, 'thread').mockResolvedValue({ success: true, data: fixture.thread })
+it('店舗メールの添付は、保存している間は「取り寄せています…」を出し、連打を防ぎ、失敗したら理由を出して元の表示へ戻る', async () => {
+  const [message] = fixture.thread.messages
+  const file = { ...message!.attachments![0]!, access: 'save' as const }
+  vi.spyOn(api.accountEmail, 'thread').mockResolvedValue({ success: true, data: { ...fixture.thread, messages: [{ ...message!, attachments: [file] }] } })
   vi.spyOn(api.accountEmail, 'markRead').mockResolvedValue({ success: true, data: null })
   const pending = deferred<void>()
   const download = vi.spyOn(api.accountEmail, 'downloadAttachment').mockReturnValueOnce(pending.promise)
@@ -45,16 +47,15 @@ it('店舗メールの添付保存ボタンは処理中にスピナー（aria-bu
   fireEvent.click(saveBtn)
 
   expect(download).toHaveBeenCalledTimes(1)
-  expect(saveBtn.getAttribute('aria-busy')).toBe('true')
-  expect(saveBtn.textContent).toContain('保存しています…')
-  expect(saveBtn.querySelector('svg')).toBeTruthy()
+  expect(saveBtn.disabled).toBe(true)
+  expect(saveBtn.textContent).toContain('取り寄せています…')
 
   await act(async () => {
     pending.reject(new Error('network'))
   })
 
-  await waitFor(() => expect(saveBtn.getAttribute('aria-busy')).toBeNull())
-  expect(saveBtn.textContent).toContain('お問い合わせ.pdf を保存する')
+  expect(await screen.findByText(/取り寄せられませんでした/)).toBeTruthy()
+  expect(saveBtn.textContent).not.toContain('取り寄せています…')
   expect(saveBtn.disabled).toBe(false)
 })
 

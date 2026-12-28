@@ -29,6 +29,7 @@ import { acceptMusuboLineResumption, getMusuboLineResumptionOffer } from
   './musubo-line-resumption-review.js';
 import { reconcileMusuboLineResumption, requestMusuboLineResumption,
   sweepMusuboLineResumptions } from './musubo-line-resumption.js';
+import { sweepMusuboFinalLineEnds } from './musubo-final-line-end.js';
 
 function setup() {
   follower.friends = 2800; follower.measuredOn = '2027-01-24';
@@ -140,4 +141,27 @@ it('rejects a saved offer whose immediate charge no longer matches its itemized 
   expect(ensure).not.toHaveBeenCalled();
   expect(fixture.raw.prepare('SELECT status FROM musubo_tenant_billing WHERE tenant_id=?')
     .get(tenantId)).toMatchObject({ status: 'ended' });
+});
+
+it('再開した後の定期処理で、前の終了の申込みをもう一度実行しない', async () => {
+  const { fixture, env, tenantId } = setup();
+  fixture.raw.prepare(`UPDATE musubo_tenant_billing SET termination_requested_at=?,
+    termination_effective_at=?,termination_synced_at=? WHERE tenant_id=?`)
+    .run('2027-01-10T00:00:00.000Z', '2027-01-19T15:00:00.000Z', '2027-01-10T00:00:00.000Z', tenantId);
+  const now = new Date('2027-01-25T00:00:00+09:00');
+  await acceptMusuboLineResumption(env, tenantId, now);
+  await requestMusuboLineResumption(env, tenantId, now);
+  await reconcileMusuboLineResumption(env, tenantId, now);
+  // 終了の処理が動いてしまった時に、契約を止めるところまで進む形にしておく。
+  const subscription = (id: string) => ({ id, customer: 'cus_resumption', status: 'active',
+    metadata: { tenant_id: tenantId, purpose: id.endsWith('core') ? 'musubo_core' : 'musubo_options' } });
+  const cancel = vi.fn(async (_env: unknown, id: string) => ({ ...subscription(id), status: 'canceled' }));
+  Object.assign(stripe, { retrieveSubscription: vi.fn(async (_env: unknown, id: string) => subscription(id)),
+    cancelMusuboSubscription: cancel });
+  expect(await sweepMusuboFinalLineEnds(env, '2027-01-25T01:00:00.000Z')).toEqual({ processed: 0, failed: 0 });
+  expect(cancel).not.toHaveBeenCalled();
+  expect(fixture.raw.prepare('SELECT status,termination_requested_at FROM musubo_tenant_billing WHERE tenant_id=?')
+    .get(tenantId)).toMatchObject({ status: 'active', termination_requested_at: null });
+  expect(fixture.raw.prepare(`SELECT is_active FROM line_accounts WHERE id='line-old'`).get())
+    .toMatchObject({ is_active: 1 });
 });
