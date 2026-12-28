@@ -578,6 +578,7 @@
 ## 運用と配備
 
 - [musubo 新リポジトリへの共有検証配備の切り替え準備](deploy/musubo-staging-cutover.md) — 旧経路の停止措置と残る切り替え手順、確認 2026-11-07。
+- [本番で問題が出たときに前の版へ戻す手順書](deploy/rollback-production.md) — 戻す目安・最初の5分・コードとDBの切り戻し・二重防止と確認表、確認 2026-12-28。
 
 - [開発ガイド](development.md)
 - [PULL_REQUEST_TEMPLATE.md](../.github/PULL_REQUEST_TEMPLATE.md)
