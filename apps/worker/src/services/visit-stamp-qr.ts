@@ -1,4 +1,5 @@
 import {groupStoreAt,stampCardAtStore,stampCardViewAt} from './visit-stamp-group-read.js';
+import {stampReadScope} from './visit-stamp-read-scope.js';
 import {unmanagedStampWalletSql} from './visit-stamp-members.js';
 import {redeemIssuedStampQr} from './visit-stamp-issued-qr.js';
 import {latestStampCard,rawStampCard} from './visit-stamp-definition-read.js';
@@ -38,12 +39,14 @@ async function permittedCard(db:D1Database,cardId:string,accountId:string) {
   return card;
 }
 export async function storefrontQr(db:D1Database,cardId:string,accountId:string):Promise<VisitStampQr|null> {
+  db=stampReadScope(db);
   await permittedCard(db,cardId,accountId);
   const row=await db.prepare("SELECT * FROM visit_stamp_qr_codes WHERE card_id=? AND line_account_id=? AND kind='storefront' AND status='active'").bind(cardId,accountId).first<QrRow>();
   return row?qrView(db,row):null;
 }
 /** 交換のCASと発行を一つのbatchにする。再送は同じ世代を返し、別セッションには触れない。 */
 export async function issueStampQr(db:D1Database,cardId:string,accountId:string,actorId:string,kind:'storefront'|'staff',input:VisitStampQrInput):Promise<VisitStampQr> {
+  db=stampReadScope(db);
   const card=await permittedCard(db,cardId,accountId),storeVersion=(await groupStoreAt(db,accountId))?.version??null,settings=JSON.parse((await stampCardAtStore(db,card,accountId)).settings_json) as VisitStampSettings;
   const requestId=stampId(input.requestId),sessionId=kind==='storefront'?'storefront':stampId(input.sessionId);
   const previousId=kind==='storefront'?input.expectedQrId:input.previousQrId;
@@ -88,6 +91,7 @@ export async function issueStampQr(db:D1Database,cardId:string,accountId:string,
   throw new StampError('QRが更新されました。読み直してください',409);
 }
 export async function stampQrStatus(db:D1Database,id:string,accountId:string,actorId:string):Promise<VisitStampQrStatus> {
+  db=stampReadScope(db);
   const row=await qrRow(db,id,accountId);
   if(row.kind!=='staff'||row.issued_by!==actorId)throw new StampError('このQRの権限がありません',403);
   const qr=await qrView(db,row);
@@ -98,6 +102,7 @@ export async function stampQrStatus(db:D1Database,id:string,accountId:string,act
   return {qr,result:{...await successResult(db,row,row.consumed_friend_id!,entry!.delta,row.consumed_at!,row.consumed_entry_id!,true),friendName:friend?.display_name??'お客さま'}};
 }
 export async function revokeStampQr(db:D1Database,id:string,accountId:string,actorId:string) {
+  db=stampReadScope(db);
   const row=await qrRow(db,id,accountId);
   if(row.kind!=='staff'||row.issued_by!==actorId)throw new StampError('このQRの権限がありません',403);
   await db.prepare("UPDATE visit_stamp_qr_codes SET status='revoked' WHERE id=? AND status='active'").bind(id).run();
@@ -121,6 +126,7 @@ async function limitedResult(db:D1Database,row:QrRow,friendId:string,at:string,s
 }
 /** INSERTの条件で競合の勝者を決め、その押印IDを条件に使用済みを確定。同じD1トランザクション。 */
 export async function redeemStampQr(db:D1Database,accountId:string,friendId:string,token:unknown,requestId:string,visitId?:string,retries=2):Promise<VisitStampQrResult> {
+  db=stampReadScope(db);
   stampId(requestId);
   const submittedFriendId=friendId;
   if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))return {status:'invalid',reason:'invalid'};

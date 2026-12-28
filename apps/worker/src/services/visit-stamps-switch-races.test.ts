@@ -1,6 +1,9 @@
+import {stampReadScope} from './visit-stamp-read-scope.js';
+import {currentStampIssueContext} from './visit-stamp-issues.js';
+import {acceptStampAward} from './visit-stamp-awards.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createSwitchFixture, switchSettings, switchTenant, type SwitchFixture } from '../test-utils/visit-stamp-switch-fixture.js';
-import { offerStampReward, saveStampCard, stampWallet, switchStampProgramToMilestone, useStampReward } from './visit-stamps.js';
+import { grantStamps, offerStampReward, saveStampCard, stampWallet, switchStampProgramToMilestone, useStampReward } from './visit-stamps.js';
 
 let fx: SwitchFixture;
 beforeEach(async () => { fx = await createSwitchFixture(); });
@@ -121,4 +124,33 @@ describe('定期の切り替え', () => {
     for (let run = 0; run < 3; run++) await fx.upgrade();
     expect(fx.currentRules().find(c => c.name === '後ろの組')).toEqual({ name: '後ろの組', reward_rule: 'milestone' });
   });
+});
+
+for(const change of ['stop','version'] as const)it(`新ルールの押印中の${change}は409で止め、押印しない`,async()=>{
+ fx.friend('visitor');const card=await fx.legacyCard('card',switchSettings);await fx.upgrade();
+ await fx.grant(card,'visitor',1,'seed');
+ const db=stampReadScope(fx.f.db),ctx=await currentStampIssueContext(db,card,'visitor','shop');
+ const fired=beforeBatchWith('INSERT INTO visit_stamp_entries',async()=>{
+  fx.f.raw.prepare(change==='stop'?'UPDATE visit_stamp_cards SET active=0 WHERE is_current=1':'UPDATE visit_stamp_cards SET version=version+1 WHERE is_current=1').run();
+ });
+ await expect(acceptStampAward(db,ctx,{cardId:card,friendId:'visitor',accountId:'shop',count:1,kind:'manual',reason:'test',actorId:'staff',requestId:'interrupted'})).rejects.toMatchObject({status:409});
+ expect(fired()).toBe(true);expect(entryCount('interrupted')).toBe(0);
+});
+it('保持後の別接続の版更新は409から読み直して1回だけ押す',async()=>{
+ fx.friend('visitor');const card=await fx.legacyCard('card',switchSettings);await fx.upgrade();await fx.grant(card,'visitor',1,'seed');
+ let reads=0;const prepare=fx.f.db.prepare.bind(fx.f.db);
+ fx.f.db.prepare=((sql:string)=>{if(sql.includes('SELECT latest.* FROM'))reads++;return prepare(sql);}) as D1Database['prepare'];
+ const db=stampReadScope(fx.f.db);await currentStampIssueContext(db,card,'visitor','shop');const before=reads;
+ const fired=beforeBatchWith('INSERT INTO visit_stamp_entries',async()=>{fx.f.raw.prepare('UPDATE visit_stamp_cards SET version=version+1 WHERE is_current=1').run();});
+ const wallet=await grantStamps(db,{cardId:card,friendId:'visitor',accountId:'shop',count:1,kind:'manual',reason:'retry',actorId:'staff',requestId:'retry-version'});
+ expect(fired()).toBe(true);expect(reads).toBeGreaterThan(before);expect(wallet.progress).toBe(2);expect(entryCount('retry-version')).toBe(1);
+});
+it('保持後に別接続で停止された特典は使用済みにならない',async()=>{
+ fx.friend('visitor');const card=await fx.legacyCard('card',switchSettings);await fx.upgrade();
+ const wallet=await fx.grant(card,'visitor',8,'seed');
+ const offer=await offerStampReward(fx.f.db,card,'visitor','shop','five','offer',wallet.issuedCardId);
+ const db=stampReadScope(fx.f.db);await currentStampIssueContext(db,card,'visitor','shop');
+ const fired=beforeBatchWith("UPDATE visit_stamp_redemptions SET status='used'",async()=>{fx.f.raw.prepare('UPDATE visit_stamp_cards SET active=0 WHERE is_current=1').run();});
+ await expect(useStampReward(db,offer.id,'visitor','shop','staff','1234')).rejects.toMatchObject({status:409});
+ expect(fired()).toBe(true);expect(fx.f.raw.prepare('SELECT status FROM visit_stamp_redemptions WHERE id=?').get(offer.id)).toEqual({status:'offered'});
 });
