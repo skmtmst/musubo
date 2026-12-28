@@ -123,7 +123,7 @@ describe('来店スタンプの設定（種類・暗証番号）', () => {
     expect(screen.queryByRole('button', { name: 'カードの設定の操作' })).toBeNull()
     await waitFor(() => expect(within(pins).getByText('設定済み')).toBeTruthy())
     expect(within(pins).getByText('未設定')).toBeTruthy()
-    expect(within(pins).getByRole('button', { name: '変える' })).toBeTruthy()
+    expect(within(pins).getByRole('button', { name: '変更する' })).toBeTruthy()
   })
 
   it('店の設定に押せる店のチェックは出さず、ほかの店でも使うカードは保存しても店の範囲を変えない', async () => {

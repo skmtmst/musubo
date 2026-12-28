@@ -14,3 +14,7 @@
 @container (max-width: 280px) {
   .equalWidth > :is(button, a) { padding-inline: var(--liff-space-1, 4px); }
 }
+/* 320幅の端末では、長い操作名がはみ出さないよう文字の幅を先に取る。 */
+@media (max-width: 339px) {
+  .equalWidth { grid-auto-columns: minmax(max-content, 1fr); }
+}

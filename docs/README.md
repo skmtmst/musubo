@@ -2414,3 +2414,4 @@
 - [予約盤の印刷の片づけ・統括再送の人数不明文言・配信詳細の承認処理中表示を直した反映履歴](release-log/unreleased/0000-kenta-small-fixes2-1226.md) — 反映履歴、確認 2026-12-26。
 - [読み込み失敗画面の余白・配信詳細の承認読み直し失敗案内・運営売上カード見出し・統括再送窓の印を直した反映履歴](release-log/unreleased/0000-kenta-fix-plan-f-1226.md) — 反映履歴、確認 2026-12-26。
 - [店舗用タブレットの予約受付で受付方法切り替え時の入力案内表示を整理した反映履歴](release-log/unreleased/701-kenta-ipad-shop-followup-1226.md) — 反映履歴、確認 2026-12-26。
+- [「変える」が残っていた4つのボタンを「変更する」にそろえた反映履歴](release-log/unreleased/0000-kenta-word-change-1227.md) — 反映履歴、確認 2026-12-27。
