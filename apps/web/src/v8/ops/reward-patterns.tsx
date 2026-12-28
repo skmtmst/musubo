@@ -41,14 +41,14 @@ export default function RewardPatterns() {
     setBusy(false)
   }
   const target = opened?.pattern
-  const create = <Button variant="primary" lockedReason={lock} disabled={access === 'unknown'} onClick={() => setOpened({ kind: 'new' })}><Plus aria-hidden="true" />パターンを作る</Button>
+  const create = <Button variant="primary" lockedReason={lock} disabled={access === 'unknown'} onClick={() => setOpened({ kind: 'new' })}><Plus aria-hidden="true" />代理店報酬を作る</Button>
 
   return <OpsListPage title="代理店" help="代理店ごとに登録リンクを渡し、紹介で始まった契約の報酬を計算します。" tabs={<AgencyTabs current="patterns" />} tableInset
     actions={rows?.length ? create : undefined} notice={notice ? <Notice tone={notice.tone} message={notice.text} /> : undefined}>
-    {failed ? <ListState kind="error" title="報酬パターンを表示できませんでした" onRetry={() => load()} />
-      : !rows ? <ListState kind="loading" title="報酬パターンを読み込んでいます" />
-      : rows.length === 0 ? <ListState kind="empty" title="報酬パターンはまだありません" description="作ると、代理店を追加する時に選べます。決めるまで、報酬は計算しません。" action={create} />
-      : <ul className={styles.lines} aria-label="報酬パターン">
+    {failed ? <ListState kind="error" title="代理店報酬を表示できませんでした" onRetry={() => load()} />
+      : !rows ? <ListState kind="loading" title="代理店報酬を読み込んでいます" />
+      : rows.length === 0 ? <ListState kind="empty" title="代理店報酬はまだありません" description="作ると、代理店を追加する時に選べます。決めるまで、報酬は計算しません。" action={create} />
+      : <ul className={styles.lines} aria-label="代理店報酬">
         {rows.map((row) => <li key={row.id} className={styles.line}>
           <span className={styles.pattern}>
             <span className={styles.patternName}><strong>{row.name}</strong>{row.standard ? <StatusBadge size="compact" tone="success">標準</StatusBadge> : null}</span>
@@ -60,13 +60,13 @@ export default function RewardPatterns() {
             { id: 'edit', label: '変更する', onSelect: () => setOpened({ kind: 'edit', pattern: row }) },
             { id: 'copy', label: '写して作る', onSelect: () => setOpened({ kind: 'copy', pattern: row }) },
             ...(row.standard ? [] : [{ id: 'standard', label: '標準にする', onSelect: () => setOpened({ kind: 'standard', pattern: row }) }]),
-            { id: 'delete', label: '削除する', tone: 'danger' as const, disabled: row.agencies > 0 || row.standard, disabledReason: row.agencies > 0 ? '使っている代理店があります' : '標準のパターンは消せません', onSelect: () => setOpened({ kind: 'delete', pattern: row }) },
+            { id: 'delete', label: '削除する', tone: 'danger' as const, disabled: row.agencies > 0 || row.standard, disabledReason: row.agencies > 0 ? '使っている代理店があります' : '標準の代理店報酬は消せません', onSelect: () => setOpened({ kind: 'delete', pattern: row }) },
           ]} />
         </li>)}
       </ul>}
-    {opened?.kind === 'new' || opened?.kind === 'copy' ? <PatternDialog from={target} first={rows?.length === 0} onSave={(input) => saved(addPattern(input), 'パターンを作りました')} onClose={() => setOpened(null)} /> : null}
-    {opened?.kind === 'edit' && target ? <PatternDialog current={target} onSave={(input) => saved(savePattern(target.id, input), 'パターンを変えました')} onClose={() => setOpened(null)} /> : null}
-    <ConfirmDialog open={opened?.kind === 'standard'} title={`「${target?.name ?? ''}」を標準にしますか？`} description="代理店を追加する時に、最初から選ばれます。いまの代理店のパターンは変わりません。" confirmLabel="標準にする" busy={busy} onConfirm={() => void act(setStandardPattern(target!.id), '標準を変えました')} onCancel={() => setOpened(null)} />
+    {opened?.kind === 'new' || opened?.kind === 'copy' ? <PatternDialog from={target} first={rows?.length === 0} onSave={(input) => saved(addPattern(input), '代理店報酬を作りました')} onClose={() => setOpened(null)} /> : null}
+    {opened?.kind === 'edit' && target ? <PatternDialog current={target} onSave={(input) => saved(savePattern(target.id, input), '代理店報酬を変えました')} onClose={() => setOpened(null)} /> : null}
+    <ConfirmDialog open={opened?.kind === 'standard'} title={`「${target?.name ?? ''}」を標準にしますか？`} description="代理店を追加する時に、最初から選ばれます。いまの代理店の報酬は変わりません。" confirmLabel="標準にする" busy={busy} onConfirm={() => void act(setStandardPattern(target!.id), '標準を変えました')} onCancel={() => setOpened(null)} />
     <ConfirmDialog open={opened?.kind === 'delete'} destructive title={`「${target?.name ?? ''}」を削除しますか？`} description="選べなくなります。これまでに計算した報酬は変わりません。" confirmLabel="削除する" busy={busy} onConfirm={() => void act(deletePattern(target!.id), '削除しました')} onCancel={() => setOpened(null)} />
   </OpsListPage>
 }

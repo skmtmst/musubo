@@ -32,7 +32,7 @@ export const rewardOf = (form: RewardForm): RewardRate => ({
   tiers: form.tiers.map((tier) => ({ from: Number(tier.from), percent: Number(tier.percent) })),
 })
 
-/** 報酬の条件の欄。パターンを作る窓と、変える窓で同じ物を使う。 */
+/** 報酬の条件の欄。代理店報酬を作る窓と、変える窓で同じ物を使う。 */
 export default function RewardFields({ value, onChange }: { value: RewardForm; onChange: (value: RewardForm) => void }) {
   const setTier = (index: number, change: Partial<RewardForm['tiers'][number]>) => onChange({ ...value, tiers: value.tiers.map((tier, at) => at === index ? { ...tier, ...change } : tier) })
   const last = value.tiers.at(-1)

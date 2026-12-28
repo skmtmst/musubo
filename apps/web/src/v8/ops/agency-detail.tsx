@@ -84,9 +84,9 @@ export default function OpsAgencyDetail() {
           </dl>
         </Card>,
         <Card key="reward" aria-label="報酬の条件" contentPadding="var(--polish-space-section)" layout="vertical" gap="normal">
-          <SectionHeader title="報酬の条件" actions={<Button size="compact" lockedReason={lock} onClick={() => setEditing('reward')}>{agency.pattern ? 'パターンを替える' : 'パターンを選ぶ'}</Button>} />
+          <SectionHeader title="報酬の条件" actions={<Button size="compact" lockedReason={lock} onClick={() => setEditing('reward')}>{agency.pattern ? '代理店報酬を替える' : '代理店報酬を選ぶ'}</Button>} />
           <dl className={kvs.kvs}>
-            <Row k="パターン" v={agency.pattern?.name ?? 'まだ選んでいません'} />
+            <Row k="代理店報酬" v={agency.pattern?.name ?? 'まだ選んでいません'} />
             {agency.pattern ? <Row k="今月の割合" v={percentWord(agency.now.percent)} /> : null}
             {agency.rate.tiers.length ? <Row k="今月1日の紹介" v={next ? `${agency.now.active} 社（${next.from} 社から ${next.percent}%）` : `${agency.now.active} 社（いちばん上の割合です）`} /> : null}
             {agency.pattern ? <><Row k="対象の料金" v={baseWord(agency.rate)} /><Row k="続く期間" v={periodWord(agency.rate)} /></> : null}
@@ -108,7 +108,7 @@ export default function OpsAgencyDetail() {
         <ReferralList rows={agency.referrals} />
       </Card>
     </div>
-    {editing === 'reward' ? <AgencyPatternDialog agencyName={agency.name} current={agency.pattern ? { id: agency.pattern.id, rate: agency.rate } : null} onSave={(input) => saved(saveAgencyPattern(id, input), '報酬パターンを替えました')} onClose={() => setEditing(null)} /> : null}
+    {editing === 'reward' ? <AgencyPatternDialog agencyName={agency.name} current={agency.pattern ? { id: agency.pattern.id, rate: agency.rate } : null} onSave={(input) => saved(saveAgencyPattern(id, input), '代理店報酬を替えました')} onClose={() => setEditing(null)} /> : null}
     <ConfirmDialog open={editing === 'link'} title="リンクを作り直しますか？" description="いまのリンクは使えなくなります。これまでの紹介と報酬は変わりません。新しいリンクを代理店に渡してください。" confirmLabel="作り直す" busy={busy} onConfirm={() => void act(renewAgencyLink(id), '新しいリンクを作りました。代理店に渡してください')} onCancel={() => setEditing(null)} />
     {editing === 'info' ? <AgencyInfoDialog current={agency} onSave={saveInfo} onClose={() => setEditing(null)} /> : null}
     <ConfirmDialog open={editing === 'stop'} destructive title="代理店を停止しますか？" description="登録リンクが使えなくなり、新しい紹介は付きません。これまでの紹介の報酬は続き、代理店の画面も見られます。後から再開できます。" confirmLabel="停止する" confirmIcon={<Pause size={16} aria-hidden="true" />} busy={busy} onConfirm={() => void act(setAgencyStatus(id, 'stopped'), '停止しました')} onCancel={() => setEditing(null)} />

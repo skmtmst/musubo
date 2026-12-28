@@ -4,6 +4,6 @@ import { Tabs } from '@/components/shared/tabs'
 export default function AgencyTabs({ current }: { current: 'list' | 'patterns' }) {
   return <Tabs size="compact" label="代理店の切り替え" items={[
     { label: '代理店', href: '/ops/agencies', current: current === 'list' },
-    { label: '報酬パターン', href: '/ops/agencies?tab=patterns', current: current === 'patterns' },
+    { label: '代理店報酬', href: '/ops/agencies?tab=patterns', current: current === 'patterns' },
   ]} />
 }

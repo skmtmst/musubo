@@ -8,7 +8,7 @@ import DateField from '@/components/shared/date-field'
 import Dialog from '@/components/shared/dialog'
 import { Field } from '@/components/shared/form-controls'
 import Notice from '@/components/shared/notice'
-import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
+import Select from '@/components/shared/select'
 import EntitySelect from '@/components/shared/entity-select'
 import { TextField } from '@/components/shared/text-field'
 import styles from '@/v8/agency/agency.module.css'
@@ -45,29 +45,31 @@ export function AgencyInfoDialog({ current, onSave, onClose }: { current?: Agenc
   const save = useSave(() => onSave({ name: name.trim(), contactName: contact.trim(), email: email.trim(), patternId: pattern || null }))
   const ok = Boolean(name.trim() && contact.trim() && /^\S+@\S+\.\S+$/.test(email.trim()))
   return <Dialog open title={current ? '代理店の情報を変える' : '代理店を追加'} contentLayout="form" designWidth={480} cancelLabel="キャンセル" confirmLabel={current ? '変更する' : '追加してリンクを作る'} onCancel={onClose} {...save}
-    confirmDisabled={!ok || waiting} confirmDisabledReason={!ok ? '3つの欄を入れてください' : failed ? '報酬パターンを読み込めませんでした。閉じて、もう一度開いてください' : '報酬パターンを読み込んでいます'}>
+    confirmDisabled={!ok || waiting} confirmDisabledReason={!ok ? '3つの欄を入れてください' : failed ? '代理店報酬を読み込めませんでした。閉じて、もう一度開いてください' : '代理店報酬を読み込んでいます'}>
     <Field label="代理店の名前" required note="申し込みの画面で、お店にも見えます。"><TextField aria-label="代理店の名前" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} /></Field>
     <Field label="担当者の名前" required><TextField aria-label="担当者の名前" value={contact} maxLength={80} onChange={(event) => setContact(event.target.value)} /></Field>
     <Field label="メールアドレス" required><TextField aria-label="メールアドレス" type="email" value={email} maxLength={254} onChange={(event) => setEmail(event.target.value)} /></Field>
-    {current ? null : failed ? <Notice tone="danger">報酬パターンを読み込めませんでした。閉じて、もう一度開いてください。</Notice>
-      : patterns?.length ? <Field label="報酬パターン" required><PatternChoice patterns={patterns} value={pattern} onChange={setChosen} /></Field>
+    {current ? null : failed ? <Notice tone="danger">代理店報酬を読み込めませんでした。閉じて、もう一度開いてください。</Notice>
+      : patterns?.length ? <Field label="代理店報酬" required><PatternChoice patterns={patterns} value={pattern} onChange={setChosen} /></Field>
       : patterns ? <NoPattern /> : null}
     <Notice tone="info">{current ? 'メールアドレスを変えると、新しいアドレスに招待メールを送ります。前のアドレスでは入れなくなります。' : 'この代理店だけの登録リンクを作り、代理店の画面への招待メールを送ります。'}</Notice>
   </Dialog>
 }
 
-/** パターンを1つ選ぶ。名前の下に中身を出し、開かなくても違いが分かるようにする。 */
+/** 代理店報酬を1つ選ぶ。数が増えても場所を取らないように、プルダウンで選び、選んだ物の中身だけを下に出す。 */
 function PatternChoice({ patterns, value, onChange }: { patterns: RewardPattern[]; value: string; onChange: (id: string) => void }) {
-  return <RadioCardGroup legend="報酬パターン" className={styles.stackOptions}>
-    {patterns.map((row) => <RadioCard key={row.id} name="reward-pattern" value={row.id} checked={value === row.id} onChange={onChange} title={row.standard ? `${row.name}（標準）` : row.name} note={row.tiers.length ? <>{rateWord(row)}<br />{`紹介が ${tierWord(row)}`}</> : rateWord(row)} />)}
-  </RadioCardGroup>
+  const chosen = patterns.find((row) => row.id === value)
+  return <div className={styles.choice}>
+    <Select aria-label="代理店報酬" size="full" value={value} onChange={onChange} options={[...(value ? [] : [{ value: '', label: '選んでください' }]), ...patterns.map((row) => ({ value: row.id, label: row.standard ? `${row.name}（標準）` : row.name }))]} />
+    {chosen ? <p className={styles.note}>{rateWord(chosen)}{chosen.tiers.length ? <><br />{`紹介が ${tierWord(chosen)}`}</> : null}</p> : null}
+  </div>
 }
 
 function NoPattern() {
-  return <Notice tone="warn" action={<Button size="compact" href="/ops/agencies?tab=patterns">報酬パターンを作る</Button>}>報酬パターンがまだありません。決めるまで、報酬は計算しません。</Notice>
+  return <Notice tone="warn" action={<Button size="compact" href="/ops/agencies?tab=patterns">代理店報酬を作る</Button>}>代理店報酬がまだありません。決めるまで、報酬は計算しません。</Notice>
 }
 
-/** 代理店のパターンを替える。 */
+/** 代理店の代理店報酬を替える。 */
 export function AgencyPatternDialog({ agencyName, current, onSave, onClose }: {
   agencyName: string; current: { id: string; rate: RewardRate } | null; onSave: (input: { patternId: string; reason: string }) => Promise<unknown>; onClose: () => void
 }) {
@@ -79,16 +81,16 @@ export function AgencyPatternDialog({ agencyName, current, onSave, onClose }: {
   const verb = current ? '替える' : '選ぶ'
   const chosen = patterns?.find((row) => row.id === picked)
   const period = current && chosen && !same ? periodChangeWord(current.rate, chosen) : null
-  return <Dialog open title={`報酬パターンを${verb}`} description={agencyName} contentLayout="form" designWidth={480} cancelLabel="キャンセル" confirmLabel={verb} onCancel={onClose} {...save}
-    confirmDisabled={same || !reason.trim()} confirmDisabledReason={same ? (current ? '別のパターンを選んでください' : 'パターンを選んでください') : `${verb}理由を入れてください`}>
-    <Field label="報酬パターン" required>{failed ? <Notice tone="danger">報酬パターンを読み込めませんでした。閉じて、もう一度開いてください。</Notice> : patterns?.length === 0 ? <NoPattern /> : <PatternChoice patterns={patterns ?? []} value={picked} onChange={setPicked} />}</Field>
+  return <Dialog open title={`代理店報酬を${verb}`} description={agencyName} contentLayout="form" designWidth={480} cancelLabel="キャンセル" confirmLabel={verb} onCancel={onClose} {...save}
+    confirmDisabled={same || !reason.trim()} confirmDisabledReason={same ? (current ? '別の代理店報酬を選んでください' : '代理店報酬を選んでください') : `${verb}理由を入れてください`}>
+    <Field label="代理店報酬" required>{failed ? <Notice tone="danger">代理店報酬を読み込めませんでした。閉じて、もう一度開いてください。</Notice> : patterns?.length === 0 ? <NoPattern /> : <PatternChoice patterns={patterns ?? []} value={picked} onChange={setPicked} />}</Field>
     {patterns?.length === 0 ? null : <Field label={`${verb}理由`} required note="運営の操作の記録に残ります。"><TextField aria-label={`${verb}理由`} value={reason} maxLength={200} onChange={(event) => setReason(event.target.value)} /></Field>}
     {period ? <Notice tone="warn">{period}</Notice> : null}
     <Notice tone="info">{current ? '次の月の入金から変わります。今月と、もう確定した月は変わりません。' : '今月の入金から計算します。もう終わった月は計算しません。'}</Notice>
   </Dialog>
 }
 
-/** パターンを作る・変える。from を渡した時は、その中身を写して始める。 */
+/** 代理店報酬を作る・変える。from を渡した時は、その中身を写して始める。 */
 export function PatternDialog({ current, from, first, onSave, onClose }: {
   current?: RewardPattern; from?: RewardPattern; first?: boolean; onSave: (input: PatternInput & { reason: string }) => Promise<unknown>; onClose: () => void
 }) {
@@ -98,10 +100,10 @@ export function PatternDialog({ current, from, first, onSave, onClose }: {
   const [reason, setReason] = useState('')
   const save = useSave(() => onSave({ ...rewardOf(form), name: name.trim(), standard: current?.standard || standard, reason: reason.trim() }))
   const period = current?.agencies && rewardFormError(form) === null ? periodChangeWord(current, rewardOf(form)) : null
-  const problem = !name.trim() ? 'パターンの名前を入れてください' : rewardFormError(form) ?? (current && !reason.trim() ? '変える理由を入れてください' : null)
-  return <Dialog open title={current ? '報酬パターンを変える' : '報酬パターンを作る'} contentLayout="form" designWidth={520}
+  const problem = !name.trim() ? '代理店報酬の名前を入れてください' : rewardFormError(form) ?? (current && !reason.trim() ? '変える理由を入れてください' : null)
+  return <Dialog open title={current ? '代理店報酬を変える' : '代理店報酬を作る'} contentLayout="form" designWidth={520}
     cancelLabel="キャンセル" confirmLabel={current ? '変更する' : '作る'} onCancel={onClose} {...save} confirmDisabled={problem !== null} confirmDisabledReason={problem ?? undefined}>
-    <Field label="パターンの名前" required note="運営だけに見えます。"><TextField aria-label="パターンの名前" value={name} maxLength={40} placeholder="例：紹介が多い代理店" onChange={(event) => setName(event.target.value)} /></Field>
+    <Field label="代理店報酬の名前" required note="運営だけに見えます。"><TextField aria-label="代理店報酬の名前" value={name} maxLength={40} placeholder="例：紹介が多い代理店" onChange={(event) => setName(event.target.value)} /></Field>
     <RewardFields value={form} onChange={setForm} />
     {current ? <Field label="変える理由" required note="運営の操作の記録に残ります。"><TextField aria-label="変える理由" value={reason} maxLength={200} onChange={(event) => setReason(event.target.value)} /></Field>
       : first ? null : <Checkbox checked={standard} onCheckedChange={setStandard}>標準にする（代理店を追加する時に、最初から選ばれます）</Checkbox>}
