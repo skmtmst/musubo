@@ -15,7 +15,7 @@ Cloudflare 무료 플랜에서 동작. **서버 비용 0원**. Claude Code 에�
 
 [![클릭하여 YouTube 재생 — LINE Harness 도입 가이드](https://img.youtube.com/vi/DiRuGaeq1sM/maxresdefault.jpg)](https://youtu.be/DiRuGaeq1sM)
 
-**문서 기준 버전**: v0.13.2 (현재 버전: [package.json](package.json)) ・ MIT License ・ TypeScript / Cloudflare Workers + D1
+**문서 기준 버전**: v0.13.2 (현재 버전: [package.json](package.json)) ・ 독점 라이선스 (무단 이용 금지) ・ TypeScript / Cloudflare Workers + D1
 
 ---
 
@@ -35,7 +35,7 @@ Cloudflare 무료 플랜에서 동작. **서버 비용 0원**. Claude Code 에�
 | 차단 감지 & 계정 자동 이전 | ❌ | ❌ | **✅** |
 | 멀티 계정 | 별도 계약 | 별도 계약 | **기본 내장** |
 | 친구 중복 검출 | ❌ | ❌ | **✅** (picture_url 토큰으로 계정 간 매칭) |
-| 소스 코드 | 비공개 | 비공개 | **MIT (이 저장소)** |
+| 소스 코드 | 비공개 | 비공개 | **열람만 가능** |
 
 ---
 
@@ -157,7 +157,7 @@ CLI 가 다음을 모두 처리합니다:
 
 ## 라이선스
 
-MIT License. 상업적 이용, 수정, 재배포 자유.
+허가 없는 이용, 복제, 수정, 배포, 판매를 금지합니다. LINE Harness에서 가져온 부분만 MIT License입니다. 자세한 내용은 [LICENSE](LICENSE).
 
 ---
 

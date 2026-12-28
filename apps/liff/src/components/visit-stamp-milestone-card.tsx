@@ -75,12 +75,14 @@ function RewardGroup({ group, progress, issuedCardId, pick, onPick }: {
       <ul className="flex flex-col gap-1.5" aria-label={text.title}>
         {group.rewards.map((reward) => {
           const selected = pick?.issuedCardId === issuedCardId && pick.rewardId === reward.id;
+          const elsewhere = reward.storeNames;
           return (
             <li key={reward.id}>
-              <Button variant="option" selected={selected} unavailable={!open} type="button" disabled={!open}
+              <Button variant="option" selected={selected} unavailable={!open || !!elsewhere} type="button" disabled={!open || !!elsewhere}
                 role="radio" aria-checked={selected} onClick={() => onPick({ issuedCardId, rewardId: reward.id })}>
                 <span className="min-w-0 flex-1 truncate">{reward.name}</span>
               </Button>
+              {elsewhere ? <p className="pt-1 pl-4 text-[13px] leading-5 text-liff-sub">{`${elsewhere.join('・')}で使えます`}</p> : null}
             </li>
           );
         })}
@@ -142,6 +144,7 @@ export function MilestoneCard({ card, wallet, pick, onPick, previous }: {
     <>
       <MilestoneCardFace card={card} wallet={wallet} />
       <p className="flex items-center gap-2 text-[13px] leading-5 text-liff-sub"><Icon name="info" className="h-4 w-4 shrink-0" />{MILESTONE_KEEPS_STAMPS}</p>
+      {card.storeNames ? <dl className="flex w-full gap-3 rounded-xl bg-liff-off-bg p-4 text-[13px] leading-5"><dt className="w-14 shrink-0 text-liff-sub">使える店</dt><dd className="min-w-0 flex-1 font-medium text-ink">{card.storeNames.join('・')}</dd></dl> : null}
       {full ? <MilestoneFullNotice /> : null}
       {usableGroups.length > 0 ? (
         <ul className="flex flex-col gap-3" aria-label="使える特典">
@@ -247,6 +250,7 @@ export function MilestoneQrResult({ card, wallet, awarded }: { card: VisitStampC
       ) : null}
       {next && !outcome.full ? <strong className="text-sm leading-normal">{next}</strong> : null}
       <p className="flex items-center justify-center gap-2 text-[13px] leading-5 text-liff-sub"><Icon name="info" className="h-4 w-4 shrink-0" />{MILESTONE_KEEPS_STAMPS}</p>
+      {card.storeNames ? <dl className="flex w-full gap-3 rounded-xl bg-canvas p-4 text-left text-[13px] leading-5"><dt className="shrink-0 text-liff-sub">使える店</dt><dd className="min-w-0 flex-1 text-ink">{card.storeNames.join('・')}</dd></dl> : null}
     </>
   );
 }

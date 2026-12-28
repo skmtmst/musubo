@@ -15,7 +15,7 @@ Cloudflare 無料枠で動く。サーバー代 **0 円**。Claude Code から�
 
 **版と更新履歴**: [反映履歴](docs/release-log/README.md)で管理し、正式な版はリリース時に確定します。未公開の変更は次回反映予定として分けます。
 
-MIT License ・ TypeScript / Cloudflare Workers + D1
+無断利用を禁じる独自ライセンス ・ TypeScript / Cloudflare Workers + D1
 
 ---
 
@@ -35,7 +35,7 @@ MIT License ・ TypeScript / Cloudflare Workers + D1
 | BAN 検知 & 自動アカウント切替 | ❌ | ❌ | **✅** |
 | マルチアカウント | 別契約 | 別契約 | **標準搭載** |
 | 友だち重複検出 | ❌ | ❌ | **✅** (picture_url トークン照合) |
-| ソースコード | 非公開 | 非公開 | **MIT (このリポ)** |
+| ソースコード | 非公開 | 非公開 | **閲覧のみ（無断利用は不可）** |
 
 ---
 
@@ -159,7 +159,7 @@ Google Calendar・Meet の同期と、Google マップ/検索の「Google で予
 
 ## ライセンス
 
-MIT License. 商用利用・改変・再配布自由。
+無断での利用・複製・改変・配布・販売を禁じます。元にした LINE Harness の部分だけは MIT License です。くわしくは [LICENSE](LICENSE)。
 
 ---
 
