@@ -1,3 +1,4 @@
+import {correctGroupTransfersOf} from './visit-stamp-group-correction.js';
 import {latestStampCard} from './visit-stamp-definition-read.js';
 import {reverseLegacyVisit} from './visit-stamp-transfer-adjustments.js';
 import type {VisitStampSettings} from '@line-crm/shared';
@@ -17,6 +18,8 @@ export async function reconcileMilestoneVisit(db:D1Database,cardId:string,kind:'
  }
  if(!visit.visited){
   if(original){const positive=await db.prepare(`SELECT e.id FROM visit_stamp_entries e WHERE ${scope.sql} AND e.visit_key=? AND e.kind IN('visit','restore') AND e.delta>0 AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id) ORDER BY e.rowid DESC LIMIT 1`).bind(...scope.args,key).first<{id:string}>();
+   // 取り消しの後、共通カードへの反映だけが途中で止まっていた時は、続きを行う。
+   if(!positive)await correctGroupTransfersOf(db,original.id);
    if(positive&&!await reverseMilestoneEntry(db,positive.id,ctx.member.tenant_id,'auto','来店記録の取消',guard))await reverseLegacyVisit(db,positive.id,guard);
   }
   return;

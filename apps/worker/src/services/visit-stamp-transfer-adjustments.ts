@@ -1,4 +1,5 @@
 import {erasedStampFriendMatches,stampCorrectionAllowed} from './visit-stamp-erased-friends.js';
+import {correctGroupTransfersOf} from './visit-stamp-group-correction.js';
 import {stampPlanJson} from './visit-stamp-plan-codec.js';
 import {completeStampInverseEntry} from './visit-stamp-inverse-plan.js';
 import {stampCasGuard,stampWriteBatch} from './visit-stamp-members.js';
@@ -80,7 +81,7 @@ export async function reverseLegacyVisit(db:D1Database,id:string,guard:{sql:stri
  db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,original_id,visit_key,occurred_at) VALUES(?,?,?,?,'reverse',?,'来店記録の取消',?,?,?,datetime('now'))`).bind(inverse,e.card_id,target?.friendId??e.friend_id,e.line_account_id,-e.delta,'reverse:'+id,id,e.visit_key),
  ...adjustments];
  if(!adjustments.length)statements.push(memberGuard(db,ctx),db.prepare('UPDATE visit_stamp_series_members SET revision=revision+1 WHERE id=? AND revision=?').bind(ctx.member.id,ctx.member.revision));
- await stampWriteBatch(db,statements);await completeStampInverseEntry(db,inverse);return true;
+ await stampWriteBatch(db,statements);await completeStampInverseEntry(db,inverse);await correctGroupTransfersOf(db,inverse);return true;
 }
 /**
  * reverseLegacyVisit と対になる戻し。引継の記録が無い旧カードの来店の取消を、旧カードの台帳へ1回だけ戻す。

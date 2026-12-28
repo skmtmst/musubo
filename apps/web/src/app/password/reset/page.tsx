@@ -9,6 +9,7 @@ import PasswordRequirements from '@/components/auth/password-requirements'
 import Button from '@/components/shared/button'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
+import { AGENCY_LOGIN_NEXT } from '@/lib/admin-session'
 import { authRequest, confirmError, passwordError } from '@/lib/auth-email'
 
 /**
@@ -38,6 +39,8 @@ type TokenCheck = { state: 'checking' } | { state: 'ok'; email: string } | { sta
 function ResetInner() {
   const params = useSearchParams()
   const token = params.get('token') ?? ''
+  const agency = params.get('next') === AGENCY_LOGIN_NEXT
+  const loginPath = agency ? '/agency/login' : '/login'
   const [check, setCheck] = useState<TokenCheck>({ state: 'checking' })
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -82,10 +85,10 @@ function ResetInner() {
   if (check.state === 'bad') {
     return (
       <AuthCard node="KN3y1" cardNode="fWkBE" title="新しいパスワードを設定" description={check.message}>
-        <Button fullWidth href="/password/forgot" variant="primary" className="w-full">
+        <Button fullWidth href={agency ? '/password/forgot?next=agency' : '/password/forgot'} variant="primary" className="w-full">
           もう一度メールを送る
         </Button>
-        <Button fullWidth href="/login" className="w-full">
+        <Button fullWidth href={loginPath} className="w-full">
           ログインへ
         </Button>
       </AuthCard>
@@ -94,7 +97,7 @@ function ResetInner() {
   if (check.state === 'done') {
     return (
       <AuthCard node="KN3y1" cardNode="fWkBE" title="パスワードを設定しました" description="新しいパスワードでログインしてください。ほかの端末のログインは解除されています。">
-        <Button fullWidth href="/login" variant="primary" className="w-full">
+        <Button fullWidth href={loginPath} variant="primary" className="w-full">
           ログインへ
         </Button>
       </AuthCard>

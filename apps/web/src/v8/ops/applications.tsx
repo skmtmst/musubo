@@ -66,12 +66,12 @@ export default function OpsApplications() {
     {loading ? <ListState kind="loading" title="申込を読み込んでいます" />
       : error ? <ListState kind="error" title="申込を表示できませんでした" description={error} onRetry={() => load()} />
       : visible.length === 0 ? <ListState kind="empty" emptyPreset={q.trim() || filter ? 'filtered' : 'readonly'} title="該当する申し込みがありません" description={q.trim() || filter ? undefined : '申し込みが届くと、ここに表示されます。'} />
-      : <DataTable aria-label="申込アカウント" columnSizing="content"><thead><TableHeadRow><Th grow weight={1}>会社名</Th><Th>担当者</Th><Th grow weight={1}>連絡先</Th><Th>きっかけ</Th><Th>状態</Th><Th>受付日</Th></TableHeadRow></thead><tbody>{visible.map((row) => {
+      : <DataTable aria-label="申込アカウント" columnSizing="content"><thead><TableHeadRow><Th grow weight={1}>会社名</Th><Th collapseAt="narrow">担当者</Th><Th grow weight={1}>連絡先</Th><Th>きっかけ</Th><Th>状態</Th><Th>受付日</Th></TableHeadRow></thead><tbody>{visible.map((row) => {
         const href = `/ops/applications/detail?id=${encodeURIComponent(row.id)}`
         const tone = row.status === 'contacted' ? 'info' : row.status === 'approved' || row.status === 'activated' ? 'success' : row.status === 'pending' ? 'warning' : 'neutral'
         return <Tr key={row.id} href={href}>
-          <NameCell grow weight={1} name={<RowNameLink href={href}>{row.company_name}</RowNameLink>} />
-          <Td><TruncatedText value={row.contact_name} /></Td>
+          <NameCell grow weight={1} name={<RowNameLink href={href}>{row.company_name}</RowNameLink>} description={row.agency_name ? `代理店：${row.agency_name}` : undefined} />
+          <Td collapseAt="narrow"><TruncatedText value={row.contact_name} /></Td>
           <NameCell grow weight={1} name={<TruncatedText value={row.email} />} description={row.phone || undefined} />
           <Td><TruncatedText value={row.referral_source ?? ''} /></Td>
           <Td><StatusBadge tone={tone}>{Object.prototype.hasOwnProperty.call(STATUS, row.status) ? STATUS[row.status] : '状態不明'}</StatusBadge></Td>

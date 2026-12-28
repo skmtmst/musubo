@@ -1,5 +1,5 @@
 import { fetchApi } from '../transport/request'
-import { downloadApiFile } from '../transport/download'
+import { downloadApiFile, fetchApiBlob } from '../transport/download'
 import type { ApiResponse } from '@line-crm/shared'
 import type {
   AccountEmailConnection,
@@ -95,6 +95,9 @@ export const accountEmailMethods = {
         body: '{}',
         accountId,
       }),
+    /** 写真と PDF を、その場で見るために取り寄せる。musubo には残らない。 */
+    viewAttachment: (accountId: string, attachmentId: string, signal?: AbortSignal) =>
+      fetchApiBlob(`${accountEmailPath(accountId)}/attachments/${encodeURIComponent(attachmentId)}/view`, { signal }),
     /** 添付を認証付きで取り、ブラウザの保存へ渡す。 */
     downloadAttachment: (accountId: string, attachmentId: string, filename: string, options?: { stepUpToken?: string }) =>
       downloadApiFile(`${accountEmailPath(accountId)}/attachments/${encodeURIComponent(attachmentId)}`, filename, options),

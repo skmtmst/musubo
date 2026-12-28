@@ -15,7 +15,7 @@ Runs on Cloudflare's free tier. **$0/month server cost.** Fully operable from Cl
 
 [![Click to play on YouTube — LINE Harness setup guide](https://img.youtube.com/vi/DiRuGaeq1sM/maxresdefault.jpg)](https://youtu.be/DiRuGaeq1sM)
 
-**Document snapshot**: v0.13.2 (current version: [package.json](package.json)) ・ MIT License ・ TypeScript / Cloudflare Workers + D1
+**Document snapshot**: v0.13.2 (current version: [package.json](package.json)) ・ Proprietary (all rights reserved) ・ TypeScript / Cloudflare Workers + D1
 
 ---
 
@@ -35,7 +35,7 @@ Runs on Cloudflare's free tier. **$0/month server cost.** Fully operable from Cl
 | BAN detection & account migration | ❌ | ❌ | **✅** |
 | Multi-account | extra contract | extra contract | **built-in** |
 | Friend deduplication | ❌ | ❌ | **✅** (cross-account, picture token matching) |
-| Source code | closed | closed | **MIT (this repo)** |
+| Source code | closed | closed | **visible, not licensed** |
 
 ---
 
@@ -157,7 +157,7 @@ Takes about 5 minutes. Once done, the dashboard at `https://<your-name>-admin.pa
 
 ## License
 
-MIT License. Free for commercial use, modification, and redistribution.
+Proprietary. No use, copying, modification, distribution or sale without permission. Only the portions from LINE Harness are under the MIT License. See [LICENSE](LICENSE).
 
 ---
 
