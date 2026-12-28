@@ -2411,3 +2411,4 @@
 - [店舗用タブレットの予約受付で受付方法切り替え時の入力案内表示を整理した反映履歴](release-log/unreleased/701-kenta-ipad-shop-followup-1226.md) — 反映履歴、確認 2026-12-26。
 
 - [来店スタンプの速度改善](release-log/unreleased/0000-kenta-stamp-speed.md) — 処理中の重複読み取りを削減した反映履歴。
+- [来店スタンプの特典を使った後の画面をすぐ出すようにした反映履歴](release-log/unreleased/0000-kenta-stamp-use-screen-1227.md) — 反映履歴、確認 2026-12-27。

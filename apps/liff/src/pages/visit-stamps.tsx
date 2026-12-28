@@ -146,7 +146,11 @@ export default function VisitStamps() {
   const [view, setView] = useUrlStep<View>('card');
   const [picked, setPicked] = useState<string>('');
   const [redemption, setRedemption] = useState<(VisitStampRedemption & { shownAt: Date }) | null>(null);
-  const [used, setUsed] = useState<{ at: Date; balance: number; staffName: string } | null>(null);
+  const [used, setUsed] = useState<{ at: Date; balance: number | null; staffName: string } | null>(null);
+  const loadSequence = useRef(0);
+  const currentView = useRef(view);
+  currentView.current = view;
+  const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   /* 紙のカードと同じ決まり（案A）のカードだけで使う。選んだ特典・前のカード・処理中の始まり。 */
@@ -161,11 +165,14 @@ export default function VisitStamps() {
     return () => window.clearTimeout(timer);
   }, [pendingSince]);
 
-  const load = useCallback(async () => {
-    setState('loading');
+  /** quiet は、今の画面を出したまま裏で読み直す。後から始めた読み込みだけを画面に使う。 */
+  const load = useCallback(async (quiet = false) => {
+    const sequence = ++loadSequence.current;
+    if (!quiet) setState('loading');
     try {
       const config = await api.liffConfig();
       const account = config.data.accountId;
+      if (sequence !== loadSequence.current) return;
       setAccountId(account); setShopName(config.data.accountName ?? '');
       const list = await visitStampsApi.cards(account);
       if (!Array.isArray(list?.data) || !list.data.every(item => item?.card && item.wallet &&
@@ -174,6 +181,7 @@ export default function VisitStamps() {
         typeof item.wallet.balance === 'number' && Number.isFinite(item.wallet.balance))) {
         throw new Error('Invalid stamp cards response');
       }
+      if (sequence !== loadSequence.current) return;
       const wanted = new URLSearchParams(window.location.search).get('card');
       const found = currentStampCard(list.data, wanted);
       if (found && isMilestoneWallet(found.wallet)) {
@@ -181,14 +189,17 @@ export default function VisitStamps() {
         const cards = wallet.hasMorePreviousCards
           ? await loadAllPreviousCards(async (cursor) => (await visitStampMilestoneApi.issues(account, found.card.id, cursor)).data, wallet.issuedCardId)
           : (wallet.previousCards ?? []).filter((card) => card.issuedCardId !== wallet.issuedCardId);
+        if (sequence !== loadSequence.current) return;
         setPrevious(cards);
         setPick(initialPick(wallet.issuedCardId, wallet.rewardGroups ?? []));
       } else { setPrevious(undefined); setPick(null); }
       setPendingSince(null);
+      setStale(false);
       setEntry(found);
       setState(found ? 'ready' : 'empty');
     } catch (e) {
       logFailure('visit-stamps', e);
+      if (quiet || sequence !== loadSequence.current) return;
       if (isOperationPending(e)) { setPendingSince((since) => since ?? Date.now()); setState('ready'); return; }
       setState('error');
     }
@@ -197,18 +208,29 @@ export default function VisitStamps() {
 
   const info = useMemo(() => (entry ? cardState(entry.card, entry.wallet.balance) : null), [entry]);
   const chosen = info?.usable.find((r) => r.id === picked) ?? info?.best ?? null;
-  const offerRequest = useRef(requestId());
+  /* 依頼番号は、同じ特典の送り直しの間だけ同じにする。別の特典・カードへ戻った後は新しくする。 */
+  const offerRequest = useRef({ id: requestId(), target: '' });
+  useEffect(() => { if (view === 'card') offerRequest.current = { id: requestId(), target: '' }; }, [view]);
+  /* 端末の戻るでカードへ戻った時も、使った後の読み直しが済んでいなければここで読む。 */
+  useEffect(() => { if (view === 'card' && stale) void load(); }, [view, stale, load]);
+  /* カードへ戻ったら、見せていた特典と使った結果を片づける。端末の戻る・進むで古い画面の番地へ入ってもカードを出す。 */
+  useEffect(() => { if (view === 'card') { setRedemption(null); setUsed(null); } }, [view]);
+  useEffect(() => {
+    if ((view === 'show' && (!redemption || used)) || (view === 'used' && !(redemption && used))) setView('card', { replace: true });
+  }, [view, redemption, used, setView]);
 
   const milestone = entry ? isMilestoneWallet(entry.wallet) : false;
   async function show() {
     if (!entry) return;
     const target = milestone ? (pick ? { rewardId: pick.rewardId, issuedCardId: pick.issuedCardId } : null) : (chosen ? { rewardId: chosen.id, issuedCardId: undefined } : null);
     if (!target) return;
+    const key = JSON.stringify([entry.card.id, target.issuedCardId ?? '', target.rewardId]);
+    if (offerRequest.current.target !== key) offerRequest.current = { id: offerRequest.current.target ? requestId() : offerRequest.current.id, target: key };
     setBusy(true); setError('');
     try {
       const res = target.issuedCardId
-        ? await visitStampsApi.showReward(accountId, entry.card.id, target.rewardId, offerRequest.current, target.issuedCardId)
-        : await visitStampsApi.showReward(accountId, entry.card.id, target.rewardId, offerRequest.current);
+        ? await visitStampsApi.showReward(accountId, entry.card.id, target.rewardId, offerRequest.current.id, target.issuedCardId)
+        : await visitStampsApi.showReward(accountId, entry.card.id, target.rewardId, offerRequest.current.id);
       setRedemption({ ...res.data, shownAt: new Date() });
       setView('show');
     } catch (e) {
@@ -244,29 +266,36 @@ export default function VisitStamps() {
   const { card, wallet } = entry;
   const count = total(card);
 
-  if (view === 'show' && redemption) {
+  if (view === 'show' && redemption && !used) {
     return (
       <ShowReward
         redemption={redemption}
         shopName={shopName}
-        onBack={() => { setView('card'); offerRequest.current = requestId(); }}
+        onBack={() => setView('card', { replace: true })}
         onUse={async (pin) => {
           const result = await visitStampsApi.useReward(accountId, redemption.id, pin);
-          offerRequest.current = requestId();
-          const fresh = await visitStampsApi.card(accountId, result.data.nextCardId ?? card.id).catch(() => null);
-          /* 案Aは使ってもスタンプが減らない。残りは画面で引かず、サーバーから受け取った値だけを出す。 */
-          const balance = fresh?.data.wallet.balance ?? (milestone ? wallet.progress ?? wallet.balance : Math.max(0, wallet.balance - redemption.stamps));
-          if (fresh) setEntry({ card: fresh.data.card, wallet: fresh.data.wallet, latestRule: latestRuleOf(fresh.data.latestRule) });
-          if (milestone) void load();
-          setUsed({ at: new Date(), balance, staffName: result.data.staffName });
-          setView('used');
+          /* 使えたことを先に見せ、カードの数は裏で読み直す。店員とお客さまを待たせない。 */
+          setUsed({ at: new Date(), balance: milestone ? wallet.progress ?? wallet.balance : null, staffName: result.data.staffName });
+          setRedemption(redemption);
+          setPicked('');
+          setStale(true);
+          /* 送っている間に端末の戻るでカードへ戻っていたら、カードの履歴を残して完了画面を足す。 */
+          setView('used', { replace: currentView.current === 'show' });
+          if (milestone) { void load(true); return; }
+          const sequence = ++loadSequence.current;
+          void visitStampsApi.card(accountId, result.data.nextCardId ?? card.id).catch(() => null).then((fresh) => {
+            if (sequence !== loadSequence.current) return;
+            if (fresh) { setEntry({ card: fresh.data.card, wallet: fresh.data.wallet, latestRule: latestRuleOf(fresh.data.latestRule) }); setStale(false); }
+            const balance = fresh?.data.wallet.balance ?? Math.max(0, wallet.balance - redemption.stamps);
+            setUsed((current) => current && { ...current, balance });
+          });
         }}
       />
     );
   }
 
   if (view === 'used' && redemption && used) {
-    const next = cardState(card, used.balance).next;
+    const next = used.balance === null ? null : cardState(card, used.balance).next;
     return (
       <LiffLookScope appearance="stamp" className="min-h-screen bg-canvas" designNode={milestone ? undefined : 'xe8ga'}>
         <LiffHeader title="特典を使う" />
@@ -280,11 +309,11 @@ export default function VisitStamps() {
             ['日時', jpDateTime(used.at)],
             ['店舗', shopName || '—'],
             ['担当', used.staffName || '店員'],
-            ['カード', milestone ? progressText(entry.wallet.progress ?? used.balance, entry.wallet.slotCount ?? count) : `残り ${used.balance}個${next ? `（次は${next.name}）` : ''}`],
+            ['カード', milestone ? progressText(entry.wallet.progress ?? used.balance ?? 0, entry.wallet.slotCount ?? count) : used.balance === null ? '確認しています…' : `残り ${used.balance}個${next ? `（次は${next.name}）` : ''}`],
           ]} />
         </div>
         <BottomBar appearance="stamp">
-          <Button variant="secondary" className="min-h-12" onClick={() => { setView('card'); setRedemption(null); setUsed(null); setPicked(''); }}>カードに戻る</Button>
+          <Button variant="secondary" className="min-h-12" onClick={() => setView('card', { replace: true })}>カードに戻る</Button>
         </BottomBar>
       </LiffLookScope>
     );
@@ -371,6 +400,14 @@ function ShowReward({ redemption, shopName, onBack, onUse }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
+  const pinArea = useRef<HTMLLabelElement>(null);
+  /* キーボードが出て画面が縮むと、4桁の枠が下の操作の帯に隠れる。打っている間は枠を見える所へ送る。 */
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const reveal = () => { if (document.activeElement === input.current) pinArea.current?.scrollIntoView?.({ block: 'center' }); };
+    viewport?.addEventListener('resize', reveal);
+    return () => viewport?.removeEventListener('resize', reveal);
+  }, []);
   const shortShop = shopName.split(/\s*-\s*/).pop() || shopName;
 
   async function submit() {
@@ -402,7 +439,7 @@ function ShowReward({ redemption, shopName, onBack, onUse }: {
         </p>
         <div className="flex flex-col gap-2.5 border-t border-liff-line pt-4">
           <p className="flex items-center gap-1.5 text-[13px] leading-5 font-semibold text-liff-sub"><Icon name="lock" className="h-4 w-4" />店員の操作</p>
-          <label className="relative flex w-fit flex-col gap-1.5">
+          <label ref={pinArea} className="relative flex w-fit flex-col gap-1.5">
             <span className="text-[13px] leading-5 font-medium text-ink">店員の暗証番号（4桁）</span>
             <span className="flex gap-2" aria-hidden="true">
               {[0, 1, 2, 3].map((i) => (
@@ -427,7 +464,7 @@ function ShowReward({ redemption, shopName, onBack, onUse }: {
         </div>
       </div>
       <BottomBar appearance="stamp">
-        <Button variant="stamp-primary" disabled={busy} onClick={() => void submit()}><Icon name="check" className="h-4 w-4" />使用済みにする</Button>
+        <Button variant="stamp-primary" busy={busy} onClick={() => void submit()}>{busy ? null : <Icon name="check" className="h-4 w-4" />}使用済みにする</Button>
         <TextButton onClick={onBack}>戻る</TextButton>
       </BottomBar>
     </LiffLookScope>
