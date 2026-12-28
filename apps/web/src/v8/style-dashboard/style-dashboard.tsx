@@ -1,5 +1,5 @@
 'use client'
-import dynamic from 'next/dynamic'
+import dynamic from '@/components/shared/deferred-component'
 import { CheckoutDialog } from '@/v8/restaurant-reservations/public/checkout'
 import { FirstStepsCard, FirstStepsFeedback, shouldKeepFirstStepsVisible, useFirstSteps, FirstRunDoneDialog, FirstRunPopup, useFirstRunPopup, MoreGuideCard } from '@/v8/dashboard/public/first-steps/index'
 import { canEditFeature } from '@/lib/staff-capability'

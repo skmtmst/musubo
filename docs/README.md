@@ -2408,6 +2408,7 @@
 - [狭い画面幅で一覧の1段目の検索欄を横幅いっぱいにそろえた反映履歴](release-log/unreleased/699-kenta-toolbar-search-fill-1226.md) — 反映履歴、確認 2026-12-26。
 - [一斉配信の再送確認などの窓の失敗案内・重複文言と重複検出一覧の列幅を直した反映履歴](release-log/unreleased/700-kenta-fix-plan-b-1226.md) — 反映履歴、確認 2026-12-26。
 - [Workerの小修正の変更記録](release-log/unreleased/0000-kenta-worker-small-1226.md) — 反映履歴、確認 2026-12-26。
+- [むすぼんの初回配置の変更記録](release-log/unreleased/0000-kenta-mascot-first-place-1226.md) — 反映履歴、確認 2026-12-26。
 - [配信詳細の承認状態の即時更新と運営ダッシュボード数の帯の前月比表示を直した反映履歴](release-log/unreleased/0000-kenta-fix-plan-c-1226.md) — 反映履歴、確認 2026-12-26。
 - [友だち一括操作・統合ユーザー・友だち追加の実行結果・予約盤の印刷と画面確認用応答を直した反映履歴](release-log/unreleased/0000-kenta-fix-plan-d-1226.md) — 反映履歴、確認 2026-12-26。
 - [一斉配信の詳細で承認状態の読み直し失敗時の案内と操作保護を足した反映履歴](release-log/unreleased/0000-kenta-fix-plan-e-1226.md) — 反映履歴、確認 2026-12-26。

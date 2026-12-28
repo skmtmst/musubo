@@ -295,7 +295,7 @@
     },
     "unsaved-history": {
       "tap": [
-        24
+        34
       ],
       "name": "Unsaved input survives browser history navigation"
     }
