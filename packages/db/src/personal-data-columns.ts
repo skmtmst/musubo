@@ -120,6 +120,8 @@ function personalValues(table:string, preserveAgencyLogin:boolean, agencyOverrid
     ? agencyOverride ?? agencyLoginCondition('staff_members.id') : null;
   const login = new Set(['name','email','line_user_id','password_hash','is_active','totp_secret_enc','totp_pending_secret_enc']);
   const values:Array<[string,string]> = personalClearColumns(table).map(([name,c])=>{
+    // 承認日時との対を維持し、未承認の行には承認者を新しく入れない。
+    if(table==='musubo_individual_quotes' && name==='accepted_by')return [name,"CASE WHEN accepted_at IS NULL THEN NULL ELSE '消去済み' END"];
     const empty=personalEmptyValue(c.empty!);
     const value=c.empty==='opaque'||c.empty==='digest'
       ? `CASE WHEN ${personalColumnIsEmpty(name,c.empty)} THEN ${name} ELSE ${empty} END` : empty;

@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { personalAssignments } from '@line-crm/db';
+import { personalAssignments, tenantDueForPurgeCondition, tenantDueForPurgeParams } from '@line-crm/db';
 import { gapFixture } from '../test-utils/gap1.js';
 import { grantEntitlement } from '../features/booking/booking-entitlements.js';
 import { operateStorePass } from '../features/booking/store-pass-operations.js';
@@ -25,6 +25,14 @@ function guard(d: ReturnType<typeof gapFixture>, tenant = 't', table = 'booking_
 function clear(d: ReturnType<typeof gapFixture>) {
   d.raw.exec(`UPDATE booking_store_pass_operations SET ${personalAssignments('booking_store_pass_operations')}`);
 }
+it.each(['canceled', 'trial', 'exempt', 'early'])( '正本が消去を許す会社はトリガーでも消去できる: %s', async kind => {
+  const { d } = await fixture();
+  if (kind === 'trial') d.raw.exec("UPDATE tenants SET plan_status='trialing',trial_ends_at='2020-01-01' WHERE id='t'");
+  if (kind === 'exempt') d.raw.exec("UPDATE tenants SET plan_status='exempt' WHERE id='t'; INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at) VALUES('t','{}','month','ended','2020-01-01','2020-01-01')");
+  if (kind === 'early') d.raw.exec("UPDATE tenants SET retention_anchor_at='2999-01-01',purge_requested_at='2020-01-01' WHERE id='t'");
+  expect(d.raw.prepare(`SELECT count(*) AS n FROM tenants t WHERE t.id='t' AND ${tenantDueForPurgeCondition('t')}`).get(...tenantDueForPurgeParams(new Date().toISOString()))).toEqual({ n: 1 });
+  guard(d); expect(() => clear(d)).not.toThrow();
+});
 it('消去対象の個人列だけ消し、残数と枚数と履歴の内部参照を変えない', async () => {
   const { d } = await fixture(); guard(d);
   const before = d.raw.prepare('SELECT * FROM booking_store_pass_operations').get() as Record<string, unknown>;
@@ -80,11 +88,61 @@ it('退会消去を最後まで実行し、別会社は保ち、元の操作の�
 
 it('複数の操作でも照合値を消せ、一意制約と再実行後の枚数を保つ', async () => {
   const { d, input } = await fixture();
+  d.raw.exec("UPDATE tenants SET plan_status='active' WHERE id='t'");
   await operateStorePass(d.db, { ...input, key: 'second-key' });
+  d.raw.exec("UPDATE tenants SET plan_status='canceled' WHERE id='t'");
   guard(d); clear(d); clear(d);
   const rows = d.raw.prepare('SELECT request_key FROM booking_store_pass_operations').all() as { request_key: string }[];
   expect(rows).toHaveLength(2);
   expect(new Set(rows.map(row => row.request_key)).size).toBe(2);
   expect(rows.every(row => /^purged:[0-9a-f]{32}$/.test(row.request_key))).toBe(true);
   expect(d.raw.prepare('SELECT remaining,issued_count FROM booking_entitlements').get()).toEqual({ remaining: 0, issued_count: 2 });
+});
+
+it('消去途中に友だちが残っていても元のキーの再送で二重に減らない', async () => {
+  const { d, input } = await fixture(); guard(d); clear(d);
+  expect(d.raw.prepare("SELECT id FROM friends WHERE id='f'").get()).toEqual({ id: 'f' });
+  await expect(operateStorePass(d.db, input)).rejects.toThrow('store_pass_unavailable');
+  expect(d.raw.prepare('SELECT remaining FROM booking_entitlements').get()).toEqual({ remaining: 1 });
+  expect(d.raw.prepare('SELECT count(*) n FROM booking_store_pass_operations').get()).toEqual({ n: 1 });
+});
+it('店舗が別会社に付け替わっても保持プランの個人項目だけを消せる', async () => {
+  const { d } = await fixture();
+  d.raw.exec("UPDATE rt_stores SET line_account_id='b' WHERE id='store'");
+  const result = await processTenantDataPurge({ DB: d.db, TENANT_PERSONAL_DATA_PURGE_ENABLED: 'true' });
+  expect(result).toMatchObject({ completed: 1, failedTenants: 0 });
+  expect(d.raw.prepare("SELECT name,price,count,store_id FROM booking_pass_plans WHERE id='plan'").get())
+    .toEqual({ name: '', price: 1000, count: 2, store_id: 'store' });
+});
+it('個人消去を無効にして退会を終えた会社も承認後に再処理できる', async () => {
+  const { d } = await fixture();
+  expect(await processTenantDataPurge({ DB: d.db })).toMatchObject({ completed: 1, failedTenants: 0 });
+  const { data_purged_at: previousPurgedAt } = d.raw.prepare("SELECT data_purged_at FROM tenants WHERE id='t'").get() as { data_purged_at: string };
+  const now = new Date(Date.parse(previousPurgedAt) + 1000).toISOString();
+  expect(await processTenantDataPurge({ DB: d.db, TENANT_PERSONAL_DATA_PURGE_ENABLED: 'true' }, { now, reprocessApproval: { tenantId: 't', previousPurgedAt } }))
+    .toMatchObject({ completed: 1, failedTenants: 0 });
+  expect(d.raw.prepare('SELECT friend_id_history,actor_id FROM booking_store_pass_operations').get()).toEqual({ friend_id_history: '', actor_id: '' });
+});
+
+it('返金・Stripe接続・料金同意・見積承認が揃った会社も日時と金額を保って消去を完了する', async () => {
+  const { d } = await fixture();
+  d.raw.exec(`INSERT INTO booking_payments(id,line_account_id,amount,provider,idempotency_key,created_at,updated_at,status,refunded_amount) VALUES('payment','a',1000,'stripe','payment','2026-01-01','2026-01-01','refunded',1000);
+    INSERT INTO booking_payment_refunds(id,payment_id,line_account_id,idempotency_key,amount,reason,actor_id,actor_label,notification_status,created_at)
+      VALUES('refund','payment','a','refund',1000,'private','o','private','not_requested','2026-01-01');
+    INSERT INTO booking_payment_booking_links(id,payment_id,line_account_id,reason,actor_id,actor_label,created_at) VALUES('link','payment','a','private','o','private','2026-01-01');
+    INSERT INTO booking_stripe_connect_states(line_account_id,state_hash,staff_id,session_hash,status,expires_at) VALUES('a',printf('%064d',1),'o',printf('%064d',2),'finished','2026-01-01');
+    INSERT INTO registration_applications(id,company_name,contact_name,email,phone,referral_source,tenant_id,created_at,updated_at) VALUES('application','private','private','private','private','private','t','2026-01-01','2026-01-01');
+    INSERT INTO musubo_individual_quotes(id,application_id,tenant_id,revision,status,final_prices_json,customer_summary_json,expires_at,created_by,created_at,accepted_at,accepted_by)
+      VALUES('quote','application','t',1,'accepted','{}','{}','2027-01-01','private','2026-01-01','2026-01-02','private');
+    INSERT INTO musubo_tenant_billing(tenant_id,application_id,quote_id,pricing_snapshot_json,pricing_selection_json,pricing_consented_at,billing_interval,status,resumption_offer_json,resumption_consented_at,created_at,updated_at)
+      VALUES('t','application','quote','{}','{"name":"private"}','2026-01-01','month','ended','{"email":"private"}','2026-02-01','2026-01-01','2026-01-01');`);
+  expect(await processTenantDataPurge({ DB: d.db, TENANT_PERSONAL_DATA_PURGE_ENABLED: 'true' })).toMatchObject({ completed: 1, failedTenants: 0 });
+  expect(d.raw.prepare('SELECT amount,reason,created_at FROM booking_payment_refunds').get()).toEqual({ amount: 1000, reason: '消去済み', created_at: '2026-01-01' });
+  expect(d.raw.prepare('SELECT reason FROM booking_payment_booking_links').get()).toEqual({ reason: '消去済み' });
+  const state = d.raw.prepare('SELECT state_hash,session_hash FROM booking_stripe_connect_states').get() as { state_hash: string; session_hash: string };
+  expect(state.state_hash).toMatch(/^purged:[0-9a-f]{57}$/); expect(state.session_hash).toMatch(/^purged:[0-9a-f]{57}$/);
+  expect(d.raw.prepare('SELECT pricing_consented_at,resumption_consented_at,pricing_selection_json,resumption_offer_json,status FROM musubo_tenant_billing').get())
+    .toEqual({ pricing_consented_at: '2026-01-01', resumption_consented_at: '2026-02-01', pricing_selection_json: '{}', resumption_offer_json: '{}', status: 'ended' });
+  expect(d.raw.prepare('SELECT accepted_at,accepted_by,status FROM musubo_individual_quotes').get()).toEqual({ accepted_at: '2026-01-02', accepted_by: '消去済み', status: 'accepted' });
+  expect(d.raw.pragma('foreign_key_check')).toEqual([]);
 });
