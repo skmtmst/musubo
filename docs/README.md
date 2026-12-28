@@ -2425,3 +2425,7 @@
 - [権限不足や一部読み込み失敗の案内保護と予約印刷の自動検査を追加した反映履歴](release-log/unreleased/0000-kenta-guards-1228.md) — 反映履歴、確認 2026-12-28。
 - [テンプレートの作成・編集やデリバリー受注などの操作途中と権限表示を直した反映履歴](release-log/unreleased/0000-kenta-flow-fixes-1228.md) — 反映履歴、確認 2026-12-28。
 - [過去の予約台帳の案内帯と見出しの間隔を整えた反映履歴](release-log/unreleased/0000-kenta-rollback-guide-1228.md) — 反映履歴、確認 2026-12-28。
+
+- [接続と顧客情報の修正履歴（server-c-1228）](release-log/unreleased/0000-kenta-server-c-1228.md) — 反映履歴の正本。確認 2026-12-28。
+
+- [サーバー小修正の反映履歴](release-log/unreleased/0000-kenta-server-d-1228.md)

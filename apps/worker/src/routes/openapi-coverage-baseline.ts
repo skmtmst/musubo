@@ -15,6 +15,7 @@ import { COUPONS_BASELINE } from './openapi-coverage-coupons-baseline.js';
  * 後続票で記載を増やしたら、同じ PR でここへ追加する。
  */
 export const BASELINE_DOCUMENTED = new Set<string>([
+  'GET /api/chats',
   ...ACCOUNT_EMAIL_BASELINE,
   ...STRIPE_TEST_BASELINE,
   'GET /api/interpolation/candidates',

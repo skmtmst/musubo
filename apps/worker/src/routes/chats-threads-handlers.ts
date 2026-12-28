@@ -32,7 +32,7 @@ const listLineChats = async (c: Context<Env, "/api/chats">, fetchLimit?: number)
     }
     // 並び: 既定は「未読が先 → 新しい順」。latest は未読を先にせず新しい順だけで並べる。
     const sortParam = c.req.query('sort');
-    if (sortParam && sortParam !== 'unread_first' && sortParam !== 'latest') {
+    if (sortParam && sortParam !== 'unread_first' && sortParam !== 'latest' && sortParam !== 'oldest') {
       return c.json({ success: false, error: 'invalid_sort' }, 400);
     }
     const unreadFirst = sortParam ? sortParam !== 'latest' : c.req.query('channel') !== 'all';
@@ -47,6 +47,8 @@ const listLineChats = async (c: Context<Env, "/api/chats">, fetchLimit?: number)
     const unansweredOnly =
       c.req.query('unansweredOnly') === 'true' || c.req.query('unansweredOnly') === '1';
 
+    if (sortParam === 'oldest' && (Boolean(c.req.query('beforeAt')) !== Boolean(c.req.query('beforeId')))) return c.json({success:false,error:'invalid_cursor'},400);
+    if (sortParam === 'oldest' && !unansweredOnly) return c.json({success:false,error:'incompatible_filters'},400);
     if (unansweredOnly) {
       if (unreadOnly || quickFilter || operatorId === 'unassigned') {
         return c.json({ success: false, error: 'incompatible_filters' }, 400);
@@ -57,6 +59,8 @@ const listLineChats = async (c: Context<Env, "/api/chats">, fetchLimit?: number)
         : 200;
       const { computeUnansweredInbox } = await import('../services/unanswered-inbox.js');
       const unanswered = await computeUnansweredInbox(c.env.DB, {
+        oldestFirst: sortParam === 'oldest',
+        ...(sortParam === 'oldest' && c.req.query('beforeAt') && c.req.query('beforeId') ? {after:{at:c.req.query('beforeAt')!,id:c.req.query('beforeId')!}} : {}),
         q: query || undefined,
         account: lineAccountId,
         status,
@@ -113,7 +117,7 @@ const listLineChats = async (c: Context<Env, "/api/chats">, fetchLimit?: number)
         }];
       });
       const responseItems = data;
-      return c.json(buildCursorListResponse({ success: true, data, items: responseItems, paging: { limit }, sort: [] }));
+      return c.json(buildCursorListResponse({ success: true, data, items: responseItems, paging: { limit }, sort: [], ...(sortParam === 'oldest' ? {nextCursor: unanswered.nextCursor} : {}) }));
     }
 
     // 送受信履歴と chats の和集合で、初回メッセージ前のチャットも一覧へ含める。履歴の最大値と MATERIALIZED CTE を使い、ページの友だちを先に確定してからプレビューを求める。大きな応答を防ぐため、テキストだけ先頭200文字へ制限し、アカウント指定時はその友だちへ絞る。並びは未読・最終日時・友だち ID の降順で安定させる。
