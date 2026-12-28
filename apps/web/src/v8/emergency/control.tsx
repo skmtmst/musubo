@@ -1,5 +1,6 @@
 'use client'
 
+import { whosePassword } from '@/components/shared/step-up-dialog'
 import { knownValue } from '@/lib/known-value'
 import { isForbiddenOrRateLimited, japaneseDetailOf } from '@/components/shared/api-error-message'
 import { useEmergencyTarget } from './control-target'
@@ -934,6 +935,7 @@ const EmergencyControlV8 = (
               <span className={styles.dialogLabel} id="emergency-stepup-label">
                 {stepUpMethod === 'password' ? '本人確認（パスワード）' : '本人確認（認証アプリの6桁）'}
               </span>
+              {stepUpMethod === 'password' ? <p className={styles.dialogHint}>{whosePassword()}</p> : null}
               {stepUpMethod === 'password' ? (
                 <SaveErrorField names={["stopPassword","stop_password"]}><SharedTextField
                   type="password"

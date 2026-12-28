@@ -33,7 +33,7 @@ interface StepUpDialogProps {
 }
 
 /** だれのパスワードかを、左下に出ている名前と同じ言葉で伝える。 */
-function whosePassword(): string {
+export function whosePassword(): string {
   let name = ''
   try { name = localStorage.getItem('lh_staff_name')?.trim() ?? '' } catch { /* storage なし */ }
   return name
