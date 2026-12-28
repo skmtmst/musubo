@@ -7,7 +7,7 @@ import { isPublicApiBoundary, isPublicFormDefinition } from './public-api-bounda
 import { mfaEncryptionConfigured } from '../lib/mfa-config.js';
 import { STORE_DEVICE_IDLE_LOCK_MS, computeStoreDeviceSessionExpiryMs } from '@line-crm/shared';
 import type { Context, Next } from 'hono';
-import { deleteAdminSession, getAdminSessionByTokenHash, getPlatformSetting, getStaffByAdminSession, getStaffByApiKey, setPlatformSetting } from '@line-crm/db';
+import { deleteAdminSession, getAdminSessionByTokenHash, getPlatformSetting, getStaffByAdminSession, getStaffByApiKey, touchStoreDeviceSession } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { isForbiddenWhileImpersonating, resolveImpersonation } from './impersonation.js';
 import { isOutputRequest } from './output-request.js';
@@ -296,12 +296,7 @@ async function authenticateRequest(c: Context<Env>, next: Next): Promise<Respons
   const sessionTokenHash = trackHumanAction ? await adminSessionTokenHashFromRequest(c) : null;
   await next();
   if (sessionTokenHash && c.res.status < 400) {
-    await setPlatformSetting(
-      c.env.DB,
-      `${STORE_DEVICE_LAST_ACTION_PREFIX}${sessionTokenHash}`,
-      String(Date.now()),
-      staff.id,
-    );
+    await touchStoreDeviceSession(c.env.DB, sessionTokenHash, staff.id, Date.now());
   }
 }
 

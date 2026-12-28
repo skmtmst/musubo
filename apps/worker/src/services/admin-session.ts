@@ -15,6 +15,7 @@ import {
   recordAuditEvent,
   recordLoginAudit,
   setPlatformSetting,
+  touchStoreDeviceSession,
   type StaffMember,
   type TwoFactorChallengePurpose,
 } from '@line-crm/db';
@@ -208,12 +209,7 @@ export async function issueSession(c: Context<Env>, staffId: string, sameSite: '
     unfamiliarAt,
   });
   if (storeDeviceExpiryMs !== null) {
-    await setPlatformSetting(
-      c.env.DB,
-      `auth.store_device.last_action:${sessionTokenHash}`,
-      String(nowMs),
-      staffId,
-    );
+    await touchStoreDeviceSession(c.env.DB, sessionTokenHash, staffId, nowMs);
   }
   if (mfaVerified) await setPlatformSetting(c.env.DB, `auth.mfa.session:${sessionTokenHash}`, staffId, staffId);
   if (unfamiliarAt) {

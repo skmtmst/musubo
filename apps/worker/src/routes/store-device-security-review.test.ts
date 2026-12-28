@@ -799,3 +799,24 @@ describe('店舗共用端末のサーバー側安全検査', () => {
     expect(countLastActionRows()).toBe(0);
   });
 });
+
+it('認証済みtouchの後処理より先にログアウトした場合、操作の印を復活させない', async () => {
+  const hash = await sha256Hex('tok-touch-race');
+  await createAdminSession(fixture.db, hash, 'staff-store-device', new Date(NOW.getTime()+3600000).toISOString());
+  const original = fixture.db.prepare.bind(fixture.db);
+  let interrupted = false;
+  const spy = vi.spyOn(fixture.db, 'prepare').mockImplementation((sql: string) => {
+    if (!interrupted && /INSERT INTO platform_settings/i.test(sql)) {
+      interrupted = true;
+      // 認証後・印の書込前に、別要求のログアウトの削除が完了した順序を再現。
+      fixture.raw.prepare('DELETE FROM admin_sessions WHERE token_hash=?').run(hash);
+      fixture.raw.prepare('DELETE FROM platform_settings WHERE key=?').run(`auth.store_device.last_action:${hash}`);
+    }
+    return original(sql);
+  });
+  try {
+    expect((await callApi('/api/auth/session?touch=1', { bearer: 'lh_session:tok-touch-race' })).status).toBe(200);
+    expect(interrupted).toBe(true);
+    expect(fixture.raw.prepare('SELECT COUNT(*) AS n FROM platform_settings WHERE key=?').get(`auth.store_device.last_action:${hash}`)).toEqual({n:0});
+  } finally { spy.mockRestore(); }
+});
