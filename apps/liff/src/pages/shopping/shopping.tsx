@@ -102,7 +102,7 @@ export default function Shopping() {
     setBusy(false);
     if (trip) setDelivery(trip.delivery);
     const found = await shoppingApi.result(attempt).catch(() => null);
-    if (found) { payTrip.clear(); setLines([]); setOrder(found); show('done'); }
+    if (found) { if (!paid || trip?.attempt === paid) { payTrip.clear(); setLines([]); } setOrder(found); show('done'); }
     else if (paid) { setPaying({ attempt, since: Date.now() }); show('checking'); }
     else { setPaying({ attempt, since: Date.now() }); show('left'); }
     return true;
@@ -115,7 +115,12 @@ export default function Shopping() {
     const value = search.get('paid');
     const paid = value && /^[0-9a-f]{32}$/.test(value) ? value : null;
     if (value !== null) { const next = new URLSearchParams(search); next.delete('paid'); setSearch(next, { replace: true }); }
-    void open().then(async (ready) => { if (ready && !await resume(paid)) show('list'); });
+    void open().then(async (ready) => {
+      if (ready) { if (!await resume(paid)) show('list'); return; }
+      // 支払いの間にお店が公開を止めても、受け付けた注文は見せる。
+      const found = paid && await shoppingApi.result(paid).catch(() => null);
+      if (found) { payTrip.clear(); setOrder(found); show('done'); }
+    });
   }, [open, resume, search, setSearch, show]);
   // スマホの「戻る」で、前の画面がそのまま出てきた時も確かめ直す。
   useEffect(() => {
@@ -234,7 +239,7 @@ export default function Shopping() {
     setCollection(id);
     try { await loadCatalog(id); } catch { setCollection(before); show('failed'); }
   };
-  const backToList = () => { payTrip.clear(); setPaying(null); show('list'); };
+  const backToList = () => { setPaying(null); show(catalog ? 'list' : 'closed'); };
   const reopen = () => { setCollection(''); void open().then((ready) => { if (ready) show('list'); }); };
   const openLink = (url: string) => { if (url) liff.openWindow({ url, external: true }); };
   const close = () => liff.closeWindow();
@@ -244,7 +249,7 @@ export default function Shopping() {
     case 'detail': return detail && <ProductDetail storeName={storeName} {...detail} taxesIncluded={catalog?.taxesIncluded} busy={busy} error={message} onVariant={(variant) => setDetail({ ...detail, variant, quantity: 1 })} onQuantity={(quantity) => setDetail({ ...detail, quantity })} onAdd={() => void addToCart()} onBack={() => show('list')} />;
     case 'cart': return <Cart storeName={storeName} lines={lines} notice={message} busy={busy} savedDelivery={saved !== null} onQuantity={changeCart} onRemove={(index) => changeCart(index, 0)} onNext={() => { if (saved) void toConfirm(delivery); else show('form'); }} onBack={() => show('list')} />;
     case 'form': return <DeliveryForm storeName={storeName} value={delivery} errors={errors} error={message} busy={busy} remember={remember} saved={saved !== null} onRemember={setRemember} onChange={setDelivery} onNext={submitDelivery} onBack={() => show('cart')} />;
-    case 'confirm': return quote && <Confirm storeName={storeName} order={quote} delivery={delivery} saved={saved !== null} busy={busy} blocked={blocked} error={message} legalUrl={quote.legalUrl} onContact={close} onPay={() => void pay(quote.total)} onEdit={() => show('form')} onBack={() => show(saved ? 'cart' : 'form')} />;
+    case 'confirm': return quote && <Confirm storeName={storeName} order={quote} delivery={delivery} taxesIncluded={catalog?.taxesIncluded} saved={saved !== null} busy={busy} blocked={blocked} error={message} legalUrl={quote.legalUrl} onContact={close} onPay={() => void pay(quote.total)} onEdit={() => show('form')} onBack={() => show(saved ? 'cart' : 'form')} />;
     case 'done': return order && <Done storeName={storeName} order={order} onShop={backToList} onClose={close} />;
     case 'orders': return <OrderHistory storeName={storeName} orders={orders} failed={ordersFailed} onBack={() => (catalog ? show('list') : show('closed'))} onOpen={openLink} onReload={() => void openOrders()} />;
     case 'checking': case 'slow': return <Notice storeName={storeName} kind={screen} onAction={close} />;

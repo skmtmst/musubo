@@ -1,14 +1,14 @@
 import { getLineAccountById, recordCustomerEcDelivery } from '@line-crm/db';
+import { logger } from '@line-crm/shared/server';
 import { LineClient } from '@line-crm/line-sdk';
 import type { Env } from '../../worker-env.js';
 import { classifyExternalDeliveryError } from '../../services/external-delivery-retry.js';
 import { customerDestinationBlocked, customerDestinationDigest } from '../../services/customer-deletion-destination.js';
-import { ecNotificationRetryKey } from '../ec-commerce/ec-event-publish.js';
-import { shopOrderMessage } from '../ec-commerce/shop-order-message.js';
+import { ecNotificationRetryKey, shopOrderMessage } from '../ec-commerce/index.js';
 import { MARK } from './checkout.js';
 import { shoppingConfig, ShoppingError, type ShoppingConfig } from './config.js';
 import { adminFor, connectionById, iso, shopConnection, stopConnection, type ShoppingConnectionRow } from './connection.js';
-import { goodsTotal, isAwaiting, readOrders, toOrderEvent } from './orders.js';
+import { goodsTotal, isAwaiting, isPaid, readOrders, toOrderEvent } from './orders.js';
 
 type Bindings = Env['Bindings'];
 type Notice = 'confirmed' | 'paid' | 'shipped' | 'cancelled';
@@ -64,8 +64,8 @@ export async function acceptShopifyEvent(db: D1Database, input: { topic: string;
     if (!customer) return;
     await db.batch([
       db.prepare('INSERT OR IGNORE INTO shopping_orders(connection_id,order_id,customer_ref,order_number,attempt,awaiting_payment,created_at) VALUES(?,?,?,?,?,?,?)')
-        .bind(row.id, order, mark.ref, String(payload.name ?? '').slice(0, 50), mark.attempt, payload.financial_status === 'paid' ? 0 : 1, iso(now)),
-      // その支払いで出したカートだけを空にする。後から入れ直した物は残す。
+        .bind(row.id, order, mark.ref, String(payload.name ?? '').slice(0, 50), mark.attempt, ['paid', 'authorized'].includes(String(payload.financial_status)) ? 0 : 1, iso(now)),
+      // 空にするのは、その支払いで出したカートだけ。後から入れ直した物は残す。
       db.prepare("UPDATE shopping_customers SET cart_json='[]',cart_version=cart_version+1,attempt=NULL,updated_at=? WHERE ref=? AND attempt=?").bind(iso(now), mark.ref, mark.attempt),
       queue(db, row.id, order, 'confirmed', '', now),
       ...(payload.financial_status === 'paid' ? [queue(db, row.id, order, 'fee', '', now)] : []),
@@ -74,17 +74,24 @@ export async function acceptShopifyEvent(db: D1Database, input: { topic: string;
   if (topic === 'orders/paid' && mark) {
     // 注文の合図より先に届くことがある。まだ注文を残していない時は、Shopify に送り直してもらう。
     const known = await db.prepare('SELECT awaiting_payment FROM shopping_orders WHERE connection_id=? AND order_id=?').bind(row.id, order).first<{ awaiting_payment: number }>();
-    if (!known) throw new ShoppingError('order_not_ready', 409);
+    if (!known) {
+      // 断り続けると、Shopify はお店の合図の登録ごと消す。お客さまの情報を消した後や、注文から時間がたった物は受け取って終える。
+      const customer = await db.prepare('SELECT 1 FROM shopping_customers WHERE ref=? AND connection_id=?').bind(mark.ref, row.id).first();
+      if (customer && now - Date.parse(String(payload.created_at)) < ORDER_LAG_MS) throw new ShoppingError('order_not_ready', 409);
+      return;
+    }
     await db.batch([queue(db, row.id, order, 'fee', '', now), ...(known.awaiting_payment ? [queue(db, row.id, order, 'paid', '', now)] : [])]);
   }
   if (topic === 'orders/cancelled') await queue(db, row.id, order, 'cancelled', '', now).run();
 }
 
+/** お知らせだけの回数。利用料は、期限の7日まで続ける。 */
 const MAX_ATTEMPTS = 8;
 /** LINE の再送の印は24時間だけ効く。それを過ぎたら、二重に届くのを避けて止める。 */
 const NOTICE_MS = 23 * 3_600_000;
 const FEE_MS = 7 * 86_400_000;
-const wait = (attempts: number): number => Math.min(6 * 3_600_000, 60_000 * 4 ** (attempts - 1));
+const ORDER_LAG_MS = 3_600_000;
+const wait = (attempts: number): number => Math.min(6 * 3_600_000, 60_000 * 4 ** Math.min(attempts - 1, 6));
 
 class Skip extends Error { constructor(public code: string) { super(code); } }
 
@@ -129,11 +136,11 @@ async function sendNotice(env: Bindings, config: ShoppingConfig, row: ShoppingCo
 
 /** 売れた商品の代金に、承認された率をかけて Shopify の請求にのせる。注文1件に1回だけ。 */
 async function chargeFee(env: Bindings, config: ShoppingConfig, row: ShoppingConnectionRow, event: EventRow): Promise<void> {
-  if (!row.fee_line_id) throw new ShoppingError('fee_not_approved');
+  if (!row.fee_line_id || !row.fee_percent) throw new ShoppingError('fee_not_approved');
   const [order] = await readOrders(env, config, row, [event.order_id]);
   if (!order) throw new ShoppingError('order_unreadable');
-  if (isAwaiting(order)) throw new ShoppingError('order_not_paid');
-  const amount = Math.floor(goodsTotal(order) * config.feePercent / 100);
+  if (!isPaid(order)) throw new ShoppingError('order_not_paid');
+  const amount = Math.floor(goodsTotal(order) * row.fee_percent / 100);
   if (amount < 1) throw new Skip('fee_zero');
   const data = await adminFor<{ appUsageRecordCreate: { appUsageRecord: { id: string } | null; userErrors: Array<{ message: string }> } }>(env, config, row,
     'mutation($line:ID!,$price:MoneyInput!,$description:String!,$key:String){appUsageRecordCreate(subscriptionLineItemId:$line,price:$price,description:$description,idempotencyKey:$key){appUsageRecord{id} userErrors{message}}}',
@@ -141,13 +148,15 @@ async function chargeFee(env: Bindings, config: ShoppingConfig, row: ShoppingCon
   if (!data.appUsageRecordCreate.appUsageRecord) throw /exceeds balance/i.test(data.appUsageRecordCreate.userErrors[0]?.message ?? '') ? new Skip('fee_cap_reached') : new ShoppingError('fee_failed');
 }
 
-/** 順番を待つ合図を片付ける。受けた直後と、5分ごとに動く。 */
-export async function runShoppingEvents(env: Bindings, now = Date.now(), limit = 20): Promise<{ done: number; failed: number }> {
+/** 順番を待つ合図を片付ける。受けた直後と、5分ごとに動く。`feesOf` は、解除する店の利用料だけを今すぐ片付ける。 */
+export async function runShoppingEvents(env: Bindings, { now = Date.now(), limit = 20, feesOf = null }: { now?: number; limit?: number; feesOf?: string | null } = {}): Promise<{ done: number; failed: number }> {
   const result = { done: 0, failed: 0 };
   const config = shoppingConfig(env);
   if (!config) return result;
   const db = env.DB;
-  const due = await db.prepare("SELECT * FROM shopping_events WHERE status='queued' AND next_at<=? ORDER BY next_at,created_at LIMIT ?").bind(iso(now), limit).all<EventRow>();
+  const due = feesOf
+    ? await db.prepare("SELECT * FROM shopping_events WHERE status='queued' AND kind='fee' AND connection_id=? ORDER BY created_at LIMIT 200").bind(feesOf).all<EventRow>()
+    : await db.prepare("SELECT * FROM shopping_events WHERE status='queued' AND next_at<=? ORDER BY next_at,created_at LIMIT ?").bind(iso(now), limit).all<EventRow>();
   for (const event of due.results) {
     const attempts = event.attempts + 1;
     const claimed = await db.prepare("UPDATE shopping_events SET attempts=?,next_at=? WHERE id=? AND status='queued' AND attempts=?").bind(attempts, iso(now + wait(attempts)), event.id, event.attempts).run();
@@ -163,8 +172,9 @@ export async function runShoppingEvents(env: Bindings, now = Date.now(), limit =
       result.done++;
     } catch (error) {
       if (error instanceof Skip) { await settle('skipped', error.code); continue; }
-      const last = attempts >= MAX_ATTEMPTS || now + wait(attempts) > Date.parse(event.created_at) + (event.kind === 'fee' ? FEE_MS : NOTICE_MS);
+      const last = (event.kind !== 'fee' && attempts >= MAX_ATTEMPTS) || now + wait(attempts) > Date.parse(event.created_at) + (event.kind === 'fee' ? FEE_MS : NOTICE_MS);
       await settle(last ? 'failed' : 'queued', error instanceof ShoppingError ? error.code : 'send_failed');
+      if (last && event.kind === 'fee') logger.error('shopping_fee_uncollected', { failedCount: 1 });
       result.failed++;
     }
   }

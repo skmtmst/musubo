@@ -1,5 +1,5 @@
 import type { Env } from '../../worker-env.js';
-import type { EcEvent } from '../ec-commerce/member-snapshot.js';
+import type { EcEvent } from '../ec-commerce/index.js';
 import type { ShoppingConfig } from './config.js';
 import { adminFor, type ShoppingConnectionRow } from './connection.js';
 
@@ -17,7 +17,10 @@ export interface ShopOrder {
 const ORDER = 'id name createdAt cancelledAt displayFinancialStatus displayFulfillmentStatus statusPageUrl currentTotalPriceSet{shopMoney{amount}} currentSubtotalPriceSet{shopMoney{amount}} totalShippingPriceSet{shopMoney{amount}} shippingLine{title} lineItems(first:20){nodes{name quantity image{url(transform:{maxWidth:200})} discountedTotalSet{shopMoney{amount}}}} fulfillments(first:20){id trackingInfo(first:1){company number url}}';
 const yen = (value: { shopMoney: { amount: string } }): number => Math.round(Number(value.shopMoney.amount));
 const PAID = ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'];
-export const isAwaiting = (order: ShopOrder): boolean => !PAID.includes(order.displayFinancialStatus ?? '');
+/** お店が売上を確定し、代金を受け取ったか。利用料はこの後に請求する。 */
+export const isPaid = (order: ShopOrder): boolean => PAID.includes(order.displayFinancialStatus ?? '');
+/** お客さまがまだ払っていないか。カードの枠を押さえた（売上の確定待ち）注文は、お客さまの支払いは済んでいる。 */
+export const isAwaiting = (order: ShopOrder): boolean => !isPaid(order) && order.displayFinancialStatus !== 'AUTHORIZED';
 export const goodsTotal = (order: ShopOrder): number => yen(order.currentSubtotalPriceSet);
 
 export async function readOrders(env: Env['Bindings'], config: ShoppingConfig, row: ShoppingConnectionRow, ids: string[]): Promise<ShopOrder[]> {

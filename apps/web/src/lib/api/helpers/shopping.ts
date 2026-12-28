@@ -5,6 +5,8 @@ export interface ShoppingConnection {
   ready: boolean
   connected: boolean
   shopName: string | null
+  /** つながっているが、今の Shopify の状態を読めない。つなぎ直しと解除だけができる。 */
+  unreadable: boolean
   adminUrl: string | null
   /** musubo の利用料を、お店が Shopify で承認したか。まだの間は公開できない。 */
   billingApproved: boolean

@@ -31,11 +31,12 @@ export default function ShopifyConnect({ accountId, connection, returned, onChan
   onClose: () => void
 }) {
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(() => connection.connected ? '' : RETURNED[returned ?? ''] ?? '')
+  const [error, setError] = useState(() => connection.connected && !connection.unreadable ? '' : RETURNED[returned ?? ''] ?? '')
   const [stopping, setStopping] = useState(false)
   const [published, setPublished] = useState(connection.published)
   const [collectionId, setCollectionId] = useState(connection.collectionId ?? '')
 
+  const settled = connection.connected && !connection.unreadable
   const canPublish = connection.billingApproved && connection.legalNotice
 
   const run = async (label: string, work: () => Promise<void>) => {
@@ -71,18 +72,18 @@ export default function ShopifyConnect({ accountId, connection, returned, onChan
   return (
     <Dialog
       open
-      title={connection.connected ? 'Shopify' : 'Shopify をつなぐ'}
+      title={settled ? 'Shopify' : 'Shopify をつなぐ'}
       description="Shopify の商品を、LINE の中のショッピングで見せて売ります。商品・在庫・配送・返金は、今までどおり Shopify で行います。"
       designWidth={600}
       footerAlign="center"
       cancelLabel="閉じる"
       busy={busy}
       error={error || undefined}
-      confirmLabel={connection.connected ? '保存する' : 'Shopify を開く'}
-      onConfirm={() => void (connection.connected ? save() : start())}
+      confirmLabel={settled ? '保存する' : 'Shopify を開く'}
+      onConfirm={() => void (settled ? save() : start())}
       onCancel={onClose}
     >
-      {connection.connected ? (
+      {settled ? (
         <div className={styles.body}>
           <Notice tone="success">{connection.shopName} とつながっています。</Notice>
           {!connection.billingApproved ? <Notice tone="warn" action={connection.billingUrl ? <Button size="compact" href={connection.billingUrl}>Shopify で承認する</Button> : undefined}>利用料の承認がまだです。承認すると公開できます。</Notice>
@@ -105,6 +106,7 @@ export default function ShopifyConnect({ accountId, connection, returned, onChan
         </div>
       ) : (
         <div className={styles.body}>
+          {connection.unreadable ? <Notice tone="warn" action={<Button size="compact" variant="danger-outline" onClick={() => setStopping(true)}>連携を解除</Button>}>{connection.shopName} の情報を読めませんでした。時間をおいても変わらない時は、つなぎ直してください。</Notice> : null}
           <Steps label="Shopify をつなぐ手順" layout="guidance" steps={STEPS.map((label) => ({ label, state: 'todo' }))} />
           <p className={styles.text}>売れた分に応じて、musubo の利用料がかかります。率と上限は、Shopify の承認の画面に出ます。請求は Shopify にまとまります。</p>
         </div>

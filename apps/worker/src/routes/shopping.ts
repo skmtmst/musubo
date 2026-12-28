@@ -2,9 +2,8 @@ import { Hono, type Context } from 'hono';
 import type { Env } from '../worker-env.js';
 import { logger } from '@line-crm/shared/server';
 import { readBoundedBytes } from '../lib/input-errors.js';
-import { featureJobCanRun } from '../services/feature-enforcement.js';
 import { GapError, gapAccount, gapBody, gapWrite } from '../services/gap-common.js';
-import { sha256Hex } from '../features/ai-connect/secrets.js';
+import { sha256Hex } from '../features/ai-connect/index.js';
 import {
   acceptShopifyEvent, accountConnection, bindTicket, feeApprovalUrl, finishConnect, isShopDomain, openTicket, readShopStatus, runShoppingEvents, SHOPIFY_CALLBACK, SHOPIFY_SCOPES, shoppingConfig,
   ShoppingError, shopToken, stateOf, stopConnection, uninstallApp, validShopifyQuery, validShopifyWebhook, WEBHOOK_PATH, type ShoppingConfig,
@@ -35,15 +34,19 @@ shopping.get('/api/shopping/connection', async (c) => {
   const config = shoppingConfig(c.env);
   const row = config ? await accountConnection(c.env.DB, account) : null;
   if (!config || !row) {
-    return c.json({ success: true, data: { ready: config !== null, connected: false, shopName: null, adminUrl: null, billingApproved: false, billingUrl: null, legalNotice: false, published: false, collectionId: null, collections: [] } });
+    return c.json({ success: true, data: { ready: config !== null, connected: false, shopName: null, adminUrl: null, unreadable: false, billingApproved: false, billingUrl: null, legalNotice: false, published: false, collectionId: null, collections: [] } });
   }
-  const status = await readShopStatus(c.env, config, row);
+  // Shopify が読めなくても、つなぎ直しと解除はできるように、つながっていることは返す。
+  const status = await readShopStatus(c.env, config, row).catch(() => null);
+  if (!status) {
+    return c.json({ success: true, data: { ready: true, connected: true, shopName: row.shop_name, adminUrl: `https://${row.shop_domain}/admin`, unreadable: true, billingApproved: false, billingUrl: null, legalNotice: false, published: row.published === 1, collectionId: row.collection_id, collections: [] } });
+  }
   // 承認の画面を用意すると Shopify に申し込みが1つできる。承認できる人が開いた時だけ用意する。
   const staff = c.get('staff');
   const canApprove = !staff.readOnly && ['owner', 'admin'].includes(staff.role);
   return c.json({ success: true, data: {
-    ready: true, connected: true, shopName: row.shop_name, adminUrl: `https://${row.shop_domain}/admin`,
-    billingApproved: status.feeLineId !== null, billingUrl: status.feeLineId || !canApprove ? null : await feeApprovalUrl(row.shop_domain, await shopToken(c.env, config, row), config),
+    ready: true, connected: true, shopName: row.shop_name, adminUrl: `https://${row.shop_domain}/admin`, unreadable: false,
+    billingApproved: status.feeLineId !== null, billingUrl: status.feeLineId || !canApprove ? null : await shopToken(c.env, config, row).then((token) => feeApprovalUrl(row.shop_domain, token, config)).catch(() => null),
     legalNotice: status.legalUrl !== null, published: row.published === 1, collectionId: row.collection_id, collections: status.collections,
   } });
 });
@@ -78,6 +81,8 @@ shopping.delete('/api/shopping/connection', async (c) => {
   const config = ready(c);
   const row = await accountConnection(c.env.DB, account);
   if (!row) throw new ShoppingError('not_connected', 404);
+  // 待っている利用料は、鍵が消える前に請求にのせる。
+  await runShoppingEvents(c.env, { feesOf: row.id });
   // 鍵は止めると消えるので、先に受け取っておく。受け取れなくても、musubo 側は必ず止める。
   const token = await shopToken(c.env, config, row).catch(() => null);
   await stopConnection(c.env.DB, row.id, Date.now());
@@ -147,6 +152,3 @@ shopping.post(WEBHOOK_PATH, async (c) => {
   c.executionCtx.waitUntil(runShoppingEvents(c.env).catch(() => logger.error('shopping_events_failed')));
   return c.json({ success: true });
 });
-
-/** お客さまの画面から使う口が、今このお店で使えるか。 */
-export const shoppingAllowed = (db: D1Database, accountId: string): Promise<boolean> => featureJobCanRun(db, { accountId, featureId: 'external_integrations', job: 'shopping' });

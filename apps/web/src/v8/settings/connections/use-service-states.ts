@@ -48,7 +48,7 @@ function readers(accountId: string, canManage: boolean, style: AccountStyle | nu
     } },
     { keys: ['shopify'], read: async () => {
       const { data } = await shoppingApi.connection(accountId)
-      return { shopify: data, states: { shopify: data.connected ? data.published ? 'on' : 'started' : data.ready ? 'off' : 'hidden' } }
+      return { shopify: data, states: { shopify: data.unreadable ? 'paused' : data.connected ? data.published ? 'on' : 'started' : data.ready ? 'off' : 'hidden' } }
     } },
     ...(canManage ? [{ keys: ['claude', 'chatgpt'], read: async (): Promise<Update> => {
       const { data } = await fetchApi<{ data: Array<{ name: string; status: string }> }>(`/api/ai-connect/connections?account_id=${encodeURIComponent(accountId)}`)

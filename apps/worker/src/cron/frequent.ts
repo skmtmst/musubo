@@ -108,7 +108,7 @@ export async function runFrequentHeavyJobs(
       name: 'shopping events',
       run: async () => {
         const { runShoppingEvents } = await import('../features/shopping/index.js');
-        const result = await runShoppingEvents(env, event.scheduledTime);
+        const result = await runShoppingEvents(env, { now: event.scheduledTime });
         if (result.done + result.failed > 0) logger.log('shopping_events');
       },
     },

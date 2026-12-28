@@ -9274,6 +9274,8 @@ CREATE TABLE shopping_connections (
  refresh_lease_until TEXT,
  taxes_included INTEGER NOT NULL DEFAULT 1 CHECK(taxes_included IN(0,1)),
  fee_line_id TEXT,
+ -- お店が Shopify で承認した率（%）。請求は、今の設定ではなく、この率で計算する。
+ fee_percent REAL CHECK(fee_percent IS NULL OR (fee_percent>0 AND fee_percent<100)),
  published INTEGER NOT NULL DEFAULT 0 CHECK(published IN(0,1)),
  collection_id TEXT,
  version INTEGER NOT NULL DEFAULT 1,

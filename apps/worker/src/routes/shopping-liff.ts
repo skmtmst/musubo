@@ -6,7 +6,6 @@ import {
   shoppingConfig, ShoppingError, toPastOrder, toPlacedOrder, type ShoppingConfig, type ShoppingConnectionRow, type ShoppingCustomer,
 } from '../features/shopping/index.js';
 import { resolveAccountIdFromLiff, verifyCallerLineUserId } from './booking/identity.js';
-import { shoppingAllowed } from './shopping.js';
 
 /** LINE の中のショッピング。どの口も、LINE の本人・LINE アカウント・お店の3つで照らし合わせる。 */
 export const shoppingLiff = new Hono<Env>();
@@ -25,7 +24,7 @@ async function shopper(c: Context<Env>, options: { evenClosed?: boolean } = {}):
   if (!account || !lineUserId) throw new ShoppingError('unauthorized', 401);
   const config = shoppingConfig(c.env);
   const row = config ? await accountConnection(c.env.DB, account) : null;
-  if (!config || !row || !await shoppingAllowed(c.env.DB, account) || (!row.published && !options.evenClosed)) throw new ShoppingError('closed', 404);
+  if (!config || !row || (!row.published && !options.evenClosed)) throw new ShoppingError('closed', 404);
   const friend = await c.env.DB.prepare('SELECT id FROM friends WHERE line_account_id=? AND line_platform_user_id=?').bind(account, lineUserId).first<{ id: string }>();
   if (!friend) throw new ShoppingError('friend_required', 403);
   return { config, row, customer: await openCustomer(c.env.DB, row.id, friend.id, Date.now()) };
@@ -48,7 +47,7 @@ shoppingLiff.get('/api/liff/shopping/cart', async (c) => {
   const { config, row, customer } = await shopper(c);
   const items = cartOf(customer);
   const [lines, delivery] = await Promise.all([readCartLines(c.env, config, row, items), savedDelivery(c.env, customer)]);
-  // お店が消した商品は、カートからも外す。残すと、いつまでも支払いへ進めない。
+  // もう売っていない商品は、カートからも外す。残すと、いつまでも支払いへ進めない。
   const gone = items.find((item) => !lines.some((line) => line.variant.id === item.v));
   if (gone) await setCartItem(c.env.DB, customer, gone.v, 0, false, Date.now()).catch(() => undefined);
   return c.json({ success: true, data: { lines, delivery } });

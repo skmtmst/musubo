@@ -18,7 +18,7 @@ const delivery = { lastName: '見本', firstName: '花子', phone: '03-1234-5678
 
 let d: ReturnType<typeof gapFixture>;
 /** 見本の Shopify と LINE。何を頼まれたかを残す。 */
-let world: { fee: boolean; legal: boolean; financial: string; available: boolean; shipping: boolean; total: number; lineStatus: number; refreshes: number; carts: Array<Record<string, any>>; pushes: Array<{ to: string; text: string; key: string | null }>; charges: Array<Record<string, any>>; uninstalled: number };
+let world: { fee: boolean; testFee: boolean; percent: number; legal: boolean; financial: string; available: boolean; shipping: boolean; total: number; lineStatus: number; refreshes: number; carts: Array<Record<string, any>>; pushes: Array<{ to: string; text: string; key: string | null }>; charges: Array<Record<string, any>>; uninstalled: number };
 
 const product = () => ({ id: 'gid://shopify/Product/1', title: '見本の商品', description: '', images: { nodes: [{ url: 'https://cdn.shopify.com/a.jpg' }] },
   variants: { nodes: [{ id: VARIANT, title: 'Default Title', availableForSale: world.available, price: { amount: '800.0' }, compareAtPrice: null }] } });
@@ -27,7 +27,7 @@ const cart = () => ({ id: 'gid://shopify/Cart/x', checkoutUrl: `https://${SHOP}/
 const order = () => ({ id: ORDER, name: '#1001', createdAt: '2026-12-26T10:00:00Z', cancelledAt: null, displayFinancialStatus: world.financial, displayFulfillmentStatus: 'UNFULFILLED', statusPageUrl: `https://${SHOP}/orders/1`,
   currentTotalPriceSet: { shopMoney: { amount: '2470.0' } }, currentSubtotalPriceSet: { shopMoney: { amount: '1600.0' } }, totalShippingPriceSet: { shopMoney: { amount: '870.0' } }, shippingLine: { title: '通常配送' }, lineItems: { nodes: [{ name: '見本の商品', quantity: 2, image: null, discountedTotalSet: { shopMoney: { amount: '1600.0' } } }] },
   fulfillments: [{ id: 'gid://shopify/Fulfillment/5', trackingInfo: [{ company: 'Yamato (JA)', number: '0000-0000', url: 'https://track.example/0' }] }] });
-const installation = () => ({ activeSubscriptions: world.fee ? [{ status: 'ACTIVE', lineItems: [{ id: 'gid://shopify/AppSubscriptionLineItem/1', plan: { pricingDetails: { __typename: 'AppUsagePricing' } } }] }] : [] });
+const installation = () => ({ activeSubscriptions: world.fee ? [{ status: 'ACTIVE', test: world.testFee, lineItems: [{ id: 'gid://shopify/AppSubscriptionLineItem/1', plan: { pricingDetails: { __typename: 'AppUsagePricing', terms: `LINE のショッピングで売れた商品の代金の ${world.percent}%` } } }] }] : [] });
 
 function answer(query: string, variables: Record<string, any>): Record<string, unknown> {
   if (query.includes('webhookSubscriptionCreate')) return { webhookSubscriptionCreate: { userErrors: [] } };
@@ -42,6 +42,7 @@ function answer(query: string, variables: Record<string, any>): Record<string, u
   if (query.includes('...on Order')) return { nodes: (variables.ids as string[]).map((id) => (id === ORDER ? order() : null)) };
   if (query.includes('inventoryQuantity')) return { nodes: [{ id: VARIANT, inventoryQuantity: 2, inventoryPolicy: 'DENY', inventoryItem: { tracked: true } }] };
   if (query.includes('...on ProductVariant{id product')) return { nodes: (variables.ids as string[]).map((id) => (id === VARIANT ? { id, product: product() } : null)) };
+  if (query.includes('...on Product{')) return { nodes: (variables.ids as string[]).map(() => product()) };
   if (query.includes('collection(id:$id)')) return { collection: { products: { nodes: [product()], pageInfo: { hasNextPage: false, endCursor: null } } } };
   if (query.includes('products(first')) return { products: { nodes: [product()], pageInfo: { hasNextPage: false, endCursor: null } }, collections: { nodes: [{ id: COLLECTION, title: 'LINE用', products: { nodes: [{ id: 'p' }] } }] } };
   throw new Error(`見本に無い問い合わせ: ${query.slice(0, 80)}`);
@@ -51,7 +52,7 @@ beforeEach(() => {
   d = gapFixture();
   d.raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id,liff_id) VALUES('a2','ch3','2号店','t','s','t','liff-a2')");
   d.raw.exec("UPDATE line_accounts SET login_channel_id='login-a' WHERE id='a'; UPDATE line_accounts SET login_channel_id='login-b' WHERE id='b'");
-  world = { fee: true, legal: true, financial: 'PAID', available: true, shipping: true, total: 2470, lineStatus: 200, refreshes: 0, carts: [], pushes: [], charges: [], uninstalled: 0 };
+  world = { fee: true, testFee: true, percent: 2, legal: true, financial: 'PAID', available: true, shipping: true, total: 2470, lineStatus: 200, refreshes: 0, carts: [], pushes: [], charges: [], uninstalled: 0 };
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     const body = String(init?.body ?? '');
@@ -133,6 +134,29 @@ describe('お店の Shopify をつなぐ', () => {
     const read = async (staff?: AuthenticatedStaff) => (await data(await call('/api/shopping/connection?account_id=a', 'GET', undefined, staff))).billingUrl;
     expect(await read()).toBe('https://admin.shopify.com/approve');
     expect(await read({ ...gapOwner, id: 's', role: 'staff' })).toBeNull();
+  });
+
+  it('試験の承認は、本番の請求には使わない', async () => {
+    await connect();
+    world.testFee = false;
+    expect(await data(await call('/api/shopping/connection?account_id=a'))).toMatchObject({ billingApproved: false, billingUrl: 'https://admin.shopify.com/approve' });
+  });
+
+  it('使用中のお店は、新しい鍵を受け取る前に断る', async () => {
+    await connect();
+    const asked = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/admin/oauth/access_token')).length;
+    const before = asked();
+    expect(await connect('a2')).toContain('shopify=in_use');
+    expect(asked()).toBe(before);
+  });
+
+  it('Shopify が読めなくても、つなぎ直しと解除はできる', async () => {
+    await connect();
+    d.raw.exec("UPDATE shopping_connections SET access_token_encrypted=NULL,refresh_token_encrypted=NULL");
+    expect(await data(await call('/api/shopping/connection?account_id=a'))).toMatchObject({ connected: true, unreadable: true, shopName: '見本の店' });
+    expect(await connect()).toContain('shopify=done');
+    d.raw.exec("UPDATE shopping_connections SET access_token_encrypted=NULL,refresh_token_encrypted=NULL");
+    expect((await call('/api/shopping/connection?account_id=a', 'DELETE')).status).toBe(200);
   });
 
   it('特定商取引法の表示が無い店・無くなったコレクションでは公開できない', async () => {
@@ -259,7 +283,7 @@ describe('注文の知らせ', () => {
     expect(await data(await liff(`result?attempt=${attempt}`))).toBeNull();
     expect(await webhook('orders/create', created(mark))).toBe(200);
     expect(await webhook('orders/create', created(mark))).toBe(200);
-    expect(await webhook('orders/paid', { id: 900, note_attributes: mark })).toBe(200);
+    expect(await webhook('orders/paid', { id: 900, note_attributes: mark, created_at: new Date().toISOString() })).toBe(200);
     expect(world.pushes).toHaveLength(1);
     expect(world.pushes[0]).toMatchObject({ to: 'Uf' });
     expect(world.pushes[0]!.text).toContain('ご注文ありがとうございます');
@@ -277,14 +301,14 @@ describe('注文の知らせ', () => {
     expect(world.pushes[0]!.text).toContain('ご注文を受け付けました');
     expect(world.charges).toHaveLength(0);
     world.financial = 'PAID';
-    await webhook('orders/paid', { id: 900, note_attributes: mark });
+    await webhook('orders/paid', { id: 900, note_attributes: mark, created_at: new Date().toISOString() });
     expect(world.pushes.map((push) => push.text).join()).toContain('お支払いを確認しました');
     expect(world.pushes).toHaveLength(2);
   });
 
   it('支払い済みの合図が先に届いたら、Shopify に送り直してもらう', async () => {
     const { mark } = await toCheckout();
-    expect(await webhook('orders/paid', { id: 900, note_attributes: mark })).toBe(409);
+    expect(await webhook('orders/paid', { id: 900, note_attributes: mark, created_at: new Date().toISOString() })).toBe(409);
   });
 
   it('発送とキャンセルを送る。発送は配送会社を日本語で出す', async () => {
@@ -310,8 +334,8 @@ describe('注文の知らせ', () => {
     await webhook('orders/create', created(mark));
     expect(world.pushes).toHaveLength(0);
     world.lineStatus = 200;
-    await runShoppingEvents(env(), Date.now() + 2 * 60_000);
-    await runShoppingEvents(env(), Date.now() + 3 * 60_000);
+    await runShoppingEvents(env(), { now: Date.now() + 2 * 60_000 });
+    await runShoppingEvents(env(), { now: Date.now() + 3 * 60_000 });
     expect(world.pushes).toHaveLength(1);
     expect(world.pushes[0]!.key).toMatch(/^[0-9a-f-]{36}$/);
   });
@@ -327,8 +351,38 @@ describe('注文の知らせ', () => {
   it('利用料は、支払われた商品の代金に対して1回だけ', async () => {
     const { mark } = await toCheckout();
     await webhook('orders/create', created(mark));
-    await webhook('orders/paid', { id: 900, note_attributes: mark });
+    await webhook('orders/paid', { id: 900, note_attributes: mark, created_at: new Date().toISOString() });
     expect(world.charges).toMatchObject([{ price: { amount: 32, currencyCode: 'JPY' }, key: `musubo-${ORDER}` }]);
+  });
+
+  it('利用料は、今の設定ではなく、お店が承認した率で請求する', async () => {
+    const { mark } = await toCheckout();
+    const old = { ...ENV };
+    ENV.SHOPIFY_FEE_PERCENT = '5';
+    try { await webhook('orders/create', created(mark)); } finally { Object.assign(ENV, old); }
+    expect(world.charges).toMatchObject([{ price: { amount: 32 } }]);
+  });
+
+  it('利用料は、お知らせの回数の上限を過ぎても7日までは続け、解除の前にものせる', async () => {
+    const { mark } = await toCheckout();
+    world.financial = 'AUTHORIZED';
+    await webhook('orders/create', created(mark, 'authorized'));
+    expect(world.pushes[0]!.text).toContain('ご注文ありがとうございます');
+    await webhook('orders/paid', { id: 900, note_attributes: mark, created_at: new Date().toISOString() });
+    expect(world.charges).toHaveLength(0);
+    d.raw.exec("UPDATE shopping_events SET attempts=12 WHERE kind='fee'");
+    await runShoppingEvents(env(), { now: Date.now() + 86_400_000 });
+    expect(count("shopping_events WHERE kind='fee' AND status='queued'")).toBe(1);
+    world.financial = 'PAID';
+    expect((await call('/api/shopping/connection?account_id=a', 'DELETE')).status).toBe(200);
+    expect(world.charges).toHaveLength(1);
+  });
+
+  it('お客さまの記録が消えた後・時間がたった入金の合図は、受け取って終える', async () => {
+    const { mark } = await toCheckout();
+    expect(await webhook('orders/paid', { id: 900, note_attributes: mark, created_at: new Date(Date.now() - 2 * 3_600_000).toISOString() })).toBe(200);
+    d.raw.exec('DELETE FROM shopping_customers');
+    expect(await webhook('orders/paid', { id: 900, note_attributes: mark, created_at: new Date().toISOString() })).toBe(200);
   });
 
   it('公開を止めている間も注文履歴は見られ、アプリを外されたら止まる', async () => {

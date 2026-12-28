@@ -122,11 +122,26 @@ describe('支払いの画面から戻った時', () => {
   beforeEach(() => { payTrip.write({ attempt: 'try', delivery: home, total: 2470 }); });
 
   it('注文が届いていれば、完了を出して、戻るための控えを消す', async () => {
+    payTrip.write({ attempt: PAID, delivery: home, total: 2470 });
     server.result.mockResolvedValue(placed);
     open(`?paid=${PAID}`);
     expect(await screen.findByText('ご注文ありがとうございます')).toBeTruthy();
     expect(screen.getByText(/#1001/)).toBeTruthy();
     expect(payTrip.read()).toBeNull();
+  });
+
+  it('前の注文のリンクを開いても、今のカートと支払いの控えは消さない', async () => {
+    server.result.mockResolvedValue(placed);
+    open(`?paid=${PAID}`);
+    expect(await screen.findByText('ご注文ありがとうございます')).toBeTruthy();
+    expect(payTrip.read()).toMatchObject({ attempt: 'try' });
+  });
+
+  it('支払いの間に公開が止まっても、受け付けた注文は見せる', async () => {
+    server.catalog.mockRejectedValue(Object.assign(new Error('closed'), { code: 'closed' }));
+    server.result.mockResolvedValue(placed);
+    open(`?paid=${PAID}`);
+    expect(await screen.findByText('ご注文ありがとうございます')).toBeTruthy();
   });
 
   it('スマホの控えが消えていても、行き先に付いた支払いの回で完了を出す', async () => {

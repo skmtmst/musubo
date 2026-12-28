@@ -1,6 +1,6 @@
 import { decryptCredential, encryptCredential } from '@line-crm/db';
 import type { Env } from '../../worker-env.js';
-import { newSecret, sha256Hex } from '../ai-connect/secrets.js';
+import { newSecret, sha256Hex } from '../ai-connect/index.js';
 import { SHOPIFY_SCOPES, ShoppingError, type ShoppingConfig } from './config.js';
 import { requestShopifyTokens, shopifyAdmin, type ShopifyTokens } from './shopify-client.js';
 
@@ -12,7 +12,7 @@ export const iso = (time: number): string => new Date(time).toISOString();
 export interface ShoppingConnectionRow {
   id: string; organization_id: string; account_id: string; shop_domain: string; shop_name: string; status: 'active' | 'stopped';
   access_token_encrypted: string | null; access_expires_at: string | null; refresh_token_encrypted: string | null;
-  taxes_included: number; fee_line_id: string | null; published: number; collection_id: string | null; version: number;
+  taxes_included: number; fee_line_id: string | null; fee_percent: number | null; published: number; collection_id: string | null; version: number;
 }
 
 /** 店も契約も生きている接続だけを使わせる。 */
@@ -86,7 +86,7 @@ export const adminFor = async <T>(env: Bindings, config: ShoppingConfig, row: Sh
 
 const TOPICS: ReadonlyArray<[topic: string, fields: string[]]> = [
   ['ORDERS_CREATE', ['id', 'name', 'note_attributes', 'financial_status']],
-  ['ORDERS_PAID', ['id', 'note_attributes']],
+  ['ORDERS_PAID', ['id', 'note_attributes', 'created_at']],
   ['ORDERS_CANCELLED', ['id', 'note_attributes']],
   ['FULFILLMENTS_CREATE', ['id', 'order_id']],
   ['APP_UNINSTALLED', ['id']],
@@ -99,29 +99,37 @@ async function subscribeWebhooks(shop: string, token: string, config: ShoppingCo
     const data = await shopifyAdmin<{ webhookSubscriptionCreate: { userErrors: Array<{ message: string }> } }>(shop, token,
       'mutation($topic:WebhookSubscriptionTopic!,$input:WebhookSubscriptionInput!){webhookSubscriptionCreate(topic:$topic,webhookSubscription:$input){userErrors{message}}}',
       { topic, input: { uri, format: 'JSON', includeFields } });
-    // つなぎ直した時は、同じ合図がもう登録されている。それは成功とみなす。
+    // 同じ合図がもう登録されている時は、成功とみなす。
     if (data.webhookSubscriptionCreate.userErrors.some((error) => !/already been taken/i.test(error.message))) throw new ShoppingError('webhook_failed');
   }
 }
 
 /** 利用料を承認する画面の URL。もう承認されていれば null。 */
 export async function feeApprovalUrl(shop: string, token: string, config: ShoppingConfig): Promise<string | null> {
-  const active = await activeFeeLine(shop, token);
-  if (active) return null;
+  if (approvedFee(await shopifyAdmin<Installation>(shop, token, `{${INSTALLATION}}`), config)) return null;
   const data = await shopifyAdmin<{ appSubscriptionCreate: { confirmationUrl: string | null; userErrors: unknown[] } }>(shop, token,
     'mutation($name:String!,$url:URL!,$test:Boolean,$lines:[AppSubscriptionLineItemInput!]!){appSubscriptionCreate(name:$name,returnUrl:$url,test:$test,lineItems:$lines){confirmationUrl userErrors{message}}}', {
       name: 'musubo ショッピング', url: `${config.adminUrl}/settings/connections?shopify=done`, test: config.feeTest,
-      lines: [{ plan: { appUsagePricingDetails: { terms: `LINE のショッピングで売れた商品の代金の ${config.feePercent}%`, cappedAmount: { amount: config.feeCap, currencyCode: 'JPY' } } } }],
+      lines: [{ plan: { appUsagePricingDetails: { terms: feeTerms(config.feePercent), cappedAmount: { amount: config.feeCap, currencyCode: 'JPY' } } } }],
     });
   if (!data.appSubscriptionCreate.confirmationUrl || data.appSubscriptionCreate.userErrors.length) throw new ShoppingError('billing_failed');
   return data.appSubscriptionCreate.confirmationUrl;
 }
 
-interface Installation { currentAppInstallation: { activeSubscriptions: Array<{ status: string; lineItems: Array<{ id: string; plan: { pricingDetails: { __typename: string } } }> }> } }
-const INSTALLATION = 'currentAppInstallation{activeSubscriptions{status lineItems{id plan{pricingDetails{__typename}}}}}';
-const feeLine = (data: Installation): string | null => data.currentAppInstallation.activeSubscriptions
-  .filter((item) => item.status === 'ACTIVE').flatMap((item) => item.lineItems).find((line) => line.plan.pricingDetails.__typename === 'AppUsagePricing')?.id ?? null;
-const activeFeeLine = async (shop: string, token: string): Promise<string | null> => feeLine(await shopifyAdmin<Installation>(shop, token, `{${INSTALLATION}}`));
+interface Installation { currentAppInstallation: { activeSubscriptions: Array<{ status: string; test: boolean; lineItems: Array<{ id: string; plan: { pricingDetails: { __typename: string; terms?: string } } }> }> } }
+const INSTALLATION = 'currentAppInstallation{activeSubscriptions{status test lineItems{id plan{pricingDetails{__typename ...on AppUsagePricing{terms}}}}}}';
+const feeTerms = (percent: number): string => `LINE のショッピングで売れた商品の代金の ${percent}%`;
+/** お店が承認した請求の行と率。試験の承認は、本番の請求には使わない。率は、承認の画面に出した文から読む。 */
+function approvedFee(data: Installation, config: ShoppingConfig): { id: string; percent: number } | null {
+  for (const plan of data.currentAppInstallation.activeSubscriptions) {
+    if (plan.status !== 'ACTIVE' || plan.test !== config.feeTest) continue;
+    for (const line of plan.lineItems) {
+      const percent = Number(line.plan.pricingDetails.terms?.match(/ (\d+(?:\.\d+)?)%$/)?.[1]);
+      if (line.plan.pricingDetails.__typename === 'AppUsagePricing' && percent > 0 && percent < 100) return { id: line.id, percent };
+    }
+  }
+  return null;
+}
 
 export type ConnectResult = { kind: 'approve'; url: string } | { kind: 'done' } | { kind: 'in_use' } | { kind: 'currency' };
 
@@ -130,13 +138,15 @@ export async function finishConnect(env: Bindings, config: ShoppingConfig, input
   const { shop, now } = input;
   const ticket = await takeTicket(env.DB, input.ticket, shop, now);
   if (!ticket) throw new ShoppingError('ticket_expired', 410);
+  // 新しい鍵を受け取ると、同じお店の前の鍵は使えなくなる。使用中のお店は、受け取る前に断る。
+  const current = await env.DB.prepare("SELECT id,account_id FROM shopping_connections WHERE shop_domain=? AND status='active'").bind(shop).first<{ id: string; account_id: string }>();
+  if (current && current.account_id !== ticket.account_id) return { kind: 'in_use' };
+  if (await env.DB.prepare("SELECT 1 FROM shopping_connections WHERE account_id=? AND shop_domain<>? AND status='active'").bind(ticket.account_id, shop).first()) return { kind: 'in_use' };
   const tokens = await requestShopifyTokens(shop, { client_id: config.clientId, client_secret: config.clientSecret, code: input.code, expiring: '1' });
   const { shop: info } = await shopifyAdmin<{ shop: { name: string; currencyCode: string; taxesIncluded: boolean } }>(shop, tokens.accessToken, '{shop{name currencyCode taxesIncluded}}');
   if (info.currencyCode !== 'JPY') return { kind: 'currency' };
   const [access, expires, refresh] = await sealed(tokens, env.LINE_CREDENTIAL_ENCRYPTION_KEY, now);
   const at = iso(now);
-  const current = await env.DB.prepare("SELECT id,account_id FROM shopping_connections WHERE shop_domain=? AND status='active'").bind(shop).first<{ id: string; account_id: string }>();
-  if (current && current.account_id !== ticket.account_id) return { kind: 'in_use' };
   const written = current
     ? await env.DB.prepare("UPDATE shopping_connections SET shop_name=?,taxes_included=?,access_token_encrypted=?,access_expires_at=?,refresh_token_encrypted=?,refresh_lease_until=NULL,version=version+1,updated_at=? WHERE id=? AND status='active'")
       .bind(info.name, info.taxesIncluded ? 1 : 0, access, expires, refresh, at, current.id).run()
@@ -178,7 +188,7 @@ interface StatusData extends Installation {
 export async function readShopStatus(env: Bindings, config: ShoppingConfig, row: ShoppingConnectionRow): Promise<ShopStatus> {
   const data = await adminFor<StatusData>(env, config, row, `{${INSTALLATION} shop{shopPolicies{type url body}} collections(first:100,sortKey:TITLE){nodes{id title productsCount{count}}}}`);
   const legal = data.shop.shopPolicies.find((policy) => policy.type === 'LEGAL_NOTICE' && policy.body.trim());
-  const fee = feeLine(data);
-  if (fee !== row.fee_line_id) await env.DB.prepare('UPDATE shopping_connections SET fee_line_id=? WHERE id=?').bind(fee, row.id).run();
-  return { feeLineId: fee, legalUrl: legal?.url ?? null, collections: data.collections.nodes.map((item) => ({ id: item.id, name: item.title, productCount: item.productsCount?.count ?? 0 })) };
+  const fee = approvedFee(data, config);
+  if ((fee?.id ?? null) !== row.fee_line_id || (fee?.percent ?? null) !== row.fee_percent) await env.DB.prepare('UPDATE shopping_connections SET fee_line_id=?,fee_percent=? WHERE id=?').bind(fee?.id ?? null, fee?.percent ?? null, row.id).run();
+  return { feeLineId: fee?.id ?? null, legalUrl: legal?.url ?? null, collections: data.collections.nodes.map((item) => ({ id: item.id, name: item.title, productCount: item.productsCount?.count ?? 0 })) };
 }

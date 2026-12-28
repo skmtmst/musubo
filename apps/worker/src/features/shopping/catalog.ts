@@ -12,6 +12,13 @@ interface RawProduct { id: string; title: string; description: string; images: {
 
 export const money = (value: Money): number => Math.round(Number(value.amount));
 export const PRODUCT = 'id title description(truncateAt:2000) images(first:8){nodes{url(transform:{maxWidth:900})}} variants(first:50){nodes{id title availableForSale price{amount} compareAtPrice{amount}}}';
+/** お店の外から読む口は、1回に頼める量が決まっている。商品は4つずつに分けて読む。 */
+const AT_ONCE = 4;
+async function readByIds<T>(shop: string, ids: readonly string[], fields: string): Promise<Array<T | null>> {
+  const groups = Array.from({ length: Math.ceil(ids.length / AT_ONCE) }, (_, index) => ids.slice(index * AT_ONCE, (index + 1) * AT_ONCE));
+  const parts = await Promise.all(groups.map((part) => shopifyStorefront<{ nodes: Array<T | null> }>(shop, `query($ids:[ID!]!){nodes(ids:$ids){${fields}}}`, { ids: part })));
+  return parts.flatMap((part) => part.nodes);
+}
 /** 種類が1つの商品は、Shopify が決まった名前（Default Title）を付ける。お客さまには出さない。 */
 const variantLabel = (title: string): string => (title === 'Default Title' ? '' : title);
 
@@ -53,14 +60,14 @@ export async function readCatalog(env: Env['Bindings'], config: ShoppingConfig, 
   const key = JSON.stringify([row.id, row.version, collection, input.after]);
   const hit = cache.get(key);
   if (hit && hit.until > now) return hit.page;
-  const list = `products(first:${PAGE},after:$after){nodes{${PRODUCT}} pageInfo{hasNextPage endCursor}}`;
-  interface List { nodes: RawProduct[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } }
+  const list = `products(first:${PAGE},after:$after){nodes{id} pageInfo{hasNextPage endCursor}}`;
+  interface List { nodes: Array<{ id: string }>; pageInfo: { hasNextPage: boolean; endCursor: string | null } }
   const tabs = row.collection_id || input.after ? '' : ' collections(first:20,sortKey:TITLE){nodes{id title products(first:1){nodes{id}}}}';
   const data = collection
     ? await shopifyStorefront<{ collection: { products: List } | null; collections?: Tabs }>(row.shop_domain, `query($id:ID!,$after:String){collection(id:$id){${list}}${tabs}}`, { id: collection, after: input.after })
     : await shopifyStorefront<{ products: List; collections?: Tabs }>(row.shop_domain, `query($after:String){${list}${tabs}}`, { after: input.after });
   const products = 'products' in data ? data.products : data.collection?.products;
-  const nodes = products?.nodes ?? [];
+  const nodes = (await readByIds<RawProduct>(row.shop_domain, (products?.nodes ?? []).map((item) => item.id), `...on Product{${PRODUCT}}`)).filter((item): item is RawProduct => Boolean(item?.id));
   const left = await lowStock(env, config, row, nodes.flatMap((item) => item.variants.nodes.map((variant) => variant.id)));
   const page: CatalogPage = {
     collections: (data.collections?.nodes ?? []).filter((item) => item.products.nodes.length).map((item) => ({ id: item.id, name: item.title })),
@@ -80,12 +87,12 @@ export interface CartItem { v: string; q: number }
 export async function readCartLines(env: Env['Bindings'], config: ShoppingConfig, row: ShoppingConnectionRow, items: readonly CartItem[]): Promise<CartLine[]> {
   if (!items.length) return [];
   const ids = items.map((item) => item.v);
-  const [data, left] = await Promise.all([
-    shopifyStorefront<{ nodes: Array<{ id: string; product: RawProduct } | null> }>(row.shop_domain, `query($ids:[ID!]!){nodes(ids:$ids){...on ProductVariant{id product{${PRODUCT}}}}}`, { ids }),
+  const [found, left] = await Promise.all([
+    readByIds<{ id: string; product: RawProduct }>(row.shop_domain, ids, `...on ProductVariant{id product{${PRODUCT}}}`),
     lowStock(env, config, row, ids),
   ]);
   return items.flatMap((item) => {
-    const node = data.nodes.find((entry) => entry?.id === item.v);
+    const node = found.find((entry) => entry?.id === item.v);
     const product = node ? toProduct(node.product, left) : null;
     const variant = product?.variants.find((entry) => entry.id === item.v);
     return product && variant ? [{ product, variant, quantity: item.q }] : [];
