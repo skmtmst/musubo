@@ -24,6 +24,7 @@ const WRITERS: Record<string, { tenants?: number; musubo_tenant_billing?: number
   'packages/db/src/tenant-data-retention.ts': { tenants: 5, note: '削除の起点（体験・musubo の終了）・要請・完了印と、会社ID・旧完了印一致の再処理を書く（契約の状態は書かない）' },
   'apps/worker/src/features/restaurant-payment/review-fixture.ts': { tenants: 1, note: '試験用の見本（機能の段だけ）' },
   'apps/worker/src/routes/ops.ts': { tenants: 2, note: '利用の停止・機能の段だけ' },
+  'apps/worker/src/routes/restaurant-delivery-intake-sync.harness.ts': { tenants: 2, note: '配達試験の見本。機能の段だけを更新し、新しい別会社を作る。既存の契約状態は書き換えない' },
   'apps/worker/src/routes/staging-qa.ts': { tenants: 2, note: '検証用の統括を作る・しまう' },
   'apps/worker/src/routes/tenants.ts': { tenants: 4, note: '統括を作る・利用の停止・機能の段・名前だけ' },
   'apps/worker/src/services/musubo-billing-webhook.ts': { musubo_tenant_billing: 4, note: '支払いの結果。musubo の契約の行がある統括だけ（申し込みか新料金への移行で印は空）' },
