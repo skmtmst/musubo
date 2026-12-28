@@ -81,10 +81,10 @@
 ]},
 {"screens":["/broadcasts","/broadcasts/detail","/broadcasts/new","/broadcasts/reserved","/hq/broadcasts/new"],"buttons":[
 {"id":"b3b8cb0a3f1","revision":"642c8aba","label":"もう一度読み込む","place":"一斉配信の「テストを送る」の窓","what":"テスト送信先の一覧を読み直します。","after":"送れる人の名前が出ます。まだ送られません。"},
-{"id":"b8dec265977","revision":"7331a56c","label":"自分を登録する","place":"一斉配信の「テストを送る」の窓（誰も登録していない時）","what":"LINEアカウントの設定を開き、テスト送信先に自分を登録できるようにします。","after":"「テスト送信先」の「変更する」で登録します。"},
-{"id":"bd63f1f1cf2","revision":"980eea2e","label":"テスト送信先を変える","place":"一斉配信の「テストを送る」の窓の下","what":"LINEアカウントの設定を開き、テスト送信先を足したり外したりします。","after":"「テスト送信先」の「変更する」で直します。"}
+{"id":"b8dec265977","revision":"70161d73","label":"自分を登録する","place":"一斉配信の「テストを送る」の窓（誰も登録していない時）","what":"ユーザー管理を開き、テスト送信先に自分を登録できるようにします。","after":"上に出る「自分を登録する」を押します。"},
+{"id":"bd63f1f1cf2","revision":"980eea2e","label":"テスト送信先を変える","place":"一斉配信の「テストを送る」の窓の下","what":"ユーザー管理を開き、テスト送信先を足したり外したりします。","after":"名前の右の「…」から変えます。"}
 ]},
 {"screens":["/broadcasts/detail","/broadcasts/reserved"],"buttons":[
-{"id":"b4dfb729706","revision":"deb6ca29","label":"キャンセル","place":"一斉配信の詳細と予約の画面の「テストを送る」の窓","what":"テストを送らずに、窓を閉じます。","after":"何も送られません。"}
+{"id":"b4dfb729706","revision":"670808df","label":"キャンセル","place":"一斉配信の詳細と予約の画面の「テストを送る」の窓","what":"テストを送らずに、窓を閉じます。","after":"何も送られません。"}
 ]}
 ]}

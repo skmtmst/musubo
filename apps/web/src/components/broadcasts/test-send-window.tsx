@@ -13,8 +13,8 @@ export default function TestSendWindow({ open, accountId, messageCount, busy, on
   return <ConfirmDialog open={open} title="テストを送る" description={TEST_SEND_NOTE} titleIcon={<Send size={20} />} confirmIcon={<Send size={16} />}
     cancelLabel="キャンセル" confirmLabel={label} busy={busy} busyLabel="送信中…" onCancel={onCancel}
     confirmDisabled={testPeople.chosen.length === 0} confirmDisabledReason="送る人を選んでください"
-    onConfirm={testPeople.state === 'ready' && testPeople.people.length > 0 ? async () => { await onSend(testPeople.chosen); testPeople.remember() } : undefined}>
+    onConfirm={testPeople.state === 'ready' && testPeople.people.length > 0 ? async () => { await onSend(testPeople.chosen) } : undefined}>
     <div className="w-full space-y-3"><OperationTargetSummary accounts={[{ id: accountId ?? '' }]} />
-    <TestPeopleChoice accountId={accountId} testPeople={testPeople} messageCount={messageCount} busy={busy} /></div>
+    <TestPeopleChoice testPeople={testPeople} messageCount={messageCount} busy={busy} /></div>
   </ConfirmDialog>
 }

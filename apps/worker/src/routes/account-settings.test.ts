@@ -187,6 +187,30 @@ describe('PUT /api/account-settings/test-recipients', () => {
     } finally { d.raw.close(); }
   });
 
+  test('だれのLINEかを一緒に登録すると、その人の「自分」になり、ほかの人の登録は残る', async () => {
+    const d = createTestD1();
+    try {
+      for (const id of ['owner', 'other']) d.raw.prepare(`INSERT INTO staff_members (id, name, role, api_key, is_active, tenant_id) VALUES (?, ?, 'admin', ?, 1, 'tenant-a')`).run(id, id, `key-${id}`);
+      for (const id of ['friend-1', 'friend-2', 'friend-3']) insertFriend(d.raw, id, { line_account_id: 'line-account-1' });
+      const put = (body: Record<string, unknown>) => app.request('/api/account-settings/test-recipients', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accountId: 'line-account-1', ...body }),
+      }, { DB: d.db });
+      const read = async () => (await app.request('/api/account-settings/test-recipients?accountId=line-account-1', {}, { DB: d.db })).json() as Promise<{ self: { id: string } | null; operatorId: string; staffFriends: Record<string, string> }>;
+      expect((await read()).self).toBeNull();
+      expect((await put({ friendIds: ['friend-2'], staffFriend: { staffId: 'other', friendId: 'friend-2' } })).status).toBe(200);
+      expect((await put({ friendIds: ['friend-2', 'friend-1'], staffFriend: { staffId: 'owner', friendId: 'friend-1' } })).status).toBe(200);
+      const after = await read();
+      expect(after).toMatchObject({ operatorId: 'owner', self: { id: 'friend-1' }, staffFriends: { other: 'friend-2', owner: 'friend-1' } });
+
+      expect((await put({ friendIds: ['friend-1'], staffFriend: { staffId: 'owner', friendId: 'friend-3' } })).status).toBe(400);
+      expect((await put({ friendIds: ['friend-3'], staffFriend: { staffId: 'no-such-user', friendId: 'friend-3' } })).status).toBe(400);
+      expect((await read()).staffFriends).toEqual({ other: 'friend-2', owner: 'friend-1' });
+
+      d.raw.prepare(`UPDATE friends SET is_following = 0 WHERE id = 'friend-1'`).run();
+      expect((await read()).self).toBeNull();
+    } finally { d.raw.close(); }
+  });
+
   test.each(['owner', 'admin'] as const)('%sは同じアカウントの友だちを保存できる', async (role) => {
     const testDb = createTestD1();
     try {

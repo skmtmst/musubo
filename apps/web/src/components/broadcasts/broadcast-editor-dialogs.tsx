@@ -223,7 +223,7 @@ export function renderBroadcastEditorDialogs({ confirmationBlocked, confirmation
       <div className="w-full space-y-3">
         <OperationTargetSummary accounts={[{ id: testTargetAccountId ?? '' }]} />
         {ab.hasB && <Notice tone="info">テスト送信は A案で送ります。</Notice>}
-        <TestPeopleChoice accountId={testTargetAccountId} testPeople={testPeople} messageCount={bubbles.length} busy={testSending} />
+        <TestPeopleChoice testPeople={testPeople} messageCount={bubbles.length} busy={testSending} />
         {testResult && testResult.kind !== 'error' && (
           <Notice tone={testResult.kind === 'success' ? 'success' : testResult.kind === 'partial' ? 'warn' : 'danger'}>{testResult.message}</Notice>
         )}

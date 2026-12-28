@@ -1104,6 +1104,7 @@
     "v8/settings/staff/self-mfa.tsx",
     "v8/settings/staff/self-passkeys.tsx",
     "v8/settings/staff/staff.tsx",
+    "v8/settings/staff/test-recipient.tsx",
     "v8/settings/staff/trusted-logins.tsx"
   ],
   "v8-style-dashboard": [

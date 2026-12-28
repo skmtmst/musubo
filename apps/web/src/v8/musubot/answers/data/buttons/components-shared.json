@@ -283,7 +283,7 @@
 {"id":"bd499e72041","revision":"a4c21447","label":"選び直す","place":"飲食店の電話の予約のお客さまの欄","what":"選んだお客さまを外して、選び直します。","after":"選んだ人が外れ、もう一度探せます。","undo":"戻せる"},
 {"id":"b2cade631c1","revision":"30caa397","label":"〇（友だちの名前）","place":"飲食店の予約の登録「LINE の友だちが見つかりました」","what":"この予約を、押したLINEの友だちに結び付けます。","after":"「選択中」になります。もう一度押すと外れます。予約の登録が要ります。","undo":"戻せる"}
 ]},
-{"screens":["/automations","/automations/drafts","/automations/new","/friend-add-settings"],"buttons":[
+{"screens":["/automations","/automations/drafts","/automations/new","/friend-add-settings","/staff","/staff/edit"],"buttons":[
 {"id":"b8093b4fcef","revision":"ff081d6f","label":"もう一度読み込む","place":"友だちを選ぶ窓","what":"友だちの検索を、同じ言葉でもう一度行います。","after":"選んでいた友だちは外れません。"},
 {"id":"bde42eedb7f","revision":"72676fbd","label":"続きを読み込む","place":"友だちを選ぶ窓","what":"検索に合う友だちの、次の分を読み込みます。","after":"選んでいた友だちは外れません。"}
 ]},

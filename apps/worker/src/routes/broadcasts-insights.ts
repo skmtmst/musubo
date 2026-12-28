@@ -1,5 +1,5 @@
 import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../services/coupon-delivery-error.js';
-import { operatorFriendInAccount } from '../services/operator-friend.js';
+import { testSelfFriend } from '../services/operator-friend.js';
 import { commonVarTestError } from '../services/common-var-test-error.js';
 import { effectiveBroadcastSender, withBroadcastSender, mayUseBroadcastSender } from '../services/broadcast-sender.js';
 import { recipientBroadcastContext } from '../services/recipient-broadcast-context.js';
@@ -302,7 +302,7 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
     }
     const allowed = new Set(registeredIds);
     if (chosen.some((value) => !allowed.has(value))) {
-      const self = await operatorFriendInAccount(c.env.DB, staffId, accountId);
+      const self = await testSelfFriend(c.env.DB, staffId, accountId);
       if (self) allowed.add(self.id);
     }
     if (chosen.some((value) => !allowed.has(value))) {

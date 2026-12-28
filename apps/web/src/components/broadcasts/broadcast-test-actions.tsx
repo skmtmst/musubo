@@ -13,7 +13,7 @@ import type { TestPeople } from './use-test-people'
 import { testSendFailure,testSendResult,type TestSendView } from './test-send-view'
 
 type TestBroadcastContext = {
-  testPeople: Pick<TestPeople, 'chosen' | 'remember'>
+  testPeople: Pick<TestPeople, 'chosen'>
   isCurrent: () => boolean
   onDraftSaved: ((broadcast: ApiBroadcast) => void) | undefined
   persistDraft: (scheduledAt: string | null, saveAsDraft?: boolean, confirmedCount?: number, autosaveStep?: BroadcastStepKey | null) => Promise<ApiBroadcast | null>
@@ -49,7 +49,6 @@ export async function testBroadcast({ testPeople, isCurrent, onDraftSaved, persi
       attempted = true
       const res = await api.broadcasts.testSend(draft.id, testPeople.chosen)
       acknowledged = res.success
-      if (res.success && (res.sent ?? 0) > 0) testPeople.remember()
       /*
        * **HTTPの成功と配信の成功は分ける。** 全員に失敗しても
        * `success: true` で `sent/failed` が返るので、共通の分類

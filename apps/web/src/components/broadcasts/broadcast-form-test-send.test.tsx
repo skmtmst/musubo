@@ -176,7 +176,6 @@ beforeEach(() => {
   }))
   vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network is blocked in this test') }))
   createApi.mockResolvedValue({ success: true, data: { id: 'fake-draft', version: 1 } })
-  window.localStorage.clear()
   recipientsApi.mockResolvedValue({
     success: true, operatorId: 'staff-1', self: { id: 'r1', displayName: '架空担当A', pictureUrl: null },
     data: [
@@ -261,22 +260,17 @@ describe('一斉配信のテスト送信（#986）', () => {
     expect(sendApi).toHaveBeenCalledWith('fake-draft', ['r1', 'r2'])
   })
 
-  it('自分が分からない時は誰も選ばず、選ぶまで送れない。1人に送れたら次から先に選ぶ', async () => {
+  it('自分が分からない時は誰も選ばず、選ぶまで送れない。登録の場所を案内する', async () => {
     sendApi.mockResolvedValue({ success: true, sent: 1, failed: 0 })
     recipientsApi.mockResolvedValue({ success: true, operatorId: 'staff-1', self: null, data: [{ id: 'r1', displayName: '架空担当A', pictureUrl: null }, { id: 'r2', displayName: '架空担当B', pictureUrl: null }] })
     await openTestDialog()
     expect(boxes().map((box) => box.checked)).toEqual([false, false])
+    expect(dialog().querySelector('a')?.getAttribute('href')).toBe('/staff?guide=test')
     const pending = [...dialog().querySelectorAll('button')].find((b) => b.textContent?.trim() === '送る')!
     expect(pending.disabled).toBe(true)
     await act(async () => { boxes()[1].click() })
     await confirmTestSend()
     expect(sendApi).toHaveBeenCalledWith('fake-draft', ['r2'])
-    unmount()
-    recipientsApi.mockResolvedValue({ success: true, operatorId: 'staff-1', self: null, data: [{ id: 'r1', displayName: '架空担当A', pictureUrl: null }, { id: 'r2', displayName: '架空担当B', pictureUrl: null }] })
-    createApi.mockResolvedValue({ success: true, data: { id: 'fake-draft', version: 1 } })
-    await openTestDialog()
-    expect(boxes().map((box) => box.checked)).toEqual([true, false])
-    expect(dialog().textContent).toContain('架空担当B自分')
   })
 
   it('0成功2失敗はエラーとして知らせ、成功扱いにしない', async () => {
@@ -385,7 +379,7 @@ describe('確認の段の「自分に送ってみる」', () => {
     await openFromConfirm(stored())
     expect(dialog().textContent).toContain('テスト送信先がまだ登録されていません')
     expect([...dialog().querySelectorAll('button')].some((b) => /送る$/.test(b.textContent?.trim() ?? ''))).toBe(false)
-    expect(dialog().querySelector('a')?.getAttribute('href')).toBe('/accounts/detail?id=acc-1')
+    expect(dialog().querySelector('a')?.getAttribute('href')).toBe('/staff?guide=test')
   })
 
   it('予約中の配信を変えずに試しても、保存し直さず予約を残す', async () => {

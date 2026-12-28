@@ -13,7 +13,7 @@ import {
 import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
-import { operatorFriendInAccount } from '../services/operator-friend.js';
+import { TEST_STAFF_FRIENDS_KEY, testSelfFriend, testStaffFriends } from '../services/operator-friend.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { getVersionedAccountSetting, saveVersionedAccountSetting } from '@line-crm/db';
 import {accountCustomerLook, CUSTOMER_LOOK_KEY} from '../services/customer-look.js';
@@ -94,10 +94,12 @@ accountSettings.get('/api/account-settings/test-recipients', async (c) => {
   const friendIds: string[] = row ? JSON.parse(row.value) : [];
   // 操作している本人の LINE。分からない時は null にし、画面は本人と言い切らない。
   const staffId = c.get('staff')?.id;
-  const self = staffId ? await operatorFriendInAccount(c.env.DB, staffId, accountId) : null;
+  const self = staffId ? await testSelfFriend(c.env.DB, staffId, accountId) : null;
+
+  const staffFriends = await testStaffFriends(c.env.DB, accountId);
 
   if (friendIds.length === 0) {
-    return c.json({ success: true, data: [], self, operatorId: staffId ?? null, confirmationRevision: row?.confirmation_revision ?? 0 });
+    return c.json({ success: true, data: [], self, staffFriends, operatorId: staffId ?? null, confirmationRevision: row?.confirmation_revision ?? 0 });
   }
   const placeholders = sqlIdSet(friendIds).sql;
   const friends = await c.env.DB.prepare(
@@ -108,6 +110,7 @@ accountSettings.get('/api/account-settings/test-recipients', async (c) => {
     success: true,
     confirmationRevision: row?.confirmation_revision ?? 0,
     self,
+    staffFriends,
     operatorId: staffId ?? null,
     data: friends.results.map(f => ({
       id: f.id,
@@ -133,7 +136,7 @@ accountSettings.get('/api/account-settings/test-recipient-login-users', async (c
   const result = await c.env.DB.prepare(
     `WITH scope(account_id, tenant_id, default_tenant_id) AS (VALUES (?, ?, ?)),
      candidates AS (
-       SELECT f.id, COALESCE(NULLIF(f.display_name, ''), sm.name) AS display_name,
+       SELECT f.id, sm.id AS staff_id, COALESCE(NULLIF(f.display_name, ''), sm.name) AS display_name,
               f.picture_url, sm.name AS staff_name, sm.created_at AS staff_created_at,
               CASE WHEN f.line_account_id = scope.account_id THEN 1 ELSE 0 END AS same_account,
               ROW_NUMBER() OVER (PARTITION BY sm.id ORDER BY f.line_account_id IS NULL, f.line_account_id, f.id) AS candidate_rank
@@ -157,12 +160,13 @@ accountSettings.get('/api/account-settings/test-recipient-login-users', async (c
                AND scoped.line_account_id = scope.account_id
           ))
      )
-     SELECT id, display_name, picture_url, staff_name, same_account
+     SELECT id, staff_id, display_name, picture_url, staff_name, same_account
        FROM candidates WHERE candidate_rank = 1 ORDER BY same_account DESC, staff_created_at ASC, id ASC`
   ).bind(accountId, tenantId, DEFAULT_TENANT_ID).all<{
     id: string;
     display_name: string | null;
     picture_url: string | null;
+    staff_id: string;
     staff_name: string;
     same_account: number;
   }>();
@@ -173,6 +177,7 @@ accountSettings.get('/api/account-settings/test-recipient-login-users', async (c
       id: row.id,
       displayName: row.display_name || row.staff_name,
       pictureUrl: row.picture_url,
+      staffId: row.staff_id,
       staffName: row.staff_name,
       sameAccount: row.same_account === 1,
     })),
@@ -181,7 +186,7 @@ accountSettings.get('/api/account-settings/test-recipient-login-users', async (c
 
 // PUT /api/account-settings/test-recipients
 accountSettings.put('/api/account-settings/test-recipients', requireRole('owner', 'admin'), inputJsonBoundary({"accountId":["string"],"friendIds":["array"]}), async (c) => {
-  const body = await c.req.json<{ accountId: string; friendIds: string[] }>();
+  const body = await c.req.json<{ accountId: string; friendIds: string[]; staffFriend?: { staffId: string; friendId: string } }>();
   if (!body.accountId) return fail(c, 400, 'ACCOUNT_ID_REQUIRED', {}, ["accountId"]);
   if (!Array.isArray(body.friendIds)) {
     return inputError(c, { success: false, error: 'friendIds must be an array' }, 400, ["friendIds"]);
@@ -207,8 +212,27 @@ accountSettings.put('/api/account-settings/test-recipients', requireRole('owner'
     }
   }
 
+  const staffFriend = body.staffFriend;
+  if (staffFriend !== undefined) {
+    if (typeof staffFriend?.staffId !== 'string' || !uniqueFriendIds.includes(staffFriend.friendId)) {
+      return inputError(c, { success: false, error: 'だれの LINE かを確かめられませんでした。選び直してください' }, 400, ["staffFriend"]);
+    }
+    const owner = await c.env.DB.prepare(`SELECT 1 FROM staff_members WHERE id = ? AND is_active = 1 AND COALESCE(tenant_id, ?) = ?`)
+      .bind(staffFriend.staffId, DEFAULT_TENANT_ID, c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID).first();
+    if (!owner) return inputError(c, { success: false, error: 'ユーザーが見つかりません。一覧を読み直してください' }, 400, ["staffFriend"]);
+  }
+
   const id = crypto.randomUUID();
   const now = japanCalendar().toISOString().replace('Z', '+09:00');
+
+  // だれの LINE かの組は、1人分だけを書き換える。ほかの人の組は消さない。
+  if (staffFriend) {
+    await c.env.DB.prepare(
+      `INSERT INTO account_settings (id, line_account_id, key, value, created_at, updated_at)
+       VALUES (?, ?, ?, json_object(?, ?), ?, ?)
+       ON CONFLICT (line_account_id, key) DO UPDATE SET value = json_patch(account_settings.value, excluded.value), updated_at = excluded.updated_at`
+    ).bind(crypto.randomUUID(), body.accountId, TEST_STAFF_FRIENDS_KEY, staffFriend.staffId, staffFriend.friendId, now, now).run();
+  }
 
   await c.env.DB.prepare(
     `INSERT INTO account_settings (id, line_account_id, key, value, created_at, updated_at)

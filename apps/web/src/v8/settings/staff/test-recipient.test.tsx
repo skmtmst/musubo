@@ -1,0 +1,75 @@
+// @vitest-environment happy-dom
+import React from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+const net = vi.hoisted(() => ({ recipients: vi.fn(), users: vi.fn(), update: vi.fn() }))
+vi.mock('@/lib/api', async (original) => {
+  const actual = await original<typeof import('@/lib/api')>()
+  return { ...actual, api: { ...actual.api, accountSettings: { ...actual.api.accountSettings, getTestRecipients: net.recipients, getTestRecipientLoginUsers: net.users, updateTestRecipients: net.update } } }
+})
+vi.mock('@/components/shared/friend-picker-field', () => ({ default: ({ onChange }: { onChange: (id: string) => void }) => <button onClick={() => onChange('picked')}>見本の友だちを選ぶ</button> }))
+
+import { useTestRecipient } from './test-recipient'
+
+function Screen({ accountId = 'acc', enabled = true, guide = false }: { accountId?: string; enabled?: boolean; guide?: boolean }) {
+  const test = useTestRecipient({ accountId, enabled, guide, me: { id: 'me', name: '見本 太郎' } })
+  return <>{test.notice}{['me', 'other'].flatMap((id) => test.menuItem({ id, name: id === 'me' ? '見本 太郎' : '見本 花子' }, () => {}).map((item) => <button key={id} data-staff={id} disabled={item.disabled} onClick={item.onSelect}>{item.label}</button>))}{test.dialog}</>
+}
+const menu = (id: string) => document.querySelector<HTMLButtonElement>(`[data-staff="${id}"]`)!
+const people = (...ids: string[]) => ids.map((id) => ({ id, displayName: id, pictureUrl: null }))
+
+beforeEach(() => {
+  net.recipients.mockReset().mockResolvedValue({ success: true, data: people('friend-other'), staffFriends: { other: 'friend-other' } })
+  net.users.mockReset().mockResolvedValue({ success: true, data: [{ id: 'friend-me', staffId: 'me', staffName: '見本 太郎', displayName: '太郎', pictureUrl: null, sameAccount: true }] })
+  net.update.mockReset().mockResolvedValue({ success: true })
+})
+afterEach(cleanup)
+
+it('LINEが分かる人は1回で入り、ほかの人の登録を残す', async () => {
+  render(<Screen />)
+  await waitFor(() => expect(menu('me').disabled).toBe(false))
+  expect(menu('me').textContent).toBe('テスト送信先にする')
+  expect(menu('other').textContent).toBe('テスト送信先から外す')
+  await act(async () => { fireEvent.click(menu('me')) })
+  expect(net.update).toHaveBeenCalledWith('acc', ['friend-other', 'friend-me'], { staffId: 'me', friendId: 'friend-me' })
+})
+
+it('外す時は、その人だけを外す', async () => {
+  net.recipients.mockResolvedValue({ success: true, data: people('friend-other', 'friend-me'), staffFriends: { other: 'friend-other' } })
+  render(<Screen />)
+  await waitFor(() => expect(menu('other').disabled).toBe(false))
+  await act(async () => { fireEvent.click(menu('other')) })
+  expect(net.update).toHaveBeenCalledWith('acc', ['friend-me'], undefined)
+})
+
+it('LINEが分からない人は、本人の友だちを選ぶまで登録しない', async () => {
+  net.users.mockResolvedValue({ success: true, data: [] })
+  render(<Screen />)
+  await waitFor(() => expect(menu('me').disabled).toBe(false))
+  await act(async () => { fireEvent.click(menu('me')) })
+  expect(net.update).not.toHaveBeenCalled()
+  const submit = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((button) => button.textContent === 'テスト送信先にする')!
+  expect(submit().disabled).toBe(true)
+  fireEvent.click(screen.getByText('見本の友だちを選ぶ'))
+  await act(async () => { fireEvent.click(submit()) })
+  expect(net.update).toHaveBeenCalledWith('acc', ['friend-other', 'picked'], { staffId: 'me', friendId: 'picked' })
+})
+
+it('案内は、誰も登録していない時と、窓から来た時だけ出す', async () => {
+  const view = render(<Screen />)
+  await waitFor(() => expect(menu('me').disabled).toBe(false))
+  expect(screen.queryByText('自分を登録する')).toBeNull()
+  view.rerender(<Screen guide />)
+  expect(screen.getByText('自分を登録する')).toBeTruthy()
+  cleanup()
+  net.recipients.mockResolvedValue({ success: true, data: [], staffFriends: {} })
+  render(<Screen />)
+  expect(await screen.findByText(/テスト送信先がまだ登録されていません/)).toBeTruthy()
+})
+
+it('変えられない人には、読み込みも項目も出さない', () => {
+  render(<Screen enabled={false} guide />)
+  expect(menu('me')).toBeNull()
+  expect(net.recipients).not.toHaveBeenCalled()
+})
