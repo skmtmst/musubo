@@ -195,6 +195,89 @@ function useAccountsGuideEntry(accountId: string | null, scope: string | null, c
   return verified
 }
 
+type GuideReviewSessionState = {
+  scope: string
+  index: number
+  requestedPlace: string | null
+  reachedPlace: string | null
+}
+
+const GUIDE_REVIEW_SESSION_KEY = 'lh:v8:guide-review'
+
+let activeGuideReviewState: GuideReviewSessionState | null | undefined
+const guideReviewListeners = new Set<() => void>()
+
+function isReloadNavigation(): boolean {
+  if (typeof window === 'undefined' || typeof window.performance?.getEntriesByType !== 'function') return false
+  const entries = window.performance.getEntriesByType('navigation') as Array<{ type?: string }>
+  return entries[0]?.type === 'reload'
+}
+
+function hydrateGuideReviewState(): GuideReviewSessionState | null {
+  if (activeGuideReviewState !== undefined) return activeGuideReviewState
+  if (typeof window === 'undefined') {
+    activeGuideReviewState = null
+    return null
+  }
+  try {
+    if (isReloadNavigation()) {
+      window.sessionStorage.removeItem(GUIDE_REVIEW_SESSION_KEY)
+      activeGuideReviewState = null
+      return null
+    }
+    const raw = window.sessionStorage.getItem(GUIDE_REVIEW_SESSION_KEY)
+    if (!raw) {
+      activeGuideReviewState = null
+      return null
+    }
+    const parsed = JSON.parse(raw) as Partial<GuideReviewSessionState> | null
+    if (parsed && typeof parsed.scope === 'string' && typeof parsed.index === 'number') {
+      activeGuideReviewState = {
+        scope: parsed.scope,
+        index: parsed.index,
+        requestedPlace: typeof parsed.requestedPlace === 'string' ? parsed.requestedPlace : null,
+        reachedPlace: typeof parsed.reachedPlace === 'string' ? parsed.reachedPlace : null,
+      }
+      return activeGuideReviewState
+    }
+  } catch {
+    // sessionStorage unavailable
+  }
+  activeGuideReviewState = null
+  return null
+}
+
+function readGuideReviewState(): GuideReviewSessionState | null {
+  return hydrateGuideReviewState()
+}
+
+function writeGuideReviewState(next: GuideReviewSessionState | null): void {
+  activeGuideReviewState = next
+  if (typeof window !== 'undefined') {
+    try {
+      if (next === null) window.sessionStorage.removeItem(GUIDE_REVIEW_SESSION_KEY)
+      else window.sessionStorage.setItem(GUIDE_REVIEW_SESSION_KEY, JSON.stringify(next))
+    } catch {
+      // sessionStorage unavailable
+    }
+  }
+  guideReviewListeners.forEach((listener) => listener())
+}
+
+function subscribeGuideReviewState(listener: () => void): () => void {
+  guideReviewListeners.add(listener)
+  return () => {
+    guideReviewListeners.delete(listener)
+  }
+}
+
+export function clearGuideReviewState(): void {
+  if (hydrateGuideReviewState() !== null) writeGuideReviewState(null)
+  else if (typeof window !== 'undefined') {
+    try { window.sessionStorage.removeItem(GUIDE_REVIEW_SESSION_KEY) } catch { /* ignore */ }
+  }
+}
+
 function matchesGuideLocation(pathname: string, query: Pick<URLSearchParams, 'get'>, href: string): boolean {
   const [path, search] = href.split('#')[0].split('?')
   return pathname === path && Array.from(new URLSearchParams(search)).every(([key, value]) => query.get(key) === value)
@@ -284,9 +367,11 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   if (setupScopeKey && (entryReady || accountsGuideReady)) {
     verifiedGuideScope.current = setupScopeKey
   }
-  const verifiedSetup = Boolean(setupScopeKey && verifiedSetupScope.current === setupScopeKey)
+  const reviewState = useSyncExternalStore(subscribeGuideReviewState, readGuideReviewState, () => null)
+  const hasVerifiedReview = Boolean(setupScopeKey && reviewState?.scope === setupScopeKey && canManageRole(role))
+  const verifiedSetup = Boolean(setupScopeKey && (verifiedSetupScope.current === setupScopeKey || hasVerifiedReview))
   const resumedVerifiedGuide = Boolean(setupScopeKey && verifiedSetup && resumedScope === setupScopeKey)
-  const verifiedGuide = Boolean(setupScopeKey && (verifiedGuideScope.current === setupScopeKey || resumedVerifiedGuide))
+  const verifiedGuide = Boolean(setupScopeKey && (verifiedGuideScope.current === setupScopeKey || resumedVerifiedGuide || hasVerifiedReview))
   const canLoadSetup = setupEligible && (entryReady || accountsGuideReady || independentReady || verifiedSetup)
   const canOpenGuide = setupEligible && (accountsGuideReady || verifiedGuide || (entryReady && !isAccountIndependentRoute(pathname)))
   const search = useSearchParams()
@@ -301,9 +386,6 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const [completeFallbackClosedFor, setCompleteFallbackClosedFor] = useState<string | null>(null)
   const [completeFallbackClosingFor, setCompleteFallbackClosingFor] = useState<string | null>(null)
   const completeFallbackClosingRef = useRef<string | null>(null)
-  const [reviewState, setReviewState] = useState<{ scope: string; index: number } | null>(null)
-  const reviewRequestedPlace = useRef<string | null>(null)
-  const reviewReachedPlace = useRef<string | null>(null)
   const setWatch = useCallback((id: symbol, enabled: boolean) => { if (enabled) watchers.current.add(id); else watchers.current.delete(id); setSharedWatch(watchers.current.size > 0) }, [])
   const cacheScope = JSON.stringify([staffId, role])
   const needsFreshSetup = isGuideDetailScreen(pathname) || active || watchFirstMessage || sharedWatch || entryStep !== null
@@ -360,24 +442,30 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
     }
     return items
   }, [first.steps, scripted, summary])
-  const activeReviewScope = Boolean(setupScopeKey && reviewState?.scope === setupScopeKey && canManageRole(role))
+  const activeReviewScope = hasVerifiedReview
   const reviewing = activeReviewScope && allStepsDone && reviewSteps.length > 0
   const endReview = useCallback(() => {
-    reviewRequestedPlace.current = null
-    reviewReachedPlace.current = null
-    setReviewState(null)
+    clearGuideReviewState()
   }, [])
   useEffect(() => {
-    if (reviewState !== null && (!activeReviewScope || (summary !== null && (!allStepsDone || reviewSteps.length === 0)))) {
+    if (reviewState === null) return
+    if (role !== null && !activeReviewScope) {
+      endReview()
+      return
+    }
+    if (summary !== null && (!allStepsDone || reviewSteps.length === 0)) {
       endReview()
     }
-  }, [activeReviewScope, allStepsDone, endReview, reviewState, reviewSteps.length, summary])
+  }, [activeReviewScope, allStepsDone, endReview, reviewState, reviewSteps.length, role, summary])
   const startReview = useCallback(() => {
     if (!setupScopeKey || !canManageRole(role) || !allStepsDone || reviewSteps.length === 0) return
     setResumedScope(setupScopeKey)
-    reviewRequestedPlace.current = null
-    reviewReachedPlace.current = null
-    setReviewState({ scope: setupScopeKey, index: 0 })
+    writeGuideReviewState({
+      scope: setupScopeKey,
+      index: 0,
+      requestedPlace: null,
+      reachedPlace: null,
+    })
   }, [allStepsDone, reviewSteps.length, role, setupScopeKey])
   const sharedGuide = useMemo(() => ({ ...guide, resume: resumeGuide, reviewing, startReview }), [guide, resumeGuide, reviewing, startReview])
   /* 読まない人には進み具合を貸さない（画面側が自分で持つ形に戻る）。 */
@@ -528,23 +616,23 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const onReviewTargetScreen = Boolean(reviewing && reviewTargetHref && matchesReviewLocation(pathname, search, reviewTargetHref))
   const reviewPlace = reviewing && setupScopeKey ? `${setupScopeKey}:${reviewIndex}` : null
   useEffect(() => {
-    if (!canOpenGuide || !reviewing || !reviewPlace || !reviewTargetHref) {
-      reviewRequestedPlace.current = null
-      reviewReachedPlace.current = null
-      return
-    }
+    if (!canOpenGuide || !reviewing || !reviewPlace || !reviewTargetHref) return
+    const current = readGuideReviewState()
+    if (!current || current.scope !== setupScopeKey) return
     if (onReviewTargetScreen) {
-      reviewReachedPlace.current = reviewPlace
+      if (current.reachedPlace !== reviewPlace) {
+        writeGuideReviewState({ ...current, reachedPlace: reviewPlace })
+      }
       return
     }
-    if (reviewReachedPlace.current === reviewPlace) {
+    if (current.reachedPlace === reviewPlace) {
       endReview()
       return
     }
-    if (reviewRequestedPlace.current === reviewPlace) return
-    reviewRequestedPlace.current = reviewPlace
+    if (current.requestedPlace === reviewPlace) return
+    writeGuideReviewState({ ...current, requestedPlace: reviewPlace })
     router.push(reviewTargetHref)
-  }, [canOpenGuide, endReview, onReviewTargetScreen, reviewPlace, reviewTargetHref, reviewing, router])
+  }, [canOpenGuide, endReview, onReviewTargetScreen, reviewPlace, reviewTargetHref, reviewing, router, setupScopeKey])
   const reviewOverlay = useMemo(() => {
     if (!reviewing || !reviewStep || !setupScopeKey) return null
     return {
@@ -554,11 +642,15 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
       body: reviewStep.body,
       onBack: () => {
         if (reviewIndex <= 0) return
-        setReviewState({ scope: setupScopeKey, index: reviewIndex - 1 })
+        const current = readGuideReviewState()
+        if (!current || current.scope !== setupScopeKey) return
+        writeGuideReviewState({ ...current, index: reviewIndex - 1 })
       },
       onNext: () => {
         if (reviewIndex >= reviewSteps.length - 1) return
-        setReviewState({ scope: setupScopeKey, index: reviewIndex + 1 })
+        const current = readGuideReviewState()
+        if (!current || current.scope !== setupScopeKey) return
+        writeGuideReviewState({ ...current, index: reviewIndex + 1 })
       },
       onEnd: endReview,
     }

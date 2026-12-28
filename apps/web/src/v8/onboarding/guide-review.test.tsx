@@ -94,7 +94,7 @@ vi.mock('@/v8/dashboard/public/first-steps-model/index', () => ({
 }))
 
 import { guideEngineStorageKey, readGuideEngineState, writeGuideEngineState } from './guide-engine'
-import { GuideHost } from './guide-host'
+import { clearGuideReviewState, GuideHost } from './guide-host'
 import { useSharedGuide } from './guide-shared'
 
 function ProbeScreen() {
@@ -137,6 +137,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  clearGuideReviewState()
   cleanup()
   localStorage.clear()
 })
@@ -234,6 +235,24 @@ describe('完了後の「ガイドをもう一度見る」', () => {
     expect(nav.push).toHaveBeenCalledWith('/accounts')
     view.rerender(<GuideHost><ProbeScreen /></GuideHost>)
     expect(document.querySelector('[data-guide-balloon="review:1"]')).not.toBeNull()
+  })
+
+  it('ページ遷移で GuideHost が張り直されても現在の手順を引き継ぎ、終わるで控えも消える', () => {
+    const firstMount = render(<GuideHost><ProbeScreen /></GuideHost>)
+    fireEvent.click(screen.getByRole('button', { name: 'ガイドをもう一度見る' }))
+    firstMount.rerender(<GuideHost><ProbeScreen /></GuideHost>)
+    fireEvent.click(within(document.querySelector('[data-guide-balloon="review:1"]') as HTMLElement).getByRole('button', { name: '次へ' }))
+    expect(nav.path).toBe('/settings')
+    firstMount.unmount()
+
+    const secondMount = render(<GuideHost><ProbeScreen /></GuideHost>)
+    const balloon = document.querySelector('[data-guide-balloon="review:2"]') as HTMLElement
+    expect(balloon).not.toBeNull()
+    expect(within(balloon).getByText('事前確認')).toBeTruthy()
+    fireEvent.click(within(balloon).getByRole('button', { name: '終わる' }))
+    expect(document.querySelector('[data-guide-balloon]')).toBeNull()
+    expect(window.sessionStorage.getItem('lh:v8:guide-review')).toBeNull()
+    secondMount.unmount()
   })
 
   it('閲覧のみ・一般担当者は見直しを始められない', () => {
