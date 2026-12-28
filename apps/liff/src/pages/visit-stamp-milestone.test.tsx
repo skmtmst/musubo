@@ -175,3 +175,9 @@ describe('並びと下の帯', () => {
     expect(MILESTONE_PENDING_LONG_MS).toBe(60 * 1000);
   });
 });
+
+it('前のカードに19個あり特典が未到達でも今の数を出す', () => {
+ const card = {...previousSampleCard, progress:19, balance:19, rewardGroups:previousSampleCard.rewardGroups.map(g=>({...g,status:g.stamps===20?'unreached' as const:'used' as const}))};
+ render(<MilestonePreviousCards cards={[card]} pick={null} onPick={()=>{}} />);
+ expect(screen.getByText('19 / 20')).toBeTruthy();
+});
