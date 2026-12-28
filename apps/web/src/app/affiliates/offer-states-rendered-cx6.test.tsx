@@ -40,8 +40,10 @@ it('案件の読み込み中は件数を作らず、取得後に実際の数を�
   draw()
   expect(await screen.findByLabelText('案件を読み込んでいます')).toBeTruthy()
   for (const title of ['案件', '今月の成果', '平均報酬', 'マイルあり']) expect(card(title)).toBeTruthy()
-  expect(card('案件').textContent).toContain('読み込んでいます')
-  expect(card('案件').textContent).not.toContain('0件')
+  /* 読み込み中は数の場所に骨組みを出し、0件にも見せない。 */
+  const loading = card('案件')
+  expect(loading.closest('[aria-busy="true"]') ?? loading.querySelector('[aria-busy="true"]')).toBeTruthy()
+  expect(loading.textContent).not.toMatch(/[0-9]/)
   await act(async () => finish({ success: true, data: [offer] }))
   expect(await screen.findByText('紹介キャンペーン')).toBeTruthy()
   expect(card('案件').textContent).toContain('1')
