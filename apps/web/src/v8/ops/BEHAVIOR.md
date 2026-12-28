@@ -34,7 +34,7 @@
 - ログイン：`/api/auth/password/login`（next=ops）→ `/api/auth/session` で運営メンバーか確かめる。LINE は `/api/auth/line?next=ops`
 - 2要素認証：`api.staff.beginTwoFactorSetup`・`confirmTwoFactorSetup`。通ったらログインし直し
 - 招待：`/api/auth/ops-invite/check`・`/api/auth/ops-invite/accept` → `/ops/two-factor`
-- ダッシュボード：`api.ops.dashboard(period)`・`lineUnregistered`・`billingSync`（Stripe と同期は書ける人だけ）
+- ダッシュボード：`api.ops.dashboard(period)`・`lineUnregistered`・`billingSync`（決済サービスと同期は書ける人だけ）
 - ダッシュボードの「最初の10分（新しいお店）」：`api.ops.firstRun(period)`。数と割合だけ。閲覧のみの人には段ごと出さず、代理ログイン中（403）も隠す
 - メンバー：`api.ops.members`・`addMember`・`resendInvite`・`setMemberActive`。運営の情報は `NoticeLineAccountCard`
 - 監査：`api.ops.audit`（50件ずつ）。CSV はいまの条件で全部（上限 2万件）
@@ -48,7 +48,7 @@
   お知らせの一覧・作る画面の作る・直す・消す・送る／
   契約先を作る・停止・アーカイブ・再開／招待メールを送る・停止・取り消す・再送／
   お問い合わせの起票・返信・優先度・段階の変更・代理ログイン／申込の連絡メモ保存・承認・招待メールの再送／
-  ダッシュボードの「Stripe と同期」。
+  ダッシュボードの「決済サービスと同期」。
   行の「…」も押せない形＋理由で出す。処理の本体でも書ける人以外は止める。
 - 監査ログの写しは閲覧のみでも灰色の操作を残し、焦点・マウスで権限の理由を表示する。コピーは実行しない。
   ダッシュボードの「最初の10分」は操作が無い段のため、閲覧のみには段ごと出さないまま。

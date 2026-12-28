@@ -502,7 +502,7 @@ nenCampaigns.post('/api/nen-campaigns/test-send', requireDeliveryAccess('nenCamp
     getLineAccountById(c.env.DB, body.accountId),
     getTestRecipient(c, body.accountId, body.friendId),
   ]);
-  // テスト送信先は「設定 › アカウント › テスト送信先」に登録され、かつ友だち追加中の人だけ。
+  // テスト送信先は「設定 › ユーザー管理」で登録され、かつ友だち追加中の人だけ。
   // 画面が理由を言えるよう、送信先の問題は code で分ける。
   if (!friend) return c.json({ success: false, code: 'test_recipient_unavailable', error: 'テスト送信先が登録されていないか、友だち追加されていません' }, 404);
   if (!savedCampaign || !account) return fail(c, 404, 'TEST_TARGET_NOT_FOUND');

@@ -17,6 +17,8 @@ import Notice from '@/components/shared/notice'
 import ConversationHead from '@/components/shared/inbox-conversation-head'
 import StatusBadge from '@/components/shared/status-badge'
 import { SUPPORT_STATUS_LABELS, SUPPORT_STATUS_TONES } from '@/components/shared/status-pill'
+import { notifyToast } from '@/components/shared/toast'
+import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import { formatDayJa, sameYmd } from './inbox-model'
 import { InboxHistoryButton } from '@/components/shared/inbox-list'
 import { InboxMessage, InboxMessageActions, InboxMessageDay, InboxThreadLoading } from '@/components/shared/inbox-thread'
@@ -25,7 +27,7 @@ import LinkedText from '@/components/shared/linked-text'
 import StoreEmailFiles from './store-email-files'
 import StoreEmailComposer from './store-email-composer'
 import { editStoreEmailReply, removeStoreEmailReply, resendStoreEmailReply, useStoreEmailDraft } from './use-store-email-draft'
-import { INBOX_READ_REFRESH_EVENT } from '@/lib/events'
+import { INBOX_READ_REFRESH_EVENT, UNANSWERED_REFRESH_EVENT } from '@/lib/events'
 
 const REPLY_BLOCKED = {
   forward: '転送で受け取っているため、ここからは返信できません。',
@@ -44,6 +46,7 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
   const [busy, setBusy] = useState(false)
   const stepUp = useStepUpGate()
   const downloadLock = useRef(false)
+  const statusLock = useRef(false)
   const seq = useRef(0)
   const extraHistoryRef = useRef(false)
   const markedReadKeyRef = useRef<string | null>(null)
@@ -174,10 +177,30 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
       }
     } finally { downloadLock.current = false }
   }
+  const changeStatus = async (next: AccountEmailThreadDetail['thread']['status']) => {
+    if (!detail || !canWrite || statusLock.current || next === detail.thread.status) return
+    statusLock.current = true
+    const before = detail
+    setDetail({ ...before, thread: { ...before.thread, status: next } })
+    try {
+      const result = await withRequestTimeout(api.accountEmail.updateStatus(accountId, threadId, next, before.thread.revision))
+      if (!result.success) throw new Error('not saved')
+      if (scopeRef.current !== scope) return
+      setDetail((now) => now ? { ...now, thread: { ...now.thread, ...result.data } } : now)
+      notifyToast(`「${SUPPORT_STATUS_LABELS[next]}」に変えました。`, { tone: 'success' })
+      onReadRef.current()
+      window.dispatchEvent(new Event(UNANSWERED_REFRESH_EVENT))
+    } catch (cause) {
+      if (scopeRef.current !== scope) return
+      setDetail((now) => now ? { ...now, thread: { ...now.thread, status: before.thread.status } } : now)
+      notifyToast(japaneseDetailOf(cause) || '対応状況を変えられませんでした。もう一度お試しください。', { tone: 'error' })
+      void load()
+    } finally { statusLock.current = false }
+  }
   const cancelStepUp = stepUp.cancel
   useEffect(() => { if (impersonating) cancelStepUp(); return () => cancelStepUp() }, [scope, impersonating, cancelStepUp])
   return <InboxConversationPane selected data-inbox-channel="email">
-    <ConversationHead name={detail?.thread.customer_name || item.customerName || 'メールの相手'} sub={`店のメール・${detail?.thread.subject || item.subject || ''}`} subTitle={`${detail?.thread.customer_email || item.customerIdentifier || ''}・${detail?.thread.subject || item.subject || ''}`} onBack={onBack} extra={detail ? <StatusBadge tone={SUPPORT_STATUS_TONES[detail.thread.status]}>{SUPPORT_STATUS_LABELS[detail.thread.status]}</StatusBadge> : undefined} />
+    <ConversationHead name={detail?.thread.customer_name || item.customerName || 'メールの相手'} sub={`店のメール・${detail?.thread.subject || item.subject || ''}`} subTitle={`${detail?.thread.customer_email || item.customerIdentifier || ''}・${detail?.thread.subject || item.subject || ''}`} onBack={onBack} status={detail && canWrite ? { value: detail.thread.status, onChange: (next) => void changeStatus(next) } : undefined} extra={detail && !canWrite ? <StatusBadge tone={SUPPORT_STATUS_TONES[detail.thread.status]}>{SUPPORT_STATUS_LABELS[detail.thread.status]}</StatusBadge> : undefined} />
     {error ? <Notice tone="danger" message={error} action={<Button variant="text" size="inline" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()}>もう一度読み込む</Button>} /> : null}
     {readError ? <Notice tone="warn" message={readError} action={<Button variant="text" size="inline" busyLabel="保存しています…" widthReserve="idle" onClick={() => markRead()}>既読を保存する</Button>} /> : null}
     <InboxMessages>
