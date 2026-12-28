@@ -195,7 +195,8 @@
   ],
   "components-rich-menus": [
     "components/rich-menus/apply-to-tag-modal.tsx",
-    "components/rich-menus/restaurant-menu-action.tsx"
+    "components/rich-menus/restaurant-menu-action.tsx",
+    "components/rich-menus/shopping-action.tsx"
   ],
   "components-scenarios": [
     "components/scenarios/action-editor.tsx",
@@ -1067,6 +1068,7 @@
     "v8/settings/connections/mail-forward-steps.tsx",
     "v8/settings/connections/mail-login-steps.tsx",
     "v8/settings/connections/screen.tsx",
+    "v8/settings/connections/shopify-connect.tsx",
     "v8/settings/connections/store-choice.tsx",
     "v8/settings/connections/stripe-connect.tsx",
     "v8/settings/customer-look/screen.tsx",

@@ -730,7 +730,8 @@
     "846_visit_stamp_group_cards.sql",
     "847_ai_connect.sql",
     "848_store_email_login.sql",
+    "850_shopping.sql",
     "855_agencies.sql"
   ],
-  "migrationCount": 731
+  "migrationCount": 732
 }

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
   style: 'restaurant', role: 'owner', query: '', push: vi.fn(), replace: vi.fn(),
-  google: vi.fn(), instagram: vi.fn(), mail: vi.fn(), sheets: vi.fn(), stripe: vi.fn(), connector: vi.fn(), booking: vi.fn(), visible: vi.fn(), get: vi.fn(),
+  google: vi.fn(), instagram: vi.fn(), mail: vi.fn(), sheets: vi.fn(), stripe: vi.fn(), connector: vi.fn(), booking: vi.fn(), visible: vi.fn(), get: vi.fn(), shopify: vi.fn(),
   sites: { sites: null as unknown, failed: false, refresh: vi.fn() },
   store: { status: 'ready', id: 'st-1', stores: [{ id: 'st-1', name: '見本 渋谷店' }, { id: 'st-2', name: '見本 恵比寿店' }], choose: vi.fn() },
 }))
@@ -18,6 +18,7 @@ vi.mock('@/lib/feature-visibility-cache', () => ({ loadFeatureVisibility: h.visi
 vi.mock('@/lib/restaurant-google-api', () => ({ restaurantGoogleApi: { connection: h.google } }))
 vi.mock('@/lib/api/helpers/booking-payment-admin', async (original) => ({ ...await original<object>(), bookingPaymentAdminApi: { connection: h.stripe } }))
 vi.mock('@/v8/booking-menus/public/lib-booking-channels/index', () => ({ bookingChannelsApi: { channels: h.booking } }))
+vi.mock('@/lib/api/helpers/shopping', () => ({ shoppingApi: { connection: h.shopify } }))
 vi.mock('@/lib/api', async (original) => ({ ...await original<object>(), fetchApi: h.get, api: {
   instagram: { connection: h.instagram }, accountEmail: { connection: h.mail }, webhooks: { googleSheets: { connection: h.sheets } }, ecCommerce: { connector: h.connector },
 } }))
@@ -28,6 +29,7 @@ import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import ConnectionsScreen from './screen'
 
 const site = (code: string, extra = {}) => ({ code, connected: false, paused: false, started: false, verification: null, storeCode: null, lastReceivedAt: null, loginUrl: null, ...extra })
+const shop = (extra = {}) => ({ ready: false, connected: false, shopName: null, adminUrl: null, unreadable: false, billingApproved: false, billingUrl: null, legalNotice: false, published: false, collectionId: null, collections: [], ...extra })
 const ok = (data: unknown) => Promise.resolve({ success: true, data })
 beforeEach(() => {
   Object.assign(h, { style: 'restaurant', role: 'owner', query: '' })
@@ -42,6 +44,7 @@ beforeEach(() => {
   h.stripe.mockImplementation(() => ok({ ready: true, connected: false, testMode: true, accountIdTail: null, connectedAt: null, dashboardUrl: null }))
   h.get.mockImplementation(() => ok([{ name: 'Claude', status: 'active', ready: true }, { name: 'ChatGPT', status: 'stopped', ready: true }]))
   h.connector.mockImplementation(() => ok({ connector: null }))
+  h.shopify.mockImplementation(() => ok(shop()))
   h.booking.mockImplementation(() => ok({ channels: [{ key: 'epark', status: 'preparing' }], staff: [{ status: 'connected' }] }))
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
@@ -142,4 +145,14 @@ it('ネットショップは、つないでいる物だけを「EC連携」の�
   h.connector.mockImplementation(() => ok({ connector: { provider: 'ec_cube', status: 'connected' } }))
   render(<ConnectionsScreen />)
   expect(within(await row('EC-CUBE')).getByRole('link').getAttribute('href')).toBe('/ec-commerce')
+})
+
+it('Shopify を読めない時も、つなぎ直しと解除へ進める', async () => {
+  h.shopify.mockImplementation(() => ok(shop({ ready: true, connected: true, unreadable: true, shopName: '見本の店' })))
+  render(<ConnectionsScreen />)
+  fireEvent.click(await button('Shopify：つなぎ直す'))
+  expect(await screen.findByText(/見本の店 の情報を読めませんでした/)).toBeTruthy()
+  expect(await button('Shopify を開く')).toBeTruthy()
+  fireEvent.click(await button('連携を解除'))
+  expect(await button('解除する')).toBeTruthy()
 })

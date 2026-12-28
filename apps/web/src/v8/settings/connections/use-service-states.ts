@@ -9,17 +9,18 @@ import { loadFeatureVisibility } from '@/lib/feature-visibility-cache'
 import { restaurantGoogleApi } from '@/lib/restaurant-google-api'
 import { bookingChannelsApi } from '@/v8/booking-menus/public/lib-booking-channels/index'
 import { DESKTOP_APP } from '@/v8/mcp-connect/public/words/index'
+import { shoppingApi, type ShoppingConnection } from '@/lib/api/helpers/shopping'
 import type { ConnectionState } from './list'
 
 /** 予約サイト以外の、つなぎ具合。`hidden` は、この店・この環境では使えないので行を出さない。 */
 export type ServiceState = ConnectionState | 'hidden'
-interface Loaded { states: Record<string, ServiceState>; stripe: StripeConnection | null; ecShop: 'ec_cube' | 'shopify' | null }
+interface Loaded { states: Record<string, ServiceState>; stripe: StripeConnection | null; ecShop: 'ec_cube' | null; shopify: ShoppingConnection | null }
 
 const GOOGLE = { connected: 'on', pending_location: 'started', expired: 'paused', no_permission: 'paused', disconnected: 'off' } as const
 const INSTAGRAM = { connected: 'on', expired: 'paused', disconnected: 'off', unconfigured: 'hidden' } as const
 const MAIL = { connected: 'on', setup: 'started', pending: 'started', revoked: 'off', disconnected: 'off' } as const
 const SHEETS = { connected: 'on', pending_target: 'started', expired: 'paused', disconnected: 'off' } as const
-const EMPTY: Loaded = { states: {}, stripe: null, ecShop: null }
+const EMPTY: Loaded = { states: {}, stripe: null, ecShop: null, shopify: null }
 
 type Update = Partial<Omit<Loaded, 'states'>> & { states: Record<string, ServiceState> }
 
@@ -48,6 +49,10 @@ function readers(accountId: string, canManage: boolean, style: AccountStyle | nu
       const { data } = await bookingPaymentAdminApi.connection(accountId)
       return { stripe: data, states: { stripe: data.connected ? 'on' : data.ready ? 'off' : 'hidden' } }
     } },
+    { keys: ['shopify'], read: async () => {
+      const { data } = await shoppingApi.connection(accountId)
+      return { shopify: data, states: { shopify: data.unreadable ? 'paused' : data.connected ? data.published ? 'on' : 'started' : data.ready ? 'off' : 'hidden' } }
+    } },
     ...(canManage ? [{ keys: ['claude', 'chatgpt'], read: async (): Promise<Update> => {
       const { data } = await fetchApi<{ data: Array<{ name: string; status: string; ready: boolean }> }>(`/api/ai-connect/connections?account_id=${encodeURIComponent(accountId)}`)
       const state = (...names: string[]): ServiceState => data.some((row) => names.includes(row.name) && row.status === 'active' && row.ready) ? 'on' : 'off'
@@ -70,7 +75,7 @@ function readers(accountId: string, canManage: boolean, style: AccountStyle | nu
       const result = await api.ecCommerce.connector(accountId)
       if (!result.success) return { states: { shop: 'unknown' } }
       const connector = result.data.connector
-      return { ecShop: connector?.provider ?? null, states: { shop: !connector ? 'hidden' : connector.status === 'connected' ? 'on' : 'paused' } }
+      return { ecShop: connector?.provider === 'ec_cube' ? 'ec_cube' : null, states: { shop: !connector ? 'hidden' : connector.status === 'connected' ? 'on' : 'paused' } }
     } }] : []),
   ]
 }
@@ -100,5 +105,5 @@ export function useServiceStates(accountId: string | null, canManage: boolean, s
   useEffect(refresh, [refresh])
   // AI のアプリなど、ほかの画面でつないで戻った時に、押し直さなくても今の状態を出す。
   useReturnToPage(useCallback(() => load(true), [load]))
-  return loaded.key === key ? { states: loaded.states, stripe: loaded.stripe, ecShop: loaded.ecShop, refresh } : { ...EMPTY, refresh }
+  return loaded.key === key ? { states: loaded.states, stripe: loaded.stripe, ecShop: loaded.ecShop, shopify: loaded.shopify, refresh } : { ...EMPTY, refresh }
 }

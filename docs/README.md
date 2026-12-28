@@ -616,6 +616,7 @@
 - [出前館 接続台帳](integrations/demaecan-connection.md)
 - [出前館 QAチェック表の回答台帳](integrations/demaecan-qa-checklist.md)
 - [LINE公式アカウントの接続と確認](integrations/line-connection.md)
+- [Shopify のショッピングのつなぎ方](integrations/shopify-connection.md)
 - [ロケットナウ 接続台帳](integrations/rocketnow-connection.md)
 - [Uber Eats 接続台帳](integrations/uber-eats-connection.md)
 - [musubo 利用規約（仮 / v0.1 draft）](legal/musubo-terms-v0.1-draft.md)

@@ -1,0 +1,10 @@
+api_version = "2026-10"
+
+[[extensions]]
+type = "ui_extension"
+name = "LINE return button"
+handle = "musubo-line-return"
+
+[[extensions.targeting]]
+target = "purchase.thank-you.block.render"
+module = "./src/line-return.jsx"
