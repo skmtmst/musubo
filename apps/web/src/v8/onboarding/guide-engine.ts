@@ -48,6 +48,9 @@ export type GuideControl = {
   advanceProcedure: (skipRemainingProcedures?: boolean, targetIndex?: number) => void
   /** 選んだ段の手順1から始める。持たない呼び出し元もあるので任意。 */
   startAt?: (stepKey: string) => void
+  /** 全項目が済んだあとに、設定や済みの印を変えずに最初から案内を見直す。 */
+  reviewing?: boolean
+  startReview?: () => void
 }
 
 const initialState: GuideEngineState = { phase: 'idle', stepKey: null, procedureIndex: 1 }

@@ -200,6 +200,56 @@ function matchesGuideLocation(pathname: string, query: Pick<URLSearchParams, 'ge
   return pathname === path && Array.from(new URLSearchParams(search)).every(([key, value]) => query.get(key) === value)
 }
 
+function resolveReviewStepHref(key: string, href: string | null): string | null {
+  if (!href) return null
+  if (href.startsWith('/?guide=')) {
+    if (key === 'precheck') return '/settings'
+    if (key === 'richMenu') return '/rich-menus'
+    if (key === 'firstMessage') return '/restaurant-test/reservations'
+    return '/'
+  }
+  return href
+}
+
+function defaultTabForReviewPath(path: string): string | null {
+  if (path === '/restaurant-test/inventory') return 'stock'
+  if (path === '/booking/menus') return 'menus'
+  if (path === '/tags') return 'tags'
+  return null
+}
+
+function matchesReviewLocation(pathname: string, query: Pick<URLSearchParams, 'get'>, href: string): boolean {
+  if (
+    (href === '/restaurant-test/google?tab=hours' || href === '/settings/google-hours')
+    && pathname === '/settings/sns'
+    && query.get('source') === 'hours'
+  ) {
+    return true
+  }
+  const [path, search] = href.split('#')[0].split('?')
+  const params = new URLSearchParams(search)
+  if (pathname !== path) return false
+  if (!Array.from(params).every(([key, value]) => query.get(key) === value)) return false
+  if (!params.has('tab')) {
+    const currentTab = query.get('tab')
+    if (currentTab && currentTab !== defaultTabForReviewPath(path)) return false
+  }
+  return true
+}
+
+function reviewStepBody(key: string, label: string, sub: string | undefined, href: string | null, scripted: boolean): string {
+  if (scripted) {
+    if (key === 'hours' && Boolean(href?.startsWith('/restaurant-test/inventory'))) return MANUAL_HOURS_PROCEDURE.body
+    const firstProcedure = guideProcedure(key, 1)
+    if (firstProcedure) return firstProcedure.body
+    if (key === 'accounts') return 'つないでいるLINEアカウントと接続の状態を、この画面で見直せます。'
+    if (key === 'precheck') return '事前確認で選んだ答えを、この画面の「事前確認の答え」で見直せます。'
+    if (key === 'richMenu') return '公開しているリッチメニューとボタンの設定を、この画面で見直せます。'
+    if (key === 'firstMessage') return '予約の入り方や受付の状態を、予約台帳で見直せます。'
+  }
+  return sub ? `「${sub}」の設定をこの画面で見直せます。` : `「${label}」の設定をこの画面で見直せます。`
+}
+
 function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessage, checkingAccount, rememberedReady, children }: {
   accountId: string | null; staffId?: string; role: string | null; armed: boolean; active: boolean; watchFirstMessage: boolean; checkingAccount: boolean; rememberedReady: boolean; children: ReactNode
 }) {
@@ -251,12 +301,15 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const [completeFallbackClosedFor, setCompleteFallbackClosedFor] = useState<string | null>(null)
   const [completeFallbackClosingFor, setCompleteFallbackClosingFor] = useState<string | null>(null)
   const completeFallbackClosingRef = useRef<string | null>(null)
+  const [reviewState, setReviewState] = useState<{ scope: string; index: number } | null>(null)
+  const reviewRequestedPlace = useRef<string | null>(null)
+  const reviewReachedPlace = useRef<string | null>(null)
   const setWatch = useCallback((id: symbol, enabled: boolean) => { if (enabled) watchers.current.add(id); else watchers.current.delete(id); setSharedWatch(watchers.current.size > 0) }, [])
   const cacheScope = JSON.stringify([staffId, role])
   const needsFreshSetup = isGuideDetailScreen(pathname) || active || watchFirstMessage || sharedWatch || entryStep !== null
   const first = useFirstSteps(targetAccountId, role, {
     style: style.data?.style ?? null, enabled: canLoadSetup, watchWaiting: false, watchFirstMessage: watchFirstMessage || sharedWatch, cacheScope,
-    storedMaxAgeMs: needsFreshSetup ? 0 : SETUP_SNAPSHOT_MAX_AGE_MS, progressOnlyWhenShown: !needsFreshSetup && !armed,
+    storedMaxAgeMs: needsFreshSetup ? 0 : SETUP_SNAPSHOT_MAX_AGE_MS, progressOnlyWhenShown: !needsFreshSetup && !armed && reviewState === null,
   })
   const retained = useRef<{ scope: string; summary: typeof first.summary; dismissed: boolean | null; style: typeof style.data extends infer T ? T extends { style: infer S } ? S : null : null }>({ scope: '', summary: null, dismissed: null, style: null })
   const retainedScope = JSON.stringify([targetAccountId, staffId, role])
@@ -287,8 +340,46 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
     if (setupScopeKey) setResumedScope(setupScopeKey)
     setupActions.current.guide.resume()
   }, [setupScopeKey])
-  const sharedGuide = useMemo(() => ({ ...guide, resume: resumeGuide }), [guide, resumeGuide])
   const currentStyle = style.data?.style ?? retained.current.style
+  const scripted = currentStyle === 'restaurant'
+  const allStepsDone = Boolean(summary?.total && summary.done === summary.total)
+  const reviewSteps = useMemo(() => {
+    if (!summary?.steps?.length) return []
+    const items: Array<{ key: string; title: string; body: string; href: string }> = []
+    for (const item of summary.steps) {
+      const resolvedHref = resolveReviewStepHref(item.key, item.href)
+      if (!resolvedHref) continue
+      const detail = first.steps?.find((candidate) => candidate.key === item.key)
+      const title = detail?.title ?? item.label
+      items.push({
+        key: item.key,
+        title,
+        body: reviewStepBody(item.key, title, detail?.sub, item.href, scripted),
+        href: resolvedHref,
+      })
+    }
+    return items
+  }, [first.steps, scripted, summary])
+  const activeReviewScope = Boolean(setupScopeKey && reviewState?.scope === setupScopeKey && canManageRole(role))
+  const reviewing = activeReviewScope && allStepsDone && reviewSteps.length > 0
+  const endReview = useCallback(() => {
+    reviewRequestedPlace.current = null
+    reviewReachedPlace.current = null
+    setReviewState(null)
+  }, [])
+  useEffect(() => {
+    if (reviewState !== null && (!activeReviewScope || (summary !== null && (!allStepsDone || reviewSteps.length === 0)))) {
+      endReview()
+    }
+  }, [activeReviewScope, allStepsDone, endReview, reviewState, reviewSteps.length, summary])
+  const startReview = useCallback(() => {
+    if (!setupScopeKey || !canManageRole(role) || !allStepsDone || reviewSteps.length === 0) return
+    setResumedScope(setupScopeKey)
+    reviewRequestedPlace.current = null
+    reviewReachedPlace.current = null
+    setReviewState({ scope: setupScopeKey, index: 0 })
+  }, [allStepsDone, reviewSteps.length, role, setupScopeKey])
+  const sharedGuide = useMemo(() => ({ ...guide, resume: resumeGuide, reviewing, startReview }), [guide, resumeGuide, reviewing, startReview])
   /* 読まない人には進み具合を貸さない（画面側が自分で持つ形に戻る）。 */
   const shared = useMemo<SharedGuide>(() => ({
     guide: sharedGuide, summary, style: currentStyle, dismissed, refresh,
@@ -300,9 +391,8 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   /** 9項目の済みは実データ計測の値のまま渡す（ガイドで済みにしない）。 */
   const segments = useMemo(() => summary?.steps.map(item => item.done) ?? [], [summary])
 
-  const scripted = currentStyle === 'restaurant'
   const firstMessageWindow = opensFirstMessageWindow(currentStyle)
-  /* 営業時間を手で入れる店（A04）は、段の行き先が予約枠・在庫の「営業時間」。手順はその1つだけ。 */
+  /* 営業時間を手で入れる店（A04）は、段の行き先が予約枠・休業日の「営業時間」。手順はその1つだけ。 */
   const manualHours = scripted && step?.key === 'hours' && Boolean(step.href?.startsWith('/restaurant-test/inventory'))
   const procedure = !scripted ? null : manualHours ? MANUAL_HOURS_PROCEDURE : guideProcedure(guide.stepKey, guide.procedureIndex)
   const next = summary?.steps.slice(index + 1).find(item => !item.done && item.href)
@@ -395,12 +485,11 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   useGuideSignal('reception.menuPublished', Boolean(accountId && inPublishReview), advance, accountId ?? undefined)
   /* 公開している店には確認の窓を出さない。型を選んだ直後と、この窓で公開した直後は窓を残す。 */
   const alreadyPublished = step?.done === true && !menuChosen && !publishedHere
-  const skipPublishPrompt = canOpenGuide && needsPublishReview && !inPublishReview && onTargetScreen && alreadyPublished
+  const skipPublishPrompt = !reviewing && canOpenGuide && needsPublishReview && !inPublishReview && onTargetScreen && alreadyPublished
   useEffect(() => { if (skipPublishPrompt) advance() }, [skipPublishPrompt, advance])
-  const offerPublishing = canOpenGuide && needsPublishReview && !inPublishReview && onTargetScreen && !alreadyPublished
+  const offerPublishing = !reviewing && canOpenGuide && needsPublishReview && !inPublishReview && onTargetScreen && !alreadyPublished
   const reviewingTables = guide.stepKey === 'attributes' && guide.procedureIndex === 3
   const reviewingHours = guide.stepKey === 'hours'
-  const allStepsDone = Boolean(summary?.total && summary.done === summary.total)
   useEffect(() => {
     if (!allStepsDone) setCompleteFallbackClosedFor(null)
   }, [allStepsDone, accountId])
@@ -426,13 +515,54 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
         setCompleteFallbackClosingFor((current) => (current === targetAccount ? null : current))
       })
   }, [accountId, acknowledgeComplete])
-  const showComplete = canOpenGuide && scripted && !guide.loading && guide.phase !== 'done' && allStepsDone &&
+  const showComplete = !reviewing && canOpenGuide && scripted && !guide.loading && guide.phase !== 'done' && allStepsDone &&
     completeFallbackClosedFor !== accountId &&
     (first.arrived || guide.phase === 'active' || guide.phase === 'paused') && !offerPublishing && !skipPublishPrompt && !reviewingTables && !reviewingHours && !menuPickerStep && !precheckStep
-  const showReceive = canOpenGuide && firstMessageStep && accountId && !step.done && guide.phase === 'active' && pathname === '/' && !qrOpen
-  const showMenuPicker = canOpenGuide && menuPickerStep && !needsPublishReview && guide.phase === 'active' && pathname === '/' &&
+  const showReceive = !reviewing && canOpenGuide && firstMessageStep && accountId && !step.done && guide.phase === 'active' && pathname === '/' && !qrOpen
+  const showMenuPicker = !reviewing && canOpenGuide && menuPickerStep && !needsPublishReview && guide.phase === 'active' && pathname === '/' &&
     accountId && style.data?.styleSelected && !style.stale
-  const showPrecheck = canOpenGuide && precheckStep && guide.phase === 'active' && pathname === '/' && accountId
+  const showPrecheck = !reviewing && canOpenGuide && precheckStep && guide.phase === 'active' && pathname === '/' && accountId
+  const reviewIndex = reviewing && reviewState ? Math.min(Math.max(reviewState.index, 0), reviewSteps.length - 1) : 0
+  const reviewStep = reviewing ? reviewSteps[reviewIndex] ?? null : null
+  const reviewTargetHref = reviewStep?.href ?? null
+  const onReviewTargetScreen = Boolean(reviewing && reviewTargetHref && matchesReviewLocation(pathname, search, reviewTargetHref))
+  const reviewPlace = reviewing && setupScopeKey ? `${setupScopeKey}:${reviewIndex}` : null
+  useEffect(() => {
+    if (!canOpenGuide || !reviewing || !reviewPlace || !reviewTargetHref) {
+      reviewRequestedPlace.current = null
+      reviewReachedPlace.current = null
+      return
+    }
+    if (onReviewTargetScreen) {
+      reviewReachedPlace.current = reviewPlace
+      return
+    }
+    if (reviewReachedPlace.current === reviewPlace) {
+      endReview()
+      return
+    }
+    if (reviewRequestedPlace.current === reviewPlace) return
+    reviewRequestedPlace.current = reviewPlace
+    router.push(reviewTargetHref)
+  }, [canOpenGuide, endReview, onReviewTargetScreen, reviewPlace, reviewTargetHref, reviewing, router])
+  const reviewOverlay = useMemo(() => {
+    if (!reviewing || !reviewStep || !setupScopeKey) return null
+    return {
+      index: reviewIndex,
+      total: reviewSteps.length,
+      title: reviewStep.title,
+      body: reviewStep.body,
+      onBack: () => {
+        if (reviewIndex <= 0) return
+        setReviewState({ scope: setupScopeKey, index: reviewIndex - 1 })
+      },
+      onNext: () => {
+        if (reviewIndex >= reviewSteps.length - 1) return
+        setReviewState({ scope: setupScopeKey, index: reviewIndex + 1 })
+      },
+      onEnd: endReview,
+    }
+  }, [endReview, reviewIndex, reviewStep, reviewSteps.length, reviewing, setupScopeKey])
   useEffect(() => {
     if (canOpenGuide && firstMessageStep && guide.phase === 'active' && pathname === '/' && qrOpen && !entryStep) {
       const next = new URLSearchParams(query)
@@ -441,20 +571,23 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
     }
   }, [canOpenGuide, entryStep, firstMessageStep, guide.phase, pathname, qrOpen, query, router])
 
+  const showReviewOverlay = Boolean(canOpenGuide && reviewOverlay && onReviewTargetScreen)
+
   return (
     <GuideSharedProvider value={shared}>
       {children}
       <GuideOverlay
-        active={canOpenGuide && guide.phase === 'active' && (onTargetScreen || leavingGuideScreen) && !offerPublishing && !skipPublishPrompt && !showReceive && !showComplete && !showMenuPicker && !showPrecheck}
-        stepKey={guide.stepKey}
-        stepLabel={step?.label ?? null}
-        stepOrder={index >= 0 ? index + 1 : null}
-        procedureIndex={guide.procedureIndex}
-        onTargetScreen={!leavingGuideScreen}
-        showOverlay={onTargetScreen}
+        active={showReviewOverlay || (!reviewing && canOpenGuide && guide.phase === 'active' && (onTargetScreen || leavingGuideScreen) && !offerPublishing && !skipPublishPrompt && !showReceive && !showComplete && !showMenuPicker && !showPrecheck)}
+        stepKey={showReviewOverlay ? reviewStep?.key ?? null : guide.stepKey}
+        stepLabel={showReviewOverlay ? reviewStep?.title ?? null : step?.label ?? null}
+        stepOrder={showReviewOverlay ? reviewIndex + 1 : index >= 0 ? index + 1 : null}
+        procedureIndex={showReviewOverlay ? 1 : guide.procedureIndex}
+        onTargetScreen={showReviewOverlay ? true : !leavingGuideScreen}
+        showOverlay={showReviewOverlay ? true : onTargetScreen}
         scripted={scripted}
-        showProcedure={!inPublishReview}
-        procedureOverride={manualHours ? MANUAL_HOURS_PROCEDURE : null}
+        showProcedure={showReviewOverlay ? false : !inPublishReview}
+        procedureOverride={!showReviewOverlay && manualHours ? MANUAL_HOURS_PROCEDURE : null}
+        review={showReviewOverlay ? reviewOverlay : null}
         nextLabel={next?.label}
         segments={segments}
         onAdvanceProcedure={advance}

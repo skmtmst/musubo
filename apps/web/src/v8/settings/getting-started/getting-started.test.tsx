@@ -422,3 +422,39 @@ it('後続の確認事項は横並びを増やさず1枚へまとめ、次の手
  expect(within(cards[0]).getAllByRole('link', { name: 'この設定を開く' }).length).toBeGreaterThan(0)
  expect(nextHref).toBeTruthy()
 })
+
+it('全手順が済みのときだけ達成帯の右端に「ガイドをもう一度見る」を出し、閲覧のみ・一般担当者は理由付きで止める', async () => {
+  const { GuideSharedProvider } = await import('@/v8/onboarding/public/guide-shared/index')
+  const startReview = vi.fn()
+  const guide = { phase: 'done' as const, stepKey: null, procedureIndex: 1, anchor: null, pausedAnchor: null, start: vi.fn(), pause: vi.fn(), resume: vi.fn(), reset: vi.fn(), advanceProcedure: vi.fn(), startReview }
+
+  state.stepState = 'todo'
+  const view = render(<GuideSharedProvider value={{ guide, summary: null }}><GettingStarted /></GuideSharedProvider>)
+  expect(screen.queryByRole('button', { name: 'ガイドをもう一度見る' })).toBeNull()
+
+  state.stepState = 'done'
+  view.rerender(<GuideSharedProvider value={{ guide, summary: null }}><GettingStarted /></GuideSharedProvider>)
+  const band = screen.getAllByRole('note').find((node) => node.textContent?.includes('済み'))!
+  const button = within(band).getByRole('button', { name: 'ガイドをもう一度見る' })
+  expect(band.lastElementChild).toBe(button)
+  expect(button.getAttribute('data-variant')).not.toBe('primary')
+  fireEvent.click(button)
+  expect(startReview).toHaveBeenCalledTimes(1)
+
+  startReview.mockClear()
+  state.role = 'viewer'
+  view.rerender(<GuideSharedProvider value={{ guide, summary: null }}><GettingStarted /></GuideSharedProvider>)
+  const viewerBtn = screen.getByRole('button', { name: 'ガイドをもう一度見る' })
+  expect(viewerBtn.getAttribute('aria-disabled')).toBe('true')
+  expect(document.getElementById(viewerBtn.getAttribute('aria-describedby')!)?.textContent).toMatch(/閲覧/)
+  fireEvent.click(viewerBtn)
+  expect(startReview).not.toHaveBeenCalled()
+
+  state.role = 'staff'
+  view.rerender(<GuideSharedProvider value={{ guide, summary: null }}><GettingStarted /></GuideSharedProvider>)
+  const staffBtn = screen.getByRole('button', { name: 'ガイドをもう一度見る' })
+  expect(staffBtn.getAttribute('aria-disabled')).toBe('true')
+  expect(document.getElementById(staffBtn.getAttribute('aria-describedby')!)?.textContent).toBe('この操作はオーナーか管理者だけができます。')
+  fireEvent.click(staffBtn)
+  expect(startReview).not.toHaveBeenCalled()
+})
