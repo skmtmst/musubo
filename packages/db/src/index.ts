@@ -501,7 +501,7 @@ export type {
   AdCostEntry, AdCostImportRun, AdCostImportStatus, AdCostSummaryRow, CancelAdCostResult,
 } from './ad-costs';
 export {
-  adminSessionFamiliarity, claimStaffTotpStep, claimTotpPendingSecret, countActiveStaffByRole, countStaffByRole, createAdminSession,
+  adminSessionFamiliarity, adminSessionHasUnconfirmedOrigin, claimStaffTotpStep, claimTotpPendingSecret, countActiveStaffByRole, countStaffByRole, createAdminSession,
   createStaffMember, createStaffMemberWithScopes, createTwoFactorChallenge, deleteAdminSession, deleteAdminSessionForStaff, deleteExpiredAdminSessions,
   deleteExpiredTwoFactorChallenges, deleteOtherAdminSessions, deleteStaffMember, deleteStaffMemberWithScopes, deleteTwoFactorChallenge, getAdminSessionByTokenHash,
   getStaffAccountScopeIds, getStaffAccountScopeMap, getStaffByAdminSession, getStaffByApiKey, getStaffByEmailChangeTokenHash, getStaffById,

@@ -129,6 +129,7 @@ export default function StepUpPrompt({
       showActionInTitle={showActionInTitle}
       fullWidthPassword={fullWidthPassword}
       presentation={request.purpose === 'auth.mfa.policy' ? 'mfa-off' : undefined}
+      onceOnly={request.purpose === 'broadcast.send' && method !== 'none'}
       method={method}
       busy={busy}
       error={method === 'none' ? undefined : error}

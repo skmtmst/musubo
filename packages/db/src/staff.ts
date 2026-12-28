@@ -633,6 +633,31 @@ export async function adminSessionFamiliarity(
   };
 }
 
+/**
+ * このセッションの端末か場所に、「いつもと違う」まま本人確認をしていないログインが残っているか。
+ *
+ * いつもと違う端末でも、もう一度ログインすると adminSessionFamiliarity は既知と数える。
+ * 本人確認を省く判断にはその印だけを使わず、確かめたことの無い端末・場所をここで見分ける。
+ */
+export async function adminSessionHasUnconfirmedOrigin(
+  db: D1Database,
+  session: Pick<AdminSessionSecurity, 'staff_id' | 'device_hash' | 'ip_prefix'>,
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS found FROM admin_sessions s
+       WHERE s.staff_id = ?1 AND s.unfamiliar_at IS NOT NULL AND s.step_up_at IS NULL
+         AND ((s.ip_prefix = ?2 AND NOT EXISTS (
+                SELECT 1 FROM admin_sessions c WHERE c.staff_id = ?1 AND c.ip_prefix = ?2 AND c.step_up_at IS NOT NULL))
+           OR (s.device_hash = ?3 AND NOT EXISTS (
+                SELECT 1 FROM admin_sessions c WHERE c.staff_id = ?1 AND c.device_hash = ?3 AND c.step_up_at IS NOT NULL)))
+       LIMIT 1`,
+    )
+    .bind(session.staff_id, session.ip_prefix, session.device_hash)
+    .first<{ found: number }>();
+  return row !== null;
+}
+
 /** 本人のセッション一覧用。token_hash は漏れても認証に使えない指紋として返す。 */
 export interface AdminSessionSummary {
   token_hash: string;
