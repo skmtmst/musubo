@@ -224,7 +224,7 @@ const LEFTOVER_TABLES = (() => {
  * 統括 t に、片付ける表（LEFTOVER_TABLES）の行が残っているか。台帳の種類（店・本部のメディア・統括の列を持つ問い合わせなど）を
  * 全部、それぞれの所属（scope）で見る。店や本部の台帳だけを見ると、統括の列だけで持ち主の分かる台帳が拾われずに残る。
  */
-const LEFTOVER_ROWS_REMAIN = anyOf(LEFTOVER_TABLES.map((table) =>
+const leftoverRowsRemain = (personalEnabled: boolean) => anyOf(LEFTOVER_TABLES.filter(table => personalEnabled || !STAFF_LOGIN_TABLES.has(table)).map((table) =>
   `EXISTS (SELECT 1 FROM ${table} WHERE ${tenantScopeConditionFor(table, 't.id')}${STAFF_LOGIN_TABLES.has(table) ? personalStaffProtection(table) + purgeKeepReferencedCondition(table) : ''})`));
 
 /** 統括を消す回の決まり。due は保存期限の過ぎた統括を全部の表で、leftover は消し終えた統括の残りを片付ける。 */
@@ -420,7 +420,7 @@ export async function processTenantDataPurge(
     let leftovers: TenantRetention[] = [];
     try {
       const found = await env.DB.prepare(`SELECT ${'id, name, plan_status, trial_ends_at, retention_anchor_at, purge_requested_at, data_purged_at'}
-        FROM tenants t WHERE ${tenantPurgeFinishedCondition('t')} AND ${tenantPurgePermissionCondition('t', musuboPurgeEnabled)} AND ${LEFTOVER_ROWS_REMAIN}
+        FROM tenants t WHERE ${tenantPurgeFinishedCondition('t')} AND ${tenantPurgePermissionCondition('t', musuboPurgeEnabled)} AND ${leftoverRowsRemain(!result.personalDataDisabled)}
         ORDER BY random() LIMIT ?`).bind(LEFTOVER_TENANTS_PER_RUN).all<TenantRetention>();
       leftovers = found.results ?? [];
     } catch {
