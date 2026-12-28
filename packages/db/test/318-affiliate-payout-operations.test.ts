@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  claimOrGetAffiliateStatement,
   closeAffiliateAccountSettlement,
   createAffiliatePayoutBatch,
   createAffiliateStatement,
@@ -535,4 +536,54 @@ describe('同じ締めの振込準備と書き出しを一度に限る', () => {
     expect(await markAffiliatePayoutExported(db, exportInput(next.id))).toMatchObject({ kind: 'exported' });
     expectPayoutCounts(3, 3);
   });
+});
+
+
+it('明細の履歴トリガーを含む更新件数でも新規と再試行を識別する', async () => {
+  const period = {
+    tenantId: TENANT_ID, lineAccountId: 'account-1',
+    periodFrom: '2026-08-01T00:00:00.000Z', periodTo: '2026-08-31T23:59:59.000Z',
+  };
+  const preview = await previewAffiliateAccountSettlement(db, period);
+  const closed = await closeAffiliateAccountSettlement(db, {
+    ...period, actorId: 'staff-1', expectedPreviewVersion: preview.previewVersion,
+    idempotencyKey: 'trigger-settlement', requestFingerprint: 'trigger-fingerprint',
+    now: '2026-09-01T00:00:00.000Z',
+  });
+  if (closed.kind !== 'created') throw new Error('settlement missing');
+  const snapshot = await prepareAffiliateStatement(db, {
+    tenantId: TENANT_ID, lineAccountId: 'account-1', settlementId: closed.settlementId,
+    affiliateId: 'affiliate-1',
+  });
+  if (!snapshot) throw new Error('statement snapshot missing');
+  const originalBatch = db.batch.bind(db);
+  const triggerDb = {
+    ...db,
+    async batch(statements: D1PreparedStatement[]) {
+      const before = sqlite.prepare('SELECT total_changes() AS count').get() as { count: number };
+      const results = await originalBatch(statements);
+      const after = sqlite.prepare('SELECT total_changes() AS count').get() as { count: number };
+      results[0].meta.changes = after.count - before.count;
+      return results;
+    },
+  } as D1Database;
+  const input = {
+    ...period, snapshot, objectKey: 'statements/trigger.pdf',
+    idempotencyKey: 'trigger-statement', requestFingerprint: 'trigger-statement-fingerprint',
+    actorId: 'staff-1', expiresAt: '2026-10-01T00:00:00.000Z',
+    now: '2026-09-01T00:00:00.000Z',
+  };
+  expect(await claimOrGetAffiliateStatement(triggerDb, input)).toMatchObject({
+    kind: 'created', objectKey: input.objectKey, requestFingerprint: input.requestFingerprint,
+    generatedBy: input.actorId, fileChecksum: null, snapshotJson: JSON.stringify(snapshot),
+    statement: {
+      lineAccountId: input.lineAccountId, affiliateId: snapshot.affiliateId,
+      settlementId: snapshot.settlementId, totalAmount: snapshot.totalAmount,
+      status: 'generated', version: 1, expiresAt: input.expiresAt, createdAt: input.now,
+    },
+  });
+  expect(await claimOrGetAffiliateStatement(triggerDb, input)).toMatchObject({ kind: 'existing', sameKey: true });
+  expect(await claimOrGetAffiliateStatement(triggerDb, { ...input, idempotencyKey: 'another-key' }))
+    .toMatchObject({ kind: 'existing', sameKey: false });
+  expect(sqlite.prepare('SELECT COUNT(*) AS count FROM affiliate_statements').get()).toEqual({ count: 1 });
 });

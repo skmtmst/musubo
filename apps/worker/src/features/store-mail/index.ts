@@ -1,3 +1,4 @@
+export { fetchStoreFile, type FileFailure } from './attachment.js';
 export { accountEmailPrefix } from './address.js';
 export { readLoginInput, saveStoreLogin, verifyStoreLogin, type LoginFailure } from './login.js';
 export { pullOpenedStoreMail, pullStoreMail } from './pull.js';
