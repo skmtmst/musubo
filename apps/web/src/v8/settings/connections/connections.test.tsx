@@ -101,7 +101,8 @@ it('スタッフは一覧を見られるが、つなぐ操作はできない', a
   expect(connect.getAttribute('aria-disabled')).toBe('true')
   fireEvent.click(connect)
   expect(screen.queryByText('窓：hotpepper')).toBeNull()
-  expect(h.get).not.toHaveBeenCalled()
+  // 状態を読むだけの口は使ってよい。AI の接続の一覧は、管理できる人だけが読む。
+  expect(h.get).not.toHaveBeenCalledWith(expect.stringContaining('/api/ai-connect'))
 })
 
 it('グルメサイトは窓を開き、解除中の物は扱いを決める画面へ進む', async () => {

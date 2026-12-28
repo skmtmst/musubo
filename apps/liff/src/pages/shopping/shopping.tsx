@@ -94,15 +94,17 @@ export default function Shopping() {
 
   /** 支払いの画面から戻った時。注文が届いていれば完了、支払わずに戻った時はその案内へ。 */
   const [paying, setPaying] = useState<{ attempt: string; since: number } | null>(null);
-  const resume = useCallback(async (paid: boolean) => {
+  const resume = useCallback(async (paid: string | null) => {
     const trip = payTrip.read();
-    if (!trip) return false;
+    // ［LINEに戻る］から来た時は、スマホの控えが消えていても、行き先に付いた支払いの回で確かめられる。
+    const attempt = paid ?? trip?.attempt;
+    if (!attempt) return false;
     setBusy(false);
-    setDelivery(trip.delivery);
-    const found = await shoppingApi.result(trip.attempt).catch(() => null);
+    if (trip) setDelivery(trip.delivery);
+    const found = await shoppingApi.result(attempt).catch(() => null);
     if (found) { payTrip.clear(); setLines([]); setOrder(found); show('done'); }
-    else if (paid) { setPaying({ attempt: trip.attempt, since: Date.now() }); show('checking'); }
-    else { setPaying({ attempt: trip.attempt, since: Date.now() }); show('left'); }
+    else if (paid) { setPaying({ attempt, since: Date.now() }); show('checking'); }
+    else { setPaying({ attempt, since: Date.now() }); show('left'); }
     return true;
   }, [show]);
 
@@ -110,13 +112,14 @@ export default function Shopping() {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    const paid = search.get('paid') === '1';
-    if (paid) { const next = new URLSearchParams(search); next.delete('paid'); setSearch(next, { replace: true }); }
+    const value = search.get('paid');
+    const paid = value && /^[0-9a-f]{32}$/.test(value) ? value : null;
+    if (value !== null) { const next = new URLSearchParams(search); next.delete('paid'); setSearch(next, { replace: true }); }
     void open().then(async (ready) => { if (ready && !await resume(paid)) show('list'); });
   }, [open, resume, search, setSearch, show]);
   // スマホの「戻る」で、前の画面がそのまま出てきた時も確かめ直す。
   useEffect(() => {
-    const back = (event: PageTransitionEvent) => { if (event.persisted) void resume(false); };
+    const back = (event: PageTransitionEvent) => { if (event.persisted) void resume(null); };
     window.addEventListener('pageshow', back);
     return () => window.removeEventListener('pageshow', back);
   }, [resume]);

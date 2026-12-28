@@ -113,6 +113,7 @@ async function toCheckout(): Promise<{ mark: Array<{ name: string; value: string
   await data(await liff('cart', { body: { variantId: VARIANT, quantity: 2, add: true } }));
   const { attempt, checkoutUrl } = await data(await liff('checkout', { body: { delivery, total: 2470 } }));
   expect(checkoutUrl).toBe(`https://${SHOP}/checkouts/x`);
+  expect(world.carts.at(-1)!.attributes).toContainEqual({ key: '_musubo_return', value: `https://liff.line.me/liff-a/?page=shopping&paid=${attempt}` });
   return { attempt, mark: (world.carts.at(-1)!.attributes as Array<{ key: string; value: string }>).map(({ key, value }) => ({ name: key, value })) };
 }
 const count = (sql: string) => (d.raw.prepare(`SELECT count(*) n FROM ${sql}`).get() as { n: number }).n;
@@ -129,6 +130,9 @@ describe('お店の Shopify をつなぐ', () => {
     world.fee = false;
     expect(await connect()).toBe('https://admin.shopify.com/approve');
     expect((await publish()).status).toBe(409);
+    const read = async (staff?: AuthenticatedStaff) => (await data(await call('/api/shopping/connection?account_id=a', 'GET', undefined, staff))).billingUrl;
+    expect(await read()).toBe('https://admin.shopify.com/approve');
+    expect(await read({ ...gapOwner, id: 's', role: 'staff' })).toBeNull();
   });
 
   it('特定商取引法の表示が無い店・無くなったコレクションでは公開できない', async () => {

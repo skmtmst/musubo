@@ -38,9 +38,12 @@ shopping.get('/api/shopping/connection', async (c) => {
     return c.json({ success: true, data: { ready: config !== null, connected: false, shopName: null, adminUrl: null, billingApproved: false, billingUrl: null, legalNotice: false, published: false, collectionId: null, collections: [] } });
   }
   const status = await readShopStatus(c.env, config, row);
+  // 承認の画面を用意すると Shopify に申し込みが1つできる。承認できる人が開いた時だけ用意する。
+  const staff = c.get('staff');
+  const canApprove = !staff.readOnly && ['owner', 'admin'].includes(staff.role);
   return c.json({ success: true, data: {
     ready: true, connected: true, shopName: row.shop_name, adminUrl: `https://${row.shop_domain}/admin`,
-    billingApproved: status.feeLineId !== null, billingUrl: status.feeLineId ? null : await feeApprovalUrl(row.shop_domain, await shopToken(c.env, config, row), config),
+    billingApproved: status.feeLineId !== null, billingUrl: status.feeLineId || !canApprove ? null : await feeApprovalUrl(row.shop_domain, await shopToken(c.env, config, row), config),
     legalNotice: status.legalUrl !== null, published: row.published === 1, collectionId: row.collection_id, collections: status.collections,
   } });
 });

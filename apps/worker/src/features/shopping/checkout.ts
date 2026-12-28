@@ -7,6 +7,13 @@ import { shopifyStorefront } from './shopify-client.js';
 
 /** 注文に付く目印の名前。値は「お客さまの目印.支払いの回」。 */
 export const MARK = '_musubo';
+/** 支払いの完了の画面に置く［LINEに戻る］の行き先。Shopify に置く部品（integrations/shopify）が読む。 */
+export const RETURN = '_musubo_return';
+
+async function returnAttribute(db: D1Database, accountId: string, attempt: string): Promise<Array<{ key: string; value: string }>> {
+  const account = await db.prepare('SELECT liff_id FROM line_accounts WHERE id=?').bind(accountId).first<{ liff_id: string | null }>();
+  return account?.liff_id ? [{ key: RETURN, value: `https://liff.line.me/${account.liff_id}/?page=shopping&paid=${attempt}` }] : [];
+}
 
 export interface OrderQuote { lines: CartLine[]; subtotal: number; shipping: number; shippingName: string; total: number }
 interface Option { title: string; estimatedCost: { amount: string } }
@@ -29,11 +36,12 @@ export async function quoteOrder(env: Env['Bindings'], config: ShoppingConfig, r
   const lines = await readCartLines(env, config, row, wanted);
   if (!lines.length) throw new ShoppingError('cart_empty', 409);
   if (lines.length !== wanted.length || lines.some((line) => !line.variant.available || (line.variant.left !== null && line.variant.left < line.quantity))) throw new ShoppingError('cart_changed', 409);
+  const back = await returnAttribute(env.DB, row.account_id, attempt);
   const created = await shopifyStorefront<{ cartCreate: { cart: RawCart | null; userErrors: Array<{ code: string | null; field: string[] | null }> } }>(row.shop_domain,
     `mutation($input:CartInput!)@inContext(country:JP,language:JA){cartCreate(input:$input){cart{${CART}} userErrors{code field}}}`, {
       input: {
         lines: wanted.map((item) => ({ merchandiseId: item.v, quantity: item.q })),
-        attributes: [{ key: MARK, value: `${customer.ref}.${attempt}` }],
+        attributes: [{ key: MARK, value: `${customer.ref}.${attempt}` }, ...back],
         buyerIdentity: { email: delivery.email, phone: `+81${delivery.phone.slice(1)}`, countryCode: 'JP' },
         delivery: { addresses: [{ selected: true, oneTimeUse: true, address: { deliveryAddress: {
           lastName: delivery.lastName, firstName: delivery.firstName, phone: `+81${delivery.phone.slice(1)}`, countryCode: 'JP', provinceCode: prefectureCode(delivery.prefecture),

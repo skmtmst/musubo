@@ -118,25 +118,34 @@ describe('ショッピングの流れ', () => {
 });
 
 describe('支払いの画面から戻った時', () => {
+  const PAID = 'a'.repeat(32);
   beforeEach(() => { payTrip.write({ attempt: 'try', delivery: home, total: 2470 }); });
 
   it('注文が届いていれば、完了を出して、戻るための控えを消す', async () => {
     server.result.mockResolvedValue(placed);
-    open('?paid=1');
+    open(`?paid=${PAID}`);
     expect(await screen.findByText('ご注文ありがとうございます')).toBeTruthy();
     expect(screen.getByText(/#1001/)).toBeTruthy();
     expect(payTrip.read()).toBeNull();
   });
 
+  it('スマホの控えが消えていても、行き先に付いた支払いの回で完了を出す', async () => {
+    payTrip.clear();
+    server.result.mockResolvedValue(placed);
+    open(`?paid=${PAID}`);
+    expect(await screen.findByText('ご注文ありがとうございます')).toBeTruthy();
+    expect(server.result).toHaveBeenCalledWith(PAID);
+  });
+
   it('後払いの注文は「受け付けました」と出す', async () => {
     server.result.mockResolvedValue({ ...placed, waiting: true });
-    open('?paid=1');
+    open(`?paid=${PAID}`);
     expect(await screen.findByText('ご注文を受け付けました')).toBeTruthy();
   });
 
   it('届くまで待ち、30秒たったら二重に払わないように伝え、遅れて届いたら完了にする', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    open('?paid=1');
+    open(`?paid=${PAID}`);
     expect(await screen.findByText('お支払いを確かめています')).toBeTruthy();
     await vi.advanceTimersByTimeAsync(34_000);
     expect(await screen.findByText(/もう一度お支払いをしないでください/)).toBeTruthy();
