@@ -221,7 +221,7 @@ export async function grantMilestoneStamps(db:D1Database,input:StampAwardInput,g
 }
 /** 押した数がどのカードに何個付いたか。店の知らせで、取消で空いた前のカードに入った分を伝える。 */
 async function stampGrantPlacement(db:D1Database,operationId:string,currentIssueId:string|null):Promise<NonNullable<VisitStampWallet['grantedTo']>>{
- const rows=(await db.prepare(`SELECT i.id,i.ordinal,SUM(a.delta) count FROM visit_stamp_issue_allocations a JOIN visit_stamp_issued_cards i ON i.id=a.issued_card_id
-  WHERE a.operation_id=? AND a.kind='award' AND a.delta>0 GROUP BY i.id ORDER BY i.rowid`).bind(operationId).all<{id:string;ordinal:number;count:number}>()).results;
- return rows.map(r=>({ordinal:r.ordinal,count:r.count,current:r.id===currentIssueId}));
+ const rows=(await db.prepare(`SELECT i.id,i.ordinal,c.name card_name,SUM(a.delta) count FROM visit_stamp_issue_allocations a JOIN visit_stamp_issued_cards i ON i.id=a.issued_card_id JOIN visit_stamp_cards c ON c.id=i.card_id
+  WHERE a.operation_id=? AND a.kind='award' AND a.delta>0 GROUP BY i.id ORDER BY i.rowid`).bind(operationId).all<{id:string;ordinal:number;count:number;card_name:string}>()).results;
+ return rows.map(r=>({ordinal:r.ordinal,count:r.count,current:r.id===currentIssueId,cardName:r.card_name}));
 }

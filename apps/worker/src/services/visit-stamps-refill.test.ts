@@ -35,18 +35,18 @@ describe('店の手入力は取り消しで空いた前のカードから埋め�
   expect(cards().map(c=>c.progress)).toEqual([20,0]);
   const w=await wallet(),previous=w.previousCards.find(c=>c.issuedCardId===first)!;
   expect([w.ordinal,w.progress,previous.progress,group(previous,20)]).toEqual([2,0,20,'available']);
-  expect(granted.grantedTo).toEqual([{ordinal:1,count:1,current:false}]);
+  expect(granted.grantedTo).toEqual([{ordinal:1,count:1,current:false,cardName:'20マスのカード'}]);
   await use(first,20,'goal');expect(usedRewards()).toBe(1);expect(goals()).toBe(1);
  });
  it('空きより多く押した分は今のカードへ付ける',async()=>{
   await mistaken();const granted=await grant('four',4);
   expect(cards().map(c=>c.progress)).toEqual([20,3]);
-  expect(granted.grantedTo).toEqual([{ordinal:1,count:1,current:false},{ordinal:2,count:3,current:true}]);
+  expect(granted.grantedTo).toEqual([{ordinal:1,count:1,current:false,cardName:'20マスのカード'},{ordinal:2,count:3,current:true,cardName:'20マスのカード'}]);
   expect(goals()).toBe(1);
  });
  it('空きが無ければ今のカードへ付け、知らせの内訳は今のカードだけ',async()=>{
   await grant('nineteen',19);await grant('three',3);const granted=await grant('one',1);
-  expect(cards().map(c=>c.progress)).toEqual([20,3]);expect(granted.grantedTo).toEqual([{ordinal:2,count:1,current:true}]);
+  expect(cards().map(c=>c.progress)).toEqual([20,3]);expect(granted.grantedTo).toEqual([{ordinal:2,count:1,current:true,cardName:'20マスのカード'}]);
  });
  it('紙のカードから移す手入力も前のカードの空きから埋める',async()=>{
   await mistaken();await grant('paper',1,'paper');
@@ -75,14 +75,14 @@ describe('店の手入力は取り消しで空いた前のカードから埋め�
   await reverse('six');expect(cards().map(c=>c.progress)).toEqual([14,0]);
   const granted=await grant('three',3);
   expect(cards().map(c=>c.progress)).toEqual([15,2]);
-  expect(granted.grantedTo).toEqual([{ordinal:1,count:1,current:false},{ordinal:2,count:2,current:true}]);
+  expect(granted.grantedTo).toEqual([{ordinal:1,count:1,current:false,cardName:'20マスのカード'},{ordinal:2,count:2,current:true,cardName:'20マスのカード'}]);
   const previous=(await wallet()).previousCards.find(c=>c.issuedCardId===first)!;expect([group(previous,15),group(previous,20)]).toEqual(['available','used']);
  });
  it('種類（ランク）が違う前のカードは埋めず、ゴール回数とランクは増えない',async()=>{
   const gold=(await saveStampCard(fixture.db,tenant,{name:'ゴールド',active:true,accountIds:['shop'],expectedVersion:0,settings:{...settings,tier:'gold',completion:'repeat'},rewardRule:'milestone'} as VisitStampCardInput)).id;
   const normal=(await saveStampCard(fixture.db,tenant,{name:'ノーマル',active:true,accountIds:['shop'],expectedVersion:0,settings:{...settings,tier:'normal',completion:'next_card',nextCardId:gold,upgradeAfterGoals:1},rewardRule:'milestone'} as VisitStampCardInput)).id;
   fixture.raw.prepare('UPDATE visit_stamp_cards SET active=0 WHERE id=?').run(cardId);
-  await grant('nineteen',19,'manual',normal);await grant('three',3,'manual',normal);await reverse('three');
+  await grant('nineteen',19,'manual',normal);const result=await grant('three',3,'manual',normal);expect(result.grantedTo).toEqual([{ordinal:1,count:1,current:false,cardName:'ノーマル'},{ordinal:1,count:2,current:true,cardName:'ゴールド'}]);await reverse('three');
   expect(cards().map(c=>c.progress)).toEqual([19,0]);
   await grant('one',1,'manual',normal);
   expect(cards().map(c=>c.progress)).toEqual([19,1]);expect(goals()).toBe(1);
@@ -93,7 +93,7 @@ describe('埋めた分の二重・同時・取り消し',()=>{
  it('同じ依頼の同時送信と再送でも1回だけ埋め、ゴール回数・受け取りボーナスは増えない',async()=>{
   await mistaken();const bonuses=fixture.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_entries WHERE idempotency_key='@receipt-bonus'").get();
   await Promise.allSettled([grant('one',1),grant('one',1)]);const again=await grant('one',1);
-  expect(cards().map(c=>c.progress)).toEqual([20,0]);expect(again.grantedTo).toEqual([{ordinal:1,count:1,current:false}]);
+  expect(cards().map(c=>c.progress)).toEqual([20,0]);expect(again.grantedTo).toEqual([{ordinal:1,count:1,current:false,cardName:'20マスのカード'}]);
   expect(fixture.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_entries WHERE idempotency_key='one'").get()).toEqual({n:1});
   expect(fixture.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_entries WHERE idempotency_key='@receipt-bonus'").get()).toEqual(bonuses);
   expect(goals()).toBe(1);

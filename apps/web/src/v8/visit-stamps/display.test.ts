@@ -151,3 +151,11 @@ describe('旧ルールの返却分の印（legacyRefundOf）', () => {
     expect(grantPlacementNote([{ ordinal: 1, count: 1, current: false }, { ordinal: 2, count: 3, current: true }])).toBe('1枚目のカードに1個、今のカード（2枚目）に3個付きました。')
   })
 })
+
+it('昇格をまたぐ知らせはカードの種類名を添える', () => {
+ expect(grantPlacementNote([{ordinal:1,count:1,current:false,cardName:'ノーマル'},{ordinal:1,count:2,current:true,cardName:'シルバー'}])).toBe('ノーマル・1枚目のカードに1個、今のカード（シルバー・1枚目）に2個付きました。')
+})
+
+it('同じ種類の内訳では名前を重ねて出さない',()=>{
+ expect(grantPlacementNote([{ordinal:1,count:1,current:false,cardName:'見本カード'},{ordinal:2,count:2,current:true,cardName:'見本カード'}])).toBe('1枚目のカードに1個、今のカード（2枚目）に2個付きました。')
+})

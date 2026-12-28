@@ -649,8 +649,8 @@ describe('店舗共用端末の来店スタンプ押印・クーポン消込API'
       };
     };
     expect(grantBody.data.grantedTo).toEqual([
-      { ordinal: 1, count: 4, current: false },
-      { ordinal: 2, count: 1, current: true },
+      { ordinal: 1, count: 4, current: false, cardName: (fixture.raw.prepare('SELECT name FROM visit_stamp_cards WHERE id=?').get(shibuyaCardId) as {name:string}).name },
+      { ordinal: 2, count: 1, current: true, cardName: (fixture.raw.prepare('SELECT name FROM visit_stamp_cards WHERE id=?').get(shibuyaCardId) as {name:string}).name },
     ]);
 
     const entryRows = fixture.raw
