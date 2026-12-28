@@ -52,7 +52,7 @@ export function BroadcastBasicStep({ canCreateFolder, createFolder, deliveryMeth
                 {([
                   ['new', '新しく作る', '文字や写真を一から入れます'],
                   ['template', 'テンプレートから作る', '保存した文を選んで直します'],
-                  ['duplicate', '前の配信をもとに作る', '前に作った配信を写して直します'],
+                  ['duplicate', '前の配信をもとに作る', '写して直します'],
                 ] as const).map(([value, label, description]) => (
                   <RadioCard
                     key={value}
