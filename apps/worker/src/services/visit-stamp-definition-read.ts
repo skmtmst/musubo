@@ -1,6 +1,6 @@
 import type {VisitStampCard,VisitStampSettings,VisitStampRewardRule} from '@line-crm/shared';
 import {StampError,stampId} from './visit-stamp-rules.js';
-export interface CardRow {id:string;tenant_id:string;name:string;settings_json:string;active:number;version:number;reward_rule:VisitStampRewardRule;series_id:string|null;is_current:number}
+export interface CardRow {id:string;tenant_id:string;name:string;settings_json:string;active:number;version:number;reward_rule:VisitStampRewardRule;series_id:string|null;is_current:number;group_policy_json?:string|null}
 export const stampSeriesId=(card:CardRow)=>card.series_id??card.id;
 export async function rawStampCard(db:D1Database,id:string,tenantId?:string):Promise<CardRow>{
  const row=await db.prepare('SELECT * FROM visit_stamp_cards WHERE id=? AND (? IS NULL OR tenant_id=?)').bind(stampId(id),tenantId??null,tenantId??null).first<CardRow>();
