@@ -131,16 +131,16 @@
 /* 動画の枠とプレビュー画像の小さい枠を横に並べる（MediaSlot・Z7vd2）。 */
 .mediaRow { display: grid; grid-template-columns: minmax(0, 1fr) var(--tpl-slot-w-compact); gap: var(--tpl-slot-row-gap); align-items: start; }
 /* 手順ごとの問い。何を決める所かを、いちばん大きく出す。 */
-.lead { display: flex; flex-direction: column; gap: var(--space-4); }
-.root .lead h3 { font-size: 20px; font-weight: 700; line-height: 28px; }
-.lead p { color: var(--color-ink-secondary); font-size: 13px; line-height: 20px; }
+.question { display: flex; flex-direction: column; gap: var(--space-4); }
+.root .question h3 { font-size: var(--text-title); font-weight: 700; line-height: var(--tpl-bc-question-lh); }
+.question p { color: var(--color-ink-secondary); font-size: var(--polish-text-body); line-height: var(--tpl-bc-question-note-lh); }
 .root .audienceCount { padding: var(--space-16); background: var(--color-accent-soft); }
-.root .audienceCount strong { font-size: 22px; line-height: 28px; }
+.root .audienceCount strong { font-size: var(--text-display); line-height: var(--tpl-bc-question-lh); }
 .moreFields { display: flex; flex-direction: column; gap: var(--space-16); }
-.checkRow small { display: block; color: var(--color-ink-faint); font-size: 12px; }
+.checkRow small { display: block; color: var(--color-ink-faint); font-size: var(--polish-text-support); }
 .checkRow strong { overflow-wrap: anywhere; }
 .root.root [data-single='true'] { grid-template-columns: minmax(0, 1fr); }
-.root.root [data-single='true'] .input { width: 100%; max-width: 760px; margin-inline: auto; }
+.root.root [data-single='true'] .input { width: 100%; max-width: var(--tpl-bc-single-w); margin-inline: auto; }
 @container broadcast-create (max-width: 1100px) {
   .root .previewToggle[data-hidden] { display: none; }
 }
@@ -159,6 +159,6 @@
   .root .footer > [data-sticky-actions] > :last-child { order: 1; flex: 1 0 100%; }
   .root .footer:has([role='note']) > :last-child { order: -1; flex: 1 0 100%; text-align: center; }
 }
-.recentHeader h4 { font-size: 13px; font-weight: 600; }
+.recentHeader h4 { font-size: var(--polish-text-body); font-weight: 600; }
 .checkActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-8); }
 .checkRow strong { white-space: pre-wrap; }
