@@ -484,6 +484,8 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const manualHours = scripted && step?.key === 'hours' && Boolean(step.href?.startsWith('/restaurant-test/inventory'))
   const procedure = !scripted ? null : manualHours ? MANUAL_HOURS_PROCEDURE : guideProcedure(guide.stepKey, guide.procedureIndex)
   const next = summary?.steps.slice(index + 1).find(item => !item.done && item.href)
+  /* 見直しの間は、途中のまま残っている通常のガイドを休ませる（画面の移動も手順の進みも起こさない）。 */
+  const guideRunning = guide.phase === 'active' && !hasVerifiedReview
   const advance = guide.advanceProcedure
   const pause = guide.pause
 
@@ -525,12 +527,17 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const menuChosen = menuChosenFor === accountId
   const menuDraft = first.progress?.richMenuDraft === true
   const publishedHere = publishedFor === accountId
-  const needsPublishReview = scripted && step?.key === 'richMenu' && (step.done || menuChosen || menuDraft || publishedHere) && guide.phase === 'active'
+  const needsPublishReview = scripted && step?.key === 'richMenu' && (step.done || menuChosen || menuDraft || publishedHere) && guideRunning
   const inPublishReview = needsPublishReview && pathname.startsWith('/rich-menus')
   const onTargetScreen = inPublishReview || !targetHref || matchesGuideLocation(pathname, search, targetHref)
   const place = `${accountId}:${guide.stepKey}:${guide.procedureIndex}`
   const leavingGuideScreen = !onTargetScreen && reachedPlace.current === place
   useEffect(() => {
+    if (hasVerifiedReview) {
+      /* 見直しを終えた時に、通常のガイドの画面へ連れ戻さない。 */
+      reachedPlace.current = place
+      return
+    }
     if (!canOpenGuide || guide.loading || guide.phase !== 'active') {
       requestedPlace.current = null
       reachedPlace.current = null
@@ -545,14 +552,14 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
     requestedPlace.current = place
     if (menuPickerStep && pathname === '/getting-started/rich-menu') router.replace(targetHref)
     else router.push(targetHref)
-  }, [canOpenGuide, entryStep, guide.loading, guide.phase, guide.stepKey, menuPickerStep, pathname, place, targetHref, onTargetScreen, router])
+  }, [canOpenGuide, entryStep, guide.loading, guide.phase, guide.stepKey, hasVerifiedReview, menuPickerStep, pathname, place, targetHref, onTargetScreen, router])
 
   /* 店舗設定の完了は保存の合図で再取得し、実測を確認してから進める。 */
   const procedureSignal = procedure?.anchor
   const followupCanConfirm = guide.stepKey === 'followup' && (guide.procedureIndex === 2 || guide.procedureIndex === 3)
   useGuideSignal(
     (procedure?.trigger === 'event' || procedure?.trigger === 'valid') && procedureSignal !== 'followup.confirm' ? procedureSignal ?? null : null,
-    canOpenGuide && guide.phase === 'active',
+    canOpenGuide && guideRunning,
     () => {
       /* 手で入れる営業時間は保存が最後の手順。Google 用の残りの手順を飛ばして次の段へ進む。 */
       if (manualHours) advance(true)
@@ -561,13 +568,13 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
     procedureSignal === 'followup.start' ? accountId ?? undefined : undefined,
   )
   const refreshNow = useSetupMutationRefresh(accountId, first.refresh, pathname, first.markStale)
-  useGuideSignal('followup.confirm', Boolean(canOpenGuide && accountId && followupCanConfirm && guide.phase === 'active'),
+  useGuideSignal('followup.confirm', Boolean(canOpenGuide && accountId && followupCanConfirm && guideRunning),
     () => advance(false, 4), accountId ?? undefined)
   useGuideSignal('accounts.connection', accountsGuideReady && Boolean(accountId), refreshNow, accountId ?? undefined)
   /* A06：［完了して次へ］の印を保存できたら実測を読み直す（済みになると次の段へ移る）。 */
-  useGuideSignal(BOOKING_SITES_SAVED_SIGNAL, Boolean(canOpenGuide && accountId && guide.stepKey === 'bookingSites' && guide.phase === 'active'), refreshNow, accountId ?? undefined)
+  useGuideSignal(BOOKING_SITES_SAVED_SIGNAL, Boolean(canOpenGuide && accountId && guide.stepKey === 'bookingSites' && guideRunning), refreshNow, accountId ?? undefined)
   /* A06：取り込みアドレスを発行済みの店は、手順1（発行）をとばして手順2から案内する。 */
-  const bookingSitesIssued = scripted && guide.phase === 'active' && guide.stepKey === 'bookingSites' && guide.procedureIndex === 1
+  const bookingSitesIssued = scripted && guideRunning && guide.stepKey === 'bookingSites' && guide.procedureIndex === 1
     && first.progress?.bookingSitesAddress === true
   useEffect(() => { if (bookingSitesIssued) advance() }, [bookingSitesIssued, advance])
   useGuideSignal('reception.menuPublished', Boolean(accountId && inPublishReview), advance, accountId ?? undefined)

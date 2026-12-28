@@ -255,6 +255,32 @@ describe('完了後の「ガイドをもう一度見る」', () => {
     secondMount.unmount()
   })
 
+  it('通常のガイドが途中のまま残っていても、見直し中と終えた後に別の画面へ連れて行かず、手順も進めない', () => {
+    state.guide = { ...state.guide, phase: 'active', stepKey: 'richMenu', procedureIndex: 1 }
+    nav.path = '/'
+    const firstMount = render(<GuideHost><ProbeScreen /></GuideHost>)
+    /* 見直しを始める前に通常のガイドが進むのは今までどおり。始めた後だけを見る。 */
+    vi.mocked(state.guide.advanceProcedure).mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'ガイドをもう一度見る' }))
+    firstMount.rerender(<GuideHost><ProbeScreen /></GuideHost>)
+    expect(nav.path).toBe('/accounts')
+    firstMount.unmount()
+    nav.push.mockClear()
+    nav.replace.mockClear()
+
+    const secondMount = render(<GuideHost><ProbeScreen /></GuideHost>)
+    const balloon = document.querySelector('[data-guide-balloon="review:1"]') as HTMLElement
+    expect(balloon).not.toBeNull()
+    fireEvent.click(within(balloon).getByRole('button', { name: '終わる' }))
+    secondMount.rerender(<GuideHost><ProbeScreen /></GuideHost>)
+
+    expect(nav.push).not.toHaveBeenCalled()
+    expect(nav.replace).not.toHaveBeenCalled()
+    expect(nav.path).toBe('/accounts')
+    expect(state.guide.advanceProcedure).not.toHaveBeenCalled()
+    expect(state.guide.complete).not.toHaveBeenCalled()
+  })
+
   it('閲覧のみ・一般担当者は見直しを始められない', () => {
     nav.role = 'viewer'
     const view = render(<GuideHost><ProbeScreen /></GuideHost>)
