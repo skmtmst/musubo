@@ -13,3 +13,11 @@ export const DATA_RETENTION_DAYS: number = spec.dataRetentionDays;
 
 /** 保存期間をミリ秒で表したもの。削除期限の計算に使う。 */
 export const DATA_RETENTION_MS = DATA_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+/** 保存起点からの期限を返す。不明な起点は削除日を案内しない。期限の瞬間までは保存する。 */
+export function tenantDataRetentionDeadline(anchor: string | null): string | null {
+  if (!anchor || !/(?:Z|[+-]\d{2}:\d{2})$/.test(anchor)) return null;
+  const instant = Date.parse(anchor) + DATA_RETENTION_MS;
+  if (!Number.isFinite(instant)) return null;
+  return new Date(instant + 9 * 60 * 60 * 1000).toISOString().replace('Z', '+09:00');
+}
