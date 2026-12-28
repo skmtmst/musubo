@@ -25,7 +25,7 @@ import {
 } from '../middleware/auth.js';
 import { clientIp, issueSession, maskIpPrefix, randomToken, recordSuccessfulLoginAudit, twoFactorLoginUrl, twoFactorSetupUrl } from '../services/admin-session.js';
 import { resolveAdminAuthConfig, resolveCorsOrigin } from '../middleware/admin-auth-config.js';
-import { recordAuditEvent, recordLoginAudit } from '@line-crm/db';
+import { getAgencyByStaffId, recordAuditEvent, recordLoginAudit } from '@line-crm/db';
 import {
   activatePlatformAdminIfAwaitingTotp,
   bumpAuthThrottle,
@@ -211,7 +211,7 @@ function adminLoginChannel(env: Env['Bindings']): { id: string; secret: string }
 function adminLoginUrl(c: Context<Env>, error?: string, next?: string | null): string {
   const base = c.env.ADMIN_PUBLIC_URL?.replace(/\/+$/, '');
   if (!base) throw new Error('ADMIN_PUBLIC_URL is not configured');
-  const path = next === 'ops' ? '/ops/login' : '/login';
+  const path = next === 'ops' ? '/ops/login' : next === 'agency' ? '/agency/login' : '/login';
   return `${base}${path}${error ? `?error=${encodeURIComponent(error)}` : ''}`;
 }
 
@@ -246,7 +246,7 @@ adminAuth.get('/api/auth/line', async (c) => {
   const invite = c.req.query('invite');
   if (invite) c.header('Set-Cookie', oauthCookie(OAUTH_INVITE_COOKIE, invite), { append: true });
   const next = c.req.query('next');
-  if (next === 'ops') c.header('Set-Cookie', oauthCookie(OAUTH_NEXT_COOKIE, next), { append: true });
+  if (next === 'ops' || next === 'agency') c.header('Set-Cookie', oauthCookie(OAUTH_NEXT_COOKIE, next), { append: true });
   if (c.req.query('remember') === '1') c.header('Set-Cookie', oauthCookie(OAUTH_REMEMBER_COOKIE, '1'), { append: true });
 
   const authorize = new URL('https://access.line.me/oauth2/v2.1/authorize');
@@ -370,9 +370,15 @@ adminAuth.get('/api/auth/line/callback', async (c) => {
       }
     }
 
+    if(next==='agency'){
+      const agency=await getAgencyByStaffId(c.env.DB,staff.id);
+      if(!agency)return lineLoginFailure(c,'not_agency',next);
+      if(!agency.invite_accepted_at)return lineLoginFailure(c,'agency_invite_pending',next);
+    }
+
     const config = resolveAdminAuthConfig(c.env, { requestOrigin: new URL(c.req.url).origin });
     if (config.misconfigured) return lineLoginFailure(c, 'configuration_error', next);
-    const challenge = await loginMfaChallenge(c, staff, remember);
+    const challenge = await loginMfaChallenge(c, staff, remember, next === 'agency' || staff.role_bundle === 'agency');
     await mfaAudit(c, staff.id, 'auth.login.primary', 'success');
     if (challenge) {
       return c.redirect(challenge.twoFactorSetup
@@ -387,7 +393,7 @@ adminAuth.get('/api/auth/line/callback', async (c) => {
       return lineLoginFailure(c, 'line_login_failed', next);
     }
     const adminUrl = new URL(c.env.ADMIN_PUBLIC_URL!.replace(/\/+$/, ''));
-    if (next === 'ops') adminUrl.pathname = `${adminUrl.pathname.replace(/\/+$/, '')}/ops`;
+    if (next === 'ops' || next === 'agency') adminUrl.pathname = `${adminUrl.pathname.replace(/\/+$/, '')}/${next}`;
     if (config.crossSite) {
       adminUrl.hash = new URLSearchParams({
         lh_session: session.sessionToken,

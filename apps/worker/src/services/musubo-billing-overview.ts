@@ -65,9 +65,9 @@ export async function musuboBillingOverview(
   if (!billing.quote_id && billing.pricing_selection_json && active.length > 0) {
     const condition = JSON.parse(billing.pricing_snapshot_json) as AppliedMusuboCondition;
     const planned = JSON.parse(billing.pricing_selection_json) as {
-      selection: { lineCount: number; friendCountExcludingBlocked: number };
+      selection?: { lineCount: number; friendCountExcludingBlocked: number };
     };
-    if (planned.selection.lineCount === active.length) estimatedPrice = musuboPrice({
+    if (planned.selection?.lineCount === active.length) estimatedPrice = musuboPrice({
       lineCount: active.length,
       friendCountExcludingBlocked: planned.selection.friendCountExcludingBlocked,
       linkedAccountsByLine: active.map((row) => ({

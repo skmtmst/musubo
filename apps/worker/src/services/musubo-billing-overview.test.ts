@@ -48,6 +48,18 @@ it('does not invent a charge before the first LINE is connected', async () => {
   expect(overview.estimatedPrice).toBeNull();
 });
 
+it('keeps the billing overview readable after personal selection data is cleared', async () => {
+  fixture.raw.prepare(`INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id)
+    VALUES('line-cleared','channel-cleared','LINE','token','secret',?)`).run(tenantId);
+  fixture.raw.prepare(`INSERT INTO musubo_line_usage(line_account_id,tenant_id,status,activated_at,updated_at)
+    VALUES('line-cleared',?,'active','2026-01-01','2026-01-01')`).run(tenantId);
+  fixture.raw.prepare("UPDATE musubo_tenant_billing SET pricing_selection_json='{}',pricing_snapshot_json='{}' WHERE tenant_id=?").run(tenantId);
+  const billing = await getMusuboTenantBilling(fixture.db, tenantId);
+  const overview = await musuboBillingOverview(fixture.db, tenantId, billing!);
+  expect(overview.activeLines).toEqual([{ id: 'line-cleared', name: 'LINE' }]);
+  expect(overview.estimatedPrice).toBeNull();
+});
+
 it('shows the accepted eleven-LINE base capacity even before all LINE accounts connect', async () => {
   fixture.raw.prepare(`INSERT INTO registration_applications
     (id,company_name,contact_name,email,phone,referral_source,status,tenant_id,created_at,updated_at)

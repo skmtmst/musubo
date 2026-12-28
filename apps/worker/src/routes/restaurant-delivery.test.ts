@@ -342,7 +342,7 @@ describe('送信台帳（受入条件2）', () => {
     const original = testDb.db.prepare.bind(testDb.db);
     let changed = false;
     const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
-      if (!changed && sql.startsWith('SELECT version FROM rt_delivery_orders')) {
+      if (!changed && sql.startsWith('INSERT INTO rt_delivery_dispatches')) { // 印を書く直前に注文が進んだ状態
         changed = true;
         testDb.raw.prepare("UPDATE rt_delivery_orders SET version = 2 WHERE id = 'order-1'").run();
       }
@@ -401,27 +401,27 @@ describe('送信台帳（受入条件2）', () => {
     expect(order?.accepted_at).toBe(NOW_SEC);
     expect(order?.version).toBe(2);
   });
-  it('送信が一時的に失敗したら状態は進めず、台帳には分類済み符号だけを残す', async () => {
+  it('相手が5xxを返したら状態は進めず、「確認できない」として台帳には分類済み符号だけを残す', async () => {
     seedOrder({ status: 'new' });
     sendFailStatus = 500;
     const response = await call('/api/restaurant-test/delivery/orders/order-1/accept', { body: {} });
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(409); // 5xx は受け付けたか分からないので、再送の予定を立てない
     await expect(response.json()).resolves.toMatchObject({
       success: false,
-      code: 'delivery_temporary_failure',
-      retryable: true,
+      code: 'delivery_result_unknown',
+      outcome: 'unknown',
+      retryable: false,
     });
     const rows = dispatchRows();
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ status: 'retryable_failed', error_code: 'delivery_temporary_failure' });
+    expect(rows[0]).toMatchObject({ status: 'pending', error_code: 'delivery_result_unknown' });
     // サービスから返った自由文は台帳のどこにも入れない。
     expect(JSON.stringify(rows[0])).not.toContain(PROVIDER_FREE_TEXT);
-    // D1の状態は動かさない。再送は台帳の next_attempt_at から行う。
     const order = orderRow();
     expect(order?.status).toBe('new');
     expect(order?.accepted_at).toBeNull();
     expect(order?.version).toBe(1);
-    expect(rows[0]?.next_attempt_at).not.toBeNull();
+    expect(rows[0]?.next_attempt_at).toBeNull();
   });
   it('認証が通らない失敗は再試行しない符号で残し、502を返す', async () => {
     seedOrder({ status: 'cooking' });
@@ -880,19 +880,19 @@ describe('取り消せない操作（受入条件4）', () => {
     expect(response.status).toBe(200);
     expect(testDb.raw.prepare("SELECT version, intake_status FROM rt_delivery_service_states WHERE store_id = 'store-shibuya' AND service = 'demaecan'").get()).toMatchObject({ version: 4, intake_status: 'stopped' });
   });
-  it('受付送信中に変わった状態を上書きせず、停止の可能性を知らせる', async () => {
+  it('受付送信中に変わった状態を上書きせず、停止の可能性を知らせる（自動では送り直さない）', async () => {
     const preview = await call('/api/restaurant-test/delivery/orders');
     const data = await preview.json() as { services: Array<{ service: string; version: number; target: string }> };
     const state = data.services.find((item) => item.service === 'demaecan')!;
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       deliveryCalls.push({ url: String(input), init });
-      testDb.raw.prepare(`INSERT INTO rt_delivery_service_states (account_id, store_id, service, connection_status, intake_status, created_at, updated_at) VALUES ('account-2', 'store-shibuya', 'demaecan', 'connected', 'open', 1, 1)`).run();
+      testDb.raw.prepare(`INSERT OR IGNORE INTO rt_delivery_service_states (account_id, store_id, service, connection_status, intake_status, created_at, updated_at) VALUES ('account-2', 'store-shibuya', 'demaecan', 'connected', 'open', 1, 1)`).run();
       return new Response('{}', { status: 200 });
     }));
     const response = await call('/api/restaurant-test/delivery/intake/stop', { body: { preset: '30m', services: ['demaecan'], expectedStoreId: 'store-shibuya', expectedStates: [state] }, confirm: INTAKE_STOP_CONFIRM_TOKEN });
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ code: 'STALE_INTAKE', states: [{ service: 'demaecan', version: 1, intakeStatus: 'open' }] });
-    expect(deliveryCalls).toHaveLength(1);
+    expect(await response.json()).toMatchObject({ code: 'STALE_INTAKE', states: [{ service: 'demaecan', version: 1, intakeStatus: 'open' }], sync: { demaecan: 'confirmed' } });
+    expect(deliveryCalls.map((call) => new URL(call.url).pathname)).toEqual(['/intake/stop']);
   });
   it('受付送信の直前に版が変わったら外部へ送らない', async () => {
     const preview = await call('/api/restaurant-test/delivery/orders');
@@ -1158,7 +1158,7 @@ describe('期限が過ぎた受付停止の自動再開（受入条件2）', () 
     expect(deliveryCalls).toHaveLength(0);
     expect(stateRow()).toMatchObject({ intake_status: 'stopped' });
   });
-  it('再開を送れなかったサービスは停止のまま残り、次に読んだ時にもう一度試す', async () => {
+  it('再開を送れなかったサービスは停止のまま残り、1分あけてから読んだ時にもう一度試す', async () => {
     await stopFor30m();
     vi.setSystemTime(new Date(NOW.getTime() + 31 * 60 * 1000));
     sendFailStatus = 429;
@@ -1166,7 +1166,7 @@ describe('期限が過ぎた受付停止の自動再開（受入条件2）', () 
     expect(failed.find((state) => state.service === 'demaecan')?.intakeStatus).toBe('stopped');
     expect(stateRow()).toMatchObject({ intake_status: 'stopped' });
     expect(dispatchRows().at(-1)).toMatchObject({ action: 'intake_resume', status: 'retryable_failed' });
-    sendFailStatus = null;
+    sendFailStatus = null; vi.setSystemTime(new Date(NOW.getTime() + 32 * 60 * 1000)); // 間隔の試験は intake-auto-resume.test.ts
     const retried = await servicesFromOrders();
     expect(retried.find((state) => state.service === 'demaecan')?.intakeStatus).toBe('open');
     expect(stateRow()).toMatchObject({ intake_status: 'open', stop_until: null });
