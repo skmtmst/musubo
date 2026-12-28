@@ -523,4 +523,153 @@ describe('予約の盤（時間）の紙の省略帯と印の説明', () => {
     view.unmount()
     expect(document.querySelector('[data-reservation-print]')).toBeNull()
   })
+
+  it.each(['seats', 'people'] as const)(
+    '%s盤でwindow.print直後の最初のbeforeprintは再取得した紙を保ち、afterprint不発のまま次のbeforeprintが来ても古い紙を残さない',
+    async (kind) => {
+      const RELOAD_GUIDE =
+        'この紙には予約を出していません。画面の［印刷］を押すと、全部の予約と最新のアレルギーを読み直して印刷します。'
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => setTimeout(() => cb(0), 0) as unknown as number)
+      const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
+
+      const boardResources =
+        kind === 'seats'
+          ? resources
+          : [{ id: 'staff-1', label: '担当A', capacity: 1, active: true }]
+      const resourceId = kind === 'seats' ? 't1' : 'staff-1'
+      const startHm = kind === 'seats' ? '18:00' : '10:00'
+      const endHm = kind === 'seats' ? '20:00' : '11:30'
+
+      const loadPrintEntries = vi.fn(() =>
+        Promise.resolve([
+          entry('印刷時点の古い予約A', at(DAY, startHm), at(DAY, endHm), {
+            id: 'loaded-a',
+            kind,
+            resourceIds: [resourceId],
+            resourceLabel: boardResources[0]!.label,
+          }),
+        ]),
+      )
+
+      const view = render(
+        <ReservationBoard
+          kind={kind}
+          entries={[
+            entry('画面の予約', at(DAY, startHm), at(DAY, endHm), {
+              id: 'screen-1',
+              kind,
+              resourceIds: [resourceId],
+              resourceLabel: boardResources[0]!.label,
+            }),
+          ]}
+          resources={boardResources}
+          dates={[DAY]}
+          loadPrintEntries={loadPrintEntries}
+          title="10月1日（木）の予約"
+          onOpen={() => {}}
+        />,
+      )
+
+      fireEvent.click(within(view.container).getByRole('button', { name: '印刷' }))
+      await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1))
+      expect(document.querySelector('[data-reservation-print]')?.textContent).toContain('印刷時点の古い予約A')
+
+      // ボタン印刷に対する最初の beforeprint では再取得した紙をそのまま保つ
+      window.dispatchEvent(new Event('beforeprint'))
+      expect(document.querySelector('[data-reservation-print]')?.textContent).toContain('印刷時点の古い予約A')
+      expect(document.querySelector('[data-reservation-print]')?.textContent).not.toContain(RELOAD_GUIDE)
+
+      // afterprint も画面操作も無いまま次の beforeprint（Cmd+P 等）が来た時は古い紙を残さない
+      window.dispatchEvent(new Event('beforeprint'))
+      const nextSheet = document.querySelector('[data-reservation-print]')
+      expect(nextSheet?.textContent?.trim()).toBe(RELOAD_GUIDE)
+      expect(nextSheet?.textContent).not.toContain('印刷時点の古い予約A')
+    },
+  )
+
+  it.each(['seats', 'people'] as const)(
+    '%s盤でafterprint不発のまま予約データ・表示軸・印刷条件が変わったら古い紙を片づける',
+    async (kind) => {
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => setTimeout(() => cb(0), 0) as unknown as number)
+      const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
+
+      const boardResources =
+        kind === 'seats'
+          ? resources
+          : [{ id: 'staff-1', label: '担当A', capacity: 1, active: true }]
+      const resourceId = kind === 'seats' ? 't1' : 'staff-1'
+      const startHm = kind === 'seats' ? '18:00' : '10:00'
+      const endHm = kind === 'seats' ? '20:00' : '11:30'
+
+      const makeRow = (id: string, name: string) =>
+        entry(name, at(DAY, startHm), at(DAY, endHm), {
+          id,
+          kind,
+          resourceIds: [resourceId],
+          resourceLabel: boardResources[0]!.label,
+        })
+
+      const initialEntries = [makeRow('row-1', '最初の予約')]
+      const updatedEntries = [makeRow('row-2', '更新後の予約')]
+      const thirdEntries = [makeRow('row-3', '再更新後の予約')]
+      const loadPrintEntries = vi.fn(() => Promise.resolve([makeRow('printed-1', '古い印刷紙の予約')]))
+
+      const renderProps = (
+        rows: ReservationBoardEntry[],
+        axis: 'resource' | 'list' = 'resource',
+        printContext = '見本 渋谷店 ／ 予約元：すべて',
+      ) => (
+        <ReservationBoard
+          kind={kind}
+          axis={axis}
+          entries={rows}
+          resources={boardResources}
+          dates={[DAY]}
+          loadPrintEntries={loadPrintEntries}
+          printContext={printContext}
+          title="10月1日（木）の予約"
+          onOpen={() => {}}
+        />
+      )
+
+      const view = render(renderProps(initialEntries))
+      const clickPrint = () => fireEvent.click(within(view.container).getByRole('button', { name: '印刷' }))
+
+      // 1. invoked 状態（beforeprint 前）で予約データが変わったら古い紙を片づける
+      clickPrint()
+      await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1))
+      expect(document.querySelector('[data-reservation-print]')?.textContent).toContain('古い印刷紙の予約')
+      expect(view.container.querySelector('[data-reservation-board]')?.getAttribute('data-print-active')).toBe('true')
+
+      view.rerender(renderProps(updatedEntries))
+      expect(document.querySelector('[data-reservation-print]')).toBeNull()
+      expect(view.container.querySelector('[data-reservation-board]')?.getAttribute('data-print-active')).toBeNull()
+
+      // 2. seen-beforeprint 状態（最初の beforeprint 後・afterprint 不発）で予約データが変わっても片づける
+      clickPrint()
+      await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(2))
+      window.dispatchEvent(new Event('beforeprint'))
+      expect(document.querySelector('[data-reservation-print]')?.textContent).toContain('古い印刷紙の予約')
+
+      view.rerender(renderProps(thirdEntries))
+      expect(document.querySelector('[data-reservation-print]')).toBeNull()
+      expect(view.container.querySelector('[data-reservation-board]')?.getAttribute('data-print-active')).toBeNull()
+
+      // 3. 表示軸や印刷条件が変わった時も古い紙を片づける
+      clickPrint()
+      await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(3))
+      window.dispatchEvent(new Event('beforeprint'))
+      expect(document.querySelector('[data-reservation-print]')).not.toBeNull()
+
+      view.rerender(renderProps(thirdEntries, 'list'))
+      expect(document.querySelector('[data-reservation-print]')).toBeNull()
+
+      clickPrint()
+      await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(4))
+      expect(document.querySelector('[data-reservation-print]')).not.toBeNull()
+
+      view.rerender(renderProps(thirdEntries, 'list', '見本 渋谷店 ／ 予約元：LINE'))
+      expect(document.querySelector('[data-reservation-print]')).toBeNull()
+    },
+  )
 })
