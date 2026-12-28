@@ -165,8 +165,8 @@ it('予約とイベント予約を見分け、ほかの会社の予約は数え�
     VALUES ('line-other','line-other','ほかのLINE','token','secret',?)`).run(other);
   sqlite.raw.exec('PRAGMA foreign_keys=OFF');
   const booking = (id: string, line: string) => sqlite.raw.prepare(`INSERT INTO bookings
-    (id,line_account_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
-    VALUES (?,?,'staff','menu','2027-01-01','2027-01-01','2027-01-01','completed',0,'2027-01-01')`).run(id, line);
+    (id,line_account_id,friend_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
+    VALUES (?,?,'friend','staff','menu','2027-01-01','2027-01-01','2027-01-01','completed',0,'2027-01-01')`).run(id, line);
   const event = (id: string, line: string) => sqlite.raw.prepare(`INSERT INTO event_bookings
     (id,line_account_id,event_id,slot_id,friend_id,status,requested_at) VALUES (?,?,'event','slot','friend','attended','2027-01-01')`).run(id, line);
   booking('other-booking', 'line-other'); event('other-event', 'line-other');

@@ -22,7 +22,7 @@ export interface MusuboBillingOverview {
   quoteId: string | null;
   terminationPhase: 'none' | 'scheduled' | 'ending' | 'ended';
   terminationEffectiveAt: string | null;
-  /** 利用を終了した時刻。終了前は null。 */
+  /** 契約の終了時刻。続いている間は null。 */
   endedAt: string | null;
   lineRemoval: { lineAccountId: string; phase: 'requested' | 'scheduled' | 'cancelling'; effectiveAt: string } | null;
 }
