@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const nav = vi.hoisted(() => ({
@@ -104,6 +104,7 @@ function ProbeScreen() {
       <span data-testid="path">{`${nav.path}${nav.query ? `?${nav.query}` : ''}`}</span>
       <span data-testid="done">{`${shared?.summary?.done ?? 0}/${shared?.summary?.total ?? 0}`}</span>
       <button type="button" onClick={() => shared?.guide.startReview?.()}>ガイドをもう一度見る</button>
+      <button type="button" onClick={() => shared?.guide.start()}>続きから進める</button>
     </div>
   )
 }
@@ -279,6 +280,32 @@ describe('完了後の「ガイドをもう一度見る」', () => {
     expect(nav.path).toBe('/accounts')
     expect(state.guide.advanceProcedure).not.toHaveBeenCalled()
     expect(state.guide.complete).not.toHaveBeenCalled()
+  })
+
+  it('途中のガイドが残っていても、終えた後の張り直しや時間の経過で動き出さず、本人が続きを選ぶと動く', () => {
+    vi.useFakeTimers()
+    try {
+      state.guide = { ...state.guide, phase: 'active', stepKey: 'richMenu', procedureIndex: 1 }
+      const firstMount = render(<GuideHost><ProbeScreen /></GuideHost>)
+      fireEvent.click(screen.getByRole('button', { name: 'ガイドをもう一度見る' }))
+      firstMount.rerender(<GuideHost><ProbeScreen /></GuideHost>)
+      expect(nav.path).toBe('/accounts')
+      fireEvent.click(within(document.querySelector('[data-guide-balloon="review:1"]') as HTMLElement).getByRole('button', { name: '終わる' }))
+      nav.push.mockClear()
+
+      act(() => { vi.advanceTimersByTime(5_000) })
+      firstMount.unmount()
+      const secondMount = render(<GuideHost><ProbeScreen /></GuideHost>)
+      act(() => { vi.advanceTimersByTime(5_000) })
+      expect(nav.push).not.toHaveBeenCalled()
+      expect(state.guide.pause).not.toHaveBeenCalled()
+      expect(nav.path).toBe('/accounts')
+
+      fireEvent.click(screen.getByRole('button', { name: '続きから進める' }))
+      secondMount.rerender(<GuideHost><ProbeScreen /></GuideHost>)
+      expect(state.guide.start).toHaveBeenCalledTimes(1)
+      expect(nav.push).toHaveBeenLastCalledWith('/')
+    } finally { vi.useRealTimers() }
   })
 
   it('閲覧のみ・一般担当者は見直しを始められない', () => {

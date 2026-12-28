@@ -200,6 +200,8 @@ type GuideReviewSessionState = {
   index: number
   requestedPlace: string | null
   reachedPlace: string | null
+  /** 見直しを終えた後、途中のまま残っている通常のガイドを、本人が始めるまで休ませる印。 */
+  ended?: boolean
 }
 
 const GUIDE_REVIEW_SESSION_KEY = 'lh:v8:guide-review'
@@ -237,6 +239,7 @@ function hydrateGuideReviewState(): GuideReviewSessionState | null {
         index: parsed.index,
         requestedPlace: typeof parsed.requestedPlace === 'string' ? parsed.requestedPlace : null,
         reachedPlace: typeof parsed.reachedPlace === 'string' ? parsed.reachedPlace : null,
+        ...(parsed.ended === true ? { ended: true } : {}),
       }
       return activeGuideReviewState
     }
@@ -367,7 +370,9 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   if (setupScopeKey && (entryReady || accountsGuideReady)) {
     verifiedGuideScope.current = setupScopeKey
   }
-  const reviewState = useSyncExternalStore(subscribeGuideReviewState, readGuideReviewState, () => null)
+  const reviewRecord = useSyncExternalStore(subscribeGuideReviewState, readGuideReviewState, () => null)
+  const reviewState = reviewRecord?.ended ? null : reviewRecord
+  const reviewResting = Boolean(setupScopeKey && reviewRecord?.ended && reviewRecord.scope === setupScopeKey)
   const hasVerifiedReview = Boolean(setupScopeKey && reviewState?.scope === setupScopeKey && canManageRole(role))
   const verifiedSetup = Boolean(setupScopeKey && (verifiedSetupScope.current === setupScopeKey || hasVerifiedReview))
   const resumedVerifiedGuide = Boolean(setupScopeKey && verifiedSetup && resumedScope === setupScopeKey)
@@ -418,10 +423,13 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const setupActions = useRef(first)
   setupActions.current = first
   const refresh = useMemo(() => refreshState ? { state: refreshState, retry: () => { setupActions.current.markStale(); setupActions.current.refresh() } } : null, [refreshState])
+  /* 本人が通常のガイドを始める・続ける時だけ、見直しの後の休みを解く。 */
+  const wakeGuide = useCallback(() => { if (readGuideReviewState()?.ended) clearGuideReviewState() }, [])
   const resumeGuide = useCallback(() => {
+    wakeGuide()
     if (setupScopeKey) setResumedScope(setupScopeKey)
     setupActions.current.guide.resume()
-  }, [setupScopeKey])
+  }, [setupScopeKey, wakeGuide])
   const currentStyle = style.data?.style ?? retained.current.style
   const scripted = currentStyle === 'restaurant'
   const allStepsDone = Boolean(summary?.total && summary.done === summary.total)
@@ -447,6 +455,16 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const endReview = useCallback(() => {
     clearGuideReviewState()
   }, [])
+  /* 見る人が終えた時。通常のガイドが途中のままなら、保存した進み具合は変えずに休ませておく。 */
+  const guidePhase = guide.phase
+  const finishReview = useCallback(() => {
+    const current = readGuideReviewState()
+    if (current && !current.ended && guidePhase === 'active') writeGuideReviewState({ ...current, ended: true })
+    else clearGuideReviewState()
+  }, [guidePhase])
+  useEffect(() => {
+    if (reviewResting && (guidePhase !== 'active' || (summary !== null && !allStepsDone))) endReview()
+  }, [allStepsDone, endReview, guidePhase, reviewResting, summary])
   useEffect(() => {
     if (reviewState === null) return
     if (role !== null && !activeReviewScope) {
@@ -467,7 +485,15 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
       reachedPlace: null,
     })
   }, [allStepsDone, reviewSteps.length, role, setupScopeKey])
-  const sharedGuide = useMemo(() => ({ ...guide, resume: resumeGuide, reviewing, startReview }), [guide, resumeGuide, reviewing, startReview])
+  const sharedGuide = useMemo(() => {
+    const { restart, startAt } = guide
+    return {
+      ...guide, resume: resumeGuide, reviewing, startReview,
+      start: () => { wakeGuide(); guide.start() },
+      ...(restart ? { restart: () => { wakeGuide(); restart() } } : {}),
+      ...(startAt ? { startAt: (stepKey: string) => { wakeGuide(); startAt(stepKey) } } : {}),
+    }
+  }, [guide, resumeGuide, reviewing, startReview, wakeGuide])
   /* 読まない人には進み具合を貸さない（画面側が自分で持つ形に戻る）。 */
   const shared = useMemo<SharedGuide>(() => ({
     guide: sharedGuide, summary, style: currentStyle, dismissed, refresh,
@@ -484,8 +510,9 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const manualHours = scripted && step?.key === 'hours' && Boolean(step.href?.startsWith('/restaurant-test/inventory'))
   const procedure = !scripted ? null : manualHours ? MANUAL_HOURS_PROCEDURE : guideProcedure(guide.stepKey, guide.procedureIndex)
   const next = summary?.steps.slice(index + 1).find(item => !item.done && item.href)
-  /* 見直しの間は、途中のまま残っている通常のガイドを休ませる（画面の移動も手順の進みも起こさない）。 */
-  const guideRunning = guide.phase === 'active' && !hasVerifiedReview
+  /* 見直しの間と終えた後は、途中のまま残っている通常のガイドを休ませる（画面の移動・手順の進み・一時停止を起こさない）。 */
+  const guideResting = hasVerifiedReview || reviewResting
+  const guideRunning = guide.phase === 'active' && !guideResting
   const advance = guide.advanceProcedure
   const pause = guide.pause
 
@@ -508,13 +535,14 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
     const entry = `${accountId}:${entryStep}`
     if (!target || handledEntry.current === entry) return
     handledEntry.current = entry
+    wakeGuide()
     if (guide.stepKey === entryStep && guide.phase === 'paused') guide.resume()
     else if (guide.stepKey !== entryStep || guide.phase !== 'active') guide.startAt(entryStep)
     const next = new URLSearchParams(query)
     next.delete('guide')
     if (entryStep === 'firstMessage') next.delete('qr')
     router.replace(next.size ? `/?${next}` : '/')
-  }, [accountId, canOpenGuide, entryStep, guide, query, router, scripted, summary])
+  }, [accountId, canOpenGuide, entryStep, guide, query, router, scripted, summary, wakeGuide])
   const stepHref = step?.href ?? null
   const procedureHref = procedure?.href ?? null
   /** この手順の対象がある画面。手順の指定が無ければ段の行き先。 */
@@ -533,12 +561,7 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const place = `${accountId}:${guide.stepKey}:${guide.procedureIndex}`
   const leavingGuideScreen = !onTargetScreen && reachedPlace.current === place
   useEffect(() => {
-    if (hasVerifiedReview) {
-      /* 見直しを終えた時に、通常のガイドの画面へ連れ戻さない。 */
-      reachedPlace.current = place
-      return
-    }
-    if (!canOpenGuide || guide.loading || guide.phase !== 'active') {
+    if (!canOpenGuide || guide.loading || !guideRunning) {
       requestedPlace.current = null
       reachedPlace.current = null
       return
@@ -552,7 +575,7 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
     requestedPlace.current = place
     if (menuPickerStep && pathname === '/getting-started/rich-menu') router.replace(targetHref)
     else router.push(targetHref)
-  }, [canOpenGuide, entryStep, guide.loading, guide.phase, guide.stepKey, hasVerifiedReview, menuPickerStep, pathname, place, targetHref, onTargetScreen, router])
+  }, [canOpenGuide, entryStep, guide.loading, guideRunning, guide.stepKey, menuPickerStep, pathname, place, targetHref, onTargetScreen, router])
 
   /* 店舗設定の完了は保存の合図で再取得し、実測を確認してから進める。 */
   const procedureSignal = procedure?.anchor
@@ -610,13 +633,13 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
         setCompleteFallbackClosingFor((current) => (current === targetAccount ? null : current))
       })
   }, [accountId, acknowledgeComplete])
-  const showComplete = !reviewing && canOpenGuide && scripted && !guide.loading && guide.phase !== 'done' && allStepsDone &&
+  const showComplete = !guideResting && canOpenGuide && scripted && !guide.loading && guide.phase !== 'done' && allStepsDone &&
     completeFallbackClosedFor !== accountId &&
     (first.arrived || guide.phase === 'active' || guide.phase === 'paused') && !offerPublishing && !skipPublishPrompt && !reviewingTables && !reviewingHours && !menuPickerStep && !precheckStep
-  const showReceive = !reviewing && canOpenGuide && firstMessageStep && accountId && !step.done && guide.phase === 'active' && pathname === '/' && !qrOpen
-  const showMenuPicker = !reviewing && canOpenGuide && menuPickerStep && !needsPublishReview && guide.phase === 'active' && pathname === '/' &&
+  const showReceive = !reviewing && canOpenGuide && firstMessageStep && accountId && !step.done && guideRunning && pathname === '/' && !qrOpen
+  const showMenuPicker = !reviewing && canOpenGuide && menuPickerStep && !needsPublishReview && guideRunning && pathname === '/' &&
     accountId && style.data?.styleSelected && !style.stale
-  const showPrecheck = !reviewing && canOpenGuide && precheckStep && guide.phase === 'active' && pathname === '/' && accountId
+  const showPrecheck = !reviewing && canOpenGuide && precheckStep && guideRunning && pathname === '/' && accountId
   const reviewIndex = reviewing && reviewState ? Math.min(Math.max(reviewState.index, 0), reviewSteps.length - 1) : 0
   const reviewStep = reviewing ? reviewSteps[reviewIndex] ?? null : null
   const reviewTargetHref = reviewStep?.href ?? null
@@ -633,13 +656,13 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
       return
     }
     if (current.reachedPlace === reviewPlace) {
-      endReview()
+      finishReview()
       return
     }
     if (current.requestedPlace === reviewPlace) return
     writeGuideReviewState({ ...current, requestedPlace: reviewPlace })
     router.push(reviewTargetHref)
-  }, [canOpenGuide, endReview, onReviewTargetScreen, reviewPlace, reviewTargetHref, reviewing, router, setupScopeKey])
+  }, [canOpenGuide, finishReview, onReviewTargetScreen, reviewPlace, reviewTargetHref, reviewing, router, setupScopeKey])
   const reviewOverlay = useMemo(() => {
     if (!reviewing || !reviewStep || !setupScopeKey) return null
     return {
@@ -659,9 +682,9 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
         if (!current || current.scope !== setupScopeKey) return
         writeGuideReviewState({ ...current, index: reviewIndex + 1 })
       },
-      onEnd: endReview,
+      onEnd: finishReview,
     }
-  }, [endReview, reviewIndex, reviewStep, reviewSteps.length, reviewing, setupScopeKey])
+  }, [finishReview, reviewIndex, reviewStep, reviewSteps.length, reviewing, setupScopeKey])
   useEffect(() => {
     if (canOpenGuide && firstMessageStep && guide.phase === 'active' && pathname === '/' && qrOpen && !entryStep) {
       const next = new URLSearchParams(query)
@@ -676,7 +699,7 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
     <GuideSharedProvider value={shared}>
       {children}
       <GuideOverlay
-        active={showReviewOverlay || (!reviewing && canOpenGuide && guide.phase === 'active' && (onTargetScreen || leavingGuideScreen) && !offerPublishing && !skipPublishPrompt && !showReceive && !showComplete && !showMenuPicker && !showPrecheck)}
+        active={showReviewOverlay || (!reviewing && canOpenGuide && guideRunning && (onTargetScreen || leavingGuideScreen) && !offerPublishing && !skipPublishPrompt && !showReceive && !showComplete && !showMenuPicker && !showPrecheck)}
         stepKey={showReviewOverlay ? reviewStep?.key ?? null : guide.stepKey}
         stepLabel={showReviewOverlay ? reviewStep?.title ?? null : step?.label ?? null}
         stepOrder={showReviewOverlay ? reviewIndex + 1 : index >= 0 ? index + 1 : null}
