@@ -2419,3 +2419,4 @@
 - [店舗用タブレットの予約受付で受付方法切り替え時の入力案内表示を整理した反映履歴](release-log/unreleased/701-kenta-ipad-shop-followup-1226.md) — 反映履歴、確認 2026-12-26。
 - [「変える」が残っていた4つのボタンを「変更する」にそろえた反映履歴](release-log/unreleased/0000-kenta-word-change-1227.md) — 反映履歴、確認 2026-12-27。
 - [リッチメッセージの作成をページで開く形にし、差し込みつきの入力欄をそろえた反映履歴](release-log/unreleased/0000-kenta-insert-field-1227.md) — 反映履歴、確認 2026-12-27。
+- [紹介者詳細の支払いタブの間隔と重複検出一覧の列幅を整えた反映履歴](release-log/unreleased/0000-kenta-layout-fixes-1228.md) — 反映履歴、確認 2026-12-28。
