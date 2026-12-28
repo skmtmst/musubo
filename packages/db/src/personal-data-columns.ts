@@ -21,11 +21,42 @@ export function personalClearColumns(table:string):Array<[string,PersonalColumn]
   return Object.entries(PERSONAL_DATA_COLUMNS[table]??{}).filter(([,c])=>c.action==='clear'||c.action==='invoice');
 }
 
-/** 保護する代理店は、代理店の利用条件と同じ状態をその文の中で確かめる。 */
+/** 招待・報酬の保持は利用権限とは分ける。深い条件をFROM内の4枝へ分ける。 */
 function agencyLoginCondition(staffId:string):string {
-  return `EXISTS (SELECT 1 FROM agencies ag JOIN staff_members ag_staff ON ag_staff.id=ag.staff_id
-    WHERE ag.staff_id=${staffId} AND ag.status='active' AND ag.invite_accepted_at IS NOT NULL
-      AND ag_staff.is_active=1 AND ag_staff.totp_enabled_at IS NOT NULL)`;
+  const links=`SELECT tenant_id,agency_id,effective_month,created_at FROM tenant_agency_assignments
+    UNION ALL SELECT tenant_id,agency_id,'0000-01',created_at FROM registration_applications WHERE tenant_id IS NOT NULL AND agency_id IS NOT NULL`;
+  const currentLinks=`SELECT tenant_id,agency_id,effective_month,created_at FROM (SELECT l.*,ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY effective_month DESC,created_at DESC) AS priority FROM (${links}) l WHERE effective_month<=strftime('%Y-%m','now','+9 hours')) WHERE priority=1 UNION ALL SELECT tenant_id,agency_id,effective_month,created_at FROM tenant_agency_assignments WHERE effective_month>strftime('%Y-%m','now','+9 hours')`;
+  const invoices=`SELECT bi.*,strftime('%Y-%m',bi.paid_at,'+9 hours') AS paid_month,
+    (SELECT f.paid_at FROM billing_invoices f WHERE f.tenant_id=bi.tenant_id AND f.paid_at IS NOT NULL AND f.amount_paid>0 ORDER BY julianday(f.paid_at),f.rowid LIMIT 1) AS first_paid_at,
+    (SELECT agency_id FROM (${links}) l WHERE l.tenant_id=bi.tenant_id AND l.effective_month<=strftime('%Y-%m',COALESCE(bi.paid_at,bi.created_at),'+9 hours') ORDER BY effective_month DESC,created_at DESC LIMIT 1) AS agency_id
+    FROM billing_invoices bi`;
+  const eligible=`SELECT inv.*,CASE WHEN own.uses_standard=0 THEN own.rate_permille ELSE standard.rate_permille END AS rate,
+    CASE WHEN own.uses_standard=0 THEN own.months ELSE standard.months END AS reward_months,
+    CASE WHEN own.uses_standard=0 THEN own.base ELSE standard.base END AS reward_base
+    FROM (${invoices}) inv
+    LEFT JOIN agency_reward_terms own ON own.id=(SELECT id FROM agency_reward_terms WHERE agency_id=inv.agency_id AND effective_month<=inv.paid_month ORDER BY effective_month DESC,created_at DESC LIMIT 1)
+    LEFT JOIN agency_reward_terms standard ON standard.id=(SELECT id FROM agency_reward_terms WHERE agency_id IS NULL AND effective_month<=inv.paid_month ORDER BY effective_month DESC,created_at DESC LIMIT 1)`;
+  return `${staffId} IN (SELECT id FROM (
+    SELECT ag.staff_id AS id FROM agencies ag JOIN staff_members st ON st.id=ag.staff_id WHERE st.is_active=1 AND ag.status='active'
+    UNION ALL SELECT ag.staff_id FROM (
+      SELECT agency_id,month,total-MAX(0,COALESCE(MAX(total) OVER (PARTITION BY agency_id ORDER BY month ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0)) AS reward FROM (
+        SELECT agency_id,month,SUM(amount) OVER (PARTITION BY agency_id ORDER BY month) AS total FROM (
+          SELECT agency_id,month,SUM(reward_yen) AS amount FROM agency_reward_entries GROUP BY agency_id,month))) r
+      JOIN agencies ag ON ag.id=r.agency_id LEFT JOIN agency_payouts p ON p.agency_id=r.agency_id AND p.month=r.month AND p.cancelled_at IS NULL WHERE r.reward>0 AND p.id IS NULL
+    UNION ALL SELECT ag.staff_id FROM (${currentLinks}) l JOIN agencies ag ON ag.id=l.agency_id
+      LEFT JOIN tenants referred ON referred.id=l.tenant_id WHERE NOT ${tenantPurgeFinishedCondition('referred')}
+    UNION ALL SELECT ag.staff_id FROM (${eligible}) inv JOIN agencies ag ON ag.id=inv.agency_id
+      LEFT JOIN agency_reward_entries re ON re.invoice_id=inv.id AND re.kind='payment'
+      LEFT JOIN musubo_tenant_billing tb ON tb.tenant_id=inv.tenant_id
+      LEFT JOIN musubo_pending_additions addition ON addition.id=(SELECT id FROM musubo_pending_additions WHERE tenant_id=inv.tenant_id AND stripe_invoice_id=inv.id LIMIT 1)
+      WHERE inv.currency='jpy' AND (inv.status IN ('open','draft','uncollectible') OR
+        (inv.amount_paid>0 AND inv.paid_at IS NOT NULL AND re.id IS NULL AND inv.rate>0
+          AND (inv.reward_months IS NULL OR
+            (CAST(substr(inv.paid_month,1,4) AS INTEGER)*12+CAST(substr(inv.paid_month,6,2) AS INTEGER))-
+            (CAST(strftime('%Y',inv.first_paid_at,'+9 hours') AS INTEGER)*12+CAST(strftime('%m',inv.first_paid_at,'+9 hours') AS INTEGER))<inv.reward_months)
+          AND (inv.reward_base='all' OR (addition.kind IS NOT 'linked_slot' AND
+            (tb.options_subscription_id IS NULL OR inv.subscription_id IS NOT tb.options_subscription_id OR (SELECT h.headquarters_yen FROM musubo_headquarters_charges h WHERE h.tenant_id=inv.tenant_id AND julianday(h.created_at)<=julianday(inv.created_at) ORDER BY julianday(h.created_at) DESC,h.rowid DESC LIMIT 1)>0)))))
+  ))`;
 }
 
 /** 運営・他社の現役の担当者・利用可能な代理店担当者は、所属元が退会してもログイン情報を残す。 */
@@ -84,10 +115,10 @@ export function personalTenantScope(table:string,target:string):string|null {
 }
 
 /** ログインだけを残す代理店担当者にも、会社の権限・LINE・通知の空値を適用する。 */
-function personalValues(table:string, preserveAgencyLogin:boolean):Array<[string,string]> {
+function personalValues(table:string, preserveAgencyLogin:boolean, agencyOverride?:string):Array<[string,string]> {
   const agency = preserveAgencyLogin && table === 'staff_members'
-    ? agencyLoginCondition('staff_members.id') : null;
-  const login = new Set(['name','email','password_hash','is_active','totp_secret_enc','totp_pending_secret_enc']);
+    ? agencyOverride ?? agencyLoginCondition('staff_members.id') : null;
+  const login = new Set(['name','email','line_user_id','password_hash','is_active','totp_secret_enc','totp_pending_secret_enc']);
   const values:Array<[string,string]> = personalClearColumns(table).map(([name,c])=>{
     const empty=personalEmptyValue(c.empty!);
     const value=c.empty==='opaque'||c.empty==='digest'
@@ -103,14 +134,29 @@ function personalValues(table:string, preserveAgencyLogin:boolean):Array<[string
   return values;
 }
 
+/** 多列の点検を二分木にし、D1の式の深さの上限を超えないようにする。 */
+function allPersonalConditions(terms:string[]):string {
+  if(terms.length===1)return terms[0];
+  const half=Math.ceil(terms.length/2);
+  return `(${allPersonalConditions(terms.slice(0,half))} AND ${allPersonalConditions(terms.slice(half))})`;
+}
+
 export function personalDirtyCondition(table:string, preserveAgencyLogin=false):string {
-  const values=personalValues(table,preserveAgencyLogin);
-  return values.length?`NOT (${values.map(([name,value])=>{
+  const agency=table==='staff_members' && preserveAgencyLogin;
+  const values=personalValues(table,preserveAgencyLogin,agency?'keep_login':undefined);
+  const conditions=values.map(([name,value])=>{
     const entry=PERSONAL_DATA_COLUMNS[table]?.[name];
     if(entry?.empty && ['opaque','digest'].includes(entry.empty))return personalColumnIsEmpty(`${table}.${name}`,entry.empty);
     return `${table}.${name} IS (${value})`;
-  }).join(' AND ')})`:'0';
+  });
+  if(!values.length)return '0';
+  const same=allPersonalConditions(conditions);
+  return agency ? `NOT EXISTS (SELECT 1 FROM (SELECT ${agencyLoginCondition('staff_members.id')} AS keep_login) WHERE ${same})` : `NOT (${same})`;
 }
 export function personalAssignments(table:string, preserveAgencyLogin=false):string {
+  if(table==='staff_members' && preserveAgencyLogin){
+    const values=personalValues(table,true,'keep_login');
+    return `(${values.map(([name])=>name).join(',')})=(SELECT ${values.map(([,value])=>value).join(',')} FROM (SELECT ${agencyLoginCondition('staff_members.id')} AS keep_login))`;
+  }
   return personalValues(table,preserveAgencyLogin).map(([name,value])=>`${name}=${value}`).join(',');
 }
