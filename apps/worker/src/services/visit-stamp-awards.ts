@@ -1,3 +1,4 @@
+import {stampNotifyQueue} from './visit-stamp-notify-queue.js';
 import {closeActiveLegacyStamp,closeExpiredLegacyStamp} from './visit-stamp-legacy-transition.js';
 import {stampPlanJson,readStampPlan} from './visit-stamp-plan-codec.js';
 import {stampAwardDefinitions} from './visit-stamp-award-definitions.js';
@@ -53,6 +54,7 @@ export async function acceptStampAward(db:D1Database,ctx:StampIssueContext,input
  db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,actor_id,reason,idempotency_key,visit_key,occurred_at,expires_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,${expiry.sql} FROM visit_stamp_wallets w WHERE w.card_id=? AND w.friend_id=?`)
  .bind(entry,ctx.card.id,ctx.member.friend_id,input.accountId,input.kind,legacyTransfer?0:input.count,input.actorId,input.reason.trim(),input.requestId,input.visitKey??null,at,...expiry.args,ctx.card.id,ctx.member.friend_id),
  ...(guard?.acceptedStatements?.(entry)??[]),
+ ...input.notify&&!receipt&&!legacyTransfer&&!extra?[stampNotifyQueue(db,entry,input.notificationFriendId??input.friendId)]:[],
  ...queueAfter?await queuedAwardStatements(db,queueAfter,{id,ctx,operationKey,payload,entry,count:input.count,at,plan}):[db.prepare(`INSERT INTO visit_stamp_award_operations(id,tenant_id,program_id,holder_key,operation_key,payload_hash,payload_json,source_entry_id,total_delta,allocation_plan_json,legacy_transfer_operation_id,legacy_source_member_id,legacy_refund_entry_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
  .bind(id,ctx.member.tenant_id,ctx.member.program_id,ctx.member.holder_key,operationKey,payload,payload,entry,input.count,stampPlanJson(plan),extra?.rootId??null,extra?.sourceMemberId??legacySource?.id??null,extra?.refundEntryId??null)],
  db.prepare('UPDATE visit_stamp_series_members SET revision=revision+1 WHERE id=? AND revision=?').bind(ctx.member.id,ctx.member.revision)];
@@ -208,7 +210,7 @@ export async function grantMilestoneStamps(db:D1Database,input:StampAwardInput,g
    if(queued){
     if((await operationRead(db,samePending!.id))!.status==='pending')throw pendingOperationError(QUEUED_GRANT_MESSAGE,samePending!.parent_operation_id!);
    }
-   const operation=await acceptStampAward(db,ctx,input,guard,false,false,undefined,undefined,tail??undefined);
+   const operation=await acceptStampAward(db,ctx,{...input,notify:true},guard,false,false,undefined,undefined,tail??undefined);
    if(tail)throw pendingOperationError(QUEUED_GRANT_MESSAGE,tail);
    if(operation.status==='pending')throw pendingOperationError('押印を処理中です。同じ依頼でもう一度確認してください',operation.parent_operation_id??operation.id);
    const wallet=await readIssueWallet(db,await currentStampIssueContext(db,input.cardId,input.friendId,input.accountId));

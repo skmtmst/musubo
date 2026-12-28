@@ -362,3 +362,12 @@ it('元の記録がない取消も履歴の1行として残し200件指定でも
  const data=(await (await call('/api/visit-stamps/entries?accountId=shop&pageSize=200')).json() as any).data;
  expect(data.total).toBe(1);expect(data.items.map((e:any)=>e.id)).toEqual(['orphan']);
 });
+
+it('通知設定は店舗別・初期オフ・owner/adminの版付き保存だけを許す',async()=>{
+ const url='/api/visit-stamps/notification-settings';
+ expect((await (await call(url+'?accountId=shop')).json() as any).data).toMatchObject({enabled:false,version:0});
+ expect((await call(url,'PUT',{accountId:'shop',expectedVersion:0,enabled:true})).status).toBe(200);
+ expect((await call(url,'PUT',{accountId:'shop',expectedVersion:0,enabled:false})).status).toBe(409);
+ readonly=true;expect((await call(url,'PUT',{accountId:'shop',expectedVersion:1,enabled:false})).status).toBe(403);
+ expect((await (await call(url+'?accountId=other')).json() as any).data.enabled).toBe(false);
+});

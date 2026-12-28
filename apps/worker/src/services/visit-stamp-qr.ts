@@ -1,3 +1,4 @@
+import {stampNotifyQueue} from './visit-stamp-notify-queue.js';
 import {groupStoreAt,stampCardAtStore,stampCardViewAt} from './visit-stamp-group-read.js';
 import {stampReadScope} from './visit-stamp-read-scope.js';
 import {unmanagedStampWalletSql} from './visit-stamp-members.js';
@@ -188,6 +189,7 @@ export async function redeemStampQr(db:D1Database,accountId:string,friendId:stri
       AND EXISTS(SELECT 1 FROM visit_stamp_entries WHERE card_id=? AND friend_id=? AND visit_key=? AND kind='visit')
       AND EXISTS(SELECT 1 FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id JOIN friends f ON f.line_account_id=s.line_account_id AND f.line_platform_user_id=r.line_uid WHERE r.id=? AND f.id=? AND r.status IN('visited','seated') AND EXISTS(SELECT 1 FROM rt_seat_visit_marks m WHERE m.reservation_id=r.id AND m.kind='visited' AND m.undone_at IS NULL))`)
       .bind(friendId,now(),row.card_id,friendId,visitKey,row.id,row.card_id,row.card_version,row.card_id,friendId,visitKey,visitId,submittedFriendId)]:[]),
+    stampNotifyQueue(db,entryId,submittedFriendId),
   ]);
   if(visit){const counted=await db.prepare("SELECT id,delta,occurred_at FROM visit_stamp_entries WHERE card_id=? AND friend_id=? AND visit_key=? AND kind='visit'").bind(row.card_id,friendId,visitKey).first<{id:string;delta:number;occurred_at:string}>();
    if(counted&&((await qrView(db,await qrRow(db,row.id,accountId))).status==='active'||(await qrRow(db,row.id,accountId)).consumed_friend_id===friendId))return {...await successResult(db,row,friendId,counted.delta,counted.occurred_at,counted.id),alreadyCounted:!results[0].meta.changes};}

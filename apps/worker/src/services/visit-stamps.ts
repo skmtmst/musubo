@@ -1,3 +1,4 @@
+import {stampNotifyQueue} from './visit-stamp-notify-queue.js';
 import {stampReadScope} from './visit-stamp-read-scope.js';
 import {stampCorrectionAllowed} from './visit-stamp-erased-friends.js';
 import {completeStampInverseEntry} from './visit-stamp-inverse-plan.js';
@@ -245,7 +246,7 @@ async function grantStampsOnce(db:D1Database,input:StampGrantInput,retryOnSwitch
     AND NOT EXISTS(SELECT 1 FROM operation_audit d WHERE d.target_kind='customer_deletion' AND d.action<>'deleted' AND d.target_id IN(caller.id,owner.id)))`;
   const callerArgs=[input.friendId,input.accountId];
   const entryId=crypto.randomUUID();
-  const extraAccepted=guard?.acceptedStatements?.(entryId)??[];
+  const extraAccepted=[...(guard?.acceptedStatements?.(entryId)??[]),stampNotifyQueue(db,entryId,input.friendId)];
   const batchResults=await db.batch([db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,actor_id,reason,idempotency_key,visit_key,expires_at,occurred_at)
     SELECT ?,w.card_id,w.friend_id,?,?,?,?,?,?,?,${expiry.sql},? FROM visit_stamp_wallets w WHERE w.card_id=? AND w.friend_id=? AND EXISTS(SELECT 1 FROM visit_stamp_cards live WHERE live.id=w.card_id AND live.is_current=1 AND live.active=1 AND live.version=?) AND ${unmanagedStampWalletSql('w.card_id','w.friend_id')} AND ${callerWalletSql} AND ${interval.sql}`)
     .bind(entryId,input.accountId,input.kind,input.count,input.actorId,input.reason.trim(),input.requestId,input.visitKey??null,...expiry.args,at,input.cardId,walletFriendId,c.version,...callerArgs,...interval.args),
@@ -423,7 +424,7 @@ export async function useStampReward(db:D1Database,id:string,friendId:string,acc
 export async function applyPaperStamps(db:D1Database,id:string,tenantId:string,actorId:string,approve:boolean,reason:string) {
   db=stampReadScope(db);
   if(typeof reason!=='string'||!reason.trim()||reason.length>500)throw new StampError('承認・却下の理由を入力してください');
-  const r=await db.prepare(`SELECT p.* FROM visit_stamp_paper_requests p JOIN visit_stamp_cards c ON c.id=p.card_id WHERE p.id=? AND c.tenant_id=?`).bind(stampId(id),tenantId).first<{card_id:string;friend_id:string;line_account_id:string;stamps:number;status:string;reason:string|null}>();
+  const r=await db.prepare(`SELECT p.* FROM visit_stamp_paper_requests p JOIN visit_stamp_cards c ON c.id=p.card_id WHERE p.id=? AND c.tenant_id=?`).bind(stampId(id),tenantId).first<{card_id:string;friend_id:string;line_account_id:string;stamps:number;status:string;reason:string|null;submitted_friend_id:string|null}>();
   if(!r)throw new StampError('申請が見つかりません',404);
   if(approve&&r.status==='approved'&&await usesManagedStamp(db,r.card_id,r.friend_id)){
     const accepted=await db.prepare(`SELECT o.* FROM visit_stamp_award_operations o JOIN visit_stamp_entries e ON e.id=o.source_entry_id WHERE e.card_id IN(SELECT id FROM visit_stamp_cards WHERE tenant_id=?) AND e.idempotency_key=? AND e.line_account_id=? AND e.kind='paper'`).bind(tenantId,'paper:'+id,r.line_account_id).first<AwardOperation>();
@@ -433,7 +434,7 @@ export async function applyPaperStamps(db:D1Database,id:string,tenantId:string,a
   if(approve&&await usesManagedStamp(db,r.card_id,r.friend_id)){
     await stampWallet(db,r.card_id,r.friend_id,r.line_account_id);
     const ctx=await currentStampIssueContext(db,r.card_id,r.friend_id,r.line_account_id);
-    const operation=await acceptStampAward(db,ctx,{cardId:r.card_id,friendId:r.friend_id,accountId:r.line_account_id,count:r.stamps,reason:reason.trim(),actorId,requestId:'paper:'+id,kind:'paper'},
+    const operation=await acceptStampAward(db,ctx,{cardId:r.card_id,friendId:r.friend_id,accountId:r.line_account_id,count:r.stamps,reason:reason.trim(),actorId,requestId:'paper:'+id,kind:'paper',notify:true,notificationFriendId:r.submitted_friend_id??r.friend_id},
      {sql:`EXISTS(SELECT 1 FROM visit_stamp_paper_requests WHERE id=? AND status='pending' AND card_id=? AND friend_id=? AND line_account_id=? AND stamps=?)`,args:[id,r.card_id,r.friend_id,r.line_account_id,r.stamps],
       acceptedStatements:()=>[db.prepare("UPDATE visit_stamp_paper_requests SET status='approved',reason=?,reviewed_by=?,reviewed_at=? WHERE id=? AND status='pending'").bind(reason.trim(),actorId,new Date().toISOString(),id),stampCasGuard(db,'changes()=1')]});
     if(operation.status==='pending')throw pendingOperationError('紙のカードの押印を処理中です。同じ依頼でもう一度確認してください',operation.parent_operation_id??operation.id);
@@ -448,8 +449,9 @@ export async function applyPaperStamps(db:D1Database,id:string,tenantId:string,a
   const now=new Date().toISOString(),expiry=stampExpiryExpression(JSON.parse(card.settings_json) as VisitStampSettings,now);
   const sql=[db.prepare(`UPDATE visit_stamp_paper_requests SET status=?,reason=?,reviewed_by=?,reviewed_at=? WHERE id=? AND status='pending' AND (?=0 OR EXISTS(SELECT 1 FROM visit_stamp_wallets w JOIN visit_stamp_cards c ON c.id=w.card_id WHERE w.card_id=? AND w.friend_id=? AND c.is_current=1 AND c.version=? AND ${unmanagedStampWalletSql('w.card_id','w.friend_id')}))`)
     .bind(approve?'approved':'rejected',reason.trim(),actorId,now,id,approve?1:0,r.card_id,r.friend_id,card.version)];
+  const paperEntryId=crypto.randomUUID();
   if(approve)sql.push(db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,actor_id,reason,idempotency_key,expires_at,occurred_at)
-    SELECT ?,p.card_id,p.friend_id,p.line_account_id,'paper',p.stamps,p.reviewed_by,p.reason,'paper:'||p.id,${expiry.sql},? FROM visit_stamp_paper_requests p JOIN visit_stamp_wallets w ON w.card_id=p.card_id AND w.friend_id=p.friend_id WHERE p.id=? AND changes()=1`).bind(crypto.randomUUID(),...expiry.args,now,id));
+    SELECT ?,p.card_id,p.friend_id,p.line_account_id,'paper',p.stamps,p.reviewed_by,p.reason,'paper:'||p.id,${expiry.sql},? FROM visit_stamp_paper_requests p JOIN visit_stamp_wallets w ON w.card_id=p.card_id AND w.friend_id=p.friend_id WHERE p.id=? AND changes()=1`).bind(paperEntryId,...expiry.args,now,id),stampNotifyQueue(db,paperEntryId,r.submitted_friend_id??r.friend_id));
   const result=await db.batch(sql);if(!result[0].meta.changes)throw new StampError('申請は処理済みです',409);return {id,status:approve?'approved':'rejected'};
 }
 export async function requestPaperStamps(db:D1Database,cardId:string,friendId:string,accountId:string,photo:unknown,count:number) {
@@ -595,10 +597,11 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
     await stampWallet(db,card.id,visit.friend_id,visit.account_id,guard);
     if(!first&&!regular)continue;
     const expiry=stampExpiryExpression(s,visit.occurred_at),interval=stampIntervalCondition(s,visit.occurred_at);
-    await db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,visit_key,expires_at,occurred_at)
+    const visitEntryId=crypto.randomUUID();
+    await db.batch([db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,visit_key,expires_at,occurred_at)
       SELECT ?,?,?,?,'visit',CASE WHEN w.visit_count=0 THEN ? ELSE ? END,'来店から自動押印',?,?,${expiry.sql},? FROM visit_stamp_wallets w
       WHERE w.card_id=? AND w.friend_id=? AND EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND active=1 AND is_current=1 AND version=?) AND ${unmanagedStampWalletSql('w.card_id','w.friend_id')}
-      AND CASE WHEN w.visit_count=0 THEN ? ELSE ? END>0 AND ${interval.sql} AND ${guard.sql}`).bind(crypto.randomUUID(),card.id,subject,visit.account_id,first,regular,'auto:'+key,key,...expiry.args,visit.occurred_at,card.id,subject,card.id,card.version,first,regular,...interval.args,...guard.args).run();
+      AND CASE WHEN w.visit_count=0 THEN ? ELSE ? END>0 AND ${interval.sql} AND ${guard.sql}`).bind(visitEntryId,card.id,subject,visit.account_id,first,regular,'auto:'+key,key,...expiry.args,visit.occurred_at,card.id,subject,card.id,card.version,first,regular,...interval.args,...guard.args),stampNotifyQueue(db,visitEntryId,visit.friend_id)]);
     await assertUnmanagedVisitCard(db,card,visit.friend_id);
   }
   // 既存の予約完了ルールだけを通常のマイルキューへ渡す。予約IDで再完了も一度だけ。

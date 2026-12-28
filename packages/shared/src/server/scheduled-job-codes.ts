@@ -1,5 +1,6 @@
 /** Fixed job identifiers shared by the scheduler and structured logger. */
 export const SCHEDULED_JOB_CODES = Object.freeze({
+  'visit stamp award notifications': 'visit_stamp_award_notifications',
   'restaurant events': 'restaurant_events',
   'customer segments and ranks': 'customer_segments_and_ranks',
   'store comparison snapshots': 'store_comparison_snapshots',

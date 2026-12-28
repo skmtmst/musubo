@@ -1,3 +1,4 @@
+import {stampNotificationPaths} from './stamp-notification-paths.js';
 import { restaurantPaymentPaths } from './restaurant-payment-paths.js';
 import { bookingStripeTestPaths } from './booking-stripe-test-paths.js';
 import { interpolationPaths } from './interpolation-paths.js';
@@ -130,6 +131,7 @@ export const paths = {
   ...restaurantRest4Paths,
   ...restaurantClosurePaths,
   ...stampPaths,
+  ...stampNotificationPaths,
   ...hqBroadcastPaths,
   ...hqAuthoringPaths,
   ...notificationTeamsPaths,
