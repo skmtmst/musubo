@@ -73,6 +73,19 @@
   margin-bottom: var(--polish-space-card);
 }
 
+/* 飲食店から切り替えた店の過去予約の案内帯。板の上端から16px、お知らせが上に重なる時は間12px、下の見出しとは12pxあける。 */
+:root .content > [data-past-restaurant-notice] {
+  margin-bottom: var(--polish-space-field);
+}
+
+:root .content:has(> [data-past-restaurant-notice]:first-child) {
+  padding-top: var(--polish-space-card);
+}
+
+:root .main > .securityNotice + .content:has(> [data-past-restaurant-notice]:first-child) {
+  padding-top: calc(var(--polish-space-field) - var(--space-8));
+}
+
 @media (min-width: 640px) {
   .content {
     padding-inline: 24px;
