@@ -27,7 +27,9 @@ bookingPassPlans.get('/api/booking/admin/pass-plans',async c=>{
  return c.json({success:true,data:buildOffsetListResponse({ items:rows.map(passPlanView),total:total?.n??0,summary:{...summary,...simulation,billingFailed:null,billingStatus:'unconfigured'}, paging: { limit, offset }, sort: [{ field: 'created_at', direction: 'desc' }, { field: 'id', direction: 'asc' }] })});
 });
 for(const method of ['POST','PUT']as const)bookingPassPlans.on(method,method==='POST'?'/api/booking/admin/pass-plans':'/api/booking/admin/pass-plans/:id',async c=>{
- gapWrite(c,{admin:true});const a=await gapAccount(c),b=await gapBody(c),p=passPlanInput(b),actor=c.get('staff').id;
+ gapWrite(c,{admin:true});const a=await gapAccount(c),b=await gapBody(c),actor=c.get('staff').id;
+ const previous=method==='PUT'?await c.env.DB.prepare('SELECT target_kind,line_sales_enabled,store_id FROM booking_pass_plans WHERE id=? AND line_account_id=?').bind(c.req.param('id'),a).first<{target_kind:string;line_sales_enabled:number;store_id:string|null}>():null;
+ const p=passPlanInput({...previous?{targetKind:previous.target_kind,lineSalesEnabled:!!previous.line_sales_enabled,storeId:previous.store_id}:{},...b});
  for(const id of p.menuIds)if(!await c.env.DB.prepare('SELECT id FROM menus WHERE id=? AND line_account_id=? AND deleted_at IS NULL').bind(id,a).first())throw new GapError('invalid_menu');
  for(const id of p.eventIds??[])if(!await c.env.DB.prepare('SELECT id FROM events WHERE id=? AND line_account_id=? AND deleted_at IS NULL').bind(id,a).first())throw new GapError('invalid_event');
  if(p.storeId&&!await c.env.DB.prepare('SELECT id FROM rt_stores WHERE id=? AND line_account_id=?').bind(p.storeId,a).first())throw new GapError('invalid_store_scope');
@@ -63,8 +65,8 @@ bookingPassPlans.put('/api/booking/admin/pass-sales-disclosure',async c=>{
  const keys=['seller_name','responsible_name','address','phone','email','refund_policy'] as const;
  const values=keys.map(k=>{const value=b[k];if(typeof value!=='string'||!value.trim()||value.length>2000)throw new GapError('invalid_sales_disclosure');return value.trim();});
  const r=await c.env.DB.prepare(`INSERT INTO booking_sales_disclosures(line_account_id,seller_name,responsible_name,address,phone,email,refund_policy,updated_at)
- SELECT ?,?,?,?,?,?,?,? WHERE ?=0
- ON CONFLICT(line_account_id) DO UPDATE SET seller_name=excluded.seller_name,responsible_name=excluded.responsible_name,address=excluded.address,phone=excluded.phone,email=excluded.email,refund_policy=excluded.refund_policy,updated_at=excluded.updated_at,version=booking_sales_disclosures.version+1 WHERE booking_sales_disclosures.version=?`).bind(a,...values,new Date().toISOString(),v,v).run();
+ SELECT ?,?,?,?,?,?,?,? WHERE ?=0 OR EXISTS(SELECT 1 FROM booking_sales_disclosures WHERE line_account_id=? AND version=?)
+ ON CONFLICT(line_account_id) DO UPDATE SET seller_name=excluded.seller_name,responsible_name=excluded.responsible_name,address=excluded.address,phone=excluded.phone,email=excluded.email,refund_policy=excluded.refund_policy,updated_at=excluded.updated_at,version=booking_sales_disclosures.version+1 WHERE booking_sales_disclosures.version=?`).bind(a,...values,new Date().toISOString(),v,a,v,v).run();
  if(!r.meta.changes)throw new GapError('version_conflict',409);
  return c.json({success:true,data:await c.env.DB.prepare('SELECT * FROM booking_sales_disclosures WHERE line_account_id=?').bind(a).first()});
 });

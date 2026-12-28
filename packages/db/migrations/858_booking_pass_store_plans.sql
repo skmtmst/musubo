@@ -1,7 +1,7 @@
 -- 店頭対象と販売設定は既存プランに影響させず追加する。
 ALTER TABLE booking_pass_plans ADD COLUMN target_kind TEXT NOT NULL DEFAULT 'booking' CHECK(target_kind IN ('booking','store_checkout'));
 ALTER TABLE booking_pass_plans ADD COLUMN line_sales_enabled INTEGER NOT NULL DEFAULT 0 CHECK(line_sales_enabled IN (0,1));
-ALTER TABLE booking_pass_plans ADD COLUMN store_id TEXT REFERENCES rt_stores(id);
+ALTER TABLE booking_pass_plans ADD COLUMN store_id TEXT;
 CREATE TABLE booking_sales_disclosures (
  line_account_id TEXT PRIMARY KEY REFERENCES line_accounts(id),
  seller_name TEXT NOT NULL, responsible_name TEXT NOT NULL, address TEXT NOT NULL,
