@@ -1,4 +1,5 @@
 import { logger } from '@line-crm/shared/server';
+import { resultUnknownOrderCount } from './restaurant-delivery-unconfirmed.js';
 /**
  * 稼働確認（operations-health）の「外部連携」の行だけを切り出した層。
  *
@@ -26,6 +27,8 @@ export type IntegrationFailureTotals = {
   activeCount: number;
   failingCount: number;
   maxFailures: number;
+  /** デリバリーで送信の結果を確認できないまま残っている注文の数。失敗の数には混ぜない。 */
+  resultUnknownCount: number;
 };
 
 /**
@@ -68,7 +71,10 @@ export async function deliveryIntegrationFailures(
          FROM rt_delivery_events
         WHERE account_id = ? AND received_at >= ? AND status IN ('failed','retryable_failed')`,
     ).bind(lineAccountId, cutoff).first<{ failing_count: number; max_failures: number }>();
+    // 送信の結果を確認できない注文。人が相手の画面で確かめるまで残るので、時間の幅で切らない。
+    const resultUnknownCount = await resultUnknownOrderCount(db, lineAccountId, Math.floor(Date.parse(observedAt) / 1000));
     return {
+      resultUnknownCount,
       activeCount: Number(states?.active_count ?? 0),
       failingCount:
         Number(states?.error_count ?? 0)
@@ -82,7 +88,7 @@ export async function deliveryIntegrationFailures(
   } catch {
     // 符号だけ残す。例外の本文・相手の注文の中身は記録に出さない。
     logger.error("operations_health_delivery.delivery_integration_failures_failed");
-    return { activeCount: 0, failingCount: 0, maxFailures: 0 };
+    return { activeCount: 0, failingCount: 0, maxFailures: 0, resultUnknownCount: 0 };
   }
 }
 
@@ -121,5 +127,6 @@ export async function externalIntegrationsSummary(
       Number(sheets?.max_failures ?? 0),
       delivery.maxFailures,
     ),
+    resultUnknownCount: delivery.resultUnknownCount,
   };
 }

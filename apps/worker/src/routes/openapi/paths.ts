@@ -48,6 +48,7 @@ import { hqBannersPaths } from './hq-banners-paths.js';
 import { hqMediaPaths } from './hq-media-paths.js';
 import { nenMembersPaths } from './nen-members-paths.js';
 import { hqBillingPaths } from './hq-billing-paths.js';
+import { agencyPaths } from './agency-paths.js';
 import { musuboOnboardingPaths } from './musubo-onboarding-paths.js';
 import { gettingStartedGuidePaths } from './getting-started-guide-paths.js';
 import { opsSupportPaths } from './ops-support-paths.js';
@@ -141,6 +142,7 @@ export const paths = {
   ...hqMediaPaths,
   ...nenMembersPaths,
   ...hqBillingPaths,
+  ...agencyPaths,
   ...musuboOnboardingPaths,
   ...gettingStartedGuidePaths,
   ...opsSupportPaths,

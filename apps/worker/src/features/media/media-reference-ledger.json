@@ -1994,6 +1994,17 @@
     "payload_json"
    ]
   },
+  "visit_stamp_cards": {
+   "notMedia": [
+    "group_policy_json"
+   ]
+  },
+  "visit_stamp_group_stores": {
+   "notMedia": [
+    "previous_chain_json",
+    "rules_json"
+   ]
+  },
   "visit_stamp_paper_photos": {
    "otherStore": [
     "content_type"
@@ -2007,6 +2018,11 @@
   "visit_stamp_series_members": {
    "notMedia": [
     "erased_friend_ids_json"
+   ]
+  },
+  "visit_stamp_transfers": {
+   "notMedia": [
+    "used_stamps_json"
    ]
   },
   "webhook_interaction_logs": {

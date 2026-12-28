@@ -5,6 +5,7 @@
   "admin_sessions.staff_id",
   "admin_two_factor_challenges.staff_id",
   "affiliate_offer_versions.created_by_staff_id",
+  "agencies.staff_id",
   "auth_email_tokens.staff_id",
   "auth_known_devices.staff_id",
   "auth_step_up_attempts.staff_id",

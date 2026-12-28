@@ -744,6 +744,133 @@
     ]
   },
   {
+    "table": "agencies",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "agencies",
+    "column": "id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "agencies",
+    "column": "invite_accepted_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "agencies",
+    "column": "invite_expires_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "agencies",
+    "column": "link_code",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "agencies",
+    "column": "staff_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "agencies",
+    "column": "status",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "agencies",
+    "column": "updated_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "agency_payouts",
+    "column": "agency_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "agency_payouts",
+    "column": "cancelled_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "agency_payouts",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "agency_payouts",
+    "column": "paid_on",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "agency_reward_entries",
+    "column": "agency_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "agency_reward_entries",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "agency_reward_entries",
+    "column": "kind",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "agency_reward_terms",
+    "column": "agency_id",
+    "reasons": [
+      "CHECK",
+      "FK"
+    ]
+  },
+  {
+    "table": "agency_reward_terms",
+    "column": "base",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "agency_reward_terms",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
     "table": "ai_connect_logs",
     "column": "connection_id",
     "reasons": [
@@ -8884,6 +9011,13 @@
     ]
   },
   {
+    "table": "musubo_headquarters_charges",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
     "table": "musubo_individual_quotes",
     "column": "accepted_at",
     "reasons": [
@@ -13514,6 +13648,20 @@
     ]
   },
   {
+    "table": "tenant_agency_assignments",
+    "column": "agency_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "tenant_agency_assignments",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
     "table": "tenant_data_purge_audit",
     "column": "created_at",
     "reasons": [
@@ -14045,6 +14193,13 @@
     "column": "created_at",
     "reasons": [
       "日時"
+    ]
+  },
+  {
+    "table": "visit_stamp_cards",
+    "column": "group_policy_json",
+    "reasons": [
+      "CHECK"
     ]
   },
   {

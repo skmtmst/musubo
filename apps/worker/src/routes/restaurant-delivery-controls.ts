@@ -12,7 +12,8 @@ import type { StoreContext } from './restaurant-google.js';
 import { DELIVERY_SERVICES, DELIVERY_SERVICE_LABELS, isDeliveryService, isIntakeStopPreset, deliveryTargetFingerprint, intakeStopUntil, nowSec } from '../services/restaurant-delivery.js';
 import type { DeliveryAction, DeliveryDispatchResult } from '../services/restaurant-delivery.js';
 import type { DeliveryService } from '../services/delivery-service-types.js';
-import { upsertIntake, INTAKE_STOP_CONFIRM_TOKEN, isoOrNull, deliveryStore, sendWithLedger, serviceStates, menuTargetFingerprint } from './restaurant-delivery-common.js';
+import { INTAKE_STOP_CONFIRM_TOKEN, isoOrNull, deliveryStore, sendWithLedger, serviceStates, menuTargetFingerprint } from './restaurant-delivery-common.js';
+import { autoSendingResponse, sendIntakeOps, refusedResponse } from './restaurant-delivery-intake.js';
 
 export function registerDeliveryControls(restaurantDelivery: Hono<Env>): void {
   // ---------- D-5 `h7OeT` 商品と品切れ一括 ----------
@@ -259,71 +260,36 @@ export function registerDeliveryControls(restaurantDelivery: Hono<Env>): void {
 
       const now = nowSec();
       const stopUntil = intakeStopUntil(body.preset, now);
-      const stopped: DeliveryService[] = [];
-      const failed: Array<{ service: DeliveryService; code: string; retryable: boolean }> = [];
-      for (const service of services) {
-        const result = await sendWithLedger(c, store, {
-          service,
-          action: 'intake_stop',
-          targetKind: 'service',
-          targetId: service,
-          expectedIntake: expected?.find((entry) => entry.service === service),
-          body: { stop_until: stopUntil },
-          now,
-        });
-        if (!result.ok) {
-          if (expected && result.error.code === 'delivery_intake_conflict') {
-            const states = await serviceStates(c, store);
-            const current = await Promise.all(services.map(async (item) => ({ service: item, version: states.find((state) => state.service === item)?.version ?? 0, intakeStatus: states.find((state) => state.service === item)?.intake_status ?? 'open', connectionStatus: states.find((state) => state.service === item)?.connection_status ?? 'disconnected', target: await deliveryTargetFingerprint(c.env, item) })));
-            return fail(c, 409, '対象の状態が変わりました。一部は停止済みの可能性があります。画面を読み直してください', { code: 'STALE_INTAKE', storeId: store.id, states: current, stopped });
-          }
-          failed.push({
-            service,
-            code: result.error.code,
-            retryable: result.error.retryable,
-          });
-          continue;
-        }
-        const written = await upsertIntake(c, store, service, {
-          intake: 'stopped',
-          stopUntil,
-          requestedBy: c.get('staff')?.id ?? 'unknown',
-          now,
-          expectedVersion: expected?.find((entry) => entry.service === service)?.version,
-        });
-        if (expected && written !== true) {
-          const states = await serviceStates(c, store);
-          const current = await Promise.all(services.map(async (item) => ({ service: item, version: states.find((state) => state.service === item)?.version ?? 0, intakeStatus: states.find((state) => state.service === item)?.intake_status ?? 'open', connectionStatus: states.find((state) => state.service === item)?.connection_status ?? 'disconnected', target: await deliveryTargetFingerprint(c.env, item) })));
-          return fail(c, 409, '受付状態が変わりました。一部は停止済みの可能性があります。画面を読み直してください', { code: 'STALE_INTAKE', storeId: store.id, states: current, stopped });
-        }
-        stopped.push(service);
-      }
-
+      const outcome = await sendIntakeOps(c, store, services, { action: 'intake_stop', stopUntil }, now, expected);
       auditLog(
         c,
         'restaurant.delivery.intake.stop',
         { id: store.id, kind: 'rt_store' },
         {
-          result: stopped.length > 0 ? 'success' : 'failed',
+          result: outcome.applied.length > 0 || outcome.unsure.length > 0 ? 'success' : 'failed',
           lineAccountId: store.lineAccountId,
+          after: { stopped: outcome.applied, unsure: outcome.unsure, failed: outcome.failed.map((entry) => entry.service) },
         },
       );
-      if (stopped.length === 0) {
-        const first = failed[0];
-        return fail(
-          c,
-          first?.retryable ? 503 : 502,
-          '各サービスへ送れませんでした。しばらくしてからもう一度お試しください',
-          { code: first?.code ?? 'delivery_send_failed', retryable: first?.retryable ?? false, failed },
-        );
+      // 一部を送った後に分かった重なりでも、送った分は監査に残す（上の auditLog）。
+      if (outcome.conflict) {
+        const states = await serviceStates(c, store);
+        const current = await Promise.all(services.map(async (item) => ({ service: item, version: states.find((state) => state.service === item)?.version ?? 0, intakeStatus: states.find((state) => state.service === item)?.intake_status ?? 'open', connectionStatus: states.find((state) => state.service === item)?.connection_status ?? 'disconnected', target: await deliveryTargetFingerprint(c.env, item) })));
+        return fail(c, 409, outcome.applied.length > 0 || outcome.unsure.length > 0 || outcome.conflict === 'after_send' ? '対象の状態が変わりました。一部は停止済みの可能性があります。画面を読み直してください' : '対象の状態が変わりました。画面を読み直してください', { code: 'STALE_INTAKE', storeId: store.id, states: current, stopped: outcome.applied, unsure: outcome.unsure, sync: outcome.sync });
       }
+      if (outcome.autoSending.length > 0) {
+        return autoSendingResponse(c, { autoSending: outcome.autoSending, stopped: outcome.applied, failed: outcome.failed, unsure: outcome.unsure, sync: outcome.sync });
+      }
+      if (outcome.applied.length === 0 && outcome.unsure.length === 0) return refusedResponse(c, outcome.failed);
       return c.json({
         success: true,
         preset: body.preset,
         stopUntil: isoOrNull(stopUntil),
-        stopped,
-        failed,
-      });
+        stopped: outcome.applied,
+        failed: outcome.failed,
+        unsure: outcome.unsure,
+        sync: outcome.sync,
+      }, outcome.unconfirmed ? 202 : 200);
     },
   );
 
@@ -340,47 +306,27 @@ export function registerDeliveryControls(restaurantDelivery: Hono<Env>): void {
       if (!services) return fail(c, 400, '対象のサービスが選べていません');
 
       const now = nowSec();
-      const resumed: DeliveryService[] = [];
-      const failed: Array<{ service: DeliveryService; code: string; retryable: boolean }> = [];
-      for (const service of services) {
-        const result = await sendWithLedger(c, store, {
-          service,
-          action: 'intake_resume',
-          targetKind: 'service',
-          targetId: service,
-          now,
-        });
-        if (!result.ok) {
-          failed.push({
-            service,
-            code: result.error.code,
-            retryable: result.error.retryable,
-          });
-          continue;
-        }
-        await upsertIntake(c, store, service, { intake: 'open', now });
-        resumed.push(service);
-      }
-
+      const outcome = await sendIntakeOps(c, store, services, { action: 'intake_resume' }, now, null);
       auditLog(
         c,
         'restaurant.delivery.intake.resume',
         { id: store.id, kind: 'rt_store' },
         {
-          result: resumed.length > 0 ? 'success' : 'failed',
+          result: outcome.applied.length > 0 || outcome.unsure.length > 0 ? 'success' : 'failed',
           lineAccountId: store.lineAccountId,
+          after: { resumed: outcome.applied, unsure: outcome.unsure, failed: outcome.failed.map((entry) => entry.service) },
         },
       );
-      if (resumed.length === 0) {
-        const first = failed[0];
-        return fail(
-          c,
-          first?.retryable ? 503 : 502,
-          '各サービスへ送れませんでした。しばらくしてからもう一度お試しください',
-          { code: first?.code ?? 'delivery_send_failed', retryable: first?.retryable ?? false, failed },
-        );
+      // 一部を送った後に分かった重なりでも、送った分は監査に残す（上の auditLog）。
+      if (outcome.conflict) {
+        // 送っている間にほかの操作（停止など）が先に書かれた。先に書かれた方を残し、相手とずれ得る時は「確かめて」で知らせる。
+        return fail(c, 409, '対象の状態が変わりました。画面を読み直してください', { code: 'STALE_INTAKE', storeId: store.id, resumed: outcome.applied, unsure: outcome.unsure, sync: outcome.sync });
       }
-      return c.json({ success: true, resumed, failed });
+      if (outcome.autoSending.length > 0) {
+        return autoSendingResponse(c, { autoSending: outcome.autoSending, resumed: outcome.applied, failed: outcome.failed, unsure: outcome.unsure, sync: outcome.sync });
+      }
+      if (outcome.applied.length === 0 && outcome.unsure.length === 0) return refusedResponse(c, outcome.failed);
+      return c.json({ success: true, resumed: outcome.applied, failed: outcome.failed, unsure: outcome.unsure, sync: outcome.sync }, outcome.unconfirmed ? 202 : 200);
     },
   );
 }

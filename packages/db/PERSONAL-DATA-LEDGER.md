@@ -35,3 +35,18 @@ git diff --check
 ```
 
 新しい機能には「退会先の個人項目は消え、他社・共有分は残る」動作試験も足します。
+
+## 代理店と共通カードの分類（2026-12-28 確認）
+
+代理店はmusubo自身の取引先で、退会会社の顧客ではありません。
+`agencies`・`agency_reward_terms`・`agency_payouts` は運営共有の記録として
+会社退会では行も連絡先も消しません。代理店自身の契約終了時の扱いは別途確認が必要です。
+`tenant_agency_assignments`・`agency_reward_entries`・`musubo_headquarters_charges`
+は会社に属する保持行です。金額・内部参照・日付は維持し、報酬明細の会社名と
+付け替えの自由記入・操作担当者は消去します。請求控え以外に10年保持の例外は追加しません。
+`registration_applications.agency_id` は取引先への内部参照として維持します。
+
+`visit_stamp_group_stores` と `visit_stamp_transfers` は店舗のLINEアカウントで
+対象を絞って削除します。他社の参加店・移行記録は残します。
+カード本体は既存の保持方針を引き継ぎ、`group_policy_json` は会社退会時に空にします。
+共通カードの店が順に退会する試験で、現役店の行と代理店の金額が残ることを確認します。

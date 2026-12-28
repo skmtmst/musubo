@@ -205,6 +205,7 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
   exempt('/api/internal', 'system', '内部サービス間経路'),
   exempt('/api/operations', 'system', '運用状態と監視'),
   exempt('/api/tenants', 'core', '統括管理'),
+  exempt('/api/agency', 'core', '代理店の画面。ルート内で本人の代理店だけに絞る'),
   exempt('/api/ops', 'core', '運営コンソール。ルート内で platform_admins を検証し、統括をまたいで読む'),
   exempt('/api/hq/style-starter-sets','core','統括の初期セット配布。各口で統括の役割と可視店を検証'),
   exempt('/api/hq/store-comparison','core','統括の現在の可視店だけの集計とCSV。各口で統括の役割・代理・取得時の店権限を確認'),
@@ -213,6 +214,7 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
   exempt('/api/getting-started', 'core', '初期設定'),
   exempt('/api/hq/banners', 'core', '統括バナー生成。ルート内でtenantと統括編集権限を検証'),
   exempt('/api/hq/media', 'core', '統括の登録メディア。ルート内でtenantと統括のowner/admin、配る先の店の可視範囲を検証'),
+  exempt('/api/hq/visit-stamps', 'core', '統括の共通の来店スタンプ。ルート内でtenantと統括のowner/admin、選ぶ店の可視範囲を検証'),
   exempt('/api/hq/billing', 'core', '統括の契約・課金基盤。管理APIはtenant境界と役割、WebhookはStripe署名を検証'),
   exempt('/api/hq/onboarding/quotes', 'core', '個別見積もりの閲覧・同意。ルート内でtenant境界とowner/admin権限を検証'),
   exempt('/api/hq/onboarding/pricing', 'core', '利用開始前の料金確認・同意。ルート内でtenant境界とowner/admin権限を検証'),
@@ -361,6 +363,13 @@ export const FEATURE_ROUTE_PATTERN_MANIFEST: readonly FeatureRoutePatternMetadat
     methods: ['GET', 'POST'],
     accountResolver: 'none',
     classification: { kind: 'public', reason: '招待メールのトークンで本人確認する運営メンバー登録の入口' },
+  },
+  {
+    // 代理店の招待を受ける口。メールの URL のトークンだけで守る
+    pattern: /^\/api\/auth\/agency-invite\//,
+    methods: ['GET', 'POST'],
+    accountResolver: 'none',
+    classification: { kind: 'public', reason: '招待メールのトークンで本人確認する代理店の登録の入口' },
   },
   {
     pattern: /^\/api\/hq\/billing\/webhook$/,
