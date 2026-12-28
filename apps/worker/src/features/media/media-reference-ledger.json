@@ -523,6 +523,11 @@
     "store_photo_order_json"
    ]
   },
+  "booking_store_pass_operations": {
+   "history": [
+    "request_json"
+   ]
+  },
   "booking_stripe_test_operations": {
    "history": [
     "request_json"
