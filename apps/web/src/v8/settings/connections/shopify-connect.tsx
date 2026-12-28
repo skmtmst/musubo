@@ -88,7 +88,7 @@ export default function ShopifyConnect({ accountId, connection, returned, onChan
           <Notice tone="success">{connection.shopName} とつながっています。</Notice>
           {!connection.billingApproved ? <Notice tone="warn" action={connection.billingUrl ? <Button size="compact" href={connection.billingUrl}>Shopify で承認する</Button> : undefined}>利用料の承認がまだです。承認すると公開できます。</Notice>
             : !connection.legalNotice ? <Notice tone="warn" action={connection.adminUrl ? <Button size="compact" href={`${connection.adminUrl}/settings/legal`} external>Shopify で登録する</Button> : undefined}>特定商取引法に基づく表示がまだありません。登録すると公開できます。</Notice> : null}
-          <ToggleField checked={published} disabled={!canPublish} description="オフの間は、お客さまに「ただいま準備中です」と出ます" onChange={setPublished}>LINE のショッピングを公開する</ToggleField>
+          <ToggleField checked={published} disabled={!canPublish} description="オフの間は、お客さまが開いても商品は出ません" onChange={setPublished}>LINE のショッピングを公開する</ToggleField>
           <Field label="見せる商品" optional={false}>
             <EntitySelect
               aria-label="見せる商品"

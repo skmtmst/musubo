@@ -660,7 +660,7 @@ export async function adminSessionHasUnconfirmedOrigin(
 
 /** 本人確認をした場所の記録。値は確認した時刻で、90日たつと効かない。場所は `maskIpPrefix` の `*` を除いた形。 */
 const stepUpPlaceKey = (staffId: string, place: string) => `auth.step_up.place:${staffId}:${place}`;
-const deleteStepUpPlaces = (db: D1Database, staffId: string) => db.prepare('DELETE FROM platform_settings WHERE substr(key, 1, length(?1)) = ?1').bind(stepUpPlaceKey(staffId, ''));
+const deleteStepUpPlaces = (db: D1Database, staffId: string) => db.prepare('DELETE FROM platform_settings WHERE substr(key, 1, length(?)) = ?').bind(stepUpPlaceKey(staffId, ''), stepUpPlaceKey(staffId, ''));
 
 export async function rememberStepUpPlace(db: D1Database, staffId: string, place: string, confirmedAt: string): Promise<void> {
   await db.prepare(`INSERT INTO platform_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?)

@@ -17,6 +17,7 @@ import Notice from '@/components/shared/notice'
 import ConversationHead from '@/components/shared/inbox-conversation-head'
 import StatusBadge from '@/components/shared/status-badge'
 import { SUPPORT_STATUS_LABELS, SUPPORT_STATUS_TONES } from '@/components/shared/status-pill'
+import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { notifyToast } from '@/components/shared/toast'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import { formatDayJa, sameYmd } from './inbox-model'
@@ -47,6 +48,7 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
   const stepUp = useStepUpGate()
   const downloadLock = useRef(false)
   const statusLock = useRef(false)
+  const saveErrors = useSaveFormErrors()
   const seq = useRef(0)
   const extraHistoryRef = useRef(false)
   const markedReadKeyRef = useRef<string | null>(null)
@@ -193,13 +195,14 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
     } catch (cause) {
       if (scopeRef.current !== scope) return
       setDetail((now) => now ? { ...now, thread: { ...now.thread, status: before.thread.status } } : now)
-      notifyToast(japaneseDetailOf(cause) || '対応状況を変えられませんでした。もう一度お試しください。', { tone: 'error' })
+      const fieldFailure = saveErrors.capture(cause)
+      if (!fieldFailure) notifyToast(japaneseDetailOf(cause) || '対応状況を変えられませんでした。もう一度お試しください。', { tone: 'error' })
       void load()
     } finally { statusLock.current = false }
   }
   const cancelStepUp = stepUp.cancel
   useEffect(() => { if (impersonating) cancelStepUp(); return () => cancelStepUp() }, [scope, impersonating, cancelStepUp])
-  return <InboxConversationPane selected data-inbox-channel="email">
+  return <SaveErrorScope errors={saveErrors}><InboxConversationPane selected data-inbox-channel="email">
     <ConversationHead name={detail?.thread.customer_name || item.customerName || 'メールの相手'} sub={`店のメール・${detail?.thread.subject || item.subject || ''}`} subTitle={`${detail?.thread.customer_email || item.customerIdentifier || ''}・${detail?.thread.subject || item.subject || ''}`} onBack={onBack} status={detail && canWrite ? { value: detail.thread.status, onChange: (next) => void changeStatus(next) } : undefined} extra={detail && !canWrite ? <StatusBadge tone={SUPPORT_STATUS_TONES[detail.thread.status]}>{SUPPORT_STATUS_LABELS[detail.thread.status]}</StatusBadge> : undefined} />
     {error ? <Notice tone="danger" message={error} action={<Button variant="text" size="inline" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()}>もう一度読み込む</Button>} /> : null}
     {readError ? <Notice tone="warn" message={readError} action={<Button variant="text" size="inline" busyLabel="保存しています…" widthReserve="idle" onClick={() => markRead()}>既読を保存する</Button>} /> : null}
@@ -226,5 +229,5 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
       ? <StoreEmailComposer key={scope} accountId={accountId} threadId={threadId} scope={scope} customerName={detail.thread.customer_name} reply={detail.reply} lockedReason={attachmentLockedReason} />
       : detail ? <InboxComposer><Notice tone={detail.replyBlocked === 'login_failed' ? 'warn' : 'info'} message={REPLY_BLOCKED[detail.replyBlocked ?? 'forward']} action={canManageRole(role) && !impersonating && detail.replyBlocked !== 'no_reply' ? <Button size="compact" href="/settings/connections?open=mail">{detail.replyBlocked === 'login_failed' ? 'つなぎ直す' : '返信もできるようにする'}</Button> : undefined} /></InboxComposer> : null}
     {stepUp.prompt}
-  </InboxConversationPane>
+  </InboxConversationPane></SaveErrorScope>
 }

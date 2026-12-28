@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 const place = vi.hoisted(() => ({ path: '/friends' }))
 vi.mock('next/navigation', async (original) => ({ ...await original<typeof import('next/navigation')>(), usePathname: () => place.path }))
+vi.mock('@/contexts/account-context', async (original) => ({ ...await original<typeof import('@/contexts/account-context')>(), useOptionalAccount: () => ({ selectedAccountId: 'a' }) }))
 
 import { ApiError } from '@/lib/api'
 import { withStepUpWindow } from '@/lib/api/transport/step-up-window'

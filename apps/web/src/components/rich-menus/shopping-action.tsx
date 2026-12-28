@@ -31,7 +31,7 @@ export default function ShoppingAction({ connection, failed, onReload }: { conne
   if (failed) return <Notice tone="danger" density="compact" actionLayout="stack-on-narrow" action={<Button variant="secondary" onClick={onReload}>もう一度読み込む</Button>}>Shopify の状態を読み込めませんでした。</Notice>
   if (!connection) return <p role="status" className="text-ink-secondary text-xs">Shopify の状態を読み込んでいます。</p>
   const link = <TextLink inline href="/settings/connections">連携を開く</TextLink>
-  if (!connection.connected) return <Notice tone="warn" density="compact">Shopify とつながっていません。お客さまが押すと「ただいま準備中です」と出ます。{link}</Notice>
+  if (!connection.connected) return <Notice tone="warn" density="compact">Shopify とつながっていません。お客さまが押しても、商品は出ません。{link}</Notice>
   return (
     <div className="border-hairline min-w-0 space-y-3 border-t pt-3">
       <Field label="つないでいるお店" optional={false}><p className="text-ink text-sm font-semibold">{connection.shopName}</p></Field>
