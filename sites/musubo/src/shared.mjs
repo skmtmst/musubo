@@ -146,7 +146,7 @@ export function structuredData({ path, heading, config, origin }) {
 }
 
 export function notFoundBody() {
-  return `<section class="sub-hero"><div class="sub-hero-card"><div class="sub-watermark" aria-hidden="true">404</div><div class="sub-hero-inner"><div class="sub-label"><div class="rule"></div><div class="en">404 NOT FOUND</div></div><h1>ページが見つかりません</h1><p class="sub-lead">お探しのページは、URLが変わったか、削除された可能性があります。お手数ですが、トップページからお進みください。</p><p class="nf-actions">${button("/", "musuboのトップへ")}<a class="text-link" href="/contact/">お問い合わせ</a></p></div></div></section>`;
+  return `<section class="sub-hero"><div class="sub-hero-card"><div class="sub-hero-inner"><h1>ページが見つかりません</h1><p class="sub-lead">お探しのページは、URLが変わったか、削除された可能性があります。お手数ですが、トップページからお進みください。</p><p class="nf-actions">${button("/", "musuboのトップへ")}<a class="text-link" href="/contact/">お問い合わせ</a></p></div></div></section>`;
 }
 
 export function layout({
@@ -177,51 +177,42 @@ ${production && !noindex ? `<link rel="canonical" href="${escapeHtml(pageUrl)}">
 <meta property="og:image" content="${escapeHtml(origin)}/assets/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="musubo そのつながりを、もっと、育てよう。お店とお客さまを結ぶ、LINE運用ツール">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${escapeHtml(title)}"><meta name="twitter:description" content="${escapeHtml(description)}"><meta name="twitter:image" content="${escapeHtml(origin)}/assets/og.png">
 <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png"><link rel="icon" href="/assets/favicon-16.png" sizes="16x16" type="image/png"><link rel="icon" href="/assets/symbol.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" sizes="180x180"><link rel="manifest" href="/assets/site.webmanifest">
-<link rel="stylesheet" href="/assets/site.css"><script src="/assets/site.js" defer></script>
+${path === "/" ? '<link rel="stylesheet" href="/assets/home3d/home3d.css"><script type="module" src="/assets/home3d/home3d.js"></script>' : '<link rel="stylesheet" href="/assets/site.css"><script src="/assets/site.js" defer></script>'}
 ${noindex ? "" : structuredData({ path, heading, config, origin })}</head>
-<body class="${path === "/" ? "home" : "sub"}"><a class="skip-link" href="#main">本文へ移動</a>${preview}
+${path === "/" ? `<body class="home3d"><a class="skip-link" href="#main">本文へ移動</a>${preview}
+${body}
+</body></html>` : `<body class="sub"><a class="skip-link" href="#main">本文へ移動</a>${preview}
 ${symbols}
 <div id="page">
-${path === "/" ? ribbon : ""}
 <header class="site-header">
   <div class="bar">
-    <a href="/" class="logo" aria-label="musubo ホーム">${mark()}<span>musubo</span></a>
-    <nav class="site-nav" aria-label="メインメニュー"><a href="/#features">できること</a><a href="/#start">はじめ方</a><a href="/#plans">料金について</a><a href="/#faq">よくある質問</a></nav>
+    <a href="/" class="logo" aria-label="musubo ホーム"><img src="/assets/home3d/logo.png" alt="musubo" width="157" height="24"></a>
+    <nav class="site-nav" aria-label="メインメニュー"><a href="/#faq">よくある質問</a><a href="/#news">ニュース</a><a href="/contact/">お問い合わせ</a></nav>
     <div class="header-actions">
       <a href="${app}/login" class="login">ログイン</a>
-      <a href="${app}/register" class="btn-dark">新規登録${arrowIcon()}</a>
+      <a href="${app}/register" class="btn-dark">無料ではじめる</a>
       <button type="button" class="menu-btn" aria-expanded="false" aria-controls="mobile-nav" aria-label="メニューを開く"><i></i><i></i></button>
     </div>
   </div>
   <div class="mobile-menu" id="mobile-nav" hidden>
     <nav aria-label="モバイルメニュー">
-      <a href="/#features">できること<span class="en">FEATURES</span></a>
-      <a href="/#start">はじめ方<span class="en">START</span></a>
-      <a href="/#plans">料金について<span class="en">PLANS</span></a>
       <a href="/#faq">よくある質問<span class="en">FAQ</span></a>
+      <a href="/#news">ニュース<span class="en">NEWS</span></a>
       <a href="/contact/">お問い合わせ<span class="en">CONTACT</span></a>
     </nav>
     <div class="mm-actions">
-      <a href="${app}/register" class="btn-dark">無料で新規登録${arrowIcon(11)}</a>
+      <a href="${app}/register" class="btn-dark">無料ではじめる</a>
       <a href="${app}/login" class="mm-login">ログイン</a>
     </div>
   </div>
 </header>
 <main id="main">${body}</main>
-<footer class="site-footer" id="footer">
-  <div class="wrap cols">
-    <div>
-      <div class="brand mk-light">${mark()}<span>musubo</span></div>
-      <div class="slogan">人と人を、結ぼう。</div>
-    </div>
-    <nav class="links" aria-label="フッターメニュー"><a href="/#features">できること</a><a href="/#plans">料金について</a><a href="/contact/">お問い合わせ</a><a href="${app}/login">ログイン</a></nav>
-    <nav class="links" aria-label="法務情報"><a href="/terms/">利用規約</a><a href="/privacy/">プライバシーポリシー</a><a href="/legal/">特定商取引法に基づく表記</a></nav>
-    <div class="contact">お問い合わせは公式LINEから（24時間受付）。返信は平日10:00〜18:00（土日祝・年末年始を除く）。</div>
-  </div>
-  <div class="wrap legal">
-    <span>© ${new Date().getFullYear()} ${escapeHtml(config.operator.name)}</span><span>LINEはLINEヤフー株式会社の商標または登録商標です。musuboは同社の公式サービスではありません。</span>
-  </div>
+<footer class="site-foot" id="footer">
+  <div class="fb"><img src="/assets/home3d/logo.png" alt="musubo" width="157" height="24"><p>人と人を、結ぼう。</p></div>
+  <nav aria-label="フッターメニュー"><a href="${app}/register">無料ではじめる</a><a href="${app}/login">ログイン</a><a href="/contact/">お問い合わせ</a></nav>
+  <nav aria-label="法務情報"><a href="/terms/">利用規約</a><a href="/privacy/">プライバシーポリシー</a><a href="/legal/">特定商取引法に基づく表記</a></nav>
+  <p class="fine">© ${new Date().getFullYear()} ${escapeHtml(config.operator.name)}　LINEはLINEヤフー株式会社の商標または登録商標です。musuboは同社の公式サービスではありません。</p>
 </footer>
 </div>
-</body></html>`;
+</body></html>`}`;
 }
