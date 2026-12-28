@@ -12,7 +12,7 @@ import {
   useSaveConflict,
   type SaveConflictDiffLine,
 } from '@/components/shared/save-conflict'
-import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { TextArea, TextField } from '@/components/shared/text-field'
 import { notifySaved } from '@/components/shared/toast'
 import { bookingPassPlansApi, type PassSalesDisclosure } from '@/lib/api/helpers/gap3'
@@ -166,16 +166,9 @@ export default function DisclosureDialog({
       onClose()
     } catch (reason) {
       if (isSaveConflict(reason)) {
-        let updatedAt = ''
-        try {
-          const latest = await bookingPassPlansApi.disclosure(accountId)
-          if (latest.success && latest.data) {
-            updatedAt = latest.data.updated_at ?? ''
-          }
-        } catch {
-          // 時刻が読めない時は時刻なしでぶつかりの帯を出す。
-        }
-        conflict.mark(updatedAt)
+        // 時刻が読めない時は時刻なしでぶつかりの帯を出す。
+        const latest = await bookingPassPlansApi.disclosure(accountId).catch(() => null)
+        conflict.mark((latest?.success && latest.data?.updated_at) || '')
       } else if (!errorsScope.capture(reason)) {
         setMessage(failureText(reason, '表記を保存する'))
       }
@@ -210,20 +203,24 @@ export default function DisclosureDialog({
           {FIELD_META.map(({ key, label, multiline }) => (
             <Field key={key} label={label} required error={fieldErrors[key]}>
               {multiline ? (
-                <TextArea
-                  aria-label={label}
-                  rows={3}
-                  maxLength={2000}
-                  value={values[key]}
-                  onChange={(event) => updateField(key, event.target.value)}
-                />
+                <SaveErrorField names={[key]}>
+                  <TextArea
+                    aria-label={label}
+                    rows={3}
+                    maxLength={2000}
+                    value={values[key]}
+                    onChange={(event) => updateField(key, event.target.value)}
+                  />
+                </SaveErrorField>
               ) : (
-                <TextField
-                  aria-label={label}
-                  maxLength={2000}
-                  value={values[key]}
-                  onChange={(event) => updateField(key, event.target.value)}
-                />
+                <SaveErrorField names={[key]}>
+                  <TextField
+                    aria-label={label}
+                    maxLength={2000}
+                    value={values[key]}
+                    onChange={(event) => updateField(key, event.target.value)}
+                  />
+                </SaveErrorField>
               )}
             </Field>
           ))}

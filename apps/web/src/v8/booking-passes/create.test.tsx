@@ -240,6 +240,28 @@ describe('回数券・月謝を作る', () => {
     }), expect.any(String)))
   })
 
+  it('特商法の表記をサーバーが断った時は、理由をその欄の下に出し、入力を残す', async () => {
+    api.saveDisclosure.mockRejectedValueOnce(Object.assign(new Error('invalid'), {
+      status: 422, fields: { email: 'メールアドレスの形を確かめてください。' },
+    }))
+    render(<PassCreateV8 />)
+    await screen.findByLabelText('名前')
+    const step4 = screen.getByRole('region', { name: /4 LINE で売る/ })
+    fireEvent.click(within(step4).getByRole('button', { name: '変更する' }))
+    fireEvent.click(await screen.findByRole('button', { name: '事業者の表記を登録する' }))
+    const dialog = await screen.findByRole('dialog', { name: '特定商取引法に基づく表記' })
+    for (const label of ['販売事業者名', '運営統括責任者', '所在地', '電話番号', 'メールアドレス', '利用条件・返金特約']) {
+      fireEvent.change(within(dialog).getByLabelText(label), { target: { value: '見本の入力' } })
+    }
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '表記を保存する' })) })
+
+    expect(await within(dialog).findByText('メールアドレスの形を確かめてください。')).toBeTruthy()
+    const email = within(dialog).getByLabelText('メールアドレス') as HTMLInputElement
+    expect(email.getAttribute('aria-invalid')).toBe('true')
+    expect(email.value).toBe('見本の入力')
+    expect(within(dialog).getByLabelText('電話番号').getAttribute('aria-invalid')).not.toBe('true')
+  })
+
   it('特商法の表記保存で409版競合が起きた時はぶつかりの帯を出し、最新を読み込んで続けられる', async () => {
     api.saveDisclosure.mockRejectedValueOnce(new ApiError(409, 'conflict', 'version_conflict'))
     api.disclosure
