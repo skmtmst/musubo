@@ -54,6 +54,7 @@ export function opensFirstMessageWindow(style: string | null | undefined): boole
 
 type GuideSetupCompleteSlotProps = ComponentProps<typeof GuideSetupCompleteType> & {
   onFallbackCancel: () => void
+  fallbackBusy?: boolean
 }
 
 const GuidePrecheck = deferredGuideWindow<ComponentProps<typeof GuidePrecheckType>>(
@@ -112,7 +113,11 @@ const GuideSetupComplete = deferredGuideWindow<GuideSetupCompleteSlotProps>(
   () =>
     import('./guide-last-step').then((module) => {
       const LoadedSetupComplete = module.GuideSetupComplete
-      return function GuideSetupCompleteWindow({ onFallbackCancel: _onFallbackCancel, ...rest }: GuideSetupCompleteSlotProps) {
+      return function GuideSetupCompleteWindow({
+        onFallbackCancel: _onFallbackCancel,
+        fallbackBusy: _fallbackBusy,
+        ...rest
+      }: GuideSetupCompleteSlotProps) {
         return <LoadedSetupComplete {...rest} />
       }
     }),
@@ -123,6 +128,7 @@ const GuideSetupComplete = deferredGuideWindow<GuideSetupCompleteSlotProps>(
     designMinHeight: 472,
     headerIcon: false,
     footerDivider: false,
+    busy: props.fallbackBusy,
     onCancel: props.onFallbackCancel,
   }),
 )
@@ -243,6 +249,8 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const [menuChosenFor, setMenuChosenFor] = useState<string | null>(null)
   const [publishedFor, setPublishedFor] = useState<string | null>(null)
   const [completeFallbackClosedFor, setCompleteFallbackClosedFor] = useState<string | null>(null)
+  const [completeFallbackClosingFor, setCompleteFallbackClosingFor] = useState<string | null>(null)
+  const completeFallbackClosingRef = useRef<string | null>(null)
   const setWatch = useCallback((id: symbol, enabled: boolean) => { if (enabled) watchers.current.add(id); else watchers.current.delete(id); setSharedWatch(watchers.current.size > 0) }, [])
   const cacheScope = JSON.stringify([staffId, role])
   const needsFreshSetup = isGuideDetailScreen(pathname) || active || watchFirstMessage || sharedWatch || entryStep !== null
@@ -401,6 +409,23 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
     if (saved) first.dismissArrived()
     return saved === true
   }, [guide, first])
+  const closeCompleteFallback = useCallback(() => {
+    if (!accountId || completeFallbackClosingRef.current === accountId) return
+    const targetAccount = accountId
+    completeFallbackClosingRef.current = targetAccount
+    setCompleteFallbackClosingFor(targetAccount)
+    void acknowledgeComplete()
+      .then(
+        (saved) => { if (!saved) setCompleteFallbackClosedFor(targetAccount) },
+        () => { setCompleteFallbackClosedFor(targetAccount) },
+      )
+      .finally(() => {
+        if (completeFallbackClosingRef.current === targetAccount) {
+          completeFallbackClosingRef.current = null
+        }
+        setCompleteFallbackClosingFor((current) => (current === targetAccount ? null : current))
+      })
+  }, [accountId, acknowledgeComplete])
   const showComplete = canOpenGuide && scripted && !guide.loading && guide.phase !== 'done' && allStepsDone &&
     completeFallbackClosedFor !== accountId &&
     (first.arrived || guide.phase === 'active' || guide.phase === 'paused') && !offerPublishing && !skipPublishPrompt && !reviewingTables && !reviewingHours && !menuPickerStep && !precheckStep
@@ -447,12 +472,8 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
         step={index + 1} total={summary.total} onReceived={first.refresh} onLater={pause} /> : null}
       {showComplete ? <GuideSetupComplete key={accountId} exposure={first.progress?.bookingExposure}
         onAcknowledge={acknowledgeComplete}
-        onFallbackCancel={() => {
-          void acknowledgeComplete().then(
-            (saved) => { if (!saved) setCompleteFallbackClosedFor(accountId) },
-            () => { setCompleteFallbackClosedFor(accountId) },
-          )
-        }}
+        fallbackBusy={Boolean(accountId && completeFallbackClosingFor === accountId)}
+        onFallbackCancel={closeCompleteFallback}
         onNavigate={href => router.push(href)} /> : null}
       {offerPublishing && accountId ? <GuidePublishMenu key={accountId} accountId={accountId}
         onLater={advance} onPublished={() => { setPublishedFor(accountId); refreshNow() }} onDone={advance} /> : null}

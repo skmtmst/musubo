@@ -6,7 +6,7 @@ import Sidebar from './layout/sidebar'
 import SettingsInnerNav, { isSettingsAreaPath } from './layout/settings-inner-nav'
 import ListState from './shared/list-state'
 import TargetMissing from './shared/target-missing'
-import { isChunkLoadError, reloadForChunkLoadError } from '@/lib/chunk-load-error'
+import { reloadForChunkLoadError, shouldReloadForChunkLoadError } from '@/lib/chunk-load-error'
 import { loadComponentAssets } from '@/lib/load-component-assets'
 import AuthGuard, { useOnboardingAccess } from './auth-guard'
 import HqAccessGate from './hq-access-gate'
@@ -126,13 +126,17 @@ function StoreDeviceShellSlot({ children }: { children: ReactNode }) {
     }
   }, [attempt])
 
-  const retry = () => {
-    if (failure && isChunkLoadError(failure.error)) {
-      reloadForChunkLoadError()
-      return
-    }
+  const retryInPlace = () => {
     setFailure(null)
     setAttempt((count) => count + 1)
+  }
+
+  const retry = () => {
+    if (failure && shouldReloadForChunkLoadError(failure.error)) {
+      reloadForChunkLoadError(retryInPlace)
+      return
+    }
+    retryInPlace()
   }
 
   if (Shell) {

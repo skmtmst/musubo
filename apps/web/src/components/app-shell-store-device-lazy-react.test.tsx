@@ -393,6 +393,44 @@ describe('店舗共用端末の外枠の遅延読み込みと保護', () => {
     }
   })
 
+  it('店舗共用端末で通信が切れている間に ChunkLoadError になったときは画面全体を読み込み直さずその場で再取得する', async () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    Object.defineProperty(window.navigator, 'onLine', {
+      configurable: true,
+      get: () => false,
+    })
+    let attempts = 0
+    const loadStoreDeviceShell = vi.fn(async () => {
+      attempts += 1
+      const chunkError = new Error('Loading chunk store-device-shell failed.')
+      chunkError.name = 'ChunkLoadError'
+      throw chunkError
+    })
+    vi.doMock('./layout/store-device-shell', () => loadStoreDeviceShell())
+
+    const { rememberStaffIdentity } = await import('@/lib/staff-identity-state')
+    rememberStaffIdentity(makeStoreDeviceMember())
+    window.localStorage.setItem('lh_staff_role', 'staff')
+    window.localStorage.setItem(
+      'lh_staff_permissions',
+      JSON.stringify(['/restaurant-test/reservations', STORE_DEVICE_PERMISSION_KEY]),
+    )
+
+    const { default: AppShell } = await import('./app-shell')
+    render(
+      <AppShell>
+        <div data-reservation-ledger="">予約台帳</div>
+      </AppShell>,
+    )
+
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+    await waitFor(() => expect(attempts).toBe(2))
+    expect(reload).not.toHaveBeenCalled()
+    expect(await screen.findByRole('alert')).toBeTruthy()
+  })
+
   it('外枠の読み込み完了後に画面本体の描画が失敗したときは、外枠の通信失敗にせず外側のエラー境界へそのまま渡す', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const { rememberStaffIdentity } = await import('@/lib/staff-identity-state')

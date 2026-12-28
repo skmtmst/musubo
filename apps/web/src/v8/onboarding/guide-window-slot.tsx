@@ -5,7 +5,7 @@ import { createClientLogger } from '@line-crm/shared'
 import Dialog, { type DialogProps } from '@/components/shared/dialog'
 import ListState from '@/components/shared/list-state'
 import TargetMissing from '@/components/shared/target-missing'
-import { isChunkLoadError, reloadForChunkLoadError } from '@/lib/chunk-load-error'
+import { reloadForChunkLoadError, shouldReloadForChunkLoadError } from '@/lib/chunk-load-error'
 import { loadComponentAssets } from '@/lib/load-component-assets'
 
 const clientLogger = createClientLogger('admin')
@@ -22,6 +22,7 @@ export type GuideWindowFrameProps = Pick<
   | 'footerDivider'
   | 'showCloseButton'
   | 'plainCloseButton'
+  | 'busy'
 > & {
   onCancel: () => void
 }
@@ -104,14 +105,18 @@ export function deferredGuideWindow<P extends object>(
       }
     }, [attempt])
 
-    const retry = useCallback(() => {
-      if (failure && isChunkLoadError(failure.error)) {
-        reloadForChunkLoadError()
-        return
-      }
+    const retryInPlace = useCallback(() => {
       setFailure(null)
       setAttempt((count) => count + 1)
-    }, [failure])
+    }, [])
+
+    const retry = useCallback(() => {
+      if (failure && shouldReloadForChunkLoadError(failure.error)) {
+        reloadForChunkLoadError(retryInPlace)
+        return
+      }
+      retryInPlace()
+    }, [failure, retryInPlace])
 
     if (Component) {
       return <Component {...(props as P & Attributes)} />
