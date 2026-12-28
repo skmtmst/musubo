@@ -2407,4 +2407,10 @@
 - [会員・NEN配信・健康日記・マイペット一覧の数の帯と検索欄の間隔をそろえた反映履歴](release-log/unreleased/699-kenta-nen-list-explanation-gap.md) — 反映履歴、確認 2026-12-26。
 - [狭い画面幅で一覧の1段目の検索欄を横幅いっぱいにそろえた反映履歴](release-log/unreleased/699-kenta-toolbar-search-fill-1226.md) — 反映履歴、確認 2026-12-26。
 - [一斉配信の再送確認などの窓の失敗案内・重複文言と重複検出一覧の列幅を直した反映履歴](release-log/unreleased/700-kenta-fix-plan-b-1226.md) — 反映履歴、確認 2026-12-26。
+- [Workerの小修正の変更記録](release-log/unreleased/0000-kenta-worker-small-1226.md) — 反映履歴、確認 2026-12-26。
+- [配信詳細の承認状態の即時更新と運営ダッシュボード数の帯の前月比表示を直した反映履歴](release-log/unreleased/0000-kenta-fix-plan-c-1226.md) — 反映履歴、確認 2026-12-26。
+- [友だち一括操作・統合ユーザー・友だち追加の実行結果・予約盤の印刷と画面確認用応答を直した反映履歴](release-log/unreleased/0000-kenta-fix-plan-d-1226.md) — 反映履歴、確認 2026-12-26。
+- [一斉配信の詳細で承認状態の読み直し失敗時の案内と操作保護を足した反映履歴](release-log/unreleased/0000-kenta-fix-plan-e-1226.md) — 反映履歴、確認 2026-12-26。
+- [予約盤の印刷の片づけ・統括再送の人数不明文言・配信詳細の承認処理中表示を直した反映履歴](release-log/unreleased/0000-kenta-small-fixes2-1226.md) — 反映履歴、確認 2026-12-26。
+- [読み込み失敗画面の余白・配信詳細の承認読み直し失敗案内・運営売上カード見出し・統括再送窓の印を直した反映履歴](release-log/unreleased/0000-kenta-fix-plan-f-1226.md) — 反映履歴、確認 2026-12-26。
 - [店舗用タブレットの予約受付で受付方法切り替え時の入力案内表示を整理した反映履歴](release-log/unreleased/701-kenta-ipad-shop-followup-1226.md) — 反映履歴、確認 2026-12-26。

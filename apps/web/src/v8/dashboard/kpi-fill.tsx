@@ -86,7 +86,7 @@ function FriendsToday({ data, overviewFailed, trendAvailable, today, activeFrien
     help="今日友だちになった人の数です。差の印は、今の友だちの数を先週の同じ曜日と比べています。ブロックは日ごとの記録がある日だけ出します。"
     loading={!data && !overviewFailed}
     delta={point && activeFriendsCompare ? <KpiDelta current={activeFriendsCompare.current} previous={activeFriendsCompare.previous} better={DASHBOARD_COMPARISON_BETTER.activeFriends} unit="人" basis={ACTIVE_FRIENDS_BASIS} /> : null}
-    detail={failed ? STATE_TEXT.error : !data ? STATE_TEXT.loading : point ? blocked : '今日の記録はまだありません'}
+    detail={failed ? STATE_TEXT.error : !data ? null : point ? blocked : '今日の記録はまだありません'}
     sparkline={point ? [...trend].sort((a, b) => a.date.localeCompare(b.date)).map((item) => item.added) : undefined}
   />
 }
@@ -101,7 +101,7 @@ function DeliveryThisMonth({ data, overviewFailed }: FillInput) {
   const rate = used !== null && limit ? Math.max(0, Math.min(100, used / limit * 100)) : null
   const detail = failed ? STATE_TEXT.error
     : notConnected ? 'LINEアカウントが未接続です'
-      : !data ? STATE_TEXT.loading
+      : !data ? null
         : unlimited ? '送信枠は上限なし'
           : limit !== null && rate !== null ? `枠 ${formatNumber(limit)} 通のうち ${Math.round(rate)}%` : '送信枠を取れませんでした'
   return <KpiCard
@@ -134,7 +134,7 @@ function NextBroadcast({ nextBroadcast }: FillInput) {
     loading={nextBroadcast === null}
     badge={item ? soonLabel(item.startsAt) : nextBroadcast && !failed ? 'なし' : undefined}
     badgeTone={item ? 'warning' : 'neutral'}
-    detail={failed ? STATE_TEXT.error : item ? `「${item.title}」` : nextBroadcast === null ? STATE_TEXT.loading : NO_SCHEDULED_BROADCAST}
+    detail={failed ? STATE_TEXT.error : item ? `「${item.title}」` : nextBroadcast === null ? null : NO_SCHEDULED_BROADCAST}
     action={{ label: '配信の予定へ', href: '/broadcasts' }}
   />
 }

@@ -49,10 +49,16 @@ function session(mode: 'read' | 'write' | null) {
   } : null }))
 }
 const stopButton = () => screen.getByRole('button', { name: '影響を確認する' }) as HTMLButtonElement
+// 選択肢は一覧を読み終えてから増える。まだ無い値を選ぶと何も選ばれないままになるので、出るまで待つ。
+async function pickAccount(select: HTMLSelectElement, value: string) {
+  await waitFor(() => expect([...select.options].map((option) => option.value)).toContain(value))
+  fireEvent.change(select, { target: { value } })
+}
 async function chooseTarget() {
   const select = await screen.findByRole('combobox', { name: '緊急停止の対象アカウント' }) as HTMLSelectElement
   const owner = readStaffIdentity()?.role === 'owner' && !readStaffIdentity()?.readOnly && readStaffIdentity()?.roleBundle !== 'view_only'
-  fireEvent.change(select, { target: { value: owner ? 'all' : 'account-a' } })
+  const value = owner ? 'all' : 'account-a'
+  await pickAccount(select, value)
 }
 async function chooseKinds() {
   for (const name of ['予約中の一斉配信', 'シナリオ', 'リマインダ']) {
@@ -116,7 +122,7 @@ it.each([
   const headingAction = getPageAction({ name: '緊急停止の影響を確認', exact: true })
   expect(headingAction.hasAttribute('data-permission-locked')).toBe(true)
   fireEvent.click(headingAction)
-  fireEvent.change(screen.getByRole('combobox', { name: '緊急停止の対象アカウント' }), { target: { value: 'account-a' } })
+  await pickAccount(screen.getByRole('combobox', { name: '緊急停止の対象アカウント' }) as HTMLSelectElement, 'account-a')
   await waitFor(() => expect(f.preview).toHaveBeenCalledWith('account-a'))
   await waitFor(() => expect(stopButton().hasAttribute('data-permission-locked')).toBe(true))
   expect(f.history).toHaveBeenCalledTimes(1)
@@ -257,7 +263,7 @@ it('対象を変えると古い確認を捨て、新しいpreviewが返るまで
   render(<EmergencyPage />); await loaded(); await fillStop()
   const pending = deferred<ReturnType<typeof payload>>()
   f.preview.mockImplementation(() => pending.promise)
-  fireEvent.change(screen.getByRole('combobox', { name: '緊急停止の対象アカウント' }), { target: { value: 'account-b' } })
+  await pickAccount(screen.getByRole('combobox', { name: '緊急停止の対象アカウント' }) as HTMLSelectElement, 'account-b')
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
   expect(stopButton().disabled).toBe(true)
   expect(document.querySelector('[data-permission-locked]')).toBeNull()
@@ -287,7 +293,7 @@ it('管理者の許可アカウントが未取得なら影響人数を要求し�
   view.rerender(<EmergencyControlV8 accounts={[{ id: 'account-b', name: 'B' }] as never} />)
   await act(async () => {})
   expect(f.preview).not.toHaveBeenCalled()
-  fireEvent.change(screen.getByRole('combobox', { name: '緊急停止の対象アカウント' }), { target: { value: 'account-b' } })
+  await pickAccount(screen.getByRole('combobox', { name: '緊急停止の対象アカウント' }) as HTMLSelectElement, 'account-b')
   await waitFor(() => expect(f.preview).toHaveBeenCalledWith('account-b'))
   expect(f.preview.mock.calls.some(([id]) => id === null)).toBe(false)
 })

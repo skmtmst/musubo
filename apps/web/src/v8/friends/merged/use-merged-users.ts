@@ -24,6 +24,12 @@ export interface UsersAccountOption {
   name: string
 }
 
+function isValidScopedMergedUsersPage(data: unknown): data is { memberAccountId?: string; rows: UserRowData[]; total: number } {
+  if (!data || typeof data !== 'object') return false
+  const page = data as { rows?: unknown; total?: unknown }
+  return Array.isArray(page.rows) && typeof page.total === 'number' && Number.isFinite(page.total) && page.total >= 0
+}
+
 export function useMergedUsers(memberAccountId: string | null) {
   const scope = useMemo(() => ({ memberAccountId }), [memberAccountId])
   const currentScope = useRef<typeof scope | null>(scope)
@@ -177,9 +183,9 @@ export function useMergedUsers(memberAccountId: string | null) {
         forceRefresh: force || undefined,
       })
       if (seq !== requestSeqRef.current || currentScope.current !== scope) return // stale 応答は無視
-      if (res.success && (res.data.memberAccountId !== memberAccountId || res.data.rows.some(row => !row.accounts.some(account => account.accountId === memberAccountId)))) throw new Error('member scope unavailable')
+      if (res.success && (!isValidScopedMergedUsersPage(res.data) || res.data.memberAccountId !== memberAccountId || res.data.rows.some(row => !row.accounts.some(account => account.accountId === memberAccountId)))) throw new Error('member scope unavailable')
       setLoadedScope(scope)
-      if (res.success) {
+      if (res.success && isValidScopedMergedUsersPage(res.data)) {
         setRows(res.data.rows)
         setTotal(res.data.total)
       } else {
@@ -236,7 +242,7 @@ export function useMergedUsers(memberAccountId: string | null) {
       for (let p = 1; all.length < exportTotal && p <= 500; p += 1) {
         const res = await api.usersGrouped.list({ ...filters, page: p, pageSize: 200 })
         if (currentScope.current !== exportScope) return
-        if (!res.success || res.data.memberAccountId !== memberAccountId || res.data.rows.some(row => !row.accounts.some(account => account.accountId === memberAccountId))) throw new Error('fetch failed')
+        if (!res.success || !isValidScopedMergedUsersPage(res.data) || res.data.memberAccountId !== memberAccountId || res.data.rows.some(row => !row.accounts.some(account => account.accountId === memberAccountId))) throw new Error('fetch failed')
         all.push(...res.data.rows)
         exportTotal = res.data.total
         if (res.data.rows.length === 0) break

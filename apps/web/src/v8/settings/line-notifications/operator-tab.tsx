@@ -229,11 +229,9 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
     ? '権限がありません'
     : state === 'error'
       ? '読み込めませんでした'
-      : kpiLoading
-        ? '読み込んでいます'
-        : !lineAccountId
-          ? '—'
-          : null
+      : !lineAccountId
+        ? '—'
+        : null
 
   return <>
     <KpiBand presentation="band" data-design="KPIs">

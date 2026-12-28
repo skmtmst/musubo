@@ -139,10 +139,10 @@ function BannersInner() {
 
   const kpis = (
     <KpiBand data-design="KPIs">
-      <KpiCard presentation="band" title="プロジェクト" icon={<Folder aria-hidden="true" />} value={stats ? stats.projects.active : null} unit="件" detail={summaryLoading ? '読み込んでいます' : stats ? `アーカイブ ${stats.projects.archived}` : '—'} loading={summaryLoading} />
-      <KpiCard presentation="band" title="今月の生成" icon={<Sparkles aria-hidden="true" />} value={usage ? usage.month.used : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : usage ? `今日 ${usage.today.used}枚` : '—'} loading={summaryLoading} />
-      <KpiCard presentation="band" title="今月の残り" icon={<Gauge aria-hidden="true" />} value={usage ? usage.month.remaining : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : usage ? monthLimitDetail(usage) : '—'} loading={summaryLoading} />
-      <KpiCard presentation="band" title="アカウントへ配った画像" icon={<Send aria-hidden="true" />} value={stats ? stats.deliveredImages : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : stats ? `${stats.deliveredAccounts}アカウント` : '—'} loading={summaryLoading} />
+      <KpiCard presentation="band" title="プロジェクト" icon={<Folder aria-hidden="true" />} value={stats ? stats.projects.active : null} unit="件" detail={summaryLoading ? null : stats ? `アーカイブ ${stats.projects.archived}` : '—'} loading={summaryLoading} />
+      <KpiCard presentation="band" title="今月の生成" icon={<Sparkles aria-hidden="true" />} value={usage ? usage.month.used : null} unit="枚" detail={summaryLoading ? null : usage ? `今日 ${usage.today.used}枚` : '—'} loading={summaryLoading} />
+      <KpiCard presentation="band" title="今月の残り" icon={<Gauge aria-hidden="true" />} value={usage ? usage.month.remaining : null} unit="枚" detail={summaryLoading ? null : usage ? monthLimitDetail(usage) : '—'} loading={summaryLoading} />
+      <KpiCard presentation="band" title="アカウントへ配った画像" icon={<Send aria-hidden="true" />} value={stats ? stats.deliveredImages : null} unit="枚" detail={summaryLoading ? null : stats ? `${stats.deliveredAccounts}アカウント` : '—'} loading={summaryLoading} />
     </KpiBand>
   )
 

@@ -214,6 +214,94 @@ describe('V8 一斉配信の詳細', () => {
     expect(saved.approvalStatus).toBe(initialApproval)
   })
 
+  it('承認の依頼と取り消しの直後に見出しの状態札と配信の状態の現在地が切り替わる', async () => {
+    const saved = broadcast({
+      status: 'scheduled',
+      scheduledAt: '2099-08-24T01:00:00.000Z',
+      approvalStatus: 'pending',
+      displayStatus: 'pending_approval',
+      displayStatusLabel: '承認待ち',
+    })
+    function ScheduledApprovalFlow() {
+      const [current, setCurrent] = React.useState<BroadcastApprovalState['approval']['status']>('pending')
+      const state: BroadcastApprovalState = {
+        approval: { status: current, requestedByStaffId: 'staff-a', requestedAt: '2026-08-20T01:00:00.000Z', approverStaffId: 'staff-b', note: null, decidedByStaffId: null, decidedAt: null, rejectReason: null, confirmedCount: 1248 },
+        gate: { required: true, recipientCount: 1248, threshold: 1000, singleOperator: false, operatorCount: 2 },
+        viewer: { isApprover: false, canApprove: false, isRequester: current === 'pending' },
+      }
+      return <BroadcastDetail {...detailProps({
+        broadcast: saved,
+        approval: {
+          ...approvalProps(state),
+          canReRequest: current !== 'pending',
+          reApproverId: 'staff-b',
+          candidates: [{ id: 'staff-b', name: '見本 110', role: 'admin' }],
+          onCancel: () => setCurrent('cancelled'),
+          onRequest: () => setCurrent('pending'),
+        },
+      })} />
+    }
+    const titleRowText = () => host.querySelector('h1')?.parentElement?.textContent ?? ''
+    const currentRailStep = () => host.querySelector('ol[aria-label="配信の状態"] [aria-current="step"]')?.textContent?.trim()
+
+    await render(<ScheduledApprovalFlow />)
+    expect(titleRowText()).toContain('承認待ち')
+    expect(currentRailStep()).toBe('承認待ち')
+
+    await act(async () => buttonText('依頼を取り消す')!.click())
+    expect(titleRowText()).toContain('予約中')
+    expect(titleRowText()).not.toContain('承認待ち')
+    expect(currentRailStep()).toBe('予約中')
+
+    await act(async () => buttonText('承認を依頼する')!.click())
+    expect(titleRowText()).toContain('承認待ち')
+    expect(currentRailStep()).toBe('承認待ち')
+  })
+
+  it('即時送信の下書きも承認依頼中は承認待ちの帯を出し、取り消すと下書きの手順へ戻る', async () => {
+    const saved = broadcast({
+      status: 'draft',
+      scheduledAt: null,
+      draftStep: 'confirm',
+      approvalStatus: 'cancelled',
+      displayStatus: 'draft',
+      displayStatusLabel: '下書き',
+    })
+    function DraftApprovalFlow() {
+      const [current, setCurrent] = React.useState<BroadcastApprovalState['approval']['status']>('cancelled')
+      const state: BroadcastApprovalState = {
+        approval: { status: current, requestedByStaffId: 'staff-a', requestedAt: null, approverStaffId: 'staff-b', note: null, decidedByStaffId: null, decidedAt: null, rejectReason: null, confirmedCount: 1248 },
+        gate: { required: true, recipientCount: 1248, threshold: 1000, singleOperator: false, operatorCount: 2 },
+        viewer: { isApprover: false, canApprove: false, isRequester: current === 'pending' },
+      }
+      return <BroadcastDetail {...detailProps({
+        broadcast: saved,
+        approval: {
+          ...approvalProps(state),
+          canReRequest: current !== 'pending',
+          reApproverId: 'staff-b',
+          candidates: [{ id: 'staff-b', name: '見本 110', role: 'admin' }],
+          onRequest: () => setCurrent('pending'),
+          onCancel: () => setCurrent('cancelled'),
+        },
+      })} />
+    }
+    const titleRowText = () => host.querySelector('h1')?.parentElement?.textContent ?? ''
+
+    await render(<DraftApprovalFlow />)
+    expect(titleRowText()).toContain('下書き')
+    expect(host.querySelector('[aria-label="作成の進み"]')).not.toBeNull()
+
+    await act(async () => buttonText('承認を依頼する')!.click())
+    expect(titleRowText()).toContain('承認待ち')
+    expect(host.querySelector('ol[aria-label="配信の状態"] [aria-current="step"]')?.textContent?.trim()).toBe('承認待ち')
+
+    await act(async () => buttonText('依頼を取り消す')!.click())
+    expect(titleRowText()).toContain('下書き')
+    expect(titleRowText()).not.toContain('承認待ち')
+    expect(host.querySelector('[aria-label="作成の進み"]')).not.toBeNull()
+  })
+
   it('編集できてもテスト送信の鍵が無ければ押し口を隠す', async () => {
     access.role = 'staff'
     rememberStaffIdentity({ role: 'staff', permissionKeys: ['/broadcasts', 'broadcast.definition.edit'] } as StaffMember)
@@ -295,6 +383,134 @@ describe('V8 一斉配信の詳細', () => {
     await act(async () => close.click())
     expect(reload).toHaveBeenCalledTimes(1)
     cancel.mockRestore()
+  })
+
+  it('承認状態の読み直し失敗時は案内と「読み直す」を出し、送信・取消・削除を灰色＋理由で止め、閲覧のみには編集操作を出さない', async () => {
+    const onApprovalReload = vi.fn()
+    const pendingState: BroadcastApprovalState = {
+      approval: {
+        status: 'pending', requestedByStaffId: 'staff-a', requestedAt: '2026-09-25T11:10:00.000Z', approverStaffId: 'staff-b',
+        note: null, decidedByStaffId: null, decidedAt: null, rejectReason: null, confirmedCount: null,
+      },
+      gate: { required: true, recipientCount: 1248, threshold: 1000, singleOperator: false, operatorCount: 2 },
+      viewer: { isApprover: false, canApprove: false, isRequester: true },
+    }
+    const approval = {
+      ...approvalProps(pendingState),
+      reloadFailed: true,
+      reloading: false,
+      onReload: onApprovalReload,
+    }
+    await render(<BroadcastDetail {...detailProps({
+      broadcast: broadcast({ status: 'scheduled', scheduledAt: '2099-08-24T01:00:00.000Z', approvalStatus: 'pending', displayStatus: 'pending_approval', displayStatusLabel: '承認待ち' }),
+      approval,
+    })} />)
+
+    expect(host.textContent).toContain('承認の状態を読み直せませんでした')
+    const cancelReq = buttonText('依頼を取り消す')!
+    const remindReq = buttonText('もう一度知らせる')!
+    expect(cancelReq.getAttribute('aria-disabled')).toBe('true')
+    expect(cancelReq.hasAttribute('data-permission-locked')).toBe(true)
+    expect(remindReq.getAttribute('aria-disabled')).toBe('true')
+    expect(remindReq.hasAttribute('data-permission-locked')).toBe(true)
+    await act(async () => { cancelReq.click(); remindReq.click() })
+    expect(approval.onCancel).not.toHaveBeenCalled()
+    expect(approval.onRemind).not.toHaveBeenCalled()
+
+    await act(async () => { buttonText('読み直す')!.click() })
+    expect(onApprovalReload).toHaveBeenCalledTimes(1)
+
+    // 閲覧のみでは従来どおり変える操作を置かず、disabled ボタンも増やさない
+    access.role = 'staff'
+    rememberStaffIdentity({ role: 'staff', permissionViewKeys: ['/broadcasts', 'broadcast.result.export'] } as StaffMember)
+    await render(<BroadcastDetail {...detailProps({
+      canEdit: false,
+      broadcast: broadcast({ status: 'scheduled', scheduledAt: '2099-08-24T01:00:00.000Z', approvalStatus: 'pending', displayStatus: 'pending_approval', displayStatusLabel: '承認待ち' }),
+      approval,
+    })} />)
+    expect(buttonText('依頼を取り消す')).toBeUndefined()
+    expect(document.querySelector('[aria-label="配信「未購入者フォロー」の操作"]')).toBeNull()
+    expect(buttons().filter((b) => b.disabled)).toEqual([])
+  })
+
+  it('承認状態の読み直し失敗中は「削除する」のメニュー項目を灰色＋理由で止め、開いた後の確認窓からも削除を実行しない', async () => {
+    const deleteSpy = vi.spyOn(api.broadcasts, 'delete').mockResolvedValue({ success: true } as never)
+    try {
+      const rejectedState: BroadcastApprovalState = {
+        approval: {
+          status: 'rejected', requestedByStaffId: 'staff-a', requestedAt: '2026-09-25T11:10:00.000Z', approverStaffId: 'staff-b',
+          note: null, decidedByStaffId: 'staff-b', decidedAt: '2026-09-25T11:20:00.000Z', rejectReason: '修正してください', confirmedCount: null,
+        },
+        gate: { required: true, recipientCount: 1248, threshold: 1000, singleOperator: false, operatorCount: 2 },
+        viewer: { isApprover: false, canApprove: false, isRequester: true },
+      }
+      const targetBroadcast = broadcast({
+        status: 'draft',
+        approvalStatus: 'rejected',
+        displayStatus: 'draft',
+        displayStatusLabel: '下書き',
+      })
+
+      // 1. 読み直し失敗中：「…」の「削除する」が灰色＋理由になり、押しても確認窓が開かない
+      await render(<BroadcastDetail {...detailProps({
+        broadcast: targetBroadcast,
+        approval: { ...approvalProps(rejectedState), reloadFailed: true },
+      })} />)
+      const trigger = document.querySelector<HTMLButtonElement>('[aria-label="配信「未購入者フォロー」の操作"]')!
+      await act(async () => trigger.click())
+      const deleteMenuItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes('削除する'))!
+      expect(deleteMenuItem.getAttribute('aria-disabled')).toBe('true')
+      expect(deleteMenuItem.hasAttribute('data-permission-locked')).toBe(true)
+      await act(async () => deleteMenuItem.click())
+      expect(document.querySelector('[role="alertdialog"], [role="dialog"]')).toBeNull()
+      expect(deleteSpy).not.toHaveBeenCalled()
+
+      // 2. 削除の確認窓を開いた後に読み直し失敗へ切り替わった時も、確定処理（deleteBroadcast）で止める
+      await render(<BroadcastDetail {...detailProps({
+        broadcast: targetBroadcast,
+        approval: { ...approvalProps(rejectedState), reloadFailed: false },
+      })} />)
+      if (!document.querySelector('[role="menu"]')) {
+        const openTrigger = document.querySelector<HTMLButtonElement>('[aria-label="配信「未購入者フォロー」の操作"]')!
+        await act(async () => openTrigger.click())
+      }
+      const openDeleteItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes('削除する'))!
+      await act(async () => openDeleteItem.click())
+      expect(document.querySelector('[role="alertdialog"], [role="dialog"]')).not.toBeNull()
+
+      await render(<BroadcastDetail {...detailProps({
+        broadcast: targetBroadcast,
+        approval: { ...approvalProps(rejectedState), reloadFailed: true },
+      })} />)
+      const dialog = document.querySelector('[role="alertdialog"], [role="dialog"]')!
+      const confirmDelete = [...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === '削除する')!
+      await act(async () => confirmDelete.click())
+      expect(deleteSpy).not.toHaveBeenCalled()
+    } finally {
+      deleteSpy.mockRestore()
+    }
+  })
+
+  it('承認の処理中（busy）は「差し戻す」も灰色（disabled）にして二重実行を防ぐ', async () => {
+    const state: BroadcastApprovalState = {
+      approval: {
+        status: 'pending', requestedByStaffId: 'staff-a', requestedAt: '2026-09-25T11:10:00.000Z', approverStaffId: 'staff-b',
+        note: null, decidedByStaffId: null, decidedAt: null, rejectReason: null, confirmedCount: null,
+      },
+      gate: { required: true, recipientCount: 1248, threshold: 1000, singleOperator: false, operatorCount: 2 },
+      viewer: { isApprover: true, canApprove: true, isRequester: false },
+    }
+    const approval = { ...approvalProps(state), busy: true }
+    await render(<BroadcastDetail {...detailProps({
+      broadcast: broadcast({ id: 'broadcast-busy', status: 'scheduled', scheduledAt: '2099-08-24T01:00:00.000Z', approvalStatus: 'pending', displayStatus: 'pending_approval', displayStatusLabel: '承認待ち' }),
+      approval,
+    })} />)
+    const reject = buttonText('差し戻す')!
+    const approve = buttonText('承認して予約を確定する')!
+    expect(reject.disabled).toBe(true)
+    expect(approve.disabled).toBe(true)
+    await act(async () => { reject.click() })
+    expect(approval.onReject).not.toHaveBeenCalled()
   })
 
   it('閲覧のみには変える操作を置かない（押せないボタンも残さない）。CSV は出す', async () => {
@@ -522,3 +738,25 @@ describe('訂正の下書きへの導線',()=>{
   expect(buttonText('訂正を送る')).toBeUndefined();
  });
 });
+
+it('承認状態の読み直し失敗時に失敗の知らせと「読み直す」を出し、押すと再読み込みを呼ぶ', async () => {
+  const onApprovalReload = vi.fn()
+  await render(
+    <BroadcastDetail
+      {...detailProps({
+        broadcast: broadcast({ status: 'scheduled', approvalStatus: 'pending', displayStatus: 'pending_approval', displayStatusLabel: '承認待ち' }),
+        approval: {
+          ...approvalProps(),
+          reloadFailed: true,
+          onReload: onApprovalReload,
+        } as BroadcastDetailProps['approval'],
+      })}
+    />,
+  )
+  const notice = host.querySelector('[data-design-part="notice"][data-tone="danger"]')
+  expect(notice?.textContent).toContain('承認の状態を読み直せませんでした')
+  const retry = buttonText('読み直す')
+  expect(retry).toBeTruthy()
+  await act(async () => { retry!.click() })
+  expect(onApprovalReload).toHaveBeenCalledTimes(1)
+})

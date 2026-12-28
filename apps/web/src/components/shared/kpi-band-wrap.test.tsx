@@ -109,3 +109,26 @@ it('差分や操作の枠がない帯では矩形を読まず、差分がある�
   rerender(withDelta(false))
   await waitFor(() => expect(fits[0]?.style.getPropertyValue('--kpi-wrap-gap')).toBe(''))
 })
+
+it('cell 表示のマスを並べた帯でも差分の札が折り返した段だけ隣の余白をそろえる', async () => {
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.hasAttribute('data-kpi-fit')) {
+      const hasDelta = Boolean(this.querySelector('[data-kpi-delta-slot]:not(:empty)'))
+      const bottom = hasDelta ? 62 : 36
+      return { top: 0, bottom, width: 220, height: bottom } as DOMRect
+    }
+    return { top: 0, bottom: 96, width: 280, height: 96 } as DOMRect
+  })
+  const { container } = render(
+    <KpiBand>
+      <KpiCard presentation="cell" title="契約中の月額合計" value={null} unit="" valueText="¥99,400" detail="契約中 3" />
+      <KpiCard presentation="cell" title="今月の売上" value={null} unit="" valueText="¥39,600" delta={<span>+9,800 円 前月比</span>} detail="決済失敗 1 社" />
+      <KpiCard presentation="cell" title="トライアル中" value={1} unit="社" detail="期限 3日以内 1" />
+    </KpiBand>,
+  )
+  const fits = [...container.querySelectorAll<HTMLElement>('[data-kpi-fit]')]
+  expect(fits[0]?.style.getPropertyValue('--kpi-wrap-gap')).toBe('26px')
+  expect(fits[1]?.style.getPropertyValue('--kpi-wrap-gap')).toBe('')
+  expect(fits[2]?.style.getPropertyValue('--kpi-wrap-gap')).toBe('26px')
+})

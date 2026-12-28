@@ -175,7 +175,7 @@ button.badge:focus-visible { outline: 2px solid var(--color-focus-ring); outline
 }
 /* 題が行の最後のとき、マスの右の余白へ 2px だけはみ出してよい（絵と書体の幅の 1px 未満の差で
    「結びついていない注文の金額」などが絵では入るのに「…」になるのを防ぐ。長い題は今までどおり省略）。 */
-:root .labelText:last-child { margin-right: -2px; }
+:root .label > .labelText:last-child { margin-right: -2px; }
 /* 添え書きつきの題：本体と「（…）」を並べ、入らない添え書きは次の行へ送って隠す（1行の高さで切る）。 */
 :root .labelText:has(> .labelMain) { display: flex; flex-wrap: wrap; align-items: baseline; max-height: 1lh; text-overflow: clip; white-space: normal; }
 :root .labelMain { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
