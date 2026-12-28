@@ -320,6 +320,14 @@ describe('Googleビジネス：営業時間の変更案（GB-11）', () => {
     expect(r.json.change!.before).toEqual({ FRIDAY: [{ open: '11:00', close: '15:00' }, { open: '17:00', close: '22:00' }] });
   });
 
+  it('文章の指定曜日は差分対象と別に全て返す', async () => {
+    aiResponse='{"kind":"regular","weekdays":["MONDAY","TUESDAY"],"closed":false,"periods":[{"open":"11:00","close":"15:00"},{"open":"17:00","close":"22:00"}]}';
+    location.regularHours={periods:['MONDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'].flatMap(d=>[p(d,11,15),p(d,17,22)])};
+    const response=await call('/api/restaurant-test/google/hours/propose',{body:{source:'text',text:'月火は11時から15時と17時から22時'}});
+    expect(response.status).toBe(200);
+    const body=await response.json() as any;
+    expect(body.weekdays).toEqual(['MONDAY','TUESDAY']);expect(body.change.target.weekdays).toEqual(['TUESDAY']);
+  });
   it('かんたん入力：AIのJSONを検証して案にする。質問・不正な日付は question で止まる', async () => {
     aiResponse = '{"kind":"special","dates":["2026-09-25"],"closed":false,"periods":[{"open":"09:00","close":"17:00"}]}';
     const r = await propose({ source: 'text', text: '今週の金曜日は9:00から17:00オープンにして' });
@@ -383,6 +391,16 @@ describe('Googleビジネス：変更の送信（GB-12 / GB-15）', () => {
     expect(periods[1]).toEqual({ startDate: { year: 2026, month: 10, day: 5 }, openTime: { hours: 17 }, endDate: { year: 2026, month: 10, day: 6 }, closeTime: { hours: 0 }, extraField: 'keep-me' });
     // 変更した 9/29 は同日 24:00 まで（翌日に延びない）
     expect(periods[2]).toEqual({ startDate: { year: 2026, month: 9, day: 29 }, openTime: { hours: 17, minutes: 0 }, endDate: { year: 2026, month: 9, day: 29 }, closeTime: { hours: 24, minutes: 0 } });
+  });
+
+  it('取得できない週の一部変更が他曜日を空にする送信を防ぐ', async () => {
+    location.regularHours = undefined;
+    const weekly = Object.fromEntries(['MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY','SUNDAY'].map(d => [d, d === 'MONDAY' ? [{open:'10:00',close:'18:00'}] : []]));
+    const r = await propose({source:'weekly',weekly});
+    expect(r.status).toBe(200);
+    const result = await send(r.json.change!.id);
+    expect(result.status).toBe(409);
+    expect(patchCalls()).toHaveLength(0);
   });
 
   it('毎週の送信は7曜日すべてを regularHours に含め、対象曜日だけ変わっている', async () => {
@@ -647,6 +665,53 @@ describe('営業時間ツールの店舗別下書きと変更確認', () => {
     const cleared=await (await call('/api/restaurant-test/google/hours/workspace',{method:'PUT',body:{expectedVersion:2,data:workspace.data,summary:'Googleへ営業時間の変更を送信'}})).json() as typeof workspace;
     expect(cleared.history[0].googleState).toBe(['accepted','applied'].includes(status)?'sent':'draft');
     expect(patchCalls()).toHaveLength(0);
+  });
+  it('確認済み曜日が残っても既知の同じ週が他の変更確認を妨げない', async () => {
+    const workspace=await draft();
+    const profile=await (await call('/api/restaurant-test/google/profile')).json() as any;
+    workspace.data.draft.weekly=profile.profile.regularHours;
+    workspace.data.draft.confirmedWeekdays=['MONDAY'];
+    workspace.data.draft.days=[{date:'2026-12-14',closed:true,periods:[]}];
+    await call('/api/restaurant-test/google/hours/workspace',{method:'PUT',body:{expectedVersion:0,data:workspace.data}});
+    const response=await call('/api/restaurant-test/google/hours/review',{body:{expectedVersion:1}});
+    expect(response.status).toBe(200);
+    const result=await response.json() as any;
+    expect(result.changes.some((c:any)=>c.kind==='special_hours')).toBe(true);
+    expect(result.changes.some((c:any)=>c.kind==='regular_hours')).toBe(false);
+  });
+  it('取得不能でも全曜日を明示した定休日は送信し、適用済みと誤認しない', async () => {
+    location.regularHours = undefined;
+    const workspace = await draft();
+    const days = ['MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY','SUNDAY'] as const;
+    workspace.data.draft.weekly = {MONDAY:[],TUESDAY:[],WEDNESDAY:[],THURSDAY:[],FRIDAY:[],SATURDAY:[],SUNDAY:[]};
+    workspace.data.draft.confirmedWeekdays = [...days];
+    const saved=await call('/api/restaurant-test/google/hours/workspace',{method:'PUT',body:{expectedVersion:0,data:workspace.data}});
+    expect(saved.status).toBe(200);
+    const response=await call('/api/restaurant-test/google/hours/review',{body:{expectedVersion:1}});
+    expect(response.status).toBe(200);
+    const reviewed=await response.json() as any;
+    const regular=reviewed.changes.find((c:any)=>c.kind==='regular_hours');
+    expect(regular.target.weekdays).toHaveLength(7);
+    expect((await send(regular.id)).status).toBe(200);
+    const body=JSON.parse(String(patchCalls()[0].init?.body));
+    expect(body.regularHours.periods).toHaveLength(0);
+  });
+  it('取得不能でも人が全曜日を決めた週は定休日を含めて送れる', async () => {
+    location.regularHours = undefined;
+    const workspace = await draft();
+    const days = ['MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY','SUNDAY'] as const;
+    workspace.data.draft.weekly = Object.fromEntries(days.map(d=>[d,d==='MONDAY'?[{open:'10:00',close:'18:00'}]:[]])) as NonNullable<typeof workspace.data.draft.weekly>;
+    workspace.data.draft.confirmedWeekdays = [...days];
+    const saved=await call('/api/restaurant-test/google/hours/workspace',{method:'PUT',body:{expectedVersion:0,data:workspace.data}});
+    expect(saved.status).toBe(200);
+    const response=await call('/api/restaurant-test/google/hours/review',{body:{expectedVersion:1}});
+    expect(response.status).toBe(200);
+    const reviewed=await response.json() as any;
+    const regular=reviewed.changes.find((c:any)=>c.kind==='regular_hours');
+    expect(regular.target.weekdays).toHaveLength(7);
+    expect((await send(regular.id)).status).toBe(200);
+    const body=JSON.parse(String(patchCalls()[0].init?.body));
+    expect(body.regularHours.periods).toHaveLength(1);
   });
   it('曜日を休みに変えると、曜日優先の祝日と同じ営業日のサービスにも適用する', async () => {
     location.moreHours = [{ hoursTypeId: 'TAKEOUT', periods: [p('MONDAY', 17, 22), p('FRIDAY', 17, 22)] }];

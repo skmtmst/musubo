@@ -2428,3 +2428,5 @@
 - [接続と顧客情報の修正履歴（server-c-1228）](release-log/unreleased/0000-kenta-server-c-1228.md) — 反映履歴の正本。確認 2026-12-28。
 
 - [サーバー小修正の反映履歴](release-log/unreleased/0000-kenta-server-d-1228.md)
+
+- [Google営業時間の保護と未返信件数の改善の反映履歴](release-log/unreleased/0000-kenta-server-e-1228.md) — 反映履歴の正本。確認 2026-12-28。

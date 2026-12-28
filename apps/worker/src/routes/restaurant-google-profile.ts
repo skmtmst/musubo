@@ -526,10 +526,11 @@ async function proposeRegular(
   source: ChangeSource,
   weekly: WeeklyHours,
   inputText: string | null,
+  confirmedWeekdays: typeof WEEKDAYS[number][] = [],
 ): Promise<ChangeRow | Response> {
   const v = validateWeekly(weekly);
   if (!v.ok) return fail(c, 400, v.reason, { code: 'invalid_request' }, []);
-  const changed = WEEKDAYS.filter((d) => formatPeriods(weekly[d], '-') !== formatPeriods(profile.regularHours[d], '-'));
+  const changed = WEEKDAYS.filter((d) => formatPeriods(weekly[d], '-') !== formatPeriods(profile.regularHours[d], '-') || (!profile.regularHoursKnown && confirmedWeekdays.includes(d)));
   if (changed.length === 0) return fail(c, 409, 'すでにその営業時間になっています', { code: 'unchanged' });
   const before: Partial<WeeklyHours> = {};
   for (const d of changed) before[d] = profile.regularHours[d];
@@ -714,8 +715,8 @@ restaurantGoogleProfile.post('/api/restaurant-test/google/hours/propose', inputJ
     for (const d of parsed.weekdays) weekly[d] = parsed.closed ? [] : parsed.periods;
     const vw = validateWeekly(weekly);
     if (!vw.ok) return c.json({ success: true, question: `${vw.reason}。時間をもう一度教えてください` });
-    const change = await proposeRegular(c, store, profile, timeZone, 'text', weekly, text);
-    return change instanceof Response ? change : c.json({ success: true, change: publicChange(change) });
+    const change = await proposeRegular(c, store, profile, timeZone, 'text', weekly, text, parsed.weekdays);
+    return change instanceof Response ? change : c.json({ success: true, change: publicChange(change), weekdays: parsed.weekdays });
   }
 
   return fail(c, 400, 'source が不正です', { code: 'invalid_request' }, []);
@@ -1117,9 +1118,18 @@ restaurantGoogleProfile.post('/api/restaurant-test/google/changes/:id/send', req
     return googleErrorResponse(c, error);
   }
 
+  // 全置換する通常営業時間は、未知の曜日を定休日として送らない。
+  if (row.kind === 'regular_hours' && !latest.regularHoursKnown) {
+    const target = parseJson<ChangeTarget>(row.target_json, { weekdays: [] });
+    const selected = 'weekdays' in target ? target.weekdays : [];
+    if (WEEKDAYS.some(d => !selected.includes(d) && !latest.regularHours[d].length)) {
+      return fail(c, 409, 'Googleの今の営業時間を確認できないため、反映できません。7曜日すべての営業時間を入れてください', { code: 'regular_hours_unknown' });
+    }
+  }
+
   if (row.kind !== 'photo') {
     const current = sliceOf(latest, row);
-    if (canonical(current) === canonical(expectedSlice(row))) {
+    if (!(row.kind === 'regular_hours' && !latest.regularHoursKnown) && canonical(current) === canonical(expectedSlice(row))) {
       await updateChange(c, store.id, row.id, { status: 'applied', appliedAt: nowIso(), sentAt: row.sent_at ?? nowIso() });
       return c.json({ success: true, alreadyApplied: true, change: publicChange((await changeFor(c, store.id, row.id))!) });
     }
@@ -1217,8 +1227,8 @@ restaurantGoogleProfile.post('/api/restaurant-test/google/hours/review', require
   const workspace = saved.data;
   const changes: ChangeRow[] = [];
   const weekly = workspace.draft.weekly ?? ctx.profile.regularHours;
-  if (workspace.draft.weekly && WEEKDAYS.some(d => canonical(weekly[d]) !== canonical(ctx.profile.regularHours[d]))) {
-    const change = await proposeRegular(c, ctx.store, ctx.profile, ctx.timeZone, 'weekly', weekly, null);
+  if (workspace.draft.weekly && ((!ctx.profile.regularHoursKnown && workspace.draft.confirmedWeekdays?.length) || WEEKDAYS.some(d => canonical(weekly[d]) !== canonical(ctx.profile.regularHours[d])))) {
+    const change = await proposeRegular(c, ctx.store, ctx.profile, ctx.timeZone, 'weekly', weekly, null, workspace.draft.confirmedWeekdays ?? []);
     if (change instanceof Response) return change;
     changes.push(change);
   }

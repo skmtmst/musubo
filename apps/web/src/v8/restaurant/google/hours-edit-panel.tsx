@@ -40,9 +40,9 @@ export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes,
  const weekly=workspace.draft.weekly??data.profile.regularHours
  const first=panel.kind==='weekly'?(panel.weekday??HOURS_WEEKDAYS.find(d=>weekly[d].length)??'MONDAY'):'MONDAY'
  const [weekdays,setWeekdays]=useState<HoursWeekday[]>(restored?.weekdays??(panel.kind==='weekly'&&panel.weekday?[first]:HOURS_WEEKDAYS.filter(d=>JSON.stringify(weekly[d])===JSON.stringify(weekly[first]))))
- const unknownWeekdays=weekdays.some(day=>!weeklyDayKnown(data.profile,weekly,day))
+ const unknownWeekdays=weekdays.some(day=>!workspace.draft.confirmedWeekdays?.includes(day)&&!weeklyDayKnown(data.profile,weekly,day))
  const [weekPeriods,setWeekPeriods]=useState<OpeningPeriod[]>(restored?.weekPeriods??(weekly[first].length?weekly[first]:[{open:'11:00',close:'22:00'}]))
- const [weekClosed,setWeekClosed]=useState<boolean|null>(restored?.weekClosed??(weeklyDayKnown(data.profile,weekly,first)?weekly[first].length===0:null))
+ const [weekClosed,setWeekClosed]=useState<boolean|null>(restored?.weekClosed??((workspace.draft.confirmedWeekdays?.includes(first)||weeklyDayKnown(data.profile,weekly,first))?weekly[first].length===0:null))
  const [dateValue,setDateValue]=useState<DateEditorValue|null>(restored?.dateValue??null)
  const [service,setService]=useState<HoursService>(restored?.service??(panel.kind==='service'&&panel.service?panel.service:{id:crypto.randomUUID(),kind:'lunch',label:'ランチ',googleTypeId:googleTypeFor('lunch',serviceTypes),sameWeekdays:true,weekdays:HOURS_WEEKDAYS.filter(d=>weekly[d].length),periods:[{open:'11:00',close:'15:00'}],orderDeadline:'',menu:''}))
  const [deleteOpen,setDeleteOpen]=useState(false)
@@ -66,7 +66,7 @@ export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes,
  const draftWeek=(days:HoursWeekday[],periods:OpeningPeriod[],closed:boolean)=>{
   setEditing(true);setWeekdays(days);setWeekPeriods(periods);setWeekClosed(closed)
   const ok=Boolean(days.length)&&(closed||!hoursPeriodsProblem(periods));setValid(ok)
-  if(ok){const w=structuredClone(base.draft.weekly??data.profile.regularHours);for(const d of days)w[d]=closed?[]:periods;const unchanged=JSON.stringify(w)===JSON.stringify(data.profile.regularHours);if(closed&&days.every(day=>!weeklyDayKnown(data.profile,data.profile.regularHours,day))){setWeekClosed(null);setValid(false);setEditing(false)}onDraft({...workspace,draft:{...workspace.draft,weekly:unchanged?null:w,reviewIds:[]}})}
+  if(ok){const w=structuredClone(base.draft.weekly??data.profile.regularHours);for(const d of days)w[d]=closed?[]:periods;const confirmedWeekdays=[...new Set([...(base.draft.confirmedWeekdays??[]),...days])];const unchanged=JSON.stringify(w)===JSON.stringify(data.profile.regularHours);onDraft({...workspace,draft:{...workspace.draft,weekly:unchanged&&data.profile.regularHoursKnown?null:w,confirmedWeekdays,reviewIds:[]}})}
  }
  const draftHoliday=(patch:Partial<HolidayHoursRule>)=>{
   setEditing(true);const rule={...workspace.holiday,...patch};const ok=rule.mode!=='custom'||!hoursPeriodsProblem(rule.periods);setValid(ok)
@@ -91,7 +91,7 @@ export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes,
    const result=await restaurantGoogleApi.proposeHours(data.store.lineAccountId,{source:'text',text:text.trim()})
    if(!aliveRef.current||parseSeqRef.current!==seq)return
    if((result as {success?:boolean}|null)?.success===false)throw new Error((result as {error?:string}).error||'変更案を読み取れませんでした。入力内容は残っています。')
-   if(result.change){setParsed(result.change);setValid(true);const change=result.change;if(change.kind==='special_hours'){const days=new Map(workspace.draft.days.map(d=>[d.date,d]));for(const day of change.after as import('@line-crm/shared').OpeningDate[])days.set(day.date,day);onDraft({...workspace,draft:{...workspace.draft,days:[...days.values()].sort((a,b)=>a.date.localeCompare(b.date)),reviewIds:[]}})}else if(change.kind==='regular_hours')onDraft({...workspace,draft:{...workspace.draft,weekly:change.after as import('@line-crm/shared').OpeningWeek,reviewIds:[]}})}else setQuestion(result.question??'変更する日付と時間を入力してください。')
+   if(result.change){setParsed(result.change);setValid(true);const change=result.change;if(change.kind==='special_hours'){const days=new Map(workspace.draft.days.map(d=>[d.date,d]));for(const day of change.after as import('@line-crm/shared').OpeningDate[])days.set(day.date,day);onDraft({...workspace,draft:{...workspace.draft,days:[...days.values()].sort((a,b)=>a.date.localeCompare(b.date)),reviewIds:[]}})}else if(change.kind==='regular_hours'&&'weekdays' in change.target){const weekly=structuredClone(base.draft.weekly??data.profile.regularHours);for(const day of result.weekdays??change.target.weekdays)weekly[day]=(change.after as import('@line-crm/shared').OpeningWeek)[day];onDraft({...workspace,draft:{...workspace.draft,weekly,confirmedWeekdays:[...new Set([...(base.draft.confirmedWeekdays??[]),...(result.weekdays??change.target.weekdays)])],reviewIds:[]}})}}else setQuestion(result.question??'変更する日付と時間を入力してください。')
   }catch(e){if(aliveRef.current&&parseSeqRef.current===seq)setParseError(errorMessage(e,'変更案を読み取れませんでした。入力内容は残っています。'))}
   finally{if(parseSeqRef.current===seq){parsingRef.current=false;if(aliveRef.current)setParsing(false)}}
  }
@@ -99,8 +99,8 @@ export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes,
   <div className={styles.editorSections}>
   {panel.kind==='weekly'?<>
     <Field optional={false} contentGap={20} labelSize="section" label="同じ営業時間にする曜日"><Weekdays selected={weekdays} disabled={disabled} onChange={days=>{if(weekClosed===null){setWeekdays(days);return}draftWeek(days,weekPeriods,weekClosed)}}/></Field><p className={styles.muted}>曜日は複数選べます。</p>
-    <RadioGroup className={styles.radioColumn} label="毎週の営業"><Radio size="body" rowHeight="comfortable" name="weekly-state" checked={weekClosed===false} disabled={disabled} onChange={()=>draftWeek(weekdays,weekPeriods,false)}>営業する</Radio><Radio size="body" rowHeight="comfortable" name="weekly-state" checked={weekClosed===true} disabled={disabled||unknownWeekdays} onChange={()=>draftWeek(weekdays,weekPeriods,true)}>定休日にする</Radio></RadioGroup>
-    {unknownWeekdays?<Notice tone="info">通常の営業時間を確認できないため、定休日にする変更はできません。</Notice>:null}
+    <RadioGroup className={styles.radioColumn} label="毎週の営業"><Radio size="body" rowHeight="comfortable" name="weekly-state" checked={weekClosed===false} disabled={disabled} onChange={()=>draftWeek(weekdays,weekPeriods,false)}>営業する</Radio><Radio size="body" rowHeight="comfortable" name="weekly-state" checked={weekClosed===true} disabled={disabled} onChange={()=>draftWeek(weekdays,weekPeriods,true)}>定休日にする</Radio></RadioGroup>
+    {unknownWeekdays?<Notice tone="info">Googleの今の営業時間を確認できません。7曜日すべての営業時間を入れてください。</Notice>:null}
     {weekClosed===false?<><h3>営業時間</h3><PeriodFields value={weekPeriods} disabled={disabled} onChange={p=>draftWeek(weekdays,p,false)}/><p className={styles.muted}>翌日まで営業する場合は「翌0:00」のように選べます。</p></>:null}
     <Notice tone="info" appearance="subtle">{weekdays.map(d=>WEEKDAY_JA[d]).join('・')||'選択した'}曜日を同じ営業時間に変更します。</Notice>
   </>:panel.kind==='holiday'?<>
