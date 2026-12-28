@@ -61,7 +61,7 @@ it('契約終了一覧はページ化した件数と会社だけを返し閲覧�
   const body=JSON.parse(text);
   expect(body.data.companies[0]).toMatchObject({companyName:'tenant',lastFullDay:'2027-03-31',earlyPurgeRequested:false});
   expect(body.data.companies[0].rows).toHaveLength(20);
-  expect(body.data.next).toEqual({after:'',tableOffset:20});
+  expect(body.data.next).toEqual({after:'',currentTenantId:'t',tableOffset:20});
   s.raw.exec("UPDATE musubo_tenant_billing SET resumption_requested_at='2026-12-28T00:00:00+09:00',resumption_consented_at='2026-12-28T00:00:00+09:00',resumption_offer_json='{}',resumption_line_account_id='preview-line',resumption_friend_count=0,resumption_friend_measured_on='2026-12-28T00:00:00+09:00' WHERE tenant_id='t'");
   const pending=await app(master).request('/api/ops/tenant-retention-preview',{},env());
   expect((await pending.json() as {data:{companies:unknown[]}}).data.companies[0]).toMatchObject({resumptionInProgress:true,resumptionStartedAt:'2026-12-28T00:00:00+09:00'});
@@ -70,7 +70,7 @@ it('契約終了一覧はページ化した件数と会社だけを返し閲覧�
   expect(s.raw.prepare("SELECT staff_name,tenant_name,action FROM platform_audit_logs").all())
     .toEqual(Array(3).fill({staff_name:'',tenant_name:'',action:'tenant.personal-data.preview'}));
 });
-it.each(['tableOffset=-1','tableOffset=1.5','tableOffset=10001'])('契約終了一覧の不正なページを拒む: %s',async query=>{
+it.each(['tableOffset=-1','tableOffset=1.5','tableOffset=10001','tableOffset=20'])('契約終了一覧の不正なページを拒む: %s',async query=>{
   expect((await app(master).request('/api/ops/tenant-retention-preview?'+query,{},env())).status).toBe(400);
 });
 
@@ -78,15 +78,35 @@ it('個人列の無い削除対象表も件数に含める',async()=>{
   s.raw.exec(`INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at) VALUES('t','{}','month','ended','2026-01-01','2026-01-01');
     INSERT INTO line_accounts(id,tenant_id,channel_id,name,channel_access_token,channel_secret) VALUES('count-line','t','count','LINE','token','secret');
     INSERT INTO musubo_line_usage(line_account_id,tenant_id,status,updated_at) VALUES('count-line','t','ended','2026-01-01')`);
-  let offset=0;let found=false;
+  let offset=0;let currentTenantId='';let found=false;
   for(let page=0;page<100;page++){
-    const response=await app(master).request('/api/ops/tenant-retention-preview?tableOffset='+offset,{},env());
+    const response=await app(master).request('/api/ops/tenant-retention-preview?tableOffset='+offset+'&currentTenantId='+currentTenantId,{},env());
     expect(response.status).toBe(200);
-    const body=await response.json() as {data:{companies:Array<{rows:Array<{table:string;deleteNow:number}>}>;next:{after:string;tableOffset:number}|null}};
+    const body=await response.json() as {data:{companies:Array<{rows:Array<{table:string;deleteNow:number}>}>;next:{after:string;currentTenantId:string;tableOffset:number}|null}};
     const row=body.data.companies[0].rows.find(row=>row.table==='musubo_line_usage');
     if(row){expect(row.deleteNow).toBe(1);found=true;break;}
     if(!body.data.next || body.data.next.after)break;
-    offset=body.data.next.tableOffset;
+    offset=body.data.next.tableOffset;currentTenantId=body.data.next.currentTenantId;
   }
   expect(found).toBe(true);
 },30000);
+
+it.each(['active','new_ended'])('ページ途中の契約変更でも会社の先頭の表を飛ばさない: %s',async change=>{
+  s.raw.exec(`INSERT INTO tenants(id,name) VALUES('z','next-company');
+    INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+    VALUES('t','{}','month','ended','2026-01-01','2026-01-01'),('z','{}','month','ended','2026-01-01','2026-01-01')`);
+  const first=await app(master).request('/api/ops/tenant-retention-preview',{},env());
+  const body=await first.json() as {data:{companies:Array<{tenantId:string;rows:Array<{table:string}>}>;next:{after:string;currentTenantId:string;tableOffset:number}}};
+  if(change==='active')s.raw.exec("UPDATE musubo_tenant_billing SET status='active' WHERE tenant_id='t'");
+  else s.raw.exec(`INSERT INTO tenants(id,name) VALUES('a','newly-ended');
+    INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+    VALUES('a','{}','month','ended','2026-01-01','2026-01-01')`);
+  const query=new URLSearchParams({after:body.data.next.after,currentTenantId:body.data.next.currentTenantId,tableOffset:String(body.data.next.tableOffset)});
+  const next=await app(master).request('/api/ops/tenant-retention-preview?'+query,{},env());
+  const data=await next.json() as {data:{companies:Array<{tenantId:string;rows:Array<{table:string}>}>;next:{tableOffset:number}}};
+  expect(data.data.companies[0].tenantId).toBe(change==='active'?'z':'t');
+  if(change==='active'){
+    expect(data.data.companies[0].rows.map(row=>row.table)).toEqual(body.data.companies[0].rows.map(row=>row.table));
+    expect(data.data.next.tableOffset).toBe(20);
+  }else expect(data.data.next.tableOffset).toBe(40);
+});

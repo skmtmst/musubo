@@ -633,9 +633,10 @@ ops.get('/api/ops/tenants/:tenantId/personal-data-preview', requirePlatformAdmin
 ops.get('/api/ops/tenant-retention-preview', requirePlatformAdminWrite(), async c => {
   const after=c.req.query('after')??'';
   const tableOffset=Number(c.req.query('tableOffset')??0);
-  if(after.length>128 || !Number.isSafeInteger(tableOffset) || tableOffset<0 || tableOffset>10000)
+  const currentTenantId=c.req.query('currentTenantId')??'';
+  if(after.length>128 || currentTenantId.length>128 || !Number.isSafeInteger(tableOffset) || tableOffset<0 || tableOffset>10000 || (tableOffset>0 && currentTenantId===''))
     return c.json({success:false,error:'ページ指定が正しくありません'},400);
-  const data=await listEndedTenantRetentionPreview(c.env.DB,after,tableOffset);
+  const data=await listEndedTenantRetentionPreview(c.env.DB,after,tableOffset,new Date().toISOString(),currentTenantId);
   await recordPlatformAudit(c.env.DB,{staffId:c.get('staff').id,staffName:'',tenantId:data.companies[0]?.tenantId??null,tenantName:'',
     action:'tenant.personal-data.preview',reason:'',detail:{scope:'ended_contracts',tableOffset},visibleToTenant:false});
   return c.json({success:true,data:{...data,enabled:c.env.TENANT_PERSONAL_DATA_PURGE_ENABLED==='true'}});
