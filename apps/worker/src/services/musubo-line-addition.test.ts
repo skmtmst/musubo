@@ -67,6 +67,8 @@ it('keeps a trial LINE inactive until both recurring contracts match, without ch
     .toEqual({ is_active: 0 });
   expect(await connectReservedMusuboLine(env, { tenantId, lineAccountId: 'line-second',
     friendsExcludingBlocked: 500, measuredOn: '2026-11-08' })).toBe('active');
+  // 追加料金のうち統括の料金を、代理店の報酬の計算のために残す。
+  expect(fixture.raw.prepare('SELECT tenant_id, headquarters_yen FROM musubo_headquarters_charges').all()).toEqual([{ tenant_id: tenantId, headquarters_yen: DEFAULT_MUSUBO_PRICE_SCHEDULE.headquartersYen }]);
   expect(update).toHaveBeenCalledTimes(2);
   expect(update.mock.calls.map((call) => call[1].amountYen)).toEqual([13800, 5500]);
   expect(fixture.raw.prepare('SELECT is_active FROM line_accounts WHERE id=?').get('line-second'))

@@ -1,10 +1,13 @@
 /** 試験用のメールサーバー。`cloudflare:sockets` の connect と同じ形で、IMAP と SMTP の返事をする。 */
+import { bodyStructure, searchMails, section } from './fake-mail-parts.js';
 export type FakeMail = { uid: number; raw: string; size?: number };
 export class FakeMailServer {
   hosts = new Set<string>(['mail.example.com']);
   password = 'secret';
   uidValidity = '7';
   mails: FakeMail[] = [];
+  /** INBOX 以外のフォルダを、LIST の名前で引く。 */
+  folders: Record<string, { flags: string; mails: FakeMail[] }> = {};
   sent: Array<{ from: string; to: string; raw: string }> = [];
   kept: string[] = [];
   commands: string[] = [];
@@ -55,6 +58,7 @@ export class FakeMailServer {
     say('* OK ready\r\n');
     let need = 0;
     let tag = '';
+    let opened = () => this.mails;
     return this.lines((line) => {
       if (need > 0) { need = 0; this.kept.push(line); tag = `${tag} OK done`; return; }
       if (!line && tag.endsWith('OK done')) { say(`${tag}\r\n`); return; }
@@ -63,7 +67,11 @@ export class FakeMailServer {
       this.commands.push(command);
       const ok = () => say(`${id} OK done\r\n`);
       if (command.startsWith('LOGIN')) { if (command.endsWith(`"${this.password}"`)) ok(); else say(`${id} NO [AUTHENTICATIONFAILED] customer@example.com denied\r\n`); return; }
-      if (command === 'EXAMINE INBOX') { say(`* OK [UIDVALIDITY ${this.uidValidity}] ok\r\n* OK [UIDNEXT ${this.uidNext}] ok\r\n`); return ok(); }
+      if (command === 'EXAMINE INBOX') { opened = () => this.mails; say(`* OK [UIDVALIDITY ${this.uidValidity}] ok\r\n* OK [UIDNEXT ${this.uidNext}] ok\r\n`); return ok(); }
+      const examine = /^EXAMINE (.+)$/.exec(command);
+      if (examine) { opened = () => this.folders[examine[1]!]?.mails ?? []; return ok(); }
+      const find = /^UID SEARCH ((?:HEADER|SINCE) .+)$/.exec(command);
+      if (find) { say(`* SEARCH ${searchMails(opened(), find[1]!).join(' ')}\r\n`); return ok(); }
       const search = /^UID SEARCH UID (\d+):\*$/.exec(command);
       if (search) {
         const found = this.mails.filter((mail) => mail.uid >= Number(search[1]));
@@ -72,15 +80,17 @@ export class FakeMailServer {
       }
       const fetch = /^UID FETCH (\d+) \((.+)\)$/.exec(command);
       if (fetch) {
-        const mail = this.mails.find((row) => row.uid === Number(fetch[1]));
+        const mail = opened().find((row) => row.uid === Number(fetch[1]));
         if (mail && fetch[2] === 'RFC822.SIZE') say(`* 1 FETCH (UID ${mail.uid} RFC822.SIZE ${mail.size ?? new TextEncoder().encode(mail.raw).byteLength})\r\n`);
+        else if (mail && fetch[2] === 'BODYSTRUCTURE') say(`* 1 FETCH (UID ${mail.uid} BODYSTRUCTURE ${bodyStructure(mail.raw)})\r\n`);
         else if (mail) {
-          const body = fetch[2]!.includes('HEADER') ? `${mail.raw.split('\r\n\r\n')[0]}\r\n\r\n` : mail.raw;
+          const part = /PEEK\[(\d+)(\.MIME)?\]/.exec(fetch[2]!);
+          const body = part ? section(mail.raw, Number(part[1]), Boolean(part[2])) : fetch[2]!.includes('HEADER') ? `${mail.raw.split('\r\n\r\n')[0]}\r\n\r\n` : mail.raw;
           say(`* 1 FETCH (UID ${mail.uid} BODY[] {${new TextEncoder().encode(body).byteLength}}\r\n${body})\r\n`);
         }
         return ok();
       }
-      if (command.startsWith('LIST')) { say('* LIST (\\HasNoChildren) "." INBOX\r\n* LIST (\\HasNoChildren \\Sent) "." "Sent Box"\r\n'); return ok(); }
+      if (command.startsWith('LIST')) { say('* LIST (\\HasNoChildren) "." INBOX\r\n* LIST (\\HasNoChildren \\Sent) "." "Sent Box"\r\n'); for (const [name, folder] of Object.entries(this.folders)) say(`* LIST (${folder.flags}) "/" ${name}\r\n`); return ok(); }
       const append = /^APPEND "Sent Box" \(\\Seen\) \{(\d+)\}$/.exec(command);
       if (append) { need = Number(append[1]); tag = id; say('+ go\r\n'); return; }
       if (command === 'LOGOUT') { ok(); end(); return; }
