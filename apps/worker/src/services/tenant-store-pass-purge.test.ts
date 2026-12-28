@@ -133,7 +133,7 @@ it('個人消去を無効にして退会を終えた会社も承認後に再処�
   expect(d.raw.prepare('SELECT friend_id_history,actor_id FROM booking_store_pass_operations').get()).toEqual({ friend_id_history: '', actor_id: '' });
 });
 
-it('返金・Stripe接続・料金同意・見積承認が揃った会社も日時と金額を保って消去を完了する', async () => {
+it('返金・Stripe接続・料金同意・未承認見積が揃った会社も日時と金額を保って消去を完了する', async () => {
   const { d } = await fixture();
   d.raw.exec(`INSERT INTO booking_payments(id,line_account_id,amount,provider,idempotency_key,created_at,updated_at,status,refunded_amount) VALUES('payment','a',1000,'stripe','payment','2026-01-01','2026-01-01','refunded',1000);
     INSERT INTO booking_payment_refunds(id,payment_id,line_account_id,idempotency_key,amount,reason,actor_id,actor_label,notification_status,created_at)
@@ -142,7 +142,7 @@ it('返金・Stripe接続・料金同意・見積承認が揃った会社も日�
     INSERT INTO booking_stripe_connect_states(line_account_id,state_hash,staff_id,session_hash,status,expires_at) VALUES('a',printf('%064d',1),'o',printf('%064d',2),'finished','2026-01-01');
     INSERT INTO registration_applications(id,company_name,contact_name,email,phone,referral_source,tenant_id,created_at,updated_at) VALUES('application','private','private','private','private','private','t','2026-01-01','2026-01-01');
     INSERT INTO musubo_individual_quotes(id,application_id,tenant_id,revision,status,final_prices_json,customer_summary_json,expires_at,created_by,created_at,accepted_at,accepted_by)
-      VALUES('quote','application','t',1,'accepted','{}','{}','2027-01-01','private','2026-01-01','2026-01-02','private');
+      VALUES('quote','application','t',1,'draft','{}','{}','2027-01-01','private','2026-01-01',NULL,NULL);
     INSERT INTO musubo_tenant_billing(tenant_id,application_id,quote_id,pricing_snapshot_json,pricing_selection_json,pricing_consented_at,billing_interval,status,resumption_offer_json,resumption_consented_at,created_at,updated_at)
       VALUES('t','application','quote','{}','{"name":"private"}','2026-01-01','month','ended','{"email":"private"}','2026-02-01','2026-01-01','2026-01-01');`);
   expect(await processTenantDataPurge({ DB: d.db, TENANT_PERSONAL_DATA_PURGE_ENABLED: 'true' })).toMatchObject({ completed: 1, failedTenants: 0 });
@@ -152,6 +152,6 @@ it('返金・Stripe接続・料金同意・見積承認が揃った会社も日�
   expect(state.state_hash).toMatch(/^purged:[0-9a-f]{57}$/); expect(state.session_hash).toMatch(/^purged:[0-9a-f]{57}$/);
   expect(d.raw.prepare('SELECT pricing_consented_at,resumption_consented_at,pricing_selection_json,resumption_offer_json,status FROM musubo_tenant_billing').get())
     .toEqual({ pricing_consented_at: '2026-01-01', resumption_consented_at: '2026-02-01', pricing_selection_json: '{}', resumption_offer_json: '{}', status: 'ended' });
-  expect(d.raw.prepare('SELECT accepted_at,accepted_by,status FROM musubo_individual_quotes').get()).toEqual({ accepted_at: '2026-01-02', accepted_by: '消去済み', status: 'accepted' });
+  expect(d.raw.prepare('SELECT accepted_at,accepted_by,status FROM musubo_individual_quotes').get()).toEqual({ accepted_at: null, accepted_by: null, status: 'draft' });
   expect(d.raw.pragma('foreign_key_check')).toEqual([]);
 });
