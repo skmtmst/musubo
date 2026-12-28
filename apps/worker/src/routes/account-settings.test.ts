@@ -206,7 +206,7 @@ describe('PUT /api/account-settings/test-recipients', () => {
       expect((await put({ friendIds: ['friend-3'], staffFriend: { staffId: 'no-such-user', friendId: 'friend-3' } })).status).toBe(400);
       expect((await read()).staffFriends).toEqual({ other: 'friend-2', owner: 'friend-1' });
 
-      // 外した人は「自分」に使わない。選んだ組は残し、選び直せる。
+      // 入っていない人は「自分」に使わない。選んだ組は残し、選び直せる。
       expect((await put({ friendIds: ['friend-2'] })).status).toBe(200);
       expect(await read()).toMatchObject({ self: null, staffFriends: { owner: 'friend-1' } });
       expect((await put({ friendIds: ['friend-2', 'friend-1'], expectedConfirmationRevision: 0 })).status).toBe(409);

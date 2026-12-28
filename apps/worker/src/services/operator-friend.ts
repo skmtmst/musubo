@@ -46,7 +46,7 @@ export async function testSelfFriend(db: D1Database, staffId: string, lineAccoun
   const linked = await operatorFriendInAccount(db, staffId, lineAccountId);
   if (linked) return linked;
   const friendId = (await testStaffFriends(db, lineAccountId))[staffId];
-  // 選んだ友だちは、テスト送信先に入っている間だけ「自分」とする。外した人へは届けない。
+  // 選んだ友だちは、テスト送信先に入っている間だけ「自分」とする。入っていない人へは届けない。
   if (!friendId || !(await testRecipientIds(db, lineAccountId)).includes(friendId)) return null;
   return usable(await getFriendById(db, friendId), lineAccountId);
 }

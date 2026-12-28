@@ -74,7 +74,7 @@ it('変えられない人には、読み込みも項目も出さない', () => {
   expect(net.recipients).not.toHaveBeenCalled()
 })
 
-it('友だちから選んだ人は、外した後にもう一度入れる時、選び直せる', async () => {
+it('友だちから選んだ人は、もう一度入れる時に選び直せる', async () => {
   net.recipients.mockResolvedValue({ success: true, confirmationRevision: 4, data: [], staffFriends: { other: 'wrong-person' } })
   render(<Screen />)
   await waitFor(() => expect(menu('other').disabled).toBe(false))
