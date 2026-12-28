@@ -57,6 +57,7 @@ const STATUS_FILTER = [
   { value: '', label: 'すべて' },
   { value: 'pending', label: `${PAYMENT_STATUS.unpaid.label}` },
   { value: 'paid', label: `${PAYMENT_STATUS.paid.label}` },
+  { value: 'partially_refunded', label: `${PAYMENT_STATUS.partially_refunded.label}` },
   { value: 'refunded', label: `${PAYMENT_STATUS.refunded.label}` },
   { value: 'expired', label: `${PAYMENT_STATUS.expired.label}` },
   { value: 'onsite', label: 'お店で払う' },
@@ -256,7 +257,7 @@ export default function PaymentRecords({ accountId, canEdit }: { accountId: stri
                           <Td><TruncatedText value={formatListTimestamp(record.createdAt)} /></Td>
                           <Td grow>{deleted ? <TruncatedText value={DELETED_CUSTOMER_LABEL} /> : record.friendId ? <RowNameLink href={`/friends/detail?id=${encodeURIComponent(record.friendId)}`} title={record.friendName ?? ''}>{record.friendName ?? emptyValue('unknown')}</RowNameLink> : <TruncatedText value={record.friendName ?? emptyValue('unknown')} />}</Td>
                           <Td grow><span className={styles.cellStack}><TruncatedText value={record.bookingLabel ?? emptyValue('unknown')} />{record.bookingNote ? <span className={styles.cellSub}>{record.bookingNote}</span> : null}</span></Td>
-                          <Td align="right"><TruncatedText value={formatYen(record.amount)} /></Td>
+                          <Td align="right">{record.status === 'partially_refunded' && record.refundedAmount > 0 ? <span className={styles.cellStack} data-align="end"><TruncatedText value={formatYen(record.amount)} /><span className={styles.cellSub}>{`返金 ${formatYen(record.refundedAmount)}`}</span></span> : <TruncatedText value={formatYen(record.amount)} />}</Td>
                           <Td>{(() => { const badge = paymentBadge(record.status); return badge ? <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge> : emptyValue('unknown') })()}</Td>
                           <Td><TruncatedText value={record.method === 'online' ? 'カード' : record.method === 'onsite' ? '店頭' : record.method ?? emptyValue('unknown')} /></Td>
                           <Td><TruncatedText value={actor ?? emptyValue('unknown')} /></Td>

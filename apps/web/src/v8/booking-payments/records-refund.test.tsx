@@ -357,3 +357,59 @@ it('自動返金不能の応答後は要対応を読み直して追加分を表�
   expect(net.saved).not.toHaveBeenCalled()
   expect(screen.getByText('自動で返金できなかったため、返金の要対応に記録しました。決済サービスの状態を確認してください。')).toBeTruthy()
 })
+
+it('一部返金の支払いは一覧に「一部返金」と支払額・返金額を並べ、状態の絞り込みで一部返金だけを要求する', async () => {
+  const partialRow = {
+    id: 'payment-partial', bookingId: 'booking-1', friendId: 'friend-1', friendName: '見本 143',
+    bookingLabel: 'カット＋カラー', bookingNote: null, bookingStartsAt: null, amount: 8800,
+    status: 'partially_refunded' as const, method: 'online' as const, createdAt: '2026-10-17T03:00:00Z',
+    receiptUrl: null, refundedAmount: 2200, confirmationRevision: 2, actorLabel: '担当 甲', reason: 'オプション変更',
+  }
+  const paidRow = {
+    id: 'payment-paid', bookingId: 'booking-2', friendId: 'friend-2', friendName: '見本 118',
+    bookingLabel: 'トリートメント', bookingNote: null, bookingStartsAt: null, amount: 5500,
+    status: 'paid' as const, method: 'online' as const, createdAt: '2026-10-16T03:00:00Z',
+    receiptUrl: null, refundedAmount: 0, confirmationRevision: 1, actorLabel: null, reason: null,
+  }
+  const refundedRow = {
+    id: 'payment-refunded', bookingId: 'booking-3', friendId: 'friend-3', friendName: '見本 29',
+    bookingLabel: '前髪カット', bookingNote: null, bookingStartsAt: null, amount: 4400,
+    status: 'refunded' as const, method: 'online' as const, createdAt: '2026-10-15T03:00:00Z',
+    receiptUrl: null, refundedAmount: 4400, confirmationRevision: 3, actorLabel: '担当 甲', reason: '日程変更',
+  }
+  net.records.mockImplementation(async (_accountId: string, params: { status?: string }) => {
+    const items = [partialRow, paidRow, refundedRow].filter((item) => !params.status || item.status === params.status)
+    return {
+      success: true,
+      data: {
+        summary: { paidAmount: 14300, paidCount: 2, refundedAmount: 6600, refundedCount: 2, expiredCount: 0, pendingCount: 0, holdMinutes: 10 },
+        total: items.length,
+        items,
+      },
+    }
+  })
+
+  render(<PaymentRecords accountId="account-1" canEdit />)
+  const table = await screen.findByRole('table', { name: 'お支払いの記録' })
+  const rows = within(table).getAllByRole('row')
+  const partialTr = rows.find((row) => row.textContent?.includes('見本 143'))!
+  const paidTr = rows.find((row) => row.textContent?.includes('見本 118'))!
+  const refundedTr = rows.find((row) => row.textContent?.includes('見本 29'))!
+
+  const partialCells = within(partialTr).getAllByRole('cell')
+  expect(partialCells[3].textContent).toContain('¥8,800')
+  expect(partialCells[3].textContent).toContain('返金 ¥2,200')
+  expect(within(partialCells[4]).getByText('一部返金')).toBeTruthy()
+
+  expect(within(paidTr).getAllByRole('cell')[3].textContent).toBe('¥5,500')
+  expect(within(paidTr).getByText('支払い済み')).toBeTruthy()
+  expect(within(refundedTr).getAllByRole('cell')[3].textContent).toBe('¥4,400')
+  expect(within(refundedTr).getByText('返金済み')).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'よく使う絞り込み' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '一部返金' }))
+  await waitFor(() => expect(net.records).toHaveBeenLastCalledWith('account-1', expect.objectContaining({ status: 'partially_refunded' })))
+  await waitFor(() => expect(screen.queryByText('見本 118')).toBeNull())
+  expect(screen.getByText('見本 143')).toBeTruthy()
+  expect(screen.queryByText('見本 29')).toBeNull()
+})
