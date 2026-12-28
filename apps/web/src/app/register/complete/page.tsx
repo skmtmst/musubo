@@ -92,7 +92,7 @@ function CompleteInner() {
     if (Object.values(next).some(Boolean)) return
     setBusy(true)
     setError('')
-    const res = await authRequest<{ tenantId: string; deviceMarker: string; newPricingFlow?: boolean; sessionToken?: string; twoFactorSetup?: boolean; challengeToken?: string }>('/api/auth/register/complete', {
+    const res = await authRequest<{ tenantId: string; deviceMarker: string; newPricingFlow?: boolean; sessionToken?: string; twoFactor?: boolean; twoFactorSetup?: boolean; challengeToken?: string }>('/api/auth/register/complete', {
       token,
       password,
       deviceMarker: readDeviceMarker(),
@@ -109,6 +109,14 @@ function CompleteInner() {
     if (res.data.twoFactorSetup && res.data.challengeToken) {
       window.location.assign(twoFactorChallengeHandoffPath(
         res.data.newPricingFlow ? '/login/two-factor/setup?next=musubo-pricing' : '/login/two-factor/setup',
+        res.data.challengeToken,
+      ))
+      return
+    }
+    // 代理店などで二段階認証を設定済みの人は、確認コードの画面へ進む。
+    if (res.data.twoFactor && res.data.challengeToken) {
+      window.location.assign(twoFactorChallengeHandoffPath(
+        res.data.newPricingFlow ? '/login/two-factor?next=musubo-pricing' : '/login/two-factor',
         res.data.challengeToken,
       ))
       return

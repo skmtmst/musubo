@@ -15,7 +15,7 @@
 
 [![点击在 YouTube 播放 — LINE Harness 配置教程](https://img.youtube.com/vi/DiRuGaeq1sM/maxresdefault.jpg)](https://youtu.be/DiRuGaeq1sM)
 
-**本文档快照版本**: v0.13.2（当前版本见 [package.json](package.json)） ・ MIT 许可证 ・ TypeScript / Cloudflare Workers + D1
+**本文档快照版本**: v0.13.2（当前版本见 [package.json](package.json)） ・ 专有许可证（保留所有权利） ・ TypeScript / Cloudflare Workers + D1
 
 ---
 
@@ -35,7 +35,7 @@
 | 封号检测与账号自动迁移 | ❌ | ❌ | **✅** |
 | 多账号管理 | 需另购 | 需另购 | **标配** |
 | 好友去重 | ❌ | ❌ | **✅**（基于 picture_url token 跨账号匹配）|
-| 源代码 | 闭源 | 闭源 | **MIT（本仓库）** |
+| 源代码 | 闭源 | 闭源 | **仅供查看** |
 
 ---
 
@@ -157,7 +157,7 @@ CLI 自动完成以下全部步骤：
 
 ## 许可证
 
-MIT License. 商用、修改、再分发自由。
+未经许可，禁止使用、复制、修改、分发或销售。仅源自 LINE Harness 的部分适用 MIT 许可证。详见 [LICENSE](LICENSE)。
 
 ---
 

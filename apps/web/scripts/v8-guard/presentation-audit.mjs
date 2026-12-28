@@ -32,6 +32,9 @@ const queryFixtures = {
   '/friends/detail': '/friends/detail?id=friend-1',
   '/friends/detail?tab=info': '/friends/detail?id=friend-1&tab=info',
   '/hq/onboarding/quotes': '/hq/onboarding/quotes?id=MQ-VISUAL-01',
+  // 招待は、メールのリンクと同じ形で開く。
+  '/agency/invite': '/agency/invite#invite=visual-qa-invite',
+  '/ops/agencies/detail': '/ops/agencies/detail?id=visual-agency-1',
   '/ops/applications/quote': '/ops/applications/quote?id=visual-qa-application',
   // 登録の再開は、対象のアカウントを付けて開く。付けないと読み込み中の一瞬しか題が出ず、実際の画面を測れない。
   '/accounts/new/handover': '/accounts/new/handover?accountId=visual-qa-account-new',
