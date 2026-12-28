@@ -167,6 +167,12 @@
       "name": "Unsaved input survives browser history navigation",
       "shard": 5,
       "added_after_baseline": true
+    },
+    {
+      "original": "KPI band height and scenario count alignment",
+      "name": "KPI band height and scenario count alignment",
+      "shard": 6,
+      "added_after_baseline": true
     }
   ],
   "mixed_timing": {
