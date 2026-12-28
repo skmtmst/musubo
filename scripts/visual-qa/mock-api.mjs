@@ -63,7 +63,7 @@ import { gettingStartedGuideRead, gettingStartedGuideWrite } from './getting-sta
 import { seatWaitlistRead } from './mock-seat-waitlist.mjs'
 import { nenRankSettingsRead } from './nen-rank-settings-mock.mjs'
 import { mockBookingAvailability } from './mock-booking-availability.mjs'
-import { inboxChannelsMock } from './inbox-channels-mock.mjs'; import { settledPaymentsRead } from './mock-settled-payments.mjs'
+import { inboxChannelsMock } from './inbox-channels-mock.mjs'; import { settledPaymentsRead, settlementPreviewRead } from './mock-settled-payments.mjs'
 import { friendAddRuleReadMock, friendAddRuleWriteMock } from './friend-add-rules-mock.mjs'; import { broadcastRetryScopeMock } from './broadcast-retry-mock.mjs'
 import {
   mileageWriteResponse,
@@ -3307,10 +3307,8 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
       },
     }
   }
-  if (pathname === '/api/affiliate-settlements/preview') {
-    /* 締めの期間は頼まれた期間を返す（本物と同じ）。無いときは見本の期間。 */
-    return { success: true, data: { ...AFFILIATE_SETTLEMENT_PREVIEW, periodFrom: query.get('periodFrom') ?? AFFILIATE_SETTLEMENT_PREVIEW.periodFrom, periodTo: query.get('periodTo') ?? AFFILIATE_SETTLEMENT_PREVIEW.periodTo } }
-  }
+  const settlementPreview = settlementPreviewRead(pathname, query, AFFILIATE_SETTLEMENT_PREVIEW)
+  if (settlementPreview) return settlementPreview
   /* ★V8-B nAesv：注文1件の状況（引き出し）。出来事2件・成果とマイルとスコア・発送後の案内2件。 */
   {
     const orderDetail = /^\/api\/ec-commerce\/orders\/([^/]+)$/.exec(pathname)

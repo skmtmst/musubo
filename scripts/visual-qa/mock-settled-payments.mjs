@@ -28,3 +28,9 @@ export function settledPaymentsRead(pathname) {
     },
   }
 }
+
+/** 締めの期間は頼まれた期間を返す（本物と同じ）。無いときは見本の期間。 */
+export function settlementPreviewRead(pathname, query, preview) {
+  if (pathname !== '/api/affiliate-settlements/preview') return null
+  return { success: true, data: { ...preview, periodFrom: query.get('periodFrom') ?? preview.periodFrom, periodTo: query.get('periodTo') ?? preview.periodTo } }
+}
