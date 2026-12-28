@@ -1116,7 +1116,12 @@ export async function claimOrGetAffiliateStatement(
     }
 
     const results = await db.batch(batchStmts);
-    if (Number(results[0]?.meta?.changes ?? 0) === 1) {
+    // D1 の更新件数には履歴トリガーも含まれるため、自分の新規IDで取得する。
+    const inserted = await db.prepare(
+      `SELECT id FROM affiliate_statements
+        WHERE id = ? AND organization_id = ? AND line_account_id = ?`,
+    ).bind(id, input.tenantId, input.lineAccountId).first<{ id: string }>();
+    if (Number(results[0]?.meta?.changes ?? 0) > 0 && inserted) {
       return {
         kind: 'created',
         statement: {
