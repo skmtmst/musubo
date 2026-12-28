@@ -114,6 +114,14 @@ it('店舗が別会社に付け替わっても保持プランの個人項目だ�
   expect(d.raw.prepare("SELECT name,price,count,store_id FROM booking_pass_plans WHERE id='plan'").get())
     .toEqual({ name: '', price: 1000, count: 2, store_id: 'store' });
 });
+it.each(['missing', 'otherTenant', 'changedPrice'])('プランの消去例外はguard不足と他社と金額変更を拒む: %s', async kind => {
+  const { d } = await fixture();
+  d.raw.exec("UPDATE rt_stores SET line_account_id='b' WHERE id='store'; UPDATE tenants SET plan_status='canceled',retention_anchor_at='2020-01-01' WHERE id='other'");
+  if (kind !== 'missing') guard(d, kind === 'otherTenant' ? 'other' : 't', 'booking_pass_plans');
+  const before = d.raw.prepare('SELECT * FROM booking_pass_plans').all();
+  expect(() => d.raw.exec(`UPDATE booking_pass_plans SET ${personalAssignments('booking_pass_plans')}${kind === 'changedPrice' ? ',price=price+1' : ''}`)).toThrow('invalid_store_scope');
+  expect(d.raw.prepare('SELECT * FROM booking_pass_plans').all()).toEqual(before);
+});
 it('個人消去を無効にして退会を終えた会社も承認後に再処理できる', async () => {
   const { d } = await fixture();
   d.raw.exec("INSERT INTO booking_sales_disclosures(line_account_id,seller_name,responsible_name,address,phone,email,refund_policy,updated_at) VALUES('a','seller','person','address','phone','email','policy','2026-12-01'); UPDATE booking_pass_plans SET line_sales_enabled=1 WHERE id='plan'");
