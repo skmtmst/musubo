@@ -1,7 +1,6 @@
 import type { Email } from 'postal-mime';
 import { mailText } from './mail-text.js';
 
-const CHUNK_BYTES = 256 * 1024;
 // 古い携帯のアドレスには、@の前を引用符で囲んだ物がある。
 const ADDRESS = /^(?:"[^"\\<>\u0000-\u001f\u007f]+"|[^\s@<>"]+)@[^\s@<>"]+\.[^\s@<>"]+$/;
 
@@ -47,7 +46,8 @@ export function adoptConversations(db: D1Database, accountId: string, connection
   ];
 }
 
-export type StoredAttachment = { filename: string; mimeType: string; content: ArrayBuffer };
+/** 中身は残さない。名前と大きさだけを持ち、見る時にお店のメールから取り寄せる。 */
+export type StoredAttachment = { filename: string; mimeType: string; size: number };
 
 /** 会話に1通足す。同じメールが転送とログインの両方から届いても、1通だけ残す。 */
 export async function storeIncomingMail(db: D1Database, input: {
@@ -74,18 +74,9 @@ export async function storeIncomingMail(db: D1Database, input: {
       SELECT m.id,'account_email_received','店舗メールを受信しました','受信箱のメールで確認できます。','dashboard','sent',c.account_id,'info'
       FROM account_email_messages m JOIN account_email_threads t ON t.id=m.thread_id JOIN account_email_connections c ON c.id=t.connection_id
       WHERE m.id=? AND c.id=? AND c.status='connected'`).bind(id, connectionId),
-    ...input.attachments.flatMap((file) => {
-      const fileId = crypto.randomUUID();
-      const statements = [db.prepare(`INSERT INTO account_email_attachments(id,message_id,filename,content_type,size)
-        SELECT ?,id,?,?,? FROM account_email_messages WHERE id=?`)
-        .bind(fileId, file.filename.slice(0, 240), file.mimeType, file.content.byteLength, id)];
-      for (let offset = 0; offset < file.content.byteLength; offset += CHUNK_BYTES) {
-        statements.push(db.prepare(`INSERT INTO account_email_attachment_parts(attachment_id,part,content)
-          SELECT id,?,? FROM account_email_attachments WHERE id=?`)
-          .bind(offset / CHUNK_BYTES, new Uint8Array(file.content.slice(offset, offset + CHUNK_BYTES)), fileId));
-      }
-      return statements;
-    }),
+    ...input.attachments.map((file) => db.prepare(`INSERT INTO account_email_attachments(id,message_id,filename,content_type,size)
+      SELECT ?,id,?,?,? FROM account_email_messages WHERE id=?`)
+      .bind(crypto.randomUUID(), file.filename.slice(0, 240), file.mimeType, file.size, id)),
   ]);
   return 'stored';
 }
