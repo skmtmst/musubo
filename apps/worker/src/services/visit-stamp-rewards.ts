@@ -1,7 +1,8 @@
 import {milestoneStampWallet} from './visit-stamp-awards.js';
 import {stampWriteBatch} from './visit-stamp-members.js';
 import {stampSuccessorStatements} from './visit-stamp-successor.js';
-import type {VisitStampRedemption,VisitStampSettings} from '@line-crm/shared';
+import {stampRewardsAt} from './visit-stamp-group-read.js';
+import type {VisitStampRedemption} from '@line-crm/shared';
 import {getStaffById} from '@line-crm/db';
 import {StampError,stampId} from './visit-stamp-rules.js';
 import {stampIssueContext,pendingStampOperationId,assertStampRewardOperation,assertStampSourcesCurrent,stampRightsGuard,type StampIssue} from './visit-stamp-issues.js';
@@ -17,7 +18,7 @@ export async function offerMilestoneReward(db:D1Database,cardId:string,friendId:
  const issue=await db.prepare('SELECT * FROM visit_stamp_issued_cards WHERE id=? AND member_id=?').bind(stampId(issuedId),ctx.member.id).first<StampIssue>();
  if(!issue)throw new StampError('カードが見つかりません',404);
  const card=await rawStampCard(db,issue.card_id),live=await latestStampCard(db,card.id);if(!live.active)throw new StampError('カードは停止中です',409);
- const s=JSON.parse(card.settings_json) as VisitStampSettings,reward=s.rewards.find(r=>r.id===rewardId);if(!reward)throw new StampError('特典が見つかりません',404);
+ const reward=(await stampRewardsAt(db,card,accountId)).find(r=>r.id===rewardId);if(!reward)throw new StampError('特典が見つかりません',404);
  const prior=await db.prepare('SELECT * FROM visit_stamp_redemptions WHERE card_id=? AND friend_id=? AND request_id=?').bind(card.id,ctx.member.friend_id,requestId).first<Redemption>();
  if(prior){if(prior.reward_id!==rewardId||prior.issued_card_id!==issuedId||prior.line_account_id!==accountId)throw new StampError('同じ使用依頼の内容が変わっています',409);return view(prior);}
  if(!usable(issue)||issue.progress<reward.stamps)throw new StampError('期限切れ、またはこのマスにまだ到達していません',409);

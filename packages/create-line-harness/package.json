@@ -30,7 +30,7 @@
     "url": "https://github.com/Shudesu/line-harness.git",
     "directory": "packages/create-line-harness"
   },
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
     "@clack/prompts": "^0.9.1",
     "@line-harness/update-engine": "workspace:^0.0.7",
