@@ -17,6 +17,7 @@ import { StoreDeviceChromeProvider } from './shell/store-device-chrome'
 import { useIsStoreDevice } from '@/lib/store-device-identity'
 import styles from './app-shell.module.css'
 import { isPublicAuthPath } from '@/lib/auth-email'
+import { AgencyShell } from '@/v8/agency/public/shell/index'
 import OpsShell from './ops/ops-shell'
 import MobileShell from './mobile/mobile-shell'
 import { isMobileShellPath } from '@/lib/mobile-shell'
@@ -71,6 +72,11 @@ function AppShellContent({ children, pathname }: { children: React.ReactNode; pa
   // 運営コンソール（★管理画面 37）。統括・店舗の共通メニューとは別の外枠を使う。
   if (pathname === '/ops' || pathname.startsWith('/ops/')) {
     return <OpsShell>{children}</OpsShell>
+  }
+
+  // 代理店の画面。運営・店のデータとは別の口だけを読む。
+  if (pathname === '/agency' || pathname.startsWith('/agency/')) {
+    return <AgencyShell pathname={pathname}>{children}</AgencyShell>
   }
 
   // 電話の専用の画面（/m）。管理画面を縮めず、下のタブの別の外枠で開く。`/mileage` などは入れない。

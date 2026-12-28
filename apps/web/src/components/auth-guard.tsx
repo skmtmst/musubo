@@ -175,6 +175,8 @@ export default function AuthGuard({ children, suspendedSupport }: { children: Re
           recheckAfterStale()
           return
         }
+        // 代理店としてだけ招待した人は、店の画面を開けない。代理店の画面へ送る。
+        if (data.data.agencyOnly) { router.replace('/agency'); return }
         if (data.data.name) localStorage.setItem('lh_staff_name', data.data.name)
         if (data.data.role) localStorage.setItem('lh_staff_role', data.data.role)
         const nextTenantStatus: TenantStatus = data.data.tenantStatus === 'suspended' || data.data.tenantStatus === 'archived'
