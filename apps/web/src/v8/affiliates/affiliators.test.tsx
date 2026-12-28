@@ -350,7 +350,7 @@ describe('V8 アフィリエイター：読み込みの状態と報酬', () => {
     expect(reward('多い人')).toContain('¥10,000')
   })
 
-  it('詳細引き出しの支払いタブで今回の締めと支払いの取り決めを共通の詳細本文に並べる', async () => {
+  it('詳細引き出しの支払いタブで締め・確定した支払い・取り決めを共通の詳細本文の直下に順に並べる', async () => {
     settlementPreview.mockResolvedValue({
       success: true,
       data: {
@@ -374,7 +374,13 @@ describe('V8 アフィリエイター：読み込みの状態と報酬', () => {
     await waitFor(() => expect(settlementSection.textContent).toContain('登録済み'))
     const detailContainer = settlementSection.parentElement!
     expect(detailContainer.hasAttribute('data-detail-content')).toBe(true)
-    expect(settlementSection.nextElementSibling?.textContent).toContain('支払いの取り決め')
+    const settledSection = within(detailContainer).getByRole('region', { name: '確定した支払い', exact: true })
+    const termsHeading = within(detailContainer).getByText('支払いの取り決め', { exact: true })
+    const termsSection = termsHeading.closest('section')!
+    expect(settledSection.parentElement).toBe(detailContainer)
+    expect(termsSection.parentElement).toBe(detailContainer)
+    expect(settlementSection.nextElementSibling).toBe(settledSection)
+    expect(settledSection.nextElementSibling).toBe(termsSection)
   })
 })
 
