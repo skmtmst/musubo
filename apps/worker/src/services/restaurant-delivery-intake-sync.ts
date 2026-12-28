@@ -649,7 +649,8 @@ export async function sweepIntakeSync(
         UNION
         SELECT d.store_id, d.target_id AS service, d.account_id FROM rt_delivery_dispatches d
           JOIN rt_delivery_service_states s ON s.store_id = d.store_id AND s.service = d.target_id
-          WHERE d.target_kind = 'service' AND d.action IN ('intake_stop', 'intake_resume') AND d.requested_at >= ?
+          WHERE d.target_kind = 'service' AND d.target_id IN ('ubereats', 'demaecan', 'rocketnow')
+            AND d.action IN ('intake_stop', 'intake_resume') AND d.requested_at >= ?
             AND s.needs_check_since IS NULL AND d.target_version > COALESCE(s.checked_through_version, -1)
             AND (d.reach = 'unknown' OR (d.reach = 'delivered' AND d.target_version > s.version AND (d.action = 'intake_stop' OR d.sent_stop_until IS NULL)))
       ) due

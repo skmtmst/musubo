@@ -7,7 +7,7 @@ import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { restaurantDelivery } from './restaurant-delivery.js';
-import { INTAKE_CHECK_MESSAGES, INTAKE_SENDING_SECONDS, intakeRetrySeconds as autoResumeDelaySeconds } from '../services/restaurant-delivery-intake-sync.js';
+import { INTAKE_CHECK_MESSAGES, INTAKE_SENDING_SECONDS, sweepIntakeSync, intakeRetrySeconds as autoResumeDelaySeconds } from '../services/restaurant-delivery-intake-sync.js';
 import { deliveryIntegrationFailures } from '../services/operations-health-delivery.js';
 
 const TENANT = '00000000-0000-4000-8000-000000000001';
@@ -506,3 +506,23 @@ describe('独立: 自動再開と手動停止の競合', () => {
    expect(vi.mocked(fetch).mock.calls).toHaveLength(before);
    expect(testDb.raw.prepare("SELECT count(*) AS n FROM rt_delivery_dispatches WHERE store_id='store-shibuya'").get()).toEqual({n:0});
  });
+
+it('毎分の未確認候補は既存の接続と日時の索引で絞る',async()=>{
+ const plans:string[]=[];
+ const prepare=env.DB.prepare.bind(env.DB);
+ vi.spyOn(env.DB,'prepare').mockImplementation((sql:string)=>{
+   const stmt=prepare(sql);
+   if(sql.includes('SELECT store_id, service, account_id, last_try')) {
+     const bind=stmt.bind.bind(stmt);
+     stmt.bind=((...args:unknown[])=>{
+       const plan=testDb.raw.prepare('EXPLAIN QUERY PLAN '+sql).all(...args) as {detail:string}[];
+       plans.push(...plan.map(r=>r.detail));
+       return bind(...args);
+     }) as typeof stmt.bind;
+   }
+   return stmt;
+ });
+ await sweepIntakeSync(env,async()=>true);
+ expect(plans.some(p=>p.includes('rt_delivery_dispatches_target') && p.includes('target_id=?') && p.includes('requested_at>?'))).toBe(true);
+ vi.restoreAllMocks();
+});
