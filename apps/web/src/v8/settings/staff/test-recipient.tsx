@@ -9,7 +9,8 @@ import FriendPickerField from '@/components/shared/friend-picker-field'
 import Notice from '@/components/shared/notice'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { notifyToast } from '@/components/shared/toast'
-import { api, ApiError } from '@/lib/api'
+import { japaneseDetailOf } from '@/components/shared/api-error-message'
+import { api } from '@/lib/api'
 
 type Person = { id: string; name: string }
 type Loaded = { accountId: string; revision: number; registered: { id: string; displayName: string }[]; linked: Record<string, string>; chosen: Record<string, string> }
@@ -70,7 +71,7 @@ export function useTestRecipient({ accountId, enabled, me, guide }: { accountId:
       notifyToast(on ? `${person.name}さんをテスト送信先にしました。` : `${person.name}さんをテスト送信先から外しました。`, { tone: 'success' })
     } catch (cause) {
       const fieldFailure = saveErrors.capture(cause)
-      const message = cause instanceof ApiError && cause.status < 500 && cause.status !== 401 ? cause.message : 'テスト送信先を変えられませんでした。通信を確認して、もう一度お試しください。'
+      const message = japaneseDetailOf(cause) || 'テスト送信先を変えられませんでした。通信を確認して、もう一度お試しください。'
       if (chosen && on) { if (!fieldFailure) setError(message) }
       else notifyToast(message, { tone: 'error' })
     } finally { lock.current = false; setBusy(false) }

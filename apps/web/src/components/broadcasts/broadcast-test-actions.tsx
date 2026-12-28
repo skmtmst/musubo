@@ -5,6 +5,7 @@ import type { BroadcastStepKey } from '@/components/broadcasts/broadcast-steps'
 
 import { useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { commonVarTestFailureMessage } from '@/lib/api/helpers/common-var-test-failure'
+import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import { api,ApiError,type ApiBroadcast } from '@/lib/api'
 import { notifyToast } from '@/components/shared/toast'
 import { formatTime } from '@/lib/format'
@@ -75,7 +76,7 @@ export async function testBroadcast({ testPeople, onPersisted, isCurrent, onDraf
       }
       // 断られた時（人数・登録の変更・10秒制限など）は、1通も送っていない。理由を出し、送り直せるようにする。
       if (attempted && saveFailure instanceof ApiError && saveFailure.status >= 400 && saveFailure.status < 500) {
-        const view = { kind: 'error' as const, message: `${at} 送っていません。${saveFailure.message}` }
+        const view = { kind: 'error' as const, message: `${at} 送っていません。${japaneseDetailOf(saveFailure) || '画面を読み直してから、もう一度お試しください。'}` }
         setTestResult(view)
         setTestHistory((history) => [view, ...history])
         return false

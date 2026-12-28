@@ -139,8 +139,8 @@
 .moreFields { display: flex; flex-direction: column; gap: var(--space-16); }
 .checkRow small { display: block; color: var(--color-ink-faint); font-size: var(--polish-text-support); }
 .checkRow strong { overflow-wrap: anywhere; }
-.root.root [data-single='true'] { grid-template-columns: minmax(0, 1fr); }
-.root.root [data-single='true'] .input { width: 100%; max-width: var(--tpl-bc-single-w); margin-inline: auto; }
+.root.root:is([data-step='basic'], [data-step='audience']) > [data-template-region='body'] { grid-template-columns: minmax(0, 1fr); }
+.root.root:is([data-step='basic'], [data-step='audience']) .input { width: 100%; max-width: var(--tpl-bc-single-w); margin-inline: auto; }
 @container broadcast-create (max-width: 1100px) {
   .root .previewToggle[data-hidden] { display: none; }
 }

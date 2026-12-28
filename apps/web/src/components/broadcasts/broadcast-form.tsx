@@ -1366,7 +1366,7 @@ export default function BroadcastForm({
         {error === liveValidationProblem ? `保存できません。${error}` : error}
       </Notice>
     ) : null}
-    <CreateColumns {...(currentStep === 'basic' || currentStep === 'audience' ? { 'data-single': true } : {})}>
+    <CreateColumns>
       <StepContent step={currentStep ? currentStepIndex : null} slide={false} className={styles.input}>
         <BroadcastBasicStep {...{ canCreateFolder, createFolder, deliveryMethod, duplicateRecent, folderId, folders, goToStep, internalMemo, recentBroadcasts, recentState, retryRecent, setComposerTemplateIndex, setComposerTemplateKind, setDeliveryMethod, setFolderId, setInternalMemo, setShowTemplatePicker, setTitle, shows, title }} />
         {correctionDraft ? <Notice tone="info" message="訂正は元の配信の宛先に送ります。送信済みの内容は変わりません。" /> : null}

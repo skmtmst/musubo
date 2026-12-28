@@ -20,7 +20,7 @@ const CSS = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'broadcas
 describe('一斉配信のV8構造（視覚一致は撮影で確認）', () => {
   it('作成画面の列幅を設計にそろえ、画面ごとのプレビュー枠を持たない', () => {
     // 列幅と縮め方は共通の作成型が持つ。見た目の値なので実ブラウザの崩れの見張りに移すまで残す。
-    expect(FORM).toMatch(/<CreateColumns[\s>]/)
+    expect(FORM).toContain('<CreateColumns>')
     expect(CSS).toContain('@container broadcast-create (width < 1100px)')
     expect(FORM).not.toContain('className="broadcast-line-preview"')
     expect(FORM).not.toContain('LINE_MOCK')
