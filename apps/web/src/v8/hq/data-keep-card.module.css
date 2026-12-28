@@ -1,0 +1,6 @@
+.wrap { margin: var(--mp-px-20) 0; }
+.title { margin: 0; font-size: var(--mp-px-18); line-height: 1.4; }
+.lead { margin: var(--mp-px-8) 0 0; color: var(--mp-color-59687b); font-size: var(--mp-px-14); line-height: 1.7; }
+.links { display: flex; flex-wrap: wrap; gap: var(--mp-px-8) var(--mp-px-24); margin: var(--mp-px-16) 0 0; padding: 0; list-style: none; }
+.note { margin: var(--mp-px-13) 0 0; color: var(--mp-color-657487); font-size: var(--mp-px-12); line-height: 1.7; }
+@media (max-width: 600px) { .links { flex-direction: column; } }

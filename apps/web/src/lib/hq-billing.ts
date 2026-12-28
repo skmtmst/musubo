@@ -66,6 +66,8 @@ export interface BillingSummary {
     } | null
     contractedCore: { lineCapacity: number; amountYen: number; interval: BillingInterval } | null
     quoteId: string | null
+    /** 利用を終了した時刻。終了前は null。 */
+    endedAt?: string | null
     terminationPhase?: 'none' | 'scheduled' | 'ending' | 'ended'
     terminationEffectiveAt?: string | null
     lineRemoval?: { lineAccountId: string; phase: 'requested' | 'scheduled' | 'cancelling'; effectiveAt: string } | null

@@ -10,6 +10,7 @@ import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import type { BillingInvoice, BillingSummary } from '@/lib/hq-billing'
 import { formatYen } from '@line-crm/shared'
+import { keptUntilLabel } from './data-keep-card'
 import styles from './musubo-billing.module.css'
 import MusuboLineRemovalDialog from './musubo-line-removal-dialog'
 
@@ -22,14 +23,16 @@ function shortDate(value: string | null): string {
 }
 
 function statusMessage(pricing: NewPricing): string {
-  if (pricing.terminationPhase === 'scheduled') return '最後のLINEの利用終了を予約しています。終了予定日は手続き画面で確認・変更できます。'
+  if (pricing.terminationPhase === 'scheduled') return `最後のLINEの利用終了を予約しています。終了予定日は手続き画面で確認・変更できます。${pricing.terminationEffectiveAt ? `データは${keptUntilLabel(pricing.terminationEffectiveAt)}まで残り、その後に消えます。` : ''}`
   if (pricing.terminationPhase === 'ending') return '最後のLINEの利用終了を確認しています。手続き画面で現在の状態を確認できます。'
   switch (pricing.status) {
     case 'awaiting_first_line': return 'LINEを接続すると無料期間が始まります。クレジットカード登録だけでは請求されません。'
     case 'trialing': return `無料体験中です。無料期間は${shortDate(pricing.trialLastFreeDate)}までです。`
     case 'active': return 'LINEアカウントを利用中です。現在の利用状況を確認できます。'
     case 'past_due': return 'お支払いを確認しています。カード情報と未払い請求を確認してください。'
-    case 'ended': return 'LINEの利用を終了しています。請求履歴は引き続き確認できます。'
+    case 'ended': return pricing.endedAt
+      ? `LINEの利用を終了しています。データは${keptUntilLabel(pricing.endedAt)}まで残り、その後に消えます。それまでに再開すると消えません。`
+      : 'LINEの利用を終了しています。'
   }
 }
 

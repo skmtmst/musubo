@@ -72,6 +72,7 @@ export async function getMusuboFinalLineEnd(env: WorkerBindings, tenantId: strin
     defaultEndAt: option?.defaultEndAt ?? null,
     lastUsableDateJst: option?.lastUsableDateJst ?? null,
     scheduledEndAt: billing.termination_effective_at,
+    endedAt: billing.status === 'ended' ? billing.ended_at : null,
     unpaidInvoiceYen: unpaid?.yen ?? 0,
   };
 }
