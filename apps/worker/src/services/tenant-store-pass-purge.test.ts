@@ -61,6 +61,8 @@ it('通常のUPDATEとDELETEはguardの有無を問わず拒み、消去に枚�
 });
 it('退会消去を最後まで実行し、別会社は保ち、元の操作の再送で二重に減らない', async () => {
   const { d, input } = await fixture();
+  d.raw.exec("INSERT INTO booking_sales_disclosures(line_account_id,seller_name,responsible_name,address,phone,email,refund_policy,updated_at) VALUES('a','seller','person','address','phone','email','policy','2026-12-01'),('b','other','other','other','other','other','other','2026-12-01')");
+  const otherDisclosure = d.raw.prepare("SELECT * FROM booking_sales_disclosures WHERE line_account_id='b'").get();
   const other = d.raw.prepare("SELECT * FROM line_accounts WHERE id='b'").get();
   const counts = d.raw.prepare('SELECT remaining,issued_count,issuing_store_id,limited_validity FROM booking_entitlements').all();
   const result = await processTenantDataPurge({ DB: d.db, TENANT_PERSONAL_DATA_PURGE_ENABLED: 'true' });
@@ -68,8 +70,21 @@ it('退会消去を最後まで実行し、別会社は保ち、元の操作の�
   expect(d.raw.prepare('SELECT friend_id,friend_id_history,actor_id,operator_staff_id,request_json FROM booking_store_pass_operations').get())
     .toEqual({ friend_id: null, friend_id_history: '', actor_id: '', operator_staff_id: '', request_json: '{}' });
   expect(d.raw.prepare("SELECT * FROM line_accounts WHERE id='b'").get()).toEqual(other);
+  expect(d.raw.prepare("SELECT * FROM booking_sales_disclosures WHERE line_account_id='a'").get()).toBeUndefined();
+  expect(d.raw.prepare("SELECT * FROM booking_sales_disclosures WHERE line_account_id='b'").get()).toEqual(otherDisclosure);
   await expect(operateStorePass(d.db, input)).rejects.toThrow('store_pass_unavailable');
   expect(d.raw.prepare('SELECT remaining,issued_count,issuing_store_id,limited_validity FROM booking_entitlements').all()).toEqual(counts);
   expect(d.raw.prepare('SELECT count(*) n FROM booking_store_pass_operations').get()).toEqual({ n: 1 });
   expect(d.raw.pragma('foreign_key_check')).toEqual([]);
+});
+
+it('複数の操作でも照合値を消せ、一意制約と再実行後の枚数を保つ', async () => {
+  const { d, input } = await fixture();
+  await operateStorePass(d.db, { ...input, key: 'second-key' });
+  guard(d); clear(d); clear(d);
+  const rows = d.raw.prepare('SELECT request_key FROM booking_store_pass_operations').all() as { request_key: string }[];
+  expect(rows).toHaveLength(2);
+  expect(new Set(rows.map(row => row.request_key)).size).toBe(2);
+  expect(rows.every(row => /^purged:[0-9a-f]{32}$/.test(row.request_key))).toBe(true);
+  expect(d.raw.prepare('SELECT remaining,issued_count FROM booking_entitlements').get()).toEqual({ remaining: 0, issued_count: 2 });
 });
