@@ -2413,6 +2413,7 @@
 - [配信詳細の承認状態の即時更新と運営ダッシュボード数の帯の前月比表示を直した反映履歴](release-log/unreleased/0000-kenta-fix-plan-c-1226.md) — 反映履歴、確認 2026-12-26。
 - [友だち一括操作・統合ユーザー・友だち追加の実行結果・予約盤の印刷と画面確認用応答を直した反映履歴](release-log/unreleased/0000-kenta-fix-plan-d-1226.md) — 反映履歴、確認 2026-12-26。
 - [一斉配信の詳細で承認状態の読み直し失敗時の案内と操作保護を足した反映履歴](release-log/unreleased/0000-kenta-fix-plan-e-1226.md) — 反映履歴、確認 2026-12-26。
+- [「動きを減らす」設定でスマホ見本が計算をくり返す不具合を直した反映履歴](release-log/unreleased/0000-kenta-flaky-guards-1228.md) — 反映履歴、確認 2026-12-28。
 - [予約盤の印刷の片づけ・統括再送の人数不明文言・配信詳細の承認処理中表示を直した反映履歴](release-log/unreleased/0000-kenta-small-fixes2-1226.md) — 反映履歴、確認 2026-12-26。
 - [読み込み失敗画面の余白・配信詳細の承認読み直し失敗案内・運営売上カード見出し・統括再送窓の印を直した反映履歴](release-log/unreleased/0000-kenta-fix-plan-f-1226.md) — 反映履歴、確認 2026-12-26。
 - [店舗用タブレットの予約受付で受付方法切り替え時の入力案内表示を整理した反映履歴](release-log/unreleased/701-kenta-ipad-shop-followup-1226.md) — 反映履歴、確認 2026-12-26。
