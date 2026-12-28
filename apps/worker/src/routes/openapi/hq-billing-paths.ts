@@ -94,7 +94,7 @@ export const hqBillingPaths = {
   '/api/hq/billing/invoices': {
     get: {
       tags: ['HQ Billing'], summary: '統括の支払い履歴を取得',
-      responses: { '200': { description: 'Up to 12 tenant-scoped invoices' }, '403': { description: 'Owner or admin role required' }, '502': { description: 'Stripe API unavailable' } },
+      responses: { '200': { description: 'Up to 100 tenant-scoped invoices' }, '403': { description: 'Owner or admin role required' }, '502': { description: 'Stripe API unavailable' } },
     },
   },
   '/api/hq/billing/webhook': {

@@ -9,6 +9,7 @@ import TextLink from '@/components/shared/text-link'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import type { BillingInvoice, BillingSummary } from '@/lib/hq-billing'
+import { isOwnerRole, useStaffRole } from '@/lib/staff-role'
 import { formatYen } from '@line-crm/shared'
 import { keptUntilLabel } from './data-kept-until'
 import styles from './musubo-billing.module.css'
@@ -49,6 +50,7 @@ export default function MusuboBilling({ pricing, invoices, invoiceFailed, onRetr
   canManagePayment: boolean
   onPortal: () => void
 }) {
+  const isOwner = isOwnerRole(useStaffRole())
   const [allInvoices, setAllInvoices] = useState(false)
   const [removalLineId, setRemovalLineId] = useState<string | null>(null)
   const openInvoices = invoices?.filter((invoice) => invoice.status === 'open').length ?? null
@@ -88,7 +90,8 @@ export default function MusuboBilling({ pricing, invoices, invoiceFailed, onRetr
         </div> : null}
         {pricing.status === 'ended' && canManagePayment ? <div className={`${styles.actions} ${styles.endedActions}`}>
           <Button href="/hq/billing/resume">LINEの利用を再開する</Button>
-          <Button variant="secondary" href="/hq/billing/last-line-end">データを保存する</Button>
+          {/* 開く先はオーナーだけが見られる。ほかの人には出さない。 */}
+          {isOwner && <Button variant="secondary" href="/hq/billing/last-line-end">データを保存する</Button>}
         </div> : null}
       </Card>
       <Card as="section" layout="vertical" padding="default" gap="normal">

@@ -5,6 +5,9 @@ import { expect, it, vi } from 'vitest'
 import type { BillingSummary } from '@/lib/hq-billing'
 import MusuboBilling from './musubo-billing'
 
+const staff = vi.hoisted(() => ({ role: 'owner' }))
+vi.mock('@/lib/staff-role', async (original) => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => staff.role }))
+
 const base: NonNullable<BillingSummary['newPricing']> = {
   status: 'trialing', billingInterval: 'month', activeLines: [{ id: 'line-1', name: '公式LINE A' }],
   trialLastFreeDate: '2026-12-08', firstChargeDate: '2026-12-09', quoteId: null,
@@ -29,11 +32,17 @@ it('shows the fixed eleven-LINE base amount even with one LINE connected', () =>
   expect(screen.getByText(/接続数が少なくても無料期間終了後に請求します/)).toBeTruthy()
 })
 
-it('終了した後は、残る最終日と、データを保存する入口を出す', () => {
-  render(<MusuboBilling pricing={{ ...base, status: 'ended', activeLines: [], terminationPhase: 'ended', endedAt: '2027-01-07T15:00:00.000Z' }}
-    invoices={[]} invoiceFailed={false} onRetry={vi.fn()} portalAvailable={false} canManagePayment={true} onPortal={vi.fn()} />)
+it('終了した後は、残る最終日と、データを保存する入口を出す。入口はオーナーだけ', () => {
+  const ended = <MusuboBilling pricing={{ ...base, status: 'ended', activeLines: [], terminationPhase: 'ended', endedAt: '2027-01-07T15:00:00.000Z' }}
+    invoices={[]} invoiceFailed={false} onRetry={vi.fn()} portalAvailable={false} canManagePayment={true} onPortal={vi.fn()} />
+  const view = render(ended)
   expect(screen.getByText(/データは2027年4月7日まで残り/)).toBeTruthy()
   expect(screen.getByRole('link', { name: 'データを保存する' }).getAttribute('href')).toBe('/hq/billing/last-line-end')
+  view.unmount()
+  staff.role = 'admin'
+  render(ended)
+  expect(screen.queryByRole('link', { name: 'データを保存する' })).toBeNull()
+  staff.role = 'owner'
 })
 
 it('支払い履歴は12件まで出し、残りはすべて見るで出す', () => {

@@ -1,4 +1,5 @@
 import spec from './data-retention.json';
+import { jstDate } from './jst-datetime';
 
 /**
  * 顧客データの保存期間（★36-2 / 退会後の保存）。
@@ -18,6 +19,5 @@ export const DATA_RETENTION_MS = DATA_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 export function dataKeptUntilJst(endAt: string): string {
   const end = Date.parse(endAt);
   if (!Number.isFinite(end)) throw new RangeError('endAt must be a valid instant');
-  const JST_MS = 9 * 60 * 60 * 1000;
-  return new Date(end + DATA_RETENTION_MS + JST_MS - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return jstDate(new Date(end + DATA_RETENTION_MS - 24 * 60 * 60 * 1000));
 }

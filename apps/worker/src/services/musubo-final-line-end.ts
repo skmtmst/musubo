@@ -66,10 +66,10 @@ export async function getMusuboFinalLineEnd(env: WorkerBindings, tenantId: strin
   if (!billing) throw new Error('musubo billing is unavailable');
   const line = await lastLine(env, tenantId);
   if (!line && billing.status !== 'ended') throw new Error('Exactly one active LINE is required');
-  const endedLine = billing.status === 'ended' ? await env.DB.prepare(`SELECT a.id,a.name
+  const endedLine = billing.status === 'ended' ? await env.DB.prepare(`SELECT a.id,a.name,a.archived_at
     FROM musubo_line_usage u JOIN line_accounts a ON a.id=u.line_account_id
     WHERE u.tenant_id=? AND u.status='ended' ORDER BY u.ended_at DESC LIMIT 1`)
-    .bind(tenantId).first<{ id: string; name: string }>() : null;
+    .bind(tenantId).first<{ id: string; name: string; archived_at: string | null }>() : null;
   let option: ReturnType<typeof nextEnd> | null = null;
   if (stateOf(billing, now) === 'choose') {
     try { option = nextEnd(billing, now); }
@@ -79,7 +79,9 @@ export async function getMusuboFinalLineEnd(env: WorkerBindings, tenantId: strin
     FROM billing_invoices WHERE tenant_id=? AND status IN ('open','uncollectible')
       AND amount_due>amount_paid`).bind(tenantId).first<{ yen: number }>();
   return {
-    phase: stateOf(billing, now), lineAccountId: line?.line_account_id ?? endedLine?.id ?? null,
+    phase: stateOf(billing, now),
+    // 片付けた（アーカイブした）LINEは、画面で選べないので渡さない。
+    lineAccountId: line?.line_account_id ?? (endedLine?.archived_at ? null : endedLine?.id) ?? null,
     lineName: line?.name ?? endedLine?.name ?? 'LINE公式アカウント',
     billingState: billing.status, interval: billing.billing_interval,
     firstChargeDate: billing.first_charge_date,

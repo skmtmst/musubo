@@ -99,7 +99,8 @@ describe('最後のLINEの利用終了・再開メール', () => {
     expect(scheduled.text).toContain('2027年12月7日まで利用');
     expect(scheduled.text).toContain('次の年次更新：¥0');
     const immediate = musuboFinalLineMail({ ...base, event: 'immediate', endAt: '2027-08-01T12:00:00+09:00' });
-    expect(immediate.text).toContain('まで残ります');
+    expect(scheduled.text).toContain('データが残る最終日：2028年3月6日');
+    expect(immediate.text).toContain('データは2027年10月29日まで残ります');
     expect(immediate.text).toContain('最終日までに利用を再開すると、データは消えません');
     expect(immediate.text).not.toContain('引き続き確認');
     expect(immediate.text).toContain('無料体験の再適用はありません');

@@ -424,6 +424,7 @@ describe('ポータルと支払い履歴', () => {
     expect((await (await call('POST', '/api/hq/billing/portal')).json<{ data: { url: string } }>()).data.url).toContain('billing.stripe.com');
     const invoices = (await (await call('GET', '/api/hq/billing/invoices')).json<{ data: Array<{ amountYen: number; description: string }> }>()).data;
     expect(invoices[0]).toMatchObject({ amountYen: 9800, description: 'ライト' });
+    expect(stripe.listInvoices).toHaveBeenCalledWith(expect.anything(), 'cus_1', { limit: 100 });
   });
 });
 
