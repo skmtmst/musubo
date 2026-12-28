@@ -67,7 +67,7 @@ it('同意ずみ料金と承認済み・未承認見積の実在する行を消�
     db.exec("INSERT INTO tenants(id,name,plan_status,retention_anchor_at) VALUES('other','other','canceled','2020-01-01'); INSERT INTO tenant_purge_guard VALUES('other','musubo_individual_quotes')");
     expect(() => db.exec(`UPDATE musubo_individual_quotes SET ${personalAssignments('musubo_individual_quotes')}`)).toThrow();
     db.exec("DELETE FROM tenant_purge_guard; INSERT INTO tenant_purge_guard VALUES('ended','musubo_individual_quotes')");
-    expect(() => db.exec(`UPDATE musubo_individual_quotes SET ${personalAssignments('musubo_individual_quotes')},revision=revision+1`)).toThrow();
+    expect(() => db.exec(`UPDATE musubo_individual_quotes SET ${personalAssignments('musubo_individual_quotes')},expires_at='2099-01-01'`)).toThrow(/quote.*immutable/);
     expect(() => db.exec(`UPDATE musubo_individual_quotes SET ${personalAssignments('musubo_individual_quotes')}`)).not.toThrow();
     expect(db.prepare('SELECT pricing_consented_at,resumption_consented_at,status,pricing_selection_json,resumption_offer_json FROM musubo_tenant_billing').get())
       .toEqual({ pricing_consented_at: '2026-01-01', resumption_consented_at: '2026-02-01', status: 'ended', pricing_selection_json: '{}', resumption_offer_json: '{}' });
