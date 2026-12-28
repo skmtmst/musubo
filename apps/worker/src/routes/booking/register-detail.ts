@@ -4,9 +4,18 @@ import type { Hono } from 'hono';
 import { buildConfirmationReminderSchedule, getReminderTiming } from '../../features/booking/booking-confirm/index.js';
 import { listBookingAuditLogs } from '@line-crm/db';
 import { getBookingAdminDetail } from '../../features/booking/booking-admin-detail/index.js';
+import { requirePermission, requireRole } from '../../middleware/role-guard.js';
+import { getBookingStore } from './booking-store.js';
 import { resolveAccountIdAdmin } from './identity.js';
 
 export function registerDetail(booking: Hono<Env>): void {
+booking.get(
+  '/api/booking/admin/bookings/:id/store',
+  requireRole('owner', 'admin', 'staff'),
+  requirePermission('/booking/bookings'),
+  getBookingStore,
+);
+
 booking.get('/api/booking/admin/reminder-preview', async (c) => {
   const accountId = await resolveAccountIdAdmin(c);
   if (!accountId) return c.json({ error: 'missing_account_id' }, 400);

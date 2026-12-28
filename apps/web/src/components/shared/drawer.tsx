@@ -1,9 +1,9 @@
 'use client'
 
-import React, { useContext, useEffect, useLayoutEffect, useId, useState, type CSSProperties, type ReactNode } from 'react'
+import React, { useContext, useEffect, useLayoutEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { PanelsTopLeft, X } from 'lucide-react'
-import { OVERLAY_MODAL_OPEN_EVENT, OverlayDepthContext, useOverlayFocus, useOverlayLayer, useV8Leave } from './overlay-utils'
+import { announceModalOpen, OverlayDepthContext, OverlayPanelChainContext, useOverlayFocus, useOverlayLayer, useV8Leave } from './overlay-utils'
 import styles from './drawer.module.css'
 import detailStyles from './detail-content.module.css'
 import DetailActions, { hasDetailActions, type DetailActionsProps } from './detail-actions'
@@ -44,7 +44,7 @@ export type DrawerProps = {
    * 'editor' は 540 の編集の引き出し（ダッシュボード編集 ：頭 16/20・閉じるは枠つき 30・
    * 中 12/20・下 14/20・開くのは 200ms）。v8 だけで効く。
    */
-  width?: 'narrow' | 'editor' | 'order' | 'composer' | 'hours'
+  width?: 'narrow' | 'editor' | 'order' | 'composer' | 'hours' | 'intake'
   /** V8は480・540の2段。旧指定は共通部品で段へそろえる。 */
   designWidth?: number
   /** 編集の引き出しを画面の下端まで伸ばす。省略時は内容の高さ。 */
@@ -108,8 +108,11 @@ export default function Drawer({
   const [mounted, setMounted] = useState(false)
   const panelRef: React.RefObject<HTMLElement | null> = useOverlayFocus<HTMLElement>(open && modal, discard.requestClose, busy, initialFocus === 'panel' ? (): HTMLElement | null => panelRef.current : undefined)
   const layer = useOverlayLayer(open && modal)
+  const panelOwners = useContext(OverlayPanelChainContext)
+  const panelOwnersRef = useRef(panelOwners)
+  panelOwnersRef.current = panelOwners
   useLayoutEffect(() => {
-    if (open && modal) document.dispatchEvent(new Event(OVERLAY_MODAL_OPEN_EVENT))
+    if (open && modal) announceModalOpen(panelOwnersRef.current)
   }, [open, modal])
   /* ★V8 仕上げ（M10）：閉じるときは逆再生してから外す（v8 のみ）。 */
   const leaving = useV8Leave(open)
@@ -145,7 +148,7 @@ export default function Drawer({
       data-design-width=""
       data-height-mode={heightMode}
       data-viewport-inset={viewportInset || undefined}
-      style={{ '--drawer-design-width': `${width === 'composer' ? 1160 : width === 'hours' ? 520 : width === 'editor' ? 540 : drawerWidth(designWidth ?? (width === 'order' ? 540 : 480))}px` } as CSSProperties}
+      style={{ '--drawer-design-width': `${width === 'composer' ? 1160 : width === 'intake' ? 924 : width === 'hours' ? 520 : width === 'editor' ? 540 : drawerWidth(designWidth ?? (width === 'order' ? 540 : 480))}px` } as CSSProperties}
       tabIndex={-1}
       data-initial-focus={initialFocus}
       data-closing={leaving || undefined}

@@ -104,9 +104,13 @@ export async function runWebinarTriggerActions(
       } else {
         const webinar = await getWebinarById(db, input.webinarId);
         if (!webinar?.account_id) throw new Error('webinar_account_missing');
-        await executeConfiguredAction(db, {friendId: input.friendId, accountId: webinar.account_id,
+        const result = await executeConfiguredAction(db, {friendId: input.friendId, accountId: webinar.account_id,
           source: 'webinar', sourceEventId: idempotencyKey, actionId: action.id, type: action.action_type,
           params: JSON.parse(action.config_json), dependencies: input.executorDependencies});
+        if (result?.notSent) {
+          await finishWebinarActionExecution(db, idempotencyKey, 'skipped', result.notSent.message);
+          continue;
+        }
       }
       await finishWebinarActionExecution(db, idempotencyKey, 'succeeded', null);
     } catch (err) {

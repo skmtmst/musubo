@@ -338,7 +338,7 @@
 {"id":"bc188f046f4","revision":"62302431","label":"時間帯ごとの在庫／予約経路の連携／自動で合わせるルール／休業日・貸切","place":"予約枠・在庫のいちばん上の切り替え（読み込みの間）","what":"予約枠・在庫の4つの内容を切り替えます。","after":"見える内容が切り替わるだけです。","undo":"戻せる"},
 {"id":"bc97c87c096","revision":"425b6c1b","label":"臨時休業・貸切を足す","place":"予約枠・在庫の「休業日・貸切」の右上","what":"臨時休業や貸切にする日・時間・卓を入れる窓を開きます。","after":"今日の日付で窓が開くだけです。保存するまで変わりません。"}
 ]},
-{"screens":["/restaurant-test/inventory","/settings/booking-media"],"buttons":[
+{"screens":["/restaurant-test/inventory","/settings/booking-media","/settings/connections"],"buttons":[
 {"id":"bc724b71a09","revision":"8d02164d","label":"〇（取り込みアドレス）をコピー","alias":"〇をコピー","place":"「一休をつなぐ」の窓","what":"取り込みアドレスか一休の差出人のうち、横に出ているアドレスを写し取ります。","after":"取り込みアドレスは転送先の欄、差出人は条件の欄に貼り付けます。"},
 {"id":"b713948b910","revision":"0cf414bc","label":"保存","place":"「一休をつなぐ」の窓","what":"一休の店舗番号を保存して、その番号の予約だけを取り込むようにします。","after":"すぐ保存されます。番号を変えるまで押せません。","undo":"戻せる"},
 {"id":"b945f87ce5e","revision":"a2f6d0c7","label":"もう一度読み込む","place":"「一休をつなぐ」の窓","what":"読み込めなかった取り込みアドレスを、もう一度読み込みます。","after":"窓は開いたままです。つながりは変わりません。"},
@@ -352,7 +352,17 @@
 {"id":"b5bd5b2577a","revision":"bbc6bb73","label":"Gmail の手順へ進む","place":"「一休をつなぐ」の窓（Yahoo! の手順）","what":"Yahoo!メールのお店向けに、Gmail でつなぐ手順の説明へ切り替えます。","after":"窓の中の説明が変わるだけです。","undo":"戻せる"},
 {"id":"b57fdf87233","revision":"c563c882","label":"閉じる","place":"「一休をつなぐ」の窓","what":"一休をつなぐ手順の窓を閉じます。","after":"手順の表示は初めに戻ることがあります。店舗番号が入れかけなら、破棄の確認が出ます。"}
 ]},
-{"screens":["/restaurant-test/inventory","/settings/booking-media"],"buttons":[
+{"screens":["/settings/booking-media","/settings/connections"],"buttons":[
+{"id":"b4b429f1d96","revision":"6be6eddf","label":"取り込みアドレスをコピー","place":"予約サイトをつなぐ窓","what":"予約サイトの通知先に足す、お店専用のアドレスをコピーします。","after":"コピーするだけです。予約サイトの管理画面で、通知先に足してください。"},
+{"id":"b80f5b07ab6","revision":"a2f6d0c7","label":"もう一度読み込む","place":"予約サイトをつなぐ窓（アドレスを読めない時）","what":"取り込みアドレスを読み直します。","after":"読めると、アドレスとつなぎ方の続きが出ます。"},
+{"id":"b495a540bb6","revision":"597f35f6","label":"取り込みアドレスを発行する","place":"予約サイトをつなぐ窓","what":"予約メールを受け取る、お店専用のアドレスを作ります。","after":"すぐ作られ、同じ窓でつなぎ方の続きが出ます。"},
+{"id":"b86c5854766","revision":"e4f9fdba","label":"暗証番号をコピー","place":"予約サイトをつなぐ窓（楽天ぐるなび）","what":"届いた4桁の暗証番号をコピーします。","after":"コピーするだけです。楽天ぐるなびの管理画面に入れてください。"},
+{"id":"b1f64dcbfc3","revision":"d12363ac","label":"の管理画面を開く","place":"予約サイトをつなぐ窓（楽天ぐるなび）","what":"暗証番号を入れる、予約サイトの管理画面を開きます。","after":"別のタブで開きます。"},
+{"id":"bb5c2a38826","revision":"38ec56a6","label":"確認ページを開く","place":"予約サイトをつなぐ窓","what":"予約サイトから届いた、通知先を確かめるページを開きます。","after":"別のタブで開きます。予約サイトにログインしてから確認を済ませてください。"},
+{"id":"bfc88ebae2f","revision":"cfbd3c94","label":"コピーして管理画面を開く","place":"予約サイトをつなぐ窓","what":"取り込みアドレスをコピーして、予約サイトの管理画面を開きます。","after":"管理画面が別のタブで開きます。通知先に、コピーしたアドレスを足してください。"},
+{"id":"bc103760376","revision":"c563c882","label":"閉じる","place":"予約サイトをつなぐ窓","what":"つなぎ方の窓を閉じます。","after":"途中まで進んだ内容は残り、「つづける」から続きができます。"}
+]},
+{"screens":["/restaurant-test/inventory","/settings/booking-media","/settings/connections"],"buttons":[
 {"id":"bae739fa1f0","revision":"e405ddd1","label":"〇（予約サイトの名前）の暗証番号をコピー","alias":"〇の暗証番号をコピー","place":"「予約サイトの確認」の欄（各行）","what":"予約サイトから届いた暗証番号を、写し取ります。","after":"予約サイトの画面に貼り付けて使います。この行は「確認中」になります。"}
 ]},
 {"screens":["/restaurant-test/inventory"],"buttons":[

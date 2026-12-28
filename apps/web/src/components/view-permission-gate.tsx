@@ -4,7 +4,7 @@ import { Suspense, useLayoutEffect, useSyncExternalStore, type ReactNode } from 
 import { preinit } from 'react-dom'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { HQ_MENU_SECTIONS, MENU_SECTIONS, isHqShellPath, menuOwnerForScreen, type MenuItem } from '@/lib/menu'
-import { canManageRole, canAdministerRole, effectiveStaffRole, useStaffIdentityLoad } from '@/lib/staff-role'
+import { canManageRole, canAdministerRole, effectiveStaffRole, isStoreDeviceIdentity, useStaffIdentityLoad } from '@/lib/staff-role'
 import { canEditFeature, canViewFeature } from '@/lib/staff-capability'
 import { readPermissionSessionSnapshot as readSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-snapshot'
 import TargetMissing from '@/components/shared/target-missing'
@@ -96,6 +96,32 @@ function ResolvedViewPermissionGate({ children }: { children: ReactNode }) {
   const session = useSyncExternalStore(subscribeSession, readSessionSnapshot, serverSession)
   // 本人の権限が分かるまで子をマウントせず、自動下書きや読込を始めさせない。
   if (role === null) return <PagePending failed={failed} onRetry={retry} />
+
+  if (isStoreDeviceIdentity(staffIdentity)) {
+    const allowedStoreDevicePath =
+      pathname === '/'
+      || pathname === '/restaurant-test'
+      || pathname === '/restaurant-test/stores'
+      || pathname === '/restaurant-test/reservations'
+      || pathname.startsWith('/restaurant-test/reservations/')
+    const canReadReservations =
+      canEditFeature('/restaurant-test/reservations', role)
+      || canViewFeature('/restaurant-test/reservations', role)
+    if (!allowedStoreDevicePath || !canReadReservations) {
+      return (
+        <PageFrame kind="detail">
+          <PageHeading title={entryTitleForPath(pathname) || 'アクセスできません'} />
+          <TargetMissing
+            kind="forbidden"
+            title="この端末ではこの画面を開けません"
+            description="店舗の共用端末では予約台帳のみ利用できます。"
+            backHref="/restaurant-test/reservations"
+            backLabel="予約台帳へ"
+          />
+        </PageFrame>
+      )
+    }
+  }
 
   if ((pathname.startsWith('/hq/billing/') || pathname === '/hq/onboarding/card'
     || pathname === '/hq/onboarding/pricing' || pathname === '/hq/onboarding/quotes')

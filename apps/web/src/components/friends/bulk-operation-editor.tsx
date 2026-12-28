@@ -3,6 +3,7 @@
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { supportMarkPill } from '@/components/shared/status-pill'
 import type { EntityKind } from '@/components/shared/entity-picker-sources'
+import { canAssignTag } from '@/components/shared/tag-picker-field'
 import { useEffect, useMemo, useState } from 'react'
 import type { FriendBulkOperation } from '@line-crm/shared'
 import { api, ApiError } from '@/lib/api'
@@ -14,10 +15,6 @@ import type { BulkOperationInput } from './bulk-operation-input'
 
 type Choice = { id: string; name: string; color?: string | null; versionId?: string; folderId?: string | null; groupId?: string | null }
 export type BulkTagChoice = Choice & { lineAccountId?: string | null; manualAssignmentAllowed?: boolean; status?: 'active' | 'archived' }
-/** 一括付与の候補は単体の付与（TagPickerField の manual-assignment）と同じ判定。ランクも manualAssignmentAllowed=false で返る。 */
-function canAssignTag(tag: BulkTagChoice, accountId: string | null) {
-  return Boolean(accountId) && tag.lineAccountId === accountId && (tag.status ?? 'active') === 'active' && tag.manualAssignmentAllowed !== false
-}
 const ENTITY_KIND_BY_OP: Partial<Record<FriendBulkOperation['kind'], EntityKind>> = {
   add_tag: 'tag', remove_tag: 'tag', start_scenario: 'scenario', stop_scenario: 'scenario',
   set_reminder: 'reminder', run_common_action: 'common_action',
@@ -107,7 +104,7 @@ export default function BulkOperationEditor({ kind, accountId, tags, input, onCh
   return (
     <>
       <Field label={label} required>
-        <EntitySelect kind={ENTITY_KIND_BY_OP[kind]} clearable size="full" aria-label={label} placeholder="選んでください" value={input.resourceId} disabled={disabled}
+        <EntitySelect kind={ENTITY_KIND_BY_OP[kind]} accountId={accountId} clearable size="full" aria-label={label} placeholder="選んでください" value={input.resourceId} disabled={disabled}
           options={items.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.name, pill: kind === 'set_support' && item.id !== '__none' ? supportMarkPill(item) : undefined }))}
           onChange={(value) => {
             const choice = items.find((item) => item.id === value)

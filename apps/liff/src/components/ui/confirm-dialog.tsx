@@ -1,5 +1,5 @@
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import Button from './button/index.js';
 import Icon from './icon.js';
@@ -67,6 +67,24 @@ export default function ConfirmDialog({
   const panelRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  // 下から出す窓は、画面のキーボードが重なる分だけ持ち上げ、高さも見えている所に収める（入力欄と下の操作を隠さない）。
+  const [keyboard, setKeyboard] = useState<{ inset: number; height: number } | null>(null);
+  useEffect(() => {
+    const viewport = typeof window === 'undefined' ? undefined : window.visualViewport;
+    if (!open || surface !== 'sheet' || !viewport) return;
+    const update = () => {
+      const inset = Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop));
+      setKeyboard(inset > 0 ? { inset, height: Math.round(viewport.height) } : null);
+    };
+    update();
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    return () => {
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update);
+      setKeyboard(null);
+    };
+  }, [open, surface]);
 
   // 開いている間の Escape は「閉じる」と同じ。処理中は閉じない。
   useEffect(() => {
@@ -133,6 +151,7 @@ export default function ConfirmDialog({
     <div
       className={surface === 'sheet' ? "fixed inset-0 z-50 m-0 flex items-end justify-center bg-ink/60" :"fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-6"}
       role="presentation"
+      style={keyboard ? { paddingBottom: keyboard.inset } : undefined}
       onMouseDown={(event) => {
         if (!busy && event.target === event.currentTarget) onCancel();
       }}
@@ -145,6 +164,7 @@ export default function ConfirmDialog({
         aria-modal="true"
         aria-label={title}
         onKeyDown={trapTab}
+        style={keyboard ? { maxHeight: keyboard.height - 16 } : undefined}
         className={`w-full max-w-[480px] rounded-xl border border-hairline bg-canvas ${panelAppearance} ${surface === 'sheet' ? styles.sheetPanel : ''}`}
       >
         {surface === 'sheet' ? <div aria-hidden="true" className="mx-auto mb-2 h-1 w-10 rounded-full bg-hairline" /> : null}

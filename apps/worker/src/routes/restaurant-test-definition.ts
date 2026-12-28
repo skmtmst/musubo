@@ -20,7 +20,11 @@ import { dbFor } from '../services/db-router.js';
 import { type LineTokenIssueFailure } from '../services/token-refresh.js';
 import { DEFAULT_STAY_MINUTES } from '../services/restaurant-reservation-email.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
-import { sanitizeRestaurantReservationRow } from './restaurant-privacy.js';
+import {
+  buildStoreDeviceMutationAuditStatement,
+  requireStoreDeviceOperatorIfDevice,
+} from '../services/store-device-operator.js';
+import { isStoreDeviceRequest, sanitizeRestaurantMenuItemRow, sanitizeRestaurantReservationRow } from './restaurant-privacy.js';
 
 export const RESTAURANT_TERMS_DOCUMENT_KEY = 'musubo-terms';
 export const RESTAURANT_TERMS_DOCUMENT_VERSION = 'v0.1-draft';
@@ -418,10 +422,26 @@ async function attendance(c:Context<Env>,legacy?:'visit'|'undo_visit') {
  const r=await dbFor(c.env).prepare(`SELECT r.store_id FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id WHERE r.id=? AND s.organization_id=?`).bind(id,org.id).first<{store_id:string}>();
  if(!r)return c.json({success:false,error:'予約が見つかりません'},404);
  if((org.scopedStoreId && r.store_id!==org.scopedStoreId) || !await storeBelongsTo(c,org.id,r.store_id))return c.json({success:false,error:'この店舗を操作する権限がありません'},403);
+ const opCheck=await requireStoreDeviceOperatorIfDevice(c,r.store_id);
+ if(!opCheck.ok)return opCheck.response;
  const body=legacy==='undo_visit'?{action:'undo_visit',expectedVersion:Number(c.req.query('expectedVersion')),requestId:c.req.query('requestId')}:await c.req.json<Record<string,unknown>>();
+ if(isStoreDeviceRequest(c)&&body&&typeof body==='object'&&body.checkoutAmount!==undefined&&body.checkoutAmount!==null)return c.json({success:false,error:'この端末では会計金額を入力できません'},403);
  const input={...body,action:legacy==='visit'?body.kind:body.action} as unknown as AttendanceInput;
  try {
-  const data=await setRestaurantAttendance(dbFor(c.env,r.store_id),id,r.store_id,input,c.get('staff')?.id??null,c.get('staff')?.name??null);
+  const dbAttend=dbFor(c.env,r.store_id);
+  const auditStmt=opCheck.operator
+   ? buildStoreDeviceMutationAuditStatement(c,dbAttend,{
+     operator:opCheck.operator,
+     targetId:id,
+     tenantId:org.tenant_id,
+     guard:{
+      sql:'EXISTS(SELECT 1 FROM rt_reservations WHERE id = ? AND customer_version = ?)',
+      params:[id,Number(input.expectedVersion)+1],
+     },
+    })
+   : undefined;
+  const data=await setRestaurantAttendance(dbAttend,id,r.store_id,input,opCheck.operator?.id??c.get('staff')?.id??null,opCheck.operator?.name??c.get('staff')?.name??null,auditStmt);
+  if(opCheck.operator)c.set('auditRecorded',true);
   // この予約の押印・取消だけは応答前に確定し、画面へ実際の結果を返す。
   await processVisitStampQueue(c.env,{visitId:id});
   const [marks,stamped]=await dbFor(c.env,r.store_id).batch<Record<string,unknown>>([
@@ -501,8 +521,8 @@ export const updateRestaurantMenu = async (c: Context<Env>) => {
     await db.batch(writes);
   } catch (error) {
     if (body.expectedVersion !== undefined && /malformed json/i.test(String(error))) {
-      const latest = await db.prepare('SELECT * FROM rt_menu_items WHERE id = ? AND store_id = ?').bind(c.req.param('id'), current.store_id).first();
-      return c.json({ success: false, code: 'menu_confirmation_conflict', error: 'メニューが変更されました。最新の内容を確認してください', data: latest }, 409);
+      const latest = await db.prepare('SELECT * FROM rt_menu_items WHERE id = ? AND store_id = ?').bind(c.req.param('id'), current.store_id).first<Record<string, unknown>>();
+      return c.json({ success: false, code: 'menu_confirmation_conflict', error: 'メニューが変更されました。最新の内容を確認してください', data: latest ? sanitizeRestaurantMenuItemRow(c, latest) : latest }, 409);
     }
     if (/unique constraint/i.test(String(error))) return c.json({ success: false, error: 'このメニューには以前の価格変更申請が残っています。メニュー一覧の申請中から確認してください' }, 409);
     throw error;
@@ -510,5 +530,5 @@ export const updateRestaurantMenu = async (c: Context<Env>) => {
   const priceChange = requestId ? await db.prepare('SELECT status FROM rt_menu_change_requests WHERE id = ?').bind(requestId).first<{ status: string }>() : null;
   if (priceChange?.status === 'failed') return c.json({ success: false, error: '価格が先に変更されたため反映できませんでした。画面を読み直してください' }, 409);
   c.set('restaurantMutationStore',current.store_id);
-  return c.json({ success: true, data: { id: c.req.param('id'), approvalId, requestId, pendingPrice: priceChange?.status === 'approved' ? price : null } });
+  return c.json({ success: true, data: sanitizeRestaurantMenuItemRow(c, { id: c.req.param('id'), approvalId, requestId, pendingPrice: priceChange?.status === 'approved' ? price : null }) });
 };

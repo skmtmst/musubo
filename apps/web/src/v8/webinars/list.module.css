@@ -53,7 +53,7 @@
 .colStatus { width: var(--tpl-wb-col-status); }
 .colCount { width: var(--tpl-wb-col-count); }
 .colView { width: var(--tpl-wb-col-view); }
-.colPeriod { width: var(--tpl-wb-col-period); min-width: 0; }
+.colPeriod { width: calc(var(--tpl-wb-col-period) + var(--space-16)); min-width: 0; }
 .colOps { width: var(--tpl-wb-col-ops); }
 
 /* 名前（緑の 13/600）と公開ページの道（11）。 */

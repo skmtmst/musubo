@@ -1,1 +1,1 @@
-export type { AccountEmailStatus, AccountEmailIssue, AccountEmailConnection, AccountEmailThreadStatus, AccountEmailInboxItem, AccountEmailInboxList, AccountEmailAttachment, AccountEmailMessage, AccountEmailThreadDetail } from '@line-crm/shared'
+export type { AccountEmailStatus, AccountEmailIssue, AccountEmailConnection, AccountEmailThreadStatus, AccountEmailInboxItem, AccountEmailInboxList, AccountEmailAttachment, AccountEmailMessage, AccountEmailThreadDetail, AccountEmailReplyInput, AccountEmailLoginInput, AccountEmailProvider } from '@line-crm/shared'

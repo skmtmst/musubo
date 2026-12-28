@@ -1,6 +1,7 @@
-import SeatCalendarSheet from './seat-calendar-sheet.js';
 import SegmentedControl from '../../components/ui/segmented-control.js';
 import { useState } from 'react';
+import DeferredSheet from '../../components/deferred-sheet.js';
+import { usePreloadWhenIdle } from '../../lib/deferred-load.js';
 import Icon from '../../components/ui/icon.js';
 import Card from '../../components/ui/card.js';
 import { RestaurantDayChoices, RestaurantTimeChoices, FieldError } from '../../components/forms/controls.js';
@@ -25,6 +26,8 @@ import {
 } from '../../lib/seat-reserve.js';
 
 const FEW_OPEN_TIME_SLOTS = 5;
+/** 日にちの窓は押した時だけ使うので、手が空いた時に読んでおき、押した時はすぐ開く。 */
+const loadCalendarSheet = () => import('./seat-calendar-sheet.js');
 
 export type DaySlots = RestaurantCustomerSlot[] | 'loading' | 'error' | 'closed';
 
@@ -109,6 +112,7 @@ export default function SeatPick({
 }) {
   const [manualPeriod, setManualPeriod] = useState<{ date: string; period: SeatServicePeriod } | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
+  usePreloadWhenIdle(loadCalendarSheet);
   const day = days[date];
   const hasFullSlot = (v: DaySlots | undefined) =>
     Array.isArray(v) && v.some((s) => !s.available && (!s.unavailableReason || s.unavailableReason === 'full'));
@@ -180,12 +184,13 @@ export default function SeatPick({
           mark: dayStripMark(days[d], reasons[d]),
         }))}
       />
-      <SeatCalendarSheet open={calendarOpen} date={date} today={today} lastDate={lastDate} onNeedDays={onNeedDays} onPick={onDate} onClose={() => setCalendarOpen(false)}
+      {calendarOpen && <DeferredSheet label="日にちを選ぶ" load={loadCalendarSheet} onClose={() => setCalendarOpen(false)}>{(SeatCalendarSheet) => (
+      <SeatCalendarSheet open date={date} today={today} lastDate={lastDate} onNeedDays={onNeedDays} onPick={onDate} onClose={() => setCalendarOpen(false)}
         dayOf={(d) => {
           const v = days[d], mark = dayStripMark(v, reasons[d]);
           const state = v === 'error' ? 'error' : v === undefined || v === 'loading' ? 'loading' : mark === '満席' ? 'full' : unavailableDay(v) ? 'off' : 'open';
           return { state, mark, accessibleLabel: `${longDate(d).trim()} ${state === 'loading' ? '空きを読み込み中' : state === 'error' ? '空きを読み込めませんでした' : state === 'off' ? reasonOf(d) : mark ?? ''}`.trim() };
-        }} />
+        }} />)}</DeferredSheet>}
 
       {day === 'loading' || day === undefined ? (
         <div role="status" aria-busy="true" className="space-y-2">

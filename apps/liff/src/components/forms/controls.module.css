@@ -29,6 +29,13 @@ input.nightInput:not([type='radio']):not([type='checkbox']) { height: var(--liff
 .endIcon { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--color-liff-sub, var(--v8-liff-sub, var(--color-ink-secondary))); pointer-events: none; display: flex; }
 .icon { width: 18px; height: 18px; flex-shrink: 0; }
 .select { appearance: none; padding-right: 40px; }
+.picker { display: block; min-height: 46px; padding-right: 40px; text-align: left; cursor: pointer; }
+/* 押せない時は元の見た目のまま薄くする。管理画面では決まりの値、LIFF には無いので共通のボタン（disabled:opacity-50）と同じ値。 */
+.picker:disabled { cursor: not-allowed; opacity: var(--polish-disabled-opacity, 0.5); }
+.picker:focus-visible { border-color: var(--color-liff-primary, var(--color-accent)); outline: 2px solid var(--color-status-info); outline-offset: 2px; }
+.pickerValue { display: block; }
+.pickerItem { display: inline-block; max-width: 100%; word-break: auto-phrase; overflow-wrap: anywhere; vertical-align: top; }
+.pickerPlaceholder { color: var(--color-liff-idle, var(--v8-liff-idle, var(--color-ink-faint))); }
 .note { margin: 0; font-size: 12px; line-height: 18px; color: var(--color-liff-sub, var(--v8-liff-sub, var(--color-ink-faint))); }
 .choice { display: flex; min-height: var(--liff-touch-size, 44px); align-items: center; gap: 10px; border: 0; outline: 1px solid var(--color-liff-line-strong, var(--v8-liff-slot-line, var(--color-border))); outline-offset: -1px; border-radius: 10px; padding: var(--liff-space-3, 12px) var(--liff-space-label, 14px); background: var(--color-canvas); color: var(--color-ink); font-size: 14px; line-height: 21px; }
 .choice[data-selected] { border-color: var(--color-liff-primary, var(--fe-phone-main, var(--v8-liff-primary, var(--color-accent)))); background: var(--color-liff-soft, var(--v8-liff-primary-soft, var(--color-accent-soft))); }

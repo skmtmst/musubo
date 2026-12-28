@@ -73,6 +73,15 @@ export async function scheduled(
             },
           }]);
         }
+        if (env.VISIT_STAMP_MILESTONE_ENABLED === 'true') {
+          await runIsolatedScheduledJobs([{
+            name: 'visit stamps',
+            run: async () => {
+              const { processVisitStampQueue } = await import('../services/visit-stamps.js');
+              await processVisitStampQueue(env);
+            },
+          }]);
+        }
       }
     }
     return;

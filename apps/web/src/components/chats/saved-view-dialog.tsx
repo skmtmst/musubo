@@ -48,6 +48,8 @@ export default function SavedViewDialog({
   open,
   initialValue,
   operators,
+  operatorsStatus,
+  onRetryOperators,
   existingNames,
   saving,
   emailInboxEnabled = true,
@@ -57,6 +59,9 @@ export default function SavedViewDialog({
   open: boolean
   initialValue: Omit<SavedViewDraft, 'name'>
   operators: Array<{ id: string; name: string }>
+  /** 担当者の一覧の読み込みの状態。渡した時だけ、読み込み中・失敗を欄に出す。 */
+  operatorsStatus?: 'loading' | 'ready' | 'error'
+  onRetryOperators?: () => void
   /** 同じ名前があるかを見るための一覧 */
   existingNames: string[]
   saving: boolean
@@ -274,6 +279,9 @@ export default function SavedViewDialog({
                   <dd className="w-40">
                     <EntitySelect clearable size="full"
                       aria-label="保存する担当者"
+                      noun="担当者"
+                      candidatesStatus={operatorsStatus} candidatesFixed={['unassigned']}
+                      onRetryCandidates={onRetryOperators}
                       placeholder="すべて"
                       value={assignee === 'all' ? '' : assignee}
                       onChange={(next) => setAssignee(next || 'all')}

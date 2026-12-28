@@ -6,6 +6,7 @@ import { formatYen as yen } from '@line-crm/shared';
  * 今の画面（app/nen/members の rank-view・friends の csv-export）から写した。
  * src/v8 は @/app を読めないので、同じ約束のまま持つ。
  */
+import { useRef } from 'react'
 import type { NenRankSettingsData } from '@/lib/nen-ranks-api'
 import StatusBadge from '@/components/shared/status-badge'
 import { formatDate as polishFormatDate } from '@/lib/format'
@@ -14,6 +15,16 @@ import { formatDate as polishFormatDate } from '@/lib/format'
 export type MemberTab = 'members' | 'ranks' | 'lifetime'
 export type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden'
 export type SavedHandler = (forAccountId: string, next: NenRankSettingsData) => void
+
+/** いま見ている店。替えるたびに中身を新しい物にするので、A→B→Aでも前のAとは別になる。 */
+export type ActiveShop = { current: { id: string | null } }
+
+/** 店を替えると中の画面は作り直されるので、その外側で持つ。 */
+export function useActiveShop(accountId: string | null): ActiveShop {
+  const shop = useRef({ id: accountId })
+  if (shop.current.id !== accountId) shop.current = { id: accountId }
+  return shop
+}
 
 /** 金額（円）。画面の数字はすべてこの形。 */
 export { yen };

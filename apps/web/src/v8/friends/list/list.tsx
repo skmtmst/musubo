@@ -186,6 +186,8 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
   const [allTags, setAllTags] = useState<Tag[]>([])
   const [operators, setOperators] = useState<Array<{ id: string; name: string }>>([])
   const [scenarios, setScenarios] = useState<Scenario[]>([])
+  /** 絞り込みの候補（タグ・担当・シナリオ）ごとの読み込みの状態。選んだ値を読み込み中・失敗で「今は選べません」と言わない。 */
+  const [optionStatus, setOptionStatus] = useState<Record<'tags' | 'operators' | 'scenarios', 'loading' | 'ready' | 'error'>>({ tags: 'loading', operators: 'loading', scenarios: 'loading' })
   const [marks, setMarks] = useState<SupportMarkListItem[]>([])
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [savedOpen, setSavedOpen] = useState(false)
@@ -397,33 +399,40 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
 
   const loadOptions = useCallback(async () => {
     const requestedAccountId = selectedAccountId
-    try {
-      const [tagResponse, operatorResponse, scenarioResponse] = await Promise.all([
-        api.tags.list(requestedAccountId ? { accountId: requestedAccountId } : undefined),
-        loadOperators(requestedAccountId),
-        api.scenarios.list(requestedAccountId ? { accountId: requestedAccountId } : undefined),
-      ])
-      if (loadContextRef.current.accountId !== requestedAccountId) return
-      if (tagResponse.success) setAllTags(tagResponse.data)
-      if (operatorResponse.success) setOperators(operatorResponse.data)
-      if (scenarioResponse.success) setScenarios(scenarioResponse.data)
-      setOptionsFailed(false)
-    } catch {
-      if (loadContextRef.current.accountId !== requestedAccountId) return
-      setOptionsFailed(true)
-    }
+    /* 前のアカウントの候補を、詳細条件・保存した検索・まとめて操作の窓へ渡さない。 */
+    setAllTags([]); setOperators([]); setScenarios([])
+    setOptionStatus({ tags: 'loading', operators: 'loading', scenarios: 'loading' })
+    setOptionsFailed(false)
+    const current = () => loadContextRef.current.accountId === requestedAccountId
+    /* 種類ごとに届いた順で出す。遅い1本がほかの種類を待たせない。 */
+    const settle = <T,>(kind: 'tags' | 'operators' | 'scenarios', request: () => Promise<{ success: boolean; data?: T }>, apply: (data: T) => void) =>
+      Promise.resolve().then(request).then((result) => {
+        if (!current()) return
+        if (result.success && result.data !== undefined) apply(result.data)
+        const ready = result.success && result.data !== undefined
+        setOptionStatus((now) => ({ ...now, [kind]: ready ? 'ready' : 'error' }))
+        if (!ready) setOptionsFailed(true)
+      }, () => {
+        if (!current()) return
+        setOptionStatus((now) => ({ ...now, [kind]: 'error' }))
+        setOptionsFailed(true)
+      })
+    await Promise.all([
+      settle('tags', () => api.tags.list(requestedAccountId ? { accountId: requestedAccountId } : undefined), setAllTags),
+      settle('operators', () => loadOperators(requestedAccountId), setOperators),
+      settle('scenarios', () => api.scenarios.list(requestedAccountId ? { accountId: requestedAccountId } : undefined), setScenarios),
+    ])
   }, [selectedAccountId])
 
   const loadMarks = useCallback(async () => {
     const requestedAccountId = selectedAccountId
-    if (!requestedAccountId || !marksEnabled) {
-      setMarks([])
-      return
-    }
+    setMarks([])
+    if (!requestedAccountId || !marksEnabled) return
     try {
       const markResponse = await api.supportMarks.list(requestedAccountId, { suppressFeatureDisabledEvent: true })
       if (loadContextRef.current.accountId !== requestedAccountId) return
       if (markResponse.success) setMarks(markResponse.data)
+      else setOptionsFailed(true)
     } catch {
       if (loadContextRef.current.accountId !== requestedAccountId) return
       setOptionsFailed(true)
@@ -739,7 +748,7 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
   )
 
   const primaryFilter = (
-    <SaveErrorField names={["selectedTagId","tagId","selected_tag_id"]}><EntitySelect kind="tag" aria-label="タグで絞り込む" width={119} value={selectedTagId} valuePrefix="タグ"
+    <SaveErrorField names={["selectedTagId","tagId","selected_tag_id"]}><EntitySelect kind="tag" aria-label="タグで絞り込む" width={119} value={selectedTagId} valuePrefix="タグ" noun="タグ" candidatesStatus={optionStatus.tags} candidatesFixed={['']} onRetryCandidates={() => void loadOptions()}
           onChange={(value) => resetPageWith(() => setSelectedTagId(value))}
           options={prefixed('タグ', [{ value: '', label: 'すべて' }, ...allTags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))])} /></SaveErrorField>
   )
@@ -780,10 +789,10 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
         <SaveErrorField names={["responseFilter","response_filter"]}><Select aria-label="対応状況で絞り込む" size="full" value={responseFilter}
           onChange={(value) => resetPageWith(() => setResponseFilter(value as ResponseFilter))}
           options={prefixed('対応', [{ value: 'all', label: 'すべて' }, { value: 'unhandled', label: '未対応のみ', pill: <StatusBadge tone="danger">未対応のみ</StatusBadge> }])} /></SaveErrorField>
-        <SaveErrorField names={["operatorId","operator_id"]}><EntitySelect aria-label="担当で絞り込む" size="full" value={operatorId} valuePrefix="担当者"
+        <SaveErrorField names={["operatorId","operator_id"]}><EntitySelect aria-label="担当で絞り込む" size="full" value={operatorId} valuePrefix="担当者" noun="担当者" candidatesStatus={optionStatus.operators} candidatesFixed={['']} onRetryCandidates={() => void loadOptions()}
           onChange={(value) => resetPageWith(() => setOperatorId(value))}
           options={prefixed('担当者', [{ value: '', label: 'すべて' }, ...operators.map((operator) => ({ ...entityOptionMetadata(operator), value: operator.id, label: operator.name }))])} /></SaveErrorField>
-        <SaveErrorField names={["scenarioId","scenario_id"]}><EntitySelect kind="scenario" aria-label="シナリオで絞り込む" size="full" value={scenarioId} valuePrefix="シナリオ"
+        <SaveErrorField names={["scenarioId","scenario_id"]}><EntitySelect kind="scenario" aria-label="シナリオで絞り込む" size="full" value={scenarioId} valuePrefix="シナリオ" noun="シナリオ" candidatesStatus={optionStatus.scenarios} candidatesFixed={['']} onRetryCandidates={() => void loadOptions()}
           onChange={(value) => resetPageWith(() => setScenarioId(value))}
           options={prefixed('シナリオ', [{ value: '', label: 'すべて' }, ...scenarios.map((scenario) => ({ ...entityOptionMetadata(scenario), value: scenario.id, label: scenario.name }))])} /></SaveErrorField>
         <Button fullWidth filterActive={advanced !== null} aria-haspopup="dialog"

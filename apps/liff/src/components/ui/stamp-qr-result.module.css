@@ -2,8 +2,9 @@
 .mark { width:calc(var(--spacing) * 14); height:calc(var(--spacing) * 14); background:var(--color-liff-chip); color:var(--color-liff-sub); display:flex; align-items:center; justify-content:center; }
 .success { color:var(--color-liff-primary); background:var(--color-liff-ok-bg); }
 .wait { color:var(--color-liff-wait-ink); background:var(--color-liff-wait-bg); }
-.heading { font-size:var(--text-xl); line-height:1.5; font-weight:700; white-space:pre-line; margin:0; }
-.description { font-size:var(--text-sm); line-height:1.6; color:var(--color-liff-sub); margin:0; }
+.heading { font-size:var(--text-xl); line-height:1.5; font-weight:700; white-space:pre-line; word-break:auto-phrase; margin:0; }
+/* 文節で折る（「一度出／して」のように語の途中で折らない）。 */
+.description { font-size:var(--text-sm); line-height:1.6; color:var(--color-liff-sub); word-break:auto-phrase; margin:0; }
 .card { position:relative; width:100%; border-radius:var(--liff-radius-lg); overflow:hidden; }
 .background { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
 .content { position:relative; padding:calc(var(--spacing) * 3.5); display:flex; flex-direction:column; gap:calc(var(--spacing) * 2.5); }

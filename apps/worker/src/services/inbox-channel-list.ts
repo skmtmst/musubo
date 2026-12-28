@@ -8,7 +8,8 @@ import { getVisibleLineAccountScope } from './account-access.js';
 import { pullInstagramDmsForAccount } from './instagram-dm-pull.js';
 import { instagramInboxList, instagramInboxCounts } from './instagram-inbox-list.js';
 import { instagramConfig } from './instagram.js';
-import { storeEmailFilter, emailStatuses } from './account-email-filter.js';
+import { storeEmailFilter, emailStatuses, lastIncomingAt, newest, unread } from './account-email-filter.js';
+import { pullOpenedStoreMail, REPLY_COLUMNS, replyState, type ReplyRow } from '../features/store-mail/index.js';
 
 /** オフセットの無い既存のDB時刻はJST。経路が違っても同じ時刻の値で比較する。 */
 export function inboxTime(value: unknown): number {
@@ -29,18 +30,18 @@ function emailFilter(filters: Filters, quickFilter?: string) {
 export async function storeEmailInboxList(db: Env['Bindings']['DB'], filters: Filters, paging: Paging): Promise<Item[]> {
   const filter = emailFilter(filters, paging.quickFilter);
   const cursorAt = paging.beforeAt ? new Date(inboxTime(paging.beforeAt)).toISOString() : null;
-  const unread = '(r.last_message_id IS NOT (SELECT id FROM account_email_messages WHERE thread_id=t.id ORDER BY created_at DESC,id DESC LIMIT 1))';
   const cursor = cursorAt && paging.beforeId
     ? ` AND ${paging.unreadFirst && paging.beforeUnread !== null ? `(${unread} < ? OR (${unread} = ? AND (` : '('}${followTimeSql('t.last_message_at')} < julianday(?) OR (${followTimeSql('t.last_message_at')} = julianday(?) AND 'email:'||t.id < ?))${paging.unreadFirst && paging.beforeUnread !== null ? '))' : ''}` : '';
   const cursorBinds = cursorAt && paging.beforeId ? [...(paging.unreadFirst && paging.beforeUnread !== null ? [paging.beforeUnread, paging.beforeUnread] : []), cursorAt,cursorAt,paging.beforeId] : [];
   const pages = await Promise.all(filters.accounts.map(async account => {
     const result = await db.prepare(`SELECT 'email:'||t.id AS id,t.id AS threadId,c.account_id AS lineAccountId,c.id AS connectionId,
       COALESCE(NULLIF(t.customer_name,''),t.customer_email) AS friendName,t.status,t.revision,t.last_message_at AS lastMessageAt,
-      ${unread} AS isUnread,(SELECT substr(body_text,1,200) FROM account_email_messages WHERE thread_id=t.id ORDER BY created_at DESC,id DESC LIMIT 1) AS lastMessageContent
+      ${unread} AS isUnread,(SELECT substr(body_text,1,200) FROM account_email_messages WHERE id=${newest}) AS lastMessageContent,
+      (SELECT direction FROM account_email_messages WHERE id=${newest}) AS lastMessageDirection,${REPLY_COLUMNS}
       ${filter.sql}${cursor} ORDER BY ${paging.unreadFirst ? `${unread} DESC,` : ''}${followTimeSql('t.last_message_at')} DESC,t.id DESC LIMIT ?`)
       .bind(filters.staffId,account,...filter.binds,...cursorBinds,paging.limit).all<Record<string,unknown>>();
-    return result.results.map(row => ({...row,id:String(row.id),channel:'email',emailSource:'account',canReply:false,friendId:'',friendPictureUrl:null,
-      operatorId:null,operatorName:null,isAttention:false,notes:null,lastMessageDirection:'incoming',lastMessageType:'text',
+    return result.results.map(({mailbox,account_name,customer_email,sender_email,login,failed_at,...row}) => ({...row,id:String(row.id),channel:'email',emailSource:'account',canReply:replyState({mailbox,account_name,customer_email,sender_email,login,failed_at} as ReplyRow).canReply,friendId:'',friendPictureUrl:null,
+      operatorId:null,operatorName:null,isAttention:false,notes:null,lastMessageType:'text',
       isUnread:Boolean(row.isUnread),lastMessageAt:row.lastMessageAt == null ? null : String(row.lastMessageAt),createdAt:row.lastMessageAt,updatedAt:row.lastMessageAt}));
   }));
   return pages.flat();
@@ -51,7 +52,7 @@ export async function storeEmailInboxCounts(db: Env['Bindings']['DB'], filters: 
     const filter = emailFilter(filters);
     const row = await db.prepare(`SELECT COUNT(*) AS total,
       SUM(t.status='unread') AS replies,
-      SUM(t.status='unread' AND ${followTimeSql('t.last_message_at')}<=julianday(?)) AS overdue
+      SUM(t.status='unread' AND ${followTimeSql(lastIncomingAt)}<=julianday(?)) AS overdue
       ${filter.sql}`).bind(new Date(Date.now()-3600000).toISOString(),filters.staffId,account,...filter.binds)
       .first<{total:number;replies:number|null;overdue:number|null}>();
     return {all:row?.total ?? 0,reply:row?.replies ?? 0,overdue:row?.overdue ?? 0};
@@ -109,6 +110,11 @@ export async function inboxChannelList(c: Context<Env>, lineList: (limit?: numbe
       if (background) background.waitUntil(pullTask);
       else await pullTask;
     }
+  }
+  if ((channel === 'email' || channel === 'all') && !rawBeforeAt) {
+    // 受信箱を開いた時は、お店のメールを裏で読みに行く。一覧は待たせない。
+    const pulling = pullOpenedStoreMail(c.env, filters.accounts).catch(() => logger.warn('store_mail_open_pull_failed'));
+    try { c.executionCtx.waitUntil(pulling); } catch { await pulling; }
   }
   const fetchPaging = {...paging,limit:paging.limit+1};
   let line: Item[] = [];

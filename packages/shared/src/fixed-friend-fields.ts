@@ -1,4 +1,4 @@
-import { normalizeAllergen } from './allergy-state.js';
+import { ALLERGY_TEXT_MAX, allergyTextLength, normalizeAllergen } from './allergy-state.js';
 import { jstCalendar } from './jst-datetime.js';
 
 /** フォーム・情報欄・要点の欄が共通で使う10項目。IDは配布先に持ち込まない。 */
@@ -32,7 +32,12 @@ export function allergyValues(raw: unknown): string[] {
   return [...new Set(values.filter((value): value is string => typeof value === 'string').map(value => normalizeAllergen(value)).filter(Boolean))];
 }
 
-export function validateAllergyValues(raw: unknown): { ok: true; values: string[] } | { ok: false; error: string } {
+/**
+ * アレルギーの値を確かめる（フォームの検証・友だち情報の保存・お店の候補の設定で共通）。
+ * 1つの長さは allergyTextLength で数えて ALLERGY_TEXT_MAX まで。
+ * keep に今の保存値を渡すと、その中に同じ文字がある値は長さで断らない（前の決まりで保存できた値を、変えていないのに断らない）。
+ */
+export function validateAllergyValues(raw: unknown, options: { keep?: unknown } = {}): { ok: true; values: string[] } | { ok: false; error: string } {
   let parsed = raw;
   if (typeof raw === 'string' && raw.trim().startsWith('[')) {
     try { parsed = JSON.parse(raw); } catch { return { ok: false, error: 'アレルギーの値を確認してください' }; }
@@ -40,10 +45,18 @@ export function validateAllergyValues(raw: unknown): { ok: true; values: string[
   if (parsed == null || parsed === '') return { ok: true, values: [] };
   if (typeof parsed !== 'string' && !Array.isArray(parsed)) return { ok: false, error: 'アレルギーは文字を複数選んでください' };
   const items = Array.isArray(parsed) ? parsed : [parsed];
-  if (items.length > 32 || items.some(value => typeof value !== 'string' || !value.trim() || value.trim().length > 100)) {
-    return { ok: false, error: 'アレルギーは32個まで、1つ100文字以内で入力してください' };
+  const kept = new Set(keptAllergyTexts(options.keep));
+  if (items.length > 32 || items.some(value => typeof value !== 'string' || !value.trim() || (allergyTextLength(value) > ALLERGY_TEXT_MAX && !kept.has(value.trim()) && !kept.has(normalizeAllergen(value))))) {
+    return { ok: false, error: `アレルギーは32個まで、1つ${ALLERGY_TEXT_MAX}文字以内で入力してください` };
   }
   return { ok: true, values: allergyValues(items) };
+}
+/** 今の保存値（配列・JSON・旧文字）の文字。整える前と整えた後の両方を持つ（保存は整えた後の文字のため）。 */
+function keptAllergyTexts(raw: unknown): string[] {
+  let parsed = raw;
+  if (typeof raw === 'string') { try { const value: unknown = JSON.parse(raw); if (Array.isArray(value)) parsed = value; } catch { /* 旧文字値 */ } }
+  const values = (Array.isArray(parsed) ? parsed : typeof parsed === 'string' ? [parsed] : []).filter((value): value is string => typeof value === 'string');
+  return values.flatMap(value => [value.trim(), normalizeAllergen(value)]);
 }
 
 /** 日本の暦で満年齢を計算。暦に無い・未来の誕生日なら回答年齢を使う。 */

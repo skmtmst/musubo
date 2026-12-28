@@ -4,6 +4,7 @@ import { jstNow } from '../utils.js';
 import { computeNextDeliveryAt } from '../scenario-schedule.js';
 import { type DeliveryMode } from './types.js';
 import { parseScenarioVersionSteps, getScenarioPublishedVersion } from './snapshots.js';
+import { type WriteCondition } from './reference-tenant.js';
 import { getFriendScenarioById, completeFriendScenario } from './enrollment-shared.js';
 
 
@@ -29,7 +30,14 @@ export async function enrollFriendInScenario(
   friendId: string,
   scenarioId: string,
   sourceEnrollmentId?: string,
-  options: { replacingScenarioId?: string | null; move?: { id: string; revision: number; status: string } } = {},
+  options: {
+    replacingScenarioId?: string | null;
+    move?: { id: string; revision: number; status: string };
+    /** move とは組み合わせない。読み終えた購読を消して最初から始める。登録が断られた時は、読み終えた記録を残す。 */
+    restart?: boolean;
+    /** 登録する瞬間にも成り立っていなければならない条件。 */
+    onlyIf?: WriteCondition;
+  } = {},
 ): Promise<FriendScenario | null> {
   const id = sourceEnrollmentId ?? crypto.randomUUID();
   if (sourceEnrollmentId) {
@@ -103,9 +111,21 @@ export async function enrollFriendInScenario(
       ))
   )`;
   const admissionBinds = [scenarioId, friendId, scenarioId, options.replacingScenarioId ?? null, options.replacingScenarioId ?? null];
-  const publishedGuard = options.move ? ' AND EXISTS (SELECT 1 FROM scenarios WHERE id=? AND current_published_version_id=?)' : '';
-  const publishedBinds = options.move ? [scenarioId,version.id] : [];
+  // 読んだ公開版と違う版が出ていたら、まとめて行う登録はやり直しに任せる。
+  const guarded = Boolean(options.move || options.restart || options.onlyIf);
+  const writeGuard = (guarded ? ' AND EXISTS (SELECT 1 FROM scenarios WHERE id=? AND current_published_version_id=?)' : '')
+    + (options.onlyIf ? ` AND (${options.onlyIf.sql})` : '');
+  const writeGuardBinds = [...(guarded ? [scenarioId, version.id] : []), ...(options.onlyIf?.binds ?? [])];
   const save = async (insert: D1PreparedStatement): Promise<boolean> => {
+    if (options.restart) {
+      // 登録できた時だけ、前に読み終えた購読を消す。断られた時は2つ目の文が何も消さない。
+      const [inserted] = await db.batch([
+        insert,
+        db.prepare(`DELETE FROM friend_scenarios WHERE friend_id = ? AND scenario_id = ? AND status = 'completed' AND id != ?
+          AND EXISTS (SELECT 1 FROM friend_scenarios WHERE id = ?)`).bind(friendId, scenarioId, id, id),
+      ]);
+      return Boolean(inserted.meta.changes);
+    }
     if (!options.move) return Boolean((await insert.run()).meta.changes);
     try {
       const results = await db.batch([
@@ -128,9 +148,9 @@ export async function enrollFriendInScenario(
     const insert = db
       .prepare(
         `INSERT OR IGNORE INTO friend_scenarios (id, friend_id, scenario_id, current_step_order, status, started_at, next_delivery_at, published_version_id, updated_at)
-         SELECT ?, ?, ?, 0, 'completed', ?, NULL, ?, ? WHERE ${admissionSql}${publishedGuard}`,
+         SELECT ?, ?, ?, 0, 'completed', ?, NULL, ?, ? WHERE ${admissionSql}${writeGuard}`,
       )
-      .bind(id, friendId, scenarioId, now, version.id, now, ...admissionBinds, ...publishedBinds);
+      .bind(id, friendId, scenarioId, now, version.id, now, ...admissionBinds, ...writeGuardBinds);
 
     if (!await save(insert)) return null;
 
@@ -159,9 +179,9 @@ export async function enrollFriendInScenario(
   const insert = db
     .prepare(
       `INSERT OR IGNORE INTO friend_scenarios (id, friend_id, scenario_id, current_step_order, status, started_at, next_delivery_at, published_version_id, updated_at)
-       SELECT ?, ?, ?, -1, 'active', ?, ?, ?, ? WHERE ${admissionSql}${publishedGuard}`,
+       SELECT ?, ?, ?, -1, 'active', ?, ?, ?, ? WHERE ${admissionSql}${writeGuard}`,
     )
-    .bind(id, friendId, scenarioId, now, nextDeliveryAt, version.id, now, ...admissionBinds, ...publishedBinds);
+    .bind(id, friendId, scenarioId, now, nextDeliveryAt, version.id, now, ...admissionBinds, ...writeGuardBinds);
 
   if (!await save(insert)) return null;
 

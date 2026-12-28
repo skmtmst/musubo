@@ -5,16 +5,18 @@ import { logger } from '@line-crm/shared/server';
 import { bearerToken } from './auth-http.js';
 import { isPublicApiBoundary, isPublicFormDefinition } from './public-api-boundary.js';
 import { mfaEncryptionConfigured } from '../lib/mfa-config.js';
+import { STORE_DEVICE_IDLE_LOCK_MS, computeStoreDeviceSessionExpiryMs } from '@line-crm/shared';
 import type { Context, Next } from 'hono';
-import { deleteAdminSession, getPlatformSetting, getStaffByAdminSession, getStaffByApiKey } from '@line-crm/db';
+import { deleteAdminSession, getAdminSessionByTokenHash, getPlatformSetting, getStaffByAdminSession, getStaffByApiKey, setPlatformSetting } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { isForbiddenWhileImpersonating, resolveImpersonation } from './impersonation.js';
 import { isOutputRequest } from './output-request.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
-import { ADMIN_SESSION_BEARER_PREFIX, CSRF_HEADER, adminSessionTokenFromCookie, csrfTokenFromCookie, sha256Hex } from './auth/credentials/auth.js';
+import { ADMIN_SESSION_BEARER_PREFIX, CSRF_HEADER, adminSessionTokenFromCookie, adminSessionTokenHashFromRequest, csrfTokenFromCookie, sha256Hex } from './auth/credentials/auth.js';
 import { toAuthenticatedStaff, isTenantUnavailable, isTenantSuspensionExemptPath, TENANT_SUSPENDED_CODE, TENANT_SUSPENDED_ERROR, type AuthenticatedStaff } from './auth/principal/auth.js';
 import { gap2ReadOperation, gap2SelfPreference, readOperationPermissions, restaurantChannelTaskPermissions, permissionForApiPath, isStaffSelfEndpoint, isStaffExplicitAllow } from './auth/permissions/auth.js';
 import { isHqBusinessOperation } from './hq-role-policy.js';
+import { isForbiddenForStoreDevice, isStoreDeviceStaff } from './store-device-guard.js';
 
 export { ADMIN_AUTH_COOKIE, ADMIN_SESSION_BEARER_PREFIX, CSRF_COOKIE, CSRF_HEADER, SESSION_DEFAULT_MAX_AGE, SESSION_REMEMBER_MAX_AGE, SESSION_MAX_AGE, adminSessionTokenHashFromRequest, adminSessionTokenFromCookie, csrfTokenFromCookie, adminSessionCookie, csrfCookie, expiredCookie, sha256Hex } from './auth/credentials/auth.js';
 export { toAuthenticatedStaff, isTenantUnavailable, isTenantSuspensionExemptPath, TENANT_SUSPENDED_CODE, TENANT_SUSPENDED_ERROR, type AuthenticatedStaff, type StaffRole, type TenantStatus } from './auth/principal/auth.js';
@@ -22,6 +24,46 @@ export { gap2ReadOperation, permissionForApiPath, isStaffSelfRouteTemplate, isSt
 export { isPublicApiBoundary } from './public-api-boundary.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const STORE_DEVICE_LAST_ACTION_PREFIX = 'auth.store_device.last_action:';
+
+function parseAdminSessionCreatedAtMs(raw: string | null | undefined): number {
+  if (!raw || typeof raw !== 'string') return Number.NaN;
+  const trimmed = raw.trim();
+  if (!trimmed) return Number.NaN;
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed)) {
+    return Date.parse(trimmed);
+  }
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(trimmed)) {
+    return Date.parse(`${trimmed.replace(' ', 'T')}Z`);
+  }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(trimmed)) {
+    return Date.parse(`${trimmed}+09:00`);
+  }
+  return Date.parse(trimmed);
+}
+
+/**
+ * 店舗端末の無操作30分判定で「人の操作」として数える通信。
+ * 自動の読み直し（reservations/day・ledger・opening-hours・floors・auth/session 等）は含めない。
+ */
+function isStoreDeviceHumanActionRequest(method: string, path: string, touch?: string): boolean {
+  const upper = method.toUpperCase();
+  if (!SAFE_METHODS.has(upper)) {
+    return path !== '/api/auth/logout' && path !== '/api/client-errors' && path !== '/api/me/presence';
+  }
+  if (upper !== 'GET') return false;
+  if (path === '/api/auth/session') {
+    return touch === '1';
+  }
+  return (
+    path === '/api/staff'
+    || path === '/api/restaurant-test/reservations/operator-verify'
+    || path === '/api/restaurant-test/availability'
+    || path === '/api/restaurant-test/customers/search'
+    || path === '/api/restaurant-test/customers/history'
+    || /^\/api\/restaurant-test\/reservations\/(?!day$|ledger$|operator-verify$)[^/]+$/.test(path)
+  );
+}
 
 export async function authenticateAdminSession(
   c: Context<Env>,
@@ -30,8 +72,30 @@ export async function authenticateAdminSession(
   return timingSpan(c, 'session', async () => {
     if (!token) return null;
     const tokenHash = await sha256Hex(token);
-    const staff = await timingSpan(c, 'staff', () => getStaffByAdminSession(c.env.DB, tokenHash, new Date().toISOString()));
+    const nowMs = Date.now();
+    const staff = await timingSpan(c, 'staff', () => getStaffByAdminSession(c.env.DB, tokenHash, new Date(nowMs).toISOString()));
     if (!staff) return null;
+    const authenticated = toAuthenticatedStaff(staff);
+    if (isStoreDeviceStaff(authenticated)) {
+      const [sessionRow, lastActionRaw] = await Promise.all([
+        getAdminSessionByTokenHash(c.env.DB, tokenHash),
+        getPlatformSetting(c.env.DB, `${STORE_DEVICE_LAST_ACTION_PREFIX}${tokenHash}`),
+      ]);
+      const createdMs = parseAdminSessionCreatedAtMs(sessionRow?.created_at);
+      if (!Number.isFinite(createdMs) || nowMs >= computeStoreDeviceSessionExpiryMs(createdMs)) {
+        await deleteAdminSession(c.env.DB, tokenHash);
+        return null;
+      }
+      const parsedLastActionMs = lastActionRaw ? Number(lastActionRaw) : Number.NaN;
+      const lastActionMs =
+        Number.isFinite(parsedLastActionMs) && parsedLastActionMs > 0
+          ? parsedLastActionMs
+          : createdMs;
+      if (nowMs - lastActionMs >= STORE_DEVICE_IDLE_LOCK_MS) {
+        await deleteAdminSession(c.env.DB, tokenHash);
+        return null;
+      }
+    }
     const configured = mfaEncryptionConfigured(c.env.TOTP_ENCRYPTION_KEY);
     const registered = Boolean(staff.totp_enabled_at && staff.totp_secret_enc);
     // 方針と確認済みの印は独立。未登録者の印は読んでも許可できないので取らない。
@@ -176,6 +240,10 @@ async function authenticateRequest(c: Context<Env>, next: Next): Promise<Respons
     return c.json({ success: false, error: '閲覧のみの権限では書き出しを実行できません' }, 403);
   }
 
+  if (isStoreDeviceStaff(staff) && isForbiddenForStoreDevice(method, path, c.req.query('format'))) {
+    return c.json({ success: false, error: 'この端末ではこの機能を操作する権限がありません' }, 403);
+  }
+
   //  staff は deny-by-default。権限表に無い管理 API は
   // 本人・自組織と明示許可の口以外すべて 403。owner/admin は従来どおり通す。
   // 運営メンバーは、運営会社の統括に属する通常の staff として作る。
@@ -209,7 +277,20 @@ async function authenticateRequest(c: Context<Env>, next: Next): Promise<Respons
   }
 
   c.set('staff', staff);
-  return next();
+  const trackHumanAction =
+    isStoreDeviceStaff(staff)
+    && staff.credential === 'session'
+    && isStoreDeviceHumanActionRequest(method, path, c.req.query('touch'));
+  const sessionTokenHash = trackHumanAction ? await adminSessionTokenHashFromRequest(c) : null;
+  await next();
+  if (sessionTokenHash && c.res.status < 400) {
+    await setPlatformSetting(
+      c.env.DB,
+      `${STORE_DEVICE_LAST_ACTION_PREFIX}${sessionTokenHash}`,
+      String(Date.now()),
+      staff.id,
+    );
+  }
 }
 
 const timedAuthentication = timingMiddleware('auth', authenticateRequest);

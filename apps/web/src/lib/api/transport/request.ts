@@ -1,9 +1,11 @@
-import { responseApiError } from './errors'
+import { ApiError, responseApiError } from './errors'
 import { announceApiMutation } from './mutation-events'
+import { passMutationGate } from './mutation-gate'
 import type { FeatureDisabledEventDetail, FetchApiOptions, ApiAccountEventDetail } from '../types/transport'
 import { getFeatureDisabledContext } from '../../feature-disabled-context'
 import { FEATURE_DISABLED_EVENT, getCsrfToken, API_URL, MUTATING_METHODS, apiReadScope } from './session'
 import { adminSessionHeaders } from '../../admin-session'
+import { storeDeviceOperatorHeaders } from '../../store-device-operator-state'
 import { fetchWithNetworkMessage, extractApiErrorCode, extractApiErrorData, extractUnresolvedVariableData } from './errors'
 import { SESSION_LOST_EVENT } from '../../session-events'
 import { canonicalApiPath, clearApiReadCache, shareApiRead, synchronizeApiReadScope } from './read-cache'
@@ -92,7 +94,7 @@ export function isSessionLostExempt(code: string | undefined): boolean {
   return code !== undefined && SESSION_LOST_EXEMPT_CODES.has(code)
 }
 
-export function reportServerFailure(path: string, status: number): void {
+export function reportServerFailure(path: string, status: number, detail?: { method?: string; code?: string }): void {
   if (typeof window === 'undefined' || path === '/api/client-errors') return
   const token = getCsrfToken()
   void (async () => {
@@ -107,6 +109,8 @@ export function reportServerFailure(path: string, status: number): void {
         },
         body: JSON.stringify({
           message: `API ${status}: ${path}`,
+          method: detail?.method,
+          code: detail?.code,
           path: `${window.location.origin}${window.location.pathname}`,
           occurredAt: new Date().toISOString(),
         }),
@@ -151,6 +155,23 @@ function announceRequestFailure(detail: ResponseEvent, context: ApiAccountEventD
 }
 
 async function requestApi<T>(path: string, options: FetchApiOptions | undefined, context?: ApiAccountEventDetail): Promise<T> {
+  const method = (options?.method ?? 'GET').toUpperCase()
+  if (!MUTATING_METHODS.has(method)) return sendRequest<T>(path, options, context)
+  const pass = passMutationGate(method, path)
+  if (!pass) return sendRequest<T>(path, options, context)
+  const settle = await pass ?? (() => {})
+  try {
+    const body = await sendRequest<T>(path, options, context)
+    settle(body && typeof body === 'object' && 'success' in body && body.success === false ? 'failed' : 'saved')
+    return body
+  } catch (error) {
+    // 4xx は断られた印。それ以外は、届いて保存されたかもしれない。
+    settle(error instanceof ApiError && error.status >= 400 && error.status < 500 ? 'failed' : 'unknown')
+    throw error
+  }
+}
+
+async function sendRequest<T>(path: string, options: FetchApiOptions | undefined, context?: ApiAccountEventDetail): Promise<T> {
   const { accountId: _accountId, suppressFeatureDisabledEvent: _suppressEvent, ...requestInit } = options ?? {}
   const method = (options?.method ?? 'GET').toUpperCase()
   const csrfHeaders: Record<string, string> = {}
@@ -166,6 +187,7 @@ async function requestApi<T>(path: string, options: FetchApiOptions | undefined,
   const headers: Record<string, string> = {
     ...(!isBodylessMethod && (requestBody == null || typeof requestBody === 'string') ? { 'Content-Type': 'application/json' } : {}),
     ...adminSessionHeaders(),
+    ...(MUTATING_METHODS.has(method) ? storeDeviceOperatorHeaders() : {}),
     ...csrfHeaders,
   }
   const suppliedHeaders = options?.headers instanceof Headers || Array.isArray(options?.headers)
@@ -183,10 +205,10 @@ async function requestApi<T>(path: string, options: FetchApiOptions | undefined,
     credentials: 'include',
     headers,
   })
-  if (res.status >= 500) reportServerFailure(path, res.status)
   if (!res.ok) {
     const raw = await res.text()
     const code = extractApiErrorCode(raw)
+    if (res.status >= 500) reportServerFailure(path, res.status, { method, code })
     /*
      * 401 は「セッションがサーバーに届いていない」。
      *

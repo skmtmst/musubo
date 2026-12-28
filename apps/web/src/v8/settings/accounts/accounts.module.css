@@ -63,9 +63,10 @@
   flex-direction: column;
   gap: var(--tpl-sa-step-text-gap);
   min-width: 0;
+  overflow: hidden;
 }
 
-.colConn { flex: 0 0 var(--tpl-sa-acc-conn-w); }
+.colConn { flex: 0 0 calc(var(--tpl-sa-acc-conn-w) + var(--space-24)); }
 .colHook { flex: 0 0 var(--tpl-sa-acc-hook-w); }
 .colDefault { flex: 0 0 var(--tpl-sa-acc-default-w); }
 .colMenu { flex: 0 0 var(--tpl-sa-acc-menu-w); }
@@ -85,6 +86,8 @@
 }
 
 .name {
+  display: block;
+  max-width: 100%;
   overflow: hidden;
   font-weight: 600;
   text-overflow: ellipsis;
@@ -92,6 +95,8 @@
 }
 
 .sub {
+  display: block;
+  max-width: 100%;
   overflow: hidden;
   color: var(--color-ink-faint);
   font-size: var(--text-micro);

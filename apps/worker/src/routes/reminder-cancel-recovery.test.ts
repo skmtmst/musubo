@@ -10,13 +10,13 @@
  * 1ファイルで2接続 (route側と割込み/cron側) を同じDBファイルに張る。
  * 外部 LINE・Google へは送らない。
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { Hono } from 'hono';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import {
   cancelV6RemindersForSource,
@@ -74,10 +74,10 @@ const { default: booking } = await import('./booking.js');
 const { default: events } = await import('./events.js');
 
 // 登録は配信予定より前に済んだ固定時刻で作る。取消・送信の交差を検査する。
-const BOOTSTRAP = readFileSync(
-  join(process.cwd(), '../../packages/db/bootstrap.sql'),
-  'utf8',
-);
+const BOOTSTRAP = readFileSync(join(process.cwd(), '../../packages/db/bootstrap.sql'), 'utf8');
+const TEMPLATE_DIR = mkdtempSync(join(tmpdir(), 'dual-db-template-'));
+const TEMPLATE_DB = (() => { const f = join(TEMPLATE_DIR, 'template.db'); const d = new Database(f); d.exec(BOOTSTRAP); d.close(); return f; })();
+afterAll(() => rmSync(TEMPLATE_DIR, { recursive: true, force: true }));
 
 type Fault = (sql: string) => boolean;
 /**
@@ -90,9 +90,9 @@ type AfterRun = (sql: string) => void | Promise<void>;
 function openDualDb() {
   const dir = mkdtempSync(join(tmpdir(), 'n065-654-'));
   const file = join(dir, 'test.db');
+  copyFileSync(TEMPLATE_DB, file);
   const raw1 = new Database(file);
   raw1.exec('PRAGMA journal_mode=WAL');
-  raw1.exec(BOOTSTRAP);
   raw1.pragma('foreign_keys = OFF');
   const raw2 = new Database(file);
   raw2.pragma('foreign_keys = OFF');

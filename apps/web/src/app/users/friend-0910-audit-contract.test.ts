@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -75,7 +75,7 @@ describe('UID絞り込みはAPIと画面を通して全件へかかる', () => {
     await waitFor(() => expect(mocks.grouped).toHaveBeenCalled())
     const uidSelect = screen.getByRole('button', { name: 'UID連携で絞り込む' })
     fireEvent.click(uidSelect)
-    fireEvent.click(await screen.findByText('UID：連携済み'))
+    fireEvent.click(within(await screen.findByRole('option', { name: '連携済み' })).getByText('連携済み'))
     await waitFor(() => expect(mocks.grouped).toHaveBeenCalledWith(expect.objectContaining({ uid: 'linked', page: 1 })))
   })
 })

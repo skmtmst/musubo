@@ -16,7 +16,7 @@ export function useScenarioReads({
   setLoading, setError, setScenarioMissing, id,
   setScenario, shownUpdatedAtRef, setConflict, setEditForm,
   saveErrors, loading, scenario, readAccountId = scenario?.lineAccountId ?? null, setConflictLatest,
-  setStats, setTemplates, setTags, setActionCounts,
+  setStats, setTemplates, setTags, setTagsStatus, tagsRetry = 0, setActionCounts,
   triggerCount, triggerRevision, simulationResult, setSimulationResult,
   setRuns, simRetry, setTriggerCount, setTriggerItems,
   setPreviewLabels,
@@ -37,6 +37,9 @@ export function useScenarioReads({
   setStats: Dispatch<SetStateAction<ScenarioStats | null>>
   setTemplates: Dispatch<SetStateAction<TemplateOpt[]>>
   setTags: Dispatch<SetStateAction<TagOpt[]>>
+  /** タグの候補の読み込みの状態。失敗を黙って捨てず、欄に出す。 */
+  setTagsStatus?: (status: 'loading' | 'ready' | 'error') => void
+  tagsRetry?: number
   setActionCounts: Dispatch<SetStateAction<Record<string, number>>>
   triggerCount: number | null
   triggerRevision: number
@@ -126,36 +129,37 @@ export function useScenarioReads({
   const referenceAccountId = scenario?.lineAccountId
   const previewUpdatedAt = scenario?.updatedAt
 
-  // 並列で stats / templates / tags を取得（リグレッションを起こさないよう失敗は無視）
+  // 数・テンプレート・タグは別々に受け取り、届いたものから使う（1つが返らなくてもほかを待たせない）。
   useEffect(() => {
     if (!id || !scenarioLoaded) return
     let cancelled = false
-    Promise.all([
-      scenarioReferenceData.stats(id).catch(() => null),
-      scenarioReferenceData.templates(referenceAccountId).catch(() => null),
-      scenarioReferenceData.tags(referenceAccountId).catch(() => null),
-    ]).then(([statsRes, tplRes, tagRes]) => {
+    setTagsStatus?.('loading')
+    void scenarioReferenceData.stats(id).then((statsRes) => {
+      if (!cancelled && statsRes.success) setStats(statsRes.data)
+    }, () => undefined)
+    void scenarioReferenceData.templates(referenceAccountId).then((tplRes) => {
+      if (cancelled || !tplRes.success) return
+      setTemplates(tplRes.data
+        .filter(isSelectableScenarioTemplate)
+        .map((t) => ({
+        id: t.id,
+        name: t.name,
+        category: t.category,
+        messageType: t.messageType,
+        messageContent: t.messageContent,
+        folderId: t.folderId,
+        question: (t.question as ScenarioQuestion | null) ?? null,
+      })))
+    }, () => undefined)
+    void scenarioReferenceData.tags(referenceAccountId).then((tagRes) => {
       if (cancelled) return
-      if (statsRes && statsRes.success) setStats(statsRes.data)
-      if (tplRes && tplRes.success) {
-        setTemplates(tplRes.data
-          .filter(isSelectableScenarioTemplate)
-          .map((t) => ({
-          id: t.id,
-          name: t.name,
-          category: t.category,
-          messageType: t.messageType,
-          messageContent: t.messageContent,
-          folderId: t.folderId,
-          question: (t.question as ScenarioQuestion | null) ?? null,
-        })))
-      }
-      if (tagRes && tagRes.success) {
+      if (tagRes.success) {
         setTags(tagRes.data.map((t) => ({ id: t.id, name: t.name, groupId: t.groupId })))
-      }
-    })
+        setTagsStatus?.('ready')
+      } else setTagsStatus?.('error')
+    }, () => { if (!cancelled) setTagsStatus?.('error') })
     return () => { cancelled = true }
-  }, [id, referenceAccountId, scenarioLoaded, setStats, setTags, setTemplates])
+  }, [id, referenceAccountId, scenarioLoaded, setStats, setTags, setTagsStatus, setTemplates, tagsRetry])
 
   /**
    * 通ごとのアクション件数。行に「アクション 2」と出すために引く。

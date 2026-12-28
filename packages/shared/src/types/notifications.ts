@@ -1,3 +1,4 @@
+import type { BulkSnapshotScope } from './bulk-operation-scope.js';
 // -----------------------------------------------------------------------------
 // 通知ルール (NotificationRule)
 // -----------------------------------------------------------------------------
@@ -48,6 +49,7 @@ export interface NotificationCenterData {
     unread: number;
   };
   unreadCount: number;
+  readScopes?: Record<'all' | 'error' | 'update', BulkSnapshotScope>;
 }
 
 export interface OperatorNotificationTeam {

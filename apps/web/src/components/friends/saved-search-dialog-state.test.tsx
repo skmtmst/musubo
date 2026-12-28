@@ -18,6 +18,7 @@ const net = vi.hoisted(() => ({
   next: [] as Array<
     | { ok: true; items: FriendSavedView[] }
     | { ok: false }
+    | { raw: unknown }
   >,
 }))
 
@@ -48,6 +49,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
         list: (accountId: string) => {
           net.calls.push({ accountId })
           const next = net.next.shift() ?? { ok: true as const, items: [] }
+          if ('raw' in next) return Promise.resolve(next.raw as never)
           return next.ok
             ? Promise.resolve({ success: true as const, data: { items: next.items, total: next.items.length } })
             : Promise.resolve({ success: false as const, error: 'サーバーエラー' })
@@ -159,5 +161,14 @@ describe('保存した検索の読み込み状態（FRIEND-18/19）', () => {
     })
     expect(document.body.textContent).not.toContain('アカウントAの検索')
     expect(net.calls.at(-1)?.accountId).toBe('account-b')
+  })
+
+  it('一覧の形が欠けた成功応答でも落ちずに読み込み失敗を案内し、空状態を出さない', async () => {
+    net.next.push({ raw: { success: true, data: {} } })
+    await renderDialog('account-a')
+    await eventually(() => {
+      expect(document.body.textContent).toContain('保存した検索を読み込めませんでした')
+    })
+    expect(document.body.textContent).not.toContain('保存した条件はまだありません')
   })
 })

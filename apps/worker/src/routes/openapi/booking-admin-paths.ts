@@ -22,6 +22,42 @@ export const bookingAdminPaths = {
       },
     },
   },
+  '/api/booking/admin/bookings/{id}/store': {
+    get: {
+      tags: ['Booking'],
+      summary: '予約の所属店だけを確認（予約や顧客の中身は返さない）',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      responses: {
+        '200': {
+          description: '閲覧可能な所属店のIDと表示名だけ',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['success', 'data'],
+                properties: {
+                  success: { type: 'boolean', enum: [true] },
+                  data: {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: ['lineAccountId', 'displayName'],
+                    properties: {
+                      lineAccountId: { type: 'string' },
+                      displayName: { type: 'string' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        '401': { description: '未認証' },
+        '403': { description: '予約の閲覧権限なし' },
+        '404': { description: '不存在・閲覧不可・保管済みの店はすべて同じ応答' },
+      },
+    },
+  },
   '/api/booking/admin/bookings/{id}': {
     get: {
       tags: ['Booking'], summary: '予約の詳細と確定LINEの見本を取得',

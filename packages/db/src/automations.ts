@@ -59,6 +59,8 @@ export interface AutomationExecutionRunRow {
   duration_ms: number | null;
   successful_actions: string | null;
   skipped_actions: string | null;
+  /** ブロック中のため送らなかった処理。 */
+  blocked_actions?: string | null;
   failed_action: string | null;
   failure_code: string | null;
   /** いま公開中の版。実行した版との違いを画面で区別する。 */
@@ -144,6 +146,7 @@ export async function getAutomationExecutionRuns(
                    ELSE NULL END AS duration_ms,
               GROUP_CONCAT(CASE WHEN s.status = 'success' THEN s.action_type END, ' / ') AS successful_actions,
               GROUP_CONCAT(CASE WHEN s.status = 'skipped' THEN s.action_type END, ' / ') AS skipped_actions,
+              GROUP_CONCAT(CASE WHEN s.status = 'skipped' AND s.error_code = 'friend_not_following' THEN s.action_type END, ' / ') AS blocked_actions,
               MAX(CASE WHEN s.status = 'failed' THEN s.action_type END) AS failed_action,
               MAX(CASE WHEN s.status = 'failed' THEN s.error_code END) AS failure_code,
               MAX(CASE WHEN s.status = 'waiting' AND s.retry_at IS NOT NULL THEN 1 ELSE 0 END) AS has_retry_wait
@@ -214,6 +217,7 @@ export async function getAutomationExecutionRun(
                  ELSE NULL END AS duration_ms,
             GROUP_CONCAT(CASE WHEN s.status = 'success' THEN s.action_type END, ' / ') AS successful_actions,
             GROUP_CONCAT(CASE WHEN s.status = 'skipped' THEN s.action_type END, ' / ') AS skipped_actions,
+            GROUP_CONCAT(CASE WHEN s.status = 'skipped' AND s.error_code = 'friend_not_following' THEN s.action_type END, ' / ') AS blocked_actions,
             MAX(CASE WHEN s.status = 'failed' THEN s.action_type END) AS failed_action,
             MAX(CASE WHEN s.status = 'failed' THEN s.error_code END) AS failure_code,
             MAX(CASE WHEN s.status = 'waiting' AND s.retry_at IS NOT NULL THEN 1 ELSE 0 END) AS has_retry_wait
