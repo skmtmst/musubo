@@ -1,18 +1,19 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { opsCall } from '@/components/ops/ops-ui'
+import Button from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
 import DateField from '@/components/shared/date-field'
 import Dialog from '@/components/shared/dialog'
 import { Field } from '@/components/shared/form-controls'
 import Notice from '@/components/shared/notice'
-import Radio, { RadioGroup } from '@/components/shared/radio'
+import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import EntitySelect from '@/components/shared/entity-select'
 import { TextField } from '@/components/shared/text-field'
 import styles from '@/v8/agency/agency.module.css'
-import { type RewardRate, type AgencyInfo, type RewardChange, type RewardMonth, dayWord, monthWord, yen } from '@/v8/agency/public/kit/index'
-import RewardFields, { rewardForm, rewardFormOk, rewardOf, rewardWord } from './reward-fields'
+import { type AgencyInfo, type PatternInput, type RewardMonth, type RewardPattern, type RewardRate, dayWord, loadPatterns, monthWord, periodChangeWord, rateWord, tierWord, yen } from '@/v8/agency/public/kit/index'
+import RewardFields, { rewardForm, rewardFormError, rewardOf } from './reward-fields'
 
 /** 保存できたら閉じる。できなかった時は、窓を開いたまま理由を出す。 */
 function useSave(save: () => Promise<unknown>) {
@@ -25,41 +26,87 @@ function useSave(save: () => Promise<unknown>) {
   return { error, onConfirm: submit }
 }
 
+function usePatterns(skip = false) {
+  const [patterns, setPatterns] = useState<RewardPattern[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => { if (!skip) loadPatterns().then(setPatterns, () => setFailed(true)) }, [skip])
+  return { patterns, failed }
+}
+
 /** 代理店を追加する。いまの代理店を渡した時は、情報を変える。 */
-export function AgencyInfoDialog({ current, onSave, onClose }: { current?: AgencyInfo; onSave: (info: AgencyInfo) => Promise<unknown>; onClose: () => void }) {
+export function AgencyInfoDialog({ current, onSave, onClose }: { current?: AgencyInfo; onSave: (info: AgencyInfo & { patternId: string | null }) => Promise<unknown>; onClose: () => void }) {
   const [name, setName] = useState(current?.name ?? '')
   const [contact, setContact] = useState(current?.contactName ?? '')
   const [email, setEmail] = useState(current?.email ?? '')
-  const save = useSave(() => onSave({ name: name.trim(), contactName: contact.trim(), email: email.trim() }))
+  const { patterns, failed } = usePatterns(Boolean(current))
+  const [chosen, setChosen] = useState<string | null>(null)
+  const pattern = chosen ?? patterns?.find((row) => row.standard)?.id ?? ''
+  const waiting = !current && !patterns
+  const save = useSave(() => onSave({ name: name.trim(), contactName: contact.trim(), email: email.trim(), patternId: pattern || null }))
   const ok = Boolean(name.trim() && contact.trim() && /^\S+@\S+\.\S+$/.test(email.trim()))
-  return <Dialog open title={current ? '代理店の情報を変える' : '代理店を追加'} contentLayout="form" designWidth={480} cancelLabel="キャンセル" confirmLabel={current ? '変更する' : '追加して招待する'} onCancel={onClose} {...save}
-    confirmDisabled={!ok} confirmDisabledReason="3つの欄を入れてください">
+  return <Dialog open title={current ? '代理店の情報を変える' : '代理店を追加'} contentLayout="form" designWidth={480} cancelLabel="キャンセル" confirmLabel={current ? '変更する' : '追加してリンクを作る'} onCancel={onClose} {...save}
+    confirmDisabled={!ok || waiting} confirmDisabledReason={!ok ? '3つの欄を入れてください' : failed ? '報酬パターンを読み込めませんでした。閉じて、もう一度開いてください' : '報酬パターンを読み込んでいます'}>
     <Field label="代理店の名前" required note="申し込みの画面で、お店にも見えます。"><TextField aria-label="代理店の名前" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} /></Field>
     <Field label="担当者の名前" required><TextField aria-label="担当者の名前" value={contact} maxLength={80} onChange={(event) => setContact(event.target.value)} /></Field>
     <Field label="メールアドレス" required><TextField aria-label="メールアドレス" type="email" value={email} maxLength={254} onChange={(event) => setEmail(event.target.value)} /></Field>
-    <Notice tone="info">{current ? 'メールアドレスを変えると、新しいアドレスに招待メールを送ります。前のアドレスでは入れなくなります。' : '登録リンクを作り、代理店の画面への招待メールを送ります。報酬は標準の条件で始まり、後から変えられます。'}</Notice>
+    {current ? null : failed ? <Notice tone="danger">報酬パターンを読み込めませんでした。閉じて、もう一度開いてください。</Notice>
+      : patterns?.length ? <Field label="報酬パターン" required><PatternChoice patterns={patterns} value={pattern} onChange={setChosen} /></Field>
+      : patterns ? <NoPattern /> : null}
+    <Notice tone="info">{current ? 'メールアドレスを変えると、新しいアドレスに招待メールを送ります。前のアドレスでは入れなくなります。' : 'この代理店だけの登録リンクを作り、代理店の画面への招待メールを送ります。'}</Notice>
   </Dialog>
 }
 
-/** 報酬の条件を変える。代理店を渡さない時は、標準の条件。 */
-export function RewardDialog({ agencyName, current, standard, custom: initialCustom, onSave, onClose }: {
-  agencyName?: string; current: RewardRate; standard?: RewardRate; custom?: boolean; onSave: (change: RewardChange) => Promise<unknown>; onClose: () => void
+/** パターンを1つ選ぶ。名前の下に中身を出し、開かなくても違いが分かるようにする。 */
+function PatternChoice({ patterns, value, onChange }: { patterns: RewardPattern[]; value: string; onChange: (id: string) => void }) {
+  return <RadioCardGroup legend="報酬パターン" className={styles.stackOptions}>
+    {patterns.map((row) => <RadioCard key={row.id} name="reward-pattern" value={row.id} checked={value === row.id} onChange={onChange} title={row.standard ? `${row.name}（標準）` : row.name} note={row.tiers.length ? <>{rateWord(row)}<br />{`紹介が ${tierWord(row)}`}</> : rateWord(row)} />)}
+  </RadioCardGroup>
+}
+
+function NoPattern() {
+  return <Notice tone="warn" action={<Button size="compact" href="/ops/agencies?tab=patterns">報酬パターンを作る</Button>}>報酬パターンがまだありません。決めるまで、報酬は計算しません。</Notice>
+}
+
+/** 代理店のパターンを替える。 */
+export function AgencyPatternDialog({ agencyName, current, onSave, onClose }: {
+  agencyName: string; current: { id: string; rate: RewardRate } | null; onSave: (input: { patternId: string; reason: string }) => Promise<unknown>; onClose: () => void
 }) {
-  const [custom, setCustom] = useState(agencyName === undefined || Boolean(initialCustom))
-  const [form, setForm] = useState(rewardForm(current))
+  const { patterns, failed } = usePatterns()
+  const [picked, setPicked] = useState(current?.id ?? '')
   const [reason, setReason] = useState('')
-  const save = useSave(() => onSave(custom ? { ...rewardOf(form), reason: reason.trim() } : { useStandard: true, reason: reason.trim() }))
-  const ok = !custom || rewardFormOk(form)
-  return <Dialog open title={agencyName ? '報酬の条件を変える' : '標準の報酬を変える'} description={agencyName ?? '代理店の報酬'} contentLayout="form" designWidth={520}
-    cancelLabel="キャンセル" confirmLabel="変更する" onCancel={onClose} {...save}
-    confirmDisabled={!ok || !reason.trim()} confirmDisabledReason={ok ? '変える理由を入れてください' : '割合と期間を確かめてください'}>
-    {agencyName && standard ? <RadioGroup label="報酬の決め方" className={styles.options}>
-      <Radio name="reward-kind" checked={!custom} onChange={() => setCustom(false)}>{`標準を使う（${rewardWord(standard)}）`}</Radio>
-      <Radio name="reward-kind" checked={custom} onChange={() => setCustom(true)}>この代理店だけ変える</Radio>
-    </RadioGroup> : null}
-    {custom ? <RewardFields value={form} onChange={setForm} /> : null}
-    <Field label="変える理由" required note="運営の操作の記録に残ります。"><TextField aria-label="変える理由" value={reason} maxLength={200} onChange={(event) => setReason(event.target.value)} /></Field>
-    <Notice tone="info">{current.percent == null ? '今月の入金から計算します。もう終わった月は計算しません。' : '次の月の入金から変わります。今月と、もう確定した月は変わりません。'}</Notice>
+  const save = useSave(() => onSave({ patternId: picked, reason: reason.trim() }))
+  const same = !picked || picked === current?.id
+  const verb = current ? '替える' : '選ぶ'
+  const chosen = patterns?.find((row) => row.id === picked)
+  const period = current && chosen && !same ? periodChangeWord(current.rate, chosen) : null
+  return <Dialog open title={`報酬パターンを${verb}`} description={agencyName} contentLayout="form" designWidth={480} cancelLabel="キャンセル" confirmLabel={verb} onCancel={onClose} {...save}
+    confirmDisabled={same || !reason.trim()} confirmDisabledReason={same ? (current ? '別のパターンを選んでください' : 'パターンを選んでください') : `${verb}理由を入れてください`}>
+    <Field label="報酬パターン" required>{failed ? <Notice tone="danger">報酬パターンを読み込めませんでした。閉じて、もう一度開いてください。</Notice> : patterns?.length === 0 ? <NoPattern /> : <PatternChoice patterns={patterns ?? []} value={picked} onChange={setPicked} />}</Field>
+    {patterns?.length === 0 ? null : <Field label={`${verb}理由`} required note="運営の操作の記録に残ります。"><TextField aria-label={`${verb}理由`} value={reason} maxLength={200} onChange={(event) => setReason(event.target.value)} /></Field>}
+    {period ? <Notice tone="warn">{period}</Notice> : null}
+    <Notice tone="info">{current ? '次の月の入金から変わります。今月と、もう確定した月は変わりません。' : '今月の入金から計算します。もう終わった月は計算しません。'}</Notice>
+  </Dialog>
+}
+
+/** パターンを作る・変える。from を渡した時は、その中身を写して始める。 */
+export function PatternDialog({ current, from, first, onSave, onClose }: {
+  current?: RewardPattern; from?: RewardPattern; first?: boolean; onSave: (input: PatternInput & { reason: string }) => Promise<unknown>; onClose: () => void
+}) {
+  const [name, setName] = useState(current?.name ?? (from ? `${from.name} のコピー` : ''))
+  const [form, setForm] = useState(rewardForm(current ?? from))
+  const [standard, setStandard] = useState(Boolean(first))
+  const [reason, setReason] = useState('')
+  const save = useSave(() => onSave({ ...rewardOf(form), name: name.trim(), standard: current?.standard || standard, reason: reason.trim() }))
+  const period = current?.agencies && rewardFormError(form) === null ? periodChangeWord(current, rewardOf(form)) : null
+  const problem = !name.trim() ? 'パターンの名前を入れてください' : rewardFormError(form) ?? (current && !reason.trim() ? '変える理由を入れてください' : null)
+  return <Dialog open title={current ? '報酬パターンを変える' : '報酬パターンを作る'} contentLayout="form" designWidth={520}
+    cancelLabel="キャンセル" confirmLabel={current ? '変更する' : '作る'} onCancel={onClose} {...save} confirmDisabled={problem !== null} confirmDisabledReason={problem ?? undefined}>
+    <Field label="パターンの名前" required note="運営だけに見えます。"><TextField aria-label="パターンの名前" value={name} maxLength={40} placeholder="例：紹介が多い代理店" onChange={(event) => setName(event.target.value)} /></Field>
+    <RewardFields value={form} onChange={setForm} />
+    {current ? <Field label="変える理由" required note="運営の操作の記録に残ります。"><TextField aria-label="変える理由" value={reason} maxLength={200} onChange={(event) => setReason(event.target.value)} /></Field>
+      : first ? null : <Checkbox checked={standard} onCheckedChange={setStandard}>標準にする（代理店を追加する時に、最初から選ばれます）</Checkbox>}
+    {period ? <Notice tone="warn">{period}</Notice> : null}
+    {current ? <Notice tone="info">{current.agencies ? `使っている代理店 ${current.agencies} 社の報酬が、次の月の入金から変わります。今月と、もう確定した月は変わりません。` : 'まだ使っている代理店はありません。'}</Notice> : null}
   </Dialog>
 }
 
