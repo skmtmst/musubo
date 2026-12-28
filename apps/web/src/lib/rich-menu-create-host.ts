@@ -39,6 +39,7 @@ export interface RichMenuCreateHost {
   /** 選んだアカウントの友だちの合計（読めないときは null。③④の右の列「出る人」）。 */
   friendTotal: number | null
   busy: boolean
+  savingMode?: 'draft' | 'publish' | null
   notice?: ReactNode
   /**
    * 一度に保存する。distribute なら保存のあと選んだアカウントへ配る。

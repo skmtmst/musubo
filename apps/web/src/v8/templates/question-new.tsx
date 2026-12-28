@@ -3,6 +3,7 @@ import { actionIncompleteReason } from '@/components/auto-replies/action-complet
 import { missingInputsReason, requiredInputReason } from '@/lib/required-input-reason'
 
 import { isEditableQuestion, choiceActionText, choiceActionIcon } from './question-choice-summary'
+import { resolveInheritedFolder } from './folder-handoff'
 import { HQ_FIXED_TOKEN_NAMES } from '@/components/shared/hq-message-inserts'
 import { fillPreviewSample, PREVIEW_SAMPLE } from '@/components/shared/preview-sample'
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
@@ -78,6 +79,8 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
   const params = useSearchParams()
   /* 統括の入口（host）では店のテンプレートを読まない（新しく作るだけ）。 */
   const id = host ? null : params.get('id')
+  const initialFolder = id || host ? null : params.get('folder')
+  const initialFolderName = id || host ? null : params.get('folderName')
   const { selectedAccountId, accounts, loading: accountLoading } = useAccount()
   const { data: accountStyle } = useAccountStyle(selectedAccountId)
   const questionExamples = questionTemplateExamplesForStyle(accountStyle?.style)
@@ -99,6 +102,14 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
   const [name, setName] = useState(hostInitial?.name ?? '')
   const [category, setCategory] = useState('未分類')
   const [folderId, setFolderId] = useState<string | null>(null)
+  const folderTouchedRef = useRef(false)
+  const initialFolderAccountRef = useRef<string | null>(selectedAccountId)
+  const inheritedFolderAppliedRef = useRef(false)
+  if (initialFolderAccountRef.current === null && selectedAccountId !== null && !inheritedFolderAppliedRef.current) {
+    initialFolderAccountRef.current = selectedAccountId
+  } else if (initialFolderAccountRef.current !== null && selectedAccountId !== initialFolderAccountRef.current) {
+    inheritedFolderAppliedRef.current = true
+  }
   const [folders, setFolders] = useState<Folder[]>([])
   const [folderState, setFolderState] = useState<{ account: string; state: 'ready' | 'error' } | null>(null)
   const [folderRetry, setFolderRetry] = useState(0)
@@ -142,11 +153,24 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
     setFolderState(null)
     if (!folderAccountId || host) return
     let cancelled = false
-    void api.folders.list('template', folderAccountId).then((res) => {
+    const account = folderAccountId
+    void api.folders.list('template', account).then((res) => {
       if (cancelled) return
-      if (res.success) { setFolders(res.data); setFolderState({ account: folderAccountId, state: 'ready' }) }
-      else setFolderState({ account: folderAccountId, state: 'error' })
-    }).catch(() => { if (!cancelled) setFolderState({ account: folderAccountId, state: 'error' }) })
+      if (res.success) {
+        setFolders(res.data)
+        setFolderState({ account, state: 'ready' })
+        if (!id && !host && !createdDraft.current && !inheritedFolderAppliedRef.current && account === initialFolderAccountRef.current) {
+          inheritedFolderAppliedRef.current = true
+          const matched = resolveInheritedFolder(res.data, initialFolder, initialFolderName)
+          if (matched && !folderTouchedRef.current) {
+            setFolderId(matched.id)
+            setCategory(matched.name)
+            setSavedSnapshot((prev) => snapshotOf({ ...(JSON.parse(prev) as Parameters<typeof snapshotOf>[0]), folderId: matched.id, category: matched.name }))
+          }
+        }
+      }
+      else setFolderState({ account, state: 'error' })
+    }).catch(() => { if (!cancelled) setFolderState({ account, state: 'error' }) })
     return () => { cancelled = true }
   }, [folderAccountId, host, folderRetry])
 
@@ -226,9 +250,14 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
     if (host) {
       if (fields.submit().length > 0) { setError(''); return false }
       setError('')
-      const result = await host.onSave({ kind: 'question', name: name.trim(), question: question as unknown as Record<string, unknown>, messageContent: question.intro?.trim() || question.text }, questionStatus === 'published')
-      /* 保存できなかった時は、入力を未保存のまま残す。 */
-      if (result !== false) setSavedSnapshot(currentSnapshot)
+      setSaving(true)
+      try {
+        const result = await host.onSave({ kind: 'question', name: name.trim(), question: question as unknown as Record<string, unknown>, messageContent: question.intro?.trim() || question.text }, questionStatus === 'published')
+        /* 保存できなかった時は、入力を未保存のまま残す。 */
+        if (result !== false) setSavedSnapshot(currentSnapshot)
+      } finally {
+        if (alive.current) setSaving(false)
+      }
       return false
     }
     if (loadFailed) { setError('質問テンプレートを読み込めませんでした。もう一度読み込んでください。'); return false }
@@ -336,6 +365,9 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
   const missingReason = inputReason ? missingInputsReason(requiredInputs) : null
   const publishReason = accountReason
   const busy = saving || publishing || Boolean(host?.busy)
+  const activeHostMode = host ? (publishing ? 'publish' : saving ? 'draft' : host.savingMode ?? null) : null
+  const draftBusy = host ? activeHostMode === 'draft' : (saving && !publishing)
+  const primaryBusy = host ? (activeHostMode === 'publish' || (Boolean(host.busy) && activeHostMode === null && host.savingMode !== 'draft')) : publishing
   const previewAccountName = host ? host.accountName : accounts.find((account) => account.id === (id ? templateAccountId : selectedAccountId))?.name
   const phone = (
     <LinePreview title={null} note={`質問の見え方（${withHonorific(PREVIEW_SAMPLE.name)}の場合）`} accountName={previewAccountName ?? undefined}>
@@ -370,8 +402,8 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
         footerActions={(
           <>
             <Button type="button" onClick={() => (host ? guarded(host.onCancel) : requestUnsavedAction(() => router.push('/templates')))} disabled={busy}>キャンセル</Button>
-            <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || loading || loadFailed} missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }} busy={saving && !publishing}>下書きを保存</Button>
-            <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || loading || loadFailed || Boolean(publishReason)} disabledReason={publishReason} missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }} busy={publishing || Boolean(host?.busy)}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
+            <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || loading || loadFailed} missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }} busy={draftBusy} busyLabel="保存中…">下書きを保存</Button>
+            <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || loading || loadFailed || Boolean(publishReason)} disabledReason={publishReason} missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }} busy={primaryBusy} busyLabel={host ? '保存中…' : '公開中…'}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
           </>
         )}
       >
@@ -409,6 +441,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
                 value={host ? host.folder : folderId ?? ''}
                 onChange={(value) => {
                   if (host) { host.onFolderChange(value); return }
+                  folderTouchedRef.current = true
                   const next = value || null
                   setFolderId(next)
                   setCategory(folders.find((folder) => folder.id === next)?.name ?? '未分類')
