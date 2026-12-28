@@ -2406,3 +2406,5 @@
 
 - [個人項目の台帳を更新する手順](../packages/db/PERSONAL-DATA-LEDGER.md) — 開発手順の正本、確認 2026-12-26。
 - [店舗用タブレットの予約受付で受付方法切り替え時の入力案内表示を整理した反映履歴](release-log/unreleased/701-kenta-ipad-shop-followup-1226.md) — 反映履歴、確認 2026-12-26。
+
+- [契約終了後の保存期間の修正履歴](release-log/unreleased/0000-kenta-tenant-end-retention.md)
