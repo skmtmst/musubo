@@ -1365,5 +1365,7 @@ export type { BillingInvoiceArchiveInput } from './billing-invoice-archives.js';
 export { PERSONAL_DATA_COLUMNS, personalEmptyValue, personalColumnIsEmpty, personalClearColumns, personalTenantScope, personalDirtyCondition, personalAssignments, personalStaffProtection, protectedPersonalStaffCondition } from './personal-data-columns.js';
 export type { PersonalColumn, PersonalEmpty } from './personal-data-columns.js';
 
-export { inspectTenantPersonalData } from './personal-data-inspection.js';
+export { inspectTenantPersonalData, listEndedTenantRetentionPreview } from './personal-data-inspection.js';
 export { tenantPersonalReprocessCondition, reopenApprovedTenantPersonalPurge } from './tenant-data-retention.js';
+
+export { markEndedMusuboRetentionAnchors, tenantPurgePermissionCondition } from './tenant-data-retention.js';

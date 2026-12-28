@@ -203,3 +203,36 @@ it('消し終えた印が残ったまま契約に戻った統括では片付け�
   expect(await runHqMediaCleanupJob(t.db,bucket,id,now)).toBe('held');
   expect(objects.has(kept)).toBe(true);
 });
+
+it('musubo終了の素材は許可前に独立清掃からも消さない',async()=>{
+  const key=seed();const id=await enqueue();
+  t.raw.exec(`INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+    VALUES('purge-a','{}','month','ended','2029-01-01','2029-01-01');
+    UPDATE tenants SET retention_anchor_at='2030-02-01',purge_requested_at=NULL WHERE id='purge-a'`);
+  expect(await runHqMediaCleanupJob(t.db,bucket,id,now)).toBe('held');
+  expect(objects.has(key)).toBe(true);expect(bucket.delete).not.toHaveBeenCalled();
+  expect(t.raw.prepare("SELECT id FROM media WHERE id='original'").get()).toBeDefined();
+});
+
+it('明示許可があればmusubo終了後の素材も独立清掃できる',async()=>{
+  const key=seed();const id=await enqueue();
+  t.raw.exec(`INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+    VALUES('purge-a','{}','month','ended','2029-01-01','2029-01-01');
+    UPDATE tenants SET retention_anchor_at='2030-02-01' WHERE id='purge-a'`);
+  let result;
+  for(let i=0;i<100;i++){
+    result=await runCleanupStep(t.db,bucket,id,now,undefined,true);
+    if(result!=='continued')break;
+  }
+  expect(result).toBe('done');expect(objects.has(key)).toBe(false);
+});
+
+it('再開手続き中の素材は許可ありでも独立清掃しない',async()=>{
+  const key=seed();const id=await enqueue();
+  t.raw.exec(`INSERT INTO line_accounts(id,tenant_id,channel_id,name,channel_access_token,channel_secret) VALUES('pending-line','purge-a','pending','LINE','token','secret');
+    INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,resumption_requested_at,created_at,updated_at,resumption_consented_at,resumption_offer_json,resumption_line_account_id,resumption_friend_count,resumption_friend_measured_on)
+    VALUES('purge-a','{}','month','ended','2029-02-01','2029-01-01','2029-01-01','2029-02-01','{}','pending-line',0,'2029-02-01');
+    UPDATE tenants SET retention_anchor_at='2029-01-01',purge_requested_at='2029-01-01' WHERE id='purge-a'`);
+  expect(await runCleanupStep(t.db,bucket,id,now,undefined,true)).toBe('held');
+  expect(objects.has(key)).toBe(true);expect(bucket.delete).not.toHaveBeenCalled();
+});

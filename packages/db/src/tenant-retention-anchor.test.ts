@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   getTenantRetention,
+  markEndedMusuboRetentionAnchors,
   markExpiredTrialRetentionAnchors,
   requestTenantDataPurge,
   tenantDueForPurgeCondition,
@@ -259,5 +260,48 @@ it('終了した musubo の会社だけ保護された配信本文を空にで�
   sqlite.exec("UPDATE musubo_tenant_billing SET status='ended'");
   expect(() => sqlite.exec("UPDATE broadcasts SET message_content='' WHERE id='b'")).not.toThrow();
   expect(sqlite.prepare("SELECT message_content FROM broadcasts WHERE id='b'").get()).toEqual({ message_content: '' });
+  sqlite.close();
+});
+
+it.each([
+  [null,'2026-01-01',true],['bad','2026-01-01',true],['2025-01-01','2026-01-01',true],
+  ['2026-01-01T00:00:00+09:00','2025-12-31T15:00:00Z',false],
+  [null,null,true],[null,'bad',true],['2026-01-02',null,false],['2026-01-02','bad',false],
+])('終了済み起点を一度だけ補い正常な起点は残す: %s %s',async(anchor,ended,changes)=>{
+  const sqlite=new Database(':memory:');
+  sqlite.exec(readFileSync(join(packageRoot,'bootstrap.sql'),'utf8'));
+  sqlite.prepare("INSERT INTO tenants(id,name,plan_status,retention_anchor_at,purge_requested_at) VALUES('t','会社','exempt',?,'2025-01-01')").run(anchor);
+  sqlite.prepare(`INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,ended_at,created_at,updated_at)
+    VALUES('t','{}','month','ended',?,'2025-01-01','2025-01-01')`).run(ended);
+  const db=asD1(sqlite);
+  expect(await markEndedMusuboRetentionAnchors(db,'2027-01-01T15:00:00Z')).toBe(changes?1:0);
+  expect(await markEndedMusuboRetentionAnchors(db,'2027-01-02T15:00:00Z')).toBe(0);
+  const expected=changes?'2027-01-02T00:00:00.000+09:00':anchor;
+  expect(sqlite.prepare("SELECT retention_anchor_at,purge_requested_at FROM tenants WHERE id='t'").get())
+    .toEqual({retention_anchor_at:expected,purge_requested_at:'2025-01-01'});
+  sqlite.close();
+});
+it.each(['active','past_due','exempt','purged','resumed','pending'])('契約中・免除・削除済みの起点は補わない: %s',async state=>{
+  const sqlite=new Database(':memory:');sqlite.exec(readFileSync(join(packageRoot,'bootstrap.sql'),'utf8'));
+  sqlite.prepare("INSERT INTO tenants(id,name,plan_status,data_purged_at) VALUES('t','会社',?,?)")
+    .run(['active','past_due'].includes(state)?state:'exempt',state==='purged'?'2026-01-01':null);
+  if(state!=='exempt')sqlite.prepare(`INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+    VALUES('t','{}','month',?,'2025-01-01','2025-01-01')`).run(state==='resumed'?'active':'ended');
+  if(state==='pending')sqlite.exec(`INSERT INTO line_accounts(id,tenant_id,channel_id,name,channel_access_token,channel_secret) VALUES('pending-line','t','pending','LINE','token','secret');
+    UPDATE musubo_tenant_billing SET resumption_requested_at='2026-01-01',resumption_consented_at='2026-01-01',resumption_offer_json='{}',resumption_line_account_id='pending-line',resumption_friend_count=0,resumption_friend_measured_on='2026-01-01'`);
+  expect(await markEndedMusuboRetentionAnchors(asD1(sqlite),'2027-01-01T00:00:00+09:00')).toBe(0);
+  sqlite.close();
+});
+
+it('補完した起点から90日の瞬間まで保存する',async()=>{
+  const sqlite=new Database(':memory:');sqlite.exec(readFileSync(join(packageRoot,'bootstrap.sql'),'utf8'));
+  sqlite.exec(`INSERT INTO tenants(id,name,plan_status) VALUES('t','会社','exempt');
+    INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,ended_at,created_at,updated_at)
+    VALUES('t','{}','month','ended','2026-01-01','2026-01-01','2026-01-01')`);
+  await markEndedMusuboRetentionAnchors(asD1(sqlite),'2027-01-02T00:00:00+09:00');
+  const query=sqlite.prepare(`SELECT id FROM tenants WHERE ${tenantDueForPurgeCondition()}`);
+  expect(query.all(...tenantDueForPurgeParams('2027-04-01T23:59:59.999+09:00'))).toEqual([]);
+  expect(query.all(...tenantDueForPurgeParams('2027-04-02T00:00:00.000+09:00'))).toEqual([]);
+  expect(query.all(...tenantDueForPurgeParams('2027-04-02T00:00:00.001+09:00'))).toHaveLength(1);
   sqlite.close();
 });

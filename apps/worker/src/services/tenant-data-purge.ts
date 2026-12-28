@@ -8,6 +8,8 @@ import {
   reopenApprovedTenantPersonalPurge,
   listTenantsDueForPurge,
   markExpiredTrialRetentionAnchors,
+  markEndedMusuboRetentionAnchors,
+  tenantPurgePermissionCondition,
   markTenantDataPurged,
   ownerTraceKeepCondition,
   ownerTraceLinks,
@@ -191,16 +193,16 @@ const DELETE_GUARD_CODES: ReadonlyArray<[string, string]> = [
 
 /** 文を流すその時点で、統括がまだ削除の対象か。`?` は統括IDと tenantDueForPurgeParams の3つ。 */
 // 条件は FROM の副問い合わせに置き、外側の式の深さ（D1 は100段まで）に数えさせない。
-const STILL_DUE = ` AND EXISTS (SELECT 1 FROM (SELECT purge_tenant_d.id FROM tenants purge_tenant_d
-  WHERE purge_tenant_d.id = ? AND ${tenantDueForPurgeCondition('purge_tenant_d')}) purge_tenant)`;
+const stillDue = (enabled: boolean) => ` AND EXISTS (SELECT 1 FROM (SELECT purge_tenant_d.id FROM tenants purge_tenant_d
+  WHERE purge_tenant_d.id = ? AND ${tenantDueForPurgeCondition('purge_tenant_d')} AND ${tenantPurgePermissionCondition('purge_tenant_d', enabled)}) purge_tenant)`;
 
 /**
  * 消し終えた統括の残り（STILL_PURGED）。消し終えて契約にも戻っていない統括（tenantPurgeFinishedCondition）の行は、
  * 全て消し終えた時に残した物。複数の統括にまたがる行を残すかの判定と同じ式で決める。`?` は統括ID。
  */
 // 条件は FROM の副問い合わせに置き、外側の式の深さ（D1 は100段まで）に数えさせない。
-const STILL_PURGED = ` AND EXISTS (SELECT 1 FROM (SELECT purge_tenant_t.id FROM tenants purge_tenant_t
-  WHERE ${tenantPurgeFinishedCondition('purge_tenant_t')}) purge_tenant WHERE purge_tenant.id = ?)`;
+const stillPurged = (enabled: boolean) => ` AND EXISTS (SELECT 1 FROM (SELECT purge_tenant_t.id FROM tenants purge_tenant_t
+  WHERE ${tenantPurgeFinishedCondition('purge_tenant_t')} AND ${tenantPurgePermissionCondition('purge_tenant_t', enabled)}) purge_tenant WHERE purge_tenant.id = ?)`;
 
 /** 1回のcronで残りを片付ける、消し終えた統括の数。 */
 const LEFTOVER_TENANTS_PER_RUN = 2;
@@ -233,12 +235,12 @@ interface PurgePass {
   stillParams: unknown[];
 }
 
-function duePass(tenantId: string, now: string): PurgePass {
-  return { kind: 'due', tables: purgeTablesChildFirst(), still: STILL_DUE, stillParams: [tenantId, ...tenantDueForPurgeParams(now)] };
+function duePass(tenantId: string, now: string, enabled: boolean): PurgePass {
+  return { kind: 'due', tables: purgeTablesChildFirst(), still: stillDue(enabled), stillParams: [tenantId, ...tenantDueForPurgeParams(now)] };
 }
 
-function leftoverPass(tenantId: string): PurgePass {
-  return { kind: 'leftover', tables: LEFTOVER_TABLES, still: STILL_PURGED, stillParams: [tenantId] };
+function leftoverPass(tenantId: string, enabled: boolean): PurgePass {
+  return { kind: 'leftover', tables: LEFTOVER_TABLES, still: stillPurged(enabled), stillParams: [tenantId] };
 }
 
 /** 条件を OR で二分木に組む。D1 の式の深さの上限に当てない。 */
@@ -349,13 +351,15 @@ export async function processTenantDataPurge(
 
   // 無料体験の終了はStripeから通知が来ないので、ここで拾って起点を入れる。
   const anchoredTrials = await markExpiredTrialRetentionAnchors(env.DB, now);
+  await markEndedMusuboRetentionAnchors(env.DB, now);
+  const musuboPurgeEnabled = env.TENANT_PERSONAL_DATA_PURGE_ENABLED === 'true';
 
   const reprocessAccepted = options.reprocessApproval
     ? env.TENANT_PERSONAL_DATA_PURGE_ENABLED === 'true'
       && await reopenApprovedTenantPersonalPurge(env.DB, options.reprocessApproval, now)
     : undefined;
 
-  const tenants = await listTenantsDueForPurge(env.DB, { now, limit: TENANTS_PER_RUN });
+  const tenants = await listTenantsDueForPurge(env.DB, { now, limit: TENANTS_PER_RUN, musuboPurgeEnabled });
   const result: TenantDataPurgeResult = {
     ...(reprocessAccepted === undefined ? {} : {reprocessAccepted}),
     personalDataDisabled: env.TENANT_PERSONAL_DATA_PURGE_ENABLED !== 'true',
@@ -371,7 +375,7 @@ export async function processTenantDataPurge(
     leftoverObjects: 0,
   };
 
-  // 許可なしでも従来の行・画像削除は続ける。新しい個人項目の空化だけを止める。
+  // 許可なしでも従来の解約・体験終了の削除は続ける。musubo終了だけの会社は共通の許可条件で止める。
   if (!result.personalDataDisabled) {
     try { await expireBillingInvoiceArchives(env.DB, now); }
     catch { logger.error('tenant_data_purge.archive_expiry_failed'); }
@@ -383,7 +387,7 @@ export async function processTenantDataPurge(
     if (budget <= 0) break;
     const progress: OneTenantResult = { deletedRows: 0, deletedObjects: 0, failedObjects: 0, finished: true };
     let purged: OneTenantResult;
-    try { purged = await purgeOneTenant(env, tenant, now, budget, progress, duePass(tenant.id, now)); }
+    try { purged = await purgeOneTenant(env, tenant, now, budget, progress, duePass(tenant.id, now, musuboPurgeEnabled)); }
     catch {
       progress.finished = false;
       progress.failure = { table: 'unknown', failureCode: 'unexpected_failure', r2DeletedBeforeFailure: 0 };
@@ -415,7 +419,7 @@ export async function processTenantDataPurge(
     let leftovers: TenantRetention[] = [];
     try {
       const found = await env.DB.prepare(`SELECT ${'id, name, plan_status, trial_ends_at, retention_anchor_at, purge_requested_at, data_purged_at'}
-        FROM tenants t WHERE ${tenantPurgeFinishedCondition('t')} AND ${LEFTOVER_ROWS_REMAIN}
+        FROM tenants t WHERE ${tenantPurgeFinishedCondition('t')} AND ${tenantPurgePermissionCondition('t', musuboPurgeEnabled)} AND ${LEFTOVER_ROWS_REMAIN}
         ORDER BY random() LIMIT ?`).bind(LEFTOVER_TENANTS_PER_RUN).all<TenantRetention>();
       leftovers = found.results ?? [];
     } catch {
@@ -424,7 +428,7 @@ export async function processTenantDataPurge(
     for (const tenant of leftovers) {
       if (budget <= 0) break;
       const progress: OneTenantResult = { deletedRows: 0, deletedObjects: 0, failedObjects: 0, finished: true };
-      try { await purgeOneTenant(env, tenant, now, budget, progress, leftoverPass(tenant.id)); }
+      try { await purgeOneTenant(env, tenant, now, budget, progress, leftoverPass(tenant.id, musuboPurgeEnabled)); }
       catch { logger.error('tenant_data_purge.leftover_failed'); }
       budget -= progress.deletedRows;
       result.leftoverRows += progress.deletedRows;
@@ -490,10 +494,10 @@ async function purgeOneTenant(
         .bind(id,tenant.id,`tenant-purge:${table}`,id,JSON.stringify(step.parked),...dueParams));
     }
     return {pickSql:step.pick.sql,pickParams:step.pick.params,before,deletedObjects:step.deleted,
-      after:async()=>{ if(step.kept.length) await removeImagesLeftBehind(env,table,step.kept,tenant.id); }};
+      after:async()=>{ if(step.kept.length) await removeImagesLeftBehind(env,table,step.kept,tenant.id,pass); }};
   };
   const clearPersonal = async (phase: 'before'|'after'|'tenant') => {
-    const cleared=await clearTenantPersonalRows(env.DB,tenant.id,now,phase,preparePersonalChunk,remaining);
+    const cleared=await clearTenantPersonalRows(env.DB,tenant.id,now,phase,preparePersonalChunk,remaining,env.TENANT_PERSONAL_DATA_PURGE_ENABLED === 'true');
     out.clearedRows=(out.clearedRows??0)+cleared.cleared;
     out.deletedObjects+=cleared.objects;
     remaining-=cleared.cleared;
@@ -504,7 +508,7 @@ async function purgeOneTenant(
   if (pass.kind === 'due' && !out.failure) {
     try {
       const archive = await backfillBillingInvoiceArchives(env.DB,tenant.id,
-        {sql:`EXISTS (SELECT 1 FROM tenants pd_t WHERE pd_t.id=? AND ${tenantDueForPurgeCondition('pd_t')})`,values:dueParams},now);
+        {sql:`EXISTS (SELECT 1 FROM tenants pd_t WHERE pd_t.id=? AND ${tenantDueForPurgeCondition('pd_t')} AND ${tenantPurgePermissionCondition('pd_t', personalEnabled)})`,values:dueParams},now);
       out.missingArchiveItems=archive.missingItems;
       archiveReady = !await env.DB.prepare(`SELECT 1 FROM billing_invoices bi WHERE bi.tenant_id=? AND NOT EXISTS
         (SELECT 1 FROM billing_invoice_archives a WHERE a.invoice_id=bi.id AND a.tenant_id=bi.tenant_id) LIMIT 1`).bind(tenant.id).first();
@@ -607,7 +611,7 @@ async function purgeOneTenant(
         }
         if (GUARDED_PURGE_TABLES.has(table)) {
           batch.push(env.DB.prepare(`INSERT INTO tenant_purge_guard (tenant_id, table_name)
-            VALUES ((SELECT id FROM tenants WHERE id = ? AND ${tenantDueForPurgeCondition()}), ?)`)
+            VALUES ((SELECT id FROM tenants WHERE id = ? AND ${tenantDueForPurgeCondition()} AND ${tenantPurgePermissionCondition('tenants', personalEnabled)}), ?)`)
             .bind(...dueParams, table));
         }
         if (table === 'media') {
@@ -666,7 +670,7 @@ async function purgeOneTenant(
         }
         // ほかの行が使うので残した画像は、行の削除の後にもう一度確かめる。
         // 並んで走る別の削除がその行を先に消していれば、最後の使い手はこちらなので、ここで消す。
-        if (keptKeys.length > 0) out.deletedObjects += await removeImagesLeftBehind(env, table, keptKeys, tenant.id);
+        if (keptKeys.length > 0) out.deletedObjects += await removeImagesLeftBehind(env, table, keptKeys, tenant.id,pass);
         if (changes < picked || read === chunk || peelsInLayers) continue;
         break;
       }
@@ -708,7 +712,7 @@ async function purgeOneTenant(
   }
   if (out.finished) {
     // 最後の表まで来ても、途中で契約に戻っていたら消し終えた扱いにしない。
-    const due = await env.DB.prepare(`SELECT 1 AS due FROM tenants purge_tenant WHERE purge_tenant.id = ? AND ${tenantDueForPurgeCondition('purge_tenant')}`)
+    const due = await env.DB.prepare(`SELECT 1 AS due FROM tenants purge_tenant WHERE purge_tenant.id = ? AND ${tenantDueForPurgeCondition('purge_tenant')} AND ${tenantPurgePermissionCondition('purge_tenant', personalEnabled)}`)
       .bind(...dueParams).first();
     if (!due) out.finished = false;
   }
@@ -747,7 +751,7 @@ async function purgeOneTenant(
     out.failure ??= { table: 'tenant_data_purge_audit', failureCode: 'audit_failed', r2DeletedBeforeFailure: 0 };
     logger.error('tenant_data_purge.audit_failed');
   }
-  if (out.finished && !(await markTenantDataPurged(env.DB, tenant.id, now))) out.finished = false;
+  if (out.finished && !(await markTenantDataPurged(env.DB, tenant.id, now, personalEnabled))) out.finished = false;
 
   return out;
 }
@@ -913,6 +917,7 @@ async function removeImagesLeftBehind(
   table: string,
   keys: string[],
   tenantId: string,
+  pass: PurgePass,
 ): Promise<number> {
   if (!env.IMAGES) return 0;
   try {
@@ -922,6 +927,8 @@ async function removeImagesLeftBehind(
     const inUse = new Set((used.results ?? []).map((row) => row.k));
     const unused = keys.filter((key) => !inUse.has(key));
     if (unused.length === 0) return 0;
+    const allowed=await env.DB.prepare(`SELECT 1 WHERE 1=1${pass.still}`).bind(...pass.stillParams).first();
+    if(!allowed)return 0;
     await env.IMAGES.delete(unused);
     return unused.length;
   } catch {

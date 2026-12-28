@@ -1,7 +1,7 @@
 import {
   PERSONAL_DATA_COLUMNS, RETENTION_TABLES, PURGE_KEPT_ROWS,
   personalAssignments, personalDirtyCondition, personalTenantScope,
-  tenantDueForPurgeCondition, tenantDueForPurgeParams,
+  tenantDueForPurgeCondition, tenantDueForPurgeParams, tenantPurgePermissionCondition,
   purgeTablesChildFirst, scopePassesSharingRoot, tenantScopeCondition,
   purgeKeepReferencedCondition, ownerTraceKeepCondition,
 } from '@line-crm/db';
@@ -46,9 +46,9 @@ export function personalPurgeTables(phase:'before'|'after'|'tenant'):string[] {
   });
 }
 
-export async function clearTenantPersonalRows(db:D1Database,tenantId:string,now:string,phase:'before'|'after'|'tenant',prepare:PersonalPurgePrepare,budget=5000):Promise<{cleared:number;objects:number;finished:boolean;table?:string}> {
+export async function clearTenantPersonalRows(db:D1Database,tenantId:string,now:string,phase:'before'|'after'|'tenant',prepare:PersonalPurgePrepare,budget=5000, enabled=false):Promise<{cleared:number;objects:number;finished:boolean;table?:string}> {
   let cleared=0;let objects=0;
-  const still=`EXISTS (SELECT 1 FROM tenants pd_t WHERE pd_t.id=? AND ${tenantDueForPurgeCondition('pd_t')})`;
+  const still=`EXISTS (SELECT 1 FROM tenants pd_t WHERE pd_t.id=? AND ${tenantDueForPurgeCondition('pd_t')} AND ${tenantPurgePermissionCondition('pd_t', enabled)})`;
   for(const table of personalPurgeTables(phase)){
     const scope=personalTenantScope(table,'?');
     if(!scope)continue;
@@ -62,7 +62,7 @@ export async function clearTenantPersonalRows(db:D1Database,tenantId:string,now:
       const chunk=await prepare(table,condition,params,limit);
       if(!chunk)return {cleared,objects,finished:false,table};
       const statements=[
-        db.prepare(`INSERT INTO tenant_purge_guard(tenant_id,table_name) SELECT id,? FROM tenants WHERE id=? AND ${tenantDueForPurgeCondition()}`)
+        db.prepare(`INSERT INTO tenant_purge_guard(tenant_id,table_name) SELECT id,? FROM tenants WHERE id=? AND ${tenantDueForPurgeCondition()} AND ${tenantPurgePermissionCondition('tenants', enabled)}`)
           .bind(table,tenantId,...tenantDueForPurgeParams(now)),
         ...(chunk.before??[]),
         db.prepare(`UPDATE ${table} SET ${personalAssignments(table)} WHERE rowid IN (${chunk.pickSql})`).bind(...chunk.pickParams),

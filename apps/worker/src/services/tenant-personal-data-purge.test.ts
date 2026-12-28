@@ -1,11 +1,11 @@
 import { inspectPersonalDataMarkers } from '@line-crm/db/test/personal-data-markers.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import { processTenantDataPurge } from './tenant-data-purge.js';
 import { prepareBillingInvoiceArchive, expireBillingInvoiceArchives, billingInvoiceRetentionDeadline, inspectTenantPersonalData } from '@line-crm/db';
 import { invoiceArchiveInput } from './billing-invoice-archive.js';
 const NOW='2026-12-01T00:00:00.000Z';
-function setup(){
+function setup(musubo = false){
   const sqlite=createTestD1({foreignKeys:true,now:()=>new Date(NOW)});
   sqlite.raw.exec(`INSERT INTO tenants(id,name,legal_company_name,contact_name,contact_email,company_address,plan_status,retention_anchor_at)
     VALUES('ended','marker-name','marker-company','marker-contact','marker-mail','marker-address','exempt','2026-01-01'),
@@ -16,6 +16,7 @@ function setup(){
     VALUES('account','ended','marker-line-name','marker-channel','marker-token','marker-secret');
     INSERT INTO billing_invoices(id,tenant_id,amount_due,amount_paid,amount_refunded,created_at,synced_at,hosted_invoice_url)
     VALUES('invoice','ended',100,100,10,'2026-01-01','2026-01-01','marker-hosted');`);
+  if (!musubo) sqlite.raw.exec("UPDATE tenants SET plan_status='canceled' WHERE id='ended'");
   return sqlite;
 }
 describe('退会した会社の個人の項目',()=>{
@@ -102,4 +103,62 @@ it('再送・設定変更で既存期限を短くしない。期限が延びた�
   s.raw.exec("UPDATE billing_invoice_archives SET retain_until='2027-01-01T00:00:00Z' WHERE invoice_id='long'");
   expect(await expireBillingInvoiceArchives(s.db,'2028-01-01T00:00:00Z')).toBe(0);
   expect(s.raw.prepare("SELECT retain_until FROM billing_invoice_archives WHERE invoice_id='long'").get()).toEqual({retain_until:'2037-12-31T15:00:00.000Z'});s.raw.close();
+});
+
+it.each([undefined,'false','TRUE'])('musubo終了の会社は許可なしでは要請があっても行も画像も消さない: %s', async flag => {
+  const s=setup(true);
+  s.raw.exec("UPDATE tenants SET purge_requested_at='2026-01-01' WHERE id='ended'");
+  s.raw.exec("INSERT INTO media(id,kind,filename,mime_type,size_bytes,r2_key,line_account_id) VALUES('private-media','image','fixture','image/png',1,'private-key','account')");
+  const images={delete:vi.fn()} as unknown as R2Bucket;
+  const before=s.raw.prepare("SELECT * FROM tenants WHERE id='ended'").get();
+  const result=await processTenantDataPurge({DB:s.db,IMAGES:images,TENANT_PERSONAL_DATA_PURGE_ENABLED:flag},{now:NOW});
+  expect(result).toMatchObject({tenants:0,deletedRows:0,deletedObjects:0,completed:0});
+  expect(s.raw.prepare("SELECT * FROM tenants WHERE id='ended'").get()).toEqual(before);
+  expect(images.delete).not.toHaveBeenCalled();
+  expect(s.raw.prepare("SELECT r2_key FROM media WHERE id='private-media'").get()).toEqual({r2_key:'private-key'});
+  expect(s.raw.prepare("SELECT count(*) AS n FROM line_accounts WHERE tenant_id='ended'").get()).toEqual({n:1});
+  s.raw.close();
+});
+it('musubo終了の会社も明示許可があれば削除を進める',async()=>{
+  const s=setup(true);
+  const result=await processTenantDataPurge({DB:s.db,TENANT_PERSONAL_DATA_PURGE_ENABLED:'true'},{now:NOW});
+  expect(result).toMatchObject({completed:1,failedTenants:0});
+  s.raw.close();
+});
+
+it('削除完了の会社も許可なしでは残った行を片付けない',async()=>{
+  const s=setup(true);
+  s.raw.exec("UPDATE tenants SET data_purged_at='2026-10-01' WHERE id='ended'");
+  const result=await processTenantDataPurge({DB:s.db},{now:NOW});
+  expect(result).toMatchObject({tenants:0,leftoverRows:0,leftoverObjects:0});
+  expect(s.raw.prepare("SELECT id FROM line_accounts WHERE tenant_id='ended'").all()).toHaveLength(1);
+  s.raw.close();
+});
+
+it('許可なしでも定時点検で終了済み会社の起点を一度補う',async()=>{
+  const s=setup(true);
+  s.raw.exec("UPDATE tenants SET retention_anchor_at=NULL,purge_requested_at='2026-01-01' WHERE id='ended'");
+  expect((await processTenantDataPurge({DB:s.db},{now:NOW})).tenants).toBe(0);
+  const anchor=()=>s.raw.prepare("SELECT retention_anchor_at,purge_requested_at FROM tenants WHERE id='ended'").get();
+  expect(anchor()).toEqual({retention_anchor_at:'2026-12-01T09:00:00.000+09:00',purge_requested_at:'2026-01-01'});
+  await processTenantDataPurge({DB:s.db},{now:'2026-12-02T00:00:00Z'});
+  expect(anchor()).toEqual({retention_anchor_at:'2026-12-01T09:00:00.000+09:00',purge_requested_at:'2026-01-01'});
+  s.raw.close();
+});
+
+it('再開手続き中は早期要請も期限も無効にし、行・画像・LINE使用を残す',async()=>{
+  const s=setup(true);
+  s.raw.exec(`UPDATE tenants SET purge_requested_at='2026-01-01' WHERE id='ended';
+    UPDATE musubo_tenant_billing SET resumption_requested_at='2026-11-01',resumption_consented_at='2026-11-01',resumption_offer_json='{}',resumption_line_account_id='account',resumption_friend_count=0,resumption_friend_measured_on='2026-11-01' WHERE tenant_id='ended';
+    INSERT INTO musubo_line_usage(line_account_id,tenant_id,status,updated_at) VALUES('account','ended','ended','2026-01-01');
+    INSERT INTO media(id,kind,filename,mime_type,size_bytes,r2_key,line_account_id) VALUES('pending-media','image','fixture','image/png',1,'pending-key','account')`);
+  const images={delete:vi.fn()} as unknown as R2Bucket;
+  const result=await processTenantDataPurge({DB:s.db,IMAGES:images,TENANT_PERSONAL_DATA_PURGE_ENABLED:'true'},{now:NOW});
+  expect(result).toMatchObject({tenants:0,deletedRows:0,deletedObjects:0});
+  expect(images.delete).not.toHaveBeenCalled();
+  expect(s.raw.prepare("SELECT id FROM media WHERE id='pending-media'").get()).toBeDefined();
+  expect(s.raw.prepare("SELECT line_account_id FROM musubo_line_usage WHERE tenant_id='ended'").all()).toHaveLength(1);
+  s.raw.exec("UPDATE musubo_tenant_billing SET resumption_requested_at=NULL WHERE tenant_id='ended'");
+  expect((await processTenantDataPurge({DB:s.db,IMAGES:images,TENANT_PERSONAL_DATA_PURGE_ENABLED:'true'},{now:NOW})).tenants).toBe(1);
+  s.raw.close();
 });

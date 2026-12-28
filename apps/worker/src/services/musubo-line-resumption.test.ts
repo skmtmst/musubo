@@ -1,3 +1,4 @@
+import { tenantDueForPurgeCondition, tenantDueForPurgeParams } from '@line-crm/db';
 import { expect, it, vi } from 'vitest';
 import { DEFAULT_MUSUBO_PRICE_SCHEDULE } from '@line-crm/shared';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
@@ -64,7 +65,7 @@ function setup() {
 it('restarts only after consent, card, LINE proof and two reconciled subscriptions', async () => {
   stripe.retrieveCustomer.mockClear(); ensure.mockClear();
   const { fixture, env, tenantId } = setup();
-  fixture.raw.prepare("UPDATE tenants SET retention_anchor_at='2027-01-20T00:00:00+09:00',purge_requested_at='2027-01-21T00:00:00+09:00' WHERE id=?").run(tenantId);
+  fixture.raw.prepare("UPDATE tenants SET retention_anchor_at='2027-01-20T00:00:00+09:00',purge_requested_at='2027-01-21T00:00:00+09:00',data_purged_at='2027-01-22T00:00:00+09:00' WHERE id=?").run(tenantId);
   const now = new Date('2027-01-25T00:00:00+09:00');
   await expect(requestMusuboLineResumption(env, tenantId, now)).rejects.toThrow('consent');
   await acceptMusuboLineResumption(env, tenantId, now);
@@ -72,8 +73,8 @@ it('restarts only after consent, card, LINE proof and two reconciled subscriptio
   expect(fixture.raw.prepare('SELECT status FROM musubo_tenant_billing WHERE tenant_id=?')
     .get(tenantId)).toMatchObject({ status: 'ended' });
   await reconcileMusuboLineResumption(env, tenantId, now);
-  expect(fixture.raw.prepare('SELECT retention_anchor_at,purge_requested_at FROM tenants WHERE id=?').get(tenantId))
-    .toEqual({ retention_anchor_at: null, purge_requested_at: null });
+  expect(fixture.raw.prepare('SELECT retention_anchor_at,purge_requested_at,data_purged_at FROM tenants WHERE id=?').get(tenantId))
+    .toEqual({ retention_anchor_at: null, purge_requested_at: null, data_purged_at: null });
   expect(ensure).toHaveBeenCalledTimes(2);
   expect(ensure.mock.calls[0]?.[1]).toMatchObject({ purpose: 'core', unitAmountYen: 5_900 });
   expect(fixture.raw.prepare(`SELECT status,core_subscription_id,resumption_requested_at
@@ -186,4 +187,20 @@ it('ends again after resumption with a fresh retention start', async () => {
   await requestMusuboFinalLineEnd(env, tenantId, 'now', '2027-02-01T15:00:00.000Z');
   expect(fixture.raw.prepare('SELECT retention_anchor_at FROM tenants WHERE id=?').get(tenantId))
     .toEqual({ retention_anchor_at: '2027-02-02T00:00:00.000+09:00' });
+  expect(fixture.raw.prepare(`SELECT id FROM tenants WHERE id=? AND ${tenantDueForPurgeCondition()}`)
+    .all(tenantId,...tenantDueForPurgeParams('2027-06-01T00:00:00+09:00'))).toHaveLength(1);
+});
+
+it('無料期間を残した再開でも保存起点と削除完了印を消す',async()=>{
+  const {fixture,env,tenantId}=setup();
+  follower.measuredOn='2026-11-19';
+  fixture.raw.prepare("UPDATE musubo_tenant_billing SET ended_at='2026-11-18T00:00:00+09:00' WHERE tenant_id=?").run(tenantId);
+  fixture.raw.prepare("UPDATE tenants SET retention_anchor_at='2026-11-18',purge_requested_at='2026-11-18',data_purged_at='2026-11-18' WHERE id=?").run(tenantId);
+  const now=new Date('2026-11-20T00:00:00+09:00');
+  await acceptMusuboLineResumption(env,tenantId,now);
+  await requestMusuboLineResumption(env,tenantId,now);
+  await reconcileMusuboLineResumption(env,tenantId,now);
+  expect(fixture.raw.prepare('SELECT status FROM musubo_tenant_billing WHERE tenant_id=?').get(tenantId)).toEqual({status:'trialing'});
+  expect(fixture.raw.prepare('SELECT retention_anchor_at,purge_requested_at,data_purged_at FROM tenants WHERE id=?').get(tenantId))
+    .toEqual({retention_anchor_at:null,purge_requested_at:null,data_purged_at:null});
 });

@@ -57,9 +57,9 @@ function preflightReady(error:unknown):boolean{
     current=e.cause;
   }return false;
 }
-async function retention(db:D1Database,job:HqCleanupJob,now:Date):Promise<string[]>{
+async function retention(db:D1Database,job:HqCleanupJob,now:Date,enabled=false):Promise<string[]>{
   if(job.kind==='publication')throw held('PUBLICATION_PURGE_UNVERIFIED');
-  const condition=cleanupEligibility(job,undefined,now);
+  const condition=cleanupEligibility(job,undefined,now,enabled);
   const source=job.kind==='reservation'?db.prepare('SELECT r2_key FROM hq_media_storage_reservations WHERE id=? AND tenant_id=?').bind(job.subject_id,job.tenant_id)
     :job.kind==='version'?db.prepare('SELECT r2_key FROM media_versions WHERE id=? AND media_id=?').bind(job.subject_id,job.media_id)
     :db.prepare('SELECT r2_key FROM media WHERE id=? UNION SELECT r2_key FROM media_versions WHERE media_id=? UNION SELECT r2_key FROM hq_media_publications WHERE media_id=? ORDER BY r2_key').bind(job.media_id,job.media_id,job.media_id);
@@ -70,7 +70,7 @@ async function retention(db:D1Database,job:HqCleanupJob,now:Date):Promise<string
 
 export type HqCleanupOutcome='done'|'held'|'failed'|'continued';
 /** 専用起動の残り枠を渡し、表・行・R2の続きと破壊開始を保存する。 */
-export async function runHqMediaCleanupJob(native:D1Database,nativeBucket:R2Bucket,id:string,now=new Date(),invocation?:HqMediaInvocation):Promise<HqCleanupOutcome>{
+export async function runHqMediaCleanupJob(native:D1Database,nativeBucket:R2Bucket,id:string,now=new Date(),invocation?:HqMediaInvocation,enabled=false):Promise<HqCleanupOutcome>{
   const budget=invocation??purgeInvocationBudget(native,'paid'),db=budget.db,bucket=invocation?nativeBucket:budget.bucket(nativeBucket);
   const token=crypto.randomUUID(),iso=now.toISOString(),started=new Date(),deadline=Date.now()+15_000;
   const job=await db.prepare(`UPDATE hq_media_cleanup_jobs SET state=CASE WHEN destructive_started=1 THEN 'deleting' ELSE 'scanning' END,lease_token=?,lease_expires_at=?,attempts=attempts+1
@@ -89,7 +89,7 @@ export async function runHqMediaCleanupJob(native:D1Database,nativeBucket:R2Buck
   const save=()=>db.prepare('UPDATE hq_media_cleanup_jobs SET scan_json=?,keys_json=? WHERE id=? AND lease_token=?')
     .bind(JSON.stringify(scan),JSON.stringify(scan!.keys),id,token).run();
   try{
-    const keys=await retention(db,job,now);
+    const keys=await retention(db,job,now,enabled);
     if(!keys.length || !keys.every(key=>privateHqKey(key,job.tenant_id)))throw held('LEGACY_OBJECT_PROTECTED');
     const context={jobId:id,tenantId:job.tenant_id,mediaId:job.media_id,keys,identity:job.kind==='media',versionId:job.kind==='version'?job.subject_id:undefined};
     await assertReferenceCoverage(db);
@@ -104,7 +104,7 @@ export async function runHqMediaCleanupJob(native:D1Database,nativeBucket:R2Buck
         scan.progressAlerted=true;await queueHqMediaCleanupAlert(db,job,'SCAN_PROGRESS_LIMIT',job.hold_count,job.failure_count);await save();
       }
     }while(scan.stage!=='ready');
-    const eligible=()=>{const c=cleanupEligibility(job,scan,now);return [check(db,id,token,c.sql,c.values),...hqReferenceQueries(context,scan!).map(q=>check(db,id,token,`NOT EXISTS(${q.sql})`,q.values))];};
+    const eligible=()=>{const c=cleanupEligibility(job,scan,now,enabled);return [check(db,id,token,c.sql,c.values),...hqReferenceQueries(context,scan!).map(q=>check(db,id,token,`NOT EXISTS(${q.sql})`,q.values))];};
     const commit=()=>[owned(db,job,token),...eligible(),
       db.prepare("INSERT INTO hq_media_cleanup_checks(job_id,lease_token,code) VALUES(?,?,'COMMIT')").bind(id,token),...mutations(db,job),
       db.prepare('DELETE FROM hq_media_cleanup_checks WHERE job_id=? AND lease_token=?').bind(id,token)];

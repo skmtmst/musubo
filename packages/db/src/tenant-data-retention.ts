@@ -68,6 +68,25 @@ export async function markExpiredTrialRetentionAnchors(
   return result.meta?.changes ?? 0;
 }
 
+/** 終了済みの会社には、最初に点検できた時刻から保存猶予を与える。 */
+export async function markEndedMusuboRetentionAnchors(db: D1Database, now: string = jstNow()): Promise<number> {
+  const anchor = toJstString(new Date(now));
+  const result = await db.prepare(`UPDATE tenants SET retention_anchor_at=?,updated_at=?
+    WHERE plan_status='exempt' AND data_purged_at IS NULL
+      AND NOT ${musuboContractLiveCondition('tenants')}
+      AND EXISTS (SELECT 1 FROM musubo_tenant_billing c WHERE c.tenant_id=tenants.id AND c.status='ended'
+        AND (julianday(tenants.retention_anchor_at) IS NULL
+          OR julianday(tenants.retention_anchor_at)<julianday(c.ended_at)))`)
+    .bind(anchor,anchor).run();
+  return result.meta?.changes ?? 0;
+}
+
+/** 新しい終了経路の破壊操作だけは、明示許可が来るまで保留する。状態判定と分けて全ての実行入口で使う。 */
+export function tenantPurgePermissionCondition(alias: string, enabled = false): string {
+  return enabled ? '1=1' : `NOT (${alias}.plan_status='exempt' AND EXISTS
+    (SELECT 1 FROM musubo_tenant_billing permission_contract WHERE permission_contract.tenant_id=${alias}.id AND permission_contract.status='ended'))`;
+}
+
 /**
  * 利用者からの早期削除の要請を記録する。90日を待たずに削除対象になる。
  * 二度目の要請では最初の時刻を残す。
@@ -137,7 +156,7 @@ export async function reopenApprovedTenantPersonalPurge(
  */
 export function musuboContractLiveCondition(alias: string): string {
   return `EXISTS (SELECT 1 FROM musubo_tenant_billing ${alias}_contract
-      WHERE ${alias}_contract.tenant_id = ${alias}.id AND ${alias}_contract.status IS NOT 'ended')`;
+      WHERE ${alias}_contract.tenant_id = ${alias}.id AND (${alias}_contract.status IS NOT 'ended' OR ${alias}_contract.resumption_requested_at IS NOT NULL))`;
 }
 
 /**
@@ -186,7 +205,7 @@ export function tenantDueForPurgeParams(now: string): [string, string, string] {
  */
 export async function listTenantsDueForPurge(
   db: D1Database,
-  options: { now?: string; limit?: number } = {},
+  options: { now?: string; limit?: number; musuboPurgeEnabled?: boolean } = {},
 ): Promise<TenantRetention[]> {
   const now = options.now ?? jstNow();
   const retryCutoff = toJstString(new Date(new Date(now).getTime() - 24 * 60 * 60 * 1000));
@@ -194,7 +213,7 @@ export async function listTenantsDueForPurge(
     .prepare(
       `SELECT ${RETENTION_COLUMNS}
          FROM tenants
-        WHERE ${tenantDueForPurgeCondition()}
+        WHERE ${tenantDueForPurgeCondition()} AND ${tenantPurgePermissionCondition('tenants', options.musuboPurgeEnabled)}
         ORDER BY CASE WHEN EXISTS (
           SELECT 1 FROM audit_events ae WHERE ae.tenant_id = tenants.id
             AND ae.action = 'tenant_data.purge_failed' AND ae.created_at >= ?
@@ -214,9 +233,10 @@ export async function markTenantDataPurged(
   db: D1Database,
   tenantId: string,
   now: string = jstNow(),
+  musuboPurgeEnabled = false,
 ): Promise<boolean> {
   const result = await db
-    .prepare(`UPDATE tenants SET data_purged_at = ?, updated_at = ? WHERE id = ? AND ${tenantDueForPurgeCondition()}`)
+    .prepare(`UPDATE tenants SET data_purged_at = ?, updated_at = ? WHERE id = ? AND ${tenantDueForPurgeCondition()} AND ${tenantPurgePermissionCondition('tenants', musuboPurgeEnabled)}`)
     .bind(now, now, tenantId, ...tenantDueForPurgeParams(now))
     .run();
   return (result.meta?.changes ?? 0) > 0;

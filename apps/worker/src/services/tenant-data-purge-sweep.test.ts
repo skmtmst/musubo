@@ -394,7 +394,7 @@ function unsteadyDb(base: D1Database, next: () => number, options: { failRate?: 
   });
 }
 
-async function runUntilQuiet(env: { DB: D1Database; IMAGES: R2Bucket }, limit = 400): Promise<number> {
+async function runUntilQuiet(env: { DB: D1Database; IMAGES: R2Bucket; TENANT_PERSONAL_DATA_PURGE_ENABLED?: string }, limit = 400): Promise<number> {
   for (let run = 1; run <= limit; run += 1) {
     const result = await processTenantDataPurge(env, { now: NOW });
     if (result.tenants === 0) return run;
@@ -435,7 +435,7 @@ describe('全ての削除対象の表を、消しすぎ・消し残し・止ま�
     const world = buildWorld(musuboEnded);
     // 作れなかった表は理由ごと出す。増えたら作り方を足す。
     expect(world.seededTables, world.notSeeded.join('\n')).toBeGreaterThan(purgeTablesChildFirst().length * 0.9);
-    const runs = await runUntilQuiet({ DB: world.sqlite.db, IMAGES: bucket(world) });
+    const runs = await runUntilQuiet({ DB: world.sqlite.db, IMAGES: bucket(world), TENANT_PERSONAL_DATA_PURGE_ENABLED: musuboEnded ? 'true' : undefined });
     const result = tally(world, runs);
     report('serial', world, result);
     expectClean(result);
