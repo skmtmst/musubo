@@ -1325,7 +1325,8 @@ export default function PaymentTab() {
                   <RowMenu
                     label={`${item.affiliateName}の支払いの操作`}
                     items={[{ id: 'detail', label: '明細を見る', onSelect: () => setConfirmTarget({ id: item.affiliateId, name: item.affiliateName }) },
-                      ...(readonly ? [] : [{ id: 'settled', label: '確定した支払いを見る', lockedReason: paymentLockedReason ?? undefined, onSelect: () => { if (accountId) setSettledTarget({ id: item.affiliateId, name: item.affiliateName, accountId }) } }])]}
+                      /* 確定した支払いはオーナーと管理者だけが読める（サーバーも同じ）。閲覧だけの人にも隠さず、灰色と理由で出す。 */
+                      { id: 'settled', label: '確定した支払いを見る', lockedReason: paymentLockedReason ?? undefined, onSelect: () => { if (accountId) setSettledTarget({ id: item.affiliateId, name: item.affiliateName, accountId }) } }]}
                   />
                 </ActionCell>
               </Tr>

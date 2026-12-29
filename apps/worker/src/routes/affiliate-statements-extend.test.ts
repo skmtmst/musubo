@@ -342,6 +342,39 @@ describe('期限が切れた明細を30日延ばす', () => {
   });
 
   it.each([
+    ['送り終わった', "status = 'succeeded', failure_code = NULL, response_id = 'r', completed_at = '2026-12-24T03:00:00.000Z'", 'sent'],
+    ['届いたか分からない', "status = 'unknown', failure_code = 'LINE_DELIVERY_UNKNOWN', retryable = 0", 'unknown'],
+  ] as const)('LINE につながっていない時に、ほかの操作で知らせが%s状態へ変わっていたら、「送っていません」と返さず今の状態を返す', async (_name, after, expected) => {
+    pushes.length = 0;
+    sqlite.exec("UPDATE outbound_send_requests SET status = 'failed', failure_code = 'STATEMENT_NOTICE_PENDING', retryable = 1, response_id = NULL, completed_at = NULL");
+    sqlite.exec("UPDATE affiliates SET friend_id = NULL WHERE id = 'affiliate-1'");
+    let held = true;
+    const racing = new Proxy(db, {
+      get(target, name) {
+        const value = Reflect.get(target, name);
+        if (name !== 'prepare') return typeof value === 'function' ? value.bind(target) : value;
+        return (text: string) => {
+          const prepared = target.prepare(text);
+          if (!held || !text.includes('SELECT status, failure_code, retryable, next_retry_at')) return prepared;
+          held = false;
+          // 送る前の記録を読んだ直後に、ほかの操作が送り終えた形にする。
+          return { bind: (...values: unknown[]) => ({ first: async () => {
+            const row = await prepared.bind(...values).first();
+            sqlite.exec(`UPDATE outbound_send_requests SET ${after}, last_failed_at = COALESCE(last_failed_at, '2026-12-24T03:00:00.000Z')`);
+            return row;
+          } }) };
+        };
+      },
+    });
+    const result = await deliverAffiliateStatementNotice({
+      db: racing, env: env(), lineAccountId: 'account-1', affiliateId: 'affiliate-1', statementId: id, text: () => '知らせ', mode: 'initial',
+    });
+    expect(result).toMatchObject({ attempted: false, status: expected });
+    expect(pushes).toHaveLength(0);
+    expect(sqlite.prepare('SELECT status FROM outbound_send_requests').all()).toEqual([{ status: expected === 'sent' ? 'succeeded' : 'unknown' }]);
+  });
+
+  it.each([
     ['店のLINEの設定が無い', "UPDATE line_accounts SET liff_id = NULL WHERE id = 'account-1'", 'STATEMENT_LINK_STORE_UNREADY', 'store_unready'],
     ['LINEにつながっていない', "UPDATE affiliates SET friend_id = NULL", 'STATEMENT_NOT_LINKED', 'not_linked'],
     ['別の店の友だちになった', "UPDATE friends SET line_account_id = 'account-2'", 'STATEMENT_LINK_UNOPENABLE', undefined],

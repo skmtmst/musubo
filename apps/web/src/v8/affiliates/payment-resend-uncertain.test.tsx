@@ -56,10 +56,10 @@ const FAILED: Notice = { status: 'failed', retryable: true }
 const SENT: Notice = { status: 'sent' }
 const sentReply = { success: true, data: { id: 'st' }, created: false, alreadyIssued: true, notificationStatus: 'sent', notificationRetryable: false }
 
-function Shell({ accountId = 'acc-1', accountName = '本店LINE' }: { accountId?: string; accountName?: string }) {
+function Shell({ accountId = 'acc-1', accountName = '本店LINE', readonly = false }: { accountId?: string; accountName?: string; readonly?: boolean }) {
   return (
     <AffiliateShell.Provider value={{
-      tab: 'payment', readonly: false, rolePending: false, narrow: false, accountId, accountName,
+      tab: 'payment', readonly, rolePending: false, narrow: false, accountId, accountName,
       counts: {}, setCount: () => {}, focusAffiliateId: null,
     } as React.ComponentProps<typeof AffiliateShell.Provider>['value']}>
       <PaymentTab />
@@ -297,6 +297,17 @@ describe('LINEの知らせの再送で返事が無かった人', () => {
     expect(item.getAttribute('aria-disabled') === 'true').toBe(locked)
     fireEvent.click(item)
     expect(screen.queryByRole('dialog', { name: '山田太郎' }) === null).toBe(locked)
+  })
+
+  it('閲覧だけの人にも「確定した支払いを見る」を隠さず、灰色にしてオーナーと管理者だけが使えると伝える', async () => {
+    verifiedStaffRole('staff')
+    render(<Shell readonly />)
+    fireEvent.click(await screen.findByRole('button', { name: '山田太郎の支払いの操作' }))
+    const item = await screen.findByRole('menuitem', { name: /確定した支払いを見る/ })
+    expect(item.getAttribute('aria-disabled')).toBe('true')
+    expect(document.getElementById(item.getAttribute('aria-describedby') ?? '')?.textContent).toContain('オーナーと管理者だけが使えます')
+    fireEvent.click(item)
+    expect(screen.queryByRole('dialog', { name: '山田太郎' })).toBeNull()
   })
 
   it('確定した支払いの引き出しは、別の店へ替えて元の店へ戻っても出さない', async () => {
