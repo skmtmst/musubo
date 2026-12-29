@@ -12,6 +12,7 @@
  "notes": {
   "account_style_preferences.cards_json": "ダッシュボードに並べるカードの種類の一覧。読み書きはカードの決まった鍵だけを通す",
   "account_styles.cards_json": "同上（今のスタイルのカードの種類の一覧）",
+  "agency_reward_pattern_terms.tiers_json": "紹介の数と割合の数字だけ。保存の時に整数以外は断る",
   "account_styles.settings_json": "日数などの数だけ。保存の時に 1〜365 の数以外は断る",
   "nen_knowledge_articles.body": "AI 相談が読む知識の本文。マイグレーションで入れる文章で、画面から画像を入れる口が無い",
   "platform_settings.value": "二段階認証・API キーの状態・処理の位置などの内部の値。画像の設定は置かない"
@@ -230,6 +231,11 @@
   "affiliate_statements": {
    "history": [
     "snapshot_json"
+   ]
+  },
+  "agency_reward_pattern_terms": {
+   "notMedia": [
+    "tiers_json"
    ]
   },
   "ai_answer_logs": {

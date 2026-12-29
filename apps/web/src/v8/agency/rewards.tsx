@@ -26,7 +26,7 @@ export default function AgencyRewards() {
         </Card>
         <Card aria-label="月ごとの報酬" contentPadding="var(--polish-space-section)" layout="vertical" gap="normal">
           <SectionHeader title="月ごとの報酬" />
-          <p className={styles.note}>{home.now.percent == null ? '報酬の条件は準備中です。決まると、ここに出ます。' : `今月は、入金の ${home.now.percent}%・${baseWord(home.rate)}・${periodWord(home.rate)}（金額はすべて税抜き）`}</p>
+          <p className={styles.note}>{home.now.percent == null ? '報酬の条件は、まだ決まっていません。決まると、ここに出ます。' : `今月は、入金の ${home.now.percent}%・${baseWord(home.rate)}・${periodWord(home.rate)}（金額はすべて税抜き）`}</p>
           {next ? <p className={styles.next}>{`毎月1日に、契約中の紹介が ${next.from} 社以上なら、その月は ${next.percent}% になります。今月は ${home.now.active} 社で計算しています。`}</p> : null}
           {home.upcoming ? <p className={styles.next}>{`${monthOnly(home.upcoming.month)}の入金から、${rateWord(home.upcoming)} に変わります。`}</p> : null}
           <RewardMonths months={home.months} />
