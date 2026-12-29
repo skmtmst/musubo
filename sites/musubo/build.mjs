@@ -58,6 +58,7 @@ export async function build({
     {
       path: "/",
       title: "お店とお客さまを結ぶLINE運用ツール | musubo",
+      shareTitle: "musubo｜結ぶたび、また会える。",
       description:
         "musubo（ムスボ）は、LINE公式アカウントにつないで使う運用ツールです。一斉配信やステップ配信、友だち管理、1対1チャット、回答フォームと予約、リッチメニューやAIバナー生成、GoogleビジネスプロフィールとInstagramへの同時投稿、複数店舗の管理までをひとつの画面で。30日間の無料トライアルで、まずは使い心地をお確かめください。",
       body: home(settings, production),
