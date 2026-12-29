@@ -44,6 +44,7 @@ export { defaultTitleForPath, documentTitleForPath } from '@/lib/page-title'
 const PARENT_CRUMBS: Array<[string, string]> = [
   ...MENU_SECTIONS.flatMap((section) => section.items.map((item): [string, string] => [item.href, item.label])),
   ...HQ_MENU_SECTIONS.flatMap((section) => section.items.map((item): [string, string] => [item.href, item.label])),
+  ['/hq/billing', '請求'] as [string, string],
   ['/hq/support', 'お問い合わせ'] as [string, string],
   ['/common-actions', '共通アクション'] as [string, string],
 ]
