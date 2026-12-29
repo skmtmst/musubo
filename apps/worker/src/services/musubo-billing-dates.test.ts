@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { getMusuboTenantBilling } from '@line-crm/db';
+import { getMusuboTenantBilling, type TenantBilling } from '@line-crm/db';
 import { DEFAULT_MUSUBO_PRICE_SCHEDULE, jstDateOffset } from '@line-crm/shared';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import type { WorkerBindings } from '../worker-bindings.js';
-import { resolveEntitlementsForTenant } from './billing-plans.js';
+import { resolveTenantEntitlements } from './billing-plans.js';
 import { processMusuboBillingEvent } from './musubo-billing-webhook.js';
 import { getMusuboFinalLineEnd } from './musubo-final-line-end.js';
 import { quoteMusuboLineAddition } from './musubo-line-addition.js';
@@ -95,9 +95,8 @@ it('an annual contract is not reported as reconciled at an unrelated price', asy
 });
 
 it('keeps sending while the first payment is being collected, then stops if no result arrives within a day', async () => {
-  const { env, db } = contract({ status: 'trialing', core: 5_900, periodStart: '2026-12-09', periodEnd: '2027-01-09' });
-  void env;
-  const at = async (time: string) => (await resolveEntitlementsForTenant(db, tenantId, new Date(time)));
+  const { db } = contract({ status: 'trialing', core: 5_900, periodStart: '2026-12-09', periodEnd: '2027-01-09' });
+  const at = async (time: string) => resolveTenantEntitlements(db, { id: tenantId, plan_key: 'musubo' } as TenantBilling, { now: new Date(time) });
   expect(await at('2026-12-08T23:59:00+09:00')).toMatchObject({ canSend: true, trialDaysLeft: 1 });
   expect(await at('2026-12-09T00:30:00+09:00')).toMatchObject({ canSend: true, trialDaysLeft: null });
   expect(await at('2026-12-10T00:00:00+09:00')).toMatchObject({ canSend: false, state: 'trial_expired' });
