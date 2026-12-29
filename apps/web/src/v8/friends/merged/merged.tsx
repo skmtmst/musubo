@@ -169,7 +169,7 @@ function MergedUsersList({ onOpen }: { onOpen: (personId: string) => void }) {
               title={kpi.title}
               value={kpi.value}
               unit="人"
-              detail={kpi.key === 'people' ? (u.summaryStatus === 'loading' ? '読み込んでいます' : u.summaryStatus === 'error' ? '読み込めませんでした' : null) : u.error ? '読み込めませんでした' : null}
+              detail={kpi.key === 'people' ? (u.summaryStatus === 'error' ? '読み込めませんでした' : null) : u.error ? '読み込めませんでした' : null}
               onRetry={kpi.key === 'people' && u.summaryStatus === 'error' ? () => void u.loadSummary() : undefined}
               retryLabel="再読み込み"
               help={kpi.help}

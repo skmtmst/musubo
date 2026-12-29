@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderToString } from 'react-dom/server'
 import type { StaffMember } from '@line-crm/shared'
 
 const push = vi.hoisted(() => vi.fn())
@@ -17,6 +18,7 @@ import { Tabs } from '@/components/shared/tabs'
 import { UNSAVED_ACTION_EVENT } from '@/lib/unsaved-action'
 import { takeInquiry } from './inquiry'
 import { MusubotWidget } from './widget'
+import { QuietBoundary } from './quiet-boundary'
 
 const show = (props: Partial<React.ComponentProps<typeof MusubotWidget>> = {}) => render(<MusubotWidget surface="desktop" screen="/broadcasts" away={false} {...props} />)
 const open = async () => {
@@ -46,6 +48,29 @@ afterEach(() => {
 })
 
 describe('むすぼんに聞く', () => {
+  it('初回の位置を測る前だけ印を付け、測定後は呼び出せる', () => {
+    const initial = document.createElement('div')
+    initial.innerHTML = renderToString(<MusubotWidget surface="desktop" screen="/broadcasts" away={false} />)
+    expect(initial.querySelector('[data-musubot]')?.hasAttribute('data-unplaced')).toBe(true)
+    show()
+    expect(document.querySelector('[data-musubot]')?.hasAttribute('data-unplaced')).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'むすぼんに聞く' }))
+    expect(screen.getByRole('textbox', { name: '質問' })).toBeTruthy()
+  })
+
+  it('初回の測定に失敗した時は押せない姿を残さず、開いている画面を守る', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const measure = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockImplementation(() => { throw new Error('測定の失敗') })
+    try {
+      render(<><input aria-label="書きかけ" defaultValue="途中" /><QuietBoundary><MusubotWidget surface="desktop" screen="/broadcasts" away={false} /></QuietBoundary></>)
+      expect(screen.getByRole<HTMLInputElement>('textbox', { name: '書きかけ' }).value).toBe('途中')
+      expect(document.querySelector('[data-musubot]')).toBeNull()
+    } finally {
+      measure.mockRestore()
+      vi.mocked(console.error).mockRestore()
+    }
+  })
+
   it('開くと、いまの画面のよくある質問が出て、選ぶと用意した回答が返る', async () => {
     show()
     await open()

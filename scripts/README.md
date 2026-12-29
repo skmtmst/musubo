@@ -22,6 +22,8 @@
 
 移行調査の入口は `pnpm db:dry-run-automations`・`pnpm db:dry-run-analytics`・`pnpm db:dry-run-funnels` です。従来の `db:dry-run-v6-*` も同じ入口へ接続し、運用中の呼出しを保っています。これらを整理作業の確認のために実DBへ実行する必要はありません。
 
+退会後の個人項目の台帳は `pnpm --dir packages/db exec vitest run src/personal-data-columns.test.ts --maxWorkers=1` で全列・残存期待値・目印の制約を照合します。分類やDB制約を正当に変更した時だけ、`pnpm exec tsx packages/db/scripts/generate-personal-data-fixtures.ts` で試験の固定一覧を生成し、増減を確認します。制約一覧は台帳と実DDLから自動決定し、手動の除外追加・欠落・理由変更を拒みます。本物のDB制約を守る消去試験はWorkerの `tenant-personal-data-*.test.ts` と `tenant-data-purge-workerd.test.ts` です。
+
 `check-migrations.ts` は外部HQのci-all.shが使うため元のCLI入口を保持します。郵便データは `db/fetch-jp-postal-data.*`、画面の待ち合わせは `browser/overlay-ready.mjs` へ、アプリ・パッケージの利用元と同時に移しました。見た目の比較地図・外部の撮影命令・安全な失敗の対照で使うIDや機械コードは、経緯だけのコメントと区別して保持します。
 
 構成の決まりは [コードの構成と名前](../docs/code-structure.md)。`pnpm exec tsx scripts/structure/check.ts` が名前・公開入口・循環を検査し、`pnpm test:scripts` がその故障対照を実行します。

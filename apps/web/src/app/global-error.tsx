@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
+import { reloadForChunkLoadError, shouldReloadForChunkLoadError } from '@/lib/chunk-load-error'
 import { reportClientRuntimeError } from '@/lib/client-error-reporting'
 
 const RELOADED_KEY = 'lh_chunk_reloaded_at'
@@ -30,7 +31,7 @@ export default function GlobalError({
 
   // 画面の部品を読めなかった時は、作り直しても同じ部品を使うので、画面ごと開き直す。
   const retry = () => {
-    if (error.name === 'ChunkLoadError') window.location.reload()
+    if (shouldReloadForChunkLoadError(error)) reloadForChunkLoadError(reset)
     else reset()
   }
 

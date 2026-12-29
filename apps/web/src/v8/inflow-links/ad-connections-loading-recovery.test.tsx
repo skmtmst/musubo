@@ -51,7 +51,7 @@ describe('広告とのつなぎの読み込み中KPIと対応表再試行', () =
     const cards = [...container.querySelectorAll('[aria-label="広告への送信の概要"] [data-kpi-presentation]')]
     expect(cards).toHaveLength(4)
     expect(cards.slice(0, 3).every((card) => card.getAttribute('aria-busy') === 'true')).toBe(true)
-    expect(cards.slice(0, 3).every((card) => (card.textContent ?? '').includes('読み込んでいます'))).toBe(true)
+    expect(cards.slice(0, 3).every((card) => card.querySelector('[data-kpi-skeleton]') !== null)).toBe(true)
   })
 
   it('対応表の読み込みに失敗したら「もう一度読み込む」から回復できる', async () => {

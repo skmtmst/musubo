@@ -4,3 +4,4 @@ export { scanSingleMediaUsage } from './media-usage-scan.js';
 export { findDirectMediaUsages, MediaUsageUnverifiedError, withoutLedgerDuplicates, type DirectMediaUsage } from './direct-media-usages.js';
 export { findMediaReferences } from './media-reference-guard.js';
 export { publicReference, publicReferences } from './media-reference-public.js';
+export { MEDIA_REFERENCE_SOURCES, type MediaReferenceSource } from './media-reference-sources.js';

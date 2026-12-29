@@ -1,3 +1,4 @@
+import { prepareInvoiceArchiveForEvent } from './billing-invoice-archive.js';
 import { prepareBillingInvoice, type MusuboTenantBillingRecord } from '@line-crm/db';
 import { jstDate, musuboChargeDateEpoch } from '@line-crm/shared';
 import { billingInvoiceInput } from './billing-invoices-sync.js';
@@ -41,6 +42,7 @@ export async function processMusuboBillingEvent(input: {
         : event.type === 'invoice.voided' ? 'void' : 'uncollectible';
       statements.push(prepareBillingInvoice(db, billingInvoiceInput({ ...invoice, status,
         customer: customerId, subscription: null, parent: null }, { tenantId }), pending));
+      statements.push(prepareInvoiceArchiveForEvent(db, invoice, tenantId, event.created, pending));
       if (event.type === 'invoice.paid' && invoice.amount_paid >= addition.amount_due_yen) {
         const paidAt = new Date((invoice.status_transitions?.paid_at ?? event.created ?? Date.now() / 1000) * 1000).toISOString();
         statements.push(db.prepare(`UPDATE musubo_pending_additions
@@ -94,6 +96,7 @@ export async function processMusuboBillingEvent(input: {
       // The event's API version may omit the price on its lines; the contract already knows it.
       interval: kind === 'core' ? billing.billing_interval : 'month',
     }, pending));
+    statements.push(prepareInvoiceArchiveForEvent(db, invoice, tenantId, event.created, pending));
     // A paid renewal is the source of truth for the next billing date. Ignore
     // prorations and stale deliveries so they cannot move the date backwards.
     const servicePeriod = stripeInvoiceServicePeriod(invoice);

@@ -97,4 +97,49 @@ describe('点検で落ちた3画面の偽 API の形', () => {
     const body = await response.json() as { success?: boolean }
     expect(body.success).toBe(false)
   })
+
+  it('/api/tags は要求した店の lineAccountId を持つタグ候補を返す（一括タグ付与・行操作で候補0件にしない）', async () => {
+    const response = await fetch(`${baseUrl}/api/tags?account_id=visual-qa-account`)
+    expect(response.status).toBe(200)
+    const body = await response.json() as {
+      success?: boolean
+      data?: Array<{ id?: string; lineAccountId?: string | null; manualAssignmentAllowed?: boolean; status?: string }>
+    }
+    expect(body.success).toBe(true)
+    const tags = Array.isArray(body.data) ? body.data : []
+    expect(tags.length).toBeGreaterThan(0)
+    expect(tags.every((tag) => tag.lineAccountId === 'visual-qa-account')).toBe(true)
+  })
+
+  it('/api/webhooks/interactions は一括再送の確認窓に使う retryScope を返す', async () => {
+    const response = await fetch(`${baseUrl}/api/webhooks/interactions?lineAccountId=visual-qa-account&periodDays=30&page=1&limit=1`)
+    expect(response.status).toBe(200)
+    const body = await response.json() as {
+      success?: boolean
+      data?: {
+        retryScope?: { since?: string; before?: string; token?: string; maxRowId?: number; expectedCount?: number }
+      }
+    }
+    expect(body.success).toBe(true)
+    expect(body.data?.retryScope).toMatchObject({
+      expectedCount: 2,
+    })
+    expect(typeof body.data?.retryScope?.since).toBe('string')
+    expect(typeof body.data?.retryScope?.before).toBe('string')
+    expect(typeof body.data?.retryScope?.token).toBe('string')
+    expect(Number.isInteger(body.data?.retryScope?.maxRowId)).toBe(true)
+  })
+
+  it('/api/hq/broadcasts/:id/targets/:accountId/retry-preview は店舗ごとの再送予定人数と確認トークンを返す', async () => {
+    const response = await fetch(`${baseUrl}/api/hq/broadcasts/hq-run-sent/targets/hq-nagoya/retry-preview`)
+    expect(response.status).toBe(200)
+    const body = await response.json() as {
+      success?: boolean
+      data?: { count?: number; token?: string }
+    }
+    expect(body.success).toBe(true)
+    expect(body.data?.count).toBe(460)
+    expect(typeof body.data?.token).toBe('string')
+    expect((body.data?.token ?? '').length).toBeGreaterThan(0)
+  })
 })

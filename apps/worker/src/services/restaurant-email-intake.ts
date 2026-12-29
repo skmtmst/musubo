@@ -1,3 +1,4 @@
+import { inboundMessageFingerprint } from '../features/daily-retention/index.js';
 import PostalMime from 'postal-mime';
 import { logger } from '@line-crm/shared/server';
 import type { Env } from '../worker-env.js';
@@ -222,21 +223,24 @@ async function claimInboundEmail(
 ): Promise<{ inserted: true; id: string } | { inserted: false; row: InboundEmailRow }> {
   const db = dbFor(env, storeId);
   const id = crypto.randomUUID();
+  const fingerprint = await inboundMessageFingerprint(messageId);
   const inserted = await db.prepare(`INSERT INTO rt_inbound_emails
     (id, message_id, store_id, r2_key, status, size_bytes, quarantine_reason)
-    VALUES (?, ?, ?, '', 'storing', ?, ?)
+    SELECT ?, ?, ?, '', 'storing', ?, ?
+    WHERE NOT EXISTS (SELECT 1 FROM rt_inbound_emails WHERE message_id = ?)
     ON CONFLICT(message_id) DO NOTHING`).bind(
       id,
       messageId,
       storeId,
       Math.max(0, sizeBytes),
       quarantineReason,
+      fingerprint,
     ).run();
   if (inserted.meta.changes) return { inserted: true, id };
 
   const row = await db.prepare(`SELECT id, message_id, store_id, r2_key, status,
       size_bytes, quarantine_reason
-    FROM rt_inbound_emails WHERE message_id = ? LIMIT 1`).bind(messageId).first<InboundEmailRow>();
+    FROM rt_inbound_emails WHERE message_id IN (?, ?) LIMIT 1`).bind(messageId, fingerprint).first<InboundEmailRow>();
   if (!row) throw new Error('INBOUND_EMAIL_IDEMPOTENCY_ROW_MISSING');
   return { inserted: false, row };
 }

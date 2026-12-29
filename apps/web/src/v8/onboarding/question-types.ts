@@ -15,7 +15,7 @@ import type { AccountStyle } from '@line-crm/shared'
  */
 
 export type IconKey =
-  | 'utensils' | 'scissors' | 'messages' | 'graduation' | 'bag' | 'grid'
+  | 'utensils' | 'scissors' | 'messages' | 'graduation' | 'building' | 'bag' | 'grid'
   | 'sparkles' | 'image' | 'folder' | 'download' | 'hourglass' | 'settings'
   | 'circleCheck' | 'userCheck' | 'store' | 'card' | 'split' | 'calendarCheck' | 'clock' | 'bell' | 'bellOff'
   | 'stamp' | 'ticket' | 'ban' | 'users' | 'user' | 'file'

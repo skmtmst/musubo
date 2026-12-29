@@ -38,5 +38,5 @@ export const PARTIAL_FAILURE_OWN_CARD: Record<string, readonly string[]> = {
 
 /** 出し先のカードが見えていない失敗だけを残す（頭の下の帯に出す分）。 */
 export function partialFailuresWithoutCard(names: readonly string[], visibleCardIds: ReadonlySet<string>): string[] {
-  return names.filter((name) => !(PARTIAL_FAILURE_OWN_CARD[name] ?? []).some((id) => visibleCardIds.has(id)))
+  return names.filter((name) => !knownValue(PARTIAL_FAILURE_OWN_CARD, name, []).some((id) => visibleCardIds.has(id)))
 }

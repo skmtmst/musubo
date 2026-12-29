@@ -9,14 +9,15 @@
   "scripts": {
     "build": "tsup src/index.ts --format esm --dts",
     "test": "vitest run",
-    "build:mcp": "tsup mcp-server/index.ts --format esm --out-dir dist-mcp",
+    "build:mcp": "tsup mcp-server/index.ts --format esm --out-dir dist-mcp --external zod",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "pretypecheck": "pnpm --filter @line-harness/sdk build",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@line-harness/sdk": "workspace:*"
+    "@line-harness/sdk": "workspace:*",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "4.20260317.1",
@@ -24,7 +25,6 @@
     "@types/node": "22.19.15",
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",
-    "wrangler": "4.77.0",
-    "zod": "^3.24.4"
+    "wrangler": "4.77.0"
   }
 }

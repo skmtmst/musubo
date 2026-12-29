@@ -1,6 +1,6 @@
 'use client'
 
-import dynamic from 'next/dynamic'
+import dynamic from '@/components/shared/deferred-component'
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { useListNavigationRouter } from '@/components/shared/list-navigation'

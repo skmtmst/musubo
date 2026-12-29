@@ -1473,8 +1473,10 @@
   "event_versions": {
     "category": "purge",
     "scope": {
-      "by": "lineAccount",
-      "column": "line_account_id"
+      "by": "parent",
+      "column": "event_id",
+      "parent": "events",
+      "parentColumn": "id"
     }
   },
   "event_waitlist": {
@@ -4029,8 +4031,8 @@
     "category": "purge",
     "scope": {
       "by": "parent",
-      "column": "form_id",
-      "parent": "forms",
+      "column": "webinar_id",
+      "parent": "webinars",
       "parentColumn": "id"
     }
   },
@@ -4038,8 +4040,8 @@
     "category": "purge",
     "scope": {
       "by": "parent",
-      "column": "registration_form_id",
-      "parent": "forms",
+      "column": "webinar_id",
+      "parent": "webinars",
       "parentColumn": "id"
     }
   },
@@ -4925,8 +4927,10 @@
   "event_payment_settings": {
     "category": "purge",
     "scope": {
-      "by": "lineAccount",
-      "column": "line_account_id"
+      "by": "parent",
+      "column": "event_id",
+      "parent": "events",
+      "parentColumn": "id"
     }
   },
   "booking_stripe_connect_states": {
@@ -5658,16 +5662,20 @@
     }
   },
   "visit_stamp_series_members": {
-    "category": "retain"
+    "category": "retain",
+    "scope": {"by": "tenant", "column": "tenant_id"}
   },
   "visit_stamp_issued_cards": {
-    "category": "retain"
+    "category": "retain",
+    "scope": {"by": "parent", "column": "member_id", "parent": "visit_stamp_series_members", "parentColumn": "id"}
   },
   "visit_stamp_award_operations": {
-    "category": "retain"
+    "category": "retain",
+    "scope": {"by": "tenant", "column": "tenant_id"}
   },
   "visit_stamp_issue_allocations": {
-    "category": "retain"
+    "category": "retain",
+    "scope": {"by": "parent", "column": "operation_id", "parent": "visit_stamp_award_operations", "parentColumn": "id"}
   },
   "rt_inventory_window_tasks": {
     "category": "purge",
@@ -5686,5 +5694,16 @@
       "parent": "rt_inventory_window_tasks",
       "parentColumn": "id"
     }
+  },
+  "rt_unattributed_email_reviews": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "inbound_email_id",
+      "parent": "rt_inbound_emails",
+      "parentColumn": "id"
+    }
   }
+,
+  "billing_invoice_archives": {"category": "retain", "financialRetention": "年度末6月から6か月の翌日から10年。既存期限を短くせず、宛名・内訳だけを消す", "scope": {"by": "tenant", "column": "tenant_id"}}
 }

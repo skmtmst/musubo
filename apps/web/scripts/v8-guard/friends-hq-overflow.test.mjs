@@ -410,3 +410,97 @@ for (const width of [1024, 1152, 1280, 1440]) test(`統括の一括配信一覧�
     await browser.close()
   }
 })
+
+for (const width of [1024, 1152, 1440, 1920]) {
+  test(`重複検出一覧は全幅で根拠とアカウントを省略せず見出しも1行に保つ ${width}`, async () => {
+    const browser = await connectGuardBrowser()
+    try {
+      for (const route of ['/duplicates', '/friends?tab=duplicates']) {
+        const page = await openFriendsHq(browser, route, width)
+        try {
+          await page.locator('table[aria-label="重複の候補"]').waitFor()
+          const measureDuplicates = () => page.evaluate(() => {
+            const table = document.querySelector('table[aria-label="重複の候補"]')
+            const wrappedHeaders = [...table.querySelectorAll('thead th')].filter((th) => {
+              const walker = document.createTreeWalker(th, NodeFilter.SHOW_TEXT)
+              for (let node; (node = walker.nextNode());) {
+                if (!node.textContent.trim() || node.parentElement?.closest('.sr-only')) continue
+                const range = document.createRange()
+                range.selectNodeContents(node)
+                const lines = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5)
+                if (lines.length > 1) return true
+              }
+              return false
+            }).map((th) => th.textContent.trim())
+            const clippedCells = [...table.querySelectorAll('tbody td *')].filter((el) => {
+              if (el.closest('.sr-only')) return false
+              const cs = getComputedStyle(el)
+              return (cs.textOverflow === 'ellipsis' || cs.overflowX === 'hidden') && el.scrollWidth > el.clientWidth + 1
+            }).map((el) => ({ text: el.textContent.trim(), cw: el.clientWidth, sw: el.scrollWidth }))
+            return {
+              docOverflow: document.documentElement.scrollWidth > innerWidth + 1,
+              wrappedHeaders,
+              clippedCells,
+            }
+          })
+          const clean = await measureDuplicates()
+          assert.equal(clean.docOverflow, false, `${route} ${width}: 横はみ出しがない`)
+          assert.deepEqual(clean.wrappedHeaders, [], `${route} ${width}: 見出しを折り返さない`)
+          assert.deepEqual(clean.clippedCells, [], `${route} ${width}: セルの文字を省略しない`)
+
+          if (width === 1152) {
+            const fault = await page.addStyleTag({
+              content: 'table[aria-label="重複の候補"] col:nth-child(4) { width: 110px !important; }',
+            })
+            const broken = await measureDuplicates()
+            assert.ok(broken.clippedCells.length > 0, `${route} ${width}: 列幅不足の省略を検出する`)
+            await fault.evaluate((el) => el.remove())
+            assert.deepEqual((await measureDuplicates()).clippedCells, [], `${route} ${width}: 復元後に省略がない`)
+          }
+        } finally {
+          await page.close()
+        }
+      }
+    } finally {
+      await browser.close()
+    }
+  })
+}
+
+test('紹介者の詳細引き出しの支払いタブは段の間隔を16pxにそろえる', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    for (const width of [1152, 1440]) {
+      const page = await openFriendsHq(browser, '/affiliates', width)
+      try {
+        const firstRowLink = page.locator('main table tbody tr a').first()
+        await firstRowLink.waitFor()
+        await firstRowLink.click()
+        const dialog = page.locator('[role="dialog"]').first()
+        await dialog.waitFor()
+        await dialog.getByRole('tab', { name: '支払い', exact: true }).click()
+        await dialog.locator('section[aria-label="今回の締め"]').waitFor()
+        const measurePaymentGap = () => page.evaluate(() => {
+          const dlg = document.querySelector('[role="dialog"]')
+          const current = dlg?.querySelector('section[aria-label="今回の締め"]')
+          const next = current?.nextElementSibling
+          if (!current || !next) return null
+          return Math.round((next.getBoundingClientRect().top - current.getBoundingClientRect().bottom) * 10) / 10
+        })
+        const gap = await measurePaymentGap()
+        assert.ok(gap !== null && Math.abs(gap - 16) <= 1, `width=${width}: 支払いタブの段間が16px (${gap})`)
+
+        const fault = await page.addStyleTag({
+          content: '[role="dialog"] [hidden] + *, [role="dialog"] [data-detail-content] [data-detail-content] { gap: 0px !important; }',
+        })
+        assert.equal(await measurePaymentGap(), 0, `width=${width}: 段間0pxの密着を検出する`)
+        await fault.evaluate((el) => el.remove())
+        assert.ok(Math.abs((await measurePaymentGap()) - 16) <= 1, `width=${width}: 復元後に16pxへ戻る`)
+      } finally {
+        await page.close()
+      }
+    }
+  } finally {
+    await browser.close()
+  }
+})

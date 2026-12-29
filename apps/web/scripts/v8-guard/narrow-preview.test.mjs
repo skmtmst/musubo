@@ -55,7 +55,7 @@ test('狭い作成画面の見え方は1回で開き、二重の入口を出さ�
     cases.find(item => item.board === 'U8Xm3X').url += '?id=rule-shop'
     cases.find(item => item.board === 'V6xAo').url += '?id=scenario-0'
     cases.push(
-      { board: 'rich-message', url: '/templates/edit?kind=rich_message', window: true },
+      { board: 'rich-message', url: '/templates/edit?kind=rich_message' },
       { board: 'rich-video', url: '/templates/edit?kind=rich_video' },
       { board: 'coupon', url: '/templates/edit?kind=coupon' },
       { board: 'research', url: '/templates/edit?kind=research' },
@@ -84,7 +84,7 @@ test('狭い作成画面の見え方は1回で開き、二重の入口を出さ�
     // 情報欄は種類・値の扱いを本文へ統合済み。右欄の開閉ではなく本文と入力保持を確かめる。
     cases.push({ board: 'w9zY5', url: '/tags/fields/new', inlineSettings: true })
     cases.push({ board: 'j7PP04', url: '/webinars/new' })
-    for (const { board, url, label = 'プレビューを見る', title = 'LINEの見え方', phone = true, inlineSettings = false, window = false } of cases) for (const width of [1152, 1440]) {
+    for (const { board, url, label = 'プレビューを見る', title = 'LINEの見え方', phone = true, inlineSettings = false } of cases) for (const width of [1152, 1440]) {
       const page = await browser.newPage({ viewport: { width, height: 1128 } })
       console.log(`preview ${board} ${width}`)
       const phoneSelector = board === 'research' ? '[data-liff-phone-frame]' : '[data-line-preview-part="phone"]'
@@ -101,9 +101,7 @@ test('狭い作成画面の見え方は1回で開き、二重の入口を出さ�
           assert.ok(await page.getByText(/送り先：.*（自分）/).count(), '自己宛先は文字で読める')
         }
         if (board === 'j7PP04') assert.equal(await page.getByRole('button', { name: '案内する相手', exact: true }).count(), 0, '固定の参加者へ選ぶ操作を置かない')
-        const scope = window ? '[data-create-dialog]' : 'main'
-        if (window) await page.locator(scope).waitFor()
-        const trigger = page.locator(`${scope} [class*="asideToggle"] button:visible, ${scope} [class*="launcher"] button:visible`)
+        const trigger = page.locator(`main [class*="asideToggle"] button:visible, main [class*="launcher"] button:visible`)
         if (inlineSettings) {
           assert.equal(await trigger.count(), 0, `${board}: 設定は本文で扱う`)
           assert.equal(await page.locator('main [data-template-region="preview"]').count(), 0, `${board}: 設定を右欄へ分けない`)
@@ -118,10 +116,10 @@ test('狭い作成画面の見え方は1回で開き、二重の入口を出さ�
           assert.deepEqual(errors, [], board)
           continue
         }
-        if (width === 1440 || window) {
+        if (width === 1440) {
           assert.equal(await trigger.count(), 0, `${board}: 広い板は右欄をそのまま出す`)
-          assert.ok(await page.locator(`${scope} [data-template-region="preview"]:visible`).count(), `${board}: 右欄を消さない`)
-          if (phone) assert.ok(await page.locator(`${scope} ${phoneSelector}:visible`).count(), `${board}: 広い板でも見え方を出す`)
+          assert.ok(await page.locator(`main [data-template-region="preview"]:visible`).count(), `${board}: 右欄を消さない`)
+          if (phone) assert.ok(await page.locator(`main ${phoneSelector}:visible`).count(), `${board}: 広い板でも見え方を出す`)
           assert.deepEqual(errors, [], board)
           continue
         }

@@ -221,15 +221,26 @@ test('v8 の読み込み中は記録の表の形の骨組みが出て「読み�
 
 test.each([
   { role: 'staff' }, { role: 'viewer' }, { role: 'admin', readOnly: true }, { role: 'owner', roleBundle: 'view_only' },
-])('変更できない担当者は記録と中身を読めるが単体・一括の送り直しはない: %j', async identity => {
+])('変更できない担当者は記録と中身を読め、単体・一括の送り直しは灰色と理由つきで拒否する: %j', async identity => {
   staffIdentity = identity
   document.documentElement.dataset.theme = 'v8'
   await renderPage()
   const board = host.querySelector('[data-design-node="Uv9AA"]')!
   expect(board.textContent).toContain('500 エラー')
-  expect([...board.querySelectorAll('button')].some(button => button.textContent?.includes('失敗したものをまとめてやり直す'))).toBe(false)
+  const bulkButton = [...board.querySelectorAll('button')].find(button => button.textContent?.includes('失敗したものをまとめてやり直す')) as HTMLButtonElement | undefined
+  expect(bulkButton).toBeTruthy()
+  expect(bulkButton?.getAttribute('aria-disabled')).toBe('true')
+  expect(bulkButton?.hasAttribute('data-permission-locked')).toBe(true)
+  const bulkReason = (bulkButton?.getAttribute('aria-describedby') ?? '').split(/\s+/).map(id => document.getElementById(id)?.textContent ?? '').join(' ')
+  expect(bulkReason).toMatch(/閲覧|オーナー|管理者/)
+  await act(async () => { bulkButton?.click() })
+  expect(document.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull()
   await openContents(board)
-  expect([...document.querySelectorAll('button')].filter(button => button.textContent?.includes('送り直す'))).toHaveLength(0)
+  const singleButton = [...document.querySelectorAll('button')].find(button => button.textContent?.includes('届いたか確かめてから送り直す')) as HTMLButtonElement | undefined
+  expect(singleButton).toBeTruthy()
+  expect(singleButton?.getAttribute('aria-disabled')).toBe('true')
+  expect(singleButton?.hasAttribute('data-permission-locked')).toBe(true)
+  await act(async () => { singleButton?.click() })
   expect(document.querySelector('[aria-label="この記録をコピー"]')).toBeNull()
   expect(mutationRequests).toBe(0)
 })
