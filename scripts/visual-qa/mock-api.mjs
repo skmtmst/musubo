@@ -60,8 +60,7 @@ import { SNS_CONNECTION_PATHS, snsConnectionBody } from './sns-multi-mode.mjs'
 import { BILLING_INVOICES, BILLING_SUMMARY, BILLING_METRICS } from './billing-fixture.mjs'
 import { opsFirstRunMock } from './ops-first-run-mock.mjs'; import { photoSafetyPreviewMock } from './photo-safety-mock.mjs'
 import { gettingStartedGuideRead, gettingStartedGuideWrite } from './getting-started-guide-mock.mjs'
-import { seatWaitlistRead } from './mock-seat-waitlist.mjs'
-import { storeDevicePassesRead } from './mock-store-device-passes.mjs'
+import { seatWaitlistRead } from './mock-seat-waitlist.mjs'; import { storeDevicePassesRead } from './mock-store-device-passes.mjs'
 import { nenRankSettingsRead } from './nen-rank-settings-mock.mjs'
 import { mockBookingAvailability } from './mock-booking-availability.mjs'
 import { inboxChannelsMock } from './inbox-channels-mock.mjs'
@@ -3024,8 +3023,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
   if (method === 'GET' && pathname === '/api/restaurant-test/store-context') {
     return { success: true, data: { selectedStore: { id: 'store-sby', name: '見本 渋谷店' } } }
   }
-  { const waitlist = seatWaitlistRead(method, pathname, query); if (waitlist) return waitlist }
-  { const passes = storeDevicePassesRead(method, pathname, query); if (passes) return passes }
+  { const read = seatWaitlistRead(method, pathname, query) || storeDevicePassesRead(method, pathname, query); if (read) return read }
   if (method === 'GET' && pathname === '/api/restaurant-test/reservations/day') {
     const storeId = query.get('storeId') || 'store-sby'
     const date = query.get('date') || ''
