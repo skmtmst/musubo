@@ -325,13 +325,13 @@ lineAccounts.post('/api/line-accounts/:id/restore', requireRole('owner'), inputJ
   if (!await hasTenantWideLineAccountScope(c)) return c.json({ success: false, error: '統括の権限が必要です' }, 403);
   try {
     // 止めたアカウントの再有効化は接続の変更（V）。停止・削除と同じ確認を求める。
-    if (!await sensitiveStepUpSatisfied(c, 'line_account.credentials')) {
-      return stepUpRequiredResponse(c, 'アカウントの再開には本人確認が必要です');
-    }
     const id = c.req.param('id')!;
     const account = await getAuthorizedLineAccount(c, id);
     if (!account) {
       return fail(c, 404, 'LINE_ACCOUNT_NOT_FOUND');
+    }
+    if (!await sensitiveStepUpSatisfied(c, 'line_account.credentials')) {
+      return stepUpRequiredResponse(c, 'アカウントの再開には本人確認が必要です');
     }
     const restored = await restoreLineAccount(c.env.DB, id);
     return c.json({ success: true, data: serializeLineAccount(restored!) });
@@ -349,9 +349,6 @@ lineAccounts.post('/api/line-accounts/:id/restore', requireRole('owner'), inputJ
  */
 lineAccounts.post('/api/line-accounts/:id/deactivate', requireRole('owner', 'admin'), inputJsonBoundary(), async (c) => {
   try {
-    if (!await sensitiveStepUpSatisfied(c, 'line_account.credentials')) {
-      return stepUpRequiredResponse(c, 'アカウントの停止には本人確認が必要です');
-    }
     const id = c.req.param('id')!;
     const account = await getAuthorizedLineAccount(c, id);
     if (!account) return fail(c, 404, 'LINE_ACCOUNT_NOT_FOUND');
@@ -373,6 +370,9 @@ lineAccounts.post('/api/line-accounts/:id/deactivate', requireRole('owner', 'adm
       return c.json({ success: true, data: serializeLineAccount(account) });
     }
 
+    if (!await sensitiveStepUpSatisfied(c, 'line_account.credentials')) {
+      return stepUpRequiredResponse(c, 'アカウントの停止には本人確認が必要です');
+    }
     const updated = await deactivateLineAccount(c.env.DB, id, {
       reason: 'manual',
       detail: reason,
@@ -393,9 +393,6 @@ lineAccounts.post('/api/line-accounts/:id/deactivate', requireRole('owner', 'adm
  */
 lineAccounts.post('/api/line-accounts/:id/activate', requireRole('owner', 'admin'), inputJsonBoundary(), async (c) => {
   try {
-    if (!await sensitiveStepUpSatisfied(c, 'line_account.credentials')) {
-      return stepUpRequiredResponse(c, 'アカウントの再開には本人確認が必要です');
-    }
     const id = c.req.param('id')!;
     const account = await getAuthorizedLineAccount(c, id);
     if (!account) return fail(c, 404, 'LINE_ACCOUNT_NOT_FOUND');
@@ -421,6 +418,9 @@ lineAccounts.post('/api/line-accounts/:id/activate', requireRole('owner', 'admin
       return inputError(c, { success: false, error: 'reason must be 500 characters or fewer' }, 422, ["reason"]);
     }
 
+    if (!await sensitiveStepUpSatisfied(c, 'line_account.credentials')) {
+      return stepUpRequiredResponse(c, 'アカウントの再開には本人確認が必要です');
+    }
     // 再開の前に接続を確かめる。bot_info が通らなければ再開しない。
     const urls = publicAccountUrls(c, account.liff_id, account.channel_id);
     const collected = await collectConnectionChecks(account, urls.webhook, urls.liffEndpoint, urls.webhookAccepted);

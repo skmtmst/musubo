@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import { expect, it } from 'vitest';
 import { normalizePhone } from '@line-crm/shared';
-import { normalizedPhoneSql } from './phone-sql.js';
+import { normalizePhoneSearch, normalizedPhoneSql } from './phone-sql.js';
 
 it('保存済みの全角・区切り・空白を、検索でも共通関数と同じ数字へ整える', () => {
   const db = new Database(':memory:');
@@ -13,4 +13,11 @@ it('保存済みの全角・区切り・空白を、検索でも共通関数と�
   } finally {
     db.close();
   }
+});
+
+it.each(['+81 90 0000 5678', '＋８１ ９０ ００００ ５６７８', '090-0000-5678'])('完全な電話検索を同じ保存済みの番号と照合する: %s', query => {
+  const db = new Database(':memory:');
+  try {
+    expect(db.prepare(`SELECT 1 AS found FROM (SELECT '09000005678' AS customer_phone) WHERE ${normalizedPhoneSql}=?`).get(normalizePhoneSearch(query))).toEqual({found: 1});
+  } finally { db.close(); }
 });

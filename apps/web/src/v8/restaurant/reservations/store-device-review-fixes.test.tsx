@@ -11,9 +11,13 @@ import {
 } from '@/lib/staff-identity-state'
 import {
   clearStoreDeviceOperatorAndLock,
+  setStoreDeviceLockReason,
+  setStoreDevicePendingLogout,
 } from '@/lib/store-device-operator-state'
 import {
+  notifyStoreDeviceServerTouchIfDue,
   resetStoreDeviceServerTouchStateForTest,
+  revokeStoreDeviceServerSession,
 } from '@/lib/store-device-session-revoke'
 import { EditReservationDialog } from './dialogs'
 import StoreDeviceIntakeDrawer from './store-device-intake-drawer'
@@ -82,7 +86,9 @@ const SAMPLE_RESERVATION: RestaurantReservation = {
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
+  sessionStorage.setItem('lh_admin_session_fallback', 'test-device-session')
   clearStoreDeviceOperatorAndLock()
+  localStorage.setItem('lh_store_device_revoke_target', 'a'.repeat(64))
   resetStoreDeviceServerTouchStateForTest()
   forgetStaffIdentity()
   mockLogout.mockClear()
@@ -107,6 +113,24 @@ afterEach(() => {
   forgetStaffIdentity()
   vi.unstubAllGlobals()
   vi.useRealTimers()
+})
+
+it('対象のないロック画面で通信断中に解除を押しても復帰後に自動でログインへ進む', async () => {
+  localStorage.removeItem('lh_store_device_revoke_target')
+  setStoreDeviceLockReason('manual')
+  setStoreDevicePendingLogout(false)
+  let online = false
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    if (!online) throw new TypeError('offline')
+    return new Response('{}', {status:401})
+  }))
+  render(<StoreDeviceChromeProvider><StoreDeviceShell><div data-testid="private-ledger">台帳</div></StoreDeviceShell></StoreDeviceChromeProvider>)
+  await act(async () => { fireEvent.click(screen.getByRole('button', {name:/再ログインして解除/})) })
+  expect(mockLogout).not.toHaveBeenCalled()
+  expect(screen.queryByTestId('private-ledger')).toBeNull()
+  online = true
+  await act(async () => { window.dispatchEvent(new Event('online')) })
+  expect(mockLogout).toHaveBeenCalledWith('/login', true)
 })
 
 describe('店舗共用端末の画面ロック・タブ間同期・編集窓フック順の守り', () => {
@@ -144,7 +168,7 @@ describe('店舗共用端末の画面ロック・タブ間同期・編集窓フ�
   })
 
   it('ロック時にサーバーのログアウト口を呼び、localStorage と storage イベントで別タブも同時にロックする', async () => {
-    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 }))
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ success: true, data: { sessionTarget: 'a'.repeat(64) } }), { status: 200 }))
     vi.stubGlobal('fetch', fetchSpy)
 
     render(
@@ -166,7 +190,7 @@ describe('店舗共用端末の画面ロック・タブ間同期・編集窓フ�
     expect(
       fetchSpy.mock.calls.some(
         ([url, init]) =>
-          String(url).endsWith('/api/auth/logout')
+          String(url).includes('/api/auth/logout?sessionTarget=')
           && (init as RequestInit | undefined)?.method === 'POST',
       ),
     ).toBe(true)
@@ -175,9 +199,10 @@ describe('店舗共用端末の画面ロック・タブ間同期・編集窓フ�
 
   it('別タブでロックされた storage イベントや、最後の操作から30分超で画面を開いた時に即ロックし、オフライン時ロックは復旧時に先にサーバーセッションを消す', async () => {
     let online = false
-    const fetchSpy = vi.fn(async () => {
+    const fetchSpy = vi.fn(async (url:string) => {
       if (!online) throw new TypeError('Failed to fetch')
-      return new Response(JSON.stringify({ success: true }), { status: 200 })
+      if(url.endsWith('/api/auth/session')) return new Response('{}',{status:401})
+      return new Response(JSON.stringify({ success: true, data: { sessionTarget: 'a'.repeat(64) } }), { status: 200 })
     })
     vi.stubGlobal('fetch', fetchSpy)
 
@@ -212,13 +237,13 @@ describe('店舗共用端末の画面ロック・タブ間同期・編集窓フ�
     })
     expect(fetchSpy.mock.calls.length).toBeGreaterThan(logoutCallsBeforeOnline)
     expect(localStorage.getItem('lh_store_device_pending_logout')).toBeNull()
-    expect(mockLogout).toHaveBeenCalledWith('/login')
+    expect(mockLogout).toHaveBeenCalledWith('/login', true)
   })
 
   it('別タブからの storage イベントと戻るボタンの bfcache 復元（pageshow persisted）でも前の予約画面を残さない', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 })),
+      vi.fn(async () => new Response(JSON.stringify({ success: true, data: { sessionTarget: 'a'.repeat(64) } }), { status: 200 })),
     )
 
     render(
@@ -376,9 +401,10 @@ describe('店舗共用端末の画面ロック・タブ間同期・編集窓フ�
       get: () => online,
     })
 
-    const fetchSpy = vi.fn(async () => {
+    const fetchSpy = vi.fn(async (url:string) => {
       if (!online) throw new TypeError('Failed to fetch')
-      return new Response(JSON.stringify({ success: true }), { status: 200 })
+      if(url.endsWith('/api/auth/session')) return new Response('{}',{status:401})
+      return new Response(JSON.stringify({ success: true, data: { sessionTarget: 'a'.repeat(64) } }), { status: 200 })
     })
     vi.stubGlobal('fetch', fetchSpy)
 
@@ -474,5 +500,185 @@ describe('店舗共用端末の画面ロック・タブ間同期・編集窓フ�
     expect(
       fetchSpy.mock.calls.some(([url]) => String(url).includes('/follower-import')),
     ).toBe(false)
+  })
+
+  it('WT1: ロック状態（manual / idle）の間は notifyStoreDeviceServerTouchIfDue の直接呼び出しも予約済みの後追いタイマーも touch=1 を送らない', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-10-01T09:00:00.000Z'))
+
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchSpy)
+    const countTouchCalls = () =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).includes('/api/auth/session?touch=1')).length
+
+    // 1. ロック中に直接呼ばれても 0 回
+    setStoreDeviceLockReason('manual')
+    await act(async () => {
+      notifyStoreDeviceServerTouchIfDue(Date.now())
+    })
+    setStoreDeviceLockReason('idle')
+    await act(async () => {
+      notifyStoreDeviceServerTouchIfDue(Date.now())
+    })
+    expect(countTouchCalls()).toBe(0)
+
+    // 2. 解除中に後追いタイマーが予約された後、タイマー発火前にロックされた場合も 0 回（追加送信なし）
+    setStoreDeviceLockReason(null)
+    await act(async () => {
+      notifyStoreDeviceServerTouchIfDue(Date.now())
+    })
+    expect(countTouchCalls()).toBe(1)
+
+    await act(async () => {
+      vi.advanceTimersByTime(2 * 60_000)
+      notifyStoreDeviceServerTouchIfDue(Date.now())
+    })
+    expect(countTouchCalls()).toBe(1)
+
+    // cancelPendingStoreDeviceServerTouch を経由せずロック印だけ立った状態でも、発火時の canSendStoreDeviceServerTouch が止める
+    setStoreDeviceLockReason('manual')
+    await act(async () => {
+      vi.advanceTimersByTime(4 * 60_000)
+    })
+    expect(countTouchCalls()).toBe(1)
+  })
+
+  it('WT4: focusin イベントは画面内の無操作ロックタイマーだけ延ばし、サーバーへの GET /api/auth/session?touch=1 は送らない', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-10-01T09:00:00.000Z'))
+
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchSpy)
+    const countTouchCalls = () =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).includes('/api/auth/session?touch=1')).length
+
+    render(
+      <StoreDeviceChromeProvider>
+        <StoreDeviceShell idleTimeoutMs={30 * 60_000}>
+          <input aria-label="予約検索欄" />
+        </StoreDeviceShell>
+      </StoreDeviceChromeProvider>,
+    )
+
+    await act(async () => {
+      vi.advanceTimersByTime(20 * 60_000)
+    })
+    const input = screen.getByLabelText('予約検索欄')
+    await act(async () => {
+      fireEvent.focusIn(input)
+    })
+    expect(countTouchCalls()).toBe(0)
+
+    // focusin から 20 分後（初回から 40 分後）でもローカルの無操作ロックには入らず、その間も touch=1 は 0 回のまま
+    await act(async () => {
+      vi.advanceTimersByTime(20 * 60_000)
+    })
+    expect(screen.queryByLabelText('予約検索欄')).not.toBeNull()
+    expect(countTouchCalls()).toBe(0)
+  })
+
+  it('WT5: 後追いの touch=1 タイマー予約中にセッション失効や StoreDeviceShell の解除・ロックが起きたら保留タイマーを取り消す', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-10-01T09:00:00.000Z'))
+
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchSpy)
+    const countTouchCalls = () =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).includes('/api/auth/session?touch=1')).length
+
+    // (a) lockReason が null のまま revokeStoreDeviceServerSession() が呼ばれた場合でも、予約済み後追い touch=1 を取り消す
+    await act(async () => {
+      notifyStoreDeviceServerTouchIfDue(Date.now())
+    })
+    expect(countTouchCalls()).toBe(1)
+    await act(async () => {
+      vi.advanceTimersByTime(2 * 60_000)
+      notifyStoreDeviceServerTouchIfDue(Date.now())
+    })
+    expect(countTouchCalls()).toBe(1)
+
+    await act(async () => {
+      await revokeStoreDeviceServerSession()
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(4 * 60_000)
+    })
+    expect(countTouchCalls()).toBe(1)
+
+    // (b) StoreDeviceShell 内で後追いタイマーが予約された後、アンマウント（またはロック切替）したら保留タイマーを取り消す
+    resetStoreDeviceServerTouchStateForTest()
+    fetchSpy.mockClear()
+    vi.setSystemTime(new Date('2026-10-01T10:00:00.000Z'))
+
+    const view = render(
+      <StoreDeviceChromeProvider>
+        <StoreDeviceShell idleTimeoutMs={30 * 60_000}>
+          <button type="button">席を選ぶ</button>
+        </StoreDeviceShell>
+      </StoreDeviceChromeProvider>,
+    )
+
+    await act(async () => {
+      fireEvent.pointerDown(screen.getByRole('button', { name: '席を選ぶ' }))
+    })
+    expect(countTouchCalls()).toBe(1)
+
+    await act(async () => {
+      vi.advanceTimersByTime(2 * 60_000)
+      fireEvent.pointerDown(screen.getByRole('button', { name: '席を選ぶ' }))
+    })
+    expect(countTouchCalls()).toBe(1)
+
+    // lockReason は null のままアンマウントしても、5分経過後に古いタイマーが touch=1 を送らない
+    view.unmount()
+    await act(async () => {
+      vi.advanceTimersByTime(4 * 60_000)
+    })
+    expect(countTouchCalls()).toBe(1)
+  })
+
+  it('WT6: 最初の touch=1 通信が応答待ち（in-flight）のまま5分を超えても、完了するまで二重に touch=1 を送らない', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-10-01T09:00:00.000Z'))
+
+    let resolveFirstTouch!: (response: Response) => void
+    let callIndex = 0
+    const fetchSpy = vi.fn((url: RequestInfo | URL) => {
+      if (String(url).includes('/api/auth/session?touch=1')) {
+        callIndex += 1
+        if (callIndex === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveFirstTouch = resolve
+          })
+        }
+      }
+      return Promise.resolve(new Response(JSON.stringify({ success: true }), { status: 200 }))
+    })
+    vi.stubGlobal('fetch', fetchSpy)
+    const countTouchCalls = () =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).includes('/api/auth/session?touch=1')).length
+
+    await act(async () => {
+      notifyStoreDeviceServerTouchIfDue(Date.now())
+    })
+    expect(countTouchCalls()).toBe(1)
+
+    // 1回目の fetch がまだ未完了のまま 6 分（minIntervalMs の 5 分超）進めて再度操作通知を呼んでも二重送信しない
+    await act(async () => {
+      vi.advanceTimersByTime(6 * 60_000)
+      notifyStoreDeviceServerTouchIfDue(Date.now())
+    })
+    expect(countTouchCalls()).toBe(1)
+
+    // 1回目が完了したあと、さらに 6 分進めて人間操作が来れば 2 回目が送られる
+    await act(async () => {
+      resolveFirstTouch(new Response(JSON.stringify({ success: true }), { status: 200 }))
+      await Promise.resolve()
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(6 * 60_000)
+      notifyStoreDeviceServerTouchIfDue(Date.now())
+    })
+    expect(countTouchCalls()).toBe(2)
   })
 })

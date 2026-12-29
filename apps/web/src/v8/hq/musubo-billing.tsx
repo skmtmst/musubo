@@ -70,8 +70,9 @@ export default function MusuboBilling({ pricing, paymentFailure = null, invoices
               : pricing.status === 'trialing' ? `${longDate(pricing.trialLastFreeDate)}まで無料です。`
                 : ending ? '新しい請求はありません。' : stopped ? '止まっている間は、新しい請求をしません。' : `${longDate(pricing.annualRenewal?.date ?? next?.date)}に自動で更新します。`}</p>
         </div>
-        {canManagePayment && !ending && !unpaid && (!ended || canEnd) ? <Button href={ended ? '/hq/billing/resume' : waiting ? '/hq/onboarding/card' : '/hq/billing/line-addition'}>
-          {ended ? '利用を再開する' : waiting ? '利用を始める準備へ' : 'LINEを追加する'}</Button> : null}
+        {!canManagePayment || ending || unpaid ? null : ended
+          ? <PermissionGatedButton allowed={canEnd} need="owner" href="/hq/billing/resume">利用を再開する</PermissionGatedButton>
+          : <Button href={waiting ? '/hq/onboarding/card' : '/hq/billing/line-addition'}>{waiting ? '利用を始める準備へ' : 'LINEを追加する'}</Button>}
       </div>
       {next && !ended && !ending && !stopped ? <dl className={styles.rows}>
         <div className={styles.row}><dt>{pricing.status === 'trialing' ? '最初の請求' : '次の請求'}<span className={styles.muted}>{longDate(next.date)}</span></dt>

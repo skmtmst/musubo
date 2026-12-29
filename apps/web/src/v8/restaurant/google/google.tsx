@@ -206,7 +206,7 @@ function GoogleInner({ mediaUpload }: { mediaUpload?: MediaUploadHelpers }) {
     if (guidingHours && tab === 'hours' && !hoursConnected) return <>
       <Card className={styles.guideConnection} layout="vertical" gap="normal" padding="spacious">
         <CardHeader size="stacked" title="Googleビジネスプロフィールとつなぐ" />
-        <p className={styles.guideText}>Googleとつなぐと営業時間が取り込まれます。つながない店は、予約枠・在庫の「営業時間」で入れます。</p>
+        <p className={styles.guideText}>Googleとつなぐと営業時間が取り込まれます。つながない店は、予約枠・休業日の「営業時間」で入れます。</p>
         {connectFailure || searchParams.get('google')?.startsWith('error:') ? <Notice tone="danger">{connectFailure || 'Googleに接続できませんでした。もう一度お試しください。'}</Notice> : null}
         {canManage && data.permissions.canManageConnection && data.oauthConfigured
           ? <div className={styles.guideActions}><Button data-guide-anchor="hours.googleConnect" variant="primary" widthReserve="idle" onClick={() => manualHoursConfirm.confirmThenConnect(() => connect(accountId))} busy={connectBusy} busyLabel="Google に移動しています…" disabled={connectBusy}>Googleアカウントとつなぐ</Button><Button href={MANUAL_HOURS_HREF}>つながずに手で入力する</Button></div>

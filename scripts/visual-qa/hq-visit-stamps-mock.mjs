@@ -15,9 +15,40 @@ const LIST = [
 const CANDIDATES = [...STORES.map((accountId) => ({ accountId, state: 'group', cardId: 'g1', cardName: CARD.name, people: 100 })), { accountId: 'st-4', state: 'own', cardId: 'c4', cardName: '店のカード', people: 42 }]
 const STATS = [{ accountId: STORES[0], given: 612, used: 31 }, { accountId: STORES[1], given: 540, used: 42 }, { accountId: STORES[2], given: 97, used: 11 }]
 
-export function hqVisitStampsMock(method, pathname) {
-  if (method !== 'GET') return null
+const STAMP_NOTIFY_PREVIEW = {
+  normal: '「来店カード」にスタンプが1個たまりました。現在3個です。次の特典まであと7個です。',
+  reward: '「来店カード」にスタンプが1個たまりました。「ゴール特典」の特典に届きました。',
+}
+const stampNotifyByAccount = new Map()
+function readStampNotify(accountId) {
+  const key = accountId || 'visual-qa-account'
+  const saved = stampNotifyByAccount.get(key)
+  return {
+    version: saved?.version ?? 0,
+    enabled: saved?.enabled === true,
+    enabledAt: saved?.enabledAt ?? null,
+    consumesMessages: 1,
+    preview: STAMP_NOTIFY_PREVIEW,
+  }
+}
+
+export function hqVisitStampsMock(method, pathname, query) {
   const ok = (data) => ({ status: 200, body: { success: true, data } })
+  if (pathname === '/api/visit-stamps/notification-settings') {
+    const key = query?.get?.('accountId') || 'visual-qa-account'
+    if (method === 'GET') return ok(readStampNotify(key))
+    if (method === 'PUT') {
+      const current = readStampNotify(key)
+      const enabled = !current.enabled
+      stampNotifyByAccount.set(key, {
+        version: current.version + 1,
+        enabled,
+        enabledAt: enabled ? '2026-12-28T03:00:00.000Z' : null,
+      })
+      return ok(readStampNotify(key))
+    }
+  }
+  if (method !== 'GET') return null
   if (pathname === '/api/visit-stamps/group-card') return ok(null)
   if (pathname === '/api/hq/visit-stamps/cards') return ok(LIST)
   if (pathname === '/api/hq/visit-stamps/stores') return ok(CANDIDATES)

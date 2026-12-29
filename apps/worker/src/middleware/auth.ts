@@ -7,7 +7,7 @@ import { isPublicApiBoundary, isPublicFormDefinition } from './public-api-bounda
 import { mfaEncryptionConfigured } from '../lib/mfa-config.js';
 import { STORE_DEVICE_IDLE_LOCK_MS, computeStoreDeviceSessionExpiryMs } from '@line-crm/shared';
 import type { Context, Next } from 'hono';
-import { deleteAdminSession, getAdminSessionByTokenHash, getPlatformSetting, getStaffByAdminSession, getStaffByApiKey, setPlatformSetting } from '@line-crm/db';
+import { deleteAdminSession, getAdminSessionByTokenHash, getPlatformSetting, getStaffByAdminSession, getStaffByApiKey, touchStoreDeviceSession } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { isForbiddenWhileImpersonating, resolveImpersonation } from './impersonation.js';
 import { isOutputRequest } from './output-request.js';
@@ -270,7 +270,12 @@ async function authenticateRequest(c: Context<Env>, next: Next): Promise<Respons
       && !(staff.hqRole === 'operator' && isHqBusinessOperation(method, path, staff.id))
       && !(staff.hqRole === 'viewer' && SAFE_METHODS.has(method) && isHqBusinessOperation(method, path, staff.id))) {
     const requiredPermission = permissionForApiPath(path);
-    const requiredPermissions = readOperationPermissions(method, path, c.req.query('kind')) ?? restaurantChannelTaskPermissions(method, path) ?? (requiredPermission ? [requiredPermission] : []);
+    const baseRequiredPermissions = readOperationPermissions(method, path, c.req.query('kind')) ?? restaurantChannelTaskPermissions(method, path) ?? (requiredPermission ? [requiredPermission] : []);
+    // 店舗共用端末は直前の isForbiddenForStoreDevice で会計時専用のスタンプ口だけに絞られているため、飲食予約権限でも通過させる。通常スタッフは一切変えない。
+    const requiredPermissions =
+      isStoreDeviceStaff(staff) && requiredPermission === '/visit-stamps'
+        ? ['/visit-stamps', '/restaurant-test/reservations']
+        : baseRequiredPermissions;
     // 閲覧鍵は安全なメソッドか、表に登録された読取操作だけに使う。
     const granted = requiredPermissions.some(permission => staff.permissionKeys?.includes(permission)
       || ((SAFE_METHODS.has(method)||gap2ReadOperation(method,path)) && !outputRequest && staff.viewPermissionKeys?.includes(permission)));
@@ -293,15 +298,16 @@ async function authenticateRequest(c: Context<Env>, next: Next): Promise<Respons
     isStoreDeviceStaff(staff)
     && staff.credential === 'session'
     && isStoreDeviceHumanActionRequest(method, path, c.req.query('touch'));
+  const elapsedRaw = c.req.query('elapsedMs');
+  const elapsedMs = elapsedRaw === undefined ? 0 : Number(elapsedRaw);
+  if (trackHumanAction && elapsedRaw !== undefined && (!elapsedRaw.trim() || !Number.isFinite(elapsedMs) || elapsedMs < 0 || elapsedMs > STORE_DEVICE_IDLE_LOCK_MS)) {
+    return c.json({ success: false, error: 'Invalid elapsedMs' }, 400);
+  }
+  const actionAtMs = Date.now() - elapsedMs;
   const sessionTokenHash = trackHumanAction ? await adminSessionTokenHashFromRequest(c) : null;
   await next();
   if (sessionTokenHash && c.res.status < 400) {
-    await setPlatformSetting(
-      c.env.DB,
-      `${STORE_DEVICE_LAST_ACTION_PREFIX}${sessionTokenHash}`,
-      String(Date.now()),
-      staff.id,
-    );
+    await touchStoreDeviceSession(c.env.DB, sessionTokenHash, staff.id, actionAtMs);
   }
 }
 

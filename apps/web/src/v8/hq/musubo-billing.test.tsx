@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { BillingSummary } from '@/lib/hq-billing'
+import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import MusuboBilling from './musubo-billing'
 
 const base: NonNullable<BillingSummary['newPricing']> = {
@@ -14,7 +15,7 @@ const base: NonNullable<BillingSummary['newPricing']> = {
 const show = (pricing: Partial<typeof base> = {}, over: Partial<React.ComponentProps<typeof MusuboBilling>> = {}) =>
   render(<MusuboBilling pricing={{ ...base, ...pricing }} invoices={[]} invoiceFailed={false} onRetry={vi.fn()}
     portalAvailable={true} canManagePayment={true} onPortal={vi.fn()} {...over} />)
-afterEach(cleanup)
+afterEach(() => { cleanup(); forgetStaffIdentity() })
 
 it('shows the contract and the trial date without a made-up charge', () => {
   show()
@@ -62,4 +63,22 @@ it('shows what will be charged today before a suspended contract is paid', () =>
   cleanup()
   show({ status: 'past_due', unpaidYen: 5900, unpaidCount: 1, restartCharge: null } as Partial<typeof base>, { paymentFailure: failure })
   expect(screen.queryByText('今日のお支払い')).toBeNull()
+})
+
+it('利用終了後はオーナーには再開画面へのリンクを出し、管理者には灰色ボタンとオーナー限定の理由を出す', () => {
+  const ended = { status: 'ended', activeLines: [], trialLastFreeDate: null, firstChargeDate: null } as Partial<typeof base>
+  rememberStaffIdentity({ id: 'staff-owner', name: 'オーナー', role: 'owner', readOnly: false })
+  show(ended, { canEnd: true })
+  expect(screen.getByRole('link', { name: '利用を再開する' }).getAttribute('href')).toBe('/hq/billing/resume')
+  cleanup()
+
+  rememberStaffIdentity({ id: 'staff-admin', name: '管理者', role: 'admin', readOnly: false })
+  show(ended, { canEnd: false })
+  expect(screen.queryByRole('link', { name: '利用を再開する' })).toBeNull()
+  const adminButton = screen.getByRole('button', { name: '利用を再開する' })
+  expect(adminButton.getAttribute('aria-disabled')).toBe('true')
+  expect(adminButton.hasAttribute('data-permission-locked')).toBe(true)
+  expect(adminButton.hasAttribute('href')).toBe(false)
+  fireEvent.pointerEnter(adminButton, { pointerType: 'mouse' })
+  expect(screen.getByRole('tooltip').textContent).toBe('この操作はオーナーだけができます。')
 })

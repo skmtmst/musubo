@@ -186,6 +186,18 @@ export function stepHrefLockKind(
   return null
 }
 
+/** 完了後の「ガイドをもう一度見る」の権限不足の種別を返す。押せる・権限未確認は null。 */
+export function guideReviewLockKind(
+  role: string | null,
+  identity?: StepAccessIdentity,
+): Extract<StepActionLockKind, 'viewer' | 'manager'> | null {
+  if (!role) return null
+  if (role === 'viewer') return 'viewer'
+  const effectiveIdentity = identity !== undefined ? identity : readStaffIdentity()
+  if (isReadOnlyIdentity(role, effectiveIdentity)) return 'viewer'
+  return isManagerAccess(role, effectiveIdentity) ? null : 'manager'
+}
+
 /** 1段の権限不足の種別を返す。押せる段・権限未確認は null。 */
 export function stepActionLockKind(
   step: { key: string; state: StepState; href?: string | null },

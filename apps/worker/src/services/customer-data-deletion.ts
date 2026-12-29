@@ -159,6 +159,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
     }
   }
   const preserved = protectedChecks.length ? await db.batch(protectedChecks.map(check => db.prepare(`SELECT 1 AS present FROM ${q(check.table)} WHERE ${check.condition} LIMIT 1`).bind(...(check.condition.includes('?3') ? params : [params[0]])))) : [];
+  if (preserved.some((result, index) => result.results.length && protectedGraph[protectedChecks[index]!.table]?.some(ref => ref.mode === 'restrict'))) throw new DeletionFailure(409, 'deletion_monthly_contract_retained');
   if (preserved.some(result => result.results.length)) throw new DeletionFailure(409, 'deletion_schema_approval_required');
   const token = crypto.randomUUID();
   const acceptedAt=prior ? (prior.detail.acceptedAt ?? prior.accepted_at_ms) : Date.now();

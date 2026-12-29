@@ -1,3 +1,5 @@
+- [スタンプが増えた時のLINE通知を画面から切り替える追加履歴](release-log/unreleased/722-kenta-stamp-notify-ui-1228.md)
+- [スタンプが増えた時のLINE通知の追加履歴](release-log/unreleased/722-kenta-stamp-notify-1228.md)
 - [配達の受付の自動の再開（断られた時だけの間隔・送信中の手動の断り・複数サービスの手動の送信）の反映履歴](release-log/unreleased/pending-kenta-delivery-resume-backoff.md) — 反映履歴、確認 2026-12-25。
 - [配達の受付が配達サービスにも届いたかの表示と、自動の再開の送信中・待ち中の案内の反映履歴](release-log/unreleased/pending-kenta-delivery-sync-ui.md) — 反映履歴、確認 2026-12-25。
 - [デリバリーの結果が分からない注文の印と、確かめた結果の記録の修正履歴](release-log/unreleased/720-kenta-delivery-unknown-followup-1223.md)
@@ -179,6 +181,7 @@
 
 - [店の3経路受信箱のAPI契約](api/inbox-channels.md)
 - [店の受信箱の経路切替の追加履歴](release-log/unreleased/0000-kenta-inbox-i3-1212.md)
+- [請求・統括テンプレート・読み直し中案内・店舗メールの修正履歴](release-log/unreleased/722-kenta-screen-c-1228.md)
 
 - [受信箱のタグの連続追加を修正](release-log/unreleased/443-kenta-inbox-panel-tag-1211.md)
 
@@ -508,7 +511,7 @@
 - [デリバリー受注の動き（BEHAVIOR.md）](../apps/web/src/v8/restaurant/delivery/BEHAVIOR.md)
 - [電話予約・ウォークイン（V8）の動き](../apps/web/src/v8/restaurant/front-desk/BEHAVIOR.md)
 - [Googleビジネス（V8）の動き](../apps/web/src/v8/restaurant/google/BEHAVIOR.md)
-- [予約枠・在庫の動き（BEHAVIOR.md）](../apps/web/src/v8/restaurant/inventory/BEHAVIOR.md)
+- [予約枠・休業日の動き（BEHAVIOR.md）](../apps/web/src/v8/restaurant/inventory/BEHAVIOR.md)
 - [LINE来店フォロー（V8・融合 B-186）の動き](../apps/web/src/v8/restaurant/line-followup/BEHAVIOR.md)
 - [メニュー管理の動き（BEHAVIOR.md）](../apps/web/src/v8/restaurant/menu/BEHAVIOR.md)
 - [組織・権限（V8）の動き](../apps/web/src/v8/restaurant/organization/BEHAVIOR.md)
@@ -2397,6 +2400,7 @@
 - [来店スタンプの今のカード表示と結果不明時の控えの反映履歴](release-log/unreleased/703-kenta-visit-stamp-a-1224.md) — 反映履歴、確認 2026-12-24。
 - [来店スタンプの特典履歴・案内文・見た目反映・スマホ表示を整えた反映履歴](release-log/unreleased/703-kenta-stamp-milestone-polish.md) — 反映履歴、確認 2026-12-26。
 - [検証環境で来店スタンプの新しい決まりを動かす反映履歴](release-log/unreleased/704-kenta-stamp-staging.md) — 反映履歴、確認 2026-12-27。
+- [来店スタンプの履歴の表示件数を見出しの右へ移す反映履歴](release-log/unreleased/722-kenta-stamp-history-toolbar.md) — 反映履歴、確認 2026-12-27。
 - [友だち追加URLの詳細とポスター作りの変更履歴](release-log/unreleased/673-kenta-inflow-detail.md) — 反映履歴、確認 2026-12-23。
 - [クーポンの下書き保存・未公開クーポン配信制御（サーバー側）の反映履歴](release-log/unreleased/673-kenta-usability-api-2.md) — 反映履歴、確認 2026-12-23。
 - [来店操作の待ち時間短縮の反映履歴](release-log/unreleased/673-kenta-visit-speed.md) — 反映履歴、確認 2026-12-23。
@@ -2431,6 +2435,18 @@
 - [店舗用タブレットの予約受付で受付方法切り替え時の入力案内表示を整理した反映履歴](release-log/unreleased/701-kenta-ipad-shop-followup-1226.md) — 反映履歴、確認 2026-12-26。
 - [契約終了後の保存期間の修正履歴](release-log/unreleased/720-kenta-tenant-end-retention.md)
 
+
+- [接続と顧客情報の修正履歴（server-c-1228）](release-log/unreleased/722-kenta-server-c-1228.md) — 反映履歴の正本。確認 2026-12-28。
+- [サーバー小修正の反映履歴](release-log/unreleased/722-kenta-server-d-1228.md)
+- [Google営業時間の保護と未返信件数の改善の反映履歴](release-log/unreleased/722-kenta-server-e-1228.md) — 反映履歴の正本。確認 2026-12-28。
+- [来店スタンプの速度改善](release-log/unreleased/722-kenta-stamp-speed.md) — 処理中の重複読み取りを削減した反映履歴。
+- [来店スタンプの特典を使った後の画面をすぐ出すようにした反映履歴](release-log/unreleased/722-kenta-stamp-use-screen-1227.md) — 反映履歴、確認 2026-12-27。
+- [お店の共用タブレットで来店スタンプを押す画面とクーポンを使う画面の追加履歴](release-log/unreleased/722-kenta-store-device-stamp-coupon.md) — 反映履歴、確認 2026-12-26。
+- [スタンプ履歴・飲食店予約の小修正](release-log/unreleased/722-kenta-stamp-small-1228.md) — 反映履歴、確認 2026-12-28。
+- [来店スタンプの確認と前のカード表示の修正](release-log/unreleased/722-kenta-stamp-followups-1228.md) — 反映履歴、確認 2026-12-28。
+- [サーバー小修正の反映履歴](release-log/unreleased/722-kenta-server-d-ipad-1228.md)
+- [店舗用iPadの通信断時のロック修正](release-log/unreleased/722-kenta-ipad-lock-1228.md)
+- [休業日・貸切の入口整理と完了後ガイド見直しの反映履歴](release-log/unreleased/722-kenta-screen-d-1228.md) — 反映履歴、確認 2026-12-28。
 - [配達受付とデータ削除の点検の修正履歴](release-log/unreleased/720-kenta-db-followups-1228.md) — 運用者向けの説明。確認 2026-12-28。
 - [接続と顧客情報の修正履歴（server-c-privacy-1228）](release-log/unreleased/720-kenta-server-c-privacy-1228.md) — 反映履歴の正本。確認 2026-12-28。
 - [Workerの小修正の変更記録](release-log/unreleased/720-kenta-worker-small-1226.md) — 反映履歴、確認 2026-12-26。

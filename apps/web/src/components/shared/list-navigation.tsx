@@ -72,8 +72,9 @@ function listNavigationDestination(href: string, current: string, account: strin
     const to = new URL(href, origin)
     const family = familyOf(from.pathname)
     if (!family || from.origin !== origin || to.origin !== origin || familyOf(to.pathname) !== family || href.startsWith('#')) return href
-    const fromList = from.pathname === family && !(family.startsWith('/hq/') && from.searchParams.has('item'))
-    const toList = to.pathname === family && !(family.startsWith('/hq/') && to.searchParams.has('item'))
+    const isHqSubpage = (url: URL) => family.startsWith('/hq/') && (url.searchParams.has('item') || url.searchParams.get('mode') === 'create')
+    const fromList = from.pathname === family && !isHqSubpage(from)
+    const toList = to.pathname === family && !isHqSubpage(to)
     if (toList) {
       return !fromList && (from.searchParams.has('returnTo') || !to.search && !to.hash) ? listReturnUrl(current, family, account, origin) : href
     }

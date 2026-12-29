@@ -693,3 +693,13 @@ describe('予約台帳の座席表における卓選択と右欄切替', () => {
     }
   })
 })
+
+it('座席図は最初に全体表示で開き、手動で拡大できる', async () => {
+ await openFloorMap()
+ const frame=screen.getByRole('region',{name:'座席表の表示範囲'})
+ const before=Number(frame.getAttribute('data-floor-scale'))
+ fireEvent.click(screen.getByRole('button',{name:'全体を表示'}))
+ expect(Number(frame.getAttribute('data-floor-scale'))).toBe(before)
+ fireEvent.click(screen.getByRole('button',{name:'拡大'}))
+ expect(Number(frame.getAttribute('data-floor-scale'))).toBeGreaterThan(before)
+})

@@ -503,12 +503,13 @@ const server = createServer(async (req, res) => {
       },
     };
     const wallet = { cardId: 'vs-card-1', friendId: 'qa-friend', balance: 6, earnedTotal: 6, expiresAt: '2026-07-13T03:00:00.000Z' };
+    const awardNotificationEnabled = state.features.includes('stamp-notify');
     if (method === 'GET' && pathname === '/api/liff/visit-stamps/cards') {
-      json(res, 200, { success: true, data: [{ card, wallet }] });
+      json(res, 200, { success: true, awardNotificationEnabled, data: [{ card, wallet }] });
       return;
     }
     if (method === 'GET' && pathname === '/api/liff/visit-stamps/cards/vs-card-1') {
-      json(res, 200, { success: true, data: { card, wallet, entries: [] } });
+      json(res, 200, { success: true, awardNotificationEnabled, data: { card, wallet, entries: [] } });
       return;
     }
     if (method === 'POST' && pathname === '/api/liff/visit-stamps/cards/vs-card-1/rewards') {
@@ -522,7 +523,7 @@ const server = createServer(async (req, res) => {
     }
     // 自分の紙のカードの申請（確認待ち  は map の api で確認待ちを1件返す）。ふだんは無し。
     if (method === 'GET' && pathname === '/api/liff/visit-stamps/cards/vs-card-1/paper-requests') {
-      json(res, 200, { success: true, data: [] });
+      json(res, 200, { success: true, awardNotificationEnabled, data: [] });
       return;
     }
     // 紙のカードの写真を預ける（multipart）。中身は読み捨て、本人だけが読める URL を返す。

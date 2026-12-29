@@ -97,6 +97,7 @@ import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/comp
  */
 
 import { PAGE_TITLES, LIST_HREFS, EDIT_TITLES, MODE_LABELS } from './console-labels'
+import { consoleCreateHref, consoleEntryHref, consoleListHrefKeepingType, isSameConsoleEntryInUrl, syncConsoleCreateHistory, syncConsoleEntryHistory } from './console-history'
 
 type Stage = 'saved' | 'list' | 'detail' | 'edit' | 'accounts' | 'duplicates' | 'result'
 /* メッセージ系の復元タブ。タグ・回答フォームは固有の初期値を下で復元する。 */
@@ -121,26 +122,13 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
   const destination = useListNavigationHref()
   const returnHref = useListReturnHref(listPath)
   const entryHandled = useRef('')
-  const entryHref = (id: string, mode: 'detail' | 'edit') => `${listPath}?item=${encodeURIComponent(id)}&mode=${mode}`
-  /* 作る画面にも URL を付ける（H-18）。読み直しても入力が消えないよう mode=create で開き直せる。 */
-  /* 一覧の種別（?type=）を引き継ぐ。指定が無い時は種別を付けない。 */
-  const inheritedTypeParam = () => new URLSearchParams(location.split('?')[1]?.split('#')[0] ?? '').get('type') ?? ''
-  const createHref = () => {
-    const query = new URLSearchParams()
-    const inherited = inheritedTypeParam()
-    if (inherited) query.set('type', inherited)
-    if (folderFilter !== 'all') query.set('folderFilter', folderFilter)
-    query.set('mode', 'create')
-    return `${listPath}?${query.toString()}`
+  const entryHref = (id: string, mode: 'detail' | 'edit') => consoleEntryHref(listPath, id, mode)
+  const createHref = () => consoleCreateHref(listPath, location, folderFilter)
+  const listHrefKeepingType = (href: string) => consoleListHrefKeepingType(location, href)
+  const showCreateUrl = (fromHistory = false) => {
+    flushListUrlState(); entryHandled.current = 'create'
+    if (!fromHistory) syncConsoleCreateHistory(destination(createHref()))
   }
-  const listHrefKeepingType = (href: string) => {
-    const inherited = inheritedTypeParam()
-    if (!inherited) return href
-    const url = new URL(href, 'http://localhost')
-    url.searchParams.set('type', inherited)
-    return `${url.pathname}${url.search}${url.hash}`
-  }
-  const showCreateUrl = () => { entryHandled.current = 'create'; window.history.replaceState(window.history.state, '', destination(createHref())); notifyListLocation() }
   const [folderDistribution, setFolderDistribution] = useState<{ name: string; templates: HqTemplate[] } | null>(null)
   const [folderBatch, setFolderBatch] = useState<{ name: string; runs: FolderRun[]; index: number; history: FolderRun[] } | null>(null)
   const folderBatchRef = useRef(folderBatch)
@@ -398,7 +386,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       return false
     } finally { if (activeKey) hostLocks.ops.delete(activeKey); lock.current = false; if (alive.current) setBusy(false) }
   }
-  const toList = () => {
+  const leaveToList = (fromHistory: boolean) => {
     if (folderBatchRef.current?.runs.some((run) => run.runId && !settledResult(run.result))) { setError('配布結果を確認してから一覧へ戻ってください。'); return }
     const batchKey = batchStorageKey()
     if (batchKey) window.sessionStorage.removeItem(batchKey)
@@ -412,9 +400,12 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
     if (!detail && creationScope.current) clearEditorDraft(window.sessionStorage, creationScope.current, type, kind); clearTagCreateDraft(); if (!detail) { clearFormCreateDraft(); clearScenarioCreateDraft() }
     flushListUrlState()
     entryHandled.current = ''
-    window.history.replaceState(window.history.state, '', listHrefKeepingType(returnHref))
-    notifyListLocation()
+    if (!fromHistory) {
+      window.history.replaceState(window.history.state, '', listHrefKeepingType(returnHref))
+      notifyListLocation()
+    }
   }
+  const toList = () => leaveToList(false)
   toListRef.current = toList
   const { friendFieldOptions, reloadFriendFieldCatalog } = useHqFormFriendFields(type, loadSeq, catalog)
   const reloadCatalog = () => {
@@ -431,18 +422,18 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
     editBaseline.current = JSON.stringify({ name: loaded.template.name, description: loaded.template.description ?? '', definition: loaded.definition, folderId: loaded.template.folder_id ?? null })
     setFolderId(loaded.template.folder_id ?? null); setDetail(loaded); setName(loaded.template.name); setDescription(loaded.template.description ?? ''); setDefinition(loaded.definition)
   }
-  const open = (id: string, next: Stage) => {
+  const open = (id: string, next: Stage, options: { fromHistory?: boolean } = {}) => {
+    if (!options.fromHistory) flushListUrlState()
     const href = destination(entryHref(id, next === 'edit' ? 'edit' : 'detail'))
+    const sameEntry = isSameConsoleEntryInUrl(id, next, canEdit)
     return void perform(async () => {
       sessionUploads.current = []
       const loaded = await hqTemplatesApi.get(id)
       if (!alive.current) return
-      loadDetailIntoForm(loaded); setSelected([]); setTextOverrides({}); setSearch(''); setAccountFolder(ALL_ACCOUNTS); setPreflight(null); setChoices({}); setBulkMode(''); setStage(next)
+      loadDetailIntoForm(loaded); setSelected([]); setTextOverrides({}); if (search && !options.fromHistory) setSearch(''); setAccountFolder(ALL_ACCOUNTS); setPreflight(null); setChoices({}); setBulkMode(''); setStage(next)
       if (next === 'detail' || next === 'edit') {
-        flushListUrlState()
         entryHandled.current = `${id}:${next}`
-        window.history.replaceState(window.history.state, '', href)
-        notifyListLocation()
+        if (!options.fromHistory) syncConsoleEntryHistory(href, sameEntry)
       }
     })
   }
@@ -494,26 +485,33 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
           return
         }
       }
-      startCreate()
+      startCreate(true)
       return
     }
     const id = params.get('item')
+    if (!id) {
+      if (entryHandled.current !== '') {
+        if (createUncertain) { entryHandled.current = 'create'; window.history.replaceState(window.history.state, '', destination(createHref())); notifyListLocation() }
+        else leaveToList(true)
+      }
+      return
+    }
     const next = params.get('mode') === 'edit' && canEdit ? 'edit' : 'detail'
     const key = `${id}:${next}`
-    if (!id || entryHandled.current === key) return
+    if (entryHandled.current === key) return
     entryHandled.current = key
-    open(id, next)
+    open(id, next, { fromHistory: true })
     // 読み直し・別タブも、同じ既存の詳細・編集を開く。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, busy, location, canEdit, couponOnly])
-  const startCreate = () => {
+  const startCreate = (fromHistory = false) => {
     setSelected([]); createAttempt.current = null; sessionUploads.current = []; sharedDraft.current = null; sharedDraftBaseline.current = null; setMenuTargets([]); setRestoreDraft(null)
     if (creationScope.current) clearEditorDraft(window.sessionStorage, creationScope.current, type, kind); clearTagCreateDraft(); clearFormCreateDraft(); clearScenarioCreateDraft()
     const fresh = freshDefinition(type), nextFolder = folderFilter !== 'all' && folderFilter !== 'none' ? folderFilter : null
     if (type === 'form') freshFormBaseline.current = fresh as FormDefinition
     editBaseline.current = JSON.stringify({ name: '', description: '', definition: fresh, folderId: nextFolder })
     setDetail(null); setFolderId(nextFolder); setName(''); setDescription(''); setDefinition(fresh); setStage('edit'); setError(''); setConflict(false)
-    showCreateUrl()
+    showCreateUrl(fromHistory)
   }
   /* 店のひな形（テキスト・カード）の保存で落ちた欄。MessageForm が欄ごとに検査し、1つ目へ移る。 */
   const messageFields = useFormErrors()
@@ -896,7 +894,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
           await reloadFolders(); setTemplates(await hqTemplatesApi.list(type)); await reloadKind(); setFolderFilter('all')
           setMessage('フォルダを削除しました。ひな形は未分類に残ります。')
         }}
-        onCreate={startCreate}
+        onCreate={() => startCreate(false)}
         onEdit={(row) => open(row.id, 'edit')}
         itemHref={(row) => entryHref(row.id, type === 'tag' || !canEdit ? 'detail' : 'edit')}
         onOpen={type === 'template' || type === 'tag' ? (row) => open(row.id, 'detail') : undefined}

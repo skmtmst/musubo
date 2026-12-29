@@ -129,9 +129,18 @@ describe('GET /api/chats?sort=latest', () => {
 
   test('知らない並びの値は 400 で断る', async () => {
     seedBoard();
-    const res = await request('reader-a', { lineAccountId: 'account-a', sort: 'oldest' });
+    const res = await request('reader-a', { lineAccountId: 'account-a', sort: 'shuffled' });
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ success: false, error: 'invalid_sort' });
+  });
+
+  test('古い順は未対応の一覧だけで使え、ほかの一覧では 400 で断る', async () => {
+    seedBoard();
+    const refused = await request('reader-a', { lineAccountId: 'account-a', sort: 'oldest' });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({ success: false, error: 'incompatible_filters' });
+    const allowed = await request('reader-a', { lineAccountId: 'account-a', sort: 'oldest', unansweredOnly: 'true' });
+    expect(allowed.status).toBe(200);
   });
 
   test('既読は担当者ごと：A さんの既読は B さんの未読を消さない', async () => {
