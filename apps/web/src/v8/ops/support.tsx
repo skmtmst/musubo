@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type OpsSupportDetail, type OpsSupportPriority, type OpsSupportStage, type OpsSupportSummary, type OpsSupportTicket, type OpsTenantRow } from '@/lib/api'
 import { tenantDetailHref, opsCall, formatDateTime } from '@/components/ops/ops-ui'
 import { elapsedLabel } from '@/v8/ops/support/format'
+import { withHonorific } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import { DialogFormRow } from '@/components/shared/dialog-form-row'
 import Dialog, { DialogActions, DialogColumns } from '@/components/shared/dialog'
@@ -837,7 +838,7 @@ export default function OpsSupportV8() {
           <div className={parts.dialogBody}>
             <OperationTargetSummary accounts={[]} />
             <dl className={styles.facts}>
-              <div className={styles.fact}><dt>宛先</dt><dd>{ticket.lead ? `${[ticket.lead.company, ticket.staffName].filter(Boolean).join(' ')}様（${ticket.lead.email}）` : `${ticket.tenantName}（担当：${ticket.staffName || emptyValue('unknown')}）・${ticket.channelLabel}`}</dd></div>
+              <div className={styles.fact}><dt>宛先</dt><dd>{ticket.lead ? `${withHonorific([ticket.lead.company, ticket.staffName].filter(Boolean).join(' '), '様')}（${ticket.lead.email}）` : `${ticket.tenantName}（担当：${ticket.staffName || emptyValue('unknown')}）・${ticket.channelLabel}`}</dd></div>
               {ticket.lead ? <div className={styles.fact}><dt>差出人</dt><dd>{`musubo（${ticket.lead.replyFrom}）`}</dd></div> : null}
               <div className={styles.fact}><dt>状態</dt><dd>{`${stageLabel(ticket.stage, ticket.stageLabel)} → ${STAGE_CHIPS.find(item => item.key === replyStage)?.label ?? replyStage}（送ったあと）`}</dd></div>
               <div className={styles.fact}><dt>優先度</dt><dd>{ticket.priorityLabel}</dd></div>
