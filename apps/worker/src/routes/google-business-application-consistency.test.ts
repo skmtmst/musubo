@@ -9,7 +9,7 @@
  * 1. 本番コードが呼ぶGoogle APIは、すべて機能対応表に載っている。
  * 2. 裏側の定期再同期は読み取り関数しか読み込まない（自動書き込みが混ざらない）。
  * 3. 「提供しない」と書いた機能のコードが存在しない。
- * 4. 公開ページ（privacy/terms/トップ）が組み立てる本文が実装の定数と一致している。
+ * 4. 公開ページ（privacy/terms）が組み立てる本文が実装の定数と一致している。
  *
  * 書き込み4機能の明示確認と役割、ログインセッション限定、許可の確かめは、
  * 口を実際に叩く restaurant-google*.test.ts が持つ。外部通信はしない。
@@ -40,19 +40,17 @@ async function readRepoFile(relativeToRoot: string): Promise<string> {
 type MusuboSite = {
   config: unknown;
   legalBody: (kind: string, config: unknown, production: boolean) => string;
-  home: (config: unknown, production: boolean) => string;
 };
 
 /** 公開サイト（sites/musubo）の組み立て関数。別アプリなので Worker の型検査には含めない。 */
 async function loadMusuboSite(): Promise<MusuboSite> {
   const { fileURLToPath } = await import('node:url');
   const root = new URL('../../../../sites/musubo/', import.meta.url);
-  const [{ default: config }, { legalBody }, { home }] = await Promise.all([
+  const [{ default: config }, { legalBody }] = await Promise.all([
     import(fileURLToPath(new URL('site.config.mjs', root))),
     import(fileURLToPath(new URL('src/legal.mjs', root))),
-    import(fileURLToPath(new URL('src/home.mjs', root))),
   ]);
-  return { config, legalBody, home };
+  return { config, legalBody };
 }
 
 async function readServiceFile(file: string): Promise<string> {
@@ -219,9 +217,9 @@ describe('保存期間の実装と公開文書が一致している（受入条�
     }
   });
 
-  it('トップページの連携説明が自動送信しないことを明記している', async () => {
+  it('プライバシーポリシーが、確かめていない内容を自動で送らないと明記している', async () => {
     const site = await loadMusuboSite();
-    expect(site.home(site.config, true)).toContain('自動で送ることはありません');
+    expect(site.legalBody('privacy', site.config, true)).toContain('自動で送ることはありません');
   });
 
   it('保存期間の日数が機能対応表にも書かれている', async () => {

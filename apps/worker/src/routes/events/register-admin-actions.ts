@@ -1,3 +1,4 @@
+import { eventApprovalDeadlineSql } from '../../services/event-approval-deadline.js';
 import { logger } from '@line-crm/shared/server';
 import type { Env } from '../../worker-env.js';
 import type { Hono } from 'hono';
@@ -75,19 +76,23 @@ events.post('/api/events/admin/events/:id/bookings/:bookingId/decide', requireRo
   }
 
   const nowIso = new Date().toISOString();
+  if (action === 'confirm' && await c.env.DB.prepare(`SELECT 1 FROM event_bookings WHERE id=? AND ${eventApprovalDeadlineSql()} <= julianday(?)`).bind(booking.id,nowIso).first()) return c.json({error:'approval_expired',message:'期限を過ぎたため承認できません',reason:'期限を過ぎたため承認できません'},409);
   const staff = c.get('staff');
   // 同時に承認されないよう requested を条件に更新する。changes=0 の要求は既に判断済みとして扱う。
   const plans=action==='confirm'?await prepareConfirmedEventBooking(c.env.DB,booking.id,new Date(nowIso)):[];
+  const decisionAt = new Date().toISOString();
   const decision = await c.env.DB.batch([c.env.DB
     .prepare(
       `UPDATE event_bookings
           SET confirmation_revision = confirmation_revision + 1, status = ?, decided_at = ?, decided_by_staff_id = ?, updated_at = ?
-        WHERE id = ? AND status = ? AND decided_at IS NULL AND lock_version=?`,
+        WHERE id = ? AND status = ? AND decided_at IS NULL AND lock_version=?
+          AND (? != 'confirmed' OR ${eventApprovalDeadlineSql()} > julianday(?))`,
     )
-    .bind(next, nowIso, staff?.id ?? null, nowIso, booking.id, booking.status,booking.lock_version),...plans]).catch(error=>{if(error instanceof Error&&error.message.includes('entitlement_unavailable'))return null;throw error;});
+    .bind(next, decisionAt, staff?.id ?? null, decisionAt, booking.id, booking.status,booking.lock_version,next,decisionAt),...plans]).catch(error=>{if(error instanceof Error&&error.message.includes('entitlement_unavailable'))return null;throw error;});
   if(!decision)return bad(c,'entitlement_unavailable',409);
   const [upd]=decision;
   if ((upd.meta?.changes ?? 0) === 0) {
+    if (action === 'confirm' && await c.env.DB.prepare(`SELECT 1 FROM event_bookings WHERE id=? AND status='requested' AND ${eventApprovalDeadlineSql()} <= julianday(?)`).bind(booking.id,new Date().toISOString()).first()) return c.json({error:'approval_expired',message:'期限を過ぎたため承認できません'},409);
     // 同時確定との競合敗北は成功にしない。落選ずみへの承認は 409。
     // 落選ずみへの却下の再送だけ 修復を受け付けて 200 にする。
     const current = await c.env.DB

@@ -84,7 +84,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
   /* 修正案 D-3：はじめにやること（今の「はじめの設定」の帯の場所に置き換える）。QR の窓の間は最初の1通を待って読み直す。 */
   /* 〜：はじめの質問の答え・警告の帯・はじめにやること（スタイルの口が読めたときだけ）。 */
   const setup = useStyleSetup(d.selectedAccountId, role)
-  const wizard = useSetupWizard(d.selectedAccountId, setup.data?.state, role, setup.reload)
+  const wizard = useSetupWizard(d.selectedAccountId, setup.data?.state, role, setup.reload, Boolean(setup.error))
   const { qrRequested } = wizard
   const start = useFirstSteps(d.selectedAccountId, role, { qrOpen: qrRequested, style: setup.data?.state.style ?? accountStyle })
   const starterResult = useStarterRetryResult(d.selectedAccountId)
@@ -377,7 +377,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
   const showOnboarding = role !== null && Boolean(onboardingSummary || setupRest || start.error || setup.error || !canManage) && (keepOnboarding || !isFirstStepsComplete(onboardingSummary))
   /* 初回ポップアップ（枠 02 / 02b）と、上の帯の「はじめの設定 N/9」の札。 */
   const firstRunPopup = useFirstRunPopup({
-    accountId: d.selectedAccountId, canManage, summary: onboardingSummary, guidePhase: wizard.dialog || start.guide.loading ? 'loading' : start.guide.phase,
+    accountId: d.selectedAccountId, canManage, summary: onboardingSummary, guidePhase: wizard.dialog || wizard.open || start.guide.loading ? 'loading' : start.guide.phase,
   })
   const notice = start.error || setup.error || start.progress?.notices?.length || showOnboarding || starterRetry || viewer || d.error || d.periodNotice || looseFailures.length ? (
     <div className={styles.notices}>

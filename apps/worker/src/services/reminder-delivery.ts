@@ -25,6 +25,7 @@ export type { ReminderDeliveryResult } from './reminder-delivery-result.js';
  */
 
 import {
+  bookingPolicyGateSql,
   claimReminderDeliveryRun,
   completeReminderDeliveryRunStatement,
   getFriendReminderSendGate,
@@ -683,9 +684,15 @@ export async function processReminderDeliveries(
           result.held++;continue enrollmentLoop;
         }
         const marker=await db.prepare(`UPDATE reminder_delivery_runs SET last_error_code='delivery_started',updated_at=?
-          WHERE id=? AND status='claimed' AND lease_expires_at IN (${ownedLeases.map(()=>'?').join(',')}) AND (${restaurantGate.guard.sql}) AND (${finalRestaurantGate.guard.sql})`)
+          WHERE id=? AND status='claimed' AND lease_expires_at IN (${ownedLeases.map(()=>'?').join(',')}) AND (${restaurantGate.guard.sql}) AND (${finalRestaurantGate.guard.sql})
+            AND EXISTS (SELECT 1 FROM friend_reminders fr WHERE fr.id=friend_reminder_id AND ${bookingPolicyGateSql(false, 'reminder_delivery_runs')})`)
           .bind(nowIso,run.id,...ownedLeases,...restaurantGate.guard.binds,...finalRestaurantGate.guard.binds).run();
-        if(marker.meta.changes!==1)continue;
+        if(marker.meta.changes!==1){
+          await verifyClaimedRunBeforeSend(db,{id:run.id,friendReminderId:enrollment.id,now:nowIso,
+            leaseExpiresAt,expectedLeaseExpiresAt:ownedLeases,expectedTargetDate:gate.targetDate});
+          await releaseClaimedReminderRun(db,{id:run.id,now:nowIso,expectedLeaseExpiresAt:ownedLeases});
+          result.held++;continue;
+        }
         sendStarted=true;
         const response = await deliveryClient.pushMessageWithRequestId(
           friend.line_user_id,

@@ -823,12 +823,6 @@
   },
   {
     "file": "apps/web/src/v8/hq/musubo-line-removal-dialog.tsx",
-    "fingerprint": "0a107247375de666d8d79b9a55b72f9ef3917c7fe028fe8c91168eb60a80bb8d",
-    "count": 1,
-    "reason": "apps/web/src/v8/hq/musubo-line-removal-dialog.module.css: .result p { font-size: var(--mp-px-13) }"
-  },
-  {
-    "file": "apps/web/src/v8/hq/musubo-line-removal-dialog.tsx",
     "fingerprint": "8b83af36453a55c40261629df5216590e23adc486e046d7389c2025d59b5ce23",
     "count": 1,
     "reason": "apps/web/src/v8/hq/musubo-line-removal-dialog.module.css: .result p { font-size: var(--mp-px-13) }"

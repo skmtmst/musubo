@@ -77,7 +77,7 @@ export function renderNotificationText(
     case 'rejected':
       return `申し訳ありません、ご希望の枠でお取りできませんでした。\n別の日時で再度お試しください。`;
     case 'expired':
-      return `予約リクエストが 24 時間返信が無かったため、期限切れになりました。${detail}`;
+      return `店舗からの返信が期限までに無かったため、予約リクエストは期限切れになりました。${detail}`;
     case 'changed':
       return `ご予約内容が変更になりました。${detail}\n\n変更後の日時をご確認ください。`;
     case 'day_before':

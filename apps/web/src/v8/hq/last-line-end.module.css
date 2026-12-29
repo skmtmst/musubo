@@ -35,3 +35,5 @@
 @media (max-width: 480px) {
   html:root .page h1 { white-space: normal; overflow: visible; }
 }
+
+.lineName { display: block; }

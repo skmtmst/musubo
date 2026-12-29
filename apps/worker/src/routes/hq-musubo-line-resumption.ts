@@ -42,7 +42,7 @@ hqMusuboLineResumption.get('/api/hq/billing/musubo/resumption', requireRole('own
     if (message === 'Previous LINE credentials are unavailable'
       || message === 'Previous LINE statistics are unavailable') {
       const line = await c.env.DB.prepare(`SELECT line_account_id FROM musubo_line_usage
-        WHERE tenant_id=? AND status='ended' ORDER BY ended_at DESC LIMIT 1`)
+        WHERE tenant_id=? AND status='ended' ORDER BY ended_at DESC,activated_at,line_account_id LIMIT 1`)
         .bind(tenantId).first<{ line_account_id: string }>();
       return c.json({ success: false, code: 'MUSUBO_RESUMPTION_LINE_RECONNECT',
         error: '前回のLINE接続を確認できませんでした。接続情報を更新してから料金を再確認してください',

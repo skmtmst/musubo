@@ -1,7 +1,6 @@
-'use client'
+import { redirect } from 'next/navigation'
 
-import Screen from '@/v8/ops/rates'
-
-export default function OpsRatesPage() {
-  return <Screen />
+/** 前の「手数料・報酬の設定」。いまは「代理店」の中の代理店報酬。 */
+export default function Page() {
+  redirect('/ops/agencies?tab=patterns')
 }

@@ -29,6 +29,9 @@ export async function claimReminderDeliveryRun(
     idempotencyKey?: string;
   },
 ): Promise<ReminderDeliveryRunRow | null> {
+  const eligible = await db.prepare(`SELECT 1 ok FROM friend_reminders fr
+    WHERE fr.id=? AND ${bookingPolicyGateSql()}`).bind(input.friendReminderId).first();
+  if (!eligible) return null;
   const id = crypto.randomUUID();
   const idempotencyKey = input.idempotencyKey ?? crypto.randomUUID();
   const lineRetryKey = crypto.randomUUID();
@@ -87,11 +90,27 @@ export async function claimReminderDeliveryRun(
             completed_at = ?, updated_at = ?
       WHERE id = ? AND status = 'queued' AND attempt_count = 0
         AND EXISTS (SELECT 1 FROM friend_reminders fr
-          WHERE fr.id = friend_reminder_id
+          WHERE fr.id = friend_reminder_id AND ${bookingPolicyGateSql()}
             AND julianday(reminder_delivery_runs.scheduled_at) < julianday(CASE
               WHEN fr.updated_at GLOB '*Z' OR fr.updated_at GLOB '*[+-]??:??' THEN fr.updated_at
               ELSE fr.updated_at || '+09:00' END))`,
   ).bind(input.now, input.now, row.id).run();
+
+  // 承認待ちで過ぎた予定だけを除く。cron遅延・停止解除は承認時刻を動かさない。
+  await db.prepare(`
+    UPDATE reminder_delivery_runs SET status='skipped',last_error_code='scheduled_before_approval',
+      last_error_message='承認待ちの間に予定時刻を過ぎたため送信しませんでした',completed_at=?,updated_at=?
+    WHERE id=? AND status='queued' AND attempt_count=0 AND sent_message_content IS NULL
+      AND EXISTS (SELECT 1 FROM friend_reminders fr WHERE fr.id=friend_reminder_id AND (
+        (fr.source_kind='booking' AND EXISTS (
+          SELECT 1 FROM bookings b WHERE (b.id=fr.source_id OR b.id=fr.source_event_id)
+            AND b.line_account_id=reminder_delivery_runs.line_account_id AND b.status='confirmed'
+            AND julianday(b.decided_at)>julianday(reminder_delivery_runs.scheduled_at)))
+        OR (fr.source_kind='event' AND EXISTS (
+          SELECT 1 FROM event_bookings b WHERE (b.id=fr.source_id OR b.id=fr.source_event_id)
+            AND b.line_account_id=reminder_delivery_runs.line_account_id AND b.status='confirmed'
+            AND julianday(b.decided_at)>julianday(reminder_delivery_runs.scheduled_at)))
+      ))`).bind(input.now,input.now,row.id).run();
 
   // 取消と取得の競合対策: 登録が active のままのときだけ握る (原子的)。
   // getPending (active 読み) から claim の間に取消が入っても、ここで弾く。
@@ -229,7 +248,7 @@ export async function verifyClaimedRunBeforeSend(
            WHERE fr.id = ? AND fr.status = 'active'
              ${targetGate}
              AND ${activeRuleGateSql()}
-             AND ${bookingPolicyGateSql()}
+             AND ${bookingPolicyGateSql(false, 'reminder_delivery_runs')}
         )`,
   ).bind(
     input.leaseExpiresAt, input.now, input.id, ...owner.bindings,
@@ -242,6 +261,16 @@ export async function verifyClaimedRunBeforeSend(
     `SELECT 1 AS ok FROM reminder_delivery_runs WHERE id = ? AND ${owner.sql}`,
   ).bind(input.id, ...owner.bindings).first<{ ok: number }>();
   if (!mine) return false;
+  // 承認待ちは終端にせず、自分の未送信の貸出だけを戻す。
+  const pending = await db.prepare(`SELECT 1 ok FROM friend_reminders fr
+    WHERE fr.id=? AND fr.status='active' ${targetGate} AND ${activeRuleGateSql()}
+      AND NOT ${bookingPolicyGateSql(true)}`).bind(input.friendReminderId,...targetBindings).first();
+  if (pending) {
+    await releaseClaimedReminderRun(db, {
+      id: input.id, now: input.now, expectedLeaseExpiresAt: input.expectedLeaseExpiresAt,
+    });
+    return false;
+  }
   await db.prepare(
     `UPDATE reminder_delivery_runs
         SET status = 'cancelled', completed_at = ?,
