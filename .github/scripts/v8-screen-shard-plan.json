@@ -164,7 +164,8 @@
         "/updates",
         "/webhooks/ai-log",
         "/settings/ai-connect",
-        "/hq/visit-stamps"
+        "/hq/visit-stamps",
+        "/restaurant-test/reservations/passes"
       ],
       [
         "/booking/bookings?range=all",
