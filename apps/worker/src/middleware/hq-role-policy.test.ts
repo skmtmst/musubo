@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 import { requireRole } from './role-guard.js';
+import { isStaffExplicitAllow, permissionForApiPath } from './auth/permissions/auth.js';
 import { isHqAdministratorOperation, isHqBusinessOperation } from './hq-role-policy.js';
 
 describe('統括の担当者と管理者の境界', () => {
@@ -32,4 +33,11 @@ describe('統括の担当者と管理者の境界', () => {
     expect((await request('operator', 'POST', '/api/hq/billing/checkout')).status).toBe(403);
     expect((await request('operator', 'POST', '/api/staff')).status).toBe(403);
   });
+});
+
+/* 画面は、この口のボタンをオーナーと管理者だけに押させる。ここが変わったら、画面の条件も合わせる。 */
+it.each(['/api/affiliate-settlements/unsynced-rewards', '/api/affiliate-settlements/unsynced-rewards/ev-1/retry'])('お金の口 %s は、一般スタッフと統括の担当者には開かない', (path) => {
+  for (const method of ['GET', 'POST']) {
+    expect([permissionForApiPath(path), isStaffExplicitAllow(method, path), isHqBusinessOperation(method, path, 'staff-1')]).toEqual([null, false, false]);
+  }
 });

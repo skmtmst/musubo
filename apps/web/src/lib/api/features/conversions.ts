@@ -244,12 +244,19 @@ export const conversionsMethods = {
       )
     },
     approve: (eventId: string, expectedStatus: 'pending' | 'approved' | 'rejected') =>
-      fetchApi<{ success: boolean; data?: { id: string; approvalStatus: string }; error?: string; code?: string }>(
+      fetchApi<{ success: boolean; data?: { id: string; approvalStatus: string; /** 届いたか分からない知らせの案内。 */ notice?: string }; error?: string; code?: string }>(
         `/api/conversions/events/${eventId}/approval`,
         { method: 'PATCH', body: JSON.stringify({ status: 'approved', expectedStatus }) },
       ),
+    /** 承認の後の処理は済み、知らせだけが残った成果の知らせだけを送り直す。マイル・タグ・シナリオは動かさない。 */
+    /** approvedAt は、知らせだけが残ったと返された時の承認の版。今の版と違えば、サーバーは送らずに断る。 */
+    resendNotice: (eventId: string, approvedAt: string) =>
+      fetchApi<{ success: boolean; data?: { id: string; approvalStatus: string; notice?: string }; error?: string; code?: string }>(
+        `/api/conversions/events/${eventId}/approval`,
+        { method: 'PATCH', body: JSON.stringify({ status: 'approved', expectedStatus: 'approved', only: 'notice', approvedAt }) },
+      ),
     reject: (eventId: string, expectedStatus: 'pending' | 'approved' | 'rejected') =>
-      fetchApi<{ success: boolean; data?: { id: string; approvalStatus: string }; error?: string; code?: string }>(
+      fetchApi<{ success: boolean; data?: { id: string; approvalStatus: string; notice?: string }; error?: string; code?: string }>(
         `/api/conversions/events/${eventId}/approval`,
         { method: 'PATCH', body: JSON.stringify({ status: 'rejected', expectedStatus }) },
       ),
@@ -263,7 +270,9 @@ export const conversionsMethods = {
         denied: string[]
         reviewRequired?: Array<{ id: string; reasons: string[] }>
         /** decision: saved は判断は保存済みで後の処理だけが残った。unknown は保存できたか分からない。 */
-        failed: Array<{ id: string; error: string; decision?: 'saved' | 'unknown' }>
+        failed: Array<{ id: string; error: string; decision?: 'saved' | 'unknown'; /** notice は、残りが知らせだけ。approvedAt はその承認の版。 */ left?: 'notice'; approvedAt?: string }>
+        /** succeeded のうち、LINEの知らせが届いたか分からない物。 */
+        noticeUnknown?: string[]
       }; error?: string; code?: string }>(
         '/api/conversions/approvals/bulk',
         {

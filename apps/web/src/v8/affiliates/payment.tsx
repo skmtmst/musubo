@@ -38,6 +38,7 @@ import { PAYMENT_SECURITY_NOTICE, PaymentPagination } from './payment-footer'
 import { currentSettlementPeriod, formatDate, formatMonthDay, formatYen, pageCountOf, pageOf, periodText } from './display'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { SentenceLines } from './unconfirmed-bulk'
+import { UnsyncedRewards } from './unsynced-rewards'
 import { SettledPaymentsDrawer, usePaymentLockedReason } from './settled-payments'
 import { readHeldClose } from './settlement-close-memory'
 import { listOpenPaymentConfirms } from './payment-confirm-memory'
@@ -1068,6 +1069,10 @@ export default function PaymentTab() {
     </KpiBand>
   )
 
+  const stopping = closed ? null : unsynced
+  /* 送り直せる知らせだけを警告の数にする。届いたか分からない知らせは送り直さず、確かめた後も残るので、知らせるだけにする。 */
+  const noticesToSend = preview?.approvalNoticesLeft ?? 0
+  const noticesUnknown = preview?.approvalNoticesUnknown ?? 0
   const closeBox = preview ? (
     <div className={styles.closeBox}>
         <div className={styles.closeCell}>
@@ -1177,8 +1182,13 @@ export default function PaymentTab() {
         {preview?.carriedOver && preview.carriedOver.count > 0 ? (
           <div className={styles.fullRow}><Notice tone="info">{`前の締めから持ち越した分 ${formatNumber(preview.carriedOver.count)} 件・${formatYen(preview.carriedOver.amount)} を含んでいます。締める期間は ${formatDate(preview.periodFrom)}〜${formatDate(preview.periodTo)} です。`}</Notice></div>
         ) : null}
-        {unsynced && !closed ? (
-          <div className={styles.fullRow}><Notice tone="warn"><SentenceLines sentences={[...unsyncedReason(), ...(readonly ? [] : unsyncedFix(unsynced))]} /></Notice></div>
+        {stopping || noticesToSend > 0 || noticesUnknown > 0 ? (
+          <div className={styles.fullRow}><Notice tone={stopping || noticesToSend > 0 ? 'warn' : 'info'}>
+            <SentenceLines sentences={stopping ? unsyncedReason() : noticesToSend > 0
+              ? ['承認の知らせが、LINEで届いていないかもしれません。', '締めは止めません。']
+              : ['届いたか分からない承認の知らせがあります。', '締めは止めません。']} />
+            {accountId ? <UnsyncedRewards key={accountId} accountId={accountId} readonly={readonly} show={stopping ? 'all' : 'notices'} refreshKey={preview} fallback={readonly || !stopping ? [] : unsyncedFix(stopping)} onChanged={() => { void load({ background: true }) }} /> : null}
+          </Notice></div>
         ) : null}
         {(preview?.totalDeduction ?? 0) > 0 || (preview?.carriedDeduction?.amount ?? 0) > 0 ? (
           <div className={styles.fullRow}><Notice tone="info">{`締めたあとに取り消された分 ${formatYen(preview?.totalDeduction ?? 0)} を差し引いています。${(preview?.carriedDeduction?.amount ?? 0) > 0 ? `今回引ききれない ${formatYen(preview?.carriedDeduction?.amount ?? 0)} は次回へ繰り越し、正の振込はその分だけ減ります。` : ''}`}</Notice></div>
@@ -1426,6 +1436,7 @@ export default function PaymentTab() {
             }}
             onPreview={setPreview}
             onSent={() => bumpScopedMemory((v) => v + 1)}
+            onUnsyncedChanged={() => { void load({ background: true }) }}
           />
           <PayoutStepUpDialog batch={batch} accountId={accountId} period={period} onFoundExported={setPreparedBatch} onClose={() => setBatch(null)} onAlreadyExported={(exported) => { setPreparedBatch(exported); setExistingPayout(exported) }} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
           <AffiliatePaymentConfirmDialog

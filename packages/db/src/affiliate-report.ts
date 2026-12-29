@@ -1,6 +1,7 @@
 import { sqlIdSet } from './id-queries.js';
 import { ATTRIBUTION_WINDOW_DAYS } from './affiliate-attribution.js';
 import { boundedListLimit, nonNegativeListOffset } from './utils.js';
+import { APPROVAL_NOTICE_PREFIX, APPROVAL_NOTICE_WAITING_CODE } from './affiliate-offers.js';
 
 // =============================================================================
 // Affiliate Report v2 + Journey aggregation (ASP)
@@ -793,6 +794,8 @@ export interface ConversionApprovalRow {
    * タグは付与済みかつ台帳未完なし、シナリオは未完購読または
    * 'conversion-offer:'+eventId の購読行(完了含む)があれば済み。
    * 停止中の案件・動作未設定・未承認の行は false。
+   * ただし、後の処理が済むのを待っている LINE の知らせが今の版に残る行は、案件を止めても動作を外しても true。
+   * やり直すと、後の処理を確かめてから知らせを1通送る。
    */
   offerActionsIncomplete: boolean;
   /**
@@ -932,6 +935,11 @@ export async function getConversionApprovalQueue(
                                        WHERE fsd.id = 'conversion-offer:' || ce.id
                                          AND fsd.friend_id = ce.friend_id
                                          AND fsd.scenario_id = off.scenario_id)))
+                OR (ce.approval_status = 'approved' AND a.notify_on_conversion = 1
+                    AND EXISTS (SELECT 1 FROM outbound_send_requests ow
+                                 WHERE ow.line_account_id IS cp.line_account_id AND ow.status = 'failed'
+                                   AND ow.failure_code = '${APPROVAL_NOTICE_WAITING_CODE}'
+                                   AND ow.resource_id = '${APPROVAL_NOTICE_PREFIX}' || ce.id || ':' || ce.approved_at))
               THEN 1 ELSE 0 END AS offer_actions_incomplete,
          cp.line_account_id AS line_account_id,
          la.name AS line_account_name,

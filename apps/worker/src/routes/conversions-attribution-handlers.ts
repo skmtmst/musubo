@@ -4,7 +4,7 @@ import { fail } from '../lib/fail.js';
 import { getAttributionDecisionView } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { readApprovalDecision, offerActionFailureMessage, BULK_APPROVAL_MAX_ITEMS, BulkApprovalItemResult, isEventVisibleToStaff, bulkItemAccountId, bulkApprovalReviewCheck, verifyBulkApprovalAccountScope } from './conversions-definition.js';
-import { followupLeftMessage, returnLimitMessage, runConversionApproval } from './conversion-approval-run.js';
+import { followupLeftMessage, NOTICE_TEXT, REST_LEFT_TEXT, returnLimitMessage, runApprovalNoticeOnly, runConversionApproval, VERSION_CHANGED_TEXT } from './conversion-approval-run.js';
 import type { Context } from 'hono';
 
 export const get__api_conversions_events_id_attribution_1 = async (c: Context<Env, "/api/conversions/events/:id/attribution">) => {
@@ -47,16 +47,27 @@ export const patch__api_conversions_events_id_approval_2 = async (c: Context<Env
   // 書いていたため、400/404の失敗も「更新」の記録に混ざっていた。
   try {
     const body = await c.req
-      .json<{ status?: unknown; expectedStatus?: unknown }>()
-      .catch(() => ({}) as { status?: unknown; expectedStatus?: unknown });
+      .json<{ status?: unknown; expectedStatus?: unknown; only?: unknown; approvedAt?: unknown }>()
+      .catch(() => ({}) as { status?: unknown; expectedStatus?: unknown; only?: unknown; approvedAt?: unknown });
 
     const parsed = readApprovalDecision(body);
     if (!parsed.ok) {
       return inputError(c, { success: false, error: parsed.error }, 400, ["status","expectedStatus"]);
     }
+    // only: notice は「承認の後の処理は済み、知らせだけが残った」と返した成果の送り直し。承認のままの送り直しにだけ使える。
+    // approvedAt は、その返事に入っていた承認の版。今の版と違えば送らずに断る。
+    const noticeOnly = body.only === 'notice';
+    if (body.only !== undefined && (!noticeOnly || parsed.status !== 'approved' || parsed.expectedStatus !== 'approved')) {
+      return inputError(c, { success: false, error: 'only は、承認のままの送り直しで notice だけを指定できます' }, 400, ["only"]);
+    }
+    if (noticeOnly && (typeof body.approvedAt !== 'string' || !body.approvedAt)) {
+      return inputError(c, { success: false, error: '知らせだけの送り直しには、承認の版を指定してください' }, 400, ["approvedAt"]);
+    }
 
     const eventId = c.req.param('id');
-    const run = await runConversionApproval(c, eventId, parsed.status, parsed.expectedStatus);
+    const run = noticeOnly
+      ? await runApprovalNoticeOnly(c, eventId, body.approvedAt as string)
+      : await runConversionApproval(c, eventId, parsed.status, parsed.expectedStatus);
     if (run.kind === 'refused' && run.outcome === 'not_found') {
       // 存在しない成果とアフィリエイト帰属のない成果は、どちらも404にする。
       return fail(c, 404, 'ATTRIBUTED_CONVERSION_EVENT_NOT_FOUND');
@@ -67,7 +78,7 @@ export const patch__api_conversions_events_id_approval_2 = async (c: Context<Env
         {
           success: false,
           code: 'approval_conflict',
-          error: 'ほかの人が先に判断しました。一覧を読み直して確認してください。',
+          error: noticeOnly ? VERSION_CHANGED_TEXT : 'ほかの人が先に判断しました。一覧を読み直して確認してください。',
           data: { id: eventId, currentStatus: run.currentStatus },
         },
         409,
@@ -100,22 +111,37 @@ export const patch__api_conversions_events_id_approval_2 = async (c: Context<Env
       return inputError(c, {
           success: false,
           code: 'offer_actions_incomplete',
-          error: offerActionFailureMessage(run.failures),
+          error: offerActionFailureMessage(run.failures, run.noticeHeld),
           data: { id: eventId, approvalStatus: 'approved', actionFailures: run.failures },
         }, 422, []);
     }
-    if (run.kind === 'followup_left') {
+    if (run.kind === 'followup_left' || run.kind === 'notice_left') {
       return inputError(c, {
           success: false,
-          code: 'approval_followup_incomplete',
-          error: followupLeftMessage(parsed.status),
+          // approval_notice_incomplete は、残りが知らせだけ。画面は only: notice で送り直し、後の処理を動かさない。
+          code: run.kind === 'notice_left' ? 'approval_notice_incomplete' : 'approval_followup_incomplete',
+          error: run.kind === 'notice_left' ? NOTICE_TEXT[run.notice] : followupLeftMessage(parsed.status),
+          data: { id: eventId, approvalStatus: parsed.status, ...(run.kind === 'notice_left' ? { approvedAt: run.approvedAt } : {}) },
+        }, 422, []);
+    }
+    // 知らせだけの送り直しで、ほかにも残りがあった。何も送っていない。画面は次に、いつもの送り直しで残りをやり直す。
+    if (run.kind === 'rest_left') {
+      return inputError(c, {
+          success: false, code: 'approval_followup_incomplete', error: REST_LEFT_TEXT[run.rest],
+          data: { id: eventId, approvalStatus: parsed.status },
+        }, 422, []);
+    }
+    // 送る相手か設定が無く、1通も送っていない。支払いの画面の直す入口と同じ扱いにする。
+    if (run.kind === 'notice_none') {
+      return inputError(c, {
+          success: false, code: 'approval_notice_none', error: NOTICE_TEXT.none,
           data: { id: eventId, approvalStatus: parsed.status },
         }, 422, []);
     }
     // 同じ状態へのクリックはエラーを見せず、冪等な200として返す。
     return c.json({
       success: true,
-      data: { id: eventId, approvalStatus: parsed.status, ...(run.alreadySet ? { alreadySet: true } : {}) },
+      data: { id: eventId, approvalStatus: parsed.status, ...(run.alreadySet ? { alreadySet: true } : {}), ...(run.noticeUnknown ? { notice: NOTICE_TEXT.unknown } : {}) },
     });
   } catch (err) {
     throw err;
@@ -190,15 +216,20 @@ export const post__api_conversions_approvals_bulk_3 = async (c: Context<Env, "/a
           continue;
         }
         // 判断は保存済みで、後の処理だけが残った。succeeded へは入れず、保存済みの印を付けて分ける。
-        if (run.kind === 'offer_actions_left' || run.kind === 'followup_left') {
+        if (run.kind !== 'done') {
           result.failed.push({
             id: itemId,
-            error: run.kind === 'offer_actions_left' ? offerActionFailureMessage(run.failures) : followupLeftMessage(parsed.status),
+            error: run.kind === 'offer_actions_left' ? offerActionFailureMessage(run.failures, run.noticeHeld)
+              : run.kind === 'notice_left' ? NOTICE_TEXT[run.notice]
+              : run.kind === 'notice_none' ? NOTICE_TEXT.none
+              : run.kind === 'rest_left' ? REST_LEFT_TEXT[run.rest] : followupLeftMessage(parsed.status),
             decision: 'saved',
+            ...(run.kind === 'notice_left' ? { left: 'notice' as const, approvedAt: run.approvedAt } : {}),
           });
           continue;
         }
         result.succeeded.push(itemId);
+        if (run.noticeUnknown) (result.noticeUnknown ??= []).push(itemId);
       } catch (err) {
         // m22u : 途中の失敗で全体を500にしない。処理済み・失敗の一覧を
         // 必ず返し、一部だけ承認済みのまま黙って止まらないようにする。

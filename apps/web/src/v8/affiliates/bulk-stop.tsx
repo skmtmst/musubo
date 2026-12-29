@@ -281,11 +281,11 @@ export function AffiliateBulkStopDialog({
       />
       {shownTargets.length > NAME_PREVIEW_LIMIT ? (
         <DetailContent>
-          <DetailSection title="対象の名前（全員）">
-            <p className="text-callout" title={shownTargets.map((item) => item.name).join('、')}>
-              {shownTargets.map((item) => item.name).join('、')}
-            </p>
-          </DetailSection>
+          <DetailSection
+            title="対象の名前（全員）"
+            description={shownTargets.map((item) => item.name).join('、')}
+            descriptionTitle={shownTargets.map((item) => item.name).join('、')}
+          />
         </DetailContent>
       ) : null}
       {!session.started && session.excludedPending.length > 0 ? (

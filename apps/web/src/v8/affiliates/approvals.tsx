@@ -39,7 +39,7 @@ import {
   type AffiliateItem,
 } from './display'
 import { UnconfirmedBulkNote, acknowledgeUnconfirmed, rememberUnconfirmed, settleUnconfirmed, useUnconfirmedBulk, UnconfirmedBulkActions, WholeSentence, type UnconfirmedBulkItem } from './unconfirmed-bulk'
-import { FollowupLeftNote, followupLeftOf, forgetFollowupLeft, hasFollowupLeft, rememberFollowupLeft, useFollowupLeft } from './followup-left'
+import { FollowupLeftNote, followupLeftOf, forgetFollowupLeft, hasFollowupLeft, noticeVersionOf, rememberFollowupLeft, useFollowupLeft } from './followup-left'
 import AttributionSection from './attribution-view'
 import { formatBulkMoneyNote } from './bulk-money-note'
 import { bulkBreakdown } from './bulk-breakdown'
@@ -275,6 +275,7 @@ export default function ApprovalsTab() {
       if (!mounted.current || accountScope.current.generation !== startGeneration) return
       if (res.success) {
         forgetFollowupLeft(accountId, [eventId])
+        if (res.data?.notice) notifyToast(res.data.notice, { tone: 'error' })
         await loadItems({ fresh: true })
       } else if (res.code === 'approval_conflict') {
         setActionError('ほかの人が先に判断しました。一覧を読み直しました。')
@@ -286,7 +287,7 @@ export default function ApprovalsTab() {
       const left = followupLeftOf(e)
       if (left) {
         rememberFollowupLeft(accountId, [{
-          id: eventId, action, message: left,
+          id: eventId, action, message: left, noticeVersion: noticeVersionOf(e),
           label: target ? itemDisplayLabel(target) : eventId, affiliateId: target?.affiliateId ?? undefined,
         }])
         if (mounted.current && accountScope.current.generation === startGeneration) await loadItems({ fresh: true })
@@ -478,6 +479,8 @@ export default function ApprovalsTab() {
             : await api.conversionApprovals.bulkDecide(payload)
           if (res.success && res.data) {
             res.data.succeeded.forEach((id) => acknowledged.add(id))
+            const noticeUnknown = res.data.noticeUnknown?.length ?? 0
+            if (noticeUnknown > 0) notifyToast(`${noticeUnknown} 件は、LINEの知らせが届いたか分かりません。支払いの画面で、対象の紹介者を確かめてください。`, { tone: 'error' })
             conflicted.push(...res.data.conflicted)
             denied.push(...res.data.denied)
             reviewRequired.push(...(res.data.reviewRequired ?? []))
@@ -485,7 +488,7 @@ export default function ApprovalsTab() {
             const left = res.data.failed.filter((entry) => entry.decision === 'saved')
             left.forEach((entry) => acknowledged.add(entry.id))
             rememberFollowupLeft(startAccountId, left.map((entry) => ({
-              id: entry.id, action, message: entry.error, label: labels[entry.id] ?? entry.id,
+              id: entry.id, action, message: entry.error, label: labels[entry.id] ?? entry.id, noticeVersion: entry.left === 'notice' ? entry.approvedAt : undefined,
               affiliateId: chunk.find((item) => item.eventId === entry.id)?.affiliateId ?? undefined,
             })))
             const unread = new Set(res.data.failed.filter((entry) => entry.decision === 'unknown').map((entry) => entry.id))

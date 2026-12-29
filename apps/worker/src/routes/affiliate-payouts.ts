@@ -27,6 +27,7 @@ import {
   type AffiliateStatementFileState,
   type AffiliateStatementSnapshot,
   type StoredAffiliateStatementRecord,
+  countApprovalNotices,
 } from '@line-crm/db';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
@@ -47,7 +48,7 @@ type AffiliatePermission =
   | 'affiliate.settlement.close'
   | 'affiliate.payout.export';
 
-function affiliatePermission(permission: AffiliatePermission) {
+export function affiliatePermission(permission: AffiliatePermission) {
   return async (c: Context<Env>, next: Next) => {
     const staff = c.get('staff');
     if (!staff || (staff.role === 'staff' && !staff.permissionKeys?.includes(permission))) {
@@ -57,11 +58,11 @@ function affiliatePermission(permission: AffiliatePermission) {
   };
 }
 
-function tenantId(c: Context<Env>): string {
+export function tenantId(c: Context<Env>): string {
   return c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID;
 }
 
-async function accountVisible(c: Context<Env>, lineAccountId: string): Promise<boolean> {
+export async function accountVisible(c: Context<Env>, lineAccountId: string): Promise<boolean> {
   const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
   return scope.allowedAccountIds.includes(lineAccountId);
 }
@@ -112,7 +113,8 @@ affiliatePayouts.get(
       const data = await previewAffiliateAccountSettlement(c.env.DB, {
         tenantId: tenantId(c), lineAccountId, periodFrom, periodTo,
       });
-      return c.json({ success: true, data });
+      const notices = await countApprovalNotices(c.env.DB, { tenantId: tenantId(c), lineAccountId });
+      return c.json({ success: true, data: { ...data, approvalNoticesLeft: notices.refused, approvalNoticesUnknown: notices.unknown } });
     } catch (error) {
       throw error;
     }

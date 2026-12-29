@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, type ConversionApprovalItem } from '@/lib/api'
 import Button from '@/components/shared/button'
+import { notifyToast } from '@/components/shared/toast'
 import { describeApiFailure, isApiErrorInstance, japaneseDetailOf } from '@/components/shared/api-error-message'
 import { isUncertainFailure } from './uncertain-failure'
 
@@ -17,6 +18,11 @@ export type FollowupLeft = {
   /** サーバーが返した、残っている処理と次にすること。 */
   message: string
   affiliateId?: string
+  /**
+   * 残りが知らせだけと返された時の、その承認の版。あればやり直しは知らせだけを送り、マイル・タグ・シナリオは動かさない。
+   * 送ってよいかはサーバーが今の記録で決め、版が変わっていれば断られる。
+   */
+  noticeVersion?: string
 }
 
 const EMPTY: readonly FollowupLeft[] = []
@@ -58,8 +64,15 @@ export function resetFollowupLeft() {
 /** 判断は保存済みで後の処理だけが残った、という返事か。そうならサーバーの案内を返す。 */
 export function followupLeftOf(cause: unknown): string | null {
   if (!isApiErrorInstance(cause)) return null
-  if (cause.code !== 'approval_followup_incomplete' && cause.code !== 'offer_actions_incomplete') return null
+  if (cause.code !== 'approval_followup_incomplete' && cause.code !== 'offer_actions_incomplete' && cause.code !== 'approval_notice_incomplete') return null
   return japaneseDetailOf(cause) || '判断は保存しました。後の処理（報酬の記録・マイル・案件の動作）が終わっていません。「残りの処理をやり直す」を押してください。'
+}
+
+/** 残りが知らせだけ、という返事なら、その承認の版を返す。 */
+export function noticeVersionOf(cause: unknown): string | undefined {
+  if (!isApiErrorInstance(cause) || cause.code !== 'approval_notice_incomplete') return undefined
+  const approvedAt = (cause.data as { approvedAt?: unknown } | null | undefined)?.approvedAt
+  return typeof approvedAt === 'string' && approvedAt ? approvedAt : undefined
 }
 
 /**
@@ -105,18 +118,25 @@ function ShopFollowupLeftNote({ items, accountId, disabled, onSettled }: Followu
         if (!shown.current) break
         try {
           /* 期待する状態も同じ判断にする。判断は書き換わらず、残った処理だけが走る。 */
-          const res = item.action === 'approved'
-            ? await api.conversionApprovals.approve(item.id, item.action)
+          const res = item.noticeVersion ? await api.conversionApprovals.resendNotice(item.id, item.noticeVersion)
+            : item.action === 'approved' ? await api.conversionApprovals.approve(item.id, item.action)
             : await api.conversionApprovals.reject(item.id, item.action)
           if (!res.success) throw new Error(res.error)
+          if (res.data?.notice) notifyToast(res.data.notice, { tone: 'error' })
           forgetFollowupLeft(accountId, [item.id])
         } catch (cause) {
           const message = followupLeftOf(cause)
           if (message) {
-            rememberFollowupLeft(accountId, [{ ...item, message }])
+            rememberFollowupLeft(accountId, [{ ...item, message, noticeVersion: noticeVersionOf(cause) }])
+          } else if (isApiErrorInstance(cause) && cause.code === 'approval_notice_none') {
+            /* 送る相手か設定が無く、送っていない。やり直しても同じなので控えから外し、理由を出す。 */
+            forgetFollowupLeft(accountId, [item.id])
+            notifyToast(`${item.label} の成果：${describeApiFailure(cause, 'LINEの知らせ')}`, { tone: 'error' })
           } else if (isApiErrorInstance(cause) && cause.code === 'approval_conflict') {
             forgetFollowupLeft(accountId, [item.id])
             setProblem(`${item.label} の成果は、ほかの人が判断を変えたので、やり直しを止めました。`)
+            /* 最後の1件なら知らせの欄ごと消えるので、止めた理由は通知でも出す。 */
+            notifyToast(`${item.label} の成果は、状態が変わったので、やり直しを止めました。一覧を読み直しました。`, { tone: 'error' })
           } else if (isUncertainFailure(cause)) {
             setProblem('やり直せたか確認できません。もう一度押しても、二重にはなりません。')
             break
