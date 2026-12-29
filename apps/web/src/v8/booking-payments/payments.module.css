@@ -243,6 +243,10 @@
   min-width: 0;
 }
 
+.cellStack[data-align='end'] {
+  align-items: flex-end;
+}
+
 .cellSub {
   overflow: hidden;
   color: var(--color-ink-secondary);
