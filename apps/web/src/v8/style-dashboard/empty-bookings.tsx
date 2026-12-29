@@ -60,7 +60,7 @@ export function bookingEmptyState(style: IndustryStyle, today: Pick<StyleToday, 
     if (!today.rows.some(row => row.reservationId)) return 'no-classes'
     return today.bookingCount === 0 ? 'no-bookings' : 'unknown'
   }
-  if (!['salon', 'consult'].includes(style)) return null
+  if (!['salon', 'consult', 'hotel'].includes(style)) return null
   return today.rows.some(row => row.booking && row.live !== false) ? 'has-bookings' : 'no-bookings'
 }
 

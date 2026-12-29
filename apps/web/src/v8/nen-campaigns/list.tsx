@@ -478,7 +478,7 @@ function CampaignPreviewDrawer(props: NenCampaignsListProps & { canEdit: boolean
     <DetailField label="本文" multiline>{replaceCampaignSamples(setting.bodyText)}</DetailField>
     {setting.buttonLabel ? <DetailField label="ボタン">{setting.buttonLabel}</DetailField> : null}
   </DetailSection>
-  <p className={styles.muted}>テスト送信は「設定 › アカウント › テスト送信先」に登録した、友だち追加中の人にだけ送ります。</p>
+  <p className={styles.muted}>テスト送信は「設定 › ユーザー管理」でテスト送信先にした、友だち追加中の人にだけ送ります。</p>
 </> : null}
 </DetailContent>
 </Drawer>

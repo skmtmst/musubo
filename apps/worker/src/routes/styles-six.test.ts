@@ -183,12 +183,37 @@ test('first selection and first starter times survive later saves and item repla
 });
 
 
-test.each(['ec', 'salon', 'consult', 'lesson'] as const)('unavailable style %s is rejected', async style => {
+test.each(['ec', 'salon', 'consult', 'lesson', 'hotel'] as const)('unavailable style %s is rejected', async style => {
   await initializeAccountStyle(f.db, 'a', DEFAULT_TENANT_ID, 'owner', 'standard');
   const response = await request('/api/dashboard/style?account_id=a', 'PUT', { expectedVersion: 1, style });
   expect(response.status).toBe(422);
   expect(await response.json()).toMatchObject({ success: false, error: { code: 'style_not_available' } });
   expect((await profile(f.db, 'a'))?.style).toBe('standard');
+});
+
+test('existing styles continue working when account_styles still uses the pre-hotel constraint', async () => {
+  f.raw.exec(`
+    DROP TABLE account_styles;
+    CREATE TABLE account_styles (
+      line_account_id TEXT PRIMARY KEY REFERENCES line_accounts(id),
+      style TEXT NOT NULL CHECK(style IN ('standard','ec','restaurant','salon','consult','lesson')),
+      answers_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(answers_json)),
+      cards_json TEXT CHECK(cards_json IS NULL OR json_valid(cards_json)),
+      selected_at TEXT,
+      settings_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(settings_json)),
+      version INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL,
+      updated_by TEXT,
+      selection_mode TEXT NOT NULL DEFAULT 'configured' CHECK(selection_mode IN ('configured','later','manual')),
+      metrics_json TEXT CHECK(metrics_json IS NULL OR json_valid(metrics_json)),
+      first_selected_at TEXT,
+      first_starter_at TEXT
+    );
+  `);
+  await initializeAccountStyle(f.db, 'a', DEFAULT_TENANT_ID, 'owner', 'standard');
+  expect((await request('/api/dashboard/style?account_id=a')).status).toBe(200);
+  expect((await request('/api/dashboard/style?account_id=a', 'PUT', { expectedVersion: 1, style: 'restaurant' })).status).toBe(200);
+  expect((await profile(f.db, 'a'))?.style).toBe('restaurant');
 });
 
 test('existing EC profile can be saved', async () => {

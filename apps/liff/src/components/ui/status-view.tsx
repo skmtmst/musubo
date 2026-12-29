@@ -27,7 +27,7 @@ export default function StatusView({
   dark?: boolean;
   title: string;
   body?: string;
-  action?: { label: string; onClick: () => void };
+  action?: { label: string; onClick: () => void; busy?: boolean };
   large?: boolean;
   children?: ReactNode;
 }) {
@@ -75,7 +75,7 @@ export default function StatusView({
       {body && <BodyText text={body} dark={dark} />}
       {action && (
         <div className="mt-6 w-full max-w-55">
-          <Button variant="primary" onClick={action.onClick}>
+          <Button variant="primary" busy={action.busy} onClick={action.onClick}>
             {action.label}
           </Button>
         </div>

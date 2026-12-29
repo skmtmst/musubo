@@ -1,5 +1,5 @@
 import type {StampMember} from './visit-stamp-members.js';
-export interface StampAwardInput {cardId:string;friendId:string;accountId:string;count:number;reason:string;actorId:string|null;requestId:string;kind:'manual'|'paper'|'visit';at?:string;visitKey?:string}
+export interface StampAwardInput {cardId:string;friendId:string;accountId:string;count:number;reason:string;actorId:string|null;requestId:string;kind:'manual'|'paper'|'visit';notify?:boolean;notificationFriendId?:string;at?:string;visitKey?:string}
 export interface StampWriteGuard {sql:string;args:unknown[];acceptedStatements?:(entryId:string)=>D1PreparedStatement[]}
 export interface StampRestorePart {issueId:string|null;legacyMemberId?:string;legacyCardId?:string;extraOperationId?:string;at?:string;delta:number;originalId:string;preferredDone:boolean}
 export interface StampWorkUnit {remaining:number;kind:'award'|'receipt'|'restore'|'legacy_transfer';operationId?:string;entryId?:string|null;originalId?:string;preferredIssueId?:string|null;legacyMemberId?:string;legacyCardId?:string;extraOperationId?:string;at?:string;preferredDone?:boolean;refill?:boolean}

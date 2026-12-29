@@ -191,7 +191,7 @@
   --sample-restaurant-bg: #f6efe4; --sample-restaurant-ink: #7a4b16;
   --sample-salon-bg: #f3ecf3; --sample-salon-ink: #6b3a68;
   --sample-consult-bg: #eaf1f8; --sample-consult-ink: #24527a;
-  --sample-lesson-bg: #eaf5ef; --sample-lesson-ink: #1f6b46;
+  --sample-lesson-bg: #eaf5ef; --sample-lesson-ink: #1f6b46; --sample-hotel-bg: #e8ecf2; --sample-hotel-ink: #3a4b63;
   /*
    * 回答の選択肢の緑。白地に文字として載るので AA の 4.5:1 が要る。
    * 以前の #00a947 は 3.1:1。色あいはそのままに濃くした（4.64:1）。
@@ -945,7 +945,7 @@
   --tpl-bc-control-gap: 6px; --tpl-bc-date-pad: 0 10px; --tpl-bc-ghost-pad: 0 14px; --tpl-bc-sort-h: 30px; --tpl-bc-popover-w: 260px; --tpl-bc-save-input-w: 240px;
   --tpl-bc-cell-pad-block: 8px; --tpl-bc-head-pad-block: 12px; --tpl-bc-col-gap: 16px; --tpl-bc-edge-pad: 20px; --tpl-bc-cell-lh: 18px; --tpl-bc-result-lh: 19px;
   --tpl-bc-col-status: 126px; --tpl-bc-col-audience: 186px; --tpl-bc-col-audience-hq: 170px; --tpl-bc-col-date: 136px; --tpl-bc-col-result: 246px; --tpl-bc-col-delivered: 88px; --tpl-bc-col-rate: 72px; --tpl-bc-col-menu: 56px; --tpl-bc-col-select: 48px;
-  --tpl-bc-badge-gap: 4px; --tpl-bc-badge-pad: 2px 8px; --tpl-bc-menu-size: 28px; --tpl-bc-pager-lh: 21px; --tpl-bc-state-pad: 24px 24px; --tpl-bc-state-icon: 32px;
+  --tpl-bc-badge-gap: 4px; --tpl-bc-badge-pad: 2px 8px; --tpl-bc-menu-size: 28px; --tpl-bc-pager-lh: 21px; --tpl-bc-state-pad: 24px 24px; --tpl-bc-state-icon: 32px; --tpl-bc-question-lh: 28px; --tpl-bc-question-note-lh: 20px; --tpl-bc-single-w: 760px;
   --tpl-title-size: var(--polish-text-page-title); --tpl-title-weight: 600; --tpl-title-lh: 40px; --tpl-title-tracking: -0.01em;
   /* ウェビナーの編集・参加者・分析・コメント演出（・・・・・・・・・）。 */
   --tpl-wc-back-gap: 4px; --tpl-wc-head-gap: 12px; --tpl-wc-tab-gap: 24px; --tpl-wc-tab-line: 2px; --tpl-wc-tab-lh: 19px; --tpl-wc-tab-pad-bottom: 8px;

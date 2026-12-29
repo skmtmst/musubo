@@ -28,7 +28,7 @@ it('新しい保持行の個人項目と接続情報は対象会社だけ消え�
     const before=Object.fromEntries(tables.map(t=>[t,live(t)]));
     expect(await processTenantDataPurge({DB:s.db,TENANT_PERSONAL_DATA_PURGE_ENABLED:'true'}, {now:'2026-12-27T00:00:00Z'})).toMatchObject({completed:1,failedTenants:0});
     for(const table of tables) expect(live(table),table).toEqual(before[table]);
-    expect(s.raw.prepare("SELECT name,access_hash,refresh_hash,previous_refresh_hash FROM ai_connections WHERE id='ended'").get()).toEqual({name:'',access_hash:null,refresh_hash:null,previous_refresh_hash:null});
+    expect(s.raw.prepare("SELECT status,name,access_hash,refresh_hash,previous_refresh_hash FROM ai_connections WHERE id='ended'").get()).toEqual({status:'stopped',name:'',access_hash:null,refresh_hash:null,previous_refresh_hash:null});
     expect(s.raw.prepare("SELECT summary FROM ai_connect_logs WHERE id='ended'").get()).toEqual({summary:''});
     expect(s.raw.prepare("SELECT * FROM account_email_logins WHERE connection_id='ended'").get()).toBeUndefined();
     for(const table of ['visit_stamp_series_members','visit_stamp_award_operations']) {

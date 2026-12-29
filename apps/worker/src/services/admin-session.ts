@@ -75,6 +75,15 @@ export function maskIpPrefix(ip: string | null): string | null {
 }
 
 /**
+ * 送る時の場所がログインした時と同じかを比べる形。IPv6 は回線ごとに3つ目が変わるので、先頭2つまでにする。
+ * 記録済みの `ip_prefix` にも、今の接続元を伏せた値にも使える。
+ */
+export function placeOf(ipPrefix: string | null): string | null {
+  if (!ipPrefix) return null;
+  return ipPrefix.includes('.') ? ipPrefix.replaceAll('*', '').replace(/\.+$/, '.') : `${ipPrefix.split(':').slice(0, 2).join(':')}:`;
+}
+
+/**
  * 端末の指紋に使う User-Agent の正規化。版番号（Chrome 129 → 130 のような
  * 自動更新）で別端末扱いにならないよう、数字と版番号だけを除く。
  */

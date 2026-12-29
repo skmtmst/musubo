@@ -1,6 +1,13 @@
 import { fetchApi, fetchApiBlob } from './api';
 import type { VisitStampCard,VisitStampCardInput,VisitStampWallet,VisitStampEntry } from '@line-crm/shared';
 type Response<T>={success:true;data:T};
+export interface VisitStampNotificationSettings {
+ version:number;
+ enabled:boolean;
+ enabledAt:string|null;
+ consumesMessages:number;
+ preview:{normal:string;reward:string};
+}
 const path=(s:string)=>`/api/visit-stamps${s}`;
 const send=<T>(s:string,method:string,body:unknown)=>fetchApi<Response<T>>(path(s),{method,body:JSON.stringify(body)});
 /** 案A（紙のカードと同じ決まり）を読み書きできる画面だと伝える印。付けない呼び出しは案Aの権利を残高の決まりとして扱わない。 */
@@ -9,6 +16,8 @@ const milestoneSend=<T>(s:string,method:string,body:unknown)=>fetchApi<Response<
 const milestoneGet=<T>(s:string)=>fetchApi<Response<T>>(path(s),{headers:VISIT_STAMP_CONTRACT});
 const card=(id:string)=>`/cards/${encodeURIComponent(id)}`;
 export const visitStampsApi={
+ notificationSettings:(accountId:string)=>fetchApi<Response<VisitStampNotificationSettings>>(path(`/notification-settings?${new URLSearchParams({accountId})}`)),
+ saveNotificationSettings:(accountId:string,enabled:boolean,expectedVersion:number)=>send<VisitStampNotificationSettings>('/notification-settings','PUT',{accountId,enabled,expectedVersion}),
  storefrontQr:(id:string,accountId:string)=>fetchApi<Response<import('@line-crm/shared').VisitStampQr|null>>(path(`/cards/${encodeURIComponent(id)}/storefront-qr?${new URLSearchParams({accountId})}`)),
  issueStorefrontQr:(id:string,accountId:string,input:import('@line-crm/shared').VisitStampQrInput)=>send<import('@line-crm/shared').VisitStampQr>(`/cards/${encodeURIComponent(id)}/storefront-qr`,'POST',{...input,accountId}),
  issueStaffQr:(id:string,accountId:string,input:import('@line-crm/shared').VisitStampQrInput)=>send<import('@line-crm/shared').VisitStampQr>(`/cards/${encodeURIComponent(id)}/staff-qr`,'POST',{...input,accountId}),

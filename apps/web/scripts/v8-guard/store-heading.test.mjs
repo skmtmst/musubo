@@ -15,7 +15,7 @@ const storeFixture = JSON.parse((await mockFetch('GET', '/api/restaurant-test/st
 styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'restaurant' })
 const screens = [
   ['/restaurant-test/menu', 'メニュー管理'],
-  ['/restaurant-test/inventory', '予約枠・在庫'],
+  ['/restaurant-test/inventory', '予約枠・休業日'],
   ['/restaurant-test/reservations', '予約台帳'],
   ['/restaurant-test/tables', '座席・卓管理'],
   ['/restaurant-test/tables?view=assign', '座席・卓管理'],

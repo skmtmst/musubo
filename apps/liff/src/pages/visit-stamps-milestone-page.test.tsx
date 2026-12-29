@@ -314,4 +314,16 @@ describe('来店スタンプ（紙のカードと同じ決まり）', () => {
     render(<VisitStamps />);
     expect(await screen.findByText(MILESTONE_LEGACY_TITLE)).toBeTruthy();
   });
+
+  it('特典に届く方式でも awardNotificationEnabled が true の時だけ LINE 通知の案内を出す', async () => {
+    fx.cards.mockResolvedValueOnce({ success: true, awardNotificationEnabled: false, data: [{ card: sampleMilestoneCard, wallet: choiceWallet }] });
+    const offView = render(<VisitStamps />);
+    expect(await screen.findByText('紙のカードの移行は、お店で店員にお見せください。')).toBeTruthy();
+    expect(screen.queryByText(/LINE でお知らせします/)).toBeNull();
+    offView.unmount();
+
+    fx.cards.mockResolvedValueOnce({ success: true, awardNotificationEnabled: true, data: [{ card: sampleMilestoneCard, wallet: choiceWallet }] });
+    render(<VisitStamps />);
+    expect(await screen.findByText('紙のカードの移行は、お店で店員にお見せください。カードに足したら LINE でお知らせします。')).toBeTruthy();
+  });
 });

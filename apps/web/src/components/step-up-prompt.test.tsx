@@ -55,6 +55,38 @@ beforeEach(() => {
 afterEach(() => { cleanup() })
 
 describe('StepUpPrompt（V-1）', () => {
+  it.each([
+    ['坂本 真人', 'いまログインしている「坂本 真人」さんが、musubo に入る時のパスワードです。'],
+    ['', 'いまログインしているあなたが、musubo に入る時のパスワードです。'],
+  ])('だれのパスワードかを、欄のそばに出す: %s', (name, hint) => {
+    fixture.snapshot = { impersonation: null, unfamiliarAt: null, stepUpMethod: 'password' }
+    localStorage.setItem('lh_staff_name', name)
+    render(<StepUpPrompt request={{ purpose: 'broadcast.send', action: '一斉配信を送る', retry: async () => {} }} onDone={() => {}} onClose={() => {}} />)
+    const field = screen.getByLabelText('パスワード')
+    expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toBe(hint)
+    expect(screen.getByText('一斉配信を送るには、ご本人の確認が必要です。')).toBeTruthy()
+    expect(screen.getByText('初めての端末や場所なので、1回だけ確認します。次からは出ません。')).toBeTruthy()
+    localStorage.removeItem('lh_staff_name')
+  })
+
+  it('二段階認証の人にも1回だけと伝え、確認の方法が無い人には出さない', () => {
+    const request = { purpose: 'broadcast.send' as const, action: '一斉配信を送る', retry: async () => {} }
+    fixture.snapshot = { impersonation: null, unfamiliarAt: '2026-12-28T00:00:00Z', stepUpMethod: 'totp' }
+    render(<StepUpPrompt request={request} onDone={() => {}} onClose={() => {}} />)
+    expect(screen.getByText(/1回だけ確認します/)).toBeTruthy()
+    expect(screen.queryByText(/この操作専用に/)).toBeNull()
+    cleanup()
+    fixture.snapshot = { impersonation: null, unfamiliarAt: '2026-12-28T00:00:00Z', stepUpMethod: 'none' }
+    render(<StepUpPrompt request={request} onDone={() => {}} onClose={() => {}} />)
+    expect(screen.queryByText(/1回だけ確認します/)).toBeNull()
+  })
+
+  it('毎回聞く操作には「次からは出ません」を出さない', () => {
+    fixture.snapshot = { impersonation: null, unfamiliarAt: null, stepUpMethod: 'password' }
+    render(<StepUpPrompt request={{ purpose: 'staff.permissions.change', action: '権限を変更する', retry: async () => {} }} onDone={() => {}} onClose={() => {}} />)
+    expect(screen.queryByText(/次からは出ません/)).toBeNull()
+  })
+
   it('2段階認証の人には6桁コードの窓を出し、grantで本操作をやり直す', async () => {
     fixture.authStepUp.mockResolvedValue({ success: true, data: { token: 'grant-1' } })
     const retry = vi.fn().mockResolvedValue(undefined)

@@ -2,7 +2,8 @@
 
 import { fillPreviewSample } from './preview-sample'
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
-import { useRef, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { ArrowDown, ArrowUp, Plus, Save, Trash2, MessageSquare, Image, Video, Music, Smile, GalleryHorizontal, MapPin, FileText, Pencil, Bookmark } from 'lucide-react'
 import type { BroadcastBubble, BroadcastBubbleType } from '@line-crm/shared'
 import Button from './button'
@@ -72,6 +73,8 @@ export interface MessageComposerProps {
    * 渡さない画面は今までどおり。
    */
   bubblesOnly?: boolean
+  /** 先に見せる種類。残りは［ほかの種類］を押すと出す。省略時は全部を並べる。 */
+  firstKinds?: ReadonlyArray<ComposerKind>
   /** この入口ではテンプレート操作を使えない理由。 */
   templateDisabledReason?: string
 }
@@ -92,6 +95,7 @@ export default function MessageComposer(props: MessageComposerProps) {
   const { bubbles, accountId, onChange, onMove, onDelete, onAdd, onPickTemplate, onSaveTemplate, onCompose, unavailable = {}, busy = false } = props
   const interpolation = useMessageInterpolation(props.inserts ? null : accountId, props.surface ?? 'broadcast')
   const tokenNames = useInsertTokenNames(accountId)
+  const [allKinds, setAllKinds] = useState(false)
   const summaryTokens = [...(props.extraTokens ?? []), ...interpolation.tokens]
   const busyReason = busy ? '処理中です。完了してから操作してください。' : undefined
   return <section className={styles.root} data-message-composer data-bubbles-only={props.bubblesOnly || undefined}>
@@ -102,6 +106,8 @@ export default function MessageComposer(props: MessageComposerProps) {
     {props.templateDisabledReason ? <p className="text-body" role="note">{props.templateDisabledReason}</p> : null}
     {bubbles.map((bubble, index) => {
       const tabs: ReadonlyArray<readonly [ComposerKind, string]> = unavailable.question ? [...COMPOSER_TYPES.slice(0, 10), ['question', '質問'], ...COMPOSER_TYPES.slice(10)] : COMPOSER_TYPES
+      const folded = props.firstKinds !== undefined && !allKinds
+      const shownTabs = folded ? tabs.filter(([type]) => props.firstKinds?.includes(type) || type === bubble.type) : tabs
       const activeType = tabs.some(([type]) => type === bubble.type) ? bubble.type : null
       const composed = ['carousel', 'rich_message', 'rich_video'].includes(bubble.type)
       const name = String(bubble.content.templateName ?? bubble.content.assetName ?? '')
@@ -121,8 +127,9 @@ export default function MessageComposer(props: MessageComposerProps) {
           const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (current + (['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1) + tabs.length) % tabs.length
           event.preventDefault(); tabs[next]?.focus()
         }}>
-          {tabs.map(([type, label], tabIndex) => <button key={type} type="button" role="tab" tabIndex={activeType === type || (activeType === null && tabIndex === 0) ? 0 : -1} aria-selected={activeType === type} aria-disabled={Boolean(unavailable[type]) || busy} aria-description={unavailable[type]} title={unavailable[type]}  onClick={() => { if (type !== bubble.type && !busy && !unavailable[type] && type !== 'intro' && type !== 'question') onChange(index, { id: bubble.id, type: type as BroadcastBubbleType, content: ['audio', 'sticker', 'location'].includes(type) ? { state: emptyMessageKindState() } : {} }) }}>{label}</button>)}
+          {shownTabs.map(([type, label], tabIndex) => <button key={type} type="button" role="tab" tabIndex={activeType === type || (activeType === null && tabIndex === 0) ? 0 : -1} aria-selected={activeType === type} aria-disabled={Boolean(unavailable[type]) || busy} aria-description={unavailable[type]} title={unavailable[type]}  onClick={() => { if (type !== bubble.type && !busy && !unavailable[type] && type !== 'intro' && type !== 'question') onChange(index, { id: bubble.id, type: type as BroadcastBubbleType, content: ['audio', 'sticker', 'location'].includes(type) ? { state: emptyMessageKindState() } : {} }) }}>{label}</button>)}
         </div>
+        {folded ? <div className={styles.moreKinds}><Button variant="text" size="compact" onClick={(event) => { const list = event.currentTarget.closest('[aria-label$="吹き出し"]')?.querySelector('[role="tablist"]'); const shown = new Set([...(list?.querySelectorAll('[role="tab"]') ?? [])]); flushSync(() => setAllKinds(true)); [...(list?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])].find((tab) => !shown.has(tab))?.focus() }}>ほかの種類（{formatNumber(tabs.length - shownTabs.length)}）</Button></div> : null}
         <div className={styles.content} {...props.bubbleFieldProps?.(index)} data-invalid={props.bubbleErrors?.[index] ? '' : undefined} aria-describedby={props.bubbleErrors?.[index] ? `composer-bubble-${bubble.id}-error` : undefined}>
           {activeType === null ? <p role="note">この種類は形式のタブから選べません。内容を確認してください。</p> : null}
           {reason ? <p role="note">{reason}</p> : bubble.type === 'text' ? <ComposerText surface={props.surface} interpolation={interpolation} accountId={accountId} busy={busy} tokenNames={tokenNames} bubble={bubble} index={index} onChange={(next) => onChange(index, next)} inserts={props.inserts} extraTokens={props.extraTokens} />

@@ -71,6 +71,13 @@ export function cardState(card: VisitStampCard, balance: number) {
   return { rewards, usable, best: usable[usable.length - 1] ?? null, next };
 }
 
+/** 紙のカードの移行の案内。店が通知をオンにしている時だけ LINE 通知を添える。 */
+export function paperMigrationNoticeText(awardNotificationEnabled?: boolean): string {
+  return awardNotificationEnabled === true
+    ? '紙のカードの移行は、お店で店員にお見せください。カードに足したら LINE でお知らせします。'
+    : '紙のカードの移行は、お店で店員にお見せください。';
+}
+
 /** 種類の今の決まり。サーバーが返したときだけ使い、無ければ旧ルールの案内を出さない。 */
 function latestRuleOf(value: unknown): VisitStampRewardRule | undefined {
   return value === 'balance' || value === 'milestone' ? value : undefined;
@@ -142,6 +149,7 @@ export default function VisitStamps() {
   const [accountId, setAccountId] = useState('');
   const [shopName, setShopName] = useState('');
   const [entry, setEntry] = useState<Entry | null>(null);
+  const [awardNotificationEnabled, setAwardNotificationEnabled] = useState(false);
   const [state, setState] = useState<'loading' | 'error' | 'empty' | 'ready'>('loading');
   const [view, setView] = useUrlStep<View>('card');
   const [picked, setPicked] = useState<string>('');
@@ -195,6 +203,7 @@ export default function VisitStamps() {
       } else { setPrevious(undefined); setPick(null); }
       setPendingSince(null);
       setStale(false);
+      setAwardNotificationEnabled(list.awardNotificationEnabled === true);
       setEntry(found);
       if (quiet && found && isMilestoneWallet(found.wallet)) setUsed(current => current && { ...current, balance: found.wallet.progress ?? found.wallet.balance, slotCount: found.wallet.slotCount });
       setState(found ? 'ready' : 'empty');
@@ -287,7 +296,11 @@ export default function VisitStamps() {
           const sequence = ++loadSequence.current;
           void visitStampsApi.card(accountId, result.data.nextCardId ?? card.id).catch(() => null).then((fresh) => {
             if (sequence !== loadSequence.current) return;
-            if (fresh) { setEntry({ card: fresh.data.card, wallet: fresh.data.wallet, latestRule: latestRuleOf(fresh.data.latestRule) }); setStale(false); }
+            if (fresh) {
+              setAwardNotificationEnabled(fresh.awardNotificationEnabled === true);
+              setEntry({ card: fresh.data.card, wallet: fresh.data.wallet, latestRule: latestRuleOf(fresh.data.latestRule) });
+              setStale(false);
+            }
             const balance = fresh?.data.wallet.balance ?? Math.max(0, wallet.balance - redemption.stamps);
             setUsed((current) => current && { ...current, balance });
           });
@@ -379,6 +392,7 @@ export default function VisitStamps() {
         </ul>
         </>}
         <StampConditions settings={card.settings} />
+        <p className="text-xs leading-[18px] text-ink-secondary">{paperMigrationNoticeText(awardNotificationEnabled)}</p>
         {error ? <p role="alert" className="text-[13px] leading-5 text-danger">{error}</p> : null}
       </div>
       <BottomBar appearance="stamp">

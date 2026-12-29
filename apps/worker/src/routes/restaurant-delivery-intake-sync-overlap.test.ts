@@ -65,30 +65,25 @@ describe('店を区別できない接続（環境×サービスで1つ）', () =
     expect(state('demaecan')).toMatchObject({ intake_status: 'stopped' });
   });
 
-  it('権利を取った後・送る前に別の店が手で止めたら、読む時に両方の店へ重なりを出し、自動で止め直さない', async () => {
+  it('権利を取った後・送る前の別店の手動停止は拒否し、送信を重ねない', async () => {
     seedStop({ until: EXPIRES });
     addStoreWithTenant('store-b', 'account-b', true);
     at(EXPIRES);
     const restore = aroundClaim({ after: async () => {
       const manual = await sendManualIntake(env, STORE_B, 'demaecan', { action: 'intake_stop', stopUntil: EXPIRES + 3600 }, EXPIRES, { requestedBy: 'owner-1' });
-      expect(manual).toMatchObject({ kind: 'applied', reach: 'delivered' });
+      expect(manual).toMatchObject({ kind: 'auto_sending' });
     } });
     try {
       await syncIntake(env, SHIBUYA, 'demaecan', EXPIRES);
     } finally { restore(); }
-    expect(sent).toEqual([{ service: 'demaecan', action: 'stop', stopUntil: EXPIRES + 3600 }, { service: 'demaecan', action: 'resume' }]);
+    expect(sent).toEqual([{ service: 'demaecan', action: 'resume' }]);
     expect(remote.demaecan).toBe('open');
-    const views = await Promise.all(['store-shibuya', 'store-b'].map((id) => viewOf(id, EXPIRES + 1)));
-    expect(views.map((view) => [view.sync, view.checkReason])).toEqual([['needs_check', 'overlap'], ['needs_check', 'overlap']]);
+    expect(await viewOf('store-shibuya', EXPIRES + 1)).toMatchObject({ sync: 'confirmed' });
     at(EXPIRES + 120);
     await sweep();
     await sweep();
-    // 自動で止め直さない。後で読んでも両方の店に重なりが出たまま。
-    expect(sent).toHaveLength(2);
-    const later = await Promise.all(['store-shibuya', 'store-b'].map((id) => viewOf(id, EXPIRES + 120)));
-    expect(later.map((view) => view.checkReason)).toEqual(['overlap', 'overlap']);
-    // 重なりの記録は書かない（読む時に計算する）。
-    expect(testDb.raw.prepare(`SELECT COUNT(*) AS n FROM rt_delivery_dispatches`).get()).toEqual({ n: 3 });
+    expect(sent).toHaveLength(1);
+    expect(testDb.raw.prepare(`SELECT COUNT(*) AS n FROM rt_delivery_dispatches WHERE store_id='store-b'`).get()).toEqual({ n: 0 });
   });
 
   it('別の店が手で送った行と重ならなければ、こちらの店は要確認にならない', async () => {

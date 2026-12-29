@@ -1,5 +1,6 @@
 import { passSalesDisclosurePaths } from './pass-sales-disclosure-paths.js';
 import { storePassPaths } from './store-pass-paths.js';
+import {stampNotificationPaths} from './stamp-notification-paths.js';
 import { dailyRetentionPaths } from '../daily-retention-openapi.js';
 import { personalDataInspectionPaths } from './personal-data-inspection-paths.js';
 import { restaurantPaymentPaths } from './restaurant-payment-paths.js';
@@ -137,6 +138,7 @@ export const paths = {
   ...restaurantRest4Paths,
   ...restaurantClosurePaths,
   ...stampPaths,
+  ...stampNotificationPaths,
   ...hqBroadcastPaths,
   ...hqAuthoringPaths,
   ...notificationTeamsPaths,

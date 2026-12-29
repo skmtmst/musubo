@@ -55,3 +55,14 @@ test('カードの読取・新規作成・保存・次の種類の作成は契�
     headers: { 'X-Visit-Stamp-Contract': 'milestone-v1' },
   });
 });
+
+test('店ごとの押印通知設定の読み書きは accountId と expectedVersion を付けて送る', async () => {
+  await visitStampsApi.notificationSettings('shop-a');
+  expect(transport.request).toHaveBeenLastCalledWith('/api/visit-stamps/notification-settings?accountId=shop-a');
+
+  await visitStampsApi.saveNotificationSettings('shop-a', true, 0);
+  expect(transport.request).toHaveBeenLastCalledWith('/api/visit-stamps/notification-settings', {
+    method: 'PUT',
+    body: JSON.stringify({ accountId: 'shop-a', enabled: true, expectedVersion: 0 }),
+  });
+});

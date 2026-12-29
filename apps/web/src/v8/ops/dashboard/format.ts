@@ -21,10 +21,10 @@ export function contractDetail(
 
 export function revenueSourceLabel(pricing: 'stripe_actual' | 'list_price', lastSyncedAt: string | null): string {
   if (pricing === 'list_price') return '定価で数えています'
-  if (!lastSyncedAt) return 'Stripe の入金実績'
+  if (!lastSyncedAt) return '決済サービスの入金実績'
   const date = new Date(lastSyncedAt)
-  if (!Number.isFinite(date.getTime())) return 'Stripe の入金実績'
-  return `Stripe の入金実績（最後に取り込んだ日時 ${formatDateTime(date)}）`
+  if (!Number.isFinite(date.getTime())) return '決済サービスの入金実績'
+  return `決済サービスの入金実績（最後に取り込んだ日時 ${formatDateTime(date)}）`
 }
 
 export function minutesLabel(minutes: number | null): string {

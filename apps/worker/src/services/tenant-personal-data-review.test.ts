@@ -1,4 +1,4 @@
-import {afterEach,beforeEach,expect,it} from 'vitest';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {createTestD1} from '../test-utils/d1-sqlite.js';
 import {processTenantDataPurge} from './tenant-data-purge.js';
 import {prepareBillingInvoiceArchive,inspectTenantPersonalData} from '@line-crm/db';
@@ -106,4 +106,26 @@ it('同時に二重消去しても控えを一つだけ残して完了する',as
  expect(s.raw.prepare("SELECT data_purged_at FROM tenants WHERE id='ended'").get()).toEqual({data_purged_at:expect.any(String)});
  expect(s.raw.prepare('SELECT count(*) AS n FROM billing_invoice_archives').get()).toEqual({n:1});
  expect(s.raw.prepare('SELECT count(*) AS n FROM tenant_purge_guard').get()).toEqual({n:0});
+});
+
+for (const enabled of [false,true]) it(`担当者だけ残る会社の候補選択は個人消去許可に従う：${enabled}`,async()=>{
+ s.raw.exec("DELETE FROM line_accounts WHERE id='a'; UPDATE tenants SET data_purged_at='2026-11-01' WHERE id='ended'; INSERT INTO staff_members(id,tenant_id,name,role,api_key) VALUES('left-staff','ended','残る担当','staff','fixture-left');");
+ const selected:string[]=[];
+ const prepare=s.db.prepare.bind(s.db);
+ vi.spyOn(s.db,'prepare').mockImplementation((sql:string)=>{
+   const stmt=prepare(sql);
+   if(sql.includes('ORDER BY random() LIMIT')) {
+     const bind=stmt.bind.bind(stmt);
+     stmt.bind=((...args:unknown[])=>{
+       const bound=bind(...args);
+       const all=bound.all.bind(bound);
+       bound.all=(async()=>{const result=await all(); selected.push(...(result.results??[]).map((r:any)=>r.id));return result;}) as typeof bound.all;
+       return bound;
+     }) as typeof stmt.bind;
+   }
+   return stmt;
+ });
+ await processTenantDataPurge({DB:s.db,TENANT_PERSONAL_DATA_PURGE_ENABLED:enabled?'true':'false'},{now});
+ expect(selected.includes('ended')).toBe(enabled);
+ vi.restoreAllMocks();
 });

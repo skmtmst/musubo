@@ -2,13 +2,13 @@ import manifest from './personal-data-columns.json';
 import { RETENTION_TABLES, tenantScopeConditionFor } from './data-retention-tables.js';
 import { tenantPurgeFinishedCondition } from './tenant-data-retention.js';
 
-export type PersonalEmpty = 'null'|'text'|'object'|'array'|'opaque'|'digest'|'zero'|'redacted';
+export type PersonalEmpty = 'null'|'text'|'object'|'array'|'opaque'|'digest'|'zero'|'redacted'|'stopped';
 export interface PersonalColumn { action:'keep'|'clear'|'invoice'|'definition'|'shared'; reason:string; type:string; empty?:PersonalEmpty }
 /** bootstrapの列を1つずつ判断した台帳。未知の列を名前から推測しない。 */
 export const PERSONAL_DATA_COLUMNS = manifest as Record<string,Record<string,PersonalColumn>>;
 
 export function personalEmptyValue(empty:PersonalEmpty):string {
-  return {null:'NULL',text:"''",object:"'{}'",array:"'[]'",zero:'0',redacted:"'消去済み'",
+  return {null:'NULL',text:"''",object:"'{}'",array:"'[]'",zero:'0',stopped:"'stopped'",redacted:"'消去済み'",
     opaque:"'purged:' || lower(hex(randomblob(16)))",digest:"'purged:' || lower(hex(randomblob(28))) || '0'"}[empty];
 }
 export function personalColumnIsEmpty(column:string, empty:PersonalEmpty):string {

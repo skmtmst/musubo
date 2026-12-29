@@ -13,5 +13,9 @@
 {"id":"b3f2736a3fe","revision":"bb2c0155","label":"もう一度設定する","place":"リッチメニューの「料理メニューを開く」の設定","what":"うまくいかなかった料理メニューのURLの設定を、もう一度行います。","after":"すぐ設定し、URLが出ます。メニュー全体の保存は別に要ります。","undo":"戻せる"},
 {"id":"bd07e3ce3e2","revision":"bb2c0155","label":"URLを設定する","place":"リッチメニューの「料理メニューを開く」の設定","what":"そのお店の料理メニューを開くURLを、このボタンに付けます。","after":"すぐ設定し、URLが出ます。メニュー全体の保存は別に要ります。","undo":"戻せる"},
 {"id":"b0397edc202","revision":"c9303877","label":"料理メニューのURLをコピーする","place":"リッチメニューの編集（料理メニューのURL）","what":"お客さまが料理メニューを見るページのURLをコピーします。","after":"コピーするだけです。リッチメニューは変わりません。"}
+]},
+{"screens":["/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/rich-menus/edit","/rich-menus/new"],"buttons":[
+{"id":"bb987d6b4e9","revision":"01c091a0","label":"もう一度読み込む","place":"リッチメニューのボタンの動き「ショッピング」","what":"Shopify とのつながりの状態を読み直します。","after":"メニューは変わりません。"},
+{"id":"b2397e4a358","revision":"b40128fe","label":"連携を開く","place":"リッチメニューのボタンの動き「ショッピング」","what":"設定の「連携」の画面を開きます。","after":"画面が移ります。メニューを直している途中なら、先に保存してください。"}
 ]}
 ]}

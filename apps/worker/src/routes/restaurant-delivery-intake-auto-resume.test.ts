@@ -7,7 +7,7 @@ import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { restaurantDelivery } from './restaurant-delivery.js';
-import { INTAKE_CHECK_MESSAGES, INTAKE_SENDING_SECONDS, intakeRetrySeconds as autoResumeDelaySeconds } from '../services/restaurant-delivery-intake-sync.js';
+import { INTAKE_CHECK_MESSAGES, INTAKE_SENDING_SECONDS, sweepIntakeSync, intakeRetrySeconds as autoResumeDelaySeconds } from '../services/restaurant-delivery-intake-sync.js';
 import { deliveryIntegrationFailures } from '../services/operations-health-delivery.js';
 
 const TENANT = '00000000-0000-4000-8000-000000000001';
@@ -491,4 +491,39 @@ describe('独立: 自動再開と手動停止の競合', () => {
     await readList();
     expect(resumeCalls).toHaveLength(2);
   });
+});
+
+ it.each([19,20,3*24*3600])('別店の自動送信から%d秒後の初回手動停止は送信期限に従う', async (age) => {
+   testDb.raw.prepare(`INSERT INTO rt_stores(id,organization_id,name,code,capacity,status,line_account_id)
+     VALUES('other-store','org-1','別店','OTHER',20,'active',NULL)`).run();
+   testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
+     (id,account_id,store_id,service,action,target_kind,target_id,status,attempts,requested_at,created_at,updated_at,target_version,sent_stop_until,started_at_ms)
+     VALUES('other-auto','account-2','other-store','demaecan','intake_resume','service','demaecan','pending',0,?,?,?,?,?,?)`)
+     .run(NOW_SEC-age,NOW_SEC-age,NOW_SEC-age,2,NOW_SEC-age,(NOW_SEC-age)*1000);
+   await sweepIntakeSync(env,async()=>false);
+   const before = vi.mocked(fetch).mock.calls.length;
+   const response = await post('/intake/stop',{preset:'30m',services:['demaecan']},STOP_CONFIRM);
+   expect(response.status).toBe(age < INTAKE_SENDING_SECONDS ? 409 : 200);
+   expect(vi.mocked(fetch).mock.calls).toHaveLength(before + (age < INTAKE_SENDING_SECONDS ? 0 : 1));
+   expect(testDb.raw.prepare("SELECT count(*) AS n FROM rt_delivery_dispatches WHERE store_id='store-shibuya'").get()).toEqual({n:age < INTAKE_SENDING_SECONDS ? 0 : 1});
+ });
+
+it('毎分の未確認候補は既存の接続と日時の索引で絞る',async()=>{
+ const plans:string[]=[];
+ const prepare=env.DB.prepare.bind(env.DB);
+ vi.spyOn(env.DB,'prepare').mockImplementation((sql:string)=>{
+   const stmt=prepare(sql);
+   if(sql.includes('SELECT store_id, service, account_id, last_try')) {
+     const bind=stmt.bind.bind(stmt);
+     stmt.bind=((...args:unknown[])=>{
+       const plan=testDb.raw.prepare('EXPLAIN QUERY PLAN '+sql).all(...args) as {detail:string}[];
+       plans.push(...plan.map(r=>r.detail));
+       return bind(...args);
+     }) as typeof stmt.bind;
+   }
+   return stmt;
+ });
+ await sweepIntakeSync(env,async()=>true);
+ expect(plans.some(p=>p.includes('rt_delivery_dispatches_target') && p.includes('target_id=?') && p.includes('requested_at>?'))).toBe(true);
+ vi.restoreAllMocks();
 });

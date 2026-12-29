@@ -3,7 +3,7 @@ import { personMetrics } from './style-person-metrics.js';
 import type { StyleAnalyticsContext } from './style-analytics-context.js';
 export async function staffMetrics(context:StyleAnalyticsContext) {
   const {db,account,query,now,window,from,to,timeZone,rows,raw,style,staffId,settings,metrics,analytics,period}=context;
-  if (style === 'salon' || style === 'consult') {
+  if (style === 'salon' || style === 'consult' || style === 'hotel') {
     const shifts = (
       await db
         .prepare(
