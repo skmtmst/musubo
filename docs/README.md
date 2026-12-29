@@ -2447,7 +2447,6 @@
 - [回数券の店頭区分とLINE販売設定の反映履歴](release-log/unreleased/0000-kenta-pass-1-1228.md) — 反映履歴の正本。確認 2026-12-28。
 - [店舗用iPadの回数券の使用・取り消しAPIの反映履歴](release-log/unreleased/0000-kenta-pass-2-1228.md) — 反映履歴の正本。確認 2026-12-28。
 - [店舗用iPadの回数券利用画面とプラン設定画面の反映履歴](release-log/unreleased/0000-kenta-pass-3-1228.md) — 反映履歴の正本。確認 2026-12-29。
-- [個人項目の台帳を更新する手順](../packages/db/PERSONAL-DATA-LEDGER.md) — 開発手順の正本、確認 2026-12-26。
 - [回数券の退会時の個人情報消去の反映履歴](release-log/unreleased/0000-kenta-pass-tenant-end.md) — 反映履歴の正本、確認 2026-12-29。
 - [休業日・貸切の入口整理と完了後ガイド見直しの反映履歴](release-log/unreleased/0000-kenta-screen-d-1228.md) — 反映履歴、確認 2026-12-28。
 - [配達受付とデータ削除の点検の修正履歴](release-log/unreleased/720-kenta-db-followups-1228.md) — 運用者向けの説明。確認 2026-12-28。
