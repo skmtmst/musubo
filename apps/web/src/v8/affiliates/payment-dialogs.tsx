@@ -1,7 +1,7 @@
 'use client'
 import { whosePassword } from '@/components/shared/step-up-dialog'
-import { describeApiFailure } from '@/components/shared/api-error-message'
-import { useEffect, useState } from 'react'
+import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
+import { useEffect, useRef, useState } from 'react'
 import { CircleHelp, Download, FileText, Lock } from 'lucide-react'
 import {
   api,
@@ -22,6 +22,10 @@ import { Field } from '@/components/shared/form-controls'
 import { SaveErrorField, useSaveFormErrors, SaveErrorScope } from '@/components/shared/save-form-errors'
 import Notice from '@/components/shared/notice'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
+import { notifyToast } from '@/components/shared/toast'
+import { invalidateApiReads } from '@/lib/api/transport/read-cache'
+import { isUncertainFailure } from './uncertain-failure'
+import { holdPayoutExport, readHeldPayoutExport, releasePayoutExport } from './payout-export-memory'
 
 /*
  * 支払いのタブの窓。
@@ -46,6 +50,9 @@ export function SettlementCloseDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [idempotencyKey, setIdempotencyKey] = useState('')
+  /* いま窓に出している締め。返事を待つ間に店を替えた時、前の店の結果を今の画面に入れない。 */
+  const shown = useRef(preview)
+  shown.current = preview
 
   useEffect(() => {
     if (!preview) return
@@ -68,9 +75,17 @@ export function SettlementCloseDialog({
         expectedPreviewVersion: preview.previewVersion,
       }, idempotencyKey)
       if (!response.success) throw new Error(response.error)
+      if (shown.current !== preview) {
+        notifyToast('切り替え前の店の期間を締めました。その店に戻ると続けられます。', { tone: 'info' })
+        return
+      }
       onClosed(response.data)
       onClose()
     } catch (cause) {
+      if (shown.current !== preview) {
+        notifyToast('切り替え前の店の締めが済んだか、確認できていません。その店に戻って確かめてください。', { tone: 'error' })
+        return
+      }
       const fieldFailure = saveErrors.capture(cause);
 
       if (!fieldFailure) {
@@ -147,21 +162,57 @@ export function SettlementCloseDialog({
   )
 }
 
+export type PayoutBatchSummary = Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'version' | 'totalAmount'>
+
+/** 同じ締めにもう振込データがあって断られた時の、その振込データ。別の理由の断りなら null。 */
+export function existingPayoutBatch(cause: unknown, code: 'PAYOUT_BATCH_ALREADY_EXISTS' | 'PAYOUT_SETTLEMENT_ALREADY_EXPORTED'): PayoutBatchSummary | null {
+  if (!isApiErrorInstance(cause) || cause.code !== code) return null
+  const batch = (cause.data as { batch?: Partial<PayoutBatchSummary> } | undefined)?.batch
+  return batch && typeof batch.id === 'string' && typeof batch.state === 'string' ? batch as PayoutBatchSummary : null
+}
+
+export const payoutBatchText = (batch: PayoutBatchSummary) => `${formatNumber(batch.lineCount)} 件・${formatYen(batch.totalAmount)}`
+
+const UNSURE_EXPORT = {
+  exported: '銀行用CSVは書き出し済みですが、ファイルをまだ受け取っていません。もう一度本人確認をすると、同じファイルを受け取れます。振込データは増えません。',
+  open: '銀行用CSVを書き出せたか、確認できませんでした。いま読み直したところ、まだ書き出されていません。もう一度押しても、二重には書き出しません。',
+  reading: '銀行用CSVを書き出せたか、確認できていません。今の状態を読み直しています。',
+  unreadable: '銀行用CSVを書き出せたか、確認できませんでした。今の状態も読み直せませんでした。',
+} as const
+
 export function PayoutStepUpDialog({
   batch,
   accountId,
+  period,
   onClose,
   onExported,
+  onFoundExported,
+  onAlreadyExported,
 }: {
-  batch: Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'version' | 'totalAmount'> | null
+  batch: PayoutBatchSummary | null
   accountId: string
+  period: { periodFrom: string; periodTo: string }
   onClose: () => void
   onExported: (downloadUrl: string) => void
+  /** 返事は途切れたが、今の状態は書き出し済みの時。ファイルはまだ受け取っていない。 */
+  onFoundExported: (batch: PayoutBatchSummary) => void
+  /** 同じ締めの別の振込データが、先に書き出されていた時。 */
+  onAlreadyExported?: (batch: PayoutBatchSummary) => void
 }) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [exportKey, setExportKey] = useState('')
+  const [held, setHeld] = useState({ key: '', version: 0 })
+  /* 書き出せたか分からない時に、読み直して分かった今の状態。 */
+  const [unsure, setUnsure] = useState<keyof typeof UNSURE_EXPORT | null>(null)
+  /* 書き出し済みかどうかを読めていない間は、書き出しを送らせない。 */
+  const unread = unsure === 'reading' || unsure === 'unreadable'
+  const readTurn = useRef(0)
+  /* いま窓に出している振込データ。返事を待つ間に店を替えた時、前の店の結果を今の画面に入れない。 */
+  const shown = useRef({ batch, accountId })
+  shown.current = { batch, accountId }
+  /* 先に書き出されていた別の振込データ。ある間は、この窓から書き出させない。 */
+  const [blocked, setBlocked] = useState<PayoutBatchSummary | null>(null)
   /* 二段階認証を使っている人は6桁、無い人はパスワードで確認する。6桁の人も「パスワードで本人確認」に切り替えられる。 */
   const stepUpMethod = readSessionSnapshot()?.stepUpMethod ?? 'totp'
   const [preferPassword, setPreferPassword] = useState(false)
@@ -173,28 +224,95 @@ export function PayoutStepUpDialog({
     setCode('')
     setError('')
     setPreferPassword(false)
-    setExportKey(crypto.randomUUID())
+    setBlocked(null)
+    /*
+     * 送った書き出しの控えが残っていれば、同じ鍵と同じ版で続ける。
+     * 送れたか分からないまま閉じた窓かもしれないので、まず今の状態を読み、読めるまで書き出しを送らせない。
+     */
+    const pending = readHeldPayoutExport(batch.id)
+    setHeld(pending ?? { key: crypto.randomUUID(), version: batch.version })
+    setUnsure(pending ? 'reading' : null)
+    if (pending) void readExported(batch)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 窓を開いた時だけ始める
   }, [batch])
 
+  /* 書き出し済みかを確かめる。読むだけで、書き出しは送らない。 */
+  const readExported = async (mine: PayoutBatchSummary) => {
+    const turn = ++readTurn.current
+    const stillShown = () => readTurn.current === turn && shown.current.batch?.id === mine.id && shown.current.accountId === accountId
+    try {
+      invalidateApiReads('/api/affiliate-settlements')
+      const current = await api.affiliates.settlementCurrent(accountId, period)
+      if (!stillShown()) return
+      const found = current.success ? current.data?.batch : null
+      if (found?.id !== mine.id) throw new Error('payout batch not found')
+      const pending = readHeldPayoutExport(mine.id)
+      /* 控えの版と違う振込データは書き出されていないので、控えの鍵では送れない。今の版で送る。 */
+      if (found.state === 'created' && pending && pending.version !== found.version) {
+        releasePayoutExport(mine.id)
+        setHeld({ key: crypto.randomUUID(), version: found.version })
+      }
+      setUnsure(found.state === 'created' ? 'open' : 'exported')
+      if (found.state !== 'created') onFoundExported(found)
+    } catch {
+      if (stillShown()) setUnsure('unreadable')
+    }
+  }
+
+  const checkAgain = async () => {
+    if (!batch || busy) return
+    setBusy(true)
+    try { await readExported(batch) } finally { setBusy(false) }
+  }
+
   const exportCsv = async () => {
-    if (!batch || !ready || busy || stepUpMethod === 'none') return
+    if (!batch || !ready || busy || blocked || unread || stepUpMethod === 'none') return
+    const mine = batch
+    const stillShown = () => shown.current.batch === mine && shown.current.accountId === accountId
+    let sent = false
     setBusy(true)
     setError('')
     try {
       const verified = await api.affiliates.payoutStepUp({ method: usePassword ? 'password' : 'totp', value: code })
       if (!verified.success) throw new Error(verified.error)
-      const exported = await api.affiliates.exportPayoutBatch(batch.id, { lineAccountId: accountId, expectedVersion: batch.version }, verified.data.token, exportKey)
+      if (!stillShown()) return
+      holdPayoutExport(mine.id, held)
+      sent = true
+      const exported = await api.affiliates.exportPayoutBatch(mine.id, { lineAccountId: accountId, expectedVersion: held.version }, verified.data.token, held.key)
       if (!exported.success) throw new Error(exported.error)
+      if (!stillShown()) {
+        notifyToast('切り替え前の店の銀行用CSVを書き出しました。ファイルは、その店に戻ると受け取れます。', { tone: 'info' })
+        return
+      }
+      releasePayoutExport(mine.id)
       onExported(exported.data.downloadUrl)
       onClose()
     } catch (cause) {
-      setError(describeApiFailure(cause, 'CSVの出力'))
+      const uncertain = isUncertainFailure(cause)
+      /* 断られた書き出しは、同じ鍵で送り直しても受け取れない。 */
+      if (sent && !uncertain && isApiErrorInstance(cause) && [404, 409].includes(cause.status)) releasePayoutExport(mine.id)
+      if (!stillShown()) {
+        if (sent && uncertain) notifyToast('切り替え前の店の銀行用CSVを書き出せたか、確認できていません。その店に戻って確かめてください。', { tone: 'error' })
+        return
+      }
+      const exported = existingPayoutBatch(cause, 'PAYOUT_SETTLEMENT_ALREADY_EXPORTED')
+      if (exported) {
+        setUnsure(null)
+        setBlocked(exported)
+        onAlreadyExported?.(exported)
+      } else if (sent && uncertain) {
+        /* 6桁コードは1回しか使えない。 */
+        if (!usePassword) setCode('')
+        await readExported(mine)
+      } else if (uncertain) {
+        setError('本人確認の返事がありませんでした。銀行用CSVはまだ書き出していません。もう一度お試しください。')
+      } else setError(describeApiFailure(cause, sent ? 'CSVの出力' : '本人確認'))
     } finally {
       setBusy(false)
     }
   }
 
-  const summary = batch ? `書き出す中身：${formatNumber(batch.lineCount)} 件・${formatYen(batch.totalAmount)}` : undefined
+  const summary = batch ? `書き出す中身：${payoutBatchText(batch)}` : undefined
 
   return (
     <Dialog
@@ -204,20 +322,35 @@ export function PayoutStepUpDialog({
       confirmation
       designHeaderPadding="29px 24px 0"
       designHeaderHeight={52}
-      title="本人確認をしてください"
+      title={blocked ? 'この振込データは書き出していません' : '本人確認をしてください'}
       busy={busy}
       error={stepUpMethod === 'none' ? 'この操作には二段階認証またはパスワードの設定が必要です。' : error}
       onCancel={onClose}
     >
       {/* 絵 CVz5d：説明・6桁の欄・切り替えのリンク・ボタン（本文の続き・真ん中）を間 12 で縦に並べる。 */}
       <div className={styles.closeBody}>
-        <p className={styles.closeDesc} title={summary}>
-          {usePassword
-            ? '銀行用 CSV には口座情報が入ります。パスワードで本人確認したときだけ書き出せます。ファイルは 15 分で期限切れになります。'
-            : '銀行用 CSV には口座情報が入ります。認証アプリの 6 桁コードで本人確認したときだけ書き出せます。ファイルは 15 分で期限切れになります。'}
-        </p>
-        {usePassword ? <p className={styles.closeDesc}>{whosePassword()}</p> : null}
-        {usePassword ? (
+        {blocked ? (
+          <Notice tone="warn" role="alert" message={`この締めの別の振込データ（${payoutBatchText(blocked)}）が、先に書き出されています。二重の振込を防ぐために止めました。`} />
+        ) : (
+          <>
+            {unsure ? (
+              <Notice
+                tone="warn"
+                role="alert"
+                message={UNSURE_EXPORT[unsure]}
+                action={unsure === 'unreadable' ? <Button type="button" onClick={() => { void checkAgain() }} disabled={busy}>今の状態を読み直す</Button> : undefined}
+              />
+            ) : null}
+            <p className={styles.closeDesc} title={summary}>
+              {usePassword
+                ? '銀行用 CSV には口座情報が入ります。パスワードで本人確認したときだけ書き出せます。ファイルは 15 分で期限切れになります。'
+                : '銀行用 CSV には口座情報が入ります。認証アプリの 6 桁コードで本人確認したときだけ書き出せます。ファイルは 15 分で期限切れになります。'}
+            </p>
+            {usePassword ? <p className={styles.closeDesc}>{whosePassword()}</p> : null}
+            <p className={styles.closeDesc}>口座は、振込データを作った時の内容です。あとから口座を直した人がいても、反映されません。</p>
+          </>
+        )}
+        {blocked ? null : usePassword ? (
           <Field label="パスワード" htmlFor="affiliate-payout-step-up"><SaveErrorField names={["code"]}><SharedTextField
               id="affiliate-payout-step-up"
               type="password"
@@ -238,7 +371,7 @@ export function PayoutStepUpDialog({
             autoFocus
           /></SaveErrorField>
         ) : null}
-        {stepUpMethod === 'totp' ? (
+        {stepUpMethod === 'totp' && !blocked ? (
           <p className={styles.stepSwitch}>
             {usePassword ? '認証アプリが使えるときは ' : '認証アプリが使えないときは '}
             <button type="button" className={styles.linkButton} onClick={() => { setPreferPassword((current) => !current); setCode(''); setError('') }}>
@@ -247,11 +380,11 @@ export function PayoutStepUpDialog({
           </p>
         ) : null}
         <div className={styles.closeFooter}>
-          <Button type="button" onClick={onClose} disabled={busy}>やめる</Button>
-          {stepUpMethod !== 'none' ? (
-            <Button type="button" variant="primary" title={summary} onClick={() => { void exportCsv() }} disabled={busy || !ready} busy={busy} busyLabel="確認しています">
+          <Button type="button" onClick={onClose} disabled={busy}>{blocked ? '閉じる' : 'やめる'}</Button>
+          {stepUpMethod !== 'none' && !blocked ? (
+            <Button type="button" variant="primary" title={summary} onClick={() => { void exportCsv() }} disabled={busy || !ready || unread} busy={busy} busyLabel="確認しています">
               <Download size={16} aria-hidden="true" />
-              確認して書き出す
+              {unsure === 'exported' ? '確認して受け取る' : '確認して書き出す'}
             </Button>
           ) : null}
         </div>

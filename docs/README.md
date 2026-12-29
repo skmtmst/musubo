@@ -2472,3 +2472,4 @@
 - [予約の返金操作の権限表示と二重送信防止](release-log/unreleased/618-kenta-money-refund-lock-1221.md)
 - [顧客削除後の返金要対応の反映履歴](release-log/unreleased/614-kenta-money-purge-refund.md) — 反映履歴。
 - [返金の窓を720pxの2列にした反映履歴](release-log/unreleased/0000-kenta-refund-popup.md) — 反映履歴、確認 2026-12-26。
+- [同じ締めの銀行用CSVの二重作成・書き出し防止の反映履歴](release-log/unreleased/0000-kenta-payout-single-batch.md) — 反映履歴、確認 2026-12-24。
