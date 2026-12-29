@@ -127,7 +127,7 @@ export interface DeliveryCourier {
   /** Uber がお店に請求する額。 */
   cost: number | null
   trackingUrl: string | null
-  /** 配達パートナーの名前と乗り物。決まる前は無い。 */
+  /** 配達パートナーの名前と乗り物。決まるまでは無い。 */
   name?: string | null
   vehicle?: string | null
   deliveredAt?: string | null

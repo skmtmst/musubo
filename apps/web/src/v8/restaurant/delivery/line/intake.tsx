@@ -4,6 +4,7 @@ import { describeApiFailure } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import Dialog from '@/components/shared/dialog'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
+import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import Select from '@/components/shared/select'
 import { useAccount } from '@/contexts/account-context'
 import { lineDeliveryApi } from '@/lib/api/helpers/line-delivery'
@@ -32,12 +33,13 @@ function IntakeDialog({ intake, onClose, onChanged }: { intake: LineIntake; onCl
   const [pause, setPause] = useState('30')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const errors = useSaveFormErrors()
   const save = async () => {
     if (!selectedAccountId) return
     setBusy(true); setError('')
-    try { await lineDeliveryApi.intake(selectedAccountId, { status, minutes: status === 'busy' ? Number(busyMinutes) : status === 'paused' && pause !== 'tomorrow' ? Number(pause) : null }); onChanged() } catch (cause) { setError(describeApiFailure(cause, '変更')); setBusy(false) }
+    try { await lineDeliveryApi.intake(selectedAccountId, { status, minutes: status === 'busy' ? Number(busyMinutes) : status === 'paused' && pause !== 'tomorrow' ? Number(pause) : null }); onChanged() } catch (cause) { if (!errors.capture(cause)) setError(describeApiFailure(cause, '変更')); setBusy(false) }
   }
-  return <Dialog open title="受け付けの状態" designWidth={480} cancelLabel="閉じる" confirmLabel="変更する" busy={busy} error={error || undefined} onCancel={onClose} onConfirm={() => void save()}>
+  return <SaveErrorScope errors={errors}><Dialog open title="受け付けの状態" designWidth={480} cancelLabel="閉じる" confirmLabel="変更する" busy={busy} error={error || undefined} onCancel={onClose} onConfirm={() => void save()}>
     <div className={styles.stack}>
       <RadioCardGroup legend="受け付けの状態" className={styles.stack}>
         <RadioCard name="intake" value="open" height="fit" checked={status === 'open'} onChange={() => setStatus('open')} title="受け付け中" note="新しい注文を受けます" />
@@ -47,5 +49,5 @@ function IntakeDialog({ intake, onClose, onChanged }: { intake: LineIntake; onCl
       {status === 'busy' ? <Select aria-label="のばす時間" label="のばす時間" value={busyMinutes} onChange={setBusyMinutes} options={BUSY} /> : null}
       {status === 'paused' ? <Select aria-label="休む時間" label="休む時間" value={pause} onChange={setPause} options={PAUSE} /> : null}
     </div>
-  </Dialog>
+  </Dialog></SaveErrorScope>
 }

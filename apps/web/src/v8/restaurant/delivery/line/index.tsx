@@ -46,8 +46,9 @@ export default function LineDeliveryScreen({ view }: { view: LineDeliveryView })
   usePageTitle('デリバリー')
   usePageCrumbs([{ label: 'ダッシュボード', href: '/' }])
   const { selectedAccountId } = useAccount()
+  const role = useStaffRole()
   return <RestaurantPage boardId={`line-delivery-${view}`} title="デリバリー" description={HELP}>
     <DeliveryTabs current={view} />
-    {!selectedAccountId ? <ListState kind="empty" title="LINE公式アカウントを選んでください" /> : view === 'profit' ? <LineProfit key={selectedAccountId} accountId={selectedAccountId} /> : <Editor key={`${selectedAccountId}-${view}`} view={view} accountId={selectedAccountId} />}
+    {!selectedAccountId ? <ListState kind="empty" title="LINE公式アカウントを選んでください" /> : view === 'profit' ? role !== null && !canManageRole(role) ? <ListState kind="empty" title="利益は、オーナーと管理者だけが見られます" /> : <LineProfit key={selectedAccountId} accountId={selectedAccountId} /> : <Editor key={`${selectedAccountId}-${view}`} view={view} accountId={selectedAccountId} />}
   </RestaurantPage>
 }

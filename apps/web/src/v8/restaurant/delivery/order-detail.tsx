@@ -123,8 +123,6 @@ export interface OrderDetailDialogProps {
   onHandOver: () => void
   /** キャンセルの確認（`dgeTy`）を開く。 */
   onCancelOrder: () => void
-  /** お届けした後の返金の窓を開く。 */
-  onRefund?: () => void
   /** 確認待ちの注文の、確かめた結果を記録する窓を開く。 */
   onConfirmResult: () => void
 }
@@ -146,7 +144,6 @@ export function OrderDetailDialog({
   onReady,
   onHandOver,
   onCancelOrder,
-  onRefund,
   onConfirmResult,
 }: OrderDetailDialogProps) {
   const order = detail?.order ?? null
@@ -257,9 +254,6 @@ export function OrderDetailDialog({
           </Button>
         </>
       )
-    }
-    if (order.status === 'handed_over' && order.money && order.money.refunded === 0 && onRefund) {
-      return <><Button variant="danger-outline" disabled={busy || blocked} title={blockedTitle} onClick={onRefund}>返金する</Button><span className={styles.spacer} /><Button onClick={onClose}>閉じる</Button></>
     }
     return <Button onClick={onClose}>閉じる</Button>
   })()

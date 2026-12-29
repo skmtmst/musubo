@@ -12,12 +12,12 @@ export function fixedFieldValue(fields: FriendField[], key: FixedFriendFieldKey,
   const sourceField = age !== null ? birth : field
   const source = sourceField?.valueSource?.type === 'form'
     ? `回答フォーム『${sourceField.valueSource.name ?? '削除されたフォーム'}』から${sourceField.valueUpdatedAt ? ' ' + formatYmd(sourceField.valueUpdatedAt).slice(5).replace('-', '/') + ' ' + formatTime(sourceField.valueUpdatedAt).padStart(5, '0') : ''}`
-    : age !== null ? '生年月日から計算' : field?.valueSource?.type === 'delivery' ? 'お客さまがデリバリーの注文で登録' : null
+    : age !== null ? '生年月日から計算' : null
   const fullSource = source ?? (field?.value ? '手で入れた' : null)
   const formDate = sourceField?.valueUpdatedAt ? formatYmd(sourceField.valueUpdatedAt).slice(5).split('-').map(Number).join('/') : null
   const label = age !== null ? '生年月日から・読むだけ'
     : sourceField?.valueSource?.type === 'form' ? [sourceField.valueSource.name ?? '削除されたフォーム', formDate].filter(Boolean).join('・')
-      : field?.valueSource?.type === 'delivery' ? ['デリバリーの注文', formDate].filter(Boolean).join('・') : fullSource
+      : fullSource
   return { value: age !== null ? String(age) : key === 'allergy' ? allergyValues(field?.value).join('・') || null : field?.value ?? null, source: fullSource, derived: age !== null, label }
 }
 export { FIXED_FRIEND_FIELDS }

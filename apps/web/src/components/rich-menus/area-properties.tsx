@@ -4,7 +4,7 @@ import ListState from '@/components/shared/list-state'
 import { INTENT_OPTIONS } from './area-intent-options'
 import TagPickerField from '@/components/shared/tag-picker-field'
 import { useId, useState } from 'react'
-import { ArrowLeftRight, CalendarClock, Copy, Phone, Send, ShoppingBag, Truck, Utensils, Zap } from 'lucide-react'
+import { ArrowLeftRight, CalendarClock, Copy, Phone, Send, ShoppingBag, Utensils, Zap } from 'lucide-react'
 import MultiSelect from '@/components/shared/multi-select'
 import Select from '@/components/shared/select'
 import TapActionField, { type TapActionExtraKind } from '@/components/shared/tap-action-field'
@@ -25,11 +25,7 @@ import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-s
 import { TextField as SharedTextField } from '@/components/shared/text-field'
 import { useAccountStyle } from '@/hooks/use-account-style'
 import RestaurantMenuAction, { RESTAURANT_MENU_DRAFT_URL } from './restaurant-menu-action'
-import DeliveryAction, { DELIVERY_ACTION, deliveryUrl, isDeliveryUrl, useDeliveryState } from './delivery-action'
 import ShoppingAction, { SHOPPING_ACTION, isShoppingUrl, shoppingUrl, useShoppingConnection } from './shopping-action'
-
-/** 「デリバリー」は、料理メニューのすぐ後ろに置く。 */
-const TAP_ORDER = RESTAURANT_RICH_MENU_TAP_ORDER.flatMap((kind): string[] => kind === RESTAURANT_MENU_ACTION.kind ? [kind, DELIVERY_ACTION.kind] : [kind])
 
 type Option = { id: string; name: string; folderId?: string | null; groupId?: string | null; messageType?: string | null; updatedAt?: string | null }
 
@@ -93,7 +89,6 @@ export function intentLabelOf(area: Area): string {
   const kind = tapKindOf(area)
   if (kind === RESTAURANT_MENU_ACTION.kind) return RESTAURANT_MENU_ACTION.label
   if (kind === SHOPPING_ACTION.kind) return SHOPPING_ACTION.label
-  if (kind === DELIVERY_ACTION.kind) return DELIVERY_ACTION.label
   return tapActionDef(kind)?.label ?? INTENT_OPTIONS.find((o) => o.value === intentOf(area))?.label ?? 'ボタン'
 }
 
@@ -114,7 +109,6 @@ export function tapKindOf(area: Area): string {
     const uri = String((area.actionData as Record<string, unknown> | undefined)?.uri ?? '')
     if (!area.trackedLinkId && (uri === RESTAURANT_MENU_DRAFT_URL || restaurantMenuLiffToken(uri))) return RESTAURANT_MENU_ACTION.kind
     if (!area.trackedLinkId && isShoppingUrl(uri)) return SHOPPING_ACTION.kind
-    if (!area.trackedLinkId && isDeliveryUrl(uri)) return DELIVERY_ACTION.kind
     const parsed = tapActionFromUri(uri)
     return URL_LIFF_KINDS.includes(parsed.kind) ? parsed.kind : 'uri'
   }
@@ -264,8 +258,6 @@ export function AreaProperties({
   const hasRestaurantMenu = Boolean(accountId && allowed('url') && (style.data?.style === 'restaurant' || tapKindOf(area) === RESTAURANT_MENU_ACTION.kind))
   const shopping = useShoppingConnection(allowed('url') ? accountId : null)
   const hasShopping = Boolean(accountId && allowed('url') && (shopping.connection?.connected || tapKindOf(area) === SHOPPING_ACTION.kind))
-  const delivery = useDeliveryState(accountId && allowed('url') && (style.data?.style === 'restaurant' || tapKindOf(area) === DELIVERY_ACTION.kind) ? accountId : null)
-  const hasDelivery = Boolean(accountId && allowed('url') && (delivery.state?.connected || tapKindOf(area) === DELIVERY_ACTION.kind))
   const menuScope = JSON.stringify([accountId, area.id])
   const [provisionedChoice, setProvisionedChoice] = useState<string | null>(null)
   const shopSources = useTapActionSources(isHq ? null : account?.selectedAccountId, { booking: true, visit_stamp: true })
@@ -287,7 +279,6 @@ export function AreaProperties({
     value: RESTAURANT_MENU_ACTION.kind, label: RESTAURANT_MENU_ACTION.label, description: RESTAURANT_MENU_ACTION.description, icon: Utensils,
   })
   if (hasShopping) extraKinds.unshift({ value: SHOPPING_ACTION.kind, label: SHOPPING_ACTION.label, description: SHOPPING_ACTION.description, icon: ShoppingBag })
-  if (hasDelivery) extraKinds.unshift({ value: DELIVERY_ACTION.kind, label: DELIVERY_ACTION.label, description: DELIVERY_ACTION.description, icon: Truck })
   const extraIntentOf = (kind: string) => extraKinds.some((extra) => extra.value === kind)
 
   const tapValue = tapValueOf(area, hasRestaurantMenu)
@@ -304,7 +295,6 @@ export function AreaProperties({
         trackedLinkId: null,
       })
       if (nextKind === SHOPPING_ACTION.kind) return onUpdate({ intent: 'url', actionType: actionTypeForIntent('url'), actionData: { uri: shoppingUrl(liffId || LIFF_PLACEHOLDER) }, templateId: null, formId: null, trackedLinkId: null })
-      if (nextKind === DELIVERY_ACTION.kind) return onUpdate({ intent: 'url', actionType: actionTypeForIntent('url'), actionData: { uri: deliveryUrl(liffId || LIFF_PLACEHOLDER) }, templateId: null, formId: null, trackedLinkId: null })
       if (nextKind === 'uri') return changeIntent('url')
       if (nextKind === 'message') return changeIntent('text')
       if (nextKind === 'form') return changeIntent('form')
@@ -486,7 +476,7 @@ export function AreaProperties({
             onChange={changeTap}
             kinds={tapKinds}
             extraKinds={extraKinds}
-            kindOrder={hasRestaurantMenu ? TAP_ORDER : undefined}
+            kindOrder={hasRestaurantMenu ? RESTAURANT_RICH_MENU_TAP_ORDER : undefined}
             scope={isHq ? 'hq' : 'shop'}
             hasLiff={Boolean(liffId)}
             liffSettingsHref={account?.selectedAccountId ? `/accounts/detail?id=${encodeURIComponent(account.selectedAccountId)}` : '/accounts'}
@@ -504,7 +494,6 @@ export function AreaProperties({
                   }} />
               }
               if (kind === SHOPPING_ACTION.kind) return <ShoppingAction {...shopping} onReload={shopping.reload} />
-              if (kind === DELIVERY_ACTION.kind) return <DeliveryAction {...delivery} onReload={delivery.reload} />
               return kind === 'uri' ? urlBody : kind === 'form' && forms.length === 0 ? formsStateBody ?? formEmpty : extraIntentOf(kind) ? null : undefined
             }}
           /></SaveErrorField>
@@ -651,7 +640,7 @@ export function AreaProperties({
       )}
 
       {/* 押されたときの追加の動き */}
-      {tapValue.kind !== RESTAURANT_MENU_ACTION.kind && tapValue.kind !== SHOPPING_ACTION.kind && tapValue.kind !== DELIVERY_ACTION.kind && <div className="border-hairline space-y-3 border-t pt-3">
+      {tapValue.kind !== RESTAURANT_MENU_ACTION.kind && tapValue.kind !== SHOPPING_ACTION.kind && <div className="border-hairline space-y-3 border-t pt-3">
         <p className="text-ink-secondary text-xs font-medium">押されたときに、あわせて行うこと</p>
 
         {!sideEffectsAvailable ? (

@@ -4,9 +4,6 @@ import Card, { CardHeader } from '@/components/shared/card'
 import { lineDeliveryApi, type LineDeliveryMenu } from '@/lib/api/helpers/line-delivery'
 import styles from './edit.module.css'
 
-/** 単品の分類。お酒を選んだ料理は、デリバリーに出せない。 */
-export const MENU_CATEGORIES = ['メイン', '前菜・サラダ', 'ご飯・麺', 'デザート', '飲み物', 'お酒', 'その他']
-
 /** この料理がデリバリーに出ているか。直すのは「デリバリー › メニューと値段」だけにして、2か所で食い違わないようにする。 */
 export default function MenuDeliveryCard({ accountId, menuId, alcohol }: { accountId: string; menuId: string | null; alcohol: boolean }) {
   const [menu, setMenu] = useState<LineDeliveryMenu | null>(null)

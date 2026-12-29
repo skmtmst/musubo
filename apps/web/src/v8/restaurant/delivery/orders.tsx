@@ -185,7 +185,7 @@ function UberDirectCard({ state, lockedReason, onChanged }: { state: DeliverySer
     <span className={styles.serviceBadges}>
       <StatusBadge tone={knownValue(CONNECTION_TONES, state.connectionStatus, 'neutral')} size="delivery">{knownValue(CONNECTION_LABELS, state.connectionStatus, '接続を確認できません')}</StatusBadge>
     </span>
-    {connected ? <span className={styles.directAction}><IntakeStatus intake={state.intake ?? { status: state.intakeStatus === 'stopped' ? 'paused' : 'open', minutes: 0, until: state.stopUntil ?? null }} lockedReason={lockedReason} onChanged={onChanged} /></span> : null}
+    {connected ? <span className={styles.directAction}>{state.intake ? <IntakeStatus intake={state.intake} lockedReason={lockedReason} onChanged={onChanged} /> : <Button href="/restaurant-test/delivery?view=settings">受け付けを始める</Button>}</span> : null}
   </Card>
 }
 

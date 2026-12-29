@@ -1,6 +1,7 @@
 'use client'
 import { useLineDeliveryOn } from '@/lib/use-line-delivery-on'
-import MenuDeliveryCard, { MENU_CATEGORIES } from './delivery-card'
+import { MENU_CATEGORIES } from '@line-crm/shared'
+import MenuDeliveryCard from './delivery-card'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import PageLoadFrame from '@/components/templates/page-load-frame'
 

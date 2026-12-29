@@ -13,6 +13,8 @@ import Select from '@/components/shared/select'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
 import { TextField } from '@/components/shared/text-field'
 import { lineNet, priceFloor, type LineDeliveryMenu, type LineDeliverySettings, type LineMenuOption } from '@/lib/api/helpers/line-delivery'
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
+import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { isLow, lowMenus, raiseToFloor, yen } from './prices'
 import rows from './rows.module.css'
 import styles from './line.module.css'
@@ -47,7 +49,7 @@ function MenuRow({ menu, low, onOpen }: { menu: LineDeliveryMenu; low: boolean; 
   const onKey = (event: KeyboardEvent<HTMLLIElement>) => { if (onOpen && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onOpen() } }
   return <li className={rows.row} data-kind="menu" data-fixed={onOpen ? undefined : ''} role={onOpen ? 'button' : undefined} tabIndex={onOpen ? 0 : undefined} aria-label={onOpen ? `${menu.name}を変更する` : undefined} onClick={onOpen} onKeyDown={onKey}>
     {menu.photoUrl ? <img className={rows.photo} src={menu.photoUrl} alt="" width={56} height={56} loading="lazy" /> : <span className={rows.photo} aria-hidden="true"><UtensilsCrossed size={20} /></span>}
-    <span className={rows.what}><strong>{menu.name}</strong><small>{menu.category ?? '分類なし'}{menu.options.length > 0 ? `・追加できる物 ${menu.options.length}` : ''}</small></span>
+    <span className={rows.what}><strong>{menu.name}</strong><small>{menu.category ?? '未分類'}{menu.options.length > 0 ? `・追加できる物 ${menu.options.length}` : ''}</small></span>
     <span className={rows.state}>{menu.alcohol ? <small>お酒は出せません</small> : <StatusBadge tone={state.tone} size="delivery">{state.label}</StatusBadge>}</span>
     <span className={rows.price}>{menu.alcohol ? null : <>{yen(menu.linePrice)}{low ? <small data-low="">安すぎます</small> : null}</>}</span>
     {onOpen ? <ChevronRight className={rows.go} size={20} aria-hidden="true" /> : null}
@@ -60,6 +62,8 @@ function MenuDialog({ menu, settings, commit, onClose }: { menu: LineDeliveryMen
   const [error, setError] = useState('')
   const put = (change: Partial<LineDeliveryMenu>) => setDraft((now) => ({ ...now, ...change }))
   const edit = (id: string, change: Partial<LineMenuOption>) => put({ options: draft.options.map((row) => row.id === id ? { ...row, ...change } : row) })
+  const dirty = JSON.stringify(draft) !== JSON.stringify(menu)
+  const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty, busy })
   const floor = priceFloor(menu.price, settings)
   const low = isLow(draft, settings)
   const noName = draft.options.some((option) => !option.name.trim())
@@ -69,7 +73,7 @@ function MenuDialog({ menu, settings, commit, onClose }: { menu: LineDeliveryMen
     setBusy(false)
     if (problem) setError(problem); else onClose()
   }
-  return <Dialog open title={menu.name} description={`店の値段 ${yen(menu.price)}`} designWidth={560} headerIcon={<UtensilsCrossed size={20} />} dirty={JSON.stringify(draft) !== JSON.stringify(menu)} cancelLabel="閉じる" confirmLabel="保存する" busy={busy} confirmDisabled={low || noName} error={error || undefined} onCancel={onClose} onConfirm={() => void save()}>
+  return <><Dialog open title={menu.name} description={`店の値段 ${yen(menu.price)}`} designWidth={560} headerIcon={<UtensilsCrossed size={20} />} dirty={dirty} cancelLabel="閉じる" confirmLabel="保存する" busy={busy} confirmDisabled={low || noName} error={error || undefined} onCancel={onClose} onConfirm={() => void save()}>
     <div className={styles.stack}>
       <SegmentedControl aria-label="販売の状態" selectionMode="radio" value={stateOf(draft)} onChange={(value) => put({ shown: value !== 'off', soldOut: value === 'today' })} options={STATES.map(({ value, label }) => ({ value, label: value === 'today' ? '売り切れ' : label }))} />
       <div className={styles.priceRow}>
@@ -87,5 +91,5 @@ function MenuDialog({ menu, settings, commit, onClose }: { menu: LineDeliveryMen
         <div><Button size="compact" onClick={() => put({ options: [...draft.options, { id: crypto.randomUUID(), name: '', price: 0, soldOut: false }] })}><Plus size={16} aria-hidden="true" />追加する</Button></div>
       </section>
     </div>
-  </Dialog>
+  </Dialog><UnsavedLeaveDialog open={leaveTarget !== null} subject={menu.name} onConfirm={confirmLeave} onCancel={cancelLeave} /></>
 }

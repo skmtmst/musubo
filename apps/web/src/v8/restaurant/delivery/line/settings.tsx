@@ -29,7 +29,7 @@ export function missingFor(value: LineDeliverySettings): Array<{ text: string; a
     ...(value.uberDirect ? [] : [{ text: 'Uber Direct がつながっていません', action: { label: '連携を開く', href: '/settings/connections' } }]),
     ...(value.payments ? [] : [{ text: 'カードのお支払いがつながっていません', action: { label: '連携を開く', href: '/settings/connections' } }]),
     ...(value.legalNotice ? [] : [{ text: '特定商取引法に基づく表示がありません', action: { label: '登録する', href: '/booking/menus?tab=payments' } }]),
-    ...(value.store?.address && value.store.phone ? [] : [{ text: 'お店の住所か電話番号がありません', action: { label: '入れる', href: '/settings/customer-look' } }]),
+    ...(value.store?.address && value.store.phone ? [] : [{ text: 'お店の住所か電話番号がありません', action: { label: '入れる', href: '/restaurant-test/google' } }]),
     ...(value.menus.some((menu) => menu.shown) ? [] : [{ text: '出すメニューがありません', action: { label: '選ぶ', href: '/restaurant-test/delivery?view=menu' } }]),
     ...(value.ratePercent === null ? [{ text: 'musubo の利用料が決まっていません。musubo へお問い合わせください' }] : []),
   ]

@@ -63,7 +63,6 @@ import { useUberConnection } from './use-uber-connection'
 import { useLineDeliveryOn } from '@/lib/use-line-delivery-on'
 import DeliveryTabs, { isLineDeliveryView } from './line/tabs'
 import LineDeliveryScreen from './line'
-import RefundDialog from './line/refund'
 import styles from './delivery.module.css'
 import { intakeAutoSendingNotice, intakeConflictNotice, intakeResultNotice, latestSync } from './intake-sync'
 import { intakeAutoSendingOf, isIntakeConflict, useIntakeCheck, useIntakeSync } from './use-intake-sync'
@@ -233,13 +232,12 @@ function DeliveryInner() {
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
   const [detailBusy, setDetailBusy] = useState(false)
-  const [refundOpen, setRefundOpen] = useState(false)
   const [cancelOpen, setCancelOpen] = useState(false)
   const [cancelTarget, setCancelTarget] = useState<DeliveryOrderDetailData['order'] | null>(null)
   const [cancelReason, setCancelReason] = useState<DeliveryCancelReasonCode>('out_of_stock')
   const [cancelBusy, setCancelBusy] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
-  useEffect(() => { setRefundOpen(false); setCancelOpen(false); setCancelBusy(false); setCancelError(null) }, [cancelKey])
+  useEffect(() => { setCancelOpen(false); setCancelBusy(false); setCancelError(null) }, [cancelKey])
 
   /* ── 注文履歴・売上（OzHLO） ─────────────────────────────── */
   const [history, setHistory] = useState<DeliveryHistoryData | null>(null)
@@ -1233,7 +1231,7 @@ function DeliveryInner() {
        */}
       {preparing.dialog}
       <OrderDetailDialog
-        open={Boolean(orderId) && !refundOpen && !cancelOpen && !confirmResult.isOpen}
+        open={Boolean(orderId) && !cancelOpen && !confirmResult.isOpen}
         loading={detailLoading}
         error={detailError}
         detail={currentDetail}
@@ -1259,10 +1257,8 @@ function DeliveryInner() {
           setCancelError(null)
           setCancelOpen(true)
         }}
-        onRefund={() => setRefundOpen(true)}
         onConfirmResult={() => { if (detailOrder) confirmResult.open(detailOrder) }}
       />
-      {refundOpen && currentDetail && selectedAccountId ? <RefundDialog accountId={selectedAccountId} detail={currentDetail} onClose={() => setRefundOpen(false)} onDone={() => { setRefundOpen(false); setNotice({ tone: 'success', text: '返金しました。' }); void loadDetail(currentDetail.order.id, true); void loadOrders(true) }} /> : null}
 
       {confirmResult.dialog}
 
