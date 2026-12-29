@@ -4,7 +4,7 @@ vi.mock('@/lib/api/transport/request', () => ({ fetchApi: vi.fn() }))
 const { freeOverFloor, keepTarget, lineNet, orderFees, orderProfit, priceFloor } = await import('./line-delivery')
 
 const rule = { feeMode: 'fixed' as const, fee: 500, costLimit: 900, keepPercent: 80, ratePercent: 2 }
-const menu = (price: number, linePrice: number) => ({ id: String(price), name: '', category: '', price, linePrice, alcohol: false, shown: true, soldOut: false })
+const menu = (price: number, linePrice: number) => ({ id: String(price), name: '', category: '', price, linePrice, alcohol: false, shown: true, soldOut: false, options: [] })
 /** お店の手元に残る額。式を使い回さず、注文のお金の動きから数える。 */
 const line = (items: number, cost: number, fee: number) => items + fee - (items + fee) * 0.036 - items * 0.02 - cost
 

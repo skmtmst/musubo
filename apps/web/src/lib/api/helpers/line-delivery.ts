@@ -1,4 +1,5 @@
 import { fetchApi } from '@/lib/api/transport/request'
+import type { LineIntake } from '@/lib/restaurant-delivery-api'
 
 /** LINE の中のデリバリー注文。配達だけを Uber Direct に頼む。 */
 export interface UberDirectConnection {
@@ -15,10 +16,14 @@ export interface UberDirectConnection {
   openOrders: number
 }
 export type DeliveryFeeMode = 'included' | 'customer' | 'fixed' | 'free_over'
+/** 料理に足せる物（大盛りなど）。値段は LINE の値段に足す。 */
+export interface LineMenuOption { id: string; name: string; price: number; soldOut: boolean }
 /** メニュー管理の単品。名前・写真・説明・分類・店の値段はメニュー管理が持ち、ここは LINE の値段と出すかだけを持つ。 */
-export interface LineDeliveryMenu { id: string; name: string; /** 分類。まだ選んでいない料理は null。 */ category: string | null; /** 店の値段。 */ price: number; /** LINE で出す値段。 */ linePrice: number; alcohol: boolean; shown: boolean; /** きょうだけの売り切れ。翌日に自動で戻る。 */ soldOut: boolean }
+export interface LineDeliveryMenu { id: string; name: string; /** 分類。まだ選んでいない料理は null。 */ category: string | null; /** 店の値段。 */ price: number; /** LINE で出す値段。 */ linePrice: number; alcohol: boolean; shown: boolean; /** きょうだけの売り切れ。翌日に自動で戻る。 */ soldOut: boolean; photoUrl?: string | null; options: LineMenuOption[] }
 export interface LineDeliverySettings {
   accepting: boolean
+  /** 新しい注文を、お店が押さなくても受け付ける。 */
+  autoAccept: boolean
   uberDirect: boolean
   payments: boolean
   legalNotice: boolean
@@ -94,5 +99,9 @@ export const lineDeliveryApi = {
   settings: (accountId: string) => fetchApi<Reply<LineDeliverySettings>>(`/api/line-delivery/settings${query(accountId)}`),
   /** 1か月分。month は 2026-12 の形。 */
   profit: (accountId: string, month: string) => fetchApi<Reply<{ orders: ProfitOrder[] }>>(`/api/line-delivery/profit${query(accountId)}&month=${encodeURIComponent(month)}`),
+  /** 受け付けの状態を変える。minutes は busy なら足す時間、paused なら休む時間（null はあすまで）。 */
+  intake: (accountId: string, change: { status: LineIntake['status']; minutes: number | null }) => fetchApi<Reply<LineIntake>>(`/api/line-delivery/intake${query(accountId)}`, { method: 'PUT', body: JSON.stringify(change) }),
+  /** 返金。items は料理の並び順の番号。null は配達料も入れた全額。 */
+  refund: (accountId: string, orderId: string, change: { items: number[] | null; reason: string }) => fetchApi<Reply<null>>(`/api/line-delivery/orders/${encodeURIComponent(orderId)}/refund${query(accountId)}`, { method: 'POST', body: JSON.stringify(change) }),
   save: (accountId: string, settings: LineDeliverySettings) => fetchApi<Reply<LineDeliverySettings>>(`/api/line-delivery/settings${query(accountId)}`, { method: 'PUT', body: JSON.stringify(settings) }),
 }

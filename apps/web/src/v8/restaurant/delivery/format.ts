@@ -40,6 +40,7 @@ export const SERVICE_TONES: Record<DeliveryService, StatusBadgeTone> = {
 export const COURIER_WORDS: Record<CourierStage, { label: string; tone: StatusBadgeTone }> = {
   finding: { label: '配達パートナーを手配中', tone: 'info' },
   to_store: { label: 'お店へ向かっています', tone: 'info' },
+  at_store: { label: 'お店に着きました', tone: 'warning' },
   to_customer: { label: 'お届け中', tone: 'info' },
   delivered: { label: 'お届け済み', tone: 'success' },
   not_found: { label: '配達を手配できません', tone: 'danger' },

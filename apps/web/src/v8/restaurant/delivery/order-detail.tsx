@@ -24,7 +24,6 @@ import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-ba
 import {
   DELIVERY_SERVICE_LABELS,
   type DeliveryCancelReasonCode,
-  type DeliveryCourier,
   type DeliveryOrderDetailData,
   type DeliveryOrderStatus,
   type DeliveryUrgency,
@@ -32,7 +31,6 @@ import {
 import { DialogField, DialogNote, RsDialog } from '@/v8/restaurant/booking-kit/public/parts/index'
 import {
   CANCEL_REASON_OPTIONS,
-  COURIER_WORDS,
   DASH,
   SERVICE_TONES,
   formatClock,
@@ -42,6 +40,7 @@ import {
 } from './format'
 import { PendingResultMark, UrgencyMark } from './orders'
 import { isPendingSending, pendingActionWord, PENDING_SENDING_REASON } from './pending-result'
+import LineOrder, { orderNote } from './line/order'
 import styles from './delivery.module.css'
 
 /* キャンセル・拒否は色で責めない（起きたことを文字で伝えるだけ）。 */
@@ -104,16 +103,6 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   )
 }
 
-/** 配達のいまの様子。手配できない時だけ、店の人がすることを出す。 */
-function CourierBand({ courier }: { courier: DeliveryCourier }) {
-  const { label, tone } = COURIER_WORDS[courier.stage]
-  const when = courier.stage === 'to_store' && courier.pickupAt ? `${formatClock(courier.pickupAt)} ごろお店に着きます。`
-    : courier.stage === 'to_customer' && courier.dropoffAt ? `${formatClock(courier.dropoffAt)} ごろお届けします。`
-      : courier.stage === 'returned' ? 'お客さまに会えませんでした。お客さまに連絡して、返金するか決めてください。' : courier.stage === 'not_found' ? 'もう一度手配するか、注文をキャンセルして全額を返してください。' : ''
-  return <Notice tone={tone === 'danger' ? 'danger' : tone === 'warning' ? 'warn' : tone === 'success' ? 'success' : 'info'} density="compact" heading={label}
-    action={courier.trackingUrl ? <Button size="compact" href={courier.trackingUrl} external>位置を見る</Button> : undefined}>{when}</Notice>
-}
-
 export interface OrderDetailDialogProps {
   open: boolean
   loading: boolean
@@ -134,6 +123,8 @@ export interface OrderDetailDialogProps {
   onHandOver: () => void
   /** キャンセルの確認（`dgeTy`）を開く。 */
   onCancelOrder: () => void
+  /** お届けした後の返金の窓を開く。 */
+  onRefund?: () => void
   /** 確認待ちの注文の、確かめた結果を記録する窓を開く。 */
   onConfirmResult: () => void
 }
@@ -155,9 +146,11 @@ export function OrderDetailDialog({
   onReady,
   onHandOver,
   onCancelOrder,
+  onRefund,
   onConfirmResult,
 }: OrderDetailDialogProps) {
   const order = detail?.order ?? null
+  const line = order?.service === 'line'
   const uberOrder = order?.service === 'ubereats'
   const preparing = uberOrder && !uberOrderActionsEnabled
   const items = detail?.items ?? []
@@ -171,10 +164,10 @@ export function OrderDetailDialog({
   const summaryLine = (() => {
     if (!order) return null
     const received = formatClock(order.receivedAt)
-    const wanted = formatClock(order.courier?.pickupAt ?? order.wantedAt)
+    const wanted = formatClock(order.wantedAt)
     const parts: string[] = []
     if (received !== DASH) parts.push(`${received} 受信`)
-    if (wanted !== DASH) parts.push(`${order.service === 'line' ? 'お渡し' : '受け取り希望'} ${wanted}`)
+    if (wanted !== DASH) parts.push(`受け取り希望 ${wanted}`)
     return parts.length > 0 ? parts.join('・') : null
   })()
 
@@ -265,8 +258,8 @@ export function OrderDetailDialog({
         </>
       )
     }
-    if (order.status === 'handed_over' && order.money && order.money.refunded === 0) {
-      return <><Button variant="danger-outline" disabled={busy || blocked} title={blockedTitle} onClick={onCancelOrder}>全額を返金する</Button><span className={styles.spacer} /><Button onClick={onClose}>閉じる</Button></>
+    if (order.status === 'handed_over' && order.money && order.money.refunded === 0 && onRefund) {
+      return <><Button variant="danger-outline" disabled={busy || blocked} title={blockedTitle} onClick={onRefund}>返金する</Button><span className={styles.spacer} /><Button onClick={onClose}>閉じる</Button></>
     }
     return <Button onClick={onClose}>閉じる</Button>
   })()
@@ -274,10 +267,10 @@ export function OrderDetailDialog({
   return (
     <RsDialog
       open={open}
-      title="注文の詳細"
+      title={line && order.customer ? `${order.customer.name} 様` : '注文の詳細'}
       /* 絵の頭は題＋「12:02 受信・受け取り希望 12:15」の1行。共通の窓の任意の引数で出す。 */
-      titleNote={summaryLine}
-      width={DETAIL_WIDTH}
+      titleNote={line ? orderNote(order) : summaryLine}
+      width={line ? 720 : DETAIL_WIDTH}
       top={DETAIL_TOP}
       contentPadding={DETAIL_CONTENT_PAD}
       footerPlain
@@ -305,7 +298,8 @@ export function OrderDetailDialog({
           ) : uberOrder ? (
             <Notice tone="info" density="compact">Uber Eats の準備完了・受け渡し済みは、店舗内の進行記録として更新します。</Notice>
           ) : null}
-          <div className={styles.detailHead} data-direct={order.service === 'line' || undefined}>
+          {line ? <LineOrder order={order} items={items} /> : <>
+          <div className={styles.detailHead}>
             <span className={styles.orderNumber}>{formatOrderNumber(order.orderNumber)}</span>
             {/*
               * 絵（hjdqV）を 1440 で測った結果（2026-10-11）：サービス札は点なし、状態札は点あり、
@@ -316,10 +310,8 @@ export function OrderDetailDialog({
               {order.statusLabel || DASH}
             </StatusBadge>
             {pending ? <PendingResultMark pending={pending} /> : null}
-            {order.service === 'line' ? null : <UrgencyMark urgency={order.urgency} />}
+            <UrgencyMark urgency={order.urgency} />
           </div>
-
-          {order.courier ? <CourierBand courier={order.courier} /> : null}
 
           {pending ? (
             <Notice
@@ -368,24 +360,9 @@ export function OrderDetailDialog({
               <span className={styles.itemName}>合計（税込）</span>
               <span className={styles.itemAmount}>{formatYen(order.totalAmount)}</span>
             </div>
-            {order.money ? <dl className={styles.detailFacts} data-money>
-              <Fact label="うち配達料">{formatYen(order.money.customerFee)}</Fact>
-              <Fact label="配達の料金">{order.courier?.cost == null ? DASH : `${formatYen(order.courier.cost)}`}</Fact>
-              <Fact label="musubo の利用料">{formatYen(order.money.musuboFee)}</Fact>
-              {order.money.refunded > 0 ? <Fact label="返金">{formatYen(order.money.refunded)}</Fact> : null}
-            </dl> : null}
           </DialogField>
 
-          {order.destination ? <DialogField label="お届け先" kind="select" optional={false}>
-            <dl className={styles.detailFacts}>
-              <Fact label="お名前">{order.destination.name}</Fact>
-              <Fact label="住所">{order.destination.address}</Fact>
-              <Fact label="電話">{order.destination.phone}</Fact>
-              <Fact label="配達への伝言">{order.customerNote || DASH}</Fact>
-            </dl>
-          </DialogField> : null}
-
-          {order.destination ? null : <DialogField label="受け取り情報" kind="select" optional={false}>
+          <DialogField label="受け取り情報" kind="select" optional={false}>
             <dl className={styles.detailFacts}>
               <Fact label="受け取り方法">{order.pickupMethod || DASH}</Fact>
               {/* 絵（hjdqV）は同じ日の受け取りなので時刻だけを出す。 */}
@@ -404,7 +381,8 @@ export function OrderDetailDialog({
               ) : null}
               <Fact label="お客様の備考">{order.customerNote || DASH}</Fact>
             </dl>
-          </DialogField>}
+          </DialogField>
+          </>}
 
           {error ? <DialogNote>{error}</DialogNote> : null}
         </>

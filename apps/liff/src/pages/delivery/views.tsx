@@ -15,14 +15,18 @@ import ProductPhoto, { ProductPhotos } from '../../components/ui/product-photo.j
 import StatusView from '../../components/ui/status-view.js';
 import styles from './delivery-order.module.css';
 
-export interface Dish { id: string; name: string; description: string; price: number; photo?: string; soldOut?: boolean }
-export interface Line { dish: Dish; quantity: number }
+/** 料理に足せる物（大盛りなど）。 */
+export interface Extra { id: string; name: string; price: number; soldOut?: boolean }
+export interface Dish { extras?: Extra[]; id: string; name: string; description: string; price: number; photo?: string; soldOut?: boolean }
+export interface Line { dish: Dish; quantity: number; extras?: Extra[] }
 /** 配達の見積もり。支払いの直前に取り直す。 */
 export interface Quote { minutes: string; fee: number; /** 配達料を商品の値段に含めるお店。「○円以上は0円」のお店とは書き方を分ける。 */ included?: boolean }
 export type Stage = 'waiting' | 'cooking' | 'coming' | 'delivered';
 const yen = (value: number) => `${value.toLocaleString('ja-JP')}円`;
 const feeText = (fee: number, included?: boolean) => included ? '0円（商品の代金に含みます）' : yen(fee);
-const total = (lines: Line[]) => lines.reduce((sum, line) => sum + line.dish.price * line.quantity, 0);
+const unit = ({ dish, extras = [] }: Pick<Line, 'dish' | 'extras'>) => dish.price + extras.reduce((sum, extra) => sum + extra.price, 0);
+const total = (lines: Line[]) => lines.reduce((sum, line) => sum + unit(line) * line.quantity, 0);
+const Extras = ({ extras = [] }: { extras?: Extra[] }) => extras.map((extra) => <span key={extra.id} className="block text-xs leading-5 font-normal text-liff-sub">＋ {extra.name}</span>);
 const noop = () => undefined;
 
 function Frame({ title, store, onBack, history, children, bar }: { title: string; store: string; onBack?: () => void; history?: boolean; children: ReactNode; bar?: ReactNode }) {
@@ -64,11 +68,13 @@ function Counter({ value, label }: { value: number; label: string }) {
   </div>;
 }
 
-export function DishDetail({ store, dish, quantity }: { store: string; dish: Dish; quantity: number }) {
-  return <Frame title="メニュー" store={store} onBack={noop} bar={<Button>カートに入れる（{yen(dish.price * quantity)}）</Button>}>
+export function DishDetail({ store, dish, quantity, chosen = [] }: { store: string; dish: Dish; quantity: number; /** 選んだ追加の id。 */ chosen?: string[] }) {
+  const extras = (dish.extras ?? []).filter((extra) => chosen.includes(extra.id));
+  return <Frame title="メニュー" store={store} onBack={noop} bar={<Button>カートに入れる（{yen(unit({ dish, extras }) * quantity)}）</Button>}>
     <ProductPhotos images={dish.photo ? [dish.photo] : []} name={dish.name} />
     <div><h2 className="text-lg leading-7 font-bold text-ink">{dish.name}</h2><p className="mt-1 flex items-baseline gap-2"><strong className="liff-num text-[22px] text-ink">{yen(dish.price)}</strong><span className="text-xs text-liff-sub">税込</span></p></div>
     <p className="text-[13px] leading-6 text-liff-sub">{dish.description}</p>
+    {dish.extras?.length ? <div className="space-y-2"><p className="text-[13px] font-bold text-ink">追加する</p><Card><div className={styles.items}>{dish.extras.map((extra) => <div key={extra.id} className="flex items-center justify-between px-3.5 py-1"><CheckboxField label={extra.name} checked={chosen.includes(extra.id)} disabled={extra.soldOut} onChange={noop} /><span className="liff-num text-[13px] text-ink">{extra.soldOut ? '売り切れ' : `+${yen(extra.price)}`}</span></div>)}</div></Card></div> : null}
     <div className="flex items-center justify-between"><span className="text-[13px] font-bold text-ink">数</span><Counter value={quantity} label="数" /></div>
   </Frame>;
 }
@@ -86,8 +92,8 @@ export function Cart({ store, lines, quote, freeFrom }: { store: string; lines: 
   const gone = lines.some(({ dish }) => dish.soldOut);
   const left = freeFrom ? freeFrom - total(lines) : 0;
   return <Frame title="カート" store={store} onBack={noop} bar={<Button disabled={gone}>{gone ? '売り切れの料理を外してください' : 'ご注文の確認へ進む'}</Button>}>
-    <Card><div className={styles.items}>{lines.map(({ dish, quantity }) => <div key={dish.id} className={styles.line}><ProductPhoto look="cart" src={dish.photo} /><div>
-      <p className="text-[13px] leading-5 font-semibold text-ink">{dish.name}</p><p className="liff-num flex items-center gap-2 text-sm font-bold text-ink">{yen(dish.price)}{dish.soldOut && <Badge tone="neutral">売り切れ</Badge>}</p>
+    <Card><div className={styles.items}>{lines.map(({ dish, quantity, extras }) => <div key={dish.id} className={styles.line}><ProductPhoto look="cart" src={dish.photo} /><div>
+      <p className="text-[13px] leading-5 font-semibold text-ink">{dish.name}<Extras extras={extras} /></p><p className="liff-num flex items-center gap-2 text-sm font-bold text-ink">{yen(unit({ dish, extras }))}{dish.soldOut && <Badge tone="neutral">売り切れ</Badge>}</p>
       <div className="mt-2 flex items-center justify-between"><Counter value={quantity} label={`${dish.name}の数`} /><Button variant="text">外す</Button></div>
     </div></div>)}</div></Card>
     <Card><Sums lines={lines} fee={quote.fee} included={quote.included} minimumNote={left > 0 && !lines.some(({ dish }) => dish.soldOut) ? `あと${yen(left)}で配達料が0円になります` : undefined} /></Card>
@@ -113,9 +119,10 @@ export function DestinationForm({ store, outside = false }: { store: string; out
 export function Confirm({ store, lines, quote, error }: { store: string; lines: Line[]; quote: Quote; error?: string }) {
   return <Frame title="ご注文の確認" store={store} onBack={noop} bar={<Button>お支払いへ進む（{yen(total(lines) + quote.fee)}）</Button>}>
     {error && <FieldError>{error}</FieldError>}
-    <Card><div className="px-3.5 pt-3">{lines.map(({ dish, quantity }) => <p key={dish.id} className="flex justify-between gap-3 py-1 text-[13px] text-ink"><span>{dish.name} × {quantity}</span><span className="liff-num">{yen(dish.price * quantity)}</span></p>)}</div><Sums lines={lines} fee={quote.fee} included={quote.included} /></Card>
+    <Card><div className="px-3.5 pt-3">{lines.map(({ dish, quantity, extras }) => <p key={dish.id} className="flex justify-between gap-3 py-1 text-[13px] text-ink"><span>{dish.name} × {quantity}<Extras extras={extras} /></span><span className="liff-num">{yen(unit({ dish, extras }) * quantity)}</span></p>)}</div><Sums lines={lines} fee={quote.fee} included={quote.included} /></Card>
     <Card><div className="flex items-start justify-between gap-3 p-3.5 text-[13px] leading-6 text-ink"><div><p className="font-bold">お届け先</p><p>見本 花子 様</p><p>〒158-0094 東京都世田谷区玉川1-2-3</p><p>見本マンション 201</p><p className="text-liff-sub">090-0000-0000</p></div><Button variant="inline-action">変更する</Button></div></Card>
     <Card><div className="flex items-center justify-between p-3.5 text-[13px] text-ink"><span className="font-bold">お届けの目安</span><span>約{quote.minutes}分</span></div></Card>
+    <Card><div className="px-3.5 py-1"><CheckboxField label="箸・スプーンをつける" checked onChange={noop} /></div></Card>
     <p className="text-xs leading-5 text-liff-sub">お届けは、Uber Direct の配達パートナーが行います。</p>
     <p className="text-xs leading-5 text-liff-sub">お店が受け付けるとお料理を作り始めます。その後の取り消しは、お店にご連絡ください。カードの番号は、お店にも musubo にも残りません。</p>
     <div className="flex flex-wrap justify-center gap-x-5 gap-y-2"><Button variant="link">特定商取引法に基づく表示</Button><Button variant="link">お店に問い合わせる</Button></div>
@@ -137,7 +144,7 @@ export function OrderStatus({ store, stage, lines, fee }: { store: string; stage
     <div className="px-1 text-center"><p className="text-xl font-bold text-ink">{HEAD[stage].title}</p><p className="mt-2 text-[13px] text-liff-sub">{HEAD[stage].body}</p></div>
     <Card><ol className={styles.steps}>{STAGES.map(([key, label], index) => { const done = all || index < at; return <li key={key} className={`${styles.step} ${done ? styles.done : index === at ? styles.now : ''}`}>
       <span className={styles.dot}>{done ? <Icon name="check" className="h-3.5 w-3.5" /> : index === at ? <Icon name="clock" className="h-3.5 w-3.5" /> : null}</span><span className={`pt-0.5 text-[13px] ${done || index === at ? 'font-bold text-ink' : 'text-liff-sub'}`}>{label}</span><span className="liff-num pt-0.5 text-xs text-liff-sub">{done ? TIMES[index] : ''}</span></li>; })}</ol></Card>
-    <Card><p className="liff-num px-3.5 pt-3 text-xs text-liff-sub">注文番号 LINE-1024</p><div className="px-3.5 pt-1">{lines.map(({ dish, quantity }) => <p key={dish.id} className="flex justify-between py-1 text-[13px] text-ink"><span>{dish.name} × {quantity}</span><span className="liff-num">{yen(dish.price * quantity)}</span></p>)}</div><Sums lines={lines} fee={fee} /></Card>
+    <Card><p className="liff-num px-3.5 pt-3 text-xs text-liff-sub">注文番号 LINE-1024</p><div className="px-3.5 pt-1">{lines.map(({ dish, quantity, extras }) => <p key={dish.id} className="flex justify-between py-1 text-[13px] text-ink"><span>{dish.name} × {quantity}<Extras extras={extras} /></span><span className="liff-num">{yen(unit({ dish, extras }) * quantity)}</span></p>)}</div><Sums lines={lines} fee={fee} /></Card>
     <div className="flex justify-center"><Button variant="link">お店に問い合わせる</Button></div>
   </Frame>;
 }

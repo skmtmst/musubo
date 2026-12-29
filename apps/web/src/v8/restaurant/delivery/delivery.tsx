@@ -63,6 +63,7 @@ import { useUberConnection } from './use-uber-connection'
 import { useLineDeliveryOn } from '@/lib/use-line-delivery-on'
 import DeliveryTabs, { isLineDeliveryView } from './line/tabs'
 import LineDeliveryScreen from './line'
+import RefundDialog from './line/refund'
 import styles from './delivery.module.css'
 import { intakeAutoSendingNotice, intakeConflictNotice, intakeResultNotice, latestSync } from './intake-sync'
 import { intakeAutoSendingOf, isIntakeConflict, useIntakeCheck, useIntakeSync } from './use-intake-sync'
@@ -164,9 +165,11 @@ function DeliveryInner() {
   const renderedCancelTicket = cancelTicket.current
 
   const meta = PAGE_META[view]
+  /** Uber Direct をつないだ店。読み込み中も、ほかの配達サービスの案内を出さない。 */
+  const directOn = useLineDeliveryOn(selectedAccountId, true)
   usePageCrumbs(view === 'orders'
     ? [{ label: 'ダッシュボード', href: '/' }]
-    : [{ label: 'デリバリー受注', href: '/restaurant-test/delivery' }])
+    : [{ label: directOn ? 'デリバリー' : 'デリバリー受注', href: '/restaurant-test/delivery' }])
 
   /* ── 注文一覧（kDQHr） ───────────────────────────────────── */
   const [data, setData] = useState<DeliveryOrdersData | null>(null)
@@ -230,12 +233,13 @@ function DeliveryInner() {
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
   const [detailBusy, setDetailBusy] = useState(false)
+  const [refundOpen, setRefundOpen] = useState(false)
   const [cancelOpen, setCancelOpen] = useState(false)
   const [cancelTarget, setCancelTarget] = useState<DeliveryOrderDetailData['order'] | null>(null)
   const [cancelReason, setCancelReason] = useState<DeliveryCancelReasonCode>('out_of_stock')
   const [cancelBusy, setCancelBusy] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
-  useEffect(() => { setCancelOpen(false); setCancelBusy(false); setCancelError(null) }, [cancelKey])
+  useEffect(() => { setRefundOpen(false); setCancelOpen(false); setCancelBusy(false); setCancelError(null) }, [cancelKey])
 
   /* ── 注文履歴・売上（OzHLO） ─────────────────────────────── */
   const [history, setHistory] = useState<DeliveryHistoryData | null>(null)
@@ -1014,8 +1018,6 @@ function DeliveryInner() {
     />
   ) : (<span className={styles.pendingStore} aria-hidden="true"><EntitySelect aria-label="店舗" noun="店舗" value="" onChange={() => {}} options={[]} disabled /></span>)
 
-  /** Uber Direct をつないだ店。読み込み中も、ほかの配達サービスの案内を出さない。 */
-  const directOn = useLineDeliveryOn(selectedAccountId, true)
   const lineOnly = data ? data.services.some(({ service }) => service === 'line') : directOn
   const picker = view === 'sold-out' || view === 'history' ? undefined : (
     <div className={styles.headActions}>
@@ -1107,6 +1109,7 @@ function DeliveryInner() {
         syncVisible={syncData !== null}
         checkingService={currentIntakeJob?.kind === 'check' ? currentIntakeJob.service ?? null : null}
         onCheckService={(service) => { void checkService(service) }}
+        onReload={() => { void loadOrders(true) }}
         onPage={setPage}
         onPerPage={(next) => { setPerPage(next); setPage(1) }}
       />
@@ -1230,7 +1233,7 @@ function DeliveryInner() {
        */}
       {preparing.dialog}
       <OrderDetailDialog
-        open={Boolean(orderId) && !cancelOpen && !confirmResult.isOpen}
+        open={Boolean(orderId) && !refundOpen && !cancelOpen && !confirmResult.isOpen}
         loading={detailLoading}
         error={detailError}
         detail={currentDetail}
@@ -1256,8 +1259,10 @@ function DeliveryInner() {
           setCancelError(null)
           setCancelOpen(true)
         }}
+        onRefund={() => setRefundOpen(true)}
         onConfirmResult={() => { if (detailOrder) confirmResult.open(detailOrder) }}
       />
+      {refundOpen && currentDetail && selectedAccountId ? <RefundDialog accountId={selectedAccountId} detail={currentDetail} onClose={() => setRefundOpen(false)} onDone={() => { setRefundOpen(false); setNotice({ tone: 'success', text: '返金しました。' }); void loadDetail(currentDetail.order.id, true); void loadOrders(true) }} /> : null}
 
       {confirmResult.dialog}
 

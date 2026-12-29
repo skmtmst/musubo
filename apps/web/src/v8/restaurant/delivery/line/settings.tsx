@@ -11,6 +11,7 @@ import TimeField from '@/components/shared/time-field-v8'
 import { ToggleField } from '@/components/shared/toggle'
 import { customerFee, freeOverFloor, keepTarget, type DeliveryFeeMode, type LineDeliverySettings } from '@/lib/api/helpers/line-delivery'
 import { lowMenus, raiseToFloor, yen } from './prices'
+import { useSoundOn } from './sound'
 import styles from './line.module.css'
 
 /** 純利益の目標の割合。店の値段の 50〜100%。 */
@@ -37,6 +38,7 @@ export function missingFor(value: LineDeliverySettings): Array<{ text: string; a
 /** デリバリー › 設定。受け付け・お客さまの配達料・純利益の目標。 */
 export default function LineSettingsForm({ draft, put, lockedReason }: { draft: LineDeliverySettings; put: (change: Partial<LineDeliverySettings>) => void; lockedReason?: string }) {
   const number = (key: 'prepMinutes' | 'costLimit' | 'fee' | 'freeOver' | 'keepPercent') => (event: { target: { value: string } }) => put({ [key]: Number(event.target.value.replace(/[^0-9]/g, '')) })
+  const [soundOn, setSoundOn] = useSoundOn()
   const missing = missingFor(draft)
   const low = lowMenus(draft)
   const freeFrom = draft.feeMode === 'free_over' ? freeOverFloor(draft.menus, draft) : 0
@@ -50,10 +52,12 @@ export default function LineSettingsForm({ draft, put, lockedReason }: { draft: 
       <Card appearance="outlined" layout="vertical" padding="default" gap="normal">
         <SectionHeader title="受け付け" />
         <ToggleField checked={draft.accepting} disabled={missing.length > 0 && !draft.accepting} lockedReason={lockedReason} description="オフの間は「ただいま受け付けていません」と出ます" onChange={(accepting) => put({ accepting })}>LINE で注文を受ける</ToggleField>
+        <ToggleField checked={draft.autoAccept} lockedReason={lockedReason} description="押さなくても受け付けて、お支払いを確定します" onChange={(autoAccept) => put({ autoAccept })}>自動で受け付ける</ToggleField>
+        <ToggleField checked={soundOn} description="新しい注文と、配達パートナーが着いた時に鳴らします" onChange={setSoundOn}>この端末で音を鳴らす</ToggleField>
         {draft.store ? <p className={styles.split}><span>受け取りのお店</span><strong>{draft.store.name}</strong><span>{draft.store.address ?? '住所がありません'}</span></p> : null}
         <RadioCardGroup legend="受け付ける時間" legendVisible className={`${styles.choices} ${styles.below}`}>
-          <RadioCard name="hours" value="business" height="fit" checked={draft.hoursMode === 'business'} onChange={() => put({ hoursMode: 'business' })} title="営業時間と同じ" />
-          <RadioCard name="hours" value="custom" height="fit" checked={draft.hoursMode === 'custom'} onChange={() => put({ hoursMode: 'custom' })} title="時間を決める" />
+          <RadioCard name="hours" value="business" height="fit" checked={draft.hoursMode === 'business'} onChange={() => put({ hoursMode: 'business' })} title="営業時間と同じ" note="定休日と臨時休業も、そのまま休みになります" />
+          <RadioCard name="hours" value="custom" height="fit" checked={draft.hoursMode === 'custom'} onChange={() => put({ hoursMode: 'custom' })} title="時間を決める" note="営業時間の中で、デリバリーの時間だけ変えます" />
         </RadioCardGroup>
         {draft.hoursMode === 'custom' ? <div className={styles.fields}>
           <div className={styles.field}><Field label="はじまり" optional={false}><TimeField aria-label="はじまり" value={draft.opensAt} onChange={(opensAt) => put({ opensAt })} /></Field></div>

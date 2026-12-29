@@ -43,6 +43,8 @@ import {
   formatOrderNumber,
   formatYen,
 } from './format'
+import MobileTableCards from '@/components/shared/mobile-table-cards'
+import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import styles from './delivery.module.css'
 import { formatNumber } from '@/lib/format'
 
@@ -69,9 +71,11 @@ const SERVICE_OPTIONS = [
 
 function HistoryRow({
   order,
+  direct,
   onOpenOrder,
 }: {
   order: DeliveryHistoryOrder
+  direct: boolean
   onOpenOrder: (id: string) => void
 }) {
   const reason = order.cancelReasonCode ? knownValue(CANCEL_REASON_LABELS, order.cancelReasonCode, '取り消し理由を確認できません') : null
@@ -87,12 +91,12 @@ function HistoryRow({
           <span className={styles.orderNumber}>{formatOrderNumber(order.orderNumber)}</span>
         </Button>
       </Td>
-      <Td>
+      {direct ? <Td><span className={styles.amount}>{order.customerName ?? DASH}</span></Td> : <Td>
         {/* 絵のサービス札（OzHLO）は点なし。状態札だけが点を持つ。 */}
         <StatusBadge tone={knownValue(SERVICE_TONES, order.service, 'neutral')} size="compact" dot={false}>
           {order.serviceLabel || knownValue(DELIVERY_SERVICE_LABELS, order.service, 'サービスを確認できません')}
         </StatusBadge>
-      </Td>
+      </Td>}
       <Td data-list-number>
         <span className={styles.elapsed}>{formatClock(order.receivedAt)}</span>
       </Td>
@@ -110,6 +114,7 @@ function HistoryRow({
             {order.statusLabel || DASH}
           </StatusBadge>
         </span>
+        {order.refunded ? <span className={styles.refunded}>{formatYen(order.refunded)}を返金</span> : null}
       </Td>
     </Tr>
   )
@@ -163,6 +168,7 @@ export default function HistoryBoard({
   onServiceChange,
   onCsv,
 }: HistoryBoardProps) {
+  const phone = useNarrowViewport(767)
   const orders = data?.orders ?? []
   const pageCount = Math.max(1, Math.ceil(orders.length / perPage))
   const currentPage = Math.min(page, pageCount)
@@ -189,14 +195,14 @@ export default function HistoryBoard({
 
   return (
     <>
-      <ListToolbar
+      <div className={hasLine ? styles.flushToolbar : undefined}><ListToolbar
         filters={(
           <>
             {/* 日付は共通の日付の欄。狭い幅でも切れないよう月日の書き方（10/01）で出す。 */}
             <span className={styles.filterDate}>
               <DateField aria-label="日付" displayFormat="short" value={date} onChange={onDateChange} />
             </span>
-            <Select
+            {hasLine ? null : <Select
               aria-label="サービス"
               label="サービス"
               icon={<Funnel size={16} aria-hidden="true" />}
@@ -205,8 +211,8 @@ export default function HistoryBoard({
                 const next = DELIVERY_SERVICES.find((item) => item === value)
                 onServiceChange(next ?? '')
               }}
-              options={SERVICE_OPTIONS.filter((option) => !option.value || (option.value === 'line') === hasLine)}
-            />
+              options={SERVICE_OPTIONS.filter((option) => option.value !== 'line')}
+            />}
           </>
         )}
         trailing={(
@@ -214,10 +220,10 @@ export default function HistoryBoard({
             <Button onClick={onCsv} busy={csvBusy} busyLabel="書き出し中…" disabled={csvDisabled}>
               <Download size={16} aria-hidden="true" />CSVで書き出す
             </Button>
-            <PageSizeSelect value={perPage} onChange={onPerPage} />
+            {hasLine && phone ? null : <PageSizeSelect value={perPage} onChange={onPerPage} />}
           </>
         )}
-      />
+      /></div>
       {csvNote ? <p className={styles.muted}>{csvNote}</p> : null}
 
       {loading && !data ? (
@@ -244,7 +250,10 @@ export default function HistoryBoard({
               valueText={formatYen(totals ? totals.amount : null)}
               detail={<span title={countNote}>{totals ? `${formatNumber(totals.count)}件` : DASH}</span>}
             />
-            {byService.map((row) => (
+            {hasLine ? [
+              <KpiCard key="refund" title="返金" icon={null} value={null} unit="" valueText={formatYen(orders.reduce((sum, order) => sum + (order.refunded ?? 0), 0))} detail={`${formatNumber(orders.filter((order) => order.refunded).length)}件`} />,
+              <KpiCard key="canceled" title="キャンセル" icon={null} value={canceled} unit="件" detail="合計に入れていません" />,
+            ] : byService.map((row) => (
               <KpiCard
                 key={row.service}
                 title={row.label}
@@ -257,10 +266,10 @@ export default function HistoryBoard({
             ))}
           </KpiBand>
 
-          <Card overflow="hidden"><DataTable density="reviews" columnSizing="content" data-design="OzHLO" label="デリバリーの注文履歴"><thead>
+          {hasLine && phone && visible.length > 0 ? <MobileTableCards items={visible.map((order) => ({ id: order.id, name: `${order.customerName ?? DASH}　${formatYen(order.totalAmount)}`, nameTitle: `${order.customerName ?? ''}・注文${order.orderNumber}`, status: <StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">{order.statusLabel || DASH}</StatusBadge>, summary: `${formatClock(order.receivedAt)}・${formatOrderNumber(order.orderNumber)}・${order.itemSummary || DASH}`, metric: order.refunded ? <span className={styles.refunded}>{formatYen(order.refunded)}を返金</span> : undefined, onSelect: () => onOpenOrder(order.id) }))} /> : <Card overflow="hidden"><DataTable density="reviews" columnSizing="content" data-design="OzHLO" label="デリバリーの注文履歴"><thead>
             <TableHeadRow data-table-layout="columns">
               <Th>注文番号</Th>
-              <Th>サービス</Th>
+              <Th>{hasLine ? 'お客さま' : 'サービス'}</Th>
               <Th>時刻</Th>
               <Th grow>注文内容</Th>
               <Th align="right">金額</Th>
@@ -276,10 +285,10 @@ export default function HistoryBoard({
               />
             ) : (
               visible.map((order) => (
-                <HistoryRow key={order.id} order={order} onOpenOrder={onOpenOrder} />
+                <HistoryRow key={order.id} direct={hasLine} order={order} onOpenOrder={onOpenOrder} />
               ))
             )}
-          </tbody></DataTable></Card>
+          </tbody></DataTable></Card>}
 
           {orders.length > 0 ? (
             <>
