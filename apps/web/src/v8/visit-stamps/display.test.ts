@@ -161,3 +161,9 @@ it('昇格をまたぐ知らせはカードの種類名と両方の個数を2行
 it('同じ種類の内訳では名前を重ねて出さない',()=>{
  expect(grantPlacementNote([{ordinal:1,count:1,current:false,cardName:'見本カード'},{ordinal:2,count:2,current:true,cardName:'見本カード'}])).toBe('1枚目に1個、今の2枚目に2個。')
 })
+
+it('長いカード名でも、両方のカードに何個付いたかを短い文で残す', () => {
+  const long = '来店ありがとう特別会員カード'.repeat(4)
+  const note = grantPlacementNote([{ ordinal: 1, count: 1, current: false, cardName: long }, { ordinal: 1, count: 2, current: true, cardName: 'シルバー' }])
+  expect(note).toBe('来店ありがとう特…1枚目に1個、シルバー1枚目に2個。')
+})

@@ -127,7 +127,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const absence = useEventAbsence({ accountId, scope: JSON.stringify([style, date, rosterId]), onSaved: reloadRoster })
   const setup = useStyleSetup(accountId || null, role)
   const setupRest = setupSummary(setup.data, !canManageRole(role))
-  const wizard = useSetupWizard(accountId || null, setup.data?.state, role, setup.reload)
+  const wizard = useSetupWizard(accountId || null, setup.data?.state, role, setup.reload, Boolean(setup.error))
   const { qrRequested } = wizard
   const start = useFirstSteps(accountId || null, role, { style, qrOpen: qrRequested, defaultFolded: true })
   /* 初回ポップアップ（枠 02 ＝ PC / 枠 02b ＝ スマホ下部固定）と、上の帯の「はじめの設定 N/9」の札。 */

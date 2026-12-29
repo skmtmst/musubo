@@ -17,7 +17,7 @@ function setupReturnOf(value: string | null): SetupReturn | null {
 }
 
 /** 登録やはじめの設定とは独立した、設定・ダッシュボードからのスタイル変更だけを開く。 */
-export function useSetupWizard(accountId: string | null, state: StyleState | null | undefined, role: string | null, onChanged: () => void) {
+export function useSetupWizard(accountId: string | null, state: StyleState | null | undefined, role: string | null, onChanged: () => void, loadFailed = false) {
   const router = useListNavigationRouter()
   const params = useSearchParams()
   const setupParam = params.get('setup')
@@ -47,7 +47,8 @@ export function useSetupWizard(accountId: string | null, state: StyleState | nul
 
   return {
     qrRequested,
-    open: active,
+    /** 窓を出しているか、出すための読み込みを待っている間だけ true。読み込みに失敗した時は、ほかの案内を止めない。 */
+    open: active && (Boolean(state) || !loadFailed),
     dialog: active && requestKey && state && canManageRole(role)
       ? <StyleSetupWizard key={requestKey} accountId={requestKey} state={state} initialStep={0} styleOnly onClose={close} />
       : null,

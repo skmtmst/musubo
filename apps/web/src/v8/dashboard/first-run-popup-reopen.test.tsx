@@ -94,8 +94,8 @@ it('ダッシュボードでスタイル選択の窓を開いている間は「�
   })
   const styleState: StyleState = { style: 'restaurant', styleSelected: true, version: 1, answers: {} }
 
-  function DashboardDialogs({ loadedState }: { loadedState: StyleState | null }) {
-    const wizard = useSetupWizard('acc-a', loadedState, 'owner', () => {})
+  function DashboardDialogs({ loadedState, loadFailed }: { loadedState: StyleState | null; loadFailed?: boolean }) {
+    const wizard = useSetupWizard('acc-a', loadedState, 'owner', () => {}, loadFailed)
     const popup = useFirstRunPopup({
       accountId: 'acc-a',
       canManage: true,
@@ -113,6 +113,10 @@ it('ダッシュボードでスタイル選択の窓を開いている間は「�
   // スタイル設定の応答待ちの間も「はじめの設定」を先に出さない
   const view = render(<DashboardDialogs loadedState={null} />)
   expect(screen.queryByRole('dialog', { name: 'はじめの設定を始めましょう' })).toBeNull()
+
+  // 応答が失敗したら、出せないスタイルの窓のために「はじめの設定」を止め続けない
+  view.rerender(<DashboardDialogs loadedState={null} loadFailed />)
+  expect(screen.getByRole('dialog', { name: 'はじめの設定を始めましょう' })).toBeTruthy()
 
   // スタイル選択の窓が開いている間は、その1枚だけが出る
   view.rerender(<DashboardDialogs loadedState={styleState} />)
