@@ -99,7 +99,7 @@ export const accountEmailMethods = {
     viewAttachment: (accountId: string, attachmentId: string, signal?: AbortSignal) =>
       fetchApiBlob(`${accountEmailPath(accountId)}/attachments/${encodeURIComponent(attachmentId)}/view`, { signal }),
     /** 添付を認証付きで取り、ブラウザの保存へ渡す。 */
-    downloadAttachment: (accountId: string, attachmentId: string, filename: string, options?: { stepUpToken?: string }) =>
+    downloadAttachment: (accountId: string, attachmentId: string, filename: string, options?: { stepUpToken?: string; ownStepUp?: boolean }) =>
       downloadApiFile(`${accountEmailPath(accountId)}/attachments/${encodeURIComponent(attachmentId)}`, filename, options),
   },
 }

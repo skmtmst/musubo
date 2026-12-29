@@ -764,6 +764,10 @@
 }
 
 .heading [data-page-heading-actions] { display: inline-flex; align-items: center; gap: var(--polish-space-row); }
+@media (max-width: 480px) {
+  .heading .actions { min-width: 0; max-width: 100%; }
+  .heading [data-page-heading-actions] { flex-wrap: wrap; }
+}
 :global(:root) .narrowHeadingCreate { display: none; }
 @container v8-page (max-width: 1099px) {
   :global(:root) .narrowHeadingCreate { display: inline-flex; align-items: center; order: 1; }

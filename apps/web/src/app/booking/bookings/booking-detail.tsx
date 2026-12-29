@@ -133,7 +133,7 @@ export default function BookingDetailV8({
           </dd>
         </div>
         <div>
-          <dt className="text-ink-faint text-xs">{usageStyle === 'consult' || usageStyle === 'lesson' ? words.history : 'これまでの来店'}</dt>
+          <dt className="text-ink-faint text-xs">{usageStyle === 'consult' || usageStyle === 'lesson' || usageStyle === 'hotel' ? words.history : 'これまでの来店'}</dt>
           <dd className="text-ink mt-0.5" aria-busy={historyLoading}>
             {!accountId ? NOT_AVAILABLE : historyError ? (
               <>

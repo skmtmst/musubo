@@ -110,7 +110,7 @@ const postTestSend = (app: Hono<Env>, env: Env['Bindings']) =>
   app.request('/api/broadcasts/bc-1/test-send', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify({ recipientIds: ['f-1'] }),
   }, env);
 
 describe('D027 POST /api/broadcasts/:id/test-send の10秒制限', () => {

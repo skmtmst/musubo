@@ -2,7 +2,6 @@ import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE } from './coupon-deliv
 import { failOutboundSend } from './outbound-idempotency.js';
 import {
   getFriendById,
-  getFriendByLineUserIdForAccount,
   getLineAccountById,
   getReminderVersionSteps,
   getTemplateById,
@@ -13,6 +12,7 @@ import {
 
 import { resolveReminderSendAt } from '@line-crm/shared';
 import { LineClient } from '@line-crm/line-sdk';
+import { operatorFriendInAccount } from './operator-friend.js';
 import {
   MEET_URL_PATTERN,
   RESERVATION_DATETIME_PATTERN,
@@ -425,15 +425,13 @@ async function resolveSelfRecipient(
   lineAccountId: string,
 ): Promise<ReminderTestRecipientStatus | null> {
   try {
-    const staff = await db.prepare(
-      `SELECT line_user_id FROM staff_members WHERE id = ? AND is_active = 1`,
-    ).bind(staffId).first<{ line_user_id: string | null }>();
-    if (!staff?.line_user_id) return null;
-    const friend = await getFriendByLineUserIdForAccount(db, staff.line_user_id, lineAccountId);
-    if (!friend || friend.line_account_id !== lineAccountId || !friend.is_following) {
-      return null;
-    }
-    return { state: 'ready', recipient: recipientOf(friend), recipientKind: 'self' };
+    const friend = await operatorFriendInAccount(db, staffId, lineAccountId);
+    if (!friend) return null;
+    return {
+      state: 'ready',
+      recipient: recipientOf({ id: friend.id, display_name: friend.displayName, picture_url: friend.pictureUrl }),
+      recipientKind: 'self',
+    };
   } catch {
     // 本人対応の確認自体に失敗した場合は本人宛てを無効化する。
     return null;

@@ -99,7 +99,7 @@ export const opsMethods = {
         // 5xx の本文は共通 fetchApi が画面へ出さない。同期APIの 503 は
         // Stripe 未設定だけなので、利用者が直せる既知の案内へ言い換える。
         if (error instanceof ApiError && error.status === 503) {
-          throw new Error('Stripe の接続設定がまだありません')
+          throw new Error('決済サービスの接続設定がまだありません')
         }
         throw error
       }

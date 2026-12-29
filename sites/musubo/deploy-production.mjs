@@ -27,7 +27,9 @@ export const legacyPublicFiles = [
   "index.html",
 ];
 
-export const publicFiles = [
+// The 18 files served from the 2026-10 redesign until the 3D top page. Accepted as a
+// before-state so the first 3D deploy can add its files.
+export const flatPublicFiles = [
   ...legacyPublicFiles,
   "404.html",
   "assets/og.png",
@@ -37,6 +39,19 @@ export const publicFiles = [
   "assets/icon-512.png",
   "assets/site.webmanifest",
 ];
+
+export const publicFiles = [
+  ...flatPublicFiles,
+  "assets/home3d/home3d.css",
+  "assets/home3d/home3d.js",
+  "assets/home3d/logo.png",
+];
+// Every before-state a deploy may start from, newest first.
+export const knownPublicFiles = [publicFiles, flatPublicFiles, legacyPublicFiles];
+// Folders a served file needs. `mkdir -p` only adds missing ones.
+export const publicDirectories = [
+  ...new Set(publicFiles.map((file) => dirname(file)).filter((dir) => dir !== ".")),
+].sort();
 
 const hostFiles = [".user.ini", "default_page.png"];
 const rootNamesFor = (files) =>
@@ -82,8 +97,7 @@ export function validateRemoteState({ rootNames, apexFiles, symlinks }) {
       `apexにシンボリックリンクがあります。配備しません: ${links.join(", ")}`,
     );
   for (const [served, roots, files] of [
-    [publicFiles, expectedRootNames, expectedApexFiles],
-    [legacyPublicFiles, legacyRootNames, legacyApexFiles],
+    ...knownPublicFiles.map((served) => [served, rootNamesFor(served), [...served, ...hostFiles]]),
   ]) {
     if (actualRoot === [...roots].sort().join("\n") && actualFiles === [...files].sort().join("\n"))
       return served;
@@ -130,7 +144,7 @@ function validateChecksums(value, files = publicFiles) {
 
 export function remoteInstall(id, user, beforeChecksums, beforeFiles = publicFiles) {
   if (!/^\d{14}-[0-9a-f]{12}$/.test(id)) throw new Error("Invalid release ID");
-  if (beforeFiles !== publicFiles && beforeFiles !== legacyPublicFiles)
+  if (!knownPublicFiles.includes(beforeFiles))
     throw new Error("配信前のファイル一覧が不正です");
   const verifiedBefore = validateChecksums(beforeChecksums, beforeFiles);
   const rootInventory = rootNamesFor(beforeFiles).join("|") + "|";
@@ -202,7 +216,7 @@ trap finish EXIT
 test "$(readlink -f "$root")" = "$root"
 test ! -L "$root"
 test "$(find "$root" -mindepth 1 -maxdepth 1 -printf '%f\\n' | LC_ALL=C sort | tr '\\n' '|')" = ${quote(rootInventory)}
-test "$(find "$root" -mindepth 1 -maxdepth 2 -type f -printf '%P\\n' | grep -v '^stg\\.musubo\\.jp/' | LC_ALL=C sort | tr '\\n' '|')" = ${quote(apexInventory)}
+test "$(find "$root" -mindepth 1 -type f -printf '%P\\n' | grep -v '^stg\\.musubo\\.jp/' | LC_ALL=C sort | tr '\\n' '|')" = ${quote(apexInventory)}
 test -z "$(find "$root" -type l -print -quit)"
 cd "$root"
 printf '%s\\n' ${quote(verifiedBefore)} | sha256sum -c -
@@ -226,6 +240,7 @@ sha256sum -c SHA256SUMS
 test "$(find . -type f -printf '%P\\n' | LC_ALL=C sort | tr '\\n' '|')" = ${quote([...publicFiles, "SHA256SUMS"].sort().join("|") + "|")}
 umask 022
 started=1
+mkdir -p ${publicDirectories.map((dir) => quote(`${target}/${dir}`)).join(" ")}
 ${installLines}
 cd "$root"
 sha256sum -c "$backup/payload/SHA256SUMS"
@@ -293,7 +308,7 @@ async function main() {
     `find ${quote(target)} -mindepth 1 -maxdepth 1 -printf '%f\\n' | LC_ALL=C sort`,
   );
   const apexFiles = remote(
-    `find ${quote(target)} -mindepth 1 -maxdepth 2 -type f -printf '%P\\n' | grep -v '^stg\\.musubo\\.jp/' | LC_ALL=C sort`,
+    `find ${quote(target)} -mindepth 1 -type f -printf '%P\\n' | grep -v '^stg\\.musubo\\.jp/' | LC_ALL=C sort`,
   );
   const symlinks = remote(`find ${quote(target)} -type l -printf '%P\\n'`);
   const beforeFiles = validateRemoteState({ rootNames, apexFiles, symlinks });
@@ -319,7 +334,7 @@ async function main() {
   }
 
   console.log(
-    `対象: ${config.origin} / [Xserver apex]\nSHA: ${sha}\n配信中の構成: ${beforeFiles === legacyPublicFiles ? "刷新前（新ファイルを追加します）" : "刷新後"}\nモード: ${apply ? "apply" : "dry-run"}\n生成物: ${work}`,
+    `対象: ${config.origin} / [Xserver apex]\nSHA: ${sha}\n配信中の構成: ${beforeFiles === publicFiles ? "今の構成" : `前の構成（新しいファイルを${publicFiles.length - beforeFiles.length}件追加します）`}\nモード: ${apply ? "apply" : "dry-run"}\n生成物: ${work}`,
   );
   console.log("遠隔ファイル一覧:");
   console.log(lines(rootNames).join("\n"));

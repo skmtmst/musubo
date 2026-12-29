@@ -7,6 +7,7 @@ import { describeApiFailure } from '@/components/shared/api-error-message'
 import Dialog from '@/components/shared/dialog'
 import { EntityPickerField } from '@/components/shared/entity-picker'
 import ListState from '@/components/shared/list-state'
+import Notice from '@/components/shared/notice'
 import Select from '@/components/shared/select'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
 import { useAccount } from '@/contexts/account-context'
@@ -100,7 +101,8 @@ export default function AiConnectConsent() {
             <EntityPickerField kind="line_account" label="つなぐアカウント" noun="アカウント" title="つなぐアカウントを選ぶ" value={accountId} items={accounts.map((account) => ({ id: account.id, name: `アカウント：${account.name}` }))} onChange={(id) => setAccountId(id ?? '')} />
             <Select size="full" aria-label="期限" value={days} options={EXPIRY_OPTIONS} onChange={setDays} />
           </div>
-          <p className={styles.text}>つないだ後の戻り先：<strong>{request.host}</strong><br />名前に覚えがない時は、つながないでください。</p>
+          <p className={styles.text}>つないだ後の戻り先：<strong>{request.host}</strong>{request.desktop ? null : <><br />名前に覚えがない時は、つながないでください。</>}</p>
+          {request.desktop ? <Notice tone="warn">いま自分のパソコンの AI アプリでつなぎ始めた時だけ、進んでください。メールやチャットのリンクから来た時は、やめてください。この後に開くページの URL は、だれにも送らないでください。</Notice> : null}
           <section className={styles.can} aria-label={`${app} ができること`}>
             <h3 className={styles.heading}>{app} ができること</h3>
             <ul className={styles.list}>{CAN.map((text) => <li key={text} className={styles.item}><Check size={16} aria-hidden="true" className={styles.mark} />{text}</li>)}</ul>
