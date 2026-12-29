@@ -31,7 +31,19 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
     api: {
       ...actual.api,
       folders: { ...actual.api.folders, list: folderList },
-      affiliates: { ...actual.api.affiliates, list: affiliatesList, allReport, settlementPreview, update: updateAffiliate },
+      affiliates: {
+        ...actual.api.affiliates,
+        list: affiliatesList,
+        allReport,
+        settlementPreview,
+        update: updateAffiliate,
+        reportV2: async () => ({
+          success: true,
+          data: { clicks: 3, friendAdds: 2, conversionsApproved: 2, conversionsPending: 0, conversionsRejected: 0, confirmedReward: 3000, byOffer: [], conversionsByPoint: [], duplicateFlags: [] },
+        }),
+        links: async () => ({ success: true, data: [] }),
+        journeys: async () => ({ success: true, data: [], nextCursor: null }),
+      },
       affiliateOffers: { ...actual.api.affiliateOffers, list: offersList },
       conversionApprovals: { ...actual.api.conversionApprovals, list: approvalsList },
       accountSettings: { ...actual.api.accountSettings, getLinkBaseUrl: async () => ({ success: true, data: null }) },
@@ -205,6 +217,33 @@ describe('V8 アフィリエイター：読み込みの状態と報酬', () => {
     }
     expect(reward('少ない人')).toContain('¥3,000')
     expect(reward('多い人')).toContain('¥10,000')
+  })
+
+  it('詳細引き出しの支払いタブで今回の締めと支払いの取り決めを共通の詳細本文に並べる', async () => {
+    settlementPreview.mockResolvedValue({
+      success: true,
+      data: {
+        totalAmount: 13000,
+        conversionCount: 2,
+        periodFrom: '2026-09-01',
+        periodTo: '2026-09-30',
+        affiliates: [{ affiliateId: 'af-2', affiliateName: '多い人', amount: 10000, conversionCount: 2, bankProfileRegistered: true }],
+      },
+    })
+    await render()
+    const openLink = [...host.querySelectorAll<HTMLAnchorElement>('tbody tr a[data-row-link]')].find((a) => a.textContent === '多い人')!
+    await act(async () => { fireEvent.click(openLink) })
+    const dialog = await screen.findByRole('dialog')
+    const settlementBefore = dialog.querySelector('section[aria-label="今回の締め"]')
+    expect(settlementBefore?.closest('[hidden]')).not.toBeNull()
+
+    await act(async () => { fireEvent.click(within(dialog).getByRole('tab', { name: '支払い', exact: true })) })
+    const settlementSection = dialog.querySelector('section[aria-label="今回の締め"]')!
+    expect(settlementSection.closest('[hidden]')).toBeNull()
+    await waitFor(() => expect(settlementSection.textContent).toContain('登録済み'))
+    const detailContainer = settlementSection.parentElement!
+    expect(detailContainer.hasAttribute('data-detail-content')).toBe(true)
+    expect(settlementSection.nextElementSibling?.textContent).toContain('支払いの取り決め')
   })
 })
 

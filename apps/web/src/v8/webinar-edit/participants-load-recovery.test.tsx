@@ -108,7 +108,8 @@ describe('ウェビナー参加者の失敗表示と再試行', () => {
     const cards = [...container.querySelectorAll('[data-kpi-strip] > [data-design-version]')]
     expect(cards).toHaveLength(4)
     for (const card of cards) {
-      expect(card.textContent).toContain('読み込んでいます')
+      expect(card.textContent).not.toContain('読み込んでいます')
+    expect(card.querySelector('[data-kpi-skeleton]')).not.toBeNull()
       expect(card.getAttribute('aria-busy')).toBe('true')
     }
   })

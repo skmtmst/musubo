@@ -22,7 +22,10 @@ const dbMocks = {
   getAffiliateLinkByRefCode: vi.fn(),
   incrementAffiliateLinkClick: vi.fn(),
 };
-vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('@line-crm/db', async (original) => {
+  const { followTimeSql } = await original<typeof import('@line-crm/db')>();
+  return { ...dbMocks, followTimeSql };
+});
 
 // 差替済みのヘルパを入口へ接続するため、モック登録後に読み込む。
 const worker = (await import('../index.js')).default;

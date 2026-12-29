@@ -228,7 +228,7 @@ export function overviewBandCells(args: {
       icon: <ListChecks size={16} aria-hidden="true" />,
       value: outgoing === null ? null : outgoing.length,
       unit: '件',
-      detail: outgoingLoading ? '読み込んでいます' : outgoing === null || active === null ? '読み込めませんでした' : `有効 ${active}・停止中 ${outgoing.length - active}`,
+      detail: outgoingLoading ? null : outgoing === null || active === null ? '読み込めませんでした' : `有効 ${active}・停止中 ${outgoing.length - active}`,
       loading: outgoingLoading,
     },
     {
@@ -237,7 +237,7 @@ export function overviewBandCells(args: {
       icon: <Send size={16} aria-hidden="true" />,
       value: summary ? summary.outgoing : null,
       unit: '回',
-      detail: summaryLoading ? '読み込んでいます' : summary ? `成功 ${formatNumber(Math.max(0, summary.outgoing - summary.outgoingFailed))} 回` : '集計を読み込めませんでした',
+      detail: summaryLoading ? null : summary ? `成功 ${formatNumber(Math.max(0, summary.outgoing - summary.outgoingFailed))} 回` : '集計を読み込めませんでした',
       loading: summaryLoading,
     },
     {
@@ -246,7 +246,7 @@ export function overviewBandCells(args: {
       icon: <TriangleAlert size={16} aria-hidden="true" />,
       value: summary ? summary.failed : null,
       unit: '件',
-      detail: summaryLoading ? '読み込んでいます' : summary ? '「やり取りの記録」からやり直せます' : '集計を読み込めませんでした',
+      detail: summaryLoading || summary ? '「やり取りの記録」からやり直せます' : '集計を読み込めませんでした',
       loading: summaryLoading,
     },
     {
@@ -255,7 +255,7 @@ export function overviewBandCells(args: {
       icon: <Inbox size={16} aria-hidden="true" />,
       value: incomingCount,
       unit: '件',
-      detail: summaryLoading ? '読み込んでいます' : summary ? `直近30日 ${formatNumber(summary.incoming)} 回` : '集計を読み込めませんでした',
+      detail: summaryLoading ? null : summary ? `直近30日 ${formatNumber(summary.incoming)} 回` : '集計を読み込めませんでした',
       loading: incomingLoading,
     },
   ]

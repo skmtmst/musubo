@@ -203,6 +203,7 @@ export async function setPlatformAdminActive(
 // ---------------------------------------------------------------------------
 
 export const PLATFORM_AUDIT_ACTIONS = [
+  'tenant.personal-data.preview',
   'application.contact',
   'application.approve',
   'application.invite',
@@ -214,6 +215,10 @@ export const PLATFORM_AUDIT_ACTIONS = [
   'individual_quote.resolve_send',
   'tenant.create',
   'tenant.status.change',
+  'retention.counts.view',
+  'retention.email.review',
+  'retention.email.unreview',
+  'retention.email.view',
   'tenant.feature_packs.change',
   'tenant.musubo_pricing.switch',
   'impersonation.start',

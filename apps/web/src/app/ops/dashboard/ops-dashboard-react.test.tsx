@@ -89,7 +89,11 @@ describe('売上の前月比', () => {
       await flush()
       const chip = host.querySelector(`[data-kpi-delta="${tone}"]`)
       expect(chip?.textContent).toContain(label)
-      if (delta !== 0) expect(chip?.parentElement?.querySelector(delta > 0 ? '.lucide-arrow-up' : '.lucide-arrow-down')).toBeTruthy()
+      if (delta !== 0) {
+        const selector = delta > 0 ? '.lucide-arrow-up' : '.lucide-arrow-down'
+        expect(chip?.parentElement?.querySelectorAll(selector)).toHaveLength(1)
+        expect(chip?.parentElement?.children).toHaveLength(1)
+      }
       expect(host.textContent).toContain('9月17日 10:00時点')
     } finally { payload.kpis.revenueDelta = original }
   })

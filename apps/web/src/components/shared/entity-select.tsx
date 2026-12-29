@@ -1,6 +1,6 @@
 'use client'
 
-import dynamic from 'next/dynamic'
+import dynamic from '@/components/shared/deferred-component'
 import { useId } from 'react'
 import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'

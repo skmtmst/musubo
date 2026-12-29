@@ -39,7 +39,10 @@ const dbMocks = {
   // URL 解決が使うアカウント設定の読込を差し替える。
   getLinkBaseUrl: vi.fn().mockResolvedValue(null),
 };
-vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('@line-crm/db', async (importOriginal) => {
+  const { followTimeSql } = await importOriginal<typeof import('@line-crm/db')>();
+  return { ...dbMocks, followTimeSql };
+});
 
 const deliveryMocks = { deliverMileageReward: vi.fn() };
 vi.mock('../features/mileage/mileage-reward-delivery.js', () => deliveryMocks);

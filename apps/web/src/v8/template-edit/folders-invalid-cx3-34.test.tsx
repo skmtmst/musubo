@@ -129,7 +129,8 @@ afterEach(() => {
 })
 
 it.each(['message', 'rich'] as const)('%s のフォルダが不正なら入力を残して読み直す', async kind => {
-  listFolders.mockResolvedValueOnce({ success: true, data: {} }).mockResolvedValue({ success: true, data: [{ id: 'folder', name: '予約' }] })
+  const folders = kind === 'message' ? listFolders : assetFoldersList
+  folders.mockReset().mockResolvedValueOnce({ success: true, data: {} }).mockResolvedValue({ success: true, data: [{ id: 'folder', name: '予約' }] })
   await act(async () => { root.render(kind === 'message' ? <TemplateMessageEditor id={null} visual={false} /> : <TemplateRichEditor />) })
   await flush()
   expect(screen.getByText(/フォルダを読み込めませんでした/)).toBeTruthy()

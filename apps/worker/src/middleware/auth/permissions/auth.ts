@@ -5,6 +5,8 @@ import { DELIVERY_API_PERMISSIONS } from '@line-crm/shared';
 const STAFF_API_PERMISSIONS: Array<[string, string]> = [
   ['/api/auth/two-factor/policy', 'auth.mfa.policy'],
   ...DELIVERY_API_PERMISSIONS,
+  // 運営画面の入口。実際の利用可否は route の platform_admins と書込権限で確認する。
+  ['/api/ops/retention', '/ops'],
   ['/api/inbox', '/chats'], ['/api/chats', '/chats'], ['/api/conversations', '/chats'],
   ['/api/account-email', '/chats'], ['/api/support', '/chats'], ['/api/operators', '/chats'],
   ['/api/friends', '/friends'], ['/api/tags', '/tags'], ['/api/friend-fields', '/tags'],

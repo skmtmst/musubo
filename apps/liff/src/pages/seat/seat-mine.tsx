@@ -36,8 +36,8 @@ export function activeStoreWaitlists(
 }
 
 /**
- * 予約を変える・取り消す (絵なし。③の「予約を変える・取り消す」と LINE の案内から開く)。
- * これからの予約を早い順に並べ、締め切り前だけ「日時・人数を変える」「取り消す」を出す。
+ * 予約を変更する・取り消す (絵なし。③の「予約を変更する・取り消す」と LINE の案内から開く)。
+ * これからの予約を早い順に並べ、締め切り前だけ「日時・人数を変更する」「取り消す」を出す。
  * 予約の下には本人の有効な「空いたら知らせる」を並べ、0件のときは見出しごと出さない。
  */
 export default function SeatMine({
@@ -161,7 +161,7 @@ export default function SeatMine({
                 <div className="mt-3"><ActionGroup equalWidth>
                   {b.status === 'confirmed' && (
                     <Button variant="card-action" onClick={() => onChange(b)}>
-                      日時・人数を変える
+                      日時・人数を変更する
                     </Button>
                   )}
                   <Button variant="card-danger" onClick={() => onCancel(b)}>

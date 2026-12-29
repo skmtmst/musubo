@@ -4,10 +4,12 @@ import { expect, it } from 'vitest'
 import { ApiError } from '@/lib/api'
 import { STATE_TEXT, notConnectedText } from '@/components/shared/not-connected'
 
-it('読込中の理由は共通の言葉で描く', () => {
+it('読込中は骨組みと読み上げの状態で伝え、補足を重ねない', () => {
   stats.load.mockReturnValue(new Promise(() => {}))
   const view = drawFields()
-  expect(view.details()).toEqual(Array(4).fill(STATE_TEXT.loading))
+  expect(view.container.querySelectorAll('[data-kpi-skeleton]')).toHaveLength(4)
+  expect(view.container.querySelectorAll('[aria-busy="true"]')).toHaveLength(4)
+  expect(view.details().some(text => text?.includes(STATE_TEXT.loading))).toBe(false)
 })
 
 it('取得失敗は読込中と区別する', async () => {

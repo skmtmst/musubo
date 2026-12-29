@@ -47,6 +47,7 @@ describe('OrderDetailDialog / CancelOrderDialog 原型名・異常数量・送�
         error={null}
         detail={detail}
         busy={false}
+        roleKnown
         canManage
         uberOrderActionsEnabled={false}
         onClose={vi.fn()}

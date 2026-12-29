@@ -96,7 +96,7 @@ for (const width of [1152, 1440]) for (const route of routes) test(`一覧の道
   } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
 })
 
-for (const width of [1152, 1440, 1920]) test(`/ops の数と前月比が重ならず数字の読みやすさを保つ ${width}`, async () => {
+for (const width of [1024, 1152, 1440, 1920]) test(`/ops の数と前月比が重ならず数字の読みやすさを保つ ${width}`, async () => {
   const browser = await connectGuardBrowser()
   let page
   try {
@@ -104,8 +104,24 @@ for (const width of [1152, 1440, 1920]) test(`/ops の数と前月比が重な�
     const geometry = await page.evaluate(kpiGeometry)
     const overflow = await page.evaluate(scanLayoutOverflow)
     const overlaps = (await page.evaluate(scanLayoutDefects)).filter(f => f.kind === 'overlap')
-    await save(page, `ops-${width}`, { geometry, overflow, overlaps })
+    const revenueLabel = await page.evaluate(() => {
+      const btn = document.querySelector('button[aria-label="今月の売上の説明"]')
+      const span = btn?.querySelector('span')
+      if (!btn || !span) return null
+      const range = document.createRange()
+      range.selectNodeContents(span)
+      const tr = range.getBoundingClientRect()
+      const br = btn.getBoundingClientRect()
+      return {
+        sw: btn.scrollWidth,
+        cw: btn.clientWidth,
+        overflowRight: Number((tr.right - br.right).toFixed(2)),
+      }
+    })
+    await save(page, `ops-${width}`, { geometry, overflow, overlaps, revenueLabel })
     checkKpis(geometry)
+    assert.ok(revenueLabel, '今月の売上の説明トリガーがある')
+    assert.ok(revenueLabel.sw <= revenueLabel.cw + 1 && revenueLabel.overflowRight <= 0.5, `今月の売上の題がボタン枠からはみ出す: ${JSON.stringify(revenueLabel)}`)
     assert.equal(overflow.pageX, false)
     assert.deepEqual(overflow.outOfMain, [])
     assert.deepEqual(overlaps, [])

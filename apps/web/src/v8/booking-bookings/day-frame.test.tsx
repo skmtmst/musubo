@@ -44,16 +44,20 @@ test('次の予約は実データから詳細を開き、狭い板の入口か�
 
 test('未取得の一覧に前の数と次の予約を出さず、閲覧者の変更入口を隠す', () => {
   verifiedStaffRole('viewer')
-  render(<PeopleDayFrame view="day" date="2026-10-15" rows={[row]} ready={false} availability={{ status: 'error', slots: [] }} actions={null} canWrite={false} onOpen={() => {}}>盤</PeopleDayFrame>)
+  const { container } = render(<PeopleDayFrame view="day" date="2026-10-15" rows={[row]} ready={false} loading={false} availability={{ status: 'error', slots: [] }} actions={null} canWrite={false} onOpen={() => {}}>盤</PeopleDayFrame>)
   expect(screen.queryByRole('button', { name: '詳細を見る' })).toBeNull()
   expect(screen.queryByRole('link', { name: '日時を変更する' })).toBeNull()
   expect(screen.getByText(/閲覧のみで見ています/)).toBeTruthy()
   expect(screen.getByText('読み込めませんでした')).toBeTruthy()
+  expect(container.querySelectorAll('[data-kpi-strip] [aria-busy="true"]')).toHaveLength(0)
+  expect([...container.querySelectorAll('[data-kpi-number]')].map(node => node.textContent)).toEqual(['—', '—', '—', '—'])
 })
 
 test('日付やアカウントを読み直している間は、前の空き枠の数も残さない', () => {
   const { container } = render(<PeopleDayFrame view="day" date="2026-10-15" rows={[row]} ready={false} availability={{ status: 'ready', slots: [slot] }} actions={null} canWrite={false} onOpen={() => {}}>盤</PeopleDayFrame>)
-  expect([...container.querySelectorAll('[data-kpi-number]')].map(node => node.textContent)).toEqual(['—', '—', '—', '—'])
+  expect(container.querySelectorAll('[data-kpi-number]')).toHaveLength(0)
+  expect(container.querySelectorAll('[data-kpi-strip] [aria-busy="true"]')).toHaveLength(4)
+  expect(container.querySelectorAll('[data-kpi-skeleton]')).toHaveLength(4)
 })
 
 test('pending表記も承認が必要な件数へ含め、売上の確定分へ混ぜない', () => {

@@ -163,6 +163,10 @@ export async function reconcileMusuboLineResumption(env: WorkerBindings, tenantI
       inactive_reason=NULL,inactive_reason_detail=NULL,inactivated_at=NULL,updated_at=?
       WHERE id=? AND tenant_id=? AND is_active=0 AND archived_at IS NULL AND changes()=1`)
       .bind(activatedAt, line.line_account_id, tenantId),
+    env.DB.prepare(`UPDATE tenants SET retention_anchor_at=NULL,purge_requested_at=NULL,data_purged_at=NULL,updated_at=?
+      WHERE id=? AND changes()=1 AND EXISTS (SELECT 1 FROM musubo_tenant_billing
+        WHERE tenant_id=? AND status IN ('active','trialing') AND resumed_at=?)`)
+      .bind(activatedAt, tenantId, tenantId, activatedAt),
   ]);
   if (updates.some((result) => (result.meta?.changes ?? 0) !== 1)) {
     throw new Error('LINE resumption was not committed');
