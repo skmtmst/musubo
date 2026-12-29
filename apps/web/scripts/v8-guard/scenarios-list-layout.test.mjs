@@ -34,6 +34,7 @@ async function measure(page) {
         const nameStyle = name ? getComputedStyle(name) : null
         return { id, cellCount, name: name ? { text: name.textContent, title: name.title, whiteSpace: nameStyle.whiteSpace, overflow: nameStyle.overflow, textOverflow: nameStyle.textOverflow, box: r(name) } : null,
         text: row.innerText, countText: row.children[2].innerText,
+        countLead: row.children[2].firstElementChild ? r(row.children[2].firstElementChild) : null,
         detail: row.children[2].children[1]?.lastElementChild ? r(row.children[2].children[1].lastElementChild) : null,
         count: r(row.children[2]), menu: r(row.children[4]),
         bars: [...row.querySelectorAll('[role="progressbar"]')].map(bar => ({ box: r(bar), value: bar.getAttribute('aria-valuenow'), max: bar.getAttribute('aria-valuemax'), label: bar.getAttribute('aria-label') })),
@@ -60,8 +61,7 @@ function numbersPreserved(row) {
   return Number(row.bars[0].value) === completed && Number(row.bars[0].max) === enrolled && row.countText.includes(`登録した ${enrolled.toLocaleString('en-US')} 人の ${Math.round(completed / enrolled * 100)}%`)
 }
 function healthy(m) {
-  const detailRight = m.rows.find(row => row.bars?.length === 1)?.detail?.right
-  return m.table.right <= m.main.right + 1 && m.columns.length === 5 && Math.abs(m.columns[2].width - 230) <= 1 && m.dataRowCount > 0 && m.rows.length === m.dataRowCount && m.fullRowCount === m.dataRowCount && m.rows.every(row => row.cellCount === 5 && row.name?.whiteSpace === 'nowrap' && row.name.overflow === 'hidden' && row.name.textOverflow === 'ellipsis' && row.name.title === row.name.text && row.name.box.width > 0 && numbersPreserved(row) && (row.id !== 'counts-zero' || row.detail && Math.abs(row.detail.right - detailRight) <= 1) && row.count.right <= m.main.right + 1 && row.menu.right <= m.main.right + 1 && row.bars.every(bar => bar.box.width >= 32) && row.actions.length > 0 && row.actions.every(action => action.box.width > 0 && action.box.height > 0 && action.box.right <= m.main.right + 1))
+  return m.table.right <= m.main.right + 1 && m.columns.length === 5 && Math.abs(m.columns[2].width - 230) <= 1 && m.dataRowCount > 0 && m.rows.length === m.dataRowCount && m.fullRowCount === m.dataRowCount && m.rows.every(row => row.cellCount === 5 && row.name?.whiteSpace === 'nowrap' && row.name.overflow === 'hidden' && row.name.textOverflow === 'ellipsis' && row.name.title === row.name.text && row.name.box.width > 0 && numbersPreserved(row) && (row.id !== 'counts-zero' || row.detail && row.countLead && Math.abs(row.detail.left - row.countLead.left) <= 1) && row.bars.every(bar => Math.abs(bar.box.left - row.countLead.left) <= 1) && row.count.right <= m.main.right + 1 && row.menu.right <= m.main.right + 1 && row.bars.every(bar => bar.box.width >= 32) && row.actions.length > 0 && row.actions.every(action => action.box.width > 0 && action.box.height > 0 && action.box.right <= m.main.right + 1))
 }
 for (const width of [1152, 1440]) {
   test(`シナリオの実表で人数と操作を収め、固定名列の故障を検出する ${width}`, async () => {
@@ -140,7 +140,7 @@ for (const width of [1152, 1440]) {
         countFaults.push({ id: item.id, broken, restored: true })
       }
       const zeroDetail = page.locator('tr[data-row-id="counts-zero"] > td').nth(2)
-      await zeroDetail.evaluate(cell => { cell.lastElementChild.style.justifyContent = 'flex-start' })
+      await zeroDetail.evaluate(cell => { cell.lastElementChild.style.justifyContent = 'flex-end' })
       const alignmentFault = await measure(page)
       expect(valid(alignmentFault)).toBe(false)
       await zeroDetail.evaluate(cell => cell.lastElementChild.style.removeProperty('justify-content'))
