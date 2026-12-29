@@ -75,7 +75,7 @@ export default function MusuboLineRemovalDialog({ lineId, activeCount = 2, onClo
         : state.phase === 'ended' ? <div className={styles.result} role="status">
           <span className={styles.resultIcon} aria-hidden="true">✓</span>
           <div><h3>LINEの利用を終了しました</h3>
-            <p>{activeCount > 2 ? 'ほかのLINE' : state.otherLineName}は引き続き利用できます。次の請求から減額します。</p></div></div>
+            <p className={styles.resultText}>{activeCount > 2 ? 'ほかのLINE' : state.otherLineName}は引き続き利用できます。次の請求から減額します。</p></div></div>
         : state.phase === 'scheduled' ? <div className={styles.result} role="status">
           <span className={styles.resultIcon} aria-hidden="true">✓</span>
           <div><h3>{date(state.requestedEndAt)}に終了します</h3>

@@ -9,4 +9,5 @@
 .result { display: flex; align-items: center; gap: var(--mp-px-18); border-radius: var(--mp-px-12); background: var(--mp-color-eff8f2); padding: var(--mp-px-24); }
 .resultIcon { display: grid; place-items: center; flex: none; width: var(--mp-px-48); height: var(--mp-px-48); border-radius: 50%; background: var(--mp-color-dbf1e3); color: var(--mp-color-087c43); font-size: var(--mp-px-22); font-weight: 700; }
 .result h3 { margin: 0 0 var(--mp-px-8); font-size: var(--mp-px-18); }
+.resultText { font-size: var(--mp-px-13); }
 .result p { margin: 0; color: var(--mp-color-59687b); font-size: var(--mp-px-13); line-height: 1.6; }
