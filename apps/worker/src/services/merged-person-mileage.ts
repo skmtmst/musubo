@@ -1,7 +1,7 @@
 import { mileageSnapshotSql } from '../features/identity/index.js';
 
 type Lot = {id:string;key:string;remaining:number;status:string;expires:string|null};
-type Snapshot = {balances?:[string,string,string,number,number,number][];ledger:{n:number;last:number|null};fills:{id:string;metadata:string}[];lots:(Lot|[string,number,number,string,string|null])[];keys?:string[];wallets:unknown[]};
+type Snapshot = {balances?:[string,string,string,number,number,number][];ledger:{n:number;last:number|null};fills:{id:string;metadata:string}[];lots:(Lot|[string,number,number,string,string|null])[];keys?:string[];wallets:{program:string;key:string;available:number;pending:number}[]};
 function lots(snapshot:Snapshot):Lot[] {
   return snapshot.lots.map(lot => Array.isArray(lot) ? {id:lot[0],key:snapshot.keys![lot[1]],remaining:lot[2],status:lot[3],expires:lot[4]} : lot);
 }
@@ -25,7 +25,7 @@ export async function prepareMergedPersonMileage(db:D1Database, uid:string, frie
   const ids = new Set(oldRows.map(row=>row.id));
   const relevant = (s:Snapshot) => lots(s).filter(lot=>ids.has(lot.id)).map(({key:_key,...rest})=>rest);
   const fills = (s:Snapshot) => s.fills.filter(row=>ids.has(row.id));
-  const unchanged = original !== null && oldRows.length===ledger.results.length
+  const notMoved = original !== null && oldRows.length===ledger.results.length
     && JSON.stringify(relevant(original))===JSON.stringify(relevant(snapshot))
     && JSON.stringify(fills(original))===JSON.stringify(fills(snapshot))
     && (!original.balances || JSON.stringify(original.balances.filter(row=>row[0]===friendId))===JSON.stringify(snapshot.balances?.filter(row=>row[0]===friendId)));
@@ -36,6 +36,28 @@ export async function prepareMergedPersonMileage(db:D1Database, uid:string, frie
     if(row.status==='pending') amount.pending += row.amount;
     amounts.set(row.program_id,amount);
   }
+  const positions = await db.prepare(`SELECT l.program_id,l.status,l.remaining_amount,l.ledger_entry_id FROM mileage_grant_lots l WHERE beneficiary_key=?`).bind('user:'+uid).all<{program_id:string;status:string;remaining_amount:number;ledger_entry_id:string}>();
+  const debts = (rows:{program_id:string;metadata:string|null}[],program:string) => rows.filter(row=>row.program_id===program).reduce((n,row)=>{
+    const m=JSON.parse(row.metadata || '{}');
+    return n+Math.max(0,Number(m?.lotShortfall || 0)-Number(m?.lotShortfallReturned || 0));
+  },0);
+  const allLedger=await db.prepare('SELECT program_id,metadata FROM mileage_ledger WHERE beneficiary_user_id=?').bind(uid).all<{program_id:string;metadata:string|null}>();
+  const programs=new Set([...amounts.keys(),...positions.results.map(row=>row.program_id),...allLedger.results.map(row=>row.program_id)]);
+  const consistent=[...programs].every(program=>{
+    const own=amounts.get(program) ?? {available:0,pending:0};
+    const volume=(status:string,ownOnly:boolean)=>positions.results.filter(row=>row.program_id===program && row.status===status && (!ownOnly || ids.has(row.ledger_entry_id))).reduce((n,row)=>n+row.remaining_amount,0);
+    const ownDebt=debts(oldRows,program);
+    const restDebt=debts(allLedger.results,program)-ownDebt;
+    const balances=snapshot.balances?.filter(row=>row[1]===program) ?? [];
+    const balance=(status:string)=>balances.filter(row=>row[2]===status).reduce((n,row)=>n+row[5],0);
+    const wallet=snapshot.wallets.find(row=>row.program===program && row.key==='user:'+uid);
+    return balance('available')===(wallet?.available ?? 0) && balance('pending')===(wallet?.pending ?? 0)
+      && own.available>=0 && own.pending>=0
+      && own.available===volume('available',true)-ownDebt
+      && balance('available')-own.available>=0 && balance('pending')-own.pending>=0
+      && balance('available')-own.available===volume('available',false)-volume('available',true)-restDebt;
+  });
+  const unchanged=notMoved && consistent;
   const total = [...amounts.values()].reduce((n,a)=>n+a.available+a.pending,0);
   const visible = await db.prepare(`SELECT program_id,
     COALESCE(SUM(CASE WHEN status='available' THEN amount ELSE 0 END),0) AS n,
@@ -60,7 +82,7 @@ export async function prepareMergedPersonMileage(db:D1Database, uid:string, frie
   });
   const unadjustableProgram = residualPrograms.some(row=>row.program_id!=='default');
   const lastBlocked = linked?.n===1 && (residualPrograms.length>0 || (!unchanged && Boolean(pending)));
-  return {guard,binds,hasOthers:Number(linked?.n)>1,record:!!record,unchanged,lastBlocked,unadjustableProgram,total,pending:hasPending,
+  return {guard,binds,hasOthers:Number(linked?.n)>1,record:!!record,notMoved,hasLedger:ledger.results.length>0,unchanged,lastBlocked,unadjustableProgram,total,pending:hasPending,
     restore:(won:string,wonBinds:unknown[]):D1PreparedStatement[]=> {
       if(!unchanged) return [];
       const statements = [db.prepare(`UPDATE mileage_ledger SET beneficiary_user_id=NULL,metadata=json_remove(metadata,'$._identityMileageMove')

@@ -121,7 +121,7 @@ it('動いた分は承知なしで止め、承知した解除でも最後の人�
   const w=seed(); try {
     await grant(w.db,'fa',150,'a'); await grant(w.db,'fb',70,'b'); await merge(w);
     await adj(w.db,'fb',10,'later');
-    expect(await release(w,'fb')).toContain('名寄せの時の');
+    expect(await release(w,'fb')).toContain('名寄せの後にマイルが動いた');
     const person = w.raw.prepare('SELECT user_id u FROM friends WHERE id=\'fb\'').get() as {u:string};
     const revision = ()=>(w.raw.prepare('SELECT revision r FROM users WHERE id=?').get(person.u) as {r:number}).r;
     await unlinkMergedPersonFriend(w.db,actor,person.u,'fb',{expectedRevision:revision(),reason:'別人でした',acknowledgeMileageRetention:true});

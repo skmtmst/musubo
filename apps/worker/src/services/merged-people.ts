@@ -1,3 +1,4 @@
+import { resolveMileageSource } from './mileage-ec-source.js';
 import { prepareMergedPersonMileage } from './merged-person-mileage.js';
 import type {
   MergedPersonDeliveryPriority,
@@ -695,14 +696,27 @@ export async function unlinkMergedPersonFriend(
     throw new MergedPersonError(404, 'PERSON_LINK_NOT_FOUND', '解除する友だちの結び付けが見つかりません');
   }
   const mileage = await prepareMergedPersonMileage(db,id,friendId,actor.tenantId);
-  if (mileage.lastBlocked) throw new MergedPersonError(409,'MILEAGE_LAST_LINK', mileage.unadjustableProgram
+  const source = await resolveMileageSource(db,friend.line_account_id);
+  // 判定に使う設定と接続の写しも、解除の書き込み条件に含める。
+  const sourceSql = `SELECT json_array(
+    (SELECT json_group_array(json_array(key,value)) FROM (SELECT key,value FROM account_settings WHERE line_account_id=? ORDER BY key)),
+    (SELECT COUNT(*) FROM ec_connectors WHERE line_account_id=? AND provider='ec_cube' AND status='connected'),
+    (SELECT COUNT(*) FROM nen_ec_member_snapshots s JOIN friends f ON f.id=s.friend_id WHERE f.line_account_id=?)) AS value`;
+  const sourceBinds=[friend.line_account_id,friend.line_account_id,friend.line_account_id];
+  const sourceSnapshot=await db.prepare(sourceSql).bind(...sourceBinds).first<{value:string}>();
+  if(await resolveMileageSource(db,friend.line_account_id)!==source) throw staleError();
+  mileage.binds.push(...sourceBinds,sourceSnapshot!.value);
+  mileage.guard+=` AND (${sourceSql})=?`;
+  if (mileage.lastBlocked && source!=='ec') throw new MergedPersonError(409,'MILEAGE_LAST_LINK', mileage.unadjustableProgram
     ? 'マイル明細では調整できない別のプログラムのマイルが残っているため解除できません。管理者に残高を確認してください'
     : mileage.pending
     ? '確定待ちのマイルは「減らす」で調整できません。確定または取消の処理が終わってから、使えるマイルをマイル明細の「減らす」で0にして解除し、解除した後に「増やす」で付け直してください'
     : '先にマイル明細の「減らす」で0にしてから解除し、解除した後に「増やす」で付け直してください');
-  if (mileage.hasOthers && mileage.record && !mileage.unchanged && request.acknowledgeMileageRetention !== true) {
-    const name = await db.prepare('SELECT display_name FROM friends WHERE id=?').bind(friendId).first<{display_name:string}>();
-    throw new MergedPersonError(409,'MILEAGE_RETENTION_CONFIRM', `名寄せの後にマイルが動いたため、マイルは残る人に付いたままになります（名寄せの時の${name?.display_name || 'この友だち'}さんのマイル：${mileage.total}）。このまま解除する時は、解除した後にマイル明細の「増やす」「減らす」で調整してください`);
+  if (((mileage.hasOthers && mileage.hasLedger && !mileage.unchanged) || (mileage.lastBlocked && source==='ec')) && request.acknowledgeMileageRetention !== true) {
+    const message=mileage.lastBlocked
+      ? 'この店のマイルは EC で管理しています。musubo に残っているマイルは、解除すると画面から見えなくなります。EC の残高は変わりません'
+      : `${mileage.record && !mileage.notMoved ? '名寄せの後にマイルが動いたため、' : 'マイルを一緒に使っているため、分けて戻せません。'}マイルは残る人に付いたままになります。${source==='ec' ? 'この店のマイルは EC で管理しています。EC の残高は変わりません' : 'このまま解除する時は、解除した後にマイル明細の「増やす」「減らす」で調整してください'}`;
+    throw new MergedPersonError(409,'MILEAGE_RETENTION_CONFIRM',message);
   }
   /*
    * 解除と一緒に、解除した友だち由来の設定を整理する。採用値の情報源を
