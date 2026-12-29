@@ -1,5 +1,6 @@
 'use client'
 
+import { useStaffIdentity } from '@/lib/staff-role'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type AffiliateSettlementResume } from '@/lib/api'
 import type { UnpaidSettlementPage } from '@/lib/api/types/affiliates'
@@ -15,7 +16,7 @@ import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { PayoutStepUpDialog } from './payment-dialogs'
 import { payoutPreparationFailure, existingPayoutMessage, PAYOUT_UNSURE, downloadPayout } from './payout-preparation'
 import { formatYen } from './display'
-import { listHeldPayoutExports } from './payout-export-memory'
+import { releasePayoutExport, listHeldPayoutExports } from './payout-export-memory'
 import { notifyToast } from '@/components/shared/toast'
 import { TableSkeleton } from '@/components/shared/skeleton'
 
@@ -29,10 +30,12 @@ function announceExported(item: Item) {
 export function UnpaidSettlements({ accountId, currentSettlementId, currentReady = true, accountName = accountId }: {
   accountId: string; currentSettlementId?: string; currentReady?: boolean; accountName?: string
 }) {
+  const identity = useStaffIdentity()
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const [page, setPage] = useState(1)
   const [data, setData] = useState<UnpaidSettlementPage | null>(null)
+  const [confirmed, setConfirmed] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [error, setError] = useState('')
@@ -50,12 +53,24 @@ export function UnpaidSettlements({ accountId, currentSettlementId, currentReady
       const response = await api.affiliates.unpaidSettlements(accountId, (page - 1) * 50)
       if (seq !== generation.current) return
       if (!response.success || !Array.isArray(response.data?.items)) throw new Error('締めを読み込めませんでした')
+      const receipts = listHeldPayoutExports(accountId).filter(row => !response.data.items.some(item => item.settlementId === row.settlementId))
+      const checked = await Promise.all(receipts.map(async receipt => {
+        try {
+          const result = await api.affiliates.settlementCurrent(accountId, receipt)
+          if (!result.success) return null
+          const batch = result.data?.batch
+          if (!batch || batch.id !== receipt.batchId) { releasePayoutExport(receipt.batchId); return null }
+          return batch.state !== 'created' ? receipt.batchId : null
+        } catch { return null }
+      }))
+      if (seq !== generation.current) return
+      setConfirmed(checked.filter((id): id is string => Boolean(id)))
       setData(response.data)
       if (!response.data.items.length && page > 1) setPage(value => value - 1)
     } catch (cause) {
       if (seq === generation.current) setLoadError(describeApiFailure(cause, '未払いの締めの読み込み'))
     } finally { if (seq === generation.current) setLoading(false) }
-  }, [accountId, page])
+  }, [accountId, page, identity?.id])
   useEffect(() => { void load(); return () => { generation.current += 1 } }, [load])
   const refresh = () => { setError(''); setExisting(null); invalidateApiReads('/api/affiliate-settlements'); void load() }
   const remove = (item: Item) => setData(value => value ? { ...value, items: value.items.filter(row => row.settlementId !== item.settlementId) } : value)
@@ -67,10 +82,16 @@ export function UnpaidSettlements({ accountId, currentSettlementId, currentReady
     setExisting(null)
     try {
       const current = await api.affiliates.settlementCurrent(accountId, { periodFrom: item.periodFrom, periodTo: item.periodTo, settlementId: item.settlementId })
-      if (!current.success || current.data?.settlementId !== item.settlementId) throw new Error('締めが変わりました。読み直してください')
+      if (!current.success) throw new Error('締めを読み直せませんでした')
+      if (current.data?.settlementId !== item.settlementId) {
+        const stale = listHeldPayoutExports(accountId).find(row => row.settlementId === item.settlementId)
+        if (stale) releasePayoutExport(stale.batchId)
+        throw new Error('締めが変わりました。読み直してください')
+      }
       if (seq !== generation.current) return
       const receipt = listHeldPayoutExports(accountId).find(held => held.settlementId === item.settlementId)
       if (receipt && current.data.batch?.id !== receipt.batchId) {
+        releasePayoutExport(receipt.batchId)
         setError('受け取り待ちの振込データを確認できません。読み直してください。')
         return
       }
@@ -103,9 +124,9 @@ export function UnpaidSettlements({ accountId, currentSettlementId, currentReady
     } finally { if (seq === generation.current) setBusy(false) }
   }
   const held = listHeldPayoutExports(accountId)
-  const recovered: Item[] = held.filter(row => row.settlementId && !data?.items.some(item => item.settlementId === row.settlementId))
+  const recovered: Item[] = held.filter(row => confirmed.includes(row.batchId) && row.settlementId && !data?.items.some(item => item.settlementId === row.settlementId))
     .map(row => ({ ...row }))
-  const items = currentReady ? [...(data?.items ?? []), ...recovered].filter(item => item.settlementId !== currentSettlementId) : []
+  const items = currentReady ? [...(data?.items ?? []), ...recovered].filter(item => item.settlementId !== currentSettlementId).sort((a, b) => a.periodFrom.localeCompare(b.periodFrom)) : []
 
   if (!loading && !loadError && !items.length && !data?.hasMore && page === 1) return null
   return <Card padding="default" layout="vertical" gap="normal" aria-label="まだ振り込んでいない締め" aria-busy={loading}>
@@ -123,15 +144,15 @@ export function UnpaidSettlements({ accountId, currentSettlementId, currentReady
         {!data ? <TableSkeleton columns={['50%', '50%', '60%', '80%']} rows={2} rowHeight={52} /> : <tbody>{items.map(item => <Tr key={item.settlementId}>
           <Td>{new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'long', timeZone: 'Asia/Tokyo' }).format(new Date(item.periodFrom))}</Td>
           <Td align="right">{item.payeeCount} 人</Td><Td align="right">{formatYen(item.totalAmount)}</Td>
-          <ActionCell><Button disabled={busy || loading} onClick={() => { void prepare(item) }}>{held.some(row => row.settlementId === item.settlementId) ? 'CSVを受け取る' : 'CSVを作る'}</Button></ActionCell>
+          <ActionCell><Button disabled={busy || loading} onClick={() => { void prepare(item) }}>{recovered.some(row => row.settlementId === item.settlementId) ? 'CSVを受け取る' : 'CSVを作る'}</Button></ActionCell>
         </Tr>)}</tbody>}
       </DataTable>}
     {data && (page > 1 || data.hasMore) ? <CursorPagination page={page} pageSize={50} shown={items.length} total={null} hasNext={data.hasMore}
       disabled={busy || loading} onPrevious={() => setPage(page - 1)} onNext={() => setPage(page + 1)} ariaLabel="未払いの締めのページ送り" /> : null}
-    {target ? <PayoutStepUpDialog batch={target.batch} accountId={accountId} period={target.item}
+    {target ? <PayoutStepUpDialog batch={target.batch} accountId={accountId} accountName={accountName} period={target.item}
       onClose={() => { setTarget(null); refresh() }}
       onFoundExported={() => { /* 窓の対象は本人確認が終わるまで固定する */ }}
       onAlreadyExported={() => { announceExported(target.item); remove(target.item); setTarget(null); refresh() }}
-      onExported={url => { if (!mounted.current) { notifyToast(`${accountName}の銀行用CSVを書き出しました。`, { tone: 'info' }); downloadPayout(url); return }; remove(target.item); setTarget(null); downloadPayout(url); refresh() }} /> : null}
+      onExported={url => { if (!mounted.current) return; remove(target.item); setTarget(null); downloadPayout(url); refresh() }} /> : null}
   </Card>
 }

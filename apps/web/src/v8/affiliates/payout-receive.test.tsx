@@ -1,3 +1,4 @@
+import { rememberStaffIdentity } from '@/lib/staff-identity-state'
 // @vitest-environment happy-dom
 /* 確認役の再現用。fetch だけを差し替え、画面と API の層は本物を通す。 */
 import React from 'react'
@@ -33,6 +34,7 @@ const batchBody = () => ({ id: 'b-past', state: s.batch!, lineCount: 1, payeeCou
 const ledger = (id: string, period: typeof NOW, amount: number, batch: unknown) => ({ settlementId: id, state: 'closed', version: 1, closedAt: period.periodFrom, totalAmount: amount, conversionCount: 1, ...period, batch, affiliates: [{ ...person, amount, statementIssued: false }] })
 
 beforeEach(() => {
+  rememberStaffIdentity({ id: 'staff-a' } as Parameters<typeof rememberStaffIdentity>[0])
   flushListUrlState()
   window.history.replaceState(null, '', '/affiliates?tab=payment')
   Object.assign(s, { batch: null, extraNow: false, nowClosed: false, currentReads: 0, exportCalls: 0, onExport: null, otherExportedFirst: false })
@@ -40,6 +42,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
     const url = new URL(String(input))
     const p = url.pathname
+    if (new URL(String(input)).pathname === '/api/staff/me') return json({ success: true, data: { id: 'staff-a', role: 'owner' } })
     const shop = url.searchParams.get('lineAccountId')
     if (p === '/api/affiliate-settlements/unpaid') {
       const items = [
