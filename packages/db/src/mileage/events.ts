@@ -140,12 +140,13 @@ export async function postMileageEntry(
           engagement_event_id, mileage_rule_id, entry_type, status, amount, reason, source,
           source_event_id, idempotency_key, reverses_entry_id, metadata,
           occurred_at, created_at)
-       ${values.sql}`,
+       ${values.sql.replace('?, ?, ?', '?, ?, COALESCE(?, (SELECT user_id FROM friends WHERE id = ?))')}`,
     )
     .bind(
       id,
       programId,
       beneficiaryUserId,
+      input.beneficiaryFriendId ?? null,
       input.beneficiaryFriendId ?? null,
       input.engagementEventId ?? null,
       input.mileageRuleId ?? null,
