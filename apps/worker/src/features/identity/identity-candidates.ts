@@ -664,6 +664,9 @@ export async function decideIdentityCandidate(
         ) VALUES (?, ?, 'active', ?, ?, 1, ?, ?, ?)`,
       ).bind(userId, row.tenant_id, displayName, displayName, actor.id, now, now),
     );
+    const size = await db.prepare(`SELECT length(CAST(snapshot AS BLOB)) AS bytes FROM (${mileageSnapshotSql()})`)
+      .bind(userId,row.left_subject_id,row.right_subject_id).first<{bytes:number}>();
+    if (Number(size?.bytes) > 850_000) throw new IdentityCandidateError(409,'MILEAGE_RECORD_TOO_LARGE','マイルの記録が多いため、安全に名寄せできません。管理者にご相談ください');
     const mileageEventId = crypto.randomUUID();
     statements.push(recordMileageBefore(db, mileageEventId, row.tenant_id, userId, row.id,
       [row.left_subject_id, row.right_subject_id], actor, now, candidateGuard, [...versionBinds]));
@@ -704,6 +707,8 @@ export async function decideIdentityCandidate(
     }
     statements.push(db.prepare(`UPDATE identity_events SET after_json=(${mileageSnapshotSql()}) WHERE id=? AND ${candidateGuard}`)
       .bind(userId,row.left_subject_id,row.right_subject_id,mileageEventId,...versionBinds));
+    statements.push(db.prepare(`UPDATE identity_events SET after_json=json('MILEAGE_RECORD_TOO_LARGE') WHERE id=?
+      AND length(CAST(before_json AS BLOB))+length(CAST(after_json AS BLOB))>1900000`).bind(mileageEventId));
     /*
      * 結び付きが変わるので本人の版を進める。後に開いた保存は409になり、
      * 古い採用値・配信順位が再保存されない。新規作成の本人も+1されるが、
@@ -803,6 +808,9 @@ export async function decideIdentityCandidate(
   try {
     results = await db.batch(statements) as Array<{ meta?: { changes?: number } }>;
   } catch (error) {
+    if (String(error).toLowerCase().includes('malformed json')) {
+      throw new IdentityCandidateError(409,'MILEAGE_RECORD_TOO_LARGE','マイルの記録が大きいか、記録を保存できないため名寄せを止めました。管理者にご相談ください');
+    }
     throw mapCandidateWriteError(error);
   }
   if (!candidateBatchApplied(results, friendUpdateIndexes, linkInsertIndexes)) {

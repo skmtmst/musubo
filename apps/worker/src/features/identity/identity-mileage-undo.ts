@@ -4,16 +4,23 @@ import { walletRowScopeSql } from '@line-crm/db';
 export const mileageUndoMessage = '名寄せの後にマイルが動いたため、まとめて取り消せません。統合ユーザーの詳細で1人ずつ「解除する」を押し、マイルはマイル明細の「増やす」「減らす」で調整してください';
 
 // 台帳は件数と末尾だけを記録する。行番号の全列挙を避け、山と財布は元の持ち主も保存する。
-export function mileageSnapshotSql(): string {
+export function mileageSnapshotSql(compact = true): string {
   const ledgerScope = `(${walletRowScopeSql('ml', 'uid', 'fa')} OR ${walletRowScopeSql('ml', 'NULL', 'fa')} OR ${walletRowScopeSql('ml', 'NULL', 'fb')})`;
+  // 山の持ち主は辞書の番号にし、同じ長い本人IDを山ごとに保存しない。
+  const lotValue = compact
+    ? "json_array(ledger_entry_id,CASE beneficiary_key WHEN 'user:'||uid THEN 0 WHEN 'friend:'||fa THEN 1 ELSE 2 END,remaining_amount,status,expires_at)"
+    : "json_object('id',ledger_entry_id,'key',beneficiary_key,'remaining',remaining_amount,'status',status,'expires',expires_at)";
   return `WITH scope AS (SELECT ? AS uid, ? AS fa, ? AS fb)
     SELECT json_object(
       'friends', json((SELECT json_group_array(json_object('id',id,'uid',user_id)) FROM (SELECT id,user_id FROM friends,scope WHERE id IN (fa,fb) ORDER BY id))),
       'ledger', json((SELECT json_object('n',COUNT(*),'last',MAX(ml.rowid)) FROM mileage_ledger ml,scope WHERE ${ledgerScope})),
       'fills', json((SELECT json_group_array(json_object('id',id,'metadata',metadata)) FROM (SELECT ml.id,ml.metadata FROM mileage_ledger ml,scope WHERE ${ledgerScope} AND metadata LIKE '%lotShortfall%' ORDER BY id))),
-      'lots', json((SELECT json_group_array(json_object('id',ledger_entry_id,'key',beneficiary_key,'remaining',remaining_amount,'status',status,'expires',expires_at)) FROM (SELECT * FROM mileage_grant_lots,scope WHERE beneficiary_key IN ('user:'||uid,'friend:'||fa,'friend:'||fb) ORDER BY ledger_entry_id))),
+      ${compact ? `'balances', json((SELECT json_group_array(json_array(beneficiary_friend_id,program_id,status,n,last,amount)) FROM (SELECT ml.beneficiary_friend_id,ml.program_id,ml.status,COUNT(*) AS n,MAX(ml.rowid) AS last,SUM(ml.amount) AS amount FROM mileage_ledger ml,scope WHERE ${ledgerScope} GROUP BY ml.program_id,ml.status,ml.beneficiary_friend_id ORDER BY ml.beneficiary_friend_id,ml.program_id,ml.status))),` : ''}
+      ${compact ? "'keys', json_array('user:'||uid,'friend:'||fa,'friend:'||fb)," : ''}
+      'lots', json((SELECT json_group_array(${lotValue}) FROM (SELECT * FROM mileage_grant_lots,scope WHERE beneficiary_key IN ('user:'||uid,'friend:'||fa,'friend:'||fb) ORDER BY ledger_entry_id))),
       'wallets', json((SELECT json_group_array(json_object('program',program_id,'key',beneficiary_key,'available',available,'pending',pending,'version',version)) FROM (SELECT * FROM mileage_wallets,scope WHERE beneficiary_key IN ('user:'||uid,'friend:'||fa,'friend:'||fb) ORDER BY program_id,beneficiary_key)))
     ) AS snapshot FROM scope`;
+
 }
 
 export function recordMileageBefore(db: D1Database, eventId: string, tenant: string, uid: string, candidate: string, friends: string[], actor: {id:string;name:string}, now: string, guard: string, binds: unknown[]): D1PreparedStatement {
@@ -30,7 +37,7 @@ export async function prepareMileageUndo(db: D1Database, candidate: string, uid:
     return {guard,binds:['user:'+uid],restore:()=>[]};
   }
   // 自分の復元で条件が変わるため、判定のINSERTだけで検査し、残りはその判定の印で守る。
-  const guard = `(${mileageSnapshotSql()}) = ?`;
+  const guard = `(${mileageSnapshotSql(Boolean(JSON.parse(record.after_json).keys))}) = ?`;
   const binds = [uid,...friends,record.after_json];
   return {guard,binds,restore:(won,wonBinds)=> {
     const before = JSON.parse(record.before_json) as {friends:{id:string;uid:string|null}[];lots:{id:string;key:string}[];wallets:{program:string;key:string;available:number;pending:number}[]};
@@ -38,9 +45,10 @@ export async function prepareMileageUndo(db: D1Database, candidate: string, uid:
     for (const friend of before.friends) {
       statements.push(db.prepare(`UPDATE mileage_ledger SET beneficiary_user_id=NULL,metadata=json_remove(metadata,'$._identityMileageMove') WHERE beneficiary_friend_id=? AND beneficiary_user_id=? AND json_extract(metadata,'$._identityMileageMove')=? AND ${won}`).bind(friend.id,uid,record.id,...wonBinds));
     }
-    const lots = JSON.stringify(before.lots);
-    statements.push(db.prepare(`UPDATE mileage_grant_lots SET beneficiary_key=(SELECT json_extract(value,'$.key') FROM json_each(?) WHERE json_extract(value,'$.id')=ledger_entry_id)
-      WHERE ledger_entry_id IN(SELECT json_extract(value,'$.id') FROM json_each(?)) AND ${won}`).bind(lots,lots,...wonBinds));
+    const compact = before as unknown as {keys?:string[];lots:unknown[]};
+    const lots = JSON.stringify(compact.keys ? compact.lots.map(value => { const lot = value as [string,number]; return {id:lot[0],key:compact.keys![lot[1]]}; }) : before.lots);
+    statements.push(db.prepare(`UPDATE mileage_grant_lots SET beneficiary_key=json_extract(original.value,'$.key') FROM json_each(?) AS original
+      WHERE ledger_entry_id=json_extract(original.value,'$.id') AND ${won}`).bind(lots,...wonBinds));
     // 財布は元の額へ戻す。新設した本人の財布は行を残して0にする。
     statements.push(db.prepare(`UPDATE mileage_wallets SET available=0,pending=0,version=version+1 WHERE beneficiary_key=? AND ${won}`).bind('user:'+uid,...wonBinds));
     for (const wallet of before.wallets) {
