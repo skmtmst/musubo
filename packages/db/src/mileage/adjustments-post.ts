@@ -9,7 +9,7 @@ import { buildAdjustmentFingerprint, adjustmentResult, repairAdjustmentLotShortf
 export async function postMileageAdjustment(
   db: D1Database,
   input: PostMileageAdjustmentInput,
-  approval?: { guard: SqlPart; afterWrite: (entryId: string) => D1PreparedStatement },
+  approval?: { guard: SqlPart; afterWrite: (entryId: string) => D1PreparedStatement[]; assertPending: () => Promise<void> },
 ): Promise<MileageAdjustmentResult> {
   if (!Number.isInteger(input.amount) || input.amount === 0) {
     throw new Error('Mileage adjustment amount must be a non-zero integer');
@@ -24,6 +24,10 @@ export async function postMileageAdjustment(
     .first<MileageLedgerEntry>();
   if (existing) {
     const result = adjustmentResult(existing, fingerprint, true);
+    if (approval) {
+      await approval.assertPending();
+      await db.batch(approval.afterWrite(existing.id));
+    }
     // 初回の取り直し batch が落ちた再送は、ここで残りを取り直す。
     // 台帳・残高には触らない。印と残高超過の上限で二重消費しない。
     if (input.amount < 0) {
@@ -111,7 +115,7 @@ export async function postMileageAdjustment(
         lotId: id, programId, amount: input.amount, beneficiaryUserId: null, beneficiaryFriendId: friend.id,
         won: { sql: `EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ?)`, binds: [id] },
       });
-      return { guard: lots.guard, statements: [insertAdjustment(lots.guard), ...lots.statements, ...(approval ? [approval.afterWrite(id)] : [])] };
+      return { guard: lots.guard, statements: [insertAdjustment(lots.guard), ...lots.statements, ...(approval ? approval.afterWrite(id) : [])] };
     }, async () => (await findOwn()) !== null);
     const own = await findOwn();
     if (own) {
@@ -135,13 +139,14 @@ export async function postMileageAdjustment(
   // - 読み直して使える分が足りなければ「残高が足りない」で断る。上限まで組み直しても書けなければ、何も書かずに失敗を返す。
   const spend = -input.amount;
   for (let attempt = 0; attempt < LOT_PLAN_TRIES; attempt += 1) {
+    if (approval) await approval.assertPending();
     const current = await db
       .prepare(`SELECT id, user_id FROM friends WHERE id = ? AND line_account_id = ?`)
       .bind(input.friendId, input.lineAccountId)
       .first<{ id: string; user_id: string | null }>();
     if (!current) throw new MileageAdjustmentError('friend_not_found');
     if (!lotsTable) {
-      const results = await db.batch([insertAdjustment(), ...(approval ? [approval.afterWrite(id)] : [])]);
+      const results = await db.batch([insertAdjustment(), ...(approval ? approval.afterWrite(id) : [])]);
       if (Number(results[0]?.meta?.changes ?? 0) > 0) break;
       const replay = await findAdjustment(db, programId, input.idempotencyKey);
       if (replay) return adjustmentResult(replay, fingerprint, true);
@@ -192,7 +197,7 @@ export async function postMileageAdjustment(
           WHERE ledger_entry_id IN (SELECT json_extract(value, '$.lotId') FROM json_each(?))
             AND EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ?)`,
       ).bind(plan, plan, plan, id),
-      ...(approval ? [approval.afterWrite(id)] : []),
+      ...(approval ? approval.afterWrite(id) : []),
     ]);
     if (Number(results[0]?.meta?.changes ?? 0) > 0) break;
     const replay = await findAdjustment(db, programId, input.idempotencyKey);

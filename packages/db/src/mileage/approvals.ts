@@ -682,6 +682,7 @@ export async function approveMileageAdjustmentRequest(
   }
   assertDifferentApprover(request, input.staffId);
 
+  const approvalEventId = crypto.randomUUID();
   const signedAmount = request.direction === 'decrease' ? -request.amount : request.amount;
   const result = await postMileageAdjustment(db, {
     friendId: request.friend_id,
@@ -696,25 +697,39 @@ export async function approveMileageAdjustmentRequest(
     expiresAt: request.expires_at,
     notifyFriend: request.notify_friend === 1,
   }, {
+    assertPending: async () => {
+      const current = await getMileageAdjustmentApprovalRequest(db, request.id);
+      if (!current || current.status !== 'pending') {
+        throw new MileageV6Error('approval_request_not_pending', 'この依頼はすでに処理されています', 409);
+      }
+    },
     guard: { sql: "EXISTS (SELECT 1 FROM mileage_adjustment_approval_requests WHERE id = ? AND status = 'pending')", binds: [request.id] },
-    afterWrite: (entryId) => db.prepare(
+    afterWrite: (entryId) => [db.prepare(
+      `INSERT INTO mileage_adjustment_approval_events(id,request_id,actor_staff_id,action,reason,created_at)
+       SELECT ?,?,?,'approved',?,? WHERE EXISTS(SELECT 1 FROM mileage_adjustment_approval_requests WHERE id=? AND status='pending')
+       AND EXISTS(SELECT 1 FROM mileage_ledger WHERE id=?)`,
+    ).bind(approvalEventId,request.id,input.staffId,input.decisionReason ?? null,jstNow(),request.id,entryId), db.prepare(
       `UPDATE mileage_adjustment_approval_requests SET status = 'approved', decided_by_staff_id = ?, decided_by_staff_name = ?,
         decision_reason = ?, decided_at = ?, ledger_entry_id = ?, updated_at = ?
         WHERE id = ? AND status = 'pending' AND EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ?)`,
-    ).bind(input.staffId, input.staffName, input.decisionReason ?? null, jstNow(), entryId, jstNow(), request.id, entryId),
-  }).catch((error: unknown) => {
+    ).bind(input.staffId, input.staffName, input.decisionReason ?? null, jstNow(), entryId, jstNow(), request.id, entryId)],
+  }).catch(async (error: unknown) => {
     // マイルの残りが同時に動き続けて書けなかった（何も書いていない）。確定・取消と同じ形で、もう一度の操作を案内する。
     if (error instanceof Error && error.message === 'MILEAGE_LOTS_BUSY') {
+      const current = await getMileageAdjustmentApprovalRequest(db, request.id);
+      if (!current || current.status !== 'pending') {
+        throw new MileageV6Error('approval_request_not_pending', 'この依頼はすでに処理されています', 409);
+      }
       throw new MileageV6Error('mileage_lots_busy', 'マイルの残りが同時に動いたため承認できませんでした。もう一度お試しください', 409);
     }
     throw error;
   });
 
+  const won = await db.prepare('SELECT id FROM mileage_adjustment_approval_events WHERE id=?').bind(approvalEventId).first();
   const decided = await getMileageAdjustmentApprovalRequest(db, request.id);
-  if (!decided || decided.status !== 'approved' || decided.ledger_entry_id !== result.entry.id) {
+  if (!won || !decided || decided.status !== 'approved' || decided.ledger_entry_id !== result.entry.id || decided.decided_by_staff_id !== input.staffId) {
     throw new MileageV6Error('approval_request_not_pending', 'この依頼はすでに処理されています', 409);
   }
-  await appendApprovalEvent(db, request.id, input.staffId, 'approved', input.decisionReason ?? null);
   return { request: decided, entry: result.entry };
 }
 
