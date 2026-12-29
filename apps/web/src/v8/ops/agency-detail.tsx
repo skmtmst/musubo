@@ -108,7 +108,7 @@ export default function OpsAgencyDetail() {
         <ReferralList rows={agency.referrals} />
       </Card>
     </div>
-    {editing === 'reward' ? <AgencyPatternDialog agencyName={agency.name} current={agency.pattern ? { id: agency.pattern.id, rate: agency.rate } : null} onSave={(input) => saved(saveAgencyPattern(id, input), '代理店報酬を替えました')} onClose={() => setEditing(null)} /> : null}
+    {editing === 'reward' ? <AgencyPatternDialog agencyName={agency.name} current={agency.pattern ? { id: agency.upcoming?.patternId ?? agency.pattern.id, rate: agency.rate } : null} onSave={(input) => saved(saveAgencyPattern(id, input), '代理店報酬を替えました')} onClose={() => setEditing(null)} /> : null}
     <ConfirmDialog open={editing === 'link'} title="リンクを作り直しますか？" description="いまのリンクは使えなくなります。これまでの紹介と報酬は変わりません。新しいリンクを代理店に渡してください。" confirmLabel="作り直す" busy={busy} onConfirm={() => void act(renewAgencyLink(id), '新しいリンクを作りました。代理店に渡してください')} onCancel={() => setEditing(null)} />
     {editing === 'info' ? <AgencyInfoDialog current={agency} onSave={saveInfo} onClose={() => setEditing(null)} /> : null}
     <ConfirmDialog open={editing === 'stop'} destructive title="代理店を停止しますか？" description="登録リンクが使えなくなり、新しい紹介は付きません。これまでの紹介の報酬は続き、代理店の画面も見られます。後から再開できます。" confirmLabel="停止する" confirmIcon={<Pause size={16} aria-hidden="true" />} busy={busy} onConfirm={() => void act(setAgencyStatus(id, 'stopped'), '停止しました')} onCancel={() => setEditing(null)} />

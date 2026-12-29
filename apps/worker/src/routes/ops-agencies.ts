@@ -1,10 +1,10 @@
 import { Hono, type Context } from 'hono';
 import {
-  addAgencyRewardTerm, agencyOverviews, assignTenantAgency, cancelAgencyPayout, createAgency, createStaffMember,
+  agencyOverviews, assignTenantAgency, cancelAgencyPayout, chooseRewardPattern, createAgency, createRewardPattern, createStaffMember, deleteRewardPattern,
   getActiveStaffByEmail, getAgency, getAgencyByEmail, getAgencyByStaffId, getStaffById, getStaffWithPasswordByEmail, getTenantAgency,
-  latestEffective, listAgencies, listAgencyRewardTerms, recordAgencyPayout, recordPlatformAudit, renewAgencyLink,
-  setAgencyInvite, setAgencyStatus, syncAgencyRewards, updateAgencyInfo, updateStaffMember,
-  type PlatformAuditAction, type RewardTerm,
+  listAgencies, listRewardPatterns, recordAgencyPayout, recordPlatformAudit, renewAgencyLink,
+  setAgencyInvite, setAgencyStatus, setStandardRewardPattern, syncAgencyRewards, updateAgencyInfo, updateRewardPattern, updateStaffMember,
+  type PlatformAuditAction, type RewardTerm, type RewardTier,
 } from '@line-crm/db';
 import { AGENCY_STAFF_BUNDLE, jstDate } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
@@ -17,9 +17,9 @@ import { AGENCY_INVITE_TTL_MS, sendAgencyInviteMail } from '../services/agency-i
 import { adminPublicUrl, agencyHomeView, agencyLink, rewardRateView } from '../services/agency-view.js';
 import { logger } from '@line-crm/shared/server';
 
-/** 運営コンソールの「代理店」と「手数料・報酬の設定」。 */
+/** 運営コンソールの「代理店」。代理店報酬もここで扱う。 */
 export const opsAgencies = new Hono<Env>();
-for (const path of ['/api/ops/agencies', '/api/ops/agencies/*', '/api/ops/rates', '/api/ops/rates/*', '/api/ops/tenants/:id/agency']) {
+for (const path of ['/api/ops/agencies', '/api/ops/agencies/*', '/api/ops/agency-reward-patterns', '/api/ops/agency-reward-patterns/*', '/api/ops/tenants/:id/agency']) {
   opsAgencies.use(path, requirePlatformAdmin());
 }
 
@@ -37,47 +37,89 @@ async function audit(c: Context<Env>, action: PlatformAuditAction, detail: Recor
   await recordPlatformAudit(c.env.DB, { staffId: staff.id, staffName: staff.name, action, detail, ip: clientIp(c), visibleToTenant: false, ...extra });
 }
 
-/** 画面の割合・対象・期間を確かめる。小数は1けたまで。 */
-function rewardTermFrom(body: Body): RewardTerm | null {
-  const { percent, base, months } = body;
+/** 0〜100%。小数は1けたまで。 */
+function permilleFrom(percent: unknown): number | null {
   if (typeof percent !== 'number' || !Number.isFinite(percent) || percent < 0 || percent > 100) return null;
-  const ratePermille = Math.round(percent * 10);
-  if (Math.abs(ratePermille - percent * 10) > 1e-6) return null;
-  if (base !== 'basic' && base !== 'all') return null;
-  if (months !== null && !(Number.isInteger(months) && (months as number) >= 1 && (months as number) <= 60)) return null;
-  return { ratePermille, base, months: months as number | null };
+  const permille = Math.round(percent * 10);
+  return Math.abs(permille - percent * 10) > 1e-6 ? null : permille;
 }
 
-const latestTerm = (rows: Awaited<ReturnType<typeof listAgencyRewardTerms>>, agencyId: string | null) =>
-  latestEffective(rows.filter((row) => row.agency_id === agencyId), '9999-12');
-const termOf = (row: ReturnType<typeof latestTerm>): RewardTerm | null =>
-  row && !row.uses_standard && row.rate_permille !== null ? { ratePermille: row.rate_permille, base: row.base, months: row.months } : null;
+const MAX_TIERS = 4;
+/** 割合・対象・期間・紹介の数で上げる段を確かめる。段は、社数も割合も、上の段より大きい時だけ。 */
+function rewardTermFrom(body: Body): RewardTerm | null {
+  const { base, months, tiers } = body;
+  const ratePermille = permilleFrom(body.percent);
+  if (ratePermille === null || (base !== 'basic' && base !== 'all')) return null;
+  if (months !== null && !(Number.isInteger(months) && (months as number) >= 1 && (months as number) <= 60)) return null;
+  if (!Array.isArray(tiers) || tiers.length > MAX_TIERS) return null;
+  const steps: RewardTier[] = [];
+  let last: RewardTier = { from: 1, ratePermille };
+  for (const tier of tiers as Array<{ from?: unknown; percent?: unknown } | null>) {
+    const rate = permilleFrom(tier?.percent);
+    const from = tier?.from;
+    if (rate === null || !Number.isInteger(from) || (from as number) > 9999 || (from as number) <= last.from || rate <= last.ratePermille) return null;
+    last = { from: from as number, ratePermille: rate };
+    steps.push(last);
+  }
+  return { ratePermille, base, months: months as number | null, tiers: steps };
+}
 
 // ---------------------------------------------------------------------------
-// 標準の条件
+// 代理店報酬
 // ---------------------------------------------------------------------------
 
-opsAgencies.get('/api/ops/rates', async (c) => {
-  const rows = await listAgencyRewardTerms(c.env.DB);
-  const standard = latestTerm(rows, null);
-  const custom = [...new Set(rows.map((row) => row.agency_id))].filter((id) => id !== null && termOf(latestTerm(rows, id)) !== null).length;
-  return c.json({ success: true, data: { agencyReward: {
-    ...rewardRateView(termOf(standard)), updatedAt: standard?.created_at ?? null, updatedBy: standard?.created_by_name ?? null, customAgencies: custom,
-  } } });
+const PATTERN_NOT_FOUND = '代理店報酬が見つかりません。読み直してください';
+const NAME_TAKEN = '同じ名前の代理店報酬があります。別の名前にしてください';
+const TERM_FIELDS = ['percent', 'base', 'months', 'tiers'];
+const editor = (c: Context<Env>) => ({ staffId: c.get('staff').id, staffName: c.get('staff').name, now: new Date() });
+
+opsAgencies.get('/api/ops/agency-reward-patterns', async (c) => {
+  const rows = await listRewardPatterns(c.env.DB, new Date());
+  return c.json({ success: true, data: rows.map(({ term, ...row }) => ({ ...row, ...rewardRateView(term) })) });
 });
 
-opsAgencies.put('/api/ops/rates/agency-reward', requirePlatformAdminWrite(), inputJsonBoundary(), async (c) => {
+opsAgencies.post('/api/ops/agency-reward-patterns', requirePlatformAdminWrite(), inputJsonBoundary(), async (c) => {
   const body = await readBody(c);
+  const name = textOf(body.name, 40);
+  if (!name) return bad(c, '代理店報酬の名前を入力してください', ['name']);
   const term = rewardTermFrom(body);
-  if (!term) return bad(c, '報酬の割合と期間を確かめてください', ['percent', 'base', 'months']);
+  if (!term) return bad(c, '報酬の割合・紹介の数・期間を確かめてください', TERM_FIELDS);
+  const id = await createRewardPattern(c.env.DB, { name, term, standard: body.standard === true, ...editor(c) });
+  if (!id) return c.json({ success: false, error: NAME_TAKEN }, 409);
+  await audit(c, 'agency.reward_pattern.create', { patternId: id, name, ...rewardRateView(term) });
+  return c.json({ success: true, data: { id } }, 201);
+});
+
+opsAgencies.put('/api/ops/agency-reward-patterns/:id', requirePlatformAdminWrite(), inputJsonBoundary(), async (c) => {
+  const id = c.req.param('id');
+  const body = await readBody(c);
+  const name = textOf(body.name, 40);
+  if (!name) return bad(c, '代理店報酬の名前を入力してください', ['name']);
+  const term = rewardTermFrom(body);
+  if (!term) return bad(c, '報酬の割合・紹介の数・期間を確かめてください', TERM_FIELDS);
   const reason = textOf(body.reason, 200);
   if (!reason) return bad(c, '変える理由を入力してください', ['reason']);
-  const staff = c.get('staff');
-  const effectiveMonth = await addAgencyRewardTerm(c.env.DB, { agencyId: null, term, reason, staffId: staff.id, staffName: staff.name, now: new Date() });
-  // はじめて割合を決めた時は、今月の入金がすぐ数字に出る。
-  await syncAgencyRewards(c.env.DB, new Date());
-  await audit(c, 'agency.reward.change', { standard: true, ...rewardRateView(term), effectiveMonth }, { reason });
-  return c.json({ success: true, data: { effectiveMonth } });
+  const saved = await updateRewardPattern(c.env.DB, id, { name, term, reason, ...editor(c) });
+  if (saved.result === 'missing') return c.json({ success: false, error: PATTERN_NOT_FOUND }, 404);
+  if (saved.result === 'name_taken') return c.json({ success: false, error: NAME_TAKEN }, 409);
+  await audit(c, 'agency.reward_pattern.update', { patternId: id, name, ...rewardRateView(term), effectiveMonth: saved.effectiveMonth }, { reason });
+  return c.json({ success: true, data: { effectiveMonth: saved.effectiveMonth } });
+});
+
+opsAgencies.put('/api/ops/agency-reward-patterns/:id/standard', requirePlatformAdminWrite(), inputJsonBoundary(), async (c) => {
+  const id = c.req.param('id');
+  if (!await setStandardRewardPattern(c.env.DB, id)) return c.json({ success: false, error: PATTERN_NOT_FOUND }, 404);
+  await audit(c, 'agency.reward_pattern.standard', { patternId: id });
+  return c.json({ success: true, data: { id } });
+});
+
+opsAgencies.post('/api/ops/agency-reward-patterns/:id/delete', requirePlatformAdminWrite(), inputJsonBoundary(), async (c) => {
+  const id = c.req.param('id');
+  const result = await deleteRewardPattern(c.env.DB, id, new Date());
+  if (result === 'missing') return c.json({ success: false, error: PATTERN_NOT_FOUND }, 404);
+  if (result === 'in_use') return c.json({ success: false, error: '標準の代理店報酬と、使っている代理店がある代理店報酬は消せません' }, 409);
+  await audit(c, 'agency.reward_pattern.delete', { patternId: id });
+  return c.json({ success: true, data: { id } });
 });
 
 // ---------------------------------------------------------------------------
@@ -88,9 +130,10 @@ opsAgencies.get('/api/ops/agencies', async (c) => {
   const agencies = await listAgencies(c.env.DB);
   const overviews = await agencyOverviews(c.env.DB, agencies.map((row) => row.id), new Date());
   const rows = agencies.map((row) => {
-    const { summary } = overviews.get(row.id)!;
+    const { summary, reward, now } = overviews.get(row.id)!;
     return { id: row.id, name: row.name, status: row.state, referrals: summary.referrals, counting: summary.counting,
-      nextAmount: summary.next?.amount ?? 0, nextPayOn: summary.next?.payOn ?? null, createdAt: row.created_at };
+      nextAmount: summary.next?.amount ?? 0, nextPayOn: summary.next?.payOn ?? null, createdAt: row.created_at,
+      pattern: reward?.name ?? null, percent: now.ratePermille === null ? null : now.ratePermille / 10 };
   });
   const nextPayOn = rows.map((row) => row.nextPayOn).filter((value): value is string => value !== null).sort()[0] ?? null;
   const sum = (pick: (row: (typeof rows)[number]) => number) => rows.reduce((total, row) => total + pick(row), 0);
@@ -104,14 +147,13 @@ opsAgencies.get('/api/ops/agencies', async (c) => {
 opsAgencies.get('/api/ops/agencies/:id', async (c) => {
   const row = await getAgency(c.env.DB, c.req.param('id'));
   if (!row) return c.json({ success: false, error: NOT_FOUND }, 404);
-  const [overviews, terms] = await Promise.all([agencyOverviews(c.env.DB, [row.id], new Date()), listAgencyRewardTerms(c.env.DB)]);
-  const own = termOf(latestTerm(terms, row.id));
-  const standard = termOf(latestTerm(terms, null));
+  const overview = (await agencyOverviews(c.env.DB, [row.id], new Date())).get(row.id)!;
+  const home = agencyHomeView(c.env, row, overview);
   return c.json({ success: true, data: {
-    ...agencyHomeView(c.env, row, overviews.get(row.id)!),
+    ...home,
     id: row.id, status: row.state, contactName: row.contact_name, email: row.email, createdAt: row.created_at,
-    // 次の月から変わる条件も、変えた直後から見せる。
-    rate: rewardRateView(own ?? standard), customRate: own !== null, standardRate: rewardRateView(standard),
+    pattern: overview.reward && { id: overview.reward.patternId, name: overview.reward.name },
+    upcoming: home.upcoming && { ...home.upcoming, patternId: overview.upcoming!.patternId, name: overview.upcoming!.name },
   } });
 });
 
@@ -175,14 +217,20 @@ async function newInvite() {
 }
 
 opsAgencies.post('/api/ops/agencies', requirePlatformAdminWrite(), inputJsonBoundary(), async (c) => {
-  const info = infoFrom(await readBody(c));
+  const body = await readBody(c);
+  const info = infoFrom(body);
   if (!info) return bad(c, '代理店の名前・担当者の名前・メールアドレスを確かめてください', ['name', 'contactName', 'email']);
+  // 代理店報酬が1つも無い間だけ、選ばずに追加できる。
+  const patterns = await listRewardPatterns(c.env.DB, new Date());
+  const pattern = patterns.find((row) => row.id === body.patternId);
+  if (patterns.length > 0 && !pattern) return bad(c, '代理店報酬を選んでください', ['patternId']);
   if (await getAgencyByEmail(c.env.DB, info.email)) return c.json({ success: false, error: 'このメールアドレスの代理店は、もう追加されています' }, 409);
   const login = await loginForEmail(c, info);
   if (!login) return c.json({ success: false, error: EMAIL_TAKEN }, 409);
   const invite = await newInvite();
-  const id = await createAgency(c.env.DB, { ...info, staffId: login.staffId, inviteTokenHash: invite.tokenHash, inviteExpiresAt: invite.expiresAt, createdBy: c.get('staff').id });
-  await audit(c, 'agency.create', { agencyId: id, name: info.name });
+  const id = await createAgency(c.env.DB, { ...info, staffId: login.staffId, inviteTokenHash: invite.tokenHash, inviteExpiresAt: invite.expiresAt,
+    createdBy: c.get('staff').id, createdByName: c.get('staff').name, patternId: pattern?.id ?? null, now: new Date() });
+  await audit(c, 'agency.create', { agencyId: id, name: info.name, reward: pattern?.name ?? null });
   const mailSent = await sendInvite(c, { ...info, id, staffId: login.staffId }, invite.token);
   return c.json({ success: true, data: { id, mailSent } }, 201);
 });
@@ -260,15 +308,16 @@ opsAgencies.put('/api/ops/agencies/:id/reward', requirePlatformAdminWrite(), inp
   const row = await getAgency(c.env.DB, c.req.param('id'));
   if (!row) return c.json({ success: false, error: NOT_FOUND }, 404);
   const body = await readBody(c);
-  const term = body.useStandard === true ? null : rewardTermFrom(body);
-  if (!term && body.useStandard !== true) return bad(c, '報酬の割合と期間を確かめてください', ['percent', 'base', 'months']);
+  const patternId = textOf(body.patternId, 100);
+  if (!patternId) return bad(c, '代理店報酬を選んでください', ['patternId']);
   const reason = textOf(body.reason, 200);
   if (!reason) return bad(c, '変える理由を入力してください', ['reason']);
-  const staff = c.get('staff');
-  const effectiveMonth = await addAgencyRewardTerm(c.env.DB, { agencyId: row.id, term, reason, staffId: staff.id, staffName: staff.name, now: new Date() });
-  // はじめて割合を決めた時は、今月の入金がすぐ数字に出る。
+  const pattern = (await listRewardPatterns(c.env.DB, new Date())).find((item) => item.id === patternId);
+  const effectiveMonth = pattern ? await chooseRewardPattern(c.env.DB, { agencyId: row.id, patternId, reason, ...editor(c) }) : null;
+  if (!pattern || !effectiveMonth) return c.json({ success: false, error: PATTERN_NOT_FOUND }, 409);
+  // はじめて選んだ時は、今月の入金がすぐ数字に出る。
   await syncAgencyRewards(c.env.DB, new Date());
-  await audit(c, 'agency.reward.change', { agencyId: row.id, name: row.name, useStandard: !term, ...(term ? rewardRateView(term) : {}), effectiveMonth }, { reason });
+  await audit(c, 'agency.reward.change', { agencyId: row.id, name: row.name, patternId, reward: pattern.name, effectiveMonth }, { reason });
   return c.json({ success: true, data: { effectiveMonth } });
 });
 

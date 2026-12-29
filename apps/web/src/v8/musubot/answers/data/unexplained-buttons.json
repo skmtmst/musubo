@@ -32,7 +32,6 @@
 {"label":"申込アカウント","screens":"*"},
 {"label":"契約先アカウント","screens":"*"},
 {"label":"代理店","screens":"*"},
-{"label":"手数料・報酬の設定","screens":"*"},
 {"label":"お問い合わせ","screens":"*"},
 {"label":"お知らせ","screens":"*"},
 {"label":"監査ログ","screens":"*"},

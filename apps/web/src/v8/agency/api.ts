@@ -9,7 +9,7 @@ export type RewardPattern = RewardRate & { id: string; name: string; standard: b
 /** 今月に使っている割合と、その元の数（今月1日に数えた、契約中の紹介先）。 */
 export type RewardNow = { percent: number | null; active: number }
 /** 次の月から変わる条件。変わらない時は null。name は運営にだけ返す。 */
-export type RewardUpcoming = RewardRate & { month: string; name?: string }
+export type RewardUpcoming = RewardRate & { month: string; name?: string; patternId?: string }
 export type RewardLine = { companyName: string; paidAmount: number; reward: number; note?: string }
 export type RewardMonth = {
   /** 2026-11 の形。 */
