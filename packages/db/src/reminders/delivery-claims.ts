@@ -29,6 +29,9 @@ export async function claimReminderDeliveryRun(
     idempotencyKey?: string;
   },
 ): Promise<ReminderDeliveryRunRow | null> {
+  const eligible = await db.prepare(`SELECT 1 ok FROM friend_reminders fr
+    WHERE fr.id=? AND ${bookingPolicyGateSql()}`).bind(input.friendReminderId).first();
+  if (!eligible) return null;
   const id = crypto.randomUUID();
   const idempotencyKey = input.idempotencyKey ?? crypto.randomUUID();
   const lineRetryKey = crypto.randomUUID();
@@ -87,7 +90,7 @@ export async function claimReminderDeliveryRun(
             completed_at = ?, updated_at = ?
       WHERE id = ? AND status = 'queued' AND attempt_count = 0
         AND EXISTS (SELECT 1 FROM friend_reminders fr
-          WHERE fr.id = friend_reminder_id
+          WHERE fr.id = friend_reminder_id AND ${bookingPolicyGateSql()}
             AND julianday(reminder_delivery_runs.scheduled_at) < julianday(CASE
               WHEN fr.updated_at GLOB '*Z' OR fr.updated_at GLOB '*[+-]??:??' THEN fr.updated_at
               ELSE fr.updated_at || '+09:00' END))`,
@@ -242,6 +245,16 @@ export async function verifyClaimedRunBeforeSend(
     `SELECT 1 AS ok FROM reminder_delivery_runs WHERE id = ? AND ${owner.sql}`,
   ).bind(input.id, ...owner.bindings).first<{ ok: number }>();
   if (!mine) return false;
+  // 承認待ちは終端にせず、自分の未送信の貸出だけを戻す。
+  const pending = await db.prepare(`SELECT 1 ok FROM friend_reminders fr
+    WHERE fr.id=? AND fr.status='active' ${targetGate} AND ${activeRuleGateSql()}
+      AND NOT ${bookingPolicyGateSql(true)}`).bind(input.friendReminderId,...targetBindings).first();
+  if (pending) {
+    await releaseClaimedReminderRun(db, {
+      id: input.id, now: input.now, expectedLeaseExpiresAt: input.expectedLeaseExpiresAt,
+    });
+    return false;
+  }
   await db.prepare(
     `UPDATE reminder_delivery_runs
         SET status = 'cancelled', completed_at = ?,
