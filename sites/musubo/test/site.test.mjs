@@ -363,6 +363,13 @@ test("厳しい配信制限で消えるインライン指定と外部フォン�
   }
 });
 
+test("トップのリンクを送った時の題は、大見出しの言葉にする", async () => {
+  const html = await page("/");
+  for (const name of ['property="og:title"', 'name="twitter:title"'])
+    assert.ok(html.includes(`<meta ${name} content="musubo｜結ぶたび、また会える。">`));
+  assert.match(html, /<title>お店とお客さまを結ぶLINE運用ツール \| musubo<\/title>/);
+});
+
 test("GoogleとInstagramへの投稿は内容を確かめて実行すると、プライバシーポリシーで案内する", async () => {
   const html = await page("/privacy/");
   assert.match(html, /GoogleとInstagramへ同時に投稿/);

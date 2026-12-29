@@ -151,6 +151,8 @@ export function notFoundBody() {
 
 export function layout({
   title,
+  // LINE や SNS にリンクを貼った時の題。無ければページの題をそのまま使う。
+  shareTitle = title,
   description,
   path = "/",
   heading,
@@ -173,9 +175,9 @@ export function layout({
 <meta name="robots" content="${production && !noindex ? "index,follow" : "noindex,nofollow"}">
 ${production && !noindex ? `<link rel="canonical" href="${escapeHtml(pageUrl)}">` : ""}
 <meta name="theme-color" content="#143e34">
-<meta property="og:site_name" content="musubo"><meta property="og:title" content="${escapeHtml(title)}"><meta property="og:description" content="${escapeHtml(description)}"><meta property="og:type" content="website"><meta property="og:locale" content="ja_JP"><meta property="og:url" content="${escapeHtml(pageUrl)}">
-<meta property="og:image" content="${escapeHtml(origin)}/assets/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="musubo そのつながりを、もっと、育てよう。お店とお客さまを結ぶ、LINE運用ツール">
-<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${escapeHtml(title)}"><meta name="twitter:description" content="${escapeHtml(description)}"><meta name="twitter:image" content="${escapeHtml(origin)}/assets/og.png">
+<meta property="og:site_name" content="musubo"><meta property="og:title" content="${escapeHtml(shareTitle)}"><meta property="og:description" content="${escapeHtml(description)}"><meta property="og:type" content="website"><meta property="og:locale" content="ja_JP"><meta property="og:url" content="${escapeHtml(pageUrl)}">
+<meta property="og:image" content="${escapeHtml(origin)}/assets/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="結ぶたび、また会える。musubo">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${escapeHtml(shareTitle)}"><meta name="twitter:description" content="${escapeHtml(description)}"><meta name="twitter:image" content="${escapeHtml(origin)}/assets/og.png">
 <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png"><link rel="icon" href="/assets/favicon-16.png" sizes="16x16" type="image/png"><link rel="icon" href="/assets/symbol.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" sizes="180x180"><link rel="manifest" href="/assets/site.webmanifest">
 ${path === "/" ? '<link rel="stylesheet" href="/assets/home3d/home3d.css"><script type="module" src="/assets/home3d/home3d.js"></script>' : '<link rel="stylesheet" href="/assets/site.css"><script src="/assets/site.js" defer></script>'}
 ${noindex ? "" : structuredData({ path, heading, config, origin })}</head>
