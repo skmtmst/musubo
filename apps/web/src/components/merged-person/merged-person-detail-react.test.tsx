@@ -196,3 +196,19 @@ it('プロフィールの編集入口は鉛筆印を持ち、候補の窓を開�
   expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('統合プロフィールを編集')
   expect(calls.unlink).not.toHaveBeenCalled()
 })
+
+it('マイルが残る理由を窓に残し、承知した再送だけに印を付ける',async()=>{
+  calls.get.mockResolvedValue(personFixture(1,true))
+  calls.unlink.mockRejectedValueOnce(new ApiError(409,'名寄せの後にマイルが動いたため、マイルは残る人に付いたままになります（名寄せの時の見本さんのマイル：70）。','MILEAGE_RETENTION_CONFIRM'))
+    .mockResolvedValueOnce({success:true,data:{}})
+  await renderView(vi.fn(),MergedPersonV8);await flush()
+  fireEvent.click(buttonByText('解除する'));await flush()
+  const dialog=document.body.querySelector('[role="dialog"], [role="alertdialog"]')!
+  fireEvent.change(dialog.querySelector('textarea')!,{target:{value:'別人と確認しました'}})
+  fireEvent.click(buttonByText('結び付けを解除',dialog));await flush()
+  expect(dialog.textContent).toContain('見本さんのマイル：70')
+  expect(calls.get).toHaveBeenCalledTimes(1)
+  expect(calls.unlink.mock.calls[0][2]).not.toHaveProperty('acknowledgeMileageRetention')
+  fireEvent.click(buttonByText('承知して解除',dialog));await flush()
+  expect(calls.unlink.mock.calls[1][2]).toMatchObject({acknowledgeMileageRetention:true})
+})
