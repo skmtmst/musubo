@@ -299,7 +299,7 @@ export type {
 export {
   LINE_RETRY_KEY_VALIDITY_MS, cancelFriendReminder, cancelReminderRegistrant, cancelV6RemindersForSource, claimReminderDeliveryRun, completeReminderDeliveryRunStatement,
   completeReminderIfDone, createReminder, createReminderStep, createReminderWithDraftVersion, prepareReminderDraftCreation, prepareReminderDraftSave, deleteReminder, deleteReminderStep,
-  enrollFriendInReminder, enrollFriendsInReminderOnce, failReminderDeliveryRun, friendFieldReminderTargetStatements, getFriendFieldReminders, getFriendReminderSendGate,
+  enrollFriendInReminder, enrollFriendsInReminderOnce, failReminderDeliveryRun, friendFieldReminderTargetStatements, getFriendFieldReminders, bookingPolicyGateSql, getFriendReminderSendGate,
   getFriendReminderStatus, getFriendReminders, getFriendsWithFieldValuePage, getOneTimeFriendFieldReminderRegistrants, getPendingReminderDeliveries, getReminderById,
   getReminderDeliveryRunById, getReminderDeliveryRunSentPayload, getReminderDeliveryRunSummary, getReminderDeliveryStepSummaries, getReminderDraftVersion, getReminderPublishedVersion,
   getReminderRegistrantById, getReminderSteps, getReminderVersionById, getReminderVersionSteps, getReminders, getRemindersByIds,
