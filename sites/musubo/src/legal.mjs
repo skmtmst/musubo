@@ -141,6 +141,7 @@ export function legalBody(kind, config, production) {
       ["役務提供事業者", e(operator.name)],
       ["運営責任者", e(operator.representative)],
       ["所在地", e(operator.address)],
+      ["電気通信事業者の届出番号", `${e(operator.telecomFilingNumber)}（届出年月日：2026年11月9日）`],
       ["電話番号", pending(operator.phone, "電話番号を取得中")],
       ["お問い合わせ", support],
       ["受付時間", pending(operator.supportHours, "窓口の受付時間を準備中")],
