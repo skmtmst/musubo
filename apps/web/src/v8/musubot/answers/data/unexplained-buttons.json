@@ -28,6 +28,8 @@
 {"label":"一覧を読み直す","screens":["/affiliates"]},
 {"label":"まとめて止める","screens":["/affiliates"]},
 {"label":"残りを止める","screens":["/affiliates"]},
+{"label":"閉じる","screens":["/affiliates"]},
+{"label":"明細とLINEの知らせだけをやり直す","screens":["/affiliates"]},
 {"label":"残りの処理をやり直す","screens":["/affiliates"]},
 {"label":"閉じる","screens":["/affiliates"]},
 {"label":"今の状態を読み直す","screens":["/affiliates"]},
