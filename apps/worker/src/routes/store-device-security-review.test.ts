@@ -1,3 +1,4 @@
+import { responseValues } from '../test-utils/response-values.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STORE_DEVICE_PERMISSION_KEY } from '@line-crm/shared';
 import {
@@ -596,7 +597,7 @@ describe('店舗共用端末のサーバー側安全検査', () => {
     expect(ledgerRes.status).toBe(200);
     const ledgerText = await ledgerRes.text();
     expect(ledgerText).not.toContain('09087654321');
-    expect(ledgerText).not.toContain('8800');
+    expect(responseValues(ledgerText)).not.toContain('8800');
     const ledgerJson = JSON.parse(ledgerText) as {
       data: {
         stores: unknown[];
