@@ -69,7 +69,7 @@ export default function LiffHeader({ title, onBack, backLabel = '戻る', storeN
           >
             <Icon name="x" className="h-5 w-5" />
           </Button>
-        )}</div>
+        ) : <span className="h-10 w-8 shrink-0" aria-hidden="true" />}</div>
         <div className="flex min-w-0 flex-1 flex-col items-center py-1">
           <p className="max-w-full truncate text-[13px] font-bold text-ink">
             {storeFirst ? shopName || title : title}
