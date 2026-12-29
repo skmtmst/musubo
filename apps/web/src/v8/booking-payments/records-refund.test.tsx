@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const net = vi.hoisted(() => ({ records: vi.fn(), refund: vi.fn(), saved: vi.fn(), toast: vi.fn() }))
@@ -13,6 +13,8 @@ vi.mock('@/lib/api/helpers/booking-payment-admin', async (load) => {
 vi.mock('@/components/shared/toast', () => ({ notifySaved: net.saved, notifyToast: net.toast }))
 
 import PaymentRecords from './records'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 
 function page(refundedAmount = 0) {
   return { success: true, data: {
@@ -26,10 +28,11 @@ function page(refundedAmount = 0) {
 }
 
 beforeEach(() => {
+  verifiedStaffRole('owner')
   net.records.mockResolvedValue(page())
   net.refund.mockResolvedValue({ success: true, data: { simulation: true, sent: false } })
 })
-afterEach(() => { cleanup(); vi.resetAllMocks() })
+afterEach(() => { cleanup(); verifiedStaffRole(null); vi.resetAllMocks() })
 
 async function openRefund() {
   fireEvent.click(await screen.findByRole('button', { name: '山田の操作' }))
@@ -85,11 +88,45 @@ it('既に一部返金した支払いは残額だけを全額として扱う', a
   expect(net.refund.mock.calls[0][1]).toMatchObject({ amount: 700 })
 })
 
-it('閲覧のみでは返金の入口を出さない', async () => {
+it.each(['viewer', 'staff'] as const)('%s は返金を理由付きの押せない形で表示し、クリック・Enter・Spaceで窓を開かない', async (role) => {
+  verifiedStaffRole(role)
   render(<PaymentRecords accountId="account-1" canEdit={false} />)
   fireEvent.click(await screen.findByRole('button', { name: '山田の操作' }))
-  expect(screen.queryByRole('menuitem', { name: '返金する' })).toBeNull()
+  const item = screen.getByRole('menuitem', { name: '返金する' }) as HTMLButtonElement
+  expect(item.getAttribute('aria-disabled')).toBe('true')
+  expect(item.disabled).toBe(false)
+  expect(item.tabIndex).toBe(0)
+  const reason = PERMISSION_LOCK_REASON[role === 'viewer' ? 'viewer' : 'manager']
+  expect(document.getElementById(item.getAttribute('aria-describedby')!)?.textContent).toBe(reason)
+  fireEvent.pointerEnter(item, { pointerType: 'mouse' })
+  expect(screen.getByRole('tooltip').textContent).toBe(reason)
+  act(() => item.focus())
+  expect(document.activeElement).toBe(item)
+  fireEvent.click(item)
+  fireEvent.keyDown(item, { key: 'Enter' })
+  fireEvent.keyDown(item, { key: ' ' })
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(net.refund).not.toHaveBeenCalled()
+})
+
+it('同じ描画中の連打でも返金APIは1回だけ送り、完了まで閉じない', async () => {
+  let complete!: (value: unknown) => void
+  net.refund.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
+  render(<PaymentRecords accountId="account-1" canEdit />)
+  const dialog = await openRefund()
+  fireEvent.change(within(dialog).getByRole('textbox', { name: /返金の理由/ }), { target: { value: '人数の変更' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: '次へ' }))
+  const confirmation = await screen.findByRole('alertdialog')
+  const button = within(confirmation).getByRole('button', { name: /を返金する$/ })
+  act(() => {
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  expect(net.refund).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('alertdialog')).toBeTruthy()
+  await act(async () => { complete({ success: true, data: { simulation: true, sent: false } }) })
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  expect(net.records).toHaveBeenCalledTimes(2)
 })
 
 it('確認する窓にも対象を表示し、版がない支払いは返金しない', async () => {
@@ -191,11 +228,16 @@ it('削除済みのお客さまには支払いのリンクを作らない', asyn
   expect(screen.queryByRole('button', { name: '削除済みのお客さまの操作' })).toBeNull()
 })
 
-it('閲覧のみでは、削除済みのお客さまの支払いにも返金の入口を出さない', async () => {
+it('閲覧のみでは、削除済みのお客さまの返金も押せない形で表示する', async () => {
+  verifiedStaffRole('viewer')
   net.records.mockResolvedValue(deletedPage())
   render(<PaymentRecords accountId="account-1" canEdit={false} />)
   expect(await screen.findByText('削除済みのお客さま')).toBeTruthy()
-  expect(screen.queryByRole('button', { name: '削除済みのお客さまの操作' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '削除済みのお客さまの操作' }))
+  const item = screen.getByRole('menuitem', { name: '返金する' })
+  expect(item.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(item)
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(net.refund).not.toHaveBeenCalled()
 })
 
