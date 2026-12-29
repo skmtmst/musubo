@@ -12,6 +12,7 @@ import {
   getAffiliatePayoutDownload,
   getAffiliateStatementDownload,
   getClosedAccountSettlement,
+  listUnpaidAccountSettlements,
   listAffiliateStatementsForSelf,
   markAffiliatePayoutExported,
   prepareAffiliateStatement,
@@ -221,6 +222,11 @@ describe('migration 318 affiliate settlement and payout ledger', () => {
       idempotencyKey: 'settlement-request-1', requestFingerprint: 'settlement-fingerprint',
     });
     if (settlement.kind !== 'created') throw new Error('settlement was not created');
+    expect(await getClosedAccountSettlement(db, { ...period, settlementId: 'not-this-settlement' })).toBeNull();
+    expect(await getClosedAccountSettlement(db, { ...period, settlementId: settlement.settlementId })).toMatchObject({ settlementId: settlement.settlementId });
+    const unpaid = await listUnpaidAccountSettlements(db, { tenantId: TENANT_ID, lineAccountId: 'account-1', offset: 0 });
+    expect(unpaid.items).toMatchObject([{ settlementId: settlement.settlementId, csvExported: 0, totalAmount: 5000 }]);
+    expect((await previewAffiliateAccountSettlement(db, { ...period, periodFrom: '2026-09-01', periodTo: '2026-09-30' })).totalAmount).toBe(0);
     expect(await createAffiliatePayoutBatch(db, {
       tenantId: TENANT_ID, lineAccountId: 'account-1', settlementId: settlement.settlementId,
       expectedVersion: 1, bankFormat: 'zengin_csv', actorId: 'staff-1',
@@ -262,6 +268,15 @@ describe('migration 318 affiliate settlement and payout ledger', () => {
       tokenHash: 'replacement-token-hash', now: '2026-09-01T00:30:00.000Z',
     })).toEqual({ objectKey: 'affiliate-payouts/file.csv', fileChecksum: 'checksum', lineCount: batchResult.batch.lineCount });
 
+    expect((await listUnpaidAccountSettlements(db, { tenantId: TENANT_ID, lineAccountId: 'account-1', offset: 0 })).items[0].csvExported).toBe(1);
+    expect(await createAffiliatePayoutBatch(db, {
+      tenantId: TENANT_ID, lineAccountId: 'account-1', settlementId: settlement.settlementId,
+      expectedVersion: 1, bankFormat: 'zengin_csv', actorId: 'staff-1',
+      idempotencyKey: 'another-batch-key', requestFingerprint: 'another-batch',
+    })).toMatchObject({ kind: 'already_exists' });
+    sqlite.prepare("UPDATE affiliate_settlements SET state = 'paid' WHERE id = ?").run(settlement.settlementId);
+    expect((await listUnpaidAccountSettlements(db, { tenantId: TENANT_ID, lineAccountId: 'account-1', offset: 0 })).items).toEqual([]);
+    sqlite.prepare("UPDATE affiliate_settlements SET state = 'closed' WHERE id = ?").run(settlement.settlementId);
     const snapshot = await prepareAffiliateStatement(db, {
       tenantId: TENANT_ID, lineAccountId: 'account-1',
       settlementId: settlement.settlementId, affiliateId: 'affiliate-1',

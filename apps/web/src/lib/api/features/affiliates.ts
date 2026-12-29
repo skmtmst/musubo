@@ -8,6 +8,7 @@ import type {
   AffiliateAccountSettlementPreview,
   AffiliateUnsyncedRewards,
   AffiliateSettlementResume,
+  UnpaidSettlementPage,
   AffiliateAccountSettlementResult,
   AffiliatePayoutBatch,
   AffiliateStatement,
@@ -205,9 +206,12 @@ export const affiliatesMethods = {
       { method: 'POST', body: JSON.stringify({ lineAccountId }) },
     ),
     /** R43: この期間に締め済みの台帳があれば、明細発行・CSV準備を再開するための情報を返す。 */
+    unpaidSettlements: (lineAccountId: string, offset = 0) => fetchApi<ApiResponse<UnpaidSettlementPage>>(
+      `/api/affiliate-settlements/unpaid?${new URLSearchParams({ lineAccountId, offset: String(offset) })}`,
+    ),
     settlementCurrent: (
       lineAccountId: string,
-      period: { periodFrom: string; periodTo: string },
+      period: { periodFrom: string; periodTo: string; settlementId?: string },
     ) => fetchApi<ApiResponse<AffiliateSettlementResume | null>>(
       `/api/affiliate-settlements/current?${new URLSearchParams({ lineAccountId, ...period })}`,
     ),

@@ -10,6 +10,7 @@ import { hasNoPayoutFile, hasTransfer, lacksBank, NO_PAYOUT_FILE, transferCounts
 import { useOptionalAccount } from '@/contexts/account-context'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { readHeldPayoutExport } from './payout-export-memory'
+import { UnpaidSettlements } from './unpaid-settlements'
 import { daysUntilClose } from './payment-dates'
 import { acceptLedger, createStatementClock, newStatementMemory, noticeFromLedger, noticeFromResponse, noticeToLedger, type LedgerRead, type ScopedStatementMemory, type FailedStatementRecord, type StatementNoticeState } from './statement-memory'
 import { FolderDotName } from '@/components/shared/folder-dot'
@@ -1237,6 +1238,7 @@ export default function PaymentTab() {
             </Notice>
           ) : null}
           {closeBox}
+          {accountId && !readonly ? <UnpaidSettlements key={accountId} accountId={accountId} period={period} /> : null}
         </div>
       </div>
     </>

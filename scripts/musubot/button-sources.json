@@ -417,7 +417,8 @@
     "v8/affiliates/parts.tsx",
     "v8/affiliates/payment-dialogs.tsx",
     "v8/affiliates/payment.tsx",
-    "v8/affiliates/report.tsx"
+    "v8/affiliates/report.tsx",
+    "v8/affiliates/unpaid-settlements.tsx"
   ],
   "v8-ai-reply": [
     "v8/ai-reply/ai-mode-band.tsx",

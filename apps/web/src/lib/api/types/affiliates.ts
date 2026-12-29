@@ -385,3 +385,9 @@ export type AffiliateStatement = {
   expiresAt: string | null
   createdAt: string
 }
+
+export type UnpaidSettlementPage = {
+  items: Array<{ settlementId: string; version: number; periodFrom: string; periodTo: string;
+    totalAmount: number; payeeCount: number; csvExported: number }>
+  hasMore: boolean
+}

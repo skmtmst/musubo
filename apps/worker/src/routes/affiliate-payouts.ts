@@ -17,6 +17,7 @@ import {
   getAffiliatePayoutDownload,
   getAffiliateStatementReplay,
   getClosedAccountSettlement,
+  listUnpaidAccountSettlements,
   getIssuedAffiliateStatement,
   getStatementNoticeState,
   markAffiliatePayoutExported,
@@ -127,6 +128,26 @@ affiliatePayouts.get(
   },
 );
 
+affiliatePayouts.get(
+  '/api/affiliate-settlements/unpaid',
+  requireRole('owner', 'admin'),
+  affiliatePermission('affiliate.report.view'),
+  async (c) => {
+    const lineAccountId = c.req.query('lineAccountId')?.trim();
+    const offset = Number(c.req.query('offset') ?? 0);
+    if (!lineAccountId || !Number.isSafeInteger(offset) || offset < 0) {
+      return c.json({ success: false, error: '対象アカウントと読み出す位置を確認してください' }, 400);
+    }
+    if (!await accountVisible(c, lineAccountId)) {
+      return c.json({ success: false, error: '締め対象が見つかりません' }, 404);
+    }
+    const data = await listUnpaidAccountSettlements(c.env.DB, {
+      tenantId: tenantId(c), lineAccountId, offset,
+    });
+    return c.json({ success: true, data });
+  },
+);
+
 /*
  * 締めたあと画面を離れても、明細発行・CSV準備を再開できるよう、
  * 期間で締め済み台帳を引き直す口。締め直しではなく既存台帳の読み出し。
@@ -148,6 +169,7 @@ affiliatePayouts.get(
     try {
       const data = await getClosedAccountSettlement(c.env.DB, {
         tenantId: tenantId(c), lineAccountId, periodFrom, periodTo,
+        settlementId: c.req.query('settlementId') || undefined,
       });
       return c.json({ success: true, data });
     } catch (error) {
