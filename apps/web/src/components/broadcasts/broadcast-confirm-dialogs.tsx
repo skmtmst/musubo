@@ -12,7 +12,6 @@ import { type BroadcastStepKey } from '@/components/broadcasts/broadcast-steps'
 import ConditionBuilder from '@/components/shared/condition-builder'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import Notice from '@/components/shared/notice'
-import TextLink from '@/components/shared/text-link'
 import SendConfirmDialog,{ describeExclusion,shiftedShort,shiftedWhen } from '@/components/shared/send-confirm-dialog'
 import type { BroadcastApprovalCandidate } from '@/lib/api'
 import { type ApiBroadcast,type BroadcastBubble } from '@/lib/api'
@@ -21,7 +20,6 @@ import { formatNumber } from '@/lib/format'
 import type { SegmentCondition } from '@/lib/segment-condition'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import type { SendConfirmationPreview } from '@line-crm/shared'
-import { AlertTriangle,CheckCircle2 } from 'lucide-react'
 import type { Dispatch,SetStateAction, ReactNode } from 'react'
 import { BROADCAST_ONLY_CONDITION_AXES,STANDARD_CONDITION_AXES,TYPE_LABELS } from './broadcast-form-model'
 
@@ -30,7 +28,6 @@ type RenderBroadcastConfirmDialogsContext = {
   canConfirm: boolean
   confirmationBlocked: boolean
   confirmationFields: ReactNode
-  preflightChecks: { key: string; label: string; value: string; done: boolean }[]
   approvalCandidates: BroadcastApprovalCandidate[]
   approvalCandidatesState: "loading" | "error" | "ready"
   approvalConfig: { threshold: number; singleOperator: boolean; } | null
@@ -56,7 +53,6 @@ type RenderBroadcastConfirmDialogsContext = {
   leaveTarget: UnsavedLeaveTarget | null
   needsApproval: boolean
   needsApprovalSingle: boolean
-  preflightDialogOpen: boolean
   selectedAccountId: string | null
   quota: { monthlyUsed: number | null; monthlyLimit: number | null; remaining: number | null; planned: number; state: "available" | "insufficient" | "unavailable"; reason: string | null; } | null
   quotaInsufficient: boolean
@@ -77,13 +73,12 @@ type RenderBroadcastConfirmDialogsContext = {
   setConditionDialogOpen: Dispatch<SetStateAction<boolean>>
   setConditionDraft: Dispatch<SetStateAction<SegmentCondition | null>>
   setConfirmOpen: Dispatch<SetStateAction<boolean>>
-  setPreflightDialogOpen: Dispatch<SetStateAction<boolean>>
   setPreviewSeq: Dispatch<SetStateAction<number>>
   targetMode: TargetMode
   title: string
 }
 
-export function renderBroadcastConfirmDialogs({ bDraftUnsupported, canConfirm, confirmationBlocked, confirmationFields, preflightChecks, approvalCandidates, approvalCandidatesState, approvalConfig, approvalConfigState, approvalNote, approverId, audienceCount, broadcastRole, bubbles, cancelLeave, canSendBroadcast, concurrentBroadcasts, conditionDialogOpen, conditionDraft, confirmAudienceLabel, confirmLeave, confirmMessage, confirmOpen, currentStep, error, exclusionNote, goToStep, leaveTarget, needsApproval, needsApprovalSingle, preflightDialogOpen, selectedAccountId, quota, quotaInsufficient, quotaNote, runPreflight, save, saveDraftNow, saving, scheduledDate, scheduledLabel, scheduledTime, sendMode, sendWhenLabel, sendPreview, setApprovalNote, setApproverId, setCondition, setConditionDialogOpen, setConditionDraft, setConfirmOpen, setPreflightDialogOpen, setPreviewSeq, targetMode, title }: RenderBroadcastConfirmDialogsContext) {
+export function renderBroadcastConfirmDialogs({ bDraftUnsupported, canConfirm, confirmationBlocked, confirmationFields, approvalCandidates, approvalCandidatesState, approvalConfig, approvalConfigState, approvalNote, approverId, audienceCount, broadcastRole, bubbles, cancelLeave, canSendBroadcast, concurrentBroadcasts, conditionDialogOpen, conditionDraft, confirmAudienceLabel, confirmLeave, confirmMessage, confirmOpen, currentStep, error, exclusionNote, goToStep, leaveTarget, needsApproval, needsApprovalSingle, selectedAccountId, quota, quotaInsufficient, quotaNote, runPreflight, save, saveDraftNow, saving, scheduledDate, scheduledLabel, scheduledTime, sendMode, sendWhenLabel, sendPreview, setApprovalNote, setApproverId, setCondition, setConditionDialogOpen, setConditionDraft, setConfirmOpen, setPreviewSeq, targetMode, title }: RenderBroadcastConfirmDialogsContext) {
   return (<><UnsavedLeaveDialog
       open={leaveTarget !== null}
       subject="配信の変更"
@@ -136,28 +131,6 @@ export function renderBroadcastConfirmDialogs({ bDraftUnsupported, canConfirm, c
           <Notice tone="info" className="mt-3">複数条件は「すべて一致（AND）」または「いずれか一致（OR）」で結合できます。未接続の軸は選択肢に出ません。</Notice>
         </section>
       </div>
-    </ConfirmDialog>
-
-    <ConfirmDialog
-      open={preflightDialogOpen}
-      title={quotaInsufficient ? '配信枠が不足しています' : '配信前チェック'}
-      description={quotaInsufficient
-        ? `現在の送信枠では${formatNumber(quota?.planned)}通を送信できません。対象を絞るか、配信設定を確認してください。`
-        : '対象・メッセージ・日時・送信枠の確認結果です。'}
-      confirmLabel="対象を見直す"
-      cancelLabel="キャンセル"
-      designNode="vW4Es"
-      titleIcon={quotaInsufficient || preflightChecks.some(check => !check.done) ? <AlertTriangle size={20} /> : <CheckCircle2 size={20} />}
-      onCancel={() => setPreflightDialogOpen(false)}
-      onConfirm={() => {
-        setPreflightDialogOpen(false)
-        goToStep('audience')
-      }}
-    >
-      <ul className="space-y-2 rounded-control border border-hairline bg-canvas-sunken p-4 text-sm">
-        {preflightChecks.map(check => <li key={check.key} className={check.done ? 'text-success' : 'text-warning'}>{check.done ? '✓' : '⚠'} {check.label}：{check.key === 'audience' ? audienceCount === null ? '対象人数をまだ取得できていません' : `対象人数 ${formatNumber(audienceCount)}人を確認してください` : check.value}</li>)}
-      </ul>
-      {(quota === null || quota.state === 'unavailable') && <TextLink inline href={selectedAccountId ? `/accounts/detail?id=${encodeURIComponent(selectedAccountId)}` : '/accounts'}>LINEの接続設定を見る</TextLink>}
     </ConfirmDialog>
 
     {/* 共通の「送る前の確かめ」（U1・板 F94nep／RxxfO）。承認が要るときは、承認者を選ぶ下の窓を使う。 */}

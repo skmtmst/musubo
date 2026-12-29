@@ -16,6 +16,7 @@
 .tabs button[aria-selected='true'] { color: var(--color-ink); border-bottom-color: var(--color-ink); font-weight: 600; }
 .tabs button[aria-disabled='true'] { opacity: var(--polish-disabled-opacity); cursor: not-allowed; }
 .tabs button:focus-visible { outline: 1px solid var(--color-accent-deep); outline-offset: 1px; }
+.moreKinds { padding: var(--space-4) var(--space-12) 0; }
 .content { display: flex; flex-direction: column; gap: var(--tpl-msg-composer-content-gap); padding: var(--tpl-msg-composer-content-pad); font-size: var(--text-label); min-width: 0; }
 .text { width: 100%; min-height: var(--tpl-msg-composer-text-h); height: var(--tpl-msg-composer-text-h); padding: var(--tpl-msg-composer-text-pad); border: 1px solid var(--color-hairline); border-radius: var(--radius-control); font-size: var(--text-label); line-height: var(--tpl-msg-composer-text-lh); }
 .insertRow { flex-wrap: wrap; font-size: var(--text-caption); }

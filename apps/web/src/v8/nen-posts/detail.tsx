@@ -1,4 +1,5 @@
 'use client'
+import { whosePassword } from '@/components/shared/step-up-dialog'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { useEffect, useState } from 'react'
 import Button from '@/components/shared/button'
@@ -351,6 +352,7 @@ export function PhotoReviewDetail({
           .finally(() => setDownloadBusy(false))
       }}
     >
+      {stepUpMethod === 'password' ? <p className="text-body">{whosePassword()}</p> : null}
       {stepUpMethod === 'none' ? null : stepUpMethod === 'password' ? (
         <Field label="パスワード" htmlFor="photo-download-password">
           <SaveErrorField names={["downloadCode","download_code"]}><TextField id="photo-download-password" type="password" value={downloadCode} onChange={(event) => { setDownloadCode(event.target.value); setDownloadError('') }} autoComplete="current-password" /></SaveErrorField>

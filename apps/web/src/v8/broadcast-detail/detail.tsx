@@ -46,6 +46,7 @@ import Progress from '@/components/shared/progress'
 import Notice from '@/components/shared/notice'
 import { Tabs } from '@/components/shared/tabs'
 import { TextField } from '@/components/shared/text-field'
+import TestSendWindow from '@/components/broadcasts/test-send-window'
 import { ApprovalRequestFields } from '@/components/broadcasts/broadcast-approval'
 import { PageFrame, PageHeading } from '@/components/templates/page-frame'
 import { Steps } from '@/components/templates'
@@ -242,14 +243,15 @@ export default function BroadcastDetail({
     }
   }
 
-  const sendTest = async () => {
+  const [testOpen, setTestOpen] = useState(false)
+  const sendTest = async (recipientIds: string[]) => {
     if (!canTestSend) return
     if (testing) return
     const scope = broadcastScope.current
     setTesting(true)
     setTestFailure(null)
     try {
-      const res = await api.broadcasts.testSend(broadcast.id)
+      const res = await api.broadcasts.testSend(broadcast.id, recipientIds)
       if (!res.success) throw new Error(res.error)
       notifyToast(`テスト送信が完了しました（成功 ${res.sent ?? 0} 件・失敗 ${res.failed ?? 0} 件）。`)
     } catch (error) {
@@ -259,6 +261,7 @@ export default function BroadcastDetail({
       } else notifyToast('テスト送信できませんでした。テスト送信先の設定と配信内容を確認してください。', { tone: 'error' })
     } finally {
       setTesting(false)
+      setTestOpen(false)
     }
   }
 
@@ -352,7 +355,7 @@ export default function BroadcastDetail({
             CSVで書き出す
           </Button> : null}
           {canTestSend && !isSent && broadcast.status !== 'sending' ? (
-            <Button size="field" onClick={() => void sendTest()} disabled={testing} busy={testing} busyLabel="テスト送信中…">
+            <Button size="field" onClick={() => setTestOpen(true)}>
               <Send aria-hidden="true" />
               テストを送る
             </Button>
@@ -468,6 +471,7 @@ export default function BroadcastDetail({
         </div>
 </DetailColumns></ListPageSection>
 
+      <TestSendWindow open={testOpen} accountId={broadcast.lineAccountId ?? null} messageCount={broadcast.messageBubbles?.length ?? 1} busy={testing} onCancel={() => setTestOpen(false)} onSend={sendTest} />
       <ConfirmDialog
         open={deleteOpen && deleteGeneration === broadcastScope.current.generation}
         title={`「${broadcast.title}」を削除しますか？`}

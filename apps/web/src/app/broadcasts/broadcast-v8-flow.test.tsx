@@ -226,7 +226,7 @@ describe('V8 一斉配信の通し', () => {
     })
     // 宛先は友だち全員にする。
     await act(async () => {
-      fireEvent.click(screen.getByText('友だち全員に配信する'))
+      fireEvent.click(screen.getByText('友だち全員'))
     })
     mocks.listRows = [draftRow('b-1', 'はじめの配信'), draftRow('b-new', '流れの配信')]
     await act(async () => {

@@ -216,6 +216,7 @@ describe('一斉配信の下書き自動保存（★管理画面 sTJsh §5）', 
     vi.useRealTimers()
     await renderForm(true)
     await act(async () => { setValue(titleInput(), '残したい配信名') })
+    await act(async () => { Array.from(container.querySelectorAll('button')).find(el => el.textContent?.startsWith('ほかの種類'))!.click() })
     const tab = Array.from(container.querySelectorAll('[role="tab"]')).find(el => el.textContent?.trim() === kind) as HTMLElement
     await act(async () => { tab.click() })
     await act(async () => { clickButton('ここで作る') })
@@ -226,6 +227,7 @@ describe('一斉配信の下書き自動保存（★管理画面 sTJsh §5）', 
   it('編集中にアカウントを切り替えると編集画面を閉じる', async () => {
     vi.useRealTimers()
     await renderForm(true)
+    await act(async () => { Array.from(container.querySelectorAll('button')).find(el => el.textContent?.startsWith('ほかの種類'))!.click() })
     const tab = Array.from(container.querySelectorAll('[role="tab"]')).find(el => el.textContent?.trim() === 'リッチメッセージ') as HTMLElement
     await act(async () => { tab.click(); })
     await act(async () => { clickButton('ここで作る') })
@@ -239,6 +241,7 @@ describe('一斉配信の下書き自動保存（★管理画面 sTJsh §5）', 
 
   it('B案で文字以外の入口は押せず、既存の文字以外は保存前に理由を示す', async () => {
     await renderForm()
+    await act(async () => { Array.from(container.querySelectorAll('button')).find(el => el.textContent?.startsWith('ほかの種類'))!.click() })
     const tab = Array.from(container.querySelectorAll('[role="tab"]')).find(el => el.textContent?.trim() === 'リッチメッセージ') as HTMLElement
     await act(async () => { tab.click() })
     await act(async () => { clickButton('B 案を追加') })
@@ -649,16 +652,16 @@ describe('自動保存の競合（R625/R626/R627）', () => {
     updateApi.mockResolvedValue({ success: true, data: { id: 'auto-first', version: 2 } })
 
     await enter(titleInput(), 'reachable title')
-    await click('対象設定へ')
+    await click('次へ：送る相手')
     expect(step).toBe('audience')
     await act(async () => { container.querySelector<HTMLInputElement>('input[name=broadcast-target-mode][value=scenario]')!.click() })
-    await click('メッセージ設定へ')
+    await click('次へ：内容')
     expect(step).toBe('message')
     await enter(messageInput(), 'reachable body')
-    await click('送信設定へ')
+    await click('次へ：日時')
     expect(step).toBe('schedule')
     await act(async () => { container.querySelector<HTMLInputElement>('input[name=broadcast-send-mode][value=now]')!.click() })
-    await click('配信前チェックへ')
+    await click('次へ：確認')
     expect(step).toBe('confirm')
 
     await tick(2000)
@@ -666,7 +669,7 @@ describe('自動保存の競合（R625/R626/R627）', () => {
     // 最後に入力した送信設定の段で送られる（移動だけでは指紋は変わらない）。
     expect(createApi.mock.calls[0][0].draftStep).toBe('schedule')
 
-    await click('下書きを保存する')
+    await click('下書きを保存')
     expect(createApi).toHaveBeenCalledTimes(1)
 
     await act(async () => {

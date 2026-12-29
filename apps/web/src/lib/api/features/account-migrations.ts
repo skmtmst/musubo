@@ -1,3 +1,4 @@
+import { withStepUpWindow } from '../transport/step-up-window'
 import { fetchApi } from '../transport/request'
 import type { ApiResponse } from '@line-crm/shared'
 import type {
@@ -111,9 +112,9 @@ export const accountMigrationsMethods = {
     execute: (id: string) => fetchApi<ApiResponse<UidMigrationRun>>(`/api/friends/migrations/${id}/execute`, { method: 'POST' }),
     rollback: (id: string) => fetchApi<ApiResponse<UidMigrationRun>>(`/api/friends/migrations/${id}/rollback`, { method: 'POST' }),
     createExport: (input: { accountId: string; columns: Array<'basic' | 'friend_fields' | 'tags_fields' | 'support'>; encoding: 'utf-8' | 'shift_jis' }) =>
-      fetchApi<ApiResponse<{ id: string; rowCount: number | null; status: string; downloadUrl: string }>>('/api/friends/exports', {
-        method: 'POST', body: JSON.stringify(input),
-      }),
+      withStepUpWindow('data.export', '書き出し・保存', (token) => fetchApi<ApiResponse<{ id: string; rowCount: number | null; status: string; downloadUrl: string }>>('/api/friends/exports', {
+        method: 'POST', body: JSON.stringify(input), headers: token ? { 'X-Step-Up-Token': token } : undefined,
+      })),
     previewImport: (input: {
       accountId: string
       sourceFilename: string

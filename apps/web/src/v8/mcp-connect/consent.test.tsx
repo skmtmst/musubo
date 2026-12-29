@@ -16,7 +16,7 @@ const assign = vi.fn()
 beforeEach(() => {
   vi.clearAllMocks()
   role.value = verifiedStaffRole('owner')
-  api.request.mockResolvedValue({ data: { app: 'Claude', host: 'claude.ai', denyUrl: 'https://claude.ai/cb?error=access_denied' } })
+  api.request.mockResolvedValue({ data: { app: 'Claude', host: 'claude.ai', desktop: false, denyUrl: 'https://claude.ai/cb?error=access_denied' } })
   api.approve.mockResolvedValue({ data: { redirectUrl: 'https://claude.ai/cb?code=1' } })
   vi.spyOn(window.location, 'assign').mockImplementation(assign)
 })
@@ -50,4 +50,11 @@ it('知らないアプリからの求めは、つながない', async () => {
   api.request.mockRejectedValue(new ApiError(400, 'x', 'invalid_authorize_request'))
   render(<AiConnectConsent />)
   expect(await screen.findByText('つなげませんでした')).toBeTruthy()
+})
+
+it('パソコンの中へ戻る時は、自分で始めた時だけ進むよう注意する', async () => {
+  api.request.mockResolvedValue({ data: { app: 'パソコンの AI アプリ', host: 'この端末の中（127.0.0.1:5000）', desktop: true, denyUrl: 'http://127.0.0.1:5000/callback?error=access_denied' } })
+  render(<AiConnectConsent />)
+  expect(await screen.findByText(/メールやチャットのリンクから来た時は、やめてください/)).toBeTruthy()
+  expect(screen.getByText('この端末の中（127.0.0.1:5000）')).toBeTruthy()
 })
