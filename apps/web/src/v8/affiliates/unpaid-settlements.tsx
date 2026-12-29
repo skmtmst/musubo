@@ -93,7 +93,11 @@ export function UnpaidSettlements({ accountId, period }: {
     {existing ? <Notice tone="warn" message={existingPayoutMessage(existing)} action={existing.state === 'created' && existingItem ?
       <Button onClick={() => { setTarget({ item: existingItem, batch: existing }); setExisting(null) }}>すでにある振込データを開く</Button> : undefined} /> : null}
     {loadError ? <ListState kind="error" title="未払いの締めを読み込めませんでした" description={loadError} action={<Button onClick={refresh}>読み直す</Button>} />
-      : <DataTable density="records" columns="minmax(140px, 1fr) minmax(80px, .5fr) minmax(140px, .75fr) 150px" label="未払いの締め">
+      : <DataTable grid={{
+        columns: 'minmax(140px, 1fr) minmax(80px, .5fr) minmax(140px, .75fr) 150px',
+        padding: '0', headPadding: '0', gap: 'var(--polish-space-row)',
+        rowHeight: 'var(--tpl-list-row-h)', bodyTextSize: 'var(--text-caption)', headTextSize: 'var(--text-micro)',
+      }} label="未払いの締め">
         <thead><TableHeadRow><Th>月</Th><Th align="right">人数</Th><Th align="right">合計額</Th><Th align="right">操作</Th></TableHeadRow></thead>
         {!data ? <TableSkeleton columns={['50%', '50%', '60%', '80%']} rows={2} rowHeight={52} /> : <tbody>{items.map(item => <Tr key={item.settlementId}>
           <Td>{new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'long', timeZone: 'Asia/Tokyo' }).format(new Date(item.periodFrom))}</Td>
