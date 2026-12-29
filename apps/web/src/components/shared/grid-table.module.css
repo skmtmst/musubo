@@ -178,7 +178,7 @@ html:root .table[data-table-presentation='comparison'] .row[data-head] .cell { -
   html:root .table[data-shared-part='list-table']:not([data-stacked]):not([data-table-presentation='metrics']) { overflow-x: auto; }
   html:root .table[data-shared-part='list-table']:not([data-stacked]):not([data-table-presentation='metrics']) > .row {
     width: max-content; min-width: 100%;
-    grid-template-columns: minmax(10rem, max-content) var(--grid-table-rest-columns);
+    grid-template-columns: var(--grid-table-narrow-name, minmax(10rem, max-content)) var(--grid-table-rest-columns);
   }
   html:root .table[data-shared-part='list-table']:not([data-stacked]):not([data-table-presentation='metrics']) > .row > :last-child {
     position: sticky; right: 0; z-index: 1; background: var(--color-canvas);

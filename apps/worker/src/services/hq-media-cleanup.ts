@@ -1,4 +1,4 @@
-import {toJstString,retentionCutoff} from '@line-crm/db';
+import {toJstString,tenantDueForPurgeCondition,tenantDueForPurgeParams,tenantPurgeFinishedCondition} from '@line-crm/db';
 import {HqMediaError} from './hq-media-errors.js';
 import {createReferenceScan,referenceScanChunk,hqReferenceQueries,type ReferenceScan} from './hq-media-reference-scan.js';
 import {cleanupEligibility} from './hq-media-cleanup-conditions.js';
@@ -11,10 +11,10 @@ import {cleanupLease} from './hq-media-cleanup-lease.js';
 
 // 契約終了後の全消去が優先。ジョブの作成/取得と同じSQLで検査し、
 // tenant-data-purgeが所有台帳を回収中に816の実行者を増やさない。
-export const tenantPurgeDue=`EXISTS(SELECT 1 FROM tenants t WHERE t.id=? AND (
-  t.data_purged_at IS NOT NULL OR ((t.plan_status='canceled' OR
-  (t.plan_status='trialing' AND t.trial_ends_at IS NOT NULL AND t.trial_ends_at<?))
-  AND(t.purge_requested_at IS NOT NULL OR(t.retention_anchor_at IS NOT NULL AND t.retention_anchor_at<?)))))`;
+// 消す対象の判定と消し終えた判定は全消去と同じ式を使う。消し終えた印が残ったまま契約に戻った統括では片付けを止めない。
+// `?` は統括IDと tenantDueForPurgeParams の3つ（purgeDueParams が並べる）。
+export const tenantPurgeDue=`EXISTS(SELECT 1 FROM tenants t WHERE t.id=? AND (${tenantPurgeFinishedCondition('t')} OR (${tenantDueForPurgeCondition('t')})))`;
+export const purgeDueParams=(now:Date)=>tenantDueForPurgeParams(toJstString(now));
 const held=(code:string)=>new HqMediaError(code,409,'保管期間中・使用中または確認できないため削除を保留しました');
 export const privateHqKey=(key:string,tenant:string)=>key.startsWith(`private/hq-media/${tenant}/`) && !/[\\%\u0000-\u001f]/.test(key) && !key.split('/').some(p=>!p||p==='.'||p==='..');
 export async function hqMediaKeys(db:D1Database,mediaId:string):Promise<string[]>{
@@ -26,7 +26,7 @@ export async function enqueueHqMediaCleanup(db:D1Database,input:{tenantId:string
   await db.prepare(`INSERT INTO hq_media_cleanup_jobs(id,tenant_id,media_id,kind,subject_id,keys_json,next_attempt_at) SELECT ?,?,?,?,?,?,? WHERE NOT(${tenantPurgeDue})
     ON CONFLICT(kind,subject_id) DO UPDATE SET state='pending',destructive_started=0,keys_json=excluded.keys_json,next_attempt_at=excluded.next_attempt_at,last_error=NULL,scan_json=NULL,finished_at=NULL,hold_count=0,failure_count=0
     WHERE hq_media_cleanup_jobs.state='canceled' AND hq_media_cleanup_jobs.tenant_id=excluded.tenant_id`)
-    .bind(id,input.tenantId,input.mediaId,input.kind,input.subjectId,JSON.stringify(input.keys),new Date(Date.now()+(input.kind==='reservation'?86_400_000:0)).toISOString(),input.tenantId,toJstString(new Date()),retentionCutoff()).run();return id;
+    .bind(id,input.tenantId,input.mediaId,input.kind,input.subjectId,JSON.stringify(input.keys),new Date(Date.now()+(input.kind==='reservation'?86_400_000:0)).toISOString(),input.tenantId,...purgeDueParams(new Date())).run();return id;
 }
 function check(db:D1Database,id:string,token:string,condition:string,bindings:unknown[]=[]){
   return db.prepare(`INSERT INTO hq_media_cleanup_checks(job_id,lease_token,code) SELECT ?,?,'CHECK_FAILED' WHERE NOT(${condition})`).bind(id,token,...bindings);
@@ -57,9 +57,9 @@ function preflightReady(error:unknown):boolean{
     current=e.cause;
   }return false;
 }
-async function retention(db:D1Database,job:HqCleanupJob,now:Date):Promise<string[]>{
+async function retention(db:D1Database,job:HqCleanupJob,now:Date,enabled=false):Promise<string[]>{
   if(job.kind==='publication')throw held('PUBLICATION_PURGE_UNVERIFIED');
-  const condition=cleanupEligibility(job,undefined,now);
+  const condition=cleanupEligibility(job,undefined,now,enabled);
   const source=job.kind==='reservation'?db.prepare('SELECT r2_key FROM hq_media_storage_reservations WHERE id=? AND tenant_id=?').bind(job.subject_id,job.tenant_id)
     :job.kind==='version'?db.prepare('SELECT r2_key FROM media_versions WHERE id=? AND media_id=?').bind(job.subject_id,job.media_id)
     :db.prepare('SELECT r2_key FROM media WHERE id=? UNION SELECT r2_key FROM media_versions WHERE media_id=? UNION SELECT r2_key FROM hq_media_publications WHERE media_id=? ORDER BY r2_key').bind(job.media_id,job.media_id,job.media_id);
@@ -70,14 +70,14 @@ async function retention(db:D1Database,job:HqCleanupJob,now:Date):Promise<string
 
 export type HqCleanupOutcome='done'|'held'|'failed'|'continued';
 /** 専用起動の残り枠を渡し、表・行・R2の続きと破壊開始を保存する。 */
-export async function runHqMediaCleanupJob(native:D1Database,nativeBucket:R2Bucket,id:string,now=new Date(),invocation?:HqMediaInvocation):Promise<HqCleanupOutcome>{
+export async function runHqMediaCleanupJob(native:D1Database,nativeBucket:R2Bucket,id:string,now=new Date(),invocation?:HqMediaInvocation,enabled=false):Promise<HqCleanupOutcome>{
   const budget=invocation??purgeInvocationBudget(native,'paid'),db=budget.db,bucket=invocation?nativeBucket:budget.bucket(nativeBucket);
   const token=crypto.randomUUID(),iso=now.toISOString(),started=new Date(),deadline=Date.now()+15_000;
   const job=await db.prepare(`UPDATE hq_media_cleanup_jobs SET state=CASE WHEN destructive_started=1 THEN 'deleting' ELSE 'scanning' END,lease_token=?,lease_expires_at=?,attempts=attempts+1
     WHERE id=? AND state IN('pending','scanning','deleting') AND julianday(next_attempt_at)<=julianday(?)
     AND(lease_token IS NULL OR julianday(lease_expires_at)<=julianday(?))
     AND NOT(${tenantPurgeDue.replace('t.id=?','t.id=hq_media_cleanup_jobs.tenant_id')}) RETURNING *`)
-    .bind(token,new Date(started.getTime()+300_000).toISOString(),id,iso,started.toISOString(),toJstString(started),retentionCutoff(started)).first<HqCleanupJob>();
+    .bind(token,new Date(started.getTime()+300_000).toISOString(),id,iso,started.toISOString(),...purgeDueParams(started)).first<HqCleanupJob>();
   if(!job)return 'held';
   const lease=cleanupLease(db,id,token,started);
   let scan:ReferenceScan|undefined;
@@ -89,7 +89,7 @@ export async function runHqMediaCleanupJob(native:D1Database,nativeBucket:R2Buck
   const save=()=>db.prepare('UPDATE hq_media_cleanup_jobs SET scan_json=?,keys_json=? WHERE id=? AND lease_token=?')
     .bind(JSON.stringify(scan),JSON.stringify(scan!.keys),id,token).run();
   try{
-    const keys=await retention(db,job,now);
+    const keys=await retention(db,job,now,enabled);
     if(!keys.length || !keys.every(key=>privateHqKey(key,job.tenant_id)))throw held('LEGACY_OBJECT_PROTECTED');
     const context={jobId:id,tenantId:job.tenant_id,mediaId:job.media_id,keys,identity:job.kind==='media',versionId:job.kind==='version'?job.subject_id:undefined};
     await assertReferenceCoverage(db);
@@ -104,7 +104,7 @@ export async function runHqMediaCleanupJob(native:D1Database,nativeBucket:R2Buck
         scan.progressAlerted=true;await queueHqMediaCleanupAlert(db,job,'SCAN_PROGRESS_LIMIT',job.hold_count,job.failure_count);await save();
       }
     }while(scan.stage!=='ready');
-    const eligible=()=>{const c=cleanupEligibility(job,scan,now);return [check(db,id,token,c.sql,c.values),...hqReferenceQueries(context,scan!).map(q=>check(db,id,token,`NOT EXISTS(${q.sql})`,q.values))];};
+    const eligible=()=>{const c=cleanupEligibility(job,scan,now,enabled);return [check(db,id,token,c.sql,c.values),...hqReferenceQueries(context,scan!).map(q=>check(db,id,token,`NOT EXISTS(${q.sql})`,q.values))];};
     const commit=()=>[owned(db,job,token),...eligible(),
       db.prepare("INSERT INTO hq_media_cleanup_checks(job_id,lease_token,code) VALUES(?,?,'COMMIT')").bind(id,token),...mutations(db,job),
       db.prepare('DELETE FROM hq_media_cleanup_checks WHERE job_id=? AND lease_token=?').bind(id,token)];

@@ -45,6 +45,9 @@ const COMMON: ConnectionGenre[] = [
   { title: 'お支払い', services: [
     { key: 'stripe', name: 'Stripe', note: 'お店の Stripe でカード払いを受けます', icon: 'stripe', site: 'stripe' },
   ] },
+  { title: 'ネットショップ', services: [
+    { key: 'shopify', name: 'Shopify', note: 'Shopify の商品を LINE の中で売ります', icon: 'shopify', site: 'shopify' },
+  ] },
   { title: 'データ', services: [
     { key: 'sheets', name: 'Google スプレッドシート', note: '友だちとフォームの回答を書き出します', icon: 'google-sheets', href: '/webhooks?tab=sheets' },
   ] },
@@ -55,14 +58,12 @@ const COMMON: ConnectionGenre[] = [
  * 今つないでいる店が「EC連携」の画面へ行けなくならないように、つないでいる物だけを出す。
  */
 const EC_SHOPS = {
-  shopify: { key: 'shop', name: 'Shopify', note: '注文と会員の情報を取り込みます', icon: 'shopify', href: '/ec-commerce' },
   ec_cube: { key: 'shop', name: 'EC-CUBE', note: '注文と会員の情報を取り込みます', icon: 'ec-cube', href: '/ec-commerce' },
 } satisfies Record<string, ConnectionService>
 
 export function connectionGenres({ restaurant, ecShop, hidden }: { restaurant: boolean; ecShop: keyof typeof EC_SHOPS | null; hidden: (key: string) => boolean }): ConnectionGenre[] {
   const genres = [restaurant ? RESTAURANT_SITES : SALON_SITES, ...COMMON]
-  if (ecShop) genres.splice(-1, 0, { title: 'ネットショップ', services: [EC_SHOPS[ecShop]] })
   return genres
-    .map((genre) => ({ ...genre, services: genre.services.filter((service) => !hidden(service.key)) }))
+    .map((genre) => ({ ...genre, services: [...genre.services, ...(ecShop && genre.title === 'ネットショップ' ? [EC_SHOPS[ecShop]] : [])].filter((service) => !hidden(service.key)) }))
     .filter((genre) => genre.services.length > 0)
 }

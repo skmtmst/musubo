@@ -61,7 +61,7 @@ export async function insertStyleStarterItems(
     if ((item.initialMenu && answers.image?.value!=='simple' && !choice?.[item.key])
       || (item.kind==='rich_menu' && (!answers.image || answers.image.mode!=='configured'))
       || (item.kind==='form' && answers.image?.value!=='simple')) { skip(item.key,'answer_later');continue; }
-    if (item.kind === 'booking_menu' && !['salon', 'consult'].includes(style)) {
+    if (item.kind === 'booking_menu' && !['salon', 'consult', 'hotel'].includes(style)) {
       skip(item.key,'not_for_style');
       continue;
     }
@@ -217,7 +217,7 @@ export async function insertStyleStarterItems(
       statements.push(db.prepare('DELETE FROM style_starter_items WHERE line_account_id=? AND style=? AND item_key=? AND target_id=?').bind(account,style,item.key,missingCurrent.target_id));
     }
     const chosen = choice?.[item.key];
-    const styleNames: Record<AccountStyle, string> = { standard: '標準', ec: 'EC', restaurant: '飲食店', salon: 'サロン', consult: '相談', lesson: '教室' };
+    const styleNames: Record<AccountStyle, string> = { standard: '標準', ec: 'EC', restaurant: '飲食店', salon: 'サロン', consult: '相談', lesson: '教室', hotel: 'ホテル' };
     const sampleName = '【見本】' + ((firstDeferredSelection || options.repairMissing) && existing.some(row => row.item_key === item.key && row.style !== style) ? styleNames[style] + '：' : '') + item.name;
     if (chosen && !['sample', 'existing', 'configured'].includes(chosen.mode))
       throw new StyleError('invalid_choices');

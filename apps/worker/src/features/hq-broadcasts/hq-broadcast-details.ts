@@ -4,6 +4,7 @@ import { recipientBroadcastContext } from '../../services/recipient-broadcast-co
 import type { HqMediaRuntime } from '../../services/hq-media.js';
 import { getLineAccountById } from '@line-crm/db';
 import { LineClient } from '@line-crm/line-sdk';
+import { withHonorific } from '@line-crm/shared';
 import { StampError } from '../../services/visit-stamps.js';
 import { addTestLabel, parseBroadcastMessageParts, buildMessages, renderMessageParts, combinedMessageContent, assertMessagePartsResolved } from '../broadcasts/broadcast-message-set/index.js';
 import { resolveSendCommonVars } from '../../services/interpolation-context.js';
@@ -51,11 +52,17 @@ async function readTestRecipients(db:D1Database,accountId:string) {
   const token=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
   return {valid,shape,friends,token,count:friends.length,recipients:ordered.map(f=>({id:f.id,displayName:f.display_name}))};
 }
+/** 宛先がLINEをブロックしている時は、名前で伝える。 */
+async function blockedTestRecipients(db:D1Database,accountId:string):Promise<string> {
+  const rows=await db.prepare(`SELECT display_name FROM friends WHERE line_account_id=?1 AND is_following=0
+    AND id IN (SELECT value FROM json_each((SELECT value FROM account_settings WHERE line_account_id=?1 AND key='test_recipients')))`).bind(accountId).all<{display_name:string|null}>();
+  return rows.results.length?`${rows.results.map(row=>withHonorific(row.display_name||'名前未登録')).join('、')}には、LINEをブロックしているため届きません。店のテスト送信先から外してください`:'';
+}
 export async function hqTestRecipientPreview(db:D1Database,tenantId:string,accountId:string) {
   const account=await db.prepare('SELECT id FROM line_accounts WHERE id=? AND tenant_id=?').bind(accountId,tenantId).first();
   if(!account)throw new StampError('対象店が見つかりません',404);
   const current=await readTestRecipients(db,accountId);
-  if(!current.valid)throw new StampError('店のテスト宛先を確認してください',409);
+  if(!current.valid)throw new StampError(await blockedTestRecipients(db,accountId)||'店のテスト宛先を確認してください',409);
   return {count:current.count,recipients:current.recipients,token:current.token};
 }
 /** 店と同じテスト宛先・吹き出し・差し込みを使う。送信前に全宛先を店の中へ限定する。 */

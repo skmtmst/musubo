@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
 import { restaurantChoiceRequired, restaurantTestEnabled } from '../lib/environment-features.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
+import { isLineAccountTenantActive } from '@line-crm/db';
 import { dbFor } from './db-router.js';
 
 /**
@@ -84,6 +85,21 @@ async function hasConfiguredRestaurantStyle(db: D1Database, accountId: string, t
 export async function restaurantDeliveryAllowed(c: Context<Env>, accountId: string | null): Promise<boolean> {
   const mode = await restaurantAccessMode(c, accountId);
   return mode === 'legacy' || (mode === 'account' && restaurantChoiceRequired(c.env));
+}
+
+/**
+ * 定期処理（担当者のいない場面）から、そのアカウントで配達の受付を扱ってよいか。画面の入口（restaurantDeliveryAllowed）と同じ決まり。
+ * アカウントの統括は line_accounts から読む。止めた・保管したアカウント、止めた統括には送らない。
+ */
+export async function restaurantDeliveryAllowedForAccount(env: Env['Bindings'], accountId: string): Promise<boolean> {
+  if (!restaurantTestEnabled(env)) return false;
+  const db = dbFor(env);
+  const account = await db.prepare('SELECT tenant_id FROM line_accounts WHERE id = ? AND is_active = 1 AND archived_at IS NULL')
+    .bind(accountId).first<{ tenant_id: string | null }>();
+  if (!account || !await isLineAccountTenantActive(db, accountId)) return false;
+  const choiceRequired = restaurantChoiceRequired(env);
+  const mode = await readRestaurantAccessMode(db, account.tenant_id ?? DEFAULT_TENANT_ID, accountId, choiceRequired);
+  return mode === 'legacy' || (mode === 'account' && choiceRequired);
 }
 
 /** お客さまの画面で、新しい予約とキャンセル待ちを受けてよい店か。登録済みの予約の確認・取消には使わない。 */

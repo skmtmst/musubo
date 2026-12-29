@@ -355,22 +355,33 @@ describe('tenant data retention purge', () => {
     expect(result.deletedRows).toBe(1);
   });
 
-  test.each(['status', 'deadline'] as const)('削除中に対象の%sが変われば保護表の許可を発行しない', async (changed) => {
+  test.each(['status', 'deadline', 'musubo', 'permission', 'resumption'] as const)('削除中に対象の%sが変われば保護表の許可を発行しない', async (changed) => {
     seedTenant('t1', { anchor: jst(-91) });
+    if (changed === 'permission') seedFriends('t1',1);
+    if (changed === 'musubo' || changed === 'resumption') sqlite.raw.exec(`UPDATE tenants SET plan_status='exempt' WHERE id='t1';
+      INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+      VALUES ('t1','{}','month','ended','2026-01-01','2026-01-01')`);
     let changedState = false;
     const DB = new Proxy(sqlite.db, { get(target, prop) {
       if (prop === 'batch') return async (statements: D1PreparedStatement[]) => {
         if (!changedState) {
           changedState = true;
           if (changed === 'status') sqlite.raw.prepare("UPDATE tenants SET plan_status='active' WHERE id='t1'").run();
+          else if (changed === 'permission') sqlite.raw.exec(`UPDATE tenants SET plan_status='exempt' WHERE id='t1';
+            INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+            VALUES('t1','{}','month','ended','2026-01-01','2026-01-01')`);
+          else if (changed === 'resumption') sqlite.raw.exec("UPDATE musubo_tenant_billing SET resumption_requested_at='2026-05-01',resumption_consented_at='2026-05-01',resumption_offer_json='{}',resumption_line_account_id='acc-t1',resumption_friend_count=0,resumption_friend_measured_on='2026-05-01' WHERE tenant_id='t1'");
+          else if (changed === 'musubo') sqlite.raw.exec("UPDATE musubo_tenant_billing SET status='active' WHERE tenant_id='t1'");
           else sqlite.raw.prepare("UPDATE tenants SET retention_anchor_at=? WHERE id='t1'").run(jst(-1));
         }
         return target.batch(statements);
       };
       return Reflect.get(target, prop);
     }});
-    const result = await processTenantDataPurge({ DB, IMAGES: createR2() }, { now: NOW });
+    const result = await processTenantDataPurge({ DB, IMAGES: createR2(), TENANT_PERSONAL_DATA_PURGE_ENABLED: changed === 'musubo' || changed === 'resumption' ? 'true' : undefined }, { now: NOW });
     expect(changedState).toBe(true);
+    if(changed === 'resumption') expect(sqlite.raw.prepare("SELECT status,resumption_requested_at FROM musubo_tenant_billing WHERE tenant_id='t1'").get()).toEqual({status:'ended',resumption_requested_at:'2026-05-01'});
+    if (changed === 'permission') expect(count('friends',"line_account_id='acc-t1'")).toBe(1);
     expect(result.failedTenants).toBe(1);
     expect(result.completed).toBe(0);
     expect(count('tenant_purge_guard', '1 = 1')).toBe(0);
@@ -693,6 +704,28 @@ describe('tenant data retention purge', () => {
     await processTenantDataPurge({DB:sqlite.db,IMAGES:createR2()},{now:NOW});
     expect(count('rt_inventory_window_tasks',"id='window-ended'")).toBe(0);expect(count('rt_inventory_window_outbox',"id='window-ended'")).toBe(0);
     expect(count('rt_inventory_window_tasks',"id='window-active'")).toBe(1);expect(count('rt_inventory_window_outbox',"id='window-active'")).toBe(1);
+  });
+
+  test('画像の選択前に終了経路へ変わっても許可なしでは画像と行を残す',async()=>{
+    seedTenant('t1',{anchor:jst(-120)});
+    sqlite.raw.exec("INSERT INTO media(id,kind,filename,mime_type,size_bytes,r2_key,line_account_id) VALUES('permission-image','image','fixture','image/png',1,'permission-key','acc-t1')");
+    let changed=false;
+    const DB=new Proxy(sqlite.db,{get(target,prop){
+      if(prop==='prepare')return (sql:string)=>{
+        if(!changed && sql.includes('SELECT media.rowid AS purge_rowid')){
+          changed=true;
+          sqlite.raw.exec(`UPDATE tenants SET plan_status='exempt' WHERE id='t1';
+            INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+            VALUES('t1','{}','month','ended','2026-01-01','2026-01-01')`);
+        }
+        return target.prepare(sql);
+      };
+      return Reflect.get(target,prop);
+    }});
+    const images=createR2();
+    await processTenantDataPurge({DB,IMAGES:images},{now:NOW});
+    expect(changed).toBe(true);expect(images.delete).not.toHaveBeenCalled();
+    expect(sqlite.raw.prepare("SELECT id FROM media WHERE id='permission-image'").get()).toBeDefined();
   });
 
 });

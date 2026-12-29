@@ -228,6 +228,11 @@ async function authenticateRequest(c: Context<Env>, next: Next): Promise<Respons
     }
   }
 
+  // 削除済みの会社には、新しい問い合わせや顧客情報を書き戻させない。
+  if (!impersonated && staff.tenantPurged && !isAllowedForAgencyOnly(method,path) && !path.startsWith('/api/ops/')) {
+    return c.json({success:false,code:'TENANT_DATA_PURGED',error:'この会社のデータは削除済みです'},403);
+  }
+
   // 契約先の停止・保管は画面非表示ではなく、すべての管理APIの共通境界で
   // 強制する。運営マスターによる有効な代理ログインだけは閲覧を継続できる。
   if (!impersonated

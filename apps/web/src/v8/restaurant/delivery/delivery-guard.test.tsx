@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DeliveryHistoryData, DeliveryOrderSummary, DeliveryOrdersData } from '@/lib/restaurant-delivery-api'
 
@@ -257,7 +257,10 @@ describe('DeliveryPage URL原型防御・履歴競合破棄・CSV/一括受付�
     fireEvent.click(checkboxes[0]!)
     const bulkBtn = await screen.findByRole('button', { name: /まとめて受け付ける/ })
     fireEvent.click(bulkBtn)
-    fireEvent.click(bulkBtn)
+    const confirmDialog = await screen.findByRole('dialog')
+    const confirmBtn = within(confirmDialog).getByRole('button', { name: '2件を受け付ける' })
+    fireEvent.click(confirmBtn)
+    fireEvent.click(confirmBtn)
     await waitFor(() => expect(fixture.accept).toHaveBeenCalledTimes(1))
 
     fixture.accountId.value = 'account-2'

@@ -311,7 +311,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
               unit="件"
               detail={summaryError ? '読み込めませんでした' : !summaryReady ? null : `前月比 ${kpi.diff >= 0 ? '+' : ''}${kpi.diff}`}
             />
-            <KpiCard loading={Boolean(selectedAccountId) && !summaryReady && !summaryError} icon={view === 'month' ? <CalendarPlus size={16} aria-hidden="true" /> : null} presentation="band" title="確定" help={view === 'month' ? (usageStyle === 'consult' || usageStyle === 'lesson' ? `今月の予約のうち、確定した${words.planned}の件数です。` : '今月の予約のうち、確定して来店を予定している件数です。') : undefined} helpDisplay="question" value={summaryReady ? kpi.confirmed : null} unit="件" detail={summaryError ? '読み込めませんでした' : words.planned} />
+            <KpiCard loading={Boolean(selectedAccountId) && !summaryReady && !summaryError} icon={view === 'month' ? <CalendarPlus size={16} aria-hidden="true" /> : null} presentation="band" title="確定" help={view === 'month' ? (usageStyle === 'consult' || usageStyle === 'lesson' || usageStyle === 'hotel' ? `今月の予約のうち、確定した${words.planned}の件数です。` : '今月の予約のうち、確定して来店を予定している件数です。') : undefined} helpDisplay="question" value={summaryReady ? kpi.confirmed : null} unit="件" detail={summaryError ? '読み込めませんでした' : words.planned} />
             {/* 設計は「変更依頼 / 要対応」。bookings の状態に「変更依頼」が無いので
                 承認待ちを出す。要対応であることは変わらない。 */}
             <KpiCard loading={Boolean(selectedAccountId) && !summaryReady && !summaryError} icon={view === 'month' ? <CircleAlert size={16} aria-hidden="true" /> : null} presentation="band"
@@ -339,11 +339,11 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
               <BookingUrlCopy label="友だち予約URL" copied={isCopied(shareUrl)} onCopy={() => void copyUrl(shareUrl)} />
               {historyUrl ? <BookingUrlCopy label="予約履歴URL" copied={isCopied(historyUrl)} onCopy={() => void copyUrl(historyUrl)} /> : null}
             </> : null}
-            caption={view === 'month' ? <>{monthOffset === 0 ? `今月（${monthLabel(monthKey(0))}）` : monthLabel(monthKey(monthOffset))}の予約を「{STATUS_TABS.find(item => item.key === tab)?.label ?? ''}」で表示しています。</> : undefined}
+            caption={view === 'month' ? <>{monthOffset === 0 ? `今月（${monthLabel(monthKey(0))}）` : monthLabel(monthKey(monthOffset))}の予約を「{(usageStyle === 'hotel' && tab === 'no_show' ? 'ご利用なし' : STATUS_TABS.find(item => item.key === tab)?.label) ?? ''}」で表示しています。</> : undefined}
           />
         </>}
         folders={<FolderPanel
-            heading="メニュー"
+            heading={usageStyle === 'hotel' ? words.menu : 'メニュー'}
             rows={[
               { id: 'all', label: 'すべて', count: summary.total },
               ...menus.map((menu) => ({
@@ -392,7 +392,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
           </ListToolbarRow>
           <ListToolbarRow>
             <BookingChipsLabel />
-            <SegmentedControl aria-label="予約の状態" fit="content" value={tab} onChange={setTab} options={STATUS_TABS.map(({ key, label }) => ({ value: key, label }))} />
+            <SegmentedControl aria-label="予約の状態" fit="content" value={tab} onChange={setTab} options={STATUS_TABS.map(({ key, label }) => ({ value: key, label: usageStyle === 'hotel' && key === 'no_show' ? 'ご利用なし' : label }))} />
           </ListToolbarRow>
         </> : <>
             <ListToolbar
@@ -402,7 +402,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
                 <>
                 {range === 'date' ? <FilterChip selected onChange={() => setRange('all')} title="押すと日付の絞り込みを解除します">{formatDay(calendarAnchor)}の予約</FilterChip> : null}
                 <span className="text-ink-faint text-xs">よく使う</span>
-                <SegmentedControl aria-label="予約の状態" fit="content" value={tab} onChange={setTab} options={STATUS_TABS.map(({ key, label }) => ({ value: key, label }))} />
+                <SegmentedControl aria-label="予約の状態" fit="content" value={tab} onChange={setTab} options={STATUS_TABS.map(({ key, label }) => ({ value: key, label: usageStyle === 'hotel' && key === 'no_show' ? 'ご利用なし' : label }))} />
                 <SegmentedControl aria-label="予約の期間" fit="content" value={range} onClear={() => setRange('all')} onChange={setRange} options={[
                   { value: 'all', label: 'すべて' }, { value: 'today', label: '今日' }, { value: 'week', label: '今週' },
                 ]} />
@@ -539,7 +539,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
                         <Td align="right" className="tabular-nums whitespace-nowrap">
                           {bookedRequestPriceLabel(b)}
                         </Td>
-                        <StatusCell primary={<BookingStatus state={reservationBookingState({status:b.status,holdExpiresAt:null})}>{statusLabel[b.status] ?? b.status}</BookingStatus>} />
+                        <StatusCell primary={<BookingStatus state={reservationBookingState({status:b.status,holdExpiresAt:null})}>{usageStyle === 'hotel' && b.status === 'no_show' ? 'ご利用なし' : statusLabel[b.status] ?? b.status}</BookingStatus>} />
                         <ActionCell>
                           {/* 行全体が詳細パネルを開くので、操作列の押下は行へ伝えない。
                               行の右端は「…」1つ（B-253）。詳細・会話・承認などは中へ。承認待ちは状態の札で分かる。 */}
@@ -643,7 +643,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
               {/* 来店にする（Nx1kq・司令塔の判断）：確定の予約だけ。今ある「完了」の確かめの窓を通す。閲覧のみには出さない。 */}
               {canOperate && activeBooking.status === 'confirmed' ? (
                 <Button variant={activeBooking.friend_id ? 'secondary' : 'primary'} onClick={() => handleDecide(activeBooking.id, 'complete')}>
-                  {usageStyle === 'consult' || usageStyle === 'lesson' ? words.completeAction : '来店にする'}
+                  {usageStyle === 'consult' || usageStyle === 'lesson' || usageStyle === 'hotel' ? words.completeAction : '来店にする'}
                 </Button>
               ) : null}
               {activeBooking.friend_id ? (

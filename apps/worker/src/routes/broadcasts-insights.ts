@@ -1,8 +1,9 @@
 import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../services/coupon-delivery-error.js';
+import { testRecipientIds, testSelfFriend } from '../services/operator-friend.js';
 import { commonVarTestError } from '../services/common-var-test-error.js';
 import { effectiveBroadcastSender, withBroadcastSender, mayUseBroadcastSender } from '../services/broadcast-sender.js';
 import { recipientBroadcastContext } from '../services/recipient-broadcast-context.js';
-import { jstCalendar as japanCalendar } from '@line-crm/shared';
+import { jstCalendar as japanCalendar, withHonorific } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { parseJsonArray } from './broadcast-json.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -285,18 +286,34 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
   if (!accountId) return inputError(c, { success: false, error: 'Broadcast has no line_account_id' }, 400, ["accountId"]);
 
 
-  const setting = await c.env.DB.prepare(
-    `SELECT value FROM account_settings WHERE line_account_id = ? AND key = 'test_recipients'`
-  ).bind(accountId).first<{ value: string }>();
-  if (!setting) return inputError(c, { success: false, error: 'No test recipients configured' }, 400, []);
-
-  const friendIds: string[] = JSON.parse(setting.value);
-  if (friendIds.length === 0) return inputError(c, { success: false, error: 'No test recipients configured' }, 400, []);
+  const staffId = c.get('staff')!.id;
+  // 届く人を選んで送る。選べるのは、登録したテスト送信先と、操作している本人だけ。
+  // 選んでいない呼び出しは断る。全員へ送ると、作っている人のほかへ黙って届く。
+  const body = await c.req.json<{ recipientIds?: unknown }>().catch(() => null);
+  const chosen = body?.recipientIds;
+  if (!Array.isArray(chosen) || chosen.length === 0 || !chosen.every((value): value is string => typeof value === 'string')) {
+    return inputError(c, { success: false, error: 'テストを送る人を選んでください。選ぶ所が出ない時は、画面を読み直してください' }, 400, ['recipientIds']);
+  }
+  const allowed = new Set(await testRecipientIds(c.env.DB, accountId));
+  if (chosen.some((value) => !allowed.has(value))) {
+    const self = await testSelfFriend(c.env.DB, staffId, accountId);
+    if (self) allowed.add(self.id);
+  }
+  if (chosen.some((value) => !allowed.has(value))) {
+    return inputError(c, { success: false, error: 'テスト送信先に登録していない人が入っています。選び直してください' }, 400, ['recipientIds']);
+  }
+  const friendIds = [...new Set(chosen)];
   if (friendIds.length > 5) {
     return inputError(c, { success: false, error: 'テスト送信の送信先は5件までにしてください' }, 400, []);
   }
+  // 届かない人が入ったまま送ると、送れた人数だけが成功と出る。1通も送る前に、だれに届かないかを伝える。
+  const targets = await c.env.DB.prepare(`SELECT display_name, is_following FROM friends WHERE line_account_id = ? AND id IN (${sqlIdSet(friendIds).sql})`)
+    .bind(accountId, ...sqlIdSet(friendIds).binds).all<{ display_name: string | null; is_following: number }>();
+  const blocked = targets.results.filter((friend) => !friend.is_following).map((friend) => withHonorific(friend.display_name || '名前未登録'));
+  if (blocked.length > 0 || targets.results.length !== friendIds.length) {
+    return inputError(c, { success: false, error: blocked.length ? `${blocked.join('、')}には、LINEをブロックしているため届きません。外してから送ってください` : '友だちに見つからない人が入っています。画面を読み直してください' }, 400, ['recipientIds']);
+  }
 
-  const staffId = c.get('staff')!.id;
   // D027: 10秒制限の確認と記録を1文の原子書き込みにまとめる。
   // SELECT→INSERT の確認後書き込みだと、並行2件が両方確認を通り
   // 両方LINE送信する（check-then-act の窓）。記録できた件数で判定し、
@@ -325,8 +342,8 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
 
   const placeholders = sqlIdSet(friendIds).sql;
   const friends = await c.env.DB.prepare(
-    `SELECT id, line_platform_user_id AS line_user_id, display_name FROM friends WHERE id IN (${placeholders})`
-  ).bind(...(friendIds.length ? sqlIdSet(friendIds).binds : [])).all<{ id: string; line_user_id: string; display_name: string | null }>();
+    `SELECT id, line_platform_user_id AS line_user_id, display_name FROM friends WHERE line_account_id = ? AND is_following = 1 AND id IN (${placeholders})`
+  ).bind(accountId, ...sqlIdSet(friendIds).binds).all<{ id: string; line_user_id: string; display_name: string | null }>();
 
   const account = await getLineAccountById(c.env.DB, accountId);
   if (!account) return fail(c, 400, 'LINE_ACCOUNT_NOT_FOUND', {}, []);

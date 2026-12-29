@@ -1,13 +1,15 @@
+import { tenantPurgePermissionCondition, musuboContractLiveCondition } from '@line-crm/db';
 import type {HqCleanupJob} from './hq-media-cleanup-types.js';
 import type {ReferenceScan} from './hq-media-reference-scan.js';
 
 type Condition={sql:string;values:unknown[]};
 /** 同じ条件をR2着手と最終確定のbatch内で評価する。 */
-export function cleanupEligibility(job:HqCleanupJob,scan:ReferenceScan|undefined,now:Date):Condition{
+export function cleanupEligibility(job:HqCleanupJob,scan:ReferenceScan|undefined,now:Date, enabled=false):Condition{
   const clauses:string[]=[],values:unknown[]=[];
   const add=(sql:string,...args:unknown[])=>{clauses.push(sql);values.push(...args);};
   const media=job.media_id,tenant=job.tenant_id,iso=now.toISOString();
 
+  add(`EXISTS(SELECT 1 FROM tenants permission_t WHERE permission_t.id=? AND ${tenantPurgePermissionCondition('permission_t', enabled)} AND NOT (EXISTS (SELECT 1 FROM musubo_tenant_billing cleanup_ended WHERE cleanup_ended.tenant_id=permission_t.id AND cleanup_ended.status='ended') AND ${musuboContractLiveCondition('permission_t')}))`,tenant);
   add('NOT EXISTS(SELECT 1 FROM hq_media_publications WHERE media_id=?)',media);
   add('NOT EXISTS(SELECT 1 FROM media_usages WHERE media_id=?)',media);
   add("NOT EXISTS(SELECT 1 FROM media WHERE id=? AND COALESCE(public_url,'')<>'')",media);

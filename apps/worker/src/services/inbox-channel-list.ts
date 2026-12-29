@@ -9,7 +9,7 @@ import { pullInstagramDmsForAccount } from './instagram-dm-pull.js';
 import { instagramInboxList, instagramInboxCounts } from './instagram-inbox-list.js';
 import { instagramConfig } from './instagram.js';
 import { storeEmailFilter, emailStatuses, lastIncomingAt, newest, unread } from './account-email-filter.js';
-import { pullOpenedStoreMail, REPLY_COLUMNS, replyState, type ReplyRow } from '../features/store-mail/index.js';
+import { plainNumbers, pullOpenedStoreMail, REPLY_COLUMNS, replyState, type ReplyRow } from '../features/store-mail/index.js';
 
 /** オフセットの無い既存のDB時刻はJST。経路が違っても同じ時刻の値で比較する。 */
 export function inboxTime(value: unknown): number {
@@ -40,7 +40,7 @@ export async function storeEmailInboxList(db: Env['Bindings']['DB'], filters: Fi
       (SELECT direction FROM account_email_messages WHERE id=${newest}) AS lastMessageDirection,${REPLY_COLUMNS}
       ${filter.sql}${cursor} ORDER BY ${paging.unreadFirst ? `${unread} DESC,` : ''}${followTimeSql('t.last_message_at')} DESC,t.id DESC LIMIT ?`)
       .bind(filters.staffId,account,...filter.binds,...cursorBinds,paging.limit).all<Record<string,unknown>>();
-    return result.results.map(({mailbox,account_name,customer_email,sender_email,login,failed_at,...row}) => ({...row,id:String(row.id),channel:'email',emailSource:'account',canReply:replyState({mailbox,account_name,customer_email,sender_email,login,failed_at} as ReplyRow).canReply,friendId:'',friendPictureUrl:null,
+    return result.results.map(({mailbox,account_name,customer_email,sender_email,login,failed_at,...row}) => ({...row,lastMessageContent:typeof row.lastMessageContent==='string'?plainNumbers(row.lastMessageContent):row.lastMessageContent,id:String(row.id),channel:'email',emailSource:'account',canReply:replyState({mailbox,account_name,customer_email,sender_email,login,failed_at} as ReplyRow).canReply,friendId:'',friendPictureUrl:null,
       operatorId:null,operatorName:null,isAttention:false,notes:null,lastMessageType:'text',
       isUnread:Boolean(row.isUnread),lastMessageAt:row.lastMessageAt == null ? null : String(row.lastMessageAt),createdAt:row.lastMessageAt,updatedAt:row.lastMessageAt}));
   }));

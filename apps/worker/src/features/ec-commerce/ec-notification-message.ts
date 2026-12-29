@@ -1,4 +1,4 @@
-import { formatYen as yen } from '@line-crm/shared';
+import { orderCardBadge, orderCardBubble } from '@line-crm/shared';
 import type { Message } from '@line-crm/line-sdk';
 import type { EcEvent } from './member-snapshot.js';
 
@@ -9,15 +9,12 @@ export type EcNotificationCopy = {
   buttonLabel?: string | null;
   buttonUrl?: string | null;
   imageUrl?: string | null;
+  /** カードの上に出すお店の名前。 */
+  shopName?: string | null;
   test?: boolean;
 };
 
-const BANK_DETAILS = [
-  ['金融機関', 'GMOあおぞらネット銀行（0310）'],
-  ['支店', '法人第二営業部（102）'],
-  ['口座', '普通 1664636'],
-  ['名義', 'シェッドプロダクツ（カ'],
-] as const;
+const yen = (value: number): string => `${value.toLocaleString('ja-JP')}円`;
 
 
 
@@ -28,10 +25,11 @@ function itemText(event: EcEvent): string {
   return visible.join('\n');
 }
 
-function isBankTransfer(event: EcEvent): boolean {
+/** 注文は入ったが、お支払いがまだの注文。口座は musubo に持たないので、カードには書かない。 */
+function isAwaitingPayment(event: EcEvent): boolean {
   return event.event_type === 'ec.order.bank_transfer_reminder'
     || (event.event_type === 'ec.order.confirmed'
-      && /銀行|振込/.test(event.order?.payment_method || ''));
+      && (event.order?.awaiting_payment ?? /銀行|振込/.test(event.order?.payment_method || '')));
 }
 
 function details(event: EcEvent): Array<[string, string]> {
@@ -48,7 +46,7 @@ function details(event: EcEvent): Array<[string, string]> {
     rows.push(['入金額', yen(event.order.total)]);
   }
   if (event.event_type === 'ec.order.bank_transfer_reminder' && event.order?.payment_deadline) {
-    rows.push(['お振込期限', event.order.payment_deadline]);
+    rows.push(['お支払い期限', event.order.payment_deadline]);
   }
   if (event.event_type === 'ec.order.shipped') {
     const items = itemText(event);
@@ -69,7 +67,6 @@ function details(event: EcEvent): Array<[string, string]> {
     if (event.subscription?.amount != null) rows.push(['お支払い金額', yen(event.subscription.amount)]);
     if (event.subscription?.retry_status) rows.push(['再決済結果', event.subscription.retry_status]);
   }
-  if (isBankTransfer(event)) rows.push(...BANK_DETAILS.map((row) => [row[0], row[1]] as [string, string]));
   return rows;
 }
 
@@ -99,59 +96,20 @@ function destination(event: EcEvent, copy: EcNotificationCopy): string {
     || '';
 }
 
+const AWAITING_NOTE = 'お支払いの方法は、ご注文の時の画面か、お店からのメールをご確認ください。';
+
 export function ecFlexMessage(event: EcEvent, copy: EcNotificationCopy = {}): Message {
   const title = (copy.title || defaultTitle(event.event_type)).trim();
-  const rows = details(event);
-  const url = destination(event, copy);
-  const bodyContents: Array<Record<string, unknown>> = [
-    {
-      type: 'box', layout: 'horizontal', alignItems: 'center', spacing: 'sm',
-      contents: [
-        { type: 'text', text: 'musubo', size: 'lg', weight: 'bold', color: '#1B3A31', flex: 0 },
-        { type: 'separator', color: '#D8C7A8' },
-        ...(copy.test ? [{ type: 'text', text: 'TEST', size: 'xxs', weight: 'bold', color: '#9A6B2F', flex: 0 }] : []),
-      ],
-    },
-    { type: 'text', text: title, size: 'xl', weight: 'bold', color: '#1B3A31', wrap: true, margin: 'lg' },
-  ];
-  if (copy.introText?.trim()) {
-    bodyContents.push({ type: 'text', text: copy.introText.trim(), size: 'sm', color: '#4B5B55', wrap: true, margin: 'md', lineSpacing: '5px' });
-  }
-  if (rows.length) {
-    bodyContents.push({ type: 'separator', color: '#E6DED0', margin: 'lg' });
-    bodyContents.push({
-      type: 'box', layout: 'vertical', spacing: 'md', margin: 'lg',
-      contents: rows.map(([label, value]) => ({
-        type: 'box', layout: 'vertical', spacing: 'xs',
-        contents: [
-          { type: 'text', text: label, size: 'xxs', weight: 'bold', color: '#9A8060' },
-          { type: 'text', text: value, size: 'sm', color: '#25352F', wrap: true },
-        ],
-      })),
-    });
-  }
-  if (copy.outroText?.trim()) {
-    bodyContents.push({ type: 'text', text: copy.outroText.trim(), size: 'xs', color: '#6E7773', wrap: true, margin: 'lg', lineSpacing: '4px' });
-  }
-
-  const bubble: Record<string, unknown> = {
-    type: 'bubble', size: 'kilo',
-    ...(copy.imageUrl ? {
-      hero: { type: 'image', url: copy.imageUrl, size: 'full', aspectRatio: '20:9', aspectMode: 'cover' },
-    } : {}),
-    body: {
-      type: 'box', layout: 'vertical', backgroundColor: '#FBF8F1', paddingAll: '22px',
-      contents: bodyContents,
-    },
-    ...(url && copy.buttonLabel ? {
-      footer: {
-        type: 'box', layout: 'vertical', backgroundColor: '#FBF8F1', paddingAll: '18px', paddingTop: '0px',
-        contents: [{
-          type: 'button', style: 'primary', height: 'sm', color: '#1B3A31',
-          action: { type: 'uri', label: copy.buttonLabel.slice(0, 20), uri: url },
-        }],
-      },
-    } : {}),
-  };
-  return { type: 'flex', altText: `${copy.test ? '【テスト】' : ''}${title}`.slice(0, 400), contents: bubble } as Message;
+  const awaiting = isAwaitingPayment(event);
+  // 支払いの案内では、設定のボタンより、この注文のページを先に使う。ほかの注文・ほかの店へ案内しないため。
+  const url = awaiting ? event.order?.detail_url || '' : destination(event, copy);
+  const label = awaiting ? '注文のページを見る' : copy.buttonLabel?.trim() ?? '';
+  const contents = orderCardBubble({
+    shopName: copy.shopName, title, introText: copy.introText, outroText: copy.outroText, imageUrl: copy.imageUrl, test: copy.test,
+    badge: orderCardBadge(event.event_type, awaiting),
+    rows: details(event),
+    note: awaiting ? AWAITING_NOTE : null,
+    button: url && label ? { label, url } : null,
+  });
+  return { type: 'flex', altText: `${copy.test ? '【テスト】' : ''}${title}`.slice(0, 400), contents } as Message;
 }

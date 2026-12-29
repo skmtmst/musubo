@@ -164,7 +164,7 @@ for (const width of [1152,1440,1920]) test(`policy confirmation and authenticato
 
 
 // The style step shows the six styles as one switch; it only views until 「このスタイルにする」 is pressed.
-const STYLE_CHOICE_ORDER = ['restaurant', 'salon', 'consult', 'lesson', 'standard', 'ec']
+const STYLE_CHOICE_ORDER = ['restaurant', 'salon', 'consult', 'lesson', 'hotel', 'standard', 'ec']
 const styleChoiceButtons = dialog => dialog.getByRole('group', { name: '見るスタイル' }).getByRole('button')
 
 async function expectStyleChoices(dialog) {
@@ -262,7 +262,7 @@ for (const style of STYLE_CHOICE_ORDER) test(`${style} removes retired setup rou
     await expect(page.getByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toHaveCount(0)
     await expect(page.getByRole('dialog', { name: '準備ができました' })).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'ダッシュボード', exact: true, level: 1 })).toBeVisible()
-    if (['restaurant', 'salon', 'consult', 'lesson'].includes(style)) await expect(page.locator(`[data-style-dashboard="${style}"]`)).toBeVisible()
+    if (['restaurant', 'salon', 'consult', 'lesson', 'hotel'].includes(style)) await expect(page.locator(`[data-style-dashboard="${style}"]`)).toBeVisible()
   }
 })
 

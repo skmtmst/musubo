@@ -1,3 +1,7 @@
+- [配達の受付の自動の再開（断られた時だけの間隔・送信中の手動の断り・複数サービスの手動の送信）の反映履歴](release-log/unreleased/pending-kenta-delivery-resume-backoff.md) — 反映履歴、確認 2026-12-25。
+- [配達の受付が配達サービスにも届いたかの表示と、自動の再開の送信中・待ち中の案内の反映履歴](release-log/unreleased/pending-kenta-delivery-sync-ui.md) — 反映履歴、確認 2026-12-25。
+- [デリバリーの結果が分からない注文の印と、確かめた結果の記録の修正履歴](release-log/unreleased/0000-kenta-delivery-unknown-followup-1223.md)
+- [デリバリーの注文が二重に届くのを防ぐ修正履歴](release-log/unreleased/0000-kenta-delivery-unknown-result-1223.md)
 - [外部部品の安全対策版への更新履歴](release-log/unreleased/0000-kenta-deps-security.md)
 - [お店の共用タブレット用アカウントの金額非表示と機能制限の追加履歴](release-log/unreleased/701-kenta-store-device-api-guard.md)
 - [飲食店の予約取消時のLINE通知に日時と人数を入れる修正履歴](release-log/unreleased/700-kenta-restaurant-cancel-notice-1226.md)
@@ -20,6 +24,7 @@
 - [統括のひな形で画像の追加を取り消した時の画像の扱い](release-log/unreleased/673-kenta-hq-image-stop-1223.md)
 - [本番公開前の大きいデータの速度点検の修正履歴](release-log/unreleased/673-kenta-release-readiness-fix-1223.md)
 - [本番公開前の大きいデータの速度点検の反映履歴](release-log/unreleased/673-kenta-release-readiness-1223.md)
+- [デリバリー受注のまとめて受け付けの対象確認と結果表示の修正履歴](release-log/unreleased/0000-kenta-delivery-bulk.md)
 - [12月24日にまとめて入れる直しの変更履歴](release-log/unreleased/673-kenta-train-1224.md)
 - [キャンセル待ちの繰り上げと空きの案内の修正履歴](release-log/unreleased/663-kenta-seat-waitlist-promote.md)
 - [見た目の列車（印刷の盤・来店フォロー・イベントの右の欄・クーポンの作成）の変更履歴](release-log/unreleased/659-kenta-train-look.md)
@@ -59,6 +64,8 @@
 - [むすぼん（質問の読み取りと聞き返し）の反映履歴](release-log/unreleased/698-claude-musubot-reading.md)
 - [AI連携と「連携」の画面の反映履歴](release-log/unreleased/698-claude-ai-connect.md)
 - [お店のメールから返信の反映履歴](release-log/unreleased/702-claude-store-email-reply.md)
+- [一斉配信を作る画面を5つの手順に分けた反映履歴](release-log/unreleased/714-claude-broadcast-easy.md)
+- [LINEのショッピング（Shopify）の反映履歴](release-log/unreleased/714-claude-shopify-shopping.md)
 - [一斉配信で送る日時を決めると人数を数えられない不具合の反映履歴](release-log/unreleased/711-claude-broadcast-count.md)
 - [12/28の列車と利用条件の変更の反映履歴](release-log/unreleased/713-claude-train-1228.md)
 - [利用の再開が取り消される不具合の反映履歴](release-log/unreleased/709-claude-resume-termination.md)
@@ -66,6 +73,7 @@
 - [公開サイトのトップを3Dのページに置きかえる反映履歴](release-log/unreleased/707-claude-site-3d-home.md)
 - [代理店のしくみ（登録リンク・報酬・代理店の画面）の反映履歴](release-log/unreleased/706-claude-agency.md) — 反映履歴、確認 2026-12-28。
 - [お店のメールのURLと添付の反映履歴](release-log/unreleased/712-claude-store-mail-files.md)
+- [AIをつなぐ案内の反映履歴](release-log/unreleased/claude-ai-connect-live.md)
 - [グループ共通の来店スタンプの反映履歴](release-log/unreleased/705-claude-group-stamp.md)
 - [初回案内窓・予約枠在庫・予約設定・共有メール・検索欄などの表示修正履歴](release-log/unreleased/699-kenta-screen-readability-fixes.md)
 - [端末へのお知らせの設定を追加](release-log/unreleased/622-kenta-c19-push-1221.md)
@@ -617,6 +625,7 @@
 - [出前館 接続台帳](integrations/demaecan-connection.md)
 - [出前館 QAチェック表の回答台帳](integrations/demaecan-qa-checklist.md)
 - [LINE公式アカウントの接続と確認](integrations/line-connection.md)
+- [Shopify のショッピングのつなぎ方](integrations/shopify-connection.md)
 - [ロケットナウ 接続台帳](integrations/rocketnow-connection.md)
 - [Uber Eats 接続台帳](integrations/uber-eats-connection.md)
 - [musubo 利用規約（仮 / v0.1 draft）](legal/musubo-terms-v0.1-draft.md)
@@ -2325,6 +2334,7 @@
 - [一休の連携・予約台帳・料金の単価表の列車の反映履歴 #687](release-log/unreleased/687-claude-ikyu-ledger-pricing-train.md)
 - [配備後の点検で見つけた直しの反映履歴 #688](release-log/unreleased/688-claude-after-deploy-fixes.md)
 - [来店スタンプの設定を短い一覧に変えた反映履歴 #690](release-log/unreleased/690-claude-visit-stamp-rows.md)
+- [使い方のスタイルの見本にホテルを追加した反映履歴 #716](release-log/unreleased/716-kenta-hotel-style.md)
 - [mainへそろえるPRの見比べの基準の反映履歴](release-log/unreleased/674-claude-main-release-gate.md)
 - [アカウントを本番へ移す道具の反映履歴](release-log/unreleased/672-claude-account-transfer-tool.md)
 - [LINEの予約のカレンダーと横に流せる日にちの帯の反映履歴](release-log/unreleased/662-claude-liff-calendar-strip.md)
@@ -2394,8 +2404,10 @@
 - [対応マークと対応状況の札・選ぶ欄をそろえた反映履歴](release-log/unreleased/673-kenta-status-pill-1223.md) — 反映履歴、確認 2026-12-23。
 - [シナリオの移動先を同じ契約先・使える店に限る修正履歴](release-log/unreleased/699-kenta-scenario-tenant-refs-1224.md) — 反映履歴、確認 2026-12-24。
 - [絞り込み条件・分岐条件の保存・公開時の参照所有者チェックの修正履歴](release-log/unreleased/673-kenta-condition-owner-save-1223.md) — 反映履歴、確認 2026-12-23。
+- [デリバリーの結果が分からない注文を確かめて記録する画面の反映履歴](release-log/unreleased/0000-kenta-delivery-confirm-ui.md) — 反映履歴、確認 2026-12-23。
 - [保管済みの項目が条件に入ったシナリオ・リマインダの複製の修正履歴](release-log/unreleased/699-kenta-duplicate-archived-1224.md) — 反映履歴、確認 2026-12-24。
 - [画像の削除と種類の多い条件が失敗するのを直した反映履歴](release-log/unreleased/684-kenta-d1-compound-limit.md) — 反映履歴、確認 2026-12-24。
+- [退会した統括のデータ削除が途中で止まる・画像が残るのを直した反映履歴](release-log/unreleased/0000-kenta-tenant-purge-order-1226.md) — 反映履歴、確認 2026-12-26。
 - [席予約で送信の結果が分からない時の扱いの反映履歴](release-log/unreleased/700-kenta-seat-unknown-confirm.md) — 反映履歴、確認 2026-12-24。
 - [アレルギーを選ぶ言葉と3画面の注意表示をそろえた反映履歴](release-log/unreleased/700-kenta-allergy-words-and-notices.md) — 反映履歴、確認 2026-12-26。
 - [NEN のタグの付け直しを静かにそろえる反映履歴](release-log/unreleased/699-kenta-nen-tag-refresh.md) — 反映履歴、確認 2026-12-24。
@@ -2410,7 +2422,16 @@
 - [準備中のスタイルをアカウント登録でも断る修正履歴](release-log/unreleased/699-kenta-style-api-guard.md) — 反映履歴、確認 2026-12-26。
 - [会員・NEN配信・健康日記・マイペット一覧の数の帯と検索欄の間隔をそろえた反映履歴](release-log/unreleased/699-kenta-nen-list-explanation-gap.md) — 反映履歴、確認 2026-12-26。
 - [狭い画面幅で一覧の1段目の検索欄を横幅いっぱいにそろえた反映履歴](release-log/unreleased/699-kenta-toolbar-search-fill-1226.md) — 反映履歴、確認 2026-12-26。
+
+- [退会後に残る個人項目の消去の反映履歴](release-log/unreleased/0000-kenta-tenant-purge-personal-1226.md) — 反映履歴の正本、確認 2026-12-26。
 - [一斉配信の再送確認などの窓の失敗案内・重複文言と重複検出一覧の列幅を直した反映履歴](release-log/unreleased/700-kenta-fix-plan-b-1226.md) — 反映履歴、確認 2026-12-26。
+
+- [個人項目の台帳を更新する手順](../packages/db/PERSONAL-DATA-LEDGER.md) — 開発手順の正本、確認 2026-12-26。
+- [店舗用タブレットの予約受付で受付方法切り替え時の入力案内表示を整理した反映履歴](release-log/unreleased/701-kenta-ipad-shop-followup-1226.md) — 反映履歴、確認 2026-12-26。
+- [契約終了後の保存期間の修正履歴](release-log/unreleased/0000-kenta-tenant-end-retention.md)
+
+- [配達受付とデータ削除の点検の修正履歴](release-log/unreleased/0000-kenta-db-followups-1228.md) — 運用者向けの説明。確認 2026-12-28。
+- [接続と顧客情報の修正履歴（server-c-privacy-1228）](release-log/unreleased/0000-kenta-server-c-privacy-1228.md) — 反映履歴の正本。確認 2026-12-28。
 - [Workerの小修正の変更記録](release-log/unreleased/0000-kenta-worker-small-1226.md) — 反映履歴、確認 2026-12-26。
 - [むすぼんの初回配置の変更記録](release-log/unreleased/0000-kenta-mascot-first-place-1226.md) — 反映履歴、確認 2026-12-26。
 - [配信詳細の承認状態の即時更新と運営ダッシュボード数の帯の前月比表示を直した反映履歴](release-log/unreleased/0000-kenta-fix-plan-c-1226.md) — 反映履歴、確認 2026-12-26。
@@ -2419,7 +2440,6 @@
 - [「動きを減らす」設定でスマホ見本が計算をくり返す不具合を直した反映履歴](release-log/unreleased/0000-kenta-flaky-guards-1228.md) — 反映履歴、確認 2026-12-28。
 - [予約盤の印刷の片づけ・統括再送の人数不明文言・配信詳細の承認処理中表示を直した反映履歴](release-log/unreleased/0000-kenta-small-fixes2-1226.md) — 反映履歴、確認 2026-12-26。
 - [読み込み失敗画面の余白・配信詳細の承認読み直し失敗案内・運営売上カード見出し・統括再送窓の印を直した反映履歴](release-log/unreleased/0000-kenta-fix-plan-f-1226.md) — 反映履歴、確認 2026-12-26。
-- [店舗用タブレットの予約受付で受付方法切り替え時の入力案内表示を整理した反映履歴](release-log/unreleased/701-kenta-ipad-shop-followup-1226.md) — 反映履歴、確認 2026-12-26。
 - [「変える」が残っていた4つのボタンを「変更する」にそろえた反映履歴](release-log/unreleased/0000-kenta-word-change-1227.md) — 反映履歴、確認 2026-12-27。
 - [リッチメッセージの作成をページで開く形にし、差し込みつきの入力欄をそろえた反映履歴](release-log/unreleased/0000-kenta-insert-field-1227.md) — 反映履歴、確認 2026-12-27。
 - [紹介者詳細の支払いタブの間隔と重複検出一覧の列幅を整えた反映履歴](release-log/unreleased/0000-kenta-layout-fixes-1228.md) — 反映履歴、確認 2026-12-28。

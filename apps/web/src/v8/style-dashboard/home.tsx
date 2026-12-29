@@ -25,7 +25,7 @@ function HomeLoading({ error, onRetry }: { error?: unknown; onRetry?: () => void
 const loadStyleDashboard = () => import('./style-dashboard')
 const StyleDashboard = dynamic(loadStyleDashboard, { ssr: false, loading: () => <HomeLoading /> })
 
-const INDUSTRY: readonly UsageStyle[] = ['restaurant', 'salon', 'consult', 'lesson']
+const INDUSTRY: readonly UsageStyle[] = ['restaurant', 'salon', 'consult', 'lesson', 'hotel']
 
 export default function HomeDashboard() {
   const { selectedAccountId, loading: accountsLoading, error: accountsError, accounts, refreshAccounts } = useAccount()

@@ -31,3 +31,7 @@
 .error { color: var(--mp-color-a92f2f); font-size: var(--mp-px-13); }
 @media (max-width: 880px) { .columns { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .page h1 { font-size: var(--mp-px-24); } .card { padding: var(--mp-px-19); } .bottom { align-items: stretch; flex-direction: column-reverse; } .primary, .danger, .secondary { width: 100%; } .details > div { align-items: flex-start; } .details dd { max-width: 55%; } }
+
+@media (max-width: 480px) {
+  html:root .page h1 { white-space: normal; overflow: visible; }
+}

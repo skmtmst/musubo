@@ -108,6 +108,33 @@
   white-space: nowrap;
 }
 
+/* 札と、配達サービスにも届いているかの1行。右の数（2行）と同じ高さに収まる。 */
+.serviceStatus {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+/* 「［」で始まる行も、ほかの行と左端をそろえる。 */
+.checkSentence { display: block; text-spacing-trim: trim-start; }
+
+/* 説明付きの札も、隣の札と同じ高さに並べる。 */
+.serviceBadges > span { display: inline-flex; }
+
+.syncLine {
+  font-size: var(--text-micro);
+  font-weight: 500;
+  color: var(--color-ink-faint);
+  white-space: nowrap;
+}
+
+.syncLine[data-sync='needs-check'] {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
 .serviceBadges {
   display: flex;
   align-items: center;
@@ -410,20 +437,14 @@
   min-width: 0;
 }
 
-/* 状態による理由は、同じサービスの操作の次の行にまとめる。 */
 .serviceTop,
 .headActions { flex-wrap: wrap; }
 
-/* 状態理由の行数が違っても、横並びの札と件数は同じ下端にそろえる。 */
-.serviceBottom { margin-top: auto; }
-
-/* 理由の行はその操作だけと縦に組み、頭の操作列全体へ広げない。 */
-.intakeAction {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--tpl-rt-dlv-act-gap);
-}
+/* 横並びの札と件数は、下の1行の有無に関わらず同じ高さから始める。 */
+.serviceBottom { align-items: flex-start; }
 
 /* 店舗の数が分かるまで操作欄の位置だけを保つ。 */
 .pendingStore { visibility: hidden; }
+
+/* 結果を記録する窓：質問の文と選択肢の間を空ける。 */
+.outcomeChoices { margin-top: var(--tpl-rt-dlv-act-gap); }

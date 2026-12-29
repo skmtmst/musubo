@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { PropsWithChildren } from 'react'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import FormFileAttachments from './form-file-attachments'
 import { fetchApiBlob } from '@/lib/api'
 vi.mock('@/lib/api', () => ({ fetchApiBlob: vi.fn(async () => new Blob(['%PDF-1.7'], { type: 'application/pdf' })) }))
@@ -18,10 +18,18 @@ describe('回答の書類', () => {
   })
   it('PDFは認証付きで取得し、名前を押して大きく開く', async () => {
     render(<FormFileAttachments value={[{ fileId: 'file', filename: '申込.pdf', mimeType: 'application/pdf', state: 'ready' }]} />)
-    expect(fetchApiBlob).toHaveBeenCalledWith('/api/form-files/file/content')
+    expect(fetchApiBlob).toHaveBeenCalledWith('/api/form-files/file/content', undefined, { quiet: true })
     fireEvent.click(screen.getByRole('button', { name: '申込.pdfを開く' }))
     expect(await screen.findByRole('dialog', { name: '申込.pdf' })).toBeTruthy()
     expect(await screen.findByTitle('申込.pdf')).toBeTruthy()
+  })
+  it('自動で読めなかった時は、押した時に本人確認をして読み直す', async () => {
+    vi.mocked(fetchApiBlob).mockRejectedValueOnce(new Error('refused'))
+    render(<FormFileAttachments value={[{ fileId: 'file', filename: '申込.pdf', mimeType: 'application/pdf', state: 'ready' }]} />)
+    await waitFor(() => expect(fetchApiBlob).toHaveBeenCalledTimes(1)); await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: '申込.pdfを開く' }))
+    expect(await screen.findByTitle('申込.pdf')).toBeTruthy()
+    expect(fetchApiBlob).toHaveBeenLastCalledWith('/api/form-files/file/content', undefined, { action: '書類を開く' })
   })
 })
 

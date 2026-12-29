@@ -30,7 +30,7 @@ describe('ログインユーザーの無効化と監査記録', () => {
     sqlite = new Database(':memory:')
     sqlite.exec(`
       CREATE TABLE tenants (
-        id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'active'
+        id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'active', data_purged_at TEXT
       );
       CREATE TABLE staff_members (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT, role TEXT NOT NULL,

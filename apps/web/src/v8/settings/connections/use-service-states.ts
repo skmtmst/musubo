@@ -4,25 +4,29 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AccountStyle } from '@line-crm/shared'
 import { api, fetchApi } from '@/lib/api'
 import { bookingPaymentAdminApi, type StripeConnection } from '@/lib/api/helpers/booking-payment-admin'
+import { useReturnToPage } from '@/lib/use-return-to-page'
 import { loadFeatureVisibility } from '@/lib/feature-visibility-cache'
 import { restaurantGoogleApi } from '@/lib/restaurant-google-api'
 import { bookingChannelsApi } from '@/v8/booking-menus/public/lib-booking-channels/index'
+import { DESKTOP_APP } from '@/v8/mcp-connect/public/words/index'
+import { shoppingApi, type ShoppingConnection } from '@/lib/api/helpers/shopping'
 import type { ConnectionState } from './list'
 
 /** 予約サイト以外の、つなぎ具合。`hidden` は、この店・この環境では使えないので行を出さない。 */
 export type ServiceState = ConnectionState | 'hidden'
-interface Loaded { states: Record<string, ServiceState>; stripe: StripeConnection | null; ecShop: 'ec_cube' | 'shopify' | null }
+interface Loaded { states: Record<string, ServiceState>; stripe: StripeConnection | null; ecShop: 'ec_cube' | null; shopify: ShoppingConnection | null }
 
 const GOOGLE = { connected: 'on', pending_location: 'started', expired: 'paused', no_permission: 'paused', disconnected: 'off' } as const
 const INSTAGRAM = { connected: 'on', expired: 'paused', disconnected: 'off', unconfigured: 'hidden' } as const
 const MAIL = { connected: 'on', setup: 'started', pending: 'started', revoked: 'off', disconnected: 'off' } as const
 const SHEETS = { connected: 'on', pending_target: 'started', expired: 'paused', disconnected: 'off' } as const
-const EMPTY: Loaded = { states: {}, stripe: null, ecShop: null }
+const EMPTY: Loaded = { states: {}, stripe: null, ecShop: null, shopify: null }
 
 type Update = Partial<Omit<Loaded, 'states'>> & { states: Record<string, ServiceState> }
 
 /** 1つが読めなくても、ほかの行は出す。読めなかった行だけ `unknown` にする。 */
 function readers(accountId: string, canManage: boolean, style: AccountStyle | null): Array<{ keys: string[]; read: () => Promise<Update> }> {
+  // ChatGPT は、パソコンのアプリからつなぐ。戻り先からは名前が分からないので、総称の接続も ChatGPT として数える。
   return [
     { keys: ['google'], read: async () => ({ states: { google: GOOGLE[(await restaurantGoogleApi.connection(accountId)).connection.status] ?? 'unknown' } }) },
     { keys: ['instagram'], read: async () => {
@@ -45,10 +49,14 @@ function readers(accountId: string, canManage: boolean, style: AccountStyle | nu
       const { data } = await bookingPaymentAdminApi.connection(accountId)
       return { stripe: data, states: { stripe: data.connected ? 'on' : data.ready ? 'off' : 'hidden' } }
     } },
+    { keys: ['shopify'], read: async () => {
+      const { data } = await shoppingApi.connection(accountId)
+      return { shopify: data, states: { shopify: data.unreadable ? 'paused' : data.connected ? data.published ? 'on' : 'started' : data.ready ? 'off' : 'hidden' } }
+    } },
     ...(canManage ? [{ keys: ['claude', 'chatgpt'], read: async (): Promise<Update> => {
-      const { data } = await fetchApi<{ data: Array<{ name: string; status: string }> }>(`/api/ai-connect/connections?account_id=${encodeURIComponent(accountId)}`)
-      const state = (name: string): ServiceState => data.some((row) => row.name === name && row.status === 'active') ? 'on' : 'off'
-      return { states: { claude: state('Claude'), chatgpt: state('ChatGPT') } }
+      const { data } = await fetchApi<{ data: Array<{ name: string; status: string; ready: boolean }> }>(`/api/ai-connect/connections?account_id=${encodeURIComponent(accountId)}`)
+      const state = (...names: string[]): ServiceState => data.some((row) => names.includes(row.name) && row.status === 'active' && row.ready) ? 'on' : 'off'
+      return { states: { claude: state('Claude'), chatgpt: state('ChatGPT', DESKTOP_APP) } }
     } }] : []),
     ...(style && style !== 'restaurant' ? [{ keys: ['hotpepper-beauty', 'epark', 'google-calendar'], read: async (): Promise<Update> => {
       const visible = await loadFeatureVisibility(accountId)
@@ -67,7 +75,7 @@ function readers(accountId: string, canManage: boolean, style: AccountStyle | nu
       const result = await api.ecCommerce.connector(accountId)
       if (!result.success) return { states: { shop: 'unknown' } }
       const connector = result.data.connector
-      return { ecShop: connector?.provider ?? null, states: { shop: !connector ? 'hidden' : connector.status === 'connected' ? 'on' : 'paused' } }
+      return { ecShop: connector?.provider === 'ec_cube' ? 'ec_cube' : null, states: { shop: !connector ? 'hidden' : connector.status === 'connected' ? 'on' : 'paused' } }
     } }] : []),
   ]
 }
@@ -77,7 +85,7 @@ export function useServiceStates(accountId: string | null, canManage: boolean, s
   const [loaded, setLoaded] = useState<{ key: string } & Loaded>({ key: '', ...EMPTY })
   const latest = useRef(key)
   latest.current = key
-  const refresh = useCallback(() => {
+  const load = useCallback((quiet: boolean) => {
     if (!accountId) return
     const merge = (update: Update) => {
       if (latest.current !== key) return
@@ -87,9 +95,15 @@ export function useServiceStates(accountId: string | null, canManage: boolean, s
       })
     }
     for (const { keys, read } of readers(accountId, canManage, style)) {
-      void read().then(merge).catch(() => merge({ states: Object.fromEntries(keys.map((name) => [name, 'unknown' as const])) }))
+      void read().then(merge).catch(() => {
+        // 戻った時の読み直しに失敗しても、いま出ている状態を消さない。
+        if (!quiet) merge({ states: Object.fromEntries(keys.map((name) => [name, 'unknown' as const])) })
+      })
     }
   }, [accountId, canManage, style, key])
+  const refresh = useCallback(() => load(false), [load])
   useEffect(refresh, [refresh])
-  return loaded.key === key ? { states: loaded.states, stripe: loaded.stripe, ecShop: loaded.ecShop, refresh } : { ...EMPTY, refresh }
+  // AI のアプリなど、ほかの画面でつないで戻った時に、押し直さなくても今の状態を出す。
+  useReturnToPage(useCallback(() => load(true), [load]))
+  return loaded.key === key ? { states: loaded.states, stripe: loaded.stripe, ecShop: loaded.ecShop, shopify: loaded.shopify, refresh } : { ...EMPTY, refresh }
 }
