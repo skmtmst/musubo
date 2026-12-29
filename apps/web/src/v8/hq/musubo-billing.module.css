@@ -1,4 +1,4 @@
-.page { display: grid; gap: var(--mp-px-28, 28px); min-width: 0; max-width: var(--mp-billing-width, 880px); }
+.page { display: grid; gap: var(--mp-px-28); min-width: 0; max-width: var(--mp-billing-width); }
 .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--mp-px-16); }
 .title { margin: 0; color: var(--mp-color-1c2522); font-size: var(--mp-px-20); line-height: 1.4; }
 .block { display: grid; gap: var(--mp-px-12); min-width: 0; }
