@@ -578,3 +578,9 @@ html:root .table.table :global([data-shared-part='list-row']) {
 
 .personNameLine { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
 .personNameLine > button { min-width: 0; }
+
+/* スマホの幅：名前と役割の列を画面に収め、役割と二段階認証の札が「…」の下に隠れないようにする。残りは横に動かして見る。 */
+@media (max-width: 480px) {
+  .table { --grid-table-narrow-name: calc(var(--tpl-sa-staff-scope-w) + var(--space-16)); }
+  .colPerson .avatar { display: none; }
+}

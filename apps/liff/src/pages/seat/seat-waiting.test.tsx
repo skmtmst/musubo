@@ -175,7 +175,7 @@ describe('席の予約の待ち表示と体感速度', () => {
     const updatedCard = screen.getByRole('region', { name: '10月8日（木）19:00のご予約' });
     expect(updatedCard.textContent).toContain('2名・取り消し済み');
     expect(within(updatedCard).queryByRole('button', { name: '取り消す' })).toBeNull();
-    expect(within(updatedCard).queryByRole('button', { name: '日時・人数を変える' })).toBeNull();
+    expect(within(updatedCard).queryByRole('button', { name: '日時・人数を変更する' })).toBeNull();
 
     await act(async () => {
       reloadDeferred.resolve({ success: true, data: [{ ...first, status: 'cancelled' }, second] });
@@ -349,11 +349,11 @@ describe('席の予約の待ち表示と体感速度', () => {
     vi.mocked(seat.reschedule).mockReturnValueOnce(rescheduleDeferred.promise);
 
     open('/restaurant/reserve/tok?view=mine');
-    fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変える' }));
+    fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変更する' }));
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
     expect(document.querySelector('[data-liff-submitting-overlay]')).toBeNull();
-    const changeBtn = await screen.findByRole('button', { name: 'この内容に変える' });
+    const changeBtn = await screen.findByRole('button', { name: 'この内容に変更する' });
     fireEvent.click(changeBtn);
     fireEvent.click(changeBtn);
     expect(seat.reschedule).toHaveBeenCalledTimes(1);
@@ -363,8 +363,8 @@ describe('席の予約の待ち表示と体感速度', () => {
     expect(changeStatuses[0]!.textContent).toContain('ご予約を変更しています…');
     expect(changeStatuses[0]!.textContent).toContain('画面を閉じずにそのままお待ちください');
 
-    const changeBusy = screen.getByRole('button', { name: 'この内容に変える' });
-    expect(changeBusy.textContent).toBe('この内容に変える');
+    const changeBusy = screen.getByRole('button', { name: 'この内容に変更する' });
+    expect(changeBusy.textContent).toBe('この内容に変更する');
     expect((changeBusy as HTMLButtonElement).disabled).toBe(true);
     expect(changeBusy.querySelector('[data-liff-spinner]')).not.toBeNull();
 
@@ -491,10 +491,10 @@ describe('席の予約の待ち表示と体感速度', () => {
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '閉じる' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
 
-    fireEvent.click(within(screen.getByRole('region', { name: '10月8日（木）19:00のご予約' })).getByRole('button', { name: '日時・人数を変える' }));
+    fireEvent.click(within(screen.getByRole('region', { name: '10月8日（木）19:00のご予約' })).getByRole('button', { name: '日時・人数を変更する' }));
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'この内容に変える' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'この内容に変更する' }));
     expect(document.querySelector('[data-liff-submitting-overlay]')?.textContent).toContain('ご予約を変更しています…');
 
     await act(async () => {
@@ -536,7 +536,7 @@ describe('席の予約の待ち表示と体感速度', () => {
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
     fireEvent.click(await screen.findByRole('button', { name: '予約を確定する' }));
-    fireEvent.click(await screen.findByRole('button', { name: '予約を変える・取り消す' }));
+    fireEvent.click(await screen.findByRole('button', { name: '予約を変更する・取り消す' }));
 
     expect(await screen.findByRole('heading', { name: 'ご予約の変更・取り消し' })).toBeTruthy();
     expect(screen.queryByText('これからのご予約はありません。')).toBeNull();

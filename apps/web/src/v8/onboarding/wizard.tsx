@@ -39,7 +39,7 @@ import { focusFieldById } from '@/lib/use-form-errors'
  * 「データはそのまま使えます」は、前の予約も見えることを口が保証してから出す。今は前のスタイルの予約の行き先を出す。
  */
 const BOOKING_PLACE: Record<AccountStyle, string> = {
-  restaurant: '予約台帳', salon: '予約管理', consult: '予約管理', lesson: 'イベント予約', ec: '予約管理', standard: '予約管理',
+  restaurant: '予約台帳', salon: '予約管理', consult: '予約管理', lesson: 'イベント予約', hotel: '予約管理', ec: '予約管理', standard: '予約管理',
 }
 
 export default function StyleSetupWizard({ accountId, state, initialStep = 0, styleOnly = false, onClose }: Props) {

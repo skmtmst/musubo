@@ -21,7 +21,7 @@ export default function BroadcastAbTabs({ ab, aBubbles, canEdit, locked }: { ab:
       {ab.hasB ? (
         <SegmentedControl aria-label="編集する案" value={ab.tab} onChange={(value) => ab.setTab(value as 'A' | 'B')} options={[{ value: 'A', label: 'A 案' }, { value: 'B', label: 'B 案' }]} />
       ) : <span className={styles.onlyA}>A 案</span>}
-      <HelpTip label="A/B の案の説明">本文を 2 つ作り、一部の人に試して、クリック・予約・購入が多かった方を残りの人へ送ります。試し方は ④ 送信設定で決めます。送り手は A・B で同じです。</HelpTip>
+      <HelpTip label="A/B の案の説明">本文を 2 つ作り、一部の人に試して、クリック・予約・購入が多かった方を残りの人へ送ります。試し方は 「日時」の段で決めます。送り手は A・B で同じです。</HelpTip>
       <span className={styles.spacer} />
       {!locked && !ab.hasB ? <PermissionGatedButton allowed={canEdit} size="compact" onClick={() => ab.addB(aBubbles)}>B 案を追加</PermissionGatedButton> : null}
       {canEdit && !locked && ab.hasB ? <RowMenu appearance="box" size="row" label="A/B の案の操作" items={[{ id: 'remove-b', label: 'B 案を削除する', tone: 'danger', onSelect: ab.removeB }]} /> : null}

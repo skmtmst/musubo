@@ -1,3 +1,6 @@
+import {stampNotificationPaths} from './stamp-notification-paths.js';
+import { dailyRetentionPaths } from '../daily-retention-openapi.js';
+import { personalDataInspectionPaths } from './personal-data-inspection-paths.js';
 import { restaurantPaymentPaths } from './restaurant-payment-paths.js';
 import { bookingStripeTestPaths } from './booking-stripe-test-paths.js';
 import { interpolationPaths } from './interpolation-paths.js';
@@ -121,6 +124,7 @@ export const paths = {
   ...mileageFolderPaths,
   ...broadcastUploadPaths,
   ...personalDataRetentionPaths,
+  ...dailyRetentionPaths,
   ...api5Paths,
   ...auditPaths,
   ...api18Paths,
@@ -130,6 +134,7 @@ export const paths = {
   ...restaurantRest4Paths,
   ...restaurantClosurePaths,
   ...stampPaths,
+  ...stampNotificationPaths,
   ...hqBroadcastPaths,
   ...hqAuthoringPaths,
   ...notificationTeamsPaths,
@@ -145,6 +150,7 @@ export const paths = {
   ...musuboOnboardingPaths,
   ...gettingStartedGuidePaths,
   ...opsSupportPaths,
+  ...personalDataInspectionPaths,
   ...hqTemplateUploadPaths,
   ...stylePaths,
   ...hqDistributionPaths,

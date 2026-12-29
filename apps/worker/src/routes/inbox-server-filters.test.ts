@@ -240,3 +240,17 @@ test('会話の設定行がまだない受信も、一覧・左メニュー・�
   expect((await total('/api/chats/stats?lineAccountId=account-a')).assigneeUnread).toEqual([])
   expect(db.raw.prepare('SELECT COUNT(*) AS n FROM chats').get()).toEqual({n:0})
 })
+
+test('古い未返信の口は全件から最古を返し、カーソルで同時刻も欠落しない', async()=>{
+ for(let i=0;i<405;i++)seed('line',`sample-${String(i).padStart(3,'0')}`);
+ db.raw.prepare('UPDATE chats SET last_customer_message_at=last_message_at').run();
+ const firstResponse=await request('line',{sort:'oldest',unansweredOnly:'1',limit:'200'});
+ expect(firstResponse.status).toBe(200);
+ const first=await firstResponse.json() as any;
+ expect(first.data[0].id).toBe('sample-000');
+ const second=await (await request('line',{sort:'oldest',unansweredOnly:'1',limit:'200',...first.nextCursor})).json() as any;
+ const third=await (await request('line',{sort:'oldest',unansweredOnly:'1',limit:'200',...second.nextCursor})).json() as any;
+ expect(third.data).toHaveLength(5);expect(third.nextCursor).toBeNull();
+ expect(new Set([...first.data,...second.data,...third.data].map(i=>i.id)).size).toBe(405);
+ expect((await request('line',{sort:'oldest'})).status).toBe(400);
+});

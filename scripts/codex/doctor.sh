@@ -173,7 +173,7 @@ fi
 # Cloudflare の資格情報はローカルへ保存せず、GitHub staging Environment を正本にする。
 # ローカルに 1 つでもあれば要確認し、staging の照合は行わない。
 # ローカルの資格情報の検査は DOCTOR_LOCAL=1 でも合否に含める。
-# staging の秘密名は手元では情報表示、クラウドでは合否の判定に使う。
+# staging の秘密名は手元では照会せず、クラウドでは従来どおり合否の判定に使う。
 local_cloudflare_credential_set=0
 for local_cloudflare_variable in \
   "CLOUDFLARE_API_TOKEN" \
@@ -188,7 +188,13 @@ for local_cloudflare_variable in \
 done
 
 if [[ "$local_cloudflare_credential_set" == "0" ]]; then
-  check_staging_secrets "skmtmst/musubo" "staging"
+  if [[ "${DOCTOR_LOCAL:-}" == "1" ]]; then
+    printf 'Worker 用 token: 手元では調べない（DOCTOR_LOCAL=1。配備時に確認します）\n'
+    printf 'Pages 用 token: 手元では調べない（DOCTOR_LOCAL=1。配備時に確認します）\n'
+    printf 'Account ID: 手元では調べない（DOCTOR_LOCAL=1。配備時に確認します）\n'
+  else
+    check_staging_secrets "skmtmst/musubo" "staging"
+  fi
 fi
 
 if ((${#issues[@]} == 0)); then

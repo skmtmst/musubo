@@ -183,7 +183,7 @@ export async function styleSchedule(
         });
     }
   }
-  if (style === 'salon' || style === 'consult' || style === 'lesson') {
+  if (style === 'salon' || style === 'consult' || style === 'lesson' || style === 'hotel') {
     const exceptions = (
       await db
         .prepare(
@@ -216,7 +216,7 @@ export async function styleSchedule(
       })),
     );
   }
-  if (style === 'salon' || style === 'consult') {
+  if (style === 'salon' || style === 'consult' || style === 'hotel') {
     const hoursSource = await accountOpeningHours(db, account);
     const googleWeek = openingWeek(hoursSource);
     const configured = await db

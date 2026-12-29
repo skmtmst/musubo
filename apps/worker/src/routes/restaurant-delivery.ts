@@ -5,6 +5,7 @@ import { registerDeliveryOrderReads } from './restaurant-delivery-orders-read.js
 import { registerDeliveryOrderActions } from './restaurant-delivery-orders-actions.js';
 import { registerDeliveryHistory } from './restaurant-delivery-history.js';
 import { registerDeliveryControls } from './restaurant-delivery-controls.js';
+import { registerIntakeCheck } from './restaurant-delivery-intake.js';
 import { registerDeliveryWebhooks } from './restaurant-delivery-webhooks.js';
 import { registerDeliveryUber } from './restaurant-delivery-uber.js';
 
@@ -19,5 +20,6 @@ registerDeliveryOrderReads(restaurantDelivery);
 registerDeliveryOrderActions(restaurantDelivery);
 registerDeliveryHistory(restaurantDelivery);
 registerDeliveryControls(restaurantDelivery);
+registerIntakeCheck(restaurantDelivery);
 registerDeliveryWebhooks(restaurantDelivery);
 registerDeliveryUber(restaurantDelivery);

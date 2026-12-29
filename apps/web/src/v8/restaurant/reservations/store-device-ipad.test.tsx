@@ -327,7 +327,7 @@ describe('店舗端末アカウントの識別と画面外枠・経路制限', (
     ).toBe(true)
   })
 
-  it('1段ヘッダーと左メニューを描き、担当切替・ロック・ログアウトを備え、準備中の項目を置かない', () => {
+  it('1段ヘッダーと左メニューを描き、担当切替・ロック・ログアウトを備え、準備中の項目を置かない', async () => {
     const identity = makeStaffIdentity()
     rememberStaffIdentity(identity)
     const onCreate = vi.fn()
@@ -372,11 +372,13 @@ describe('店舗端末アカウントの識別と画面外枠・経路制限', (
     expect(within(nav).queryByText(/準備中/)).toBeNull()
     expect(within(nav).getByRole('button', { name: /担当を切り替える/ })).toBeTruthy()
     expect(within(nav).getByRole('button', { name: '画面をロック' })).toBeTruthy()
-    expect(within(nav).queryByRole('button', { name: /来店スタンプ/ })).toBeNull()
-    expect(within(nav).queryByRole('button', { name: /クーポン/ })).toBeNull()
+    expect(within(nav).getByRole('button', { name: '来店スタンプ' })).toBeTruthy()
+    expect(within(nav).getByRole('button', { name: 'クーポン' })).toBeTruthy()
+    expect(within(nav).queryByText(/設定|配信|売上/)).toBeNull()
 
     fireEvent.click(within(nav).getByRole('button', { name: 'ログアウト' }))
-    expect(mockLogout).toHaveBeenCalledWith('/login')
+    // サーバー側のログアウトを確かめてから、ログイン画面へ移る。
+    await waitFor(() => expect(mockLogout).toHaveBeenCalledWith('/login', true))
   })
 
   it('ViewPermissionGate は店舗端末で予約台帳を許可し、設定・配信・名簿などのURL直打ちを遮断する', async () => {
@@ -595,8 +597,8 @@ describe('右詳細Drawer・コース価格省略対応・空き卓計算・金�
     expect(screen.getByText('***-****-5678')).toBeTruthy()
     expect(screen.getByRole('button', { name: '10秒だけ表示' })).toBeTruthy()
 
-    // 卓を変える：/api/restaurant-test/availability を呼ばずに当日の予約と卓から空席（T3）を出す
-    fireEvent.click(screen.getByRole('button', { name: '卓を変える' }))
+    // 卓を変更する：/api/restaurant-test/availability を呼ばずに当日の予約と卓から空席（T3）を出す
+    fireEvent.click(screen.getByRole('button', { name: '卓を変更する' }))
     expect(availabilitySpy).not.toHaveBeenCalled()
     const freeTableBtn = screen.getByRole('button', { name: /T3（4席）/ })
     fireEvent.click(freeTableBtn)
@@ -780,7 +782,7 @@ describe('右詳細Drawer・コース価格省略対応・空き卓計算・金�
     expect(screen.getByText('閲覧のみ')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '予約を入れる' })).toBeNull()
     expect(screen.queryByRole('button', { name: '10秒だけ表示' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '卓を変える' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '卓を変更する' })).toBeNull()
     expect(screen.queryByRole('button', { name: '内容を直す' })).toBeNull()
     expect(screen.queryByRole('button', { name: /取消/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /席に案内/ })).toBeNull()
@@ -1102,8 +1104,9 @@ describe('店舗端末の担当者ワンタップ切替・未選択ガード・3
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '再ログインして解除' }))
+      await vi.advanceTimersByTimeAsync(0)
     })
-    expect(mockLogout).toHaveBeenCalledWith('/login')
+    expect(mockLogout).toHaveBeenCalledWith('/login', true)
   })
 
   it('電話番号の「10秒だけ表示」は監査付きAPIから番号を取得して表示し、10秒経過で自動的にDOMから消去して伏せ字に戻す', async () => {

@@ -79,7 +79,7 @@ export default function PartyMenuStep({ menu, party, onParty, onChangeMenu }: {
                   <p className="truncate text-sm font-bold text-ink">{mine.name}</p>
                   <p className="text-xs text-liff-sub">{`${memberMinutes(mine, member) - addonsOf(mine, member).reduce((n, a) => n + a.duration_minutes, 0)} 分・${bookingPriceText(mine.base_price, mine.price_mode)}`}</p>
                 </div>
-                <Button variant="link" onClick={() => (first ? onChangeMenu() : setPicking(index))}>変える</Button>
+                <Button variant="link" onClick={() => (first ? onChangeMenu() : setPicking(index))}>変更する</Button>
               </div>
             ) : (
               <div className="space-y-2" role="radiogroup" aria-label={`${personLabel(index)}のメニュー`}>

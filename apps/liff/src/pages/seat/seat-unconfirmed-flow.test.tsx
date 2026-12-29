@@ -409,20 +409,20 @@ describe('離れ方 × 予約の状態', () => {
   });
 
   describe('?view=mine から入った後に一覧へ戻る', () => {
-    it('［日時・人数を変える］から［キャンセル］で戻ると、一覧を読み直して表示する', async () => {
+    it('［日時・人数を変更する］から［キャンセル］で戻ると、一覧を読み直して表示する', async () => {
       const existing = rowFor('confirmed');
       vi.mocked(seat.mine)
         .mockResolvedValueOnce({ success: true, data: [existing] })
         .mockResolvedValueOnce({ success: true, data: [existing] });
       open('/restaurant/reserve/tok?view=mine');
-      fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変える' }));
+      fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変更する' }));
       fireEvent.click(await screen.findByRole('button', { name: 'キャンセル' }));
-      expect(await screen.findByRole('button', { name: '日時・人数を変える' })).toBeTruthy();
+      expect(await screen.findByRole('button', { name: '日時・人数を変更する' })).toBeTruthy();
       expect(screen.getByRole('button', { name: '新しく予約する' }).hasAttribute('disabled')).toBe(false);
       expect(seat.mine).toHaveBeenCalledTimes(2);
     });
 
-    it('［新しく予約する］で確定した後に［予約を変える・取り消す］を押すと、一覧を読み込んで表示する', async () => {
+    it('［新しく予約する］で確定した後に［予約を変更する・取り消す］を押すと、一覧を読み込んで表示する', async () => {
       const confirmed = rowFor('confirmed');
       vi.mocked(seat.mine)
         .mockResolvedValueOnce({ success: true, data: [] })
@@ -437,8 +437,8 @@ describe('離れ方 × 予約の状態', () => {
       await screen.findByText('ご予約の内容');
       fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
       await screen.findByText('ご予約を受け付けました');
-      fireEvent.click(screen.getByRole('button', { name: '予約を変える・取り消す' }));
-      expect(await screen.findByRole('button', { name: '日時・人数を変える' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: '予約を変更する・取り消す' }));
+      expect(await screen.findByRole('button', { name: '日時・人数を変更する' })).toBeTruthy();
       expect(screen.getByRole('button', { name: '新しく予約する' }).hasAttribute('disabled')).toBe(false);
       expect(seat.mine).toHaveBeenCalledTimes(2);
     });
@@ -461,7 +461,7 @@ describe('離れ方 × 予約の状態', () => {
       fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
       await screen.findByRole('button', { name: 'もう一度確かめる' });
       fireEvent.click(screen.getByRole('button', { name: '予約の一覧で確かめる' }));
-      expect(await screen.findByRole('button', { name: '日時・人数を変える' })).toBeTruthy();
+      expect(await screen.findByRole('button', { name: '日時・人数を変更する' })).toBeTruthy();
       const nextBtn = screen.getByRole('button', { name: '新しく予約する' });
       expect(nextBtn.hasAttribute('disabled')).toBe(false);
       fireEvent.click(nextBtn);
@@ -526,7 +526,7 @@ describe('開き直し × 予約の状態（端末の控えを先に照合する
     expect(seat.hold).not.toHaveBeenCalled();
     vi.mocked(seat.mine).mockResolvedValueOnce({ success: true, data: [rowFor('confirmed')] });
     fireEvent.click(screen.getByRole('button', { name: '予約の一覧で確かめる' }));
-    expect(await screen.findByRole('button', { name: '日時・人数を変える' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '日時・人数を変更する' })).toBeTruthy();
   });
 
   it.each(['held', 'confirmed', 'cancelled', 'unknown'] as const)('控えの読み取り・照合の途中で［次へ］を押しても、終わるまで仮押さえを作らない（%s）', async (state) => {
@@ -575,7 +575,7 @@ describe('開き直し × 予約の状態（端末の控えを先に照合する
     });
     open('/restaurant/reserve/tok?view=mine');
     await waitFor(() => expect(seat.mine).toHaveBeenCalledWith('st', 'h-1'));
-    expect(await screen.findByRole('button', { name: '日時・人数を変える' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '日時・人数を変更する' })).toBeTruthy();
     expect(screen.queryByText('お取りしている途中', { exact: false })).toBeNull();
     await waitFor(async () => expect(await storedUnconfirmedHold('st')).toBeNull());
     expect(listCalls).toBe(2);
@@ -1141,7 +1141,7 @@ describe('店の切り替え × 返事の遅れ × 結果（前の店の返事�
     await waitFor(() => expect(seat.mine).toHaveBeenLastCalledWith('st', 'h-1'));
     if (result === 'confirmed') {
       expect(await screen.findByText('ご予約を受け付けました')).toBeTruthy();
-      expect(screen.getByText(STORE_A.name, { exact: false })).toBeTruthy();
+      expect(screen.getByText(STORE_A.name, { exact: false, selector: 'dd' })).toBeTruthy();
       expect(screen.queryByText(STORE_B.name, { exact: false })).toBeNull();
       await waitFor(async () => expect(await storedUnconfirmedHold('st')).toBeNull());
     } else if (result === 'unknown') {

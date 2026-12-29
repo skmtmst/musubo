@@ -506,7 +506,7 @@ export default function AutoReplyRunsV8() {
   const clearEmptyFilters = () => { setFilter('all'); setSearch(''); setPeriod('month'); setDateFrom(''); setDateTo(''); setPage(1) }
   const kpiLoading = loading && !data
   const kpiError = Boolean(error) && !data
-  const kpiStatusDetail = kpiError ? '読み込めませんでした' : kpiLoading ? '読み込んでいます' : null
+  const kpiStatusDetail = kpiError ? '読み込めませんでした' : null
 
   return (
     <DetailPage

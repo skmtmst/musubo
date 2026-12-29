@@ -880,7 +880,7 @@ export default function StoreDeviceDetailDrawer({
                       setPickingTable((prev) => !prev)
                     }}
                   >
-                    {pickingTable ? '閉じる' : '卓を変える'}
+                    {pickingTable ? '閉じる' : '卓を変更する'}
                   </Button>
                 ) : null}
               </dd>

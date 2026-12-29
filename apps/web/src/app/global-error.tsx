@@ -1,7 +1,20 @@
 'use client'
 
 import { useEffect } from 'react'
+import { reloadForChunkLoadError, shouldReloadForChunkLoadError } from '@/lib/chunk-load-error'
 import { reportClientRuntimeError } from '@/lib/client-error-reporting'
+
+const RELOADED_KEY = 'lh_chunk_reloaded_at'
+
+/** 10分以内に開き直していれば、くり返さずに画面を出す。 */
+function reloadOnce(): boolean {
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(RELOADED_KEY) ?? 0) < 10 * 60_000) return false
+    sessionStorage.setItem(RELOADED_KEY, String(Date.now()))
+  } catch { return false }
+  window.location.reload()
+  return true
+}
 
 export default function GlobalError({
   error,
@@ -11,12 +24,14 @@ export default function GlobalError({
   reset: () => void
 }) {
   useEffect(() => {
+    // 配備の直後は、開いたままの画面が前の版の部品を探して失敗する。1回だけ自動で開き直す。
+    if (error.name === 'ChunkLoadError' && reloadOnce()) return
     void reportClientRuntimeError(error, 'next.global-error').catch(() => undefined)
   }, [error])
 
   // 画面の部品を読めなかった時は、作り直しても同じ部品を使うので、画面ごと開き直す。
   const retry = () => {
-    if (error.name === 'ChunkLoadError') window.location.reload()
+    if (shouldReloadForChunkLoadError(error)) reloadForChunkLoadError(reset)
     else reset()
   }
 

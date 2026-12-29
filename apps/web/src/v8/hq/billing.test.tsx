@@ -41,6 +41,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 
 import HqBillingV8 from './billing'
+import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -64,6 +65,9 @@ let root: Root | null = null
 const flush = async () => { for (let i = 0; i < 6; i += 1) await act(async () => { await Promise.resolve() }) }
 const render = async (data: BillingSummary, who: string | null = 'owner') => {
   role.value = who
+  if (who === 'owner' || who === 'admin' || who === 'staff' || who === 'viewer') {
+    rememberStaffIdentity({ id: `staff-${who}`, name: who, role: who, readOnly: who === 'viewer' })
+  }
   summary.mockResolvedValue({ success: true, data })
   invoices.mockResolvedValue({ success: true, data: [] })
   portal.mockResolvedValue({ success: true, data: { url: 'https://billing.stripe.test/session' } })
@@ -87,6 +91,7 @@ afterEach(async () => {
   await act(async () => { root?.unmount() })
   root = null
   document.body.innerHTML = ''
+  forgetStaffIdentity()
   vi.clearAllMocks()
 })
 
@@ -187,4 +192,34 @@ it.each(['owner', 'admin'])('新料金は%sでも同じ支払い管理とLINE追
   expect(buttonByText('カード情報を確認・変更 →')?.disabled).toBe(false)
   expect(buttonByText('このプランにする')).toBeUndefined()
   expect(checkout).not.toHaveBeenCalled()
+})
+
+it('新料金の利用終了後はオーナーには再開リンクを出し、管理者には灰色ボタンとオーナー限定の理由を出す', async () => {
+  const ended = baseSummary({
+    newPricing: {
+      status: 'ended', billingInterval: 'month', activeLines: [],
+      trialLastFreeDate: null, firstChargeDate: null, quoteId: null,
+      estimatedPrice: null, contractedCore: null,
+    },
+  })
+
+  await render(ended, 'owner')
+  const ownerLink = document.querySelector('a[href="/hq/billing/resume"]')
+  expect(ownerLink?.textContent?.trim()).toBe('LINEの利用を再開する')
+  await act(async () => { root?.unmount() })
+  root = null
+  document.body.innerHTML = ''
+
+  await render(ended, 'admin')
+  expect(document.querySelector('a[href="/hq/billing/resume"]')).toBeNull()
+  const adminBtn = buttonByText('LINEの利用を再開する')
+  expect(adminBtn).toBeDefined()
+  expect(adminBtn?.getAttribute('aria-disabled')).toBe('true')
+  expect(adminBtn?.hasAttribute('data-permission-locked')).toBe(true)
+  await act(async () => {
+    adminBtn!.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    adminBtn!.focus()
+  })
+  const tip = document.querySelector('[role="tooltip"]')
+  expect(tip?.textContent).toBe('この操作はオーナーだけができます。')
 })

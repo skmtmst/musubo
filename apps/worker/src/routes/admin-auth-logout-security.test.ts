@@ -9,11 +9,11 @@ let db: ReturnType<typeof createTestD1>;
 const url = 'https://api.example.test/api/auth/logout';
 const cookies = 'lh_admin_session=cookie-session; lh_csrf=csrf-fixture';
 const headers = { Cookie: cookies, 'x-csrf-token': 'csrf-fixture', Origin: 'https://admin.example.test' };
-function request(customHeaders: HeadersInit = headers) {
+function request(customHeaders: HeadersInit = headers, query = '') {
   const app = new Hono<Env>();
   app.use('*', authMiddleware);
   app.route('/', adminAuth);
-  return app.request(url, { method: 'POST', headers: customHeaders }, {
+  return app.request(url + query, { method: 'POST', headers: customHeaders }, {
     DB: db.db, ADMIN_ORIGIN: 'https://admin.example.test', API_KEY: 'emergency-fixture',
   } as Env['Bindings']);
 }
@@ -78,4 +78,25 @@ describe('F07 cookie logout checks before revocation, audit and Set-Cookie', () 
   it('protects the legacy emergency API-key cookie too', async () => {
     expect((await request({ Cookie: 'lh_admin_session=emergency-fixture' })).status).toBe(403);
   });
+});
+
+it('対象を固定した失効は新しいCookieを消さず二重送信も無害', async () => {
+  const h = {...headers, Authorization:'Bearer lh_session:bearer-session',};
+  const query = '?sessionTarget='+await sha256Hex('bearer-session');
+  expect((await request(h, query)).status).toBe(200);
+  expect(await exists('bearer-session')).toBeUndefined();
+  expect(await exists('cookie-session')).toBeTruthy();
+  const again = await request(h, query);
+  expect(again.status).toBe(200);
+  expect(again.headers.get('Set-Cookie')).toBeNull();
+});
+it('Cookieだけでも一致した対象だけ失効し、不一致・再送では新しいログインを消さない', async () => {
+  const mismatch = await request(headers, '?sessionTarget='+await sha256Hex('bearer-session'));
+  expect(mismatch.status).toBe(200);
+  expect(await exists('cookie-session')).toBeTruthy();
+  const query = '?sessionTarget='+await sha256Hex('cookie-session');
+  expect((await request(headers, query)).status).toBe(200);
+  expect(await exists('cookie-session')).toBeUndefined();
+  expect(await exists('bearer-session')).toBeTruthy();
+  expect((await request(headers, query)).status).toBe(200);
 });

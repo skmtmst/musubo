@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import ActionMenu, { type ActionMenuItem } from '@/components/shared/action-menu'
 import ListToolbar from '@/components/shared/list-toolbar'
 import { BookingBlock } from '@/components/shared/booking-controls'
-import { calendarBookingState } from '@/components/shared/booking-state'
+import { calendarBookingState, type BookingState } from '@/components/shared/booking-state'
 import { BookingNowLine, BookingCardContent, BookingVisibleLegend, BookingStaffHeading, BookingRest } from '@/components/shared/booking-presentation'
 import StatusBadge from '@/components/shared/status-badge'
 import type { StyleBoard, StyleBoardEntry } from './model'
@@ -23,7 +23,7 @@ const at = (hm: string, from: string): CSSProperties => ({ insetBlockStart: `cal
 const span = (start: string, end: string): CSSProperties => ({ blockSize: `calc(var(--tpl-sd-hour) * ${(toMin(end) - toMin(start)) / 60} - var(--tpl-sd-entry-gap))` })
 const col = (index: number, count: number): CSSProperties => ({ insetInlineStart: `calc(var(--tpl-sd-time-col) + (100% - var(--tpl-sd-time-col)) / ${count} * ${index})`, inlineSize: `calc((100% - var(--tpl-sd-time-col)) / ${count})` })
 
-export function StaffBoard({ board, search, onSearch, canWrite, entryItems, onSlot, empty }: {
+export function StaffBoard({ board, search, onSearch, canWrite, entryItems, onSlot, empty, showAvatar = true, legendLabels }: {
   empty?: ReactNode
   board: StyleBoard
   search: string
@@ -32,6 +32,8 @@ export function StaffBoard({ board, search, onSearch, canWrite, entryItems, onSl
   /** 予約の箱を押すと開く操作（行の「…」と同じ並び）。 */
   entryItems: (entry: StyleBoardEntry) => ActionMenuItem[]
   onSlot: (columnId: string, start: string) => void
+  showAvatar?: boolean
+  legendLabels?: Partial<Record<BookingState, string>>
 }) {
   const hours: string[] = []
   for (let m = toMin(board.from); m <= toMin(board.to); m += 30) hours.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`)
@@ -51,13 +53,13 @@ export function StaffBoard({ board, search, onSearch, canWrite, entryItems, onSl
         <span className={styles.grow} />
         <div className={styles.search}><ListToolbar search={{ value: search, onChange: onSearch, placeholder: "名前・電話で探す", width: 220 }} /></div>
       </div>
-      <BookingVisibleLegend states={[...new Set(shown.map(e => calendarBookingState(e.state)))]}/>
+      <BookingVisibleLegend states={[...new Set(shown.map(e => calendarBookingState(e.state)))]} labels={legendLabels}/>
       {empty}
       <div className={styles.boardStaff}>
         <span className={styles.boardTimeHead} />
         {board.columns.map((c) => (
           <div key={c.id} className={styles.boardColumnHead}>
-            <BookingStaffHeading name={c.name} details={`${c.count}件・${c.next}`} different={c.off} />
+            <BookingStaffHeading name={c.name} details={`${c.count}件・${c.next}`} different={c.off} showAvatar={showAvatar} />
           </div>
         ))}
       </div>

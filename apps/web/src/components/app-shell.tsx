@@ -1,8 +1,13 @@
 'use client'
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
+import { createClientLogger } from '@line-crm/shared'
 import Sidebar from './layout/sidebar'
-import StoreDeviceShell from './layout/store-device-shell'
 import SettingsInnerNav, { isSettingsAreaPath } from './layout/settings-inner-nav'
+import ListState from './shared/list-state'
+import TargetMissing from './shared/target-missing'
+import { reloadForChunkLoadError, shouldReloadForChunkLoadError } from '@/lib/chunk-load-error'
+import { loadComponentAssets } from '@/lib/load-component-assets'
 import AuthGuard, { useOnboardingAccess } from './auth-guard'
 import HqAccessGate from './hq-access-gate'
 import { AccountProvider } from '@/contexts/account-context'
@@ -13,7 +18,6 @@ import FeatureDisabledGate from './feature-disabled-gate'
 import AppTopBar from './shell/app-top-bar'
 import NewVersionNotice, { NewVersionProvider } from './shell/new-version-notice'
 import { PageChromeProvider, usePageChrome } from './shell/page-chrome'
-import { StoreDeviceChromeProvider } from './shell/store-device-chrome'
 import { useIsStoreDevice } from '@/lib/store-device-identity'
 import styles from './app-shell.module.css'
 import { isPublicAuthPath } from '@/lib/auth-email'
@@ -24,6 +28,7 @@ import { isMobileShellPath } from '@/lib/mobile-shell'
 import { isAiEntryPath } from '@/lib/login-return'
 import ImpersonationNotice from './ops/impersonation-notice'
 import UnfamiliarLoginNotice from './unfamiliar-login-notice'
+import StepUpHost from './step-up-host'
 import SuspendedSidebar from './layout/suspended-sidebar'
 import CommandPalette from './shared/command-palette'
 import HoverPrefetch from './shared/hover-prefetch'
@@ -32,7 +37,6 @@ import TopBar from './shared/top-bar'
 import NoteBar from './shared/note-bar'
 import PlatformNotices from './hq/platform-notices'
 import { logoutAndGoToLogin } from '@/lib/logout'
-import { useEffect, useState } from 'react'
 import ViewPermissionGate from './view-permission-gate'
 import { PagePendingLayout } from './templates/page-pending'
 import { routePendingForPath } from '@/lib/route-pending'
@@ -41,6 +45,127 @@ import { GuideHost } from '@/v8/onboarding/public/guide-overlay/index'
 import { MusubotHost } from '@/v8/musubot'
 import { useAuthSessionRefreshing } from './auth-refresh-context'
 import PagePending from './templates/page-pending'
+
+const clientLogger = createClientLogger('admin')
+
+/** 店舗共用端末の外枠が読み終わるまで、通常の管理画面も予約本文もマウントしない。 */
+function StoreDeviceShellPending() {
+  return (
+    <main
+      id="main-content"
+      tabIndex={-1}
+      aria-label="画面を読み込んでいます"
+      aria-busy="true"
+      data-store-device-pending=""
+      className={styles.storeDeviceMain}
+    >
+      <div className={styles.storeDeviceStage}>
+        <ListState kind="loading" />
+      </div>
+    </main>
+  )
+}
+
+type StoreDeviceShellComponent = ComponentType<{ children: ReactNode }>
+
+let cachedStoreDeviceShell: StoreDeviceShellComponent | null = null
+let pendingStoreDeviceShell: Promise<StoreDeviceShellComponent> | null = null
+
+function loadStoreDeviceShell(): Promise<StoreDeviceShellComponent> {
+  return (pendingStoreDeviceShell ??= loadComponentAssets(() =>
+    Promise.all([
+      import('./shell/store-device-chrome'),
+      import('./layout/store-device-shell'),
+    ]).then(([{ StoreDeviceChromeProvider }, { default: StoreDeviceShell }]) => {
+      const LoadedShell: StoreDeviceShellComponent = function StoreDeviceShellHost({
+        children,
+      }: {
+        children: ReactNode
+      }) {
+        return (
+          <StoreDeviceChromeProvider>
+            <StoreDeviceShell>{children}</StoreDeviceShell>
+          </StoreDeviceChromeProvider>
+        )
+      }
+      cachedStoreDeviceShell = LoadedShell
+      return LoadedShell
+    }),
+  ).catch((error) => {
+    pendingStoreDeviceShell = null
+    throw error
+  }))
+}
+
+/** 外枠の取得失敗だけをここで受け止め、取得後の画面本体の描画エラーは外へ流す。 */
+function StoreDeviceShellSlot({ children }: { children: ReactNode }) {
+  const [Shell, setShell] = useState<StoreDeviceShellComponent | null>(() => cachedStoreDeviceShell)
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    if (cachedStoreDeviceShell) {
+      setFailure(null)
+      setShell(() => cachedStoreDeviceShell)
+      return
+    }
+    let active = true
+    setFailure(null)
+    void loadStoreDeviceShell().then(
+      (loaded) => {
+        if (!active) return
+        setFailure(null)
+        setShell(() => loaded)
+      },
+      (error: unknown) => {
+        clientLogger.error('store_device_shell_load_failed')
+        if (active) setFailure({ error })
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [attempt])
+
+  const retryInPlace = () => {
+    setFailure(null)
+    setAttempt((count) => count + 1)
+  }
+
+  const retry = () => {
+    if (failure && shouldReloadForChunkLoadError(failure.error)) {
+      reloadForChunkLoadError(retryInPlace)
+      return
+    }
+    retryInPlace()
+  }
+
+  if (Shell) {
+    return <Shell>{children}</Shell>
+  }
+  if (failure) {
+    return (
+      <main
+        id="main-content"
+        tabIndex={-1}
+        aria-label="画面を読み込めませんでした"
+        data-store-device-load-error=""
+        className={styles.storeDeviceMain}
+      >
+        <SessionLostNotice />
+        <div className={styles.storeDeviceStage}>
+          <TargetMissing
+            kind="error"
+            title="画面を読み込めませんでした"
+            description="通信状況を確認して、もう一度読み込んでください。"
+            onRetry={retry}
+          />
+        </div>
+      </main>
+    )
+  }
+  return <StoreDeviceShellPending />
+}
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
@@ -123,11 +248,10 @@ function AuthenticatedAppShell({ children, pathname }: { children: React.ReactNo
   return (
       <AccountProvider>
         <PageChromeProvider>
-          <StoreDeviceChromeProvider>
           {storeDevice && !onboarding ? (
-            <StoreDeviceShell>
+            <StoreDeviceShellSlot>
               {refreshing ? <PagePending stage="auth" /> : children}
-            </StoreDeviceShell>
+            </StoreDeviceShellSlot>
           ) : (
             /*
               はじめの設定ガイドの重ね表示。全画面で1つ。画面側は置かない。
@@ -165,7 +289,6 @@ function AuthenticatedAppShell({ children, pathname }: { children: React.ReactNo
             {!onboarding ? <MusubotHost surface="desktop" /> : null}
             </GuideHost>
           )}
-          </StoreDeviceChromeProvider>
         </PageChromeProvider>
       </AccountProvider>
   )
@@ -245,6 +368,7 @@ export function Workspace({ children }: { children: React.ReactNode }) {
       <main aria-label="管理画面の内容" id="main-content" tabIndex={-1} className={`${styles.main} ${onboarding ? styles.onboardingMain : ''}`}>
         {/* V-2: いつもと違う端末・場所からのログイン。そのログイン中だけ、白いカードで出す。 */}
         <UnfamiliarLoginNotice className={styles.securityNotice} />
+        <StepUpHost />
         {/* 新しいバージョンが配備されたら読み込み直しを案内する。取れない（手元など）ときは出さない。 */}
         <NewVersionNotice className={styles.securityNotice} />
         {/* V6 共通メニュー J33xq と同じ256pxサイドバーを基準にする。 */}

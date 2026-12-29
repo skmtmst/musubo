@@ -361,7 +361,7 @@ export const TAGS = (() => {
       `NFKC → 前後空白除去 → 連続空白を1つ → 小文字化` が効いていないと数が合わない
   */
   const UNUSED_COUNT = 24
-  for (const row of rows) row.cleanupReasons = []
+  for (const row of rows) Object.assign(row, { lineAccountId: row.lineAccountId ?? 'visual-qa-account', manualAssignmentAllowed: row.manualAssignmentAllowed ?? true, status: row.status ?? 'active', cleanupReasons: [] })
 
   for (const row of rows.slice(-UNUSED_COUNT)) {
     row.friendCount = 0

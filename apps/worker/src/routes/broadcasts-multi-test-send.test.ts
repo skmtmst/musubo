@@ -26,7 +26,7 @@ describe('複数吹き出しのテスト送信', () => {
       const app=new Hono<{Bindings:{DB:D1Database;WORKER_URL:string}}>();
       app.use('*',async(c,next)=>{c.env={DB:db,WORKER_URL:'https://worker.test'};c.set('staff' as never,{id:'owner',name:'Owner',role:'owner',readOnly:false} as never);await next()});
       app.route('/',broadcasts);
-      const send=()=>app.request('/api/broadcasts/broadcast-1/test-send',{method:'POST'});
+      const send=()=>app.request('/api/broadcasts/broadcast-1/test-send',{ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipientIds: ['friend-1'] }) });
       const rejected=await send();expect(rejected.status).toBe(422);expect(await rejected.json()).toMatchObject({code:'COMMON_VAR_UNRESOLVED',error:expect.stringContaining('テスト送信していません。'),data:{variables:[{key:'hours',displayName:'hours',reason:'missing'}]}});expect(line.pushMessage).not.toHaveBeenCalled();
       expect(raw.prepare('SELECT var_key,reason FROM common_var_resolution_failures').all()).toEqual([{var_key:'hours',reason:'missing'}]);
       raw.prepare("INSERT INTO common_vars(id,line_account_id,name,var_key,type,value) VALUES ('hours','account-1','営業時間','hours','text','10時')").run();
@@ -66,7 +66,7 @@ describe('複数吹き出しのテスト送信', () => {
       await next();
     });
     app.route('/', broadcasts);
-    const response = await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST' });
+    const response = await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipientIds: ['friend-1'] }) });
     expect(response.status).toBe(200);
     expect(line.pushMessage).toHaveBeenCalledTimes(1);
     expect(line.pushMessage.mock.calls[0][1]).toEqual([
@@ -107,12 +107,49 @@ describe('複数吹き出しのテスト送信', () => {
     });
     app.route('/', broadcasts);
 
-    const response = await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST' });
+    const response = await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipientIds: ['friend-1'] }) });
     expect(response.status).toBe(200);
     expect(line.pushMessage).toHaveBeenCalledTimes(1);
     expect(raw.prepare(`SELECT status FROM broadcasts WHERE id = 'broadcast-1'`).get()).toMatchObject({
       status: 'scheduled',
     });
+  });
+
+  it('選んだ人にだけ送る。登録した人と操作している本人のほかは断る', async () => {
+    const { db, raw } = createTestD1();
+    raw.exec(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, is_active) VALUES ('account-1', 'channel-1', '本店', 'token', 'secret', 1);
+      INSERT INTO account_settings (id, line_account_id, key, value) VALUES ('setting-1', 'account-1', 'test_recipients', '["friend-1","friend-2"]');
+      INSERT INTO staff_members (id, name, role, api_key, is_active, line_user_id) VALUES ('owner', 'Owner', 'owner', 'key', 1, 'line-self');`);
+    for (const id of ['friend-1', 'friend-2', 'customer']) insertFriend(raw, id, { line_account_id: 'account-1' });
+    insertFriend(raw, 'friend-self', { line_account_id: 'account-1', line_user_id: 'line-self' });
+    for (const id of ['a', 'b', 'c', 'd']) raw.prepare(`INSERT INTO broadcasts (id, title, message_type, message_content, target_type, status, line_account_id, track_links, created_at)
+      VALUES (?, '試験', 'text', '本文', 'all', 'draft', 'account-1', 0, '2026-01-01')`).run(id);
+    const app = new Hono<{ Bindings: { DB: D1Database; WORKER_URL: string } }>();
+    app.use('*', async (c, next) => { c.env = { DB: db, WORKER_URL: 'https://worker.test' }; c.set('staff' as never, { id: 'owner', name: 'Owner', role: 'owner', readOnly: false } as never); await next(); });
+    app.route('/', broadcasts);
+    const send = (id: string, recipientIds: unknown) => app.request(`/api/broadcasts/${id}/test-send`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipientIds }) });
+    const sentTo = () => (raw.prepare("SELECT DISTINCT friend_id FROM messages_log WHERE delivery_type='test' ORDER BY friend_id").all() as Array<{ friend_id: string }>).map((row) => row.friend_id);
+
+    expect((await send('a', ['friend-2'])).status).toBe(200);
+    expect(sentTo()).toEqual(['friend-2']);
+    expect((await send('b', ['friend-self'])).status).toBe(200);
+    expect(sentTo()).toEqual(['friend-2', 'friend-self']);
+    line.pushMessage.mockClear();
+    expect((await send('c', ['customer'])).status).toBe(400);
+    // 店の担当から外れた人が残っていたら、だれにも送らない。
+    raw.exec(`INSERT INTO staff_members (id, name, role, api_key, is_active, line_user_id, account_scope) SELECT 'moved', '異動した人', 'staff', 'key-2', 1, line_platform_user_id, 'accounts' FROM friends WHERE id = 'friend-1'`);
+    const moved = await send('c', ['friend-1', 'friend-2']);
+    expect(moved.status).toBe(400);
+    expect(JSON.stringify(await moved.json())).toContain('この店の担当ではない人');
+    raw.exec("DELETE FROM staff_members WHERE id = 'moved'");
+    // ブロックした人が1人でも入っていれば、だれにも送らず、名前を伝える。
+    raw.exec("UPDATE friends SET is_following = 0, display_name = '見本' WHERE id = 'friend-1'");
+    const blocked = await send('c', ['friend-1', 'friend-2']);
+    expect(blocked.status).toBe(400);
+    expect(JSON.stringify(await blocked.json())).toContain('見本さんには、LINEをブロックしているため届きません');
+    expect((await send('d', [])).status).toBe(400);
+    expect((await app.request('/api/broadcasts/d/test-send', { method: 'POST' })).status).toBe(400);
+    expect(line.pushMessage).not.toHaveBeenCalled();
   });
 
   it('同じ配信を同じ担当者が10秒以内に再送すると429で止める', async () => {
@@ -134,8 +171,8 @@ describe('複数吹き出しのテスト送信', () => {
     });
     app.route('/', broadcasts);
 
-    expect((await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST' })).status).toBe(200);
-    const second = await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST' });
+    expect((await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipientIds: ['friend-1'] }) })).status).toBe(200);
+    const second = await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipientIds: ['friend-1'] }) });
     expect(second.status).toBe(429);
     expect(second.headers.get('Retry-After')).toBe('10');
     expect(line.pushMessage).toHaveBeenCalledTimes(1);
@@ -161,7 +198,7 @@ describe('複数吹き出しのテスト送信', () => {
     });
     app.route('/', broadcasts);
 
-    const response = await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST' });
+    const response = await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipientIds: Array.from({ length: 6 }, (_, index) => `friend-${index + 1}`) }) });
     expect(response.status).toBe(400);
     expect(line.pushMessage).not.toHaveBeenCalled();
   });

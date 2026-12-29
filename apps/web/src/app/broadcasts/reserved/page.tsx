@@ -13,6 +13,8 @@ import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import Button from '@/components/shared/button'
 import ListState from '@/components/shared/list-state'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
+import TestSendWindow from '@/components/broadcasts/test-send-window'
+import { testSendResult } from '@/components/broadcasts/test-send-view'
 import NoteBar from '@/components/shared/note-bar'
 import Notice from '@/components/shared/notice'
 import TargetMissing from '@/components/shared/target-missing'
@@ -21,7 +23,7 @@ import { useAccount } from '@/contexts/account-context'
 import { ApiError, api, type ApiBroadcast } from '@/lib/api'
 import type { Tag } from '@line-crm/shared'
 import { audienceSummary } from '@/lib/broadcast-summary'
-import { formatDateTime, formatNumber } from '@/lib/format'
+import { formatDateTime, formatNumber, formatTime } from '@/lib/format'
 import { useStaffRole } from '@/lib/staff-role'
 import ReservedV8 from '@/v8/broadcast-detail/reserved'
 
@@ -106,6 +108,7 @@ function ReservedBroadcastContent() {
   const [cancelled, setCancelled] = useState(false)
   const [actionBusy, setActionBusy] = useState<'test' | 'duplicate' | null>(null)
   const [actionError, setActionError] = useState('')
+  const [testOpen, setTestOpen] = useState(false)
   const duplicateKey = useRef<string | null>(null)
   const requestGeneration = useRef(0)
 
@@ -289,18 +292,23 @@ function ReservedBroadcastContent() {
   const scheduledLabel = formatJst(broadcast.scheduledAt)
   const scheduledSentenceLabel = formatJstSentence(broadcast.scheduledAt)
 
-  const testSend = async () => {
+  const testSend = async (recipientIds: string[]) => {
     if (actionBusy) return
     setActionBusy('test')
     setActionError('')
+    // 1人にも届かなかった時は、送り直せるように窓を開いたままにする。
+    let keepOpen = false
     try {
-      const result = await api.broadcasts.testSend(broadcast.id)
+      const result = await api.broadcasts.testSend(broadcast.id, recipientIds)
       if (!result.success) throw new Error(result.error)
-      notifyToast(`テスト送信が完了しました（成功 ${result.sent ?? 0}件・失敗 ${result.failed ?? 0}件）。`)
+      const view = testSendResult(result.sent ?? 0, result.failed ?? 0, formatTime(new Date()))
+      notifyToast(view.message, { tone: view.kind === 'success' ? 'success' : view.kind === 'error' ? 'error' : 'info' })
+      keepOpen = view.kind === 'error'
     } catch (error) {
       setActionError(commonVarTestFailureMessage(error) ?? 'テスト送信できませんでした。テスト送信先の設定と配信内容を確認してください。')
     } finally {
       setActionBusy(null)
+      if (!keepOpen) setTestOpen(false)
     }
   }
 
@@ -364,7 +372,7 @@ function ReservedBroadcastContent() {
   }
 
   /* ★V8：見せ方は別の部品へ。読み込み・取消・複製・テスト送信は同じものを渡す。 */
-  return (
+  return <>
       <ReservedV8
         broadcast={broadcast}
         estimate={estimate}
@@ -372,7 +380,7 @@ function ReservedBroadcastContent() {
         approverName={approverName}
         accountName={selectedAccount?.name ?? 'LINE公式アカウント'}
         canEdit={canEdit}
-        testSend={() => void testSend()}
+        testSend={() => setTestOpen(true)}
         duplicate={() => void duplicateBroadcast()}
         actionBusy={actionBusy}
         actionError={actionError}
@@ -387,7 +395,8 @@ function ReservedBroadcastContent() {
         cancelError={cancelError}
         cancelled={cancelled}
       />
-    )
+      <TestSendWindow open={testOpen} accountId={broadcast.lineAccountId ?? null} messageCount={bubbleCount} busy={actionBusy === 'test'} onCancel={() => setTestOpen(false)} onSend={testSend} />
+    </>
 }
 
 export default function ReservedBroadcastPage() {

@@ -98,6 +98,16 @@ describe('PERF-07 AuthGuard のセッション確認再利用', () => {
     vi.restoreAllMocks()
   })
 
+  it('退会した代理店担当者が店URLを直に開いても中身を出さず代理店へ送る', async () => {
+    currentPath = '/friends'
+    fetchSpy.mockImplementation(async () => new Response(JSON.stringify({success:true,data:{agencyOnly:true,tenantStatus:'archived'}})))
+    await render()
+    expect(host.querySelector('[data-child]')).toBeNull()
+    await settle()
+    expect(replaceMock).toHaveBeenCalledWith('/agency')
+    expect(host.querySelector('[data-child]')).toBeNull()
+  })
+
   it('未ログインの確認中とログイン画面への移動中はメニューやロゴを出さない', async () => {
     currentPath = '/friends'
     let finishSession!: (response: Response) => void

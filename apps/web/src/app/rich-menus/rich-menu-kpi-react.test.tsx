@@ -119,7 +119,7 @@ describe('リッチメニュー一覧のKPI', () => {
     const { kpis } = await renderPage()
 
     expect(kpis.hidden).toBe(false)
-    expect(within(kpis).getAllByText('読み込んでいます').length).toBeGreaterThan(0)
+    expect(kpis.querySelectorAll('[aria-busy="true"]').length).toBeGreaterThan(0)
     expect(within(kpis).queryByText('0')).toBeNull()
   })
 

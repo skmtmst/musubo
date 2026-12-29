@@ -292,15 +292,15 @@ describe('接続設定・接続確認・引き継ぎの小さな計算', () => {
     expect(other?.body).toContain('もう一度確かめて')
   })
 
-  it('④のひな型は6枚。6つの正式キーを選べる', () => {
+  it('④のひな型は7枚。正式キーを選べる', () => {
     const options = templateOptions()
-    expect(options).toHaveLength(6)
-    expect(options.filter((option) => option.enabled).map((option) => option.key)).toEqual(['restaurant', 'salon', 'consult', 'ec', 'lesson', 'standard'])
+    expect(options).toHaveLength(7)
+    expect(options.filter((option) => option.enabled).map((option) => option.key)).toEqual(['restaurant', 'salon', 'consult', 'ec', 'lesson', 'hotel', 'standard'])
     expect(options[0].node).toBe('MELvy')
-    expect(options.map((option) => option.node)).toEqual(['MELvy', 'J1tGCr', 'U74H4', 'Y0ldyt', 'd0vdd', 'H2d2y'])
-    expect(options.map((option) => option.label)).toEqual(['飲食店', 'サロン', '面談・相談', 'EC', '教室・レッスン', '標準'])
+    expect(options.map((option) => option.node)).toEqual(['MELvy', 'J1tGCr', 'U74H4', 'Y0ldyt', 'd0vdd', 'hotel', 'H2d2y'])
+    expect(options.map((option) => option.label)).toEqual(['飲食店', 'サロン', '面談・相談', 'EC', '教室・レッスン', 'ホテル', '標準'])
     expect(options[0].note).toBe('今日の来店（時刻・席・人数）を先頭に出します。席の予約が始めから使えます')
-    expect(options[5].note).toBe('今のダッシュボードのままです。カードは、あとから自分で足し引きできます')
+    expect(options[6].note).toBe('今のダッシュボードのままです。カードは、あとから自分で足し引きできます')
   })
 
   it('引き継ぎ人数はジョブの結果を使い、探索中の分母と前日集計を表示しない', () => {

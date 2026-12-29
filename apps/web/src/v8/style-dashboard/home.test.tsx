@@ -9,7 +9,7 @@ vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(f
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fixture.accountId, accounts: [{ id: fixture.accountId }], loading: false, error: null }) }))
 vi.mock('@/lib/api/helpers/styles', () => ({ styleApi: { get: fixture.get } }))
 vi.mock('@/v8/dashboard/dashboard', () => ({ default: ({ usageStyle }: { usageStyle: string }) => <section aria-label="QRを開けるホーム" data-usage-style={usageStyle} /> }))
-vi.mock('next/dynamic', () => ({ default: () => ({ style }: { style: string }) => <section aria-label={`${style}のホーム`} /> }))
+vi.mock('@/components/shared/deferred-component', () => ({ default: () => ({ style }: { style: string }) => <section aria-label={`${style}のホーム`} /> }))
 
 beforeEach(() => { window.localStorage.clear(); fixture.accountId = 'account-1'; fixture.search = ''; vi.clearAllMocks() })
 afterEach(cleanup)

@@ -33,7 +33,7 @@
 .steps small { display: block; color: var(--mp-color-647386); font-size: var(--mp-px-12); line-height: 1.6; }
 .primary, .bottomPrimary { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: var(--mp-px-48); border: 0; border-radius: var(--mp-px-8); background: var(--mp-color-087c43); color: var(--mp-color-fff); padding: var(--mp-px-11) var(--mp-px-20); font: inherit; font-size: var(--mp-px-13); font-weight: 700; text-align: center; cursor: pointer; }
 .primary:hover, .bottomPrimary:hover { background: var(--mp-color-066b3a); }
-.primary:disabled, .bottomPrimary:disabled { opacity: .55; cursor: not-allowed; }
+.primary:disabled, .bottomPrimary:disabled { opacity: var(--polish-disabled-opacity); cursor: not-allowed; }
 .footer { display: grid; gap: var(--mp-px-5); margin-top: var(--mp-px-18); border-radius: var(--mp-px-8); background: var(--mp-color-f4f7f7); padding: var(--mp-px-14) var(--mp-px-22); }
 .footer p { margin: 0; color: var(--mp-color-59687b); font-size: var(--mp-px-12); line-height: 1.6; }
 .back { width: fit-content; border: 0; background: transparent; color: var(--mp-color-087c43); padding: 0; font: inherit; font-size: var(--mp-px-12); font-weight: 700; text-align: left; cursor: pointer; }

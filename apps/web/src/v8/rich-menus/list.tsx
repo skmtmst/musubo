@@ -804,7 +804,7 @@ export default function RichMenusListV8() {
     groupKpiState === 'unselected'
       ? 'LINEアカウントを選ぶと表示します'
       : groupKpiState === 'loading'
-        ? '読み込んでいます'
+        ? null
         : '一覧を読み込めませんでした'
   const tapKpiState = !selectedAccount?.id
     ? 'unselected'
@@ -818,7 +818,7 @@ export default function RichMenusListV8() {
     tapKpiState === 'unselected'
       ? 'LINEアカウントを選ぶと表示します'
       : tapKpiState === 'loading'
-        ? '読み込んでいます'
+        ? null
         : '集計を取れませんでした'
 
   /* ===== 絞り込み・ページ ===== */
@@ -1348,7 +1348,7 @@ export default function RichMenusListV8() {
           <div className={styles.viewerBand}><ReadOnlyNotice role="status"></ReadOnlyNotice></div>
         ) : null}
         <KpiBand data-design="KPIs" className={styles.kpis}>
-          <KpiCard
+          <KpiCard loading={groupKpiState === 'loading'}
             presentation="band"
             title="公開中"
             help="統括からの配布は下書きとして届きます。LINEへの公開は各アカウントで行います。"
@@ -1361,15 +1361,15 @@ export default function RichMenusListV8() {
                 : '下書き —'
               : groupKpiUnavailableText}
           />
-          <KpiCard
+          <KpiCard loading={tapKpiState === 'loading'}
             presentation="band"
             title="今月押された"
             icon={<Hand size={16} aria-hidden="true" />}
             value={tapKpiReady ? tapStats?.total ?? null : null}
             unit={tapKpiReady && tapStats?.total != null ? '回' : ''}
-            detail={tapKpiReady ? 'ボタンが押された回数' : tapKpiUnavailableText}
+            detail={tapKpiReady || tapKpiState === 'loading' ? 'ボタンが押された回数' : tapKpiUnavailableText}
           />
-          <KpiCard
+          <KpiCard loading={tapKpiState === 'loading'}
             presentation="band"
             title="いちばん押された"
             icon={<Trophy size={16} aria-hidden="true" />}
@@ -1385,7 +1385,7 @@ export default function RichMenusListV8() {
                   : 'まだ押されていません'
                 : tapKpiUnavailableText}
           />
-          <KpiCard
+          <KpiCard loading={groupKpiState === 'loading'}
             presentation="band"
             title="出し分け"
             icon={<Split size={16} aria-hidden="true" />}

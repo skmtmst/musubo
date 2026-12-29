@@ -160,6 +160,7 @@ export type { RestaurantReservationAllergy, RestaurantReservationAllergyAnswer, 
 export { CHAT_SUPPORT_STATUS, CHAT_SUPPORT_STATUS_ORDER, type ChatSupportStatus } from './chat-support-status.js';
 
 export * from './line-message-parts.js';
+export { orderCardBadge, orderCardBubble, type OrderCardInput } from './order-card.js';
 
 export * from './question-choice-actions.js';
 export * from './booking-notice-template.js';

@@ -501,12 +501,12 @@ export type {
   AdCostEntry, AdCostImportRun, AdCostImportStatus, AdCostSummaryRow, CancelAdCostResult,
 } from './ad-costs';
 export {
-  adminSessionFamiliarity, claimStaffTotpStep, claimTotpPendingSecret, countActiveStaffByRole, countStaffByRole, createAdminSession,
-  createStaffMember, createStaffMemberWithScopes, createTwoFactorChallenge, deleteAdminSession, deleteAdminSessionForStaff, deleteExpiredAdminSessions,
+  adminSessionFamiliarity, adminSessionHasUnconfirmedOrigin, claimStaffTotpStep, claimTotpPendingSecret, countActiveStaffByRole, countStaffByRole, createAdminSession,
+  touchStoreDeviceSession, createStaffMember, createStaffMemberWithScopes, createTwoFactorChallenge, deleteAdminSession, deleteAdminSessionForStaff, deleteExpiredAdminSessions,
   deleteExpiredTwoFactorChallenges, deleteOtherAdminSessions, deleteStaffMember, deleteStaffMemberWithScopes, deleteTwoFactorChallenge, getAdminSessionByTokenHash,
   getStaffAccountScopeIds, getStaffAccountScopeMap, getStaffByAdminSession, getStaffByApiKey, getStaffByEmailChangeTokenHash, getStaffById,
   getStaffByInviteTokenHash, getStaffByLineUserId, getStaffByLineUserIdIncludingInactive, getStaffMembers, getStaffNameMap, getStaffPermissionReceipt,
-  getTwoFactorChallenge, incrementTwoFactorChallengeAttempts, listAdminSessionsByStaff, markAdminSessionStepUp, regenerateStaffApiKey, replaceStaffAccountScopes,
+  getTwoFactorChallenge, incrementTwoFactorChallengeAttempts, listAdminSessionsByStaff, markAdminSessionStepUp, rememberStepUpPlace, stepUpPlaceRemembered, regenerateStaffApiKey, replaceStaffAccountScopes,
   revokeStaffAuthentication, saveStaffPermissionReceipt, updateStaffMember,
 } from './staff';
 export type {
@@ -1160,16 +1160,19 @@ export type {
 } from './tenant-billing';
 export {
   getTenantRetention, listTenantsDueForPurge, markExpiredTrialRetentionAnchors, markTenantDataPurged, recordTenantDataPurgeAudit, requestTenantDataPurge,
-  retentionCutoff,
+  retentionCutoff, tenantDueForPurgeCondition, tenantDueForPurgeParams, tenantPurgeFinishedCondition, musuboContractLiveCondition,
 } from './tenant-data-retention';
 export type {
   TenantDataPurgeAuditInput, TenantRetention,
 } from './tenant-data-retention';
 export {
-  RETENTION_R2_KEY_COLUMNS, RETENTION_TABLES, purgeTablesChildFirst, retentionTableNames, tenantScopeCondition,
+  GLOBAL_CASCADE_DECISIONS, MULTI_ACCOUNT_SCOPES, NOT_R2_KEY_COLUMNS, PURGE_CYCLE_BREAKS, R2_KEY_REFERENCE_COLUMNS, RETENTION_FOREIGN_KEYS, RETENTION_R2_KEY_COLUMNS, RETENTION_TABLES, SHARED_PARENT_SCOPES, scopePassesSharedParent, scopePassesSharingRoot,
+  orderPurgeTables, ownerTraceKeepCondition, ownerTraceLinks, purgeKeepReferencedCondition, purgeLedgerTables,
+  PURGE_KEPT_ROWS, PURGE_KEY_LEDGER, purgeKeptLedgerTables,
+  purgeTableReferencesItself, purgeTablesChildFirst, retentionTableNames, sharedRowsKeptCondition, tenantScopeCondition, tenantScopeConditionFor,
 } from './data-retention-tables';
 export type {
-  RetentionCategory, RetentionScope, RetentionTable,
+  PurgeCycleBreak, PurgeKeptRowRule, R2KeyColumn, RetentionCategory, RetentionForeignKey, RetentionScope, RetentionTable,
 } from './data-retention-tables';
 export {
   BILLING_INVOICES_LAST_SYNCED_KEY, billingRevenueTotals, countBillingInvoices, latestPaidBillingInvoices, listBillingSyncTenants, prepareBillingInvoice,
@@ -1364,3 +1367,14 @@ export { listFormAnswerDefinitions, formAnswerBlocks, resolveFormAnswerInterpola
 export type { FormAnswerFailureReason, FormAnswerDefinition } from './form-answer-interpolation.js';
 
 export {recordBroadcastPreparationFailure,getBroadcastPreparationFailureIds} from './broadcast-preparation-failures.js';
+
+export { billingInvoiceRetentionDeadline, prepareBillingInvoiceArchive, backfillBillingInvoiceArchives, expireBillingInvoiceArchives } from './billing-invoice-archives.js';
+export type { BillingInvoiceArchiveInput } from './billing-invoice-archives.js';
+
+export { PERSONAL_DATA_COLUMNS, personalEmptyValue, personalColumnIsEmpty, personalClearColumns, personalTenantScope, personalDirtyCondition, personalAssignments, personalStaffProtection, protectedPersonalStaffCondition } from './personal-data-columns.js';
+export type { PersonalColumn, PersonalEmpty } from './personal-data-columns.js';
+
+export { inspectTenantPersonalData, listEndedTenantRetentionPreview } from './personal-data-inspection.js';
+export { tenantPersonalReprocessCondition, reopenApprovedTenantPersonalPurge } from './tenant-data-retention.js';
+
+export { markEndedMusuboRetentionAnchors, tenantPurgePermissionCondition } from './tenant-data-retention.js';

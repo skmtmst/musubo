@@ -188,14 +188,14 @@ export default function OpsLoginV8({ area = 'ops' }: { area?: 'ops' | 'agency' }
             <LogIn aria-hidden="true" />ログイン
           </Button>
         </form>
-        {agency ? null : <><div className={styles.or} aria-hidden="true">
+        <div className={styles.or} aria-hidden="true">
           <span className={styles.rule} />
           <span>または</span>
           <span className={styles.rule} />
         </div>
         <Button fullWidth variant="line" onClick={lineLogin} disabled={busy !== null} className={styles.wide} busy={busy === 'line'} busyLabel="LINEへ移動中…">
           <LineLoginMark />LINE でログイン
-        </Button></>}
+        </Button>
         <Link href={agency ? '/password/forgot?next=agency' : '/password/forgot'} className={styles.forgot}>パスワードを忘れた方はこちら</Link>
         <p className={styles.note}>{agency ? '初めての方は、招待メールのリンクからパスワードを決めてください' : '運営メンバーの招待を受けた方は、招待メールのリンクから設定してください'}</p>
       </Card>

@@ -485,7 +485,8 @@ it('実際の添付取得に本人確認と監査を適用し、確認票を再�
   expect((await download()).status).toBe(401);
   const session = await sha256Hex('fixture-session');
   const until = new Date(Date.now() + 60_000).toISOString();
-  data.raw.prepare('INSERT INTO admin_sessions(token_hash,staff_id,expires_at) VALUES (?, ?, ?)').run(session, 'A', until);
+  // いつもと違う端末のログイン。いつもの端末では聞かないので、確認票の決まりはここで確かめる。
+  data.raw.prepare("INSERT INTO admin_sessions(token_hash,staff_id,expires_at,unfamiliar_at) VALUES (?, ?, ?, datetime('now'))").run(session, 'A', until);
   data.raw.prepare(`INSERT INTO auth_step_up_grants(token_hash,staff_id,purpose,session_token_hash,expires_at,created_at) VALUES (?, ?, ?, ?, ?, datetime('now'))`)
     .run(await sha256Hex('fixture-grant'), 'A', 'data.export', session, until);
   expect((await download('fixture-grant', 'other-session')).status).toBe(401);
@@ -516,3 +517,19 @@ function keepContent(id: string, content: string | Buffer) {
   const bytes = Buffer.from(content);
   for (let part = 0; part * 262144 < bytes.length; part += 1) data.raw.prepare('INSERT INTO account_email_attachment_parts(attachment_id,part,content) VALUES (?,?,?)').run(id, part, bytes.subarray(part * 262144, (part + 1) * 262144));
 }
+
+it('メールの古い未返信を最新400件の外から取得し、同時刻の続きも欠落しない', async()=>{
+ await connect('A');
+ const connection=data.raw.prepare("SELECT id FROM account_email_connections WHERE account_id='A'").get() as {id:string};
+ const insert=data.raw.prepare("INSERT INTO account_email_threads(id,connection_id,customer_email,status,subject,last_message_at) VALUES (?,?,?,'unread','見本','2026-01-01T00:00:00Z')");
+ for(let i=0;i<405;i++)insert.run(`sample-${String(i).padStart(3,'0')}`,connection.id,`sample-${i}@example.test`);
+ const page=async(q:string)=>{const r=await request('A','inbox?sort=oldest&limit=200'+q);expect(r.status).toBe(200);return (await r.json() as any).data};
+ const first=await page('');expect(first.items[0].threadId).toBe('sample-000');
+ const second=await page('&'+new URLSearchParams(first.nextCursor));
+ const third=await page('&'+new URLSearchParams(second.nextCursor));
+ expect([first.summary.total,second.summary.total,third.summary.total]).toEqual([405,405,405]);
+ expect(third.items).toHaveLength(5);expect(third.nextCursor).toBeNull();
+ expect(new Set([...first.items,...second.items,...third.items].map(i=>i.threadId)).size).toBe(405);
+ expect((await request('B','inbox?sort=oldest')).status).toBe(200);
+ expect((await (await request('B','inbox?sort=oldest')).json() as any).data.items).toHaveLength(0);
+});
