@@ -150,6 +150,7 @@ export async function postMileageAdjustment(
       if (Number(results[0]?.meta?.changes ?? 0) > 0) break;
       const replay = await findAdjustment(db, programId, input.idempotencyKey);
       if (replay) return adjustmentResult(replay, fingerprint, true);
+      if (approval) await approval.assertPending();
       throw new MileageAdjustmentError('insufficient_balance');
     }
     const beneficiaryKey = current.user_id ? `user:${current.user_id}` : `friend:${current.id}`;
@@ -172,7 +173,10 @@ export async function postMileageAdjustment(
       planned.push({ lotId: lot.ledger_entry_id, amount: take });
       left -= take;
     }
-    if (left > 0 || Number(shown?.available ?? 0) < spend) throw new MileageAdjustmentError('insufficient_balance');
+    if (left > 0 || Number(shown?.available ?? 0) < spend) {
+      if (approval) await approval.assertPending();
+      throw new MileageAdjustmentError('insufficient_balance');
+    }
 
     const plan = JSON.stringify(planned);
     const gate: SqlPart = {
