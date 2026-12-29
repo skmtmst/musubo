@@ -184,7 +184,7 @@ it.each(['owner', 'admin'])('新料金は%sでも同じ支払い管理とLINE追
     estimatedPrice:null, contractedCore:null,
   }}), who)
   expect(document.querySelector('a[href="/hq/billing/line-addition"]')).not.toBeNull()
-  expect(buttonByText('カード情報を確認・変更 →')?.disabled).toBe(false)
+  expect(buttonByText('カードを変更')?.disabled).toBe(false)
   expect(buttonByText('このプランにする')).toBeUndefined()
   expect(checkout).not.toHaveBeenCalled()
 })
