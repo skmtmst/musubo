@@ -274,15 +274,6 @@ export interface RelinkActor {
   reason?: string;
 }
 
-/*
- * 友だちを本人へ結ぶときは、結び直しの競合対策と
- * マイルの移管の両方を行う。
- * 古い候補の有効な結び付き行も外す（friendsだけ付け替えると古い取消が
- * 新しい結び付きを消す）。外した行は理由付きで残す。
- * 結ぶ前に友だち宛てへ付いた台帳・ロット・財布を本人キーへ移す
- * （行は消さず、再実行しても重複しない）。
- * 両本人の版を付け替え成功時だけ進め、競合時はfalseで409にする。
- */
 /** 結び付きと同じ batch・条件で、友だちの台帳・財布・山を本人へ移す。 */
 export function mileageIdentityTransferStatements(db: D1Database, friendId: string, userId: string, now: string, guard: { sql: string; binds: unknown[] }): D1PreparedStatement[] {
   const userKey = 'user:' + userId;
@@ -320,6 +311,15 @@ export function mileageIdentityTransferStatements(db: D1Database, friendId: stri
   ];
 }
 
+/*
+ * 友だちを本人へ結ぶときは、結び直しの競合対策と
+ * マイルの移管の両方を行う。
+ * 古い候補の有効な結び付き行も外す（friendsだけ付け替えると古い取消が
+ * 新しい結び付きを消す）。外した行は理由付きで残す。
+ * 結ぶ前に友だち宛てへ付いた台帳・ロット・財布を本人キーへ移す
+ * （行は消さず、再実行しても重複しない）。
+ * 両本人の版を付け替え成功時だけ進め、競合時はfalseで409にする。
+ */
 export async function linkFriendToUser(
   db: D1Database,
   friendId: string,
