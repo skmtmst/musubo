@@ -385,7 +385,7 @@ export default function Sidebar({
 
         if (isHq) return true
         // デリバリー受注は、Uber Direct をつないだ店にだけ出す。
-        if (item.id === PREPARING_MENU_ITEM_ID) return restaurantStyle && lineDeliveryOn
+        if (item.id === PREPARING_MENU_ITEM_ID && !(restaurantStyle && lineDeliveryOn)) return false
         if (restaurantStyle && restaurantHiddenItemIds.includes(item.id)) return false
         const savedSettings = explicitSettings?.accountId === selectedAccountId ? explicitSettings.value : canManageRole(staffRole) ? false : null
         if (!styleMenuItemVisible(item, accountStyle.data?.style ?? null, savedSettings, accountStyle.data?.styleSelected === true)) return false

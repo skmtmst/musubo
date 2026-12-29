@@ -194,6 +194,18 @@ describe('設定とメニューの値段', () => {
     expect((await settings()).menus[0].linePrice).toBe(first.status === 200 ? 1500 : 1600);
   });
 
+  it('店の値段が上がって2品とも安すぎる時も、1品ずつ直せる', async () => {
+    run("INSERT INTO rt_menu_items(id,store_id,kind,name,price,status) VALUES('soup','shop','a_la_carte','soup',1000,'active')");
+    const data = await settings();
+    await call('PUT', 'settings', { ...data, menus: data.menus.map((menu: { alcohol: boolean }) => ({ ...menu, shown: !menu.alcohol })) });
+    run("UPDATE rt_menu_items SET price=2000 WHERE id IN('curry','soup')");
+    const now = await settings();
+    const fix = (linePrice: number, change = {}) => ({ ...now, ...change, menus: now.menus.map((menu: { id: string }) => menu.id === 'curry' ? { ...menu, linePrice } : menu) });
+    expect((await call('PUT', 'settings', fix(1600))).status).toBe(400);
+    expect((await call('PUT', 'settings', fix(deliveryPriceFloor(2000, now), { keepPercent: 90 }))).status).toBe(400);
+    expect((await call('PUT', 'settings', fix(deliveryPriceFloor(2000, now)))).status).toBe(200);
+  });
+
   it('出している料理を送らずに、目標だけを変えることはできない', async () => {
     const data = await settings();
     await call('PUT', 'settings', { ...data, menus: [{ ...data.menus[0], shown: true }, data.menus[1]] });

@@ -23,14 +23,17 @@ const FEE_MODES: Array<{ value: DeliveryFeeMode; title: string; note: string }> 
 ]
 
 /** 受け付けを始める前に足りない物。上から順に1つずつ片づけられるように出す。 */
-export function missingFor(value: LineDeliverySettings): Array<{ text: string; action?: { label: string; href: string } }> {
+function missingFor(value: LineDeliverySettings): Array<{ text: string; action?: { label: string; href: string } }> {
+  // お支払いの土台がまだ無い間は、お店が何をしても進まない。押す物を出さない。
+  const preparing = !value.payments && !value.legalNotice && value.ratePercent === null
   return [
+    ...(preparing ? [{ text: '注文の受け付けは準備中です。使えるようになるまで、メニューと値段を決めておけます' }] : []),
     ...(value.uberDirect ? [] : [{ text: 'Uber Direct がつながっていません', action: { label: '連携を開く', href: '/settings/connections' } }]),
-    ...(value.payments ? [] : [{ text: 'カードのお支払いがつながっていません', action: { label: '連携を開く', href: '/settings/connections' } }]),
-    ...(value.legalNotice ? [] : [{ text: '特定商取引法に基づく表示がありません', action: { label: '登録する', href: '/booking/menus?tab=payments' } }]),
+    ...(value.payments || preparing ? [] : [{ text: 'カードのお支払いがつながっていません', action: { label: '連携を開く', href: '/settings/connections' } }]),
+    ...(value.legalNotice || preparing ? [] : [{ text: '特定商取引法に基づく表示がありません', action: { label: '登録する', href: '/booking/menus?tab=payments' } }]),
     ...(value.store?.address && value.store.phone ? [] : [{ text: 'お店の住所か電話番号がありません', action: { label: '入れる', href: '/restaurant-test/google' } }]),
     ...(value.menus.some((menu) => menu.shown) ? [] : [{ text: '出すメニューがありません', action: { label: '選ぶ', href: '/restaurant-test/delivery?view=menu' } }]),
-    ...(value.ratePercent === null ? [{ text: 'musubo の利用料が決まっていません。musubo へお問い合わせください' }] : []),
+    ...(value.ratePercent === null && !preparing ? [{ text: 'musubo の利用料が決まっていません。musubo へお問い合わせください' }] : []),
   ]
 }
 

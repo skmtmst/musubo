@@ -62,6 +62,7 @@ import { DASH, errorMessage, formatClock, storeToday } from './format'
 import { useUberConnection } from './use-uber-connection'
 import { useLineDelivery } from '@/lib/use-line-delivery-on'
 import LineDeliveryScreen from './line'
+import DeliveryTabs from './line/tabs'
 import styles from './delivery.module.css'
 import { intakeAutoSendingNotice, intakeConflictNotice, intakeResultNotice, latestSync } from './intake-sync'
 import { intakeAutoSendingOf, isIntakeConflict, useIntakeCheck, useIntakeSync } from './use-intake-sync'
@@ -1293,9 +1294,13 @@ class SoldOutTargetUnknown extends Error {}
 function DeliveryRoute() {
   const view = useSearchParams().get('view')
   const { selectedAccountId } = useAccount()
-  const connection = useLineDelivery(selectedAccountId)
-  if (connection && (view === 'menu' || view === 'settings')) return <LineDeliveryScreen view={view} connection={connection} />
-  return connection && !view && !connection.otherServices ? <LineDeliveryScreen view="orders" connection={connection} /> : <DeliveryInner />
+  const { status, connection, reload } = useLineDelivery(selectedAccountId)
+  const lineView = view === 'menu' || view === 'settings'
+  if (lineView && selectedAccountId && status === 'loading') return <ListState kind="loading" title="デリバリーを読み込んでいます" />
+  if (lineView && status === 'failed') return <ListState kind="error" title="デリバリーを表示できませんでした" onRetry={reload} />
+  if (connection && lineView) return <LineDeliveryScreen view={view} connection={connection} />
+  if (connection && !view && !connection.otherServices) return <LineDeliveryScreen view="orders" connection={connection} />
+  return <>{connection && !view ? <DeliveryTabs current="orders" /> : null}<DeliveryInner /></>
 }
 
 export default function DeliveryPage() {

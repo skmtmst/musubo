@@ -96,6 +96,7 @@ export async function saveSettings(db: D1Database, store: LineDeliveryStore, bod
   const current = await readSettings(db, store, now);
   if (current.version !== version) refuse('ほかの人が先に設定を変えました。画面を読み直してください', 409);
   const rule: DeliveryPriceRule = { feeMode, fee, costLimit, keepPercent, ratePercent: current.ratePercent };
+  const sameRule = current.feeMode === feeMode && current.fee === fee && current.costLimit === costLimit && current.keepPercent === keepPercent;
   const sent = new Map((Array.isArray(body.menus) ? body.menus as Array<Record<string, unknown>> : refuse('設定の内容が正しくありません')).map((menu) => [menu?.id, menu]));
   if (current.menus.some((menu) => menu.shown && !sent.has(menu.id))) refuse('メニューが変わりました。画面を読み直してください', 409);
   // 画面を開いた後に増えた・消えたメニューは、送られた分だけを保存する。ほかの店の番号は、ここに出てこないので無視される。
@@ -104,12 +105,14 @@ export async function saveSettings(db: D1Database, store: LineDeliveryStore, bod
     const shown = flag(change.shown);
     if (menu.alcohol && shown) refuse('お酒は、デリバリーに出せません');
     const linePrice = whole(change.linePrice, 0, 1_000_000, `${menu.name}の値段を確かめてください`);
-    if (shown && linePrice < deliveryPriceFloor(menu.price, rule)) refuse(`${menu.name}は、${deliveryPriceFloor(menu.price, rule).toLocaleString('ja-JP')}円からにしてください`);
+    // 触っていない料理は断る理由にしない。店の値段が上がった時も、1品ずつ直せる。
+    const untouched = sameRule && menu.shown && menu.linePrice === linePrice;
+    if (shown && !untouched && linePrice < deliveryPriceFloor(menu.price, rule)) refuse(`${menu.name}は、${deliveryPriceFloor(menu.price, rule).toLocaleString('ja-JP')}円からにしてください`);
     return { id: menu.id, price: menu.price, alcohol: menu.alcohol, shown, linePrice, soldOutOn: flag(change.soldOut) ? today : null, options: readOptions(change.options, today) };
   });
   if (feeMode === 'free_over') {
     const from = deliveryFreeOverFloor(menus, rule);
-    if (freeOver < from) refuse(`0円になる額は ${from.toLocaleString('ja-JP')}円からにしてください`);
+    if (freeOver < from) refuse(`「設定」の「0円になる額」を、先に ${from.toLocaleString('ja-JP')}円以上に上げてください`);
   }
   if (accepting && !(current.uberDirect && current.payments && current.legalNotice && current.ratePercent !== null && current.store.address && current.store.phone && menus.some((menu) => menu.shown))) {
     refuse('受け付けを始めるために、足りないものがあります。「受け付けを始めるには」を確かめてください', 409);

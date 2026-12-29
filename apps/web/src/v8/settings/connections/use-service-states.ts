@@ -21,6 +21,8 @@ const GOOGLE = { connected: 'on', pending_location: 'started', expired: 'paused'
 const INSTAGRAM = { connected: 'on', expired: 'paused', disconnected: 'off', unconfigured: 'hidden' } as const
 const MAIL = { connected: 'on', setup: 'started', pending: 'started', revoked: 'off', disconnected: 'off' } as const
 const SHEETS = { connected: 'on', pending_target: 'started', expired: 'paused', disconnected: 'off' } as const
+/** Uber Direct の行を出したことのある店。 */
+const uberDirectSeen = new Set<string>()
 const EMPTY: Loaded = { states: {}, stripe: null, ecShop: null, shopify: null, uberDirect: null }
 
 type Update = Partial<Omit<Loaded, 'states'>> & { states: Record<string, ServiceState> }
@@ -55,9 +57,10 @@ function readers(accountId: string, canManage: boolean, style: AccountStyle | nu
       return { shopify: data, states: { shopify: data.unreadable ? 'paused' : data.connected ? data.published ? 'on' : 'started' : data.ready ? 'off' : 'hidden' } }
     } },
     ...(style === 'restaurant' ? [{ keys: ['uber-direct'], read: async (): Promise<Update> => {
-      // 使えない環境や、お店の登録が無い時に「確かめられません」の行を出さない。
-      const data = await lineDeliveryApi.connection(accountId).then((reply) => reply.data).catch(() => null)
+      // 使えない環境や、お店の登録が無い時に「確かめられません」の行を出さない。一度出した店では、ほかと同じ扱いにする。
+      const data = await lineDeliveryApi.connection(accountId).then((reply) => reply.data).catch((cause: unknown) => { if (uberDirectSeen.has(accountId)) throw cause; return null })
       if (!data) return { states: { 'uber-direct': 'hidden' } }
+      if (data.ready) uberDirectSeen.add(accountId)
       return { uberDirect: data, states: { 'uber-direct': !data.ready ? 'hidden' : data.broken ? 'paused' : data.connected ? 'on' : 'off' } }
     } }] : []),
     ...(canManage ? [{ keys: ['claude', 'chatgpt'], read: async (): Promise<Update> => {

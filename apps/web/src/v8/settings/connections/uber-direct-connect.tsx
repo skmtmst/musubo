@@ -41,7 +41,7 @@ export default function UberDirectConnect({ accountId, connection, onChanged, on
   }
 
   if (stopping) return <ConfirmDialog open title="Uber Direct の連携を解除しますか？" destructive confirmLabel="解除する" busy={busy} error={error || undefined}
-    description="LINE のデリバリーは、注文を受けられなくなります。これまでの注文は、デリバリーの履歴で見られます。"
+    description="LINE のデリバリーは、注文を受けられなくなります。料理の値段と設定は残ります。"
     onConfirm={() => void run('解除', () => lineDeliveryApi.disconnect(accountId))} onCancel={() => { if (!busy) setStopping(false) }} />
 
   return <Dialog open title={settled ? 'Uber Direct' : 'Uber Direct をつなぐ'} designWidth={600} cancelLabel="閉じる" busy={busy} error={error || undefined}

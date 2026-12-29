@@ -25,7 +25,7 @@ const HELP = 'LINE の中で注文とお支払いを受けて、Uber Direct の�
 function Editor({ view, accountId }: { view: 'menu' | 'settings'; accountId: string }) {
   const canManage = canManageRole(useStaffRole())
   const lockedReason = usePermissionLockReason(canManage, 'manager')
-  const { commit, draft, failed, error, busy, load, save, put, reset, dirty } = useLineSettings(accountId)
+  const { commit, draft, failed, error, stale, busy, load, save, put, reset, dirty } = useLineSettings(accountId)
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty, busy })
   if (failed) return <ListState kind="error" title="設定を表示できませんでした" onRetry={() => load()} />
   if (!draft) return <ListState kind="loading" title="設定を読み込んでいます" />
@@ -36,7 +36,7 @@ function Editor({ view, accountId }: { view: 'menu' | 'settings'; accountId: str
     <fieldset className={styles.body} disabled={!canManage}>
       {view === 'menu' ? <LineMenus settings={draft} canManage={canManage} commit={commit} /> : <LineSettingsForm draft={draft} put={put} lockedReason={lockedReason} />}
     </fieldset>
-    {dirty ? <StickyBar status={error || blocked} actions={<><Button disabled={busy} onClick={reset}>元に戻す</Button><Button variant="primary" busy={busy} disabled={!!blocked} disabledReason={blocked} lockedReason={lockedReason} onClick={() => void save()}>保存する</Button></>} /> : null}
+    {dirty ? <StickyBar status={error || blocked} actions={<>{stale ? <Button onClick={() => void load()}>読み直す</Button> : <Button disabled={busy} onClick={reset}>元に戻す</Button>}<Button variant="primary" busy={busy} disabled={!!blocked} disabledReason={blocked} lockedReason={lockedReason} onClick={() => void save()}>保存する</Button></>} /> : null}
     <UnsavedLeaveDialog open={leaveTarget !== null} subject="デリバリーの設定" onConfirm={confirmLeave} onCancel={cancelLeave} />
   </>
 }

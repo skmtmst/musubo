@@ -13,8 +13,8 @@ export default function LineOrders({ connection }: { connection: UberDirectConne
       <img className={styles.directMark} src="/service-icons/uber-direct.webp" alt="" width={40} height={40} />
       <span className={styles.directWords}><strong>Uber Direct</strong><span className={styles.note}>LINE で受けた注文をお届けします</span></span>
       <StatusBadge tone={badge.tone} size="delivery">{badge.label}</StatusBadge>
-      {connection.connected && !connection.broken ? <Button href="/restaurant-test/delivery?view=settings">受け付けを始める</Button> : <Button href="/settings/connections">連携を開く</Button>}
+      {connection.connected && !connection.broken ? <Button href="/restaurant-test/delivery?view=settings">設定を開く</Button> : <Button href="/settings/connections">連携を開く</Button>}
     </div></Card>
-    <ListState kind="empty" title="注文はまだありません" description="受け付けを始めると、LINE の注文がここに並びます。" />
+    <ListState kind="empty" title="注文はまだありません" description="注文の受け付けは準備中です。先に、メニューと値段を決めておけます。" />
   </>
 }
