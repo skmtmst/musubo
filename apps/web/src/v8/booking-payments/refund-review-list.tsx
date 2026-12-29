@@ -52,7 +52,7 @@ export default function RefundReviewList({ accountId, canEdit, refreshRevision =
       description="お客さまの情報を削除した後、自動で返金できなかった支払いです。通常の検索条件とは別に、最大100件を表示します。"
       actions={<ButtonRow>
         {current.state === 'ready' && current.items.length > 0 ? <PermissionGatedButton allowed={canEdit}
-          onClick={() => setGuide(true)}>手で返金する手順</PermissionGatedButton> : null}
+          onClick={() => setGuide(true)}>返金についてのご案内</PermissionGatedButton> : null}
         <Button disabled={current.state === 'loading'} onClick={reload}>要対応を読み直す</Button>
       </ButtonRow>} />
     {current.state === 'loading' ? <ListState kind="loading" title="返金の要対応を読み込んでいます" />
@@ -60,7 +60,7 @@ export default function RefundReviewList({ accountId, canEdit, refreshRevision =
       : current.state === 'error' ? <ListState kind="error" title="返金の要対応を表示できませんでした" onRetry={reload} />
         : current.items.length === 0 ? <ListState kind="empty" title="返金の要対応はありません" description="読み込んだ記録に、確認が必要な返金はありません。" />
           : <>
-            <Notice tone="warn">返金はまだ確認できていません。決済サービスの記録を先に確認してください。この一覧から自動で返金をやり直すことはありません。</Notice>
+            <Notice tone="warn">返金はまだ確認できていません。Stripeの画面で直接返金せず、musuboの運営にお問い合わせください。この一覧から自動で返金をやり直すことはありません。</Notice>
             <Card overflow="hidden"><DataTable aria-label="返金の要対応" columnSizing="content">
               <thead><TableHeadRow><Th grow truncate>支払いID</Th><Th align="right" truncate>支払い金額</Th><Th align="right" truncate>返金済み</Th><Th truncate>確認が必要な理由</Th></TableHeadRow></thead>
               <tbody>{current.items.map(item => <Tr key={item.paymentId}>
@@ -71,13 +71,9 @@ export default function RefundReviewList({ accountId, canEdit, refreshRevision =
               </Tr>)}</tbody>
             </DataTable></Card>
           </>}
-    <Dialog open={guide && canEdit && current.state === 'ready'} title="手で返金する手順" cancelLabel="閉じる" onCancel={() => setGuide(false)}>
-      <ol className={styles.refundSteps}>
-        <li>支払いIDを使い、店舗の決済記録とStripeの支払いを照合します。見つからない場合は管理者に確認してください。</li>
-        <li>Stripeで返金済み・処理中でないかを確認します。結果が不明な間は操作せず、二重に返金しないでください。</li>
-        <li>未返金と確認できた場合だけ、管理者がStripeの管理画面で手で返金します。この画面は返金を実行しません。</li>
-        <li>返金後は「要対応を読み直す」で確認します。記録への反映までは要対応が残ることがあります。消えない場合は管理者に確認してください。</li>
-      </ol>
+    <Dialog open={guide && canEdit && current.state === 'ready'} title="返金についてのご案内" cancelLabel="閉じる" onCancel={() => setGuide(false)}>
+      <p>この支払いは自動で返金できません。Stripeの画面で直接返金せず、musuboの運営にお問い合わせください。</p>
+      <p>画面の「ヘルプ・お問い合わせ」からご連絡ください。</p>
     </Dialog>
   </section>
 }
