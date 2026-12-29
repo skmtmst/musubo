@@ -216,3 +216,17 @@ it.each(['standard', 'ec'] as const)('%s の設定の見本には予約を出さ
   render(<StyleChoiceStep viewing={style} onView={vi.fn()} chosen={null} onChoose={vi.fn()} detail demoPage={1} />)
   expect(screen.getByRole('region', { name: `${STYLE_EXPERIENCE_SCRIPT.styles[style].label}のデモ` }).textContent).not.toContain('予約')
 })
+
+it('ホテルのお礼案内は予約の翌日12:00に送る停止中の機能を事実どおり示す', () => {
+  const hotelScript = STYLE_EXPERIENCE_SCRIPT.styles.hotel
+  const thanks = hotelScript.scenes.find(scene => scene.step === 'thanks')
+  expect(thanks?.line).toBe('予約の翌日12:00に送るお礼が止めた状態で入っています（有効にすると送れます）')
+  expect(hotelScript.can.find(item => item.text.includes('お礼'))?.text).toBe('前日の案内と、予約の翌日12:00に送るお礼が止めた状態で入っています（有効にすると送れます）')
+  expect(JSON.stringify(hotelScript)).not.toContain('確認中です')
+
+  render(<StyleChoiceStep viewing="hotel" onView={vi.fn()} chosen={null} onChoose={vi.fn()} detail demoPage={3} />)
+  const regionText = screen.getByRole('region', { name: 'ホテルのデモ' }).textContent ?? ''
+  expect(regionText).toContain('予約の翌日 12:00・停止中')
+  expect(regionText).toContain('初期セットでは予約の翌日12:00に送るお礼が止めた状態で入っており、有効にすると送れます。')
+  expect(regionText).not.toContain('確認中です')
+})

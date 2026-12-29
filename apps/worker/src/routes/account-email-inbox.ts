@@ -8,7 +8,7 @@ import {
   storeEmailFilter,
   emailStatuses,
 } from '../services/account-email-filter.js';
-import { DAILY_LIMIT_TEXT, fetchStoreFile, type FileFailure, REPLY_COLUMNS, replyState, sendStoreReply, visibleMessage, type ReplyRow } from '../features/store-mail/index.js';
+import { DAILY_LIMIT_TEXT, fetchStoreFile, plainNumbers, type FileFailure, REPLY_COLUMNS, replyState, sendStoreReply, visibleMessage, type ReplyRow } from '../features/store-mail/index.js';
 import { denyReadOnly } from '../middleware/role-guard.js';
 import { bumpAuthThrottle } from '@line-crm/db';
 import type { AccountEmailAttachment } from '@line-crm/shared';
@@ -64,7 +64,7 @@ accountEmailInbox.get('/inbox', async (c) => {
       offset,
       nextOffset: !oldestFirst && offset + limit < Number(count.total) ? offset + limit : null,
       ...(oldestFirst?{nextCursor:rows.results.length>limit?{afterAt:String(rows.results[limit-1].lastMessageAt),afterId:String(rows.results[limit-1].threadId)}:null}:{}),
-      items: rows.results.slice(0,limit).map(({ mailbox, account_name, customer_email, sender_email, login, failed_at, ...row }) => ({ ...row, isUnread: !!row.isUnread,
+      items: rows.results.slice(0,limit).map(({ mailbox, account_name, customer_email, sender_email, login, failed_at, ...row }) => ({ ...row, preview: typeof row.preview === 'string' ? plainNumbers(row.preview) : row.preview, isUnread: !!row.isUnread,
         canReply: replyState({ mailbox, account_name, customer_email, sender_email, login, failed_at } as ReplyRow).canReply })),
       summary: {
         total: count.total,
@@ -134,6 +134,8 @@ accountEmailInbox.get('/threads/:id', async (c) => {
   if (!q.after) page.reverse();
   const messages = page.map((m) => ({
     ...m,
+    // 直す前に受け取ったメールにも、番号の文字（&#44; など）が残っている。
+    body_text: m.direction === 'incoming' && typeof m.body_text === 'string' ? plainNumbers(m.body_text) : m.body_text,
     attachments: files.results.filter((f) => f.message_id === m.id).map((f): AccountEmailAttachment => ({
       id: String(f.id), filename: String(f.filename), contentType: String(f.contentType), size: Number(f.size), kept: !!f.kept,
       // 転送の店は、取り寄せる先が無い。

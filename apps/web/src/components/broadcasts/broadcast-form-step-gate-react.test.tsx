@@ -186,13 +186,12 @@ describe('段ごとの確かめで［次へ］を止める', () => {
     }
   })
 
-  it('配信前チェックを開くと専用の画面名へ切り替わる', async () => {
+  it('確認の段は、別の窓を開かずに確かめる項目を並べ、画面名も変えない', async () => {
     await renderForm('confirm')
     try {
-      const open = [...container.querySelectorAll('button')].find(item => item.textContent === '配信前チェックを確認')
-      expect(open).toBeTruthy()
-      await click(open as HTMLButtonElement)
-      expect(document.title).toBe('一斉配信の配信前チェック | musubo')
+      expect(container.querySelectorAll('#broadcast-step-confirm [data-preflight-check]').length).toBeGreaterThanOrEqual(4)
+      expect(document.querySelector('[role="dialog"]')).toBeNull()
+      expect(document.title).toBe('一斉配信を作る | musubo')
       expect(createApi).not.toHaveBeenCalled()
       expect(updateApi).not.toHaveBeenCalled()
     } finally {
@@ -203,18 +202,18 @@ describe('段ごとの確かめで［次へ］を止める', () => {
   it('配信名が空のうちは基本の段の［次へ］を押せず、理由を帯の左に出す。入れると押せる', async () => {
     await renderForm('basic')
     try {
-      expect(stepCount()).toBe('1/5 基本設定')
-      expect(button('対象設定へ').disabled).toBe(true)
+      expect(stepCount()).toBe('1/5 作り方')
+      expect(button('次へ：送る相手').disabled).toBe(true)
       expect(footerReason()).toBe('配信名を入力してください')
       // 読み上げでも理由が分かるよう、ボタンから理由の1行へ結び付ける。
-      expect(document.getElementById(button('対象設定へ').getAttribute('aria-describedby') ?? '')?.textContent).toBe('配信名を入力してください')
-      await click(button('対象設定へ'))
+      expect(document.getElementById(button('次へ：送る相手').getAttribute('aria-describedby') ?? '')?.textContent).toBe('配信名を入力してください')
+      await click(button('次へ：送る相手'))
       expect(onStepChange).not.toHaveBeenCalled()
 
       await typeTitle('秋のお知らせ')
-      expect(button('対象設定へ').disabled).toBe(false)
+      expect(button('次へ：送る相手').disabled).toBe(false)
       expect(footerReason()).toBeNull()
-      await click(button('対象設定へ'))
+      await click(button('次へ：送る相手'))
       expect(onStepChange).toHaveBeenCalledWith('audience')
     } finally {
       unmount()
@@ -225,7 +224,7 @@ describe('段ごとの確かめで［次へ］を止める', () => {
     await renderForm('basic')
     try {
       expect(footerReason()).toBe('配信名を入力してください')
-      await click(button('下書きを保存する'))
+      await click(button('下書きを保存'))
       expect(createApi).not.toHaveBeenCalled()
       expect(container.textContent).toContain('配信名を入力してください')
     } finally {
@@ -237,9 +236,9 @@ describe('段ごとの確かめで［次へ］を止める', () => {
     await renderForm('audience', { visualQaAugustCampaign: true })
     try {
       expect(container.querySelectorAll('input[name="broadcast-target-mode"]:checked')).toHaveLength(0)
-      expect(button('メッセージ設定へ').disabled).toBe(true)
+      expect(button('次へ：内容').disabled).toBe(true)
       expect(footerReason()).toBe('送る相手を選んでください')
-      await click(button('メッセージ設定へ'))
+      await click(button('次へ：内容'))
       expect(onStepChange).not.toHaveBeenCalled()
     } finally { unmount() }
   })
@@ -247,8 +246,8 @@ describe('段ごとの確かめで［次へ］を止める', () => {
   it('宛先の条件が空のときは宛先の段の［次へ］を押せない（絞ったつもりで全員に届くのを防ぐ）', async () => {
     await renderForm('audience', { visualQaAugustCampaign: true, initialCondition: { operator: 'AND', rules: [] } })
     try {
-      expect(stepCount()).toBe('2/5 配信対象')
-      expect(button('メッセージ設定へ').disabled).toBe(true)
+      expect(stepCount()).toBe('2/5 送る相手')
+      expect(button('次へ：内容').disabled).toBe(true)
       expect(footerReason()).toContain('詳細条件を1つ以上入力してください')
     } finally {
       unmount()
@@ -258,8 +257,8 @@ describe('段ごとの確かめで［次へ］を止める', () => {
   it('吹き出しが空のときは中身の段の［次へ］を押せない', async () => {
     await renderForm('message')
     try {
-      expect(stepCount()).toBe('3/5 メッセージを作成')
-      expect(button('送信設定へ').disabled).toBe(true)
+      expect(stepCount()).toBe('3/5 内容')
+      expect(button('次へ：日時').disabled).toBe(true)
       expect(footerReason()).toBeTruthy()
     } finally {
       unmount()
@@ -270,10 +269,10 @@ describe('段ごとの確かめで［次へ］を止める', () => {
     createApi.mockResolvedValue({ success: true, data: { id: 'bc-1', version: 1, status: 'draft', title: '8月キャンペーンのお知らせ' } })
     await renderForm('schedule', { visualQaAugustCampaign: true, initialScheduledDate: '2020-01-01', initialScheduledTime: '10:00' })
     try {
-      expect(stepCount()).toBe('4/5 送信設定')
-      expect(button('配信前チェックへ').disabled).toBe(true)
+      expect(stepCount()).toBe('4/5 日時')
+      expect(button('次へ：確認').disabled).toBe(true)
       expect(footerReason()).toBe('予約の日時が過ぎています。今より後の日時にしてください')
-      await click(button('下書きを保存する'))
+      await click(button('下書きを保存'))
       expect(createApi).toHaveBeenCalledTimes(1)
     } finally {
       unmount()
@@ -285,9 +284,9 @@ describe('段ごとの確かめで［次へ］を止める', () => {
     try {
       const schedule = container.querySelector('#broadcast-step-schedule')!
       expect(schedule.querySelectorAll('[role="radio"][aria-checked="true"], input[type="radio"]:checked').length).toBe(0)
-      expect(button('配信前チェックへ').disabled).toBe(true)
+      expect(button('次へ：確認').disabled).toBe(true)
       expect(footerReason()).toBe('送る時間を選んでください')
-      await click(button('配信前チェックへ'))
+      await click(button('次へ：確認'))
       expect(onStepChange).not.toHaveBeenCalled()
       expect(createApi).not.toHaveBeenCalled()
       expect(updateApi).not.toHaveBeenCalled()
@@ -305,7 +304,7 @@ describe('段ごとの確かめで［次へ］を止める', () => {
       expect(schedule.querySelector('[aria-label="配信日（日本時間）"]')).toBeTruthy()
       expect(schedule.querySelector('[aria-label="時刻（日本時間）"]')).toBeTruthy()
       expect(schedule.querySelectorAll('#bc-spread').length).toBe(1)
-      expect(button('配信前チェックへ').disabled).toBe(true)
+      expect(button('次へ：確認').disabled).toBe(true)
       expect(footerReason()).toBe('予約する日付と時刻を入力してください')
       expect(createApi).not.toHaveBeenCalled()
     } finally { unmount() }
@@ -324,9 +323,9 @@ describe('段ごとの確かめで［次へ］を止める', () => {
       await flush()
       expect(container.querySelector<HTMLInputElement>('#broadcast-step-schedule input[value=spread]')!.checked).toBe(true)
       expect(container.querySelector('#bc-spread')).toBe(input)
-      expect(button('配信前チェックへ').disabled).toBe(true)
+      expect(button('次へ：確認').disabled).toBe(true)
       expect(footerReason()).toBe('分散する時間を1〜720の整数で入力してください')
-      await click(button('下書きを保存する'))
+      await click(button('下書きを保存'))
       expect(createApi.mock.calls[0][0]).toMatchObject({ saveAsDraft: true, draftSendChoice: 'spread', draftSpreadMinutes: '', draftSpreadStart: 'scheduled', stealthSpreadMinutes: 0 })
     } finally { unmount() }
   })
@@ -340,7 +339,7 @@ describe('段ごとの確かめで［次へ］を止める', () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
       expect(createApi).toHaveBeenCalled()
       expect(createApi.mock.calls[0][0]).toMatchObject({ saveAsDraft: true, draftSendChoice: 'unselected', draftTargetMode: 'unselected', targetType: 'tag', targetTagId: '', stealthSpreadMinutes: 0, scheduledAt: null })
-      expect(button('配信前チェックへ').disabled).toBe(true)
+      expect(button('次へ：確認').disabled).toBe(true)
     } finally { unmount(); vi.useRealTimers() }
   })
 
@@ -348,8 +347,8 @@ describe('段ごとの確かめで［次へ］を止める', () => {
     await renderForm('schedule', { visualQaAugustCampaign: true })
     try {
       await click(container.querySelector<HTMLInputElement>('#broadcast-step-schedule input[value=now]')!)
-      expect(button('配信前チェックへ').disabled).toBe(false)
-      await click(button('配信前チェックへ'))
+      expect(button('次へ：確認').disabled).toBe(false)
+      await click(button('次へ：確認'))
       expect(onStepChange).toHaveBeenCalledWith('confirm')
     } finally {
       unmount()
@@ -361,7 +360,7 @@ describe('段ごとの確かめで［次へ］を止める', () => {
     try {
       const band = container.querySelector('nav[aria-label="配信作成の進み"]')!
       const labels = [...band.querySelectorAll('button')].map((item) => item.getAttribute('aria-label'))
-      expect(labels).toContain('基本設定に戻る')
+      expect(labels).toContain('作り方に戻る')
       // 宛先が通っていないので、メッセージ・送信設定へは飛べない。
       expect(labels.some((label) => label?.startsWith('メッセージを作成'))).toBe(false)
       expect(labels.some((label) => label?.startsWith('送信設定'))).toBe(false)
@@ -374,7 +373,7 @@ describe('段ごとの確かめで［次へ］を止める', () => {
 it('送信設定からメッセージへ直接戻れる', async () => {
   await renderForm('schedule')
   try {
-    const back = button('メッセージへ戻る')
+    const back = button('戻る')
     await click(back)
     expect(onStepChange).toHaveBeenCalledWith('message')
     expect(createApi).not.toHaveBeenCalled()
@@ -386,12 +385,12 @@ it('訂正の前後移動では固定済みの配信対象の段を飛ばす', a
   try {
     await renderForm('message', { visualQaAugustCampaign: true })
     try {
-      expect(container.querySelector('nav[aria-label="配信作成の進み"] button[aria-label="配信対象に戻る"]')).toBeNull()
+      expect(container.querySelector('nav[aria-label="配信作成の進み"] button[aria-label="送る相手に戻る"]')).toBeNull()
       expect([...container.querySelectorAll('button')].some(b => b.textContent?.includes('B 案を追加'))).toBe(false)
-      await click(button('基本設定へ戻る'))
+      await click(button('戻る'))
       expect(onStepChange).toHaveBeenLastCalledWith('basic')
     } finally { unmount() }
     await renderForm('basic', { visualQaAugustCampaign: true })
-    try { await click(button('メッセージ設定へ')); expect(onStepChange).toHaveBeenLastCalledWith('message') } finally { unmount() }
+    try { await click(button('次へ：内容')); expect(onStepChange).toHaveBeenLastCalledWith('message') } finally { unmount() }
   } finally { correctionState.value = false }
 })

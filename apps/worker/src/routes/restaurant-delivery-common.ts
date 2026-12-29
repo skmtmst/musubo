@@ -13,12 +13,15 @@ import type { StoreContext } from './restaurant-google.js';
 import { DELIVERY_SERVICES, dispatchToDeliveryService, deliveryTargetFingerprint } from '../services/restaurant-delivery.js';
 import type { DeliveryAction, DeliveryDispatchResult, DeliveryOrderStatus } from '../services/restaurant-delivery.js';
 import type { DeliveryService } from '../services/delivery-service-types.js';
+import type { PendingResult } from '../services/restaurant-delivery-unconfirmed.js';
 
 /** 署名で守る外部受信の入口。管理画面の認証・統括ゲートは通さない。 */
 export const WEBHOOK_PREFIX = '/api/restaurant-test/delivery/webhooks/';
 
 /** 取り消せない操作の確認合言葉（画面の確認手順を経た印）。 */
 export const CANCEL_CONFIRM_TOKEN = 'delivery-order-cancel';
+/** 送信結果を確認できない注文に、相手の画面で確かめた結果を記録する時の確認の印。 */
+export const CONFIRM_RESULT_TOKEN = 'delivery-order-confirm-result';
 export const INTAKE_STOP_CONFIRM_TOKEN = 'delivery-intake-stop';
 
 /** CSVの返す上限。超えた分は打ち切りヘッダで知らせる。 */
@@ -146,59 +149,6 @@ export async function serviceStates(
   );
 }
 
-/**
- * 期限の過ぎた受付停止を自動で戻す（D-6 `XCVGd` の「過ぎると自動で再開します」）。
- *
- * 時刻起動（cron）は検証環境で使えないため、注文一覧を読むたびに確かめる形にする。
- * 各サービスへ再開を送り、**通ったサービスだけ** D1 を受付中へ戻す。
- * 送れなかったサービスは停止のまま残し、次に読み直した時にもう一度試す。
- */
-export async function resumeExpiredIntake(
-  c: Context<Env>,
-  store: StoreContext,
-  states: DeliveryServiceStateRow[],
-  now: number,
-): Promise<DeliveryServiceStateRow[]> {
-  const expired = states.filter(
-    (state) =>
-      state.intake_status === 'stopped' && state.stop_until !== null && state.stop_until <= now,
-  );
-  if (expired.length === 0) return states;
-
-  const resumed = new Set<DeliveryService>();
-  for (const state of expired) {
-    const result = await sendWithLedger(c, store, {
-      service: state.service,
-      action: 'intake_resume',
-      targetKind: 'service',
-      targetId: state.service,
-      now,
-    });
-    if (!result.ok) continue;
-    await upsertIntake(c, store, state.service, { intake: 'open', now });
-    resumed.add(state.service);
-  }
-  if (resumed.size === 0) return states;
-
-  auditLog(
-    c,
-    'restaurant.delivery.intake.resume',
-    { id: store.id, kind: 'rt_store' },
-    { result: 'success', lineAccountId: store.lineAccountId },
-  );
-  return states.map((state) =>
-    resumed.has(state.service)
-      ? {
-          ...state,
-          intake_status: 'open' as const,
-          stop_until: null,
-          resumed_at: now,
-          version: state.version + 1,
-        }
-      : state,
-  );
-}
-
 /** 同じ店舗で調理中の件数。急ぎ度の判定に渡す。 */
 export async function cookingCountFor(c: Context<Env>, store: StoreContext): Promise<number> {
   const row = await dbFor(c.env, store.id)
@@ -307,7 +257,6 @@ export async function sendWithLedger(
     targetId: string | null;
     externalId?: string | null;
     expectedOrderVersion?: number;
-    expectedIntake?: { service: DeliveryService; version: number; target: string };
     expectedMenu?: { id: string; version: number; target: string };
     body?: Record<string, unknown>;
     now: number;
@@ -320,15 +269,6 @@ export async function sendWithLedger(
     const target = item ? await menuTargetFingerprint(c.env, item.external_item_ids_json) : null;
     if (!item || item.version !== input.expectedMenu.version || target !== input.expectedMenu.target) {
       const conflict: DeliveryDispatchResult = { ok: false, error: { code: 'delivery_menu_conflict', message: '商品の状態が変わりました。', retryable: false }, nextAttemptAt: null };
-      await closeDispatch(c, store, dispatchId, conflict, input.now);
-      return conflict;
-    }
-  }
-  if (input.expectedIntake) {
-    const current = (await serviceStates(c, store)).find((state) => state.service === input.service);
-    const target = await deliveryTargetFingerprint(c.env, input.service);
-    if (!current || current.version !== input.expectedIntake.version || target !== input.expectedIntake.target) {
-      const conflict: DeliveryDispatchResult = { ok: false, error: { code: 'delivery_intake_conflict', message: '受付状態が変わりました。', retryable: false }, nextAttemptAt: null };
       await closeDispatch(c, store, dispatchId, conflict, input.now);
       return conflict;
     }
@@ -357,14 +297,36 @@ export async function sendWithLedger(
 }
 
 /** 送信に失敗した時の返し方。画面には分類済みの短い文だけを出す。 */
-export function dispatchFailure(c: Context<Env>, result: Extract<DeliveryDispatchResult, { ok: false }>) {
+/**
+ * 送信の失敗を返す。画面の API 層は data だけを残すので、分類（outcome）は data にも入れる。
+ * 注文の操作では、止まった理由（前からの印か・今回の送信か）と、確かめる印も data に足す。
+ */
+export function dispatchFailure(
+  c: Context<Env>,
+  result: Extract<DeliveryDispatchResult, { ok: false }>,
+  detail?: { alreadyPending: boolean; pendingResult: PendingResult | null },
+) {
   const status = result.error.code === 'delivery_action_unsupported' ? 422
-    : ['delivery_result_unknown', 'delivery_order_conflict', 'delivery_operation_failed'].includes(result.error.code) ? 409
+    : ['delivery_result_unknown', 'delivery_order_conflict', 'delivery_order_in_progress', 'delivery_operation_failed'].includes(result.error.code) ? 409
       : result.error.retryable ? 503 : 502;
+  const outcome = deliveryOutcome(result.error.code);
   return fail(c, status, result.error.message, {
     code: result.error.code,
     retryable: result.error.retryable,
+    outcome,
+    data: { outcome, ...detail },
   });
+}
+
+/**
+ * 失敗の分類。画面は code を読まなくても、これで「失敗」と「確認できない」を分けられる。
+ * - failed：何も起きていない。理由を直せば押し直せる
+ * - unknown：相手で処理されたかもしれない。押し直さず、相手の画面で確かめる
+ * - in_progress：ほかの端末が送っている途中
+ */
+export type DeliveryOutcome = 'failed' | 'unknown' | 'in_progress';
+export function deliveryOutcome(code: string): DeliveryOutcome {
+  return code === 'delivery_result_unknown' ? 'unknown' : code === 'delivery_order_in_progress' ? 'in_progress' : 'failed';
 }
 
 /** 注文に紐付く品目をまとめて引く。要約文と詳細の両方で使う。 */
@@ -391,67 +353,6 @@ export async function itemsForOrders(
     else byOrder.set(row.order_id, [row]);
   }
   return byOrder;
-}
-
-export async function upsertIntake(
-  c: Context<Env>,
-  store: StoreContext,
-  service: DeliveryService,
-  input:
-    | { intake: 'stopped'; stopUntil: number; requestedBy: string; now: number; expectedVersion?: number }
-    | { intake: 'open'; now: number },
-): Promise<boolean | void> {
-  const db = dbFor(c.env, store.id);
-  if (input.intake === 'stopped' && input.expectedVersion !== undefined) {
-    const result = await db.prepare(`INSERT INTO rt_delivery_service_states
-      (account_id, store_id, service, intake_status, stop_until, stop_requested_at, stop_requested_by, created_at, updated_at)
-      SELECT ?, ?, ?, 'stopped', ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS
-      (SELECT 1 FROM rt_delivery_service_states WHERE store_id = ? AND service = ? AND version = ?)
-      ON CONFLICT(store_id, service) DO UPDATE SET intake_status = 'stopped', stop_until = excluded.stop_until,
-        stop_requested_at = excluded.stop_requested_at, stop_requested_by = excluded.stop_requested_by,
-        version = rt_delivery_service_states.version + 1, updated_at = excluded.updated_at
-      WHERE rt_delivery_service_states.version = ?`)
-      .bind(store.lineAccountId, store.id, service, input.stopUntil, input.now, input.requestedBy, input.now, input.now, input.expectedVersion, store.id, service, input.expectedVersion, input.expectedVersion).run();
-    return (result.meta?.changes ?? 0) === 1;
-  }
-  if (input.intake === 'stopped') {
-    await db
-      .prepare(
-        `INSERT INTO rt_delivery_service_states
-           (account_id, store_id, service, intake_status, stop_until,
-            stop_requested_at, stop_requested_by, created_at, updated_at)
-         VALUES (?, ?, ?, 'stopped', ?, ?, ?, ?, ?)
-         ON CONFLICT(store_id, service) DO UPDATE SET
-           intake_status = 'stopped', stop_until = excluded.stop_until,
-           stop_requested_at = excluded.stop_requested_at,
-           stop_requested_by = excluded.stop_requested_by,
-           version = version + 1, updated_at = excluded.updated_at`,
-      )
-      .bind(
-        store.lineAccountId,
-        store.id,
-        service,
-        input.stopUntil,
-        input.now,
-        input.requestedBy,
-        input.now,
-        input.now,
-      )
-      .run();
-    return;
-  }
-  await db
-    .prepare(
-      `INSERT INTO rt_delivery_service_states
-         (account_id, store_id, service, intake_status, resumed_at, created_at, updated_at)
-       VALUES (?, ?, ?, 'open', ?, ?, ?)
-       ON CONFLICT(store_id, service) DO UPDATE SET
-         intake_status = 'open', stop_until = NULL,
-         resumed_at = excluded.resumed_at,
-         version = version + 1, updated_at = excluded.updated_at`,
-    )
-    .bind(store.lineAccountId, store.id, service, input.now, input.now, input.now)
-    .run();
 }
 
 export async function orderFor(

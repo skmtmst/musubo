@@ -116,3 +116,4 @@ input.choiceInput[type='radio']:checked, .choice input[type='radio']:checked { b
 .times .time[aria-pressed='true'] { font-size: 15px; font-weight: 700; }
 
 .checkboxField { display: flex; min-height: 44px; align-items: center; gap: 12px; color: var(--color-ink); font-size: 14px; line-height: 20px; }
+.checkboxWithNote { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--liff-space-3); align-items: center; padding: 14px; }

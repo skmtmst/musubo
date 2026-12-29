@@ -72,6 +72,7 @@ const NON_TEMPLATE_PATHS: Array<{ file: string; label: string }> = [
   { file: 'features/booking/booking-notifier.ts', label: '予約通知（固定文）' },
   { file: 'services/event-booking-notifier.ts', label: 'イベント予約通知（固定文）' },
   { file: 'services/getting-started-first-message.ts', label: 'はじめの設定の最初の1通（固定文）' },
+  { file: 'features/shopping/events.ts', label: 'Shopifyの注文の知らせ（固定文）' },
   { file: 'services/operation-notifications.ts', label: '運用アラート通知（固定文）' },
   { file: 'services/operation-alert-notifications.ts', label: '運用アラートのスタッフ通知（固定文）' },
   { file: 'routes/meet-callback.ts', label: 'Meet結果通知（固定文）' },

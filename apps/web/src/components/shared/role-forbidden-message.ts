@@ -51,6 +51,7 @@ function resolveImpersonation(options?: RoleForbiddenOptions): { mode?: string |
 }
 
 const FORBIDDEN_CODE_MESSAGES: Record<string, string> = {
+  TENANT_DATA_PURGED: 'この会社のデータは削除済みです。運営にお問い合わせください。',
   TENANT_SUSPENDED: '契約先の利用が停止されています。運営にお問い合わせください。',
   IMPERSONATION_SEND_BLOCKED: PERMISSION_LOCK_REASON.impersonationSend,
   SELF_APPROVAL: '自分の依頼は自分で承認・差し戻しできません。別の人に頼んでください。',

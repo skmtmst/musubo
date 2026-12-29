@@ -4,7 +4,7 @@ const MAX_TEXT = 200_000;
 const ENTITIES: Record<string, string> = { nbsp: ' ', lt: '<', gt: '>', quot: '"', '#39': "'", amp: '&' };
 
 /** 「&#44;」のような番号の文字を、元の文字に戻す。文字にならない番号は、そのまま残す。 */
-const plainNumbers = (text: string): string => text.replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, (whole, hex?: string, decimal?: string) => {
+export const plainNumbers = (text: string): string => text.replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, (whole, hex?: string, decimal?: string) => {
   const code = hex ? parseInt(hex, 16) : Number(decimal);
   return (code < 32 && ![9, 10, 13].includes(code)) || (code >= 127 && code < 160) || (code >= 0xd800 && code < 0xe000) || code > 0x10ffff ? whole : String.fromCodePoint(code);
 });

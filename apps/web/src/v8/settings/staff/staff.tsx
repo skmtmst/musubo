@@ -49,6 +49,7 @@ import SettingsNavigation, { SettingsBody, SettingsColumns } from '@/components/
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import { type ActionMenuItem } from '@/components/shared/action-menu';
 import { RowMenu } from '@/components/shared/row-actions';
+import { useTestRecipient } from './test-recipient';
 import styles from './staff.module.css'
 import StatusBadge from '@/components/shared/status-badge'
 import { useAccount } from '@/contexts/account-context';
@@ -809,7 +810,8 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
 
   const tab = useMergedTab(STAFF_TAB_KEYS, 'tab', 'members')
   const { selectedAccountId, accounts } = useAccount()
-  const section = useSearchParams().get('section')
+  const params = useSearchParams()
+  const section = params.get('section')
   const sessionsRef = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
     if (section !== 'sessions' || tab !== 'members') return
@@ -853,6 +855,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
   // 閲覧専用（代理ログインの見るだけ等）のオーナー・管理者は、変える操作を出さず閲覧のみの形にする。
   const staffRole = useStaffRole()
   const administrator = canManageRole(staffRole)
+  const testRecipient = useTestRecipient({ accountId: selectedAccountId, enabled: (staffRole === 'owner' || staffRole === 'admin') && tab === 'members', me: me ? { id: me.id, name: me.name } : null, guide: params.get('guide') === 'test' })
   const inviteLockReason = usePermissionLockReason(administrator, 'manager')
   usePageTitle(permissionTarget ? `${permissionTarget.name}さんに見せる範囲` : 'ユーザー管理')
   const load = useCallback(async ({ userInitiated = false } = {}) => {
@@ -1114,6 +1117,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
     const items: ActionMenuItem[] = []
     if (editable && member) items.push({ id: 'edit', label: '役割を変更する', qaOpen: 'EOTS4-edit', onSelect: () => { close(); router.push(`/staff/edit?id=${encodeURIComponent(member.id)}`) } })
     items.push({ id: 'scope', label: administrator ? '見える画面' : '見える画面を見る', onSelect: () => { close(); openPermissions(user) } })
+    if (member) items.push(...testRecipient.menuItem({ id: member.id, name: member.name }, close, member.isActive))
     /* 自分の二段階認証は、閲覧のみの人を除き、本人が自分で設定・解除できる。組織を作った本人と統括全体の担当者は、アカウント側で役割を変えられない（canManageInAccount が false）だけなので、ここでは見ない。本人確認は確認画面で求める。 */
     if (isSelf && member && (administrator || staffRole === 'staff')) items.push({ id: 'two-factor', label: member.twoFactorEnabled ? '二段階認証を解除する' : '二段階認証を設定する', onSelect: () => { close(); openTwoFactor(member) } })
     if (resendable && member) items.push({ id: 'resend', label: 'もう一度送る', disabled: resendingId !== null, disabledReason: resendingId === member.id ? '送信中…' : undefined, onSelect: () => { close(); void runResend(member) } })
@@ -1227,6 +1231,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
                   ))}
                 </div>
               ) : null}
+              {selectedAccountId ? testRecipient.notice : null}
               {selectedAccountId ? listCard : <AccountRequiredState hasAccounts={(accounts?.length ?? 0) > 0} />}
               {selectedAccountId && !loading && !error ? (
                 <div className={styles.listFoot}>
@@ -1245,6 +1250,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
         </SettingsColumns>
       </SettingsBody>
       {editing && <EditModal selectedAccountId={selectedAccountId} member={editing} administrator={Boolean(administrator)} currentUserId={me?.id ?? null} activeAdministratorCount={activeAdministratorCount} onClose={() => setEditing(null)} onSaved={load} />}
+      {testRecipient.dialog}
       {settingTwoFactor && <TwoFactorModal member={settingTwoFactor} onClose={() => setSettingTwoFactor(null)} />}
       <Dialog
         open={suspendTarget !== null}

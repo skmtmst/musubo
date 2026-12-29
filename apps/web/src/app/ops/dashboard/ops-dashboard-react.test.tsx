@@ -151,7 +151,7 @@ describe('画面', () => {
     expect(details).toContain('4,820 / 5,000')
     expect(details).toContain('1.8GB / 5.0GB')
     expect(text).toContain('96%')
-    expect(text).toContain('Stripe の入金実績（最後に取り込んだ日時 9月25日 03:00）')
+    expect(text).toContain('決済サービスの入金実績（最後に取り込んだ日時 9月25日 03:00）')
     expect(text.toLowerCase()).not.toContain(['m', 'r', 'r'].join(''))
     expect(host.querySelector('[data-design-node="CyW0E"]')).not.toBeNull()
     expect(host.querySelector('[data-design-node="Xvofy"]')).toBeNull()
@@ -160,7 +160,7 @@ describe('画面', () => {
   it('書き込み権限がある運営マスターには Stripe 同期ボタンを出す', async () => {
     await act(async () => { root.render(<OpsDashboardPage />) })
     await flush()
-    const button = Array.from(host.querySelectorAll('button')).find((item) => item.textContent?.includes('Stripe と同期'))
+    const button = Array.from(host.querySelectorAll('button')).find((item) => item.textContent?.includes('決済サービスと同期'))
     expect(button).toBeTruthy()
     expect(button?.disabled).toBe(false)
   })
@@ -176,7 +176,7 @@ describe('画面', () => {
     })
     await act(async () => { root.render(<OpsDashboardPage />) })
     await flush()
-    const button = Array.from(host.querySelectorAll('button')).find((item) => item.textContent?.includes('Stripe と同期')) as HTMLButtonElement
+    const button = Array.from(host.querySelectorAll('button')).find((item) => item.textContent?.includes('決済サービスと同期')) as HTMLButtonElement
     expect(button).toBeTruthy()
     expect(host.textContent).toContain(OPS_READONLY_LOCK_REASON)
     await act(async () => { button.click(); await Promise.resolve() })
@@ -199,7 +199,7 @@ describe('画面', () => {
     await act(async () => { root.render(<OpsDashboardPage />) })
     await flush()
     const dashboardCallsBefore = requests.filter((item) => item.url.includes('/api/ops/dashboard') && !item.url.includes('line-unregistered')).length
-    const button = Array.from(host.querySelectorAll('button')).find((item) => item.textContent?.includes('Stripe と同期')) as HTMLButtonElement
+    const button = Array.from(host.querySelectorAll('button')).find((item) => item.textContent?.includes('決済サービスと同期')) as HTMLButtonElement
     await act(async () => { button.click(); await Promise.resolve() })
     expect(button.disabled).toBe(true)
     const syncRequest = requests.find((item) => item.url.endsWith('/api/ops/billing/sync'))
@@ -208,7 +208,7 @@ describe('画面', () => {
     finishSync!(new Response(JSON.stringify({ success: true, data: { tenants: 2, imported: 7, failed: 1, completed: false, since: '2025-09-27T00:00:00.000Z', syncedAt: null } }), { status: 200 }))
     await flush()
     expect(button.disabled).toBe(false)
-    expect(host.querySelector('[role="status"]')?.textContent).toBe('Stripe から 7 件取り込みました（失敗 1 件）')
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('決済サービスから 7 件取り込みました（失敗 1 件）')
     const dashboardCallsAfter = requests.filter((item) => item.url.includes('/api/ops/dashboard') && !item.url.includes('line-unregistered')).length
     expect(dashboardCallsAfter).toBeGreaterThan(dashboardCallsBefore)
   })
@@ -220,16 +220,16 @@ describe('画面', () => {
         return new Response(JSON.stringify({ success: true, data: { id: 'staff-1', name: '運営', email: null, readOnly: false, totpEnabled: true, lineLinked: false, legacy: false, impersonation: null } }), { status: 200 })
       }
       if (url.endsWith('/api/ops/billing/sync')) {
-        return new Response(JSON.stringify({ success: false, error: 'Stripe の接続設定がまだありません' }), { status: 503 })
+        return new Response(JSON.stringify({ success: false, error: '決済サービスの接続設定がまだありません' }), { status: 503 })
       }
       return new Response(JSON.stringify({ success: true, data: payload }), { status: 200 })
     })
     await act(async () => { root.render(<OpsDashboardPage />) })
     await flush()
-    const button = Array.from(host.querySelectorAll('button')).find((item) => item.textContent?.includes('Stripe と同期')) as HTMLButtonElement
+    const button = Array.from(host.querySelectorAll('button')).find((item) => item.textContent?.includes('決済サービスと同期')) as HTMLButtonElement
     await act(async () => { button.click() })
     await flush()
-    expect(host.querySelector('[role="alert"]')?.textContent).toBe('失敗：Stripe の接続設定がまだありません')
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('失敗：決済サービスの接続設定がまだありません')
     expect(button.disabled).toBe(false)
   })
 

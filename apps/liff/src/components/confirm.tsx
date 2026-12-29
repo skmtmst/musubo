@@ -233,7 +233,7 @@ export default function Confirm({
       <h2 className="text-xl font-bold text-ink">内容を確かめてください</h2>
       {menu.meeting_mode === 'customer_choice' ? <MeetingModeChoices name="meeting-mode" meetingMode={meetingMode} disabled={submitting} onChange={setChosenMode} /> : style === 'consult' && !meetingMode ? <p role="alert" className="text-[13px] leading-6 text-danger">会い方を読み込めませんでした。前の画面へ戻り、もう一度お試しください。</p> : null}
       <dl data-liff-card className="divide-y divide-liff-divider rounded-(--liff-radius-lg) bg-canvas px-3.5 py-1 outline outline-1 -outline-offset-1 outline-liff-line">
-        {party ? totals(party, menu).rows.map((r) => <Row alignEnd={policy !== null} key={r.index} label={personShort(r.index)} value={`${menuLine(r.menu, r.member)}・${r.member.designated ? (r.index === 0 ? (r.member.staff ?? staff) : r.member.staff)?.display_name ?? '指名なし' : '指名なし'}`} />) : <Row alignEnd={policy !== null} label={words.bookingContent} value={menu.name} />}
+        {party ? totals(party, menu).rows.map((r) => <Row alignEnd={policy !== null} key={r.index} label={personShort(r.index)} value={`${menuLine(r.menu, r.member)}・${r.member.designated ? (r.index === 0 ? (r.member.staff ?? staff) : r.member.staff)?.display_name ?? words.anyStaff : words.anyStaff}`} />) : <Row alignEnd={policy !== null} label={words.bookingContent} value={menu.name} />}
         <Row
           alignEnd={policy !== null}
           label="日時"
@@ -259,7 +259,7 @@ export default function Confirm({
           {policyReady && paymentOptions ? paymentOptions.allowedMethods.map(method => <FormChoiceRow key={method} selected={paymentMethod === method}>
             <ChoiceInput type="radio" name="payment-method" value={method} checked={paymentMethod === method} required disabled={submitting}
               onChange={() => setPaymentChoice({ key: currentPolicyKey, method })} />
-            {method === 'online' ? 'オンラインで先に払う' : 'お店で払う'}
+            {method === 'online' ? 'オンラインで先に払う' : style === 'hotel' ? words.payOnsite : 'お店で払う'}
           </FormChoiceRow>) : null}
           {policyReady && missingPaymentOptions ? <p role="alert" className="text-[13px] leading-6 text-danger">
             お支払い方法を読み込めませんでした。<Button variant="link" onClick={() => { setPolicyState('loading'); setPolicyRetry(n => n + 1); }}>もう一度</Button>

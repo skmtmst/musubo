@@ -6,6 +6,8 @@ import type { FolderSelectCreate } from '@/components/shared/folder-select'
 
 import { type BroadcastStepKey } from '@/components/broadcasts/broadcast-steps'
 import Button from '@/components/shared/button'
+import Disclosure from '@/components/shared/disclosure'
+import { BroadcastStepLead } from './broadcast-step-lead'
 import FolderSelect,{ folderById } from '@/components/shared/folder-select'
 import { OptionalBadge, RequiredBadge } from '@/components/shared/form-controls'
 import HelpTip from '@/components/shared/help-tip'
@@ -45,12 +47,12 @@ type BroadcastBasicStepContext = {
 
 export function BroadcastBasicStep({ canCreateFolder, createFolder, deliveryMethod, duplicateRecent, folderId, folders, goToStep, internalMemo, recentBroadcasts, recentState, retryRecent, setComposerTemplateIndex, setComposerTemplateKind, setDeliveryMethod, setFolderId, setInternalMemo, setShowTemplatePicker, setTitle, shows, title }: BroadcastBasicStepContext) {
   return (<section id="broadcast-step-basic" className={shows('basic') ? styles.section : 'hidden'}>
-          <h3>配信方法</h3>
+          <BroadcastStepLead title="どうやって作りますか？" note="お客さまに届くのは、最後の「送る」を押した後です。途中でやめても大丈夫です。" />
               <SaveErrorField names={["broadcast-delivery-method","value","deliveryMethod"]}><RadioCardGroup legend="配信方法" className={styles.methodCards}>
                 {([
-                  ['new', '新しいメッセージを作る', 'テキスト・画像・ボタンを組み合わせて一から作ります。'],
-                  ['template', 'テンプレートを選択', '保存済みテンプレートを呼び出して手直しします。'],
-                  ['duplicate', '過去の配信を複製', '送信済みの配信をそのまま写して作り直します。'],
+                  ['new', '新しく作る', '文字や写真を一から入れます'],
+                  ['template', 'テンプレートから作る', '保存した文を選んで直します'],
+                  ['duplicate', '前の配信をもとに作る', '写して直します'],
                 ] as const).map(([value, label, description]) => (
                   <RadioCard
                     key={value}
@@ -75,16 +77,8 @@ export function BroadcastBasicStep({ canCreateFolder, createFolder, deliveryMeth
                   />
                 ))}
               </RadioCardGroup></SaveErrorField>
-          <label className={styles.nameField}>
-            <span className={styles.labelRow}><span className="text-ink text-sm font-bold">配信名<RequiredBadge /></span><span className="text-xs text-ink-faint">{title.trim().length} / {TITLE_MAX}文字</span></span>
-            <SaveErrorField names={["title"]}><SharedTextField maxLength={TITLE_MAX} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例：8月キャンペーンのお知らせ" controlHeight="tall" bordered padding="md" /></SaveErrorField>
-            <small>友だちには表示されません。一覧で見分けるための名前です</small>
-          </label>
-          <div className={styles.basicFields}>
-            <label><span className={styles.labelRow}>フォルダ</span><SaveErrorField names={["folderId","folder_id"]}><FolderSelect aria-label="フォルダ" value={folderId} onChange={setFolderId} folders={folders.map(folderById)} onCreate={canCreateFolder ? createFolder : undefined} size="full" /></SaveErrorField></label>
-            <label><span className={styles.labelRow}><span className="inline-flex items-center gap-1.5">社内メモ <OptionalBadge /></span><HelpTip label="社内メモの説明">友だちには表示されません</HelpTip></span><SaveErrorField names={["internalMemo","internal_memo"]}><SharedTextArea aria-label="社内メモ" value={internalMemo} onChange={(event) => setInternalMemo(event.target.value)} rows={1} size="expandable" placeholder="配信の目的や運用メモ" /></SaveErrorField></label>
-          </div>
-          <div className={styles.recentHeader}><h3>最近の配信</h3><Link href="/broadcasts">一斉配信の一覧を見る →</Link></div>
+          {deliveryMethod === 'duplicate' ? <div>
+          <div className={styles.recentHeader}><h4>どの配信をもとにしますか？</h4><Link href="/broadcasts">ほかの配信を見る →</Link></div>
           <div className={styles.recentList}>
             {recentState === 'unselected' ? <p className="text-xs text-ink-faint">LINEアカウントを選ぶと最近の配信を表示します。</p>
               : recentState === 'loading' ? <p role="status" className="text-xs text-ink-faint">最近の配信を読み込んでいます…</p>
@@ -93,9 +87,19 @@ export function BroadcastBasicStep({ canCreateFolder, createFolder, deliveryMeth
               <div key={broadcast.id} className={styles.recentRow}>
                 <Send size={16} aria-hidden /><span className={styles.recentName} title={broadcast.title}>{broadcast.title}</span>
                 <span className="text-ink-faint">{broadcast.sentAt || broadcast.scheduledAt ? formatDateTime(broadcast.sentAt ?? broadcast.scheduledAt ?? '') : '下書き'}・{broadcast.totalCount == null ? '—' : `${formatNumber(broadcast.totalCount)}人`}</span>
-                <Button size="compact" onClick={() => duplicateRecent(broadcast)}>複製する</Button>
+                <Button size="compact" aria-label={`「${broadcast.title}」をもとに作る`} onClick={() => duplicateRecent(broadcast)}>選ぶ</Button>
               </div>
             )) : <p className="text-xs text-ink-faint">最近の配信はまだありません。</p>}
           </div>
+          </div> : null}
+          <label className={styles.nameField}>
+            <span className={styles.labelRow}><span className="text-ink text-sm font-bold">配信名<RequiredBadge /></span><span className="text-xs text-ink-faint">{title.trim().length} / {TITLE_MAX}文字</span></span>
+            <SaveErrorField names={["title"]}><SharedTextField maxLength={TITLE_MAX} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例：8月キャンペーンのお知らせ" controlHeight="tall" bordered padding="md" /></SaveErrorField>
+            <small>自分たちが一覧で見分けるための名前です。お客さまには見えません</small>
+          </label>
+          <Disclosure size="compact" title="くわしい設定" hint="フォルダ・社内メモ"><div className={styles.basicFields}>
+            <label><span className={styles.labelRow}>フォルダ</span><SaveErrorField names={["folderId","folder_id"]}><FolderSelect aria-label="フォルダ" value={folderId} onChange={setFolderId} folders={folders.map(folderById)} onCreate={canCreateFolder ? createFolder : undefined} size="full" /></SaveErrorField></label>
+            <label><span className={styles.labelRow}><span className="inline-flex items-center gap-1.5">社内メモ <OptionalBadge /></span><HelpTip label="社内メモの説明">友だちには表示されません</HelpTip></span><SaveErrorField names={["internalMemo","internal_memo"]}><SharedTextArea aria-label="社内メモ" value={internalMemo} onChange={(event) => setInternalMemo(event.target.value)} rows={1} size="expandable" placeholder="配信の目的や運用メモ" /></SaveErrorField></label>
+          </div></Disclosure>
         </section>)
 }

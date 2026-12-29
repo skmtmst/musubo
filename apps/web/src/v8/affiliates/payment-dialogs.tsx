@@ -1,4 +1,5 @@
 'use client'
+import { whosePassword } from '@/components/shared/step-up-dialog'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { useEffect, useState } from 'react'
 import { CircleHelp, Download, Lock } from 'lucide-react'
@@ -213,6 +214,7 @@ export function PayoutStepUpDialog({
             ? '銀行用 CSV には口座情報が入ります。パスワードで本人確認したときだけ書き出せます。ファイルは 15 分で期限切れになります。'
             : '銀行用 CSV には口座情報が入ります。認証アプリの 6 桁コードで本人確認したときだけ書き出せます。ファイルは 15 分で期限切れになります。'}
         </p>
+        {usePassword ? <p className={styles.closeDesc}>{whosePassword()}</p> : null}
         {usePassword ? (
           <Field label="パスワード" htmlFor="affiliate-payout-step-up"><SaveErrorField names={["code"]}><SharedTextField
               id="affiliate-payout-step-up"

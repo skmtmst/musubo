@@ -125,7 +125,7 @@ describe('同じ設定で作り直す', () => {
     expect(titleInput().value).toBe('夏の告知（複製）')
     expect(methodRadio('duplicate').checked).toBe(true)
 
-    const save = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '下書きを保存する')!
+    const save = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '下書きを保存')!
     await act(async () => {
       save.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })

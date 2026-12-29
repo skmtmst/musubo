@@ -21,6 +21,7 @@ const BASE = '/api/restaurant-test/delivery'
 
 /** 取り消せない操作の確認の印。Workerと同じ文字でないと428で止まる。 */
 const CANCEL_CONFIRM_TOKEN = 'delivery-order-cancel'
+const CONFIRM_RESULT_TOKEN = 'delivery-order-confirm-result'
 const INTAKE_STOP_CONFIRM_TOKEN = 'delivery-intake-stop'
 
 export const DELIVERY_SERVICES = ['ubereats', 'demaecan', 'rocketnow'] as const
@@ -44,6 +45,20 @@ export type DeliveryOrderTab = 'all' | 'new' | 'cooking' | 'handed_over'
 export type DeliveryUrgency = 'urgent' | 'normal' | 'watch'
 export type DeliveryConnectionStatus = 'connected' | 'disconnected' | 'error'
 export type DeliveryIntakeStatus = 'open' | 'stopped'
+/** 配達サービスの受付とそろっているか。sending は確認中、needs_check は人が相手の画面で確かめる。 */
+export type DeliveryIntakeSync = 'confirmed' | 'sending' | 'needs_check'
+/** 要確認の理由。画面は文（checkMessage）を出し、理由では出し分けない。知らない値が来ても、要確認のまま扱う。 */
+export type DeliveryIntakeCheckReason =
+  | 'unrecorded'
+  | 'stop_unconfirmed'
+  | 'overlap'
+  | 'resume_unconfirmed'
+  | 'connection'
+  | 'auto_refused'
+  | 'auto_stopped'
+  | 'auto_blocked'
+  | 'legacy_stop'
+  | 'open_on_service'
 export type DeliveryCancelReasonCode =
   | 'out_of_stock'
   | 'store_busy'
@@ -62,9 +77,42 @@ export interface DeliveryServiceState {
   orderActionsEnabled?: boolean
   intakeStatus: DeliveryIntakeStatus
   stopUntil: string | null
+  /** 記録の列がまだ無いサーバーでは届かない。 */
+  sync?: DeliveryIntakeSync
+  /** 確認中（sync = 'sending'）の操作の向き。確認中でない時は null。 */
+  syncDirection?: 'stop' | 'resume' | null
+  /** 見た時までの試みの印。［確かめました］でそのまま送り返す。見た後に試みが増えていたら、サーバーが断る。 */
+  checkMark?: number
+  checkReason?: DeliveryIntakeCheckReason | null
+  /** 要確認の時に、お店の人へ出す文。 */
+  checkMessage?: string | null
+  /** 期限の過ぎた停止への自動の再開が断られ、次に送るまで待っている時の次の時刻。待っていなければ null。 */
+  autoRetryAt?: string | null
+  /** 次の送り直しが2時間の上限を過ぎるので、自動の再開をやめる時刻。そうでなければ null。 */
+  autoGiveUpAt?: string | null
   todayCount: number
   todayAmount: number
 }
+
+export type DeliveryPendingAction = 'accept' | 'reject' | 'ready' | 'handed_over' | 'cancel'
+
+/** 配達サービスへ送ったが、通ったか分からない送信の印。無い時は null。 */
+export interface DeliveryPendingResult {
+  id: string
+  action: DeliveryPendingAction
+  /** in_progress は送っている途中。unknown は人が確かめるまで動かせない。 */
+  state: 'in_progress' | 'unknown'
+  since: string | null
+}
+
+/** 配達サービスの画面で確かめた結果。applied は通っていた、not_applied は通っていなかった。 */
+export type DeliveryConfirmResultData = DeliveryOrderMutationData & {
+  orderChanged: boolean
+  /** まだ確かめていない別の操作の印。null は残りが無いと確かめた時だけで、読めなかった時は項目が無い。 */
+  pendingResult?: DeliveryPendingResult | null
+}
+
+export type DeliveryConfirmOutcome = 'applied' | 'not_applied'
 
 export interface DeliveryOrderSummary {
   id: string
@@ -81,6 +129,8 @@ export interface DeliveryOrderSummary {
   urgencyReason: string
   receivedAt: string | null
   wantedAt: string | null
+  /** 確認待ちの送信。古いサーバーは返さない。 */
+  pendingResult?: DeliveryPendingResult | null
 }
 
 export interface DeliveryOrdersData {
@@ -140,6 +190,7 @@ export interface DeliveryOrderDetailData {
     readyAt: string | null
     handedOverAt: string | null
     canceledAt: string | null
+    pendingResult?: DeliveryPendingResult | null
   }
   items: DeliveryOrderItem[]
 }
@@ -223,12 +274,39 @@ export interface DeliveryIntakeStopData {
   stopUntil: string | null
   stopped: DeliveryService[]
   failed: Array<{ service: DeliveryService; code: string; retryable: boolean }>
+  /** 送る途中で記録に失敗し、届いたか分からないサービス。 */
+  unsure?: DeliveryService[]
+  sync?: Partial<Record<DeliveryService, DeliveryIntakeSync>>
 }
 
 export interface DeliveryIntakeResumeData {
   success: true
   resumed: DeliveryService[]
   failed: Array<{ service: DeliveryService; code: string; retryable: boolean }>
+  /** 送る途中で記録に失敗し、届いたか分からないサービス。 */
+  unsure?: DeliveryService[]
+  sync?: Partial<Record<DeliveryService, DeliveryIntakeSync>>
+}
+
+/** 自動の再開を送っている間に押した時（409 INTAKE_AUTO_SENDING）の data。autoSending のサービスには何も送っていない。 */
+export interface DeliveryIntakeAutoSendingData {
+  autoSending: DeliveryService[]
+  stopped?: DeliveryService[]
+  resumed?: DeliveryService[]
+  failed: Array<{ service: DeliveryService; code: string; retryable: boolean }>
+  /** 送る途中で記録に失敗し、届いたか分からないサービス。 */
+  unsure?: DeliveryService[]
+  sync?: Partial<Record<DeliveryService, DeliveryIntakeSync>>
+}
+
+export interface DeliveryIntakeCheckData {
+  success: true
+  service: DeliveryService
+  version: number
+  sync: DeliveryIntakeSync
+  checkMark: number | null
+  checkReason?: DeliveryIntakeCheckReason | null
+  checkMessage?: string | null
 }
 
 /** Uber Eats 接続の型は `restaurant-delivery-ubereats-types` にある（ここから出し直す）。 */
@@ -318,6 +396,27 @@ export const restaurantDeliveryApi = {
     )
   },
 
+  /** 確認待ちの注文に、人が確かめた結果を記録する。配達サービスへは送らない。 */
+  confirmResult(
+    accountId: string,
+    id: string,
+    input: { expectedVersion: number; expectedPendingId: string; outcome: DeliveryConfirmOutcome; reasonCode?: DeliveryCancelReasonCode },
+  ): Promise<DeliveryConfirmResultData> {
+    return fetchApi<DeliveryConfirmResultData>(
+      withAccount(`${BASE}/orders/${encodeURIComponent(id)}/confirm-result`, accountId),
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          expectedVersion: input.expectedVersion,
+          expectedPendingId: input.expectedPendingId,
+          outcome: input.outcome,
+          ...(input.reasonCode ? { reason_code: input.reasonCode } : {}),
+        }),
+        headers: { 'x-confirm-irreversible': CONFIRM_RESULT_TOKEN },
+      },
+    )
+  },
+
   /** D-4 `OzHLO` 注文履歴・売上。 */
   history(
     accountId: string,
@@ -397,6 +496,14 @@ export const restaurantDeliveryApi = {
     return fetchApi<DeliveryIntakeResumeData>(withAccount(`${BASE}/intake/resume`, accountId), {
       method: 'POST',
       body: JSON.stringify({ services }),
+    })
+  },
+
+  /** 配達サービスの画面で受付の状態を確かめた記録。相手へは何も送らない。 */
+  confirmIntakeChecked(accountId: string, service: DeliveryService, seen: { expectedVersion: number; checkMark: number }): Promise<DeliveryIntakeCheckData> {
+    return fetchApi<DeliveryIntakeCheckData>(withAccount(`${BASE}/intake/check-confirmed`, accountId), {
+      method: 'POST',
+      body: JSON.stringify({ service, ...seen }),
     })
   },
 

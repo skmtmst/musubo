@@ -40,6 +40,8 @@ export type EcEvent = {
     currency?: string;
     date?: string;
     payment_method?: string;
+    /** お店の側で「支払い待ち」と分かっている時。無い時は支払い方法の名前で見分ける。 */
+    awaiting_payment?: boolean;
     items?: EcItem[];
     delivery_date?: string | null;
     delivery_time?: string | null;

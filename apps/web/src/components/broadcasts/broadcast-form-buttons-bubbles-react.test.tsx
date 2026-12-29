@@ -198,7 +198,7 @@ describe('一斉配信のボタンとテキスト操作（R206・R208・R209）'
 
       // 空のまま保存すると、何番の何が足りないかを言う（理由のない失敗にしない）。
       await act(async () => {
-        buttonByText('下書きを保存する')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        buttonByText('下書きを保存')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       })
       await flush()
       expect(container.textContent).toContain('ボタン1の名前を入力してください')
@@ -212,7 +212,7 @@ describe('一斉配信のボタンとテキスト操作（R206・R208・R209）'
       })
       await flush()
       await act(async () => {
-        buttonByText('下書きを保存する')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        buttonByText('下書きを保存')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       })
       await flush()
       expect(container.textContent).toContain('ボタン1のURLを入力してください')
@@ -228,7 +228,7 @@ describe('一斉配信のボタンとテキスト操作（R206・R208・R209）'
       // 入力欄の近くにも https の制限が出る。
       expect(container.textContent).toContain('ボタン1のURLは https:// から始めてください')
       await act(async () => {
-        buttonByText('下書きを保存する')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        buttonByText('下書きを保存')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       })
       await flush()
       expect(createApi).not.toHaveBeenCalled()
@@ -242,7 +242,7 @@ describe('一斉配信のボタンとテキスト操作（R206・R208・R209）'
       })
       await flush()
       await act(async () => {
-        buttonByText('下書きを保存する')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        buttonByText('下書きを保存')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       })
       await flush()
       expect(createApi).toHaveBeenCalledTimes(1)
@@ -271,6 +271,7 @@ it('WEB257: 最近の配信は切替前の遅い応答で置き換わらない',
  scope.account='acc-1'
  scope.recent.mockImplementationOnce(()=>new Promise(done=>{resolve=done})).mockResolvedValue({success:true,data:[{id:'b',title:'新しい配信',messageType:'text',messageContent:'新',status:'sent'}]})
  await renderForm()
+ await act(async()=>container.querySelector<HTMLInputElement>('input[name="broadcast-delivery-method"][value="duplicate"]')!.click())
  scope.account='acc-2'
  await act(async()=>root.render(<BroadcastForm tags={[]} onSuccess={()=>{}} onCancel={()=>{}}/>));await flush()
  expect(container.textContent).toContain('新しい配信')

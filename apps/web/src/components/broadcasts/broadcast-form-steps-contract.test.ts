@@ -96,8 +96,7 @@ describe('予約の注意書き', () => {
 
     const section = container.querySelector('#broadcast-step-schedule') as HTMLElement
     expect(section).not.toBeNull()
-    const notices = Array.from(section.querySelectorAll('[data-design-part="notice"]'))
-    const scheduledNotice = notices.find((el) => el.textContent?.includes('もう一度対象を数え直してから送ります'))
+    const scheduledNotice = Array.from(section.querySelectorAll('p')).find((el) => el.textContent?.includes('届く人は、その時間にもう一度数えます'))
     expect(scheduledNotice).toBeTruthy()
     expect(scheduledNotice!.textContent).not.toContain('送信枠')
   })

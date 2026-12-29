@@ -26,7 +26,7 @@ export function dailyAnalyticsSeries(style: IndustryStyle, comparison: StyleAnal
     return `${date.getUTCMonth() + 1}/${date.getUTCDate()}`
   })
   return {
-    title: style === 'salon' ? '日ごとの来店（来店日で数える）' : style === 'consult' ? '日ごとの実施した面談（面談日で数える）' : style === 'lesson' ? '日ごとの出席' : '日ごとの予約（来店日で数える）',
+    title: style === 'salon' ? '日ごとの来店（来店日で数える）' : style === 'hotel' ? '日ごとのご利用（ご利用日で数える）' : style === 'consult' ? '日ごとの実施した面談（面談日で数える）' : style === 'lesson' ? '日ごとの出席' : '日ごとの予約（来店日で数える）',
     help: '選択した期間と比較期間の同じ順番の日を並べます。取得できていない値は表示しません。',
     ticks: [String(max), String(Math.round(max / 2)), '0'], axis, points, max,
     ...(values.length ? {} : { emptyMessage: '日ごとの集計はまだ取得できていません。' }),

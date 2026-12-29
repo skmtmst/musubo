@@ -114,7 +114,7 @@ describe('共通情報CSVの監査付き出力パネル', () => {
     expect(text()).toContain('完了')
     expect(text()).toContain('12 件')
     await clickButton('CSVをダウンロード')
-    expect(api.download).toHaveBeenCalledWith('/api/common-vars/exports/job-1/download', 'common-vars-job-1.csv', undefined)
+    expect(api.download).toHaveBeenCalledWith('/api/common-vars/exports/job-1/download', 'common-vars-job-1.csv', { ownStepUp: true })
   })
 
   it('未分類の絞り込みは ungrouped として送る', async () => {
@@ -193,7 +193,7 @@ describe('共通情報CSVの監査付き出力パネル', () => {
     expect(host.querySelector('[role="status"]')).toBeNull()
     expect(text()).toContain('最近の書き出し（2 件）')
     await clickButton('ダウンロード')
-    expect(api.download).toHaveBeenCalledWith('/api/common-vars/exports/older/download', 'common-vars-older.csv', undefined)
+    expect(api.download).toHaveBeenCalledWith('/api/common-vars/exports/older/download', 'common-vars-older.csv', { ownStepUp: true })
     await clickButton('再生成')
     expect(api.regenerateExport).toHaveBeenCalledWith('job-1')
   })

@@ -77,19 +77,19 @@ describe('本文のない更新をJSONで送る', () => {
 
 // 業務処理や認証を偽装せず、実物のWorker入力検査までを照合する。
 const operations = [
-  ['/api/chats/chat-1/read', () => chatsMethods.chats.markRead('chat-1')],
-  ['/api/broadcasts/broadcast-1/test-send', () => broadcastsMethods.broadcasts.testSend('broadcast-1')],
-  ['/api/broadcasts/broadcast-1/approval-cancel', () => broadcastsMethods.broadcasts.approval.cancel('broadcast-1')],
-  ['/api/coupons/coupon-1/stop', () => broadcastsMethods.coupons.stop('coupon-1')],
+  ['/api/chats/chat-1/read', () => chatsMethods.chats.markRead('chat-1'), {}],
+  ['/api/broadcasts/broadcast-1/test-send', () => broadcastsMethods.broadcasts.testSend('broadcast-1', ['friend-1']), { recipientIds: ['friend-1'] }],
+  ['/api/broadcasts/broadcast-1/approval-cancel', () => broadcastsMethods.broadcasts.approval.cancel('broadcast-1'), {}],
+  ['/api/coupons/coupon-1/stop', () => broadcastsMethods.coupons.stop('coupon-1'), {}],
 ] as const
 
-it.each(operations)('%s の実ヘルパーがWorkerのJSON検査を通る', async (path, operation) => {
+it.each(operations)('%s の実ヘルパーがWorkerのJSON検査を通る', async (path, operation, sent) => {
   const app = new Hono()
   app.post(path, inputJsonBoundary(), c => c.json({ success: true, validated: validatedInputBody(c) ?? null }))
   const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => app.request(String(url), init))
   vi.stubGlobal('fetch', fetch)
-  await expect(operation()).resolves.toMatchObject({ success: true, validated: {} })
-  expect(fetch.mock.calls[0][1]?.body).toBe('{}')
+  await expect(operation()).resolves.toMatchObject({ success: true, validated: sent })
+  expect(fetch.mock.calls[0][1]?.body).toBe(JSON.stringify(sent))
   // JSONを名乗る空文字列・壊れたJSONを断る守りは変えない。
   for (const body of ['', '{broken']) {
     const response = await app.request(path, { method: 'POST', body, headers: { 'Content-Type': 'application/json' } })

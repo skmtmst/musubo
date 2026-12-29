@@ -16,6 +16,8 @@ export function reminderDayBeforeMessage(style: StyleOrUnknown): string {
       return '明日のご予約の確認です。ご来店をお待ちしております。'
     case 'lesson':
       return '明日のレッスンのご案内です。お気をつけてお越しください。'
+    case 'hotel':
+      return '明日のご予約の確認です。お気をつけてお越しください。'
     case 'ec':
     case 'standard':
       return '明日のご予約のご案内です。'
@@ -30,6 +32,7 @@ export function reminderBookingTriggerNote(style: StyleOrUnknown): string {
     case 'restaurant':
     case 'salon':
     case 'lesson':
+    case 'hotel':
       return 'ご予約の日時'
     case 'ec':
     case 'standard':
@@ -90,6 +93,16 @@ export function eventExamplesForStyle(style: StyleOrUnknown): EventStyleExamples
         confirmExtraPlaceholder: '例：動きやすい服装と飲み物をお持ちください',
         reminderExtraPlaceholder: '例：当日は開始10分前までにお越しください',
       }
+    case 'hotel':
+      return {
+        namePlaceholder: '例：季節の館内見学会（第1回）',
+        editNamePlaceholder: '例：季節の館内見学会（第1回）',
+        questionEmpty: 'まだ聞くことはありません。ご到着の目安やご要望など、申し込みのたびに聞きたいことを足せます。',
+        questionPlaceholder: '例：ご到着の目安やご要望',
+        confirmExtraDescription: '予約者だけに届く LINE 通知の末尾に追加されます（受付場所や案内など）。空欄ならデフォルト文言のみ。',
+        confirmExtraPlaceholder: '例：当日はフロントまでお声がけください',
+        reminderExtraPlaceholder: '例：ご不明な点があればトークでお知らせください',
+      }
     case 'ec':
       return {
         namePlaceholder: '例：新商品のお試し会（第1回）',
@@ -124,6 +137,8 @@ export function tagNamePlaceholderForStyle(style: StyleOrUnknown): string {
       return '例：初回相談済み'
     case 'lesson':
       return '例：体験レッスン参加'
+    case 'hotel':
+      return '例：初めてのご利用'
     case 'ec':
       return '例：定期購入者'
     case 'standard':
@@ -142,6 +157,8 @@ export function friendFieldNamePlaceholderForStyle(style: StyleOrUnknown): strin
       return '例：ご相談内容'
     case 'lesson':
       return '例：受講コース'
+    case 'hotel':
+      return '例：ご利用プラン'
     case 'ec':
       return '例：お届け先の目安'
     case 'standard':
@@ -160,6 +177,8 @@ export function friendFieldOptionExamplesForStyle(style: StyleOrUnknown): [strin
       return ['オンライン', '対面', '電話']
     case 'lesson':
       return ['初級', '中級', '上級']
+    case 'hotel':
+      return ['日帰りプラン', 'ラウンジ利用', '見学・相談']
     case 'ec':
       return ['毎月', '2か月に1回', '必要なときだけ']
     case 'standard':
@@ -180,6 +199,8 @@ export function templateFolderPlaceholderForStyle(style: StyleOrUnknown): string
       return '例：01_相談案内'
     case 'lesson':
       return '例：01_レッスン案内'
+    case 'hotel':
+      return '例：01_ご予約案内'
     case 'standard':
       return '例：01_ご案内'
   }
@@ -198,6 +219,8 @@ export function questionTemplateExamplesForStyle(style: StyleOrUnknown): { nameP
       return { namePlaceholder: '例：面談後のアンケート', textPlaceholder: '例：本日のご相談はいかがでしたか？' }
     case 'lesson':
       return { namePlaceholder: '例：レッスン後のアンケート', textPlaceholder: '例：本日のレッスンはいかがでしたか？' }
+    case 'hotel':
+      return { namePlaceholder: '例：ご利用後のアンケート', textPlaceholder: '例：本日のご利用はいかがでしたか？' }
     case 'standard':
       return { namePlaceholder: '例：ご利用後のアンケート', textPlaceholder: '例：本日のご利用はいかがでしたか？' }
   }

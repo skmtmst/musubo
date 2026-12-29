@@ -14,6 +14,7 @@ import Select from '@/components/shared/select'
 import { Tabs } from '@/components/shared/tabs'
 import { SingleOperatorFields } from '@/components/broadcasts/broadcast-approval'
 import { downloadApiFile, ApiError, describeSaveFailure } from '@/lib/api'
+import { isStepUpRequired } from '@/lib/api/transport/errors'
 import { HqApprovalBlock, HqTestSendDialog, approvalGate, useHqApproval } from './approval'
 import type { HqBroadcastRun, SendConfirmationPreview } from '@line-crm/shared'
 import { PageContent, PageFrame, PageHeading } from '@/components/templates/page-frame'
@@ -607,12 +608,16 @@ function HqBroadcastDetailBody() {
         notifyToast(`${ask.target.accountName}にやり直しています`)
       } else {
         const targets = ask.targets.filter((t) => !acknowledged.has(t.accountId))
+        let declined: unknown = null
         const failures: string[] = [], started = ask.targets.filter(t=>acknowledged.has(t.accountId)).map(t=>t.accountName)
         let conflicted = false
         const out = await retryRunner.each(targets.map((t) => t.accountId), async (row) => {
           const t = targets.find((target) => target.accountId === row.accountId)!
           if (t.confirmedCount === null || !t.confirmedToken) throw new Error('送る相手を確認できません')
-          await hqBroadcastsApi.retry(run.id, t.accountId, t.version,{count:t.confirmedCount,token:t.confirmedToken})
+          // 本人確認の窓を閉じたら、残りの店では聞かずに止める。
+          if (declined) throw declined
+          try { await hqBroadcastsApi.retry(run.id, t.accountId, t.version,{count:t.confirmedCount,token:t.confirmedToken}) }
+          catch (cause) { if (isStepUpRequired(cause)) declined = cause; throw cause }
           acknowledged.add(t.accountId); started.push(t.accountName)
         }, { ownStopNotice: true })
         if (!out) return false

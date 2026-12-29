@@ -485,7 +485,8 @@ it('実際の添付取得に本人確認と監査を適用し、確認票を再�
   expect((await download()).status).toBe(401);
   const session = await sha256Hex('fixture-session');
   const until = new Date(Date.now() + 60_000).toISOString();
-  data.raw.prepare('INSERT INTO admin_sessions(token_hash,staff_id,expires_at) VALUES (?, ?, ?)').run(session, 'A', until);
+  // いつもと違う端末のログイン。いつもの端末では聞かないので、確認票の決まりはここで確かめる。
+  data.raw.prepare("INSERT INTO admin_sessions(token_hash,staff_id,expires_at,unfamiliar_at) VALUES (?, ?, ?, datetime('now'))").run(session, 'A', until);
   data.raw.prepare(`INSERT INTO auth_step_up_grants(token_hash,staff_id,purpose,session_token_hash,expires_at,created_at) VALUES (?, ?, ?, ?, ?, datetime('now'))`)
     .run(await sha256Hex('fixture-grant'), 'A', 'data.export', session, until);
   expect((await download('fixture-grant', 'other-session')).status).toBe(401);

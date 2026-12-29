@@ -24,7 +24,7 @@ export const Q: Record<string, Question> = {
       { value: 'automatic', icon: 'circleCheck', label: 'その場で確定する', note: '空いていれば、すぐに予約が決まります。' },
       { value: 'require_approval', apiValue: 'manual', icon: 'userCheck', label: 'お店が承認してから確定する', note: '届いた予約を見て、お店が［承認する］を押すと決まります' },
     ],
-    recommended: { consult: 'require_approval' },
+    recommended: { consult: 'require_approval', hotel: 'require_approval' },
     where: '予約設定 › 予約のルール', manualHref: RULES, manualNote: '予約のルールの画面を開きます',
     todo: { title: '予約の確定の仕方を決める', note: 'その場で確定するか、お店が承認するかを選びます', action: '決める' },
   },

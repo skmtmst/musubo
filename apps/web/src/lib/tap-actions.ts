@@ -50,7 +50,7 @@ export const RESTAURANT_MENU_ACTION = {
 } as const
 
 export const RESTAURANT_RICH_MENU_TAP_ORDER = [
-  'uri', 'message', 'booking', RESTAURANT_MENU_ACTION.kind, 'booking_history', 'visit_stamp', 'coupon', 'form', 'template',
+  'uri', 'message', 'booking', RESTAURANT_MENU_ACTION.kind, 'booking_history', 'visit_stamp', 'coupon', 'shopping', 'form', 'template',
   'tel', 'switch', 'postback', 'datetime', 'clipboard',
 ] as const
 

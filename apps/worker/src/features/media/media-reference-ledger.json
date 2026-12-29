@@ -14,7 +14,8 @@
   "account_styles.cards_json": "同上（今のスタイルのカードの種類の一覧）",
   "account_styles.settings_json": "日数などの数だけ。保存の時に 1〜365 の数以外は断る",
   "nen_knowledge_articles.body": "AI 相談が読む知識の本文。マイグレーションで入れる文章で、画面から画像を入れる口が無い",
-  "platform_settings.value": "二段階認証・API キーの状態・処理の位置などの内部の値。画像の設定は置かない"
+  "platform_settings.value": "二段階認証・API キーの状態・処理の位置などの内部の値。画像の設定は置かない",
+  "billing_invoice_archives.line_items_json": "請求控えの商品名・数量・単価・金額・期間だけを保存する。画像の描画・送信・メディアの復元には使わない（invoiceArchiveInputで保存項目を限定）"
  },
  "versions": {
   "auto_reply_versions": {
@@ -1870,6 +1871,11 @@
     "sent_message_id"
    ]
   },
+  "shopping_customers": {
+   "notMedia": [
+    "cart_json"
+   ]
+  },
   "staff": {
    "notMedia": [
     "fixed_meeting_url"
@@ -2077,6 +2083,11 @@
    "hqPrivate": [
     "input_json",
     "result_json"
+   ]
+  },
+  "billing_invoice_archives": {
+   "notMedia": [
+    "line_items_json"
    ]
   }
  }
