@@ -48,6 +48,7 @@ export async function getAffiliates(
   scope?: AffiliateScope,
 ): Promise<Affiliate[]> {
   const scoped = scope ? affiliateScopeSql(scope, 'a.') : null;
+  const aggregateScope = scope ? affiliateScopeSql(scope, 'x.') : null;
   const result = await db
     .prepare(
       `SELECT a.*, COALESCE(p.n, 0) AS pending_conversions
@@ -59,12 +60,12 @@ export async function getAffiliates(
              JOIN affiliates x
                ON x.line_account_id = f.line_account_id
               AND x.id = COALESCE(ce.affiliate_id, (SELECT y.id FROM affiliates y WHERE y.code = ce.affiliate_code))
-            WHERE COALESCE(NULLIF(TRIM(ce.approval_status), ''), 'pending') = 'pending'
+            WHERE COALESCE(NULLIF(TRIM(ce.approval_status), ''), 'pending') = 'pending'${aggregateScope ? ` AND ${aggregateScope.sql}` : ''}
             GROUP BY x.id
          ) p ON p.id = a.id${scoped ? ` WHERE ${scoped.sql}` : ''}
         ORDER BY a.created_at DESC`,
     )
-    .bind(...(scoped?.binds ?? []))
+    .bind(...(aggregateScope?.binds ?? []), ...(scoped?.binds ?? []))
     .all<Affiliate>();
   return result.results;
 }

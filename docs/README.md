@@ -2490,3 +2490,5 @@
 - [支払明細の知らせの状態・確定した支払いの入口・詳細の余白の反映履歴](release-log/unreleased/0000-kenta-payout-small-1226.md) — 反映履歴、確認 2026-12-26。
 
 - [保存済み支払明細の知らせを送り直す反映履歴](release-log/unreleased/0000-kenta-statement-notice-ready.md) — 反映履歴、確認 2026-12-30。
+- [紹介者一覧の所属範囲集計の反映履歴](release-log/unreleased/0000-kenta-affiliate-list-scope.md) — 反映履歴、確認 2026-12-30。
+- [支払明細再送と紹介者集計の作業報告](../REPORT.md) — 作業報告、確認 2026-12-30。
