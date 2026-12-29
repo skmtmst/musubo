@@ -83,14 +83,15 @@ describe('付与の取消をした時の山と台帳', () => {
     expect(await books()).toEqual({ ledger: 60, lots: 60, display: 0, usable: 0 });
   });
 
-  it('期限切れの山に使われた分が重なっても、画面の残高は使える山と同じで、使える分は「足りない」にならない', async () => {
+  it('期限切れの山を取消の不足に充てず、有効な残高が増えてから取消できる', async () => {
     const first = await grant(50, 1);
     await adjust(-30);
     await grant(100, 2, EXPIRED);
-    await revoke(first.id);
-    expect(await books()).toEqual({ ledger: 70, lots: 70, display: 0, usable: 0 });
+    await expect(revoke(first.id)).rejects.toMatchObject({ status: 409 });
+    expect(await books()).toEqual({ ledger: 120, lots: 120, display: 20, usable: 20 });
     await grant(50, 3);
-    expect(await books()).toEqual({ ledger: 120, lots: 120, display: 50, usable: 50 });
+    await revoke(first.id);
+    expect(await books()).toEqual({ ledger: 120, lots: 120, display: 20, usable: 20 });
   });
 
   it.each([

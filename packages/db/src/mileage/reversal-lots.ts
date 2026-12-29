@@ -38,7 +38,7 @@ interface RowState {
 /** 条件の SQL と、その値。 */
 export interface SqlPart { sql: string; binds: unknown[] }
 
-/** 引き直す順。手の調整の減算と同じく期限の近い順で、期限切れの山も含める（台帳と山の合計をそろえるため）。 */
+/** 引き直す順。手の調整の減算と同じく期限の近い順で、期限内の山だけを対象にする。 */
 const CHARGE_ORDER_SQL = `CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END, julianday(expires_at), julianday(available_at), ledger_entry_id`;
 const METADATA_SQL = (column: string) => `CASE WHEN json_valid(${column}) THEN ${column} ELSE '{}' END`;
 
