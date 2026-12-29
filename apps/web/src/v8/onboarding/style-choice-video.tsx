@@ -7,7 +7,7 @@ import styles from './style-choice-video.module.css'
 import { STYLE_EXPERIENCE_SCRIPT } from './style-experience-player/script'
 
 const files: Record<AccountStyle, string> = {
-  restaurant: 'restaurant', salon: 'salon', consult: 'consultation', lesson: 'lesson', standard: 'standard', ec: 'ec',
+  restaurant: 'restaurant', salon: 'salon', consult: 'consultation', lesson: 'lesson', hotel: 'hotel', standard: 'standard', ec: 'ec',
 }
 
 export default function StyleChoiceVideo({ style, accountName, accountLabel = '登録するアカウント' }: { style: AccountStyle; accountName?: string; accountLabel?: string }) {

@@ -8,7 +8,7 @@ import { loadPaymentViews } from '../lib/booking-payment-view.js';
 
 vi.mock('../lib/api.js', () => ({ api: { me: vi.fn(), availability: vi.fn(), rescheduleMyBooking: vi.fn() } }));
 vi.mock('../lib/booking-payment-view.js', () => ({ loadPaymentViews: vi.fn() }));
-vi.mock('../components/history-card.js', () => ({ default: ({ onChange }: { onChange: () => void }) => <li><button onClick={onChange}>日時を変える</button></li> }));
+vi.mock('../components/history-card.js', () => ({ default: ({ onChange }: { onChange: () => void }) => <li><button onClick={onChange}>日時を変更する</button></li> }));
 vi.mock('../components/booking-history-cancel-dialog.js', () => ({ default: () => null }));
 vi.mock('../components/waitlist-section.js', () => ({ default: () => null }));
 vi.mock('../components/lesson-history-section.js', () => ({ default: () => null }));
@@ -27,9 +27,9 @@ it.each([
 ])('%s の理由を正しく伝え、別の日時を選び直せる', async (code, message) => {
   vi.mocked(api.rescheduleMyBooking).mockRejectedValueOnce({ body: { error: code } });
   render(<MemoryRouter><BookingHistory /></MemoryRouter>);
-  fireEvent.click(await screen.findByRole('button', { name: '日時を変える' }));
+  fireEvent.click(await screen.findByRole('button', { name: '日時を変更する' }));
   fireEvent.click(await screen.findByRole('button', { name: /10\/21/ }));
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '日時を変える' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '日時を変更する' }));
   expect(await screen.findByText(message)).toBeTruthy();
   expect(screen.getByRole('button', { name: /10\/21/ })).toBeTruthy();
 });

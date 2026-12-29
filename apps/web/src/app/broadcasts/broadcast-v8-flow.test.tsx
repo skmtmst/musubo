@@ -212,8 +212,9 @@ describe('V8 一斉配信の通し', () => {
       fireEvent.click(await screen.findByRole('menuitem', { name: /テンプレートから作る/ }))
     })
     // テンプレートの選択は使わず、メッセージの編集へ戻って自分で書く。
+    const templatePicker = await screen.findByRole('dialog', { name: 'テンプレートを選ぶ' })
     await act(async () => {
-      fireEvent.click(within(await screen.findByRole('dialog', { name: 'テンプレートを選ぶ' })).getByRole('button', { name: 'キャンセル' }))
+      fireEvent.click(within(templatePicker).getByRole('button', { name: 'キャンセル' }))
     })
     await screen.findByPlaceholderText('例：8月キャンペーンのお知らせ')
 
@@ -226,7 +227,7 @@ describe('V8 一斉配信の通し', () => {
     })
     // 宛先は友だち全員にする。
     await act(async () => {
-      fireEvent.click(screen.getByText('友だち全員に配信する'))
+      fireEvent.click(screen.getByText('友だち全員'))
     })
     mocks.listRows = [draftRow('b-1', 'はじめの配信'), draftRow('b-new', '流れの配信')]
     await act(async () => {

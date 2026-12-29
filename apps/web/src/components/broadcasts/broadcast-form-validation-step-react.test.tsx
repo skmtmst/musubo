@@ -115,7 +115,7 @@ function hiddenAncestor(element: Element | null): Element | null {
 
 function saveDraftButton(): HTMLButtonElement {
   const button = [...container.querySelectorAll('button')].find(
-    (item) => (item.textContent ?? '').includes('下書きを保存する') && !item.disabled,
+    (item) => (item.textContent ?? '').includes('下書きを保存') && !item.disabled,
   )
   if (!button) throw new Error('下書きを保存するボタンがありません')
   return button as HTMLButtonElement
@@ -142,7 +142,7 @@ describe('保存失敗の案内（R580）', () => {
       expect(hiddenAncestor(alert), '理由が非表示の段に隠れています').toBeNull()
       // 直す欄がある段への移動が出る。
       const move = [...container.querySelectorAll('button')].find(
-        (item) => (item.textContent ?? '').includes('基本設定へ移動'),
+        (item) => (item.textContent ?? '').includes('作り方へ移動'),
       )
       expect(move, '基本設定への移動がありません').toBeTruthy()
       expect(hiddenAncestor(move ?? null), '移動が非表示の段に隠れています').toBeNull()
@@ -232,7 +232,7 @@ describe('入力と失敗表示の対応', () => {
       await edit(nameField(), '秋のお知らせ')
       expect(errorText()).toBeNull()
       expect(nameField().value).toBe('秋のお知らせ')
-      const next = [...container.querySelectorAll('button')].find(button => button.textContent?.trim() === '対象設定へ')!
+      const next = [...container.querySelectorAll('button')].find(button => button.textContent?.trim() === '次へ：送る相手')!
       expect(next.disabled).toBe(false)
       await act(async () => { next.click() })
       expect(onStepChange).toHaveBeenCalledWith('audience')
@@ -244,7 +244,7 @@ describe('入力と失敗表示の対応', () => {
         expect(errorText()).toBeNull()
         expect(nameField().value).toBe('秋のお知らせ')
         if (step === 'audience') {
-          const audienceNext = [...container.querySelectorAll('button')].find(button => button.textContent?.trim() === 'メッセージ設定へ')!
+          const audienceNext = [...container.querySelectorAll('button')].find(button => button.textContent?.trim() === '次へ：内容')!
           expect(audienceNext.disabled).toBe(true)
         }
       }

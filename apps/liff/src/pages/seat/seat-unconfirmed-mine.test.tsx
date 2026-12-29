@@ -172,7 +172,7 @@ describe('?view=mine から開いた時の照合と一覧の再取得', () => {
     await act(async () => {
       reload.resolve({ success: true, data: [rowFor('confirmed')] });
     });
-    expect(await screen.findByRole('button', { name: '日時・人数を変える' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '日時・人数を変更する' })).toBeTruthy();
     expect(screen.getByText('2名・予約済み')).toBeTruthy();
     expect(screen.queryByText('お取りしている途中', { exact: false })).toBeNull();
     await waitFor(async () => expect(await storedUnconfirmedHold('st')).toBeNull());
@@ -222,7 +222,7 @@ describe('?view=mine から開いた時の照合と一覧の再取得', () => {
     expect(await storedUnconfirmedHold('st')).toBe('h-1');
 
     fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }));
-    expect(await screen.findByRole('button', { name: '日時・人数を変える' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '日時・人数を変更する' })).toBeTruthy();
     await waitFor(async () => expect(await storedUnconfirmedHold('st')).toBeNull());
   });
 

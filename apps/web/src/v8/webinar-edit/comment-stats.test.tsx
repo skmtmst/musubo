@@ -19,7 +19,9 @@ it('コメントの演出でも申込・完了・途中離脱・未入場の実�
 
 it('読み込み中は以前の集計を出さず、未取得と0人を混同しない', () => {
   const view = render(<CommentViewerStats analytics={analytics} state="loading" onRetry={() => {}} />)
-  expect(screen.getAllByText('—')).toHaveLength(4)
+  expect(view.container.querySelectorAll('[data-kpi-skeleton]')).toHaveLength(4)
+  expect(view.container.querySelectorAll('[data-kpi-strip] [aria-busy="true"]')).toHaveLength(4)
+  expect(view.container.querySelectorAll('[data-kpi-number]')).toHaveLength(0)
   expect(screen.queryByText('124')).toBeNull()
   const zero = { ...analytics, summary: { ...analytics.summary, reservations: 0, viewers: 0, registeredAndJoined: 0, completed: 0 } }
   view.rerender(<CommentViewerStats analytics={zero} state="ready" onRetry={() => {}} />)

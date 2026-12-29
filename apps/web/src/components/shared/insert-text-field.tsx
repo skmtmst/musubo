@@ -69,9 +69,9 @@ export interface InsertTextFieldHandle extends InsertTextTarget {
 
 export interface InsertTextFieldProps
   extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'defaultValue' | 'onChange' | 'onCompositionStart' | 'onCompositionEnd'> {
-  /** 高さ72の短い本文欄。指定しなければ従来の呼び出し側の見た目。 */
   countCharacters?: (value: string) => number
   normalizePastedText?: (value: string) => string
+  /** 高さ72の短い本文欄。className・editorSize・compact のどれも無ければ、共通の入力欄と同じ見た目。 */
   compact?: boolean
   /** 本文／コードの大きさと内側の余白を共通にする。 */
   editorSize?: 'message' | 'code'
@@ -667,7 +667,10 @@ const ChipEditor = forwardRef<InsertTextFieldHandle, InsertTextFieldProps>(funct
     }
   }
 
-  const minHeight: CSSProperties | undefined = rows ? { minHeight: `calc(${rows}lh + 1.5rem + 2px)` } : undefined
+  /* 見た目を指定しない欄は、共通の入力欄と同じ余白・字の大きさにする。1行の欄は高さもそろえる。 */
+  const plain = !className && !editorSize && !compact
+  const singleLine = String(rest['aria-multiline']) === 'false'
+  const minHeight: CSSProperties | undefined = rows && !(plain && singleLine) ? { minHeight: `calc(${rows}lh + 1.5rem + 2px)` } : undefined
   const passThrough = Object.fromEntries(Object.entries(rest).filter(([key]) => key.startsWith('aria-') || key.startsWith('data-') || key === 'title'))
 
   return (
@@ -683,7 +686,8 @@ const ChipEditor = forwardRef<InsertTextFieldHandle, InsertTextFieldProps>(funct
       {...({ placeholder } as Record<string, string | undefined>)}
       data-insert-field=""
       data-input-field
-      className={`${styles.editor} ${editorSize ? styles.editorMessage : ''} ${editorSize === 'code' ? styles.editorCode : ''} ${compact ? styles.editorCompact : ''} ${className ?? ''}`}
+      className={`${styles.editor} ${editorSize ? styles.editorMessage : ''} ${editorSize === 'code' ? styles.editorCode : ''} ${compact ? styles.editorCompact : ''} ${plain ? styles.editorPlain : ''} ${className ?? ''}`}
+      data-single-line={singleLine ? '' : undefined}
       style={{ ...minHeight, ...style }}
       contentEditable={editable}
       suppressContentEditableWarning

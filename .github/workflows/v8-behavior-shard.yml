@@ -290,7 +290,7 @@ jobs:
       env:
         V8_GUARD_BASE: http://127.0.0.1:4310
         V8_GUARD_ARTIFACT_DIR: /tmp/v8-guard/unsaved-history
-      run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/unsaved-history.test.mjs
+      run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/unsaved-history.test.mjs apps/web/scripts/v8-guard/deferred-input.test.mjs
     - name: Train D page regression guards (shard 3)
       shell: python3 .github/scripts/run-counted-guard.py --step train-d-3 {0}
       if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 3 }}
@@ -313,6 +313,12 @@ jobs:
       env:
         V8_GUARD_BASE: http://127.0.0.1:4310
       run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/booking-lane-refresh.test.mjs apps/web/scripts/v8-guard/broadcast-step-up.test.mjs apps/web/scripts/v8-guard/inflow-ad-forbidden.test.mjs apps/web/scripts/v8-guard/list-inset-ops.test.mjs
+    - name: KPI band height and scenario count alignment
+      shell: python3 .github/scripts/run-counted-guard.py --step kpi-scenario-align {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 6 }}
+      run: |
+        node scripts/visual-qa/kpi-band-height.browser.mjs http://127.0.0.1:4310 /tmp/v8-guard/kpi-band-height
+        node scripts/visual-qa/scenario-count-align.browser.mjs http://127.0.0.1:4310 /tmp/v8-guard/scenario-count-align
     - name: Full V8 behavior shard coverage
       if: steps.scope.outputs.run == 'true'
       run: echo "All full behavior checks assigned to this shard passed."

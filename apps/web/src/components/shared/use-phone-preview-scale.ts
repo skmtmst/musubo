@@ -5,6 +5,7 @@ import { phonePreviewHeight, phonePreviewNaturalHeight, phonePreviewScale, previ
 import { PhonePreviewSizingContext } from './phone-preview-scale'
 
 const pixels = (value: string) => /^\d+(?:\.\d+)?px$/.test(value) ? parseFloat(value) : null
+const NON_LAYOUT_TRANSITION = /^(?:(?:background|border|outline|scrollbar|text-decoration|caret|accent|column-rule)-color|color|fill|stroke|box-shadow|text-shadow|filter|backdrop-filter)$/
 
 /** 影も含めて横の切り抜き端へ収める。見本自身の器からは影をはみ出してよい。 */
 function shadowWidthScale(node: HTMLElement, phone: HTMLElement, width: number, shadow: string) {
@@ -159,9 +160,15 @@ export function usePhonePreviewScale(enabled: boolean, sizing: 'content' | 'fixe
     })
     if (context) mutations?.observe(context, { childList: true, characterData: true, subtree: true })
     if (main) mutations?.observe(main, { childList: true, characterData: true, subtree: true })
+    // 窓の開閉の動きが終わった位置で測り直す。見本自身の変化と色の変化では測り直さない。
+    const onDialogMotion = (event: Event) => {
+      if (event.target instanceof Node && node.contains(event.target)) return
+      if ('propertyName' in event && typeof event.propertyName === 'string' && NON_LAYOUT_TRANSITION.test(event.propertyName)) return
+      queue()
+    }
     const dialog = node.closest('[role="dialog"]')
-    dialog?.addEventListener('animationend', queue)
-    dialog?.addEventListener('transitionend', queue)
+    dialog?.addEventListener('animationend', onDialogMotion)
+    dialog?.addEventListener('transitionend', onDialogMotion)
     document.fonts?.addEventListener('loadingdone', queue)
     node.addEventListener('load', queue, true)
     window.addEventListener('resize', queue)
@@ -169,8 +176,8 @@ export function usePhonePreviewScale(enabled: boolean, sizing: 'content' | 'fixe
     document.addEventListener('scroll', onScroll, { capture: true, passive: true })
     return () => {
       cancelAnimationFrame(frame); observer?.disconnect(); mutations?.disconnect()
-      dialog?.removeEventListener('animationend', queue)
-      dialog?.removeEventListener('transitionend', queue)
+      dialog?.removeEventListener('animationend', onDialogMotion)
+      dialog?.removeEventListener('transitionend', onDialogMotion)
       document.fonts?.removeEventListener('loadingdone', queue)
       node.removeEventListener('load', queue, true)
       window.removeEventListener('resize', queue)

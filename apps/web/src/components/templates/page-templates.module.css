@@ -10,6 +10,9 @@
   color: var(--color-ink); background: var(--color-board-tint);
 }
 :global(:root) .frame[data-standalone] { width: 100%; margin: 0; min-height: 100%; }
+/* 過去の飲食店予約の案内帯が先に出る板は、負の上余白で帯へ重ならず、帯の下余白（12）で題と離す。 */
+:global(:root) :global([data-past-restaurant-notice]) + .frame:not([data-standalone]) { margin-top: 0; }
+:global(:root) :global([data-past-restaurant-notice]) + .frame:not([data-standalone]) > .heading { padding-top: 0; }
 /* 比較・分析は見出しから下端まで同じ地にする。 */
 :global(:root) .frame[data-template-layout='store-comparison'] { background: var(--color-canvas); }
 :global(:root) .frame:is([data-template-layout='event-list'], [data-template-layout='event-roster'], [data-template-layout='distribution']) {
@@ -93,6 +96,8 @@
 :global(:root) .listBody:not([data-table-inset]) .content > [data-kpi-strip] { margin-inline: var(--tpl-list-inset); }
 :global(:root) .listBody:not([data-table-inset]):not([data-dialog-layout]) > .content > :is(:global([data-list-state='error']):not([class*='compactError']), :global([data-target-missing]):not([data-density='compact']), :global([data-design-part='notice'])),
 :global(:root) .listBody:not([data-table-inset]):not([data-dialog-layout]) > .split > .main > .content > :is(:global([data-list-state='error']):not([class*='compactError']), :global([data-target-missing]):not([data-density='compact']), :global([data-design-part='notice'])) { margin-inline: var(--tpl-list-inset); }
+:global(:root) .loadBody { padding-inline: var(--tpl-list-inset); min-width: 0; }
+:global(:root) .loadBody:has(> [data-template-region='loading'] [data-detail-skeleton]) { padding-inline: 0; }
 :global(:root) .content { min-width: 0; }
 :global(:root) .listCards { display: grid; grid-template-columns: repeat(var(--tpl-list-card-columns), minmax(0, 1fr)); gap: var(--polish-space-card); padding-inline: var(--tpl-list-inset); align-items: start; }
 :global(:root) .listCards[data-card-inset='parent'] { padding-inline: 0; }
@@ -759,6 +764,10 @@
 }
 
 .heading [data-page-heading-actions] { display: inline-flex; align-items: center; gap: var(--polish-space-row); }
+@media (max-width: 480px) {
+  .heading .actions { min-width: 0; max-width: 100%; }
+  .heading [data-page-heading-actions] { flex-wrap: wrap; }
+}
 :global(:root) .narrowHeadingCreate { display: none; }
 @container v8-page (max-width: 1099px) {
   :global(:root) .narrowHeadingCreate { display: inline-flex; align-items: center; order: 1; }

@@ -120,29 +120,28 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe('LINEプレビューの確認', () => {
-  it('右側をLINEプレビューと明記し、確認済みを記録でき、本文を直すと記録を外す', async () => {
+describe('LINEの見え方', () => {
+  it('右側に見え方を出し、大きく開いても確認の印は求めない。本文を直すと見本も変わる', async () => {
     getApi.mockResolvedValue({ success: true, data: draftRow('保存していた本文') })
     await renderForm('message')
-    const help = container.querySelector('#broadcast-line-preview [aria-label="LINEでの見え方の説明"]') as HTMLElement
+    const rail = container.querySelector('#broadcast-line-preview') as HTMLElement
+    const help = rail.querySelector('[aria-label="LINEでの見え方の説明"]') as HTMLElement
     await act(async () => { help.click() })
     expect(document.body.textContent).toContain('実際のLINE表示に近い確認用プレビューです。')
-    expect(container.textContent).toContain('LINEプレビューが未確認です')
+    expect(rail.textContent).toContain('保存していた本文')
 
-    await act(async () => { Array.from(container.querySelectorAll('button')).find(button => button.textContent?.includes('配信イメージを見る'))!.click() })
+    await act(async () => { button('大きく見る').click() })
     await flush()
-    const checkbox = Array.from(container.querySelectorAll('label')).find((label) => label.textContent?.includes('LINEプレビュー確認済み'))!
-      .querySelector('input[type="checkbox"]') as HTMLInputElement
-    expect(checkbox.checked).toBe(true)
-    await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="閉じる"]')!.click() })
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).toContain('保存していた本文')
+    await act(async () => { dialog.querySelector<HTMLButtonElement>('button[aria-label="閉じる"]')!.click() })
     await flush()
-    expect(container.textContent).toContain('LINEプレビュー確認済み')
+    expect(container.querySelector('#broadcast-line-preview input[type="checkbox"]')).toBeNull()
 
-    // 古い見た目への確認を、書き換えたあとの本文へ引き継がない。
     await act(async () => { setTextControlValue(body(), '直した本文') })
     await flush()
-    expect(container.textContent).toContain('LINEプレビューが未確認です')
-    expect(container.textContent).not.toContain('LINEプレビュー確認済み')
+    expect(container.querySelector('#broadcast-line-preview')!.textContent).toContain('直した本文')
+    expect(container.querySelector('#broadcast-line-preview')!.textContent).not.toContain('保存していた本文')
   })
 })
 
@@ -180,15 +179,16 @@ describe('本文の上限', () => {
   })
 })
 
-it('撮影用の見本はアカウントの読み込み後も確認済みを保つ', async () => {
+it('撮影用の見本はアカウントの読み込み後も同じ見え方を保つ', async () => {
   query.current = ''
   account.id = null; account.loading = true
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
   const draw = () => <BroadcastForm currentStep="message" visualQaAugustCampaign tags={[]} onSuccess={() => {}} onCancel={() => {}} />
   await act(async () => { root.render(draw()) }); await flush()
-  expect(container.textContent).toContain('LINEプレビュー確認済み')
+  const shown = () => container.querySelector('#broadcast-line-preview')!.textContent
+  const before = shown()
+  expect(before).toContain('LINE の見え方')
   account.id = 'acc-1'; account.loading = false
   await act(async () => { root.render(draw()) }); await flush()
-  expect(container.textContent).toContain('LINEプレビュー確認済み')
-  expect(container.querySelector<HTMLInputElement>('#broadcast-line-preview input[type="checkbox"]')?.disabled).toBe(false)
+  expect(shown()).toBe(before)
 })

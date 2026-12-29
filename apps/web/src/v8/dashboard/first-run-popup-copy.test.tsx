@@ -27,6 +27,7 @@ describe('FirstRunPopup のスタイル別案内文', () => {
     ['standard', '上から順に進めると、LINEで配信やお問い合わせ対応を始められるようになります。', false],
     ['restaurant', '上から順に進めると、LINEで予約を受け付けられるようになります。', true],
     ['salon', '上から順に進めると、LINEで予約を受け付けられるようになります。', true],
+    ['hotel', '上から順に進めると、LINEで予約を受け付けられるようになります。', true],
     ['lesson', '上から順に進めると、LINEでクラスの予約を受け付けられるようになります。', true],
     ['consult', '上から順に進めると、LINEで面談の予約を受け付けられるようになります。', true],
   ] as const)('スタイル %s に合う案内文を表示する', (style, expectedLead, mentionsBooking) => {

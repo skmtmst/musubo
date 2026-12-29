@@ -172,22 +172,27 @@ export function FormFileControl({ label, uploading = false, onUpload, kind = 'im
 }
 
 export type AddressDraft = { postalCode: string; prefecture: string; city: string; addressLine1: string; addressLine2: string }
-export function AddressControls({ draft, placeholder, onChange, onLookup, looking = false, children }: {
+export function AddressControls({ draft, placeholder, onChange, onLookup, looking = false, children, errors }: {
+  /** 渡すと、建物名のほかを必須として出し、直す所を欄の下に出す。 */ errors?: Partial<Record<keyof AddressDraft, string>>;
   draft: AddressDraft; placeholder?: string; onChange: (draft: AddressDraft) => void; onLookup?: () => void; looking?: boolean; children?: ReactNode
 }) {
+  const name = (key: keyof AddressDraft, text: string) => errors ? <LiffFieldLabel as="span" label={text} required={key !== 'addressLine2'} /> : <span className={styles.note}>{text}{key === 'addressLine2' && <FieldMark />}</span>
+  const wrong = (key: keyof AddressDraft) => errors?.[key] ? <FieldError>{errors[key]}</FieldError> : null
   return <div className={styles.stack}>
-    <div className={styles.stack}><span className={styles.note}>郵便番号</span>
+    <div className={styles.stack}>{name('postalCode', '郵便番号')}
     <div className={styles.postal}>
-      <input type="text" inputMode="numeric" aria-label="郵便番号" value={draft.postalCode} onChange={(e) => onChange({ ...draft, postalCode: e.target.value })} className={styles.input} />
+      <input type="text" inputMode="numeric" aria-label="郵便番号" aria-invalid={Boolean(errors?.postalCode) || undefined} value={draft.postalCode} onChange={(e) => onChange({ ...draft, postalCode: e.target.value })} className={styles.input} />
       <button type="button" className={styles.lookup} disabled={looking} onClick={onLookup}>{looking ? '調べています…' : '住所を探す'}</button>
-    </div></div>
+    </div>{wrong('postalCode')}</div>
     {children}
-    <FormSelectControl aria-label="都道府県" value={draft.prefecture} onChange={(e) => onChange({ ...draft, prefecture: e.target.value })}>
+    {errors && name('prefecture', '都道府県')}
+    <FormSelectControl aria-label="都道府県" aria-invalid={Boolean(errors?.prefecture) || undefined} value={draft.prefecture} onChange={(e) => onChange({ ...draft, prefecture: e.target.value })}>
       <option value="">都道府県を選択</option>
       {/* 候補は入力部品の呼ぶ側からではなく共通の正本を使う。 */}
       {PREFECTURES.map((p) => <option key={p} value={p}>{p}</option>)}
     </FormSelectControl>
-    {(['city', 'addressLine1', 'addressLine2'] as const).map((key, i) => <label key={key} className={styles.stack}><span className={styles.note}>{['市区町村', '番地', '建物名・部屋番号'][i]}{key === 'addressLine2' && <FieldMark />}</span><TextInput type="text" aria-label={['市区町村', '番地', '建物名'][i]} value={draft[key]} placeholder={key === 'addressLine1' ? placeholder || undefined : undefined} onChange={(e) => onChange({ ...draft, [key]: e.target.value })} /></label>)}
+    {wrong('prefecture')}
+    {(['city', 'addressLine1', 'addressLine2'] as const).map((key, i) => <label key={key} className={styles.stack}>{name(key, ['市区町村', '番地', '建物名・部屋番号'][i])}<TextInput type="text" aria-label={['市区町村', '番地', '建物名'][i]} aria-invalid={Boolean(errors?.[key]) || undefined} value={draft[key]} placeholder={key === 'addressLine1' ? placeholder || undefined : undefined} onChange={(e) => onChange({ ...draft, [key]: e.target.value })} />{wrong(key)}</label>)}
   </div>
 }
 

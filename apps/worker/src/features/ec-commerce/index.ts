@@ -3,5 +3,7 @@ export { simulateAttribution, simulationResults } from './ec-auto-line-attributi
 export { autoKinds, autoLineRules, ingestBehavior, processAutoLineMock } from './ec-auto-line.js';
 export { syncMemberSnapshot } from './member-snapshot.js';
 export type { EcEvent, EcItem } from './member-snapshot.js';
+export { shopOrderMessage } from './shop-order-message.js';
+export { ecNotificationRetryKey } from './ec-event-publish.js';
 export { ecFlexMessage } from './ec-notification-message.js';
 export { markEcEventFailed, processEcEvent } from './ec-event-processing.js';

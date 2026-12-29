@@ -169,7 +169,7 @@ export default function ParticipantsPane({ ctx, chrome }: { ctx: EditContext; ch
   const summary = analytics?.summary ?? null
   const analyticsError = analyticsState === 'error'
   const analyticsLoading = analyticsState === 'loading' || (!analytics && !analyticsError)
-  const analyticsStatusDetail = analyticsError ? '読み込めませんでした' : analyticsLoading ? '読み込んでいます' : null
+  const analyticsStatusDetail = analyticsError ? '読み込めませんでした' : null
   const unviewed = summary && !analyticsError ? Math.max(0, summary.reservations - summary.registeredAndJoined) : null
   const dropped = summary && !analyticsError ? Math.max(0, summary.viewers - summary.completed) : null
   const searched = query.trim() === '' ? items : items.filter((item) => (item.friendName ?? '').includes(query.trim()))

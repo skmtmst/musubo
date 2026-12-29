@@ -18,7 +18,7 @@ const compiled = await build({
 import React from 'react';import {createRoot} from 'react-dom/client';
 import ReservationBoard from './src/components/shared/reservation-board';
 function Fixture(){const f=globalThis.fixture;
- return <main><ReservationBoard kind={f.kind??'seats'} axis={f.axis??'resource'} entries={f.entries} nextDayEntries={f.nextDayEntries} closures={f.closures} openingHours={f.openingHours} resources={f.resources} resourceNames={f.names} dates={f.dates??['2026-12-23']} onOpen={()=>{}} title='12月23日（水）の予約' printContext='見本の店 ／ 有効な予約・押さえ'/></main>}
+ return <main><ReservationBoard kind={f.kind??'seats'} axis={f.axis??'resource'} columns={f.columns} entries={f.entries} nextDayEntries={f.nextDayEntries} closures={f.closures} openingHours={f.openingHours} resources={f.resources} resourceNames={f.names} dates={f.dates??['2026-12-23']} loadPrintEntries={f.withLoader?()=>globalThis.loadPrintEntries():undefined} onOpen={()=>{}} title='12月23日（水）の予約' printContext='見本の店 ／ 有効な予約・押さえ'/></main>}
 createRoot(document.getElementById('root')).render(<Fixture/>);` },
   bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic', tsconfig: `${webRoot}/tsconfig.json`,
   define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
@@ -98,7 +98,20 @@ function pdfPaint(buffer) {
   const all = ops.join('\n')
   // Chrome の PDF は「.2902 .2902 .2902 rg」の形（先頭の0なし・小数4桁）で塗りの色を書く。
   const count = hex => { const v = (parseInt(hex, 16) / 255).toFixed(4).replace(/^0/, '').replace(/0+$/, '').replace(/\.$/, ''), e = v.replace('.', '\\.'); return (all.match(new RegExp(`(^|\\s)${e} ${e} ${e} rg\\b`, 'g')) ?? []).length }
-  return { pages: (text.match(/\/Type\s*\/Page[^s]/g) ?? []).length, hourGrid: count('4a'), halfGrid: count('9a'), bookingFrame: count('22') }
+  const chars = new Set()
+  for (const block of all.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
+    for (const pair of block[1].matchAll(/<[0-9A-Fa-f]+>\s*<([0-9A-Fa-f]+)>/g)) {
+      const hex = pair[1]
+      for (let i = 0; i + 4 <= hex.length; i += 4) chars.add(String.fromCharCode(parseInt(hex.slice(i, i + 4), 16)))
+    }
+  }
+  for (const block of all.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
+    for (const range of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)) {
+      const span = parseInt(range[2], 16) - parseInt(range[1], 16), base = parseInt(range[3], 16)
+      for (let d = 0; d <= span && d < 256; d++) chars.add(String.fromCharCode(base + d))
+    }
+  }
+  return { pages: (text.match(/\/Type\s*\/Page[^s]/g) ?? []).length, hourGrid: count('4a'), halfGrid: count('9a'), bookingFrame: count('22'), unicodeChars: [...chars].join('') }
 }
 
 async function pdf(page, name, landscape) {
@@ -288,5 +301,89 @@ test('営業時間の外で予約・押さえ・休みが無い時間帯は斜�
     assert.equal(byState('no_show')?.style, 'double', '無断取消は重なりと同じ二重線')
     assert.equal(byState('attention')?.style, 'double', '重なりは二重線')
     await pdf(page, 'board-compressed-all-states-a4-landscape')
+  } finally { await browser.close() }
+})
+
+test('全件再取得（loadPrintEntries）がある画面の Cmd+P は PDF に予約表を出さず大きな案内文だけを出し、［印刷］ボタンでは再取得した全件とアレルギーを PDF に出す', async () => {
+  const GUIDE = 'この紙には予約を出していません。画面の［印刷］を押すと、全部の予約と最新のアレルギーを読み直して印刷します。'
+  const browser = await connectGuardBrowser(), page = await browser.newPage()
+  try {
+    const base = { kind: 'seats', version: 1, scopeId: 's', source: 'line', dining: null, holdExpiresAt: null }
+    const resources = Array.from({ length: 4 }, (_, i) => ({ id: `t${i + 1}`, label: `T${i + 1}`, active: true, capacity: 4 }))
+    const all25 = Array.from({ length: 25 }, (_, i) => ({
+      ...base,
+      id: `r-${i + 1}`,
+      startsAt: at('18:00'),
+      endsAt: at('20:00'),
+      status: 'confirmed',
+      customerName: `見本客${i + 1}号`,
+      guestCount: 2,
+      resourceIds: [`t${(i % 4) + 1}`],
+      courseName: '季節コース',
+      currentAllergy: i === 24 ? 'くるみ' : i === 0 ? 'えび' : null,
+    }))
+    const pageOne20 = all25.slice(0, 20)
+
+    await page.emulateMedia({ media: 'screen' })
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await page.setContent(`<html data-theme="v8"><style>${css}*,*::before,*::after{transition:none!important;animation:none!important}</style><div id="root"></div></html>`)
+    await page.evaluate(({ resources, pageOne20, all25 }) => {
+      globalThis.fixture = { resources, names: {}, entries: pageOne20, axis: 'list', columns: 'dining', withLoader: true }
+      globalThis.loadPrintEntries = () => new Promise(resolve => { globalThis.finishReload = () => resolve(all25) })
+    }, { resources, pageOne20, all25 })
+    await page.addScriptTag({ content: compiled.outputFiles[0].text })
+    await page.getByRole('button', { name: '印刷' }).first().waitFor()
+
+    // 1) 1ページ目20件だけ表示中にそのまま Cmd+P（beforeprint → PDF 出力 → afterprint）
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
+    await page.emulateMedia({ media: 'print' })
+    const cmdPFacts = await page.evaluate(() => {
+      const root = document.querySelector('[data-reservation-print]')
+      const notice = root?.querySelector('[data-print-reload-notice]')
+      const style = notice ? getComputedStyle(notice) : null
+      return {
+        text: root?.innerText.replace(/\s+/g, '').trim() ?? '',
+        tables: root?.querySelectorAll('table').length ?? -1,
+        fontSizePx: style ? parseFloat(style.fontSize) : 0,
+      }
+    })
+    assert.equal(cmdPFacts.text, GUIDE)
+    assert.equal(cmdPFacts.tables, 0, 'Cmd+P の紙には予約の表を出さない')
+    assert.ok(cmdPFacts.fontSizePx >= 20, `大きな文字で案内する：${cmdPFacts.fontSizePx}px`)
+
+    const directPdf = await pdf(page, 'board-cmd-p-reload-guide')
+    assert.equal(directPdf.pages, 1)
+    assert.equal(directPdf.hourGrid, 0)
+    assert.equal(directPdf.bookingFrame, 0)
+    for (const ch of ['紙', '印', '刷', '読', '直', 'ア', 'レ', 'ル', 'ギ']) {
+      assert.ok(directPdf.unicodeChars.includes(ch), `Cmd+P の PDF に案内文の文字「${ch}」が含まれる`)
+    }
+    assert.ok(!directPdf.unicodeChars.includes('号'), 'Cmd+P の PDF に画面上の部分予約（見本客N号）を出さない')
+    assert.ok(!directPdf.unicodeChars.includes('え'), 'Cmd+P の PDF に1ページ目のえびアレルギーを出さない')
+    await page.emulateMedia({ media: 'screen' })
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+
+    // 2) ［印刷］ボタンを押して読み込み中に Cmd+P（beforeprint → PDF → afterprint）したときも途中の行を出さない
+    await page.evaluate(() => { window.requestAnimationFrame = () => 0 })
+    await page.getByRole('button', { name: '印刷' }).first().click()
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
+    await page.emulateMedia({ media: 'print' })
+    const loadingPdf = await pdf(page, 'board-cmd-p-while-loading')
+    assert.equal(loadingPdf.pages, 1)
+    assert.equal(loadingPdf.bookingFrame, 0)
+    assert.ok(!loadingPdf.unicodeChars.includes('号'), '読み込み中の Cmd+P でも途中の行を PDF に出さない')
+    for (const ch of ['紙', '印', '刷', '読', '直']) {
+      assert.ok(loadingPdf.unicodeChars.includes(ch), `読み込み中の Cmd+P の PDF にも案内文の文字「${ch}」が出る`)
+    }
+    await page.emulateMedia({ media: 'screen' })
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+
+    // 3) 読み込みが完了すれば、［印刷］ボタンの紙と PDF には25件目のくるみアレルギーまで出る
+    await page.evaluate(() => globalThis.finishReload())
+    await page.locator('[data-reservation-print] table').first().waitFor({ state: 'attached' })
+    await page.emulateMedia({ media: 'print' })
+    const reloadedPdf = await pdf(page, 'board-button-reloaded-25')
+    assert.ok(reloadedPdf.unicodeChars.includes('く') && reloadedPdf.unicodeChars.includes('る') && reloadedPdf.unicodeChars.includes('み'), '読み直した25件目のくるみアレルギーが PDF に出る')
+    assert.ok(reloadedPdf.unicodeChars.includes('号'), '読み直した予約一覧が PDF に出る')
   } finally { await browser.close() }
 })

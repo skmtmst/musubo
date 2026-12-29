@@ -731,9 +731,11 @@
     "846_visit_stamp_group_cards.sql",
     "847_ai_connect.sql",
     "848_store_email_login.sql",
+    "850_shopping.sql",
+    "851_hotel_style.sql",
     "853_billing_invoice_archives.sql",
     "854_tenant_personal_data_guards.sql",
     "855_agencies.sql"
   ],
-  "migrationCount": 734
+  "migrationCount": 736
 }

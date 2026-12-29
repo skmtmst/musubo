@@ -218,18 +218,6 @@
   outline: 1px solid var(--color-control-border);
   outline-offset: -1px;
 }
-.bodyArea,
-.bodyArea:focus {
-  min-height: var(--tpl-rm-body-min-h);
-  padding: 0;
-  border: 0;
-  outline: 0;
-  box-shadow: none;
-  background: transparent;
-  font-size: var(--tpl-rm-label-size);
-  line-height: var(--tpl-rm-body-lh);
-  resize: vertical;
-}
 .bodyGap { height: var(--tpl-rm-row-gap-lg); }
 .fieldInsert { display: inline-flex; }
 .insertRow { display: flex; align-items: center; gap: var(--tpl-rm-insert-gap); }

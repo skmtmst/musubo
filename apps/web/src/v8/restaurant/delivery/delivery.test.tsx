@@ -1,5 +1,5 @@
-import { PERMISSION_LOCK_SUMMARY } from '@/components/shared/permission-lock'
 // @vitest-environment happy-dom
+import { PERMISSION_LOCK_REASON, PERMISSION_LOCK_SUMMARY } from '@/components/shared/permission-lock'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
  * デリバリー受注の表示仕様。
@@ -480,24 +480,22 @@ describe('閲覧のみ（staff）', () => {
     expect(screen.queryByLabelText('注文UE-1001を受け付ける')).toBeNull()
   })
 
-  it('受け付ける・拒否・準備完了・停止・再開を置かない', async () => {
+  it('受け付ける・拒否・準備完了を置かず、止める・再開は灰色＋理由で出す', async () => {
     fixture.role.value = verifiedStaffRole('staff')
     fixture.orders.mockResolvedValue(ordersData([order('o1', 'UE-1001')], true))
     render(<DeliveryPage />)
     await screen.findByText('#UE-1001')
-
     expect(screen.queryByLabelText('注文UE-1001を受け付ける')).toBeNull()
     expect(screen.queryByLabelText('注文UE-1001を拒否')).toBeNull()
     expect(screen.queryByLabelText('注文DM-2002を準備完了にする')).toBeNull()
-    expect(screen.queryByLabelText('ロケットナウの受付を再開')).toBeNull()
-    expect(screen.queryByLabelText('Uber Eatsの受付を止める')).toBeNull()
     expect(screen.queryByText('受付をまとめて止める')).toBeNull()
-    // 閲覧のみの帯を出す。
+    for (const name of ['Uber Eatsの受付を止める', '出前館の受付を止める', 'ロケットナウの受付を再開']) {
+      expect(screen.getByRole('button', { name }).getAttribute('aria-disabled')).toBe('true')
+    }
+    expect(screen.getAllByText(PERMISSION_LOCK_REASON.manager).length).toBe(3)
     expect(screen.getByText(PERMISSION_LOCK_SUMMARY.feature)).toBeTruthy()
-
     expect(fixture.ubereatsConnection).not.toHaveBeenCalled()
     expect(screen.getByText('接続未確認')).toBeTruthy()
-    // 見るだけの操作は残す。
     expect(screen.getByLabelText('注文UE-1001の詳細')).toBeTruthy()
   })
 })

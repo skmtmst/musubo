@@ -64,6 +64,8 @@ export type DialogProps = {
   outlinedCloseButton?: boolean
   /** 題と説明の左に置く、線のアイコン。false なら印を省く。 */
   headerIcon?: ReactNode
+  /** 窓全体の役割や確認ボタンは変えず、題の左の印だけを注意・失敗の色にする。 */
+  headerIconTone?: 'warning' | 'danger'
   /** 指定した窓だけ本文の余白を変える（フォルダ付きの選択窓など）。 */
   designContentPadding?: string
   /** 指定した窓だけ下の操作段の余白を変える。 */
@@ -189,6 +191,7 @@ export default function Dialog({
   plainCloseButton = false,
   outlinedCloseButton = false,
   headerIcon,
+  headerIconTone,
   designContentPadding,
   designFooterPadding,
   footerDivider = true,
@@ -331,7 +334,7 @@ export default function Dialog({
   const shownHeaderIcon = headerIcon ?? (!titleIcon && !designHeaderHeight ? <PanelsTopLeft /> : null)
   const titleNode = (
     <h2 id={titleId} className={`${styles.title} ${tone === 'destructive' ? styles.destructiveTitle : styles.standardTitle}`} data-has-heading-icon={Boolean(titleIcon || shownHeaderIcon) || undefined}>
-      {titleIcon || shownHeaderIcon ? <span className={styles.headerIcon} aria-hidden="true">{titleIcon || shownHeaderIcon}</span> : null}
+      {titleIcon || shownHeaderIcon ? <span className={styles.headerIcon} data-icon-tone={headerIconTone} aria-hidden="true">{titleIcon || shownHeaderIcon}</span> : null}
       <span>{titleContent ?? (typeof title === 'string' && tone === 'destructive' && isDeleteConfirmation(confirmLabel) ? normalizeDeleteTitle(title) : title)}</span>
     </h2>
   )

@@ -403,42 +403,41 @@ export default function AffiliatorsTab() {
   }
 
   /* ===== 数の帯（4マス） ===== */
-  const loadingWord = '読み込んでいます'
   const errorWord = '読み込めませんでした'
   const stats = (
     <KpiBand>
-      <KpiCard
+      <KpiCard loading={loadState === 'loading'}
         presentation="band"
         title="アフィリエイター"
         icon={<Users size={16} aria-hidden="true" />}
         value={ready ? rows.length : null}
         unit="人"
-        detail={ready ? `計測中 ${formatNumber(activeCount)}・停止中 ${formatNumber(rows.length - activeCount)}` : loadState === 'loading' ? loadingWord : errorWord}
+        detail={ready ? `計測中 ${formatNumber(activeCount)}・停止中 ${formatNumber(rows.length - activeCount)}` : loadState === 'loading' ? null : errorWord}
       />
-      <KpiCard
+      <KpiCard loading={monthlyState === 'loading'}
         presentation="band"
         title="今月の成果"
         icon={<Trophy size={16} aria-hidden="true" />}
         value={monthlyState === 'ready' && monthly ? monthly.count : null}
         unit="件"
-        detail={monthlyState === 'ready' && monthly ? deltaText(monthly.delta) : monthlyState === 'loading' ? loadingWord : errorWord}
+        detail={monthlyState === 'ready' && monthly ? deltaText(monthly.delta) : monthlyState === 'loading' ? null : errorWord}
       />
-      <KpiCard
+      <KpiCard loading={paymentState === 'loading'}
         presentation="band"
         title="今月の報酬"
         icon={<Banknote size={16} aria-hidden="true" />}
         value={null}
         valueText={paymentState === 'ready' && paymentTotal != null ? formatYen(paymentTotal) : emptyValue('unknown')}
         unit=""
-        detail={paymentState === 'ready' ? `承認待ち ${formatNumber(pendingCount)} 件は入っていない` : paymentState === 'loading' ? loadingWord : errorWord}
+        detail={paymentState === 'ready' ? `承認待ち ${formatNumber(pendingCount)} 件は入っていない` : paymentState === 'loading' ? null : errorWord}
       />
-      <KpiCard
+      <KpiCard loading={approvalState === 'loading'}
         presentation="band"
         title="承認待ち"
         icon={<CircleHelp size={16} aria-hidden="true" />}
         value={approvalState === 'ready' ? pendingCount : null}
         unit="件"
-        detail={approvalState === 'ready' ? (approvalTruncated ? '直近の分まで表示' : '認めると報酬に入ります') : approvalState === 'loading' ? loadingWord : errorWord}
+        detail={approvalState === 'ready' ? (approvalTruncated ? '直近の分まで表示' : '認めると報酬に入ります') : approvalState === 'loading' ? '認めると報酬に入ります' : errorWord}
       />
     </KpiBand>
   )

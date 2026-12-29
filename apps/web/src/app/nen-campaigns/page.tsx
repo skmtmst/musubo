@@ -34,7 +34,7 @@ const EMPTY_ERRORS: Record<NenTab, string> = { auto: '', columns: '', history: '
 /** テスト送信の失敗理由。送信先の問題（未登録・友だち解除）は直し方まで言う。 */
 function testSendFailureText(caught: unknown, fallback: string): string {
   if (caught instanceof ApiError && (caught.code === 'test_recipient_unavailable' || caught.status === 404)) {
-    return 'テスト送信先が登録されていないか、友だち追加されていません。「設定 › アカウント」の「テスト送信先」で登録し、そのLINEで友だち追加されているか確認してください。'
+    return 'テスト送信先が登録されていないか、友だち追加されていません。「設定 › ユーザー管理」の名前の右の「…」から登録し、そのLINEで友だち追加されているか確認してください。'
   }
   return `${fallback}通信の状態を確認して、もう一度お試しください。`
 }
@@ -209,7 +209,7 @@ export default function NenCampaignsPage() {
     // 初回だけURLの指定タブを開く。loadTabはref経由で最新のものを使う。
   }, [])
   /*
-    テスト送信先の候補。実口（getTestRecipient）は「設定 › アカウント › テスト送信先」に登録され、
+    テスト送信先の候補。実口（getTestRecipient）は「設定 › ユーザー管理」で登録され、
     かつ友だち追加中の人にしか送らない。登録されていない友だちを候補に並べると、押しても届かず
     理由も分からないので、登録済みの人だけを出す。ログインユーザーも登録していれば含まれる。
   */
