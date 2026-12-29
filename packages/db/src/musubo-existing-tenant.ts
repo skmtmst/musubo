@@ -208,7 +208,10 @@ export async function switchExistingTenantToMusubo(
         updated_at=excluded.updated_at`)
       .bind(plan.tenantId, now, measuredOn, now, linesJson),
     // Same marker the signup flow uses: the legacy plan columns no longer decide the state.
+    // A tenant whose data was purged comes back as a live contract: clear the purge schedule and the purged mark,
+    // or the purge of a tenant sharing rows with it treats it as gone and removes those rows.
     db.prepare(`UPDATE tenants SET plan_key='musubo',plan_status='exempt',trial_ends_at=NULL,
+        retention_anchor_at=NULL,purge_requested_at=NULL,data_purged_at=NULL,
         plan_updated_at=?,updated_at=?
       WHERE id=? AND EXISTS (SELECT 1 FROM musubo_tenant_billing b
         WHERE b.tenant_id=tenants.id AND b.created_at=? AND b.first_line_activated_at=?)`)

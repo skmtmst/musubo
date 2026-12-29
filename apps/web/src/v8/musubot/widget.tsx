@@ -54,7 +54,7 @@ export function MusubotWidget({ surface, screen, away }: { surface: 'desktop' | 
   const focusQuestion = useRef(false)
   /** たたんでも隠れても、書きかけの質問を残す。 */
   const [question, setQuestion] = useState('')
-  const { lift, tucked, hidden } = useSurroundings({
+  const { lift, tucked, hidden, ready } = useSurroundings({
     active: !away && view !== 'pointing',
     shape: view === 'pointing' ? 'home' : view,
     phone: surface === 'phone',
@@ -115,6 +115,7 @@ export function MusubotWidget({ surface, screen, away }: { surface: 'desktop' | 
       data-musubot=""
       data-surface={surface}
       data-view={view}
+      data-unplaced={!ready || undefined}
       data-tucked={(tucked && view !== 'chat' && view !== 'pointing') || undefined}
       style={{ '--mbot-lift': `${view === 'pointing' ? 0 : lift}px` } as React.CSSProperties}
     >

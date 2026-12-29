@@ -514,7 +514,7 @@ export default function AffiliateDrawer({
         {loading ? (
             <ListState kind="loading" title="詳細を読み込んでいます" />
           ) : <>{tab === 'summary' ? summary : tab === 'breakdown' ? breakdown : tab === 'friends' ? friends : null}
-            <div hidden={tab !== 'payment'}>{payment}</div></>}
+            <div hidden={tab !== 'payment'}><DetailContent>{payment}</DetailContent></div></>}
 
 </DetailContent>
 </Drawer>

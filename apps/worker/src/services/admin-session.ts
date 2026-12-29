@@ -263,7 +263,7 @@ export function twoFactorLoginUrl(c: Context<Env>, challengeToken: string, next?
   const base = c.env.ADMIN_PUBLIC_URL?.replace(/\/+$/, '');
   if (!base) throw new Error('ADMIN_PUBLIC_URL is not configured');
   const url = new URL(`${base}/login/two-factor`);
-  if (next === 'ops') url.searchParams.set('next', 'ops');
+  if (next === 'ops' || next === 'agency') url.searchParams.set('next', next);
   url.hash = new URLSearchParams({ lh_2fa: challengeToken, lh_nonce: c.get('adminHandoffNonce') || '' }).toString();
   return url.toString();
 }
@@ -273,7 +273,7 @@ export function twoFactorSetupUrl(c: Context<Env>, challengeToken: string, next?
   const base = c.env.ADMIN_PUBLIC_URL?.replace(/\/+$/, '');
   if (!base) throw new Error('ADMIN_PUBLIC_URL is not configured');
   const url = new URL(`${base}/login/two-factor/setup`);
-  if (next === 'ops') url.searchParams.set('next', 'ops');
+  if (next === 'ops' || next === 'agency') url.searchParams.set('next', next);
   url.hash = new URLSearchParams({ lh_2fa: challengeToken, lh_nonce: c.get('adminHandoffNonce') || '' }).toString();
   return url.toString();
 }

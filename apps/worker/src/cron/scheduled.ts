@@ -131,6 +131,14 @@ export async function scheduled(
   if (lane === 'restaurantMinute') {
     await runIsolatedScheduledJobs([
       {name:'restaurant events',run:()=>processRestaurantEvents(env)},
+      // 配達の受付の停止・再開を相手とそろえる（期限の過ぎた停止・落ちた送信）。対象が無ければ索引を読むだけで終わる。
+      {name:'restaurant delivery intake sync',run:async()=>{
+        if(!restaurantTestEnabled(env))return;
+        const {sweepIntakeSync}=await import('../services/restaurant-delivery-intake-sync.js');
+        const {restaurantDeliveryAllowedForAccount}=await import('../services/tenant-features.js');
+        const result=await sweepIntakeSync(env,(accountId)=>restaurantDeliveryAllowedForAccount(env,accountId));
+        if(result.failed>0)throw new Error('restaurant_delivery_intake_sync_partial');
+      }},
       {name:'customer segments and ranks',run:async()=>{
         const now=new Date(event.scheduledTime);
         if(japanCalendar(now).getUTCHours()<4)return;

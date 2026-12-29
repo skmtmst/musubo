@@ -258,9 +258,9 @@ export function TagEditForm({
           <>
             <Button disabled={folderCreating} disabledReason={folderCreating ? "フォルダを作成中です。" : undefined} onClick={() => requestUnsavedAction(onCancel)}>キャンセル</Button>
             {/* 閲覧のみには押せない操作を置かない（隠す）。 */}
-            {readOnly ? null : <>{host?.onSaveDraft ? <Button busy={folderCreating} busyLabel="フォルダ作成中" disabled={saving} missingInput={nameMissingInput} onClick={() => guardFolder(() => host.onSaveDraft?.(values))}>下書きを保存</Button> : null}{host ? <Button busy={folderCreating} busyLabel="フォルダ作成中" disabled={saving} missingInput={nameMissingInput} onClick={() => guardFolder(() => host.onSaveAnother(values))}><Plus size={16} aria-hidden="true" />保存して続けて作る</Button> : null}</>}
+            {readOnly ? null : <>{host?.onSaveDraft ? <Button busy={folderCreating || Boolean(saving && host.savingMode === 'draft')} busyLabel={folderCreating ? "フォルダ作成中" : "保存中…"} disabled={saving} missingInput={nameMissingInput} onClick={() => guardFolder(() => host.onSaveDraft?.(values))}>下書きを保存</Button> : null}{host ? <Button busy={folderCreating || Boolean(saving && host.savingMode === 'another')} busyLabel={folderCreating ? "フォルダ作成中" : "保存中…"} disabled={saving} missingInput={nameMissingInput} onClick={() => guardFolder(() => host.onSaveAnother(values))}><Plus size={16} aria-hidden="true" />保存して続けて作る</Button> : null}</>}
             {readOnly ? null : (
-              <Button variant="primary" onClick={() => guardFolder(() => { if (conflict) onCompare(); else void requestSave() })} busy={saving || folderCreating} busyLabel={folderCreating ? "フォルダ作成中" : "保存中…"} missingInput={nameMissingInput}>
+              <Button variant="primary" onClick={() => guardFolder(() => { if (conflict) onCompare(); else void requestSave() })} busy={folderCreating || (saving && (!host || (host.savingMode !== 'draft' && host.savingMode !== 'another')))} busyLabel={folderCreating ? "フォルダ作成中" : "保存中…"} disabled={saving} missingInput={nameMissingInput}>
                 {conflict ? <GitCompare size={16} aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}
                 {conflict ? '比べてから保存' : host ? host.saveLabel ?? 'タグを作る' : 'タグを保存する'}
               </Button>

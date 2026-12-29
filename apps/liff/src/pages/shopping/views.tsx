@@ -250,7 +250,7 @@ export function Confirm({ storeName, order, delivery, taxesIncluded = true, save
   storeName: string; order: Omit<OrderQuote, 'legalUrl'>; delivery: Delivery; /** 税別の店では、消費税が支払い画面で足される。 */ taxesIncluded?: boolean; saved?: boolean; busy?: boolean; /** このお届け先へは送れない。 */ blocked?: boolean; error?: string; /** Shopify に登録した特定商取引法の表示。 */ legalUrl: string | null; onContact: () => void; onPay: () => void; onEdit: () => void; onBack: () => void;
 }) {
   return (
-    <Frame title="ご注文の確認" storeName={storeName} onBack={onBack} bar={blocked ? <Button onClick={onEdit}>お届け先を変える</Button> : <Button busy={busy} onClick={onPay}>お支払いへ進む（{yen(order.total)}）</Button>}>
+    <Frame title="ご注文の確認" storeName={storeName} onBack={onBack} bar={blocked ? <Button onClick={onEdit}>お届け先を変更する</Button> : <Button busy={busy} onClick={onPay}>お支払いへ進む（{yen(order.total)}）</Button>}>
       {error && <FieldError>{error}</FieldError>}
       <Card><OrderLines lines={order.lines.map((line) => ({ name: `${line.product.name}${variantName(line) ? `（${variantName(line)}）` : ''}`, quantity: line.quantity, amount: line.variant.price * line.quantity }))} /><Sums rows={[['小計', yen(order.subtotal)], [blocked ? '送料' : `送料（${order.shippingName}）`, blocked ? '—' : yen(order.shipping)]]} total={blocked ? undefined : order.total} taxesIncluded={taxesIncluded} /></Card>
       <Card>
@@ -261,7 +261,7 @@ export function Confirm({ storeName, order, delivery, taxesIncluded = true, save
             <p>〒{delivery.postalCode} {delivery.prefecture}{delivery.city}{delivery.addressLine1} {delivery.addressLine2}</p>
             <p className="text-liff-sub">{delivery.phone}・{delivery.email}</p>
           </div>
-          <Button variant="inline-action" onClick={onEdit}>変える</Button>
+          <Button variant="inline-action" onClick={onEdit}>変更する</Button>
         </div>
       </Card>
       {!blocked && !taxesIncluded && <p className="text-xs leading-5 text-liff-sub">消費税は、次の画面の合計に入ります。</p>}

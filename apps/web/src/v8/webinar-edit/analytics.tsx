@@ -87,7 +87,7 @@ export default function AnalyticsPane({ ctx, chrome }: { ctx: EditContext; chrom
   const summary = analytics?.summary ?? null
   const analyticsError = analyticsState === 'error'
   const analyticsLoading = analyticsState === 'loading' || (!analytics && !analyticsError)
-  const unavailableDetail = analyticsError ? '読み込めませんでした' : analyticsLoading ? '読み込んでいます' : emptyValue('unknown')
+  const unavailableDetail = analyticsError ? '読み込めませんでした' : analyticsLoading ? null : emptyValue('unknown')
   const kpis = [
     { key: 'reservations', title: '申込', icon: History, value: analyticsError ? null : (summary?.reservations ?? null), unit: '人', detail: summary && !analyticsError ? `今月 +${formatNumber(thisMonthReservations(analytics?.daily ?? []))}` : unavailableDetail, help: '予約した人の数です。今月の数はサーバーの集計日（UTC）を基準にしています。' },
     { key: 'viewers', title: '参加', icon: LogIn, value: analyticsError ? null : (summary?.viewers ?? null), unit: '人', detail: summary && !analyticsError ? `申込の ${percent(summary.viewers, summary.reservations)}` : unavailableDetail, help: '入場した人の数です。予約せず直接入場した人も含みます。' },

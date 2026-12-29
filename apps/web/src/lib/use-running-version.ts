@@ -25,5 +25,5 @@ export function useRunningVersion() {
     )
     return () => { active = false }
   }, [])
-  return { detail: state.detail, statusText: state.loading ? '確認中' : state.detail ? '稼働版を確認' : '確認できませんでした' }
+  return { detail: state.detail, loading: state.loading, statusText: state.loading ? '確認中' : state.detail ? '稼働版を確認' : '確認できませんでした' }
 }

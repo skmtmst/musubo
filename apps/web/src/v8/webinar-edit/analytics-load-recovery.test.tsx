@@ -83,7 +83,7 @@ describe('ウェビナー分析の読み込み中・失敗・再試行', () => {
     const cards = [...container.querySelectorAll('[data-template-region="stats"] [data-kpi-presentation="band"] [data-kpi-presentation="band"]')]
     expect(cards.length).toBe(4)
     expect(cards.every((card) => card.getAttribute('aria-busy') === 'true')).toBe(true)
-    expect(cards.every((card) => (card.textContent ?? '').includes('読み込んでいます'))).toBe(true)
+    expect(cards.every((card) => card.querySelector('[data-kpi-skeleton]') !== null)).toBe(true)
     expect(container.querySelector('[data-list-state="loading"]')).not.toBeNull()
   })
 

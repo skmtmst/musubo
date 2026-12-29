@@ -35,7 +35,10 @@ const dbMocks = {
   // resolveLinkBaseUrl → getLinkBaseUrl
   getLinkBaseUrl: vi.fn(),
 };
-vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('@line-crm/db', async (importOriginal) => {
+  const { followTimeSql } = await importOriginal<typeof import('@line-crm/db')>();
+  return { ...dbMocks, followTimeSql };
+});
 
 const worker = (await import('../index.js')).default;
 

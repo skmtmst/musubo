@@ -76,7 +76,7 @@ describe('ショッピングの流れ', () => {
     open();
     await press(/カートを見る/);
     await press('ご注文の確認へ進む');
-    await press('変える');
+    await press('変更する');
     fireEvent.click(await screen.findByRole('checkbox'));
     expect(screen.getByText('進むと、保存したお届け先を消します。')).toBeTruthy();
     await press('内容を確かめる');
@@ -108,7 +108,7 @@ describe('ショッピングの流れ', () => {
     await press('ご注文の確認へ進む');
     expect(await screen.findByText(/このお届け先には送れません/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /お支払いへ進む/ })).toBeNull();
-    await press('お届け先を変える');
+    await press('お届け先を変更する');
     await press('内容を確かめる');
     await press('お支払いへ進む（2,470円）');
     expect(await screen.findByText('合計が変わりました。もう一度ご確認ください。')).toBeTruthy();

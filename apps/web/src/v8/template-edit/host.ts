@@ -61,6 +61,8 @@ export interface TemplateEditHost {
   onFolderChange: (value: string) => void
   /** 呼ぶ側の保存・読み込み中。 */
   busy: boolean
+  /** 呼ぶ側で走っている保存の向き。押した方のボタンだけに「保存中…」を出すために使う。 */
+  savingMode?: 'draft' | 'publish' | null
   /** 頭の下に出す知らせ（保存の失敗・結果不明など）。 */
   notice?: ReactNode
   /** 下書きを保存（distribute=false）・保存して配る（distribute=true）。 */

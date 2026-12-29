@@ -398,11 +398,31 @@ describe('やり直せる範囲とつながりを業務の言葉で示す', () =
     expect(buttonByText('届いたか確かめてから送り直す', box)).toBeUndefined()
   })
 
-  it('閲覧のみの人には、送り直せるのは統括と管理者だと書く', async () => {
-    role = 'staff'
-    await render()
-    await openContents()
-    expect(designDialog()?.textContent).toContain('送り直せるのは統括と管理者です。')
+  it('閲覧のみや一般担当者には、再送ボタンを隠さず灰色＋理由で出し、押しても送らない', async () => {
+    for (const currentRole of ['viewer', 'staff'] as const) {
+      role = currentRole
+      await render()
+      const bulk = buttonByText('失敗したものをまとめてやり直す')
+      expect(bulk).toBeTruthy()
+      expect(bulk?.getAttribute('aria-disabled')).toBe('true')
+      expect(bulk?.hasAttribute('data-permission-locked')).toBe(true)
+      const bulkDesc = (bulk?.getAttribute('aria-describedby') ?? '').split(/\s+/).map(id => document.getElementById(id)?.textContent ?? '').join(' ')
+      expect(bulkDesc).toMatch(/閲覧|オーナー|管理者/)
+      await act(async () => { bulk?.click() })
+      expect(retryBox()).toBeNull()
+
+      await openContents()
+      const box = designDialog()!
+      expect(box.textContent).toContain('送り直せるのは統括と管理者です。')
+      const single = buttonByText('届いたか確かめてから送り直す', box)
+      expect(single).toBeTruthy()
+      expect(single?.getAttribute('aria-disabled')).toBe('true')
+      expect(single?.hasAttribute('data-permission-locked')).toBe(true)
+      await act(async () => { single?.click() })
+      expect(retries()).toHaveLength(0)
+      act(() => { root.unmount() })
+      root = createRoot(host)
+    }
   })
 
   it('受け取りの試しの記録は、実際の受け取りと別の案内にする', async () => {

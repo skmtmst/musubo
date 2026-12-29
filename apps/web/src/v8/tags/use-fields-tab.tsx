@@ -330,13 +330,13 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
     }))
 
   /* 数の帯（4つ）。 */
-  const kpiReason = statsStatus === 'loading' ? STATE_TEXT.loading
+  const kpiReason = statsStatus === 'loading' ? null
     : statsStatus === 'forbidden' ? STATE_TEXT.forbiddenView
       : statsStatus === 'error' ? STATE_TEXT.error
         : null
   const detailOf = (whenAvailable: string): string => kpiReason ?? whenAvailable
   const kpis = [
-    { title: '項目', help: '項目へ保存された値が1つ以上ある項目数です。メッセージへの差し込みで使っている数は含みません。', icon: List, value: summary?.total ?? null, unit: '件', detail: detailOf(typeof summary?.inUse === 'number' ? `値の登録あり ${summary.inUse} 件` : '値の登録がある項目数は未集計') },
+    { title: '項目', help: '項目へ保存された値が1つ以上ある項目数です。メッセージへの差し込みで使っている数は含みません。', icon: List, value: summary?.total ?? null, unit: '件', detail: statsStatus === 'loading' ? null : detailOf(typeof summary?.inUse === 'number' ? `値の登録あり ${summary.inUse} 件` : '値の登録がある項目数は未集計') },
     { title: '入力済みの友だち', icon: Users, value: summary?.registeredFriends ?? null, unit: '人', detail: detailOf('1つ以上入っている') },
     // 口そのものが無いときは、読込・失敗とは別の言葉にする（管理画面 と同じ）。
     { title: '回答フォームで集める', icon: ClipboardList, value: summary?.formLinks ?? null, unit: '件', detail: kpiReason ?? (summary?.formLinks === null ? notConnectedText('回答フォームの登録先') : '回答で自動で入る') },
@@ -370,5 +370,5 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
     <PermissionGatedButton allowed={canEdit} need={host ? 'tenantWide' : 'feature'} {...(host ? { onClick: host.onCreate, disabled: host.busy } : { href: '/tags/fields/new' })} variant="primary" className={wide ? styles.createWide : undefined}><Plus size={16} aria-hidden="true" />{host ? '情報欄のひな形を作る' : '情報欄を作る'}</PermissionGatedButton>
   )
 
-  return { accountId, canEdit, narrow, host, explanation, items, loaded, status, error, errorCause, actionError, setActionError, retryOrder, setRetryOrder, query, setQuery, type, setType, folderFilter, setFolderFilter, pageSize, setPageSize, page, setPage, dragId, setDragId, pendingDelete, setPendingDelete, deleteError, deleteNeedsReview, leavingId, folders, folderDialog, setFolderDialog, deletingFolder, setDeletingFolder, folderBusy, folderError, openMenuId, setOpenMenuId, setActiveFieldId, openFieldDetail, load, loadFolders, visible, pages, currentPage, pageItems, liveOrder, bodyRef, activeField, activeFieldIndex, applyOrder, move, keyboardMove, remove, removeFolder, rowMenuItems, fieldContextItems, kpis, folderRows, folderDotOf, filterActive, createButton, detailGuard }
+  return { accountId, canEdit, narrow, host, explanation, items, loaded, status, error, errorCause, actionError, setActionError, retryOrder, setRetryOrder, query, setQuery, type, setType, folderFilter, setFolderFilter, pageSize, setPageSize, page, setPage, dragId, setDragId, pendingDelete, setPendingDelete, deleteError, deleteNeedsReview, leavingId, folders, folderDialog, setFolderDialog, deletingFolder, setDeletingFolder, folderBusy, folderError, openMenuId, setOpenMenuId, setActiveFieldId, openFieldDetail, load, loadFolders, visible, pages, currentPage, pageItems, liveOrder, bodyRef, activeField, activeFieldIndex, applyOrder, move, keyboardMove, remove, removeFolder, rowMenuItems, fieldContextItems, kpis, kpiLoading: statsStatus === 'loading', folderRows, folderDotOf, filterActive, createButton, detailGuard }
 }

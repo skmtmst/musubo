@@ -160,12 +160,12 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
 
   const stats = (
     <KpiBand>
-      <KpiCard presentation="band" title="販売中" value={summary?.onSale ?? null} unit="種類" detail="いま売っている券" />
-      <KpiCard presentation="band" title="持っている人" value={summary?.holders ?? null} unit="人" detail="使える券がある人" />
-      <KpiCard presentation="band" title="期限が近い" value={summary?.expiringIn30d ?? null} unit="枚" detail="30 日以内" />
-      <KpiCard
+      <KpiCard loading={status === 'loading'} presentation="band" title="販売中" value={summary?.onSale ?? null} unit="種類" detail="いま売っている券" />
+      <KpiCard loading={status === 'loading'} presentation="band" title="持っている人" value={summary?.holders ?? null} unit="人" detail="使える券がある人" />
+      <KpiCard loading={status === 'loading'} presentation="band" title="期限が近い" value={summary?.expiringIn30d ?? null} unit="枚" detail="30 日以内" />
+      <KpiCard loading={status === 'loading'}
         presentation="band" title="引き落としの失敗" value={summary?.billingFailed ?? null} unit="件"
-        detail={summary ? `実課金は未接続（試験：失敗${summary.billingSimulationFailed}・正常解約${summary.billingSimulationCancelled}）` : status === 'error' ? '読み込めませんでした' : '読み込んでいます'}
+        detail={summary ? `実課金は未接続（試験：失敗${summary.billingSimulationFailed}・正常解約${summary.billingSimulationCancelled}）` : status === 'error' ? '読み込めませんでした' : null}
         detailLayout="qualifier"
         help="試験の内訳は券の件数で、復旧済みの請求失敗を除き、解約した券は正常解約として数えます。実課金は未接続なので「—」と表示し、試験の結果と正常解約を実際の引き落とし失敗に含めません。"
         helpDisplay="question"

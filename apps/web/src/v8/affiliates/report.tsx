@@ -185,45 +185,44 @@ export default function ReportTab() {
   const drawerRow: AffiliateListRow | null = affiliate ? { ...affiliate, totalClicks: 0, totalConversions: agg?.conversions ?? 0, totalRevenue: agg?.revenue ?? 0, rewardAmount: agg?.reward ?? 0, linkCount: 0, friendAdds: 0 } : null
   const openDrawer = (id: string) => setDrawerId(current => current === id ? null : id)
 
-  const loadingWord = '読み込んでいます'
   const errorWord = '読み込めませんでした'
   const conversionsDelta = inPeriod.length - inPrev.length
   const stats = (
     <KpiBand>
-      <KpiCard
+      <KpiCard loading={state === 'loading'}
         presentation="band"
         title="成果"
         icon={<Trophy size={16} aria-hidden="true" />}
         value={ready ? inPeriod.length : null}
         unit="件"
-        detail={ready ? (false ? '期間内に認めた成果' : conversionsDelta === 0 ? '前の期間と同じ' : `前の期間より ${conversionsDelta > 0 ? '+' : '−'}${formatNumber(Math.abs(conversionsDelta))}`) : state === 'loading' ? loadingWord : errorWord}
+        detail={ready ? (false ? '期間内に認めた成果' : conversionsDelta === 0 ? '前の期間と同じ' : `前の期間より ${conversionsDelta > 0 ? '+' : '−'}${formatNumber(Math.abs(conversionsDelta))}`) : state === 'loading' ? null : errorWord}
       />
-      <KpiCard
+      <KpiCard loading={state === 'loading'}
         presentation="band"
         title="売上"
         icon={<ShoppingBag size={16} aria-hidden="true" />}
         value={null}
         valueText={ready ? formatYen(totalRevenue) : emptyValue('unknown')}
         unit=""
-        detail={ready ? '成果になった注文の合計' : state === 'loading' ? loadingWord : errorWord}
+        detail={ready || state === 'loading' ? '成果になった注文の合計' : errorWord}
       />
-      <KpiCard
+      <KpiCard loading={state === 'loading'}
         presentation="band"
         title="報酬"
         icon={<Banknote size={16} aria-hidden="true" />}
         value={null}
         valueText={ready && !hasMissingReward ? formatYen(totalReward) : emptyValue('unknown')}
         unit=""
-        detail={ready ? (hasMissingReward ? '未確定の報酬があります' : totalRevenue > 0 ? `売上の ${(totalReward / totalRevenue * 100).toFixed(1)}%` : '売上なし') : state === 'loading' ? loadingWord : errorWord}
+        detail={ready ? (hasMissingReward ? '未確定の報酬があります' : totalRevenue > 0 ? `売上の ${(totalReward / totalRevenue * 100).toFixed(1)}%` : '売上なし') : state === 'loading' ? null : errorWord}
       />
-      <KpiCard
+      <KpiCard loading={state === 'loading'}
         presentation="band"
         title="1件あたりの報酬"
         icon={<Calculator size={16} aria-hidden="true" />}
         value={null}
         valueText={ready && !hasMissingReward ? formatYen(perItem) : emptyValue('unknown')}
         unit=""
-        detail={ready ? (hasMissingReward ? '未確定の報酬があります' : false ? '成果1件あたりの平均' : hasMissingPrevReward ? '前の期間の報酬は未確定です' : `前の期間 ${formatYen(prevPerItem)}`) : state === 'loading' ? loadingWord : errorWord}
+        detail={ready ? (hasMissingReward ? '未確定の報酬があります' : false ? '成果1件あたりの平均' : hasMissingPrevReward ? '前の期間の報酬は未確定です' : `前の期間 ${formatYen(prevPerItem)}`) : state === 'loading' ? null : errorWord}
       />
     </KpiBand>
   )

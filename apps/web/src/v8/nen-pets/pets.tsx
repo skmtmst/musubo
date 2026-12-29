@@ -107,7 +107,7 @@ export default function PetsV8({
   )
 
   const pending = kpis === null
-  const missing = kpisFailed ? '読み込めませんでした' : '読み込んでいます'
+  const missing = kpisFailed ? '読み込めませんでした' : null
   const stats = accountId ? (
     <>
       {readonly ? (

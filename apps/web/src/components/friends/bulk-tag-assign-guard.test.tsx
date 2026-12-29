@@ -50,10 +50,16 @@ test('タグを外すは今までどおり全部のタグから選べる', () =>
   expect(tagNames()).toEqual(ALL)
 })
 
-test('LINEアカウントが決まっていないときは付けるタグを出さない', () => {
+test('LINEアカウントが決まっていないときやタグ未登録のときは自然な日本語で案内する', () => {
   render(<BulkRunDialog {...props} accountId={null} />)
   expect(tagNames()).toEqual([])
-  expect(dialog().getByText('選べるどのタグがありません。登録してから、もう一度開いてください。')).toBeTruthy()
+  expect(dialog().getByText('選べるタグがありません。登録してから、もう一度開いてください。')).toBeTruthy()
+  expect(dialog().queryByText(/選べるどのタグ/)).toBeNull()
+  fireEvent.click(dialog().getByRole('button', { name: 'タグを外す' }))
+  cleanup()
+  render(<BulkRunDialog {...props} tags={[]} />)
+  fireEvent.click(dialog().getByRole('button', { name: 'タグを外す' }))
+  expect(dialog().getByText('選べるタグがありません。登録してから、もう一度開いてください。')).toBeTruthy()
 })
 
 test('選んだタグが読み直しで手で付けられなくなったら選択を外し、確認へ進めない', async () => {

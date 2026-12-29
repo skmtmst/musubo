@@ -32,6 +32,7 @@ import Notice from '@/components/shared/notice'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { FieldError } from '@/components/shared/form-controls'
 import CarouselOrderChip from './carousel-order-chip'
+import { resolveInheritedFolder } from './folder-handoff'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useFormErrors } from '@/lib/use-form-errors'
 import { useTapActionSources } from '@/components/shared/use-tap-action-sources'
@@ -179,6 +180,8 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
   /* 統括の入口（host）では店のテンプレートを読まない（新しく作るだけ）。 */
   const id = host ? null : params.get('id')
   const visual = params.get('visual') === '1'
+  const initialFolder = id || host ? null : params.get('folder')
+  const initialFolderName = id || host ? null : params.get('folderName')
   usePageTitle(inline ? null : host ? 'テンプレート' : id ? 'カルーセルを編集' : 'カルーセルを作る', !host?.composer)
   usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: 'テンプレート', href: '/templates' }], !host)
 
@@ -200,6 +203,14 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
   const editVersion = useRef<{ expectedVersion?: number; expectedDraftRevision?: number }>({})
   const savingRef = useRef(false)
   const [folderId, setFolderId] = useState<string | null>(null)
+  const folderTouchedRef = useRef(false)
+  const initialFolderAccountRef = useRef<string | null>(selectedAccountId)
+  const inheritedFolderAppliedRef = useRef(false)
+  if (initialFolderAccountRef.current === null && selectedAccountId !== null && !inheritedFolderAppliedRef.current) {
+    initialFolderAccountRef.current = selectedAccountId
+  } else if (initialFolderAccountRef.current !== null && selectedAccountId !== initialFolderAccountRef.current) {
+    inheritedFolderAppliedRef.current = true
+  }
   const [folders, setFolders] = useState<Folder[]>([])
   const [folderState, setFolderState] = useState<{ account: string; state: 'ready' | 'error' } | null>(null)
   const [folderRetry, setFolderRetry] = useState(0)
@@ -244,11 +255,23 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
     setFolderState(null)
     if (!folderAccountId || host) return
     let cancelled = false
-    void api.folders.list('template', folderAccountId).then((res) => {
+    const account = folderAccountId
+    void api.folders.list('template', account).then((res) => {
       if (cancelled) return
-      if (res.success) { setFolders(res.data); setFolderState({ account: folderAccountId, state: 'ready' }) }
-      else setFolderState({ account: folderAccountId, state: 'error' })
-    }).catch(() => { if (!cancelled) setFolderState({ account: folderAccountId, state: 'error' }) })
+      if (res.success) {
+        setFolders(res.data)
+        setFolderState({ account, state: 'ready' })
+        if (!id && !host && !createdId && !inheritedFolderAppliedRef.current && account === initialFolderAccountRef.current) {
+          inheritedFolderAppliedRef.current = true
+          const matched = resolveInheritedFolder(res.data, initialFolder, initialFolderName)
+          if (matched && !folderTouchedRef.current) {
+            setFolderId(matched.id)
+            setSavedSnapshot((prev) => (prev === null ? null : carouselSnapshot({ ...(JSON.parse(prev) as Parameters<typeof carouselSnapshot>[0]), folderId: matched.id })))
+          }
+        }
+      }
+      else setFolderState({ account, state: 'error' })
+    }).catch(() => { if (!cancelled) setFolderState({ account, state: 'error' }) })
     return () => { cancelled = true }
   }, [folderAccountId, host, folderRetry])
   /* H-18原文の再読込対策：入力が変わるたび呼ぶ側へ一時下書きを渡す。保存と同じ形。 */
@@ -302,12 +325,14 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
     return () => { cancelled = true }
   }, [id, saveErrors, loadRetry])
 
+  /* 統括のフォルダは呼ぶ側が持つ。変えただけでも未保存として確かめる。 */
+  const currentFolderId = host ? host.folder || null : folderId
   useEffect(() => {
     if (loading || loadFailed || snapshotTaken) return
-    setSavedSnapshot(carouselSnapshot({ name, panels, folderId, tapLimitMode, tapLimitText }))
+    setSavedSnapshot(carouselSnapshot({ name, panels, folderId: currentFolderId, tapLimitMode, tapLimitText }))
     setSnapshotTaken(true)
-  }, [loading, loadFailed, snapshotTaken, name, panels, folderId, tapLimitMode, tapLimitText])
-  const dirty = uploading || (savedSnapshot !== null && savedSnapshot !== carouselSnapshot({ name, panels, folderId, tapLimitMode, tapLimitText }))
+  }, [loading, loadFailed, snapshotTaken, name, panels, currentFolderId, tapLimitMode, tapLimitText])
+  const dirty = uploading || (savedSnapshot !== null && savedSnapshot !== carouselSnapshot({ name, panels, folderId: currentFolderId, tapLimitMode, tapLimitText }))
   const { leaveTarget, confirmLeave, cancelLeave, guarded, disarm } = useUnsavedGuard({ dirty, subject: 'カルーセルの作成内容', busy: saving || publishing || uploading || Boolean(host?.busy) })
 
   const update = (index: number, patch: Partial<Panel>) => setPanels((prev) => prev.map((p, i) => (i === index ? { ...p, ...patch } : p)))
@@ -371,7 +396,7 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
       /* 作成だけ済んだあとのやり直しが「作り直し」にならないよう覚える。 */
       editVersion.current = { expectedVersion: res.expectedVersion, expectedDraftRevision: res.expectedDraftRevision }
       if (!id) { setCreatedId(res.id); setCreatedAccountId(selectedAccountId) }
-      setSavedSnapshot(carouselSnapshot({ name, panels, folderId, tapLimitMode, tapLimitText }))
+      setSavedSnapshot(carouselSnapshot({ name, panels, folderId: currentFolderId, tapLimitMode, tapLimitText }))
       return res.id
     } finally {
       savingRef.current = false
@@ -427,10 +452,11 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
       backingId = saved.id; setCreatedId(saved.id)
     }
     savingRef.current = true; setSaving(true)
+    if (distribute) setPublishing(true)
     try {
     const inserted = await host.onSave({ kind: 'carousel', name: inline ? panels[0].title.trim() || name : name.trim(), messageContent: buildCarouselContent(panels, hqHost ? 'hq' : backingId, liffId), tapLimitMode, tapLimitText: tapLimitText.trim() || null, templateId: backingId, carouselActions: buildCarouselActions(panels), media: uploadedMedia.filter((media) => panels.some((p) => p.thumbnailImageUrl === media.publicUrl)) }, distribute)
-    if (inserted !== false) disarm()
-    } finally { savingRef.current = false; setSaving(false) }
+    if (inserted !== false) { setSavedSnapshot(carouselSnapshot({ name, panels, folderId: currentFolderId, tapLimitMode, tapLimitText })); disarm() }
+    } finally { savingRef.current = false; setSaving(false); if (distribute) setPublishing(false) }
   }
   const onSaveDraft = async () => { if (host) { hostSave(false); return } const savedId = await saveNow(); if (savedId) { notifySaved('下書きを保存しました'); if (!id) { disarm(); router.push(createPageReturnHref('/templates', savedId)) } } }
   const onPublish = async () => { if (host) { hostSave(true); return } const generation = accountScope.current.generation; const savedId = await saveNow(); if (savedId && alive.current && canMutateRef.current && generation === accountScope.current.generation) await publishSaved(savedId, generation) }
@@ -472,6 +498,9 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
   const missingReason = inputReason ? missingInputsReason(requiredInputs) : null
   const missingInput = { reason: missingReason, onPress: () => { setError(''); fields.submit() } }
   const busy = saving || publishing || uploading || Boolean(host?.busy)
+  const activeHostMode = host ? (publishing ? 'publish' : saving ? 'draft' : host.savingMode ?? null) : null
+  const draftBusy = host ? activeHostMode === 'draft' : (saving && !publishing)
+  const primaryBusy = host ? (activeHostMode === 'publish' || (Boolean(host.busy) && activeHostMode === null && host.savingMode !== 'draft')) : publishing
   const onChipKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     if (busy) return
     if (event.key === 'ArrowLeft' && event.altKey) { event.preventDefault(); moveTo(index, index - 1) }
@@ -536,9 +565,9 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
         )}
         footerActions={(
           <>
-            <Button type="button" onClick={() => (host ? host.onCancel() : requestUnsavedAction(() => router.push('/templates')))} disabled={busy}>キャンセル</Button>
-            <Button type="button" onClick={() => onSaveDraft()} disabled={busy || loadFailed} busy={saving && !publishing}>下書きを保存</Button>
-            <Button type="button" variant="primary" onClick={() => onPublish()} disabled={busy || loadFailed} missingInput={missingInput} busy={publishing || Boolean(host?.busy)}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
+            <Button type="button" onClick={() => (host ? guarded(host.onCancel) : requestUnsavedAction(() => router.push('/templates')))} disabled={busy}>キャンセル</Button>
+            <Button type="button" onClick={() => onSaveDraft()} disabled={busy || loadFailed} busy={draftBusy} busyLabel="保存中…">下書きを保存</Button>
+            <Button type="button" variant="primary" onClick={() => onPublish()} disabled={busy || loadFailed} missingInput={missingInput} busy={primaryBusy} busyLabel={host ? '保存中…' : '公開中…'}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
           </>
         )}
       >
@@ -576,7 +605,7 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
                     key={host ? 'host' : folderAccountId ?? 'no-account'}
                     disabled={!foldersReady || createdAccountMismatch}
                     value={host ? host.folder : folderId ?? ''}
-                    onChange={host ? host.onFolderChange : (value) => setFolderId(value || null)}
+                    onChange={host ? host.onFolderChange : (value) => { folderTouchedRef.current = true; setFolderId(value || null) }}
                     folders={host ? host.folders : foldersReady ? folders.map(folderById) : []}
                     colors
                     onCreate={host
@@ -650,7 +679,7 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
                   <div className={own.textCol}>
                     <div className={styles.field}><Field label={<>{`タイトル（${TITLE_MAX}文字まで）`}</>} htmlFor="cr-title"><div {...fields.bind(`card-${selectedIndex}-title`)}><MessageBody><SaveErrorField names={["title","panel.title"]}><InterpolationInput accountId={hqHost ? hq?.accountId ?? null : folderAccountId} surface={hq?.surface ?? "template"} interpolation={interpolation} rows={1} lockedReason={hqHost && !hq?.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} countCharacters={countInterpolationTemplateCharacters} insertionMaxLength={TITLE_MAX} singleLine id="cr-title" value={panel.title} aria-invalid={fields.invalid(`card-${selectedIndex}-title`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-title`) ? 'cr-title-error' : undefined} onValueChange={title => update(selectedIndex, { title })} /></SaveErrorField></MessageBody></div>
 <FieldError id="cr-title-error">{fields.error(`card-${selectedIndex}-title`)}</FieldError></Field></div>
-                    <div className={styles.field}><Field label={<>{panel.title.trim() || panel.thumbnailImageUrl.trim() ? `本文（タイトルか画像があると${TEXT_MAX_WITH_IMAGE}文字まで）` : `本文（${TEXT_MAX_WITHOUT_IMAGE}文字まで）`}</>} htmlFor="cr-text"><div {...fields.bind(`card-${selectedIndex}-text`)}><MessageBody><SaveErrorField names={["text","panel.text"]}><InterpolationInput accountId={hqHost ? hq?.accountId ?? null : folderAccountId} surface={hq?.surface ?? "template"} interpolation={interpolation} rows={1} lockedReason={hqHost && !hq?.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} countCharacters={countInterpolationTemplateCharacters} insertionMaxLength={textMaxFor(panel)} id="cr-text" value={panel.text} aria-invalid={fields.invalid(`card-${selectedIndex}-text`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-text`) ? 'cr-text-error' : undefined} onValueChange={text => update(selectedIndex, { text })} /></SaveErrorField></MessageBody></div>
+                    <div className={styles.field}><Field label={<>{panel.title.trim() || panel.thumbnailImageUrl.trim() ? `本文（タイトルか画像があると${TEXT_MAX_WITH_IMAGE}文字まで）` : `本文（${TEXT_MAX_WITHOUT_IMAGE}文字まで）`}</>} htmlFor="cr-text"><div {...fields.bind(`card-${selectedIndex}-text`)}><MessageBody><SaveErrorField names={["text","panel.text"]}><InterpolationInput accountId={hqHost ? hq?.accountId ?? null : folderAccountId} surface={hq?.surface ?? "template"} interpolation={interpolation} rows={2} lockedReason={hqHost && !hq?.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} countCharacters={countInterpolationTemplateCharacters} insertionMaxLength={textMaxFor(panel)} id="cr-text" value={panel.text} aria-invalid={fields.invalid(`card-${selectedIndex}-text`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-text`) ? 'cr-text-error' : undefined} onValueChange={text => update(selectedIndex, { text })} /></SaveErrorField></MessageBody></div>
 <FieldError id="cr-text-error">{fields.error(`card-${selectedIndex}-text`)}</FieldError></Field></div>
                     {countInterpolationTemplateCharacters(panel.title) > TITLE_MAX || countInterpolationTemplateCharacters(panel.text) > textMaxFor(panel) ? (
                       <p className={own.over} role="alert">{`タイトル ${countInterpolationTemplateCharacters(panel.title)} / ${TITLE_MAX}・本文 ${countInterpolationTemplateCharacters(panel.text)} / ${textMaxFor(panel)} 文字。多すぎる分を減らしてください。`}</p>
