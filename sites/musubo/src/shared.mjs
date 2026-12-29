@@ -57,8 +57,6 @@ export function publicationIssues(config) {
   })) {
     if (!config.operator[key]?.trim()) issues.push(label);
   }
-  if (!isSupportLine(config.operator.supportLineUrl))
-    issues.push("問い合わせ公式LINEのURL");
   for (const [key, label] of Object.entries({
     prices: "税込料金・追加費用",
     paymentTiming: "支払時期",
@@ -112,16 +110,12 @@ export function structuredData({ path, heading, config, origin }) {
       streetAddress: config.operator.address,
       addressCountry: "JP",
     },
-    ...(isSupportLine(config.operator.supportLineUrl)
-      ? {
-          contactPoint: {
-            "@type": "ContactPoint",
-            contactType: "customer support",
-            url: config.operator.supportLineUrl,
-            availableLanguage: "ja",
-          },
-        }
-      : {}),
+    contactPoint: {
+      "@type": "ContactPoint",
+      contactType: "customer support",
+      url: `${origin}/contact/`,
+      availableLanguage: "ja",
+    },
   };
   const graph = [
     org,

@@ -26,6 +26,7 @@ import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-ba
 import { TextArea, TextField } from '@/components/shared/text-field'
 import { Tabs } from '@/components/shared/tabs'
 import { ListPageStats } from '@/components/templates/list-page'
+import { OPS_COUNTS_CHANGED } from './use-menu-counts'
 import OpsSupportStats from './support-stats'
 import { PageFrame, PageHeading, PageContent } from '@/components/templates/page-frame'
 import { OPS_READONLY_LOCK_REASON, useOpsReadOnlyState } from './use-ops-read-only'
@@ -281,7 +282,8 @@ export default function OpsSupportV8() {
     setDetail(res.data)
     if (options?.keepReply) return
     // 契約前の方への返信は、送ると相手の返事待ちになるのがふつう。
-    setReplyStage(res.data.ticket.lead && ['new', 'in_progress'].includes(res.data.ticket.stage) ? 'waiting' : res.data.ticket.stage)
+    // 返信したら「未対応」のまま残さない。左のメニューの札が消えなくなる。
+    setReplyStage(res.data.ticket.stage === 'new' || (res.data.ticket.lead && res.data.ticket.stage === 'in_progress') ? 'waiting' : res.data.ticket.stage)
     replyCaretKnown.current = false
     const nextDraft = res.data.draft?.body ?? ''
     setReply(nextDraft)
@@ -315,6 +317,8 @@ export default function OpsSupportV8() {
   }, [loadTenants])
 
   useEffect(() => { void loadSummary() }, [loadSummary])
+  // 件数を読み直した時は、左のメニューの札も一緒に数え直す。
+  useEffect(() => { if (summary) window.dispatchEvent(new Event(OPS_COUNTS_CHANGED)) }, [summary])
   useEffect(() => { void loadList() }, [loadList])
   const ticketGeneration = useRef(0)
   useEffect(() => {
@@ -556,10 +560,22 @@ export default function OpsSupportV8() {
   ] : ticket ? [{ id: 'proxy-login', label: '代理ログイン', icon: <LogIn aria-hidden="true" />, disabled: busy || unknown, lockedReason: lock, onSelect: () => { if (access === 'writer') void impersonate(ticket.tenantId, setBusy, setError) } }] : []
 
   /** 迷惑の疑いへ移す・戻す。押した後に、元に戻せる。 */
+  const markSpam = async (target: { id: string; ticketLabel: string }, spam: boolean, undo = false) => {
+    if (busy || access !== 'writer') return
+    setBusy(true)
+    setError('')
+    const res = await opsCall(api.ops.support.markSpam(target.id, spam))
+    setBusy(false)
+    if (!res.success) { setError(res.error || '移せませんでした。時間をおいて、もう一度お試しください。'); return }
+    deepLink.current = null
+    setSelectedId(null)
+    await Promise.all([loadSummary(), loadList()])
+    if (undo) return
+    notifyToast(spam ? `${target.ticketLabel} を迷惑の疑いへ移しました` : `${target.ticketLabel} をお問い合わせに戻しました`,
+      spam ? { actionLabel: '元に戻す', onAction: () => { void markSpam(target, false, true) } } : undefined)
+  }
   const moveSpam = () => {
-    if (!ticket?.lead) return
-    const back = Boolean(ticket.lead.spamReason)
-    notifyToast(back ? `${ticket.ticketLabel} をお問い合わせに戻しました` : `${ticket.ticketLabel} を迷惑の疑いへ移しました`, back ? undefined : { actionLabel: '元に戻す', onAction: () => {} })
+    if (ticket?.lead) void markSpam({ id: ticket.id, ticketLabel: ticket.ticketLabel }, !ticket.lead.spamReason)
   }
   const showAudience = (key: typeof audience) => {
     if (audience !== key) leaveGuard.guarded(() => { deepLink.current = null; setSelectedId(null); setTickets([]); setStage('all'); setAudience(key) })
@@ -576,7 +592,7 @@ export default function OpsSupportV8() {
           <Button variant="primary" lockedReason={lock} disabled={unknown} onClick={() => { setCreateError(''); createFields.reset(); setCreating(true) }}><Plus aria-hidden="true" />チケット作成</Button>
         )}
       />
-      <div className={styles.audience}><Tabs label="お問い合わせの相手" items={([['tenant', '契約者'], ['lead', '新規のお客さま']] as const).map(([key, label]) => ({
+      <div className={styles.audience} data-spam={spam ? '' : undefined}><Tabs label="お問い合わせの相手" items={([['tenant', '契約者'], ['lead', '新規のお客さま']] as const).map(([key, label]) => ({
         label, count: summary?.openByAudience?.[key], current: key === 'lead' ? lead : !lead,
         onClick: () => showAudience(key),
       }))} /></div>
@@ -782,7 +798,7 @@ export default function OpsSupportV8() {
           designTop={202}
           onCancel={() => { if (!busy) setConfirmReply(false) }}
           footer={(
-            <DialogActions leadingAction={<Button variant="danger" onClick={() => clearDraftFromConfirm()} disabled={busy} busy={replyActionBusy === 'clear'} busyLabel="削除しています…" widthReserve="idle">下書きを削除する</Button>}>
+            <DialogActions leadingAction={ticket.lead ? undefined : <Button variant="danger" onClick={() => clearDraftFromConfirm()} disabled={busy} busy={replyActionBusy === 'clear'} busyLabel="削除しています…" widthReserve="idle">下書きを削除する</Button>}>
               <Button onClick={() => { if (!busy) setConfirmReply(false) }} disabled={busy}>戻って直す</Button>
               <Button variant="primary" onClick={() => send()} disabled={busy} busy={replyActionBusy === 'send'} busyLabel="送信中…" widthReserve="idle"><Send aria-hidden="true" />送信する</Button>
             </DialogActions>

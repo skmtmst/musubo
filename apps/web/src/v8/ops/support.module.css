@@ -195,6 +195,8 @@ html:root .outlinedMore[data-row-menu]:not(:focus-visible) {
   gap: var(--tpl-op-me-gap);
 }
 
+.attachments svg { display: inline; margin-inline: var(--space-4); vertical-align: middle; }
+
 .draft {
   display: flex;
   flex-direction: column;
@@ -370,7 +372,7 @@ html:root .outlinedMore[data-row-menu]:not(:focus-visible) {
 }
 
 .audience { padding-inline: var(--space-24); }
-.band[hidden] { display: block; height: var(--space-16); visibility: hidden; overflow: hidden; }
+.audience[data-spam] { padding-bottom: var(--space-16); }
 .leadFacts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-12) var(--space-16); margin: 0; padding: var(--space-16); border-radius: var(--radius-control); background: var(--color-canvas-sunken); }
 .leadFacts dt { color: var(--color-ink-secondary); font-size: var(--text-micro); }
 .leadFacts dd { margin: 0; overflow-wrap: anywhere; color: var(--color-ink); font-size: var(--text-caption); }

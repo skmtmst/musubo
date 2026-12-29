@@ -41,6 +41,8 @@ export const opsMethods = {
 /** 運営コンソール（★管理画面 37）。形は `apps/worker/src/routes/ops.ts`。 */
   ops: {
     me: () => fetchApi<ApiResponse<OpsMe>>('/api/ops/me'),
+    /** 左のメニューの札。どちらも「未対応」の件数。 */
+    menuCounts: () => fetchApi<ApiResponse<{ applications: number; support: number }>>('/api/ops/menu-counts'),
     applications: {
       list: () => fetchApi<ApiResponse<OpsApplication[]>>('/api/ops/applications'),
       get: (id: string) => fetchApi<ApiResponse<OpsApplication>>(`/api/ops/applications/${encodeURIComponent(id)}`),
@@ -164,6 +166,9 @@ export const opsMethods = {
       ticket: (id: string) => fetchApi<ApiResponse<OpsSupportDetail>>(`/api/ops/support/tickets/${encodeURIComponent(id)}`),
       update: (id: string, input: { stage?: OpsSupportStage; priority?: OpsSupportPriority }) =>
         fetchApi<ApiResponse<OpsSupportTicket>>(`/api/ops/support/tickets/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input) }),
+      /** 新規のお客さまの1件を、迷惑の疑いへ移す・お問い合わせに戻す。 */
+      markSpam: (id: string, spam: boolean) =>
+        fetchApi<ApiResponse<{ ticketLabel: string }>>(`/api/ops/support/tickets/${encodeURIComponent(id)}/spam`, { method: 'POST', body: JSON.stringify({ spam }) }),
       reply: (id: string, input: { body: string; nextStage?: OpsSupportStage }) =>
         fetchApi<ApiResponse<{ ticket: OpsSupportTicket; message: OpsSupportMessage; mailSent: boolean; mailSkippedReason: 'no_email' | 'send_failed' | null }>>(`/api/ops/support/tickets/${encodeURIComponent(id)}/reply`, { method: 'POST', body: JSON.stringify(input) }),
       saveDraft: (id: string, body: string) =>

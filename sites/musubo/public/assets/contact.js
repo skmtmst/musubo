@@ -58,12 +58,13 @@
         const response = await fetch('https://api.musubo.jp/api/public/inquiries', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), requestId, seconds: Math.round((Date.now() - opened) / 1000), turnstileToken: token }),
         });
-        if (!response.ok) throw new Error(String(response.status));
+        if (!response.ok) throw new Error(response.status === 429 && (await response.json().catch(() => ({}))).retry === 'day' ? '429-day' : String(response.status));
         document.getElementById('ask-done-mail').textContent = form.elements.email.value;
         form.hidden = true;
         const done = document.getElementById('ask-done'); done.hidden = false; done.focus();
       } catch (error) {
-        failed.textContent = error.message === '429' ? '短い間に何度も送られたため、いまは送れません。1時間ほどたってから、もう一度お試しください。入力した内容は残っています。'
+        failed.textContent = error.message === '429-day' ? '同じメールアドレスから送れるのは、1日に5件までです。明日、もう一度お試しください。入力した内容は残っています。'
+          : error.message === '429' ? '短い間に何度も送られたため、いまは送れません。1時間ほどたってから、もう一度お試しください。入力した内容は残っています。'
           : error.message === '403' ? 'ロボットでないことの確認ができませんでした。入力した内容は残っています。上の確認が終わったら、もう一度押してください。'
           : '送れませんでした。入力した内容は残っています。通信を確かめて、上の確認が終わったら、もう一度押してください。';
         failed.hidden = false;

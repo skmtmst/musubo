@@ -52,7 +52,7 @@ export function legalBody(kind, config, production) {
   const title = titles[kind];
   const support = `<a href="/contact/">お問い合わせフォーム</a>`;
   const notice = !production
-    ? `<aside class="legal-notice"><strong>${kind === "contact" ? "窓口の公開準備中です" : "確認用の草案です。正式な契約条件ではありません。"}</strong>会社情報は運営者から提供された内容です。問い合わせ用LINE・電話番号、料金・解約・返金条件、個人情報の取扱いの確認と承認が揃うまで、正式な申込みの受付は開始しません。</aside>`
+    ? `<aside class="legal-notice"><strong>${kind === "contact" ? "窓口の公開準備中です" : "確認用の草案です。正式な契約条件ではありません。"}</strong>会社情報は運営者から提供された内容です。お問い合わせの窓口、料金・解約・返金条件、個人情報の取扱いの確認と承認が揃うまで、正式な申込みの受付は開始しません。</aside>`
     : "";
   const company = `${e(operator.name)}<br>${e(operator.address)}<br>${e(operator.representative)}`;
   let content = "";
