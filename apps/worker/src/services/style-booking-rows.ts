@@ -1,15 +1,22 @@
 import { normalizePhone, type IndustryStyle, type StyleBooking } from '@line-crm/shared';
 
-import { instant } from './style-analytics-core.js';
+import { civilDate, instant } from './style-analytics-core.js';
 type Row = Record<string, string | number | null>;
+type RestaurantWindow = { from: string; to: string };
 
-async function opaquePhonePersonKey(rawKey: string): Promise<string> {
+async function opaquePhonePersonKey(rawKey: string, keys: Map<string, Promise<string>>): Promise<string> {
   if (!rawKey.startsWith('phone:')) return rawKey;
   const phone = normalizePhone(rawKey.slice('phone:'.length));
   if (!phone) return 'phone-hash:empty';
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`musubo-style-person:${phone}`));
-  const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
-  return `phone-hash:${hex.slice(0, 24)}`;
+  const existing = keys.get(phone);
+  if (existing) return existing;
+  const pending = (async () => {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`musubo-style-person:${phone}`));
+    const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    return `phone-hash:${hex.slice(0, 24)}`;
+  })();
+  keys.set(phone, pending);
+  return pending;
 }
 function normalized(r: Row): StyleBooking {
   return {
@@ -57,15 +64,23 @@ async function industryRows(
   db: D1Database,
   account: string,
   style: IndustryStyle,
+  restaurantWindow?: RestaurantWindow,
 ): Promise<StyleBooking[]> {
   let sql: string;
+  // UTCの日付へ丸める上端は翌日まで含め、オフセット付き日時の境界を落とさない。
+  const bounds = restaurantWindow && {
+    lower: civilDate(instant(restaurantWindow.from) - 86_400_000, 'UTC'),
+    upper: civilDate(instant(restaurantWindow.to) + 2 * 86_400_000, 'UTC'),
+  };
   if (style === 'restaurant')
     sql = `SELECT r.id,r.customer_version version,r.updated_at updatedAt,'restaurant' kind,f.id friendId,COALESCE(f.id,'phone:'||r.customer_phone,'reservation:'||r.id) personKey,
-    r.customer_name name,r.starts_at startsAt,r.ends_at endsAt,r.created_at requestedAt,r.status,r.staff_id staffId,r.course_id menuId,m.name menuName,r.store_id storeId,COALESCE(r.table_id,(SELECT l.table_id FROM rt_reservation_table_links l WHERE l.reservation_id=r.id LIMIT 1)) slotId,r.departed_at departedAt,(SELECT checkout_amount FROM rt_reservation_departures WHERE reservation_id=r.id AND undone_at IS NULL ORDER BY occurred_at DESC LIMIT 1) checkoutAmount,
-    r.guest_count partySize,0 price,r.status IN('visited','seated') visited,r.hold_expires_at IS NOT NULL held,r.source,r.entry_point entryPoint,NULL cancelledAt,
-    (SELECT response FROM rt_reservation_confirmations WHERE reservation_id=r.id ORDER BY requested_at DESC LIMIT 1) confirmedResponse
-    FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id LEFT JOIN rt_menu_items m ON m.id=r.course_id AND m.store_id=r.store_id LEFT JOIN friends f ON f.line_platform_user_id=r.line_uid AND f.line_account_id=s.line_account_id
-    WHERE s.line_account_id=?`;
+    r.customer_name name,r.starts_at startsAt,r.ends_at endsAt,r.created_at requestedAt,r.status,r.staff_id staffId,r.course_id menuId,m.name menuName,r.store_id storeId,r.table_id slotId,r.departed_at departedAt,d.checkout_amount checkoutAmount,
+    r.guest_count partySize,0 price,r.status IN('visited','seated') visited,r.hold_expires_at IS NOT NULL held,r.source,r.entry_point entryPoint,NULL cancelledAt
+    FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id
+    LEFT JOIN rt_menu_items m ON m.id=r.course_id AND m.store_id=r.store_id
+    LEFT JOIN friends f ON f.line_platform_user_id=r.line_uid AND f.line_account_id=s.line_account_id
+    LEFT JOIN rt_reservation_departures d ON d.reservation_id=r.id AND d.undone_at IS NULL
+    WHERE s.line_account_id=?${bounds ? ' AND r.starts_at<? AND r.ends_at>=?' : ''}`;
   else if (style === 'lesson')
     sql = `SELECT b.id,b.updated_at updatedAt,'event' kind,b.friend_id friendId,b.friend_id personKey,f.display_name name,s.starts_at startsAt,s.ends_at endsAt,
     b.requested_at requestedAt,b.status,s.instructor_id staffId,b.event_id menuId,e.name menuName,b.slot_id slotId,b.party_size partySize,0 price,b.status='attended' visited,
@@ -82,9 +97,24 @@ async function industryRows(
     b.source,b.entry_point entryPoint,f.ref_code refCode,b.designation,b.cancelled_at cancelledAt
     FROM bookings b LEFT JOIN menus m ON m.id=b.menu_id AND m.line_account_id=b.line_account_id LEFT JOIN friends f ON f.id=b.friend_id AND f.line_account_id=b.line_account_id
     LEFT JOIN booking_customers c ON c.id=b.booking_customer_id AND c.line_account_id=b.line_account_id WHERE b.line_account_id=?`;
+  // 関連行も同じ店舗・同じ粗い期間で読み、全期間の関連表を巻き込まない。
+  const bindings = style === 'restaurant' && bounds ? [account, bounds.upper, bounds.lower] : [account];
+  const restaurantReads = style === 'restaurant' ? db.batch<Row>([
+    db.prepare(sql).bind(...bindings),
+    db.prepare(`SELECT l.reservation_id,MIN(l.table_id) slotId
+      FROM rt_stores s JOIN rt_reservations r ON r.store_id=s.id
+      JOIN rt_reservation_table_links l ON l.reservation_id=r.id
+      WHERE s.line_account_id=?${bounds ? ' AND r.starts_at<? AND r.ends_at>=?' : ''}
+      AND r.table_id IS NULL GROUP BY l.reservation_id`).bind(...bindings),
+    db.prepare(`SELECT c.reservation_id,c.response,MAX(c.requested_at) requested_at FROM rt_stores s
+      JOIN rt_reservations r ON r.store_id=s.id
+      JOIN rt_reservation_confirmations c ON c.reservation_id=r.id
+      WHERE s.line_account_id=?${bounds ? ' AND r.starts_at<? AND r.ends_at>=?' : ''}
+      GROUP BY c.reservation_id`).bind(...bindings),
+  ]) : null;
   // 予約と面談は互いに依存しないので、相談の業種では同時に読む。
   const [main, meetRows] = await Promise.all([
-    db.prepare(sql).bind(account).all<Row>(),
+    restaurantReads ? restaurantReads.then(results => results[0]!) : db.prepare(sql).bind(account).all<Row>(),
     style === 'consult'
       ? db
           .prepare(
@@ -98,18 +128,34 @@ async function industryRows(
           .all<Row>()
       : null,
   ]);
+  if (restaurantReads) {
+    const [, links, confirmations] = await restaurantReads;
+    const slots = new Map(links!.results.map(row => [row.reservation_id, row.slotId]));
+    const responses = new Map<Row[string], Row[string]>();
+    for (const row of confirmations!.results) {
+      // SQLiteの単一MAX集計は、同じ行の返事を返す。最新版がnullでも過去の返事に戻さない。
+      if (!responses.has(row.reservation_id)) responses.set(row.reservation_id, row.response);
+    }
+    for (const row of main.results) {
+      row.slotId = row.slotId ?? slots.get(row.id) ?? null;
+      row.confirmedResponse = responses.get(row.id) ?? null;
+    }
+  }
+  // 同じ番号の照合値は、この読取の間だけ共有する。別の要求へ個人の対応を残さない。
+  const phoneKeys = new Map<string, Promise<string>>();
   const rows = await Promise.all(
     [...main.results, ...(meetRows?.results ?? [])].map(async (row) => {
       const item = normalized(row);
       if (item.personKey.startsWith('phone:')) {
-        return { ...item, personKey: await opaquePhonePersonKey(item.personKey) };
+        return { ...item, personKey: await opaquePhonePersonKey(item.personKey, phoneKeys) };
       }
       return item;
     }),
   );
+  const starts = new Map(rows.map(row => [row, instant(row.startsAt)]));
   return rows.sort(
     (a, b) =>
-      instant(a.startsAt) - instant(b.startsAt) || a.id.localeCompare(b.id),
+      starts.get(a)! - starts.get(b)! || a.id.localeCompare(b.id),
   );
 }
 
@@ -119,6 +165,7 @@ export async function styleRows(
   account: string,
   _style: IndustryStyle,
   kinds: StyleBooking['kind'][] = ['booking', 'restaurant', 'event', 'meet'],
+  restaurantWindow?: RestaurantWindow,
 ): Promise<StyleBooking[]> {
   const rows = (
     await Promise.all([
@@ -126,16 +173,17 @@ export async function styleRows(
         ? industryRows(db, account, 'consult')
         : [],
       kinds.includes('restaurant')
-        ? industryRows(db, account, 'restaurant')
+        ? industryRows(db, account, 'restaurant', restaurantWindow)
         : [],
       kinds.includes('event') ? industryRows(db, account, 'lesson') : [],
     ])
   )
     .flat()
     .filter((r) => kinds.includes(r.kind));
+  const starts = new Map(rows.map(row => [row, instant(row.startsAt)]));
   return rows.sort(
     (a, b) =>
-      instant(a.startsAt) - instant(b.startsAt) ||
+      starts.get(a)! - starts.get(b)! ||
       a.kind.localeCompare(b.kind) ||
       a.id.localeCompare(b.id),
   );
