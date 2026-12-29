@@ -2491,4 +2491,5 @@
 
 - [保存済み支払明細の知らせを送り直す反映履歴](release-log/unreleased/0000-kenta-statement-notice-ready.md) — 反映履歴、確認 2026-12-30。
 - [紹介者一覧の所属範囲集計の反映履歴](release-log/unreleased/0000-kenta-affiliate-list-scope.md) — 反映履歴、確認 2026-12-30。
-- [支払明細再送と紹介者集計の作業報告](../REPORT.md) — 作業報告、確認 2026-12-30。
+
+- [マイルの取消・承認・名寄せの修正](release-log/unreleased/0000-kenta-mileage-consistency.md) — 更新履歴、確認 2026-12-30。
