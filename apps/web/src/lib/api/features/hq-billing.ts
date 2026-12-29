@@ -28,8 +28,8 @@ export const hqBillingMethods = {
     }),
     /** 支払い方法・解約（Stripe のカスタマーポータル）の URL。 */
     portal: (place: 'hq' | 'store' = 'hq') => fetchApi<ApiResponse<{ url: string }>>('/api/hq/billing/portal', { method: 'POST', body: JSON.stringify({ place }) }),
-    /** 未払いを、登録中のカードで今すぐ支払う。カードの番号は受け取らない。 */
-    payNow: () => fetchApi<ApiResponse<BillingPayNowResult>>('/api/hq/billing/pay-now', { method: 'POST', body: '{}' }),
+    /** 未払いを、登録中のカードで今すぐ支払う。画面に出した合計と違えば、支払わずに changed が返る。 */
+    payNow: (totalYen: number) => fetchApi<ApiResponse<BillingPayNowResult>>('/api/hq/billing/pay-now', { method: 'POST', body: JSON.stringify({ totalYen }) }),
     invoices: (after?: string) => fetchApi<ApiResponse<BillingInvoice[]> & { nextAfter?: string | null }>(
       `/api/hq/billing/invoices${after ? `?${new URLSearchParams({ after })}` : ''}`),
   },

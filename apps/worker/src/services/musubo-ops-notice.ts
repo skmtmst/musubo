@@ -34,6 +34,14 @@ export async function reportLostContract(env: WorkerBindings, tenantId: string, 
     rows: [{ label: '契約者', value: await tenantName(env, tenantId) }] }).catch(() => logger.error('musubo_lost_contract_notice_failed'));
 }
 
+/** 支払いで戻った会社の請求を、1時間たっても始め直せない時。機能は使えているので、お客さまには伝わらない。 */
+export async function reportStuckRestart(env: WorkerBindings, tenantId: string, since: string): Promise<void> {
+  await notifyOps(env, { sourceId: `musubo-restart-stuck:${tenantId}:${since}`, title: '請求を始め直せていません',
+    text: '支払いで戻った会社の請求が、まだ始まっていません。お客さまは使えていますが、利用料は請求されていません。友だちの数が取れているか、契約と見積もりが合っているかを確かめてください。自動でも続けて試しています。',
+    rows: [{ label: '契約者', value: await tenantName(env, tenantId) }, { label: '始まり', value: mailJstDate(since, true) }] })
+    .catch(() => logger.error('musubo_stuck_restart_notice_failed'));
+}
+
 export function readDispute(object: Record<string, unknown>): StripeDispute | null {
   const id = stripeExpandableId(object.id);
   if (!id || !Number.isSafeInteger(object.amount) || object.currency !== 'jpy' || typeof object.status !== 'string') return null;

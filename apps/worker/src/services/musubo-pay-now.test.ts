@@ -80,10 +80,18 @@ describe('その場の支払い', () => {
     vi.spyOn(stripeApi, 'listInvoices').mockResolvedValue({ data: [options, invoice('in_else', 'sub_else'), core], has_more: false });
   });
 
+  it('画面に出した合計と違う時や、画面に無い未払いがある時は、支払わずに読み直してもらう', async () => {
+    const pay = vi.spyOn(stripeApi, 'payInvoice');
+    expect(await payMusuboUnpaidInvoices(env, DEFAULT_TENANT_ID, 5900, NOW)).toEqual({ state: 'changed', url: null });
+    vi.mocked(stripeApi.listInvoices).mockResolvedValue({ data: [options, core, invoice('in_new', 'sub_options', { amount_due: 300 })], has_more: false });
+    expect(await payMusuboUnpaidInvoices(env, DEFAULT_TENANT_ID, 11_400, NOW)).toEqual({ state: 'changed', url: null });
+    expect(pay).not.toHaveBeenCalled();
+  });
+
   it('自分の契約の未払いだけを古い順に支払い、全部済んだら元に戻す', async () => {
     const pay = vi.spyOn(stripeApi, 'payInvoice').mockImplementation(async (_env, id) => paid(id === 'in_core' ? core : options));
     events([event('evt_3', 'invoice.paid', paid(core), at('2027-05-29T02:59:00Z')), event('evt_4', 'invoice.paid', paid(options), at('2027-05-29T02:59:30Z'))]);
-    expect(await payMusuboUnpaidInvoices(env, DEFAULT_TENANT_ID, NOW)).toEqual({ state: 'paid', url: null });
+    expect(await payMusuboUnpaidInvoices(env, DEFAULT_TENANT_ID, 11_400, NOW)).toEqual({ state: 'paid', url: null });
     expect(pay.mock.calls.map((call) => call[1])).toEqual(['in_core', 'in_options']);
     expect(status()).toEqual({ status: 'active' });
   });
@@ -94,22 +102,22 @@ describe('その場の支払い', () => {
       throw new StripeApiError(402, 'declined', 'card_declined');
     });
     vi.spyOn(stripeApi, 'retrieveInvoice').mockResolvedValue(options);
-    expect(await payMusuboUnpaidInvoices(env, DEFAULT_TENANT_ID, NOW)).toEqual({ state: 'declined', url: null });
+    expect(await payMusuboUnpaidInvoices(env, DEFAULT_TENANT_ID, 11_400, NOW)).toEqual({ state: 'declined', url: null, paidSome: true });
     expect(status()).toEqual({ status: 'past_due' });
   });
 
   it('本人確認が要る時はその画面を返し、結果が分からない時はもう一度押させない', async () => {
     vi.spyOn(stripeApi, 'retrieveInvoice').mockResolvedValue(core);
     const pay = vi.spyOn(stripeApi, 'payInvoice').mockRejectedValue(new StripeApiError(402, 'action', 'invoice_payment_intent_requires_action'));
-    expect(await payMusuboUnpaidInvoices(env, DEFAULT_TENANT_ID, NOW)).toEqual({ state: 'action', url: 'https://invoice.stripe.com/i/in_core' });
+    expect(await payMusuboUnpaidInvoices(env, DEFAULT_TENANT_ID, 11_400, NOW)).toEqual({ state: 'action', url: 'https://invoice.stripe.com/i/in_core' });
     pay.mockRejectedValue(new StripeApiError(502, 'timeout', 'network_unreachable', true));
-    expect(await payMusuboUnpaidInvoices(env, DEFAULT_TENANT_ID, NOW)).toEqual({ state: 'checking', url: null });
+    expect(await payMusuboUnpaidInvoices(env, DEFAULT_TENANT_ID, 11_400, NOW)).toEqual({ state: 'checking', url: null });
   });
 
   it('払えたのに記録がまだの時は「確かめています」にする', async () => {
     vi.spyOn(stripeApi, 'payInvoice').mockImplementation(async (_env, id) => paid(id === 'in_core' ? core : options));
     events([]);
-    expect(await payMusuboUnpaidInvoices(env, DEFAULT_TENANT_ID, NOW)).toEqual({ state: 'checking', url: null });
+    expect(await payMusuboUnpaidInvoices(env, DEFAULT_TENANT_ID, 11_400, NOW)).toEqual({ state: 'checking', url: null });
   });
 });
 

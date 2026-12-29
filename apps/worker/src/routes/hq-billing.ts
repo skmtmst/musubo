@@ -39,7 +39,7 @@ import {
 } from '../services/billing-plans.js';
 import { billingInvoiceInput } from '../services/billing-invoices-sync.js';
 import { getBillingPaymentFailure, getRecentBillingPaymentRecovery } from '../services/billing-payment-failure.js';
-import { musuboBillingOverview } from '../services/musubo-billing-overview.js';
+import { musuboBillingOverview, type MusuboBillingOverview } from '../services/musubo-billing-overview.js';
 import { hasDatabaseTable } from '../services/schema-presence.js';
 import { ensureMusuboCoreContract, ensureMusuboOptionsContract } from '../services/musubo-core-subscription.js';
 import { acceptedMusuboLineResumption } from '../services/musubo-line-resumption-review.js';
@@ -170,6 +170,12 @@ function subscriptionPatch(c: Context<Env>, tenant: TenantBilling, subscription:
 
 // ================================================================ summary
 
+/** 請求を扱えない人には、LINEの数と解約の状態だけを返す。 */
+function withoutAmounts(overview: MusuboBillingOverview): MusuboBillingOverview {
+  return { ...overview, estimatedPrice: null, contractedCore: null, nextCharge: null, annualRenewal: null,
+    restartCharge: null, unpaidYen: 0, unpaidCount: 0 };
+}
+
 hqBilling.get('/api/hq/billing/metrics',requireRole('owner','admin'),async c=>{
   const actor=c.get('staff'),member=actor?await getStaffById(c.env.DB,actor.id):null;
   if(!actor?.tenantId||!member||member.is_active!==1||member.tenant_id!==actor.tenantId||member.account_scope==='accounts'||(!['owner','admin'].includes(member.role)&&!actor.hqRole))return c.json({success:false,error:'統括の閲覧権限が必要です'},403);
@@ -188,18 +194,20 @@ hqBilling.get('/api/hq/billing/summary', async (c) => {
       return c.json({ success: false, error: '請求の状態を確認できません。運営にお問い合わせください' }, 503);
     }
     if (musuboBilling) {
-      const newPricing = await musuboBillingOverview(c.env.DB, tenantId, musuboBilling);
+      const overview = await musuboBillingOverview(c.env.DB, tenantId, musuboBilling);
+      const administers = ['owner', 'admin'].includes(c.get('staff')?.role ?? '');
+      const newPricing = administers ? overview : withoutAmounts(overview);
       const entitlements = await resolveTenantEntitlements(c.env.DB, billing,
         { exemptMonthlyImages: exemptMonthlyImages(c) });
       // 解約した後も、残っている未払いはここから支払える。
-      const paymentFailure = musuboBilling.status === 'past_due' || (musuboBilling.status === 'ended' && newPricing.unpaidYen > 0)
+      const paymentFailure = musuboBilling.status === 'past_due' || (musuboBilling.status === 'ended' && overview.unpaidYen > 0)
         ? await getBillingPaymentFailure(c.env.DB, {
           id: tenantId, plan_status: 'past_due',
           stripe_subscription_id: musuboBilling.core_subscription_id,
           optionsSubscriptionId: musuboBilling.options_subscription_id,
         }) : null;
       // カードは「請求」の画面を開いた時だけ、決済サービスから読む。読めない時は項目ごと返さない。
-      const card = c.req.query('view') !== 'billing' || !stripeReady(c) || !['owner', 'admin'].includes(c.get('staff')?.role ?? '') ? undefined
+      const card = c.req.query('view') !== 'billing' || !stripeReady(c) || !administers ? undefined
         : !billing.stripe_customer_id ? null
           : await stripeApi.retrieveDefaultCard(c.env, billing.stripe_customer_id).catch(() => undefined);
       const state = musuboBilling.status === 'awaiting_first_line' ? 'exempt' : entitlements.state;
@@ -564,12 +572,17 @@ hqBilling.post('/api/hq/billing/portal', requireRole('owner', 'admin'), inputJso
 
 // ================================================================ pay-now
 
-/** 未払いを、登録中のカードで今すぐ支払う。金額もカードも受け取らず、確定済みの請求だけを支払う。 */
-hqBilling.post('/api/hq/billing/pay-now', requireRole('owner', 'admin'), inputJsonBoundary(), async (c) => {
+/** 未払いを、登録中のカードで今すぐ支払う。金額は画面の合計と同じかを確かめるだけに使い、確定済みの請求だけを支払う。カードは受け取らない。 */
+hqBilling.post('/api/hq/billing/pay-now', requireRole('owner', 'admin'), inputJsonBoundary({ totalYen: ['number'] }), async (c) => {
   c.header('Cache-Control', 'no-store');
+  const body = await c.req.json<{ totalYen?: unknown } | null>().catch(() => null);
+  const totalYen = body?.totalYen;
+  if (typeof totalYen !== 'number' || !Number.isSafeInteger(totalYen) || totalYen < 1) {
+    return inputError(c, { success: false, error: '画面を読み込み直してから、お支払いください' }, 400, ['totalYen']);
+  }
   if (!stripeReady(c)) return c.json({ success: false, error: '決済の接続設定がまだありません。運営にお問い合わせください' }, 503);
   try {
-    const result = await payMusuboUnpaidInvoices(c.env, tenantOf(c));
+    const result = await payMusuboUnpaidInvoices(c.env, tenantOf(c), totalYen);
     return result.state === 'nothing'
       ? c.json({ success: false, error: 'お支払いが必要な請求は見つかりませんでした。画面を読み込み直してください' }, 409)
       : c.json({ success: true, data: result });
@@ -603,7 +616,7 @@ hqBilling.get('/api/hq/billing/invoices', requireRole('owner', 'admin'), async (
         currency: inv.currency,
         createdAt: new Date(inv.created * 1000).toISOString(),
         description: musubo ? musuboInvoiceTitle(inv, musubo) : inv.lines?.data?.[0]?.description ?? null,
-        hostedUrl: inv.hosted_invoice_url,
+        hostedUrl: musubo ? null : inv.hosted_invoice_url,
         pdfUrl: inv.invoice_pdf,
         refundedYen: inv.charge && typeof inv.charge === 'object' ? Math.max(0, inv.charge.amount_refunded) : 0,
       })),

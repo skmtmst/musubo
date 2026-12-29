@@ -1,9 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
+import { notifyToast } from '@/components/shared/toast'
 import { api } from '@/lib/api'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import type { BillingSummary } from '@/lib/hq-billing'
@@ -14,7 +15,7 @@ type Failure = NonNullable<BillingSummary['paymentFailure']>
 const time = (value: string) => new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value))
 
 /** 支払えなかった請求を、この場で支払う。カードの入力は決済サービスの画面だけで行う。 */
-export default function UnpaidCard({ failure, amountYen, count = 1, restart: restartCharge = null, card, canPay, ended = false, checking = false, onChangeCard, onPaid }: {
+export default function UnpaidCard({ failure, amountYen, count = 1, restart: restartCharge = null, card, canPay, ended = false, checking = false, onChangeCard, onPaid, onReload = onPaid }: {
   failure: Failure; amountYen: number; count?: number
   /** 戻った日に、続けて請求する分。 */
   restart?: { amountYen: number; lines: Array<{ label: string }> } | null
@@ -24,21 +25,42 @@ export default function UnpaidCard({ failure, amountYen, count = 1, restart: res
   /** カード会社の本人確認から戻った直後など、結果を待っている間。もう一度は押せない。 */
   checking?: boolean
   onChangeCard: () => void; onPaid: () => void
+  /** 額や結果を読み直す。 */
+  onReload?: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [unknown, setUnknown] = useState(false)
   const [error, setError] = useState('')
   const waiting = checking || unknown
   const restart = ended || waiting ? null : restartCharge
+  // 結果が届かないままなら、読み直して、支払うボタンに戻す。
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => { setUnknown(false); onReload() }, 180_000)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting])
   const pay = async () => {
     if (busy || waiting) return
     setBusy(true); setError('')
     try {
-      const result = await api.hqBilling.payNow()
+      const result = await api.hqBilling.payNow(amountYen + (restart?.amountYen ?? 0))
       if (!result.success) throw new Error(result.error)
       if (result.data.state === 'paid') { onPaid(); return }
-      if (result.data.state === 'action' && result.data.url) { window.location.assign(result.data.url); return }
+      if (result.data.state === 'action' && result.data.url) {
+        // カード会社の確認の画面から戻った時に、続けて押させず「確かめています」を出す。
+        window.history.replaceState(null, '', '?payment=checking')
+        window.location.assign(result.data.url); return
+      }
       if (result.data.state === 'checking') { setUnknown(true); return }
+      if (result.data.state === 'changed') {
+        notifyToast('合計が変わったので、まだ支払っていません。新しい合計を確かめてください。', { tone: 'info' })
+        onReload(); return
+      }
+      if (result.data.paidSome) {
+        notifyToast('一部だけ支払えました。残りの額を確かめてください。', { tone: 'info' })
+        onReload(); return
+      }
       setError('このカードでは支払えませんでした。カードを変更するか、カード会社に確かめてください。')
     } catch (cause) {
       const reason = japaneseDetailOf(cause)

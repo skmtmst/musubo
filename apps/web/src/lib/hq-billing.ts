@@ -104,8 +104,10 @@ export type BillingPaymentFailureView = {
 
 /** 未払いを、登録中のカードでもう一度支払った結果。 */
 export interface BillingPayNowResult {
-  /** action＝カード会社の本人確認が要る。url を開く。checking＝結果の記録を待っている。 */
-  state: 'paid' | 'declined' | 'action' | 'checking'
+  /** action＝カード会社の本人確認が要る。url を開く。checking＝結果の記録を待っている。changed＝合計が変わったので支払っていない。 */
+  state: 'paid' | 'declined' | 'action' | 'checking' | 'changed'
+  /** 何件かのうち、先の分は払えた。 */
+  paidSome?: true
   url: string | null
 }
 

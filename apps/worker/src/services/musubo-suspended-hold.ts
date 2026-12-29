@@ -1,13 +1,23 @@
 import { getMusuboTenantBilling } from '@line-crm/db';
 import type { WorkerBindings } from '../worker-bindings.js';
 import { getBillingPaymentFailure } from './billing-payment-failure.js';
-import { reportLostContract } from './musubo-ops-notice.js';
+import { reportLostContract, reportStuckRestart } from './musubo-ops-notice.js';
 import { nextChargeDate, refreshMusuboUsage, reconcileMusuboRecurringPrices } from './musubo-recurring-prices.js';
 import { missedMusuboContracts } from './musubo-restart-charge.js';
 import { stripeApi } from './stripe-api.js';
 
 const PAGE_SIZE = 50;
 const holdId = (tenantId: string) => `musubo-hold:${tenantId}`;
+
+const stuckId = (tenantId: string) => `musubo-hold-stuck:${tenantId}`;
+
+/** 戻せないまま1時間が過ぎたら、運営に1回知らせる。使えているのに請求が始まらない状態を残さない。 */
+async function noteStuckRestart(env: WorkerBindings, tenantId: string, now: Date): Promise<void> {
+  await env.DB.prepare("INSERT INTO billing_events (id,type,tenant_id,summary) VALUES (?,'musubo.hold_stuck',?,?) ON CONFLICT(id) DO NOTHING")
+    .bind(stuckId(tenantId), tenantId, now.toISOString()).run();
+  const first = await env.DB.prepare('SELECT summary FROM billing_events WHERE id=?').bind(stuckId(tenantId)).first<{ summary: string }>();
+  if (first && now.getTime() - Date.parse(first.summary) >= 3_600_000) await reportStuckRestart(env, tenantId, first.summary);
+}
 
 async function setPaused(env: WorkerBindings, tenantId: string, paused: boolean, now: Date): Promise<void> {
   const billing = await getMusuboTenantBilling(env.DB, tenantId);
@@ -25,7 +35,9 @@ async function setPaused(env: WorkerBindings, tenantId: string, paused: boolean,
     if (current.metadata?.tenant_id !== tenantId) throw new Error('The contract does not belong to this tenant');
     if (['canceled', 'incomplete_expired'].includes(current.status) || Boolean(current.pause_collection) === paused) continue;
     const changed = missed.includes(purpose)
-      ? await stripeApi.restartMusuboCollection(env, id, `musubo-restart-${id}-${current.current_period_start ?? 0}`)
+      ? await stripeApi.restartMusuboCollection(env, id,
+        // 決済サービスの一時的な失敗が同じ番号で返り続けないよう、1時間で番号を替える。始まった後は上で飛ばす。
+        `musubo-restart-${id}-${current.current_period_start ?? 0}-${Math.floor(now.getTime() / 3_600_000)}`)
       : await stripeApi.setMusuboCollectionPaused(env, id, paused);
     if (Boolean(changed.pause_collection) !== paused) throw new Error('The billing pause was not confirmed');
     if (missed.includes(purpose) && (purpose === 'core' || billing.billing_interval === 'year')) {
@@ -87,8 +99,12 @@ export async function sweepMusuboSuspendedHolds(env: WorkerBindings, now = new D
       await env.DB.prepare("UPDATE billing_events SET summary='releasing' WHERE id=?").bind(holdId(row.tenant_id)).run();
       await setPaused(env, row.tenant_id, false, now);
       await env.DB.prepare("UPDATE billing_events SET summary='released' WHERE id=?").bind(holdId(row.tenant_id)).run();
+      await env.DB.prepare('DELETE FROM billing_events WHERE id=?').bind(stuckId(row.tenant_id)).run();
       result.released += 1;
-    } catch { result.failed += 1; }
+    } catch {
+      result.failed += 1;
+      await noteStuckRestart(env, row.tenant_id, now).catch(() => undefined);
+    }
   }
   // 1時間に1回、止まっている会社の友だちの数を新しくする。LINEから取れない時は、最後に確かめた数のまま。
   if (now.getUTCMinutes() < 5) {

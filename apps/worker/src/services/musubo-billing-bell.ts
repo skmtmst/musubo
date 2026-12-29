@@ -40,7 +40,7 @@ export async function ringBillingFailure(db: D1Database, tenantId: string, notic
   const [title, body] = phase === 'failed'
     ? [`${amount}のお支払いができませんでした`, `${deadline}までにお支払いください。過ぎると、配信などが止まります。`]
     : phase === 'day_six' ? ['明日、配信などが止まります', `${deadline}までに、${amount}をお支払いください。`]
-      : ['配信などを止めています', `${amount}をお支払いいただくと、すぐに戻ります。`];
+      : ['配信などを止めています', '「請求」を開いて、今日のお支払いの合計を確かめてください。お支払いが終わると、元に戻ります。'];
   const created = await createNotificationOnce(db, { eventType: BILLING_BELL_EVENT, title, body, channel: 'dashboard',
     metadata: { tenantId, invoiceId: notice.episode, phase, amountYen: notice.amountYen },
     sameKeys: ['invoiceId', 'phase'], lineAccountId: line.line_account_id, category: 'error' });

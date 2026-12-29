@@ -210,11 +210,12 @@ function BillingInner({ place }: { place: 'hq' | 'store' }) {
     return frame(<ListState permissionScope="hq" kind="error" title="契約状況を読み込めませんでした" description="通信の状態を確認して、もう一度お試しください。" onRetry={() => void load(true)} />)
   }
 
+  if (summary.newPricing && role && !canAdministerRole(role)) return frame(<ListState permissionScope="hq" kind="forbidden" />, false)
   if (summary.newPricing) {
     return frame(<>
       {error ? <Notice tone="danger" message={error} /> : null}
       <MusuboBilling pricing={summary.newPricing} paymentFailure={summary.paymentFailure} invoices={invoices} invoiceFailed={invoiceFailed}
-        onRetry={() => void load(true)} portalAvailable={summary.portalAvailable}
+        onRetry={() => { if (params.get('payment')) router.replace(place === 'store' ? '/settings/billing' : '/hq/billing'); void load(true) }} portalAvailable={summary.portalAvailable}
         canManagePayment={canAdministerRole(role)} canEnd={role === 'owner'} checking={params.get('payment') === 'checking'}
         onMoreInvoices={invoicesAfter ? () => { void moreInvoices() } : null} onPortal={() => { void portal() }} />
     </>, false)
