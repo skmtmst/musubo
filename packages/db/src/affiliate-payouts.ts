@@ -1324,9 +1324,11 @@ export async function listUnpaidAccountSettlements(
   const rows = await db.prepare(`
     SELECT s.id AS settlementId, s.version, s.period_from AS periodFrom,
            s.period_to AS periodTo, s.total_amount_minor AS totalAmount,
-           (SELECT COUNT(DISTINCT COALESCE(sl.affiliate_id, sl.affiliate_id_history))
-              FROM affiliate_settlement_lines sl
-             WHERE sl.settlement_id = s.id AND sl.status = 'included') AS payeeCount
+           (SELECT COUNT(*) FROM (
+             SELECT 1 FROM affiliate_settlement_lines sl
+             WHERE sl.settlement_id = s.id AND sl.status = 'included'
+             GROUP BY COALESCE(sl.affiliate_id, sl.affiliate_id_history)
+             HAVING SUM(sl.amount_minor) >= 1)) AS payeeCount
       FROM affiliate_settlements s
      WHERE s.organization_id = ? AND s.line_account_id = ?
        AND s.state = 'closed'

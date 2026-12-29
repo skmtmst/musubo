@@ -26,6 +26,8 @@ describe('月をまたぐ未払い', () => {
     add('offset', 'closed', 't', 's', '07', 1000);
     sqlite.prepare(`INSERT INTO affiliate_settlement_lines (id,settlement_id,affiliate_id_history,adjustment_id_history,amount_minor) VALUES ('offset-minus','offset','person','adjustment',-1000)`).run();
     expect((await listUnpaidAccountSettlements(db, {tenantId:'t',lineAccountId:'s',offset:0})).items.map(x => x.settlementId)).toEqual(['sep']);
+    sqlite.prepare(`INSERT INTO affiliate_settlement_lines (id,settlement_id,affiliate_id_history,entry_id_history,amount_minor) VALUES ('sep-zero','sep','zero-person','zero-entry',0), ('sep-negative','sep','negative-person','negative-entry',-1000)`).run();
+    expect((await listUnpaidAccountSettlements(db, {tenantId:'t',lineAccountId:'s',offset:0})).items[0].payeeCount).toBe(1);
     for (let i=0;i<110;i++) add(`more-${String(i).padStart(3,'0')}`);
     const first = await listUnpaidAccountSettlements(db,{tenantId:'t',lineAccountId:'s',offset:0});
     const second = await listUnpaidAccountSettlements(db,{tenantId:'t',lineAccountId:'s',offset:50});
