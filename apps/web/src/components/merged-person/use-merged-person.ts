@@ -38,10 +38,12 @@ export function useMergedPerson(personId: string, selectedAccountId: string | nu
   const setUnlinkTarget = useCallback((friend: MergedPersonLinkedFriend | null) => {
     if (!friend) { setUnlinkSnapshot(null); return }
     if (!canManage || !person || person.id !== personId || !person.linkedFriends.some(item => item.friendId === friend.friendId)) return
+    setSaveError('')
     setUnlinkSnapshot({ friend, personId, revision: person.revision, epoch: scope.current.epoch })
   }, [canManage, person, personId])
   const [mileageRetention, setMileageRetention] = useState('')
   useEffect(() => { setMileageRetention('') }, [unlinkSnapshot])
+  useEffect(() => { setMileageRetention(''); setSaveError('') }, [personId])
   const [unlinkReason, setUnlinkReason] = useState('')
   const [unlinking, setUnlinking] = useState(false)
 
