@@ -116,9 +116,7 @@ export async function processMusuboBillingEvent(input: {
         .bind(new Date().toISOString(), tenantId, subscriptionId,
           subjectId, tenantId, subscriptionId, event.id));
     } else if (kind === 'core' && event.type === 'invoice.paid'
-      // A 100% discount makes the first cycle a paid zero-yen invoice. It still ends the free period.
-      && ((invoice.amount_due ?? 0) > 0 || invoice.billing_reason === 'subscription_cycle')
-      && (invoice.amount_paid ?? 0) >= (invoice.amount_due ?? 0)
+      && (invoice.amount_due ?? 0) > 0 && (invoice.amount_paid ?? 0) >= (invoice.amount_due ?? 0)
       && billing.first_charge_date && created >= musuboChargeDateEpoch(billing.first_charge_date)) {
       statements.push(db.prepare(`UPDATE musubo_tenant_billing SET status='active',updated_at=?
         WHERE tenant_id=? AND core_subscription_id=? AND status IN ('trialing','active','past_due')

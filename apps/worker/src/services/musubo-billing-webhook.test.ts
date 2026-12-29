@@ -119,25 +119,3 @@ it('records next renewal dates only from paid subscription cycles and never move
   expect(updated?.next_annual_renewal_at).toBe('2027-12-09');
   expect(updated?.next_monthly_charge_at).toBe('2027-01-09');
 });
-
-it('ends the free period with the zero-yen first cycle of a 100% discount, but not with the trial-start invoice', async () => {
-  const fixture = createTestD1();
-  const tenantId = DEFAULT_TENANT_ID;
-  fixture.raw.prepare(`INSERT INTO musubo_tenant_billing
-    (tenant_id,pricing_snapshot_json,billing_interval,status,first_line_activated_at,
-      first_charge_date,core_subscription_id,options_subscription_id,created_at,updated_at)
-    VALUES (?,'{}','month','trialing','2026-11-09','2026-12-09','sub_core','sub_options','2026-11-09','2026-11-09')`)
-    .run(tenantId);
-  const billing = (await getMusuboTenantBilling(fixture.db, tenantId))!;
-  const zero = async (id: string, reason: string, at: string) => {
-    fixture.raw.prepare(`INSERT INTO billing_events (id,type,tenant_id,summary)
-      VALUES (?,'invoice.paid',?,'pending')`).run(id, tenantId);
-    await processMusuboBillingEvent({ db: fixture.db, tenantId, customerId: 'cus_1', billing,
-      event: { id, type: 'invoice.paid', created: Date.parse(at) / 1000,
-        data: { object: { id: `in_${id}`, customer: 'cus_1', subscription: 'sub_core',
-          amount_due: 0, amount_paid: 0, currency: 'jpy', billing_reason: reason } } } });
-    return (await getMusuboTenantBilling(fixture.db, tenantId))?.status;
-  };
-  expect(await zero('start', 'subscription_create', '2026-11-09T01:00:00Z')).toBe('trialing');
-  expect(await zero('cycle', 'subscription_cycle', '2026-12-08T16:00:00Z')).toBe('active');
-});
