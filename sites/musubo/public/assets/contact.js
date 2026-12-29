@@ -55,7 +55,7 @@
       const failed = document.getElementById('ask-failed');
       failed.hidden = true; submit.disabled = true; submit.textContent = '送っています…';
       try {
-        const response = await fetch('https://api.musubo.jp/api/public/inquiries', {
+        const response = await fetch(form.dataset.api + '/api/public/inquiries', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), requestId, seconds: Math.round((Date.now() - opened) / 1000), turnstileToken: token }),
         });
         if (!response.ok) throw new Error(response.status === 429 && (await response.json().catch(() => ({}))).retry === 'day' ? '429-day' : String(response.status));

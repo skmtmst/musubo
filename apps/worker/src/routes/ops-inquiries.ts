@@ -1,4 +1,4 @@
-import { Hono, type Context } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import {
   countSupportTicketsByStage, formatTicketNo, getInquiry, getInquiryDraft, INQUIRY_SEND_TIMEOUT_MS, listInquiries, listInquiryMessages,
   openSupportCounts, opsMenuCounts, recordPlatformAudit, saveInquiryDraft, setInquirySpam, SUPPORT_PRIORITIES, SUPPORT_PRIORITY_LABELS,
@@ -7,7 +7,7 @@ import {
 } from '@line-crm/db';
 import { logger } from '@line-crm/shared/server';
 import { inquiryAddress, MANUAL_SPAM_REASON, readAttachments, replyToInquiry, resendInquiryReply, sendReceived } from '../features/ops-inquiries/index.js';
-import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
+import { inputError } from '../lib/input-errors.js';
 import { buildOffsetListResponse, parseOffsetPaging } from '../lib/list-paging.js';
 import { requirePlatformAdmin, requirePlatformAdminWrite } from '../middleware/platform-admin.js';
 import { clientIp } from '../services/admin-session.js';
@@ -71,6 +71,15 @@ async function audit(c: Context<Env>, action: 'ticket.view' | 'ticket.reply' | '
   });
 }
 
+type Handler = (c: Context<Env>) => Promise<Response>;
+/** 契約前の方の番号の時だけ答える。契約者の番号は、次の routes/ops-support.ts へ渡す。 */
+const forInquiry = (handler: Handler): MiddlewareHandler<Env> => (c, next) => c.req.param('id')?.startsWith('inq_') ? handler(c) : next();
+const forInquiryWrite = (handler: Handler): MiddlewareHandler<Env> => forInquiry(async (c) => {
+  let answer: Response | undefined;
+  const denied = await requirePlatformAdminWrite()(c, async () => { answer = await handler(c); });
+  return denied instanceof Response ? denied : answer!;
+});
+
 const missing = (c: Context<Env>) => c.json({ success: false, error: 'お問い合わせが見つかりません' }, 404);
 
 opsInquiries.get('/api/ops/menu-counts', async (c) => c.json({ success: true, data: await opsMenuCounts(c.env.DB) }));
@@ -99,7 +108,7 @@ opsInquiries.get('/api/ops/support/tickets', async (c, next) => {
 });
 
 opsInquiries.get('/api/ops/support/files/:id/:owner/:index', async (c) => {
-  const row = await getInquiry(c.env.DB, c.req.param('id'));
+  const row = await getInquiry(c.env.DB, c.req.param('id')!);
   const owner = c.req.param('owner');
   const raw = !row ? null : owner === 'first' ? row.attachments : (await listInquiryMessages(c.env.DB, row.id)).find((message) => message.id === owner)?.attachments;
   const file = raw ? readAttachments(raw)[Number(c.req.param('index'))] : undefined;
@@ -113,8 +122,8 @@ opsInquiries.get('/api/ops/support/files/:id/:owner/:index', async (c) => {
   });
 });
 
-opsInquiries.get('/api/ops/support/tickets/:id{inq_[^/]+}', async (c) => {
-  const row = await getInquiry(c.env.DB, c.req.param('id'));
+opsInquiries.get('/api/ops/support/tickets/:id', forInquiry(async (c) => {
+  const row = await getInquiry(c.env.DB, c.req.param('id')!);
   if (!row) return missing(c);
   const [messages, draft] = await Promise.all([listInquiryMessages(c.env.DB, row.id), getInquiryDraft(c.env.DB, row.id)]);
   await audit(c, 'ticket.view', row).catch(() => { logger.error('ops_inquiries.view_audit_failed'); });
@@ -127,25 +136,25 @@ opsInquiries.get('/api/ops/support/tickets/:id{inq_[^/]+}', async (c) => {
       draft: draft ? { body: draft.body, updatedAt: draft.updated_at } : null,
     },
   });
-});
+}));
 
-opsInquiries.patch('/api/ops/support/tickets/:id{inq_[^/]+}', requirePlatformAdminWrite(), inputJsonBoundary(), async (c) => {
+opsInquiries.patch('/api/ops/support/tickets/:id', forInquiryWrite(async (c) => {
   const body = await c.req.json<{ stage?: unknown; priority?: unknown }>().catch(() => null);
   if (!body) return inputError(c, { success: false, error: '内容を読み取れませんでした' }, 400, []);
   if (body.stage !== undefined && !isStage(body.stage)) return inputError(c, { success: false, error: '状態の値が正しくありません' }, 400, ['stage']);
   if (body.priority !== undefined && !isPriority(body.priority)) return inputError(c, { success: false, error: '優先度の値が正しくありません' }, 400, ['priority']);
   if (!body.stage && !body.priority) return inputError(c, { success: false, error: '変更する項目がありません' }, 400, ['stage', 'priority']);
-  const before = await getInquiry(c.env.DB, c.req.param('id'));
+  const before = await getInquiry(c.env.DB, c.req.param('id')!);
   if (!before) return missing(c);
   const after = (await updateInquiry(c.env.DB, before.id, { stage: body.stage, priority: body.priority }))!;
   if (after.stage !== before.stage) await audit(c, 'ticket.stage.change', after, { from: before.stage, to: after.stage });
   return c.json({ success: true, data: serializeInquiry(c, after) });
-});
+}));
 
-opsInquiries.post('/api/ops/support/tickets/:id{inq_[^/]+}/spam', requirePlatformAdminWrite(), inputJsonBoundary(), async (c) => {
+opsInquiries.post('/api/ops/support/tickets/:id/spam', forInquiryWrite(async (c) => {
   const body = await c.req.json<{ spam?: unknown }>().catch(() => null);
   if (typeof body?.spam !== 'boolean') return inputError(c, { success: false, error: '内容を読み取れませんでした' }, 400, ['spam']);
-  const before = await getInquiry(c.env.DB, c.req.param('id'));
+  const before = await getInquiry(c.env.DB, c.req.param('id')!);
   if (!before) return missing(c);
   if (Boolean(before.spam_reason) !== body.spam) {
     const after = (await setInquirySpam(c.env.DB, before, body.spam ? MANUAL_SPAM_REASON : null))!;
@@ -154,15 +163,15 @@ opsInquiries.post('/api/ops/support/tickets/:id{inq_[^/]+}/spam', requirePlatfor
     if (!body.spam) await sendReceived(c.env, after);
   }
   return c.json({ success: true, data: { ticketLabel: formatTicketNo(before.ticket_no) } });
-});
+}));
 
-opsInquiries.post('/api/ops/support/tickets/:id{inq_[^/]+}/reply', requirePlatformAdminWrite(), inputJsonBoundary(), async (c) => {
+opsInquiries.post('/api/ops/support/tickets/:id/reply', forInquiryWrite(async (c) => {
   const body = await c.req.json<{ body?: unknown; nextStage?: unknown }>().catch(() => null);
   const text = typeof body?.body === 'string' ? body.body.trim() : '';
   if (!text) return inputError(c, { success: false, error: '返信を入力してください' }, 400, ['body']);
   if (text.length > REPLY_MAX) return inputError(c, { success: false, error: `返信は${REPLY_MAX}文字以内で入力してください` }, 400, ['body']);
   if (body?.nextStage !== undefined && !isStage(body.nextStage)) return inputError(c, { success: false, error: '状態の値が正しくありません' }, 400, ['nextStage']);
-  const row = await getInquiry(c.env.DB, c.req.param('id'));
+  const row = await getInquiry(c.env.DB, c.req.param('id')!);
   if (!row) return missing(c);
   if (row.spam_reason) return c.json({ success: false, error: '迷惑の疑いで分けています。返信するには、先に「迷惑メールではない」を押してください' }, 409);
   if (row.stage === 'closed') return c.json({ success: false, error: 'クローズしたお問い合わせには返信できません。先に状態を戻してください' }, 409);
@@ -173,24 +182,26 @@ opsInquiries.post('/api/ops/support/tickets/:id{inq_[^/]+}/reply', requirePlatfo
   await audit(c, 'ticket.reply', after, { sent: result.sent });
   const message = (await listInquiryMessages(c.env.DB, row.id)).find((item) => item.id === result.message.id)!;
   return c.json({ success: true, data: { ticket: serializeInquiry(c, after), message: serializeMessage(c, message), mailSent: result.sent, mailSkippedReason: result.sent ? null : 'send_failed' } }, 201);
-});
+}));
 
-opsInquiries.post('/api/ops/support/tickets/:id{inq_[^/]+}/messages/:messageId/resend', requirePlatformAdminWrite(), async (c) => {
-  const row = await getInquiry(c.env.DB, c.req.param('id'));
+opsInquiries.post('/api/ops/support/tickets/:id/messages/:messageId/resend', forInquiryWrite(async (c) => {
+  const row = await getInquiry(c.env.DB, c.req.param('id')!);
   if (!row) return missing(c);
   if (row.spam_reason) return c.json({ success: false, error: '迷惑の疑いで分けています。先に「迷惑メールではない」を押してください' }, 409);
-  const result = await resendInquiryReply(c.env, row, c.req.param('messageId'));
+  const result = await resendInquiryReply(c.env, row, c.req.param('messageId')!);
   if (!result) return c.json({ success: false, error: 'この返信は、もう送ってあるか、いま送っている途中です。読み直してください' }, 409);
   await audit(c, 'ticket.reply', row, { sent: result.sent, resend: true });
   return c.json({ success: true, data: { mailSent: result.sent } });
-});
+}));
 
-opsInquiries.on(['PUT', 'DELETE'], '/api/ops/support/tickets/:id{inq_[^/]+}/draft', requirePlatformAdminWrite(), async (c) => {
+const saveDraft = forInquiryWrite(async (c) => {
   const body = c.req.method === 'PUT' ? await c.req.json<{ body?: unknown }>().catch(() => null) : null;
   const text = typeof body?.body === 'string' ? body.body : '';
   if (text.length > REPLY_MAX) return inputError(c, { success: false, error: `下書きは${REPLY_MAX}文字以内です` }, 400, ['body']);
-  const row = await getInquiry(c.env.DB, c.req.param('id'));
+  const row = await getInquiry(c.env.DB, c.req.param('id')!);
   if (!row) return missing(c);
   const draft = await saveInquiryDraft(c.env.DB, { inquiryId: row.id, body: text, staffId: c.get('staff').id });
   return c.json({ success: true, data: draft ? { body: draft.body, updatedAt: draft.updated_at } : null });
 });
+opsInquiries.put('/api/ops/support/tickets/:id/draft', saveDraft);
+opsInquiries.delete('/api/ops/support/tickets/:id/draft', saveDraft);

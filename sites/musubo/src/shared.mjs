@@ -25,21 +25,6 @@ export function isHttpsOrigin(value) {
   }
 }
 
-export function isSupportLine(value) {
-  try {
-    const url = new URL(value);
-    return (
-      url.protocol === "https:" &&
-      !url.username &&
-      !url.password &&
-      ["lin.ee", "line.me"].includes(url.hostname) &&
-      url.pathname !== "/"
-    );
-  } catch {
-    return false;
-  }
-}
-
 export function publicationIssues(config) {
   const issues = [];
   if (!isHttpsOrigin(config.origin)) issues.push("サイトの公開URL");

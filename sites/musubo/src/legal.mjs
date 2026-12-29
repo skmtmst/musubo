@@ -1,4 +1,5 @@
-import { escapeHtml as e, button, isSupportLine } from "./shared.mjs";
+import { readFileSync } from "node:fs";
+import { escapeHtml as e, button } from "./shared.mjs";
 
 const pending = (value, label) =>
   value
@@ -11,18 +12,18 @@ const field = (id, label, control, required) =>
   `<div class="ask-field" data-field="${id}"><label for="ask-${id}">${label}<span class="${required ? "must" : "any"}">${required ? "必須" : "任意"}</span></label>${control}<p class="ask-error" id="ask-${id}-error" hidden></p></div>`;
 const input = (id, type, autocomplete, placeholder, max) =>
   `<input id="ask-${id}" name="${id}" type="${type}" autocomplete="${autocomplete}" placeholder="${placeholder}" maxlength="${max}" aria-describedby="ask-${id}-error">`;
-const TOPICS = ["料金について知りたい", "できることを知りたい", "画面を見ながら説明を聞きたい", "そのほか"];
+// 選択肢の言葉は Worker の確認と同じファイルから読む。別々に書くと、片方だけ直した時に送れなくなる。
+const { topics: TOPICS, sources: SOURCES } = JSON.parse(readFileSync(new URL("../../../packages/shared/src/inquiry-form.json", import.meta.url), "utf8"));
 // 左の絵：むすぼん3人の吹き出し（| で行を分ける）
 const VOICES = [["trouble", "料金は、|どのくらい？"], ["think", "うちの業種でも、|使える？"], ["hello", "画面を見ながら|聞きたい！"]];
-const SOURCES = ["検索", "SNS", "知り合いの紹介", "代理店の紹介", "そのほか"];
 
 /** お問い合わせのフォーム。送る先は運営コンソールの「お問い合わせ › 新規のお客さま」。 */
-function contactForm(operator, app) {
+function contactForm(operator, app, api) {
   return `<div class="ask"><div class="ask-side"><div class="ask-hello"><h2><span>はじめる前の「？」を、</span><span>そのまま、どうぞ。</span></h2>
 <ul class="ask-trio">${VOICES.map(([face, text]) => `<li><p>${text.split("|").map((x) => `<span>${x}</span>`).join("")}</p><img src="/assets/musubon-${face}.svg" alt="" width="296" height="306"></li>`).join("")}</ul>
 <svg class="ask-cord" viewBox="0 0 600 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 14C90 14 120 30 200 26S330 8 400 14S520 30 600 18"/></svg></div>
 <div class="ask-facts"><p><strong>2営業日以内に、メールでお返事します。</strong><br>フォームは24時間受け付けています。返信は平日10:00〜18:00（土日祝・年末年始を除く）です。</p><div class="ask-member"><strong>ご契約中の方</strong><p>管理画面の「お問い合わせ」からお送りください。お店の設定を見ながらお答えできます。</p><a href="${app}/login">管理画面を開く</a></div></div></div>
-<form class="ask-form" id="ask-form" novalidate>
+<form class="ask-form" id="ask-form" data-api="${e(api)}" novalidate>
 ${field("company", "会社名・店名", input("company", "text", "organization", "例：見本カフェ", 100), true)}
 ${field("name", "お名前", input("name", "text", "name", "例：山田 花子", 60), true)}
 ${field("email", "メールアドレス", input("email", "email", "email", "例：hanako@example.com", 254), true)}
@@ -117,7 +118,7 @@ export function legalBody(kind, config, production) {
       section("1. 個人情報取扱事業者", company) +
       section(
         "2. 取り扱う情報",
-        "利用者の会社・店舗情報、氏名、メールアドレス、アカウント情報、契約・請求情報、お問い合わせ内容、アクセスログ等を取り扱います。また、利用者の業務に伴い、LINEのユーザー識別情報、プロフィール、メッセージ、タグ・属性、フォームの回答、予約情報、アップロード画像等を利用者から預かって処理する場合があります。Googleビジネスプロフィールを接続した場合にGoogleから取得する情報とその取扱いは第6項に、Instagramを接続した場合にInstagramから取得する情報とその取扱いは第7項に、それぞれ定めます。",
+        "利用者の会社・店舗情報、氏名、メールアドレス、アカウント情報、契約・請求情報、お問い合わせ内容、アクセスログ等を取り扱います。お問い合わせのフォームでは、会社名・店名、お名前、メールアドレス、お問い合わせの内容と、musuboを知ったきっかけを取り扱います。また、利用者の業務に伴い、LINEのユーザー識別情報、プロフィール、メッセージ、タグ・属性、フォームの回答、予約情報、アップロード画像等を利用者から預かって処理する場合があります。Googleビジネスプロフィールを接続した場合にGoogleから取得する情報とその取扱いは第6項に、Instagramを接続した場合にInstagramから取得する情報とその取扱いは第7項に、それぞれ定めます。",
       ) +
       section(
         "3. 利用目的",
@@ -129,7 +130,7 @@ export function legalBody(kind, config, production) {
       ) +
       section(
         "5. 委託と外部サービス",
-        "運用基盤としてXserverおよびCloudflare、メッセージ連携としてLINE、店舗情報・口コミ連携としてGoogle（Googleビジネスプロフィール）、写真・文章の同時投稿としてMeta（Instagram）、課金機能としてStripe、AIによる文章・画像生成としてOpenAI等の外部サービスを利用する構成です。利用する機能に応じて、提供に必要な情報が各サービスで処理されます。AI画像生成では、入力した生成条件および選択した参照画像を画像生成サービスへ送信します。不要な個人情報や秘密情報は入力しないでください。当社は、必要な範囲で委託先を選定・監督します。",
+        "運用基盤としてXserverおよびCloudflare（お問い合わせのメールの送受信と、フォームがロボットから送られていないかの確認を含みます）、メッセージ連携としてLINE、店舗情報・口コミ連携としてGoogle（Googleビジネスプロフィール）、写真・文章の同時投稿としてMeta（Instagram）、課金機能としてStripe、AIによる文章・画像生成としてOpenAI等の外部サービスを利用する構成です。利用する機能に応じて、提供に必要な情報が各サービスで処理されます。AI画像生成では、入力した生成条件および選択した参照画像を画像生成サービスへ送信します。不要な個人情報や秘密情報は入力しないでください。当社は、必要な範囲で委託先を選定・監督します。",
       ) +
       section(
         "6. Googleビジネスプロフィール連携で取り扱うGoogleユーザーデータ",
@@ -149,11 +150,11 @@ export function legalBody(kind, config, production) {
       ) +
       section(
         "10. Cookieとアクセス情報",
-        "サービスサイト自体には広告配信・アクセス解析タグを設置しておらず、独自のCookieやブラウザーへの情報保存も行いません。サーバー等では安全な運用のため、IPアドレスやアクセス日時等のログが記録される場合があります。リンク先の管理システムでは、ログインの維持や不正登録の防止等のためCookie等を使用します。",
+        "サービスサイト自体には広告配信・アクセス解析タグを設置しておらず、独自のCookieやブラウザーへの情報保存も行いません。サーバー等では安全な運用のため、IPアドレスやアクセス日時等のログが記録される場合があります。リンク先の管理システムでは、ログインの維持や不正登録の防止等のためCookie等を使用します。お問い合わせのページでは、ロボットからの送信を防ぐためにCloudflareの確認の仕組み（Turnstile）を使い、IPアドレスやブラウザーの情報がCloudflareで処理されます。",
       ) +
       section(
         "11. 保存期間と削除",
-        `情報は利用目的、契約上の必要性および法令に基づく保存義務に応じて管理します。契約終了後の保存期間、削除時期、バックアップの取扱い：${pending(legal.retention, "確認中")}。`,
+        `情報は利用目的、契約上の必要性および法令に基づく保存義務に応じて管理します。契約終了後の保存期間、削除時期、バックアップの取扱い：${pending(legal.retention, "確認中")}<br>契約前のお問い合わせの内容は、最後のやり取りから2年で削除します。迷惑な送信の疑いがある物は30日で削除します。`,
       ) +
       section(
         "12. 開示・訂正・利用停止等の請求",
@@ -230,7 +231,7 @@ export function legalBody(kind, config, production) {
         .join("") +
       "</dl>";
   } else {
-    content = contactForm(operator, app);
+    content = contactForm(operator, app, production ? config.productionApiOrigin : config.stagingApiOrigin);
   }
   const heading =
     kind === "legal"
