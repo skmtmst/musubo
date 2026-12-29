@@ -284,3 +284,22 @@ it('拒否後に状態が読み直せなければ控えを残す', async () => {
   await reconcilePayoutExport('acc-1', { ...PAST, settlementId: 'past' }, 'b-past', false)
   expect(readHeldPayoutExport('b-past')?.key).toBe('mine')
 })
+
+it.each([[409, false], [403, true]])('ほかの人が書き出した締めを受け取ろうとして%dで断られた時、控えが残るか（%s）', async (status, kept) => {
+  holdPayoutExport('b-past', { key: 'mine', version: 1, context: { accountId: 'acc-1', settlementId: 'past', ...PAST, totalAmount: 1000, payeeCount: 1 } })
+  s.batchState = 'exported'
+  s.exportKey = 'someone-else'
+  s.onExport = () => json({ success: false, error: '支払バッチが更新されています', code: 'VERSION_CONFLICT' }, status)
+  render(view('acc-1'))
+  fireEvent.click(await screen.findByRole('button', { name: 'CSVを受け取る' }))
+  const dialog = await screen.findByRole('dialog')
+  fireEvent.change(await within(dialog).findByLabelText('パスワード'), { target: { value: 'secret' } })
+  const send = within(dialog).getByRole('button', { name: /^確認して/ })
+  await waitFor(() => expect(send).toHaveProperty('disabled', false))
+  fireEvent.click(send)
+  await waitFor(() => expect(s.exportCalls).toBe(1))
+  await waitFor(() => expect(Boolean(readHeldPayoutExport('b-past'))).toBe(kept))
+  if (kept) return
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'CSVを受け取る' })).toBeNull())
+  expect(toastSpy.mock.calls.flat().join('')).toContain('すでに書き出し済み')
+})

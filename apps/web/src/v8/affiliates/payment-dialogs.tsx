@@ -559,7 +559,9 @@ export function PayoutStepUpDialog({
     } catch (cause) {
       const uncertain = isUncertainFailure(cause)
       const refused = sent && isApiErrorInstance(cause) && [400, 401, 403, 404, 409, 422, 428, 429].includes(cause.status)
-      const reconciled = refused ? await reconcilePayoutExport(accountId, period, mine.id, Boolean(previous)) : null
+      /* 404・409は、控えの鍵が書き出した時の鍵ではない返事。書き出し済みでも、この控えでは受け取れない。 */
+      const receivable = Boolean(previous) && isApiErrorInstance(cause) && ![404, 409].includes(cause.status)
+      const reconciled = refused ? await reconcilePayoutExport(accountId, period, mine.id, receivable) : null
       if (!stillShown()) {
         if (sent && uncertain) announceAwayPayout(accountName, 'uncertain')
         return
