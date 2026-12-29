@@ -53,7 +53,7 @@ describe('届かなかった通知の読み直し', () => {
     const list = events([event('evt_1', 'invoice.payment_failed', core)]);
     expect(await replayMusuboBillingEvents(env, { since: new Date(0) })).toEqual({ applied: 1, unresolved: 0, failed: 0 });
     expect(status()).toEqual({ status: 'past_due' });
-    // 7日の数え始めは、読み直した時ではなく、支払えなかった時。
+    // 7日は、支払えなかった時から数える。
     expect((await getBillingPaymentFailure(fixture.db, { id: DEFAULT_TENANT_ID, plan_status: 'past_due', stripe_subscription_id: 'sub_core' }, NOW))
       ?.graceDeadlineAt).toBe('2027-06-04T01:00:00.000Z');
     list.mockResolvedValue({ data: [event('evt_2', 'invoice.paid', paid(core), at('2027-05-29T02:59:00Z')), event('evt_1', 'invoice.payment_failed', core)], has_more: false });
