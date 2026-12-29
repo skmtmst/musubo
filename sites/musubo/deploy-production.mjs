@@ -53,7 +53,7 @@ export const publicFiles = [
   "assets/fonts/Medium.woff2",
   "assets/fonts/Bold.woff2",
   "assets/fonts/ExtraBold.woff2",
-  "assets/fonts/OFL.txt",
+  "assets/fonts/OFL.license",
 ];
 // Every before-state a deploy may start from, newest first.
 export const knownPublicFiles = [publicFiles, home3dPublicFiles, flatPublicFiles, legacyPublicFiles];

@@ -64,6 +64,7 @@
 - [一斉配信で送る日時を決めると人数を数えられない不具合の反映履歴](release-log/unreleased/711-claude-broadcast-count.md)
 - [12/28の列車と利用条件の変更の反映履歴](release-log/unreleased/713-claude-train-1228.md)
 - [利用の再開が取り消される不具合の反映履歴](release-log/unreleased/709-claude-resume-termination.md)
+- [公開サイトの明朝の書体の作り直し方](../sites/musubo/design/README.md) — 文字を足した時の手順。確認 2026-12-29。
 - [公開サイトのトップ（むすぼんの3D）のコード案内](../sites/musubo/home3d/README.md)
 - [公開サイトのトップを3Dのページに置きかえる反映履歴](release-log/unreleased/707-claude-site-3d-home.md)
 - [代理店のしくみ（登録リンク・報酬・代理店の画面）の反映履歴](release-log/unreleased/706-claude-agency.md) — 反映履歴、確認 2026-12-28。
