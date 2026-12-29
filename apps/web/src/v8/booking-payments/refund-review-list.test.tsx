@@ -98,3 +98,9 @@ it('読み直しの連打と読込中の再押下でも追加取得は1回だけ
  await screen.findByText('payment-a')
  expect(net.refundReviews).toHaveBeenCalledTimes(3)
 })
+
+it('100件を超える場合は全体の件数と表示の順序・上限を伝える', async () => {
+ net.refundReviews.mockResolvedValueOnce({success:true,data:{items:[item],total:123}})
+ render(<RefundReviewList accountId="a" canEdit />)
+ expect(await screen.findByText('全体 123件（古い順に100件を表示）')).toBeTruthy()
+})

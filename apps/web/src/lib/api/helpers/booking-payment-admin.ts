@@ -125,7 +125,7 @@ export const bookingPaymentAdminApi = {
   records: (accountId: string, filter: { q?: string; status?: string; method?: string; period?: string; limit?: number; offset?: number } = {}) =>
     fetchApi<Result<PaymentRecordsPage>>(`/api/booking/admin/payments?${q(accountId, filter)}`),
   refundReviews: (accountId: string) =>
-    fetchApi<Result<{ items: PaymentRefundReview[] }>>(`/api/booking/payment-refund-reviews?${q(accountId)}`, { cache: 'no-store' }),
+    fetchApi<Result<{ items: PaymentRefundReview[]; total: number }>>(`/api/booking/payment-refund-reviews?${q(accountId)}`, { cache: 'no-store' }),
   events: (accountId: string, filter: { result?: string; period?: string; limit?: number } = {}) =>
     fetchApi<Result<{ items: PaymentEvent[]; total: number }>>(`/api/booking/admin/payment-events?${q(accountId, filter)}`),
   replayEvent: (accountId: string, id: string) =>

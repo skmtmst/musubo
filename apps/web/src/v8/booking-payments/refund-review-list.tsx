@@ -16,7 +16,7 @@ import { formatNumber, formatYen } from '@/lib/format'
 import styles from './payments.module.css'
 
 type Load = { accountId: string } & (
-  { state: 'loading' } | { state: 'error' } | { state: 'forbidden' } | { state: 'ready'; items: PaymentRefundReview[] }
+  { state: 'loading' } | { state: 'error' } | { state: 'forbidden' } | { state: 'ready'; items: PaymentRefundReview[]; total: number }
 )
 const amountLabel = (amount: number, currency: string) => !currency?.trim() ? '—'
   : currency.toUpperCase() === 'JPY' ? formatYen(amount) : `${formatNumber(amount)} ${currency.toUpperCase()}`
@@ -34,7 +34,7 @@ export default function RefundReviewList({ accountId, canEdit, refreshRevision =
     setLoad({ accountId, state: 'loading' })
     void bookingPaymentAdminApi.refundReviews(accountId).then(response => {
       if (!response?.success || !Array.isArray(response.data?.items)) throw new Error('invalid_response')
-      if (alive) setLoad({ accountId, state: 'ready', items: response.data.items })
+      if (alive) setLoad({ accountId, state: 'ready', items: response.data.items, total: response.data.total ?? response.data.items.length })
     }).catch(cause => { if (alive) setLoad({ accountId, state: cause instanceof ApiError && cause.status === 403 ? 'forbidden' : 'error' }) })
       .finally(() => { if (alive) inFlight.current = false })
     return () => { alive = false }
@@ -49,7 +49,7 @@ export default function RefundReviewList({ accountId, canEdit, refreshRevision =
   }
   return <section className={styles.records} aria-label="返金の要対応一覧">
     <SectionHeader title="返金の要対応"
-      description="お客さまの情報を削除した後、自動で返金できなかった支払いです。通常の検索条件とは別に、最大100件を表示します。"
+      description="お客さまの情報を削除した後、自動で返金できなかった支払いです。通常の検索条件とは別に、古い順に100件まで表示します。"
       actions={<ButtonRow>
         {current.state === 'ready' && current.items.length > 0 ? <PermissionGatedButton allowed={canEdit}
           onClick={() => setGuide(true)}>返金についてのご案内</PermissionGatedButton> : null}
@@ -60,6 +60,7 @@ export default function RefundReviewList({ accountId, canEdit, refreshRevision =
       : current.state === 'error' ? <ListState kind="error" title="返金の要対応を表示できませんでした" onRetry={reload} />
         : current.items.length === 0 ? <ListState kind="empty" title="返金の要対応はありません" description="読み込んだ記録に、確認が必要な返金はありません。" />
           : <>
+            <p>全体 {formatNumber(current.total)}件{current.total > 100 ? '（古い順に100件を表示）' : ''}</p>
             <Notice tone="warn">返金はまだ確認できていません。Stripeの画面で直接返金せず、musuboの運営にお問い合わせください。この一覧から自動で返金をやり直すことはありません。</Notice>
             <Card overflow="hidden"><DataTable aria-label="返金の要対応" columnSizing="content">
               <thead><TableHeadRow><Th grow truncate>支払いID</Th><Th align="right" truncate>支払い金額</Th><Th align="right" truncate>返金済み</Th><Th truncate>確認が必要な理由</Th></TableHeadRow></thead>
