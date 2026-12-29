@@ -2467,3 +2467,4 @@
 - [電話用の画面を自動検査へ足し、登録忘れを見つけられるようにした反映履歴](release-log/unreleased/0000-kenta-guard-gap-1230.md) — 反映履歴、確認 2026-12-30。
 
 - [店舗端末とメールの試験の安定化](release-log/unreleased/0000-kenta-flaky-small-1230.md) — 更新履歴。
+- [リマインダとオートメーションの一覧の状態の文字と数字の並びを直した反映履歴](release-log/unreleased/0000-kenta-badge-width.md) — 反映履歴、確認 2026-12-29。
