@@ -31,7 +31,7 @@ ${field("body", "くわしい内容", '<textarea id="ask-body" name="body" rows=
 ${field("source", "musubo を知ったきっかけ", `<select id="ask-source" name="source"><option value="">選んでください</option>${SOURCES.map((x) => `<option>${x}</option>`).join("")}</select>`, false)}
 <div class="ask-field" data-field="agree"><label class="ask-agree"><input type="checkbox" name="agree" id="ask-agree"><span><a href="/privacy/" target="_blank" rel="noopener">プライバシーポリシー</a>に同意する</span></label><p class="ask-error" id="ask-agree-error" hidden></p></div>
 <div class="ask-trap" aria-hidden="true"><label for="ask-website">この欄は空のままにしてください</label><input id="ask-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
-<div class="ask-field ask-robot"><p class="ask-robot-h">ロボットでないことの確認<span class="must">必須</span></p>
+<div class="ask-field ask-robot" role="group" aria-label="ロボットでないことの確認">
 <div id="ask-check" data-sitekey="${e(operator.turnstileSiteKey ?? "")}"></div>
 <p class="ask-error" id="ask-check-error" role="alert" hidden></p></div>
 <p class="ask-failed" id="ask-failed" role="alert" hidden>送れませんでした。入力した内容は残っています。通信を確かめて、もう一度押してください。</p>

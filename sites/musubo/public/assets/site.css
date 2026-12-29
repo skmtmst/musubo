@@ -897,6 +897,5 @@ body.sub, body.sub button, body.sub input, body.sub textarea, body.sub select { 
 body.sub .doc p, body.sub .doc li, body.sub .doc dd { font-size: 16px; }
 /* BOTだけが埋める欄。人には見えず、キーボードでも止まらない。 */
 body.sub .ask-trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
-body.sub .doc .ask-robot-h { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-size: 15px; font-weight: 700; color: var(--ink); }
 body.sub #ask-check { min-height: 65px; }
 body.sub .doc .ask-note { margin: -8px 0 0; text-align: center; }
