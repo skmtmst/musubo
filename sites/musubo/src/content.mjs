@@ -88,7 +88,7 @@ export const faqData = [
 export const newsData = [
   {
     date: "2026-12-29",
-    category: "お知らせ",
+    category: "サイト",
     title: "musubo の公式サイトを公開しました",
     body: [
       "平素より格別のご高配を賜り、厚く御礼申し上げます。",
