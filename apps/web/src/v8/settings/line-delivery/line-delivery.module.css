@@ -1,0 +1,13 @@
+/* 設定 › デリバリー。1つの話題を1枚のカードにして、縦に並べる。 */
+.body { display: flex; flex-direction: column; gap: var(--space-16); min-width: 0; margin: 0; padding: 0; border: 0; }
+.fields { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-16); }
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 184px), 1fr)); gap: var(--space-8); }
+.field { flex: 0 1 208px; min-width: 0; }
+.text { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-label); }
+.split { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-24); margin: 0; padding: var(--space-12); border-radius: var(--radius-control); background: var(--color-canvas-sunken); color: var(--color-ink); font-size: var(--text-label); }
+.rows { margin: 0; padding: 0; list-style: none; }
+.row { display: flex; align-items: center; gap: var(--space-12); min-height: 56px; border-top: 1px solid var(--color-hairline); }
+.row:first-child { border-top: 0; }
+.words { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; color: var(--color-ink); font-size: var(--text-label); }
+.words small { color: var(--color-ink-secondary); font-size: var(--text-caption); }
+.price { color: var(--color-ink); font-size: var(--text-label); font-variant-numeric: tabular-nums; }

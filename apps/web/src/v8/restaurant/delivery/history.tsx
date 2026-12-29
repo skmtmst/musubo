@@ -175,8 +175,9 @@ export default function HistoryBoard({
   const countNote = typeof canceled === 'number' && Number.isFinite(canceled)
     ? `キャンセル・拒否を除く（キャンセル ${canceled}件）`
     : 'キャンセル・拒否を除く'
-  /* サービスの札は絵のとおり3つとも出す。その日に注文が無かったサービスは0件になる。 */
-  const byService = DELIVERY_SERVICES.map((service) => {
+  const hasLine = Boolean(totals?.byService.some((item) => item.service === 'line'))
+  /* サービスの札は絵のとおり3つとも出す。LINE はつないだ店にだけ足す。その日に注文が無かったサービスは0件になる。 */
+  const byService = DELIVERY_SERVICES.filter((service) => service !== 'line' || hasLine).map((service) => {
     const row = totals?.byService.find((item) => item.service === service)
     return {
       service,
@@ -204,7 +205,7 @@ export default function HistoryBoard({
                 const next = DELIVERY_SERVICES.find((item) => item === value)
                 onServiceChange(next ?? '')
               }}
-              options={SERVICE_OPTIONS}
+              options={SERVICE_OPTIONS.filter((option) => option.value !== 'line' || hasLine)}
             />
           </>
         )}

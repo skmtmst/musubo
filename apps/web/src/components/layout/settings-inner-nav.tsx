@@ -64,7 +64,7 @@ const SETTINGS_ONLY_ITEMS: MenuItem[] = [
 // 統括から開いた旧一覧でも設定の板を保つが、項目には出さない。
 // デリバリー連携はまだ使わないため、設定の一覧に出さない（画面は残し、使い始める時に並びへ戻す）。
 /** 「連携」の中の画面。開いている間は「連携」を選ばれた形にする。 */
-const CONNECTION_PATHS = ['/settings/connections', '/settings/sns', '/settings/booking-media', '/settings/ai-connect', '/settings/delivery', '/ec-commerce']
+const CONNECTION_PATHS = ['/settings/connections', '/settings/sns', '/settings/booking-media', '/settings/ai-connect', '/settings/delivery', '/settings/line-delivery', '/ec-commerce']
 const SETTINGS_AREA_PATHS = [...SETTINGS_ORDER, ...CONNECTION_PATHS, '/accounts']
 const RESTAURANT_ONLY_SETTINGS = new Set<string>(['/settings/booking-media'])
 /** いまのパスが設定の中のメニューを出す画面か。 */

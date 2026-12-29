@@ -220,7 +220,7 @@ export const MENU_SECTIONS: MenuSection[] = [
       { href: '/restaurant-test/tables', label: '座席・卓管理', icon: 'M4 6h16M6 6v12m12-12v12M4 18h16M9 10h6v4H9z', id: 'restaurant-tables', note: 'フロア、席種、収容人数、結合ルール', featureKey: 'restaurant_test' },
       { href: '/restaurant-test/inventory', label: '予約枠・在庫', icon: 'M3 5h18v14H3zM3 10h18M8 5v14M13 5v14M18 5v14', id: 'restaurant-inventory', note: '時間帯と媒体別の受入枠を管理', featureKey: 'restaurant_test' },
       { href: '/restaurant-test/menu', label: 'メニュー管理', icon: 'M4 6h16M4 10h16M4 14h10M4 18h10', id: 'restaurant-menu', note: 'コース・単品・価格・アレルギー情報', featureKey: 'restaurant_test' },
-      { href: '/restaurant-test/delivery', label: 'デリバリー受注', icon: 'M5 7h14l-1 12a2 2 0 01-2 2H8a2 2 0 01-2-2L5 7zM9 7V5a3 3 0 016 0v2M9 12h6', id: 'restaurant-delivery', note: 'Uber Eats・出前館・ロケットナウの注文受付と受け渡し', featureKey: 'restaurant_test' },
+      { href: '/restaurant-test/delivery', label: 'デリバリー受注', icon: 'M5 7h14l-1 12a2 2 0 01-2 2H8a2 2 0 01-2-2L5 7zM9 7V5a3 3 0 016 0v2M9 12h6', id: 'restaurant-delivery', note: 'デリバリーの注文受付と受け渡し', featureKey: 'restaurant_test' },
       { href: '/restaurant-test/google', label: 'Googleビジネス', icon: 'M21 12a9 9 0 11-2.64-6.36M21 4v6h-6', id: 'restaurant-google', note: 'Googleの口コミ確認・AI返信下書き・公開', featureKey: 'restaurant_test' },
       { href: '/restaurant-test/line-followup', label: 'LINE来店フォロー', icon: 'M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z', id: 'restaurant-line-followup', note: '予約前・来店後・口コミ・会員証のLINEカード', featureKey: 'restaurant_test' },
     ],

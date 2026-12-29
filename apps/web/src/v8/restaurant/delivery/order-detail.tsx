@@ -24,6 +24,7 @@ import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-ba
 import {
   DELIVERY_SERVICE_LABELS,
   type DeliveryCancelReasonCode,
+  type DeliveryCourier,
   type DeliveryOrderDetailData,
   type DeliveryOrderStatus,
   type DeliveryUrgency,
@@ -31,6 +32,7 @@ import {
 import { DialogField, DialogNote, RsDialog } from '@/v8/restaurant/booking-kit/public/parts/index'
 import {
   CANCEL_REASON_OPTIONS,
+  COURIER_WORDS,
   DASH,
   SERVICE_TONES,
   formatClock,
@@ -100,6 +102,16 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
       <p className={styles.factValue}>{children}</p>
     </>
   )
+}
+
+/** 配達員のいまの様子。見つからない時だけ、店の人がすることを出す。 */
+function CourierBand({ courier }: { courier: DeliveryCourier }) {
+  const { label, tone } = COURIER_WORDS[courier.stage]
+  const when = courier.stage === 'to_store' && courier.pickupAt ? `${formatClock(courier.pickupAt)} ごろお店に着きます。`
+    : courier.stage === 'to_customer' && courier.dropoffAt ? `${formatClock(courier.dropoffAt)} ごろお届けします。`
+      : courier.stage === 'returned' ? 'お客さまに会えませんでした。お客さまに連絡して、返金するか決めてください。' : courier.stage === 'not_found' ? 'もう一度探すか、注文をキャンセルして全額を返してください。' : ''
+  return <Notice tone={tone === 'danger' ? 'danger' : tone === 'warning' ? 'warn' : tone === 'success' ? 'success' : 'info'} density="compact" heading={label}
+    action={courier.trackingUrl ? <Button size="compact" href={courier.trackingUrl} external>位置を見る</Button> : undefined}>{when}</Notice>
 }
 
 export interface OrderDetailDialogProps {
@@ -217,6 +229,14 @@ export function OrderDetailDialog({
         </>
       )
     }
+    if ((order.status === 'cooking' || order.status === 'ready') && order.courier?.stage === 'not_found') {
+      return <>
+        <Button variant="danger-outline" disabled={busy} onClick={onCancelOrder}><Ban size={16} aria-hidden="true" />注文をキャンセルする</Button>
+        <span className={styles.spacer} />
+        <Button onClick={onClose} disabled={busy}>閉じる</Button>
+        <Button variant="primary" disabled={busy}>もう一度探す</Button>
+      </>
+    }
     if (order.status === 'cooking') {
       return (
         <>
@@ -244,6 +264,9 @@ export function OrderDetailDialog({
           </Button>
         </>
       )
+    }
+    if (order.status === 'handed_over' && order.money && order.money.refunded === 0) {
+      return <><Button variant="danger-outline" disabled={busy || blocked} title={blockedTitle} onClick={onCancelOrder}>全額を返金する</Button><span className={styles.spacer} /><Button onClick={onClose}>閉じる</Button></>
     }
     return <Button onClick={onClose}>閉じる</Button>
   })()
@@ -296,6 +319,8 @@ export function OrderDetailDialog({
             <UrgencyMark urgency={order.urgency} />
           </div>
 
+          {order.courier ? <CourierBand courier={order.courier} /> : null}
+
           {pending ? (
             <Notice
               tone={pendingSending ? 'info' : 'warn'}
@@ -343,9 +368,24 @@ export function OrderDetailDialog({
               <span className={styles.itemName}>合計（税込）</span>
               <span className={styles.itemAmount}>{formatYen(order.totalAmount)}</span>
             </div>
+            {order.money ? <dl className={styles.detailFacts}>
+              <Fact label="うち配達料">{formatYen(order.money.customerFee)}</Fact>
+              <Fact label="Uber の配達料">{order.courier?.cost == null ? DASH : `${formatYen(order.courier.cost)}（Uber からお店へ請求）`}</Fact>
+              <Fact label="musubo の利用料">{formatYen(order.money.musuboFee)}</Fact>
+              {order.money.refunded > 0 ? <Fact label="返金">{formatYen(order.money.refunded)}</Fact> : null}
+            </dl> : null}
           </DialogField>
 
-          <DialogField label="受け取り情報" kind="select" optional={false}>
+          {order.destination ? <DialogField label="お届け先" kind="select" optional={false}>
+            <dl className={styles.detailFacts}>
+              <Fact label="お名前">{order.destination.name}</Fact>
+              <Fact label="住所">{order.destination.address}</Fact>
+              <Fact label="電話">{order.destination.phone}</Fact>
+              <Fact label="配達員への伝言">{order.customerNote || DASH}</Fact>
+            </dl>
+          </DialogField> : null}
+
+          {order.destination ? null : <DialogField label="受け取り情報" kind="select" optional={false}>
             <dl className={styles.detailFacts}>
               <Fact label="受け取り方法">{order.pickupMethod || DASH}</Fact>
               {/* 絵（hjdqV）は同じ日の受け取りなので時刻だけを出す。 */}
@@ -364,7 +404,7 @@ export function OrderDetailDialog({
               ) : null}
               <Fact label="お客様の備考">{order.customerNote || DASH}</Fact>
             </dl>
-          </DialogField>
+          </DialogField>}
 
           {error ? <DialogNote>{error}</DialogNote> : null}
         </>
@@ -379,6 +419,8 @@ export interface CancelOrderDialogProps {
   store?: { id: string; name?: string | null }
   orderNumber: string
   serviceLabel: string
+  /** LINE の注文。お店の Stripe から全額を返す。 */
+  line?: boolean
   /** 画面に出す合計金額。取れていないときは `null`。 */
   totalAmount: number | null
   reasonCode: DeliveryCancelReasonCode
@@ -396,6 +438,7 @@ export function CancelOrderDialog({
   store,
   orderNumber,
   serviceLabel,
+  line = false,
   totalAmount,
   reasonCode,
   busy,
@@ -438,14 +481,14 @@ export function CancelOrderDialog({
         <>
           <Button onClick={onClose} disabled={busy}>閉じる</Button>
           <Button variant="danger" busy={busy} busyLabel="送信中…" onClick={onSubmit}>
-            <Ban size={16} aria-hidden="true" />キャンセルする
+            <Ban size={16} aria-hidden="true" />{line ? 'キャンセルして返金する' : 'キャンセルする'}
           </Button>
         </>
       )}
     >
       <OperationTargetSummary accounts={[{ id: accountId ?? '' }]} store={store ?? { id: '' }} />
       <p className={styles.dialogLead}>
-        {subject}をキャンセルします。{serviceLabel}側のお客様にも通知され、この操作は取り消せません。
+        {line ? `${subject}をキャンセルして、全額をお返しします。お客さまにはトークでお知らせします。配達員が決まった後は、Uber の取り消し料金がかかることがあります。` : `${subject}をキャンセルします。${serviceLabel}側のお客様にも通知され、この操作は取り消せません。`}
       </p>
       {/* 絵（dgeTy）の題に「任意」の札はない。理由は必ず選ばれている（既定あり）ので共通の
         * 欄の任意の引数で消す。 */}

@@ -1165,9 +1165,11 @@ function DeliveryInner() {
       picker={picker}
     >
       {role !== null && !canManage ? <ReadOnlyNotice /> : null}
-      <BoundaryBanner note="デリバリー3社とは検証用の接続・本番の注文は流れません" />
-
-      <Button onClick={() => preparing.open('Uber Eats の営業状態変更・メニュー同期')}>Uber Eats の対応範囲を見る</Button>
+      {data?.services.some(({ service }) => service === 'line') ? <div><Button href="/settings/line-delivery">デリバリーの設定</Button></div> : null}
+      {data?.services.length && data.services.every(({ service }) => service === 'line') ? null : <>
+        <BoundaryBanner note="デリバリー3社とは検証用の接続・本番の注文は流れません" />
+        <Button onClick={() => preparing.open('Uber Eats の営業状態変更・メニュー同期')}>Uber Eats の対応範囲を見る</Button>
+      </>}
 
       {persistedBulkNotice ? (
         <Notice
@@ -1249,6 +1251,7 @@ function DeliveryInner() {
         accountId={detailAccountId}
         store={resolvedStore && data?.orders.some(order => order.id === cancelTarget?.id) ? resolvedStore : undefined}
         orderNumber={cancelTarget?.orderNumber ?? ''}
+        line={cancelTarget?.service === 'line'}
         serviceLabel={cancelTarget
           ? cancelTarget.serviceLabel || DELIVERY_SERVICE_LABELS[cancelTarget.service]
           : DASH}

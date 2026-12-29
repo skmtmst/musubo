@@ -69,6 +69,11 @@
   gap: var(--tpl-rt-dlv-card-gap);
 }
 
+/* スマホの幅では1つずつ縦に並べる。札と数が重ならない。 */
+@media (max-width: 639px) {
+  .serviceRow { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* 札の中は2段：1段目＝印・名前・操作、2段目＝札・数。狭い幅でも札と数が重ならない。 */
 .serviceCard {
   min-width: 0;

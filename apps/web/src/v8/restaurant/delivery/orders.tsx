@@ -1,5 +1,6 @@
 'use client'
 import { knownValue } from '@/lib/known-value'
+import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 
 /*
  * ★V8 デリバリー受注・注文一覧（板 `kDQHr`）。
@@ -19,6 +20,7 @@ import KpiCard from '@/components/shared/kpi-card'
 import ListToolbar from '@/components/shared/list-toolbar'
 import { PREPARING_WORD } from '@/components/shared/preparing-dialog'
 import Pagination from '@/components/shared/pagination'
+import MobileTableCards, { type MobileTableCard } from '@/components/shared/mobile-table-cards'
 import PageSizeSelect from '@/components/shared/page-size-select'
 import { RowMenu } from '@/components/shared/row-actions'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
@@ -39,6 +41,7 @@ import {
   type DeliveryUrgency,
 } from '@/lib/restaurant-delivery-api'
 import {
+  COURIER_WORDS,
   DASH,
   SERVICE_TONES,
   formatClock,
@@ -72,6 +75,7 @@ const INTAKE_TONES: Record<DeliveryIntakeStatus, StatusBadgeTone> = { open: 'inf
 
 /* 絵（kDQHr）のサービス印に出す一文字。 */
 const SERVICE_MARKS: Record<DeliveryService, string> = {
+  line: 'L',
   ubereats: 'U',
   demaecan: '出',
   rocketnow: 'ロ',
@@ -271,6 +275,34 @@ function ServiceCard({
   )
 }
 
+/** 新着を受け付けるまでの残り。 */
+function acceptLeft(acceptBy: string, nowMs: number): string {
+  const minutes = Math.ceil((Date.parse(acceptBy) - nowMs) / 60000)
+  return Number.isFinite(minutes) && minutes > 0 ? `あと${minutes}分` : 'まもなく取り消し'
+}
+
+/** スマホの幅の1件。表の横長をやめ、次にすること1つを大きく出す。 */
+function orderCard(order: DeliveryOrderSummary, nowMs: number, busy: boolean, props: Pick<OrdersBoardProps, 'canManage' | 'uberOrderActionsEnabled' | 'onOpenOrder' | 'onAccept' | 'onReady' | 'onHandOver'>): MobileTableCard {
+  const open = <Button size="compact" onClick={() => props.onOpenOrder(order.id)}>詳細を見る</Button>
+  const locked = !props.canManage || Boolean(order.pendingResult) || (order.service === 'ubereats' && !props.uberOrderActionsEnabled)
+  const next = locked ? null
+    : order.courier?.stage === 'not_found' ? <Button size="compact" textTone="danger" onClick={() => props.onOpenOrder(order.id)}>確かめる</Button>
+      : order.status === 'new' ? <Button size="compact" variant="primary" busy={busy} onClick={() => props.onAccept(order)}>受け付ける</Button>
+        : order.status === 'cooking' ? <Button size="compact" textTone="accent" busy={busy} onClick={() => props.onReady(order)}>準備完了にする</Button>
+          : order.status === 'ready' ? <Button size="compact" textTone="accent" busy={busy} onClick={() => props.onHandOver(order)}>受け渡し済みにする</Button> : null
+  const note = order.status === 'new' && order.acceptBy ? acceptLeft(order.acceptBy, nowMs) : order.courier ? COURIER_WORDS[order.courier.stage].label : formatElapsed(order.receivedAt, nowMs)
+  return {
+    id: order.id,
+    name: `${formatOrderNumber(order.orderNumber)}　${formatYen(order.totalAmount)}`,
+    status: order.pendingResult ? <PendingResultMark pending={order.pendingResult} /> : <StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">{order.statusLabel || DASH}</StatusBadge>,
+    summary: `${order.serviceLabel || knownValue(DELIVERY_SERVICE_LABELS, order.service, DASH)}・${order.itemSummary || DASH}`,
+    metric: note,
+    primaryAction: next ?? open,
+    onSelect: () => props.onOpenOrder(order.id),
+    onSelectLabel: `注文${order.orderNumber}の詳細`,
+  }
+}
+
 function OrderRow({
   order,
   nowMs,
@@ -370,6 +402,14 @@ function OrderRow({
         <StatusCell primary={<PendingResultMark pending={pending} />}>
           {showOrderStatus ? <span className={styles.muted}>{order.statusLabel || DASH}</span> : null}
         </StatusCell>
+      ) : order.status === 'new' && order.acceptBy ? (
+        <StatusCell primary={<StatusBadge tone="info" size="delivery">{order.statusLabel || DASH}</StatusBadge>}>
+          <span className={styles.muted}>{acceptLeft(order.acceptBy, nowMs)}</span>
+        </StatusCell>
+      ) : order.courier ? (
+        <StatusCell primary={<StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">{order.statusLabel || DASH}</StatusBadge>}>
+          <span className={styles.muted} data-courier={order.courier.stage}>{COURIER_WORDS[order.courier.stage].label}{order.courier.stage === 'to_store' && order.courier.pickupAt ? `（${formatClock(order.courier.pickupAt)} 着）` : ''}</span>
+        </StatusCell>
       ) : (
         <Td>
           <StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">
@@ -413,6 +453,11 @@ function OrderRow({
                 onOpenChange={setMenuOpen}
                 items={[openItem, { id: 'reject', label: '断る', disabled: busy || bulkBusy || preparing || Boolean(selectionDisabledReason), onSelect: () => onReject(order) }]}
               />
+            </>
+          ) : order.courier?.stage === 'not_found' ? (
+            <>
+              <Button size="compact" textTone="danger" aria-label={`注文${order.orderNumber}の配達員を確かめる`} onClick={() => onOpen(order.id)}>確かめる</Button>
+              <RowMenu size="row" label={`注文${order.orderNumber}のその他の操作`} open={menuOpen} onOpenChange={setMenuOpen} items={[openItem]} />
             </>
           ) : (order.status === 'cooking' || order.status === 'ready') && canManage ? (
             <>
@@ -624,6 +669,7 @@ export default function OrdersBoard({
   onPage,
   onPerPage,
 }: OrdersBoardProps) {
+  const phone = useNarrowViewport(767)
   const total = data.tabCounts[data.tab]
   const safePerPage = Number.isFinite(perPage) && perPage >= 1 ? Math.trunc(perPage) : 20
   const pageCount = Math.max(1, Math.ceil(data.orders.length / safePerPage))
@@ -668,7 +714,7 @@ export default function OrdersBoard({
         trailing={<PageSizeSelect value={perPage} onChange={onPerPage} />}
       />
 
-      <Card overflow="hidden"><DataTable density="reviews" columnSizing="content" data-design="kDQHr" label="デリバリーの注文一覧"><thead>
+      {phone && visible.length > 0 ? <MobileTableCards items={visible.map((order) => orderCard(order, nowMs, busyOrderId === order.id, { canManage, uberOrderActionsEnabled, onOpenOrder, onAccept, onReady, onHandOver }))} /> : <Card overflow="hidden"><DataTable density="reviews" columnSizing="content" data-design="kDQHr" label="デリバリーの注文一覧"><thead>
         <TableHeadRow data-table-layout="columns">
           {canManage ? (
             <Th>
@@ -722,7 +768,7 @@ export default function OrdersBoard({
             />
           ))
         )}
-      </tbody></DataTable></Card>
+      </tbody></DataTable></Card>}
 
       {/* 閲覧のみの人は選べないので、まとめての帯は出さない。選んだ数の帯は共通の一括バー。 */}
       {canManage ? (

@@ -6,7 +6,7 @@ export interface ConnectionService {
   note: string
   /** `public/service-icons` の公式アイコン。無ければ共通の線のアイコンを出す。 */
   icon?: string
-  generic?: 'mail'
+  generic?: 'mail' | 'delivery'
   /** つなぐ画面。 */
   href?: string
   /** 別の画面へ行かず、この画面の窓でつなぐ物。 */
@@ -22,6 +22,10 @@ const RESTAURANT_SITES: ConnectionGenre = { title: '予約サイト', services: 
   { key: 'gurunavi', name: '楽天ぐるなび', note: RESERVATION_NOTE, icon: 'gurunavi', site: 'gurunavi' },
   { key: 'retty', name: 'Retty', note: RESERVATION_NOTE, icon: 'retty', site: 'retty' },
   { key: 'ikyu', name: '一休.com レストラン', note: RESERVATION_NOTE, icon: 'ikyu', site: 'ikyu' },
+] }
+
+const DELIVERY: ConnectionGenre = { title: 'デリバリー', services: [
+  { key: 'uber-direct', name: 'Uber Direct', note: 'LINE で受けた注文を、Uber の配達員が届けます', generic: 'delivery', site: 'uber-direct' },
 ] }
 
 const SALON_SITES: ConnectionGenre = { title: '予約サイト・予定', services: [
@@ -62,7 +66,7 @@ const EC_SHOPS = {
 } satisfies Record<string, ConnectionService>
 
 export function connectionGenres({ restaurant, ecShop, hidden }: { restaurant: boolean; ecShop: keyof typeof EC_SHOPS | null; hidden: (key: string) => boolean }): ConnectionGenre[] {
-  const genres = [restaurant ? RESTAURANT_SITES : SALON_SITES, ...COMMON]
+  const genres = [...(restaurant ? [RESTAURANT_SITES, DELIVERY] : [SALON_SITES]), ...COMMON]
   return genres
     .map((genre) => ({ ...genre, services: [...genre.services, ...(ecShop && genre.title === 'ネットショップ' ? [EC_SHOPS[ecShop]] : [])].filter((service) => !hidden(service.key)) }))
     .filter((genre) => genre.services.length > 0)

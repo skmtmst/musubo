@@ -4,7 +4,7 @@ import { formatDurationMinutes } from '@/lib/format-duration'
 import { formatDateTime } from '@/lib/format'
 import type { StatusBadgeTone } from '@/components/shared/status-badge'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
-import type { DeliveryService, DeliveryUrgency } from '@/lib/restaurant-delivery-api'
+import type { CourierStage, DeliveryService, DeliveryUrgency } from '@/lib/restaurant-delivery-api'
 
 /**
  * ★V8 デリバリー受注の見せ方（D-1 `kDQHr`／D-2 `hjdqV`／D-3 `dgeTy`／
@@ -30,9 +30,20 @@ export function formatOrderNumber(value: string | null | undefined): string {
 
 /* 相手ごとの色（絵のとおり Uber Eats は緑・出前館は赤・ロケットナウは青）。 */
 export const SERVICE_TONES: Record<DeliveryService, StatusBadgeTone> = {
+  line: 'success',
   ubereats: 'success',
   demaecan: 'danger',
   rocketnow: 'info',
+}
+
+/** 配達員の進み具合。店の人が次に何をするかが分かる言葉にする。 */
+export const COURIER_WORDS: Record<CourierStage, { label: string; tone: StatusBadgeTone }> = {
+  finding: { label: '配達員を探しています', tone: 'info' },
+  to_store: { label: '配達員がお店へ', tone: 'info' },
+  to_customer: { label: 'お届け中', tone: 'info' },
+  delivered: { label: 'お届け済み', tone: 'success' },
+  not_found: { label: '配達員が見つかりません', tone: 'danger' },
+  returned: { label: 'お店に戻ります', tone: 'warning' },
 }
 
 function parseStoreDate(value: string | null | undefined): Date | null {

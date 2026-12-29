@@ -11,8 +11,9 @@ import { formatDate } from '@/components/ops/ops-ui'
 import { OPS_READONLY_LOCK_REASON, useOpsReadOnlyState } from './use-ops-read-only'
 import { OpsHead } from './shell'
 import { saveStandardReward, baseWord, periodWord } from '@/v8/agency/public/kit/index'
+import { DeliveryRateDialog } from './delivery-rate-dialog'
 import { RewardDialog } from './agency-dialogs'
-import { loadRates, type OpsRates } from './rates-api'
+import { loadRates, saveDeliveryRate, type OpsRates } from './rates-api'
 import styles from './tenant-detail.module.css'
 
 export function percentText(percent: number | null | undefined): string {
@@ -25,7 +26,7 @@ export default function OpsRates() {
   const lock = access === 'readonly' ? OPS_READONLY_LOCK_REASON : undefined
   const [rates, setRates] = useState<OpsRates | null>(null)
   const [error, setError] = useState<unknown>(null)
-  const [editing, setEditing] = useState<'reward' | null>(null)
+  const [editing, setEditing] = useState<'reward' | 'delivery' | null>(null)
   const load = useCallback(async () => {
     setError(null)
     try { setRates(await loadRates()) } catch (caught) { setError(caught) }
@@ -48,8 +49,18 @@ export default function OpsRates() {
           </dl>
           {rates.agencyReward.percent == null ? <p className={styles.note}>決めるまで、報酬は計算しません。リンクは先に渡せます。</p> : null}
         </Card>,
+        ...(rates.delivery ? [<Card key="delivery" aria-label="デリバリーの利用料" contentPadding="var(--polish-space-section)" layout="vertical" gap="normal">
+          <SectionHeader title="デリバリーの利用料" actions={<Button size="compact" lockedReason={lock} disabled={access === 'unknown'} onClick={() => setEditing('delivery')}>変更</Button>} />
+          <dl className={styles.kvs}>
+            <Row k="標準の割合" v={percentText(rates.delivery.percent)} />
+            <Row k="対象の料金" v="商品の代金だけ" />
+            <Row k="最後に変えた日" v={changed(rates.delivery)} />
+          </dl>
+          {rates.delivery.percent == null ? <p className={styles.note}>決めるまで、お店は LINE のデリバリーを始められません。</p> : null}
+        </Card>] : []),
       ]}</DashboardColumns>}
     {editing === 'reward' && rates ? <RewardDialog current={rates.agencyReward} onSave={async (change) => { await saveStandardReward(change); setEditing(null); await load() }} onClose={() => setEditing(null)} /> : null}
+    {editing === 'delivery' && rates?.delivery ? <DeliveryRateDialog percent={rates.delivery.percent} onSave={async (change) => { await saveDeliveryRate(change); setEditing(null); await load() }} onClose={() => setEditing(null)} /> : null}
   </PageFrame>
 }
 
