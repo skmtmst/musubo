@@ -1,3 +1,4 @@
+import { postMileageEntry, getMileageSummaryForFriend } from '@line-crm/db';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { createTestD1, insertFriend } from '../../test-utils/d1-sqlite.js';
@@ -174,6 +175,19 @@ describe('identity candidate contract', () => {
     expect(detail.history[0]).toMatchObject({
       fromStatus: 'pending', toStatus: 'invalidated', actorName: 'システム',
     });
+  });
+
+  it('名寄せで期限切れを復活させず台帳と財布と山を移し、undoでも本人に残す', async () => {
+    const { db, raw } = seed();
+    for (const [key, amount, expiresAt] of [['live', 150, null], ['expired', 80, '2020-01-01']] as const) {
+      await postMileageEntry(db, {beneficiaryFriendId:'friend-a', entryType:'grant', amount, reason:'付与', source:'test', idempotencyKey:key, metadata: expiresAt ? {expiresAt} : undefined});
+    }
+    await upsertIdentityCandidate(db, friendDraft());
+    await decideIdentityCandidate(db, actor, 'candidate-friend', {expectedVersion:1, decision:'linked', reason:'本人確認済みです'});
+    expect((await getMileageSummaryForFriend(db, 'friend-b')).available).toBe(150);
+    expect(raw.prepare("SELECT COUNT(*) AS n FROM mileage_grant_lots WHERE beneficiary_key LIKE 'friend:%'").get()).toEqual({n:0});
+    await undoIdentityCandidate(db, actor, 'candidate-friend', {expectedVersion:2, reason:'別人でしたので戻します'});
+    expect((await getMileageSummaryForFriend(db, 'friend-a')).available).toBe(0);
   });
 
   it('links friends non-destructively and can undo without deleting rows or history', async () => {

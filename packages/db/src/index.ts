@@ -121,7 +121,7 @@ export type {
 export {
   archiveUser, createUser, deleteUser, getUserByEmail, getUserByEmailForAccess, getUserById,
   getUserByIdForAccess, getUserByPhone, getUserByPhoneForAccess, getUserFriends, getUserRelationCounts, getUsers,
-  getUsersForAccess, linkFriendToUser, updateUser,
+  getUsersForAccess, linkFriendToUser, mileageIdentityTransferStatements, updateUser,
 } from './users';
 export type {
   CreateUserInput, RelinkActor, UpdateUserInput, User, UserAccessScope, UserRelationCounts,
@@ -1390,3 +1390,5 @@ export { markEndedMusuboRetentionAnchors, tenantPurgePermissionCondition } from 
 export {
   claimStatementRecovery, confirmAffiliateStatementFile, releaseStatementRecovery, rollbackUnstoredAffiliateStatement,
 } from './affiliate-statement-storage.js';
+
+export { settleOpenShortfalls } from './mileage/index.js';

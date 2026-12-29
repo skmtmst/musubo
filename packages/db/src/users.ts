@@ -283,6 +283,43 @@ export interface RelinkActor {
  * （行は消さず、再実行しても重複しない）。
  * 両本人の版を付け替え成功時だけ進め、競合時はfalseで409にする。
  */
+/** 結び付きと同じ batch・条件で、友だちの台帳・財布・山を本人へ移す。 */
+export function mileageIdentityTransferStatements(db: D1Database, friendId: string, userId: string, now: string, guard: { sql: string; binds: unknown[] }): D1PreparedStatement[] {
+  const userKey = 'user:' + userId;
+  const friendKey = 'friend:' + friendId;
+  return [
+      // 友だち宛てのまま残っている台帳の行は、その行の山の持ち主へそろえる。
+      // 山が本人の印なら（前に結んでいた本人の時に書いた行）その本人、山が友だちの印か山の無い行なら今回の本人（山も下で今回の本人へ移る）。
+      // 台帳だけを今回の本人へ移すと、前の本人の山と今回の本人の台帳に分かれ、どちらの画面の残高も使える量と合わなくなる。
+      db.prepare(
+        `UPDATE mileage_ledger
+            SET beneficiary_user_id = COALESCE((
+              SELECT substr(lot.beneficiary_key, length('user:') + 1) FROM mileage_grant_lots AS lot
+               WHERE lot.ledger_entry_id = mileage_ledger.id AND lot.beneficiary_key LIKE 'user:%'), ?)
+          WHERE beneficiary_friend_id = ? AND beneficiary_user_id IS NULL AND ${guard.sql}`,
+      ).bind(userId, friendId, ...guard.binds),
+      db.prepare(
+        `UPDATE mileage_grant_lots SET beneficiary_key = ?
+          WHERE beneficiary_key = ? AND ${guard.sql}`,
+      ).bind(userKey, friendKey, ...guard.binds),
+      // 友だち名義の財布を本人の財布へ足す。本人の財布があれば残高を合算し、
+      // なければそのまま本人名義にする。そのあと友だち名義の行を消す。
+      db.prepare(
+        `INSERT INTO mileage_wallets
+           (program_id, beneficiary_key, beneficiary_user_id, beneficiary_friend_id,
+            available, pending, version, updated_at)
+         SELECT program_id, ?, ?, NULL, available, pending, 1, ?
+           FROM mileage_wallets WHERE beneficiary_key = ? AND ${guard.sql}
+         ON CONFLICT(program_id, beneficiary_key) DO UPDATE SET
+           available = mileage_wallets.available + excluded.available,
+           pending = mileage_wallets.pending + excluded.pending,
+           version = mileage_wallets.version + 1,
+           updated_at = excluded.updated_at`,
+      ).bind(userKey, userId, now, friendKey, ...guard.binds),
+      db.prepare(`DELETE FROM mileage_wallets WHERE beneficiary_key = ? AND ${guard.sql}`).bind(friendKey, ...guard.binds),
+  ];
+}
+
 export async function linkFriendToUser(
   db: D1Database,
   friendId: string,
@@ -307,37 +344,7 @@ export async function linkFriendToUser(
   const userKey = `user:${userId}`;
   const friendKey = `friend:${friendId}`;
   const migrateMileage = async (): Promise<void> => {
-    await db.batch([
-      // 友だち宛てのまま残っている台帳の行は、その行の山の持ち主へそろえる。
-      // 山が本人の印なら（前に結んでいた本人の時に書いた行）その本人、山が友だちの印か山の無い行なら今回の本人（山も下で今回の本人へ移る）。
-      // 台帳だけを今回の本人へ移すと、前の本人の山と今回の本人の台帳に分かれ、どちらの画面の残高も使える量と合わなくなる。
-      db.prepare(
-        `UPDATE mileage_ledger
-            SET beneficiary_user_id = COALESCE((
-              SELECT substr(lot.beneficiary_key, length('user:') + 1) FROM mileage_grant_lots AS lot
-               WHERE lot.ledger_entry_id = mileage_ledger.id AND lot.beneficiary_key LIKE 'user:%'), ?)
-          WHERE beneficiary_friend_id = ? AND beneficiary_user_id IS NULL`,
-      ).bind(userId, friendId),
-      db.prepare(
-        `UPDATE mileage_grant_lots SET beneficiary_key = ?
-          WHERE beneficiary_key = ?`,
-      ).bind(userKey, friendKey),
-      // 友だち名義の財布を本人の財布へ足す。本人の財布があれば残高を合算し、
-      // なければそのまま本人名義にする。そのあと友だち名義の行を消す。
-      db.prepare(
-        `INSERT INTO mileage_wallets
-           (program_id, beneficiary_key, beneficiary_user_id, beneficiary_friend_id,
-            available, pending, version, updated_at)
-         SELECT program_id, ?, ?, NULL, available, pending, 1, ?
-           FROM mileage_wallets WHERE beneficiary_key = ?
-         ON CONFLICT(program_id, beneficiary_key) DO UPDATE SET
-           available = mileage_wallets.available + excluded.available,
-           pending = mileage_wallets.pending + excluded.pending,
-           version = mileage_wallets.version + 1,
-           updated_at = excluded.updated_at`,
-      ).bind(userKey, userId, now, friendKey),
-      db.prepare(`DELETE FROM mileage_wallets WHERE beneficiary_key = ?`).bind(friendKey),
-    ]);
+    await db.batch(mileageIdentityTransferStatements(db, friendId, userId, now, { sql: '1 = 1', binds: [] }));
     // 別々だった2人の山と引けなかった分がまとまるので、まとまった山で引けなかった分を先に埋める。
     await settleOpenShortfalls(db, userKey);
   };
@@ -401,24 +408,7 @@ export async function linkFriendToUser(
      * 別の batch に分けると、その間の返却・交換が「本人の台帳」と「友だちの山・財布」に分かれて、
      * 画面の残高と使える量が食い違う。台帳の行の持ち主は上で山の印から決めるので、山はその後に移す。
      */
-    db.prepare(
-      `UPDATE mileage_grant_lots SET beneficiary_key = ? WHERE beneficiary_key = ? AND ${movedGuard}`,
-    ).bind(userKey, friendKey, friendId, userId),
-    db.prepare(
-      `INSERT INTO mileage_wallets
-         (program_id, beneficiary_key, beneficiary_user_id, beneficiary_friend_id,
-          available, pending, version, updated_at)
-       SELECT program_id, ?, ?, NULL, available, pending, 1, ?
-         FROM mileage_wallets WHERE beneficiary_key = ? AND ${movedGuard}
-       ON CONFLICT(program_id, beneficiary_key) DO UPDATE SET
-         available = mileage_wallets.available + excluded.available,
-         pending = mileage_wallets.pending + excluded.pending,
-         version = mileage_wallets.version + 1,
-         updated_at = excluded.updated_at`,
-    ).bind(userKey, userId, now, friendKey, friendId, userId),
-    db.prepare(
-      `DELETE FROM mileage_wallets WHERE beneficiary_key = ? AND ${movedGuard}`,
-    ).bind(friendKey, friendId, userId),
+    ...mileageIdentityTransferStatements(db, friendId, userId, now, { sql: movedGuard, binds: [friendId, userId] }),
   ]);
   /*
    * 結び付きが変わるので両本人の版を進める。後に開いた保存は409になる。

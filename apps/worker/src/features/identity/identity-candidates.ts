@@ -1,3 +1,4 @@
+import { mileageIdentityTransferStatements, settleOpenShortfalls } from '@line-crm/db';
 import { containsText } from '@line-crm/db/src/text-search.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import type {
@@ -647,6 +648,7 @@ export async function decideIdentityCandidate(
   /* 200/409 の判定に使う、件数が要る文の位置。 */
   const friendUpdateIndexes: number[] = [];
   const linkInsertIndexes: number[] = [];
+  const mileageUsers = new Set<string>();
 
   if (request.decision === 'linked' && row.kind === 'friend_duplicate') {
     const userId = await linkedUserId(db, row);
@@ -684,6 +686,13 @@ export async function decideIdentityCandidate(
             AND (user_id IS NULL OR user_id = ?) AND ${candidateGuard}`,
         ).bind(userId, now, friendId, userId, ...versionBinds),
       );
+    }
+    mileageUsers.add(userId);
+    for (const friendId of [row.left_subject_id, row.right_subject_id]) {
+      statements.push(...mileageIdentityTransferStatements(db, friendId, userId, now, {
+        sql: candidateGuard + ' AND EXISTS (SELECT 1 FROM friends WHERE id = ? AND user_id = ?)',
+        binds: [...versionBinds, friendId, userId],
+      }));
     }
     /*
      * 結び付きが変わるので本人の版を進める。後に開いた保存は409になり、
@@ -791,6 +800,7 @@ export async function decideIdentityCandidate(
       409, 'STALE_CANDIDATE', '別の人が先に判定しました。最新の状態を読み直してください',
     );
   }
+  for (const userId of mileageUsers) await settleOpenShortfalls(db, 'user:' + userId);
   return getIdentityCandidate(db, actor.tenantId, id);
 }
 
