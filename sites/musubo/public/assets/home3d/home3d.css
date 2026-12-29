@@ -1,7 +1,11 @@
+@font-face{font-family:"Shippori Mincho B1";font-weight:500;font-display:swap;src:url(/assets/fonts/Medium.woff2) format("woff2")}
+@font-face{font-family:"Shippori Mincho B1";font-weight:700;font-display:swap;src:url(/assets/fonts/Bold.woff2) format("woff2")}
+@font-face{font-family:"Shippori Mincho B1";font-weight:800;font-display:swap;src:url(/assets/fonts/ExtraBold.woff2) format("woff2")}
 :root{--bg:#F7F8F5;--ink:#111614;--sub:#3A433F;--green:#16A36A;--label:#12905C}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Shippori Mincho B1","Hiragino Mincho ProN","Yu Mincho",serif;font-weight:500}
+button,input{font-family:inherit}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 
@@ -19,7 +23,7 @@ header{position:fixed;top:0;left:0;right:0;height:72px;display:flex;align-items:
 .hbtn{height:44px;padding:0 20px;border:1.5px solid var(--ink);border-radius:999px;display:inline-flex;align-items:center;font-weight:700;font-size:13px;color:var(--ink);text-decoration:none;background:#fff}
 
 
-#scrim{position:fixed;inset:0;z-index:1;pointer-events:none;background:linear-gradient(90deg,rgba(247,248,245,1) 0%,rgba(247,248,245,.97) 36%,rgba(247,248,245,0) 56%)}
+#scrim{position:fixed;inset:0;z-index:1;pointer-events:none;background:linear-gradient(90deg,rgba(247,248,245,1) 0%,rgba(247,248,245,.97) 41%,rgba(247,248,245,0) 60%)}
 .copy{position:fixed;left:6.5vw;top:24vh;max-width:44vw;z-index:2;pointer-events:none;visibility:hidden;will-change:transform,opacity}
 .copy :is(h1,h2){margin:0;font-family:"Shippori Mincho B1","Hiragino Mincho ProN","Yu Mincho",serif;font-weight:800;font-size:clamp(30px,5.2vw,78px);line-height:1.3;letter-spacing:.02em}
 .copy :is(h1,h2).long{font-size:clamp(26px,3.6vw,54px)}
@@ -33,41 +37,56 @@ header{position:fixed;top:0;left:0;right:0;height:72px;display:flex;align-items:
 .copy[data-fx=wide] :is(h1,h2){letter-spacing:.3em;transition:letter-spacing 1.1s cubic-bezier(.2,.9,.2,1)}
 .copy[data-fx=wide].on :is(h1,h2){letter-spacing:.02em}
 .copy[data-fx=wide] :is(h1,h2) .ch{transform:none;transition:opacity .8s}
-.feat li{opacity:0;transform:translateX(-14px)}
-.copy.on .feat li{opacity:1;transform:none;transition:opacity .5s,transform .6s cubic-bezier(.2,.9,.2,1),color .4s}
-.copy.on .feat li:nth-child(1){transition-delay:.5s}.copy.on .feat li:nth-child(2){transition-delay:.6s}.copy.on .feat li:nth-child(3){transition-delay:.7s}.copy.on .feat li:nth-child(4){transition-delay:.8s}
-.copy .lead,.copy ul,.copy .row{opacity:0;transition:opacity .6s .55s}
-.copy .lead{margin:20px 0 0;color:var(--sub);font-size:16px;line-height:1.9}
-.copy.on .lead,.copy.on ul,.copy.on .row{opacity:1}
+.copy ul,.copy .row{opacity:0;transition:opacity .6s .55s}
+.copy.on ul,.copy.on .row{opacity:1}
 .copy.on :is(h1,h2) .ch{opacity:1;transform:none;filter:none}
 .cta{height:56px;padding:0 30px;border-radius:999px;background:var(--ink);color:#fff;display:inline-flex;align-items:center;gap:12px;font-weight:700;text-decoration:none;pointer-events:auto}
 .row{margin-top:26px;display:flex;flex-wrap:wrap;align-items:center;gap:22px}
 .row a.link{color:var(--ink);font-weight:500;font-size:15px;text-decoration:none;pointer-events:auto;min-height:48px;display:inline-flex;align-items:center}
-.feat{list-style:none;margin:22px 0 0;padding:0;display:grid;gap:12px}
-.feat li{display:grid;grid-template-columns:8px 6.2em 1fr;align-items:baseline;column-gap:12px;font-weight:700;color:#9AA39D;transition:color .4s}
-.feat li b{font-weight:700}
-.feat li::before{content:"";width:8px;height:8px;border-radius:50%;background:#C9CEC8;flex:none;transform:translateY(-2px);transition:background .4s}
-.feat li small{font-weight:400;font-size:14px;line-height:1.6;color:#9AA39D}
-.feat li.lit{color:var(--ink)}
-.feat li.lit::before{background:var(--green)}
-.feat li.lit small{color:#5B6660}
+/* 場面の文：大きな明朝。1行ずつ、下から静かに現れる */
+.say-big,.say-small{margin:0;opacity:0}
+.say-big{margin-top:clamp(22px,3.4vh,36px);font-weight:700;font-size:clamp(20px,2.05vw,32px);line-height:1.95;letter-spacing:.06em;color:var(--ink)}
+.say-big span{display:block;opacity:0;transform:translateY(14px);transition:opacity .9s,transform .9s cubic-bezier(.2,.9,.2,1)}
+.say-small{margin-top:16px;font-size:clamp(15px,1.25vw,19px);line-height:1.9;letter-spacing:.05em;color:var(--sub);transition:opacity .8s 1.3s}
+.copy.on .say-big,.copy.on .say-small{opacity:1}
+.copy.on .say-big span{opacity:1;transform:none;transition-delay:.55s}
+.copy.on .say-big span:nth-child(2){transition-delay:.8s}
+.copy.on .say-big span:nth-child(3){transition-delay:1.05s}
+.copy.on .hush span{transition-duration:1.4s}
+.copy.on .hush span:nth-child(2){transition-delay:1.15s}
+.copy.on .hush span:nth-child(3){transition-delay:1.75s}
+.copy.on .hush + .say-small{transition-delay:2.5s}
+/* できること：緑の紐が、上から一段ずつ結んでいく */
+.feat{list-style:none;margin:clamp(20px,3vh,34px) 0 0;padding:0}
+.feat li{position:relative;display:grid;grid-template-columns:clamp(96px,8.2vw,128px) 1fr;column-gap:16px;align-items:baseline;padding:clamp(9px,1.5vh,15px) 0 clamp(9px,1.5vh,15px) 26px}
+.feat li::before,.feat li::after{content:"";position:absolute;left:4px;top:0;bottom:0;width:2px;background:#D5DBD5}
+.feat li::after{background:var(--green);transform:scaleY(0);transform-origin:50% 0;transition:transform .7s cubic-bezier(.3,.7,.2,1)}
+.feat li.lit::after{transform:none}
+.feat li b{grid-row:span 2;font-weight:800;font-size:clamp(20px,1.75vw,27px);letter-spacing:.06em;line-height:1.5}
+.feat li span{word-break:auto-phrase;font-weight:700;font-size:clamp(15px,1.2vw,18px);line-height:1.7;letter-spacing:.03em}
+.feat li small{font-weight:500;font-size:15px;line-height:1.7;letter-spacing:.04em;color:var(--label)}
+.feat li b,.feat li span,.feat li small{color:#5F6A64;transition:color .5s}
+.feat li.lit b,.feat li.lit span{color:var(--ink)}
+.feat li.lit small{color:var(--label)}
 #say{position:fixed;left:0;top:0;z-index:2;visibility:hidden;transform-origin:50% 100%;will-change:transform,opacity;background:#fff;border-radius:28px;padding:22px 26px 14px;text-align:center;box-shadow:0 18px 50px rgba(17,22,20,.14),0 0 0 1px rgba(17,22,20,.05);display:grid;justify-items:center;gap:12px;width:max-content;max-width:calc(100vw - 32px)}
 #say::after{content:"";position:absolute;left:50%;bottom:-9px;width:20px;height:20px;background:#fff;transform:translateX(-50%) rotate(45deg);border-radius:0 0 5px 0;box-shadow:6px 6px 10px rgba(17,22,20,.06)}
 #say p{margin:0;font-family:"Shippori Mincho B1","Hiragino Mincho ProN","Yu Mincho",serif;font-weight:800;font-size:clamp(24px,2.6vw,36px);letter-spacing:.04em}
 #say .link{color:var(--sub);font-size:13px;text-decoration:none;min-height:40px;display:inline-flex;align-items:center;position:relative;z-index:1}
 #say .cta{position:relative;z-index:1}
 @media (max-aspect-ratio:9/10){
-  .feat{gap:9px}
-  .feat li{grid-template-columns:8px 6.4em 1fr;column-gap:8px;font-size:14px}
-  .copy .lead br{display:none}
-  .feat li small{font-size:12px;line-height:1.5}
+  .say-big{margin-top:12px;font-size:clamp(17px,4.9vw,21px);line-height:1.75;letter-spacing:.03em}
+  .say-small{margin-top:8px;font-size:14px;line-height:1.8;letter-spacing:.02em}
+  .feat{margin-top:12px}
+  .feat li{grid-template-columns:74px 1fr;column-gap:10px;padding:6px 0 6px 18px}
+  .feat li b{font-size:17px;letter-spacing:.02em}
+  .feat li span{font-size:14px;line-height:1.6;letter-spacing:0}
+  .feat li small{font-size:12px;letter-spacing:0}
   #say{padding:18px 18px 10px;border-radius:24px}
   #say .cta{width:auto;height:52px}
-  #scrim{background:linear-gradient(0deg,rgba(247,248,245,.97) 0%,rgba(247,248,245,.94) 40%,rgba(247,248,245,0) 52%)}
+  #scrim{background:linear-gradient(0deg,rgba(247,248,245,.97) 0%,rgba(247,248,245,.95) 47%,rgba(247,248,245,0) 60%)}
   .copy{left:24px;right:24px;top:auto;bottom:64px;max-width:none}
   .copy :is(h1,h2){font-size:clamp(28px,9.6vw,42px)}
   .copy :is(h1,h2).long{font-size:clamp(22px,7vw,30px)}
-  .copy .lead{font-size:14px}
   .cta{width:100%;justify-content:center}
   header{height:56px;padding:0 18px}
   .hnav{gap:12px}
@@ -80,8 +99,8 @@ header{position:fixed;top:0;left:0;right:0;height:72px;display:flex;align-items:
 body.nogl #track,body.nogl #stage,body.nogl #scrim,body.nogl #hint,body.nogl #bar,body.nogl #fps,body.nogl .sky{display:none}
 body.nogl .copy{position:static;visibility:visible;max-width:720px;margin:0 auto;padding:56px 24px 0}
 body.nogl .copy:first-of-type{padding-top:128px}
-body.nogl .copy :is(h1,h2) .ch,body.nogl .copy .lead,body.nogl .copy ul,body.nogl .copy .row,body.nogl .feat li{opacity:1;transform:none;filter:none}
-body.nogl .feat li{color:var(--ink)}body.nogl .feat li small{color:#5B6660}body.nogl .feat li::before{background:var(--green)}
+body.nogl .copy :is(h1,h2) .ch,body.nogl .say-big,body.nogl .say-big span,body.nogl .say-small,body.nogl .copy ul,body.nogl .copy .row{opacity:1;transform:none;filter:none}
+body.nogl .feat li b,body.nogl .feat li span{color:var(--ink)}body.nogl .feat li::after{transform:none}
 body.nogl #say{position:static;visibility:visible;margin:64px auto 0;box-shadow:none;background:none}
 body.nogl #say::after{display:none}
 body.nogl .copy[data-fx=wide] :is(h1,h2){letter-spacing:.02em}
@@ -107,7 +126,7 @@ body.nogl .copy[data-fx=wide] :is(h1,h2){letter-spacing:.02em}
 .news{list-style:none;margin:0;padding:0;border-bottom:1px solid #DDE2DC}
 .news li{border-top:1px solid #DDE2DC}
 .news-row{display:grid;grid-template-columns:130px 1fr 52px;gap:20px;align-items:center;padding:26px 4px;color:var(--ink);text-decoration:none}
-.news-row time,.nd-top time{font:500 14px/1 Inter,system-ui,sans-serif;letter-spacing:.08em;color:var(--sub)}
+.news-row time,.nd-top time{font:500 15px/1 "Shippori Mincho B1","Hiragino Mincho ProN","Yu Mincho",serif;letter-spacing:.08em;color:var(--sub)}
 .news-row .nt{display:grid;gap:8px;min-width:0}
 .news-row .nt b{font-weight:700;font-size:17px;line-height:1.6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .news-row .nt small,#nd-cat{font-size:12px;letter-spacing:.12em;color:#12905C}
