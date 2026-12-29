@@ -363,8 +363,8 @@ test("厳しい配信制限で消えるインライン指定と外部フォン�
   }
 });
 
-test("GoogleとInstagramへの投稿は内容を確かめて実行すると案内する", async () => {
-  const html = await page("/");
+test("GoogleとInstagramへの投稿は内容を確かめて実行すると、プライバシーポリシーで案内する", async () => {
+  const html = await page("/privacy/");
   assert.match(html, /GoogleとInstagramへ同時に投稿/);
   assert.match(html, /あなたが内容を確かめて実行したときだけ/);
   assert.match(html, /自動で送ることはありません/);

@@ -40,10 +40,6 @@ function newsArticles() {
     .join("\n    ");
 }
 
-// Promise given for Google Business Profile / Instagram (also checked by the Worker's
-// google-business-application-consistency test). The build stops if the copy loses it.
-export const NO_AUTO_SEND = "自動で送ることはありません";
-
 export function home(config, production) {
   const app = production ? config.productionAppOrigin : config.stagingAppOrigin;
   const html = template
@@ -54,7 +50,5 @@ export function home(config, production) {
     .replace("{{YEAR}}", String(new Date().getFullYear()))
     .replace("{{FILING}}", e(config.operator.telecomFilingNumber))
     .replace("{{OPERATOR}}", e(config.operator.name));
-  if (!html.includes(NO_AUTO_SEND))
-    throw new Error("トップページから「自動で送ることはありません」の説明が消えています");
   return html;
 }
