@@ -275,7 +275,7 @@ affiliatePayouts.post(
       if (result.kind === 'not_found') return c.json({ success: false, error: '支払対象が見つかりません' }, 404);
       if (result.kind === 'amount_mismatch') return amountMismatch(c);
       if (result.kind === 'nothing_to_transfer') return nothingToTransfer(c);
-      if (result.kind === 'bank_missing') return c.json({ success: false, error: '振込先が未登録の紹介者がいます', missingAffiliateIds: result.missingAffiliateIds }, 409);
+      if (result.kind === 'bank_missing') return c.json({ success: false, error: '振込先が未登録の紹介者がいます', code: 'PAYOUT_BANK_MISSING', missingAffiliateIds: result.missingAffiliateIds }, 409);
       if (result.kind === 'already_exists') return c.json({
         success: false, error: 'この締めの振込データはすでにあります',
         code: 'PAYOUT_BATCH_ALREADY_EXISTS', data: { batch: result.batch },

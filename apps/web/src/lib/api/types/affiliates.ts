@@ -388,6 +388,6 @@ export type AffiliateStatement = {
 
 export type UnpaidSettlementPage = {
   items: Array<{ settlementId: string; version: number; periodFrom: string; periodTo: string;
-    totalAmount: number; payeeCount: number; csvExported: number }>
+    totalAmount: number; payeeCount: number }>
   hasMore: boolean
 }

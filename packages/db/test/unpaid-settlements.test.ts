@@ -11,14 +11,21 @@ describe('月をまたぐ未払い', () => {
     const insert = sqlite.prepare(`INSERT INTO affiliate_settlements
       (id, organization_id, line_account_id, period_from, period_to, total_amount_minor, state, closed_by, idempotency_key)
       VALUES (?, ?, ?, ?, ?, 1000, ?, 'staff', ?)`);
-    const add = (id: string, state = 'closed', tenant = 't', shop = 's', month = '08') =>
+    const add = (id: string, state = 'closed', tenant = 't', shop = 's', month = '08', amount = 1000) => {
       insert.run(id, tenant, shop, `2026-${month}-01`, `2026-${month}-28`, state, id);
-    add('aug'); add('sep', 'exported', 't', 's', '09');
+      sqlite.prepare(`INSERT INTO affiliate_settlement_lines (id,settlement_id,affiliate_id_history,entry_id_history,amount_minor) VALUES (?,?,'person',?,?)`).run(id+'-line',id,id+'-entry',amount);
+    };
+    add('aug'); add('sep', 'closed', 't', 's', '09');
     add('paid', 'paid'); add('individual', 'partial'); add('other-shop', 'closed', 't', 'other'); add('other-tenant', 'closed', 'other');
     const db = asD1(sqlite);
     expect((await listUnpaidAccountSettlements(db, {tenantId:'t',lineAccountId:'s',offset:0})).items.map(x => x.settlementId)).toEqual(['aug','sep']);
     sqlite.prepare(`INSERT INTO affiliate_payout_batches (id,organization_id,line_account_id,settlement_id,total_amount_minor,line_count,state,created_by) VALUES ('b','t','s','aug',1000,1,'exported','staff')`).run();
-    expect((await listUnpaidAccountSettlements(db, {tenantId:'t',lineAccountId:'s',offset:0})).items[0].csvExported).toBe(1);
+    expect((await listUnpaidAccountSettlements(db, {tenantId:'t',lineAccountId:'s',offset:0})).items.map(x => x.settlementId)).toEqual(['sep']);
+    add('zero', 'closed', 't', 's', '07', 0);
+    add('deduction', 'closed', 't', 's', '07', -1000);
+    add('offset', 'closed', 't', 's', '07', 1000);
+    sqlite.prepare(`INSERT INTO affiliate_settlement_lines (id,settlement_id,affiliate_id_history,adjustment_id_history,amount_minor) VALUES ('offset-minus','offset','person','adjustment',-1000)`).run();
+    expect((await listUnpaidAccountSettlements(db, {tenantId:'t',lineAccountId:'s',offset:0})).items.map(x => x.settlementId)).toEqual(['sep']);
     for (let i=0;i<110;i++) add(`more-${String(i).padStart(3,'0')}`);
     const first = await listUnpaidAccountSettlements(db,{tenantId:'t',lineAccountId:'s',offset:0});
     const second = await listUnpaidAccountSettlements(db,{tenantId:'t',lineAccountId:'s',offset:50});

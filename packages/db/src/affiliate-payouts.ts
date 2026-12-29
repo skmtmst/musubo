@@ -1326,19 +1326,23 @@ export async function listUnpaidAccountSettlements(
            s.period_to AS periodTo, s.total_amount_minor AS totalAmount,
            (SELECT COUNT(DISTINCT COALESCE(sl.affiliate_id, sl.affiliate_id_history))
               FROM affiliate_settlement_lines sl
-             WHERE sl.settlement_id = s.id AND sl.status = 'included') AS payeeCount,
-           EXISTS(SELECT 1 FROM affiliate_payout_batches b
-             WHERE b.settlement_id = s.id AND b.organization_id = s.organization_id
-               AND b.line_account_id = s.line_account_id
-               AND (b.state IN ('exported', 'imported') OR b.exported_at IS NOT NULL)) AS csvExported
+             WHERE sl.settlement_id = s.id AND sl.status = 'included') AS payeeCount
       FROM affiliate_settlements s
      WHERE s.organization_id = ? AND s.line_account_id = ?
-       AND s.state IN ('closed', 'exported')
+       AND s.state = 'closed'
+       AND EXISTS (SELECT 1 FROM affiliate_settlement_lines sl
+         WHERE sl.settlement_id = s.id AND sl.status = 'included'
+         GROUP BY COALESCE(sl.affiliate_id, sl.affiliate_id_history)
+         HAVING SUM(sl.amount_minor) >= 1)
+       AND NOT EXISTS (SELECT 1 FROM affiliate_payout_batches b
+         WHERE b.settlement_id = s.id AND b.organization_id = s.organization_id
+           AND b.line_account_id = s.line_account_id
+           AND (b.state IN ('exported', 'imported') OR b.exported_at IS NOT NULL))
      ORDER BY julianday(s.period_to), s.id
      LIMIT 51 OFFSET ?
   `).bind(input.tenantId, input.lineAccountId, input.offset).all<{
     settlementId: string; version: number; periodFrom: string; periodTo: string;
-    totalAmount: number; payeeCount: number; csvExported: number;
+    totalAmount: number; payeeCount: number;
   }>();
   return { items: rows.results.slice(0, 50), hasMore: rows.results.length > 50 };
 }
