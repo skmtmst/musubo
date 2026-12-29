@@ -10,8 +10,11 @@ const shell = (content: string) => musuboMailShell(content).replace('このメ�
 
 export interface InquiryMailTarget { label: string; company: string; name: string }
 
-/** フォームを受け取った直後に1回だけ。迷惑の疑いで分けた物には送らない。 */
-export function inquiryReceivedMail(input: InquiryMailTarget & { topic: string; body: string; receivedAt: string }): { subject: string; html: string; text: string } {
+/**
+ * フォームを受け取った直後に1回だけ。迷惑の疑いで分けた物には送らない。
+ * 他人のアドレスを書かれても、好きな文を送り付ける道具にならないよう、本文と会社名は載せない。
+ */
+export function inquiryReceivedMail(input: { label: string } & { topic: string; receivedAt: string }): { subject: string; html: string; text: string } {
   const rows = [
     { label: '受付番号', value: input.label },
     { label: '受付日時', value: mailJstDate(input.receivedAt, true) },
@@ -22,10 +25,10 @@ export function inquiryReceivedMail(input: InquiryMailTarget & { topic: string; 
   return {
     subject: `【musubo】お問い合わせを受け付けました（${input.label}）`,
     html: shell(`<h1 style="margin:0 0 24px;font-size:26px;line-height:1.45;">お問い合わせを受け付けました</h1>
-${paragraph(`${input.company}\n${input.name} 様`)}${paragraph(lead)}
-${musuboMailSummary('お送りいただいた内容', rows)}
-<div style="height:18px"></div>${input.body ? paragraph(input.body) : ''}${paragraph(note)}`),
-    text: [`${input.company}`, `${input.name} 様`, '', lead, '', ...rows.map((row) => `${row.label}：${row.value}`), '', input.body, '', note, '', 'musubo（ムスボ）', REPLY_FOOTER].join('\n'),
+${paragraph(lead)}
+${musuboMailSummary('受け付けた内容', rows)}
+<div style="height:18px"></div>${paragraph(note)}`),
+    text: [lead, '', ...rows.map((row) => `${row.label}：${row.value}`), '', note, '', 'musubo（ムスボ）', REPLY_FOOTER].join('\n'),
   };
 }
 

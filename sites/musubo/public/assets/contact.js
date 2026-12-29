@@ -22,6 +22,7 @@
     const submit = form.querySelector('.ask-submit');
     /* BOT対策：Cloudflare Turnstile の確認を通るまで、送るボタンは押せない。サーバーでも同じ確認の印を確かめる。 */
     const opened = Date.now();
+    const requestId = crypto.randomUUID(); // 通信が切れて押し直しても、1件だけ受け付けるための番号
     const box = document.getElementById('ask-check');
     const wait = document.getElementById('ask-wait');
     const robotError = document.getElementById('ask-check-error');
@@ -32,7 +33,7 @@
     };
     const robotFailed = () => {
       passed(''); robotError.hidden = false;
-      robotError.textContent = '確認ができませんでした。通信を確かめて、このページを開き直してください。';
+      robotError.textContent = '確認ができませんでした。通信を確かめて、このページを開き直すか、別のブラウザで開いてください。';
     };
     if (box.dataset.sitekey) {
       const script = document.createElement('script');
@@ -55,13 +56,18 @@
       failed.hidden = true; submit.disabled = true; submit.textContent = '送っています…';
       try {
         const response = await fetch('https://api.musubo.jp/api/public/inquiries', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), seconds: Math.round((Date.now() - opened) / 1000), turnstileToken: token }),
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), requestId, seconds: Math.round((Date.now() - opened) / 1000), turnstileToken: token }),
         });
-        if (!response.ok) throw new Error('failed');
+        if (!response.ok) throw new Error(String(response.status));
         document.getElementById('ask-done-mail').textContent = form.elements.email.value;
         form.hidden = true;
         const done = document.getElementById('ask-done'); done.hidden = false; done.focus();
-      } catch { failed.hidden = false; }
+      } catch (error) {
+        failed.textContent = error.message === '429' ? '短い間に何度も送られたため、いまは送れません。1時間ほどたってから、もう一度お試しください。入力した内容は残っています。'
+          : error.message === '403' ? 'ロボットでないことの確認ができませんでした。入力した内容は残っています。上の確認が終わったら、もう一度押してください。'
+          : '送れませんでした。入力した内容は残っています。通信を確かめて、上の確認が終わったら、もう一度押してください。';
+        failed.hidden = false;
+      }
       submit.textContent = 'この内容で送る';
       passed(''); // 確認は1回きり。送り直す時は取り直す
       if (widget !== null) window.turnstile.reset(widget);

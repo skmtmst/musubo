@@ -8,7 +8,7 @@ import TruncatedText from '@/components/shared/truncated-text'
 import { PRIORITY_FILTER, SORT_OPTIONS } from './support-list-options'
 
 import { useListUrlValue } from '@/components/shared/list-url-state'
-import { notifySaved } from '@/components/shared/toast'
+import { notifySaved, notifyToast } from '@/components/shared/toast'
 import { Building2, ChevronLeft, FileText, LogIn, Paperclip, Plus, Send } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type OpsSupportDetail, type OpsSupportPriority, type OpsSupportStage, type OpsSupportSummary, type OpsSupportTicket, type OpsTenantRow } from '@/lib/api'
@@ -466,7 +466,9 @@ export default function OpsSupportV8() {
       setReply('')
       setSavedReply('')
       setConfirmReply(false)
-      setNotice(res.data.mailSent
+      setNotice(ticket?.lead
+        ? res.data.mailSent ? `${ticket.lead.email} に返信を送りました` : `${ticket.lead.email} に送れませんでした。相手には届いていません。「もう一度送る」を押してください`
+        : res.data.mailSent
         ? `${res.data.ticket.ticketLabel} に返信しました。登録メールにも送りました`
         : res.data.mailSkippedReason === 'no_email'
           ? `${res.data.ticket.ticketLabel} に返信しました。起票者のメールが未登録のため、管理画面の履歴だけに載ります`
@@ -550,9 +552,15 @@ export default function OpsSupportV8() {
   const proxyMenuItems = ticket?.lead ? [
     ticket.lead.spamReason
       ? { id: 'not-spam', label: '迷惑メールではない', disabled: busy || unknown, lockedReason: lock, onSelect: () => {} }
-      : { id: 'spam', label: '迷惑メールにする', tone: 'danger' as const, disabled: busy || unknown, lockedReason: lock, onSelect: () => {} },
+      : { id: 'spam', label: '迷惑メールにする', tone: 'danger' as const, disabled: busy || unknown, lockedReason: lock, onSelect: () => { void moveSpam() } },
   ] : ticket ? [{ id: 'proxy-login', label: '代理ログイン', icon: <LogIn aria-hidden="true" />, disabled: busy || unknown, lockedReason: lock, onSelect: () => { if (access === 'writer') void impersonate(ticket.tenantId, setBusy, setError) } }] : []
 
+  /** 迷惑の疑いへ移す・戻す。押した後に、元に戻せる。 */
+  const moveSpam = () => {
+    if (!ticket?.lead) return
+    const back = Boolean(ticket.lead.spamReason)
+    notifyToast(back ? `${ticket.ticketLabel} をお問い合わせに戻しました` : `${ticket.ticketLabel} を迷惑の疑いへ移しました`, back ? undefined : { actionLabel: '元に戻す', onAction: () => {} })
+  }
   const showAudience = (key: typeof audience) => {
     if (audience !== key) leaveGuard.guarded(() => { deepLink.current = null; setSelectedId(null); setTickets([]); setStage('all'); setAudience(key) })
   }
@@ -572,7 +580,7 @@ export default function OpsSupportV8() {
         label, count: summary?.openByAudience?.[key], current: key === 'lead' ? lead : !lead,
         onClick: () => showAudience(key),
       }))} /></div>
-      <div className={styles.band}><ListPageStats><OpsSupportStats summary={summary} loading={summaryLoading && summary === null} /></ListPageStats></div>
+      <div className={styles.band} hidden={spam}><ListPageStats><OpsSupportStats summary={summary} loading={summaryLoading && summary === null} /></ListPageStats></div>
       </div>
       {notice || summaryFailed || (error && !listFailed && !detailFailed) ? <div className={styles.notice}><PageContent layout="stats">
         {notice ? <Notice role="status" tone="success">{notice}</Notice> : null}
@@ -584,7 +592,7 @@ export default function OpsSupportV8() {
 
       <div data-ops-support-detail={selectedId ? '' : undefined} className={`${styles.columns} ${selectedId ? styles.columnsSelected : ''}`}>
         <section aria-label="チケットの一覧" className={styles.list}>
-          {spam ? <Notice tone="info" action={<Button onClick={() => showAudience('lead')}>お問い合わせに戻る</Button>}>迷惑の疑いで分けた物です。30日で自動で消えます。</Notice> : null}
+          {spam ? <Notice tone="info" action={<Button onClick={() => showAudience('lead')}>お問い合わせに戻る</Button>}>迷惑の疑いで分けた物です。30日で自動で消えます。迷惑メールにしたアドレスから次に届いた物も、ここに入ります。</Notice> : null}
           <ListToolbarFrame layout="stacked">
             <ListToolbarSearchSlot flexible><SearchField key={searchRevision} value={q} disabled={busy || draftSaving} onChange={value => changeListFilter(q, value, () => setQ(value))} onClear={() => changeListFilter(q, '', () => setQ(''))} placeholder="チケットを探す" aria-label="チケットを探す" /></ListToolbarSearchSlot>
             <ListToolbarRow>
@@ -612,7 +620,7 @@ export default function OpsSupportV8() {
           ) : listFailed && tickets.length === 0 ? (
             <ListState permissionScope="hq" kind="error" title="チケットを読み込めませんでした" description={listError || '通信が切れたか、サーバが応えませんでした。'} onRetry={retryList} retrying={loading} />
           ) : tickets.length === 0 ? (
-            <ListState permissionScope="hq" kind="empty" title="チケットがありません" description={spam ? '迷惑の疑いで分けた物は、ここに並びます。' : lead ? '公式サイトのフォームか、メールで届くと、ここに並びます。' : '契約先が管理画面の「お問い合わせ」から送ると、ここに並びます。'} />
+            <ListState permissionScope="hq" kind="empty" title="チケットがありません" description={spam ? '迷惑の疑いで分けた物は、ここに並びます。' : lead ? '公式サイトのお問い合わせから届くと、ここに並びます。' : '契約先が管理画面の「お問い合わせ」から送ると、ここに並びます。'} />
           ) : (
             <ul className={styles.tickets} title={total === null ? undefined : `${total}件中 ${tickets.length === 0 ? 0 : 1}〜${tickets.length}件を表示`}>
               {tickets.map((t) => (
@@ -659,7 +667,7 @@ export default function OpsSupportV8() {
                 {ticket.lead ? null : <Button variant="secondary" className={styles.contractLink} href={tenantDetailHref(ticket.tenantId)}><Building2 aria-hidden="true" />契約先を開く</Button>}
                 <div className={styles.moreWrap}><RowMenu label="その他の操作" appearance="outlined" className={styles.outlinedMore} items={proxyMenuItems} /></div>
               </div>
-              {ticket.lead?.spamReason ? <Notice tone="warn" action={<Button lockedReason={lock} disabled={busy || unknown} onClick={() => {}}>迷惑メールではない</Button>}>{`迷惑の疑いで分けました。理由：${ticket.lead.spamReason}。相手に、受け付けのメールは送っていません。`}</Notice> : null}
+              {ticket.lead?.spamReason ? <Notice tone="warn" action={<Button lockedReason={lock} disabled={busy || unknown} onClick={() => moveSpam()}>迷惑メールではない</Button>}>{`迷惑の疑いで分けました。理由：${ticket.lead.spamReason}。相手には何も送っていません。返信するには［迷惑メールではない］を押してください。お問い合わせに戻し、受け付けのメールを送ります。`}</Notice> : null}
               {ticket.lead ? <dl className={styles.leadFacts}>
                 {([['会社名・店名', ticket.lead.company], ['お名前', ticket.staffName], ['メール', ticket.lead.email], ['内容', ticket.kindLabel], ['きっかけ', ticket.lead.source]] as const)
                   .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}
@@ -680,7 +688,7 @@ export default function OpsSupportV8() {
                 ))}
               </ol>
 
-              {(
+              {ticket.lead?.spamReason ? null : (
                 <>
                   <div className={styles.draft}>
                     <div className={styles.replyHeading}><strong>{ticket.lead ? `返信（${ticket.lead.replyFrom} から ${ticket.lead.email} へ）` : '返信'}</strong><Button variant="secondary" lockedReason={lock} disabled={busy || unknown || closed} onClick={openTemplates}><FileText aria-hidden="true" />テンプレート引用</Button></div>

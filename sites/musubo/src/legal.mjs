@@ -37,7 +37,7 @@ ${field("source", "musubo を知ったきっかけ", `<select id="ask-source" na
 <p class="ask-failed" id="ask-failed" role="alert" hidden>送れませんでした。入力した内容は残っています。通信を確かめて、もう一度押してください。</p>
 <button type="submit" class="btn-dark ask-submit" aria-describedby="ask-wait" disabled>この内容で送る</button>
 <p class="ask-hint ask-note" id="ask-wait">上の確認が終わると、送れるようになります。</p></form>
-<div class="ask-done" id="ask-done" tabindex="-1" hidden><h2>送りました</h2><p>ありがとうございます。<b id="ask-done-mail"></b> に、受け付けのメールを送りました。2営業日以内に、そのメールにお返事します。</p><p>メールが見当たらない時は、迷惑メールのフォルダも確かめてください。</p><a href="/">トップに戻る</a></div></div>`;
+<div class="ask-done" id="ask-done" tabindex="-1" hidden><h2>受け付けました</h2><p>ありがとうございます。2営業日以内に、<b id="ask-done-mail"></b> へお返事します。</p><p>受け付けのメールが届かない時は、迷惑メールのフォルダを確かめてください。</p><a href="/">トップに戻る</a></div></div>`;
 }
 
 export function legalBody(kind, config, production) {
