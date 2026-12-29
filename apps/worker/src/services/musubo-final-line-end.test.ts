@@ -9,7 +9,7 @@ import { getMusuboFinalLineEnd, requestMusuboFinalLineEnd,
 
 afterEach(() => vi.restoreAllMocks());
 
-function fixture(interval: 'month' | 'year' = 'month') {
+function fixture(interval: 'month' | 'year' = 'month', extra: string[] = []) {
   const sqlite = createTestD1();
   const tenantId = DEFAULT_TENANT_ID;
   sqlite.raw.prepare('UPDATE tenants SET stripe_customer_id=? WHERE id=?').run('cus_test', tenantId);
@@ -29,6 +29,12 @@ function fixture(interval: 'month' | 'year' = 'month') {
   sqlite.raw.prepare(`INSERT INTO musubo_line_usage
     (line_account_id,tenant_id,status,updated_at) VALUES ('line-one',?,'active','2026-11-09')`)
     .run(tenantId);
+  for (const id of extra) {
+    sqlite.raw.prepare(`INSERT INTO line_accounts (id,channel_id,name,channel_access_token,channel_secret,tenant_id,is_active)
+      VALUES (?,?,?,'token','secret',?,1)`).run(id, id, id, tenantId);
+    sqlite.raw.prepare(`INSERT INTO musubo_line_usage (line_account_id,tenant_id,status,updated_at)
+      VALUES (?,?,'active','2026-11-09')`).run(id, tenantId);
+  }
   const subscriptions = new Map<string, StripeSubscription>();
   for (const purpose of ['core', 'options'] as const) {
     const id = `sub_${purpose}`;
@@ -137,4 +143,32 @@ it('recovers a partial Stripe failure from the saved intent without reactivating
     .get(setup.tenantId)).toMatchObject({ status: 'ended' });
   expect(setup.sqlite.raw.prepare(`SELECT COUNT(*) AS count FROM musubo_final_line_notices
     WHERE tenant_id=? AND event='immediate'`).get(setup.tenantId)).toMatchObject({ count: 1 });
+});
+
+it('ends a contract with three LINE accounts together', async () => {
+  const setup = fixture('month', ['line-two', 'line-three']);
+  const now = '2027-01-09T00:00:00.000Z';
+  expect((await getMusuboFinalLineEnd(setup.env, setup.tenantId, now)).lineNames).toHaveLength(3);
+  expect(await requestMusuboFinalLineEnd(setup.env, setup.tenantId, 'now', now)).toBe('ended');
+  expect(setup.sqlite.raw.prepare('SELECT COUNT(*) AS count FROM line_accounts WHERE is_active=1 AND tenant_id=?')
+    .get(setup.tenantId)).toMatchObject({ count: 0 });
+  expect(setup.sqlite.raw.prepare(`SELECT COUNT(*) AS count FROM musubo_line_usage WHERE status='ended'`).get())
+    .toMatchObject({ count: 3 });
+  expect(JSON.parse((setup.sqlite.raw.prepare(`SELECT snapshot_json FROM musubo_final_line_notices`)
+    .get() as { snapshot_json: string }).snapshot_json).lineName).toContain('ほか2個');
+});
+
+it('undoing a three-LINE termination keeps the separately scheduled removal and quotes every LINE', async () => {
+  const setup = fixture('month', ['line-two', 'line-three']);
+  setup.sqlite.raw.prepare(`INSERT INTO musubo_line_removals (id,tenant_id,line_account_id,status,effective_at,requested_at,updated_at)
+    VALUES ('removal',?,'line-three','scheduled','2027-02-08T15:00:00.000Z','2027-01-02','2027-01-02')`).run(setup.tenantId);
+  setup.sqlite.raw.exec(`UPDATE musubo_line_usage SET status='ending' WHERE line_account_id='line-three'`);
+  const now = '2027-01-09T00:00:00.000Z';
+  await requestMusuboFinalLineEnd(setup.env, setup.tenantId, 'schedule', now);
+  expect(await requestMusuboFinalLineEnd(setup.env, setup.tenantId, 'cancel', now)).toBe('choose');
+  expect(setup.sqlite.raw.prepare('SELECT line_account_id,status FROM musubo_line_usage ORDER BY line_account_id').all())
+    .toEqual([{ line_account_id: 'line-one', status: 'active' }, { line_account_id: 'line-three', status: 'ending' },
+      { line_account_id: 'line-two', status: 'active' }]);
+  expect(JSON.parse((setup.sqlite.raw.prepare(`SELECT snapshot_json FROM musubo_final_line_notices WHERE event='cancelled'`)
+    .get() as { snapshot_json: string }).snapshot_json).nextChargeYen).toBe(13800);
 });

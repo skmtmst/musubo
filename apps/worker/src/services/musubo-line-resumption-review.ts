@@ -136,7 +136,7 @@ export async function getMusuboLineResumptionOffer(env: WorkerBindings, tenantId
   if (!billing) throw new Error('Resumption contract is unavailable');
   const line = await env.DB.prepare(`SELECT line_account_id,google_business_count,instagram_count
     FROM musubo_line_usage WHERE tenant_id=? AND status='ended'
-    ORDER BY ended_at DESC LIMIT 1`).bind(tenantId).first<{
+    ORDER BY ended_at DESC,activated_at,line_account_id LIMIT 1`).bind(tenantId).first<{
       line_account_id: string; google_business_count: number; instagram_count: number }>();
   if (!line) throw new Error('Previous LINE is unavailable');
   const [account] = await getLineAccountsByIds(env.DB, [line.line_account_id],

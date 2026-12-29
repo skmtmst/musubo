@@ -7,7 +7,7 @@ import { cancellationNoticeSnapshot, finalLineNoticeInsert } from './musubo-fina
 
 type EndState = 'choose' | 'scheduled' | 'ending' | 'ended';
 
-interface LastLine {
+interface ContractLine {
   line_account_id: string;
   name: string;
 }
@@ -26,13 +26,18 @@ function stateOf(billing: MusuboTenantBillingRecord, now: string): EndState {
   return billing.termination_effective_at > now && billing.termination_synced_at ? 'scheduled' : 'ending';
 }
 
-async function lastLine(env: WorkerBindings, tenantId: string): Promise<LastLine | null> {
+/** 契約を終える時は、つないでいるLINEを全部まとめて終える。何個でも同じ。 */
+async function contractLines(env: WorkerBindings, tenantId: string): Promise<ContractLine[]> {
   const rows = await env.DB.prepare(`SELECT u.line_account_id,a.name FROM musubo_line_usage u
     JOIN line_accounts a ON a.id=u.line_account_id
     WHERE u.tenant_id=? AND u.status IN ('active','ending')
-    ORDER BY u.activated_at LIMIT 2`).bind(tenantId).all<LastLine>();
-  if ((rows.results ?? []).length !== 1) return null;
-  return rows.results![0];
+    ORDER BY u.activated_at,a.id`).bind(tenantId).all<ContractLine>();
+  return rows.results ?? [];
+}
+
+/** 知らせに出す名前。2個以上は「見本カフェ ほか2個」。 */
+function linesName(lines: readonly ContractLine[]): string {
+  return lines.length > 1 ? `${lines[0]!.name} ほか${lines.length - 1}個` : lines[0]!.name;
 }
 
 function nextEnd(billing: MusuboTenantBillingRecord, now: string) {
@@ -48,11 +53,11 @@ function nextEnd(billing: MusuboTenantBillingRecord, now: string) {
 export async function getMusuboFinalLineEnd(env: WorkerBindings, tenantId: string, now = new Date().toISOString()) {
   const billing = await getMusuboTenantBilling(env.DB, tenantId);
   if (!billing) throw new Error('musubo billing is unavailable');
-  const line = await lastLine(env, tenantId);
-  if (!line && billing.status !== 'ended') throw new Error('Exactly one active LINE is required');
+  const lines = await contractLines(env, tenantId);
+  if (!lines.length && billing.status !== 'ended') throw new Error('An active LINE is required');
   const endedLine = billing.status === 'ended' ? await env.DB.prepare(`SELECT a.name
     FROM musubo_line_usage u JOIN line_accounts a ON a.id=u.line_account_id
-    WHERE u.tenant_id=? AND u.status='ended' ORDER BY u.ended_at DESC LIMIT 1`)
+    WHERE u.tenant_id=? AND u.status='ended' ORDER BY u.ended_at DESC,u.activated_at,a.id LIMIT 1`)
     .bind(tenantId).first<{ name: string }>() : null;
   let option: ReturnType<typeof nextEnd> | null = null;
   if (stateOf(billing, now) === 'choose') {
@@ -63,8 +68,9 @@ export async function getMusuboFinalLineEnd(env: WorkerBindings, tenantId: strin
     FROM billing_invoices WHERE tenant_id=? AND status IN ('open','uncollectible')
       AND amount_due>amount_paid`).bind(tenantId).first<{ yen: number }>();
   return {
-    phase: stateOf(billing, now), lineAccountId: line?.line_account_id ?? null,
-    lineName: line?.name ?? endedLine?.name ?? 'LINE公式アカウント',
+    phase: stateOf(billing, now), lineAccountId: lines[0]?.line_account_id ?? null,
+    lineNames: lines.map((line) => line.name),
+    lineName: lines[0]?.name ?? endedLine?.name ?? 'LINE公式アカウント',
     billingState: billing.status, interval: billing.billing_interval,
     firstChargeDate: billing.first_charge_date,
     nextMonthlyChargeDate: billing.next_monthly_charge_at,
@@ -150,9 +156,13 @@ export async function reconcileMusuboFinalLineEnd(env: WorkerBindings, tenantId:
   if (latest?.termination_requested_at !== billing.termination_requested_at
     || latest.termination_effective_at !== effective) return stateOf(latest!, now);
   if (cancelRequested) {
-    const line = await lastLine(env, tenantId);
-    if (!line) throw new Error('The final LINE is unavailable');
-    const snapshot = await cancellationNoticeSnapshot(env.DB, billing, line.name, now);
+    const lines = await contractLines(env, tenantId);
+    if (!lines.length) throw new Error('The final LINE is unavailable');
+    // 1つだけ減らす予約は残るので、次の請求額はその分を引いた数で出す。
+    const leaving = await env.DB.prepare(`SELECT COUNT(*) AS count FROM musubo_line_removals
+      WHERE tenant_id=? AND status IN ('requested','scheduled')`).bind(tenantId).first<{ count: number }>();
+    const snapshot = await cancellationNoticeSnapshot(env.DB, billing, linesName(lines),
+      lines.length - (leaving?.count ?? 0), now);
     const results = await env.DB.batch([
       env.DB.prepare(`UPDATE musubo_tenant_billing SET termination_requested_at=NULL,
         termination_synced_at=NULL,updated_at=?
@@ -161,7 +171,9 @@ export async function reconcileMusuboFinalLineEnd(env: WorkerBindings, tenantId:
       env.DB.prepare(`UPDATE musubo_line_usage SET status='active',updated_at=?
         WHERE tenant_id=? AND status='ending' AND EXISTS (
           SELECT 1 FROM musubo_tenant_billing WHERE tenant_id=?
-            AND termination_requested_at IS NULL AND termination_effective_at IS NULL)`)
+            AND termination_requested_at IS NULL AND termination_effective_at IS NULL)
+          AND line_account_id NOT IN (SELECT line_account_id FROM musubo_line_removals
+            WHERE tenant_id=musubo_line_usage.tenant_id AND status IN ('requested','scheduled','cancelling'))`)
         .bind(now, tenantId, tenantId),
       finalLineNoticeInsert(env.DB, { tenantId, event: 'cancelled',
         requestedAt: billing.termination_requested_at, createdAt: now, snapshot }),
@@ -170,8 +182,8 @@ export async function reconcileMusuboFinalLineEnd(env: WorkerBindings, tenantId:
     return 'choose';
   }
   if (!due) {
-    const line = await lastLine(env, tenantId);
-    if (!line) throw new Error('The final LINE is unavailable');
+    const lines = await contractLines(env, tenantId);
+    if (!lines.length) throw new Error('The final LINE is unavailable');
     const lastUsableAt = new Date(Date.parse(effective!) - 1).toISOString();
     const results = await env.DB.batch([
       env.DB.prepare(`UPDATE musubo_tenant_billing SET termination_synced_at=?,updated_at=?
@@ -179,31 +191,37 @@ export async function reconcileMusuboFinalLineEnd(env: WorkerBindings, tenantId:
         .bind(now, now, tenantId, billing.termination_requested_at, effective),
       finalLineNoticeInsert(env.DB, { tenantId, event: 'scheduled',
         requestedAt: billing.termination_requested_at, createdAt: now,
-        snapshot: { lineName: line.name, interval: billing.billing_interval,
+        snapshot: { lineName: linesName(lines), interval: billing.billing_interval,
           endAt: effective!, lastUsableAt } }),
     ]);
     if ((results[0]?.meta?.changes ?? 0) !== 1) throw new Error('Termination state changed');
     return 'scheduled';
   }
-  const line = await lastLine(env, tenantId);
-  if (!line) throw new Error('The final LINE is unavailable');
+  const lines = await contractLines(env, tenantId);
+  if (!lines.length) throw new Error('The final LINE is unavailable');
   const result = await env.DB.batch([
     env.DB.prepare(`UPDATE musubo_tenant_billing SET status='ended',ended_at=?,updated_at=?
       WHERE tenant_id=? AND termination_requested_at=? AND termination_effective_at=?
         AND status IN ('trialing','active','past_due')`)
       .bind(now, now, tenantId, billing.termination_requested_at, effective),
     env.DB.prepare(`UPDATE musubo_line_usage SET status='ended',ended_at=?,updated_at=?
-      WHERE tenant_id=? AND line_account_id=? AND status IN ('active','ending')
+      WHERE tenant_id=? AND status IN ('active','ending')
         AND EXISTS (SELECT 1 FROM musubo_tenant_billing WHERE tenant_id=? AND status='ended')`)
-      .bind(now, now, tenantId, line.line_account_id, tenantId),
+      .bind(now, now, tenantId, tenantId),
+    // 1つだけ減らす予約が残っていたら、契約の終わりと一緒に閉じる。
+    env.DB.prepare(`UPDATE musubo_line_removals SET status='ended',ended_at=?,updated_at=?
+      WHERE tenant_id=? AND status IN ('requested','scheduled','cancelling')
+        AND EXISTS (SELECT 1 FROM musubo_tenant_billing WHERE tenant_id=? AND status='ended')`)
+      .bind(now, now, tenantId, tenantId),
     env.DB.prepare(`UPDATE line_accounts SET is_active=0,is_default=0,
       inactive_reason='manual',inactive_reason_detail='musuboの利用終了',inactivated_at=?,updated_at=?
-      WHERE id=? AND tenant_id=? AND is_active=1
+      WHERE tenant_id=? AND is_active=1
+        AND id IN (SELECT line_account_id FROM musubo_line_usage WHERE tenant_id=? AND status='ended' AND ended_at=?)
         AND EXISTS (SELECT 1 FROM musubo_tenant_billing WHERE tenant_id=? AND status='ended')`)
-      .bind(now, now, line.line_account_id, tenantId, tenantId),
+      .bind(now, now, tenantId, tenantId, now, tenantId),
     finalLineNoticeInsert(env.DB, { tenantId, event: 'immediate',
       requestedAt: billing.termination_requested_at, createdAt: now,
-      snapshot: { lineName: line.name, interval: billing.billing_interval, endAt: now } }),
+      snapshot: { lineName: linesName(lines), interval: billing.billing_interval, endAt: now } }),
   ]);
   if ((result[0]?.meta?.changes ?? 0) !== 1) throw new Error('Termination state changed');
   return 'ended';
@@ -214,7 +232,7 @@ export async function requestMusuboFinalLineEnd(env: WorkerBindings, tenantId: s
   action: 'schedule' | 'now' | 'cancel', now = new Date().toISOString()): Promise<EndState> {
   const billing = await getMusuboTenantBilling(env.DB, tenantId);
   if (!billing) throw new Error('musubo billing is unavailable');
-  if (!await lastLine(env, tenantId)) throw new Error('Exactly one active LINE is required');
+  if (!(await contractLines(env, tenantId)).length) throw new Error('An active LINE is required');
   if (action !== 'cancel') {
     const pending = await env.DB.prepare(`SELECT id FROM musubo_pending_additions
       WHERE tenant_id=? AND status IN ('awaiting_payment','paid') LIMIT 1`)
@@ -234,23 +252,25 @@ export async function requestMusuboFinalLineEnd(env: WorkerBindings, tenantId: s
   } else {
     if (current !== 'choose') throw new Error('A termination is already requested');
     const effective = action === 'now' ? now : nextEnd(billing, now).defaultEndAt;
-    const line = await lastLine(env, tenantId);
-    if (!line) throw new Error('Exactly one active LINE is required');
     const result = await env.DB.batch([
       env.DB.prepare(`UPDATE musubo_tenant_billing
         SET termination_requested_at=?,termination_effective_at=?,termination_synced_at=NULL,updated_at=?
         WHERE tenant_id=? AND termination_requested_at IS NULL AND status IN ('trialing','active','past_due')`)
         .bind(now, effective, now, tenantId),
       env.DB.prepare(`UPDATE musubo_line_usage SET status='ending',updated_at=?
-        WHERE tenant_id=? AND line_account_id=? AND status='active' AND changes()=1`)
-        .bind(now, tenantId, line.line_account_id),
+        WHERE tenant_id=? AND status='active' AND EXISTS (SELECT 1 FROM musubo_tenant_billing
+          WHERE tenant_id=? AND termination_requested_at=?)`)
+        .bind(now, tenantId, tenantId, now),
       ...(action === 'now' ? [env.DB.prepare(`UPDATE line_accounts SET is_active=0,is_default=0,
         inactive_reason='manual',inactive_reason_detail='musuboの利用終了',inactivated_at=?,updated_at=?
-        WHERE id=? AND tenant_id=? AND is_active=1 AND changes()=1 RETURNING id`)
-        .bind(now, now, line.line_account_id, tenantId)] : []),
+        WHERE tenant_id=? AND is_active=1
+          AND id IN (SELECT line_account_id FROM musubo_line_usage WHERE tenant_id=? AND status='ending')
+          AND EXISTS (SELECT 1 FROM musubo_tenant_billing
+            WHERE tenant_id=? AND termination_requested_at=?) RETURNING id`)
+        .bind(now, now, tenantId, tenantId, tenantId, now)] : []),
     ]);
-    if ((result[0]?.meta?.changes ?? 0) !== 1 || (result[1]?.meta?.changes ?? 0) !== 1
-      || (action === 'now' && result[2]?.results.length !== 1)) {
+    if ((result[0]?.meta?.changes ?? 0) !== 1 || (result[1]?.meta?.changes ?? 0) < 1
+      || (action === 'now' && !result[2]?.results.length)) {
       throw new Error('Termination state changed');
     }
   }
