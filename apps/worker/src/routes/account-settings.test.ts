@@ -231,6 +231,12 @@ describe('PUT /api/account-settings/test-recipients', () => {
       // 止めた人の LINE は、残っていると分かる。
       d.raw.prepare(`UPDATE staff_members SET is_active = 0 WHERE id = 'owner'`).run();
       expect(await read()).toMatchObject({ leftFriendIds: ['friend-1'] });
+
+      // 在籍していても、この店の担当から外れた人の LINE は残っていると分かる。担当に戻せば消える。
+      d.raw.prepare(`UPDATE staff_members SET is_active = 1, account_scope = 'accounts' WHERE id = 'owner'`).run();
+      expect(await read()).toMatchObject({ leftFriendIds: ['friend-1'] });
+      d.raw.prepare(`INSERT INTO staff_account_scopes (staff_id, line_account_id, created_at) VALUES ('owner', 'line-account-1', '2026-12-29')`).run();
+      expect(await read()).toMatchObject({ leftFriendIds: [] });
     } finally { d.raw.close(); }
   });
 

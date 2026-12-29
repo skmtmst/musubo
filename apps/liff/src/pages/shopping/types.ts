@@ -5,7 +5,7 @@ export interface CartLine { product: ShopProduct; variant: ShopVariant; quantity
 export interface Delivery { lastName: string; firstName: string; phone: string; email: string; postalCode: string; prefecture: string; city: string; addressLine1: string; addressLine2: string }
 interface Sums { subtotal: number; shipping: number; /** 送り方の名前。別の送り方は支払いの画面で選べる。 */ shippingName: string; total: number }
 /** 支払いの前の見積もり。 */
-export interface OrderQuote extends Sums { lines: CartLine[]; /** Shopify に登録した特定商取引法の表示。 */ legalUrl: string | null }
+export interface OrderQuote extends Sums { lines: CartLine[]; /** 税別の店で、合計に消費税まで入っているか。 */ taxInTotal?: boolean; /** Shopify に登録した特定商取引法の表示。 */ legalUrl: string | null }
 /** 受け付けた注文。waiting は、入金がこれからの注文。 */
 export interface PlacedOrder extends Sums { number: string; waiting: boolean; lines: Array<{ name: string; quantity: number; amount: number }> }
 

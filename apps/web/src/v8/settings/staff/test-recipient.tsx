@@ -56,8 +56,8 @@ export function useTestRecipient({ accountId, enabled, me, guide }: { accountId:
   const isOn = (staffId: string) => Boolean(ready && everyone.some((person) => person.id === friendOf(ready, staffId)))
   /** ユーザーと結び付いていない登録。案内から来た時だけ出し、ここから外せるようにする。 */
   const unknown = ready ? ready.registered.filter((person) => ![...Object.values(ready.linked), ...Object.values(ready.chosen)].includes(person.id)) : []
-  /** 止めた・削除したユーザーの登録。気づけるように、いつでも出す。 */
-  const gone = ready ? ready.registered.filter((person) => ready.left.includes(person.id) && !Object.values(ready.linked).includes(person.id)) : []
+  /** 止めた・削除したユーザーと、この店の担当から外れたユーザーの登録。気づけるように、いつでも出す。 */
+  const gone = ready ? ready.registered.filter((person) => ready.left.includes(person.id)) : []
 
   const save = async (person: Person, on: boolean, chosen?: string): Promise<void> => {
     if (!accountId || lock.current) return
