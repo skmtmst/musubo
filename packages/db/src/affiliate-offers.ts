@@ -6,9 +6,10 @@ import { readFolderAssignment } from './folder-assignment.js';
 import { dbTableExists, jstNow } from './utils.js';
 import {
   ensureConversionRewardSnapshot,
+  readDecidedReward,
   resolveApprovalRewardBasis,
-  restoreSettledRewardOnReapproval,
-  reverseSettledRewardOnRejection,
+  rewardLedgerStatements,
+  syncRewardLedger,
   type ApprovalRewardBasis,
 } from './affiliate-settlements.js';
 import { createAffiliateLink } from './affiliate-links.js';
@@ -324,13 +325,14 @@ async function findOfferLink(
  * @returns
  *   - `true`          — row was updated (status changed)
  *   - `'already_set'` — row exists and attributed but status was already this value
+ *   - `'conflict'`    — someone changed the decision while this one was being finished
  *   - `false`         — row not found or not affiliate-attributed
  */
 export async function setConversionApproval(
   db: D1Database,
   eventId: string,
   status: 'approved' | 'rejected',
-): Promise<boolean | 'already_set'> {
+): Promise<boolean | 'already_set' | 'conflict'> {
   const now = jstNow();
   // 版管理下の案件なのに記録時刻の版が無い成果を
   // 承認すると現在額で固まるため、状態を変えずに拒む（false）。通すときは
@@ -349,51 +351,61 @@ export async function setConversionApproval(
       if (flipBasis === null) return false;
     }
   }
-  const hasRevision = await hasConversionApprovalRevision(db);
-  const result = await db
-    .prepare(
-      `UPDATE conversion_events
-          SET approval_status = ?, approved_at = ?${hasRevision ? ', approval_revision = approval_revision + 1' : ''}
-        WHERE id = ? AND affiliate_id IS NOT NULL
-          AND (approval_status IS NULL OR approval_status != ?)`,
-    )
-    .bind(status, now, eventId, status)
-    .run();
-  if ((result.meta?.changes ?? 0) > 0) {
-    // 承認が通ったら計算根拠の版を作る。承認後・締め前の設定編集で
-    // 金額/条件/対象が変わらないようにする。曖昧な行は版を作らずnullで
-    // 終える(版が無い行は締め・支払い・レポートで0として扱う)。
-    // 版の書き込みが落ちた場合は再試行(already_set側)で修復する。
-    // 版より先に承認時の金額・マイルを凍結する。
-    // 締め後の却下→再承認では取り消し済みの確定を戻す。
-    // 判断時の根拠をそのまま渡し、間の割り込みでずらさない。
-    if (status === 'approved') await freezeConversionApproval(db, eventId, flipBasis);
-    if (status === 'approved') await ensureConversionRewardSnapshot(db, eventId, now, flipBasis);
-    if (status === 'approved') await restoreSettledRewardOnReapproval(db, eventId);
-    // 確定済みの成果を取り消したときは、確定を消さずに同額の反対仕訳を起こす。
-    // 締めの記録はそのまま残し、支払いの確定済みだけが相殺される。
-    if (status === 'rejected') await reverseSettledRewardOnRejection(db, eventId, now);
-    return true;
+  if (await writeApprovalDecision(db, eventId, status, now, '(approval_status IS NULL OR approval_status != ?)', [status])) {
+    return await finishApprovalDecision(db, eventId, status, now, flipBasis) === status ? true : 'conflict';
   }
 
-  // Distinguish no-op (same status already set) from truly missing/non-attributed.
+  // 変わらなかった時は、もともと同じ判断か、対象が無い。台帳の残りは上の書き込みで済んでいる。
   const existing = await db
-    .prepare(
-      `SELECT 1 FROM conversion_events WHERE id = ? AND affiliate_id IS NOT NULL AND approval_status = ?`,
-    )
-    .bind(eventId, status)
-    .first<{ 1: number }>();
+    .prepare(`SELECT 1 AS found FROM conversion_events WHERE id = ? AND affiliate_id IS NOT NULL`)
+    .bind(eventId)
+    .first<{ found: number }>();
   if (!existing) return false;
-  // 二重押しの再試行は承認済みの修復にも使う: 承認だけ通って版が無い
-  // 行があればここで作る(締めは版優先のため、版が無いと後編集で金額が動く)。
-  // 凍結が無ければここで埋め直し、版の修復は凍結値を優先する。
-  // 復活の戻し忘れもここで修復する（再送では何も起きない）。
-  if (status === 'approved') await freezeConversionApproval(db, eventId);
-  if (status === 'approved') await ensureConversionRewardSnapshot(db, eventId, now);
-  if (status === 'approved') await restoreSettledRewardOnReapproval(db, eventId);
-  // 取消の再試行も同じく修復に使う: 取消だけ通って反対仕訳が無い行を起票する。
-  if (status === 'rejected') await reverseSettledRewardOnRejection(db, eventId, now);
-  return 'already_set';
+  return await finishApprovalDecision(db, eventId, status, now) === status ? 'already_set' : 'conflict';
+}
+
+/**
+ * 承認の判断と、確定済みの台帳を、1つのまとまりで書く。判断を変える口は全部ここを通す。
+ * 途中で失敗すれば判断も変わらない。matches は今の判断への条件で、変えられた時だけ true。
+ */
+async function writeApprovalDecision(
+  db: D1Database,
+  eventId: string,
+  status: 'approved' | 'rejected',
+  now: string,
+  matches: string,
+  binds: string[],
+): Promise<boolean> {
+  const hasRevision = await hasConversionApprovalRevision(db);
+  const [decided] = await db.batch([
+    db.prepare(
+      `UPDATE conversion_events
+          SET approval_status = ?, approved_at = ?${hasRevision ? ', approval_revision = approval_revision + 1' : ''}
+        WHERE id = ? AND affiliate_id IS NOT NULL AND ${matches}`,
+    ).bind(status, now, eventId, ...binds),
+    ...rewardLedgerStatements(db, eventId, status, now),
+  ]);
+  return (decided?.meta?.changes ?? 0) > 0;
+}
+
+/**
+ * 判断を書いた後の残り。同じ判断の再送でも呼び、欠けた分だけを埋める。
+ * 承認では、後から設定を変えても額が動かないよう、金額・マイルを凍結してから計算の版を作る。
+ * 判断した時の根拠をそのまま渡し、間の割り込みでずらさない。
+ * 最後に今の判断を返す。求めた判断と違えば、呼ぶ側は成功にせず、後の処理へ進まない。
+ */
+async function finishApprovalDecision(
+  db: D1Database,
+  eventId: string,
+  status: 'approved' | 'rejected',
+  now: string,
+  basis?: ApprovalRewardBasis | null,
+): Promise<ApprovalDecisionStatus> {
+  if (status === 'approved') {
+    await freezeConversionApproval(db, eventId, basis);
+    await ensureConversionRewardSnapshot(db, eventId, now, basis);
+  }
+  return (await readDecidedReward(db, eventId, status)).approval;
 }
 
 /**
@@ -652,24 +664,9 @@ export async function decideConversionApproval(
       ? `(approval_status IS NULL OR approval_status = 'pending')`
       : `approval_status = ?`;
     const expectedBinds = expectedStatus === 'pending' ? [] : [expectedStatus];
-    const hasRevision = await hasConversionApprovalRevision(db);
-    const result = await db
-      .prepare(
-        `UPDATE conversion_events
-            SET approval_status = ?, approved_at = ?${hasRevision ? ', approval_revision = approval_revision + 1' : ''}
-          WHERE id = ? AND affiliate_id IS NOT NULL AND ${expectedSql}`,
-      )
-      .bind(status, now, eventId, ...expectedBinds)
-      .run();
-    if ((result.meta?.changes ?? 0) > 0) {
-      // 版より先に承認時の金額・マイルを凍結する。
-      // 判断時の根拠をそのまま渡し、間の割り込みでずらさない。
-      if (status === 'approved') await freezeConversionApproval(db, eventId, flipBasis);
-      if (status === 'approved') await ensureConversionRewardSnapshot(db, eventId, now, flipBasis);
-      // 締め後の却下→再承認では取り消し済みの確定を戻す。
-      if (status === 'approved') await restoreSettledRewardOnReapproval(db, eventId);
-      if (status === 'rejected') await reverseSettledRewardOnRejection(db, eventId, now);
-      return { outcome: 'updated', currentStatus: status };
+    if (await writeApprovalDecision(db, eventId, status, now, expectedSql, expectedBinds)) {
+      const currentStatus = await finishApprovalDecision(db, eventId, status, now, flipBasis);
+      return { outcome: currentStatus === status ? 'updated' : 'conflict', currentStatus };
     }
   }
 
@@ -684,14 +681,9 @@ export async function decideConversionApproval(
     ? row.approval_status
     : 'pending';
   if (current === status) {
-    // 同じ判断の再送は冪等成功にし、版・反対仕訳の欠落だけ修復する。
-    // 凍結が無ければここで埋め直し、版の修復は凍結値を優先する。
-    // 復活の戻し忘れもここで修復する（再送では何も起きない）。
-    if (status === 'approved') await freezeConversionApproval(db, eventId);
-    if (status === 'approved') await ensureConversionRewardSnapshot(db, eventId, now);
-    if (status === 'approved') await restoreSettledRewardOnReapproval(db, eventId);
-    if (status === 'rejected') await reverseSettledRewardOnRejection(db, eventId, now);
-    return { outcome: 'already_set', currentStatus: current };
+    await syncRewardLedger(db, eventId, status, now);
+    const currentStatus = await finishApprovalDecision(db, eventId, status, now);
+    return { outcome: currentStatus === status ? 'already_set' : 'conflict', currentStatus };
   }
   return { outcome: 'conflict', currentStatus: current };
 }

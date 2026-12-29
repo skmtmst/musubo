@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useSyncExternalStore } from 'react'
+import { Fragment, useCallback, useSyncExternalStore } from 'react'
 import Button from '@/components/shared/button'
 import { formatNumber } from '@/lib/format'
 
@@ -73,6 +73,16 @@ const LABEL_LIMIT = 5
 /** 知らせの中の1文。入り切らない時は文の頭で折り返し、言葉の途中では割らない。 */
 export function WholeSentence({ children }: { children: string }) {
   return <span className="inline-block">{children}</span>
+}
+
+/** 1文を1行に並べる。「、」で終わる部分は、入り切るなら次の部分と同じ行に続ける。 */
+export function SentenceLines({ sentences }: { sentences: readonly string[] }) {
+  return <>{sentences.map((sentence, index) => (
+    <Fragment key={sentence}>
+      {index > 0 && !sentences[index - 1]!.endsWith('、') ? <br /> : null}
+      <WholeSentence>{sentence}</WholeSentence>
+    </Fragment>
+  ))}</>
 }
 
 export function CheckListSentence() {

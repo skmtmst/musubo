@@ -180,6 +180,20 @@ affiliatePayouts.post(
       });
       if (result.kind === 'empty') return c.json({ success: false, error: '締める成果がありません。何も締めていません', code: 'NOTHING_TO_CLOSE' }, 409);
       if (result.kind === 'changed') return c.json({ success: false, error: '締める成果か差し引きが変わりました。何も締めていません', code: 'VERSION_CONFLICT' }, 409);
+      if (result.kind === 'unsynced_rewards') {
+        return c.json({
+          success: false, code: 'REWARD_SYNC_LEFT',
+          error: '取り消しか承認の反映が終わっていない成果があるため、まだ締められません。何も締めていません',
+          data: { count: result.count, unfixableCount: result.unfixableCount, friendNames: result.friendNames },
+        }, 409);
+      }
+      if (result.kind === 'debit_left') {
+        return c.json({
+          success: false, code: 'DEDUCTION_LEFT',
+          error: '前の取り消しの差し引きが残っている人がいるため、まだ締められません。何も締めていません',
+          data: { affiliateCount: result.affiliateCount, amount: result.amount },
+        }, 409);
+      }
       if (result.kind === 'too_many') return c.json({ success: false, error: '成果が多すぎて、一度に締められません。何も締めていません', code: 'TOO_MANY_TO_CLOSE' }, 409);
       if (result.kind === 'idempotency_conflict') return c.json({ success: false, error: '同じ再実行キーが別の入力に使われています', code: 'IDEMPOTENCY_CONFLICT' }, 409);
       return c.json({ success: true, data: result }, result.kind === 'created' ? 201 : 200);
