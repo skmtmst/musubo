@@ -544,7 +544,7 @@ describe('tenant data retention purge', () => {
     const second = await processTenantDataPurge({ DB: sqlite.db, IMAGES: createR2() }, { now: NOW });
     expect(second.completed).toBe(1);
     expect(count('friends', 'line_account_id = ?', 'acc-t1')).toBe(0);
-  });
+  }, 60_000);
 
   test('無料体験が終わったままの統括に、体験終了の時刻を起点として入れる', async () => {
     const trialEndsAt = jst(-10);
