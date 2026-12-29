@@ -122,7 +122,7 @@ export type OpsSupportPriority = 'low' | 'medium' | 'high'
 export type OpsSupportChannel = 'admin' | 'line' | 'ops' | 'form' | 'email'
 
 /** 契約前の方。公式サイトのフォームか、メールで届く。 */
-export type OpsSupportLead = { company: string; email: string; phone: string | null; source: string | null; replyFrom: string }
+export type OpsSupportLead = { company: string; email: string; source: string | null; replyFrom: string }
 
 export type OpsSupportAttachment = { key: string; url: string; name: string }
 

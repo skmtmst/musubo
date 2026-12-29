@@ -272,7 +272,7 @@ test("トップは3Dなしでも読め、よくある質問・お知らせ・動
   const html = await page("/");
   // 文はHTMLに入っている。3Dやスクリプトが動かない端末でも、見出しと説明が読める。
   assert.match(html, /<h1>ころがるたび、<br>つながっていく。<\/h1>/);
-  assert.match(html, /LINEで、お店とお客さまを結ぶ。/);
+  assert.match(html, /「おかえりなさい」に。/);
   assert.match(html, /届ける。知る。話す。<br>また、つながる。/);
   // FAQ is native <details>, so it works without JavaScript.
   const { faqData, newsData } = await import("../src/content.mjs");

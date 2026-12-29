@@ -40,14 +40,23 @@ export const flatPublicFiles = [
   "assets/site.webmanifest",
 ];
 
-export const publicFiles = [
+// The 21 files served from the 3D top page until the site shipped its own Mincho fonts.
+export const home3dPublicFiles = [
   ...flatPublicFiles,
   "assets/home3d/home3d.css",
   "assets/home3d/home3d.js",
   "assets/home3d/logo.png",
 ];
+
+export const publicFiles = [
+  ...home3dPublicFiles,
+  "assets/fonts/Medium.woff2",
+  "assets/fonts/Bold.woff2",
+  "assets/fonts/ExtraBold.woff2",
+  "assets/fonts/OFL.txt",
+];
 // Every before-state a deploy may start from, newest first.
-export const knownPublicFiles = [publicFiles, flatPublicFiles, legacyPublicFiles];
+export const knownPublicFiles = [publicFiles, home3dPublicFiles, flatPublicFiles, legacyPublicFiles];
 // Folders a served file needs. `mkdir -p` only adds missing ones.
 export const publicDirectories = [
   ...new Set(publicFiles.map((file) => dirname(file)).filter((dir) => dir !== ".")),

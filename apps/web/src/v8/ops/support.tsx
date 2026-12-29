@@ -278,7 +278,8 @@ export default function OpsSupportV8() {
     }
     setDetail(res.data)
     if (options?.keepReply) return
-    setReplyStage(res.data.ticket.stage)
+    // 契約前の方への返信は、送ると相手の返事待ちになるのがふつう。
+    setReplyStage(res.data.ticket.lead && ['new', 'in_progress'].includes(res.data.ticket.stage) ? 'waiting' : res.data.ticket.stage)
     replyCaretKnown.current = false
     const nextDraft = res.data.draft?.body ?? ''
     setReply(nextDraft)
@@ -613,7 +614,7 @@ export default function OpsSupportV8() {
                       <span className={styles.badges}><StatusBadge tone={supportStageTone(t.stage)}>{stageLabel(t.stage, t.stageLabel)}</StatusBadge><StatusBadge tone={t.priority === 'high' ? 'danger' : t.priority === 'medium' ? 'warning' : 'info'}>{t.priorityLabel}</StatusBadge></span>
                     </span>
                     <span className={styles.ticketSubject}>{t.subject}</span>
-                    <span className={styles.ticketMeta} title={`${t.staffName || emptyValue('unknown')}・${t.channelLabel}・最終のやり取り ${formatDateTime(t.lastMessageAt)}（${elapsedLabel(t.lastMessageAt)}）`}>{t.lead ? `${t.lead.company}　${t.staffName}` : t.tenantName}</span>
+                    <span className={styles.ticketMeta} title={`${t.staffName || emptyValue('unknown')}・${t.channelLabel}・最終のやり取り ${formatDateTime(t.lastMessageAt)}（${elapsedLabel(t.lastMessageAt)}）`}>{t.lead ? [t.lead.company, t.staffName].filter(Boolean).join('　') : t.tenantName}</span>
                   </Card>
                 </li>
               ))}
@@ -649,7 +650,7 @@ export default function OpsSupportV8() {
                 <div className={styles.moreWrap}><RowMenu label="その他の操作" appearance="outlined" className={styles.outlinedMore} items={proxyMenuItems} /></div>
               </div>
               {ticket.lead ? <dl className={styles.leadFacts}>
-                {([['会社名・店名', ticket.lead.company], ['お名前', ticket.staffName], ['メール', ticket.lead.email], ['電話', ticket.lead.phone], ['内容', ticket.kindLabel], ['きっかけ', ticket.lead.source]] as const)
+                {([['会社名・店名', ticket.lead.company], ['お名前', ticket.staffName], ['メール', ticket.lead.email], ['内容', ticket.kindLabel], ['きっかけ', ticket.lead.source]] as const)
                   .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}
               </dl> : null}
               <ol className={styles.messages} aria-label="やり取り">
@@ -770,7 +771,7 @@ export default function OpsSupportV8() {
           <div className={parts.dialogBody}>
             <OperationTargetSummary accounts={[]} />
             <dl className={styles.facts}>
-              <div className={styles.fact}><dt>宛先</dt><dd>{ticket.lead ? `${ticket.lead.company} ${ticket.staffName}様（${ticket.lead.email}）` : `${ticket.tenantName}（担当：${ticket.staffName || emptyValue('unknown')}）・${ticket.channelLabel}`}</dd></div>
+              <div className={styles.fact}><dt>宛先</dt><dd>{ticket.lead ? `${[ticket.lead.company, ticket.staffName].filter(Boolean).join(' ')}様（${ticket.lead.email}）` : `${ticket.tenantName}（担当：${ticket.staffName || emptyValue('unknown')}）・${ticket.channelLabel}`}</dd></div>
               {ticket.lead ? <div className={styles.fact}><dt>差出人</dt><dd>{`musubo（${ticket.lead.replyFrom}）`}</dd></div> : null}
               <div className={styles.fact}><dt>状態</dt><dd>{`${stageLabel(ticket.stage, ticket.stageLabel)} → ${STAGE_CHIPS.find(item => item.key === replyStage)?.label ?? replyStage}（送ったあと）`}</dd></div>
               <div className={styles.fact}><dt>優先度</dt><dd>{ticket.priorityLabel}</dd></div>
