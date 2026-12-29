@@ -372,13 +372,13 @@ export async function voidMileageLedgerEntry(
     // 逆向きの行も山も書かずに読み直す。上限まで組み直しても書けなければ、何も書かずに失敗を返す。
     // 逆向きの行の持ち主は、閉じる山の持ち主（山が無ければ付与の行の持ち主、それも無ければ友だちのいまの結び付き）。
     // 結び直しの後も、付与と同じ人の台帳から引く。残高もその人の財布（財布の数え方と同じ式）だけで確かめ、
-    // ほかの人の行を足さない。足りなければ0未満にせずに断る（引き直す山は期限切れも含めて、台帳の残りと同じだけある）。
+    // ほかの人の行を足さない。失効分を除いた残高が足りなければ断る。
     const insert = (lots: SqlPart | null, ownerUserId: string | null) => db
       .prepare(
         `WITH identity AS (
            SELECT id, COALESCE(?, user_id) AS user_id FROM friends WHERE id = ? AND line_account_id = ?
          ), wallet AS (
-           SELECT COALESCE(SUM(CASE WHEN ml.status = 'available' THEN ml.amount ELSE 0 END), 0) AS available
+           SELECT COALESCE(SUM(CASE WHEN ml.status = 'available' THEN ml.amount ELSE 0 END), 0) - COALESCE((SELECT SUM(l.remaining_amount) FROM mileage_grant_lots l WHERE l.program_id = ? AND l.beneficiary_key = CASE WHEN ${OWNER_USER} IS NULL THEN 'friend:' || ${OWNER_FRIEND} ELSE 'user:' || ${OWNER_USER} END AND l.status = 'available' AND l.expires_at IS NOT NULL AND (julianday(l.expires_at) IS NULL OR julianday(l.expires_at) <= julianday(?))), 0) AS available
              FROM mileage_ledger ml
             WHERE ml.program_id = ?
               AND ${walletRowScopeSql('ml', OWNER_USER, OWNER_FRIEND)}
@@ -392,10 +392,10 @@ export async function voidMileageLedgerEntry(
                 ?, ?, 'reversal', 'available', ?, ?, 'admin_void',
                 NULL, ?, ?,
                 json_set(?, '$.balanceBefore', wallet.available,
-                            '$.balanceAfter', wallet.available - ?),
+                            '$.balanceAfter', wallet.available - ( ? - COALESCE((SELECT remaining_amount FROM mileage_grant_lots WHERE ledger_entry_id = ? AND expires_at IS NOT NULL AND (julianday(expires_at) IS NULL OR julianday(expires_at) <= julianday(?))), 0))),
                 ?, ?
            FROM identity CROSS JOIN wallet
-          WHERE wallet.available - ? >= 0
+          WHERE wallet.available - ( ? - COALESCE((SELECT remaining_amount FROM mileage_grant_lots WHERE ledger_entry_id = ? AND expires_at IS NOT NULL AND (julianday(expires_at) IS NULL OR julianday(expires_at) <= julianday(?))), 0)) >= 0
             AND NOT EXISTS (SELECT 1 FROM mileage_ledger WHERE idempotency_key = ?)
             ${lots ? `AND ${lots.sql}` : ''}`,
       )
@@ -403,6 +403,8 @@ export async function voidMileageLedgerEntry(
         ownerUserId,
         entry.beneficiary_friend_id,
         input.lineAccountId,
+        entry.program_id,
+        now,
         entry.program_id,
         reversalId,
         entry.program_id,
@@ -414,9 +416,13 @@ export async function voidMileageLedgerEntry(
         entry.id,
         reversalMetadata,
         entry.amount,
+        entry.id,
+        now,
         now,
         now,
         entry.amount,
+        entry.id,
+        now,
         idempotencyKey,
         ...(lots?.binds ?? []),
       );

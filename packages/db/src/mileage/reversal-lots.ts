@@ -1,4 +1,4 @@
-import { dbTableExists } from '../utils.js';
+import { dbTableExists, jstNow } from '../utils.js';
 
 /** 取消済みの付与の山で使われていた分を、引き直し先の山と量。逆向きの行の metadata.lotCharges に残す。 */
 export interface LotCharge { lotId: string; amount: number }
@@ -314,7 +314,7 @@ export type ReversalRow = SqlPart;
 /**
  * 付与の取消をした時に、その付与の山を閉じる書き換え。
  * 台帳は付与の全額を引くので、山が残りしか減らないと、交換や手の調整で使われていた分だけ山が台帳より多く残る。
- * 使われていた分は同じ人のほかの山から期限の近い順（期限切れも含む）に引き直し、引いた山と量を逆向きの行に残す（返却の時に戻すため）。
+ * 使われていた分は同じ人のほかの山から期限の近い順（期限内の山だけ）に引き直し、引いた山と量を逆向きの行に残す（返却の時に戻すため）。
  * ほかの山が足りずに引けなかった量も逆向きの行に残す（lotShortfall）。その分は台帳だけが少なく、あとから来た付与・返却で先に埋める。
  * 引けなかった分を残す時は、書く時にもほかに使える山が無いことを確かめる。
  * 山がもう閉じていれば（済んだ物・この仕組みの前に閉じた物）null を返し、何も動かさない。
@@ -335,9 +335,9 @@ export async function reversedGrantLotWrite(
     const others = await db.prepare(
       `SELECT ledger_entry_id, program_id, beneficiary_key, original_amount, remaining_amount, status FROM mileage_grant_lots
         WHERE program_id = ? AND beneficiary_key = ? AND status = 'available'
-          AND remaining_amount > 0 AND ledger_entry_id != ?
+          AND remaining_amount > 0 AND ledger_entry_id != ? AND (expires_at IS NULL OR julianday(expires_at) > julianday(?))
         ORDER BY ${CHARGE_ORDER_SQL}`,
-    ).bind(lot.programId, lot.beneficiaryKey, lot.id).all<LotRow>();
+    ).bind(lot.programId, lot.beneficiaryKey, lot.id, jstNow()).all<LotRow>();
     for (const row of others.results) {
       if (left <= 0) break;
       const other = plan.remember(row);
@@ -352,9 +352,9 @@ export async function reversedGrantLotWrite(
     plan.require({
       sql: `NOT EXISTS (SELECT 1 FROM mileage_grant_lots AS unread_lot
               WHERE unread_lot.program_id = ? AND unread_lot.beneficiary_key = ? AND unread_lot.status = 'available'
-                AND unread_lot.remaining_amount > 0
+                AND unread_lot.remaining_amount > 0 AND (unread_lot.expires_at IS NULL OR julianday(unread_lot.expires_at) > julianday(?))
                 AND unread_lot.ledger_entry_id NOT IN (SELECT value FROM json_each(?)))`,
-      binds: [lot.programId, lot.beneficiaryKey, JSON.stringify(plan.lotIds())],
+      binds: [lot.programId, lot.beneficiaryKey, jstNow(), JSON.stringify(plan.lotIds())],
     });
   }
   plan.close(lot);
@@ -571,9 +571,9 @@ export async function settleOpenShortfalls(db: D1Database, beneficiaryKey: strin
     for (const { program_id: programId } of programs.results) {
       const lots = await db.prepare(
         `SELECT ledger_entry_id, program_id, beneficiary_key, original_amount, remaining_amount, status FROM mileage_grant_lots
-          WHERE program_id = ? AND beneficiary_key = ? AND status = 'available' AND remaining_amount > 0
+          WHERE program_id = ? AND beneficiary_key = ? AND status = 'available' AND remaining_amount > 0 AND (expires_at IS NULL OR julianday(expires_at) > julianday(?))
           ORDER BY ${CHARGE_ORDER_SQL}`,
-      ).bind(programId, beneficiaryKey).all<LotRow>();
+      ).bind(programId, beneficiaryKey, jstNow()).all<LotRow>();
       for (const row of lots.results) {
         const lot = plan.remember(row);
         const filled = await plan.absorb(programId, beneficiaryKey, lot.remaining, lot.id);
