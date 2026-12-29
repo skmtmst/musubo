@@ -598,11 +598,12 @@ export interface SettlementWriteTarget {
 
 /**
  * まだ確定していない承認済みの成果。読む時・書く時・残りを見る時で同じ条件を使う。
- * hold は保留日数の条件。外すのは、書込み時に日数を見ない全体締めだけ。
+ * account は店全体の締め。紹介者を絞らず、asOf（期間の終わり）より後の承認を入れない。
  */
-function unsettledConversionsSql(hold = true): string {
+export function unsettledConversionsSql(scope: 'affiliate' | 'account' = 'affiliate'): string {
+  const account = scope === 'account';
   return `FROM conversion_events ce
-       JOIN affiliates a ON a.id = ? AND a.line_account_id = ? AND a.tenant_id = ?
+       JOIN affiliates a ON ${account ? '' : 'a.id = ? AND '}a.line_account_id = ? AND a.tenant_id = ?
        JOIN friends f ON f.id = ce.friend_id AND f.line_account_id = a.line_account_id
        JOIN affiliate_reward_calculations calc
          ON calc.conversion_event_id = ce.id
@@ -613,10 +614,11 @@ function unsettledConversionsSql(hold = true): string {
       WHERE (ce.affiliate_id = a.id OR (ce.affiliate_id IS NULL AND ce.affiliate_code = a.code))
         AND COALESCE(ce.approval_status, 'pending') = 'approved'
         AND ce.approved_at IS NOT NULL
-        ${hold ? `AND (
+        AND (
           COALESCE(a.hold_days, 0) = 0
           OR julianday(ce.approved_at) <= julianday(?, '-' || a.hold_days || ' days')
-        )` : ''}
+        )
+        ${account ? 'AND julianday(ce.approved_at) <= julianday(?)' : ''}
         AND NOT EXISTS (
           SELECT 1
             FROM affiliate_reward_entries re
@@ -624,8 +626,11 @@ function unsettledConversionsSql(hold = true): string {
         )`;
 }
 
-function unsettledConversionBinds(input: { affiliateId: string; lineAccountId: string; tenantId: string; now?: string }): string[] {
-  return [input.affiliateId, input.lineAccountId, input.tenantId, ...(input.now === undefined ? [] : [input.now])];
+/** affiliateId を渡さない時は店全体（scope が account の式）の値。 */
+export function unsettledConversionBinds(input: { affiliateId?: string; lineAccountId: string; tenantId: string; now: string }): string[] {
+  return input.affiliateId === undefined
+    ? [input.lineAccountId, input.tenantId, input.now, input.now]
+    : [input.affiliateId, input.lineAccountId, input.tenantId, input.now];
 }
 
 /**
@@ -667,12 +672,13 @@ export function settlementWriteStatements(
      * 取消を付けていたら0行になる(entry_id の UNIQUE との二重構え)。
      */
     debitLines?: Array<{ debitId: string; affiliateId: string; amount: number }>;
+    /** 保留日数を数える時点。読んだ時と同じ値を渡し、書込みの瞬間にも同じ条件を満たす行だけを書く。 */
+    asOf: string;
     /**
-     * この紹介者の未確定の成果を、asOf の時点で全部確定する(個別締め)。
-     * 読んだ時と同じ条件(保留日数も)を書込みの瞬間にも満たす行だけを書き、
-     * 書いた後にまだ残っていれば、見ていない成果が増えたとみて締めごと巻き戻す。
+     * この紹介者の未確定の成果を全部確定する(個別締め)。書いた後にまだ残っていれば、
+     * 見ていない成果が増えたとみて締めごと巻き戻す。
      */
-    wholeOf?: { affiliateId: string; asOf: string };
+    wholeOf?: { affiliateId: string };
   },
 ): D1PreparedStatement[] {
   const entryKeyPrefix = `settlement:${input.settlementId}:`;
@@ -688,7 +694,8 @@ export function settlementWriteStatements(
          SELECT ?, a.tenant_id, a.line_account_id, a.id, ce.id,
                 calc.offer_id, calc.id, 'credit', calc.amount_minor, 'JPY', 'settled',
                 ce.approved_at, ?, ?, ?
-           ${unsettledConversionsSql(Boolean(input.wholeOf))}
+           ${unsettledConversionsSql()}
+            AND EXISTS (SELECT 1 FROM affiliate_settlements WHERE id = ?)
             AND calc.id = ?
             AND calc.amount_minor = ?
             AND ce.id = ?
@@ -699,7 +706,8 @@ export function settlementWriteStatements(
         input.now,
         `${entryKeyPrefix}${target.conversionEventId}`,
         input.now,
-        ...unsettledConversionBinds({ ...input, affiliateId: target.affiliateId, now: input.wholeOf?.asOf }),
+        ...unsettledConversionBinds({ ...input, affiliateId: target.affiliateId, now: input.asOf }),
+        input.settlementId,
         target.calculationId,
         target.amount,
         target.conversionEventId,
@@ -725,8 +733,8 @@ export function settlementWriteStatements(
        SELECT ?, ?, ?, ?, ?, 'included', ?
         WHERE NOT EXISTS (
           SELECT 1 FROM affiliate_settlement_lines slx WHERE slx.entry_id = ?
-        )`,
-    ).bind(crypto.randomUUID(), input.settlementId, line.affiliateId, line.debitId, line.amount, input.now, line.debitId));
+        ) AND EXISTS (SELECT 1 FROM affiliate_settlements WHERE id = ?)`,
+    ).bind(crypto.randomUUID(), input.settlementId, line.affiliateId, line.debitId, line.amount, input.now, line.debitId, input.settlementId));
   }
 
   // 巻き戻しの3文。fenceを通らなかった対象が1件でもあれば、この確定で
@@ -756,7 +764,7 @@ export function settlementWriteStatements(
       input.settlementId, entryKeyPrefix.length, entryKeyPrefix, input.targets.length,
       ...(debitIds.length > 0 ? [input.settlementId, ...sqlIdSet(debitIds).binds, debitIds.length] : []),
       ...(input.wholeOf
-        ? unsettledConversionBinds({ ...input, affiliateId: input.wholeOf.affiliateId, now: input.wholeOf.asOf })
+        ? unsettledConversionBinds({ ...input, affiliateId: input.wholeOf.affiliateId, now: input.asOf })
         : []),
     ),
     db.prepare(
@@ -1077,7 +1085,8 @@ export async function confirmAffiliateSettlement(
       approvedAt: entry.approvedAt,
       approvalRevision: entry.approvalRevision,
     })),
-    wholeOf: { affiliateId: input.affiliateId, asOf: now },
+    asOf: now,
+    wholeOf: { affiliateId: input.affiliateId },
   }));
 
   try {

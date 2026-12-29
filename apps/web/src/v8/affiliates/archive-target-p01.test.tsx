@@ -46,6 +46,18 @@ it('選択中とは別の所属アカウントを表示し、その紹介者に�
  expect(calls.archive).toHaveBeenCalledWith('p1', { mode: 'pause', confirmationName: undefined })
 })
 
+it('対象が替わった後に届いた前の対象の失敗で、読めた窓を失敗の表示に変えない', async () => {
+ let fail!: (error: Error) => void
+ calls.impact.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+ const props = { onClose: vi.fn(), onChanged: vi.fn() }
+ const view = render(<AffiliateArchiveDialog {...props} target={{ id: 'p1', name: '前の人' }} />)
+ view.rerender(<AffiliateArchiveDialog {...props} target={{ id: 'p2', name: '次の人' }} />)
+ const button = await screen.findByRole('button', { name: '紹介を止める' }) as HTMLButtonElement
+ await waitFor(() => expect(button.disabled).toBe(false))
+ await act(async () => { fail(new Error('古い失敗')) })
+ expect(button.disabled).toBe(false)
+})
+
 it('アカウントを切り替えて戻しても古い確認で操作しない', async () => {
  const props = { target: { id: 'p1', name: '紹介者' }, onClose: vi.fn(), onChanged: vi.fn() }
  const view = render(<AffiliateArchiveDialog {...props} accountId="a" />)
