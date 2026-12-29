@@ -43,9 +43,12 @@ export function useSetupWizard(accountId: string | null, state: StyleState | nul
     if (changed) onChanged()
   }
 
+  const active = Boolean(requestKey && closed !== requestKey && !blockedByGuide && !qrRequested && (role === null || canManageRole(role)))
+
   return {
     qrRequested,
-    dialog: requestKey && closed !== requestKey && !blockedByGuide && !qrRequested && state && canManageRole(role)
+    open: active,
+    dialog: active && state && canManageRole(role)
       ? <StyleSetupWizard key={requestKey} accountId={requestKey} state={state} initialStep={0} styleOnly onClose={close} />
       : null,
   }
