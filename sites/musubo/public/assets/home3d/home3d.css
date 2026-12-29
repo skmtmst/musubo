@@ -9,7 +9,7 @@ button,input{font-family:inherit}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 
-#track{height:1700vh}
+#track{height:1920vh}
 .sky{position:fixed;inset:0;pointer-events:none}
 #dawn{background:linear-gradient(#FBEDE2 0%,rgba(247,248,245,0) 62%)}
 #dusk{background:linear-gradient(#FBF2E4 0%,rgba(247,248,245,0) 62%);opacity:0}
@@ -48,6 +48,7 @@ header{position:fixed;top:0;left:0;right:0;height:72px;display:flex;align-items:
 .say-big{margin-top:clamp(22px,3.4vh,36px);font-weight:700;font-size:clamp(20px,2.05vw,32px);line-height:1.95;letter-spacing:.06em;color:var(--ink)}
 .say-big span{display:block;opacity:0;transform:translateY(14px);transition:opacity .9s,transform .9s cubic-bezier(.2,.9,.2,1)}
 .say-small{margin-top:16px;font-size:clamp(15px,1.25vw,19px);line-height:1.9;letter-spacing:.05em;color:var(--sub);transition:opacity .8s 1.3s}
+.say-big i,.say-small i{display:inline-block;font-style:normal}
 .copy.on .say-big,.copy.on .say-small{opacity:1}
 .copy.on .say-big span{opacity:1;transform:none;transition-delay:.55s}
 .copy.on .say-big span:nth-child(2){transition-delay:.8s}
@@ -105,30 +106,6 @@ body.nogl #say{position:static;visibility:visible;margin:64px auto 0;box-shadow:
 body.nogl #say::after{display:none}
 body.nogl .copy[data-fx=wide] :is(h1,h2){letter-spacing:.02em}
 #below{position:relative;z-index:4;background:var(--bg);border-top:1px solid #E3E7E2;padding:0 6.5vw}
-.trades{max-width:1120px;margin:0 auto;padding:clamp(80px,11vw,152px) 0 0}
-.trades h2{margin:0;font-weight:800;font-size:clamp(29px,5.4vw,76px);line-height:1.35;letter-spacing:.02em}
-.trades h2 span{display:block}
-.tr-lead{max-width:34em;margin:28px 0 0;color:var(--sub);font-size:clamp(17px,1.5vw,20px);line-height:2.1;word-break:auto-phrase}
-.tr{position:relative;margin-top:clamp(40px,5vw,72px);padding-right:calc(60% + 24px);min-height:clamp(420px,44vw,540px);display:flex;flex-direction:column}
-.tr-item{border-top:1px solid #DDE2DC}
-.tr-item:last-child{border-bottom:1px solid #DDE2DC}
-.tr-item input{position:absolute;opacity:0;width:1px;height:1px}
-.tr-item label{display:grid;gap:6px;padding:20px 4px;cursor:pointer;position:relative}
-.tr-item label small{font-size:14px;letter-spacing:.08em;color:#5B6660}
-.tr-item label b{font-weight:800;font-size:clamp(21px,2vw,27px);line-height:1.4;letter-spacing:.02em;color:#5B6660;transition:color .25s}
-.tr-item label:hover b,.tr-item input:checked+label b{color:var(--ink)}
-.tr-item input:checked+label small{color:var(--label);font-weight:700}
-.tr-item input:focus-visible+label{outline:2px solid var(--green);outline-offset:2px;border-radius:6px}
-.tr-more{display:none;padding:0 4px 24px}
-.tr-more p{margin:0;font-size:16px;line-height:2;color:var(--sub);word-break:auto-phrase}
-.tr-more ul{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 18px}
-.tr-more li{font-size:14px;line-height:1.8;font-weight:700}
-.tr-more li::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:var(--green);vertical-align:.08em}
-.tr-item img{position:absolute;right:0;top:0;width:60%;height:auto;border-radius:18px;border:1px solid #DDE2DC;box-shadow:0 24px 60px rgba(17,22,20,.1);opacity:0;visibility:hidden;transition:opacity .35s}
-.tr-item input:checked~.tr-more{display:block}
-.tr-item input:checked~img{opacity:1;visibility:visible}
-.tr-note{margin:28px 0 0;font-size:14px;line-height:1.9;color:#5B6660;word-break:auto-phrase}
-@media(max-width:900px){.tr{padding-right:0;min-height:0}.tr-item img{position:static;width:100%;display:none;margin:0 0 28px;border-radius:12px}.tr-item input:checked~img{display:block}}
 .blk{max-width:1120px;margin:0 auto;padding:clamp(72px,10vw,136px) 0 0;display:grid;grid-template-columns:minmax(200px,300px) 1fr;column-gap:clamp(32px,6vw,96px)}
 .blk h2{margin:0;font-family:"Shippori Mincho B1","Hiragino Mincho ProN","Yu Mincho",serif;font-weight:800;font-size:clamp(26px,3vw,40px);letter-spacing:.04em;line-height:1.4}
 .blk h2::after{content:"";display:block;width:40px;height:3px;background:var(--green);border-radius:2px;margin-top:18px}
