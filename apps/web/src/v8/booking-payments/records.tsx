@@ -197,7 +197,7 @@ export default function PaymentRecords({ accountId, canEdit }: { accountId: stri
         return
       }
       setRefundError(isConflictResponse(cause) && cause.code === 'customer_refund_review_required'
-        ? '自動で返金できなかったため、返金の要対応に記録しました。決済サービスの状態を確認してください。'
+        ? '自動で返金できなかったため、返金の要対応に記録しました。Stripeの画面で直接返金せず、musuboの運営にお問い合わせください。'
         : isConflictResponse(cause) && cause.code === 'simulation_only'
         ? 'この支払いは模擬返金できません。Stripe の管理画面で状態を確認してください。'
         : isConflictResponse(cause) && cause.code === 'refund_idempotency_conflict'
@@ -277,7 +277,7 @@ export default function PaymentRecords({ accountId, canEdit }: { accountId: stri
         cancelLabel="閉じる" onCancel={() => setLinkPreview(null)}>
         {linkPreview?.url ? <CopyTextButton value={linkPreview.url} label="リンクをコピー" aria-label="支払いのリンクをコピー" /> : <p className={styles.minor}>リンクはまだ作られていません。</p>}
       </Dialog>
-      <RefundDialog open={refundTarget !== null && refundOpeningScope.current === refundScope.current} subtitle={refundTarget && isDeletedCustomer(refundTarget) ? `${DELETED_CUSTOMER_LABEL}${refundTarget.bookingLabel ? `・${refundTarget.bookingLabel}` : ''}` : `${customerTitle(refundTarget, 'お客')}・${refundTarget?.bookingLabel ?? ''}`}
+      <RefundDialog confirmLockedReason={refundLockReason} open={refundTarget !== null && refundOpeningScope.current === refundScope.current} subtitle={refundTarget && isDeletedCustomer(refundTarget) ? `${DELETED_CUSTOMER_LABEL}${refundTarget.bookingLabel ? `・${refundTarget.bookingLabel}` : ''}` : `${customerTitle(refundTarget, 'お客')}・${refundTarget?.bookingLabel ?? ''}`}
         targetSummary={<OperationTargetSummary accounts={[{ id: refundOpeningScope.current.accountId }]} externalTarget={{ label: '返金する支払い', name: refundTarget && (refundTarget.friendName || isDeletedCustomer(refundTarget)) ? `${customerTitle(refundTarget, 'お客')}・${refundTarget.bookingLabel ?? '予約名を確認できません'}` : undefined }} />}
         paidAmount={Math.max(0, (refundTarget?.amount ?? 0) - (refundTarget?.refundedAmount ?? 0))} testMode={testMode} busy={refunding} error={refundError ?? undefined}
         facts={[{ label: '支払った額', value: `${formatYen(refundTarget?.amount)}（${refundTarget?.method === 'onsite' ? '店頭' : 'カード'}）` }, { label: 'これまでの返金', value: refundTarget?.refundedAmount ? formatYen(refundTarget.refundedAmount) : 'なし' }]}

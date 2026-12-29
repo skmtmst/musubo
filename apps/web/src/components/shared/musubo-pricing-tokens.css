@@ -168,5 +168,7 @@
   --mp-px-92: 92px;
   --mp-px-95: 95px;
   --mp-px-999: 999px;
+  --mp-billing-width: 880px;
+  --mp-invoice-columns: var(--tpl-hq-col-date) minmax(0, 1fr) var(--tpl-hq-col-amount) var(--tpl-rt-col-130) max(var(--tpl-hq-col-receipt), var(--row-action-width, 0px));
   --mp-billing-grid-columns: minmax(0, 1.15fr) minmax(290px, .85fr);
 }

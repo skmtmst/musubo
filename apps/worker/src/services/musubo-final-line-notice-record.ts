@@ -1,6 +1,6 @@
 import { getMusuboIndividualQuote, musuboQuoteFromRecord,
   type MusuboTenantBillingRecord } from '@line-crm/db';
-import type { AppliedMusuboCondition } from '@line-crm/shared';
+import { lineBasicDiscountForDate, musuboPrice, type AppliedMusuboCondition } from '@line-crm/shared';
 import { firstMusuboCoreTerms } from './musubo-contract-terms.js';
 
 export interface MusuboFinalLineNoticeSnapshot {
@@ -23,7 +23,7 @@ export function finalLineNoticeInsert(db: D1Database, input: {
 }
 
 export async function cancellationNoticeSnapshot(db: D1Database,
-  billing: MusuboTenantBillingRecord, lineName: string,
+  billing: MusuboTenantBillingRecord, lineName: string, lineCount: number,
   now: string): Promise<MusuboFinalLineNoticeSnapshot> {
   const snapshot: MusuboFinalLineNoticeSnapshot = {
     lineName, interval: billing.billing_interval,
@@ -35,8 +35,14 @@ export async function cancellationNoticeSnapshot(db: D1Database,
   if (billing.quote_id && (!quoteRow || quoteRow.tenant_id !== billing.tenant_id
     || quoteRow.status !== 'accepted')) throw new Error('Accepted quote is unavailable');
   const condition = JSON.parse(billing.pricing_snapshot_json) as AppliedMusuboCondition;
-  const amountYen = firstMusuboCoreTerms({ condition,
-    quote: quoteRow ? musuboQuoteFromRecord(quoteRow) : null,
-    interval: billing.billing_interval, firstChargeDate: chargeDate }).amountYen;
+  let amountYen: number;
+  if (quoteRow) {
+    amountYen = firstMusuboCoreTerms({ condition, quote: musuboQuoteFromRecord(quoteRow),
+      interval: billing.billing_interval, firstChargeDate: chargeDate }).amountYen;
+  } else {
+    const price = musuboPrice({ lineCount, friendCountExcludingBlocked: 0, interval: billing.billing_interval,
+      schedule: condition.schedule, lineBasicDiscountPercent: lineBasicDiscountForDate(condition, chargeDate) });
+    amountYen = billing.billing_interval === 'year' ? price.annualLineChargeYen : price.lineBasicMonthlyYen;
+  }
   return { ...snapshot, nextChargeAt: `${chargeDate}T00:00:00+09:00`, nextChargeYen: amountYen };
 }

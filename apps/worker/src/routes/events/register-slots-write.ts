@@ -12,7 +12,7 @@ import { writeEventChangeLog } from '../../services/event-change-review.js';
 import { getEventApplicantSnapshot } from '../../services/event-applicant-snapshot.js';
 import { getAccountId, UUID_PATTERN, eventApplicantBroadcastDraft, EventApplicantBroadcastDraft } from './input.js';
 import { waitlistReason, changeActor, rebuildRemindersForSlot } from './admin-input.js';
-import { ownsEvent, SlotInput, validateSlotInput } from './slot-input.js';
+import { ownsEvent, SlotInput, slotInstantsValid, validateSlotInput } from './slot-input.js';
 
 export function registerSlotsWrite(events: Hono<Env>): void {
 // preview時点の申込者IDをbroadcastの条件へ保存する。confirm/send時に予約一覧を
@@ -150,6 +150,7 @@ events.post('/api/events/admin/events/:id/slots', requireRole('owner', 'admin'),
   for (const s of body.slots) {
     const v = validateSlotInput(s, true);
     if (!v.ok) return bad(c, v.code, 422, []);
+    if (!slotInstantsValid(s)) return bad(c, 'invalid_slot_range', 422, ['starts_at', 'ends_at']);
   }
 
   /*
@@ -296,6 +297,7 @@ events.put('/api/events/admin/events/:id/slots/:slotId', requireRole('owner', 'a
   };
   const v = validateSlotInput(merged, false);
   if (!v.ok) return bad(c, v.code, 422, ["starts_at","ends_at","capacity","is_active","sort_order"]);
+  if (!slotInstantsValid(body)) return bad(c, 'invalid_slot_range', 422, ['starts_at', 'ends_at']);
 
   // 申込が入った枠の定員は、使われている席より小さくできない。
   // 削除側は slot_has_bookings で止めている。ここも同じ約束にする。

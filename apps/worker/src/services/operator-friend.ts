@@ -1,3 +1,5 @@
+import { sqlIdSet } from '@line-crm/db/id-queries';
+import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { getFriendById, getFriendByLineUserIdForAccount, type Friend } from '@line-crm/db';
 
 /** 送る人の中で「自分」と言える友だち。 */
@@ -49,6 +51,30 @@ export async function testFriendTakenByOther(db: D1Database, lineAccountId: stri
   if (!friend?.line_user_id) return false;
   return await db.prepare(`SELECT 1 AS found FROM staff_members WHERE line_user_id = ? AND id <> ? AND is_active = 1 AND COALESCE(tenant_id, ?) = ? LIMIT 1`)
     .bind(friend.line_user_id, pair.staffId, tenantId, tenantId).first() !== null;
+}
+
+/**
+ * テスト送信先のうち、いまこの店を担当していない人の LINE。
+ * 止めた・削除した人と、店の担当から外れた人。スタッフと結び付かない友だちは入れない。
+ * 1つの LINE を複数の人が使う時は、担当している人が1人でもいれば外さない。
+ */
+export async function testFriendsOffDuty(db: D1Database, lineAccountId: string, tenantId: string, friendIds: string[]): Promise<string[]> {
+  if (!friendIds.length) return [];
+  const ids = sqlIdSet(friendIds);
+  const linked = await db.prepare(`SELECT f.id AS friend_id, sm.id AS staff_id FROM friends f
+    JOIN staff_members sm ON sm.line_user_id = f.line_platform_user_id AND COALESCE(sm.tenant_id, ?) = ?
+    WHERE f.line_account_id = ? AND f.id IN (${ids.sql})`)
+    .bind(DEFAULT_TENANT_ID, tenantId, lineAccountId, ...ids.binds).all<{ friend_id: string; staff_id: string }>();
+  const pairs = Object.entries(await testStaffFriends(db, lineAccountId)).filter(([, friendId]) => friendIds.includes(friendId));
+  const owners = [...linked.results.map((row) => [row.staff_id, row.friend_id] as const), ...pairs];
+  if (!owners.length) return [];
+  const staff = sqlIdSet([...new Set(owners.map(([staffId]) => staffId))]);
+  const onDuty = await db.prepare(`SELECT id FROM staff_members sm WHERE sm.is_active = 1 AND COALESCE(sm.tenant_id, ?) = ? AND sm.id IN (${staff.sql})
+    AND (sm.account_scope <> 'accounts' OR EXISTS (SELECT 1 FROM staff_account_scopes s WHERE s.staff_id = sm.id AND s.line_account_id = ?))`)
+    .bind(DEFAULT_TENANT_ID, tenantId, ...staff.binds, lineAccountId).all<{ id: string }>();
+  const working = new Set(onDuty.results.map((row) => row.id));
+  const kept = new Set(owners.filter(([staffId]) => working.has(staffId)).map(([, friendId]) => friendId));
+  return [...new Set(owners.map(([, friendId]) => friendId))].filter((friendId) => !kept.has(friendId));
 }
 
 /** 試し送りの「自分」。LINE 連携で確かめられる人を先に、無ければユーザー管理で選んだ友だちにする。 */

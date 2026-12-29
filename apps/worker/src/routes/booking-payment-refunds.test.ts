@@ -230,10 +230,26 @@ it('要対応の読取は匿名化済み・未返金だけ。閲覧のみでも�
  const app=new Hono<Env>();app.use('*',async(c,next)=>{c.set('staff',{id:'s1',name:'Synthetic',role:'staff',readOnly:true});await next()});app.route('/',bookingPayments);
  const list=()=>app.request('/api/booking/payment-refund-reviews?account_id=a',{}, {DB:f.db} as Env['Bindings']);
  const response=await list();expect(response.status).toBe(200);expect(response.headers.get('Cache-Control')).toBe('no-store');
- expect(await response.json()).toEqual({success:true,data:{items:[{paymentId:'p',status:'requires_review',code:'customer_redacted_refund_review_required',amount:1000,refundedAmount:0,currency:'JPY'}]}});
+ expect(await response.json()).toEqual({success:true,data:{total:1,items:[{paymentId:'p',status:'requires_review',code:'customer_redacted_refund_review_required',amount:1000,refundedAmount:0,currency:'JPY'}]}});
  f.raw.exec("UPDATE booking_payments SET customer_redacted_at=NULL WHERE id='p'");
- expect(await (await list()).json()).toEqual({success:true,data:{items:[]}});
+ expect(await (await list()).json()).toEqual({success:true,data:{total:0,items:[]}});
  f.raw.exec("UPDATE booking_payments SET customer_redacted_at='2026-10-16',status='refunded',refunded_amount=1000 WHERE id='p'");
- expect(await (await list()).json()).toEqual({success:true,data:{items:[]}});
+ expect(await (await list()).json()).toEqual({success:true,data:{total:0,items:[]}});
  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('要対応が100件を超えても全件数を返し、古い100件だけ表示する',async()=>{
+ const {requireCustomerRefundReview,customerRefundReviews}=await import('../features/booking/booking-refund-review.js');
+ for(let i=0;i<101;i++){
+  const id='review-'+String(i).padStart(3,'0');
+  payment(id,null);
+  f.raw.prepare("UPDATE booking_payments SET customer_redacted_at='2026-10-16' WHERE id=?").run(id);
+  await requireCustomerRefundReview(f.db,id,'a');
+ }
+ const result=await customerRefundReviews(f.db,'a');
+ expect(result.total).toBe(101);
+ expect(result.items).toHaveLength(100);
+ expect(result.items[0].paymentId).toBe('review-000');
+ expect(result.items[99].paymentId).toBe('review-099');
+ expect(await customerRefundReviews(f.db,'b')).toEqual({total:0,items:[]});
 });

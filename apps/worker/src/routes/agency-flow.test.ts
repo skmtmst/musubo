@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { recordHeadquartersCharge, syncAgencyRewards } from '@line-crm/db';
+import { agencyOverviews, listRewardPatterns, recordAgencyActiveCounts, recordHeadquartersCharge, syncAgencyRewards } from '@line-crm/db';
+import { musuboPrice } from '@line-crm/shared';
 import { app } from '../index.js';
 import { totpAtStep } from '../lib/totp.js';
 import { sha256Hex } from '../middleware/auth.js';
@@ -51,8 +53,8 @@ beforeEach(async () => {
 });
 afterEach(() => { vi.useRealTimers(); fixture.raw.close(); });
 
-async function addAgency(email = 'agency@example.com') {
-  const created = await call('POST', '/api/ops/agencies', { token: ops, body: { name: '見本パートナーズ', contactName: '山田 太郎', email } });
+async function addAgency(email = 'agency@example.com', patternId?: string) {
+  const created = await call('POST', '/api/ops/agencies', { token: ops, body: { name: '見本パートナーズ', contactName: '山田 太郎', email, patternId } });
   expect(created.status, JSON.stringify(created.json)).toBe(201);
   return created.json.data.id as string;
 }
@@ -67,7 +69,21 @@ async function acceptInvite(token = inviteToken()) {
   return confirmed.json.data.sessionToken as string;
 }
 const linkCode = (id: string) => (fixture.raw.prepare('SELECT link_code FROM agencies WHERE id = ?').get(id) as { link_code: string }).link_code;
-const setStandard = (percent = 20) => call('PUT', '/api/ops/rates/agency-reward', { token: ops, body: { percent, base: 'basic', months: 12, reason: '初めの設定' } });
+const PATTERNS = '/api/ops/agency-reward-patterns';
+const terms = (input: Record<string, unknown> = {}) => ({ name: '基本', percent: 20, base: 'basic', months: 12, tiers: [], ...input });
+async function addPattern(input: Record<string, unknown> = {}) {
+  const created = await call('POST', PATTERNS, { token: ops, body: terms(input) });
+  expect(created.status, JSON.stringify(created.json)).toBe(201);
+  return created.json.data.id as string;
+}
+const choose = (agencyId: string, patternId: string) => call('PUT', `/api/ops/agencies/${agencyId}/reward`, { token: ops, body: { patternId, reason: '条件の変更' } });
+/** 代理店報酬を1つ作り、その代理店に付ける。はじめての時は今月から。 */
+async function reward(agencyId: string, input: Record<string, unknown> = {}) {
+  const patternId = await addPattern(input);
+  const chosen = await choose(agencyId, patternId);
+  expect(chosen.status, JSON.stringify(chosen.json)).toBe(200);
+  return { patternId, effectiveMonth: chosen.json.data.effectiveMonth as string };
+}
 const attach = (agencyId: string, tenant = 'shop') => fixture.raw.prepare(`INSERT INTO registration_applications
   (id, company_name, contact_name, email, phone, referral_source, status, tenant_id, agency_id, created_at, updated_at) VALUES (?, 'x', 'x', ?, '0', '代理店の紹介', 'activated', ?, ?, '2026-10-01T00:00:00+09:00', '2026-10-01T00:00:00+09:00')`)
   .run(`app-${tenant}`, `${tenant}@example.com`, tenant, agencyId);
@@ -89,7 +105,7 @@ describe('代理店の招待とログイン', () => {
   it('店・統括・運営のAPIは、読むだけの口も含めて使えない', async () => {
     await addAgency();
     const token = await acceptInvite();
-    for (const path of ['/api/ops/agencies', '/api/ops/rates', '/api/staff', '/api/staff/me', '/api/tenants/me', '/api/line-accounts', '/api/friends', '/api/hq/billing/summary', '/api/restaurant-test/stores']) {
+    for (const path of ['/api/ops/agencies', '/api/ops/agency-reward-patterns', '/api/staff', '/api/staff/me', '/api/tenants/me', '/api/line-accounts', '/api/friends', '/api/hq/billing/summary', '/api/restaurant-test/stores']) {
       expect((await call('GET', path, { token })).status, path).toBe(403);
     }
     expect((await call('POST', '/api/ops/agencies', { token, body: {} })).status).toBe(403);
@@ -231,7 +247,7 @@ describe('報酬', () => {
     invoice('in_other', 'other', '2026-12-10T00:00:00+09:00', 99_000);
     // 割合が決まっていない月は数えない。決めた月（12月）の入金から数える。
     expect((await syncAgencyRewards(fixture.db, new Date())).added).toBe(0);
-    expect((await setStandard()).json.data.effectiveMonth).toBe('2026-12');
+    expect((await reward(id)).effectiveMonth).toBe('2026-12');
     const home = (await call('GET', '/api/agency/home', { token })).json.data;
     expect(home.months).toEqual([{ month: '2026-12', status: 'counting', companies: 1, paidAmount: 32_000, reward: 6_400, payOn: '2027-02-28', lines: [{ companyName: '見本カフェ', paidAmount: 32_000, reward: 6_400 }] }]);
     expect(home.referrals).toMatchObject([{ companyName: '見本カフェ', status: 'active', rewardUntil: '2027-09-30' }]);
@@ -240,7 +256,7 @@ describe('報酬', () => {
     expect(JSON.stringify(home)).not.toContain('@');
     expect((await syncAgencyRewards(fixture.db, new Date())).added).toBe(0);
 
-    const second = await addAgency('second@example.com');
+    const second = await addAgency('second@example.com', (await call('GET', PATTERNS, { token: ops })).json.data[0].id);
     expect((await call('GET', `/api/ops/agencies/${second}`, { token: ops })).json.data.months).toEqual([]);
   });
 
@@ -248,7 +264,7 @@ describe('報酬', () => {
     const id = await addAgency();
     attach(id);
     vi.setSystemTime(new Date('2026-10-01T00:00:00+09:00'));
-    await setStandard();
+    await reward(id);
     invoice('in_oct', 'shop', '2026-10-10T00:00:00+09:00', 35_200);
     vi.setSystemTime(new Date('2026-11-20T00:00:00+09:00'));
     // 10月は11月5日に締まっているので、11月に入る。
@@ -268,7 +284,7 @@ describe('報酬', () => {
   it('追加料金の契約は統括の分だけ、年払いの LINE 追加は期間の分だけを数える。同じ月の2件も別の行になる', async () => {
     const id = await addAgency();
     attach(id);
-    await call('PUT', '/api/ops/rates/agency-reward', { token: ops, body: { percent: 20, base: 'basic', months: 3, reason: 'x' } });
+    await reward(id, { months: 3 });
     fixture.raw.exec("INSERT INTO musubo_tenant_billing (tenant_id, pricing_snapshot_json, billing_interval, options_subscription_id, created_at, updated_at) VALUES ('shop', '{}', 'year', 'sub_options', '2026-12-01', '2026-12-01')");
     await recordHeadquartersCharge(fixture.db, 'shop', 0);
     vi.setSystemTime(new Date('2026-12-27T13:00:00+09:00'));
@@ -297,13 +313,13 @@ describe('報酬', () => {
     const first = await addAgency();
     const second = await addAgency('second@example.com');
     attach(first);
-    await setStandard();
+    await reward(first);
     invoice('in_oct', 'shop', '2026-10-10T00:00:00+09:00', 35_200);
     await syncAgencyRewards(fixture.db, new Date('2026-10-20T00:00:00+09:00'));
     const move = (body: Record<string, unknown>) => call('PUT', '/api/ops/tenants/shop/agency', { token: ops, body: { agencyId: second, reason: '担当の変更', ...body } });
     expect((await move({})).status).toBe(400);
     expect((await move({ told: true })).json.data.effectiveMonth).toBe('2026-11');
-    expect((await call('PUT', `/api/ops/agencies/${second}/reward`, { token: ops, body: { percent: 30.5, base: 'all', months: null, reason: '特別' } })).json.data.effectiveMonth).toBe('2026-11');
+    expect((await reward(second, { name: '特別', percent: 30.5, base: 'all', months: null })).effectiveMonth).toBe('2026-10');
     invoice('in_oct2', 'shop', '2026-10-25T00:00:00+09:00', 11_000);
     invoice('in_nov', 'shop', '2026-11-10T00:00:00+09:00', 35_200);
     await syncAgencyRewards(fixture.db, new Date('2026-11-04T00:00:00+09:00'));
@@ -313,15 +329,14 @@ describe('報酬', () => {
     expect(a.months.map((row: { month: string; reward: number }) => [row.month, row.reward])).toEqual([['2026-10', 8_400]]);
     expect(a.referrals).toEqual([]);
     expect(b.months.map((row: { month: string; reward: number }) => [row.month, row.reward])).toEqual([['2026-11', 9_760]]);
-    expect(b).toMatchObject({ customRate: true, rate: { percent: 30.5, base: 'all', months: null }, standardRate: { percent: 20 } });
-    expect((await call('GET', '/api/ops/rates', { token: ops })).json.data.agencyReward).toMatchObject({ percent: 20, customAgencies: 1 });
+    expect(b).toMatchObject({ pattern: { name: '特別' }, rate: { percent: 30.5, base: 'all', months: null, tiers: [] }, now: { percent: 30.5, active: 1 }, upcoming: null });
   });
 
   it('支払い済みは、確定した月・同じ金額・1回だけ。取り消すと確定に戻る', async () => {
     const id = await addAgency();
     attach(id);
     vi.setSystemTime(new Date('2026-10-01T00:00:00+09:00'));
-    await setStandard();
+    await reward(id);
     invoice('in_oct', 'shop', '2026-10-10T00:00:00+09:00', 35_200);
     await syncAgencyRewards(fixture.db, new Date());
     const pay = (body: Record<string, unknown>) => call('POST', `/api/ops/agencies/${id}/payouts`, { token: ops, body: { month: '2026-10', paidOn: '2026-10-01', amount: 6_400, ...body } });
@@ -343,14 +358,215 @@ describe('報酬', () => {
     const viewer = await member('viewer', { access: 'read_only' });
     fixture.raw.prepare("INSERT INTO platform_admins (staff_id, is_active, activation_state) VALUES ('viewer', 1, 'active')").run();
     expect((await call('GET', '/api/ops/agencies', { token: viewer })).status).toBe(200);
-    for (const [method, path] of [['POST', '/api/ops/agencies'], ['PATCH', `/api/ops/agencies/${id}`], ['PUT', '/api/ops/rates/agency-reward'], ['PUT', `/api/ops/agencies/${id}/reward`],
+    for (const [method, path] of [['POST', '/api/ops/agencies'], ['PATCH', `/api/ops/agencies/${id}`], ['POST', PATTERNS], ['PUT', `${PATTERNS}/x`], ['PUT', `${PATTERNS}/x/standard`], ['POST', `${PATTERNS}/x/delete`], ['PUT', `/api/ops/agencies/${id}/reward`],
       ['PUT', `/api/ops/agencies/${id}/status`], ['POST', `/api/ops/agencies/${id}/link`], ['POST', `/api/ops/agencies/${id}/payouts`], ['PUT', '/api/ops/tenants/shop/agency']] as const) {
       expect((await call(method, path, { token: viewer, body: {} })).status, path).toBe(403);
     }
-    await setStandard();
-    for (const percent of [-1, 101, 20.55, '20', null]) {
-      expect((await call('PUT', '/api/ops/rates/agency-reward', { token: ops, body: { percent, base: 'basic', months: null, reason: 'x' } })).status).toBe(400);
+    const { patternId } = await reward(id);
+    for (const wrong of [{ percent: -1 }, { percent: 101 }, { percent: 20.55 }, { percent: '20' }, { percent: null }, { months: 61 }, { base: 'x' }, { name: ' ' }, { tiers: null },
+      { tiers: [{ from: 1, percent: 30 }] }, { tiers: [{ from: 5, percent: 20 }] }, { tiers: [{ from: 5, percent: 25 }, { from: 5, percent: 30 }] },
+      { tiers: [2, 3, 4, 5, 6].map((from) => ({ from, percent: 20 + from })) }]) {
+      expect((await call('POST', PATTERNS, { token: ops, body: terms({ name: '別', ...wrong }) })).status, JSON.stringify(wrong)).toBe(400);
     }
-    expect(fixture.raw.prepare("SELECT action FROM platform_audit_logs WHERE action LIKE 'agency.%' ORDER BY created_at, rowid").all()).toEqual([{ action: 'agency.create' }, { action: 'agency.reward.change' }]);
+    await call('PUT', `${PATTERNS}/${patternId}`, { token: ops, body: terms({ percent: 21, reason: '見直し' }) });
+    expect(fixture.raw.prepare("SELECT action FROM platform_audit_logs WHERE action LIKE 'agency.%' ORDER BY created_at, rowid").all().map((row) => (row as { action: string }).action))
+      .toEqual(['agency.create', 'agency.reward_pattern.create', 'agency.reward.change', 'agency.reward_pattern.update']);
+  });
+});
+
+describe('代理店報酬', () => {
+  const patterns = async () => (await call('GET', PATTERNS, { token: ops })).json.data as Array<{ id: string; name: string; standard: boolean; agencies: number; percent: number }>;
+  const detail = async (id: string) => (await call('GET', `/api/ops/agencies/${id}`, { token: ops })).json.data;
+  const months = async (id: string) => (await detail(id)).months.map((row: { month: string; reward: number }) => [row.month, row.reward]);
+
+  it('最初の1つは標準になる。名前の重なりと、標準・使用中の削除は断る', async () => {
+    const first = await addPattern();
+    const second = await addPattern({ name: '優遇', percent: 35 });
+    expect(await patterns()).toMatchObject([{ id: first, standard: true, agencies: 0 }, { id: second, standard: false, agencies: 0 }]);
+    expect((await call('POST', PATTERNS, { token: ops, body: terms({ name: '優遇' }) })).status).toBe(409);
+    expect((await call('PUT', `${PATTERNS}/${second}`, { token: ops, body: terms({ reason: 'x' }) })).status).toBe(409);
+    expect((await call('POST', '/api/ops/agencies', { token: ops, body: { name: 'x', contactName: 'y', email: 'x@example.com' } })).status).toBe(400);
+    const id = await addAgency('agency@example.com', second);
+    expect(await detail(id)).toMatchObject({ pattern: { id: second, name: '優遇' }, rate: { percent: 35 }, now: { percent: 35, active: 0 }, upcoming: null });
+    expect((await call('GET', '/api/ops/agencies', { token: ops })).json.data.rows).toMatchObject([{ pattern: '優遇', percent: 35 }]);
+    expect((await call('PUT', `${PATTERNS}/${second}/standard`, { token: ops })).status).toBe(200);
+    expect((await patterns()).map((row) => [row.id, row.standard])).toEqual([[second, true], [first, false]]);
+    expect((await call('POST', `${PATTERNS}/${second}/delete`, { token: ops })).status).toBe(409);
+    expect((await call('PUT', `${PATTERNS}/${first}/standard`, { token: ops })).status).toBe(200);
+    // もう標準ではないが、使っている代理店がある。
+    expect((await call('POST', `${PATTERNS}/${second}/delete`, { token: ops })).status).toBe(409);
+    // 次の月から別の物に替えても、今月まで使うので、まだ消せない。
+    expect((await choose(id, first)).json.data.effectiveMonth).toBe('2027-01');
+    expect((await call('POST', `${PATTERNS}/${second}/delete`, { token: ops })).status).toBe(409);
+    vi.setSystemTime(new Date('2027-01-02T00:00:00+09:00'));
+    fixture.raw.exec("UPDATE admin_sessions SET expires_at = '2027-02-01T00:00:00Z'");
+    expect((await call('POST', `${PATTERNS}/${second}/delete`, { token: ops })).status).toBe(200);
+    expect((await choose(id, second)).status).toBe(409);
+    expect((await call('POST', PATTERNS, { token: ops, body: terms({ name: '優遇' }) })).status).toBe(201);
+  });
+
+  it('中身の変更と選び直しは次の月から。代理店には、名前を出さずに予告する', async () => {
+    const first = await addPattern();
+    const id = await addAgency('agency@example.com', first);
+    const token = await acceptInvite();
+    expect((await call('PUT', `${PATTERNS}/${first}`, { token: ops, body: terms({ percent: 30, reason: '見直し' }) })).json.data.effectiveMonth).toBe('2027-01');
+    expect(await detail(id)).toMatchObject({ rate: { percent: 20 }, now: { percent: 20 }, upcoming: { month: '2027-01', percent: 30, name: '基本', patternId: first } });
+    const secret = await addPattern({ name: '社外秘の優遇', percent: 40 });
+    await choose(id, secret);
+    expect((await detail(id)).upcoming).toMatchObject({ percent: 40, patternId: secret });
+    const home = await call('GET', '/api/agency/home', { token });
+    expect(home.json.data).toMatchObject({ rate: { percent: 20 }, upcoming: { month: '2027-01', percent: 40 } });
+    expect(JSON.stringify(home.json)).not.toMatch(/社外秘|基本"|patternId/);
+    // まだ誰も使っていない物は、すぐ変わる。
+    const unused = await addPattern({ name: '未使用' });
+    expect((await call('PUT', `${PATTERNS}/${unused}`, { token: ops, body: terms({ name: '未使用', percent: 22, reason: 'x' }) })).json.data.effectiveMonth).toBe('2026-12');
+    expect((await choose(id, first)).status).toBe(200);
+    expect((await detail(id)).upcoming).toMatchObject({ percent: 30, patternId: first });
+  });
+
+  it('紹介の数は、毎月1日の時点で契約中の店だけを数え、その月の入金ぜんぶの割合を決める', async () => {
+    vi.setSystemTime(new Date('2026-10-05T00:00:00+09:00'));
+    const pattern = await addPattern({ name: '紹介の数で上がる', months: null, tiers: [{ from: 2, percent: 25 }, { from: 3, percent: 30 }] });
+    const id = await addAgency('agency@example.com', pattern);
+    fixture.raw.exec("INSERT INTO tenants (id, name, plan_status) VALUES ('late', '見本商店', 'past_due'), ('gone', '見本食堂', 'canceled'), ('free', '見本書店', 'trialing')");
+    fixture.raw.exec("UPDATE tenants SET plan_updated_at = '2026-11-20T00:00:00+09:00' WHERE id = 'gone'");
+    for (const tenant of ['shop', 'other', 'late', 'gone', 'free']) attach(id, tenant);
+    for (const tenant of ['shop', 'other', 'gone']) invoice(`oct_${tenant}`, tenant, '2026-10-10T00:00:00+09:00', 11_000);
+    invoice('oct_late', 'late', '2026-11-01T00:00:00+09:00', 11_000);
+    await syncAgencyRewards(fixture.db, new Date('2026-10-20T00:00:00+09:00'));
+    // 10月は途中で始めたので 0 社。11月1日は3社（11月1日0時ちょうどの入金はまだ入れない）、12月1日は解約の1社が減って、遅れている店が増えて3社。
+    for (const month of ['11', '12']) invoice(`shop_${month}`, 'shop', `2026-${month}-10T00:00:00+09:00`, 11_000);
+    await syncAgencyRewards(fixture.db, new Date('2026-12-27T00:00:00+09:00'));
+    vi.setSystemTime(new Date('2026-12-27T00:00:00+09:00'));
+    expect(fixture.raw.prepare('SELECT month, active FROM agency_active_counts ORDER BY month').all()).toEqual([
+      { month: '2026-09', active: 0 }, { month: '2026-10', active: 0 }, { month: '2026-11', active: 3 }, { month: '2026-12', active: 3 }]);
+    expect(fixture.raw.prepare("SELECT invoice_id, rate_permille FROM agency_reward_entries WHERE tenant_id = 'shop' ORDER BY paid_month").all())
+      .toEqual([{ invoice_id: 'oct_shop', rate_permille: 200 }, { invoice_id: 'shop_11', rate_permille: 300 }, { invoice_id: 'shop_12', rate_permille: 300 }]);
+    expect(await detail(id)).toMatchObject({ now: { percent: 30, active: 3 }, rate: { percent: 20, tiers: [{ from: 2, percent: 25 }, { from: 3, percent: 30 }] } });
+    // もう数えた月は、後から店が減っても変えない。
+    fixture.raw.exec("UPDATE tenants SET plan_status = 'canceled', plan_updated_at = '2026-11-01' WHERE id = 'other'");
+    await syncAgencyRewards(fixture.db, new Date('2026-12-28T00:00:00+09:00'));
+    expect((await detail(id)).now.active).toBe(3);
+  });
+
+  it('終わった後に再開した店は、数える時がその間なら入れない', async () => {
+    const id = await addAgency('agency@example.com', await addPattern());
+    attach(id);
+    invoice('old', 'shop', '2026-08-10T00:00:00+09:00', 11_000);
+    fixture.raw.exec(`INSERT INTO musubo_tenant_billing (tenant_id, pricing_snapshot_json, billing_interval, status, ended_at, resumed_at, created_at, updated_at)
+      VALUES ('shop', '{}', 'month', 'active', '2026-10-20T00:00:00Z', '2026-11-20T00:00:00Z', '2026-08-01', '2026-08-01')`);
+    for (const month of ['2026-10', '2026-11', '2026-12']) await recordAgencyActiveCounts(fixture.db, month, new Date());
+    expect(fixture.raw.prepare('SELECT month, active FROM agency_active_counts WHERE active > 0 ORDER BY month').all()).toEqual([{ month: '2026-10', active: 1 }, { month: '2026-12', active: 1 }]);
+  });
+
+  it('月初めの2日は数を決めずに待ち、遅れて届いた月末の入金と、0時に終わった契約を正しく数える', async () => {
+    const id = await addAgency('agency@example.com', await addPattern({ months: null, tiers: [{ from: 2, percent: 30 }] }));
+    for (const tenant of ['shop', 'other']) attach(id, tenant);
+    fixture.raw.exec("INSERT INTO tenants (id, name, plan_status) VALUES ('leaving', '見本食堂', 'exempt')");
+    attach(id, 'leaving');
+    fixture.raw.exec(`INSERT INTO musubo_tenant_billing (tenant_id, pricing_snapshot_json, billing_interval, status, termination_effective_at, created_at, updated_at)
+      VALUES ('leaving', '{}', 'month', 'active', '2026-12-31T15:00:00Z', '2026-08-01', '2026-08-01')`);
+    invoice('leaving', 'leaving', '2026-11-10T00:00:00+09:00', 11_000);
+    invoice('shop', 'shop', '2026-12-10T00:00:00+09:00', 11_000);
+    fixture.raw.exec("UPDATE admin_sessions SET expires_at = '2027-02-01T00:00:00Z'");
+    vi.setSystemTime(new Date('2027-01-01T00:00:10+09:00'));
+    expect((await detail(id)).now).toEqual({ percent: 20, active: 1 });
+    invoice('late', 'other', '2026-12-31T23:59:00+09:00', 11_000);
+    invoice('jan', 'shop', '2027-01-01T01:00:00+09:00', 110_000);
+    await syncAgencyRewards(fixture.db, new Date('2027-01-01T06:00:00+09:00'));
+    const jan = () => fixture.raw.prepare("SELECT reward_yen FROM agency_reward_entries WHERE invoice_id = 'jan'").get();
+    expect(jan()).toBeUndefined();
+    vi.setSystemTime(new Date('2027-01-03T06:00:00+09:00'));
+    await syncAgencyRewards(fixture.db, new Date());
+    expect((await detail(id)).now).toEqual({ percent: 30, active: 2 });
+    expect(jan()).toEqual({ reward_yen: 30_000 });
+  });
+
+  it('先の月に決めてあった中身がある時に変えても、後の月で前の中身に戻らない', async () => {
+    const [a, p] = [await addPattern({ name: 'A' }), await addPattern({ name: 'P' })];
+    const id = await addAgency('agency@example.com', a);
+    await choose(id, p);
+    const edit = async (percent: number) => (await call('PUT', `${PATTERNS}/${p}`, { token: ops, body: terms({ name: 'P', percent, reason: 'x' }) })).json.data.effectiveMonth;
+    expect(await edit(25)).toBe('2027-01');
+    await choose(id, a);
+    expect(await edit(10)).toBe('2026-12');
+    expect((await patterns()).find((row) => row.id === p)?.percent).toBe(10);
+    expect(await detail(await addAgency('second@example.com', p))).toMatchObject({ now: { percent: 10 }, upcoming: null });
+  });
+
+  it('利用を再開して追加料金の契約が替わっても、前の追加料金を基本料金として数えない', async () => {
+    vi.setSystemTime(new Date('2026-02-01T00:00:00+09:00'));
+    const id = await addAgency('agency@example.com', await addPattern());
+    attach(id);
+    fixture.raw.exec(`INSERT INTO musubo_tenant_billing (tenant_id, pricing_snapshot_json, billing_interval, options_subscription_id, created_at, updated_at)
+      VALUES ('shop', '{}', 'month', 'sub_new', '2026-01-01', '2026-01-01');
+      INSERT INTO musubo_past_options_subscriptions VALUES ('sub_old', 'shop', '2026-09-01')`);
+    for (const month of ['02', '03']) invoice(`old_${month}`, 'shop', `2026-${month}-10T00:00:00+09:00`, 11_000, { subscription: 'sub_old' });
+    invoice('aug', 'shop', '2026-08-10T00:00:00+09:00', 5_900, { subscription: 'sub_core' });
+    await syncAgencyRewards(fixture.db, new Date('2026-10-20T00:00:00+09:00'));
+    expect(fixture.raw.prepare('SELECT invoice_id, reward_yen FROM agency_reward_entries').all()).toEqual([{ invoice_id: 'aug', reward_yen: 1_072 }]);
+    expect((await detail(id)).referrals).toMatchObject([{ rewardUntil: '2027-07-31' }]);
+  });
+
+  it('報酬は割引後に入金された額から計算し、無料と100%割引の月は続く期間を使わない', async () => {
+    vi.setSystemTime(new Date('2026-01-05T00:00:00+09:00'));
+    const id = await addAgency('agency@example.com', await addPattern());
+    attach(id);
+    fixture.raw.exec(`INSERT INTO musubo_tenant_billing (tenant_id, pricing_snapshot_json, billing_interval, options_subscription_id, created_at, updated_at)
+      VALUES ('shop', '{}', 'month', 'sub_options', '2026-01-01', '2026-01-01')`);
+    const price = (lineBasicDiscountPercent: number) => musuboPrice({ lineCount: 1, friendCountExcludingBlocked: 0, interval: 'month', lineBasicDiscountPercent }).lineBasicMonthlyYen;
+    invoice('free', 'shop', '2026-01-10T00:00:00+09:00', 0);
+    // 基本料金が0円の間に、友だちの追加料金だけを払う。
+    invoice('friends', 'shop', '2026-02-10T00:00:00+09:00', 1_100, { subscription: 'sub_options' });
+    invoice('zero', 'shop', '2026-02-10T00:00:00+09:00', price(100));
+    invoice('half', 'shop', '2026-04-10T00:00:00+09:00', price(50));
+    invoice('full', 'shop', '2026-07-10T00:00:00+09:00', price(0));
+    invoice('last', 'shop', '2027-03-10T00:00:00+09:00', price(0));
+    invoice('over', 'shop', '2027-04-10T00:00:00+09:00', price(0));
+    await syncAgencyRewards(fixture.db, new Date('2027-04-20T00:00:00+09:00'));
+    expect(fixture.raw.prepare('SELECT invoice_id, gross_yen, base_yen, reward_yen FROM agency_reward_entries ORDER BY paid_month').all()).toEqual([
+      { invoice_id: 'half', gross_yen: 2_950, base_yen: 2_681, reward_yen: 536 },
+      { invoice_id: 'full', gross_yen: 5_900, base_yen: 5_363, reward_yen: 1_072 },
+      { invoice_id: 'last', gross_yen: 5_900, base_yen: 5_363, reward_yen: 1_072 },
+    ]);
+    expect((await detail(id)).referrals).toMatchObject([{ rewardUntil: '2027-03-31' }]);
+  });
+
+  it('年払いは入金した月の割合で1回だけ付け、後から紹介が増えても変えない', async () => {
+    vi.setSystemTime(new Date('2026-11-05T00:00:00+09:00'));
+    const id = await addAgency('agency@example.com', await addPattern({ months: null, tiers: [{ from: 2, percent: 25 }] }));
+    attach(id);
+    invoice('year', 'shop', '2026-11-10T00:00:00+09:00', 63_720, { interval: 'year' });
+    await syncAgencyRewards(fixture.db, new Date('2026-11-20T00:00:00+09:00'));
+    attach(id, 'other');
+    invoice('second', 'other', '2026-11-25T00:00:00+09:00', 5_900);
+    vi.setSystemTime(new Date('2026-12-27T00:00:00+09:00'));
+    await syncAgencyRewards(fixture.db, new Date());
+    expect((await detail(id)).now).toEqual({ percent: 25, active: 2 });
+    expect(await months(id)).toEqual([['2026-12', 1_072], ['2026-11', 11_585]]);
+  });
+});
+
+describe('前の条件からの引き継ぎ（857）', () => {
+  it('標準は「基本」へ、代理店ごとの条件はその名前へ移り、どの月の割合も変わらない', async () => {
+    const old = createTestD1({ foreignKeys: true });
+    // 857 の前の形に戻してから、移行をそのまま流す。
+    old.raw.exec(`DROP TABLE agency_reward_choices; DROP TABLE agency_reward_pattern_terms; DROP TABLE agency_active_counts; DROP TABLE agency_reward_patterns; DROP TABLE musubo_past_options_subscriptions;
+      INSERT INTO agencies (id, name, contact_name, email, link_code, created_by, created_at, updated_at) VALUES
+      ('a', '見本A', 'x', 'a@example.com', '1000000001', 'ops', '2026-10-01', 'x'), ('b', '見本B', 'x', 'b@example.com', '1000000002', 'ops', '2026-10-01', 'x'), ('c', '見本B', 'x', 'c@example.com', '1000000003', 'ops', '2026-10-01', 'x');
+      INSERT INTO agency_reward_terms (id, agency_id, uses_standard, rate_permille, base, months, effective_month, reason, created_by, created_by_name, created_at) VALUES
+      ('1', NULL, 0, 200, 'basic', 12, '2026-10', '初め', 'ops', '運営', '2026-10-01'), ('2', 'b', 0, 300, 'all', NULL, '2026-11', '特別', 'ops', '運営', '2026-10-02'),
+      ('3', 'b', 1, NULL, 'basic', NULL, '2027-01', '戻す', 'ops', '運営', '2026-12-02'), ('4', NULL, 0, 220, 'basic', 12, '2027-01', '見直し', 'ops', '運営', '2026-12-03'), ('5', 'c', 0, 250, 'basic', 6, '2026-12', 'c', 'ops', '運営', '2026-11-03')`);
+    old.raw.exec(readFileSync(new URL('../../../../packages/db/migrations/857_agency_reward_patterns.sql', import.meta.url), 'utf8'));
+    expect((await listRewardPatterns(old.db, new Date('2026-12-27T00:00:00+09:00'))).map((row) => [row.name, row.standard, row.agencies, row.term.ratePermille])).toEqual([
+      ['基本', true, 2, 220], ['見本B（1000000002）', false, 1, 300], ['見本B（1000000003）', false, 1, 250]]);
+    const rate = async (now: string) => {
+      const all = await agencyOverviews(old.db, ['a', 'b', 'c'], new Date(now));
+      return ['a', 'b', 'c'].map((id) => all.get(id)!.now.ratePermille);
+    };
+    expect(await rate('2026-10-10T00:00:00+09:00')).toEqual([200, 200, 200]);
+    expect(await rate('2026-12-10T00:00:00+09:00')).toEqual([200, 300, 250]);
+    expect(await rate('2027-01-10T00:00:00+09:00')).toEqual([220, 220, 250]);
+    old.raw.close();
   });
 });

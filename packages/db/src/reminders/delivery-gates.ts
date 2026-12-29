@@ -41,6 +41,7 @@ export async function getPendingReminderDeliveries(
     LEFT JOIN reminder_versions rv ON rv.id=COALESCE(fr.reminder_version_id,r.current_published_version_id)
     WHERE fr.status='active' AND r.is_active=1 AND r.deleted_at IS NULL AND fr.id>?
       AND NOT ${accountFeatureOffExclusionSql('r.line_account_id', 'reminders')}
+      AND ${bookingPolicyGateSql()}
     ORDER BY fr.id LIMIT ?`).bind(cursor,pageSize).all<FriendReminderRow & {
       effective_version_id: string | null; delivery_mode: string; line_account_id: string | null;
       version_settings_snapshot: string | null;settings_valid:number;
@@ -204,21 +205,38 @@ export async function getFriendReminderSendGate(
 }
 
 /**
- * 予約に紐づく登録は、予約の通知方針が両方 OFF なら送らない。
+ * 人・イベントの予約は承認待ちと却下・期限切れ・取消では送らない。
+ * 人の予約は通知方針が両方 OFF の場合も送らない。
+ * pendingOnly は、送らず保留にする承認待ちだけの判定に使う。
  *
  * 予約変更 PATCH が方針を OFF にしても、送信権取得ずみの登録は active の
  * まま残る。最終送信の claim・検証で現在の方針を読み直し、止める。
  * 紐づく予約行が無い旧データは従来どおり送る側に倒す (route 側の既定値)。
  */
-export function bookingPolicyGateSql(): string {
+export function bookingPolicyGateSql(pendingOnly = false, runTable?: string): string {
+  const schedule = runTable ? `AND (${runTable}.attempt_count>1 OR ${runTable}.last_error_code='delivery_started' OR NOT EXISTS (
+    SELECT 1 FROM bookings b WHERE fr.source_kind='booking'
+      AND (b.id=fr.source_id OR b.id=fr.source_event_id) AND b.line_account_id=${runTable}.line_account_id
+      AND b.status='confirmed' AND julianday(b.decided_at)>julianday(${runTable}.scheduled_at)
+    UNION ALL SELECT 1 FROM event_bookings b WHERE fr.source_kind='event'
+      AND (b.id=fr.source_id OR b.id=fr.source_event_id) AND b.line_account_id=${runTable}.line_account_id
+      AND b.status='confirmed' AND julianday(b.decided_at)>julianday(${runTable}.scheduled_at)
+  ))` : '';
+  const states = pendingOnly ? "'requested'" : "'requested','rejected','expired','cancelled'";
+  const policy = pendingOnly ? '' : `OR (json_extract(b.notification_policy_snapshot, '$.day_before') IS 0
+           AND json_extract(b.notification_policy_snapshot, '$.hours_before') IS 0)`;
   return `(
-    fr.source_kind IS NULL OR fr.source_kind != 'booking'
-    OR NOT EXISTS (
+    (fr.source_kind IS NULL OR fr.source_kind != 'booking' OR NOT EXISTS (
       SELECT 1 FROM bookings b
        WHERE (b.id = fr.source_id OR b.id = fr.source_event_id)
-         AND json_extract(b.notification_policy_snapshot, '$.day_before') IS 0
-         AND json_extract(b.notification_policy_snapshot, '$.hours_before') IS 0
-    )
+         AND (b.status IN (${states}) ${policy})
+    ))
+    AND (fr.source_kind IS NULL OR fr.source_kind != 'event' OR NOT EXISTS (
+      SELECT 1 FROM event_bookings b
+       WHERE (b.id = fr.source_id OR b.id = fr.source_event_id)
+         AND b.status IN (${states})
+    ))
+    ${schedule}
   )`;
 }
 

@@ -7,6 +7,7 @@ import {
 } from '@line-crm/shared';
 import type { WorkerBindings } from '../worker-bindings.js';
 import { musuboLineAdditionPrice } from './musubo-line-addition-price.js';
+import { isMusuboHeld } from './musubo-restart-charge.js';
 import { StripeApiError, stripeApi, type StripeInvoice, type StripeSubscription } from './stripe-api.js';
 import { fetchPreConnectFollowerInsight } from './musubo-large-line-consultation.js';
 
@@ -71,6 +72,8 @@ export async function quoteMusuboLineAddition(env: WorkerBindings, tenantId: str
     || !billing.core_subscription_id || !billing.options_subscription_id) {
     throw new Error('The musubo contract is not ready for an addition');
   }
+  // 止まっていた会社の始め直しが済むまでは、日割りの期間が決まらない。
+  if (await isMusuboHeld(env.DB, tenantId)) throw new Error('The musubo contract is being restarted');
   const legacy = await getTenantBilling(env.DB, tenantId);
   if (!legacy?.stripe_customer_id) throw new Error('Stripe customer is unavailable');
   const rows = await env.DB.prepare(`SELECT line_account_id FROM musubo_line_usage
@@ -110,24 +113,28 @@ export async function quoteMusuboLineAddition(env: WorkerBindings, tenantId: str
     throw new Error('Current Stripe prices are unavailable');
   }
   const schedule = quote?.finalSchedule ?? condition.schedule;
-  const expectedCoreYen = quote && quote.plannedLineCount > 10
-    ? (() => { const agreed = musuboIndividualQuotePrice(quote);
-      return billing.billing_interval === 'year' ? agreed.finalAnnualLineChargeYen! : agreed.finalLineBasicMonthlyYen; })()
-    : (() => { const agreed = musuboPrice({
-      lineCount: activeLineCount, friendCountExcludingBlocked: 0,
-      interval: billing.billing_interval, schedule,
-      lineBasicDiscountPercent: quote ? 0 : lineBasicDiscountForDate(condition,
-        trialing ? billing.first_charge_date! : today),
+  const coreYenAt = (lineCount: number, chargeDate: string): number => {
+    if (quote && quote.plannedLineCount > 10) {
+      const agreed = musuboIndividualQuotePrice(quote);
+      return billing.billing_interval === 'year' ? agreed.finalAnnualLineChargeYen! : agreed.finalLineBasicMonthlyYen;
+    }
+    const agreed = musuboPrice({
+      lineCount, friendCountExcludingBlocked: 0, interval: billing.billing_interval, schedule,
+      lineBasicDiscountPercent: quote ? 0 : lineBasicDiscountForDate(condition, chargeDate),
       individualQuoteContext: Boolean(quote),
     });
-      return billing.billing_interval === 'year' ? agreed.annualLineChargeYen : agreed.lineBasicMonthlyYen; })();
-  if (currentCoreYen !== expectedCoreYen) {
+    return billing.billing_interval === 'year' ? agreed.annualLineChargeYen : agreed.lineBasicMonthlyYen;
+  };
+  // Stripe already holds the price of the next charge, so a discount that ends before it is gone there first.
+  const nextCoreDate = trialing ? billing.first_charge_date! : period(core).end;
+  if (currentCoreYen !== coreYenAt(activeLineCount, nextCoreDate)
+    && currentCoreYen !== coreYenAt(activeLineCount, trialing ? nextCoreDate : today)) {
     throw new Error('The current Stripe basic price must be reconciled before adding a LINE');
   }
   return { price, activeLineCount, customerId: legacy.stripe_customer_id, billing,
     monthlyPeriod, annualPeriod, quotedAt: now.toISOString(),
     recurringAfter: {
-      coreYen: currentCoreYen + price.coreIncrementYen,
+      coreYen: coreYenAt(activeLineCount + 1, nextCoreDate),
       coreInterval: billing.billing_interval,
       optionsYen: currentOptionsYen + price.headquartersIncrementMonthlyYen,
     } };
@@ -418,7 +425,7 @@ export async function reconcilePaidMusuboLine(env: WorkerBindings, additionId: s
       && item.price.recurring?.interval === interval) return;
     const updated = await stripeApi.updateMusuboRecurringAmount(env, {
       subscriptionId: subscription.id, itemId: item.id, productId, interval,
-      amountYen, idempotencyKey: `musubo-addition-${additionId}-${purpose}`,
+      amountYen, idempotencyKey: `musubo-addition-${additionId}-${purpose}-${amountYen}`,
     });
     if (updated.items.data[0]?.price.unit_amount !== amountYen || updated.customer !== legacy.stripe_customer_id) {
       throw new Error('Updated Stripe subscription did not match the approved price');
@@ -465,11 +472,14 @@ export async function reconcilePaidMusuboLine(env: WorkerBindings, additionId: s
 
 export async function sweepMusuboLineAdditions(env: WorkerBindings): Promise<{ attempted: number; failed: number }> {
   const now = new Date().toISOString();
-  const rows = await env.DB.prepare(`SELECT * FROM musubo_pending_additions
-    WHERE kind='line' AND ((status='awaiting_payment' AND expires_at<=?)
+  const pending = `WHERE kind='line' AND ((status='awaiting_payment' AND expires_at<=?)
       OR (status IN ('awaiting_payment','paid') AND line_account_id IS NULL)
-      OR (status='paid' AND line_account_id IS NOT NULL))
-    ORDER BY created_at LIMIT 20`).bind(now).all<MusuboPendingLineAddition>();
+      OR (status='paid' AND line_account_id IS NOT NULL))`;
+  // 失敗が続く手続きが先頭を塞がないように、5分ごとにページを進める。更新日時は料金の見直しが使うので変えない。
+  const total = await env.DB.prepare(`SELECT COUNT(*) AS n FROM musubo_pending_additions ${pending}`).bind(now).first<{ n: number }>();
+  const page = Math.floor(Date.now() / 300_000) % Math.max(1, Math.ceil((total?.n ?? 0) / 20));
+  const rows = await env.DB.prepare(`SELECT * FROM musubo_pending_additions ${pending}
+    ORDER BY created_at LIMIT 20 OFFSET ?`).bind(now, page * 20).all<MusuboPendingLineAddition>();
   let failed = 0;
   for (const row of rows.results ?? []) {
     try {

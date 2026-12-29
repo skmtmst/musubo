@@ -32,6 +32,8 @@ export function isHqAdministratorOperation(method: string, path: string, staffId
 /** 担当者の業務範囲。既存の店舗別権限表と統括の業務APIに限定する。 */
 export function isHqBusinessOperation(method: string, path: string, staffId: string): boolean {
   if (isHqAdministratorOperation(method, path, staffId)) return false;
+  // 請求書・未払い・カード・契約の読み取りも、オーナーと管理者だけ。概要は、額を除いて返す。
+  if (path.startsWith('/api/hq/billing/') && path !== '/api/hq/billing/summary') return false;
   if (permissionForApiPath(path)) return true;
   if (method.toUpperCase() === 'GET' && (path === '/api/staff' || path.startsWith('/api/staff/'))) return true;
   return ['/api/hq/', '/api/restaurant-test/', '/api/line-accounts/', '/api/accounts/', '/api/integrations/', '/api/mcp-connections', '/api/ai-connect/', '/api/ai-inputs/', '/api/settings/company']

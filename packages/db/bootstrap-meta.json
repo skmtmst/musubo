@@ -737,9 +737,10 @@
     "853_billing_invoice_archives.sql",
     "854_tenant_personal_data_guards.sql",
     "855_agencies.sql",
+    "857_agency_reward_patterns.sql",
     "858_booking_pass_store_plans.sql",
     "859_booking_store_pass_operations.sql",
     "861_unattributed_email_reviews.sql"
   ],
-  "migrationCount": 740
+  "migrationCount": 741
 }

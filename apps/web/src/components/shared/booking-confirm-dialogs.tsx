@@ -91,7 +91,7 @@ export function CancelReservationDialog({ open, title, subtitle, facts, fullAmou
 
 export type RefundInput = { amount: number; reason: string; notify: boolean }
 
-export function RefundDialog({ open, subtitle, facts, paidAmount, testMode, busy, error, destination, actorLabel, messageFor, deletedCustomerReason, onClose, onConfirm, targetSummary }: {
+export function RefundDialog({ open, subtitle, facts, paidAmount, testMode, busy, error, destination, actorLabel, messageFor, deletedCustomerReason, confirmLockedReason, onClose, onConfirm, targetSummary }: {
   open: boolean
   subtitle: string
   facts: Fact[]
@@ -103,6 +103,8 @@ export function RefundDialog({ open, subtitle, facts, paidAmount, testMode, busy
    * （自由な文を残さず、知らせる相手もいない）。
    */
   deletedCustomerReason?: string
+  /** 窓を開いた後に返金できなくなった理由。確定を灰色にして出す。 */
+  confirmLockedReason?: string
   /** 手順 2 の「返金先」（例「カード（•••• 4242）」）。 */
   destination?: string
   /** 手順 2 の「記録」に残る名前（例「見本 太郎（オーナー）」）。 */
@@ -127,7 +129,7 @@ export function RefundDialog({ open, subtitle, facts, paidAmount, testMode, busy
   const notifyValue = !deleted && notify
   const steps = <Steps label="返金の手順" currentKey={String(step)} steps={[{ key: '1', label: '金額と理由', state: step > 1 ? 'done' : 'todo' }, { key: '2', label: '確かめ', state: 'todo' }]} />
   return (
-    <Dialog contentLayout="form" open={open} title={step === 1 ? '返金する' : `${yen(amount)} を返金しますか？`} description={subtitle} designWidth={720} fitInlineShadow busy={busy} error={error} steps={steps} stepKey={step}
+    <Dialog contentLayout="form" open={open} title={step === 1 ? '返金する' : `${yen(amount)} を返金しますか？`} description={subtitle} designWidth={720} fitInlineShadow busy={busy} error={error} steps={steps} stepKey={step} confirmLockedReason={confirmLockedReason}
       footerLead={<span className={styles.lead}>手順 {step} / 2</span>}
       confirmLabel={step === 1 ? '次へ' : `${yen(amount)}を返金する`} confirmIcon={step === 1 ? <ArrowRight size={16} aria-hidden="true" /> : undefined}
       tone={step === 2 ? 'destructive' : 'default'} confirmation={step === 2} cancelLabel={step === 1 ? 'キャンセル' : '戻る'}

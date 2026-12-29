@@ -1,4 +1,5 @@
-import { describe, expect, test, vi } from 'vitest';
+import * as notifications from './booking-notification.js';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { runExpirer } from './booking-expirer.js';
 import { createTestD1, insertFriend } from '../../test-utils/d1-sqlite.js';
 import { enrollByTrigger } from '../../services/reminder-trigger.js';
@@ -53,6 +54,8 @@ function stubDB(stale: StaleRow[], idempotencyPurged = 0) {
 const NOW = new Date('2026-05-08T01:00:00Z');
 
 describe('runExpirer', () => {
+  beforeEach(()=>{vi.spyOn(notifications,'notifyForBooking').mockResolvedValue();});
+  afterEach(()=>{vi.restoreAllMocks();});
   test('24h 経過 requested を expired にし期限切れ通知を呼ぶ', async () => {
     const stale: StaleRow[] = [
       {
@@ -68,10 +71,7 @@ describe('runExpirer', () => {
     const sender = vi.fn().mockResolvedValue(undefined);
     const result = await runExpirer(db, { now: NOW, sender });
     expect(result.expired).toBe(1);
-    expect(sender).toHaveBeenCalledTimes(1);
-    expect(sender).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'expired', toLineUserId: 'U' }),
-    );
+    expect(notifications.notifyForBooking).toHaveBeenCalledWith(db,'B1','expired',undefined,undefined,sender);
     // bookings UPDATE expired + reminders UPDATE cancelled が発行されている
     expect(updates.some((u) => u.sql.includes("status='expired'"))).toBe(true);
     expect(updates.some((u) => u.sql.includes("status='cancelled'"))).toBe(true);
@@ -96,7 +96,8 @@ describe('runExpirer', () => {
       },
     ];
     const { db, updates } = stubDB(stale);
-    const sender = vi.fn().mockRejectedValue(new Error('LINE 500'));
+    vi.mocked(notifications.notifyForBooking).mockRejectedValue(new Error('LINE 500'));
+    const sender = vi.fn();
     const result = await runExpirer(db, { now: NOW, sender });
     expect(result.expired).toBe(1);
     expect(updates.some((u) => u.sql.includes("status='expired'"))).toBe(true);

@@ -981,11 +981,11 @@ export default function RemindersListV8() {
         <div className={styles.tableWrap}>
           <DataTable mobileMinWidth="40rem">
             <colgroup>
-              {/* ★V8 列の幅＝絵の中身の幅＋欄の間16（左右8ずつ）。端の列は端の24も足す（apLqS：選ぶ16・並べ替え14・状態80・予定90・次120・操作28） */}
+              {/* ★V8 列の幅＝絵の中身の幅＋欄の間16（左右8ずつ）。端の列は端の24も足す（apLqS：選ぶ16・並べ替え14・状態92（「？」付きの札が入る幅）・予定90・次120・操作28） */}
               {/* 閲覧のみでも選ぶ列の幅は残す（箱は出さない）。名前の位置を絵どおりに保つ。 */}
               <ListLeadCol ordered />
               <col />
-              <col style={{ width: 80 + 16 }} />
+              <col style={{ width: 92 + 16 }} />
               <col className={styles.mobileOptional} style={{ width: 90 + 16 }} />
               <col className={styles.mobileOptional} style={{ width: 120 + 16 }} />
               <col style={{ width: 28 + 8 + 24 }} />

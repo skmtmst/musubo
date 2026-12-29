@@ -123,6 +123,9 @@ export function priceIdForPlan(
   return id || null;
 }
 
+/** 無料期間が終わってから、初めての入金の結果を待つ時間。 */
+const FIRST_PAYMENT_WAIT_MS = 24 * 60 * 60 * 1000;
+
 export type EntitlementState = 'exempt' | 'trialing' | 'active' | 'past_due' | 'payment_suspended' | 'trial_expired' | 'canceled';
 
 export type ImageLimitBasis = 'exempt' | 'trial' | 'accounts';
@@ -268,6 +271,10 @@ async function resolveMusuboEntitlements(db: D1Database, billing: MusuboTenantBi
   }
   if (billing.status === 'trialing') {
     const firstCharge = Date.parse(`${billing.first_charge_date}T00:00:00+09:00`);
+    // Stripe finalizes and collects the first invoice about an hour after the free period ends.
+    // Do not stop sending while that result is on its way; a failed payment starts its own grace.
+    if (Number.isFinite(firstCharge) && now.getTime() >= firstCharge
+      && now.getTime() < firstCharge + FIRST_PAYMENT_WAIT_MS) return allowed('trialing');
     if (!Number.isFinite(firstCharge) || now.getTime() >= firstCharge) {
       return blocked('trial_expired', '無料期間が終了しました。お支払いの確認をお待ちください');
     }
@@ -276,6 +283,7 @@ async function resolveMusuboEntitlements(db: D1Database, billing: MusuboTenantBi
   if (billing.status === 'active') return allowed('active');
   const failure = await getBillingPaymentFailure(db, {
     id: billing.tenant_id, plan_status: 'past_due', stripe_subscription_id: billing.core_subscription_id,
+    optionsSubscriptionId: billing.options_subscription_id,
   }, now);
   if (!failure) return blocked('payment_suspended', '未払いの確認が必要です。請求画面からお支払いを確認してください');
   return failure.state === 'suspended'

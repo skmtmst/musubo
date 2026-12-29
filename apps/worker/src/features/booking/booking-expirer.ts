@@ -1,5 +1,5 @@
-import { bookingNoticeMessages, bookingNoticeHistoryUrl } from './booking-notice-template.js';
-import { renderNotificationText } from './booking-notifier.js';
+import { notifyForBooking } from './booking-notification.js';
+import { bookingRequestDeadlineSql } from './booking-request-deadline.js';
 import { logger } from '@line-crm/shared/server';
 import type { AccountStyle } from '@line-crm/shared';
 
@@ -8,11 +8,9 @@ import { recoverExpiredBookingPayments, recoverPaidBookingPayments, recoverOrpha
 import { recoverConfirmedBookingSideEffects } from './booking-confirmed-effects.js';
 import type { GoogleServiceAccountCredentials } from '../../services/google-service-account.js';
 import type { BookingNotificationSender } from './booking-notifier.js';
-import { formatStartsAtForStore, notificationTiming } from './booking-notifier.js';
 import { purgeExpiredIdempotency } from './booking-idempotency.js';
-import { REQUEST_TTL_HOURS } from './booking-types.js';
 import { cancelByTrigger } from '../../services/reminder-trigger.js';
-import { recordBookingAudit, resolveLineCredential, isOperationCapabilityStopped, accountFeatureOffExclusionSql } from '@line-crm/db';
+import { recordBookingAudit, isOperationCapabilityStopped, accountFeatureOffExclusionSql } from '@line-crm/db';
 import { featureJobCanRun } from '../../services/feature-enforcement.js';
 
 interface StaleRow {
@@ -45,7 +43,6 @@ export async function runExpirer(
   await recoverConfirmedBookingSideEffects(db, { now: params.now, credentials: params.credentials });
   await recoverExpiredBookingPayments(db, params.now);
   await recoverOrphanedOnlineBookings(db, params.now);
-  const cutoff = new Date(params.now.getTime() - REQUEST_TTL_HOURS * 3600_000).toISOString();
   // 機能オフはSQLで先に除き、緊急停止中の行も消費枠に数えず、IDで次のページへ進む。
   const stale: StaleRow[] = [];
   const eligibleAccounts = new Map<string, boolean>();
@@ -68,14 +65,14 @@ export async function runExpirer(
           LEFT JOIN booking_settings bs ON bs.line_account_id = b.line_account_id
          LEFT JOIN account_styles ast ON ast.line_account_id=b.line_account_id AND ast.selection_mode='configured'
         WHERE b.status = 'requested'
-          AND b.requested_at < ? AND b.id > ?
+          AND ${bookingRequestDeadlineSql('b')} <= julianday(?) AND b.id > ?
           AND NOT EXISTS (SELECT 1 FROM booking_payments p
             WHERE p.booking_id = b.id AND p.line_account_id = b.line_account_id AND p.status = 'paid')
           AND NOT ${accountFeatureOffExclusionSql('b.line_account_id', 'booking')}
         ORDER BY b.id
         LIMIT 200`,
     )
-    .bind(cutoff, cursor)
+    .bind(params.now.toISOString(), cursor)
     .all<StaleRow>();
     for (const row of page.results) {
       let eligible = eligibleAccounts.get(row.line_account_id);
@@ -108,12 +105,17 @@ export async function runExpirer(
     // 条件付き UPDATE: cron 走行中に admin が同じ予約を承認/拒否した場合、
     // requested 行に対してのみ expired 化する。changes=0 なら後続処理（通知/reminders cancel）
     // をスキップして、誤通知を防ぐ。
-    const upd = await db
-      .prepare(`UPDATE bookings SET confirmation_revision = confirmation_revision + 1, status='expired', decided_at = ? WHERE id = ? AND status = 'requested'
+    const [upd] = await db.batch([db.prepare(`UPDATE bookings SET confirmation_revision = confirmation_revision + 1, status='expired', decided_at = ? WHERE id = ? AND status = 'requested'
+        AND ${bookingRequestDeadlineSql()} <= julianday(?)
         AND NOT EXISTS (SELECT 1 FROM booking_payments p WHERE p.booking_id = bookings.id
           AND p.line_account_id = bookings.line_account_id AND p.status = 'paid')`)
-      .bind(params.now.toISOString(), row.id)
-      .run();
+      .bind(params.now.toISOString(), row.id, params.now.toISOString()),
+      db.prepare(`INSERT OR IGNORE INTO booking_operation_runs
+        (id,booking_id,line_account_id,kind,status,result_json,idempotency_key)
+        SELECT ?,id,line_account_id,'confirmation_line','queued',?,?
+          FROM bookings WHERE id=? AND status='expired' AND changes()=1`)
+        .bind(crypto.randomUUID(),JSON.stringify({notificationKind:'expired'}),row.id+':confirmation-line:expired',row.id),
+    ]);
     if ((upd.meta?.changes ?? 0) === 0) continue;
     // 期限切れも状態遷移として監査へ残す。誰がではなく system。
     await recordBookingAudit(db, {
@@ -146,29 +148,6 @@ export async function runExpirer(
       });
     } catch (error) {
       logger.error("services_booking_expirer_failed");
-    }
-    try {
-      const accessToken = await resolveLineCredential(
-        row.channel_access_token_encrypted,
-        row.channel_access_token,
-        { lineAccountId: row.line_account_id, field: 'channel_access_token' },
-      );
-      const timeZone = row.timezone ?? 'Asia/Tokyo';
-      const timing = notificationTiming(row.starts_at, timeZone, params.now);
-      const ctx = {
-          style:row.notification_style??'standard',
-          menuName: row.menu_name,
-          staffName: row.staff_name,
-          startsAt: formatStartsAtForStore(row.starts_at, timeZone),
-          ...timing,
-        };
-      await params.sender({ channelAccessToken: accessToken, toLineUserId: row.line_user_id, kind: 'expired', ctx,
-        messages: await bookingNoticeMessages(db, { accountId: row.line_account_id, to: row.line_user_id, kind: 'expired', now: params.now,
-          values: { reservation_url: bookingNoticeHistoryUrl(row.liff_id), guest_count: '1', reservation_datetime: ctx.startsAt, course_name: ctx.menuName, menu_name: ctx.menuName, staff_name: ctx.staffName },
-          fallback: [{ type: 'text', text: renderNotificationText('expired', ctx) }] }),
-      });
-    } catch {
-      // 通知失敗は許容、expirer 自体は完了
     }
     expired++;
   }
@@ -210,6 +189,25 @@ export async function runExpirer(
     }
   } catch (error) {
     logger.error("services_booking_expirer_failed");
+  }
+
+  // 停止や障害が長引いた分は、期限から1日を過ぎたら送らずに閉じる。古い予約の知らせを後から届けない。
+  await db.prepare(`UPDATE booking_operation_runs SET status='skipped',error_code='expired_notice_stale',completed_at=?
+    WHERE kind='confirmation_line' AND status IN ('queued','retry_wait') AND error_code IS NOT 'delivery_unknown'
+      AND idempotency_key=booking_id||':confirmation-line:expired'
+      AND EXISTS (SELECT 1 FROM bookings b WHERE b.id=booking_operation_runs.booking_id AND b.status='expired'
+        AND ${bookingRequestDeadlineSql('b')} < julianday(?, '-1 day'))`)
+    .bind(params.now.toISOString(), params.now.toISOString()).run();
+  // 状態確定と同じ取引で残した通知を回収する。結果不明は自動再送しない。
+  const notices = await db.prepare(`SELECT b.id,b.line_account_id FROM bookings b
+    JOIN booking_operation_runs op ON op.booking_id=b.id AND op.line_account_id=b.line_account_id
+    WHERE b.status='expired' AND op.idempotency_key=b.id||':confirmation-line:expired'
+      AND op.status IN ('queued','retry_wait') AND op.error_code IS NOT 'delivery_unknown'
+    ORDER BY op.created_at LIMIT 200`).all<{id:string;line_account_id:string}>();
+  for (const notice of notices.results ?? []) {
+    if (await isOperationCapabilityStopped(db,notice.line_account_id,'reminder_dispatch')) continue;
+    try { await notifyForBooking(db,notice.id,'expired',undefined,undefined,params.sender); }
+    catch { logger.error('booking.expiry_notification_failed'); }
   }
 
   const idempotencyPurged = await purgeExpiredIdempotency(db, params.now);

@@ -86,7 +86,7 @@ describe('課金プランの実動作', () => {
       expect(calls.summary).toHaveBeenCalledTimes(1)
       await act(async () => { await vi.advanceTimersByTimeAsync(1) })
       expect(calls.summary).toHaveBeenCalledTimes(2)
-      expect(calls.summary).toHaveBeenLastCalledWith({ cache: 'reload' })
+      expect(calls.summary).toHaveBeenLastCalledWith({ cache: 'reload' }, 'billing')
     } finally { vi.useRealTimers() }
   })
 

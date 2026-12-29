@@ -270,8 +270,17 @@ export function settingsProblem(name: string, s: VisitStampSettings): string | n
  * 店の手入力の知らせに足す、押した数が付いたカードの短い文。取消で空いた前のカードへ先に入った時など、
  * 今のカード以外に付いた分がある時だけ返す。今のカードだけなら空文字。
  */
+/** 知らせの中のカード名。8文字を超える分は省き、何個付いたかを必ず読めるようにする。 */
+const noteCardName = (name: string) => { const chars = Array.from(name); return chars.length > 8 ? `${chars.slice(0, 8).join('')}…` : name }
 export function grantPlacementNote(grantedTo: ReadonlyArray<{ ordinal: number; count: number; current: boolean; cardName?: string }> | undefined): string {
   if (!grantedTo?.some(p => !p.current)) return ''
   const showName = new Set(grantedTo.map(p => p.cardName)).size > 1
-  return grantedTo.map(p => { const label = `${showName && p.cardName ? p.cardName + '・' : ''}${p.ordinal}枚目`; return p.current ? `今のカード（${label}）に${p.count}個` : `${label}のカードに${p.count}個` }).join('、') + '付きました。'
+  return grantedTo.map(p => {
+    const label = showName && p.cardName
+      ? `${noteCardName(p.cardName)}${p.ordinal}枚目`
+      : p.current && grantedTo.length > 1
+        ? `今の${p.ordinal}枚目`
+        : `${p.ordinal}枚目`
+    return `${label}に${p.count}個`
+  }).join('、') + '。'
 }
