@@ -75,11 +75,11 @@ export function paymentFailureState(
   };
 }
 
-/** A completed, signed webhook is the only source for the first failure time. */
+/** A completed, signed webhook is the only source for the first failure time. 回収不能の通知だけが届いた時も、その時刻から7日を数える。 */
 export async function firstInvoiceFailureSeconds(db: D1Database, tenantId: string, invoiceId: string): Promise<number | null> {
   const row = await db.prepare(`SELECT MIN(CAST(json_extract(safe_summary,'$.created') AS INTEGER)) AS first_failure
     FROM (SELECT CASE WHEN json_valid(summary) THEN summary ELSE '{}' END AS safe_summary
-      FROM billing_events WHERE tenant_id=? AND type='invoice.payment_failed')
+      FROM billing_events WHERE tenant_id=? AND type IN ('invoice.payment_failed','invoice.marked_uncollectible'))
     WHERE json_extract(safe_summary,'$.state')='completed'
       AND CAST(json_extract(safe_summary,'$.created') AS INTEGER)>0
       AND json_extract(safe_summary,'$.subjectId')=?`)
@@ -108,7 +108,9 @@ export async function getBillingPaymentFailure(
     const failure = paymentFailureState(invoice, firstFailure ?? 0, now);
     if (failure && (!earliest || failure.failedAt < earliest.failedAt)) earliest = failure;
   }
-  return earliest;
+  // 期限は最初の失敗から、額は残っている未払いの合計で出す。
+  return earliest && { ...earliest, amountYen: (invoices.results ?? [])
+    .reduce((sum, invoice) => sum + Math.max(0, invoice.amount_due - invoice.amount_paid), 0) };
 }
 
 /** Show a recent, verified recovery after Stripe has restored this tenant's current subscription. */

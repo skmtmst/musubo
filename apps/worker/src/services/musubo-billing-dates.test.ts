@@ -6,6 +6,7 @@ import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import type { WorkerBindings } from '../worker-bindings.js';
 import { resolveTenantEntitlements } from './billing-plans.js';
 import { processMusuboBillingEvent } from './musubo-billing-webhook.js';
+import { musuboBillingOverview } from './musubo-billing-overview.js';
 import { getMusuboFinalLineEnd } from './musubo-final-line-end.js';
 import { quoteMusuboLineAddition } from './musubo-line-addition.js';
 import { getMusuboLineResumptionReview } from './musubo-line-resumption-review.js';
@@ -100,4 +101,58 @@ it('keeps sending while the first payment is being collected, then stops if no r
   expect(await at('2026-12-08T23:59:00+09:00')).toMatchObject({ canSend: true, trialDaysLeft: 1 });
   expect(await at('2026-12-09T00:30:00+09:00')).toMatchObject({ canSend: true, trialDaysLeft: null });
   expect(await at('2026-12-10T00:00:00+09:00')).toMatchObject({ canSend: false, state: 'trial_expired' });
+});
+
+it('writes the next charge as a later day even when the other invoice of the same day is not recorded yet', async () => {
+  const { db, paid } = contract({ status: 'trialing', core: 5_900, periodStart: '2026-12-09', periodEnd: '2027-01-09' });
+  await paid('options', 'sub_options', 1_100, '2026-12-09', '2027-01-09');
+  const billing = (await getMusuboTenantBilling(db, tenantId))!;
+  expect((await musuboBillingOverview(db, tenantId, billing, '2026-12-10')).nextCharge?.date).toBe('2027-01-09');
+});
+
+it('uses a new idempotency key when the amount returns to an earlier value on the same charge date', async () => {
+  const { raw, env, amounts } = contract({ core: 5_900, periodStart: '2026-12-09', periodEnd: '2027-01-09' });
+  const keys: string[] = [];
+  const answers = new Map<string, StripeSubscription>();
+  let price = 0;
+  const update = vi.mocked(stripeApi.updateMusuboRecurringAmount).getMockImplementation()!;
+  const retrieve = vi.mocked(stripeApi.retrieveSubscription).getMockImplementation()!;
+  const priced = (subscription: StripeSubscription) => {
+    subscription.items.data[0]!.price.id = `price_${subscription.id}_${price}`;
+    return subscription;
+  };
+  vi.mocked(stripeApi.retrieveSubscription).mockImplementation(async (...args) => priced(await retrieve(...args)));
+  // The provider replays the first answer for a repeated key instead of applying the change again.
+  vi.mocked(stripeApi.updateMusuboRecurringAmount).mockImplementation(async (...args) => {
+    keys.push(args[1].idempotencyKey);
+    const replay = answers.get(args[1].idempotencyKey);
+    if (replay) return replay;
+    price += 1;
+    const answer = priced(await update(...args));
+    answers.set(args[1].idempotencyKey, answer);
+    return answer;
+  });
+  for (const friends of [3_500, 1_000, 3_500]) {
+    raw.prepare('UPDATE musubo_line_usage SET friend_count_excluding_blocked=?').run(friends);
+    await reconcileMusuboRecurringPrices(env, tenantId);
+    expect(amounts.sub_options).toBe(friends > 3_000 ? 1_100 : 0);
+  }
+  expect(new Set(keys).size).toBe(3);
+});
+
+it('returns to active when the last unpaid invoice is voided', async () => {
+  const { db, raw } = contract({ core: 5_900, periodStart: '2026-12-09', periodEnd: '2027-01-09' });
+  raw.exec("UPDATE musubo_tenant_billing SET status='past_due'");
+  const send = async (id: string, type: string, invoiceId: string, amountPaid = 0) => {
+    raw.prepare("INSERT INTO billing_events (id,type,tenant_id,summary) VALUES (?,?,?,'pending')").run(id, type, tenantId);
+    return processMusuboBillingEvent({ db, tenantId, customerId: 'cus_test', billing: (await getMusuboTenantBilling(db, tenantId))!,
+      event: { id, type, created: epoch('2026-12-10'), data: { object: { id: invoiceId, customer: 'cus_test', subscription: 'sub_core',
+        amount_due: 5_900, amount_paid: amountPaid, currency: 'jpy', created: epoch('2026-12-09') } } } });
+  };
+  await send('f1', 'invoice.payment_failed', 'in_1');
+  await send('f2', 'invoice.payment_failed', 'in_2');
+  await send('v1', 'invoice.voided', 'in_1');
+  expect((await getMusuboTenantBilling(db, tenantId))?.status).toBe('past_due');
+  await send('v2', 'invoice.voided', 'in_2');
+  expect((await getMusuboTenantBilling(db, tenantId))?.status).toBe('active');
 });

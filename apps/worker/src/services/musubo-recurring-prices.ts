@@ -19,7 +19,7 @@ interface Usage {
 function currentPrice(subscription: StripeSubscription, input: {
   tenantId: string; customerId: string; purpose: 'core' | 'options'; productId?: string;
   interval: 'month' | 'year';
-}): { itemId: string; amountYen: number } {
+}): { itemId: string; priceId: string; amountYen: number } {
   const item = subscription.items.data[0];
   if (subscription.customer !== input.customerId
     || subscription.metadata?.tenant_id !== input.tenantId
@@ -31,7 +31,7 @@ function currentPrice(subscription: StripeSubscription, input: {
     || !Number.isSafeInteger(item.price.unit_amount)) {
     throw new Error('The Stripe contract does not match the agreed musubo terms');
   }
-  return { itemId: item.id, amountYen: item.price.unit_amount! };
+  return { itemId: item.id, priceId: item.price.id, amountYen: item.price.unit_amount! };
 }
 
 /** Stripe holds the real next charge date. The saved one is used only when Stripe does not return it. */
@@ -136,7 +136,8 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
     const updated = await stripeApi.updateMusuboRecurringAmount(env, {
       subscriptionId: subscription.id, itemId: current.itemId, productId: productId!, interval,
       amountYen: amount,
-      idempotencyKey: `musubo-reprice-${tenantId}-${purpose}-${chargeDate}-${amount}`,
+      // 今の価格の番号を入れる。同じ日に額が行って戻っても、前の応答の使い回しにならない。
+      idempotencyKey: `musubo-reprice-${tenantId}-${purpose}-${chargeDate}-${current.priceId}-${amount}`,
     });
     if (currentPrice(updated, { tenantId, customerId: legacy.stripe_customer_id,
       purpose, productId, interval }).amountYen !== amount) {

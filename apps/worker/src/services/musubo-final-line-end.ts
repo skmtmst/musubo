@@ -287,11 +287,15 @@ export async function sweepMusuboFinalLineEnds(env: WorkerBindings, now = new Da
   const rows = await env.DB.prepare(`SELECT tenant_id FROM musubo_tenant_billing
     WHERE termination_requested_at IS NOT NULL AND status<>'ended'
       AND (termination_synced_at IS NULL OR termination_effective_at<=?)
-    ORDER BY termination_requested_at LIMIT ?`).bind(now, limit).all<{ tenant_id: string }>();
+    ORDER BY updated_at LIMIT ?`).bind(now, limit).all<{ tenant_id: string }>();
   let processed = 0; let failed = 0;
   for (const row of rows.results ?? []) {
     try { await reconcileMusuboFinalLineEnd(env, row.tenant_id, now); processed++; }
-    catch { failed++; }
+    catch {
+      failed++;
+      // 失敗した会社が先頭を塞がないように、列の後ろへ回す。
+      await env.DB.prepare('UPDATE musubo_tenant_billing SET updated_at=? WHERE tenant_id=?').bind(now, row.tenant_id).run();
+    }
   }
   return { processed, failed };
 }

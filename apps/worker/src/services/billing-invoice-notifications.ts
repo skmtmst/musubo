@@ -1,7 +1,7 @@
 import { getMusuboTenantBilling, getTenantBilling } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { firstInvoiceFailureSeconds, getBillingPaymentFailure, type BillingPaymentFailure } from './billing-payment-failure.js';
-import { ringBillingFailure } from './musubo-billing-bell.js';
+import { ringBillingFailure, sweepSettledBillingBells, unpaidNotice } from './musubo-billing-bell.js';
 import { musuboInvoiceMail, type MusuboInvoiceMailEvent } from './musubo-invoice-mail.js';
 import { sendPlainMail } from './plain-mail.js';
 import { sendRecordedNotification } from './recorded-notification-send.js';
@@ -86,12 +86,13 @@ export async function deliverCurrentBillingFailureNotice(env: Env['Bindings'], t
   const failure = musubo?.status === 'past_due' || !musubo
     ? await getBillingPaymentFailure(env.DB, current, now) : null;
   if (!failure) return false;
-  if (musubo) await ringBillingFailure(env.DB, tenantId, failure, billingFailureNoticePhase(failure, now));
+  const event = billingFailureNoticePhase(failure, now);
+  const notice = musubo ? await unpaidNotice(env.DB, tenantId, failure, event) : { ...failure, episode: failure.invoiceId };
+  if (musubo) await ringBillingFailure(env.DB, tenantId, notice, event);
   return deliverNotice(env, {
-    tenantId, invoiceId: failure.invoiceId,
-    event: billingFailureNoticePhase(failure, now),
-    amountYen: failure.amountYen, invoiceAt: failure.failedAt,
-    graceDeadlineAt: failure.graceDeadlineAt, musubo: Boolean(musubo),
+    tenantId, invoiceId: notice.episode, event,
+    amountYen: notice.amountYen, invoiceAt: notice.failedAt,
+    graceDeadlineAt: notice.graceDeadlineAt, musubo: Boolean(musubo),
   });
 }
 
@@ -141,6 +142,7 @@ export async function deliverBillingRecoveryNotice(env: Env['Bindings'], invoice
 
 /** Round-robin pages prevent the same first 100 tenants monopolizing each tick. */
 export async function sweepBillingFailureNotices(env: Env['Bindings'], now = new Date()): Promise<{ checked: number; failed: number }> {
+  await sweepSettledBillingBells(env.DB);
   const condition = `((t.plan_status='past_due' AND t.stripe_subscription_id IS NOT NULL
       AND mb.tenant_id IS NULL)
     OR (mb.status='past_due' AND mb.core_subscription_id IS NOT NULL))`;

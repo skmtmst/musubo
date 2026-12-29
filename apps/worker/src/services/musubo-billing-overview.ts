@@ -17,11 +17,10 @@ export interface MusuboNextCharge { date: string; amountYen: number; lines: Musu
 
 /** 次に請求する日・合計・内訳。友だちの数が取れていない時は、最後に取れた数（無ければ申込の数）で計算する。 */
 function upcomingCharges(billing: MusuboTenantBillingRecord, terms: MusuboChargeTerms, active: ActiveLineRow[],
-  removal: { line_account_id: string; effective_at: string } | null): { nextCharge: MusuboNextCharge; annualRenewal: MusuboNextCharge | null } | null {
-  const today = jstDate();
+  removal: { line_account_id: string; effective_at: string } | null, today: string): { nextCharge: MusuboNextCharge; annualRenewal: MusuboNextCharge | null } | null {
   const yearly = billing.billing_interval === 'year';
   const first = billing.first_charge_date;
-  const dateOf = (saved: string | null, interval: 'month' | 'year') => billing.status === 'trialing' ? first
+  const dateOf = (saved: string | null, interval: 'month' | 'year') => billing.status === 'trialing' ? first && upcomingChargeDate(first, first, interval, today)
     : saved ? upcomingChargeDate(saved.includes('T') ? jstDate(new Date(saved)) : saved, first, interval, today) : null;
   const coreDate = dateOf(yearly ? billing.next_annual_renewal_at : billing.next_monthly_charge_at, billing.billing_interval);
   const optionsDate = yearly ? dateOf(billing.next_monthly_charge_at, 'month') : coreDate;
@@ -74,6 +73,8 @@ export async function musuboBillingOverview(
   db: D1Database,
   tenantId: string,
   billing: MusuboTenantBillingRecord,
+  /** 「次の請求」を、この日より前には出さない。 */
+  chargesFrom = jstDate(),
 ): Promise<MusuboBillingOverview> {
   const response = await db.prepare(`SELECT a.id,a.name,u.google_business_count,u.instagram_count,
       u.friend_count_excluding_blocked
@@ -128,7 +129,7 @@ export async function musuboBillingOverview(
   }
   const upcoming = billing.status === 'awaiting_first_line' || billing.status === 'ended' || terminationPhase !== 'none' ? null
     : upcomingCharges(billing, { condition: JSON.parse(billing.pricing_snapshot_json) as AppliedMusuboCondition,
-      quote: quoteTerms, interval: billing.billing_interval }, active, removal && removal.status !== 'cancelling' ? removal : null);
+      quote: quoteTerms, interval: billing.billing_interval }, active, removal && removal.status !== 'cancelling' ? removal : null, chargesFrom);
   const unpaid = await db.prepare(`SELECT COALESCE(SUM(amount_due-amount_paid),0) AS yen,COUNT(*) AS n
     FROM billing_invoices WHERE tenant_id=? AND subscription_id IN (?,?)
       AND status IN ('open','uncollectible') AND amount_due>amount_paid`)

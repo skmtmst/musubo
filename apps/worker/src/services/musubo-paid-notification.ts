@@ -37,14 +37,16 @@ const dayBefore = (value: string) => jstDate(new Date(Date.parse(value) - 86_400
 export async function deliverMusuboPaidNotice(env: WorkerBindings, invoiceId: string): Promise<boolean> {
   const row = await env.DB.prepare(`${PAID_SQL} AND bi.id=?`).bind(invoiceId).first<PaidRow>();
   if (!row) return false;
-  await settleBillingBell(env.DB, row.id, row.amount_paid);
+  await settleBillingBell(env.DB, row.tenant_id);
   const sourceId = `billing-invoice:${row.id}:paid`;
   const [recipient, billing, tenant] = await Promise.all([billingRecipient(env.DB, row.tenant_id),
     getMusuboTenantBilling(env.DB, row.tenant_id), getTenantBilling(env.DB, row.tenant_id)]);
   const billingUrl = adminBillingPageUrl(env);
   if (!recipient || !billing || !billingUrl) return false;
 
-  const overview = await musuboBillingOverview(env.DB, row.tenant_id, billing);
+  // 同じ日のもう1つの請求の記録がまだでも、「次の請求」を今日と書かない。
+  const overview = await musuboBillingOverview(env.DB, row.tenant_id, billing,
+    jstDate(new Date(Date.parse(row.paid_at) + 86_400_000)));
   let start = row.period_start ?? row.paid_at;
   let last = row.period_end ? dayBefore(row.period_end) : jstDate(new Date(row.paid_at));
   let lines: MusuboChargeLine[] = [];

@@ -145,6 +145,19 @@ export async function processMusuboBillingEvent(input: {
           AND EXISTS (SELECT 1 FROM billing_events WHERE id=? AND summary='pending')`)
         .bind(new Date().toISOString(), tenantId, billing.core_subscription_id, subjectId, tenantId, subscriptionId,
           tenantId, ...contracts, tenantId, billing.core_subscription_id, event.id));
+    } else if (event.type === 'invoice.voided') {
+      // 運営が未払いを取り消した時。ほかに未払いが無く、契約が残っていれば、支払った時と同じように戻す。
+      statements.push(db.prepare(`UPDATE musubo_tenant_billing SET status='active',updated_at=?
+        WHERE tenant_id=? AND core_subscription_id=? AND status='past_due'
+          AND NOT EXISTS (SELECT 1 FROM billing_invoices
+            WHERE tenant_id=? AND subscription_id IN (?,?) AND status IN ('open','uncollectible')
+              AND amount_due>amount_paid)
+          AND NOT EXISTS (SELECT 1 FROM billing_events
+            WHERE tenant_id=? AND type='customer.subscription.deleted'
+              AND CASE WHEN json_valid(summary) THEN json_extract(summary,'$.subscriptionId') END=?)
+          AND EXISTS (SELECT 1 FROM billing_events WHERE id=? AND summary='pending')`)
+        .bind(new Date().toISOString(), tenantId, billing.core_subscription_id, tenantId, ...contracts,
+          tenantId, billing.core_subscription_id, event.id));
     }
   } else if (kind === 'core' && event.type === 'customer.subscription.deleted') {
     // Stripe can cancel an unpaid contract independently of a requested account closure.

@@ -239,12 +239,20 @@ export async function requestMusuboLineRemoval(env: WorkerBindings, tenantId: st
 }
 
 export async function sweepMusuboLineRemovals(env: WorkerBindings, now = new Date().toISOString()) {
-  const rows = await env.DB.prepare(`SELECT tenant_id FROM musubo_line_removals
-    WHERE status IN ('requested','cancelling') OR (status='scheduled' AND effective_at<=?)
-    ORDER BY updated_at LIMIT 10`).bind(now).all<{ tenant_id: string }>();
+  // 未払いや解約の途中の会社は進められないので、順番に入れない。
+  const rows = await env.DB.prepare(`SELECT r.tenant_id FROM musubo_line_removals r
+    JOIN musubo_tenant_billing b ON b.tenant_id=r.tenant_id
+    WHERE b.status IN ('trialing','active') AND b.termination_requested_at IS NULL
+      AND (r.status IN ('requested','cancelling') OR (r.status='scheduled' AND r.effective_at<=?))
+    ORDER BY r.updated_at LIMIT 10`).bind(now).all<{ tenant_id: string }>();
   let failed = 0;
   for (const row of rows.results ?? []) {
-    try { await reconcileMusuboLineRemoval(env, row.tenant_id, now); } catch { failed++; }
+    try { await reconcileMusuboLineRemoval(env, row.tenant_id, now); }
+    catch {
+      failed++;
+      await env.DB.prepare("UPDATE musubo_line_removals SET updated_at=? WHERE tenant_id=? AND status IN ('requested','scheduled','cancelling')")
+        .bind(now, row.tenant_id).run();
+    }
   }
   return { attempted: rows.results?.length ?? 0, failed };
 }

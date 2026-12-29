@@ -211,7 +211,10 @@ hqBilling.get('/api/hq/billing/summary', async (c) => {
         trialMonthlyImages: TRIAL_MONTHLY_IMAGES,
         currentPeriodEndsAt: null, currentPeriodEndsLabel: null,
         canSend: entitlements.canSend, canGenerate: entitlements.canGenerate,
-        blockedReason: entitlements.blockedReason, paymentFailure,
+        blockedReason: entitlements.blockedReason,
+        // 支払いの画面へのリンクと請求の番号は、ここでは返さない。
+        paymentFailure: paymentFailure && { state: paymentFailure.state, failedAt: paymentFailure.failedAt,
+          graceDeadlineAt: paymentFailure.graceDeadlineAt },
         dataRetentionDays: DATA_RETENTION_DAYS, stripeReady: stripeReady(c),
         portalAvailable: stripeReady(c) && Boolean(billing.stripe_customer_id),
         plans: [], newPricing: { ...newPricing, ...(card === undefined ? {} : { card }) },
@@ -739,8 +742,7 @@ hqBilling.post('/api/hq/billing/webhook', async (c) => {
     if (event.type.startsWith('charge.dispute.')) {
       stage = 'dispute';
       const dispute = readDispute(object);
-      if (!dispute) return retry('dispute_unreadable');
-      const disputed = await notifyDispute(c.env, dispute, event.type === 'charge.dispute.closed');
+      const disputed = dispute ? await notifyDispute(c.env, dispute, event.type === 'charge.dispute.closed') : null;
       await c.env.DB.prepare("UPDATE billing_events SET summary=?,tenant_id=COALESCE(?,tenant_id) WHERE id=? AND summary='pending'")
         .bind(disputed ? 'completed' : 'ignored', disputed, event.id).run();
       return c.json({ success: true, data: { received: true } });

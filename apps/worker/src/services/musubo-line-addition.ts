@@ -469,11 +469,14 @@ export async function reconcilePaidMusuboLine(env: WorkerBindings, additionId: s
 
 export async function sweepMusuboLineAdditions(env: WorkerBindings): Promise<{ attempted: number; failed: number }> {
   const now = new Date().toISOString();
-  const rows = await env.DB.prepare(`SELECT * FROM musubo_pending_additions
-    WHERE kind='line' AND ((status='awaiting_payment' AND expires_at<=?)
+  const pending = `WHERE kind='line' AND ((status='awaiting_payment' AND expires_at<=?)
       OR (status IN ('awaiting_payment','paid') AND line_account_id IS NULL)
-      OR (status='paid' AND line_account_id IS NOT NULL))
-    ORDER BY created_at LIMIT 20`).bind(now).all<MusuboPendingLineAddition>();
+      OR (status='paid' AND line_account_id IS NOT NULL))`;
+  // 失敗が続く手続きが先頭を塞がないように、5分ごとにページを進める。更新日時は料金の見直しが使うので変えない。
+  const total = await env.DB.prepare(`SELECT COUNT(*) AS n FROM musubo_pending_additions ${pending}`).bind(now).first<{ n: number }>();
+  const page = Math.floor(Date.now() / 300_000) % Math.max(1, Math.ceil((total?.n ?? 0) / 20));
+  const rows = await env.DB.prepare(`SELECT * FROM musubo_pending_additions ${pending}
+    ORDER BY created_at LIMIT 20 OFFSET ?`).bind(now, page * 20).all<MusuboPendingLineAddition>();
   let failed = 0;
   for (const row of rows.results ?? []) {
     try {

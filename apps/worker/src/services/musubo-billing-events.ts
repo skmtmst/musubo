@@ -57,8 +57,10 @@ export async function replayMusuboBillingEvents(env: Env, input: {
 }): Promise<{ applied: number; unresolved: number; failed: number }> {
   const found: StripeEvent[] = [];
   let startingAfter: string | undefined;
+  let truncated = 0;
   for (let page = 0; ; page += 1) {
-    if (page >= MAX_PAGES) throw new Error('Billing event replay exceeds its limit');
+    // 多すぎて読み切れない時も、読めた分は通す。残りがある事は、失敗として知らせる。
+    if (page >= MAX_PAGES) { truncated = 1; break; }
     const list = await stripeApi.listEvents(env, { types: EVENT_TYPES, createdGte: Math.floor(input.since.getTime() / 1000),
       ...(input.until ? { createdLte: Math.floor(input.until.getTime() / 1000) } : {}), startingAfter });
     found.push(...list.data);
@@ -70,7 +72,7 @@ export async function replayMusuboBillingEvents(env: Env, input: {
   const wanted = found.filter((event) => !only || only.has(String(event.data.object.id)));
   // 新しい順に返るので、起きた順に直してから通す。
   const events = (await unprocessed(env.DB, wanted)).reverse().sort((a, b) => a.created - b.created);
-  const result = { applied: 0, unresolved: 0, failed: 0 };
+  const result = { applied: 0, unresolved: 0, failed: truncated };
   for (const event of events) {
     try {
       const state = await apply(env, event);
