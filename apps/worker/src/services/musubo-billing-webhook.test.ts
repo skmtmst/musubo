@@ -39,7 +39,7 @@ it('keeps a failed addition pending and activates only its payment receipt', asy
   expect((await getMusuboTenantBilling(fixture.db, tenantId))?.status).toBe('active');
 });
 
-it('keeps the paid core invoice separate from options and restores access after payment', async () => {
+it('treats an unpaid options invoice like the core one and restores access only after both are paid', async () => {
   const fixture = createTestD1();
   const tenantId = DEFAULT_TENANT_ID;
   fixture.raw.prepare(`INSERT INTO musubo_tenant_billing
@@ -60,17 +60,19 @@ it('keeps the paid core invoice separate from options and restores access after 
       billing, event: value });
   };
   expect(await process(event('evt_option', 'invoice.payment_failed', 'sub_options', 0))).toBe('completed');
-  expect((await getMusuboTenantBilling(fixture.db, tenantId))?.status).toBe('trialing');
+  expect((await getMusuboTenantBilling(fixture.db, tenantId))?.status).toBe('past_due');
   expect(await process(event('evt_core_failed', 'invoice.payment_failed', 'sub_core', 0))).toBe('completed');
   expect((await getMusuboTenantBilling(fixture.db, tenantId))?.status).toBe('past_due');
   expect(await process(event('evt_core_paid', 'invoice.paid', 'sub_core', 5900))).toBe('completed');
+  expect((await getMusuboTenantBilling(fixture.db, tenantId))?.status).toBe('past_due');
+  expect(await process(event('evt_options_paid', 'invoice.paid', 'sub_options', 5900))).toBe('completed');
   expect((await getMusuboTenantBilling(fixture.db, tenantId))?.status).toBe('active');
   expect(await process(event('evt_core_late_failure', 'invoice.payment_failed', 'sub_core', 0))).toBe('completed');
   expect((await getMusuboTenantBilling(fixture.db, tenantId))?.status).toBe('active');
   expect(fixture.raw.prepare('SELECT status FROM billing_invoices WHERE id=?').get('in_core'))
     .toEqual({ status: 'paid' });
   expect(fixture.raw.prepare('SELECT status FROM billing_invoices WHERE id=?').get('in_options'))
-    .toEqual({ status: 'open' });
+    .toEqual({ status: 'paid' });
 });
 
 it('does not start seven-day grace without a signed failure timestamp', async () => {

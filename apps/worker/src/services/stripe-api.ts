@@ -113,6 +113,16 @@ export interface StripeCheckoutSession {
   metadata?: Record<string, string>;
 }
 
+export interface StripeCard { brand: string; last4: string; expMonth: number; expYear: number }
+
+/** 決済サービスの通知の控え（過去30日分）。通知を取りこぼした時に読み直す。 */
+export interface StripeEvent {
+  id: string;
+  type: string;
+  created: number;
+  data: { object: Record<string, unknown> };
+}
+
 export interface StripeSetupIntent {
   id: string;
   status: string;
@@ -471,16 +481,42 @@ export const stripeApi = {
   retrieveCustomer: (env: StripeEnv, customerId: string, fetchImpl?: typeof fetch) =>
     stripeRequest<StripeCustomer>(env, 'GET', `/v1/customers/${encodeURIComponent(customerId)}`, undefined, { fetchImpl }),
 
+  /** 登録中のカードの種類・下4けた・期限だけを読む。どこにも保存しない。 */
+  retrieveDefaultCard: async (env: StripeEnv, customerId: string, fetchImpl?: typeof fetch): Promise<StripeCard | null> => {
+    const customer = await stripeRequest<{ id: string; invoice_settings?: { default_payment_method?: {
+      card?: { brand?: string; last4?: string; exp_month?: number; exp_year?: number } | null } | string | null } | null }>(
+      env, 'GET', `/v1/customers/${encodeURIComponent(customerId)}`,
+      { expand: ['invoice_settings.default_payment_method'] }, { fetchImpl });
+    if (customer.id !== customerId) throw new StripeApiError(502, 'Customer could not be verified');
+    const method = customer.invoice_settings?.default_payment_method;
+    const card = method && typeof method === 'object' ? method.card : null;
+    return card?.last4 && card.exp_month && card.exp_year
+      ? { brand: card.brand ?? '', last4: card.last4, expMonth: card.exp_month, expYear: card.exp_year } : null;
+  },
+
+  /** 確定済みの請求を、登録中のカードで支払う。同じ請求が二度支払われることはない。 */
+  payInvoice: (env: StripeEnv, invoiceId: string, fetchImpl?: typeof fetch) =>
+    stripeRequest<StripeInvoice>(env, 'POST', `/v1/invoices/${encodeURIComponent(invoiceId)}/pay`, undefined, { fetchImpl }),
+
+  listEvents: (env: StripeEnv, input: { types: readonly string[]; createdGte: number; createdLte?: number; startingAfter?: string },
+    fetchImpl?: typeof fetch) => stripeRequest<{ data: StripeEvent[]; has_more: boolean }>(env, 'GET', '/v1/events', {
+    types: [...input.types], created: { gte: input.createdGte, lte: input.createdLte },
+    limit: 100, starting_after: input.startingAfter,
+  }, { fetchImpl }),
+
   setCustomerDefaultPaymentMethod: (env: StripeEnv, customerId: string, paymentMethodId: string, fetchImpl?: typeof fetch) =>
     stripeRequest<StripeCustomer>(env, 'POST', `/v1/customers/${encodeURIComponent(customerId)}`, {
       invoice_settings: { default_payment_method: paymentMethodId },
     }, { fetchImpl, idempotencyKey: `default-card-${customerId}-${paymentMethodId}` }),
 
-  createPortalSession: (env: StripeEnv, input: { customerId: string; returnUrl: string }, fetchImpl?: typeof fetch) =>
+  /** cardOnly＝カードの変更だけの画面。解約や契約の変更へは進めない。 */
+  createPortalSession: (env: StripeEnv, input: { customerId: string; returnUrl: string; cardOnly?: boolean }, fetchImpl?: typeof fetch) =>
     stripeRequest<StripePortalSession>(env, 'POST', '/v1/billing_portal/sessions', {
       customer: input.customerId,
       return_url: input.returnUrl,
       locale: 'ja',
+      ...(input.cardOnly ? { flow_data: { type: 'payment_method_update',
+        after_completion: { type: 'redirect', redirect: { return_url: input.returnUrl } } } } : {}),
     }, { fetchImpl }),
 
   retrievePrice: (env: StripeEnv, priceId: string, fetchImpl?: typeof fetch) =>

@@ -1,13 +1,52 @@
-import { musuboIndividualQuotePrice, musuboPrice,
+import { jstDate, musuboIndividualQuotePrice, musuboPrice,
   type AppliedMusuboCondition, type MusuboPriceBreakdown } from '@line-crm/shared';
 import { getMusuboIndividualQuote, musuboQuoteFromRecord,
   type MusuboTenantBillingRecord } from '@line-crm/db';
+import { musuboChargeLines, musuboCoreCharge, musuboOptionsCharge, upcomingChargeDate,
+  type MusuboChargeLine, type MusuboChargeTerms } from './musubo-charge-breakdown.js';
 
 interface ActiveLineRow {
   id: string;
   name: string;
   google_business_count: number;
   instagram_count: number;
+  friend_count_excluding_blocked: number | null;
+}
+
+export interface MusuboNextCharge { date: string; amountYen: number; lines: MusuboChargeLine[] }
+
+/** 次に請求する日・合計・内訳。友だちの数が取れていない時は、最後に取れた数（無ければ申込の数）で計算する。 */
+function upcomingCharges(billing: MusuboTenantBillingRecord, terms: MusuboChargeTerms, active: ActiveLineRow[],
+  removal: { line_account_id: string; effective_at: string } | null): { nextCharge: MusuboNextCharge; annualRenewal: MusuboNextCharge | null } | null {
+  const today = jstDate();
+  const yearly = billing.billing_interval === 'year';
+  const first = billing.first_charge_date;
+  const dateOf = (saved: string | null, interval: 'month' | 'year') => billing.status === 'trialing' ? first
+    : saved ? upcomingChargeDate(saved.includes('T') ? jstDate(new Date(saved)) : saved, first, interval, today) : null;
+  const coreDate = dateOf(yearly ? billing.next_annual_renewal_at : billing.next_monthly_charge_at, billing.billing_interval);
+  const optionsDate = yearly ? dateOf(billing.next_monthly_charge_at, 'month') : coreDate;
+  if (!coreDate || !optionsDate || !active.length) return null;
+  const planned = billing.pricing_selection_json
+    ? (JSON.parse(billing.pricing_selection_json) as { selection?: { friendCountExcludingBlocked?: number } }).selection?.friendCountExcludingBlocked ?? 0 : 0;
+  const measured = active.some((row) => row.friend_count_excluding_blocked !== null);
+  const usageAt = (date: string) => {
+    const rows = removal && Date.parse(removal.effective_at) <= Date.parse(`${date}T00:00:00+09:00`)
+      ? active.filter((row) => row.id !== removal.line_account_id) : active;
+    return (rows.length ? rows : active).map((row, index) => ({
+      friends: row.friend_count_excluding_blocked ?? (!measured && index === 0 ? planned : 0),
+      googleBusiness: row.google_business_count, instagram: row.instagram_count }));
+  };
+  const charge = (date: string, withCore: boolean, withOptions: boolean): MusuboNextCharge => {
+    const lines = musuboChargeLines({ terms,
+      ...(withCore ? { core: musuboCoreCharge(terms, usageAt(date), date) } : {}),
+      ...(withOptions ? { options: musuboOptionsCharge(terms, usageAt(date)) } : {}) });
+    return { date, lines, amountYen: lines.reduce((sum, line) => sum + line.amountYen, 0) };
+  };
+  if (!yearly || coreDate <= optionsDate) return { nextCharge: charge(coreDate, true, optionsDate === coreDate), annualRenewal: null };
+  const renewal = charge(coreDate, true, false);
+  const monthly = charge(optionsDate, false, true);
+  // 追加の料金が無い年払いは、次の請求が年の更新になる。
+  return monthly.amountYen > 0 ? { nextCharge: monthly, annualRenewal: renewal } : { nextCharge: renewal, annualRenewal: null };
 }
 
 export interface MusuboBillingOverview {
@@ -22,6 +61,11 @@ export interface MusuboBillingOverview {
   quoteId: string | null;
   terminationPhase: 'none' | 'scheduled' | 'ending' | 'ended';
   terminationEffectiveAt: string | null;
+  nextCharge: MusuboNextCharge | null;
+  annualRenewal: MusuboNextCharge | null;
+  /** 確定していて、まだ支払われていない額。LINEを足す時の支払い待ちは含めない。 */
+  unpaidYen: number;
+  unpaidCount: number;
   lineRemoval: { lineAccountId: string; phase: 'requested' | 'scheduled' | 'cancelling'; effectiveAt: string } | null;
 }
 
@@ -31,7 +75,8 @@ export async function musuboBillingOverview(
   tenantId: string,
   billing: MusuboTenantBillingRecord,
 ): Promise<MusuboBillingOverview> {
-  const response = await db.prepare(`SELECT a.id,a.name,u.google_business_count,u.instagram_count
+  const response = await db.prepare(`SELECT a.id,a.name,u.google_business_count,u.instagram_count,
+      u.friend_count_excluding_blocked
     FROM musubo_line_usage u JOIN line_accounts a ON a.id=u.line_account_id
     WHERE u.tenant_id=? AND u.status IN ('active','ending')
     ORDER BY u.activated_at,a.id`).bind(tenantId).all<ActiveLineRow>();
@@ -47,12 +92,14 @@ export async function musuboBillingOverview(
         && billing.termination_synced_at ? 'scheduled' : 'ending';
   let estimatedPrice: MusuboPriceBreakdown | null = null;
   let contractedCore: MusuboBillingOverview['contractedCore'] = null;
+  let quoteTerms: MusuboChargeTerms['quote'] = null;
   if (billing.quote_id) {
     const row = await getMusuboIndividualQuote(db, billing.quote_id);
     if (!row || row.tenant_id !== tenantId || row.status !== 'accepted') {
       throw new Error('Accepted individual quote is unavailable');
     }
     const quote = musuboQuoteFromRecord(row);
+    quoteTerms = quote;
     if (quote.plannedLineCount > 10) {
       const amount = musuboIndividualQuotePrice(quote);
       contractedCore = {
@@ -79,6 +126,13 @@ export async function musuboBillingOverview(
       schedule: condition.schedule,
     });
   }
+  const upcoming = billing.status === 'awaiting_first_line' || billing.status === 'ended' || terminationPhase !== 'none' ? null
+    : upcomingCharges(billing, { condition: JSON.parse(billing.pricing_snapshot_json) as AppliedMusuboCondition,
+      quote: quoteTerms, interval: billing.billing_interval }, active, removal && removal.status !== 'cancelling' ? removal : null);
+  const unpaid = await db.prepare(`SELECT COALESCE(SUM(amount_due-amount_paid),0) AS yen,COUNT(*) AS n
+    FROM billing_invoices WHERE tenant_id=? AND subscription_id IN (?,?)
+      AND status IN ('open','uncollectible') AND amount_due>amount_paid`)
+    .bind(tenantId, billing.core_subscription_id, billing.options_subscription_id).first<{ yen: number; n: number }>();
   return {
     status: billing.status,
     billingInterval: billing.billing_interval,
@@ -92,6 +146,10 @@ export async function musuboBillingOverview(
     quoteId: billing.quote_id,
     terminationPhase,
     terminationEffectiveAt: billing.termination_effective_at,
+    nextCharge: upcoming?.nextCharge ?? null,
+    annualRenewal: upcoming?.annualRenewal ?? null,
+    unpaidYen: unpaid?.yen ?? 0,
+    unpaidCount: unpaid?.n ?? 0,
     lineRemoval: removal ? { lineAccountId: removal.line_account_id,
       phase: removal.status, effectiveAt: removal.effective_at } : null,
   };

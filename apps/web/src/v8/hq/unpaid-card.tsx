@@ -34,6 +34,7 @@ export default function UnpaidCard({ failure, amountYen, count = 1, card, canPay
       if (!result.success) throw new Error(result.error)
       if (result.data.state === 'paid') { onPaid(); return }
       if (result.data.state === 'action' && result.data.url) { window.location.assign(result.data.url); return }
+      if (result.data.state === 'checking') { setUnknown(true); return }
       setError('このカードでは支払えませんでした。カードを変更するか、カード会社に確かめてください。')
     } catch (cause) {
       const reason = japaneseDetailOf(cause)

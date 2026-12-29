@@ -77,8 +77,6 @@ export interface BillingSummary {
     /** 確定済みで、まだ払われていない額。 */
     unpaidYen?: number
     unpaidCount?: number
-    /** 請求書が、いま出している数より多くあるか。 */
-    hasMoreInvoices?: boolean
     lineRemoval?: { lineAccountId: string; phase: 'requested' | 'scheduled' | 'cancelling'; effectiveAt: string } | null
   }
 }
@@ -104,8 +102,8 @@ export type BillingPaymentFailureView = {
 
 /** 未払いを、登録中のカードでもう一度支払った結果。 */
 export interface BillingPayNowResult {
-  /** action＝カード会社の本人確認が要る。url を開く。 */
-  state: 'paid' | 'declined' | 'action'
+  /** action＝カード会社の本人確認が要る。url を開く。checking＝結果の記録を待っている。 */
+  state: 'paid' | 'declined' | 'action' | 'checking'
   url: string | null
 }
 

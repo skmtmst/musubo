@@ -30,7 +30,7 @@ const INVOICE_WORDS: Record<string, string> = { ...INVOICE_STATUS_LABELS, open: 
 
 /** 設定の中の「請求」。契約 → お支払い方法 → 請求書 → 解約の順に、1枚で見せる。 */
 export default function MusuboBilling({ pricing, paymentFailure = null, invoices, invoiceFailed, onRetry,
-  portalAvailable, canManagePayment, canEnd = canManagePayment, checking = false, onPortal }: {
+  portalAvailable, canManagePayment, canEnd = canManagePayment, checking = false, onMoreInvoices = null, onPortal }: {
   pricing: NewPricing
   paymentFailure?: BillingSummary['paymentFailure']
   invoices: BillingInvoice[] | null
@@ -41,6 +41,8 @@ export default function MusuboBilling({ pricing, paymentFailure = null, invoices
   /** 解約・LINEを減らす・再開は、オーナーだけ。 */
   canEnd?: boolean
   checking?: boolean
+  /** まだ出していない請求書がある時だけ。 */
+  onMoreInvoices?: (() => void) | null
   onPortal: () => void
 }) {
   const [removalLineId, setRemovalLineId] = useState<string | null>(null)
@@ -125,7 +127,7 @@ export default function MusuboBilling({ pricing, paymentFailure = null, invoices
             <span className={styles.side}>{invoice.status === 'paid' && !invoice.refundedYen ? null : <StatusBadge tone={invoice.status === 'open' ? 'danger' : 'neutral'}>{refundWord(invoice) ?? INVOICE_WORDS[invoice.status ?? ''] ?? '確認中'}</StatusBadge>}
               {invoice.pdfUrl ? <Button size="compact" external href={invoice.pdfUrl} aria-label={`${slashDate(invoice.createdAt)}の請求書のPDF`}>PDF</Button> : invoice.status === 'paid' ? <span className={styles.muted}>作成中</span> : null}</span>
           </li>)}</ul></Card>
-          {pricing.hasMoreInvoices ? <div><Button type="button" size="compact">もっと見る</Button></div> : null}</>
+          {onMoreInvoices ? <div><Button type="button" size="compact" onClick={onMoreInvoices}>もっと見る</Button></div> : null}</>
           : <Card as="section"><p className={styles.row}><span className={styles.muted}>まだ請求書はありません。請求すると、ここに並び、メールでもお知らせします。</span></p></Card>}
     </section>
 

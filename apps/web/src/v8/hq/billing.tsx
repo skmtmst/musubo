@@ -91,6 +91,8 @@ function BillingInner({ place }: { place: 'hq' | 'store' }) {
   const [invoiceFailed, setInvoiceFailed] = useState(false)
   /* 履歴の 502（決済サービス不通）も決済サービス障害として案内するための保持値。 */
   const [invoiceError, setInvoiceError] = useState<unknown>(null)
+  /* 続きの請求書の位置。無ければ、全部出している。 */
+  const [invoicesAfter, setInvoicesAfter] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
 
@@ -100,7 +102,7 @@ function BillingInner({ place }: { place: 'hq' | 'store' }) {
     setInvoiceError(null)
     try {
       const [summaryRes, invoiceRes] = await Promise.all([
-        api.hqBilling.summary(reload ? { cache: 'reload' } : undefined),
+        api.hqBilling.summary(reload ? { cache: 'reload' } : undefined, 'billing'),
         api.hqBilling.invoices().catch((caught: unknown) => {
           setInvoiceError(caught)
           return null
@@ -109,6 +111,7 @@ function BillingInner({ place }: { place: 'hq' | 'store' }) {
       if (!summaryRes.success) throw new Error(summaryRes.error)
       setSummary(summaryRes.data)
       setInvoices(invoiceRes?.success ? invoiceRes.data : null)
+      setInvoicesAfter(invoiceRes?.success ? invoiceRes.nextAfter ?? null : null)
       setInvoiceFailed(!invoiceRes?.success)
       setStatus('ready')
     } catch (caught) {
@@ -148,11 +151,25 @@ function BillingInner({ place }: { place: 'hq' | 'store' }) {
     return () => clearTimeout(timer)
   }, [checkoutResult, load])
 
+  const moreInvoices = async () => {
+    if (!invoicesAfter || busy) return
+    setBusy('invoices')
+    setError('')
+    try {
+      const res = await api.hqBilling.invoices(invoicesAfter)
+      if (!res.success) throw new Error(res.error)
+      setInvoices((shown) => [...(shown ?? []), ...res.data])
+      setInvoicesAfter(res.nextAfter ?? null)
+    } catch {
+      setError('続きの請求書を読み込めませんでした。もう一度お試しください。')
+    } finally { setBusy(null) }
+  }
+
   const portal = async () => {
     setBusy('portal')
     setError('')
     try {
-      const res = await api.hqBilling.portal()
+      const res = await api.hqBilling.portal(place)
       if (!res.success) throw new Error(res.error)
       window.location.href = res.data.url
       return true
@@ -198,7 +215,8 @@ function BillingInner({ place }: { place: 'hq' | 'store' }) {
       {error ? <Notice tone="danger" message={error} /> : null}
       <MusuboBilling pricing={summary.newPricing} paymentFailure={summary.paymentFailure} invoices={invoices} invoiceFailed={invoiceFailed}
         onRetry={() => void load(true)} portalAvailable={summary.portalAvailable}
-        canManagePayment={canAdministerRole(role)} canEnd={role === 'owner'} checking={params.get('payment') === 'checking'} onPortal={() => { void portal() }} />
+        canManagePayment={canAdministerRole(role)} canEnd={role === 'owner'} checking={params.get('payment') === 'checking'}
+        onMoreInvoices={invoicesAfter ? () => { void moreInvoices() } : null} onPortal={() => { void portal() }} />
     </>, false)
   }
 

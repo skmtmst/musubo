@@ -2,6 +2,9 @@ import type { TenantBilling } from '@line-crm/db';
 
 const GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** optionsSubscriptionId＝追加の料金の契約。支払えなかった時の扱いは、LINEの料金と同じ。 */
+type BillingContract = Pick<TenantBilling, 'id' | 'plan_status' | 'stripe_subscription_id'> & { optionsSubscriptionId?: string | null };
+
 interface OpenInvoiceRow {
   id: string;
   amount_due: number;
@@ -90,15 +93,15 @@ export async function firstInvoiceFailureSeconds(db: D1Database, tenantId: strin
  */
 export async function getBillingPaymentFailure(
   db: D1Database,
-  billing: Pick<TenantBilling, 'id' | 'plan_status' | 'stripe_subscription_id'> | null,
+  billing: BillingContract | null,
   now = new Date(),
 ): Promise<BillingPaymentFailure | null> {
   if (billing?.plan_status !== 'past_due' || !billing.stripe_subscription_id) return null;
   const invoices = await db.prepare(`SELECT id, amount_due, amount_paid, created_at, hosted_invoice_url
     FROM billing_invoices
-    WHERE tenant_id=? AND subscription_id=? AND status IN ('open','uncollectible') AND amount_due>amount_paid
+    WHERE tenant_id=? AND subscription_id IN (?,?) AND status IN ('open','uncollectible') AND amount_due>amount_paid
     ORDER BY created_at ASC LIMIT 30`)
-    .bind(billing.id, billing.stripe_subscription_id).all<OpenInvoiceRow>();
+    .bind(billing.id, billing.stripe_subscription_id, billing.optionsSubscriptionId ?? null).all<OpenInvoiceRow>();
   let earliest: BillingPaymentFailure | null = null;
   for (const invoice of invoices.results ?? []) {
     const firstFailure = await firstInvoiceFailureSeconds(db, billing.id, invoice.id);
@@ -111,18 +114,19 @@ export async function getBillingPaymentFailure(
 /** Show a recent, verified recovery after Stripe has restored this tenant's current subscription. */
 export async function getRecentBillingPaymentRecovery(
   db: D1Database,
-  billing: Pick<TenantBilling, 'id' | 'plan_status' | 'stripe_subscription_id' | 'current_period_ends_at'> | null,
+  billing: (BillingContract & Pick<TenantBilling, 'current_period_ends_at'>) | null,
   now = new Date(),
 ): Promise<BillingPaymentRecovery | null> {
   if (billing?.plan_status !== 'active' || !billing.stripe_subscription_id || !Number.isFinite(now.getTime())) return null;
   const since = new Date(now.getTime() - GRACE_MS).toISOString();
+  const contracts = [billing.stripe_subscription_id, billing.optionsSubscriptionId ?? null];
   const row = await db.prepare(`SELECT bi.id, bi.amount_due, bi.amount_paid, bi.created_at, bi.paid_at
     FROM billing_invoices bi
-    WHERE bi.tenant_id=? AND bi.subscription_id=? AND bi.status='paid'
+    WHERE bi.tenant_id=? AND bi.subscription_id IN (?,?) AND bi.status='paid'
       AND bi.amount_due>0 AND bi.amount_paid>=bi.amount_due
       AND bi.paid_at IS NOT NULL AND julianday(bi.paid_at)>=julianday(?)
       AND NOT EXISTS (SELECT 1 FROM billing_invoices open_invoice
-        WHERE open_invoice.tenant_id=bi.tenant_id AND open_invoice.subscription_id=bi.subscription_id
+        WHERE open_invoice.tenant_id=bi.tenant_id AND open_invoice.subscription_id IN (?,?)
           AND open_invoice.status IN ('open','uncollectible') AND open_invoice.amount_due>open_invoice.amount_paid)
       AND EXISTS (SELECT 1 FROM billing_events failed
         WHERE failed.tenant_id=bi.tenant_id AND failed.type='invoice.payment_failed'
@@ -134,7 +138,7 @@ export async function getRecentBillingPaymentRecovery(
           AND json_extract(paid.summary,'$.subjectId')=bi.id
           AND json_extract(paid.summary,'$.applied')=1)
     ORDER BY julianday(bi.paid_at) DESC, bi.id DESC LIMIT 1`)
-    .bind(billing.id, billing.stripe_subscription_id, since)
+    .bind(billing.id, ...contracts, since, ...contracts)
     .first<{ id: string; amount_due: number; amount_paid: number; created_at: string; paid_at: string }>();
   if (!row) return null;
   const paid = new Date(row.paid_at);

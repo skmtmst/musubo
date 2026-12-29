@@ -110,35 +110,38 @@ export async function processMusuboBillingEvent(input: {
           AND EXISTS (SELECT 1 FROM billing_events WHERE id=? AND summary='pending')`)
         .bind(nextDate, new Date().toISOString(), tenantId, subscriptionId, nextDate, event.id));
     }
-    if (kind === 'core' && (event.type === 'invoice.payment_failed'
-      || event.type === 'invoice.marked_uncollectible')
+    // 追加の料金だけ支払えなかった時も、LINEの料金と同じ扱い（知らせ3回・7日で停止）。
+    const contracts = [billing.core_subscription_id, billing.options_subscription_id];
+    if ((event.type === 'invoice.payment_failed' || event.type === 'invoice.marked_uncollectible')
       && (invoice.amount_due ?? 0) > (invoice.amount_paid ?? 0)) {
       statements.push(db.prepare(`UPDATE musubo_tenant_billing SET status='past_due',updated_at=?
-        WHERE tenant_id=? AND core_subscription_id=? AND status IN ('trialing','active','past_due')
+        WHERE tenant_id=? AND ${kind === 'core' ? 'core_subscription_id' : 'options_subscription_id'}=?
+          AND status IN ('trialing','active','past_due')
           AND EXISTS (SELECT 1 FROM billing_invoices
             WHERE id=? AND tenant_id=? AND subscription_id=?
               AND status IN ('open','uncollectible') AND amount_due>amount_paid)
           AND EXISTS (SELECT 1 FROM billing_events WHERE id=? AND summary='pending')`)
         .bind(new Date().toISOString(), tenantId, subscriptionId,
           subjectId, tenantId, subscriptionId, event.id));
-    } else if (kind === 'core' && event.type === 'invoice.paid'
+    } else if (event.type === 'invoice.paid'
       // A 100% discount makes the first cycle a paid zero-yen invoice. It still ends the free period.
       && ((invoice.amount_due ?? 0) > 0 || invoice.billing_reason === 'subscription_cycle')
       && (invoice.amount_paid ?? 0) >= (invoice.amount_due ?? 0)
       && billing.first_charge_date && created >= musuboChargeDateEpoch(billing.first_charge_date)) {
       statements.push(db.prepare(`UPDATE musubo_tenant_billing SET status='active',updated_at=?
-        WHERE tenant_id=? AND core_subscription_id=? AND status IN ('trialing','active','past_due')
+        WHERE tenant_id=? AND core_subscription_id=?
+          AND status IN (${kind === 'core' ? "'trialing','active','past_due'" : "'past_due'"})
           AND EXISTS (SELECT 1 FROM billing_invoices
             WHERE id=? AND tenant_id=? AND subscription_id=? AND status='paid')
           AND NOT EXISTS (SELECT 1 FROM billing_invoices
-            WHERE tenant_id=? AND subscription_id=? AND status IN ('open','uncollectible')
+            WHERE tenant_id=? AND subscription_id IN (?,?) AND status IN ('open','uncollectible')
               AND amount_due>amount_paid)
           AND NOT EXISTS (SELECT 1 FROM billing_events
             WHERE tenant_id=? AND type='customer.subscription.deleted'
               AND CASE WHEN json_valid(summary) THEN json_extract(summary,'$.subscriptionId') END=?)
           AND EXISTS (SELECT 1 FROM billing_events WHERE id=? AND summary='pending')`)
-        .bind(new Date().toISOString(), tenantId, subscriptionId, subjectId, tenantId, subscriptionId,
-          tenantId, subscriptionId, tenantId, subscriptionId, event.id));
+        .bind(new Date().toISOString(), tenantId, billing.core_subscription_id, subjectId, tenantId, subscriptionId,
+          tenantId, ...contracts, tenantId, billing.core_subscription_id, event.id));
     }
   } else if (kind === 'core' && event.type === 'customer.subscription.deleted') {
     // Stripe can cancel an unpaid contract independently of a requested account closure.

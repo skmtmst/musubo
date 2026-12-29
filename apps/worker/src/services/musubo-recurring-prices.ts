@@ -2,12 +2,9 @@ import {
   recordHeadquartersCharge, getLineAccountsByIds, getMusuboIndividualQuote, getMusuboTenantBilling, getTenantBilling,
   musuboQuoteFromRecord,
 } from '@line-crm/db';
-import {
-  friendAllowanceForLineCount, jstDate, jstDateOffset, lineBasicDiscountForDate,
-  linkedAccountSlots, musuboIndividualQuotePrice, musuboPrice,
-  type AppliedMusuboCondition,
-} from '@line-crm/shared';
+import { jstDate, jstDateOffset, type AppliedMusuboCondition } from '@line-crm/shared';
 import type { WorkerBindings } from '../worker-bindings.js';
+import { musuboCoreCharge, musuboOptionsCharge } from './musubo-charge-breakdown.js';
 import { fetchPreConnectFollowerInsight } from './musubo-large-line-consultation.js';
 import { stripeApi, type StripeSubscription } from './stripe-api.js';
 
@@ -98,7 +95,6 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
     throw new Error('Accepted individual quote is unavailable');
   }
   const quote = quoteRow ? musuboQuoteFromRecord(quoteRow) : null;
-  const schedule = quote?.finalSchedule ?? condition.schedule;
   const [core, options] = await Promise.all([
     stripeApi.retrieveSubscription(env, billing.core_subscription_id),
     stripeApi.retrieveSubscription(env, billing.options_subscription_id),
@@ -121,27 +117,12 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
   const optionsUsage = optionsProjected
     ? includedUsage.filter((row) => row.line_account_id !== removal!.line_account_id) : includedUsage;
   if (!coreUsage.length || !optionsUsage.length) throw new Error('A paid LINE must remain');
-  const coreFriends = coreUsage.reduce((sum, row) => sum + row.friend_count_excluding_blocked!, 0);
-  const optionsFriends = optionsUsage.reduce((sum, row) => sum + row.friend_count_excluding_blocked!, 0);
-  const capacity = quote?.plannedLineCount && quote.plannedLineCount > 10
-    ? quote.plannedLineCount : optionsUsage.length;
-  const allowance = friendAllowanceForLineCount(capacity, schedule);
-  const blocks = Math.ceil(Math.max(0, optionsFriends - allowance) / schedule.extraFriendBlockSize);
-  const slots = optionsUsage.reduce((sum, row) => sum + linkedAccountSlots({
-    googleBusiness: row.google_business_count, instagram: row.instagram_count,
-  }), 0);
-  const optionsAmount = blocks * schedule.extraFriendBlockYen
-    + (optionsUsage.length > 1 ? schedule.headquartersYen : 0) + slots * schedule.linkedAccountSlotYen;
-  const coreAmount = quote && quote.plannedLineCount > 10
-    ? (() => { const price = musuboIndividualQuotePrice(quote);
-      return billing.billing_interval === 'year' ? price.finalAnnualLineChargeYen! : price.finalLineBasicMonthlyYen; })()
-    : (() => { const price = musuboPrice({
-      lineCount: coreUsage.length, friendCountExcludingBlocked: coreFriends,
-      interval: billing.billing_interval, schedule,
-      lineBasicDiscountPercent: quote ? 0 : lineBasicDiscountForDate(condition, coreDate),
-      individualQuoteContext: Boolean(quote),
-    });
-      return billing.billing_interval === 'year' ? price.annualLineChargeYen : price.lineBasicMonthlyYen; })();
+  const terms = { condition, quote, interval: billing.billing_interval };
+  const charged = (rows: Usage[]) => rows.map((row) => ({ friends: row.friend_count_excluding_blocked!,
+    googleBusiness: row.google_business_count, instagram: row.instagram_count }));
+  const optionsCharge = musuboOptionsCharge(terms, charged(optionsUsage));
+  const optionsAmount = optionsCharge.amountYen;
+  const coreAmount = musuboCoreCharge(terms, charged(coreUsage), coreDate).amountYen;
   if (!Number.isSafeInteger(coreAmount) || !Number.isSafeInteger(optionsAmount)) {
     throw new RangeError('Recurring price is out of range');
   }
@@ -172,7 +153,7 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
       .bind(monthlyDate, yearly ? coreDate : billing.next_annual_renewal_at, new Date().toISOString(),
         tenantId, core.id, options.id).run();
   }
-  await recordHeadquartersCharge(env.DB, tenantId, optionsUsage.length > 1 ? schedule.headquartersYen : 0);
+  await recordHeadquartersCharge(env.DB, tenantId, optionsCharge.headquartersYen);
   return true;
 }
 

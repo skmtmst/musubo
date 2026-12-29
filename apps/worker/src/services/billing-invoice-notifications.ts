@@ -8,12 +8,15 @@ import { sendRecordedNotification } from './recorded-notification-send.js';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PAGE_SIZE = 100;
 
-function adminBillingUrl(env: Env['Bindings']): string | null {
+/** 新しい料金の契約は「請求」、昔の契約は「お支払いの確認」を開く。 */
+export const adminBillingPageUrl = (env: Env['Bindings']) => adminBillingUrl(env, '/hq/billing');
+
+function adminBillingUrl(env: Env['Bindings'], path = '/hq/billing/payment-recovery'): string | null {
   const origin = (env.ADMIN_PUBLIC_URL || env.ADMIN_ORIGIN?.split(',')[0] || '').trim();
   try {
     const url = new URL(origin);
     if (url.protocol !== 'https:') return null;
-    url.pathname = '/hq/billing/payment-recovery';
+    url.pathname = path;
     url.search = '';
     url.hash = '';
     return url.toString();
@@ -51,8 +54,9 @@ async function deliverNotice(env: Env['Bindings'], input: {
   invoiceAt: string;
   graceDeadlineAt: string;
   nextChargeAt?: string | null;
+  musubo?: boolean;
 }): Promise<boolean> {
-  const billingUrl = adminBillingUrl(env);
+  const billingUrl = input.musubo ? adminBillingPageUrl(env) : adminBillingUrl(env);
   const recipient = await billingRecipient(env.DB, input.tenantId);
   if (!billingUrl || !recipient) return false;
   const mail = musuboInvoiceMail({
@@ -76,6 +80,7 @@ export async function deliverCurrentBillingFailureNotice(env: Env['Bindings'], t
   const current = musubo ? {
     id: tenantId, plan_status: musubo.status === 'past_due' ? 'past_due' as const : 'active' as const,
     stripe_subscription_id: musubo.core_subscription_id,
+    optionsSubscriptionId: musubo.options_subscription_id,
   } : billing;
   const failure = musubo?.status === 'past_due' || !musubo
     ? await getBillingPaymentFailure(env.DB, current, now) : null;
@@ -84,22 +89,21 @@ export async function deliverCurrentBillingFailureNotice(env: Env['Bindings'], t
     tenantId, invoiceId: failure.invoiceId,
     event: billingFailureNoticePhase(failure, now),
     amountYen: failure.amountYen, invoiceAt: failure.failedAt,
-    graceDeadlineAt: failure.graceDeadlineAt,
+    graceDeadlineAt: failure.graceDeadlineAt, musubo: Boolean(musubo),
   });
 }
 
-/** A paid event restores the subscription first; the email is a separate, idempotent effect. */
+/**
+ * A paid event restores the subscription first; the email is a separate, idempotent effect.
+ * New-pricing contracts get the ordinary paid mail instead (musubo-paid-notification.ts), so they are skipped here.
+ */
 export async function deliverBillingRecoveryNotice(env: Env['Bindings'], invoiceId: string): Promise<boolean> {
   const row = await env.DB.prepare(`SELECT bi.id, bi.tenant_id, bi.subscription_id, bi.amount_due, bi.amount_paid,
       bi.created_at,
-      CASE WHEN mb.tenant_id IS NOT NULL THEN mb.status ELSE t.plan_status END AS effective_status,
-      CASE WHEN mb.tenant_id IS NOT NULL THEN mb.core_subscription_id ELSE t.stripe_subscription_id END AS effective_subscription_id,
-      CASE WHEN mb.tenant_id IS NOT NULL THEN
-        CASE WHEN mb.billing_interval='year' THEN mb.next_annual_renewal_at ELSE mb.next_monthly_charge_at END
-        ELSE t.current_period_ends_at END AS effective_next_charge_at
+      t.plan_status AS effective_status, t.stripe_subscription_id AS effective_subscription_id,
+      t.current_period_ends_at AS effective_next_charge_at
     FROM billing_invoices bi JOIN tenants t ON t.id=bi.tenant_id
-      LEFT JOIN musubo_tenant_billing mb ON mb.tenant_id=t.id
-    WHERE bi.id=? AND bi.status='paid' AND bi.amount_paid>=bi.amount_due AND bi.amount_due>0`)
+    WHERE NOT EXISTS (SELECT 1 FROM musubo_tenant_billing mb WHERE mb.tenant_id=t.id) AND bi.id=? AND bi.status='paid' AND bi.amount_paid>=bi.amount_due AND bi.amount_due>0`)
     .bind(invoiceId).first<{
       id: string; tenant_id: string; subscription_id: string | null;
       amount_due: number; amount_paid: number; created_at: string;
@@ -162,6 +166,7 @@ export async function sweepBillingRecoveryNotices(env: Env['Bindings'], now = ne
   // so a burst of payments cannot permanently hide later invoices behind the first 100.
   const since = new Date(now.getTime() - 72 * 60 * 60 * 1000).toISOString();
   const condition = `bi.status='paid' AND bi.amount_due>0 AND bi.amount_paid>=bi.amount_due
+    AND NOT EXISTS (SELECT 1 FROM musubo_tenant_billing mb WHERE mb.tenant_id=bi.tenant_id)
     AND julianday(bi.synced_at)>=julianday(?) AND EXISTS (SELECT 1 FROM billing_events e
       WHERE e.tenant_id=bi.tenant_id AND e.type='invoice.payment_failed'
         AND json_extract(CASE WHEN json_valid(e.summary) THEN e.summary ELSE '{}' END,'$.state')='completed'
