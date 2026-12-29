@@ -84,6 +84,11 @@ booking.patch('/api/booking/admin/requests/:id', requireRole('owner', 'admin', '
         remove: () => removeBookingFromGoogle(c.env.DB, googleCredentials(c.env), id),
       });
     }
+    if (isRejectRetry) {
+      await cancelObsoleteConfirmationRuns(c.env.DB, id, accountId);
+      await notifyForBooking(c.env.DB, id, 'rejected').catch(() =>
+        logger.error('booking.admin_requests_by_id_update_failed'));
+    }
     return c.json({ status: row.status });
   }
   if (!canTransition(row.status, b.action)) {

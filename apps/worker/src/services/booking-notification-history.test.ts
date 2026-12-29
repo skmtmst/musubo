@@ -74,3 +74,24 @@ it('does not attach an in-flight send to a friend moved into another account',as
  await notifyForBooking(item.db,'b','approved');
  expect(sendBookingNotification).toHaveBeenCalledOnce();expect(history()).toEqual([]);
 });
+
+it.each(['requested', 'approved', 'rejected'] as const)('hotel: %s の通知を一度だけ送信し、承認前に確定と伝えない', async kind => {
+ item.raw.exec("UPDATE account_styles SET style='hotel'; UPDATE bookings SET status='requested'");
+ await notifyForBooking(item.db,'b','approved');
+ expect(sendBookingNotification).not.toHaveBeenCalled();
+ const status = kind === 'approved' ? 'confirmed' : kind === 'rejected' ? 'rejected' : 'requested';
+ item.raw.prepare('UPDATE bookings SET status=?').run(status);
+ await notifyForBooking(item.db,'b',kind);
+ await notifyForBooking(item.db,'b',kind);
+ expect(sendBookingNotification).toHaveBeenCalledOnce();
+ const sent=vi.mocked(sendBookingNotification).mock.calls[0]![0];
+ expect(sent.ctx.style).toBe('hotel');
+ expect(sent.kind).toBe(kind);
+ const message=sent.messages![0]!;
+ expect(message.type).toBe('text');
+ if(message.type==='text') {
+   if(kind==='approved') expect(message.text).toContain('確定しました');
+   else expect(message.text).not.toContain('確定しました');
+ }
+ expect(history()).toHaveLength(1);
+});
