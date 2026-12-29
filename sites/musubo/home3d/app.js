@@ -30,7 +30,13 @@ function sAt(p) {
   return { s: TOTAL, piece: 9, u: 1 };
 }
 // 案内の文字が出ている範囲
-const COPY = [[-1, 0.075], [0.09, 0.285], [0.3, 0.435], [0.45, 0.605], [0.615, 0.765], [0.785, 0.885]];
+// 看板のちがう店が並ぶ通り（3つ目と4つ目の場面）は、文を2つ読めるように、ほかの約2倍ゆっくり進む
+const SLOW = [0.3, 0.435], EXTRA = 0.13, SPAN = 1 + EXTRA;
+function pace(x) { // スクロールの位置 x（0〜SPAN）→ 旅の進み具合 p（0〜1）
+  const [a, b] = SLOW;
+  return x < a ? x : x < b + EXTRA ? a + ((x - a) * (b - a)) / (b - a + EXTRA) : x - EXTRA;
+}
+const COPY = [[-1, 0.075], [0.09, 0.285], [0.3, 0.425], [0.44, 0.565], [0.58, 0.735], [0.745, 0.895], [0.915, 1.015]]; // こちらは x で数える
 
 // ---------- 画面 ----------
 const canvas = document.getElementById("stage");
@@ -489,7 +495,7 @@ const ui = {
   say: document.getElementById("say"), scrim: document.getElementById("scrim"),
 };
 let prevH = 0, prevAir = false, readyAt = 0, lowFps = 0, dprCap = 2;
-let target = 0, prog = 0, lastS = 0, speed = 0, yaw = 0, last = performance.now(), frames = 0, fpsT = 0, clock = 0, ready = false, forced = null;
+let target = 0, along = 0, prog = 0, lastS = 0, speed = 0, yaw = 0, last = performance.now(), frames = 0, fpsT = 0, clock = 0, ready = false, forced = null;
 const trackEl = document.getElementById("track");
 let covered = false; // 旅のあとの「よくある質問」が画面をおおったら、3Dは描かない
 const readScroll = () => { const max = trackEl.offsetHeight - innerHeight; target = max > 0 ? cl(scrollY / max) : 0; covered = scrollY > max + innerHeight; };
@@ -503,7 +509,8 @@ function tick(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
   if (!ready) return;
   if (forced !== null) target = forced;
-  prog += (target - prog) * (1 - Math.exp(-dt * 9)); // スクロールに、ほぼそのまま付いていく
+  along += (target * SPAN - along) * (1 - Math.exp(-dt * 9)); // スクロールに、ほぼそのまま付いていく
+  prog = pace(along);
   const { s, piece, u } = sAt(prog);
   const [mx, my, dx, dy] = pathAt(s);
   speed = lerp(speed, Math.abs(s - lastS) / Math.max(dt, 1e-3), 1 - Math.exp(-dt * 10)); lastS = s;
@@ -688,12 +695,12 @@ function tick(now) {
   let ch = 0;
   ui.copies.forEach((c, i) => {
     const [a, b] = COPY[i], f = 0.028;
-    const inn = sm(prog, a - f * 0.2, a + f), out = sm(prog, b - f, b + f * 0.2), vis = prog > a - f * 0.2 && prog < b + f * 0.2;
+    const x = along, inn = sm(x, a - f * 0.2, a + f), out = sm(x, b - f, b + f * 0.2), vis = x > a - f * 0.2 && x < b + f * 0.2;
     c.style.visibility = vis ? "visible" : "hidden";
     c.style.opacity = String(inn * (1 - out));
     c.style.transform = c.dataset.fx === "side" ? `translateX(${(1 - inn) * -70 + out * 40}px)` : c.dataset.fx === "wide" ? `scale(${1.04 - 0.04 * inn + 0.03 * out})` : `translateY(${(1 - inn) * 60 - out * 60}px)`;
-    c.classList.toggle("on", vis && prog > a + f * 0.3);
-    if (prog >= a - f) ch = i;
+    c.classList.toggle("on", vis && x > a + f * 0.3);
+    if (x >= a - f) ch = i;
   });
   // さいごの吹き出し：むすぼんの頭の上から、ぽんと出る
   const k = sm(prog, 0.93, 0.96);
@@ -706,7 +713,7 @@ function tick(now) {
     ui.say.style.transform = `translate(${x}px,${y}px) translate(-50%,-100%) scale(${k * (1 + 0.14 * Math.sin(Math.PI * k))})`;
   }
   ui.hint.style.opacity = prog < 0.02 || prog > 0.985 ? "1" : "0"; // 最後にも「つづきがある」合図を出す
-  ui.bar.style.transform = `scaleX(${prog})`;
+  ui.bar.style.transform = `scaleX(${along / SPAN})`;
 
   renderer.render(scene, camera);
   frames++;
