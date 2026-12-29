@@ -1,11 +1,16 @@
 /** 代理店の報酬の計算の決まり。DB は読まず、渡された値だけで決める。 */
 
 export type RewardBase = 'basic' | 'all';
-export type RewardTerm = { ratePermille: number; base: RewardBase; months: number | null };
-export type RewardTermRow = {
-  agency_id: string | null; uses_standard: number; rate_permille: number | null; base: RewardBase;
-  months: number | null; effective_month: string; created_at: string;
+/** 紹介の数がこの数以上の月は、この割合にする。少ない順。 */
+export type RewardTier = { from: number; ratePermille: number };
+export type RewardTerm = { ratePermille: number; base: RewardBase; months: number | null; tiers: RewardTier[] };
+export type RewardPatternTermRow = {
+  pattern_id: string; rate_permille: number; base: RewardBase; months: number | null; tiers_json: string; effective_month: string; created_at: string;
 };
+export type RewardChoiceRow = { agency_id: string; pattern_id: string; effective_month: string; created_at: string };
+/** 代理店報酬の中身と、代理店ごとの選択。どちらも足していくだけなので、どの月でも同じ答えになる。 */
+export type RewardBook = { terms: readonly RewardPatternTermRow[]; choices: readonly RewardChoiceRow[] };
+export type AgencyReward = { patternId: string; term: RewardTerm };
 
 /** 月が締まる日。翌月のこの日の 0 時（日本時間）から、金額は変わらない。 */
 export const REWARD_CLOSING_DAY = 5;
@@ -52,10 +57,23 @@ export function latestEffective<T extends { effective_month: string; created_at:
   return found;
 }
 
-export function rewardTermFor(rows: readonly RewardTermRow[], agencyId: string, month: string): RewardTerm | null {
-  const own = latestEffective(rows.filter((row) => row.agency_id === agencyId), month);
-  const row = own && !own.uses_standard ? own : latestEffective(rows.filter((item) => item.agency_id === null), month);
-  return row && row.rate_permille !== null ? { ratePermille: row.rate_permille, base: row.base, months: row.months } : null;
+export function patternTermFor(terms: readonly RewardPatternTermRow[], patternId: string, month: string): RewardTerm | null {
+  const row = latestEffective(terms.filter((item) => item.pattern_id === patternId), month);
+  return row && { ratePermille: row.rate_permille, base: row.base, months: row.months, tiers: JSON.parse(row.tiers_json) as RewardTier[] };
+}
+
+/** その月に、その代理店に効く条件。まだ選んでいない時は null。 */
+export function agencyRewardFor(book: RewardBook, agencyId: string, month: string): AgencyReward | null {
+  const choice = latestEffective(book.choices.filter((row) => row.agency_id === agencyId), month);
+  const term = choice && patternTermFor(book.terms, choice.pattern_id, month);
+  return choice && term ? { patternId: choice.pattern_id, term } : null;
+}
+
+/** 紹介の数で決まる割合。届いた段のうち、いちばん上。数の記録がまだ無い時は null（計算しない）。 */
+export function rewardRateFor(term: RewardTerm, active: number | null | undefined): number | null {
+  if (term.tiers.length === 0) return term.ratePermille;
+  if (active === null || active === undefined) return null;
+  return term.tiers.reduce((rate, tier) => (active >= tier.from ? tier.ratePermille : rate), term.ratePermille);
 }
 
 /** 税込の額を税抜きにする。1円未満は切り捨て。 */
@@ -87,7 +105,7 @@ export function lineAdditionPrepaid(snapshotJson: string, grossYen: number, paid
 /** 入金1件の報酬。対象にならない時は null。basicYen は、請求のうち基本料金の額（税込）。 */
 export function paymentReward(input: {
   grossYen: number; basicYen: number; prepaid: PrepaidPart | null;
-  paidMonth: string; firstPaidMonth: string; term: RewardTerm;
+  paidMonth: string; firstPaidMonth: string; term: Omit<RewardTerm, 'tiers'>;
 }): RewardAmount | null {
   const { term, prepaid } = input;
   const target = term.base === 'all' ? input.grossYen : Math.min(input.grossYen, input.basicYen);

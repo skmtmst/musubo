@@ -26,16 +26,23 @@ function agencyLoginCondition(staffId:string):string {
   const links=`SELECT tenant_id,agency_id,effective_month,created_at FROM tenant_agency_assignments
     UNION ALL SELECT tenant_id,agency_id,'0000-01',created_at FROM registration_applications WHERE tenant_id IS NOT NULL AND agency_id IS NOT NULL`;
   const currentLinks=`SELECT tenant_id,agency_id,effective_month,created_at FROM (SELECT l.*,ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY effective_month DESC,created_at DESC) AS priority FROM (${links}) l WHERE effective_month<=strftime('%Y-%m','now','+9 hours')) WHERE priority=1 UNION ALL SELECT tenant_id,agency_id,effective_month,created_at FROM tenant_agency_assignments WHERE effective_month>strftime('%Y-%m','now','+9 hours')`;
+  // 報酬の計算（agencies.ts）と同じ見分け方。基本料金は、追加料金の契約なら統括の分がある時だけ。
+  const basic=(invoice:string)=>`((SELECT kind FROM musubo_pending_additions WHERE tenant_id=${invoice}.tenant_id AND stripe_invoice_id=${invoice}.id LIMIT 1) IS NOT 'linked_slot'
+    AND (NOT EXISTS (SELECT 1 FROM musubo_tenant_billing tb WHERE tb.tenant_id=${invoice}.tenant_id AND tb.options_subscription_id=${invoice}.subscription_id)
+      AND NOT EXISTS (SELECT 1 FROM musubo_past_options_subscriptions o WHERE o.subscription_id=${invoice}.subscription_id)
+      OR (SELECT h.headquarters_yen FROM musubo_headquarters_charges h WHERE h.tenant_id=${invoice}.tenant_id AND julianday(h.created_at)<=julianday(${invoice}.created_at) ORDER BY julianday(h.created_at) DESC,h.rowid DESC LIMIT 1)>0))`;
   const invoices=`SELECT bi.*,strftime('%Y-%m',bi.paid_at,'+9 hours') AS paid_month,
-    (SELECT f.paid_at FROM billing_invoices f WHERE f.tenant_id=bi.tenant_id AND f.paid_at IS NOT NULL AND f.amount_paid>0 ORDER BY julianday(f.paid_at),f.rowid LIMIT 1) AS first_paid_at,
     (SELECT agency_id FROM (${links}) l WHERE l.tenant_id=bi.tenant_id AND l.effective_month<=strftime('%Y-%m',COALESCE(bi.paid_at,bi.created_at),'+9 hours') ORDER BY effective_month DESC,created_at DESC LIMIT 1) AS agency_id
     FROM billing_invoices bi`;
-  const eligible=`SELECT inv.*,CASE WHEN own.uses_standard=0 THEN own.rate_permille ELSE standard.rate_permille END AS rate,
-    CASE WHEN own.uses_standard=0 THEN own.months ELSE standard.months END AS reward_months,
-    CASE WHEN own.uses_standard=0 THEN own.base ELSE standard.base END AS reward_base
+  // 紹介の数で割合が変わる条件は、届きうるいちばん高い割合で見る。数えた後は明細が付き、下の re.id で外れる。
+  const eligible=`SELECT inv.*,MAX(term.rate_permille,COALESCE((SELECT MAX(json_extract(tier.value,'$.ratePermille')) FROM json_each(term.tiers_json) tier),0)) AS rate,
+    term.months AS reward_months,term.base AS reward_base,
+    (SELECT f.paid_at FROM billing_invoices f WHERE f.tenant_id=inv.tenant_id AND f.currency='jpy' AND f.paid_at IS NOT NULL AND f.amount_paid>0
+      AND (term.base='all' OR ${basic('f')}) ORDER BY julianday(f.paid_at),f.rowid LIMIT 1) AS first_paid_at
     FROM (${invoices}) inv
-    LEFT JOIN agency_reward_terms own ON own.id=(SELECT id FROM agency_reward_terms WHERE agency_id=inv.agency_id AND effective_month<=inv.paid_month ORDER BY effective_month DESC,created_at DESC LIMIT 1)
-    LEFT JOIN agency_reward_terms standard ON standard.id=(SELECT id FROM agency_reward_terms WHERE agency_id IS NULL AND effective_month<=inv.paid_month ORDER BY effective_month DESC,created_at DESC LIMIT 1)`;
+    LEFT JOIN agency_reward_pattern_terms term ON term.id=(SELECT t.id FROM agency_reward_pattern_terms t WHERE t.effective_month<=inv.paid_month AND t.pattern_id=(
+        SELECT c.pattern_id FROM agency_reward_choices c WHERE c.agency_id=inv.agency_id AND c.effective_month<=inv.paid_month ORDER BY c.effective_month DESC,c.created_at DESC,c.rowid DESC LIMIT 1)
+      ORDER BY t.effective_month DESC,t.created_at DESC,t.rowid DESC LIMIT 1)`;
   return `${staffId} IN (SELECT id FROM (
     SELECT ag.staff_id AS id FROM agencies ag JOIN staff_members st ON st.id=ag.staff_id WHERE st.is_active=1 AND ag.status='active'
     UNION ALL SELECT ag.staff_id FROM (
@@ -47,15 +54,12 @@ function agencyLoginCondition(staffId:string):string {
       LEFT JOIN tenants referred ON referred.id=l.tenant_id WHERE NOT ${tenantPurgeFinishedCondition('referred')}
     UNION ALL SELECT ag.staff_id FROM (${eligible}) inv JOIN agencies ag ON ag.id=inv.agency_id
       LEFT JOIN agency_reward_entries re ON re.invoice_id=inv.id AND re.kind='payment'
-      LEFT JOIN musubo_tenant_billing tb ON tb.tenant_id=inv.tenant_id
-      LEFT JOIN musubo_pending_additions addition ON addition.id=(SELECT id FROM musubo_pending_additions WHERE tenant_id=inv.tenant_id AND stripe_invoice_id=inv.id LIMIT 1)
       WHERE inv.currency='jpy' AND (inv.status IN ('open','draft','uncollectible') OR
         (inv.amount_paid>0 AND inv.paid_at IS NOT NULL AND re.id IS NULL AND inv.rate>0
           AND (inv.reward_months IS NULL OR
             (CAST(substr(inv.paid_month,1,4) AS INTEGER)*12+CAST(substr(inv.paid_month,6,2) AS INTEGER))-
             (CAST(strftime('%Y',inv.first_paid_at,'+9 hours') AS INTEGER)*12+CAST(strftime('%m',inv.first_paid_at,'+9 hours') AS INTEGER))<inv.reward_months)
-          AND (inv.reward_base='all' OR (addition.kind IS NOT 'linked_slot' AND
-            (tb.options_subscription_id IS NULL OR inv.subscription_id IS NOT tb.options_subscription_id OR (SELECT h.headquarters_yen FROM musubo_headquarters_charges h WHERE h.tenant_id=inv.tenant_id AND julianday(h.created_at)<=julianday(inv.created_at) ORDER BY julianday(h.created_at) DESC,h.rowid DESC LIMIT 1)>0)))))
+          AND (inv.reward_base='all' OR ${basic('inv')})))
   ))`;
 }
 

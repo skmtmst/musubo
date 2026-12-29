@@ -236,7 +236,8 @@ export default function BellNotifications({
     const day = formatYmd(item.createdAt)
     return {
       id: `${item.sourceAccountId}:${item.id}`,
-      title: accountId ? item.title : `${item.sourceAccountName}：${item.title}`,
+      // 請求は会社で1つなので、店の名前を付けない。
+      title: accountId || item.eventType === 'billing_payment_failed' ? item.title : `${item.sourceAccountName}：${item.title}`,
       body: item.body,
       kind: isSystemNotification(item) ? 'system' : 'other',
       unread: !item.isRead,

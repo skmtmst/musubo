@@ -814,6 +814,14 @@ CREATE TABLE agencies (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE agency_active_counts (
+  agency_id TEXT NOT NULL REFERENCES agencies(id),
+  month TEXT NOT NULL,
+  active INTEGER NOT NULL CHECK (active >= 0),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (agency_id, month)
+);
+
 CREATE TABLE agency_payouts (
   id TEXT PRIMARY KEY,
   agency_id TEXT NOT NULL REFERENCES agencies(id),
@@ -825,6 +833,17 @@ CREATE TABLE agency_payouts (
   cancelled_at TEXT,
   cancelled_by TEXT,
   cancel_reason TEXT
+);
+
+CREATE TABLE agency_reward_choices (
+  id TEXT PRIMARY KEY,
+  agency_id TEXT NOT NULL REFERENCES agencies(id),
+  pattern_id TEXT NOT NULL REFERENCES agency_reward_patterns(id),
+  effective_month TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_by_name TEXT NOT NULL,
+  created_at TEXT NOT NULL
 );
 
 CREATE TABLE agency_reward_entries (
@@ -847,6 +866,32 @@ CREATE TABLE agency_reward_entries (
   reward_yen INTEGER NOT NULL,
   created_at TEXT NOT NULL,
   UNIQUE (invoice_id, kind, refunded_total_yen)
+);
+
+CREATE TABLE agency_reward_pattern_terms (
+  id TEXT PRIMARY KEY,
+  pattern_id TEXT NOT NULL REFERENCES agency_reward_patterns(id),
+  rate_permille INTEGER NOT NULL CHECK (rate_permille BETWEEN 0 AND 1000),
+  base TEXT NOT NULL CHECK (base IN ('basic', 'all')),
+  months INTEGER CHECK (months BETWEEN 1 AND 60),
+  -- 紹介の数で上げる段。[{"from":5,"ratePermille":250}]。少ない順。無い時は []。
+  tiers_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(tiers_json)),
+  effective_month TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_by_name TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE agency_reward_patterns (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  -- 代理店を追加する時に、最初から選ばれる1つ。
+  standard INTEGER NOT NULL DEFAULT 0 CHECK (standard IN (0, 1)),
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  -- 消しても、過去の計算のために行は残す。
+  deleted_at TEXT
 );
 
 CREATE TABLE agency_reward_terms (
@@ -6186,6 +6231,12 @@ CREATE TABLE musubo_line_usage (
 , contracted_linked_slots INTEGER NOT NULL DEFAULT 1
   CHECK (contracted_linked_slots >= 1));
 
+CREATE TABLE musubo_past_options_subscriptions (
+  subscription_id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE musubo_pending_additions (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL REFERENCES tenants(id),
@@ -10986,9 +11037,17 @@ CREATE UNIQUE INDEX idx_agencies_email ON agencies(lower(email));
 
 CREATE UNIQUE INDEX idx_agency_payouts_active ON agency_payouts(agency_id, month) WHERE cancelled_at IS NULL;
 
+CREATE INDEX idx_agency_reward_choices_agency ON agency_reward_choices(agency_id, effective_month, created_at);
+
 CREATE INDEX idx_agency_reward_entries_agency ON agency_reward_entries(agency_id, month);
 
 CREATE INDEX idx_agency_reward_entries_tenant ON agency_reward_entries(tenant_id);
+
+CREATE INDEX idx_agency_reward_pattern_terms_pattern ON agency_reward_pattern_terms(pattern_id, effective_month, created_at);
+
+CREATE UNIQUE INDEX idx_agency_reward_patterns_name ON agency_reward_patterns(name) WHERE deleted_at IS NULL;
+
+CREATE UNIQUE INDEX idx_agency_reward_patterns_standard ON agency_reward_patterns(standard) WHERE standard = 1 AND deleted_at IS NULL;
 
 CREATE INDEX idx_agency_reward_terms_agency ON agency_reward_terms(agency_id, effective_month, created_at);
 

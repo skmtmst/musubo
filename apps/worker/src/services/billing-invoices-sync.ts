@@ -11,7 +11,7 @@ import {
 } from '@line-crm/db';
 
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
-import { stripeApi, stripeExpandableId, stripeInvoiceSubscriptionId, type StripeEnv, type StripeInvoice } from './stripe-api.js';
+import { stripeApi, stripeExpandableId, stripeInvoiceServicePeriod, stripeInvoiceSubscriptionId, type StripeEnv, type StripeInvoice } from './stripe-api.js';
 
 const DAY_SECONDS = 24 * 60 * 60;
 const INITIAL_MONTHS = 12;
@@ -55,6 +55,7 @@ export function billingInvoiceInput(
   const createdAt = timestampIso(invoice.created) ?? input.syncedAt ?? toJstString(new Date());
   const paidAt = timestampIso(invoice.status_transitions?.paid_at)
     ?? (invoice.status === 'paid' ? input.fallbackPaidAt ?? createdAt : null);
+  const period = stripeInvoiceServicePeriod(invoice);
   return {
     id: invoice.id,
     tenantId: input.tenantId,
@@ -66,8 +67,8 @@ export function billingInvoiceInput(
     amountRefunded: refundedAmount(invoice),
     currency: (invoice.currency || 'jpy').toLowerCase(),
     interval: invoiceInterval(invoice),
-    periodStart: timestampIso(invoice.period_start),
-    periodEnd: timestampIso(invoice.period_end),
+    periodStart: timestampIso(period?.start ?? invoice.period_start),
+    periodEnd: timestampIso(period?.end ?? invoice.period_end),
     paidAt,
     hostedInvoiceUrl: invoice.hosted_invoice_url ?? null,
     rawUpdatedAt: createdAt,

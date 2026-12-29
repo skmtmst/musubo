@@ -27,6 +27,7 @@ export const ROUTE_PENDING_LAYOUTS = {
   '/notifications': { title: '通知', variant: 'detail', fixedTitle: true },
   '/restaurant-test/dashboard': { title: 'ダッシュボード', variant: 'dashboard', fixedTitle: true },
   '/settings/ai-connect': { title: 'AI とつなぐ', variant: 'detail', fixedTitle: true },
+  '/settings/billing': { title: '請求', variant: 'detail', fixedTitle: true },
   '/settings/connections': { title: '連携', variant: 'detail', fixedTitle: true },
   '/staff/edit': { title: '権限者を開いています', variant: 'detail', fixedTitle: false },
   '/tags': { title: 'タグ', variant: 'detail', fixedTitle: true },
