@@ -40,6 +40,7 @@ import { canAdministerRole, useStaffRole } from '@/lib/staff-role'
 /** 読み取りAPIが返す操作した人と理由、お客さまの情報を削除した印（1）。未取得は値を作らずに表示する。 */
 type PaymentRecordWithActor = PaymentRecord & { actorLabel?: string | null; customerRedacted?: 0 | 1 }
 import styles from './payments.module.css'
+import RefundReviewList from './refund-review-list'
 import { withHonorific } from '@line-crm/shared'
 import { DELETED_CUSTOMER_LABEL, DELETED_CUSTOMER_REFUND_REASON } from './labels'
 
@@ -93,6 +94,7 @@ export default function PaymentRecords({ accountId, canEdit }: { accountId: stri
   const [refunding, setRefunding] = useState(false)
   const refundInFlightRef = useRef(false)
   const [refundError, setRefundError] = useState<string | null>(null)
+  const [refundReviewRevision, setRefundReviewRevision] = useState(0)
   const preparing = usePreparingDialog()
   const generation = useRef(0)
   const [exporting, setExporting] = useState(false)
@@ -193,7 +195,9 @@ export default function PaymentRecords({ accountId, canEdit }: { accountId: stri
         notifyToast('このお客さまの情報は削除されました。一覧を読み直したので、もう一度返金してください。', { tone: 'error' })
         return
       }
-      setRefundError(isConflictResponse(cause) && cause.code === 'simulation_only'
+      setRefundError(isConflictResponse(cause) && cause.code === 'customer_refund_review_required'
+        ? '自動で返金できなかったため、返金の要対応に記録しました。決済サービスの状態を確認してください。'
+        : isConflictResponse(cause) && cause.code === 'simulation_only'
         ? 'この支払いは模擬返金できません。Stripe の管理画面で状態を確認してください。'
         : isConflictResponse(cause) && cause.code === 'refund_idempotency_conflict'
           ? '前の操作と返金内容が異なります。窓を閉じて、もう一度操作してください。'
@@ -202,7 +206,7 @@ export default function PaymentRecords({ accountId, canEdit }: { accountId: stri
               : '返金できませんでした。Stripe の管理画面で状態を確かめてください。')
       return
     } finally {
-      if (operationScope === refundScope.current) { refundInFlightRef.current = false; setRefunding(false) }
+      if (operationScope === refundScope.current) { refundInFlightRef.current = false; setRefunding(false); setRefundReviewRevision(value => value + 1) }
     }
     if (operationScope !== refundScope.current) return
     refundAttempt.current = null
@@ -265,6 +269,8 @@ export default function PaymentRecords({ accountId, canEdit }: { accountId: stri
           <p className={styles.footNote}><Info size={16} aria-hidden="true" />返金は確かめの窓のあとに 2 回目の確かめ（金額を入れる）で行います。数え方は「？」の中。</p>
         </>
       )}
+
+      <RefundReviewList key={accountId} accountId={accountId} canEdit={canEdit} refreshRevision={refundReviewRevision} />
 
       <Dialog open={linkPreview !== null} title="支払いのリンク（試験モード）" description={`${withHonorific(linkPreview?.name ?? '')}用のリンクを作りました。いまは模擬なので、LINE には送っていません。`}
         cancelLabel="閉じる" onCancel={() => setLinkPreview(null)}>
