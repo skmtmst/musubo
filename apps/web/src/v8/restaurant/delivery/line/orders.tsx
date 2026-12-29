@@ -15,6 +15,6 @@ export default function LineOrders({ connection }: { connection: UberDirectConne
       <StatusBadge tone={badge.tone} size="delivery">{badge.label}</StatusBadge>
       {connection.connected && !connection.broken ? <Button href="/restaurant-test/delivery?view=settings">設定を開く</Button> : <Button href="/settings/connections">連携を開く</Button>}
     </div></Card>
-    <ListState kind="empty" title="注文はまだありません" description="注文の受け付けは準備中です。先に、メニューと値段を決めておけます。" />
+    <ListState kind="empty" title="注文はまだありません" description="注文の受け付けは、まだ始められません。先に、メニューと値段を決めておけます。" />
   </>
 }

@@ -1,9 +1,9 @@
 /* デリバリー。1つの話題を1枚のカードにして、縦に並べる。 */
 .body { display: flex; flex-direction: column; gap: var(--space-16); min-width: 0; margin: 0; padding: 0; border: 0; }
 .fields { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-16); }
-.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: var(--space-8); }
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-20) * 20)), 1fr)); gap: var(--space-8); }
 .below { margin-top: var(--space-8); }
-.field { flex: 0 1 208px; min-width: 0; }
+.field { flex: 0 1 calc(var(--space-16) * 13); min-width: 0; }
 .text { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-label); }
 .split { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-24); margin: 0; padding: var(--space-12); border-radius: var(--radius-control); background: var(--color-canvas-sunken); color: var(--color-ink); font-size: var(--text-label); }
 .stack { width: 100vw; max-width: 100%; display: flex; flex-direction: column; gap: var(--space-12); min-width: 0; }
@@ -16,15 +16,15 @@
 /* つないだ Uber Direct の札。横いっぱいの1行。 */
 .direct { display: flex; flex-flow: row wrap; align-items: center; gap: var(--space-12) var(--space-16); }
 .directMark { border-radius: var(--radius-pill); }
-.directWords { display: flex; flex: 1 1 200px; flex-direction: column; min-width: 0; color: var(--color-ink); font-size: var(--text-label); }
+.directWords { display: flex; flex: 1 1 calc(var(--space-20) * 10); flex-direction: column; min-width: 0; color: var(--color-ink); font-size: var(--text-label); }
 
 /* 押すと窓が開く、料理の一覧。 */
 .menus { margin: 0; padding: 0; list-style: none; }
-.menu { display: grid; grid-template-columns: auto minmax(0, 1fr) 184px 112px 20px; align-items: center; column-gap: var(--space-24); padding: var(--space-16) var(--space-24); color: var(--color-ink); cursor: pointer; }
+.menu { display: grid; grid-template-columns: auto minmax(0, 1fr) calc(var(--space-8) * 23) calc(var(--space-16) * 7) var(--space-20); align-items: center; column-gap: var(--space-24); padding: var(--space-16) var(--space-24); color: var(--color-ink); cursor: pointer; }
 .menu[data-fixed] { cursor: default; }
 .menu + .menu { border-top: 1px solid var(--color-hairline); }
 .menu:not([data-fixed]):hover { background: var(--color-canvas-sunken); }
-.menu:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.menu:focus-visible { outline: var(--polish-focus-width) solid var(--polish-focus); outline-offset: calc(var(--polish-focus-width) * -1); }
 .menuMark { display: grid; padding: var(--space-16); place-items: center; border-radius: var(--radius-control); background: var(--color-canvas-sunken); color: var(--color-ink-secondary); }
 .menuName { display: grid; gap: var(--space-4); min-width: 0; font-size: var(--text-section); font-weight: 600; }
 .menuPrice { display: grid; gap: var(--space-4); justify-items: end; font-size: var(--text-section); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -35,8 +35,8 @@
 /* 料理の窓。 */
 .group { display: grid; gap: var(--space-8); padding-top: var(--space-16); border-top: 1px solid var(--color-hairline); color: var(--color-ink); font-size: var(--text-label); }
 .options { display: grid; gap: var(--space-8); }
-.option { display: grid; grid-template-columns: minmax(0, 1fr) 112px 152px auto; align-items: center; gap: var(--space-8); }
-.priceRow { display: grid; grid-template-columns: 200px minmax(0, 1fr); align-items: center; gap: var(--space-16); }
+.option { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--space-16) * 7) calc(var(--space-8) * 19) auto; align-items: center; gap: var(--space-8); }
+.priceRow { display: grid; grid-template-columns: calc(var(--space-20) * 10) minmax(0, 1fr); align-items: center; gap: var(--space-16); }
 .gain { display: block; color: var(--color-ink); font-size: var(--text-title); font-variant-numeric: tabular-nums; }
 .gain[data-low] { color: var(--color-danger); }
 

@@ -1148,6 +1148,11 @@
     "official_profile_url"
    ]
   },
+  "line_delivery_menus": {
+   "notMedia": [
+    "options_json"
+   ]
+  },
   "line_message_unsends": {
    "notMedia": [
     "line_message_account_key",

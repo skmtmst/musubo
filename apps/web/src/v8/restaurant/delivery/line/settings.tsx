@@ -27,7 +27,7 @@ function missingFor(value: LineDeliverySettings): Array<{ text: string; action?:
   // お支払いの土台がまだ無い間は、お店が何をしても進まない。押す物を出さない。
   const preparing = !value.payments && !value.legalNotice && value.ratePercent === null
   return [
-    ...(preparing ? [{ text: '注文の受け付けは準備中です。使えるようになるまで、メニューと値段を決めておけます' }] : []),
+    ...(preparing ? [{ text: '注文の受け付けは、まだ始められません。先に、メニューと値段を決めておけます' }] : []),
     ...(value.uberDirect ? [] : [{ text: 'Uber Direct がつながっていません', action: { label: '連携を開く', href: '/settings/connections' } }]),
     ...(value.payments || preparing ? [] : [{ text: 'カードのお支払いがつながっていません', action: { label: '連携を開く', href: '/settings/connections' } }]),
     ...(value.legalNotice || preparing ? [] : [{ text: '特定商取引法に基づく表示がありません', action: { label: '登録する', href: '/booking/menus?tab=payments' } }]),
