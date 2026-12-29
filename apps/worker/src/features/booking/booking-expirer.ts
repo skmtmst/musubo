@@ -191,6 +191,13 @@ export async function runExpirer(
     logger.error("services_booking_expirer_failed");
   }
 
+  // 停止や障害が長引いた分は、期限から1日を過ぎたら送らずに閉じる。古い予約の知らせを後から届けない。
+  await db.prepare(`UPDATE booking_operation_runs SET status='skipped',error_code='expired_notice_stale',completed_at=?
+    WHERE kind='confirmation_line' AND status IN ('queued','retry_wait') AND error_code IS NOT 'delivery_unknown'
+      AND idempotency_key=booking_id||':confirmation-line:expired'
+      AND EXISTS (SELECT 1 FROM bookings b WHERE b.id=booking_operation_runs.booking_id AND b.status='expired'
+        AND ${bookingRequestDeadlineSql('b')} < julianday(?, '-1 day'))`)
+    .bind(params.now.toISOString(), params.now.toISOString()).run();
   // 状態確定と同じ取引で残した通知を回収する。結果不明は自動再送しない。
   const notices = await db.prepare(`SELECT b.id,b.line_account_id FROM bookings b
     JOIN booking_operation_runs op ON op.booking_id=b.id AND op.line_account_id=b.line_account_id

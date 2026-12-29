@@ -429,6 +429,25 @@ describe('予約のルール approvalMode', () => {
     expect(getBooking(body.booking_id).status).toBe('requested');
     expect((await decision(body.booking_id,'reject')).status).toBe(200);
   });
+  test('支払い済みの申込は24時間を過ぎても承認できる', async () => {
+    hotel();
+    const body=await (await liffCreate('paid-late')).json() as {booking_id:string};
+    sqlite.prepare(`INSERT INTO booking_payments
+      (id,line_account_id,booking_id,amount,provider,provider_payment_id,idempotency_key,status,created_at,updated_at)
+      VALUES ('pay-late','account-am',?,1000,'fake','fake-late','booking:late','paid','2026-10-20','2026-10-20')`).run(body.booking_id);
+    vi.setSystemTime(new Date('2026-10-22T12:00:00.000Z'));
+    expect((await runExpirer(db,{now:new Date(),sender:vi.fn(async()=>{})})).expired).toBe(0);
+    expect((await decision(body.booking_id,'approve')).status).toBe(200);
+    expect(getBooking(body.booking_id).status).toBe('confirmed');
+  });
+  test.each([['1日以内','2026-10-22T11:59:00Z',1,'succeeded'],['1日を過ぎた','2026-10-22T12:00:01Z',0,'skipped']] as const)('期限から%s期限切れの知らせの扱い', async (_label,now,sent,status) => {
+    hotel();const body=await (await liffCreate('stale-'+status)).json() as {booking_id:string};
+    await flush();
+    const sender=vi.fn(async()=>{});
+    expect((await runExpirer(db,{now:new Date(now),sender})).expired).toBe(1);
+    expect(sender).toHaveBeenCalledTimes(sent);
+    expect(sqlite.prepare("SELECT status FROM booking_operation_runs WHERE idempotency_key=?").get(body.booking_id+':confirmation-line:expired')).toEqual({status});
+  });
   test('承認を同時に押しても一件だけ確定する',async()=>{
     hotel();const body=await (await liffCreate('approve-race')).json() as {booking_id:string};
     const responses=await Promise.all([decision(body.booking_id,'approve'),decision(body.booking_id,'approve')]);
