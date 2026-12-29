@@ -427,3 +427,13 @@ it('支払いの一覧から開く引き出しは、対象が無い間は何も�
   view.rerender(<SettledPaymentsDrawer target={{ id: 'aff-1', name: '山田太郎' }} accountId="acc-1" readonly={false} onClose={() => {}} />)
   expect(await screen.findByText('明細はまだ作っていません')).toBeTruthy()
 })
+
+it.each([
+  ['差し引きだけ', { deduction: 300, returned: 0 }, '差し引き ¥300 で0円になり、振込はありません'],
+  ['返す分と相殺', { deduction: 300, returned: 300 }, '差し引き ¥300・返す分 ¥300 で0円になり、振込はありません'],
+])('0円の確定（%s）は、相殺した中身を出す', async (_name, over, text) => {
+  server.items = [record({ amount: 0, conversionCount: 0, transferRequired: false, ...over })]
+  show()
+  expect(await screen.findByText(text)).toBeTruthy()
+  expect(screen.getByRole('button', { name: '明細を作る' })).toBeTruthy()
+})

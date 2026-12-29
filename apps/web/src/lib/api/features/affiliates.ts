@@ -237,7 +237,7 @@ export const affiliatesMethods = {
       data: { lineAccountId: string; expectedVersion: number },
       stepUpToken: string,
       idempotencyKey: string,
-    ) => fetchApi<ApiResponse<AffiliatePayoutBatch & { downloadUrl: string }>>(
+    ) => fetchApi<ApiResponse<AffiliatePayoutBatch & { /** 振り込む人がいない時は null */ downloadUrl: string | null }>>(
       `/api/affiliate-payout-batches/${encodeURIComponent(batchId)}/export`,
       {
         method: 'POST',

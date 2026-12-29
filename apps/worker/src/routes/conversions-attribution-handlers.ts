@@ -4,7 +4,7 @@ import { fail } from '../lib/fail.js';
 import { getAttributionDecisionView } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { readApprovalDecision, offerActionFailureMessage, BULK_APPROVAL_MAX_ITEMS, BulkApprovalItemResult, isEventVisibleToStaff, bulkItemAccountId, bulkApprovalReviewCheck, verifyBulkApprovalAccountScope } from './conversions-definition.js';
-import { followupLeftMessage, runConversionApproval } from './conversion-approval-run.js';
+import { followupLeftMessage, returnLimitMessage, runConversionApproval } from './conversion-approval-run.js';
 import type { Context } from 'hono';
 
 export const get__api_conversions_events_id_attribution_1 = async (c: Context<Env, "/api/conversions/events/:id/attribution">) => {
@@ -83,6 +83,14 @@ export const patch__api_conversions_events_id_approval_2 = async (c: Context<Env
           error: '記録した当時の報酬額を確認できないため、承認できませんでした。対応方法が決まるまでこのままにしてください。',
           data: { id: eventId, currentStatus: run.currentStatus },
         }, 422, ["status","expectedStatus"]);
+    }
+    if (run.kind === 'return_limit') {
+      return inputError(c, {
+          success: false,
+          code: 'approval_return_limit',
+          error: returnLimitMessage(run.amount),
+          data: { id: eventId, currentStatus: run.currentStatus, amount: run.amount },
+        }, 422, []);
     }
     // 保存できたか分からない。500 を返し、画面には「結果を確認できない」と扱わせる。
     if (run.kind === 'unverified') throw run.cause;
@@ -169,6 +177,10 @@ export const post__api_conversions_approvals_bulk_3 = async (c: Context<Env, "/a
               ? 'Attributed conversion event not found'
               : '記録した当時の報酬額を確認できないため承認できません',
           });
+          continue;
+        }
+        if (run.kind === 'return_limit') {
+          result.failed.push({ id: itemId, error: returnLimitMessage(run.amount) });
           continue;
         }
         // 保存できたか分からない。失敗にも成功にも数えず、確かめてもらう。

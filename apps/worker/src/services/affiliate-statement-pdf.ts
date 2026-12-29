@@ -1,19 +1,29 @@
+const MONTHS_PER_LINE = 6;
+const MONTHS_SHOWN = 24;
+/** 返した分を差し引いた月。1行が紙の幅を越えないように分け、多い時は残りの数だけを書く。 */
+function returnedMonthLines(months: string[]): string[] {
+  const shown = months.slice(0, MONTHS_SHOWN);
+  const lines: string[] = [];
+  for (let at = 0; at < shown.length; at += MONTHS_PER_LINE) lines.push(`${at === 0 ? 'Returned for: ' : '  '}${shown.slice(at, at + MONTHS_PER_LINE).join(', ')}`);
+  return months.length > shown.length ? [...lines, `  and ${months.length - shown.length} more months`] : lines;
+}
+
 export function simplePdf(snapshot: {
   affiliateCode: string; periodFrom: string; periodTo: string; totalAmount: number; currency: string;
-  grossAmount?: number; deductionAmount?: number; exportedBy?: string; exportedAt?: string;
+  grossAmount?: number; deductionAmount?: number; returnedAmount?: number; returnedFrom?: string[]; exportedBy?: string; exportedAt?: string;
 }): Uint8Array {
   const ascii = (value: string) => value.replace(/[^\x20-\x7E]/g, '?').replace(/[()\\]/g, '\\$&');
   const deduction = snapshot.deductionAmount ?? 0;
+  const returned = snapshot.returnedAmount ?? 0;
   const lines = [
     'Affiliate payment statement',
     ...(snapshot.exportedBy && snapshot.exportedAt ? [`Exported by: ${ascii(snapshot.exportedBy)}`, `Exported at: ${ascii(snapshot.exportedAt)}`] : []),
     `Affiliate: ${ascii(snapshot.affiliateCode)}`,
     `Period: ${ascii(snapshot.periodFrom)} - ${ascii(snapshot.periodTo)}`,
-    // 取消の差し引きがあるときだけ内訳を分けて出す。
-    ...(deduction > 0 ? [
-      `Gross: ${snapshot.currency} ${snapshot.grossAmount ?? snapshot.totalAmount + deduction}`,
-      `Adjustment: -${snapshot.currency} ${deduction}`,
-    ] : []),
+    // 取消の差し引きか、差し引いた分を返す額があるときだけ内訳を分けて出す。
+    ...(deduction > 0 || returned > 0 ? [`Gross: ${snapshot.currency} ${snapshot.grossAmount ?? snapshot.totalAmount + deduction - returned}`] : []),
+    ...(deduction > 0 ? [`Adjustment: -${snapshot.currency} ${deduction}`] : []),
+    ...(returned > 0 ? [`Adjustment returned: +${snapshot.currency} ${returned}`, ...returnedMonthLines(snapshot.returnedFrom ?? []).map(ascii)] : []),
     `Amount: ${snapshot.currency} ${snapshot.totalAmount}`,
   ];
   const stream = `BT /F1 14 Tf 72 760 Td ${lines.map((line, index) => `${index ? '0 -24 Td ' : ''}(${line}) Tj`).join(' ')} ET`;

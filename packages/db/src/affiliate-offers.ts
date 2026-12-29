@@ -1,3 +1,4 @@
+import { secondReturnAmount, secondReturnNeededSql } from './affiliate-settlement-carry.js';
 import { hasConversionApprovalRevision } from './conversion-approval-revision.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
@@ -326,13 +327,14 @@ async function findOfferLink(
  *   - `true`          — row was updated (status changed)
  *   - `'already_set'` — row exists and attributed but status was already this value
  *   - `'conflict'`    — someone changed the decision while this one was being finished
+ *   - `'return_limit'` — re-approval would need a second return of a deduction
  *   - `false`         — row not found or not affiliate-attributed
  */
 export async function setConversionApproval(
   db: D1Database,
   eventId: string,
   status: 'approved' | 'rejected',
-): Promise<boolean | 'already_set' | 'conflict'> {
+): Promise<boolean | 'already_set' | 'conflict' | 'return_limit'> {
   const now = jstNow();
   // 版管理下の案件なのに記録時刻の版が無い成果を
   // 承認すると現在額で固まるため、状態を変えずに拒む（false）。通すときは
@@ -357,10 +359,11 @@ export async function setConversionApproval(
 
   // 変わらなかった時は、もともと同じ判断か、対象が無い。台帳の残りは上の書き込みで済んでいる。
   const existing = await db
-    .prepare(`SELECT 1 AS found FROM conversion_events WHERE id = ? AND affiliate_id IS NOT NULL`)
+    .prepare(`SELECT approval_status FROM conversion_events WHERE id = ? AND affiliate_id IS NOT NULL`)
     .bind(eventId)
-    .first<{ found: number }>();
+    .first<{ approval_status: string | null }>();
   if (!existing) return false;
+  if (status === 'approved' && existing.approval_status !== 'approved' && await secondReturnAmount(db, eventId) !== null) return 'return_limit';
   return await finishApprovalDecision(db, eventId, status, now) === status ? 'already_set' : 'conflict';
 }
 
@@ -381,7 +384,8 @@ async function writeApprovalDecision(
     db.prepare(
       `UPDATE conversion_events
           SET approval_status = ?, approved_at = ?${hasRevision ? ', approval_revision = approval_revision + 1' : ''}
-        WHERE id = ? AND affiliate_id IS NOT NULL AND ${matches}`,
+        WHERE id = ? AND affiliate_id IS NOT NULL AND ${matches}${
+        status === 'approved' ? ` AND NOT ${secondReturnNeededSql('conversion_events.id')}` : ''}`,
     ).bind(status, now, eventId, ...binds),
     ...rewardLedgerStatements(db, eventId, status, now),
   ]);
@@ -615,9 +619,11 @@ export async function releaseApprovalNotification(
 export type ApprovalDecisionStatus = 'pending' | 'approved' | 'rejected';
 
 export interface ApprovalDecisionResult {
-  outcome: 'updated' | 'already_set' | 'conflict' | 'not_found' | 'unbillable';
+  outcome: 'updated' | 'already_set' | 'conflict' | 'not_found' | 'unbillable' | 'return_limit';
   /** 判断時点の状態。NULLは未判断(pending)として返す。 */
   currentStatus: ApprovalDecisionStatus;
+  /** return_limit の時だけ。この仕組みでは返せず、手で払う額。 */
+  amount?: number;
 }
 
 /**
@@ -684,6 +690,10 @@ export async function decideConversionApproval(
     await syncRewardLedger(db, eventId, status, now);
     const currentStatus = await finishApprovalDecision(db, eventId, status, now);
     return { outcome: currentStatus === status ? 'already_set' : 'conflict', currentStatus };
+  }
+  if (status === 'approved' && current === expectedStatus) {
+    const amount = await secondReturnAmount(db, eventId);
+    if (amount !== null) return { outcome: 'return_limit', currentStatus: current, amount };
   }
   return { outcome: 'conflict', currentStatus: current };
 }

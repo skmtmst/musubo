@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import { AffiliateShell } from './frame'
-import { forgetPayoutExportMemory } from './payout-export-memory'
+import { forgetPayoutExportMemory, holdPayoutExport, readHeldPayoutExport } from './payout-export-memory'
 
 vi.mock('@/lib/session-snapshot', async (original) => ({ ...await original<typeof import('@/lib/session-snapshot')>(), readSessionSnapshot: () => ({ stepUpMethod: 'password' }) }))
 vi.mock('next/navigation', () => ({
@@ -17,11 +17,12 @@ vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePa
 const toastSpy = vi.hoisted(() => vi.fn())
 vi.mock('@/components/shared/toast', async (original) => ({ ...await original<typeof import('@/components/shared/toast')>(), notifyToast: toastSpy }))
 import PaymentTab from './payment'
+import { PayoutStepUpDialog } from './payment-dialogs'
 
 const PERIOD = { periodFrom: '2026-10-01T00:00:00.000Z', periodTo: '2026-10-31T14:59:59.999Z' }
 const person = { affiliateId: 'aff-1', affiliateName: '山田太郎', code: 'aff-1', amount: 1000, grossAmount: 1000, deduction: 0, conversionCount: 1, bankProfileRegistered: true }
 const batch = (id: string, state = 'created') => ({
-  id, lineAccountId: 'acc-1', settlementId: 'stl-1', totalAmount: 70400, currency: 'JPY', lineCount: 38, state, bankFormat: 'zengin_csv',
+  id, lineAccountId: 'acc-1', settlementId: 'stl-1', totalAmount: 70400, currency: 'JPY', lineCount: 40, payeeCount: 38, state, bankFormat: 'zengin_csv',
   fileChecksum: null, version: 3, downloadExpiresAt: null, createdAt: '2026-11-01T00:00:00Z',
 })
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -31,7 +32,7 @@ const exportedElsewhere = () => json({ success: false, error: 'この締めの�
 const closedNotice = () => screen.getByText(/に締めた記録を読み出しました/).textContent
 
 type Sent = { path: string; key: string | null; body: { expectedVersion?: number } }
-const server = { create: null as null | (() => Promise<Response> | Response), exportCsv: null as null | (() => Promise<Response> | Response), resume: null as null | ReturnType<typeof batch>, reads: null as null | (() => Response), close: null as null | (() => Promise<Response>), stepUp: null as null | (() => Promise<Response>), closed: true, creates: [] as Sent[], exports: [] as Sent[] }
+const server = { create: null as null | (() => Promise<Response> | Response), exportCsv: null as null | (() => Promise<Response> | Response), resume: null as null | ReturnType<typeof batch>, reads: null as null | (() => Promise<Response> | Response), close: null as null | (() => Promise<Response>), stepUp: null as null | (() => Promise<Response>), closed: true, creates: [] as Sent[], exports: [] as Sent[] }
 
 beforeEach(() => {
   flushListUrlState()
@@ -83,7 +84,7 @@ it('もう作ってある時は新しく作っていないと伝え、すでに�
   server.exportCsv = () => json({ success: true, data: { ...batch('b-old', 'exported'), downloadUrl: '/dl/x.csv' } })
   render(view('acc-1'))
   await pressCsv()
-  const notice = await screen.findByText(/この締めの振込データはすでにあります（38 件・¥70,400）/)
+  const notice = await screen.findByText(/この締めの振込データはすでにあります（38 人・¥70,400）/)
   expect(closedNotice()).toContain('全員分の支払明細を発行済みです。銀行用CSVの準備を続けられます。')
   expect(notice.textContent).not.toContain('失敗')
   fireEvent.click(screen.getByRole('button', { name: 'すでにある振込データを開く' }))
@@ -110,7 +111,7 @@ it('別の振込データが先に書き出されていたら理由を出し、�
   render(view('acc-1'))
   await pressCsv()
   const dialog = await confirmExport()
-  await within(dialog).findByText(/別の振込データ（38 件・¥70,400）が、先に書き出されています。二重の振込を防ぐために止めました/)
+  await within(dialog).findByText(/別の振込データ（38 人・¥70,400）が、先に書き出されています。二重の振込を防ぐために止めました/)
   expect(dialog.textContent).not.toContain('失敗')
   expect(within(dialog).queryByRole('button', { name: '確認して書き出す' })).toBeNull()
   expect(within(dialog).queryByLabelText('パスワード')).toBeNull()
@@ -456,4 +457,174 @@ it.each([
   expect(screen.getByText('まだ締めていません')).toBeTruthy()
   expect(screen.queryByText(/件を締めました/)).toBeNull()
   expect(toastSpy).toHaveBeenCalledWith(expect.stringMatching(toast), expect.anything())
+})
+
+it('店を替えずに画面を離れただけなら、切り替え前の店の知らせを出さない', async () => {
+  const late = delayed()
+  server.closed = false
+  server.close = late.wait
+  const ui = render(view('acc-1'))
+  const close = await screen.findByRole('button', { name: /期間を締める/ })
+  await waitFor(() => expect(close).toHaveProperty('disabled', false))
+  fireEvent.click(close)
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '締める' }))
+  toastSpy.mockClear()
+  ui.unmount()
+  await late.answer(json({ success: false }, 503))
+  expect(toastSpy).not.toHaveBeenCalled()
+})
+
+const closeResult = (kind: string) => json({ success: true, data: { kind, settlementId: 'stl-old', totalAmount: 9999, conversionCount: 9, version: 1, closedAt: '2026-10-31T15:00:00Z' } })
+const otherLedger = () => json({ success: true, data: { settlementId: 'stl-other', state: 'closed', version: 1, closedAt: '2026-10-31T15:00:00Z', totalAmount: 1000, conversionCount: 1, ...PERIOD, batch: null, affiliates: [] } })
+const noLedger = () => json({ success: true, data: null })
+const UNSURE = '切り替え前の店の締めが済んだか、確認できていません。その店に戻って確かめてください。'
+it.each([
+  ['503の後、別の締めの台帳があった', () => json({ success: false }, 503), otherLedger, UNSURE],
+  ['503の後、台帳が無かった', () => json({ success: false }, 503), noLedger, UNSURE],
+  ['503の後、台帳を読めなかった', () => json({ success: false }, 503), () => json({ success: false }, 503), UNSURE],
+  ['対象が変わったと断られた後、台帳が無かった', () => json({ success: false, error: '変わりました', code: 'VERSION_CONFLICT' }, 409), noLedger, UNSURE],
+  ['締めてあると答えた後、台帳を読めなかった', () => closeResult('duplicate'), () => json({ success: false }, 503), '切り替え前の店の期間を締めました。その店に戻ると続けられます。'],
+  ['締めてあると答えた後、台帳があった', () => closeResult('duplicate'), otherLedger, '切り替え前の店の期間を締めました。その店に戻ると続けられます。'],
+])('%s時、締めを確かめている間に店を替えていたら、前の店の知らせを1回だけ出す', async (_name, answer, ledger, message) => {
+  const late = delayed()
+  const asked = vi.fn(late.wait)
+  server.closed = false
+  server.close = async () => { server.reads = asked; return answer() }
+  const ui = render(view('acc-1'))
+  const close = await screen.findByRole('button', { name: /期間を締める/ })
+  await waitFor(() => expect(close).toHaveProperty('disabled', false))
+  fireEvent.click(close)
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '締める' }))
+  await waitFor(() => expect(asked).toHaveBeenCalledTimes(1))
+  server.reads = null
+  ui.rerender(view('acc-2'))
+  await screen.findByText('山田太郎')
+  toastSpy.mockClear()
+  await late.answer(ledger())
+  await waitFor(() => expect(toastSpy).toHaveBeenCalled())
+  expect(toastSpy.mock.calls.map(([text]) => text)).toEqual([message])
+  expect(screen.getByText('まだ締めていません')).toBeTruthy()
+})
+
+it('締めを確かめている間に画面を離れただけなら、切り替え前の店の知らせを出さない', async () => {
+  const late = delayed()
+  const asked = vi.fn(late.wait)
+  server.closed = false
+  server.close = async () => { server.reads = asked; return json({ success: false }, 503) }
+  const ui = render(view('acc-1'))
+  const close = await screen.findByRole('button', { name: /期間を締める/ })
+  await waitFor(() => expect(close).toHaveProperty('disabled', false))
+  fireEvent.click(close)
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '締める' }))
+  await waitFor(() => expect(asked).toHaveBeenCalledTimes(1))
+  toastSpy.mockClear()
+  ui.unmount()
+  await late.answer(noLedger())
+  expect(toastSpy).not.toHaveBeenCalled()
+})
+
+it('書き出しを待つ間に店を替え、振り込む人がいないと分かった時は、ファイルを受け取れるとは言わない', async () => {
+  const late = delayed()
+  server.resume = batch('b-old')
+  server.exportCsv = late.wait
+  const ui = render(view('acc-1'))
+  await pressCsv()
+  await confirmExport()
+  await waitFor(() => expect(server.exports).toHaveLength(1))
+  server.resume = null
+  ui.rerender(view('acc-2'))
+  await screen.findByText('山田太郎')
+  await late.answer(json({ success: true, data: { id: 'b-old', state: 'exported', version: 4, totalAmount: 0, payeeCount: 0, downloadUrl: null } }))
+  expect(toastSpy.mock.calls.map(([text]) => text)).toEqual(['切り替え前の店に、振込する人はいません。銀行用のファイルはありません。'])
+})
+
+/* 台帳の返事と同じ形。全員が0円の締めは、振込なしの人だけが並ぶ。 */
+const zeroLedger = (counts: object, state = 'exported') => () => json({ success: true, data: {
+  settlementId: 'stl-1', state: 'closed', version: 1, closedAt: '2026-10-31T15:00:00Z', totalAmount: 0, conversionCount: 1, ...PERIOD,
+  affiliates: [{ ...person, amount: 0, transferRequired: false, bankProfileRegistered: false, statementIssued: false }],
+  batch: { id: 'b-zero', state, lineCount: 3, version: 4, totalAmount: 0, ...counts },
+} })
+const NO_FILE = /振込する人はいません。銀行用のファイルはありません。/
+it.each([['控えがある', true], ['控えが無い', false]])('振り込む人が0人の書き出し済みデータは、%s時も受け取りを案内せず、画面を読み直しても同じ', async (_name, kept) => {
+  if (kept) holdPayoutExport('b-zero', { key: 'k-zero', version: 3 })
+  holdPayoutExport('b-other', { key: 'k-other', version: 3 })
+  server.reads = zeroLedger({ payeeCount: 0 })
+  for (let visit = 0; visit < 2; visit += 1) {
+    const ui = render(view('acc-1'))
+    await screen.findByText(NO_FILE)
+    const button = screen.getByRole('button', { name: '銀行用 CSV…' })
+    expect(button).toHaveProperty('disabled', true)
+    expect(document.body.textContent).not.toMatch(/受け取る|受け取れ|出力済み|書き出し済み|準備も作成済み/)
+    ui.unmount()
+    forgetPayoutExportMemory()
+  }
+  expect(readHeldPayoutExport('b-other')).toEqual({ key: 'k-other', version: 3 })
+  expect([server.creates.length, server.exports.length]).toEqual([0, 0])
+})
+
+it.each([
+  ['人数が分からない', { totalAmount: 1000 }, true, '銀行用 CSV を受け取る…'],
+  ['人数が分からず額も0円の', { totalAmount: 0 }, false, '銀行用 CSV は出力済み'],
+  ['0人なのに額がある', { payeeCount: 0, totalAmount: 500 }, true, '銀行用 CSV を受け取る…'],
+])('%s返事は、振り込む人がいないとは言わない', async (_name, counts, kept, label) => {
+  if (kept) holdPayoutExport('b-zero', { key: 'k-zero', version: 3 })
+  server.resume = { ...batch('b-zero', 'exported'), ...counts, payeeCount: (counts as { payeeCount?: number }).payeeCount } as ReturnType<typeof batch>
+  render(view('acc-1'))
+  await screen.findByRole('button', { name: label })
+  expect(document.body.textContent).not.toMatch(NO_FILE)
+})
+
+it('書き出しの返事が途切れ、読み直して0人の書き出し済みと分かったら、受け取りを案内せず窓を閉じる', async () => {
+  holdPayoutExport('b-other', { key: 'k-other', version: 3 })
+  server.resume = batch('b-zero')
+  server.exportCsv = () => json({ success: false }, 503)
+  render(view('acc-1'))
+  await pressCsv()
+  server.reads = zeroLedger({ payeeCount: 0 })
+  await confirmExport()
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(toastSpy.mock.calls.map(([text]) => text)).toContain('振込する人はいません。銀行用のファイルはありません。')
+  expect(screen.getByRole('button', { name: '銀行用 CSV…' })).toHaveProperty('disabled', true)
+  expect(document.body.textContent).not.toMatch(/受け取る|受け取れます/)
+  expect([readHeldPayoutExport('b-zero'), readHeldPayoutExport('b-other')]).toEqual([null, { key: 'k-other', version: 3 }])
+})
+
+it.each(['created', 'exported'])('もうある振込データ（%s）が0人の時は、開くボタンも書き出し済みの知らせも出さない', async (state) => {
+  server.create = () => json({ success: false, code: 'PAYOUT_BATCH_ALREADY_EXISTS', error: 'x', data: { batch: { ...batch('b-zero', state), payeeCount: 0, totalAmount: 0 } } }, 409)
+  render(view('acc-1'))
+  await pressCsv()
+  await waitFor(() => expect(screen.getAllByText(NO_FILE).length).toBeGreaterThan(0))
+  expect(screen.queryByRole('button', { name: 'すでにある振込データを開く' })).toBeNull()
+  expect(document.body.textContent).not.toMatch(/書き出し済みです（|受け取る/)
+})
+
+it.each([
+  ['準備の返事が途切れ、台帳に作成済みがあった', () => { server.reads = zeroLedger({ payeeCount: 0 }, 'created'); return json({ success: false }, 503) }],
+  ['準備の返事が途切れ、台帳に書き出し済みがあった', () => { server.reads = zeroLedger({ payeeCount: 0 }); return json({ success: false }, 503) }],
+  ['準備の返事で受け取った', () => json({ success: true, data: { ...batch('b-zero'), payeeCount: 0, totalAmount: 0 } })],
+])('%s振込データが0人の時は、本人確認の窓を開かず、振込する人はいないと知らせる', async (_name, create) => {
+  server.create = create
+  server.stepUp = vi.fn(async () => json({ success: false }, 500))
+  render(view('acc-1'))
+  await pressCsv()
+  await waitFor(() => expect(screen.getAllByText(NO_FILE).length).toBeGreaterThan(0))
+  await waitFor(() => expect(screen.getByRole('button', { name: '銀行用 CSV…' })).toHaveProperty('disabled', true))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'すでにある振込データを開く' })).toBeNull()
+  expect(server.stepUp).not.toHaveBeenCalled()
+  expect([server.creates.length, server.exports.length]).toEqual([1, 0])
+})
+
+it.each(['created', 'exported'])('窓を開いて0人（%s）と分かった時は、読んだ状態のまま渡し、書き出したことにしない', async (state) => {
+  holdPayoutExport('b-zero', { key: 'k-zero', version: 3 })
+  server.reads = zeroLedger({ payeeCount: 0 }, state)
+  const [onFoundExported, onExported, onClose] = [vi.fn(), vi.fn(), vi.fn()]
+  const opened = batch('b-zero') as unknown as React.ComponentProps<typeof PayoutStepUpDialog>['batch']
+  render(<PayoutStepUpDialog batch={opened} accountId="acc-1" period={PERIOD} onFoundExported={onFoundExported} onExported={onExported} onClose={onClose} />)
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+  expect(onFoundExported.mock.calls).toEqual([[expect.objectContaining({ id: 'b-zero', state, payeeCount: 0 })]])
+  expect(onExported).not.toHaveBeenCalled()
+  expect(toastSpy.mock.calls).toEqual([['振込する人はいません。銀行用のファイルはありません。']])
+  expect(readHeldPayoutExport('b-zero')).toBeNull()
+  expect(server.exports).toHaveLength(0)
 })

@@ -22,10 +22,10 @@ import {
   confirmAffiliateSettlement as confirmWithTarget,
   previewAffiliateSettlement,
 } from '../src/affiliate-settlements.js';
-import { unappliedSettlementDebits } from '../src/affiliate-payouts.js';
+import { settlementCarries } from '../src/affiliate-settlement-carry.js';
 
 async function unappliedDebits() {
-  return unappliedSettlementDebits(db, { tenantId: TENANT_ID, lineAccountId: 'account-1' });
+  return settlementCarries(db, { tenantId: TENANT_ID, lineAccountId: 'account-1' });
 }
 import { syncAffiliateConversionMileage } from '../src/mileage/index.js';
 import { asD1 } from './d1-test-helper.js';

@@ -6,6 +6,7 @@ import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu
 import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
 import { isUncertainFailure } from './uncertain-failure'
 import { resendAwayParts, resendFailureText, resendHasProblem, resendToastText, unnotifiedHeading, unnotifiedLine, type StatementResendOutcome } from './statement-resend-outcome'
+import { hasNoPayoutFile, hasTransfer, lacksBank, NO_PAYOUT_FILE, transferCounts } from './transfer'
 import { useOptionalAccount } from '@/contexts/account-context'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { readHeldPayoutExport } from './payout-export-memory'
@@ -28,6 +29,7 @@ import Button from '@/components/shared/button'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
+import StatusBadge from '@/components/shared/status-badge'
 import Notice from '@/components/shared/notice'
 import TruncatedText from '@/components/shared/truncated-text'
 import { ActionCell, RowNameButton, DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
@@ -50,6 +52,8 @@ import {
   unsyncedReason,
   OTHER_CLOSE_STATEMENTS,
   closedSummary,
+  amountBreakdown,
+  hasCloseTargets,
   type ReadLedger,
   type StatementConfirmSnapshot,
   type StatementIssueTarget,
@@ -68,7 +72,7 @@ import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form
  * - 0円除外・持ち越し・取消差し引きの明細を案内帯に表示する
  */
 
-type PayoutResumeBatch = Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'version' | 'totalAmount'>
+type PayoutResumeBatch = Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'payeeCount' | 'version' | 'totalAmount'>
 
 type PaymentFilter = 'all' | 'bank_missing' | 'bank_ok'
 
@@ -78,6 +82,7 @@ type StatementMemberSource = {
   code?: string
   amount?: number
   bankProfileRegistered?: boolean
+  transferRequired?: boolean
   statementIssued?: boolean
 }
 
@@ -119,7 +124,7 @@ function isUncertainStatementFailure(err: unknown): boolean {
 function matchesPaymentFilter(item: StatementMemberSource, query: string, filter: PaymentFilter): boolean {
   const needle = query.trim().toLocaleLowerCase('ja-JP')
   if (needle && !`${item.affiliateName} ${item.code ?? ''}`.toLocaleLowerCase('ja-JP').includes(needle)) return false
-  if (filter === 'bank_missing') return !item.bankProfileRegistered
+  if (filter === 'bank_missing') return lacksBank(item)
   if (filter === 'bank_ok') return Boolean(item.bankProfileRegistered)
   return true
 }
@@ -323,7 +328,8 @@ export default function PaymentTab() {
 
   const summaries = useMemo(() => new Map(items.map((item) => [item.affiliateId, item])), [items])
   const rows = useMemo(() => preview?.affiliates ?? [], [preview])
-  const missingBanks = rows.filter((item) => !item.bankProfileRegistered)
+  const missingBanks = rows.filter(lacksBank)
+  const counts = transferCounts(rows)
   const shown = useMemo(
     () => rows.filter((item) => matchesPaymentFilter(item, query, filter)),
     [filter, query, rows],
@@ -378,6 +384,10 @@ export default function PaymentTab() {
     [unnotifiedStatements],
   )
   const needsNoticeReload = unnotifiedStatements.some((item) => item.uncertain || item.preparing)
+  /* 締めた全員が0円なら、銀行へ渡す物が無い。 */
+  const nothingToTransfer = Boolean(closed) && settlementMembers.length > 0 && !settlementMembers.some(hasTransfer)
+  /* 作った振込データに、振り込む人が1人もいない。書き出し済みでも、受け取るファイルは無い。 */
+  const noPayoutFile = hasNoPayoutFile(preparedBatch)
   const allStatementsIssued = Boolean(closed)
     && settlementMembers.length > 0
     && effectiveIssuedCount >= settlementMembers.length
@@ -943,6 +953,7 @@ export default function PaymentTab() {
   const preparePayout = async () => {
     if (!closed || !accountId || operationBusy) return
     if (preparedBatch) {
+      if (noPayoutFile) return
       if (csvExported && !csvUnreceived) return
       setBatch(preparedBatch)
       return
@@ -963,8 +974,9 @@ export default function PaymentTab() {
         notifyToast('切り替え前の店の振込データを作りました。その店に戻ると続けられます。', { tone: 'info' })
         return
       }
-      setBatch(response.data)
       setPreparedBatch(response.data)
+      if (hasNoPayoutFile(response.data)) setExistingPayout(response.data)
+      else setBatch(response.data)
     } catch (cause) {
       if (!stillHere()) return
       const existing = existingPayoutBatch(cause, 'PAYOUT_BATCH_ALREADY_EXISTS')
@@ -981,7 +993,7 @@ export default function PaymentTab() {
         const found = current?.success ? current.data?.batch ?? null : null
         if (found) {
           setPreparedBatch(found)
-          if (found.state === 'created') setBatch(found)
+          if (found.state === 'created' && !hasNoPayoutFile(found)) setBatch(found)
           else setExistingPayout(found)
         } else setPayoutUnsure(true)
         return
@@ -994,7 +1006,11 @@ export default function PaymentTab() {
     }
   }
 
-  const download = (downloadUrl: string) => {
+  const download = (downloadUrl: string | null) => {
+    if (downloadUrl === null) {
+      notifyToast(NO_PAYOUT_FILE)
+      return
+    }
     const anchor = document.createElement('a')
     anchor.href = `${process.env.NEXT_PUBLIC_API_URL ?? ''}${downloadUrl}`
     anchor.download = ''
@@ -1019,7 +1035,7 @@ export default function PaymentTab() {
         value={null}
         valueText={ready && preview ? formatYen(preview.totalAmount) : emptyValue('unknown')}
         unit=""
-        detail={ready && preview ? `${formatNumber(rows.length)} 人・${formatNumber(preview.conversionCount)} 件` : loadState === 'loading' ? null : errorWord}
+        detail={ready && preview ? counts ?? `${formatNumber(rows.length)} 人・${formatNumber(preview.conversionCount)} 件` : loadState === 'loading' ? null : errorWord}
       />
       <KpiCard loading={loadState === 'loading'}
         presentation="band"
@@ -1076,8 +1092,8 @@ export default function PaymentTab() {
             type="button"
             variant="primary"
             onClick={() => setCloseOpen(true)}
-            disabled={!preview.conversionCount || Boolean(closed) || (unsynced !== null && !readHeldClose(accountId ?? '', preview)?.unsure)}
-            title={closed ? 'この期間は締めました' : unsynced ? '反映が終わっていない成果があります' : !preview.conversionCount ? '締められる成果がありません' : undefined}
+            disabled={!hasCloseTargets(preview) || Boolean(closed) || (unsynced !== null && !readHeldClose(accountId ?? '', preview)?.unsure)}
+            title={closed ? 'この期間は締めました' : unsynced ? '反映が終わっていない成果があります' : !hasCloseTargets(preview) ? '締められる成果がありません' : undefined}
           >
             <Lock size={16} aria-hidden="true" /> 期間を締める…
           </Button>
@@ -1167,6 +1183,9 @@ export default function PaymentTab() {
         {(preview?.totalDeduction ?? 0) > 0 || (preview?.carriedDeduction?.amount ?? 0) > 0 ? (
           <div className={styles.fullRow}><Notice tone="info">{`締めたあとに取り消された分 ${formatYen(preview?.totalDeduction ?? 0)} を差し引いています。${(preview?.carriedDeduction?.amount ?? 0) > 0 ? `今回引ききれない ${formatYen(preview?.carriedDeduction?.amount ?? 0)} は次回へ繰り越し、正の振込はその分だけ減ります。` : ''}`}</Notice></div>
         ) : null}
+        {(preview?.totalReturned ?? 0) > 0 ? (
+          <div className={styles.fullRow}><Notice tone="info">{`前に差し引いたあとで認め直された分 ${formatYen(preview?.totalReturned ?? 0)} を、今回の支払いで返します。`}</Notice></div>
+        ) : null}
         {preview?.excludedZeroAmount && preview.excludedZeroAmount.count > 0 ? (
           <div className={styles.fullRow}><Notice tone="warn">{`報酬が0円の成果 ${formatNumber(preview.excludedZeroAmount.count)} 件は、支払えないため今回の締め対象から外れています。対象は「期間を締める」の確かめで見られます。`}</Notice></div>
         ) : null}
@@ -1175,10 +1194,10 @@ export default function PaymentTab() {
             <Notice
               tone="warn"
               role="alert"
-              message={existingPayout.state === 'created'
+              message={hasNoPayoutFile(existingPayout) ? NO_PAYOUT_FILE : existingPayout.state === 'created'
                 ? `この締めの振込データはすでにあります（${payoutBatchText(existingPayout)}）。新しくは作っていません。`
                 : `この締めの振込データはすでにあり、書き出し済みです（${payoutBatchText(existingPayout)}）。二重の振込を防ぐため、もう1つは書き出せません。`}
-              action={existingPayout.state === 'created' && !readonly ? (
+              action={existingPayout.state === 'created' && !hasNoPayoutFile(existingPayout) && !readonly ? (
                 <Button type="button" onClick={() => { setBatch(existingPayout); setExistingPayout(null) }}>すでにある振込データを開く</Button>
               ) : undefined}
             />
@@ -1189,13 +1208,13 @@ export default function PaymentTab() {
             <Notice tone="success">
               {resumed
                 ? allStatementsIssued
-                  ? `${formatDate(closed.closedAt)} に締めた記録を読み出しました。全員分の支払明細を発行済みです。${csvExported ? '銀行用CSVは書き出し済みです。' : resumed.batch ? '振込用CSVの準備も作成済みです。' : '銀行用CSVの準備を続けられます。'}`
-                  : `${formatDate(closed.closedAt)} に締めた記録を読み出しました。${effectiveIssuedCount > 0 ? `明細は ${formatNumber(settlementMembers.length)} 人中 ${formatNumber(effectiveIssuedCount)} 人分が発行済みです。` : ''}${csvExported ? '銀行用CSVは書き出し済みです。' : resumed.batch ? '振込用CSVの準備も作成済みです。' : '明細と銀行用CSVの準備を続けられます。'}`
+                  ? `${formatDate(closed.closedAt)} に締めた記録を読み出しました。全員分の支払明細を発行済みです。${noPayoutFile ? NO_PAYOUT_FILE : csvExported ? '銀行用CSVは書き出し済みです。' : resumed.batch ? '振込用CSVの準備も作成済みです。' : nothingToTransfer ? '振り込む相手はいません。' : '銀行用CSVの準備を続けられます。'}`
+                  : `${formatDate(closed.closedAt)} に締めた記録を読み出しました。${effectiveIssuedCount > 0 ? `明細は ${formatNumber(settlementMembers.length)} 人中 ${formatNumber(effectiveIssuedCount)} 人分が発行済みです。` : ''}${noPayoutFile ? NO_PAYOUT_FILE : csvExported ? '銀行用CSVは書き出し済みです。' : resumed.batch ? '振込用CSVの準備も作成済みです。' : nothingToTransfer ? '振り込む相手はいません。明細は出せます。' : '明細と銀行用CSVの準備を続けられます。'}`
                 : allStatementsIssued
                   ? `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。全員分の支払明細を発行済みです。`
                   : effectiveIssuedCount > 0
                     ? `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。明細は ${formatNumber(settlementMembers.length)} 人中 ${formatNumber(effectiveIssuedCount)} 人分が発行済みです。`
-                    : `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。${csvExported ? '明細を準備できます。銀行用CSVは書き出し済みです。' : '明細と銀行用CSVを準備できます。'}`}
+                    : `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。${csvExported ? '明細を準備できます。銀行用CSVは書き出し済みです。' : nothingToTransfer ? '振り込む相手はいません。明細は出せます。' : '明細と銀行用CSVを準備できます。'}`}
             </Notice>
           </div>
         ) : null}
@@ -1263,7 +1282,9 @@ export default function PaymentTab() {
                 <Td align="right" className={styles.colPayAmount}>
                   <span className={styles.stackEnd}>
                     <span className={styles.cellNum}>{formatYen(item.amount)}</span>
-                    <span className={styles.rowWrapEnd}><TruncatedText value={`元の報酬 ${formatYen(gross)} − 取消 ${formatYen(item.deduction ?? 0)}`} /></span>
+                    <span className={styles.rowWrapEnd}><TruncatedText value={(item.returned ?? 0) > 0
+                      ? amountBreakdown({ gross, deduction: item.deduction ?? 0, returned: item.returned ?? 0 }, '取消')
+                      : `元の報酬 ${formatYen(gross)} − 取消 ${formatYen(item.deduction ?? 0)}`} /></span>
                   </span>
                 </Td>
                 <Td collapseAt="narrow" align="right" className={styles.colPayCount}><span className={styles.cellNum}>{`${formatNumber(item.conversionCount)} 件`}</span></Td>
@@ -1276,15 +1297,17 @@ export default function PaymentTab() {
                   ) : (
                     /* 絵 ：赤い「未登録」の下に、だれの手待ちかを添える。 */
                     <span className={styles.stack}>
-                      <span className={`${styles.cellNum} ${styles.cellDanger}`}>未登録</span>
-                      <span className={styles.rowPlan}>本人の登録待ち</span>
+                      <span className={lacksBank(item) ? `${styles.cellNum} ${styles.cellDanger}` : styles.cellNum}>未登録</span>
+                      <span className={styles.rowPlan}>{lacksBank(item) ? '本人の登録待ち' : '今回は登録不要'}</span>
                     </span>
                   )}
                 </Td>
                 <Td className={styles.colPayState}>
                   <span className={styles.stack}>
-                    <StatusPill tone={item.bankProfileRegistered ? 'active' : 'warn'}>{item.bankProfileRegistered ? '確定できる' : '振込先待ち'}</StatusPill>
-                    {item.bankProfileRegistered && summary?.holdDays ? <span className={styles.rowPlan}>{`認めてから ${formatNumber(summary.holdDays)}日保留`}</span> : null}
+                    {hasTransfer(item)
+                      ? <StatusPill tone={item.bankProfileRegistered ? 'active' : 'warn'}>{item.bankProfileRegistered ? '確定できる' : '振込先待ち'}</StatusPill>
+                      : <StatusBadge tone="neutral">振込なし</StatusBadge>}
+                    {hasTransfer(item) && item.bankProfileRegistered && summary?.holdDays ? <span className={styles.rowPlan}>{`認めてから ${formatNumber(summary.holdDays)}日保留`}</span> : null}
                   </span>
                 </Td>
                 <ActionCell className={styles.colPayOps}>
@@ -1349,10 +1372,10 @@ export default function PaymentTab() {
       <Button
         type="button"
         onClick={() => { void preparePayout() }}
-        disabled={!closed || operationBusy || (csvExported && !csvUnreceived)}
-        title={!closed ? '期間を締めると書き出せます' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
+        disabled={!closed || nothingToTransfer || noPayoutFile || operationBusy || (csvExported && !csvUnreceived)}
+        title={!closed ? '期間を締めると書き出せます' : noPayoutFile ? NO_PAYOUT_FILE : nothingToTransfer ? '全員が0円のため、振り込む相手がいません' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
       >
-        <Landmark size={16} aria-hidden="true" /> {csvUnreceived ? '銀行用 CSV を受け取る…' : csvExported ? '銀行用 CSV は出力済み' : preparedBatch ? '銀行用 CSV の出力を再開…' : '銀行用 CSV…'}
+        <Landmark size={16} aria-hidden="true" /> {noPayoutFile ? '銀行用 CSV…' : csvUnreceived ? '銀行用 CSV を受け取る…' : csvExported ? '銀行用 CSV は出力済み' : preparedBatch ? '銀行用 CSV の出力を再開…' : '銀行用 CSV…'}
       </Button>
       <Button
         type="button"

@@ -42,6 +42,7 @@ import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { readHeldPaymentConfirm } from './payment-confirm-memory'
 import { StatusPill } from './parts'
 import { SettledPayments, usePaymentLockedReason } from './settled-payments'
+import { hasTransfer } from './transfer'
 import { isUncertainFailure } from './uncertain-failure'
 import { UnconfirmedBulkNote, acknowledgeUnconfirmed, heldUnconfirmed, rememberUnconfirmed, settleUnconfirmed, useUnconfirmedBulk } from './unconfirmed-bulk'
 import { FollowupLeftNote, followupLeftOf, rememberFollowupLeft, useFollowupLeft } from './followup-left'
@@ -516,7 +517,7 @@ export default function AffiliateDrawer({
           <DetailSection>
             <DetailField label="今回の金額" note={null}><DetailNumber value={null} text={formatYen(settlement.amount)} unit="" /></DetailField>
             <DetailField label="成果" note={null}><DetailNumber value={settlement.conversionCount} unit="件" /></DetailField>
-            <DetailField label="振込先" note={null}><DetailNumber value={null} text={settlement.bankProfileRegistered ? '登録済み' : emptyValue('unconfigured')} unit="" /></DetailField>
+            <DetailField label="振込先" note={null}><DetailNumber value={null} text={settlement.bankProfileRegistered ? '登録済み' : hasTransfer(settlement) ? emptyValue('unconfigured') : '今回は振込なし'} unit="" /></DetailField>
           </DetailSection>
         ) : (
           <p className={styles.empty}>この人には、今回締められる報酬がありません。</p>

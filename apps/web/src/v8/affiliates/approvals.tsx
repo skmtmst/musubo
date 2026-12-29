@@ -1,7 +1,7 @@
 'use client'
 
 import type { FavoriteFilterGroup } from '@/components/shared/favorite-filters-menu';
-import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
+import { describeApiFailure, isApiErrorInstance, japaneseDetailOf } from '@/components/shared/api-error-message'
 import { FolderDotName } from '@/components/shared/folder-dot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 
@@ -314,7 +314,10 @@ export default function ApprovalsTab() {
             })
           }
         } else {
-          setActionError(describeApiFailure(e, '承認・却下'))
+          // 直す入力は無いので、断られた理由と手で払う額をそのまま出す。
+          setActionError(isApiErrorInstance(e) && e.code === 'approval_return_limit'
+            ? japaneseDetailOf(e) || '認め直せませんでした。この成果は、自動で返せる回数の上限に達しています。対象の金額を確かめる必要があるため、手で振り込まずに、運営にお問い合わせください。'
+            : describeApiFailure(e, '承認・却下'))
         }
       }
     } finally {
