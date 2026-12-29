@@ -68,6 +68,8 @@ export function dashboardNotificationDestination(
     const scenarioId = item.metadata?.scenarioId
     return typeof scenarioId === 'string' && scenarioId ? `/scenarios/detail?id=${encodeURIComponent(scenarioId)}` : '/scenarios'
   }
+  // 支払えなかった知らせは、その場で支払える「請求」へ。
+  if (item.eventType === 'billing_payment_failed') return '/hq/billing'
   // マニュアル導線の切断は正本表へ。直す場所が押してすぐ分かるようにする。
   if (item.eventType === 'manual_link_broken') return '/settings/manual-links'
   /*

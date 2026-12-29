@@ -121,6 +121,10 @@ hqMusuboLineAddition.get('/api/hq/billing/musubo/line-addition', requireRole('ow
       return c.json({ success: false, code: 'MUSUBO_LINE_ADDITION_UNAVAILABLE',
         error: '現在の契約状態ではLINEを追加できません。請求の画面で利用状況をご確認ください' }, 409);
     }
+    if (reason === 'The musubo contract is being restarted') {
+      return c.json({ success: false, code: 'MUSUBO_LINE_ADDITION_RESTARTING',
+        error: 'お支払いの後の準備をしています。数分たってから、もう一度お試しください' }, 409);
+    }
     if (reason === 'At least one LINE must be active') {
       return c.json({ success: false, code: 'MUSUBO_LINE_ADDITION_NO_ACTIVE_LINE',
         error: '追加料金の確認には利用中のLINEが必要です。アカウントの一覧で利用状況をご確認ください' }, 409);

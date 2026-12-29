@@ -223,11 +223,12 @@ export async function updateNotificationStatus(db: D1Database, id: string, statu
   await db.prepare(`UPDATE notifications SET status = ? WHERE id = ?`).bind(status, id).run();
 }
 
-// 割当不能と期限超過の知らせは担当本人・責任者・指定チームに限定する。ほかの通知には影響しない。
-const assignmentNoticeVisible = (alias: string) => `(${alias}.event_type NOT IN ('inbox_assignment_unavailable','inbox_sla') OR EXISTS (
+// 割当不能と期限超過の知らせは担当本人・責任者・指定チームに、支払いの知らせはオーナーと管理者に限定する。ほかの通知には影響しない。
+const assignmentNoticeVisible = (alias: string) => `(${alias}.event_type NOT IN ('inbox_assignment_unavailable','inbox_sla','billing_payment_failed') OR EXISTS (
  SELECT 1 FROM (SELECT id,role,is_active,invite_status FROM staff_members UNION ALL SELECT 'env-owner','owner',1,'active') viewer WHERE viewer.id=? AND viewer.is_active=1 AND viewer.invite_status='active' AND (
   (${alias}.event_type='inbox_sla' AND CASE WHEN json_valid(${alias}.metadata) THEN json_extract(${alias}.metadata,'$.stage') END IN (1,2)
    AND CASE WHEN json_valid(${alias}.metadata) THEN json_extract(${alias}.metadata,'$.staffId') END=viewer.id)
+  OR (${alias}.event_type='billing_payment_failed' AND viewer.role IN ('owner','admin'))
   OR ((${alias}.event_type='inbox_assignment_unavailable' OR (${alias}.event_type='inbox_sla' AND (CASE WHEN json_valid(${alias}.metadata) THEN json_extract(${alias}.metadata,'$.stage') END=3 OR CASE WHEN json_valid(${alias}.metadata) THEN json_extract(${alias}.metadata,'$.staffId') END IS NULL)))
    AND (viewer.role IN ('owner','admin') OR EXISTS (
     SELECT 1 FROM operator_notification_teams team, json_each(team.staff_ids) member

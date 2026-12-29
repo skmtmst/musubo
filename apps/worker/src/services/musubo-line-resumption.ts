@@ -17,7 +17,7 @@ interface EndedLine {
 async function endedLine(env: WorkerBindings, tenantId: string): Promise<EndedLine> {
   const row = await env.DB.prepare(`SELECT line_account_id,google_business_count,instagram_count
     FROM musubo_line_usage WHERE tenant_id=? AND status='ended'
-    ORDER BY ended_at DESC LIMIT 1`).bind(tenantId).first<EndedLine>();
+    ORDER BY ended_at DESC,activated_at,line_account_id LIMIT 1`).bind(tenantId).first<EndedLine>();
   if (!row) throw new Error('The previous LINE is unavailable');
   return row;
 }
