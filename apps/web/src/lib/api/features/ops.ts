@@ -149,8 +149,9 @@ export const opsMethods = {
         fetchApi<ApiResponse<OpsSupportReplyTemplate>>(`/api/ops/support/templates/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input) }),
       deleteTemplate: (id: string, expectedUpdatedAt: string) =>
         fetchApi<ApiResponse<null>>(`/api/ops/support/templates/${encodeURIComponent(id)}`, { method: 'DELETE', body: JSON.stringify({ expectedUpdatedAt }) }),
-      tickets: (params?: { stage?: OpsSupportStage | 'all'; priority?: OpsSupportPriority; q?: string; sort?: 'newest' | 'oldest' | 'priority'; limit?: number; offset?: number }) => {
+      tickets: (params?: { audience?: 'tenant' | 'lead'; stage?: OpsSupportStage | 'all'; priority?: OpsSupportPriority; q?: string; sort?: 'newest' | 'oldest' | 'priority'; limit?: number; offset?: number }) => {
         const query = new URLSearchParams()
+        if (params?.audience === 'lead') query.set('audience', 'lead')
         if (params?.stage) query.set('stage', params.stage)
         if (params?.priority) query.set('priority', params.priority)
         if (params?.q) query.set('q', params.q)

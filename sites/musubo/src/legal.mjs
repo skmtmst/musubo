@@ -7,6 +7,30 @@ const pending = (value, label) =>
 const section = (title, text) =>
   `<section class="legal-section"><h2>${title}</h2><p>${text}</p></section>`;
 
+const field = (id, label, control, required) =>
+  `<div class="ask-field" data-field="${id}"><label for="ask-${id}">${label}<span class="${required ? "must" : "any"}">${required ? "必須" : "任意"}</span></label>${control}<p class="ask-error" id="ask-${id}-error" hidden></p></div>`;
+const input = (id, type, autocomplete, placeholder, max) =>
+  `<input id="ask-${id}" name="${id}" type="${type}" autocomplete="${autocomplete}" placeholder="${placeholder}" maxlength="${max}" aria-describedby="ask-${id}-error">`;
+const TOPICS = ["料金について知りたい", "できることを知りたい", "画面を見ながら説明を聞きたい", "そのほか"];
+const SOURCES = ["検索", "SNS", "知り合いの紹介", "代理店の紹介", "そのほか"];
+
+/** お問い合わせのフォーム。送る先は運営コンソールの「お問い合わせ › 新規のお客さま」。 */
+function contactForm(operator) {
+  return `<div class="ask"><div class="ask-side"><p>料金のこと、できること、いまの使い方の相談まで、お気軽にどうぞ。</p><p>2営業日以内に、メールでお返事します。<br>受付：フォームは24時間。返信は平日10:00〜18:00（土日祝・年末年始を除く）。</p><div class="ask-member"><strong>ご契約中の方</strong><p>管理画面の「お問い合わせ」からお送りください。お店の設定を見ながらお答えできます。</p><a href="https://admin.musubo.jp/hq/support">管理画面を開く</a></div><p class="ask-mail">送れない時は、メールでも受け付けています。<br><a href="mailto:${operator.contactEmail}">${operator.contactEmail}</a></p></div>
+<form class="ask-form" id="ask-form" novalidate>
+${field("company", "会社名・店名", input("company", "text", "organization", "例：見本カフェ", 100), true)}
+${field("name", "お名前", input("name", "text", "name", "例：山田 花子", 60), true)}
+${field("email", "メールアドレス", input("email", "email", "email", "例：hanako@example.com", 254), true)}
+${field("phone", "電話番号", input("phone", "tel", "tel", "例：03-1234-5678", 20), false)}
+<fieldset class="ask-field" data-field="topic"><legend>お問い合わせの内容<span class="must">必須</span></legend><div class="ask-options">${TOPICS.map((x) => `<label><input type="radio" name="topic" value="${x}">${x}</label>`).join("")}</div><p class="ask-error" id="ask-topic-error" hidden></p></fieldset>
+${field("body", "くわしい内容", '<textarea id="ask-body" name="body" rows="6" maxlength="2000" placeholder="例：2店舗で使った時の料金を知りたいです。" aria-describedby="ask-body-error"></textarea>', false)}
+${field("source", "musubo を知ったきっかけ", `<select id="ask-source" name="source"><option value="">選んでください</option>${SOURCES.map((x) => `<option>${x}</option>`).join("")}</select>`, false)}
+<div class="ask-field" data-field="agree"><label class="ask-agree"><input type="checkbox" name="agree" id="ask-agree"><span><a href="/privacy/" target="_blank" rel="noopener">プライバシーポリシー</a>に同意する</span></label><p class="ask-error" id="ask-agree-error" hidden></p></div>
+<p class="ask-failed" id="ask-failed" role="alert" hidden>送れませんでした。入力した内容は残っています。通信を確かめて、もう一度押してください。</p>
+<button type="submit" class="btn-dark ask-submit">この内容で送る</button></form>
+<div class="ask-done" id="ask-done" tabindex="-1" hidden><h2>送りました</h2><p>ありがとうございます。<b id="ask-done-mail"></b> に、受け付けのメールを送りました。2営業日以内に、${operator.contactEmail} からお返事します。</p><p>メールが見当たらない時は、迷惑メールのフォルダも確かめてください。</p><a href="/">トップに戻る</a></div></div>`;
+}
+
 export function legalBody(kind, config, production) {
   const { operator: operator, legal, commercial } = config;
   const titles = {
@@ -17,7 +41,7 @@ export function legalBody(kind, config, production) {
   };
   const title = titles[kind];
   const support = isSupportLine(operator.supportLineUrl)
-    ? `<a href="${e(operator.supportLineUrl)}" rel="external">公式LINEでお問い合わせ</a>`
+    ? `<a href="/contact/">お問い合わせフォーム</a>`
     : "公式LINE窓口は準備中です。受付開始後、このページにリンクを掲載します。";
   const notice = !production
     ? `<aside class="legal-notice"><strong>${kind === "contact" ? "窓口の公開準備中です" : "確認用の草案です。正式な契約条件ではありません。"}</strong>会社情報は運営者から提供された内容です。問い合わせ用LINE・電話番号、料金・解約・返金条件、個人情報の取扱いの確認と承認が揃うまで、正式な申込みの受付は開始しません。</aside>`
@@ -197,7 +221,7 @@ export function legalBody(kind, config, production) {
         .join("") +
       "</dl>";
   } else {
-    content = `<p class="legal-lead">サービスに関するご質問は、musuboの公式LINEで受け付ける予定です。</p><div class="contact-panel"><div><h2>musubo お問い合わせ窓口</h2><p>${isSupportLine(operator.supportLineUrl) ? "下のリンクから公式LINEへお進みください。" : "現在、専用の公式LINEを準備しています。受付開始後にこちらからご案内します。"}</p>${isSupportLine(operator.supportLineUrl) ? button(operator.supportLineUrl, "公式LINEで問い合わせる") : '<span class="contact-status">窓口の準備中</span>'}</div><div><p>${company}<br>電話：${pending(operator.phone, "取得中")}<br>受付時間：${pending(operator.supportHours, "準備中")}</p></div></div><p class="legal-lead">パスワード、APIキー、カード番号、お客さまの個人情報等を、お問い合わせに記載しないでください。</p>`;
+    content = contactForm(operator);
   }
   const heading =
     kind === "legal"
@@ -219,5 +243,5 @@ export function legalBody(kind, config, production) {
   const aside = toc.length
     ? `<aside class="toc" aria-label="目次"><details><summary>CONTENTS<span class="chev" aria-hidden="true"></span></summary><ol>${toc.join("")}</ol></details></aside>`
     : "";
-  return `<section class="sub-hero"><div class="sub-hero-card"><div class="sub-hero-inner"><nav class="crumbs" aria-label="パンくず"><a href="/">ホーム</a><span aria-hidden="true">/</span><span aria-current="page">${title}</span></nav><h1>${heading}</h1>${date}</div></div></section><section class="sub-body"><div class="wrap ${aside ? "sub-grid" : "sub-single"}">${aside}<article class="doc doc-${kind}">${notice}${body}<nav class="legal-nav" aria-label="関連するご案内"><a href="/terms/">利用規約</a><a href="/privacy/">プライバシーポリシー</a><a href="/legal/">特定商取引法に基づく表記</a></nav><p class="legal-back"><a href="/">← musuboのサービス紹介に戻る</a></p></article></div></section>`;
+  return `<section class="sub-hero"><div class="sub-hero-card"><div class="sub-hero-inner"><nav class="crumbs" aria-label="パンくず"><a href="/">ホーム</a><span aria-hidden="true">/</span><span aria-current="page">${title}</span></nav><h1>${heading}</h1>${date}</div></div></section><section class="sub-body"><div class="wrap ${aside ? "sub-grid" : "sub-single"}">${aside}<article class="doc doc-${kind}">${notice}${body}${kind === "contact" ? `<p class="ask-operator">${company}<br>電話：${pending(operator.phone, "取得中")}</p>` : ""}<nav class="legal-nav" aria-label="関連するご案内"><a href="/terms/">利用規約</a><a href="/privacy/">プライバシーポリシー</a><a href="/legal/">特定商取引法に基づく表記</a></nav><p class="legal-back"><a href="/">← musuboのサービス紹介に戻る</a></p></article></div></section>`;
 }

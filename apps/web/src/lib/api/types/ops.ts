@@ -119,7 +119,10 @@ export type OpsSupportStage = 'new' | 'in_progress' | 'waiting' | 'resolved' | '
 
 export type OpsSupportPriority = 'low' | 'medium' | 'high'
 
-export type OpsSupportChannel = 'admin' | 'line' | 'ops'
+export type OpsSupportChannel = 'admin' | 'line' | 'ops' | 'form' | 'email'
+
+/** 契約前の方。公式サイトのフォームか、メールで届く。 */
+export type OpsSupportLead = { company: string; email: string; phone: string | null; source: string | null; replyFrom: string }
 
 export type OpsSupportAttachment = { key: string; url: string; name: string }
 
@@ -132,6 +135,7 @@ export type OpsSupportTicket = {
   tenantPlanKey: string | null
   tenantPlanStatus: string
   tenantStatus: string
+  lead?: OpsSupportLead | null
   staffId: string | null
   staffName: string
   staffRole: string | null
@@ -165,6 +169,8 @@ export type OpsSupportMessage = {
   body: string
   attachments: OpsSupportAttachment[]
   deliveredVia: string[]
+  /** メールで届けられなかった返信。 */
+  failed?: boolean
   createdAt: string
 }
 
@@ -175,6 +181,7 @@ export type OpsSupportTemplateCatalog = { folders: OpsSupportTemplateFolder[]; t
 
 export type OpsSupportSummary = {
   byStage: Record<OpsSupportStage | 'all', number>
+  openByAudience?: { tenant: number; lead: number }
   kpis: {
     untouched: number
     untouchedFromLine: number
