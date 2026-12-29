@@ -136,6 +136,12 @@ describe('複数吹き出しのテスト送信', () => {
     expect(sentTo()).toEqual(['friend-2', 'friend-self']);
     line.pushMessage.mockClear();
     expect((await send('c', ['customer'])).status).toBe(400);
+    // 店の担当から外れた人が残っていたら、だれにも送らない。
+    raw.exec(`INSERT INTO staff_members (id, name, role, api_key, is_active, line_user_id, account_scope) SELECT 'moved', '異動した人', 'staff', 'key-2', 1, line_platform_user_id, 'accounts' FROM friends WHERE id = 'friend-1'`);
+    const moved = await send('c', ['friend-1', 'friend-2']);
+    expect(moved.status).toBe(400);
+    expect(JSON.stringify(await moved.json())).toContain('この店の担当ではない人');
+    raw.exec("DELETE FROM staff_members WHERE id = 'moved'");
     // ブロックした人が1人でも入っていれば、だれにも送らず、名前を伝える。
     raw.exec("UPDATE friends SET is_following = 0, display_name = '見本' WHERE id = 'friend-1'");
     const blocked = await send('c', ['friend-1', 'friend-2']);

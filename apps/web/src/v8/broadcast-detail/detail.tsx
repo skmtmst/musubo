@@ -47,12 +47,13 @@ import Notice from '@/components/shared/notice'
 import { Tabs } from '@/components/shared/tabs'
 import { TextField } from '@/components/shared/text-field'
 import TestSendWindow from '@/components/broadcasts/test-send-window'
+import { testSendResult } from '@/components/broadcasts/test-send-view'
 import { ApprovalRequestFields } from '@/components/broadcasts/broadcast-approval'
 import { PageFrame, PageHeading } from '@/components/templates/page-frame'
 import { Steps } from '@/components/templates'
 import { isAudienceUnselected, messageTypeLabel } from '@/lib/broadcast-summary'
 import { canDeleteBroadcastStatus } from '@/lib/broadcast-status'
-import { formatNumber } from '@/lib/format'
+import { formatNumber, formatTime } from '@/lib/format'
 import MessagePhonePreview from '@/components/shared/message-phone-preview'
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import {
@@ -250,10 +251,14 @@ export default function BroadcastDetail({
     const scope = broadcastScope.current
     setTesting(true)
     setTestFailure(null)
+    // 1人にも届かなかった時は、送り直せるように窓を開いたままにする。
+    let keepOpen = false
     try {
       const res = await api.broadcasts.testSend(broadcast.id, recipientIds)
       if (!res.success) throw new Error(res.error)
-      notifyToast(`テスト送信が完了しました（成功 ${res.sent ?? 0} 件・失敗 ${res.failed ?? 0} 件）。`)
+      const view = testSendResult(res.sent ?? 0, res.failed ?? 0, formatTime(new Date()))
+      notifyToast(view.message, { tone: view.kind === 'success' ? 'success' : view.kind === 'error' ? 'error' : 'info' })
+      keepOpen = view.kind === 'error'
     } catch (error) {
       const message = commonVarTestFailureMessage(error)
       if (message) {
@@ -261,7 +266,7 @@ export default function BroadcastDetail({
       } else notifyToast('テスト送信できませんでした。テスト送信先の設定と配信内容を確認してください。', { tone: 'error' })
     } finally {
       setTesting(false)
-      setTestOpen(false)
+      if (!keepOpen) setTestOpen(false)
     }
   }
 
