@@ -204,7 +204,6 @@ export type AuditAction =
   | 'restaurant.delivery.line.connect'
   | 'restaurant.delivery.line.disconnect'
   | 'restaurant.delivery.line.settings'
-  | 'restaurant.delivery.line.intake'
   // Uber Eats のログイン連携。店舗の代理で使えるトークンを得る操作なので必ず残す。
   | 'restaurant.delivery.ubereats.connect.start'
   | 'restaurant.delivery.ubereats.connect'

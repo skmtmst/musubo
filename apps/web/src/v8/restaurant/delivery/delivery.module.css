@@ -69,11 +69,6 @@
   gap: var(--tpl-rt-dlv-card-gap);
 }
 
-/* スマホの幅では1つずつ縦に並べる。札と数が重ならない。 */
-@media (max-width: 639px) {
-  .serviceRow { grid-template-columns: minmax(0, 1fr); }
-}
-
 /* 札の中は2段：1段目＝印・名前・操作、2段目＝札・数。狭い幅でも札と数が重ならない。 */
 .serviceCard {
   min-width: 0;
@@ -456,25 +451,3 @@
 
 /* 結果を記録する窓：質問の文と選択肢の間を空ける。 */
 .outcomeChoices { margin-top: var(--tpl-rt-dlv-act-gap); }
-
-/* Uber Direct をつないだ店：札は1枚なので、横いっぱいの1行にする。 */
-.serviceRow[data-direct] { grid-template-columns: minmax(0, 1fr); }
-.directCard { display: flex; flex-flow: row wrap; align-items: center; gap: var(--space-12) var(--space-16); padding: var(--space-16) var(--space-20); }
-.directMark { flex: none; border-radius: 50%; }
-.directWords { display: flex; flex: 1 1 200px; flex-direction: column; min-width: 0; color: var(--color-ink); font-size: var(--text-label); }
-
-/* スマホの幅では、足のボタンの大きさをそろえて2段にする。 */
-.directActions { display: contents; }
-@media (max-width: 639px) {
-  .directActions { display: grid; flex: 1 1 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8); }
-  .directActions > .spacer { display: none; }
-  .directActions:has(> .spacer + * + *) > :first-child { grid-column: 1 / -1; order: 1; }
-  .directActions > :only-child { grid-column: 1 / -1; }
-}
-
-.directAction { margin-inline-start: auto; }
-
-/* 道具の段の左右を、上の札と下の表の端にそろえる。 */
-.flushToolbar { margin-inline: calc(var(--space-24) * -1); }
-
-.refunded { color: var(--color-danger); font-size: var(--text-caption); }

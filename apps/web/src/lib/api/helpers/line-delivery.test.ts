@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/api/transport/request', () => ({ fetchApi: vi.fn() }))
-const { freeOverFloor, keepTarget, lineNet, orderFees, orderProfit, priceFloor } = await import('./line-delivery')
+const { freeOverFloor, keepTarget, lineNet, priceFloor } = await import('./line-delivery')
 
 const rule = { feeMode: 'fixed' as const, fee: 500, costLimit: 900, keepPercent: 80, ratePercent: 2 }
 const menu = (price: number, linePrice: number) => ({ id: String(price), name: '', category: '', price, linePrice, alcohol: false, shown: true, soldOut: false, options: [] })
@@ -31,11 +31,4 @@ describe('1品ごとの値段の最低', () => {
     expect(keepTarget(1800, rule)).toBe(1440)
     expect(lineNet(1970, rule)).toBe(1441)
   })
-})
-
-it('総売上から手数料を引くと純利益になり、入ったお金と出たお金の差と合う', () => {
-  const order = { id: '1', orderNumber: 'LINE-1', at: '2026-12-29T18:32:00+09:00', summary: '', items: 3600, customerFee: 500, courierCost: 820, cardFee: 147, musuboFee: 72 }
-  expect(orderFees(order)).toBe(539)
-  expect(orderProfit(order)).toBe(3061)
-  expect(orderProfit(order)).toBe(3600 + 500 - 820 - 147 - 72)
 })

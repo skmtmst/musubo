@@ -614,7 +614,6 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'GET /api/recipes',
     'GET /api/recipes/:id',
     'GET /api/recipes/clone-runs/:runId',
-    'GET /api/restaurant-test/delivery/line/profit',
     'GET /api/restaurant-test/delivery/ubereats/connection',
     'GET /api/restaurant-test/delivery/ubereats/stores',
     'GET /api/restaurant-test/google/oauth/callback',
@@ -893,7 +892,6 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     // 新しい保存口も担当者には拒否する。許可を増やす表ではない。
     'PUT /api/ops/tenants/:id/agency',
     'PUT /api/restaurant-test/delivery/line/connection',
-    'PUT /api/restaurant-test/delivery/line/intake',
     'PUT /api/restaurant-test/delivery/line/settings',
     'PUT /api/restaurant-test/memberships/:id/login',
     'PUT /api/restaurant-test/opening-hours',

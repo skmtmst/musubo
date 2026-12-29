@@ -430,7 +430,7 @@
   "line_accounts": ["id","channel_id","name","channel_access_token","channel_secret","channel_access_token_encrypted","channel_secret_encrypted","channel_access_token_updated_at","channel_secret_updated_at","login_channel_secret_updated_at","archived_at","archived_by","archived_reason","country","role","og_site_name","og_default_image_url","og_default_description","official_profile_url","created_at","updated_at","login_channel_id","login_channel_secret","liff_id","token_expires_at","icon_url","parent_line_account_id","tenant_id","timezone","provider_id","line_display_name","line_picture_url","line_basic_id","line_profile_synced_at","inactive_reason","inactive_reason_detail","inactivated_at","login_channel_secret_encrypted","last_webhook_received_at","folder_id","created_by_staff_id"],
   "line_delivery_connections": ["account_id","store_id","credentials_encrypted","customer_id_tail","connected_at","updated_at"],
   "line_delivery_menus": ["menu_id","account_id","sold_out_on","options_json"],
-  "line_delivery_settings": ["account_id","store_id","hours_mode","opens_at","closes_at","fee_mode","intake_status","intake_until","updated_at"],
+  "line_delivery_settings": ["account_id","store_id","hours_mode","opens_at","closes_at","fee_mode","updated_at"],
   "line_message_unsends": ["line_message_account_key","line_message_id","source_user_id","unsent_at","created_at"],
   "line_senders": ["id","account_id","name","icon_media_id","icon_url","visibility","owner_staff_id","status","created_by","updated_at","idempotency_key","request_json"],
   "line_webhook_events": ["webhook_event_id","line_account_id","event_type","status","last_error","received_at","updated_at"],

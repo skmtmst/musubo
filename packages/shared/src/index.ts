@@ -119,7 +119,6 @@ export * from './support-mark-display.js';
 export * from './payment-status.js';
 export * from './yen.js';
 export * from './phone.js';
-export * from './phone-format.js';
 export * from './line-delivery.js';
 export type {LineSenderSnapshot,LineSender,SendConfirmationPreview,InboxFirstResponseSettings,InboxFirstResponseWrite,InboxSlaState,BookingCancellationPolicy,BookingCancellationQuote,BookingCancellationReview,BookingCancellationConfirmation,BookingCancellationCharge,BookingCalendarSwitch,BookingCalendarSwitchWrite} from './gap1.js';
 export * from './gap2.js';

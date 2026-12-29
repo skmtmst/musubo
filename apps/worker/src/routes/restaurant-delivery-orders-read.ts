@@ -1,7 +1,6 @@
 import { orderFor } from './restaurant-delivery-common.js';
 import type { DeliveryOrderRow } from './restaurant-delivery-types.js';
-import type { Context, Hono } from 'hono';
-import type { StoreContext } from './restaurant-google.js';
+import type { Hono } from 'hono';
 
 import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
@@ -14,7 +13,6 @@ import type { DeliveryOrderStatus } from '../services/restaurant-delivery.js';
 import type { DeliveryService } from '../services/delivery-service-types.js';
 import { pendingResultsFor } from '../services/restaurant-delivery-unconfirmed.js';
 import { ORDER_STATUS_LABELS, isoOrNull, deliveryStore, serviceStates, cookingCountFor, itemsForOrders } from './restaurant-delivery-common.js';
-import { connectionRow, lineDeliveryReady, readIntake } from '../features/line-delivery/index.js';
 import { syncOnListRead } from './restaurant-delivery-intake.js';
 
 export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void {
@@ -96,18 +94,6 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
       summary.byService.set(row.service, current);
     }
     return summary;
-  }
-
-  /** Uber Direct をつないだことのある店にだけ足す、LINE の注文の札。受け付けをオンにするまで intake は null。 */
-  async function lineDeliveryCard(c: Context<Env>, store: StoreContext, today: { count: number; amount: number } | undefined): Promise<Record<string, unknown>[]> {
-    if (!lineDeliveryReady(c.env)) return [];
-    const db = dbFor(c.env, store.id);
-    const connection = await connectionRow(db, store.lineAccountId);
-    if (!connection) return [];
-    return [{
-      service: 'line', label: 'LINE', connectionStatus: connection.credentials_encrypted === null ? 'disconnected' : connection.broken ? 'error' : 'connected',
-      version: 0, target: null, intakeStatus: 'open', stopUntil: null, intake: await readIntake(db, store.lineAccountId, Date.now()), todayCount: today?.count ?? 0, todayAmount: today?.amount ?? 0,
-    }];
   }
 
   /** 平均の秒を分にする。平均が取れないときは数を作らず null（画面は「—」にする）。 */
@@ -258,7 +244,7 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
         success: true,
         store: { id: store.id, name: store.name },
         // D-1上段のサービスカード。接続と受付の状況、本日の件数を出す。
-        services: (await Promise.all<Record<string, unknown>>(states.map(async (state) => ({
+        services: await Promise.all(states.map(async (state) => ({
           service: state.service,
           label: DELIVERY_SERVICE_LABELS[state.service],
           connectionStatus: state.connection_status,
@@ -283,7 +269,7 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
             : {}),
           todayCount: todaySummary.byService.get(state.service)?.count ?? 0,
           todayAmount: todaySummary.byService.get(state.service)?.amount ?? 0,
-        })))).concat(await lineDeliveryCard(c, store, todaySummary.byService.get('line' as DeliveryService))),
+        }))),
         /**
          * D-1のKPI4枚。「本日の注文」「本日の売上」「急ぎ対応」「平均準備時間」。
          * 前日と比べられないとき（前日が0件、平均が取れない）は数を作らず null を返し、

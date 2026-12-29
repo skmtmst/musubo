@@ -1,6 +1,5 @@
 'use client'
 import { knownValue } from '@/lib/known-value'
-import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 
 /*
  * ★V8 デリバリー受注・注文一覧（板 `kDQHr`）。
@@ -20,8 +19,6 @@ import KpiCard from '@/components/shared/kpi-card'
 import ListToolbar from '@/components/shared/list-toolbar'
 import { PREPARING_WORD } from '@/components/shared/preparing-dialog'
 import Pagination from '@/components/shared/pagination'
-import MobileTableCards, { type MobileTableCard } from '@/components/shared/mobile-table-cards'
-import Notice from '@/components/shared/notice'
 import PageSizeSelect from '@/components/shared/page-size-select'
 import { RowMenu } from '@/components/shared/row-actions'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
@@ -50,9 +47,6 @@ import {
   formatYen,
   urgencyLabel,
 } from './format'
-import { IntakeStatus } from './line/intake'
-import LineOrderList from './line/list'
-import { useOrderSound, useSoundOn } from './line/sound'
 import styles from './delivery.module.css'
 import { intakeActionReason } from './intake-access'
 import { IntakeCheckNotice, IntakeSyncLine } from './intake-sync'
@@ -78,7 +72,6 @@ const INTAKE_TONES: Record<DeliveryIntakeStatus, StatusBadgeTone> = { open: 'inf
 
 /* 絵（kDQHr）のサービス印に出す一文字。 */
 const SERVICE_MARKS: Record<DeliveryService, string> = {
-  line: 'L',
   ubereats: 'U',
   demaecan: '出',
   rocketnow: 'ロ',
@@ -176,19 +169,6 @@ function signedPercent(value: number | null | undefined): string | undefined {
   return `${value > 0 ? '+' : '-'}${Math.abs(value)}%`
 }
 
-/** Uber Direct をつないだ店の札。つないでいるのは1つだけなので、横いっぱいの1行にする。 */
-function UberDirectCard({ state, lockedReason, onChanged }: { state: DeliveryServiceState; lockedReason?: string; onChanged: () => void }) {
-  const connected = state.connectionStatus === 'connected'
-  return <Card appearance="outlined" layout="vertical" gap="tight" className={styles.directCard} aria-label="Uber Direct">
-    <img className={styles.directMark} src="/service-icons/uber-direct.webp" alt="" width={40} height={40} />
-    <span className={styles.directWords}><strong>Uber Direct</strong><span className={styles.muted}>LINE で受けた注文をお届けします</span></span>
-    <span className={styles.serviceBadges}>
-      <StatusBadge tone={knownValue(CONNECTION_TONES, state.connectionStatus, 'neutral')} size="delivery">{knownValue(CONNECTION_LABELS, state.connectionStatus, '接続を確認できません')}</StatusBadge>
-    </span>
-    {connected ? <span className={styles.directAction}>{state.intake ? <IntakeStatus intake={state.intake} lockedReason={lockedReason} onChanged={onChanged} /> : <Button href="/restaurant-test/delivery?view=settings">受け付けを始める</Button>}</span> : null}
-  </Card>
-}
-
 function ServiceCard({
   state,
   canManage,
@@ -200,10 +180,8 @@ function ServiceCard({
   nowMs,
   syncVisible,
   intakeLockedReason,
-  onReload,
   unavailable = false,
 }: {
-  onReload: () => void
   nowMs: number
   /** いま選んでいる店の状態か。切り替え中は前の店の結果を出さない。 */
   syncVisible: boolean
@@ -230,33 +208,6 @@ function ServiceCard({
   const stopNote = stopClock !== DASH ? `${stopClock} まで停止` : undefined
   /* 数は推測しない。取れないときは「—」で、単位も出さない（D021/D024）。 */
   const hasCount = typeof state.todayCount === 'number' && Number.isFinite(state.todayCount) && state.todayCount >= 0
-  const action = stopped ? (
-      <Button
-        size="compact"
-        textTone="accent"
-        lockedReason={lockedReason}
-        disabled={actionDisabled}
-        busy={canManage ? busy : false}
-        busyLabel=""
-        doneLabel=""
-        aria-label={`${label}の受付を再開`}
-        onClick={() => { if (canManage) onResume(state.service) }}
-      >
-        再開
-      </Button>
-    ) : (
-      <Button
-        size="compact"
-        textTone="danger"
-        lockedReason={lockedReason}
-        disabled={actionDisabled}
-        aria-label={`${label}の受付を止める`}
-        onClick={() => { if (canManage) onStop(state.service) }}
-      >
-        止める
-      </Button>
-    )
-  if (state.service === 'line' && !unavailable) return <UberDirectCard state={state} lockedReason={canManage ? undefined : intakeLockedReason} onChanged={onReload} />
   return (
     <Card appearance="outlined" layout="vertical" gap="tight" className={styles.serviceCard} aria-label={unavailable ? undefined : label}>
       {/* 1段目：印・名前・操作。2段目：札・数。狭い幅でも札と数が重ならないよう、2段に分ける。 */}
@@ -266,7 +217,32 @@ function ServiceCard({
         </span>
         <span className={styles.serviceName}>{label}</span>
         <span className={styles.spacer} />
-        {action}
+        {stopped ? (
+          <Button
+            size="compact"
+            textTone="accent"
+            lockedReason={lockedReason}
+            disabled={actionDisabled}
+            busy={canManage ? busy : false}
+            busyLabel=""
+            doneLabel=""
+            aria-label={`${label}の受付を再開`}
+            onClick={() => { if (canManage) onResume(state.service) }}
+          >
+            再開
+          </Button>
+        ) : (
+          <Button
+            size="compact"
+            textTone="danger"
+            lockedReason={lockedReason}
+            disabled={actionDisabled}
+            aria-label={`${label}の受付を止める`}
+            onClick={() => { if (canManage) onStop(state.service) }}
+          >
+            止める
+          </Button>
+        )}
       </div>
       <div className={styles.serviceBottom}>
         <span className={styles.serviceStatus}>
@@ -293,26 +269,6 @@ function ServiceCard({
       </div>
     </Card>
   )
-}
-
-/** スマホの幅の1件。表の横長をやめ、次にすること1つを大きく出す。 */
-function orderCard(order: DeliveryOrderSummary, nowMs: number, busy: boolean, props: Pick<OrdersBoardProps, 'canManage' | 'uberOrderActionsEnabled' | 'onOpenOrder' | 'onAccept' | 'onReady' | 'onHandOver'>): MobileTableCard {
-  const open = <Button size="compact" onClick={() => props.onOpenOrder(order.id)}>詳細を見る</Button>
-  const locked = !props.canManage || Boolean(order.pendingResult) || (order.service === 'ubereats' && !props.uberOrderActionsEnabled)
-  const next = locked ? null
-    : order.status === 'new' ? <Button size="compact" variant="primary" busy={busy} onClick={() => props.onAccept(order)}>受け付ける</Button>
-        : order.status === 'cooking' ? <Button size="compact" textTone="accent" busy={busy} onClick={() => props.onReady(order)}>準備完了にする</Button>
-          : order.status === 'ready' ? <Button size="compact" textTone="accent" busy={busy} onClick={() => props.onHandOver(order)}>受け渡し済みにする</Button> : null
-  return {
-    id: order.id,
-    name: `${formatOrderNumber(order.orderNumber)}　${formatYen(order.totalAmount)}`,
-    status: order.pendingResult ? <PendingResultMark pending={order.pendingResult} /> : <StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">{order.statusLabel || DASH}</StatusBadge>,
-    summary: `${order.serviceLabel || knownValue(DELIVERY_SERVICE_LABELS, order.service, DASH)}・${order.itemSummary || DASH}`,
-    metric: formatElapsed(order.receivedAt, nowMs),
-    primaryAction: next ?? open,
-    onSelect: () => props.onOpenOrder(order.id),
-    onSelectLabel: `注文${order.orderNumber}の詳細`,
-  }
 }
 
 function OrderRow({
@@ -545,18 +501,15 @@ export interface OrdersBoardProps {
   syncVisible?: boolean
   checkingService?: DeliveryService | null
   onCheckService?: (service: DeliveryService) => void
-  /** 受け付けの状態を変えた後に読み直す。 */
-  onReload?: () => void
   onPage: (page: number) => void
   onPerPage: (perPage: number) => void
 }
 
-export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledReason, intakeLockedReason, canManage, busyService, onStopService, onResumeService, syncVisible = false, checkingService = null, onCheckService, onReload = () => undefined, nowMs = 0 }: Pick<OrdersBoardProps, 'onReload' | 'syncVisible' | 'checkingService' | 'onCheckService' | 'uberConnectionStatus' | 'intakeDisabledReason' | 'intakeLockedReason' | 'canManage' | 'busyService' | 'onStopService' | 'onResumeService'> & { data: DeliveryOrdersData | null; nowMs?: number }) {
+export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledReason, intakeLockedReason, canManage, busyService, onStopService, onResumeService, syncVisible = false, checkingService = null, onCheckService, nowMs = 0 }: Pick<OrdersBoardProps, 'syncVisible' | 'checkingService' | 'onCheckService' | 'uberConnectionStatus' | 'intakeDisabledReason' | 'intakeLockedReason' | 'canManage' | 'busyService' | 'onStopService' | 'onResumeService'> & { data: DeliveryOrdersData | null; nowMs?: number }) {
   const kpis = data?.kpis
-  const direct = Boolean(data?.services.some(({ service }) => service === 'line'))
   const services: DeliveryServiceState[] = data?.services ?? (['ubereats', 'demaecan', 'rocketnow'] as DeliveryService[]).map(service => ({ service, label: DELIVERY_SERVICE_LABELS[service], connectionStatus: 'disconnected' as const, intakeStatus: 'open' as const, stopUntil: null, todayCount: Number.NaN, todayAmount: Number.NaN }))
   return <>
-      <div className={styles.serviceRow} data-direct={direct || undefined}>
+      <div className={styles.serviceRow}>
         {services.map((state) => (
           <ServiceCard
             unavailable={!data}
@@ -571,7 +524,6 @@ export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledRea
             busy={busyService === state.service}
             onStop={onStopService}
             onResume={onResumeService}
-            onReload={onReload}
           />
         ))}
       </div>
@@ -591,7 +543,7 @@ export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledRea
       <KpiBand>
         <KpiCard
           presentation="cell"
-          title={direct ? '注文' : '本日の注文'}
+          title="本日の注文"
           icon={<ShoppingBag size={16} />}
           value={kpis?.todayCount ?? null}
           unit="件"
@@ -601,7 +553,7 @@ export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledRea
         />
         <KpiCard
           presentation="cell"
-          title={direct ? '売上' : '本日の売上'}
+          title="本日の売上"
           icon={<Banknote size={16} />}
           value={kpis?.todaySales ?? null}
           unit=""
@@ -612,17 +564,17 @@ export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledRea
         />
         <KpiCard
           presentation="cell"
-          title={direct ? '急ぎ' : '急ぎ対応'}
+          title="急ぎ対応"
           icon={<Zap size={16} />}
           value={kpis?.urgentCount ?? null}
           unit="件"
           badge={(kpis?.urgentCount ?? 0) > 0 ? '要対応' : undefined}
           badgeTone="danger"
-          detail={direct ? 'お渡しが近い・手配できない' : '待ち時間と注文内容から自動判定'}
+          detail="待ち時間と注文内容から自動判定"
         />
         <KpiCard
           presentation="cell"
-          title={direct ? '平均準備' : '平均準備時間'}
+          title="平均準備時間"
           icon={<Timer size={16} />}
           value={kpis?.averagePrepMinutes ?? null}
           unit="分"
@@ -669,14 +621,9 @@ export default function OrdersBoard({
   syncVisible,
   checkingService,
   onCheckService,
-  onReload,
   onPage,
   onPerPage,
 }: OrdersBoardProps) {
-  const phone = useNarrowViewport(767)
-  const direct = data.services.some(({ service }) => service === 'line')
-  const [soundOn, setSoundOn] = useSoundOn()
-  useOrderSound(data.orders, direct && soundOn)
   const total = data.tabCounts[data.tab]
   const safePerPage = Number.isFinite(perPage) && perPage >= 1 ? Math.trunc(perPage) : 20
   const pageCount = Math.max(1, Math.ceil(data.orders.length / safePerPage))
@@ -707,13 +654,11 @@ export default function OrdersBoard({
 
   return (
     <>
-      <DeliveryOverview data={data} uberConnectionStatus={uberConnectionStatus} intakeDisabledReason={intakeDisabledReason} intakeLockedReason={intakeLockedReason} canManage={canManage} busyService={busyService} onStopService={onStopService} onResumeService={onResumeService} syncVisible={syncVisible} checkingService={checkingService} onCheckService={onCheckService} onReload={onReload} nowMs={nowMs} />
+      <DeliveryOverview data={data} uberConnectionStatus={uberConnectionStatus} intakeDisabledReason={intakeDisabledReason} intakeLockedReason={intakeLockedReason} canManage={canManage} busyService={busyService} onStopService={onStopService} onResumeService={onResumeService} syncVisible={syncVisible} checkingService={checkingService} onCheckService={onCheckService} nowMs={nowMs} />
 
-      {direct && !soundOn ? <Notice tone="warn" action={<Button size="compact" onClick={() => setSoundOn(true)}>音を鳴らす</Button>}>この端末では、新しい注文の音が鳴りません。</Notice> : null}
+      <Tabs items={tabs} label="注文の状態" />
 
-      <Tabs items={tabs} label="注文の状態" actions={direct ? <Button variant="text" size="inline" onClick={onOpenHistory}>注文履歴・売上</Button> : undefined} />
-
-      {direct ? null : <ListToolbar
+      <ListToolbar
         filters={(
           <Button onClick={onOpenHistory}>
             <History size={16} aria-hidden="true" />
@@ -721,10 +666,9 @@ export default function OrdersBoard({
           </Button>
         )}
         trailing={<PageSizeSelect value={perPage} onChange={onPerPage} />}
-      />}
+      />
 
-      {direct ? <LineOrderList orders={visible} nowMs={nowMs} all={data.tab === 'all'} canManage={canManage} isBusy={(id) => busyOrderId === id || Boolean(isOrderBusy?.(id))} onOpen={onOpenOrder} onAccept={onAccept} onReady={onReady} onHandOver={onHandOver} />
-        : phone && visible.length > 0 ? <MobileTableCards items={visible.map((order) => orderCard(order, nowMs, busyOrderId === order.id, { canManage, uberOrderActionsEnabled, onOpenOrder, onAccept, onReady, onHandOver }))} /> : <Card overflow="hidden"><DataTable density="reviews" columnSizing="content" data-design="kDQHr" label="デリバリーの注文一覧"><thead>
+      <Card overflow="hidden"><DataTable density="reviews" columnSizing="content" data-design="kDQHr" label="デリバリーの注文一覧"><thead>
         <TableHeadRow data-table-layout="columns">
           {canManage ? (
             <Th>
@@ -778,10 +722,10 @@ export default function OrdersBoard({
             />
           ))
         )}
-      </tbody></DataTable></Card>}
+      </tbody></DataTable></Card>
 
       {/* 閲覧のみの人は選べないので、まとめての帯は出さない。選んだ数の帯は共通の一括バー。 */}
-      {canManage && !direct ? (
+      {canManage ? (
         <BulkBar
           runner={moneyDeferredRunner('delivery-accept')}
           count={totalSelectedCount}
@@ -800,7 +744,7 @@ export default function OrdersBoard({
         </BulkBar>
       ) : null}
 
-      {data.orders.length > 0 && !(direct && pageCount === 1) ? (
+      {data.orders.length > 0 ? (
         <Pagination
           page={currentPage}
           pageCount={pageCount}

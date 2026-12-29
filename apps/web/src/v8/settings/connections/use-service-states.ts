@@ -55,7 +55,9 @@ function readers(accountId: string, canManage: boolean, style: AccountStyle | nu
       return { shopify: data, states: { shopify: data.unreadable ? 'paused' : data.connected ? data.published ? 'on' : 'started' : data.ready ? 'off' : 'hidden' } }
     } },
     ...(style === 'restaurant' ? [{ keys: ['uber-direct'], read: async (): Promise<Update> => {
-      const { data } = await lineDeliveryApi.connection(accountId)
+      // 使えない環境や、お店の登録が無い時に「確かめられません」の行を出さない。
+      const data = await lineDeliveryApi.connection(accountId).then((reply) => reply.data).catch(() => null)
+      if (!data) return { states: { 'uber-direct': 'hidden' } }
       return { uberDirect: data, states: { 'uber-direct': !data.ready ? 'hidden' : data.broken ? 'paused' : data.connected ? 'on' : 'off' } }
     } }] : []),
     ...(canManage ? [{ keys: ['claude', 'chatgpt'], read: async (): Promise<Update> => {

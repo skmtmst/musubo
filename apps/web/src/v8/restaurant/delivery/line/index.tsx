@@ -7,14 +7,14 @@ import StickyBar from '@/components/shared/sticky-bar'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { useAccount } from '@/contexts/account-context'
-import { freeOverFloor } from '@/lib/api/helpers/line-delivery'
+import { freeOverFloor, type UberDirectConnection } from '@/lib/api/helpers/line-delivery'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { RestaurantPage } from '@/v8/restaurant/common-a/public/frame/index'
 import LineMenus from './menus'
 import { lowMenus, yen } from './prices'
-import LineProfit from './profit'
+import LineOrders from './orders'
 import LineSettingsForm, { keepPercentOk } from './settings'
 import DeliveryTabs, { type LineDeliveryView } from './tabs'
 import { useLineSettings } from './use-line-settings'
@@ -41,14 +41,13 @@ function Editor({ view, accountId }: { view: 'menu' | 'settings'; accountId: str
   </>
 }
 
-/** デリバリーの「メニューと値段」「利益」「設定」。「受注」は delivery.tsx。 */
-export default function LineDeliveryScreen({ view }: { view: LineDeliveryView }) {
+/** Uber Direct をつないだ店の「デリバリー」。つないでいない店には、今ある受注の画面を出す。 */
+export default function LineDeliveryScreen({ view, connection }: { view: LineDeliveryView; connection: UberDirectConnection }) {
   usePageTitle('デリバリー')
   usePageCrumbs([{ label: 'ダッシュボード', href: '/' }])
   const { selectedAccountId } = useAccount()
-  const role = useStaffRole()
   return <RestaurantPage boardId={`line-delivery-${view}`} title="デリバリー" description={HELP}>
     <DeliveryTabs current={view} />
-    {!selectedAccountId ? <ListState kind="empty" title="LINE公式アカウントを選んでください" /> : view === 'profit' ? role !== null && !canManageRole(role) ? <ListState kind="empty" title="利益は、オーナーと管理者だけが見られます" /> : <LineProfit key={selectedAccountId} accountId={selectedAccountId} /> : <Editor key={`${selectedAccountId}-${view}`} view={view} accountId={selectedAccountId} />}
+    {view === 'orders' || !selectedAccountId ? <LineOrders connection={connection} /> : <Editor key={`${selectedAccountId}-${view}`} view={view} accountId={selectedAccountId} />}
   </RestaurantPage>
 }

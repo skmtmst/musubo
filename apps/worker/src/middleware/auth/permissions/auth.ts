@@ -315,7 +315,7 @@ const STAFF_EXPLICIT_ALLOW: Array<[method: string, path: string]> = [
   ['GET', '/api/restaurant-test/delivery/history'],
   ['GET', '/api/restaurant-test/delivery/history.csv'],
   ['GET', '/api/restaurant-test/delivery/menu-items'],
-  // LINE の中のデリバリー：つながっているか・設定は見るだけ。鍵は返さない。利益と変更は店舗管理者以上。
+  // LINE の中のデリバリー：つながっているか・設定は見るだけ。鍵は返さない。変更は店舗管理者以上。
   ['GET', '/api/restaurant-test/delivery/line/connection'],
   ['GET', '/api/restaurant-test/delivery/line/settings'],
   // 運営からのお知らせ（★37-7）は本人宛て。担当者でも読んで既読にできる。

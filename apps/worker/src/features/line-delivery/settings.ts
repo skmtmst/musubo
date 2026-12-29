@@ -6,7 +6,7 @@ import { paymentReadiness } from './payments.js';
 
 interface SettingsRow {
   accepting: number; auto_accept: number; hours_mode: 'business' | 'custom'; opens_at: string; closes_at: string; prep_minutes: number; cost_limit: number;
-  fee_mode: DeliveryFeeMode; fee: number; free_over: number; keep_percent: number; intake_status: 'open' | 'busy' | 'paused'; intake_minutes: number; intake_until: string | null; version: number;
+  fee_mode: DeliveryFeeMode; fee: number; free_over: number; keep_percent: number; version: number;
 }
 interface StoredOption { id: string; name: string; price: number; soldOutOn: string | null }
 interface MenuRow { id: string; name: string; category: string | null; price: number; line_price: number | null; shown: number | null; sold_out_on: string | null; options_json: string | null }
@@ -16,10 +16,8 @@ export interface MenuState { id: string; name: string; category: string | null; 
 /** まだ保存していないお店の初めの値。DB の初めの値と同じ。 */
 const FIRST: SettingsRow = {
   accepting: 0, auto_accept: 0, hours_mode: 'business', opens_at: '11:00', closes_at: '21:00', prep_minutes: 20, cost_limit: 900,
-  fee_mode: 'fixed', fee: 500, free_over: 0, keep_percent: 80, intake_status: 'open', intake_minutes: 0, intake_until: null, version: 0,
+  fee_mode: 'fixed', fee: 500, free_over: 0, keep_percent: 80, version: 0,
 };
-const DAY_MS = 86_400_000;
-const JST_MS = 9 * 3_600_000;
 /** 日本の日付。売り切れは、この日付が変わると自動で戻る。 */
 const jstDay = (now: number): string => tokyoDateText(Math.floor(now / 1000));
 
@@ -99,6 +97,7 @@ export async function saveSettings(db: D1Database, store: LineDeliveryStore, bod
   if (current.version !== version) refuse('ほかの人が先に設定を変えました。画面を読み直してください', 409);
   const rule: DeliveryPriceRule = { feeMode, fee, costLimit, keepPercent, ratePercent: current.ratePercent };
   const sent = new Map((Array.isArray(body.menus) ? body.menus as Array<Record<string, unknown>> : refuse('設定の内容が正しくありません')).map((menu) => [menu?.id, menu]));
+  if (current.menus.some((menu) => menu.shown && !sent.has(menu.id))) refuse('メニューが変わりました。画面を読み直してください', 409);
   // 画面を開いた後に増えた・消えたメニューは、送られた分だけを保存する。ほかの店の番号は、ここに出てこないので無視される。
   const menus = current.menus.filter((menu) => sent.has(menu.id)).map((menu) => {
     const change = sent.get(menu.id)!;
@@ -118,45 +117,15 @@ export async function saveSettings(db: D1Database, store: LineDeliveryStore, bod
 
   const at = new Date(now).toISOString();
   const values = [store.id, accepting ? 1 : 0, autoAccept ? 1 : 0, hoursMode, opensAt, closesAt, prep, costLimit, feeMode, fee, freeOver, keepPercent, at];
-  const mine = 'EXISTS(SELECT 1 FROM line_delivery_settings WHERE account_id=? AND version=? AND updated_at=?)';
   const [saved] = await db.batch([
     db.prepare(`INSERT INTO line_delivery_settings(store_id,accepting,auto_accept,hours_mode,opens_at,closes_at,prep_minutes,cost_limit,fee_mode,fee,free_over,keep_percent,updated_at,account_id,version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)
       ON CONFLICT(account_id) DO UPDATE SET store_id=excluded.store_id,accepting=excluded.accepting,auto_accept=excluded.auto_accept,hours_mode=excluded.hours_mode,opens_at=excluded.opens_at,closes_at=excluded.closes_at,prep_minutes=excluded.prep_minutes,
         cost_limit=excluded.cost_limit,fee_mode=excluded.fee_mode,fee=excluded.fee,free_over=excluded.free_over,keep_percent=excluded.keep_percent,updated_at=excluded.updated_at,version=version+1 WHERE line_delivery_settings.version=?`).bind(...values, store.lineAccountId, version),
-    // 上の保存が通った時だけ、料理の分も書く。
+    // 直前の保存が通った時だけ、料理の分も書く。
     db.prepare(`INSERT INTO line_delivery_menus(menu_id,account_id,line_price,shown,sold_out_on,options_json)
-      SELECT json_extract(value,'$.id'),?,json_extract(value,'$.linePrice'),json_extract(value,'$.shown'),json_extract(value,'$.soldOutOn'),json_extract(value,'$.options') FROM json_each(?) WHERE ${mine}
+      SELECT json_extract(value,'$.id'),?,json_extract(value,'$.linePrice'),json_extract(value,'$.shown'),json_extract(value,'$.soldOutOn'),json_extract(value,'$.options') FROM json_each(?) WHERE changes()=1
       ON CONFLICT(menu_id) DO UPDATE SET account_id=excluded.account_id,line_price=excluded.line_price,shown=excluded.shown,sold_out_on=excluded.sold_out_on,options_json=excluded.options_json`)
-      .bind(store.lineAccountId, JSON.stringify(menus.map((menu) => ({ id: menu.id, linePrice: menu.linePrice, shown: menu.shown ? 1 : 0, soldOutOn: menu.soldOutOn, options: JSON.stringify(menu.options) }))), store.lineAccountId, version + 1, at),
+      .bind(store.lineAccountId, JSON.stringify(menus.map((menu) => ({ id: menu.id, linePrice: menu.linePrice, shown: menu.shown ? 1 : 0, soldOutOn: menu.soldOutOn, options: JSON.stringify(menu.options) })))),
   ]);
   if (saved!.meta.changes !== 1) refuse('ほかの人が先に設定を変えました。画面を読み直してください', 409);
-}
-
-export interface LineIntake { status: 'open' | 'busy' | 'paused'; minutes: number; until: string | null }
-/** 期限を過ぎた混雑中・お休み中は、受け付け中として返す。「あすまで」は時刻を出さない（until は null）。 */
-export function intakeOf(row: Pick<SettingsRow, 'intake_status' | 'intake_minutes' | 'intake_until'>, now: number): LineIntake {
-  if (row.intake_status === 'open' || !row.intake_until || Date.parse(row.intake_until) <= now) return { status: 'open', minutes: 0, until: null };
-  return { status: row.intake_status, minutes: row.intake_status === 'busy' ? row.intake_minutes : 0, until: row.intake_status === 'paused' && row.intake_minutes === 0 ? null : row.intake_until };
-}
-/** 「LINE で注文を受ける」がオフの間は null。受けていないのに「受け付け中」と出さない。 */
-export async function readIntake(db: D1Database, accountId: string, now: number): Promise<LineIntake | null> {
-  const row = await settingsRow(db, accountId);
-  return row.accepting ? intakeOf(row, now) : null;
-}
-
-/** 混雑中は1時間、準備の時間に minutes を足す。お休み中は minutes の間、null ならあすの0時まで。 */
-export async function changeIntake(db: D1Database, store: LineDeliveryStore, body: Record<string, unknown>, now: number): Promise<LineIntake> {
-  const { status, minutes } = body;
-  const paused = status === 'paused', busy = status === 'busy';
-  if (!(status === 'open' || (busy && [10, 20, 30].includes(minutes as number)) || (paused && (minutes === null || [15, 30, 60].includes(minutes as number))))) refuse('受け付けの状態を選んでください');
-  const until = status === 'open' ? null
-    : busy ? now + 3_600_000
-      : minutes === null ? Date.parse(`${jstDay(now)}T00:00:00Z`) - JST_MS + DAY_MS : now + (minutes as number) * 60_000;
-  const at = new Date(now).toISOString();
-  const row = { intake_status: status as SettingsRow['intake_status'], intake_minutes: status === 'open' ? 0 : Number(minutes ?? 0), intake_until: until === null ? null : new Date(until).toISOString() };
-  // 設定の画面の版は進めない。受け付けを変えただけで、書きかけの設定を保存できなくしない。
-  await db.prepare(`INSERT INTO line_delivery_settings(account_id,store_id,intake_status,intake_minutes,intake_until,version,updated_at) VALUES(?,?,?,?,?,0,?)
-    ON CONFLICT(account_id) DO UPDATE SET intake_status=excluded.intake_status,intake_minutes=excluded.intake_minutes,intake_until=excluded.intake_until`)
-    .bind(store.lineAccountId, store.id, row.intake_status, row.intake_minutes, row.intake_until, at).run();
-  return intakeOf(row, now);
 }

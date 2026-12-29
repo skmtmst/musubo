@@ -40,7 +40,6 @@ import {
 } from './format'
 import { PendingResultMark, UrgencyMark } from './orders'
 import { isPendingSending, pendingActionWord, PENDING_SENDING_REASON } from './pending-result'
-import LineOrder, { orderNote } from './line/order'
 import styles from './delivery.module.css'
 
 /* キャンセル・拒否は色で責めない（起きたことを文字で伝えるだけ）。 */
@@ -147,7 +146,6 @@ export function OrderDetailDialog({
   onConfirmResult,
 }: OrderDetailDialogProps) {
   const order = detail?.order ?? null
-  const line = order?.service === 'line'
   const uberOrder = order?.service === 'ubereats'
   const preparing = uberOrder && !uberOrderActionsEnabled
   const items = detail?.items ?? []
@@ -219,14 +217,6 @@ export function OrderDetailDialog({
         </>
       )
     }
-    if ((order.status === 'cooking' || order.status === 'ready') && order.courier?.stage === 'not_found') {
-      return <>
-        <Button variant="danger-outline" disabled={busy} onClick={onCancelOrder}><Ban size={16} aria-hidden="true" />注文をキャンセルする</Button>
-        <span className={styles.spacer} />
-        <Button onClick={onClose} disabled={busy}>閉じる</Button>
-        <Button variant="primary" disabled={busy}>もう一度手配する</Button>
-      </>
-    }
     if (order.status === 'cooking') {
       return (
         <>
@@ -261,10 +251,10 @@ export function OrderDetailDialog({
   return (
     <RsDialog
       open={open}
-      title={line && order.customer ? `${order.customer.name} 様` : '注文の詳細'}
+      title="注文の詳細"
       /* 絵の頭は題＋「12:02 受信・受け取り希望 12:15」の1行。共通の窓の任意の引数で出す。 */
-      titleNote={line ? orderNote(order) : summaryLine}
-      width={line ? 720 : DETAIL_WIDTH}
+      titleNote={summaryLine}
+      width={DETAIL_WIDTH}
       top={DETAIL_TOP}
       contentPadding={DETAIL_CONTENT_PAD}
       footerPlain
@@ -272,7 +262,7 @@ export function OrderDetailDialog({
       busy={busy}
       designNode="hjdqV"
       onCancel={onClose}
-      actions={order?.service === 'line' ? <div className={styles.directActions}>{actions}</div> : actions}
+      actions={actions}
     >
       {loading && !order ? (
         <ListState kind="loading" title="注文を読み込んでいます" />
@@ -292,7 +282,6 @@ export function OrderDetailDialog({
           ) : uberOrder ? (
             <Notice tone="info" density="compact">Uber Eats の準備完了・受け渡し済みは、店舗内の進行記録として更新します。</Notice>
           ) : null}
-          {line ? <LineOrder order={order} items={items} /> : <>
           <div className={styles.detailHead}>
             <span className={styles.orderNumber}>{formatOrderNumber(order.orderNumber)}</span>
             {/*
@@ -376,7 +365,6 @@ export function OrderDetailDialog({
               <Fact label="お客様の備考">{order.customerNote || DASH}</Fact>
             </dl>
           </DialogField>
-          </>}
 
           {error ? <DialogNote>{error}</DialogNote> : null}
         </>
@@ -391,8 +379,6 @@ export interface CancelOrderDialogProps {
   store?: { id: string; name?: string | null }
   orderNumber: string
   serviceLabel: string
-  /** LINE の注文。お店の Stripe から全額を返す。 */
-  line?: boolean
   /** 画面に出す合計金額。取れていないときは `null`。 */
   totalAmount: number | null
   reasonCode: DeliveryCancelReasonCode
@@ -410,7 +396,6 @@ export function CancelOrderDialog({
   store,
   orderNumber,
   serviceLabel,
-  line = false,
   totalAmount,
   reasonCode,
   busy,
@@ -453,14 +438,14 @@ export function CancelOrderDialog({
         <>
           <Button onClick={onClose} disabled={busy}>閉じる</Button>
           <Button variant="danger" busy={busy} busyLabel="送信中…" onClick={onSubmit}>
-            <Ban size={16} aria-hidden="true" />{line ? 'キャンセルして返金する' : 'キャンセルする'}
+            <Ban size={16} aria-hidden="true" />キャンセルする
           </Button>
         </>
       )}
     >
       <OperationTargetSummary accounts={[{ id: accountId ?? '' }]} store={store ?? { id: '' }} />
       <p className={styles.dialogLead}>
-        {line ? `${subject}をキャンセルして、全額をお返しします。お客さまにはトークでお知らせします。手配した後は、配達の取り消し料金がかかることがあります。` : `${subject}をキャンセルします。${serviceLabel}側のお客様にも通知され、この操作は取り消せません。`}
+        {subject}をキャンセルします。{serviceLabel}側のお客様にも通知され、この操作は取り消せません。
       </p>
       {/* 絵（dgeTy）の題に「任意」の札はない。理由は必ず選ばれている（既定あり）ので共通の
         * 欄の任意の引数で消す。 */}

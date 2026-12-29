@@ -24,11 +24,10 @@ const CANCEL_CONFIRM_TOKEN = 'delivery-order-cancel'
 const CONFIRM_RESULT_TOKEN = 'delivery-order-confirm-result'
 const INTAKE_STOP_CONFIRM_TOKEN = 'delivery-intake-stop'
 
-export const DELIVERY_SERVICES = ['line', 'ubereats', 'demaecan', 'rocketnow'] as const
+export const DELIVERY_SERVICES = ['ubereats', 'demaecan', 'rocketnow'] as const
 export type DeliveryService = (typeof DELIVERY_SERVICES)[number]
 
 export const DELIVERY_SERVICE_LABELS: Record<DeliveryService, string> = {
-  line: 'LINE',
   ubereats: 'Uber Eats',
   demaecan: '出前館',
   rocketnow: 'ロケットナウ',
@@ -69,8 +68,6 @@ export type DeliveryCancelReasonCode =
 export type DeliveryIntakeStopPreset = '30m' | '60m' | '90m' | 'today'
 
 export interface DeliveryServiceState {
-  /** LINE だけ。混雑中・お休み中の残り。 */
-  intake?: LineIntake | null
   service: DeliveryService
   version?: number
   target?: string | null
@@ -117,30 +114,6 @@ export type DeliveryConfirmResultData = DeliveryOrderMutationData & {
 
 export type DeliveryConfirmOutcome = 'applied' | 'not_applied'
 
-/** Uber Direct に頼んだ配達の進み具合。LINE の注文にだけ付く。 */
-export type CourierStage = 'finding' | 'to_store' | 'at_store' | 'to_customer' | 'delivered' | 'not_found' | 'returned'
-export interface DeliveryCourier {
-  stage: CourierStage
-  /** お店に着く目安。 */
-  pickupAt: string | null
-  dropoffAt: string | null
-  /** Uber がお店に請求する額。 */
-  cost: number | null
-  trackingUrl: string | null
-  /** 配達パートナーの名前と乗り物。決まるまでは無い。 */
-  name?: string | null
-  vehicle?: string | null
-  deliveredAt?: string | null
-}
-/** LINE の注文をしたお客さま。orderCount はこの注文を入れた回数。 */
-export interface LineCustomer { name: string; orderCount: number; friendId: string | null }
-/** 料理に足した物（大盛りなど）。 */
-export interface LineOption { name: string; quantity: number; amount: number }
-/** 受け付けの状態。busy の間は、準備の時間に minutes を足す。until を過ぎると自動で open に戻る。 */
-export interface LineIntake { status: 'open' | 'busy' | 'paused'; minutes: number; until: string | null }
-/** LINE の注文のお金の内わけ。 */
-export interface LineOrderMoney { items: number; customerFee: number; musuboFee: number; cardFee: number; refunded: number }
-
 export interface DeliveryOrderSummary {
   id: string
   version?: number
@@ -158,12 +131,6 @@ export interface DeliveryOrderSummary {
   wantedAt: string | null
   /** 確認待ちの送信。古いサーバーは返さない。 */
   pendingResult?: DeliveryPendingResult | null
-  courier?: DeliveryCourier | null
-  /** LINE の注文の料理。一覧の中で、注文ごとに全部見せる。 */
-  items?: Array<{ name: string; quantity: number; note: string | null; options?: LineOption[] }>
-  customer?: LineCustomer | null
-  /** LINE の新着を、いつまでに受け付けるか。過ぎると自動で取り消す。 */
-  acceptBy?: string | null
 }
 
 export interface DeliveryOrdersData {
@@ -192,8 +159,6 @@ export interface DeliveryOrdersData {
 }
 
 export interface DeliveryOrderItem {
-  /** 料理に足した物。金額は amount に入っている。 */
-  options?: LineOption[]
   name: string
   note: string | null
   quantity: number
@@ -226,12 +191,6 @@ export interface DeliveryOrderDetailData {
     handedOverAt: string | null
     canceledAt: string | null
     pendingResult?: DeliveryPendingResult | null
-    courier?: DeliveryCourier | null
-    money?: LineOrderMoney | null
-    destination?: { name: string; address: string; phone: string } | null
-    customer?: LineCustomer | null
-    /** 箸・スプーンを付けるか。 */
-    cutlery?: boolean | null
   }
   items: DeliveryOrderItem[]
 }
@@ -247,8 +206,6 @@ export interface DeliveryOrderMutationData {
 }
 
 export interface DeliveryHistoryOrder {
-  customerName?: string | null
-  refunded?: number
   id: string
   service: DeliveryService
   serviceLabel: string

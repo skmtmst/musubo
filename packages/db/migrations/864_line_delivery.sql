@@ -29,10 +29,6 @@ CREATE TABLE line_delivery_settings (
  fee INTEGER NOT NULL DEFAULT 500 CHECK(fee BETWEEN 0 AND 10000),
  free_over INTEGER NOT NULL DEFAULT 0 CHECK(free_over BETWEEN 0 AND 1000000),
  keep_percent INTEGER NOT NULL DEFAULT 80 CHECK(keep_percent BETWEEN 50 AND 100),
- -- 混雑中・お休み中。intake_until を過ぎると、受け付け中として扱う。
- intake_status TEXT NOT NULL DEFAULT 'open' CHECK(intake_status IN('open','busy','paused')),
- intake_minutes INTEGER NOT NULL DEFAULT 0 CHECK(intake_minutes BETWEEN 0 AND 60),
- intake_until TEXT,
  version INTEGER NOT NULL DEFAULT 0,
  updated_at TEXT NOT NULL
 );

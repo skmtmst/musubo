@@ -16,7 +16,6 @@ import { lineNet, priceFloor, type LineDeliveryMenu, type LineDeliverySettings, 
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { isLow, lowMenus, raiseToFloor, yen } from './prices'
-import rows from './rows.module.css'
 import styles from './line.module.css'
 
 type State = 'on' | 'today' | 'off'
@@ -37,7 +36,7 @@ export default function LineMenus({ settings, canManage, commit }: { settings: L
   return <>
     {low.length > 0 ? <Notice tone="warn" action={canManage ? <Button size="compact" busy={busy} onClick={() => void raise()}>最低の値段に合わせる</Button> : undefined}>{error || `値段が安すぎる料理が ${low.length}品 あります。`}</Notice> : null}
     <Card overflow="hidden">
-      <ul className={rows.rows} aria-label="デリバリーに出すメニュー">{settings.menus.map((menu) => <MenuRow key={menu.id} menu={menu} low={isLow(menu, settings)} onOpen={canManage && !menu.alcohol ? () => setEditing(menu.id) : undefined} />)}</ul>
+      <ul className={styles.menus} aria-label="デリバリーに出すメニュー">{settings.menus.map((menu) => <MenuRow key={menu.id} menu={menu} low={isLow(menu, settings)} onOpen={canManage && !menu.alcohol ? () => setEditing(menu.id) : undefined} />)}</ul>
     </Card>
     <p className={styles.text}>料理の名前と写真は、<Button variant="text" size="inline" href={MENU_HREF}>メニュー管理</Button>で変えられます。</p>
     {chosen ? <MenuDialog key={chosen.id} menu={chosen} settings={settings} commit={commit} onClose={() => setEditing(null)} /> : null}
@@ -47,12 +46,12 @@ export default function LineMenus({ settings, canManage, commit }: { settings: L
 function MenuRow({ menu, low, onOpen }: { menu: LineDeliveryMenu; low: boolean; onOpen?: () => void }) {
   const state = STATES.find(({ value }) => value === stateOf(menu))!
   const onKey = (event: KeyboardEvent<HTMLLIElement>) => { if (onOpen && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onOpen() } }
-  return <li className={rows.row} data-kind="menu" data-fixed={onOpen ? undefined : ''} role={onOpen ? 'button' : undefined} tabIndex={onOpen ? 0 : undefined} aria-label={onOpen ? `${menu.name}を変更する` : undefined} onClick={onOpen} onKeyDown={onKey}>
-    {menu.photoUrl ? <img className={rows.photo} src={menu.photoUrl} alt="" width={56} height={56} loading="lazy" /> : <span className={rows.photo} aria-hidden="true"><UtensilsCrossed size={20} /></span>}
-    <span className={rows.what}><strong>{menu.name}</strong><small>{menu.category ?? '未分類'}{menu.options.length > 0 ? `・追加できる物 ${menu.options.length}` : ''}</small></span>
-    <span className={rows.state}>{menu.alcohol ? <small>お酒は出せません</small> : <StatusBadge tone={state.tone} size="delivery">{state.label}</StatusBadge>}</span>
-    <span className={rows.price}>{menu.alcohol ? null : <>{yen(menu.linePrice)}{low ? <small data-low="">安すぎます</small> : null}</>}</span>
-    {onOpen ? <ChevronRight className={rows.go} size={20} aria-hidden="true" /> : null}
+  return <li className={styles.menu} data-fixed={onOpen ? undefined : ''} role={onOpen ? 'button' : undefined} tabIndex={onOpen ? 0 : undefined} aria-label={onOpen ? `${menu.name}を変更する` : undefined} onClick={onOpen} onKeyDown={onKey}>
+    <span className={styles.menuMark} aria-hidden="true"><UtensilsCrossed size={20} /></span>
+    <span className={styles.menuName}>{menu.name}<small className={styles.note}>{menu.category ?? '未分類'}{menu.options.length > 0 ? `・追加できる物 ${menu.options.length}` : ''}</small></span>
+    <span className={styles.menuState}>{menu.alcohol ? <small className={styles.note}>お酒は出せません</small> : <StatusBadge tone={state.tone} size="delivery">{state.label}</StatusBadge>}</span>
+    <span className={styles.menuPrice}>{menu.alcohol ? null : <>{yen(menu.linePrice)}{low ? <small className={styles.low}>安すぎます</small> : null}</>}</span>
+    {onOpen ? <ChevronRight className={styles.go} size={20} aria-hidden="true" /> : null}
   </li>
 }
 
@@ -78,7 +77,7 @@ function MenuDialog({ menu, settings, commit, onClose }: { menu: LineDeliveryMen
       <SegmentedControl aria-label="販売の状態" selectionMode="radio" value={stateOf(draft)} onChange={(value) => put({ shown: value !== 'off', soldOut: value === 'today' })} options={STATES.map(({ value, label }) => ({ value, label: value === 'today' ? '売り切れ' : label }))} />
       <div className={styles.priceRow}>
         <Field label="LINE の値段" optional={false} error={low ? `${yen(floor)}からにしてください` : undefined} note={low ? undefined : `${yen(floor)}から決められます`}><NumberField aria-label="LINE の値段" unit="円" value={String(draft.linePrice)} onChange={(event) => put({ linePrice: Number(event.target.value.replace(/[^0-9]/g, '')) })} /></Field>
-        <p className={styles.text}>1品売れた時の純利益<strong data-low={low || undefined} className={styles.gainBig}>{yen(lineNet(draft.linePrice, settings))}</strong></p>
+        <p className={styles.text}>1品売れた時の純利益<strong data-low={low || undefined} className={styles.gain}>{yen(lineNet(draft.linePrice, settings))}</strong></p>
       </div>
       <section className={styles.group} aria-label="追加できる物">
         <strong>追加できる物</strong>
