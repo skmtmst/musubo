@@ -18,9 +18,10 @@ import styles from './delivery-order.module.css';
 export interface Dish { id: string; name: string; description: string; price: number; photo?: string; soldOut?: boolean }
 export interface Line { dish: Dish; quantity: number }
 /** 配達の見積もり。支払いの直前に取り直す。 */
-export interface Quote { minutes: string; fee: number; minimum: number }
+export interface Quote { minutes: string; fee: number; minimum: number; /** 配達料を商品の値段に含めるお店。「○円以上は0円」のお店とは書き方を分ける。 */ included?: boolean }
 export type Stage = 'waiting' | 'cooking' | 'coming' | 'delivered';
 const yen = (value: number) => `${value.toLocaleString('ja-JP')}円`;
+const feeText = (fee: number, included?: boolean) => included ? '0円（商品の代金に含みます）' : yen(fee);
 const total = (lines: Line[]) => lines.reduce((sum, line) => sum + line.dish.price * line.quantity, 0);
 const noop = () => undefined;
 
@@ -36,7 +37,7 @@ function Frame({ title, store, onBack, history, children, bar }: { title: string
 function Destination({ address, quote }: { address?: string; quote?: Quote }) {
   return <Card><div className={styles.address}>
     <Icon name="map-pin" className="h-5 w-5 text-liff-sub" />
-    {address ? <span className="min-w-0 text-[13px] leading-5 text-ink"><span className="block truncate font-bold">{address}</span><span className="block text-xs text-liff-sub">{quote && `約${quote.minutes}分・配達料 ${quote.fee ? yen(quote.fee) : '無料'}`}</span></span>
+    {address ? <span className="min-w-0 text-[13px] leading-5 text-ink"><span className="block truncate font-bold">{address}</span><span className="block text-xs text-liff-sub">{quote && `約${quote.minutes}分・配達料 ${feeText(quote.fee, quote.included)}`}</span>{quote && <span className="block text-xs text-liff-sub">ご注文は{yen(quote.minimum)}から</span>}</span>
       : <span className="text-[13px] font-bold text-ink">お届け先を入れてください</span>}
     <Button variant="inline-action" onClick={noop}>{address ? '変更する' : '入れる'}</Button>
   </div></Card>;
@@ -72,25 +73,26 @@ export function DishDetail({ store, dish, quantity }: { store: string; dish: Dis
   </Frame>;
 }
 
-function Sums({ lines, fee, minimumNote }: { lines: Line[]; fee: number; minimumNote?: string }) {
+function Sums({ lines, fee, included, minimumNote }: { lines: Line[]; fee: number; included?: boolean; minimumNote?: string }) {
   return <div className={`${styles.sums} text-[13px] text-liff-sub`}>
     <p className={styles.sum}><span>商品</span><span className="liff-num text-ink">{yen(total(lines))}</span></p>
-    <p className={styles.sum}><span>配達料</span><span className="liff-num text-ink">{fee ? yen(fee) : '無料'}</span></p>
+    <p className={styles.sum}><span>配達料</span><span className="liff-num text-ink">{feeText(fee, included)}</span></p>
     {minimumNote && <p>{minimumNote}</p>}
     <p className={`${styles.sum} ${styles.total}`}><span className="font-bold text-ink">合計（税込）</span><strong className="liff-num text-lg text-ink">{yen(total(lines) + fee)}</strong></p>
   </div>;
 }
 
-export function Cart({ store, lines, quote, freeFrom }: { store: string; lines: Line[]; quote: Quote; freeFrom?: number }) {
+export function Cart({ store, lines, quote, freeFrom, error }: { store: string; lines: Line[]; quote: Quote; freeFrom?: number; error?: string }) {
   const short = quote.minimum - total(lines);
   const gone = lines.some(({ dish }) => dish.soldOut);
   const left = freeFrom ? freeFrom - total(lines) : 0;
   return <Frame title="カート" store={store} onBack={noop} bar={<Button disabled={short > 0 || gone}>{gone ? '売り切れの料理を外してください' : short > 0 ? `あと${yen(short)}で注文できます` : 'ご注文の確認へ進む'}</Button>}>
+    {error && <FieldError>{error}</FieldError>}
     <Card><div className={styles.items}>{lines.map(({ dish, quantity }) => <div key={dish.id} className={styles.line}><ProductPhoto look="cart" src={dish.photo} /><div>
       <p className="text-[13px] leading-5 font-semibold text-ink">{dish.name}</p><p className="liff-num flex items-center gap-2 text-sm font-bold text-ink">{yen(dish.price)}{dish.soldOut && <Badge tone="neutral">売り切れ</Badge>}</p>
       <div className="mt-2 flex items-center justify-between"><Counter value={quantity} label={`${dish.name}の数`} /><Button variant="text">外す</Button></div>
     </div></div>)}</div></Card>
-    <Card><Sums lines={lines} fee={quote.fee} minimumNote={left > 0 && !lines.some(({ dish }) => dish.soldOut) ? `あと${yen(left)}で配達料が無料になります` : undefined} /></Card>
+    <Card><Sums lines={lines} fee={quote.fee} included={quote.included} minimumNote={left > 0 && !lines.some(({ dish }) => dish.soldOut) ? `あと${yen(left)}で配達料が0円になります` : undefined} /></Card>
   </Frame>;
 }
 
@@ -112,7 +114,7 @@ export function DestinationForm({ store, outside = false }: { store: string; out
 export function Confirm({ store, lines, quote, error }: { store: string; lines: Line[]; quote: Quote; error?: string }) {
   return <Frame title="ご注文の確認" store={store} onBack={noop} bar={<Button>お支払いへ進む（{yen(total(lines) + quote.fee)}）</Button>}>
     {error && <FieldError>{error}</FieldError>}
-    <Card><div className="px-3.5 pt-3">{lines.map(({ dish, quantity }) => <p key={dish.id} className="flex justify-between gap-3 py-1 text-[13px] text-ink"><span>{dish.name} × {quantity}</span><span className="liff-num">{yen(dish.price * quantity)}</span></p>)}</div><Sums lines={lines} fee={quote.fee} /></Card>
+    <Card><div className="px-3.5 pt-3">{lines.map(({ dish, quantity }) => <p key={dish.id} className="flex justify-between gap-3 py-1 text-[13px] text-ink"><span>{dish.name} × {quantity}</span><span className="liff-num">{yen(dish.price * quantity)}</span></p>)}</div><Sums lines={lines} fee={quote.fee} included={quote.included} /></Card>
     <Card><div className="flex items-start justify-between gap-3 p-3.5 text-[13px] leading-6 text-ink"><div><p className="font-bold">お届け先</p><p>見本 花子 様</p><p>〒158-0094 東京都世田谷区玉川1-2-3 見本マンション 201</p><p className="text-liff-sub">090-0000-0000</p></div><Button variant="inline-action">変更する</Button></div></Card>
     <Card><div className="flex items-center justify-between p-3.5 text-[13px] text-ink"><span className="font-bold">お届けの目安</span><span>約{quote.minutes}分</span></div></Card>
     <p className="text-xs leading-5 text-liff-sub">お店が受け付けるとお料理を作り始めます。その後の取り消しは、お店にご連絡ください。カードの番号は、お店にも musubo にも残りません。</p>

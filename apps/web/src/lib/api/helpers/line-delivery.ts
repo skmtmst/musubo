@@ -14,7 +14,7 @@ export interface UberDirectConnection {
   /** まだ終わっていない注文の数。ある間は解除できない。 */
   openOrders: number
 }
-export type DeliveryFeeMode = 'customer' | 'fixed' | 'free_over'
+export type DeliveryFeeMode = 'included' | 'customer' | 'fixed' | 'free_over'
 export interface LineDeliveryMenu { id: string; name: string; category: string; price: number; alcohol: boolean; shown: boolean }
 export interface LineDeliverySettings {
   accepting: boolean
@@ -29,13 +29,37 @@ export interface LineDeliverySettings {
   prepMinutes: number
   minimumAmount: number
   feeMode: DeliveryFeeMode
+  /** LINE で出す値段を、店の値段より何%高くするか。10円単位に切り上げる。 */
+  markupPercent: number
   fee: number
   freeOver: number
-  /** Uber の配達料がこの額をこえるお届け先には出さない。お店の負担と、届ける広さを1つの数で決める。 */
-  costLimit: number
+  /** Uber Eats で受けた方が手数料の安い注文を受けない。お届け先ごとに最低額を上げる。 */
+  beatUberEats: boolean
+  /** 比べる相手の Uber Eats の手数料（%・税別）。 */
+  uberEatsPercent: number
   /** 運営が決める musubo の利用料（%）。未設定の間は受け付けられない。 */
   ratePercent: number | null
   menus: LineDeliveryMenu[]
+}
+/** カード決済の手数料（%）。 */
+const CARD_PERCENT = 3.6
+type FeeRule = Pick<LineDeliverySettings, 'feeMode' | 'fee' | 'freeOver' | 'minimumAmount' | 'beatUberEats' | 'uberEatsPercent' | 'ratePercent'>
+
+/**
+ * LINE の手数料の合計が、Uber Eats の手数料と同じになる商品の代金。これより安い注文は Uber Eats の方が安い。
+ * お店の負担（配達料の残り）＋カード決済＋musubo の利用料 ＝ 代金 × Uber Eats の手数料（税込）。
+ */
+export function breakEven(cost: number, customerFee: number, rule: Pick<FeeRule, 'uberEatsPercent' | 'ratePercent'>): number {
+  const margin = rule.uberEatsPercent * 1.1 - CARD_PERCENT - (rule.ratePercent ?? 0)
+  if (margin <= 0) return Infinity
+  return Math.ceil(Math.max(0, cost - customerFee + customerFee * CARD_PERCENT / 100) / margin * 10) * 10
+}
+
+/** そのお届け先で、お客さまの配達料・最低額・配達料が0円になる額。Uber の見積もりが出た時に決まる。 */
+export function termsFor(cost: number, rule: FeeRule): { fee: number; minimum: number; freeFrom: number | null } {
+  const fee = rule.feeMode === 'customer' ? cost : rule.feeMode === 'included' ? 0 : Math.min(rule.fee, cost)
+  const floor = (customerFee: number) => rule.beatUberEats ? breakEven(cost, customerFee, rule) : 0
+  return { fee, minimum: Math.max(rule.minimumAmount, floor(fee)), freeFrom: rule.feeMode === 'free_over' ? Math.max(rule.freeOver, floor(0)) : null }
 }
 type Reply<T> = { success: true; data: T }
 const query = (accountId: string) => `?account_id=${encodeURIComponent(accountId)}`
