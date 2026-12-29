@@ -2468,3 +2468,4 @@
 
 - [店舗端末とメールの試験の安定化](release-log/unreleased/0000-kenta-flaky-small-1230.md) — 更新履歴。
 - [リマインダとオートメーションの一覧の状態の文字と数字の並びを直した反映履歴](release-log/unreleased/0000-kenta-badge-width.md) — 反映履歴、確認 2026-12-29。
+- [飲食店の予約カレンダーと集計の読み込みを速くした反映履歴](release-log/unreleased/0000-kenta-restaurant-rows.md) — 反映履歴、確認 2026-12-30。
