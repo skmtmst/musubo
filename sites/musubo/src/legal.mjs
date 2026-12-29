@@ -15,13 +15,12 @@ const TOPICS = ["料金について知りたい", "できることを知りた�
 const SOURCES = ["検索", "SNS", "知り合いの紹介", "代理店の紹介", "そのほか"];
 
 /** お問い合わせのフォーム。送る先は運営コンソールの「お問い合わせ › 新規のお客さま」。 */
-function contactForm(operator) {
-  return `<div class="ask"><div class="ask-side"><p>料金のこと、できること。始める前のご相談を、お気軽にどうぞ。</p><p>2営業日以内に、メールでお返事します。<br>受付：フォームは24時間。返信は平日10:00〜18:00（土日祝・年末年始を除く）。</p><div class="ask-member"><strong>ご契約中の方</strong><p>管理画面の「お問い合わせ」からお送りください。お店の設定を見ながらお答えできます。</p><a href="https://admin.musubo.jp/hq/support">管理画面を開く</a></div><p class="ask-mail">送れない時は、メールでも受け付けています。<br><a href="mailto:${operator.contactEmail}">${operator.contactEmail}</a></p></div>
+function contactForm(operator, app) {
+  return `<div class="ask"><div class="ask-side"><p>料金のこと、できること。始める前のご相談を、お気軽にどうぞ。</p><p>2営業日以内に、メールでお返事します。<br>受付：フォームは24時間。返信は平日10:00〜18:00（土日祝・年末年始を除く）。</p><div class="ask-member"><strong>ご契約中の方</strong><p>管理画面の「お問い合わせ」からお送りください。お店の設定を見ながらお答えできます。</p><a href="${app}/login">管理画面を開く</a></div><p class="ask-mail">送れない時は、メールでも受け付けています。<br><a href="mailto:${operator.contactEmail}">${operator.contactEmail}</a></p></div>
 <form class="ask-form" id="ask-form" novalidate>
 ${field("company", "会社名・店名", input("company", "text", "organization", "例：見本カフェ", 100), true)}
 ${field("name", "お名前", input("name", "text", "name", "例：山田 花子", 60), true)}
 ${field("email", "メールアドレス", input("email", "email", "email", "例：hanako@example.com", 254), true)}
-${field("phone", "電話番号", input("phone", "tel", "tel", "例：03-1234-5678", 20), false)}
 <fieldset class="ask-field" data-field="topic"><legend>お問い合わせの内容<span class="must">必須</span></legend><div class="ask-options">${TOPICS.map((x) => `<label><input type="radio" name="topic" value="${x}">${x}</label>`).join("")}</div><p class="ask-error" id="ask-topic-error" hidden></p></fieldset>
 ${field("body", "くわしい内容", '<textarea id="ask-body" name="body" rows="6" maxlength="2000" placeholder="例：2店舗で使った時の料金を知りたいです。" aria-describedby="ask-body-error"></textarea><p class="ask-hint">パスワードやカード番号は書かないでください。</p>', false)}
 ${field("source", "musubo を知ったきっかけ", `<select id="ask-source" name="source"><option value="">選んでください</option>${SOURCES.map((x) => `<option>${x}</option>`).join("")}</select>`, false)}
@@ -32,6 +31,7 @@ ${field("source", "musubo を知ったきっかけ", `<select id="ask-source" na
 }
 
 export function legalBody(kind, config, production) {
+  const app = production ? config.productionAppOrigin : config.stagingAppOrigin;
   const { operator: operator, legal, commercial } = config;
   const titles = {
     terms: "利用規約",
@@ -40,9 +40,7 @@ export function legalBody(kind, config, production) {
     contact: "お問い合わせ",
   };
   const title = titles[kind];
-  const support = isSupportLine(operator.supportLineUrl)
-    ? `<a href="/contact/">お問い合わせフォーム</a>`
-    : "公式LINE窓口は準備中です。受付開始後、このページにリンクを掲載します。";
+  const support = `<a href="/contact/">お問い合わせフォーム</a>（${e(operator.contactEmail)}）`;
   const notice = !production
     ? `<aside class="legal-notice"><strong>${kind === "contact" ? "窓口の公開準備中です" : "確認用の草案です。正式な契約条件ではありません。"}</strong>会社情報は運営者から提供された内容です。問い合わせ用LINE・電話番号、料金・解約・返金条件、個人情報の取扱いの確認と承認が揃うまで、正式な申込みの受付は開始しません。</aside>`
     : "";
@@ -101,7 +99,7 @@ export function legalBody(kind, config, production) {
       ) +
       section(
         "13. 運営者とお問い合わせ",
-        `${company}<br>${support}<br>電話：${pending(operator.phone, "取得中")}`,
+        `${company}<br>${support}`,
       );
   } else if (kind === "privacy") {
     content =
@@ -153,7 +151,7 @@ export function legalBody(kind, config, production) {
       ) +
       section(
         "13. お問い合わせ・苦情相談",
-        `${support}<br>電話：${pending(operator.phone, "取得中")}<br>受付時間：${pending(operator.supportHours, "準備中")}<br>個人情報の取扱いに関するご相談である旨をお知らせください。`,
+        `${support}<br>受付時間：${pending(operator.supportHours, "準備中")}<br>個人情報の取扱いに関するご相談である旨をお知らせください。`,
       ) +
       section(
         "14. 本方針の変更",
@@ -222,7 +220,7 @@ export function legalBody(kind, config, production) {
         .join("") +
       "</dl>";
   } else {
-    content = contactForm(operator);
+    content = contactForm(operator, app);
   }
   const heading =
     kind === "legal"
@@ -244,5 +242,5 @@ export function legalBody(kind, config, production) {
   const aside = toc.length
     ? `<aside class="toc" aria-label="目次"><details><summary>CONTENTS<span class="chev" aria-hidden="true"></span></summary><ol>${toc.join("")}</ol></details></aside>`
     : "";
-  return `<section class="sub-hero"><div class="sub-hero-card"><div class="sub-hero-inner"><nav class="crumbs" aria-label="パンくず"><a href="/">ホーム</a><span aria-hidden="true">/</span><span aria-current="page">${title}</span></nav><h1>${heading}</h1>${date}</div></div></section><section class="sub-body"><div class="wrap ${aside ? "sub-grid" : "sub-single"}">${aside}<article class="doc doc-${kind}">${notice}${body}${kind === "contact" ? `<p class="ask-operator">${company}<br>電話：${pending(operator.phone, "取得中")}</p>` : ""}<nav class="legal-nav" aria-label="関連するご案内"><a href="/terms/">利用規約</a><a href="/privacy/">プライバシーポリシー</a><a href="/legal/">特定商取引法に基づく表記</a></nav><p class="legal-back"><a href="/">← musuboのサービス紹介に戻る</a></p></article></div></section>`;
+  return `<section class="sub-hero"><div class="sub-hero-card"><div class="sub-hero-inner"><nav class="crumbs" aria-label="パンくず"><a href="/">ホーム</a><span aria-hidden="true">/</span><span aria-current="page">${title}</span></nav><h1>${heading}</h1>${date}</div></div></section><section class="sub-body"><div class="wrap ${aside ? "sub-grid" : "sub-single"}">${aside}<article class="doc doc-${kind}">${notice}${body}${kind === "contact" ? `<p class="ask-operator">${company}</p>` : ""}<nav class="legal-nav" aria-label="関連するご案内"><a href="/terms/">利用規約</a><a href="/privacy/">プライバシーポリシー</a><a href="/legal/">特定商取引法に基づく表記</a></nav><p class="legal-back"><a href="/">← musuboのサービス紹介に戻る</a></p></article></div></section>`;
 }
