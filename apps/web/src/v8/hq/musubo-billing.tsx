@@ -34,13 +34,14 @@ function statusMessage(pricing: NewPricing): string {
 }
 
 export default function MusuboBilling({ pricing, invoices, invoiceFailed, onRetry,
-  portalAvailable, canManagePayment, onPortal }: {
+  portalAvailable, canManagePayment, canResumeLine = false, onPortal }: {
   pricing: NewPricing
   invoices: BillingInvoice[] | null
   invoiceFailed: boolean
   onRetry: () => void
   portalAvailable: boolean
   canManagePayment: boolean
+  canResumeLine?: boolean
   onPortal: () => void
 }) {
   const [removalLineId, setRemovalLineId] = useState<string | null>(null)
@@ -80,7 +81,7 @@ export default function MusuboBilling({ pricing, invoices, invoiceFailed, onRetr
           </>}
         </div> : null}
         {pricing.status === 'ended' && canManagePayment ? <div className={styles.actions}>
-          <Button href="/hq/billing/resume">LINEの利用を再開する</Button>
+          <PermissionGatedButton allowed={canResumeLine} need="owner" href="/hq/billing/resume">LINEの利用を再開する</PermissionGatedButton>
         </div> : null}
       </Card>
       <Card as="section" layout="vertical" padding="default" gap="normal">

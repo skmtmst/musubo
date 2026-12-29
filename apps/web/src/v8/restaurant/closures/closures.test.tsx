@@ -133,10 +133,11 @@ describe('UVnvR 休業日・貸切', () => {
       return found as HTMLElement
     })
     const board = document.querySelector('[data-design-node="UVnvR"]')!
-    fireEvent.click(screen.getByRole('button', { name: '予約枠・在庫の説明' }))
+    expect(screen.getByRole('heading', { level: 1, name: '休業日・貸切' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '休業日・貸切の説明' }))
     expect(screen.getByText('渋谷店・1つの時間帯の総数 20席（有効な卓 5 卓）')).toBeTruthy()
     expect(board.textContent).not.toContain('検証環境専用')
-    const toggle = within(screen.getByRole('group', { name: '予約枠・在庫の切り替え' })).getByRole('button', { name: '休業日・貸切' })
+    const toggle = within(screen.getByRole('group', { name: '予約枠・休業日の切り替え' })).getByRole('button', { name: '休業日・貸切' })
     expect(toggle.getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-pressed')).toBe('true')
@@ -154,6 +155,24 @@ describe('UVnvR 休業日・貸切', () => {
     expect(within(band).getByRole('link', { name: 'ホットペッパーの管理画面を開く' }).getAttribute('href')).toBe('https://cms.example.jp/')
     fireEvent.click(within(band).getByRole('button', { name: 'ホットペッパーの枠を閉じた' }))
     await waitFor(() => expect(fixture.completeChannelCloseTask).toHaveBeenCalledWith('account-1', 'k1'))
+  })
+
+  it('2番目のタブで休業日・貸切へ切り替わり、見出し変更とカレンダー上の主ボタン1つから今日の追加窓を開ける', async () => {
+    window.history.replaceState(null, '', '/restaurant-test/inventory?tab=rules')
+    fixture.closures.mockResolvedValue({ data: [] })
+    render(<InventoryPage />)
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: '予約枠・休業日' })).toBeTruthy())
+    const tabs = within(screen.getByRole('group', { name: '予約枠・休業日の切り替え' })).getAllByRole('button')
+    expect(tabs[1]?.textContent).toBe('休業日・貸切')
+    fireEvent.click(tabs[1]!)
+    expect(window.location.search).toBe('?tab=closures')
+    expect(screen.getByRole('heading', { level: 1, name: '休業日・貸切' })).toBeTruthy()
+    const calendar = await screen.findByRole('region', { name: '休業日・貸切のカレンダー' })
+    const add = within(calendar).getByRole('button', { name: /臨時休業・貸切を足す/ })
+    expect(document.querySelectorAll('[data-shared-button][data-variant="primary"]')).toHaveLength(1)
+    fireEvent.click(add)
+    const dialog = await screen.findByRole('dialog', { name: '臨時休業・貸切を足す' })
+    expect(within(dialog).getByRole('button', { name: 'はじめの日' }).textContent).toContain('10日')
   })
 
   it('過去の日付は押せず、今日以降を押すと選んだ日の窓が開く', async () => {

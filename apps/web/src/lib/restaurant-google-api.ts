@@ -103,6 +103,7 @@ export type GoogleProfile = {
   websiteUri: string | null
   description: string | null
   openStatus: string | null
+  regularHoursKnown?: boolean
   regularHours: GoogleWeeklyHours
   specialHours: GoogleSpecialDay[]
   moreHours?: Array<{ hoursTypeId: string; weekly: GoogleWeeklyHours }>
@@ -354,7 +355,7 @@ export const restaurantGoogleApi = {
   photos: (accountId: string) => fetchApi<{ success: true; photos: GooglePhoto[] }>(withAccount(`${base}/photos`, accountId)),
   proposeClosureHours: (accountId:string,closureId:string,expectedVersion:number,includePrivateEvent=false)=>fetchApi<{success:true;change:GoogleChange}>(withAccount(`${base}/hours/from-closure`,accountId),{method:'POST',body:JSON.stringify({closureId,expectedVersion,includePrivateEvent})}),
   proposeHours: (accountId: string, proposal: GoogleHoursProposal) =>
-    fetchApi<{ success: true; change?: GoogleChange; question?: string }>(withAccount(`${base}/hours/propose`, accountId), { method: 'POST', body: JSON.stringify(proposal) }),
+    fetchApi<{ success: true; change?: GoogleChange; weekdays?: GoogleWeekday[]; question?: string }>(withAccount(`${base}/hours/propose`, accountId), { method: 'POST', body: JSON.stringify(proposal) }),
   proposeProfile: (accountId: string, proposal: GoogleProfileProposal) =>
     fetchApi<{ success: true; change: GoogleChange }>(withAccount(`${base}/profile/propose`, accountId), { method: 'POST', body: JSON.stringify(proposal) }),
   change: (accountId: string, id: string) =>

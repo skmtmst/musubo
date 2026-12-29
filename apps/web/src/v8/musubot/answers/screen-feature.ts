@@ -33,7 +33,7 @@ export function leadsElsewhere(row: QuestionAnswer, screen: string, search = '')
 }
 
 /** 飲食店の型だけで使う画面と、飲食店の型では使わない画面。同じ「予約」でも、使う画面が型で違う。 */
-const ONLY_RESTAURANT = new Set(['予約台帳', '座席・卓管理', '予約枠・在庫', 'メニュー管理', 'デリバリー受注', 'LINE来店フォロー'])
+const ONLY_RESTAURANT = new Set(['予約台帳', '座席・卓管理', '予約枠・休業日', 'メニュー管理', 'デリバリー受注', 'LINE来店フォロー'])
 const NOT_RESTAURANT = new Set(['予約管理', '予約設定', '自分の勤務'])
 
 /** その店の型では、ふだん使わない画面の回答か。型が分からない時は、どれも使うものとして扱う。 */

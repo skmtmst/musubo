@@ -136,6 +136,7 @@ describe('受信箱のアカウント境界', () => {
       pageSize: 25,
       allowedAccountIds: ['account-1'],
       canSeeUnassigned: false,
+      oldestFirst: false,
     });
   });
 

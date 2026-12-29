@@ -226,4 +226,31 @@ describe('手順別ガイドの重ね表示', () => {
     expect(ring?.hasAttribute('data-guide-scrim')).toBe(true)
     expect(document.querySelectorAll('[class*="dim"]').length).toBe(0)
   })
+
+  it('見直しモードでは緑の主ボタンや暗幕を出さず、戻る・次へ・終わるとESCが働く', () => {
+    vi.useFakeTimers()
+    const onBack = vi.fn()
+    const onNext = vi.fn()
+    const onEnd = vi.fn()
+    const props = renderOverlay({
+      stepKey: 'accounts',
+      stepLabel: 'LINEアカウントをつなぐ',
+      stepOrder: 1,
+      review: { index: 0, total: 2, title: 'LINEアカウントをつなぐ', body: '接続を確認できます。', onBack, onNext, onEnd },
+    })
+    act(() => { vi.advanceTimersByTime(3000) })
+    expect(props.onPause).not.toHaveBeenCalled()
+    const balloon = document.querySelector('[data-guide-balloon="review:1"]') as HTMLElement
+    expect(balloon).not.toBeNull()
+    expect(document.querySelector('[data-guide-spotlight]')).toBeNull()
+    expect(document.querySelectorAll('[data-shared-button][data-variant="primary"]')).toHaveLength(0)
+    expect(within(balloon).getByText('手順 1/2')).toBeTruthy()
+    expect((within(balloon).getByRole('button', { name: '戻る' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(within(balloon).getByRole('button', { name: '次へ' }))
+    expect(onNext).toHaveBeenCalledTimes(1)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(onEnd).toHaveBeenCalledTimes(1)
+    fireEvent.click(within(balloon).getByRole('button', { name: '終わる' }))
+    expect(onEnd).toHaveBeenCalledTimes(2)
+  })
 })

@@ -156,9 +156,6 @@ export const patch__api_webhooks_incoming_id_config_3 = async (c: Context<Env, "
 export const post__api_webhooks_incoming_4 = async (c: Context<Env, "/api/webhooks/incoming">) => {
   try {
     // 受信フックの登録は秘密値を扱う大事な操作（V）。
-    if (!await sensitiveStepUpSatisfied(c, 'webhook.secret')) {
-      return stepUpRequiredResponse(c, '秘密の値の登録には本人確認が必要です');
-    }
     const body = await c.req.json<{ name: string; sourceType?: string; secret?: string; lineAccountId: string; folderId?: unknown; isActive?: boolean }>();
     if (body.isActive !== undefined && typeof body.isActive !== 'boolean') {
       return inputError(c, { success: false, error: 'isActive must be a boolean' }, 400, ["isActive"]);
@@ -176,6 +173,9 @@ export const post__api_webhooks_incoming_4 = async (c: Context<Env, "/api/webhoo
     if (!lineAccountId) return inputError(c, { success: false, error: 'LINEアカウントを選択してください' }, 400, ["lineAccountId"]);
     if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [lineAccountId])) {
       return c.json({ success: false, error: 'このLINEアカウントを変更する権限がありません' }, 403);
+    }
+    if (!await sensitiveStepUpSatisfied(c, 'webhook.secret')) {
+      return stepUpRequiredResponse(c, '秘密の値の登録には本人確認が必要です');
     }
     const item = await createIncomingWebhook(c.env.DB, {
       ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),

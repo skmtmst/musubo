@@ -11,7 +11,7 @@ import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import StatusBadge from '@/components/shared/status-badge'
 import { restaurantGoogleApi, type GoogleProfileAddress, type GoogleProfileData } from '@/lib/restaurant-google-api'
-import { errorMessage, formatPeriods, formatStampFull, formatYmdShort, summarizeWeekly } from './format'
+import { errorMessage, formatPeriods, formatStampFull, formatYmdShort, summarizeWeekly, regularHoursKnown } from './format'
 import type { GoogleNav } from './navigation-types'
 import styles from './google.module.css'
 import TextLink from '@/components/shared/text-link'
@@ -94,7 +94,7 @@ export default function ProfileBoard({ accountId, go }: { accountId: string; go:
     ['カテゴリ', '—'],
   ]
   const moreRows: Array<[string, string]> = [
-    ['通常の営業時間', summarizeWeekly(profile.regularHours)],
+    ['通常の営業時間', summarizeWeekly(profile.regularHours, regularHoursKnown(profile))],
     ['特別営業時間', special],
     ['写真・店舗紹介', `${data.photoCount === null ? '店舗写真 —' : `店舗写真 ${formatNumber(data.photoCount)} 枚`} / ${profile.description ? '紹介文あり' : '紹介文なし'}`],
   ]

@@ -8,7 +8,7 @@ import { parseRestaurantCoursePhotos } from '@line-crm/shared';
 import { validRestaurantCoursePhotos, validRestaurantMenuDescription, validRestaurantMenuImage } from './restaurant-menu-media.js';
 import { phoneIntakeFailure } from '../services/restaurant-phone-intake.js';
 import { maskPhone, normalizePhone } from '@line-crm/shared';
-import { normalizedPhoneSql as customerPhoneSql } from '../lib/phone-sql.js';
+import { normalizePhoneSearch, normalizedPhoneSql as customerPhoneSql } from '../lib/phone-sql.js';
 import { validFloorCoordinate, validJoinGroup } from './restaurant-store-status.js';
 import { bumpAuthThrottle, extractBroadcastTemplateIds, refreshScenarioReferences } from '@line-crm/db';
 import { parseBroadcastMessageParts, buildMessages } from '../features/broadcasts/broadcast-message-set/index.js';
@@ -833,7 +833,7 @@ export const get__api_restaurant_test_customers_search_26 = async (c: Context<En
     .replace(/[＋]/g, '+')
     .replace(/　/g, ' ');
   const looksLikePhoneQuery = /^[\d\s()+-]+$/.test(asciiQuery);
-  const digits = normalizePhone(asciiQuery);
+  const digits = normalizePhoneSearch(asciiQuery);
   const phonePredicate = buildStoreDevicePhoneSearchPredicate(digits);
 
   let deviceRows: D1Result<{ name: string; phone: string | null; lineUid: string | null; visitCount: number }>;

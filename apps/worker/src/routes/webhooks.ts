@@ -27,7 +27,7 @@ webhooks.patch('/api/webhooks/incoming/:id/config', requireRole('owner', 'admin'
 
 webhooks.post('/api/webhooks/incoming', requireRole('owner', 'admin'), inputJsonBoundary({"name":["string"],"sourceType":["string"],"secret":["string"],"lineAccountId":["string"],"isActive":["boolean"]}), post__api_webhooks_incoming_4);
 
-webhooks.put('/api/webhooks/incoming/:id', requireRole('owner', 'admin'), requireWebhookSecretOwner, inputJsonBoundary({"name":["string"],"sourceType":["string"],"secret":["string"],"isActive":["boolean"],"expectedVersion":["number"]}), put__api_webhooks_incoming_id_5);
+webhooks.put('/api/webhooks/incoming/:id', requireRole('owner', 'admin'), inputJsonBoundary({}, { maxBytes: 256 * 1024 }), requireWebhookSecretOwner, inputJsonBoundary({"name":["string"],"sourceType":["string"],"secret":["string"],"isActive":["boolean"],"expectedVersion":["number"]}), put__api_webhooks_incoming_id_5);
 
 webhooks.delete('/api/webhooks/incoming/:id', requireRole('owner'), delete__api_webhooks_incoming_id_6);
 
@@ -67,7 +67,7 @@ webhooks.get('/api/webhooks/outgoing/:id', requireRole('owner', 'admin', 'staff'
 
 webhooks.post('/api/webhooks/outgoing', requireRole('owner', 'admin'), inputJsonBoundary({"name":["string"],"url":["string"],"eventTypes":["array"],"secret":["string"],"isActive":["boolean"],"lineAccountId":["string"]}), post__api_webhooks_outgoing_2);
 
-webhooks.put('/api/webhooks/outgoing/:id', requireRole('owner', 'admin'), requireWebhookSecretOwner, inputJsonBoundary({"name":["string"],"url":["string"],"eventTypes":["array"],"secret":["string"],"isActive":["boolean"],"expectedVersion":["number"]}), put__api_webhooks_outgoing_id_3);
+webhooks.put('/api/webhooks/outgoing/:id', requireRole('owner', 'admin'), inputJsonBoundary({}, { maxBytes: 256 * 1024 }), requireWebhookSecretOwner, inputJsonBoundary({"name":["string"],"url":["string"],"eventTypes":["array"],"secret":["string"],"isActive":["boolean"],"expectedVersion":["number"]}), put__api_webhooks_outgoing_id_3);
 
 webhooks.post('/api/webhooks/outgoing/:id/test', requireRole('owner', 'admin'), inputJsonBoundary(), post__api_webhooks_outgoing_id_test_4);
 

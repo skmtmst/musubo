@@ -132,3 +132,12 @@ it('pendingOperationId は operation_pending と操作IDがそろった時だけ
   expect(pendingOperationId(Object.assign(new Error('x'), { code: 'closure_overlap', data: { operationId: 'op-1' } }))).toBeNull()
   expect(pendingOperationId(Object.assign(new Error('x'), { code: 'operation_pending' }))).toBeNull()
 })
+
+it('まだカードを持たない友だちは前のカードをなしと表示し発行履歴を読まない', async () => {
+  api.wallet.mockResolvedValue({ success: true, data: { wallet: { ...wallet, issuedCardId: undefined, ordinal: undefined, progress: 0 } } })
+  api.issues.mockReset()
+  api.issues.mockRejectedValue(Object.assign(new Error('カードが見つかりません'), { status: 404 }))
+  view()
+  expect(await screen.findByText('なし')).toBeTruthy()
+  expect(api.issues).not.toHaveBeenCalled()
+})

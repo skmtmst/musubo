@@ -153,7 +153,7 @@ describe('席の予約の流れ', () => {
     expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: null, customerPhone: null,customerName:'見本 143',expectedFormVersion:0, allergies: [] });
     expect(screen.getByText('確定')).toBeTruthy();
     expect(screen.getByText('2名')).toBeTruthy();
-    expect(screen.getByText('然 - NEN - 本店')).toBeTruthy();
+    expect(screen.getByText('然 - NEN - 本店', { selector: 'dd' })).toBeTruthy();
     expect(screen.queryByText('お席')).toBeNull();
     expect(screen.queryByText('コース')).toBeNull();
   });

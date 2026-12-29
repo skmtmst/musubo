@@ -564,8 +564,8 @@ describe('店舗共用端末のサーバー側安全検査', () => {
 
     for (const [method, path] of [
       ['GET', '/api/restaurant-test/snapshot?account_id=account-shibuya'],
-      ['GET', '/api/visit-stamps/cards?account_id=account-shibuya'],
-      ['POST', '/api/visit-stamps/cards/card-1/grants?account_id=account-shibuya'],
+      ['GET', '/api/visit-stamps/entries?accountId=account-shibuya'],
+      ['POST', '/api/visit-stamps/cards'],
       ['POST', '/api/visit-stamps/entries/e-1/reverse?account_id=account-shibuya'],
       ['GET', '/api/coupons/stats?account_id=account-shibuya'],
       ['POST', '/api/coupons/c-1/redemptions/r-1/revoke?account_id=account-shibuya'],
@@ -653,6 +653,19 @@ describe('店舗共用端末のサーバー側安全検査', () => {
       '2026-10-01T09:15:00.000Z',
     );
     expect(sessions.map((item) => item.token_hash)).toEqual(['hash-later', 'hash-earlier']);
+  });
+
+  it('遅れた操作通知は受信時刻へ延ばさず、不正な経過時間を拒否する', async () => {
+    const hash = await sha256Hex('tok-elapsed');
+    await createAdminSession(fixture.db, hash, 'staff-store-device', new Date(NOW.getTime()+12*3600_000).toISOString());
+    vi.setSystemTime(new Date(NOW.getTime()+25*60_000));
+    for (const elapsed of ['-1','NaN','1800001','']) {
+      expect((await callApi('/api/auth/session?touch=1&elapsedMs='+elapsed, {bearer:'lh_session:tok-elapsed'})).status).toBe(400);
+    }
+    expect((await callApi('/api/auth/session?touch=1&elapsedMs=1200000', {bearer:'lh_session:tok-elapsed'})).status).toBe(200);
+    expect(fixture.raw.prepare('SELECT value FROM platform_settings WHERE key=?').get('auth.store_device.last_action:'+hash)).toEqual({value:String(NOW.getTime()+5*60_000)});
+    vi.setSystemTime(new Date(NOW.getTime()+35*60_000));
+    expect((await callApi('/api/auth/session', {bearer:'lh_session:tok-elapsed'})).status).toBe(401);
   });
 
   it('人が画面を触った時の GET /api/auth/session?touch=1 だけで30分無操作タイマーを延ばし、朝4時の上限や担当者必須の書き込み境界は緩めない', async () => {
@@ -798,4 +811,25 @@ describe('店舗共用端末のサーバー側安全検査', () => {
     await revokeStaffAuthentication(fixture.db, 'staff-store-device');
     expect(countLastActionRows()).toBe(0);
   });
+});
+
+it('認証済みtouchの後処理より先にログアウトした場合、操作の印を復活させない', async () => {
+  const hash = await sha256Hex('tok-touch-race');
+  await createAdminSession(fixture.db, hash, 'staff-store-device', new Date(NOW.getTime()+3600000).toISOString());
+  const original = fixture.db.prepare.bind(fixture.db);
+  let interrupted = false;
+  const spy = vi.spyOn(fixture.db, 'prepare').mockImplementation((sql: string) => {
+    if (!interrupted && /INSERT INTO platform_settings/i.test(sql)) {
+      interrupted = true;
+      // 認証後・印の書込前に、別要求のログアウトの削除が完了した順序を再現。
+      fixture.raw.prepare('DELETE FROM admin_sessions WHERE token_hash=?').run(hash);
+      fixture.raw.prepare('DELETE FROM platform_settings WHERE key=?').run(`auth.store_device.last_action:${hash}`);
+    }
+    return original(sql);
+  });
+  try {
+    expect((await callApi('/api/auth/session?touch=1', { bearer: 'lh_session:tok-touch-race' })).status).toBe(200);
+    expect(interrupted).toBe(true);
+    expect(fixture.raw.prepare('SELECT COUNT(*) AS n FROM platform_settings WHERE key=?').get(`auth.store_device.last_action:${hash}`)).toEqual({n:0});
+  } finally { spy.mockRestore(); }
 });

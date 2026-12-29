@@ -808,7 +808,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
               helpLabel="つないでいる媒体の説明"
             />
             {table}
-            <p className={styles.text}>つなぎ方と、読めなかったメールは <TextLink href="/restaurant-test/inventory?tab=channels">予約枠・在庫 › 予約経路の連携</TextLink> で見られます。</p>
+            <p className={styles.text}>つなぎ方と、読めなかったメールは <TextLink href="/restaurant-test/inventory?tab=channels">予約枠・休業日 › 予約経路の連携</TextLink> で見られます。</p>
           </section>
 
           <section className={styles.section} aria-label="ほかの媒体のリンク">

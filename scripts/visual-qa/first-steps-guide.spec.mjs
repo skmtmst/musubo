@@ -233,7 +233,7 @@ test('一時停止中に受付を止めても最初の未完了項目から始�
   const receive = page.getByRole('dialog', { name: '最初の1通を受け取る', exact: false })
   await expect(receive).toBeVisible()
   await receive.getByRole('button', { name: 'あとで', exact: true }).click()
-  await page.getByRole('link', { name: '予約枠・在庫', exact: true }).click()
+  await page.getByRole('link', { name: '予約枠・休業日', exact: true }).click()
   await page.getByRole('button', { name: '基本配分をまとめて変更', exact: true }).click()
   const allocation = page.getByRole('dialog', { name: '営業日の基本配分を変更' })
   await allocation.getByRole('spinbutton', { name: 'LINEで受ける席数', exact: true }).fill('0')
