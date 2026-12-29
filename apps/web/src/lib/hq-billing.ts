@@ -68,6 +68,14 @@ export interface BillingSummary {
     quoteId: string | null
     terminationPhase?: 'none' | 'scheduled' | 'ending' | 'ended'
     terminationEffectiveAt?: string | null
+    /** 次に請求する日と、その内訳（税込）。年払いの途中の月は、統括と追加の料金だけになる。 */
+    nextCharge?: { date: string; amountYen: number; lines: Array<{ label: string; amountYen: number }> } | null
+    /** 年払いの次の更新。 */
+    annualRenewal?: { date: string; amountYen: number } | null
+    /** 登録中のカード。画面を開いた時に決済サービスから読み、musubo には残さない。 */
+    card?: { brand: string; last4: string; expMonth: number; expYear: number } | null
+    /** 確定済みで、まだ払われていない額。 */
+    unpaidYen?: number
     lineRemoval?: { lineAccountId: string; phase: 'requested' | 'scheduled' | 'cancelling'; effectiveAt: string } | null
   }
 }
@@ -89,6 +97,13 @@ export type BillingPaymentFailureView = {
   nextChargeAt: string | null
   state: 'recovered'
   paymentUrl: null
+}
+
+/** 未払いを、登録中のカードでもう一度支払った結果。 */
+export interface BillingPayNowResult {
+  /** action＝カード会社の本人確認が要る。url を開く。 */
+  state: 'paid' | 'declined' | 'action'
+  url: string | null
 }
 
 export interface BillingInvoice {

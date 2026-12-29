@@ -1,4 +1,4 @@
-import type { PlanKey, BillingInterval, BillingSummary, BillingInvoice, BillingPaymentFailureView } from '../../hq-billing'
+import type { PlanKey, BillingInterval, BillingSummary, BillingInvoice, BillingPaymentFailureView, BillingPayNowResult } from '../../hq-billing'
 import { fetchApi } from '../transport/request'
 import type { ApiResponse } from '@line-crm/shared'
 import type { FetchApiOptions } from '../types/transport'
@@ -26,6 +26,8 @@ export const hqBillingMethods = {
     }),
     /** 支払い方法・解約（Stripe のカスタマーポータル）の URL。 */
     portal: () => fetchApi<ApiResponse<{ url: string }>>('/api/hq/billing/portal', { method: 'POST', body: JSON.stringify({}) }),
+    /** 未払いを、登録中のカードで今すぐ支払う。カードの番号は受け取らない。 */
+    payNow: () => fetchApi<ApiResponse<BillingPayNowResult>>('/api/hq/billing/pay-now', { method: 'POST', body: '{}' }),
     invoices: () => fetchApi<ApiResponse<BillingInvoice[]>>('/api/hq/billing/invoices'),
   },
 }

@@ -1,41 +1,35 @@
 'use client'
 
 import { useState } from 'react'
+import { Download } from 'lucide-react'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import Notice from '@/components/shared/notice'
-import TextLink from '@/components/shared/text-link'
-import KpiBand from '@/components/shared/kpi-band'
-import KpiCard from '@/components/shared/kpi-card'
-import type { BillingInvoice, BillingSummary } from '@/lib/hq-billing'
+import { notifyToast } from '@/components/shared/toast'
+import StatusBadge from '@/components/shared/status-badge'
+import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
+import { EmptyCell } from '@/components/shared/empty-value'
+import { INVOICE_STATUS_LABELS, type BillingInvoice, type BillingSummary } from '@/lib/hq-billing'
+import { formatDate } from '@/lib/format'
 import { formatYen } from '@line-crm/shared'
 import styles from './musubo-billing.module.css'
+import UnpaidCard from './unpaid-card'
 import MusuboLineRemovalDialog from './musubo-line-removal-dialog'
 
 type NewPricing = NonNullable<BillingSummary['newPricing']>
 
-function shortDate(value: string | null): string {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '確認中'
-  const [, month, day] = value.split('-')
-  return `${Number(month)}月${Number(day)}日`
+const longDate = (value: string | null | undefined): string => {
+  const [year, month, day] = (value ?? '').slice(0, 10).split('-').map(Number)
+  return year && month && day ? `${year}年${month}月${day}日` : '確認中'
 }
+const INVOICE_WORDS: Record<string, string> = { ...INVOICE_STATUS_LABELS, open: 'お支払い待ち' }
 
-function statusMessage(pricing: NewPricing): string {
-  if (pricing.terminationPhase === 'scheduled') return '最後のLINEの利用終了を予約しています。終了予定日は手続き画面で確認・変更できます。'
-  if (pricing.terminationPhase === 'ending') return '最後のLINEの利用終了を確認しています。手続き画面で現在の状態を確認できます。'
-  switch (pricing.status) {
-    case 'awaiting_first_line': return 'LINEを接続すると無料期間が始まります。クレジットカード登録だけでは請求されません。'
-    case 'trialing': return `無料体験中です。無料期間は${shortDate(pricing.trialLastFreeDate)}までです。`
-    case 'active': return 'LINEアカウントを利用中です。現在の利用状況を確認できます。'
-    case 'past_due': return 'お支払いを確認しています。カード情報と未払い請求を確認してください。'
-    case 'ended': return 'LINEの利用を終了しています。請求履歴は引き続き確認できます。'
-  }
-}
-
-export default function MusuboBilling({ pricing, invoices, invoiceFailed, onRetry,
+/** 設定の中の「請求」。契約 → お支払い方法 → 請求書 → 解約の順に、1枚で見せる。 */
+export default function MusuboBilling({ pricing, paymentFailure = null, invoices, invoiceFailed, onRetry,
   portalAvailable, canManagePayment, onPortal }: {
   pricing: NewPricing
+  paymentFailure?: BillingSummary['paymentFailure']
   invoices: BillingInvoice[] | null
   invoiceFailed: boolean
   onRetry: () => void
@@ -44,70 +38,94 @@ export default function MusuboBilling({ pricing, invoices, invoiceFailed, onRetr
   onPortal: () => void
 }) {
   const [removalLineId, setRemovalLineId] = useState<string | null>(null)
-  const openInvoices = invoices?.filter((invoice) => invoice.status === 'open').length ?? null
-  const firstCharge = pricing.status === 'awaiting_first_line' ? 'LINE接続後に確定'
-    : shortDate(pricing.firstChargeDate)
+  const count = pricing.activeLines.length
+  const interval = pricing.billingInterval === 'year' ? '年払い' : '月払い'
+  const ending = pricing.terminationPhase === 'scheduled' || pricing.terminationPhase === 'ending'
+  const ended = pricing.status === 'ended'
+  const waiting = pricing.status === 'awaiting_first_line'
+  const next = pricing.nextCharge
   return <div className={styles.page} data-design="MusuboBilling">
-    <KpiBand appearance="cards" maxColumns={4}>
-      <KpiCard title="今月の請求" value={null} valueText={pricing.status === 'trialing' ? '¥0' : '確認中'} unit="" detail="" />
-      <KpiCard title="有効なLINE" value={pricing.activeLines.length} unit="個" detail="" />
-      <KpiCard title="未払い" value={openInvoices} valueText={openInvoices === null ? '確認中' : undefined} unit="件" detail="" />
-      <KpiCard title="初回請求日" value={null} valueText={firstCharge} unit="" detail="" />
-    </KpiBand>
-    <Notice tone={pricing.status === 'past_due' ? 'danger' : 'info'} message={statusMessage(pricing)} />
-    <h2 className={styles.heading}>現在の利用と次の請求</h2>
-    <div className={styles.columns}>
-      <Card as="section" layout="vertical" padding="default" gap="normal">
-        <div className={styles.cardHead}><h3>有効なLINEアカウント</h3><strong>{pricing.activeLines.length}個</strong></div>
-        {pricing.activeLines.length ? <ul className={styles.lineList}>{pricing.activeLines.map((line) =>
-          <li className={styles.lineRow} key={line.id}><span className={styles.itemName}>{line.name}</span><span className={styles.lineActions}>
-            <span className={styles.active}>{pricing.lineRemoval?.lineAccountId === line.id
-              ? '利用終了予約中' : '利用中'}</span>
-            {canManagePayment && pricing.activeLines.length === 2 && !pricing.quoteId
-              && (!pricing.lineRemoval || pricing.lineRemoval.lineAccountId === line.id)
-              ? <Button type="button" variant="text" onClick={() => setRemovalLineId(line.id)}>
-                {pricing.lineRemoval ? '予約を確認' : '利用を終了'}</Button> : null}
-          </span></li>)}</ul>
-          : <p className={styles.muted}>まだLINEは接続されていません。</p>}
-        {pricing.status !== 'ended' && canManagePayment ? <div className={styles.actions}>
-          {pricing.terminationPhase === 'scheduled' || pricing.terminationPhase === 'ending'
-            ? <Button variant="secondary" href="/hq/billing/last-line-end">利用終了の状況を確認</Button>
-            : <>
-          <Button href={pricing.status === 'awaiting_first_line' ? '/hq/onboarding/card' : '/hq/billing/line-addition'}>
-            {pricing.status === 'awaiting_first_line' ? '利用開始の準備へ' : 'LINEを追加する'}
-          </Button>
-          {pricing.activeLines.length === 1 && <Button variant="secondary" href="/hq/billing/last-line-end">最後のLINEの利用を終了する</Button>}
-          </>}
-        </div> : null}
-        {pricing.status === 'ended' && canManagePayment ? <div className={styles.actions}>
-          <Button href="/hq/billing/resume">LINEの利用を再開する</Button>
-        </div> : null}
-      </Card>
-      <Card as="section" layout="vertical" padding="default" gap="normal">
-        <div className={styles.cardHead}><h3>次回のお支払い予定料金</h3></div>
-        {pricing.contractedCore ? <>
-          <p className={styles.amount}>{formatYen(pricing.contractedCore.amountYen)}<small>／{pricing.contractedCore.interval === 'year' ? '年' : '月'}（税込・LINE基本料金）</small></p>
-          <p className={styles.muted}>契約枠{pricing.contractedCore.lineCapacity}個分の基本料金です。接続数が少なくても無料期間終了後に請求します。オプションは実際の利用で別に計算します。</p>
-        </> : pricing.estimatedPrice ? <>
-          {pricing.billingInterval === 'month' ? <p className={styles.amount}>{formatYen(pricing.estimatedPrice.monthlyTotalYen)}<small>／月（税込）</small></p>
-            : <><p className={styles.amount}>{formatYen(pricing.estimatedPrice.annualLineChargeYen)}<small>／年（税込・LINE基本料金）</small></p>
-              <p className={styles.option}>オプション {formatYen(pricing.estimatedPrice.optionsMonthlyYen)}／月（税込）</p></>}
-          <p className={styles.muted}>申込時の友だち数による概算です。確定額は接続後に確認できます。</p>
-        </> : <p className={styles.muted}>接続するLINEと料金条件が確定すると表示されます。</p>}
-        {pricing.firstChargeDate ? <p className={styles.date}>初回請求予定日：{shortDate(pricing.firstChargeDate)}</p> : null}
-        {portalAvailable ? <PermissionGatedButton allowed={canManagePayment} type="button" variant="text" onClick={onPortal}>カード情報を確認・変更 →</PermissionGatedButton> : null}
-      </Card>
-    </div>
-    <section className={styles.history}>
-      <h2 className={styles.heading}>支払い履歴</h2>
-      {invoiceFailed ? <div className={styles.historyState}>支払い履歴を読み込めませんでした。<Button type="button" variant="text" onClick={onRetry}>再読み込み</Button></div>
-        : invoices?.length ? <ul className={styles.invoiceList}>{invoices.map((invoice) =>
-          <li className={styles.invoiceRow} key={invoice.id}><span className={styles.itemName}>{invoice.description ?? invoice.number ?? '請求'}</span>
-            <strong>{formatYen(invoice.amountYen)}</strong>
-            {invoice.hostedUrl ? <TextLink external href={invoice.hostedUrl}>明細を見る</TextLink> : null}</li>)}</ul>
-          : <p className={styles.muted}>まだお支払いはありません。</p>}
+    {paymentFailure ? <UnpaidCard failure={paymentFailure} amountYen={pricing.unpaidYen ?? 0}
+      card={pricing.card ? `•••• ${pricing.card.last4}` : null} canPay={canManagePayment} onChangeCard={onPortal}
+      onPaid={() => { notifyToast('お支払いが完了しました。いつもどおり使えます。', { tone: 'success' }); onRetry() }} /> : null}
+    {ending ? <Notice tone="info" action={<Button size="compact" href="/hq/billing/last-line-end">予約を確かめる</Button>}>
+      {`${longDate(pricing.terminationEffectiveAt)}に利用を終了します。その前の日まで使えます。`}</Notice> : null}
+
+    <Card as="section" layout="vertical" padding="default" gap="normal" aria-labelledby="billing-plan">
+      <div className={styles.head}>
+        <div>
+          <h2 id="billing-plan" className={styles.title}>{ended ? 'ご利用は終了しています' : waiting ? 'まだLINEをつないでいません' : `LINEアカウント ${count}個・${interval}`}</h2>
+          <p className={styles.muted}>{ended ? '請求書は、これからもここで確かめられます。'
+            : waiting ? 'LINEをつなぐと無料期間が始まります。カードを登録しただけでは請求しません。'
+              : pricing.status === 'trialing' ? `${longDate(pricing.trialLastFreeDate)}まで無料です。`
+                : ending ? '新しい請求はありません。' : `${longDate(pricing.annualRenewal?.date ?? next?.date)}に自動で更新します。`}</p>
+        </div>
+        {canManagePayment && !ending ? <Button href={ended ? '/hq/billing/resume' : waiting ? '/hq/onboarding/card' : '/hq/billing/line-addition'}>
+          {ended ? '利用を再開する' : waiting ? '利用を始める準備へ' : 'LINEを追加する'}</Button> : null}
+      </div>
+      {next && !ended && !ending ? <dl className={styles.rows}>
+        <div className={styles.row}><dt>{pricing.status === 'trialing' ? '最初の請求' : '次の請求'}<span className={styles.muted}>{longDate(next.date)}</span></dt>
+          <dd className={styles.amount}>{formatYen(next.amountYen)}<small>（税込）</small></dd></div>
+        {next.lines.map((line) => <div className={styles.sub} key={line.label}><dt>{line.label}</dt><dd>{formatYen(line.amountYen)}</dd></div>)}
+        {pricing.annualRenewal ? <div className={styles.row}><dt>年払いの更新<span className={styles.muted}>{longDate(pricing.annualRenewal.date)}</span></dt>
+          <dd>{formatYen(pricing.annualRenewal.amountYen)}<small>（税込）</small></dd></div> : null}
+      </dl> : null}
+      {next && !ended && !ending ? <p className={styles.muted}>友だちの数などが変わると、金額も変わります。</p> : null}
+    </Card>
+
+    {count > 1 && !ended ? <section className={styles.block}>
+      <h2 className={styles.heading}>つないでいるLINE</h2>
+      <Card as="section"><ul className={styles.rows}>{pricing.activeLines.map((line) => {
+        const reserved = pricing.lineRemoval?.lineAccountId === line.id
+        return <li className={styles.row} key={line.id}><span className={styles.name}>{line.name}{reserved
+          ? <span className={styles.muted}>{`${longDate(pricing.lineRemoval?.effectiveAt)}に終了します`}</span> : null}</span>
+          {canManagePayment && !pricing.quoteId && !ending && (!pricing.lineRemoval || reserved)
+            ? <Button type="button" size="compact" onClick={() => setRemovalLineId(line.id)}>{reserved ? '予約を確かめる' : 'このLINEを終了'}</Button> : null}</li>
+      })}</ul></Card>
+    </section> : null}
+
+    <section className={styles.block}>
+      <h2 className={styles.heading}>お支払い方法</h2>
+      <Card as="section"><div className={styles.row}>
+        {pricing.card ? <span className={styles.name}>{`${pricing.card.brand} •••• ${pricing.card.last4}`}
+          <span className={styles.muted}>{`有効期限 ${String(pricing.card.expMonth).padStart(2, '0')}/${pricing.card.expYear}`}</span></span>
+          : <span className={styles.name}>{pricing.card === null ? 'カードはまだ登録されていません' : 'カードを読み込めませんでした'}</span>}
+        {portalAvailable ? <PermissionGatedButton allowed={canManagePayment} type="button" size="compact" onClick={onPortal}>カードを変更</PermissionGatedButton> : null}
+      </div></Card>
+      <p className={styles.muted}>カードの番号は、musubo には残りません。</p>
     </section>
-    {removalLineId && <MusuboLineRemovalDialog lineId={removalLineId}
+
+    <section className={styles.block}>
+      <h2 className={styles.heading}>請求書</h2>
+      {invoiceFailed ? <div className={styles.muted}>請求書を読み込めませんでした。<Button type="button" variant="text" onClick={onRetry}>再読み込み</Button></div>
+        : invoices?.length ? <><div className={styles.wide}><DataTable label="請求書" columnSizing="content" grid={{
+          columns: 'var(--mp-invoice-columns)', padding: 'var(--tpl-hq-pay-row-pad)', headPadding: 'var(--tpl-hq-head-pad)',
+          gap: 'var(--tpl-hq-col-gap)', bodyTextSize: 'var(--text-caption)', headTextSize: 'var(--text-micro)' }}>
+          <thead><TableHeadRow><Th>日付</Th><Th grow>内容</Th><Th align="right">合計</Th><Th>状態</Th><Th>請求書</Th></TableHeadRow></thead>
+          <tbody>{invoices.map((invoice) => <Tr key={invoice.id}>
+            <Td>{formatDate(invoice.createdAt, { style: 'list-day', fallback: '—' })}</Td>
+            <Td grow>{invoice.description ?? '利用料'}</Td>
+            <Td align="right">{formatYen(invoice.amountYen)}</Td>
+            <Td><StatusBadge tone={invoice.status === 'paid' ? 'success' : invoice.status === 'open' ? 'danger' : 'neutral'}>{INVOICE_WORDS[invoice.status ?? ''] ?? '確認中'}</StatusBadge></Td>
+            <Td align="right" data-list-action-cell>{invoice.pdfUrl ? <Button size="compact" external href={invoice.pdfUrl} aria-label={`${formatDate(invoice.createdAt, { style: 'list-day', fallback: '' })}の請求書のPDF`}>
+              <Download aria-hidden="true" size={16} />PDF</Button> : invoice.status === 'paid' ? <span className={styles.muted}>作成中</span> : <EmptyCell />}</Td>
+          </Tr>)}</tbody></DataTable></div>
+          <Card as="section" className={styles.narrow}><ul className={styles.rows}>{invoices.map((invoice) => <li className={styles.row} key={invoice.id}>
+            <span className={styles.name}>{`${formatDate(invoice.createdAt, { style: 'list-day', fallback: '—' })}　${formatYen(invoice.amountYen)}`}<span className={styles.muted}>{invoice.description ?? '利用料'}</span></span>
+            <span className={styles.side}>{invoice.status === 'paid' ? null : <StatusBadge tone={invoice.status === 'open' ? 'danger' : 'neutral'}>{INVOICE_WORDS[invoice.status ?? ''] ?? '確認中'}</StatusBadge>}
+              {invoice.pdfUrl ? <Button size="compact" external href={invoice.pdfUrl} aria-label={`${formatDate(invoice.createdAt, { style: 'list-day', fallback: '' })}の請求書のPDF`}>PDF</Button> : null}</span>
+          </li>)}</ul></Card></>
+          : <Card as="section"><p className={styles.row}><span className={styles.muted}>まだ請求書はありません。請求すると、ここに並び、メールでもお知らせします。</span></p></Card>}
+    </section>
+
+    {!ended && !waiting && canManagePayment && !ending ? <section className={styles.block}>
+      <h2 className={styles.heading}>解約</h2>
+      <Card as="section"><div className={styles.row}>
+        <span className={styles.name}>musubo の利用を終了する<span className={styles.muted}>{pricing.status === 'trialing' ? '無料期間のうちに終了すると、料金はかかりません。' : '終了する日を、次の画面で選べます。'}</span></span>
+        <Button size="compact" variant="danger-outline" href="/hq/billing/last-line-end">解約</Button>
+      </div></Card>
+    </section> : null}
+    {removalLineId && <MusuboLineRemovalDialog lineId={removalLineId} activeCount={count}
       onClose={() => setRemovalLineId(null)} onChanged={onRetry} />}
   </div>
 }

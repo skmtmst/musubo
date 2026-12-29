@@ -28,7 +28,7 @@ export function musuboInvoiceMail(input: MusuboInvoiceMailInput): { subject: str
       title: 'お支払いを確認できませんでした', intro: 'musuboをご利用いただきありがとうございます。',
       detail: `${invoice}の請求が完了していません。未払いの場合、${deadline}に利用を一時停止します。`,
       summaryTitle: '未払いの請求', rows, buttonLabel: 'お支払いを完了する', buttonUrl: input.billingUrl,
-      notes: ['カードの変更や必要な認証はStripeの画面で行います。', 'お支払いの完了を確認したら、メールと請求画面でお知らせします。'],
+      notes: ['カードの変更や本人の確認は、請求の画面から進めます。', 'お支払いの完了を確認したら、メールと請求画面でお知らせします。'],
     });
     case 'day_six': return musuboSimpleMail({
       subject: '【musubo】明日、利用が一時停止します', eyebrow: 'お支払い期限のご案内',
