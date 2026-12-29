@@ -17,6 +17,8 @@ export interface AffiliateSettlementRecord {
   statement: { id: string; createdAt: string; expiresAt: string | null } | null;
   /** 尋ねた確定の操作（再実行キー）で作られた記録か。 */
   matchesKey: boolean;
+  /** 尋ねた確定の操作の記録だけ、確定した対象の版を返す。 */
+  targetVersion: string | null;
 }
 
 export const AFFILIATE_SETTLEMENT_RECORD_LIMIT = 50;
@@ -41,7 +43,7 @@ export async function listAffiliateSettlementRecords(
   const rows = await db.prepare(
     `SELECT s.id, s.state, s.version, s.period_from, s.period_to, s.closed_at,
             COALESCE(s.affiliate_id, s.affiliate_id_history) AS owner_id,
-            (s.idempotency_key IS ?) AS matches_key,
+            (s.idempotency_key IS ?) AS matches_key, s.request_fingerprint,
             COUNT(CASE WHEN COALESCE(sl.affiliate_id, sl.affiliate_id_history) = ?
                         AND sl.status = 'included' AND sl.amount_minor > 0 THEN 1 END) AS conversion_count,
             ${STATEMENT_LINE_TOTALS_SQL}
@@ -58,7 +60,7 @@ export async function listAffiliateSettlementRecords(
     input.tenantId, input.lineAccountId, AFFILIATE_SETTLEMENT_RECORD_LIMIT + 1,
   ).all<{
     id: string; state: string; version: number; period_from: string; period_to: string; closed_at: string | null;
-    owner_id: string | null; matches_key: number; conversion_count: number;
+    owner_id: string | null; matches_key: number; request_fingerprint: string | null; conversion_count: number;
     gross_amount: number; deduction_amount: number; line_count: number; other_line_count: number;
   }>();
   if (rows.results.length === 0) return { items: [], truncated: false };
@@ -95,6 +97,7 @@ export async function listAffiliateSettlementRecords(
           ? { id: statement.id, createdAt: statement.created_at, expiresAt: statement.expires_at }
           : null,
         matchesKey: Number(row.matches_key) === 1,
+        targetVersion: Number(row.matches_key) === 1 ? row.request_fingerprint : null,
       };
     }),
   };

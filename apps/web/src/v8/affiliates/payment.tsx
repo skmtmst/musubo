@@ -4,11 +4,10 @@ import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu
 
 
 import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
-import { NETWORK_FAILURE_MESSAGE } from '@/lib/api/transport/errors'
+import { isUncertainFailure } from './uncertain-failure'
 import { resendAwayParts, resendFailureText, resendHasProblem, resendToastText, unnotifiedHeading, type StatementResendOutcome } from './statement-resend-outcome'
 import { useOptionalAccount } from '@/contexts/account-context'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
-import { isUncertainFailure } from './uncertain-failure'
 import { readHeldPayoutExport } from './payout-export-memory'
 import { daysUntilClose } from './payment-dates'
 import { acceptLedger, createStatementClock, newStatementMemory, type LedgerRead, type ScopedStatementMemory, type FailedStatementRecord, type StatementNoticeState } from './statement-memory'
@@ -36,6 +35,7 @@ import { notifyToast } from '@/components/shared/toast'
 import { PAYMENT_SECURITY_NOTICE, PaymentPagination } from './payment-footer'
 import { currentSettlementPeriod, formatDate, formatMonthDay, formatYen, pageCountOf, pageOf, periodText } from './display'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
+import { listOpenPaymentConfirms } from './payment-confirm-memory'
 import { AFFILIATE_TABLE_LAYOUT, AffiliateFrame, useAffiliateShell } from './frame'
 import {
   BulkStatementConfirmDialog,
@@ -106,27 +106,8 @@ function getOrCreateStatementKey(
 }
 
 function isUncertainStatementFailure(err: unknown): boolean {
-  if (isApiErrorInstance(err)) {
-    return (err.status >= 500 || err.status === 408 || err.status <= 0) && err.code !== 'STATEMENT_STORAGE_FAILED'
-  }
-  if (err instanceof TypeError || err instanceof SyntaxError) return true
-  if (
-    err
-    && typeof err === 'object'
-    && 'name' in err
-    && (err.name === 'AbortError' || err.name === 'TimeoutError')
-  ) {
-    return true
-  }
-  if (err instanceof Error) {
-    if (err.message === NETWORK_FAILURE_MESSAGE) return true
-    if (/failed to fetch|network\s*error|load failed|timeout|timed out|socket hang up|econnreset|通信できませんでした|時間内に応答がありませんでした/i.test(err.message)) {
-      return true
-    }
-    /* 運用者向けの理由が付いた失敗だけを、送れなかったと言い切る。 */
-    return !/[ぁ-んァ-ヶ一-龠]/u.test(err.message)
-  }
-  return true
+  if (isApiErrorInstance(err) && err.code === 'STATEMENT_STORAGE_FAILED') return false
+  return isUncertainFailure(err)
 }
 
 function matchesPaymentFilter(item: StatementMemberSource, query: string, filter: PaymentFilter): boolean {
@@ -1192,6 +1173,15 @@ export default function PaymentTab() {
             </Notice>
           </div>
         ) : null}
+        {readonly || !accountId ? null : listOpenPaymentConfirms(accountId).map((person) => (
+          <div key={person.id} className={styles.fullRow}>
+            <Notice tone="warn" action={<Button type="button" onClick={() => setConfirmTarget({ id: person.id, name: person.name })}>{person.confirmed ? '今の状態を確かめる' : '確定できたか確かめる'}</Button>}>
+              {person.confirmed
+                ? `${person.name} への支払いは確定しました。支払明細とLINEの知らせが済んだかは、まだ確かめられていません。`
+                : `${person.name} への支払いを確定できたか、まだ確かめられていません。`}
+            </Notice>
+          </div>
+        ))}
         {preview?.carriedOver && preview.carriedOver.count > 0 ? (
           <div className={styles.fullRow}><Notice tone="info">{`前の締めから持ち越した分 ${formatNumber(preview.carriedOver.count)} 件・${formatYen(preview.carriedOver.amount)} を含んでいます。締める期間は ${formatDate(preview.periodFrom)}〜${formatDate(preview.periodTo)} です。`}</Notice></div>
         ) : null}
@@ -1425,6 +1415,10 @@ export default function PaymentTab() {
               setPayoutKey(crypto.randomUUID())
               bumpScopedMemory((v) => v + 1)
               notifyToast('締めの記録を追記しました。')
+            }}
+            onFoundClosed={() => {
+              void load()
+              notifyToast('返事は途切れましたが、この期間は締め済みです。')
             }}
           />
           <PayoutStepUpDialog batch={batch} accountId={accountId} period={period} onFoundExported={setPreparedBatch} onClose={() => setBatch(null)} onAlreadyExported={(exported) => { setPreparedBatch(exported); setExistingPayout(exported) }} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />

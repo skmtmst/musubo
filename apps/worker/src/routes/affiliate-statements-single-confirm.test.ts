@@ -133,12 +133,14 @@ describe('1件ずつ確定した支払いの明細', () => {
   });
 
   it('確定の返事が途切れても、確定の鍵からその記録を見つけて明細を出せる', async () => {
-    await confirm();
+    const { body } = await confirm();
     const found = (await records('&settlementKey=confirm-key-affiliate-1')).body.data.items;
     expect(found).toHaveLength(1);
     expect(found[0].matchesKey).toBe(true);
+    expect(found[0].targetVersion).toMatch(/^[0-9a-f]{64}$/);
+    expect(found[0].targetVersion).toBe(body.data.targetVersion);
     expect((await records('&settlementKey=another-key-0001')).body.data.items[0].matchesKey).toBe(false);
-    expect((await records()).body.data.items[0].matchesKey).toBe(false);
+    expect((await records()).body.data.items[0]).toMatchObject({ matchesKey: false, targetVersion: null });
     expect((await records('&settlementKey=short')).status).toBe(400);
     expect((await issue(found[0].settlementId)).status).toBe(201);
   });

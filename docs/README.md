@@ -17,6 +17,7 @@
 - [統合ユーザーと重複検出の一覧表示をそろえた変更履歴](release-log/unreleased/699-kenta-friends-lists-align.md)
 - [支払明細をまとめて出すときの二重発行の防止と確認の窓の変更履歴](release-log/unreleased/0000-kenta-payout-bulk-1223.md)
 - [成果をまとめて承認・却下するときの確認と結果の知らせの修正履歴](release-log/unreleased/0000-kenta-approvals-bulk-1223.md)
+- [確定・締めと、まとめて操作の結果を確認できない時の知らせの修正履歴](release-log/unreleased/0000-kenta-payout-confirm-wording.md)
 - [まとめて操作を途中で止めた時の動きの修正履歴](release-log/unreleased/673-kenta-bulk-aba.md)
 - [一覧の左はしをそろえ、まとめて操作を足した履歴](release-log/unreleased/673-kenta-list-lead.md)
 - [登録前の人のブロックと友だち追加のやり直しの修正履歴](release-log/unreleased/673-kenta-unfollow-replay-1223.md)
