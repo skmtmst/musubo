@@ -15,14 +15,22 @@ import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { PayoutStepUpDialog } from './payment-dialogs'
 import { payoutPreparationFailure, existingPayoutMessage, PAYOUT_UNSURE, downloadPayout } from './payout-preparation'
 import { formatYen } from './display'
+import { listHeldPayoutExports } from './payout-export-memory'
+import { notifyToast } from '@/components/shared/toast'
 import { TableSkeleton } from '@/components/shared/skeleton'
 
 type Item = UnpaidSettlementPage['items'][number]
 type Batch = AffiliateSettlementResume['batch']
 
-export function UnpaidSettlements({ accountId, period }: {
-  accountId: string; period: { periodFrom: string; periodTo: string }
+function announceExported(item: Item) {
+  notifyToast(`${new Date(item.periodFrom).toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', timeZone: 'Asia/Tokyo' })}・${formatYen(item.totalAmount)}の振込データは、すでに書き出し済みです。`, { tone: 'info' })
+}
+
+export function UnpaidSettlements({ accountId, currentSettlementId, currentReady = true, accountName = accountId }: {
+  accountId: string; currentSettlementId?: string; currentReady?: boolean; accountName?: string
 }) {
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const [page, setPage] = useState(1)
   const [data, setData] = useState<UnpaidSettlementPage | null>(null)
   const [loading, setLoading] = useState(true)
@@ -43,12 +51,13 @@ export function UnpaidSettlements({ accountId, period }: {
       if (seq !== generation.current) return
       if (!response.success || !Array.isArray(response.data?.items)) throw new Error('締めを読み込めませんでした')
       setData(response.data)
+      if (!response.data.items.length && page > 1) setPage(value => value - 1)
     } catch (cause) {
       if (seq === generation.current) setLoadError(describeApiFailure(cause, '未払いの締めの読み込み'))
     } finally { if (seq === generation.current) setLoading(false) }
   }, [accountId, page])
   useEffect(() => { void load(); return () => { generation.current += 1 } }, [load])
-  const refresh = () => { invalidateApiReads('/api/affiliate-settlements'); void load() }
+  const refresh = () => { setError(''); setExisting(null); invalidateApiReads('/api/affiliate-settlements'); void load() }
   const remove = (item: Item) => setData(value => value ? { ...value, items: value.items.filter(row => row.settlementId !== item.settlementId) } : value)
   const prepare = async (item: Item) => {
     if (busy || loading) return
@@ -60,7 +69,16 @@ export function UnpaidSettlements({ accountId, period }: {
       const current = await api.affiliates.settlementCurrent(accountId, { periodFrom: item.periodFrom, periodTo: item.periodTo, settlementId: item.settlementId })
       if (!current.success || current.data?.settlementId !== item.settlementId) throw new Error('締めが変わりました。読み直してください')
       if (seq !== generation.current) return
+      const receipt = listHeldPayoutExports(accountId).find(held => held.settlementId === item.settlementId)
+      if (receipt && current.data.batch?.id !== receipt.batchId) {
+        setError('受け取り待ちの振込データを確認できません。読み直してください。')
+        return
+      }
       if (current.data.state === 'paid' || (current.data.batch && current.data.batch.state !== 'created')) {
+        if (receipt && current.data.batch) {
+          setTarget({ item, batch: current.data.batch }); return
+        }
+        announceExported(item)
         remove(item)
         setBusy(false)
         refresh()
@@ -84,8 +102,11 @@ export function UnpaidSettlements({ accountId, period }: {
       else setError(failure.kind === 'uncertain' ? PAYOUT_UNSURE : failure.message)
     } finally { if (seq === generation.current) setBusy(false) }
   }
-  const items = data?.items.filter(item => Date.parse(item.periodFrom) !== Date.parse(period.periodFrom)
-    || Date.parse(item.periodTo) !== Date.parse(period.periodTo)) ?? []
+  const held = listHeldPayoutExports(accountId)
+  const recovered: Item[] = held.filter(row => row.settlementId && !data?.items.some(item => item.settlementId === row.settlementId))
+    .map(row => ({ ...row }))
+  const items = currentReady ? [...(data?.items ?? []), ...recovered].filter(item => item.settlementId !== currentSettlementId) : []
+
   if (!loading && !loadError && !items.length && !data?.hasMore && page === 1) return null
   return <Card padding="default" layout="vertical" gap="normal" aria-label="まだ振り込んでいない締め" aria-busy={loading}>
     <SectionHeader title="まだ振り込んでいない締め" description="前の月までの締めから、銀行用CSVを作れます。古い順に表示しています。" />
@@ -102,15 +123,15 @@ export function UnpaidSettlements({ accountId, period }: {
         {!data ? <TableSkeleton columns={['50%', '50%', '60%', '80%']} rows={2} rowHeight={52} /> : <tbody>{items.map(item => <Tr key={item.settlementId}>
           <Td>{new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'long', timeZone: 'Asia/Tokyo' }).format(new Date(item.periodFrom))}</Td>
           <Td align="right">{item.payeeCount} 人</Td><Td align="right">{formatYen(item.totalAmount)}</Td>
-          <ActionCell><Button disabled={busy || loading} onClick={() => { void prepare(item) }}>CSVを作る</Button></ActionCell>
+          <ActionCell><Button disabled={busy || loading} onClick={() => { void prepare(item) }}>{held.some(row => row.settlementId === item.settlementId) ? 'CSVを受け取る' : 'CSVを作る'}</Button></ActionCell>
         </Tr>)}</tbody>}
       </DataTable>}
     {data && (page > 1 || data.hasMore) ? <CursorPagination page={page} pageSize={50} shown={items.length} total={null} hasNext={data.hasMore}
       disabled={busy || loading} onPrevious={() => setPage(page - 1)} onNext={() => setPage(page + 1)} ariaLabel="未払いの締めのページ送り" /> : null}
     {target ? <PayoutStepUpDialog batch={target.batch} accountId={accountId} period={target.item}
       onClose={() => { setTarget(null); refresh() }}
-      onFoundExported={batch => { setTarget(value => value ? { ...value, batch } : null) }}
-      onAlreadyExported={() => { remove(target.item); setTarget(null); refresh() }}
-      onExported={url => { remove(target.item); setTarget(null); downloadPayout(url); refresh() }} /> : null}
+      onFoundExported={() => { /* 窓の対象は本人確認が終わるまで固定する */ }}
+      onAlreadyExported={() => { announceExported(target.item); remove(target.item); setTarget(null); refresh() }}
+      onExported={url => { if (!mounted.current) { notifyToast(`${accountName}の銀行用CSVを書き出しました。`, { tone: 'info' }); downloadPayout(url); return }; remove(target.item); setTarget(null); downloadPayout(url); refresh() }} /> : null}
   </Card>
 }

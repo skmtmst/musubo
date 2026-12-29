@@ -440,7 +440,7 @@ export function PayoutStepUpDialog({
 }: {
   batch: PayoutBatchSummary | null
   accountId: string
-  period: { periodFrom: string; periodTo: string }
+  period: { periodFrom: string; periodTo: string; settlementId?: string }
   onClose: () => void
   /** 振り込む人がいない時は null。銀行用のファイルは無い。 */
   onExported: (downloadUrl: string | null) => void
@@ -534,7 +534,10 @@ export function PayoutStepUpDialog({
       const verified = await api.affiliates.payoutStepUp({ method: usePassword ? 'password' : 'totp', value: code })
       if (!verified.success) throw new Error(verified.error)
       if (!stillShown()) return
-      holdPayoutExport(mine.id, held)
+      holdPayoutExport(mine.id, { ...held, context: {
+        accountId, settlementId: period.settlementId ?? '', ...period,
+        totalAmount: mine.totalAmount, payeeCount: mine.payeeCount ?? 0,
+      } })
       sent = true
       const exported = await api.affiliates.exportPayoutBatch(mine.id, { lineAccountId: accountId, expectedVersion: held.version }, verified.data.token, held.key)
       if (!exported.success) throw new Error(exported.error)

@@ -2485,3 +2485,5 @@
 - [支払明細の期限を延ばす反映履歴](release-log/unreleased/0000-kenta-payout-expiry.md) — 反映履歴、確認 2026-12-24。
 
 - [過去の未払いの締めの反映履歴](release-log/unreleased/0000-kenta-money-unpaid.md) — 反映履歴、確認 2026-12-30。
+
+- [紹介者への振込CSVの受け取り修正](release-log/unreleased/0000-kenta-payout-receive.md) — 反映履歴、確認 2026-12-30。

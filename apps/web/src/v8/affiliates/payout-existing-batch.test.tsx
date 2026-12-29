@@ -42,6 +42,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const { pathname } = new URL(String(input))
     const sent = () => ({ path: pathname, key: new Headers(init?.headers).get('Idempotency-Key'), body: JSON.parse(String(init?.body)) as Sent['body'] })
+    if (new URL(String(input)).pathname === '/api/affiliate-settlements/unpaid') return json({ success: true, data: { items: [], hasMore: false } })
     if (pathname === '/api/affiliate-payout-batches') { server.creates.push(sent()); return server.create!() }
     if (pathname.endsWith('/export')) { server.exports.push(sent()); return server.exportCsv!() }
     if (pathname === '/api/auth/step-up' && server.stepUp) return server.stepUp()

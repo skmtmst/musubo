@@ -1211,7 +1211,7 @@ export default function PaymentTab() {
             </Notice>
           ) : null}
           {closeBox}
-          {accountId && !readonly ? <UnpaidSettlements key={accountId} accountId={accountId} period={period} /> : null}
+          {accountId && !readonly ? <UnpaidSettlements key={accountId} accountId={accountId} accountName={resolvedAccountName || accountId} currentSettlementId={closed?.settlementId} currentReady={loadState === 'ready'} /> : null}
         </div>
       </div>
     </>
@@ -1413,7 +1413,7 @@ export default function PaymentTab() {
             onSent={() => bumpScopedMemory((v) => v + 1)}
             onUnsyncedChanged={() => { void load({ background: true }) }}
           />
-          <PayoutStepUpDialog batch={batch} accountId={accountId} period={period} onFoundExported={setPreparedBatch} onClose={() => setBatch(null)} onAlreadyExported={(exported) => { setPreparedBatch(exported); setExistingPayout(exported) }} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
+          <PayoutStepUpDialog batch={batch} accountId={accountId} period={{ ...period, settlementId: closed?.settlementId }} onFoundExported={setPreparedBatch} onClose={() => setBatch(null)} onAlreadyExported={(exported) => { setPreparedBatch(exported); setExistingPayout(exported) }} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
           <AffiliatePaymentConfirmDialog
             target={confirmTarget}
             accountId={accountId}
