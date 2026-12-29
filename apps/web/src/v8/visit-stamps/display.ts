@@ -273,5 +273,12 @@ export function settingsProblem(name: string, s: VisitStampSettings): string | n
 export function grantPlacementNote(grantedTo: ReadonlyArray<{ ordinal: number; count: number; current: boolean; cardName?: string }> | undefined): string {
   if (!grantedTo?.some(p => !p.current)) return ''
   const showName = new Set(grantedTo.map(p => p.cardName)).size > 1
-  return grantedTo.map(p => { const label = `${showName && p.cardName ? p.cardName + '・' : ''}${p.ordinal}枚目`; return p.current ? `今のカード（${label}）に${p.count}個` : `${label}のカードに${p.count}個` }).join('、') + '付きました。'
+  return grantedTo.map(p => {
+    const label = showName && p.cardName
+      ? `${p.cardName}${p.ordinal}枚目`
+      : p.current && grantedTo.length > 1
+        ? `今の${p.ordinal}枚目`
+        : `${p.ordinal}枚目`
+    return `${label}に${p.count}個`
+  }).join('、') + '。'
 }
