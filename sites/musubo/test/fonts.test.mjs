@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { build } from "../build.mjs";
 
 test("サイトの文字が、配っている明朝の書体に全部入っている", async () => {
-  const have = new Set(await readFile(new URL("../design/font-chars.txt", import.meta.url), "utf8"));
+  const have = new Set(await readFile(new URL("../design/font-chars.dat", import.meta.url), "utf8"));
   const output = await mkdtemp(join(tmpdir(), "musubo-font-"));
   try {
     const site = await build({ production: true, output });
