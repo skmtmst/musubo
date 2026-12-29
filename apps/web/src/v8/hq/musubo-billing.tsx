@@ -127,7 +127,7 @@ export default function MusuboBilling({ pricing, paymentFailure = null, invoices
             <span className={styles.side}>{invoice.status === 'paid' && !invoice.refundedYen ? null : <StatusBadge tone={invoice.status === 'open' ? 'danger' : 'neutral'}>{refundWord(invoice) ?? INVOICE_WORDS[invoice.status ?? ''] ?? '確認中'}</StatusBadge>}
               {invoice.pdfUrl ? <Button size="compact" external href={invoice.pdfUrl} aria-label={`${slashDate(invoice.createdAt)}の請求書のPDF`}>PDF</Button> : invoice.status === 'paid' ? <span className={styles.muted}>作成中</span> : null}</span>
           </li>)}</ul></Card>
-          {onMoreInvoices ? <div><Button type="button" size="compact" onClick={onMoreInvoices}>もっと見る</Button></div> : null}</>
+          {onMoreInvoices ? <div><Button type="button" size="compact" onClick={onMoreInvoices}>続きを読み込む</Button></div> : null}</>
           : <Card as="section"><p className={styles.row}><span className={styles.muted}>まだ請求書はありません。請求すると、ここに並び、メールでもお知らせします。</span></p></Card>}
     </section>
 
