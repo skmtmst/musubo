@@ -5681,5 +5681,17 @@
       "parent": "rt_inventory_window_tasks",
       "parentColumn": "id"
     }
+  },
+  "ops_inquiries": {
+    "category": "global"
+  },
+  "ops_inquiry_messages": {
+    "category": "global"
+  },
+  "ops_inquiry_drafts": {
+    "category": "global"
+  },
+  "ops_inquiry_blocked_senders": {
+    "category": "global"
   }
 }

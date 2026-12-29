@@ -214,6 +214,15 @@ export async function runSixHourlyHeavyJobs(
       },
     },
     {
+      name: 'ops inquiry retention',
+      run: async () => {
+        const { purgeExpiredInquiries, reportSpamInquiries } = await import('../features/ops-inquiries/index.js');
+        const now = new Date(event.scheduledTime);
+        if (await purgeExpiredInquiries(env, now)) logger.log('ops_inquiry_retention');
+        await reportSpamInquiries(env, now);
+      },
+    },
+    {
       // Googleビジネス: Googleから受け取った内容の保存期限（暦日30日）を守る掃除。
       // 機能スイッチでゲートしない。機能をoffにした店舗の古いコピーが残り続けるほうが
       // ポリシー違反になるため、スイッチと関係なく毎回走らせる。

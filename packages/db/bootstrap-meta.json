@@ -732,7 +732,8 @@
     "848_store_email_login.sql",
     "850_shopping.sql",
     "851_hotel_style.sql",
-    "855_agencies.sql"
+    "855_agencies.sql",
+    "858_ops_inquiries.sql"
   ],
-  "migrationCount": 733
+  "migrationCount": 734
 }

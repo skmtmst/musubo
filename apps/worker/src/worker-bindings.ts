@@ -35,6 +35,10 @@ export type WorkerBindings = {
     OPS_SUPPORT_AI_MODEL?: string;
     EMAIL?: SendEmail;
     CONTACT_EMAIL?: string;
+    /** 契約前の方のお問い合わせを受け、返信を送るアドレス。未設定ならフォームもメールも受け付けない。 */
+    INQUIRY_EMAIL?: string;
+    /** お問い合わせのフォームを置いた公式サイト（https://…）。この場所からの送信だけを受ける。 */
+    INQUIRY_SITE_ORIGIN?: string;
     /** Dedicated receive-only store forwarding domain; provisioned separately. */
     ACCOUNT_EMAIL_DOMAIN?: string;
     SUPPORT_INBOUND_EMAIL?: string;

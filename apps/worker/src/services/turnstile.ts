@@ -18,6 +18,8 @@ export async function verifyTurnstile(
   token: string | null | undefined,
   remoteIp: string | null,
   fetchImpl: typeof fetch = fetch,
+  /** 確認を行ったサイト。同じ部品を複数のサイトで使うので、別のサイトで通った印を使い回させない。 */
+  hostname?: string,
 ): Promise<TurnstileResult> {
   const secret = env.TURNSTILE_SECRET_KEY?.trim();
   if (!secret) return { ok: false, reason: 'not_configured' };
@@ -33,8 +35,8 @@ export async function verifyTurnstile(
       body: form.toString(),
     });
     if (!response.ok) return { ok: false, reason: 'unavailable' };
-    const body = (await response.json()) as { success?: boolean };
-    return body.success === true ? { ok: true } : { ok: false, reason: 'rejected' };
+    const body = (await response.json()) as { success?: boolean; hostname?: string };
+    return body.success === true && (!hostname || body.hostname === hostname) ? { ok: true } : { ok: false, reason: 'rejected' };
   } catch {
     return { ok: false, reason: 'unavailable' };
   }

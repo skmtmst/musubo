@@ -20,6 +20,7 @@ export * from "./setup-precheck";
 export * from "./flex-content";
 export * from "./tenant";
 export * from "./data-retention";
+export * from "./inquiry-form";
 export * from "./friend-bulk-runs";
 export * from "./identity-candidates";
 export * from "./merged-people";

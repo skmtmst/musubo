@@ -141,7 +141,7 @@ export const opsMethods = {
       fetchApi<ApiResponse<{ currentId: string | null }>>('/api/ops/notice-line-account', { method: 'PUT', body: JSON.stringify({ lineAccountId }) }),
     /** お問い合わせ（チケット）★管理画面 37-6。 */
     support: {
-      summary: () => fetchApi<ApiResponse<OpsSupportSummary>>('/api/ops/support/summary'),
+      summary: (audience: 'tenant' | 'lead' | 'spam' = 'tenant') => fetchApi<ApiResponse<OpsSupportSummary>>(`/api/ops/support/summary${audience === 'tenant' ? '' : `?audience=${audience}`}`),
       templates: () => fetchApi<ApiResponse<OpsSupportTemplateCatalog>>('/api/ops/support/templates'),
       createTemplateFolder: (name: string) =>
         fetchApi<ApiResponse<OpsSupportTemplateFolder>>('/api/ops/support/template-folders', { method: 'POST', body: JSON.stringify({ name }) }),
@@ -171,6 +171,9 @@ export const opsMethods = {
         fetchApi<ApiResponse<{ ticketLabel: string }>>(`/api/ops/support/tickets/${encodeURIComponent(id)}/spam`, { method: 'POST', body: JSON.stringify({ spam }) }),
       reply: (id: string, input: { body: string; nextStage?: OpsSupportStage }) =>
         fetchApi<ApiResponse<{ ticket: OpsSupportTicket; message: OpsSupportMessage; mailSent: boolean; mailSkippedReason: 'no_email' | 'send_failed' | null }>>(`/api/ops/support/tickets/${encodeURIComponent(id)}/reply`, { method: 'POST', body: JSON.stringify(input) }),
+      /** 相手に届かなかった返信を、同じ文でもう一度送る。 */
+      resend: (id: string, messageId: string) =>
+        fetchApi<ApiResponse<{ mailSent: boolean }>>(`/api/ops/support/tickets/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/resend`, { method: 'POST' }),
       saveDraft: (id: string, body: string) =>
         fetchApi<ApiResponse<OpsSupportDraft | null>>(`/api/ops/support/tickets/${encodeURIComponent(id)}/draft`, { method: 'PUT', body: JSON.stringify({ body }) }),
       deleteDraft: (id: string) =>

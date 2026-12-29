@@ -191,7 +191,7 @@ export default function OpsSupportV8() {
     setSummaryLoading(true)
     setSummaryFailed(false)
     setSummaryError('')
-    const res = await opsCall(api.ops.support.summary())
+    const res = await opsCall(api.ops.support.summary(audience))
     if (sequence !== summaryRequest.current) return
     summaryLoadingRef.current = false
     setSummaryLoading(false)
@@ -201,7 +201,7 @@ export default function OpsSupportV8() {
       return
     }
     setSummary(res.data)
-  }, [])
+  }, [audience])
 
   const retrySummary = useCallback(() => {
     if (summaryLoadingRef.current) return
@@ -555,7 +555,7 @@ export default function OpsSupportV8() {
   }
   const proxyMenuItems = ticket?.lead ? [
     ticket.lead.spamReason
-      ? { id: 'not-spam', label: '迷惑メールではない', disabled: busy || unknown, lockedReason: lock, onSelect: () => {} }
+      ? { id: 'not-spam', label: '迷惑メールではない', disabled: busy || unknown, lockedReason: lock, onSelect: () => { void moveSpam() } }
       : { id: 'spam', label: '迷惑メールにする', tone: 'danger' as const, disabled: busy || unknown, lockedReason: lock, onSelect: () => { void moveSpam() } },
   ] : ticket ? [{ id: 'proxy-login', label: '代理ログイン', icon: <LogIn aria-hidden="true" />, disabled: busy || unknown, lockedReason: lock, onSelect: () => { if (access === 'writer') void impersonate(ticket.tenantId, setBusy, setError) } }] : []
 
@@ -576,6 +576,21 @@ export default function OpsSupportV8() {
   }
   const moveSpam = () => {
     if (ticket?.lead) void markSpam({ id: ticket.id, ticketLabel: ticket.ticketLabel }, !ticket.lead.spamReason)
+  }
+  /** 相手に届かなかった返信を、もう一度送る。書きかけの返信はそのまま残す。 */
+  const resend = async (messageId: string) => {
+    if (!ticket?.lead || busy || access !== 'writer') return
+    const { id, lead: { email } } = ticket
+    const generation = ticketGeneration.current
+    setBusy(true)
+    setError('')
+    const res = await opsCall(api.ops.support.resend(id, messageId))
+    if (generation !== ticketGeneration.current) return
+    setBusy(false)
+    if (!res.success) setError(res.error || '送れませんでした。時間をおいて、もう一度お試しください。')
+    else if (res.data.mailSent) setNotice(`${email} に返信を送りました`)
+    else setError(`${email} に送れませんでした。相手には届いていません。時間をおいて、もう一度お試しください。`)
+    await Promise.all([loadSummary(), loadList(), loadDetail(id, { keepReply: true })])
   }
   const showAudience = (key: typeof audience) => {
     if (audience !== key) leaveGuard.guarded(() => { deepLink.current = null; setSelectedId(null); setTickets([]); setStage('all'); setAudience(key) })
@@ -699,7 +714,7 @@ export default function OpsSupportV8() {
                     body={m.body}
                     attachments={m.attachments}
                     from={ticket.lead ? 'お客さまから' : undefined}
-                    failed={m.failed ? <Notice tone="danger" action={<Button lockedReason={lock} disabled={busy || unknown} onClick={() => {}}>もう一度送る</Button>}>この返信は、相手に届いていません。</Notice> : undefined}
+                    failed={m.failed ? <Notice tone="danger" action={<Button lockedReason={lock} disabled={busy || unknown} onClick={() => { void resend(m.id) }}>もう一度送る</Button>}>この返信は、相手に届いていません。</Notice> : undefined}
                   />
                 ))}
               </ol>
