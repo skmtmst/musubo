@@ -13,7 +13,8 @@ import { CreditCard, Download } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { Suspense, useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import { ListPage } from '@/components/templates'
+import { ListPage, SettingsPage } from '@/components/templates'
+import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
 import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
@@ -53,17 +54,20 @@ type BillingMetrics = Awaited<ReturnType<typeof fetchHqBillingMetrics>>['data']
 const INVOICE_WORDS: Record<string, string> = { ...INVOICE_STATUS_LABELS, open: '請求中' }
 
 const TITLE = '請求'
-const DESCRIPTION = '料金と支払いの記録です。支払い方法の管理はオーナーか管理者ができます。'
+const DESCRIPTION = '契約・お支払い方法・請求書を確かめ、解約もここからできます。変えられるのは、オーナーと管理者です。'
 const subscribeSession = (listener: () => void) => {
   window.addEventListener(SESSION_SNAPSHOT_CHANGED, listener)
   return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, listener)
 }
 const serverSession = () => null
 
-export default function HqBillingV8() {
+/** store＝店の「設定」の中から開いた時。中身は統括の設定と同じで、左の列と戻り先だけが店の物になる。 */
+export default function HqBillingV8() { return <BillingScreen place="hq" /> }
+
+export function BillingScreen({ place }: { place: 'hq' | 'store' }) {
   return (
     <Suspense fallback={null}>
-      <BillingInner />
+      <BillingInner place={place} />
     </Suspense>
   )
 }
@@ -73,10 +77,10 @@ function invoiceDate(iso: string): string {
   return polishFormatDate(iso, { style: 'list-day', fallback: '—' })
 }
 
-function BillingInner() {
+function BillingInner({ place }: { place: 'hq' | 'store' }) {
   // ★V8 上の帯のパンくずは「ホーム › 統括の設定 › 画面名」。
   usePageTitle('請求')
-  usePageCrumbs([{ label: '統括の設定', href: '/hq/settings' }])
+  usePageCrumbs([place === 'store' ? { label: '設定', href: '/settings/customer-look' } : { label: '統括の設定', href: '/hq/settings' }])
   const settingsNav = useHqSettingsFolderNav('billing')
   const params = useSearchParams()
   const router = useRouter()
@@ -101,6 +105,8 @@ function BillingInner() {
   const [invoiceFailed, setInvoiceFailed] = useState(false)
   /* 履歴の 502（決済サービス不通）も決済サービス障害として案内するための保持値。 */
   const [invoiceError, setInvoiceError] = useState<unknown>(null)
+  /* 続きの請求書の位置。無ければ、全部出している。 */
+  const [invoicesAfter, setInvoicesAfter] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
 
@@ -111,7 +117,7 @@ function BillingInner() {
     setInvoiceError(null)
     try {
       const [summaryRes, invoiceRes] = await Promise.all([
-        api.hqBilling.summary(reload ? { cache: 'reload' } : undefined),
+        api.hqBilling.summary(reload ? { cache: 'reload' } : undefined, 'billing'),
         api.hqBilling.invoices().catch((caught: unknown) => {
           setInvoiceError(caught)
           return null
@@ -120,6 +126,7 @@ function BillingInner() {
       if (!summaryRes.success) throw new Error(summaryRes.error)
       setSummary(summaryRes.data)
       setInvoices(invoiceRes?.success ? invoiceRes.data : null)
+      setInvoicesAfter(invoiceRes?.success ? invoiceRes.nextAfter ?? null : null)
       setInvoiceFailed(!invoiceRes?.success)
       setStatus('ready')
     } catch (caught) {
@@ -160,11 +167,25 @@ function BillingInner() {
     return () => clearTimeout(timer)
   }, [checkoutResult, load])
 
+  const moreInvoices = async () => {
+    if (!invoicesAfter || busy) return
+    setBusy('invoices')
+    setError('')
+    try {
+      const res = await api.hqBilling.invoices(invoicesAfter)
+      if (!res.success) throw new Error(res.error)
+      setInvoices((shown) => [...(shown ?? []), ...res.data])
+      setInvoicesAfter(res.nextAfter ?? null)
+    } catch {
+      setError('続きの請求書を読み込めませんでした。もう一度お試しください。')
+    } finally { setBusy(null) }
+  }
+
   const portal = async () => {
     setBusy('portal')
     setError('')
     try {
-      const res = await api.hqBilling.portal()
+      const res = await api.hqBilling.portal(place)
       if (!res.success) throw new Error(res.error)
       window.location.href = res.data.url
       return true
@@ -191,16 +212,10 @@ function BillingInner() {
   ) : null
 
   const showReadOnlyNotice = status === 'ready' && role !== 'staff' && !canManagePayment
-  const frame = (body: React.ReactNode, showLegacyMetrics = true) => (
-    <ListPage
-      boardId="JB8V1"
-      title={TITLE}
-      help={DESCRIPTION}
-      readOnlyBand={showReadOnlyNotice ? 'hq' : undefined}
-      readOnlyNeed="tenantWide"
-      folders={<HqSettingsNavV8 active="billing" />}
-      folderNav={settingsNav}
-    >
+  const frame = (body: React.ReactNode, showLegacyMetrics = true) => place === 'store' ? (
+    <SettingsPage readOnlyBand={showReadOnlyNotice ? 'hq' : undefined} readOnlyNeed="tenantWide" layout="narrow-nav" title={TITLE} help={DESCRIPTION} navigation={<SettingsInnerNav inline />}>{showLegacyMetrics ? metricsBand : null}{body}</SettingsPage>
+  ) : (
+    <ListPage boardId="JB8V1" contentSurface="board" readOnlyBand={showReadOnlyNotice ? 'hq' : undefined} readOnlyNeed="tenantWide" title={TITLE} help={DESCRIPTION} folders={<HqSettingsNavV8 active="billing" />} folderNav={settingsNav}>
       <PageContent>{showLegacyMetrics ? metricsBand : null}{body}</PageContent>
     </ListPage>
   )
@@ -255,13 +270,15 @@ function BillingInner() {
     )
   }
 
+  if (summary.newPricing && role && !canAdministerRole(role)) return frame(<BillingForbidden ask="hq" />, false)
   if (summary.newPricing) {
     return frame(<>
       {error ? <Notice tone="danger" message={error} /> : null}
-      <MusuboBilling pricing={summary.newPricing} invoices={invoices} invoiceFailed={invoiceFailed}
+      <MusuboBilling pricing={summary.newPricing} paymentFailure={summary.paymentFailure} invoices={invoices} invoiceFailed={invoiceFailed}
         invoiceError={invoiceError}
-        onRetry={() => void load(true)} portalAvailable={summary.portalAvailable}
-        canManagePayment={canManagePayment} canResumeLine={canResumeLine} onPortal={() => { void portal() }} />
+        onRetry={() => { if (params.get('payment')) router.replace(place === 'store' ? '/settings/billing' : '/hq/billing'); void load(true) }} portalAvailable={summary.portalAvailable}
+        canManagePayment={canManagePayment} canEnd={canResumeLine} checking={params.get('payment') === 'checking'}
+        onMoreInvoices={invoicesAfter ? () => { void moreInvoices() } : null} onPortal={() => { void portal() }} />
     </>, false)
   }
 
@@ -378,7 +395,7 @@ function ContractText({ summary }: { summary: BillingSummary }) {
     return (
       <>
         <span>いまのプラン：{summary.planName}（{[basis, amount].filter(Boolean).join('')}）{summary.currentPeriodEndsLabel ? `・次回の更新日 ${summary.currentPeriodEndsLabel}` : ''}</span>
-        <HelpTip label="お支払いの説明">支払い方法の変更と解約は、「支払い方法を管理」から開く Stripe の画面で行います。</HelpTip>
+        <HelpTip label="お支払いの説明">支払い方法の変更と解約は、「支払い方法を管理」から開く画面で行います。</HelpTip>
       </>
     )
   }

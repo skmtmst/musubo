@@ -2,13 +2,11 @@ import {
   recordHeadquartersCharge, getLineAccountsByIds, getMusuboIndividualQuote, getMusuboTenantBilling, getTenantBilling,
   musuboQuoteFromRecord,
 } from '@line-crm/db';
-import {
-  friendAllowanceForLineCount, jstDate, jstDateOffset, lineBasicDiscountForDate,
-  linkedAccountSlots, musuboIndividualQuotePrice, musuboPrice,
-  type AppliedMusuboCondition,
-} from '@line-crm/shared';
+import { jstDate, jstDateOffset, type AppliedMusuboCondition } from '@line-crm/shared';
 import type { WorkerBindings } from '../worker-bindings.js';
+import { musuboCoreCharge, musuboOptionsCharge } from './musubo-charge-breakdown.js';
 import { fetchPreConnectFollowerInsight } from './musubo-large-line-consultation.js';
+import type { MusuboContractPurpose } from './musubo-restart-charge.js';
 import { stripeApi, type StripeSubscription } from './stripe-api.js';
 
 interface Usage {
@@ -21,30 +19,42 @@ interface Usage {
 
 function currentPrice(subscription: StripeSubscription, input: {
   tenantId: string; customerId: string; purpose: 'core' | 'options'; productId?: string;
-  interval: 'month' | 'year';
-}): { itemId: string; amountYen: number } {
+  interval: 'month' | 'year'; restarting: boolean;
+}): { itemId: string; priceId: string; amountYen: number } {
   const item = subscription.items.data[0];
   if (subscription.customer !== input.customerId
     || subscription.metadata?.tenant_id !== input.tenantId
     || subscription.metadata?.purpose !== `musubo_${input.purpose}`
-    || !['trialing', 'active'].includes(subscription.status)
+    || !['trialing', 'active', ...(input.restarting ? ['past_due', 'unpaid'] : [])].includes(subscription.status)
     || subscription.items.data.length !== 1 || !item?.id
     || item.price.product !== input.productId
     || item.price.recurring?.interval !== input.interval
     || !Number.isSafeInteger(item.price.unit_amount)) {
     throw new Error('The Stripe contract does not match the agreed musubo terms');
   }
-  return { itemId: item.id, amountYen: item.price.unit_amount! };
+  return { itemId: item.id, priceId: item.price.id, amountYen: item.price.unit_amount! };
+}
+
+/** Stripe holds the real next charge date. The saved one is used only when Stripe does not return it. */
+export function nextChargeDate(subscription: StripeSubscription, saved: string | null): string {
+  const end = subscription.current_period_end ?? subscription.items?.data?.[0]?.current_period_end;
+  if (Number.isSafeInteger(end) && end) return jstDate(new Date(end * 1000));
+  if (!saved) throw new Error('Next charge dates are unavailable');
+  return saved.includes('T') ? jstDate(new Date(saved)) : saved;
 }
 
 /** Refresh only completed LINE statistics; never estimate an unconfirmed friend count. */
-async function currentUsage(env: WorkerBindings, tenantId: string, excludedLineId?: string): Promise<Usage[]> {
+async function currentUsage(env: WorkerBindings, tenantId: string, excludedLineId?: string, saved = false): Promise<Usage[]> {
   const rows = await env.DB.prepare(`SELECT line_account_id,friend_count_excluding_blocked,
     friend_count_measured_on,google_business_count,instagram_count
     FROM musubo_line_usage WHERE tenant_id=? AND status IN ('active','ending')
     ORDER BY activated_at LIMIT 100`).bind(tenantId).all<Usage>();
   const usage = (rows.results ?? []).filter((row) => row.line_account_id !== excludedLineId);
   if (!usage.length || usage.length >= 100) throw new Error('Active LINE usage is unavailable');
+  if (saved) {
+    if (usage.some((row) => row.friend_count_excluding_blocked === null)) throw new Error('LINE usage was never measured');
+    return usage;
+  }
   const yesterday = jstDateOffset(-1);
   const stale = usage.filter((row) => row.friend_count_measured_on !== yesterday);
   if (stale.length) {
@@ -69,16 +79,26 @@ async function currentUsage(env: WorkerBindings, tenantId: string, excludedLineI
   return usage;
 }
 
+/** 止まっている間も友だちの数を新しくし、画面の「今日からの利用料」と、始め直す時の額をそろえる。 */
+export async function refreshMusuboUsage(env: WorkerBindings, tenantId: string): Promise<void> {
+  await currentUsage(env, tenantId);
+}
+
 /** Prices are changed without prorations so a paid period is never refunded or rebilled. */
-export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenantId: string): Promise<boolean> {
+export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenantId: string,
+  /** 今日から始め直す契約。割引は今日で決め、友だちの数は画面に出した額と同じ、最後に確かめた数を使う。 */
+  restarting: readonly MusuboContractPurpose[] = []): Promise<boolean> {
   const billing = await getMusuboTenantBilling(env.DB, tenantId);
   if (!billing || !['trialing', 'active'].includes(billing.status)
     || !billing.core_subscription_id || !billing.options_subscription_id
     || (billing.termination_effective_at
       && billing.termination_effective_at <= new Date().toISOString())) return false;
-  const pending = await env.DB.prepare(`SELECT id FROM musubo_pending_additions WHERE tenant_id=?
-    AND status IN ('awaiting_payment','paid') LIMIT 1`).bind(tenantId).first<{ id: string }>();
-  if (pending) return false;
+  // 追加の支払い待ち（最長7日）の間も、いま使っているLINEの料金は見直す。
+  // 止めるのは、支払い済みのLINEを切り替えている最中だけ。切り替えが済めば、次の見直しが同じ額に合わせる。
+  const switching = await env.DB.prepare(`SELECT id FROM musubo_pending_additions WHERE tenant_id=?
+    AND status='paid' AND line_account_id IS NOT NULL AND updated_at>? LIMIT 1`)
+    .bind(tenantId, new Date(Date.now() - 3_600_000).toISOString()).first<{ id: string }>();
+  if (switching) return false;
   const legacy = await getTenantBilling(env.DB, tenantId);
   if (!legacy?.stripe_customer_id) throw new Error('Stripe customer is unavailable');
   const condition = JSON.parse(billing.pricing_snapshot_json) as AppliedMusuboCondition;
@@ -87,14 +107,14 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
     throw new Error('Accepted individual quote is unavailable');
   }
   const quote = quoteRow ? musuboQuoteFromRecord(quoteRow) : null;
-  const schedule = quote?.finalSchedule ?? condition.schedule;
-  const nextCoreCharge = billing.status === 'trialing' ? billing.first_charge_date
-    : billing.billing_interval === 'year' ? billing.next_annual_renewal_at : billing.next_monthly_charge_at;
-  const nextOptionsCharge = billing.status === 'trialing' ? billing.first_charge_date
-    : billing.next_monthly_charge_at;
-  if (!nextCoreCharge || !nextOptionsCharge) throw new Error('Next charge dates are unavailable');
-  const coreDate = nextCoreCharge.includes('T') ? jstDate(new Date(nextCoreCharge)) : nextCoreCharge;
-  const optionsDate = nextOptionsCharge.includes('T') ? jstDate(new Date(nextOptionsCharge)) : nextOptionsCharge;
+  const [core, options] = await Promise.all([
+    stripeApi.retrieveSubscription(env, billing.core_subscription_id),
+    stripeApi.retrieveSubscription(env, billing.options_subscription_id),
+  ]);
+  const yearly = billing.billing_interval === 'year';
+  const trialDate = billing.status === 'trialing' ? billing.first_charge_date : null;
+  const coreDate = restarting.includes('core') ? jstDate() : nextChargeDate(core, trialDate ?? (yearly ? billing.next_annual_renewal_at : billing.next_monthly_charge_at));
+  const optionsDate = restarting.includes('options') ? jstDate() : nextChargeDate(options, trialDate ?? billing.next_monthly_charge_at);
   const removal = await env.DB.prepare(`SELECT line_account_id,effective_at FROM musubo_line_removals
     WHERE tenant_id=? AND status IN ('requested','scheduled') LIMIT 1`)
     .bind(tenantId).first<{ line_account_id: string; effective_at: string }>();
@@ -103,55 +123,50 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
   const coreProjected = projectedAt(coreDate);
   const optionsProjected = projectedAt(optionsDate);
   const includedUsage = await currentUsage(env, tenantId,
-    coreProjected && optionsProjected ? removal!.line_account_id : undefined);
+    coreProjected && optionsProjected ? removal!.line_account_id : undefined, restarting.length > 0);
   const coreUsage = coreProjected
     ? includedUsage.filter((row) => row.line_account_id !== removal!.line_account_id) : includedUsage;
   const optionsUsage = optionsProjected
     ? includedUsage.filter((row) => row.line_account_id !== removal!.line_account_id) : includedUsage;
   if (!coreUsage.length || !optionsUsage.length) throw new Error('A paid LINE must remain');
-  const coreFriends = coreUsage.reduce((sum, row) => sum + row.friend_count_excluding_blocked!, 0);
-  const optionsFriends = optionsUsage.reduce((sum, row) => sum + row.friend_count_excluding_blocked!, 0);
-  const capacity = quote?.plannedLineCount && quote.plannedLineCount > 10
-    ? quote.plannedLineCount : optionsUsage.length;
-  const allowance = friendAllowanceForLineCount(capacity, schedule);
-  const blocks = Math.ceil(Math.max(0, optionsFriends - allowance) / schedule.extraFriendBlockSize);
-  const slots = optionsUsage.reduce((sum, row) => sum + linkedAccountSlots({
-    googleBusiness: row.google_business_count, instagram: row.instagram_count,
-  }), 0);
-  const optionsAmount = blocks * schedule.extraFriendBlockYen
-    + (optionsUsage.length > 1 ? schedule.headquartersYen : 0) + slots * schedule.linkedAccountSlotYen;
-  const coreAmount = quote && quote.plannedLineCount > 10
-    ? (() => { const price = musuboIndividualQuotePrice(quote);
-      return billing.billing_interval === 'year' ? price.finalAnnualLineChargeYen! : price.finalLineBasicMonthlyYen; })()
-    : (() => { const price = musuboPrice({
-      lineCount: coreUsage.length, friendCountExcludingBlocked: coreFriends,
-      interval: billing.billing_interval, schedule,
-      lineBasicDiscountPercent: quote ? 0 : lineBasicDiscountForDate(condition, coreDate),
-      individualQuoteContext: Boolean(quote),
-    });
-      return billing.billing_interval === 'year' ? price.annualLineChargeYen : price.lineBasicMonthlyYen; })();
+  const terms = { condition, quote, interval: billing.billing_interval };
+  const charged = (rows: Usage[]) => rows.map((row) => ({ friends: row.friend_count_excluding_blocked!,
+    googleBusiness: row.google_business_count, instagram: row.instagram_count }));
+  const optionsCharge = musuboOptionsCharge(terms, charged(optionsUsage));
+  const optionsAmount = optionsCharge.amountYen;
+  const coreAmount = musuboCoreCharge(terms, charged(coreUsage), coreDate).amountYen;
   if (!Number.isSafeInteger(coreAmount) || !Number.isSafeInteger(optionsAmount)) {
     throw new RangeError('Recurring price is out of range');
   }
-  for (const [purpose, subscriptionId, productId, interval, amount, chargeDate] of [
-    ['core', billing.core_subscription_id, env.STRIPE_PRODUCT_MUSUBO_CORE, billing.billing_interval, coreAmount, coreDate],
-    ['options', billing.options_subscription_id, env.STRIPE_PRODUCT_MUSUBO_OPTIONS, 'month', optionsAmount, optionsDate],
+  for (const [purpose, subscription, productId, interval, amount, chargeDate] of [
+    ['core', core, env.STRIPE_PRODUCT_MUSUBO_CORE, billing.billing_interval, coreAmount, coreDate],
+    ['options', options, env.STRIPE_PRODUCT_MUSUBO_OPTIONS, 'month', optionsAmount, optionsDate],
   ] as const) {
-    const subscription = await stripeApi.retrieveSubscription(env, subscriptionId);
     const current = currentPrice(subscription, { tenantId, customerId: legacy.stripe_customer_id,
-      purpose, productId, interval });
+      purpose, productId, interval, restarting: restarting.length > 0 });
     if (current.amountYen === amount) continue;
     const updated = await stripeApi.updateMusuboRecurringAmount(env, {
-      subscriptionId, itemId: current.itemId, productId: productId!, interval,
+      subscriptionId: subscription.id, itemId: current.itemId, productId: productId!, interval,
       amountYen: amount,
-      idempotencyKey: `musubo-reprice-${tenantId}-${purpose}-${chargeDate}-${amount}`,
+      // 今の価格の番号を入れる。同じ日に額が行って戻っても、前の応答の使い回しにならない。
+      idempotencyKey: `musubo-reprice-${tenantId}-${purpose}-${chargeDate}-${current.priceId}-${amount}`,
     });
     if (currentPrice(updated, { tenantId, customerId: legacy.stripe_customer_id,
-      purpose, productId, interval }).amountYen !== amount) {
+      purpose, productId, interval, restarting: restarting.length > 0 }).amountYen !== amount) {
       throw new Error('Stripe recurring price was not confirmed');
     }
   }
-  await recordHeadquartersCharge(env.DB, tenantId, optionsUsage.length > 1 ? schedule.headquartersYen : 0);
+  // 月払いの「次の請求日」はLINEの料金の日。追加の料金だけ日付がずれても、解約日や請求日の表示を動かさない。
+  const monthlyDate = yearly ? optionsDate : coreDate;
+  if (!restarting.length && billing.status === 'active' && (billing.next_monthly_charge_at !== monthlyDate
+    || (yearly && billing.next_annual_renewal_at !== coreDate))) {
+    await env.DB.prepare(`UPDATE musubo_tenant_billing SET next_monthly_charge_at=?,
+      next_annual_renewal_at=?,updated_at=? WHERE tenant_id=? AND status='active'
+      AND core_subscription_id=? AND options_subscription_id=?`)
+      .bind(monthlyDate, yearly ? coreDate : billing.next_annual_renewal_at, new Date().toISOString(),
+        tenantId, core.id, options.id).run();
+  }
+  await recordHeadquartersCharge(env.DB, tenantId, optionsCharge.headquartersYen);
   return true;
 }
 

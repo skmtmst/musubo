@@ -800,6 +800,20 @@
     ]
   },
   {
+    "table": "agency_active_counts",
+    "column": "agency_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "agency_active_counts",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
     "table": "agency_payouts",
     "column": "agency_id",
     "reasons": [
@@ -828,6 +842,27 @@
     ]
   },
   {
+    "table": "agency_reward_choices",
+    "column": "agency_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "agency_reward_choices",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "agency_reward_choices",
+    "column": "pattern_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
     "table": "agency_reward_entries",
     "column": "agency_id",
     "reasons": [
@@ -846,6 +881,55 @@
     "column": "kind",
     "reasons": [
       "CHECK"
+    ]
+  },
+  {
+    "table": "agency_reward_pattern_terms",
+    "column": "base",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "agency_reward_pattern_terms",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "agency_reward_pattern_terms",
+    "column": "pattern_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "agency_reward_pattern_terms",
+    "column": "tiers_json",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "agency_reward_patterns",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "agency_reward_patterns",
+    "column": "deleted_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "agency_reward_patterns",
+    "column": "id",
+    "reasons": [
+      "FK"
     ]
   },
   {
@@ -9168,6 +9252,13 @@
   {
     "table": "musubo_line_removals",
     "column": "updated_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "musubo_past_options_subscriptions",
+    "column": "created_at",
     "reasons": [
       "日時"
     ]

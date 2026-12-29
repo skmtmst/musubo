@@ -167,6 +167,7 @@
 "/search-console":["v8-analytics"],
 "/settings":["app-settings"],
 "/settings/ai-connect":["v8-mcp-connect"],
+"/settings/billing":["v8-hq"],
 "/settings/booking-media":["v8-restaurant"],
 "/settings/connections":["v8-restaurant"],
 "/settings/google-hours":["v8-restaurant"],

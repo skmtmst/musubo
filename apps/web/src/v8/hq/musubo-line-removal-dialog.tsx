@@ -18,8 +18,8 @@ const lastUsableDate = (value: string | null) => value
   ? date(new Date(Date.parse(value) - 1).toISOString()) : '確認中'
 const yen = (value: number) => `¥${new Intl.NumberFormat('ja-JP').format(value)}`
 
-export default function MusuboLineRemovalDialog({ lineId, onClose, onChanged }: {
-  lineId: string; onClose: () => void; onChanged: () => void
+export default function MusuboLineRemovalDialog({ lineId, activeCount = 2, onClose, onChanged }: {
+  lineId: string; activeCount?: number; onClose: () => void; onChanged: () => void
 }) {
   const [state, setState] = useState<MusuboLineRemovalState | null>(null)
   const [selection, setSelection] = useState<'schedule' | 'now'>('schedule')
@@ -83,7 +83,7 @@ export default function MusuboLineRemovalDialog({ lineId, onClose, onChanged }: 
         : state.phase === 'ended' ? <div className={styles.result} role="status">
           <span className={styles.resultIcon} aria-hidden="true">✓</span>
           <div><h3>LINEの利用を終了しました</h3>
-            <p>{state.otherLineName}は引き続き利用できます。次の請求から減額します。</p></div></div>
+            <p className={styles.resultText}>{activeCount > 2 ? 'ほかのLINE' : state.otherLineName}は引き続き利用できます。次の請求から減額します。</p></div></div>
         : state.phase === 'scheduled' ? <div className={styles.result} role="status">
           <span className={styles.resultIcon} aria-hidden="true">✓</span>
           <div><h3>{date(state.requestedEndAt)}に終了します</h3>
@@ -91,12 +91,12 @@ export default function MusuboLineRemovalDialog({ lineId, onClose, onChanged }: 
         : state.phase !== 'choose' ? <Notice tone="info">
           決済サービスとの料金照合を確認しています。少し待ってから再読み込みしてください。</Notice>
         : <>
-          <p className="text-body">残すLINEは「{state.otherLineName}」です。終了日を選んでください。</p>
+          <p className="text-body">{activeCount > 2 ? `ほかの${activeCount - 1}個は、そのまま使えます。` : `残すLINEは「${state.otherLineName}」です。`}終了日を選んでください。</p>
           <RadioCardGroup className={styles.choices} legend="利用終了日">
             <RadioCard name="line-removal" value="schedule" checked={selection === 'schedule'}
               onChange={() => { setSelection('schedule'); setConfirmNow(false) }}
               title={`${endLabel}に終了する`} height="fit"
-              note={<>{lastUsableDate(state.scheduledEndAt)}まで利用できます。LINE基本料金は{state.billingInterval === 'year' ? '次の年次更新' : '次の月次請求'}から1個分になります。</>}>
+              note={<>{lastUsableDate(state.scheduledEndAt)}まで利用できます。LINE基本料金は{state.billingInterval === 'year' ? '次の年次更新' : '次の月次請求'}から{activeCount - 1}個分になります。</>}>
               <span className={styles.recommended}>推奨</span>
             </RadioCard>
             <RadioCard name="line-removal" value="now" checked={selection === 'now'}
@@ -105,7 +105,7 @@ export default function MusuboLineRemovalDialog({ lineId, onClose, onChanged }: 
           </RadioCardGroup>
           <div className={styles.summary}>
             <h3>終了後のお支払い予定</h3>
-            <div><span>有効LINE</span><strong>2個 → 1個</strong></div>
+            <div><span>有効LINE</span><strong>{activeCount}個 → {activeCount - 1}個</strong></div>
             <div><span>LINE基本料金</span><strong>{state.priceEstimate
               ? `${yen(state.priceEstimate.afterCoreYen)}／${state.billingInterval === 'year' ? '年' : '月'}` : '確認中'}</strong></div>
             <div><span>統括・追加料金</span><strong>{state.priceEstimate

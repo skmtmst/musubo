@@ -60,7 +60,7 @@ export default function MusuboPaymentRecovery({ view, onPrimary, onSecondary, se
         : expired ? 'LINE追加の期限が切れました' : `${view.addedLineOrdinal}個目のLINEを追加しました`
   const subtitle = invoice
     ? view.state === 'grace' ? `${date(view.invoiceDate, true)}の請求が完了していません。未払いの場合、${date(view.graceDeadline, true)}に利用を一時停止します。`
-      : processing ? 'Stripeでのお手続き後、未払い分の決済結果を確認しています。'
+      : processing ? '手続きの後、未払い分の決済結果を確認しています。'
         : suspended ? '請求失敗から7日が経過しました。お支払い完了後に利用を再開します。'
           : '未払い分の決済が完了し、通常の利用状態に戻りました。'
     : view.state === 'failed' ? `${view.addedLineOrdinal}個目のLINEは有効化待ちです。利用中のLINE ${view.activeLineCount}個はそのまま使えます。`
@@ -108,7 +108,7 @@ export default function MusuboPaymentRecovery({ view, onPrimary, onSecondary, se
     : view.state === 'failed' ? '追加を完了するには' : processing ? '決済結果をお待ちください'
       : expired ? '追加を希望する場合' : '追加後に確認すること'
   const description = invoice
-    ? view.state === 'grace' ? 'Stripeの画面でカード情報の更新や認証を行えます。'
+    ? view.state === 'grace' ? 'お支払いの画面でカード情報の更新や認証を行えます。'
       : processing ? '結果が確定するまで、再度のクレジットカード登録は不要です。'
         : suspended ? '未払いのお支払いが完了すると利用を再開します。' : 'LINEの接続と設定はそのまま利用できます。'
     : view.state === 'failed' ? 'カードの更新や本人認証を行い、同じ追加分の決済を再試行できます。'
@@ -126,11 +126,11 @@ export default function MusuboPaymentRecovery({ view, onPrimary, onSecondary, se
           : ['LINEの設定を確認', '今回の料金を確認', '次回の料金を確認']
   const stepDescriptions = invoice
     ? view.state === 'grace' ? ['未払いの請求を確認します', '必要な場合だけ手続きします', '結果を画面とメールでお知らせします']
-      : processing ? ['Stripeからの結果を反映します', '完了または再対応をお知らせします', '失敗した場合だけ再手続きします']
-        : suspended ? ['Stripeの画面で手続きします', '完了後に利用状態が変わります', '停止中の未送信分を確認します']
+      : processing ? ['決済の結果を反映します', '完了または再対応をお知らせします', '失敗した場合だけ再手続きします']
+        : suspended ? ['お支払いの画面で手続きします', '完了後に利用状態が変わります', '停止中の未送信分を確認します']
           : ['LINEの機能を利用できます', 'お支払い履歴を確認できます', '停止中の未送信分をご確認ください']
-    : view.state === 'failed' ? ['Stripeの画面でカードを更新できます', '本人認証が求められた場合のみ', '追加LINEを使えるようにします']
-      : processing ? ['Stripeからの結果を反映します', '追加したLINEを使えるようにします', '失敗時も次の操作をお知らせします']
+    : view.state === 'failed' ? ['お支払いの画面でカードを更新できます', '本人認証が求められた場合のみ', '追加LINEを使えるようにします']
+      : processing ? ['決済の結果を反映します', '追加したLINEを使えるようにします', '失敗時も次の操作をお知らせします']
         : expired ? ['残り日数に応じて再計算します', '必要ならカードを更新します', '追加LINEを使えるようにします']
           : ['接続したアカウントを確認できます', '請求履歴に記録されています', '利用状況に応じた料金を表示します']
   const primary = invoice
@@ -138,11 +138,11 @@ export default function MusuboPaymentRecovery({ view, onPrimary, onSecondary, se
     : success ? 'アカウント一覧へ' : processing ? '決済状況を更新'
       : expired ? '料金を再確認する' : 'カードを確認して再試行'
   const footnote = invoice
-    ? view.state === 'grace' ? 'カード情報はmusuboに保存しません。お支払い手続きはStripeの画面で行います。'
+    ? view.state === 'grace' ? 'カード情報はmusuboに保存しません。手続きは、お支払いの画面で行います。'
       : processing ? '画面を閉じても状況は保存されます。「請求状況を更新」では新たな決済は発生しません。'
         : suspended ? '自動応答・配信などの有料機能は停止中です。停止中の予約配信は自動で再送されません。'
           : '停止中に送れなかった予約配信は自動で再送しません。必要に応じて内容をご確認ください。'
-    : view.state === 'failed' ? '処理中は再度請求しません。カード情報はStripeで扱い、musuboには保存しません。'
+    : view.state === 'failed' ? '処理中は再度請求しません。カード情報は決済サービスで扱い、musuboには保存しません。'
       : processing ? 'このボタンで新たな決済は発生しません。画面を閉じても結果は保存されます。'
         : expired ? '接続情報が有効なら引き継ぎます。期限切れならLINEの再認証をご案内します。'
           : 'この追加は決済成功後に有効化しました。確認中や失敗時に二重で有効化しません。'
@@ -204,7 +204,7 @@ export default function MusuboPaymentRecovery({ view, onPrimary, onSecondary, se
 const registrationPaymentCopy = {
   failed: {
     title: 'LINE追加のお支払いが未完了です',
-    description: '接続情報は保存済みです。Stripeでお手続き後、決済状況を更新できます。',
+    description: '接続情報は保存済みです。手続きの後、決済状況を更新できます。',
   },
   processing: {
     title: '追加分のお支払いを確認しています',
@@ -258,7 +258,7 @@ export function RegistrationPaymentRecovery(props: RegistrationPaymentProps) {
         </span>}
         {state === 'failed' && props.paymentUrl &&
           <span className={styles.registrationStripe}>
-            <Button size="large" variant="text" textTone="accent" external fullWidth href={props.paymentUrl}>Stripeでお支払いを確認</Button>
+            <Button size="large" variant="text" textTone="accent" external fullWidth href={props.paymentUrl}>お支払いを確認</Button>
           </span>}
         {state === 'activated' && <span className={styles.registrationAction}>
           <Button size="large" variant="primary" fullWidth href={props.registrationHref}>LINE登録を続ける</Button>

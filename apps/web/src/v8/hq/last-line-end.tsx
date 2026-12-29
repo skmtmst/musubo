@@ -22,6 +22,7 @@ export interface LastLineEndSchedule {
 
 interface Props {
   lineName: string
+  lineNames?: string[]
   schedule: LastLineEndSchedule
   now: string
   phase?: 'choose' | 'scheduled' | 'ending' | 'ended'
@@ -39,9 +40,12 @@ const day = (iso: string) => new Intl.DateTimeFormat('ja-JP', {
 const yen = (value: number) => `¥${new Intl.NumberFormat('ja-JP').format(value)}`
 
 export default function LastLineEnd({
-  lineName, schedule, now, phase = 'choose', scheduledEndAt, unpaidInvoiceYen = 0,
+  lineName: firstName, lineNames, schedule, now, phase = 'choose', scheduledEndAt, unpaidInvoiceYen = 0,
   onSchedule, onEndNow, onCancelSchedule, onBack,
 }: Props) {
+  const all = lineNames && lineNames.length > 1 ? lineNames : null
+  const lineName = firstName
+  const label = all ? `つないでいるLINE ${all.length}個すべて` : `「${firstName?.trim() || 'LINEアカウント（名前を確認できません）'}」`
   const [selection, setSelection] = useState<'scheduled' | 'immediate'>('scheduled')
   const [confirmImmediate, setConfirmImmediate] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -68,12 +72,12 @@ export default function LastLineEnd({
   }
 
   if (phase === 'ended') return <SaveErrorScope errors={saveErrors}><div className={styles.page}>
-    <PageHeading title="LINEの利用を終了しました" subtitle={`「${lineName?.trim() || 'LINEアカウント（名前を確認できません）'}」の接続を停止しました。`} />
+    <PageHeading title="解約しました" subtitle={`${label}の接続を停止しました。`} />
     <section className={styles.result} aria-label="利用終了の結果">
       <span className={styles.resultIcon} aria-hidden="true">✓</span>
       <div><h2>有効なLINEは0個です</h2><p>アカウントと請求履歴は引き続き確認できます。</p></div>
     </section>
-    <StickyBar actions={<> <Button type="button" variant="primary" onClick={onBack}>アカウント一覧へ</Button> </>} />
+    <StickyBar actions={<> <Button type="button" variant="primary" onClick={onBack}>請求へ戻る</Button> </>} />
   </div></SaveErrorScope>
 
   if (phase === 'ending') return <SaveErrorScope errors={saveErrors}><div className={styles.page}>
@@ -82,34 +86,34 @@ export default function LastLineEnd({
       subtitle="決済サービスとLINEの状態を確認中です。少し待ってから画面を再読み込みしてください。" />
     <section className={styles.result} aria-label="利用終了の処理状況">
       <span className={styles.resultIcon} aria-hidden="true"><LoaderCircle size={22} /></span>
-      <div><h2>「{lineName?.trim() || 'LINEアカウント（名前を確認できません）'}」の{scheduledEndAt && Date.parse(scheduledEndAt) > Date.parse(now)
+      <div><h2>{label}の{scheduledEndAt && Date.parse(scheduledEndAt) > Date.parse(now)
         ? '終了予約を確認中' : '終了処理中'}</h2><p>確定済みの未払い分は請求対象です。</p></div>
     </section>
-    <StickyBar actions={<> <Button type="button" variant="primary" onClick={onBack}>アカウント一覧へ</Button> </>} />
+    <StickyBar actions={<> <Button type="button" variant="primary" onClick={onBack}>請求へ戻る</Button> </>} />
   </div></SaveErrorScope>
 
   if (phase === 'scheduled') return <SaveErrorScope errors={saveErrors}><div className={styles.page}>
-    <PageHeading title="LINEの利用終了を予約しました" subtitle={`「${lineName?.trim() || 'LINEアカウント（名前を確認できません）'}」は${day(scheduledEndAt!)}の前日まで利用できます。`} />
+    <PageHeading title="解約を予約しました" subtitle={`${label}は${day(scheduledEndAt!)}の前日まで利用できます。`} />
     <section className={styles.result} aria-label="利用終了の予約内容">
       <span className={styles.resultIcon} aria-hidden="true">✓</span>
       <div><h2>{day(scheduledEndAt!)}に利用を終了します</h2>
         <p>終了後の次回請求は発生しません。すでに確定した未払い分は請求対象です。</p></div>
     </section>
-    <StickyBar actions={<> {onCancelSchedule && <Button type="button" variant="secondary" disabled={busy} onClick={() => void submit(onCancelSchedule)}>終了予約を取り消す</Button>}<Button type="button" variant="primary" onClick={onBack}>アカウント一覧へ</Button> </>} />
+    <StickyBar actions={<> {onCancelSchedule && <Button type="button" variant="secondary" disabled={busy} onClick={() => void submit(onCancelSchedule)}>解約の予約を取り消す</Button>}<Button type="button" variant="primary" onClick={onBack}>請求へ戻る</Button> </>} />
     {error && <Notice tone="danger" role="alert">{error}</Notice>}
   </div></SaveErrorScope>
 
   return <SaveErrorScope errors={saveErrors}><div className={styles.page}>
-    <PageHeading title={confirmImmediate ? '今すぐLINEの利用を終了しますか' : '最後のLINEの利用を終了しますか'} subtitle={confirmImmediate
+    <PageHeading title={confirmImmediate ? '今すぐ musubo を解約しますか' : 'musubo を解約しますか'} subtitle={confirmImmediate
       ? 'この操作を確定すると、LINEの接続と有料機能はすぐに停止します。'
-      : '利用終了日を選んでください。終了後もアカウントと請求履歴を確認できます。'} />
+      : 'いつ終わりにするかを選んでください。請求書は、解約した後も見られます。'} />
 
     <div className={styles.columns}>
       <section className={styles.card} aria-labelledby="end-choice-title">
         <h2 id="end-choice-title">{confirmImmediate ? '終了前の最終確認' : '終了日を選択'}</h2>
         {confirmImmediate ? <div className={styles.confirmBox}>
           <span className={styles.warningIcon} aria-hidden="true">!</span>
-          <div><strong>「{lineName?.trim() || 'LINEアカウント（名前を確認できません）'}」を今すぐ停止します</strong>
+          <div><strong>{label}を今すぐ停止します</strong>
             <p>予約配信を含む有料機能は停止し、この操作は取り消せません。お支払い済み期間の返金はありません。</p></div>
         </div> : <RadioCardGroup className={styles.choices} legend="利用終了日">
           {option && <>
@@ -123,12 +127,12 @@ export default function LastLineEnd({
             onChange={() => setSelection('immediate')} title="今すぐ終了する" height="fit"
             note={<>確定すると、LINEの接続と有料機能をすぐに停止します。{!isTrial && <>お支払い済み期間の返金はありません。</>}</>} />
         </RadioCardGroup>}
-        <p className={styles.small}>有効なLINEが0個になると、有料機能は利用できなくなります。請求履歴とアカウント情報は引き続き確認できます。</p>
+        <p className={styles.small}>有効なLINEが0個になると、有料機能は利用できなくなります。請求書とアカウント情報は、これからも確かめられます。もう一度使う時は、LINE 1個から始めます。</p>
       </section>
       <Card variant="aside" padding="default" aria-labelledby="end-summary-title">
         <h2 id="end-summary-title">利用終了のご確認</h2>
         <dl className={styles.details}>
-          <div><dt>対象のLINE</dt><dd>{lineName?.trim() || 'LINEアカウント（名前を確認できません）'}</dd></div>
+          <div><dt>終了するLINE</dt><dd>{all ? all.map((name) => <span key={name} className={styles.lineName}>{name}</span>) : lineName?.trim() || 'LINEアカウント（名前を確認できません）'}</dd></div>
           {chargeDate && <div><dt>{dateLabel}</dt><dd>{day(chargeDate)}</dd></div>}
           <div><dt>利用できる最終日</dt><dd>{confirmImmediate || effectiveSelection === 'immediate' ? '今すぐ終了' : day(`${option!.lastUsableDateJst}T12:00:00+09:00`)}</dd></div>
           <div><dt>終了後の有効LINE</dt><dd>0個</dd></div>
@@ -144,7 +148,7 @@ export default function LastLineEnd({
           else if (effectiveSelection === 'immediate') setConfirmImmediate(true)
           else void submit(() => onSchedule(option!.defaultEndAt))
         }}>
-        {confirmImmediate ? '今すぐ利用を終了する' : effectiveSelection === 'immediate' ? '終了内容を確認する' : 'この内容で終了を予約する'}
+        {confirmImmediate ? '今すぐ解約する' : effectiveSelection === 'immediate' ? '内容を確かめる' : 'この内容で解約を予約する'}
       </Button> </>} />
   </div></SaveErrorScope>
 }

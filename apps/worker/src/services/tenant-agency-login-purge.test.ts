@@ -31,6 +31,12 @@ async function setup(state='active') {
   run("INSERT INTO platform_settings(key,value) VALUES(?,'agent')",`auth.mfa.session:${hash}`);
   return {s,run};
 }
+/** 代理店「own」が選んでいる代理店報酬。 */
+function reward(run:(sql:string,...args:unknown[])=>unknown,{rate=100,months=null,tiers=[]}:{rate?:number;months?:number|null;tiers?:Array<{from:number;ratePermille:number}>}={}) {
+  run("INSERT INTO agency_reward_patterns(id,name,created_by,created_at) VALUES('pattern','基本','ops','2025-01-01')");
+  run("INSERT INTO agency_reward_pattern_terms(id,pattern_id,rate_permille,base,months,tiers_json,effective_month,reason,created_by,created_by_name,created_at) VALUES('terms','pattern',?,'basic',?,?,'2025-01','test','ops','test','2025-01-01')",rate,months,JSON.stringify(tiers));
+  run("INSERT INTO agency_reward_choices(id,agency_id,pattern_id,effective_month,reason,created_by,created_by_name,created_at) VALUES('choice','own','pattern','2025-01','test','ops','test','2025-01-01')");
+}
 const purge=(DB:D1Database)=>processTenantDataPurge({DB:new Proxy(DB,{get(target,prop){
   if(prop==='prepare')return (sql:string)=>{
     expect(new TextEncoder().encode(sql).byteLength).toBeLessThan(100_000);
@@ -305,17 +311,43 @@ it.each(['ineligible','eligible','open'])('実際の報酬同期と同じ対象�
   try {
     run("UPDATE tenants SET plan_status='canceled',data_purged_at=? WHERE id='live'",NOW);
     run("INSERT INTO tenant_agency_assignments(id,tenant_id,agency_id,effective_month,reason,created_at,created_by) VALUES('link','live','own','2025-01','test','2025-01-01','ops')");
-    run("INSERT INTO agency_reward_terms(id,rate_permille,base,months,effective_month,reason,created_by,created_by_name,created_at) VALUES('terms',100,'basic',1,'2025-01','test','ops','test','2025-01-01')");
+    reward(run,{months:1});
     run("INSERT INTO billing_invoices(id,tenant_id,status,amount_paid,amount_due,currency,paid_at,synced_at,created_at) VALUES('first','live','paid',1100,1100,'jpy','2026-11-01T00:00:00Z',?,'2026-11-01T00:00:00Z')",NOW);
     await syncAgencyRewards(s.db,new Date(NOW));
-    const reward=s.raw.prepare("SELECT month,reward_yen FROM agency_reward_entries WHERE invoice_id='first'").get() as {month:string;reward_yen:number};
-    run("INSERT INTO agency_payouts(id,agency_id,month,amount_yen,paid_on,created_by,created_at) VALUES('paid','own',?,?,'2026-12-28','ops',?)",reward.month,reward.reward_yen,NOW);
+    const entry=s.raw.prepare("SELECT month,reward_yen FROM agency_reward_entries WHERE invoice_id='first'").get() as {month:string;reward_yen:number};
+    run("INSERT INTO agency_payouts(id,agency_id,month,amount_yen,paid_on,created_by,created_at) VALUES('paid','own',?,?,'2026-12-28','ops',?)",entry.month,entry.reward_yen,NOW);
     run("INSERT INTO billing_invoices(id,tenant_id,status,amount_paid,amount_due,currency,paid_at,synced_at,created_at) VALUES('second','live',?, ?,1100,'jpy',?,?,'2026-11-20T00:00:00Z')",state==='open'?'open':'paid',state==='open'?0:1100,state==='open'?null:state==='ineligible'?'2026-12-01T00:00:00Z':'2026-11-20T00:00:00Z',NOW);
     await purge(s.db);
     expect(Boolean(s.raw.prepare("SELECT id FROM staff_members WHERE id='agent'").get())).toBe(state!=='ineligible');
     if(state==='open')run("UPDATE billing_invoices SET status='paid',amount_paid=1100,paid_at='2026-11-21T00:00:00Z' WHERE id='second'");
     const sync=await syncAgencyRewards(s.db,new Date(NOW));
     expect(sync.added).toBe(state==='ineligible'?0:1);
+  } finally {s.raw.close();}
+});
+
+it('紹介の数をまだ数えていない入金がある間は、いまの割合が0でもログインを残す',async()=>{
+  const {s,run}=await setup('stopped');
+  try {
+    run("UPDATE tenants SET plan_status='canceled',data_purged_at=? WHERE id='live'",NOW);
+    run("INSERT INTO tenant_agency_assignments(id,tenant_id,agency_id,effective_month,reason,created_at,created_by) VALUES('link','live','own','2025-01','test','2025-01-01','ops')");
+    reward(run,{rate:0,tiers:[{from:1,ratePermille:200}]});
+    run("INSERT INTO billing_invoices(id,tenant_id,status,amount_paid,amount_due,currency,paid_at,synced_at,created_at) VALUES('wait','live','paid',1100,1100,'jpy','2026-12-20T00:00:00Z',?,'2026-12-20T00:00:00Z')",NOW);
+    await purge(s.db);
+    expect(s.raw.prepare("SELECT id FROM staff_members WHERE id='agent'").get()).toEqual({id:'agent'});
+  } finally {s.raw.close();}
+});
+
+it('追加の料金だけを払った月は、報酬が続く期間に数えない（計算と同じ）',async()=>{
+  const {s,run}=await setup('stopped');
+  try {
+    run("UPDATE tenants SET plan_status='canceled',data_purged_at=? WHERE id='live'",NOW);
+    run("INSERT INTO tenant_agency_assignments(id,tenant_id,agency_id,effective_month,reason,created_at,created_by) VALUES('link','live','own','2025-01','test','2025-01-01','ops')");
+    reward(run,{months:1});
+    run("INSERT INTO musubo_past_options_subscriptions(subscription_id,tenant_id,created_at) VALUES('options-old','live','2026-10-01')");
+    run("INSERT INTO billing_invoices(id,tenant_id,subscription_id,status,amount_paid,amount_due,currency,paid_at,synced_at,created_at) VALUES('extra','live','options-old','paid',500,500,'jpy','2026-10-01T00:00:00Z',?,'2026-10-01T00:00:00Z'),('basic','live','core','paid',1100,1100,'jpy','2026-11-01T00:00:00Z',?,'2026-11-01T00:00:00Z')",NOW,NOW);
+    await purge(s.db);
+    expect(s.raw.prepare("SELECT id FROM staff_members WHERE id='agent'").get()).toEqual({id:'agent'});
+    expect(await syncAgencyRewards(s.db,new Date(NOW))).toEqual({added:1});
   } finally {s.raw.close();}
 });
 
@@ -333,7 +365,7 @@ it('最新の統括料金が0円なら以前の料金があっても保持し続
   try {
     run("UPDATE tenants SET plan_status='canceled',data_purged_at=? WHERE id='live'",NOW);
     run("INSERT INTO tenant_agency_assignments(id,tenant_id,agency_id,effective_month,reason,created_at,created_by) VALUES('link','live','own','2025-01','test','2025-01-01','ops')");
-    run("INSERT INTO agency_reward_terms(id,rate_permille,base,effective_month,reason,created_by,created_by_name,created_at) VALUES('terms',100,'basic','2025-01','test','ops','test','2025-01-01')");
+    reward(run);
     run("INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,options_subscription_id,created_at,updated_at) VALUES('live','{}','month','ended','options','2025-01-01','2025-01-01')");
     run("INSERT INTO musubo_headquarters_charges(id,tenant_id,headquarters_yen,created_at) VALUES('old','live',300,'2026-01-01'),('new','live',0,'2026-02-01')");
     run("INSERT INTO billing_invoices(id,tenant_id,subscription_id,status,amount_paid,amount_due,currency,paid_at,synced_at,created_at) VALUES('invoice','live','options','paid',1100,1100,'jpy','2026-11-01T00:00:00Z',?,'2026-11-01T00:00:00Z')",NOW);

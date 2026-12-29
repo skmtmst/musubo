@@ -35,6 +35,9 @@ export default function BillingPaymentRecoveryPage() {
     setState('loading')
     setLoadError(undefined)
     try {
+      // 新しい料金の会社は「請求」の中で、今日の合計を見てから支払う。
+      const summary = await api.hqBilling.summary({ cache: 'reload' })
+      if (summary.success && summary.data.newPricing) { router.replace('/hq/billing'); return }
       const result = await api.hqBilling.paymentFailure({ cache: 'reload' })
       if (!result.success) throw new Error(result.error)
       setFailure(result.data)
@@ -43,7 +46,7 @@ export default function BillingPaymentRecoveryPage() {
       setLoadError(error)
       setState(isForbidden(error) ? 'forbidden' : 'error')
     }
-  }, [])
+  }, [router])
 
   useEffect(() => { void load() }, [load])
 

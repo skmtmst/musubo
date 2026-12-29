@@ -29,6 +29,9 @@ it('starts the new trial only after LINE and core contract are ready', async () 
   expect(await resolveTenantEntitlements(fixture.db, legacy, { now: new Date('2026-12-08T14:59:59Z') }))
     .toMatchObject({ state: 'trialing', canSend: true });
   expect(await resolveTenantEntitlements(fixture.db, legacy, { now: new Date('2026-12-08T15:00:00Z') }))
+    .toMatchObject({ state: 'trialing', canSend: true });
+  // 最初の支払いの結果は1時間ほど後に届く。1日待っても届かない時だけ止める。
+  expect(await resolveTenantEntitlements(fixture.db, legacy, { now: new Date('2026-12-09T15:00:00Z') }))
     .toMatchObject({ state: 'trial_expired', canSend: false });
 });
 
