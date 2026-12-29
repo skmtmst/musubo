@@ -435,5 +435,27 @@ describe('予約のルール approvalMode', () => {
     expect(responses.map(r=>r.status).sort()).toEqual([200,409]);
   });
 
+  test('期限切れ通知の準備失敗を次の定期処理で回復し二度送らない',async()=>{
+    hotel();const body=await (await liffCreate('expiry-recovery')).json() as {booking_id:string};
+    await flush();
+    sqlite.exec("UPDATE line_accounts SET channel_access_token='',channel_access_token_encrypted='broken' WHERE id='account-am'");
+    const sender=vi.fn(async()=>{});
+    const params={now:new Date('2026-10-21T12:00:00Z'),sender};
+    expect((await runExpirer(db,params)).expired).toBe(1);
+    expect(sender).not.toHaveBeenCalled();
+    expect(sqlite.prepare("SELECT status FROM booking_operation_runs WHERE idempotency_key=?").get(body.booking_id+':confirmation-line:expired')).toEqual({status:'retry_wait'});
+    sqlite.exec("UPDATE line_accounts SET channel_access_token='token-am',channel_access_token_encrypted=NULL WHERE id='account-am'");
+    await runExpirer(db,params);await runExpirer(db,params);
+    expect(sender).toHaveBeenCalledOnce();
+    expect(sqlite.prepare("SELECT status FROM booking_operation_runs WHERE idempotency_key=?").get(body.booking_id+':confirmation-line:expired')).toEqual({status:'succeeded'});
+  });
+  test('期限切れ通知の結果不明は次の定期処理でも送り直さない',async()=>{
+    hotel();await liffCreate('expiry-unknown');await flush();
+    const sender=vi.fn(async()=>{throw new Error('lost response');});
+    const params={now:new Date('2026-10-21T12:00:00Z'),sender};
+    await runExpirer(db,params);await runExpirer(db,params);
+    expect(sender).toHaveBeenCalledOnce();
+    expect(sqlite.prepare("SELECT error_code FROM booking_operation_runs WHERE idempotency_key LIKE '%:expired'").get()).toEqual({error_code:'delivery_unknown'});
+  });
 
 });
