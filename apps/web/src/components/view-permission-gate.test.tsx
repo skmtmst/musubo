@@ -413,3 +413,21 @@ describe('統括の料金・利用開始画面での権限と代理閲覧の案�
     expect(screen.getByText('統括の管理者に権限を頼んでください。')).toBeTruthy()
   })
 })
+
+describe('料金の入口と役割の組合せ', () => {
+  for (const path of ['/hq/billing/last-line-end', '/hq/billing/resume', '/hq/billing/line-addition', '/hq/onboarding/card']) {
+    it.each(['owner', 'admin', 'viewer', 'impread', 'impwrite'])('%s の入口を判定する：' + path, (actor) => {
+      nav.path = path
+      const read = actor === 'viewer' || actor === 'impread'
+      signIn({ role: actor === 'admin' ? 'admin' : actor === 'viewer' ? 'staff' : 'owner', readOnly: read, accountScope: 'all', ...(actor === 'viewer' ? { roleBundle: 'view_only' } : {}) })
+      if (actor.startsWith('imp')) rememberSessionSnapshot({ impersonation: { mode: actor === 'impread' ? 'read' : 'write' } } as unknown as Parameters<typeof rememberSessionSnapshot>[0])
+      const view = gate()
+      if (read) {
+        expect(screen.queryByText('一覧の中身')).toBeNull()
+        expect(view.container.querySelectorAll('[data-target-missing="forbidden"]')).toHaveLength(1)
+        if (path.endsWith('last-line-end')) expect(screen.getByRole('heading', { name: '解約' })).toBeTruthy()
+        if (actor === 'impread') expect(view.container.textContent).not.toContain('権限を頼んで')
+      } else expect(screen.getByText('一覧の中身')).toBeTruthy()
+    })
+  }
+})

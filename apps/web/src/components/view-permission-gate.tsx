@@ -136,7 +136,7 @@ function ResolvedViewPermissionGate({ children }: { children: ReactNode }) {
       : pathname === '/hq/onboarding/pricing' ? '利用料金のご確認'
         : pathname === '/hq/onboarding/quotes' ? 'お見積もりの確認'
           : pathname === '/hq/billing/line-addition' ? 'LINEを追加する'
-            : pathname === '/hq/billing/last-line-end' ? 'LINEの利用終了'
+            : pathname === '/hq/billing/last-line-end' ? '解約'
               : pathname.startsWith('/hq/billing/resume') ? 'LINEの利用再開' : 'お支払いの確認'
     return <PageFrame kind="detail">
       <PageHeading title={headingTitle} />

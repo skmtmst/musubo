@@ -231,7 +231,7 @@ describe('統括の請求画面：権限・通信・未設定の案内', () => {
     const button = await screen.findByRole('button', { name: 'カードを変更' })
     expect(button.getAttribute('aria-disabled')).toBe('true')
     fireEvent.pointerEnter(button, { pointerType: 'mouse' })
-    expect(screen.getByRole('tooltip').textContent).toContain('代理ログイン（閲覧）')
+    expect(screen.getByRole('tooltip').textContent).toContain('代理ログイン中はできません')
     fireEvent.click(button)
     expect(mocks.portal).not.toHaveBeenCalled()
   })
@@ -243,21 +243,63 @@ describe('統括の請求画面：権限・通信・未設定の案内', () => {
 
     await screen.findByRole('button', { name: '支払い方法を管理' })
     const readOnlyBand = view.container.querySelector('[data-read-only-notice]')
-    expect(readOnlyBand?.textContent).toContain(
-      '代理ログイン（閲覧）中のため変更できません。書き込みに切り替えてから操作してください。',
-    )
+    expect(readOnlyBand).toBeNull()
     for (const label of ['未払いのお支払いを確認', '支払い方法を管理']) {
       const btn = screen.getByRole('button', { name: label })
       expect(btn.getAttribute('aria-disabled')).toBe('true')
       expect(btn.hasAttribute('data-permission-locked')).toBe(true)
       fireEvent.pointerEnter(btn, { pointerType: 'mouse' })
       expect(screen.getByRole('tooltip').textContent).toBe(
-        '代理ログイン（閲覧）中のため変更できません。書き込みに切り替えてから操作してください。',
+        '代理ログイン中はできません。お客さまのオーナーに頼んでください。',
       )
       fireEvent.click(btn)
       fireEvent.pointerLeave(btn, { pointerType: 'mouse' })
     }
     expect(mocks.push).not.toHaveBeenCalled()
+    expect(mocks.portal).not.toHaveBeenCalled()
+  })
+
+  it.each(['read', 'write'] as const)('代理%sでは旧契約の支払い方法を押しても送信しない', async (mode) => {
+    setActor('owner', mode === 'read')
+    rememberSessionSnapshot({ impersonation: { mode } } as unknown as Parameters<typeof rememberSessionSnapshot>[0])
+    mocks.summary.mockResolvedValue({ success: true, data: legacyPastDueSummary() })
+    const view = render(<HqBillingV8 />)
+    const button = await screen.findByRole('button', { name: '支払い方法を管理' })
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.focus(button)
+    expect(screen.getByRole('tooltip').textContent).toContain('お客さまのオーナーに頼んでください')
+    fireEvent.click(button)
+    expect(mocks.portal).not.toHaveBeenCalled()
+    expect(view.container.querySelector('[data-read-only-notice]')).toBeNull()
+  })
+
+  it('代理閲覧で新料金を見られない時は代理の理由だけを出す', async () => {
+    setActor('owner', true)
+    mocks.summary.mockResolvedValue({ success: true, data: musuboActiveSummary() })
+    const view = render(<HqBillingV8 />)
+    const box = await waitForForbidden(view.container)
+    expect(box.textContent).toContain('代理ログイン（閲覧）')
+    expect(view.container.querySelector('[data-read-only-notice]')).toBeNull()
+    expect(view.container.textContent).not.toContain('統括の管理者に権限を頼んで')
+  })
+
+  it.each(['read', 'write'] as const)('代理%sでは新料金のカード変更と支払いも押せない', async (mode) => {
+    setActor('owner')
+    rememberSessionSnapshot({ impersonation: { mode } } as unknown as Parameters<typeof rememberSessionSnapshot>[0])
+    mocks.summary.mockResolvedValue({ success: true, data: {
+      ...musuboActiveSummary({ card: { brand: 'Visa', last4: '4242', expMonth: 4, expYear: 2029 }, unpaidYen: 5900, unpaidCount: 1 }),
+      paymentFailure: legacyPastDueSummary().paymentFailure,
+    } })
+    render(<HqBillingV8 />)
+    const pay = await screen.findByRole('button', { name: /で支払う/ })
+    expect(pay.getAttribute('aria-disabled')).toBe('true')
+    for (const button of screen.getAllByRole('button', { name: /カードを変更|で支払う/ })) {
+      expect(button.getAttribute('aria-disabled')).toBe('true')
+      fireEvent.pointerEnter(button, { pointerType: 'mouse' })
+      expect(screen.getByRole('tooltip').textContent).toContain('代理ログイン中はできません')
+      fireEvent.click(button)
+      fireEvent.pointerLeave(button, { pointerType: 'mouse' })
+    }
     expect(mocks.portal).not.toHaveBeenCalled()
   })
 
@@ -286,7 +328,7 @@ describe('統括の請求画面：権限・通信・未設定の案内', () => {
     await screen.findByRole('heading', { name: '請求書' })
     const history1 = screen.getByRole('heading', { name: '請求書' }).closest('section')!
     expect(history1.querySelector('[data-target-missing="forbidden"]')?.textContent).toBe(
-      'この画面を見る権限がありません統括の管理者に権限を頼んでください。',
+      '請求書を見る権限がありません統括の管理者に権限を頼んでください。',
     )
     expect(within(history1).queryByRole('button', { name: /もう一度読み込む|再読み込み/ })).toBeNull()
     first.unmount()

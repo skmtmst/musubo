@@ -34,7 +34,7 @@ const INVOICE_WORDS: Record<string, string> = { ...INVOICE_STATUS_LABELS, open: 
 
 /** 設定の中の「請求」。契約 → お支払い方法 → 請求書 → 解約の順に、1枚で見せる。 */
 export default function MusuboBilling({ pricing, paymentFailure = null, invoices, invoiceFailed, invoiceError, onRetry,
-  portalAvailable, canManagePayment, canEnd = canManagePayment, checking = false, onMoreInvoices = null, onPortal }: {
+  portalAvailable, canManagePayment, canUsePortal = canManagePayment, paymentDeniedReason, canEnd = canManagePayment, checking = false, onMoreInvoices = null, onPortal }: {
   pricing: NewPricing
   paymentFailure?: BillingSummary['paymentFailure']
   invoices: BillingInvoice[] | null
@@ -42,6 +42,8 @@ export default function MusuboBilling({ pricing, paymentFailure = null, invoices
   invoiceFailed: boolean
   onRetry: () => void
   portalAvailable: boolean
+  canUsePortal?: boolean
+  paymentDeniedReason?: string
   canManagePayment: boolean
   /** 解約・LINEを減らす・再開は、オーナーだけ。 */
   canEnd?: boolean
@@ -61,7 +63,7 @@ export default function MusuboBilling({ pricing, paymentFailure = null, invoices
   const stopped = paymentFailure?.state === 'suspended'
   return <div className={styles.page} data-design="MusuboBilling">
     {paymentFailure ? <UnpaidCard failure={paymentFailure} amountYen={pricing.unpaidYen ?? 0}
-      count={pricing.unpaidCount} restart={pricing.restartCharge} card={pricing.card ? `${pricing.card.brand} •••• ${pricing.card.last4}` : null} canPay={canManagePayment} ended={ended} checking={checking} onChangeCard={onPortal}
+      count={pricing.unpaidCount} restart={pricing.restartCharge} card={pricing.card ? `${pricing.card.brand} •••• ${pricing.card.last4}` : null} canPay={canUsePortal} deniedReason={paymentDeniedReason} ended={ended} checking={checking} onChangeCard={onPortal}
       onPaid={() => { notifyToast(ended ? 'お支払いが完了しました。' : 'お支払いが完了しました。いつもどおり使えます。', { tone: 'success' }); onRetry() }} onReload={onRetry} /> : null}
     {ending ? <Notice tone="info" action={<PermissionGatedButton allowed={canEnd} need="owner" size="compact" href="/hq/billing/last-line-end">予約を確かめる</PermissionGatedButton>}>
       {`${longDate(pricing.terminationEffectiveAt)}に解約します。その前の日まで使えます。`}</Notice> : null}
@@ -108,14 +110,14 @@ export default function MusuboBilling({ pricing, paymentFailure = null, invoices
         {pricing.card ? <span className={styles.name}>{`${pricing.card.brand} •••• ${pricing.card.last4}`}
           <span className={styles.muted}>{`有効期限 ${String(pricing.card.expMonth).padStart(2, '0')}/${pricing.card.expYear}`}</span></span>
           : <span className={styles.name}>{pricing.card === null ? 'カードはまだ登録されていません' : 'カードを読み込めませんでした'}</span>}
-        {portalAvailable ? <PermissionGatedButton allowed={canManagePayment} need="tenantWide" type="button" size="compact" onClick={onPortal}>{pricing.card === null ? 'カードを登録' : 'カードを変更'}</PermissionGatedButton> : null}
+        {portalAvailable ? <PermissionGatedButton allowed={canUsePortal} deniedReason={paymentDeniedReason} need="tenantWide" type="button" size="compact" onClick={onPortal}>{pricing.card === null ? 'カードを登録' : 'カードを変更'}</PermissionGatedButton> : null}
       </div></Card>
       <p className={styles.muted}>カードの番号は、musubo には残りません。</p>
     </section>
 
     <section className={styles.block}>
       <h2 className={styles.heading}>請求書</h2>
-      {invoiceFailed ? (isForbidden(invoiceError) ? <BillingForbidden ask="hq" /> : <ListState permissionScope="hq" kind="error"
+      {invoiceFailed ? (isForbidden(invoiceError) ? <BillingForbidden ask="hq" invoices /> : <ListState permissionScope="hq" kind="error"
         title={invoiceError instanceof ApiError && invoiceError.status === 502 ? '決済サービスにつながりませんでした' : isForbiddenOrRateLimited(invoiceError) ? undefined : '請求書を読み込めませんでした'}
         description={isForbiddenOrRateLimited(invoiceError) ? undefined : '通信の状態を確認して、もう一度お試しください。'} error={invoiceError} onRetry={onRetry} />)
         : invoices?.length ? <><div className={styles.wide}><DataTable label="請求書" columnSizing="content" grid={{

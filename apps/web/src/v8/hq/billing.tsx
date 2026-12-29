@@ -90,6 +90,8 @@ function BillingInner({ place }: { place: 'hq' | 'store' }) {
   const tenantWide = useTenantAdministratorAccess()
   const session = useSyncExternalStore(subscribeSession, readPermissionSessionSnapshot, serverSession)
   const readingImpersonation = session?.impersonation?.mode === 'read'
+  const paymentDeniedReason = session?.impersonation ? '代理ログイン中はできません。お客さまのオーナーに頼んでください。' : undefined
+  const canUsePortal = canAdministerRole(role) && !session?.impersonation
   const canManagePayment = canAdministerRole(role) && !readingImpersonation
   const canResumeLine = role === 'owner' && !readingImpersonation
 
@@ -211,7 +213,7 @@ function BillingInner({ place }: { place: 'hq' | 'store' }) {
     </KpiBand>
   ) : null
 
-  const showReadOnlyNotice = status === 'ready' && role !== 'staff' && !canManagePayment
+  const showReadOnlyNotice = status === 'ready' && !summary?.newPricing && role !== 'staff' && !canManagePayment && !session?.impersonation
   const frame = (body: React.ReactNode, showLegacyMetrics = true) => place === 'store' ? (
     <SettingsPage readOnlyBand={showReadOnlyNotice ? 'hq' : undefined} readOnlyNeed="tenantWide" layout="narrow-nav" title={TITLE} help={DESCRIPTION} navigation={<SettingsInnerNav inline />}>{showLegacyMetrics ? metricsBand : null}{body}</SettingsPage>
   ) : (
@@ -222,7 +224,7 @@ function BillingInner({ place }: { place: 'hq' | 'store' }) {
 
   if (status === 'loading') return frame(<ListState permissionScope="hq" kind="loading" title="契約状況を読み込んでいます" />, false)
   // 担当者は見られない（権限表: 課金プランは担当者 不可。閲覧のみは閲覧できる）。
-  if (status === 'forbidden' || role === 'staff') return frame(<BillingForbidden ask="hq" />, false)
+  if (status === 'forbidden' || role === 'staff') return frame(<BillingForbidden ask="hq" impersonating={readingImpersonation} />, false)
   if (summaryError instanceof ApiError && summaryError.status === 401) {
     return frame(
       <ListState
@@ -270,14 +272,14 @@ function BillingInner({ place }: { place: 'hq' | 'store' }) {
     )
   }
 
-  if (summary.newPricing && role && !canAdministerRole(role)) return frame(<BillingForbidden ask="hq" />, false)
+  if (summary.newPricing && role && !canAdministerRole(role)) return frame(<BillingForbidden ask="hq" impersonating={readingImpersonation} />, false)
   if (summary.newPricing) {
     return frame(<>
       {error ? <Notice tone="danger" message={error} /> : null}
       <MusuboBilling pricing={summary.newPricing} paymentFailure={summary.paymentFailure} invoices={invoices} invoiceFailed={invoiceFailed}
         invoiceError={invoiceError}
         onRetry={() => { if (params.get('payment')) router.replace(place === 'store' ? '/settings/billing' : '/hq/billing'); void load(true) }} portalAvailable={summary.portalAvailable}
-        canManagePayment={canManagePayment} canEnd={canResumeLine} checking={params.get('payment') === 'checking'}
+        canManagePayment={canManagePayment} canUsePortal={canUsePortal} paymentDeniedReason={paymentDeniedReason} canEnd={canResumeLine} checking={params.get('payment') === 'checking'}
         onMoreInvoices={invoicesAfter ? () => { void moreInvoices() } : null} onPortal={() => { void portal() }} />
     </>, false)
   }
@@ -302,7 +304,7 @@ function BillingInner({ place }: { place: 'hq' | 'store' }) {
       )}
       {summary.paymentFailure ? (
         <div className={styles.recoveryAction}>
-          <PermissionGatedButton allowed={canManagePayment} need="tenantWide" onClick={() => router.push('/hq/billing/payment-recovery')}>
+          <PermissionGatedButton allowed={canUsePortal} deniedReason={paymentDeniedReason} need="tenantWide" onClick={() => router.push('/hq/billing/payment-recovery')}>
             未払いのお支払いを確認
           </PermissionGatedButton>
         </div>
@@ -314,7 +316,7 @@ function BillingInner({ place }: { place: 'hq' | 'store' }) {
       {summary.portalAvailable || needsContact ? (
         <div className={styles.recoveryAction}>
           {summary.portalAvailable ? (
-            <PermissionGatedButton allowed={canManagePayment} need="tenantWide" onClick={() => void portal()} disabled={busy !== null} busy={busy === 'portal'} busyLabel="開いています…">
+            <PermissionGatedButton allowed={canUsePortal} deniedReason={paymentDeniedReason} need="tenantWide" onClick={() => void portal()} disabled={busy !== null} busy={busy === 'portal'} busyLabel="開いています…">
               <CreditCard aria-hidden="true" className={styles.buttonIcon} />支払い方法を管理
             </PermissionGatedButton>
           ) : null}
@@ -326,7 +328,7 @@ function BillingInner({ place }: { place: 'hq' | 'store' }) {
         <h2 className={styles.historyTitle}>支払い履歴</h2>
         {invoiceFailed ? (
           isForbidden(invoiceError) ? (
-            <BillingForbidden ask="hq" />
+            <BillingForbidden ask="hq" invoices />
           ) : (
             <ListState permissionScope="hq"
               kind="error"
