@@ -53,3 +53,13 @@ it('keeps the invoices and hides the next charge after the contract ends', () =>
   expect(screen.queryByText('次の請求')).toBeNull()
   expect(screen.getAllByText('LINE 1個の利用料').length).toBeGreaterThan(0)
 })
+
+it('shows what will be charged today before a suspended contract is paid', () => {
+  const failure = { failedAt: '2027-05-28T10:00:00+09:00', graceDeadlineAt: '2027-06-04T10:00:00+09:00', state: 'suspended' as const }
+  show({ status: 'past_due', unpaidYen: 5900, unpaidCount: 1, restartCharge: { date: '2027-07-10', amountYen: 6900, lines: [{ label: 'LINE基本料金（1個）', amountYen: 6900 }] } } as Partial<typeof base>, { paymentFailure: failure })
+  expect(screen.getByText('今日からの利用料')).toBeTruthy()
+  expect(screen.getByText(/¥12,800/)).toBeTruthy()
+  cleanup()
+  show({ status: 'past_due', unpaidYen: 5900, unpaidCount: 1, restartCharge: null } as Partial<typeof base>, { paymentFailure: failure })
+  expect(screen.queryByText('今日のお支払い')).toBeNull()
+})

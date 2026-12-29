@@ -75,12 +75,14 @@ export async function deliverMusuboPaidNotice(env: WorkerBindings, invoiceId: st
   }
   const card = tenant?.stripe_customer_id
     ? await stripeApi.retrieveDefaultCard(env, tenant.stripe_customer_id).catch(() => null) : null;
-  const next = overview.nextCharge;
+  // 止まっていた会社が戻った時は、同じ日に新しい期間の分も請求する。
+  const next = overview.restartCharge ?? overview.nextCharge;
   const renewal = overview.annualRenewal;
   const mail = musuboPaidMail({
     paidAt: row.paid_at, periodStart: start, periodLast: noon(last), lines, amountYen: row.amount_paid,
     taxYen: includedTaxYen(row.amount_paid), card: card ? `${cardBrandName(card.brand)} •••• ${card.last4}` : '登録のカード',
-    next: next ? { at: noon(next.date), amountYen: next.amountYen } : null,
+    next: next ? { at: noon(next.date), amountYen: next.amountYen,
+      ...(overview.restartCharge ? { label: '今日からの利用料' } : {}) } : null,
     ...(renewal ? { renewal: { at: noon(renewal.date), amountYen: renewal.amountYen } } : {}), billingUrl,
   });
   // 本文は送る時の契約で変わる。印を先に付けた1回だけが送り、作り直して2通目を出さない。

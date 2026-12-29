@@ -42,7 +42,8 @@ export function musuboInvoiceMail(input: MusuboInvoiceMailInput): { subject: str
       title: '利用を一時停止しました', intro: 'musuboをご利用いただきありがとうございます。',
       detail: '未払いのお支払いが確認できなかったため、有料機能を一時停止しました。LINEの接続設定とデータは保持しています。',
       summaryTitle: '未払いの請求', rows, buttonLabel: 'お支払いを完了する', buttonUrl: input.billingUrl,
-      notes: ['お支払いを確認したら、同じLINE接続で利用を再開できます。', '停止中に送れなかった予約配信は自動送信しません。'],
+      notes: ['お支払いを確認したら、同じLINE接続で利用を再開できます。', '停止中に送れなかった予約配信は自動送信しません。',
+        '止まっている間に請求日が過ぎた時は、戻った日から新しい期間の利用料を請求します。'],
     });
     case 'recovered': {
       return musuboSimpleMail({

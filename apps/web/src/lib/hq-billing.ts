@@ -72,6 +72,8 @@ export interface BillingSummary {
     nextCharge?: { date: string; amountYen: number; lines: Array<{ label: string; amountYen: number; note?: string }> } | null
     /** 年払いの次の更新。 */
     annualRenewal?: { date: string; amountYen: number } | null
+    /** 止まっている間に請求日が過ぎた時だけ。支払って戻る日に、未払いとは別に請求する分。 */
+    restartCharge?: { date: string; amountYen: number; lines: Array<{ label: string; amountYen: number; note?: string }> } | null
     /** 登録中のカード。画面を開いた時に決済サービスから読み、musubo には残さない。 */
     card?: { brand: string; last4: string; expMonth: number; expYear: number } | null
     /** 確定済みで、まだ払われていない額。 */

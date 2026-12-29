@@ -6,6 +6,7 @@ import { jstDate, jstDateOffset, type AppliedMusuboCondition } from '@line-crm/s
 import type { WorkerBindings } from '../worker-bindings.js';
 import { musuboCoreCharge, musuboOptionsCharge } from './musubo-charge-breakdown.js';
 import { fetchPreConnectFollowerInsight } from './musubo-large-line-consultation.js';
+import type { MusuboContractPurpose } from './musubo-restart-charge.js';
 import { stripeApi, type StripeSubscription } from './stripe-api.js';
 
 interface Usage {
@@ -35,7 +36,7 @@ function currentPrice(subscription: StripeSubscription, input: {
 }
 
 /** Stripe holds the real next charge date. The saved one is used only when Stripe does not return it. */
-function nextChargeDate(subscription: StripeSubscription, saved: string | null): string {
+export function nextChargeDate(subscription: StripeSubscription, saved: string | null): string {
   const end = subscription.current_period_end ?? subscription.items?.data?.[0]?.current_period_end;
   if (Number.isSafeInteger(end) && end) return jstDate(new Date(end * 1000));
   if (!saved) throw new Error('Next charge dates are unavailable');
@@ -75,7 +76,9 @@ async function currentUsage(env: WorkerBindings, tenantId: string, excludedLineI
 }
 
 /** Prices are changed without prorations so a paid period is never refunded or rebilled. */
-export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenantId: string): Promise<boolean> {
+export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenantId: string,
+  /** 今日から始め直す契約。割引などを、次の請求日でなく今日で決める。 */
+  restarting: readonly MusuboContractPurpose[] = []): Promise<boolean> {
   const billing = await getMusuboTenantBilling(env.DB, tenantId);
   if (!billing || !['trialing', 'active'].includes(billing.status)
     || !billing.core_subscription_id || !billing.options_subscription_id
@@ -101,8 +104,8 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
   ]);
   const yearly = billing.billing_interval === 'year';
   const trialDate = billing.status === 'trialing' ? billing.first_charge_date : null;
-  const coreDate = nextChargeDate(core, trialDate ?? (yearly ? billing.next_annual_renewal_at : billing.next_monthly_charge_at));
-  const optionsDate = nextChargeDate(options, trialDate ?? billing.next_monthly_charge_at);
+  const coreDate = restarting.includes('core') ? jstDate() : nextChargeDate(core, trialDate ?? (yearly ? billing.next_annual_renewal_at : billing.next_monthly_charge_at));
+  const optionsDate = restarting.includes('options') ? jstDate() : nextChargeDate(options, trialDate ?? billing.next_monthly_charge_at);
   const removal = await env.DB.prepare(`SELECT line_account_id,effective_at FROM musubo_line_removals
     WHERE tenant_id=? AND status IN ('requested','scheduled') LIMIT 1`)
     .bind(tenantId).first<{ line_account_id: string; effective_at: string }>();
@@ -146,7 +149,7 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
   }
   // 月払いの「次の請求日」はLINEの料金の日。追加の料金だけ日付がずれても、解約日や請求日の表示を動かさない。
   const monthlyDate = yearly ? optionsDate : coreDate;
-  if (billing.status === 'active' && (billing.next_monthly_charge_at !== monthlyDate
+  if (!restarting.length && billing.status === 'active' && (billing.next_monthly_charge_at !== monthlyDate
     || (yearly && billing.next_annual_renewal_at !== coreDate))) {
     await env.DB.prepare(`UPDATE musubo_tenant_billing SET next_monthly_charge_at=?,
       next_annual_renewal_at=?,updated_at=? WHERE tenant_id=? AND status='active'

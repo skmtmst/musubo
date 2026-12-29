@@ -56,7 +56,7 @@ export default function MusuboBilling({ pricing, paymentFailure = null, invoices
   const stopped = paymentFailure?.state === 'suspended'
   return <div className={styles.page} data-design="MusuboBilling">
     {paymentFailure ? <UnpaidCard failure={paymentFailure} amountYen={pricing.unpaidYen ?? 0}
-      count={pricing.unpaidCount} card={pricing.card ? `${pricing.card.brand} •••• ${pricing.card.last4}` : null} canPay={canManagePayment} ended={ended} checking={checking} onChangeCard={onPortal}
+      count={pricing.unpaidCount} restart={pricing.restartCharge} card={pricing.card ? `${pricing.card.brand} •••• ${pricing.card.last4}` : null} canPay={canManagePayment} ended={ended} checking={checking} onChangeCard={onPortal}
       onPaid={() => { notifyToast('お支払いが完了しました。いつもどおり使えます。', { tone: 'success' }); onRetry() }} /> : null}
     {ending ? <Notice tone="info" action={<Button size="compact" href="/hq/billing/last-line-end">予約を確かめる</Button>}>
       {`${longDate(pricing.terminationEffectiveAt)}に解約します。その前の日まで使えます。`}</Notice> : null}

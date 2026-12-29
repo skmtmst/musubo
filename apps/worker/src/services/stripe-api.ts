@@ -302,6 +302,13 @@ export const stripeApi = {
     return stripeRequest<StripeSubscription>(env, 'POST', `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`,
       { pause_collection: paused ? { behavior: 'void' } : '' }, { fetchImpl });
   },
+  /** 止めていた契約を、いまから新しい期間で始め直す。止める印を外すのと同時なので、二度は始まらない。 */
+  restartMusuboCollection: (env: StripeEnv, subscriptionId: string, idempotencyKey: string, fetchImpl?: typeof fetch) => {
+    if (!/^sub_[A-Za-z0-9]+$/.test(subscriptionId)) throw new RangeError('Invalid musubo contract');
+    return stripeRequest<StripeSubscription>(env, 'POST', `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`,
+      { pause_collection: '', billing_cycle_anchor: 'now', proration_behavior: 'none', payment_behavior: 'allow_incomplete' },
+      { fetchImpl, idempotencyKey });
+  },
   updateMusuboRecurringAmount: (env: StripeEnv, input: {
     subscriptionId: string; itemId: string; productId: string;
     interval: 'month' | 'year'; amountYen: number; idempotencyKey: string;

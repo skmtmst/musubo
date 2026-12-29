@@ -2,20 +2,36 @@ import { getMusuboTenantBilling } from '@line-crm/db';
 import type { WorkerBindings } from '../worker-bindings.js';
 import { getBillingPaymentFailure } from './billing-payment-failure.js';
 import { reportLostContract } from './musubo-ops-notice.js';
+import { nextChargeDate, reconcileMusuboRecurringPrices } from './musubo-recurring-prices.js';
+import { missedMusuboContracts } from './musubo-restart-charge.js';
 import { stripeApi } from './stripe-api.js';
 
 const PAGE_SIZE = 50;
 const holdId = (tenantId: string) => `musubo-hold:${tenantId}`;
 
-async function setPaused(env: WorkerBindings, tenantId: string, paused: boolean): Promise<void> {
+async function setPaused(env: WorkerBindings, tenantId: string, paused: boolean, now: Date): Promise<void> {
   const billing = await getMusuboTenantBilling(env.DB, tenantId);
-  for (const id of [billing?.core_subscription_id, billing?.options_subscription_id]) {
+  if (!billing) return;
+  // 解約の途中・解約した後は、新しい期間を始めない。
+  const missed = paused || billing.status !== 'active' || billing.termination_requested_at ? []
+    : await missedMusuboContracts(env.DB, billing, now);
+  if (missed.length && !await reconcileMusuboRecurringPrices(env, tenantId, missed)) {
+    throw new Error('The amount to restart with is not settled');
+  }
+  for (const [purpose, id] of [['core', billing.core_subscription_id], ['options', billing.options_subscription_id]] as const) {
     if (!id) continue;
     const current = await stripeApi.retrieveSubscription(env, id);
     if (current.metadata?.tenant_id !== tenantId) throw new Error('The contract does not belong to this tenant');
     if (['canceled', 'incomplete_expired'].includes(current.status) || Boolean(current.pause_collection) === paused) continue;
-    const changed = await stripeApi.setMusuboCollectionPaused(env, id, paused);
+    const changed = missed.includes(purpose)
+      ? await stripeApi.restartMusuboCollection(env, id, `musubo-restart-${id}-${current.current_period_start ?? 0}`)
+      : await stripeApi.setMusuboCollectionPaused(env, id, paused);
     if (Boolean(changed.pause_collection) !== paused) throw new Error('The billing pause was not confirmed');
+    if (missed.includes(purpose) && (purpose === 'core' || billing.billing_interval === 'year')) {
+      const column = purpose === 'core' && billing.billing_interval === 'year' ? 'next_annual_renewal_at' : 'next_monthly_charge_at';
+      await env.DB.prepare(`UPDATE musubo_tenant_billing SET ${column}=?,updated_at=? WHERE tenant_id=?`)
+        .bind(nextChargeDate(changed, null), now.toISOString(), tenantId).run();
+    }
   }
 }
 
@@ -30,6 +46,7 @@ async function page<T>(db: D1Database, columns: string, from: string, order: str
 
 /**
  * 7日を過ぎて止まっている間と、LINEの契約が消えて使えない間は、新しい請求をしない。支払って戻ったら、また請求する。
+ * 止まっている間に請求日が過ぎていたら、戻った日から新しい期間を始める。過ぎていなければ、次の請求日のまま。
  * 止める前に billing_events へ1行残し、途中で切れても、戻す時に必ず拾う。何度動いても結果は同じ。
  */
 export async function sweepMusuboSuspendedHolds(env: WorkerBindings, now = new Date()): Promise<{ held: number; released: number; failed: number }> {
@@ -55,7 +72,7 @@ export async function sweepMusuboSuspendedHolds(env: WorkerBindings, now = new D
       }
       await env.DB.prepare(`INSERT INTO billing_events (id,type,tenant_id,summary) VALUES (?,'musubo.hold',?,'holding')
         ON CONFLICT(id) DO UPDATE SET summary='holding'`).bind(holdId(row.tenant_id), row.tenant_id).run();
-      await setPaused(env, row.tenant_id, true);
+      await setPaused(env, row.tenant_id, true, now);
       await env.DB.prepare("UPDATE billing_events SET summary='held' WHERE id=? AND summary='holding'").bind(holdId(row.tenant_id)).run();
       result.held += 1;
     } catch { result.failed += 1; }
@@ -65,7 +82,7 @@ export async function sweepMusuboSuspendedHolds(env: WorkerBindings, now = new D
     WHERE e.type='musubo.hold' AND e.summary IN ('holding','held') AND b.status<>'past_due'`, 'e.tenant_id', [], now);
   for (const row of settled) {
     try {
-      await setPaused(env, row.tenant_id, false);
+      await setPaused(env, row.tenant_id, false, now);
       await env.DB.prepare("UPDATE billing_events SET summary='released' WHERE id=?").bind(holdId(row.tenant_id)).run();
       result.released += 1;
     } catch { result.failed += 1; }
