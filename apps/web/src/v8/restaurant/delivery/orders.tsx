@@ -42,7 +42,6 @@ import {
   type DeliveryUrgency,
 } from '@/lib/restaurant-delivery-api'
 import {
-  COURIER_WORDS,
   DASH,
   SERVICE_TONES,
   formatClock,
@@ -52,7 +51,7 @@ import {
   urgencyLabel,
 } from './format'
 import { IntakeStatus } from './line/intake'
-import { visitWord } from './line/order'
+import LineOrderList from './line/list'
 import { useOrderSound, useSoundOn } from './line/sound'
 import styles from './delivery.module.css'
 import { intakeActionReason } from './intake-access'
@@ -296,50 +295,20 @@ function ServiceCard({
   )
 }
 
-/** 新着を受け付けるまでの残り。 */
-function acceptLeft(acceptBy: string, nowMs: number): string {
-  const minutes = Math.ceil((Date.parse(acceptBy) - nowMs) / 60000)
-  return Number.isFinite(minutes) && minutes > 0 ? `受け付けは あと${minutes}分` : 'まもなく取り消し'
-}
-
-/** お店が料理を渡す時刻。手配した後は、配達パートナーがお店に着く時刻。渡し終えた注文には出さない。 */
-function handOver(order: DeliveryOrderSummary, nowMs: number): { at: string; left: string; soon: boolean } | null {
-  const time = order.courier?.pickupAt ?? order.wantedAt
-  if (!time || !['new', 'cooking', 'ready'].includes(order.status)) return null
-  const minutes = Math.ceil((Date.parse(time) - nowMs) / 60000)
-  if (!Number.isFinite(minutes)) return null
-  return { at: formatClock(time), left: minutes >= 0 ? `あと${minutes}分` : `${-minutes}分すぎ`, soon: minutes <= 5 }
-}
-
-/** 1品だけで、足した物も無い注文は、最初から全部見えている。 */
-const foldableOrder = (order: DeliveryOrderSummary) => (order.items?.length ?? 0) > 1 || Boolean(order.items?.some((item) => item.options?.length || item.note))
-
-/** 注文ごとの料理を、全部見せる・しまう。 */
-function DishesButton({ order, open, onToggle }: { order: DeliveryOrderSummary; open: boolean; onToggle: (id: string) => void }) {
-  return <span className={styles.dishToggle}><Button size="compact" aria-expanded={open} aria-label={`注文${order.orderNumber}の料理を${open ? 'しまう' : '全部見る'}`} onClick={(event) => { event.stopPropagation(); onToggle(order.id) }}>{open ? 'しまう' : `全部見る（${order.items?.length ?? 0}品）`}</Button></span>
-}
-function Dishes({ order }: { order: DeliveryOrderSummary }) {
-  return <span role="list" className={styles.dishes} aria-label={`注文${order.orderNumber}の料理`}>{(order.items ?? []).map((item, index) => <span role="listitem" key={`${item.name}-${index}`}><strong>{item.quantity}</strong><span>{item.name}{item.options?.map((option) => <small key={option.name}>＋ {option.name}{option.quantity > 1 ? ` ×${option.quantity}` : ''}</small>)}{item.note ? <small>{item.note}</small> : null}</span></span>)}</span>
-}
-
 /** スマホの幅の1件。表の横長をやめ、次にすること1つを大きく出す。 */
-function orderCard(order: DeliveryOrderSummary, nowMs: number, busy: boolean, props: Pick<OrdersBoardProps, 'canManage' | 'uberOrderActionsEnabled' | 'onOpenOrder' | 'onAccept' | 'onReady' | 'onHandOver'> & { opened: boolean; onToggle: (id: string) => void }): MobileTableCard {
+function orderCard(order: DeliveryOrderSummary, nowMs: number, busy: boolean, props: Pick<OrdersBoardProps, 'canManage' | 'uberOrderActionsEnabled' | 'onOpenOrder' | 'onAccept' | 'onReady' | 'onHandOver'>): MobileTableCard {
   const open = <Button size="compact" onClick={() => props.onOpenOrder(order.id)}>詳細を見る</Button>
   const locked = !props.canManage || Boolean(order.pendingResult) || (order.service === 'ubereats' && !props.uberOrderActionsEnabled)
   const next = locked ? null
-    : order.courier?.stage === 'not_found' ? <Button size="compact" textTone="danger" onClick={() => props.onOpenOrder(order.id)}>確かめる</Button>
-      : order.status === 'new' ? <Button size="compact" variant="primary" busy={busy} onClick={() => props.onAccept(order)}>受け付ける</Button>
+    : order.status === 'new' ? <Button size="compact" variant="primary" busy={busy} onClick={() => props.onAccept(order)}>受け付ける</Button>
         : order.status === 'cooking' ? <Button size="compact" textTone="accent" busy={busy} onClick={() => props.onReady(order)}>準備完了にする</Button>
           : order.status === 'ready' ? <Button size="compact" textTone="accent" busy={busy} onClick={() => props.onHandOver(order)}>受け渡し済みにする</Button> : null
-  const give = order.service === 'line' ? handOver(order, nowMs) : null
-  const note = order.status === 'new' && order.acceptBy ? acceptLeft(order.acceptBy, nowMs) : order.courier ? COURIER_WORDS[order.courier.stage].label : formatElapsed(order.receivedAt, nowMs)
   return {
     id: order.id,
-    nameTitle: `${order.customer ? `${order.customer.name} 様・` : ''}注文${order.orderNumber}`,
-    name: order.customer ? `${order.customer.name}　${formatYen(order.totalAmount)}` : `${formatOrderNumber(order.orderNumber)}　${formatYen(order.totalAmount)}`,
+    name: `${formatOrderNumber(order.orderNumber)}　${formatYen(order.totalAmount)}`,
     status: order.pendingResult ? <PendingResultMark pending={order.pendingResult} /> : <StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">{order.statusLabel || DASH}</StatusBadge>,
-    summary: order.service === 'line' ? <span className={styles.dishCell}>{order.customer ? <span className={styles.muted}>{formatOrderNumber(order.orderNumber)}・{visitWord(order.customer.orderCount)}</span> : null}{give ? <span className={styles.handOver} data-soon={give.soon || undefined}>お渡し {give.at}<small>{give.left}</small></span> : null}{props.opened ? <Dishes order={order} /> : <span>{order.itemSummary || DASH}</span>}{foldableOrder(order) ? <DishesButton order={order} open={props.opened} onToggle={props.onToggle} /> : null}</span> : `${order.serviceLabel || knownValue(DELIVERY_SERVICE_LABELS, order.service, DASH)}・${order.itemSummary || DASH}`,
-    metric: note,
+    summary: `${order.serviceLabel || knownValue(DELIVERY_SERVICE_LABELS, order.service, DASH)}・${order.itemSummary || DASH}`,
+    metric: formatElapsed(order.receivedAt, nowMs),
     primaryAction: next ?? open,
     onSelect: () => props.onOpenOrder(order.id),
     onSelectLabel: `注文${order.orderNumber}の詳細`,
@@ -357,8 +326,6 @@ function OrderRow({
   selectable,
   selectionDisabledReason,
   showOrderStatus,
-  opened,
-  onToggle,
   onToggleSelect,
   onOpen,
   onAccept,
@@ -380,9 +347,6 @@ function OrderRow({
   selectionDisabledReason?: string
   /** 確認待ち・送信中の印の下に、注文の段階を出すか。 */
   showOrderStatus: boolean
-  /** 注文の料理を全部見せているか。 */
-  opened: boolean
-  onToggle: (id: string) => void
   onToggleSelect: (id: string, checked: boolean) => void
   onOpen: (id: string) => void
   onAccept: (order: DeliveryOrderSummary) => void
@@ -396,13 +360,11 @@ function OrderRow({
   const selectReason = selectionDisabledReason ?? (pending && order.status === 'new' ? pendingBlockReason(pending) : undefined)
   const [menuOpen, setMenuOpen] = useState(false)
   /* 行の右端：主な操作は1つだけボタン、残りは「…」（共通の ActionCell）。 */
-  const direct = order.service === 'line'
-  const give = direct ? handOver(order, nowMs) : null
   const openItem = { id: 'open', label: '詳細を見る', onSelect: () => onOpen(order.id) }
   return (
     <Tr selected={canManage && checked} data-table-layout="columns">
       {/* 閲覧のみの人には「選ぶ」を押せない形で置かずに列ごと出さない（★V8 2026-10-06）。 */}
-      {canManage && !direct ? (
+      {canManage ? (
         <Td>
           <Checkbox
             aria-label={`注文${order.orderNumber}を選ぶ`}
@@ -414,7 +376,7 @@ function OrderRow({
           />
         </Td>
       ) : null}
-      <Td><span className={styles.dishToggle}>
+      <Td>
         <Button
           variant="text" textTone="ink"
           size="inline"
@@ -422,46 +384,36 @@ function OrderRow({
           aria-label={`注文${order.orderNumber}の詳細`}
           onClick={() => onOpen(order.id)}
         >
-          {direct && order.customer ? <span className={styles.who}><strong>{order.customer.name}</strong><small>{formatOrderNumber(order.orderNumber)}・{visitWord(order.customer.orderCount)}</small></span> : formatOrderNumber(order.orderNumber)}
-        </Button></span>
+          {formatOrderNumber(order.orderNumber)}
+        </Button>
       </Td>
-      {direct ? null : <Td>
+      <Td>
         {/* サービス札（kDQHr `jrPce` ほか）は点なしの丸い札。状態札とは違い点を出さない。 */}
         <StatusBadge tone={knownValue(SERVICE_TONES, order.service, 'neutral')} size="compact" dot={false}>
           {order.serviceLabel || knownValue(DELIVERY_SERVICE_LABELS, order.service, 'サービスを確認できません')}
         </StatusBadge>
-      </Td>}
+      </Td>
       <Td grow>
-        {direct ? <span className={styles.dishCell} data-row>{opened ? <Dishes order={order} /> : <TruncatedText value={order.itemSummary || DASH} />}{foldableOrder(order) ? <DishesButton order={order} open={opened} onToggle={onToggle} /> : null}</span> : <TruncatedText value={order.itemSummary || DASH} />}
+        <TruncatedText value={order.itemSummary || DASH} />
       </Td>
       <Td align="right" data-list-number>
         <span className={styles.amount}>{formatYen(order.totalAmount)}</span>
       </Td>
       {/* 経過は狭い幅（白い板が 1100 未満）では畳む。急ぎ度の札が同じ知らせを持つ。 */}
-      {direct ? <Td>{give ? <span className={styles.handOver} data-soon={give.soon || undefined}>{give.at}<small>{give.left}</small></span> : <span className={styles.muted}>{DASH}</span>}</Td> : <Td data-list-number collapseAt="narrow">
+      <Td data-list-number collapseAt="narrow">
         <span className={styles.elapsed}>{formatElapsed(order.receivedAt, nowMs)}</span>
-      </Td>}
-      {direct ? null : <Td>
+      </Td>
+      <Td>
         {/* 一覧は印だけ。理由の文は幅を押し広げるので注文の詳細（hjdqV）で出す。 */}
         <span className={styles.urgencyCell} title={order.urgencyReason || undefined}>
           <UrgencyMark urgency={order.urgency} />
         </span>
-      </Td>}
+      </Td>
       {/* 確認待ち・送信中の間も、注文がいまどの段階かを2行目に残す（印だけだと新着か調理中か分からない）。「新着」のタブは全部が新着なので出さない。 */}
       {pending ? (
         <StatusCell primary={<PendingResultMark pending={pending} />}>
           {showOrderStatus ? <span className={styles.muted}>{order.statusLabel || DASH}</span> : null}
         </StatusCell>
-      ) : order.status === 'new' && order.acceptBy ? (
-        <StatusCell><span className={styles.directStatus}>
-          <span><StatusBadge tone="info" size="delivery">{order.statusLabel || DASH}</StatusBadge></span>
-          <span className={styles.muted}>{acceptLeft(order.acceptBy, nowMs)}</span>
-        </span></StatusCell>
-      ) : order.courier ? (
-        <StatusCell><span className={styles.directStatus}>
-          <span><StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">{order.statusLabel || DASH}</StatusBadge></span>
-          <span className={styles.muted} data-courier={order.courier.stage}>{COURIER_WORDS[order.courier.stage].label}{order.courier.stage === 'to_store' && order.courier.pickupAt ? `（${formatClock(order.courier.pickupAt)} 着）` : ''}</span>
-        </span></StatusCell>
       ) : (
         <Td>
           <StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">
@@ -505,11 +457,6 @@ function OrderRow({
                 onOpenChange={setMenuOpen}
                 items={[openItem, { id: 'reject', label: '断る', disabled: busy || bulkBusy || preparing || Boolean(selectionDisabledReason), onSelect: () => onReject(order) }]}
               />
-            </>
-          ) : order.courier?.stage === 'not_found' ? (
-            <>
-              <Button size="compact" textTone="danger" aria-label={`注文${order.orderNumber}の配達を確かめる`} onClick={() => onOpen(order.id)}>確かめる</Button>
-              <RowMenu size="row" label={`注文${order.orderNumber}のその他の操作`} open={menuOpen} onOpenChange={setMenuOpen} items={[openItem]} />
             </>
           ) : (order.status === 'cooking' || order.status === 'ready') && canManage ? (
             <>
@@ -730,8 +677,6 @@ export default function OrdersBoard({
   const direct = data.services.some(({ service }) => service === 'line')
   const [soundOn, setSoundOn] = useSoundOn()
   useOrderSound(data.orders, direct && soundOn)
-  const [opened, setOpened] = useState<string[]>([])
-  const toggle = (id: string) => setOpened((now) => now.includes(id) ? now.filter((item) => item !== id) : [...now, id])
   const total = data.tabCounts[data.tab]
   const safePerPage = Number.isFinite(perPage) && perPage >= 1 ? Math.trunc(perPage) : 20
   const pageCount = Math.max(1, Math.ceil(data.orders.length / safePerPage))
@@ -739,9 +684,6 @@ export default function OrdersBoard({
   const currentPage = Math.max(1, Math.min(safePage, pageCount))
   const firstIndex = (currentPage - 1) * safePerPage
   const visible = data.orders.slice(firstIndex, firstIndex + safePerPage)
-  /** 2品以上の注文だけ、料理を畳める。1品の注文は最初から全部見えている。 */
-  const foldable = direct ? visible.filter((order) => foldableOrder(order)).map((order) => order.id) : []
-  const allOpened = foldable.length > 0 && foldable.every((id) => opened.includes(id))
   /*
    * 「まとめて受け付ける」は新着だけを相手にする。
    * まとめ送りの口はWorkerに無いので、親が1件ずつ順に送る（絵の操作は変えない）。
@@ -769,23 +711,22 @@ export default function OrdersBoard({
 
       {direct && !soundOn ? <Notice tone="warn" action={<Button size="compact" onClick={() => setSoundOn(true)}>音を鳴らす</Button>}>この端末では、新しい注文の音が鳴りません。</Notice> : null}
 
-      <Tabs items={tabs} label="注文の状態" />
+      <Tabs items={tabs} label="注文の状態" actions={direct ? <Button variant="text" size="inline" onClick={onOpenHistory}>注文履歴・売上</Button> : undefined} />
 
-      <div className={direct ? styles.flushToolbar : undefined}><ListToolbar
+      {direct ? null : <ListToolbar
         filters={(
-          <><Button onClick={onOpenHistory}>
+          <Button onClick={onOpenHistory}>
             <History size={16} aria-hidden="true" />
             注文履歴・売上
           </Button>
-          {foldable.length > 0 ? <Button aria-pressed={allOpened} onClick={() => setOpened(allOpened ? [] : foldable)}>{allOpened ? '料理をしまう' : '料理を全部開く'}</Button> : null}
-          {phone && data.orders.length > 10 ? <PageSizeSelect value={perPage} onChange={onPerPage} /> : null}</>
         )}
-        trailing={phone ? undefined : <PageSizeSelect value={perPage} onChange={onPerPage} />}
-      /></div>
+        trailing={<PageSizeSelect value={perPage} onChange={onPerPage} />}
+      />}
 
-      {phone && visible.length > 0 ? <MobileTableCards items={visible.map((order) => orderCard(order, nowMs, busyOrderId === order.id, { canManage, uberOrderActionsEnabled, onOpenOrder, onAccept, onReady, onHandOver, opened: opened.includes(order.id), onToggle: toggle }))} /> : <Card overflow="hidden" className={direct ? styles.directTable : undefined}><DataTable density="reviews" columnSizing="content" data-design="kDQHr" label="デリバリーの注文一覧"><thead>
+      {direct ? <LineOrderList orders={visible} nowMs={nowMs} all={data.tab === 'all'} canManage={canManage} isBusy={(id) => busyOrderId === id || Boolean(isOrderBusy?.(id))} onOpen={onOpenOrder} onAccept={onAccept} onReady={onReady} onHandOver={onHandOver} />
+        : phone && visible.length > 0 ? <MobileTableCards items={visible.map((order) => orderCard(order, nowMs, busyOrderId === order.id, { canManage, uberOrderActionsEnabled, onOpenOrder, onAccept, onReady, onHandOver }))} /> : <Card overflow="hidden"><DataTable density="reviews" columnSizing="content" data-design="kDQHr" label="デリバリーの注文一覧"><thead>
         <TableHeadRow data-table-layout="columns">
-          {canManage && !direct ? (
+          {canManage ? (
             <Th>
               <Checkbox
                 aria-label="新着の注文をすべて選ぶ"
@@ -798,17 +739,18 @@ export default function OrdersBoard({
               />
             </Th>
           ) : null}
-          <Th>{direct ? 'お客さま' : '注文番号'}</Th>
-          {direct ? null : <Th>サービス</Th>}
+          <Th>注文番号</Th>
+          <Th>サービス</Th>
           <Th grow>注文内容</Th>
           <Th align="right">金額</Th>
-          {direct ? <Th>お渡し</Th> : <><Th collapseAt="narrow">経過</Th><Th>急ぎ度</Th></>}
+          <Th collapseAt="narrow">経過</Th>
+          <Th>急ぎ度</Th>
           <Th>状態</Th>
           <Th><span className="sr-only">操作</span></Th>
         </TableHeadRow></thead><tbody>
         {visible.length === 0 ? (
           <TableStateRow
-            colSpan={(canManage ? COLUMN_COUNT : COLUMN_COUNT_VIEW_ONLY) - (direct ? canManage ? 3 : 2 : 0)}
+            colSpan={canManage ? COLUMN_COUNT : COLUMN_COUNT_VIEW_ONLY}
             kind="empty"
             title={data.tab === 'all' ? '注文はまだありません' : 'この状態の注文はありません'}
             description="新しい注文が届くと、ここに表示されます。"
@@ -827,8 +769,6 @@ export default function OrdersBoard({
               selectable={canManage && isBulkAcceptOrder(order)}
               selectionDisabledReason={selectionDisabledReason}
               showOrderStatus={data.tab !== 'new'}
-              opened={opened.includes(order.id)}
-              onToggle={toggle}
               onToggleSelect={onToggleSelect}
               onOpen={onOpenOrder}
               onAccept={onAccept}
@@ -860,7 +800,7 @@ export default function OrdersBoard({
         </BulkBar>
       ) : null}
 
-      {data.orders.length > 0 ? (
+      {data.orders.length > 0 && !(direct && pageCount === 1) ? (
         <Pagination
           page={currentPage}
           pageCount={pageCount}

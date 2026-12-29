@@ -21,6 +21,11 @@ export function useLineSettings(accountId: string | null) {
     setBusy(true); setError('')
     try { show((await lineDeliveryApi.save(accountId, draft)).data) } catch (cause) { setError(describeApiFailure(cause, '保存')) } finally { setBusy(false) }
   }
-  return { saved, draft, failed, error, busy, load, save, put: (change: Partial<LineDeliverySettings>) => setDraft((now) => now && { ...now, ...change }), reset: () => { setDraft(saved); setError('') }, dirty: JSON.stringify(saved) !== JSON.stringify(draft) }
+  /** 窓の中で決めた事を、すぐに保存する。できなければ理由を返す。 */
+  const commit = async (change: Partial<LineDeliverySettings>): Promise<string> => {
+    if (!accountId || !saved) return ''
+    try { show((await lineDeliveryApi.save(accountId, { ...saved, ...change })).data); return '' } catch (cause) { return describeApiFailure(cause, '保存') }
+  }
+  return { commit, saved, draft, failed, error, busy, load, save, put: (change: Partial<LineDeliverySettings>) => setDraft((now) => now && { ...now, ...change }), reset: () => { setDraft(saved); setError('') }, dirty: JSON.stringify(saved) !== JSON.stringify(draft) }
 }
 export type LineSettings = ReturnType<typeof useLineSettings>

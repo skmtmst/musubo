@@ -25,16 +25,16 @@ const HELP = 'LINE の中で注文とお支払いを受けて、Uber Direct の�
 function Editor({ view, accountId }: { view: 'menu' | 'settings'; accountId: string }) {
   const canManage = canManageRole(useStaffRole())
   const lockedReason = usePermissionLockReason(canManage, 'manager')
-  const { draft, failed, error, busy, load, save, put, reset, dirty } = useLineSettings(accountId)
+  const { commit, draft, failed, error, busy, load, save, put, reset, dirty } = useLineSettings(accountId)
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty, busy })
   if (failed) return <ListState kind="error" title="設定を表示できませんでした" onRetry={() => load()} />
   if (!draft) return <ListState kind="loading" title="設定を読み込んでいます" />
   const freeFrom = draft.feeMode === 'free_over' ? freeOverFloor(draft.menus, draft) : 0
-  const blocked = !keepPercentOk(draft.keepPercent) ? '純利益の目標は 50〜100 で入れてください' : draft.menus.some((menu) => menu.options.some((option) => !option.name.trim())) ? '追加できる物の名前を入れてください' : lowMenus(draft).length > 0 ? '最低より安い料理があります' : draft.feeMode === 'free_over' && draft.freeOver < freeFrom ? `0円になる額は ${yen(freeFrom)} からにしてください` : undefined
+  const blocked = !keepPercentOk(draft.keepPercent) ? '純利益の目標は 50〜100 で入れてください' : lowMenus(draft).length > 0 ? '最低より安い料理があります' : draft.feeMode === 'free_over' && draft.freeOver < freeFrom ? `0円になる額は ${yen(freeFrom)} からにしてください` : undefined
   return <>
     {canManage ? null : <ReadOnlyNotice />}
     <fieldset className={styles.body} disabled={!canManage}>
-      {view === 'menu' ? <LineMenus draft={draft} put={put} lockedReason={lockedReason} /> : <LineSettingsForm draft={draft} put={put} lockedReason={lockedReason} />}
+      {view === 'menu' ? <LineMenus settings={draft} canManage={canManage} commit={commit} /> : <LineSettingsForm draft={draft} put={put} lockedReason={lockedReason} />}
     </fieldset>
     {dirty ? <StickyBar status={error || blocked} actions={<><Button disabled={busy} onClick={reset}>元に戻す</Button><Button variant="primary" busy={busy} disabled={!!blocked} disabledReason={blocked} lockedReason={lockedReason} onClick={() => void save()}>保存する</Button></>} /> : null}
     <UnsavedLeaveDialog open={leaveTarget !== null} subject="デリバリーの設定" onConfirm={confirmLeave} onCancel={cancelLeave} />

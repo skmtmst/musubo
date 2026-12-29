@@ -4,6 +4,7 @@ import { CheckboxField } from '../../components/forms/checkbox-field.js';
 import { FieldError, LiffFieldLabel, TextInput } from '../../components/forms/controls.js';
 import { TextField } from '../../components/forms/text-field.js';
 import Badge from '../../components/ui/badge.js';
+import ConfirmDialog from '../../components/ui/confirm-dialog.js';
 import BottomBar from '../../components/ui/bottom-bar.js';
 import Button from '../../components/ui/button/index.js';
 import Card from '../../components/ui/card.js';
@@ -101,26 +102,35 @@ export function Cart({ store, lines, quote, freeFrom }: { store: string; lines: 
 }
 
 const FILLED = { postalCode: '158-0094', prefecture: '東京都', city: '世田谷区', addressLine1: '玉川1-2-3', addressLine2: '見本マンション 201' };
-export function DestinationForm({ store, outside = false }: { store: string; outside?: boolean }) {
+const EMPTY = { postalCode: '', prefecture: '', city: '', addressLine1: '', addressLine2: '' };
+const MISSING = { postalCode: '郵便番号を入れてください', prefecture: '都道府県を選んでください', city: '市区町村を入れてください', addressLine1: '番地を入れてください' };
+/**
+ * お届け先。お名前・住所・電話番号は必ず入れてもらう。
+ * 友だち情報にある内容は、はじめから入っている（known）。登録するかは、届くと分かった後に1回だけ聞く（ask）。
+ */
+export function DestinationForm({ store, known = 'none', filled = known === 'all', missing = false, outside = false, ask = false, changed = false }: { store: string; /** 友だち情報に登録がある所。 */ known?: 'none' | 'contact' | 'all'; filled?: boolean; missing?: boolean; outside?: boolean; ask?: boolean; /** 登録した内容を直した。 */ changed?: boolean }) {
+  const contact = filled || known !== 'none';
   return <Frame title="お届け先" store={store} onBack={noop} bar={<Button>{outside ? 'もう一度確かめる' : '届くか確かめる'}</Button>}>
     {outside && <FieldError>このお届け先は、配達できる範囲の外です。住所を確かめてください。</FieldError>}
+    {known !== 'none' && !changed && <p className="text-xs leading-5 text-liff-sub">登録されている内容を入れました。</p>}
     <Card><div className={styles.fields}>
-      <TextField id="d-name" label="お名前" value="見本 花子" onChange={noop} />
-      <AddressFields name="address" draft={FILLED} onChange={noop} />
-      <TextField id="d-phone" label="電話番号" type="tel" value="090-0000-0000" onChange={noop} />
-      <div><LiffFieldLabel htmlFor="d-note" label="配達への伝言" /><TextInput id="d-note" value="オートロックは201を呼んでください" onChange={noop} /></div>
+      <TextField id="d-name" label="お名前" autoComplete="name" value={contact ? '見本 花子' : ''} error={missing ? 'お名前を入れてください' : undefined} onChange={noop} />
+      <TextField id="d-phone" label="電話番号" type="tel" inputMode="tel" autoComplete="tel" value={contact ? '090-0000-0000' : ''} error={missing ? '電話番号を入れてください' : undefined} onChange={noop} />
+      <AddressFields name="address" errors={missing ? MISSING : {}} draft={filled ? changed ? { ...FILLED, addressLine1: '玉川4-5-6', addressLine2: '見本ビル 3階' } : FILLED : EMPTY} onChange={noop} />
+      <div><LiffFieldLabel htmlFor="d-note" label="配達への伝言" /><TextInput id="d-note" value={filled ? 'オートロックは201を呼んでください' : ''} onChange={noop} /></div>
     </div></Card>
-    <Card><CheckboxField label="次回から入力を省く" note="お名前・お届け先・電話番号を、このお店でのご注文のために保存します。" checked={false} onChange={noop} /></Card>
+    {changed && <Card><CheckboxField label="登録した内容も変える" note="選ばない時は、今回のお届けだけに使います。" checked={false} onChange={noop} /></Card>}
     <p className="text-xs leading-5 text-liff-sub">お名前・お届け先・電話番号・伝言は、配達のために Uber Direct へ渡します。お届けについてのお問い合わせに答える時も、共有することがあります。</p>
     <PrivacyNote />
+    <ConfirmDialog open={ask} title="次回のために登録しますか？" description={`お名前・電話番号・お届け先を、${store}の友だち情報に登録します。次回から自動で入ります。お店のスタッフも、ご注文やご連絡のために見ます。`} cancelLabel="今回だけ使う" confirmLabel="登録する" onCancel={noop} onConfirm={noop} />
   </Frame>;
 }
 
-export function Confirm({ store, lines, quote, error }: { store: string; lines: Line[]; quote: Quote; error?: string }) {
+export function Confirm({ store, lines, quote, error, saved = false }: { store: string; lines: Line[]; quote: Quote; error?: string; /** 友だち情報から入れたお届け先。 */ saved?: boolean }) {
   return <Frame title="ご注文の確認" store={store} onBack={noop} bar={<Button>お支払いへ進む（{yen(total(lines) + quote.fee)}）</Button>}>
     {error && <FieldError>{error}</FieldError>}
     <Card><div className="px-3.5 pt-3">{lines.map(({ dish, quantity, extras }) => <p key={dish.id} className="flex justify-between gap-3 py-1 text-[13px] text-ink"><span>{dish.name} × {quantity}<Extras extras={extras} /></span><span className="liff-num">{yen(unit({ dish, extras }) * quantity)}</span></p>)}</div><Sums lines={lines} fee={quote.fee} included={quote.included} /></Card>
-    <Card><div className="flex items-start justify-between gap-3 p-3.5 text-[13px] leading-6 text-ink"><div><p className="font-bold">お届け先</p><p>見本 花子 様</p><p>〒158-0094 東京都世田谷区玉川1-2-3</p><p>見本マンション 201</p><p className="text-liff-sub">090-0000-0000</p></div><Button variant="inline-action">変更する</Button></div></Card>
+    <Card><div className="flex items-start justify-between gap-3 p-3.5 text-[13px] leading-6 text-ink"><div><p className="flex items-center gap-2 font-bold">お届け先{saved && <Badge tone="neutral">登録した内容</Badge>}</p><p>見本 花子 様</p><p>〒158-0094 東京都世田谷区玉川1-2-3</p><p>見本マンション 201</p><p className="text-liff-sub">090-0000-0000</p></div><Button variant="inline-action">変更する</Button></div></Card>
     <Card><div className="flex items-center justify-between p-3.5 text-[13px] text-ink"><span className="font-bold">お届けの目安</span><span>約{quote.minutes}分</span></div></Card>
     <Card><div className="px-3.5 py-1"><CheckboxField label="箸・スプーンをつける" checked onChange={noop} /></div></Card>
     <p className="text-xs leading-5 text-liff-sub">お届けは、Uber Direct の配達パートナーが行います。</p>

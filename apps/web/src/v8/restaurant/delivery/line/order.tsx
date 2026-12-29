@@ -1,6 +1,9 @@
 import { MessageCircle, Phone, Printer } from 'lucide-react'
 import Button from '@/components/shared/button'
+import CopyTextButton from '@/components/shared/copy-text-button'
 import Notice from '@/components/shared/notice'
+import TextLink from '@/components/shared/text-link'
+import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import type { DeliveryOrderDetailData, DeliveryOrderItem } from '@/lib/restaurant-delivery-api'
 import { COURIER_WORDS, DASH, formatClock, formatOrderNumber, formatYen } from '../format'
 import styles from './line.module.css'
@@ -50,6 +53,7 @@ function Courier({ order }: { order: Order }) {
 /** LINE の注文の中身。左に料理とお金、右に配達とお届け先。スマホの幅では縦に並べる。 */
 export default function LineOrder({ order, items }: { order: Order; items: DeliveryOrderItem[] }) {
   const money = order.money
+  const phone = useNarrowViewport(767)
   const steps: Array<[string, string | null]> = [['ご注文', order.receivedAt], ['受け付け', order.acceptedAt], ['お店を出発', order.handedOverAt], ['お届け', order.courier?.deliveredAt ?? null]]
   const fees = money && order.courier?.cost != null ? order.courier.cost - money.customerFee + money.cardFee + money.musuboFee : null
   return <div className={styles.order}>
@@ -69,11 +73,12 @@ export default function LineOrder({ order, items }: { order: Order; items: Deliv
       <Courier order={order} />
       <ol className={styles.timeline}>{steps.map(([label, at]) => <li key={label} data-done={at ? '' : undefined}><span>{label}</span><time>{at ? formatClock(at) : DASH}</time></li>)}</ol>
       {order.destination ? <>
-        <strong>お届け先</strong>
+        <p className={styles.placeHead}><strong>お届け先</strong>{order.customer?.friendId ? <TextLink inline href={`/friends/detail?id=${encodeURIComponent(order.customer.friendId)}&tab=info`}>友だち情報を見る</TextLink> : null}</p>
         <p className={styles.place}>{order.destination.name}<span>{order.destination.address}</span><span>{order.destination.phone}</span>{order.customerNote ? <span>伝言：{order.customerNote}</span> : null}</p>
         <div className={styles.actions}>
           {order.customer?.friendId ? <Button size="compact" href={`/chats?friend=${encodeURIComponent(order.customer.friendId)}`}><MessageCircle size={16} aria-hidden="true" />トークで連絡</Button> : null}
-          <Button size="compact" href={`tel:${order.destination.phone.replace(/[^0-9+]/g, '')}`}><Phone size={16} aria-hidden="true" />電話</Button>
+          {phone ? <Button size="compact" href={`tel:${order.destination.phone.replace(/[^0-9+]/g, '')}`}><Phone size={16} aria-hidden="true" />電話をかける</Button>
+            : <CopyTextButton variant="secondary" size="standard" value={order.destination.phone} label="番号をコピー" aria-label="お客さまの電話番号をコピー" />}
         </div>
       </> : null}
     </section>
