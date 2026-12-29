@@ -68,7 +68,7 @@
 - [お店のメールから返信の反映履歴](release-log/unreleased/702-claude-store-email-reply.md)
 - [#714の点検を直した反映履歴](release-log/unreleased/718-claude-714-followup.md)
 - [一斉配信を作る画面を5つの手順に分けた反映履歴](release-log/unreleased/714-claude-broadcast-easy.md)
-- [Uber Direct をつないでデリバリーの値段を決める画面の反映履歴](release-log/unreleased/PRNUM-claude-line-delivery-setup.md)
+- [Uber Direct をつないでデリバリーの値段を決める画面の反映履歴](release-log/unreleased/727-claude-line-delivery-setup.md)
 - [公開サイトの言葉と文字を作り直した反映履歴](release-log/unreleased/721-claude-site-copy-mincho.md)
 - [LINEのショッピング（Shopify）の反映履歴](release-log/unreleased/714-claude-shopify-shopping.md)
 - [一斉配信で送る日時を決めると人数を数えられない不具合の反映履歴](release-log/unreleased/711-claude-broadcast-count.md)
