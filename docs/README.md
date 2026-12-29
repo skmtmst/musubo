@@ -2463,3 +2463,4 @@
 - [権限不足や一部読み込み失敗の案内保護と予約印刷の自動検査を追加した反映履歴](release-log/unreleased/720-kenta-guards-1228.md) — 反映履歴、確認 2026-12-28。
 - [テンプレートの作成・編集やデリバリー受注などの操作途中と権限表示を直した反映履歴](release-log/unreleased/720-kenta-flow-fixes-1228.md) — 反映履歴、確認 2026-12-28。
 - [過去の予約台帳の案内帯と見出しの間隔を整えた反映履歴](release-log/unreleased/720-kenta-rollback-guide-1228.md) — 反映履歴、確認 2026-12-28。
+- [電話用の画面を自動検査へ足し、登録忘れを見つけられるようにした反映履歴](release-log/unreleased/0000-kenta-guard-gap-1230.md) — 反映履歴、確認 2026-12-30。

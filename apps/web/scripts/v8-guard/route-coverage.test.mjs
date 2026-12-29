@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, mkdirSync, writeFileSync, mkdtempSync } from 'node:fs'
+import { readFileSync, mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
@@ -24,9 +25,9 @@ test('新規入口、削除済み登録、同一URLの重複、区画の不足�
   assert.deepEqual(result.duplicateShards, ['/kept'])
   for (const values of Object.values(coverage(['/kept'], ['/kept'], [], [['/kept']]))) assert.deepEqual(values, [])
 })
-test('グループと動的入口を走査し電話幅をPC登録で代用しない', () => {
-  const dir = mkdtempSync(join(root, 'node_modules/.route-coverage-fixture-'))
-  // 証跡を削除せず、Git管理外の作業記録の下に置く。
+test('グループと動的入口を走査し電話幅をPC登録で代用しない', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'route-coverage-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   for (const path of ['(staff)/friends', 'items/[id]']) {
     mkdirSync(join(dir, path), { recursive: true })
     writeFileSync(join(dir, path, 'page.tsx'), 'export default function Page() {}')
