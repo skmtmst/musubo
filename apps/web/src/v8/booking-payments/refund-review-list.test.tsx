@@ -63,6 +63,7 @@ it('店舗切替前の遅い応答を捨てる', async () => {
  await screen.findByText('payment-b')
  await act(async () => done({ success: true, data: { items: [item] } }))
  expect(screen.queryByText('payment-a')).toBeNull()
+ expect(screen.getByText('payment-b')).toBeTruthy()
  expect(net.refundReviews).toHaveBeenLastCalledWith('b')
 })
 
