@@ -16,14 +16,14 @@ const SOURCES = ["検索", "SNS", "知り合いの紹介", "代理店の紹介",
 
 /** お問い合わせのフォーム。送る先は運営コンソールの「お問い合わせ › 新規のお客さま」。 */
 function contactForm(operator) {
-  return `<div class="ask"><div class="ask-side"><p>料金のこと、できること、いまの使い方の相談まで、お気軽にどうぞ。</p><p>2営業日以内に、メールでお返事します。<br>受付：フォームは24時間。返信は平日10:00〜18:00（土日祝・年末年始を除く）。</p><div class="ask-member"><strong>ご契約中の方</strong><p>管理画面の「お問い合わせ」からお送りください。お店の設定を見ながらお答えできます。</p><a href="https://admin.musubo.jp/hq/support">管理画面を開く</a></div><p class="ask-mail">送れない時は、メールでも受け付けています。<br><a href="mailto:${operator.contactEmail}">${operator.contactEmail}</a></p></div>
+  return `<div class="ask"><div class="ask-side"><p>料金のこと、できること。始める前のご相談を、お気軽にどうぞ。</p><p>2営業日以内に、メールでお返事します。<br>受付：フォームは24時間。返信は平日10:00〜18:00（土日祝・年末年始を除く）。</p><div class="ask-member"><strong>ご契約中の方</strong><p>管理画面の「お問い合わせ」からお送りください。お店の設定を見ながらお答えできます。</p><a href="https://admin.musubo.jp/hq/support">管理画面を開く</a></div><p class="ask-mail">送れない時は、メールでも受け付けています。<br><a href="mailto:${operator.contactEmail}">${operator.contactEmail}</a></p></div>
 <form class="ask-form" id="ask-form" novalidate>
 ${field("company", "会社名・店名", input("company", "text", "organization", "例：見本カフェ", 100), true)}
 ${field("name", "お名前", input("name", "text", "name", "例：山田 花子", 60), true)}
 ${field("email", "メールアドレス", input("email", "email", "email", "例：hanako@example.com", 254), true)}
 ${field("phone", "電話番号", input("phone", "tel", "tel", "例：03-1234-5678", 20), false)}
 <fieldset class="ask-field" data-field="topic"><legend>お問い合わせの内容<span class="must">必須</span></legend><div class="ask-options">${TOPICS.map((x) => `<label><input type="radio" name="topic" value="${x}">${x}</label>`).join("")}</div><p class="ask-error" id="ask-topic-error" hidden></p></fieldset>
-${field("body", "くわしい内容", '<textarea id="ask-body" name="body" rows="6" maxlength="2000" placeholder="例：2店舗で使った時の料金を知りたいです。" aria-describedby="ask-body-error"></textarea>', false)}
+${field("body", "くわしい内容", '<textarea id="ask-body" name="body" rows="6" maxlength="2000" placeholder="例：2店舗で使った時の料金を知りたいです。" aria-describedby="ask-body-error"></textarea><p class="ask-hint">パスワードやカード番号は書かないでください。</p>', false)}
 ${field("source", "musubo を知ったきっかけ", `<select id="ask-source" name="source"><option value="">選んでください</option>${SOURCES.map((x) => `<option>${x}</option>`).join("")}</select>`, false)}
 <div class="ask-field" data-field="agree"><label class="ask-agree"><input type="checkbox" name="agree" id="ask-agree"><span><a href="/privacy/" target="_blank" rel="noopener">プライバシーポリシー</a>に同意する</span></label><p class="ask-error" id="ask-agree-error" hidden></p></div>
 <p class="ask-failed" id="ask-failed" role="alert" hidden>送れませんでした。入力した内容は残っています。通信を確かめて、もう一度押してください。</p>
@@ -165,6 +165,7 @@ export function legalBody(kind, config, production) {
       ["役務提供事業者", e(operator.name)],
       ["運営責任者", e(operator.representative)],
       ["所在地", e(operator.address)],
+      ["電気通信事業者の届出番号", `${e(operator.telecomFilingNumber)}（届出年月日：2026年11月9日）`],
       ["電話番号", pending(operator.phone, "電話番号を取得中")],
       ["お問い合わせ", support],
       ["受付時間", pending(operator.supportHours, "窓口の受付時間を準備中")],

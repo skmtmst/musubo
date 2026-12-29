@@ -864,3 +864,4 @@ body.sub .ask-done { align-content: start; }
 body.sub .ask-done h2 { margin: 0; font-size: 28px; }
 body.sub .doc .ask-operator { margin-top: 48px; font-size: 13px; color: var(--muted); }
 @media (max-width: 900px) { body.sub .ask { grid-template-columns: minmax(0, 1fr); } }
+body.sub .doc .ask-hint { margin: 6px 0 0; font-size: 13px; line-height: 1.7; color: var(--muted); }

@@ -52,6 +52,7 @@ export function home(config, production) {
     .replace("{{NEWS}}", newsRows())
     .replace("{{NEWS_FULL}}", newsArticles())
     .replace("{{YEAR}}", String(new Date().getFullYear()))
+    .replace("{{FILING}}", e(config.operator.telecomFilingNumber))
     .replace("{{OPERATOR}}", e(config.operator.name));
   if (!html.includes(NO_AUTO_SEND))
     throw new Error("トップページから「自動で送ることはありません」の説明が消えています");
