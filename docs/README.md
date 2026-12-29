@@ -2471,3 +2471,5 @@
 - [リマインダとオートメーションの一覧の状態の文字と数字の並びを直した反映履歴](release-log/unreleased/0000-kenta-badge-width.md) — 反映履歴、確認 2026-12-29。
 - [飲食店の予約カレンダーと集計の読み込みを速くした反映履歴](release-log/unreleased/0000-kenta-restaurant-rows.md) — 反映履歴、確認 2026-12-30。
 - [A/B配信の実結果表示の修正履歴](release-log/unreleased/0000-kenta-ab-live.md) — 反映履歴、確認 2026-12-30。
+
+- [営業時間の確認の修正](release-log/unreleased/0000-kenta-google-hours-confirm.md)
