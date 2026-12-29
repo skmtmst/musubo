@@ -1,0 +1,2 @@
+.chips { display: flex; gap: var(--liff-space-2); margin-inline: calc(var(--liff-space-4) * -1); padding-inline: var(--liff-space-4); overflow-x: auto; scrollbar-width: none; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--liff-space-2); }

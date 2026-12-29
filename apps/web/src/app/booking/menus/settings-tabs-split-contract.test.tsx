@@ -4,7 +4,7 @@ import { act, cleanup, render, renderHook, screen } from '@testing-library/react
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const trace = vi.hoisted(() => ({ calls: new Map<string, number>(), loaders: 0, hold: false }))
-vi.mock('next/dynamic', () => ({ default: (load: () => Promise<ComponentType>, options: { loading: ComponentType }) => function Deferred(props: object) {
+vi.mock('@/components/shared/deferred-component', () => ({ default: (load: () => Promise<ComponentType>, options: { loading: ComponentType }) => function Deferred(props: object) {
   const [Part, setPart] = useState<ComponentType | null>(null)
   useEffect(() => { if (!trace.hold) { trace.loaders++; void load().then(part => setPart(() => part)) } }, [])
   return Part ? <Part {...props} /> : <options.loading />

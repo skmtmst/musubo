@@ -54,7 +54,7 @@ it.each(['2020-01-01T00:00:00Z', 'invalid'])('SELL-05: 期限後・期限不明�
   vi.mocked(api.me).mockResolvedValue({ upcoming: [{ id: 'b', starts_at: '2099-01-01T00:00:00Z', status: 'confirmed', menu_name: '人工面談', staff_name: '人工担当', profile_image_url: null, menu_id: 'm', staff_id: 's', lock_version: 1, cancel_deadline_at: deadline }], past: [] });
   vi.mocked(api.menus).mockResolvedValue({ menus: [] });
   mount(); await screen.findByText('人工面談・人工担当');
-  expect(screen.queryByRole('button', { name: '日時を変える' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '日時を変更する' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '予約の詳細' }));
   expect(await screen.findByText('/booking/history')).toBeTruthy();
 });

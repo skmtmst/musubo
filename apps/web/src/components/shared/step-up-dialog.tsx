@@ -2,6 +2,7 @@
 
 import React, { useEffect, useId, useState } from 'react'
 import { KeyRound } from 'lucide-react'
+import { withHonorific } from '@line-crm/shared'
 import Dialog from './dialog'
 import OtpInput, { otpFailureMessage } from './otp-input'
 import TextLink from './text-link'
@@ -13,6 +14,8 @@ interface StepUpDialogProps {
   /** パスワード入力を窓の幅に合わせる。 */
   fullWidthPassword?: boolean
   presentation?: 'mfa-off'
+  /** 初めての端末や場所の時に、1回だけ聞く操作。次からは出ないことを伝える。 */
+  onceOnly?: boolean
   open: boolean
   /** 何のための再認証かを運用者の言葉で。例: '権限を変更する' */
   action: string
@@ -29,6 +32,15 @@ interface StepUpDialogProps {
   onCancel: () => void
 }
 
+/** だれのパスワードかを、左下に出ている名前と同じ言葉で伝える。 */
+export function whosePassword(): string {
+  let name = ''
+  try { name = localStorage.getItem('lh_staff_name')?.trim() ?? '' } catch { /* storage なし */ }
+  return name
+    ? `いまログインしている${withHonorific(`「${name}」`)}が、musubo に入る時のパスワードです。`
+    : 'いまログインしているあなたが、musubo に入る時のパスワードです。'
+}
+
 /**
  * 高危険操作の直前再認証ダイアログ（N-427 → V-1）。
  *
@@ -36,7 +48,7 @@ interface StepUpDialogProps {
  * 止まった操作の前に立てる。聞くのは本人の設定で決まり、二段階認証があれば
  * 6桁コード、なければパスワード。grant 取得と本操作のやり直しは呼び出し側。
  */
-export default function StepUpDialog({ open, action, showActionInTitle = false, fullWidthPassword = false, presentation, method = 'totp', busy = false, error, onSubmit, onCancel }: StepUpDialogProps) {
+export default function StepUpDialog({ open, action, showActionInTitle = false, fullWidthPassword = false, presentation, onceOnly = false, method = 'totp', busy = false, error, onSubmit, onCancel }: StepUpDialogProps) {
   const [value, setValue] = useState('')
   const labelId = useId()
   useEffect(() => { if (open) setValue('') }, [open])
@@ -74,8 +86,9 @@ export default function StepUpDialog({ open, action, showActionInTitle = false, 
       tone={mfaOff ? offTone : undefined} footerAlign={mfaOff ? 'start' : undefined}
       title={mfaOff ? '二段階認証の必須をオフにしますか' : `${showActionInTitle ? `${action}：` : ''}${isTotp ? '認証アプリで本人確認' : 'パスワードで本人確認'}`}
       description={mfaOff ? 'オフにすると、パスワードやLINEだけで入れるようになります' : isTotp
-        ? `${action}には、権限を持つ本人の確認が必要です。この操作専用に、5分以内に1回だけ使える6桁コードを入力してください。`
-        : `${action}には、権限を持つ本人の確認が必要です。この操作専用に、5分以内に1回だけ使える確認を発行するため、パスワードを入力してください。`}
+        ? onceOnly ? `${action}には、ご本人の確認が必要です。`
+          : `${action}には、権限を持つ本人の確認が必要です。この操作専用に、5分以内に1回だけ使える6桁コードを入力してください。`
+        : `${action}には、ご本人の確認が必要です。`}
       confirmLabel={mfaOff ? 'オフにする' : '本人確認して実行'}
       busy={busy}
       error={error && isTotp ? otpFailureMessage(error) : error}
@@ -83,6 +96,7 @@ export default function StepUpDialog({ open, action, showActionInTitle = false, 
       onConfirm={ready ? () => onSubmit(value) : undefined}
       onCancel={onCancel}
     >
+      {onceOnly ? <p className="text-body">初めての端末や場所なので、1回だけ確認します。次からは出ません。</p> : null}
       {mfaOff ? <p className="text-body">{isTotp ? '続けるには、あなたの認証アプリの6桁を入れてください。' : '続けるには、あなたのパスワードを入れてください。'}</p> : null}
       {isTotp ? (
         <>
@@ -103,6 +117,7 @@ export default function StepUpDialog({ open, action, showActionInTitle = false, 
       ) : (
         <>
           <label htmlFor={labelId} className="mt-1 block text-sm font-medium text-ink">パスワード</label>
+          <p id={`${labelId}-whose`} className="mt-1 text-sm text-ink-secondary">{whosePassword()}</p>
           <div className={fullWidthPassword ? 'mt-2 w-full' : 'mt-2'}>
             <PasswordField
               id={labelId}
@@ -113,6 +128,7 @@ export default function StepUpDialog({ open, action, showActionInTitle = false, 
               autoFocus
               autoComplete="current-password"
               aria-invalid={Boolean(error)}
+              aria-describedby={`${labelId}-whose`}
               className={fullWidthPassword ? undefined : 'w-full rounded-control border border-shell-gray bg-canvas px-3 py-2 text-sm text-ink outline-none focus:border-action'}
             />
           </div>

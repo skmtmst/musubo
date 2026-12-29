@@ -145,7 +145,11 @@ test('読込中と失敗は金額を0にせず、再読込で実額に戻す', a
   let reject!: (reason: unknown) => void
   renderTab(() => new Promise((_resolve, fail) => { reject = fail }))
   const amount = screen.getByText('今回 払う額').closest('[data-kpi-presentation]')!
-  expect(amount.querySelector('[data-kpi-number]')?.textContent).toBe('—')
+  /* 読み込み中は数の場所に骨組みを出し、0円にも「—」にも見せない。 */
+  const loadingCard = amount.closest('[aria-busy="true"]') ?? amount.querySelector('[aria-busy="true"]')
+  expect(loadingCard).toBeTruthy()
+  expect(amount.querySelector('[data-kpi-number]')).toBeNull()
+  expect(amount.textContent).not.toMatch(/[0-9¥]/)
   expect(document.querySelector('[data-list-state="loading"]')).toBeTruthy()
   await act(async () => { reject(new Error('private error')) })
   expect(await screen.findByText('支払いの集計を読み込めませんでした')).toBeTruthy()

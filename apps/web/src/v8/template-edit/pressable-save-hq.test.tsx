@@ -74,8 +74,8 @@ describe('統括のひな形', () => {
   it.each([
     ['メッセージを作る', () => <TemplateMessageEditor id={null} visual={false} host={host()} />, '保存する', 'テンプレート名・本文', byId('te-name')],
     ['メッセージを編集', () => <TemplateMessageEditor id={null} visual={false} host={host({ initialMessage: { name: '', messageType: 'text', messageContent: '明日のご案内です' } })} />, '保存する', 'テンプレート名を', byId('te-name')],
-    ['リッチメッセージを作る', () => <TemplateRichEditor host={host()} presentation="dialog" />, '保存する', 'テンプレート名・画像', byId('te-rich-name')],
-    ['リッチメッセージを編集', () => <TemplateRichEditor host={host({ initialContent: content.rich_message })} presentation="dialog" />, '保存する', 'テンプレート名を', byId('te-rich-name')],
+    ['リッチメッセージを作る', () => <TemplateRichEditor host={host()} />, '保存する', 'テンプレート名・画像', byId('te-rich-name')],
+    ['リッチメッセージを編集', () => <TemplateRichEditor host={host({ initialContent: content.rich_message })} />, '保存する', 'テンプレート名を', byId('te-rich-name')],
     ['リッチビデオを作る', () => <TemplateRichVideoEditor host={host()} />, '保存して配る', 'テンプレート名・動画', byId('rv-name')],
     ['リッチビデオを編集', () => <TemplateRichVideoEditor host={host({ initialContent: content.rich_video })} />, '保存して配る', 'テンプレート名を', byId('rv-name')],
     ['カルーセルを作る', () => <Carousel host={host()} />, '保存する', 'テンプレート名・カード 1 の本文', () => screen.getByPlaceholderText('例：夏の定番5点')],

@@ -80,6 +80,16 @@ describe('窓の頭の余白・高さを絵から渡す', () => {
     expect(screen.getByRole('dialog').querySelectorAll('svg')).toHaveLength(1)
   })
 
+  it('確認窓で失敗トーンの印を指定すると警告印になり、確認ボタンの役割は変わらない', () => {
+    render(<ConfirmDialog open title="失敗した店にやり直します" description="送る相手の人数を確認できませんでした。" headerIconTone="danger" confirmLabel="やり直す" confirmDisabled onCancel={vi.fn()} onConfirm={vi.fn()} />)
+    const panel = screen.getByRole('dialog', { name: '失敗した店にやり直します' })
+    const iconWrap = panel.querySelector('[data-icon-tone="danger"]')
+    expect(iconWrap).not.toBeNull()
+    expect(iconWrap?.querySelector('svg.lucide-triangle-alert')).not.toBeNull()
+    expect(iconWrap?.querySelector('svg.lucide-circle-check')).toBeNull()
+    expect(screen.getByRole('button', { name: 'やり直す' }).getAttribute('data-variant')).toBe('primary')
+  })
+
   it('ConfirmDialog も同じ口を素通しする', () => {
     render(<ConfirmDialog open title="削除しますか" description="戻せません" designHeaderPadding="24px 24px 0" onCancel={vi.fn()} onConfirm={vi.fn()} />)
     const panel = document.body.querySelector('[data-design-part="dialog"]') as HTMLElement

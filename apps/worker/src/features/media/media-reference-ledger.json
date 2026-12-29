@@ -1871,6 +1871,11 @@
     "sent_message_id"
    ]
   },
+  "shopping_customers": {
+   "notMedia": [
+    "cart_json"
+   ]
+  },
   "staff": {
    "notMedia": [
     "fixed_meeting_url"

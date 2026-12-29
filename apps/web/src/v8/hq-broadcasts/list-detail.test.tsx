@@ -211,6 +211,35 @@ describe('統括の一括配信の詳細（M2tJM）', () => {
     expect(deliveryWayText({ stealthSpreadMinutes: 30 }, true)).toBe('30分で分割')
     expect(deliveryWayText({}, false)).toBe('すぐに全員へ')
   })
+
+  it('承認待ちの下書きは見出しの状態札も配信の状態の帯に合わせて承認待ちを出し、取り消し後は下書きへ戻る', async () => {
+    params.value = new URLSearchParams('id=r-pending')
+    let approvalStatus: 'pending' | 'cancelled' = 'pending'
+    hq.get.mockResolvedValue({ data: run('r-pending', '承認待ちの一括配信', [target('a', 'prepared', 0, null)], { status: 'prepared' }) })
+    hq.approval.mockImplementation(async () => ({
+      success: true,
+      data: {
+        gate: { required: true, singleOperator: false, recipientCount: 1500, threshold: 1000, operatorCount: 2 },
+        viewer: { isApprover: false, canApprove: false, isRequester: approvalStatus === 'pending' },
+        approval: { status: approvalStatus, requestedByStaffId: 's1', requestedAt: '2026-09-25T10:00:00+09:00', approverStaffId: 's2', note: null, decidedByStaffId: null, decidedAt: null, rejectReason: null, confirmedCount: 1500 },
+      },
+    }))
+    ;(hq as Record<string, unknown>).cancelApproval = vi.fn(async () => {
+      approvalStatus = 'cancelled'
+      return { success: true, data: {} }
+    })
+
+    render(<HqBroadcastDetail />)
+    const rail = await screen.findByRole('list', { name: '配信の状態' })
+    await waitFor(() => expect(within(rail).getByText('承認待ち').getAttribute('aria-current')).toBe('step'))
+    const titleRow = screen.getByRole('heading', { level: 1 }).parentElement as HTMLElement
+    expect(within(titleRow).getByText('承認待ち')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '依頼を取り消す' }))
+    await waitFor(() => expect(within(rail).getByText('下書き').getAttribute('aria-current')).toBe('step'))
+    expect(within(titleRow).queryByText('承認待ち')).toBeNull()
+    expect(within(titleRow).getByText('下書き')).toBeTruthy()
+  })
 })
 
 it('閉じた統括配信フォルダの古い確定は削除しない', async () => {

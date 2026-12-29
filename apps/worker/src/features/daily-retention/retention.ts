@@ -26,7 +26,7 @@ export function retentionCutoffs(now = new Date()) {
 }
 
 // 本文の日時が読めない場合も消さない。返信の保存と同じDBの文で条件を確かめる。
-const supportEligible = `t.status = 'resolved' AND ${followTimeSql('t.last_message_at')} < julianday(?)
+const supportEligible = () => `t.status = 'resolved' AND ${followTimeSql('t.last_message_at')} < julianday(?)
   AND NOT EXISTS (SELECT 1 FROM support_email_messages m WHERE m.thread_id = t.id
     AND (${followTimeSql('m.created_at')} IS NULL OR ${followTimeSql('m.created_at')} >= julianday(?)))`;
 const fingerprintedId = `length(e.message_id)=71 AND substr(e.message_id,1,7)='sha256:' AND substr(e.message_id,8) NOT GLOB '*[^0-9a-f]*'`;
@@ -38,7 +38,7 @@ const unknownEmail = `e.store_id IS NULL
   AND e.status IN ('quarantined', 'raw_deleted')`;
 const successfulLogin = (alias: string) => `${alias}.action = 'login' AND lower(${alias}.result) IN ('ok', 'success')`;
 // 同時刻はIDで一意に選ぶ。担当者のない記録は最終ログインとして残さない。
-const latestLogin = `l.id IN (SELECT id FROM (
+const latestLogin = () => `l.id IN (SELECT id FROM (
   SELECT id, ROW_NUMBER() OVER (PARTITION BY admin_user_id ORDER BY ${followTimeSql('created_at')} DESC,id DESC) AS ordinal
   FROM login_audit WHERE admin_user_id IS NOT NULL AND id IS NOT NULL AND ${successfulLogin('login_audit')}
     AND ${followTimeSql('created_at')} IS NOT NULL
@@ -51,14 +51,14 @@ export async function dailyRetentionCounts(db: D1Database, now = new Date()) {
   const cut = retentionCutoffs(now);
   const support = await db.prepare(`SELECT COUNT(*) AS count, strftime('%Y-%m-%dT%H:%M:%fZ',MIN(MAX(${followTimeSql('t.last_message_at')},
       COALESCE((SELECT MAX(${followTimeSql('m.created_at')}) FROM support_email_messages m WHERE m.thread_id=t.id),${followTimeSql('t.last_message_at')})))) AS oldestAt
-    FROM support_email_threads t WHERE ${supportEligible}`).bind(cut.support, cut.support).first();
+    FROM support_email_threads t WHERE ${supportEligible()}`).bind(cut.support, cut.support).first();
   const emails = await db.prepare(`SELECT COUNT(*) AS count, strftime('%Y-%m-%dT%H:%M:%fZ',MIN(julianday(e.received_at))) AS oldestAt
     FROM rt_inbound_emails e WHERE ${unknownEmail} AND julianday(e.received_at) < julianday(?)
       AND (e.r2_key <> '' OR NOT (${fingerprintedId}) OR e.size_bytes <> 0)`)
     .bind(cut.email).first();
   const login = await db.prepare(`SELECT COUNT(*) AS count, strftime('%Y-%m-%dT%H:%M:%fZ',MIN(${followTimeSql('l.created_at')})) AS oldestAt
     FROM login_audit l WHERE ${followTimeSql('l.created_at')} < julianday(?)
-    AND (NOT (${latestLogin}) OR l.ip IS NOT NULL OR l.user_agent IS NOT NULL OR l.screen IS NOT NULL)`)
+    AND (NOT (${latestLogin()}) OR l.ip IS NOT NULL OR l.user_agent IS NOT NULL OR l.screen IS NOT NULL)`)
     .bind(cut.login).first();
   const auditCopies = await db.prepare(`SELECT COUNT(*) AS count, strftime('%Y-%m-%dT%H:%M:%fZ',MIN(${followTimeSql('created_at')})) AS oldestAt
     FROM audit_events WHERE source_kind = 'login_audit' AND ${followTimeSql('created_at')} < julianday(?) AND ${auditPrivate}`)
@@ -85,10 +85,10 @@ export async function runDailyRetention(env: Env['Bindings'], options: { now?: D
   const counts = await dailyRetentionCounts(db, options.now);
   const changed = { support: 0, emails: 0, loginDeleted: 0, loginScrubbed: 0, auditScrubbed: 0 };
   if (env.DAILY_SUPPORT_RETENTION_APPROVED === 'true') {
-    const candidates = await db.prepare(`SELECT t.id FROM support_email_threads t WHERE ${supportEligible}
+    const candidates = await db.prepare(`SELECT t.id FROM support_email_threads t WHERE ${supportEligible()}
       ORDER BY ${followTimeSql('t.last_message_at')},t.id LIMIT ?`).bind(cut.support,cut.support,limit).all<{id:string}>();
     for (const row of candidates.results) {
-      const eligibleId = `SELECT t.id FROM support_email_threads t WHERE t.id=? AND ${supportEligible}`;
+      const eligibleId = `SELECT t.id FROM support_email_threads t WHERE t.id=? AND ${supportEligible()}`;
       const results = await db.batch([
         ...['inbox_notes','inbox_conversation_events','inbox_reply_leases'].map(table => db.prepare(
           `DELETE FROM ${table} WHERE channel='email' AND conversation_id IN (${eligibleId})`)
@@ -102,7 +102,7 @@ export async function runDailyRetention(env: Env['Bindings'], options: { now?: D
   }
   if (env.DAILY_LOGIN_RETENTION_APPROVED === 'true') {
     changed.loginDeleted = await changeAndRecord(db, db.prepare(`DELETE FROM login_audit WHERE id IN
-      (SELECT l.id FROM login_audit l WHERE ${followTimeSql('l.created_at')} < julianday(?) AND NOT (${latestLogin})
+      (SELECT l.id FROM login_audit l WHERE ${followTimeSql('l.created_at')} < julianday(?) AND NOT (${latestLogin()})
         ORDER BY ${followTimeSql('l.created_at')},l.id LIMIT ?)`)
       .bind(cut.login, statementLimit), 'login_retention_deleted');
     changed.loginScrubbed = await changeAndRecord(db, db.prepare(`UPDATE login_audit SET ip=NULL,user_agent=NULL,screen=NULL

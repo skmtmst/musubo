@@ -200,8 +200,8 @@ async function toMineWithBooking(waitlists: CustomerSeatWaitlist[] = []) {
   await screen.findByText('ご予約を受け付けました');
   vi.mocked(seat.mine).mockResolvedValueOnce({ success: true, data: [existing] });
   vi.mocked(api.seatWaitlists).mockResolvedValueOnce({ waitlist: waitlists });
-  click('予約を変える・取り消す');
-  await screen.findByRole('button', { name: '日時・人数を変える' });
+  click('予約を変更する・取り消す');
+  await screen.findByRole('button', { name: '日時・人数を変更する' });
   await settle();
   return existing;
 }
@@ -405,18 +405,18 @@ const OPS: Record<string, () => Promise<Started>> = {
   },
   '変更の送信（確認）': async () => {
     const existing = await toMineWithBooking();
-    click('日時・人数を変える');
+    click('日時・人数を変更する');
     fireEvent.click(await screen.findByRole('radio', { name: '18:00 空きあり' }));
     click('この時刻で進む');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'この内容に変える' }).hasAttribute('disabled')).toBe(false));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'この内容に変更する' }).hasAttribute('disabled')).toBe(false));
     const d = deferred<{ success: true; data: RestaurantCustomerBooking }>();
     vi.mocked(seat.reschedule).mockReturnValueOnce(d.promise);
-    click('この内容に変える');
+    click('この内容に変更する');
     await waitCalls(seat.reschedule, 1);
     return {
       deliver: (reply) => (reply === 'confirmed' ? d.resolve({ success: true, data: { ...existing, version: 3 } })
         : d.reject(reply === 'cancelled' ? err(409, { error: 'slot_conflict' }) : reply === 'expired' ? err(409, { error: 'version_conflict' }) : err(500))),
-      again: () => click('この内容に変える'),
+      again: () => click('この内容に変更する'),
     };
   },
   '一覧の読み込み（一覧）': async () => {
@@ -694,7 +694,7 @@ const SAME_STEP_POP_OPS: Record<string, () => Promise<Started>> = {
       .mockResolvedValueOnce({ success: true, data: [existing] });
     // k1（?view=mine・一覧）→ PUSH k2（日時・変更）→ PUSH k3（一覧・キャンセルボタン）
     open(['/restaurant/reserve/tok?view=mine'], 0);
-    fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変える' }));
+    fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変更する' }));
     fireEvent.click(await screen.findByRole('button', { name: 'キャンセル' }));
     await screen.findByRole('button', { name: '取り消す' });
     await settle();

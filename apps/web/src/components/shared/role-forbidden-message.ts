@@ -68,7 +68,10 @@ export function specificForbiddenDetail(err: unknown): string {
   if (!err.code || err.code === 'FORBIDDEN') return ''
   const detail = extractApiErrorMessage(JSON.stringify({ error: err.message }), 400)
   if (/[ぁ-んァ-ヶ一-龠]/u.test(detail)) return detail
-  return FORBIDDEN_CODE_MESSAGES[err.code] ?? ''
+  if (Object.prototype.hasOwnProperty.call(FORBIDDEN_CODE_MESSAGES, err.code)) {
+    return FORBIDDEN_CODE_MESSAGES[err.code]
+  }
+  return ''
 }
 
 /**

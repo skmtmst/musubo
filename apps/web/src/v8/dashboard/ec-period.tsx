@@ -31,7 +31,7 @@ export default function EcPeriodSummary({ accountId, period, showStatusNotice = 
   }, [accountId, period, tick])
   const current = snapshot?.accountId === accountId && snapshot.period === period ? snapshot : null
   const data = current?.data
-  const note = (metric?: StyleMetric) => !metric ? '読み込んでいます' : data?.status === 'unavailable' ? 'まだ取り込めていません' : metric.status === 'insufficient_sample' ? '数が少ないため出せません' : metric.status === 'unconfigured' ? '未設定' : undefined
+  const note = (metric?: StyleMetric) => !metric ? null : data?.status === 'unavailable' ? 'まだ取り込めていません' : metric.status === 'insufficient_sample' ? '数が少ないため出せません' : metric.status === 'unconfigured' ? '未設定' : undefined
   return <>
     {current?.error ? <ListState kind="error" title="注文と再購入の集計を読み込めませんでした" error={current.error} onRetry={() => setTick(n => n + 1)} /> : null}
     <KpiBand>

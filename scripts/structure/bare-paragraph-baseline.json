@@ -7,18 +7,6 @@
   },
   {
     "file": "apps/web/src/components/broadcasts/broadcast-form.tsx",
-    "fingerprint": "3c8761bce1c067fa6c6a0525d399987fba12db95b02ef18c2bab7c3f96ea88af",
-    "count": 1,
-    "reason": "apps/web/src/components/broadcasts/broadcast-form-v8.module.css: .checkRow p { font-size: 12px }"
-  },
-  {
-    "file": "apps/web/src/components/broadcasts/broadcast-form.tsx",
-    "fingerprint": "a34d2a1b70e9684804b250d2a1f23178eb150f95a9f2105bd40a4a046d739a71",
-    "count": 1,
-    "reason": "apps/web/src/components/broadcasts/broadcast-form-v8.module.css: .heading p { font-size: 12px }"
-  },
-  {
-    "file": "apps/web/src/components/broadcasts/broadcast-form.tsx",
     "fingerprint": "c0178aae0089713fec33ad0891ed0d193156f4d3b5b8cd3fd58421750bb9b575",
     "count": 1,
     "reason": "EntityPickerDialog の候補欄が本文サイズを指定"

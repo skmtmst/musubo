@@ -13109,6 +13109,132 @@
     ]
   },
   {
+    "table": "shopping_connections",
+    "column": "access_expires_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "shopping_connections",
+    "column": "account_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "shopping_connections",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "shopping_connections",
+    "column": "id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "shopping_connections",
+    "column": "organization_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "shopping_connections",
+    "column": "refresh_lease_until",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "shopping_connections",
+    "column": "status",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "shopping_connections",
+    "column": "updated_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "shopping_customers",
+    "column": "cart_json",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "shopping_customers",
+    "column": "connection_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "shopping_customers",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "shopping_customers",
+    "column": "friend_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "shopping_customers",
+    "column": "ref",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "shopping_customers",
+    "column": "updated_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "shopping_orders",
+    "column": "connection_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "shopping_orders",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "shopping_orders",
+    "column": "customer_ref",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "shopping_orders",
+    "column": "order_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
     "table": "site_consent_days",
     "column": "day",
     "reasons": [

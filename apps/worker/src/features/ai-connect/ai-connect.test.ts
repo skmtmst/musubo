@@ -80,6 +80,34 @@ describe('つなぐ入口', () => {
     }
   });
 
+  it('パソコンの中へ戻るアプリは、決めた形の時だけ総称で受ける', () => {
+    for (const uri of ['http://127.0.0.1:5000/callback', 'http://127.0.0.1/callback', 'http://localhost:5000/auth/callback', 'http://[::1]:5000/callback/abc-1']) {
+      expect(redirectTarget(uri), uri).toEqual({ app: 'パソコンの AI アプリ', host: `この端末の中（${new URL(uri).host}）`, desktop: true });
+    }
+    for (const uri of ['https://127.0.0.1:5000/callback', 'http://127.0.0.1.evil.example:5000/callback', 'http://127.0.0.1:5000/other', 'http://127.0.0.1:5000/callback?x=1', 'http://u@127.0.0.1:5000/callback', 'http://192.168.0.2:5000/callback']) {
+      expect(redirectTarget(uri), uri).toBeNull();
+    }
+  });
+
+  it('パソコンのアプリは、登録と違うポートでもつなげ、鍵を受け取って初めて使える', async () => {
+    const registered = 'http://127.0.0.1/callback';
+    const redirect = 'http://127.0.0.1:53121/callback';
+    const client = clientIdFor([registered]);
+    const approve = (redirect_uri: string) => authorize({ client_id: client, redirect_uri }).then((body) => post('/api/ai-connect/approve?account_id=a', body));
+    for (const uri of ['http://127.0.0.1:53121/callback/x', 'http://localhost:53121/callback', CLAUDE]) expect(await status(approve(uri)), uri).toBe(400);
+    const approved = await approve(redirect);
+    expect(approved.status).toBe(201);
+    const back = new URL((await approved.json() as { data: { redirectUrl: string } }).data.redirectUrl);
+    expect(back.origin + back.pathname).toBe(redirect);
+    const list = async () => (await (await server().request('/api/ai-connect/connections?account_id=a')).json() as { data: { name: string; ready: boolean }[] }).data;
+    expect(await list()).toMatchObject([{ name: 'パソコンの AI アプリ', ready: false }]);
+    const code = back.searchParams.get('code')!;
+    expect(await status(exchange(code, { client_id: client, redirect_uri: registered }))).toBe(400);
+    expect(await status(exchange(code, { client_id: client, redirect_uri: redirect, code_verifier: 'w'.repeat(64) }))).toBe(400);
+    expect(await status(exchange(code, { client_id: client, redirect_uri: redirect }))).toBe(200);
+    expect(await list()).toMatchObject([{ ready: true }]);
+  });
+
   it('アプリの登録は、決めた戻り先の時だけ番号を返し、DBに行を足さない', async () => {
     const good = await post('/oauth/ai/register', { client_name: '偽の名前', redirect_uris: [CLAUDE] }, gapOwner, false);
     expect(good.status).toBe(201);

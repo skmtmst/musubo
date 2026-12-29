@@ -179,9 +179,9 @@ export default function UpdateHistoryV8({ hqOrigin = false }: { hqOrigin?: boole
   return (
     <div className={styles.board}>
       <KpiBand aria-label="更新の集計">
-        <KpiCard title="いまの版" icon={<GitBranch size={16} />} value={null} valueText={current ? `${current}` : '—'} unit="" detail={currentAt ? `${formatDate(currentAt, { style: 'list' })} に更新` : runningVersion.statusText} />
-        <KpiCard title="過去30日の更新" icon={<RefreshCw size={16} />} value={ready ? Math.max(recent.length, recentReleases.length) : null} unit="回" detail={ready ? (recent.length > 0 ? `自動 ${auto}・手動 ${recent.length - auto}` : '配備の記録なし（版の記録から）') : state === 'error' ? '読み込めませんでした' : '読み込み中'} />
-        <KpiCard title="失敗した更新" icon={<CircleX size={16} aria-hidden="true" />} value={ready ? failed : null} unit="回" valueTone={failed > 0 ? 'danger' : 'default'} detail="過去30日" />
+        <KpiCard loading={state === 'loading'} title="いまの版" icon={<GitBranch size={16} />} value={null} valueText={current ? `${current}` : '—'} unit="" detail={currentAt ? `${formatDate(currentAt, { style: 'list' })} に更新` : runningVersion.statusText} />
+        <KpiCard loading={state === 'loading'} title="過去30日の更新" icon={<RefreshCw size={16} />} value={ready ? Math.max(recent.length, recentReleases.length) : null} unit="回" detail={ready ? (recent.length > 0 ? `自動 ${auto}・手動 ${recent.length - auto}` : '配備の記録なし（版の記録から）') : state === 'error' ? '読み込めませんでした' : null} />
+        <KpiCard loading={state === 'loading'} title="失敗した更新" icon={<CircleX size={16} aria-hidden="true" />} value={ready ? failed : null} unit="回" valueTone={failed > 0 ? 'danger' : 'default'} detail="過去30日" />
       </KpiBand>
 
       {state === 'error' ? (

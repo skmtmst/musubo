@@ -3,7 +3,7 @@
 import { ValueBarChart } from '@/components/shared/charts'
 
 import Link from '@/components/shared/list-navigation'
-import { ArrowDown, ArrowUp, Banknote, Hourglass, Wallet } from 'lucide-react'
+import { Banknote, Hourglass, Wallet } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type OpsDashboard, type OpsDashboardPeriod, type OpsLineUnregistered } from '@/lib/api'
 import { ApiError } from '@/lib/api/transport/errors'
@@ -114,10 +114,10 @@ export default function OpsDashboardV8() {
     try {
       const res = await opsCall(api.ops.billingSync())
       if (!res.success) {
-        setBillingSyncError(res.error || 'Stripe と同期できませんでした。時間をおいて、もう一度お試しください。')
+        setBillingSyncError(res.error || '決済サービスと同期できませんでした。時間をおいて、もう一度お試しください。')
         return
       }
-      setBillingSyncNotice(`Stripe から ${res.data.imported} 件取り込みました（失敗 ${formatNumber(res.data.failed)} 件）`)
+      setBillingSyncNotice(`決済サービスから ${res.data.imported} 件取り込みました（失敗 ${formatNumber(res.data.failed)} 件）`)
       await load()
     } finally {
       syncInFlight.current = false
@@ -159,7 +159,7 @@ export default function OpsDashboardV8() {
       <PageContent>
       {!data && error ? undefined : <KpiBand>
             <KpiCard presentation="cell" icon={<Wallet size={16} aria-hidden="true" />} title="契約中の月額合計" value={null} unit="" valueText={k ? formatYen(k.contractMonthlyTotal) : undefined} detail={k && data ? <span title={contractDetail(k.active, k.byPlan, k.filledByListPriceCount)}>{`契約中 ${k.active}・決済失敗 ${data.alerts.pastDue}（トライアルは入れない）`}</span> : emptyValue('unknown')} loading={loading} />
-            <KpiCard presentation="cell" icon={<Banknote size={16} aria-hidden="true" />} title="今月の売上" value={null} unit="" valueText={k ? formatYen(k.revenueThisMonth) : undefined} delta={k && Number.isFinite(k.revenueDelta) ? <>{k.revenueDelta > 0 ? <ArrowUp size={16} aria-hidden="true" /> : k.revenueDelta < 0 ? <ArrowDown size={16} aria-hidden="true" /> : null}<KpiDelta current={k.revenueDelta} previous={0} better="high" unit="円" basis={{ short: '前月比', reading: '前月' }} /></> : undefined} detail={data && k ? <span title={revenueDetail(k.revenueDelta, k.refundsThisMonth)}>{`決済失敗 ${data.alerts.pastDue} 社`}</span> : emptyValue('unknown')} description={k ? `今月の売上（入金済み）・${revenueDetail(k.revenueDelta, k.refundsThisMonth)}` : '今月に入金済みの売上です。'} loading={loading} />
+            <KpiCard presentation="cell" icon={<Banknote size={16} aria-hidden="true" />} title="今月の売上" value={null} unit="" valueText={k ? formatYen(k.revenueThisMonth) : undefined} delta={k && Number.isFinite(k.revenueDelta) ? <KpiDelta current={k.revenueDelta} previous={0} better="high" unit="円" basis={{ short: '前月比', reading: '前月' }} /> : undefined} detail={data && k ? <span title={revenueDetail(k.revenueDelta, k.refundsThisMonth)}>{`決済失敗 ${data.alerts.pastDue} 社`}</span> : emptyValue('unknown')} description={k ? `今月の売上（入金済み）・${revenueDetail(k.revenueDelta, k.refundsThisMonth)}` : '今月に入金済みの売上です。'} loading={loading} />
             <KpiCard presentation="cell" icon={<Hourglass size={16} aria-hidden="true" />} title="トライアル中" value={k ? k.trialing : null} unit="社" detail={data && k ? <span title={`新規 ${k.newInPeriod}件・新規トライアル ${k.newTrialsInPeriod}件・解約 ${k.churnInPeriod}件・解約率 ${k.churnRate.toFixed(1)}%`}>{`期限 3日以内 ${data.alerts.trialEndingSoon}`}</span> : emptyValue('unknown')} loading={loading} />
           </KpiBand>}
 
@@ -192,7 +192,7 @@ export default function OpsDashboardV8() {
               {data ? <RevenueColumns rows={data.revenueByMonth} /> : <ListState permissionScope="ops" kind="loading" title="読み込んでいます" />}
               <div className={styles.chartFoot}>
                 <p className={parts.note}>単位：千円（月額の合計）・{data ? revenueSourceLabel(data.pricing, data.lastSyncedAt) : emptyValue('unknown')}</p>
-                <Button size="compact" lockedReason={lock} disabled={syncingBilling || access === 'unknown'} busy={syncingBilling} busyLabel="同期しています…" onClick={() => syncBilling()}>Stripe と同期</Button>
+                <Button size="compact" lockedReason={lock} disabled={syncingBilling || access === 'unknown'} busy={syncingBilling} busyLabel="同期しています…" onClick={() => syncBilling()}>決済サービスと同期</Button>
               </div>
               {billingSyncNotice ? <p role="status" className={parts.status}>{billingSyncNotice}</p> : null}
               {billingSyncError ? <Notice tone="danger" className={parts.alertNoticePlacement} >{billingSyncError}</Notice> : null}
@@ -312,10 +312,10 @@ function RevenueColumns({ rows }: { rows: Array<{ label: string; yen: number; cu
 
 function revenueSourceLabel(pricing: 'stripe_actual' | 'list_price', lastSyncedAt: string | null): string {
   if (pricing === 'list_price') return '定価で数えています'
-  if (!lastSyncedAt) return 'Stripe の入金実績'
+  if (!lastSyncedAt) return '決済サービスの入金実績'
   const date = new Date(lastSyncedAt)
-  if (!Number.isFinite(date.getTime())) return 'Stripe の入金実績'
-  return `Stripe の入金実績（最後に取り込んだ日時 ${formatDateTime(date)}）`
+  if (!Number.isFinite(date.getTime())) return '決済サービスの入金実績'
+  return `決済サービスの入金実績（最後に取り込んだ日時 ${formatDateTime(date)}）`
 }
 
 /** 平均の初回返信（2.4 時間のように小数1桁の時間）。 */

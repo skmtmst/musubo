@@ -1,10 +1,11 @@
 'use client'
 
-import dynamic from 'next/dynamic'
+import dynamic from '@/components/shared/deferred-component'
 import { createContext, useContext, useEffect, useRef, useState, type ComponentType } from 'react'
 import Button from '@/components/shared/button'
 import ListState from '@/components/shared/list-state'
 import type { BroadcastFormProps } from './broadcast-form-props'
+import { loadComponentAssets } from '@/lib/load-component-assets'
 
 type Form = ComponentType<BroadcastFormProps>
 // 読み込んだコードだけを再利用し、フォームの実体・店舗情報・下書きは保存しない。
@@ -29,7 +30,7 @@ function FormLoadFailed(props: BroadcastFormProps) {
     setLoadError(false)
     try {
       // 失敗済みの読込み結果を使わず、コードの取得をやり直す。
-      const loaded = await import('./broadcast-form')
+      const loaded = await loadComponentAssets(() => import('./broadcast-form'))
       recoveredForm = loaded.default
       if (live.current) setRecovered(() => loaded.default)
     } catch {

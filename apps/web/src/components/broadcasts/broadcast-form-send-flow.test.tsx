@@ -69,7 +69,7 @@ describe('V8の5手順で送信を確定する', () => {
     const nav = container.querySelector('[aria-label="配信作成の進み"]') as HTMLElement
     expect(nav).toBeTruthy()
     expect(nav.querySelectorAll('li')).toHaveLength(5)
-    expect(nav.querySelector('[aria-current="step"]')?.textContent).toContain('配信対象')
+    expect(nav.querySelector('[aria-current="step"]')?.textContent).toContain('送る相手')
   })
   it('最終確認へ直接来ても未選択のままなら理由1行で止まり保存・送信しない', async () => {
     await render('confirm', false, false)
@@ -161,7 +161,7 @@ describe('V8の5手順で送信を確定する', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(650) }); await flush()
     const counted = mocks.preflight.mock.calls.at(-1)![0].segmentConditions
     expect(counted).toMatchObject({ operator: 'AND', rules: [{ type: 'tag_not_exists', value: 'exclude' }], groups: [{ operator: 'AND', rules: [{ type: 'is_following', value: true }], groups: [{ operator: 'OR', rules: [{ type: 'tag_exists', value: 'vip' }, { type: 'tag_exists', value: 'member' }] }] }] })
-    await click('下書きを保存する', container)
+    await click('下書きを保存', container)
     expect(mocks.create.mock.calls[0][0].segmentConditions).toEqual(counted)
   })
   it('上限の選択と人数は再確認と下書きへ渡り、既定の全員へ勝手に戻らない', async () => {
@@ -172,7 +172,7 @@ describe('V8の5手順で送信を確定する', () => {
     await act(async () => { fireEvent.change(input, {target:{value:'2'}}) }); await flush()
     await act(async () => { await vi.advanceTimersByTimeAsync(650) }); await flush()
     expect(mocks.preflight.mock.calls.at(-1)![0].deliveryLimit).toEqual({upToRemainingQuota:false,maxRecipients:2})
-    await click('下書きを保存する',container)
+    await click('下書きを保存',container)
     expect(mocks.create.mock.calls.at(-1)![0].messageOptions.deliveryLimit).toEqual({upToRemainingQuota:false,maxRecipients:2})
     expect(mocks.confirm).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled()
   })

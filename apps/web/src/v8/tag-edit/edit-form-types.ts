@@ -17,6 +17,7 @@ export interface TagEditHost {
   initialValues: TagEditorValues
   title: string
   saveLabel?: string
+  savingMode?: 'draft' | 'publish' | 'another' | null
   onSaveDraft?: (values: TagEditorValues) => void
   description: string
   notice?: ReactNode

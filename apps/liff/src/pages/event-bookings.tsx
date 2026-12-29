@@ -332,7 +332,7 @@ export default function EventBookings() {
                                   }}
                                   disabled={busy}
                                 >
-                                  時間を変える
+                                  時間を変更する
                                 </Button>
                                 <Button variant="card-danger"
                                   type="button"
@@ -394,7 +394,7 @@ export default function EventBookings() {
             ? '新しい時間の席を取れたときだけ、今の予約を取り消します。満席の時間へは変えられません。'
             : ''
         }
-        confirmLabel="この時間に変える"
+        confirmLabel="この時間に変更する"
         cancelLabel="閉じる"
         busy={busy}
         error={pendingChange?.changeError ?? undefined}

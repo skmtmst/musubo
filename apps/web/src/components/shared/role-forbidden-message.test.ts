@@ -10,6 +10,7 @@ import {
   forbiddenMessageForRole,
   loadFailureCopyForRole,
   loadFailureNoticeForRole,
+  specificForbiddenDetail,
   withPermissionFailureForRole,
 } from './role-forbidden-message'
 
@@ -174,6 +175,22 @@ describe('役割と Worker 権限に応じた 403 文の出し分け', () => {
     expect(billingFailureMessage(err403, '申込画面の表示', BILLING_CHECKOUT_FORBIDDEN, { role: 'owner', tenantWide: true, scope: 'hq', impersonation: { mode: 'read' } }))
       .toBe(PERMISSION_LOCK_REASON.impersonation)
   })
+
+  it.each(['constructor', 'toString', '__proto__'])(
+    '未登録の 403 code %s を継承プロパティと誤認せず役割ごとの案内文へ落とす',
+    (code) => {
+      const err = new ApiError(403, 'API error: 403', code)
+      expect(specificForbiddenDetail(err)).toBe('')
+      expect(forbiddenMessageForRole('admin', 'hq', { error: err }))
+        .toBe('この操作の権限がありません。統括の管理者に頼んでください。')
+      expect(describeApiFailureForRole(err, '保存', 'owner', 'store'))
+        .toBe(SELF_SCOPE_FORBIDDEN_MESSAGE)
+      expect(withPermissionFailureForRole(err, '代替文', 'admin', 'owner'))
+        .toBe('この操作の権限がありません。オーナーに頼んでください。')
+      expect(loadFailureNoticeForRole(err, '通知', 'owner', 'store'))
+        .toBe(`通知を見る権限がありません。${SELF_SCOPE_FORBIDDEN_MESSAGE}`)
+    },
+  )
 })
 
 it('削除済み会社の理由を運用者に案内する', () => {

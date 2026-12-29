@@ -180,8 +180,8 @@ export default function McpLogV8() {
           <thead>
             <TableHeadRow>
               <Th>日時</Th>
-              <Th>接続</Th>
               <Th>したこと</Th>
+              <Th>接続</Th>
               <Th grow>対象</Th>
               <Th><span className="sr-only">操作</span></Th>
             </TableHeadRow>
@@ -199,8 +199,8 @@ export default function McpLogV8() {
               return (
                 <Tr key={log.id} data-row-id={log.id}>
                   <Td>{at(log.at)}</Td>
-                  <Td title={log.connectionName}><TruncatedText value={log.connectionName} /></Td>
                   <Td><RowNameButton onClick={() => setEntry({ facts: { occurredAt: log.at, target: log.connectionName, status: state.label, reason: log.summary }, accountId: selectedAccountId })}><StatusBadge tone={state.tone}>{state.label}</StatusBadge></RowNameButton></Td>
+                  <Td title={log.connectionName}><TruncatedText value={log.connectionName} /></Td>
                   <Td grow title={log.summary}><TruncatedText value={log.summary} /></Td>
                   <ActionCell>
                     {items.length ? <RowMenu appearance="plain" label={`${at(log.at)} の記録の操作`} open={menuId === log.id} onOpenChange={(next) => setMenuId(next ? log.id : null)} items={items} /> : null}

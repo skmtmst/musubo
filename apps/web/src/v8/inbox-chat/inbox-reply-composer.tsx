@@ -7,7 +7,7 @@ import { useInboxPreview } from './use-reservation-warning'
 import { InboxResolvedText, InboxUnresolvedNotice } from './send-preview'
 import { CHAT_INSERT_TOKENS } from './chat-inserts'
 import { MessageBody } from '@/components/shared/message-insert-row'
-import { InsertText, type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
+import InsertTextField, { InsertText, type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
 import { terms } from '@/lib/terms'
 import { useRef } from 'react'
 import TemplatePicker from '@/components/chats/template-picker';
@@ -385,7 +385,7 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
             content={messageContent}
             tokenNames={tokenNames}
             extraTokens={interpolation.tokens}
-            contentEditor={<MessageBody><InboxDraftEditor ref={scheduleTextRef} aria-label="予約する本文" value={messageContent} onValueChange={setMessageContent} tokenNames={tokenNames} extraTokens={[...CHAT_INSERT_TOKENS, ...interpolation.tokens]} markUnknown disabled={scheduling || scheduleStale || !canInsertTemplate} />
+            contentEditor={<MessageBody><InsertTextField rows={3} ref={scheduleTextRef} aria-label="予約する本文" value={messageContent} onValueChange={setMessageContent} tokenNames={tokenNames} extraTokens={[...CHAT_INSERT_TOKENS, ...interpolation.tokens]} markUnknown disabled={scheduling || scheduleStale || !canInsertTemplate} />
               <InterpolationPicker catalog={interpolation.catalog} scopeKey={interpolation.scopeKey} onInsert={interpolation.insert} lockedReason={scheduleStale ? '対象が変わりました。閉じてから確認し直してください。' : interpolation.lockedReason} disabled={scheduling || scheduleStale || !canInsertTemplate} canChangeNow={interpolation.canChangeNow}/></MessageBody>}
             hasImage={Boolean(pendingImage)}
             attachmentLabel={pendingAttachment?.status === 'ready' ? `${pendingAttachment.kind === 'video' ? '動画' : 'ファイル'}「${pendingAttachment.name}」` : undefined}

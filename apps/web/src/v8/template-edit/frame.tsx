@@ -13,7 +13,6 @@ import HelpTip from '@/components/shared/help-tip'
 import StatusBadge from '@/components/shared/status-badge'
 import Button from '@/components/shared/button'
 import type { TemplateEditHost } from './host'
-import { CreateDialog } from '@/components/templates/create-dialog'
 import { PageFrame, PageHeading } from '@/components/templates/page-frame'
 import PreviewLauncher from '@/components/templates/preview-launcher'
 import { PreviewAside } from '@/components/templates/preview-visibility'
@@ -43,10 +42,7 @@ export function TemplateEditFrame({
   onComposerInsert,
   inputReason,
   missingInput,
-  window: inWindow,
 }: {
-  /** 渡すと、一覧の上に開く窓（幅960）で出す。中身と下の帯の操作は同じ。吹き出しの編集（composerHost）では使わない。 */
-  window?: { onClose: () => void; busy?: boolean; initialFocusId?: string }
   /** 必須入力が空の時だけ渡す。形式・長さの検査は各画面の保存時に保つ。 */
   inputReason?: string | null
   /**
@@ -89,12 +85,6 @@ export function TemplateEditFrame({
     {canSaveTemplate ? <span className={styles.composerTitleAccessories}><SaveErrorField names={["alsoSave","also_save"]}><ToggleField singleLine title="テンプレートとしても保存する" disabled={composerHost.busy} checked={effectiveAlsoSave} onChange={setAlsoSave}>テンプレートとしても保存する</ToggleField></SaveErrorField><HelpTip label="テンプレートとしても保存する">入れた中身をテンプレートの一覧にも残します。ほかの配信でも呼び出せます。</HelpTip></span> : <span />}
     <span className={styles.composerFooterActions} data-incomplete={(!missingInput && Boolean(inputReason)) || undefined}><Button disabled={composerHost.busy} onClick={composerHost.onCancel}>キャンセル</Button><Button variant="primary" disabled={composerHost.busy || (!missingInput && Boolean(inputReason))} disabledReason={missingInput ? undefined : inputReason} missingInput={missingInput} busy={composerHost.busy} onClick={() => { if (composerHost.busy || (!missingInput && Boolean(inputReason))) return; onComposerInsert?.(effectiveAlsoSave) }}><Check size={16} aria-hidden="true" />この吹き出しに入れる</Button></span>
   </div>}><div className={styles.composerSplit}><div className={styles.composerContent}>{band}{children}</div><aside className={styles.composerSide}>{sideContent}</aside></div></Drawer>
-  if (inWindow) return (
-    <CreateDialog title={title} help={description} notice={band} preview={preview || side ? content : undefined} previewLabel="届き方" boardId={boardId} busy={inWindow.busy} initialFocusId={inWindow.initialFocusId}
-      footerLead={footerInfo} footerActions={footerActions ?? <Button onClick={inWindow.onClose}>閉じる</Button>} onClose={inWindow.onClose}>
-      {children}
-    </CreateDialog>
-  )
   return (
     <PageFrame kind="create" boardId={boardId} hasFooter={Boolean(footerActions)}>
       {/* 板の頭に戻る（← テンプレートへ）は置かない。戻るのは上の帯のパンくずと下の帯の［キャンセル］（オーナー 2026-10-08）。 */}
