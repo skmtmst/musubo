@@ -58,6 +58,9 @@ const INQUIRY_SPAM_KEEP_DAYS = 30;
 const SELECT = `SELECT i.*, (SELECT COUNT(*) FROM ops_inquiry_messages m WHERE m.inquiry_id = i.id AND m.author_kind = 'ops') AS reply_count FROM ops_inquiries i`;
 
 export interface NewInquiry {
+  /** 添付を先に保存する時に、置き場の名前に使った番号。 */
+  id?: string;
+  attachments?: InquiryAttachment[];
   requestId: string | null;
   channel: 'form' | 'email';
   company: string;
@@ -73,19 +76,21 @@ export interface NewInquiry {
   droppedAttachments?: number;
 }
 
+export const newInquiryId = (): string => `inq_${crypto.randomUUID()}`;
+
 /** 1件を作る。同じ番号・同じメールがもう入っている時は、作らずに null を返す。 */
 export async function createInquiry(db: D1Database, input: NewInquiry): Promise<InquiryRow | null> {
-  const id = `inq_${crypto.randomUUID()}`;
+  const id = input.id ?? newInquiryId();
   const now = jstNow();
   const ticketNo = await nextSupportTicketNo(db);
   const result = await db
     .prepare(`INSERT INTO ops_inquiries
-                (id, ticket_no, request_id, channel, company, name, email, topic, subject, body, body_hash, dropped_attachments, source,
+                (id, ticket_no, request_id, channel, company, name, email, topic, subject, body, body_hash, attachments, dropped_attachments, source,
                  spam_reason, spam_at, thread_token, message_id, last_message_at, created_at, updated_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT DO NOTHING`)
     .bind(id, ticketNo, input.requestId, input.channel, input.company, input.name, input.email, input.topic, input.subject,
-      input.body, input.bodyHash, input.droppedAttachments ?? 0, input.source, input.spamReason, input.spamReason ? now : null,
+      input.body, input.bodyHash, JSON.stringify(input.attachments ?? []), input.droppedAttachments ?? 0, input.source, input.spamReason, input.spamReason ? now : null,
       crypto.randomUUID().replaceAll('-', ''), input.messageId, now, now, now)
     .run();
   return result.meta?.changes ? getInquiry(db, id) : null;
@@ -161,46 +166,40 @@ export async function listInquiryMessages(db: D1Database, inquiryId: string): Pr
 /** お客さまからの続き。対応が終わっていても「未対応」へ戻し、左のメニューの件数に出す。 */
 export async function addInquiryLeadMessage(
   db: D1Database,
-  input: { inquiryId: string; authorName: string; body: string; messageId: string; droppedAttachments: number },
-): Promise<string | null> {
+  input: { inquiryId: string; authorName: string; body: string; messageId: string; attachments: InquiryAttachment[]; droppedAttachments: number },
+): Promise<boolean> {
   const id = crypto.randomUUID();
   const now = jstNow();
   const [inserted] = await db.batch([
-    db.prepare(`INSERT INTO ops_inquiry_messages (id, inquiry_id, author_kind, author_name, body, dropped_attachments, delivery, message_id, created_at)
-                VALUES (?, ?, 'lead', ?, ?, ?, 'received', ?, ?) ON CONFLICT DO NOTHING`)
-      .bind(id, input.inquiryId, input.authorName, input.body, input.droppedAttachments, input.messageId, now),
+    db.prepare(`INSERT INTO ops_inquiry_messages (id, inquiry_id, author_kind, author_name, body, attachments, dropped_attachments, delivery, message_id, created_at)
+                VALUES (?, ?, 'lead', ?, ?, ?, ?, 'received', ?, ?) ON CONFLICT DO NOTHING`)
+      .bind(id, input.inquiryId, input.authorName, input.body, JSON.stringify(input.attachments), input.droppedAttachments, input.messageId, now),
     db.prepare(`UPDATE ops_inquiries SET stage = 'new', resolved_at = NULL, closed_at = NULL, last_message_at = ?, updated_at = ?
                  WHERE id = ? AND EXISTS (SELECT 1 FROM ops_inquiry_messages WHERE id = ?)`)
       .bind(now, now, input.inquiryId, id),
   ]);
-  return inserted.meta?.changes ? id : null;
-}
-
-export async function setInquiryAttachments(db: D1Database, input: { inquiryId: string; messageId: string | null; attachments: InquiryAttachment[]; lost: number }): Promise<void> {
-  const value = JSON.stringify(input.attachments);
-  await (input.messageId
-    ? db.prepare('UPDATE ops_inquiry_messages SET attachments = ?, dropped_attachments = dropped_attachments + ? WHERE id = ? AND inquiry_id = ?').bind(value, input.lost, input.messageId, input.inquiryId)
-    : db.prepare('UPDATE ops_inquiries SET attachments = ?, dropped_attachments = dropped_attachments + ? WHERE id = ?').bind(value, input.lost, input.inquiryId)).run();
+  return Boolean(inserted.meta?.changes);
 }
 
 export async function setInquiryReceivedMail(db: D1Database, id: string, status: 'sent' | 'failed'): Promise<void> {
   await db.prepare('UPDATE ops_inquiries SET received_mail = ? WHERE id = ?').bind(status, id).run();
 }
 
-/** 返信を「送信中」で残す。同じ文を送っている最中なら、2通にならないよう作らない。 */
+/** 返信を「送信中」で残す。別の返信を送っている最中か、同じ番号の返信がもうある時は作らない。 */
 export async function beginInquiryReply(
   db: D1Database,
-  input: { inquiryId: string; staffId: string; staffName: string; body: string; nextStage: SupportStage },
+  input: { id: string; inquiryId: string; staffId: string; staffName: string; body: string; nextStage: SupportStage },
   now = new Date(),
 ): Promise<InquiryMessage | null> {
-  const id = crypto.randomUUID();
+  const { id } = input;
   const at = toJstString(now);
   const result = await db
     .prepare(`INSERT INTO ops_inquiry_messages
                 (id, inquiry_id, author_kind, author_staff_id, author_name, body, delivery, next_stage, attempted_at, created_at)
               SELECT ?, ?, 'ops', ?, ?, ?, 'sending', ?, ?, ?
                WHERE NOT EXISTS (SELECT 1 FROM ops_inquiry_messages
-                                  WHERE inquiry_id = ? AND delivery = 'sending' AND julianday(attempted_at) >= julianday(?))`)
+                                  WHERE inquiry_id = ? AND delivery = 'sending' AND julianday(attempted_at) >= julianday(?))
+              ON CONFLICT DO NOTHING`)
     .bind(id, input.inquiryId, input.staffId, input.staffName, input.body, input.nextStage, at, at,
       input.inquiryId, toJstString(new Date(now.getTime() - INQUIRY_SEND_TIMEOUT_MS)))
     .run();
@@ -234,12 +233,13 @@ export async function finishInquiryReply(db: D1Database, message: InquiryMessage
     db.prepare(`UPDATE ops_inquiries
                    SET first_replied_at = COALESCE(first_replied_at, ?1), last_message_at = ?1, updated_at = ?1,
                        stage = CASE WHEN last_message_at > ?2 THEN stage ELSE ?3 END,
-                       resolved_at = CASE WHEN ?3 IN ('resolved', 'closed') AND last_message_at <= ?2 THEN COALESCE(resolved_at, ?1) ELSE resolved_at END,
-                       closed_at = CASE WHEN ?3 = 'closed' AND last_message_at <= ?2 THEN COALESCE(closed_at, ?1) ELSE closed_at END
+                       resolved_at = CASE WHEN last_message_at > ?2 THEN resolved_at WHEN ?3 IN ('resolved', 'closed') THEN COALESCE(resolved_at, ?1) ELSE NULL END,
+                       closed_at = CASE WHEN last_message_at > ?2 THEN closed_at WHEN ?3 = 'closed' THEN COALESCE(closed_at, ?1) ELSE NULL END
                  WHERE id = ?4`)
-      // 送っている間にお客さまの続きが届いた時は「未対応」のまま残す。
-      .bind(now, message.attempted_at ?? message.created_at, stage, message.inquiry_id),
-    db.prepare('DELETE FROM ops_inquiry_drafts WHERE inquiry_id = ?').bind(message.inquiry_id),
+      // 返信を書いた後にお客さまの続きが届いた時は「未対応」のまま残す。
+      .bind(now, message.created_at, stage, message.inquiry_id),
+    // 返信を書いた後に保存した、別の下書きは消さない。
+    db.prepare('DELETE FROM ops_inquiry_drafts WHERE inquiry_id = ? AND updated_at <= ?').bind(message.inquiry_id, message.created_at),
   ]);
 }
 
@@ -283,24 +283,24 @@ export async function saveInquiryDraft(db: D1Database, input: { inquiryId: strin
   return getInquiryDraft(db, input.inquiryId);
 }
 
-/** 相手ごとの、終わっていない件数。迷惑の疑いは入っている数そのもの。 */
-export async function openSupportCounts(db: D1Database): Promise<{ tenant: number; lead: number; spam: number }> {
+/** 契約前の方の件数。終わっていない件数・未対応の件数と、迷惑の疑いに入っている数。 */
+export async function inquiryCounts(db: D1Database): Promise<{ open: number; untouched: number; spam: number }> {
   const row = await db
-    .prepare(`SELECT (SELECT COUNT(*) FROM hq_support_requests WHERE stage NOT IN ('resolved', 'closed')) AS tenant,
-                     (SELECT COUNT(*) FROM ops_inquiries WHERE spam_reason IS NULL AND stage NOT IN ('resolved', 'closed')) AS lead,
+    .prepare(`SELECT (SELECT COUNT(*) FROM ops_inquiries WHERE spam_reason IS NULL AND stage NOT IN ('resolved', 'closed')) AS open,
+                     (SELECT COUNT(*) FROM ops_inquiries WHERE spam_reason IS NULL AND stage = 'new') AS untouched,
                      (SELECT COUNT(*) FROM ops_inquiries WHERE spam_reason IS NOT NULL) AS spam`)
-    .first<{ tenant: number; lead: number; spam: number }>();
-  return { tenant: row?.tenant ?? 0, lead: row?.lead ?? 0, spam: row?.spam ?? 0 };
+    .first<{ open: number; untouched: number; spam: number }>();
+  return { open: row?.open ?? 0, untouched: row?.untouched ?? 0, spam: row?.spam ?? 0 };
 }
 
-/** 左のメニューの札に出す件数。申込は承認待ち、お問い合わせは未対応だけを数える。 */
-export async function opsMenuCounts(db: D1Database): Promise<{ applications: number; support: number }> {
+/** 承認待ちの申込と、契約者のお問い合わせの件数。 */
+export async function opsWaitingCounts(db: D1Database): Promise<{ applications: number; open: number; untouched: number }> {
   const row = await db
     .prepare(`SELECT (SELECT COUNT(*) FROM registration_applications WHERE status = 'pending') AS applications,
-                     (SELECT COUNT(*) FROM hq_support_requests WHERE stage = 'new')
-                       + (SELECT COUNT(*) FROM ops_inquiries WHERE stage = 'new' AND spam_reason IS NULL) AS support`)
-    .first<{ applications: number; support: number }>();
-  return { applications: row?.applications ?? 0, support: row?.support ?? 0 };
+                     (SELECT COUNT(*) FROM hq_support_requests WHERE stage NOT IN ('resolved', 'closed')) AS open,
+                     (SELECT COUNT(*) FROM hq_support_requests WHERE stage = 'new') AS untouched`)
+    .first<{ applications: number; open: number; untouched: number }>();
+  return { applications: row?.applications ?? 0, open: row?.open ?? 0, untouched: row?.untouched ?? 0 };
 }
 
 export async function countRecentSpamInquiries(db: D1Database, since: Date): Promise<number> {

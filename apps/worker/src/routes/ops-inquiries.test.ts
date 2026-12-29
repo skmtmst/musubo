@@ -192,6 +192,37 @@ describe('運営からの返信', () => {
     expect(replies.map((r) => r.status).sort()).toEqual([201, 409]);
     expect(sent).toHaveLength(2);
   });
+  it('同じ番号で押し直した返信は、送らずに前の結果を返す', async () => {
+    await submit();
+    const [{ id }] = await list();
+    const input = json({ body: '返信', requestId: crypto.randomUUID() });
+    for (let i = 0; i < 2; i += 1) expect(await data(await request(`/api/ops/support/tickets/${id}/reply`, input))).toMatchObject({ mailSent: true });
+    expect(sent).toHaveLength(2);
+    expect((await detail(id)).messages).toHaveLength(1);
+  });
+  it('送った後に記録できなかった返信は、届いていないと決めつけない', async () => {
+    await submit();
+    const [{ id }] = await list();
+    await request(`/api/ops/support/tickets/${id}/reply`, json({ body: '返信' }));
+    testDb.raw.prepare("UPDATE ops_inquiry_messages SET delivery = 'sending', attempted_at = '2026-01-01T00:00:00.000+09:00'").run();
+    expect((await detail(id)).messages[0]).toMatchObject({ failed: true, unconfirmed: true });
+  });
+  it('送り直しは、別の下書きを消さず、後から届いた続きを未対応のまま残し、クローズした件には送らない', async () => {
+    await submit();
+    const [{ id }] = await list();
+    sendFails = true;
+    await request(`/api/ops/support/tickets/${id}/reply`, json({ body: '返信A' }));
+    sendFails = false;
+    await request(`/api/ops/support/tickets/${id}/draft`, json({ body: '別の文B' }, 'PUT'));
+    await new Promise((done) => { setTimeout(done, 5); });
+    await mail({ subject: '（#MB-0001）', body: 'まだですか' });
+    const url = `/api/ops/support/tickets/${id}/messages/${(await detail(id)).messages[0].id}/resend`;
+    await request(`/api/ops/support/tickets/${id}`, json({ stage: 'closed' }, 'PATCH'));
+    expect((await request(url, { method: 'POST' })).status).toBe(409);
+    await request(`/api/ops/support/tickets/${id}`, json({ stage: 'new' }, 'PATCH'));
+    expect(await data(await request(url, { method: 'POST' }))).toEqual({ mailSent: true });
+    expect(await detail(id)).toMatchObject({ ticket: { stage: 'new', closedAt: null }, draft: { body: '別の文B' } });
+  });
   it('運営でない人・閲覧のみの人には使わせない', async () => {
     await submit();
     const [{ id }] = await list();
@@ -224,6 +255,10 @@ describe('メールで届いた物', () => {
     ['結果が無い', null], ['不合格', 'mx.cloudflare.net; dmarc=fail header.from=example.com; spf=fail smtp.mailfrom=example.com'],
     ['別のドメインの合格', 'mx.cloudflare.net; dkim=pass header.d=evil.example; spf=pass smtp.mailfrom=x@evil.example'],
     ['別のサーバーが付けた結果', 'mail.evil.example; dmarc=pass header.from=example.com'],
+    ['引用符の中の合格', 'mx.cloudflare.net; dmarc=fail header.from=example.com; spf=pass smtp.mailfrom="a;dmarc=pass header.from=example.com "@evil.example'],
+    ['注釈を閉じる文字の後の合格', 'mx.cloudflare.net; spf=fail (x);dmarc=pass header.from=example.com ( y) smtp.mailfrom=evil.example; dmarc=fail header.from=example.com'],
+    ['DMARC が不合格で DKIM だけ合格', 'mx.cloudflare.net; dkim=pass header.d=example.com; dmarc=fail header.from=example.com'],
+    ['下の階層のドメインの合格', 'mx.cloudflare.net; dkim=pass header.d=evil.example.com'],
     ['注釈の中の合格', 'mx.cloudflare.net; spf=fail (x; dmarc=pass header.from=example.com) smtp.mailfrom=evil.example'],
   ])('差出人が本物と確かめられない時は、前のやり取りに入れず、返信もしない（%s）', async (_name, auth) => {
     await submit();
@@ -232,6 +267,19 @@ describe('メールで届いた物', () => {
     expect((await detail(id)).messages).toHaveLength(0);
     expect((await list('spam'))[0].lead.spamReason).toBe('差出人が本物か確かめられない');
     expect(sent).toHaveLength(1);
+  });
+  it('相手の番号に改行が入っていても、送るメールのヘッダーに載せない', async () => {
+    await mail({ id: '=?utf-8?q?<a@b>=0D=0ABcc:_v@v.com?=' });
+    expect(sent).toHaveLength(1);
+    expect(JSON.stringify(sent[0].headers)).not.toMatch(/Bcc|\\r|\\n/);
+    expect(sent[0].headers['In-Reply-To']).toBeUndefined();
+  });
+  it('偽物が先に同じ番号を使っても、本物を捨てない', async () => {
+    await mail({ id: '<same@example.com>', auth: null });
+    await mail({ id: '<same@example.com>' });
+    await mail({ id: '<same@example.com>' });
+    expect(await list()).toHaveLength(1);
+    expect(await list('spam')).toHaveLength(1);
   });
   it('番号だけを書いた別の人のメールは、前のやり取りに入れない', async () => {
     await submit();
@@ -289,6 +337,13 @@ describe('迷惑の疑い・件数・保存期限', () => {
     expect((await data(await request('/api/ops/support/summary'))).byStage).toMatchObject({ all: 1, new: 1 });
     const tenant = await data(await request('/api/ops/support/tickets'));
     expect(tenant.map((t: { id: string }) => t.id)).toEqual(['t1']);
+  });
+  it('契約前の方の表が無くても、契約者の件数と左のメニューは出す', async () => {
+    testDb.raw.exec('PRAGMA foreign_keys = OFF; DROP TABLE ops_inquiry_drafts; DROP TABLE ops_inquiry_messages; DROP TABLE ops_inquiries;');
+    expect(await data(await request('/api/ops/menu-counts'))).toEqual({ applications: 0, support: 0 });
+    const summary = await request('/api/ops/support/summary');
+    expect(summary.status).toBe(200);
+    expect((await data(summary)).openByAudience).toBeUndefined();
   });
   it('最後のやり取りから2年、迷惑の疑いは30日で、添付ごと消す', async () => {
     await submit(); await submit({ seconds: 0, body: '別の内容' });

@@ -1132,8 +1132,8 @@ export type {
 export {
   addInquiryLeadMessage, beginInquiryReply, countRecentSpamInquiries, createInquiry, deleteInquiry, expiredInquiryIds, findInquiryForMail,
   finishInquiryReply, forgetOldBlockedSenders, getInquiry, getInquiryDraft, getInquiryMessage, hasInquiryMail, hasInquiryRequest,
-  INQUIRY_SEND_TIMEOUT_MS, inquirySenderHistory, listInquiries, listInquiryMessages, openSupportCounts, opsMenuCounts, retryInquiryReply,
-  saveInquiryDraft, setInquiryAttachments, setInquiryReceivedMail, setInquirySpam, updateInquiry,
+  INQUIRY_SEND_TIMEOUT_MS, inquirySenderHistory, listInquiries, listInquiryMessages, inquiryCounts, newInquiryId, opsWaitingCounts, retryInquiryReply,
+  saveInquiryDraft, setInquiryReceivedMail, setInquirySpam, updateInquiry,
 } from './ops-inquiries';
 export type { InquiryAttachment, InquiryMessage, InquiryRow, NewInquiry } from './ops-inquiries';
 export {

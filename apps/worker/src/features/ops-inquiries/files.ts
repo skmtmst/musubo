@@ -1,5 +1,5 @@
 import type { Attachment } from 'postal-mime';
-import { setInquiryAttachments, type InquiryAttachment } from '@line-crm/db';
+import type { InquiryAttachment } from '@line-crm/db';
 import { logger } from '@line-crm/shared/server';
 import { validateAccountEmailAttachment } from '../../services/account-email-attachments.js';
 
@@ -16,20 +16,20 @@ export function acceptedFiles(files: Attachment[]): { files: Attachment[]; dropp
   return { files: kept, dropped: files.length - kept.length };
 }
 
-export async function storeFiles(env: { DB: D1Database; IMAGES: R2Bucket }, inquiryId: string, messageId: string | null, files: Attachment[]): Promise<void> {
-  if (!files.length) return;
+/** 添付を先に置き場へ入れる。文と添付の記録は、その後に1回で書く。 */
+export async function storeFiles(images: R2Bucket, inquiryId: string, files: Attachment[]): Promise<{ attachments: InquiryAttachment[]; lost: number }> {
   const attachments: InquiryAttachment[] = [];
   for (const file of files) {
     const key = `${PREFIX}${inquiryId}/${crypto.randomUUID()}`;
     try {
-      await env.IMAGES.put(key, file.content as ArrayBuffer, { httpMetadata: { contentType: file.mimeType } });
+      await images.put(key, file.content as ArrayBuffer, { httpMetadata: { contentType: file.mimeType } });
       attachments.push({ key, name: file.filename || '添付', mimeType: file.mimeType });
     } catch {
       // 添付が保存できなくても、文は届いたことにする。取れなかった数は画面に出す。
       logger.error('ops_inquiries.attachment_store_failed');
     }
   }
-  await setInquiryAttachments(env.DB, { inquiryId, messageId, attachments, lost: files.length - attachments.length });
+  return { attachments, lost: files.length - attachments.length };
 }
 
 export function readAttachments(raw: string): InquiryAttachment[] {

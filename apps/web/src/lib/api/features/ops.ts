@@ -169,7 +169,7 @@ export const opsMethods = {
       /** 新規のお客さまの1件を、迷惑の疑いへ移す・お問い合わせに戻す。 */
       markSpam: (id: string, spam: boolean) =>
         fetchApi<ApiResponse<{ ticketLabel: string }>>(`/api/ops/support/tickets/${encodeURIComponent(id)}/spam`, { method: 'POST', body: JSON.stringify({ spam }) }),
-      reply: (id: string, input: { body: string; nextStage?: OpsSupportStage }) =>
+      reply: (id: string, input: { body: string; nextStage?: OpsSupportStage; requestId?: string }) =>
         fetchApi<ApiResponse<{ ticket: OpsSupportTicket; message: OpsSupportMessage; mailSent: boolean; mailSkippedReason: 'no_email' | 'send_failed' | null }>>(`/api/ops/support/tickets/${encodeURIComponent(id)}/reply`, { method: 'POST', body: JSON.stringify(input) }),
       /** 相手に届かなかった返信を、同じ文でもう一度送る。 */
       resend: (id: string, messageId: string) =>

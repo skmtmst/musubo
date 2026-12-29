@@ -171,6 +171,8 @@ export type OpsSupportMessage = {
   deliveredVia: string[]
   /** メールで届けられなかった返信。 */
   failed?: boolean
+  /** 送った結果が分からない返信。相手に届いているかもしれない。 */
+  unconfirmed?: boolean
   createdAt: string
 }
 

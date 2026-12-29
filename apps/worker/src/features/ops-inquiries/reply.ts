@@ -1,5 +1,5 @@
 import {
-  beginInquiryReply, finishInquiryReply, formatTicketNo, listInquiryMessages, retryInquiryReply,
+  beginInquiryReply, finishInquiryReply, formatTicketNo, getInquiryMessage, listInquiryMessages, retryInquiryReply,
   type InquiryMessage, type InquiryRow, type SupportStage,
 } from '@line-crm/db';
 import { logger } from '@line-crm/shared/server';
@@ -25,10 +25,13 @@ async function deliver(env: Env['Bindings'], inquiry: InquiryRow, message: Inqui
 
 type Staff = { id: string; name: string };
 
-/** 返信を送る。いま別の返信を送っている最中なら null。 */
-export async function replyToInquiry(env: Env['Bindings'], inquiry: InquiryRow, staff: Staff, input: { body: string; nextStage: SupportStage }): Promise<{ message: InquiryMessage; sent: boolean } | null> {
+/** 返信を送る。同じ番号の返信は1回だけ送る。いま別の返信を送っている最中なら null。 */
+export async function replyToInquiry(env: Env['Bindings'], inquiry: InquiryRow, staff: Staff, input: { id: string; body: string; nextStage: SupportStage }): Promise<{ message: InquiryMessage; sent: boolean } | null> {
   const message = await beginInquiryReply(env.DB, { inquiryId: inquiry.id, staffId: staff.id, staffName: staff.name, ...input });
-  return message ? { message, sent: await deliver(env, inquiry, message) } : null;
+  if (message) return { message, sent: await deliver(env, inquiry, message) };
+  // 通信が切れて押し直した時は、前の結果をそのまま返す。
+  const before = await getInquiryMessage(env.DB, inquiry.id, input.id);
+  return before && before.body === input.body && before.delivery !== 'sending' ? { message: before, sent: before.delivery === 'sent' } : null;
 }
 
 /** 送れなかった返信を、同じ文でもう一度送る。送れない返信でなければ null。 */

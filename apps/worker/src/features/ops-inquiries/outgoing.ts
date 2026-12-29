@@ -4,17 +4,21 @@ import type { Env } from '../../worker-env.js';
 import { inquiryReceivedMail } from '../../services/musubo-inquiry-mail.js';
 import { supportOperatorMailHtml } from '../../services/musubo-notice-mails.js';
 import { sendPlainMail } from '../../services/plain-mail.js';
-import { threadHeader } from './rules.js';
+import { safeMessageId, threadHeader } from './rules.js';
 
 type Bindings = Env['Bindings'];
 
 export const inquiryAddress = (env: Bindings): string | null => env.INQUIRY_EMAIL?.trim().toLowerCase() || null;
+
+/** 受けるアドレスと送る口の両方がそろっている時だけ受け付ける。片方だけだと、受け付けても返事ができない。 */
+export const inquiryReady = (env: Bindings): boolean => Boolean(inquiryAddress(env) && env.EMAIL);
 
 /** お問い合わせの相手へ1通送る。返ってきたメールを同じ件へ入れられるよう、件ごとの印を付ける。 */
 export async function sendToLead(env: Bindings, inquiry: InquiryRow, mail: { subject: string; html: string; text: string }, automatic: boolean): Promise<string> {
   const from = inquiryAddress(env);
   if (!from || !env.EMAIL) throw new Error('inquiry_mail_not_configured');
   const mark = threadHeader(inquiry.thread_token, from);
+  const original = safeMessageId(inquiry.message_id);
   const result = await env.EMAIL.send({
     from: { email: from, name: 'musubo' },
     to: inquiry.email,
@@ -22,8 +26,8 @@ export async function sendToLead(env: Bindings, inquiry: InquiryRow, mail: { sub
     html: mail.html,
     text: mail.text,
     headers: {
-      References: inquiry.message_id ? `${inquiry.message_id} ${mark}` : mark,
-      ...(inquiry.message_id ? { 'In-Reply-To': inquiry.message_id } : {}),
+      References: original ? `${original} ${mark}` : mark,
+      ...(original ? { 'In-Reply-To': original } : {}),
       ...(automatic ? { 'Auto-Submitted': 'auto-replied' } : {}),
     },
   });

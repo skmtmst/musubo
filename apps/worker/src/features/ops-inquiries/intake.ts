@@ -4,6 +4,9 @@ import { sha256Hex } from '../../middleware/auth/credentials/auth.js';
 import { notifyOperators, sendReceived } from './outgoing.js';
 import { formSpamReason, sameTextKey, type InquiryForm } from './rules.js';
 
+/** IPv6 は1人が無数の番号を持てるので、契約ごとの前半分で数える。 */
+const networkOf = (ip: string | null): string => !ip ? 'unknown' : ip.includes(':') ? ip.toLowerCase().split(':').slice(0, 4).join(':') : ip;
+
 const HOUR_MS = 60 * 60_000;
 const IP_PER_HOUR = 5;
 const EMAIL_PER_DAY = 5;
@@ -16,7 +19,7 @@ export async function acceptInquiryForm(
 ): Promise<IntakeResult> {
   // 通信が切れて押し直した時は、同じ番号で届く。回数にも数えない。
   if (await hasInquiryRequest(env.DB, form.requestId)) return 'accepted';
-  if (await bumpAuthThrottle(env.DB, `inquiry:ip:${await sha256Hex(ip ?? 'unknown')}`, HOUR_MS) > IP_PER_HOUR) return 'too_many_hour';
+  if (await bumpAuthThrottle(env.DB, `inquiry:ip:${await sha256Hex(networkOf(ip))}`, HOUR_MS) > IP_PER_HOUR) return 'too_many_hour';
   if (await bumpAuthThrottle(env.DB, `inquiry:mail:${await sha256Hex(form.email)}`, 24 * HOUR_MS) > EMAIL_PER_DAY) return 'too_many_day';
   const bodyHash = await sha256Hex(sameTextKey(form.body));
   const inquiry = await createInquiry(env.DB, {

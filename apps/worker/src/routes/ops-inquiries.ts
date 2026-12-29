@@ -1,7 +1,7 @@
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import {
   countSupportTicketsByStage, formatTicketNo, getInquiry, getInquiryDraft, INQUIRY_SEND_TIMEOUT_MS, listInquiries, listInquiryMessages,
-  openSupportCounts, opsMenuCounts, recordPlatformAudit, saveInquiryDraft, setInquirySpam, SUPPORT_PRIORITIES, SUPPORT_PRIORITY_LABELS,
+  inquiryCounts, opsWaitingCounts, recordPlatformAudit, saveInquiryDraft, setInquirySpam, SUPPORT_PRIORITIES, SUPPORT_PRIORITY_LABELS,
   SUPPORT_STAGE_LABELS, SUPPORT_STAGES, supportTicketKpis, updateInquiry,
   type InquiryMessage, type InquiryRow, type SupportPriority, type SupportStage,
 } from '@line-crm/db';
@@ -58,7 +58,7 @@ function serializeMessage(c: Context<Env>, message: InquiryMessage) {
     id: message.id, authorKind: message.author_kind === 'ops' ? 'ops' : 'tenant', authorName: message.author_name,
     body: withDropped(message.body, message.dropped_attachments),
     attachments: attachmentsOf(baseOf(c), message.inquiry_id, message.id, message.attachments),
-    deliveredVia: message.delivery === 'sent' ? ['email'] : [], failed: message.delivery === 'failed' || stuck, createdAt: message.created_at,
+    deliveredVia: message.delivery === 'sent' ? ['email'] : [], failed: message.delivery === 'failed' || stuck, unconfirmed: stuck, createdAt: message.created_at,
   };
 }
 
@@ -82,14 +82,20 @@ const forInquiryWrite = (handler: Handler): MiddlewareHandler<Env> => forInquiry
 
 const missing = (c: Context<Env>) => c.json({ success: false, error: 'お問い合わせが見つかりません' }, 404);
 
-opsInquiries.get('/api/ops/menu-counts', async (c) => c.json({ success: true, data: await opsMenuCounts(c.env.DB) }));
+/** 契約前の方の件数が数えられない時も、契約者のお問い合わせと左のメニューは止めない。 */
+const leadCounts = (db: D1Database) => inquiryCounts(db).catch(() => { logger.error('ops_inquiries.count_failed'); return null; });
+
+opsInquiries.get('/api/ops/menu-counts', async (c) => {
+  const [waiting, lead] = await Promise.all([opsWaitingCounts(c.env.DB), leadCounts(c.env.DB)]);
+  return c.json({ success: true, data: { applications: waiting.applications, support: waiting.untouched + (lead?.untouched ?? 0) } });
+});
 
 opsInquiries.get('/api/ops/support/summary', async (c) => {
   const source = audienceOf(c) ?? 'tenant';
-  const [byStage, kpis, openByAudience] = await Promise.all([
-    countSupportTicketsByStage(c.env.DB, source), supportTicketKpis(c.env.DB, supportMonthStarts(), source), openSupportCounts(c.env.DB),
+  const [byStage, kpis, waiting, lead] = await Promise.all([
+    countSupportTicketsByStage(c.env.DB, source), supportTicketKpis(c.env.DB, supportMonthStarts(), source), opsWaitingCounts(c.env.DB), leadCounts(c.env.DB),
   ]);
-  return c.json({ success: true, data: { byStage, kpis, openByAudience } });
+  return c.json({ success: true, data: { byStage, kpis, ...(lead ? { openByAudience: { tenant: waiting.open, lead: lead.open, spam: lead.spam } } : {}) } });
 });
 
 opsInquiries.get('/api/ops/support/tickets', async (c, next) => {
@@ -166,7 +172,7 @@ opsInquiries.post('/api/ops/support/tickets/:id/spam', forInquiryWrite(async (c)
 }));
 
 opsInquiries.post('/api/ops/support/tickets/:id/reply', forInquiryWrite(async (c) => {
-  const body = await c.req.json<{ body?: unknown; nextStage?: unknown }>().catch(() => null);
+  const body = await c.req.json<{ body?: unknown; nextStage?: unknown; requestId?: unknown }>().catch(() => null);
   const text = typeof body?.body === 'string' ? body.body.trim() : '';
   if (!text) return inputError(c, { success: false, error: '返信を入力してください' }, 400, ['body']);
   if (text.length > REPLY_MAX) return inputError(c, { success: false, error: `返信は${REPLY_MAX}文字以内で入力してください` }, 400, ['body']);
@@ -175,8 +181,9 @@ opsInquiries.post('/api/ops/support/tickets/:id/reply', forInquiryWrite(async (c
   if (!row) return missing(c);
   if (row.spam_reason) return c.json({ success: false, error: '迷惑の疑いで分けています。返信するには、先に「迷惑メールではない」を押してください' }, 409);
   if (row.stage === 'closed') return c.json({ success: false, error: 'クローズしたお問い合わせには返信できません。先に状態を戻してください' }, 409);
+  const requestId = typeof body?.requestId === 'string' && /^[0-9a-f-]{36}$/i.test(body.requestId) ? body.requestId.toLowerCase() : crypto.randomUUID();
   const staff = c.get('staff');
-  const result = await replyToInquiry(c.env, row, staff, { body: text, nextStage: isStage(body?.nextStage) ? body.nextStage : 'waiting' });
+  const result = await replyToInquiry(c.env, row, staff, { id: requestId, body: text, nextStage: isStage(body?.nextStage) ? body.nextStage : 'waiting' });
   if (!result) return c.json({ success: false, error: '前の返信を送っている途中です。少し待ってから、もう一度押してください' }, 409);
   const after = (await getInquiry(c.env.DB, row.id))!;
   await audit(c, 'ticket.reply', after, { sent: result.sent });
@@ -188,6 +195,7 @@ opsInquiries.post('/api/ops/support/tickets/:id/messages/:messageId/resend', for
   const row = await getInquiry(c.env.DB, c.req.param('id')!);
   if (!row) return missing(c);
   if (row.spam_reason) return c.json({ success: false, error: '迷惑の疑いで分けています。先に「迷惑メールではない」を押してください' }, 409);
+  if (row.stage === 'closed') return c.json({ success: false, error: 'クローズしたお問い合わせには返信できません。先に状態を戻してください' }, 409);
   const result = await resendInquiryReply(c.env, row, c.req.param('messageId')!);
   if (!result) return c.json({ success: false, error: 'この返信は、もう送ってあるか、いま送っている途中です。読み直してください' }, 409);
   await audit(c, 'ticket.reply', row, { sent: result.sent, resend: true });

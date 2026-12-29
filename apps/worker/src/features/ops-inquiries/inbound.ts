@@ -1,15 +1,16 @@
-import { addInquiryLeadMessage, bumpAuthThrottle, createInquiry, findInquiryForMail, hasInquiryMail, inquirySenderHistory } from '@line-crm/db';
+import { addInquiryLeadMessage, bumpAuthThrottle, createInquiry, findInquiryForMail, hasInquiryMail, inquirySenderHistory, newInquiryId } from '@line-crm/db';
 import { logger } from '@line-crm/shared/server';
 import type { Env } from '../../worker-env.js';
 import { sha256Hex } from '../../middleware/auth/credentials/auth.js';
 import { hashMail, mailText, parseStoreMail } from '../store-mail/index.js';
 import { acceptedFiles, storeFiles } from './files.js';
 import { inquiryAddress, notifyOperators, sendReceived } from './outgoing.js';
-import { EMAIL_SHAPE, isSenderAuthenticated, mailSpamReason, sameTextKey, threadTokens, ticketNoInSubject, withoutQuote } from './rules.js';
+import { EMAIL_SHAPE, isSenderAuthenticated, mailSpamReason, safeMessageId, sameTextKey, threadTokens, ticketNoInSubject, withoutQuote } from './rules.js';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const BODY_MAX = 10_000;
 const NEW_PER_DAY = 5;
+const ANY_PER_DAY = 40;
 const DAY_MS = 24 * 60 * 60_000;
 
 export const isInquiryRecipient = (to: string, env: Env['Bindings']): boolean => inquiryAddress(env) === to.trim().toLowerCase();
@@ -28,10 +29,13 @@ export async function receiveInquiryMail(message: ForwardableEmailMessage, env: 
     logger.log('ops_inquiries.automatic_mail_skipped');
     return;
   }
-  const messageId = mail.messageId?.trim().slice(0, 500) || `<${await hashMail(raw)}@received>`;
-  if (await hasInquiryMail(env.DB, messageId)) return;
-
   const authenticated = isSenderAuthenticated(mail.headers, sender);
+  // 相手の番号を使うのは、本物と確かめられた時だけ。偽物に先に使われて、本物が「取り込み済み」で消えるのを防ぐ。
+  const messageId = (authenticated ? safeMessageId(mail.messageId) : null) ?? `raw:${await hashMail(raw)}`;
+  if (await hasInquiryMail(env.DB, messageId)) return;
+  const senderKey = await sha256Hex(sender);
+  if (await bumpAuthThrottle(env.DB, `inquiry:any-mail:${senderKey}`, DAY_MS) > ANY_PER_DAY) return message.setReject('1日に受け取れる数を超えました');
+
   const subject = (mail.subject || '（件名なし）').replace(/\s+/g, ' ').trim().slice(0, 200);
   const name = (mail.from?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
   const full = mailText(mail).slice(0, BODY_MAX * 2);
@@ -43,27 +47,28 @@ export async function receiveInquiryMail(message: ForwardableEmailMessage, env: 
     : null;
   if (existing) {
     const body = withoutQuote(full).slice(0, BODY_MAX) || '（本文はありません）';
-    const id = await addInquiryLeadMessage(env.DB, {
-      inquiryId: existing.id, body, messageId, droppedAttachments: dropped,
+    const stored = await storeFiles(env.IMAGES, existing.id, files);
+    const added = await addInquiryLeadMessage(env.DB, {
+      inquiryId: existing.id, body, messageId, attachments: stored.attachments, droppedAttachments: dropped + stored.lost,
       authorName: sender === existing.email ? existing.name : `${name || sender}（${sender}）`,
     });
-    if (!id) return;
-    await storeFiles(env, existing.id, id, files);
-    await notifyOperators(env, existing, { body, followUp: true });
+    if (added) await notifyOperators(env, existing, { body, followUp: true });
     return;
   }
 
   const body = full.trim().slice(0, BODY_MAX);
   const bodyHash = await sha256Hex(sameTextKey(body));
   const history = await inquirySenderHistory(env.DB, sender, bodyHash);
-  const many = await bumpAuthThrottle(env.DB, `inquiry:new-mail:${await sha256Hex(sender)}`, DAY_MS) > NEW_PER_DAY;
+  const many = await bumpAuthThrottle(env.DB, `inquiry:new-mail:${senderKey}`, DAY_MS) > NEW_PER_DAY;
+  const id = newInquiryId();
+  const stored = await storeFiles(env.IMAGES, id, many ? [] : files);
   const inquiry = await createInquiry(env.DB, {
-    requestId: null, channel: 'email', company: '', name, email: sender, topic: 'メール', subject, body, bodyHash, source: null, messageId,
-    droppedAttachments: dropped,
+    id, requestId: null, channel: 'email', company: '', name, email: sender, topic: 'メール', subject, body, bodyHash, source: null, messageId,
+    attachments: stored.attachments, droppedAttachments: dropped + stored.lost + (many ? files.length : 0),
     spamReason: mailSpamReason({ authenticated, body }, history) ?? (many ? '1日に6通以上届いている' : null),
   });
   if (!inquiry) return;
-  await storeFiles(env, inquiry.id, null, files);
-  await sendReceived(env, inquiry);
+  // ここから先で失敗しても、届いた物は一覧に残っている。
+  await sendReceived(env, inquiry).catch(() => { logger.error('ops_inquiries.received_mail_record_failed'); });
   await notifyOperators(env, inquiry, { body: body || '（本文はありません）', followUp: false });
 }

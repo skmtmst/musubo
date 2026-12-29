@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { acceptInquiryForm, inquiryAddress, readInquiryForm } from '../features/ops-inquiries/index.js';
+import { acceptInquiryForm, inquiryReady, readInquiryForm } from '../features/ops-inquiries/index.js';
 import { clientIp } from '../services/admin-session.js';
 import { verifyTurnstile } from '../services/turnstile.js';
 import type { Env } from '../worker-env.js';
@@ -17,7 +17,7 @@ export function inquiryCorsOrigin(env: { INQUIRY_SITE_ORIGIN?: string }, origin:
 
 publicInquiries.post(PATH, async (c) => {
   const site = c.env.INQUIRY_SITE_ORIGIN?.trim();
-  if (!site || !inquiryAddress(c.env)) return c.json({ success: false, error: 'いまは受け付けられません' }, 503);
+  if (!site || !inquiryReady(c.env)) return c.json({ success: false, error: 'いまは受け付けられません' }, 503);
   if (c.req.header('origin') !== site) return c.json({ success: false, error: '送信元を確認できません' }, 403);
   const raw = await c.req.text();
   if (raw.length > MAX_BYTES) return c.json({ success: false, error: '内容が長すぎます' }, 413);

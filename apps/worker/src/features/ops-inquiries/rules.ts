@@ -60,23 +60,30 @@ export function mailSpamReason(input: { authenticated: boolean; body: string }, 
 
 /**
  * 差出人を名乗るだけの偽物を分ける。受け取った Cloudflare が一番上に付けた結果だけを見る（下の行は送り主が書けるため）。
- * DMARC の合格か、差出人と同じドメインの DKIM・SPF の合格を本物とみなす。
+ * DMARC の結果があればそれだけに従い、無い時は、差出人と同じドメインの DKIM・SPF の合格を本物とみなす。
  */
 export function isSenderAuthenticated(headers: Array<{ key: string; value: string }>, sender: string): boolean {
-  const result = headers.find((header) => header.key.toLowerCase() === 'authentication-results')?.value ?? '';
-  if (!/^\s*mx\.cloudflare\.net\s*;/i.test(result)) return false;
+  const result = headers.find((header) => header.key.toLowerCase() === 'authentication-results')?.value.toLowerCase() ?? '';
   const domain = sender.split('@')[1]?.toLowerCase() ?? '';
-  if (!domain) return false;
-  // 注釈の括弧の中は、送り主が決めた文字が入ることがあるので読まない。
-  const parts = result.replace(/\([^()]*\)/g, ' ').split(';').map((part) => part.trim().toLowerCase());
-  const same = (value: string | undefined) => value !== undefined && (value === domain || domain.endsWith(`.${value}`) || value.endsWith(`.${domain}`));
-  return parts.some((part) => {
-    if (/^dmarc=pass\b/.test(part)) return same(part.match(/header\.from=([^\s;]+)/)?.[1]);
-    if (/^dkim=pass\b/.test(part)) return same(part.match(/header\.d=([^\s;]+)/)?.[1] ?? part.match(/header\.i=[^\s;@]*@([^\s;]+)/)?.[1]);
-    if (/^spf=pass\b/.test(part)) return same(part.match(/smtp\.mailfrom=(?:[^\s;@]*@)?([^\s;]+)/)?.[1]);
-    return false;
-  });
+  if (!/^\s*mx\.cloudflare\.net\s*;/.test(result) || !domain) return false;
+  // 引用符のある送信元アドレスを使うと、結果に似せた文字をここへ書き込める。そういう行は読まない。
+  if (/["\\]/.test(result) || (result.match(/(?<![.\w])dmarc=/g) ?? []).length > 1) return false;
+  const plain = result.replace(/\([^()]*\)/g, ' ');
+  if (/[()]/.test(plain)) return false;
+  const parts = plain.split(';').map((part) => part.trim());
+  const same = (value: string | undefined) => value !== undefined && (value === domain || (value.includes('.') && domain.endsWith(`.${value}`)));
+  const dmarc = parts.find((part) => part.startsWith('dmarc='));
+  if (dmarc && !/^dmarc=none\b/.test(dmarc)) return /^dmarc=pass\b/.test(dmarc) && dmarc.match(/header\.from=(\S+)/)?.[1] === domain;
+  return parts.some((part) =>
+    (/^dkim=pass\b/.test(part) && same(part.match(/header\.d=(\S+)/)?.[1] ?? part.match(/header\.i=[^\s@]*@(\S+)/)?.[1]))
+    || (/^spf=pass\b/.test(part) && same(part.match(/smtp\.mailfrom=(?:[^\s@]*@)?(\S+)/)?.[1])));
 }
+
+/** 相手が決めた番号のうち、送るメールのヘッダーにそのまま書いてよい形の物だけ。 */
+export const safeMessageId = (value: string | null | undefined): string | null => {
+  const id = value?.trim() ?? '';
+  return id.length <= 300 && /^<[!#-;=?-~]+@[!#-;=?-~]+>$/.test(id) ? id : null;
+};
 
 /** 返信に付いてくる、前のメールの写しを外す。外すと何も残らない時は、そのまま残す。 */
 export function withoutQuote(text: string): string {

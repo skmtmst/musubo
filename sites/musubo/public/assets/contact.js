@@ -22,7 +22,8 @@
     const submit = form.querySelector('.ask-submit');
     /* BOT対策：Cloudflare Turnstile の確認を通るまで、送るボタンは押せない。サーバーでも同じ確認の印を確かめる。 */
     const opened = Date.now();
-    const requestId = crypto.randomUUID(); // 通信が切れて押し直しても、1件だけ受け付けるための番号
+    // 通信が切れて押し直しても1件だけ受け付けるための番号。書き直した時は、別の1件として送る。
+    let requestId = '', lastText = '';
     const box = document.getElementById('ask-check');
     const wait = document.getElementById('ask-wait');
     const robotError = document.getElementById('ask-check-error');
@@ -54,6 +55,8 @@
       if (!token) return;
       const failed = document.getElementById('ask-failed');
       failed.hidden = true; submit.disabled = true; submit.textContent = '送っています…';
+      const text = JSON.stringify([...new FormData(form)]);
+      if (text !== lastText) { lastText = text; requestId = crypto.randomUUID(); }
       try {
         const response = await fetch(form.dataset.api + '/api/public/inquiries', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), requestId, seconds: Math.round((Date.now() - opened) / 1000), turnstileToken: token }),
