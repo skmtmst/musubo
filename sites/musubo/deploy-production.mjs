@@ -50,6 +50,10 @@ export const home3dPublicFiles = [
 
 export const publicFiles = [
   ...home3dPublicFiles,
+  "assets/home3d/trade-tables.webp",
+  "assets/home3d/trade-salon.webp",
+  "assets/home3d/trade-lesson.webp",
+  "assets/home3d/trade-consult.webp",
   "assets/fonts/Medium.woff2",
   "assets/fonts/Bold.woff2",
   "assets/fonts/ExtraBold.woff2",
