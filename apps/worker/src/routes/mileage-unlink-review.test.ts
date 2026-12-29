@@ -232,3 +232,16 @@ it('プログラム同士の借りと残高を相殺せず、調整できない�
    expect((await getMileageSummaryForFriend(w.db,'fa','p2')).available).toBe(60);
  }finally{w.raw.close();}
 });
+it('3人にマイルがある時も元から本人に結ばれた人の分を守る',async()=>{
+ const w=seed();try{
+   await linkFriendToUser(w.db,'fa','u');await linkFriendToUser(w.db,'fc','u');
+   await grant(w.db,'fa',150,'a');await grant(w.db,'fb',70,'b');await grant(w.db,'fc',30,'c');await merge(w);
+   expect(await release(w,'fa')).toBe('ok');expect(await release(w,'fb')).toBe('ok');
+   expect((await getMileageSummaryForFriend(w.db,'fa')).available).toBe(150);
+   expect((await getMileageSummaryForFriend(w.db,'fb')).available).toBe(70);
+   expect((await getMileageSummaryForFriend(w.db,'fc')).available).toBe(30);
+   expect(await release(w,'fc')).toContain('先にマイル明細');
+   await adj(w.db,'fc',-30,'zero');expect(await release(w,'fc')).toBe('ok');await adj(w.db,'fc',30,'return');
+   expect((await getMileageSummaryForFriend(w.db,'fc')).available).toBe(30);
+ }finally{w.raw.close();}
+});
