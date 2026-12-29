@@ -133,20 +133,23 @@ export async function postMileageEntry(
   const programId = input.programId ?? DEFAULT_MILEAGE_PROGRAM_ID;
   await ensureBuiltInProgram(db, programId);
   const insert = (also?: SqlPart, beneficiaryUserId: string | null = input.beneficiaryUserId ?? null) => {
-    const values = guardedValues(17, input.onlyWhile, also);
+    const resolveUser = input.entryType !== 'reversal' && ['available', 'pending'].includes(input.status ?? 'available');
+    const expressions = Array.from({ length: 17 }, (_, i) => i === 2 && resolveUser
+      ? 'COALESCE(?, (SELECT user_id FROM friends WHERE id = ?))' : '?');
+    const values = guardedValues(17, input.onlyWhile, also, expressions);
     return db.prepare(
       `INSERT OR IGNORE INTO mileage_ledger
          (id, program_id, beneficiary_user_id, beneficiary_friend_id,
           engagement_event_id, mileage_rule_id, entry_type, status, amount, reason, source,
           source_event_id, idempotency_key, reverses_entry_id, metadata,
           occurred_at, created_at)
-       ${values.sql.replace('?, ?, ?', '?, ?, COALESCE(?, (SELECT user_id FROM friends WHERE id = ?))')}`,
+       ${values.sql}`,
     )
     .bind(
       id,
       programId,
       beneficiaryUserId,
-      input.beneficiaryFriendId ?? null,
+      ...(resolveUser ? [input.beneficiaryFriendId ?? null] : []),
       input.beneficiaryFriendId ?? null,
       input.engagementEventId ?? null,
       input.mileageRuleId ?? null,

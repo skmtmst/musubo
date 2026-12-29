@@ -16,8 +16,9 @@ export function guardedValues(
   count: number,
   guard: ConversionDecisionGuard | null | undefined,
   also?: { sql: string; binds: unknown[] },
+  expressions?: string[],
 ): { sql: string; binds: unknown[] } {
-  const marks = Array.from({ length: count }, () => '?').join(', ');
+  const marks = (expressions ?? Array.from({ length: count }, () => '?')).join(', ');
   const conditions = [...(guard ? [CONVERSION_DECISION_SQL] : []), ...(also ? [also.sql] : [])];
   if (!conditions.length) return { sql: `VALUES (${marks})`, binds: [] };
   return {
