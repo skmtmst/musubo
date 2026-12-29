@@ -39,10 +39,11 @@ git diff --check
 ## 代理店と共通カードの分類（2026-12-28 確認）
 
 代理店はmusubo自身の取引先で、退会会社の顧客ではありません。
-`agencies`・`agency_reward_terms`・`agency_payouts` は運営共有の記録として
+`agencies`・`agency_reward_terms`・`agency_payouts` と、名前の付いた代理店報酬の4つの表
+（`agency_reward_patterns`・`agency_reward_pattern_terms`・`agency_reward_choices`・`agency_active_counts`）は運営共有の記録として
 会社退会では行も連絡先も消しません。代理店自身の契約終了時の扱いは別途確認が必要です。
-`tenant_agency_assignments`・`agency_reward_entries`・`musubo_headquarters_charges`
-は会社に属する保持行です。金額・内部参照・日付は維持し、報酬明細の会社名と
+`tenant_agency_assignments`・`agency_reward_entries`・`musubo_headquarters_charges`・
+`musubo_past_options_subscriptions` は会社に属する保持行です。金額・内部参照・日付は維持し、報酬明細の会社名と
 付け替えの自由記入・操作担当者は消去します。請求控え以外に10年保持の例外は追加しません。
 `registration_applications.agency_id` は取引先への内部参照として維持します。
 

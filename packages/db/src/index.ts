@@ -502,7 +502,7 @@ export type {
 } from './ad-costs';
 export {
   adminSessionFamiliarity, adminSessionHasUnconfirmedOrigin, claimStaffTotpStep, claimTotpPendingSecret, countActiveStaffByRole, countStaffByRole, createAdminSession,
-  createStaffMember, createStaffMemberWithScopes, createTwoFactorChallenge, deleteAdminSession, deleteAdminSessionForStaff, deleteExpiredAdminSessions,
+  touchStoreDeviceSession, createStaffMember, createStaffMemberWithScopes, createTwoFactorChallenge, deleteAdminSession, deleteAdminSessionForStaff, deleteExpiredAdminSessions,
   deleteExpiredTwoFactorChallenges, deleteOtherAdminSessions, deleteStaffMember, deleteStaffMemberWithScopes, deleteTwoFactorChallenge, getAdminSessionByTokenHash,
   getStaffAccountScopeIds, getStaffAccountScopeMap, getStaffByAdminSession, getStaffByApiKey, getStaffByEmailChangeTokenHash, getStaffById,
   getStaffByInviteTokenHash, getStaffByLineUserId, getStaffByLineUserIdIncludingInactive, getStaffMembers, getStaffNameMap, getStaffPermissionReceipt,
@@ -1199,14 +1199,14 @@ export {
   markRegistrationApplicationContacted, markRegistrationApplicationInviteSent,
 } from './registration-applications.js';
 export {
-  acceptAgencyInvite, addAgencyRewardTerm, agencyOverviews, assignTenantAgency, cancelAgencyPayout, createAgency,
+  acceptAgencyInvite, agencyOverviews, assignTenantAgency, cancelAgencyPayout, chooseRewardPattern, createAgency, createRewardPattern, deleteRewardPattern,
   getAgency, getAgencyByEmail, getAgencyByInvite, getAgencyByLinkCode, getAgencyByStaffId, getTenantAgency,
-  listAgencies, listAgencyRewardTerms, recordAgencyPayout, renewAgencyLink, setAgencyInvite, setAgencyStatus,
-  syncAgencyRewards, updateAgencyInfo,
+  listAgencies, listRewardPatterns, recordAgencyActiveCounts, recordAgencyPayout, renewAgencyLink, setAgencyInvite, setAgencyStatus, setStandardRewardPattern,
+  syncAgencyRewards, updateAgencyInfo, updateRewardPattern,
   recordHeadquartersCharge,
 } from './agencies.js';
-export type { AgencyOverview, AgencyWithState, RewardBase, RewardMonth, RewardTerm } from './agencies.js';
-export { jstMonthOf, latestEffective } from './agency-reward-rules.js';
+export type { AgencyOverview, AgencyWithState, RewardBase, RewardMonth, RewardPattern, RewardTerm, RewardTier } from './agencies.js';
+export { jstMonthOf } from './agency-reward-rules.js';
 export type { RegistrationApplication, RegistrationApplicationStatus } from './registration-applications.js';
 export {
   activateMusuboPricingCondition, approveRegistrationWithMusuboCondition,

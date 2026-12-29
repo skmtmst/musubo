@@ -41,7 +41,7 @@ export const STORE_SCREENS: readonly AiScreen[] = [
     check: (values) => values.mode === '営業時間を変える' && !(values.open && values.close) ? '営業時間を変える時は、開店と閉店の時刻が要ります' : null,
   },
   {
-    key: 'inventory', title: '予約枠・在庫（1日の席の配分）', purpose: 'ある1日について、LINE・予約サイト・当日のお客さまに回す席数を変える',
+    key: 'inventory', title: '予約枠・休業日（1日の席の配分）', purpose: 'ある1日について、LINE・予約サイト・当日のお客さまに回す席数を変える',
     path: '/restaurant-test/inventory', featureId: 'restaurant_test', permissionKey: '/restaurant-test/inventory', store: 'restaurant',
     fields: [
       { key: 'date', label: '在庫の日付', kind: 'date', future: true, required: true },

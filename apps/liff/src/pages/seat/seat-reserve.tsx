@@ -908,14 +908,14 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
 
   if (loadState === 'loading') return (
     <LiffLookScope className="restaurant-fusion min-h-screen bg-canvas">
-      <LiffHeader title={store?.reservationForm?.definition.title??'ご予約'} storeName={accountName} />
+      <LiffHeader storeFirst title={store?.reservationForm?.definition.title??'ご予約'} storeName={accountName ?? store?.name} />
       <div className="mx-auto w-full max-w-md px-4 pt-3"><LoadingView /></div>
     </LiffLookScope>
   );
   if (loadState === 'missing')
     return (
       <LiffLookScope className="restaurant-fusion min-h-screen bg-canvas">
-        <LiffHeader title={store?.reservationForm?.definition.title??'ご予約'} storeName={accountName} />
+        <LiffHeader storeFirst title={store?.reservationForm?.definition.title??'ご予約'} storeName={accountName ?? store?.name} />
         <div className="mx-auto w-full max-w-md px-4 pt-3">
           <StatusView
             icon="calendar-x"
@@ -928,7 +928,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
   if (loadState === 'error' || !store)
     return (
       <LiffLookScope className="restaurant-fusion min-h-screen bg-canvas">
-        <LiffHeader title={store?.reservationForm?.definition.title??'ご予約'} storeName={accountName} />
+        <LiffHeader storeFirst title={store?.reservationForm?.definition.title??'ご予約'} storeName={accountName ?? store?.name} />
         <div className="mx-auto w-full max-w-md px-4 pt-3">
           <LoadErrorView note="ご予約はなくなっていません。" onRetry={() => void load()} />
         </div>
@@ -986,7 +986,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
   );
   return (
     <LiffLookScope className={`${stepped?'restaurant-fusion ':''}min-h-screen bg-canvas`}>
-      <LiffHeader title={store.reservationForm?.definition.title??'ご予約'} storeName={accountName} onBack={back?.run} backLabel={back?.label} />
+      <LiffHeader storeFirst title={store.reservationForm?.definition.title??'ご予約'} storeName={accountName ?? store?.name} onBack={back?.run} backLabel={back?.label} />
       {stepped && <Stepper steps={steps} current={stepIndex} />}
       <div className={`mx-auto w-full max-w-md ${view==='done'?'px-6 pt-0':'px-4 pt-3'}`}>
         <div key={view} className={`liff-step ${stepped?'space-y-3 pb-28':''}`}>

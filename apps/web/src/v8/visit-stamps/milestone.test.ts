@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { VisitStampIssuedCard, VisitStampRewardGroup } from '@line-crm/shared'
 import {
-  MILESTONE_FULL_NOTE, fullCardText, isMilestone, issuedCardLine, operationText, previousUsableCount, rewardGroupText, unavailableText,
+  MILESTONE_FULL_NOTE, fullCardText, isMilestone, issuedCardLine, operationText, previousCardsInlineText, previousCardsText, previousUsableCount, rewardGroupText, unavailableText,
 } from './milestone'
 
 const group = (stamps: number, status: VisitStampRewardGroup['status'], rewards = [{ id: 'r' + stamps, name: '特典' + stamps, stamps }], selectedRewardId: string | null = null): VisitStampRewardGroup =>
@@ -37,8 +37,13 @@ describe('紙のカードと同じ決まりの表示の言葉', () => {
   })
 
   it('前のカードで使える特典は、使えるものと選んでいるものだけを数える', () => {
-    expect(previousUsableCount([issued('closed', [group(10, 'available'), group(15, 'selected'), group(20, 'used'), group(5, 'expired')])])).toBe(2)
+    const sample = [issued('closed', [group(10, 'available'), group(15, 'selected'), group(20, 'used'), group(5, 'expired')])]
+    expect(previousUsableCount(sample)).toBe(2)
     expect(previousUsableCount(undefined)).toBe(0)
+    expect(previousCardsText(sample)).toBe('使える特典 2件')
+    expect(previousCardsText(null)).toBe('数を確認できません')
+    expect(previousCardsInlineText(sample)).toBe('前のカードで使える特典 2件')
+    expect(previousCardsInlineText(null)).toBe('前のカード：数を確認できません')
   })
 
   it('使えなかった余りは理由と個数を出す', () => {

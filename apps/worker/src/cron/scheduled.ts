@@ -1,3 +1,4 @@
+import {processVisitStampAwards} from '../services/visit-stamp-notify.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 import type { Env } from '../worker-env.js';
@@ -130,6 +131,7 @@ export async function scheduled(
   if (lane === 'delivery' && (env.DEPLOY_ENV === 'staging' || env.WORKER_NAME === 'nen-line-stg')) return;
   if (lane === 'restaurantMinute') {
     await runIsolatedScheduledJobs([
+      {name:'visit stamp award notifications',run:async()=>{if(!qaEnvironment(env))await processVisitStampAwards(dbFor(env),{now:new Date(event.scheduledTime),proxyBaseUrl:env.WORKER_PUBLIC_URL ?? 'https://your-worker.your-subdomain.workers.dev',proxyDispatch:request=>Promise.resolve(lineProxy.fetch(request,env,ctx))});}},
       {name:'restaurant events',run:()=>processRestaurantEvents(env)},
       // 配達の受付の停止・再開を相手とそろえる（期限の過ぎた停止・落ちた送信）。対象が無ければ索引を読むだけで終わる。
       {name:'restaurant delivery intake sync',run:async()=>{
@@ -227,6 +229,14 @@ export async function scheduled(
   }
 
   try {
+    const { sweepMusuboPaidNotices } = await import('../services/musubo-paid-notification.js');
+    const result = await sweepMusuboPaidNotices(env, new Date(event.scheduledTime));
+    if (result.failed > 0) logger.error('musubo_paid_notice_sweep_failed');
+  } catch {
+    logger.error('musubo_paid_notice_sweep_failed');
+  }
+
+  try {
     const { sweepMusuboContracts } = await import('../services/musubo-core-subscription.js');
     const result = await sweepMusuboContracts(env);
     if (result.failed > 0) logger.error('musubo_contract_sweep_failed');
@@ -248,6 +258,30 @@ export async function scheduled(
     if (result.failed > 0) logger.error('musubo_line_addition_notice_sweep_failed');
   } catch {
     logger.error('musubo_line_addition_notice_sweep_failed');
+  }
+
+  try {
+    const { sweepMissedMusuboBillingEvents } = await import('../services/musubo-billing-events.js');
+    const result = await sweepMissedMusuboBillingEvents(env);
+    if (result && result.failed > 0) logger.error('musubo_billing_event_replay_failed');
+  } catch {
+    logger.error('musubo_billing_event_replay_failed');
+  }
+
+  try {
+    const { sweepMusuboSuspendedHolds } = await import('../services/musubo-suspended-hold.js');
+    const result = await sweepMusuboSuspendedHolds(env, new Date(event.scheduledTime));
+    if (result.failed > 0) logger.error('musubo_suspended_hold_failed');
+  } catch {
+    logger.error('musubo_suspended_hold_failed');
+  }
+
+  try {
+    const { sweepMusuboPriceChangeNotices } = await import('../services/musubo-price-change-notification.js');
+    const result = await sweepMusuboPriceChangeNotices(env, new Date(event.scheduledTime));
+    if (result.failed > 0) logger.error('musubo_price_change_notice_failed');
+  } catch {
+    logger.error('musubo_price_change_notice_failed');
   }
 
   try {

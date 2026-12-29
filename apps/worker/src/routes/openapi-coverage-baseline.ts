@@ -16,6 +16,9 @@ import { COUPONS_BASELINE } from './openapi-coverage-coupons-baseline.js';
  * 後続票で記載を増やしたら、同じ PR でここへ追加する。
  */
 export const BASELINE_DOCUMENTED = new Set<string>([
+  'GET /api/visit-stamps/notification-settings',
+  'PUT /api/visit-stamps/notification-settings',
+  'GET /api/chats',
   ...ACCOUNT_EMAIL_BASELINE,
   ...STRIPE_TEST_BASELINE,
   'GET /api/interpolation/candidates',
@@ -1001,6 +1004,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'POST /api/hq/billing/card-confirm',
   'POST /api/hq/billing/checkout',
   'POST /api/hq/billing/card-setup',
+  'POST /api/hq/billing/pay-now',
   'POST /api/hq/billing/portal',
   'POST /api/hq/billing/webhook',
   'POST /api/hq/notices/{id}/read',

@@ -27,7 +27,7 @@ describe('最後のLINEの利用終了', () => {
     expect(host.textContent).toContain('次の請求日の前日に終了する')
     expect(host.textContent).toContain('2027年1月7日')
     expect(host.textContent).toContain('2027年1月8日の請求は発生しません')
-    await act(async () => { [...host.querySelectorAll('button')].find((button) => button.textContent === 'この内容で終了を予約する')!.click() })
+    await act(async () => { [...host.querySelectorAll('button')].find((button) => button.textContent === 'この内容で解約を予約する')!.click() })
     expect(onSchedule).toHaveBeenCalledWith('2027-01-07T15:00:00.000Z')
     expect(onEndNow).not.toHaveBeenCalled()
   })
@@ -35,10 +35,10 @@ describe('最後のLINEの利用終了', () => {
   it('即時終了には別の最終確認を必須とする', async () => {
     await act(async () => root.render(<LastLineEnd {...base} schedule={{ billingState: 'active', interval: 'year', nextAnnualRenewalAt: '2027-12-08T10:00:00+09:00' }} />))
     await act(async () => { (host.querySelectorAll('input[type="radio"]')[1] as HTMLInputElement).click() })
-    await act(async () => { [...host.querySelectorAll('button')].find((button) => button.textContent === '終了内容を確認する')!.click() })
+    await act(async () => { [...host.querySelectorAll('button')].find((button) => button.textContent === '内容を確かめる')!.click() })
     expect(onEndNow).not.toHaveBeenCalled()
     expect(host.textContent).toContain('この操作は取り消せません')
-    await act(async () => { [...host.querySelectorAll('button')].find((button) => button.textContent === '今すぐ利用を終了する')!.click() })
+    await act(async () => { [...host.querySelectorAll('button')].find((button) => button.textContent === '今すぐ解約する')!.click() })
     expect(onEndNow).toHaveBeenCalledOnce()
   })
 
@@ -53,7 +53,7 @@ describe('最後のLINEの利用終了', () => {
 
 it.each(['', undefined])('対象名が欠けても画面名と復帰口を保つ（%s）', async (lineName) => {
   await act(async () => root.render(<LastLineEnd {...base} lineName={lineName as string} schedule={{ billingState: 'active', interval: 'month', nextMonthlyChargeAt: '2027-01-08T10:00:00+09:00' }} />))
-  expect(host.querySelector('h1')?.textContent).toContain('最後のLINEの利用を終了しますか')
+  expect(host.querySelector('h1')?.textContent).toContain('musubo を解約しますか')
   expect(host.textContent).toContain('LINEアカウント（名前を確認できません）')
   expect(host.querySelector('button')).not.toBeNull()
   expect(onEndNow).not.toHaveBeenCalled()

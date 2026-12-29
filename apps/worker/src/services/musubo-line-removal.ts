@@ -70,8 +70,9 @@ async function checkEligibility(env: WorkerBindings, tenantId: string, lineId: s
     || billing.termination_requested_at || !billing.core_subscription_id
     || !billing.options_subscription_id) throw new Error('The billing state does not allow LINE removal');
   const active = await lines(env, tenantId);
-  if (active.length !== 2 || !active.some((line) => line.line_account_id === lineId)) {
-    throw new Error('This removal requires exactly two active LINE accounts');
+  // The last LINE is ended with the whole contract, never through this path.
+  if (active.length < 2 || !active.some((line) => line.line_account_id === lineId)) {
+    throw new Error('This removal requires another active LINE account');
   }
   if (billing.quote_id) throw new Error('A revised individual quote is required');
   const pending = await env.DB.prepare(`SELECT id FROM musubo_pending_additions
@@ -89,7 +90,8 @@ export async function getMusuboLineRemoval(env: WorkerBindings, tenantId: string
   const historical = await env.DB.prepare(`SELECT * FROM musubo_line_removals
     WHERE tenant_id=? AND line_account_id=? ORDER BY requested_at DESC LIMIT 1`)
     .bind(tenantId, lineId).first<RemovalRow>();
-  if (active.length === 1 && historical?.status === 'ended') {
+  if (active.length && historical?.status === 'ended'
+    && !active.some((line) => line.line_account_id === lineId)) {
     const target = await env.DB.prepare('SELECT name FROM line_accounts WHERE id=? AND tenant_id=?')
       .bind(lineId, tenantId).first<{ name: string }>();
     return { lineAccountId: lineId, lineName: target?.name ?? 'LINE公式アカウント',
@@ -110,22 +112,21 @@ export async function getMusuboLineRemoval(env: WorkerBindings, tenantId: string
   const numbers = usage.results ?? [];
   let priceEstimate: { beforeMonthlyOptionsYen: number; afterMonthlyOptionsYen: number;
     afterCoreYen: number; interval: 'month' | 'year' } | null = null;
-  if (numbers.length === 2 && numbers.every((row) => row.friend_count_excluding_blocked !== null
+  if (numbers.length === active.length && numbers.every((row) => row.friend_count_excluding_blocked !== null
     && row.friend_count_measured_on === jstDateOffset(-1))) {
     const condition = JSON.parse(billing.pricing_snapshot_json) as AppliedMusuboCondition;
-    const remaining = numbers.find((row) => row.line_account_id !== lineId)!;
+    const remaining = numbers.filter((row) => row.line_account_id !== lineId);
+    const friends = (rows: LineUsage[]) => rows.reduce((sum, row) => sum + row.friend_count_excluding_blocked!, 0);
+    const linked = (rows: LineUsage[]) => rows.map((row) => ({ googleBusiness: row.google_business_count,
+      instagram: row.instagram_count }));
     const coreChargeAt = billing.billing_interval === 'year'
       ? billing.next_annual_renewal_at : billing.next_monthly_charge_at;
     if (!coreChargeAt && !billing.first_charge_date) throw new Error('Next charge date is unavailable');
     const discount = lineBasicDiscountForDate(condition, coreChargeAt ?? billing.first_charge_date!);
-    const before = musuboPrice({ lineCount: 2, interval: billing.billing_interval,
-      friendCountExcludingBlocked: numbers.reduce((sum, row) => sum + row.friend_count_excluding_blocked!, 0),
-      linkedAccountsByLine: numbers.map((row) => ({ googleBusiness: row.google_business_count,
-        instagram: row.instagram_count })), lineBasicDiscountPercent: discount, schedule: condition.schedule });
-    const after = musuboPrice({ lineCount: 1, interval: billing.billing_interval,
-      friendCountExcludingBlocked: remaining.friend_count_excluding_blocked!,
-      linkedAccountsByLine: [{ googleBusiness: remaining.google_business_count,
-        instagram: remaining.instagram_count }], lineBasicDiscountPercent: discount, schedule: condition.schedule });
+    const before = musuboPrice({ lineCount: numbers.length, interval: billing.billing_interval,
+      friendCountExcludingBlocked: friends(numbers), linkedAccountsByLine: linked(numbers), lineBasicDiscountPercent: discount, schedule: condition.schedule });
+    const after = musuboPrice({ lineCount: remaining.length, interval: billing.billing_interval,
+      friendCountExcludingBlocked: friends(remaining), linkedAccountsByLine: linked(remaining), lineBasicDiscountPercent: discount, schedule: condition.schedule });
     priceEstimate = { beforeMonthlyOptionsYen: before.optionsMonthlyYen,
       afterMonthlyOptionsYen: after.optionsMonthlyYen,
       afterCoreYen: billing.billing_interval === 'year'
@@ -238,12 +239,20 @@ export async function requestMusuboLineRemoval(env: WorkerBindings, tenantId: st
 }
 
 export async function sweepMusuboLineRemovals(env: WorkerBindings, now = new Date().toISOString()) {
-  const rows = await env.DB.prepare(`SELECT tenant_id FROM musubo_line_removals
-    WHERE status IN ('requested','cancelling') OR (status='scheduled' AND effective_at<=?)
-    ORDER BY updated_at LIMIT 10`).bind(now).all<{ tenant_id: string }>();
+  // 未払いや解約の途中の会社は進められないので、順番に入れない。
+  const rows = await env.DB.prepare(`SELECT r.tenant_id FROM musubo_line_removals r
+    JOIN musubo_tenant_billing b ON b.tenant_id=r.tenant_id
+    WHERE b.status IN ('trialing','active') AND b.termination_requested_at IS NULL
+      AND (r.status IN ('requested','cancelling') OR (r.status='scheduled' AND r.effective_at<=?))
+    ORDER BY r.updated_at LIMIT 10`).bind(now).all<{ tenant_id: string }>();
   let failed = 0;
   for (const row of rows.results ?? []) {
-    try { await reconcileMusuboLineRemoval(env, row.tenant_id, now); } catch { failed++; }
+    try { await reconcileMusuboLineRemoval(env, row.tenant_id, now); }
+    catch {
+      failed++;
+      await env.DB.prepare("UPDATE musubo_line_removals SET updated_at=? WHERE tenant_id=? AND status IN ('requested','scheduled','cancelling')")
+        .bind(now, row.tenant_id).run();
+    }
   }
   return { attempted: rows.results?.length ?? 0, failed };
 }

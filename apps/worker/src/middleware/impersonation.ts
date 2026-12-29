@@ -198,7 +198,7 @@ const FORBIDDEN_WHILE_IMPERSONATING: Array<[string, RegExp]> = [
   ['DELETE', /^\/api\/staff(?:\/|$)/],
   ['DELETE', /^\/api\/line-accounts(?:\/|$)/],
   ['DELETE', /^\/api\/accounts(?:\/|$)/],
-  ['POST', /^\/api\/hq\/billing\/(?:portal|cancel)(?:\/|$)/],
+  ['POST', /^\/api\/hq\/billing\/(?:portal|cancel|pay-now)(?:\/|$)/],
   ['PATCH', /^\/api\/tenants\/[^/]+\/status(?:\/|$)/],
 ];
 

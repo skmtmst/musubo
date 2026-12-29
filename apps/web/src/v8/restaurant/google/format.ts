@@ -70,10 +70,10 @@ export function formatPeriods(periods: GoogleHoursPeriod[], closedLabel = '休�
 }
 
 /** 毎週の営業時間を「月–金 17:00〜23:00、火 定休日」の形に縮める。 */
-export function summarizeWeekly(weekly: Record<GoogleWeekday, GoogleHoursPeriod[]>): string {
+export function summarizeWeekly(weekly: Record<GoogleWeekday, GoogleHoursPeriod[]>, known = true): string {
   const groups: Array<{ days: GoogleWeekday[]; text: string }> = []
   for (const day of WEEKDAYS) {
-    const text = formatPeriods(weekly[day] ?? [], '定休日')
+    const text = formatPeriods(weekly[day] ?? [], known ? '定休日' : '確認できません')
     const last = groups[groups.length - 1]
     if (last && last.text === text) last.days.push(day)
     else groups.push({ days: [day], text })
@@ -85,3 +85,12 @@ export function summarizeWeekly(weekly: Record<GoogleWeekday, GoogleHoursPeriod[
 
 /** 15分刻みの時刻（00:00〜23:45）。 */
 export const TIME_OPTIONS: string[] = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`)
+
+/** 古い全空の写しと明示的な取得不能を、定休日として扱わない。 */
+export function regularHoursKnown(profile: { regularHoursKnown?: boolean; regularHours: Record<GoogleWeekday, GoogleHoursPeriod[]> }): boolean {
+  return profile.regularHoursKnown ?? Object.values(profile.regularHours).some(periods => periods.length > 0)
+}
+
+export function weeklyDayKnown(profile: { regularHoursKnown?: boolean; regularHours: Record<GoogleWeekday, GoogleHoursPeriod[]> }, weekly: Record<GoogleWeekday, GoogleHoursPeriod[]>, day: GoogleWeekday): boolean {
+  return regularHoursKnown(profile) || profile.regularHours[day].length > 0 || JSON.stringify(weekly[day]) !== JSON.stringify(profile.regularHours[day])
+}
