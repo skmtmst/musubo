@@ -1,3 +1,4 @@
+import { mileageSnapshotSql, recordMileageBefore, prepareMileageUndo, mileageUndoMessage } from './identity-mileage-undo.js';
 import { mileageIdentityTransferStatements, settleOpenShortfalls } from '@line-crm/db';
 import { containsText } from '@line-crm/db/src/text-search.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -663,6 +664,9 @@ export async function decideIdentityCandidate(
         ) VALUES (?, ?, 'active', ?, ?, 1, ?, ?, ?)`,
       ).bind(userId, row.tenant_id, displayName, displayName, actor.id, now, now),
     );
+    const mileageEventId = crypto.randomUUID();
+    statements.push(recordMileageBefore(db, mileageEventId, row.tenant_id, userId, row.id,
+      [row.left_subject_id, row.right_subject_id], actor, now, candidateGuard, [...versionBinds]));
     for (const friendId of [row.left_subject_id, row.right_subject_id]) {
       linkInsertIndexes.push(statements.length);
       statements.push(
@@ -687,6 +691,10 @@ export async function decideIdentityCandidate(
         ).bind(userId, now, friendId, userId, ...versionBinds),
       );
     }
+    // 移した台帳だけを戻すため、行番号の列挙の代わりに今回の移動の印を残す。
+    statements.push(db.prepare(`UPDATE mileage_ledger SET metadata=json_set(COALESCE(metadata,'{}'),'$._identityMileageMove',?)
+      WHERE beneficiary_user_id IS NULL AND EXISTS (SELECT 1 FROM json_each(?) WHERE value=mileage_ledger.beneficiary_friend_id) AND ${candidateGuard}`)
+      .bind(mileageEventId,JSON.stringify([row.left_subject_id,row.right_subject_id]),...versionBinds));
     mileageUsers.add(userId);
     for (const friendId of [row.left_subject_id, row.right_subject_id]) {
       statements.push(...mileageIdentityTransferStatements(db, friendId, userId, now, {
@@ -694,6 +702,8 @@ export async function decideIdentityCandidate(
         binds: [...versionBinds, friendId, userId],
       }));
     }
+    statements.push(db.prepare(`UPDATE identity_events SET after_json=(${mileageSnapshotSql()}) WHERE id=? AND ${candidateGuard}`)
+      .bind(userId,row.left_subject_id,row.right_subject_id,mileageEventId,...versionBinds));
     /*
      * 結び付きが変わるので本人の版を進める。後に開いた保存は409になり、
      * 古い採用値・配信順位が再保存されない。新規作成の本人も+1されるが、
@@ -873,6 +883,16 @@ export async function undoIdentityCandidate(
       );
     }
   }
+  const mileagePlans = [];
+  for (const uid of detachingUsers) {
+    const plan = await prepareMileageUndo(db,row.id,uid,[row.left_subject_id,row.right_subject_id]);
+    const holds = await db.prepare(`SELECT 1 AS ok WHERE ${plan.guard}`).bind(...plan.binds).first();
+    if (!holds) throw new IdentityCandidateError(409,'MILEAGE_CHANGED',mileageUndoMessage);
+    mileagePlans.push(plan);
+    detachGuard += ` AND ${plan.guard}`;
+    detachBinds.push(...plan.binds);
+  }
+  const undoDecisionId = crypto.randomUUID();
   const statements: D1PreparedStatement[] = [
     db.prepare(
       `INSERT INTO identity_candidate_decisions (
@@ -880,10 +900,13 @@ export async function undoIdentityCandidate(
         actor_name, reason, evidence_fingerprint, impact_snapshot_json, decided_at
       ) SELECT ?, ?, ?, ?, 'invalidated', ?, ?, ?, ?, ?, ? WHERE ${detachGuard}`,
     ).bind(
-      crypto.randomUUID(), row.id, nextVersion, row.status, actor.id, actor.name,
+      undoDecisionId, row.id, nextVersion, row.status, actor.id, actor.name,
       reason, row.evidence_fingerprint, row.impact_json, now, ...detachBinds,
     ),
   ];
+  detachGuard = 'EXISTS (SELECT 1 FROM identity_candidate_decisions WHERE id = ?) AND ' + candidateGuard;
+  detachBinds.splice(0,detachBinds.length,undoDecisionId,...versionBinds);
+  for (const plan of mileagePlans) statements.push(...plan.restore(detachGuard,detachBinds));
   const friendUpdateIndexes: number[] = [];
   if (row.kind === 'friend_duplicate') {
     statements.push(
@@ -1001,6 +1024,11 @@ export async function undoIdentityCandidate(
     throw mapCandidateWriteError(error);
   }
   if (!candidateBatchApplied(results, friendUpdateIndexes, [])) {
+    for (const plan of mileagePlans) {
+      if (!await db.prepare(`SELECT 1 AS ok WHERE ${plan.guard}`).bind(...plan.binds).first()) {
+        throw new IdentityCandidateError(409, 'MILEAGE_CHANGED', mileageUndoMessage);
+      }
+    }
     /*
      * 版か結び付きの条件で0件になった。後続の結び直しがある場合は
      * そちらを案内し、それ以外は通常の競合にする。どちらも変更0。

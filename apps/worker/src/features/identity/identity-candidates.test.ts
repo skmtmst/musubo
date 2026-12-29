@@ -177,7 +177,7 @@ describe('identity candidate contract', () => {
     });
   });
 
-  it('名寄せで期限切れを復活させず台帳と財布と山を移し、undoでも本人に残す', async () => {
+  it('名寄せで期限切れを復活させず台帳と財布と山を移し、undoで元の友だちへ戻す', async () => {
     const { db, raw } = seed();
     for (const [key, amount, expiresAt] of [['live', 150, null], ['expired', 80, '2020-01-01']] as const) {
       await postMileageEntry(db, {beneficiaryFriendId:'friend-a', entryType:'grant', amount, reason:'付与', source:'test', idempotencyKey:key, metadata: expiresAt ? {expiresAt} : undefined});
@@ -187,7 +187,7 @@ describe('identity candidate contract', () => {
     expect((await getMileageSummaryForFriend(db, 'friend-b')).available).toBe(150);
     expect(raw.prepare("SELECT COUNT(*) AS n FROM mileage_grant_lots WHERE beneficiary_key LIKE 'friend:%'").get()).toEqual({n:0});
     await undoIdentityCandidate(db, actor, 'candidate-friend', {expectedVersion:2, reason:'別人でしたので戻します'});
-    expect((await getMileageSummaryForFriend(db, 'friend-a')).available).toBe(0);
+    expect((await getMileageSummaryForFriend(db, 'friend-a')).available).toBe(150);
   });
 
   it('links friends non-destructively and can undo without deleting rows or history', async () => {
