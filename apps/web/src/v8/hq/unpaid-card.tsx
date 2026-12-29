@@ -14,7 +14,7 @@ type Failure = NonNullable<BillingSummary['paymentFailure']>
 const time = (value: string) => new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value))
 
 /** 支払えなかった請求を、この場で支払う。カードの入力は決済サービスの画面だけで行う。 */
-export default function UnpaidCard({ failure, amountYen, count = 1, restart = null, card, canPay, ended = false, checking = false, onChangeCard, onPaid }: {
+export default function UnpaidCard({ failure, amountYen, count = 1, restart: restartCharge = null, card, canPay, ended = false, checking = false, onChangeCard, onPaid }: {
   failure: Failure; amountYen: number; count?: number
   /** 戻った日に、続けて請求する分。 */
   restart?: { amountYen: number; lines: Array<{ label: string }> } | null
@@ -29,6 +29,7 @@ export default function UnpaidCard({ failure, amountYen, count = 1, restart = nu
   const [unknown, setUnknown] = useState(false)
   const [error, setError] = useState('')
   const waiting = checking || unknown
+  const restart = ended || waiting ? null : restartCharge
   const pay = async () => {
     if (busy || waiting) return
     setBusy(true); setError('')
@@ -48,26 +49,28 @@ export default function UnpaidCard({ failure, amountYen, count = 1, restart = nu
   const until = ended ? '解約した後も、このお支払いは残っています。'
     : failure.state === 'suspended' ? `${time(failure.graceDeadlineAt)}から、配信などを止めています。お支払いが終わると、元に戻ります。`
       : `${time(failure.graceDeadlineAt)}までにお支払いください。過ぎると、配信などが止まります。`
+  const actions = !canPay ? <p className={styles.muted}>お支払いは、オーナーか管理者ができます。</p>
+    : waiting ? null : <div className={styles.buttons}>
+      {card ? <Button type="button" variant="primary" busy={busy} busyLabel="支払っています…" onClick={() => void pay()}>{`${card} で支払う`}</Button> : null}
+      <Button type="button" variant={card ? 'secondary' : 'primary'} disabled={busy} onClick={onChangeCard}>{card ? 'カードを変更' : 'カードを登録して支払う'}</Button>
+    </div>
   return <Card as="section" layout="vertical" padding="default" gap="normal" surface="danger" aria-labelledby="billing-unpaid">
     <div className={styles.head}>
       <div>
         <h2 id="billing-unpaid" className={styles.title}>{`${formatYen(amountYen)}のお支払いができませんでした`}</h2>
         <p className={styles.muted}>{count > 1 ? `${count}件分の合計です。${until}` : until}</p>
       </div>
-      {!canPay ? <p className={styles.muted}>お支払いは、オーナーか管理者ができます。</p>
-        : waiting ? null : <div className={styles.buttons}>
-          {card ? <Button type="button" variant="primary" busy={busy} busyLabel="支払っています…" onClick={() => void pay()}>{`${card} で支払う`}</Button> : null}
-          <Button type="button" variant={card ? 'secondary' : 'primary'} disabled={busy} onClick={onChangeCard}>{card ? 'カードを変更' : 'カードを登録して支払う'}</Button>
-        </div>}
+      {restart ? null : actions}
     </div>
-    {restart && !ended && !waiting ? <>
+    {restart ? <>
       <dl className={styles.rows}>
         <div className={styles.sub}><dt>お支払いできなかった分</dt><dd>{formatYen(amountYen)}</dd></div>
         <div className={styles.sub}><dt>今日からの利用料<span className={styles.muted}>{restart.lines.map((line) => line.label).join('・')}</span></dt><dd>{formatYen(restart.amountYen)}</dd></div>
         <div className={styles.row}><dt>今日のお支払い</dt><dd className={styles.amount}>{formatYen(amountYen + restart.amountYen)}<small>（税込）</small></dd></div>
       </dl>
-      <p className={styles.muted}>止まっている間の利用料はかかりません。お支払いが終わると、今日から新しい期間が始まり、続けて今日からの分を請求します。</p>
+      <p className={styles.muted}>止まっている間に来た請求日の分は、いただきません。お支払いが終わると、今日から新しい期間が始まり、続けて今日からの分を請求します。</p>
     </> : null}
+    {restart ? actions : null}
     {waiting ? <Notice tone="info" role="status">お支払いの結果を確かめています。数分かかることがあります。もう一度支払わずに、お待ちください。</Notice> : null}
     {error ? <Notice tone="danger" role="alert">{error}</Notice> : null}
   </Card>
