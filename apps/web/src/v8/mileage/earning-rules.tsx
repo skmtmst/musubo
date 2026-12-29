@@ -4,7 +4,7 @@ import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/
 
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { describeApiFailure } from '@/components/shared/api-error-message'
-import { responseApiError } from '@/lib/api'
+import { ApiError, fetchApiBlob } from '@/lib/api'
 
 import StatusBadge from '@/components/shared/status-badge'
 import { mileageStatusTone } from './parts'
@@ -15,7 +15,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { ArrowDown, ArrowUp, Coins, Download, Gift, ListOrdered, Plus, Wallet } from 'lucide-react';
 import { useAccount } from '@/contexts/account-context'
-import { adminSessionHeaders } from '@/lib/admin-session'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { api, type MileageAdminHistory, type MileageEarningRuleTestResult, type MileageEarningRuleV6, type MileageEarningRulesV6Overview } from '@/lib/api'
@@ -313,17 +312,8 @@ export default function EarningRulesTab() {
     if (!selectedAccountId || exporting) return
     setExporting(true)
     setActionError('')
-    let exportStatus: number | null = null
     try {
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/api/mileage/rules/export?accountId=${encodeURIComponent(selectedAccountId)}`,
-        { credentials: 'include', headers: adminSessionHeaders() },
-      )
-      if (!res.ok) {
-        exportStatus = res.status
-        throw responseApiError(res, await res.text())
-      }
-      const blob = await res.blob()
+      const blob = await fetchApiBlob(`/api/mileage/rules/export?accountId=${encodeURIComponent(selectedAccountId)}`)
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
       anchor.href = url
@@ -334,7 +324,7 @@ export default function EarningRulesTab() {
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
-      setActionError(describeMileageCsvExportFailure(exportStatus)) }
+      setActionError(describeMileageCsvExportFailure(saveFailure instanceof ApiError ? saveFailure.status : null)) }
     } finally {
       setExporting(false)
     }

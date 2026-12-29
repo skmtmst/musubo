@@ -85,7 +85,7 @@ async function renderStep(step: BroadcastStepKey) {
 
 function saveDraftButton(): HTMLButtonElement {
   const button = [...container.querySelectorAll('button')].find(
-    (item) => (item.textContent ?? '').includes('下書きを保存する') && !item.disabled,
+    (item) => (item.textContent ?? '').includes('下書きを保存') && !item.disabled,
   )
   if (!button) throw new Error('下書きを保存するボタンがありません')
   return button
@@ -119,7 +119,7 @@ describe('一斉配信「詳しく作る」：前の段のエラー残留とス�
     await act(async () => { setTextControlValue(titleInput, '週末ランチ案内') })
     await flush()
 
-    // ステップ3（メッセージ）で本文が空のまま「下書きを保存する」
+    // ステップ3（メッセージ）で本文が空のまま「下書きを保存」
     await renderStep('message')
     await act(async () => { saveDraftButton().click() })
     await flush()
@@ -157,7 +157,7 @@ describe('一斉配信「詳しく作る」：前の段のエラー残留とス�
     await flush()
 
     expect(dangerBannerText()).toContain('保存できません')
-    const moveBtn = [...container.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('メッセージへ移動'))
+    const moveBtn = [...container.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('内容へ移動'))
     expect(moveBtn).toBeTruthy()
     await act(async () => { moveBtn!.click() })
     expect(onStepChange).toHaveBeenCalledWith('message')

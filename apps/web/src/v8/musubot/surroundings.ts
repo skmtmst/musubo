@@ -87,8 +87,9 @@ function measure(shape: Shape, floor: number, phone: boolean): Surroundings {
  * 画面が動いた・中身が変わった後に、居場所を測り直す。`floor` は、下のタブなどが使う高さ。電話の下の安全域は、置き場所の余白から実際の値を読んで足す。
  * よけ終わるまでは `host` に印（data-moving）を付け、下になった押す物をそのまま押せるようにする。
  */
-export function useSurroundings({ active, shape, phone, floor, host, onChange }: { active: boolean; shape: Shape; phone: boolean; floor: number; host: RefObject<HTMLElement | null>; onChange: () => void }): Surroundings {
+export function useSurroundings({ active, shape, phone, floor, host, onChange }: { active: boolean; shape: Shape; phone: boolean; floor: number; host: RefObject<HTMLElement | null>; onChange: () => void }): Surroundings & { ready: boolean } {
   const [state, setState] = useState<Surroundings>(() => ({ lift: 0, tucked: false, hidden: shouldHide() }))
+  const [ready, setReady] = useState(false)
   const notify = useRef(onChange)
   useEffect(() => { notify.current = onChange })
   const safeArea = useRef(0)
@@ -103,6 +104,7 @@ export function useSurroundings({ active, shape, phone, floor, host, onChange }:
       shown.current = next
       setState(next)
     }
+    setReady(true)
     notify.current()
     return moved
   }, [shape, floor, phone, host])
@@ -168,7 +170,7 @@ export function useSurroundings({ active, shape, phone, floor, host, onChange }:
       window.removeEventListener('pointercancel', onRelease, { capture: true })
     }
   }, [active, update, host])
-  return state
+  return { ...state, ready }
 }
 
 const STROLL_MIN_WIDTH = 1024

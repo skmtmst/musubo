@@ -3,11 +3,11 @@
 import type { Tag } from '@line-crm/shared'
 
 
-import { BroadcastBlockedExclusion } from '@/components/broadcasts/broadcast-blocked-exclusion'
+import { BroadcastStepLead } from './broadcast-step-lead'
 import { type BroadcastStepKey } from '@/components/broadcasts/broadcast-steps'
 import SegmentPresetControls from '@/components/broadcasts/segment-preset-controls'
 import Button from '@/components/shared/button'
-import Checkbox from '@/components/shared/checkbox'
+import Disclosure from '@/components/shared/disclosure'
 import EntitySelect,{ entityOptionMetadata } from '@/components/shared/entity-select'
 import Notice from '@/components/shared/notice'
 import RadioCard,{ RadioCardGroup } from '@/components/shared/radio-card'
@@ -19,7 +19,6 @@ import type { SegmentCondition } from '@/lib/segment-condition'
 import { Send } from 'lucide-react'
 import Link from 'next/link'
 import type { Dispatch,SetStateAction } from 'react'
-import { useId } from 'react'
 import styles from './broadcast-form-v8.module.css'
 import TextLink from '@/components/shared/text-link'
 
@@ -29,6 +28,7 @@ type BroadcastAudienceStepContext = {
   condition: SegmentCondition | null
   excludeTagId: string
   exclusionNote: string | null
+  preflightForbidden: boolean
   onRetryTags: (() => void) | undefined
   openConditionDialog: () => void
   preflight: BroadcastPreflight | null
@@ -50,13 +50,19 @@ type BroadcastAudienceStepContext = {
   targetMode: TargetMode
 }
 
-export function BroadcastAudienceStep({ audienceDisplayCount, audienceNotice, condition, excludeTagId, exclusionNote, onRetryTags, openConditionDialog, preflight, preflightStatus, runPreflight, scenarioId, scenarios, scenariosStatus, selectedAccountId, setCondition, setExcludeTagId, setScenarioId, setTagId, setTargetMode, shows, tagId, tags, tagsStatus, targetMode }: BroadcastAudienceStepContext) {
-  // 押せない除外の理由（form-action-reason）は、見える文を aria-describedby で結ぶ。
-  const recentExclusionNoteId = useId()
+/** 使う回数の多い順。短い言葉で、押した後に何を選ぶかが分かるようにする。 */
+const MODES: typeof TARGET_MODES = [
+  { value: 'all', label: '友だち全員', description: 'ブロックした人には送りません' },
+  { value: 'tag', label: 'タグで選ぶ', description: '「常連」などのタグが付いた人' },
+  { value: 'advanced', label: '細かい条件で選ぶ', description: '来店日・登録日・反応などを組み合わせる' },
+  { value: 'scenario', label: 'シナリオの途中の人', description: 'いまシナリオ配信が届いている人' },
+]
+
+export function BroadcastAudienceStep({ preflightForbidden, audienceDisplayCount, audienceNotice, condition, excludeTagId, exclusionNote, onRetryTags, openConditionDialog, preflight, preflightStatus, runPreflight, scenarioId, scenarios, scenariosStatus, selectedAccountId, setCondition, setExcludeTagId, setScenarioId, setTagId, setTargetMode, shows, tagId, tags, tagsStatus, targetMode }: BroadcastAudienceStepContext) {
   return (<section id="broadcast-step-audience" className={shows('audience') ? styles.section : 'hidden'}>
-          <h3>配信対象</h3>
+          <BroadcastStepLead title="だれに送りますか？" note="選ぶと、届く人数がすぐ下に出ます。" />
           <SaveErrorField names={["broadcast-target-mode","value","mode.value","targetMode"]}><RadioCardGroup legend="配信対象" className={styles.audienceCards}>
-            {TARGET_MODES.map((mode) => (
+            {MODES.map((mode) => (
               <RadioCard
                 key={mode.value}
                 name="broadcast-target-mode"
@@ -83,22 +89,6 @@ export function BroadcastAudienceStep({ audienceDisplayCount, audienceNotice, co
               </p>
             </div>
           )}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button variant="secondary" className="text-ink-secondary px-3 py-1 text-xs h-auto whitespace-normal" href="/friends">
-              対象を一覧で見る
-            </Button>
-            <SegmentPresetControls
-              accountId={selectedAccountId}
-              value={targetMode === 'advanced' ? condition : null}
-              onApply={(next) => {
-                setTargetMode('advanced')
-                setCondition(next)
-              }}
-            />
-            {/* 上の部品が「この条件を保存」「保存した条件から選ぶ」を常に描く。
-                画面の骨格検査はimportを1段だけ読むため、消してはいけない語を
-                呼び出し元にも残す。 */}
-          </div>
           {targetMode === 'scenario' && <div className="border-hairline mt-4 border-t pt-4">
             <label className="text-ink-secondary block text-xs font-semibold">どのシナリオ</label>
             <SaveErrorField names={["scenarioId","scenario_id"]}><EntitySelect clearable size="full" kind="scenario"
@@ -174,18 +164,23 @@ export function BroadcastAudienceStep({ audienceDisplayCount, audienceNotice, co
               </div>
               <Button type="button" onClick={openConditionDialog}>条件を編集</Button>
             </div>
-          </div>}
-          {/* ブロック中の人は countRules の is_following=true で外れている。
-              外していることを書かないと、人数が合わないように見える。 */}
-          <BroadcastBlockedExclusion />
-          <label className={styles.excludeTag}><span className={styles.labelRow}>除くタグ <span className="text-xs text-ink-faint">任意</span></span><SaveErrorField names={["excludeTagId","exclude_tag_id"]}><EntitySelect kind="tag" aria-label="除くタグ" value={excludeTagId} onChange={setExcludeTagId} disabled={tagsStatus !== 'ready'} candidatesStatus={tagsStatus} options={[{ value: '', label: '除外なし' }, ...tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))]} size="full" /></SaveErrorField></label>
-          <div className={styles.exclusion}>
-            <Checkbox checked={false} onCheckedChange={() => {}} disabled aria-describedby={recentExclusionNoteId}>この1週間に送った人を除く</Checkbox>
-            <small id={recentExclusionNoteId}>現在、最近送った人を除外できません</small>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <SegmentPresetControls
+              accountId={selectedAccountId}
+              value={targetMode === 'advanced' ? condition : null}
+              onApply={(next) => {
+                setTargetMode('advanced')
+                setCondition(next)
+              }}
+            />
           </div>
-          <div className={styles.audienceCount} aria-live="polite"><span><Send size={16} aria-hidden /> この条件で送る人数</span><strong className={audienceDisplayCount === 0 ? 'text-danger' : preflightStatus === 'error' ? 'text-warning' : ''}>{audienceDisplayCount !== null ? `${formatNumber(audienceDisplayCount)}人` : preflightStatus === 'loading' ? '数えています…' : '—人'}</strong></div>
-          {audienceDisplayCount === 0 ? <Notice tone="warn" role="alert">この条件に当てはまる友だちがいません。条件を変えてください</Notice> : preflightStatus === 'error' ? <Notice tone="warn" action={<Button size="compact" onClick={() => void runPreflight()}>もう一度数える</Button>}>人数を数えられませんでした。送る前にもう一度数えてください</Notice> : preflightStatus === 'idle' ? <p className="text-xs text-ink-faint">対象とメッセージを入力すると人数を数えます</p> : null}
-          <Notice tone="info"><strong>対象の確認ポイント</strong><br />人数は送る直前にもう一度数え直します</Notice>
+
+          </div>}
+          <div className={styles.audienceCount} aria-live="polite"><span><Send size={16} aria-hidden /> 届く人</span><strong className={audienceDisplayCount === 0 ? 'text-danger' : preflightStatus === 'error' ? 'text-warning' : ''}>{audienceDisplayCount !== null ? `${formatNumber(audienceDisplayCount)}人` : preflightStatus === 'loading' ? '数えています…' : '—'}</strong></div>
+          {audienceDisplayCount === 0 ? <Notice tone="warn" role="alert">この条件に当てはまる友だちがいません。条件を変えてください</Notice> : preflightForbidden ? <Notice tone="info">人数は、送る権限のある人に見えます</Notice> : preflightStatus === 'error' ? <Notice tone="warn" action={<Button size="compact" onClick={() => void runPreflight()}>もう一度数える</Button>}>人数を数えられませんでした。送る前にもう一度数えてください</Notice> : null}
+          <Disclosure size="compact" title="くわしい設定" hint={excludeTagId ? '除くタグ：1つ' : '送らない人をタグで決める'}>
+          <label className={styles.excludeTag}><span className={styles.labelRow}>除くタグ <span className="text-xs text-ink-faint">任意</span></span><SaveErrorField names={["excludeTagId","exclude_tag_id"]}><EntitySelect kind="tag" aria-label="除くタグ" value={excludeTagId} onChange={setExcludeTagId} disabled={tagsStatus !== 'ready'} candidatesStatus={tagsStatus} options={[{ value: '', label: '除外なし' }, ...tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))]} size="full" /></SaveErrorField></label>
           {preflight?.audience && <details className={styles.details}><summary>対象プレビュー・除外の内訳</summary><p className="text-xs text-ink-secondary">条件一致 {formatNumber(preflight.audience.matched)}人・送信可能 {formatNumber(preflight.audience.sendable)}人・{exclusionNote ?? '除外 —'}</p>{preflight.audience.representatives.map((friend) => <Link key={friend.friendId} href={`/friends/detail?id=${encodeURIComponent(friend.friendId)}`} className="block text-xs text-action">{friend.displayName ?? '名前未登録'}　{friend.summary}</Link>)}</details>}
+          </Disclosure>
         </section>)
 }

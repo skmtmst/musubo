@@ -366,6 +366,9 @@ describe('統括のテンプレートを作る（リッチメッセージ g8d6ai
     fireEvent.click(await screen.findByRole('tab', { name: /リッチメッセージ/ }))
     fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
     expect(await screen.findByRole('heading', { name: 'リッチメッセージを作る' })).toBeTruthy()
+    /* ほかの種類と同じくページが切り替わる。窓にせず、後ろに一覧も残さない。 */
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('tab', { name: /リッチメッセージ/ })).toBeNull()
     /* 普通のメッセージの作る画面には入らない。 */
     expect(screen.queryByLabelText('本文')).toBeNull()
     expect(screen.queryByRole('button', { name: '登録メディアから選択する' })).toBeNull()

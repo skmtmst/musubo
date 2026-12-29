@@ -38,6 +38,7 @@ import TruncatedText from '@/components/shared/truncated-text'
 import { ListPage } from '@/components/templates'
 import { api, type BroadcastAssetKind, type BroadcastMessageAsset } from '@/lib/api'
 import { formatNumber, formatDateTime } from '@/lib/format'
+import { withCreateFolder } from './folder-handoff'
 import { KIND_CARDS, excerptOf, type Template } from './list-model'
 import { useListNavigationRouter } from '@/components/shared/list-navigation'
 
@@ -171,7 +172,15 @@ function AssetListLayout({ nativeCarousels, kind, accountId, tabs, page: pageCon
   const filtered = items.filter(item => inFolder(item, folderId)
     && (status === 'all' || item.status === status || (status === 'published' && item.status === 'published_with_draft'))
     && `${item.name} ${assetDescription(item)}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
-  const create = canMutate ? <Button variant="primary" {...(canMutate ? { href: meta.href } : { disabled: true })}
+  const selectedGroup = folderId !== 'all' && folderId !== 'unfiled' ? folderGroups.get(folderId) ?? null : null
+  const selectedFolderName = selectedGroup?.name ?? (folderId.startsWith('folder:') ? folderId.slice('folder:'.length) : '')
+  const selectedFolderId = !selectedFolderName
+    ? null
+    : kind === 'card_message'
+      ? nativeCarousels?.folders.find((folder) => folder.name === selectedFolderName)?.id ?? null
+      : folders.find((folder) => folder.name === selectedFolderName)?.id ?? null
+  const createHref = withCreateFolder(meta.href, selectedFolderName ? { id: selectedFolderId, name: selectedFolderName } : null)
+  const create = canMutate ? <Button variant="primary" {...(canMutate ? { href: createHref } : { disabled: true })}
     lockedReason={lockedReason}><Plus size={16} aria-hidden="true" />{meta.title}を作る</Button> : undefined
   const selectFolder = (id: string) => { setFolderId(id); setPage(1) }
   const addFolder = async () => {
@@ -257,7 +266,7 @@ function AssetListLayout({ nativeCarousels, kind, accountId, tabs, page: pageCon
       : filtered.length === 0 ? <EmptyList icon={<FileText />} title={`まだ${meta.title}がありません`}
         description={pageConfig?.emptyDescription ?? '配信などで使う内容を登録できます。'} filtered={items.length > 0 || Boolean(query) || status !== 'all'}
         onClearFilters={clear} canCreate={canMutate} lockedReason={lockedReason ?? null}
-        create={{ label: `最初の${meta.title}を作る`, href: meta.href }} />
+        create={{ label: `最初の${meta.title}を作る`, href: createHref }} />
         : pageConfig ? pageConfig.renderTable(tableProps) : <AssetTable {...tableProps} />}
   </ListPage></SaveErrorScope>
 }

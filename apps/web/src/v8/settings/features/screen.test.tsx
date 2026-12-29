@@ -407,9 +407,9 @@ it.each(['owner', 'viewer'])('機能設定の操作説明は %s の権限に合�
   await act(async () => { root.render(<FeatureSettingsScreen />) })
   await flush()
   await act(async () => { fireEvent.click(within(host).getByRole('button', { name: 'この画面の説明' })) })
-  expect(document.body.textContent).toContain(role === 'owner' ? '並び順は「並びを変える」から入れ替えます。' : '機能ごとの設定を確認できます。')
+  expect(document.body.textContent).toContain(role === 'owner' ? '並び順は「並びを変更する」から入れ替えます。' : '機能ごとの設定を確認できます。')
   if (role === 'viewer') {
-    expect(document.body.textContent).not.toContain('並び順は「並びを変える」から入れ替えます。')
+    expect(document.body.textContent).not.toContain('並び順は「並びを変更する」から入れ替えます。')
     expect(document.body.textContent).not.toContain('星を選ぶと左メニューのお気に入りに表示します。')
   }
 })

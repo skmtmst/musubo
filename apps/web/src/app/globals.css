@@ -191,7 +191,7 @@
   --sample-restaurant-bg: #f6efe4; --sample-restaurant-ink: #7a4b16;
   --sample-salon-bg: #f3ecf3; --sample-salon-ink: #6b3a68;
   --sample-consult-bg: #eaf1f8; --sample-consult-ink: #24527a;
-  --sample-lesson-bg: #eaf5ef; --sample-lesson-ink: #1f6b46;
+  --sample-lesson-bg: #eaf5ef; --sample-lesson-ink: #1f6b46; --sample-hotel-bg: #e8ecf2; --sample-hotel-ink: #3a4b63;
   /*
    * 回答の選択肢の緑。白地に文字として載るので AA の 4.5:1 が要る。
    * 以前の #00a947 は 3.1:1。色あいはそのままに濃くした（4.64:1）。
@@ -945,7 +945,7 @@
   --tpl-bc-control-gap: 6px; --tpl-bc-date-pad: 0 10px; --tpl-bc-ghost-pad: 0 14px; --tpl-bc-sort-h: 30px; --tpl-bc-popover-w: 260px; --tpl-bc-save-input-w: 240px;
   --tpl-bc-cell-pad-block: 8px; --tpl-bc-head-pad-block: 12px; --tpl-bc-col-gap: 16px; --tpl-bc-edge-pad: 20px; --tpl-bc-cell-lh: 18px; --tpl-bc-result-lh: 19px;
   --tpl-bc-col-status: 126px; --tpl-bc-col-audience: 186px; --tpl-bc-col-audience-hq: 170px; --tpl-bc-col-date: 136px; --tpl-bc-col-result: 246px; --tpl-bc-col-delivered: 88px; --tpl-bc-col-rate: 72px; --tpl-bc-col-menu: 56px; --tpl-bc-col-select: 48px;
-  --tpl-bc-badge-gap: 4px; --tpl-bc-badge-pad: 2px 8px; --tpl-bc-menu-size: 28px; --tpl-bc-pager-lh: 21px; --tpl-bc-state-pad: 24px 24px; --tpl-bc-state-icon: 32px;
+  --tpl-bc-badge-gap: 4px; --tpl-bc-badge-pad: 2px 8px; --tpl-bc-menu-size: 28px; --tpl-bc-pager-lh: 21px; --tpl-bc-state-pad: 24px 24px; --tpl-bc-state-icon: 32px; --tpl-bc-question-lh: 28px; --tpl-bc-question-note-lh: 20px; --tpl-bc-single-w: 760px;
   --tpl-title-size: var(--polish-text-page-title); --tpl-title-weight: 600; --tpl-title-lh: 40px; --tpl-title-tracking: -0.01em;
   /* ウェビナーの編集・参加者・分析・コメント演出（・・・・・・・・・）。 */
   --tpl-wc-back-gap: 4px; --tpl-wc-head-gap: 12px; --tpl-wc-tab-gap: 24px; --tpl-wc-tab-line: 2px; --tpl-wc-tab-lh: 19px; --tpl-wc-tab-pad-bottom: 8px;
@@ -1176,7 +1176,7 @@
   --tpl-nph-log-head-pad: 6px 12px; --tpl-nph-log-row-pad: 8px 12px; --tpl-nph-lcol-date: 44px; --tpl-nph-lcol-weight: 64px; --tpl-nph-lcol-stool: 84px; --tpl-nph-lcol-skin: 56px; --tpl-nph-lcol-tear: 48px;
   --tpl-nph-print-pad: 24px; --tpl-nph-print-cell-pad: 4px 6px;
   --tpl-wa-op-dlg-gap: 14px; --tpl-wa-op-sum-gap: 6px; --tpl-wa-op-sum-pad: 10px 12px; --tpl-wa-op-sum-label-w: 150px; --tpl-wa-op-sum-lh: 17px; --tpl-wa-op-col-gap: 8px; --tpl-wa-op-name-w: 200px; --tpl-wa-op-row-pad: 8px 0; --tpl-wa-op-row-lh: 20px; --tpl-wa-op-row-h: var(--polish-table-row); --tpl-wa-op-foot-pad: 14px 0 0;
-  --tpl-wa-rich-shape-gap: 8px; --tpl-wa-rich-shape-w: 72px; --tpl-wa-rich-shape-inner-gap: 4px; --tpl-wa-rich-glyph: 56px; --tpl-wa-rich-glyph-radius: var(--polish-radius-small); --tpl-wa-rich-glyph-ring: 2px; --tpl-wa-rich-glyph-line: 0.5px; --tpl-wa-rich-label-lh: 16px; --tpl-wa-rich-img: 184px; --tpl-wa-rich-img-gap: 12px; --tpl-wa-rich-side-gap: 8px; --tpl-wa-rich-col-gap: 8px; --tpl-wa-rich-chip-w: 56px; --tpl-wa-rich-kind-w: 160px; --tpl-wa-rich-h: 36px; --tpl-wa-rich-head-lh: 17px; --tpl-wa-rich-pick-pad: 0 10px 0 12px; --tpl-wa-rich-pick-gap: 6px; --tpl-wa-rich-warn-pad: 10px 12px; --tpl-wa-rich-phone-w: 200px; --tpl-wa-rich-phone-radius: 14px;
+  --tpl-wa-rich-shape-gap: 8px; --tpl-wa-rich-shape-w: 72px; --tpl-wa-rich-shape-inner-gap: 4px; --tpl-wa-rich-glyph: 56px; --tpl-wa-rich-glyph-radius: var(--polish-radius-small); --tpl-wa-rich-glyph-ring: 2px; --tpl-wa-rich-glyph-line: 0.5px; --tpl-wa-rich-label-lh: 16px; --tpl-wa-rich-img: 208px; --tpl-wa-rich-img-gap: 12px; --tpl-wa-rich-side-gap: 8px; --tpl-wa-rich-col-gap: 8px; --tpl-wa-rich-chip-w: 56px; --tpl-wa-rich-kind-w: 160px; --tpl-wa-rich-h: 36px; --tpl-wa-rich-head-lh: 17px; --tpl-wa-rich-pick-pad: 0 10px 0 12px; --tpl-wa-rich-pick-gap: 6px; --tpl-wa-rich-warn-pad: 10px 12px; --tpl-wa-rich-phone-w: 200px; --tpl-wa-rich-phone-radius: 14px;
   --tpl-wa-af-card-pad: var(--polish-space-card); --tpl-wa-af-card-gap: var(--polish-space-row); --tpl-wa-af-head-gap: 2px; --tpl-wa-af-title-lh: 22px; --tpl-wa-af-note-lh: 17px; --tpl-wa-af-field-gap: var(--polish-space-field); --tpl-wa-af-label-lh: 20px; --tpl-wa-af-pair-gap: var(--polish-space-field); --tpl-wa-af-switch-pad: 10px 12px; --tpl-wa-af-switch-gap: 12px; --tpl-wa-af-side-pad: var(--polish-space-card); --tpl-wa-af-side-gap: 6px; --tpl-wa-af-side-title-size: var(--polish-text-section); --tpl-wa-af-side-title-lh: 20px; --tpl-wa-af-side-note-lh: 16px; --tpl-wa-af-preview-pad: 12px; --tpl-wa-af-preview-gap: 4px; --tpl-wa-af-preview-lh: 19px; --tpl-wa-af-care-lh: 19px; --tpl-wa-af-back-lh: 19px;
   --tpl-an-flow-w: 300px; --tpl-an-flow-gap: 10px; --tpl-an-flow-pad: 16px; --tpl-an-flow-track-h: 8px; --tpl-an-flow-track-radius: var(--polish-radius-small); --tpl-an-routes-split-gap: 12px; --tpl-an-routes-main-gap: 8px; --tpl-an-link-gap: 4px; --tpl-an-link-lh: 18px;
   --tpl-an-search-w: 300px; --tpl-an-select-w: 150px; --tpl-an-col-170: 170px; --tpl-an-col-90: 90px; --tpl-an-note-box-pad: 10px 12px; --tpl-an-pill-gap: 4px; --tpl-an-pill-pad: 2px 8px; --tpl-an-pill-dot: 6px;
@@ -1906,7 +1906,7 @@
   --tpl-fr-dup-card-pad: var(--polish-space-card); --tpl-fr-dup-num-lh: 27px; --tpl-fr-dup-thead-h: var(--polish-table-head); --tpl-fr-dup-thead-pad: 10px 12px 0 0;
   --tpl-fr-dup-col-confidence: 92px; --tpl-fr-dup-col-evidence: 288px; --tpl-fr-dup-col-account: 220px; --tpl-fr-dup-col-status: 102px;
   --tpl-fr-dup-col-action: 144px; --tpl-fr-dup-col-num: 102px; --tpl-fr-dup-col-num-last: 98px; --tpl-fr-dup-row-compact-h: 51px; --tpl-fr-chip-pad: 10px;
-  --tpl-fr-search-xs: 200px; --tpl-fr-dup-n-col-account: 152px; --tpl-fr-dup-n-col-evidence: 176px; --tpl-fr-dup-pager-h: 42px;
+  --tpl-fr-search-xs: 200px; --tpl-fr-dup-n-col-confidence: 76px; --tpl-fr-dup-n-col-account: 172px; --tpl-fr-dup-n-col-account-compact: 168px; --tpl-fr-dup-n-col-evidence: 176px; --tpl-fr-dup-n-col-evidence-compact: 174px; --tpl-fr-dup-n-col-status: 88px; --tpl-fr-dup-n-col-date: 100px; --tpl-fr-dup-n-col-action: 104px; --tpl-fr-dup-m-col-confidence: 80px; --tpl-fr-dup-m-col-evidence: 196px; --tpl-fr-dup-m-col-account: 184px; --tpl-fr-dup-m-col-date: 104px; --tpl-fr-dup-m-col-action: 106px; --tpl-fr-dup-pager-h: 42px;
   --tpl-fr-cmp-subject-pad: 16px; --tpl-fr-cmp-name-gap: 6px; --tpl-fr-cmp-name-size: var(--polish-text-body); --tpl-fr-cmp-name-lh: 25px; --tpl-fr-cmp-sub-gap: 6px;
   --tpl-fr-cmp-attrs-gap: 2px; --tpl-fr-cmp-attr-h: 34px; --tpl-fr-cmp-attr-label: 86px; --tpl-fr-cmp-card-gap: var(--polish-space-row); --tpl-fr-cmp-line-h: 47px;
   --tpl-fr-cmp-panel-pad: var(--polish-space-section); --tpl-fr-cmp-panel-lh: 20px; --tpl-fr-cmp-radio-gap: 16px; --tpl-fr-cmp-check-gap: 6px;
@@ -3155,7 +3155,7 @@ html:root button:not([data-permission-locked]):not([data-part='calendar-day']):n
 
 :root { --tpl-list-state-w: 104px; }
 
-:root { --tpl-band-detail-h: 18px; --tpl-list-band-no-detail-h: 88px; --tpl-insert-icon: 16px; --tpl-insert-footer-pad: 8px 12px; }
+:root { --tpl-band-detail-h: 18px; --tpl-insert-icon: 16px; --tpl-insert-footer-pad: 8px 12px; }
 
 /* 固定V8 登録メディアの縮小見本。 */
 :root { --tpl-media-file-surface: #e9ecef; --tpl-media-video-surface: #5a6577; --tpl-media-thumbnail-icon: 40px; }

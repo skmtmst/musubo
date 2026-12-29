@@ -7,6 +7,7 @@ import ListState from '@/components/shared/list-state'
 import { RowMenu } from '@/components/shared/row-actions'
 import TruncatedText from '@/components/shared/truncated-text'
 import type { ActionMenuItem } from '@/components/shared/action-menu'
+import { styleStaffShort } from '@/lib/terms'
 import type { IndustryStyle, StyleRow } from './model'
 import { StatusOrDash } from './parts'
 import styles from './style-dashboard.module.css'
@@ -53,6 +54,15 @@ const COLUMNS: Record<IndustryStyle, Column[]> = {
     { key: 'waiting', label: '待ち', width: 'var(--tpl-sd-col-people)' },
     { key: 'vacancy', label: '空き', width: 'var(--tpl-sd-col-people)' },
     { key: 'pay', label: '払い方', width: 'var(--tpl-sd-col-state)' },
+  ],
+  hotel: [
+    { key: 'time', label: '時刻', width: 'var(--tpl-sd-col-time)' },
+    { key: 'name', label: '名前' },
+    { key: 'course', label: 'プラン', width: 'var(--tpl-sd-col-course)' },
+    { key: 'staff', label: styleStaffShort('hotel'), width: 'var(--tpl-sd-col-meet)' },
+    { key: 'pay', label: 'お支払い', width: 'var(--tpl-sd-col-pay)' },
+    { key: 'state', label: '状態', width: 'var(--tpl-sd-col-state)' },
+    { key: 'action', label: 'ご利用', width: 'var(--tpl-sd-col-action)' },
   ],
 }
 
@@ -113,12 +123,15 @@ export function TodayList({ style, rows, note, canWrite, lockedReason, busyId, s
   const actionCell = (row: StyleRow) => {
     if (row.action === 'done') return <span className={styles.cellMuted}>済み</span>
     if (!canWrite && !lockedReason) return null
-    if (row.action === 'visit') return (
+    if (row.action === 'visit') {
+      const visitWord = style === 'hotel' ? 'ご利用' : '来店'
+      return (
       <span className={styles.actionPair}>
-        <Button size="compact" lockedReason={lockedReason} disabled={busyId === row.id} onClick={() => onVisit(row)} aria-label={`${withHonorific(row.name)}を来店にする`}>{row.past ? null : <Check size={16} aria-hidden="true" />}来店</Button>
+        <Button size="compact" lockedReason={lockedReason} disabled={busyId === row.id} onClick={() => onVisit(row)} aria-label={`${withHonorific(row.name)}を${visitWord}にする`}>{row.past ? null : <Check size={16} aria-hidden="true" />}{visitWord}</Button>
         {row.past && onNoShow ? <Button size="compact" lockedReason={lockedReason} disabled={busyId === row.id} onClick={() => onNoShow(row)} aria-label={`${withHonorific(row.name)}を${style === 'consult' ? '欠席' : '無断'}にする`}>{style === 'consult' ? '欠席' : '無断'}</Button> : null}
       </span>
-    )
+      )
+    }
     if (row.action === 'approve') return <Button size="compact" lockedReason={lockedReason} disabled={busyId === row.id} onClick={() => onApprove?.(row)} aria-label={`${withHonorific(row.name)}の予約を承認する`}><Check size={16} aria-hidden="true" />承認する</Button>
     if (row.action === 'result') return <Button size="compact" lockedReason={lockedReason} disabled={busyId === row.id} onClick={() => onResult?.(row)} aria-label={`${withHonorific(row.name)}の結果を付ける`}><ClipboardCheck size={16} aria-hidden="true" />結果を付ける</Button>
     if (row.action === 'depart') return <span className={styles.actionPair}><Button size="compact" lockedReason={lockedReason} busy={busyId===row.id} onClick={()=>onDepart?.(row)} aria-label={`${withHonorific(row.name)}を退店にする`}>退店</Button><Button size="inline" variant="text" lockedReason={lockedReason} disabled={busyId===row.id} onClick={()=>onUndo(row)} aria-label={`${withHonorific(row.name)}の来店の印を取り消す`}>取り消す</Button></span>

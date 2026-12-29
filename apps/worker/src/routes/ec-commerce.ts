@@ -36,7 +36,7 @@ const IDENTITY_RULES = new Set(['verified_email', 'verified_phone', 'manual_name
 const FIXED_FIELDS: Record<string, string[]> = {
   'ec.order.confirmed': ['注文番号', '商品名・数量', '合計金額', 'お届け予定', '注文詳細URL'],
   'ec.order.payment_received': ['注文番号', '入金額', '注文詳細URL'],
-  'ec.order.bank_transfer_reminder': ['注文番号', 'お振込期限', '振込先口座', '注文詳細URL'],
+  'ec.order.bank_transfer_reminder': ['注文番号', 'お支払い期限', '注文詳細URL'],
   'ec.order.shipped': ['注文番号', '商品名・数量', '配送会社', '送り状番号', '配送確認URL'],
   'ec.order.cancelled': ['注文番号', 'キャンセル受付の案内', '注文詳細URL'],
   'ec.order.refunded': ['注文番号', '返金額', '返金完了の案内'],
@@ -1144,6 +1144,7 @@ ecCommerce.post('/api/ec-commerce/test-send', requireRole('owner', 'admin'), inp
     buttonLabel: body.buttonLabel.trim(),
     buttonUrl: body.buttonUrl.trim(),
     imageUrl: body.imageUrl.trim(),
+    shopName: account.line_display_name || account.name,
     test: true,
   });
   // 送信準備中の宛先変更も、LINEへの操作前に拒否する。

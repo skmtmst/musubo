@@ -671,23 +671,23 @@ function FriendAddList() {
   const kpis = [
     {
       key: 'rules', icon: MessageSquareMore, title: '初回案内', value: error || kpiLoading ? null : summary?.rules ?? null, unit: '件',
-      detail: summary ? `有効 ${countText(summary.active, '件')}（共通は別）` : error ? kpiErrorDetail : loading ? '読み込んでいます' : emptyValue('unknown'),
+      detail: summary ? `有効 ${countText(summary.active, '件')}（共通は別）` : error ? kpiErrorDetail : loading ? null : emptyValue('unknown'),
       help: '設定数には共通の案内を含みます。有効の内訳は共通の案内を除きます。右の3つ（直近7日）とは期間がちがいます。',
     },
     {
       key: 'adds', icon: UserPlus, title: '直近7日の友だち追加', value: error || kpiLoading ? null : summary?.recentAdds ?? null, unit: '人',
-      detail: summary ? `経路が取れた ${countText(summary.captured ?? null, '人')}` : error ? kpiErrorDetail : loading ? '読み込んでいます' : `経路が取れた ${emptyValue('unknown')}`,
+      detail: summary ? `経路が取れた ${countText(summary.captured ?? null, '人')}` : error ? kpiErrorDetail : loading ? null : `経路が取れた ${emptyValue('unknown')}`,
       help: '直近7日に友だち追加された人数と、そのうち友だち追加URLが分かった人数です。',
     },
     {
       key: 'sent', icon: Send, title: '直近7日の送信', value: error || kpiLoading ? null : summary?.delivered ?? null, unit: '通',
-      detail: summary ? successRate(summary.delivered ?? null, summary.failed ?? null) : error ? kpiErrorDetail : loading ? '読み込んでいます' : '成功率 —',
+      detail: summary ? successRate(summary.delivered ?? null, summary.failed ?? null) : error ? kpiErrorDetail : loading ? null : '成功率 —',
       help: '直近7日に実際に送った通数です。送信履歴の累計配信と同じ数え方です。',
     },
     {
       key: 'unknown', icon: CircleHelp, title: narrow ? '経路が不明' : '経路が分からなかった人', value: error || kpiLoading ? null : summary?.unknownRoute ?? null, unit: '人',
       /* 1152 では2行に折れる。行の高さを絵の18にそろえる（帯の高さを134に保つ）。 */
-      detail: error ? kpiErrorDetail : loading ? '読み込んでいます' : <span className={styles.kpiDetail}>共通の案内が動いた</span>,
+      detail: error ? kpiErrorDetail : <span className={styles.kpiDetail}>共通の案内が動いた</span>,
       action: { label: '友だち追加URLを見る', href: '/inflow-links' },
     },
   ]

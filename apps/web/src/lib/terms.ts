@@ -185,6 +185,8 @@ export const termsAvoid: ReadonlyArray<{ id: keyof typeof terms; avoid: RegExp }
   { id: 'W19', avoid: /札/ },
   { id: 'W20', avoid: /(?:\d|\})\s*mile(?![A-Za-z_])|unit="mile"|>\s*mile\s*</ },
   { id: 'W21', avoid: /<(?:Button|button)\b(?:[^>{]|\{(?:[^{}]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*\})*>[^<{]*変える[\s→]*<\/(?:Button|button)>/ },
+  // 出し分けの式で書いたボタンの文字と、メニューの項目名も同じ言葉にする。
+  { id: 'W21', avoid: />\s*\{[^<>{}]*['"`][^'"`\n]*変える['"`][^<>{}]*\}\s*<\/(?:Button|button)>|\{ id: '[^']+', label: [^,\n]*変える['"`]/ },
   { id: 'W22', avoid: /STEP ?[0-9]/ },
   { id: 'W23', avoid: /管理用タイトル/ },
   { id: 'W24', avoid: /トークンの期限切れ/ },
@@ -195,36 +197,36 @@ export const termsAvoid: ReadonlyArray<{ id: keyof typeof terms; avoid: RegExp }
 export function term(key: keyof typeof terms): string { return terms[key] }
 
 export const termsStyle = {
-  V01: {"standard": "標準", "restaurant": "飲食店", "salon": "サロン", "consult": "面談・相談", "lesson": "教室・レッスン", "ec": "EC"},
-  V02: {"standard": "ダッシュボード", "restaurant": "ダッシュボード", "salon": "ダッシュボード", "consult": "ダッシュボード", "lesson": "ダッシュボード", "ec": "ダッシュボード"},
-  V03: {"standard": "—", "restaurant": "席", "salon": "台帳", "consult": "面談", "lesson": "クラス", "ec": "—"},
-  V04: {"standard": "来店日", "restaurant": "来店日", "salon": "来店日", "consult": "面談日", "lesson": "クラスの日", "ec": "—"},
-  V05: {"standard": "予約", "restaurant": "予約", "salon": "予約", "consult": "面談", "lesson": "クラス", "ec": "—"},
-  V06: {"standard": "—", "restaurant": "予約", "salon": "予約", "consult": "結果待ち", "lesson": "会員", "ec": "—"},
-  V07: {"standard": "メニュー", "restaurant": "コース", "salon": "メニュー", "consult": "面談の種類", "lesson": "クラス", "ec": "—"},
-  V08: {"standard": "担当", "restaurant": "卓", "salon": "担当", "consult": "担当", "lesson": "講師", "ec": "—"},
-  V09: {"standard": "空き", "restaurant": "空席", "salon": "空き", "consult": "空き", "lesson": "空き（数は「残り N」）", "ec": "—"},
-  V10: {"standard": "担当／担当者", "restaurant": "担当／担当者", "salon": "担当／担当者", "consult": "担当／担当者", "lesson": "講師／講師", "ec": "担当／担当者"},
-  V11: {"standard": "—", "restaurant": "お客さま", "salon": "お客さま", "consult": "相談者", "lesson": "体験", "ec": "—"},
-  V12: {"standard": "お客さま", "restaurant": "お客さま", "salon": "お客さま", "consult": "相談者", "lesson": "会員（体験の人は「体験の人」）", "ec": "お客さま"},
-  V13: {"standard": "人", "restaurant": "組・人", "salon": "人", "consult": "人", "lesson": "人", "ec": "—"},
-  V14: {"standard": "—", "restaurant": "卓", "salon": "—", "consult": "—", "lesson": "定員", "ec": "—"},
-  V15: {"standard": "来店中", "restaurant": "着席中", "salon": "施術中", "consult": "面談中", "lesson": "受講中", "ec": "—"},
-  V16: {"standard": "来店済み", "restaurant": "来店済み", "salon": "来店済み", "consult": "面談済み", "lesson": "出席", "ec": "—"},
-  V17: {"standard": "無断", "restaurant": "無断", "salon": "無断", "consult": "欠席", "lesson": "欠席", "ec": "—"},
-  V18: {"standard": "［来店］［無断にする］", "restaurant": "［来店］［無断にする］", "salon": "［来店］［無断にする］", "consult": "［面談済みにする］［欠席にする］", "lesson": "［出席］［欠席］", "ec": "—"},
-  V19: {"standard": "来店の印がまだ", "restaurant": "来店の印がまだ", "salon": "来店の印がまだ", "consult": "結果待ち", "lesson": "出欠待ち", "ec": "—"},
-  V20: {"standard": "予約を入れる", "restaurant": "予約を入れる", "salon": "予約を入れる", "consult": "面談を入れる", "lesson": "会員を予約する", "ec": "—"},
-  V21: {"standard": "無断キャンセル率", "restaurant": "無断キャンセル率", "salon": "無断キャンセル率", "consult": "欠席率", "lesson": "欠席率", "ec": "—"},
-  V22: {"standard": "休みを入れる", "restaurant": "休みを入れる（臨時休業・貸切）", "salon": "休みを入れる", "consult": "休みを入れる", "lesson": "休講にする", "ec": "—"},
-  V23: {"standard": "売上", "restaurant": "売上", "salon": "見込み売上", "consult": "売上", "lesson": "売上", "ec": "売上"},
-  V24: {"standard": "再来率", "restaurant": "再来率", "salon": "次回予約率", "consult": "成約率", "lesson": "継続率", "ec": "—"},
-  V25: {"standard": "お店で払う", "restaurant": "お店で払う", "salon": "お店で払う", "consult": "当日払う", "lesson": "お店で払う", "ec": "—"},
-  V26: {"standard": "お店の確認待ち", "restaurant": "お店の確認待ち", "salon": "お店の確認待ち", "consult": "確認待ち", "lesson": "確認待ち", "ec": "お店の確認待ち"},
-  V27: {"standard": "ご来店なし", "restaurant": "ご来店なし", "salon": "ご来店なし", "consult": "欠席", "lesson": "欠席", "ec": "—"},
-  V28: {"standard": "ご来店済み", "restaurant": "ご来店済み", "salon": "ご来店済み", "consult": "面談済み", "lesson": "出席", "ec": "—"},
-  V29: {"standard": "—", "restaurant": "—", "salon": "担当者", "consult": "担当者", "lesson": "講師", "ec": "—"},
-  V30: {"standard": "予約管理", "restaurant": "予約台帳", "salon": "予約管理", "consult": "予約管理", "lesson": "イベント予約", "ec": "予約管理"},
+  V01: {"standard": "標準", "restaurant": "飲食店", "salon": "サロン", "consult": "面談・相談", "lesson": "教室・レッスン", "hotel": "ホテル", "ec": "EC"},
+  V02: {"standard": "ダッシュボード", "restaurant": "ダッシュボード", "salon": "ダッシュボード", "consult": "ダッシュボード", "lesson": "ダッシュボード", "hotel": "ダッシュボード", "ec": "ダッシュボード"},
+  V03: {"standard": "—", "restaurant": "席", "salon": "台帳", "consult": "面談", "lesson": "クラス", "hotel": "台帳", "ec": "—"},
+  V04: {"standard": "来店日", "restaurant": "来店日", "salon": "来店日", "consult": "面談日", "lesson": "クラスの日", "hotel": "ご利用日", "ec": "—"},
+  V05: {"standard": "予約", "restaurant": "予約", "salon": "予約", "consult": "面談", "lesson": "クラス", "hotel": "予約", "ec": "—"},
+  V06: {"standard": "—", "restaurant": "予約", "salon": "予約", "consult": "結果待ち", "lesson": "会員", "hotel": "予約", "ec": "—"},
+  V07: {"standard": "メニュー", "restaurant": "コース", "salon": "メニュー", "consult": "面談の種類", "lesson": "クラス", "hotel": "プラン", "ec": "—"},
+  V08: {"standard": "担当", "restaurant": "卓", "salon": "担当", "consult": "担当", "lesson": "講師", "hotel": "お部屋・施設", "ec": "—"},
+  V09: {"standard": "空き", "restaurant": "空席", "salon": "空き", "consult": "空き", "lesson": "空き（数は「残り N」）", "hotel": "空き", "ec": "—"},
+  V10: {"standard": "担当／担当者", "restaurant": "担当／担当者", "salon": "担当／担当者", "consult": "担当／担当者", "lesson": "講師／講師", "hotel": "お部屋・施設／お部屋・施設", "ec": "担当／担当者"},
+  V11: {"standard": "—", "restaurant": "お客さま", "salon": "お客さま", "consult": "相談者", "lesson": "体験", "hotel": "お客さま", "ec": "—"},
+  V12: {"standard": "お客さま", "restaurant": "お客さま", "salon": "お客さま", "consult": "相談者", "lesson": "会員（体験の人は「体験の人」）", "hotel": "お客さま", "ec": "お客さま"},
+  V13: {"standard": "人", "restaurant": "組・人", "salon": "人", "consult": "人", "lesson": "人", "hotel": "人", "ec": "—"},
+  V14: {"standard": "—", "restaurant": "卓", "salon": "—", "consult": "—", "lesson": "定員", "hotel": "—", "ec": "—"},
+  V15: {"standard": "来店中", "restaurant": "着席中", "salon": "施術中", "consult": "面談中", "lesson": "受講中", "hotel": "利用中", "ec": "—"},
+  V16: {"standard": "来店済み", "restaurant": "来店済み", "salon": "来店済み", "consult": "面談済み", "lesson": "出席", "hotel": "利用済み", "ec": "—"},
+  V17: {"standard": "無断", "restaurant": "無断", "salon": "無断", "consult": "欠席", "lesson": "欠席", "hotel": "無断", "ec": "—"},
+  V18: {"standard": "［来店］［無断にする］", "restaurant": "［来店］［無断にする］", "salon": "［来店］［無断にする］", "consult": "［面談済みにする］［欠席にする］", "lesson": "［出席］［欠席］", "hotel": "［ご利用にする］［無断にする］", "ec": "—"},
+  V19: {"standard": "来店の印がまだ", "restaurant": "来店の印がまだ", "salon": "来店の印がまだ", "consult": "結果待ち", "lesson": "出欠待ち", "hotel": "ご利用の印がまだ", "ec": "—"},
+  V20: {"standard": "予約を入れる", "restaurant": "予約を入れる", "salon": "予約を入れる", "consult": "面談を入れる", "lesson": "会員を予約する", "hotel": "予約を入れる", "ec": "—"},
+  V21: {"standard": "無断キャンセル率", "restaurant": "無断キャンセル率", "salon": "無断キャンセル率", "consult": "欠席率", "lesson": "欠席率", "hotel": "無断キャンセル率", "ec": "—"},
+  V22: {"standard": "休みを入れる", "restaurant": "休みを入れる（臨時休業・貸切）", "salon": "休みを入れる", "consult": "休みを入れる", "lesson": "休講にする", "hotel": "休みを入れる", "ec": "—"},
+  V23: {"standard": "売上", "restaurant": "売上", "salon": "見込み売上", "consult": "売上", "lesson": "売上", "hotel": "売上", "ec": "売上"},
+  V24: {"standard": "再来率", "restaurant": "再来率", "salon": "次回予約率", "consult": "成約率", "lesson": "継続率", "hotel": "再来率", "ec": "—"},
+  V25: {"standard": "お店で払う", "restaurant": "お店で払う", "salon": "お店で払う", "consult": "当日払う", "lesson": "お店で払う", "hotel": "フロントで払う", "ec": "—"},
+  V26: {"standard": "お店の確認待ち", "restaurant": "お店の確認待ち", "salon": "お店の確認待ち", "consult": "確認待ち", "lesson": "確認待ち", "hotel": "フロントの確認待ち", "ec": "お店の確認待ち"},
+  V27: {"standard": "ご来店なし", "restaurant": "ご来店なし", "salon": "ご来店なし", "consult": "欠席", "lesson": "欠席", "hotel": "ご利用なし", "ec": "—"},
+  V28: {"standard": "ご来店済み", "restaurant": "ご来店済み", "salon": "ご来店済み", "consult": "面談済み", "lesson": "出席", "hotel": "ご利用済み", "ec": "—"},
+  V29: {"standard": "—", "restaurant": "—", "salon": "担当者", "consult": "担当者", "lesson": "講師", "hotel": "お部屋・施設", "ec": "—"},
+  V30: {"standard": "予約管理", "restaurant": "予約台帳", "salon": "予約管理", "consult": "予約管理", "lesson": "イベント予約", "hotel": "予約管理", "ec": "予約管理"},
 } as const
 
 /** 飲食店で予約をせずに来店するお客さまの呼び方。 */
@@ -232,7 +234,12 @@ export const restaurantWalkIn = 'ウォークイン'
 
 export function styleTerm(style: AccountStyle, key: keyof typeof termsStyle): string { return termsStyle[key][style] }
 
+/** 狭い表の列見出しで省略されない短い呼び方。 */
+export function styleStaffShort(style: AccountStyle): string {
+  return style === 'hotel' ? '場所' : styleTerm(style, 'V08')
+}
+
 /** §6 TM-C03（文中の受ける側）。 */
 export function bookingHost(style: AccountStyle): string {
-  return style === 'consult' ? '担当' : style === 'lesson' ? '教室' : term('N06')
+  return style === 'consult' ? '担当' : style === 'lesson' ? '教室' : style === 'hotel' ? 'フロント' : term('N06')
 }

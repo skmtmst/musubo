@@ -14,7 +14,7 @@ export default function ScenarioResultSummary({ stats, summary, runsState }: {
   const inProgressDetail = !summary && runsState === 'error'
     ? '読み込めませんでした'
     : inProgressLoading
-      ? '読み込んでいます'
+      ? null
       : !summary && runsState === 'idle'
         ? 'アカウント未選択'
         : '再参加を含む購読'

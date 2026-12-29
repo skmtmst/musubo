@@ -137,8 +137,8 @@ describe('利用可能スタイルのAPI境界と既存準備中スタイルの�
 
   test('選べるスタイルの正本は standard と restaurant のみで hotel を含まない', () => {
     expect([...AVAILABLE_ACCOUNT_STYLES]).toEqual(['standard', 'restaurant']);
-    expect(PREPARING_STYLES).toEqual(['ec', 'salon', 'consult', 'lesson']);
-    expect(ACCOUNT_STYLES).not.toContain('hotel');
+    expect(PREPARING_STYLES).toEqual(['ec', 'salon', 'consult', 'lesson', 'hotel']);
+    expect(ACCOUNT_STYLES).toContain('hotel');
   });
 
   test.each(
@@ -174,6 +174,30 @@ describe('利用可能スタイルのAPI境界と既存準備中スタイルの�
     '/api/line-accounts/connect/check',
     '/api/line-accounts/connect',
     '/api/line-accounts',
+  ])('%s は登録のない unknown_style を 422 と日本語理由で断り、LINE通信も行作成もしない', async (endpoint) => {
+    const lineFetch = vi.fn();
+    vi.stubGlobal('fetch', lineFetch);
+    const stepUp: Record<string, string> =
+      endpoint === '/api/line-accounts' ? { 'x-step-up-token': await issueConnectStepUpToken() } : {};
+    const base = endpoint === '/api/line-accounts' ? manualCreateBody : connectBody;
+
+    const res = await send(endpoint, 'POST', { ...base, style: 'unknown_style' }, stepUp);
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as {
+      success: false;
+      error: { code: string; message: string; fieldErrors: Array<{ field: string; message: string }> };
+    };
+    expect(body.error.code).toBe('invalid_style');
+    expect(body.error.message).toMatch(/[ぁ-んァ-ヶ一-龠]/u);
+    expect(body.error.fieldErrors).toEqual([{ field: 'style', message: body.error.message }]);
+    expect(lineFetch).not.toHaveBeenCalled();
+    expect(f.raw.prepare('SELECT COUNT(*) AS n FROM line_accounts').get()).toEqual({ n: 0 });
+  });
+
+  test.each([
+    '/api/line-accounts/connect/check',
+    '/api/line-accounts/connect',
+    '/api/line-accounts',
   ])('%s は未公開の hotel を 422 と日本語理由で断り、LINE通信も行作成もしない', async (endpoint) => {
     const lineFetch = vi.fn();
     vi.stubGlobal('fetch', lineFetch);
@@ -187,11 +211,12 @@ describe('利用可能スタイルのAPI境界と既存準備中スタイルの�
       success: false;
       error: { code: string; message: string; fieldErrors: Array<{ field: string; message: string }> };
     };
-    expect(body.error.code).toBe('invalid_style');
-    expect(body.error.message).toMatch(/[ぁ-んァ-ヶ一-龠]/u);
+    expect(body.error.code).toBe('style_not_available');
+    expect(body.error.message).toContain('このスタイルは準備中です');
     expect(body.error.fieldErrors).toEqual([{ field: 'style', message: body.error.message }]);
     expect(lineFetch).not.toHaveBeenCalled();
     expect(f.raw.prepare('SELECT COUNT(*) AS n FROM line_accounts').get()).toEqual({ n: 0 });
+    expect(f.raw.prepare('SELECT COUNT(*) AS n FROM account_styles').get()).toEqual({ n: 0 });
   });
 
   test.each([undefined, ...AVAILABLE_ACCOUNT_STYLES] as const)(

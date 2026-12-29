@@ -874,7 +874,7 @@ export default function AutoRepliesListV8() {
       unit: '件',
       detail: ready
         ? `動いていない ${formatNumber(rules.filter((r) => !r.isActive).length)} 件`
-        : LOAD_STATE_WORDS[visibleLoadState].label,
+        : visibleLoadState === 'loading' ? null : LOAD_STATE_WORDS[visibleLoadState].label,
     },
     {
       key: 'monthly',
@@ -886,7 +886,7 @@ export default function AutoRepliesListV8() {
         ? monthlyHits === null
           ? '実行結果を読み込めませんでした'
           : `累計 ${totalHits === null ? emptyValue('unknown') : formatNumber(totalHits)}回`
-        : LOAD_STATE_WORDS[visibleLoadState].label,
+        : visibleLoadState === 'loading' ? null : LOAD_STATE_WORDS[visibleLoadState].label,
     },
     {
       key: 'actions',
@@ -900,7 +900,7 @@ export default function AutoRepliesListV8() {
         ? actionExecutionCount === null
           ? '実行結果を読み込めませんでした'
           : 'タグ・シナリオ・対応マークなど'
-        : LOAD_STATE_WORDS[visibleLoadState].label,
+        : visibleLoadState === 'loading' ? null : LOAD_STATE_WORDS[visibleLoadState].label,
     },
     {
       key: 'conflict',
@@ -914,7 +914,7 @@ export default function AutoRepliesListV8() {
         ? conflictCount === null
           ? '重なりを確認できませんでした'
           : <span className={styles.kpiDetailBreak}>条件が重なっているルール</span>
-        : LOAD_STATE_WORDS[visibleLoadState].label,
+        : visibleLoadState === 'loading' ? null : LOAD_STATE_WORDS[visibleLoadState].label,
     },
   ]
 

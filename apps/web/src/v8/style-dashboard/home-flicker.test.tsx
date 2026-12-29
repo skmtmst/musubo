@@ -8,7 +8,7 @@ const styleGet = vi.hoisted(() => ({ fn: vi.fn() as (...args: unknown[]) => Prom
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => account }))
 vi.mock('@/lib/api/helpers/styles', () => ({ styleApi: { get: (...args: unknown[]) => styleGet.fn(...args) } }))
-vi.mock('next/dynamic', () => ({
+vi.mock('@/components/shared/deferred-component', () => ({
   default: (loader: () => Promise<{ default: React.ComponentType<Record<string, unknown>> }>, opts?: { loading?: () => React.ReactNode }) =>
     function DynamicStub(props: Record<string, unknown>) {
       const [Comp, setComp] = React.useState<React.ComponentType<Record<string, unknown>> | null>(null)

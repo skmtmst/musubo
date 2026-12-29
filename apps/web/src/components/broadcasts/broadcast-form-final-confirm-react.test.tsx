@@ -181,7 +181,7 @@ describe('予約は確認を通し、下書き保存は通さない（段の無�
 describe('人数は配信前チェックが数えた数だけを使う', () => {
   it('対象の段の人数は配信前チェックの数を出す', async () => {
     await render({ step: 'audience' })
-    expect(container.textContent).toContain('この条件で送る人数37人')
+    expect(container.textContent).toContain('届く人37人')
   })
 
   it('数えられていないときは送らせず、人数を「—」で出す（0人と書かない）', async () => {
@@ -418,7 +418,7 @@ describe('条件が変わったら古い確認を使わない', () => {
 
   it('条件を変えた直後は、前の条件で数えた人数を出さない', async () => {
     await render({ step: 'audience' })
-    expect(container.textContent).toContain('この条件で送る人数37人')
+    expect(container.textContent).toContain('届く人37人')
     mocks.preflight.mockImplementation(() => new Promise(() => {}))
     await addExcludeTag()
     expect(container.textContent).not.toContain('37人')
@@ -431,9 +431,9 @@ describe('条件が変わったら古い確認を使わない', () => {
     mocks.preflight.mockResolvedValue({ success: true, data: { ...PREFLIGHT, audienceCount: 20 } })
     await addExcludeTag()
     await settle()
-    expect(container.textContent).toContain('この条件で送る人数20人')
+    expect(container.textContent).toContain('届く人20人')
     await act(async () => { finishOld({ success: true, data: { ...PREFLIGHT, audienceCount: 99 } }) }); await flush()
-    expect(container.textContent).toContain('この条件で送る人数20人')
+    expect(container.textContent).toContain('届く人20人')
     expect(container.textContent).not.toContain('99人')
   })
 })
@@ -483,22 +483,21 @@ describe('確認が残る配信の了承', () => {
     expect(mocks.confirm).not.toHaveBeenCalled()
   })
 
-  it('確認できない送信枠とテスト送信を行に出し、要確認の件数と警告の行数をそろえる', async () => {
+  it('確認できない送信枠を行に出し、テスト送信が済んでいないことは案内に分けて出す', async () => {
     mocks.preflight.mockResolvedValue({ success: true, data: { ...PREFLIGHT, quota: { ...PREFLIGHT.quota, state: 'unavailable' } } })
     await render({ untested: true })
-    await click('配信イメージを見る', container)
     const section = container.querySelector('#broadcast-step-confirm')!
     const rows = Array.from(section.querySelectorAll('[data-preflight-check]'))
-    expect(rows.length).toBeGreaterThanOrEqual(6)
+    expect(rows.length).toBeGreaterThanOrEqual(5)
     const pending = rows.filter(row => row.getAttribute('data-check-state') === 'pending')
-    expect(pending).toHaveLength(3)
+    expect(pending.map(row => row.getAttribute('data-preflight-check'))).toEqual(['quota', 'concurrent'])
     for (const row of rows) {
       const icon = row.querySelector('svg')!
       expect(icon.classList.contains(row.getAttribute('data-check-state') === 'pending' ? 'text-warning' : 'text-success')).toBe(true)
     }
-    expect(pending.map(row => row.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('送信枠'), expect.stringContaining('テスト送信')]))
-    expect(section.textContent).toContain(`${pending.length}件の確認が残っています`)
-    expect(rows.find(row => row.textContent?.includes('送信枠'))?.getAttribute('data-check-state')).toBe('pending')
+    expect(pending[0].textContent).toContain('送信枠')
+    expect(section.textContent).toContain('お客さまに送る前に、自分のLINEで見え方を確かめられます')
+    expect(button('自分に送ってみる', container).disabled).toBe(false)
   })
 })
 

@@ -380,11 +380,11 @@ it.each([
   ['close', 'pause'],
   ['escape', 'pause'],
   ['later', 'advance'],
-] as const)('リッチメニューの%sは%s（［あとで］は次の手順へ・×と Esc は同じ手順を一時停止）', (method, expected) => {
+] as const)('リッチメニューの%sは%s（［あとで］は次の手順へ・×と Esc は同じ手順を一時停止）', async (method, expected) => {
   nav.path = '/'
   state.guide = { ...state.guide, phase: 'active', stepKey: 'richMenu', pause: vi.fn(), advanceProcedure: vi.fn() }
   render(<GuideHost><p>中身</p></GuideHost>)
-  const dialog = screen.getByRole('dialog', { name: /リッチメニューを選ぶ/ })
+  const dialog = await screen.findByRole('dialog', { name: /リッチメニューを選ぶ/ })
   if (method === 'close') fireEvent.click(screen.getByRole('button', { name: '閉じる' }))
   else if (method === 'escape') fireEvent.keyDown(document, { key: 'Escape' })
   else fireEvent.click(screen.getByRole('button', { name: 'あとで' }))

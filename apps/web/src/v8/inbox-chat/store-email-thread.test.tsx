@@ -193,3 +193,31 @@ it('同じ会話で版だけ進んだ新着も取り直し、遅れて届いた�
   expect(screen.queryByText('遅れた古い応答')).toBeNull()
   expect(read).toHaveBeenCalledTimes(2)
 })
+it('対応状況を変えられる。ほかの人が先に変えていたら、上書きせずに読み直す', async () => {
+  vi.spyOn(api.accountEmail, 'markRead').mockResolvedValue({ success: true, data: null })
+  const thread = vi.spyOn(api.accountEmail, 'thread').mockResolvedValue({ success: true, data: fixture.thread })
+  const update = vi.spyOn(api.accountEmail, 'updateStatus').mockResolvedValueOnce({ success: true, data: { status: 'resolved', revision: 9 } })
+  const changed = vi.fn()
+  render(<StoreEmailThread item={fixture.inbox.items[0]} onRead={changed} onBack={() => {}} />)
+  await screen.findByText(fixture.thread.messages[0].body_text)
+  await waitFor(() => expect(changed).toHaveBeenCalled())
+  const pick = async (label: string) => {
+    fireEvent.click(screen.getByLabelText(/^対応状況を変更する/))
+    await act(async () => { fireEvent.click((await screen.findAllByRole('option')).find((option) => option.textContent?.includes(label))!.querySelector('button')!) })
+  }
+  const calls = changed.mock.calls.length
+  await pick('対応済み')
+  expect(update).toHaveBeenCalledWith('A', fixture.thread.thread.id, 'resolved', fixture.thread.thread.revision)
+  expect(changed.mock.calls.length).toBeGreaterThan(calls)
+  update.mockRejectedValueOnce(new ApiError(409, '新しいメールか変更が届いています。読み直してください'))
+  const loads = thread.mock.calls.length
+  await pick('対応中')
+  expect(update).toHaveBeenLastCalledWith('A', fixture.thread.thread.id, 'in_progress', 9)
+  expect(thread.mock.calls.length).toBeGreaterThan(loads)
+  // 読み直しもできない時に、変わっていない状態を「変わった」と見せない。
+  thread.mockResolvedValue({ success: true, data: fixture.thread })
+  update.mockRejectedValueOnce(new Error('offline')); thread.mockRejectedValue(new Error('offline'))
+  const shown = screen.getByLabelText(/^対応状況を変更する/).textContent
+  await pick('保留')
+  expect(screen.getByLabelText(/^対応状況を変更する/).textContent).toBe(shown)
+})
