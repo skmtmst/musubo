@@ -19,6 +19,9 @@ export const INITIAL_MENUS: Record<AccountStyle, { color: string; ink: string; b
  lesson: {color:'#e7efe3',ink:'#4e6942',buttons:[
   {label:'クラスを予約する',feature:'booking',target:'classes',icon:'calendar'}, {label:'予約の確認と変更',feature:'booking',target:'history',icon:'check'},
   {label:'スケジュール',feature:'classCapacity',target:'schedule',icon:'list'}, {label:'教室のこと',feature:'content',target:'about',icon:'shop'}]},
+ hotel: {color:'#e8ecf2',ink:'#3a4b63',buttons:[
+  {label:'予約する',feature:'booking',target:'booking',icon:'calendar'}, {label:'予約の確認と変更',feature:'booking',target:'history',icon:'check'},
+  {label:'ご利用案内',feature:'content',target:'guide',icon:'book'}, {label:'アクセス',feature:'content',target:'access',icon:'pin'}]},
  standard: {color:'#e6eeeb',ink:'#3e6658',buttons:[
   {label:'お知らせ',feature:'content',target:'news',icon:'list'}, {label:'お申し込み',feature:'content',target:'application',icon:'calendar'},
   {label:'お問い合わせ',feature:'contact',target:'contact',icon:'message'}, {label:'ご利用ガイド',feature:'content',target:'guide',icon:'book'}]},

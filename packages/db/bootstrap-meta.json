@@ -731,8 +731,9 @@
     "847_ai_connect.sql",
     "848_store_email_login.sql",
     "850_shopping.sql",
+    "851_hotel_style.sql",
     "855_agencies.sql",
     "857_agency_reward_patterns.sql"
   ],
-  "migrationCount": 733
+  "migrationCount": 734
 }

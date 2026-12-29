@@ -7,13 +7,13 @@ import { standardStarter } from '../../../../../worker/src/services/style-starte
 import { STYLE_EXPERIENCE_SCRIPT as script } from './script'
 import { FORBIDDEN_DEMO_TEXT, collectStrings } from './demo-guard.fixture'
 
-const INDUSTRY = ['restaurant', 'salon', 'consult', 'lesson'] as const
+const INDUSTRY = ['restaurant', 'salon', 'consult', 'lesson', 'hotel'] as const
 
 describe('スタイル体験の見本の台本', () => {
-  it('6 つのスタイルを全部持ち、札は 5 つ（標準・EC は 1 つの札で続けて流す）', () => {
+  it('7 つのスタイルを全部持ち、札は 6 つ（標準・EC は 1 つの札で続けて流す）', () => {
     expect([...script.order].sort()).toEqual([...ACCOUNT_STYLES].sort())
     expect(Object.keys(script.styles).sort()).toEqual([...ACCOUNT_STYLES].sort())
-    expect(script.tabs.map(tab => tab.styles)).toEqual([['restaurant'], ['salon'], ['consult'], ['lesson'], ['standard', 'ec']])
+    expect(script.tabs.map(tab => tab.styles)).toEqual([['restaurant'], ['salon'], ['consult'], ['lesson'], ['hotel'], ['standard', 'ec']])
   })
 
   it('スタイルと札の名前が画面の言葉（styleTerm V01）と同じ', () => {
@@ -93,13 +93,16 @@ describe('スタイル体験の見本の台本', () => {
 
   it('お客さまの名前が「見本 〇〇」の作り物だけで、写真の URL を持たない', () => {
     const names: string[] = []
-    const visit = (value: unknown, key = '') => {
-      if (Array.isArray(value)) { value.forEach(item => visit(item)); return }
-      // フォームの設計・予約メニュー・座席表の name は人の名前ではない。
-      if (value && typeof value === 'object') { Object.entries(value).filter(([k]) => !['layout', 'menu', 'floor'].includes(k)).forEach(([k, v]) => visit(v, k)); return }
-      if (typeof value === 'string' && ['name', 'customerName', 'display_name'].includes(key)) names.push(value)
+    for (const style of ACCOUNT_STYLES) {
+      const visit = (value: unknown, key = '') => {
+        if (Array.isArray(value)) { value.forEach(item => visit(item)); return }
+        // フォームの設計・予約メニュー・座席表・ホテルのお部屋や施設の列の name は人の名前ではない。
+        const nonPersonKeys = style === 'hotel' ? ['layout', 'menu', 'floor', 'columns'] : ['layout', 'menu', 'floor']
+        if (value && typeof value === 'object') { Object.entries(value).filter(([k]) => !nonPersonKeys.includes(k)).forEach(([k, v]) => visit(v, k)); return }
+        if (typeof value === 'string' && ['name', 'customerName', 'display_name'].includes(key)) names.push(value)
+      }
+      visit(script.styles[style].scenes)
     }
-    for (const style of ACCOUNT_STYLES) visit(script.styles[style].scenes)
     const people = names
     expect(people.length).toBeGreaterThan(0)
     for (const name of people) expect(name).toMatch(/^見本 \S+$/)
