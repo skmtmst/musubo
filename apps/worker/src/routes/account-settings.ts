@@ -13,7 +13,7 @@ import {
 import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
-import { TEST_STAFF_FRIENDS_KEY, testFriendTakenByOther, testRecipientIds, testSelfFriend, testStaffFriends } from '../services/operator-friend.js';
+import { TEST_STAFF_FRIENDS_KEY, testFriendsOffDuty, testFriendTakenByOther, testRecipientIds, testSelfFriend, testStaffFriends } from '../services/operator-friend.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { getVersionedAccountSetting, saveVersionedAccountSetting } from '@line-crm/db';
 import {accountCustomerLook, CUSTOMER_LOOK_KEY} from '../services/customer-look.js';
@@ -100,14 +100,8 @@ accountSettings.get('/api/account-settings/test-recipients', async (c) => {
   const role = c.get('staff')?.role;
   const staffFriends = role === 'owner' || role === 'admin' ? await testStaffFriends(c.env.DB, accountId) : undefined;
 
-  // 止めた・削除した人の LINE が残っていたら、画面で気づいて外せるようにする。
-  const activeStaff = staffFriends && Object.keys(staffFriends).length ? await c.env.DB.prepare(`SELECT id FROM staff_members WHERE is_active = 1 AND id IN (${sqlIdSet(Object.keys(staffFriends)).sql})`)
-    .bind(...sqlIdSet(Object.keys(staffFriends)).binds).all<{ id: string }>() : null;
-  const leftByLine = staffFriends && friendIds.length ? await c.env.DB.prepare(`SELECT f.id FROM friends f WHERE f.line_account_id = ? AND f.id IN (${sqlIdSet(friendIds).sql})
-      AND EXISTS (SELECT 1 FROM staff_members sm WHERE sm.line_user_id = f.line_platform_user_id AND sm.is_active = 0 AND COALESCE(sm.tenant_id, ?) = ?)
-      AND NOT EXISTS (SELECT 1 FROM staff_members sm WHERE sm.line_user_id = f.line_platform_user_id AND sm.is_active = 1)`)
-    .bind(accountId, ...sqlIdSet(friendIds).binds, DEFAULT_TENANT_ID, c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID).all<{ id: string }>() : null;
-  const leftFriendIds = [...new Set([...(leftByLine?.results.map((friend) => friend.id) ?? []), ...Object.entries(staffFriends ?? {}).filter(([id]) => !activeStaff?.results.some((staff) => staff.id === id)).map(([, friendId]) => friendId)])];
+  // 止めた・削除した人と、この店の担当から外れた人の LINE が残っていたら、画面で気づいて外せるようにする。
+  const leftFriendIds = staffFriends ? await testFriendsOffDuty(c.env.DB, accountId, c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID, friendIds) : [];
 
   if (friendIds.length === 0) {
     return c.json({ success: true, data: [], self, staffFriends, operatorId: staffId ?? null, confirmationRevision: row?.confirmation_revision ?? 0 });
