@@ -76,6 +76,17 @@ afterEach(() => {
   document.documentElement.removeAttribute('data-theme')
 })
 
+describe('見た目を渡さない欄の既定', () => {
+  it('1行の欄は行数で高さを伸ばさず、複数行の欄は行数ぶんの高さを持つ', async () => {
+    await mount(<InsertTextField aria-label="本文" aria-multiline={false} rows={3} value="" onValueChange={() => {}} />)
+    expect(box().hasAttribute('data-single-line')).toBe(true)
+    expect(box().style.minHeight).toBe('')
+    await mount(<InsertTextField aria-label="本文" rows={3} value="" onValueChange={() => {}} />)
+    expect(box().hasAttribute('data-single-line')).toBe(false)
+    expect(box().style.minHeight).not.toBe('')
+  })
+})
+
 describe('札に分ける（保存の文字は1文字も変えない）', () => {
   it('分かる差し込みだけ札にし、分からない {{…}} は文字のまま残す', () => {
     const pieces = splitInsertTokens('{{name}}さん、{{date:ymd}} {{unknown}} {{field.pet_name}}')

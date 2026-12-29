@@ -1,0 +1,44 @@
+import { boundedHttpRequest } from '../../lib/external-call/bounded-http.js';
+import { SHOPIFY_API_VERSION, ShoppingError } from './config.js';
+
+const LIMITS = { timeoutMs: 10_000, maxResponseBytes: 4 * 1024 * 1024 };
+
+async function graphql<T>(url: string, headers: Record<string, string>, query: string, variables: Record<string, unknown>): Promise<T> {
+  let response: Response;
+  try {
+    response = await boundedHttpRequest(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...headers }, body: JSON.stringify({ query, variables }),
+    }, LIMITS);
+  } catch { throw new ShoppingError('shopify_unreachable'); }
+  if (response.status === 401 || response.status === 403) throw new ShoppingError('shopify_denied');
+  if (response.status === 429) throw new ShoppingError('shopify_busy');
+  const body = await response.json().catch(() => null) as { data?: T; errors?: Array<{ extensions?: { code?: string } }> } | null;
+  // お店の側の文は、お客さまの情報が混ざるかもしれないので外へ出さない。
+  if (body?.errors?.some((error) => error.extensions?.code === 'THROTTLED')) throw new ShoppingError('shopify_busy');
+  if (!response.ok || !body?.data) throw new ShoppingError('shopify_failed');
+  return body.data;
+}
+
+/** お店が渡した鍵で読む口（注文・お店の表示・利用料）。 */
+export const shopifyAdmin = <T>(shop: string, token: string, query: string, variables: Record<string, unknown> = {}): Promise<T> =>
+  graphql<T>(`https://${shop}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, { 'X-Shopify-Access-Token': token }, query, variables);
+
+/** お店のサイトと同じ範囲だけが見える、鍵のいらない口（商品・カート）。 */
+export const shopifyStorefront = <T>(shop: string, query: string, variables: Record<string, unknown> = {}): Promise<T> =>
+  graphql<T>(`https://${shop}/api/${SHOPIFY_API_VERSION}/graphql.json`, {}, query, variables);
+
+export interface ShopifyTokens { accessToken: string; expiresIn: number; refreshToken: string }
+
+/** 鍵を受け取る・新しくする。中身は記録に残さない。 */
+export async function requestShopifyTokens(shop: string, fields: Record<string, string>): Promise<ShopifyTokens> {
+  let response: Response;
+  try {
+    response = await boundedHttpRequest(`https://${shop}/admin/oauth/access_token`, {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: new URLSearchParams(fields).toString(),
+    }, { timeoutMs: 10_000, maxResponseBytes: 64 * 1024 });
+  } catch { throw new ShoppingError('shopify_unreachable'); }
+  if (response.status >= 400 && response.status < 500 && response.status !== 429) throw new ShoppingError('shopify_denied');
+  const body = await response.json().catch(() => null) as Record<string, unknown> | null;
+  if (!response.ok || typeof body?.access_token !== 'string' || typeof body.refresh_token !== 'string' || !(Number(body.expires_in) > 0)) throw new ShoppingError('shopify_failed');
+  return { accessToken: body.access_token, refreshToken: body.refresh_token, expiresIn: Number(body.expires_in) };
+}

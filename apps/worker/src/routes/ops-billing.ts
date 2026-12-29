@@ -12,7 +12,7 @@ opsBilling.use('/api/ops/billing/*', requirePlatformAdminWrite());
 
 opsBilling.post('/api/ops/billing/sync', inputJsonBoundary(), async (c) => {
   if (!c.env.STRIPE_SECRET_KEY) {
-    return c.json({ success: false, error: 'Stripe の接続設定がまだありません' }, 503);
+    return c.json({ success: false, error: '決済サービスの接続設定がまだありません' }, 503);
   }
   const body = await c.req.json<{ months?: unknown } | null>().catch(() => null);
   const months = body?.months === undefined ? 12 : body.months;

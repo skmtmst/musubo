@@ -73,6 +73,19 @@
   margin-bottom: var(--polish-space-card);
 }
 
+/* 飲食店から切り替えた店の過去予約の案内帯。板の上端から16px、お知らせが上に重なる時は間12px、下の見出しとは12pxあける。 */
+:root .content > [data-past-restaurant-notice] {
+  margin-bottom: var(--polish-space-field);
+}
+
+:root .content:has(> [data-past-restaurant-notice]:first-child) {
+  padding-top: var(--polish-space-card);
+}
+
+:root .main > .securityNotice + .content:has(> [data-past-restaurant-notice]:first-child) {
+  padding-top: calc(var(--polish-space-field) - var(--space-8));
+}
+
 @media (min-width: 640px) {
   .content {
     padding-inline: 24px;
@@ -338,6 +351,24 @@
 }
 
 /* 保存帯付きの板も main 全体で自然に送り、操作帯はページ末尾に置く。 */
+
+.storeDeviceMain {
+  display: flex;
+  min-height: 100dvh;
+  flex-direction: column;
+  background: var(--color-ground);
+}
+
+.storeDeviceStage {
+  display: flex;
+  width: 100%;
+  max-width: var(--container-shell);
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  margin-inline: auto;
+  padding: var(--polish-space-section);
+}
 
 @media(min-width:1024px){
  :root .main:has([data-google-hours-page]){margin:0;border:0;border-radius:0;background:var(--color-shell);box-shadow:none;}

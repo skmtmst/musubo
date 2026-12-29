@@ -7,8 +7,13 @@ import { implementationFiles, readImplementationSource } from '../test-utils/imp
  * 空文字へ落ちる従来口（getCommonVarMap / 素の resolveInterpolationExtra）を
  * 送信経路へ新しく足すと、この試験が落ちる。
  */
-import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { describe, it, expect, vi } from 'vitest';
+import * as fs from 'node:fs';
+vi.mock('node:fs', async (original) => {
+  const actual = await original<typeof import('node:fs')>();
+  return { ...actual, statSync: vi.fn(actual.statSync) };
+});
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -67,6 +72,7 @@ const NON_TEMPLATE_PATHS: Array<{ file: string; label: string }> = [
   { file: 'features/booking/booking-notifier.ts', label: '予約通知（固定文）' },
   { file: 'services/event-booking-notifier.ts', label: 'イベント予約通知（固定文）' },
   { file: 'services/getting-started-first-message.ts', label: 'はじめの設定の最初の1通（固定文）' },
+  { file: 'features/shopping/events.ts', label: 'Shopifyの注文の知らせ（固定文）' },
   { file: 'services/operation-notifications.ts', label: '運用アラート通知（固定文）' },
   { file: 'services/operation-alert-notifications.ts', label: '運用アラートのスタッフ通知（固定文）' },
   { file: 'routes/meet-callback.ts', label: 'Meet結果通知（固定文）' },
@@ -151,13 +157,15 @@ describe('全送信経路が共通情報の厳格resolverを通る(N-189)', () =
     // LINE送信呼出しを持つファイルを全走査し、どちらの一覧にも無い
     // ファイルがあれば落とす。新しい送信経路を足したとき、ここで
     // 「厳格化するか・固定文と宣言するか」の判断を強制する。
+    // ディレクトリ一覧が持つ属性を使い、ファイルごとの追加属性取得を発生させない。
+    const attributes = vi.spyOn(fs, 'statSync');
     const sendFiles = new Set<string>();
     const walk = (dir: string) => {
-      for (const entry of readdirSync(dir)) {
-        const full = join(dir, entry);
-        if (statSync(full).isDirectory()) {
-          if (entry !== 'node_modules') walk(full);
-        } else if (entry.endsWith('.ts') && !entry.endsWith('.test.ts')) {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== 'node_modules') walk(full);
+        } else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')) {
           if (LINE_SEND_PATTERN.test(readFileSync(full, 'utf8'))) {
             sendFiles.add(full.slice(SRC.length + 1));
           }
@@ -165,6 +173,9 @@ describe('全送信経路が共通情報の厳格resolverを通る(N-189)', () =
       }
     };
     walk(SRC);
+    const attributeReads = attributes.mock.calls.length;
+    attributes.mockRestore();
+    expect(attributeReads).toBe(0);
 
     const strict = new Set(SEND_PATHS.map((p) => p.file));
     strict.add('routes/chats.ts');

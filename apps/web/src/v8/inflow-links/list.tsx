@@ -860,7 +860,7 @@ export default function InflowListV8({
             value={routeCountAvailable ? accountRouteCount : null}
             unit={routeCountAvailable ? '件' : ''}
             loading={loading}
-            detail={routeCountAvailable ? '停止中を含むすべての経路' : loading ? '読み込んでいます' : '読み込めませんでした'}
+            detail={routeCountAvailable ? '停止中を含むすべての経路' : loading ? null : '読み込めませんでした'}
           />
           <KpiCard
             presentation="band"
@@ -872,7 +872,7 @@ export default function InflowListV8({
             loading={loading}
             detail={summaryAvailable && summary
               ? `累計。経路が分かる人 ${formatNumber(summary.friendsWithRef)} 人`
-              : loading ? '読み込んでいます' : '読み込めませんでした'}
+              : loading ? null : '読み込めませんでした'}
           />
           <KpiCard
             presentation="band"

@@ -591,7 +591,7 @@ export default function QuestionEditor({
                   <>
                 {choiceOnly === undefined ? <>
                 <div>
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1.5">
                     <label htmlFor={`${fieldBase}-choice-${index}-reply`} className="text-ink-secondary text-xs font-medium">選択時の返信</label>
                     <CharCount value={choice.reply ?? ''} max={4500} />
                   </div>
@@ -601,7 +601,6 @@ export default function QuestionEditor({
                     value={choice.reply ?? ''}
                     onValueChange={reply => setChoice(index, { reply })}
                     placeholder="「〇〇」ですね。わかりました！"
-                    className="mt-1.5"
                   /></SaveErrorField></MessageBody>
                 </div>
 
@@ -633,7 +632,7 @@ export default function QuestionEditor({
                     </div>
 
                     <div>
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1.5">
                         <label htmlFor={`${fieldBase}-choice-${index}-repeat`} className="text-ink-secondary text-xs font-medium">二度押し時の返信</label>
                         <CharCount value={choice.repeatReply ?? ''} max={4500} />
                       </div>
@@ -643,7 +642,6 @@ export default function QuestionEditor({
                         value={choice.repeatReply ?? ''}
                         onValueChange={repeatReply => setChoice(index, { repeatReply })}
                         placeholder="すでに押されています！"
-                        className="mt-1.5"
                       /></SaveErrorField></MessageBody>
                       <p className="text-ink-faint mt-1 text-xs leading-relaxed">
                         空欄なら「すでに押されています！」を返します。2度目はタグもシナリオも動かしません。

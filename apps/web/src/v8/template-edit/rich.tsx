@@ -7,10 +7,11 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { createPageReturnHref } from '@/components/shared/create-page'
 import { notifySaved } from '@/components/shared/toast'
 import { useFeatureAccess } from '@/lib/use-feature-access'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { resolveInheritedFolder } from '@/v8/templates/public/folder-handoff/index'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { CircleSlash, Upload } from 'lucide-react'
-import { type TapExtras, type Folder, type MediaItem, type TemplateImagemapUpload } from '@line-crm/shared'
+import { type TapExtras, type MediaItem, type TemplateImagemapUpload } from '@line-crm/shared'
 import { api } from '@/lib/api'
 import { useStaffRole } from '@/lib/staff-role'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -23,7 +24,7 @@ import LayoutPicker from '@/components/shared/layout-picker'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import LinePreview from '@/components/shared/line-preview'
 import TapAreaEditor from '@/components/shared/tap-area-editor'
-import FolderSelect, { folderByName, folderCreator, hostFolderCreate } from '@/components/shared/folder-select'
+import FolderSelect, { FolderCreateError, folderCreator, hostFolderCreate } from '@/components/shared/folder-select'
 import { TextField } from '@/components/shared/text-field'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import TapActionField from '@/components/shared/tap-action-field'
@@ -32,6 +33,7 @@ import { useFormErrors } from '@/lib/use-form-errors'
 import { useTapActionSources } from '@/components/shared/use-tap-action-sources'
 import { TAP_ACTION_KINDS, tapActionDef, tapActionFromSavedUri, tapActionLiffUrl, tapActionNeedsLiff, tapActionProblem, tapExtraSaveError, type TapActionKind } from '@/lib/tap-actions'
 import { TemplateEditFrame, TemplatePublishNote } from './frame'
+import type { BroadcastAssetFolder } from '@/lib/api/types/broadcasts'
 import { AssetPublishError, useCouponPersistence } from './use-coupon-persistence'
 import MediaPickerDialog from '@/components/shared/media-picker-dialog'
 import MediaSlot from '@/components/shared/media-slot'
@@ -184,16 +186,16 @@ function richInitial(host: TemplateEditHost | undefined) {
   return { name: content.name, shape: shape.value, areas, imageUrl, uploaded: { media: content.media, payload } as TemplateImagemapUpload }
 }
 
+/** 保存のあとに戻る、テンプレート一覧のリッチメッセージのタブ。 */
+const RICH_MESSAGE_LIST_HREF = '/templates?tab=rich_message'
+
 /**
  * `host` を渡すと、統括のテンプレートから同じ画面を使う（host.ts）。保存は呼ぶ側、主ボタンは［保存して配る］。
  * 画像は統括の置き場へ送って LINE の5サイズを作る（host.uploadRichImage）。登録メディア・画像の URL・動きを実行するは出さない。
  */
-export default function TemplateRichEditor({ visual = false, host, presentation = 'page' }: {
-  visual?: boolean; host?: TemplateEditHost
-  /** 'dialog' は一覧の上に開く窓。吹き出しの編集（host.composer）では効かない。 */
-  presentation?: 'page' | 'dialog'
+export default function TemplateRichEditor({ visual = false, initialFolder = null, initialFolderName = null, host }: {
+  visual?: boolean; initialFolder?: string | null; initialFolderName?: string | null; host?: TemplateEditHost
 }) {
-  const inWindow = presentation === 'dialog' && !host?.composer
   const saveErrors = useSaveFormErrors()
 
   const router = useRouter()
@@ -203,8 +205,7 @@ export default function TemplateRichEditor({ visual = false, host, presentation 
   const canMutate = host ? !host.readOnly : featureAccess
   const { selectedAccountId, accounts } = useAccount()
   const persistAsset = useCouponPersistence(selectedAccountId, undefined, 'rich_message')
-  /* 窓のときは、上の帯の題を下の一覧に任せる。 */
-  usePageTitle(host?.composer ? null : host ? 'テンプレート' : 'リッチメッセージを作る', !host?.composer && !inWindow)
+  usePageTitle(host?.composer ? null : host ? 'テンプレート' : 'リッチメッセージを作る', !host?.composer)
   /*
    * 予約・回答フォーム・予約履歴・来店スタンプの URL に入れる LIFF ID と、中身で選ぶもの。
    * 店（店の作成の引き出しは選んだアカウント）だけ。統括（配った先が決まっていない）は持たない。
@@ -217,7 +218,15 @@ export default function TemplateRichEditor({ visual = false, host, presentation 
   const [hostInitial] = useState(() => richInitial(host))
   const [name, setName] = useState(hostInitial ? hostInitial.name : host?.composer ? 'リッチメッセージ' : visual ? '夏のキャンペーン告知' : '')
   const [folder, setFolder] = useState('')
-  const [folders, setFolders] = useState<Folder[]>([])
+  const folderTouchedRef = useRef(false)
+  const initialFolderAccountRef = useRef<string | null>(selectedAccountId)
+  const inheritedFolderAppliedRef = useRef(false)
+  if (initialFolderAccountRef.current === null && selectedAccountId !== null && !inheritedFolderAppliedRef.current) {
+    initialFolderAccountRef.current = selectedAccountId
+  } else if (initialFolderAccountRef.current !== null && selectedAccountId !== initialFolderAccountRef.current) {
+    inheritedFolderAppliedRef.current = true
+  }
+  const [folders, setFolders] = useState<BroadcastAssetFolder[]>([])
   const [folderState, setFolderState] = useState<{ account: string; status: 'loading' | 'ready' | 'error' } | null>(null)
   const [folderRetry, setFolderRetry] = useState(0)
   const foldersReady = Boolean(host) || (folderState?.account === selectedAccountId && folderState.status === 'ready')
@@ -263,25 +272,36 @@ export default function TemplateRichEditor({ visual = false, host, presentation 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [richDraftSnapshot])
 
-  /* フォルダはアカウントの置き場一覧から選ぶ。保存値はフォルダ名。 */
+  /* フォルダは一覧と同じ素材の置き場から選ぶ。保存値はフォルダの ID。 */
   useEffect(() => {
     setFolders([])
     if (!selectedAccountId || host) return
     let cancelled = false
-    setFolderState({ account: selectedAccountId, status: 'loading' })
-    void api.folders.list('template', selectedAccountId).then(res => {
+    const account = selectedAccountId
+    setFolderState({ account, status: 'loading' })
+    void api.broadcastMessageAssets.folders.list(account).then(res => {
       if (cancelled) return
       if (!res.success || !Array.isArray(res.data)) throw new Error('folders unavailable')
       setFolders(res.data)
-      setFolderState({ account: selectedAccountId, status: 'ready' })
-    }).catch(() => { if (!cancelled) setFolderState({ account: selectedAccountId, status: 'error' }) })
+      setFolderState({ account, status: 'ready' })
+      if (!host && !inheritedFolderAppliedRef.current && account === initialFolderAccountRef.current) {
+        inheritedFolderAppliedRef.current = true
+        const matched = resolveInheritedFolder(res.data, initialFolder, initialFolderName)
+        if (matched && !folderTouchedRef.current) {
+          setFolder(matched.id)
+          setClean((prev) => JSON.stringify({ ...(JSON.parse(prev) as Record<string, unknown>), currentFolder: matched.id }))
+        }
+      }
+    }).catch(() => { if (!cancelled) setFolderState({ account, status: 'error' }) })
     return () => { cancelled = true }
   }, [selectedAccountId, Boolean(host), folderRetry])
 
-  const snapshot = useMemo(() => JSON.stringify({ name, folder, imageUrl, pickedMedia, shapeValue, areas }), [name, folder, imageUrl, pickedMedia, shapeValue, areas])
+  /* 統括のフォルダは呼ぶ側が持つ。変えただけでも未保存として確かめる。 */
+  const currentFolder = host ? host.folder : folder
+  const snapshot = useMemo(() => JSON.stringify({ name, currentFolder, imageUrl, pickedMedia, shapeValue, areas }), [name, currentFolder, imageUrl, pickedMedia, shapeValue, areas])
   const [clean, setClean] = useState(() => snapshot)
   const dirty = snapshot !== clean && !saved
-  const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty, subject: '吹き出しの作成内容', busy: saving || publishing })
+  const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty, subject: '吹き出しの作成内容', busy: saving || publishing || uploading || Boolean(host?.busy) })
 
   const updateArea = (label: string, patch: Partial<AreaDraft>) =>
     setAreas((prev) => ({ ...prev, [label]: { ...(prev[label] ?? emptyAreaDraft()), ...patch } }))
@@ -328,7 +348,7 @@ export default function TemplateRichEditor({ visual = false, host, presentation 
     setSaving(true)
     setError('')
     try {
-      const id = await persistAsset(name.trim(), { ...built.payload, folder }, null, snapshot, publishAsset)
+      const id = await persistAsset(name.trim(), { ...built.payload, folder: folders.find(item => item.id === folder)?.name ?? '' }, folder || null, snapshot, publishAsset)
       setSaved(true)
       setClean(snapshot)
       return id
@@ -358,7 +378,8 @@ export default function TemplateRichEditor({ visual = false, host, presentation 
     void _id; void _kind
     setError('')
     setSaving(true)
-    try { const inserted = await host.onSave({ kind: 'rich_message', name: name.trim(), payload: hqHost ? { ...uploaded!.payload, ...rest } : built.payload, media: uploaded?.media ?? [] }, distribute); if (inserted !== false) disarm() } finally { setSaving(false) }
+    if (distribute) setPublishing(true)
+    try { const inserted = await host.onSave({ kind: 'rich_message', name: name.trim(), payload: hqHost ? { ...uploaded!.payload, ...rest } : built.payload, media: uploaded?.media ?? [] }, distribute); if (inserted !== false) { setClean(snapshot); disarm() } } finally { setSaving(false); if (distribute) setPublishing(false) }
   }
   const uploadImage = async (file: File) => {
     if (!host?.uploadRichImage) return
@@ -382,7 +403,7 @@ export default function TemplateRichEditor({ visual = false, host, presentation 
   const onSaveDraft = async () => {
     if (host) { hostSave(false); return }
     const savedId = await save()
-    if (savedId) { notifySaved('下書きを保存しました'); disarm(); router.push(createPageReturnHref('/templates', savedId)) }
+    if (savedId) { notifySaved('下書きを保存しました'); disarm(); router.push(createPageReturnHref(RICH_MESSAGE_LIST_HREF, savedId)) }
   }
   const onPublish = async () => {
     if (host) { hostSave(true); return }
@@ -391,7 +412,7 @@ export default function TemplateRichEditor({ visual = false, host, presentation 
       const savedId = await save(true)
       if (savedId) {
         disarm()
-        router.push(createPageReturnHref('/templates', savedId))
+        router.push(createPageReturnHref(RICH_MESSAGE_LIST_HREF, savedId))
       }
     } finally {
       setPublishing(false)
@@ -409,6 +430,9 @@ export default function TemplateRichEditor({ visual = false, host, presentation 
   const missingInput = { reason: missingReason, onPress: () => { setError(''); fields.submit() } }
   const blocked = saved ? '保存しました。一覧へ戻ってください。' : null
   const busy = saving || publishing || uploading || Boolean(host?.busy)
+  const activeHostMode = host ? (publishing ? 'publish' : saving ? 'draft' : host.savingMode ?? null) : null
+  const draftBusy = host ? activeHostMode === 'draft' : (saving && !publishing)
+  const primaryBusy = host ? (activeHostMode === 'publish' || (Boolean(host.busy) && activeHostMode === null && host.savingMode !== 'draft')) : publishing
   const imageSet = /^https?:\/\//.test(imageUrl.trim())
   const unsetAreas = shapeDef.areas.filter((area) => !areaDraftConfigured(areas[area.label]))
   /* 形を変えて選んでいた面が無くなったら、最初の面を選ぶ。 */
@@ -448,9 +472,6 @@ export default function TemplateRichEditor({ visual = false, host, presentation 
     </LinePreview>
   )
 
-  /* 窓で出すときの閉じ方。保存していない入力があれば、今までと同じ確かめを出す。 */
-  const windowFrame = inWindow ? { busy, onClose: () => guarded(() => { if (host) host.onCancel(); else router.push('/templates') }) } : undefined
-
   if (!canMutate) {
     return (
       <SaveErrorScope errors={saveErrors}><TemplateEditFrame
@@ -459,7 +480,6 @@ export default function TemplateRichEditor({ visual = false, host, presentation 
         description="1枚の画像を面に分けて、押した面ごとに動く"
         band={<ReadOnlyNotice>閲覧のみ：テンプレートの作成・変更はオーナーと管理者だけができます。</ReadOnlyNotice>}
         side={sideCard}
-        window={windowFrame}
       >
         <Card layout="vertical" contentPadding="var(--tpl-section-pad)" gap="var(--polish-space-card)">
           <p className={styles.cardNote}>中身の確認は一覧の行を開くと読めます。</p>
@@ -473,7 +493,6 @@ export default function TemplateRichEditor({ visual = false, host, presentation 
       <TemplateEditFrame
         inputReason={inputReason}
         missingInput={missingInput}
-        window={windowFrame}
         composerHost={host ? { ...host, busy, onCancel: () => guarded(host.onCancel) } : undefined}
         onComposerInsert={(alsoSave) => void hostSave(alsoSave)}
         boardId={host ? 'g8d6ai' : 'EFV8l'}
@@ -488,13 +507,13 @@ export default function TemplateRichEditor({ visual = false, host, presentation 
         footerInfo={host ? undefined : <TemplatePublishNote />}
         footerActions={(
           <>
-            {host ? <Button type="button" onClick={() => guarded(host.onCancel)}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}
-            <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || Boolean(blocked)} title={blocked ?? undefined} busy={saving && !publishing} busyLabel="保存中…">
+            {host ? <Button type="button" disabled={busy} onClick={() => guarded(host.onCancel)}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}
+            <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || Boolean(blocked)} title={blocked ?? undefined} busy={draftBusy} busyLabel="保存中…">
               下書きを保存
             </Button>
             <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || Boolean(blocked)}
               missingInput={missingInput}
-              title={blocked ?? undefined}  busy={publishing || Boolean(host?.busy)} busyLabel="保存中…">
+              title={blocked ?? undefined}  busy={primaryBusy} busyLabel="保存中…">
               {host ? null : <Upload size={16} aria-hidden="true" />}
               {host ? host.primaryLabel ?? '保存する' : '保存して公開'}
             </Button>
@@ -516,14 +535,14 @@ export default function TemplateRichEditor({ visual = false, host, presentation 
                 id="te-rich-folder"
                 aria-label="フォルダ"
                 value={host ? host.folder : folder}
-                onChange={host ? host.onFolderChange : setFolder}
-                folders={host ? host.folders : foldersReady ? folders.map(folderByName) : []}
+                onChange={host ? host.onFolderChange : (value) => { folderTouchedRef.current = true; setFolder(value) }}
+                folders={host ? host.folders : foldersReady ? folders.map(item => ({ value: item.id, label: item.name })) : []}
                 disabled={!foldersReady}
-                colors
+                colors={Boolean(host)}
                 onCreate={host
                   ? hostFolderCreate(host)
                   : canMutate && selectedAccountId
-                    ? folderCreator((name, color) => api.folders.create({ kind: 'template', name, color, accountId: selectedAccountId }), folderByName, (created) => setFolders((current) => [...current, created]))
+                    ? folderCreator(name => api.broadcastMessageAssets.folders.create(selectedAccountId, name), item => { if (!item) throw new FolderCreateError('作成したフォルダを確認できませんでした。読み直してください'); return { value: item.id, label: item.name } }, (created) => { if (created) setFolders((current) => [...current, created]) })
                     : undefined}
               /></SaveErrorField>{!host && folderState?.account === selectedAccountId && folderState.status === 'error' ? <Notice tone="danger">フォルダを読み込めませんでした。 <Button variant="text" size="inline" onClick={() => setFolderRetry(value => value + 1)}>もう一度読み込む</Button></Notice> : null}</Field></div>
           </SettingsFormRow>

@@ -287,7 +287,7 @@ export function MessagesStageV8({
                         id={`reminder-body-${step.stableStepId}`}
                         aria-invalid={attempted && !step.templateId && !step.messageContent.trim() || undefined}
                         aria-describedby={attempted && !step.templateId && !step.messageContent.trim() ? `reminder-body-${step.stableStepId}-error` : undefined}
-                        className={styles.bodyArea}
+                        rows={3}
                         value={step.messageContent}
                         maxLength={BODY_LIMIT}
                         aria-label={`${index + 1} 通目の本文`}

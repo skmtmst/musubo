@@ -63,7 +63,7 @@ describe('自動応答の実行結果の読み込み・失敗表示と一時停�
     const cards = [...container.querySelectorAll('[data-design="KPIs"] [data-kpi-presentation="band"]')]
     expect(cards).toHaveLength(4)
     expect(cards.every((card) => card.getAttribute('aria-busy') === 'true')).toBe(true)
-    expect(cards.every((card) => (card.textContent ?? '').includes('読み込んでいます'))).toBe(true)
+    expect(cards.every((card) => card.querySelector('[data-kpi-skeleton]') !== null)).toBe(true)
   })
 
   it('取得失敗時は4つのKPIカードすべてに「読み込めませんでした」を出し、言葉ごとの内訳を空表示と混ぜない', async () => {

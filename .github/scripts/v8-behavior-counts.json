@@ -295,9 +295,22 @@
     },
     "unsaved-history": {
       "tap": [
-        24
+        34
       ],
       "name": "Unsaved input survives browser history navigation"
+    },
+    "kpi-scenario-align": {
+      "lines": [
+        {
+          "pattern": "^(?:1440|1152) (?:merged|searches|ads|operator): .+px / busy [1-9]\\d*$",
+          "minimum": 8
+        },
+        {
+          "pattern": "^\\{\"width\":(?:1440|1152),\"rows\":\\[",
+          "minimum": 2
+        }
+      ],
+      "name": "KPI band height and scenario count alignment"
     }
   }
 }

@@ -179,6 +179,7 @@ function ServiceCard({
   intakeDisabledReason,
   nowMs,
   syncVisible,
+  intakeLockedReason,
   unavailable = false,
 }: {
   nowMs: number
@@ -188,6 +189,7 @@ function ServiceCard({
   state: DeliveryServiceState
   uberConnectionStatus: DeliveryConnectionStatus | null
   intakeDisabledReason?: string
+  intakeLockedReason?: string
   canManage: boolean
   busy: boolean
   onStop: (service: DeliveryService) => void
@@ -198,6 +200,9 @@ function ServiceCard({
   const connectionStatus = unavailable ? null : preparing ? uberConnectionStatus : state.connectionStatus
   const stopped = state.intakeStatus === 'stopped'
   const actionReason = unavailable ? '読み込み中です' : intakeDisabledReason ?? intakeActionReason(state, stopped ? 'resume' : 'stop')
+  /* 押せない理由は、権限でも接続の不備でも同じ見せ方（灰色のまま選べて、理由が読める）にそろえる。 */
+  const lockedReason = canManage ? actionReason : intakeLockedReason
+  const actionDisabled = canManage ? busy : !lockedReason
   /* 絵（kDQHr）の札は1行。いつまで止めているかは札の説明に入れ、行を増やさない。 */
   const stopClock = stopped && state.stopUntil ? formatClock(state.stopUntil) : DASH
   const stopNote = stopClock !== DASH ? `${stopClock} まで停止` : undefined
@@ -212,34 +217,32 @@ function ServiceCard({
         </span>
         <span className={styles.serviceName}>{label}</span>
         <span className={styles.spacer} />
-        {canManage ? (
-          stopped ? (
-            <Button
-              size="compact"
-              textTone="accent"
-              disabled={busy}
-              lockedReason={actionReason}
-              busy={busy}
-              busyLabel=""
-              doneLabel=""
-              aria-label={`${label}の受付を再開`}
-              onClick={() => onResume(state.service)}
-            >
-              再開
-            </Button>
-          ) : (
-            <Button
-              size="compact"
-              textTone="danger"
-              disabled={busy}
-              lockedReason={actionReason}
-              aria-label={`${label}の受付を止める`}
-              onClick={() => onStop(state.service)}
-            >
-              止める
-            </Button>
-          )
-        ) : null}
+        {stopped ? (
+          <Button
+            size="compact"
+            textTone="accent"
+            lockedReason={lockedReason}
+            disabled={actionDisabled}
+            busy={canManage ? busy : false}
+            busyLabel=""
+            doneLabel=""
+            aria-label={`${label}の受付を再開`}
+            onClick={() => { if (canManage) onResume(state.service) }}
+          >
+            再開
+          </Button>
+        ) : (
+          <Button
+            size="compact"
+            textTone="danger"
+            lockedReason={lockedReason}
+            disabled={actionDisabled}
+            aria-label={`${label}の受付を止める`}
+            onClick={() => { if (canManage) onStop(state.service) }}
+          >
+            止める
+          </Button>
+        )}
       </div>
       <div className={styles.serviceBottom}>
         <span className={styles.serviceStatus}>
@@ -464,6 +467,7 @@ export interface OrdersBoardProps {
   canManage: boolean
   uberOrderActionsEnabled: boolean
   intakeDisabledReason?: string
+  intakeLockedReason?: string
   nowMs: number
   /** まとめて受け付ける相手として選んでいる注文の id。 */
   selected: string[]
@@ -501,7 +505,7 @@ export interface OrdersBoardProps {
   onPerPage: (perPage: number) => void
 }
 
-export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledReason, canManage, busyService, onStopService, onResumeService, syncVisible = false, checkingService = null, onCheckService, nowMs = 0 }: Pick<OrdersBoardProps, 'syncVisible' | 'checkingService' | 'onCheckService' | 'uberConnectionStatus' | 'intakeDisabledReason' | 'canManage' | 'busyService' | 'onStopService' | 'onResumeService'> & { data: DeliveryOrdersData | null; nowMs?: number }) {
+export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledReason, intakeLockedReason, canManage, busyService, onStopService, onResumeService, syncVisible = false, checkingService = null, onCheckService, nowMs = 0 }: Pick<OrdersBoardProps, 'syncVisible' | 'checkingService' | 'onCheckService' | 'uberConnectionStatus' | 'intakeDisabledReason' | 'intakeLockedReason' | 'canManage' | 'busyService' | 'onStopService' | 'onResumeService'> & { data: DeliveryOrdersData | null; nowMs?: number }) {
   const kpis = data?.kpis
   const services: DeliveryServiceState[] = data?.services ?? (['ubereats', 'demaecan', 'rocketnow'] as DeliveryService[]).map(service => ({ service, label: DELIVERY_SERVICE_LABELS[service], connectionStatus: 'disconnected' as const, intakeStatus: 'open' as const, stopUntil: null, todayCount: Number.NaN, todayAmount: Number.NaN }))
   return <>
@@ -513,6 +517,7 @@ export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledRea
             syncVisible={syncVisible}
             key={state.service}
             intakeDisabledReason={intakeDisabledReason}
+            intakeLockedReason={intakeLockedReason}
             state={state}
             uberConnectionStatus={uberConnectionStatus}
             canManage={canManage}
@@ -592,6 +597,7 @@ export default function OrdersBoard({
   canManage,
   uberOrderActionsEnabled,
   intakeDisabledReason,
+  intakeLockedReason,
   nowMs,
   selected,
   totalSelectable,
@@ -648,7 +654,7 @@ export default function OrdersBoard({
 
   return (
     <>
-      <DeliveryOverview data={data} uberConnectionStatus={uberConnectionStatus} intakeDisabledReason={intakeDisabledReason} canManage={canManage} busyService={busyService} onStopService={onStopService} onResumeService={onResumeService} syncVisible={syncVisible} checkingService={checkingService} onCheckService={onCheckService} nowMs={nowMs} />
+      <DeliveryOverview data={data} uberConnectionStatus={uberConnectionStatus} intakeDisabledReason={intakeDisabledReason} intakeLockedReason={intakeLockedReason} canManage={canManage} busyService={busyService} onStopService={onStopService} onResumeService={onResumeService} syncVisible={syncVisible} checkingService={checkingService} onCheckService={onCheckService} nowMs={nowMs} />
 
       <Tabs items={tabs} label="注文の状態" />
 

@@ -11,6 +11,7 @@ import { BroadcastAbTabs } from '@/v8/broadcast-ab/public/tabs/index'
 import { useBroadcastAb } from '@/v8/broadcast-ab/public/use-ab/index'
 import type { Dispatch,RefObject,SetStateAction } from 'react'
 import { emptyBubble } from './broadcast-form-model'
+import { BroadcastStepLead } from './broadcast-step-lead'
 import styles from './broadcast-form-v8.module.css'
 
 type BroadcastMessageStepContext = {
@@ -42,7 +43,8 @@ type BroadcastMessageStepContext = {
 
 export function BroadcastMessageStep({ correction,ab, assets, assetsStatus, bubbles, composerBusy, fields, moveBubble, selectedAccountId, selectedAccountIdRef, setBubbles, setComposerBusy, setComposerTemplateIndex, setComposerTemplateKind, setInlineComposer, setShowTemplatePicker, setTemplateSaveCreatedId, setTemplateSaveError, setTemplateSaveIndex, setTemplateSaveName, targetMode, title, updateBubble }: BroadcastMessageStepContext) {
   return (<section id="broadcast-step-message" className={ styles.section}>
-          {!correction&&(targetMode !== 'all' || ab.hasB) ? <BroadcastAbTabs ab={ab} aBubbles={bubbles} canEdit /> : null}
+          <BroadcastStepLead title="何を送りますか？" note="入れた内容が、LINEの見本にそのまま出ます。" />
+          {!correction&&ab.hasB ? <BroadcastAbTabs ab={ab} aBubbles={bubbles} canEdit /> : null}
           {ab.tab === 'B' && ab.b ? (
             <MessageComposer bubbles={ab.b} accountId={selectedAccountId} busy={composerBusy}
               unavailable={Object.fromEntries(COMPOSER_TYPES.filter(([type]) => type !== 'text').map(([type]) => [type, 'B案は今は文字だけ送れます']))}
@@ -55,7 +57,7 @@ export function BroadcastMessageStep({ correction,ab, assets, assetsStatus, bubb
             />
           ) : null}
           <div className={ab.tab === 'B' && ab.b !== null ? 'hidden' : 'contents'}>
-          <MessageComposer bubbleErrors={bubbles.map((_, index) => fields.error(`bubble-${index}`))} bubbleFieldProps={(index) => fields.bind(`bubble-${index}`)} bubbles={bubbles} accountId={selectedAccountId} busy={composerBusy} onBusyChange={(value) => { if (selectedAccountIdRef.current === selectedAccountId) setComposerBusy(value) }}
+          <MessageComposer firstKinds={['text', 'image', 'video', 'coupon']} bubbleErrors={bubbles.map((_, index) => fields.error(`bubble-${index}`))} bubbleFieldProps={(index) => fields.bind(`bubble-${index}`)} bubbles={bubbles} accountId={selectedAccountId} busy={composerBusy} onBusyChange={(value) => { if (selectedAccountIdRef.current === selectedAccountId) setComposerBusy(value) }}
             unavailable={{ intro: '紹介メッセージは現在利用できません。' }}
             onChange={updateBubble} onMove={moveBubble} onDelete={(index) => setBubbles((items) => items.filter((_, i) => i !== index))}
             onAdd={() => setBubbles((items) => [...items, emptyBubble()])}

@@ -24,7 +24,7 @@ export function liffDocumentTitle(title: string): string {
  * onBack を渡した段では、左の × は「この段を閉じる」（前の段へ戻る）にする（絵 kwC8E の × のまま）。
  * ページの中に戻るリンクは置かない。backLabel は読み上げの名前。
  */
-export default function LiffHeader({ title, onBack, backLabel = '戻る', storeName }: { title: string; onBack?: () => void; backLabel?: string; storeName?: string }) {
+export default function LiffHeader({ title, onBack, backLabel = '戻る', storeName, action }: { title: string; onBack?: () => void; backLabel?: string; storeName?: string; /** 右上に置く操作。題は真ん中のまま保つ。 */ action?: { label: string; onClick: () => void } }) {
   const key = accountKey();
   const [loadedName, setLoadedName] = useState<{ key: string; name: string } | null>(null);
   const [failedKey, setFailedKey] = useState<string | null>(null);
@@ -57,7 +57,7 @@ export default function LiffHeader({ title, onBack, backLabel = '戻る', storeN
   return (
     <header className="sticky top-0 z-10 border-b border-liff-line bg-canvas">
       <div className="mx-auto flex min-h-(--liff-header-h) w-full max-w-md items-center gap-2 px-3">
-        {onBack ? (
+        <div className={action ? 'flex w-18 shrink-0' : 'contents'}>{onBack ? (
           <Button variant="icon" type="button" aria-label={backLabel} onClick={onBack}>
             <Icon name="x" className="h-5 w-5" />
           </Button>
@@ -69,7 +69,7 @@ export default function LiffHeader({ title, onBack, backLabel = '戻る', storeN
           >
             <Icon name="x" className="h-5 w-5" />
           </Button>
-        )}
+        )}</div>
         <div className="flex min-w-0 flex-1 flex-col items-center py-1">
           <p className="max-w-full truncate text-[13px] font-bold text-ink">
             {title}
@@ -85,7 +85,8 @@ export default function LiffHeader({ title, onBack, backLabel = '戻る', storeN
           {failedKey === key && !shopName && <Button variant="link" type="button" aria-label="店名を確認し直す" onClick={() => { setFailedKey(null); setAttempt(n => n + 1); }}>店名を再読込</Button>}
         </div>
         {/* 題を真ん中に置くための空き。押せない「…」は出さない。 */}
-        <span className="h-10 w-8 shrink-0" aria-hidden="true" />
+        {action ? <div className="flex w-18 shrink-0 justify-end"><Button variant="inline-action" className="rounded-full!" onClick={action.onClick}>{action.label}</Button></div>
+          : <span className="h-10 w-8 shrink-0" aria-hidden="true" />}
       </div>
     </header>
   );

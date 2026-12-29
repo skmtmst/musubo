@@ -109,6 +109,8 @@ describe('スタイル体験の見本の自動再生', () => {
     expect(scene()).toBe('consult:reserve')
     expect(onStyleChange).toHaveBeenLastCalledWith('consult')
     fireEvent.keyDown(screen.getByRole('group', { name: '見るスタイル' }), { key: 'ArrowRight' })
+    expect(scene()).toBe('hotel:reserve')
+    fireEvent.keyDown(screen.getByRole('group', { name: '見るスタイル' }), { key: 'ArrowRight' })
     expect(scene()).toBe('standard:follow')
     // 見ている札を押し直すと、①の頭から数え直す。
     advance(3000)

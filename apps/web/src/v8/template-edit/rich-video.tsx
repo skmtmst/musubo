@@ -36,6 +36,7 @@ import { MessageBody } from '@/components/shared/message-insert-row'
 import { TemplateEditFrame } from './frame'
 import type { TemplateEditHost } from './host'
 import { RICH_VIDEO_BUTTON_LABELS, richVideoContent, richVideoDraftIssue, videoPreviewFile, type RichVideoDraft, type RichVideoIssue } from './rich-video-core'
+import { resolveInheritedFolder } from '@/v8/templates/public/folder-handoff/index'
 import styles from './edit.module.css'
 import videoStyles from './rich-video.module.css'
 import { Field, FieldError } from '@/components/shared/form-controls'
@@ -46,7 +47,7 @@ import { SettingsFormRow } from '@/components/shared/settings-form-card'
 
 const emptyDraft: RichVideoDraft = {name:'',folderId:'',originalContentUrl:'',previewImageUrl:'',height:1040,buttonEnabled:true,actionLabel:'詳しく見る',actionUrl:'',altText:''}
 
-export default function TemplateRichVideoEditor({ id = null, visual = false, host, inFlightSaves: externalSaves }: { id?: string | null; visual?: boolean; host?: TemplateEditHost; inFlightSaves?: Set<string> }) {
+export default function TemplateRichVideoEditor({ id = null, visual = false, initialFolder = null, initialFolderName = null, host, inFlightSaves: externalSaves }: { id?: string | null; visual?: boolean; initialFolder?: string | null; initialFolderName?: string | null; host?: TemplateEditHost; inFlightSaves?: Set<string> }) {
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const { selectedAccountId, accounts } = useAccount()
@@ -66,7 +67,16 @@ export default function TemplateRichVideoEditor({ id = null, visual = false, hos
   const [error,setError] = useState('')
   const [issue,setIssue] = useState<RichVideoIssue | null>(null)
   const [localBusy,setBusy] = useState(false)
+  const [savingMode, setSavingMode] = useState<'draft' | 'publish' | null>(null)
   const busy = localBusy || Boolean(host?.busy)
+  const folderTouchedRef = useRef(false)
+  const initialFolderAccountRef = useRef<string | null>(scopeAccountId)
+  const inheritedFolderAppliedRef = useRef(false)
+  if (initialFolderAccountRef.current === null && scopeAccountId !== null && !inheritedFolderAppliedRef.current) {
+    initialFolderAccountRef.current = scopeAccountId
+  } else if (initialFolderAccountRef.current !== null && scopeAccountId !== initialFolderAccountRef.current) {
+    inheritedFolderAppliedRef.current = true
+  }
   const media = useRef<MessageTemplateMediaDefinition[]>([])
   const baseUrl = useRef('')
   const [loading,setLoading] = useState(Boolean(id))
@@ -102,17 +112,26 @@ export default function TemplateRichVideoEditor({ id = null, visual = false, hos
     setFolders([])
     if (host || !scopeAccountId) return
     let cancelled = false
-    setFolderState({account:scopeAccountId,status:'loading'})
-    void api.folders.list('template',scopeAccountId).then(res=>{
+    const account = scopeAccountId
+    setFolderState({account,status:'loading'})
+    void api.folders.list('template',account).then(res=>{
       if(cancelled)return
       if(!res.success)throw new Error('folders unavailable')
       setFolders(res.data)
-      setFolderState({account:scopeAccountId,status:'ready'})
-    }).catch(()=>{if(!cancelled)setFolderState({account:scopeAccountId,status:'error'})})
+      setFolderState({account,status:'ready'})
+      if (!id && !host && !inheritedFolderAppliedRef.current && account === initialFolderAccountRef.current) {
+        inheritedFolderAppliedRef.current = true
+        const matched = resolveInheritedFolder(res.data, initialFolder, initialFolderName)
+        if (matched && !folderTouchedRef.current) {
+          setDraft((current) => ({ ...current, folderId: matched.id }))
+          setClean((prev) => snapshotOf({ ...(JSON.parse(prev) as RichVideoDraft), folderId: matched.id }))
+        }
+      }
+    }).catch(()=>{if(!cancelled)setFolderState({account,status:'error'})})
     return ()=>{cancelled=true}
   },[scopeAccountId,Boolean(host),folderRetry])
   // アカウントを替えた後の動画・画像のアップロード結果を受け取らない。
-  useEffect(()=>{generation.current++;saveLock.current=null;setBusy(false);if(!id){setDraft(visual ? {...emptyDraft,name:'新メニュー紹介の動画',actionUrl:'https://example.com/new-menu',altText:'新メニューの動画が届きました'} : emptyDraft);setSavedId(null);setFileName('');setNeedsImage(false);setClean(snapshotOf(visual ? {...emptyDraft,name:'新メニュー紹介の動画',actionUrl:'https://example.com/new-menu',altText:'新メニューの動画が届きました'} : emptyDraft));setIssue(null);setError('')}},[scopeAccountId,id,visual])
+  useEffect(()=>{generation.current++;saveLock.current=null;setBusy(false);setSavingMode(null);if(!id){setDraft(visual ? {...emptyDraft,name:'新メニュー紹介の動画',actionUrl:'https://example.com/new-menu',altText:'新メニューの動画が届きました'} : emptyDraft);setSavedId(null);setFileName('');setNeedsImage(false);setClean(snapshotOf(visual ? {...emptyDraft,name:'新メニュー紹介の動画',actionUrl:'https://example.com/new-menu',altText:'新メニューの動画が届きました'} : emptyDraft));setIssue(null);setError('')}},[scopeAccountId,id,visual])
   useEffect(()=> {
     const current = ++generation.current
     const currentTargetKey = `${scopeAccountId ?? ''}:${id ?? ''}`
@@ -241,13 +260,13 @@ setError(describeApiFailure(cause, '画像の登録')) }}
         setError('統括の動画とプレビュー画像を取り込み直してください。');return
       }
       const lockToken = {}
-      saveLock.current = lockToken;inFlightSavesRef.current.add(saveKey);setBusy(true);setError('')
+      saveLock.current = lockToken;inFlightSavesRef.current.add(saveKey);setBusy(true);setSavingMode(distribute ? 'publish' : 'draft');setError('')
       try {
         const saved = await host.onSave({kind:'rich_video',name:draft.name.trim(),messageContent:JSON.stringify(content),media:[...media.current]},distribute)
         if (current === generation.current && saved !== false) {setClean(snapshot);disarm()}
       } catch (cause) { if (current === generation.current && !saveErrors.capture(cause))
  setError(japaneseDetailOf(cause) || '保存できませんでした。もう一度お試しください。') }
-      finally {inFlightSavesRef.current.delete(saveKey);if(saveLock.current===lockToken)saveLock.current=null;if(current===generation.current&&saveLock.current===null)setBusy(false)}
+      finally {inFlightSavesRef.current.delete(saveKey);if(saveLock.current===lockToken)saveLock.current=null;if(current===generation.current&&saveLock.current===null){setBusy(false);setSavingMode(null)}}
       return
     }
     if (host?.composer && !alsoSave) {
@@ -274,7 +293,7 @@ setError('この吹き出しに入れられませんでした。もう一度お�
       return
     }
     const lockToken = {}
-    saveLock.current=lockToken;inFlightSavesRef.current.add(saveKey);setBusy(true);setError('')
+    saveLock.current=lockToken;inFlightSavesRef.current.add(saveKey);setBusy(true);setSavingMode('publish');setError('')
     try{
       const data = {category:'general',name:draft.name.trim(),folderId:draft.folderId||null,messageType:'imagemap',messageContent:JSON.stringify(richVideoContent(draft))}
       const res = activeTargetId ? await api.templates.update(activeTargetId,{...data,...editVersion.current}) : await api.templates.create({...data,accountId:selectedAccountId!})
@@ -297,8 +316,14 @@ setError('この吹き出しに入れられませんでした。もう一度お�
 if(current===generation.current){ if (!fieldFailure)
 
 setError(describeApiFailure(cause, '保存')) }}
-    finally{inFlightSavesRef.current.delete(saveKey);if(saveLock.current===lockToken)saveLock.current=null;if(current===generation.current&&saveLock.current===null)setBusy(false)}
+    finally{inFlightSavesRef.current.delete(saveKey);if(saveLock.current===lockToken)saveLock.current=null;if(current===generation.current&&saveLock.current===null){setBusy(false);setSavingMode(null)}}
   }
+  const activeHostMode = hqHost ? (savingMode ?? host?.savingMode ?? null) : null
+  const hostOrLocalBusy = busy || Boolean(host?.busy)
+  const draftBusy = hostOrLocalBusy && activeHostMode === 'draft'
+  const primaryBusy = hqHost
+    ? (hostOrLocalBusy && (activeHostMode === 'publish' || (activeHostMode === null && host?.savingMode !== 'draft')))
+    : (busy && savingMode === 'publish')
   const fieldError=(field:RichVideoIssue['field'])=>fieldProblem(field)?<FieldError id={`rv-${field}-error`}>{fieldProblem(field)}</FieldError>:null
   const accountName=accounts.find(a=>a.id===selectedAccountId)?.name??'公式アカウント'
   const phone=<LinePreview title={null} note="リッチビデオの見え方" accountName={accountName}>
@@ -311,12 +336,12 @@ setError(describeApiFailure(cause, '保存')) }}
   return <SaveErrorScope errors={saveErrors}><>
     <TemplateEditFrame inputReason={inputReason} missingInput={missingInput} composerHost={host ? { ...host, busy: busy || effectiveLoading || Boolean(host.busy), onCancel: () => guarded(host.onCancel) } : undefined} onComposerInsert={(alsoSave)=>void save(alsoSave)} boardId={hqHost?'Ni0V8':'oIFk7'} title={id?'リッチビデオを編集':'リッチビデオを作る'} description={host?.description ?? 'トーク画面で自動で流れる動画。見終わったらボタンで案内'} side={side}
       band={!canMutate && role ? <ReadOnlyNotice />:undefined}
-      footerActions={canMutate?<>{hqHost && host ? <Button disabled={busy} onClick={()=>guarded(host.onCancel)}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}{hqHost?<Button key={`draft:${targetKey}`} widthReserve="idle" busyLabel="保存中…" onClick={()=>save(false,false)} disabled={busy||effectiveLoading||loadFailed}>下書きを保存</Button>:null}<Button key={`save:${targetKey}`} variant="primary" widthReserve="idle" onClick={()=>save()} disabled={busy||effectiveLoading||loadFailed||mismatch||(!hqHost&&!selectedAccountId)} missingInput={missingInput} busyLabel="保存中…">{hqHost?host?.primaryLabel??'保存して配る':'保存する'}</Button></>:undefined}>
+      footerActions={canMutate?<>{hqHost && host ? <Button disabled={busy} onClick={()=>guarded(host.onCancel)}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}{hqHost?<Button key={`draft:${targetKey}`} widthReserve="idle" busy={draftBusy} busyLabel="保存中…" onClick={()=>save(false,false)} disabled={busy||effectiveLoading||loadFailed}>下書きを保存</Button>:null}<Button key={`save:${targetKey}`} variant="primary" widthReserve="idle" onClick={()=>save()} disabled={busy||effectiveLoading||loadFailed||mismatch||(!hqHost&&!selectedAccountId)} missingInput={missingInput} busy={primaryBusy} busyLabel="保存中…">{hqHost?host?.primaryLabel??'保存して配る':'保存する'}</Button></>:undefined}>
       {host?.notice}
       {error?<Notice tone="danger" action={loadFailed && id ? <Button size="compact" onClick={()=>setLoadRetry(count=>count+1)}>もう一度読み込む</Button> : undefined}>{error}</Notice>:null}
       {mismatch?<Notice tone="info" role="status">このテンプレートのLINEアカウントに切り替えてから保存してください。</Notice>:null}
       {effectiveLoading?<p className="text-body" role="status">読み込み中…</p>:null}
-      <Card layout="vertical" contentPadding="var(--tpl-section-pad)" gap="var(--polish-space-card)"><h2 className={styles.cardTitle}>名前とフォルダ</h2><SettingsFormRow layout="name-folder"><div className={styles.field}><Field label="テンプレート名" htmlFor="rv-name" requirement={{ required: true }}><SaveErrorField names={["name","draft.name"]}><TextField {...fields.bind('name')} id="rv-name" aria-required="true" invalid={Boolean(fieldProblem('name'))} aria-describedby={fieldProblem('name')?'rv-name-error':undefined} value={draft.name} onChange={e=>patch({name:e.target.value})} disabled={!canMutate||busy||effectiveLoading||loadFailed}/></SaveErrorField>{fieldError('name')}</Field></div><div className={styles.field}><Field label="フォルダ" htmlFor="rv-folder">{canMutate?<SaveErrorField names={["folderId","draft.folderId","folder_id","draft.folder_id"]}><FolderSelect size="full" id="rv-folder" aria-label="フォルダ" value={hqHost?host!.folder:draft.folderId} onChange={hqHost?host!.onFolderChange:value=>patch({folderId:value})} folders={hqHost?host!.folders:foldersReady?folders.map(folderById):[]} onCreate={hqHost?hostFolderCreate(host!):undefined} disabled={busy||effectiveLoading||loadFailed||!foldersReady}/></SaveErrorField>:<span className="text-body">{hqHost?host!.folders.find(f=>f.value===host!.folder)?.label??'未分類':foldersReady?(folders.find(f=>f.id===draft.folderId)?.name??'未分類'):'—'}</span>}{!host && folderState?.account === scopeAccountId && folderState.status === 'error' ? <Notice tone="danger">フォルダを読み込めませんでした。 <Button variant="text" size="inline" onClick={() => setFolderRetry(value => value + 1)}>もう一度読み込む</Button></Notice> : null}</Field></div></SettingsFormRow></Card>
+      <Card layout="vertical" contentPadding="var(--tpl-section-pad)" gap="var(--polish-space-card)"><h2 className={styles.cardTitle}>名前とフォルダ</h2><SettingsFormRow layout="name-folder"><div className={styles.field}><Field label="テンプレート名" htmlFor="rv-name" requirement={{ required: true }}><SaveErrorField names={["name","draft.name"]}><TextField {...fields.bind('name')} id="rv-name" aria-required="true" invalid={Boolean(fieldProblem('name'))} aria-describedby={fieldProblem('name')?'rv-name-error':undefined} value={draft.name} onChange={e=>patch({name:e.target.value})} disabled={!canMutate||busy||effectiveLoading||loadFailed}/></SaveErrorField>{fieldError('name')}</Field></div><div className={styles.field}><Field label="フォルダ" htmlFor="rv-folder">{canMutate?<SaveErrorField names={["folderId","draft.folderId","folder_id","draft.folder_id"]}><FolderSelect size="full" id="rv-folder" aria-label="フォルダ" value={hqHost?host!.folder:draft.folderId} onChange={hqHost?host!.onFolderChange:value=>{folderTouchedRef.current=true;patch({folderId:value})}} folders={hqHost?host!.folders:foldersReady?folders.map(folderById):[]} onCreate={hqHost?hostFolderCreate(host!):undefined} disabled={busy||effectiveLoading||loadFailed||!foldersReady}/></SaveErrorField>:<span className="text-body">{hqHost?host!.folders.find(f=>f.value===host!.folder)?.label??'未分類':foldersReady?(folders.find(f=>f.id===draft.folderId)?.name??'未分類'):'—'}</span>}{!host && folderState?.account === scopeAccountId && folderState.status === 'error' ? <Notice tone="danger">フォルダを読み込めませんでした。 <Button variant="text" size="inline" onClick={() => setFolderRetry(value => value + 1)}>もう一度読み込む</Button></Notice> : null}</Field></div></SettingsFormRow></Card>
       <Card layout="vertical" contentPadding="var(--tpl-section-pad)" gap="var(--polish-space-card)"><div className={styles.cardHead}><h2 className={styles.cardTitle}>動画</h2><p className={styles.cardNote}>縦長・横長・正方形のどれでも。トーク画面では自動で流れます</p></div>
         <div id="rv-video" tabIndex={-1} {...fields.bind('video')}>{canMutate && !loadFailed ? <SaveErrorField names={["originalContentUrl","draft.originalContentUrl","original_content_url","draft.original_content_url"]}><MediaSlot kind="video" title="動画を追加" value={draft.originalContentUrl||null} valueName={fileName||undefined} accept="video/mp4" maxBytes={200 * 1024 * 1024} limitText="1ファイル200メガバイト以内・MP4・縦長 / 横長 / 正方形" busy={busy} error={fieldProblem('video')??undefined} disabled={effectiveLoading||mismatch} onFile={file=>void upload(file)} onRemove={()=>{patch({originalContentUrl:'',previewImageUrl:''});setFileName('');setNeedsImage(false);media.current=[];baseUrl.current=''}}/></SaveErrorField>:null}</div>
         {fileName?<AttachmentRow name={fileName} meta={draft.previewImageUrl?'プレビュー画像も作りました':'プレビュー画像を追加してください'}/>:null}

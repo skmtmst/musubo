@@ -978,7 +978,12 @@ describe('V8 一斉配信一覧の送信枠の行き先', () => {
   it('読み込み中は骨組みで待ち、行き先を出さない', async () => {
     dashboardOverview.mockImplementation(() => new Promise<never>(() => {}))
     act(() => { root.render(<BroadcastListV8 />) })
-    await waitFor(() => expect(host.textContent).toContain('読み込んでいます'))
+    await waitFor(() => {
+      const card = [...host.querySelectorAll('[data-kpi-strip] > [data-design-version]')].find(node => node.querySelector('[data-kpi-label]')?.textContent?.includes('今月の送信枠'))
+      expect(card?.getAttribute('aria-busy')).toBe('true')
+      expect(card?.querySelector('[data-kpi-skeleton]')).toBeTruthy()
+      expect(card?.textContent).not.toContain('読み込んでいます')
+    })
     expect(host.textContent).not.toContain('送信枠を確認できません')
     expect([...host.querySelectorAll('a')].some((a) => a.textContent?.includes('アカウント設定へ'))).toBe(false)
   })

@@ -116,9 +116,9 @@ try {
         await page.evaluate(() => window.scrollTo(0, 0));
         assert.deepEqual(defects(await page.evaluate(measure, width), course), []);
       }
-      await page.getByRole('button', { name: '予約を変える・取り消す', exact: true }).click();
+      await page.getByRole('button', { name: '予約を変更する・取り消す', exact: true }).click();
       await page.getByText('ご予約の変更・取り消し', { exact: true }).waitFor();
-      for (const label of ['日時・人数を変える', '取り消す']) {
+      for (const label of ['日時・人数を変更する', '取り消す']) {
         await page.getByRole('button', { name: label, exact: true }).first().waitFor();
         const buttons = await page.getByRole('button', { name: label, exact: true }).all();
         assert.ok(buttons.length > 0);

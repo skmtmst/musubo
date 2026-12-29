@@ -218,7 +218,7 @@ export function useVarsExportPanel({ accountId, folderId, ungrouped = false }: {
     if (!job.downloadUrl || job.lineAccountId !== accountId) return
     const path = job.downloadUrl
     return run(async token => {
-      await downloadApiFile(path, `common-vars-${job.id}.csv`, token ? { stepUpToken: token } : undefined)
+      await downloadApiFile(path, `common-vars-${job.id}.csv`, token ? { stepUpToken: token } : { ownStepUp: true })
     }, '共通情報のCSVをダウンロードする')
   }
 

@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import Dialog from '@/components/shared/dialog'
+import HelpTip from '@/components/shared/help-tip'
 import ListState, { ListEmptyMessage } from '@/components/shared/list-state'
 import MediaPickerDialog from '@/components/shared/media-picker-dialog'
 import Notice from '@/components/shared/notice'
@@ -25,9 +26,9 @@ import type { MediaUsageImpact } from '../contents'
 import styles from './references-panel.module.css'
 
 /*
- * 公開用の参照（layout.references）の編集とプレビュー。
- * 画像ブロックには登録メディアの固定版を、本文・見出しには採用した共通情報の項目を対応付ける。
- * 保存は編集画面が layout ごと送るため、ここは参照の一覧だけを渡す。形が壊れたら保存前に止める。
+ * 画像と店舗情報のひも付け（layout.references）の編集とプレビュー。
+ * 画像ブロックには登録メディアの決まった版を、本文・見出しには店舗の共通情報の項目をひも付ける。
+ * 保存は編集画面が layout ごと送るため、ここは一覧だけを渡す。形が壊れたら保存前に止める。
  */
 
 const FIELD_LABEL: Record<string, string> = {
@@ -40,11 +41,11 @@ const FIELD_LABEL: Record<string, string> = {
 }
 
 function referenceKindText(kind: FormReferenceDefinition['kind']): string {
-  return kind === 'image' ? '画像の固定版' : '共通情報'
+  return kind === 'image' ? '登録画像' : '店舗情報'
 }
 
 function referenceSummary(reference: FormReferenceDefinition): string {
-  if (reference.kind === 'image') return `第${reference.versionNo}版に固定`
+  if (reference.kind === 'image') return `第${reference.versionNo}版`
   const names = Object.entries(reference.fields).map(([field, value]) => `${FIELD_LABEL[field] ?? field}（${value.varKey}）`)
   return names.length ? names.join('・') : '項目なし'
 }
@@ -102,11 +103,11 @@ export default function ReferencesPanel({ readOnly, accountId, layout, reference
   return (
     <Card layout="vertical" contentPadding="var(--tpl-fe-card-pad)" gap="var(--tpl-fe-card-gap)" aria-labelledby="fe-references-title">
       <div className={styles.head}>
-        <h2 id="fe-references-title" className={styles.title}>公開用の参照</h2>
-        <p className={styles.note}>画像には登録メディアの固定版を、本文・見出しには採用した共通情報の項目を対応付けます。公開時にこの版で固定されます。</p>
+        <h2 id="fe-references-title" className={styles.title}>画像と店舗情報のひも付け</h2>
+        <HelpTip label="画像と店舗情報のひも付けの説明">画像は登録メディアの決まった版を、見出しや本文は店舗の共通情報を使えます。公開した時の内容で固定されます。使わない場合は未設定のままで大丈夫です。</HelpTip>
       </div>
-      {invalid ? <Notice tone="danger">参照の形が正しくありません。保存する前に対応付けを直してください。</Notice> : null}
-      {rows.length === 0 ? <ListEmptyMessage>対応付けられる表示ブロック（画像・見出し・本文・ボタン）がありません。</ListEmptyMessage> : null}
+      {invalid ? <Notice tone="danger">画像と店舗情報のひも付けに読み取れない項目があります。外して選び直してから保存してください。</Notice> : null}
+      {rows.length === 0 ? <ListEmptyMessage>ひも付けられる表示ブロック（画像・見出し・本文・ボタン）がありません。</ListEmptyMessage> : null}
       <ul className={styles.list}>
         {rows.map(({ block, label, reference, state }) => {
           const badge = referenceStatePresentation(state?.state ?? null, hasPublishedVersion)
@@ -121,9 +122,9 @@ export default function ReferencesPanel({ readOnly, accountId, layout, reference
                 {canEdit ? (reference ? (
                   <Button type="button" onClick={() => onChangeReferences?.(references.filter((row) => row.blockId !== block.id))}>外す</Button>
                 ) : block.kind === 'image' ? (
-                  <Button type="button" onClick={() => setImageFlow({ blockId: block.id, alt: block.alt ?? '' })}>固定版を選択する</Button>
+                  <Button type="button" onClick={() => setImageFlow({ blockId: block.id, alt: block.alt ?? '' })}>登録画像から選ぶ</Button>
                 ) : (
-                  <Button type="button" onClick={() => setStoreFlow({ blockId: block.id, fields: {} })}>共通情報を選択する</Button>
+                  <Button type="button" onClick={() => setStoreFlow({ blockId: block.id, fields: {} })}>店舗情報から選ぶ</Button>
                 )) : null}
               </div>
             </li>
@@ -188,9 +189,9 @@ function ImageReferenceDialog({ accountId, initialAlt, onClose, onConfirm }: { a
   return (
     <Dialog
       open
-      title="画像の固定版を選ぶ"
+      title="登録画像から選ぶ"
       description={`${picked.filename}（共有の画像はそのまま使えます）`}
-      confirmLabel="この版で固定する"
+      confirmLabel="この版を使う"
       confirmDisabled={!canConfirm}
       onConfirm={canConfirm && versionNo !== null ? () => onConfirm(picked.id, versionNo, alt.trim()) : undefined}
       onCancel={onClose}
@@ -200,8 +201,8 @@ function ImageReferenceDialog({ accountId, initialAlt, onClose, onConfirm }: { a
       {versions ? (
         <div className={styles.dialogBody}>
           <div className={styles.field}>
-            <span className={styles.fieldLabel}>固定する版</span>
-            <Select aria-label="固定する版" value={versionNo == null ? '' : String(versionNo)} onChange={(value) => setVersionNo(Number(value))} options={versions.map((version) => ({ value: String(version.versionNo), label: `第${version.versionNo}版${version.isCurrent ? '（最新）' : ''}` }))} />
+            <span className={styles.fieldLabel}>使う版</span>
+            <Select aria-label="使う版" value={versionNo == null ? '' : String(versionNo)} onChange={(value) => setVersionNo(Number(value))} options={versions.map((version) => ({ value: String(version.versionNo), label: `第${version.versionNo}版${version.isCurrent ? '（最新）' : ''}` }))} />
           </div>
           <div className={styles.field}>
             <span className={styles.fieldLabel}>代替テキスト</span>
@@ -239,8 +240,8 @@ function StoreReferenceDialog({ accountId, initial, onClose, onConfirm }: { acco
 
   if (!accountId) {
     return (
-      <Dialog open title="共通情報を選ぶ" onCancel={onClose}>
-        <p className="text-body">店を選んでから対応付けてください。</p>
+      <Dialog open title="店舗情報から選ぶ" onCancel={onClose}>
+        <p className="text-body">店を選んでからひも付けてください。</p>
       </Dialog>
     )
   }
@@ -248,12 +249,12 @@ function StoreReferenceDialog({ accountId, initial, onClose, onConfirm }: { acco
   return (
     <Dialog
       open
-      title="共通情報を選ぶ"
-      confirmLabel="この内容で対応付ける"
+      title="店舗情報から選ぶ"
+      confirmLabel="この内容でひも付ける"
       onConfirm={failed || !variables ? undefined : () => onConfirm(fields)}
       onCancel={onClose}
     >
-      {failed ? <ListState kind="error" title="共通情報を読み込めませんでした" onRetry={() => setReloadKey((value) => value + 1)} /> : null}
+      {failed ? <ListState kind="error" title="店舗情報を読み込めませんでした" onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       {!failed && !variables ? <p className="text-body">読み込んでいます…</p> : null}
       {variables ? <div className={styles.dialogBody}>{STORE_INFORMATION_FIELDS.map((field) => (
         <div key={field} className={styles.field}>

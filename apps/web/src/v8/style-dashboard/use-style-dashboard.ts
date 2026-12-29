@@ -316,7 +316,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   // 旧Meet相談は通常予約に属さない。受信箱の「次の予定」と同じ友だち詳細へ渡す。
   const detailHref = (row: StyleRow): string | null => {
     if (row.booking?.kind === 'meet') return row.booking.friendId ? `/friends/detail?id=${encodeURIComponent(row.booking.friendId)}` : null
-    return style === 'salon' || style === 'consult'
+    return style === 'salon' || style === 'consult' || style === 'hotel'
       ? `/booking/bookings?booking=${encodeURIComponent(bookingId(row))}`
       : `/booking/bookings?id=${encodeURIComponent(row.id)}`
   }
@@ -368,7 +368,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   const markVisit = (row: StyleRow) => {
     if (style === 'restaurant' && row.reservationId) return markRestaurantVisit(row, row.reservationId)
     if (row.booking?.kind === 'meet' && row.booking.updatedAt) return run(row, () => styleApi.saveMeetResult(accountId, row.booking!.id, { expectedUpdatedAt: row.booking!.updatedAt!, attendance: 'visited' }), '実施にしました。', '実施にできませんでした。')
-    if (row.booking) return run(row, () => bookingApi.postVisitMark(accountId, bookingId(row), { kind: 'visited' }), '来店にしました。', '来店にできませんでした。')
+    if (row.booking) return run(row, () => bookingApi.postVisitMark(accountId, bookingId(row), { kind: 'visited' }), style === 'hotel' ? 'ご利用にしました。' : '来店にしました。', style === 'hotel' ? 'ご利用にできませんでした。' : '来店にできませんでした。')
     openRow(row)
   }
   /** 無断・欠席の印（開始の時刻を過ぎた予約だけ。あとで戻せる）。 */
@@ -558,7 +558,7 @@ export function useStyleDashboard(style: IndustryStyle) {
       setPhoneOpen(true)
     }
     else if (style === 'lesson') router.push('/events')
-    else if (style === 'salon' || style === 'consult') {
+    else if (style === 'salon' || style === 'consult' || style === 'hotel') {
       const query = new URLSearchParams({ date: slot?.date ?? date })
       const selectedStaff = slot?.staffId ?? staffId
       if (selectedStaff) query.set('staffId', selectedStaff)

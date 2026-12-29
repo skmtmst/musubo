@@ -1,11 +1,12 @@
 'use client'
 
 import { useSaveFormErrors } from '@/components/shared/save-form-errors'
-import { api,type BroadcastPreflight } from '@/lib/api'
+import { ApiError,api,type BroadcastPreflight } from '@/lib/api'
 import type { SegmentCondition } from '@/lib/segment-condition'
 import type { Dispatch,RefObject,SetStateAction } from 'react'
 
 type RunBroadcastPreflightContext = {
+  setPreflightForbidden: Dispatch<SetStateAction<boolean>>
   preflightRequestBody: () => { deliveryLimit?: import('@line-crm/shared').BroadcastDeliveryLimit; targetType: "tag" | "segment"; targetTagId: string | null; segmentConditions: SegmentCondition | null; lineAccountId: string | null; messageContent: string; scheduledAt: string | null; messageCount: number; }
   preflightSeq: RefObject<number>
   saveErrors: ReturnType<typeof useSaveFormErrors>
@@ -15,9 +16,10 @@ type RunBroadcastPreflightContext = {
   setPreflightStatus: Dispatch<SetStateAction<"error" | "idle" | "loading" | "ready">>
 }
 
-export async function runBroadcastPreflight({ preflightRequestBody, preflightSeq, saveErrors, setError, setPreflightKey, setPreflightResult, setPreflightStatus }: RunBroadcastPreflightContext, silent = false) {
+export async function runBroadcastPreflight({ preflightRequestBody, preflightSeq, saveErrors, setError, setPreflightKey, setPreflightResult, setPreflightStatus, setPreflightForbidden }: RunBroadcastPreflightContext, silent = false) {
     if (!silent) setError('')
     setPreflightStatus('loading')
+    setPreflightForbidden(false)
     setPreflightResult(null)
     setPreflightKey(null)
     const seq = ++preflightSeq.current
@@ -39,6 +41,7 @@ export async function runBroadcastPreflight({ preflightRequestBody, preflightSeq
       if (seq !== preflightSeq.current) return
       const fieldFailure = saveErrors.capture(saveFailure)
       setPreflightStatus('error');
+      setPreflightForbidden(saveFailure instanceof ApiError && saveFailure.status === 403)
 
       if (!silent) { if (!fieldFailure)
 

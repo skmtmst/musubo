@@ -1,0 +1,14 @@
+{
+  "/tags/new": {
+    "raw": 1767309,
+    "gzip": 551438
+  },
+  "/scenarios/new": {
+    "raw": 1754104,
+    "gzip": 549509
+  },
+  "/common-actions/new": {
+    "raw": 1845791,
+    "gzip": 580488
+  }
+}

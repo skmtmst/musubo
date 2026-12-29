@@ -1,0 +1,9 @@
+{
+  "name": "musubo-line-return",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "@shopify/ui-extensions": "2026.10.3",
+    "preact": "^10.27.0"
+  }
+}

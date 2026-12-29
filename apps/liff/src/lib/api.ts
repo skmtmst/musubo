@@ -65,7 +65,7 @@ export function unwrapSuccessData<T>(body: unknown, path: string): T {
   throw responseShapeError(body, path);
 }
 
-async function getData<T>(path: string): Promise<T> {
+export async function getData<T>(path: string): Promise<T> {
   return unwrapSuccessData<T>(await get<unknown>(path), path);
 }
 
@@ -100,7 +100,7 @@ async function remove<T>(path:string):Promise<T>{
  const url=new URL(`${BASE}${path}`,window.location.origin);url.searchParams.set('liffId',getLiffId());
  const res=await fetch(url,{method:'DELETE',headers:authHeaders()});return readResponse<T>(res, path);
 }
-async function post<T>(path: string, body: unknown, headers: Record<string, string> = {}, method: 'POST' | 'PUT' = 'POST'): Promise<T> {
+export async function post<T>(path: string, body: unknown, headers: Record<string, string> = {}, method: 'POST' | 'PUT' = 'POST'): Promise<T> {
   const url = new URL(`${BASE}${path}`, window.location.origin);
   url.searchParams.set('liffId', getLiffId());
   const res = await fetch(url.toString(), {
