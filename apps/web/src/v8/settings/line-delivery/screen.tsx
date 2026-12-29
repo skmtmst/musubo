@@ -18,16 +18,10 @@ import { usePermissionLockReason } from '@/components/shared/use-permission-lock
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { useAccount } from '@/contexts/account-context'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
-import { lineDeliveryApi, termsFor, type DeliveryFeeMode, type LineDeliverySettings } from '@/lib/api/helpers/line-delivery'
+import { customerFee, freeOverFloor, lineDeliveryApi, lineNet, priceFloor, uberEatsNet, type DeliveryFeeMode, type LineDeliverySettings } from '@/lib/api/helpers/line-delivery'
 import styles from './line-delivery.module.css'
 
 const yen = (value: number) => `${value.toLocaleString('ja-JP')}円`
-/** 配達料の分け方を見せるための例。本当の額は、注文ごとに Uber から届く。 */
-const SAMPLE_COST = 900
-/** 店の値段から、LINE で出す値段を作る。10円未満は切り上げる。 */
-export const linePrice = (price: number, markupPercent: number) => Math.ceil(price * (100 + markupPercent) / 1000) * 10
-/** 上乗せでどこまで配達料をまかなえるかを見せるための注文の額（店の値段）。 */
-const SAMPLE_ORDER = 3000
 /** 比べる相手の手数料。20〜50%、0.1% きざみ。 */
 export const uberEatsPercentOk = (value: string) => /^\d{2}(\.\d)?$/.test(value) && Number(value) >= 20 && Number(value) <= 50
 const FEE_MODES: Array<{ value: DeliveryFeeMode; title: string; note: string }> = [
@@ -71,10 +65,12 @@ export default function LineDeliverySettingsScreen() {
   }, [selectedAccountId, show])
   useEffect(() => { void load() }, [load])
   const put = (change: Partial<LineDeliverySettings>) => setDraft((now) => now && { ...now, ...change })
-  const number = (key: 'prepMinutes' | 'minimumAmount' | 'fee' | 'freeOver' | 'markupPercent') => (event: { target: { value: string } }) => put({ [key]: Number(event.target.value.replace(/[^0-9]/g, '')) })
-  const percentOk = !draft?.beatUberEats || uberEatsPercentOk(percentText)
-  /** 利用料が高く、どの額でも Uber Eats の方が安くなる時。 */
-  const hopeless = !!draft?.beatUberEats && !Number.isFinite(termsFor(SAMPLE_COST, draft).minimum)
+  const number = (key: 'prepMinutes' | 'costLimit' | 'fee' | 'freeOver' | 'uberEatsMarkup') => (event: { target: { value: string } }) => put({ [key]: Number(event.target.value.replace(/[^0-9]/g, '')) })
+  const percentOk = uberEatsPercentOk(percentText)
+  const low = draft ? draft.menus.filter((menu) => menu.shown && !menu.alcohol && menu.linePrice < priceFloor(menu.price, draft)) : []
+  const freeFrom = draft?.feeMode === 'free_over' ? freeOverFloor(draft.menus, draft) : 0
+  const freeOk = !draft || draft.freeOver >= freeFrom
+  const blocked = !percentOk ? 'Uber Eats の手数料は 20〜50 で入れてください' : low.length > 0 ? '最低より安い料理があります' : !freeOk ? `0円になる額は ${yen(freeFrom)} からにしてください` : undefined
   const dirty = JSON.stringify(saved) !== JSON.stringify(draft) || !percentOk
   const save = async () => {
     if (!selectedAccountId || !draft) return
@@ -82,11 +78,11 @@ export default function LineDeliverySettingsScreen() {
     try { const { data } = await lineDeliveryApi.save(selectedAccountId, draft); show(data) } catch (cause) { setError(describeApiFailure(cause, '保存')) } finally { setBusy(false) }
   }
   const missing = draft ? missingFor(draft) : []
-  const customerPays = !draft || draft.feeMode === 'customer' ? SAMPLE_COST : draft.feeMode === 'included' ? 0 : Math.min(SAMPLE_COST, draft.fee)
+  const customerPays = draft ? customerFee(draft) : 0
 
   return <SettingsPage layout="narrow-nav" title="デリバリー" help="LINE の中で注文とお支払いを受けて、Uber の配達員が届けます。" navigation={<SettingsInnerNav inline />} readOnlyBand={!canManage} readOnlyNeed="manager"
-    saveActions={dirty ? <><Button onClick={() => saved && show(saved)} disabled={busy}>元に戻す</Button><Button variant="primary" busy={busy} disabled={!percentOk} disabledReason={percentOk ? undefined : 'Uber Eats の手数料は 20〜50 で入れてください'} lockedReason={lockedReason} onClick={() => void save()}>保存する</Button></> : undefined}
-    saveStatus={error || undefined}>
+    saveActions={dirty ? <><Button onClick={() => saved && show(saved)} disabled={busy}>元に戻す</Button><Button variant="primary" busy={busy} disabled={!!blocked} disabledReason={blocked} lockedReason={lockedReason} onClick={() => void save()}>保存する</Button></> : undefined}
+    saveStatus={error || blocked}>
     {failed ? <ListState kind="error" title="設定を表示できませんでした" onRetry={() => load()} /> : !draft ? <ListState kind="loading" title="設定を読み込んでいます" /> : <div className={styles.body}>
       {missing[0] ? <Card appearance="outlined" layout="vertical" padding="default" gap="tight" aria-label="受け付けを始めるには">
         <SectionHeader title="受け付けを始めるには" />
@@ -108,14 +104,8 @@ export default function LineDeliverySettingsScreen() {
         </div> : null}
         <div className={styles.fields}>
           <div className={styles.field}><Field label="料理の準備" optional={false}><NumberField aria-label="料理の準備" unit="分" value={String(draft.prepMinutes)} onChange={number('prepMinutes')} /></Field></div>
-          <div className={styles.field}><Field label="注文の最低額" optional={false} note="LINE で出す値段で数えます"><NumberField aria-label="注文の最低額" unit="円" value={String(draft.minimumAmount)} onChange={number('minimumAmount')} /></Field></div>
+          <div className={styles.field}><Field label="お届けする範囲" optional={false} note="Uber の配達料がこの額まで"><NumberField aria-label="お届けする範囲" unit="円まで" value={String(draft.costLimit)} onChange={number('costLimit')} /></Field></div>
         </div>
-        <ToggleField checked={draft.beatUberEats} lockedReason={lockedReason} description="同じ値段で売った時の手数料で比べて、お届け先が遠いほど最低額を自動で上げます" onChange={(beatUberEats) => put({ beatUberEats })}>Uber Eats の方が手数料の安い注文は受けない</ToggleField>
-        {draft.beatUberEats ? <>
-          <div className={styles.fields}><div className={styles.field}><Field label="Uber Eats の手数料（税別）" optional={false} error={percentOk ? undefined : '20〜50 の数字を入れてください'}><NumberField aria-label="Uber Eats の手数料（税別）" unit="%" step="0.1" value={percentText} onChange={(event) => { const { value } = event.target; setPercentText(value); if (uberEatsPercentOk(value)) put({ uberEatsPercent: Number(value) }) }} /></Field></div></div>
-          {!percentOk ? null : hopeless ? <Notice tone="warn">この手数料では、どの額の注文も Uber Eats の方が安くなります。数字を確かめるか、この設定をオフにしてください。</Notice>
-            : <p className={styles.split}>{[690, 900, 1200, 1500].map((cost) => { const terms = termsFor(cost, draft); return <span key={cost}>Uber の配達料 {yen(cost)} → <strong>{yen(terms.minimum)}</strong> から{terms.freeFrom === null ? '' : `（${yen(terms.freeFrom)}から配達料0円）`}</span> })}</p>}
-        </> : null}
       </Card>
 
       <Card appearance="outlined" layout="vertical" padding="default" gap="normal">
@@ -124,20 +114,28 @@ export default function LineDeliverySettingsScreen() {
           {FEE_MODES.map((mode) => <RadioCard key={mode.value} name="fee" value={mode.value} height="fit" checked={draft.feeMode === mode.value} onChange={() => put({ feeMode: mode.value })} title={mode.title} note={mode.note} />)}
         </RadioCardGroup>
         {draft.feeMode === 'customer' || draft.feeMode === 'included' ? null : <div className={styles.fields}>
-          {draft.feeMode === 'free_over' ? <div className={styles.field}><Field label="0円になる額" optional={false}><NumberField aria-label="0円になる額" unit="円" value={String(draft.freeOver)} onChange={number('freeOver')} /></Field></div> : null}
+          {draft.feeMode === 'free_over' ? <div className={styles.field}><Field label="0円になる額" optional={false} error={freeOk ? undefined : `${yen(freeFrom)} からにしてください`} note={freeOk && freeFrom ? `${yen(freeFrom)} から選べます` : undefined}><NumberField aria-label="0円になる額" unit="円" value={String(draft.freeOver)} onChange={number('freeOver')} /></Field></div> : null}
           <div className={styles.field}><Field label={draft.feeMode === 'free_over' ? 'それより少ない時' : 'お客さまの配達料'} optional={false}><NumberField aria-label="お客さまの配達料" unit="円" value={String(draft.fee)} onChange={number('fee')} /></Field></div>
         </div>}
-        {draft.feeMode === 'included' ? <p className={styles.split}><span>例：Uber の配達料が {yen(SAMPLE_COST)}、LINE の値段で {yen(linePrice(SAMPLE_ORDER, draft.markupPercent))}（店の値段で {yen(SAMPLE_ORDER)}）の注文の時</span><span>上乗せ <strong>{yen(linePrice(SAMPLE_ORDER, draft.markupPercent) - SAMPLE_ORDER)}</strong></span><span>配達料のうち、お店の負担 <strong>{yen(Math.max(0, SAMPLE_COST - (linePrice(SAMPLE_ORDER, draft.markupPercent) - SAMPLE_ORDER)))}</strong></span></p> : <p className={styles.split}><span>例：Uber の配達料が {yen(SAMPLE_COST)} の時</span><span>お客さま <strong>{yen(customerPays)}</strong></span><span>お店 <strong>{yen(SAMPLE_COST - customerPays)}</strong></span>{draft.feeMode === 'free_over' ? <span>0円の時は、お店 <strong>{yen(SAMPLE_COST)}</strong></span> : null}</p>}
+        <p className={styles.split}><span>一番遠い所（Uber の配達料 {yen(draft.costLimit)}）の時</span><span>お客さま <strong>{yen(customerPays)}</strong></span><span>お店 <strong>{yen(draft.costLimit - customerPays)}</strong></span>{draft.feeMode === 'free_over' ? <span>0円の時は、お店 <strong>{yen(draft.costLimit)}</strong></span> : null}</p>
       </Card>
 
       <Card appearance="outlined" layout="vertical" padding="default" gap="normal">
-        <SectionHeader title="出すメニュー" actions={<Button size="compact" href="/restaurant-test/menu">メニューを直す</Button>} />
-        <div className={styles.fields}><div className={styles.field}><Field label="店の値段への上乗せ" optional={false}><NumberField aria-label="店の値段への上乗せ" unit="%" value={String(draft.markupPercent)} onChange={number('markupPercent')} /></Field></div></div>
-        <ul className={styles.rows}>{draft.menus.map((menu) => <li key={menu.id} className={styles.row}>
-          <span className={styles.words}>{menu.name}<small>{menu.alcohol ? 'お酒は出せません' : menu.category}</small></span>
-          <span className={styles.price}>{draft.markupPercent > 0 && !menu.alcohol ? <small>店 {yen(menu.price)}</small> : null}{yen(menu.alcohol ? menu.price : linePrice(menu.price, draft.markupPercent))}</span>
-          <Toggle label={`${menu.name}をデリバリーに出す`} checked={menu.shown && !menu.alcohol} disabled={menu.alcohol} disabledReason={menu.alcohol ? 'お酒は出せません' : undefined} lockedReason={lockedReason} onChange={(shown) => put({ menus: draft.menus.map((row) => row.id === menu.id ? { ...row, shown } : row) })} />
-        </li>)}</ul>
+        <SectionHeader title="出すメニューと値段" actions={<Button size="compact" href="/restaurant-test/menu">メニューを直す</Button>} />
+        <p className={styles.text}>「最低」は、一番遠い所へ1品だけ届けても、Uber Eats で売るより手元に多く残る値段です。これより安くは出せません。</p>
+        <div className={styles.fields}>
+          <div className={styles.field}><Field label="Uber Eats の手数料（税別）" optional={false} error={percentOk ? undefined : '20〜50 の数字を入れてください'}><NumberField aria-label="Uber Eats の手数料（税別）" unit="%" step="0.1" value={percentText} onChange={(event) => { const { value } = event.target; setPercentText(value); if (uberEatsPercentOk(value)) put({ uberEatsPercent: Number(value) }) }} /></Field></div>
+          <div className={styles.field}><Field label="Uber Eats での上乗せ" optional={false} note="店の値段より何%高いか"><NumberField aria-label="Uber Eats での上乗せ" unit="%" value={String(draft.uberEatsMarkup)} onChange={number('uberEatsMarkup')} /></Field></div>
+        </div>
+        {low.length > 0 ? <Notice tone="warn" action={<Button size="compact" onClick={() => put({ menus: draft.menus.map((menu) => low.includes(menu) ? { ...menu, linePrice: priceFloor(menu.price, draft) } : menu) })}>最低に合わせる</Button>}>最低より安い料理が {low.length}品 あります。</Notice> : null}
+        <ul className={styles.rows}>{draft.menus.map((menu) => { const floor = priceFloor(menu.price, draft); const set = (change: Partial<typeof menu>) => put({ menus: draft.menus.map((row) => row.id === menu.id ? { ...row, ...change } : row) }); return <li key={menu.id} className={styles.dish}>
+          <span className={styles.words}>{menu.name}<small>{menu.alcohol ? 'お酒は出せません' : `店の値段 ${yen(menu.price)}`}</small></span>
+          {menu.alcohol ? null : <>
+            <span className={styles.net}>手元に残る額 <strong data-low={menu.linePrice < floor || undefined}>{yen(lineNet(menu.linePrice, draft))}</strong><small>Uber Eats なら {yen(uberEatsNet(menu.price, draft))}</small></span>
+            <span className={styles.price}><Field label="LINE の値段" labelHidden optional={false} error={menu.shown && menu.linePrice < floor ? `最低 ${yen(floor)}` : undefined} note={menu.shown && menu.linePrice < floor ? undefined : `最低 ${yen(floor)}`}><NumberField aria-label={`${menu.name}の LINE の値段`} unit="円" value={String(menu.linePrice)} onChange={(event) => set({ linePrice: Number(event.target.value.replace(/[^0-9]/g, '')) })} /></Field></span>
+          </>}
+          <span className={styles.toggle}><Toggle label={`${menu.name}をデリバリーに出す`} checked={menu.shown && !menu.alcohol} disabled={menu.alcohol} disabledReason={menu.alcohol ? 'お酒は出せません' : undefined} lockedReason={lockedReason} onChange={(shown) => set({ shown })} /></span>
+        </li> })}</ul>
       </Card>
 
       <Card appearance="outlined" layout="vertical" padding="default" gap="normal">

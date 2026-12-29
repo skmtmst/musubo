@@ -18,7 +18,7 @@ import styles from './delivery-order.module.css';
 export interface Dish { id: string; name: string; description: string; price: number; photo?: string; soldOut?: boolean }
 export interface Line { dish: Dish; quantity: number }
 /** 配達の見積もり。支払いの直前に取り直す。 */
-export interface Quote { minutes: string; fee: number; minimum: number; /** 配達料を商品の値段に含めるお店。「○円以上は0円」のお店とは書き方を分ける。 */ included?: boolean }
+export interface Quote { minutes: string; fee: number; /** 配達料を商品の値段に含めるお店。「○円以上は0円」のお店とは書き方を分ける。 */ included?: boolean }
 export type Stage = 'waiting' | 'cooking' | 'coming' | 'delivered';
 const yen = (value: number) => `${value.toLocaleString('ja-JP')}円`;
 const feeText = (fee: number, included?: boolean) => included ? '0円（商品の代金に含みます）' : yen(fee);
@@ -37,7 +37,7 @@ function Frame({ title, store, onBack, history, children, bar }: { title: string
 function Destination({ address, quote }: { address?: string; quote?: Quote }) {
   return <Card><div className={styles.address}>
     <Icon name="map-pin" className="h-5 w-5 text-liff-sub" />
-    {address ? <span className="min-w-0 text-[13px] leading-5 text-ink"><span className="block truncate font-bold">{address}</span><span className="block text-xs text-liff-sub">{quote && `約${quote.minutes}分・配達料 ${feeText(quote.fee, quote.included)}`}</span>{quote && <span className="block text-xs text-liff-sub">ご注文は{yen(quote.minimum)}から</span>}</span>
+    {address ? <span className="min-w-0 text-[13px] leading-5 text-ink"><span className="block truncate font-bold">{address}</span><span className="block text-xs text-liff-sub">{quote && `約${quote.minutes}分・配達料 ${feeText(quote.fee, quote.included)}`}</span></span>
       : <span className="text-[13px] font-bold text-ink">お届け先を入れてください</span>}
     <Button variant="inline-action" onClick={noop}>{address ? '変更する' : '入れる'}</Button>
   </div></Card>;
@@ -82,12 +82,10 @@ function Sums({ lines, fee, included, minimumNote }: { lines: Line[]; fee: numbe
   </div>;
 }
 
-export function Cart({ store, lines, quote, freeFrom, error }: { store: string; lines: Line[]; quote: Quote; freeFrom?: number; error?: string }) {
-  const short = quote.minimum - total(lines);
+export function Cart({ store, lines, quote, freeFrom }: { store: string; lines: Line[]; quote: Quote; freeFrom?: number }) {
   const gone = lines.some(({ dish }) => dish.soldOut);
   const left = freeFrom ? freeFrom - total(lines) : 0;
-  return <Frame title="カート" store={store} onBack={noop} bar={<Button disabled={short > 0 || gone}>{gone ? '売り切れの料理を外してください' : short > 0 ? `あと${yen(short)}で注文できます` : 'ご注文の確認へ進む'}</Button>}>
-    {error && <FieldError>{error}</FieldError>}
+  return <Frame title="カート" store={store} onBack={noop} bar={<Button disabled={gone}>{gone ? '売り切れの料理を外してください' : 'ご注文の確認へ進む'}</Button>}>
     <Card><div className={styles.items}>{lines.map(({ dish, quantity }) => <div key={dish.id} className={styles.line}><ProductPhoto look="cart" src={dish.photo} /><div>
       <p className="text-[13px] leading-5 font-semibold text-ink">{dish.name}</p><p className="liff-num flex items-center gap-2 text-sm font-bold text-ink">{yen(dish.price)}{dish.soldOut && <Badge tone="neutral">売り切れ</Badge>}</p>
       <div className="mt-2 flex items-center justify-between"><Counter value={quantity} label={`${dish.name}の数`} /><Button variant="text">外す</Button></div>
@@ -166,6 +164,6 @@ export function Payment({ store, amount, state = 'input' }: { store: string; amo
 export function LoadFailed({ store }: { store: string }) { return <Frame title="デリバリー" store={store} bar={<Button>もう一度読み込む</Button>}><StatusView icon="info" tone="muted" title="メニューを表示できませんでした" body="電波の良い所で、もう一度お試しください。" /></Frame>; }
 
 export function History({ store }: { store: string }) {
-  const rows = [['配達中', 'info', '12/29 18:32・LINE-1024', '鹿のハンバーグ × 2', 4100], ['お届け済み', 'confirmed', '12/20 19:05・LINE-0988', 'ジビエのミートソース × 1', 2100], ['返金済み', 'neutral', '12/12 18:40・LINE-0951', '季節のサラダ × 2', 2500]] as const;
+  const rows = [['配達中', 'info', '12/29 18:32・LINE-1024', 'ジビエのミートソース × 2', 4100], ['お届け済み', 'confirmed', '12/20 19:05・LINE-0988', 'ジビエのミートソース × 1', 2300], ['返金済み', 'neutral', '12/12 18:40・LINE-0951', '季節のサラダ × 2', 3100]] as const;
   return <Frame title="注文履歴" store={store} onBack={noop}><div className="space-y-3">{rows.map(([label, tone, meta, name, sum]) => <Card key={meta}><div className="grid gap-3 p-3.5"><div className="flex items-center justify-between"><Badge tone={tone} size="md">{label}</Badge><span className="liff-num text-xs text-liff-sub">{meta}</span></div><p className="text-[13px] font-semibold text-ink">{name}<span className="block text-xs font-normal text-liff-sub">{yen(sum)}</span></p><Button variant="compact-secondary">{label === '配達中' ? '注文状況を見る' : '内容を見る'}</Button></div></Card>)}</div></Frame>;
 }
