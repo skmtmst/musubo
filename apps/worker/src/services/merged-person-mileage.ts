@@ -52,9 +52,9 @@ export async function prepareMergedPersonMileage(db:D1Database, uid:string, frie
     const balance=(status:string)=>balances.filter(row=>row[2]===status).reduce((n,row)=>n+row[5],0);
     const wallet=snapshot.wallets.find(row=>row.program===program && row.key==='user:'+uid);
     return balance('available')===(wallet?.available ?? 0) && balance('pending')===(wallet?.pending ?? 0)
-      && own.available>=0 && own.pending>=0
+      && own.pending>=0
       && own.available===volume('available',true)-ownDebt
-      && balance('available')-own.available>=0 && balance('pending')-own.pending>=0
+      && balance('pending')-own.pending>=0
       && balance('available')-own.available===volume('available',false)-volume('available',true)-restDebt;
   });
   const unchanged=notMoved && consistent;
@@ -74,15 +74,14 @@ export async function prepareMergedPersonMileage(db:D1Database, uid:string, frie
     .bind(JSON.stringify([...ids]),'user:'+uid,new Date().toISOString()).all<{program_id:string;total:number;own:number}>();
   const expiredByProgram=new Map(expired.results.map(row=>[row.program_id,row]));
   const hasPending = visible.results.some(row=>row.p>0) || Boolean(pending);
-  const residualPrograms = visible.results.filter(row=>{
+  const residualPrograms = visible.results.map(row=>{
     const own=unchanged ? amounts.get(row.program_id) : undefined;
     const expired=expiredByProgram.get(row.program_id);
-    return row.n-(own?.available ?? 0)-(expired?.total ?? 0)+(unchanged ? expired?.own ?? 0 : 0)>0
-      || row.p-(own?.pending ?? 0)>0;
-  });
+    return {program_id:row.program_id,n:row.n-(own?.available ?? 0)-(expired?.total ?? 0)+(unchanged ? expired?.own ?? 0 : 0),p:row.p-(own?.pending ?? 0)};
+  }).filter(row=>row.n!==0 || row.p!==0);
   const unadjustableProgram = residualPrograms.some(row=>row.program_id!=='default');
   const lastBlocked = linked?.n===1 && (residualPrograms.length>0 || (!unchanged && Boolean(pending)));
-  return {guard,binds,hasOthers:Number(linked?.n)>1,record:!!record,notMoved,hasLedger:ledger.results.length>0,unchanged,lastBlocked,unadjustableProgram,total,pending:hasPending,
+  return {guard,binds,hasOthers:Number(linked?.n)>1,record:!!record,notMoved,hasLedger:ledger.results.length>0,unchanged,lastBlocked,unadjustableProgram,total,hasDebt:residualPrograms.some(row=>row.n<0),hasPositiveResidual:residualPrograms.some(row=>row.n>0 || row.p>0) || Boolean(pending),pending:hasPending,
     restore:(won:string,wonBinds:unknown[]):D1PreparedStatement[]=> {
       if(!unchanged) return [];
       const statements = [db.prepare(`UPDATE mileage_ledger SET beneficiary_user_id=NULL,metadata=json_remove(metadata,'$._identityMileageMove')
