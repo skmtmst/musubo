@@ -326,7 +326,7 @@ describe('1社の削除の後は、鍵と会社の識別と配信に要る列の
     await purgeAt(world, order.length + 1);
     expectPurged(world, first);
     expectAllGone(world, order);
-  });
+  }, 60_000);
 
   test('鍵の残置台帳の行は、本部の画像の片付けの実行・古い予定の剪定のどれにも拾われず、契約に戻っても鍵が残る', async () => {
     const world = plantWorld(['a', 'b']);

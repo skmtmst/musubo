@@ -443,6 +443,9 @@
 /* 横並びの札と件数は、下の1行の有無に関わらず同じ高さから始める。 */
 .serviceBottom { align-items: flex-start; }
 
+/* 受付の操作は、理由の吹き出しと一緒に1つのまとまりとして並べる。 */
+.intakeAction { display: inline-flex; align-items: center; }
+
 /* 店舗の数が分かるまで操作欄の位置だけを保つ。 */
 .pendingStore { visibility: hidden; }
 
