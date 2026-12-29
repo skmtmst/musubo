@@ -25,15 +25,15 @@ export function mileageSnapshotSql(compact = true): string {
 
 export function recordMileageBefore(db: D1Database, eventId: string, tenant: string, uid: string, candidate: string, friends: string[], actor: {id:string;name:string}, now: string, guard: string, binds: unknown[]): D1PreparedStatement {
   return db.prepare(`INSERT INTO identity_events(id,tenant_id,user_id,candidate_id,event_type,summary,before_json,actor_staff_id,actor_name,occurred_at,correlation_id)
-    SELECT ?,?,?,?,'link','名寄せのマイル移動を記録しました',(${mileageSnapshotSql()}),?,?,?,? WHERE ${guard}`)
-    .bind(eventId,tenant,uid,candidate,uid,...friends,actor.id,actor.name,now,eventId,...binds);
+    SELECT ?,?,?,?,'link','名寄せのマイル移動を記録しました',(${mileageSnapshotSql()}),?,?,?,? WHERE ${guard} AND (EXISTS(SELECT 1 FROM json_each((${mileageSnapshotSql()}),'$.balances') WHERE json_extract(value,'$[5]')<>0) OR EXISTS(SELECT 1 FROM mileage_grant_lots WHERE beneficiary_key IN (?,?,?) AND remaining_amount>0))`)
+    .bind(eventId,tenant,uid,candidate,uid,...friends,actor.id,actor.name,now,eventId,...binds,uid,...friends,'user:'+uid,...friends.map(id=>'friend:'+id));
 }
 
 export async function prepareMileageUndo(db: D1Database, candidate: string, uid: string, friends: string[]): Promise<{guard:string;binds:unknown[];restore:(won:string, binds:unknown[])=>D1PreparedStatement[]}> {
   const record = await db.prepare(`SELECT id,before_json,after_json FROM identity_events WHERE candidate_id=? AND user_id=? AND event_type='link' AND before_json IS NOT NULL ORDER BY occurred_at DESC,rowid DESC LIMIT 1`)
     .bind(candidate,uid).first<{id:string;before_json:string;after_json:string}>();
   if (!record) {
-    const guard = `NOT EXISTS(SELECT 1 FROM mileage_grant_lots WHERE beneficiary_key=?)`;
+    const guard = `NOT EXISTS(SELECT 1 FROM mileage_grant_lots WHERE beneficiary_key=? AND remaining_amount>0)`;
     return {guard,binds:['user:'+uid],restore:()=>[]};
   }
   // 自分の復元で条件が変わるため、判定のINSERTだけで検査し、残りはその判定の印で守る。
