@@ -14,6 +14,7 @@
 cd sites/musubo/home3d
 npm install --no-save esbuild three@0.160.0
 npx esbuild entry.js --bundle --format=esm --minify --loader:.glb=binary --target=es2020 --legal-comments=none --outfile=../public/assets/home3d/home3d.js
+sed -i 's/[ \t]*$//' ../public/assets/home3d/home3d.js   # 行末の空白が残ると、PRの検査（git diff --check）が不合格になる
 ```
 
 three.js は MIT ライセンスです（Copyright © 2010-2024 three.js authors）。
