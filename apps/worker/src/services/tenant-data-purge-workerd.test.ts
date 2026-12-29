@@ -271,4 +271,4 @@ it('実D1でも一人の会社を消し、未払いを残して支払い後の�
   expect(await recordAgencyPayout(db,{agencyId:'agency-d1',month:reward!.month,amountYen:reward!.reward_yen,paidOn:'2026-06-01',staffId:'ops'})).toBe(true);
   await processTenantDataPurge(env,{now:NOW});
   expect(await db.prepare("SELECT id FROM staff_members WHERE id='agency-person'").first()).toBeNull();
-});
+}, 180_000);

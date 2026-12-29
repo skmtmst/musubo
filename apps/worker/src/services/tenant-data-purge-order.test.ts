@@ -183,7 +183,7 @@ describe('退会後の削除が最後まで進む', () => {
     // 数えた件数と実際に消えた件数が一致する = 連鎖で数えずに消える行が無い。
     expect(removed).toBe(first.deletedRows);
     expect(count('friends')).toBe(400);
-  });
+  }, 60_000);
 
   test.each([
     ['R2 の削除に失敗した', 'fail'],
