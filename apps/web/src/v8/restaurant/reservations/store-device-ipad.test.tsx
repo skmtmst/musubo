@@ -327,7 +327,7 @@ describe('店舗端末アカウントの識別と画面外枠・経路制限', (
     ).toBe(true)
   })
 
-  it('1段ヘッダーと左メニューを描き、担当切替・ロック・ログアウトを備え、準備中の項目を置かない', () => {
+  it('1段ヘッダーと左メニューを描き、担当切替・ロック・ログアウトを備え、準備中の項目を置かない', async () => {
     const identity = makeStaffIdentity()
     rememberStaffIdentity(identity)
     const onCreate = vi.fn()
@@ -377,7 +377,8 @@ describe('店舗端末アカウントの識別と画面外枠・経路制限', (
     expect(within(nav).queryByText(/設定|配信|売上/)).toBeNull()
 
     fireEvent.click(within(nav).getByRole('button', { name: 'ログアウト' }))
-    expect(mockLogout).toHaveBeenCalledWith('/login')
+    // サーバー側のログアウトを確かめてから、ログイン画面へ移る。
+    await waitFor(() => expect(mockLogout).toHaveBeenCalledWith('/login', true))
   })
 
   it('ViewPermissionGate は店舗端末で予約台帳を許可し、設定・配信・名簿などのURL直打ちを遮断する', async () => {
@@ -1103,8 +1104,9 @@ describe('店舗端末の担当者ワンタップ切替・未選択ガード・3
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '再ログインして解除' }))
+      await vi.advanceTimersByTimeAsync(0)
     })
-    expect(mockLogout).toHaveBeenCalledWith('/login')
+    expect(mockLogout).toHaveBeenCalledWith('/login', true)
   })
 
   it('電話番号の「10秒だけ表示」は監査付きAPIから番号を取得して表示し、10秒経過で自動的にDOMから消去して伏せ字に戻す', async () => {

@@ -1,3 +1,4 @@
+import { TEST_STAFF_FRIENDS_KEY } from './operator-friend.js';
 import { SPECIALIZED_CATALOG_SETTING_KEY } from '@line-crm/shared';
 
 export type AccountCopyItem = 'accountSettings' | 'scenarios' | 'autoReplies';
@@ -67,7 +68,9 @@ export async function copyLineAccountSettings(
   if (items.includes('accountSettings')) {
     for (const row of await rows(db, 'SELECT * FROM account_settings WHERE line_account_id = ?', sourceAccountId)) {
       // 店舗固有の初期目録を、然のテンプレートから引き継がない。
-      if (String(row.key).startsWith('queue.notice.') || row.key === 'inbox_email_legacy_enabled' || row.key === SPECIALIZED_CATALOG_SETTING_KEY) continue;
+      // テスト送信先は友だちそのものなので、別のアカウントへ写さない。
+      if (row.key === 'test_recipients' || row.key === TEST_STAFF_FRIENDS_KEY) continue;
+      if (String(row.key).startsWith('queue.notice.') || row.key === 'visit_stamp.award_notification_v1' || row.key === 'inbox_email_legacy_enabled' || row.key === SPECIALIZED_CATALOG_SETTING_KEY) continue;
       statements.push(insertStatement(db, 'account_settings', {
         ...row,
         id: crypto.randomUUID(),

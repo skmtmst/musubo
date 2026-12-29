@@ -12,6 +12,7 @@ vi.mock('next/navigation', () => ({
 }))
 vi.mock('@/contexts/account-context', () => ({
   AccountProvider: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children),
+  useOptionalAccount: () => ({ selectedAccountId: 'acc-1' }),
   useAccount: () => ({ loading: false, selectedAccountId: 'acc-1', accounts: [{ id: 'acc-1', name: '店舗A' }], error: null, refreshing: false, refreshAccounts: vi.fn() }),
 }))
 vi.mock('../auth-guard', () => ({

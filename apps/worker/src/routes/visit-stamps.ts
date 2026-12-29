@@ -1,3 +1,4 @@
+import {stampNotifySettings,saveStampNotifySettings} from '../services/visit-stamp-notify-settings.js';
 import {useLegacyStampCorrection} from '../services/visit-stamp-legacy-use.js';
 import {transferLegacyStampCorrection} from '../services/visit-stamp-legacy-extra.js';
 import {withLegacyRefunds} from '../services/visit-stamp-legacy-refunds.js';
@@ -58,6 +59,8 @@ export async function backgroundImage(c:Context<Env>,input:Pick<VisitStampCardIn
 }
 visitStamps.use('/api/visit-stamps/*',requireRole('owner','admin','staff'));
 visitStamps.use('/api/visit-stamps/*',async(c,next)=>{tenant(c);if(!['GET','HEAD','OPTIONS'].includes(c.req.method)){if(c.get('staff')?.readOnly)throw new StampError('閲覧のみの権限です',403);}await next();});
+visitStamps.get('/api/visit-stamps/notification-settings',async c=>c.json({success:true,data:await stampNotifySettings(dbFor(c.env),await account(c,c.req.query('accountId')))}));
+visitStamps.put('/api/visit-stamps/notification-settings',requireRole('owner','admin'),inputJsonBoundary(),async c=>{const b=await body(c);return c.json({success:true,data:await saveStampNotifySettings(dbFor(c.env),await account(c,b.accountId),b)});});
 visitStamps.get('/api/visit-stamps/cards',async c=>{
   const milestoneEnabled=c.env.VISIT_STAMP_MILESTONE_ENABLED==='true';
   const scope=await getVisibleLineAccountScope(dbFor(c.env),c.get('staff'));
@@ -276,7 +279,7 @@ visitStamps.get('/api/liff/visit-stamps/cards',async c=>{
       data.push(await places.seen({card:await stampCardViewAt(x.db,viewed.card,x.a),wallet,...(milestone?{latestRule:viewed.latestRule}:{})}));
     }
   }
-  return c.json({success:true,data});
+  return c.json({success:true,data,awardNotificationEnabled:(await stampNotifySettings(x.db,x.a)).enabled});
 });
 visitStamps.get('/api/liff/visit-stamps/cards/:id',async c=>{
   const contract=c.req.header('X-Visit-Stamp-Contract'),milestone=contract===STAMP_MILESTONE_CONTRACT;
@@ -285,7 +288,7 @@ visitStamps.get('/api/liff/visit-stamps/cards/:id',async c=>{
   const wallet=await stampWallet(x.db,card.id,x.friendId,x.a,undefined,true);
   const edition=!wallet.editionId||wallet.editionId===card.id?card:await rawStampCard(x.db,wallet.editionId);
   const viewed=await readStampCardState(x.db,edition,true);
-  return c.json({success:true,data:await (await stampPlacesAt(x.db,x.a)).seen({card:await stampCardViewAt(x.db,viewed.card,x.a),wallet,entries:await stampEntries(x.db,card.id,x.friendId,x.a,wallet.friendId),...(milestone?{latestRule:viewed.latestRule}:{})})});
+  return c.json({success:true,awardNotificationEnabled:(await stampNotifySettings(x.db,x.a)).enabled,data:await (await stampPlacesAt(x.db,x.a)).seen({card:await stampCardViewAt(x.db,viewed.card,x.a),wallet,entries:await stampEntries(x.db,card.id,x.friendId,x.a,wallet.friendId),...(milestone?{latestRule:viewed.latestRule}:{})})});
 });
 visitStamps.post('/api/liff/visit-stamps/cards/:id/rewards',inputJsonBoundary(), async c=>{
   const x=await customer(c),b=await body(c);await stampCard(x.db,c.req.param('id'),x.tenantId);
@@ -331,7 +334,7 @@ visitStamps.get('/api/liff/visit-stamps/cards/:id/paper-requests',async c=>{
  // 同じ統合会員でも写真と申請はアップロードした店舗・本人のものだけ公開する。
  const rows=(await x.db.prepare(`SELECT p.id,p.card_id AS cardId,p.photo_url AS photoUrl,p.stamps,p.status,p.reason,p.created_at AS createdAt,p.reviewed_at AS reviewedAt FROM visit_stamp_paper_requests p
  WHERE p.card_id=? AND p.line_account_id=? AND (p.submitted_friend_id=? OR (p.submitted_friend_id IS NULL AND p.friend_id=?)) ORDER BY p.created_at DESC,p.id LIMIT 200`).bind(card,x.a,x.friendId,x.friendId).all()).results;
- return c.json({success:true,data:rows});
+ return c.json({success:true,data:rows,awardNotificationEnabled:(await stampNotifySettings(x.db,x.a)).enabled});
 });
 visitStamps.post('/api/liff/visit-stamps/cards/:id/paper-photos',async c=>{
   await customer(c);throw new StampError(PAPER_CLOSED,409);

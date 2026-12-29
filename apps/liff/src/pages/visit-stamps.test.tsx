@@ -137,6 +137,27 @@ describe('来店スタンプ（お客さまの LIFF）', () => {
     expect(screen.queryByRole('button', { name: '紙のカードを移す' })).toBeNull();
     expect(fx.paperRequests).not.toHaveBeenCalled();
   });
+
+  it('紙のカードの移行で「LINE でお知らせします」と出すのは awardNotificationEnabled が true の時だけ（false・値なしでは出さない）', async () => {
+    // 1. 値が無い時
+    fx.cards.mockResolvedValueOnce({ success: true, data: [{ card, wallet: wallet(6) }] });
+    const missingView = render(<VisitStamps />);
+    expect(await screen.findByText('紙のカードの移行は、お店で店員にお見せください。')).toBeTruthy();
+    expect(screen.queryByText(/LINE でお知らせします/)).toBeNull();
+    missingView.unmount();
+
+    // 2. false の時
+    fx.cards.mockResolvedValueOnce({ success: true, awardNotificationEnabled: false, data: [{ card, wallet: wallet(6) }] });
+    const offView = render(<VisitStamps />);
+    expect(await screen.findByText('紙のカードの移行は、お店で店員にお見せください。')).toBeTruthy();
+    expect(screen.queryByText(/LINE でお知らせします/)).toBeNull();
+    offView.unmount();
+
+    // 3. true の時
+    fx.cards.mockResolvedValueOnce({ success: true, awardNotificationEnabled: true, data: [{ card, wallet: wallet(6) }] });
+    render(<VisitStamps />);
+    expect(await screen.findByText('紙のカードの移行は、お店で店員にお見せください。カードに足したら LINE でお知らせします。')).toBeTruthy();
+  });
 });
 
 it('カードを開いた時点で倍率と初回ボーナスを知らせる', async () => {

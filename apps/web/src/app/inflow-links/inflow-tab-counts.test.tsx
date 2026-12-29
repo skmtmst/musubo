@@ -162,8 +162,9 @@ describe('#980 友だち追加URLのタブ件数は一覧の集計に連動す�
     })
     await settle()
 
-    expect(kpiCards()[0]).toContain('読み込んでいます')
-    expect(kpiCards()[0]).not.toContain('0件')
+    // 読み込み中は数の場所に骨組みを出し、0件にも見せない。
+    expect(document.querySelector('[data-kpi-presentation] [aria-busy="true"], [aria-busy="true"] [data-kpi-presentation], [data-kpi-presentation][aria-busy="true"]')).toBeTruthy()
+    expect(kpiCards()[0]).not.toMatch(/[0-9]/)
   })
 
   it('広告の接続数と各媒体の状態は ad-platforms の集計と同じ', async () => {

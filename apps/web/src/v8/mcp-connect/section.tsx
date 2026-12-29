@@ -10,7 +10,7 @@ import { EntityPickerField } from '@/components/shared/entity-picker'
  * - 鍵は作った時に 1 回だけ。閉じる時に「鍵はもう見られません」の確かめ
  */
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Bot, Copy, Plus } from 'lucide-react'
 import Button from '@/components/shared/button'
 import Card, { CardHeader } from '@/components/shared/card'
@@ -32,6 +32,8 @@ import TruncatedText from '@/components/shared/truncated-text'
 import { describeApiFailure, loadFailureCopy } from '@/components/shared/api-error-message'
 import { notifyToast } from '@/components/shared/toast'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
+import { invalidateApiReads } from '@/lib/api/transport/read-cache'
+import { useReturnToPage } from '@/lib/use-return-to-page'
 import { useAccount } from '@/contexts/account-context'
 import { formatDate } from '@/lib/format'
 import { API_URL } from '@/lib/api/transport/session'
@@ -73,17 +75,28 @@ export default function McpConnectionsSection({ place = 'webhooks', chosen }: {
   const [dialogError, setDialogError] = useState('')
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null)
 
-  const fetchList = useCallback(async () => {
+  const latestRead = useRef(0)
+  const fetchList = useCallback(async (quiet = false) => {
+    // 遅れて届いた前の返事で、新しい一覧やほかのアカウントの一覧を上書きしない。
+    const read = ++latestRead.current
     if (!selectedAccountId) { setLoad({ kind: 'ready', items: [] }); return }
-    setLoad({ kind: 'loading' })
+    if (!quiet) setLoad({ kind: 'loading' })
     try {
+      if (quiet) invalidateApiReads('/api/ai-connect/connections')
       const [keys, logins] = await Promise.all([mcpApi.list(selectedAccountId), loginApi.list(selectedAccountId)])
+      if (read !== latestRead.current) return
       setLoad({ kind: 'ready', items: mergeConnections(logins.data.map(fromLogin), keys.data) })
     } catch (error) {
-      setLoad({ kind: 'error', error })
+      // 裏の読み直しに失敗しても、今の一覧を消さない。
+      if (read !== latestRead.current) return
+      if (!quiet) setLoad({ kind: 'error', error })
+      else setLoad((current) => current.kind === 'loading' ? { kind: 'error', error } : current)
     }
   }, [selectedAccountId])
   useEffect(() => { if (permissions.see) void fetchList() }, [fetchList, permissions.see])
+
+  const refreshQuietly = useCallback(() => { if (permissions.see) void fetchList(true) }, [fetchList, permissions.see])
+  useReturnToPage(refreshQuietly)
 
   if (!permissions.see) return null
 
@@ -199,6 +212,9 @@ export default function McpConnectionsSection({ place = 'webhooks', chosen }: {
 
       <AiConnectGuideDialog
         open={guideOpen}
+        accountId={selectedAccountId}
+        accountName={selectedAccount?.name}
+        onConnected={() => void fetchList(true)}
         url={`${API_URL}/mcp`}
         initialApp={chosenApp}
         onMakeKey={() => { setGuideOpen(false); setCreateOpen(true) }}

@@ -6537,7 +6537,7 @@ const server = createServer((req, res) => {
   }
   if (writeInboxMockResponse(res, accountEmailInboxMock(method, url.pathname, url.searchParams))) return
   if (writeInboxMockResponse(res, interpolationCandidatesRead(method, url.pathname, url.searchParams, { friendFields: FRIEND_FIELDS, commonVars: COMMON_VARS }))) return
-  if (writeInboxMockResponse(res, instagramInboxMock(method, url.pathname, url.searchParams) ?? aiConnectMock(method, url.pathname, url.searchParams) ?? hqVisitStampsMock(method, url.pathname))) return
+  if (writeInboxMockResponse(res, instagramInboxMock(method, url.pathname, url.searchParams) ?? aiConnectMock(method, url.pathname, url.searchParams) ?? hqVisitStampsMock(method, url.pathname, url.searchParams))) return
 
   /* ③-2 第2弾（繰り返し・同伴・行き先を分ける）の見本。送られた回数・間隔から返す。保存はしない。 */
   if (/^\/api\/booking\/admin\/(series|bookings\/[^/]+\/group)/.test(url.pathname)) {

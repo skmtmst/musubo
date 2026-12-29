@@ -218,7 +218,7 @@ export const MENU_SECTIONS: MenuSection[] = [
     items: [
       { href: '/restaurant-test/reservations', label: '予約台帳', icon: 'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z', id: 'restaurant-reservations', note: '媒体別の予約、配席、顧客カルテを一元表示', featureKey: 'restaurant_test' },
       { href: '/restaurant-test/tables', label: '座席・卓管理', icon: 'M4 6h16M6 6v12m12-12v12M4 18h16M9 10h6v4H9z', id: 'restaurant-tables', note: 'フロア、席種、収容人数、結合ルール', featureKey: 'restaurant_test' },
-      { href: '/restaurant-test/inventory', label: '予約枠・在庫', icon: 'M3 5h18v14H3zM3 10h18M8 5v14M13 5v14M18 5v14', id: 'restaurant-inventory', note: '時間帯と媒体別の受入枠を管理', featureKey: 'restaurant_test' },
+      { href: '/restaurant-test/inventory', label: '予約枠・休業日', icon: 'M3 5h18v14H3zM3 10h18M8 5v14M13 5v14M18 5v14', id: 'restaurant-inventory', note: '時間帯ごとの受入枠と休業日・貸切を管理', featureKey: 'restaurant_test' },
       { href: '/restaurant-test/menu', label: 'メニュー管理', icon: 'M4 6h16M4 10h16M4 14h10M4 18h10', id: 'restaurant-menu', note: 'コース・単品・価格・アレルギー情報', featureKey: 'restaurant_test' },
       { href: '/restaurant-test/delivery', label: 'デリバリー受注', icon: 'M5 7h14l-1 12a2 2 0 01-2 2H8a2 2 0 01-2-2L5 7zM9 7V5a3 3 0 016 0v2M9 12h6', id: 'restaurant-delivery', note: 'Uber Eats・出前館・ロケットナウの注文受付と受け渡し', featureKey: 'restaurant_test' },
       { href: '/restaurant-test/google', label: 'Googleビジネス', icon: 'M21 12a9 9 0 11-2.64-6.36M21 4v6h-6', id: 'restaurant-google', note: 'Googleの口コミ確認・AI返信下書き・公開', featureKey: 'restaurant_test' },
@@ -344,7 +344,7 @@ export const SCREEN_MENU_OWNER: Record<string, string | readonly string[]> = {
   '/booking/staff': 'booking-menus',
   '/booking/staff/new': 'booking-menus',
   '/duplicates': 'friends',
-  // 他サイトを閉じる作業は、予約枠・在庫か予約台帳のどちらかを任された人が開ける。
+  // 他サイトを閉じる作業は、予約枠・休業日か予約台帳のどちらかを任された人が開ける。
   '/restaurant-test/close-tasks': ['restaurant-inventory', 'restaurant-reservations'],
 }
 

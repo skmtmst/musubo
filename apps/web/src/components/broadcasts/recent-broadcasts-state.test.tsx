@@ -140,10 +140,16 @@ function unmount() {
 }
 
 
+/** もとにする配信の一覧は「前の配信をもとに作る」を選ぶと出る。 */
+async function openRecent() {
+  await act(async () => { container.querySelector<HTMLInputElement>('input[name="broadcast-delivery-method"][value="duplicate"]')!.click() })
+}
+
 beforeEach(() => { fixture.id = null; fixture.loading = false; fixture.recent.mockReset() })
 afterEach(() => { if (root) unmount() })
 it('アカウント未確定では取得せず、読込中・失敗・本当の0件を分け、入力を残して再試行する', async () => {
   await renderForm([], 'ready')
+  await openRecent()
   expect(fixture.recent).not.toHaveBeenCalled()
   expect(container.textContent).toContain('LINEアカウントを選ぶと')
   fixture.id = 'account-a'
@@ -170,6 +176,7 @@ it('切替前の遅い応答で別アカウントの最近の配信を出さな�
   let finish!: (value: unknown) => void
   fixture.recent.mockImplementationOnce(() => new Promise(done => { finish = done }))
   await renderForm([], 'ready')
+  await openRecent()
   fixture.id = 'account-b'
   fixture.recent.mockResolvedValue({ success: true, data: [] })
   await rerenderForm([], 'ready')

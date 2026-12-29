@@ -97,7 +97,7 @@ export async function redeemIssuedStampQr(db:D1Database,row:IssuedStampQr,friend
  const tags=(await db.prepare('SELECT t.name FROM tags t JOIN friend_tags ft ON ft.tag_id=t.id WHERE ft.friend_id=?').bind(friendId).all<{name:string}>()).results.map(t=>t.name);
  const count=calculateVisitStamps(s,amount,at,!(counted||ctx.member.erased_visit_proof),tags,visit?undefined:row.base_count);
  const guard:StampWriteGuard={sql:`(${qrGuard.sql}) AND (${period.sql})`,args:[...qrGuard.args,...period.args],acceptedStatements:entry=>row.kind==='staff'?[consume(entry),stampCasGuard(db,'changes()=1')]:[]};
- const result=await acceptStampAward(db,ctx,{cardId:row.card_id,friendId,accountId,count,reason:row.kind==='storefront'?'店頭のQR':'店員のQR',actorId:row.kind==='staff'?row.issued_by:null,requestId:key,kind:'visit',visitKey,at},guard);
+ const result=await acceptStampAward(db,ctx,{notify:true,cardId:row.card_id,friendId,accountId,count,reason:row.kind==='storefront'?'店頭のQR':'店員のQR',actorId:row.kind==='staff'?row.issued_by:null,requestId:key,kind:'visit',visitKey,at},guard);
  if(result.status==='pending')throw pendingOperationError('押印を処理中です。同じQRでもう一度確認してください',result.parent_operation_id??result.id);
  const e=await db.prepare('SELECT id,delta,occurred_at FROM visit_stamp_entries WHERE id=?').bind(result.source_entry_id).first<Receipt>();
  if(!e)throw new StampError('押印を確認できません。読み直してください',409);return success(db,row,friendId,e);

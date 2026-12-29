@@ -177,9 +177,9 @@ function ServiceCard({
   onResume,
   uberConnectionStatus,
   intakeDisabledReason,
-  intakeLockedReason,
   nowMs,
   syncVisible,
+  intakeLockedReason,
   unavailable = false,
 }: {
   nowMs: number

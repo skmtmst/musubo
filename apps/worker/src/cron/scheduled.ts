@@ -1,3 +1,4 @@
+import {processVisitStampAwards} from '../services/visit-stamp-notify.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 import type { Env } from '../worker-env.js';
@@ -130,6 +131,7 @@ export async function scheduled(
   if (lane === 'delivery' && (env.DEPLOY_ENV === 'staging' || env.WORKER_NAME === 'nen-line-stg')) return;
   if (lane === 'restaurantMinute') {
     await runIsolatedScheduledJobs([
+      {name:'visit stamp award notifications',run:async()=>{if(!qaEnvironment(env))await processVisitStampAwards(dbFor(env),{now:new Date(event.scheduledTime),proxyBaseUrl:env.WORKER_PUBLIC_URL ?? 'https://your-worker.your-subdomain.workers.dev',proxyDispatch:request=>Promise.resolve(lineProxy.fetch(request,env,ctx))});}},
       {name:'restaurant events',run:()=>processRestaurantEvents(env)},
       // 配達の受付の停止・再開を相手とそろえる（期限の過ぎた停止・落ちた送信）。対象が無ければ索引を読むだけで終わる。
       {name:'restaurant delivery intake sync',run:async()=>{

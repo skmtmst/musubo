@@ -501,12 +501,12 @@ export type {
   AdCostEntry, AdCostImportRun, AdCostImportStatus, AdCostSummaryRow, CancelAdCostResult,
 } from './ad-costs';
 export {
-  adminSessionFamiliarity, claimStaffTotpStep, claimTotpPendingSecret, countActiveStaffByRole, countStaffByRole, createAdminSession,
+  adminSessionFamiliarity, adminSessionHasUnconfirmedOrigin, claimStaffTotpStep, claimTotpPendingSecret, countActiveStaffByRole, countStaffByRole, createAdminSession,
   touchStoreDeviceSession, createStaffMember, createStaffMemberWithScopes, createTwoFactorChallenge, deleteAdminSession, deleteAdminSessionForStaff, deleteExpiredAdminSessions,
   deleteExpiredTwoFactorChallenges, deleteOtherAdminSessions, deleteStaffMember, deleteStaffMemberWithScopes, deleteTwoFactorChallenge, getAdminSessionByTokenHash,
   getStaffAccountScopeIds, getStaffAccountScopeMap, getStaffByAdminSession, getStaffByApiKey, getStaffByEmailChangeTokenHash, getStaffById,
   getStaffByInviteTokenHash, getStaffByLineUserId, getStaffByLineUserIdIncludingInactive, getStaffMembers, getStaffNameMap, getStaffPermissionReceipt,
-  getTwoFactorChallenge, incrementTwoFactorChallengeAttempts, listAdminSessionsByStaff, markAdminSessionStepUp, regenerateStaffApiKey, replaceStaffAccountScopes,
+  getTwoFactorChallenge, incrementTwoFactorChallengeAttempts, listAdminSessionsByStaff, markAdminSessionStepUp, rememberStepUpPlace, stepUpPlaceRemembered, regenerateStaffApiKey, replaceStaffAccountScopes,
   revokeStaffAuthentication, saveStaffPermissionReceipt, updateStaffMember,
 } from './staff';
 export type {

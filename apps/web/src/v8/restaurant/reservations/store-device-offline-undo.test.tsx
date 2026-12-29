@@ -353,6 +353,7 @@ afterEach(() => {
   setOnlineState(true)
   delete document.documentElement.dataset.storeDevice
   vi.useRealTimers()
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
@@ -732,12 +733,20 @@ describe('店舗端末の通信断・切れた瞬間の確かめ・再接続・�
     expect(document.querySelector('[data-store-device-offline-banner]')).toBeNull()
   })
 
-  it('通信断のまま日本時間の朝4時をまたいでも自動ログアウトが効き、お客さまの予約内容を即座に隠す', async () => {
+  it('通信断のまま日本時間の朝4時をまたぐと予約内容を即座に隠し、通信が戻ってサーバー側のログアウトを確かめてからログイン画面へ移る', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     // 03:58 JST（UTC 前日 18:58）にログインした状態
     const loginMs = Date.parse('2026-10-01T18:58:00.000Z')
     vi.setSystemTime(new Date(loginMs))
     setStoreDeviceSessionStartedAtForTest(loginMs)
+
+    let network: 'signed-in' | 'offline' | 'signed-out' = 'signed-in'
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      if (network === 'offline') throw new TypeError('Failed to fetch')
+      return network === 'signed-in'
+        ? new Response(JSON.stringify({ success: true, data: { sessionTarget: 'a'.repeat(64) } }), { status: 200 })
+        : new Response('{}', { status: 401 })
+    }))
 
     const seatedRow = makeReservation({ id: 'res-t3', customer_name: '高橋 健一' })
     setupDefaultApis([seatedRow])
@@ -746,6 +755,7 @@ describe('店舗端末の通信断・切れた瞬間の確かめ・再接続・�
     await screen.findByRole('button', { name: /高橋 健一 3名/ })
 
     // オフラインになった状態で朝4時（04:00 JST = 19:00 UTC）をまたぐ
+    network = 'offline'
     setOnlineState(false)
     await act(async () => {
       window.dispatchEvent(new Event('offline'))
@@ -756,9 +766,19 @@ describe('店舗端末の通信断・切れた瞬間の確かめ・再接続・�
       await vi.advanceTimersByTimeAsync(3 * 60 * 1000)
     })
 
-    await waitFor(() => expect(mockLogout).toHaveBeenCalledWith('/login'))
-    expect(document.querySelector('[data-store-device-session-expired="true"]')).toBeTruthy()
+    await waitFor(() => expect(document.querySelector('[data-store-device-session-expired="true"]')).toBeTruthy())
     expect(screen.queryByRole('button', { name: /高橋 健一/ })).toBeNull()
     expect(document.querySelector('[data-store-device-offline-banner]')).toBeNull()
+    // サーバー側が切れたと確かめるまでは、ログイン画面へ移らず待つ。
+    expect(mockLogout).not.toHaveBeenCalled()
+
+    network = 'signed-out'
+    setOnlineState(true)
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    await waitFor(() => expect(mockLogout).toHaveBeenCalledWith('/login', true))
+    expect(screen.queryByRole('button', { name: /高橋 健一/ })).toBeNull()
   })
 })

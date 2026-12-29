@@ -127,6 +127,7 @@
   "scenario_versions.published_by_staff_id",
   "scheduled_chat_sends.cancelled_by_staff_id",
   "scheduled_chat_sends.staff_id",
+  "shopping_connect_tickets.staff_id",
   "staff.staff_member_id",
   "staff_account_scopes.staff_id",
   "staff_availability_rules.staff_id",

@@ -28,6 +28,7 @@ describe('copyLineAccountSettings', () => {
     raw.prepare("INSERT INTO account_settings (id, line_account_id, key, value) VALUES ('setting-2', 'source', 'inbox_email_legacy_enabled', 'true')").run();
     raw.prepare("INSERT INTO account_settings (id, line_account_id, key, value) VALUES ('setting-3', 'source', 'feature.specialized.catalog', '[\"nen_campaigns\"]')").run();
     raw.prepare("INSERT INTO account_settings (id, line_account_id, key, value) VALUES ('setting-4', 'target', 'feature.specialized.catalog', '[]')").run();
+    raw.prepare("INSERT INTO account_settings (id, line_account_id, key, value) VALUES ('setting-5', 'source', 'test_recipients', '[\"friend-1\"]'), ('setting-6', 'source', 'test_recipient_staff', '{\"staff-1\":\"friend-1\"}')").run();
     raw.prepare("INSERT INTO auto_replies (id, keyword, response_content, line_account_id) VALUES ('reply-1', '予約', '承りました', 'source')").run();
     raw.prepare("INSERT INTO scenarios (id, name, trigger_type, line_account_id, on_complete_scenario_id) VALUES ('scenario-1', '来店後', 'manual', 'source', 'scenario-2')").run();
     raw.prepare("INSERT INTO scenarios (id, name, trigger_type, line_account_id) VALUES ('scenario-2', '再来店', 'manual', 'source')").run();
@@ -35,15 +36,18 @@ describe('copyLineAccountSettings', () => {
     raw.prepare("INSERT INTO scenario_actions (id, scenario_id, hook, step_id, action_type, config_json) VALUES ('action-1', 'scenario-1', 'step_sent', 'step-1', 'scenario', '{\"scenarioId\":\"scenario-2\",\"stepId\":\"step-1\"}')").run();
     raw.prepare("INSERT INTO friends (id, line_user_id, display_name, line_account_id) VALUES ('friend-1', 'U1', '友だち', 'source')").run();
 
+    raw.prepare("INSERT INTO account_settings (id,line_account_id,key,value) VALUES ('stamp-notice','source','visit_stamp.award_notification_v1','{\"version\":1,\"data\":{\"enabled\":true}}')").run();
     await copyLineAccountSettings(db, 'source', 'target', [
       'accountSettings',
       'autoReplies',
       'scenarios',
     ]);
 
+    expect(raw.prepare("SELECT COUNT(*) AS count FROM account_settings WHERE line_account_id='target' AND key='visit_stamp.award_notification_v1'").get()).toEqual({count:0});
     expect(raw.prepare("SELECT value FROM account_settings WHERE line_account_id = 'target' AND key = 'sidebar.order'").get()).toEqual({ value: '[]' });
     expect(raw.prepare("SELECT value FROM account_settings WHERE line_account_id = 'target' AND key = 'feature.specialized.catalog'").get()).toEqual({ value: '[]' });
     expect(raw.prepare("SELECT COUNT(*) AS count FROM account_settings WHERE line_account_id = 'target' AND key = 'inbox_email_legacy_enabled'").get()).toEqual({ count: 0 });
+    expect(raw.prepare("SELECT COUNT(*) AS count FROM account_settings WHERE line_account_id = 'target' AND key LIKE 'test_recipient%'").get()).toEqual({ count: 0 });
     expect(raw.prepare("SELECT keyword, response_content FROM auto_replies WHERE line_account_id = 'target'").get()).toEqual({ keyword: '予約', response_content: '承りました' });
     const copiedScenarios = raw.prepare("SELECT id, name, on_complete_scenario_id FROM scenarios WHERE line_account_id = 'target' ORDER BY name").all() as Array<{ id: string; name: string; on_complete_scenario_id: string | null }>;
     expect(copiedScenarios).toHaveLength(2);
