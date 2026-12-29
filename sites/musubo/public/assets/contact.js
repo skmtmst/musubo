@@ -19,6 +19,18 @@
     };
     form.addEventListener('change', (e) => { if (rules[e.target.name] && e.target.closest('.bad')) check(e.target.name); });
     const submit = form.querySelector('.ask-submit');
+    /* BOT対策：ふだんは何も出さずに確かめ、あやしい時だけ確認の枠を出す。 */
+    const opened = Date.now();
+    const box = document.getElementById('ask-check');
+    let widget = null;
+    if (box.dataset.sitekey) {
+      const script = document.createElement('script');
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      script.onload = () => {
+        widget = window.turnstile.render(box, { sitekey: box.dataset.sitekey, language: 'ja', theme: 'light', size: 'flexible', appearance: 'interaction-only' });
+      };
+      document.head.appendChild(script);
+    }
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const bad = Object.keys(rules).filter((id) => !check(id));
@@ -27,13 +39,14 @@
       failed.hidden = true; submit.disabled = true; submit.textContent = '送っています…';
       try {
         const response = await fetch('https://api.musubo.jp/api/public/inquiries', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(form))),
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), seconds: Math.round((Date.now() - opened) / 1000), turnstileToken: widget === null ? '' : window.turnstile.getResponse(widget) }),
         });
         if (!response.ok) throw new Error('failed');
         document.getElementById('ask-done-mail').textContent = form.elements.email.value;
         form.hidden = true;
         const done = document.getElementById('ask-done'); done.hidden = false; done.focus();
       } catch { failed.hidden = false; }
+      if (widget !== null) window.turnstile.reset(widget); // 確認は1回きり。送り直す時は取り直す
       submit.disabled = false; submit.textContent = 'この内容で送る';
     });
   }

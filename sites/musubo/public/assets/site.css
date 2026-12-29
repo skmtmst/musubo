@@ -865,10 +865,13 @@ body.sub .ask-form .ask-submit { justify-content: center; width: 100%; min-heigh
 body.sub .ask-submit:disabled { opacity: .6; cursor: default; }
 body.sub .ask-done { align-content: start; }
 body.sub .ask-done h2 { margin: 0; font-size: 28px; }
-body.sub .doc .ask-operator { margin-top: 48px; font-size: 13px; color: var(--muted); }
 @media (max-width: 900px) { body.sub .ask { grid-template-columns: minmax(0, 1fr); } }
 body.sub .doc .ask-hint { margin: 6px 0 0; font-size: 13px; line-height: 1.7; color: var(--muted); }
 
 /* 下層ページも、本文から明朝にそろえる */
 body.sub, body.sub button, body.sub input, body.sub textarea, body.sub select { font-family: var(--mincho); font-weight: 500; }
 body.sub .doc p, body.sub .doc li, body.sub .doc dd { font-size: 16px; }
+/* BOTだけが埋める欄。人には見えず、キーボードでも止まらない。 */
+body.sub .ask-trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+body.sub #ask-check:empty { display: none; }
+body.sub .doc .ask-note { margin: -8px 0 0; text-align: center; }

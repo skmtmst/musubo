@@ -25,7 +25,8 @@ export default {
     telecomFilingNumber: "A-08-24668",
     phone: "お問い合わせフォームからご請求いただいた場合、遅滞なく電話番号を開示します。",
     supportLineUrl: "https://lin.ee/nITNIsa",
-    contactEmail: "contact@musubo.jp",
+    /** BOT対策（Cloudflare Turnstile）の公開してよい鍵。空の間はフォームを送れない。秘密の鍵は Worker にだけ置く。 */
+    turnstileSiteKey: "",
     supportHours:
       "フォームは24時間受付。返信は平日10:00〜18:00（土日祝・年末年始を除く）。",
   },
