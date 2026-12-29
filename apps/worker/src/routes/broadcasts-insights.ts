@@ -1,5 +1,6 @@
 import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../services/coupon-delivery-error.js';
-import { testRecipientIds, testSelfFriend } from '../services/operator-friend.js';
+import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
+import { testFriendsOffDuty, testRecipientIds, testSelfFriend } from '../services/operator-friend.js';
 import { commonVarTestError } from '../services/common-var-test-error.js';
 import { effectiveBroadcastSender, withBroadcastSender, mayUseBroadcastSender } from '../services/broadcast-sender.js';
 import { recipientBroadcastContext } from '../services/recipient-broadcast-context.js';
@@ -303,6 +304,10 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
     return inputError(c, { success: false, error: 'テスト送信先に登録していない人が入っています。選び直してください' }, 400, ['recipientIds']);
   }
   const friendIds = [...new Set(chosen)];
+  const offDuty = await testFriendsOffDuty(c.env.DB, accountId, c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID, friendIds);
+  if (offDuty.length) {
+    return inputError(c, { success: false, error: 'この店の担当ではない人が入っています。外してから送ってください' }, 400, ['recipientIds']);
+  }
   if (friendIds.length > 5) {
     return inputError(c, { success: false, error: 'テスト送信の送信先は5件までにしてください' }, 400, []);
   }
