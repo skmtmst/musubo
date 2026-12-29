@@ -7,6 +7,9 @@ import type { WorkerBindings } from '../worker-bindings.js';
 const mail = vi.hoisted(() => ({ send: vi.fn(async (_env: unknown, _message: { to: string; subject: string; body: string }) => {}) }));
 vi.mock('./plain-mail.js', () => ({ sendPlainMail: mail.send }));
 
+import { getNotificationCenter } from '@line-crm/db';
+import { deliverCurrentBillingFailureNotice } from './billing-invoice-notifications.js';
+import { deliverMusuboPaidNotice } from './musubo-paid-notification.js';
 import { notifyDispute, readDispute, reportLostContract } from './musubo-ops-notice.js';
 import { sweepMusuboPriceChangeNotices } from './musubo-price-change-notification.js';
 import { sweepMusuboSuspendedHolds } from './musubo-suspended-hold.js';
@@ -156,5 +159,34 @@ describe('運営への知らせ', () => {
     fixture.raw.exec("UPDATE musubo_tenant_billing SET termination_requested_at='2027-01-01'");
     await reportLostContract(env, DEFAULT_TENANT_ID, 'sub_options');
     expect(mail.send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('支払えなかった時のベル', () => {
+  const list = (staffId: string) => getNotificationCenter(fixture.db, { lineAccountId: 'line-1', staffId });
+  beforeEach(() => {
+    contract(); invoice('in_1', 'sub_core', 5900, 'open'); failed('in_1', 1);
+    fixture.raw.exec("UPDATE musubo_tenant_billing SET status='past_due'");
+    for (const role of ['owner', 'admin', 'staff']) fixture.raw.prepare(`INSERT INTO staff_members (id,name,role,api_key,tenant_id,is_active,invite_status)
+      VALUES (?,?,?,?,?,1,'active')`).run(`s-${role}`, role, role, `key-${role}`, DEFAULT_TENANT_ID);
+  });
+
+  it('時期ごとに1回だけ出し、オーナーと管理者にだけ見せる', async () => {
+    await deliverCurrentBillingFailureNotice(env, DEFAULT_TENANT_ID, NOW);
+    await deliverCurrentBillingFailureNotice(env, DEFAULT_TENANT_ID, NOW);
+    expect((await list('s-owner')).map((row) => row.title)).toEqual(['¥5,900のお支払いができませんでした']);
+    expect(await list('s-admin')).toHaveLength(1);
+    expect(await list('s-staff')).toHaveLength(0);
+    await deliverCurrentBillingFailureNotice(env, DEFAULT_TENANT_ID, new Date(NOW.getTime() + 7 * 86_400_000));
+    expect((await list('s-owner')).map((row) => row.title)).toContain('配信などを止めています');
+  });
+
+  it('支払えたら「支払い済み」に変える', async () => {
+    await deliverCurrentBillingFailureNotice(env, DEFAULT_TENANT_ID, NOW);
+    fixture.raw.prepare("UPDATE billing_invoices SET status='paid',amount_paid=5900,paid_at=? WHERE id='in_1'").run(NOW.toISOString());
+    fixture.raw.exec("UPDATE musubo_tenant_billing SET status='active'");
+    vi.spyOn(stripeApi, 'retrieveDefaultCard').mockResolvedValue(null);
+    await deliverMusuboPaidNotice(env, 'in_1');
+    expect((await list('s-owner')).map((row) => [row.title, row.category])).toEqual([['¥5,900：支払い済み', 'update']]);
   });
 });

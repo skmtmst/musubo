@@ -1,6 +1,7 @@
 import { getMusuboTenantBilling, getTenantBilling } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { firstInvoiceFailureSeconds, getBillingPaymentFailure, type BillingPaymentFailure } from './billing-payment-failure.js';
+import { ringBillingFailure } from './musubo-billing-bell.js';
 import { musuboInvoiceMail, type MusuboInvoiceMailEvent } from './musubo-invoice-mail.js';
 import { sendPlainMail } from './plain-mail.js';
 import { sendRecordedNotification } from './recorded-notification-send.js';
@@ -85,6 +86,7 @@ export async function deliverCurrentBillingFailureNotice(env: Env['Bindings'], t
   const failure = musubo?.status === 'past_due' || !musubo
     ? await getBillingPaymentFailure(env.DB, current, now) : null;
   if (!failure) return false;
+  if (musubo) await ringBillingFailure(env.DB, tenantId, failure, billingFailureNoticePhase(failure, now));
   return deliverNotice(env, {
     tenantId, invoiceId: failure.invoiceId,
     event: billingFailureNoticePhase(failure, now),

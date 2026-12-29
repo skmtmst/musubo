@@ -2,6 +2,7 @@ import { getMusuboIndividualQuote, getMusuboTenantBilling, getTenantBilling, mus
 import { jstDate, type AppliedMusuboCondition } from '@line-crm/shared';
 import type { WorkerBindings } from '../worker-bindings.js';
 import { adminBillingPageUrl, billingRecipient } from './billing-invoice-notifications.js';
+import { settleBillingBell } from './musubo-billing-bell.js';
 import { musuboBillingOverview } from './musubo-billing-overview.js';
 import { musuboChargeLines, musuboCoreCharge, musuboOptionsCharge, type MusuboChargeLine } from './musubo-charge-breakdown.js';
 import { musuboPaidMail } from './musubo-paid-mail.js';
@@ -36,6 +37,7 @@ const dayBefore = (value: string) => jstDate(new Date(Date.parse(value) - 86_400
 export async function deliverMusuboPaidNotice(env: WorkerBindings, invoiceId: string): Promise<boolean> {
   const row = await env.DB.prepare(`${PAID_SQL} AND bi.id=?`).bind(invoiceId).first<PaidRow>();
   if (!row) return false;
+  await settleBillingBell(env.DB, row.id, row.amount_paid);
   const sourceId = `billing-invoice:${row.id}:paid`;
   const [recipient, billing, tenant] = await Promise.all([billingRecipient(env.DB, row.tenant_id),
     getMusuboTenantBilling(env.DB, row.tenant_id), getTenantBilling(env.DB, row.tenant_id)]);
