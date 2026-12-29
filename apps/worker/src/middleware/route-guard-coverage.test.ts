@@ -450,6 +450,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'GET /api/affiliate-offers/:id/versions',
     'GET /api/affiliate-payments',
     'GET /api/affiliate-payments/:id/preview',
+    'GET /api/affiliate-payments/:id/settlements',
     'GET /api/affiliate-payout-batches/:id/download',
     'GET /api/affiliate-settlements/current',
     'GET /api/affiliate-settlements/preview',

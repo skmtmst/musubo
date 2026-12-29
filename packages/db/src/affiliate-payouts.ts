@@ -866,35 +866,64 @@ export interface AffiliateStatementSnapshot {
   deductionAmount: number;
 }
 
+const STATEMENT_LINE_OWNER = 'COALESCE(sl.affiliate_id, sl.affiliate_id_history)';
+
+/**
+ * 1つの確定の中の「その人の行」と「ほかの人の行」の集計。`?` は4つとも紹介者の番号。
+ * 元の報酬が消えても行は残るので、報酬の台帳ではなく締めの行そのものから数える。
+ */
+export const STATEMENT_LINE_TOTALS_SQL = `
+  COALESCE(SUM(CASE WHEN ${STATEMENT_LINE_OWNER} = ? AND sl.status = 'included' AND sl.amount_minor > 0 THEN sl.amount_minor END), 0) AS gross_amount,
+  COALESCE(SUM(CASE WHEN ${STATEMENT_LINE_OWNER} = ? AND sl.status = 'included' AND sl.amount_minor < 0 THEN -sl.amount_minor END), 0) AS deduction_amount,
+  COUNT(CASE WHEN ${STATEMENT_LINE_OWNER} = ? AND sl.status = 'included' THEN 1 END) AS line_count,
+  COUNT(CASE WHEN ${STATEMENT_LINE_OWNER} IS NOT ? THEN 1 END) AS other_line_count`;
+
+/** 明細を作れる確定か。店の締め（closed）と、1件ずつの確定（partial）で持ち主も全行もその本人の物だけ。 */
+export function isStatementIssuable(input: {
+  state: string; ownerId: string | null; affiliateId: string; lineCount: number; otherLineCount: number;
+}): boolean {
+  if (input.lineCount === 0) return false;
+  if (input.state === 'closed') return true;
+  return input.state === 'partial' && input.ownerId === input.affiliateId && input.otherLineCount === 0;
+}
+
+/** 明細の元になる確定の内容。明細を作れない確定では null。 */
 export async function prepareAffiliateStatement(
   db: D1Database,
   input: { tenantId: string; lineAccountId: string; settlementId: string; affiliateId: string },
 ): Promise<AffiliateStatementSnapshot | null> {
+  const { affiliateId } = input;
   const row = await db.prepare(
-    `SELECT s.id AS settlement_id, s.version, s.period_from, s.period_to, s.currency,
-            COALESCE(sl.affiliate_id, sl.affiliate_id_history) AS affiliate_id,
-            COALESCE(a.name, '削除済みのお客さま') AS affiliate_name, COALESCE(a.code, '') AS affiliate_code,
-            COALESCE(SUM(sl.amount_minor), 0) AS total_amount,
-            COALESCE(SUM(CASE WHEN sl.amount_minor > 0 THEN sl.amount_minor ELSE 0 END), 0) AS gross_amount,
-            COALESCE(SUM(CASE WHEN sl.amount_minor < 0 THEN -sl.amount_minor ELSE 0 END), 0) AS deduction_amount,
-            COUNT(sl.id) AS line_count
+    `SELECT s.id AS settlement_id, s.version, s.state, s.period_from, s.period_to, s.currency,
+            COALESCE(s.affiliate_id, s.affiliate_id_history) AS owner_id,
+            (SELECT a.name FROM affiliates a WHERE a.id = ? AND a.tenant_id = s.organization_id) AS affiliate_name,
+            (SELECT a.code FROM affiliates a WHERE a.id = ? AND a.tenant_id = s.organization_id) AS affiliate_code,
+            ${STATEMENT_LINE_TOTALS_SQL}
        FROM affiliate_settlements s
-       JOIN affiliate_settlement_lines sl ON sl.settlement_id = s.id AND COALESCE(sl.affiliate_id, sl.affiliate_id_history) = ?
-       LEFT JOIN affiliates a ON a.id = sl.affiliate_id AND a.tenant_id = s.organization_id
-      WHERE s.id = ? AND s.organization_id = ? AND s.line_account_id = ? AND s.state = 'closed'
-      GROUP BY s.id, s.version, s.period_from, s.period_to, s.currency, COALESCE(sl.affiliate_id, sl.affiliate_id_history), a.name, a.code`,
-  ).bind(input.affiliateId, input.settlementId, input.tenantId, input.lineAccountId).first<{
-    settlement_id: string; version: number; period_from: string; period_to: string; currency: string;
-    affiliate_id: string; affiliate_name: string; affiliate_code: string;
-    total_amount: number; gross_amount: number; deduction_amount: number; line_count: number;
+       JOIN affiliate_settlement_lines sl ON sl.settlement_id = s.id
+      WHERE s.id = ? AND s.organization_id = ? AND s.line_account_id = ?
+      GROUP BY s.id`,
+  ).bind(
+    affiliateId, affiliateId, affiliateId, affiliateId, affiliateId, affiliateId,
+    input.settlementId, input.tenantId, input.lineAccountId,
+  ).first<{
+    settlement_id: string; version: number; state: string; period_from: string; period_to: string; currency: string;
+    owner_id: string | null; affiliate_name: string | null; affiliate_code: string | null;
+    gross_amount: number; deduction_amount: number; line_count: number; other_line_count: number;
   }>();
-  return row ? {
-    settlementId: row.settlement_id, settlementVersion: Number(row.version),
-    affiliateId: row.affiliate_id, affiliateName: row.affiliate_name,
-    affiliateCode: row.affiliate_code, periodFrom: row.period_from, periodTo: row.period_to,
-    totalAmount: Number(row.total_amount), currency: row.currency, lineCount: Number(row.line_count),
-    grossAmount: Number(row.gross_amount), deductionAmount: Number(row.deduction_amount),
-  } : null;
+  if (!row || !isStatementIssuable({
+    state: row.state, ownerId: row.owner_id, affiliateId,
+    lineCount: Number(row.line_count), otherLineCount: Number(row.other_line_count),
+  })) return null;
+  const grossAmount = Number(row.gross_amount);
+  const deductionAmount = Number(row.deduction_amount);
+  return {
+    settlementId: row.settlement_id, settlementVersion: Number(row.version), affiliateId,
+    affiliateName: row.affiliate_name ?? '削除済みのお客さま', affiliateCode: row.affiliate_code ?? '',
+    periodFrom: row.period_from, periodTo: row.period_to,
+    totalAmount: grossAmount - deductionAmount, currency: row.currency, lineCount: Number(row.line_count),
+    grossAmount, deductionAmount,
+  };
 }
 
 type StatementRow = {
@@ -1215,6 +1244,25 @@ export interface AffiliateSettlementResume {
   batch: { id: string; state: string; lineCount: number; version: number; totalAmount: number } | null;
 }
 
+/** 明細の知らせの送信記録から、画面に出す状態を決める。記録が無い古い明細は、二重に送らないよう送信済みとして扱う。 */
+export function statementNoticeState(
+  notice: { status: string; failureCode: string | null; retryable: number | null; createdAt: string | null } | null,
+  nowMs: number,
+): { status: AffiliateStatementNotificationStatus; retryable: boolean } {
+  if (!notice || notice.status === 'succeeded') return { status: 'sent', retryable: false };
+  const createdMs = notice.createdAt ? Date.parse(notice.createdAt) : NaN;
+  const expiredTemporaryFailure = notice.status === 'failed'
+    && notice.failureCode === 'LINE_TEMPORARILY_UNAVAILABLE'
+    && (!Number.isFinite(createdMs) || nowMs - createdMs >= LINE_STATEMENT_RETRY_KEY_TTL_MS);
+  if (notice.status === 'unknown' || notice.status === 'in_progress' || expiredTemporaryFailure) {
+    return { status: 'unknown', retryable: false };
+  }
+  if (notice.status === 'failed' && notice.failureCode === STATEMENT_NOTICE_SKIPPED_CODE) {
+    return { status: 'skipped', retryable: false };
+  }
+  return { status: 'failed', retryable: Number(notice.retryable ?? 0) === 1 };
+}
+
 export async function getClosedAccountSettlement(
   db: D1Database,
   input: { tenantId: string; lineAccountId: string; periodFrom: string; periodTo: string; now?: string },
@@ -1306,33 +1354,10 @@ export async function getClosedAccountSettlement(
     periodTo: settlement.period_to,
     affiliates: lines.results.map((line) => {
       const issued = line.statement_issued === 1;
-      const createdMs = line.outbound_created_at ? Date.parse(line.outbound_created_at) : NaN;
-      const expiredTemporaryFailure =
-        line.outbound_status === 'failed'
-        && line.outbound_failure_code === 'LINE_TEMPORARILY_UNAVAILABLE'
-        && (!Number.isFinite(createdMs) || nowMs - createdMs >= LINE_STATEMENT_RETRY_KEY_TTL_MS);
-
-      let notificationStatus: AffiliateStatementNotificationStatus | undefined;
-      let notificationRetryable = false;
-      if (issued) {
-        if (line.outbound_status == null || line.outbound_status === 'succeeded') {
-          notificationStatus = 'sent';
-        } else if (
-          line.outbound_status === 'unknown'
-          || line.outbound_status === 'in_progress'
-          || expiredTemporaryFailure
-        ) {
-          notificationStatus = 'unknown';
-        } else if (
-          line.outbound_status === 'failed'
-          && line.outbound_failure_code === STATEMENT_NOTICE_SKIPPED_CODE
-        ) {
-          notificationStatus = 'skipped';
-        } else {
-          notificationStatus = 'failed';
-          notificationRetryable = Number(line.outbound_retryable ?? 0) === 1;
-        }
-      }
+      const notice = statementNoticeState(line.outbound_status == null ? null : {
+        status: line.outbound_status, failureCode: line.outbound_failure_code,
+        retryable: line.outbound_retryable, createdAt: line.outbound_created_at,
+      }, nowMs);
       return {
         affiliateId: line.affiliate_id,
         affiliateName: line.affiliate_name,
@@ -1342,8 +1367,8 @@ export async function getClosedAccountSettlement(
         statementIssued: issued,
         ...(issued
           ? {
-              statementNotificationStatus: notificationStatus,
-              statementNotificationRetryable: notificationRetryable,
+              statementNotificationStatus: notice.status,
+              statementNotificationRetryable: notice.retryable,
             }
           : {}),
         bankProfileRegistered: line.bank_profile_registered === 1,
