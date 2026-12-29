@@ -47,6 +47,9 @@ export {
   getMileageHistoryForFriend,
   getMileageSelfInsights,
   getMileageConnectedAccountsForFriend,
+  mileageDisplayAvailableBinds,
+  mileageDisplayAvailableSql,
+  walletRowScopeSql,
 } from './wallet.js';
 export {
   getMileageEarningOpportunitiesForFriend,

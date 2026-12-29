@@ -9,6 +9,22 @@ const ownerOf = (current: MileageRewardRedemption): LotOwner => ({
   beneficiaryKey: current.beneficiaryKey, beneficiaryFriendId: current.beneficiaryFriendId,
 });
 
+/**
+ * 返却の持ち主。交換で使った台帳の行（返却の行を書いた後の修復なら、その行）の本人に戻す。
+ * 友だちだけで交換した後に本人へ結ばれた時も、交換の行と同じ本人の山と財布へ戻り、結び替えた先の本人へは移らない。
+ * 行に本人の印が無ければ、交換の記録の持ち主。書く時に行の本人が読んだ時のままかを check で照らす。
+ */
+async function refundOwner(db: D1Database, current: MileageRewardRedemption, ledgerId: string) {
+  const row = await db.prepare(`SELECT beneficiary_user_id AS userId FROM mileage_ledger WHERE id = ?`)
+    .bind(ledgerId).first<{ userId: string | null }>();
+  const userId = row?.userId ?? null;
+  return {
+    lots: userId ? { beneficiaryKey: `user:${userId}`, beneficiaryFriendId: current.beneficiaryFriendId } : ownerOf(current),
+    userId: userId ?? current.beneficiaryUserId,
+    check: { sql: `(SELECT beneficiary_user_id FROM mileage_ledger WHERE id = ?) IS ?`, binds: [ledgerId, userId] },
+  };
+}
+
 
 /**
  * 返却の勝者決め。自動返却と再試行が重なっても、残高・内訳の
@@ -91,7 +107,8 @@ export async function completeRefundWrites(
     // 読んだ後に別の返却や取消が山を動かしていたら、台帳の行も山も1件も書かれないので、読み直して組み直す。
     for (let attempt = 0; attempt < LOT_PLAN_TRIES; attempt += 1) {
       const writeId = crypto.randomUUID();
-      const lots = await refundLotWrite(db, allocations, ownerOf(current), {
+      const owner = await refundOwner(db, current, current.spendLedgerEntryId!);
+      const lots = await refundLotWrite(db, allocations, owner.lots, {
         sql: `EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ? AND program_id = ? AND idempotency_key = ?)`,
         binds: [writeId, current.programId, refundReversalIdempotencyKey(current.id)],
       });
@@ -103,10 +120,10 @@ export async function completeRefundWrites(
                 entry_type, amount, status, source, source_event_id, reason,
                 idempotency_key, occurred_at, created_at, metadata)
              SELECT ?, ?, ?, ?, 'reversal', ?, 'available', 'mileage_reward_refund', ?, ?, ?, ?, ?, ?
-              WHERE ${lots.guard.sql}`,
+              WHERE ${lots.guard.sql} AND ${owner.check.sql}`,
           ).bind(
             writeId, current.programId,
-            current.beneficiaryUserId, current.beneficiaryFriendId,
+            owner.userId, current.beneficiaryFriendId,
             reward.required_miles, current.id, requiredText(reason, '戻す理由', 500),
             refundReversalIdempotencyKey(current.id), now, now,
             JSON.stringify({
@@ -114,7 +131,7 @@ export async function completeRefundWrites(
               // 本人統合をまたいで持ち主を確かめられず、山へ戻さなかった量（要確認）。
               ...(lots.unverified > 0 ? { lotReturnUnverified: lots.unverified } : {}),
             }),
-            ...lots.guard.binds,
+            ...lots.guard.binds, ...owner.check.binds,
           ),
           // 返却は生きている山へ戻す（その人の引けなかった分を先に埋める）。取り消して閉じた山(void)へは戻さず、
           // 閉じた時の引き直し先へ戻す（取消済みの付与が交換で復活しないように）。持ち主を確かめられない山へは戻さない。
@@ -208,13 +225,14 @@ export async function verifyRefundWrites(
       sql: `EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ? AND json_extract(${METADATA_SQL}, '$.lotRepairAttempt') = ?)`,
       binds: [refund.id, repairId],
     };
-    const lots = await refundLotWrite(db, allocations, ownerOf(current), won);
+    const owner = await refundOwner(db, current, refund.id);
+    const lots = await refundLotWrite(db, allocations, owner.lots, won);
     const results = await db.batch([
       db.prepare(
         `UPDATE mileage_ledger
             SET metadata = json_set(${METADATA_SQL}, '$.lotRepairAttempt', ?, '$.lotReturnUnverified', ?)
-          WHERE id = ? AND ${codeReserved} AND ${lots.guard.sql}`,
-      ).bind(repairId, lots.unverified > 0 ? lots.unverified : null, refund.id, current.rewardCodeId, current.id, ...lots.guard.binds),
+          WHERE id = ? AND ${codeReserved} AND ${lots.guard.sql} AND ${owner.check.sql}`,
+      ).bind(repairId, lots.unverified > 0 ? lots.unverified : null, refund.id, current.rewardCodeId, current.id, ...lots.guard.binds, ...owner.check.binds),
       ...lots.statements,
       db.prepare(
         `UPDATE mileage_reward_codes

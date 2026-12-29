@@ -157,7 +157,7 @@ describe('本人統合をまたぐ返却', () => {
     expect(await w.usableWithinDisplay('fa-2')).toEqual({ usable: 100, display: 100, ok: true });
   });
 
-  it('別の本人へ結び直された後は、元の本人の山へ戻さず、戻せなかった量を返却の記録に残す', async () => {
+  it('交換した時の本人と結ばれている間の交換は、別の本人へ結び替えた後に返しても、交換した本人の山と残高へ戻し、いまの本人へは移さない', async () => {
     await w.grantTo('fa-2', 50, 1);
     const b = await w.grantTo('fa-2', 100, 2);
     const a = (w.sqlite.prepare(`SELECT id FROM mileage_ledger WHERE beneficiary_friend_id = 'fa-2' AND amount = 50`).get() as { id: string });
@@ -165,19 +165,20 @@ describe('本人統合をまたぐ返却', () => {
     expect(await w.link('fa-2', 'user-2')).toBe(true);
     await w.revoke(a.id);
     expect(await w.link('fa-2', 'user-3')).toBe(true);
-    const user2Lots = () => w.n(`SELECT SUM(remaining_amount) AS n FROM mileage_grant_lots WHERE beneficiary_key = 'user:user-2'`);
-    const before = user2Lots();
+    const lotsOf = (key: string) => w.n(`SELECT SUM(remaining_amount) AS n FROM mileage_grant_lots WHERE beneficiary_key = ?`, key);
     await w.refund(redemption);
-    expect([w.lot(b.id).remaining, user2Lots()]).toEqual([50, before]);
-    const row = w.sqlite.prepare(`SELECT json_extract(metadata, '$.lotReturnUnverified') AS skipped FROM mileage_ledger
-      WHERE idempotency_key = ?`).get(`mileage-redemption-refund:${redemption}`) as { skipped: number | null };
-    expect(row.skipped).toBe(50);
+    expect([w.lot(b.id).remaining, lotsOf('user:user-3')]).toEqual([100, 0]);
+    const row = w.sqlite.prepare(`SELECT beneficiary_user_id AS owner, json_extract(metadata, '$.lotReturnUnverified') AS skipped FROM mileage_ledger
+      WHERE idempotency_key = ?`).get(`mileage-redemption-refund:${redemption}`) as { owner: string | null; skipped: number | null };
+    expect(row).toEqual({ owner: 'user-2', skipped: null });
+    expect(await w.display('fa-2')).toBe(0);
+    expect(w.n(`SELECT SUM(amount) AS n FROM mileage_ledger WHERE status = 'available' AND beneficiary_user_id = 'user-2'`)).toBe(lotsOf('user:user-2'));
     expect(w.brokenLots()).toEqual([]);
   });
 });
 
 describe('返却の読み取りと書き込みの間に本人の結び付きが変わった', () => {
-  it('別の本人へ結び直されたら、読み直して、元の本人の山へは戻さない', async () => {
+  it('書く直前に別の本人へ結び替えられても、交換した本人の山へ戻し、割り込んだ本人へは付けない', async () => {
     await w.grantTo('fa-2', 50, 1);
     const b = await w.grantTo('fa-2', 100, 2);
     const a = (w.sqlite.prepare(`SELECT id FROM mileage_ledger WHERE beneficiary_friend_id = 'fa-2' AND amount = 50`).get() as { id: string });
@@ -185,7 +186,9 @@ describe('返却の読み取りと書き込みの間に本人の結び付きが�
     expect(await w.link('fa-2', 'user-2')).toBe(true);
     await w.revoke(a.id);
     await w.refund(redemption, interruptBatchOnce(w.db, () => w.link('fa-2', 'user-3')));
-    expect(w.lot(b.id).remaining).toBe(50);
+    // 交換した本人（本人2）の山へ戻り、割り込んで結ばれた本人3へは何も付かない。
+    expect(w.lot(b.id).remaining).toBe(100);
+    expect(w.n(`SELECT COUNT(*) AS n FROM mileage_ledger WHERE beneficiary_user_id = 'user-3'`)).toBe(0);
     expect(w.brokenLots()).toEqual([]);
   });
 
@@ -286,10 +289,10 @@ describe('交換の予約の最後の砦', () => {
     let code: string | null = null;
     try {
       await w.redeemAs('fa-1', 60, interruptBatchOnce(w.db, async () => {
-        // 財布の版を動かさずに画面の残高だけを減らす記録（同じ友だちの、別の本人の印で書かれた行）。
+        // 財布の版を動かさずに画面の残高だけを減らす記録（同じ本人の行を、財布の表を通さずに書く）。
         w.sqlite.prepare(`INSERT INTO mileage_ledger (id, program_id, beneficiary_user_id, beneficiary_friend_id, entry_type, amount, status,
             source, reason, idempotency_key, occurred_at, created_at)
-          VALUES ('other-key', 'default', 'user-2', 'fa-1', 'adjustment', -50, 'available', 'test', 'ずれ', 'test:other-key',
+          VALUES ('other-key', 'default', 'user-1', 'fa-1', 'adjustment', -50, 'available', 'test', 'ずれ', 'test:other-key',
             '2026-09-10T00:00:00.000+09:00', '2026-09-10T00:00:00.000+09:00')`).run();
       }));
     } catch (error) {
