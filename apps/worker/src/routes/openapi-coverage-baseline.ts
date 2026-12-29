@@ -999,6 +999,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'POST /api/hq/billing/card-confirm',
   'POST /api/hq/billing/checkout',
   'POST /api/hq/billing/card-setup',
+  'POST /api/hq/billing/pay-now',
   'POST /api/hq/billing/portal',
   'POST /api/hq/billing/webhook',
   'POST /api/hq/notices/{id}/read',
