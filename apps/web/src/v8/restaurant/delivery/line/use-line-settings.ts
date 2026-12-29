@@ -1,0 +1,26 @@
+import { useCallback, useEffect, useState } from 'react'
+import { describeApiFailure } from '@/components/shared/api-error-message'
+import { lineDeliveryApi, type LineDeliverySettings } from '@/lib/api/helpers/line-delivery'
+
+/** デリバリーの設定の読み込みと保存。「メニューと値段」と「設定」が同じ物を使う。 */
+export function useLineSettings(accountId: string | null) {
+  const [saved, setSaved] = useState<LineDeliverySettings | null>(null)
+  const [draft, setDraft] = useState<LineDeliverySettings | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const show = useCallback((data: LineDeliverySettings) => { setSaved(data); setDraft(data) }, [])
+  const load = useCallback(async () => {
+    if (!accountId) return
+    setFailed(false)
+    try { show((await lineDeliveryApi.settings(accountId)).data) } catch { setFailed(true) }
+  }, [accountId, show])
+  useEffect(() => { void load() }, [load])
+  const save = async () => {
+    if (!accountId || !draft) return
+    setBusy(true); setError('')
+    try { show((await lineDeliveryApi.save(accountId, draft)).data) } catch (cause) { setError(describeApiFailure(cause, '保存')) } finally { setBusy(false) }
+  }
+  return { saved, draft, failed, error, busy, load, save, put: (change: Partial<LineDeliverySettings>) => setDraft((now) => now && { ...now, ...change }), reset: () => { setDraft(saved); setError('') }, dirty: JSON.stringify(saved) !== JSON.stringify(draft) }
+}
+export type LineSettings = ReturnType<typeof useLineSettings>

@@ -52,7 +52,6 @@ export const RESTAURANT_DASHBOARD_ROUTE: StyleRoute = { styles: ['restaurant'], 
 
 export const BOOKING_MEDIA_ROUTE: StyleRoute = { styles: ['restaurant'], feature: '予約サイト・グルメ媒体' }
 export const DELIVERY_SETTINGS_ROUTE: StyleRoute = { styles: ['restaurant'], feature: 'デリバリー連携' }
-export const LINE_DELIVERY_ROUTE: StyleRoute = { styles: ['restaurant'], feature: 'デリバリー' }
 export const EC_COMMERCE_ROUTE: StyleRoute = { styles: ['ec'], feature: 'EC連携', requireSelected: true }
 
 /** 末尾の「/」と下の階層も同じ画面の門に含める。 */
@@ -67,7 +66,6 @@ function underPath(path: string, base: string): boolean {
 export function styleRouteForPath(path: string): StyleRoute | null {
   if (underPath(path, '/settings/booking-media')) return BOOKING_MEDIA_ROUTE
   if (underPath(path, '/settings/delivery')) return DELIVERY_SETTINGS_ROUTE
-  if (underPath(path, '/settings/line-delivery')) return LINE_DELIVERY_ROUTE
   if (underPath(path, '/ec-commerce')) return EC_COMMERCE_ROUTE
   const restaurant = /^\/restaurant-test\/([^/]+)/.exec(path)
   // Googleビジネスは全業種で使う（12/20 Masato承認）。業種では止めない。

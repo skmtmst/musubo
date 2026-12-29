@@ -60,6 +60,8 @@ import SoldOutBoard, { IntakeStopDialog } from './bulk'
 import { intakeStopSelection } from './intake-stop-selection'
 import { DASH, errorMessage, formatClock, storeToday } from './format'
 import { useUberConnection } from './use-uber-connection'
+import DeliveryTabs, { isLineDeliveryView } from './line/tabs'
+import LineDeliveryScreen from './line'
 import styles from './delivery.module.css'
 import { intakeAutoSendingNotice, intakeConflictNotice, intakeResultNotice, latestSync } from './intake-sync'
 import { intakeAutoSendingOf, isIntakeConflict, useIntakeCheck, useIntakeSync } from './use-intake-sync'
@@ -156,7 +158,6 @@ function DeliveryInner() {
   const renderedCancelTicket = cancelTicket.current
 
   const meta = PAGE_META[view]
-  usePageTitle(meta.title)
   usePageCrumbs(view === 'orders'
     ? [{ label: 'ダッシュボード', href: '/' }]
     : [{ label: 'デリバリー受注', href: '/restaurant-test/delivery' }])
@@ -1007,6 +1008,7 @@ function DeliveryInner() {
     />
   ) : (<span className={styles.pendingStore} aria-hidden="true"><EntitySelect aria-label="店舗" noun="店舗" value="" onChange={() => {}} options={[]} disabled /></span>)
 
+  const lineOnly = Boolean(data?.services.length && data.services.every(({ service }) => service === 'line'))
   const picker = view === 'sold-out' || view === 'history' ? undefined : (
     <div className={styles.headActions}>
       {/* 絵の板の頭は「題 → 間 → 更新（印＋名 nDOMR）→ 品切れ設定 → 一括停止」の並び。 */}
@@ -1022,10 +1024,11 @@ function DeliveryInner() {
       {storePicker}
       {canManage ? (
         <>
-          <Button onClick={() => go({ view: 'sold-out' })}>
+          {/* LINE だけの店は「メニューと値段」で売り切れにする。同じ事をする場所を2つ置かない。 */}
+          {lineOnly ? null : <Button onClick={() => go({ view: 'sold-out' })}>
             <PackageX size={16} aria-hidden="true" />
             品切れ一括設定
-          </Button>
+          </Button>}
           <span className={styles.intakeAction}>
             <Button variant="danger-outline" disabled={(loading && !data) || stopBusy || busyService !== null} lockedReason={loading && !data ? undefined : bulkStopReason} aria-description={loading && !data ? '読み込み中です' : undefined} title={loading && !data ? '読み込み中です' : undefined} onClick={() => openStop()}>
               <Pause size={16} aria-hidden="true" />
@@ -1155,18 +1158,22 @@ function DeliveryInner() {
   ) : ordersBody
 
   const detailOrder = currentDetail?.order ?? null
+  const hasLine = Boolean(data?.services.some(({ service }) => service === 'line'))
+  /** Uber Direct をつないだ店は、左のメニューと同じ「デリバリー」の中の「受注」。 */
+  const title = hasLine && view === 'orders' ? 'デリバリー' : meta.title
+  usePageTitle(title)
 
   return (
     <RestaurantPage
       {...TITLE_PROPS[view]}
       boardId={VIEW_BOARDS[view]}
-      title={meta.title}
+      title={title}
       description={meta.description}
       picker={picker}
     >
       {role !== null && !canManage ? <ReadOnlyNotice /> : null}
-      {data?.services.some(({ service }) => service === 'line') ? <div><Button href="/settings/line-delivery">デリバリーの設定</Button></div> : null}
-      {data?.services.length && data.services.every(({ service }) => service === 'line') ? null : <>
+      {hasLine && view === 'orders' ? <DeliveryTabs current="orders" /> : null}
+      {lineOnly ? null : <>
         <BoundaryBanner note="デリバリー3社とは検証用の接続・本番の注文は流れません" />
         <Button onClick={() => preparing.open('Uber Eats の営業状態変更・メニュー同期')}>Uber Eats の対応範囲を見る</Button>
       </>}
@@ -1290,10 +1297,15 @@ function DeliveryInner() {
 /** 送る直前に、店や商品の版・送り先が確かめられなかった。 */
 class SoldOutTargetUnknown extends Error {}
 
+function DeliveryRoute() {
+  const view = useSearchParams().get('view')
+  return isLineDeliveryView(view) ? <LineDeliveryScreen view={view} /> : <DeliveryInner />
+}
+
 export default function DeliveryPage() {
   return (
     <Suspense fallback={<ListState kind="loading" />}>
-      <DeliveryInner />
+      <DeliveryRoute />
     </Suspense>
   )
 }

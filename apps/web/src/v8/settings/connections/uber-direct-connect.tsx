@@ -30,26 +30,27 @@ export default function UberDirectConnect({ accountId, connection, onChanged, on
   const settled = connection.connected && !connection.broken
   const filled = Boolean(keys.customerId.trim() && keys.clientId.trim() && keys.clientSecret.trim())
   const put = (key: keyof typeof keys) => (event: { target: { value: string } }) => setKeys((now) => ({ ...now, [key]: event.target.value }))
-  const run = async (label: string, work: () => Promise<unknown>) => {
+  /** つないだ後は窓を閉じず、「デリバリーを開く」を出す。 */
+  const run = async (label: string, work: () => Promise<unknown>, keepOpen = false) => {
     setBusy(true)
     setError('')
-    try { await work(); window.dispatchEvent(new Event(LINE_DELIVERY_CHANGED)); onChanged(); onClose() } catch (cause) { setError(describeApiFailure(cause, label)); setBusy(false) }
+    try { await work(); window.dispatchEvent(new Event(LINE_DELIVERY_CHANGED)); onChanged(); if (keepOpen) setBusy(false); else onClose() } catch (cause) { setError(describeApiFailure(cause, label)); setBusy(false) }
   }
 
   if (stopping) return <ConfirmDialog open title="Uber Direct の連携を解除しますか？" destructive confirmLabel="解除する" busy={busy} error={error || undefined}
-    description="LINE のデリバリーは、注文を受けられなくなります。これまでの注文は、デリバリー受注の履歴で見られます。"
+    description="LINE のデリバリーは、注文を受けられなくなります。これまでの注文は、デリバリーの履歴で見られます。"
     onConfirm={() => void run('解除', () => lineDeliveryApi.disconnect(accountId))} onCancel={() => { if (!busy) setStopping(false) }} />
 
   return <Dialog open title={settled ? 'Uber Direct' : 'Uber Direct をつなぐ'} designWidth={600} footerAlign="center" cancelLabel="閉じる" busy={busy} error={error || undefined}
     description="LINE で受けた注文を、Uber の配達員が届けます。配達の料金は、Uber からお店に請求されます。"
     confirmLabel="つなぐ" confirmDisabled={!filled} confirmDisabledReason="3つの値を入れてください"
-    onConfirm={settled ? undefined : () => void run('Uber Direct をつなぐ操作', () => lineDeliveryApi.connect(accountId, keys))} onCancel={onClose}>
+    onConfirm={settled ? undefined : () => void run('Uber Direct をつなぐ操作', () => lineDeliveryApi.connect(accountId, keys), true)} onCancel={onClose}>
     <div className={styles.group}>
       {settled ? <>
-        <Notice tone="success">Uber Direct とつながっています。</Notice>
+        <Notice tone="success">Uber Direct とつながっています。左のメニューの「デリバリー」で、メニューや値段を決められます。</Notice>
         <p className={styles.text}>アカウント：末尾 {connection.customerIdTail ?? '—'}{connection.connectedAt ? `・${formatDate(connection.connectedAt, { style: 'list-day', fallback: '—' })} から` : ''}</p>
         <div className={styles.actions}>
-          <Button href="/settings/line-delivery">デリバリーの設定</Button>
+          <Button variant="primary" href="/restaurant-test/delivery?view=settings">デリバリーを開く</Button>
           <Button href="https://direct.uber.com" external>Uber Direct を開く</Button>
           <Button variant="danger-outline" disabled={connection.openOrders > 0} disabledReason={connection.openOrders > 0 ? `お届けが終わっていない注文が ${connection.openOrders} 件あります` : undefined} onClick={() => setStopping(true)}>連携を解除</Button>
         </div>

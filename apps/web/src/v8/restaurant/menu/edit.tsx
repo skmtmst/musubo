@@ -1,4 +1,6 @@
 'use client'
+import { useLineDeliveryOn } from '@/lib/use-line-delivery-on'
+import MenuDeliveryCard, { MENU_CATEGORIES } from './delivery-card'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import PageLoadFrame from '@/components/templates/page-load-frame'
 
@@ -65,7 +67,7 @@ import styles from './edit.module.css'
  */
 
 type Period = '' | 'lunch' | 'dinner' | 'both'
-type Draft = { duration: string; kind: 'course' | 'a_la_carte'; name: string; price: string; period: Period; effectiveAt: string; allergens: string[]; description: string; imageMediaId: string | null; photos: RestaurantCoursePhoto[]; status: 'draft' | 'active' }
+type Draft = { category: string; duration: string; kind: 'course' | 'a_la_carte'; name: string; price: string; period: Period; effectiveAt: string; allergens: string[]; description: string; imageMediaId: string | null; photos: RestaurantCoursePhoto[]; status: 'draft' | 'active' }
 const LIST_HREF = '/restaurant-test/menu'
 const COURSE_DURATION_MINUTES = Array.from({ length: 12 }, (_, index) => (index + 1) * 30)
 
@@ -79,10 +81,10 @@ function periodLabel(periods: string[]): string {
   return periods.map((period) => (period === 'lunch' ? 'ランチ' : 'ディナー')).join('・') || emptyValue('unknown')
 }
 function draftOf(item: RestaurantMenuItem | null): Draft {
-  if (!item) return { duration: '', kind: 'course', name: '', price: '', period: '', effectiveAt: '', allergens: [], description: '', imageMediaId: null, photos: [], status: 'draft' }
+  if (!item) return { category: '', duration: '', kind: 'course', name: '', price: '', period: '', effectiveAt: '', allergens: [], description: '', imageMediaId: null, photos: [], status: 'draft' }
   const periods = storedStringList(item.service_periods_json)
   return {
-    duration: item.duration_minutes == null ? '' : String(item.duration_minutes), kind: item.kind, name: item.name, price: String(item.price),
+    category: item.category ?? '', duration: item.duration_minutes == null ? '' : String(item.duration_minutes), kind: item.kind, name: item.name, price: String(item.price),
     period: periods.length > 1 ? 'both' : periods[0] === 'lunch' || periods[0] === 'dinner' ? periods[0] : '',
     effectiveAt: '', allergens: storedStringList(item.allergens_json), description: item.description ?? '', imageMediaId: item.image_media_id ?? null, photos: readRestaurantCoursePhotos(item.photo_gallery_json, item.image_media_id), status: item.status === 'draft' ? 'draft' : 'active',
   }
@@ -96,7 +98,7 @@ function restoreCourseDraft(key: string | null, baseline: Draft): Draft {
   const photos = parseRestaurantCoursePhotos(input.photos) ?? []
   return {
     ...baseline,
-    name: text('name'), price: text('price', 15), duration: text('duration', 10), description: text('description'),
+    name: text('name'), category: text('category', 20), price: text('price', 15), duration: text('duration', 10), description: text('description'),
     allergens: Array.isArray(input.allergens) ? allergyValues(JSON.stringify(input.allergens)) : baseline.allergens, effectiveAt: text('effectiveAt', 25),
     kind: input.kind === 'a_la_carte' ? input.kind : 'course',
     period: input.period === 'lunch' || input.period === 'dinner' || input.period === 'both' ? input.period : '',
@@ -185,6 +187,7 @@ function MenuEditBody() {
 
   const editing = item
   const course = draft.kind === 'course'
+  const deliveryOn = useLineDeliveryOn(storeAccountId, true)
   const guide = useSharedGuide()?.guide
   const guideCourseKey = canEdit && storeIdentity?.accountId === selectedAccountId
     && guide?.stepKey === 'friendAdd' && (guide.phase === 'active' || guide.phase === 'paused')
@@ -286,6 +289,7 @@ function MenuEditBody() {
     const body = {
       kind: draft.kind, name: draft.name, price: Number(draft.price), durationMinutes: course ? Number(draft.duration) : null,
       description: draft.description.trim() || null,
+      ...(course || draft.category === (editing?.category ?? '') ? {} : { category: draft.category || null }),
       ...(course
         ? (!editing || JSON.stringify(draft.photos) !== JSON.stringify(readRestaurantCoursePhotos(editing.photo_gallery_json, editing.image_media_id))
           ? { photos: draft.photos } : {})
@@ -488,6 +492,7 @@ function MenuEditBody() {
               <Field label="種類">
                 <SaveErrorField names={['kind', 'draft.kind']}><Select aria-label="種類" size="full" value={draft.kind} onChange={(value) => setDraft({ ...draft, kind: value === 'a_la_carte' ? 'a_la_carte' : 'course' })} options={[{ value: 'course', label: 'コース' }, { value: 'a_la_carte', label: '単品' }]} /></SaveErrorField>
               </Field>
+              {!course && deliveryOn ? <Field label="分類" note="デリバリーの画面で、料理を分けて出します"><SaveErrorField names={['category', 'draft.category']}><Select aria-label="分類" size="full" value={draft.category} onChange={(value) => setDraft({ ...draft, category: value })} options={[{ value: '', label: '選んでいません' }, ...MENU_CATEGORIES.map((value) => ({ value, label: value }))]} /></SaveErrorField></Field> : null}
               {periodField}
 
               <Field label={editing ? '新しい価格の開始日時' : '価格の開始日時'} htmlFor="rs-menu-effective">
@@ -521,6 +526,7 @@ function MenuEditBody() {
               ? `価格を変える場合は保存時に確認します。開始日時を空欄にすると保存後すぐに反映します。現在の価格は${formatYen(editing.price)}です。`
               : '追加したメニューは予約台帳で使います。説明と画像は管理画面で確認できます。'}</p>
           </Card>
+          {!course && deliveryOn && storeAccountId ? <MenuDeliveryCard accountId={storeAccountId} menuId={editing?.id ?? null} alcohol={draft.category === 'お酒'} /> : null}
         </>) : (
           <>{durationMissingNotice} <CreateSummaryCard title="メニューの内容" description={editing?.pendingPrice != null ? (editing.priceChangeStatus === 'approved' ? '確定した新価格は指定した開始日時に反映します。' : '以前の価格変更申請が残っています。メニュー一覧から確認してください。') : undefined} rows={[
             { label: '種類', value: draft.kind === 'course' ? 'コース' : '単品' },

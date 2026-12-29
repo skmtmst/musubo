@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/api/transport/request', () => ({ fetchApi: vi.fn() }))
-const { freeOverFloor, lineNet, priceFloor, uberEatsNet } = await import('./line-delivery')
+const { freeOverFloor, lineKept, uberEatsEstimate, lineNet, priceFloor, uberEatsNet } = await import('./line-delivery')
 
 const rule = { feeMode: 'fixed' as const, fee: 500, costLimit: 900, uberEatsPercent: 35, uberEatsMarkup: 30, ratePercent: 2 }
-const menu = (price: number, linePrice: number) => ({ id: String(price), name: '', category: '', price, linePrice, alcohol: false, shown: true })
+const menu = (price: number, linePrice: number) => ({ id: String(price), name: '', category: '', price, linePrice, alcohol: false, shown: true, soldOut: false })
 /** お店の手元に残る額。式を使い回さず、注文のお金の動きから数える。 */
 const line = (items: number, cost: number, fee: number) => items + fee - (items + fee) * 0.036 - items * 0.02 - cost
 const eats = (items: number) => items * 1.3 * (1 - 0.385)
@@ -33,4 +33,11 @@ describe('1品ごとの値段の最低', () => {
     expect(uberEatsNet(1800, rule)).toBe(1439)
     expect(lineNet(1970, rule)).toBe(1441)
   })
+})
+
+describe('利益の比べ方', () => {
+  const order = { id: '1', orderNumber: 'LINE-1', at: '2026-12-29T18:32:00+09:00', summary: '', items: 3600, customerFee: 500, courierCost: 820, cardFee: 147, musuboFee: 72, shopPrice: 3200, uberEats: { percent: 35, markup: 30, adPercent: 0 } }
+  it('LINE は実際にかかった額を引き、配達料はお客さまの分を足す', () => { expect(lineKept(order)).toBe(3061) })
+  it('Uber Eats は上乗せした値段から、税込みの手数料を引く', () => { expect(uberEatsEstimate(order)).toEqual({ sales: 4160, fee: 1602, ads: 0, kept: 2558 }) })
+  it('広告と割引の費用も引ける', () => { expect(uberEatsEstimate({ ...order, uberEats: { ...order.uberEats, adPercent: 25 } }).kept).toBe(1518) })
 })
