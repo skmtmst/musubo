@@ -8,6 +8,7 @@
 - [一部を返金した予約の支払い表示と絞り込みの修正履歴](release-log/unreleased/0000-kenta-partial-refund-display.md)
 - [認め直して却下し直した成果の、締めと差し引きの修正履歴](release-log/unreleased/0000-kenta-payout-rereject.md)
 - [紹介者の成果を締めるときの対象の確かめの修正履歴](release-log/unreleased/0000-kenta-payout-close-target.md)
+- [1件ずつ支払いを確定する窓の表示収まりの修正履歴](release-log/unreleased/0000-kenta-payout-confirm-layout.md)
 - [紹介者への支払いの確定した分の一覧の追加履歴](release-log/unreleased/0000-kenta-payout-settled-list.md)
 - [紹介者への支払いを確定するときの対象の確かめの修正履歴](release-log/unreleased/0000-kenta-payout-confirm-target.md)
 - [1件ずつ支払いを確定した人の支払明細の修正履歴](release-log/unreleased/0000-kenta-payout-partial-statement.md)

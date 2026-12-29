@@ -16,6 +16,8 @@ import React from 'react'
 
 const fixture = vi.hoisted(() => ({
   previewImpl: null as null | (() => Promise<unknown>),
+  settlementPreviewImpl: null as null | (() => Promise<unknown>),
+  recordsImpl: null as null | ((key?: string | null) => Promise<unknown>),
   getImpl: null as null | (() => Promise<unknown>),
   confirmImpl: null as null | (() => Promise<unknown>),
   statementImpl: null as null | (() => Promise<unknown>),
@@ -29,7 +31,8 @@ vi.mock('@/lib/api', () => ({
   api: {
     affiliates: {
       paymentPreview: () => fixture.previewImpl!(),
-      settlementRecords: async () => ({ success: true, data: { items: [], truncated: false } }),
+      settlementPreview: () => fixture.settlementPreviewImpl!(),
+      settlementRecords: (_id: string, _accountId: string, key?: string | null) => fixture.recordsImpl!(key),
       get: () => fixture.getImpl!(),
       confirmPayment: (_id: string, body: { idempotencyKey: string; targetVersion?: string }) => {
         fixture.confirmCalls += 1
@@ -51,7 +54,7 @@ vi.mock('next/link', () => ({
 }))
 
 const { AffiliatePaymentConfirmDialog } = await import('@/v8/affiliates/dialogs')
-const { forgetPaymentConfirmMemory } = await import('@/v8/affiliates/payment-confirm-memory')
+const { forgetPaymentConfirmMemory, replacePaymentConfirm } = await import('@/v8/affiliates/payment-confirm-memory')
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -93,6 +96,11 @@ beforeEach(() => {
   fixture.confirmVersions = []
   fixture.statementCalls = 0
   fixture.previewImpl = async () => ({ success: true, data: PREVIEW })
+  fixture.settlementPreviewImpl = async () => ({
+    success: true,
+    data: { carriedDeduction: { amount: 0 }, affiliates: [{ affiliateId: 'aff-1', deduction: 0, grossAmount: 1000 }] },
+  })
+  fixture.recordsImpl = async () => ({ success: true, data: { items: [], truncated: false } })
   fixture.getImpl = async () => ({
     success: true,
     data: { id: 'aff-1', name: '紹介者いち', friendId: 'fr-1', email: 'partner@example.com' },
@@ -283,6 +291,81 @@ describe('NEXT-23: 精算確認の内訳と振込先', () => {
     expect(await screen.findByText('確定する内容を読み込めませんでした')).toBeTruthy()
     expect(screen.getByText('金額を0とは扱いません。読み直してから確定してください。')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /で確定する/ })).toBeNull()
+    expect(fixture.confirmCalls).toBe(0)
+  })
+
+  test('取り消し分の注意・確かめ直しの知らせ・担当者ロックが重なっても、2列配置と下部固定の案内で明細選択とCSV注記を保ち二重送信を防ぐ', async () => {
+    verifiedStaffRole('staff')
+    fixture.settlementPreviewImpl = async () => ({
+      success: true,
+      data: {
+        carriedDeduction: { amount: 0 },
+        affiliates: [{ affiliateId: 'aff-1', deduction: 2000, grossAmount: 30000 }],
+      },
+    })
+    replacePaymentConfirm('acc-1', 'aff-1', null, {
+      key: 'held-key-1',
+      operation: 'held-op-1',
+      statementKey: 'held-st-1',
+      name: '紹介者いち',
+      version: 'v0',
+      choices: { v0: false, v1: false },
+      unsure: true,
+    })
+
+    const { confirmed } = renderDialog({ bankProfileRegistered: true })
+    const dialog = await screen.findByRole('dialog')
+    const checkbox = await screen.findByRole('checkbox', { name: '支払明細を作成して、この方のLINEに知らせる' })
+
+    // ①振込用CSVに入らない注記はスクロール本文の外（下部操作帯のleading枠）に固定される
+    const body = dialog.querySelector('[data-window-body]') as HTMLElement
+    const footerLeading = dialog.querySelector('[data-window-actions] [data-dialog-action-leading]') as HTMLElement
+    expect(footerLeading).not.toBeNull()
+    expect(footerLeading.textContent).toContain('振込そのものはここでは行いません。1件ずつ確定した分は、振込用CSVに入りません。')
+    expect(body.textContent).not.toContain('1件ずつ確定した分は、振込用CSVに入りません。')
+
+    // ②対象・内訳（左列）と取り消し注意・明細チェック欄（右列）が2列に分かれて同時に描画される
+    const summaryCol = body.querySelector('[data-dialog-column="summary"]') as HTMLElement
+    const contentCol = body.querySelector('[data-dialog-column="content"]') as HTMLElement
+    expect(summaryCol).not.toBeNull()
+    expect(contentCol).not.toBeNull()
+    expect(summaryCol.textContent).toContain('案件A')
+    expect(contentCol.textContent).toContain('取り消し分 ¥2,000 は、この確定では差し引かれません。')
+    expect(contentCol.contains(checkbox)).toBe(true)
+    expect(body.textContent).toContain('先に送った確定の記録は、まだ見つかりません')
+
+    // 控えの選択（OFF）を引き継いで固定し、担当者権限では確定ボタンを押しても送信されない
+    expect((checkbox as HTMLInputElement).checked).toBe(false)
+    expect((checkbox as HTMLInputElement).disabled).toBe(true)
+    const confirmBtn = screen.getByRole('button', { name: /1,000 で確定する/ })
+    expect(confirmBtn.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(confirmBtn)
+    expect(fixture.confirmCalls).toBe(0)
+
+    // 「確定できたか確かめる」で記録が見つかれば、再送信せずに確定済み表示へ進む
+    fixture.recordsImpl = async (key) => ({
+      success: true,
+      data: {
+        truncated: false,
+        items: [{
+          settlementId: 'set-held',
+          amount: 1000,
+          conversionCount: 1,
+          closedAt: '2026-09-20T00:00:00.000Z',
+          kind: 'single',
+          version: 1,
+          targetVersion: 'v0',
+          matchesKey: key === 'held-key-1',
+          statement: null,
+          statementIssuable: true,
+        }],
+      },
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '確定できたか確かめる' }))
+    })
+    await waitFor(() => expect(confirmed).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText(/すでに確定済みでした/)).toBeTruthy()
     expect(fixture.confirmCalls).toBe(0)
   })
 })
