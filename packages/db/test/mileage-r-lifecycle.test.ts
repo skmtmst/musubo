@@ -185,6 +185,20 @@ describe('R: 高額調整の二者承認', () => {
     staffName: 'オーナーA',
   };
 
+  it('取り下げが書き込み直前に勝ったら台帳も残高も変えない', async () => {
+    const { request } = await createMileageAdjustmentApprovalRequest(db, baseInput);
+    let once = false;
+    const raced = new Proxy(db, { get(target, key) {
+      if (key === 'batch') return async (statements: D1PreparedStatement[]) => {
+        if (!once) { once = true; await cancelMileageAdjustmentRequest(db, {requestId: request.id, lineAccountId:'account-1', staffId:'staff-owner-1'}); }
+        return target.batch(statements);
+      };
+      const value = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value;
+    }});
+    await expect(approveMileageAdjustmentRequest(raced, {requestId:request.id, lineAccountId:'account-1', staffId:'staff-owner-2', staffName:'B'})).rejects.toBeDefined();
+    expect((await getMileageSummaryForFriend(db, 'friend-1')).available).toBe(0);
+  });
+
   it('依頼→別人の承認→台帳へ記録される', async () => {
     const { request } = await createMileageAdjustmentApprovalRequest(db, baseInput);
     expect(request.status).toBe('pending');

@@ -9,6 +9,7 @@ import { buildAdjustmentFingerprint, adjustmentResult, repairAdjustmentLotShortf
 export async function postMileageAdjustment(
   db: D1Database,
   input: PostMileageAdjustmentInput,
+  approval?: { guard: SqlPart; afterWrite: (entryId: string) => D1PreparedStatement },
 ): Promise<MileageAdjustmentResult> {
   if (!Number.isInteger(input.amount) || input.amount === 0) {
     throw new Error('Mileage adjustment amount must be a non-zero integer');
@@ -79,7 +80,7 @@ export async function postMileageAdjustment(
                           '$.balanceAfter', shown.available + ?),
               ?, ?
          FROM identity CROSS JOIN wallet CROSS JOIN shown
-        WHERE (? > 0 OR wallet.available + ? >= 0)${also ? ` AND ${also.sql}` : ''}`,
+        WHERE (? > 0 OR wallet.available + ? >= 0)${also ? ` AND ${also.sql}` : ''}${approval ? ` AND ${approval.guard.sql}` : ''}`,
     ).bind(
       input.friendId,
       input.lineAccountId,
@@ -98,6 +99,7 @@ export async function postMileageAdjustment(
       input.amount,
       input.amount,
       ...(also?.binds ?? []),
+      ...(approval?.guard.binds ?? []),
     );
   if (input.amount > 0) {
     // 足す調整の山は、その人に引けなかった分が残っていれば、その分を先に埋めた残りだけにする（付与の入口の共通の書き換え）。
@@ -109,7 +111,7 @@ export async function postMileageAdjustment(
         lotId: id, programId, amount: input.amount, beneficiaryUserId: null, beneficiaryFriendId: friend.id,
         won: { sql: `EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ?)`, binds: [id] },
       });
-      return { guard: lots.guard, statements: [insertAdjustment(lots.guard), ...lots.statements] };
+      return { guard: lots.guard, statements: [insertAdjustment(lots.guard), ...lots.statements, ...(approval ? [approval.afterWrite(id)] : [])] };
     }, async () => (await findOwn()) !== null);
     const own = await findOwn();
     if (own) {
@@ -139,7 +141,7 @@ export async function postMileageAdjustment(
       .first<{ id: string; user_id: string | null }>();
     if (!current) throw new MileageAdjustmentError('friend_not_found');
     if (!lotsTable) {
-      const results = await db.batch([insertAdjustment()]);
+      const results = await db.batch([insertAdjustment(), ...(approval ? [approval.afterWrite(id)] : [])]);
       if (Number(results[0]?.meta?.changes ?? 0) > 0) break;
       const replay = await findAdjustment(db, programId, input.idempotencyKey);
       if (replay) return adjustmentResult(replay, fingerprint, true);
@@ -190,6 +192,7 @@ export async function postMileageAdjustment(
           WHERE ledger_entry_id IN (SELECT json_extract(value, '$.lotId') FROM json_each(?))
             AND EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ?)`,
       ).bind(plan, plan, plan, id),
+      ...(approval ? [approval.afterWrite(id)] : []),
     ]);
     if (Number(results[0]?.meta?.changes ?? 0) > 0) break;
     const replay = await findAdjustment(db, programId, input.idempotencyKey);
