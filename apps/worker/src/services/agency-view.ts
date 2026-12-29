@@ -24,7 +24,7 @@ export function agencyHomeView(env: Env['Bindings'], agency: { name: string; lin
     linkActive: agency.status === 'active',
     rate: rewardRateView(overview.reward?.term),
     now: { percent: overview.now.ratePermille === null ? null : overview.now.ratePermille / 10, active: overview.now.active },
-    // 代理店報酬の名前は運営だけの物なので、ここには入れない。
+    // ここに代理店報酬の名前を入れない。運営だけが見る物。
     upcoming: overview.upcoming && { month: overview.upcoming.month, ...rewardRateView(overview.upcoming.term) },
     summary: overview.summary,
     months: overview.months,

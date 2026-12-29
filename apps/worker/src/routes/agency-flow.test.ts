@@ -379,7 +379,7 @@ describe('代理店報酬', () => {
   const detail = async (id: string) => (await call('GET', `/api/ops/agencies/${id}`, { token: ops })).json.data;
   const months = async (id: string) => (await detail(id)).months.map((row: { month: string; reward: number }) => [row.month, row.reward]);
 
-  it('最初の1つは標準になる。同じ名前は作れない。標準と、使っている物は消せない', async () => {
+  it('最初の1つは標準になる。名前の重なりと、標準・使用中の削除は断る', async () => {
     const first = await addPattern();
     const second = await addPattern({ name: '優遇', percent: 35 });
     expect(await patterns()).toMatchObject([{ id: first, standard: true, agencies: 0 }, { id: second, standard: false, agencies: 0 }]);

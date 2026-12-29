@@ -63,7 +63,8 @@ describe('運営の窓', () => {
   const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
   const pick = async (name: RegExp) => {
     fireEvent.click(screen.getByRole('button', { name: /代理店報酬/ }))
-    fireEvent.click(await screen.findByRole('option', { name }))
+    fireEvent.click(await screen.findByRole('radio', { name }))
+    press('選択する')
   }
 
   it('代理店を追加する時は、標準が選ばれていて、プルダウンで替えられる。選んだ中身が下に出る', async () => {

@@ -8,7 +8,6 @@ import DateField from '@/components/shared/date-field'
 import Dialog from '@/components/shared/dialog'
 import { Field } from '@/components/shared/form-controls'
 import Notice from '@/components/shared/notice'
-import Select from '@/components/shared/select'
 import EntitySelect from '@/components/shared/entity-select'
 import { TextField } from '@/components/shared/text-field'
 import styles from '@/v8/agency/agency.module.css'
@@ -60,7 +59,8 @@ export function AgencyInfoDialog({ current, onSave, onClose }: { current?: Agenc
 function PatternChoice({ patterns, value, onChange }: { patterns: RewardPattern[]; value: string; onChange: (id: string) => void }) {
   const chosen = patterns.find((row) => row.id === value)
   return <div className={styles.choice}>
-    <Select aria-label="代理店報酬" size="full" value={value} onChange={onChange} options={[...(value ? [] : [{ value: '', label: '選んでください' }]), ...patterns.map((row) => ({ value: row.id, label: row.standard ? `${row.name}（標準）` : row.name }))]} />
+    <EntitySelect aria-label="代理店報酬" noun="代理店報酬" size="full" value={value} onChange={onChange} hideSelectedMeta
+      options={patterns.map((row) => ({ value: row.id, label: row.standard ? `${row.name}（標準）` : row.name, description: row.tiers.length ? `${rateWord(row)}・紹介が ${tierWord(row)}` : rateWord(row) }))} />
     {chosen ? <p className={styles.note}>{rateWord(chosen)}{chosen.tiers.length ? <><br />{`紹介が ${tierWord(chosen)}`}</> : null}</p> : null}
   </div>
 }
