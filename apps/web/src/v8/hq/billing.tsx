@@ -12,19 +12,22 @@ import HelpTip from '@/components/shared/help-tip'
 import { CreditCard, Download } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { Suspense, useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { ListPage } from '@/components/templates'
 import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
 import Button from '@/components/shared/button'
+import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import TruncatedText from '@/components/shared/truncated-text'
 import StatusBadge from '@/components/shared/status-badge'
 import ListState from '@/components/shared/list-state'
+import { isForbidden, isForbiddenOrRateLimited } from '@/components/shared/api-error-message'
 import Notice from '@/components/shared/notice'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { api, ApiError } from '@/lib/api'
 import { fetchHqBillingMetrics } from '@/lib/api/helpers/hq-billing'
+import { readPermissionSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-snapshot'
 import { useStaffRole, canAdministerRole, useTenantAdministratorAccess } from '@/lib/staff-role'
 import {
   INVOICE_STATUS_LABELS,
@@ -35,6 +38,7 @@ import {
   type BillingSummary,
 } from '@/lib/hq-billing'
 import { BILLING_PORTAL_FORBIDDEN, billingFailureMessage } from './billing-failure'
+import BillingForbidden from './billing-forbidden'
 import HqSettingsNavV8, { useHqSettingsFolderNav } from './settings-nav'
 import styles from './billing.module.css'
 import MusuboBilling from './musubo-billing'
@@ -50,6 +54,11 @@ const INVOICE_WORDS: Record<string, string> = { ...INVOICE_STATUS_LABELS, open: 
 
 const TITLE = '請求'
 const DESCRIPTION = '料金と支払いの記録です。支払い方法の管理はオーナーか管理者ができます。'
+const subscribeSession = (listener: () => void) => {
+  window.addEventListener(SESSION_SNAPSHOT_CHANGED, listener)
+  return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, listener)
+}
+const serverSession = () => null
 
 export default function HqBillingV8() {
   return (
@@ -75,9 +84,14 @@ function BillingInner() {
   /* 役割はサーバ（/api/staff/me）から読む。手元の保存値は使わない。 */
   const role = useStaffRole() ?? ''
   const tenantWide = useTenantAdministratorAccess()
+  const session = useSyncExternalStore(subscribeSession, readPermissionSessionSnapshot, serverSession)
+  const readingImpersonation = session?.impersonation?.mode === 'read'
+  const canManagePayment = canAdministerRole(role) && !readingImpersonation
+  const canResumeLine = role === 'owner' && !readingImpersonation
 
   const [status, setStatus] = useState<LoadStatus>('loading')
   const [summary, setSummary] = useState<BillingSummary | null>(null)
+  const [summaryError, setSummaryError] = useState<unknown>(null)
   const [metrics, setMetrics] = useState<BillingMetrics | null>(null)
   const [metricsLoading, setMetricsLoading] = useState(false)
   const [metricsFailed, setMetricsFailed] = useState(false)
@@ -92,6 +106,7 @@ function BillingInner() {
 
   const load = useCallback(async (reload = false) => {
     setStatus('loading')
+    setSummaryError(null)
     setInvoiceFailed(false)
     setInvoiceError(null)
     try {
@@ -108,7 +123,8 @@ function BillingInner() {
       setInvoiceFailed(!invoiceRes?.success)
       setStatus('ready')
     } catch (caught) {
-      setStatus(caught instanceof ApiError && caught.status === 403 ? 'forbidden' : 'error')
+      setSummaryError(caught)
+      setStatus(isForbidden(caught) ? 'forbidden' : 'error')
     }
   }, [])
 
@@ -174,30 +190,82 @@ function BillingInner() {
     </KpiBand>
   ) : null
 
+  const showReadOnlyNotice = status === 'ready' && role !== 'staff' && !canManagePayment
   const frame = (body: React.ReactNode, showLegacyMetrics = true) => (
-    <ListPage boardId="JB8V1" title={TITLE} help={DESCRIPTION} folders={<HqSettingsNavV8 active="billing" />} folderNav={settingsNav}>
+    <ListPage
+      boardId="JB8V1"
+      title={TITLE}
+      help={DESCRIPTION}
+      readOnlyBand={showReadOnlyNotice ? 'hq' : undefined}
+      readOnlyNeed="tenantWide"
+      folders={<HqSettingsNavV8 active="billing" />}
+      folderNav={settingsNav}
+    >
       <PageContent>{showLegacyMetrics ? metricsBand : null}{body}</PageContent>
     </ListPage>
   )
 
-  if (status === 'loading') return frame(<ListState permissionScope="hq" kind="loading" title="契約状況を読み込んでいます" />)
+  if (status === 'loading') return frame(<ListState permissionScope="hq" kind="loading" title="契約状況を読み込んでいます" />, false)
   // 担当者は見られない（権限表: 課金プランは担当者 不可。閲覧のみは閲覧できる）。
-  if (status === 'forbidden' || role === 'staff') return frame(<ListState permissionScope="hq" kind="forbidden" />)
+  if (status === 'forbidden' || role === 'staff') return frame(<BillingForbidden ask="hq" />, false)
+  if (summaryError instanceof ApiError && summaryError.status === 401) {
+    return frame(
+      <ListState
+        permissionScope="hq"
+        kind="error"
+        title="ログインの状態を確認できませんでした"
+        description="ログインの有効期限が切れた可能性があります。ログインし直すか、もう一度読み込んでください。"
+        actionLayout="row"
+        action={<>
+          <Button href="/login" variant="primary">ログインし直す</Button>
+          <Button type="button" variant="secondary" onClick={() => void load(true)}>もう一度読み込む</Button>
+        </>}
+      />,
+      false,
+    )
+  }
+  if (summaryError instanceof ApiError && (summaryError.status === 503 || summaryError.status === 404)) {
+    return frame(
+      <ListState
+        permissionScope="hq"
+        kind="error"
+        title="契約と料金の設定をまだ確認できません"
+        description="料金の設定がまだ完了していないか、契約状況を確認できない状態です。時間をおいて読み直すか、お問い合わせからご連絡ください。"
+        actionLayout="row"
+        action={<>
+          <Button type="button" variant="secondary" onClick={() => void load(true)}>もう一度読み込む</Button>
+          <Button href="/hq/support" variant="secondary">お問い合わせ</Button>
+        </>}
+      />,
+      false,
+    )
+  }
   if (status === 'error' || !summary) {
-    return frame(<ListState permissionScope="hq" kind="error" title="契約状況を読み込めませんでした" description="通信の状態を確認して、もう一度お試しください。" onRetry={() => void load(true)} />)
+    const sharedCopy = isForbiddenOrRateLimited(summaryError)
+    return frame(
+      <ListState
+        permissionScope="hq"
+        kind="error"
+        error={summaryError ?? undefined}
+        title={sharedCopy ? undefined : '契約状況を読み込めませんでした'}
+        description={sharedCopy ? undefined : '通信の状態を確認して、もう一度お試しください。'}
+        onRetry={() => void load(true)}
+      />,
+      false,
+    )
   }
 
   if (summary.newPricing) {
     return frame(<>
       {error ? <Notice tone="danger" message={error} /> : null}
       <MusuboBilling pricing={summary.newPricing} invoices={invoices} invoiceFailed={invoiceFailed}
+        invoiceError={invoiceError}
         onRetry={() => void load(true)} portalAvailable={summary.portalAvailable}
-        canManagePayment={canAdministerRole(role)} canResumeLine={role === 'owner'} onPortal={() => { void portal() }} />
+        canManagePayment={canManagePayment} canResumeLine={canResumeLine} onPortal={() => { void portal() }} />
     </>, false)
   }
 
   const banner = billingBanner(summary)
-  const canManagePayment = canAdministerRole(role)
   /* 契約が無い（無料期間・終了後）統括は、運営に続け方を聞く。課金の対象外と契約中には出さない。 */
   const needsContact = summary.state === 'trialing' || summary.state === 'trial_expired' || summary.state === 'canceled'
 
@@ -215,23 +283,23 @@ function BillingInner() {
       ) : (
         <div data-design="Status"><Notice tone={banner.tone} message={bannerSentence(banner.title, banner.body)} /></div>
       )}
-      {summary.paymentFailure && canManagePayment ? (
+      {summary.paymentFailure ? (
         <div className={styles.recoveryAction}>
-          <Button onClick={() => router.push('/hq/billing/payment-recovery')}>
+          <PermissionGatedButton allowed={canManagePayment} need="tenantWide" onClick={() => router.push('/hq/billing/payment-recovery')}>
             未払いのお支払いを確認
-          </Button>
+          </PermissionGatedButton>
         </div>
       ) : null}
 
       {error ? <Notice tone="danger">{error}</Notice> : null}
 
       <PriceGuide />
-      {(summary.portalAvailable && canManagePayment) || needsContact ? (
+      {summary.portalAvailable || needsContact ? (
         <div className={styles.recoveryAction}>
-          {summary.portalAvailable && canManagePayment ? (
-            <Button onClick={() => void portal()} disabled={busy !== null} busy={busy === 'portal'} busyLabel="開いています…">
+          {summary.portalAvailable ? (
+            <PermissionGatedButton allowed={canManagePayment} need="tenantWide" onClick={() => void portal()} disabled={busy !== null} busy={busy === 'portal'} busyLabel="開いています…">
               <CreditCard aria-hidden="true" className={styles.buttonIcon} />支払い方法を管理
-            </Button>
+            </PermissionGatedButton>
           ) : null}
           {needsContact ? <Button onClick={() => router.push('/hq/support')}>お問い合わせ</Button> : null}
         </div>
@@ -240,13 +308,17 @@ function BillingInner() {
       <section className={styles.history} data-design="History">
         <h2 className={styles.historyTitle}>支払い履歴</h2>
         {invoiceFailed ? (
-          <ListState permissionScope="hq"
-            kind="error"
-            title={invoiceUnreachable ? '決済サービスにつながりませんでした' : '支払い履歴を読み込めませんでした'}
-            description={invoiceUnreachable ? '少し待って、もう一度読み込んでください。' : undefined}
-            error={invoiceError ?? undefined}
-            onRetry={() => void load(true)}
-          />
+          isForbidden(invoiceError) ? (
+            <BillingForbidden ask="hq" />
+          ) : (
+            <ListState permissionScope="hq"
+              kind="error"
+              title={invoiceUnreachable ? '決済サービスにつながりませんでした' : '支払い履歴を読み込めませんでした'}
+              description={invoiceUnreachable ? '少し待って、もう一度読み込んでください。' : undefined}
+              error={invoiceError ?? undefined}
+              onRetry={() => void load(true)}
+            />
+          )
         ) : invoices === null || invoices.length === 0 ? (
           <p className={styles.empty}>まだ支払いはありません。請求があると、ここに記録が並びます。</p>
         ) : (

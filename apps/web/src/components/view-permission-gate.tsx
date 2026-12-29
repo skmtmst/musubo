@@ -126,14 +126,33 @@ function ResolvedViewPermissionGate({ children }: { children: ReactNode }) {
     return <>{children}</>
   }
 
+  const isOwnerOnlyBillingSubpath =
+    pathname === '/hq/billing/last-line-end' || pathname.startsWith('/hq/billing/resume')
   if ((pathname.startsWith('/hq/billing/') || pathname === '/hq/onboarding/card'
     || pathname === '/hq/onboarding/pricing' || pathname === '/hq/onboarding/quotes')
-    && !canAdministerRole(role)) return <PageFrame kind="detail">
-    <PageHeading title={pathname === '/hq/onboarding/card' ? 'お支払い情報'
+    && (!canAdministerRole(role) || session?.impersonation?.mode === 'read')) {
+    const readingImpersonation = session?.impersonation?.mode === 'read'
+    const headingTitle = pathname === '/hq/onboarding/card' ? 'お支払い情報'
       : pathname === '/hq/onboarding/pricing' ? '利用料金のご確認'
-        : pathname === '/hq/onboarding/quotes' ? 'お見積もりの確認' : 'お支払いの確認'} />
-    <TargetMissing kind="forbidden" title="この画面を見る権限がありません" description="お支払いの確認はオーナーか管理者に頼んでください。" backHref="/hq/billing" backLabel="請求へ" />
-  </PageFrame>
+        : pathname === '/hq/onboarding/quotes' ? 'お見積もりの確認'
+          : pathname === '/hq/billing/line-addition' ? 'LINEを追加する'
+            : pathname === '/hq/billing/last-line-end' ? 'LINEの利用終了'
+              : pathname.startsWith('/hq/billing/resume') ? 'LINEの利用再開' : 'お支払いの確認'
+    return <PageFrame kind="detail">
+      <PageHeading title={headingTitle} />
+      <TargetMissing
+        kind="forbidden"
+        title={readingImpersonation ? '代理ログイン（閲覧）中のため、ここでは変えられません' : 'この画面を見る権限がありません'}
+        description={readingImpersonation
+          ? '書き込みに切り替えてから操作してください。'
+          : isOwnerOnlyBillingSubpath
+            ? 'オーナーに権限を頼んでください。'
+            : '統括の管理者に権限を頼んでください。'}
+        backHref="/hq/billing"
+        backLabel="請求へ"
+      />
+    </PageFrame>
+  }
 
   // LINEアカウントの管理画面は統括の所属だけ。店舗の管理者でもURLから開けない。
   if ((pathname === '/accounts' || pathname.startsWith('/accounts/')) && staffIdentity?.accountScope !== 'all') return <PageFrame kind="detail">

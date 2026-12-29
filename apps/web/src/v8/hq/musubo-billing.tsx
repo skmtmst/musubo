@@ -2,14 +2,17 @@
 
 import { useState } from 'react'
 import Card from '@/components/shared/card'
-import Button from '@/components/shared/button'
+import ListState from '@/components/shared/list-state'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import Notice from '@/components/shared/notice'
 import TextLink from '@/components/shared/text-link'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
+import { isForbidden, isForbiddenOrRateLimited } from '@/components/shared/api-error-message'
+import { ApiError } from '@/lib/api'
 import type { BillingInvoice, BillingSummary } from '@/lib/hq-billing'
 import { formatYen } from '@line-crm/shared'
+import BillingForbidden from './billing-forbidden'
 import styles from './musubo-billing.module.css'
 import MusuboLineRemovalDialog from './musubo-line-removal-dialog'
 
@@ -33,11 +36,12 @@ function statusMessage(pricing: NewPricing): string {
   }
 }
 
-export default function MusuboBilling({ pricing, invoices, invoiceFailed, onRetry,
+export default function MusuboBilling({ pricing, invoices, invoiceFailed, invoiceError, onRetry,
   portalAvailable, canManagePayment, canResumeLine = false, onPortal }: {
   pricing: NewPricing
   invoices: BillingInvoice[] | null
   invoiceFailed: boolean
+  invoiceError?: unknown
   onRetry: () => void
   portalAvailable: boolean
   canManagePayment: boolean
@@ -48,6 +52,8 @@ export default function MusuboBilling({ pricing, invoices, invoiceFailed, onRetr
   const openInvoices = invoices?.filter((invoice) => invoice.status === 'open').length ?? null
   const firstCharge = pricing.status === 'awaiting_first_line' ? 'LINE接続後に確定'
     : shortDate(pricing.firstChargeDate)
+  const invoiceUnreachable = invoiceError instanceof ApiError && invoiceError.status === 502
+  const invoiceSharedCopy = isForbiddenOrRateLimited(invoiceError)
   return <div className={styles.page} data-design="MusuboBilling">
     <KpiBand appearance="cards" maxColumns={4}>
       <KpiCard title="今月の請求" value={null} valueText={pricing.status === 'trialing' ? '¥0' : '確認中'} unit="" detail="" />
@@ -64,23 +70,23 @@ export default function MusuboBilling({ pricing, invoices, invoiceFailed, onRetr
           <li className={styles.lineRow} key={line.id}><span className={styles.itemName}>{line.name}</span><span className={styles.lineActions}>
             <span className={styles.active}>{pricing.lineRemoval?.lineAccountId === line.id
               ? '利用終了予約中' : '利用中'}</span>
-            {canManagePayment && pricing.activeLines.length === 2 && !pricing.quoteId
+            {pricing.activeLines.length === 2 && !pricing.quoteId
               && (!pricing.lineRemoval || pricing.lineRemoval.lineAccountId === line.id)
-              ? <Button type="button" variant="text" onClick={() => setRemovalLineId(line.id)}>
-                {pricing.lineRemoval ? '予約を確認' : '利用を終了'}</Button> : null}
+              ? <PermissionGatedButton allowed={canResumeLine} need="owner" type="button" variant="text" onClick={() => setRemovalLineId(line.id)}>
+                {pricing.lineRemoval ? '予約を確認' : '利用を終了'}</PermissionGatedButton> : null}
           </span></li>)}</ul>
           : <p className={styles.muted}>まだLINEは接続されていません。</p>}
-        {pricing.status !== 'ended' && canManagePayment ? <div className={styles.actions}>
+        {pricing.status !== 'ended' ? <div className={styles.actions}>
           {pricing.terminationPhase === 'scheduled' || pricing.terminationPhase === 'ending'
-            ? <Button variant="secondary" href="/hq/billing/last-line-end">利用終了の状況を確認</Button>
+            ? <PermissionGatedButton allowed={canResumeLine} need="owner" variant="secondary" href="/hq/billing/last-line-end">利用終了の状況を確認</PermissionGatedButton>
             : <>
-          <Button href={pricing.status === 'awaiting_first_line' ? '/hq/onboarding/card' : '/hq/billing/line-addition'}>
+          <PermissionGatedButton allowed={canManagePayment} need="tenantWide" href={pricing.status === 'awaiting_first_line' ? '/hq/onboarding/card' : '/hq/billing/line-addition'}>
             {pricing.status === 'awaiting_first_line' ? '利用開始の準備へ' : 'LINEを追加する'}
-          </Button>
-          {pricing.activeLines.length === 1 && <Button variant="secondary" href="/hq/billing/last-line-end">最後のLINEの利用を終了する</Button>}
+          </PermissionGatedButton>
+          {pricing.activeLines.length === 1 && <PermissionGatedButton allowed={canResumeLine} need="owner" variant="secondary" href="/hq/billing/last-line-end">最後のLINEの利用を終了する</PermissionGatedButton>}
           </>}
         </div> : null}
-        {pricing.status === 'ended' && canManagePayment ? <div className={styles.actions}>
+        {pricing.status === 'ended' ? <div className={styles.actions}>
           <PermissionGatedButton allowed={canResumeLine} need="owner" href="/hq/billing/resume">LINEの利用を再開する</PermissionGatedButton>
         </div> : null}
       </Card>
@@ -96,12 +102,25 @@ export default function MusuboBilling({ pricing, invoices, invoiceFailed, onRetr
           <p className={styles.muted}>申込時の友だち数による概算です。確定額は接続後に確認できます。</p>
         </> : <p className={styles.muted}>接続するLINEと料金条件が確定すると表示されます。</p>}
         {pricing.firstChargeDate ? <p className={styles.date}>初回請求予定日：{shortDate(pricing.firstChargeDate)}</p> : null}
-        {portalAvailable ? <PermissionGatedButton allowed={canManagePayment} type="button" variant="text" onClick={onPortal}>カード情報を確認・変更 →</PermissionGatedButton> : null}
+        {portalAvailable ? <PermissionGatedButton allowed={canManagePayment} need="tenantWide" type="button" variant="text" onClick={onPortal}>カード情報を確認・変更 →</PermissionGatedButton> : null}
       </Card>
     </div>
     <section className={styles.history}>
       <h2 className={styles.heading}>支払い履歴</h2>
-      {invoiceFailed ? <div className={styles.historyState}>支払い履歴を読み込めませんでした。<Button type="button" variant="text" onClick={onRetry}>再読み込み</Button></div>
+      {invoiceFailed ? (
+        isForbidden(invoiceError) ? (
+          <BillingForbidden ask="hq" />
+        ) : (
+          <ListState
+            permissionScope="hq"
+            kind="error"
+            title={invoiceUnreachable ? '決済サービスにつながりませんでした' : invoiceSharedCopy ? undefined : '支払い履歴を読み込めませんでした'}
+            description={invoiceUnreachable ? '少し待って、もう一度読み込んでください。' : invoiceSharedCopy ? undefined : '通信の状態を確認して、もう一度お試しください。'}
+            error={invoiceError ?? undefined}
+            onRetry={onRetry}
+          />
+        )
+      )
         : invoices?.length ? <ul className={styles.invoiceList}>{invoices.map((invoice) =>
           <li className={styles.invoiceRow} key={invoice.id}><span className={styles.itemName}>{invoice.description ?? invoice.number ?? '請求'}</span>
             <strong>{formatYen(invoice.amountYen)}</strong>
