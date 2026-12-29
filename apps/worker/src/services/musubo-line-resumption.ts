@@ -136,6 +136,11 @@ export async function reconcileMusuboLineResumption(env: WorkerBindings, tenantI
   const nextMonthly = optionsDeferred ? jstDate(new Date(optionsDeferred * 1000)) : periodEnd(options);
   const nextAnnual = billing.billing_interval === 'year'
     ? coreDeferred ? jstDate(new Date(coreDeferred * 1000)) : periodEnd(core) : null;
+  // 前の追加料金の請求を、後から見分けられるようにしてから、契約を入れ替える。
+  await env.DB.prepare(`INSERT OR IGNORE INTO musubo_past_options_subscriptions (subscription_id,tenant_id,created_at)
+    SELECT options_subscription_id,tenant_id,? FROM musubo_tenant_billing
+    WHERE tenant_id=? AND options_subscription_id IS NOT NULL AND options_subscription_id<>?`)
+    .bind(activatedAt, tenantId, options.id).run();
   // 前の終了の申込みも消す。残すと、定期処理が新しい契約を取り消してしまう。
   const updates = await env.DB.batch([
     env.DB.prepare(`UPDATE musubo_tenant_billing SET status=?,core_subscription_id=?,

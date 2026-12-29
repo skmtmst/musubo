@@ -1,6 +1,9 @@
 export const AGENCY_BASELINE = [
-  'GET /api/ops/rates',
-  'PUT /api/ops/rates/agency-reward',
+  'GET /api/ops/agency-reward-patterns',
+  'POST /api/ops/agency-reward-patterns',
+  'PUT /api/ops/agency-reward-patterns/{id}',
+  'PUT /api/ops/agency-reward-patterns/{id}/standard',
+  'POST /api/ops/agency-reward-patterns/{id}/delete',
   'GET /api/ops/agencies',
   'POST /api/ops/agencies',
   'GET /api/ops/agencies/{id}',

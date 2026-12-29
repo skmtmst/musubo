@@ -68,6 +68,7 @@
 - [むすぼん（質問の読み取りと聞き返し）の反映履歴](release-log/unreleased/698-claude-musubot-reading.md)
 - [AI連携と「連携」の画面の反映履歴](release-log/unreleased/698-claude-ai-connect.md)
 - [お店のメールから返信の反映履歴](release-log/unreleased/702-claude-store-email-reply.md)
+- [代理店報酬を何個でも作れるようにした反映履歴](release-log/unreleased/717-claude-agency-reward.md)
 - [#714の点検を直した反映履歴](release-log/unreleased/718-claude-714-followup.md)
 - [一斉配信を作る画面を5つの手順に分けた反映履歴](release-log/unreleased/714-claude-broadcast-easy.md)
 - [公開サイトの言葉と文字を作り直した反映履歴](release-log/unreleased/721-claude-site-copy-mincho.md)

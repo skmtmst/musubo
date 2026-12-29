@@ -98,7 +98,6 @@ const DOCUMENT_ONLY_LABELS = [
   ['/ops/applications', '申込アカウント（運営）'],
   ['/ops/tenants', '契約先アカウント（運営）'],
   ['/ops/agencies', '代理店（運営）'],
-  ['/ops/rates', '手数料・報酬の設定（運営）'],
   ['/ops/support', 'お問い合わせ（運営）'],
   ['/ops/announcements', 'お知らせ（運営）'],
   ['/ops/audit', '監査ログ（運営）'],
