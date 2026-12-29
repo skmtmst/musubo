@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import { INTEGRATION_API_SCOPES } from '@line-crm/db';
 import { webhooks } from './webhooks.js';
 
 const stepUp = vi.hoisted(() => vi.fn(async () => true));
@@ -116,4 +117,38 @@ it('割当先を限定した管理者は、範囲外の作成・通常編集・�
   expect(contents()).toEqual(before);
   // 同じ管理者の許可された店は、範囲を誤って狭めず通す。
   expect((await request('admin', '/api/webhooks/outgoing/out1?lineAccountId=a1', 'PUT', { name: '本店の編集' })).status).toBe(200);
+});
+
+it.each(['incoming', 'outgoing'])('容量制限を本物の編集入口でも先に適用する: %s', async direction => {
+  const id = direction === 'incoming' ? 'in1' : 'out1';
+  const response = await request('admin', `/api/webhooks/${direction}/${id}`, 'PUT', {secret:null,name:'x'.repeat(256*1024)});
+  expect(response.status).toBe(413);
+  expect(stepUp).not.toHaveBeenCalled();
+});
+it.each([
+  ['/api/webhooks/incoming', {name:'見本',lineAccountId:'missing'}],
+  ['/api/webhooks/outgoing', {name:'見本',url:'https://example.test/hook',lineAccountId:'missing'}],
+  ['/api/webhooks/api-tokens', {name:'見本',scopes:['friends:read'],lineAccountId:'missing'}],
+  ['/api/webhooks/maintenance/secret-backfill', {lineAccountId:'missing'}],
+])('対象を確認してから本人確認する: %s', async (path, body) => {
+  const response = await request('owner', path, 'POST', body);
+  expect([400,403,404,422]).toContain(response.status);
+  expect(stepUp).not.toHaveBeenCalled();
+});
+
+it.each(['/api/webhooks/incoming', '/api/webhooks/outgoing', '/api/webhooks/api-tokens', '/api/webhooks/maintenance/secret-backfill'])('入力を確かめてから本人確認する: %s', async path => {
+  const response = await request('owner',path,'POST',{name:'',lineAccountId:'a1',batchSize:0});
+  expect([400,422]).toContain(response.status);
+  expect(stepUp).not.toHaveBeenCalled();
+});
+it.each([
+  ['/api/webhooks/incoming', {name:'見本',lineAccountId:'a1'}],
+  ['/api/webhooks/outgoing', {name:'見本',url:'https://example.test/hook',lineAccountId:'a1'}],
+  ['/api/webhooks/api-tokens', {name:'見本',scopes:[INTEGRATION_API_SCOPES[0]],lineAccountId:'a1'}],
+  ['/api/webhooks/maintenance/secret-backfill', {lineAccountId:'a1'}],
+])('本人確認が終わるまで書き込まない: %s', async (path,body) => {
+  stepUp.mockResolvedValueOnce(false);
+  const before=contents();
+  expect((await request('owner',path,'POST',body)).status).toBe(401);
+  expect(contents()).toEqual(before);
 });

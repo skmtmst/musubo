@@ -36,6 +36,6 @@ export async function reconcileMilestoneVisit(db:D1Database,cardId:string,kind:'
  const tags=(await db.prepare('SELECT t.name FROM tags t JOIN friend_tags ft ON ft.tag_id=t.id WHERE ft.friend_id=?').bind(visit.friend_id).all<{name:string}>()).results.map(t=>t.name);
  const counted=await db.prepare(`SELECT 1 FROM visit_stamp_entries e WHERE ${scope.sql} AND (e.kind IN('visit','paper') OR (e.kind='restore' AND e.visit_key IS NOT NULL)) AND e.delta>0 AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id) LIMIT 1`).bind(...scope.args).first();
  const count=kind==='booking'?1:calculateVisitStamps(s,checkout?.amount??0,visit.occurred_at,!(counted||ctx.member.erased_visit_proof),tags);if(!count)return;
- const operation=await acceptStampAward(db,ctx,{cardId,friendId:visit.friend_id!,accountId:visit.account_id,count,requestId:'auto:'+key,visitKey:key,kind:'visit',reason:'来店から自動押印',actorId:null,at:visit.occurred_at},guard);
+ const operation=await acceptStampAward(db,ctx,{notify:true,cardId,friendId:visit.friend_id!,accountId:visit.account_id,count,requestId:'auto:'+key,visitKey:key,kind:'visit',reason:'来店から自動押印',actorId:null,at:visit.occurred_at},guard);
  if(operation.status==='pending')throw pendingOperationError('押印を処理中です。同じ来店をもう一度確認してください',operation.parent_operation_id??operation.id);
 }

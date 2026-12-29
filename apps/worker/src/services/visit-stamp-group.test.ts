@@ -1,3 +1,4 @@
+import { stampReadScope } from './visit-stamp-read-scope.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { VisitStampCardInput, VisitStampSettings, VisitStampWallet } from '@line-crm/shared';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
@@ -551,4 +552,26 @@ describe('共通カードへ移した後に、移す前の記録を訂正する'
     expect((await open(id, 'm1', 'main')).progress).toBe(1);
     expect((await open(id, 'm1', 'main')).progress).toBe(1);
   });
+});
+
+it('読み取りをまとめても共通カードの店舗別QRと特典使用は二重にならず数が残る', async () => {
+  qrReady();
+  const { id } = await group({ settings: { ...base, mode: 'amount' } });
+  const { store } = (await readStoreGroupCard(f.db, 'a', 'cafe'))!;
+  await saveStoreRules(f.db, 'a', 'cafe', { ...store.rules, amountUnit: 500 }, store.version);
+  await open(id, 'c1', 'cafe');
+  const db = stampReadScope(f.db);
+  const qr = await issueStampQr(db, id, 'cafe', 'hq', 'staff', { requestId: 'shared-q', sessionId: 'shared-s', amount: 3000 });
+  expect(qr.count).toBe(6);
+  expect(await redeemStampQr(db, 'cafe', 'c1', tokenOf(qr), 'shared-r')).toMatchObject({ status: 'success', awarded: 6 });
+  expect(await redeemStampQr(db, 'cafe', 'c1', tokenOf(qr), 'shared-r')).toMatchObject({ status: 'success', alreadyCounted: true });
+  expect(await redeemStampQr(db, 'cafe', 'c2', tokenOf(qr), 'other-r')).toMatchObject({ status: 'invalid', reason: 'used' });
+  const wallet = await stampWallet(db, id, 'c1', 'cafe');
+  const offer = await offerStampReward(db, id, 'c1', 'cafe', 'five', 'shared-o', wallet.issuedCardId);
+  await useStampReward(db, offer.id, 'c1', 'cafe', 'hq', '1234');
+  await expect(useStampReward(db, offer.id, 'c1', 'cafe', 'hq', '1234')).rejects.toMatchObject({ status: 409 });
+  expect(await stampWallet(db, id, 'c1', 'cafe')).toMatchObject({ progress: 6, issuedCardId: wallet.issuedCardId });
+  expect(status(await stampWallet(db, id, 'c1', 'cafe'), 5)).toBe('used');
+  expect((await open(id, 'm1', 'main')).progress).toBe(6);
+  expect((await open(id, 'c2', 'cafe')).progress).toBe(0);
 });

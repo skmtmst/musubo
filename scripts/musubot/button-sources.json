@@ -1184,6 +1184,7 @@
     "v8/visit-stamps/milestone-dialogs.tsx",
     "v8/visit-stamps/milestone-summary.tsx",
     "v8/visit-stamps/qr.tsx",
+    "v8/visit-stamps/stamp-notification-card.tsx",
     "v8/visit-stamps/stamp-places.tsx",
     "v8/visit-stamps/store-group.tsx",
     "v8/visit-stamps/unsettled-notice.tsx",

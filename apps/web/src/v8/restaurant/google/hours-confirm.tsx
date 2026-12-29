@@ -9,14 +9,14 @@ import { PageHeading } from '@/components/templates/page-frame'
 import Notice from '@/components/shared/notice'
 import type { GoogleChange, GoogleDayHours, GoogleProfileData, GoogleWeeklyHours } from '@/lib/restaurant-google-api'
 import { hoursText,dateLabel } from './hours-model'
-import { WEEKDAY_JA } from './format'
+import { WEEKDAY_JA, regularHoursKnown } from './format'
 import { HoursServiceConfirm } from './hours-service-confirm'
 import styles from './hours.module.css'
 
 export function HoursConfirm({ headingInFrame = false, data, workspace, changes, onBack, onSend, busy, disabled, lockedReason, error }: { headingInFrame?:boolean;data:GoogleProfileData;workspace:HoursWorkspace;changes:GoogleChange[];onBack:()=>void;onSend:()=>void;busy:boolean;disabled:boolean;lockedReason?:string;error:string }) {
  const rows=useMemo(()=>changes.flatMap(change=>{
   if(change.kind==='special_hours'){const after=Array.isArray(change.after)?(change.after as GoogleDayHours[]):[];const before=Array.isArray(change.before)?(change.before as GoogleDayHours[]):[];return after.map(day=>({key:`${change.id}-${day.date}`,label:dateLabel(day.date,data.today.date),before:hoursText(before.find(d=>d.date===day.date)?.periods??[]),after:day.remove?`通常 ${hoursText(day.periods)}`:day.closed?'休業':hoursText(day.periods)}))}
-  if(change.kind==='regular_hours')return HOURS_WEEKDAYS.filter(d=>'weekdays' in change.target&&change.target.weekdays.includes(d)).map(d=>({key:`${change.id}-${d}`,label:`毎週 ${WEEKDAY_JA[d]}曜日`,before:hoursText((change.before as GoogleWeeklyHours)[d]??[],'定休日'),after:hoursText((change.after as GoogleWeeklyHours)[d]??[],'定休日')}))
+  if(change.kind==='regular_hours')return HOURS_WEEKDAYS.filter(d=>'weekdays' in change.target&&change.target.weekdays.includes(d)).map(d=>({key:`${change.id}-${d}`,label:`毎週 ${WEEKDAY_JA[d]}曜日`,before:hoursText((change.before as GoogleWeeklyHours)[d]??[],regularHoursKnown(data.profile)?'定休日':'確認できません'),after:hoursText((change.after as GoogleWeeklyHours)[d]??[],'定休日')}))
   return []
  }),[changes,data])
  const dates=[...new Set(changes.filter(c=>c.kind==='special_hours').flatMap(c=>Array.isArray(c.after)?(c.after as GoogleDayHours[]).map(d=>d.date):[]))].sort()

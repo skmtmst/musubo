@@ -1141,7 +1141,7 @@ describe('店の切り替え × 返事の遅れ × 結果（前の店の返事�
     await waitFor(() => expect(seat.mine).toHaveBeenLastCalledWith('st', 'h-1'));
     if (result === 'confirmed') {
       expect(await screen.findByText('ご予約を受け付けました')).toBeTruthy();
-      expect(screen.getByText(STORE_A.name, { exact: false })).toBeTruthy();
+      expect(screen.getByText(STORE_A.name, { exact: false, selector: 'dd' })).toBeTruthy();
       expect(screen.queryByText(STORE_B.name, { exact: false })).toBeNull();
       await waitFor(async () => expect(await storedUnconfirmedHold('st')).toBeNull());
     } else if (result === 'unknown') {

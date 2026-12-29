@@ -71,7 +71,7 @@ export const accountEmailPaths = {
   },
   '/api/account-email/{accountId}/inbox': { get: {
     ...operation('接続中の店舗メールの一覧・検索・件数'),
-    parameters: [account, { name: 'sort', in: 'query', schema: { type: 'string', enum: ['latest'] }, description: 'latestは未読に関わらず最新順。省略時は未読優先。' }],
+    parameters: [account, ...['afterAt','afterId'].map(name=>({name,in:'query',schema:{type:'string'},description:'oldestの続き。両方を指定する。'})), { name: 'sort', in: 'query', schema: { type: 'string', enum: ['latest', 'oldest'] }, description: 'latestは未読に関わらず最新順。省略時は未読優先。oldestは未返信を古い順に返す。nextCursorのafterAt・afterIdをそのまま次回へ渡す。' }],
   } },
   '/api/account-email/{accountId}/threads/{id}': { get: operation('店舗メール会話の履歴と添付情報', true) },
   '/api/account-email/{accountId}/threads/{id}/replies': {

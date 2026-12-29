@@ -227,6 +227,9 @@ describe('未対応一覧のDBページング', () => {
     expect(result.rows).toHaveLength(25);
     expect(observed.map((query) => query.returnedRows).sort((a, b) => a - b)).toEqual([1, 25]);
     expect(observed.every((query) => !query.sql.includes('SELECT ml.friend_id, ml.message_type'))).toBe(true);
+    const countQuery = observed.find(query => /SELECT COUNT/.test(query.sql))!;
+    const countPlan = sqlite.prepare(`EXPLAIN QUERY PLAN ${countQuery.sql}`).all(...countQuery.params) as Array<{detail:string}>;
+    expect(countPlan[0].detail).toContain('idx_chats_unanswered_page');
     const pageQuery = observed.find((query) => query.sql.includes('LIMIT ? OFFSET ?'))!;
     const plan = sqlite.prepare(`EXPLAIN QUERY PLAN ${pageQuery.sql}`).all(...pageQuery.params) as Array<{
       detail: string;
@@ -271,4 +274,18 @@ describe('未対応一覧のDBページング', () => {
     expect(observed).toHaveLength(1);
     expect(observed[0]?.sql).not.toContain('messages_log');
   });
+
+it('古い未返信を全件から選び同時刻でも昇順カーソルで欠落せず進む', async () => {
+  for(let i=0;i<405;i++) addConversation({id:`sample-${String(i).padStart(3,'0')}`,actionableAt:'2026-09-01T10:00:00+09:00',content:'質問'});
+  const opts={oldestFirst:true,pageSize:200,allowedAccountIds:['a1'],canSeeUnassigned:false};
+  const first=await computeUnansweredInbox(db,opts);
+  expect(first.rows[0].friendId).toBe('sample-000');
+  expect(first.rows).toHaveLength(200);
+  const second=await computeUnansweredInbox(db,{...opts,after:{at:first.nextCursor!.beforeAt,id:first.nextCursor!.beforeId}});
+  const third=await computeUnansweredInbox(db,{...opts,after:{at:second.nextCursor!.beforeAt,id:second.nextCursor!.beforeId}});
+  expect(third.rows).toHaveLength(5);
+  expect(third.nextCursor).toBeNull();
+  expect(new Set([...first.rows,...second.rows,...third.rows].map(r=>r.friendId)).size).toBe(405);
+});
+
 });

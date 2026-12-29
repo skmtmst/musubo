@@ -387,7 +387,8 @@ describe('確認の段の「自分に送ってみる」', () => {
     expect(sendApi).not.toHaveBeenCalled()
     expect(dialog().textContent).toContain('自分に送る')
     await confirmTestSend()
-    expect(updateApi).toHaveBeenCalledTimes(1)
+    // 何も変えていない下書きは保存しない。版が進むと、承認する人が古い版として断られる。
+    expect(updateApi).not.toHaveBeenCalled()
     expect(sendApi).toHaveBeenCalledWith('draft-1', ['r1'])
     expect(container.querySelector('#broadcast-step-confirm')!.textContent).toContain('テスト送信が届きました')
   })

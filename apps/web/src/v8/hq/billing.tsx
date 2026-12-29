@@ -192,7 +192,7 @@ function BillingInner() {
       {error ? <Notice tone="danger" message={error} /> : null}
       <MusuboBilling pricing={summary.newPricing} invoices={invoices} invoiceFailed={invoiceFailed}
         onRetry={() => void load(true)} portalAvailable={summary.portalAvailable}
-        canManagePayment={canAdministerRole(role)} onPortal={() => { void portal() }} />
+        canManagePayment={canAdministerRole(role)} canResumeLine={role === 'owner'} onPortal={() => { void portal() }} />
     </>, false)
   }
 

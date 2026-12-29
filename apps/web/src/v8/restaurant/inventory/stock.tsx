@@ -527,7 +527,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
       ) : null}
       {conflict ? (
         <SaveConflictBand
-          title={`${conflict.who}が${conflict.at ? ` ${conflict.at} に` : ''}予約枠・在庫を保存しました`}
+          title={`${conflict.who}が${conflict.at ? ` ${conflict.at} に` : ''}予約枠・休業日を保存しました`}
           description={`このまま保存すると、${conflict.who}の変更（${conflict.scope}）が消えます`}
           onCompare={() => setDiffOpen(true)} onReload={reloadLatest} />
       ) : null}

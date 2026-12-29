@@ -36,12 +36,14 @@ describe('copyLineAccountSettings', () => {
     raw.prepare("INSERT INTO scenario_actions (id, scenario_id, hook, step_id, action_type, config_json) VALUES ('action-1', 'scenario-1', 'step_sent', 'step-1', 'scenario', '{\"scenarioId\":\"scenario-2\",\"stepId\":\"step-1\"}')").run();
     raw.prepare("INSERT INTO friends (id, line_user_id, display_name, line_account_id) VALUES ('friend-1', 'U1', '友だち', 'source')").run();
 
+    raw.prepare("INSERT INTO account_settings (id,line_account_id,key,value) VALUES ('stamp-notice','source','visit_stamp.award_notification_v1','{\"version\":1,\"data\":{\"enabled\":true}}')").run();
     await copyLineAccountSettings(db, 'source', 'target', [
       'accountSettings',
       'autoReplies',
       'scenarios',
     ]);
 
+    expect(raw.prepare("SELECT COUNT(*) AS count FROM account_settings WHERE line_account_id='target' AND key='visit_stamp.award_notification_v1'").get()).toEqual({count:0});
     expect(raw.prepare("SELECT value FROM account_settings WHERE line_account_id = 'target' AND key = 'sidebar.order'").get()).toEqual({ value: '[]' });
     expect(raw.prepare("SELECT value FROM account_settings WHERE line_account_id = 'target' AND key = 'feature.specialized.catalog'").get()).toEqual({ value: '[]' });
     expect(raw.prepare("SELECT COUNT(*) AS count FROM account_settings WHERE line_account_id = 'target' AND key = 'inbox_email_legacy_enabled'").get()).toEqual({ count: 0 });

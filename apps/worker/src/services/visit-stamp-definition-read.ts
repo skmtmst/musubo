@@ -1,16 +1,21 @@
+import {stampDefinitionRead} from './visit-stamp-read-scope.js';
 import type {VisitStampCard,VisitStampSettings,VisitStampRewardRule} from '@line-crm/shared';
 import {StampError,stampId} from './visit-stamp-rules.js';
 export interface CardRow {id:string;tenant_id:string;name:string;settings_json:string;active:number;version:number;reward_rule:VisitStampRewardRule;series_id:string|null;is_current:number;group_policy_json?:string|null}
 export const stampSeriesId=(card:CardRow)=>card.series_id??card.id;
 export async function rawStampCard(db:D1Database,id:string,tenantId?:string):Promise<CardRow>{
+ return stampDefinitionRead(db,JSON.stringify(['rawStampCard',stampId(id),tenantId??null]),async()=>{
  const row=await db.prepare('SELECT * FROM visit_stamp_cards WHERE id=? AND (? IS NULL OR tenant_id=?)').bind(stampId(id),tenantId??null,tenantId??null).first<CardRow>();
  if(!row)throw new StampError('カードが見つかりません',404);return row;
+ });
 }
 export async function latestStampCard(db:D1Database,id:string,tenantId?:string):Promise<CardRow>{
+ return stampDefinitionRead(db,JSON.stringify(['latestStampCard',stampId(id),tenantId??null]),async()=>{
  const row=await db.prepare(`SELECT latest.* FROM visit_stamp_cards original JOIN visit_stamp_cards latest
  ON COALESCE(latest.series_id,latest.id)=COALESCE(original.series_id,original.id) AND latest.is_current=1
  WHERE original.id=? AND (? IS NULL OR original.tenant_id=?)`).bind(stampId(id),tenantId??null,tenantId??null).first<CardRow>();
  if(!row)throw new StampError('カードが見つかりません',404);return row;
+ });
 }
 export async function stampCard(db:D1Database,id:string,tenantId?:string):Promise<CardRow>{
  const card=await rawStampCard(db,id,tenantId),live=card.is_current?card:await latestStampCard(db,id,tenantId);
