@@ -115,6 +115,8 @@
   display: flex;
   flex-direction: column;
 }
+/* 知らせと下の一覧の間。見出しの下と同じ空き。 */
+.sectionNote { padding-bottom: var(--tpl-toolbar-gap); }
 .sectionHead {
   display: flex;
   align-items: center;

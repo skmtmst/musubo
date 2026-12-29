@@ -10,6 +10,7 @@ import { jstCalendar as japanCalendar } from '@/lib/jst-datetime'
  * 動きは写し元と同じ（変えるときは両方を直す）。
  */
 import { api, type ConversionApprovalItem } from '@/lib/api'
+import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { formatDay, formatNumber } from '@/lib/format'
 import { formatDate as polishFormatDate } from '@/lib/format'
 
@@ -182,6 +183,8 @@ export function listAllConversionApprovals(
   options: { accountId?: string | null; fresh?: boolean } = {},
 ): Promise<{ items: ConversionApprovalItem[]; truncated: boolean }> {
   const key = `${options.accountId ?? ''}\u0000${status}\u0000${startOffset}`
+  /* 通信の層も取得中の同じ読み取りを使い回すので、そちらも捨ててから読む。 */
+  if (options.fresh) invalidateApiReads('/api/conversions/approvals')
   const running = options.fresh ? undefined : runningApprovalLoads.get(key)
   if (running) return running
   const request = fetchAllConversionApprovals(status, startOffset)
