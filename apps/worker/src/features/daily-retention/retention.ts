@@ -4,7 +4,7 @@ import type { Env } from '../../worker-env.js';
 import { inquiryRetentionCounts, purgeInquiries } from './inquiries.js';
 
 const DAY = 86_400_000;
-// 行ごとの処理は20件。単文のログイン/監査処理は1000件でも呼出数を増やさず、D1/R2合計90回。
+// 行ごとの処理は20件。単文のログイン/監査処理は1000件でも呼出数を増やさず、D1/R2合計91回。
 const MAX_RETENTION_PER_CATEGORY = 20;
 const MAX_RETENTION_PER_STATEMENT = 1000;
 const JST_OFFSET = 9 * 3_600_000;

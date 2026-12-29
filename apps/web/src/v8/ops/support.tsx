@@ -317,7 +317,7 @@ export default function OpsSupportV8() {
   }, [loadTenants])
 
   useEffect(() => { void loadSummary() }, [loadSummary])
-  // 件数を読み直した時は、左のメニューの札も一緒に数え直す。
+  // 件数を読んだら、左のメニューの札も一緒に読み直す。
   useEffect(() => { if (summary) window.dispatchEvent(new Event(OPS_COUNTS_CHANGED)) }, [summary])
   useEffect(() => { void loadList() }, [loadList])
   const ticketGeneration = useRef(0)

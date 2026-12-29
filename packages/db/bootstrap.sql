@@ -7188,7 +7188,7 @@ CREATE TABLE ops_inquiry_messages (
   attachments TEXT NOT NULL DEFAULT '[]',
   dropped_attachments INTEGER NOT NULL DEFAULT 0,
   delivery TEXT NOT NULL CHECK(delivery IN ('received','sending','sent','failed')),
-  -- 送れた時に進める状態。送れなかった返信を送り直した時にも使う。
+  -- 送れた時に進める状態。送れなかった返信を、もう一度送る時にも使う。
   next_stage TEXT CHECK(next_stage IN ('new','in_progress','waiting','resolved','closed')),
   attempted_at TEXT,
   message_id TEXT UNIQUE,

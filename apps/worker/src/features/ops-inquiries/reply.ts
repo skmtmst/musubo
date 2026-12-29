@@ -29,7 +29,7 @@ type Staff = { id: string; name: string };
 export async function replyToInquiry(env: Env['Bindings'], inquiry: InquiryRow, staff: Staff, input: { id: string; body: string; nextStage: SupportStage }): Promise<{ message: InquiryMessage; sent: boolean } | null> {
   const message = await beginInquiryReply(env.DB, { inquiryId: inquiry.id, staffId: staff.id, staffName: staff.name, ...input });
   if (message) return { message, sent: await deliver(env, inquiry, message) };
-  // 通信が切れて押し直した時は、前の結果をそのまま返す。
+  // 通信が切れて送信が重なる時は、1回目の結果をそのまま返す。
   const before = await getInquiryMessage(env.DB, inquiry.id, input.id);
   return before && before.body === input.body && before.delivery !== 'sending' ? { message: before, sent: before.delivery === 'sent' } : null;
 }

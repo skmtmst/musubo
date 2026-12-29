@@ -31,7 +31,7 @@ export async function purgeInquiries(env: Env['Bindings'], limit: number, now = 
   let changed = 0;
   for (const { id } of candidates.results) {
     const eligible = `SELECT i.id FROM ops_inquiries i WHERE i.id = ? AND ${expired}`;
-    // 選んだ後に続きが届いた件や、お問い合わせに戻した件には触れない。
+    // 選んだ後に続きが届いた件や、迷惑の疑いから外れた件には触れない。
     if (!await db.prepare(eligible).bind(id, ...bound(cut)).first()) continue;
     await deleteInquiryFiles(env.IMAGES, id);
     const results = await db.batch([

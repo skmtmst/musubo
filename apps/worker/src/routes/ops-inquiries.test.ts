@@ -194,7 +194,7 @@ describe('運営からの返信', () => {
     expect(replies.map((r) => r.status).sort()).toEqual([201, 409]);
     expect(sent).toHaveLength(2);
   });
-  it('同じ番号で押し直した返信は、送らずに前の結果を返す', async () => {
+  it('同じ番号の返信は1回だけ送り、2回目は1回目の結果を返す', async () => {
     await submit();
     const [{ id }] = await list();
     const input = json({ body: '返信', requestId: crypto.randomUUID() });

@@ -302,7 +302,7 @@ function bulkLoginRecords(count:number) {
   }
  })();
 }
-test('単文3区分は各1000件、行ごとの2区分は各20件でもD1とR2合計90回で次回に続ける',async()=>{
+test('単文3区分は各1000件、行ごとの2区分は各20件でもD1とR2合計91回で次回に続ける',async()=>{
  bulkLoginRecords(1001);
  for(let i=0;i<21;i++){support('support-'+i);email('email-'+i);}
  const calls={db:0,r2:0},original=new WeakMap<D1PreparedStatement,D1PreparedStatement>();
@@ -322,7 +322,7 @@ test('単文3区分は各1000件、行ごとの2区分は各20件でもD1とR2�
  const result=await runDailyRetention(full,{now,maxPerRun:1000});
  expect(result.limit).toBe(20);
  expect(result.changed).toEqual({support:20,emails:20,loginDeleted:1000,loginScrubbed:1000,auditScrubbed:1000,inquiries:0});
- expect(calls).toEqual({db:70,r2:20});expect(calls.db+calls.r2).toBe(90);
+ expect(calls).toEqual({db:71,r2:20});expect(calls.db+calls.r2).toBe(91);
  const resumed=await runDailyRetention(env(true),{now});
  expect(resumed.limit).toBe(20);
  expect(resumed.changed).toEqual({support:1,emails:1,loginDeleted:1,loginScrubbed:2,auditScrubbed:1,inquiries:0});

@@ -165,7 +165,7 @@ opsInquiries.post('/api/ops/support/tickets/:id/spam', forInquiryWrite(async (c)
   if (Boolean(before.spam_reason) !== body.spam) {
     const after = (await setInquirySpam(c.env.DB, before, body.spam ? MANUAL_SPAM_REASON : null))!;
     await audit(c, 'ticket.spam', after, { spam: body.spam });
-    // お問い合わせに戻した時は、まだ送っていない受け付けのメールを送る。
+    // お問い合わせに戻す時は、まだ送っていない受け付けのメールを送る。
     if (!body.spam) await sendReceived(c.env, after);
   }
   return c.json({ success: true, data: { ticketLabel: formatTicketNo(before.ticket_no) } });

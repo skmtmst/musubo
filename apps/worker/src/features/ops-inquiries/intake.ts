@@ -17,7 +17,7 @@ export type IntakeResult = 'accepted' | 'too_many_hour' | 'too_many_day';
 export async function acceptInquiryForm(
   env: Env['Bindings'], form: InquiryForm, ip: string | null, later: (work: Promise<unknown>) => void,
 ): Promise<IntakeResult> {
-  // 通信が切れて押し直した時は、同じ番号で届く。回数にも数えない。
+  // 通信が切れて送信が重なる時は、同じ番号で届く。回数にも数えない。
   if (await hasInquiryRequest(env.DB, form.requestId)) return 'accepted';
   if (await bumpAuthThrottle(env.DB, `inquiry:ip:${await sha256Hex(networkOf(ip))}`, HOUR_MS) > IP_PER_HOUR) return 'too_many_hour';
   if (await bumpAuthThrottle(env.DB, `inquiry:mail:${await sha256Hex(form.email)}`, 24 * HOUR_MS) > EMAIL_PER_DAY) return 'too_many_day';
