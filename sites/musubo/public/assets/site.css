@@ -1,3 +1,6 @@
+@font-face{font-family:"Shippori Mincho B1";font-weight:500;font-display:swap;src:url(/assets/fonts/Medium.woff2) format("woff2")}
+@font-face{font-family:"Shippori Mincho B1";font-weight:700;font-display:swap;src:url(/assets/fonts/Bold.woff2) format("woff2")}
+@font-face{font-family:"Shippori Mincho B1";font-weight:800;font-display:swap;src:url(/assets/fonts/ExtraBold.woff2) format("woff2")}
 /* musubo service site — top page from the "musubo Top Page" Claude Design handoff, plus sub pages.
    CSP is style-src 'self': never rely on style="" attributes (build.mjs moves them into classes). */
 :root {
@@ -835,3 +838,7 @@ body.sub :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; 
   body.sub .site-foot { grid-template-columns: 1fr 1fr; gap: 28px 24px; margin-top: 72px; }
   body.sub .site-foot .fb { grid-column: 1 / -1; }
 }
+
+/* 下層ページも、本文から明朝にそろえる */
+body.sub, body.sub button, body.sub input, body.sub textarea, body.sub select { font-family: var(--mincho); font-weight: 500; }
+body.sub .doc p, body.sub .doc li, body.sub .doc dd { font-size: 16px; }

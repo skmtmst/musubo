@@ -68,10 +68,12 @@
 - [お店のメールから返信の反映履歴](release-log/unreleased/702-claude-store-email-reply.md)
 - [#714の点検を直した反映履歴](release-log/unreleased/718-claude-714-followup.md)
 - [一斉配信を作る画面を5つの手順に分けた反映履歴](release-log/unreleased/714-claude-broadcast-easy.md)
+- [公開サイトの言葉と文字を作り直した反映履歴](release-log/unreleased/721-claude-site-copy-mincho.md)
 - [LINEのショッピング（Shopify）の反映履歴](release-log/unreleased/714-claude-shopify-shopping.md)
 - [一斉配信で送る日時を決めると人数を数えられない不具合の反映履歴](release-log/unreleased/711-claude-broadcast-count.md)
 - [12/28の列車と利用条件の変更の反映履歴](release-log/unreleased/713-claude-train-1228.md)
 - [利用の再開が取り消される不具合の反映履歴](release-log/unreleased/709-claude-resume-termination.md)
+- [公開サイトの明朝の書体の作り直し方](../sites/musubo/design/README.md) — 文字を足した時の手順。確認 2026-12-29。
 - [公開サイトのトップ（むすぼんの3D）のコード案内](../sites/musubo/home3d/README.md)
 - [公開サイトのトップを3Dのページに置きかえる反映履歴](release-log/unreleased/707-claude-site-3d-home.md)
 - [代理店のしくみ（登録リンク・報酬・代理店の画面）の反映履歴](release-log/unreleased/706-claude-agency.md) — 反映履歴、確認 2026-12-28。
@@ -2461,3 +2463,4 @@
 - [権限不足や一部読み込み失敗の案内保護と予約印刷の自動検査を追加した反映履歴](release-log/unreleased/720-kenta-guards-1228.md) — 反映履歴、確認 2026-12-28。
 - [テンプレートの作成・編集やデリバリー受注などの操作途中と権限表示を直した反映履歴](release-log/unreleased/720-kenta-flow-fixes-1228.md) — 反映履歴、確認 2026-12-28。
 - [過去の予約台帳の案内帯と見出しの間隔を整えた反映履歴](release-log/unreleased/720-kenta-rollback-guide-1228.md) — 反映履歴、確認 2026-12-28。
+- [電話用の画面を自動検査へ足し、登録忘れを見つけられるようにした反映履歴](release-log/unreleased/0000-kenta-guard-gap-1230.md) — 反映履歴、確認 2026-12-30。

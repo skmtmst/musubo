@@ -33,6 +33,9 @@ export const WIDTHS = [1024, 1152, 1440, 1920]
  * ROUTES に /m を入れない・MOBILE_ROUTES に PC の住所を入れない（layout-overflow.test.mjs が守る）。
  */
 export const MOBILE_ROUTES = {
+  'mobile-home': '/m',
+  'mobile-today': '/m/today',
+  'mobile-more': '/m/more',
   'mobile-talk': '/m/chats',
   'mobile-thread': '/m/chats?friend=friend-1',
   'mobile-todo': '/m/todo',
