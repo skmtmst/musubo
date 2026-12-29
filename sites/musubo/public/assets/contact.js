@@ -17,7 +17,8 @@
       line.closest('.ask-field').classList.toggle('bad', Boolean(message));
       return !message;
     };
-    form.addEventListener('change', (e) => { if (rules[e.target.name] && e.target.closest('.bad')) check(e.target.name); });
+    // 入力している間に注意を消す。欄を離れた時に消すと、画面がずれて次の1回が押せないことがある。
+    form.addEventListener('input', (e) => { if (rules[e.target.name] && e.target.closest('.bad')) check(e.target.name); });
     const submit = form.querySelector('.ask-submit');
     /* BOT対策：Cloudflare Turnstile の確認を通るまで、送るボタンは押せない。サーバーでも同じ確認の印を確かめる。 */
     const opened = Date.now();

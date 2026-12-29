@@ -10,7 +10,7 @@ import { PRIORITY_FILTER, SORT_OPTIONS } from './support-list-options'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { notifySaved } from '@/components/shared/toast'
 import { Building2, ChevronLeft, FileText, LogIn, Paperclip, Plus, Send } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type OpsSupportDetail, type OpsSupportPriority, type OpsSupportStage, type OpsSupportSummary, type OpsSupportTicket, type OpsTenantRow } from '@/lib/api'
 import { tenantDetailHref, opsCall, formatDateTime } from '@/components/ops/ops-ui'
 import { elapsedLabel } from '@/v8/ops/support/format'
@@ -112,8 +112,10 @@ export default function OpsSupportV8() {
   const [sort, setSort] = useListUrlValue<'newest' | 'oldest' | 'priority'>('sort', 'priority')
   const [q, setQ] = useState('')
   /** 契約者（管理画面から届く）と、契約前の方（公式サイトのフォームとメールで届く）。 */
-  const [audience, setAudience] = useListUrlValue<'tenant' | 'lead'>('audience', 'tenant')
-  const lead = audience === 'lead'
+  const [audience, setAudience] = useListUrlValue<'tenant' | 'lead' | 'spam'>('audience', 'tenant')
+  /** 迷惑の疑いは「新規のお客さま」の中の、分けて置く場所。 */
+  const spam = audience === 'spam'
+  const lead = audience !== 'tenant'
   const [searchRevision, setSearchRevision] = useState(0)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [detail, setDetail] = useState<OpsSupportDetail | null>(null)
@@ -546,9 +548,15 @@ export default function OpsSupportV8() {
     return true
   }
   const proxyMenuItems = ticket?.lead ? [
-    { id: 'to-tenant', label: '契約者のお問い合わせに移す', icon: <Building2 aria-hidden="true" />, disabled: busy || unknown, lockedReason: lock, onSelect: () => {} },
-    { id: 'spam', label: '迷惑メールにする', tone: 'danger' as const, disabled: busy || unknown, lockedReason: lock, onSelect: () => {} },
+    ticket.lead.spamReason
+      ? { id: 'not-spam', label: '迷惑メールではない', disabled: busy || unknown, lockedReason: lock, onSelect: () => {} }
+      : { id: 'spam', label: '迷惑メールにする', tone: 'danger' as const, disabled: busy || unknown, lockedReason: lock, onSelect: () => {} },
   ] : ticket ? [{ id: 'proxy-login', label: '代理ログイン', icon: <LogIn aria-hidden="true" />, disabled: busy || unknown, lockedReason: lock, onSelect: () => { if (access === 'writer') void impersonate(ticket.tenantId, setBusy, setError) } }] : []
+
+  const showAudience = (key: typeof audience) => {
+    if (audience !== key) leaveGuard.guarded(() => { deepLink.current = null; setSelectedId(null); setTickets([]); setStage('all'); setAudience(key) })
+  }
+  const spamCount = summary?.openByAudience?.spam ?? 0
 
   return (
     <PageFrame kind="list" boardId="P0jhqO" standalone={mobile} skeleton>
@@ -561,8 +569,8 @@ export default function OpsSupportV8() {
         )}
       />
       <div className={styles.audience}><Tabs label="お問い合わせの相手" items={([['tenant', '契約者'], ['lead', '新規のお客さま']] as const).map(([key, label]) => ({
-        label, count: summary?.openByAudience?.[key], current: audience === key,
-        onClick: () => { if (audience !== key) leaveGuard.guarded(() => { deepLink.current = null; setSelectedId(null); setTickets([]); setStage('all'); setAudience(key) }) },
+        label, count: summary?.openByAudience?.[key], current: key === 'lead' ? lead : !lead,
+        onClick: () => showAudience(key),
       }))} /></div>
       <div className={styles.band}><ListPageStats><OpsSupportStats summary={summary} loading={summaryLoading && summary === null} /></ListPageStats></div>
       </div>
@@ -576,6 +584,7 @@ export default function OpsSupportV8() {
 
       <div data-ops-support-detail={selectedId ? '' : undefined} className={`${styles.columns} ${selectedId ? styles.columnsSelected : ''}`}>
         <section aria-label="チケットの一覧" className={styles.list}>
+          {spam ? <Notice tone="info" action={<Button onClick={() => showAudience('lead')}>お問い合わせに戻る</Button>}>迷惑の疑いで分けた物です。30日で自動で消えます。</Notice> : null}
           <ListToolbarFrame layout="stacked">
             <ListToolbarSearchSlot flexible><SearchField key={searchRevision} value={q} disabled={busy || draftSaving} onChange={value => changeListFilter(q, value, () => setQ(value))} onClear={() => changeListFilter(q, '', () => setQ(''))} placeholder="チケットを探す" aria-label="チケットを探す" /></ListToolbarSearchSlot>
             <ListToolbarRow>
@@ -603,7 +612,7 @@ export default function OpsSupportV8() {
           ) : listFailed && tickets.length === 0 ? (
             <ListState permissionScope="hq" kind="error" title="チケットを読み込めませんでした" description={listError || '通信が切れたか、サーバが応えませんでした。'} onRetry={retryList} retrying={loading} />
           ) : tickets.length === 0 ? (
-            <ListState permissionScope="hq" kind="empty" title="チケットがありません" description={lead ? '公式サイトのフォームか、メールで届くと、ここに並びます。' : '契約先が管理画面の「お問い合わせ」から送ると、ここに並びます。'} />
+            <ListState permissionScope="hq" kind="empty" title="チケットがありません" description={spam ? '迷惑の疑いで分けた物は、ここに並びます。' : lead ? '公式サイトのフォームか、メールで届くと、ここに並びます。' : '契約先が管理画面の「お問い合わせ」から送ると、ここに並びます。'} />
           ) : (
             <ul className={styles.tickets} title={total === null ? undefined : `${total}件中 ${tickets.length === 0 ? 0 : 1}〜${tickets.length}件を表示`}>
               {tickets.map((t) => (
@@ -620,6 +629,7 @@ export default function OpsSupportV8() {
               ))}
             </ul>
           )}
+          {lead && !spam && spamCount > 0 ? <Button variant="text" onClick={() => showAudience('spam')}>{`迷惑の疑いを見る（${spamCount}件）`}</Button> : null}
           {mayHaveMore && !loading ? (
             <Button onClick={() => loadMore()} disabled={moreBusy} busy={moreBusy} busyLabel="読み込んでいます…" widthReserve="idle">続きを読み込む</Button>
           ) : null}
@@ -649,6 +659,7 @@ export default function OpsSupportV8() {
                 {ticket.lead ? null : <Button variant="secondary" className={styles.contractLink} href={tenantDetailHref(ticket.tenantId)}><Building2 aria-hidden="true" />契約先を開く</Button>}
                 <div className={styles.moreWrap}><RowMenu label="その他の操作" appearance="outlined" className={styles.outlinedMore} items={proxyMenuItems} /></div>
               </div>
+              {ticket.lead?.spamReason ? <Notice tone="warn" action={<Button lockedReason={lock} disabled={busy || unknown} onClick={() => {}}>迷惑メールではない</Button>}>{`迷惑の疑いで分けました。理由：${ticket.lead.spamReason}。相手に、受け付けのメールは送っていません。`}</Notice> : null}
               {ticket.lead ? <dl className={styles.leadFacts}>
                 {([['会社名・店名', ticket.lead.company], ['お名前', ticket.staffName], ['メール', ticket.lead.email], ['内容', ticket.kindLabel], ['きっかけ', ticket.lead.source]] as const)
                   .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}
@@ -660,10 +671,11 @@ export default function OpsSupportV8() {
                     key={m.id}
                     mine={m.authorKind === 'ops'}
                     at={m.createdAt}
-                    author={`${m.authorKind === 'ops' ? `運営 ${m.authorName}` : m.authorName}${m.failed ? '・送れませんでした' : ''}（${shortDateTime(m.createdAt)}）`}
+                    author={`${m.authorKind === 'ops' ? `運営 ${m.authorName}` : m.authorName}（${shortDateTime(m.createdAt)}）`}
                     body={m.body}
                     attachments={m.attachments}
                     from={ticket.lead ? 'お客さまから' : undefined}
+                    failed={m.failed ? <Notice tone="danger" action={<Button lockedReason={lock} disabled={busy || unknown} onClick={() => {}}>もう一度送る</Button>}>この返信は、相手に届いていません。</Notice> : undefined}
                   />
                 ))}
               </ol>
@@ -794,7 +806,7 @@ async function impersonate(tenantId: string, setBusy: (v: boolean) => void, setE
   window.location.assign('/hq')
 }
 
-function Message({ mine, author, body, attachments, at, from = '契約先から' }: { from?: string; mine: boolean; author: string; body: string; at: string; attachments: Array<{ key: string; url: string; name: string }> }) {
+function Message({ mine, author, body, attachments, at, from = '契約先から', failed }: { from?: string; failed?: ReactNode; mine: boolean; author: string; body: string; at: string; attachments: Array<{ key: string; url: string; name: string }> }) {
   return (
     <li className={`${styles.message} ${mine ? styles.messageMine : ''}`}>
       <span className={styles.messageAuthor} title={formatDateTime(at)}>{author}</span>
@@ -808,6 +820,7 @@ function Message({ mine, author, body, attachments, at, from = '契約先から'
           ))}
         </span>
       ) : null}
+      {failed}
     </li>
   )
 }
