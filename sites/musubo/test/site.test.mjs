@@ -271,8 +271,8 @@ test("情報収集・追跡・外部スクリプトを静的サイトへ持ち�
 test("トップは3Dなしでも読め、よくある質問・お知らせ・動きを減らす指定を保つ", async () => {
   const html = await page("/");
   // 文はHTMLに入っている。3Dやスクリプトが動かない端末でも、見出しと説明が読める。
-  assert.match(html, /<h1>ころがるたび、<br>つながっていく。<\/h1>/);
-  assert.match(html, /LINEで、お店とお客さまを結ぶ。/);
+  assert.match(html, /<h1>結ぶたび、<br>また会える。<\/h1>/);
+  assert.match(html, /「おかえりなさい」に。/);
   assert.match(html, /届ける。知る。話す。<br>また、つながる。/);
   // FAQ is native <details>, so it works without JavaScript.
   const { faqData, newsData } = await import("../src/content.mjs");
@@ -363,8 +363,15 @@ test("厳しい配信制限で消えるインライン指定と外部フォン�
   }
 });
 
-test("GoogleとInstagramへの投稿は内容を確かめて実行すると案内する", async () => {
+test("トップのリンクを送った時の題は、大見出しの言葉にする", async () => {
   const html = await page("/");
+  for (const name of ['property="og:title"', 'name="twitter:title"'])
+    assert.ok(html.includes(`<meta ${name} content="musubo｜結ぶたび、また会える。">`));
+  assert.match(html, /<title>お店とお客さまを結ぶLINE運用ツール \| musubo<\/title>/);
+});
+
+test("GoogleとInstagramへの投稿は内容を確かめて実行すると、プライバシーポリシーで案内する", async () => {
+  const html = await page("/privacy/");
   assert.match(html, /GoogleとInstagramへ同時に投稿/);
   assert.match(html, /あなたが内容を確かめて実行したときだけ/);
   assert.match(html, /自動で送ることはありません/);
