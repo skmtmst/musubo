@@ -2473,3 +2473,4 @@
 - [A/B配信の実結果表示の修正履歴](release-log/unreleased/0000-kenta-ab-live.md) — 反映履歴、確認 2026-12-30。
 
 - [営業時間の確認の修正](release-log/unreleased/0000-kenta-google-hours-confirm.md)
+- [配信承認の読み直し中の操作確認](release-log/unreleased/0000-kenta-broadcast-approval-reload.md)
