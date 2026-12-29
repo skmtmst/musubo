@@ -158,7 +158,7 @@ function NewInner() {
 
   const saveMissingInput = { reason: [missingInputsReason([{ label: 'ウェビナー名', value: values.title }]), slugProblem(values.slug)].filter(Boolean).join('') || null, onPress: () => { validateFields() } }
   const blocked = saving !== false || folderState !== 'ready'
-  const blockedReason = folderState === 'error' ? 'フォルダを読み込めていないため保存できません' : undefined
+  const blockedReason = folderState === 'loading' ? 'フォルダを読み込んでいます' : folderState === 'error' ? 'フォルダを読み込めていないため保存できません' : undefined
   const accountName = selectedAccount?.displayName ?? selectedAccount?.name ?? '公式アカウント'
 
   return (
@@ -175,8 +175,8 @@ function NewInner() {
         footerActions={<>
           <Button href="/webinars">キャンセル</Button>
           {readOnly ? null : <>
-            <Button disabled={blocked} missingInput={saveMissingInput} title={blockedReason} busy={saving === 'list'} onClick={() => save('list')}>下書きを保存</Button>
-            <Button variant="primary" disabled={blocked} missingInput={saveMissingInput} title={blockedReason} busy={saving === 'video'} onClick={() => save('video')}>動画の設定へ<ArrowRight size={16} aria-hidden="true" /></Button>
+            <Button disabled={blocked} disabledReason={blockedReason} missingInput={saveMissingInput} title={blockedReason} busy={saving === 'list'} onClick={() => save('list')}>下書きを保存</Button>
+            <Button variant="primary" disabled={blocked} disabledReason={blockedReason} missingInput={saveMissingInput} title={blockedReason} busy={saving === 'video'} onClick={() => save('video')}>動画の設定へ<ArrowRight size={16} aria-hidden="true" /></Button>
           </>}
         </>}
         preview={<BasicPreview title={values.title} description={values.description} accountName={accountName} />} dirty={false} saveDirty={dirty}
