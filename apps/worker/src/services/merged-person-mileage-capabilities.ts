@@ -1,13 +1,13 @@
 import { resolveMileageSource } from './mileage-ec-source.js';
 import { accountFeatureIsEnabled } from './feature-enforcement.js';
 
-/** 関係する全店舗の調整可否と、その判定に使った状態を保存する。 */
+/** 関係する全店舗の調整可否と、その判定に使った状態を保存する。会員は多い店があるので店ごとの件数だけを持つ。 */
 export async function prepareUnlinkMileageCapabilities(db:D1Database,uid:string,friendId:string) {
   const sql=`WITH linked AS (SELECT id,line_account_id FROM friends WHERE user_id=?) SELECT json_array(
     (SELECT json_group_array(json_array(id,line_account_id)) FROM (SELECT id,line_account_id FROM linked ORDER BY id)),
     (SELECT json_group_array(json_array(line_account_id,key,value)) FROM (SELECT line_account_id,key,value FROM account_settings WHERE line_account_id IN (SELECT line_account_id FROM linked) ORDER BY line_account_id,key)),
     (SELECT json_group_array(json_array(line_account_id,provider,status)) FROM (SELECT line_account_id,provider,status FROM ec_connectors WHERE line_account_id IN (SELECT line_account_id FROM linked) ORDER BY id)),
-    (SELECT json_group_array(friend_id) FROM (SELECT friend_id FROM nen_ec_member_snapshots WHERE friend_id IN (SELECT f.id FROM friends f WHERE f.line_account_id IN (SELECT line_account_id FROM linked)) ORDER BY friend_id))) AS value`;
+    (SELECT json_group_array(json_array(line_account_id,members)) FROM (SELECT f.line_account_id,COUNT(*) AS members FROM nen_ec_member_snapshots s JOIN friends f ON f.id=s.friend_id WHERE f.line_account_id IN (SELECT line_account_id FROM linked) GROUP BY f.line_account_id ORDER BY f.line_account_id))) AS value`;
   const snapshot=await db.prepare(sql).bind(uid).first<{value:string}>();
   const friends=await db.prepare('SELECT id,line_account_id FROM friends WHERE user_id=?').bind(uid).all<{id:string;line_account_id:string}>();
   const accounts=new Map<string,{adjustable:boolean;ec:boolean}>();
