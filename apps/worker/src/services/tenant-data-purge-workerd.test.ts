@@ -258,7 +258,9 @@ it('実D1でも一人の会社を消し、未払いを残して支払い後の�
     db.prepare("INSERT INTO staff_members(id,tenant_id,name,email,role,api_key,line_user_id) VALUES('agency-person','agency-company','test','test@example.invalid','owner','agency-key','agency-line')"),
     db.prepare("INSERT INTO agencies(id,name,contact_name,email,status,link_code,staff_id,invite_accepted_at,created_by,created_at,updated_at) VALUES('agency-d1','test','test','test@example.invalid','stopped','0123456789','agency-person','2025-01-01','ops','2025-01-01','2025-01-01')"),
     db.prepare("INSERT INTO tenant_agency_assignments(id,tenant_id,agency_id,effective_month,reason,created_by,created_at) VALUES('agency-link','agency-ref','agency-d1','2025-01','test','ops','2025-01-01')"),
-    db.prepare("INSERT INTO agency_reward_terms(id,agency_id,rate_permille,base,effective_month,reason,created_by,created_by_name,created_at) VALUES('agency-term','agency-d1',100,'basic','2025-01','test','ops','test','2025-01-01')"),
+    db.prepare("INSERT INTO agency_reward_patterns(id,name,created_by,created_at) VALUES('agency-pattern','test','ops','2025-01-01')"),
+    db.prepare("INSERT INTO agency_reward_pattern_terms(id,pattern_id,rate_permille,base,effective_month,reason,created_by,created_by_name,created_at) VALUES('agency-term','agency-pattern',100,'basic','2025-01','test','ops','test','2025-01-01')"),
+    db.prepare("INSERT INTO agency_reward_choices(id,agency_id,pattern_id,effective_month,reason,created_by,created_by_name,created_at) VALUES('agency-choice','agency-d1','agency-pattern','2025-01','test','ops','test','2025-01-01')"),
     db.prepare("INSERT INTO billing_invoices(id,tenant_id,status,amount_due,amount_paid,currency,paid_at,synced_at,created_at) VALUES('agency-invoice','agency-ref','paid',1100,1100,'jpy','2026-04-01T00:00:00Z','2026-04-01T00:00:00Z','2026-04-01T00:00:00Z')"),
   ]);
   expect(await syncAgencyRewards(db,new Date(NOW))).toMatchObject({added:1});

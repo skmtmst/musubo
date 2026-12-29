@@ -8,7 +8,8 @@ vi.mock('next/navigation', () => ({ usePathname: () => '/agency', useRouter: () 
 import RewardMonths from './reward-months'
 import ReferralList from './referral-list'
 import type { RewardMonth } from './api'
-import { AgencyAssignDialog, PaidDialog, RewardDialog } from '../ops/agency-dialogs'
+import { AgencyAssignDialog, AgencyInfoDialog, AgencyPatternDialog, PaidDialog, PatternDialog } from '../ops/agency-dialogs'
+import type { RewardPattern } from './api'
 import { readAgency } from '@/app/register/agency-link'
 
 const month = (input: Partial<RewardMonth>): RewardMonth => ({ month: '2026-10', status: 'fixed', companies: 1, paidAmount: 32000, reward: 6400, payOn: '2026-12-31', lines: [{ companyName: '見本カフェ', paidAmount: 32000, reward: 6400 }], ...input })
@@ -54,19 +55,61 @@ describe('運営の窓', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('報酬は、割合・対象・期間・理由をそのまま送る。標準に戻す時は標準とだけ送る', async () => {
-    const rate = { percent: 20, base: 'basic' as const, months: 12 }
+  const patterns: RewardPattern[] = [
+    { id: 'p1', name: '基本', standard: true, percent: 20, base: 'basic', months: 12, tiers: [], agencies: 1, updatedAt: '2026-12-01', updatedBy: '運営' },
+    { id: 'p2', name: '紹介の数で上がる', standard: false, percent: 20, base: 'basic', months: null, tiers: [{ from: 5, percent: 25 }], agencies: 0, updatedAt: '2026-12-01', updatedBy: '運営' },
+  ]
+  const stubPatterns = (rows: RewardPattern[]) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: true, data: rows }), { headers: { 'content-type': 'application/json' } })))
+  const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  const pick = async (name: RegExp) => {
+    fireEvent.click(screen.getByRole('button', { name: /代理店報酬/ }))
+    fireEvent.click(await screen.findByRole('radio', { name }))
+    press('選択する')
+  }
+
+  it('代理店を追加する時は、標準が選ばれていて、プルダウンで替えられる。選んだ中身が下に出る', async () => {
+    stubPatterns(patterns)
     const onSave = vi.fn(async () => {})
-    render(<RewardDialog agencyName="見本パートナーズ" current={rate} standard={rate} custom onSave={onSave} onClose={vi.fn()} />)
-    fireEvent.change(screen.getByLabelText('報酬の割合'), { target: { value: '30.5' } })
-    fireEvent.change(screen.getByLabelText('変える理由'), { target: { value: '特別' } })
-    press('変更する')
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ percent: 30.5, base: 'basic', months: 12, reason: '特別' }))
-    cleanup()
-    render(<RewardDialog agencyName="見本パートナーズ" current={rate} standard={rate} onSave={onSave} onClose={vi.fn()} />)
-    fireEvent.change(screen.getByLabelText('変える理由'), { target: { value: '戻す' } })
-    press('変更する')
-    await waitFor(() => expect(onSave).toHaveBeenLastCalledWith({ useStandard: true, reason: '戻す' }))
+    render(<AgencyInfoDialog onSave={onSave} onClose={vi.fn()} />)
+    expect(await screen.findByText('20%・基本料金だけ・はじめの 12 か月')).toBeTruthy()
+    type('代理店の名前', '見本パートナーズ'); type('担当者の名前', '山田'); type('メールアドレス', 'a@example.com')
+    await pick(/紹介の数で上がる/)
+    expect(screen.getByText(/紹介が 5社から 25%/)).toBeTruthy()
+    press('追加してリンクを作る')
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ name: '見本パートナーズ', contactName: '山田', email: 'a@example.com', patternId: 'p2' }))
+  })
+
+  it('代理店報酬がまだ無い時も、代理店は追加できる', async () => {
+    stubPatterns([])
+    const onSave = vi.fn(async () => {})
+    render(<AgencyInfoDialog onSave={onSave} onClose={vi.fn()} />)
+    expect(await screen.findByText(/代理店報酬がまだありません/)).toBeTruthy()
+    type('代理店の名前', 'A'); type('担当者の名前', 'B'); type('メールアドレス', 'a@example.com')
+    press('追加してリンクを作る')
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ patternId: null })))
+  })
+
+  it('替える時は理由が要り、続く期間が短くなる時は、報酬が止まる事を知らせる', async () => {
+    stubPatterns(patterns)
+    const onSave = vi.fn(async () => {})
+    render(<AgencyPatternDialog agencyName="見本パートナーズ" current={{ id: 'p2', rate: patterns[1]! }} onSave={onSave} onClose={vi.fn()} />)
+    await screen.findByText(/紹介が 5社から 25%/)
+    await pick(/基本/)
+    expect(screen.getByText(/12 か月を過ぎた紹介先の報酬は、次の月から止まります/)).toBeTruthy()
+    type('替える理由', '見直し')
+    press('替える')
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ patternId: 'p1', reason: '見直し' }))
+  })
+
+  it('作る時は、段の社数も割合も上の段より大きくないと進めない', async () => {
+    const onSave = vi.fn(async () => {})
+    render(<PatternDialog onSave={onSave} onClose={vi.fn()} />)
+    type('代理店報酬の名前', '紹介の数'); type('報酬の割合', '20')
+    press('段を足す'); type('1つ目の段の割合', '20')
+    expect(screen.getByText('割合は、上の段より大きくしてください')).toBeTruthy()
+    type('1つ目の段の割合', '25')
+    press('作る')
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ name: '紹介の数', percent: 20, base: 'basic', months: null, tiers: [{ from: 5, percent: 25 }], standard: false, reason: '' }))
   })
 
   it('代理店を付ける時は、お店に話した印が無いと進めない', () => {
