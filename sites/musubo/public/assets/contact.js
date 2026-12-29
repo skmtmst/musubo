@@ -19,35 +19,51 @@
     };
     form.addEventListener('change', (e) => { if (rules[e.target.name] && e.target.closest('.bad')) check(e.target.name); });
     const submit = form.querySelector('.ask-submit');
-    /* BOT対策：ふだんは何も出さずに確かめ、あやしい時だけ確認の枠を出す。 */
+    /* BOT対策：Cloudflare Turnstile の確認を通るまで、送るボタンは押せない。サーバーでも同じ確認の印を確かめる。 */
     const opened = Date.now();
     const box = document.getElementById('ask-check');
-    let widget = null;
+    const wait = document.getElementById('ask-wait');
+    const robotError = document.getElementById('ask-check-error');
+    let widget = null, token = '';
+    const passed = (value) => {
+      token = value; submit.disabled = !value; wait.hidden = Boolean(value);
+      if (value) robotError.hidden = true;
+    };
+    const robotFailed = () => {
+      passed(''); robotError.hidden = false;
+      robotError.textContent = '確認ができませんでした。通信を確かめて、このページを開き直してください。';
+    };
     if (box.dataset.sitekey) {
       const script = document.createElement('script');
       script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
       script.onload = () => {
-        widget = window.turnstile.render(box, { sitekey: box.dataset.sitekey, language: 'ja', theme: 'light', size: 'flexible', appearance: 'interaction-only' });
+        widget = window.turnstile.render(box, {
+          sitekey: box.dataset.sitekey, language: 'ja', theme: 'light', size: 'flexible', appearance: 'always',
+          callback: passed, 'expired-callback': () => passed(''), 'timeout-callback': () => passed(''), 'error-callback': robotFailed,
+        });
       };
+      script.onerror = robotFailed;
       document.head.appendChild(script);
-    }
+    } else robotFailed();
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const bad = Object.keys(rules).filter((id) => !check(id));
       if (bad.length) { form.querySelector('[name="' + bad[0] + '"]').focus(); return; }
+      if (!token) return;
       const failed = document.getElementById('ask-failed');
       failed.hidden = true; submit.disabled = true; submit.textContent = '送っています…';
       try {
         const response = await fetch('https://api.musubo.jp/api/public/inquiries', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), seconds: Math.round((Date.now() - opened) / 1000), turnstileToken: widget === null ? '' : window.turnstile.getResponse(widget) }),
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), seconds: Math.round((Date.now() - opened) / 1000), turnstileToken: token }),
         });
         if (!response.ok) throw new Error('failed');
         document.getElementById('ask-done-mail').textContent = form.elements.email.value;
         form.hidden = true;
         const done = document.getElementById('ask-done'); done.hidden = false; done.focus();
       } catch { failed.hidden = false; }
-      if (widget !== null) window.turnstile.reset(widget); // 確認は1回きり。送り直す時は取り直す
-      submit.disabled = false; submit.textContent = 'この内容で送る';
+      submit.textContent = 'この内容で送る';
+      passed(''); // 確認は1回きり。送り直す時は取り直す
+      if (widget !== null) window.turnstile.reset(widget);
     });
   }
 })();

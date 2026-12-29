@@ -31,10 +31,12 @@ ${field("body", "くわしい内容", '<textarea id="ask-body" name="body" rows=
 ${field("source", "musubo を知ったきっかけ", `<select id="ask-source" name="source"><option value="">選んでください</option>${SOURCES.map((x) => `<option>${x}</option>`).join("")}</select>`, false)}
 <div class="ask-field" data-field="agree"><label class="ask-agree"><input type="checkbox" name="agree" id="ask-agree"><span><a href="/privacy/" target="_blank" rel="noopener">プライバシーポリシー</a>に同意する</span></label><p class="ask-error" id="ask-agree-error" hidden></p></div>
 <div class="ask-trap" aria-hidden="true"><label for="ask-website">この欄は空のままにしてください</label><input id="ask-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
+<div class="ask-field ask-robot"><p class="ask-robot-h">ロボットでないことの確認<span class="must">必須</span></p>
 <div id="ask-check" data-sitekey="${e(operator.turnstileSiteKey ?? "")}"></div>
+<p class="ask-error" id="ask-check-error" role="alert" hidden></p></div>
 <p class="ask-failed" id="ask-failed" role="alert" hidden>送れませんでした。入力した内容は残っています。通信を確かめて、もう一度押してください。</p>
-<button type="submit" class="btn-dark ask-submit">この内容で送る</button>
-<p class="ask-hint ask-note">いたずらを防ぐため、送る時に、ロボットでないことを自動で確かめます。</p></form>
+<button type="submit" class="btn-dark ask-submit" aria-describedby="ask-wait" disabled>この内容で送る</button>
+<p class="ask-hint ask-note" id="ask-wait">上の確認が終わると、送れるようになります。</p></form>
 <div class="ask-done" id="ask-done" tabindex="-1" hidden><h2>送りました</h2><p>ありがとうございます。<b id="ask-done-mail"></b> に、受け付けのメールを送りました。2営業日以内に、そのメールにお返事します。</p><p>メールが見当たらない時は、迷惑メールのフォルダも確かめてください。</p><a href="/">トップに戻る</a></div></div>`;
 }
 
