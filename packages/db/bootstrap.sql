@@ -338,15 +338,21 @@ CREATE TABLE account_style_preferences (
   PRIMARY KEY(line_account_id, style)
 );
 
-CREATE TABLE account_styles (
- line_account_id TEXT PRIMARY KEY REFERENCES line_accounts(id),
- style TEXT NOT NULL CHECK(style IN('standard','ec','restaurant','salon','consult','lesson')),
- answers_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(answers_json)),
- cards_json TEXT CHECK(cards_json IS NULL OR json_valid(cards_json)),
- selected_at TEXT,
-settings_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(settings_json)),
- version INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL, updated_by TEXT
-, selection_mode TEXT NOT NULL DEFAULT 'configured' CHECK(selection_mode IN ('configured','later','manual')), metrics_json TEXT CHECK(metrics_json IS NULL OR json_valid(metrics_json)), first_selected_at TEXT, first_starter_at TEXT);
+CREATE TABLE "account_styles" (
+  line_account_id TEXT PRIMARY KEY REFERENCES line_accounts(id),
+  style TEXT NOT NULL CHECK(style IN ('standard','ec','restaurant','salon','consult','lesson','hotel')),
+  answers_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(answers_json)),
+  cards_json TEXT CHECK(cards_json IS NULL OR json_valid(cards_json)),
+  selected_at TEXT,
+  settings_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(settings_json)),
+  version INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL,
+  updated_by TEXT,
+  selection_mode TEXT NOT NULL DEFAULT 'configured' CHECK(selection_mode IN ('configured','later','manual')),
+  metrics_json TEXT CHECK(metrics_json IS NULL OR json_valid(metrics_json)),
+  first_selected_at TEXT,
+  first_starter_at TEXT
+);
 
 CREATE TABLE action_score_rule_sets (
   id                           TEXT PRIMARY KEY,
@@ -9621,14 +9627,14 @@ CREATE TABLE style_change_logs(id TEXT PRIMARY KEY, line_account_id TEXT NOT NUL
 
 CREATE TABLE style_holidays(line_account_id TEXT NOT NULL REFERENCES line_accounts(id), date TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(line_account_id,date));
 
-CREATE TABLE style_starter_catalog_items (
+CREATE TABLE "style_starter_catalog_items" (
   line_account_id TEXT NOT NULL REFERENCES line_accounts(id),
   template_id TEXT NOT NULL,
   template_version_id TEXT NOT NULL,
   tenant_id TEXT NOT NULL REFERENCES tenants(id),
   set_id TEXT NOT NULL REFERENCES style_starter_sets(id),
   set_version INTEGER NOT NULL CHECK(set_version > 0),
-  style TEXT NOT NULL CHECK(style IN ('standard','ec','restaurant','salon','consult','lesson')),
+  style TEXT NOT NULL CHECK(style IN ('standard','ec','restaurant','salon','consult','lesson','hotel')),
   kind TEXT NOT NULL CHECK(kind IN ('rich_menu','template','tag','auto_reply','coupon','form')),
   initiated_by TEXT NOT NULL REFERENCES staff_members(id),
   approved_by TEXT NOT NULL REFERENCES staff_members(id),

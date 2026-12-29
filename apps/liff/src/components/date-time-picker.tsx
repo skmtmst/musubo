@@ -1,5 +1,6 @@
 import type { BookingDayUnavailableReason } from '@line-crm/shared';
 import { useEffect, useRef, useState } from 'react';
+import { useCustomerStyle, useCustomerWords } from './customer-style-scope.js';
 import { api, type MenuItem, type StaffItem } from '../lib/api.js';
 import { resolveLook, type LiffCalendarMode } from '../lib/liff-look.js';
 import { jstToday, addDays, formatJpLong, formatWeekday, addMinutesHm } from '../lib/datetime.js';
@@ -338,6 +339,8 @@ export default function DateTimePicker({
   onEmptyState?: (empty: boolean) => void;
 }) {
   const today = jstToday();
+  const style = useCustomerStyle();
+  const words = useCustomerWords();
   const addonKey = JSON.stringify(addonIds);
   // 414 幅の板（）は板 ID だけを替える。中身は同じ。
   const wide = useWideViewport();
@@ -723,7 +726,7 @@ export default function DateTimePicker({
       {!emptyWeek && <div>
         <h2 className="text-xl font-bold text-ink">日時を選んでください</h2>
         <p className="mt-3.5 text-xs leading-[18px] text-liff-sub">
-          {`${menu.name}・${staff.display_name}`}
+          {`${menu.name}・${style === 'hotel' && staff.is_designation_optional === 1 ? words.anyStaff : staff.display_name}`}
         </p>
       </div>}
       {hint && <p className="text-xs leading-5 text-liff-sub">{hint}</p>}
@@ -746,7 +749,7 @@ export default function DateTimePicker({
             <p className="text-lg font-bold text-ink">この週は空きがありません</p>
             <p className="text-[13px] leading-[21px] text-liff-sub">{weekDays.length > 1 ? `${formatJpLong(winStart)}〜${formatJpLong(weekDays[weekDays.length - 1])}` : formatJpLong(winStart)}</p>
             <p className="text-[13px] leading-[21px] text-pretty text-liff-sub">
-              {staff.is_designation_optional === 0 ? '次の週を見るか、担当を「指名なし」にすると見つかることがあります。' : '次の週を見るか、担当を選び直してください。'}
+              {staff.is_designation_optional === 0 ? `次の週を見るか、${words.staffChoice}を「${words.anyStaff}」にすると見つかることがあります。` : `次の週を見るか、${words.staffChoice}を選び直してください。`}
             </p>
             <div className="flex w-full max-w-55 flex-col gap-2">
               <Button variant="secondary" disabled={!canPrevWeek} onClick={() => moveWeek(-1)}>前の週を見る</Button>
@@ -758,7 +761,7 @@ export default function DateTimePicker({
                 次の週を見る
               </Button>
               <Button variant="secondary" onClick={onBackToStaff}>
-                担当を選び直す
+                {`${words.staffChoice}を選び直す`}
               </Button>
             </div>
           </div>

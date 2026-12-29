@@ -17,9 +17,9 @@ export function styleMenuItemVisible(item: MenuItem, style: AccountStyle | null,
   // 旧staff読取は保存版を返さない。既存の共通機能を消さず、サーバーが返す可視性で絞る。
   if (explicitlyConfigured !== false) return true
   switch (item.featureKey) {
-    case 'booking': return style === 'salon' || style === 'consult' || style === 'lesson'
+    case 'booking': return style === 'salon' || style === 'consult' || style === 'lesson' || style === 'hotel'
     case 'events': return style === 'lesson'
-    case 'reminders': return style === 'salon' || style === 'consult' || style === 'lesson'
+    case 'reminders': return style === 'salon' || style === 'consult' || style === 'lesson' || style === 'hotel'
     case 'visit_stamps':
     case 'mileage':
     case 'affiliates':

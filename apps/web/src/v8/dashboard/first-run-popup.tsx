@@ -114,6 +114,7 @@ function firstRunCopy(style: AccountStyle | null | undefined) {
       }
     case 'restaurant':
     case 'salon':
+    case 'hotel':
     case null:
     case undefined:
       return {
