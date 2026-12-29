@@ -102,8 +102,9 @@ export function RefundDialog({ open, subtitle, facts, paidAmount, testMode, busy
    * お客さまの情報を削除した支払いの返金。理由はこの値で記録し、理由の入力欄と「LINE で知らせる」は出さない
    * （自由な文を残さず、知らせる相手もいない）。
    */
-  confirmLockedReason?: string
   deletedCustomerReason?: string
+  /** 窓を開いた後に返金できなくなった理由。確定を灰色にして出す。 */
+  confirmLockedReason?: string
   /** 手順 2 の「返金先」（例「カード（•••• 4242）」）。 */
   destination?: string
   /** 手順 2 の「記録」に残る名前（例「見本 太郎（オーナー）」）。 */
