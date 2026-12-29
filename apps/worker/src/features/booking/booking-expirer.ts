@@ -1,3 +1,4 @@
+import { bookingRequestDeadlineSql } from './booking-request-deadline.js';
 import { bookingNoticeMessages, bookingNoticeHistoryUrl } from './booking-notice-template.js';
 import { renderNotificationText } from './booking-notifier.js';
 import { logger } from '@line-crm/shared/server';
@@ -10,7 +11,6 @@ import type { GoogleServiceAccountCredentials } from '../../services/google-serv
 import type { BookingNotificationSender } from './booking-notifier.js';
 import { formatStartsAtForStore, notificationTiming } from './booking-notifier.js';
 import { purgeExpiredIdempotency } from './booking-idempotency.js';
-import { REQUEST_TTL_HOURS } from './booking-types.js';
 import { cancelByTrigger } from '../../services/reminder-trigger.js';
 import { recordBookingAudit, resolveLineCredential, isOperationCapabilityStopped, accountFeatureOffExclusionSql } from '@line-crm/db';
 import { featureJobCanRun } from '../../services/feature-enforcement.js';
@@ -45,7 +45,6 @@ export async function runExpirer(
   await recoverConfirmedBookingSideEffects(db, { now: params.now, credentials: params.credentials });
   await recoverExpiredBookingPayments(db, params.now);
   await recoverOrphanedOnlineBookings(db, params.now);
-  const cutoff = new Date(params.now.getTime() - REQUEST_TTL_HOURS * 3600_000).toISOString();
   // 機能オフはSQLで先に除き、緊急停止中の行も消費枠に数えず、IDで次のページへ進む。
   const stale: StaleRow[] = [];
   const eligibleAccounts = new Map<string, boolean>();
@@ -68,14 +67,14 @@ export async function runExpirer(
           LEFT JOIN booking_settings bs ON bs.line_account_id = b.line_account_id
          LEFT JOIN account_styles ast ON ast.line_account_id=b.line_account_id AND ast.selection_mode='configured'
         WHERE b.status = 'requested'
-          AND b.requested_at < ? AND b.id > ?
+          AND ${bookingRequestDeadlineSql('b')} <= julianday(?) AND b.id > ?
           AND NOT EXISTS (SELECT 1 FROM booking_payments p
             WHERE p.booking_id = b.id AND p.line_account_id = b.line_account_id AND p.status = 'paid')
           AND NOT ${accountFeatureOffExclusionSql('b.line_account_id', 'booking')}
         ORDER BY b.id
         LIMIT 200`,
     )
-    .bind(cutoff, cursor)
+    .bind(params.now.toISOString(), cursor)
     .all<StaleRow>();
     for (const row of page.results) {
       let eligible = eligibleAccounts.get(row.line_account_id);
@@ -110,9 +109,10 @@ export async function runExpirer(
     // をスキップして、誤通知を防ぐ。
     const upd = await db
       .prepare(`UPDATE bookings SET confirmation_revision = confirmation_revision + 1, status='expired', decided_at = ? WHERE id = ? AND status = 'requested'
+        AND ${bookingRequestDeadlineSql()} <= julianday(?)
         AND NOT EXISTS (SELECT 1 FROM booking_payments p WHERE p.booking_id = bookings.id
           AND p.line_account_id = bookings.line_account_id AND p.status = 'paid')`)
-      .bind(params.now.toISOString(), row.id)
+      .bind(params.now.toISOString(), row.id, params.now.toISOString())
       .run();
     if ((upd.meta?.changes ?? 0) === 0) continue;
     // 期限切れも状態遷移として監査へ残す。誰がではなく system。

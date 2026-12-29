@@ -414,4 +414,26 @@ describe('予約のルール approvalMode', () => {
     expect(vi.mocked(sendBookingNotification).mock.calls.map(([input]) => input.kind)).toEqual(['requested', 'rejected']);
   });
 
+  test.each(['ttl','start'] as const)('%s: 期限ちょうどの承認を拒み却下は許す', async kind => {
+    hotel();
+    const body=await (await liffCreate('deadline')).json() as {booking_id:string};
+    const deadline=kind==='ttl'?'2026-10-21T12:00:00.000Z':STARTS_AT;
+    if(kind==='start') sqlite.prepare('UPDATE bookings SET requested_at=? WHERE id=?').run('2026-10-26T00:00:00Z',body.booking_id);
+    vi.setSystemTime(new Date(Date.parse(deadline)-1));
+    // 期限の直前までrequestedを保ち、古い画面から境界で承認する。
+    expect(getBooking(body.booking_id).status).toBe('requested');
+    vi.setSystemTime(new Date(deadline));
+    const response=await decision(body.booking_id,'approve');
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error:'approval_expired',message:'期限を過ぎたため承認できません'});
+    expect(getBooking(body.booking_id).status).toBe('requested');
+    expect((await decision(body.booking_id,'reject')).status).toBe(200);
+  });
+  test('承認を同時に押しても一件だけ確定する',async()=>{
+    hotel();const body=await (await liffCreate('approve-race')).json() as {booking_id:string};
+    const responses=await Promise.all([decision(body.booking_id,'approve'),decision(body.booking_id,'approve')]);
+    expect(responses.map(r=>r.status).sort()).toEqual([200,409]);
+  });
+
+
 });
