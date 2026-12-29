@@ -69,13 +69,16 @@ export interface BillingSummary {
     terminationPhase?: 'none' | 'scheduled' | 'ending' | 'ended'
     terminationEffectiveAt?: string | null
     /** 次に請求する日と、その内訳（税込）。年払いの途中の月は、統括と追加の料金だけになる。 */
-    nextCharge?: { date: string; amountYen: number; lines: Array<{ label: string; amountYen: number }> } | null
+    nextCharge?: { date: string; amountYen: number; lines: Array<{ label: string; amountYen: number; note?: string }> } | null
     /** 年払いの次の更新。 */
     annualRenewal?: { date: string; amountYen: number } | null
     /** 登録中のカード。画面を開いた時に決済サービスから読み、musubo には残さない。 */
     card?: { brand: string; last4: string; expMonth: number; expYear: number } | null
     /** 確定済みで、まだ払われていない額。 */
     unpaidYen?: number
+    unpaidCount?: number
+    /** 請求書が、いま出している数より多くあるか。 */
+    hasMoreInvoices?: boolean
     lineRemoval?: { lineAccountId: string; phase: 'requested' | 'scheduled' | 'cancelling'; effectiveAt: string } | null
   }
 }
@@ -116,6 +119,8 @@ export interface BillingInvoice {
   description: string | null
   hostedUrl: string | null
   pdfUrl: string | null
+  /** 返した額。0 なら返金なし。 */
+  refundedYen?: number
 }
 
 /** 左下の札と 36-2 の帯に出す短い呼び名。 */

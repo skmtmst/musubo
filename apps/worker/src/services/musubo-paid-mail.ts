@@ -9,7 +9,9 @@ export interface MusuboPaidMailInput {
   amountYen: number;
   taxYen: number;
   card: string;
-  next: { at: string; amountYen: number } | null;
+  next: { at: string; amountYen: number; label?: string } | null;
+  /** 年払いの時だけ。次に年の料金を払う日と額。 */
+  renewal?: { at: string; amountYen: number };
   billingUrl: string;
 }
 
@@ -25,10 +27,11 @@ export function musuboPaidMail(input: MusuboPaidMailInput): { subject: string; h
       ...input.lines.map((line) => ({ label: line.label, value: mailMoney(line.amountYen) })),
       { label: '合計', value: `${mailMoney(input.amountYen)}（税込・うち消費税 ${mailMoney(input.taxYen)}）` },
       { label: 'お支払い方法', value: input.card },
-      ...(input.next ? [{ label: '次の請求', value: `${mailJstDate(input.next.at)}　${mailMoney(input.next.amountYen)}（税込・予定）` }] : []),
+      ...(input.next ? [{ label: '次の請求', value: `${mailJstDate(input.next.at)}　${mailMoney(input.next.amountYen)}（税込・予定）${input.next.label ? `　${input.next.label}` : ''}` }] : []),
+      ...(input.renewal ? [{ label: '年払いの更新', value: `${mailJstDate(input.renewal.at)}　${mailMoney(input.renewal.amountYen)}（税込・予定）` }] : []),
     ],
     buttonLabel: '請求書を見る', buttonUrl: input.billingUrl,
-    notes: ['請求書のPDFは、管理画面の「請求」でいつでも開けます。', 'カードの変更と解約も、同じ画面からできます。'],
+    notes: ['請求書のPDFは、管理画面の「請求」でいつでも開けます。できるまで数分かかります。', 'カードの変更と解約も、同じ画面からできます。'],
   });
 }
 

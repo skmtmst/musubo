@@ -9,7 +9,7 @@
 .row { margin: 0; padding: var(--mp-px-13) 0; border-top: 1px solid var(--mp-color-e8eeec); font-size: var(--mp-px-14); }
 .row:first-child, div.row:only-child { border-top: 0; }
 .sub { padding: 0 0 var(--mp-px-8); color: var(--mp-color-667589); font-size: var(--mp-px-13); }
-.row dt, .name { display: grid; gap: var(--mp-px-2); min-width: 0; overflow-wrap: anywhere; }
+.row dt, .sub dt, .name { display: grid; gap: var(--mp-px-2); min-width: 0; overflow-wrap: anywhere; }
 .row dd, .sub dd { margin: 0; white-space: nowrap; }
 .row small { color: var(--mp-color-667589); font-size: var(--mp-px-13); font-weight: 400; }
 .amount { font-size: var(--mp-px-20); font-weight: 700; }
@@ -20,4 +20,6 @@
 @media (max-width: 760px) {
   .wide { display: none; }
   .narrow { display: block; }
+  .buttons { width: 100%; }
+  .buttons > * { flex: 1 1 100%; }
 }
