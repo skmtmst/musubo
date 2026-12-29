@@ -124,20 +124,24 @@
   }
 
   @container v8-page (max-width: 1000px) {
+    .colConfidence {
+      width: var(--tpl-fr-dup-n-col-confidence);
+    }
+
     .colEvidence {
-      width: var(--tpl-fr-col-support);
+      width: var(--tpl-fr-dup-n-col-evidence-compact);
     }
 
     .colAccount {
-      width: var(--tpl-fr-mu-col-date);
+      width: var(--tpl-fr-dup-n-col-account-compact);
     }
 
     .colDate {
-      width: var(--tpl-fr-mig-col-action);
+      width: var(--tpl-fr-dup-n-col-date);
     }
 
     .colAction {
-      width: var(--tpl-fr-mig-col-state);
+      width: var(--tpl-fr-dup-n-col-action);
     }
 
     .evidenceRow {
@@ -149,6 +153,28 @@
     .evidenceText {
       flex: none;
       width: 100%;
+    }
+  }
+
+  @container v8-page (min-width: 920px) and (max-width: 1000px) {
+    .colConfidence {
+      width: var(--tpl-fr-dup-m-col-confidence);
+    }
+
+    .colEvidence {
+      width: var(--tpl-fr-dup-m-col-evidence);
+    }
+
+    .colAccount {
+      width: var(--tpl-fr-dup-m-col-account);
+    }
+
+    .colDate {
+      width: var(--tpl-fr-dup-m-col-date);
+    }
+
+    .colAction {
+      width: var(--tpl-fr-dup-m-col-action);
     }
   }
 }

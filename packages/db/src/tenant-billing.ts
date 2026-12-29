@@ -73,11 +73,15 @@ export async function updateTenantBilling(
 
 export interface BillingWriteCondition { sql: string; values: unknown[] }
 
-/** Build a mutation so webhook effects and completion can share one transaction. */
+/**
+ * Build a mutation so webhook effects and completion can share one transaction.
+ * musuboContracts は musubo の契約の表があるか。表を段階的に入れる途中の環境では false を渡す（契約の行も無いので確かめを省く）。
+ */
 export function prepareTenantBillingUpdate(
   db: D1Database, tenantId: string,
   patch: Parameters<typeof updateTenantBilling>[2],
   condition?: BillingWriteCondition,
+  options: { musuboContracts?: boolean } = {},
 ): D1PreparedStatement | null {
   const sets: string[] = [];
   const values: unknown[] = [];
@@ -103,7 +107,15 @@ export function prepareTenantBillingUpdate(
   }
   sets.push('plan_updated_at = ?', 'updated_at = ?');
   values.push(now, now, tenantId);
-  return db.prepare(`UPDATE tenants SET ${sets.join(', ')} WHERE id = ?${condition ? ` AND (${condition.sql})` : ''}`)
+  // 旧プランの契約の書き込みは、musubo へ移った統括（新料金の印か、musubo の契約の行がある）には効かせない。
+  // 通信の間に musubo へ切り替わっても、書く1文の条件で止める（解約で上書きすると契約中の会社のデータが消える）。
+  const contracts = options.musuboContracts === false
+    ? '' : ' AND NOT EXISTS (SELECT 1 FROM musubo_tenant_billing legacy_musubo WHERE legacy_musubo.tenant_id = tenants.id)';
+  const legacyOnly = (['plan_key', 'plan_status', 'trial_ends_at', 'stripe_subscription_id', 'current_period_ends_at'] as const)
+    .some((key) => patch[key] !== undefined)
+    ? ` AND COALESCE(plan_key, '') <> 'musubo'${contracts}`
+    : '';
+  return db.prepare(`UPDATE tenants SET ${sets.join(', ')} WHERE id = ?${legacyOnly}${condition ? ` AND (${condition.sql})` : ''}`)
     .bind(...values, ...(condition?.values ?? []));
 }
 

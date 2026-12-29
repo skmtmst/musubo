@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const place = vi.hoisted(() => ({ pathname: '/friends' }))
 vi.mock('next/navigation', () => ({ usePathname: () => place.pathname }))
-vi.mock('next/dynamic', () => ({ default: () => ({ screen: here, away }: { screen: string; away: boolean }) => <p>{away ? '出さない' : '出す'}：{here}</p> }))
+vi.mock('./widget', () => ({ MusubotWidget: ({ screen: here, away }: { screen: string; away: boolean }) => <p>{away ? '出さない' : '出す'}：{here}</p> }))
 
 import { MusubotHost } from './host'
 

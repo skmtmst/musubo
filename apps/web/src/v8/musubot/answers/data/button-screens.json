@@ -190,7 +190,7 @@
 "/templates":["components-broadcasts","v8-templates"],
 "/templates/carousel":["components-scenarios","v8-template-edit","v8-templates"],
 "/templates/detail":["v8-template-detail","v8-templates"],
-"/templates/edit":["components-broadcasts","components-scenarios","v8-coupons","v8-restaurant","v8-template-edit","v8-templates"],
+"/templates/edit":["components-scenarios","v8-coupons","v8-restaurant","v8-template-edit"],
 "/templates/questions/new":["components-scenarios","v8-template-edit","v8-templates"],
 "/updates":["app-updates"],
 "/users":["app-users","components-merged-person","v8-friends"],

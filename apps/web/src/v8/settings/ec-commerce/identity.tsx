@@ -134,7 +134,6 @@ export default function EcIdentityCandidatesScreen() {
   /* 集計が読めていないときは数を 0 と書かない。数の帯の下の行で理由を言う。 */
   const operationsDetail = (normal: string): string => {
     if (operationsReady) return normal
-    if (operationsState === 'loading') return '読み込んでいます'
     if (operationsState === 'forbidden') return '表示する権限がありません'
     if (operationsState === 'error') return '読み込めませんでした'
     return normal

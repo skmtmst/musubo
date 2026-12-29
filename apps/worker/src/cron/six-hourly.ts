@@ -232,6 +232,10 @@ export async function runSixHourlyHeavyJobs(
     },
   ];
 
+  jobs.push({ name: 'daily personal data retention', run: async () => {
+    const { runDailyRetention } = await import('../features/daily-retention/index.js');
+    await runDailyRetention(env, { now: new Date(event.scheduledTime) });
+  } });
   if (restaurantTestEnabled(env)) {
     jobs.push({
       name: 'restaurant raw mail retention',

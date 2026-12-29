@@ -40,6 +40,20 @@
 /* 本文の検証も TextField と同じく、入力中のフォーカスで赤い枠を消さない。 */
 
 
+/* 見た目を指定しない欄の既定。1行は共通の入力欄と同じ高さ36、複数行は本文の欄と同じ余白。 */
+.editorPlain {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--control-h);
+  padding: var(--tpl-nc-body-pad);
+  background: transparent;
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-ui);
+  line-height: var(--tpl-body-lh);
+}
+.editorPlain[data-single-line] { padding-block: calc((var(--control-h) - var(--tpl-body-lh)) / 2); }
+
 /* 空のときの例文（textarea の placeholder と同じ色）。高さ0の段で、カーソルは行の頭に残す。 */
 .editor[data-empty]::before {
   content: attr(placeholder);

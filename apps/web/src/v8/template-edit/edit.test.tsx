@@ -718,6 +718,19 @@ describe('V8 クーポン・リサーチを作る', () => {
     expect(document.activeElement).toBe(screen.getByLabelText('問 1 の選択肢 1'))
   })
 
+  it('リサーチ：一覧と同じ置き場のフォルダを選び、その ID で保存する', async () => {
+    assetsCreate.mockResolvedValue({ success: true, data: { id: 'research-1' } })
+    await mount('kind=research')
+    type(screen.getByLabelText('テンプレート名'), '満足度')
+    type(screen.getByLabelText('質問文'), '続けますか？')
+    type(screen.getByLabelText('問 1 の選択肢 1'), 'はい')
+    fireEvent.click(screen.getByRole('button', { name: 'フォルダ' }))
+    fireEvent.click(await screen.findByText('販促'))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+    await flush()
+    expect(assetsCreate).toHaveBeenCalledWith(expect.objectContaining({ kind: 'research', folderId: 'asset-folder-1' }))
+  })
+
   it('リサーチ：質問の並べ替えは、つまみのドラッグ・上下キー・押して出る「上へ／下へ」で同じ結果になる', async () => {
     const texts = () => screen.getAllByLabelText('質問文').map((el) => (el as HTMLInputElement).value)
     const results: string[][] = []
@@ -1165,7 +1178,7 @@ it.each(['rich_message', 'research'])('%s の「保存して公開」は下書�
   await flush()
   expect(assetsCreate).toHaveBeenCalledOnce()
   expect(assetsPublish).toHaveBeenCalledWith('asset-1', { expectedVersion: 0, expectedDraftRevision: 1 }, expect.any(String))
-  expect(push).toHaveBeenCalledWith('/templates?highlight=asset-1')
+  expect(push).toHaveBeenCalledWith(kind === 'rich_message' ? '/templates?tab=rich_message&highlight=asset-1' : '/templates?highlight=asset-1')
 })
 
 it.each(['rich_message', 'research'])('%s の公開失敗後は同じ下書きと受付番号で再試行する', async kind => {
@@ -1183,7 +1196,7 @@ it.each(['rich_message', 'research'])('%s の公開失敗後は同じ下書き�
   expect(assetsCreate).toHaveBeenCalledOnce()
   expect(assetsPublish).toHaveBeenCalledTimes(2)
   expect(assetsPublish.mock.calls[1]).toEqual(assetsPublish.mock.calls[0])
-  expect(push).toHaveBeenCalledWith('/templates?highlight=asset-1')
+  expect(push).toHaveBeenCalledWith(kind === 'rich_message' ? '/templates?tab=rich_message&highlight=asset-1' : '/templates?highlight=asset-1')
 })
 
 it('利用中メッセージは確認後に版が変わっても確認時の版で公開する', async () => {

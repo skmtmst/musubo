@@ -10,7 +10,7 @@ vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner', canManageRole:
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {} }))
 vi.mock('@/components/auto-replies/inline-action-list', () => ({ useActionOptions: () => ({ tags: [], fields: [], marks: [], scenarios: [], vars: [], notificationRules: [] }) }))
 const create = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/api', () => ({ api: { folders: { list: fixture.folders }, broadcastMessageAssets: { create } } }))
+vi.mock('@/lib/api', () => ({ api: { broadcastMessageAssets: { create, folders: { list: fixture.folders } } } }))
 beforeEach(() => { fixture.account = 'acc-1'; fixture.folders.mockReset().mockResolvedValue({ success: true, data: [] }); document.documentElement.setAttribute('data-theme', 'v8') })
 afterEach(() => { cleanup(); document.documentElement.removeAttribute('data-theme') })
 
@@ -108,4 +108,19 @@ it('アカウント変更時は選択済みのフォルダ名を外す', async (
   fixture.account = 'acc-2'; view.rerender(<TemplateRichEditor />)
   await waitFor(() => expect((screen.getByRole('button', { name: 'フォルダ' }) as HTMLButtonElement).disabled).toBe(false))
   expect(screen.getByRole('button', { name: 'フォルダ' }).textContent).not.toContain('夏')
+})
+
+/* 一覧と同じ素材の置き場から選び、選んだフォルダの ID で保存する。 */
+it('選んだフォルダの ID を付けて保存する', async () => {
+  fixture.folders.mockResolvedValue({ success: true, data: [{ id: 'asset-folder-1', name: '夏' }] })
+  create.mockReset().mockResolvedValue({ success: true, data: { id: 'rich-1' } })
+  render(<TemplateRichEditor />)
+  fireEvent.click(screen.getByRole('radio', { name: '1面（面 A）' }))
+  fireEvent.change(document.getElementById('te-rich-name')!, { target: { value: '夏の告知' } })
+  fireEvent.change(screen.getByLabelText('画像のURL'), { target: { value: 'https://img.example/a.png' } })
+  await waitFor(() => expect((screen.getByRole('button', { name: 'フォルダ' }) as HTMLButtonElement).disabled).toBe(false))
+  fireEvent.click(screen.getByRole('button', { name: 'フォルダ' }))
+  fireEvent.click(await screen.findByText('夏'))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+  await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ lineAccountId: 'acc-1', kind: 'rich_message', folderId: 'asset-folder-1' })))
 })

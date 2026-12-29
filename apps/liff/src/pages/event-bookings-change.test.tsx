@@ -7,7 +7,7 @@ import type { EventBookingMine, EventSlot } from '../lib/api.js';
 
 /**
  * 自分の申込の開催回変更。
- * - 「時間を変える」から時間を選んで変える
+ * - 「時間を変更する」から時間を選んで変える
  * - 新しい席が取れたときだけ今の予約を取り消す (API の約束。画面は結果で分岐しない)
  * - 満席のときは人の言葉で出す
  * - 失敗後の再試行は同じ冪等鍵を使い回す
@@ -98,11 +98,11 @@ describe('U-3 開催回の変更', () => {
         slot({ id: 's2', starts_at: '2099-06-08T01:00:00.000Z', ends_at: '2099-06-08T02:00:00.000Z' }),
       ],
     );
-    fireEvent.click(await screen.findByRole('button', { name: /時間を変える/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /時間を変更する/ }));
     // 今の時間は選べない。
     expect(await screen.findByRole('button', { name: /今の時間/ })).toHaveProperty('disabled', true);
     fireEvent.click(await screen.findByRole('button', { name: /空きあり/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'この時間に変える' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'この時間に変更する' }));
     expect(changeMyEventBooking).toHaveBeenCalledTimes(1);
     expect(changeMyEventBooking).toHaveBeenCalledWith('b1', 's2', expect.any(String));
   });
@@ -116,9 +116,9 @@ describe('U-3 開催回の変更', () => {
         slot({ id: 's2', starts_at: '2099-06-08T01:00:00.000Z', ends_at: '2099-06-08T02:00:00.000Z' }),
       ],
     );
-    fireEvent.click(await screen.findByRole('button', { name: /時間を変える/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /時間を変更する/ }));
     fireEvent.click(await screen.findByRole('button', { name: /空きあり/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'この時間に変える' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'この時間に変更する' }));
     expect(await screen.findByText('選んだ時間は満席になりました。別の時間を選んでください。')).toBeDefined();
     expect(changeMyEventBooking).toHaveBeenCalledTimes(1);
   });
@@ -133,11 +133,11 @@ describe('U-3 開催回の変更', () => {
         slot({ id: 's2', starts_at: '2099-06-08T01:00:00.000Z', ends_at: '2099-06-08T02:00:00.000Z' }),
       ],
     );
-    fireEvent.click(await screen.findByRole('button', { name: /時間を変える/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /時間を変更する/ }));
     fireEvent.click(await screen.findByRole('button', { name: /空きあり/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'この時間に変える' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'この時間に変更する' }));
     expect(await screen.findByText('変えられませんでした。時間をおいて、もう一度お試しください。')).toBeDefined();
-    fireEvent.click(await screen.findByRole('button', { name: 'この時間に変える' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'この時間に変更する' }));
     expect(changeMyEventBooking).toHaveBeenCalledTimes(2);
     const firstKey = changeMyEventBooking.mock.calls[0]?.[2];
     const secondKey = changeMyEventBooking.mock.calls[1]?.[2];
@@ -156,13 +156,13 @@ describe('U-3 開催回の変更', () => {
         slot({ id: 's3', starts_at: '2099-06-15T01:00:00.000Z', ends_at: '2099-06-15T02:00:00.000Z' }),
       ],
     );
-    fireEvent.click(await screen.findByRole('button', { name: /時間を変える/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /時間を変更する/ }));
     const open = await screen.findAllByRole('button', { name: /空きあり/ });
     fireEvent.click(open[0]);
-    fireEvent.click(await screen.findByRole('button', { name: 'この時間に変える' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'この時間に変更する' }));
     expect(await screen.findByText('選んだ時間は満席になりました。別の時間を選んでください。')).toBeDefined();
     fireEvent.click((await screen.findAllByRole('button', { name: /空きあり/ }))[1]);
-    fireEvent.click(await screen.findByRole('button', { name: 'この時間に変える' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'この時間に変更する' }));
     expect(changeMyEventBooking).toHaveBeenCalledTimes(2);
     const [, firstSlot, firstKey] = changeMyEventBooking.mock.calls[0]!;
     const [, secondSlot, secondKey] = changeMyEventBooking.mock.calls[1]!;

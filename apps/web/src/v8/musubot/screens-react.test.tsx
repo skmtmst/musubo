@@ -7,7 +7,7 @@ vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAcco
 vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner', canManageRole: () => true }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {} }))
 vi.mock('@/components/auto-replies/inline-action-list', () => ({ useActionOptions: () => ({ tags: [], fields: [], marks: [], scenarios: [], vars: [], notificationRules: [] }) }))
-vi.mock('@/lib/api', () => ({ api: { folders: { list: async () => ({ success: true, data: [] }) } } }))
+vi.mock('@/lib/api', () => ({ api: { broadcastMessageAssets: { folders: { list: async () => ({ success: true, data: [] }) } } } }))
 
 import { TemplateRichEditor } from '@/v8/template-edit/public/rich/index'
 import { hqTemplateTabsForStarterSets } from '../hq-templates/store-list-options'
@@ -18,9 +18,9 @@ afterEach(cleanup)
 
 /** 画面側の作りが変わって見分けられなくなった時に、むすぼんが出てしまう前に気づけるようにする。 */
 describe('本物の部品で、リッチメッセージの画面を見分ける', () => {
-  it.each(['page', 'dialog'] as const)('作る窓・ページ（%s）', (presentation) => {
+  it('作るページ', () => {
     expect(isRichMessageOpen()).toBe(false)
-    render(<TemplateRichEditor presentation={presentation} />)
+    render(<TemplateRichEditor />)
     expect(isRichMessageOpen()).toBe(true)
   })
 

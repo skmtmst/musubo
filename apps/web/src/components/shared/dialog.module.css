@@ -551,11 +551,13 @@ html:root .title[data-has-heading-icon] > span:last-child { min-width: 0; }
 html:root .title .headerIcon { align-self: flex-start; margin-top: calc((1lh - var(--polish-window-icon-size)) / 2); }
 html:root .headerContent:has(.headerIcon) .description,
 html:root .headerContent:has(.headerIcon) .titleNote { margin-inline-start: calc(var(--polish-window-icon-size) + var(--space-12)); }
-html:root .panel[data-description-band='warning'] .headerIcon {
+html:root .panel[data-description-band='warning'] .headerIcon,
+html:root .headerIcon[data-icon-tone='warning'] {
   background: var(--color-warning-bg);
   color: var(--color-warning);
 }
-html:root .panel[role='alertdialog'] .headerIcon {
+html:root .panel[role='alertdialog'] .headerIcon,
+html:root .headerIcon[data-icon-tone='danger'] {
   background: var(--color-status-danger-soft);
   color: var(--color-status-danger);
 }

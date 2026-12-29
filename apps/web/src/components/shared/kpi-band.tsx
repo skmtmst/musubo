@@ -70,8 +70,9 @@ export default function KpiBand({
     // 余白は数の行の寸法に含まれない。自然な行の高さを測り、折り返した分だけ
     // 同じ段の隣へ足す。補足の行数・メーター・カードの最低高さは変えない。
     const alignRows = () => {
-      const cards = Array.from(strip.querySelectorAll<HTMLElement>('[data-design-version][data-kpi-presentation="band"]'))
-        .filter(card => card.closest('[data-kpi-strip]') === strip)
+      const cards = Array.from(strip.querySelectorAll<HTMLElement>(
+        '[data-design-version][data-kpi-presentation="band"], [data-design-version][data-kpi-presentation="cell"]',
+      )).filter(card => card.closest('[data-kpi-strip]') === strip)
       const rows = cards.flatMap(card => {
         const row = card.querySelector<HTMLElement>(':scope > [data-kpi-fit]')
         return row ? [{ card, row, trailing: Boolean(row.querySelector('[data-kpi-delta-slot]:not(:empty), [data-kpi-action-slot]')) }] : []

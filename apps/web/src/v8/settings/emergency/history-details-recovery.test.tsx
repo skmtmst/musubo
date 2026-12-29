@@ -91,7 +91,8 @@ describe('運用状態の履歴詳細モーダルの読み込み・失敗と再�
     const kpiCards = [...dialog.querySelectorAll('[data-kpi-strip] > [data-design-version]')]
     expect(kpiCards).toHaveLength(2)
     for (const card of kpiCards) {
-      expect(card.textContent).toContain('読み込んでいます')
+      expect(card.textContent).not.toContain('読み込んでいます')
+    expect(card.querySelector('[data-kpi-skeleton]')).not.toBeNull()
       expect(card.getAttribute('aria-busy')).toBe('true')
     }
   })
