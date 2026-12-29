@@ -121,11 +121,13 @@ export async function listRewardPatterns(db: D1Database, now: Date): Promise<Rew
   });
 }
 
-const termInsert = (db: D1Database, input: { patternId: string; term: RewardTerm; effective: string; reason: string } & Omit<Editor, 'now'>) =>
+/** choices は、確かめた時の選択の数。その間に選ばれていたら足さない（いつから効くかが変わるため）。 */
+const termInsert = (db: D1Database, input: { patternId: string; term: RewardTerm; effective: string; reason: string; choices: number } & Omit<Editor, 'now'>) =>
   db.prepare(`INSERT INTO agency_reward_pattern_terms
-    (id, pattern_id, rate_permille, base, months, tiers_json, effective_month, reason, created_by, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    (id, pattern_id, rate_permille, base, months, tiers_json, effective_month, reason, created_by, created_by_name, created_at)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM agency_reward_choices WHERE pattern_id = ?) = ?`)
     .bind(crypto.randomUUID(), input.patternId, input.term.ratePermille, input.term.base, input.term.months, JSON.stringify(input.term.tiers),
-      input.effective, input.reason, input.staffId, input.staffName, jstNow());
+      input.effective, input.reason, input.staffId, input.staffName, jstNow(), input.patternId, input.choices);
 /** 選んでいる間に消された物は、付けない（外部キーではなく、この条件で止める）。 */
 const choiceInsert = (db: D1Database, input: { agencyId: string; patternId: string; effective: string; reason: string } & Omit<Editor, 'now'>) =>
   db.prepare(`INSERT INTO agency_reward_choices (id, agency_id, pattern_id, effective_month, reason, created_by, created_by_name, created_at)
@@ -142,7 +144,7 @@ export async function createRewardPattern(db: D1Database, input: RewardPatternIn
       db.prepare(`INSERT INTO agency_reward_patterns (id, name, standard, created_by, created_at)
         SELECT ?, ?, CASE WHEN EXISTS (SELECT 1 FROM agency_reward_patterns WHERE standard = 1 AND deleted_at IS NULL) THEN 0 ELSE 1 END, ?, ?`)
         .bind(id, input.name, input.staffId, now),
-      termInsert(db, { ...input, patternId: id, effective: jstMonthOf(input.now), reason: '新しく作った' }),
+      termInsert(db, { ...input, patternId: id, effective: jstMonthOf(input.now), reason: '新しく作った', choices: 0 }),
     ]);
   } catch (error) {
     if (isNameTaken(error)) return null;
@@ -158,12 +160,20 @@ export async function updateRewardPattern(db: D1Database, id: string, input: Omi
   const row = await db.prepare('SELECT id FROM agency_reward_patterns WHERE id = ? AND deleted_at IS NULL').bind(id).first();
   if (!row) return { result: 'missing' };
   const month = jstMonthOf(input.now);
-  const effectiveMonth = agenciesUsing(await rewardBook(db), id, month) > 0 ? addMonths(month, 1) : month;
+  let effectiveMonth: string;
   try {
-    await db.batch([
-      db.prepare('UPDATE agency_reward_patterns SET name = ? WHERE id = ?').bind(input.name, id),
-      termInsert(db, { ...input, patternId: id, effective: effectiveMonth }),
-    ]);
+    for (;;) {
+      const book = await rewardBook(db);
+      const choices = book.choices.filter((row) => row.pattern_id === id).length;
+      effectiveMonth = agenciesUsing(book, id, month) > 0 ? addMonths(month, 1) : month;
+      // 先の月に決めてあった中身も、同じ物に置きかえる。残すと、その月から前の中身に戻ってしまう。
+      const later = [...new Set(book.terms.filter((row) => row.pattern_id === id && row.effective_month > effectiveMonth).map((row) => row.effective_month))];
+      const results = await db.batch([
+        ...[effectiveMonth, ...later].map((effective) => termInsert(db, { ...input, patternId: id, effective, choices })),
+        db.prepare('UPDATE agency_reward_patterns SET name = ? WHERE id = ?').bind(input.name, id),
+      ]);
+      if ((results[0]!.meta?.changes ?? 0) > 0) break;
+    }
   } catch (error) {
     if (isNameTaken(error)) return { result: 'name_taken' };
     throw error;
@@ -248,7 +258,8 @@ type InvoiceRow = {
 
 /** 請求1件の、基本料金と追加料金の見分けに要る列。 */
 const INVOICE_KIND = `bi.tenant_id, bi.amount_paid, bi.paid_at, bi.interval,
-    CASE WHEN tb.options_subscription_id IS NOT NULL AND bi.subscription_id = tb.options_subscription_id THEN 1 ELSE 0 END AS is_options_contract,
+    CASE WHEN bi.subscription_id = tb.options_subscription_id
+      OR EXISTS (SELECT 1 FROM musubo_past_options_subscriptions o WHERE o.subscription_id = bi.subscription_id) THEN 1 ELSE 0 END AS is_options_contract,
     (SELECT h.headquarters_yen FROM musubo_headquarters_charges h WHERE h.tenant_id = bi.tenant_id AND julianday(h.created_at) <= julianday(bi.created_at)
       ORDER BY julianday(h.created_at) DESC, h.rowid DESC LIMIT 1) AS headquarters_yen,
     pa.kind AS addition_kind, pa.price_snapshot_json AS addition_price`;
@@ -313,19 +324,17 @@ export async function recordHeadquartersCharge(db: D1Database, tenantId: string,
 }
 
 /**
- * 毎月1日0時（日本時間）の、契約中の紹介先を数えて残す。後から数える時も、その時の様子で数える。
+ * 毎月1日0時（日本時間）の、契約中の紹介先の数。後から数える時も、その時の様子で数える。
  * 入れるのは、それまでに1回でも入金があり、その時に契約中だった店。支払いが遅れている店も入れる。
- * 代理店がその月の途中で始まった時は 0 になる。もう数えた月は変えない。
+ * 代理店がその月の途中で始まった時は 0 になる。
  */
-export async function recordAgencyActiveCounts(db: D1Database, month: string): Promise<void> {
-  const missing = (await db.prepare('SELECT id FROM agencies a WHERE NOT EXISTS (SELECT 1 FROM agency_active_counts c WHERE c.agency_id = a.id AND c.month = ?)')
-    .bind(month).all<{ id: string }>()).results ?? [];
-  if (missing.length === 0) return;
+async function countActiveReferrals(db: D1Database, month: string): Promise<Map<string, number>> {
   const start = `${month}-01T00:00:00+09:00`;
   // 終わった後に再開した店は、数える時がその間なら、契約中ではない。
   const live = (await db.prepare(`SELECT t.id FROM tenants t LEFT JOIN musubo_tenant_billing tb ON tb.tenant_id = t.id
     WHERE EXISTS (SELECT 1 FROM billing_invoices bi WHERE bi.tenant_id = t.id AND bi.amount_paid > 0 AND julianday(bi.paid_at) < julianday(?1))
       AND NOT (tb.ended_at IS NOT NULL AND julianday(tb.ended_at) <= julianday(?1) AND (tb.status = 'ended' OR julianday(tb.resumed_at) > julianday(?1)))
+      AND NOT (tb.termination_effective_at IS NOT NULL AND julianday(tb.termination_effective_at) <= julianday(?1))
       AND NOT (tb.tenant_id IS NULL AND t.plan_status = 'canceled' AND julianday(COALESCE(t.plan_updated_at, t.updated_at)) <= julianday(?1))
       AND NOT (t.status = 'archived' AND julianday(t.updated_at) <= julianday(?1))`).bind(start).all<{ id: string }>()).results ?? [];
   const links = await tenantAgencyRows(db);
@@ -334,6 +343,18 @@ export async function recordAgencyActiveCounts(db: D1Database, month: string): P
     const agencyId = latestEffective(links.filter((link) => link.tenant_id === id), month)?.agency_id;
     if (agencyId) counts.set(agencyId, (counts.get(agencyId) ?? 0) + 1);
   }
+  return counts;
+}
+
+/** 月末の入金と解約の知らせは、遅れて届くことがある。請求の写し（1日1回）が追いつくまで待ってから、数を決める。 */
+const COUNT_SETTLE_MS = 48 * 60 * 60 * 1000;
+/** 紹介の数を残す。もう残した月は変えない。待っている間は、数で割合が変わる代理店の報酬をまだ付けない。 */
+export async function recordAgencyActiveCounts(db: D1Database, month: string, now: Date): Promise<void> {
+  if (now.getTime() < Date.parse(`${month}-01T00:00:00+09:00`) + COUNT_SETTLE_MS) return;
+  const missing = (await db.prepare('SELECT id FROM agencies a WHERE NOT EXISTS (SELECT 1 FROM agency_active_counts c WHERE c.agency_id = a.id AND c.month = ?)')
+    .bind(month).all<{ id: string }>()).results ?? [];
+  if (missing.length === 0) return;
+  const counts = await countActiveReferrals(db, month);
   for (let index = 0; index < missing.length; index += 50) {
     await db.batch(missing.slice(index, index + 50).map(({ id }) => db.prepare('INSERT OR IGNORE INTO agency_active_counts (agency_id, month, active, created_at) VALUES (?, ?, ?, ?)')
       .bind(id, month, counts.get(id) ?? 0, jstNow())));
@@ -352,7 +373,7 @@ async function activeCounts(db: D1Database): Promise<(agencyId: string, month: s
  */
 export async function syncAgencyRewards(db: D1Database, now: Date): Promise<{ added: number }> {
   // 月をまたいで止まっていても、前の月の数が抜けないようにする。
-  for (const month of [addMonths(jstMonthOf(now), -1), jstMonthOf(now)]) await recordAgencyActiveCounts(db, month);
+  for (const month of [addMonths(jstMonthOf(now), -1), jstMonthOf(now)]) await recordAgencyActiveCounts(db, month, now);
   const invoices = (await db.prepare(INVOICES_WITHOUT_ENTRY).all<InvoiceRow>()).results ?? [];
   if (invoices.length === 0) return { added: 0 };
   const [book, links, countOf, firstPaid] = await Promise.all([rewardBook(db), tenantAgencyRows(db), activeCounts(db), firstPaidMonths(db)]);
@@ -440,9 +461,8 @@ export async function agencyOverviews(db: D1Database, agencyIds: readonly string
   const wanted = JSON.stringify(agencyIds);
   const inWanted = 'agency_id IN (SELECT value FROM json_each(?))';
   const month = jstMonthOf(now);
-  await recordAgencyActiveCounts(db, month);
-  const [book, countOf, firstPaid, names, links, entries, payouts, sources] = await Promise.all([
-    rewardBook(db), activeCounts(db), firstPaidMonths(db),
+  const [book, countOf, provisional, firstPaid, names, links, entries, payouts, sources] = await Promise.all([
+    rewardBook(db), activeCounts(db), countActiveReferrals(db, month), firstPaidMonths(db),
     db.prepare('SELECT id, name FROM agency_reward_patterns').all<{ id: string; name: string }>(),
     tenantAgencyRows(db),
     db.prepare(`SELECT * FROM agency_reward_entries WHERE ${inWanted} ORDER BY created_at ASC, rowid ASC`).bind(wanted).all<RewardEntry & { agency_id: string }>(),
@@ -472,7 +492,8 @@ export async function agencyOverviews(db: D1Database, agencyIds: readonly string
     const reward = named(agencyRewardFor(book, id, month));
     const next = named(agencyRewardFor(book, id, addMonths(month, 1)));
     const term = reward?.term;
-    const active = countOf(id, month) ?? 0;
+    // まだ数が決まっていない月の初めは、いま分かっている数を見せる。
+    const active = countOf(id, month) ?? provisional.get(id) ?? 0;
     const paid = (payouts.results ?? []).filter((row) => row.agency_id === id);
     const months = buildRewardMonths((entries.results ?? []).filter((row) => row.agency_id === id), paid, now);
     const referrals = owned.filter((row) => row.agency_id === id)

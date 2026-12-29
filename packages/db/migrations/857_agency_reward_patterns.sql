@@ -52,6 +52,13 @@ CREATE TABLE agency_active_counts (
   PRIMARY KEY (agency_id, month)
 );
 
+-- 利用を再開すると、追加料金の契約は新しい番号になる。前の番号を残し、前の請求を基本料金と取り違えない。
+CREATE TABLE musubo_past_options_subscriptions (
+  subscription_id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
 -- いまの標準は「基本」へ、代理店ごとの条件はその代理店の名前の代理店報酬へ移す。
 INSERT INTO agency_reward_patterns (id, name, standard, created_by, created_at)
 SELECT 'standard', '基本', 1, MIN(created_by), MIN(created_at) FROM agency_reward_terms WHERE agency_id IS NULL HAVING COUNT(*) > 0;

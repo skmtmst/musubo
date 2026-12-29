@@ -6167,6 +6167,12 @@ CREATE TABLE musubo_line_usage (
 , contracted_linked_slots INTEGER NOT NULL DEFAULT 1
   CHECK (contracted_linked_slots >= 1));
 
+CREATE TABLE musubo_past_options_subscriptions (
+  subscription_id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE musubo_pending_additions (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL REFERENCES tenants(id),

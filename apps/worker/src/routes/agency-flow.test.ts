@@ -455,8 +455,57 @@ describe('代理店報酬', () => {
     invoice('old', 'shop', '2026-08-10T00:00:00+09:00', 11_000);
     fixture.raw.exec(`INSERT INTO musubo_tenant_billing (tenant_id, pricing_snapshot_json, billing_interval, status, ended_at, resumed_at, created_at, updated_at)
       VALUES ('shop', '{}', 'month', 'active', '2026-10-20T00:00:00Z', '2026-11-20T00:00:00Z', '2026-08-01', '2026-08-01')`);
-    for (const month of ['2026-10', '2026-11', '2026-12']) await recordAgencyActiveCounts(fixture.db, month);
+    for (const month of ['2026-10', '2026-11', '2026-12']) await recordAgencyActiveCounts(fixture.db, month, new Date());
     expect(fixture.raw.prepare('SELECT month, active FROM agency_active_counts WHERE active > 0 ORDER BY month').all()).toEqual([{ month: '2026-10', active: 1 }, { month: '2026-12', active: 1 }]);
+  });
+
+  it('月初めの2日は数を決めずに待ち、遅れて届いた月末の入金と、0時に終わった契約を正しく数える', async () => {
+    const id = await addAgency('agency@example.com', await addPattern({ months: null, tiers: [{ from: 2, percent: 30 }] }));
+    for (const tenant of ['shop', 'other']) attach(id, tenant);
+    fixture.raw.exec("INSERT INTO tenants (id, name, plan_status) VALUES ('leaving', '見本食堂', 'exempt')");
+    attach(id, 'leaving');
+    fixture.raw.exec(`INSERT INTO musubo_tenant_billing (tenant_id, pricing_snapshot_json, billing_interval, status, termination_effective_at, created_at, updated_at)
+      VALUES ('leaving', '{}', 'month', 'active', '2026-12-31T15:00:00Z', '2026-08-01', '2026-08-01')`);
+    invoice('leaving', 'leaving', '2026-11-10T00:00:00+09:00', 11_000);
+    invoice('shop', 'shop', '2026-12-10T00:00:00+09:00', 11_000);
+    fixture.raw.exec("UPDATE admin_sessions SET expires_at = '2027-02-01T00:00:00Z'");
+    vi.setSystemTime(new Date('2027-01-01T00:00:10+09:00'));
+    expect((await detail(id)).now).toEqual({ percent: 20, active: 1 });
+    invoice('late', 'other', '2026-12-31T23:59:00+09:00', 11_000);
+    invoice('jan', 'shop', '2027-01-01T01:00:00+09:00', 110_000);
+    await syncAgencyRewards(fixture.db, new Date('2027-01-01T06:00:00+09:00'));
+    const jan = () => fixture.raw.prepare("SELECT reward_yen FROM agency_reward_entries WHERE invoice_id = 'jan'").get();
+    expect(jan()).toBeUndefined();
+    vi.setSystemTime(new Date('2027-01-03T06:00:00+09:00'));
+    await syncAgencyRewards(fixture.db, new Date());
+    expect((await detail(id)).now).toEqual({ percent: 30, active: 2 });
+    expect(jan()).toEqual({ reward_yen: 30_000 });
+  });
+
+  it('先の月に決めてあった中身がある時に変えても、後の月で前の中身に戻らない', async () => {
+    const [a, p] = [await addPattern({ name: 'A' }), await addPattern({ name: 'P' })];
+    const id = await addAgency('agency@example.com', a);
+    await choose(id, p);
+    const edit = async (percent: number) => (await call('PUT', `${PATTERNS}/${p}`, { token: ops, body: terms({ name: 'P', percent, reason: 'x' }) })).json.data.effectiveMonth;
+    expect(await edit(25)).toBe('2027-01');
+    await choose(id, a);
+    expect(await edit(10)).toBe('2026-12');
+    expect((await patterns()).find((row) => row.id === p)?.percent).toBe(10);
+    expect(await detail(await addAgency('second@example.com', p))).toMatchObject({ now: { percent: 10 }, upcoming: null });
+  });
+
+  it('利用を再開して追加料金の契約が替わっても、前の追加料金を基本料金として数えない', async () => {
+    vi.setSystemTime(new Date('2026-02-01T00:00:00+09:00'));
+    const id = await addAgency('agency@example.com', await addPattern());
+    attach(id);
+    fixture.raw.exec(`INSERT INTO musubo_tenant_billing (tenant_id, pricing_snapshot_json, billing_interval, options_subscription_id, created_at, updated_at)
+      VALUES ('shop', '{}', 'month', 'sub_new', '2026-01-01', '2026-01-01');
+      INSERT INTO musubo_past_options_subscriptions VALUES ('sub_old', 'shop', '2026-09-01')`);
+    for (const month of ['02', '03']) invoice(`old_${month}`, 'shop', `2026-${month}-10T00:00:00+09:00`, 11_000, { subscription: 'sub_old' });
+    invoice('aug', 'shop', '2026-08-10T00:00:00+09:00', 5_900, { subscription: 'sub_core' });
+    await syncAgencyRewards(fixture.db, new Date('2026-10-20T00:00:00+09:00'));
+    expect(fixture.raw.prepare('SELECT invoice_id, reward_yen FROM agency_reward_entries').all()).toEqual([{ invoice_id: 'aug', reward_yen: 1_072 }]);
+    expect((await detail(id)).referrals).toMatchObject([{ rewardUntil: '2027-07-31' }]);
   });
 
   it('報酬は割引後に入金された額から計算し、無料と100%割引の月は続く期間を使わない', async () => {
@@ -502,7 +551,7 @@ describe('前の条件からの引き継ぎ（857）', () => {
   it('標準は「基本」へ、代理店ごとの条件はその名前へ移り、どの月の割合も変わらない', async () => {
     const old = createTestD1({ foreignKeys: true });
     // 857 の前の形に戻してから、移行をそのまま流す。
-    old.raw.exec(`DROP TABLE agency_reward_choices; DROP TABLE agency_reward_pattern_terms; DROP TABLE agency_active_counts; DROP TABLE agency_reward_patterns;
+    old.raw.exec(`DROP TABLE agency_reward_choices; DROP TABLE agency_reward_pattern_terms; DROP TABLE agency_active_counts; DROP TABLE agency_reward_patterns; DROP TABLE musubo_past_options_subscriptions;
       INSERT INTO agencies (id, name, contact_name, email, link_code, created_by, created_at, updated_at) VALUES
       ('a', '見本A', 'x', 'a@example.com', '1000000001', 'ops', '2026-10-01', 'x'), ('b', '見本B', 'x', 'b@example.com', '1000000002', 'ops', '2026-10-01', 'x'), ('c', '見本B', 'x', 'c@example.com', '1000000003', 'ops', '2026-10-01', 'x');
       INSERT INTO agency_reward_terms (id, agency_id, uses_standard, rate_permille, base, months, effective_month, reason, created_by, created_by_name, created_at) VALUES
