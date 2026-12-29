@@ -44,8 +44,8 @@ beforeEach(() => {
 afterEach(() => { cleanup(); delete document.documentElement.dataset.theme })
 
 describe('スタイルを選ぶ画面（共通節 S）', () => {
-  it('台本のスタイルは 6 つで、表示名は styleTerm の V01 と同じ', () => {
-    expect(STYLE_EXPERIENCE_SCRIPT.order).toEqual(['restaurant', 'salon', 'consult', 'lesson', 'standard', 'ec'])
+  it('台本のスタイルは 7 つで、表示名は styleTerm の V01 と同じ', () => {
+    expect(STYLE_EXPERIENCE_SCRIPT.order).toEqual(['restaurant', 'salon', 'consult', 'lesson', 'hotel', 'standard', 'ec'])
     for (const choice of STYLE_CHOICES) expect(STYLE_EXPERIENCE_SCRIPT.styles[choice.value].label).toBe(choice.label)
     for (const style of STYLE_EXPERIENCE_SCRIPT.order) expect(STYLE_EXPERIENCE_SCRIPT.styles[style].can).toHaveLength(3)
   })
@@ -56,7 +56,7 @@ describe('スタイルを選ぶ画面（共通節 S）', () => {
     const dialog = screen.getByRole('dialog', { name: '使い方のスタイルを選ぶ' })
     expect(dialog.querySelectorAll('[data-style-switcher]')).toHaveLength(1)
     expect(dialog.querySelector('[data-window-body]')?.contains(group())).toBe(false)
-    expect(within(group()).getAllByRole('button')).toHaveLength(6)
+    expect(within(group()).getAllByRole('button')).toHaveLength(7)
     for (const style of STYLE_EXPERIENCE_SCRIPT.order) {
       view(style)
       expect(screen.getByRole('heading', { name: `${styleLabel(style)}でできること` })).toBeTruthy()
@@ -179,7 +179,7 @@ describe('スタイルを選ぶ画面（共通節 S）', () => {
     const first = within(group()).getAllByRole('button')[0]
     fireEvent.mouseEnter(within(group()).getAllByRole('button')[3])
     expect(viewing()).toBe(styleLabel('restaurant'))
-    for (const style of ['salon', 'consult', 'lesson', 'standard', 'ec', 'restaurant'] as const) {
+    for (const style of ['salon', 'consult', 'lesson', 'hotel', 'standard', 'ec', 'restaurant'] as const) {
       fireEvent.keyDown(first, { key: 'ArrowRight' })
       expect(viewing()).toBe(styleLabel(style))
     }
@@ -232,6 +232,7 @@ describe('スタイルを選ぶ画面（共通節 S）', () => {
       salon: '/onboarding/style-demos/salon.mp4',
       consult: '/onboarding/style-demos/consultation.mp4',
       lesson: '/onboarding/style-demos/lesson.mp4',
+      hotel: '/onboarding/style-demos/hotel.mp4',
       standard: '/onboarding/style-demos/standard.mp4',
       ec: '/onboarding/style-demos/ec.mp4',
     }
@@ -386,9 +387,9 @@ const NOT_READY = STYLE_EXPERIENCE_SCRIPT.order.filter(style => !STYLE_READY.inc
 const chooseButton = () => screen.getByRole('button', { name: 'このスタイルにする' }) as HTMLButtonElement
 
 describe('作り込んであるスタイルだけを選べる', () => {
-  it('選べるのは標準と飲食店で、見る切り替えの 6 つはどれも見られる', () => {
+  it('選べるのは標準と飲食店で、見る切り替えの 7 つはどれも見られる', () => {
     expect([...STYLE_READY].sort()).toEqual(['restaurant', 'standard'])
-    expect(NOT_READY).toEqual(['salon', 'consult', 'lesson', 'ec'])
+    expect(NOT_READY).toEqual(['salon', 'consult', 'lesson', 'hotel', 'ec'])
     render(<StyleSetupWizard accountId="a" state={pending} onClose={calls.closed} />)
     for (const button of within(group()).getAllByRole('button')) expect((button as HTMLButtonElement).disabled).toBe(false)
   })

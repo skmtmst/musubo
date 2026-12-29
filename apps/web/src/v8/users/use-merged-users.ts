@@ -21,6 +21,12 @@ export interface UsersAccountOption {
 /** CSV は200人ずつ読む。これを超えて続きがあれば書き出さない（WEB323）。 */
 export const USERS_CSV_MAX_PAGES = 500
 
+function isValidMergedUsersPage(data: unknown): data is { rows: UserRowData[]; total: number } {
+  if (!data || typeof data !== 'object') return false
+  const page = data as { rows?: unknown; total?: unknown }
+  return Array.isArray(page.rows) && typeof page.total === 'number' && Number.isFinite(page.total) && page.total >= 0
+}
+
 export function useMergedUsers() {
   const [rows, setRows] = useState<UserRowData[]>([])
   const [total, setTotal] = useState(0)
@@ -71,7 +77,7 @@ export function useMergedUsers() {
     let active = true
     api.lineAccounts.list().then((res) => {
       if (!active || !mountedRef.current) return
-      if (res.success) {
+      if (res.success && Array.isArray(res.data)) {
         setAccountOptions(
           res.data
             .filter((a) => a.isActive)
@@ -105,7 +111,7 @@ export function useMergedUsers() {
         forceRefresh: force || undefined,
       })
       if (seq !== requestSeqRef.current) return // stale 応答は無視
-      if (res.success) {
+      if (res.success && isValidMergedUsersPage(res.data)) {
         setRows(res.data.rows)
         setTotal(res.data.total)
       } else {
@@ -167,7 +173,7 @@ export function useMergedUsers() {
         if (!mountedRef.current) return
         const res = await api.usersGrouped.list({ ...filters, page: p, pageSize: 200 })
         if (!mountedRef.current) return
-        if (!res.success) throw new Error('fetch failed')
+        if (!res.success || !isValidMergedUsersPage(res.data)) throw new Error('fetch failed')
         all.push(...res.data.rows)
         exportTotal = res.data.total
         if (res.data.rows.length === 0 || all.length >= exportTotal) {

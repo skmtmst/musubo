@@ -36,9 +36,9 @@ export function dayBookingSummary(rows: BookingRequest[], date: string, availabi
     next: active.filter(row => ['requested', 'pending', 'confirmed'].includes(row.status) && Date.parse(row.ends_at) > Date.now()).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))[0] }
 }
 
-export default function PeopleDayFrame({ view, date, rows, ready, availability, actions, canWrite, onOpen, children, usageStyle }: {
+export default function PeopleDayFrame({ view, date, rows, ready, loading = !ready, availability, actions, canWrite, onOpen, children, usageStyle }: {
   usageStyle?: AccountStyle
-  view: 'day' | 'week'; date: string; rows: BookingRequest[]; ready: boolean; availability: Availability
+  view: 'day' | 'week'; date: string; rows: BookingRequest[]; ready: boolean; loading?: boolean; availability: Availability
   actions: ReactNode; canWrite: boolean; onOpen: (id: string) => void; children: ReactNode
 }) {
   const words = bookingWords(usageStyle)
@@ -50,10 +50,10 @@ export default function PeopleDayFrame({ view, date, rows, ready, availability, 
   const formatMonthDay = (iso: string) => { const d = japanCalendar(new Date(Date.parse(iso))); return `${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCDate()).padStart(2, '0')}` }
   const period = date === jstDate() ? '今日' : day
   const stats = <KpiBand layout="booking">
-    <KpiCard presentation="band" icon={<CalendarDays size={16} aria-hidden />} title={`${period}の${words.noun}`} value={value(summary.active)} unit="件" detail={ready ? `LINE ${summary.line}・電話 ${summary.phone}${summary.other ? `・その他 ${summary.other}` : ''}` : '読み込んでいます'} />
-    <KpiCard presentation="band" icon={<CalendarPlus size={16} aria-hidden />} title="まだ空いている枠" value={ready ? summary.available : null} unit="枠" detail={availability.status === 'ready' ? 'この日の残り' : availability.status === 'error' ? '読み込めませんでした' : availability.status === 'unconfigured' ? '受付枠が未設定' : '読み込んでいます'} help="空き枠から担当と開始時刻の重複を除いて数えています。メニュー違いの同じ枠は1枠です。" helpDisplay="question" />
-    <KpiCard presentation="band" icon={<CircleAlert size={16} aria-hidden />} title="未承認・要対応" value={value(summary.requested)} unit="件" detail="承認待ちの予約" />
-    <KpiCard presentation="band" icon={<CalendarX size={16} aria-hidden />} title="キャンセル" value={value(summary.cancelled)} unit="件" detail="この日" />
+    <KpiCard loading={loading} presentation="band" icon={<CalendarDays size={16} aria-hidden />} title={`${period}の${words.noun}`} value={value(summary.active)} unit="件" detail={ready ? `LINE ${summary.line}・電話 ${summary.phone}${summary.other ? `・その他 ${summary.other}` : ''}` : null} />
+    <KpiCard loading={loading || (ready && availability.status === 'loading')} presentation="band" icon={<CalendarPlus size={16} aria-hidden />} title="まだ空いている枠" value={ready ? summary.available : null} unit="枠" detail={availability.status === 'ready' ? 'この日の残り' : availability.status === 'error' ? '読み込めませんでした' : availability.status === 'unconfigured' ? '受付枠が未設定' : null} help="空き枠から担当と開始時刻の重複を除いて数えています。メニュー違いの同じ枠は1枠です。" helpDisplay="question" />
+    <KpiCard loading={loading} presentation="band" icon={<CircleAlert size={16} aria-hidden />} title="未承認・要対応" value={value(summary.requested)} unit="件" detail="承認待ちの予約" />
+    <KpiCard loading={loading} presentation="band" icon={<CalendarX size={16} aria-hidden />} title="キャンセル" value={value(summary.cancelled)} unit="件" detail="この日" />
   </KpiBand>
   const aside = <>
     <BookingSidebarSection title="次の予約" action={{ href: '/booking/bookings?view=list', label: period === "今日" ? "今日の予約をすべて見る" : "この日の予約をすべて見る" }}>

@@ -112,6 +112,13 @@ export function kpisFor(style: IndustryStyle, s: StyleSnapshot, range: Dashboard
     kpi({ id: 'noshow', key: 'noShowRate', title: styleTerm('consult', 'V21'), lower: true, detail: () => '期間の面談で数えます', link: { label: '人を見る', href: '/friends' }, help: `${styleTerm('consult', 'V17')}の割合です。` }, s),
     newKpi(s, '/booking/bookings', range),
   ]
+  if (style === 'hotel') return [
+    kpi({ id: 'today', key: 'bookings', title: `${r}の予約`, detail: (x) => `ご利用 ${num(x, 'visits') ?? '—'}`, link: { label: '一覧', href: '/booking/bookings' }, help: '取消を除く予約です。ご利用日で数えます。' }, s),
+    kpi({ id: 'waiting', key: 'attention', title: '対応待ち', detail: () => '承認待ち・ご利用未記録', link: { label: '内訳', href: '/booking/bookings' }, help: '承認待ち・ご利用の印が付いていない予約など、フロントが確認する必要がある数です。' }, s),
+    kpi({ id: 'week', key: 'weekBookings', title: '今週の予約', detail: () => '月曜〜日曜・ご利用日', link: { label: '一覧', href: '/booking/bookings' }, help: '今週（月〜日）の予約です。ご利用日で数えます。' }, s),
+    kpi({ id: 'noshow', key: 'noShowRate', title: styleTerm('hotel', 'V21'), lower: true, detail: () => '無断／対象の予約', link: { label: '友だち一覧', href: '/friends' }, help: '対象期間の予約に対する無断キャンセルの割合です。' }, s),
+    newKpi(s, '/booking/bookings', range),
+  ]
   return [
     kpi({ id: 'classes', key: 'classes', title: `${r}のクラス`, unit: '回', detail: (x) => `定員 ${num(x, 'capacity') ?? '—'}・上限なし ${num(x, 'unlimitedClasses') ?? '—'}`, link: { label: '一覧', href: '/events' }, help: '期間に始まる有効な回の数です。' }, s),
     kpi({ id: 'attendance', key: 'attendancePending', title: '出欠待ち', unit: '回', detail: () => '出席の印がまだの回', link: { label: '名簿', href: '/events' }, help: '終わった回のうち、出席の印をまだ付けていない回の数です。' }, s),
@@ -126,7 +133,7 @@ const STATE: Record<string, StyleBadge> = {
   seated: { label: '着席中', tone: 'success' }, visited: { label: '来店済み', tone: 'neutral' }, completed: { label: '済み', tone: 'neutral' }, attended: { label: '出席', tone: 'success' },
   cancelled: { label: term('S15'), tone: 'neutral' }, rejected: { label: term('S16'), tone: 'neutral' }, expired: { label: '期限切れ', tone: 'warning' }, no_show: { label: '無断', tone: 'danger' }, held: { label: '押さえ', tone: 'neutral' },
 }
-const ACTIVE: Record<IndustryStyle, string> = { restaurant: styleTerm('restaurant', 'V15'), salon: styleTerm('salon', 'V15'), consult: styleTerm('consult', 'V15'), lesson: styleTerm('lesson', 'V15') }
+const ACTIVE: Record<IndustryStyle, string> = { restaurant: styleTerm('restaurant', 'V15'), salon: styleTerm('salon', 'V15'), consult: styleTerm('consult', 'V15'), lesson: styleTerm('lesson', 'V15'), hotel: styleTerm('hotel', 'V15') }
 export function bookingStatus(b: StyleBooking, style: IndustryStyle = 'restaurant'): StyleBadge {
   if(style==='restaurant'&&b.departedAt)return {label:'退店済み',tone:'neutral'}
   if(style==='restaurant'&&b.visited)return {label:'来店中',tone:'success'}
@@ -374,7 +381,7 @@ function sideFor(style: IndustryStyle, s: StyleSnapshot, sch: StyleSchedule, hre
     cards.push(care, seatWaitlist)
   }
   if (style === 'salon') cards.push(waiting('rebook', '次回予約がまだ', ['今日来た人のうち次の予約がまだ'], 'LINE で次回を案内する'))
-  if (style === 'consult') {
+  if (style === 'consult' || style === 'hotel') {
     const availableSlots = bookableScheduleSlots(sch)
     const byCol = sch.columns.map((c) => { const slots = availableSlots.filter((x) => x.columnId === c.id).sort((a, b) => compareInstant(a.startsAt, b.startsAt)); return slots.length ? { label: c.name, value: `${hm(slots[0].startsAt, tz)}〜${hm(slots.at(-1)!.endsAt, tz)}` } : null }).filter((x): x is { label: string; value: string } => Boolean(x))
     // 開いた中身は理由の文、閉じた要約は空の値の言葉（空き0は「なし」、出せない時は「—」）。見出しの期間は予定表の期間から。
@@ -384,7 +391,7 @@ function sideFor(style: IndustryStyle, s: StyleSnapshot, sch: StyleSchedule, hre
   return cards
 }
 
-const LINKS: Record<IndustryStyle, string> = { restaurant: '/restaurant-test/reservations', salon: '/booking/bookings', consult: '/booking/bookings', lesson: '/events' }
+const LINKS: Record<IndustryStyle, string> = { restaurant: '/restaurant-test/reservations', salon: '/booking/bookings', consult: '/booking/bookings', lesson: '/events', hotel: '/booking/bookings' }
 
 export function toToday(style: IndustryStyle, s: StyleSnapshot, sch: StyleSchedule, selected: string, range: DashboardRange, now = new Date()): StyleToday {
   // 教室の管理は開催回を並べ、参加者ごとの予約は回の名簿で確認する。
@@ -418,6 +425,7 @@ const TABS: Record<IndustryStyle, [string, string][]> = {
   salon: [['overview', '概要'], ['customers', 'お客さま'], ['staff', styleTerm('salon', 'V29')], ['menu', 'メニュー'], ['route', '経路と LINE'], ['cancel', 'キャンセル'], ['payments', 'お支払い']],
   consult: [['overview', '概要'], ['staff', '担当者'], ['kinds', '面談の種類'], ['funnel', '流入と成果'], ['time', '時間帯'], ['cancel', '取消と無断'], ['payments', 'お支払い']],
   lesson: [['overview', '概要'], ['classes', '出席とクラス'], ['retention', '継続と退会'], ['trial', '体験と入会'], ['teachers', '講師'], ['line', 'LINE の効果'], ['payments', 'お支払い']],
+  hotel: [['overview', '概要'], ['customers', 'お客さま'], ['staff', styleTerm('hotel', 'V29')], ['menu', 'プラン'], ['route', '経路と LINE'], ['cancel', 'キャンセル'], ['payments', 'お支払い']],
 }
 /** 画面に出している分析の切り口（URL の ?sub= を確かめる）。 */
 export const ANALYTICS_TAB_IDS: Record<IndustryStyle, string[]> = Object.fromEntries(Object.entries(TABS).map(([style, tabs]) => [style, tabs.map(([id]) => id)])) as Record<IndustryStyle, string[]>
@@ -443,13 +451,13 @@ export function toAnalytics(style: IndustryStyle, s: StyleSnapshot & { analytics
     ? [card('bookings', 'bookings', '予約'), card('visits', 'visits', '実施'), card('conversion', 'conversionRate', '成約率（90日）'), card('noshow', 'noShowRate', styleTerm(style, 'V21'), true), card('cancel', 'cancelRate', '取消率', true), card('return', 'returnRate', '再来率')]
     : style === 'lesson'
       ? [card('classes', 'classes', 'クラス'), card('visits', 'visits', '出席'), card('fill', 'classroomOccupancy', '教室の埋まり'), card('online', 'onlineOccupancy', 'オンラインの埋まり'), card('trial', 'trialConversion', '体験→入会'), card('noshow', 'noShowRate', styleTerm(style, 'V21'), true)]
-      : [card('bookings', 'bookings', style === 'restaurant' ? '予約の件数' : '予約数'), card('visits', 'visits', style === 'restaurant' ? '来店した人数' : '来店数'), style === 'salon' ? card('revenue', 'estimatedRevenue', '見込み売上') : card('guests', 'guests', style === 'restaurant' ? '予約の人数' : '人数'), card('rebook', 'nextBookingRate', '次回予約率'), card('return', 'returnRate', '再来率'), card('noshow', 'noShowRate', '無断キャンセル率', true)]
+      : [card('bookings', 'bookings', style === 'restaurant' ? '予約の件数' : '予約数'), card('visits', 'visits', style === 'restaurant' ? '来店した人数' : style === 'hotel' ? 'ご利用数' : '来店数'), style === 'salon' ? card('revenue', 'estimatedRevenue', '見込み売上') : card('guests', 'guests', style === 'restaurant' ? '予約の人数' : '人数'), card('rebook', 'nextBookingRate', '次回予約率'), card('return', 'returnRate', '再来率'), card('noshow', 'noShowRate', '無断キャンセル率', true)]
   const chart = dailyAnalyticsSeries(style, a.dailyComparison)
   let table: StyleAnalytics['table']
   if (style === 'consult') {
     const f = (a.funnel as Funnel[] | undefined) ?? []
     table = { title: '流入と成果（友だち→予約→実施→成約）', help: '流入経路ごとの数です。', link: { label: '人を見る', href: '/friends' }, columns: [{ label: '流入経路' }, { label: '友だち', align: 'right' }, { label: '予約', align: 'right' }, { label: '実施', align: 'right' }, { label: '成約', align: 'right' }], rows: f.map((r) => ({ id: r.route, name: r.route === 'unknown' ? '経路が分からない' : r.route, sub: '', cells: [cell(r.friends ?? null), cell(r.bookings), cell(r.performed), cell(r.won)] })) }
-  } else if (style === 'salon' || style === 'lesson') {
+  } else if (style === 'salon' || style === 'lesson' || style === 'hotel') {
     const st = (a.staff as Staff[] | undefined) ?? []
     table = { title: styleTerm(style, 'V29'), help: `${styleTerm(style, 'V29')}ごとの数です。率は標本が少ないときは出しません（0% とは違います）。`, columns: [{ label: styleTerm(style, 'V29') }, { label: '予約', align: 'right' }, { label: '稼働率', align: 'right' }, { label: '指名率', align: 'right' }, { label: '次回予約率', align: 'right' }, { label: '再来率', align: 'right' }], rows: st.map((r) => ({ id: r.staffId, name: names[r.staffId] ?? r.staffId, sub: '', cells: [cell(r.bookings), cell(r.utilization), cell(r.designationRate), cell(r.nextBookingRate), cell(r.returnRate)] })) }
   } else {
@@ -458,7 +466,7 @@ export function toAnalytics(style: IndustryStyle, s: StyleSnapshot & { analytics
   }
   const side: StyleAnalytics['side'] = [
     paymentAnalyticsSide(s),
-    { id: 'how', title: '数え方', rows: [], note: style === 'consult' ? '面談日で数えます。予約が入った日で数えるのは「新着予約」だけです。' : '来店日・開催日で数えます。予約が入った日で数えるのは「新着予約」だけです。' },
+    { id: 'how', title: '数え方', rows: [], note: style === 'consult' ? '面談日で数えます。予約が入った日で数えるのは「新着予約」だけです。' : style === 'hotel' ? 'ご利用日で数えます。予約が入った日で数えるのは「新着予約」だけです。' : '来店日・開催日で数えます。予約が入った日で数えるのは「新着予約」だけです。' },
   ]
   return { tabs, tab: tabs.some((t) => t.id === tab) ? tab : tabs[0].id, cards, chart, table, side }
 }
@@ -469,7 +477,7 @@ const CARD_LABEL: Record<string, string> = {
   ledger: '台帳', consultations: '面談', 'results-pending': '結果待ち', staff: '担当者', classes: 'クラス', members: '会員', trials: '体験',
   'getting-started': 'はじめにやること', inbox: '受信箱', deliveries: '配信',
 }
-const BASE: Record<IndustryStyle, string> = { restaurant: '飲食店', salon: 'サロン', consult: '面談・相談', lesson: '教室・レッスン' }
+const BASE: Record<IndustryStyle, string> = { restaurant: '飲食店', salon: 'サロン', consult: '面談・相談', lesson: '教室・レッスン', hotel: 'ホテル' }
 
 export function toLayout(style: IndustryStyle, cards: StyleCard[], version: number, defaults?: StyleCard[], selection?: Pick<StyleLayout, 'metricIds' | 'metricsCustomized'>): StyleLayout {
   const changed = defaults ? cards.filter((c, i) => defaults[i]?.id !== c.id || defaults[i]?.visible !== c.visible).length : 0

@@ -36,7 +36,10 @@ const dbMocks = {
   CONVERSION_DEFINITION_USAGE_KINDS: [],
   getAttributionDecisionView: vi.fn(),
 };
-vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('@line-crm/db', async (original) => {
+  const { followTimeSql } = await original<typeof import('@line-crm/db')>();
+  return { ...dbMocks, followTimeSql };
+});
 
 vi.mock('../services/affiliate-notifier.js', () => ({
   notifyAffiliateApproval: vi.fn().mockResolvedValue(undefined),

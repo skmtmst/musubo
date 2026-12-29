@@ -30,6 +30,7 @@ export type AuthenticatedStaff = {
   tenantId?: string | null;
   /** 所属統括の実効状態。既定の運営会社と env-owner は active。 */
   tenantStatus?: TenantStatus;
+  tenantPurged?: boolean;
   /** 機能オフ middleware が一覧処理へ渡す、このリクエストだけの追加絞り込み。 */
   featureEnabledLineAccountIds?: string[];
   /**
@@ -61,6 +62,7 @@ type StaffAuthenticationRecord = {
   can_access_descendant_accounts?: number;
   tenant_id?: string | null;
   tenant_status?: TenantStatus;
+  tenant_purged_at?: string | null;
 };
 
 /** 保存された権限 JSON も信頼せず、文字列キーの配列だけで許可する。 */
@@ -95,6 +97,7 @@ export function toAuthenticatedStaff(staff: StaffAuthenticationRecord): Authenti
     canAccessDescendantAccounts: Boolean(staff.can_access_descendant_accounts),
     tenantId: staff.tenant_id ?? null,
     tenantStatus: staff.tenant_status ?? 'active',
+    ...(staff.tenant_purged_at && staff.tenant_status !== 'active' ? {tenantPurged:true} : {}),
   };
 }
 

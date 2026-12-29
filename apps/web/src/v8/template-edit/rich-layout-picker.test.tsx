@@ -9,7 +9,7 @@ vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAcco
 vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner', canManageRole: () => true }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {} }))
 vi.mock('@/components/auto-replies/inline-action-list', () => ({ useActionOptions: () => ({ tags: [], fields: [], marks: [], scenarios: [], vars: [], notificationRules: [] }) }))
-vi.mock('@/lib/api', () => ({ api: { folders: { list: async () => ({ success: true, data: [] }) } } }))
+vi.mock('@/lib/api', () => ({ api: { broadcastMessageAssets: { folders: { list: async () => ({ success: true, data: [] }) } } } }))
 beforeEach(() => document.documentElement.setAttribute('data-theme', 'v8'))
 afterEach(() => { cleanup(); document.documentElement.removeAttribute('data-theme') })
 

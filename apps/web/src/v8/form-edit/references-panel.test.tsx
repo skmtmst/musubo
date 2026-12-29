@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
- * 公開用の参照（F2）の編集とプレビュー。
- * 画像ブロックへの固定版の対応付け、本文への共通情報の対応付け、外す操作、壊れた形の警告を見る。
+ * 画像と店舗情報のひも付けの編集とプレビュー。
+ * 画像ブロックへの登録画像のひも付け、本文への店舗情報のひも付け、外す操作、壊れた項目の警告を見る。
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -70,26 +70,34 @@ afterEach(async () => {
 })
 
 describe('references-panel', () => {
-  it('未設定のブロックに固定版を選ぶと参照が足される', async () => {
+  it('見出しと「？」の説明を出し、未設定のブロックに登録画像を選ぶとひも付けが足される', async () => {
     const { onChange } = await renderPanel()
-    fireEvent.click(screen.getByRole('button', { name: '固定版を選択する' }))
+    expect(screen.getByRole('heading', { name: '画像と店舗情報のひも付け' })).toBeTruthy()
+    const helpBtn = screen.getByRole('button', { name: '画像と店舗情報のひも付けの説明' })
+    fireEvent.click(helpBtn)
+    const tipId = helpBtn.getAttribute('aria-describedby')
+    expect(tipId ? document.getElementById(tipId)?.textContent : '').toContain('画像は登録メディアの決まった版を、見出しや本文は店舗の共通情報を使えます。公開した時の内容で固定されます。使わない場合は未設定のままで大丈夫です。')
+
+    fireEvent.click(screen.getByRole('button', { name: '登録画像から選ぶ' }))
     fireEvent.click(screen.getByRole('button', { name: '見本画像を選ぶ' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: '固定する版' })).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: '固定する版' }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: '登録画像から選ぶ' })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('button', { name: '使う版' })).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: '使う版' }))
     fireEvent.click(within(screen.getByRole('option', { name: '第2版（最新）' })).getByRole('button'))
     fireEvent.change(screen.getByRole('textbox', { name: '代替テキスト' }), { target: { value: '店内の写真' } })
-    fireEvent.click(screen.getByRole('button', { name: 'この版で固定する' }))
+    fireEvent.click(screen.getByRole('button', { name: 'この版を使う' }))
     expect(onChange).toHaveBeenCalledWith([{ blockId: 'img-1', kind: 'image', mediaId: 'media-1', versionNo: 2, alt: '店内の写真' }])
   })
 
-  it('本文に共通情報を選ぶと参照が足される', async () => {
+  it('本文に店舗情報を選ぶとひも付けが足される', async () => {
     const { onChange } = await renderPanel()
-    fireEvent.click(screen.getByRole('button', { name: '共通情報を選択する' }))
+    fireEvent.click(screen.getByRole('button', { name: '店舗情報から選ぶ' }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: '店舗情報から選ぶ' })).toBeTruthy())
     await waitFor(() => expect(screen.getByRole('button', { name: '店名' })).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: '店名' }))
     fireEvent.click(screen.getByRole('radio', { name: '電話番号（phone）' }))
     fireEvent.click(screen.getByRole('button', { name: '選択する' }))
-    fireEvent.click(screen.getByRole('button', { name: 'この内容で対応付ける' }))
+    fireEvent.click(screen.getByRole('button', { name: 'この内容でひも付ける' }))
     expect(onChange).toHaveBeenCalledWith([{ blockId: 'txt-1', kind: 'store_information', fields: { displayName: { varKey: 'phone' } } }])
   })
 
@@ -101,13 +109,13 @@ describe('references-panel', () => {
 
   it('壊れた参照は保存前に警告が出る', async () => {
     await renderPanel({ references: [{ blockId: 'img-1', kind: 'image' }] as never })
-    expect(screen.getByText('参照の形が正しくありません。保存する前に対応付けを直してください。')).toBeTruthy()
+    expect(screen.getByText('画像と店舗情報のひも付けに読み取れない項目があります。外して選び直してから保存してください。')).toBeTruthy()
   })
 
   it('閲覧のみの人には変える操作を出さない', async () => {
     await renderPanel({ readOnly: true })
-    expect(screen.queryByRole('button', { name: '固定版を選択する' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '共通情報を選択する' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '登録画像から選ぶ' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '店舗情報から選ぶ' })).toBeNull()
   })
 
   it('公開済みで状態をまだ読めないときは、未公開とは区別して伝える', async () => {
@@ -124,13 +132,13 @@ describe('references-panel', () => {
     await act(async () => {
       root.render(<ReferencesPanel accountId="acc-1" layout={layout} references={[{ blockId: 'img-1', kind: 'image', mediaId: 'media-1', versionNo: 1, alt: '店' }]} states={states as never} onChangeReferences={() => {}} />)
     })
-    expect(screen.getByText('画像の固定版：第1版に固定')).toBeTruthy()
+    expect(screen.getByText('登録画像：第1版')).toBeTruthy()
     expect(screen.getByText('使える')).toBeTruthy()
     await act(async () => { root.unmount() })
     div.remove()
   })
 
-  it('対応付けられる表示ブロックも参照も無いときは「公開用の参照」を出さない', async () => {
+  it('対応付けられる表示ブロックも参照も無いときは「画像と店舗情報のひも付け」を出さない', async () => {
     const emptyLayout = { version: 2 as const, sections: [{ id: 's1', title: 'セクション1', blocks: [] }] }
     const div = document.createElement('div')
     document.body.appendChild(div)
@@ -138,7 +146,7 @@ describe('references-panel', () => {
     await act(async () => {
       r.render(<ReferencesPanel accountId="acc-1" layout={emptyLayout as never} references={[]} states={null} onChangeReferences={() => {}} />)
     })
-    expect(div.textContent).not.toContain('公開用の参照')
+    expect(div.textContent).not.toContain('画像と店舗情報のひも付け')
     await act(async () => { r.unmount() })
     div.remove()
   })

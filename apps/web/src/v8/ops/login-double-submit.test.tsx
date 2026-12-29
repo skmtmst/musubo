@@ -59,6 +59,11 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it('代理店でも既存のLINEログインボタンを出す', () => {
+  render(<OpsLoginV8 area="agency" />)
+  expect(screen.getByRole('button', {name:'LINE でログイン'})).toBeTruthy()
+})
+
 describe('OpsLoginV8 の二重送信ガード', () => {
   it('送信中に連打してもログインAPIを1回しか送らず、失敗後は再送できる', async () => {
     const first = deferred<AuthResult<{ twoFactor: boolean }>>()

@@ -46,6 +46,8 @@ export interface FolderSelectProps extends Pick<SelectProps, 'aria-label' | 'lab
   folders: ReadonlyArray<FolderSelectFolder>
   value: string
   onChange: (value: string) => void
+  /** フォルダ一覧を読み込み中のとき、未分類ではなく「読み込み中…」で押せない形にする。 */
+  loading?: boolean
   /** 絞り込みの「すべて」に戻す行。所属の選択では渡さない。 */
   allOption?: { value: string; label: string }
   /**
@@ -143,6 +145,7 @@ export default function FolderSelect({
   folders,
   value,
   onChange,
+  loading = false,
   allOption,
   unfiled = { value: '', label: '未分類' },
   onCreate,
@@ -177,16 +180,19 @@ export default function FolderSelect({
     const known = new Set(folders.map((folder) => folder.value))
     return [...folders, ...created.filter((folder) => !known.has(folder.value))]
   }, [folders, created])
-  const options = [
-    ...(allOption ? [{ ...allOption, leading: undefined }] : []),
-    ...(unfiled ? [{ value: unfiled.value, label: unfiled.label, leading: <FolderDot /> }] : []),
-    ...all.map((folder) => ({ value: folder.value, label: folder.label, leading: <FolderDot folder={{ name: folder.label, color: folder.color }} /> })),
-  ]
+  const options = loading
+    ? [{ value, label: '読み込み中…', leading: undefined }]
+    : [
+        ...(allOption ? [{ ...allOption, leading: undefined }] : []),
+        ...(unfiled ? [{ value: unfiled.value, label: unfiled.label, leading: <FolderDot /> }] : []),
+        ...all.map((folder) => ({ value: folder.value, label: folder.label, leading: <FolderDot folder={{ name: folder.label, color: folder.color }} /> })),
+      ]
   return (
     <>
     {(dirty || busy) && <FolderCreationGuard busy={busy} onDiscard={clearDraft} actionRef={guardAction} draftGuardRef={draftGuardRef} />}
     <Select
       {...selectProps}
+      disabled={Boolean(selectProps.disabled || loading)}
       openCreateSignal={openCreateSignal}
       value={value}
       onChange={onChange}

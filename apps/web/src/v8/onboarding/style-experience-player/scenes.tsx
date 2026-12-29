@@ -29,7 +29,7 @@ import styles from './player.module.css'
  */
 
 const noop = () => {}
-const INDUSTRY: ReadonlySet<AccountStyle> = new Set(['restaurant', 'salon', 'consult', 'lesson'])
+const INDUSTRY: ReadonlySet<AccountStyle> = new Set(['restaurant', 'salon', 'consult', 'lesson', 'hotel'])
 export const isIndustryStyle = (style: AccountStyle): style is IndustryStyle => INDUSTRY.has(style)
 
 const COMMON_LABEL: Record<CommonMetricId, string> = { friends: '友だち', unreplied: '返していない', deliveries: '今月の配信', orders: '今日の注文' }
@@ -111,6 +111,7 @@ const ROW_COLUMNS: Record<IndustryStyle, TodayListColumn[]> = {
   salon: [{ key: 'time', label: '時刻', width: 'var(--tpl-sd-col-time)' }, { key: 'name', label: '名前' }, { key: 'state', label: '状態', width: 'var(--tpl-sd-col-state)' }],
   consult: [{ key: 'time', label: '時刻', width: 'var(--tpl-sd-col-time)' }, { key: 'name', label: '相談者' }, { key: 'state', label: '状態', width: 'var(--tpl-sd-col-state)' }],
   lesson: [{ key: 'time', label: '時刻', width: 'var(--tpl-sd-col-time)' }, { key: 'name', label: 'クラス' }, { key: 'fill', label: '予約／定員', width: 'var(--tpl-sd-col-fill)' }],
+  hotel: [{ key: 'time', label: '時刻', width: 'var(--tpl-sd-col-time)' }, { key: 'name', label: '名前' }, { key: 'state', label: '状態', width: 'var(--tpl-sd-col-state)' }],
 }
 
 function kpiLabel(kpi: SampleKpi, style: AccountStyle) {

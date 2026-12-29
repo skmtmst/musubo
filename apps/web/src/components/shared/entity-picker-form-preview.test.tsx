@@ -13,7 +13,7 @@ vi.mock('@/lib/api', async original => {
   const actual = await original<typeof import('@/lib/api')>()
   return { ...actual, api: { ...actual.api, forms: { ...actual.api.forms, get: getForm } } }
 })
-vi.mock('next/dynamic', () => ({
+vi.mock('@/components/shared/deferred-component', () => ({
   default: () => ({ formName }: { formName?: string }) => React.createElement('div', { 'data-testid': 'phone-name' }, formName ?? '名前なし'),
 }))
 

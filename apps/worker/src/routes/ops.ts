@@ -1,3 +1,4 @@
+import { inspectTenantPersonalData, listEndedTenantRetentionPreview } from '@line-crm/db';
 import { containsText } from '@line-crm/db/src/text-search.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { jstMonthStart as japanMonthStart } from '@line-crm/shared';
@@ -623,4 +624,26 @@ ops.get('/api/hq/operator-history', async (c) => {
       createdAt: row.created_at,
     })),
   });
+});
+
+// 運営だけの読み取り専用点検。宛名・連絡先・一致した値は応答に入れない。
+ops.get('/api/ops/tenants/:tenantId/personal-data-preview', requirePlatformAdminWrite(), async c => {
+  const offset=Number(c.req.query('offset')??0);
+  if(!Number.isSafeInteger(offset)||offset<0||offset>10000)return c.json({success:false,error:'ページ指定が正しくありません'},400);
+  const data=await inspectTenantPersonalData(c.env.DB,c.req.param('tenantId'),new Date().toISOString(),offset);
+  if(!data)return c.json({success:false,error:'契約先が見つかりません'},404);
+  await recordPlatformAudit(c.env.DB, {staffId:c.get('staff').id,staffName:'',tenantId:c.req.param('tenantId'),tenantName:'',action:'tenant.personal-data.preview',reason:'',detail:{offset},visibleToTenant:false});
+  return c.json({success:true,data:{...data,enabled:c.env.TENANT_PERSONAL_DATA_PURGE_ENABLED==='true'}});
+});
+
+ops.get('/api/ops/tenant-retention-preview', requirePlatformAdminWrite(), async c => {
+  const after=c.req.query('after')??'';
+  const tableOffset=Number(c.req.query('tableOffset')??0);
+  const currentTenantId=c.req.query('currentTenantId')??'';
+  if(after.length>128 || currentTenantId.length>128 || !Number.isSafeInteger(tableOffset) || tableOffset<0 || tableOffset>10000 || (tableOffset>0 && currentTenantId===''))
+    return c.json({success:false,error:'ページ指定が正しくありません'},400);
+  const data=await listEndedTenantRetentionPreview(c.env.DB,after,tableOffset,new Date().toISOString(),currentTenantId);
+  await recordPlatformAudit(c.env.DB,{staffId:c.get('staff').id,staffName:'',tenantId:data.companies[0]?.tenantId??null,tenantName:'',
+    action:'tenant.personal-data.preview',reason:'',detail:{scope:'ended_contracts',tableOffset},visibleToTenant:false});
+  return c.json({success:true,data:{...data,enabled:c.env.TENANT_PERSONAL_DATA_PURGE_ENABLED==='true'}});
 });

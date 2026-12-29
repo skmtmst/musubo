@@ -66,7 +66,7 @@ afterEach(() => {
 })
 
 describe('運用者へのお知らせタブの読み込み・失敗・権限・アカウント切替', () => {
-  it('読み込み中は4つのKPIカードすべてに「読み込んでいます」を表示する', () => {
+  it('読み込み中は4つのKPIカードを骨組みとaria-busyで伝える', () => {
     listMock.mockReturnValueOnce(new Promise(() => {}))
     const { container } = render(
       <OperatorTab lineAccountId="acc-1" canManage exportOpen={false} onExportClose={() => {}} />,
@@ -74,7 +74,7 @@ describe('運用者へのお知らせタブの読み込み・失敗・権限・�
     const cards = [...container.querySelectorAll('[data-design="KPIs"] [data-kpi-presentation="band"]')]
     expect(cards).toHaveLength(4)
     expect(cards.every((card) => card.getAttribute('aria-busy') === 'true')).toBe(true)
-    expect(cards.every((card) => (card.textContent ?? '').includes('読み込んでいます'))).toBe(true)
+    expect(cards.every((card) => card.querySelector('[data-kpi-skeleton]') !== null)).toBe(true)
   })
 
   it('取得失敗時は4つのKPIカードすべてに「読み込めませんでした」を表示し、再読み込みで回復できる', async () => {

@@ -24,6 +24,15 @@ const base: NenCampaignsListProps = {
   onRetryDelivery: noop, onChangeDeliveryView: noop,
 }
 afterEach(cleanup)
+/** 読み込み中は骨組みだけ、失敗中は「—」。どちらも0には見せない。 */
+function expectUnknownKpi(host: HTMLElement, index: number, loading: boolean) {
+  if (loading) {
+    expect(host.querySelector('[data-kpi-presentation] [aria-busy="true"], [data-kpi-presentation][aria-busy="true"], [aria-busy="true"] [data-kpi-presentation]')).toBeTruthy()
+    for (const card of host.querySelectorAll('[data-kpi-presentation]')) expect(card.textContent).not.toMatch(/[0-9]/)
+  } else {
+    expect(host.querySelectorAll('[data-kpi-number]')[index]?.textContent).toBe('—')
+  }
+}
 function draw(overrides: Partial<NenCampaignsListProps>) {
   const host = document.createElement('div')
   host.innerHTML = renderToStaticMarkup(React.createElement(NenCampaignsList, { ...base, ...overrides }))
@@ -32,18 +41,18 @@ function draw(overrides: Partial<NenCampaignsListProps>) {
 
 /* 旧の骨格を読む4件を、現役を描いて未取得と0を区別する検査へ移す。 */
 describe('NEN配信 ゼロ件の表示', () => {
-  it('自動配信の数は読み込み中・失敗中は「—」', () => {
+  it('自動配信の数は読み込み中は骨組み、失敗中は「—」', () => {
     for (const overrides of [{ loading: true }, { tabError: 'failed' }]) {
       const host = draw(overrides)
-      expect(host.querySelectorAll('[data-kpi-number]')[0]?.textContent).toBe('—')
+      expectUnknownKpi(host, 0, 'loading' in overrides)
       expect(host.textContent).not.toContain('自動配信 0')
     }
     expect(draw({}).querySelectorAll('[data-kpi-number]')[0]?.textContent).toBe('0')
   })
-  it('コラムの数は読み込み中・失敗中は「—」', () => {
+  it('コラムの数は読み込み中は骨組み、失敗中は「—」', () => {
     for (const overrides of [{ loading: true }, { tabError: 'failed' }]) {
       const host = draw({ tab: 'columns', ...overrides })
-      expect(host.querySelectorAll('[data-kpi-number]')[3]?.textContent).toBe('—')
+      expectUnknownKpi(host, 3, 'loading' in overrides)
       expect(host.textContent).not.toContain('コラム 0')
     }
     expect(draw({ tab: 'columns' }).querySelectorAll('[data-kpi-number]')[3]?.textContent).toBe('0')

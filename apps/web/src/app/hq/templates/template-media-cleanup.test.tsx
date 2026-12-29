@@ -62,7 +62,8 @@ describe('R568 cancelled or replaced uploads are reclaimed', () => {
     await startCreate('メッセージ画像を選ぶ')
     fireEvent.change(screen.getByLabelText('画像を追加（ファイル）'), { target: { files: [new File(['m'], 'm.png', { type: 'image/png' })] } })
     await waitFor(() => expect(calls.uploadImage).toHaveBeenCalled())
-    await cancelUploadedCreate()
+    // 入れた画像を捨てる前に確かめ、破棄を選んだ後で消す。
+    await cancelUploadedCreate(true)
     await waitFor(() => expect(calls.deleteImage).toHaveBeenCalledWith(KEY_M))
   })
   it('saving deletes only the replaced image and keeps the adopted one', async () => {

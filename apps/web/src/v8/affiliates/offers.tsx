@@ -375,27 +375,26 @@ export default function OffersTab() {
 
   const openCreate = () => { setEditTarget(null); setFormOpen(true) }
 
-  const loadingWord = '読み込んでいます'
   const errorWord = '読み込めませんでした'
   const stats = (
     <KpiBand>
-      <KpiCard
+      <KpiCard loading={loadState === 'loading'}
         presentation="band"
         title="案件"
         icon={<Briefcase size={16} aria-hidden="true" />}
         value={ready ? offers.length : null}
         unit="件"
-        detail={ready ? `公開中 ${formatNumber(openCount)}・下書き ${formatNumber(draftCount)}` : loadState === 'loading' ? loadingWord : errorWord}
+        detail={ready ? `公開中 ${formatNumber(openCount)}・下書き ${formatNumber(draftCount)}` : loadState === 'loading' ? null : errorWord}
       />
-      <KpiCard
+      <KpiCard loading={monthlyState === 'loading'}
         presentation="band"
         title="今月の成果"
         icon={<Trophy size={16} aria-hidden="true" />}
         value={monthlyState === 'ready' && monthly ? monthly.count : null}
         unit="件"
-        detail={monthlyState === 'ready' && monthly ? deltaText(monthly.delta) : monthlyState === 'loading' ? loadingWord : errorWord}
+        detail={monthlyState === 'ready' && monthly ? deltaText(monthly.delta) : monthlyState === 'loading' ? null : errorWord}
       />
-      <KpiCard
+      <KpiCard loading={approvalState === 'loading'}
         presentation="band"
         title="平均報酬"
         icon={<Banknote size={16} aria-hidden="true" />}
@@ -404,15 +403,15 @@ export default function OffersTab() {
         unit=""
         detail={approvalState === 'ready'
           ? (approvalsTruncated ? '件数が多く、全部は数えられませんでした' : averageReward == null ? '今月はまだ認めた成果がありません' : '1件あたり')
-          : approvalState === 'loading' ? loadingWord : errorWord}
+          : approvalState === 'loading' ? null : errorWord}
       />
-      <KpiCard
+      <KpiCard loading={loadState === 'loading'}
         presentation="band"
         title="マイルあり"
         icon={<Coins size={16} aria-hidden="true" />}
         value={ready ? milesCount : null}
         unit="件"
-        detail={ready ? '成果でマイルも付く' : loadState === 'loading' ? loadingWord : errorWord}
+        detail={ready || loadState === 'loading' ? '成果でマイルも付く' : errorWord}
       />
     </KpiBand>
   )

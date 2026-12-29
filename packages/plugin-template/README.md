@@ -96,6 +96,10 @@ The MCP server lets AI agents (Claude, etc.) interact with your plugin via natur
 pnpm build:mcp
 ```
 
+The built server loads `@line-harness/sdk` and `zod` at runtime. Keep the
+package manifest and install production dependencies alongside `dist-mcp`
+when distributing the server (`pnpm install --prod`).
+
 ### Register in `.mcp.json`
 
 ```json
