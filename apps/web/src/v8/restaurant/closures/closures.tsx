@@ -2,7 +2,7 @@
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import type { RestaurantChannelCloseTask, RestaurantClosure, RestaurantHoursStatus, RestaurantOpeningDay } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
@@ -31,7 +31,7 @@ import { HOURS_STATUS_MESSAGE, openingHoursStatus } from '@/lib/restaurant-hours
 import { formatNumber } from '@/lib/format'
 
 /*
- * ★V8 予約枠・在庫 ›「休業日・貸切」タブ。
+ * ★V8 予約枠・休業日 ›「休業日・貸切」タブ。
  *
  * 上：ほかの予約サイトの空きを閉じるお知らせ（休業・貸切の分）→ 左：月のカレンダー（臨時休業・貸切・定休）
  * ｜右：これからの休業・貸切（「…」から変える・消す）と Google の営業時間。
@@ -390,6 +390,11 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
               <li className={styles.legendItem}><span className={`${styles.swatch} ${styles.swatchPrivate}`} aria-hidden="true" />貸切</li>
               <li className={styles.legendItem}><span className={`${styles.swatch} ${styles.swatchHoliday}`} aria-hidden="true" />定休</li>
             </ul>
+            {store ? (
+              <Button variant="primary" disabled={!canWrite} lockedReason={writeLock} onClick={() => { if (canWrite) onDialog({ mode: 'add', day: today }) }}>
+                <Plus size={16} aria-hidden="true" />臨時休業・貸切を足す
+              </Button>
+            ) : null}
           </div>
           <div className={styles.grid} role="grid" aria-label={monthTitle(month)}>
             <div className={styles.weekHead} role="row">
@@ -450,7 +455,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
           {closures === null ? (
             <ListState kind="loading" />
           ) : list.length === 0 ? (
-            <ListState kind="empty" title="これからの休業・貸切はありません" description={canWrite ? 'カレンダーの日か右上のボタンから足せます。' : '休業日・貸切が登録されると、ここに出ます。'} />
+            <ListState kind="empty" title="これからの休業・貸切はありません" description={canWrite ? 'カレンダーの日か「臨時休業・貸切を足す」から登録できます。' : '休業日・貸切が登録されると、ここに出ます。'} />
           ) : (
             <ul className={styles.cards}>
               {list.slice(0, UPCOMING_LIMIT).map((closure) => {

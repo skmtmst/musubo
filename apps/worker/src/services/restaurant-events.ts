@@ -1,3 +1,5 @@
+import { logger } from '@line-crm/shared/server';
+import { recoverStampReceipts } from './visit-stamp-receipt-recovery.js';
 import { unusedRestaurantEventReceipts } from './restaurant-event-selection.js';
 export type { RestaurantEvent } from './restaurant-event-types.js';
 import type { RestaurantEvent } from './restaurant-event-types.js';
@@ -48,6 +50,7 @@ export async function deliverRestaurantEvent(db:D1Database,event:RestaurantEvent
 export async function processRestaurantEvents(env:Env['Bindings'],storeId?:string,skipUnused=false,confirmationReservationId?:string) {
  if(!restaurantTestEnabled(env))return;
  const db=dbFor(env);
+ if(!storeId&&!confirmationReservationId){try{await recoverStampReceipts(db);}catch{logger.error('visit_stamps.receipt_recovery_failed');}}
  const selection=db.prepare(`SELECT e.*,r.consumer_key FROM rt_reservation_events e JOIN rt_reservation_event_receipts r ON r.event_id=e.id
  WHERE r.status<>'succeeded' AND r.attempt_count<50
  AND (r.lease_until IS NULL OR julianday(r.lease_until)<=julianday('now'))

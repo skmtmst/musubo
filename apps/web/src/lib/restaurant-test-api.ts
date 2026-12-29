@@ -171,6 +171,42 @@ export const restaurantTestApi = {
   holdReservation: (accountId: string, body: RestaurantHoldInput) => fetchApi<{ success: true; data: RestaurantHoldResult }>(withAccount('/api/restaurant-test/reservations/holds', accountId), { method: 'POST', body: JSON.stringify(body) }),
   reservationsDay: (accountId: string, storeId: string, date: string) => fetchApi<{ success: true; data: { date: string; reservations: RestaurantReservation[]; closures: RestaurantClosure[] } }>(withAccount(`/api/restaurant-test/reservations/day?storeId=${encodeURIComponent(storeId)}&date=${encodeURIComponent(date)}`, accountId)),
   verifyStoreDeviceOperator: (accountId: string, storeId: string, operatorStaffId: string) => fetchApi<{ success: true; data: { operator: { id: string; name: string; storeId: string } } }>(withAccount(`/api/restaurant-test/reservations/operator-verify?${new URLSearchParams({ storeId, operatorStaffId })}`, accountId), { cache: 'no-store' }),
+  checkoutCustomers: (accountId: string, params: { storeId: string; date?: string; q?: string }) => {
+    const query = new URLSearchParams({ storeId: params.storeId })
+    if (params.date) query.set('date', params.date)
+    if (params.q) query.set('q', params.q)
+    return fetchApi<{
+      success: true
+      data: Array<{
+        friendId: string
+        displayName: string
+        customerName: string | null
+        maskedPhone: string | null
+        reservationId: string | null
+        tableLabel: string | null
+        startsAt: string | null
+        status: string | null
+      }>
+    }>(withAccount(`/api/restaurant-test/reservations/checkout-customers?${query.toString()}`, accountId), { cache: 'no-store' })
+  },
+  customerCoupons: (accountId: string, storeId: string, friendId: string) =>
+    fetchApi<{
+      success: true
+      data: {
+        usable: Array<import('@line-crm/shared').CustomerCoupon>
+        past: Array<import('@line-crm/shared').CustomerCoupon>
+      }
+    }>(withAccount(`/api/restaurant-test/reservations/customer-coupons?${new URLSearchParams({ storeId, friendId })}`, accountId), { cache: 'no-store' }),
+  useCustomerCoupon: (accountId: string, couponId: string, body: { storeId: string; friendId: string; requestId: string }) =>
+    fetchApi<{
+      success: true
+      data: {
+        message: string
+        replayed: boolean
+        usedAt: string | null
+        coupon: import('@line-crm/shared').CustomerCoupon | null
+      }
+    }>(withAccount(`/api/restaurant-test/reservations/customer-coupons/${encodeURIComponent(couponId)}/use`, accountId), { method: 'POST', body: JSON.stringify(body) }),
   revealReservationPhone: (accountId: string, reservationId: string) => fetchApi<{ success: true; data: { customerPhone: string; expiresInSeconds: number } }>(withAccount(`/api/restaurant-test/reservations/${encodeURIComponent(reservationId)}/reveal-phone`, accountId), { method: 'POST', body: '{}' }),
   customerSearch: (accountId: string, storeId: string, q: string) => fetchApi<{ success: true; data: RestaurantCustomer[] }>(withAccount(`/api/restaurant-test/customers/search?storeId=${encodeURIComponent(storeId)}&q=${encodeURIComponent(q)}`, accountId)),
   walkIn: (accountId: string, input: { storeId: string; guestCount: number; tableId: string; customerName?: string; customerPhone?: string; lineUid?: string; allergies?: RestaurantReservationAllergy[] }) => fetchApi<{ success: true; data: { id: string; tableId: string; status: 'visited'; source: 'walk_in'; startsAt: string; endsAt: string } }>(withAccount('/api/restaurant-test/reservations/walk-in', accountId), { method: 'POST', body: JSON.stringify(input) }),

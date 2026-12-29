@@ -73,7 +73,7 @@ export const friendsPaths = {
         '200': { description: '削除完了または成功済みの再実行。data.deleted=true、data.replayedはboolean' },
         '403': { description: 'スタッフ・閲覧のみ・未認証は実行不可' },
         '404': { description: '対象が無いか、アカウントが範囲外' },
-        '409': { description: 'deletion_in_progress または deletion_schema_approval_required（保存対象の保護にmigration承認が必要）' },
+        '409': { description: 'deletion_in_progress、deletion_monthly_contract_retained（月謝契約の記録保持）、または deletion_schema_approval_required（保存対象の保護にmigration承認が必要）' },
         '428': { description: '確認ヘッダーが無いか不一致' },
         '503': { description: 'deletion_retry_required。同じ対象で再試行する' },
       },
