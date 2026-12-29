@@ -100,9 +100,14 @@ it.each(['booking','event'] as const)('%s: 貸出後の却下・期限切れ・�
     item.raw.exec('DELETE FROM reminder_delivery_runs');
   }
 });
-it.each(['booking','event'] as const)('%s: 承認待ちの間に予定時刻を過ぎると現行経路は遅れて送る',async kind=>{
+it.each(['booking','event'] as const)('%s: 承認待ちの間に過ぎた通を除き未来の通だけ送る',async kind=>{
   const table=source(kind),r=runner();await r.run();expect(r.send).not.toHaveBeenCalled();
   vi.setSystemTime(new Date('2026-08-28T09:30:00Z'));state(table,'confirmed');
+  item.raw.prepare(`UPDATE ${table} SET decided_at=?`).run(new Date().toISOString());
+  item.raw.exec("INSERT INTO reminder_steps(id,reminder_id,offset_minutes,message_type,message_content) VALUES('future','r',-10,'text','未来の案内')");
+  await r.run();expect(r.send).not.toHaveBeenCalled();
+  expect(item.raw.prepare('SELECT status,last_error_code FROM reminder_delivery_runs').get()).toEqual({status:'skipped',last_error_code:'scheduled_before_approval'});
+  vi.setSystemTime(new Date('2026-08-28T09:50:00Z'));
   await r.run();expect(r.send).toHaveBeenCalledOnce();
 });
 it.each((['booking','event'] as const).flatMap(kind=>['requested','rejected','expired','cancelled','confirmed'].map(status=>({kind,status}))))('$kind: 予約専用の配信経路は$statusで状態に従う',async ({kind,status})=>{
@@ -114,4 +119,47 @@ it.each((['booking','event'] as const).flatMap(kind=>['requested','rejected','ex
   else item.raw.exec("INSERT INTO event_booking_reminders(id,booking_id,kind,scheduled_at,booking_version) SELECT 'legacy','eb','hours_before','2026-08-28T09:00:00.000Z',lock_version FROM event_bookings WHERE id='eb'");
   const run=()=>kind==='booking'?processDueReminders(item.db,{now,sender}):processDueEventReminders(item.db,{now,sender});
   await run();await run();expect(sender).toHaveBeenCalledTimes(status==='confirmed'?1:0);
+});
+
+it.each(['booking','event'] as const)('%s: 承認後のcron遅延でも送信予定を失わない',async kind=>{
+  const table=source(kind);state(table,'confirmed');
+  item.raw.prepare(`UPDATE ${table} SET decided_at=?`).run('2026-08-28T08:30:00Z');
+  vi.setSystemTime(new Date('2026-08-28T09:30:00Z'));const r=runner();await r.run();
+  expect(r.send).toHaveBeenCalledOnce();
+});
+
+it.each(['booking','event'] as const)('%s: 承認と同時刻の予定は送る',async kind=>{
+ const table=source(kind);state(table,'confirmed');
+ item.raw.prepare(`UPDATE ${table} SET decided_at=?`).run(now.toISOString());
+ const r=runner();await r.run();expect(r.send).toHaveBeenCalledOnce();
+});
+it.each(['booking','event'] as const)('%s: 試行済みの通を承認前の予定として捨てない',async kind=>{
+ const table=source(kind);state(table,'confirmed');
+ const run=await claimReminderDeliveryRun(item.db,claim);expect(run).not.toBeNull();
+ item.raw.exec("UPDATE reminder_delivery_runs SET status='retry_wait',next_retry_at='2026-08-28T09:00:00Z',lease_expires_at=NULL,last_error_code='line_temporary_failure'");
+ item.raw.prepare(`UPDATE ${table} SET decided_at=?`).run('2026-08-28T09:30:00Z');
+ vi.setSystemTime(new Date('2026-08-28T09:30:00Z'));
+ const r=runner();await r.run();expect(r.send).toHaveBeenCalledOnce();
+});
+it.each(['booking','event'] as const)('%s: 日時変更後も承認時刻で過去と未来を分ける',async kind=>{
+ const table=source(kind);state(table,'confirmed');
+ item.raw.prepare(`UPDATE ${table} SET decided_at=?`).run('2026-08-28T09:30:00Z');
+ item.raw.exec("UPDATE friend_reminders SET target_date='2026-08-28T11:00:00Z'");
+ vi.setSystemTime(new Date('2026-08-28T10:00:00Z'));
+ const r=runner();await r.run();expect(r.send).toHaveBeenCalledOnce();
+});
+it.each(['booking','event'] as const)('%s: 予約専用経路も承認前の未送信予定を止める',async kind=>{
+ const table=source(kind);state(table,'confirmed');
+ item.raw.prepare(`UPDATE ${table} SET decided_at=?`).run('2026-08-28T09:30:00Z');
+ const sender=vi.fn(async()=>{});
+ if(kind==='booking') {
+   item.raw.exec("INSERT INTO booking_reminders(id,booking_id,kind,scheduled_at) VALUES('old','b','hours_before','2026-08-28T09:00:00.000Z')");
+   const {processDueReminders}=await import('../features/booking/booking-reminders.js');await processDueReminders(item.db,{now,sender});
+ } else {
+   item.raw.exec("INSERT INTO event_booking_reminders(id,booking_id,kind,scheduled_at,booking_version) SELECT 'old','eb','hours_before','2026-08-28T09:00:00.000Z',lock_version FROM event_bookings WHERE id='eb'");
+   const {processDueEventReminders}=await import('./event-booking-reminders.js');await processDueEventReminders(item.db,{now,sender});
+ }
+ expect(sender).not.toHaveBeenCalled();
+ const reminderTable=kind==='booking'?'booking_reminders':'event_booking_reminders';
+ expect(item.raw.prepare(`SELECT status,last_error FROM ${reminderTable}`).get()).toEqual({status:'cancelled',last_error:'scheduled_before_approval'});
 });

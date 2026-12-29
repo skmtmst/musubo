@@ -96,6 +96,22 @@ export async function claimReminderDeliveryRun(
               ELSE fr.updated_at || '+09:00' END))`,
   ).bind(input.now, input.now, row.id).run();
 
+  // 承認待ちで過ぎた予定だけを除く。cron遅延・停止解除は承認時刻を動かさない。
+  await db.prepare(`
+    UPDATE reminder_delivery_runs SET status='skipped',last_error_code='scheduled_before_approval',
+      last_error_message='承認待ちの間に予定時刻を過ぎたため送信しませんでした',completed_at=?,updated_at=?
+    WHERE id=? AND status='queued' AND attempt_count=0 AND sent_message_content IS NULL
+      AND EXISTS (SELECT 1 FROM friend_reminders fr WHERE fr.id=friend_reminder_id AND (
+        (fr.source_kind='booking' AND EXISTS (
+          SELECT 1 FROM bookings b WHERE (b.id=fr.source_id OR b.id=fr.source_event_id)
+            AND b.line_account_id=reminder_delivery_runs.line_account_id AND b.status='confirmed'
+            AND julianday(b.decided_at)>julianday(reminder_delivery_runs.scheduled_at)))
+        OR (fr.source_kind='event' AND EXISTS (
+          SELECT 1 FROM event_bookings b WHERE (b.id=fr.source_id OR b.id=fr.source_event_id)
+            AND b.line_account_id=reminder_delivery_runs.line_account_id AND b.status='confirmed'
+            AND julianday(b.decided_at)>julianday(reminder_delivery_runs.scheduled_at)))
+      ))`).bind(input.now,input.now,row.id).run();
+
   // 取消と取得の競合対策: 登録が active のままのときだけ握る (原子的)。
   // getPending (active 読み) から claim の間に取消が入っても、ここで弾く。
   // 予約の通知方針 OFF とルール停止もここで読み直す。
@@ -232,7 +248,7 @@ export async function verifyClaimedRunBeforeSend(
            WHERE fr.id = ? AND fr.status = 'active'
              ${targetGate}
              AND ${activeRuleGateSql()}
-             AND ${bookingPolicyGateSql()}
+             AND ${bookingPolicyGateSql(false, 'reminder_delivery_runs')}
         )`,
   ).bind(
     input.leaseExpiresAt, input.now, input.id, ...owner.bindings,

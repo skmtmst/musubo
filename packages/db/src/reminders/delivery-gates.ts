@@ -213,7 +213,15 @@ export async function getFriendReminderSendGate(
  * まま残る。最終送信の claim・検証で現在の方針を読み直し、止める。
  * 紐づく予約行が無い旧データは従来どおり送る側に倒す (route 側の既定値)。
  */
-export function bookingPolicyGateSql(pendingOnly = false): string {
+export function bookingPolicyGateSql(pendingOnly = false, runTable?: string): string {
+  const schedule = runTable ? `AND (${runTable}.attempt_count>1 OR ${runTable}.last_error_code='delivery_started' OR NOT EXISTS (
+    SELECT 1 FROM bookings b WHERE fr.source_kind='booking'
+      AND (b.id=fr.source_id OR b.id=fr.source_event_id) AND b.line_account_id=${runTable}.line_account_id
+      AND b.status='confirmed' AND julianday(b.decided_at)>julianday(${runTable}.scheduled_at)
+    UNION ALL SELECT 1 FROM event_bookings b WHERE fr.source_kind='event'
+      AND (b.id=fr.source_id OR b.id=fr.source_event_id) AND b.line_account_id=${runTable}.line_account_id
+      AND b.status='confirmed' AND julianday(b.decided_at)>julianday(${runTable}.scheduled_at)
+  ))` : '';
   const states = pendingOnly ? "'requested'" : "'requested','rejected','expired','cancelled'";
   const policy = pendingOnly ? '' : `OR (json_extract(b.notification_policy_snapshot, '$.day_before') IS 0
            AND json_extract(b.notification_policy_snapshot, '$.hours_before') IS 0)`;
@@ -228,6 +236,7 @@ export function bookingPolicyGateSql(pendingOnly = false): string {
        WHERE (b.id = fr.source_id OR b.id = fr.source_event_id)
          AND b.status IN (${states})
     ))
+    ${schedule}
   )`;
 }
 
