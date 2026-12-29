@@ -49,3 +49,15 @@ it('戻って進み直すと600msを計り直す',()=>{
  fireEvent.click(screen.getByRole('button',{name:'確定'}))
  expect(confirm).toHaveBeenCalledOnce()
 })
+it('手順が変わると戻る側へ焦点を移し、押し続けの Enter では閉じない',()=>{
+ const cancel=vi.fn(),base={open:true,title:'確認',confirmLabel:'確定',cancelLabel:'戻る',onConfirm:vi.fn(),onCancel:cancel,steps:<nav>手順</nav>}
+ const view=render(<Dialog {...base} stepKey={1}/>)
+ view.rerender(<Dialog {...base} stepKey={2}/>)
+ const back=screen.getByRole('button',{name:'戻る'})
+ expect(document.activeElement).toBe(back)
+ // 既定の動作を止めた時だけ false が返り、ブラウザはボタンを押したことにしない。
+ expect(fireEvent.keyDown(back,{key:'Enter',repeat:true})).toBe(false)
+ expect(fireEvent.keyDown(back,{key:'Enter'})).toBe(true)
+ fireEvent.click(back)
+ expect(cancel).toHaveBeenCalledOnce()
+})

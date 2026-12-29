@@ -452,6 +452,8 @@ export default function Dialog({
                 className={styles.designButton}
                 widthReserve={actionWidthReserve}
                 ref={cancelRef}
+                // 押し続けの Enter では閉じない。手順が変わって焦点が移った直後に、入力を失わないため。
+                onKeyDown={event => { if (event.repeat && event.key === 'Enter') event.preventDefault() }}
                 onClick={discard.requestClose}
                 disabled={busy}
               >

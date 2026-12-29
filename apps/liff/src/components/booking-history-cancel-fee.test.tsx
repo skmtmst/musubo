@@ -60,3 +60,10 @@ it.each([
  render(<Dialog {...props} booking={{...booking,cancellationQuote:undefined}} payment={{kind:'paid',label:'支払い済み',tone:'confirmed',amount,refundedAmount,receiptUrl:null,holdUntil:null}} onConfirm={vi.fn()}/>)
  expect(await screen.findByText(label)).toBeTruthy()
 })
+it('支払い済みでも、料金の読み込み前とキャンセル料がある時は返金額を出さない',async()=>{
+ const payment={kind:'paid',label:'支払い済み',tone:'confirmed',amount:8800,refundedAmount:0,receiptUrl:null,holdUntil:null} as const;
+ render(<Dialog {...props} payment={payment} onConfirm={vi.fn()}/>);
+ expect(screen.queryByText(/全額返金|の返金を試験で/)).toBeNull();
+ await screen.findByText('今取り消すとキャンセル料 ¥4,200 が掛かります');
+ expect(screen.queryByText(/全額返金|の返金を試験で/)).toBeNull();
+});

@@ -361,7 +361,7 @@ it('自動返金不能の応答後は要対応を読み直して追加分を表�
   await screen.findByText('review-payment')
   expect(net.refundReviews).toHaveBeenCalledTimes(2)
   expect(net.saved).not.toHaveBeenCalled()
-  expect(screen.getByText('自動で返金できなかったため、返金の要対応に記録しました。決済サービスの状態を確認してください。')).toBeTruthy()
+  expect(screen.getByText('自動で返金できなかったため、返金の要対応に記録しました。Stripeの画面で直接返金せず、musuboの運営にお問い合わせください。')).toBeTruthy()
 })
 
 it('一部返金の支払いは一覧に「一部返金」と支払額・返金額を並べ、状態の絞り込みで一部返金だけを要求する', async () => {

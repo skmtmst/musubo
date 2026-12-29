@@ -197,7 +197,7 @@ export default function PaymentRecords({ accountId, canEdit }: { accountId: stri
         return
       }
       setRefundError(isConflictResponse(cause) && cause.code === 'customer_refund_review_required'
-        ? '自動で返金できなかったため、返金の要対応に記録しました。決済サービスの状態を確認してください。'
+        ? '自動で返金できなかったため、返金の要対応に記録しました。Stripeの画面で直接返金せず、musuboの運営にお問い合わせください。'
         : isConflictResponse(cause) && cause.code === 'simulation_only'
         ? 'この支払いは模擬返金できません。Stripe の管理画面で状態を確認してください。'
         : isConflictResponse(cause) && cause.code === 'refund_idempotency_conflict'
