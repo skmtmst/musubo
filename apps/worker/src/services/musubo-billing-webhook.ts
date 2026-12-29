@@ -146,7 +146,7 @@ export async function processMusuboBillingEvent(input: {
         .bind(new Date().toISOString(), tenantId, billing.core_subscription_id, subjectId, tenantId, subscriptionId,
           tenantId, ...contracts, tenantId, billing.core_subscription_id, event.id));
     } else if (event.type === 'invoice.voided') {
-      // 運営が未払いを取り消した時。ほかに未払いが無く、契約が残っていれば、支払った時と同じように戻す。
+      // 運営が未払いを取り消した時。ほかに未払いが無く、契約が残っていれば、使える状態にする。
       statements.push(db.prepare(`UPDATE musubo_tenant_billing SET status='active',updated_at=?
         WHERE tenant_id=? AND core_subscription_id=? AND status='past_due'
           AND NOT EXISTS (SELECT 1 FROM billing_invoices
