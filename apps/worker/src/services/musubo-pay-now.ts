@@ -1,4 +1,5 @@
 import { getMusuboTenantBilling, getTenantBilling, type MusuboTenantBillingRecord } from '@line-crm/db';
+import type { WorkerBindings } from '../worker-bindings.js';
 import { trustedHostedInvoiceUrl } from './billing-payment-failure.js';
 import { replayMusuboBillingEvents } from './musubo-billing-events.js';
 import { StripeApiError, stripeApi, stripeInvoiceSubscriptionId, type StripeEnv, type StripeInvoice } from './stripe-api.js';
@@ -25,7 +26,7 @@ async function openInvoices(env: StripeEnv, customerId: string, billing: MusuboT
  * 登録中のカードで、確定している未払いだけを支払う。新しい請求は作らない。
  * 1件の請求は決済サービスの側で1回しか支払えないので、別の画面や自動の再試行と重なっても二重に取らない。
  */
-export async function payMusuboUnpaidInvoices(env: StripeEnv & { DB: D1Database }, tenantId: string,
+export async function payMusuboUnpaidInvoices(env: WorkerBindings, tenantId: string,
   now = new Date()): Promise<MusuboPayNowResult> {
   const [tenant, billing] = await Promise.all([getTenantBilling(env.DB, tenantId), getMusuboTenantBilling(env.DB, tenantId)]);
   if (!tenant?.stripe_customer_id || !billing) return { state: 'nothing', url: null };

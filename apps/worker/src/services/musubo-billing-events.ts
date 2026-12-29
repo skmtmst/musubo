@@ -1,6 +1,8 @@
 import { getMusuboTenantBilling, getPlatformSetting, getTenantBillingByStripeCustomer, setPlatformSetting } from '@line-crm/db';
+import type { WorkerBindings } from '../worker-bindings.js';
+import { reportLostContract } from './musubo-ops-notice.js';
 import { processMusuboBillingEvent } from './musubo-billing-webhook.js';
-import { stripeApi, stripeExpandableId, type StripeEnv, type StripeEvent } from './stripe-api.js';
+import { stripeApi, stripeExpandableId, type StripeEvent } from './stripe-api.js';
 
 const EVENT_TYPES = ['invoice.paid', 'invoice.payment_failed', 'invoice.voided', 'invoice.marked_uncollectible',
   'customer.subscription.deleted'] as const;
@@ -12,7 +14,7 @@ const LOOKBACK_MS = 7 * 24 * 3_600_000;
 const SETTLE_MS = 10 * 60_000;
 const MAX_PAGES = 20;
 
-type Env = StripeEnv & { DB: D1Database };
+type Env = WorkerBindings;
 
 async function unprocessed(db: D1Database, events: StripeEvent[]): Promise<StripeEvent[]> {
   const done = new Set<string>();
@@ -25,7 +27,8 @@ async function unprocessed(db: D1Database, events: StripeEvent[]): Promise<Strip
   return events.filter((event) => !done.has(event.id));
 }
 
-async function apply(db: D1Database, event: StripeEvent): Promise<'applied' | 'skipped' | 'unresolved'> {
+async function apply(env: WorkerBindings, event: StripeEvent): Promise<'applied' | 'skipped' | 'unresolved'> {
+  const db = env.DB;
   const customerId = stripeExpandableId(event.data.object.customer);
   const tenant = customerId ? await getTenantBillingByStripeCustomer(db, customerId) : null;
   if (!customerId || tenant?.plan_key !== 'musubo') return 'skipped';
@@ -39,6 +42,9 @@ async function apply(db: D1Database, event: StripeEvent): Promise<'applied' | 's
   await db.prepare('INSERT OR IGNORE INTO billing_events (id,type,tenant_id,summary) VALUES (?,?,?,?)')
     .bind(event.id, event.type, tenant.id, 'pending').run();
   const result = await processMusuboBillingEvent({ db, event, tenantId: tenant.id, customerId, billing });
+  if (result === 'completed' && event.type === 'customer.subscription.deleted') {
+    await reportLostContract(env, tenant.id, stripeExpandableId(event.data.object.id));
+  }
   return result === 'completed' ? 'applied' : result === 'duplicate' ? 'skipped' : 'unresolved';
 }
 
@@ -67,7 +73,7 @@ export async function replayMusuboBillingEvents(env: Env, input: {
   const result = { applied: 0, unresolved: 0, failed: 0 };
   for (const event of events) {
     try {
-      const state = await apply(env.DB, event);
+      const state = await apply(env, event);
       if (state === 'applied') result.applied += 1;
       if (state === 'unresolved') result.unresolved += 1;
     } catch { result.failed += 1; }

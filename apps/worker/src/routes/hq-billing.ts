@@ -1,4 +1,5 @@
 import { prepareBillingInvoiceArchive } from '@line-crm/db';
+import { notifyDispute, readDispute, reportLostContract } from '../services/musubo-ops-notice.js';
 import { prepareInvoiceArchiveForEvent } from '../services/billing-invoice-archive.js';
 import { logger } from '@line-crm/shared/server';
 import { mapStripeSubscriptionStatus } from './hq-subscription-status.js';
@@ -627,7 +628,7 @@ const billingWebhookTypes = new Set([
   'checkout.session.completed',
   'customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted',
   'invoice.paid', 'invoice.payment_failed', 'invoice.voided', 'invoice.marked_uncollectible',
-  'charge.refunded',
+  'charge.refunded', 'charge.dispute.created', 'charge.dispute.closed',
 ]);
 
 function isMusuboContractSnapshot(object: Record<string, unknown>): boolean {
@@ -735,6 +736,16 @@ hqBilling.post('/api/hq/billing/webhook', async (c) => {
     if (!receipt) throw new Error('Billing webhook receipt was not saved');
     if (receipt.summary !== 'pending') return c.json({ success: true, data: { received: true, duplicate: true } });
 
+    if (event.type.startsWith('charge.dispute.')) {
+      stage = 'dispute';
+      const dispute = readDispute(object);
+      if (!dispute) return retry('dispute_unreadable');
+      const disputed = await notifyDispute(c.env, dispute, event.type === 'charge.dispute.closed');
+      await c.env.DB.prepare("UPDATE billing_events SET summary=?,tenant_id=COALESCE(?,tenant_id) WHERE id=? AND summary='pending'")
+        .bind(disputed ? 'completed' : 'ignored', disputed, event.id).run();
+      return c.json({ success: true, data: { received: true } });
+    }
+
     const isRefund = event.type === 'charge.refunded';
     if (tenant && event.type.startsWith('invoice.')) {
       stage = 'invoice';
@@ -769,6 +780,7 @@ hqBilling.post('/api/hq/billing/webhook', async (c) => {
         });
         if (result === 'retry') return retry('event_unresolved');
         if (result === 'duplicate') return c.json({ success: true, data: { received: true, duplicate: true } });
+        if (event.type === 'customer.subscription.deleted') await reportLostContract(c.env, tenant.id, stripeExpandableId(object.id));
         const invoiceId = stripeExpandableId(object.id);
         const contractId = stripeInvoiceSubscriptionId(object);
         const paidAddition = event.type === 'invoice.paid' && (object.metadata as { purpose?: unknown } | null | undefined)?.purpose === 'musubo_addition';

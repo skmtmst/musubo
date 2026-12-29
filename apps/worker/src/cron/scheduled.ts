@@ -267,6 +267,22 @@ export async function scheduled(
   }
 
   try {
+    const { sweepMusuboSuspendedHolds } = await import('../services/musubo-suspended-hold.js');
+    const result = await sweepMusuboSuspendedHolds(env, new Date(event.scheduledTime));
+    if (result.failed > 0) logger.error('musubo_suspended_hold_failed');
+  } catch {
+    logger.error('musubo_suspended_hold_failed');
+  }
+
+  try {
+    const { sweepMusuboPriceChangeNotices } = await import('../services/musubo-price-change-notification.js');
+    const result = await sweepMusuboPriceChangeNotices(env, new Date(event.scheduledTime));
+    if (result.failed > 0) logger.error('musubo_price_change_notice_failed');
+  } catch {
+    logger.error('musubo_price_change_notice_failed');
+  }
+
+  try {
     const { sweepMusuboRecurringPrices } = await import('../services/musubo-recurring-prices.js');
     const result = await sweepMusuboRecurringPrices(env);
     if (result.failed > 0) logger.error('musubo_recurring_prices_sweep_failed');

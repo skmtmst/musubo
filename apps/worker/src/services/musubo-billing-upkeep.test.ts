@@ -1,0 +1,160 @@
+import { DEFAULT_MUSUBO_PRICE_SCHEDULE, jstDateOffset } from '@line-crm/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
+import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import type { WorkerBindings } from '../worker-bindings.js';
+
+const mail = vi.hoisted(() => ({ send: vi.fn(async (_env: unknown, _message: { to: string; subject: string; body: string }) => {}) }));
+vi.mock('./plain-mail.js', () => ({ sendPlainMail: mail.send }));
+
+import { notifyDispute, readDispute, reportLostContract } from './musubo-ops-notice.js';
+import { sweepMusuboPriceChangeNotices } from './musubo-price-change-notification.js';
+import { sweepMusuboSuspendedHolds } from './musubo-suspended-hold.js';
+import { stripeApi, type StripeSubscription } from './stripe-api.js';
+
+const day = (offset: number) => jstDateOffset(offset);
+const NOW = new Date();
+let fixture: SqliteD1;
+let env: WorkerBindings;
+
+function contract(patch: { interval?: 'month' | 'year'; friends?: number; discount?: number; discountEndsOn?: string | null } = {}) {
+  fixture.raw.prepare(`INSERT INTO musubo_tenant_billing
+    (tenant_id,pricing_snapshot_json,billing_interval,status,first_line_activated_at,first_charge_date,
+      core_subscription_id,options_subscription_id,next_monthly_charge_at,next_annual_renewal_at,created_at,updated_at)
+    VALUES (?,?,?,'active','2026-01-01','2026-02-01','sub_core','sub_options',?,?,'2026-01-01','2026-01-01')`)
+    .run(DEFAULT_TENANT_ID, JSON.stringify({ lineBasicDiscountPercent: patch.discount ?? 0, discountEndsOn: patch.discountEndsOn ?? null,
+      schedule: DEFAULT_MUSUBO_PRICE_SCHEDULE }), patch.interval ?? 'month', day(3), patch.interval === 'year' ? day(200) : null);
+  fixture.raw.prepare(`INSERT INTO line_accounts (id,channel_id,name,channel_access_token,channel_secret,tenant_id)
+    VALUES ('line-1','line-1','LINE','token','secret',?)`).run(DEFAULT_TENANT_ID);
+  fixture.raw.prepare(`INSERT INTO musubo_line_usage (line_account_id,tenant_id,status,activated_at,friend_count_excluding_blocked,friend_count_measured_on,updated_at)
+    VALUES ('line-1',?,'active','2026-01-01',?,?,'2026-01-01')`).run(DEFAULT_TENANT_ID, patch.friends ?? 100, day(-1));
+}
+const invoice = (id: string, subscription: string, amount: number, status = 'paid', created = day(-27)) => fixture.raw
+  .prepare(`INSERT INTO billing_invoices (id,tenant_id,stripe_customer_id,subscription_id,status,amount_due,amount_paid,paid_at,synced_at,created_at)
+    VALUES (?,?,'cus_1',?,?,?,?,?,?,?)`).run(id, DEFAULT_TENANT_ID, subscription, status, amount, status === 'paid' ? amount : 0,
+    status === 'paid' ? `${created}T00:00:00Z` : null, created, created);
+const failed = (invoiceId: string, daysAgo: number) => fixture.raw
+  .prepare("INSERT INTO billing_events (id,type,tenant_id,summary,received_at) VALUES (?,'invoice.payment_failed',?,?,?)")
+  .run(`evt_${invoiceId}`, DEFAULT_TENANT_ID, JSON.stringify({ state: 'completed', subjectId: invoiceId,
+    created: Math.floor(NOW.getTime() / 1000) - daysAgo * 86_400 }), new Date(NOW.getTime() - daysAgo * 86_400_000).toISOString());
+
+beforeEach(() => {
+  fixture = createTestD1();
+  mail.send.mockClear();
+  fixture.raw.prepare("UPDATE tenants SET plan_key='musubo',stripe_customer_id='cus_1',contact_email='owner@example.test',name='見本の会社' WHERE id=?").run(DEFAULT_TENANT_ID);
+  env = { DB: fixture.db, STRIPE_SECRET_KEY: 'sk_test_x', ADMIN_PUBLIC_URL: 'https://admin.example.test', SUPPORT_NOTIFY_EMAIL: 'ops@example.test' } as WorkerBindings;
+});
+afterEach(() => { vi.restoreAllMocks(); fixture.raw.close(); });
+
+describe('止まっている間の請求', () => {
+  const paused: Record<string, boolean> = {};
+  const subscription = (id: string): StripeSubscription => ({ id, status: 'past_due', customer: 'cus_1',
+    metadata: { tenant_id: DEFAULT_TENANT_ID }, pause_collection: paused[id] ? { behavior: 'void' } : null, items: { data: [] } });
+  beforeEach(() => {
+    paused.sub_core = false; paused.sub_options = false;
+    vi.spyOn(stripeApi, 'retrieveSubscription').mockImplementation(async (_env, id) => subscription(id));
+    vi.spyOn(stripeApi, 'setMusuboCollectionPaused').mockImplementation(async (_env, id, value) => { paused[id] = value; return subscription(id); });
+  });
+
+  it('期限までは止めず、過ぎたら2つの契約とも新しい請求を止める', async () => {
+    contract(); invoice('in_1', 'sub_core', 5900, 'open');
+    fixture.raw.exec("UPDATE musubo_tenant_billing SET status='past_due'");
+    failed('in_1', 6.5);
+    expect(await sweepMusuboSuspendedHolds(env, NOW)).toEqual({ held: 0, released: 0, failed: 0 });
+    expect(paused).toEqual({ sub_core: false, sub_options: false });
+    const later = new Date(NOW.getTime() + 86_400_000);
+    expect(await sweepMusuboSuspendedHolds(env, later)).toEqual({ held: 1, released: 0, failed: 0 });
+    expect(paused).toEqual({ sub_core: true, sub_options: true });
+    expect(await sweepMusuboSuspendedHolds(env, later)).toEqual({ held: 0, released: 0, failed: 0 });
+  });
+
+  it('支払って戻ったら請求を始め、途中で失敗しても次の回で続ける', async () => {
+    contract(); invoice('in_1', 'sub_core', 5900, 'open'); failed('in_1', 8);
+    fixture.raw.exec("UPDATE musubo_tenant_billing SET status='past_due'");
+    await sweepMusuboSuspendedHolds(env, NOW);
+    fixture.raw.exec("UPDATE musubo_tenant_billing SET status='active'");
+    vi.mocked(stripeApi.setMusuboCollectionPaused).mockRejectedValueOnce(new Error('timeout'));
+    expect(await sweepMusuboSuspendedHolds(env, NOW)).toEqual({ held: 0, released: 0, failed: 1 });
+    expect(await sweepMusuboSuspendedHolds(env, NOW)).toEqual({ held: 0, released: 1, failed: 0 });
+    expect(paused).toEqual({ sub_core: false, sub_options: false });
+    expect(await sweepMusuboSuspendedHolds(env, NOW)).toEqual({ held: 0, released: 0, failed: 0 });
+  });
+
+  it('ほかの会社の契約なら止めない', async () => {
+    contract(); invoice('in_1', 'sub_core', 5900, 'open'); failed('in_1', 8);
+    fixture.raw.exec("UPDATE musubo_tenant_billing SET status='past_due'");
+    vi.mocked(stripeApi.retrieveSubscription).mockResolvedValue({ ...subscription('sub_core'), metadata: { tenant_id: 'other' } });
+    expect(await sweepMusuboSuspendedHolds(env, NOW)).toEqual({ held: 0, released: 0, failed: 1 });
+    expect(stripeApi.setMusuboCollectionPaused).not.toHaveBeenCalled();
+  });
+});
+
+describe('次の請求額が変わる知らせ', () => {
+  it('友だちの数で増える時に、前の額と次の額を1回だけ送る', async () => {
+    contract({ friends: 3_500 }); invoice('in_core', 'sub_core', 5900); invoice('in_options', 'sub_options', 0);
+    expect(await sweepMusuboPriceChangeNotices(env, NOW)).toEqual({ sent: 1, failed: 0 });
+    const message = mail.send.mock.calls[0]![1];
+    expect(message).toMatchObject({ to: 'owner@example.test', subject: '【musubo】次の請求額が変わります' });
+    expect(message.body).toContain('¥5,900'); expect(message.body).toContain('¥7,000');
+    expect(message.body).toContain('友だちの数が3,000人を超えたため');
+    expect(await sweepMusuboPriceChangeNotices(env, NOW)).toEqual({ sent: 0, failed: 0 });
+  });
+
+  it('割引が終わる時は、理由を割引にする', async () => {
+    contract({ discount: 50, discountEndsOn: day(-1) }); invoice('in_core', 'sub_core', 2950); invoice('in_options', 'sub_options', 0);
+    expect(await sweepMusuboPriceChangeNotices(env, NOW)).toEqual({ sent: 1, failed: 0 });
+    expect(mail.send.mock.calls[0]![1].body).toContain('割引の期間が終わるため');
+  });
+
+  it('同じ額・初めての請求・自分でLINEを減らした時は送らない', async () => {
+    contract({ friends: 3_500 });
+    expect(await sweepMusuboPriceChangeNotices(env, NOW)).toEqual({ sent: 0, failed: 0 });
+    invoice('in_core', 'sub_core', 5900); invoice('in_options', 'sub_options', 1100);
+    expect(await sweepMusuboPriceChangeNotices(env, NOW)).toEqual({ sent: 0, failed: 0 });
+    fixture.raw.exec("UPDATE billing_invoices SET amount_due=6600 WHERE id='in_options'");
+    fixture.raw.prepare(`INSERT INTO musubo_line_removals (id,tenant_id,line_account_id,status,effective_at,ended_at,requested_at,updated_at)
+      VALUES ('r1',?,'line-1','ended',?,?,?,?)`).run(DEFAULT_TENANT_ID, day(-2), day(-2), day(-2), day(-2));
+    expect(await sweepMusuboPriceChangeNotices(env, NOW)).toEqual({ sent: 0, failed: 0 });
+    expect(mail.send).not.toHaveBeenCalled();
+  });
+
+  it('年払いは、毎月の追加の料金どうしを比べる', async () => {
+    contract({ interval: 'year', friends: 3_500 }); invoice('in_core', 'sub_core', 63_720, 'paid', day(-160));
+    invoice('in_options', 'sub_options', 2200);
+    expect(await sweepMusuboPriceChangeNotices(env, NOW)).toEqual({ sent: 1, failed: 0 });
+    expect(mail.send.mock.calls[0]![1].body).toContain('¥2,200'); expect(mail.send.mock.calls[0]![1].body).toContain('¥1,100');
+  });
+});
+
+describe('運営への知らせ', () => {
+  const object = { id: 'dp_1', amount: 5900, currency: 'jpy', status: 'needs_response', payment_intent: 'pi_1',
+    evidence_details: { due_by: Date.parse('2027-01-20T00:00:00Z') / 1000 } };
+
+  it('利用料への異議だけを、期限と一緒に知らせる。利用は変えない', async () => {
+    contract(); invoice('in_1', 'sub_core', 5900);
+    vi.spyOn(stripeApi, 'retrievePaymentIntent').mockResolvedValue({ id: 'pi_1', invoice: 'in_1' });
+    expect(await notifyDispute(env, readDispute(object)!, false)).toBe(DEFAULT_TENANT_ID);
+    expect(await notifyDispute(env, readDispute(object)!, false)).toBe(DEFAULT_TENANT_ID);
+    expect(mail.send).toHaveBeenCalledTimes(1);
+    expect(mail.send.mock.calls[0]![1]).toMatchObject({ to: 'ops@example.test' });
+    expect(mail.send.mock.calls[0]![1].body).toContain('見本の会社');
+    expect(mail.send.mock.calls[0]![1].body).toContain('2027年1月20日');
+    await notifyDispute(env, readDispute({ ...object, status: 'lost' })!, true);
+    expect(mail.send.mock.calls[1]![1].body).toContain('未払いとして');
+    expect(fixture.raw.prepare('SELECT status FROM musubo_tenant_billing').get()).toEqual({ status: 'active' });
+    vi.mocked(stripeApi.retrievePaymentIntent).mockResolvedValue({ id: 'pi_1', invoice: null });
+    expect(await notifyDispute(env, readDispute({ ...object, id: 'dp_2' })!, false)).toBeNull();
+    expect(mail.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('解約していないのに契約が消えた時だけ知らせる', async () => {
+    contract();
+    await reportLostContract(env, DEFAULT_TENANT_ID, 'sub_old');
+    expect(mail.send).not.toHaveBeenCalled();
+    await reportLostContract(env, DEFAULT_TENANT_ID, 'sub_core');
+    expect(mail.send.mock.calls[0]![1].subject).toBe('【musubo 運営】請求の契約が消えています');
+    fixture.raw.exec("UPDATE musubo_tenant_billing SET termination_requested_at='2027-01-01'");
+    await reportLostContract(env, DEFAULT_TENANT_ID, 'sub_options');
+    expect(mail.send).toHaveBeenCalledTimes(1);
+  });
+});

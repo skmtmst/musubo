@@ -152,6 +152,7 @@ export interface StripeSubscription {
   current_period_start?: number;
   cancel_at?: number | null;
   cancel_at_period_end?: boolean;
+  pause_collection?: { behavior?: string } | null;
   metadata?: Record<string, string>;
   items: { data: Array<{ id?: string; quantity?: number; current_period_start?: number; price: {
     id: string; product?: string; unit_amount?: number | null; currency?: string;
@@ -233,6 +234,15 @@ export interface StripeInvoiceListOptions {
   createdGte?: number;
 }
 
+/** 異議申し立て。だれの請求かは、支払いからたどる。 */
+export interface StripeDispute {
+  id: string;
+  amount: number;
+  status: string;
+  paymentIntentId: string | null;
+  dueBy: number | null;
+}
+
 export interface StripePaymentIntent {
   id: string;
   invoice: string | null;
@@ -286,6 +296,12 @@ export const stripeApi = {
       `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`,
       { invoice_now: false, prorate: false }, { fetchImpl, idempotencyKey });
   },
+  /** 止めている間に来た請求日の分は、請求せずに取り消す。前からの未払いは、そのまま支払える。 */
+  setMusuboCollectionPaused: (env: StripeEnv, subscriptionId: string, paused: boolean, fetchImpl?: typeof fetch) => {
+    if (!/^sub_[A-Za-z0-9]+$/.test(subscriptionId)) throw new RangeError('Invalid musubo contract');
+    return stripeRequest<StripeSubscription>(env, 'POST', `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`,
+      { pause_collection: paused ? { behavior: 'void' } : '' }, { fetchImpl });
+  },
   updateMusuboRecurringAmount: (env: StripeEnv, input: {
     subscriptionId: string; itemId: string; productId: string;
     interval: 'month' | 'year'; amountYen: number; idempotencyKey: string;
@@ -303,6 +319,8 @@ export const stripeApi = {
           tax_behavior: 'inclusive', recurring: { interval: input.interval },
         }, quantity: 1 }],
         proration_behavior: 'none', payment_behavior: 'error_if_incomplete',
+        // 0円から有料へ変えると、決済サービスはその場で請求し、請求日も今日へ動かす。次の請求日のまま変える。
+        billing_cycle_anchor: 'unchanged',
       }, { fetchImpl, idempotencyKey: input.idempotencyKey });
   },
   /** An addition invoice owns its only line item; unrelated pending items are excluded. */
