@@ -4,7 +4,7 @@ export type MusuboContractPurpose = 'core' | 'options';
 
 /**
  * 止まっている間に請求日が過ぎた契約。支払って戻った日から、新しい期間の分を請求する。
- * 請求した期間の終わりで見る。止めたために取り消された請求は数えず、運営が取り消した未払いは、その期間を請求済みとして数える。
+ * 請求した期間の終わりで見る。停止中に無効になった請求は数えない。運営が無効にした未払いは、その期間を請求済みとして数える。
  */
 export async function missedMusuboContracts(db: D1Database, billing: MusuboTenantBillingRecord, now: Date): Promise<MusuboContractPurpose[]> {
   const missed: MusuboContractPurpose[] = [];

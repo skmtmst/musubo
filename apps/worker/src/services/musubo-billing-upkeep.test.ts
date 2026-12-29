@@ -150,7 +150,7 @@ describe('止まっている間の請求', () => {
       expect(restarted).toEqual([]);
     });
 
-    it('止めた間の取り消しは数えず、運営が取り消した未払いの期間は請求済みとして数える', async () => {
+    it('停止中に無効になった請求は数えず、運営が無効にした未払いの期間は請求済みとして数える', async () => {
       await sweepMusuboSuspendedHolds(env, NOW);
       invoice('in_paused', 'sub_core', 5900, 'void', day(-10)); period('in_paused', day(20));
       expect((await overview()).restartCharge?.amountYen).toBe(5900);
