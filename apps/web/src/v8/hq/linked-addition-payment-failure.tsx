@@ -69,8 +69,8 @@ export default function LinkedAdditionPaymentFailure({ view, onRetry, onCancel }
           { key: 'verification', label: '必要な認証を完了', state: 'todo' },
           { key: 'activation', label: '成功後に連携先を有効化', state: 'todo' },
         ]} />
-        <p className={styles.info}>Stripeでカードを確認し、求められた場合は本人認証を完了してください。決済成功後に{serviceName}を使えるようにします。</p>
-        <p className={styles.footnote}>処理中は再度請求しません。カード情報はStripeで扱い、musuboには保存しません。</p>
+        <p className={styles.info}>カードを確認し、求められた場合は本人認証を完了してください。決済成功後に{serviceName}を使えるようにします。</p>
+        <p className={styles.footnote}>処理中は再度請求しません。カード情報は決済サービスで扱い、musuboには保存しません。</p>
         {error && <Notice tone="danger" role="alert">{error}</Notice>}
         <Button type="button" variant="primary" busy={busy} busyLabel="処理中…"
           onClick={() => void retry()}>カードを確認して再試行</Button>

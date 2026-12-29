@@ -8,7 +8,7 @@ import { reconcileMusuboRecurringPrices } from './musubo-recurring-prices.js';
 
 afterEach(() => vi.restoreAllMocks());
 
-it('restores the full LINE basic price after a temporary discount without changing options', async () => {
+it.each([null, 'awaiting_payment', 'paid'] as const)('restores the full LINE basic price after a temporary discount (addition: %s)', async (addition) => {
   const fixture = createTestD1();
   const tenantId = DEFAULT_TENANT_ID;
   fixture.raw.prepare('UPDATE tenants SET stripe_customer_id=? WHERE id=?').run('cus_test', tenantId);
@@ -27,9 +27,17 @@ it('restores the full LINE basic price after a temporary discount without changi
     (line_account_id,tenant_id,status,friend_count_excluding_blocked,
       friend_count_measured_on,updated_at)
     VALUES ('line-one',?,'active',3000,?,?)`).run(tenantId, jstDateOffset(-1), new Date().toISOString());
+  // LINEの追加が支払い待ちでも、支払い済みでまだつないでいなくても、見直しは止めない。
+  if (addition) {
+    fixture.raw.prepare(`INSERT INTO musubo_pending_additions
+      (id,tenant_id,kind,status,amount_due_yen,price_snapshot_json,expires_at,created_at,updated_at)
+      VALUES ('addition-1',?,'line',?,7900,'{}','2099-01-01','2027-01-01',?)`)
+      .run(tenantId, addition, new Date().toISOString());
+  }
   const subscription = (id: string, amount: number): StripeSubscription => ({
     id, status: 'active', customer: 'cus_test',
     metadata: { tenant_id: tenantId, purpose: id === 'sub_core' ? 'musubo_core' : 'musubo_options' },
+    current_period_end: Date.parse(id === 'sub_core' ? '2027-02-09T00:00:00+09:00' : '2027-02-20T00:00:00+09:00') / 1000,
     items: { data: [{ id: `si_${id}`, price: { id: `price_${id}`,
       product: id === 'sub_core' ? 'prod_core' : 'prod_options', unit_amount: amount,
       currency: 'jpy', recurring: { interval: 'month' } } }] },
@@ -43,4 +51,6 @@ it('restores the full LINE basic price after a temporary discount without changi
   expect(await reconcileMusuboRecurringPrices(env, tenantId)).toBe(true);
   expect(update).toHaveBeenCalledTimes(1);
   expect(update.mock.calls[0]?.[1]).toMatchObject({ subscriptionId: 'sub_core', amountYen: 5900 });
+  // 追加の料金の日付（2/20）がずれていても、次の請求日はLINEの料金の日のまま。
+  expect(fixture.raw.prepare('SELECT next_monthly_charge_at AS at FROM musubo_tenant_billing').get()).toEqual({ at: '2027-02-09' });
 });

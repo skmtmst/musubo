@@ -177,5 +177,20 @@ it('文章を作り直すと前の読み取りを外し、Googleと同じ指定�
  await open();fireEvent.click(screen.getByRole('button',{name:'文章で入力'}));const dialog=await screen.findByRole('dialog');const textbox=within(dialog).getByRole('textbox',{name:'文章で入力'});
  fireEvent.change(textbox,{target:{value:'土曜休み'}});fireEvent.click(within(dialog).getByRole('button',{name:'変更案を作る'}));await waitFor(()=>expect(stored.draft.weekly?.SATURDAY).toEqual([]));
  fireEvent.change(textbox,{target:{value:'月曜は通常どおり、日曜休み'}});fireEvent.click(within(dialog).getByRole('button',{name:'変更案を作る'}));
- await waitFor(()=>expect(stored.draft.weekly?.MONDAY).toEqual(weekly.MONDAY));expect(stored.draft.weekly?.SATURDAY).toEqual(weekly.SATURDAY);expect(stored.draft.confirmedWeekdays).not.toContain('SATURDAY');expect(stored.draft.confirmedWeekdays).toContain('MONDAY')
+ await waitFor(()=>expect(stored.draft.weekly?.MONDAY).toEqual(weekly.MONDAY));expect(stored.draft.weekly?.SATURDAY).toEqual(weekly.SATURDAY);expect(stored.draft.confirmedWeekdays).not.toContain('SATURDAY');expect(stored.draft.confirmedWeekdays).toEqual([])
+})
+
+it('分からない曜日が残る下書きは確認要求の前に知らせる',async()=>{
+ mocks.profile.mockResolvedValue({...profile,profile:{...profile.profile,regularHoursKnown:false,regularHours:Object.fromEntries(HOURS_WEEKDAYS.map(d=>[d,[]]))}})
+ stored.draft.weekly=structuredClone(weekly);stored.draft.weekly.WEDNESDAY=[];stored.draft.confirmedWeekdays=['MONDAY'];version=1
+ await open();fireEvent.click(screen.getByRole('button',{name:'変更内容を確認'}))
+ await screen.findByText('7曜日すべての営業時間を入れてください。')
+ expect(mocks.reviewHoursWorkspace).not.toHaveBeenCalled()
+})
+it('取得できている曜日を編集しても確認済みの印を残さない',async()=>{
+ await open();fireEvent.click(screen.getByRole('button',{name:'月曜日を編集'}))
+ const dialog=await screen.findByRole('dialog',{name:/毎週/})
+ fireEvent.click(within(dialog).getByRole('radio',{name:'定休日にする'}))
+ await waitFor(()=>expect(mocks.saveHoursWorkspace).toHaveBeenCalled())
+ expect(stored.draft.confirmedWeekdays??[]).toEqual([])
 })

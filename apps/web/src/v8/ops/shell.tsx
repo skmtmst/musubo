@@ -6,7 +6,7 @@ import Link from '@/components/shared/list-navigation'
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import {
   Building2,
-  MessagesSquare, Percent, Handshake,
+  MessagesSquare, Handshake,
   LayoutDashboard,
   Megaphone,
   Menu,
@@ -46,7 +46,6 @@ export const OPS_MENU: Array<{ href: string; label: string; icon: typeof LayoutD
   { href: '/ops/applications', label: '申込アカウント', icon: Building2 },
   { href: '/ops/tenants', label: '契約先アカウント', icon: Building2 },
   { href: '/ops/agencies', label: '代理店', icon: Handshake },
-  { href: '/ops/rates', label: '手数料・報酬の設定', icon: Percent },
   { href: '/ops/support', label: 'お問い合わせ', icon: MessagesSquare },
   { href: '/ops/announcements', label: 'お知らせ', icon: Megaphone },
   { href: '/ops/audit', label: '監査ログ', icon: ScrollText },
@@ -67,7 +66,15 @@ export function opsTitleForPath(pathname: string): string {
   const clean = normalizeOpsPath(pathname)
   if (pathMatches(clean, '/ops/tenants/detail')) return '契約先の詳細'
   if (pathMatches(clean, '/ops/applications/detail')) return '申込アカウント › 詳細'
-  const all = [...OPS_MENU, { href: '/ops/members', label: 'メンバー管理' }, { href: '/ops/invite', label: 'メンバーの招待' }, { href: '/ops/two-factor', label: '二段階認証' }]
+  const all = [
+    ...OPS_MENU,
+    // 「代理店」へ転送するだけのページ。移る間も画面名を空にしない。
+    { href: '/ops/rates', label: '代理店' },
+    { href: '/ops/members', label: 'メンバー管理' },
+    { href: '/ops/invite', label: 'メンバーの招待' },
+    { href: '/ops/two-factor', label: '二段階認証' },
+    { href: '/ops/pricing-conditions', label: '利用条件' },
+  ]
   const hit = all.filter((item) => pathMatches(clean, item.href))
     .sort((a, b) => b.href.length - a.href.length)[0]
   return hit?.label ?? ''

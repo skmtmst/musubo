@@ -131,7 +131,8 @@ export async function cancelObsoleteConfirmationRuns(
     .prepare(
       `UPDATE booking_operation_runs SET status = 'cancelled', updated_at = ?
         WHERE booking_id = ? AND line_account_id = ? AND kind = 'confirmation_line'
-          AND status IN ('retry_wait', 'permanent_failed')`,
+          AND status IN ('retry_wait', 'permanent_failed')
+          AND idempotency_key <> booking_id || ':confirmation-line:rejected'`,
     )
     .bind(new Date().toISOString(), bookingId, lineAccountId)
     .run();

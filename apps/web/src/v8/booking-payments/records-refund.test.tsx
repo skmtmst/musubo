@@ -50,6 +50,7 @@ async function confirm(amount?: number, notify = true) {
   fireEvent.change(within(dialog).getByRole('textbox', { name: /返金の理由/ }), { target: { value: '人数の変更' } })
   if (!notify) fireEvent.click(within(dialog).getByRole('checkbox', { name: 'LINE でお客さまに返金を知らせる' }))
   fireEvent.click(within(dialog).getByRole('button', { name: '次へ' }))
+  await new Promise(resolve => setTimeout(resolve, 610))
   const confirmation = await screen.findByRole('alertdialog')
   fireEvent.click(within(confirmation).getByRole('button', { name: /を返金する$/ }))
 }
@@ -117,6 +118,7 @@ it('同じ描画中の連打でも返金APIは1回だけ送り、完了まで閉
   const dialog = await openRefund()
   fireEvent.change(within(dialog).getByRole('textbox', { name: /返金の理由/ }), { target: { value: '人数の変更' } })
   fireEvent.click(within(dialog).getByRole('button', { name: '次へ' }))
+  await new Promise(resolve => setTimeout(resolve, 610))
   const confirmation = await screen.findByRole('alertdialog')
   const button = within(confirmation).getByRole('button', { name: /を返金する$/ })
   act(() => {
@@ -139,6 +141,7 @@ it('確認する窓にも対象を表示し、版がない支払いは返金し�
   expect(within(dialog).getByText('返金する支払い')).toBeTruthy()
   fireEvent.change(within(dialog).getByRole('textbox', { name: /返金の理由/ }), { target: { value: '人数の変更' } })
   fireEvent.click(within(dialog).getByRole('button', { name: '次へ' }))
+  await new Promise(resolve => setTimeout(resolve, 610))
   const confirmation = await screen.findByRole('alertdialog')
   expect(within(confirmation).getByText('返金する支払い')).toBeTruthy()
   fireEvent.click(within(confirmation).getByRole('button', { name: /を返金する$/ }))
@@ -197,6 +200,7 @@ it('削除済みのお客さまの支払いは、理由を「削除済み」に�
   fireEvent.click(within(dialog).getByRole('radio', { name: '一部を返金する' }))
   fireEvent.change(within(dialog).getByRole('textbox', { name: '返金する金額' }), { target: { value: '300' } })
   fireEvent.click(within(dialog).getByRole('button', { name: '次へ' }))
+  await new Promise(resolve => setTimeout(resolve, 610))
   const confirmation = await screen.findByRole('alertdialog')
   expect(within(confirmation).getByText('削除済み')).toBeTruthy()
   expect(within(confirmation).getByText('お客さまの情報を削除したため、LINE では知らせません。')).toBeTruthy()
@@ -271,6 +275,7 @@ it('通常の一部返金は戻っても入力と通知の選択を保ち、確�
   fireEvent.change(within(dialog).getByRole('textbox', { name: /返金の理由/ }), { target: { value: '人数の変更' } })
   fireEvent.click(within(dialog).getByRole('checkbox', { name: 'LINE でお客さまに返金を知らせる' }))
   fireEvent.click(within(dialog).getByRole('button', { name: '次へ' }))
+  await new Promise(resolve => setTimeout(resolve, 610))
   const confirmation = await screen.findByRole('alertdialog')
   expect(within(confirmation).getByText('¥300（一部）')).toBeTruthy()
   expect(within(confirmation).getByText('支払い済み ¥700 が残ります')).toBeTruthy()
@@ -302,6 +307,7 @@ it.each([
   }
   if (step === 2) {
     fireEvent.click(within(dialog).getByRole('button', { name: '次へ' }))
+    await new Promise(resolve => setTimeout(resolve, 610))
     dialog = await screen.findByRole('alertdialog')
   }
   // happy-dom では画素の配置を測れないので、共通の窓に渡した設定と、中身がどちらの列にあるかを守る。画素は撮影で確かめる。
@@ -355,7 +361,7 @@ it('自動返金不能の応答後は要対応を読み直して追加分を表�
   await screen.findByText('review-payment')
   expect(net.refundReviews).toHaveBeenCalledTimes(2)
   expect(net.saved).not.toHaveBeenCalled()
-  expect(screen.getByText('自動で返金できなかったため、返金の要対応に記録しました。決済サービスの状態を確認してください。')).toBeTruthy()
+  expect(screen.getByText('自動で返金できなかったため、返金の要対応に記録しました。Stripeの画面で直接返金せず、musuboの運営にお問い合わせください。')).toBeTruthy()
 })
 
 it('一部返金の支払いは一覧に「一部返金」と支払額・返金額を並べ、状態の絞り込みで一部返金だけを要求する', async () => {
@@ -412,4 +418,15 @@ it('一部返金の支払いは一覧に「一部返金」と支払額・返金�
   await waitFor(() => expect(screen.queryByText('見本 118')).toBeNull())
   expect(screen.getByText('見本 143')).toBeTruthy()
   expect(screen.queryByText('見本 29')).toBeNull()
+})
+
+it('窓を開いた後の権限喪失を灰色と理由で伝える',async()=>{
+ const view=render(<PaymentRecords accountId="account-1" canEdit />)
+ await openRefund()
+ view.rerender(<PaymentRecords accountId="account-1" canEdit={false}/>)
+ const button=screen.getByRole('button',{name:'次へ'})
+ expect(button.getAttribute('aria-disabled')).toBe('true')
+ expect(button.getAttribute('aria-describedby')).toBeTruthy()
+ fireEvent.click(button)
+ expect(net.refund).not.toHaveBeenCalled()
 })

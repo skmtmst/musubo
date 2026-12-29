@@ -31,6 +31,9 @@ describe('統括の担当者と管理者の境界', () => {
     expect((await request('viewer', 'POST', '/api/hq/templates/items')).status).toBe(403);
     expect((await request('viewer', 'GET', '/api/hq/templates/items')).status).toBe(200);
     expect((await request('operator', 'POST', '/api/hq/billing/checkout')).status).toBe(403);
+    for (const hqRole of ['operator', 'viewer'] as const) for (const path of ['invoices', 'payment-failure', 'card-status', 'musubo/line-addition']) {
+      expect((await request(hqRole, 'GET', `/api/hq/billing/${path}`)).status).toBe(403);
+    }
     expect((await request('operator', 'POST', '/api/staff')).status).toBe(403);
   });
 });

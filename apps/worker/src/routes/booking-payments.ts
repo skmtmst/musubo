@@ -361,7 +361,7 @@ bookingPayments.get('/api/booking/payment-refund-reviews',requireRole('owner','a
   const account=c.req.query('account_id')?.trim();
   if(!account)return inputError(c,{success:false,error:'account_id が必要です'},400,['account_id']);
   if(!await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[account]))return c.json({success:false,error:'not_found'},404);
-  return c.json({success:true,data:{items:await customerRefundReviews(c.env.DB,account)}});
+  return c.json({success:true,data:await customerRefundReviews(c.env.DB,account)});
 });
 bookingPayments.post('/api/booking/payments/:id/refund',requireRole('owner','admin'),denyReadOnly(),inputJsonBoundary(),async c => {
   c.header('Cache-Control','no-store');

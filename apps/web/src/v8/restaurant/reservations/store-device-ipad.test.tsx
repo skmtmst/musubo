@@ -1041,6 +1041,7 @@ describe('店舗端末の担当者ワンタップ切替・未選択ガード・3
 
   it('30分無操作（および手動ロック）で予約の中身をDOMから完全に外し、自動読み直しと書きかけ下書きを止めて再ログイン導線だけを出す', async () => {
     vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-11-18T03:00:00.000Z'))
     rememberStaffIdentity(makeStaffIdentity())
     const pollSpy = vi.fn()
 

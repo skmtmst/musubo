@@ -528,6 +528,7 @@ export default function BroadcastForm({
       saveConflict.clear()
       // 読み込んだ下書きの形を「保存ずみ」の基準にし直す（★管理画面 §5 未保存判定）。
       cleanFingerprintRef.current = null
+      lastSavedRef.current = null
     }).catch(() => {
       if (generation !== accountGenerationRef.current) return
       setDraftError('下書きを読み込めませんでした。一覧から開き直してください。')
@@ -951,8 +952,10 @@ export default function BroadcastForm({
    * #772: 更新は保持している版をその場で付けて送り、成功応答の版へ進める。
    * 版を閉じ込めた古い関数は作らない。409時は送り直さず、最新版を読み直して案内する。
    */
+  const lastSavedRef = useRef<ApiBroadcast | null>(null)
   const persistDraft = async (scheduledAt: string | null, saveAsDraft = false, confirmedCount?: number, autosaveStep?: typeof currentStep) => {
     const saved = await persistBroadcastFormDraft({ runStepUp: stepUp.run, createKeyByAccount, currentStep, draftPayload, draftSession, draftSessionsByAccount, editingDraft, saveConflict, saveErrors, saveInFlightRef, selectedAccountIdRef, setError }, scheduledAt, saveAsDraft, confirmedCount, autosaveStep)
+    if (saved) lastSavedRef.current = saved
     // 予約中の配信は、直して保存すると下書きに戻る。画面にも、予約が外れたことを出す。
     if (saved && saveAsDraft && editingDraft?.status === 'scheduled') setEditingDraft((now) => now && now.id === saved.id ? { ...now, status: 'draft' } : now)
     if (saved && saveAsDraft && editingDraft?.status === 'scheduled') setReservationReleased(true)
@@ -1009,8 +1012,13 @@ export default function BroadcastForm({
    * 確かめた内容と本番で送る内容を同じ実体にし、テスト回数ぶん下書きを増やさない。
    */
   const testScopeCurrent = () => renderedTestScope !== null && renderedTestScope === testScope.current && renderedTestScope.generation === accountGenerationRef.current
-  // 予約中の配信は、保存すると下書きに戻る。何も変えていない時は保存せず、予約のまま試し送りする。
-  const persistForTest: typeof persistDraft = async (...args) => editingDraft?.status === 'scheduled' && !draftDirty ? editingDraft : persistDraft(...args)
+  // 何も変えていない時は、保存せずに試し送りする。保存すると版が進み、承認待ちの確認や予約が外れる。
+  const persistForTest: typeof persistDraft = async (...args) => {
+    const kept = lastSavedRef.current ?? editingDraft
+    // 過ぎた日時が残っている下書きだけは、日時なしで残し直す。
+    const past = Boolean(kept?.scheduledAt && Date.parse(kept.scheduledAt) <= Date.now())
+    return kept && !draftDirty && !past && kept.lineAccountId === selectedAccountId ? kept : persistDraft(...args)
+  }
   // 過ぎた日時は下書きにも保存できない。日時なしで残し、テストは送れるようにする。
   const upcomingAtIso = () => { const at = scheduledAtIso(); return at && Date.parse(at) > Date.now() ? at : null }
   const testPeople = useTestPeople(renderedTestScope?.accountId ?? null, testDialogOpen && testScopeCurrent())

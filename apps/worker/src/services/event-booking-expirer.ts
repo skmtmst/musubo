@@ -1,9 +1,9 @@
+import { eventApprovalDeadlineSql } from './event-approval-deadline.js';
 import { logger } from '@line-crm/shared/server';
 // 24時間経過した申込と冪等行を失効させる。要件にイベントの期限切れ通知がないため、サロンと異なり通知はしない。
 
 import { purgeExpiredEventIdempotency } from './event-booking-idempotency.js';
 import { featureJobCanRun } from './feature-enforcement.js';
-import { REQUESTED_EXPIRE_HOURS } from './event-booking-types.js';
 import { enqueueEventWaitlistPromotion } from './event-waitlist.js';
 import { cancelByTrigger } from './reminder-trigger.js';
 
@@ -24,22 +24,16 @@ export async function runEventBookingExpirer(
   db: D1Database,
   params: RunEventBookingExpirerParams,
 ): Promise<{ expired: number; idempotencyPurged: number }> {
-  const cutoff = new Date(
-    params.now.getTime() - REQUESTED_EXPIRE_HOURS * 3600_000,
-  ).toISOString();
   const stale = await db
     .prepare(
       `SELECT b.id, b.line_account_id, b.friend_id, b.event_id, b.slot_id, s.starts_at
          FROM event_bookings b
          LEFT JOIN event_slots s ON s.id = b.slot_id
         WHERE b.status = 'requested'
-          AND (
-            (b.approval_expires_at IS NOT NULL AND b.approval_expires_at <= ?)
-            OR (b.approval_expires_at IS NULL AND b.requested_at <= ?)
-          )
+          AND ${eventApprovalDeadlineSql('b')} <= julianday(?)
         LIMIT 200`,
     )
-    .bind(params.now.toISOString(), cutoff)
+    .bind(params.now.toISOString())
     .all<StaleRow>();
 
   let expired = 0;
@@ -53,9 +47,9 @@ export async function runEventBookingExpirer(
       .prepare(
         `UPDATE event_bookings
             SET status = 'expired', decided_at = ?, updated_at = ?, confirmation_revision = confirmation_revision + 1
-          WHERE id = ? AND status = 'requested'`,
+          WHERE id = ? AND status = 'requested' AND ${eventApprovalDeadlineSql()} <= julianday(?)`,
       )
-      .bind(params.now.toISOString(), params.now.toISOString(), row.id)
+      .bind(params.now.toISOString(), params.now.toISOString(), row.id, params.now.toISOString())
       .run();
     if ((upd.meta?.changes ?? 0) === 0) continue;
     await db

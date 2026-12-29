@@ -15,15 +15,16 @@ async function returnAttribute(db: D1Database, accountId: string, attempt: strin
   return account?.liff_id ? [{ key: RETURN, value: `https://liff.line.me/${account.liff_id}/?page=shopping&paid=${attempt}` }] : [];
 }
 
-export interface OrderQuote { lines: CartLine[]; subtotal: number; shipping: number; shippingName: string; total: number }
+export interface OrderQuote { lines: CartLine[]; subtotal: number; shipping: number; shippingName: string; total: number; /** 税別の店で、消費税まで入った合計か。 */ taxInTotal: boolean }
 interface Option { title: string; estimatedCost: { amount: string } }
 interface RawCart {
   id: string; checkoutUrl: string;
   cost: { subtotalAmount: { amount: string }; totalAmount: { amount: string } };
+  discountAllocations: Array<{ discountedAmount: { amount: string } }>;
   lines: { nodes: Array<{ quantity: number; merchandise: { id: string } }> };
   deliveryGroups: { nodes: Array<{ selectedDeliveryOption: Option | null; deliveryOptions: Option[] }> };
 }
-const CART = 'id checkoutUrl cost{subtotalAmount{amount} totalAmount{amount}} lines(first:50){nodes{quantity merchandise{...on ProductVariant{id}}}} deliveryGroups(first:5,withCarrierRates:true){nodes{selectedDeliveryOption{title estimatedCost{amount}} deliveryOptions{title estimatedCost{amount}}}}';
+const CART = 'id checkoutUrl cost{subtotalAmount{amount} totalAmount{amount}} discountAllocations{discountedAmount{amount}} lines(first:50){nodes{quantity merchandise{...on ProductVariant{id}}}} deliveryGroups(first:5,withCarrierRates:true){nodes{selectedDeliveryOption{title estimatedCost{amount}} deliveryOptions{title estimatedCost{amount}}}}';
 /** 送料の計算が少し遅れて付くお店があるので、付くまで短く待つ。 */
 const WAITS = [0, 600, 1200];
 
@@ -66,9 +67,13 @@ export async function quoteOrder(env: Env['Bindings'], config: ShoppingConfig, r
   const chosen = groups.map((group) => group.selectedDeliveryOption ?? group.deliveryOptions[0]!);
   const subtotal = money(cart.cost.subtotalAmount);
   const shipping = chosen.reduce((sum, option) => sum + money(option.estimatedCost), 0);
+  // カート全体の割引は小計に入っていない。引いた額より Shopify の合計が大きい分は、足された消費税。
+  const discount = cart.discountAllocations.reduce((sum, item) => sum + money(item.discountedAmount), 0);
+  const beforeTax = Math.max(0, subtotal + shipping - discount);
+  const total = Math.max(beforeTax, money(cart.cost.totalAmount));
   return {
     checkoutUrl: cart.checkoutUrl,
-    quote: { lines, subtotal, shipping, shippingName: chosen[0]!.title, total: Math.max(subtotal + shipping, money(cart.cost.totalAmount)) },
+    quote: { lines, subtotal, shipping, shippingName: chosen[0]!.title, total, taxInTotal: !row.taxes_included && total > beforeTax },
   };
 }
 

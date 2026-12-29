@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addMonths, buildRewardMonths, jstMonthOf, lineAdditionPrepaid, openRewardMonth, paymentReward, refundedShare, rewardPayDate, rewardTermFor, taxExcluded,
-  type RewardEntry, type RewardTermRow,
+  addMonths, agencyRewardFor, buildRewardMonths, jstMonthOf, lineAdditionPrepaid, openRewardMonth, paymentReward, refundedShare, rewardPayDate, rewardRateFor, taxExcluded,
+  type RewardBook, type RewardEntry,
 } from './agency-reward-rules.js';
 
 const term = { ratePermille: 200, base: 'basic' as const, months: 12 };
@@ -67,15 +67,31 @@ describe('入金1件の報酬', () => {
 });
 
 describe('月ごとの条件', () => {
-  const row = (input: Partial<RewardTermRow>): RewardTermRow => ({ agency_id: null, uses_standard: 0, rate_permille: 200, base: 'basic', months: null, effective_month: '2026-10', created_at: '1', ...input });
-  const rows = [row({}), row({ agency_id: 'a', rate_permille: 300, effective_month: '2026-11', created_at: '2' }),
-    row({ agency_id: 'a', rate_permille: 350, effective_month: '2026-11', created_at: '3' }), row({ agency_id: 'a', uses_standard: 1, rate_permille: null, effective_month: '2027-01', created_at: '4' })];
-  it('その月に効く、いちばん新しい条件を使う。標準に戻すこともできる', () => {
-    expect(rewardTermFor(rows, 'a', '2026-09')).toBeNull();
-    expect(rewardTermFor(rows, 'a', '2026-10')?.ratePermille).toBe(200);
-    expect(rewardTermFor(rows, 'a', '2026-12')?.ratePermille).toBe(350);
-    expect(rewardTermFor(rows, 'a', '2027-01')?.ratePermille).toBe(200);
-    expect(rewardTermFor(rows, 'b', '2026-12')?.ratePermille).toBe(200);
+  const term = (pattern_id: string, effective_month: string, rate_permille: number, created_at: string, tiers_json = '[]') =>
+    ({ pattern_id, effective_month, rate_permille, base: 'basic' as const, months: null, tiers_json, created_at });
+  const book: RewardBook = {
+    terms: [term('p', '2026-10', 200, '1'), term('p', '2027-01', 250, '2'), term('q', '2026-10', 300, '3'), term('q', '2026-10', 350, '4')],
+    choices: [
+      { agency_id: 'a', pattern_id: 'p', effective_month: '2026-10', created_at: '1' },
+      { agency_id: 'a', pattern_id: 'q', effective_month: '2026-12', created_at: '2' },
+      { agency_id: 'b', pattern_id: 'p', effective_month: '2026-11', created_at: '3' },
+    ],
+  };
+  it('その月に選んでいた代理店報酬の、その月に効く中身を使う。選ぶ前の月は計算しない', () => {
+    const rate = (agency: string, month: string) => agencyRewardFor(book, agency, month)?.term.ratePermille ?? null;
+    expect(rate('a', '2026-09')).toBeNull();
+    expect(rate('a', '2026-11')).toBe(200);
+    expect(rate('a', '2026-12')).toBe(350);
+    expect(rate('b', '2026-10')).toBeNull();
+    expect(rate('b', '2026-12')).toBe(200);
+    expect(rate('b', '2027-01')).toBe(250);
+    expect(rate('c', '2027-01')).toBeNull();
+  });
+  it('紹介の数が届いた段のうち、いちばん上の割合にする。数がまだ無い月は計算しない', () => {
+    const tiered = { ratePermille: 200, base: 'basic' as const, months: null, tiers: [{ from: 5, ratePermille: 250 }, { from: 10, ratePermille: 300 }] };
+    expect([0, 4, 5, 9, 10, 40].map((active) => rewardRateFor(tiered, active))).toEqual([200, 200, 250, 250, 300, 300]);
+    expect(rewardRateFor(tiered, null)).toBeNull();
+    expect(rewardRateFor({ ...tiered, tiers: [] }, null)).toBe(200);
   });
 });
 
