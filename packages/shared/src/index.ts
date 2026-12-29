@@ -89,6 +89,7 @@ export * from './hq-delivery-templates.js';
 export * from './tap-extras.js';
 export * from "./fixed-friend-fields";
 export * from './affiliate-bank.js';
+export * from './affiliate-statement-expiry.js';
 export * from './form-availability.js';
 export * from './reservation-board.js';
 export * from './restaurant-chair-layout.js';

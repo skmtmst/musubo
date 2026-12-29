@@ -72,6 +72,7 @@ export type AuditAction =
   | 'affiliate.payout.download'
   | 'affiliate.statement.generate'
   | 'affiliate.statement.resend_notice'
+  | 'affiliate.statement.extend'
   | 'affiliate.statement.download'
   | 'affiliate.offer.create'
   | 'affiliate.offer.update'

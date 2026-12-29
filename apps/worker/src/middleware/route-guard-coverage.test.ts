@@ -694,6 +694,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'POST /api/affiliate-settlements',
     'POST /api/affiliate-settlements/unsynced-rewards/:eventId/retry',
     'POST /api/affiliate-statements',
+    'POST /api/affiliate-statements/:id/extend',
     'POST /api/affiliate-statements/:id/resend-notice',
     'POST /api/affiliates',
     'POST /api/affiliates/:id/archive',

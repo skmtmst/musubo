@@ -705,6 +705,7 @@ export { secondReturnAmount, settlementCarries } from './affiliate-settlement-ca
 export type { SettlementCarry } from './affiliate-settlement-carry';
 export { OUTBOUND_HOLD_CODES, notOutboundHoldSql } from './outbound-holds';
 export { countApprovalNotices, getApprovalNotice, getUnsyncedReward, rewardOutOfSync, listApprovalNotices, listUnsyncedRewards, type ApprovalNoticeItem, UNSYNCED_REWARD_LIST_LIMIT, type UnsyncedRewardItem } from './affiliate-unsynced-rewards';
+export { STATEMENT_EXTENSION_ACTION, STATEMENT_NOTICE_REPLACED_CODE, extendAffiliateStatement, getStatementExpiry, hasStatementNotice, listStatementExtensions } from './affiliate-statement-extension';
 export { AFFILIATE_SETTLEMENT_RECORD_LIMIT, getStatementNoticeState, listAffiliateSettlementRecords } from './affiliate-settlement-records';
 export type { AffiliateSettlementRecord } from './affiliate-settlement-records';
 export {

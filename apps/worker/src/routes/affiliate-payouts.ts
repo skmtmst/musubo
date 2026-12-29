@@ -1,4 +1,4 @@
-import { formatYen } from '@line-crm/shared';
+import { extendedStatementExpiresAt, extendedStatementUntilText, formatYen } from '@line-crm/shared';
 import { simplePdf } from '../services/affiliate-statement-pdf.js';
 import { customerDownloadEntry } from '../services/download-entrypoints.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
@@ -12,6 +12,7 @@ import {
   consumeStepUpGrant,
   createAffiliatePayoutBatch,
   decryptCredential,
+  extendAffiliateStatement,
   getAffiliatePayoutBatchExport,
   getAffiliatePayoutDownload,
   getAffiliateStatementReplay,
@@ -22,8 +23,10 @@ import {
   prepareAffiliateStatement,
   previewAffiliateAccountSettlement,
   releaseStatementRecovery,
+  STATEMENT_EXTENSION_ACTION,
   rollbackUnstoredAffiliateStatement,
   statementFileState,
+  statementLinkState,
   type AffiliateStatementFileState,
   type AffiliateStatementSnapshot,
   type StoredAffiliateStatementRecord,
@@ -38,7 +41,10 @@ import { getVisibleLineAccountScope } from '../services/account-access.js';
 import {
   affiliateStatementNoticeKey,
   buildAffiliateStatementOutboundMeta,
+  currentStatementNotice,
+  statementNoticeFor,
   deliverAffiliateStatementNotice,
+  statementExtensionProblem,
 } from '../services/affiliate-notifier.js';
 
 export const affiliatePayouts = new Hono<Env>();
@@ -395,9 +401,13 @@ affiliatePayouts.get(
   },
 );
 
-function statementNoticeMessage(c: Context<Env>, totalAmount: number, statementId: string): string {
+/** 明細を作った時に、リンクを開ける長さ。延ばす時は日本時間のその日の終わりにそろえる（extendedStatementExpiresAt）。 */
+const STATEMENT_OPEN_MS = 30 * 24 * 60 * 60_000;
+
+function statementNoticeMessage(c: Context<Env>, totalAmount: number, statementId: string, extendedUntil: string | null = null): string {
   const origin = c.env.WORKER_PUBLIC_URL || c.env.WORKER_URL || new URL(c.req.url).origin;
-  return `支払明細を発行しました。確定額: ${formatYen(totalAmount)}。LINEで本人確認して確認できます。\n${customerDownloadEntry(origin, 'statements', statementId)}`;
+  const lead = extendedUntil ? `前にお知らせした支払明細を、${extendedStatementUntilText(extendedUntil)}まで開けるようにしました。` : '支払明細を発行しました。';
+  return `${lead}確定額: ${formatYen(totalAmount)}。LINEで本人確認して確認できます。\n${customerDownloadEntry(origin, 'statements', statementId)}`;
 }
 
 function parseStoredStatementSnapshot(
@@ -425,7 +435,7 @@ function parseStoredStatementSnapshot(
 
 /** 保存済みの明細が、発行の途中か・止まったか・済んだか。発行と送り直しのどの口も、これで決める。 */
 async function storedStatementState(c: Context<Env>, record: StoredAffiliateStatementRecord): Promise<AffiliateStatementFileState> {
-  const notice = await getStatementNoticeState(c.env.DB, { idempotencyKey: await affiliateStatementNoticeKey(record.statement.id) });
+  const notice = await getStatementNoticeState(c.env.DB, { idempotencyKey: (await currentStatementNotice(c.env.DB, record.statement.id)).key });
   return statementFileState({
     fileChecksum: record.fileChecksum, createdAt: record.statement.createdAt, noticePending: notice.pending, nowMs: Date.now(),
   });
@@ -525,7 +535,7 @@ affiliatePayouts.post(
         lineAccountId: body.lineAccountId,
         affiliateId: body.affiliateId,
         statementId: replay.statement.id,
-        text: statementNoticeMessage(c, replay.statement.totalAmount, replay.statement.id),
+        text: (until) => statementNoticeMessage(c, replay.statement.totalAmount, replay.statement.id, until),
         mode: 'retry_failed_only',
       });
       return c.json({
@@ -551,7 +561,7 @@ affiliatePayouts.post(
     }
 
     const now = new Date().toISOString();
-    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60_000).toISOString();
+    const expiresAt = new Date(Date.now() + STATEMENT_OPEN_MS).toISOString();
     const candidateStatementId = crypto.randomUUID();
     const candidateObjectKey = `affiliate-statements/${body.lineAccountId}/${randomToken(18)}.pdf`;
     const candidateNoticeText = statementNoticeMessage(c, snapshot.totalAmount, candidateStatementId);
@@ -589,7 +599,7 @@ affiliatePayouts.post(
         lineAccountId: body.lineAccountId,
         affiliateId: body.affiliateId,
         statementId: claim.statement.id,
-        text: statementNoticeMessage(c, claim.statement.totalAmount, claim.statement.id),
+        text: (until) => statementNoticeMessage(c, claim.statement.totalAmount, claim.statement.id, until),
         mode: 'retry_failed_only',
       });
       return c.json({
@@ -636,7 +646,7 @@ affiliatePayouts.post(
       lineAccountId: body.lineAccountId,
       affiliateId: body.affiliateId,
       statementId: claim.statement.id,
-      text: statementNoticeMessage(c, snapshot.totalAmount, claim.statement.id),
+      text: (until) => statementNoticeMessage(c, snapshot.totalAmount, claim.statement.id, until),
       mode: 'initial',
     });
 
@@ -689,7 +699,7 @@ affiliatePayouts.post(
       lineAccountId: body.lineAccountId,
       affiliateId: body.affiliateId,
       statementId: stored.statement.id,
-      text: statementNoticeMessage(c, stored.statement.totalAmount, stored.statement.id),
+      text: (until) => statementNoticeMessage(c, stored.statement.totalAmount, stored.statement.id, until),
       mode: 'retry_failed_only',
     });
     if (notice.link) return c.json({ success: false, ...STATEMENT_LINK_REFUSAL[notice.link] }, 409);
@@ -700,6 +710,79 @@ affiliatePayouts.post(
       notificationStatus: notice.status,
       notificationRetryable: notice.retryable,
       notificationRecorded: notice.recorded !== false,
+    });
+  },
+);
+
+const STATEMENT_EXTENSION_REFUSAL = {
+  not_linked: { code: 'STATEMENT_NOT_LINKED', error: 'この方はLINEにつながっていないため知らせられません。期限は延ばしていません' },
+  store_unready: { code: 'STATEMENT_LINK_STORE_UNREADY', error: 'この店はLINEの設定（LIFF）が終わっていないため知らせられません。期限は延ばしていません' },
+  unopenable: { code: 'STATEMENT_LINK_UNOPENABLE', error: '明細のリンクを開けない状態です。期限は延ばしていません。この方が今もこの店の友だちか確かめてください' },
+} as const;
+
+/** 期限が切れた明細の期限を、30日後の日本時間のその日の終わりまで延ばし、もう一度だけ知らせる。番号・金額・ファイルは変えない。 */
+affiliatePayouts.post(
+  '/api/affiliate-statements/:id/extend',
+  requireRole('owner', 'admin'),
+  inputJsonBoundary(), async (c) => {
+    const id = c.req.param('id');
+    type ExtendBody = { lineAccountId?: unknown; settlementId?: unknown; affiliateId?: unknown; expectedExpiresAt?: unknown };
+    const body = await c.req.json<ExtendBody>().catch((): ExtendBody => ({}));
+    const { lineAccountId, settlementId, affiliateId, expectedExpiresAt } = body;
+    if (typeof lineAccountId !== 'string' || typeof settlementId !== 'string' || typeof affiliateId !== 'string' || !validIso(expectedExpiresAt)) {
+      return inputError(c, { success: false, error: '締めと紹介者と、今の期限を確認してください' }, 400, ["lineAccountId","settlementId","affiliateId","expectedExpiresAt"]);
+    }
+    const refuse = (status: 404 | 409, code: string, error: string) => {
+      auditLog(c, STATEMENT_EXTENSION_ACTION, { kind: 'affiliate-statement', id }, { result: 'failed', lineAccountId, after: { code } });
+      return c.json({ success: false, code, error }, status);
+    };
+    const stored = await accountVisible(c, lineAccountId)
+      ? await getIssuedAffiliateStatement(c.env.DB, { tenantId: tenantId(c), lineAccountId, settlementId, affiliateId, statementId: id })
+      : null;
+    if (!stored) return refuse(404, 'STATEMENT_NOT_FOUND', '延ばす明細が見つかりません。期限は延ばしていません');
+    if (await storedStatementState(c, stored) !== 'ready') {
+      return refuse(409, 'STATEMENT_NOT_STORED', '明細のファイルがまだ保存されていません。期限は延ばしていません');
+    }
+    const { statement } = stored;
+    const changed = () => refuse(409, 'STATEMENT_EXPIRY_CHANGED', '明細の期限が、画面で見た時から変わっています。期限は延ばしていません。読み直してください');
+    if (statement.expiresAt !== expectedExpiresAt) return changed();
+    const nowMs = Date.now();
+    if (statementLinkState(statement.expiresAt, nowMs) !== 'expired') {
+      return refuse(409, 'STATEMENT_NOT_EXPIRED', '明細のリンクは、まだ期限が切れていません。期限は延ばしていません');
+    }
+    const problem = await statementExtensionProblem({ env: c.env, lineAccountId, affiliateId, statementId: id, expiresAt: expectedExpiresAt });
+    if (problem) return refuse(409, STATEMENT_EXTENSION_REFUSAL[problem].code, STATEMENT_EXTENSION_REFUSAL[problem].error);
+
+    const now = new Date(nowMs).toISOString();
+    const expiresAt = extendedStatementExpiresAt(new Date(nowMs));
+    const text = (until: string | null) => statementNoticeMessage(c, statement.totalAmount, id, until);
+    // 前の知らせは、画面で見た期限（書き換える条件と同じ値）から選ぶ。今の期限を読み直すと、同じ日に延ばした別の人の知らせを選んでしまう。
+    const before = await statementNoticeFor(c.env.DB, id, expectedExpiresAt);
+    const noticeRow = async (until: string | null) => {
+      const { idempotencyKey, ...row } = await buildAffiliateStatementOutboundMeta(id, text(until), until);
+      return { key: idempotencyKey, ...row };
+    };
+    const staff = c.get('staff')!;
+    const extended = await extendAffiliateStatement(c.env.DB, {
+      tenantId: tenantId(c), lineAccountId, statementId: id, expectedExpiresAt, expiresAt, now,
+      actorId: staff.id, actorRole: staff.role,
+      notice: await noticeRow(expiresAt), previousNotice: await noticeRow(before.extendedUntil),
+    });
+    if (!extended) return changed();
+    // 操作の記録は、期限の書き換えと同じまとまりで残してある。
+    c.set('auditRecorded', true);
+
+    const notice = await deliverAffiliateStatementNotice({
+      db: c.env.DB, env: c.env, lineAccountId, affiliateId, statementId: id, text, mode: 'retry_failed_only',
+    }).catch(() => ({ attempted: false, status: 'unknown' as const, retryable: false, recorded: true, link: undefined }));
+    return c.json({
+      success: true,
+      data: { statementId: id, expiresAt },
+      notificationAttempted: notice.attempted,
+      notificationStatus: notice.status,
+      notificationRetryable: notice.retryable,
+      notificationRecorded: notice.recorded !== false,
+      ...(notice.link ? { statementLinkState: notice.link } : {}),
     });
   },
 );
