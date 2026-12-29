@@ -70,7 +70,14 @@ export const affiliatesMethods = {
       }),
     archiveImpact: (id: string) =>
       fetchApi<ApiResponse<AffiliateArchiveImpact>>(`/api/affiliates/${id}/archive-impact`),
-    archive: (id: string, data: { mode: 'pause' | 'archive'; confirmationName?: string }) =>
+    archive: (
+      id: string,
+      data: {
+        mode: 'pause' | 'archive'
+        confirmationName?: string
+        requireNoPendingConversions?: boolean
+      },
+    ) =>
       fetchApi<ApiResponse<{
         affiliateId: string
         lifecycle: 'paused' | 'archived'
