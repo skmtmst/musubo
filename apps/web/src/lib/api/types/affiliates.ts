@@ -235,9 +235,17 @@ export type AffiliateSettlementResume = {
     code: string
     amount: number
     conversionCount: number
+    /** 明細のファイルまで保存できているか。 */
     statementIssued: boolean
+    statementId?: string
+    /** 明細か知らせを処理している途中か。 */
+    statementPreparing?: boolean
+    /** false の時は送信の記録が無く、知らせたかどうかを言えない。 */
+    statementNotificationRecorded?: boolean
     statementNotificationStatus?: 'sent' | 'failed' | 'unknown' | 'skipped'
     statementNotificationRetryable?: boolean
+    /** リンクのために知らせを送れない時だけ入る。 */
+    statementLinkState?: AffiliateStatementLinkProblem
     bankProfileRegistered: boolean
   }>
   batch: { id: string; state: string; lineCount: number; version: number; totalAmount: number } | null
@@ -267,6 +275,9 @@ export type AffiliatePayoutBatch = {
   createdAt: string
 }
 
+/** 知らせに載せる明細のリンクを、受取人が開けない理由。ending は期限までの残りが1日を切った物、store_unready はお店の LINE の設定が無い物。 */
+export type AffiliateStatementLinkProblem = 'ending' | 'expired' | 'store_unready' | 'unopenable'
+
 /** 1人の確定済みの支払い1件。明細と、LINEの知らせの今の状態を持つ。 */
 export type AffiliateSettlementRecord = {
   settlementId: string
@@ -284,8 +295,23 @@ export type AffiliateSettlementRecord = {
   /** 渡した鍵の記録だけ、確定した対象の版が入る。 */
   targetVersion?: string | null
   statementIssuable: boolean
+  /** preparing は処理の途中、stalled は保存できないまま止まった物。どちらも、まだ知らせは送り直せない。 */
+  statementState?: 'preparing' | 'stalled' | 'ready'
   notificationStatus?: 'sent' | 'failed' | 'unknown' | 'skipped'
   notificationRetryable?: boolean
+  /** false の時は送信の記録が無く、知らせたかどうかを言えない。 */
+  notificationRecorded?: boolean
+  /** リンクのために知らせを送れない時だけ入る。 */
+  statementLinkState?: AffiliateStatementLinkProblem
+}
+
+/** 知らせの送信の結果。明細の発行と、知らせだけの送り直しで同じ形。 */
+export type AffiliateStatementNoticeResult = {
+  notificationAttempted?: boolean
+  notificationStatus?: 'sent' | 'failed' | 'unknown' | 'skipped'
+  notificationRetryable?: boolean
+  notificationRecorded?: boolean
+  statementLinkState?: AffiliateStatementLinkProblem
 }
 
 export type AffiliateStatement = {

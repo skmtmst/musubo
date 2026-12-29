@@ -18,11 +18,14 @@ const dbMocks = {
   createAffiliateStatement: vi.fn(),
   consumeStepUpGrant: vi.fn(),
   decryptCredential: vi.fn(),
+  getStatementNoticeState: vi.fn(async () => ({ status: 'sent', retryable: false, recorded: true, pending: false })),
+  statementFileState: vi.fn(() => 'ready'),
 };
 const accountAccess = { getVisibleLineAccountScope: vi.fn() };
 const notifier = {
   notifyAffiliate: vi.fn(),
   buildAffiliateStatementOutboundMeta: vi.fn(),
+  affiliateStatementNoticeKey: vi.fn(async () => 'notice-key'),
   deliverAffiliateStatementNotice: vi.fn(),
 };
 
@@ -121,7 +124,7 @@ beforeEach(() => {
     generatedBy: 'staff-1',
     snapshotJson: '{}',
   }));
-  dbMocks.confirmAffiliateStatementFile.mockResolvedValue(true);
+  dbMocks.confirmAffiliateStatementFile.mockResolvedValue('stored');
   dbMocks.rollbackUnstoredAffiliateStatement.mockResolvedValue(true);
   dbMocks.createAffiliateStatement.mockResolvedValue({
     id: 'statement-1', affiliateId: 'affiliate-1', settlementId: 'settlement-1', version: 1,

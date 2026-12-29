@@ -1,4 +1,4 @@
-import { isStatementIssuable, STATEMENT_LINE_TOTALS_SQL, statementNoticeState, type AffiliateStatementNotificationStatus } from './affiliate-payouts.js';
+import { isStatementIssuable, STATEMENT_LINE_TOTALS_SQL, statementNoticeState, type AffiliateStatementNoticeState } from './affiliate-payouts.js';
 
 /** 1人の確定の記録。期間の締めも1件ずつの確定も、同じ形で返す。 */
 export interface AffiliateSettlementRecord {
@@ -14,7 +14,8 @@ export interface AffiliateSettlementRecord {
   conversionCount: number;
   /** 明細を作れるか。明細を作る時と同じ判定。 */
   statementIssuable: boolean;
-  statement: { id: string; createdAt: string; expiresAt: string | null } | null;
+  /** stored はファイルまで保存できているか。false の間は、まだ作成済みではない。 */
+  statement: { id: string; createdAt: string; expiresAt: string | null; stored: boolean } | null;
   /** 尋ねた確定の操作（再実行キー）で作られた記録か。 */
   matchesKey: boolean;
   /** 尋ねた確定の操作の記録だけ、確定した対象の版を返す。 */
@@ -66,12 +67,12 @@ export async function listAffiliateSettlementRecords(
   if (rows.results.length === 0) return { items: [], truncated: false };
 
   const statements = await db.prepare(
-    `SELECT id, settlement_id, created_at, expires_at FROM affiliate_statements
+    `SELECT id, settlement_id, created_at, expires_at, (file_checksum IS NOT NULL) AS stored FROM affiliate_statements
       WHERE organization_id = ? AND line_account_id = ?
         AND COALESCE(affiliate_id, affiliate_id_history) = ? AND status = 'generated'
       ORDER BY created_at, id`,
   ).bind(input.tenantId, input.lineAccountId, input.affiliateId).all<{
-    id: string; settlement_id: string; created_at: string; expires_at: string | null;
+    id: string; settlement_id: string; created_at: string; expires_at: string | null; stored: number;
   }>();
   const bySettlement = new Map(statements.results.map((row) => [row.settlement_id, row]));
 
@@ -94,7 +95,7 @@ export async function listAffiliateSettlementRecords(
           lineCount: Number(row.line_count), otherLineCount: Number(row.other_line_count),
         }),
         statement: statement
-          ? { id: statement.id, createdAt: statement.created_at, expiresAt: statement.expires_at }
+          ? { id: statement.id, createdAt: statement.created_at, expiresAt: statement.expires_at, stored: Number(statement.stored) === 1 }
           : null,
         matchesKey: Number(row.matches_key) === 1,
         targetVersion: Number(row.matches_key) === 1 ? row.request_fingerprint : null,
@@ -107,7 +108,7 @@ export async function listAffiliateSettlementRecords(
 export async function getStatementNoticeState(
   db: D1Database,
   input: { idempotencyKey: string; now?: string },
-): Promise<{ status: AffiliateStatementNotificationStatus; retryable: boolean }> {
+): Promise<AffiliateStatementNoticeState> {
   const row = await db.prepare(
     `SELECT status, failure_code, retryable, created_at FROM outbound_send_requests WHERE idempotency_key = ?`,
   ).bind(input.idempotencyKey).first<{

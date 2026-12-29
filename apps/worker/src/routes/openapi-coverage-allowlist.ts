@@ -232,6 +232,7 @@ export const ALLOWLIST = new Set<string>([
   'POST /api/affiliate-payout-batches/{id}/export',
   'POST /api/affiliate-settlements',
   'POST /api/affiliate-statements',
+  'POST /api/affiliate-statements/{id}/resend-notice',
   'POST /api/affiliates/{id}/archive',
   'POST /api/conversions/definitions',
   'POST /api/conversions/definitions/preview',

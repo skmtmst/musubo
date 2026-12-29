@@ -692,13 +692,13 @@ export type {
   AffiliateSettlementPreview, ApprovalRewardBasis, ApprovalRewardVersionBasis, ConfirmAffiliateSettlementResult, SettlementWriteTarget, UpdateAffiliateLifecycleResult,
 } from './affiliate-settlements';
 export {
-  EXCLUDED_ZERO_AMOUNT_PREVIEW_ROWS, LINE_STATEMENT_RETRY_KEY_TTL_MS, STATEMENT_NOTICE_PENDING_CODE, STATEMENT_NOTICE_SKIPPED_CODE, accountPreviewVersion, claimOrGetAffiliateStatement, closeAffiliateAccountSettlement, confirmAffiliateStatementFile, createAffiliatePayoutBatch, createAffiliateStatement, getAffiliateBankProfile,
-  getAffiliatePayoutBatchExport, getAffiliatePayoutDownload, getAffiliateStatementDownload, getAffiliateStatementReplay, getClosedAccountSettlement, listAffiliateStatementsForSelf,
-  markAffiliatePayoutExported, prepareAffiliateStatement, previewAffiliateAccountSettlement, rollbackUnstoredAffiliateStatement, saveAffiliateBankProfile, unappliedSettlementDebits,
+  EXCLUDED_ZERO_AMOUNT_PREVIEW_ROWS, LINE_STATEMENT_RETRY_KEY_TTL_MS, STATEMENT_LINK_MARGIN_MS, STATEMENT_NOTICE_PENDING_CODE, STATEMENT_NOTICE_SKIPPED_CODE, accountPreviewVersion, blockedStatementLink, claimOrGetAffiliateStatement, closeAffiliateAccountSettlement, createAffiliatePayoutBatch, createAffiliateStatement, getAffiliateBankProfile,
+  getAffiliatePayoutBatchExport, getAffiliatePayoutDownload, getAffiliateStatementDownload, getAffiliateStatementReplay, getClosedAccountSettlement, getIssuedAffiliateStatement, isStatementExpired, listAffiliateStatementsForSelf,
+  markAffiliatePayoutExported, prepareAffiliateStatement, previewAffiliateAccountSettlement, saveAffiliateBankProfile, statementFileState, statementLinkState, unappliedSettlementDebits,
 } from './affiliate-payouts';
 export type {
   AffiliateAccountSettlementPreview, AffiliateBankAccountType, AffiliateBankProfile, AffiliatePayoutBatch, AffiliateSettlementExcludedRow, AffiliateSettlementPreviewRow,
-  AffiliateSettlementResume, AffiliateStatement, AffiliateStatementNotificationStatus, AffiliateStatementSnapshot, ClaimAffiliateStatementResult, CloseAffiliateAccountSettlementResult, CreateAffiliatePayoutBatchResult, EligibleRewardRow,
+  AffiliateSettlementResume, AffiliateStatement, AffiliateStatementFileState, AffiliateStatementLinkState, AffiliateStatementNoticeState, AffiliateStatementNotificationStatus, AffiliateStatementSnapshot, ClaimAffiliateStatementResult, CloseAffiliateAccountSettlementResult, CreateAffiliatePayoutBatchResult, EligibleRewardRow,
   MarkAffiliatePayoutExportedResult, SaveAffiliateBankProfileResult, StoredAffiliateStatementRecord,
 } from './affiliate-payouts';
 export { AFFILIATE_SETTLEMENT_RECORD_LIMIT, getStatementNoticeState, listAffiliateSettlementRecords } from './affiliate-settlement-records';
@@ -1380,3 +1380,7 @@ export { inspectTenantPersonalData, listEndedTenantRetentionPreview } from './pe
 export { tenantPersonalReprocessCondition, reopenApprovedTenantPersonalPurge } from './tenant-data-retention.js';
 
 export { markEndedMusuboRetentionAnchors, tenantPurgePermissionCondition } from './tenant-data-retention.js';
+
+export {
+  claimStatementRecovery, confirmAffiliateStatementFile, releaseStatementRecovery, rollbackUnstoredAffiliateStatement,
+} from './affiliate-statement-storage.js';
