@@ -12,11 +12,16 @@ const field = (id, label, control, required) =>
 const input = (id, type, autocomplete, placeholder, max) =>
   `<input id="ask-${id}" name="${id}" type="${type}" autocomplete="${autocomplete}" placeholder="${placeholder}" maxlength="${max}" aria-describedby="ask-${id}-error">`;
 const TOPICS = ["料金について知りたい", "できることを知りたい", "画面を見ながら説明を聞きたい", "そのほか"];
+// 左の絵：むすぼん3人の吹き出し（| で行を分ける）
+const VOICES = [["trouble", "料金は、|どのくらい？"], ["think", "うちの業種でも、|使える？"], ["hello", "画面を見ながら|聞きたい！"]];
 const SOURCES = ["検索", "SNS", "知り合いの紹介", "代理店の紹介", "そのほか"];
 
 /** お問い合わせのフォーム。送る先は運営コンソールの「お問い合わせ › 新規のお客さま」。 */
 function contactForm(operator, app) {
-  return `<div class="ask"><div class="ask-side"><p>料金のこと、できること。始める前のご相談を、お気軽にどうぞ。</p><p>2営業日以内に、メールでお返事します。<br>受付：フォームは24時間。返信は平日10:00〜18:00（土日祝・年末年始を除く）。</p><div class="ask-member"><strong>ご契約中の方</strong><p>管理画面の「お問い合わせ」からお送りください。お店の設定を見ながらお答えできます。</p><a href="${app}/login">管理画面を開く</a></div></div>
+  return `<div class="ask"><div class="ask-side"><div class="ask-hello"><h2><span>はじめる前の「？」を、</span><span>そのまま、どうぞ。</span></h2>
+<ul class="ask-trio">${VOICES.map(([face, text]) => `<li><p>${text.split("|").map((x) => `<span>${x}</span>`).join("")}</p><img src="/assets/musubon-${face}.svg" alt="" width="296" height="306"></li>`).join("")}</ul>
+<svg class="ask-cord" viewBox="0 0 600 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 14C90 14 120 30 200 26S330 8 400 14S520 30 600 18"/></svg></div>
+<div class="ask-facts"><p><strong>2営業日以内に、メールでお返事します。</strong><br>フォームは24時間受け付けています。返信は平日10:00〜18:00（土日祝・年末年始を除く）です。</p><div class="ask-member"><strong>ご契約中の方</strong><p>管理画面の「お問い合わせ」からお送りください。お店の設定を見ながらお答えできます。</p><a href="${app}/login">管理画面を開く</a></div></div></div>
 <form class="ask-form" id="ask-form" novalidate>
 ${field("company", "会社名・店名", input("company", "text", "organization", "例：見本カフェ", 100), true)}
 ${field("name", "お名前", input("name", "text", "name", "例：山田 花子", 60), true)}

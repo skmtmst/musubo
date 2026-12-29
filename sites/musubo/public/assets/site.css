@@ -841,9 +841,33 @@ body.sub :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; 
 
 /* お問い合わせのフォーム：左に案内、右に白い紙の入力欄 */
 body.sub .sub-single .doc-contact { max-width: 1120px; }
-body.sub .ask { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(32px, 5vw, 72px); align-items: start; }
-body.sub .ask-side { display: grid; gap: 24px; }
-body.sub .ask-member { padding: 20px 22px; border-radius: 14px; background: var(--green-tint); }
+body.sub .ask { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(20px, 2.4vw, 32px); align-items: stretch; }
+body.sub .ask-side { display: flex; flex-direction: column; justify-content: space-between; gap: 40px; padding: clamp(28px, 3.4vw, 44px); border-radius: 22px; background: var(--green-tint); }
+body.sub .doc .ask-hello h2 { margin: 0; padding: 0; border: 0; font-family: var(--mincho); font-weight: 800; font-size: clamp(24px, 2.5vw, 34px); line-height: 1.55; letter-spacing: .02em; }
+body.sub .ask-hello h2 span, body.sub .ask-trio p span { display: block; white-space: nowrap; }
+body.sub .doc .ask-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 40px -14px 0; padding: 0; list-style: none; align-items: end; }
+body.sub .ask-trio li { margin: 0; padding: 0; text-align: center; }
+body.sub .ask-trio li:nth-child(2) p { transform: translateY(-22px); }
+body.sub .doc .ask-trio p { position: relative; margin: 0 3px 16px; padding: 14px 2px; border-radius: 16px; background: #fff; color: var(--ink); font-size: clamp(12.5px, 1.05vw, 15px); font-weight: 700; line-height: 1.7; letter-spacing: 0; }
+body.sub .ask-trio p::after { content: ""; position: absolute; left: 50%; bottom: -9px; margin-left: -9px; border: 9px solid transparent; border-bottom: 0; border-top-color: #fff; }
+body.sub .ask-trio img { display: block; width: 100%; height: auto; }
+body.sub .ask-trio li:nth-child(2) img { animation: ask-sway 4s ease-in-out .8s infinite; transform-origin: 50% 92%; }
+body.sub .ask-trio li:nth-child(odd) img { animation: ask-sway 4s ease-in-out infinite; transform-origin: 50% 92%; }
+@keyframes ask-sway { 0%, 100% { transform: rotate(-1.6deg); } 50% { transform: rotate(1.6deg); } }
+@media (prefers-reduced-motion: reduce) { body.sub .ask-trio img { animation: none !important; } }
+@media (min-width: 901px) {
+  body.sub .doc .ask-trio { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 0; margin: 32px 0 0; }
+  body.sub .ask-trio li:nth-child(2) { order: -1; grid-column: 1 / -1; }
+  body.sub .ask-trio li:nth-child(2) p { transform: none; width: max-content; margin: 0 auto 6px; padding: 14px 22px; }
+  body.sub .ask-trio li:nth-child(2) img { width: 56%; margin: 0 auto; }
+  body.sub .doc .ask-trio p { width: max-content; max-width: 100%; margin: 0 auto 4px; padding: 14px 18px; font-size: clamp(14px, 1.15vw, 16px); }
+  body.sub .ask-trio li:nth-child(odd) img { width: 88%; margin: 0 auto; }
+}
+body.sub .ask-cord { display: block; width: calc(100% + 28px); height: 26px; margin: -10px -14px 0; overflow: visible; }
+body.sub .ask-cord path { fill: none; stroke: var(--green); stroke-width: 6; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+body.sub .ask-facts { display: grid; gap: 24px; }
+body.sub .ask-facts p { word-break: auto-phrase; }
+body.sub .ask-member { padding: 20px 22px; border-radius: 14px; background: #fff; }
 body.sub .ask-member strong { font-weight: 700; }
 body.sub .ask-form, body.sub .ask-done { display: grid; gap: 24px; padding: clamp(24px, 4vw, 44px); border: 1px solid var(--border); border-radius: 22px; background: #fff; }
 body.sub .ask-field { min-width: 0; margin: 0; padding: 0; border: 0; }
