@@ -37,6 +37,14 @@ function currentPrice(subscription: StripeSubscription, input: {
   return { itemId: item.id, amountYen: item.price.unit_amount! };
 }
 
+/** Stripe holds the real next charge date. The saved one is used only when Stripe does not return it. */
+function nextChargeDate(subscription: StripeSubscription, saved: string | null): string {
+  const end = subscription.current_period_end ?? subscription.items?.data?.[0]?.current_period_end;
+  if (Number.isSafeInteger(end) && end) return jstDate(new Date(end * 1000));
+  if (!saved) throw new Error('Next charge dates are unavailable');
+  return saved.includes('T') ? jstDate(new Date(saved)) : saved;
+}
+
 /** Refresh only completed LINE statistics; never estimate an unconfirmed friend count. */
 async function currentUsage(env: WorkerBindings, tenantId: string, excludedLineId?: string): Promise<Usage[]> {
   const rows = await env.DB.prepare(`SELECT line_account_id,friend_count_excluding_blocked,
@@ -88,13 +96,14 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
   }
   const quote = quoteRow ? musuboQuoteFromRecord(quoteRow) : null;
   const schedule = quote?.finalSchedule ?? condition.schedule;
-  const nextCoreCharge = billing.status === 'trialing' ? billing.first_charge_date
-    : billing.billing_interval === 'year' ? billing.next_annual_renewal_at : billing.next_monthly_charge_at;
-  const nextOptionsCharge = billing.status === 'trialing' ? billing.first_charge_date
-    : billing.next_monthly_charge_at;
-  if (!nextCoreCharge || !nextOptionsCharge) throw new Error('Next charge dates are unavailable');
-  const coreDate = nextCoreCharge.includes('T') ? jstDate(new Date(nextCoreCharge)) : nextCoreCharge;
-  const optionsDate = nextOptionsCharge.includes('T') ? jstDate(new Date(nextOptionsCharge)) : nextOptionsCharge;
+  const [core, options] = await Promise.all([
+    stripeApi.retrieveSubscription(env, billing.core_subscription_id),
+    stripeApi.retrieveSubscription(env, billing.options_subscription_id),
+  ]);
+  const yearly = billing.billing_interval === 'year';
+  const trialDate = billing.status === 'trialing' ? billing.first_charge_date : null;
+  const coreDate = nextChargeDate(core, trialDate ?? (yearly ? billing.next_annual_renewal_at : billing.next_monthly_charge_at));
+  const optionsDate = nextChargeDate(options, trialDate ?? billing.next_monthly_charge_at);
   const removal = await env.DB.prepare(`SELECT line_account_id,effective_at FROM musubo_line_removals
     WHERE tenant_id=? AND status IN ('requested','scheduled') LIMIT 1`)
     .bind(tenantId).first<{ line_account_id: string; effective_at: string }>();
@@ -133,16 +142,15 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
   if (!Number.isSafeInteger(coreAmount) || !Number.isSafeInteger(optionsAmount)) {
     throw new RangeError('Recurring price is out of range');
   }
-  for (const [purpose, subscriptionId, productId, interval, amount, chargeDate] of [
-    ['core', billing.core_subscription_id, env.STRIPE_PRODUCT_MUSUBO_CORE, billing.billing_interval, coreAmount, coreDate],
-    ['options', billing.options_subscription_id, env.STRIPE_PRODUCT_MUSUBO_OPTIONS, 'month', optionsAmount, optionsDate],
+  for (const [purpose, subscription, productId, interval, amount, chargeDate] of [
+    ['core', core, env.STRIPE_PRODUCT_MUSUBO_CORE, billing.billing_interval, coreAmount, coreDate],
+    ['options', options, env.STRIPE_PRODUCT_MUSUBO_OPTIONS, 'month', optionsAmount, optionsDate],
   ] as const) {
-    const subscription = await stripeApi.retrieveSubscription(env, subscriptionId);
     const current = currentPrice(subscription, { tenantId, customerId: legacy.stripe_customer_id,
       purpose, productId, interval });
     if (current.amountYen === amount) continue;
     const updated = await stripeApi.updateMusuboRecurringAmount(env, {
-      subscriptionId, itemId: current.itemId, productId: productId!, interval,
+      subscriptionId: subscription.id, itemId: current.itemId, productId: productId!, interval,
       amountYen: amount,
       idempotencyKey: `musubo-reprice-${tenantId}-${purpose}-${chargeDate}-${amount}`,
     });
@@ -150,6 +158,14 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
       purpose, productId, interval }).amountYen !== amount) {
       throw new Error('Stripe recurring price was not confirmed');
     }
+  }
+  if (billing.status === 'active' && (billing.next_monthly_charge_at !== optionsDate
+    || (yearly && billing.next_annual_renewal_at !== coreDate))) {
+    await env.DB.prepare(`UPDATE musubo_tenant_billing SET next_monthly_charge_at=?,
+      next_annual_renewal_at=?,updated_at=? WHERE tenant_id=? AND status='active'
+      AND core_subscription_id=? AND options_subscription_id=?`)
+      .bind(optionsDate, yearly ? coreDate : billing.next_annual_renewal_at, new Date().toISOString(),
+        tenantId, core.id, options.id).run();
   }
   await recordHeadquartersCharge(env.DB, tenantId, optionsUsage.length > 1 ? schedule.headquartersYen : 0);
   return true;

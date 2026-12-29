@@ -110,24 +110,28 @@ export async function quoteMusuboLineAddition(env: WorkerBindings, tenantId: str
     throw new Error('Current Stripe prices are unavailable');
   }
   const schedule = quote?.finalSchedule ?? condition.schedule;
-  const expectedCoreYen = quote && quote.plannedLineCount > 10
-    ? (() => { const agreed = musuboIndividualQuotePrice(quote);
-      return billing.billing_interval === 'year' ? agreed.finalAnnualLineChargeYen! : agreed.finalLineBasicMonthlyYen; })()
-    : (() => { const agreed = musuboPrice({
-      lineCount: activeLineCount, friendCountExcludingBlocked: 0,
-      interval: billing.billing_interval, schedule,
-      lineBasicDiscountPercent: quote ? 0 : lineBasicDiscountForDate(condition,
-        trialing ? billing.first_charge_date! : today),
+  const coreYenAt = (lineCount: number, chargeDate: string): number => {
+    if (quote && quote.plannedLineCount > 10) {
+      const agreed = musuboIndividualQuotePrice(quote);
+      return billing.billing_interval === 'year' ? agreed.finalAnnualLineChargeYen! : agreed.finalLineBasicMonthlyYen;
+    }
+    const agreed = musuboPrice({
+      lineCount, friendCountExcludingBlocked: 0, interval: billing.billing_interval, schedule,
+      lineBasicDiscountPercent: quote ? 0 : lineBasicDiscountForDate(condition, chargeDate),
       individualQuoteContext: Boolean(quote),
     });
-      return billing.billing_interval === 'year' ? agreed.annualLineChargeYen : agreed.lineBasicMonthlyYen; })();
-  if (currentCoreYen !== expectedCoreYen) {
+    return billing.billing_interval === 'year' ? agreed.annualLineChargeYen : agreed.lineBasicMonthlyYen;
+  };
+  // Stripe already holds the price of the next charge, so a discount that ends before it is gone there first.
+  const nextCoreDate = trialing ? billing.first_charge_date! : period(core).end;
+  if (currentCoreYen !== coreYenAt(activeLineCount, nextCoreDate)
+    && currentCoreYen !== coreYenAt(activeLineCount, trialing ? nextCoreDate : today)) {
     throw new Error('The current Stripe basic price must be reconciled before adding a LINE');
   }
   return { price, activeLineCount, customerId: legacy.stripe_customer_id, billing,
     monthlyPeriod, annualPeriod, quotedAt: now.toISOString(),
     recurringAfter: {
-      coreYen: currentCoreYen + price.coreIncrementYen,
+      coreYen: coreYenAt(activeLineCount + 1, nextCoreDate),
       coreInterval: billing.billing_interval,
       optionsYen: currentOptionsYen + price.headquartersIncrementMonthlyYen,
     } };

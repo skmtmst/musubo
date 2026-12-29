@@ -108,7 +108,9 @@ it('records next renewal dates only from paid subscription cycles and never move
       event: { id, type: 'invoice.paid', created: Date.parse('2026-12-09T01:00:00Z') / 1000,
         data: { object: { id: `in_${id}`, customer: 'cus_1', subscription,
           amount_due: 100, amount_paid: 100, currency: 'jpy', billing_reason: reason,
-          period_end: Date.parse(next) / 1000 } } },
+          // Stripe's own period looks back; only the line says what was paid for.
+          period_start: Date.parse('2026-11-08T15:00:00Z') / 1000, period_end: Date.parse('2026-12-08T15:00:00Z') / 1000,
+          lines: { data: [{ period: { start: Date.parse('2026-12-08T15:00:00Z') / 1000, end: Date.parse(next) / 1000 } }] } } } },
     });
   };
   await paid('annual', 'sub_core', '2027-12-08T15:00:00Z');

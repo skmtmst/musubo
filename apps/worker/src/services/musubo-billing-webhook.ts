@@ -1,7 +1,7 @@
 import { prepareBillingInvoice, type MusuboTenantBillingRecord } from '@line-crm/db';
 import { jstDate, musuboChargeDateEpoch } from '@line-crm/shared';
 import { billingInvoiceInput } from './billing-invoices-sync.js';
-import { stripeExpandableId, stripeInvoiceSubscriptionId, type StripeInvoice } from './stripe-api.js';
+import { stripeExpandableId, stripeInvoiceServicePeriod, stripeInvoiceSubscriptionId, type StripeInvoice } from './stripe-api.js';
 
 interface MusuboBillingEvent {
   id: string;
@@ -87,14 +87,18 @@ export async function processMusuboBillingEvent(input: {
     const invoiceStatus = event.type === 'invoice.paid' ? 'paid'
       : event.type === 'invoice.payment_failed' ? 'open'
       : event.type === 'invoice.voided' ? 'void' : 'uncollectible';
-    statements.push(prepareBillingInvoice(db, billingInvoiceInput({
-      ...invoice, customer: customerId, subscription: subscriptionId, status: invoiceStatus,
-    }, { tenantId }), pending));
+    statements.push(prepareBillingInvoice(db, {
+      ...billingInvoiceInput({
+        ...invoice, customer: customerId, subscription: subscriptionId, status: invoiceStatus,
+      }, { tenantId }),
+      // The event's API version may omit the price on its lines; the contract already knows it.
+      interval: kind === 'core' ? billing.billing_interval : 'month',
+    }, pending));
     // A paid renewal is the source of truth for the next billing date. Ignore
     // prorations and stale deliveries so they cannot move the date backwards.
-    if (event.type === 'invoice.paid' && invoice.billing_reason === 'subscription_cycle'
-      && Number.isSafeInteger(invoice.period_end) && (invoice.period_end ?? 0) > 0) {
-      const nextDate = jstDate(new Date(invoice.period_end! * 1000));
+    const servicePeriod = stripeInvoiceServicePeriod(invoice);
+    if (event.type === 'invoice.paid' && invoice.billing_reason === 'subscription_cycle' && servicePeriod) {
+      const nextDate = jstDate(new Date(servicePeriod.end * 1000));
       const column = kind === 'options' || billing.billing_interval === 'month'
         ? 'next_monthly_charge_at' : 'next_annual_renewal_at';
       statements.push(db.prepare(`UPDATE musubo_tenant_billing

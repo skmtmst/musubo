@@ -187,7 +187,18 @@ export interface StripeInvoice {
     metadata?: Record<string, string> | null;
     description: string | null;
     price?: { recurring?: { interval?: string | null } | null } | null;
+    period?: { start: number; end: number } | null;
   }> };
+}
+
+/**
+ * The service period an invoice pays for. The invoice's own period_start/period_end look back one
+ * period for a subscription, so the next charge date is only on its lines.
+ */
+export function stripeInvoiceServicePeriod(invoice: Pick<StripeInvoice, 'lines'>): { start: number; end: number } | null {
+  const periods = (invoice.lines?.data ?? []).flatMap(({ period }) => (period
+    && Number.isSafeInteger(period.start) && Number.isSafeInteger(period.end) && period.end > period.start ? [period] : []));
+  return periods.reduce<{ start: number; end: number } | null>((latest, period) => (!latest || period.end > latest.end ? period : latest), null);
 }
 
 /** Snapshot events can contain an ID or an expanded reference. */

@@ -103,8 +103,9 @@ export async function getMusuboLineResumptionReview(db: D1Database, tenantId: st
       interval: billing.billing_interval };
   }
   const covering = (invoices.results ?? []).find((row) => row.subscription_id === billing.core_subscription_id && row.status === 'paid'
-    && row.amount_due > 0 && row.amount_paid >= row.amount_due
-    && row.period_start && row.period_end
+    && row.amount_paid >= row.amount_due && row.period_start && row.period_end
+    // A zero-yen invoice covers a period only after the free trial (a 100% discount).
+    && (row.amount_due > 0 || Date.parse(row.period_start) >= Date.parse(firstChargeAt))
     && Date.parse(row.period_start) <= nowEpoch && Date.parse(row.period_end) > nowEpoch);
   if (covering?.period_end) {
     const renewalAt = covering.period_end;
