@@ -2,11 +2,17 @@
   --control-h: 44px;
   --text-nano: 14px;
   --text-micro: 14px;
+  --text-xs: 14px;
   --text-caption: 14px;
   --text-label: 14px;
   --text-body: 15px;
   --text-callout: 15px;
+  --polish-text-note: 14px;
   --polish-text-support: 14px;
+  --polish-text-body: 15px;
+  --tpl-field-label-size: 14px;
+  --tpl-e78-label-size: 14px;
+  --tpl-e78-sub-size: 14px;
   --tpl-badge-h: 24px;
   --tpl-band-number-size: 26px;
   --tpl-band-number-lh: 28px;
@@ -785,14 +791,25 @@
   --tpl-field-h: 44px;
   --text-nano: 14px;
   --text-micro: 14px;
+  --text-xs: 14px;
   --text-caption: 14px;
   --text-label: 14px;
   --text-body: 15px;
   --text-callout: 15px;
+  --polish-text-note: 14px;
   --polish-text-support: 14px;
+  --polish-text-body: 15px;
+  --tpl-field-label-size: 14px;
+  --tpl-e78-label-size: 14px;
+  --tpl-e78-sub-size: 14px;
 }
 
 :global(html:root[data-store-device='true']):has(.root) :global([data-design-part='drawer']) {
   --detail-title-size: 20px;
   --tpl-badge-h: 24px;
+}
+
+:global(html:root[data-store-device='true']):has(.root) :global(:is([role='dialog'], [role='alertdialog']) p),
+:global(html:root[data-store-device='true']):has(.root) :global([role='tooltip']) {
+  font-size: 14px;
 }

@@ -34,7 +34,10 @@ export async function resolveStampHolder(db:D1Database,cardId:string,friendId:st
  AND ((alias.alias_kind='friend' AND alias.alias_id=?) OR (alias.alias_kind='user' AND alias.alias_id=?))))`)
  .bind(stampSeriesId(live),live.tenant_id,live.tenant_id,friendId,friend.user_id,friend.user_id,friendId,friend.user_id).all<{program_id:string}>()).results;
  if(connected.length>1)throw new StampError('発行済みカードの統合を管理者が確認してください',409);
- const cards=connected.length?await stampProgramCards(db,connected[0].program_id):await stampProgramCards(db,live.id),programId=connected[0]?.program_id??stampSeriesId(cards[0]);
+ // 発行版と系列が同じ現行カードを指す時は、本人・店舗を照合した読取と同じ鍵を使う。別の系列への接続はそのまま辿る。
+ const connectedProgramId=connected[0]?.program_id;
+ const programCardId=!connectedProgramId||connectedProgramId===stampSeriesId(live)?cardId:connectedProgramId;
+ const cards=await stampProgramCards(db,programCardId),programId=connectedProgramId??stampSeriesId(cards[0]);
  const aliases=(await db.prepare(`SELECT DISTINCT x.holder_key FROM visit_stamp_holder_aliases x WHERE x.program_id=? AND x.tenant_id=? AND
  ((x.alias_kind='friend' AND x.alias_id=?) OR (x.alias_kind='user' AND x.alias_id=?) OR
  (x.alias_kind='friend' AND EXISTS(SELECT 1 FROM friends other JOIN line_accounts a ON a.id=other.line_account_id WHERE other.id=x.alias_id AND other.user_id=? AND a.tenant_id=?)))`)

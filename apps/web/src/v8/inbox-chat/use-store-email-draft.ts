@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { ApiError, api } from '@/lib/api'
+import { knownValue } from '@/lib/known-value'
 import { withRequestTimeout } from '@/lib/request-timeout'
 
 /** 押した返信。requestId は、同じ返信を何度送っても1通だけ届くための印。 */
@@ -47,7 +48,7 @@ async function deliver({ scope, accountId, threadId }: StoreEmailTarget, request
       const refused = known && !sending && (failure.status < 500 || failure.code === 'NOT_SENT')
       if (!sending) lost += 1
       if (refused || left <= 0 || lost > 1) {
-        write(scope, { error: refused ? REASONS[failure.code ?? ''] ?? describeApiFailure(failure, '返信の送信') : UNCERTAIN })
+        write(scope, { error: refused ? knownValue(REASONS, failure.code ?? '', describeApiFailure(failure, '返信の送信')) : UNCERTAIN })
         update(scope, requestId, { status: 'failed', uncertain: !refused })
         return
       }

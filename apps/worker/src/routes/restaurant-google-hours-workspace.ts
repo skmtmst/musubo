@@ -32,6 +32,7 @@ function periods(value: unknown): boolean {
 export function validateHoursWorkspace(value: unknown, today: string): value is HoursWorkspace {
   if (!isRecord(value) || !isRecord(value.holiday) || !isRecord(value.notes) || !isRecord(value.draft) || !Array.isArray(value.services)) return false;
   const { holiday, notes, draft, services } = value;
+  if (draft.confirmedWeekdays !== undefined && (!Array.isArray(draft.confirmedWeekdays) || !draft.confirmedWeekdays.every(d => HOURS_WEEKDAYS.includes(d)))) return false;
   if (value.holidayManagedDates !== undefined && (!Array.isArray(value.holidayManagedDates) || value.holidayManagedDates.length > 367 || !value.holidayManagedDates.every(d => typeof d === 'string' && validHoursDate(d)))) return false;
   if (!['weekly', 'custom', 'closed'].includes(String(holiday.mode)) || !periods(holiday.periods) || typeof holiday.overrideClosedWeekday !== 'boolean' || (holiday.mode === 'custom' && !(holiday.periods as unknown[]).length)) return false;
   if (Object.keys(notes).length > 367 || !Object.entries(notes).every(([d, note]) => validHoursDate(d) && text(note, 200))) return false;

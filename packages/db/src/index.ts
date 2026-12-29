@@ -502,7 +502,7 @@ export type {
 } from './ad-costs';
 export {
   adminSessionFamiliarity, adminSessionHasUnconfirmedOrigin, claimStaffTotpStep, claimTotpPendingSecret, countActiveStaffByRole, countStaffByRole, createAdminSession,
-  createStaffMember, createStaffMemberWithScopes, createTwoFactorChallenge, deleteAdminSession, deleteAdminSessionForStaff, deleteExpiredAdminSessions,
+  touchStoreDeviceSession, createStaffMember, createStaffMemberWithScopes, createTwoFactorChallenge, deleteAdminSession, deleteAdminSessionForStaff, deleteExpiredAdminSessions,
   deleteExpiredTwoFactorChallenges, deleteOtherAdminSessions, deleteStaffMember, deleteStaffMemberWithScopes, deleteTwoFactorChallenge, getAdminSessionByTokenHash,
   getStaffAccountScopeIds, getStaffAccountScopeMap, getStaffByAdminSession, getStaffByApiKey, getStaffByEmailChangeTokenHash, getStaffById,
   getStaffByInviteTokenHash, getStaffByLineUserId, getStaffByLineUserIdIncludingInactive, getStaffMembers, getStaffNameMap, getStaffPermissionReceipt,

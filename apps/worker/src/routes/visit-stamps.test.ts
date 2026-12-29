@@ -343,3 +343,31 @@ describe('LIFFの種類の公開中ルール（latestRule）',()=>{
   expect(detailText).not.toMatch(/latestRule|milestone|他店限定|other-secret/);
  });
 });
+
+it('履歴は0個の受け取りを隠し取消を元の行と同じページにまとめる',async()=>{
+ for(let i=0;i<3;i++) f.raw.prepare("INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,occurred_at) VALUES(?,?, 'friend','shop','manual',1,'見本',?,datetime('now'))").run('visible-'+i,card,'visible-'+i);
+ f.raw.prepare("INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,occurred_at) VALUES('zero',?,'friend','shop','manual',0,'受け取りボーナス','@receipt-bonus',datetime('now'))").run(card);
+ f.raw.prepare("INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,original_id,idempotency_key,occurred_at) VALUES('inverse',?,'friend','shop','reverse',-1,'取消','visible-2','inverse',datetime('now'))").run(card);
+ const read=async(page:number)=>(await (await call(`/api/visit-stamps/entries?accountId=shop&pageSize=2&page=${page}`)).json() as any).data;
+ const a=await read(1),b=await read(2);
+ expect(a.total).toBe(3);expect(b.total).toBe(3);
+ const ids=[...a.items,...b.items].filter((e:any)=>e.kind!=='reverse').map((e:any)=>e.id);
+ expect(ids).toHaveLength(3);expect(new Set(ids).size).toBe(3);expect(ids).not.toContain('zero');
+ expect(a.items.some((e:any)=>e.id==='inverse')).toBe(true);
+ expect(b.items.some((e:any)=>e.id==='inverse')).toBe(false);
+});
+
+it('元の記録がない取消も履歴の1行として残し200件指定でも読める',async()=>{
+ f.raw.prepare("INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,occurred_at) VALUES('orphan',?,'friend','shop','reverse',-2,'見本の訂正','orphan',datetime('now'))").run(card);
+ const data=(await (await call('/api/visit-stamps/entries?accountId=shop&pageSize=200')).json() as any).data;
+ expect(data.total).toBe(1);expect(data.items.map((e:any)=>e.id)).toEqual(['orphan']);
+});
+
+it('通知設定は店舗別・初期オフ・owner/adminの版付き保存だけを許す',async()=>{
+ const url='/api/visit-stamps/notification-settings';
+ expect((await (await call(url+'?accountId=shop')).json() as any).data).toMatchObject({enabled:false,version:0});
+ expect((await call(url,'PUT',{accountId:'shop',expectedVersion:0,enabled:true})).status).toBe(200);
+ expect((await call(url,'PUT',{accountId:'shop',expectedVersion:0,enabled:false})).status).toBe(409);
+ readonly=true;expect((await call(url,'PUT',{accountId:'shop',expectedVersion:1,enabled:false})).status).toBe(403);
+ expect((await (await call(url+'?accountId=other')).json() as any).data.enabled).toBe(false);
+});

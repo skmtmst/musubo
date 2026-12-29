@@ -13,11 +13,11 @@ import { clearStoreDeviceOperatorAndLock } from './store-device-operator-state'
  * ログイン画面へ移る。通信に失敗しても手元の後始末は必ず行う。
  */
 /** `loginPath` は行き先。運営コンソール（★管理画面 37）からは '/ops/login' を渡す。 */
-export async function logoutAndGoToLogin(loginPath: string = '/login'): Promise<void> {
+export async function logoutAndGoToLogin(loginPath: string = '/login', serverAlreadyRevoked = false): Promise<void> {
   await clearBrowserPushOnLogout()
   try {
     const apiUrl = process.env.NEXT_PUBLIC_API_URL
-    if (apiUrl) {
+    if (apiUrl && !serverAlreadyRevoked) {
       await fetch(`${apiUrl}/api/auth/logout`, {
         method: 'POST',
         credentials: 'include',
@@ -28,6 +28,7 @@ export async function logoutAndGoToLogin(loginPath: string = '/login'): Promise<
     // 通信に失敗しても、手元の後始末は必ず行う
   }
   try {
+    localStorage.removeItem('lh_store_device_relogin_requested')
     localStorage.removeItem('lh_api_key')
     localStorage.removeItem('lh_csrf')
     localStorage.removeItem('lh_staff_name')

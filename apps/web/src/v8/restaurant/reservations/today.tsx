@@ -443,7 +443,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
             onChange={onSource}
             options={[{ value: 'all', label: '予約元：すべて' }, ...Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label: `予約元：${label}` }))]}
           /></SaveErrorField>
-            </span></>} notice={onNightRetry && axis === 'resource' ? <NoticeStack>{boardNotice}<Notice tone="danger" action={<Button size="compact" onClick={onNightRetry}>もう一度読み込む</Button>}>最新の予約を読み込めませんでした。</Notice></NoticeStack> : boardNotice} floor={visibleFloor} floors={visibleFloors} onFloorChange={setSelectedFloorId} selectedFloorTableId={selectedTableId} onSelectFloorTable={handleSelectFloorTable} fitFloorScreen={axis === 'floor' && columns.length > 0 && dayHasNoReservations} defaultFitFloor={storeDevice} floorStatusLegend={storeDevice} floorTableStates={floorTableStates} hideMonthAxis={storeDevice} hidePrint={storeDevice} dates={[toYmd(day)]}
+            </span></>} notice={onNightRetry && axis === 'resource' ? <NoticeStack>{boardNotice}<Notice tone="danger" action={<Button size="compact" onClick={onNightRetry}>もう一度読み込む</Button>}>最新の予約を読み込めませんでした。</Notice></NoticeStack> : boardNotice} floor={visibleFloor} floors={visibleFloors} onFloorChange={setSelectedFloorId} selectedFloorTableId={selectedTableId} onSelectFloorTable={handleSelectFloorTable} fitFloorScreen={axis === 'floor' && columns.length > 0 && dayHasNoReservations} defaultFitFloor floorStatusLegend={storeDevice} floorTableStates={floorTableStates} hideMonthAxis={storeDevice} hidePrint={storeDevice} dates={[toYmd(day)]}
           nextDayEntries={nextDayEntries} openingHours={openingHours} closures={closures} onSlot={newLock || closed || writeLockedReason ? undefined : (tableId,startsAt)=>onAdd({date:day,time:hm(startsAt),tableId})} entries={entries}
           resourceNames={Object.fromEntries(columns.map(t=>[t.id,t.label?.trim() && t.label.trim() !== t.code ? `${t.code} ${t.label.trim()}` : t.code]))}
           resources={columns.map(t=>({id:t.id,label:t.code,groupLabel:t.join_group ? `結合 ${t.join_group}` : undefined,capacity:t.max_capacity,active:!!t.is_active}))}
@@ -604,7 +604,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
               <DisclosureItem title={`${dayShort(day)}の内訳`} summary={breakdown} empty={!countedBookings.length && !holds.length} open={sideOpen('breakdown')} onOpenChange={value => setSideOpen('breakdown', value)}><p className={styles.sideText}>{breakdown}</p></DisclosureItem>
               {!storeDevice ? (
                 <DisclosureItem title="つながる先" summary="関連する画面を開く" open={sideOpen('links')} onOpenChange={value => setSideOpen('links', value)}>
-                  <div className={styles.sideLinks}><Link className={styles.sideLink} href="/restaurant-test/inventory">予約枠・在庫 → 時間帯ごとの空き</Link>
+                  <div className={styles.sideLinks}><Link className={styles.sideLink} href="/restaurant-test/inventory">予約枠・休業日 → 時間帯ごとの空き</Link>
                   <Link className={styles.sideLink} href="/restaurant-test/tables">座席・卓管理 → 卓の結合・停止</Link>
                   <Link className={styles.sideLink} href="/restaurant-test/line-followup">LINE来店フォロー → 前日・当日のご案内</Link></div>
                 </DisclosureItem>

@@ -49,7 +49,7 @@ export interface VisitStampWallet { cardId: string; friendId: string; balance: n
  issuedStatus?:VisitStampIssuedCard['status'];memberRevision?:number;issueRevision?:number;rewardGroups?:VisitStampRewardGroup[];previousCards?:VisitStampIssuedCard[];
  hasMorePreviousCards?:boolean;legacyCorrectionBalance?:number;
  /** 押印の応答だけに付く。押した数がどのカード（何枚目）に何個付いたか。current は今のカード。 */
- grantedTo?:Array<{ordinal:number;count:number;current:boolean}>;
+ grantedTo?:Array<{ordinal:number;count:number;current:boolean;cardName?:string}>;
 }
 export interface VisitStampLiffCardItem { card: VisitStampCard; wallet: VisitStampWallet; latestRule?: VisitStampRewardRule }
 export interface VisitStampLiffCardDetail extends VisitStampLiffCardItem { entries: VisitStampEntry[] }

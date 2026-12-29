@@ -26,6 +26,8 @@ import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 import CouponHistoryDrawer from './history-drawer'
 import { COUPON_STATUS_WORDS, couponCount, couponPeriod, couponStatus, couponTypeLabel } from './words'
 import styles from './coupons.module.css'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
+import StoreDeviceCoupons from './store-device-coupons'
 
 /**
  * クーポンの一覧（Pen クーポン独立_v01 1A-1・1A-2）。テンプレートのタブから独立させた画面。
@@ -33,6 +35,12 @@ import styles from './coupons.module.css'
  * 足したもの：タイプ・使える期間・配った数・使われた数・停止中の状態、使用の履歴、公開を止める／再開する。
  */
 export default function CouponsListV8() {
+  const isStoreDevice = useIsStoreDevice()
+  if (isStoreDevice) return <StoreDeviceCoupons />
+  return <PcCouponsListV8 />
+}
+
+function PcCouponsListV8() {
   usePageTitle('クーポン')
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
   const { selectedAccountId, loading } = useAccount()

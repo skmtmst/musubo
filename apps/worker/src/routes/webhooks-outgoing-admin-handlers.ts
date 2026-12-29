@@ -60,9 +60,6 @@ export const get__api_webhooks_outgoing_id_1 = async (c: Context<Env, "/api/webh
 export const post__api_webhooks_outgoing_2 = async (c: Context<Env, "/api/webhooks/outgoing">) => {
   try {
     // 送信フックの登録は署名用の秘密値を扱う大事な操作（V）。
-    if (!await sensitiveStepUpSatisfied(c, 'webhook.secret')) {
-      return stepUpRequiredResponse(c, '秘密の値の登録には本人確認が必要です');
-    }
     const body = await c.req.json<{
       name: string;
       url: string;
@@ -105,6 +102,9 @@ export const post__api_webhooks_outgoing_2 = async (c: Context<Env, "/api/webhoo
     if (!lineAccountId) return inputError(c, { success: false, error: 'LINEアカウントを選択してください' }, 400, ["lineAccountId"]);
     if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [lineAccountId])) {
       return c.json({ success: false, error: 'このLINEアカウントを変更する権限がありません' }, 403);
+    }
+    if (!await sensitiveStepUpSatisfied(c, 'webhook.secret')) {
+      return stepUpRequiredResponse(c, '秘密の値の登録には本人確認が必要です');
     }
     const item = await createOutgoingWebhook(c.env.DB, {
       ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
@@ -610,9 +610,6 @@ export const post__api_webhooks_interactions_retry_failed_11 = async (c: Context
 export const post__api_webhooks_maintenance_secret_backfill_12 = async (c: Context<Env, "/api/webhooks/maintenance/secret-backfill">) => {
   try {
     // 秘密値の一括補完は鍵・トークンの操作（V）。
-    if (!await sensitiveStepUpSatisfied(c, 'webhook.secret')) {
-      return stepUpRequiredResponse(c, '秘密の値の補完には本人確認が必要です');
-    }
     const body = await c.req.json<{
       lineAccountId?: string; dryRun?: boolean; batchSize?: unknown;
     }>().catch(() => null);
@@ -628,6 +625,9 @@ export const post__api_webhooks_maintenance_secret_backfill_12 = async (c: Conte
         return inputError(c, { success: false, error: 'batchSize must be an integer between 1 and 500' }, 400, ["batchSize"]);
       }
       batchSize = parsed;
+    }
+    if (!await sensitiveStepUpSatisfied(c, 'webhook.secret')) {
+      return stepUpRequiredResponse(c, '秘密の値の補完には本人確認が必要です');
     }
     const report = await backfillWebhookSecrets(c.env.DB, {
       lineAccountId,

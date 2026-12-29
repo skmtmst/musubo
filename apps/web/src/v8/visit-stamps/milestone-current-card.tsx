@@ -110,6 +110,7 @@ export function MilestoneCurrentCard({ cardId, accountId, friendId, friendName, 
     }
     const wallet = res?.data?.wallet
     if (!isWallet(wallet)) return null
+    if (!wallet.issuedCardId) return { wallet, current: null, previous: [] }
     try {
       const all = await loadAllPreviousCards(async (cursor) => (await visitStampMilestoneApi.issues(cardId, accountId, friendId, cursor)).data)
       return { wallet, current: all.find((card) => card.issuedCardId === wallet.issuedCardId) ?? null, previous: all.filter((card) => card.issuedCardId !== wallet.issuedCardId) }

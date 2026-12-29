@@ -18,11 +18,11 @@ const delivery = { lastName: '見本', firstName: '花子', phone: '03-1234-5678
 
 let d: ReturnType<typeof gapFixture>;
 /** 見本の Shopify と LINE。何を頼まれたかを残す。 */
-let world: { fee: boolean; testFee: boolean; percent: number; legal: boolean; financial: string; available: boolean; shipping: boolean; total: number; lineStatus: number; refreshes: number; carts: Array<Record<string, any>>; pushes: Array<{ to: string; text: string; key: string | null }>; charges: Array<Record<string, any>>; uninstalled: number };
+let world: { fee: boolean; testFee: boolean; percent: number; legal: boolean; financial: string; available: boolean; shipping: boolean; total: number; discount?: number; lineStatus: number; refreshes: number; carts: Array<Record<string, any>>; pushes: Array<{ to: string; text: string; key: string | null }>; charges: Array<Record<string, any>>; uninstalled: number };
 
 const product = () => ({ id: 'gid://shopify/Product/1', title: '見本の商品', description: '', images: { nodes: [{ url: 'https://cdn.shopify.com/a.jpg' }] },
   variants: { nodes: [{ id: VARIANT, title: 'Default Title', availableForSale: world.available, price: { amount: '800.0' }, compareAtPrice: null }] } });
-const cart = () => ({ id: 'gid://shopify/Cart/x', checkoutUrl: `https://${SHOP}/checkouts/x`, cost: { subtotalAmount: { amount: '1600.0' }, totalAmount: { amount: String(world.total) } },
+const cart = () => ({ id: 'gid://shopify/Cart/x', checkoutUrl: `https://${SHOP}/checkouts/x`, cost: { subtotalAmount: { amount: '1600.0' }, totalAmount: { amount: String(world.total) } }, discountAllocations: world.discount ? [{ discountedAmount: { amount: String(world.discount) } }] : [],
   lines: { nodes: [{ quantity: 2, merchandise: { id: VARIANT } }] }, deliveryGroups: { nodes: world.shipping ? [{ selectedDeliveryOption: null, deliveryOptions: [{ title: '通常配送', estimatedCost: { amount: '870.0' } }] }] : [] } });
 const order = () => ({ id: ORDER, name: '#1001', createdAt: '2026-12-26T10:00:00Z', cancelledAt: null, displayFinancialStatus: world.financial, displayFulfillmentStatus: 'UNFULFILLED', statusPageUrl: `https://${SHOP}/orders/1`,
   currentTotalPriceSet: { shopMoney: { amount: '2470.0' } }, currentSubtotalPriceSet: { shopMoney: { amount: '1600.0' } }, totalShippingPriceSet: { shopMoney: { amount: '870.0' } }, shippingLine: { title: '通常配送' }, lineItems: { nodes: [{ name: '見本の商品', quantity: 2, image: null, discountedTotalSet: { shopMoney: { amount: '1600.0' } } }] },
@@ -247,6 +247,17 @@ describe('LINE の中のショッピング', () => {
     expect(await data(await liff('quote', { body: { delivery, remember: false } }))).toMatchObject({ subtotal: 1600, shipping: 870, shippingName: '通常配送', total: 2470, legalUrl: `https://${SHOP}/policies/legal-notice` });
     expect(world.carts[0]!.delivery.addresses[0].address.deliveryAddress).toMatchObject({ provinceCode: 'JP-13', zip: '150-0001', phone: '+81312345678' });
     expect(JSON.stringify(world.carts[0])).not.toContain('Uf');
+  });
+
+  it('合計は、割引を引いた Shopify の合計にそろえる。税別の店は、消費税まで入った合計かを返す', async () => {
+    await publish();
+    await data(await liff('cart', { body: { variantId: VARIANT, quantity: 2 } }));
+    world.discount = 200; world.total = 2270;
+    expect(await data(await liff('quote', { body: { delivery, remember: false } }))).toMatchObject({ total: 2270, taxInTotal: false });
+    d.raw.exec('UPDATE shopping_connections SET taxes_included = 0');
+    expect(await data(await liff('quote', { body: { delivery, remember: false } }))).toMatchObject({ total: 2270, taxInTotal: false });
+    world.total = 2497;
+    expect(await data(await liff('quote', { body: { delivery, remember: false } }))).toMatchObject({ total: 2497, taxInTotal: true });
   });
 
   it('住所は「次回から入力を省く」を選んだ人だけ暗号で残り、外すと消える', async () => {
