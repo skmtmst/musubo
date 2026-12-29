@@ -64,7 +64,7 @@ it('共有利用・LIFF・0・ECを混ぜても解除で総額と使える量を
  }catch(error){
  const e=error as {code:string;message:string};
  if(e.code==='MILEAGE_RETENTION_CONFIRM'){
- if(ec && f==='fa')expect(e.message).not.toContain('「減らす」');
+ if(ec && f==='fa'){expect(e.message).toContain('残る人のマイル明細の「減らす」');expect(e.message).not.toContain('「増やす」');}
  await unlinkMergedPersonFriend(w.db,actor,u,f,{...req,acknowledgeMileageRetention:true});
  }else expect(e.code).toBe('MILEAGE_LAST_LINK');
  }
