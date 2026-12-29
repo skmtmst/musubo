@@ -11,7 +11,7 @@ import { styleMenuItemVisible } from './style-menu'
 import { SIDEBAR_FEATURE_BY_HREF } from '@/lib/feature-settings'
 import { FEATURE_SETTINGS_UPDATED_EVENT } from '@/lib/feature-settings-event'
 import { OPS_STATUS_PATH, useOpsStatusVisible } from '@/lib/ops-status-access'
-import { Activity, Layers, Link2, Palette, Rocket, SlidersHorizontal, Users, type LucideIcon } from 'lucide-react'
+import { Activity, CreditCard, Layers, Link2, Palette, Rocket, SlidersHorizontal, Users, type LucideIcon } from 'lucide-react'
 import { useSettingsNavInline } from '@/components/shell/page-chrome'
 import styles from './settings-inner-nav.module.css'
 
@@ -40,6 +40,7 @@ const SETTINGS_ORDER = [
   '/staff', // ログインユーザー
   '/settings', // 機能設定
   '/emergency', // 運用状態
+  '/settings/billing', // 請求（中身は統括の請求と同じ）
   '/settings/connections', // 連携（メール・SNS、予約サイト、ネットショップ、AI などをまとめた入口）
 ] as const
 
@@ -51,12 +52,14 @@ const SETTINGS_ICONS: Record<(typeof SETTINGS_ORDER)[number], LucideIcon> = {
   '/staff': Users,
   '/settings': SlidersHorizontal,
   '/emergency': Activity,
+  '/settings/billing': CreditCard,
   '/settings/connections': Link2,
 }
 
 /** 左のメニュー（lib/menu）に無く、設定の中のメニューにだけ出す項目。 */
 const SETTINGS_ONLY_ITEMS: MenuItem[] = [
   { id: 'settings-customer-look', href: '/settings/customer-look', label: 'お客さまのデザイン', icon: '', note: '予約・回答フォームなど、お客さまに見える画面のデザイン', required: true },
+  { id: 'settings-billing', href: '/settings/billing', label: '請求', icon: '', note: '契約・カード・請求書・解約', required: true },
   { id: 'settings-connections', href: '/settings/connections', label: '連携', icon: '', note: 'Google・Instagram・メール・予約サイト・AI などをつなぎます', required: true },
 ]
 
@@ -151,6 +154,7 @@ export default function SettingsInnerNav({ inline = false }: { inline?: boolean 
     if (item.href === OPS_STATUS_PATH && !opsStatusShown) return false
     if (item.href === '/ec-commerce' && !styleMenuItemVisible(item, accountStyle.data?.style ?? null, null, accountStyle.data?.styleSelected === true)) return false
     if (item.href === '/staff' && !canAdministerRole(staffRole)) return false
+    if (item.href === '/settings/billing' && (!canAdministerRole(staffRole) || staffIdentity?.accountScope === 'accounts')) return false
     if (item.href === '/settings/customer-look' && !canManageRole(staffRole)) return false
     const permissionKey = item.permissionKey ?? item.href
     if (staffRole === 'staff' && !canManageRole(staffRole) && !item.required && !staffPermissions.includes(permissionKey) && !staffViewPermissions.includes(permissionKey)) return false

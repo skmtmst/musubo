@@ -108,7 +108,7 @@ describe('最後のLINE終了後の利用再開', () => {
   it('カード更新と接続引き継ぎを別の状態として表示する', async () => {
     await act(async () => { root.render(<LineResumptionHandover phase="card_required" onPrimary={onContinue} onBack={onBack} />) })
     expect(host.textContent).toContain('更新だけでは新しいLINE基本料金の請求は始まりません')
-    expect(host.textContent).toContain('Stripeでカードを更新')
+    expect(host.textContent).toContain('カードを更新')
     await act(async () => { root.render(<LineResumptionHandover phase="ready" onPrimary={onContinue} onBack={onBack} />) })
     expect(host.textContent).toContain('決済が必要な場合は成功後に利用を再開します')
     expect(host.textContent).toContain('前回のLINEを確認して再開')
@@ -152,6 +152,6 @@ it('再開手順は見出しごとに説明を結び付けて読める', async (
   expect(items).toHaveLength(3)
   expect(items[0].textContent).toContain('料金を確認')
   expect(items[0].textContent).toContain('適用条件と請求日を確認します')
-  expect(items[1].textContent).toContain('更新が必要な場合だけStripeへ')
+  expect(items[1].textContent).toContain('更新が必要な場合だけ進みます')
   expect(items[2].textContent).toContain('前回の接続情報を確認します')
 })

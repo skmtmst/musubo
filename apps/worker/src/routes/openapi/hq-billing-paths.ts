@@ -91,6 +91,16 @@ export const hqBillingPaths = {
       responses: { '200': { description: 'Customer portal URL' }, '403': { description: 'Owner or admin role required' }, '409': { description: 'No active customer' }, '503': { description: 'Admin origin unavailable' } },
     },
   },
+  '/api/hq/billing/pay-now': {
+    post: {
+      tags: ['HQ Billing'], summary: '未払いを登録中のカードで支払う（画面の合計と違えば支払わない）',
+      requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['totalYen'],
+        properties: { totalYen: { type: 'integer', minimum: 1, description: '画面に出している今日のお支払いの合計（税込）' } } } } } },
+      responses: { '200': { description: 'state: paid, declined, action, checking or changed' }, '400': { description: 'Total is missing or invalid' },
+        '403': { description: 'Owner or admin role required' }, '409': { description: 'No unpaid invoice' },
+        '502': { description: 'Payment provider unavailable' }, '503': { description: 'Payment provider is not configured' } },
+    },
+  },
   '/api/hq/billing/invoices': {
     get: {
       tags: ['HQ Billing'], summary: '統括の支払い履歴を取得',

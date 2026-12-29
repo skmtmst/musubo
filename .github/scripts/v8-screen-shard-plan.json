@@ -237,7 +237,8 @@
         "/users",
         "/webhooks/edit",
         "/ai-input",
-        "/hq/visit-stamps/edit"
+        "/hq/visit-stamps/edit",
+        "/settings/billing"
       ],
       [
         "/auto-replies/edit",

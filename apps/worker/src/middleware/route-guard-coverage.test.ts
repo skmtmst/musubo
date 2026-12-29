@@ -718,6 +718,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'POST /api/hq/billing/musubo/line-addition',
     'POST /api/hq/billing/musubo/resumption/accept',
     'POST /api/hq/billing/musubo/resumption/connect',
+    'POST /api/hq/billing/pay-now',
     'POST /api/hq/billing/portal',
     'POST /api/hq/media',
     'POST /api/hq/media/:id/archive',

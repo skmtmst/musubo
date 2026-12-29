@@ -189,7 +189,7 @@ it.each(['owner', 'admin'])('新料金は%sでも同じ支払い管理とLINE追
     estimatedPrice:null, contractedCore:null,
   }}), who)
   expect(document.querySelector('a[href="/hq/billing/line-addition"]')).not.toBeNull()
-  expect(buttonByText('カード情報を確認・変更 →')?.disabled).toBe(false)
+  expect(buttonByText('カードを変更')?.disabled).toBe(false)
   expect(buttonByText('このプランにする')).toBeUndefined()
   expect(checkout).not.toHaveBeenCalled()
 })
@@ -205,14 +205,14 @@ it('新料金の利用終了後はオーナーには再開リンクを出し、�
 
   await render(ended, 'owner')
   const ownerLink = document.querySelector('a[href="/hq/billing/resume"]')
-  expect(ownerLink?.textContent?.trim()).toBe('LINEの利用を再開する')
+  expect(ownerLink?.textContent?.trim()).toBe('利用を再開する')
   await act(async () => { root?.unmount() })
   root = null
   document.body.innerHTML = ''
 
   await render(ended, 'admin')
   expect(document.querySelector('a[href="/hq/billing/resume"]')).toBeNull()
-  const adminBtn = buttonByText('LINEの利用を再開する')
+  const adminBtn = buttonByText('利用を再開する')
   expect(adminBtn).toBeDefined()
   expect(adminBtn?.getAttribute('aria-disabled')).toBe('true')
   expect(adminBtn?.hasAttribute('data-permission-locked')).toBe(true)
