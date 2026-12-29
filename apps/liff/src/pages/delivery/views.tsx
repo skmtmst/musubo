@@ -122,7 +122,10 @@ export function DestinationForm({ store, known = 'none', filled = known === 'all
     {changed && <Card><CheckboxField label="登録した内容も変える" note="選ばない時は、今回のお届けだけに使います。" checked={false} onChange={noop} /></Card>}
     <p className="text-xs leading-5 text-liff-sub">お名前・お届け先・電話番号・伝言は、配達のために Uber Direct へ渡します。お届けについてのお問い合わせに答える時も、共有することがあります。</p>
     <PrivacyNote />
-    <ConfirmDialog open={ask} title="次回のために登録しますか？" description={`お名前・電話番号・お届け先を、${store}の友だち情報に登録します。次回から自動で入ります。お店のスタッフも、ご注文やご連絡のために見ます。`} cancelLabel="今回だけ使う" confirmLabel="登録する" onCancel={noop} onConfirm={noop} />
+    <ConfirmDialog open={ask} surface="sheet" title="登録すると、次回から料理を選ぶだけです" onCancel={noop} footer={<div className={styles.askActions}><Button onClick={noop}>登録する</Button><Button variant="secondary" onClick={noop}>今回だけ使う</Button></div>}>
+      <ul className={styles.askPoints}>{['お名前・電話番号・お届け先が、自動で入ります', '登録した内容は、いつでも変えられます'].map((text) => <li key={text}><Icon name="check" className="h-4 w-4" />{text}</li>)}</ul>
+      <p className="mt-3 text-xs leading-5 text-liff-sub">お店の友だち情報に登録します。お店のスタッフも、ご注文やご連絡のために見ます。</p>
+    </ConfirmDialog>
   </Frame>;
 }
 

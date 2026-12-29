@@ -16,3 +16,8 @@
 .step.done:not(:last-child)::before { background: var(--color-liff-primary); }
 .dot { z-index: 1; display: grid; width: 24px; height: 24px; place-items: center; border-radius: 50%; background: var(--color-liff-chip); color: var(--color-liff-idle); }
 .done .dot, .now .dot { background: var(--color-liff-primary); color: var(--color-canvas); }
+.askPoints { display: grid; gap: var(--liff-space-3); margin: 12px 0 0; padding: 0; list-style: none; color: var(--color-ink); font-size: 14px; line-height: 22px; }
+.askPoints li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; align-items: center; }
+.askPoints svg { color: var(--color-liff-primary); }
+.askActions { display: grid; gap: var(--liff-space-3); padding: 20px 0 calc(16px + env(safe-area-inset-bottom)); }
+.askActions > * { height: 48px; }
