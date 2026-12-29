@@ -131,7 +131,7 @@ it('キャンセル料が3段の店は、見積もりの段を省かず同意の
 it('返金額が未取得の試験記録を0円と表示しない', () => {
   render(<BookingHistoryCancelDialog booking={{ starts_at: '2099-01-02T01:00:00Z', menu_name: '相談', staff_name: '担当' } as BookingHistoryItem}
     payment={{ kind: 'paid', label: '支払い済み', tone: 'confirmed', amount: null, receiptUrl: null, holdUntil: null }} busy={false} error={null} onConfirm={() => {}} onCancel={() => {}} />);
-  expect(screen.getByText('試験の全額返金を記録します（金額は未取得です）')).toBeTruthy();
+  expect(screen.getByText('返金額を確認できません。トークで担当者へご確認ください。')).toBeTruthy();
   expect(screen.queryByText(/¥0/)).toBeNull();
 });
 
