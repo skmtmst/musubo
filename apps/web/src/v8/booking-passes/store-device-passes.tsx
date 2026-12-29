@@ -1082,10 +1082,10 @@ function StoreDevicePassesInner() {
         ) : null}
 
         <div className={styles.rightMainWrap}>
-          <Card as="section" padding="default" layout="vertical" gap="var(--space-12)" aria-label="お客さまの保有回数券">
+          <Card as="section" padding="spacious" layout="vertical" gap="var(--space-12)" aria-label="お客さまの保有回数券">
             <div className={styles.panelTop}>
               <div>
-                <h2 className={styles.pageTitle}>回数券を使用済みにする</h2>
+                <h2 data-page-title className={styles.pageTitle}>回数券を使用済みにする</h2>
                 <p className={styles.pageSubtitle}>
                   お会計のときに使う回数券を選び、残り回数をお客さまと確認して「1回使う」を押します。
                 </p>

@@ -61,6 +61,7 @@ import { BILLING_INVOICES, BILLING_SUMMARY, BILLING_METRICS } from './billing-fi
 import { opsFirstRunMock } from './ops-first-run-mock.mjs'; import { photoSafetyPreviewMock } from './photo-safety-mock.mjs'
 import { gettingStartedGuideRead, gettingStartedGuideWrite } from './getting-started-guide-mock.mjs'
 import { seatWaitlistRead } from './mock-seat-waitlist.mjs'
+import { storeDevicePassesRead } from './mock-store-device-passes.mjs'
 import { nenRankSettingsRead } from './nen-rank-settings-mock.mjs'
 import { mockBookingAvailability } from './mock-booking-availability.mjs'
 import { inboxChannelsMock } from './inbox-channels-mock.mjs'
@@ -3024,6 +3025,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
     return { success: true, data: { selectedStore: { id: 'store-sby', name: '見本 渋谷店' } } }
   }
   { const waitlist = seatWaitlistRead(method, pathname, query); if (waitlist) return waitlist }
+  { const passes = storeDevicePassesRead(method, pathname, query); if (passes) return passes }
   if (method === 'GET' && pathname === '/api/restaurant-test/reservations/day') {
     const storeId = query.get('storeId') || 'store-sby'
     const date = query.get('date') || ''
