@@ -65,6 +65,7 @@
 - [AI連携と「連携」の画面の反映履歴](release-log/unreleased/698-claude-ai-connect.md)
 - [お店のメールから返信の反映履歴](release-log/unreleased/702-claude-store-email-reply.md)
 - [代理店報酬を何個でも作れるようにした反映履歴](release-log/unreleased/716-claude-agency-reward.md)
+- [請求の画面と、止まった会社が戻る時の請求の反映履歴](release-log/unreleased/724-claude-billing.md)
 - [#714の点検を直した反映履歴](release-log/unreleased/718-claude-714-followup.md)
 - [一斉配信を作る画面を5つの手順に分けた反映履歴](release-log/unreleased/714-claude-broadcast-easy.md)
 - [LINEのショッピング（Shopify）の反映履歴](release-log/unreleased/714-claude-shopify-shopping.md)
