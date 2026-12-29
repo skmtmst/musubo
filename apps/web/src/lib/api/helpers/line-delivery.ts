@@ -48,7 +48,6 @@ export interface LineDeliverySettings {
   ratePercent: number | null
   menus: LineDeliveryMenu[]
 }
-export { customerDeliveryFee as customerFee, deliveryKeepTarget as keepTarget, deliveryNet as lineNet, deliveryPriceFloor as priceFloor, deliveryFreeOverFloor as freeOverFloor } from '@line-crm/shared'
 type Reply<T> = { success: true; data: T }
 const query = (accountId: string) => `?account_id=${encodeURIComponent(accountId)}`
 

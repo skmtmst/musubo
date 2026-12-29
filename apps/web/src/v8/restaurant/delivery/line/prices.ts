@@ -1,4 +1,5 @@
-import { priceFloor, type LineDeliveryMenu, type LineDeliverySettings } from '@/lib/api/helpers/line-delivery'
+import { deliveryPriceFloor as priceFloor } from '@line-crm/shared'
+import type { LineDeliveryMenu, LineDeliverySettings } from '@/lib/api/helpers/line-delivery'
 
 export const yen = (value: number) => `${value.toLocaleString('ja-JP')}円`
 export const isLow = (menu: LineDeliveryMenu, settings: LineDeliverySettings) => menu.shown && !menu.alcohol && menu.linePrice < priceFloor(menu.price, settings)

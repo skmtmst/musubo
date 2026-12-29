@@ -1,7 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
-
-vi.mock('@/lib/api/transport/request', () => ({ fetchApi: vi.fn() }))
-const { freeOverFloor, keepTarget, lineNet, priceFloor } = await import('./line-delivery')
+import { describe, expect, it } from 'vitest'
+import { deliveryFreeOverFloor as freeOverFloor, deliveryKeepTarget as keepTarget, deliveryNet as lineNet, deliveryPriceFloor as priceFloor } from '@line-crm/shared'
 
 const rule = { feeMode: 'fixed' as const, fee: 500, costLimit: 900, keepPercent: 80, ratePercent: 2 }
 const menu = (price: number, linePrice: number) => ({ id: String(price), name: '', category: '', price, linePrice, alcohol: false, shown: true, soldOut: false, options: [] })
