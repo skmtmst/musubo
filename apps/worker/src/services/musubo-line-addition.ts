@@ -422,7 +422,7 @@ export async function reconcilePaidMusuboLine(env: WorkerBindings, additionId: s
       && item.price.recurring?.interval === interval) return;
     const updated = await stripeApi.updateMusuboRecurringAmount(env, {
       subscriptionId: subscription.id, itemId: item.id, productId, interval,
-      amountYen, idempotencyKey: `musubo-addition-${additionId}-${purpose}`,
+      amountYen, idempotencyKey: `musubo-addition-${additionId}-${purpose}-${amountYen}`,
     });
     if (updated.items.data[0]?.price.unit_amount !== amountYen || updated.customer !== legacy.stripe_customer_id) {
       throw new Error('Updated Stripe subscription did not match the approved price');

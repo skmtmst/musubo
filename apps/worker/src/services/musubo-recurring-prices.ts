@@ -84,9 +84,12 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
     || !billing.core_subscription_id || !billing.options_subscription_id
     || (billing.termination_effective_at
       && billing.termination_effective_at <= new Date().toISOString())) return false;
-  const pending = await env.DB.prepare(`SELECT id FROM musubo_pending_additions WHERE tenant_id=?
-    AND status IN ('awaiting_payment','paid') LIMIT 1`).bind(tenantId).first<{ id: string }>();
-  if (pending) return false;
+  // 追加の支払い待ち（最長7日）の間も、いま使っているLINEの料金は見直す。
+  // 止めるのは、支払い済みのLINEを切り替えている最中だけ。切り替えが済めば、次の見直しが同じ額に合わせる。
+  const switching = await env.DB.prepare(`SELECT id FROM musubo_pending_additions WHERE tenant_id=?
+    AND status='paid' AND line_account_id IS NOT NULL AND updated_at>? LIMIT 1`)
+    .bind(tenantId, new Date(Date.now() - 3_600_000).toISOString()).first<{ id: string }>();
+  if (switching) return false;
   const legacy = await getTenantBilling(env.DB, tenantId);
   if (!legacy?.stripe_customer_id) throw new Error('Stripe customer is unavailable');
   const condition = JSON.parse(billing.pricing_snapshot_json) as AppliedMusuboCondition;
@@ -159,12 +162,14 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
       throw new Error('Stripe recurring price was not confirmed');
     }
   }
-  if (billing.status === 'active' && (billing.next_monthly_charge_at !== optionsDate
+  // 月払いの「次の請求日」はLINEの料金の日。追加の料金だけ日付がずれても、解約日や請求日の表示を動かさない。
+  const monthlyDate = yearly ? optionsDate : coreDate;
+  if (billing.status === 'active' && (billing.next_monthly_charge_at !== monthlyDate
     || (yearly && billing.next_annual_renewal_at !== coreDate))) {
     await env.DB.prepare(`UPDATE musubo_tenant_billing SET next_monthly_charge_at=?,
       next_annual_renewal_at=?,updated_at=? WHERE tenant_id=? AND status='active'
       AND core_subscription_id=? AND options_subscription_id=?`)
-      .bind(optionsDate, yearly ? coreDate : billing.next_annual_renewal_at, new Date().toISOString(),
+      .bind(monthlyDate, yearly ? coreDate : billing.next_annual_renewal_at, new Date().toISOString(),
         tenantId, core.id, options.id).run();
   }
   await recordHeadquartersCharge(env.DB, tenantId, optionsUsage.length > 1 ? schedule.headquartersYen : 0);

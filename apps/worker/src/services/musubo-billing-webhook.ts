@@ -97,7 +97,9 @@ export async function processMusuboBillingEvent(input: {
     // A paid renewal is the source of truth for the next billing date. Ignore
     // prorations and stale deliveries so they cannot move the date backwards.
     const servicePeriod = stripeInvoiceServicePeriod(invoice);
-    if (event.type === 'invoice.paid' && invoice.billing_reason === 'subscription_cycle' && servicePeriod) {
+    // 月払いの次の請求日は、LINEの料金の請求だけで進める（追加の料金の請求では動かさない）。
+    if (event.type === 'invoice.paid' && invoice.billing_reason === 'subscription_cycle' && servicePeriod
+      && (kind === 'core' || billing.billing_interval === 'year')) {
       const nextDate = jstDate(new Date(servicePeriod.end * 1000));
       const column = kind === 'options' || billing.billing_interval === 'month'
         ? 'next_monthly_charge_at' : 'next_annual_renewal_at';
