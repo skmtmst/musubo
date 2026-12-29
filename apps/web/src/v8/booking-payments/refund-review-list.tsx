@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import TextLink from '@/components/shared/text-link'
+import { CONFIGURED_CONTACT_URL } from '@/lib/auth-email'
 import Button, { ButtonRow } from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { ApiError } from '@/lib/api'
@@ -74,7 +76,7 @@ export default function RefundReviewList({ accountId, canEdit, refreshRevision =
           </>}
     <Dialog open={guide && canEdit && current.state === 'ready'} title="返金についてのご案内" cancelLabel="閉じる" onCancel={() => setGuide(false)}>
       <p>この支払いは自動で返金できません。Stripeの画面で直接返金せず、musuboの運営にお問い合わせください。</p>
-      <p>画面の「ヘルプ・お問い合わせ」からご連絡ください。</p>
+      {CONFIGURED_CONTACT_URL ? <TextLink href={CONFIGURED_CONTACT_URL} external>お問い合わせ</TextLink> : null}
     </Dialog>
   </section>
 }
