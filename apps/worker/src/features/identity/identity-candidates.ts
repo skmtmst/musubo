@@ -862,13 +862,16 @@ export async function undoIdentityCandidate(
     detachingUsers = [...new Set(activeLinks.results.map((link) => link.user_id))];
     for (const friend of currentFriends.results) {
       const linkedUser = linkUserOf.get(friend.id) ?? null;
-      if (friend.user_id !== null && linkedUser !== null && friend.user_id !== linkedUser) {
+      if (row.status === 'linked' && friend.user_id !== null && (linkedUser === null || friend.user_id !== linkedUser)) {
         throw new IdentityCandidateError(
           409,
           'IDENTITY_RELINKED',
           '別の担当が結び直した友だちがあるため取り消せません。現在の結び付きを確認してください',
         );
       }
+    }
+    if (row.status === 'linked' && currentFriends.results.some(friend => friend.user_id === null || !linkUserOf.has(friend.id))) {
+      throw new IdentityCandidateError(409, 'IDENTITY_UNLINKED', '1人が解除済みのため取り消せません。現在の結び付きを確認してください');
     }
     if (detachingUsers.length > 0) {
       const placeholders = detachingUsers.map(() => '?').join(', ');
@@ -1024,11 +1027,6 @@ export async function undoIdentityCandidate(
     throw mapCandidateWriteError(error);
   }
   if (!candidateBatchApplied(results, friendUpdateIndexes, [])) {
-    for (const plan of mileagePlans) {
-      if (!await db.prepare(`SELECT 1 AS ok WHERE ${plan.guard}`).bind(...plan.binds).first()) {
-        throw new IdentityCandidateError(409, 'MILEAGE_CHANGED', mileageUndoMessage);
-      }
-    }
     /*
      * 版か結び付きの条件で0件になった。後続の結び直しがある場合は
      * そちらを案内し、それ以外は通常の競合にする。どちらも変更0。
@@ -1040,6 +1038,16 @@ export async function undoIdentityCandidate(
     const moved = detachingUsers.length > 0 && current.results.some(
       (friend) => friend.user_id !== null && !detachingUsers.includes(friend.user_id),
     );
+    if (row.status === 'linked' && current.results.some(friend=>friend.user_id===null)) {
+      throw new IdentityCandidateError(409,'IDENTITY_UNLINKED','1人が解除済みのため取り消せません。現在の結び付きを確認してください');
+    }
+    if (!moved) {
+      for (const plan of mileagePlans) {
+        if (!await db.prepare(`SELECT 1 AS ok WHERE ${plan.guard}`).bind(...plan.binds).first()) {
+          throw new IdentityCandidateError(409, 'MILEAGE_CHANGED', mileageUndoMessage);
+        }
+      }
+    }
     throw new IdentityCandidateError(
       409,
       moved ? 'IDENTITY_RELINKED' : 'STALE_CANDIDATE',
