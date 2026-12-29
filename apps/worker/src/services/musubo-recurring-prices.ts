@@ -19,13 +19,13 @@ interface Usage {
 
 function currentPrice(subscription: StripeSubscription, input: {
   tenantId: string; customerId: string; purpose: 'core' | 'options'; productId?: string;
-  interval: 'month' | 'year';
+  interval: 'month' | 'year'; restarting: boolean;
 }): { itemId: string; priceId: string; amountYen: number } {
   const item = subscription.items.data[0];
   if (subscription.customer !== input.customerId
     || subscription.metadata?.tenant_id !== input.tenantId
     || subscription.metadata?.purpose !== `musubo_${input.purpose}`
-    || !['trialing', 'active'].includes(subscription.status)
+    || !['trialing', 'active', ...(input.restarting ? ['past_due', 'unpaid'] : [])].includes(subscription.status)
     || subscription.items.data.length !== 1 || !item?.id
     || item.price.product !== input.productId
     || item.price.recurring?.interval !== input.interval
@@ -44,13 +44,17 @@ export function nextChargeDate(subscription: StripeSubscription, saved: string |
 }
 
 /** Refresh only completed LINE statistics; never estimate an unconfirmed friend count. */
-async function currentUsage(env: WorkerBindings, tenantId: string, excludedLineId?: string): Promise<Usage[]> {
+async function currentUsage(env: WorkerBindings, tenantId: string, excludedLineId?: string, saved = false): Promise<Usage[]> {
   const rows = await env.DB.prepare(`SELECT line_account_id,friend_count_excluding_blocked,
     friend_count_measured_on,google_business_count,instagram_count
     FROM musubo_line_usage WHERE tenant_id=? AND status IN ('active','ending')
     ORDER BY activated_at LIMIT 100`).bind(tenantId).all<Usage>();
   const usage = (rows.results ?? []).filter((row) => row.line_account_id !== excludedLineId);
   if (!usage.length || usage.length >= 100) throw new Error('Active LINE usage is unavailable');
+  if (saved) {
+    if (usage.some((row) => row.friend_count_excluding_blocked === null)) throw new Error('LINE usage was never measured');
+    return usage;
+  }
   const yesterday = jstDateOffset(-1);
   const stale = usage.filter((row) => row.friend_count_measured_on !== yesterday);
   if (stale.length) {
@@ -75,9 +79,14 @@ async function currentUsage(env: WorkerBindings, tenantId: string, excludedLineI
   return usage;
 }
 
+/** 止まっている間も友だちの数を新しくし、画面の「今日からの利用料」と、始め直す時の額をそろえる。 */
+export async function refreshMusuboUsage(env: WorkerBindings, tenantId: string): Promise<void> {
+  await currentUsage(env, tenantId);
+}
+
 /** Prices are changed without prorations so a paid period is never refunded or rebilled. */
 export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenantId: string,
-  /** 今日から始め直す契約。割引などを、次の請求日でなく今日で決める。 */
+  /** 今日から始め直す契約。割引は今日で決め、友だちの数は画面に出した額と同じ、最後に確かめた数を使う。 */
   restarting: readonly MusuboContractPurpose[] = []): Promise<boolean> {
   const billing = await getMusuboTenantBilling(env.DB, tenantId);
   if (!billing || !['trialing', 'active'].includes(billing.status)
@@ -114,7 +123,7 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
   const coreProjected = projectedAt(coreDate);
   const optionsProjected = projectedAt(optionsDate);
   const includedUsage = await currentUsage(env, tenantId,
-    coreProjected && optionsProjected ? removal!.line_account_id : undefined);
+    coreProjected && optionsProjected ? removal!.line_account_id : undefined, restarting.length > 0);
   const coreUsage = coreProjected
     ? includedUsage.filter((row) => row.line_account_id !== removal!.line_account_id) : includedUsage;
   const optionsUsage = optionsProjected
@@ -134,7 +143,7 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
     ['options', options, env.STRIPE_PRODUCT_MUSUBO_OPTIONS, 'month', optionsAmount, optionsDate],
   ] as const) {
     const current = currentPrice(subscription, { tenantId, customerId: legacy.stripe_customer_id,
-      purpose, productId, interval });
+      purpose, productId, interval, restarting: restarting.length > 0 });
     if (current.amountYen === amount) continue;
     const updated = await stripeApi.updateMusuboRecurringAmount(env, {
       subscriptionId: subscription.id, itemId: current.itemId, productId: productId!, interval,
@@ -143,7 +152,7 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
       idempotencyKey: `musubo-reprice-${tenantId}-${purpose}-${chargeDate}-${current.priceId}-${amount}`,
     });
     if (currentPrice(updated, { tenantId, customerId: legacy.stripe_customer_id,
-      purpose, productId, interval }).amountYen !== amount) {
+      purpose, productId, interval, restarting: restarting.length > 0 }).amountYen !== amount) {
       throw new Error('Stripe recurring price was not confirmed');
     }
   }

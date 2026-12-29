@@ -2,7 +2,7 @@ import { getMusuboTenantBilling } from '@line-crm/db';
 import type { WorkerBindings } from '../worker-bindings.js';
 import { getBillingPaymentFailure } from './billing-payment-failure.js';
 import { reportLostContract } from './musubo-ops-notice.js';
-import { nextChargeDate, reconcileMusuboRecurringPrices } from './musubo-recurring-prices.js';
+import { nextChargeDate, refreshMusuboUsage, reconcileMusuboRecurringPrices } from './musubo-recurring-prices.js';
 import { missedMusuboContracts } from './musubo-restart-charge.js';
 import { stripeApi } from './stripe-api.js';
 
@@ -13,9 +13,10 @@ async function setPaused(env: WorkerBindings, tenantId: string, paused: boolean,
   const billing = await getMusuboTenantBilling(env.DB, tenantId);
   if (!billing) return;
   // 解約の途中・解約した後は、新しい期間を始めない。
-  const missed = paused || billing.status !== 'active' || billing.termination_requested_at ? []
+  const missed = paused || !['active', 'past_due'].includes(billing.status) || billing.termination_requested_at ? []
     : await missedMusuboContracts(env.DB, billing, now);
-  if (missed.length && !await reconcileMusuboRecurringPrices(env, tenantId, missed)) {
+  // past_due で来るのは、片方の始め直しの請求が失敗した後だけ。額は1回目に2つとも決めてある。
+  if (missed.length && billing.status === 'active' && !await reconcileMusuboRecurringPrices(env, tenantId, missed)) {
     throw new Error('The amount to restart with is not settled');
   }
   for (const [purpose, id] of [['core', billing.core_subscription_id], ['options', billing.options_subscription_id]] as const) {
@@ -79,13 +80,22 @@ export async function sweepMusuboSuspendedHolds(env: WorkerBindings, now = new D
   }
   const settled = await page<{ tenant_id: string }>(env.DB, 'e.tenant_id', `FROM billing_events e
     JOIN musubo_tenant_billing b ON b.tenant_id=e.tenant_id
-    WHERE e.type='musubo.hold' AND e.summary IN ('holding','held') AND b.status<>'past_due'`, 'e.tenant_id', [], now);
+    WHERE e.type='musubo.hold' AND (e.summary='releasing' OR (e.summary IN ('holding','held') AND b.status<>'past_due'))`, 'e.tenant_id', [], now);
   for (const row of settled) {
     try {
+      // 戻す途中で切れたら、次の回で続きから戻す。その前に7日を過ぎた時は、上でもう一度止める。
+      await env.DB.prepare("UPDATE billing_events SET summary='releasing' WHERE id=?").bind(holdId(row.tenant_id)).run();
       await setPaused(env, row.tenant_id, false, now);
       await env.DB.prepare("UPDATE billing_events SET summary='released' WHERE id=?").bind(holdId(row.tenant_id)).run();
       result.released += 1;
     } catch { result.failed += 1; }
+  }
+  // 1時間に1回、止まっている会社の友だちの数を新しくする。LINEから取れない時は、最後に確かめた数のまま。
+  if (now.getUTCMinutes() < 5) {
+    const waiting = await page<{ tenant_id: string }>(env.DB, 'e.tenant_id', `FROM billing_events e
+      JOIN musubo_tenant_billing b ON b.tenant_id=e.tenant_id
+      WHERE e.type='musubo.hold' AND e.summary='held' AND b.status='past_due'`, 'e.tenant_id', [], now);
+    for (const row of waiting) await refreshMusuboUsage(env, row.tenant_id).catch(() => undefined);
   }
   return result;
 }

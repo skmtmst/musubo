@@ -18,14 +18,20 @@ export interface MusuboNextCharge { date: string; amountYen: number; lines: Musu
 
 /** 次に請求する日・合計・内訳。友だちの数が取れていない時は、最後に取れた数（無ければ申込の数）で計算する。 */
 function upcomingCharges(billing: MusuboTenantBillingRecord, terms: MusuboChargeTerms, active: ActiveLineRow[],
-  removal: { line_account_id: string; effective_at: string } | null, today: string, missed: readonly MusuboContractPurpose[]): {
+  removal: { line_account_id: string; effective_at: string } | null, today: string, missed: readonly MusuboContractPurpose[],
+  paidUntil: { core: string | null; options: string | null }): {
     nextCharge: MusuboNextCharge; annualRenewal: MusuboNextCharge | null; restartCharge: MusuboNextCharge | null } | null {
   const yearly = billing.billing_interval === 'year';
   const first = billing.first_charge_date;
   const dateOf = (saved: string | null, interval: 'month' | 'year') => billing.status === 'trialing' ? first && upcomingChargeDate(first, first, interval, today)
-    : saved ? upcomingChargeDate(saved.includes('T') ? jstDate(new Date(saved)) : saved, first, interval, today) : null;
-  const coreDate = dateOf(yearly ? billing.next_annual_renewal_at : billing.next_monthly_charge_at, billing.billing_interval);
-  const optionsDate = yearly ? dateOf(billing.next_monthly_charge_at, 'month') : coreDate;
+    : saved ? upcomingChargeDate(saved, first, interval, today) : null;
+  // 支払い済みの期間の終わりが保存した日より先なら、そちらが次の請求日。始め直した直後は、保存が少し遅れる。
+  const later = (saved: string | null, paid: string | null) => {
+    const day = saved?.includes('T') ? jstDate(new Date(saved)) : saved;
+    return paid && (!day || paid > day) ? paid : day;
+  };
+  const coreDate = dateOf(later(yearly ? billing.next_annual_renewal_at : billing.next_monthly_charge_at, paidUntil.core), billing.billing_interval);
+  const optionsDate = yearly ? dateOf(later(billing.next_monthly_charge_at, paidUntil.options), 'month') : coreDate;
   if (!coreDate || !optionsDate || !active.length) return null;
   const planned = billing.pricing_selection_json
     ? (JSON.parse(billing.pricing_selection_json) as { selection?: { friendCountExcludingBlocked?: number } }).selection?.friendCountExcludingBlocked ?? 0 : 0;
@@ -45,6 +51,8 @@ function upcomingCharges(billing: MusuboTenantBillingRecord, terms: MusuboCharge
   };
   const restart = missed.length ? charge(jstDate(), missed.includes('core'), missed.includes('options')) : null;
   const restartCharge = restart && restart.amountYen > 0 ? restart : null;
+  // 支払いが済み、始め直しを待っている数分の間は、今日の分を次の請求として出す。
+  if (restartCharge && billing.status === 'active') return { nextCharge: restartCharge, annualRenewal: null, restartCharge };
   if (!yearly || coreDate <= optionsDate) return { nextCharge: charge(coreDate, true, optionsDate === coreDate), annualRenewal: null, restartCharge };
   const renewal = charge(coreDate, true, false);
   const monthly = charge(optionsDate, false, true);
@@ -135,9 +143,15 @@ export async function musuboBillingOverview(
   }
   // 止まっている間に請求日が過ぎていたら、支払って戻った日から新しい期間を始める。
   const missed = billing.status === 'past_due' || await isMusuboHeld(db, tenantId) ? await missedMusuboContracts(db, billing, new Date()) : [];
+  const paidUntil = async (id: string | null) => {
+    const row = id ? await db.prepare(`SELECT period_end FROM billing_invoices WHERE tenant_id=? AND subscription_id=? AND status='paid'
+      AND period_end IS NOT NULL ORDER BY julianday(period_end) DESC LIMIT 1`).bind(tenantId, id).first<{ period_end: string }>() : null;
+    return row ? jstDate(new Date(row.period_end)) : null;
+  };
   const upcoming = billing.status === 'awaiting_first_line' || billing.status === 'ended' || terminationPhase !== 'none' ? null
     : upcomingCharges(billing, { condition: JSON.parse(billing.pricing_snapshot_json) as AppliedMusuboCondition,
-      quote: quoteTerms, interval: billing.billing_interval }, active, removal && removal.status !== 'cancelling' ? removal : null, chargesFrom, missed);
+      quote: quoteTerms, interval: billing.billing_interval }, active, removal && removal.status !== 'cancelling' ? removal : null, chargesFrom, missed,
+      { core: await paidUntil(billing.core_subscription_id), options: await paidUntil(billing.options_subscription_id) });
   const unpaid = await db.prepare(`SELECT COALESCE(SUM(amount_due-amount_paid),0) AS yen,COUNT(*) AS n
     FROM billing_invoices WHERE tenant_id=? AND subscription_id IN (?,?)
       AND status IN ('open','uncollectible') AND amount_due>amount_paid`)

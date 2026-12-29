@@ -14,7 +14,7 @@ import {
 const failedAt = Math.floor(Date.parse('2026-11-09T03:00:00Z') / 1000);
 
 describe('有料請求の通知', () => {
-  it('新料金は、追加の料金だけの未払いも知らせる。払えた時は別の1通に任せ、復旧メールは送らない', async () => {
+  it('新料金は、追加の料金の未払いも合わせた額で1回だけ知らせる。払えた時は別の1通に任せ、復旧メールは送らない', async () => {
     const fixture = createTestD1();
     mail.send.mockClear();
     try {
@@ -39,9 +39,10 @@ describe('有料請求の通知', () => {
         .toMatchObject({ checked: 1, failed: 0 });
       expect(mail.send).toHaveBeenCalledTimes(1);
       expect(mail.send.mock.calls[0]![1].body).toContain('https://admin.example.test/hq/billing\n');
+      expect(mail.send.mock.calls[0]![1].body).toContain('¥11,800');
       fixture.raw.prepare("UPDATE billing_invoices SET status='paid',amount_paid=5900 WHERE id='in_core'").run();
       expect(await sweepBillingFailureNotices(env, new Date('2026-11-09T04:05:00Z'))).toMatchObject({ checked: 1, failed: 0 });
-      expect(mail.send).toHaveBeenCalledTimes(2);
+      expect(mail.send).toHaveBeenCalledTimes(1);
       fixture.raw.prepare(`INSERT INTO billing_events (id,type,tenant_id,summary)
         VALUES ('evt_core_paid','invoice.paid',?,?)`).run(DEFAULT_TENANT_ID,
           JSON.stringify({ state: 'completed', subjectId: 'in_core', applied: 1 }));
@@ -49,7 +50,7 @@ describe('有料請求の通知', () => {
       fixture.raw.prepare("UPDATE musubo_tenant_billing SET status='active' WHERE tenant_id=?").run(DEFAULT_TENANT_ID);
       expect(await deliverBillingRecoveryNotice(env, 'in_core')).toBe(false);
       expect(await sweepBillingRecoveryNotices(env, new Date('2026-11-09T04:10:00Z'))).toMatchObject({ checked: 0 });
-      expect(mail.send).toHaveBeenCalledTimes(2);
+      expect(mail.send).toHaveBeenCalledTimes(1);
     } finally { fixture.raw.close(); }
   });
 

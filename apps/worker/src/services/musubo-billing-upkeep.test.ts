@@ -8,6 +8,7 @@ const mail = vi.hoisted(() => ({ send: vi.fn(async (_env: unknown, _message: { t
 vi.mock('./plain-mail.js', () => ({ sendPlainMail: mail.send }));
 
 import { getNotificationCenter } from '@line-crm/db';
+import { ringBillingFailure, settleBillingBell, unpaidNotice } from './musubo-billing-bell.js';
 import { deliverCurrentBillingFailureNotice, sweepBillingFailureNotices } from './billing-invoice-notifications.js';
 import { deliverMusuboPaidNotice } from './musubo-paid-notification.js';
 import { notifyDispute, readDispute, reportLostContract } from './musubo-ops-notice.js';
@@ -158,11 +159,40 @@ describe('止まっている間の請求', () => {
       expect((await overview()).restartCharge).toBeNull();
     });
 
-    it('友だちの数が確かめられない間は、請求を始めずに待つ', async () => {
+    it('友だちの数を取り直せなくても、画面に出した額と同じ数で始め直す', async () => {
       await sweepMusuboSuspendedHolds(env, NOW);
-      fixture.raw.exec("UPDATE musubo_tenant_billing SET status='active'; UPDATE musubo_line_usage SET friend_count_measured_on='2026-01-01'");
-      expect(await sweepMusuboSuspendedHolds(env, NOW)).toMatchObject({ released: 0, failed: 1 });
-      expect(restarted).toEqual([]);
+      fixture.raw.exec("UPDATE musubo_line_usage SET friend_count_measured_on='2026-01-01',friend_count_excluding_blocked=3500");
+      const update = vi.spyOn(stripeApi, 'updateMusuboRecurringAmount').mockImplementation(async (_env, change) => ({
+        ...priced(change.subscriptionId), items: { data: [{ ...priced(change.subscriptionId).items.data[0]!,
+          price: { ...priced(change.subscriptionId).items.data[0]!.price, unit_amount: change.amountYen } }] } }));
+      expect((await overview()).restartCharge?.amountYen).toBe(7000);
+      fixture.raw.exec("UPDATE billing_invoices SET status='paid',amount_paid=amount_due; UPDATE musubo_tenant_billing SET status='active'");
+      expect(await sweepMusuboSuspendedHolds(env, NOW)).toMatchObject({ released: 1, failed: 0 });
+      expect(update.mock.calls.map((call) => call[1].amountYen)).toEqual([1100]);
+      expect(restarted).toEqual(['sub_core', 'sub_options']);
+    });
+
+    it('始め直しの請求が失敗し、もう片方の処理も切れた時は、続きを終えてから、期限を過ぎればまた止める', async () => {
+      await sweepMusuboSuspendedHolds(env, NOW);
+      fixture.raw.exec("UPDATE billing_invoices SET status='paid',amount_paid=amount_due; UPDATE musubo_tenant_billing SET status='active'");
+      vi.mocked(stripeApi.restartMusuboCollection).mockImplementationOnce(async (_env, id) => { restarted.push(id); paused[id] = false; return priced(id); })
+        .mockRejectedValueOnce(new Error('timeout'));
+      expect(await sweepMusuboSuspendedHolds(env, NOW)).toMatchObject({ failed: 1 });
+      invoice('in_new', 'sub_core', 5900, 'open', day(0)); period('in_new', day(31)); failed('in_new', 0);
+      fixture.raw.exec("UPDATE musubo_tenant_billing SET status='past_due'");
+      expect(await sweepMusuboSuspendedHolds(env, NOW)).toMatchObject({ released: 1, failed: 0 });
+      expect(restarted).toEqual(['sub_core', 'sub_options']);
+      expect(await sweepMusuboSuspendedHolds(env, new Date(NOW.getTime() + 8 * 86_400_000))).toMatchObject({ held: 1 });
+      expect(paused).toEqual({ sub_core: true, sub_options: true });
+    });
+
+    it('支払いが済んで始め直しを待つ間は、今日の分を次の請求として出し、始め直した後は1か月後を出す', async () => {
+      await sweepMusuboSuspendedHolds(env, NOW);
+      fixture.raw.exec("UPDATE billing_invoices SET status='paid',amount_paid=amount_due; UPDATE musubo_tenant_billing SET status='active'");
+      expect((await overview()).nextCharge).toMatchObject({ date: day(0), amountYen: 5900 });
+      invoice('in_new', 'sub_core', 5900, 'paid', day(0)); period('in_new', day(31));
+      invoice('in_new_options', 'sub_options', 0, 'paid', day(0)); period('in_new_options', day(31));
+      expect(await overview()).toMatchObject({ restartCharge: null, nextCharge: { date: day(31) } });
     });
   });
 
@@ -288,6 +318,24 @@ describe('支払えなかった時のベル', () => {
     expect((await list('s-owner')).map((row) => row.title)).toEqual(['¥7,000のお支払いができませんでした']);
     expect(mail.send).toHaveBeenCalledTimes(1);
     expect(mail.send.mock.calls[0]![1].body).toContain('¥7,000');
+  });
+
+  it('続けて届く失敗を少し待ち、同時に届いても、知らせは1つにする', async () => {
+    fixture.raw.prepare("UPDATE billing_events SET summary=? WHERE id='evt_in_1'").run(JSON.stringify({ state: 'completed',
+      subjectId: 'in_1', created: Math.floor(NOW.getTime() / 1000) - 60 }));
+    expect(await deliverCurrentBillingFailureNotice(env, DEFAULT_TENANT_ID, NOW)).toBe(false);
+    const failure = { invoiceId: 'in_1', amountYen: 5900, invoiceCreatedAt: '', failedAt: NOW.toISOString(), graceDeadlineAt: NOW.toISOString(), state: 'grace' as const, paymentUrl: null };
+    const [one, two] = await Promise.all([unpaidNotice(env.DB, DEFAULT_TENANT_ID, failure, 'failed'),
+      unpaidNotice(env.DB, DEFAULT_TENANT_ID, { ...failure, invoiceId: 'in_2', amountYen: 7000 }, 'failed')]);
+    expect(two).toEqual(one);
+  });
+
+  it('知らせを書く直前に支払いが済んでいたら、エラーのまま残さない', async () => {
+    await deliverCurrentBillingFailureNotice(env, DEFAULT_TENANT_ID, NOW);
+    fixture.raw.exec("UPDATE billing_invoices SET status='paid',amount_paid=5900 WHERE id='in_1'");
+    await settleBillingBell(env.DB, DEFAULT_TENANT_ID);
+    await ringBillingFailure(env.DB, DEFAULT_TENANT_ID, { episode: 'in_1', amountYen: 5900, failedAt: NOW.toISOString(), graceDeadlineAt: NOW.toISOString() }, 'day_six');
+    expect((await list('s-owner')).filter((row) => row.category === 'error')).toHaveLength(0);
   });
 
   it('請求が取り消された時は、支払い済みとは書かない', async () => {

@@ -13,14 +13,12 @@ export interface UnpaidNotice { episode: string; amountYen: number; failedAt: st
  * 請求が2つに分かれて失敗しても、後から通知の順番が変わっても、同じ知らせは1回だけになる。
  */
 export async function unpaidNotice(db: D1Database, tenantId: string, failure: BillingPaymentFailure, phase: string): Promise<UnpaidNotice> {
-  const current = await db.prepare(`SELECT e.summary AS invoice FROM billing_events e JOIN billing_invoices i ON i.id=e.summary
-    WHERE e.id=? AND i.tenant_id=? AND i.status IN ('open','uncollectible') AND i.amount_due>i.amount_paid`)
-    .bind(episodeId(tenantId), tenantId).first<{ invoice: string }>();
-  const episode = current?.invoice ?? failure.invoiceId;
-  if (!current) {
-    await db.prepare(`INSERT INTO billing_events (id,type,tenant_id,summary) VALUES (?,'musubo.unpaid',?,?)
-      ON CONFLICT(id) DO UPDATE SET summary=excluded.summary`).bind(episodeId(tenantId), tenantId, episode).run();
-  }
+  // 未払いが全部無くなるまでは、同じ1回の未払いとして数える。先に決まった方を、後から変えない。
+  await db.prepare(`INSERT INTO billing_events (id,type,tenant_id,summary) VALUES (?,'musubo.unpaid',?,?)
+    ON CONFLICT(id) DO UPDATE SET summary=excluded.summary WHERE billing_events.summary='settled'`)
+    .bind(episodeId(tenantId), tenantId, failure.invoiceId).run();
+  const episode = (await db.prepare('SELECT summary FROM billing_events WHERE id=?').bind(episodeId(tenantId))
+    .first<{ summary: string }>())!.summary;
   const id = `notice:unpaid:${episode}:${phase}`;
   await db.prepare(`INSERT OR IGNORE INTO billing_events (id,type,tenant_id,summary) VALUES (?,'notice.unpaid',?,?)`)
     .bind(id, tenantId, JSON.stringify({ episode, amountYen: failure.amountYen, failedAt: failure.failedAt,
@@ -53,19 +51,18 @@ export async function ringBillingFailure(db: D1Database, tenantId: string, notic
 
 /** 未払いが無くなったら、残っている知らせを1つにまとめて「支払い済み」に変える。 */
 export async function settleBillingBell(db: D1Database, tenantId: string): Promise<void> {
-  const episode = await db.prepare(`SELECT e.summary AS invoice,i.status,
-      EXISTS (SELECT 1 FROM billing_invoices WHERE tenant_id=e.tenant_id AND subscription_id IS NOT NULL AND ${STILL_UNPAID}) AS unpaid
-    FROM billing_events e LEFT JOIN billing_invoices i ON i.id=e.summary WHERE e.id=? AND e.summary<>'settled'`)
-    .bind(episodeId(tenantId)).first<{ invoice: string; status: string | null; unpaid: number }>();
-  if (!episode || episode.unpaid) return;
+  const unpaid = await db.prepare(`SELECT 1 AS found FROM billing_invoices
+    WHERE tenant_id=? AND subscription_id IS NOT NULL AND ${STILL_UNPAID} LIMIT 1`).bind(tenantId).first();
+  if (unpaid) return;
   const mine = `event_type=? AND category='error'
     AND CASE WHEN json_valid(metadata) THEN json_extract(metadata,'$.tenantId') END=?`;
-  const latest = await db.prepare(`SELECT id,CASE WHEN json_valid(metadata) THEN json_extract(metadata,'$.amountYen') END AS amount
-    FROM notifications WHERE ${mine} ORDER BY created_at DESC,rowid DESC LIMIT 1`)
-    .bind(BILLING_BELL_EVENT, tenantId).first<{ id: string; amount: number }>();
+  const latest = await db.prepare(`SELECT n.id,n.amount,i.status FROM (SELECT id,created_at,rowid AS row_id,
+      json_extract(metadata,'$.amountYen') AS amount,json_extract(metadata,'$.invoiceId') AS invoice_id FROM notifications WHERE ${mine}) n
+    LEFT JOIN billing_invoices i ON i.id=n.invoice_id ORDER BY n.created_at DESC,n.row_id DESC LIMIT 1`)
+    .bind(BILLING_BELL_EVENT, tenantId).first<{ id: string; amount: number; status: string | null }>();
   const statements: D1PreparedStatement[] = [];
   if (latest) {
-    const paid = episode.status === 'paid';
+    const paid = latest.status === 'paid';
     statements.push(
       // 前の時期の知らせは一覧から外し、同じ文が並ばないようにする。
       db.prepare(`UPDATE notifications SET channel='settled',category='update' WHERE ${mine} AND id<>?`)

@@ -7,6 +7,7 @@ import {
 } from '@line-crm/shared';
 import type { WorkerBindings } from '../worker-bindings.js';
 import { musuboLineAdditionPrice } from './musubo-line-addition-price.js';
+import { isMusuboHeld } from './musubo-restart-charge.js';
 import { StripeApiError, stripeApi, type StripeInvoice, type StripeSubscription } from './stripe-api.js';
 import { fetchPreConnectFollowerInsight } from './musubo-large-line-consultation.js';
 
@@ -71,6 +72,8 @@ export async function quoteMusuboLineAddition(env: WorkerBindings, tenantId: str
     || !billing.core_subscription_id || !billing.options_subscription_id) {
     throw new Error('The musubo contract is not ready for an addition');
   }
+  // 止まっていた会社の始め直しが済むまでは、日割りの期間が決まらない。
+  if (await isMusuboHeld(env.DB, tenantId)) throw new Error('The musubo contract is being restarted');
   const legacy = await getTenantBilling(env.DB, tenantId);
   if (!legacy?.stripe_customer_id) throw new Error('Stripe customer is unavailable');
   const rows = await env.DB.prepare(`SELECT line_account_id FROM musubo_line_usage

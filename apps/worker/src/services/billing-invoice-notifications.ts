@@ -8,6 +8,7 @@ import { sendRecordedNotification } from './recorded-notification-send.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PAGE_SIZE = 100;
+const SETTLE_MS = 10 * 60 * 1000;
 
 /** 新しい料金の契約は「請求」、昔の契約は「お支払いの確認」を開く。 */
 export const adminBillingPageUrl = (env: Env['Bindings']) => adminBillingUrl(env, '/hq/billing');
@@ -87,6 +88,8 @@ export async function deliverCurrentBillingFailureNotice(env: Env['Bindings'], t
     ? await getBillingPaymentFailure(env.DB, current, now) : null;
   if (!failure) return false;
   const event = billingFailureNoticePhase(failure, now);
+  // 同じ日の2つの請求は、続けて失敗する。少し待ち、合計の額で1回だけ知らせる（5分ごとの定期の処理が送る）。
+  if (musubo && event === 'failed' && now.getTime() - Date.parse(failure.failedAt) < SETTLE_MS) return false;
   const notice = musubo ? await unpaidNotice(env.DB, tenantId, failure, event) : { ...failure, episode: failure.invoiceId };
   if (musubo) await ringBillingFailure(env.DB, tenantId, notice, event);
   return deliverNotice(env, {

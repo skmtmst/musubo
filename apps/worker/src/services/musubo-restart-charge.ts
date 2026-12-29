@@ -22,6 +22,6 @@ export async function missedMusuboContracts(db: D1Database, billing: MusuboTenan
 
 /** 止めている印が残っている間。支払いの直後は、まだ始め直していない。 */
 export async function isMusuboHeld(db: D1Database, tenantId: string): Promise<boolean> {
-  return Boolean(await db.prepare("SELECT 1 AS found FROM billing_events WHERE id=? AND summary IN ('holding','held')")
+  return Boolean(await db.prepare("SELECT 1 AS found FROM billing_events WHERE id=? AND summary IN ('holding','held','releasing')")
     .bind(`musubo-hold:${tenantId}`).first());
 }
