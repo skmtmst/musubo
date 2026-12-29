@@ -92,7 +92,7 @@ export default function LineSettingsForm({ draft, put, lockedReason }: { draft: 
 
       <Card appearance="outlined" layout="vertical" padding="default" gap="normal">
         <SectionHeader title="お金の流れ" />
-        <p className={styles.text}>お客さまのお支払いは、お店の Stripe に入ります。musubo の利用料は、商品の代金の {draft.ratePercent ?? '—'}% です。配達料にはかかりません。配達の料金は、Uber からお店に請求されます。</p>
+        <p className={styles.text}>お客さまのお支払いは、お店の Stripe に入ります。{draft.ratePercent === null ? 'musubo の利用料は、商品の代金にだけかかります。' : `musubo の利用料は、商品の代金の ${draft.ratePercent}% です。配達料にはかかりません。`}配達の料金は、Uber からお店に請求されます。</p>
       </Card>
   </>
 }
