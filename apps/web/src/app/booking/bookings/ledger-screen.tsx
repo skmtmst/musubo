@@ -252,7 +252,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
   {/* 帯同士の縦の間隔はこの親の gap-4（16px）だけで作る。子ごとの mb/mt は付けない。 */}
   if (view === 'day' || view === 'week') {
     return (
-      <PeopleDayFrame usageStyle={usageStyle} view={view} date={calendarFrom} rows={calendarItems} ready={calendarStatus === 'ready'} availability={availability} actions={headingActions} canWrite={canOperate} onOpen={setDetailId}>
+      <PeopleDayFrame usageStyle={usageStyle} view={view} date={calendarFrom} rows={calendarItems} ready={calendarStatus === 'ready'} loading={calendarStatus === 'loading'} availability={availability} actions={headingActions} canWrite={canOperate} onOpen={setDetailId}>
         {model.styleProfile?.error ? <ListState kind="error" title="使い方のスタイルを読み込めませんでした" error={model.styleProfile.error} onRetry={model.styleProfile.reload} /> : null}
         {model.styleProfile?.stale ? <StaleStyleNotice onRetry={model.styleProfile.reload} /> : null}
         {/*
@@ -305,28 +305,28 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
 
           {/* 未取得の数と、取得済みの0件を区別する。 */}
           <KpiBand data-design="KPIs">
-            <KpiCard icon={view === 'month' ? <Calendar size={16} aria-hidden="true" /> : null} presentation="band"
+            <KpiCard loading={Boolean(selectedAccountId) && !summaryReady && !summaryError} icon={view === 'month' ? <Calendar size={16} aria-hidden="true" /> : null} presentation="band"
               title="今月の予約"
               value={summaryReady ? kpi.total : null}
               unit="件"
-              detail={summaryError ? '読み込めませんでした' : !summaryReady ? '読み込んでいます' : `前月比 ${kpi.diff >= 0 ? '+' : ''}${kpi.diff}`}
+              detail={summaryError ? '読み込めませんでした' : !summaryReady ? null : `前月比 ${kpi.diff >= 0 ? '+' : ''}${kpi.diff}`}
             />
-            <KpiCard icon={view === 'month' ? <CalendarPlus size={16} aria-hidden="true" /> : null} presentation="band" title="確定" help={view === 'month' ? (usageStyle === 'consult' || usageStyle === 'lesson' || usageStyle === 'hotel' ? `今月の予約のうち、確定した${words.planned}の件数です。` : '今月の予約のうち、確定して来店を予定している件数です。') : undefined} helpDisplay="question" value={summaryReady ? kpi.confirmed : null} unit="件" detail={summaryError ? '読み込めませんでした' : !summaryReady ? '読み込んでいます' : words.planned} />
+            <KpiCard loading={Boolean(selectedAccountId) && !summaryReady && !summaryError} icon={view === 'month' ? <CalendarPlus size={16} aria-hidden="true" /> : null} presentation="band" title="確定" help={view === 'month' ? (usageStyle === 'consult' || usageStyle === 'lesson' || usageStyle === 'hotel' ? `今月の予約のうち、確定した${words.planned}の件数です。` : '今月の予約のうち、確定して来店を予定している件数です。') : undefined} helpDisplay="question" value={summaryReady ? kpi.confirmed : null} unit="件" detail={summaryError ? '読み込めませんでした' : words.planned} />
             {/* 設計は「変更依頼 / 要対応」。bookings の状態に「変更依頼」が無いので
                 承認待ちを出す。要対応であることは変わらない。 */}
-            <KpiCard icon={view === 'month' ? <CircleAlert size={16} aria-hidden="true" /> : null} presentation="band"
+            <KpiCard loading={Boolean(selectedAccountId) && !summaryReady && !summaryError} icon={view === 'month' ? <CircleAlert size={16} aria-hidden="true" /> : null} presentation="band"
               title="変更依頼"
               value={summaryReady ? summary.requested : null}
               unit="件"
               badge={view === 'month' && summaryReady && summary.requested > 0 ? '要対応' : undefined}
               badgeTone="warning"
-              detail={summaryError ? '読み込めませんでした' : !summaryReady ? '読み込んでいます' : view === 'month' ? `${words.person}から ${summary.requested}件` : '要対応'}
+              detail={summaryError ? '読み込めませんでした' : !summaryReady ? null : view === 'month' ? `${words.person}から ${summary.requested}件` : '要対応'}
             />
-            <KpiCard icon={view === 'month' ? <CalendarX size={16} aria-hidden="true" /> : null} presentation="band"
+            <KpiCard loading={Boolean(selectedAccountId) && !summaryReady && !summaryError} icon={view === 'month' ? <CalendarX size={16} aria-hidden="true" /> : null} presentation="band"
               title="キャンセル"
               value={summaryReady ? kpi.cancelled : null}
               unit="件"
-              detail={summaryError ? '読み込めませんでした' : !summaryReady ? '読み込んでいます' : kpi.rate === null ? '率 —' : `率 ${kpi.rate}%`}
+              detail={summaryError ? '読み込めませんでした' : !summaryReady ? null : kpi.rate === null ? '率 —' : `率 ${kpi.rate}%`}
             />
           </KpiBand>
           <BookingMonthBar

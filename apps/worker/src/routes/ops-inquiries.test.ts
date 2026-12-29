@@ -15,7 +15,9 @@ const { publicInquiries, inquiryCorsOrigin } = await import('./public-inquiries.
 const { opsInquiries } = await import('./ops-inquiries.js');
 const { opsSupport } = await import('./ops-support.js');
 const { receiveInquiryMail } = await import('../features/ops-inquiries/inbound.js');
-const { purgeExpiredInquiries, reportSpamInquiries } = await import('../features/ops-inquiries/index.js');
+const { reportSpamInquiries } = await import('../features/ops-inquiries/index.js');
+
+const { runDailyRetention } = await import('../features/daily-retention/index.js');
 
 const SITE = 'https://musubo.jp';
 const ADDRESS = 'contact@musubo.jp';
@@ -349,14 +351,35 @@ describe('迷惑の疑い・件数・保存期限', () => {
     await submit(); await submit({ seconds: 0, body: '別の内容' });
     const [{ id }] = await list();
     files.set(`private/ops-inquiries/${id}/a`, new ArrayBuffer(1));
-    const at = (days: number) => new Date(Date.now() + days * 86_400_000);
-    expect(await purgeExpiredInquiries(environment(), at(29))).toBe(0);
-    expect(await purgeExpiredInquiries(environment(), at(31))).toBe(1);
-    expect(await purgeExpiredInquiries(environment(), at(729))).toBe(0);
+    await request(`/api/ops/support/tickets/${id}/reply`, json({ body: '返信' }));
+    await request(`/api/ops/support/tickets/${id}/draft`, json({ body: '下書き' }, 'PUT'));
+    const run = async (days: number, approved = 'true') => (await runDailyRetention(
+      { ...environment(), DAILY_INQUIRY_RETENTION_APPROVED: approved }, { now: new Date(Date.now() + days * 86_400_000) }));
+    // 許可していない間は、件数だけを数えて何も消さない。
+    const counted = await run(31, 'false');
+    expect([counted.counts.inquiries, counted.changed.inquiries]).toEqual([expect.objectContaining({ count: 1 }), 0]);
+    expect((await run(29)).changed.inquiries).toBe(0);
+    expect((await run(31)).changed.inquiries).toBe(1);
+    expect((await run(729)).changed.inquiries).toBe(0);
     expect(files.size).toBe(1);
-    expect(await purgeExpiredInquiries(environment(), at(731))).toBe(1);
+    expect((await run(731)).changed.inquiries).toBe(1);
     expect(files.size).toBe(0);
-    expect(await list()).toHaveLength(0);
+    for (const table of ['ops_inquiries', 'ops_inquiry_messages', 'ops_inquiry_drafts']) expect(testDb.raw.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()).toEqual({ n: 0 });
+    const records = testDb.raw.prepare("SELECT detail_json FROM operation_audit WHERE target_kind = 'inquiry_retention'").all();
+    expect(records).toEqual([{ detail_json: '{"count":1}' }, { detail_json: '{"count":1}' }]);
+  });
+  it('消す直前に続きが届いた件と、添付が消せなかった件は残す。1回に消すのは20件まで', async () => {
+    const insert = testDb.raw.prepare("INSERT INTO ops_inquiries (id, ticket_no, channel, email, topic, subject, body_hash, thread_token, last_message_at, created_at, updated_at) VALUES (?, ?, 'form', 'a@example.com', 't', 's', 'h', ?, ?, ?, ?)");
+    const old = '2020-01-01T00:00:00.000+09:00';
+    for (let i = 0; i < 21; i += 1) insert.run(`inq_${String(i).padStart(2, '0')}`, 900 + i, `t${i}`, old, old, old);
+    const env = { ...environment(), DAILY_INQUIRY_RETENTION_APPROVED: 'true' };
+    const images = { ...env.IMAGES, list: async (options: { prefix: string }) => {
+      if (options.prefix.includes('inq_00')) testDb.raw.prepare("UPDATE ops_inquiries SET last_message_at = '2099-01-01T00:00:00.000+09:00' WHERE id = 'inq_00'").run();
+      return { objects: [], truncated: false };
+    } } as unknown as R2Bucket;
+    expect((await runDailyRetention({ ...env, IMAGES: images })).changed.inquiries).toBe(19);
+    await expect(runDailyRetention({ ...env, IMAGES: { ...images, list: async () => { throw new Error('R2'); } } as unknown as R2Bucket })).rejects.toThrow('R2');
+    expect(testDb.raw.prepare('SELECT id FROM ops_inquiries ORDER BY id').all()).toEqual([{ id: 'inq_00' }, { id: 'inq_20' }]);
   });
   it('迷惑の疑いは、朝9時の回にまとめて1通だけ知らせる', async () => {
     await submit({ seconds: 0 });

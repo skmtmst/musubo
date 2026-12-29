@@ -214,12 +214,10 @@ export async function runSixHourlyHeavyJobs(
       },
     },
     {
-      name: 'ops inquiry retention',
+      name: 'ops inquiry spam report',
       run: async () => {
-        const { purgeExpiredInquiries, reportSpamInquiries } = await import('../features/ops-inquiries/index.js');
-        const now = new Date(event.scheduledTime);
-        if (await purgeExpiredInquiries(env, now)) logger.log('ops_inquiry_retention');
-        await reportSpamInquiries(env, now);
+        const { reportSpamInquiries } = await import('../features/ops-inquiries/index.js');
+        await reportSpamInquiries(env, new Date(event.scheduledTime));
       },
     },
     {
@@ -241,6 +239,10 @@ export async function runSixHourlyHeavyJobs(
     },
   ];
 
+  jobs.push({ name: 'daily personal data retention', run: async () => {
+    const { runDailyRetention } = await import('../features/daily-retention/index.js');
+    await runDailyRetention(env, { now: new Date(event.scheduledTime) });
+  } });
   if (restaurantTestEnabled(env)) {
     jobs.push({
       name: 'restaurant raw mail retention',

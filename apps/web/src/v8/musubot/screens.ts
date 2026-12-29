@@ -16,7 +16,7 @@ const OPEN_TAB = '[aria-selected="true"]'
 const names = (element: Element) => RICH_MESSAGE.test(element.textContent?.replace(/\s/g, '') ?? '')
 
 /**
- * リッチメッセージの一覧・詳細・作る窓が出ているか。
+ * リッチメッセージの一覧・詳細・作る画面が出ているか。
  * テンプレートや一斉配信と同じ住所の中で開くので、画面に出ている物でも見分ける。
  */
 export function isRichMessageOpen(): boolean {

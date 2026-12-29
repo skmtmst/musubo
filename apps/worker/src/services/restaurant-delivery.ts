@@ -351,6 +351,10 @@ const DELIVERY_ERROR_MESSAGES: Record<string, { message: string; retryable: bool
     message: '送信結果を確認できません。重複操作を防ぐため再送を止めています。Uber Eats側の注文状態を確認してください。',
     retryable: false,
   },
+  delivery_order_in_progress: {
+    message: 'ほかの端末がこの注文を送っています。少し待ってから画面を開き直してください。',
+    retryable: false,
+  },
   delivery_order_conflict: {
     message: 'この注文は操作中か、状態が変わっています。画面を開き直してください。',
     retryable: false,
@@ -415,9 +419,17 @@ export interface DeliveryDispatchRequest {
   body?: Record<string, unknown>;
 }
 
+/**
+ * 失敗が外へ届いたかどうか。
+ * - not_sent：外へ出す前に止めた（設定・大きさ・回数など）。送り直してよい
+ * - rejected：相手がはっきり断った（408 を除く 4xx）。何も起きていないので送り直してよい
+ * - unknown：時間切れ・通信失敗・相手の 5xx・408。相手で処理されたかもしれない
+ */
+export type DeliveryDispatchReach = 'not_sent' | 'rejected' | 'unknown';
+
 export type DeliveryDispatchResult =
   | { ok: true }
-  | { ok: false; error: SafeDeliveryError; nextAttemptAt: number | null };
+  | { ok: false; error: SafeDeliveryError; nextAttemptAt: number | null; reach?: DeliveryDispatchReach };
 
 const SEND_TIMEOUT_MS = 10_000;
 /** 送る本文の上限。想定外に大きい本文を外へ出さない。 */
@@ -437,7 +449,7 @@ export async function dispatchToDeliveryService(
     fetcher?: typeof fetch;
   },
 ): Promise<DeliveryDispatchResult> {
-  const failWith = (error: SafeDeliveryError): DeliveryDispatchResult => {
+  const failWith = (error: SafeDeliveryError, reach: DeliveryDispatchReach = 'not_sent'): DeliveryDispatchResult => {
     // 再試行の間隔（1分・5分・30分／最大4回）だけ共通基盤から借りる。
     const retryAt = externalDeliveryRetryAt(
       { status: error.code === 'delivery_rate_limited' ? 429 : 500 },
@@ -449,6 +461,7 @@ export async function dispatchToDeliveryService(
       ok: false,
       error,
       nextAttemptAt: retryAt ? Math.floor(retryAt.getTime() / 1000) : null,
+      reach,
     };
   };
 
@@ -458,7 +471,7 @@ export async function dispatchToDeliveryService(
   const config = apiConfigFor(env, request.service);
   if (!config) return failWith(safeDeliveryError('delivery_not_configured'));
   if (options.completedAttempts >= EXTERNAL_DELIVERY_MAX_ATTEMPTS) {
-    return { ok: false, error: safeDeliveryError('delivery_rejected'), nextAttemptAt: null };
+    return { ok: false, error: safeDeliveryError('delivery_rejected'), nextAttemptAt: null, reach: 'not_sent' };
   }
 
   const payload = JSON.stringify({
@@ -484,9 +497,13 @@ export async function dispatchToDeliveryService(
   } catch (error) {
     // 例外の本文は残さない。種類だけで時間切れかどうかを分ける。
     const timedOut = error instanceof Error && /timeout|aborted/i.test(error.name + error.message);
-    return failWith(safeDeliveryError(timedOut ? 'delivery_timeout' : 'delivery_temporary_failure'));
+    return failWith(safeDeliveryError(timedOut ? 'delivery_timeout' : 'delivery_temporary_failure'), 'unknown');
   }
 
-  if (!response.ok) return failWith(classifyDeliveryStatus(response.status));
+  if (!response.ok) {
+    // 5xx と 408 は、相手が途中まで処理したかどうか分からない。
+    const unknown = response.status >= 500 || response.status === 408;
+    return failWith(classifyDeliveryStatus(response.status), unknown ? 'unknown' : 'rejected');
+  }
   return { ok: true };
 }

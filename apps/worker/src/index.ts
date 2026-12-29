@@ -211,6 +211,7 @@ import { restaurantGooglePerformance } from './routes/restaurant-google-performa
 import { restaurantDelivery } from './routes/restaurant-delivery.js';
 import { tenants } from './routes/tenants.js';
 import { ops } from './routes/ops.js';
+import { dailyRetention } from './routes/daily-retention.js';
 import { opsApplications } from './routes/ops-applications.js';
 import { opsPricingConditions } from './routes/ops-pricing-conditions.js';
 import { opsMusuboExistingTenant } from './routes/ops-musubo-existing-tenant.js';
@@ -376,6 +377,7 @@ app.route('/', hqTemplates);
 app.route('/', hqFormTests);
 app.route('/', hqBroadcasts);
 app.route('/', ops);
+app.route('/', dailyRetention);
 app.route('/', opsApplications);
 app.route('/', opsAgencies);
 app.route('/', opsPricingConditions);

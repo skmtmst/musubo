@@ -16,7 +16,7 @@ import OnlineMeetingCard from './online-meeting-card.js';
  * 予約の履歴の札 (★V8・nWby5)。日付の四角＋メニュー名＋担当＋支払いの札（無いときは予約の状態の札）。
  * 担当は名前が読めるときだけ1行で出す（長い名前も1行に収めて省略し、全文は title）。
  * 支払い済み・返金済みは「領収書を見る」（Stripe のページ）。未払いは払う期限と［お支払いへ進む］。
- * 下に「日時を変える／キャンセル」の2ボタン (本人の変更・取消)。
+ * 下に「日時を変更する／キャンセル」の2ボタン (本人の変更・取消)。
  * 押す口が渡されたときだけ出す (履歴の口が版などを返さないと送れないため、呼び側が決める)。
  */
 export default function HistoryCard({
@@ -85,7 +85,7 @@ export default function HistoryCard({
             <span className="truncate text-[11px] text-liff-sub">{payment?.receiptUrl ? '領収書のページが開きます' : '領収書は準備中です'}</span>
           </div>
         )}
-        {/* 未払い（nWby5）：払う期限と、［お支払いへ進む］を日時を変えるの位置に（主ボタン）。 */}
+        {/* 未払い（nWby5）：払う期限と、［お支払いへ進む］を日時を変更するの位置に（主ボタン）。 */}
         {payment?.kind === 'unpaid' && payment.holdUntil ? <UnpaidPaymentNote holdUntil={payment.holdUntil} /> : <BookingCancelDeadline deadline={booking.cancel_deadline_at} />}
         {hasActions && (
           <ActionGroup equalWidth>
@@ -95,7 +95,7 @@ export default function HistoryCard({
               </Button>
             ) : onChange && (
               <Button variant="card-action" disabled={disabled} onClick={onChange}>
-                日時を変える
+                日時を変更する
               </Button>
             )}
             {onCancel && (

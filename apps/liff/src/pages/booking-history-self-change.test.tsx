@@ -6,10 +6,10 @@ import BookingHistory from './booking-history.js';
 import type { BookingHistoryItem } from '../lib/api.js';
 
 /**
- * 予約の履歴：カードの「日時を変える」「キャンセル」。
+ * 予約の履歴：カードの「日時を変更する」「キャンセル」。
  * - 履歴の口が版（lock_version）を返した予約にだけ出す（無いと送れない）
  * - キャンセルは確認してから、版を添えて送り、一覧を読み直す
- * - 日時を変えるは空きから選び、選んだ日時（UTC）と版を添えて送る
+ * - 日時を変更するは空きから選び、選んだ日時（UTC）と版を添えて送る
  * - 期限切れは人の言葉で出す
  */
 
@@ -92,11 +92,11 @@ it('取消料の変更後も窓と予約を残し、最新金額への同意を�
 });
 
 describe('予約の履歴：本人の日時変更・キャンセル（F-6）', () => {
-  it('版を返さない予約には「日時を変える」「キャンセル」を出さず、トークでの連絡を案内する', async () => {
+  it('版を返さない予約には「日時を変更する」「キャンセル」を出さず、トークでの連絡を案内する', async () => {
     setup([item({ lock_version: undefined })]);
     await screen.findByText('トリミング（小型犬）');
     expect(screen.queryByRole('button', { name: 'キャンセル' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '日時を変える' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '日時を変更する' })).toBeNull();
     expect(screen.getByText('予定の変更・キャンセルは、ご利用先に LINE でご連絡ください。')).toBeTruthy();
   });
 
@@ -118,7 +118,7 @@ describe('予約の履歴：本人の日時変更・キャンセル（F-6）', (
     expect(await screen.findByText('キャンセルの期限を過ぎています。トークでご連絡ください。')).toBeTruthy();
   });
 
-  it('日時を変えるは空きから選び、選んだ日時（UTC）と版を添えて送る', async () => {
+  it('日時を変更するは空きから選び、選んだ日時（UTC）と版を添えて送る', async () => {
     availability.mockResolvedValue({
       by_staff: [{
         staff_id: 'staff-1',
@@ -131,14 +131,14 @@ describe('予約の履歴：本人の日時変更・キャンセル（F-6）', (
     });
     rescheduleMyBooking.mockResolvedValue({ lock_version: 5, status: 'confirmed', calendar_sync: 'not_applicable', meet_sync: 'not_applicable' });
     setup([item()]);
-    fireEvent.click(await screen.findByRole('button', { name: '日時を変える' }));
+    fireEvent.click(await screen.findByRole('button', { name: '日時を変更する' }));
     await vi.waitFor(() => expect(availability).toHaveBeenCalled());
     expect(availability.mock.calls[0][0]).toBe('menu-1');
     expect(availability.mock.calls[0][1]).toBe('staff-1');
     // 埋まった枠は並べない。
     expect(screen.queryByText(/10\/5/)).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: /10\/6（火） 14:00/ }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '日時を変える' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '日時を変更する' }));
     await vi.waitFor(() =>
       expect(rescheduleMyBooking).toHaveBeenCalledWith('bk-1', { starts_at: '2099-10-06T05:00:00.000Z', lock_version: 4 }),
     );
@@ -150,7 +150,7 @@ it('店の期限を過ぎた予約は期限を表示してキャンセルと日�
   await screen.findByText('トリミング（小型犬）');
   expect(screen.getByText(/キャンセル期限：/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'キャンセル' })).toBeNull();
-  expect(screen.queryByRole('button', { name: '日時を変える' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '日時を変更する' })).toBeNull();
 });
 
 it('確認窓を開いた後に期限を過ぎたら送信を止め、理由を窓の中に出す', async () => {
@@ -171,13 +171,13 @@ it.each(['cancelled', 'completed', 'expired', 'rejected', 'no_show'])('SELL-05: 
   setup([item({ status })]);
   await screen.findByText('トリミング（小型犬）');
   expect(screen.queryByRole('button', { name: 'キャンセル' })).toBeNull();
-  expect(screen.queryByRole('button', { name: '日時を変える' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '日時を変更する' })).toBeNull();
 });
 it.each([{ starts_at: '2020-01-01T00:00:00Z' }, { cancel_deadline_at: 'invalid' }])('SELL-05: 開始後・期限不明は安全側で連絡を案内する', async (over) => {
   setup([item(over)]);
   await screen.findByText('トリミング（小型犬）');
   expect(screen.queryByRole('button', { name: 'キャンセル' })).toBeNull();
-  expect(screen.queryByRole('button', { name: '日時を変える' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '日時を変更する' })).toBeNull();
 });
 it('SELL-05: 本人操作があるときは、この画面で変更・取消できると案内する', async () => {
   setup([item()]);

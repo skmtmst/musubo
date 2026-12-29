@@ -57,6 +57,7 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
   const [stats, setStats] = useState<HqFriendAttributeListStats | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [savingIntent, setSavingIntent] = useState<'draft' | 'publish' | null>(null)
   const [editor, setEditor] = useState<HqFriendAttributeDetail | 'new' | null>(null)
   const [distribution, setDistribution] = useState<{ detail: HqFriendAttributeDetail; saved: boolean } | null>(null)
   const [deleting, setDeleting] = useState<Entry | null>(null)
@@ -140,6 +141,8 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
     if (distribute) setDistribution({ detail, saved: false }); else { setEditor(detail); setRestored(null) }
   })
   const save = (input: HqFriendAttributeInput, distribute: boolean) => perform(async () => {
+    setSavingIntent(distribute ? 'publish' : 'draft')
+    try {
     if (!scopeKey.current) throw new Error('ログイン中の所属先を確認できません。再読み込みしてください。')
     let detail: HqFriendAttributeDetail
     if (editor && editor !== 'new') detail = await api.update(editor.template.id, { ...input, expectedRevision: editor.template.revision })
@@ -163,6 +166,7 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
     setEditor(null)
     if (distribute) setDistribution({ detail, saved: true })
     await load(); void api.listStats(type).then((value) => { if (alive.current) setStats(value) }, () => undefined)
+    } finally { if (alive.current) setSavingIntent(null) }
   })
   const order = async (ids: string[]) => perform(async () => {
     try {
@@ -227,7 +231,7 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
     const current = editor === 'new' ? null : editor
     const input = restored?.input
     const editing = current !== null
-    const footer = (submit: () => void, cancel: () => void) => <><Button disabled={busy || uncertain} onClick={cancel}>キャンセル</Button><Button disabled={busy || uncertain} onClick={() => { saveIntent.current = false; submit() }}>下書きを保存</Button><Button variant="primary" disabled={busy || !canEdit} busy={busy} onClick={() => { if (uncertain && attempt.current) void save(attempt.current.input, attempt.current.distribute); else { saveIntent.current = true; submit() } }}>{uncertain ? '前回の保存を再確認' : '保存する'}</Button></>
+    const footer = (submit: () => void, cancel: () => void) => <><Button disabled={busy || uncertain} onClick={cancel}>キャンセル</Button><Button disabled={busy || uncertain} busy={busy && savingIntent === 'draft'} busyLabel="保存中…" onClick={() => { saveIntent.current = false; submit() }}>下書きを保存</Button><Button variant="primary" disabled={busy || !canEdit} busy={busy && savingIntent !== 'draft'} busyLabel="保存中…" onClick={() => { if (uncertain && attempt.current) void save(attempt.current.input, attempt.current.distribute); else { saveIntent.current = true; submit() } }}>{uncertain ? '前回の保存を再確認' : '保存する'}</Button></>
     if (type === 'friend_field') {
       const definition = current && 'field' in current.definition ? current.definition : input && input.type === 'friend_field' ? input.definition : null
       const initial = definition ? fieldOf({ template: current?.template ?? { id: 'new', name: definition.field.name, description: null, template_type: 'friend_field', revision: 0, updated_at: '', folder_id: input?.folderId }, definition } as Extract<HqFriendAttributeDetail, { template: { template_type: 'friend_field' } }>) : null

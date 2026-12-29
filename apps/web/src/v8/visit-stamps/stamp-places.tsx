@@ -45,7 +45,7 @@ export function StampPins({ accountId, staff, canManage, busy, error, onSavePin,
                 <div key={member.id} className={styles.pinRow}>
                   <span className={styles.name}>{member.name}</span>
                   <StatusBadge size="compact" tone={status && !status.locked ? 'success' : status?.locked ? 'warning' : 'neutral'}>{label}</StatusBadge>
-                  <Button size="compact" disabled={!accountId || busy} onClick={() => setEditing(member)}>{status ? '変える' : '設定する'}</Button>
+                  <Button size="compact" disabled={!accountId || busy} onClick={() => setEditing(member)}>{status ? '変更する' : '設定する'}</Button>
                 </div>
               )
             })}

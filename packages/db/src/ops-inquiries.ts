@@ -52,8 +52,6 @@ export interface InquiryMessage {
 /** 送信の途中で止まった返信は、この時間がたったら送れなかった物として扱い、送り直せるようにする。 */
 export const INQUIRY_SEND_TIMEOUT_MS = 5 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
-const INQUIRY_KEEP_DAYS = 730;
-const INQUIRY_SPAM_KEEP_DAYS = 30;
 
 const SELECT = `SELECT i.*, (SELECT COUNT(*) FROM ops_inquiry_messages m WHERE m.inquiry_id = i.id AND m.author_kind = 'ops') AS reply_count FROM ops_inquiries i`;
 
@@ -307,28 +305,4 @@ export async function countRecentSpamInquiries(db: D1Database, since: Date): Pro
   const row = await db.prepare('SELECT COUNT(*) AS n FROM ops_inquiries WHERE spam_reason IS NOT NULL AND julianday(spam_at) >= julianday(?)')
     .bind(toJstString(since)).first<{ n: number }>();
   return row?.n ?? 0;
-}
-
-/** 保存期限を過ぎた物。最後のやり取りから2年、迷惑の疑いは30日。 */
-export async function expiredInquiryIds(db: D1Database, now: Date, limit = 100): Promise<string[]> {
-  const before = (days: number) => toJstString(new Date(now.getTime() - days * DAY_MS));
-  const { results } = await db
-    .prepare(`SELECT id FROM ops_inquiries
-               WHERE julianday(last_message_at) < julianday(?) OR (spam_reason IS NOT NULL AND julianday(spam_at) < julianday(?))
-               ORDER BY last_message_at LIMIT ?`)
-    .bind(before(INQUIRY_KEEP_DAYS), before(INQUIRY_SPAM_KEEP_DAYS), limit).all<{ id: string }>();
-  return (results ?? []).map((row) => row.id);
-}
-
-export async function deleteInquiry(db: D1Database, id: string): Promise<void> {
-  await db.batch([
-    db.prepare('DELETE FROM ops_inquiry_drafts WHERE inquiry_id = ?').bind(id),
-    db.prepare('DELETE FROM ops_inquiry_messages WHERE inquiry_id = ?').bind(id),
-    db.prepare('DELETE FROM ops_inquiries WHERE id = ?').bind(id),
-  ]);
-}
-
-export async function forgetOldBlockedSenders(db: D1Database, now: Date): Promise<void> {
-  await db.prepare('DELETE FROM ops_inquiry_blocked_senders WHERE julianday(created_at) < julianday(?)')
-    .bind(toJstString(new Date(now.getTime() - INQUIRY_KEEP_DAYS * DAY_MS))).run();
 }

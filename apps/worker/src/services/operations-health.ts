@@ -262,6 +262,7 @@ async function collectChecks(
           activeCount: totals.activeCount,
           failingCount: totals.failingCount,
           maxConsecutiveFailures: totals.maxFailures,
+          resultUnknownCount: totals.resultUnknownCount,
         },
         { warningFailures: 1, dangerFailures: 3 });
     }),

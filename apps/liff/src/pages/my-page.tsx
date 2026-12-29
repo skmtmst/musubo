@@ -1,6 +1,7 @@
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { useCustomerWords, useCustomerStyle } from '../components/customer-style-scope.js';
 import { PAYMENT_UNKNOWN } from '../lib/customer-words.js';
+import ActionGroup from '../components/ui/action-group.js';
 import PageHeading from '../components/ui/page-heading.js';
 import FieldError from '../components/ui/field-error.js';
 import { useEffect, useState } from 'react';
@@ -382,10 +383,10 @@ function NextBookingCard({ booking, payment, onChange, onDetail }: {
           ) : null}
         </div>
       </div>
-      <div className="flex gap-2">
-        {canChange ? <Button variant="secondary" className="flex-1" onClick={onChange}>日時を変える</Button> : null}
-        <Button variant="secondary" className="flex-1" onClick={onDetail}>予約の詳細</Button>
-      </div>
+      <ActionGroup equalWidth>
+        {canChange ? <Button variant="secondary" onClick={onChange}>日時を変更する</Button> : null}
+        <Button variant="secondary" onClick={onDetail}>予約の詳細</Button>
+      </ActionGroup>
     </section>
   );
 }

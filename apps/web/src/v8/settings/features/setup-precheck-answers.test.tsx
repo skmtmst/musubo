@@ -21,7 +21,7 @@ it('答えた4つを出し、［変える］で同じ窓から変えられる', 
   const card = await screen.findByRole('region', { name: '事前確認の答え' })
   await waitFor(() => expect(within(card).getAllByRole('term')).toHaveLength(4))
   expect(within(card).getAllByRole('definition').map(node => node.textContent)).toEqual(['使う', '使わない', 'つながない', 'つなぐ'])
-  fireEvent.click(within(card).getByRole('button', { name: '変える' }))
+  fireEvent.click(within(card).getByRole('button', { name: '変更する' }))
   const dialog = await screen.findByRole('dialog', { name: '事前確認' })
   await waitFor(() => expect(within(dialog).getAllByRole('group')).toHaveLength(4))
   fireEvent.click(within(within(dialog).getByRole('group', { name: /来店ポイント/ })).getByRole('radio', { name: '使う' }))

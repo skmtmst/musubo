@@ -322,7 +322,11 @@ describe('外部連携 V8', () => {
     act(() => { root.unmount() })
     root = createRoot(host)
     await render(<WebhooksInteractionsV8 />)
-    expect(buttons().some((element) => element.textContent?.includes('まとめてやり直す'))).toBe(false)
+    const bulkRetry = within(host).getByRole('button', { name: '失敗したものをまとめてやり直す' })
+    expect(bulkRetry.getAttribute('aria-disabled')).toBe('true')
+    expect(bulkRetry.hasAttribute('data-permission-locked')).toBe(true)
+    fireEvent.click(bulkRetry)
+    expect(posted).toHaveLength(0)
   })
 
   it('送り先の切替中に別アカウントへ移ったら仮の状態を消し、戻っても古い失敗を出さない', async () => {

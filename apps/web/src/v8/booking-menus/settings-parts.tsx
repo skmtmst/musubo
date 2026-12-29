@@ -2,7 +2,7 @@
 
 import { jstDate, jstDateOffset } from '@/lib/jst-datetime';
 import { memo } from 'react';
-import dynamic from 'next/dynamic';
+import dynamic from '@/components/shared/deferred-component';
 import { SkeletonRows } from './tabs/shared';
 
 export const LiffPhoneMenuStep = memo(dynamic(() => import('./liff-phone').then((module) => module.LiffPhoneMenuStep), {

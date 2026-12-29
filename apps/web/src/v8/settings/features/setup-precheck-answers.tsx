@@ -33,7 +33,7 @@ export default function SetupPrecheckAnswersCard({ accountId, canManage, lockedR
       <div className={styles.precheckHead}>
         <h2 className={styles.groupTitle}>事前確認の答え</h2>
         {state.status === 'ready' ? <Button size="compact" disabled={!canManage} disabledReason={!canManage ? lockedReason ?? '管理者に頼んでください' : undefined}
-          onClick={() => setEditing(true)}>{answers ? '変える' : '答える'}</Button> : null}
+          onClick={() => setEditing(true)}>{answers ? '変更する' : '答える'}</Button> : null}
       </div>
       {state.status === 'loading' ? <ListState kind="loading" /> : state.status === 'error'
         ? <ListState kind="error" description={state.error} onRetry={() => setReloadKey(key => key + 1)} />

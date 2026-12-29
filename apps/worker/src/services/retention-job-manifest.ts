@@ -60,10 +60,11 @@ export const REGISTRATION_APPLICATION_RETENTION_JOB = {
   enforcement: { mode: 'exempt', reason: '統括の所属前の申込であり、機能スイッチに依存しない' },
 } as const satisfies FeatureJobMetadata;
 
-export const OPS_INQUIRY_RETENTION_JOB = {
-  name: 'ops inquiry retention',
-  classification: { kind: 'core', reason: '契約前の方のお問い合わせの保存期限' },
-  enforcement: { mode: 'exempt', reason: '統括の所属前の方の個人情報であり、機能スイッチに依存しない' },
+/** 迷惑の疑いで分けたお問い合わせの数だけを、運営へまとめて知らせる。 */
+export const OPS_INQUIRY_SPAM_REPORT_JOB = {
+  name: 'ops inquiry spam report',
+  classification: { kind: 'core', reason: '運営宛ての知らせ。店舗の機能ではない' },
+  enforcement: { mode: 'exempt', reason: '店舗に属さない運営の知らせであり、機能スイッチに依存しない' },
 } as const satisfies FeatureJobMetadata;
 
 export const HQ_MEDIA_RETENTION_JOB = {

@@ -25,7 +25,7 @@ import {
   HQ_MEDIA_RETENTION_JOB,
   GOOGLE_CONTENT_RETENTION_JOB,
   REGISTRATION_APPLICATION_RETENTION_JOB,
-  OPS_INQUIRY_RETENTION_JOB,
+  OPS_INQUIRY_SPAM_REPORT_JOB,
 } from './retention-job-manifest.js';
 
 const FEATURE_SETTINGS_BUNDLE_KEY = 'feature.settings_bundle_v1';
@@ -381,6 +381,11 @@ export const FEATURE_JOB_MANIFEST: readonly FeatureJobMetadata[] = [
       markers: ["job: 'event booking expirer'"],
     },
   },
+  {
+    name: 'daily personal data retention',
+    classification: { kind: 'core', reason: '運営メール・認証記録の保存期限は店舗の機能契約と独立' },
+    enforcement: { mode: 'exempt', reason: '各対象の初回削除承認設定で停止し、契約終了後も保存期限を守る' },
+  },
   TENANT_DATA_RETENTION_JOB,
   DELIVERY_ORPHAN_CLEANUP_JOB,
   HQ_MEDIA_RETENTION_JOB,
@@ -429,7 +434,7 @@ export const FEATURE_JOB_MANIFEST: readonly FeatureJobMetadata[] = [
   },
   GOOGLE_CONTENT_RETENTION_JOB,
   REGISTRATION_APPLICATION_RETENTION_JOB,
-  OPS_INQUIRY_RETENTION_JOB,
+  OPS_INQUIRY_SPAM_REPORT_JOB,
   {
     name: 'automation deliveries',
     dispatchLane: 'delivery',
