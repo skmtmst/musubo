@@ -186,7 +186,7 @@ describe('止まっている間の請求', () => {
       expect(paused).toEqual({ sub_core: true, sub_options: true });
     });
 
-    it('支払いが済んで始め直しを待つ間は、今日の分を次の請求として出し、始め直した後は1か月後を出す', async () => {
+    it('支払いが済んで始め直しを待つ間は、今日の分を次の請求として出し、始まった後は1か月後を出す', async () => {
       await sweepMusuboSuspendedHolds(env, NOW);
       fixture.raw.exec("UPDATE billing_invoices SET status='paid',amount_paid=amount_due; UPDATE musubo_tenant_billing SET status='active'");
       expect((await overview()).nextCharge).toMatchObject({ date: day(0), amountYen: 5900 });

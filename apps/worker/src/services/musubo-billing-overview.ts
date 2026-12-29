@@ -25,7 +25,7 @@ function upcomingCharges(billing: MusuboTenantBillingRecord, terms: MusuboCharge
   const first = billing.first_charge_date;
   const dateOf = (saved: string | null, interval: 'month' | 'year') => billing.status === 'trialing' ? first && upcomingChargeDate(first, first, interval, today)
     : saved ? upcomingChargeDate(saved, first, interval, today) : null;
-  // 支払い済みの期間の終わりが保存した日より先なら、そちらが次の請求日。始め直した直後は、保存が少し遅れる。
+  // 支払い済みの期間の終わりが保存した日より先なら、そちらが次の請求日。新しい期間が始まってすぐは、保存が少し遅れる。
   const later = (saved: string | null, paid: string | null) => {
     const day = saved?.includes('T') ? jstDate(new Date(saved)) : saved;
     return paid && (!day || paid > day) ? paid : day;
