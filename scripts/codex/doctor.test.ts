@@ -58,6 +58,9 @@ function setupStubs(): string {
   const dir = mkdtempSync(join(tmpdir(), 'doctor-stub-'));
   const curlPath = join(dir, 'curl');
   const ghPath = join(dir, 'gh');
+  const pnpmPath = join(dir, 'pnpm');
+  writeFileSync(pnpmPath, '#!/bin/sh\n[ "$*" = "--version" ] || exit 1\nprintf "9.15.4-doctor-stub\\n"\n', 'utf8');
+  chmodSync(pnpmPath, 0o755);
   writeFileSync(curlPath, CURL_STUB, 'utf8');
   writeFileSync(ghPath, GH_STUB, 'utf8');
   chmodSync(curlPath, 0o755);
@@ -86,6 +89,7 @@ function runDoctor(extraEnv: Record<string, string> = {}): {
     delete env.DOCTOR_LOCAL;
   }
   const result = spawnSync('bash', [script], { encoding: 'utf8', env });
+  expect(result.stdout).toContain('pnpm: 9.15.4-doctor-stub');
   return { status: result.status, stdout: result.stdout ?? '', ghCalls: existsSync(env.STUB_GH_CALL_FILE!) ? readFileSync(env.STUB_GH_CALL_FILE!, 'utf8') : '' };
 }
 
