@@ -240,6 +240,7 @@ const PATHS = {
   ],
   /** 来店スタンプ：へらす（増減の −） */
   minus: [<path key="a" d="M5 12h14" />],
+  trash: [<path key="a" d="M3 6h18" />, <path key="b" d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />, <path key="c" d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />, <path key="d" d="M10 11v6" />, <path key="e" d="M14 11v6" />],
   /** 来店スタンプ：特典（lucide gift と同じ線） */
   gift: [
     <rect key="r" x="3" y="8" width="18" height="4" rx="1" />,

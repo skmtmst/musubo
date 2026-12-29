@@ -1,5 +1,7 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { formatPhone, formatPostalInput } from '@line-crm/shared';
 import { AddressFields } from '../../components/form-address-fields.js';
+import { autoHyphen } from '../../components/forms/auto-hyphen.js';
 import { CheckboxField } from '../../components/forms/checkbox-field.js';
 import { FieldError, LiffFieldLabel, TextInput } from '../../components/forms/controls.js';
 import { TextField } from '../../components/forms/text-field.js';
@@ -61,22 +63,23 @@ export function MenuList({ store, address, quote, categories, dishes, cart = [] 
   </Frame>;
 }
 
-function Counter({ value, label }: { value: number; label: string }) {
-  return <div className={styles.counter} role="group" aria-label={label}>
-    <Button variant="counter" aria-label="1つ減らす" disabled={value <= 1}><Icon name="minus" className="h-4 w-4" /></Button>
-    <span className="liff-num min-w-6 text-center text-[15px] font-bold text-ink">{value}</span>
-    <Button variant="counter" aria-label="1つ増やす"><Icon name="plus" className="h-4 w-4" /></Button>
+/** 数。減らす・数・増やすを1つの枠にまとめる。カートでは、1の時に減らすと外れる。 */
+function Counter({ value, label, removable = false }: { value: number; label: string; removable?: boolean }) {
+  const last = value <= 1;
+  return <div className={styles.counter} role="group" aria-label={label} data-size={removable ? 'small' : undefined}>
+    <Button variant="plain" aria-label={removable && last ? 'カートから外す' : '1つ減らす'} disabled={last && !removable} onClick={noop}><Icon name={removable && last ? 'trash' : 'minus'} className="h-5 w-5" /></Button>
+    <span className="liff-num text-ink">{value}</span>
+    <Button variant="plain" aria-label="1つ増やす" onClick={noop}><Icon name="plus" className="h-5 w-5" /></Button>
   </div>;
 }
 
 export function DishDetail({ store, dish, quantity, chosen = [] }: { store: string; dish: Dish; quantity: number; /** 選んだ追加の id。 */ chosen?: string[] }) {
   const extras = (dish.extras ?? []).filter((extra) => chosen.includes(extra.id));
-  return <Frame title="メニュー" store={store} onBack={noop} bar={<Button>カートに入れる（{yen(unit({ dish, extras }) * quantity)}）</Button>}>
+  return <Frame title="メニュー" store={store} onBack={noop} bar={<div className={styles.addBar}><Counter value={quantity} label="数" /><Button>カートに入れる　{yen(unit({ dish, extras }) * quantity)}</Button></div>}>
     <ProductPhotos images={dish.photo ? [dish.photo] : []} name={dish.name} />
     <div><h2 className="text-lg leading-7 font-bold text-ink">{dish.name}</h2><p className="mt-1 flex items-baseline gap-2"><strong className="liff-num text-[22px] text-ink">{yen(dish.price)}</strong><span className="text-xs text-liff-sub">税込</span></p></div>
     <p className="text-[13px] leading-6 text-liff-sub">{dish.description}</p>
     {dish.extras?.length ? <div className="space-y-2"><p className="text-[13px] font-bold text-ink">追加する</p><Card><div className={styles.items}>{dish.extras.map((extra) => <div key={extra.id} className="flex items-center justify-between px-3.5 py-1"><CheckboxField label={extra.name} checked={chosen.includes(extra.id)} disabled={extra.soldOut} onChange={noop} /><span className="liff-num text-[13px] text-ink">{extra.soldOut ? '売り切れ' : `+${yen(extra.price)}`}</span></div>)}</div></Card></div> : null}
-    <div className="flex items-center justify-between"><span className="text-[13px] font-bold text-ink">数</span><Counter value={quantity} label="数" /></div>
   </Frame>;
 }
 
@@ -95,7 +98,7 @@ export function Cart({ store, lines, quote, freeFrom }: { store: string; lines: 
   return <Frame title="カート" store={store} onBack={noop} bar={<Button disabled={gone}>{gone ? '売り切れの料理を外してください' : 'ご注文の確認へ進む'}</Button>}>
     <Card><div className={styles.items}>{lines.map(({ dish, quantity, extras }) => <div key={dish.id} className={styles.line}><ProductPhoto look="cart" src={dish.photo} /><div>
       <p className="text-[13px] leading-5 font-semibold text-ink">{dish.name}<Extras extras={extras} /></p><p className="liff-num flex items-center gap-2 text-sm font-bold text-ink">{yen(unit({ dish, extras }))}{dish.soldOut && <Badge tone="neutral">売り切れ</Badge>}</p>
-      <div className="mt-2 flex items-center justify-between"><Counter value={quantity} label={`${dish.name}の数`} /><Button variant="text">外す</Button></div>
+      <div className="mt-2 flex justify-end">{dish.soldOut ? <Button variant="inline-action" onClick={noop}>外す</Button> : <Counter value={quantity} label={`${dish.name}の数`} removable />}</div>
     </div></div>)}</div></Card>
     <Card><Sums lines={lines} fee={quote.fee} included={quote.included} minimumNote={left > 0 && !lines.some(({ dish }) => dish.soldOut) ? `あと${yen(left)}で配達料が0円になります` : undefined} /></Card>
   </Frame>;
@@ -110,13 +113,15 @@ const MISSING = { postalCode: '郵便番号を入れてください', prefecture
  */
 export function DestinationForm({ store, known = 'none', filled = known === 'all', missing = false, outside = false, ask = false, changed = false }: { store: string; /** 友だち情報に登録がある所。 */ known?: 'none' | 'contact' | 'all'; filled?: boolean; missing?: boolean; outside?: boolean; ask?: boolean; /** 登録した内容を直した。 */ changed?: boolean }) {
   const contact = filled || known !== 'none';
+  const [phone, setPhone] = useState(contact ? formatPhone('09000000000') : '');
+  const [address, setAddress] = useState(filled ? changed ? { ...FILLED, addressLine1: '玉川4-5-6', addressLine2: '見本ビル 3階' } : FILLED : EMPTY);
   return <Frame title="お届け先" store={store} onBack={noop} bar={<Button>{outside ? 'もう一度確かめる' : '届くか確かめる'}</Button>}>
     {outside && <FieldError>このお届け先は、配達できる範囲の外です。住所を確かめてください。</FieldError>}
     {known !== 'none' && !changed && <p className="text-xs leading-5 text-liff-sub">登録されている内容を入れました。</p>}
     <Card><div className={styles.fields}>
       <TextField id="d-name" label="お名前" autoComplete="name" value={contact ? '見本 花子' : ''} error={missing ? 'お名前を入れてください' : undefined} onChange={noop} />
-      <TextField id="d-phone" label="電話番号" type="tel" inputMode="tel" autoComplete="tel" value={contact ? '090-0000-0000' : ''} error={missing ? '電話番号を入れてください' : undefined} onChange={noop} />
-      <AddressFields name="address" errors={missing ? MISSING : {}} draft={filled ? changed ? { ...FILLED, addressLine1: '玉川4-5-6', addressLine2: '見本ビル 3階' } : FILLED : EMPTY} onChange={noop} />
+      <TextField id="d-phone" label="電話番号" type="tel" inputMode="tel" autoComplete="tel" value={phone} error={missing ? '電話番号を入れてください' : undefined} {...autoHyphen(formatPhone, setPhone)} />
+      <AddressFields name="address" errors={missing ? MISSING : {}} draft={address} onChange={(_, next) => { const value = next as typeof EMPTY; setAddress({ ...value, postalCode: formatPostalInput(value.postalCode) }); }} />
       <div><LiffFieldLabel htmlFor="d-note" label="配達への伝言" /><TextInput id="d-note" value={filled ? 'オートロックは201を呼んでください' : ''} onChange={noop} /></div>
     </div></Card>
     {changed && <Card><CheckboxField label="登録した内容も変える" note="選ばない時は、今回のお届けだけに使います。" checked={false} onChange={noop} /></Card>}

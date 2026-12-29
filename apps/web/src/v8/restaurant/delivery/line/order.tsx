@@ -3,6 +3,7 @@ import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
 import TextLink from '@/components/shared/text-link'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
+import { formatPhone } from '@line-crm/shared'
 import type { DeliveryOrderDetailData, DeliveryOrderItem } from '@/lib/restaurant-delivery-api'
 import { COURIER_WORDS, DASH, formatClock, formatOrderNumber, formatYen } from '../format'
 import styles from './line.module.css'
@@ -73,7 +74,7 @@ export default function LineOrder({ order, items }: { order: Order; items: Deliv
       <ol className={styles.timeline}>{steps.map(([label, at]) => <li key={label} data-done={at ? '' : undefined}><span>{label}</span><time>{at ? formatClock(at) : DASH}</time></li>)}</ol>
       {order.destination ? <>
         <p className={styles.placeHead}><strong>お届け先</strong>{order.customer?.friendId ? <TextLink inline href={`/friends/detail?id=${encodeURIComponent(order.customer.friendId)}&tab=info`}>友だち情報を見る</TextLink> : null}</p>
-        <p className={styles.place}>{order.destination.name}<span>{order.destination.address}</span><span>{order.destination.phone}</span>{order.customerNote ? <span>伝言：{order.customerNote}</span> : null}</p>
+        <p className={styles.place}>{order.destination.name}<span>{order.destination.address}</span><span>{formatPhone(order.destination.phone)}</span>{order.customerNote ? <span>伝言：{order.customerNote}</span> : null}</p>
         <div className={styles.actions}>
           {order.customer?.friendId ? <Button size="compact" href={`/chats?friend=${encodeURIComponent(order.customer.friendId)}`}><MessageCircle size={16} aria-hidden="true" />トークで連絡</Button> : null}
           {phone ? <Button size="compact" href={`tel:${order.destination.phone.replace(/[^0-9+]/g, '')}`}><Phone size={16} aria-hidden="true" />電話をかける</Button> : null}

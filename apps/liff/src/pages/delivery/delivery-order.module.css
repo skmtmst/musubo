@@ -5,7 +5,13 @@
 .item { display: grid; grid-template-columns: minmax(0, 1fr) 72px; gap: var(--liff-space-3); width: 100%; padding: 12px 14px; text-align: left; }
 .items > * + * { border-top: 1px solid var(--color-liff-divider); }
 .line { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--liff-space-3); padding: 12px 14px; }
-.counter { display: flex; align-items: center; gap: var(--liff-space-3); }
+.counter { display: grid; grid-template-columns: 44px 32px 44px; flex: none; align-items: center; height: 48px; border: 1px solid var(--color-liff-line); border-radius: 12px; background: var(--color-canvas); }
+.counter > span { text-align: center; font-size: 17px; font-weight: 700; }
+.counter > button { display: grid; width: 100%; height: 100%; place-items: center; color: var(--color-liff-primary); }
+.counter > button:disabled { color: var(--color-liff-idle); }
+.counter[data-size='small'] { grid-template-columns: 40px 28px 40px; height: 40px; }
+.counter[data-size='small'] > span { font-size: 15px; }
+.addBar { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--liff-space-3); align-items: center; }
 .sums { display: grid; gap: 6px; padding: 14px; }
 .sum { display: flex; justify-content: space-between; gap: var(--liff-space-3); }
 .total { border-top: 1px solid var(--color-liff-divider); padding-top: 8px; align-items: baseline; }
