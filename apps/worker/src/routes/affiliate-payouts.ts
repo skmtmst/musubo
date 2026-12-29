@@ -685,7 +685,12 @@ affiliatePayouts.post(
       return c.json({ success: false, error: '送り直す明細が見つかりません。知らせは送っていません', code: 'STATEMENT_NOT_FOUND' }, 404);
     }
     const fileState = await storedStatementState(c, stored);
-    if (fileState === 'preparing') return statementPreparing(c);
+    if (fileState === 'preparing') {
+      // 保存の確定記録と実ファイルの両方がある時だけ、知らせの予約へ進む。
+      const storedFile = stored.fileChecksum !== null
+        && await c.env.IMAGES.head(stored.objectKey).catch(() => null);
+      if (!storedFile) return statementPreparing(c);
+    }
     if (fileState === 'stalled') {
       return c.json({
         success: false,
