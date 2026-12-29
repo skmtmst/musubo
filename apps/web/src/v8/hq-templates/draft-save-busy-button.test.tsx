@@ -220,7 +220,7 @@ describe('統括テンプレートの「下書きを保存」通信中の表示�
     const pending = deferred<boolean>()
     let hostBusy = false
     let hostMode: 'draft' | 'publish' | null = null
-    let rerenderHost!: () => void
+    const host = { rerender: () => {} }
 
     const makeHost = (): TemplateEditHost => ({
       description: '統括のひな形',
@@ -233,17 +233,17 @@ describe('統括テンプレートの「下書きを保存」通信中の表示�
       onSave: async (_content, distribute) => {
         hostBusy = true
         hostMode = distribute ? 'publish' : 'draft'
-        rerenderHost()
+        host.rerender()
         const result = await pending.promise
         hostBusy = false
         hostMode = null
-        rerenderHost()
+        host.rerender()
         return result
       },
     })
 
     const view = render(renderEditor(makeHost()))
-    rerenderHost = () => view.rerender(renderEditor(makeHost()))
+    host.rerender = () => view.rerender(renderEditor(makeHost()))
 
     const initial = findFooterButtons(/^(保存する|保存中…)$/)
     await act(async () => {
