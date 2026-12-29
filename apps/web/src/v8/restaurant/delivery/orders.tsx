@@ -10,7 +10,7 @@ import { useNarrowViewport } from '@/lib/use-narrow-viewport'
  */
 
 import { Banknote, Clock, History, ShoppingBag, Timer, Zap, type LucideIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import BulkBar from '@/components/shared/bulk-bar'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
@@ -173,6 +173,20 @@ function signedPercent(value: number | null | undefined): string | undefined {
   return `${value > 0 ? '+' : '-'}${Math.abs(value)}%`
 }
 
+/** Uber Direct をつないだ店の札。つないでいるのは1つだけなので、横いっぱいの1行にする。 */
+function UberDirectCard({ state, action }: { state: DeliveryServiceState; action: ReactNode }) {
+  const connected = state.connectionStatus === 'connected'
+  return <Card appearance="outlined" layout="vertical" gap="tight" className={styles.directCard} aria-label="Uber Direct">
+    <img className={styles.directMark} src="/service-icons/uber-direct.webp" alt="" width={40} height={40} />
+    <span className={styles.directWords}><strong>Uber Direct</strong><span className={styles.muted}>LINE で受けた注文をお届けします</span></span>
+    <span className={styles.serviceBadges}>
+      <StatusBadge tone={knownValue(CONNECTION_TONES, state.connectionStatus, 'neutral')} size="delivery">{knownValue(CONNECTION_LABELS, state.connectionStatus, '接続を確認できません')}</StatusBadge>
+      {connected ? <StatusBadge tone={knownValue(INTAKE_TONES, state.intakeStatus, 'neutral')} size="delivery">{knownValue(INTAKE_LABELS, state.intakeStatus, '受付状態を確認できません')}</StatusBadge> : null}
+    </span>
+    <span className={styles.directAction}>{action}</span>
+  </Card>
+}
+
 function ServiceCard({
   state,
   canManage,
@@ -212,6 +226,33 @@ function ServiceCard({
   const stopNote = stopClock !== DASH ? `${stopClock} まで停止` : undefined
   /* 数は推測しない。取れないときは「—」で、単位も出さない（D021/D024）。 */
   const hasCount = typeof state.todayCount === 'number' && Number.isFinite(state.todayCount) && state.todayCount >= 0
+  const action = stopped ? (
+      <Button
+        size="compact"
+        textTone="accent"
+        lockedReason={lockedReason}
+        disabled={actionDisabled}
+        busy={canManage ? busy : false}
+        busyLabel=""
+        doneLabel=""
+        aria-label={`${label}の受付を再開`}
+        onClick={() => { if (canManage) onResume(state.service) }}
+      >
+        再開
+      </Button>
+    ) : (
+      <Button
+        size="compact"
+        textTone="danger"
+        lockedReason={lockedReason}
+        disabled={actionDisabled}
+        aria-label={`${label}の受付を止める`}
+        onClick={() => { if (canManage) onStop(state.service) }}
+      >
+        止める
+      </Button>
+    )
+  if (state.service === 'line' && !unavailable) return <UberDirectCard state={state} action={action} />
   return (
     <Card appearance="outlined" layout="vertical" gap="tight" className={styles.serviceCard} aria-label={unavailable ? undefined : label}>
       {/* 1段目：印・名前・操作。2段目：札・数。狭い幅でも札と数が重ならないよう、2段に分ける。 */}
@@ -221,32 +262,7 @@ function ServiceCard({
         </span>
         <span className={styles.serviceName}>{label}</span>
         <span className={styles.spacer} />
-        {stopped ? (
-          <Button
-            size="compact"
-            textTone="accent"
-            lockedReason={lockedReason}
-            disabled={actionDisabled}
-            busy={canManage ? busy : false}
-            busyLabel=""
-            doneLabel=""
-            aria-label={`${label}の受付を再開`}
-            onClick={() => { if (canManage) onResume(state.service) }}
-          >
-            再開
-          </Button>
-        ) : (
-          <Button
-            size="compact"
-            textTone="danger"
-            lockedReason={lockedReason}
-            disabled={actionDisabled}
-            aria-label={`${label}の受付を止める`}
-            onClick={() => { if (canManage) onStop(state.service) }}
-          >
-            止める
-          </Button>
-        )}
+        {action}
       </div>
       <div className={styles.serviceBottom}>
         <span className={styles.serviceStatus}>
@@ -403,13 +419,15 @@ function OrderRow({
           {showOrderStatus ? <span className={styles.muted}>{order.statusLabel || DASH}</span> : null}
         </StatusCell>
       ) : order.status === 'new' && order.acceptBy ? (
-        <StatusCell primary={<StatusBadge tone="info" size="delivery">{order.statusLabel || DASH}</StatusBadge>}>
+        <StatusCell><span className={styles.directStatus}>
+          <span><StatusBadge tone="info" size="delivery">{order.statusLabel || DASH}</StatusBadge></span>
           <span className={styles.muted}>{acceptLeft(order.acceptBy, nowMs)}</span>
-        </StatusCell>
+        </span></StatusCell>
       ) : order.courier ? (
-        <StatusCell primary={<StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">{order.statusLabel || DASH}</StatusBadge>}>
+        <StatusCell><span className={styles.directStatus}>
+          <span><StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">{order.statusLabel || DASH}</StatusBadge></span>
           <span className={styles.muted} data-courier={order.courier.stage}>{COURIER_WORDS[order.courier.stage].label}{order.courier.stage === 'to_store' && order.courier.pickupAt ? `（${formatClock(order.courier.pickupAt)} 着）` : ''}</span>
-        </StatusCell>
+        </span></StatusCell>
       ) : (
         <Td>
           <StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">
@@ -456,7 +474,7 @@ function OrderRow({
             </>
           ) : order.courier?.stage === 'not_found' ? (
             <>
-              <Button size="compact" textTone="danger" aria-label={`注文${order.orderNumber}の配達員を確かめる`} onClick={() => onOpen(order.id)}>確かめる</Button>
+              <Button size="compact" textTone="danger" aria-label={`注文${order.orderNumber}の配達を確かめる`} onClick={() => onOpen(order.id)}>確かめる</Button>
               <RowMenu size="row" label={`注文${order.orderNumber}のその他の操作`} open={menuOpen} onOpenChange={setMenuOpen} items={[openItem]} />
             </>
           ) : (order.status === 'cooking' || order.status === 'ready') && canManage ? (
@@ -554,7 +572,7 @@ export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledRea
   const kpis = data?.kpis
   const services: DeliveryServiceState[] = data?.services ?? (['ubereats', 'demaecan', 'rocketnow'] as DeliveryService[]).map(service => ({ service, label: DELIVERY_SERVICE_LABELS[service], connectionStatus: 'disconnected' as const, intakeStatus: 'open' as const, stopUntil: null, todayCount: Number.NaN, todayAmount: Number.NaN }))
   return <>
-      <div className={styles.serviceRow}>
+      <div className={styles.serviceRow} data-direct={services.some(({ service }) => service === 'line') || undefined}>
         {services.map((state) => (
           <ServiceCard
             unavailable={!data}
@@ -704,17 +722,18 @@ export default function OrdersBoard({
 
       <Tabs items={tabs} label="注文の状態" />
 
-      <ListToolbar
+      <div className={data.services.some(({ service }) => service === 'line') ? styles.flushToolbar : undefined}><ListToolbar
         filters={(
-          <Button onClick={onOpenHistory}>
+          <><Button onClick={onOpenHistory}>
             <History size={16} aria-hidden="true" />
             注文履歴・売上
           </Button>
+          {phone ? <PageSizeSelect value={perPage} onChange={onPerPage} /> : null}</>
         )}
-        trailing={<PageSizeSelect value={perPage} onChange={onPerPage} />}
-      />
+        trailing={phone ? undefined : <PageSizeSelect value={perPage} onChange={onPerPage} />}
+      /></div>
 
-      {phone && visible.length > 0 ? <MobileTableCards items={visible.map((order) => orderCard(order, nowMs, busyOrderId === order.id, { canManage, uberOrderActionsEnabled, onOpenOrder, onAccept, onReady, onHandOver }))} /> : <Card overflow="hidden"><DataTable density="reviews" columnSizing="content" data-design="kDQHr" label="デリバリーの注文一覧"><thead>
+      {phone && visible.length > 0 ? <MobileTableCards items={visible.map((order) => orderCard(order, nowMs, busyOrderId === order.id, { canManage, uberOrderActionsEnabled, onOpenOrder, onAccept, onReady, onHandOver }))} /> : <Card overflow="hidden" className={data.services.some(({ service }) => service === 'line') ? styles.directTable : undefined}><DataTable density="reviews" columnSizing="content" data-design="kDQHr" label="デリバリーの注文一覧"><thead>
         <TableHeadRow data-table-layout="columns">
           {canManage ? (
             <Th>

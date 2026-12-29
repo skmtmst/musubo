@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import Button from '@/components/shared/button'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
@@ -14,7 +15,8 @@ import { LINE_DELIVERY_CHANGED } from '@/lib/use-line-delivery-on'
 import { formatDate } from '@/lib/format'
 import styles from './connect-dialog.module.css'
 
-const STEPS = ['［Uber Direct を開く］を押し、お店のアカウントでログインする', '「Developer」を開き、3つの値を写す', '［つなぐ］を押す']
+const STEP_OPEN = 'Uber Direct を開いて、お店のアカウントでログインする'
+const STEP_KEYS = '「Developer」の3つの値を写す'
 
 /** お店が契約している Uber Direct をつなぐ。鍵は保存した後、画面に出さない。 */
 export default function UberDirectConnect({ accountId, connection, onChanged, onClose }: {
@@ -23,6 +25,7 @@ export default function UberDirectConnect({ accountId, connection, onChanged, on
   onChanged: () => void
   onClose: () => void
 }) {
+  const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [stopping, setStopping] = useState(false)
@@ -41,29 +44,32 @@ export default function UberDirectConnect({ accountId, connection, onChanged, on
     description="LINE のデリバリーは、注文を受けられなくなります。これまでの注文は、デリバリーの履歴で見られます。"
     onConfirm={() => void run('解除', () => lineDeliveryApi.disconnect(accountId))} onCancel={() => { if (!busy) setStopping(false) }} />
 
-  return <Dialog open title={settled ? 'Uber Direct' : 'Uber Direct をつなぐ'} designWidth={600} footerAlign="center" cancelLabel="閉じる" busy={busy} error={error || undefined}
-    description="LINE で受けた注文を、Uber の配達員が届けます。配達の料金は、Uber からお店に請求されます。"
-    confirmLabel="つなぐ" confirmDisabled={!filled} confirmDisabledReason="3つの値を入れてください"
-    onConfirm={settled ? undefined : () => void run('Uber Direct をつなぐ操作', () => lineDeliveryApi.connect(accountId, keys), true)} onCancel={onClose}>
-    <div className={styles.group}>
+  return <Dialog open title={settled ? 'Uber Direct' : 'Uber Direct をつなぐ'} designWidth={600} cancelLabel="閉じる" busy={busy} error={error || undefined}
+    headerIcon={<img className={styles.logo} src="/service-icons/uber-direct.webp" alt="" width={40} height={40} />}
+    description="LINE で受けた注文を、配達パートナーがお届けします。配達の料金は、Uber からお店に請求されます。"
+    confirmLabel={settled ? 'デリバリーを開く' : 'つなぐ'} confirmDisabled={!settled && !filled} confirmDisabledReason="3つの値を入れてください"
+    onConfirm={settled ? () => router.push('/restaurant-test/delivery?view=settings') : () => void run('Uber Direct をつなぐ操作', () => lineDeliveryApi.connect(accountId, keys), true)} onCancel={onClose}>
+    <div className={styles.group} data-loose>
       {settled ? <>
-        <Notice tone="success">Uber Direct とつながっています。左のメニューの「デリバリー」で、メニューや値段を決められます。</Notice>
+        <Notice tone="success">Uber Direct とつながっています。左のメニューに「デリバリー」が出ます。</Notice>
         <p className={styles.text}>アカウント：末尾 {connection.customerIdTail ?? '—'}{connection.connectedAt ? `・${formatDate(connection.connectedAt, { style: 'list-day', fallback: '—' })} から` : ''}</p>
         <div className={styles.actions}>
-          <Button variant="primary" href="/restaurant-test/delivery?view=settings">デリバリーを開く</Button>
           <Button href="https://direct.uber.com" external>Uber Direct を開く</Button>
           <Button variant="danger-outline" disabled={connection.openOrders > 0} disabledReason={connection.openOrders > 0 ? `お届けが終わっていない注文が ${connection.openOrders} 件あります` : undefined} onClick={() => setStopping(true)}>連携を解除</Button>
         </div>
       </> : <>
         {connection.broken ? <Notice tone="warn">Uber Direct につながらなくなりました。3つの値を、もう一度入れてください。</Notice> : null}
-        <Steps label="Uber Direct をつなぐ手順" layout="guidance" steps={STEPS.map((label) => ({ label, state: 'todo' }))} />
-        <div className={styles.actions}><Button href="https://direct.uber.com" external>Uber Direct を開く</Button></div>
-          <Field label="Customer ID" required><TextField aria-label="Customer ID" autoComplete="off" value={keys.customerId} onChange={put('customerId')} /></Field>
-          <Field label="Client ID" required><TextField aria-label="Client ID" autoComplete="off" value={keys.clientId} onChange={put('clientId')} /></Field>
-          <Field label="Client Secret" required><TextField aria-label="Client Secret" type="password" autoComplete="off" value={keys.clientSecret} onChange={put('clientSecret')} /></Field>
-        <p className={styles.text}>まだ契約していない時は、開いた画面で申し込めます。Uber の審査があります。</p>
+        <Steps label="Uber Direct をつなぐ手順" layout="guidance" steps={[STEP_OPEN, STEP_KEYS].map((label) => ({ label, state: 'todo' }))} contents={{
+          [STEP_OPEN]: <div className={styles.actions}><Button href="https://direct.uber.com" external>Uber Direct を開く</Button></div>,
+          [STEP_KEYS]: <div className={styles.group} data-loose>
+            <Field label="Customer ID" required><TextField aria-label="Customer ID" autoComplete="off" value={keys.customerId} onChange={put('customerId')} /></Field>
+            <Field label="Client ID" required><TextField aria-label="Client ID" autoComplete="off" value={keys.clientId} onChange={put('clientId')} /></Field>
+            <Field label="Client Secret" required note="保存した後は、画面に出しません"><TextField aria-label="Client Secret" type="password" autoComplete="off" value={keys.clientSecret} onChange={put('clientSecret')} /></Field>
+          </div>,
+        }} />
+        <p className={styles.text}>まだ契約していない時は、開いた画面で申し込めます。</p>
       </>}
-      {connection.testMode ? <p className={styles.text}>いまは試験モードです。本物の配達員は来ません。</p> : null}
+      {connection.testMode ? <p className={styles.text}>いまは試験モードです。本物の配達は動きません。</p> : null}
     </div>
   </Dialog>
 }

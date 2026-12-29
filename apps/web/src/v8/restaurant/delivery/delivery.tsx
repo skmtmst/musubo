@@ -60,6 +60,7 @@ import SoldOutBoard, { IntakeStopDialog } from './bulk'
 import { intakeStopSelection } from './intake-stop-selection'
 import { DASH, errorMessage, formatClock, storeToday } from './format'
 import { useUberConnection } from './use-uber-connection'
+import { useLineDeliveryOn } from '@/lib/use-line-delivery-on'
 import DeliveryTabs, { isLineDeliveryView } from './line/tabs'
 import LineDeliveryScreen from './line'
 import styles from './delivery.module.css'
@@ -123,6 +124,11 @@ const subscribeSessionSnapshot = (listener: () => void) => {
   return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, listener)
 }
 const getServerSessionSnapshot = () => null
+
+/** Uber Direct をつないだ店の「受注」には、LINE の注文だけを出す。ほかの配達サービスと並べない。 */
+const directOnly = (data: DeliveryOrdersData): DeliveryOrdersData => data.services.some(({ service }) => service === 'line')
+  ? { ...data, services: data.services.filter(({ service }) => service === 'line'), orders: data.orders.filter(({ service }) => service === 'line') }
+  : data
 
 function DeliveryInner() {
   const searchParams = useSearchParams()
@@ -340,7 +346,7 @@ function DeliveryInner() {
     const run = async (): Promise<DeliveryOrdersData | null> => {
       try {
         const [orders, snapshot] = await Promise.all([
-          restaurantDeliveryApi.orders(requestedAccountId, { tab: requestedTab }),
+          restaurantDeliveryApi.orders(requestedAccountId, { tab: requestedTab }).then(directOnly),
           restaurantTestApi.snapshot(requestedAccountId).catch(() => null),
         ])
         if (requestId !== ordersRequestId.current) {
@@ -1008,7 +1014,9 @@ function DeliveryInner() {
     />
   ) : (<span className={styles.pendingStore} aria-hidden="true"><EntitySelect aria-label="店舗" noun="店舗" value="" onChange={() => {}} options={[]} disabled /></span>)
 
-  const lineOnly = Boolean(data?.services.length && data.services.every(({ service }) => service === 'line'))
+  /** Uber Direct をつないだ店。読み込み中も、ほかの配達サービスの案内を出さない。 */
+  const directOn = useLineDeliveryOn(selectedAccountId, true)
+  const lineOnly = data ? data.services.some(({ service }) => service === 'line') : directOn
   const picker = view === 'sold-out' || view === 'history' ? undefined : (
     <div className={styles.headActions}>
       {/* 絵の板の頭は「題 → 間 → 更新（印＋名 nDOMR）→ 品切れ設定 → 一括停止」の並び。 */}
@@ -1029,12 +1037,13 @@ function DeliveryInner() {
             <PackageX size={16} aria-hidden="true" />
             品切れ一括設定
           </Button>}
-          <span className={styles.intakeAction}>
+          {/* 1つだけの店は、札の［止める］で足りる。 */}
+          {lineOnly ? null : <span className={styles.intakeAction}>
             <Button variant="danger-outline" disabled={(loading && !data) || stopBusy || busyService !== null} lockedReason={loading && !data ? undefined : bulkStopReason} aria-description={loading && !data ? '読み込み中です' : undefined} title={loading && !data ? '読み込み中です' : undefined} onClick={() => openStop()}>
               <Pause size={16} aria-hidden="true" />
               受付をまとめて止める
             </Button>
-          </span>
+          </span>}
         </>
       ) : null}
     </div>
@@ -1052,7 +1061,7 @@ function DeliveryInner() {
       )
     }
     if ((loading || accountLoading) && !data) {
-      return <><DeliveryOverview data={null} uberConnectionStatus={null} canManage={canManage} intakeLockedReason={intakeLockedReason} busyService={null} onStopService={() => {}} onResumeService={() => {}} /><OrderStateTabs tab={tab} onTab={next => go({ tab: next === 'new' ? undefined : next })} /><ListState kind="loading" title="注文を読み込んでいます" /></>
+      return <>{directOn ? null : <DeliveryOverview data={null} uberConnectionStatus={null} canManage={canManage} intakeLockedReason={intakeLockedReason} busyService={null} onStopService={() => {}} onResumeService={() => {}} />}<OrderStateTabs tab={tab} onTab={next => go({ tab: next === 'new' ? undefined : next })} /><ListState kind="loading" title="注文を読み込んでいます" /></>
     }
     if (error && !data) {
       return <><OrderStateTabs tab={tab} onTab={next => go({ tab: next === 'new' ? undefined : next })} /><ListState
@@ -1158,9 +1167,8 @@ function DeliveryInner() {
   ) : ordersBody
 
   const detailOrder = currentDetail?.order ?? null
-  const hasLine = Boolean(data?.services.some(({ service }) => service === 'line'))
   /** Uber Direct をつないだ店は、左のメニューと同じ「デリバリー」の中の「受注」。 */
-  const title = hasLine && view === 'orders' ? 'デリバリー' : meta.title
+  const title = lineOnly && view === 'orders' ? 'デリバリー' : meta.title
   usePageTitle(title)
 
   return (
@@ -1172,7 +1180,7 @@ function DeliveryInner() {
       picker={picker}
     >
       {role !== null && !canManage ? <ReadOnlyNotice /> : null}
-      {hasLine && view === 'orders' ? <DeliveryTabs current="orders" /> : null}
+      {lineOnly && view === 'orders' ? <DeliveryTabs current="orders" /> : null}
       {lineOnly ? null : <>
         <BoundaryBanner note="デリバリー3社とは検証用の接続・本番の注文は流れません" />
         <Button onClick={() => preparing.open('Uber Eats の営業状態変更・メニュー同期')}>Uber Eats の対応範囲を見る</Button>

@@ -6,7 +6,7 @@ export interface ConnectionService {
   note: string
   /** `public/service-icons` の公式アイコン。無ければ共通の線のアイコンを出す。 */
   icon?: string
-  generic?: 'mail' | 'delivery'
+  generic?: 'mail'
   /** つなぐ画面。 */
   href?: string
   /** 別の画面へ行かず、この画面の窓でつなぐ物。 */
@@ -25,7 +25,7 @@ const RESTAURANT_SITES: ConnectionGenre = { title: '予約サイト', services: 
 ] }
 
 const DELIVERY: ConnectionGenre = { title: 'デリバリー', services: [
-  { key: 'uber-direct', name: 'Uber Direct', note: 'LINE で受けた注文を、Uber の配達員が届けます', generic: 'delivery', site: 'uber-direct' },
+  { key: 'uber-direct', name: 'Uber Direct', note: 'LINE で受けた注文を、配達パートナーがお届けします', icon: 'uber-direct', site: 'uber-direct' },
 ] }
 
 const SALON_SITES: ConnectionGenre = { title: '予約サイト・予定', services: [

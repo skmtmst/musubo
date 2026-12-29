@@ -104,12 +104,12 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   )
 }
 
-/** 配達員のいまの様子。見つからない時だけ、店の人がすることを出す。 */
+/** 配達のいまの様子。手配できない時だけ、店の人がすることを出す。 */
 function CourierBand({ courier }: { courier: DeliveryCourier }) {
   const { label, tone } = COURIER_WORDS[courier.stage]
   const when = courier.stage === 'to_store' && courier.pickupAt ? `${formatClock(courier.pickupAt)} ごろお店に着きます。`
     : courier.stage === 'to_customer' && courier.dropoffAt ? `${formatClock(courier.dropoffAt)} ごろお届けします。`
-      : courier.stage === 'returned' ? 'お客さまに会えませんでした。お客さまに連絡して、返金するか決めてください。' : courier.stage === 'not_found' ? 'もう一度探すか、注文をキャンセルして全額を返してください。' : ''
+      : courier.stage === 'returned' ? 'お客さまに会えませんでした。お客さまに連絡して、返金するか決めてください。' : courier.stage === 'not_found' ? 'もう一度手配するか、注文をキャンセルして全額を返してください。' : ''
   return <Notice tone={tone === 'danger' ? 'danger' : tone === 'warning' ? 'warn' : tone === 'success' ? 'success' : 'info'} density="compact" heading={label}
     action={courier.trackingUrl ? <Button size="compact" href={courier.trackingUrl} external>位置を見る</Button> : undefined}>{when}</Notice>
 }
@@ -234,7 +234,7 @@ export function OrderDetailDialog({
         <Button variant="danger-outline" disabled={busy} onClick={onCancelOrder}><Ban size={16} aria-hidden="true" />注文をキャンセルする</Button>
         <span className={styles.spacer} />
         <Button onClick={onClose} disabled={busy}>閉じる</Button>
-        <Button variant="primary" disabled={busy}>もう一度探す</Button>
+        <Button variant="primary" disabled={busy}>もう一度手配する</Button>
       </>
     }
     if (order.status === 'cooking') {
@@ -285,7 +285,7 @@ export function OrderDetailDialog({
       busy={busy}
       designNode="hjdqV"
       onCancel={onClose}
-      actions={actions}
+      actions={order?.service === 'line' ? <div className={styles.directActions}>{actions}</div> : actions}
     >
       {loading && !order ? (
         <ListState kind="loading" title="注文を読み込んでいます" />
@@ -305,7 +305,7 @@ export function OrderDetailDialog({
           ) : uberOrder ? (
             <Notice tone="info" density="compact">Uber Eats の準備完了・受け渡し済みは、店舗内の進行記録として更新します。</Notice>
           ) : null}
-          <div className={styles.detailHead}>
+          <div className={styles.detailHead} data-direct={order.service === 'line' || undefined}>
             <span className={styles.orderNumber}>{formatOrderNumber(order.orderNumber)}</span>
             {/*
               * 絵（hjdqV）を 1440 で測った結果（2026-10-11）：サービス札は点なし、状態札は点あり、
@@ -368,9 +368,9 @@ export function OrderDetailDialog({
               <span className={styles.itemName}>合計（税込）</span>
               <span className={styles.itemAmount}>{formatYen(order.totalAmount)}</span>
             </div>
-            {order.money ? <dl className={styles.detailFacts}>
+            {order.money ? <dl className={styles.detailFacts} data-money>
               <Fact label="うち配達料">{formatYen(order.money.customerFee)}</Fact>
-              <Fact label="Uber の配達料">{order.courier?.cost == null ? DASH : `${formatYen(order.courier.cost)}（Uber からお店へ請求）`}</Fact>
+              <Fact label="配達の料金">{order.courier?.cost == null ? DASH : `${formatYen(order.courier.cost)}`}</Fact>
               <Fact label="musubo の利用料">{formatYen(order.money.musuboFee)}</Fact>
               {order.money.refunded > 0 ? <Fact label="返金">{formatYen(order.money.refunded)}</Fact> : null}
             </dl> : null}
@@ -381,7 +381,7 @@ export function OrderDetailDialog({
               <Fact label="お名前">{order.destination.name}</Fact>
               <Fact label="住所">{order.destination.address}</Fact>
               <Fact label="電話">{order.destination.phone}</Fact>
-              <Fact label="配達員への伝言">{order.customerNote || DASH}</Fact>
+              <Fact label="配達への伝言">{order.customerNote || DASH}</Fact>
             </dl>
           </DialogField> : null}
 
@@ -488,7 +488,7 @@ export function CancelOrderDialog({
     >
       <OperationTargetSummary accounts={[{ id: accountId ?? '' }]} store={store ?? { id: '' }} />
       <p className={styles.dialogLead}>
-        {line ? `${subject}をキャンセルして、全額をお返しします。お客さまにはトークでお知らせします。配達員が決まった後は、Uber の取り消し料金がかかることがあります。` : `${subject}をキャンセルします。${serviceLabel}側のお客様にも通知され、この操作は取り消せません。`}
+        {line ? `${subject}をキャンセルして、全額をお返しします。お客さまにはトークでお知らせします。手配した後は、配達の取り消し料金がかかることがあります。` : `${subject}をキャンセルします。${serviceLabel}側のお客様にも通知され、この操作は取り消せません。`}
       </p>
       {/* 絵（dgeTy）の題に「任意」の札はない。理由は必ず選ばれている（既定あり）ので共通の
         * 欄の任意の引数で消す。 */}

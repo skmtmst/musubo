@@ -102,9 +102,10 @@ export function DestinationForm({ store, outside = false }: { store: string; out
       <TextField id="d-name" label="お名前" value="見本 花子" onChange={noop} />
       <AddressFields name="address" draft={FILLED} onChange={noop} />
       <TextField id="d-phone" label="電話番号" type="tel" value="090-0000-0000" onChange={noop} />
-      <div><LiffFieldLabel htmlFor="d-note" label="配達員への伝言" /><TextInput id="d-note" value="オートロックは201を呼んでください" onChange={noop} /></div>
+      <div><LiffFieldLabel htmlFor="d-note" label="配達への伝言" /><TextInput id="d-note" value="オートロックは201を呼んでください" onChange={noop} /></div>
     </div></Card>
     <Card><CheckboxField label="次回から入力を省く" note="お名前・お届け先・電話番号を、このお店でのご注文のために保存します。" checked={false} onChange={noop} /></Card>
+    <p className="text-xs leading-5 text-liff-sub">お名前・お届け先・電話番号・伝言は、配達のために Uber Direct へ渡します。お届けについてのお問い合わせに答える時も、共有することがあります。</p>
     <PrivacyNote />
   </Frame>;
 }
@@ -113,8 +114,9 @@ export function Confirm({ store, lines, quote, error }: { store: string; lines: 
   return <Frame title="ご注文の確認" store={store} onBack={noop} bar={<Button>お支払いへ進む（{yen(total(lines) + quote.fee)}）</Button>}>
     {error && <FieldError>{error}</FieldError>}
     <Card><div className="px-3.5 pt-3">{lines.map(({ dish, quantity }) => <p key={dish.id} className="flex justify-between gap-3 py-1 text-[13px] text-ink"><span>{dish.name} × {quantity}</span><span className="liff-num">{yen(dish.price * quantity)}</span></p>)}</div><Sums lines={lines} fee={quote.fee} included={quote.included} /></Card>
-    <Card><div className="flex items-start justify-between gap-3 p-3.5 text-[13px] leading-6 text-ink"><div><p className="font-bold">お届け先</p><p>見本 花子 様</p><p>〒158-0094 東京都世田谷区玉川1-2-3 見本マンション 201</p><p className="text-liff-sub">090-0000-0000</p></div><Button variant="inline-action">変更する</Button></div></Card>
+    <Card><div className="flex items-start justify-between gap-3 p-3.5 text-[13px] leading-6 text-ink"><div><p className="font-bold">お届け先</p><p>見本 花子 様</p><p>〒158-0094 東京都世田谷区玉川1-2-3</p><p>見本マンション 201</p><p className="text-liff-sub">090-0000-0000</p></div><Button variant="inline-action">変更する</Button></div></Card>
     <Card><div className="flex items-center justify-between p-3.5 text-[13px] text-ink"><span className="font-bold">お届けの目安</span><span>約{quote.minutes}分</span></div></Card>
+    <p className="text-xs leading-5 text-liff-sub">お届けは、Uber Direct の配達パートナーが行います。</p>
     <p className="text-xs leading-5 text-liff-sub">お店が受け付けるとお料理を作り始めます。その後の取り消しは、お店にご連絡ください。カードの番号は、お店にも musubo にも残りません。</p>
     <div className="flex flex-wrap justify-center gap-x-5 gap-y-2"><Button variant="link">特定商取引法に基づく表示</Button><Button variant="link">お店に問い合わせる</Button></div>
   </Frame>;
@@ -131,7 +133,7 @@ const TIMES = ['18:36', '18:58', '19:02', '19:14'];
 export function OrderStatus({ store, stage, lines, fee }: { store: string; stage: Stage; lines: Line[]; fee: number }) {
   const at = STAGES.findIndex(([key]) => key === stage);
   const all = stage === 'delivered';
-  return <Frame title="注文状況" store={store} history bar={stage === 'coming' ? <Button>配達員の位置を見る</Button> : all ? <Button>もう一度注文する</Button> : stage === 'waiting' ? <Button variant="secondary">注文を取り消す</Button> : <Button variant="secondary">トークへ戻る</Button>}>
+  return <Frame title="注文状況" store={store} history bar={stage === 'coming' ? <Button>配達の様子を見る</Button> : all ? <Button>もう一度注文する</Button> : stage === 'waiting' ? <Button variant="secondary">注文を取り消す</Button> : <Button variant="secondary">トークへ戻る</Button>}>
     <div className="px-1 text-center"><p className="text-xl font-bold text-ink">{HEAD[stage].title}</p><p className="mt-2 text-[13px] text-liff-sub">{HEAD[stage].body}</p></div>
     <Card><ol className={styles.steps}>{STAGES.map(([key, label], index) => { const done = all || index < at; return <li key={key} className={`${styles.step} ${done ? styles.done : index === at ? styles.now : ''}`}>
       <span className={styles.dot}>{done ? <Icon name="check" className="h-3.5 w-3.5" /> : index === at ? <Icon name="clock" className="h-3.5 w-3.5" /> : null}</span><span className={`pt-0.5 text-[13px] ${done || index === at ? 'font-bold text-ink' : 'text-liff-sub'}`}>{label}</span><span className="liff-num pt-0.5 text-xs text-liff-sub">{done ? TIMES[index] : ''}</span></li>; })}</ol></Card>
@@ -142,7 +144,7 @@ export function OrderStatus({ store, stage, lines, fee }: { store: string; stage
 
 export function Refunded({ store, kind, amount }: { store: string; kind: 'declined' | 'courier' | 'canceled'; amount: number }) {
   return <Frame title="注文状況" store={store} history bar={<Button variant="secondary">トークへ戻る</Button>}>
-    <StatusView icon="info" tone="muted" title={kind === 'declined' ? 'ご注文をお受けできませんでした' : kind === 'canceled' ? 'ご注文を取り消しました' : '配達員が見つかりませんでした'} body={`${kind === 'declined' ? 'お店の都合により、お受けできませんでした。\n' : kind === 'canceled' ? '' : 'ご注文を取り消しました。\n'}${kind === 'courier' ? `お支払いの${yen(amount)}は、全額お返しします。` : `${yen(amount)}は、お支払いになりません。`}`} />
+    <StatusView icon="info" tone="muted" title={kind === 'declined' ? 'ご注文をお受けできませんでした' : kind === 'canceled' ? 'ご注文を取り消しました' : '配達を手配できませんでした'} body={`${kind === 'declined' ? 'お店の都合により、お受けできませんでした。\n' : kind === 'canceled' ? '' : 'ご注文を取り消しました。\n'}${kind === 'courier' ? `お支払いの${yen(amount)}は、全額お返しします。` : `${yen(amount)}は、お支払いになりません。`}`} />
     <p className="text-center text-xs leading-5 text-liff-sub">{kind === 'courier' ? 'カードの明細に反映される日は、カード会社によって違います。' : 'カードの明細に一度出ることがありますが、請求はされません。'}</p>
   </Frame>;
 }

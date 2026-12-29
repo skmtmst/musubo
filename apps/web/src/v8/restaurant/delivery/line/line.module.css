@@ -2,6 +2,8 @@
 .body { display: flex; flex-direction: column; gap: var(--space-16); min-width: 0; margin: 0; padding: 0; border: 0; }
 .fields { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-16); }
 .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: var(--space-8); }
+.below { margin-top: var(--space-8); }
+.keep { white-space: nowrap; }
 .field { flex: 0 1 208px; min-width: 0; }
 .text { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-label); }
 .split { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-24); margin: 0; padding: var(--space-12); border-radius: var(--radius-control); background: var(--color-canvas-sunken); color: var(--color-ink); font-size: var(--text-label); }
@@ -18,6 +20,7 @@
 .gain { color: var(--color-ink); font-size: var(--text-label); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .compare { width: 100%; border-collapse: collapse; color: var(--color-ink); font-size: var(--text-label); font-variant-numeric: tabular-nums; }
 .compare th, .compare td { padding: var(--space-12) var(--space-8); border-top: 1px solid var(--color-hairline); text-align: right; }
+.compare :is(th, td) { padding-inline: 0; }
 .compare th[scope='row'] { font-weight: 400; text-align: left; }
 .compare thead th { border-top: 0; }
 .compare thead small { display: block; color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: 400; }

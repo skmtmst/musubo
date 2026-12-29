@@ -36,13 +36,13 @@ export const SERVICE_TONES: Record<DeliveryService, StatusBadgeTone> = {
   rocketnow: 'info',
 }
 
-/** 配達員の進み具合。店の人が次に何をするかが分かる言葉にする。 */
+/** 配達の進み具合。店の人が次に何をするかが分かる言葉にする。 */
 export const COURIER_WORDS: Record<CourierStage, { label: string; tone: StatusBadgeTone }> = {
-  finding: { label: '配達員を探しています', tone: 'info' },
-  to_store: { label: '配達員がお店へ', tone: 'info' },
+  finding: { label: '配達パートナーを手配中', tone: 'info' },
+  to_store: { label: 'お店へ向かっています', tone: 'info' },
   to_customer: { label: 'お届け中', tone: 'info' },
   delivered: { label: 'お届け済み', tone: 'success' },
-  not_found: { label: '配達員が見つかりません', tone: 'danger' },
+  not_found: { label: '配達を手配できません', tone: 'danger' },
   returned: { label: 'お店に戻ります', tone: 'warning' },
 }
 

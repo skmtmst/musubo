@@ -176,8 +176,8 @@ export default function HistoryBoard({
     ? `キャンセル・拒否を除く（キャンセル ${canceled}件）`
     : 'キャンセル・拒否を除く'
   const hasLine = Boolean(totals?.byService.some((item) => item.service === 'line'))
-  /* サービスの札は絵のとおり3つとも出す。LINE はつないだ店にだけ足す。その日に注文が無かったサービスは0件になる。 */
-  const byService = DELIVERY_SERVICES.filter((service) => service !== 'line' || hasLine).map((service) => {
+  /* サービスの札は絵のとおり3つとも出す。Uber Direct をつないだ店は LINE だけにし、ほかの配達サービスと並べない。その日に注文が無かったサービスは0件になる。 */
+  const byService = DELIVERY_SERVICES.filter((service) => (service === 'line') === hasLine).map((service) => {
     const row = totals?.byService.find((item) => item.service === service)
     return {
       service,
@@ -205,7 +205,7 @@ export default function HistoryBoard({
                 const next = DELIVERY_SERVICES.find((item) => item === value)
                 onServiceChange(next ?? '')
               }}
-              options={SERVICE_OPTIONS.filter((option) => option.value !== 'line' || hasLine)}
+              options={SERVICE_OPTIONS.filter((option) => !option.value || (option.value === 'line') === hasLine)}
             />
           </>
         )}

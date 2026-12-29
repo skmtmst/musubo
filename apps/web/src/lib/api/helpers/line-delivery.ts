@@ -7,7 +7,7 @@ export interface UberDirectConnection {
   connected: boolean
   /** つないだ後に、鍵が使えなくなった。 */
   broken: boolean
-  /** 本物の配達員が来ない試験の鍵。 */
+  /** 本物の配達が動かない試験の鍵。 */
   testMode: boolean
   customerIdTail: string | null
   connectedAt: string | null
@@ -22,55 +22,49 @@ export interface LineDeliverySettings {
   uberDirect: boolean
   payments: boolean
   legalNotice: boolean
-  /** 配達員が受け取りに行くお店。最初は1つの LINE アカウントで1店。 */
+  /** 配達パートナーが受け取りに行くお店。最初は1つの LINE アカウントで1店。 */
   store: { name: string; address: string | null; phone: string | null } | null
   hoursMode: 'business' | 'custom'
   opensAt: string
   closesAt: string
   prepMinutes: number
-  /** Uber の配達料がこの額までの所へ届ける。値段の最低も、この額で計算する。 */
+  /** 配達の料金がこの額までの所へ届ける。値段の最低も、この額で計算する。 */
   costLimit: number
   feeMode: DeliveryFeeMode
   fee: number
   freeOver: number
-  /** 比べる相手の Uber Eats の手数料（%・税別）。 */
-  uberEatsPercent: number
-  /** Uber Eats では、店の値段より何%高く売っているか。 */
-  uberEatsMarkup: number
-  /** Uber Eats で使っている広告と割引の費用（売上に対する%）。利益の比べ方だけに使い、値段の最低には入れない。 */
-  uberEatsAdPercent: number
+  /** 1品売れた時に、店の値段の何%を手元に残したいか。値段の最低と、利益の「残したい額」に使う。 */
+  keepPercent: number
   /** 運営が決める musubo の利用料（%）。未設定の間は受け付けられない。 */
   ratePercent: number | null
   menus: LineDeliveryMenu[]
 }
 /** カード決済の手数料（%）。 */
 const CARD_PERCENT = 3.6
-type PriceRule = Pick<LineDeliverySettings, 'feeMode' | 'fee' | 'costLimit' | 'uberEatsPercent' | 'uberEatsMarkup' | 'ratePercent'>
+type PriceRule = Pick<LineDeliverySettings, 'feeMode' | 'fee' | 'costLimit' | 'keepPercent' | 'ratePercent'>
 const lineKeeps = (rule: PriceRule) => 1 - (CARD_PERCENT + (rule.ratePercent ?? 0)) / 100
 /** 配達料のうち、お店が払う分。お客さまの配達料にかかるカード決済の手数料も入れる。一番遠い所で数える。 */
 const shopShare = (rule: PriceRule, customerFee: number) => rule.costLimit - customerFee * (1 - CARD_PERCENT / 100)
 export const customerFee = (rule: PriceRule) => rule.feeMode === 'customer' ? rule.costLimit : rule.feeMode === 'included' ? 0 : Math.min(rule.fee, rule.costLimit)
 
-/** 1品だけ売れた時に、お店の手元に残る額。 */
-export const uberEatsNet = (price: number, rule: PriceRule) => Math.floor(price * (1 + rule.uberEatsMarkup / 100) * (1 - rule.uberEatsPercent * 1.1 / 100))
+/** 1品売れた時に、お店が手元に残したい額。 */
+export const keepTarget = (price: number, rule: Pick<PriceRule, 'keepPercent'>) => Math.round(price * rule.keepPercent / 100)
+/** 一番遠い所へ1品だけ届けた時に、お店の手元に残る額。 */
 export const lineNet = (linePrice: number, rule: PriceRule) => Math.floor(linePrice * lineKeeps(rule) - shopShare(rule, customerFee(rule)))
 
 /**
- * LINE で出す値段の最低。一番遠い所へ1品だけ届けても、Uber Eats で売った時より手元に残る額が減らない。
- * どの料理もこれを守れば、何品の注文でも Uber Eats より安くならない。お客さまの注文に最低額を付けずに済む。
+ * LINE で出す値段の最低。一番遠い所へ1品だけ届けても、お店が決めた「残したい額」が手元に残る。
+ * どの料理もこれを守れば、何品の注文でも残したい額を下回らない。お客さまの注文に最低額を付けずに済む。
  */
-export function priceFloor(price: number, rule: PriceRule): number {
-  const uberEats = price * (1 + rule.uberEatsMarkup / 100) * (1 - rule.uberEatsPercent * 1.1 / 100)
-  return Math.ceil((uberEats + shopShare(rule, customerFee(rule))) / lineKeeps(rule) / 10) * 10
-}
+export const priceFloor = (price: number, rule: PriceRule) => Math.ceil((keepTarget(price, rule) + shopShare(rule, customerFee(rule))) / lineKeeps(rule) / 10) * 10
 
-/** 「○円以上は0円」にできる額の最低。0円の時はお店が配達料を全部払うので、そこでも Uber Eats を下回らないようにする。 */
+/** 「○円以上は0円」にできる額の最低。0円の時はお店が配達料を全部払うので、そこでも残したい額を下回らないようにする。 */
 export function freeOverFloor(menus: LineDeliveryMenu[], rule: PriceRule): number {
-  const shares = menus.filter((menu) => menu.shown && !menu.alcohol).map((menu) => lineKeeps(rule) - menu.price * (1 + rule.uberEatsMarkup / 100) * (1 - rule.uberEatsPercent * 1.1 / 100) / menu.linePrice)
+  const shares = menus.filter((menu) => menu.shown && !menu.alcohol).map((menu) => lineKeeps(rule) - keepTarget(menu.price, rule) / menu.linePrice)
   const least = Math.min(...shares)
   return shares.length === 0 || least <= 0 ? 0 : Math.ceil(rule.costLimit / least / 100) * 100
 }
-/** 届け終えた LINE の注文1件のお金。比べる条件は、注文した時の物を残しておく。 */
+/** 届け終えた LINE の注文1件のお金。残したい割合は、注文した時の物を残しておく。 */
 export interface ProfitOrder {
   id: string
   orderNumber: string
@@ -79,22 +73,15 @@ export interface ProfitOrder {
   /** 商品の代金（LINE の値段）と、お客さまの配達料。 */
   items: number
   customerFee: number
-  /** 実際にかかった額。Uber・決済会社・musubo の記録から。 */
+  /** 実際にかかった額。配達・決済会社・musubo の記録から。 */
   courierCost: number
   cardFee: number
   musuboFee: number
   /** 同じ料理の店の値段の合計。 */
   shopPrice: number
-  uberEats: { percent: number; markup: number; adPercent: number }
+  keepPercent: number
 }
 export const lineKept = (order: ProfitOrder) => order.items + order.customerFee - order.courierCost - order.cardFee - order.musuboFee
-/** 同じ料理を Uber Eats で受けていた時。実際の注文ではないので、いつも概算。 */
-export function uberEatsEstimate({ shopPrice, uberEats }: Pick<ProfitOrder, 'shopPrice' | 'uberEats'>): { sales: number; fee: number; ads: number; kept: number } {
-  const sales = Math.round(shopPrice * (1 + uberEats.markup / 100))
-  const fee = Math.round(sales * uberEats.percent * 1.1 / 100)
-  const ads = Math.round(sales * uberEats.adPercent / 100)
-  return { sales, fee, ads, kept: sales - fee - ads }
-}
 type Reply<T> = { success: true; data: T }
 const query = (accountId: string) => `?account_id=${encodeURIComponent(accountId)}`
 
