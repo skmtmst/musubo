@@ -154,7 +154,7 @@ export function OrderStatus({ store, stage, lines, fee }: { store: string; stage
     <div className="px-1 text-center"><p className="text-xl font-bold text-ink">{HEAD[stage].title}</p><p className="mt-2 text-[13px] text-liff-sub">{HEAD[stage].body}</p></div>
     <Card><ol className={styles.steps}>{STAGES.map(([key, label], index) => { const done = all || index < at; return <li key={key} className={`${styles.step} ${done ? styles.done : index === at ? styles.now : ''}`}>
       <span className={styles.dot}>{done ? <Icon name="check" className="h-3.5 w-3.5" /> : index === at ? <Icon name="clock" className="h-3.5 w-3.5" /> : null}</span><span className={`pt-0.5 text-[13px] ${done || index === at ? 'font-bold text-ink' : 'text-liff-sub'}`}>{label}</span><span className="liff-num pt-0.5 text-xs text-liff-sub">{done ? TIMES[index] : ''}</span></li>; })}</ol></Card>
-    <Card><p className="liff-num px-3.5 pt-3 text-xs text-liff-sub">注文番号 LINE-1024</p><div className="px-3.5 pt-1">{lines.map(({ dish, quantity, extras }) => <p key={dish.id} className="flex justify-between py-1 text-[13px] text-ink"><span>{dish.name} × {quantity}<Extras extras={extras} /></span><span className="liff-num">{yen(unit({ dish, extras }) * quantity)}</span></p>)}</div><Sums lines={lines} fee={fee} /></Card>
+    <Card><p className="liff-num px-3.5 pt-3 text-xs text-liff-sub">注文番号 1229-04</p><div className="px-3.5 pt-1">{lines.map(({ dish, quantity, extras }) => <p key={dish.id} className="flex justify-between py-1 text-[13px] text-ink"><span>{dish.name} × {quantity}<Extras extras={extras} /></span><span className="liff-num">{yen(unit({ dish, extras }) * quantity)}</span></p>)}</div><Sums lines={lines} fee={fee} /></Card>
     <div className="flex justify-center"><Button variant="link">お店に問い合わせる</Button></div>
   </Frame>;
 }
@@ -183,6 +183,6 @@ export function Payment({ store, amount, state = 'input' }: { store: string; amo
 export function LoadFailed({ store }: { store: string }) { return <Frame title="デリバリー" store={store} bar={<Button>もう一度読み込む</Button>}><StatusView icon="info" tone="muted" title="メニューを表示できませんでした" body="電波の良い所で、もう一度お試しください。" /></Frame>; }
 
 export function History({ store }: { store: string }) {
-  const rows = [['配達中', 'info', '12/29 18:32・LINE-1024', 'ジビエのミートソース × 2', 4100], ['お届け済み', 'confirmed', '12/20 19:05・LINE-0988', 'ジビエのミートソース × 1', 2300], ['返金済み', 'neutral', '12/12 18:40・LINE-0951', '季節のサラダ × 2', 3100]] as const;
+  const rows = [['配達中', 'info', '12/29 18:32・注文番号 1229-04', 'ジビエのミートソース × 2', 4100], ['お届け済み', 'confirmed', '12/20 19:05・注文番号 1220-05', 'ジビエのミートソース × 1', 2300], ['返金済み', 'neutral', '12/12 18:40・注文番号 1212-03', '季節のサラダ × 2', 3100]] as const;
   return <Frame title="注文履歴" store={store} onBack={noop}><div className="space-y-3">{rows.map(([label, tone, meta, name, sum]) => <Card key={meta}><div className="grid gap-3 p-3.5"><div className="flex items-center justify-between"><Badge tone={tone} size="md">{label}</Badge><span className="liff-num text-xs text-liff-sub">{meta}</span></div><p className="text-[13px] font-semibold text-ink">{name}<span className="block text-xs font-normal text-liff-sub">{yen(sum)}</span></p><Button variant="compact-secondary">{label === '配達中' ? '注文状況を見る' : '内容を見る'}</Button></div></Card>)}</div></Frame>;
 }

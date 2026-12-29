@@ -1,7 +1,7 @@
 /* 押すと詳細が開く一覧。受注と、メニューと値段で同じ形を使う。 */
 .rows { margin: 0; padding: 0; list-style: none; }
 .row { display: grid; align-items: center; column-gap: var(--space-24); min-height: 88px; padding: var(--space-16) var(--space-24); color: var(--color-ink); cursor: pointer; }
-.row[data-kind='order'] { grid-template-columns: 88px minmax(0, 1fr) 184px 88px 168px 20px; }
+.row[data-kind='order'] { grid-template-columns: 88px 80px minmax(0, 1fr) 184px 88px 168px 20px; }
 .row[data-kind='menu'] { grid-template-columns: 56px minmax(0, 1fr) 184px 112px 20px; }
 .row[data-fixed] { cursor: default; }
 .row + .row { border-top: 1px solid var(--color-hairline); }
@@ -14,7 +14,7 @@
 .what { min-width: 0; }
 .what strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 22px; font-weight: 600; }
 .what small, .state small { margin-top: var(--space-4); }
-.what small span { white-space: nowrap; }
+.id { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .price { text-align: right; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .row .price small[data-low] { margin-top: var(--space-4); color: var(--color-danger); }
 .next { display: grid; cursor: default; }
@@ -22,15 +22,18 @@
 .go { color: var(--color-ink-secondary); }
 @media (max-width: 1100px) {
   .row { gap: var(--space-8) var(--space-12); min-height: 0; padding: var(--space-16); }
-  .row[data-kind='order'] { grid-template-columns: minmax(0, 1fr) auto; }
+  .row[data-kind='order'] { grid-template-columns: auto minmax(0, 1fr) auto; }
   .due { display: flex; align-items: baseline; gap: var(--space-8); }
   .due small { white-space: nowrap; }
-  .row[data-kind='order'] .due { grid-area: 1 / 1 / auto / 3; justify-self: start; }
-  .row[data-kind='order'] .state { grid-area: 1 / 1 / auto / 3; justify-self: end; text-align: right; }
+  .row[data-kind='order'] .due { grid-area: 1 / 1 / auto / 4; justify-self: start; }
+  .row[data-kind='order'] .state { grid-area: 1 / 1 / auto / 4; justify-self: end; text-align: right; }
   .what strong { white-space: normal; }
-  .row[data-kind='order'] .what { grid-area: 2 / 1; }
-  .row[data-kind='order'] .price { grid-area: 2 / 2; align-self: start; }
-  .next { grid-area: 3 / 1 / auto / 3; margin-top: var(--space-4); }
+  .row[data-kind='order'] .what { display: contents; }
+  .row[data-kind='order'] .what strong { grid-area: 2 / 1 / auto / 3; }
+  .row[data-kind='order'] .what small { grid-area: 3 / 2; margin: 0; }
+  .id { grid-area: 3 / 1; color: var(--color-ink-secondary); font-size: var(--text-caption); }
+  .row[data-kind='order'] .price { grid-area: 2 / 3; align-self: start; }
+  .next { grid-area: 4 / 1 / auto / 4; margin-top: var(--space-4); }
   .next[data-empty], .go { display: none; }
   .row[data-kind='menu'] { grid-template-columns: 56px minmax(0, 1fr) auto; }
   .row[data-kind='menu'] .what { grid-area: 1 / 2 / auto / 4; }

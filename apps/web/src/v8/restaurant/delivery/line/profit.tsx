@@ -9,6 +9,7 @@ import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import { lineDeliveryApi, deliveryShare, orderFees, orderProfit, type ProfitOrder } from '@/lib/api/helpers/line-delivery'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import { yen } from './prices'
+import { formatOrderNumber } from '../format'
 import styles from './line.module.css'
 
 const sum = <T,>(rows: T[], pick: (row: T) => number) => rows.reduce((total, row) => total + pick(row), 0)
@@ -63,9 +64,9 @@ export default function LineProfit({ accountId }: { accountId: string }) {
     </Card>
     <Card appearance="outlined" layout="vertical" padding="default" gap="normal">
       <SectionHeader title="注文別の明細" />
-      {narrow ? <ul className={styles.rows}>{orders.map((order) => <li key={order.id} className={styles.row}><span className={styles.words}>{order.summary}<small>{day(order.at)}・{order.orderNumber}</small><small>総売上 {yen(order.items)}・手数料 {yen(orderFees(order))}</small></span><span className={styles.gain}><small>純利益</small><strong>{yen(orderProfit(order))}</strong></span></li>)}</ul>
+      {narrow ? <ul className={styles.rows}>{orders.map((order) => <li key={order.id} className={styles.row}><span className={styles.words}>{order.summary}<small>{day(order.at)}・{formatOrderNumber(order.orderNumber)}</small><small>総売上 {yen(order.items)}・手数料 {yen(orderFees(order))}</small></span><span className={styles.gain}><small>純利益</small><strong>{yen(orderProfit(order))}</strong></span></li>)}</ul>
         : <DataTable columnSizing="content" label="注文別の明細"><thead><TableHeadRow><Th>日時</Th><Th>注文番号</Th><Th grow>注文内容</Th><Th align="right">総売上</Th><Th align="right">手数料</Th><Th align="right">純利益</Th></TableHeadRow></thead>
-          <tbody>{orders.map((order) => <Tr key={order.id}><Td>{day(order.at)}</Td><Td>{order.orderNumber}</Td><Td grow>{order.summary}</Td><Td align="right">{yen(order.items)}</Td><Td align="right">{yen(orderFees(order))}</Td><Td align="right"><strong>{yen(orderProfit(order))}</strong></Td></Tr>)}</tbody></DataTable>}
+          <tbody>{orders.map((order) => <Tr key={order.id}><Td>{day(order.at)}</Td><Td>{formatOrderNumber(order.orderNumber)}</Td><Td grow>{order.summary}</Td><Td align="right">{yen(order.items)}</Td><Td align="right">{yen(orderFees(order))}</Td><Td align="right"><strong>{yen(orderProfit(order))}</strong></Td></Tr>)}</tbody></DataTable>}
     </Card>
   </>
 }

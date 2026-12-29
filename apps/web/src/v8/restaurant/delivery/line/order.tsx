@@ -1,6 +1,5 @@
 import { MessageCircle, Phone, Printer } from 'lucide-react'
 import Button from '@/components/shared/button'
-import CopyTextButton from '@/components/shared/copy-text-button'
 import Notice from '@/components/shared/notice'
 import TextLink from '@/components/shared/text-link'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
@@ -77,8 +76,7 @@ export default function LineOrder({ order, items }: { order: Order; items: Deliv
         <p className={styles.place}>{order.destination.name}<span>{order.destination.address}</span><span>{order.destination.phone}</span>{order.customerNote ? <span>伝言：{order.customerNote}</span> : null}</p>
         <div className={styles.actions}>
           {order.customer?.friendId ? <Button size="compact" href={`/chats?friend=${encodeURIComponent(order.customer.friendId)}`}><MessageCircle size={16} aria-hidden="true" />トークで連絡</Button> : null}
-          {phone ? <Button size="compact" href={`tel:${order.destination.phone.replace(/[^0-9+]/g, '')}`}><Phone size={16} aria-hidden="true" />電話をかける</Button>
-            : <CopyTextButton variant="secondary" size="standard" value={order.destination.phone} label="番号をコピー" aria-label="お客さまの電話番号をコピー" />}
+          {phone ? <Button size="compact" href={`tel:${order.destination.phone.replace(/[^0-9+]/g, '')}`}><Phone size={16} aria-hidden="true" />電話をかける</Button> : null}
         </div>
       </> : null}
     </section>

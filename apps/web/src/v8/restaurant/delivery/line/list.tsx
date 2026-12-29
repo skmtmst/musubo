@@ -57,7 +57,8 @@ function Row({ order, nowMs, actions }: { order: DeliveryOrderSummary; nowMs: nu
   const onKey = (event: KeyboardEvent<HTMLLIElement>) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); open() } }
   return <li className={styles.row} data-kind="order" role="link" tabIndex={0} aria-label={`${order.customer ? `${order.customer.name} 様・` : ''}注文${order.orderNumber}の詳細を開く`} onClick={open} onKeyDown={onKey}>
     <span className={styles.due} data-soon={time.soon || undefined}><strong>{time.at}</strong><small>{time.left}</small></span>
-    <span className={styles.what}><strong>{order.itemSummary || DASH}</strong><small>{order.customer ? `${order.customer.name} 様　` : ''}<span>{formatOrderNumber(order.orderNumber)}</span></small></span>
+    <span className={styles.id}>{formatOrderNumber(order.orderNumber)}</span>
+    <span className={styles.what}><strong>{order.itemSummary || DASH}</strong>{order.customer ? <small>{order.customer.name} 様</small> : null}</span>
     <span className={styles.state}><StatusBadge tone={now.tone} size="delivery">{now.label}</StatusBadge>{now.note ? <small>{now.note}</small> : null}</span>
     <span className={styles.price}>{formatYen(order.totalAmount)}</span>
     <span className={styles.next} onClick={(event) => event.stopPropagation()} data-empty={next ? undefined : ''}>{next}</span>
