@@ -299,7 +299,7 @@ export type {
 export {
   LINE_RETRY_KEY_VALIDITY_MS, cancelFriendReminder, cancelReminderRegistrant, cancelV6RemindersForSource, claimReminderDeliveryRun, completeReminderDeliveryRunStatement,
   completeReminderIfDone, createReminder, createReminderStep, createReminderWithDraftVersion, prepareReminderDraftCreation, prepareReminderDraftSave, deleteReminder, deleteReminderStep,
-  enrollFriendInReminder, enrollFriendsInReminderOnce, failReminderDeliveryRun, friendFieldReminderTargetStatements, getFriendFieldReminders, getFriendReminderSendGate,
+  enrollFriendInReminder, enrollFriendsInReminderOnce, failReminderDeliveryRun, friendFieldReminderTargetStatements, getFriendFieldReminders, bookingPolicyGateSql, getFriendReminderSendGate,
   getFriendReminderStatus, getFriendReminders, getFriendsWithFieldValuePage, getOneTimeFriendFieldReminderRegistrants, getPendingReminderDeliveries, getReminderById,
   getReminderDeliveryRunById, getReminderDeliveryRunSentPayload, getReminderDeliveryRunSummary, getReminderDeliveryStepSummaries, getReminderDraftVersion, getReminderPublishedVersion,
   getReminderRegistrantById, getReminderSteps, getReminderVersionById, getReminderVersionSteps, getReminders, getRemindersByIds,
@@ -1192,14 +1192,14 @@ export {
   markRegistrationApplicationContacted, markRegistrationApplicationInviteSent,
 } from './registration-applications.js';
 export {
-  acceptAgencyInvite, addAgencyRewardTerm, agencyOverviews, assignTenantAgency, cancelAgencyPayout, createAgency,
+  acceptAgencyInvite, agencyOverviews, assignTenantAgency, cancelAgencyPayout, chooseRewardPattern, createAgency, createRewardPattern, deleteRewardPattern,
   getAgency, getAgencyByEmail, getAgencyByInvite, getAgencyByLinkCode, getAgencyByStaffId, getTenantAgency,
-  listAgencies, listAgencyRewardTerms, recordAgencyPayout, renewAgencyLink, setAgencyInvite, setAgencyStatus,
-  syncAgencyRewards, updateAgencyInfo,
+  listAgencies, listRewardPatterns, recordAgencyActiveCounts, recordAgencyPayout, renewAgencyLink, setAgencyInvite, setAgencyStatus, setStandardRewardPattern,
+  syncAgencyRewards, updateAgencyInfo, updateRewardPattern,
   recordHeadquartersCharge,
 } from './agencies.js';
-export type { AgencyOverview, AgencyWithState, RewardBase, RewardMonth, RewardTerm } from './agencies.js';
-export { jstMonthOf, latestEffective } from './agency-reward-rules.js';
+export type { AgencyOverview, AgencyWithState, RewardBase, RewardMonth, RewardPattern, RewardTerm, RewardTier } from './agencies.js';
+export { jstMonthOf } from './agency-reward-rules.js';
 export type { RegistrationApplication, RegistrationApplicationStatus } from './registration-applications.js';
 export {
   activateMusuboPricingCondition, approveRegistrationWithMusuboCondition,

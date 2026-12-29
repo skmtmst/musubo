@@ -704,7 +704,8 @@
     "v8/hq/settings-nav.tsx",
     "v8/hq/settings.tsx",
     "v8/hq/support-detail.tsx",
-    "v8/hq/support.tsx"
+    "v8/hq/support.tsx",
+    "v8/hq/unpaid-card.tsx"
   ],
   "v8-hq-attention": [
     "v8/hq-attention/attention.tsx"

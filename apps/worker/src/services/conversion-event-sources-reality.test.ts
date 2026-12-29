@@ -511,13 +511,17 @@ describe('起点5: 予約が確定した (reservation_confirmed)', () => {
 
   function setupBooking(status: string) {
     setupMenuAndStaff();
+    // 承認待ちの期限（申込から24時間・開始時刻）に掛からない、申し込んだ直後の予約にする。
+    const requestedAt = new Date();
+    const startsAt = new Date(requestedAt.getTime() + 7 * 24 * 60 * 60_000).toISOString();
+    const endsAt = new Date(requestedAt.getTime() + (7 * 24 + 1) * 60 * 60_000).toISOString();
     sqlite.exec(`
       INSERT INTO bookings
         (id, line_account_id, friend_id, staff_id, menu_id, starts_at, ends_at, block_ends_at,
          status, price_at_booking, requested_at)
       VALUES ('booking-1', 'account-a', 'friend-1', 'staff-1', 'menu-1',
-              '2026-12-01T01:00:00.000Z', '2026-12-01T02:00:00.000Z', '2026-12-01T02:00:00.000Z',
-              '${status}', 8000, '2026-11-01T00:00:00.000Z');
+              '${startsAt}', '${endsAt}', '${endsAt}',
+              '${status}', 8000, '${requestedAt.toISOString()}');
     `);
   }
 

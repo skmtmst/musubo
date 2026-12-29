@@ -22,6 +22,8 @@ export default {
     representative: "代表取締役 山本 恭平",
     address: "東京都世田谷区上野毛４丁目２２番２号カヤカミノゲ１Ｆ",
     phone: "公式LINEの窓口からご請求いただいた場合、遅滞なく電話番号を開示します。",
+    /** 電気通信事業の届出番号（2026-11-09 届出、2026-11-19 総務省の通知）。 */
+    telecomFilingNumber: "A-08-24668",
     supportLineUrl: "https://lin.ee/nITNIsa",
     supportHours:
       "公式LINEは24時間受付。返信は平日10:00〜18:00（土日祝・年末年始を除く）。",

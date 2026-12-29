@@ -1,10 +1,12 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { emptyHoursWorkspace, type HoursWorkspace, type HoursWorkspaceData } from '@line-crm/shared'
+import { HOURS_WEEKDAYS, emptyHoursWorkspace, type HoursWorkspace, type HoursWorkspaceData } from '@line-crm/shared'
 import { restaurantGoogleApi, type GoogleProfileData, type GoogleChange } from '@/lib/restaurant-google-api'
 import { guideDraftKey, readGuideDraft, writeGuideDraft } from '@/lib/scoped-guide-draft'
 import { useAutosaveHeld } from '@/lib/use-autosave-held'
 import { errorMessage } from './format'
+import { ApiError } from '@/lib/api/transport/errors'
+import { weeklyDayKnown } from './format'
 import { importServices } from './hours-model'
 
 type HoursDraft = { version: number; workspace: HoursWorkspace }
@@ -93,6 +95,8 @@ export function useHoursWorkspace(accountId:string, retainDraft = false) {
  },[accountId])
  const review=useCallback(async()=>{
   const myScope=scopeGen.current
+  const draft=current.current.draft
+  if(data&&draft.weekly&&HOURS_WEEKDAYS.some(day=>!draft.confirmedWeekdays?.includes(day)&&!weeklyDayKnown(data.profile,draft.weekly!,day)))throw new ApiError(400,'7曜日すべての営業時間を入れてください。')
   await flush()
   if(scopeGen.current!==myScope)return []
   const w=current.current
@@ -101,7 +105,7 @@ export function useHoursWorkspace(accountId:string, retainDraft = false) {
   if(scopeGen.current!==myScope)return []
   const ordered=[...response.changes].sort((a,b)=>(a.kind==='special_hours'?0:a.kind==='regular_hours'?1:2)-(b.kind==='special_hours'?0:b.kind==='regular_hours'?1:2))
   const next={...w,holidayManagedDates:response.holidayManagedDates??w.holidayManagedDates,draft:{...w.draft,reviewIds:ordered.map(c=>c.id)}};update(next);await persist(next,'営業時間の変更案を確認');if(scopeGen.current!==myScope)return [];setChanges(ordered);return ordered
- },[accountId,flush,persist,update])
+ },[accountId,data,flush,persist,update])
  const complete=useCallback(async(google=true)=>{
   const myScope=scopeGen.current
   const next={...current.current,draft:emptyHoursWorkspace().draft};update(next);await persist(next,google?'Googleへ営業時間の変更を送信':'営業時間の設定を保存')

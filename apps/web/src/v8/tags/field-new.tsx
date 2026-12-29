@@ -151,6 +151,13 @@ export default function FieldNew() {
         : undefined}
       siblings={existingGeneration === generation ? existing : []}
       siblingsReady={existingGeneration === generation && existingState === 'ready'}
+      siblingsBlockedReason={
+        existingGeneration === generation && existingState === 'error'
+          ? '既存の項目を読み直してから作成できます。'
+          : existingGeneration !== generation || existingState === 'loading'
+            ? '既存の項目を読み込んでいます。完了するまでお待ちください。'
+            : undefined
+      }
       saving={saving}
       error={error}
       backHref={back ?? '/tags?tab=fields'}

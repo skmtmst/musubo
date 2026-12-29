@@ -103,6 +103,7 @@ export default function FieldEditor({
   onCreateFolder,
   siblings,
   siblingsReady,
+  siblingsBlockedReason,
   saving,
   error,
   notices,
@@ -125,6 +126,8 @@ export default function FieldEditor({
   siblings: FriendField[]
   /** 既存項目を読めていない間の保存は送らない。 */
   siblingsReady: boolean
+  /** 既存項目を読めていない間に保存ボタンへ渡す理由。 */
+  siblingsBlockedReason?: string
   saving: boolean
   error?: string
   /** 板の上に出す知らせ（読み込み失敗・版の衝突など）。 */
@@ -371,7 +374,7 @@ export default function FieldEditor({
             type="button"
             variant="primary"
             disabled={saving || folderCreating || locked || (mode === 'create' && !siblingsReady)}
-            disabledReason={folderCreating ? 'フォルダを作成中です。完了するまでお待ちください。' : undefined}
+            disabledReason={folderCreating ? 'フォルダを作成中です。完了するまでお待ちください。' : mode === 'create' && !siblingsReady ? siblingsBlockedReason : undefined}
             onClick={submit}
             busy={saving}
             busyLabel={mode === 'create' ? '作成中…' : '保存中…'}

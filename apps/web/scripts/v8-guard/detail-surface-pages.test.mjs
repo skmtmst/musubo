@@ -152,6 +152,15 @@ async function checkFollowupPreview(page, width) {
   await page.setViewportSize({width,height:1100})
 }
 
+/** 案内役は、詳細が開いてから少し遅れて右端へよける。場所と印が0.4秒変わらなくなるまで待つ。よけなければ、後の判定で落ちる。 */
+const waitForMascotAtRest = (page) => page.waitForFunction(() => {
+  const mascot = document.querySelector('[data-musubot]')
+  const box = mascot?.getBoundingClientRect()
+  const now = mascot ? [box.left, box.top, mascot.hasAttribute('data-tucked'), mascot.hasAttribute('data-moving')].join() : 'none'
+  if (window.__mascotAtRest?.now !== now) window.__mascotAtRest = { now, since: performance.now() }
+  return !mascot?.hasAttribute('data-moving') && performance.now() - window.__mascotAtRest.since >= 400
+}, null, { timeout: 10_000 })
+
 for (const width of [1152,1440]) test(`実際の詳細面と届き方プレビューを測る ${width}`, async () => {
 
   assert.ok(existsSync(join(root,'version.json')), 'AIと飲食店の検査用フラグを有効にした本番形式buildが必要')
@@ -193,7 +202,7 @@ for (const width of [1152,1440]) test(`実際の詳細面と届き方プレビ�
         // 縦積みを持つ詳細はページの下側にも置かれる。実際に操作帯まで送り、切れも測る。
         const stackedActions = panel.locator('[data-detail-actions][data-action-layout="stacked"]')
         if (item.key === 'form-responses') assert.equal(await stackedActions.count(), 1, '回答の詳細は共通の縦積み口を使う')
-        if (await stackedActions.count()) await stackedActions.scrollIntoViewIfNeeded()
+        if (await stackedActions.count()) { await stackedActions.scrollIntoViewIfNeeded(); await waitForMascotAtRest(page) }
         assert.equal(await page.evaluate(()=>localStorage.getItem('lh_staff_role')),'owner',item.key)
         assert.deepEqual(await page.evaluate(scanDetailSurfaces),[],`${item.key} ${width}`)
         if (item.key==='staff-calendar') {

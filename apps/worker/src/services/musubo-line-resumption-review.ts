@@ -103,8 +103,9 @@ export async function getMusuboLineResumptionReview(db: D1Database, tenantId: st
       interval: billing.billing_interval };
   }
   const covering = (invoices.results ?? []).find((row) => row.subscription_id === billing.core_subscription_id && row.status === 'paid'
-    && row.amount_due > 0 && row.amount_paid >= row.amount_due
-    && row.period_start && row.period_end
+    && row.amount_paid >= row.amount_due && row.period_start && row.period_end
+    // A zero-yen invoice covers a period only after the free trial (a 100% discount).
+    && (row.amount_due > 0 || Date.parse(row.period_start) >= Date.parse(firstChargeAt))
     && Date.parse(row.period_start) <= nowEpoch && Date.parse(row.period_end) > nowEpoch);
   if (covering?.period_end) {
     const renewalAt = covering.period_end;
@@ -135,7 +136,7 @@ export async function getMusuboLineResumptionOffer(env: WorkerBindings, tenantId
   if (!billing) throw new Error('Resumption contract is unavailable');
   const line = await env.DB.prepare(`SELECT line_account_id,google_business_count,instagram_count
     FROM musubo_line_usage WHERE tenant_id=? AND status='ended'
-    ORDER BY ended_at DESC LIMIT 1`).bind(tenantId).first<{
+    ORDER BY ended_at DESC,activated_at,line_account_id LIMIT 1`).bind(tenantId).first<{
       line_account_id: string; google_business_count: number; instagram_count: number }>();
   if (!line) throw new Error('Previous LINE is unavailable');
   const [account] = await getLineAccountsByIds(env.DB, [line.line_account_id],

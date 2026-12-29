@@ -14,6 +14,7 @@ import Button from '@/components/shared/button'
 import ListState from '@/components/shared/list-state'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import TestSendWindow from '@/components/broadcasts/test-send-window'
+import { testSendResult } from '@/components/broadcasts/test-send-view'
 import NoteBar from '@/components/shared/note-bar'
 import Notice from '@/components/shared/notice'
 import TargetMissing from '@/components/shared/target-missing'
@@ -22,7 +23,7 @@ import { useAccount } from '@/contexts/account-context'
 import { ApiError, api, type ApiBroadcast } from '@/lib/api'
 import type { Tag } from '@line-crm/shared'
 import { audienceSummary } from '@/lib/broadcast-summary'
-import { formatDateTime, formatNumber } from '@/lib/format'
+import { formatDateTime, formatNumber, formatTime } from '@/lib/format'
 import { useStaffRole } from '@/lib/staff-role'
 import ReservedV8 from '@/v8/broadcast-detail/reserved'
 
@@ -295,15 +296,19 @@ function ReservedBroadcastContent() {
     if (actionBusy) return
     setActionBusy('test')
     setActionError('')
+    // 1人にも届かなかった時は、送り直せるように窓を開いたままにする。
+    let keepOpen = false
     try {
       const result = await api.broadcasts.testSend(broadcast.id, recipientIds)
       if (!result.success) throw new Error(result.error)
-      notifyToast(`テスト送信が完了しました（成功 ${result.sent ?? 0}件・失敗 ${result.failed ?? 0}件）。`)
+      const view = testSendResult(result.sent ?? 0, result.failed ?? 0, formatTime(new Date()))
+      notifyToast(view.message, { tone: view.kind === 'success' ? 'success' : view.kind === 'error' ? 'error' : 'info' })
+      keepOpen = view.kind === 'error'
     } catch (error) {
       setActionError(commonVarTestFailureMessage(error) ?? 'テスト送信できませんでした。テスト送信先の設定と配信内容を確認してください。')
     } finally {
       setActionBusy(null)
-      setTestOpen(false)
+      if (!keepOpen) setTestOpen(false)
     }
   }
 

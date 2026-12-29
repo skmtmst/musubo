@@ -599,7 +599,7 @@ export default function AutomationListV8() {
                       <span className={styles.cellOne} title={action.title}>{action.title}</span>
                       {action.detail ? <span className={styles.sub} title={action.detail}>{action.detail}</span> : null}
                     </Td>
-                    <Td className={styles.colRuns}>
+                    <Td className={styles.colRuns} align="right">
                       <span className={styles.numMain}>{`${formatNumber(item.executionCount30d)} 回`}</span>
                       <span className={styles.numSub}>
                         {item.isActive ? `失敗 ${formatNumber(item.failureCount30d)} 回` : <TruncatedText value={`更新 ${formatListTimestamp(item.updatedAt)}`} />}

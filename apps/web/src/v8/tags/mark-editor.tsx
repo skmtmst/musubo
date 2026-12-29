@@ -436,7 +436,7 @@ function MarkEditorBody({ markId }: { markId?: string }) {
   }
 
   const blockedReason =
-    loadState === 'error' ? '一覧を読み込めませんでした。再読み込みしてください'
+    loadState === 'error' ? (reloading ? '一覧を読み直しています' : '一覧を読み込めませんでした。再読み込みしてください')
       : loadState === 'forbidden' ? forbiddenMessageForRole(staffRole, 'store', { error: loadForbiddenError })
         : roleBlocked ? '対応マークを作る権限がありません'
           : saveForbidden ? '対応マークを保存する権限がありません'
@@ -506,7 +506,7 @@ function MarkEditorBody({ markId }: { markId?: string }) {
         ) : undefined}
         footerActions={hideForm ? <></> : <>
           <Button type="button" onClick={() => guarded(() => router.push('/tags?tab=marks'))}>キャンセル</Button>
-          <Button type="button" variant="primary" disabled={saveDisabled} title={blockedReason ?? undefined}  onClick={() => void save()} busy={saving}>
+          <Button type="button" variant="primary" disabled={saveDisabled} disabledReason={blockedReason} title={blockedReason ?? undefined}  onClick={() => void save()} busy={saving}>
             <Check size={16} aria-hidden="true" />{editing ? '保存する' : '対応マークを作る'}
           </Button>
         </>} dirty={false}

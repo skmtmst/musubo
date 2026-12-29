@@ -113,7 +113,7 @@ describe('LINE追加の決済再開', () => {
     expect(await retry.json()).toMatchObject({ success: true, data: { status: 'activated' } });
     expect(stripe.retrieveInvoice).toHaveBeenCalledTimes(1);
     expect(stripe.update.mock.calls.map(call => call[1].idempotencyKey)).toEqual([
-      'musubo-addition-addition-one-core', 'musubo-addition-addition-one-options',
+      'musubo-addition-addition-one-core-13800', 'musubo-addition-addition-one-options-5500',
     ]);
     expect(stripe.pay).not.toHaveBeenCalled();
     expect(stripe.create).not.toHaveBeenCalled();
@@ -131,7 +131,7 @@ describe('LINE追加の決済再開', () => {
     expect(await next.json()).toMatchObject({ success: true, data: { lineAccountId: 'line-addition', status: 'activated' } });
     expect(stripe.retrieveInvoice).not.toHaveBeenCalled();
     expect(stripe.update.mock.calls.map(call => call[1].idempotencyKey)).toEqual([
-      'musubo-addition-addition-one-core', 'musubo-addition-addition-one-core', 'musubo-addition-addition-one-options',
+      'musubo-addition-addition-one-core-13800', 'musubo-addition-addition-one-core-13800', 'musubo-addition-addition-one-options-5500',
     ]);
     expect(stripe.pay).not.toHaveBeenCalled();
     expect(stripe.create).not.toHaveBeenCalled();

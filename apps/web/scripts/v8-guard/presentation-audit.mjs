@@ -1,5 +1,5 @@
 /** 管理画面の全入口を3幅で読み、左右余白・操作配置・フォルダの丸を記録する。 */
-import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { openPage } from './browser-env.mjs'
@@ -8,6 +8,7 @@ import { trackPendingApiRequests } from './navigation-content-ready.mjs'
 import { waitForPresentationReady } from './presentation-ready.mjs'
 import scanEdges from './edge-inset-browser.mjs'
 import scanOwner from './owner-rules-browser.mjs'
+import { pageRoutes, pathname } from './route-coverage.mjs'
 
 const args = process.argv.slice(2)
 const [baseUrl, out] = args
@@ -15,15 +16,8 @@ const compareUrl = (args.includes('--compare-url') ? args[args.indexOf('--compar
 if (!args.includes('--list-routes') && (!baseUrl || !out)) throw new Error('presentation-audit.mjs <baseUrl> <outDir> [--compare-url <url>]')
 if (out) mkdirSync(out, { recursive: true })
 const map = JSON.parse(readFileSync(new URL('../../../../scripts/visual-qa/v8-design-map.json', import.meta.url)))
-const known = [...new Set(Object.values(map.boards).filter(b => b.app !== 'liff' && !b.state?.manual).map(b => b.url || b.route).filter(r => r?.startsWith('/')))]
-const pages = []
-function walk(dir, parts = []) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.isDirectory()) walk(join(dir, entry.name), [...parts, entry.name])
-    else if (entry.name === 'page.tsx' && !parts.some(p => p.startsWith('['))) pages.push('/' + parts.filter(p => !p.startsWith('(')).join('/'))
-  }
-}
-walk(fileURLToPath(new URL('../../src/app', import.meta.url)))
+const pages = pageRoutes(fileURLToPath(new URL('../../src/app', import.meta.url)))
+const known = [...new Set(Object.values(map.boards).filter(b => b.app !== 'liff' && !b.state?.manual && (b.kind !== '採用の説明' || pages.includes(pathname(b.url || b.route)))).map(b => b.url || b.route).filter(r => r?.startsWith('/')))]
 // 各入口は既存の固定URL（idを含む）で開く。まだ地図にない入口も省かない。
 // 電話専用の入口はPC管理画面と分け、既存の390/430pxの見張りで検査する。
 const queryFixtures = {
@@ -39,7 +33,7 @@ const queryFixtures = {
   // 登録の再開は、対象のアカウントを付けて開く。付けないと読み込み中の一瞬しか題が出ず、実際の画面を測れない。
   '/accounts/new/handover': '/accounts/new/handover?accountId=visual-qa-account-new',
 }
-const routes = [...known, ...pages.filter(path => !known.some(r => r.split('?')[0] === path))]
+const routes = [...known, ...pages.filter(path => !known.some(r => pathname(r) === path))]
   .filter(route => !/^\/m(?:\/|\?|$)/.test(route))
   .map(route => queryFixtures[route] ?? route)
 if (args.includes('--list-routes')) { console.log(JSON.stringify(routes)); process.exit(0) }

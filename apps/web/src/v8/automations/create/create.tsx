@@ -834,7 +834,7 @@ const { refreshTestRun, askOnePersonTest, runOnePersonTest } = useAutomationTest
           <Button href={backHref}>キャンセル</Button>
           {canEdit ? (
             <>
-              <Button key={`draft:${selectedAccountId ?? ''}`} widthReserve="idle" disabled={saving || Boolean(blockedReason)} missingInput={draftMissingInput} onClick={() => save(false)} busyLabel="保存中…">下書きを保存</Button>
+              <Button key={`draft:${selectedAccountId ?? ''}`} widthReserve="idle" disabled={saving || Boolean(blockedReason)} disabledReason={blockedReason} title={blockedReason ?? undefined} missingInput={draftMissingInput} onClick={() => save(false)} busyLabel="保存中…">下書きを保存</Button>
               {conflict ? (
                 <Button variant="primary" onClick={() => setCompareOpen(true)}>
                   <ArrowLeftRight size={16} aria-hidden="true" />比べてから保存
@@ -843,6 +843,8 @@ const { refreshTestRun, askOnePersonTest, runOnePersonTest } = useAutomationTest
                 <Button
                   variant="primary"
                   disabled={saving || Boolean(blockedReason) || unknownCondition}
+                  disabledReason={blockedReason ?? (unknownCondition ? '条件を選び直してください' : null)}
+                  title={blockedReason ?? (unknownCondition ? '条件を選び直してください' : undefined)}
                   missingInput={publishMissingInput}
                   onClick={() => {
                     const invalid = validate()

@@ -52,3 +52,5 @@ export { BookingLineDeliveryIncomplete, bookingLinePlan, deliverBookingLine } fr
 export { sendAutomaticBookingLine } from './booking-automatic-line.js';
 export { selectAssignment } from './booking-assignment-selector.js';
 export type { CancellationPolicy } from './booking-cancellation.js';
+
+export { bookingRequestDeadlineSql } from './booking-request-deadline.js';
