@@ -30,7 +30,7 @@ function Editor({ view, accountId }: { view: 'menu' | 'settings'; accountId: str
   if (failed) return <ListState kind="error" title="設定を表示できませんでした" onRetry={() => load()} />
   if (!draft) return <ListState kind="loading" title="設定を読み込んでいます" />
   const freeFrom = draft.feeMode === 'free_over' ? freeOverFloor(draft.menus, draft) : 0
-  const blocked = !keepPercentOk(draft.keepPercent) ? '残したい割合は 50〜100 で入れてください' : lowMenus(draft).length > 0 ? '最低より安い料理があります' : draft.feeMode === 'free_over' && draft.freeOver < freeFrom ? `0円になる額は ${yen(freeFrom)} からにしてください` : undefined
+  const blocked = !keepPercentOk(draft.keepPercent) ? '純利益の目標は 50〜100 で入れてください' : lowMenus(draft).length > 0 ? '最低より安い料理があります' : draft.feeMode === 'free_over' && draft.freeOver < freeFrom ? `0円になる額は ${yen(freeFrom)} からにしてください` : undefined
   return <>
     {canManage ? null : <ReadOnlyNotice />}
     <fieldset className={styles.body} disabled={!canManage}>

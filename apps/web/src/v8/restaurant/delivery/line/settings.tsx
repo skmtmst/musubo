@@ -13,7 +13,7 @@ import { customerFee, freeOverFloor, keepTarget, type DeliveryFeeMode, type Line
 import { lowMenus, raiseToFloor, yen } from './prices'
 import styles from './line.module.css'
 
-/** 手元に残したい割合。店の値段の 50〜100%。 */
+/** 純利益の目標の割合。店の値段の 50〜100%。 */
 export const keepPercentOk = (value: number) => Number.isInteger(value) && value >= 50 && value <= 100
 const FEE_MODES: Array<{ value: DeliveryFeeMode; title: string; note: string }> = [
   { value: 'included', title: '0円', note: '商品の値段に含めます' },
@@ -34,7 +34,7 @@ export function missingFor(value: LineDeliverySettings): Array<{ text: string; a
   ]
 }
 
-/** デリバリー › 設定。受け付け・お客さまの配達料・残したい額。 */
+/** デリバリー › 設定。受け付け・お客さまの配達料・純利益の目標。 */
 export default function LineSettingsForm({ draft, put, lockedReason }: { draft: LineDeliverySettings; put: (change: Partial<LineDeliverySettings>) => void; lockedReason?: string }) {
   const number = (key: 'prepMinutes' | 'costLimit' | 'fee' | 'freeOver' | 'keepPercent') => (event: { target: { value: string } }) => put({ [key]: Number(event.target.value.replace(/[^0-9]/g, '')) })
   const missing = missingFor(draft)
@@ -78,10 +78,10 @@ export default function LineSettingsForm({ draft, put, lockedReason }: { draft: 
       </Card>
 
       <Card appearance="outlined" layout="vertical" padding="default" gap="normal">
-        <SectionHeader title="手元に残したい額" />
-        <p className={styles.text}>この額が残る値段を「最低」として、1品ずつ計算します。</p>
+        <SectionHeader title="純利益の目標" />
+        <p className={styles.text}>1品ごとに、この目標に届く値段を「最低」として計算します。材料費は引いていません。</p>
         <div className={styles.fields}>
-          <div className={styles.field}><Field label="店の値段の" optional={false} error={keepPercentOk(draft.keepPercent) ? undefined : '50〜100 の数字を入れてください'} note={keepPercentOk(draft.keepPercent) ? `店の値段 1,000円なら ${yen(keepTarget(1000, draft))}` : undefined}><NumberField aria-label="手元に残したい割合" unit="%" value={String(draft.keepPercent)} onChange={number('keepPercent')} /></Field></div>
+          <div className={styles.field}><Field label="店の値段の" optional={false} error={keepPercentOk(draft.keepPercent) ? undefined : '50〜100 の数字を入れてください'} note={keepPercentOk(draft.keepPercent) ? `店の値段 1,000円なら ${yen(keepTarget(1000, draft))}` : undefined}><NumberField aria-label="純利益の目標の割合" unit="%" value={String(draft.keepPercent)} onChange={number('keepPercent')} /></Field></div>
         </div>
         {low.length > 0 ? <Notice tone="warn" action={<Button size="compact" onClick={() => put({ menus: raiseToFloor(draft) })}>最低に合わせる</Button>}>この設定では、最低より安い料理が {low.length}品 になります。</Notice> : null}
       </Card>

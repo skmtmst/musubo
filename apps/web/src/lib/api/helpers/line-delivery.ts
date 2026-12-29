@@ -33,7 +33,7 @@ export interface LineDeliverySettings {
   feeMode: DeliveryFeeMode
   fee: number
   freeOver: number
-  /** 1品売れた時に、店の値段の何%を手元に残したいか。値段の最低と、利益の「残したい額」に使う。 */
+  /** 1品売れた時に、店の値段の何%を純利益として残したいか。値段の最低に使う。 */
   keepPercent: number
   /** 運営が決める musubo の利用料（%）。未設定の間は受け付けられない。 */
   ratePercent: number | null
@@ -47,41 +47,43 @@ const lineKeeps = (rule: PriceRule) => 1 - (CARD_PERCENT + (rule.ratePercent ?? 
 const shopShare = (rule: PriceRule, customerFee: number) => rule.costLimit - customerFee * (1 - CARD_PERCENT / 100)
 export const customerFee = (rule: PriceRule) => rule.feeMode === 'customer' ? rule.costLimit : rule.feeMode === 'included' ? 0 : Math.min(rule.fee, rule.costLimit)
 
-/** 1品売れた時に、お店が手元に残したい額。 */
+/** 1品売れた時に、純利益の目標。 */
 export const keepTarget = (price: number, rule: Pick<PriceRule, 'keepPercent'>) => Math.round(price * rule.keepPercent / 100)
-/** 一番遠い所へ1品だけ届けた時に、お店の手元に残る額。 */
+/** 一番遠い所へ1品だけ届けた時に、お店の純利益。材料費は引いていない。 */
 export const lineNet = (linePrice: number, rule: PriceRule) => Math.floor(linePrice * lineKeeps(rule) - shopShare(rule, customerFee(rule)))
 
 /**
- * LINE で出す値段の最低。一番遠い所へ1品だけ届けても、お店が決めた「残したい額」が手元に残る。
- * どの料理もこれを守れば、何品の注文でも残したい額を下回らない。お客さまの注文に最低額を付けずに済む。
+ * LINE で出す値段の最低。一番遠い所へ1品だけ届けても、お店が決めた純利益の目標に届く。
+ * どの料理もこれを守れば、何品の注文でも目標を下回らない。お客さまの注文に最低額を付けずに済む。
  */
 export const priceFloor = (price: number, rule: PriceRule) => Math.ceil((keepTarget(price, rule) + shopShare(rule, customerFee(rule))) / lineKeeps(rule) / 10) * 10
 
-/** 「○円以上は0円」にできる額の最低。0円の時はお店が配達料を全部払うので、そこでも残したい額を下回らないようにする。 */
+/** 「○円以上は0円」にできる額の最低。0円の時はお店が配達料を全部払うので、そこでも目標を下回らないようにする。 */
 export function freeOverFloor(menus: LineDeliveryMenu[], rule: PriceRule): number {
   const shares = menus.filter((menu) => menu.shown && !menu.alcohol).map((menu) => lineKeeps(rule) - keepTarget(menu.price, rule) / menu.linePrice)
   const least = Math.min(...shares)
   return shares.length === 0 || least <= 0 ? 0 : Math.ceil(rule.costLimit / least / 100) * 100
 }
-/** 届け終えた LINE の注文1件のお金。残したい割合は、注文した時の物を残しておく。 */
+/** 届け終えた LINE の注文1件のお金。 */
 export interface ProfitOrder {
   id: string
   orderNumber: string
   at: string
   summary: string
-  /** 商品の代金（LINE の値段）と、お客さまの配達料。 */
+  /** 総売上（商品の代金）と、お客さまからいただいた配達料。 */
   items: number
   customerFee: number
   /** 実際にかかった額。配達・決済会社・musubo の記録から。 */
   courierCost: number
   cardFee: number
   musuboFee: number
-  /** 同じ料理の店の値段の合計。 */
-  shopPrice: number
-  keepPercent: number
 }
-export const lineKept = (order: ProfitOrder) => order.items + order.customerFee - order.courierCost - order.cardFee - order.musuboFee
+/** 配達の料金のうち、お店が払った分。 */
+export const deliveryShare = (order: ProfitOrder) => order.courierCost - order.customerFee
+/** 手数料。総売上から引くと純利益になるよう、お客さまからいただいた配達料は先に差し引く。 */
+export const orderFees = (order: ProfitOrder) => deliveryShare(order) + order.cardFee + order.musuboFee
+/** 純利益。材料費は引いていない。 */
+export const orderProfit = (order: ProfitOrder) => order.items - orderFees(order)
 type Reply<T> = { success: true; data: T }
 const query = (accountId: string) => `?account_id=${encodeURIComponent(accountId)}`
 

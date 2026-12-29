@@ -24,6 +24,9 @@
 .compare th[scope='row'] { font-weight: 400; text-align: left; }
 .compare thead th { border-top: 0; }
 .compare thead small { display: block; color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: 400; }
+.compare th small { display: block; color: var(--color-ink-secondary); font-size: var(--text-caption); }
+.gain { text-align: right; }
+.gain small { display: block; color: var(--color-ink-secondary); font-size: var(--text-caption); }
 .compare tfoot :is(th, td) { font-weight: 700; }
 .net { color: var(--color-ink-secondary); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
 .net strong { color: var(--color-ink); font-size: var(--text-label); }

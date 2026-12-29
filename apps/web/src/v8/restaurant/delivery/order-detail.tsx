@@ -171,10 +171,10 @@ export function OrderDetailDialog({
   const summaryLine = (() => {
     if (!order) return null
     const received = formatClock(order.receivedAt)
-    const wanted = formatClock(order.wantedAt)
+    const wanted = formatClock(order.courier?.pickupAt ?? order.wantedAt)
     const parts: string[] = []
     if (received !== DASH) parts.push(`${received} 受信`)
-    if (wanted !== DASH) parts.push(`受け取り希望 ${wanted}`)
+    if (wanted !== DASH) parts.push(`${order.service === 'line' ? 'お渡し' : '受け取り希望'} ${wanted}`)
     return parts.length > 0 ? parts.join('・') : null
   })()
 
@@ -316,7 +316,7 @@ export function OrderDetailDialog({
               {order.statusLabel || DASH}
             </StatusBadge>
             {pending ? <PendingResultMark pending={pending} /> : null}
-            <UrgencyMark urgency={order.urgency} />
+            {order.service === 'line' ? null : <UrgencyMark urgency={order.urgency} />}
           </div>
 
           {order.courier ? <CourierBand courier={order.courier} /> : null}

@@ -147,6 +147,8 @@ export interface DeliveryOrderSummary {
   /** 確認待ちの送信。古いサーバーは返さない。 */
   pendingResult?: DeliveryPendingResult | null
   courier?: DeliveryCourier | null
+  /** LINE の注文の料理。一覧の中で、注文ごとに全部見せる。 */
+  items?: Array<{ name: string; quantity: number; note: string | null }>
   /** LINE の新着を、いつまでに受け付けるか。過ぎると自動で取り消す。 */
   acceptBy?: string | null
 }
