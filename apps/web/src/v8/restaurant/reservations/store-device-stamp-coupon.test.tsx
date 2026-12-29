@@ -456,7 +456,7 @@ describe('店舗共用端末の来店スタンプ押印・クーポン消込画�
     await waitFor(() => expect(mocks.grant).toHaveBeenCalledTimes(2))
     const secondRequestId = (mocks.grant.mock.calls[1]?.[1] as { requestId: string }).requestId
     expect(secondRequestId).toBe(firstRequestId)
-    expect(mocks.toasts).toContain('3 個 押しました。1枚目のカードに1個、今のカード（2枚目）に2個付きました。')
+    expect(mocks.toasts).toContain('3 個 押しました。1枚目に1個、今の2枚目に2個。')
   })
 
   it('クーポン画面は作成・停止・取消を出さず、確認後に同じrequestIdで1回だけ使用し、通信断中は使用操作をロックする', async () => {
