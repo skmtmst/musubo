@@ -113,10 +113,10 @@
   },
   {
     "filename": "src/v8/affiliates/payment.tsx",
-    "fingerprint": "7fefa8007df335c9",
+    "fingerprint": "7aeb619b2d88e04f",
     "disposition": "error-visible",
     "count": 1,
-    "reason": "revfix-b-load-failures.tsv で確認済み。失敗表示を伴う既存の枝。"
+    "reason": "開いた時の読み込みの失敗は「支払いの集計を読み込めませんでした」と出す。操作の後の裏での読み直しだけは失敗しても今の表示を残し、操作の結果は帯と知らせで出す。"
   },
   {
     "filename": "src/v8/automations/list.tsx",
