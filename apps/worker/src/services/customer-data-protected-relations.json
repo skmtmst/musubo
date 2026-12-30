@@ -1,4 +1,5 @@
 {
+  "booking_store_pass_operations": [{"parent":"friends","columns":[{"column":"friend_id","parentColumn":"id"}]}],
   "affiliate_payout_batch_lines": [
     {
       "parent": "affiliates",

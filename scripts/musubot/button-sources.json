@@ -177,6 +177,7 @@
     "components/layout/settings-inner-nav.tsx",
     "components/layout/sidebar-version.tsx",
     "components/layout/sidebar.tsx",
+    "components/layout/store-device-shell.tsx",
     "components/layout/suspended-sidebar.tsx"
   ],
   "components-merged-person": [
@@ -515,7 +516,9 @@
   ],
   "v8-booking-passes": [
     "v8/booking-passes/create.tsx",
-    "v8/booking-passes/passes-tab.tsx"
+    "v8/booking-passes/disclosure-dialog.tsx",
+    "v8/booking-passes/passes-tab.tsx",
+    "v8/booking-passes/store-device-passes.tsx"
   ],
   "v8-booking-payments": [
     "v8/booking-payments/assignment.tsx",
@@ -1001,6 +1004,7 @@
     "v8/restaurant/reservations/list.tsx",
     "v8/restaurant/reservations/phone.tsx",
     "v8/restaurant/reservations/reservations.tsx",
+    "v8/restaurant/reservations/store-device-detail-drawer.tsx",
     "v8/restaurant/reservations/table-conflict.tsx",
     "v8/restaurant/reservations/today.tsx",
     "v8/restaurant/seat-waitlist/cancel-dialog.tsx",

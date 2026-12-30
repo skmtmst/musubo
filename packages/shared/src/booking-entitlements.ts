@@ -1,4 +1,8 @@
 export interface BookingEntitlement {
+  limited_validity?:number;
+  plan_id?:string|null;
+  issuing_store_id?:string|null;
+  issued_count?:number|null;
   id: string; line_account_id: string; friend_id: string | null; menu_id: string | null;
   kind: 'ticket' | 'monthly'; name: string; remaining: number | null; monthly_limit: number | null;
   valid_from: string; expires_at: string; status: 'active' | 'revoked'; version: number;

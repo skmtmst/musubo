@@ -251,12 +251,26 @@ export function generalMenuSections(sections: MenuSection[]): MenuSection[] {
 /** 飲食店の初期構成。元の項目を参照するので URL・権限・機能キーは共通のまま。 */
 export function restaurantMenuSections(sections: MenuSection[], itemOrder?: Record<string, string[]> | null): MenuSection[] {
   const items = new Map(sections.flatMap((section) => section.items.map((item) => [item.id, item] as const)))
-  return RESTAURANT_MENU_LAYOUT.map((group) => applyItemOrder({
-    id: group.id,
-    label: group.label,
-    title: group.label,
-    items: group.itemIds.flatMap((id) => items.get(id) ? [items.get(id)!] : []),
-  }, itemOrder?.[group.id])).filter((group) => group.items.length > 0)
+  const passBase = items.get('booking-menus')
+  const restaurantPasses: MenuItem | null = passBase
+    ? { ...passBase, href: '/booking/menus?tab=passes', permissionKey: '/booking/menus', label: '回数券・月謝' }
+    : null
+  return RESTAURANT_MENU_LAYOUT.map((group) => {
+    const groupItems = group.itemIds.flatMap((id) => {
+      const found = items.get(id)
+      if (!found) return []
+      if (group.id === 'restaurant-booking' && id === 'restaurant-menu' && restaurantPasses) {
+        return [found, restaurantPasses]
+      }
+      return [found]
+    })
+    return applyItemOrder({
+      id: group.id,
+      label: group.label,
+      title: group.label,
+      items: groupItems,
+    }, itemOrder?.[group.id])
+  }).filter((group) => group.items.length > 0)
 }
 
 /**
@@ -340,6 +354,7 @@ export const SCREEN_MENU_OWNER: Record<string, string | readonly string[]> = {
  */
 export const SIDEBAR_ACTIVE_MENU_OWNER: Readonly<Record<string, string | readonly string[]>> = {
   '/users': 'friends',
+  '/booking/passes/new': 'booking-menus',
 }
 
 function matchScreenMenuOwner(

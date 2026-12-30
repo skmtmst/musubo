@@ -98,7 +98,9 @@
   gap: 8px;
   max-height: 490px;
   overflow-y: auto;
-  padding: 2px;
+  /* カードの影が窓の端で切れない幅を内側に取り、同じ分だけ外へ戻して並びの位置を保つ。 */
+  margin: -2px -4px -6px;
+  padding: 4px 6px 8px;
 }
 
 .customerCard {

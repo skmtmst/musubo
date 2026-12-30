@@ -19,7 +19,7 @@ export interface StoreComparisonDetail {
 }
 export type AutoLineKind='cart'|'browse'|'restock';
 export interface AutoLineRule {kind:AutoLineKind;enabled:boolean;waitMinutes:number;messages:unknown[];version:number;testMode:true}
-export interface BookingPassPlan {id:string;kind:'ticket'|'monthly';name:string;price:number;count:number|null;monthlyLimit:number|null;eventIds?:string[]|null;validDays:number;menuIds:string[];allowWithoutPass:boolean;status:'draft'|'on_sale'|'stopped';version:number}
+export interface BookingPassPlan {targetKind?:'booking'|'store_checkout';lineSalesEnabled?:boolean;storeId?:string|null;id:string;kind:'ticket'|'monthly';name:string;price:number;count:number|null;monthlyLimit:number|null;eventIds?:string[]|null;validDays:number;menuIds:string[];allowWithoutPass:boolean;status:'draft'|'on_sale'|'stopped';version:number}
 export type BookingPassPlanSummary={onSale:number;holders:number;expiringIn30d:number;billingFailed:number|null;billingStatus:'unconfigured';billingSimulationFailed:number;billingSimulationCancelled:number};
 export type BookingPassPlanWrite=Omit<BookingPassPlan,'id'|'status'|'version'>;
 export interface McpConnection {id:string;name:string;level:'read'|'draft'|'send_request';accounts:Array<{id:string;name:string}>;keyPrefix:string;expiresAt:string;lastUsedAt:string|null;status:'active'|'stopped'|'expired';previousKeyExpiresAt:string|null;version:number}

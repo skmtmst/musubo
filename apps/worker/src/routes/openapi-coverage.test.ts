@@ -45,6 +45,9 @@ function isCoveredRoute(method: string, path: string): boolean {
   if (method === 'ALL' || method === 'OPTIONS') return false;
   if (INFRASTRUCTURE_PATHS.has(path)) return false;
   if (path.startsWith('/api/restaurant-test') && !path.startsWith('/api/restaurant-test/payments/') && ![
+    '/api/restaurant-test/reservations/customer-passes',
+    '/api/restaurant-test/reservations/customer-passes/:id/use',
+    '/api/restaurant-test/reservations/customer-passes/:id/operations/:operationId/reverse',
     '/api/restaurant-test/menus/:id/payment',
     '/api/restaurant-test/assignment-settings',
     '/api/restaurant-test/table-auto-assignment-settings',

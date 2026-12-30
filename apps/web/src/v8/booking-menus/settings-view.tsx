@@ -22,7 +22,7 @@ import type { useBookingSettings } from './use-booking-settings'
 import { MenusTabV8, HoursTabV8, HolidaysTabV8, RulesTabV8, StaffTabV8, PaymentsTabV8, PaymentsSideV8, PhotosTabV8, V8_TABS } from './settings-parts'
 import { useSearchParams } from 'next/navigation'
 
-export default function BookingSettingsView({ accountId, tab, previewUrl, tabNode, canEditMenus, canEditSettings, tabReadOnly, menus, menusStatus, menusError, settings, settingsStatus, settingsError, staff, staffStatus, staffError, staffMatrices, staffExtras, members, resources, resourcesStatus, resourcesError, closedBookingCount, storeExceptions, tabEdit, hasChanges, registerTabEdit, switchTarget, setSwitchTarget, requestTab, confirmSwitch, reloadCore, saveSettings, saveResource, createResource, deleteResource, retryResources, closedWeekdays, phone }: ReturnType<typeof useBookingSettings> & { phone: ReactNode }) {
+export default function BookingSettingsView({ accountId, tab, restaurantPassesOnly = false, previewUrl, tabNode, canEditMenus, canEditSettings, tabReadOnly, menus, menusStatus, menusError, settings, settingsStatus, settingsError, staff, staffStatus, staffError, staffMatrices, staffExtras, members, resources, resourcesStatus, resourcesError, closedBookingCount, storeExceptions, tabEdit, hasChanges, registerTabEdit, switchTarget, setSwitchTarget, requestTab, confirmSwitch, reloadCore, saveSettings, saveResource, createResource, deleteResource, retryResources, closedWeekdays, phone }: ReturnType<typeof useBookingSettings> & { phone: ReactNode }) {
   const [noticePreview, setNoticePreview] = useState<ReactNode | null>(null)
   const [channelsSummary, setChannelsSummary] = useState<ChannelsSummary | null>(null)
   const inFlightPhotoSavesRef = useRef(new Set<string>())
@@ -57,15 +57,19 @@ export default function BookingSettingsView({ accountId, tab, previewUrl, tabNod
       <CreatePage
         boardId={tab === 'menus' && !canEditMenus ? 'C9fv7A' : tabNode}
         dirty={false}
-        readOnly={Boolean(accountId && tabReadOnly)} title={<>予約設定</>}
-        help={<>
+        readOnly={Boolean(accountId && tabReadOnly)} title={restaurantPassesOnly ? <>回数券・月謝</> : <>予約設定</>}
+        help={restaurantPassesOnly ? (
+          <>回数券や月謝を作り、店頭のお会計や予約で使えるようにします</>
+        ) : (
+          <>
           お客さまの予約画面に出るメニュー・時間・ルールを決めます
           {tab === 'channels' ? <>。いちばん確かなのは「スタッフの Google カレンダー」です。
             ほかの予約サービスがスタッフの Google カレンダーへ予約を書き出せれば、
             その時間は自動で LINE の予約受付から外れます（いまの作りでできます）。
             Google カレンダーに書き出せない入り口は、予約通知メールを取り込みアドレスへ転送して読み取ります（見本のメールがそろった媒体から順に）。</> : null}
-        </>}
-        tabs={<>
+          </>
+        )}
+        tabs={restaurantPassesOnly ? undefined : <>
           {accountId && (canEditMenus || canEditSettings) ? <div className={styles.setupGuide}><BookingSetupGuide key={accountId} tab={tab}
             ready={bookingSetupReadiness({ menus, staff, settings, menusStatus, staffStatus, settingsStatus })}
             failed={[menusStatus, staffStatus, settingsStatus].includes('error')}

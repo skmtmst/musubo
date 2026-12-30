@@ -41,6 +41,7 @@ export default function StoreDeviceCustomerPicker({
   onSynced,
   onNetworkError,
   reloadToken = 0,
+  disabled = false,
 }: {
   accountId: string
   storeId: string
@@ -49,6 +50,7 @@ export default function StoreDeviceCustomerPicker({
   onSynced?: () => void
   onNetworkError?: (error: unknown) => boolean
   reloadToken?: number
+  disabled?: boolean
 }) {
   const [searchInput, setSearchInput] = useState('')
   const [activeQuery, setActiveQuery] = useState('')
@@ -57,6 +59,17 @@ export default function StoreDeviceCustomerPicker({
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
   const requestSeq = useRef(0)
+  const prevScopeRef = useRef(`${accountId}\u0000${storeId}`)
+
+  useEffect(() => {
+    const scope = `${accountId}\u0000${storeId}`
+    if (prevScopeRef.current !== scope) {
+      prevScopeRef.current = scope
+      requestSeq.current += 1
+      setItems([])
+      setLoadError('')
+    }
+  }, [accountId, storeId])
 
   const loadList = useCallback(
     async (query: string) => {
@@ -214,9 +227,13 @@ export default function StoreDeviceCustomerPicker({
                 <button
                   key={item.friendId}
                   type="button"
+                  disabled={disabled}
                   className={`${styles.customerCard} ${selected ? styles.customerCardSelected : ''}`}
                   aria-pressed={selected}
-                  onClick={() => onSelectCustomer(selected ? null : item)}
+                  onClick={() => {
+                    if (disabled) return
+                    onSelectCustomer(selected ? null : item)
+                  }}
                 >
                   <div className={styles.customerTop}>
                     <span className={styles.customerNameWrap}>

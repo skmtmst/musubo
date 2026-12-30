@@ -558,6 +558,7 @@
 - [テンプレートの作る・編集の動き（BEHAVIOR.md）](../apps/web/src/v8/template-edit/BEHAVIOR.md)
 - [テンプレート一覧の動き（BEHAVIOR.md）](../apps/web/src/v8/templates/BEHAVIOR.md)
 - [来店スタンプ（V8）の動き](../apps/web/src/v8/visit-stamps/BEHAVIOR.md)
+- [回数券・月謝と店頭回数券利用の動き（BEHAVIOR.md）](../apps/web/src/v8/booking-passes/BEHAVIOR.md)
 - [外部連携（V8）の動き](../apps/web/src/v8/webhooks/BEHAVIOR.md)
 - [ウェビナーの作る・編集・参加者・分析・コメント演出（V8）の動き](../apps/web/src/v8/webinar-edit/BEHAVIOR.md)
 - [ウェビナーの一覧（V8）の動き](../apps/web/src/v8/webinars/BEHAVIOR.md)
@@ -2446,6 +2447,10 @@
 - [契約終了後の保存期間の修正履歴](release-log/unreleased/720-kenta-tenant-end-retention.md)
 
 
+- [回数券の店頭区分とLINE販売設定の反映履歴](release-log/unreleased/725-kenta-pass-1-1228.md) — 反映履歴の正本。確認 2026-12-28。
+- [店舗用iPadの回数券の使用・取り消しAPIの反映履歴](release-log/unreleased/725-kenta-pass-2-1228.md) — 反映履歴の正本。確認 2026-12-28。
+- [店舗用iPadの回数券利用画面とプラン設定画面の反映履歴](release-log/unreleased/725-kenta-pass-3-1228.md) — 反映履歴の正本。確認 2026-12-29。
+- [回数券の退会時の個人情報消去の反映履歴](release-log/unreleased/725-kenta-pass-tenant-end.md) — 反映履歴の正本、確認 2026-12-29。
 - [接続と顧客情報の修正履歴（server-c-1228）](release-log/unreleased/722-kenta-server-c-1228.md) — 反映履歴の正本。確認 2026-12-28。
 - [サーバー小修正の反映履歴](release-log/unreleased/722-kenta-server-d-1228.md)
 - [Google営業時間の保護と未返信件数の改善の反映履歴](release-log/unreleased/722-kenta-server-e-1228.md) — 反映履歴の正本。確認 2026-12-28。
