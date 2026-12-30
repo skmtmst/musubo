@@ -210,7 +210,7 @@ describe('削除済みのお客さま（店ごとの内部行）の防御境界�
         if (prop === 'batch') {
           return async <T = unknown>(stmts: D1PreparedStatement[]) => {
             const res = await origBatch<T>(stmts);
-            return res.map((r) => ({ success: true, ...r }));
+            return res.map((r) => ({ ...r, success: r.success ?? true }));
           };
         }
         return Reflect.get(target, prop, receiver);
@@ -565,6 +565,7 @@ describe('削除済みのお客さま（店ごとの内部行）の防御境界�
       fromDate: '2026-01-01',
       toDate: '2029-12-31',
       timeZone: 'Asia/Tokyo',
+      dataCutoffAt: new Date(Date.parse(nowIso) + 60_000).toISOString(),
     });
     expect(friendsOv2.data.metrics.currentFriends.value).toBe(3);
 
@@ -575,6 +576,7 @@ describe('削除済みのお客さま（店ごとの内部行）の防御境界�
       fromDate: '2026-01-01',
       toDate: '2029-12-31',
       timeZone: 'Asia/Tokyo',
+      dataCutoffAt: new Date(Date.parse(nowIso) + 60_000).toISOString(),
     });
     expect(routesOv2.data.routes.find((r) => r.refCode === 'route-c')?.currentFriends.value).toBe(3);
 

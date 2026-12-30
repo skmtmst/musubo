@@ -210,7 +210,7 @@ describe('削除済みのお客さま（店ごとの内部行）の集計・一�
         if (prop === 'batch') {
           return async <T = unknown>(stmts: D1PreparedStatement[]) => {
             const res = await origBatch<T>(stmts);
-            return res.map((r) => ({ success: true, ...r }));
+            return res.map((r) => ({ ...r, success: r.success ?? true }));
           };
         }
         return Reflect.get(target, prop, receiver);
@@ -457,6 +457,7 @@ describe('削除済みのお客さま（店ごとの内部行）の集計・一�
       fromDate: '2026-01-01',
       toDate: '2029-12-31',
       timeZone: 'Asia/Tokyo',
+      dataCutoffAt: new Date(Date.parse(nowIso) + 60_000).toISOString(),
     });
     const routeA = routesOverview.data.routes.find((r) => r.refCode === 'route-a');
     expect(routeA?.conversions.approved.value).toBe(2);
@@ -538,7 +539,7 @@ describe('削除済みのお客さま（店ごとの内部行）の集計・一�
       accountId: 'acc1',
       visibleAccountIds: ['acc1'],
     });
-    expect(mileageHistory.items.some((i) => i.friendId === internalId)).toBe(false);
+    expect(mileageHistory.items.some((i) => i.primaryFriendId === internalId)).toBe(false);
 
     const mileageOverview = await getMileageAdminOverview(db, { accountId: 'acc1', visibleAccountIds: ['acc1'] });
     expect(mileageOverview.pagination.total).toBe(3);

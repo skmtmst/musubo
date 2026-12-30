@@ -90,7 +90,7 @@ describe('削除済みの紹介者の振込用CSV除外と画面合計・除外�
         if (prop === 'batch') {
           return async <T = unknown>(stmts: D1PreparedStatement[]) => {
             const res = await origBatch<T>(stmts);
-            return res.map((r) => ({ success: true, ...r }));
+            return res.map((r) => ({ ...r, success: r.success ?? true }));
           };
         }
         return Reflect.get(target, prop, receiver);
@@ -198,10 +198,8 @@ describe('削除済みの紹介者の振込用CSV除外と画面合計・除外�
   async function issueExportStepUpToken(): Promise<string> {
     const rawToken = `stepup-${crypto.randomUUID()}`;
     await createStepUpGrant(db, {
-      id: crypto.randomUUID(),
       staffId: STAFF.id,
       purpose: 'affiliate.payout.export',
-      method: 'password',
       tokenHash: await sha256Hex(rawToken),
       sessionTokenHash: null,
       expiresAt: new Date(Date.now() + 300_000).toISOString(),
