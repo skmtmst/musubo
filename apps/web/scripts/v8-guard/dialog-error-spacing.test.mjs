@@ -1,0 +1,87 @@
+import { fileURLToPath } from 'node:url'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { createRequire } from 'node:module'
+import { expect } from '@playwright/test'
+import { connectGuardBrowser } from './browser-session.mjs'
+import { compileUiStyles } from './compile-ui-styles.mjs'
+import scanRowHeights from './control-row-height-browser.mjs'
+import { measureControlCentering } from '../../../../scripts/visual-qa/control-centering.mjs'
+
+const require = createRequire(import.meta.url)
+const fromVitest = createRequire(require.resolve('vitest/package.json'))
+const { build } = createRequire(fromVitest.resolve('vite'))('esbuild')
+
+const webRoot = fileURLToPath(new URL('../..', import.meta.url))
+const sheets = new Set()
+const compiled = await build({
+  stdin: { resolveDir: webRoot, loader: 'tsx', contents: `
+import React from 'react'; import {createRoot} from 'react-dom/client';
+import Dialog from './src/components/shared/dialog';
+import {Toast} from './src/components/shared/toast';
+const kind=globalThis.dialogKind;
+createRoot(document.getElementById('root')).render(kind==='toast'?<Toast item={{message:'各カードに10個押しました。'.repeat(15),fullMessage:true,tone:'success'}}/>:<Dialog open title="失敗の確認" onCancel={()=>{}} onConfirm={kind==='footer'?()=>{}:undefined} error="保存できませんでした" designLayout={kind==='stacked'?'stacked':undefined}>{kind==='empty'?null:<><div>本文</div><textarea aria-label="理由"/></>}</Dialog>);
+  ` },
+  bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic',
+  tsconfig: `${webRoot}/tsconfig.json`, define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
+  plugins: [{ name: 'fixture', setup(b) {
+    b.onResolve({filter:/^next\/dynamic$/},()=>({path:'dynamic',namespace:'fixture'}))
+    b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }))
+    b.onResolve({ filter: /^@\/contexts\/account-context$/ }, () => ({ path: 'account', namespace: 'fixture' }))
+    b.onResolve({ filter: /^next\/link$|^@\/components\/shared\/list-navigation$/ }, () => ({ path: 'link', namespace: 'fixture' }))
+    b.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: args.path === 'navigation'
+      ? 'export const useRouter=()=>({push(){},replace(){},prefetch(){}});export const usePathname=()=>"/fixture";export const useSearchParams=()=>new URLSearchParams();'
+      : args.path === 'dynamic' ? 'export default function dynamic(){return function Preview(){return null}}'
+      : args.path === 'account' ? 'export const useOptionalAccount=()=>null;export const useAccount=()=>({selectedAccountId:null,selectedAccount:null});'
+      : 'import React from "react";export default function Link(p){return React.createElement("a",p)}', resolveDir: webRoot }))
+    b.onLoad({ filter: /\.module\.css$/ }, args => {
+      let css = readFileSync(args.path, 'utf8')
+      const globals = []
+      css = css.replace(/:global\(([^()]*)\)/g, (_, selector) => `GLOBAL_SELECTOR_${globals.push(selector) - 1}`)
+      const names = Object.fromEntries([...css.matchAll(/\.([A-Za-z][\w-]*)/g)].map(m => [m[1], m[1]]))
+      const prefix = `fixture_${sheets.size}_`
+      for (const name of Object.keys(names)) names[name] = prefix + name
+      css = css.replace(/\.([A-Za-z][\w-]*)/g, (_, name) => `.${names[name]}`)
+        .replace(/GLOBAL_SELECTOR_(\d+)/g, (_, index) => globals[Number(index)])
+      sheets.add(css)
+      return { contents: `export default ${JSON.stringify(names)}`, loader: 'js' }
+    })
+    b.onLoad({ filter: /\.css$/ }, args => { sheets.add(readFileSync(args.path, 'utf8')); return { contents: '', loader: 'js' } })
+  } }],
+})
+const globals = await compileUiStyles(fileURLToPath(new URL('../../src/app/globals.css', import.meta.url)), ['fixed', 'min-w-0'])
+const css = [globals, ...sheets].join('\n').replace(/:global\(([^()]*)\)/g, '$1')
+
+
+test('失敗通知の間隔と入力幅、全文通知の行数を実寸で守る', async () => {
+ const browser=await connectGuardBrowser(); const page=await browser.newPage();
+ try { for(const width of [1024,1152,1180,1440]) for(const kind of ['footer','empty','body','stacked','toast']) {
+  await page.setViewportSize({width,height:width===1024?768:width===1180?820:960});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.setContent(`<html data-theme="v8"><style>${css}*{box-sizing:border-box}body{margin:0}</style><div id="root"></div></html>`);
+  await page.addScriptTag({content:`globalThis.dialogKind=${JSON.stringify(kind)};`+compiled.outputFiles[0].text});
+  if(process.env.DIALOG_PHOTOS) {
+   await page.waitForTimeout(100);
+   mkdirSync(process.env.DIALOG_PHOTOS,{recursive:true});
+   await page.screenshot({path:join(process.env.DIALOG_PHOTOS,`${kind}-${width}.png`)});
+  }
+  if(kind==='toast') {
+   await page.locator('[data-full-message]').waitFor();
+   const size=await page.locator('[data-full-message]').evaluate(el=>({height:el.clientHeight,scroll:el.scrollHeight,clamp:getComputedStyle(el).webkitLineClamp}));
+   assert.ok(size.height>=size.scroll); assert.equal(size.clamp,'none');
+  } else {
+   await page.getByRole('alert').waitFor();
+   await page.waitForTimeout(250);
+   const m=await page.getByRole('dialog').evaluate(panel=>{
+    const notice=panel.querySelector('[role="alert"]'), body=panel.querySelector('[data-dialog-content]'), field=panel.querySelector('textarea');
+    const n=notice.getBoundingClientRect(),p=panel.getBoundingClientRect();
+    const previous=notice.previousElementSibling.getBoundingClientRect();
+    return {left:n.left-p.left,right:p.right-n.right,top:n.top-previous.bottom,bottom:p.bottom-n.bottom,field:field?.getBoundingClientRect().width,body:body?.getBoundingClientRect().width};
+   });
+   assert.equal(m.left,24);assert.equal(m.right,24);assert.equal(m.top,16);assert.ok(m.bottom>=16);
+   if(kind==='body') assert.equal(m.field,m.body-48);
+  }
+ } } finally {await browser.close()}
+});

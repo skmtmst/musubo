@@ -383,6 +383,7 @@ export default function Dialog({
       data-mobile-controls={mobileControls || undefined}
       data-design-layout={designLayout}
       data-plain-close={plainCloseButton || undefined}
+      data-has-error={Boolean(error || automaticError) || undefined}
       data-confirm-first={confirmFirst || undefined}
       data-confirm-placement={confirmPlacement}
       data-layout={layout}

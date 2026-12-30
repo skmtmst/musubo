@@ -1,5 +1,7 @@
 'use client'
 
+import { notifyStampGrant } from './grant-notification'
+
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   canStoreDeviceCancelCheckoutOperation,
@@ -41,7 +43,7 @@ import { visitStampMilestoneApi, visitStampsApi } from '@/lib/visit-stamps-api'
 import { currentCardText } from './current-card'
 import {
   MANUAL_REASONS,
-  grantPlacementNote,
+
   manualReasonText,
   slotCount,
   sortedRewards,
@@ -345,7 +347,7 @@ export default function StoreDeviceVisitStamps() {
         replyUnsettledWrite(write, null)
         if (!mountedRef.current) return
         markSyncedNow()
-        notifyToast(`${polishFormatNumber(payload.count)} 個 押しました。${grantPlacementNote(granted?.data?.grantedTo)}`)
+        notifyStampGrant(payload.count, granted?.data?.grantedTo)
         setCount(1)
         setMemo('')
         setWalletReload((n) => n + 1)

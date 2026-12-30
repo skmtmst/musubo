@@ -1,5 +1,7 @@
 'use client'
 
+import { notifyStampGrant } from './grant-notification'
+
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { canEditFeature } from '@/lib/staff-capability'
 import { scrollMotion } from '@/components/shared/overlay-utils'
@@ -46,7 +48,7 @@ import { canViewFeature } from '@/lib/staff-capability'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
 import { visitStampMilestoneApi, visitStampsApi } from '@/lib/visit-stamps-api';
-import { MANUAL_REASONS, STACKING_ORDERS, type ManualReason, defaultSettings, friendLabel, friendNames, grantPlacementNote, historyRows, pendingLegacyOperations, manualReasonText, multiplierDetail, multiplierName,  rankDetail,  settingsIssue, settingsRangeIssues, type StampSettingField, shortDateTime, slotCount, sortedRewards, stackedCap } from './display';
+import { MANUAL_REASONS, STACKING_ORDERS, type ManualReason, defaultSettings, friendLabel, friendNames,  historyRows, pendingLegacyOperations, manualReasonText, multiplierDetail, multiplierName,  rankDetail,  settingsIssue, settingsRangeIssues, type StampSettingField, shortDateTime, slotCount, sortedRewards, stackedCap } from './display';
 import { BonusDialog, MultiplierDialog, PhotoDialog, RankDialog, ReasonDialog, RewardDialog } from './dialogs';
 import { storeStampCard } from './store-card'
 import { GroupCardWindow, ShopRewardFields, groupAsCard, rangeNote, shopRewards, storeRules, storeRulesIssue } from './store-group'
@@ -573,7 +575,7 @@ function VisitStampsScreen() {
       const granted = await visitStampsApi.grant(payload.cardId, { accountId, friendId: payload.friendId, count: payload.count, reason: payload.reason, requestId: write.requestId, source: payload.source })
       replyUnsettledWrite(write, null)
       if (!alive()) return
-      notifyToast(`${polishFormatNumber(payload.count)} 個 押しました。${grantPlacementNote(granted?.data?.grantedTo)}`, { fullMessage: granted?.data?.grantedTo?.some(placement => !placement.current) })
+      notifyStampGrant(payload.count, granted?.data?.grantedTo)
       setCount(1); setMemo('')
       await loadLog()
     } catch (caught) {
