@@ -58,11 +58,11 @@ CREATE UNIQUE INDEX idx_salon_visit_charts_active_booking
   WHERE booking_id IS NOT NULL AND lifecycle_status <> 'archived';
 
 CREATE INDEX idx_salon_visit_charts_friend_date
-  ON salon_visit_charts(line_account_id, friend_id, visit_date DESC, created_at DESC)
+  ON salon_visit_charts(friend_id, visit_date DESC, created_at DESC, line_account_id)
   WHERE lifecycle_status = 'active';
 
 CREATE INDEX idx_salon_visit_charts_archiving
-  ON salon_visit_charts(updated_at)
+  ON salon_visit_charts(lifecycle_status, updated_at ASC, id ASC)
   WHERE lifecycle_status = 'archiving';
 
 -- 作成時と所属列の変更時に友だち・予約・担当の店舗を照合する。引き継ぎ済みの記録の保管や外部キーのNULL化は許す。
@@ -106,9 +106,26 @@ CREATE INDEX idx_salon_visit_chart_photos_chart
   ON salon_visit_chart_photos(chart_id, sort_order ASC, id ASC)
   WHERE purge_status = 'active';
 
-CREATE INDEX idx_salon_visit_chart_photos_cleanup
-  ON salon_visit_chart_photos(purge_status, upload_expires_at, created_at)
-  WHERE purge_status <> 'purged';
+CREATE INDEX idx_salon_visit_chart_photos_uploading_cleanup
+  ON salon_visit_chart_photos(purge_status, upload_expires_at ASC, id ASC)
+  WHERE purge_status = 'uploading';
+
+CREATE INDEX idx_salon_visit_chart_photos_abandoned_cleanup
+  ON salon_visit_chart_photos(purge_status, created_at ASC, id ASC)
+  WHERE chart_id IS NULL AND purge_status = 'active';
+
+CREATE INDEX idx_salon_visit_chart_photos_deleting_cleanup
+  ON salon_visit_chart_photos(purge_status, delete_claimed_at ASC, id ASC)
+  WHERE purge_status = 'deleting';
+
+CREATE INDEX idx_media_file_scans_salon_unsafe
+  ON media_file_scans(subject_kind, updated_at DESC, id ASC)
+  WHERE subject_kind = 'generic_image'
+    AND substr(subject_id, 1, 21) = 'private/salon-charts/'
+    AND (
+      status = 'quarantined'
+      OR (status = 'rejected' AND reason_code IS NOT 'check_interrupted')
+    );
 
 CREATE TRIGGER salon_visit_chart_photos_scope_insert BEFORE INSERT ON salon_visit_chart_photos WHEN NOT EXISTS ( SELECT 1 FROM friends f WHERE f.id = NEW.friend_id AND f.line_account_id = NEW.line_account_id ) OR ( NEW.chart_id IS NOT NULL AND ( NEW.purge_status <> 'active' OR NOT EXISTS ( SELECT 1 FROM salon_visit_charts c WHERE c.id = NEW.chart_id AND c.line_account_id = NEW.line_account_id AND c.friend_id = NEW.friend_id AND c.lifecycle_status = 'active' ) ) ) BEGIN SELECT RAISE(ABORT, 'salon_chart_photo_scope_invalid'); END;
 

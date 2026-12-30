@@ -12334,6 +12334,15 @@ CREATE INDEX idx_media_file_scans_media
 CREATE INDEX idx_media_file_scans_retry
   ON media_file_scans(status, next_retry_at) WHERE status = 'pending';
 
+CREATE INDEX idx_media_file_scans_salon_unsafe
+  ON media_file_scans(subject_kind, updated_at DESC, id ASC)
+  WHERE subject_kind = 'generic_image'
+    AND substr(subject_id, 1, 21) = 'private/salon-charts/'
+    AND (
+      status = 'quarantined'
+      OR (status = 'rejected' AND reason_code IS NOT 'check_interrupted')
+    );
+
 CREATE INDEX idx_media_file_scans_subject
   ON media_file_scans(subject_kind, subject_id);
 
@@ -13102,21 +13111,29 @@ CREATE INDEX idx_salon_friend_chart_notes_account
 
 CREATE INDEX idx_salon_friend_chart_notes_updated_by_staff_id ON salon_friend_chart_notes(updated_by_staff_id);
 
+CREATE INDEX idx_salon_visit_chart_photos_abandoned_cleanup
+  ON salon_visit_chart_photos(purge_status, created_at ASC, id ASC)
+  WHERE chart_id IS NULL AND purge_status = 'active';
+
 CREATE INDEX idx_salon_visit_chart_photos_chart
   ON salon_visit_chart_photos(chart_id, sort_order ASC, id ASC)
   WHERE purge_status = 'active';
 
 CREATE INDEX idx_salon_visit_chart_photos_chart_id ON salon_visit_chart_photos(chart_id);
 
-CREATE INDEX idx_salon_visit_chart_photos_cleanup
-  ON salon_visit_chart_photos(purge_status, upload_expires_at, created_at)
-  WHERE purge_status <> 'purged';
+CREATE INDEX idx_salon_visit_chart_photos_deleting_cleanup
+  ON salon_visit_chart_photos(purge_status, delete_claimed_at ASC, id ASC)
+  WHERE purge_status = 'deleting';
 
 CREATE INDEX idx_salon_visit_chart_photos_friend_id ON salon_visit_chart_photos(friend_id);
 
 CREATE INDEX idx_salon_visit_chart_photos_scan_id ON salon_visit_chart_photos(scan_id);
 
 CREATE INDEX idx_salon_visit_chart_photos_uploaded_by_staff_id ON salon_visit_chart_photos(uploaded_by_staff_id);
+
+CREATE INDEX idx_salon_visit_chart_photos_uploading_cleanup
+  ON salon_visit_chart_photos(purge_status, upload_expires_at ASC, id ASC)
+  WHERE purge_status = 'uploading';
 
 CREATE UNIQUE INDEX idx_salon_visit_charts_active_booking
   ON salon_visit_charts(line_account_id, booking_id)
@@ -13125,7 +13142,7 @@ CREATE UNIQUE INDEX idx_salon_visit_charts_active_booking
 CREATE INDEX idx_salon_visit_charts_archived_by_staff_id ON salon_visit_charts(archived_by_staff_id);
 
 CREATE INDEX idx_salon_visit_charts_archiving
-  ON salon_visit_charts(updated_at)
+  ON salon_visit_charts(lifecycle_status, updated_at ASC, id ASC)
   WHERE lifecycle_status = 'archiving';
 
 CREATE INDEX idx_salon_visit_charts_booking_id ON salon_visit_charts(booking_id);
@@ -13133,7 +13150,7 @@ CREATE INDEX idx_salon_visit_charts_booking_id ON salon_visit_charts(booking_id)
 CREATE INDEX idx_salon_visit_charts_created_by_staff_id ON salon_visit_charts(created_by_staff_id);
 
 CREATE INDEX idx_salon_visit_charts_friend_date
-  ON salon_visit_charts(line_account_id, friend_id, visit_date DESC, created_at DESC)
+  ON salon_visit_charts(friend_id, visit_date DESC, created_at DESC, line_account_id)
   WHERE lifecycle_status = 'active';
 
 CREATE INDEX idx_salon_visit_charts_friend_id ON salon_visit_charts(friend_id);

@@ -239,46 +239,72 @@ export async function purgeSalonChartPhotos(
   const deleteLimit = Math.max(1, Math.min(200, options.deleteLimit ?? DEFAULT_DELETE_LIMIT));
   const finalizeLimit = Math.max(1, Math.min(100, options.finalizeLimit ?? DEFAULT_ARCHIVE_FINALIZE_LIMIT));
 
-  const claimedResult = await db.prepare(
+  // 1. 期限切れ uploading、2. 24時間超の未添付 active、3. 隔離/却下スキャン行を起点にした unsafe（添付済みも含み、有効リース中は除外）を
+  // それぞれ専用の部分索引を使う独立した上限つき問い合わせに分け、確定添付済みの現役写真群を読まずに候補数に比例させる。
+  const expiredUploadingClaim = await db.prepare(
     `UPDATE salon_visit_chart_photos
         SET purge_status = 'deleting',
             upload_expires_at = NULL,
             delete_claimed_at = ?1,
-            deletion_reason = COALESCE(
-              deletion_reason,
-              CASE
-                WHEN purge_status = 'uploading' THEN 'upload_expired'
-                WHEN EXISTS (
-                  SELECT 1 FROM media_file_scans s
-                   WHERE s.id = salon_visit_chart_photos.scan_id
-                     AND s.status IN ('quarantined', 'rejected')
-                ) THEN 'unsafe'
-                ELSE 'abandoned'
-              END
-            )
+            deletion_reason = COALESCE(deletion_reason, 'upload_expired')
       WHERE id IN (
         SELECT p.id
           FROM salon_visit_chart_photos p
-         WHERE (
-           (p.purge_status = 'uploading' AND julianday(p.upload_expires_at) <= julianday(?1))
-           OR (p.purge_status = 'active' AND p.chart_id IS NULL AND julianday(p.created_at) <= julianday(?2))
-           OR (
-             p.purge_status IN ('uploading', 'active')
-             AND (p.purge_status = 'active' OR julianday(p.upload_expires_at) <= julianday(?1))
-             AND EXISTS (
-               SELECT 1 FROM media_file_scans s
-                WHERE s.id = p.scan_id
-                  AND s.status IN ('quarantined', 'rejected')
-             )
-           )
-         )
-         ORDER BY COALESCE(p.upload_expires_at, p.created_at) ASC, p.id ASC
+         WHERE p.purge_status = 'uploading'
+           AND julianday(p.upload_expires_at) <= julianday(?1)
+         ORDER BY p.upload_expires_at ASC, p.id ASC
+         LIMIT ?2
+      )`,
+  ).bind(nowIso, claimLimit).run();
+
+  const abandonedActiveClaim = await db.prepare(
+    `UPDATE salon_visit_chart_photos
+        SET purge_status = 'deleting',
+            upload_expires_at = NULL,
+            delete_claimed_at = ?1,
+            deletion_reason = COALESCE(deletion_reason, 'abandoned')
+      WHERE id IN (
+        SELECT p.id
+          FROM salon_visit_chart_photos p
+         WHERE p.chart_id IS NULL
+           AND p.purge_status = 'active'
+           AND julianday(p.created_at) <= julianday(?2)
+         ORDER BY p.created_at ASC, p.id ASC
          LIMIT ?3
       )`,
   ).bind(nowIso, abandonedCutoffIso, claimLimit).run();
-  const claimed = Number(claimedResult.meta.changes ?? 0);
+
+  const unsafeScanClaim = await db.prepare(
+    `UPDATE salon_visit_chart_photos
+        SET purge_status = 'deleting',
+            upload_expires_at = NULL,
+            delete_claimed_at = ?1,
+            deletion_reason = COALESCE(deletion_reason, 'unsafe')
+      WHERE id IN (
+        SELECT p.id
+          FROM media_file_scans s
+          JOIN salon_visit_chart_photos p ON p.scan_id = s.id
+         WHERE s.subject_kind = 'generic_image'
+           AND substr(s.subject_id, 1, 21) = 'private/salon-charts/'
+           AND (
+             s.status = 'quarantined'
+             OR (s.status = 'rejected' AND s.reason_code IS NOT 'check_interrupted')
+           )
+           AND (
+             p.purge_status = 'active'
+             OR (p.purge_status = 'uploading' AND julianday(p.upload_expires_at) <= julianday(?1))
+           )
+         ORDER BY s.updated_at DESC, s.id ASC
+         LIMIT ?2
+      )`,
+  ).bind(nowIso, claimLimit).run();
+
+  const claimed = Number(expiredUploadingClaim.meta.changes ?? 0)
+    + Number(abandonedActiveClaim.meta.changes ?? 0)
+    + Number(unsafeScanClaim.meta.changes ?? 0);
 
   // 期限切れや放棄で回収対象に入った写真の pending 検査行を閉じ、他機能の検査キューを塞がないようにする。
+  const orphanPendingCloseLimit = Math.max(deleteLimit, claimLimit * 2);
   await db.prepare(
     `UPDATE media_file_scans
         SET status = 'rejected',
@@ -288,14 +314,18 @@ export async function purgeSalonChartPhotos(
             scanned_at = ?1,
             next_retry_at = NULL,
             updated_at = ?1
-      WHERE status = 'pending'
-        AND id IN (
-          SELECT p.scan_id
-            FROM salon_visit_chart_photos p
-           WHERE p.purge_status = 'deleting'
-             AND p.deletion_reason IN ('upload_expired', 'abandoned')
-        )`,
-  ).bind(nowIso).run();
+      WHERE id IN (
+        SELECT p.scan_id
+          FROM salon_visit_chart_photos p
+          JOIN media_file_scans s ON s.id = p.scan_id
+         WHERE p.purge_status = 'deleting'
+           AND p.deletion_reason IN ('upload_expired', 'abandoned')
+           AND +s.status = 'pending'
+         ORDER BY p.delete_claimed_at ASC, p.id ASC
+         LIMIT ?2
+      )
+        AND +status = 'pending'`,
+  ).bind(nowIso, orphanPendingCloseLimit).run();
 
   const deletingRows = await db.prepare(
     `SELECT id, r2_key
