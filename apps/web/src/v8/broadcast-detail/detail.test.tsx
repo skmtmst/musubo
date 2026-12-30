@@ -491,7 +491,7 @@ describe('V8 一斉配信の詳細', () => {
     }
   })
 
-  it('承認の処理中（busy）は「差し戻す」も灰色（disabled）にして二重実行を防ぐ', async () => {
+  it.each(['busy','reloading'] as const)('承認の%s中は承認と差し戻しの二重実行を防ぐ', async mode => {
     const state: BroadcastApprovalState = {
       approval: {
         status: 'pending', requestedByStaffId: 'staff-a', requestedAt: '2026-09-25T11:10:00.000Z', approverStaffId: 'staff-b',
@@ -500,7 +500,7 @@ describe('V8 一斉配信の詳細', () => {
       gate: { required: true, recipientCount: 1248, threshold: 1000, singleOperator: false, operatorCount: 2 },
       viewer: { isApprover: true, canApprove: true, isRequester: false },
     }
-    const approval = { ...approvalProps(state), busy: true }
+    const approval = { ...approvalProps(state), [mode]: true }
     await render(<BroadcastDetail {...detailProps({
       broadcast: broadcast({ id: 'broadcast-busy', status: 'scheduled', scheduledAt: '2099-08-24T01:00:00.000Z', approvalStatus: 'pending', displayStatus: 'pending_approval', displayStatusLabel: '承認待ち' }),
       approval,
@@ -509,7 +509,8 @@ describe('V8 一斉配信の詳細', () => {
     const approve = buttonText('承認して予約を確定する')!
     expect(reject.disabled).toBe(true)
     expect(approve.disabled).toBe(true)
-    await act(async () => { reject.click() })
+    await act(async () => { reject.click(); approve.click() })
+    expect(approval.onApprove).not.toHaveBeenCalled()
     expect(approval.onReject).not.toHaveBeenCalled()
   })
 

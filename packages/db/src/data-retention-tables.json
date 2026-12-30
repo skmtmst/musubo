@@ -5717,5 +5717,26 @@
     }
   }
 ,
-  "billing_invoice_archives": {"category": "retain", "financialRetention": "年度末6月から6か月の翌日から10年。既存期限を短くせず、宛名・内訳だけを消す", "scope": {"by": "tenant", "column": "tenant_id"}}
+  "billing_invoice_archives": {"category": "retain", "financialRetention": "年度末6月から6か月の翌日から10年。既存期限を短くせず、宛名・内訳だけを消す", "scope": {"by": "tenant", "column": "tenant_id"}},
+  "line_delivery_connections": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "account_id"
+    }
+  },
+  "line_delivery_settings": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "account_id"
+    }
+  },
+  "line_delivery_menus": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "account_id"
+    }
+  }
 }

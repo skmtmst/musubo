@@ -9,18 +9,21 @@ import { loadFeatureVisibility } from '@/lib/feature-visibility-cache'
 import { restaurantGoogleApi } from '@/lib/restaurant-google-api'
 import { bookingChannelsApi } from '@/v8/booking-menus/public/lib-booking-channels/index'
 import { DESKTOP_APP } from '@/v8/mcp-connect/public/words/index'
+import { lineDeliveryApi, type UberDirectConnection } from '@/lib/api/helpers/line-delivery'
 import { shoppingApi, type ShoppingConnection } from '@/lib/api/helpers/shopping'
 import type { ConnectionState } from './list'
 
 /** 予約サイト以外の、つなぎ具合。`hidden` は、この店・この環境では使えないので行を出さない。 */
 export type ServiceState = ConnectionState | 'hidden'
-interface Loaded { states: Record<string, ServiceState>; stripe: StripeConnection | null; ecShop: 'ec_cube' | null; shopify: ShoppingConnection | null }
+interface Loaded { states: Record<string, ServiceState>; stripe: StripeConnection | null; ecShop: 'ec_cube' | null; shopify: ShoppingConnection | null; uberDirect: UberDirectConnection | null }
 
 const GOOGLE = { connected: 'on', pending_location: 'started', expired: 'paused', no_permission: 'paused', disconnected: 'off' } as const
 const INSTAGRAM = { connected: 'on', expired: 'paused', disconnected: 'off', unconfigured: 'hidden' } as const
 const MAIL = { connected: 'on', setup: 'started', pending: 'started', revoked: 'off', disconnected: 'off' } as const
 const SHEETS = { connected: 'on', pending_target: 'started', expired: 'paused', disconnected: 'off' } as const
-const EMPTY: Loaded = { states: {}, stripe: null, ecShop: null, shopify: null }
+/** Uber Direct の行を出したことのある店。 */
+const uberDirectSeen = new Set<string>()
+const EMPTY: Loaded = { states: {}, stripe: null, ecShop: null, shopify: null, uberDirect: null }
 
 type Update = Partial<Omit<Loaded, 'states'>> & { states: Record<string, ServiceState> }
 
@@ -53,6 +56,13 @@ function readers(accountId: string, canManage: boolean, style: AccountStyle | nu
       const { data } = await shoppingApi.connection(accountId)
       return { shopify: data, states: { shopify: data.unreadable ? 'paused' : data.connected ? data.published ? 'on' : 'started' : data.ready ? 'off' : 'hidden' } }
     } },
+    ...(style === 'restaurant' ? [{ keys: ['uber-direct'], read: async (): Promise<Update> => {
+      // 使えない環境や、お店の登録が無い時に「確かめられません」の行を出さない。一度出した店では、ほかと同じ扱いにする。
+      const data = await lineDeliveryApi.connection(accountId).then((reply) => reply.data).catch((cause: unknown) => { if (uberDirectSeen.has(accountId)) throw cause; return null })
+      if (!data) return { states: { 'uber-direct': 'hidden' } }
+      if (data.ready) uberDirectSeen.add(accountId)
+      return { uberDirect: data, states: { 'uber-direct': !data.ready ? 'hidden' : data.broken ? 'paused' : data.connected ? 'on' : 'off' } }
+    } }] : []),
     ...(canManage ? [{ keys: ['claude', 'chatgpt'], read: async (): Promise<Update> => {
       const { data } = await fetchApi<{ data: Array<{ name: string; status: string; ready: boolean }> }>(`/api/ai-connect/connections?account_id=${encodeURIComponent(accountId)}`)
       const state = (...names: string[]): ServiceState => data.some((row) => names.includes(row.name) && row.status === 'active' && row.ready) ? 'on' : 'off'
@@ -105,5 +115,5 @@ export function useServiceStates(accountId: string | null, canManage: boolean, s
   useEffect(refresh, [refresh])
   // AI のアプリなど、ほかの画面でつないで戻った時に、押し直さなくても今の状態を出す。
   useReturnToPage(useCallback(() => load(true), [load]))
-  return loaded.key === key ? { states: loaded.states, stripe: loaded.stripe, ecShop: loaded.ecShop, shopify: loaded.shopify, refresh } : { ...EMPTY, refresh }
+  return loaded.key === key ? { states: loaded.states, stripe: loaded.stripe, ecShop: loaded.ecShop, shopify: loaded.shopify, uberDirect: loaded.uberDirect, refresh } : { ...EMPTY, refresh }
 }

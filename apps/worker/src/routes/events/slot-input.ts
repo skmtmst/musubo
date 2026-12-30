@@ -33,6 +33,18 @@ export interface SlotInput {
   client_key?: string | null;
 }
 
+/** 時差の無い日時は9時間ずれて読まれるため、Z か ±HH:MM が付いた実在の日時だけを受け取る。 */
+function isInstant(value: unknown): boolean {
+  return typeof value === 'string'
+    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(value)
+    && !Number.isNaN(Date.parse(value));
+}
+
+/** 送られてきた開始・終了だけを調べる。保存済みの値は調べない。 */
+export function slotInstantsValid(s: Pick<SlotInput, 'starts_at' | 'ends_at'>): boolean {
+  return [s.starts_at, s.ends_at].every((value) => value == null || isInstant(value));
+}
+
 export function validateSlotInput(s: SlotInput, isCreate: boolean): { ok: true } | { ok: false; code: string } {
   if (isCreate) {
     if (typeof s.starts_at !== 'string' || typeof s.ends_at !== 'string') {

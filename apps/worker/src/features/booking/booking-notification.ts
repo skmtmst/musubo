@@ -7,7 +7,7 @@ import { liffActionUrl, type AccountStyle } from '@line-crm/shared';
 import { activeTenantLineAccountSql, isOperationCapabilityStopped, resolveLineCredential, jstNow } from '@line-crm/db';
 import { bookingCancellationQuote } from './booking-cancellation.js';
 import { queueBookingOperation, finishBookingOperation } from './booking-operation-runs.js';
-import { formatStartsAtForStore, notificationTiming, renderNotificationText, sendBookingNotification, type NotificationKind, type NotificationContext } from './booking-notifier.js';
+import { formatStartsAtForStore, notificationTiming, renderNotificationText, sendBookingNotification, type NotificationKind, type NotificationContext, type BookingNotificationSender } from './booking-notifier.js';
 import { runBookingExternalStep } from './booking-external-step.js';
 import { API_RETRY_WAIT, lineFailure } from '../../lib/external-call/index.js';
 import { type CallState } from '../../lib/external-call/types.js';
@@ -74,7 +74,7 @@ export async function previewBookingConfirmation(db:D1Database,bookingId:string,
 
 /** 自動送信は同じ記録・宛先・本文・キーで行い、結果不明を手動でも再送しない。 */
 export async function notifyForBooking(db: D1Database, bookingId: string, kind: NotificationKind,
-  existingOperationId?: string, retryKey?: string): Promise<void> {
+  existingOperationId?: string, retryKey?: string, sender: BookingNotificationSender = sendBookingNotification): Promise<void> {
   const row = await loadNotificationRow(db,bookingId);
   if (!row || kind === 'approved' && row.status !== 'confirmed') return;
   const operationId = existingOperationId ?? await queueBookingOperation(db, {
@@ -127,7 +127,7 @@ export async function notifyForBooking(db: D1Database, bookingId: string, kind: 
       execute: async (signal, saved, identity) => {
         try {
           const messages = saved.messages ?? [{ type: 'text' as const, text: renderNotificationText(saved.kind, saved.ctx) }];
-          await sendBookingNotification({ channelAccessToken: token, toLineUserId: saved.to, kind: saved.kind,
+          await sender({ channelAccessToken: token, toLineUserId: saved.to, kind: saved.kind,
             ctx: saved.ctx, messages, retryKey: identity.idempotencyKey, signal });
           delivered = { friendId: saved.friendId, to: saved.to, messages };
           return { kind: 'success', value: { notificationKind: saved.kind, openTracking: 'inbox' } };

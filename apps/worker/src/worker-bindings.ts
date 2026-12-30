@@ -142,6 +142,8 @@ export type WorkerBindings = {
     SUPPORT_NOTIFY_EMAIL?: string;
     /** 統括の課金（Stripe サブスクリプション）。値は secret／var で持ち、ここには書かない。 */
     STRIPE_SECRET_KEY?: string;
+    /** LINE の中のデリバリー。'true' にするまで、連携の一覧にも左のメニューにも出さない。 */
+    LINE_DELIVERY_ENABLED?: string;
     // Shopify のショッピング。そろうまで、画面に Shopify の行を出さない。
     SHOPIFY_CLIENT_ID?: string;
     SHOPIFY_CLIENT_SECRET?: string;

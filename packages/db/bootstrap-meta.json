@@ -738,7 +738,8 @@
     "855_agencies.sql",
     "857_agency_reward_patterns.sql",
     "861_unattributed_email_reviews.sql",
-    "862_ops_inquiries.sql"
+    "862_ops_inquiries.sql",
+    "864_line_delivery.sql"
   ],
-  "migrationCount": 739
+  "migrationCount": 740
 }

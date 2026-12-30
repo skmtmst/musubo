@@ -147,15 +147,23 @@ describe('旧ルールの返却分の印（legacyRefundOf）', () => {
   it('押した数が今のカード以外に付いた時だけ、何枚目に何個付いたかの文を返す', () => {
     expect(grantPlacementNote(undefined)).toBe('')
     expect(grantPlacementNote([{ ordinal: 2, count: 3, current: true }])).toBe('')
-    expect(grantPlacementNote([{ ordinal: 1, count: 1, current: false }])).toBe('1枚目のカードに1個付きました。')
-    expect(grantPlacementNote([{ ordinal: 1, count: 1, current: false }, { ordinal: 2, count: 3, current: true }])).toBe('1枚目のカードに1個、今のカード（2枚目）に3個付きました。')
+    expect(grantPlacementNote([{ ordinal: 1, count: 1, current: false }])).toBe('1枚目に1個。')
+    expect(grantPlacementNote([{ ordinal: 1, count: 1, current: false }, { ordinal: 2, count: 3, current: true }])).toBe('1枚目に1個、今の2枚目に3個。')
   })
 })
 
-it('昇格をまたぐ知らせはカードの種類名を添える', () => {
- expect(grantPlacementNote([{ordinal:1,count:1,current:false,cardName:'ノーマル'},{ordinal:1,count:2,current:true,cardName:'シルバー'}])).toBe('ノーマル・1枚目のカードに1個、今のカード（シルバー・1枚目）に2個付きました。')
+it('昇格をまたぐ知らせはカードの種類名と両方の個数を2行に収まる短い文で出す', () => {
+ const note = grantPlacementNote([{ordinal:1,count:1,current:false,cardName:'ノーマル'},{ordinal:1,count:2,current:true,cardName:'シルバー'}])
+ expect(note).toBe('ノーマル1枚目に1個、シルバー1枚目に2個。')
+ expect(`3 個 押しました。${note}`.length).toBeLessThanOrEqual(40)
 })
 
 it('同じ種類の内訳では名前を重ねて出さない',()=>{
- expect(grantPlacementNote([{ordinal:1,count:1,current:false,cardName:'見本カード'},{ordinal:2,count:2,current:true,cardName:'見本カード'}])).toBe('1枚目のカードに1個、今のカード（2枚目）に2個付きました。')
+ expect(grantPlacementNote([{ordinal:1,count:1,current:false,cardName:'見本カード'},{ordinal:2,count:2,current:true,cardName:'見本カード'}])).toBe('1枚目に1個、今の2枚目に2個。')
+})
+
+it('長いカード名でも、両方のカードに何個付いたかを短い文で残す', () => {
+  const long = '来店ありがとう特別会員カード'.repeat(4)
+  const note = grantPlacementNote([{ ordinal: 1, count: 1, current: false, cardName: long }, { ordinal: 1, count: 2, current: true, cardName: 'シルバー' }])
+  expect(note).toBe('来店ありがとう特…1枚目に1個、シルバー1枚目に2個。')
 })

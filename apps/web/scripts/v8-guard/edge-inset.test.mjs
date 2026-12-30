@@ -496,3 +496,95 @@ test('説明だけを型へ渡す一覧は空の道具領域を畳み、数の�
     await browser.close()
   }
 })
+
+test('一覧の本文に置いた道具の段と失敗・権限不足の状態表示も白い板の左右24pxにそろう', async () => {
+  const { mockFetch } = await import('./mock-local.mjs')
+  const baseUrl = process.env.V8_GUARD_BASE ?? 'http://127.0.0.1:4310'
+  const browser = await connectGuardBrowser()
+  const measureToolbarAndState = () => {
+    const frame = document.querySelector('[data-page-template]')
+    const toolbar = frame.querySelector('[data-shared-part="list-toolbar"]')
+    const input = frame.querySelector('input[type="search"], input[placeholder*="探す"], input[placeholder*="検索"]')
+    const searchBox = input?.closest('[data-toolbar-search]') || input
+    const state = frame.querySelector('[data-list-state]')
+    const f = frame.getBoundingClientRect()
+    const t = toolbar.getBoundingClientRect()
+    const s = searchBox.getBoundingClientRect()
+    const st = state ? state.getBoundingClientRect() : null
+    return {
+      toolbarLeft: Math.round(t.left - f.left),
+      toolbarRight: Math.round(f.right - t.right),
+      searchLeft: Math.round(s.left - f.left),
+      stateLeft: st ? Math.round(st.left - f.left) : null,
+      stateRight: st ? Math.round(f.right - st.right) : null,
+    }
+  }
+  try {
+    for (const width of [1152, 1440]) {
+      for (const route of ['/nen/members', '/nen-campaigns', '/nen-campaigns?tab=columns', '/nen/health', '/nen/pets']) {
+        const page = await openPage(browser, { baseUrl, route, width, stable: true, requireSuccess: true, apiFetch: mockFetch })
+        try {
+          const box = await page.evaluate(measureToolbarAndState)
+          assert.equal(box.toolbarLeft, 24, `${route} ${width} toolbarLeft`)
+          assert.equal(box.toolbarRight, 24, `${route} ${width} toolbarRight`)
+          assert.equal(box.searchLeft, 24, `${route} ${width} searchLeft`)
+          assert.deepEqual(await page.evaluate(scan), [], `${route} ${width} findings`)
+
+          if (route === '/nen/health' && width === 1440) {
+            const fault = await page.addStyleTag({ content: '[data-shared-part="list-toolbar"]{margin-inline:0!important;padding-inline:24px!important}' })
+            const broken = await page.evaluate(measureToolbarAndState)
+            assert.equal(broken.toolbarLeft, 0)
+            assert.equal(broken.toolbarRight, 0)
+            await fault.evaluate((el) => el.remove())
+          }
+        } finally {
+          await page.close()
+        }
+      }
+
+      const colErrorPage = await openPage(browser, {
+        baseUrl,
+        route: '/nen-campaigns?tab=columns',
+        width,
+        settleMs: 800,
+        apiFetch: async (method, path) => {
+          if (path.includes('/nen') && path.includes('column')) {
+            return { status: 500, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ success: false, error: 'server error' }) }
+          }
+          return mockFetch(method, path)
+        },
+      })
+      try {
+        await colErrorPage.waitForSelector('[data-list-state="error"]')
+        const box = await colErrorPage.evaluate(measureToolbarAndState)
+        assert.deepEqual(box, { toolbarLeft: 24, toolbarRight: 24, searchLeft: 24, stateLeft: 24, stateRight: 24 }, `columns error ${width}`)
+        assert.deepEqual(await colErrorPage.evaluate(scan), [], `columns error findings ${width}`)
+      } finally {
+        await colErrorPage.close()
+      }
+
+      const forbiddenPage = await openPage(browser, {
+        baseUrl,
+        route: '/nen/health',
+        width,
+        settleMs: 800,
+        apiFetch: async (method, path) => {
+          if (path.includes('/nen') && path.includes('health')) {
+            return { status: 403, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ success: false, error: 'forbidden' }) }
+          }
+          return mockFetch(method, path)
+        },
+      })
+      try {
+        await forbiddenPage.waitForSelector('[data-list-state="forbidden"]')
+        const box = await forbiddenPage.evaluate(measureToolbarAndState)
+        assert.deepEqual(box, { toolbarLeft: 24, toolbarRight: 24, searchLeft: 24, stateLeft: 24, stateRight: 24 }, `health forbidden ${width}`)
+        assert.deepEqual(await forbiddenPage.evaluate(scan), [], `health forbidden findings ${width}`)
+      } finally {
+        await forbiddenPage.close()
+      }
+    }
+  } finally {
+    await browser.close()
+  }
+})
