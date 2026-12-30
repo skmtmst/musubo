@@ -22,7 +22,7 @@ import React from 'react'; import {createRoot} from 'react-dom/client';
 import Dialog from './src/components/shared/dialog';
 import {Toast} from './src/components/shared/toast';
 const kind=globalThis.dialogKind;
-createRoot(document.getElementById('root')).render(kind==='toast'?<Toast item={{message:'各カードに10個押しました。'.repeat(15),fullMessage:true,tone:'success'}}/>:<Dialog open title="失敗の確認" onCancel={()=>{}} onConfirm={kind==='footer'?()=>{}:undefined} error="保存できませんでした" designLayout={kind==='stacked'?'stacked':undefined}>{kind==='empty'?null:kind==='photo'?<img alt="カードの写真" style={{height:240,width:135,margin:'0 auto'}} src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='135' height='240'%3E%3Crect width='135' height='240' fill='%23ddd'/%3E%3C/svg%3E"/>:kind==='table'?<table><tbody><tr><td>記録</td><td>停止</td></tr></tbody></table>:kind==='button'?<><div>配布内容</div><button>もう一度確かめる</button></>:<><div>本文</div><textarea aria-label="理由"/></>}</Dialog>);
+createRoot(document.getElementById('root')).render(kind==='toast'?<Toast item={{message:'各カードに10個押しました。'.repeat(15),fullMessage:true,tone:'success'}}/>:<Dialog open title="失敗の確認" onCancel={()=>{}} onConfirm={['footer','stacked'].includes(kind)?()=>{}:undefined} error="保存できませんでした" designLayout={kind==='stacked'?'stacked':undefined}>{kind==='empty'?null:kind==='photo'?<img alt="カードの写真" style={{height:240,width:135,margin:'0 auto'}} src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='135' height='240'%3E%3Crect width='135' height='240' fill='%23ddd'/%3E%3C/svg%3E"/>:kind==='table'?<table><tbody><tr><td>記録</td><td>停止</td></tr></tbody></table>:kind==='button'?<><div>配布内容</div><button>もう一度確かめる</button></>:<><div>本文</div><textarea aria-label="理由"/></>}</Dialog>);
   ` },
   bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic',
   tsconfig: `${webRoot}/tsconfig.json`, define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
@@ -78,7 +78,9 @@ test('失敗通知の間隔と入力幅、全文通知の行数を実寸で守�
     const notice=panel.querySelector('[role="alert"]'), body=panel.querySelector('[data-dialog-content]'), field=panel.querySelector('textarea');
     const n=notice.getBoundingClientRect(),p=panel.getBoundingClientRect();
     const previous=notice.previousElementSibling.getBoundingClientRect();
-    return {left:n.left-p.left,right:p.right-n.right,top:n.top-previous.bottom,bottom:p.bottom-n.bottom,field:field?.getBoundingClientRect().width,body:body?.getBoundingClientRect().width};
+    const footer=panel.querySelector('[data-window-actions]');
+    const bottom=footer?.children.length?footer.getBoundingClientRect().top:p.bottom;
+    return {left:n.left-p.left,right:p.right-n.right,top:n.top-previous.bottom,bottom:bottom-n.bottom,field:field?.getBoundingClientRect().width,body:body?.getBoundingClientRect().width};
    });
    assert.equal(m.left,24);assert.equal(m.right,24);assert.equal(m.top,16);assert.ok(m.bottom>=16);
    if(kind==='body') assert.equal(m.field,m.body-48);

@@ -826,4 +826,4 @@ html:root .panel[data-has-error] > .content::after { content: none; }
 html:root .panel[data-has-error] > [data-design-part='notice'] { margin-block: var(--space-16); }
 html:root .panel[data-has-error]:not([data-layout]):not([data-design-layout]) > [data-design-part='notice'] { margin-inline: var(--polish-space-section); }
 html:root .panel[data-has-error]:is([data-layout], [data-design-layout]) { row-gap: 0; }
-html:root .panel[data-has-error]:is([data-layout], [data-design-layout]) > [data-design-part='notice'] { margin-block-end: 0; }
+html:root .panel[data-has-error]:is([data-layout], [data-design-layout]):has(> .footer:empty) > [data-design-part='notice'] { margin-block-end: 0; }
