@@ -21,7 +21,7 @@ events.get('/api/events/admin/events/:id/slots', async (c) => {
           + (SELECT COALESCE(SUM(w.party_size), 0) FROM event_waitlist w WHERE w.slot_id = s.id AND w.status IN ('offered','accepted'))) AS active_count
        FROM event_slots s
        WHERE s.event_id = ? AND s.deleted_at IS NULL
-       ORDER BY s.sort_order ASC, s.starts_at ASC`,
+       ORDER BY s.sort_order ASC, julianday(s.starts_at) IS NULL ASC, julianday(s.starts_at) ASC, s.starts_at ASC`,
     )
     .bind(c.req.param('id'))
     .all();
@@ -37,7 +37,7 @@ events.get('/api/events/admin/events/:id/occurrence-selector', async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT id, event_id, starts_at, ends_at, capacity, is_active, sort_order
        FROM event_slots WHERE event_id = ? AND deleted_at IS NULL AND is_active = 1
-       ORDER BY sort_order ASC, starts_at ASC`,
+       ORDER BY sort_order ASC, julianday(starts_at) IS NULL ASC, julianday(starts_at) ASC, starts_at ASC`,
   ).bind(c.req.param('id')).all();
   return c.json({ items: results ?? [] });
 });
@@ -59,7 +59,7 @@ events.get('/api/events/admin/events/:id/waitlist', async (c) => {
          JOIN event_slots s ON s.id = w.slot_id
          LEFT JOIN friends f ON f.id = w.friend_id
         WHERE w.event_id = ? AND w.status IN ('waiting', 'offered', 'accepted')
-        ORDER BY s.starts_at ASC, w.created_at ASC
+        ORDER BY julianday(s.starts_at) IS NULL ASC, julianday(s.starts_at) ASC, s.starts_at ASC, w.created_at ASC
         LIMIT 500`,
     )
     .bind(c.req.param('id'))
