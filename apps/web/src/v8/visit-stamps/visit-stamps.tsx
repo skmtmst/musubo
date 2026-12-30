@@ -573,7 +573,7 @@ function VisitStampsScreen() {
       const granted = await visitStampsApi.grant(payload.cardId, { accountId, friendId: payload.friendId, count: payload.count, reason: payload.reason, requestId: write.requestId, source: payload.source })
       replyUnsettledWrite(write, null)
       if (!alive()) return
-      notifyToast(`${polishFormatNumber(payload.count)} 個 押しました。${grantPlacementNote(granted?.data?.grantedTo)}`)
+      notifyToast(`${polishFormatNumber(payload.count)} 個 押しました。${grantPlacementNote(granted?.data?.grantedTo)}`, { fullMessage: granted?.data?.grantedTo?.some(placement => !placement.current) })
       setCount(1); setMemo('')
       await loadLog()
     } catch (caught) {
