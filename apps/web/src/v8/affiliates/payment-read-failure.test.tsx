@@ -60,7 +60,7 @@ it('作成後に窓を閉じても、読み直しても同じ準備でCSVの確�
  fireEvent.click(screen.getByRole('button',{name:'確認して書き出す'}))
  await waitFor(()=>expect(f.export).toHaveBeenCalledWith('batch-1',{lineAccountId:'a',expectedVersion:3},'fresh-token',expect.any(String)))
  expect(f.create).toHaveBeenCalledTimes(1)
- await waitFor(()=>expect((screen.getByRole('button',{name:/CSV は出力済み/}) as HTMLButtonElement).disabled).toBe(true))
+ await waitFor(()=>expect((screen.getByRole('button',{name:/CSV を取り直す/}) as HTMLButtonElement).disabled).toBe(false))
 })
 
 it('振り込む人がいない書き出しでは、ファイルを開かず「振込する人はいません」と知らせる',async()=>{
@@ -100,7 +100,7 @@ it.each([
 ])('%s返事は、振り込む人がいないとは言わない',async(_name,counts)=>{
  f.current.mockResolvedValue(ledgerOf({id:'batch-1',version:2,state:'exported',...counts},[{...zeroPerson,amount:500,transferRequired:true}]))
  render(<PaymentTab/>)
- await screen.findByRole('button',{name:'銀行用 CSV は出力済み'})
+ await screen.findByRole('button',{name:'銀行用 CSV を取り直す…'})
  expect(document.body.textContent).not.toContain('振込する人はいません')
 })
 

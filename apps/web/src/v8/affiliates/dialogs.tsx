@@ -30,7 +30,7 @@ import { linkProblemText } from './statement-memory'
 import { asSentence, isUncertainFailure } from './uncertain-failure'
 import { currentSettlementPeriod } from './display'
 import { hasTransfer, isDeletedAffiliate } from './transfer'
-import { usePaymentLockedReason } from './settled-payments'
+import { PAYMENT_ROLE_PENDING, usePaymentLockedReason } from './settled-payments'
 import { readHeldPaymentConfirm, replacePaymentConfirm, type HeldPaymentConfirm } from './payment-confirm-memory'
 import { REFERRAL_LOCKED_REASON, useReferralChange } from './referral-change'
 
@@ -341,14 +341,20 @@ export function AffiliatePaymentConfirmDialog({
    * 控えがあれば、先に送った確定が済んだかを鍵で確かめてから、今の対象を読む。
    * 順番が逆だと、読む間に確定された分が残って見える。済んでいた時だけ true。
    */
+  const loadGeneration = useRef(0)
   const load = useCallback(async (sent: HeldPaymentConfirm | null, known?: SettledConfirm): Promise<boolean> => {
     const opened = session.current
     if (!targetId || !opened || opened.invalid || opened.targetId !== targetId || opened.accountId !== accountId) return false
-    const left = () => session.current !== opened || opened.invalid
+    const generation = ++loadGeneration.current
+    const left = () => session.current !== opened || opened.invalid || loadGeneration.current !== generation
     setPhase('loading')
     setPreview(null)
     setContact(null)
     setError('')
+    if (target?.name === '削除済みの紹介者' && roleReason) {
+      setPhase(roleReason === PAYMENT_ROLE_PENDING ? 'loading' : 'empty')
+      return false
+    }
     let found = known
     if (sent) {
       // 送った後の読み取りは、送る前に始まった取得中の答えを使わない。
@@ -424,7 +430,7 @@ export function AffiliatePaymentConfirmDialog({
       setContact(null)
     }
     return done
-  }, [accountId, onConfirmed, targetId, saveErrors])
+  }, [accountId, onConfirmed, targetId, saveErrors, roleReason, target?.name])
 
   /** 控えがあれば、同じ鍵と、送った時の選択で続ける。 */
   const resume = useCallback(() => {
@@ -452,6 +458,13 @@ export function AffiliatePaymentConfirmDialog({
     session.current = { targetId, accountId, invalid: false }
     resume()
   }, [resume, targetId])
+
+  const previousRoleReason = useRef(roleReason)
+  useEffect(() => {
+    const changed = previousRoleReason.current !== roleReason
+    previousRoleReason.current = roleReason
+    if (changed && target?.name === '削除済みの紹介者' && session.current && !session.current.invalid) void load(held)
+  }, [roleReason, target?.name, load, held])
 
   /* 一度送った版の選択は、結果が分かるまで変えない。画面・控え・明細の発行は、どれもこの値を使う。 */
   const fixedChoice = preview ? held?.choices[preview.targetVersion] : undefined
@@ -690,7 +703,7 @@ export function AffiliatePaymentConfirmDialog({
       ) : receiptOnly ? (
         <DetailContent><DetailSection label="支払いの控え"><DetailFields>
           <div><dt>登録していた名前</dt><dd>{preview?.retainedNameAccess ? preview.retainedName || '名前は残っていません' : 'オーナーか管理者が確かめられます'}</dd></div>
-          <div><dt>金額</dt><dd>{yen(target.amount ?? settlement?.amount ?? preview?.amount ?? 0)}</dd></div>
+          <div><dt>振込の確認が要る額</dt><dd>{yen(target.amount ?? settlement?.amount ?? preview?.amount ?? 0)}</dd></div>
         </DetailFields></DetailSection><OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} /></DetailContent>
       ) : phase === 'empty' ? (
         <>
@@ -702,6 +715,11 @@ export function AffiliatePaymentConfirmDialog({
           />
         </>
       ) : preview ? (
+        <>
+        {deleted ? <DetailContent><DetailSection label="支払いの控え"><DetailFields>
+          <div><dt>登録していた名前</dt><dd>{preview.retainedNameAccess ? preview.retainedName || '名前は残っていません' : 'オーナーか管理者が確かめられます'}</dd></div>
+          <div><dt>振込の確認が要る額</dt><dd>{yen(target.amount ?? 0)}</dd></div>
+        </DetailFields></DetailSection></DetailContent> : null}
         <DialogColumns
           summary={
             <div className="space-y-3">
@@ -795,6 +813,7 @@ export function AffiliatePaymentConfirmDialog({
             </div>
           </div>
         </DialogColumns>
+        </>
       ) : null}
         </div>
     </Dialog></SaveErrorScope>

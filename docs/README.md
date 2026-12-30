@@ -2524,3 +2524,5 @@
 - [お客さま削除後の紹介報酬保持の反映履歴](release-log/unreleased/0000-kenta-customer-rewards.md) — 反映履歴、確認 2026-12-30。
 
 - [紹介者の情報消去の反映履歴](release-log/unreleased/0000-kenta-affiliate-erasure.md) — 反映履歴、確認 2026-12-30。
+
+- [支払いの再試行と控えの修正](release-log/unreleased/0000-kenta-payment-recovery.md)

@@ -58,7 +58,7 @@ const json = (body: unknown, status = 200) =>
 
 describe('支払い画面：削除済みの紹介者の表示と振込用CSV除外の整合', () => {
   const state = {
-    receipt: false, nameMode: 'owner',
+    receipt: false, nameMode: 'owner', previewCalls:0,
     closed: false,
     onlyDeleted: false,
     batchState: null as null | 'created' | 'exported',
@@ -68,16 +68,16 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
   }
 
   beforeEach(() => {
-    rememberStaffIdentity({ id: 'staff-a' } as Parameters<typeof rememberStaffIdentity>[0])
+    rememberStaffIdentity({ id: 'staff-a',role:'owner' } as Parameters<typeof rememberStaffIdentity>[0])
     flushListUrlState()
     window.history.replaceState(null, '', '/affiliates?tab=payment')
-    Object.assign(state, { receipt:false, nameMode: "owner", closed: false, onlyDeleted: false, batchState: null, batchVersion:1, exportVersions:[], payoutStatus:undefined, affiliateGetCalls: [] })
+    Object.assign(state, { receipt:false, nameMode: "owner", previewCalls:0, closed: false, onlyDeleted: false, batchState: null, batchVersion:1, exportVersions:[], payoutStatus:undefined, affiliateGetCalls: [] })
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
     vi.stubGlobal('fetch', vi.fn(async (input: string, init?:RequestInit) => {
       const url = new URL(String(input))
       const p = url.pathname
-      if (p === '/api/staff/me') return json({ success: true, data: { id: 'staff-a', role: 'owner' } })
+      if (p === '/api/staff/me') return json({ success: true, data: { id: 'staff-a', role: state.nameMode === 'staff' ? 'staff' : 'owner' } })
       if (p === '/api/affiliate-payments') {
         const list = state.onlyDeleted
           ? [{ affiliateId: 'aff-del', affiliateName: '削除済みの紹介者', code: 'deleted-affiliate:aff-del', unsettledConversions: 1, unsettledReward: 3000, holdDays: 0 }]
@@ -200,6 +200,8 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
         }, 201)
       }
       if (p === '/api/affiliate-payments/aff-del/preview') {
+        state.previewCalls++
+        if (state.nameMode === 'staff') return json({success:false,error:'権限がありません'},403)
         return json({
           success: true,
           data: {
@@ -279,16 +281,28 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
       </AffiliateShell.Provider>,
     )
 
+  it('新しい報酬があっても登録名と振込確認額を先に出し、確定する額を区別する', async()=>{
+    state.receipt = false
+    renderView()
+    fireEvent.click(await screen.findByRole('button',{name:'削除済みの紹介者',exact:true}))
+    const dialog=await screen.findByRole('dialog')
+    expect(await within(dialog).findByText('登録名 花子')).toBeTruthy()
+    expect(within(dialog).getByText('振込の確認が要る額')).toBeTruthy()
+    expect(within(dialog).getByText('確定する額')).toBeTruthy()
+  })
+
   it.each(['owner','staff','none'])('削除済みの控えは今回の額と登録名を項目で表示し、×だけで閉じる %s', async nameMode=>{
     state.receipt=true; state.nameMode=nameMode;
+    rememberStaffIdentity({id:'staff-a',role:nameMode==='staff'?'staff':'owner'} as Parameters<typeof rememberStaffIdentity>[0]);
     renderView();
     fireEvent.click(await screen.findByRole('button',{name:'削除済みの紹介者'}));
     const dialog=await screen.findByRole('dialog',{name:'削除済みの紹介者の支払い'});
     await within(dialog).findByText('振り込んだか確かめるための控えです。');
     expect(within(dialog).getByText('登録していた名前')).toBeTruthy();
-    expect(within(dialog).getByText(nameMode==='owner'?'登録名 花子':nameMode==='staff'?'オーナーか管理者が確かめられます':'名前は残っていません')).toBeTruthy();
-    const amount=within(dialog).getByText('金額').nextElementSibling;
+    expect(await within(dialog).findByText(nameMode==='owner'?'登録名 花子':nameMode==='staff'?'オーナーか管理者が確かめられます':'名前は残っていません')).toBeTruthy();
+    const amount=within(dialog).getByText('振込の確認が要る額').nextElementSibling;
     expect(amount?.textContent).toBe('¥3,000');
+    if(nameMode==='staff')expect(state.previewCalls).toBe(0);
     expect(within(dialog).queryByText('確定できる報酬はありません')).toBeNull();
     expect(within(dialog).queryByText('確定すると、この金額で固定されます。')).toBeNull();
     expect(within(dialog).getAllByRole('button')).toHaveLength(1);
