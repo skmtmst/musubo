@@ -133,6 +133,18 @@ export function registerRestaurantMenuConfirmationTests(context: {
     const result = await list.json() as { data: Array<{ id: string; duration_minutes: number }> };
     expect(result.data.find(item => item.id === id)?.duration_minutes).toBe(150);
   });
-
-
+  it('単品だけに分類を付けられ、決まった言葉のほかは断り、送らない時は残る', async () => {
+    const testDb = context.testDb();
+    seedRestaurantFixture();
+    const category = () => (testDb.raw.prepare("SELECT category FROM rt_menu_items WHERE id = 'menu-ginza'").get() as { category: string | null }).category;
+    expect((await requestWithMethod(menuPath, 'PATCH', { kind: 'a_la_carte', category: 'メイン' })).status).toBe(200);
+    expect(category()).toBe('メイン');
+    expect((await requestWithMethod(menuPath, 'PATCH', { name: '新しい名前' })).status).toBe(200);
+    expect(category()).toBe('メイン');
+    expect((await requestWithMethod(menuPath, 'PATCH', { category: '知らない分類' })).status).toBe(400);
+    expect((await requestWithMethod(menuPath, 'PATCH', { kind: 'course' })).status).toBe(200);
+    expect(category()).toBeNull();
+    const created = await requestWithMethod('/api/restaurant-test/menu?account_id=account-1', 'POST', { storeId: 'store-ginza', kind: 'a_la_carte', name: 'ワイン', price: 800, category: 'お酒' });
+    expect(testDb.raw.prepare('SELECT category FROM rt_menu_items WHERE id = ?').get(((await created.json()) as { data: { id: string } }).data.id)).toEqual({ category: 'お酒' });
+  });
 }

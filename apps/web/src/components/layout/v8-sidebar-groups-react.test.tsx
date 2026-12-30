@@ -489,7 +489,7 @@ describe("本番の入口", () => {
     const view = await renderSidebar()
     expect(view.getAllByRole('link', { name: 'Googleビジネス' })[0].getAttribute('href')).toBe('/restaurant-test/google')
     // 1204-1205 A37：デリバリー受注は機能設定に「準備中」で残すだけで、左メニューには出さない。
-    expect(view.queryByRole('link', { name: /デリバリー受注/ })).toBeNull()
+    expect(view.queryByRole('link', { name: /デリバリー/ })).toBeNull()
     expect(view.container.textContent).not.toContain('準備中')
   })
 })
