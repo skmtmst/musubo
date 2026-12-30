@@ -39,9 +39,9 @@ describe('回数券・月謝の表', () => {
     render(<PassesTabV8 accountId="a" canEdit />)
     await screen.findByText('ヨガ 10 回券')
     expect(screen.getByText('86')).toBeTruthy()
-    const billingCard = screen.getByText(/自動の引き落としは準備中です/).closest('[data-kpi-presentation]')!
+    const billingCard = screen.getByText(/自動の引き落としは未開始です/).closest('[data-kpi-presentation]')!
     expect(billingCard.textContent).toContain('—')
-    expect(billingCard.textContent).toContain('自動の引き落としは準備中です')
+    expect(billingCard.textContent).toContain('自動の引き落としは未開始です')
     expect(within(billingCard as HTMLElement).getByRole('button', { name: '引き落としの失敗の説明' })).toBeTruthy()
     expect(screen.getByText('10 回')).toBeTruthy()
     expect(screen.getByText('月 4 回')).toBeTruthy()
@@ -133,12 +133,12 @@ describe('回数券・月謝の表', () => {
     api.list.mockResolvedValueOnce({ success: true, data: { items: PLANS, total: 2, summary: { onSale: 1, holders: 86, expiringIn30d: 9, billingFailed: null, billingStatus: 'unconfigured', billingSimulationFailed: 0, billingSimulationCancelled: 0 } } })
     render(<PassesTabV8 accountId="a" canEdit={false} />)
     await screen.findByText('ヨガ 10 回券')
-    const billingCard = screen.getByText(/自動の引き落としは準備中です/).closest('[data-kpi-presentation]') as HTMLElement
+    const billingCard = screen.getByText(/自動の引き落としは未開始です/).closest('[data-kpi-presentation]') as HTMLElement
     expect(billingCard.querySelector('[data-kpi-number]')?.textContent).toBe('—')
-    expect(billingCard.textContent).toContain('自動の引き落としは準備中です')
+    expect(billingCard.textContent).toContain('自動の引き落としは未開始です')
     const trigger = within(billingCard).getByRole('button', { name: '引き落としの失敗の説明' })
     fireEvent.click(trigger)
-    expect(document.getElementById(trigger.getAttribute('aria-describedby')!)?.textContent).toContain('準備中のため、件数は「—」と出します')
+    expect(document.getElementById(trigger.getAttribute('aria-describedby')!)?.textContent).toContain('まだ始まっていないため、件数は「—」と出します')
   })
 
   it('下書きの販売を始めるときは確かめの窓を出し、いまの版を添えて始める', async () => {

@@ -185,9 +185,9 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
       <KpiCard loading={status === 'loading'} presentation="band" title="期限が近い" value={summary?.expiringIn30d ?? null} unit="枚" detail="30 日以内" />
       <KpiCard loading={status === 'loading'}
         presentation="band" title="引き落としの失敗" value={summary?.billingFailed ?? null} unit="件"
-        detail={summary ? '自動の引き落としは準備中です' : status === 'error' ? '読み込めませんでした' : null}
+        detail={summary ? '自動の引き落としは未開始です' : status === 'error' ? '読み込めませんでした' : null}
         detailLayout="qualifier"
-        help="月謝の自動の引き落としは準備中のため、件数は「—」と出します。使えるようになると、お金を受け取れなかった件数が出ます。お客さまの解約は数えません。"
+        help="月謝の自動の引き落としはまだ始まっていないため、件数は「—」と出します。使えるようになると、お金を受け取れなかった件数が出ます。お客さまの解約は数えません。"
         helpDisplay="question"
       />
     </KpiBand>

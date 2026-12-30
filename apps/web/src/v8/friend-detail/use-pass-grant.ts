@@ -4,9 +4,12 @@ import { bookingPassPlansApi } from '@/lib/api/helpers/gap3'
 
 const NO_PLANS: BookingPassPlan[] = []
 
+/** 一覧は読み終えた時だけ持つ。失敗と0件を取り違えない。 */
+type PlanSnapshot = { scope: string; status: 'loading' | 'error' } | { scope: string; status: 'ready'; items: BookingPassPlan[] }
+
 /** ページをすべて読み、販売中の券だけを選択肢にする。 */
 export function usePassGrant(open: boolean, accountId: string, friendId: string) {
-  const [snapshot, setSnapshot] = useState<{ scope: string; items: BookingPassPlan[]; status: 'loading' | 'ready' | 'error' } | null>(null)
+  const [snapshot, setSnapshot] = useState<PlanSnapshot | null>(null)
   const [attempt, setAttempt] = useState(0)
   // 開くたびに番号を進め、読み込んだ一覧をその窓だけで使う。
   const visit = useRef({ open, count: 0 })
@@ -17,7 +20,7 @@ export function usePassGrant(open: boolean, accountId: string, friendId: string)
   useEffect(() => {
     if (!open) return
     let active = true
-    setSnapshot({ scope, items: [], status: 'loading' })
+    setSnapshot({ scope, status: 'loading' })
     void (async () => {
       const items: BookingPassPlan[] = []
       for (let offset = 0; ; offset += 50) {
@@ -28,9 +31,9 @@ export function usePassGrant(open: boolean, accountId: string, friendId: string)
         if (offset + page.items.length >= page.total || page.items.length === 0) break
       }
       setSnapshot({ scope, items, status: 'ready' })
-    })().catch(() => { if (active && current.current === scope) setSnapshot({ scope, items: [], status: 'error' }) })
+    })().catch(() => { if (active && current.current === scope) setSnapshot({ scope, status: 'error' }) })
     return () => { active = false }
   }, [open, accountId, friendId, scope])
   const visible = snapshot?.scope === scope ? snapshot : null
-  return { items: visible?.items ?? NO_PLANS, status: visible?.status ?? 'loading' as const, retry: () => setAttempt(value => value + 1) }
+  return { items: visible?.status === 'ready' ? visible.items : NO_PLANS, status: visible?.status ?? 'loading' as const, retry: () => setAttempt(value => value + 1) }
 }

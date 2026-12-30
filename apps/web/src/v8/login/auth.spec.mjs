@@ -387,7 +387,7 @@ test('pass summary keeps real billing unavailable without counting simulation re
   await useIndustryFixture(page, 'lesson')
   await page.goto('/booking/menus?tab=passes')
   const card = page.locator('[data-kpi-presentation="band"][data-kpi-density]').filter({ has: page.locator('[data-kpi-label][title="引き落としの失敗"]') })
-  await expect(card).toContainText('自動の引き落としは準備中です')
+  await expect(card).toContainText('自動の引き落としは未開始です')
   await expect(card).not.toContainText('試験')
   await expect(card.locator('[data-kpi-number]')).toHaveText('—')
   for (const width of [1152, 1440, 1920]) {
