@@ -189,3 +189,20 @@ it('同じ名前の別カードへ進んだ時は、前のカードと今のカ�
   ])
   expect(threeCardsSameName).toBe('1種目1枚目に1個、2種目1枚目に10個、3種目1枚目に2個。')
 })
+
+it('1枚ずつ書くと2行に収まらない時は、今のカードとほかのカードの合計で伝える', () => {
+  const card = (cardId: string, ordinal: number, count: number, current: boolean, cardName = '来店カード') => ({ cardId, ordinal, count, current, cardName })
+  expect(grantPlacementNote([card('a', 1, 1, false), card('b', 1, 10, false), card('c', 1, 10, false), card('d', 1, 2, true)]))
+    .toBe('今のカード1枚目に2個、ほかのカード3枚に21個。')
+  expect(grantPlacementNote([card('a', 1, 10, false, '来店ありがとう'), card('b', 1, 10, false, 'シルバー会員'), card('c', 1, 10, true, 'ゴールド会員')]))
+    .toBe('今のカード1枚目に10個、ほかのカード2枚に20個。')
+  expect(grantPlacementNote([card('a', 1, 1, false), card('a', 2, 10, false), card('a', 3, 10, false), card('a', 4, 10, false), card('a', 5, 10, false)]))
+    .toBe('カード5枚に分けて付きました。')
+})
+
+it('省いた名前が同じになるカードは、前と今で見分ける', () => {
+  expect(grantPlacementNote([
+    { cardId: 'a', ordinal: 1, count: 1, current: false, cardName: '来店ありがとう会員・通常' },
+    { cardId: 'b', ordinal: 1, count: 2, current: true, cardName: '来店ありがとう会員・特別' },
+  ])).toBe('前のカード1枚目に1個、今のカード1枚目に2個。')
+})
