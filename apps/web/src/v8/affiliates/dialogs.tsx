@@ -28,7 +28,7 @@ import { TextField as SharedTextField } from '@/components/shared/text-field'
 import { linkProblemText } from './statement-memory'
 import { asSentence, isUncertainFailure } from './uncertain-failure'
 import { currentSettlementPeriod } from './display'
-import { hasTransfer } from './transfer'
+import { hasTransfer, isDeletedAffiliate } from './transfer'
 import { usePaymentLockedReason } from './settled-payments'
 import { readHeldPaymentConfirm, replacePaymentConfirm, type HeldPaymentConfirm } from './payment-confirm-memory'
 import { REFERRAL_LOCKED_REASON, useReferralChange } from './referral-change'
@@ -373,6 +373,7 @@ export function AffiliatePaymentConfirmDialog({
       }
     }
     const done = Boolean(found)
+    let loadedPreview: AffiliateSettlementPreview | null = null
     try {
       const [response, deduction] = await Promise.all([api.affiliates.paymentPreview(targetId, accountId), readPendingDeduction(targetId, accountId)])
       if (left()) return done
@@ -389,6 +390,7 @@ export function AffiliatePaymentConfirmDialog({
       }
       /* 版が無い返事では、見た対象と同じものだけを確定できる保証が無い。 */
       if (response.data.conversionCount > 0 && !response.data.targetVersion) throw new Error('対象の版を確認できませんでした')
+      loadedPreview = response.data
       setPendingDeduction(deduction)
       setPreview(response.data)
       setPhase(response.data.conversionCount === 0 ? 'empty' : 'ready')
@@ -399,7 +401,11 @@ export function AffiliatePaymentConfirmDialog({
 
       return done
     }
-    // 依頼先の連絡手段は別口。ここが落ちても確定の画面自体は止めない。
+    // 依頼先の連絡手段は別口。削除済みの紹介者は連絡先も消去済みのため取得しない。
+    if (isDeletedAffiliate(loadedPreview)) {
+      setContact(null)
+      return done
+    }
     try {
       const detail = await api.affiliates.get(targetId);
 
@@ -721,16 +727,27 @@ export function AffiliatePaymentConfirmDialog({
             <div className="flex items-center gap-3 rounded-control border border-hairline bg-canvas-sunken px-4 py-3 text-sm">
               <Landmark size={20} className="shrink-0 text-ink-faint" aria-hidden="true" />
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-ink">振込先　{settlement?.bankProfileRegistered ? '登録済み' : '登録されていません'}</p>
-                <p className="mt-0.5 text-xs text-ink-faint">
-                  口座番号は本人だけに表示します。登録と修正は、本人が自分のLINEから行います。
-                </p>
+                {isDeletedAffiliate(preview) ? (
+                  <>
+                    <p className="text-sm font-semibold text-ink">振込先　口座情報を消去済み</p>
+                    <p className="mt-0.5 text-xs text-ink-faint">
+                      口座の情報を消したため、自動では振り込めません。手で精算してください。
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm font-semibold text-ink">振込先　{settlement?.bankProfileRegistered ? '登録済み' : '登録されていません'}</p>
+                    <p className="mt-0.5 text-xs text-ink-faint">
+                      口座番号は本人だけに表示します。登録と修正は、本人が自分のLINEから行います。
+                    </p>
+                  </>
+                )}
               </div>
               {/*
                 未登録のときは「直す」ではなく、本人へ依頼する実際の導線だけを出す。
-                連絡手段が無い・読めなかったときは、押せる形の飾りは置かない。
+                連絡手段が無い・読めなかったときや削除済みの紹介者には、押せる形の飾りは置かない。
               */}
-              {hasTransfer(preview) && !settlement?.bankProfileRegistered ? (
+              {!isDeletedAffiliate(preview) && hasTransfer(preview) && !settlement?.bankProfileRegistered ? (
                 contact?.friendId ? (
                   <Button href={`/chats?friend=${encodeURIComponent(contact.friendId)}`}>
                     本人にLINEで依頼する

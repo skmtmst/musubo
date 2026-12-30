@@ -703,6 +703,7 @@ export type {
   MarkAffiliatePayoutExportedResult, SaveAffiliateBankProfileResult, StoredAffiliateStatementRecord,
 } from './affiliate-payouts';
 export { secondReturnAmount, settlementCarries } from './affiliate-settlement-carry';
+export { DELETED_AFFILIATE_CODE_PREFIX, deletedAffiliateCondition, isDeletedAffiliateCode } from './affiliate-transfer';
 export type { SettlementCarry } from './affiliate-settlement-carry';
 export { OUTBOUND_HOLD_CODES, notOutboundHoldSql } from './outbound-holds';
 export { countApprovalNotices, getApprovalNotice, getUnsyncedReward, rewardOutOfSync, listApprovalNotices, listUnsyncedRewards, type ApprovalNoticeItem, UNSYNCED_REWARD_LIST_LIMIT, type UnsyncedRewardItem } from './affiliate-unsynced-rewards';

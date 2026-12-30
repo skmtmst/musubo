@@ -296,7 +296,16 @@ export type AffiliateSettlementResume = {
     /** 振り込む物があるか。差し引きなどで0円になった人は false。古いWorkerでは付かない。 */
     transferRequired?: boolean
   }>
-  batch: { id: string; state: string; lineCount: number; payeeCount?: number; version: number; totalAmount: number } | null
+  batch: {
+    id: string
+    state: string
+    lineCount: number
+    payeeCount?: number
+    version: number
+    totalAmount: number
+    excludedDeletedCount?: number
+    excludedDeletedAmount?: number
+  } | null
 }
 
 export type AffiliateAccountSettlementResult = {
@@ -317,6 +326,10 @@ export type AffiliatePayoutBatch = {
   lineCount: number
   /** 銀行用CSVに出る人の数。古いWorkerでは付かず、lineCount は行の数のことがある。 */
   payeeCount?: number
+  /** 口座情報を消したため振込用CSVから外した削除済みの紹介者の件数。 */
+  excludedDeletedCount?: number
+  /** 口座情報を消したため振込用CSVから外した削除済みの紹介者の合計額。 */
+  excludedDeletedAmount?: number
   state: string
   bankFormat: string | null
   fileChecksum: string | null
@@ -387,7 +400,15 @@ export type AffiliateStatement = {
 }
 
 export type UnpaidSettlementPage = {
-  items: Array<{ settlementId: string; version: number; periodFrom: string; periodTo: string;
-    totalAmount: number; payeeCount: number }>
+  items: Array<{
+    settlementId: string
+    version: number
+    periodFrom: string
+    periodTo: string
+    totalAmount: number
+    payeeCount: number
+    excludedDeletedCount?: number
+    excludedDeletedAmount?: number
+  }>
   hasMore: boolean
 }

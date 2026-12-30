@@ -240,8 +240,21 @@ function payoutAlreadyExported(batch: AffiliatePayoutBatch) {
   };
 }
 
-const nothingToTransfer = (c: Context<Env>) =>
-  c.json({ success: false, error: '全員が差し引きなどで0円のため、振り込む相手がいません', code: 'NOTHING_TO_TRANSFER' }, 409);
+const nothingToTransfer = (
+  c: Context<Env>,
+  excluded?: { excludedDeletedCount?: number; excludedDeletedAmount?: number },
+) =>
+  (excluded?.excludedDeletedCount ?? 0) > 0
+    ? c.json({
+        success: false,
+        error: '削除済みの紹介者は口座の情報を消したため自動では振り込めません。手で精算してください',
+        code: 'NOTHING_TO_TRANSFER',
+        data: {
+          excludedDeletedCount: excluded!.excludedDeletedCount,
+          excludedDeletedAmount: excluded!.excludedDeletedAmount ?? 0,
+        },
+      }, 409)
+    : c.json({ success: false, error: '全員が差し引きなどで0円のため、振り込む相手がいません', code: 'NOTHING_TO_TRANSFER' }, 409);
 const amountMismatch = (c: Context<Env>) =>
   c.json({ success: false, error: '金額が合いません。運営へお問い合わせください', code: 'PAYOUT_AMOUNT_MISMATCH' }, 409);
 
@@ -274,7 +287,7 @@ affiliatePayouts.post(
       });
       if (result.kind === 'not_found') return c.json({ success: false, error: '支払対象が見つかりません' }, 404);
       if (result.kind === 'amount_mismatch') return amountMismatch(c);
-      if (result.kind === 'nothing_to_transfer') return nothingToTransfer(c);
+      if (result.kind === 'nothing_to_transfer') return nothingToTransfer(c, result);
       if (result.kind === 'bank_missing') return c.json({ success: false, error: '振込先が未登録の紹介者がいます', code: 'PAYOUT_BANK_MISSING', missingAffiliateIds: result.missingAffiliateIds }, 409);
       if (result.kind === 'already_exists') return c.json({
         success: false, error: 'この締めの振込データはすでにあります',

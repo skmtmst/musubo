@@ -74,10 +74,12 @@ export async function getAffiliateById(
   db: D1Database,
   id: string,
   scope?: AffiliateScope,
+  options?: { includeDeleted?: boolean },
 ): Promise<Affiliate | null> {
   const scoped = scope ? affiliateScopeSql(scope) : null;
+  const liveFilter = options?.includeDeleted ? '' : " AND substr(code,1,18)<>'deleted-affiliate:'";
   return db
-    .prepare(`SELECT * FROM affiliates WHERE id = ? AND substr(code,1,18)<>'deleted-affiliate:'${scoped ? ` AND ${scoped.sql}` : ''}`)
+    .prepare(`SELECT * FROM affiliates WHERE id = ?${liveFilter}${scoped ? ` AND ${scoped.sql}` : ''}`)
     .bind(id, ...(scoped?.binds ?? []))
     .first<Affiliate>();
 }

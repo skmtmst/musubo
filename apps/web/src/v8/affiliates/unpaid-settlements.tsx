@@ -13,8 +13,10 @@ import { CursorPagination } from '@/components/shared/pagination'
 import { DataTable, TableHeadRow, Th, Tr, Td, ActionCell } from '@/components/shared/table'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
+import { formatNumber } from '@/lib/format'
 import { PayoutStepUpDialog } from './payment-dialogs'
 import { payoutPreparationFailure, existingPayoutMessage, PAYOUT_UNSURE, downloadPayout } from './payout-preparation'
+import { MANUAL_ONLY_PAYOUT_REASON } from './transfer'
 import { formatYen } from './display'
 import { releasePayoutExport, listHeldPayoutExports } from './payout-export-memory'
 import { notifyToast } from '@/components/shared/toast'
@@ -141,11 +143,37 @@ export function UnpaidSettlements({ accountId, currentSettlementId, currentReady
         rowHeight: 'var(--tpl-list-row-h)', bodyTextSize: 'var(--text-caption)', headTextSize: 'var(--text-micro)',
       }} label="未払いの締め">
         <thead><TableHeadRow><Th>月</Th><Th align="right">人数</Th><Th align="right">合計額</Th><Th align="right">操作</Th></TableHeadRow></thead>
-        {!data ? <TableSkeleton columns={['50%', '50%', '60%', '80%']} rows={2} rowHeight={52} /> : <tbody>{items.map(item => <Tr key={item.settlementId}>
-          <Td>{new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'long', timeZone: 'Asia/Tokyo' }).format(new Date(item.periodFrom))}</Td>
-          <Td align="right">{item.payeeCount} 人</Td><Td align="right">{formatYen(item.totalAmount)}</Td>
-          <ActionCell><Button disabled={busy || loading} onClick={() => { void prepare(item) }}>{recovered.some(row => row.settlementId === item.settlementId) ? 'CSVを受け取る' : 'CSVを作る'}</Button></ActionCell>
-        </Tr>)}</tbody>}
+        {!data ? <TableSkeleton columns={['50%', '50%', '60%', '80%']} rows={2} rowHeight={52} /> : <tbody>{items.map(item => {
+          const excludedCount = item.excludedDeletedCount ?? 0
+          const excludedAmount = item.excludedDeletedAmount ?? 0
+          const manualOnly = item.payeeCount === 0 && excludedCount > 0
+          return <Tr key={item.settlementId}>
+            <Td>{new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'long', timeZone: 'Asia/Tokyo' }).format(new Date(item.periodFrom))}</Td>
+            <Td align="right">
+              {manualOnly ? (
+                <span className="whitespace-nowrap">{`手で精算 ${formatNumber(excludedCount)} 件`}</span>
+              ) : excludedCount > 0 ? (
+                <span className="inline-flex flex-col items-end leading-tight">
+                  <span className="whitespace-nowrap">{`${item.payeeCount} 人`}</span>
+                  <span className="whitespace-nowrap text-ink-faint">{`ほか手で精算 ${formatNumber(excludedCount)} 件`}</span>
+                </span>
+              ) : (
+                `${item.payeeCount} 人`
+              )}
+            </Td>
+            <Td align="right">
+              {excludedCount > 0 && !manualOnly ? (
+                <span className="inline-flex flex-col items-end leading-tight">
+                  <span className="whitespace-nowrap">{formatYen(item.totalAmount)}</span>
+                  <span className="whitespace-nowrap text-ink-faint">{`CSV ${formatYen(item.totalAmount - excludedAmount)}`}</span>
+                </span>
+              ) : (
+                formatYen(item.totalAmount)
+              )}
+            </Td>
+            <ActionCell><Button disabled={busy || loading || manualOnly} title={manualOnly ? MANUAL_ONLY_PAYOUT_REASON : undefined} onClick={() => { if (!manualOnly) void prepare(item) }}>{manualOnly ? '手で精算' : recovered.some(row => row.settlementId === item.settlementId) ? 'CSVを受け取る' : 'CSVを作る'}</Button></ActionCell>
+          </Tr>
+        })}</tbody>}
       </DataTable>}
     {data && (page > 1 || data.hasMore) ? <CursorPagination page={page} pageSize={50} shown={items.length} total={null} hasNext={data.hasMore}
       disabled={busy || loading} onPrevious={() => setPage(page - 1)} onNext={() => setPage(page + 1)} ariaLabel="未払いの締めのページ送り" /> : null}

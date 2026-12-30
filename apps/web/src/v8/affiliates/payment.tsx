@@ -7,7 +7,7 @@ import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu
 import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
 import { isUncertainFailure } from './uncertain-failure'
 import { resendAwayParts, resendFailureText, resendHasProblem, resendToastText, unnotifiedHeading, unnotifiedLine, type StatementResendOutcome } from './statement-resend-outcome'
-import { hasNoPayoutFile, hasTransfer, lacksBank, NO_PAYOUT_FILE, transferCounts } from './transfer'
+import { hasAutomaticTransfer, hasNoPayoutFile, hasTransfer, isDeletedAffiliate, lacksBank, MANUAL_ONLY_PAYOUT_REASON, needsManualSettlement, NO_PAYOUT_FILE, transferCounts } from './transfer'
 import { useOptionalAccount } from '@/contexts/account-context'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { readHeldPayoutExport } from './payout-export-memory'
@@ -73,7 +73,10 @@ import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form
  * - 0円除外・持ち越し・取消差し引きの明細を案内帯に表示する
  */
 
-type PayoutResumeBatch = Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'payeeCount' | 'version' | 'totalAmount'>
+type PayoutResumeBatch = Pick<
+  AffiliatePayoutBatch,
+  'id' | 'state' | 'lineCount' | 'payeeCount' | 'version' | 'totalAmount' | 'excludedDeletedCount' | 'excludedDeletedAmount'
+>
 
 type PaymentFilter = 'all' | 'bank_missing' | 'bank_ok'
 
@@ -124,9 +127,12 @@ function isUncertainStatementFailure(err: unknown): boolean {
 
 function matchesPaymentFilter(item: StatementMemberSource, query: string, filter: PaymentFilter): boolean {
   const needle = query.trim().toLocaleLowerCase('ja-JP')
-  if (needle && !`${item.affiliateName} ${item.code ?? ''}`.toLocaleLowerCase('ja-JP').includes(needle)) return false
+  const searchable = isDeletedAffiliate(item)
+    ? `${item.affiliateName} 手で精算 口座情報を消去済み`
+    : `${item.affiliateName} ${item.code ?? ''}`
+  if (needle && !searchable.toLocaleLowerCase('ja-JP').includes(needle)) return false
   if (filter === 'bank_missing') return lacksBank(item)
-  if (filter === 'bank_ok') return Boolean(item.bankProfileRegistered)
+  if (filter === 'bank_ok') return Boolean(item.bankProfileRegistered) && !isDeletedAffiliate(item)
   return true
 }
 
@@ -385,8 +391,24 @@ export default function PaymentTab() {
     [unnotifiedStatements],
   )
   const needsNoticeReload = unnotifiedStatements.some((item) => item.uncertain || item.preparing)
-  /* 締めた全員が0円なら、銀行へ渡す物が無い。 */
-  const nothingToTransfer = Boolean(closed) && settlementMembers.length > 0 && !settlementMembers.some(hasTransfer)
+  const activePayees = closed ? settlementMembers : rows
+  const manualPayees = useMemo(
+    () => activePayees.filter(needsManualSettlement),
+    [activePayees],
+  )
+  const manualPayeesAmount = useMemo(
+    () => manualPayees.reduce((sum, item) => sum + (item.amount ?? 0), 0),
+    [manualPayees],
+  )
+  const excludedDeletedCount = preparedBatch?.excludedDeletedCount ?? manualPayees.length
+  const excludedDeletedAmount = preparedBatch?.excludedDeletedAmount ?? manualPayeesAmount
+  const screenTotalAmount = closed ? closed.totalAmount : (preview?.totalAmount ?? 0)
+  const transferTargetAmount = preparedBatch
+    ? preparedBatch.totalAmount
+    : Math.max(0, screenTotalAmount - excludedDeletedAmount)
+  /* 自動で振り込める人が1人もいない（全員0円、または削除済みの紹介者のみ）なら、銀行へ渡す物が無い。 */
+  const nothingToTransfer = Boolean(closed) && settlementMembers.length > 0 && !settlementMembers.some(hasAutomaticTransfer)
+  const manualOnlyTransfer = nothingToTransfer && settlementMembers.some(needsManualSettlement)
   /* 作った振込データに、振り込む人が1人もいない。書き出し済みでも、受け取るファイルは無い。 */
   const noPayoutFile = hasNoPayoutFile(preparedBatch)
   const allStatementsIssued = Boolean(closed)
@@ -1192,19 +1214,26 @@ export default function PaymentTab() {
             <Notice tone="success">
               {resumed
                 ? allStatementsIssued
-                  ? `${formatDate(closed.closedAt)} に締めた記録を読み出しました。全員分の支払明細を発行済みです。${noPayoutFile ? NO_PAYOUT_FILE : csvExported ? '銀行用CSVは書き出し済みです。' : resumed.batch ? '振込用CSVの準備も作成済みです。' : nothingToTransfer ? '振り込む相手はいません。' : '銀行用CSVの準備を続けられます。'}`
-                  : `${formatDate(closed.closedAt)} に締めた記録を読み出しました。${effectiveIssuedCount > 0 ? `明細は ${formatNumber(settlementMembers.length)} 人中 ${formatNumber(effectiveIssuedCount)} 人分が発行済みです。` : ''}${noPayoutFile ? NO_PAYOUT_FILE : csvExported ? '銀行用CSVは書き出し済みです。' : resumed.batch ? '振込用CSVの準備も作成済みです。' : nothingToTransfer ? '振り込む相手はいません。明細は出せます。' : '明細と銀行用CSVの準備を続けられます。'}`
+                  ? `${formatDate(closed.closedAt)} に締めた記録を読み出しました。全員分の支払明細を発行済みです。${noPayoutFile ? NO_PAYOUT_FILE : csvExported ? '銀行用CSVは書き出し済みです。' : resumed.batch ? '振込用CSVの準備も作成済みです。' : manualOnlyTransfer ? '削除済みの紹介者のみのため、銀行用CSVはありません（手で精算してください）。' : nothingToTransfer ? '振り込む相手はいません。' : '銀行用CSVの準備を続けられます。'}`
+                  : `${formatDate(closed.closedAt)} に締めた記録を読み出しました。${effectiveIssuedCount > 0 ? `明細は ${formatNumber(settlementMembers.length)} 人中 ${formatNumber(effectiveIssuedCount)} 人分が発行済みです。` : ''}${noPayoutFile ? NO_PAYOUT_FILE : csvExported ? '銀行用CSVは書き出し済みです。' : resumed.batch ? '振込用CSVの準備も作成済みです。' : manualOnlyTransfer ? '削除済みの紹介者のみのため、銀行用CSVはありません（手で精算してください）。明細は出せます。' : nothingToTransfer ? '振り込む相手はいません。明細は出せます。' : '明細と銀行用CSVの準備を続けられます。'}`
                 : allStatementsIssued
                   ? `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。全員分の支払明細を発行済みです。`
                   : effectiveIssuedCount > 0
                     ? `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。明細は ${formatNumber(settlementMembers.length)} 人中 ${formatNumber(effectiveIssuedCount)} 人分が発行済みです。`
-                    : `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。${csvExported ? '明細を準備できます。銀行用CSVは書き出し済みです。' : nothingToTransfer ? '振り込む相手はいません。明細は出せます。' : '明細と銀行用CSVを準備できます。'}`}
+                    : `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。${csvExported ? '明細を準備できます。銀行用CSVは書き出し済みです。' : manualOnlyTransfer ? '削除済みの紹介者のみのため、銀行用CSVはありません（手で精算してください）。明細は出せます。' : nothingToTransfer ? '振り込む相手はいません。明細は出せます。' : '明細と銀行用CSVを準備できます。'}`}
             </Notice>
           </div>
         ) : null}
       </ToolbarNotices>
       <div className={styles.fullRow}>
         <div className={styles.noticeStack}>
+          {ready && excludedDeletedCount > 0 ? (
+            <Notice tone="warn" role="note" icon={<TriangleAlert size={16} aria-hidden="true" />}>
+              {closed
+                ? `削除済みの紹介者 ${formatNumber(excludedDeletedCount)} 件（${formatYen(excludedDeletedAmount)}）は、口座の情報を消したため自動では振り込めません。振込用CSVから外しているので、手で精算してください（画面の合計 ${formatYen(screenTotalAmount)} ＝ 振込用CSV ${formatYen(transferTargetAmount)} ＋ 外した額 ${formatYen(excludedDeletedAmount)}）。`
+                : `削除済みの紹介者が ${formatNumber(excludedDeletedCount)} 人（${formatYen(excludedDeletedAmount)}）います。口座の情報を消したため、自動では振り込めません。振込用CSVには入らないので、手で精算してください（画面の合計 ${formatYen(screenTotalAmount)} ＝ 振込用CSVの見込み ${formatYen(transferTargetAmount)} ＋ 手で精算 ${formatYen(excludedDeletedAmount)}）。`}
+            </Notice>
+          ) : null}
           {ready && missingBanks.length > 0 ? (
             <Notice tone="info" icon={<TriangleAlert size={16} aria-hidden="true" />}>
               {`振込先が登録されていない人が ${formatNumber(missingBanks.length)} 人います（${missingBanks.slice(0, 3).map((item) => item.affiliateName).join('・')}${missingBanks.length > 3 ? ` ほか${formatNumber(missingBanks.length - 3)} 人` : ''}）。締める前に、本人に登録をお願いしてください。`}
@@ -1274,7 +1303,12 @@ export default function PaymentTab() {
                 </Td>
                 <Td collapseAt="narrow" align="right" className={styles.colPayCount}><span className={styles.cellNum}>{`${formatNumber(item.conversionCount)} 件`}</span></Td>
                 <Td collapseAt="narrow" className={styles.colPayBank}>
-                  {item.bankProfileRegistered ? (
+                  {isDeletedAffiliate(item) ? (
+                    <span className={styles.stack}>
+                      <span className={styles.cellNum}>口座情報を消去済み</span>
+                      <span className={styles.rowPlan}>{hasTransfer(item) ? '自動では振り込めません' : '今回は精算なし'}</span>
+                    </span>
+                  ) : item.bankProfileRegistered ? (
                     <span className={styles.stack}>
                       <span className={styles.cellNum}>登録済み</span>
                       <span className={styles.rowPlan}>口座番号は本人だけに表示</span>
@@ -1289,10 +1323,14 @@ export default function PaymentTab() {
                 </Td>
                 <Td className={styles.colPayState}>
                   <span className={styles.stack}>
-                    {hasTransfer(item)
-                      ? <StatusPill tone={item.bankProfileRegistered ? 'active' : 'warn'}>{item.bankProfileRegistered ? '確定できる' : '振込先待ち'}</StatusPill>
-                      : <StatusBadge tone="neutral">振込なし</StatusBadge>}
-                    {hasTransfer(item) && item.bankProfileRegistered && summary?.holdDays ? <span className={styles.rowPlan}>{`認めてから ${formatNumber(summary.holdDays)}日保留`}</span> : null}
+                    {isDeletedAffiliate(item)
+                      ? hasTransfer(item)
+                        ? <StatusPill tone="warn">手で精算</StatusPill>
+                        : <StatusBadge tone="neutral">振込なし</StatusBadge>
+                      : hasTransfer(item)
+                        ? <StatusPill tone={item.bankProfileRegistered ? 'active' : 'warn'}>{item.bankProfileRegistered ? '確定できる' : '振込先待ち'}</StatusPill>
+                        : <StatusBadge tone="neutral">振込なし</StatusBadge>}
+                    {hasAutomaticTransfer(item) && item.bankProfileRegistered && summary?.holdDays ? <span className={styles.rowPlan}>{`認めてから ${formatNumber(summary.holdDays)}日保留`}</span> : null}
                   </span>
                 </Td>
                 <ActionCell className={styles.colPayOps}>
@@ -1359,7 +1397,7 @@ export default function PaymentTab() {
         type="button"
         onClick={() => { void preparePayout() }}
         disabled={!closed || nothingToTransfer || noPayoutFile || operationBusy || (csvExported && !csvUnreceived)}
-        title={!closed ? '期間を締めると書き出せます' : noPayoutFile ? NO_PAYOUT_FILE : nothingToTransfer ? '全員が0円のため、振り込む相手がいません' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
+        title={!closed ? '期間を締めると書き出せます' : noPayoutFile ? NO_PAYOUT_FILE : manualOnlyTransfer ? MANUAL_ONLY_PAYOUT_REASON : nothingToTransfer ? '全員が0円のため、振り込む相手がいません' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
       >
         <Landmark size={16} aria-hidden="true" /> {noPayoutFile ? '銀行用 CSV…' : csvUnreceived ? '銀行用 CSV を受け取る…' : csvExported ? '銀行用 CSV は出力済み' : preparedBatch ? '銀行用 CSV の出力を再開…' : '銀行用 CSV…'}
       </Button>

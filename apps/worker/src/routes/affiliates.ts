@@ -285,7 +285,7 @@ affiliates.get('/api/affiliate-payments/:id/preview', requireRole('owner', 'admi
     if (!visible.allowedAccountIds.includes(lineAccountId)) {
       return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     }
-    const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope);
+    const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope, { includeDeleted: true });
     if (!affiliate || affiliate.line_account_id !== lineAccountId) {
       return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     }
@@ -312,7 +312,7 @@ affiliates.get('/api/affiliate-payments/:id/settlements', requireRole('owner', '
   }
   const { visible, scope } = await getAffiliateScope(c);
   if (!visible.allowedAccountIds.includes(lineAccountId)) return fail(c, 404, '支払い情報が見つかりません');
-  const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope);
+  const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope, { includeDeleted: true });
   if (!affiliate || affiliate.line_account_id !== lineAccountId) return fail(c, 404, '支払い情報が見つかりません');
   const { items, truncated } = await listAffiliateSettlementRecords(c.env.DB, {
     tenantId: scope.tenantId, lineAccountId, affiliateId: affiliate.id, settlementKey,
@@ -376,7 +376,7 @@ affiliates.post('/api/affiliate-payments/:id/confirm', requireRole('owner', 'adm
     if (!visible.allowedAccountIds.includes(body.lineAccountId)) {
       return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     }
-    const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope);
+    const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope, { includeDeleted: true });
     if (!affiliate || affiliate.line_account_id !== body.lineAccountId) {
       return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     }

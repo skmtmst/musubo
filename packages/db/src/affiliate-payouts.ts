@@ -2,7 +2,7 @@ import type { AffiliateBankAccountType } from './affiliate-bank-profile.js';
 import { hasConversionApprovalRevision } from './conversion-approval-revision.js';
 import { conversionLineSql, isReturnLineSql, planSettlementCarries, returnedDeductionMonths, settlementCarries, SETTLEMENT_CARRIES_SQL, type SettlementCarry } from './affiliate-settlement-carry.js';
 import {
-  batchAmountsAgreeSql, batchPayeeCountSql, needsTransfer, SETTLEMENT_AMOUNTS_UNCHANGED_SQL, settlementAmountsAgree, settlementAmountsUnchangedBinds, TRANSFER_ACCOUNT_COLUMNS, transferLines,
+  batchAmountsAgreeSql, batchPayeeCountSql, deletedAffiliateCondition, excludedDeletedAmountSql, excludedDeletedPayeeCountSql, isDeletedAffiliateCode, needsTransfer, SETTLEMENT_AMOUNTS_UNCHANGED_SQL, settlementAmountsAgree, settlementAmountsUnchangedBinds, TRANSFER_ACCOUNT_COLUMNS, transferLines,
 } from './affiliate-transfer.js';
 import { settlementSurvived, settlementWriteStatements, UNSYNCED_REWARDS_SQL, unsettledConversionBinds, unsettledConversionsSql } from './affiliate-settlements.js';
 
@@ -441,6 +441,7 @@ type PayoutBatchRow = {
   exported_at: string | null;
   download_token_hash: string | null; export_idempotency_key: string | null;
   export_request_fingerprint: string | null; created_at: string; payee_count?: number;
+  excluded_deleted_count?: number; excluded_deleted_amount?: number;
 };
 
 export interface AffiliatePayoutBatch {
@@ -450,6 +451,19 @@ export interface AffiliatePayoutBatch {
   createdAt: string;
   /** 銀行用CSVに出る人の数。数えていない返事では付けない。 */
   payeeCount?: number;
+  /** 口座情報を消したため銀行用CSVから外した削除済みの紹介者の件数（外した人がいる時だけ付ける）。 */
+  excludedDeletedCount?: number;
+  /** 口座情報を消したため銀行用CSVから外した削除済みの紹介者の合計額（外した人がいる時だけ付ける）。 */
+  excludedDeletedAmount?: number;
+}
+
+function excludedDeletedFields(row: { excluded_deleted_count?: number | null; excluded_deleted_amount?: number | null }) {
+  const count = Number(row.excluded_deleted_count ?? 0);
+  if (count <= 0) return {};
+  return {
+    excludedDeletedCount: count,
+    excludedDeletedAmount: Number(row.excluded_deleted_amount ?? 0),
+  };
 }
 
 function payoutBatch(row: PayoutBatchRow): AffiliatePayoutBatch {
@@ -460,6 +474,7 @@ function payoutBatch(row: PayoutBatchRow): AffiliatePayoutBatch {
     fileChecksum: row.file_checksum, version: Number(row.version),
     downloadExpiresAt: row.export_expires_at, createdAt: row.created_at,
     ...(row.payee_count == null ? {} : { payeeCount: Number(row.payee_count) }),
+    ...excludedDeletedFields(row),
   };
 }
 
@@ -469,8 +484,8 @@ export type CreateAffiliatePayoutBatchResult =
   | { kind: 'already_exists'; batch: AffiliatePayoutBatch }
   | { kind: 'not_found' }
   | { kind: 'changed' }
-  /** 全員が0円で、振り込む相手がいない。 */
-  | { kind: 'nothing_to_transfer' }
+  /** 銀行用CSVへ振り込む相手がいない（全員が0円、または削除済みの紹介者のみ）。 */
+  | { kind: 'nothing_to_transfer'; excludedDeletedCount?: number; excludedDeletedAmount?: number }
   /** 締めの合計・行の合計・人ごとの振込額のどれかが違うか、CSVに出る行が1人1行のプラスの額にならない。 */
   | { kind: 'amount_mismatch' }
   | { kind: 'bank_missing'; missingAffiliateIds: string[] }
@@ -481,7 +496,8 @@ const payoutBatchPriority = `ORDER BY CASE WHEN state IN ('exported','imported')
                created_at, id`;
 /** 書いた行が合わない時に、作成のまとまりを丸ごと取り消すための、わざと断られる更新の返事。 */
 const PAYOUT_BATCH_REFUSED = /NOT NULL constraint failed: affiliate_payout_batches\.line_count/;
-const PAYOUT_BATCH_SQL = `SELECT b.*, ${batchPayeeCountSql('b')} AS payee_count FROM affiliate_payout_batches b`;
+const PAYOUT_BATCH_EXCLUDED_COLS = `${excludedDeletedPayeeCountSql('b.settlement_id')} AS excluded_deleted_count, ${excludedDeletedAmountSql('b.settlement_id')} AS excluded_deleted_amount`;
+const PAYOUT_BATCH_SQL = `SELECT b.*, ${batchPayeeCountSql('b')} AS payee_count, ${PAYOUT_BATCH_EXCLUDED_COLS} FROM affiliate_payout_batches b`;
 
 export async function createAffiliatePayoutBatch(
   db: D1Database,
@@ -520,23 +536,35 @@ export async function createAffiliatePayoutBatch(
   }
   const lines = await db.prepare(
     `SELECT sl.id AS settlement_line_id, COALESCE(sl.affiliate_id, sl.affiliate_id_history) AS affiliate_id, sl.amount_minor,
+            a.code AS affiliate_code,
             bp.bank_code, bp.bank_name, bp.branch_code, bp.branch_name, bp.account_type,
             bp.account_number_encrypted, bp.account_last4, bp.account_holder_name
        FROM affiliate_settlement_lines sl
+       LEFT JOIN affiliates a
+         ON a.id = COALESCE(sl.affiliate_id, sl.affiliate_id_history)
        LEFT JOIN affiliate_bank_profiles bp
          ON bp.affiliate_id = sl.affiliate_id AND bp.organization_id = ? AND bp.line_account_id = ?
       WHERE sl.settlement_id = ? AND sl.status = 'included'
       ORDER BY sl.affiliate_id, sl.id`,
   ).bind(input.tenantId, input.lineAccountId, input.settlementId).all<{
-    settlement_line_id: string; affiliate_id: string; amount_minor: number;
+    settlement_line_id: string; affiliate_id: string; amount_minor: number; affiliate_code: string | null;
     bank_code: string | null; bank_name: string | null; branch_code: string | null;
     branch_name: string | null; account_type: AffiliateBankAccountType | null;
     account_number_encrypted: string | null; account_last4: string | null;
     account_holder_name: string | null;
   }>();
-  const transfers = transferLines(lines.results);
-  if (!settlementAmountsAgree(Number(settlement.total_amount_minor), lines.results, transfers.totalAmount)) return { kind: 'amount_mismatch' };
-  if (transfers.payeeCount === 0) return { kind: 'nothing_to_transfer' };
+  const liveLines = lines.results.filter((line) => !isDeletedAffiliateCode(line.affiliate_code));
+  const deletedLines = lines.results.filter((line) => isDeletedAffiliateCode(line.affiliate_code));
+  const transfers = transferLines(liveLines);
+  const excluded = transferLines(deletedLines);
+  if (!settlementAmountsAgree(Number(settlement.total_amount_minor), lines.results, transfers.totalAmount + excluded.totalAmount)) {
+    return { kind: 'amount_mismatch' };
+  }
+  if (transfers.payeeCount === 0) {
+    return excluded.payeeCount > 0
+      ? { kind: 'nothing_to_transfer', excludedDeletedCount: excluded.payeeCount, excludedDeletedAmount: excluded.totalAmount }
+      : { kind: 'nothing_to_transfer' };
+  }
   const missing = Array.from(new Set(transfers.lines
     .filter((line) => !line.account_number_encrypted)
     .map((line) => line.affiliate_id)));
@@ -548,7 +576,7 @@ export async function createAffiliatePayoutBatch(
        (id, organization_id, line_account_id, settlement_id, total_amount_minor,
         currency, line_count, state, bank_format, created_by, created_at,
         version, idempotency_key, request_fingerprint)
-     SELECT ?, s.organization_id, s.line_account_id, s.id, s.total_amount_minor,
+     SELECT ?, s.organization_id, s.line_account_id, s.id, ?,
             'JPY', ?, 'created', ?, ?, ?, 1, ?, ?
        FROM affiliate_settlements s
       WHERE s.id = ? AND s.organization_id = ? AND s.line_account_id = ?
@@ -563,10 +591,10 @@ export async function createAffiliatePayoutBatch(
            WHERE replay.organization_id = s.organization_id AND replay.line_account_id = s.line_account_id
              AND replay.idempotency_key = ?)`,
   ).bind(
-    id, transfers.payeeCount, input.bankFormat, input.actorId, now,
+    id, transfers.totalAmount, transfers.payeeCount, input.bankFormat, input.actorId, now,
     input.idempotencyKey, input.requestFingerprint, input.settlementId,
     input.tenantId, input.lineAccountId, input.expectedVersion,
-    ...settlementAmountsUnchangedBinds(transfers), input.idempotencyKey,
+    ...settlementAmountsUnchangedBinds(transfers, excluded), input.idempotencyKey,
   )];
   for (const line of transfers.lines) {
     statements.push(db.prepare(
@@ -611,7 +639,10 @@ const exportedPayoutCondition = "(other.state IN ('exported','imported') OR othe
 
 async function otherExportedPayoutBatch(db: D1Database, batch: PayoutBatchRow): Promise<AffiliatePayoutBatch | null> {
   const other = await db.prepare(
-    `SELECT other.*, ${batchPayeeCountSql('other')} AS payee_count FROM affiliate_payout_batches other
+    `SELECT other.*, ${batchPayeeCountSql('other')} AS payee_count,
+            ${excludedDeletedPayeeCountSql('other.settlement_id')} AS excluded_deleted_count,
+            ${excludedDeletedAmountSql('other.settlement_id')} AS excluded_deleted_amount
+       FROM affiliate_payout_batches other
       WHERE other.organization_id = ? AND other.line_account_id = ? AND other.settlement_id = ?
         AND other.id <> ? AND ${exportedPayoutCondition}
       ORDER BY other.exported_at, other.id LIMIT 1`,
@@ -684,8 +715,9 @@ export async function markAffiliatePayoutExported(
     ).bind(
       input.downloadTokenHash, input.expiresAt, input.batchId, input.tenantId, input.lineAccountId,
     ).run();
-    const replay = await db.prepare('SELECT * FROM affiliate_payout_batches WHERE id = ?')
-      .bind(input.batchId).first<PayoutBatchRow>();
+    const replay = await db.prepare(
+      `SELECT b.*, ${PAYOUT_BATCH_EXCLUDED_COLS} FROM affiliate_payout_batches b WHERE b.id = ?`,
+    ).bind(input.batchId).first<PayoutBatchRow>();
     if (!replay) throw new Error('affiliate payout batch disappeared');
     return { kind: 'duplicate', batch: payoutBatch(replay), objectKey: current.export_object_key };
   }
@@ -715,7 +747,9 @@ export async function markAffiliatePayoutExported(
     const winner = await otherExportedPayoutBatch(db, current);
     return winner ? { kind: 'settlement_already_exported', batch: winner } : { kind: 'changed' };
   }
-  const updated = await db.prepare('SELECT * FROM affiliate_payout_batches WHERE id = ?').bind(input.batchId).first<PayoutBatchRow>();
+  const updated = await db.prepare(
+    `SELECT b.*, ${PAYOUT_BATCH_EXCLUDED_COLS} FROM affiliate_payout_batches b WHERE b.id = ?`,
+  ).bind(input.batchId).first<PayoutBatchRow>();
   if (!updated) throw new Error('affiliate payout batch disappeared');
   return { kind: 'exported', batch: payoutBatch(updated), objectKey: input.objectKey };
 }
@@ -803,7 +837,7 @@ export async function prepareAffiliateStatement(
   const returnedAmount = Number(row.returned_amount);
   return {
     settlementId: row.settlement_id, settlementVersion: Number(row.version), affiliateId,
-    affiliateName: row.affiliate_name ?? '削除済みのお客さま', affiliateCode: row.affiliate_code ?? '',
+    affiliateName: row.affiliate_name ?? '削除済みの紹介者', affiliateCode: row.affiliate_code ?? '',
     periodFrom: row.period_from, periodTo: row.period_to,
     totalAmount: grossAmount + returnedAmount - deductionAmount, currency: row.currency, lineCount: Number(row.line_count),
     grossAmount, deductionAmount, returnedAmount,
@@ -1215,7 +1249,7 @@ export async function getClosedAccountSettlement(
   const lines = await db.prepare(
     `WITH grouped_lines AS (
        SELECT COALESCE(sl.affiliate_id, sl.affiliate_id_history) AS affiliate_id,
-              COALESCE(a.name, '削除済みのお客さま') AS affiliate_name,
+              COALESCE(a.name, '削除済みの紹介者') AS affiliate_name,
               COALESCE(a.code, '') AS affiliate_code,
               SUM(sl.amount_minor) AS amount,
               COUNT(CASE WHEN ${conversionLineSql('sl')} THEN 1 END) AS line_count,
@@ -1227,7 +1261,7 @@ export async function getClosedAccountSettlement(
                 LIMIT 1) AS active_statement_id,
               MAX(bp.version IS NOT NULL) AS bank_profile_registered
          FROM affiliate_settlement_lines sl
-         LEFT JOIN affiliates a ON a.id = sl.affiliate_id
+         LEFT JOIN affiliates a ON a.id = COALESCE(sl.affiliate_id, sl.affiliate_id_history)
          LEFT JOIN affiliate_bank_profiles bp
            ON bp.affiliate_id = sl.affiliate_id
           AND bp.organization_id = ? AND bp.line_account_id = ?
@@ -1262,11 +1296,15 @@ export async function getClosedAccountSettlement(
   }>();
 
   const batch = await db.prepare(
-    `SELECT id, state, line_count, version, total_amount_minor, ${batchPayeeCountSql('b')} AS payee_count FROM affiliate_payout_batches b
+    `SELECT id, state, line_count, version, total_amount_minor,
+            ${batchPayeeCountSql('b')} AS payee_count,
+            ${PAYOUT_BATCH_EXCLUDED_COLS}
+       FROM affiliate_payout_batches b
       WHERE organization_id = ? AND line_account_id = ? AND settlement_id = ?
       ${payoutBatchPriority} LIMIT 1`,
   ).bind(input.tenantId, input.lineAccountId, settlement.id).first<{
     id: string; state: string; line_count: number; version: number; total_amount_minor: number; payee_count: number;
+    excluded_deleted_count?: number; excluded_deleted_amount?: number;
   }>();
 
   const nowMs = Date.parse(input.now ?? new Date().toISOString());
@@ -1313,7 +1351,15 @@ export async function getClosedAccountSettlement(
       };
     }),
     batch: batch
-      ? { id: batch.id, state: batch.state, lineCount: Number(batch.line_count), payeeCount: Number(batch.payee_count), version: Number(batch.version), totalAmount: Number(batch.total_amount_minor) }
+      ? {
+          id: batch.id,
+          state: batch.state,
+          lineCount: Number(batch.line_count),
+          payeeCount: Number(batch.payee_count),
+          version: Number(batch.version),
+          totalAmount: Number(batch.total_amount_minor),
+          ...excludedDeletedFields(batch),
+        }
       : null,
   };
 }
@@ -1329,8 +1375,15 @@ export async function listUnpaidAccountSettlements(
            (SELECT COUNT(*) FROM (
              SELECT 1 FROM affiliate_settlement_lines sl
              WHERE sl.settlement_id = s.id AND sl.status = 'included'
+               AND NOT EXISTS (
+                 SELECT 1 FROM affiliates a
+                  WHERE a.id = COALESCE(sl.affiliate_id, sl.affiliate_id_history)
+                    AND ${deletedAffiliateCondition('a')}
+               )
              GROUP BY COALESCE(sl.affiliate_id, sl.affiliate_id_history)
-             HAVING SUM(sl.amount_minor) >= 1)) AS payeeCount
+             HAVING SUM(sl.amount_minor) >= 1)) AS payeeCount,
+           ${excludedDeletedPayeeCountSql('s.id')} AS excluded_deleted_count,
+           ${excludedDeletedAmountSql('s.id')} AS excluded_deleted_amount
       FROM affiliate_settlements s
      WHERE s.organization_id = ? AND s.line_account_id = ?
        AND s.state = 'closed'
@@ -1347,6 +1400,13 @@ export async function listUnpaidAccountSettlements(
   `).bind(input.tenantId, input.lineAccountId, input.offset).all<{
     settlementId: string; version: number; periodFrom: string; periodTo: string;
     totalAmount: number; payeeCount: number;
+    excluded_deleted_count?: number; excluded_deleted_amount?: number;
   }>();
-  return { items: rows.results.slice(0, 50), hasMore: rows.results.length > 50 };
+  return {
+    items: rows.results.slice(0, 50).map(({ excluded_deleted_count, excluded_deleted_amount, ...item }) => ({
+      ...item,
+      ...excludedDeletedFields({ excluded_deleted_count, excluded_deleted_amount }),
+    })),
+    hasMore: rows.results.length > 50,
+  };
 }
