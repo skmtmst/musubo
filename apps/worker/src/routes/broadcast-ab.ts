@@ -28,6 +28,11 @@ broadcastAb.put('/api/broadcasts/:id/variants/:key',requirePermission(BROADCAST_
 });
 broadcastAb.get('/api/broadcasts/:id/ab-result',requirePermission('/broadcasts'),async(c)=>{
  await scope(c);const id=c.req.param('id'),test=await c.env.DB.prepare('SELECT * FROM broadcast_ab_tests WHERE broadcast_id=?').bind(id).first();if(!test)throw new GapError('not_found',404);
+ const live=await c.env.DB.prepare('SELECT * FROM broadcast_ab_live_tests WHERE broadcast_id=?').bind(id).first<{status:string;decide_at:string|null}>();
+ if(live){
+  const remainder=await c.env.DB.prepare("SELECT count(*) count,SUM(state='sent') sent FROM broadcast_ab_live_recipients WHERE broadcast_id=? AND variant_key='R'").bind(id).first();
+  return c.json({success:true,data:{...live,status:live.status.replace(/^live_/,''),variants:await abStats(c.env.DB,id,live.decide_at??new Date().toISOString(),'live'),remainder,testMode:false}});
+ }
  const remainder=await c.env.DB.prepare("SELECT count(*) count,SUM(state='sent') sent FROM broadcast_ab_recipients WHERE broadcast_id=? AND variant_key='R'").bind(id).first();
  return c.json({success:true,data:{...test,variants:await abStats(c.env.DB,id),remainder,testMode:true}});
 });

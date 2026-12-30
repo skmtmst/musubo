@@ -30,7 +30,8 @@ function memDB(state: { bookings: BookingRow[]; reminders: ReminderRow[]; idem: 
         async first<T>() { return null as T | null; },
         async all<T>() {
           if (sql.includes('FROM event_bookings')) {
-            const [nowIso, legacyCutoff] = bound as [string, string];
+            const [nowIso] = bound as [string];
+            const legacyCutoff = new Date(Date.parse(nowIso)-24*3600_000).toISOString();
             const items = state.bookings.filter(
               (b) => b.status === 'requested' && (
                 b.approval_expires_at != null
@@ -423,4 +424,19 @@ describe('runEventBookingExpirer の 連動', () => {
       id: cancelledId, status: 'cancelled', cancel_reason: 'event_repair:v6ev-cancelled:by:system',
     });
   });
+  test('候補取得後に開始時刻が延びたイベントは最後の更新で失効を止める',async()=>{
+    const {db,raw}=createTestD1();seedBase(raw);
+    seedEventBooking(raw,'moved',{accountId:ACCOUNT_1,eventId:'v6ev-event-1',slotId:'v6ev-slot-a',friendId:'v6ev-f1',requestedAt:'2026-09-09T23:00:00Z',status:'requested'});
+    raw.exec("UPDATE event_slots SET starts_at='2026-09-10T00:00:00Z',ends_at='2026-09-10T01:00:00Z' WHERE id='v6ev-slot-a'");
+    const prepare=db.prepare.bind(db);
+    vi.spyOn(db,'prepare').mockImplementation(sql=>{
+      if(sql.includes("SET status = 'expired'")) raw.exec("UPDATE event_slots SET starts_at='2026-09-12T00:00:00Z',ends_at='2026-09-12T01:00:00Z' WHERE id='v6ev-slot-a'");
+      return prepare(sql);
+    });
+    try{
+      expect((await runEventBookingExpirer(db,{now:NOW_V6})).expired).toBe(0);
+      expect(raw.prepare("SELECT status FROM event_bookings WHERE id='moved'").get()).toEqual({status:'requested'});
+    }finally{vi.restoreAllMocks();raw.close();}
+  });
+
 });

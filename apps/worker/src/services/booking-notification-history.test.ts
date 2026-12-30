@@ -1,3 +1,4 @@
+import { runExpirer } from '../features/booking/booking-expirer.js';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import type {Message} from '@line-crm/line-sdk';
 import {createTestD1,type SqliteD1} from '../test-utils/d1-sqlite.js';
@@ -73,4 +74,60 @@ it('does not attach an in-flight send to a friend moved into another account',as
  vi.mocked(sendBookingNotification).mockImplementationOnce(async()=>{item.raw.exec("UPDATE friends SET line_account_id='other' WHERE id='f'");});
  await notifyForBooking(item.db,'b','approved');
  expect(sendBookingNotification).toHaveBeenCalledOnce();expect(history()).toEqual([]);
+});
+
+it.each(['requested', 'approved', 'rejected'] as const)('hotel: %s の通知を一度だけ送信し、承認前に確定と伝えない', async kind => {
+ item.raw.exec("UPDATE account_styles SET style='hotel'; UPDATE bookings SET status='requested'");
+ await notifyForBooking(item.db,'b','approved');
+ expect(sendBookingNotification).not.toHaveBeenCalled();
+ const status = kind === 'approved' ? 'confirmed' : kind === 'rejected' ? 'rejected' : 'requested';
+ item.raw.prepare('UPDATE bookings SET status=?').run(status);
+ await notifyForBooking(item.db,'b',kind);
+ await notifyForBooking(item.db,'b',kind);
+ expect(sendBookingNotification).toHaveBeenCalledOnce();
+ const sent=vi.mocked(sendBookingNotification).mock.calls[0]![0];
+ expect(sent.ctx.style).toBe('hotel');
+ expect(sent.kind).toBe(kind);
+ const message=sent.messages![0]!;
+ expect(message.type).toBe('text');
+ if(message.type==='text') {
+   if(kind==='approved') expect(message.text).toContain('確定しました');
+   else expect(message.text).not.toContain('確定しました');
+ }
+ expect(history()).toHaveLength(1);
+});
+
+it('期限切れ通知を同じ台帳と受信箱へ一度だけ残す',async()=>{
+ item.raw.exec("UPDATE bookings SET status='expired'");
+ await notifyForBooking(item.db,'b','expired');await notifyForBooking(item.db,'b','expired');
+ expect(sendBookingNotification).toHaveBeenCalledOnce();expect(history()).toHaveLength(1);
+ expect(item.raw.prepare('SELECT status,result_json FROM booking_operation_runs').get()).toMatchObject({status:'succeeded',result_json:expect.stringContaining('expired')});
+});
+it('期限切れ通知の結果不明は再送しない',async()=>{
+ item.raw.exec("UPDATE bookings SET status='expired'");
+ vi.mocked(sendBookingNotification).mockRejectedValueOnce(new Error('lost response'));
+ await expect(notifyForBooking(item.db,'b','expired')).rejects.toThrow();
+ await expect(notifyForBooking(item.db,'b','expired')).rejects.toThrow('delivery_unknown');
+ expect(sendBookingNotification).toHaveBeenCalledOnce();expect(history()).toHaveLength(0);
+});
+
+it('開始時刻ちょうどで失効候補を選ぶ',async()=>{
+ item.raw.exec("UPDATE bookings SET status='requested',requested_at='2026-11-01T23:00:00Z',starts_at='2026-11-02T00:00:00Z'");
+ const sender=vi.fn(async()=>{});
+ expect((await runExpirer(item.db,{now:NOW,sender})).expired).toBe(1);
+ expect(item.raw.prepare('SELECT status FROM bookings').get()).toEqual({status:'expired'});
+ expect(sender).toHaveBeenCalledOnce();
+});
+it('失効候補の取得後に開始時刻が延びた予約は失効させない',async()=>{
+ item.raw.exec("UPDATE bookings SET status='requested',requested_at='2026-11-01T23:00:00Z',starts_at='2026-11-02T00:00:00Z'");
+ const prepare=item.db.prepare.bind(item.db);
+ vi.spyOn(item.db,'prepare').mockImplementation(sql=>{
+   if(sql.includes("UPDATE bookings SET confirmation_revision = confirmation_revision + 1, status='expired'"))
+     item.raw.exec("UPDATE bookings SET starts_at='2026-11-03T00:00:00Z'");
+   return prepare(sql);
+ });
+ const sender=vi.fn(async()=>{});
+ expect((await runExpirer(item.db,{now:NOW,sender})).expired).toBe(0);
+ expect(sender).not.toHaveBeenCalled();
+ expect(item.raw.prepare('SELECT status FROM bookings').get()).toEqual({status:'requested'});
 });
