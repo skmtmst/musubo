@@ -370,6 +370,13 @@ export const FEATURE_ROUTE_PATTERN_MANIFEST: readonly FeatureRoutePatternMetadat
     classification: { kind: 'public', reason: '招待メールのトークンで本人確認する運営メンバー登録の入口' },
   },
   {
+    // 運営に届くメールの宛先に入った人が、受け取ると答える口。メールの合言葉だけで守る
+    pattern: /^\/api\/auth\/ops-notify-email\//,
+    methods: ['POST'],
+    accountResolver: 'none',
+    classification: { kind: 'public', reason: '確認メールの合言葉で本人確認する、運営メールの受け取りの入口' },
+  },
+  {
     // 代理店の招待を受ける口。メールの URL のトークンだけで守る
     pattern: /^\/api\/auth\/agency-invite\//,
     methods: ['GET', 'POST'],

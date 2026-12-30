@@ -14,7 +14,7 @@ import styles from './auth.module.css'
 const TITLE = 'メールの宛先の確認'
 
 /**
- * 運営に届くメールの宛先に足された人が、本人だと確かめる画面（ログインは要らない）。
+ * 運営に届くメールの宛先に追加された人が、本人だと確かめる画面（ログインは要らない）。
  * メールの中の `#token=…` を読む。開いただけでは決めず、［受け取る］を押した時に宛先になる。
  */
 export default function OpsNotifyConfirmV8() {
@@ -62,7 +62,7 @@ export default function OpsNotifyConfirmV8() {
             subtitle={state === 'ready' ? 'musubo の運営に届くお問い合わせなどのメールを、このアドレスで受け取ります。' : undefined} />
           {state === 'loading' ? <ListState permissionScope="ops" kind="loading" title="確認しています" />
             : state === 'failed' ? <ListState permissionScope="ops" kind="error" title="読み込めませんでした" error={failure ?? undefined} onRetry={() => check()} />
-            : state === 'invalid' ? <ListState permissionScope="ops" kind="error" title="このメールは、もう使えません" description="届いてから7日たったか、宛先から外されています。足した人に、もう一度送ってもらってください。" action={null} />
+            : state === 'invalid' ? <ListState permissionScope="ops" kind="error" title="このメールは、もう使えません" description="届いてから7日たったか、宛先から外されています。追加した人に、もう一度送ってもらってください。" action={null} />
             : <div className={styles.form}>
               {error ? <Notice tone="danger">{error}</Notice> : null}
               <p className={styles.lead}><strong>{email}</strong></p>

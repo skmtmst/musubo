@@ -18,10 +18,19 @@ import styles from './notify-emails.module.css'
 import { OPS_READONLY_LOCK_REASON } from './use-ops-read-only'
 
 const MAX = 10
+/** サーバーが理由つきで断った時の文。 */
+const REFUSALS: Record<string, string> = {
+  MAIL_FAILED: '確認のメールを送れませんでした。アドレスに間違いがないか確かめて、もう一度お試しください。',
+  TOO_SOON: '送ったばかりです。1分ほどおいて、もう一度お試しください。',
+  DUPLICATE: 'このアドレスは、もう入っています。画面を読み直してください。',
+  FULL: `${MAX}件まで追加できます。新しく追加するには、どれかを外してください。`,
+  LAST: 'ほかに届く宛先が無いので外せません。先に、別の宛先を追加してください。',
+  MISSING: 'この宛先は、もうありません。画面を読み直してください。',
+}
 
 /**
  * お問い合わせなど、運営に届くメールの宛先（メンバー管理 › 運営の情報）。
- * 足した人がメールの［受け取る］を押すまでは「確認待ち」で、まだ届かない。届く宛先が最後の1件の時は外せない。
+ * 追加した人がメールの［受け取る］を押すまでは「確認待ち」で、まだ届かない。届く宛先が最後の1件の時は外せない。
  */
 export default function NotifyEmailsCard({ access }: { access: 'unknown' | 'readonly' | 'writer' }) {
   const [rows, setRows] = useState<OpsNotifyEmail[] | null>(null)
@@ -59,8 +68,8 @@ export default function NotifyEmailsCard({ access }: { access: 'unknown' | 'read
     if (!response.success) throw new Error(response.error)
     return response.data
   }
-  const failed = (action: string) => (caught: unknown) => setError(caught instanceof ApiError && caught.code === 'MAIL_FAILED'
-    ? '確認のメールを送れませんでした。アドレスに間違いがないか確かめて、もう一度お試しください。' : describeApiFailure(caught, action, { scope: 'ops' }))
+  const messageOf = (caught: unknown, action: string) => (caught instanceof ApiError && caught.code && REFUSALS[caught.code]) || describeApiFailure(caught, action, { scope: 'ops' })
+  const failed = (action: string) => (caught: unknown) => setError(messageOf(caught, action))
   const add = () => {
     const email = value.trim()
     if (!/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;".]+$/.test(email)) { setFieldError('メールアドレスを正しく入力してください'); return }
@@ -68,15 +77,15 @@ export default function NotifyEmailsCard({ access }: { access: 'unknown' | 'read
     void once('add', async () => {
       try { return read(await api.ops.notifyEmails.add(email)) } catch (caught) {
         if (!isStepUpRequired(caught)) throw caught
-        const token = await gate('ops_notify_email.add', 'メールの宛先を足す')
+        const token = await gate('ops_notify_email.add', 'メールの宛先を追加する')
         return token ? read(await api.ops.notifyEmails.add(email, token)) : null
       }
-    }, () => { setValue(''); notifySaved('確認のメールを送りました') }, failed('宛先を足す操作'))
+    }, () => { setValue(''); notifySaved('確認のメールを送りました') }, failed('宛先を追加する操作'))
   }
   const resend = (row: OpsNotifyEmail) => void once('resend', async () => read(await api.ops.notifyEmails.resend(row.email)),
     () => notifySaved('確認のメールをもう一度送りました'), failed('確認のメールを送る操作'))
   const remove = () => once('remove', async () => (removing ? read(await api.ops.notifyEmails.remove(removing.email)) : null),
-    () => { setRemoving(null); notifySaved('宛先から外しました') }, (caught) => setRemoveError(describeApiFailure(caught, '宛先から外す操作', { scope: 'ops' })))
+    () => { setRemoving(null); notifySaved('宛先から外しました') }, (caught) => setRemoveError(messageOf(caught, '宛先から外す操作')))
 
   const lock = access === 'readonly' ? OPS_READONLY_LOCK_REASON : undefined
   const off = busy !== null || access === 'unknown'
@@ -98,13 +107,13 @@ export default function NotifyEmailsCard({ access }: { access: 'unknown' | 'read
                 <StatusBadge tone="warning">確認待ち</StatusBadge>
                 <Button variant="text" lockedReason={lock} disabled={off} onClick={() => resend(row)}>もう一度送る</Button>
               </span> : null}
-              <IconButton size="row" aria-label={`${row.email} を外す`} lockedReason={lock ?? (last ? 'ほかに届く宛先が無いので外せません。先に、別の宛先を足してください。' : undefined)} disabled={off} onClick={() => { setRemoveError(''); setRemoving(row) }}><Trash2 aria-hidden="true" /></IconButton>
+              <IconButton size="row" aria-label={`${row.email} を外す`} lockedReason={lock ?? (last ? 'ほかに届く宛先が無いので外せません。先に、別の宛先を追加してください。' : undefined)} disabled={off} onClick={() => { setRemoveError(''); setRemoving(row) }}><Trash2 aria-hidden="true" /></IconButton>
             </li>
           })}</ul>
-          {full ? <p className={styles.note}>{MAX}件まで足せます。新しく足すには、どれかを外してください。</p> : <>
+          {full ? <p className={styles.note}>{MAX}件まで追加できます。新しく追加するには、どれかを外してください。</p> : <>
             <form className={styles.add} noValidate onSubmit={(event) => { event.preventDefault(); add() }}>
-              <TextField type="email" aria-label="足すメールアドレス" autoComplete="off" value={value} maxLength={254} disabled={off || access !== 'writer'} invalid={!!fieldError} aria-describedby="notify-emails-help" placeholder="メールアドレス" onChange={(event) => { setValue(event.target.value); setFieldError('') }} />
-              <Button type="submit" variant="primary" lockedReason={lock} disabled={off} busy={busy === 'add'} busyLabel="送っています…" widthReserve="idle">足す</Button>
+              <TextField type="email" aria-label="追加するメールアドレス" autoComplete="off" value={value} maxLength={254} disabled={off || access !== 'writer'} invalid={!!fieldError} aria-describedby="notify-emails-help" placeholder="メールアドレス" onChange={(event) => { setValue(event.target.value); setFieldError('') }} />
+              <Button type="submit" variant="primary" lockedReason={lock} disabled={off} busy={busy === 'add'} busyLabel="送っています…" widthReserve="idle">追加</Button>
             </form>
             <FieldError>{fieldError}</FieldError>
             <p className={styles.note} id="notify-emails-help">その人に確認のメールが届きます。メールの「受け取る」を押すと、宛先になります。</p>

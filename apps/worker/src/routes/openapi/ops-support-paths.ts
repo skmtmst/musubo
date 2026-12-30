@@ -130,6 +130,16 @@ export const opsSupportPaths = {
   '/api/ops/notice-line-account/connect': {
     post: { tags: ['Ops Console'], summary: '運営通知用LINEアカウントを接続', responses: { '200': { description: 'Connected' }, '403': { description: 'Platform admin required' } } },
   },
+  '/api/ops/notify-emails': {
+    get: { tags: ['Ops Console'], summary: '運営に届くメールの宛先', responses: { '200': { description: 'Recipients with on / waiting' } } },
+    post: { tags: ['Ops Console'], summary: '宛先を追加して、確認のメールを送る（本人確認が要る）', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['email'], properties: { email: { type: 'string' } } } } } }, responses: { '201': { description: 'Waiting for the recipient to accept' }, '400': { description: 'Invalid address' }, '401': { description: 'Step-up required' }, '409': { description: 'Duplicate or full' }, '502': { description: 'The confirmation mail could not be sent; nothing was saved' } } },
+  },
+  '/api/ops/notify-emails/resend': {
+    post: { tags: ['Ops Console'], summary: '確認のメールをもう一度送る（前のメールは使えなくなる）', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['email'], properties: { email: { type: 'string' } } } } } }, responses: { '200': { description: 'Recipients' }, '404': { description: 'Not waiting' }, '429': { description: 'Sent within the last minute' }, '502': { description: 'Mail failed' } } },
+  },
+  '/api/ops/notify-emails/remove': {
+    post: { tags: ['Ops Console'], summary: '宛先を外す', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['email'], properties: { email: { type: 'string' } } } } } }, responses: { '200': { description: 'Recipients' }, '404': { description: 'Not found' }, '409': { description: 'The last active recipient cannot be removed' } } },
+  },
   '/api/ops/announcements': {
     get: { tags: ['Ops Console'], summary: 'お知らせの一覧（下書き・予約・配信済み）', responses: { '200': { description: 'Announcements' } } },
     post: { tags: ['Ops Console'], summary: 'お知らせを作る（下書き／予約／今すぐ送る）', parameters: [{ name: 'Idempotency-Key', in: 'header', required: false, schema: { type: 'string' }, description: '二重押し止めの再実行キー（UUID）。同じキー・同じ内容の再送は保存済みを返し、別内容は409。' }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['subject', 'body', 'channels'], properties: { subject: { type: 'string' }, body: { type: 'string' }, audienceKind: { type: 'string', enum: ['all', 'plan', 'tenants'] }, audiencePlans: { type: 'array', items: { type: 'string' } }, audienceTenantIds: { type: 'array', items: { type: 'string' } }, channels: { type: 'array', items: { type: 'string', enum: ['line', 'screen', 'email'] } }, publishAt: { type: 'string' }, mode: { type: 'string', enum: ['draft', 'schedule', 'send'] } } } } } }, responses: { '200': { description: 'Idempotent replay of the saved announcement' }, '201': { description: 'Created' }, '400': { description: 'Validation error' }, '409': { description: 'Notice LINE account missing or idempotency-key reuse with different content' } } },

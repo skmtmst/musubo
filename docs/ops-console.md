@@ -66,6 +66,14 @@ DBの適用は[更新手順](migration-runbook.md)、配備は[配備ゲート](
 - 招待メールを送り直すと前のリンクは失効する。2要素認証の確認（`/api/staff/:id/two-factor/confirm`）が通った瞬間に `activatePlatformAdminIfAwaitingTotp` が active にする
 - 公開の口は `/api/auth/ops-invite/check` と `/api/auth/ops-invite/accept`（トークンだけで守る。Turnstile は使わない）
 
+## 運営に届くメールの宛先
+
+- 「メンバー管理 › 運営の情報」で、お問い合わせ・請求の確認などのメールが届く宛先を 10 件まで変えられる（`apps/worker/src/features/ops-notify`）。
+- 最初の1件は `SUPPORT_NOTIFY_EMAIL`（未設定なら `CONTACT_EMAIL`）。追加した物は `platform_settings` の `ops_notify_emails` に置く。
+- 追加した人にメールが届き、［受け取る］を押すまでは送らない。メールは7日使え、送り直すと前の物は使えない。公開の口は `/api/auth/ops-notify-email/check` と `/accept`（メールの合言葉だけで守る）。
+- 届く宛先の最後の1件は外せない。運営メンバーを止めると、同じアドレスも外れる。1件も無くなる時は、最初の1件に戻る。
+- 監査: `notify_email.add / confirm / remove`（アドレスは一部を伏せる）。
+
 ## 検証配備とD1の整合性
 
 - `Deploy Cloudflare Staging` は配備前に検証D1の `_migrations` とリポジトリ内のmigration一覧を比較する

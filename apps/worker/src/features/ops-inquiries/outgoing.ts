@@ -3,7 +3,7 @@ import { formatTicketNo, setInquiryReceivedMail, type InquiryRow } from '@line-c
 import type { Env } from '../../worker-env.js';
 import { inquiryReceivedMail } from '../../services/musubo-inquiry-mail.js';
 import { supportOperatorMailHtml } from '../../services/musubo-notice-mails.js';
-import { sendPlainMail } from '../../services/plain-mail.js';
+import { mailOperators } from '../ops-notify/index.js';
 import { safeMessageId, threadHeader } from './rules.js';
 
 type Bindings = Env['Bindings'];
@@ -53,8 +53,7 @@ export async function sendReceived(env: Bindings, inquiry: InquiryRow): Promise<
 
 /** 運営への知らせ。届いた文と相手は、運営コンソールで見る。 */
 export async function notifyOperators(env: Bindings, inquiry: InquiryRow, input: { body: string; followUp: boolean }): Promise<void> {
-  const to = env.SUPPORT_NOTIFY_EMAIL || env.CONTACT_EMAIL;
-  if (!to || inquiry.spam_reason) return;
+  if (inquiry.spam_reason) return;
   const label = formatTicketNo(inquiry.ticket_no);
   const title = `${input.followUp ? '続き ' : ''}${label}: ${inquiry.subject}`;
   const url = `${(env.ADMIN_PUBLIC_URL ?? '').replace(/\/+$/, '')}/ops/support?audience=lead&id=${encodeURIComponent(inquiry.id)}`;
@@ -62,22 +61,17 @@ export async function notifyOperators(env: Bindings, inquiry: InquiryRow, input:
     { label: '相手', value: '新規のお客さま' }, { label: '会社名・店名', value: inquiry.company || '（書かれていません）' },
     { label: 'お名前', value: inquiry.name || '（書かれていません）' }, { label: '内容', value: inquiry.subject },
   ];
-  try {
-    await sendPlainMail(env, {
-      to,
-      subject: `【musubo お問い合わせ】${title}`,
-      body: [...rows.map((row) => `${row.label}：${row.value}`), '', input.body, '', `返信は運営コンソールから：${url}`].join('\n'),
-      html: supportOperatorMailHtml({ title, rows, body: `${input.body}\n\n返信は運営コンソールから：${url}`, attachmentUrls: [] }),
-    });
-  } catch {
-    logger.warn('ops_inquiries.operator_mail_failed');
-  }
+  await mailOperators(env, {
+    subject: `【musubo お問い合わせ】${title}`,
+    body: [...rows.map((row) => `${row.label}：${row.value}`), '', input.body, '', `返信は運営コンソールから：${url}`].join('\n'),
+    html: supportOperatorMailHtml({ title, rows, body: `${input.body}\n\n返信は運営コンソールから：${url}`, attachmentUrls: [] }),
+  });
 }
 
 export async function notifySpamCount(env: Bindings, count: number): Promise<void> {
-  const to = env.SUPPORT_NOTIFY_EMAIL || env.CONTACT_EMAIL;
-  if (!to || count < 1) return;
+  if (count < 1) return;
   const title = `迷惑の疑いで分けたお問い合わせ：${count}件`;
   const body = `この1日に${count}件を分けました。30日で自動で消えます。本物が混ざっていないか、運営コンソールの「お問い合わせ › 新規のお客さま › 迷惑の疑いを見る」で確かめてください。\n${(env.ADMIN_PUBLIC_URL ?? '').replace(/\/+$/, '')}/ops/support?audience=spam`;
-  await sendPlainMail(env, { to, subject: `【musubo お問い合わせ】${title}`, body, html: supportOperatorMailHtml({ title, rows: [], body, attachmentUrls: [] }) });
+  const { sent, failed } = await mailOperators(env, { subject: `【musubo お問い合わせ】${title}`, body, html: supportOperatorMailHtml({ title, rows: [], body, attachmentUrls: [] }) });
+  if (failed && !sent) throw new Error('spam_count_mail_failed');
 }

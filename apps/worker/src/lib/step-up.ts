@@ -53,6 +53,7 @@ export const STEP_UP_PURPOSES = [
   'webhook.secret',
   'ai.settings',
   'mcp.connection',
+  'ops_notify_email.add',
 ] as const;
 /** 配信の送信と承認、書き出しと添付の保存、AI の設定。権限・鍵・契約・緊急停止はここに足さない。 */
 const EVERYDAY_PURPOSES: ReadonlySet<string> = new Set(['broadcast.send', 'broadcast.approval', 'data.export', 'ai.settings']);

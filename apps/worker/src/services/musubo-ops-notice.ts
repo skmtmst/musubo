@@ -1,6 +1,7 @@
 import { getMusuboTenantBilling, getTenantBilling } from '@line-crm/db';
 import type { WorkerBindings } from '../worker-bindings.js';
 import { logger } from '@line-crm/shared/server';
+import { mailOperators } from '../features/ops-notify/index.js';
 import { mailJstDate, mailMoney } from './musubo-mail-layout.js';
 import { musuboNoticeMailHtml } from './musubo-notice-mail.js';
 import { sendPlainMail } from './plain-mail.js';
@@ -10,15 +11,15 @@ import { stripeApi, stripeExpandableId, type StripeDispute } from './stripe-api.
 /** 人が見て決める事だけを、運営に1回だけメールで知らせる。 */
 async function notifyOps(env: WorkerBindings, input: { sourceId: string; title: string; text: string;
   rows: Array<{ label: string; value: string }> }): Promise<void> {
-  const recipient = env.SUPPORT_NOTIFY_EMAIL || env.CONTACT_EMAIL;
-  if (!recipient) throw new Error('The operator address is not configured');
   const subject = `【musubo 運営】${input.title}`;
   const body = [input.title, '', input.text, '', ...input.rows.map((row) => `${row.label}：${row.value}`)].join('\n');
   const html = musuboNoticeMailHtml({ eyebrow: '運営へのお知らせ', title: input.title, blocks: [
     { kind: 'text', text: input.text }, { kind: 'rows', title: '内容', rows: input.rows }] });
-  await sendRecordedNotification(env.DB, { sourceId: input.sourceId, channel: 'email', recipient,
-    payload: JSON.stringify({ subject, body }),
-    send: () => sendPlainMail(env, { to: recipient, subject, body, ...(html ? { html } : {}) }) });
+  const mail = { subject, body, ...(html ? { html } : {}) };
+  // 1人でも届いていれば知らせは済み。全員に送れなかった時だけ、呼んだ側がやり直す。
+  const { sent } = await mailOperators(env, mail, (recipient) => sendRecordedNotification(env.DB, { sourceId: input.sourceId, channel: 'email', recipient,
+    payload: JSON.stringify({ subject, body }), send: () => sendPlainMail(env, { to: recipient, ...mail }) }));
+  if (sent === 0) throw new Error('No operator address received the notice');
 }
 
 const tenantName = async (env: WorkerBindings, tenantId: string | null): Promise<string> =>
