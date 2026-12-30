@@ -19,7 +19,7 @@
 
 | 名前 | 中身 |
 |---|---|
-| `LINE_DELIVERY_ENABLED` | `true` と書いた環境だけで使える。書かなければ、どのお店にも出ない |
+| `LINE_DELIVERY_ENABLED` | `true` と書いた環境だけで使える。書かなければ、どのお店にも出ない。検証は `apps/worker/wrangler.staging.toml` で `true`、本番は未設定 |
 
 DB は 864 を先に入れます。入れる前に新しい Worker を動かすと、飲食店のメニューの作成と更新が失敗します。
 
