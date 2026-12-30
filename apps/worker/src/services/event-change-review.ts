@@ -17,6 +17,7 @@ import {
   reconcileV6ToStartsAt,
   rescheduleByTrigger,
 } from './reminder-trigger.js';
+import { slotInstantsValid } from '../routes/events/slot-input.js';
 
 /** -29 §11-2 の保存する状態。「満席」「申込が少ない」は保存しない。 */
 export type EventLifecycleStatus =
@@ -307,7 +308,7 @@ export async function previewEventChange(
     }
     const nextStarts = change.starts_at ?? slot.starts_at;
     const nextEnds = change.ends_at ?? slot.ends_at;
-    if (Number.isNaN(Date.parse(nextStarts)) || Number.isNaN(Date.parse(nextEnds))) {
+    if (!slotInstantsValid(change) || Number.isNaN(Date.parse(nextStarts)) || Number.isNaN(Date.parse(nextEnds))) {
       errors.push('invalid_datetime');
     } else if (Date.parse(nextStarts) >= Date.parse(nextEnds)) {
       errors.push('invalid_range');

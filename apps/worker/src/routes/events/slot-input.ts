@@ -41,8 +41,8 @@ function isInstant(value: unknown): boolean {
 }
 
 /** 送られてきた開始・終了だけを調べる。保存済みの値は調べない。 */
-export function slotInstantsValid(s: Pick<SlotInput, 'starts_at' | 'ends_at'>): boolean {
-  return [s.starts_at, s.ends_at].every((value) => value == null || isInstant(value));
+export function slotInstantsValid(s: { starts_at?: unknown; ends_at?: unknown }): boolean {
+  return [s.starts_at, s.ends_at].every((value) => value === undefined || isInstant(value));
 }
 
 export function validateSlotInput(s: SlotInput, isCreate: boolean): { ok: true } | { ok: false; code: string } {
