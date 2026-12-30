@@ -165,7 +165,7 @@ it('Shopify の中の musubo の画面から来た時は、つなぐお店とア
   render(<ConnectionsScreen />)
   expect(await screen.findByText('mihon.myshopify.com')).toBeTruthy()
   expect(screen.getByText('見本 アカウント')).toBeTruthy()
-  fireEvent.click(await button('つなぐ'))
+  fireEvent.click(await button('連携する'))
   await waitFor(() => expect(h.shopInstall).toHaveBeenCalledWith('acc-1', LINK))
 })
 
@@ -173,12 +173,12 @@ it('もう別のお店とつながっているアカウントでは、新しい�
   h.query = `shopify_link=${LINK}`
   h.shopify.mockImplementation(() => ok(shop({ ready: true, connected: true, shopName: '前のお店', billingApproved: true, legalNotice: true })))
   render(<ConnectionsScreen />)
-  expect(await screen.findByText(/このアカウントは、もう 前のお店 とつながっています。mihon\.myshopify\.com をつなぐ時は/)).toBeTruthy()
+  expect(await screen.findByText(/このアカウントは、もう 前のお店 と連携しています。mihon\.myshopify\.com と連携する時は/)).toBeTruthy()
 })
 
 it('準備中の時は、つなぐを押せない', async () => {
   h.query = `shopify_link=${LINK}`
   render(<ConnectionsScreen />)
-  expect((await button('つなぐ') as HTMLButtonElement).disabled).toBe(true)
-  expect(screen.getByText('Shopify とのつなぎは、いま準備中です。')).toBeTruthy()
+  expect((await button('連携する') as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.getByText('Shopify との連携は、いま準備中です。')).toBeTruthy()
 })

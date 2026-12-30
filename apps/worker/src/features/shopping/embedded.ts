@@ -40,13 +40,13 @@ export async function embeddedState(env: Env['Bindings'], config: ShoppingConfig
 const TEXT = {
   ja: {
     lead: 'お店の商品を、LINE の中のショッピングで見せて売れます。商品・在庫・お支払い・発送・返金は、今までどおり Shopify で行います。',
-    loading: '読み込んでいます…', failed: 'つながりを読めませんでした。時間をおいて、もう一度お試しください。続く時は、', failedLink: 'musubo にお問い合わせください', retry: 'もう一度読み込む',
-    offTitle: 'musubo とつなぐ', steps: ['［musubo とつなぐ］を押して、musubo にログインする', 'つなぐ LINE 公式アカウントを確かめて、［つなぐ］を押す', '利用料を確かめて、承認する', 'LINE で見せる商品を選んで、公開する'],
-    connect: 'musubo とつなぐ', newTab: '新しいタブで開きます。', join: 'musubo をまだ使っていない方は、先にお申し込みください。', joinLink: 'musubo について見る', only: '日本円で販売しているお店で使えます。',
+    loading: '読み込んでいます…', failed: '連携の状態を読めませんでした。時間をおいて、もう一度お試しください。続く時は、', failedLink: 'musubo にお問い合わせください', retry: 'もう一度読み込む',
+    offTitle: 'musubo と連携する', steps: ['［musubo と連携する］を押して、musubo にログインする', '連携する LINE 公式アカウントを確かめて、［連携する］を押す', '利用料を確かめて、承認する', 'LINE で見せる商品を選んで、公開する'],
+    connect: 'musubo と連携する', newTab: '新しいタブで開きます。', join: 'musubo をまだ使っていない方は、先にお申し込みください。', joinLink: 'musubo について見る', only: '日本円で販売しているお店で使えます。',
     feeTitle: '利用料', fee: (percent: string, cap: string) => `LINE のショッピングで売れた商品の代金の ${percent}%（30日ごとに ${cap}円まで）。Shopify の請求にまとまります。売れるまでは、かかりません。`,
-    onTitle: 'つながっています', account: 'LINE 公式アカウント', feeRow: '利用料の承認', shopRow: 'LINE のショッピング',
-    approved: '承認済み', notApproved: 'まだです', open: '公開中', closed: '公開していません', manage: 'musubo で設定する', pick: '開いたら、画面の上でこの LINE 公式アカウントを選んでください。', needFee: '利用料の承認がまだです。musubo の「設定 › 連携」の Shopify から承認すると、公開できます。', notOpen: 'まだ公開していません。musubo の「設定 › 連携」の Shopify で、見せる商品を選んで公開してください。', broken: 'Shopify の情報を読めなくなっています。musubo の「設定 › 連携」で、つなぎ直してください。',
-    stop: 'つなぐのをやめる時は、musubo の「設定 › 連携」で解除するか、Shopify でこのアプリを削除してください。',
+    onTitle: '連携しています', account: 'LINE 公式アカウント', feeRow: '利用料の承認', shopRow: 'LINE のショッピング',
+    approved: '承認済み', notApproved: 'まだです', open: '公開中', closed: '公開していません', manage: 'musubo で設定する', pick: '開いたら、画面の上でこの LINE 公式アカウントを選んでください。', needFee: '利用料の承認がまだです。musubo の「設定 › 連携」の Shopify から承認すると、公開できます。', notOpen: 'まだ公開していません。musubo の「設定 › 連携」の Shopify で、見せる商品を選んで公開してください。', broken: 'Shopify の情報を読めなくなっています。musubo の「設定 › 連携」で、もう一度連携してください。',
+    stop: '連携をやめる時は、musubo の「設定 › 連携」で解除するか、Shopify でこのアプリを削除してください。',
   },
   en: {
     lead: 'Show and sell your products inside LINE. Products, inventory, checkout, shipping and refunds all stay in Shopify.',
