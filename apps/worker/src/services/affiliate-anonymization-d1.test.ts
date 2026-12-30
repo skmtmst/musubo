@@ -44,7 +44,7 @@ for(const customerFirst of [true,false])it(`別店舗の顧客と紹介者の削
  expect(await db.prepare("SELECT id FROM affiliates WHERE id='afB' AND code='codeB'").first()).toEqual({id:'afB'});
 },120000);
 
-it('紹介者を消した後も承認待ちの額と予約接頭辞の拒否を保つ',async()=>{
+it('紹介者の削除後も承認待ちの額と予約接頭辞の拒否を保つ',async()=>{
  fixture=await rewardDeletionFixture();const {db}=fixture;
  await remove('partner');
  await setConversionApproval(db,'e_pending','approved');
