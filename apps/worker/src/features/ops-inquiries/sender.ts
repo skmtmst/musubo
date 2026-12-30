@@ -6,6 +6,7 @@ const MAX_BYTES = 5 * 1024 * 1024;
 /** 改行だらけのメールは、行に分けるだけでメモリーを使い切る。5MBの添付でも7万行ほど。 */
 const MAX_LINES = 150_000;
 const MAX_HEAD = 64 * 1024;
+const MAX_FROM = 1000;
 /** 署名を大量に並べて、計算と DNS の問い合わせを続けさせるメールを止める。 */
 const MAX_SIGNATURES = 3;
 const MAX_SIGNATURE_LENGTH = 4096;
@@ -46,17 +47,22 @@ function strictFields(head: string): Field[] | null {
 
 /** From が、ちょうど1人のこのアドレスか。複数の差出人や、読み方の分かれる書き方は本物にしない。 */
 function isOnlyFrom(value: string, sender: string): boolean {
+  if (value.length > MAX_FROM) return false;
   const plain = value.replace(/"(?:\\.|[^"\\])*"/g, '').replace(/^[ \t]+|[ \t]+$/g, '');
   const address = /^[^<>,;"]*<([^<>,;"\s]+)>$/.exec(plain)?.[1] ?? plain;
   return address.toLowerCase() === sender;
 }
 
-/** 件名の番号で前のやり取りに入れるので、差出人と件名の両方を守っている署名だけを使う。 */
-function coversFromAndSubject(field: Field, domain: string): boolean {
+/** 宛先の行に、受け付けのアドレスがそのまま書いてあるか。 */
+const isAddressedTo = (value: string, address: string): boolean =>
+  value.toLowerCase().split(/[\s<>,;:"()]+/).includes(address);
+
+/** 使ってよい署名か。`needed` の見出しを全部守っている物だけ。 */
+function covers(field: Field, domain: string, needed: string[], recipients: string[]): boolean {
   if (field.raw.length > MAX_SIGNATURE_LENGTH) return false;
   const tag = (name: string) => new RegExp(`(?:^|;)[ \\t]*${name}[ \\t]*=([^;]*)`, 'i').exec(field.value)?.[1].replace(/[ \t]/g, '').toLowerCase() ?? '';
   const signed = tag('h').split(':');
-  return dkimDomainCovers(tag('d'), domain) && signed.includes('from') && signed.includes('subject');
+  return dkimDomainCovers(tag('d'), domain) && needed.every((name) => signed.includes(name)) && recipients.some((name) => signed.includes(name));
 }
 
 /** 鍵の問い合わせ。一時の失敗で本物を疑いに入れないよう、1回だけやり直す。 */
@@ -66,9 +72,9 @@ const lookup: typeof fetch = async (input, init) => {
   return first?.ok ? first : once();
 };
 
-type Reason = 'too_large' | 'malformed' | 'no_signature' | 'key_unavailable' | 'mismatch' | 'error';
+type Reason = 'too_large' | 'malformed' | 'other_recipient' | 'no_signature' | 'key_unavailable' | 'mismatch' | 'error';
 
-async function check(raw: ArrayBuffer, sender: string): Promise<'pass' | Reason> {
+async function check(raw: ArrayBuffer, sender: string, address: string): Promise<'pass' | Reason> {
   if (raw.byteLength > MAX_BYTES) return 'too_large';
   let lines = 0;
   for (const byte of new Uint8Array(raw)) if (byte === 10 && (lines += 1) > MAX_LINES) return 'too_large';
@@ -77,9 +83,14 @@ async function check(raw: ArrayBuffer, sender: string): Promise<'pass' | Reason>
   if (!blank) return 'malformed';
   const fields = strictFields(text.slice(0, blank.index));
   const only = (name: string) => fields?.filter((field) => field.name === name) ?? [];
-  if (!fields || only('from').length !== 1 || only('subject').length > 1 || !isOnlyFrom(only('from')[0].value, sender)) return 'malformed';
+  if (!fields || only('from').length !== 1 || ['subject', 'to', 'cc'].some((name) => only(name).length > 1) || !isOnlyFrom(only('from')[0].value, sender)) return 'malformed';
   const domain = sender.slice(sender.lastIndexOf('@') + 1);
-  const signatures = only('dkim-signature').filter((field) => coversFromAndSubject(field, domain)).slice(0, MAX_SIGNATURES);
+  // ほかの人に宛てた本物のメールを、ここへ送り直して使えないようにする。
+  const recipients = ['to', 'cc'].filter((name) => only(name).some((field) => isAddressedTo(field.value, address)));
+  if (!recipients.length) return 'other_recipient';
+  // 件名の番号で前のやり取りに入れるので、件名があれば、それも守られていること。
+  const needed = ['from', ...only('subject').map((field) => field.name)];
+  const signatures = only('dkim-signature').filter((field) => covers(field, domain, needed, recipients)).slice(0, MAX_SIGNATURES);
   if (!signatures.length) return 'no_signature';
   // 使わない署名を外してから渡す。
   const head = [...signatures, ...fields.filter((field) => field.name !== 'dkim-signature')].map((field) => field.raw).join('\r\n');
@@ -93,11 +104,12 @@ async function check(raw: ArrayBuffer, sender: string): Promise<'pass' | Reason>
  * メールの中の「確認済み」の行（Authentication-Results など）は、送り主が書けるので使わない
  * （Cloudflare の行は、Worker に届く原文に付いていないことがあり、付いている物と見分けられない）。
  */
-export async function isGenuineSender(raw: ArrayBuffer, sender: string): Promise<boolean> {
-  const result = await check(raw, sender).catch(() => 'error' as const);
+export async function isGenuineSender(raw: ArrayBuffer, sender: string, address: string): Promise<boolean> {
+  const result = await check(raw, sender, address).catch(() => 'error' as const);
   // 本物まで疑いに入った時に、理由の種類だけを後から追えるようにする（アドレスや中身は残さない）。
   if (result === 'too_large') logger.log('ops_inquiries.sender_check.too_large');
   if (result === 'malformed') logger.log('ops_inquiries.sender_check.malformed');
+  if (result === 'other_recipient') logger.log('ops_inquiries.sender_check.other_recipient');
   if (result === 'no_signature') logger.log('ops_inquiries.sender_check.no_signature');
   if (result === 'key_unavailable') logger.log('ops_inquiries.sender_check.key_unavailable');
   if (result === 'mismatch') logger.log('ops_inquiries.sender_check.mismatch');

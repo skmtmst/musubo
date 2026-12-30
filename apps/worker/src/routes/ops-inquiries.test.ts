@@ -71,15 +71,15 @@ const PASS = 'mx.cloudflare.net; dkim=pass header.d=example.com; dmarc=pass head
 let key: DkimTestKey;
 const bytesOf = (text: string) => new TextEncoder().encode(text).reduce((all, byte) => all + String.fromCharCode(byte), '');
 /** auth：書かない＝本物の署名を付ける。null＝署名なし。文字＝署名なしで、先頭に偽の「確認済み」の行を書く。 */
-async function mail(input: { signer?: string; signed?: string[]; edit?: (raw: string) => string; from?: string; subject?: string; body?: string; headers?: string[]; auth?: string | null; id?: string; type?: string }) {
+async function mail(input: { signer?: string; signed?: string[]; to?: string; edit?: (raw: string) => string; from?: string; subject?: string; body?: string; headers?: string[]; auth?: string | null; id?: string; type?: string }) {
   const headers = [
-    `From: ${input.from ?? '=?UTF-8?B?5bGx55SwIOiKseWtkA==?= <hanako@example.com>'}`, `To: ${ADDRESS}`, `Subject: ${input.subject ?? 'Hello'}`,
+    `From: ${input.from ?? '=?UTF-8?B?5bGx55SwIOiKseWtkA==?= <hanako@example.com>'}`, `To: ${input.to ?? ADDRESS}`, `Subject: ${input.subject ?? 'Hello'}`,
     `Message-ID: ${input.id ?? `<${crypto.randomUUID()}@example.com>`}`, ...(input.headers ?? []),
     `Content-Type: ${input.type ?? 'text/plain; charset=utf-8'}`, 'MIME-Version: 1.0',
   ].map(bytesOf);
   const body = bytesOf(input.body ?? 'question');
   let raw = input.auth === undefined
-    ? await signDkim({ headers, body, domain: input.signer ?? 'example.com', selector: 'sel', key, signedHeaders: input.signed })
+    ? await signDkim({ headers, body, domain: input.signer ?? 'example.com', selector: 'sel', key, signedHeaders: input.signed ?? ['from', 'to', 'date', 'subject', 'message-id'] })
     : [...(input.auth ? [`Authentication-Results: ${input.auth}`, `ARC-Authentication-Results: i=1; ${input.auth}`] : []), ...headers, '', body].join('\r\n');
   if (input.edit) raw = input.edit(raw);
   const bytes = Uint8Array.from(raw, (character) => character.charCodeAt(0));
@@ -270,7 +270,10 @@ describe('メールで届いた物', () => {
     ['別のドメインの署名', { signer: 'evil.example' }],
     ['下の階層のドメインの署名', { signer: 'evil.example.com' }],
     ['署名の後に本文を書き換えた', { edit: (raw: string) => `${raw}x` }],
-    ['件名を守っていない署名', { signed: ['from', 'date'] }],
+    ['件名を守っていない署名', { signed: ['from', 'to', 'date'] }],
+    ['宛先を守っていない署名', { signed: ['from', 'subject', 'date'] }],
+    ['ほかの人に宛てたメールの送り直し', { to: 'x@evil.example' }],
+    ['差出人の行がとても長い', { from: `${' '.repeat(60_000)}hanako@example.com` }],
     ['見出しの行が決まりから外れている', { edit: (raw: string) => raw.replace('\r\nTo:', '\r\nJUNK\r\nTo:') }],
     ['件名が2つある', { edit: (raw: string) => raw.replace('\r\nTo:', '\r\nSubject: Re: #MB-0001\r\nTo:') }],
     ['見出しがとても長い', { headers: [`X-Long: ${'a'.repeat(70_000)}`] }],
@@ -304,6 +307,10 @@ describe('メールで届いた物', () => {
   it.each([['"山田, 花子" <Hanako@Example.com>'], ['hanako@example.com']])('ふつうの差出人の書き方は本物と分かる（%s）', async (from) => {
     await mail({ from, subject: '料金についてだ' });
     expect(await list('spam')).toHaveLength(0);
+    expect(await list()).toHaveLength(1);
+  });
+  it('件名の行が無いメールも、本物なら受け付ける', async () => {
+    await mail({ signed: ['from', 'to'], edit: (raw) => raw.replace(/\r\nSubject: [^\r]*/, '') });
     expect(await list()).toHaveLength(1);
   });
   it('公開の鍵を引けない時は、捨てずに疑いへ分ける', async () => {

@@ -30,7 +30,7 @@ export async function receiveInquiryMail(message: ForwardableEmailMessage, env: 
     logger.log('ops_inquiries.automatic_mail_skipped');
     return;
   }
-  const authenticated = await isGenuineSender(raw, sender);
+  const authenticated = await isGenuineSender(raw, sender, message.to.trim().toLowerCase());
   // 相手の番号を使うのは、本物と確かめられた時だけ。偽物に先に使われて、本物が「取り込み済み」で消えるのを防ぐ。
   const messageId = (authenticated ? safeMessageId(mail.messageId) : null) ?? `raw:${await hashMail(raw)}`;
   if (await hasInquiryMail(env.DB, messageId)) return;
