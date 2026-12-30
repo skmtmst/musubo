@@ -88,6 +88,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
   }
   const generation = scopeRef.current.generation
   const [renderedScope, setRenderedScope] = useState(scopeRef.current)
+  const loadedGenerationRef = useRef<number | null>(null)
   const savingRef = useRef(false)
   const fieldsReqRef = useRef(0)
   const foldersReqRef = useRef(0)
@@ -113,7 +114,8 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
     }
     const requestedAccountId = selectedAccountId
     if (isStale(generation, requestedAccountId)) return
-    setLoading(true)
+    const refreshing = loadedGenerationRef.current === generation
+    if (!refreshing) setLoading(true)
     setError('')
     setFriendMissing(false)
     setLoadForbidden(false)
@@ -122,10 +124,14 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
       // PERF-13: 回答本文は初期応答に載せない。総数だけ返る。
       const res = await api.friends.get(friendId, { includeSubmissions: false })
       if (isStale(generation, requestedAccountId)) return
-      if (res.success) setFriend(res.data)
+      if (res.success) { loadedGenerationRef.current = generation; setFriend(res.data) }
       else setError(res.error)
     } catch (err) {
       if (isStale(generation, requestedAccountId)) return
+      if (refreshing) {
+        setError('友だちの情報を更新できませんでした。表示と書きかけを残しています。')
+        return
+      }
       setFriend(null)
       if (err instanceof ApiError && err.status === 404) {
         setFriendMissing(true)

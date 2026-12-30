@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '@/lib/api'
 import { describeApiFailure } from '@/components/shared/api-error-message'
+import { FormLeaveGuard } from '@/components/shared/form-leave-guard'
 import Card, { CardHeader } from '@/components/shared/card'
 import Checkbox from '@/components/shared/checkbox'
 import Dialog from '@/components/shared/dialog'
@@ -200,6 +201,7 @@ export default function SalonChartNoteCard({
 
   return (
     <>
+      <FormLeaveGuard capture={false} dirty={dialogOpen && (draftCaution !== (note?.cautionNote ?? '') || draftAttention !== Boolean(note?.isAttention))} busy={saving} />
       <Card layout="vertical" padding="default" gap="var(--polish-space-field)">
         <CardHeader
           size="content"

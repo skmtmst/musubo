@@ -53,13 +53,23 @@ import SalonChartNoteCard from './salon-chart-note-card'
 import styles from './salon-chart-tab.module.css'
 import { useSalonChartController, type SalonChartTabProps } from './use-salon-chart-controller'
 
+function rememberScroll(el: HTMLElement): () => void {
+  const positions: [Element, number, number][] = []
+  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+    positions.push([parent, parent.scrollTop, parent.scrollLeft])
+  }
+  return () => { for (const [parent, top, left] of positions) { parent.scrollTop = top; parent.scrollLeft = left } }
+}
+
 export function syncAutoGrowTextareaHeight(el: HTMLTextAreaElement | null): void {
   if (!el) return
+  const restoreScroll = rememberScroll(el)
   el.style.height = 'auto'
   if (el.scrollHeight > 0) {
     const borderOffset = Math.max(0, el.offsetHeight - el.clientHeight)
     el.style.height = `${el.scrollHeight + borderOffset}px`
   }
+  restoreScroll()
 }
 
 function AutoGrowTextArea({ paired = false, ...props }: ComponentPropsWithoutRef<typeof TextArea> & { paired?: boolean }) {
@@ -72,9 +82,11 @@ function AutoGrowTextArea({ paired = false, ...props }: ComponentPropsWithoutRef
     if (!paired) { syncAutoGrowTextareaHeight(el); return }
     const row = el.closest('[data-paired-fields]')
     const fields = Array.from(row?.querySelectorAll('textarea') ?? [])
+    const restoreScroll = rememberScroll(el)
     fields.forEach(field => { field.style.height = 'auto'; field.style.resize = 'none' })
     const height = Math.max(...fields.map(field => field.scrollHeight + Math.max(0, field.offsetHeight - field.clientHeight)))
     if (height > 0) fields.forEach(field => { field.style.height = `${height}px` })
+    restoreScroll()
   }, [paired])
 
   useLayoutEffect(() => {
@@ -205,7 +217,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
           kind="error"
           title="カルテを読み込めませんでした"
           error={loadError ?? undefined}
-          onRetry={() => void loadFirstPage({ chartId: initialChartId, bookingId: initialBookingId, reload: true })}
+          onRetry={() => void loadFirstPage({ reload: true, silent: true })}
         />
       </div>
     )
@@ -464,12 +476,15 @@ export default function SalonChartTab(props: SalonChartTabProps) {
           ) : (
             <>
               {conflict.conflict ? (
+                <>
                 <SaveConflictBand
+                  footer={<><CopyTextButton value={formatProtectedDraftCopyText(draft)} label="下書きをコピーする" aria-label="下書きをコピーする" /><p className={styles.photoNote}>写真と写真の説明はコピーに含まれません。</p></>}
                   title={saveConflictTitle(conflict.conflict.updatedAt, 'カルテ', headingTitle)}
                   compareBusy={conflict.compareBusy}
                   onCompare={() => void conflict.compare()}
                   onReload={() => requestUnsavedAction(() => void conflict.reloadLatest())}
                 />
+                </>
               ) : null}
 
               {midEditRestricted ? (
@@ -479,14 +494,13 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                   heading="このカルテは担当スタッフとオーナー・管理者のみに変更されました"
                   action={<CopyTextButton value={formatProtectedDraftCopyText(draft)} label="下書きをコピーする" aria-label="下書きをコピーする" />}
                 >
-                  下書きをコピーして管理者に確認してください。入力していた文字と選んだ写真は消さずに保護しています。
+                  下書きをコピーして管理者に確認してください。入力していた文字と選んだ写真は消さずに保護しています。写真と写真の説明はコピーに含まれません。
                 </Notice>
               ) : null}
 
-              {recoveryChartId ? <Button variant="secondary" onClick={() => requestNavigation({ kind: 'select_chart', chartId: recoveryChartId })}>この予約のカルテを開く</Button> : null}
               {saveError ? (
-                <Notice tone="danger" message={saveError} onClose={() => setSaveError('')}
-                  action={<CopyTextButton value={formatProtectedDraftCopyText(draft)} label="下書きをコピーする" aria-label="下書きをコピーする" />} />
+                <Notice tone="danger" message={saveError} footer="写真と写真の説明はコピーに含まれません。" onClose={() => setSaveError('')}
+                  action={<><CopyTextButton value={formatProtectedDraftCopyText(draft)} label="下書きをコピーする" aria-label="下書きをコピーする" />{recoveryChartId ? <Button variant="secondary" onClick={() => requestNavigation({ kind: 'select_chart', chartId: recoveryChartId })}>この予約のカルテを開く</Button> : null}</>} />
               ) : null}
 
               {isPreviousStoreRecord && editorMode.kind === 'edit' ? (
@@ -736,7 +750,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                             <div key={photo.id} className={styles.photoItem}>
                               <div className={styles.photoBoxWrap}>
                                 {photo.scanStatus === 'pending' ? (
-                                  <Card layout="media" padding="rows" surface="muted" edge="hairline" overflow="hidden">
+                                  <Card layout="media" padding="rows" edge="hairline" overflow="hidden">
                                     <div className={styles.photoStateBox} role="status">
                                       <p className={styles.photoStateText}>検査中</p>
                                       {(editorMode.kind === 'edit' || editorMode.kind === 'create') ? (
@@ -751,7 +765,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                                     </div>
                                   </Card>
                                 ) : photo.scanStatus === 'quarantined' || photo.scanStatus === 'rejected' ? (
-                                  <Card layout="media" padding="rows" surface="muted" edge="hairline" overflow="hidden">
+                                  <Card layout="media" padding="rows" edge="hairline" overflow="hidden">
                                     <div className={styles.photoStateBox}>
                                       <FieldError id={`salon-chart-photo-blocked-${photo.id}`}>
                                         安全を確認できませんでした
@@ -759,13 +773,13 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                                     </div>
                                   </Card>
                                 ) : view.status === 'loading' ? (
-                                  <Card layout="media" padding="rows" surface="muted" edge="hairline" overflow="hidden">
+                                  <Card layout="media" padding="rows" edge="hairline" overflow="hidden">
                                     <div className={styles.photoFrame} aria-busy="true">
                                       <Skeleton width="100%" height="100%" />
                                     </div>
                                   </Card>
                                 ) : view.status === 'error' || !view.url ? (
-                                  <Card layout="media" padding="rows" surface="muted" edge="hairline" overflow="hidden">
+                                  <Card layout="media" padding="rows" edge="hairline" overflow="hidden">
                                     <div className={styles.photoStateBox}>
                                       <FieldError id={`salon-chart-photo-error-${photo.id}`}>
                                         読み込めませんでした
@@ -784,7 +798,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                                     as="button"
                                     layout="media"
                                     padding="rows"
-                                    surface="muted"
+
                                     edge="hairline"
                                     overflow="hidden"
                                     aria-label={`「${captionLabel}」を拡大表示`}
@@ -975,6 +989,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                 icon={<Check size={16} aria-hidden="true" />}
                 disabled={
                   saving
+                  || detailLoading
                   || archiving
                   || uploadingPhotoCount > 0
                   || hasPendingScanPhoto

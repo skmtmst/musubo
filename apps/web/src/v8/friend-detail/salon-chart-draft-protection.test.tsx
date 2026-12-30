@@ -634,7 +634,7 @@ describe('対照（同じ道具で、不具合の条件だけ外すと緑にな�
 describe('保存内容の照合と再確認', () => {
   it('保存できていた内容を同じ鍵と本文で照合し、追記を更新へ移す', async () => {
     serverLikeOverview()
-    const saved = makeDetail({ id: 'saved', treatmentSummary: '最初の本文', bookingId: null, photos: [] })
+    const saved = makeDetail({ id: 'saved', lockVersion: 1, treatmentSummary: '最初の本文', bookingId: null, photos: [] })
     mocks.create.mockRejectedValueOnce(new ApiError(503, 'timeout'))
       .mockRejectedValueOnce(new ApiError(409, 'conflict', 'idempotency_conflict'))
       .mockResolvedValueOnce({ success: true, data: { chart: saved, replayed: true } })
