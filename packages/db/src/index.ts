@@ -627,7 +627,7 @@ export {
   getMileageConnectedAccountsForFriend, getMileageEarningOpportunitiesForFriend, getMileageHistoryForFriend, getMileageRuleById, getMileageRules, getMileageSelfInsights,
   getMileageSummaryForFriend, getPublishedVersionContent, listTagMileageGrants, parsePublishedSnapshot, postMileageAdjustment, postMileageEntry, processPendingMileageEvents,
   publishedRuleContentFromDraft, recordEngagementEvent, resolvePinnedRuleRow, syncAffiliateConversionMileage, updateMileageRule,
-  mileageDisplayAvailableBinds, mileageDisplayAvailableSql, walletRowScopeSql,
+  mileageDisplayAvailableBinds, mileageDisplayAvailableSql, walletRowScopeSql, identityMileageRowIdsSql, unownedMileageFriendsScopeSql,
 } from './mileage/index';
 export type {
   ApplyMileageRulesInput, EngagementEvent, EnqueueMileageEventInput, FollowingMileageReconcileResult, MileageAdjustmentErrorCode, MileageAdjustmentResult,

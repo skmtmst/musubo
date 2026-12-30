@@ -562,9 +562,9 @@ export async function settleOpenShortfalls(db: D1Database, beneficiaryKey: strin
   if (!(await dbTableExists(db, 'mileage_grant_lots'))) return;
   for (let attempt = 0; attempt < LOT_PLAN_TRIES; attempt += 1) {
     const programs = await db.prepare(
-      `SELECT DISTINCT sl.program_id FROM mileage_ledger AS sr
-         JOIN mileage_grant_lots AS sl ON sl.ledger_entry_id = sr.reverses_entry_id
-        WHERE sl.beneficiary_key = ? AND ${OPEN_SHORTFALL_SQL('sr')}`,
+      `SELECT DISTINCT sl.program_id FROM mileage_grant_lots AS sl
+         CROSS JOIN mileage_ledger AS sr ON sl.ledger_entry_id = sr.reverses_entry_id
+        WHERE sl.program_id IN (SELECT id FROM mileage_programs) AND sl.beneficiary_key = ? AND ${OPEN_SHORTFALL_SQL('sr')}`,
     ).bind(beneficiaryKey).all<{ program_id: string }>();
     if (!programs.results.length) return;
     const plan = new LotPlan(db);

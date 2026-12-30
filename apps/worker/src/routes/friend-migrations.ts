@@ -1,5 +1,5 @@
 import { mileageSnapshotSql, prepareMileageSnapshotUndo } from '../features/identity/index.js';
-import { mileageIdentityTransferStatements } from '@line-crm/db';
+import { mileageIdentityTransferStatements, settleOpenShortfalls, unownedMileageFriendsScopeSql } from '@line-crm/db';
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { logger } from '@line-crm/shared/server';
@@ -36,6 +36,21 @@ import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../service
 
 export const friendMigrations = new Hono<Env>();
 const MAX_MAPPING_ROWS = 5_000;
+const MAX_EXECUTION_PAIRS = 500;
+const executionLimitMessage = `1回に${MAX_EXECUTION_PAIRS}組まで。分けて実行してください`;
+const migrationMileageUndoMessage = '移行後にマイルが動いたため切り戻せません。統合ユーザーの詳細で1人ずつ「解除する」を押し、マイルはマイル明細の「増やす」「減らす」で調整してください';
+
+async function settleMigrationUsers(db: D1Database, runId: string) {
+  let rows: D1Result<{userId:string}>;
+  try { rows = await db.prepare(`SELECT DISTINCT json_extract(after_json,'$.userId') AS userId
+    FROM uid_migration_items WHERE run_id=? AND result='applied' AND after_json IS NOT NULL`).bind(runId).all<{userId:string}>(); }
+  catch { logger.error('friend_migrations.settle_shortfalls_failed'); return; }
+  for (const {userId} of rows.results) {
+    if (typeof userId !== 'string' || !userId) continue;
+    try { await settleOpenShortfalls(db, 'user:' + userId); }
+    catch { logger.error('friend_migrations.settle_shortfalls_failed'); }
+  }
+}
 const LEGACY_OTHER_ACCOUNT_UID_CONFLICT = '別のLINEアカウントに同じUIDがあります';
 const EXPORT_COLUMNS = ['basic', 'friend_fields', 'tags_fields', 'support'] as const;
 type ExportColumn = (typeof EXPORT_COLUMNS)[number];
@@ -164,6 +179,7 @@ friendMigrations.post('/api/friends/migrations', requireRole('owner', 'admin'), 
     if (!from || !to || !purpose || from === to) {
       return inputError(c, { success: false, error: '異なる移行元・移行先と利用目的を指定してください' }, 400, ["fromAccountId","toAccountId","purpose"]);
     }
+    if (mappings.length > MAX_EXECUTION_PAIRS) return inputError(c, { success:false, error:executionLimitMessage },400,['mappings']);
     if (mappings.length === 0 || mappings.length > MAX_MAPPING_ROWS) {
       return inputError(c, { success: false, error: `対応表は1〜${MAX_MAPPING_ROWS}行で指定してください` }, 400, ["mappings"]);
     }
@@ -300,6 +316,10 @@ friendMigrations.post('/api/friends/migrations/:id/execute', requireRole('owner'
     if (run.created_by === staff.id) {
       return c.json({ success: false, error: '本移行は、テスト移行を作った人とは別のownerが確認してください' }, 409);
     }
+    if (run.status === 'completed') {
+      if (await countUidMigrationItems(c.env.DB,run.id) > MAX_EXECUTION_PAIRS) return c.json({success:false,error:executionLimitMessage},422);
+      await settleMigrationUsers(c.env.DB, run.id);
+    }
     if (run.status === 'completed' || run.status === 'rolled_back') {
       return c.json({ success: false, error: 'この移行はすでに実行済みです。やり直す場合は先に切り戻してください' }, 409);
     }
@@ -316,6 +336,8 @@ friendMigrations.post('/api/friends/migrations/:id/execute', requireRole('owner'
       return inputError(c, { success: false, error: '要確認をすべて判断してから本移行してください' }, 422, []);
     }
     const items = await listUidMigrationItems(c.env.DB, run.id);
+    if (items.length > MAX_EXECUTION_PAIRS) return c.json({success:false,error:executionLimitMessage},422);
+    let mileageOrder = Math.max(-1,...items.filter(i=>i.result==='applied').map(i=>parseAfter(i.after_json)?.mileageOrder ?? -1));
     const targets=items.filter(i=>i.decision==='link'||i.decision==='create').map(i=>i.new_friend_id??i.new_uid).filter(Boolean);
     if(new Set(targets).size!==targets.length) return c.json({success:false,error:'同じ移行先が複数行あります。対応表を直してください'},409);
     const now = new Date().toISOString();
@@ -348,7 +370,7 @@ friendMigrations.post('/api/friends/migrations/:id/execute', requireRole('owner'
       pointerPreexisting: boolean; assigned: string | null;
     }> = [];
     try {
-      for (const [itemOrder,item] of items.entries()) {
+      for (const item of items) {
         /*
           反映済み・切り戻し済み・除外済みの行は再実行でも触らない。
           触ると before_json が統合後の状態で上書きされ、切り戻しで
@@ -485,7 +507,7 @@ friendMigrations.post('/api/friends/migrations/:id/execute', requireRole('owner'
             WHERE f.user_id=? AND COALESCE(x.tenant_id,?)<>COALESCE(a.tenant_id,?))`;
         const boundaryBinds = [run.to_account_id,run.from_account_id,DEFAULT_TENANT_ID,DEFAULT_TENANT_ID,DEFAULT_TENANT_ID,staff.tenantId ?? DEFAULT_TENANT_ID,userId,DEFAULT_TENANT_ID,DEFAULT_TENANT_ID,userId,DEFAULT_TENANT_ID,DEFAULT_TENANT_ID];
         const boundary = await c.env.DB.prepare(boundarySql).bind(...boundaryBinds).first();
-        if (!boundary) { await compensateCreated(); await failItem(item.id,'別の会社の本人へは移行できません'); continue; }
+        if (!boundary) { await compensateCreated(); await failItem(item.id,'本人が退避済みか、会社の所属を確認できないため移行できません'); continue; }
         const mileageBefore = await c.env.DB.prepare(mileageSnapshotSql()).bind(userId,oldFriend.id,newFriend.id).first<{snapshot:string}>();
         if (!mileageBefore || new TextEncoder().encode(mileageBefore.snapshot).length>850000) {
           await compensateCreated(); await failItem(item.id,'マイルの記録が多いため安全に移行できません'); continue;
@@ -543,7 +565,7 @@ friendMigrations.post('/api/friends/migrations/:id/execute', requireRole('owner'
           */
           c.env.DB.prepare(`UPDATE uid_migration_items
             SET result = 'applied', before_json = ?, after_json = ?, updated_at = ? WHERE id = ? AND result <> 'applied'`)
-            .bind(JSON.stringify({ oldUserId: oldFriend.user_id, newUserId: newFriend.user_id, mileage:mileageBefore.snapshot }), JSON.stringify({ userId, mileageOrder:itemOrder }), now, item.id),
+            .bind(JSON.stringify({ oldUserId: oldFriend.user_id, newUserId: newFriend.user_id, mileage:mileageBefore.snapshot }), JSON.stringify({ userId, mileageOrder:mileageOrder + 1 }), now, item.id),
           /*
            * 結び付きが変わるので本人の版を進める。後に開いた保存は
            * 409になり、移行前の中身が再保存されない。
@@ -552,8 +574,8 @@ friendMigrations.post('/api/friends/migrations/:id/execute', requireRole('owner'
             .bind(now, userId),
         );
         // 台帳の印と全ての移動を結び付け・成功記録と同じトランザクションへ入れる。
-        recordWrites.push(c.env.DB.prepare(`UPDATE mileage_ledger SET metadata=json_set(COALESCE(metadata,'{}'),'$._identityMileageMove',?)
-          WHERE beneficiary_user_id IS NULL AND EXISTS(SELECT 1 FROM json_each(?) WHERE value=mileage_ledger.beneficiary_friend_id)`).bind(item.id,JSON.stringify([oldFriend.id,newFriend.id])));
+        recordWrites.push(c.env.DB.prepare(`UPDATE mileage_ledger INDEXED BY idx_mileage_ledger_friend SET metadata=json_set(COALESCE(metadata,'{}'),'$._identityMileageMove',?)
+          WHERE ${unownedMileageFriendsScopeSql('SELECT value FROM json_each(?)')}`).bind(item.id,JSON.stringify([oldFriend.id,newFriend.id])));
         for (const friendId of [oldFriend.id,newFriend.id]) recordWrites.push(...mileageIdentityTransferStatements(c.env.DB,friendId,userId,now,{sql:'1=1',binds:[]}));
         recordWrites.push(c.env.DB.prepare(`UPDATE uid_migration_items SET after_json=json_set(after_json,'$.mileage',substr((${mileageSnapshotSql()}),1)) WHERE id=?`)
           .bind(userId,oldFriend.id,newFriend.id,item.id));
@@ -561,6 +583,7 @@ friendMigrations.post('/api/friends/migrations/:id/execute', requireRole('owner'
           AND length(CAST(before_json AS BLOB))+length(CAST(after_json AS BLOB))>1900000`).bind(item.id));
         try {
           await c.env.DB.batch(recordWrites);
+          mileageOrder += 1;
         } catch(error) {
           if(String(error).includes('delivery_consent_identity_conflict') || String(error).includes('malformed JSON')) {
             await compensateCreated();
@@ -632,6 +655,7 @@ friendMigrations.post('/api/friends/migrations/:id/execute', requireRole('owner'
         .run();
       throw error;
     }
+    await settleMigrationUsers(c.env.DB, run.id);
     const totals = await recountMigrationResults(c.env.DB, run.id);
     const status = totals.failed === 0 ? 'completed' : 'failed';
     await c.env.DB.prepare(`UPDATE uid_migration_runs SET status = ?, applied_count = ?, failed_count = ?,
@@ -733,7 +757,7 @@ friendMigrations.post('/api/friends/migrations/:id/rollback', requireRole('owner
         mileagePlan=prepareMileageSnapshotUndo(c.env.DB,{id:item.id,before_json:before.mileage,after_json:after.mileage},after.userId,[item.old_friend_id,item.new_friend_id]);
         const holds=await c.env.DB.prepare(`SELECT 1 WHERE ${mileagePlan.guard}`).bind(...mileagePlan.binds).first();
         const later = latestOrders.get(after.userId)! > migrationOrders.get(item.id)!;
-        if (!holds && !later) { conflicts.push({itemId:item.id,oldUid:item.old_uid,reason:'移行後にマイルが動いたため切り戻せません。残高を保持しています'}); continue; }
+        if (!holds && !later) { conflicts.push({itemId:item.id,oldUid:item.old_uid,reason:migrationMileageUndoMessage}); continue; }
       }
       prepared.push({ item, before, afterUserId: after.userId, mileagePlan });
     }
@@ -761,7 +785,7 @@ friendMigrations.post('/api/friends/migrations/:id/rollback', requireRole('owner
     if (conflicts.length > 0) {
       return c.json({
         success: false,
-        error: `移行後に別の変更があった ${conflicts.length} 行があるため切り戻せません。競合を確認してください`,
+        error: `移行後に別の変更があった ${conflicts.length} 行があるため切り戻せません。${conflicts.some(value=>value.reason===migrationMileageUndoMessage) ? migrationMileageUndoMessage : '競合を確認してください'}`,
         data: { conflicts },
       }, 409);
     }
@@ -818,13 +842,14 @@ friendMigrations.post('/api/friends/migrations/:id/rollback', requireRole('owner
       const mileageRestores = mileagePlan?.restore('1=1',[]) ?? [];
       try {
         const results = await c.env.DB.batch([
+          c.env.DB.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM uid_migration_items WHERE id=? AND result='applied') AND (SELECT COUNT(*) FROM friends WHERE id IN (?,?) AND user_id=?)=2 AND ${rollbackScopeSql} THEN 1 ELSE json('MILEAGE_CHANGED') END`).bind(item.id,item.old_friend_id,item.new_friend_id,afterUserId,...rollbackScopeBinds),
           ...(mileagePlan ? [c.env.DB.prepare(`SELECT CASE WHEN ${mileagePlan.guard} AND ${rollbackScopeSql} THEN 1 ELSE json('MILEAGE_CHANGED') END`).bind(...mileagePlan.binds,...rollbackScopeBinds),...mileageRestores] : []),
           restorePair,
           c.env.DB.prepare(`UPDATE uid_migration_items SET result='rolled_back',updated_at=? WHERE id=? AND result='applied'
             AND (SELECT user_id FROM friends WHERE id=?) IS ? AND (SELECT user_id FROM friends WHERE id=?) IS ?`)
             .bind(now,item.id,item.old_friend_id,before.oldUserId,item.new_friend_id,before.newUserId),
         ]);
-        restored=results[mileagePlan ? 1+mileageRestores.length : 0];
+        restored=results[mileagePlan ? 2+mileageRestores.length : 1];
       } catch(error) {
         if(String(error).includes('delivery_consent_conflict') || String(error).includes('malformed JSON')) {
           lateConflicts.push({itemId:item.id,oldUid:item.old_uid,reason:'切り戻しの直前に結び付き・マイル・配信停止の状態が変更されました'});
