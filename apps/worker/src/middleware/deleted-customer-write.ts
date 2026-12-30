@@ -21,6 +21,8 @@ const SIGNED_BODY_PATHS = new Set([
  '/api/meet-callback',
  '/api/internal/deployments/events',
 ]);
+// 5MiBの画像3枚をbase64化した本文と付随項目を受け入れる。
+const BODY_LIMIT=24*1024*1024;
 const normalizeField = (field:string) => field.toLowerCase().replace(/[_\[\]-]/g,'');
 function containsInternalFriend(value: unknown, field=''): boolean {
  const pending:Array<{value:unknown;field:string}>=[{value,field}];
@@ -55,20 +57,23 @@ export const deletedCustomerWriteBoundary: MiddlewareHandler<Env> = async(c,next
  const json=!contentType || /application\/(?:[a-z0-9.+-]+\+)?json|text\/plain/.test(contentType);
  let body:unknown=null;
  if(form || json){
-  const limit=10*1024*1024;
+  const limit=BODY_LIMIT;
   if(Number(c.req.header('content-length'))>limit)return c.json({success:false,error:'本文が大きすぎます'},413);
-  const reader=c.req.raw.clone().body?.getReader();
+  const reader=c.req.raw.body?.getReader();
   const chunks:Uint8Array[]=[];let size=0;
+  const decoder=new TextDecoder();let text='';
   if(reader)while(true){
    const part=await reader.read();if(part.done)break;
    size+=part.value.byteLength;
    if(size>limit){void reader.cancel();return c.json({success:false,error:'本文が大きすぎます'},413);}
-   chunks.push(part.value);
+   if(multipart)chunks.push(part.value);else text+=decoder.decode(part.value,{stream:true});
   }
-  const bytes=new Uint8Array(size);let offset=0;
-  for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
-  const text=new TextDecoder().decode(bytes);
+  if(!multipart){text+=decoder.decode();c.req.bodyCache.text=Promise.resolve(text);}
   if(multipart){
+   const bytes=new Uint8Array(size);let offset=0;
+   for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+   chunks.length=0;
+   c.req.bodyCache.arrayBuffer=Promise.resolve(bytes.buffer);
    const data=await new Response(bytes,{headers:{'content-type':c.req.header('content-type')!}}).formData().catch(()=>null);
    body=data?Array.from(data,([key,value])=>({[key]:value})):null;
   }else if(form)body=Array.from(new URLSearchParams(text),([key,value])=>({[key]:value}));
