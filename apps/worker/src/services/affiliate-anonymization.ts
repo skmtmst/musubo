@@ -21,9 +21,9 @@ export function anonymizeAffiliates(db:D1Database, rows:Array<Record<string,unkn
   statements.push(db.prepare(`UPDATE affiliate_statements SET snapshot_json=json_object(
     'affiliateId',?1,'affiliateName',CASE WHEN total_amount_minor>0 AND (SELECT COALESCE(SUM(r.paid_amount_minor),0) FROM affiliate_payout_results r JOIN affiliate_payout_batches b ON b.id=r.batch_id WHERE r.affiliate_id=?1 AND r.result='paid' AND b.settlement_id=affiliate_statements.settlement_id)>=total_amount_minor THEN ?2 ELSE '' END,
     'settlementId',settlement_id,'totalAmount',total_amount_minor,'createdAt',created_at,
-    'periodFrom',json_extract(snapshot_json,'$.periodFrom'),'periodTo',json_extract(snapshot_json,'$.periodTo'),
-    'grossAmount',json_extract(snapshot_json,'$.grossAmount'),'deductionAmount',json_extract(snapshot_json,'$.deductionAmount'),
-    'returnedAmount',json_extract(snapshot_json,'$.returnedAmount'),'currency','JPY'),
+    'periodFrom',(SELECT period_from FROM affiliate_settlements WHERE id=affiliate_statements.settlement_id),'periodTo',(SELECT period_to FROM affiliate_settlements WHERE id=affiliate_statements.settlement_id),
+    'grossAmount',CASE WHEN json_type(CASE WHEN json_valid(snapshot_json) THEN snapshot_json ELSE '{}' END,'$.grossAmount') IN ('integer','real') THEN json_extract(snapshot_json,'$.grossAmount') ELSE NULL END,'deductionAmount',CASE WHEN json_type(CASE WHEN json_valid(snapshot_json) THEN snapshot_json ELSE '{}' END,'$.deductionAmount') IN ('integer','real') THEN json_extract(snapshot_json,'$.deductionAmount') ELSE NULL END,
+    'returnedAmount',CASE WHEN json_type(CASE WHEN json_valid(snapshot_json) THEN snapshot_json ELSE '{}' END,'$.returnedAmount') IN ('integer','real') THEN json_extract(snapshot_json,'$.returnedAmount') ELSE NULL END,'currency','JPY'),
     pdf_object_key='',file_checksum=NULL WHERE affiliate_id=?1`).bind(id,affiliate.name));
   statements.push(db.prepare(`UPDATE affiliate_adjustments SET reason='' WHERE affiliate_id=?`).bind(id));
   statements.push(db.prepare(`UPDATE friends SET ref_code=CASE WHEN ref_code IN (SELECT ref_code FROM affiliate_links WHERE affiliate_id=?1 AND line_account_id=?2) THEN 'deleted-affiliate-link:' || (SELECT id FROM affiliate_links WHERE affiliate_id=?1 AND ref_code=friends.ref_code) ELSE ref_code END,

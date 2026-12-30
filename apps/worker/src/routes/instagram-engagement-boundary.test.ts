@@ -6,7 +6,11 @@ import type {Env} from '../worker-env.js';
 const sourceMode=vi.hoisted(()=>({value:'musubo'}));
 vi.mock('../services/mileage-ec-source.js',()=>({resolveMileageSource:async()=>sourceMode.value}));
 const apply=vi.hoisted(()=>vi.fn(async()=>({event:{id:'event'}})));
-vi.mock('@line-crm/db',async original=>({...await original<typeof import('@line-crm/db')>(),applyMileageRulesForEvent:apply}));
+vi.mock('@line-crm/db',async original=>{
+ const actual=await original<typeof import('@line-crm/db')>();
+ return {...actual,applyMileageRulesForEvent:apply,
+  getFriendById:async(db:D1Database,id:string)=>id.startsWith('deleted-customer:')?{...await actual.getFriendById(db,'own'),id}:actual.getFriendById(db,id)};
+});
 import {instagramEngagement} from './instagram-engagement.js';
 it('tenant boundary: external engagement requires signature, role and visible friend',async()=>{
  const f=createTestD1();try{

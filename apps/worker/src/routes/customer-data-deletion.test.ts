@@ -27,7 +27,7 @@ function app() {
   app.route('/', forms); app.route('/', friends); app.route('/', formDocuments);
   return app;
 }
-function env(): Env['Bindings'] { return { DB: sqlite.db, IMAGES: { delete: remove } } as unknown as Env['Bindings']; }
+function env(): Env['Bindings'] { return { DB: sqlite.db, IMAGES: { delete: remove,put:vi.fn(async()=>({})) } } as unknown as Env['Bindings']; }
 function count(table: string) { return (sqlite.raw.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n; }
 
 it('cleans old delivery orphans after a customer deletion without touching linked items', async () => {
@@ -458,8 +458,8 @@ it('retains all 13 tables, all amounts and other customers through failure, retr
       for(const [column,value] of Object.entries(old)) {
         if(deleted && ['booking_payments','booking_audit_logs'].includes(table) && column==='customer_redacted_at') expect(now[column]).toEqual(expect.any(String));
         else if(deleted && table==='affiliate_payout_batch_lines' && ['bank_code','bank_name','branch_code','branch_name','account_number_encrypted','account_last4','account_holder_name'].includes(column)) expect(now[column]).toBe('');
-        else if(deleted && table==='affiliate_statements' && ['pdf_object_key'].includes(column)) expect(now[column]).toBe('');
-        else if(deleted && table==='affiliate_statements' && column==='file_checksum') expect(now[column]).toBeNull();
+        else if(deleted && table==='affiliate_statements' && column==='pdf_object_key') expect(now[column]).toBe(`affiliate-statements/redacted/${old.id}.pdf`);
+        else if(deleted && table==='affiliate_statements' && column==='file_checksum') expect(now[column]).toMatch(/^[a-f0-9]{64}$/);
         else if(deleted && table==='affiliate_statements' && column==='snapshot_json') expect(JSON.parse(String(now[column]))).toMatchObject({affiliateName:'Synthetic',totalAmount:900});
         else if(deleted && columns.includes(column)) expect(now[column]).toBeNull();
         else expect(now[column]).toEqual(value);
@@ -475,7 +475,7 @@ it('retains all 13 tables, all amounts and other customers through failure, retr
   const scope={tenantId:'fixture-tenant',lineAccountId:'fixture-account'};
   const resume=await getClosedAccountSettlement(sqlite.db,{...scope,periodFrom:'2026-10-01T00:00:00Z',periodTo:'2026-11-01T00:00:00Z'});
   expect(resume?.totalAmount).toBe(900);
-  expect(resume?.affiliates).toEqual([expect.objectContaining({affiliateId:'deleted-0-affiliate',affiliateName:'削除済みの紹介者',amount:900,statementIssued:false})]);
+  expect(resume?.affiliates).toEqual([expect.objectContaining({affiliateId:'deleted-0-affiliate',affiliateName:'削除済みの紹介者',amount:900,statementIssued:true})]);
   const snapshot=await prepareAffiliateStatement(sqlite.db,{...scope,settlementId:'deleted-0-settlement',affiliateId:'deleted-0-affiliate'});
   expect(snapshot).toMatchObject({affiliateName:'削除済みの紹介者',totalAmount:900,grossAmount:1000,deductionAmount:100,lineCount:2});
   expect(await createAffiliateStatement(sqlite.db,{...scope,snapshot:snapshot!,objectKey:'synthetic.pdf',checksum:'fake',idempotencyKey:'deleted-statement',requestFingerprint:'fake',actorId:'owner',expiresAt:'2999-01-01'})).toMatchObject({affiliateId:'deleted-0-affiliate',totalAmount:900});

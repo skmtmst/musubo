@@ -31,7 +31,7 @@ it('支払済みの登録名だけ明細に残し、口座と自由記述を消�
  expect(raw.prepare("SELECT reason FROM affiliate_adjustments WHERE affiliate_id='person-0-affiliate'").get()).toEqual({reason:''});
  expect(bank).toMatchObject({amount_minor:900,account_holder_name:'',account_number_encrypted:'',account_last4:'',bank_code:'',branch_name:''});
  const statement=raw.prepare("SELECT snapshot_json,pdf_object_key FROM affiliate_statements WHERE affiliate_id='person-0-affiliate'").get() as {snapshot_json:string;pdf_object_key:string};
- expect(JSON.parse(statement.snapshot_json)).toMatchObject({affiliateName:'Registered',totalAmount:900,periodFrom:'2026-01-01'});
+ expect(JSON.parse(statement.snapshot_json)).toMatchObject({affiliateName:'Registered',totalAmount:900,periodFrom:'2026-10-01T00:00:00Z'});
  expect(statement.snapshot_json).not.toContain('PRIVATE');expect(statement.pdf_object_key).toBe('');
  raw.exec("UPDATE affiliate_payout_results SET paid_amount_minor=100 WHERE affiliate_id='person-0-affiliate'");
  await db.batch(anonymizeAffiliates(db,[{id:'person-0-affiliate',name:'Registered',code:'deleted-affiliate:person-0-affiliate',tenant_id:'fixture-tenant',line_account_id:'fixture-account'}]));
@@ -47,4 +47,21 @@ it('削除前の知らせは入金済みを除き未払いを示す',async()=>{
  raw.exec("UPDATE affiliate_payout_results SET result='failed'");
  expect(await customerDeletionPaymentWarning(db,'warning-friend','fixture-account')).toEqual({amount:900,pendingCount:1});
  expect(await customerDeletionPaymentWarning(db,'warning-friend','different')).toEqual({amount:0,pendingCount:0});
+});
+it('支払済みPDFは安全な項目で作り直し、未払分は再作成しない',async()=>{
+ fixture=createTestD1();const {raw,db}=fixture;
+ const {seedDeletionRecords}=await import('../../../../packages/db/test/fixtures/customer-deletion.mjs');
+ const {prepareRedactedStatements,writeRedactedStatements}=await import('./affiliate-statement-redaction.js');
+ seedDeletionRecords(raw,'pdf','pdf-friend');
+ raw.exec(`UPDATE affiliates SET name='登録名'; UPDATE affiliate_statements SET snapshot_json='{"bank":"PRIVATE-bank"}';`);
+ const rows=await prepareRedactedStatements(db,'pdf-friend');expect(rows).toHaveLength(1);
+ const stored:Uint8Array[]=[];
+ const put=async(_key:string,value:unknown)=>{stored.push(value as Uint8Array);return null;};
+ const statements=await writeRedactedStatements(db,put as R2Bucket['put'],rows);
+ await db.batch(statements);
+ const pdf=new TextDecoder().decode(stored[0]);
+ expect(pdf).not.toContain('PRIVATE-bank');expect(pdf).toContain('Amount: JPY 900');expect(pdf).toContain('<767b9332540d> Tj');
+ expect(raw.prepare("SELECT pdf_object_key FROM affiliate_statements WHERE affiliate_id='pdf-0-affiliate'").get()).toEqual({pdf_object_key:'affiliate-statements/redacted/pdf-0-statement.pdf'});
+ raw.exec("UPDATE affiliate_payout_results SET result='failed'");
+ expect(await prepareRedactedStatements(db,'pdf-friend')).toEqual([]);
 });

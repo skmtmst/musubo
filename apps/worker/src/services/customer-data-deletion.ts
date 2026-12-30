@@ -1,3 +1,4 @@
+import {prepareRedactedStatements,writeRedactedStatements} from './affiliate-statement-redaction.js';
 import { anonymizeAffiliates } from './affiliate-anonymization.js';
 import { CUSTOMER_REWARD_TABLES, customerRewardConditions, preserveCustomerRewards } from './customer-reward-preservation.js';
 import { isDeletedCustomerId, liveCustomerCondition } from '@line-crm/db';
@@ -103,7 +104,7 @@ function childFirst(tables: string[]): string[] {
 }
 type Snapshot = { table: string; condition: string; rows: Array<Record<string, unknown> & { _delete_rowid: number }>; keys: string[] };
 
-export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2Bucket, 'delete'> }, target: DeletionTarget, actorId: string): Promise<{ deleted: true; replayed: boolean }> {
+export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2Bucket, 'delete'> & Partial<Pick<R2Bucket,'put'>> }, target: DeletionTarget, actorId: string): Promise<{ deleted: true; replayed: boolean }> {
   if (target.kind === 'friend_data' && isDeletedCustomerId(target.id)) throw new DeletionFailure(409, 'deletion_internal_customer');
   const db = env.DB, id = deletionJournalId(target.kind, target.id);
   const prior = await deletionJournal(db, target.kind, target.id);
@@ -225,10 +226,13 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
     if(target.kind==='friend_data' && (snapshots.find(snapshot=>snapshot.table==='bookings')?.rows ?? []).some(row=>!target.accountId || row.line_account_id!==target.accountId))
       throw new DeletionFailure(409,'deletion_account_scope_conflict');
     const stampDeletion=target.kind==='friend_data'?await stampCustomerDeletion(db,target.id,target.accountId!):null;
+    const paidStatements=target.kind==='friend_data'?await prepareRedactedStatements(db,target.id):[];
+    if(paidStatements.length && !env.IMAGES?.put)throw new DeletionFailure(503,'deletion_retry_required');
     const keys = [...new Set(snapshots.flatMap(snapshot => snapshot.keys))];
     if (keys.length && !env.IMAGES) throw new DeletionFailure(503, 'deletion_retry_required');
     // R2 の削除は冪等なので、全削除が成功するまで DB のキーを残して再試行可能にする。
     for (let offset = 0; offset < keys.length; offset += 100) await env.IMAGES!.delete(keys.slice(offset, offset + 100));
+    const redactedFiles=paidStatements.length?await writeRedactedStatements(db,env.IMAGES!.put!.bind(env.IMAGES),paidStatements):[];
     const guard = (condition: string, values: unknown[]) => {
       let cursor = 0;
       const bindings: unknown[] = [];
@@ -323,6 +327,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       if (preserveRewards) statements.push(db.prepare("UPDATE engagement_events SET subject_user_id=CASE WHEN subject_friend_id=?1 THEN NULL ELSE subject_user_id END, actor_user_id=CASE WHEN actor_friend_id=?1 THEN NULL ELSE actor_user_id END, subject_friend_id=CASE WHEN subject_friend_id=?1 THEN NULL ELSE subject_friend_id END, actor_friend_id=CASE WHEN actor_friend_id=?1 THEN NULL ELSE actor_friend_id END WHERE source='affiliate_conversion' AND (subject_friend_id=?1 OR actor_friend_id=?1)").bind(target.id));
       if (preserveRewards) statements.push(...await preserveCustomerRewards(db,target.accountId,target.id,byTable.get('conversion_events')?.rows ?? [],guard));
       statements.push(...anonymizeAffiliates(db,byTable.get('affiliates')?.rows ?? []));
+      statements.push(...redactedFiles);
     }
     for (const table of childFirst(Object.keys(conditions))) {
       if (preserveRewards && (CUSTOMER_REWARD_TABLES.has(table) || table === 'affiliates')) continue;

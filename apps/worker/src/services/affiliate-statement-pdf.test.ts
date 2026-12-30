@@ -28,3 +28,10 @@ describe('支払明細の金額の行', () => {
     expect(text({ totalAmount: 700, grossAmount: 1000, deductionAmount: 300 })).not.toContain('returned');
   });
 });
+it('登録名を日本語の文字として記録し、名前をPDFの命令にしない',()=>{
+ const pdf=text({affiliateName:'坂本(株)',statementId:'statement-1',issuedAt:'2026-12-30'});
+ expect(pdf).toContain('<5742672c0028682a0029> Tj');
+ expect(pdf).toContain('UniJIS-UTF16-H');
+ expect(pdf).toContain('(Statement: statement-1)');
+ expect(pdf).toContain('(Issued at: 2026-12-30)');
+});
