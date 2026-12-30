@@ -57,7 +57,9 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
   const [saveError, setSaveError] = useState('')
   const [saveNotice, setSaveNotice] = useState('')
   const [warnings, setWarnings] = useState<string[]>([])
-  /** FRIEND-25: 保存に送った版。応答待ちの間の追記を、保存後の再取得で上書きしない。 */
+  // 読み直しでは、最後に取得した値から変更した欄を保つ。
+  const fieldBaselineRef = useRef<Record<string, string>>({})
+  // 保存の応答待ちに追記された欄は、送信した値と比べて保つ。
   const saveSnapshotRef = useRef<Record<string, string> | null>(null)
 
   const [mileage, setMileage] = useState<MileageSummary | null>(null)
@@ -128,7 +130,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
       else setError(res.error)
     } catch (err) {
       if (isStale(generation, requestedAccountId)) return
-      if (refreshing) {
+      if (refreshing && !(err instanceof ApiError && (err.status === 403 || err.status === 404))) {
         setError('友だちの情報を更新できませんでした。表示と書きかけを残しています。')
         return
       }
@@ -179,8 +181,8 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
       if (res.success) {
         setFields(res.data.items)
         setHiddenPersonalCount(res.data.hiddenPersonalCount)
-        // FRIEND-25: 送った版から変わっていない欄だけ最新の値へ置き換える。
-        const sent = saveSnapshotRef.current
+        // 保存時は送信した値、それ以外は直前に取得した値と比べる。
+        const sent = saveSnapshotRef.current ?? fieldBaselineRef.current
         saveSnapshotRef.current = null
         setValues((prev) => {
           const next: Record<string, string> = {}
@@ -190,6 +192,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
           }
           return next
         })
+        fieldBaselineRef.current = Object.fromEntries(res.data.items.map(f => [f.id, f.value ?? '']))
         setFieldsStatus('ready')
       } else {
         setFieldsStatus('error')
@@ -400,6 +403,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
     setLoading(!!friendId)
     setUpcoming(null)
     setUpcomingStatus('idle')
+    fieldBaselineRef.current = {}
     setFields([])
     setHiddenPersonalCount(0)
     setValues({})

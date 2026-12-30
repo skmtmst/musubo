@@ -170,6 +170,10 @@ export default function SalonChartTab(props: SalonChartTabProps) {
     handleConfirmArchive,
   } = useSalonChartController(props)
 
+  useEffect(() => {
+    props.onDraftCopy?.(isDirty ? formatProtectedDraftCopyText(draft) : '')
+  }, [draft, isDirty, props.onDraftCopy])
+
   if (loadStatus === 'loading') {
     return (
       <div className={styles.root} aria-busy="true" aria-label="カルテを読み込んでいます">

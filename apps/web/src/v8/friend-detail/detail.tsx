@@ -1,5 +1,6 @@
 'use client'
 
+import CopyTextButton from '@/components/shared/copy-text-button'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { requestUnsavedAction } from '@/lib/unsaved-action'
 import { useSearchParams } from 'next/navigation'
@@ -97,6 +98,8 @@ function FriendDetailV8Inner() {
   const isSalonStore = accountStyle.data?.style === 'salon'
   const [chartMeta, setChartMeta] = useState<{ scope: string; hasAnyContent: boolean; exactChartCount?: number } | null>(null)
   const [chartReadOnlyScope, setChartReadOnlyScope] = useState<string | null>(null)
+  const chartDraftCopy = useRef('')
+  const chartDraftScope = useRef('')
   const chartScope = `${friendId}::${selectedAccountId ?? ''}`
   const currentChartMeta = chartMeta?.scope === chartScope ? chartMeta : null
   const chartReadOnly = chartReadOnlyScope === chartScope
@@ -220,12 +223,17 @@ function FriendDetailV8Inner() {
   if (!friendId) {
     return <TargetMissing kind="unspecified" title="見る友だちが指定されていません" description="友だちの一覧から、見たい人を選び直してください。" backHref="/friends" backLabel="友だち一覧へ戻る" />
   }
+  const protectedCopy = [
+    ...data.fields.filter(f => (data.values[f.id] ?? '') !== (f.value ?? '')).map(f => `${f.name}: ${data.values[f.id] ?? ''}`),
+    ...(chartDraftScope.current === chartScope ? [chartDraftCopy.current] : []),
+  ].filter(Boolean).join('\n')
+  const copyDraft = protectedCopy ? <CopyTextButton value={protectedCopy} label="下書きをコピーする" aria-label="下書きをコピーする" /> : null
   if (!data.loading && data.loadForbidden) {
     // 403 は見つからない案内より先に分ける（監査 228-003）。押しても直らないので再試行は出さない。
-    return <TargetMissing kind="error" title="この友だちを見る権限がありません" description={forbiddenMessageForRole(staffRole, 'store', { error: data.loadForbiddenError })} backHref="/friends" backLabel="友だち一覧へ戻る" />
+    return <>{copyDraft}<TargetMissing kind="error" title="この友だちを見る権限がありません" description={forbiddenMessageForRole(staffRole, 'store', { error: data.loadForbiddenError })} backHref="/friends" backLabel="友だち一覧へ戻る" /></>
   }
   if (!data.loading && (data.friendMissing || (!data.error && !friend))) {
-    return <TargetMissing kind="not-found" title="この友だちは見つかりません" description="削除されたか、別の LINE アカウントの人です。一覧から選び直してください。" accountName={selectedAccount?.name} backHref="/friends" backLabel="友だち一覧へ戻る" />
+    return <>{copyDraft}<TargetMissing kind="not-found" title="この友だちは見つかりません" description="削除されたか、別の LINE アカウントの人です。一覧から選び直してください。" accountName={selectedAccount?.name} backHref="/friends" backLabel="友だち一覧へ戻る" /></>
   }
   if (!data.loading && !friend) {
     return <TargetMissing kind="error" title="友だちを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => data.loadFriend()} />
@@ -313,6 +321,7 @@ function FriendDetailV8Inner() {
         <HistoryTab friend={friend} friendId={friendId} data={data} />
       ) : tab === 'charts' ? (
         <SalonChartTab
+          onDraftCopy={(text) => { chartDraftScope.current = chartScope; chartDraftCopy.current = text }}
           friendId={friendId}
           accountId={selectedAccountId}
           initialChartId={chartIdParam}

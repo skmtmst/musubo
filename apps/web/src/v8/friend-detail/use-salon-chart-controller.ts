@@ -46,6 +46,7 @@ export interface SalonChartTabProps {
   accountId: string | null
   initialChartId: string | null
   initialBookingId: string | null
+  onDraftCopy?: (text: string) => void
   onClearUrlTarget?: () => void
   onOverviewMeta?: (meta: { hasAnyContent: boolean; exactChartCount?: number; readOnly?: boolean }) => void
 }
@@ -785,7 +786,6 @@ export function useSalonChartController({
 
     try {
       if (editorMode.kind === 'create') {
-        createAttemptRef.current ??= payload
         const res = await salonChartsApi.create(
           friendId,
           payload,
@@ -800,12 +800,13 @@ export function useSalonChartController({
           return
         }
         if (!res.success) {
-          createAttemptRef.current = null
           setSaveError(res.error || 'カルテを保存できませんでした。もう一度お試しください。')
           return
         }
         updateAttemptRef.current = null
         conflict.clear()
+        setBaselineDraft(draft)
+        setSaving(false)
         notifyToast('カルテを保存しました', { tone: 'success' })
         clearUrlTarget()
         // 保存後は古い nextCursor を使い続けず、必ず先頭（1ページ目）から取り直す。
@@ -833,6 +834,8 @@ export function useSalonChartController({
         }
         updateAttemptRef.current = null
         conflict.clear()
+        setBaselineDraft(draft)
+        setSaving(false)
         notifyToast('カルテを保存しました', { tone: 'success' })
         await loadFirstPage({ chartId: res.data.chart.id, reload: true, silent: true })
       }
@@ -844,7 +847,7 @@ export function useSalonChartController({
       ) {
         return
       }
-      if (caught instanceof ApiError && caught.status >= 400 && caught.status < 500 && caught.code !== 'idempotency_conflict') createAttemptRef.current = null
+      if (editorMode.kind === 'create' && (!(caught instanceof ApiError) || caught.status >= 500)) createAttemptRef.current ??= payload
       if (caught instanceof ApiError && (caught.status === 400 || caught.status === 422)) {
         updateAttemptRef.current = null
         if (caught.fields?.photos) {
@@ -974,7 +977,7 @@ export function useSalonChartController({
       conflict.clear()
       notifyToast('カルテを保管しました', { tone: 'success' })
       clearUrlTarget()
-      await loadFirstPage({ reload: true, silent: true })
+      await loadFirstPage({ chartId: null, bookingId: null, reload: true, silent: true })
     } catch (caught) {
       if (
         !mountedRef.current

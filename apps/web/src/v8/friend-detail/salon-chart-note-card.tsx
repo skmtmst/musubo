@@ -148,6 +148,7 @@ export default function SalonChartNoteCard({
       }
       conflict.clear()
       setDialogOpen(false)
+      setSaving(false)
       notifyToast('毎回の注意を保存しました', { tone: 'success' })
       await onSaved()
     } catch (caught) {
