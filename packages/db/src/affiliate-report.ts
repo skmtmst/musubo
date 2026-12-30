@@ -1007,7 +1007,7 @@ export async function getConversionApprovalQueue(
   const retained = pairs.length ? (await db.prepare(`SELECT ce.conversion_point_id AS point_id, f.line_account_id, la.tenant_id,
       json_extract(CASE WHEN json_valid(ce.metadata) THEN ce.metadata ELSE '{}' END,'$.orderNumber') AS order_number
     FROM json_each(?) pair
-    JOIN conversion_events ce INDEXED BY idx_conversion_events_friend ON ce.friend_id=json_extract(pair.value,'$.friendId') AND ce.conversion_point_id=json_extract(pair.value,'$.pointId')
+    JOIN conversion_events ce ON ce.friend_id=json_extract(pair.value,'$.friendId') AND +ce.conversion_point_id=json_extract(pair.value,'$.pointId')
     JOIN friends f ON f.id=ce.friend_id
     JOIN line_accounts la ON la.id=f.line_account_id
     WHERE ce.affiliate_id IS NOT NULL`).bind(JSON.stringify(pairs)).all<{point_id:string;line_account_id:string;tenant_id:string;order_number:string|null}>()).results : [];

@@ -212,7 +212,7 @@ export async function reverseSourceConversions(db: D1Database, input: {
   bookingId?: string; orderNumber?: string; friendId?: string | null;
 }): Promise<number> {
   const tenant=await db.prepare('SELECT tenant_id FROM line_accounts WHERE id=?').bind(input.lineAccountId).first<{tenant_id:string}>();
-  const retained= input.sourceType==='ec_order_confirmed' && await db.prepare("SELECT 1 FROM conversion_events ce INDEXED BY idx_conversion_events_friend WHERE ce.friend_id=? LIMIT 1").bind(deletedCustomerId(input.lineAccountId)).first();
+  const retained= input.sourceType==='ec_order_confirmed' && await db.prepare("SELECT 1 FROM conversion_events ce WHERE ce.friend_id=? LIMIT 1").bind(deletedCustomerId(input.lineAccountId)).first();
   const digest=retained && input.orderNumber ? await customerDeletionDigest('order-number',tenant?.tenant_id ?? DEFAULT_TENANT_ID,input.orderNumber) : '';
   const match = input.sourceType === 'reservation_confirmed'
     ? "(json_extract(CASE WHEN json_valid(ce.metadata) THEN ce.metadata ELSE '{}' END, '$.bookingId') = ? OR ce.idempotency_key = ?)"
