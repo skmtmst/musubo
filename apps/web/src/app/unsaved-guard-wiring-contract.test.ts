@@ -123,6 +123,8 @@ const GUARDED = [
   'app/reminders/new/page.tsx',
   'v8/restaurant/google/profile-edit.tsx',
   'v8/restaurant/google/hours.tsx',
+  'v8/restaurant/delivery/line/index.tsx',
+  'v8/restaurant/delivery/line/menus.tsx',
   // 自動配席の編集窓。保存前の変更を、離れる前に確認する。
   'v8/restaurant/tables/auto-assignment-dialog.tsx',
   'v8/restaurant/google/profile-hours.tsx',
