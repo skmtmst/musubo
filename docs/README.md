@@ -2502,3 +2502,5 @@
 
 - [予約の承認期限と案内を直した反映履歴](release-log/unreleased/729-kenta-approval-rules.md) — 反映履歴、確認 2026-12-30。
 - [イベント枠の日時検査と自動検査の安定化・失敗記録を強化した反映履歴](release-log/unreleased/732-kenta-train-server-1230.md) — 反映履歴、確認 2026-12-30。
+
+- [店の引き継ぎ後の本人データ削除の修正履歴](release-log/unreleased/0000-kenta-later-1231.md) — 反映履歴、確認 2026-12-31。

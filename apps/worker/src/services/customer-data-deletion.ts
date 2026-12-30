@@ -209,9 +209,21 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       const columns = RETENTION_R2_KEY_COLUMNS.filter(entry => entry.table === table).map(entry => entry.column);
       snapshots.push({ table, condition, rows, keys: rows.flatMap(row => columns.flatMap(col => typeof row[col] === 'string' && row[col] ? [row[col] as string] : [])) });
     }
-    // 予約の所属が削除対象と違えば、会計の参照を安全に消し分けられない。
-    if(target.kind==='friend_data' && (snapshots.find(snapshot=>snapshot.table==='bookings')?.rows ?? []).some(row=>!target.accountId || row.line_account_id!==target.accountId))
-      throw new DeletionFailure(409,'deletion_account_scope_conflict');
+    // 本人の移動実績があり、現在と同じ会社に属する店だけを削除範囲に含める。
+    const bookingAccounts = new Set([target.accountId]);
+    if (target.kind === 'friend_data') {
+      const moved = await db.prepare(`SELECT m.from_account_id, m.to_account_id FROM account_handover_moves m
+        JOIN line_accounts src ON src.id=m.from_account_id
+        JOIN line_accounts dst ON dst.id=m.to_account_id
+        JOIN line_accounts current ON current.id=?2
+        WHERE m.friend_id=?1 AND m.tenant_id=COALESCE(current.tenant_id,'00000000-0000-4000-8000-000000000001')
+          AND COALESCE(src.tenant_id,'00000000-0000-4000-8000-000000000001')=m.tenant_id
+          AND COALESCE(dst.tenant_id,'00000000-0000-4000-8000-000000000001')=m.tenant_id`)
+        .bind(target.id,target.accountId).all<{from_account_id:string;to_account_id:string}>();
+      for (const row of moved.results) { bookingAccounts.add(row.from_account_id); bookingAccounts.add(row.to_account_id); }
+      if ((snapshots.find(snapshot=>snapshot.table==='bookings')?.rows ?? []).some(row=>typeof row.line_account_id!=='string' || !bookingAccounts.has(row.line_account_id)))
+        throw new DeletionFailure(409,'deletion_account_scope_conflict');
+    }
     const stampDeletion=target.kind==='friend_data'?await stampCustomerDeletion(db,target.id,target.accountId!):null;
     const keys = [...new Set(snapshots.flatMap(snapshot => snapshot.keys))];
     if (keys.length && !env.IMAGES) throw new DeletionFailure(503, 'deletion_retry_required');
@@ -297,7 +309,9 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       const generatedEvents = `SELECT e.id FROM json_each(?) j JOIN rt_reservations r ON r.rowid=json_extract(j.value,'$.rowid') AND r.customer_version=json_extract(j.value,'$.version')+1 JOIN rt_reservation_events e ON e.reservation_id=r.id AND e.reservation_version=r.customer_version AND e.event_type='restaurant.reservation.changed'`;
       statements.push(db.prepare(`DELETE FROM rt_reservation_event_receipts WHERE event_id IN (${generatedEvents})`).bind(reservationVersions));
       statements.push(db.prepare(`DELETE FROM rt_reservation_events WHERE id IN (${generatedEvents})`).bind(reservationVersions));
-      statements.push(...financialRedactionStatements(db,target.accountId,target.id,(byTable.get('bookings')?.rows ?? []).map(row=>String(row.id))));
+      for (const accountId of bookingAccounts) {
+        statements.push(...financialRedactionStatements(db,accountId,target.id,(byTable.get('bookings')?.rows ?? []).filter(row=>row.line_account_id===accountId).map(row=>String(row.id))));
+      }
       const affiliateCondition = conditions.affiliates;
       // 承認済み保持表以外へスキーマを増やさず、既に NULL を許す参照を解除する。紹介者の名前とコードも除く。
       statements.push(db.prepare(`UPDATE conversion_events SET affiliate_id = NULL, affiliate_code = NULL
