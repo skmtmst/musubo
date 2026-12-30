@@ -56,6 +56,16 @@ describe('local workerd D1 binding', () => {
     expect(await deleteCustomerData(env(), target('form_response'), 'owner')).toMatchObject({ replayed: true });
     expect(remove).toHaveBeenCalledExactlyOnceWith([`private/${fileId}`]);
   }, 30_000);
+  it('引き継ぎ後の本人削除をD1の取引で完了する',async()=>{
+    const old='old-'+friendId, h='h-'+friendId;
+    await native.prepare("INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret) VALUES(?,'old',?,'x','x')").bind(old,old).run();
+    await native.prepare("INSERT INTO account_handovers(id,from_account_id,to_account_id,code,code_expires_at,created_at,status) VALUES(?,?, 'account',?,'2099','2026','completed')").bind(h,old,h).run();
+    await native.prepare("INSERT INTO account_handover_moves(handover_id,friend_id,from_account_id,to_account_id,tenant_id,moved_at) VALUES(?,?,?,'account','00000000-0000-4000-8000-000000000001','now')").bind(h,friendId,old).run();
+    await native.prepare("INSERT INTO webhook_interaction_logs(id,line_account_id,direction,webhook_name,event_type,trigger_summary,status,request_body_json,idempotency_key,started_at,created_at) VALUES(?,?,'outgoing','w','message_received','x','succeeded',?,'k','now','now')").bind(h,old,JSON.stringify({data:{friendId}})).run();
+    await expect(deleteCustomerData(env(),target('friend_data'),'owner')).resolves.toMatchObject({deleted:true});
+    expect(await native.prepare('SELECT request_body_json FROM webhook_interaction_logs WHERE id=?').bind(h).first()).toEqual({request_body_json:null});
+    expect(await native.prepare('SELECT id FROM friends WHERE id=?').bind(friendId).first()).toBeNull();
+  },30000);
   it('native D1でも実作成したscope付き友だちの予約を公開UIDで匿名化する', async () => {
     const uid=`U-native-${friendId}`;
     const owner=await upsertFriend(db(),{lineAccountId:'account',lineUserId:uid});

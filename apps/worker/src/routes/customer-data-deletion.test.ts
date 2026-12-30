@@ -675,7 +675,7 @@ it('外部連携の本人情報で止まった場合は管理者への確認を�
  sqlite.raw.prepare("INSERT INTO webhook_interaction_logs(id,line_account_id,direction,webhook_name,event_type,trigger_summary,status,request_body_json,idempotency_key,started_at,created_at) VALUES('mixed','a','outgoing','hook','event','summary','pending',?,'key','now','now')").run(JSON.stringify({friendId:'u',people:['v']}));
  const response=await app().request(friendUrl,{method:'DELETE',headers:headers('delete-friend-data')},env());
  expect(response.status).toBe(409);
- expect(await response.json()).toMatchObject({code:'deletion_unclassified_personal_data',error:'外部連携やAIの記録に本人の情報があります。管理者に記録の確認を依頼してください。'});
+ expect(await response.json()).toMatchObject({code:'deletion_unclassified_personal_data',error:'外部連携を送信中です。少し待ってから、もう一度お試しください。受信口の中継は最大24時間お待ちください。'});
  expect(remove).not.toHaveBeenCalled();expect(sqlite.raw.prepare("SELECT id FROM friends WHERE id='u'").get()).toBeTruthy();
 });
 it('未完了の飲食の支払いは待機ではなく担当者への確認を案内する',async()=>{
@@ -687,5 +687,16 @@ it('未完了の飲食の支払いは待機ではなく担当者への確認を�
  const response=await app().request(friendUrl,{method:'DELETE',headers:headers('delete-friend-data')},env());
  expect(response.status).toBe(409);
  expect(await response.json()).toMatchObject({code:'deletion_restaurant_payment_pending',error:'飲食の支払いが未完了です。担当者に支払い状況の確認を依頼してください。'});
+ expect(remove).not.toHaveBeenCalled();
+});
+
+it('旧店に同じ本人がいる場合は先に削除する店を案内する',async()=>{
+ sqlite.raw.exec("INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret,tenant_id) VALUES('old','Old','old','x','x','t')");
+ sqlite.raw.exec("INSERT INTO friends(id,line_user_id,line_account_id) VALUES('old-u','musubo-scope:old-u:LINE-private','old')");
+ sqlite.raw.exec("INSERT INTO account_handovers(id,from_account_id,to_account_id,code,code_expires_at,created_at,status) VALUES('h','old','a','h','2099','now','completed')");
+ sqlite.raw.exec("INSERT INTO account_handover_moves(handover_id,friend_id,from_account_id,to_account_id,tenant_id,moved_at) VALUES('h','u','old','a','t','now')");
+ const response=await app().request(friendUrl,{method:'DELETE',headers:headers('delete-friend-data')},env());
+ expect(response.status).toBe(409);
+ expect(await response.json()).toMatchObject({error:'前の店にも同じお客さまがいます。そちらを先に削除してください'});
  expect(remove).not.toHaveBeenCalled();
 });

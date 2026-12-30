@@ -166,7 +166,7 @@ it('旧店で同じLINE IDの別人を区別できない場合は画像もDBも�
   await move('u','A','B');
   run("INSERT INTO friends(id,line_user_id,line_account_id,display_name) VALUES('duplicate',?,'A','OTHER')",'musubo-scope:duplicate:'+UID);
   const before=keepState();
-  await expect(del()).rejects.toMatchObject({status:409,code:'deletion_identity_conflict'});
+  await expect(del()).rejects.toMatchObject({status:409,code:'deletion_previous_account_customer'});
   expect(remove).not.toHaveBeenCalled(); expect(keepState()).toBe(before);
   expect(get("SELECT id FROM friends WHERE id='u'")).toBeTruthy();
 });

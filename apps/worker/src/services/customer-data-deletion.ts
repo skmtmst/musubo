@@ -1,4 +1,4 @@
-import {unclassifiedCustomerChecks} from './customer-deletion-unclassified.js';
+import {unclassifiedCustomerChecks, customerWebhookRedactions} from './customer-deletion-unclassified.js';
 import {customerDeletionAccounts,customerDeletionAccountScope} from './customer-deletion-account-scope.js';
 import {deletePayoutCsvFiles} from './affiliate-payout-files.js';
 import {prepareRedactedStatements,writeRedactedStatements} from './affiliate-statement-redaction.js';
@@ -134,7 +134,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       conditions[table] = acrossAccounts(conditions[table].replace(`f.line_account_id = ?3 AND f.${identityColumn} = ?2`, `f.line_account_id IS CURRENT_ACCOUNT AND f.${identityColumn} = ?2`)).replace(/CURRENT_ACCOUNT/g, '?3');
     }
     const ambiguous = await db.prepare(`SELECT 1 FROM friends WHERE id<>?1 AND ${identityColumn}=?2 AND line_account_id IN (SELECT value FROM json_each(${scopeJson})) LIMIT 1`).bind(target.id,target.lineUserId ?? '').first();
-    if (ambiguous) throw new DeletionFailure(409,'deletion_identity_conflict');
+    if (ambiguous) throw new DeletionFailure(409,'deletion_previous_account_customer');
   }
   const params = target.kind === 'friend_data' ? [target.id, target.lineUserId ?? '', target.accountId] : [target.id];
   if (target.kind === 'friend_data') {
@@ -268,6 +268,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
     const statements = [db.prepare('PRAGMA defer_foreign_keys = ON'), guard("action = 'deleting' AND json_extract(detail_json, '$.token') = ?", [token])];
     if (target.kind === 'friend_data') {
       for(const check of unclassifiedChecks) statements.push(guard(`NOT EXISTS (${check})`,[target.id,target.lineUserId ?? '']));
+      for (const sql of customerWebhookRedactions(scopeJson)) statements.push(db.prepare(sql).bind(target.id,target.lineUserId ?? ''));
       for (const accountId of bookingAccounts) statements.push(restaurantPaymentDeletionFence(db,accountId,target.id));
       statements.push(guard('EXISTS(SELECT 1 FROM affiliates WHERE friend_id=?) = ?', [target.id, deletingAffiliate ? 1 : 0]));
       statements.push(guard(`NOT EXISTS (SELECT 1 FROM friends WHERE id<>?1 AND ${identityColumn}=?2 AND line_account_id IN (SELECT value FROM json_each(${scopeJson})))`, [target.id,target.lineUserId ?? '']));
