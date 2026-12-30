@@ -34,7 +34,7 @@ it.each(['passes', 'tickets'])('%s で同じ回数券・月謝の商品一覧と
   expect(screen.getByRole('tab', { name: '回数券・月謝' }).getAttribute('aria-selected')).toBe('true')
   expect(screen.getByRole('tab', { name: 'お支払い' })).toBeTruthy()
   expect(await screen.findByText('まだ回数券・月謝がありません')).toBeTruthy()
-  expect(screen.getByText(/回数券・月謝は、お客さまごとに入れます（/).textContent).toContain('友だちの詳細の「予約」タブから')
+  expect(screen.getByText(/回数券・月謝は、お客さまごとに入れます（/).textContent).toContain('友だちの詳細の「回数券・月謝」タブから')
   expect(screen.getByText(/回数券や月謝を作ると/).textContent).toContain('紙の回数券の引き継ぎ')
   expect(screen.getAllByRole('link', { name: '回数券・月謝を作る' }).length).toBeGreaterThan(0)
   expect(screen.queryByRole('button', { name: 'LINEでの見え方を見る' })).toBeNull()
