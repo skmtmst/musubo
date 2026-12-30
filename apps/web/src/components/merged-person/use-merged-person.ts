@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MergedPersonDeliveryPriority, MergedPersonLinkedFriend } from '@line-crm/shared'
 import { api, ApiError, type MergedPersonWithCandidates } from '@/lib/api'
+import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import { failureOf, type MergedPersonFailure } from './merged-person-view'
 import type { ProfileCandidateDraft } from './merged-profile-dialog'
 import { emptyProfileCandidateDraft } from './merged-profile-dialog'
@@ -160,8 +161,9 @@ export function useMergedPerson(personId: string, selectedAccountId: string | nu
     }).catch((error: unknown) => {
       if (scope.current.epoch !== unlinkSnapshot.epoch) return
       if (error instanceof ApiError && (error.code === 'MILEAGE_RETENTION_CONFIRM' || error.code === 'MILEAGE_LAST_LINK')) {
-        setSaveError(error.message)
-        if (error.code === 'MILEAGE_RETENTION_CONFIRM') setMileageRetention(error.message)
+        const reason = japaneseDetailOf(error) || failureOf(error).description
+        setSaveError(reason)
+        if (error.code === 'MILEAGE_RETENTION_CONFIRM') setMileageRetention(reason)
         return
       }
       const next = error instanceof ApiError
