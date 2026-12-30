@@ -29,3 +29,45 @@ export {
   uploadSalonChartPhoto,
   type UploadSalonChartPhotoOptions,
 } from './salon-chart-photo-upload.js';
+export {
+  loadSalonChartNotesForFriend,
+  putFriendSalonChartNote,
+} from './salon-chart-note.js';
+export {
+  getFriendSalonChartDetail,
+  listFriendSalonCharts,
+} from './salon-chart-read.js';
+export {
+  SALON_CHART_DEFAULT_LIMIT,
+  SALON_CHART_MAX_LIMIT,
+  SALON_CHART_MAX_PHOTOS,
+  canArchiveSalonCharts,
+  decodeSalonChartCursor,
+  encodeSalonChartCursor,
+  isValidCalendarDate,
+} from './salon-chart-shared.js';
+export {
+  archiveFriendSalonChart,
+  createFriendSalonChart,
+  purgeExpiredSalonChartReceipts,
+  updateFriendSalonChart,
+} from './salon-chart-write.js';
+export type {
+  NormalizedSalonChartPhotoInput,
+  ReadableSalonChartListItem,
+  RestrictedSalonChartListItem,
+  SalonChartAttachedPhotoItem,
+  SalonChartBookingSummary,
+  SalonChartDetailItem,
+  SalonChartLifecycleStatus,
+  SalonChartListItem,
+  SalonChartNoteItem,
+  SalonChartOverviewResponse,
+  SalonChartPermissions,
+  SalonChartPhotoScanStatus,
+  SalonChartSelectionState,
+  SalonChartSelectionStatus,
+  SalonChartStaffOption,
+  SalonChartVisibilityScope,
+  ValidatedSalonChartWriteInput,
+} from './salon-chart-types.js';
