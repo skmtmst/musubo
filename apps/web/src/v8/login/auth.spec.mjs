@@ -383,12 +383,12 @@ test('legacy Meet consult opens the related friend without treating its ID as a 
   await expect(page).toHaveURL(/\/friends\/detail\?id=friend-1$/)
 })
 
-test('pass summary separates simulation failures and cancellation from unavailable real billing', async ({ page }) => {
+test('pass summary keeps real billing unavailable without counting simulation results', async ({ page }) => {
   await useIndustryFixture(page, 'lesson')
   await page.goto('/booking/menus?tab=passes')
   const card = page.locator('[data-kpi-presentation="band"][data-kpi-density]').filter({ has: page.locator('[data-kpi-label][title="引き落としの失敗"]') })
-  await expect(card).toContainText('実課金は未接続')
-  await expect(card).toContainText('試験：失敗1・正常解約2')
+  await expect(card).toContainText('自動の引き落としは準備中です')
+  await expect(card).not.toContainText('試験')
   await expect(card.locator('[data-kpi-number]')).toHaveText('—')
   for (const width of [1152, 1440, 1920]) {
     await page.setViewportSize({ width, height: 1000 })

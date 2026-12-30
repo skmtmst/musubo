@@ -129,7 +129,7 @@ describe('回数券・月謝の表', () => {
     expect(screen.getByText('1 件中 1〜1 件')).toBeTruthy()
   })
 
-  it('試験が0件でも未接続の実課金を0件にせず、説明から集計の境界を読める', async () => {
+  it('試験が0件でも未接続の実課金を0件にせず、理由を説明から読める', async () => {
     api.list.mockResolvedValueOnce({ success: true, data: { items: PLANS, total: 2, summary: { onSale: 1, holders: 86, expiringIn30d: 9, billingFailed: null, billingStatus: 'unconfigured', billingSimulationFailed: 0, billingSimulationCancelled: 0 } } })
     render(<PassesTabV8 accountId="a" canEdit={false} />)
     await screen.findByText('ヨガ 10 回券')
@@ -138,7 +138,7 @@ describe('回数券・月謝の表', () => {
     expect(billingCard.textContent).toContain('自動の引き落としは準備中です')
     const trigger = within(billingCard).getByRole('button', { name: '引き落としの失敗の説明' })
     fireEvent.click(trigger)
-    expect(document.getElementById(trigger.getAttribute('aria-describedby')!)?.textContent).toContain('実際の引き落とし失敗に含めません')
+    expect(document.getElementById(trigger.getAttribute('aria-describedby')!)?.textContent).toContain('準備中のため、件数は「—」と出します')
   })
 
   it('下書きの販売を始めるときは確かめの窓を出し、いまの版を添えて始める', async () => {
