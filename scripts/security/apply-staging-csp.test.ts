@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { dirname, join, resolve } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // @ts-expect-error Native JavaScript module shared with staging deploy workflow.
 import { allowCloudflareAnalyticsInHeaders, applyStagingCspFile, CLOUDFLARE_INSIGHTS_SCRIPT_ORIGIN } from './apply-staging-csp.mjs';
 import { assertEnforcedPolicy, securityHeaders } from './csp-policy.mjs';
@@ -15,13 +15,24 @@ interface StagingWorkflowStep {
   runScript: string;
 }
 
+const STAGING_WORKFLOW_SOURCE = readFileSync(
+  resolve(process.cwd(), '.github/workflows/deploy-cloudflare-staging.yml'),
+  'utf8',
+);
+const APPLY_STAGING_CSP_SOURCE = readFileSync(
+  resolve(process.cwd(), 'scripts/security/apply-staging-csp.mjs'),
+  'utf8',
+);
+const CSP_POLICY_SOURCE = readFileSync(
+  resolve(process.cwd(), 'scripts/security/csp-policy.mjs'),
+  'utf8',
+);
+let cachedWorkflowSteps: StagingWorkflowStep[] | null = null;
+
 function parseStagingWorkflowSteps(): StagingWorkflowStep[] {
-  const workflow = readFileSync(
-    resolve(process.cwd(), '.github/workflows/deploy-cloudflare-staging.yml'),
-    'utf8',
-  );
-  const blocks = workflow.split(/\n      - name: /).slice(1);
-  return blocks.map((block) => {
+  if (cachedWorkflowSteps) return cachedWorkflowSteps;
+  const blocks = STAGING_WORKFLOW_SOURCE.split(/\n      - name: /).slice(1);
+  cachedWorkflowSteps = blocks.map((block) => {
     const lines = block.split('\n');
     const name = lines[0].trim();
     const ifLine = lines.find((line) => /^\s+if:\s+/.test(line));
@@ -36,6 +47,7 @@ function parseStagingWorkflowSteps(): StagingWorkflowStep[] {
     }
     return { name, ifExpr, runScript: runLines.join('\n') };
   });
+  return cachedWorkflowSteps;
 }
 
 function extractStagingAdminBuildScript(adminRoot: string): string {
@@ -44,9 +56,60 @@ function extractStagingAdminBuildScript(adminRoot: string): string {
   return step.runScript.replace(/\$\{\{\s*steps\.admin_source\.outputs\.root\s*\}\}/g, adminRoot);
 }
 
-function linkCspScriptsInto(rootDir: string) {
-  mkdirSync(join(rootDir, 'scripts'), { recursive: true });
-  symlinkSync(resolve(process.cwd(), 'scripts', 'security'), join(rootDir, 'scripts', 'security'));
+function stageCspScriptsInto(rootDir: string) {
+  const securityDir = join(rootDir, 'scripts', 'security');
+  mkdirSync(securityDir, { recursive: true });
+  writeFileSync(join(securityDir, 'apply-staging-csp.mjs'), APPLY_STAGING_CSP_SOURCE, 'utf8');
+  writeFileSync(join(securityDir, 'csp-policy.mjs'), CSP_POLICY_SOURCE, 'utf8');
+}
+
+let sharedBinDir = '';
+const NODE_BIN_DIR = dirname(process.execPath);
+
+beforeAll(() => {
+  sharedBinDir = mkdtempSync(join(tmpdir(), 'staging-csp-bin-'));
+  writeFileSync(
+    join(sharedBinDir, 'pnpm'),
+    [
+      '#!/bin/sh',
+      'mkdir -p apps/web/out',
+      'if [ "${FAKE_PNPM_HEADERS_FILE:-}" != "" ]; then',
+      '  cp "$FAKE_PNPM_HEADERS_FILE" apps/web/out/_headers',
+      'fi',
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  writeFileSync(
+    join(sharedBinDir, 'npx'),
+    [
+      '#!/bin/sh',
+      'if [ "$1" = "wrangler" ] && [ "$2" = "deploy" ]; then',
+      '  echo "deployed" > "$FAKE_WORKER_DEPLOY_MARKER"',
+      '  echo "Current Version ID: 11111111-1111-1111-1111-111111111111"',
+      '  exit 0',
+      'fi',
+      'if [ "$1" = "wrangler" ] && [ "$2" = "pages" ] && [ "$3" = "deploy" ]; then',
+      '  echo "deployed" > "$FAKE_ADMIN_DEPLOY_MARKER"',
+      '  exit 0',
+      'fi',
+      'exit 0',
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  writeFileSync(join(sharedBinDir, 'sample-headers.txt'), SAMPLE_ADMIN_HEADERS, 'utf8');
+  // 初回実行時の OS 検査を beforeAll で済ませ、遅い作業ツリー上の node_modules/.bin 探索も避ける。
+  spawnSync(join(sharedBinDir, 'pnpm'), [], { cwd: sharedBinDir });
+  spawnSync(join(sharedBinDir, 'npx'), ['--version'], { cwd: sharedBinDir });
+});
+
+afterAll(() => {
+  if (sharedBinDir) rmSync(sharedBinDir, { recursive: true, force: true });
+});
+
+function isolatedShellPath(): string {
+  return `${sharedBinDir}:${NODE_BIN_DIR}:/usr/bin:/bin:/usr/sbin:/sbin`;
 }
 
 describe('staging Cloudflare Web Analytics CSP helper', () => {
@@ -87,23 +150,21 @@ describe('staging Cloudflare Web Analytics CSP helper', () => {
     const sandbox = mkdtempSync(join(tmpdir(), 'staging-csp-ok-'));
     try {
       const adminRoot = join(sandbox, 'admin-source');
-      const binDir = join(sandbox, 'bin');
+      const workspaceRoot = join(sandbox, 'workspace');
       mkdirSync(join(adminRoot, 'apps/web/out'), { recursive: true });
-      mkdirSync(binDir, { recursive: true });
-      linkCspScriptsInto(adminRoot);
-      writeFileSync(
-        join(binDir, 'pnpm'),
-        `#!/bin/sh\nmkdir -p apps/web/out\ncat <<'EOF' > apps/web/out/_headers\n${SAMPLE_ADMIN_HEADERS}\nEOF\n`,
-        { mode: 0o755 },
-      );
+      stageCspScriptsInto(adminRoot);
+      stageCspScriptsInto(workspaceRoot);
+      expect(realpathSync(join(adminRoot, 'scripts/security/apply-staging-csp.mjs')).startsWith(realpathSync(sandbox))).toBe(true);
 
       const script = extractStagingAdminBuildScript(adminRoot);
       const result = spawnSync('bash', ['-e', '-c', script], {
+        cwd: sandbox,
         encoding: 'utf8',
         env: {
           ...process.env,
-          PATH: `${binDir}:${process.env.PATH}`,
-          GITHUB_WORKSPACE: process.cwd(),
+          PATH: isolatedShellPath(),
+          FAKE_PNPM_HEADERS_FILE: join(sharedBinDir, 'sample-headers.txt'),
+          GITHUB_WORKSPACE: workspaceRoot,
         },
       });
       expect(result.status, result.stderr).toBe(0);
@@ -118,23 +179,20 @@ describe('staging Cloudflare Web Analytics CSP helper', () => {
     const sandbox = mkdtempSync(join(tmpdir(), 'staging-csp-missing-script-'));
     try {
       const adminRoot = join(sandbox, 'admin-source');
-      const binDir = join(sandbox, 'bin');
+      const workspaceRoot = join(sandbox, 'workspace');
       mkdirSync(join(adminRoot, 'apps/web/out'), { recursive: true });
-      mkdirSync(binDir, { recursive: true });
+      stageCspScriptsInto(workspaceRoot);
       // Even if GITHUB_WORKSPACE has the script, a revision missing scripts/security/apply-staging-csp.mjs must fail.
-      writeFileSync(
-        join(binDir, 'pnpm'),
-        `#!/bin/sh\nmkdir -p apps/web/out\ncat <<'EOF' > apps/web/out/_headers\n${SAMPLE_ADMIN_HEADERS}\nEOF\n`,
-        { mode: 0o755 },
-      );
 
       const script = extractStagingAdminBuildScript(adminRoot);
       const result = spawnSync('bash', ['-e', '-c', script], {
+        cwd: sandbox,
         encoding: 'utf8',
         env: {
           ...process.env,
-          PATH: `${binDir}:${process.env.PATH}`,
-          GITHUB_WORKSPACE: process.cwd(),
+          PATH: isolatedShellPath(),
+          FAKE_PNPM_HEADERS_FILE: join(sharedBinDir, 'sample-headers.txt'),
+          GITHUB_WORKSPACE: workspaceRoot,
         },
       });
       expect(result.status).not.toBe(0);
@@ -151,20 +209,21 @@ describe('staging Cloudflare Web Analytics CSP helper', () => {
     const sandbox = mkdtempSync(join(tmpdir(), 'staging-csp-no-headers-'));
     try {
       const adminRoot = join(sandbox, 'admin-source');
-      const binDir = join(sandbox, 'bin');
+      const workspaceRoot = join(sandbox, 'workspace');
       mkdirSync(join(adminRoot, 'apps/web/out'), { recursive: true });
-      mkdirSync(binDir, { recursive: true });
-      linkCspScriptsInto(adminRoot);
+      stageCspScriptsInto(adminRoot);
+      stageCspScriptsInto(workspaceRoot);
       // Fake pnpm builds without producing apps/web/out/_headers.
-      writeFileSync(join(binDir, 'pnpm'), '#!/bin/sh\nmkdir -p apps/web/out\n', { mode: 0o755 });
 
       const script = extractStagingAdminBuildScript(adminRoot);
       const result = spawnSync('bash', ['-e', '-c', script], {
+        cwd: sandbox,
         encoding: 'utf8',
         env: {
           ...process.env,
-          PATH: `${binDir}:${process.env.PATH}`,
-          GITHUB_WORKSPACE: process.cwd(),
+          PATH: isolatedShellPath(),
+          FAKE_PNPM_HEADERS_FILE: '',
+          GITHUB_WORKSPACE: workspaceRoot,
         },
       });
       expect(result.status).not.toBe(0);
@@ -201,35 +260,12 @@ describe('staging Cloudflare Web Analytics CSP helper', () => {
     const sandbox = mkdtempSync(join(tmpdir(), 'staging-csp-order-'));
     try {
       const rootDir = join(sandbox, 'source');
-      const binDir = join(sandbox, 'bin');
       const workerMarker = join(sandbox, 'worker-deployed.txt');
       const adminMarker = join(sandbox, 'admin-deployed.txt');
+      const workspaceRoot = join(sandbox, 'workspace');
       mkdirSync(join(rootDir, 'apps/web/out'), { recursive: true });
-      mkdirSync(binDir, { recursive: true });
-      if (hasScript) linkCspScriptsInto(rootDir);
-
-      const pnpmBody = hasHeaders
-        ? `#!/bin/sh\nmkdir -p apps/web/out\ncat <<'EOF' > apps/web/out/_headers\n${SAMPLE_ADMIN_HEADERS}\nEOF\n`
-        : '#!/bin/sh\nmkdir -p apps/web/out\n';
-      writeFileSync(join(binDir, 'pnpm'), pnpmBody, { mode: 0o755 });
-      writeFileSync(
-        join(binDir, 'npx'),
-        [
-          '#!/bin/sh',
-          'if [ "$1" = "wrangler" ] && [ "$2" = "deploy" ]; then',
-          `  echo "deployed" > "${workerMarker}"`,
-          '  echo "Current Version ID: 11111111-1111-1111-1111-111111111111"',
-          '  exit 0',
-          'fi',
-          'if [ "$1" = "wrangler" ] && [ "$2" = "pages" ] && [ "$3" = "deploy" ]; then',
-          `  echo "deployed" > "${adminMarker}"`,
-          '  exit 0',
-          'fi',
-          'exit 0',
-          '',
-        ].join('\n'),
-        { mode: 0o755 },
-      );
+      stageCspScriptsInto(workspaceRoot);
+      if (hasScript) stageCspScriptsInto(rootDir);
 
       const sha = 'a'.repeat(40);
       const replacements: Record<string, string> = {
@@ -255,11 +291,15 @@ describe('staging Cloudflare Web Analytics CSP helper', () => {
           return replacements[key];
         });
         const result = spawnSync('bash', ['-e', '-c', script], {
+          cwd: sandbox,
           encoding: 'utf8',
           env: {
             ...process.env,
-            PATH: `${binDir}:${process.env.PATH}`,
-            GITHUB_WORKSPACE: process.cwd(),
+            PATH: isolatedShellPath(),
+            FAKE_PNPM_HEADERS_FILE: hasHeaders ? join(sharedBinDir, 'sample-headers.txt') : '',
+            FAKE_WORKER_DEPLOY_MARKER: workerMarker,
+            FAKE_ADMIN_DEPLOY_MARKER: adminMarker,
+            GITHUB_WORKSPACE: workspaceRoot,
             GITHUB_SHA: sha,
             GITHUB_OUTPUT: join(sandbox, 'github-output.txt'),
             GITHUB_STEP_SUMMARY: join(sandbox, 'github-summary.txt'),

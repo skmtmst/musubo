@@ -421,9 +421,9 @@ async function expireEventWaitlistOffer(
   const sourceKey = `offer-expired:${offer.id}:${offer.version}`;
   const [expired] = await db.batch([
     db.prepare(`UPDATE event_waitlist SET status = 'expired', version = version + 1, updated_at = ?
-      WHERE id = ? AND status = 'offered' AND version = ? AND offer_expires_at <= ?
+      WHERE id = ? AND status = 'offered' AND version = ? AND COALESCE(julianday(offer_expires_at) <= julianday(?), offer_expires_at <= ?)
         AND (? IS NULL OR (SELECT version FROM event_slots WHERE id = event_waitlist.slot_id) = ?)`)
-      .bind(nowIso, offer.id, offer.version, nowIso, occurrenceVersion ?? null, occurrenceVersion ?? null),
+      .bind(nowIso, offer.id, offer.version, nowIso, nowIso, occurrenceVersion ?? null, occurrenceVersion ?? null),
     db.prepare(`UPDATE event_slots SET version = version + 1, updated_at = ? WHERE id = ? AND changes() = 1`)
       .bind(nowIso, offer.slot_id),
     db.prepare(`INSERT OR IGNORE INTO event_waitlist_promotion_jobs
@@ -461,7 +461,7 @@ export async function getMyEventWaitlist(
       JOIN events e ON e.id = w.event_id AND e.deleted_at IS NULL
       JOIN event_slots s ON s.id = w.slot_id AND s.deleted_at IS NULL
      WHERE w.line_account_id = ? AND f.line_platform_user_id = ? AND (? IS NULL OR w.id = ?)
-     ORDER BY slot_starts_at ASC, w.created_at ASC, w.id ASC
+     ORDER BY julianday(slot_starts_at) IS NULL ASC, julianday(slot_starts_at) ASC, slot_starts_at ASC, w.created_at ASC, w.id ASC
   `).bind(params.lineAccountId, params.callerLineUserId, params.waitlistId ?? null, params.waitlistId ?? null)
     .all<Omit<EventWaitlistMine, 'source' | 'customer_note' | 'venue_url' | 'cancel_deadline_hours_before'>>();
   return (rows.results ?? []).map(row => ({
@@ -648,7 +648,7 @@ export async function acceptEventWaitlistOffer(
       `UPDATE event_waitlist
           SET status = 'accepted', version = version + 1, updated_at = ?
         WHERE id = ? AND status = 'offered' AND offer_token_hash = ?
-          AND offer_expires_at > ?
+          AND COALESCE(julianday(offer_expires_at) > julianday(?), offer_expires_at > ?)
           AND NOT EXISTS (
             SELECT 1 FROM event_bookings b
              WHERE b.event_id = event_waitlist.event_id
@@ -679,7 +679,7 @@ export async function acceptEventWaitlistOffer(
                       AND held.status IN ('offered','accepted'))
               ) <= e.max_bookings_per_friend)
           )`,
-    ).bind(nowIso, offer.id, tokenHash, nowIso, nowIso, nowIso),
+    ).bind(nowIso, offer.id, tokenHash, nowIso, nowIso, nowIso, nowIso),
     db.prepare(
       `INSERT OR IGNORE INTO event_bookings (
          id, line_account_id, event_id, slot_id, friend_id, status, requested_at,
@@ -794,11 +794,11 @@ export async function promoteEventWaitlist(
   const dueOffer = await db
     .prepare(
       `SELECT id, version FROM event_waitlist
-        WHERE slot_id = ? AND status = 'offered' AND offer_expires_at <= ?
-        ORDER BY offer_expires_at ASC
+        WHERE slot_id = ? AND status = 'offered' AND COALESCE(julianday(offer_expires_at) <= julianday(?), offer_expires_at <= ?)
+        ORDER BY julianday(offer_expires_at) IS NULL ASC, julianday(offer_expires_at) ASC, offer_expires_at ASC
         LIMIT 1`,
     )
-    .bind(occurrence.id, nowIso)
+    .bind(occurrence.id, nowIso, nowIso)
     .first<{ id: string; version: number }>();
   if (dueOffer) {
     const expired = await expireEventWaitlistOffer(db, {
@@ -815,11 +815,11 @@ export async function promoteEventWaitlist(
   const pendingOffer = await db
     .prepare(
       `SELECT id FROM event_waitlist
-        WHERE slot_id = ? AND status = 'offered' AND offer_expires_at > ?
+        WHERE slot_id = ? AND status = 'offered' AND COALESCE(julianday(offer_expires_at) > julianday(?), offer_expires_at > ?)
           AND NOT EXISTS(SELECT 1 FROM event_slots s WHERE s.id=event_waitlist.slot_id AND (s.classroom_capacity IS NOT NULL OR s.online_capacity IS NOT NULL))
         LIMIT 1`,
     )
-    .bind(occurrence.id, nowIso)
+    .bind(occurrence.id, nowIso, nowIso)
     .first<{ id: string }>();
   if (pendingOffer) {
     await dispatchPendingEventWaitlistOffers(db, { now, sender: params.sender, waitlistId: pendingOffer.id });
@@ -905,7 +905,7 @@ export async function promoteEventWaitlist(
           AND NOT EXISTS (
             SELECT 1 FROM event_waitlist pending
              WHERE pending.slot_id = event_waitlist.slot_id
-               AND pending.status = 'offered' AND pending.offer_expires_at > ?
+               AND pending.status = 'offered' AND COALESCE(julianday(pending.offer_expires_at) > julianday(?), pending.offer_expires_at > ?)
                AND (pending.participation_mode=event_waitlist.participation_mode OR NOT EXISTS(SELECT 1 FROM event_slots s WHERE s.id=pending.slot_id AND (s.classroom_capacity IS NOT NULL OR s.online_capacity IS NOT NULL)))
           )
           AND NOT EXISTS (
@@ -927,7 +927,7 @@ export async function promoteEventWaitlist(
               ) < e.max_bookings_per_friend)
           )`,
     )
-    .bind(nowIso, expiresAt, tokenHash, nowIso, waiting.id, waiting.version, occurrenceVersion, nowIso);
+    .bind(nowIso, expiresAt, tokenHash, nowIso, waiting.id, waiting.version, occurrenceVersion, nowIso, nowIso);
   const [claimed] = await db.batch([
     claimStatement,
     db.prepare(`UPDATE event_slots SET version = version + 1, updated_at = ?
@@ -946,8 +946,8 @@ export async function promoteEventWaitlist(
     if (unchanged) {
       const pending = await db
         .prepare(`SELECT id FROM event_waitlist WHERE slot_id = ?
-                    AND status = 'offered' AND offer_expires_at > ? LIMIT 1`)
-        .bind(occurrence.id, nowIso)
+                    AND status = 'offered' AND COALESCE(julianday(offer_expires_at) > julianday(?), offer_expires_at > ?) LIMIT 1`)
+        .bind(occurrence.id, nowIso, nowIso)
         .first<{ id: string }>();
       if (pending) return { kind: 'noop', reason: 'offer_pending', occurrenceVersion, promoted: null };
       const latest = await loadOccurrence(db, occurrence.id, params.lineAccountId);
@@ -1021,11 +1021,11 @@ export async function processEventWaitlistPromotionJobs(
     .prepare(
       `SELECT id, line_account_id, event_id, slot_id, version
          FROM event_waitlist
-        WHERE status = 'offered' AND offer_expires_at <= ?
-        ORDER BY offer_expires_at ASC
+        WHERE status = 'offered' AND COALESCE(julianday(offer_expires_at) <= julianday(?), offer_expires_at <= ?)
+        ORDER BY julianday(offer_expires_at) IS NULL ASC, julianday(offer_expires_at) ASC, offer_expires_at ASC
         LIMIT ?`,
     )
-    .bind(nowIso, limit)
+    .bind(nowIso, nowIso, limit)
     .all<{
       id: string;
       line_account_id: string;
@@ -1043,12 +1043,12 @@ export async function processEventWaitlistPromotionJobs(
     SELECT 'offer-expired-repair:' || w.id || ':' || (w.version - 1), w.line_account_id,
       w.event_id, w.slot_id, 'offer-expired:' || w.id || ':' || (w.version - 1), 'pending', 0, ?, ?, ?
     FROM event_waitlist w WHERE w.status = 'expired' AND w.offered_at IS NOT NULL
-      AND w.offer_expires_at <= ? AND EXISTS (
+      AND COALESCE(julianday(w.offer_expires_at) <= julianday(?), w.offer_expires_at <= ?) AND EXISTS (
         SELECT 1 FROM event_waitlist next WHERE next.slot_id = w.slot_id AND next.status = 'waiting')
       AND NOT EXISTS (SELECT 1 FROM event_waitlist_promotion_jobs j
         WHERE j.source_key = 'offer-expired:' || w.id || ':' || (w.version - 1))
-    ORDER BY w.offer_expires_at, w.id LIMIT ?`)
-    .bind(nowIso, nowIso, nowIso, nowIso, limit).run();
+    ORDER BY julianday(w.offer_expires_at) IS NULL ASC, julianday(w.offer_expires_at) ASC, w.offer_expires_at, w.id LIMIT ?`)
+    .bind(nowIso, nowIso, nowIso, nowIso, nowIso, limit).run();
 
   await dispatchPendingEventWaitlistOffers(db, { now, sender: params.sender, limit });
 

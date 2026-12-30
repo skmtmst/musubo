@@ -301,6 +301,33 @@ describe('U 変更確認の適用', () => {
     const after = (sqlite.prepare(`SELECT capacity FROM event_slots WHERE id = 's1'`).get() as { capacity: number }).capacity;
     expect(after).toBe(before);
   });
+
+  test('時差の無い・読めない日時は事前表示で止め、適用でも枠と版を変えない', async () => {
+    const { eventId, slotId } = seedBase({ published: true, capacity: 4 });
+    const before = sqlite.prepare(`SELECT starts_at, ends_at, version FROM event_slots WHERE id = 's1'`).get();
+    for (const [index, startsAt] of ['2027/10/20 10:00:00Z', '2027-10-20T10:00:00'].entries()) {
+      const preview = await previewEventChange(db, {
+        eventId,
+        lineAccountId: 'la1',
+        slotChanges: [{ slot_id: slotId, starts_at: startsAt, ends_at: '2027-10-20T12:00:00Z' }],
+      });
+      if ('kind' in preview) throw new Error('preview not found');
+      expect(preview.blocked).toBe(true);
+      expect(preview.impacts[0]?.errors).toEqual(['invalid_datetime']);
+
+      const applied = await applyEventChange(db, {
+        eventId,
+        lineAccountId: 'la1',
+        expectedVersion: 1,
+        changeReason: '時間調整',
+        idempotencyKey: `idem-instant-${index}`,
+        slotChanges: [{ slot_id: slotId, starts_at: startsAt, ends_at: '2027-10-20T12:00:00Z' }],
+      });
+      expect(applied).toEqual({ kind: 'invalid', error: 'invalid_datetime' });
+    }
+    expect(sqlite.prepare(`SELECT starts_at, ends_at, version FROM event_slots WHERE id = 's1'`).get()).toEqual(before);
+    expect(sqlite.prepare(`SELECT version FROM events WHERE id = 'e1'`).get()).toEqual({ version: 1 });
+  });
 });
 
 describe('U 待ちの順番変更・飛ばし', () => {

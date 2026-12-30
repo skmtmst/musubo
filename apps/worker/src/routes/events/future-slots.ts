@@ -1,5 +1,7 @@
 
 
+import { compareSlotInstants } from './slot-input.js';
+
 export interface FutureEventSlotSummary {
   /** 今後の有効な開催枠の数（イベント数ではなく枠数）。 */
   upcoming_slots: number;
@@ -50,7 +52,7 @@ export function summarizeFutureEventSlots(
     } else {
       upcomingCapacity += capacity;
     }
-    if (nearestUpcoming === null || slot.starts_at < nearestUpcoming) {
+    if (nearestUpcoming === null || compareSlotInstants(slot.starts_at, nearestUpcoming) < 0) {
       nearestUpcoming = slot.starts_at;
     }
     if (capacity != null && capacity > 0) {
@@ -62,7 +64,7 @@ export function summarizeFutureEventSlots(
         active / capacity < 0.5
       ) {
         lowApplications += 1;
-        if (nearestLow === null || slot.starts_at < nearestLow) {
+        if (nearestLow === null || compareSlotInstants(slot.starts_at, nearestLow) < 0) {
           nearestLow = slot.starts_at;
         }
       }

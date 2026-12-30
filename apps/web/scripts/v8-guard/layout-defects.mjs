@@ -8,6 +8,7 @@ import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ROUTES, WIDTHS, openPage } from './browser-env.mjs'
+import { DEFAULT_ROUTE_TIMEOUT_MS, createDiagnosticStageError, createRouteLoadTracker, sanitizeDiagnosticUrl, waitForFontsReady } from './route-load-diagnosis.mjs'
 import scanLayoutDefects from './layout-defects-browser.mjs'
 import scanPendec2Rules from './pendec2-rules-browser.mjs'
 import scanOwnerRules from './owner-rules-browser.mjs'
@@ -47,18 +48,57 @@ export async function measurePage(page) {
   const findings = [...await page.evaluate(scanLayoutDefects), ...await page.evaluate(scanOwnerRules), ...await page.evaluate(scanPendec2Rules), ...await page.evaluate(scanControlOverlap), ...await page.evaluate(scanFormRules), ...await page.evaluate(scanB244Rules), ...await page.evaluate(scanPolishRules), ...await page.evaluate(scanEdgeInset), ...await page.evaluate(scanControlRowHeights), ...await page.evaluate(scanStoreCompareLayout), ...await page.evaluate(scanRowCentering), ...await page.evaluate(scanHoverReveal), ...await page.evaluate(scanInsertTokenFit)]
   return await page.evaluate(identifyStableTargets, [...findings, ...reservationReading, ...shortText])
 }
-async function measureRoute(browser, baseUrl, route, width) {
+export { DEFAULT_ROUTE_TIMEOUT_MS }
+export async function measureRoute(browser, baseUrl, route, width, { timeoutMs = DEFAULT_ROUTE_TIMEOUT_MS, side = 'head' } = {}) {
   let page
-  const errors = []
+  let pageErrorCount = 0
+  const tracker = createRouteLoadTracker({ baseUrl, route, width, side })
   try {
-    page = await openPage(browser,{baseUrl,route,width,theme:'v8',stable:true,settleMs:0,onPageError:e=>errors.push(e.message),requireSuccess:true})
-    await page.waitForSelector(route === '/login' ? 'form' : 'main')
-    if (route !== '/login') await page.waitForFunction(() => document.querySelectorAll('main h1,main h2,main input,main [data-kpi-number]').length > 0)
-    await page.waitForLoadState('networkidle')
-    await page.evaluate(() => document.fonts.ready.then(() => true))
-    if (new URL(page.url()).pathname !== new URL(route,baseUrl).pathname || errors.length || (await page.locator('body').innerText()).includes('画面を表示できませんでした')) throw new Error(errors.join('; ') || '指定画面を開けませんでした')
+    tracker.setStage('ページの初期読み込み (openPage / page.goto)')
+    page = await openPage(browser, {
+      baseUrl,
+      route,
+      width,
+      theme: 'v8',
+      stable: true,
+      settleMs: 0,
+      gotoTimeout: timeoutMs,
+      onPageCreated: created => tracker.attach(created),
+      onOpenError: failedPage => tracker.captureScreenState(failedPage),
+      onPageError: e => {
+        pageErrorCount += 1
+        tracker.recordPageError(e)
+      },
+      requireSuccess: true,
+    })
+    const rootSelector = route === '/login' ? 'form' : 'main'
+    tracker.setStage(`画面枠の表示待ち (waitForSelector: ${rootSelector})`)
+    await page.waitForSelector(rootSelector, { timeout: timeoutMs })
+    if (route !== '/login') {
+      tracker.setStage('本文の見出し・入力欄・数値の表示待ち (waitForFunction: main h1,main h2,main input,main [data-kpi-number])')
+      await page.waitForFunction(() => document.querySelectorAll('main h1,main h2,main input,main [data-kpi-number]').length > 0, null, { timeout: timeoutMs })
+    }
+    tracker.setStage('通信の完了待ち (waitForLoadState: networkidle)')
+    await page.waitForLoadState('networkidle', { timeout: timeoutMs })
+    tracker.setStage('フォントの読み込み待ち (document.fonts.ready)')
+    await waitForFontsReady(page, timeoutMs)
+    tracker.setStage('画面到達とエラー境界の確認')
+    if (new URL(page.url()).pathname !== new URL(route, baseUrl).pathname) {
+      throw createDiagnosticStageError('RouteMismatchError')
+    }
+    if (pageErrorCount > 0) {
+      throw createDiagnosticStageError('PageRuntimeError')
+    }
+    if ((await page.locator('body').innerText()).includes('画面を表示できませんでした')) {
+      throw createDiagnosticStageError('ErrorBoundaryError')
+    }
+    tracker.setStage('画面崩れの計測 (measurePage)')
     return await measurePage(page)
-  } finally { await page?.close() }
+  } catch (error) {
+    throw await tracker.buildFailure(error, page)
+  } finally {
+    await page?.close()
+  }
 }
 async function run() {
   const args = process.argv.slice(2)
@@ -90,17 +130,21 @@ async function run() {
           await page.setContent(fixtureCases[route.slice('/fixture/'.length)])
           findings = await measurePage(page)
         } else {
-          findings = await measureRoute(browser, baseUrl, route, width)
+          findings = await measureRoute(browser, baseUrl, route, width, { side: 'head' })
         }
         // 比べる相手を読めなければ測定失敗。空の基準として通してはいけない。
-        const baseFindings = compareUrl ? await measureRoute(browser, compareUrl, route, width) : null
+        const baseFindings = compareUrl ? await measureRoute(browser, compareUrl, route, width, { side: 'base' }) : null
         const result = baseFindings ? assessAgainstBase(findings,baseFindings,{ route, width }) : assess(findings)
         results[`${width} ${route}`] = result
         bad += result.failures.length + result.needsReview.length
         console.log(`崩れ ${width} ${route}: 新規${result.failures.length}・既存${result.existing.length}・解消${result.fixed.length}・要確認${result.needsReview.length}`)
         for (const f of result.failures) console.log(`  新規 ${f.kind} ${f.target} ${JSON.stringify(f.measure)} ${f.text}`)
         for (const f of result.needsReview) console.log(`  要確認 ${f.kind} ${f.target} ${JSON.stringify(f.measure)} ${f.text}（本線: ${f.base.target}）`)
-      } catch (error) { bad++; results[`${width} ${route}`] = {error:error.message}; console.error('測定失敗',width,route,error.message) }
+      } catch (error) {
+        bad++
+        results[`${width} ${route}`] = error.diagnosis ? { error: error.message, diagnosis: error.diagnosis } : { error: error.message }
+        console.error('測定失敗', width, sanitizeDiagnosticUrl(route), error.message)
+      }
       finally { await page?.close() }
     }
   } finally { await browser.close() }
