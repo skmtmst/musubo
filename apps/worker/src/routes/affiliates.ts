@@ -300,7 +300,7 @@ affiliates.get('/api/affiliate-payments/:id/preview', requireRole('owner', 'admi
     const allowed=!!staff && ['owner','admin'].includes(staff.role) && !staff.readOnly && !c.get('impersonation');
     let retainedName:string|null=null;
     if(allowed && affiliate.code?.startsWith('deleted-affiliate:')) {
-      const row=await c.env.DB.prepare(`SELECT json_extract(snapshot_json,'$.affiliateName') AS name FROM affiliate_statements WHERE organization_id=? AND line_account_id=? AND COALESCE(affiliate_id,affiliate_id_history)=? AND json_valid(snapshot_json) ORDER BY created_at DESC LIMIT 1`).bind(scope.tenantId,lineAccountId,affiliate.id).first<{name:string|null}>();
+      const row=await c.env.DB.prepare(`SELECT json_extract(snapshot_json,'$.affiliateName') AS name FROM affiliate_statements WHERE organization_id=? AND line_account_id=? AND COALESCE(affiliate_id,affiliate_id_history)=? AND json_valid(snapshot_json) AND trim(COALESCE(json_extract(snapshot_json,'$.affiliateName'),'')) NOT IN ('','削除済みの紹介者') ORDER BY created_at DESC LIMIT 1`).bind(scope.tenantId,lineAccountId,affiliate.id).first<{name:string|null}>();
       retainedName=row?.name||null;
       auditLog(c,'affiliate.retained_name.view',{kind:'affiliate',id:affiliate.id});
     }
@@ -339,6 +339,7 @@ affiliates.get('/api/affiliate-payments/:id/settlements', requireRole('owner', '
     const { stored, ...statement } = item.statement;
     const notice = await getStatementNoticeState(c.env.DB, {
       idempotencyKey: (await currentStatementNotice(c.env.DB, item.statement.id)).key,
+      retained: !!await c.env.DB.prepare(`SELECT 1 FROM affiliate_statements WHERE id=? AND request_fingerprint='retained' AND idempotency_key='retained-statement:' || COALESCE(affiliate_id,affiliate_id_history) || ':' || settlement_id`).bind(item.statement.id).first(),
     });
     const statementState = statementFileState({
       fileChecksum: stored ? 'stored' : null, createdAt: statement.createdAt, noticePending: notice.pending, nowMs,

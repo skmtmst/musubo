@@ -1,3 +1,4 @@
+import { listTestR2Objects } from '../test-utils/r2-list.js';
 import { inspectPersonalDataMarkers } from '@line-crm/db/test/personal-data-markers.js';
 import { readFileSync } from 'node:fs';
 import { Miniflare } from 'miniflare';
@@ -68,7 +69,7 @@ it('workerd の D1 でも、分析・レッスン会員・紹介者・訂正の�
   await seed('ended', 'canceled', '2026-01-01T00:00:00.000Z');
   await seed('active', 'active', null);
   const objects = new Set(['imagemaps/ended.png', 'imagemaps/active.png']);
-  const images = { delete: vi.fn(async (keys: string | string[]) => {
+  const images = {list: async (options: R2ListOptions) => listTestR2Objects(objects, options),  delete: vi.fn(async (keys: string | string[]) => {
     for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
   }) } as unknown as R2Bucket;
 
@@ -101,7 +102,7 @@ it('workerd の D1 でも、共有の画像・残す監査記録・運営マス�
     ]),
   ]);
   const objects = new Set(['imagemaps/ended2.png', 'imagemaps/active2.png', 'shared/richmenu2.png']);
-  const images = { delete: vi.fn(async (keys: string | string[]) => {
+  const images = {list: async (options: R2ListOptions) => listTestR2Objects(objects, options),  delete: vi.fn(async (keys: string | string[]) => {
     for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
   }) } as unknown as R2Bucket;
   // 流した文の長さと ? の数を測る（D1 は1文 100KB・変数 100 個まで）。
@@ -149,7 +150,7 @@ it('workerd の D1 でも、共有のフォームとその子・住所で使う�
       VALUES ('req-ended3', 'ended3', 'usage', '作り物の件名', '作り物の本文', '["support/ended3.png"]')`),
   ]);
   const objects = new Set(['imagemaps/ended3.png', 'imagemaps/active3.png', 'media/url3.png', 'support/ended3.png']);
-  const images = { delete: vi.fn(async (keys: string | string[]) => {
+  const images = {list: async (options: R2ListOptions) => listTestR2Objects(objects, options),  delete: vi.fn(async (keys: string | string[]) => {
     for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
   }) } as unknown as R2Bucket;
   let longest = 0;
@@ -200,7 +201,7 @@ it('workerd の D1 でも、共有の配信が使う個人情報の添付は行�
       .bind(JSON.stringify(urls)),
   ]);
   const objects = new Set(['imagemaps/ended4.png', 'imagemaps/active4.png', 'media/url4.png', 'private/form-files/ended4/passport.png']);
-  const images = { delete: vi.fn(async (keys: string | string[]) => {
+  const images = {list: async (options: R2ListOptions) => listTestR2Objects(objects, options),  delete: vi.fn(async (keys: string | string[]) => {
     for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
   }) } as unknown as R2Bucket;
 

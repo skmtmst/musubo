@@ -387,10 +387,10 @@ describe('紹介者削除と銀行用CSVの順序', () => {
     if(outcome!=='success'){
       let armed=false;const faultyBucket={...bucket(),delete:async(k:any)=>{await bucket().delete(k);armed=true;}};let failed=false;const bad=new Proxy(db,{get(t,p,r){if(p==='batch')return async(x:any[])=>{if(armed&&x.length>5&&!failed){failed=true;throw new Error('injected failure');}return t.batch(x);};return Reflect.get(t,p,r);}});
       const failure=await del(faultyBucket,bad);expect(failure,JSON.stringify(failure)).toMatchObject({status:503});expect(failed).toBe(true);
-      // 削除中は口座入りCSVを渡さず、残った人の書き出しは削除完了を条件とする。
+      // 失敗して停止した削除は書き出しを妨げず、再試行で新しいCSVも消す。
       if(state!=='created'){
-        const e=await exp(batches[0],1,'export-0');expect(e.status).toBe(409);
-        expect(e.json.data?.downloadUrl).toBeUndefined();
+        const e=await exp(batches[0],1,'export-0');expect(e.status).toBe(200);
+        expect((await makeApp().request('http://localhost'+e.json.data.downloadUrl)).status).toBe(200);
       }
     }
     for(const friend of ids)expect((await del(bucket(),db,friend)).deleted).toBe(true);
@@ -401,7 +401,7 @@ describe('紹介者削除と銀行用CSVの順序', () => {
       expect(c!.batch!.totalAmount+(c!.batch!.excludedDeletedAmount??0)).toBe(8000);
       expect(c!.batch!.csvPayeeCount).toBe(everyone?0:1);expect(c!.batch!.csvAmount).toBe(everyone?0:5000);
       const st=all(`SELECT snapshot_json FROM affiliate_statements WHERE settlement_id='${settlements[i].settlementId}' AND affiliate_id='aff-del'`)[0];
-      const possiblyReceived=['received','paid','failed','returned'].includes(state);
+      const possiblyReceived=['received','paid','failed','returned'].includes(state) || (state==='exported' && outcome!=='success' && i===0);
       expect(JSON.parse(st.snapshot_json).affiliateName).toBe(possiblyReceived?'佐藤花子':'');
       expect(c?.affiliates.find(row=>row.affiliateId==='aff-del')?.payoutStatus).toBe(state==='paid'?'paid':['failed','returned'].includes(state)?'failed':possiblyReceived?'received':undefined);
       const rows=all(`SELECT * FROM affiliate_payout_batch_lines WHERE batch_id='${batches[i]}' AND affiliate_id='aff-del'`);

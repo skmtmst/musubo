@@ -119,7 +119,7 @@ export async function listAffiliateSettlementRecords(
 /** 明細の知らせの状態を、送信記録の主キーで読む。 */
 export async function getStatementNoticeState(
   db: D1Database,
-  input: { idempotencyKey: string; now?: string },
+  input: { idempotencyKey: string; now?: string; retained?: boolean },
 ): Promise<AffiliateStatementNoticeState> {
   const row = await db.prepare(
     `SELECT status, failure_code, retryable, created_at FROM outbound_send_requests WHERE idempotency_key = ?`,
@@ -128,5 +128,5 @@ export async function getStatementNoticeState(
   }>();
   return statementNoticeState(row && {
     status: row.status, failureCode: row.failure_code, retryable: row.retryable, createdAt: row.created_at,
-  }, Date.parse(input.now ?? new Date().toISOString()));
+  }, Date.parse(input.now ?? new Date().toISOString()), input.retained);
 }

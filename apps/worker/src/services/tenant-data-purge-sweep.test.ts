@@ -1,3 +1,4 @@
+import { listTestR2Objects } from '../test-utils/r2-list.js';
 import { describe, expect, test, vi } from 'vitest';
 import {
   R2_KEY_REFERENCE_COLUMNS,
@@ -351,7 +352,7 @@ function tally(world: World, runs: number): Tally {
 }
 
 function bucket(world: World, failRate = 0, next: () => number = Math.random): R2Bucket {
-  return {
+  return {list: async (options: R2ListOptions) => listTestR2Objects(world.objects, options),
     delete: vi.fn(async (keys: string | string[]) => {
       if (failRate > 0 && next() < failRate) throw new Error('R2 unavailable');
       for (const key of Array.isArray(keys) ? keys : [keys]) world.objects.delete(key);

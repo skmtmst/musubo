@@ -427,7 +427,7 @@ it('offでは担当者だけが残る会社が残置候補の枠を使わない'
 
 it.each([1,2,3,4,5,6,7,8])('共有画像の残置会社6社があっても支払後の次の1回でログインを消す: %s',async()=>{
   const {s,run}=await setup();
-  const tick=()=>processTenantDataPurge({DB:s.db,IMAGES:{delete:async()=>{}} as unknown as R2Bucket,TENANT_PERSONAL_DATA_PURGE_ENABLED:'true'},{now:NOW});
+  const tick=()=>processTenantDataPurge({DB:s.db,IMAGES:{delete:async()=>{},list:async()=>({objects:[],truncated:false})} as unknown as R2Bucket,TENANT_PERSONAL_DATA_PURGE_ENABLED:'true'},{now:NOW});
   try {
     await tick();
     for(let i=0;i<6;i++){

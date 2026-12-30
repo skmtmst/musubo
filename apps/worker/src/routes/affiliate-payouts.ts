@@ -329,6 +329,9 @@ affiliatePayouts.post(
         tenantId: tenantId(c), lineAccountId, batchId,
       });
       if (!exportData) return c.json({ success: false, error: '支払バッチが見つかりません' }, 404);
+      const deletionRunning = async () => !!await c.env.DB.prepare(`SELECT 1 FROM operation_audit d JOIN affiliates a ON a.friend_id=d.target_id JOIN affiliate_settlement_lines sl ON sl.affiliate_id=a.id WHERE sl.settlement_id=? AND d.target_kind='customer_deletion' AND d.action='deleting' AND json_extract(d.detail_json,'$.leaseUntil')>? LIMIT 1`).bind(exportData.batch.settlement_id,Date.now()).first();
+      const deletionResponse = () => c.json({success:false,error:'お客さまの削除中です。少し待ってから、もう一度押してください',code:'CUSTOMER_DELETION_RUNNING'},409);
+      if (await deletionRunning()) return deletionResponse();
       const storedObject = exportData.batch.export_object_key ? await c.env.IMAGES.head(exportData.batch.export_object_key) : null;
       const requestFingerprint = await sha256Hex(JSON.stringify(body));
       const replay = ['exported','imported'].includes(exportData.batch.state)
@@ -369,7 +372,11 @@ affiliatePayouts.post(
       let objectKey = exportData.batch.export_object_key;
       let checksum = exportData.batch.file_checksum;
       if (!originalObject) {
-        await deletePayoutCsvFiles(c.env.IMAGES,lineAccountId,batchId);
+        const unchanged = async () => {
+          const current = await getAffiliatePayoutBatchExport(c.env.DB,{tenantId:tenantId(c),lineAccountId,batchId});
+          return !!current && Number(current.batch.version)===Number(exportData.batch.version) && !await deletionRunning();
+        };
+        if (!await unchanged() || !await deletePayoutCsvFiles(c.env.IMAGES,lineAccountId,batchId,unchanged)) return await deletionRunning() ? deletionResponse() : c.json({success:false,error:'支払バッチが更新されています',code:'VERSION_CONFLICT'},409);
         if(exportData.batch.export_object_key)await c.env.IMAGES.delete(exportData.batch.export_object_key);
         const decrypted = await Promise.all(exportData.lines.map(async (line) => ({
           ...line,
@@ -397,10 +404,11 @@ affiliatePayouts.post(
       // put の間に削除が進んだ場合は、そのファイルを公開しない。
       if (!originalObject) {
         const current = await getAffiliatePayoutBatchExport(c.env.DB, { tenantId: tenantId(c), lineAccountId, batchId });
-        const deleting = await c.env.DB.prepare(`SELECT 1 FROM operation_audit d JOIN affiliates a ON a.friend_id=d.target_id JOIN affiliate_settlement_lines sl ON sl.affiliate_id=a.id WHERE sl.settlement_id=? AND d.target_kind='customer_deletion' AND d.action<>'deleted' LIMIT 1`).bind(exportData.batch.settlement_id).first();
+        const deleting = await c.env.DB.prepare(`SELECT 1 FROM operation_audit d JOIN affiliates a ON a.friend_id=d.target_id JOIN affiliate_settlement_lines sl ON sl.affiliate_id=a.id WHERE sl.settlement_id=? AND d.target_kind='customer_deletion' AND d.action='deleting' AND json_extract(d.detail_json,'$.leaseUntil')>? LIMIT 1`).bind(exportData.batch.settlement_id,Date.now()).first();
         const purging=await c.env.DB.prepare(`SELECT 1 FROM tenants WHERE id=? AND (data_purged_at IS NOT NULL OR (${tenantDueForPurgeCondition()}))`).bind(tenantId(c), ...tenantDueForPurgeParams(new Date().toISOString())).first();
         if (!current || deleting || purging || Number(current.batch.version)!==Number(exportData.batch.version)) {
           if (deleting || purging || current?.batch.export_object_key !== objectKey) await c.env.IMAGES.delete(objectKey);
+          if (deleting) return deletionResponse();
           return c.json({success:false,error:'支払バッチが更新されています',code:'VERSION_CONFLICT'},409);
         }
       }

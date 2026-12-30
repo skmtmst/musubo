@@ -1,3 +1,4 @@
+import { listTestR2Objects } from '../test-utils/r2-list.js';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { processTenantDataPurge } from './tenant-data-purge.js';
@@ -17,7 +18,7 @@ const NOW = at(0);
 type Bucket = R2Bucket & { delete: ReturnType<typeof vi.fn> };
 
 function bucket(objects: Set<string>, before?: (keys: string[]) => void): Bucket {
-  return {
+  return {list: async (options: R2ListOptions) => listTestR2Objects(objects, options),
     delete: vi.fn(async (keys: string | string[]) => {
       const list = Array.isArray(keys) ? keys : [keys];
       before?.(list);
