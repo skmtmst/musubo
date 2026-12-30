@@ -71,7 +71,7 @@ const PASS = 'mx.cloudflare.net; dkim=pass header.d=example.com; dmarc=pass head
 let key: DkimTestKey;
 const bytesOf = (text: string) => new TextEncoder().encode(text).reduce((all, byte) => all + String.fromCharCode(byte), '');
 /** auth：書かない＝本物の署名を付ける。null＝署名なし。文字＝署名なしで、先頭に偽の「確認済み」の行を書く。 */
-async function mail(input: { signer?: string; tamper?: boolean; from?: string; subject?: string; body?: string; headers?: string[]; auth?: string | null; id?: string; type?: string }) {
+async function mail(input: { signer?: string; signed?: string[]; edit?: (raw: string) => string; from?: string; subject?: string; body?: string; headers?: string[]; auth?: string | null; id?: string; type?: string }) {
   const headers = [
     `From: ${input.from ?? '=?UTF-8?B?5bGx55SwIOiKseWtkA==?= <hanako@example.com>'}`, `To: ${ADDRESS}`, `Subject: ${input.subject ?? 'Hello'}`,
     `Message-ID: ${input.id ?? `<${crypto.randomUUID()}@example.com>`}`, ...(input.headers ?? []),
@@ -79,9 +79,9 @@ async function mail(input: { signer?: string; tamper?: boolean; from?: string; s
   ].map(bytesOf);
   const body = bytesOf(input.body ?? 'question');
   let raw = input.auth === undefined
-    ? await signDkim({ headers, body, domain: input.signer ?? 'example.com', selector: 'sel', key })
+    ? await signDkim({ headers, body, domain: input.signer ?? 'example.com', selector: 'sel', key, signedHeaders: input.signed })
     : [...(input.auth ? [`Authentication-Results: ${input.auth}`, `ARC-Authentication-Results: i=1; ${input.auth}`] : []), ...headers, '', body].join('\r\n');
-  if (input.tamper) raw += 'x';
+  if (input.edit) raw = input.edit(raw);
   const bytes = Uint8Array.from(raw, (character) => character.charCodeAt(0));
   const setReject = vi.fn();
   await receiveInquiryMail({ from: 'x@example.com', to: ADDRESS, raw: new Response(bytes).body, rawSize: bytes.length, headers: new Headers(), setReject } as unknown as ForwardableEmailMessage, environment());
@@ -269,8 +269,12 @@ describe('メールで届いた物', () => {
     ['署名が無く、確認済みの行だけを書いた', { auth: PASS }],
     ['別のドメインの署名', { signer: 'evil.example' }],
     ['下の階層のドメインの署名', { signer: 'evil.example.com' }],
-    ['署名の後に本文を書き換えた', { tamper: true }],
-    ['署名を大量に並べた', { headers: Array.from({ length: 6 }, () => 'DKIM-Signature: v=1; d=example.com') }],
+    ['署名の後に本文を書き換えた', { edit: (raw: string) => `${raw}x` }],
+    ['件名を守っていない署名', { signed: ['from', 'date'] }],
+    ['見出しの行が決まりから外れている', { edit: (raw: string) => raw.replace('\r\nTo:', '\r\nJUNK\r\nTo:') }],
+    ['件名が2つある', { edit: (raw: string) => raw.replace('\r\nTo:', '\r\nSubject: Re: #MB-0001\r\nTo:') }],
+    ['見出しがとても長い', { headers: [`X-Long: ${'a'.repeat(70_000)}`] }],
+    ['改行だらけ', { body: '\r\n'.repeat(160_000) }],
   ])('差出人が本物と確かめられない時は、前のやり取りに入れず、返信もしない（%s）', async (_name, input) => {
     await submit();
     const [{ id }] = await list();
@@ -283,6 +287,24 @@ describe('メールで届いた物', () => {
     await mail({ headers: ['ARC-Authentication-Results: i=1; mx.google.com; arc=none'], body: '料金を知りたいです。「予約」と「配信」は使えますか？' });
     expect(await list('spam')).toHaveLength(0);
     expect((await list())[0].body).toContain('料金を知りたいです');
+  });
+  it.each([
+    ['縦の空白で始まる行', '\u000b<hanako@example.com>'], ['改行しない空白で始まる行', '\u00a0<hanako@example.com>'], ['複数の差出人', null],
+  ])('自分の署名を付けたまま、他人の名前に見せるメールは本物にしない（%s）', async (_name, extra) => {
+    await submit();
+    const [{ id }] = await list();
+    await mail({
+      signer: 'evil.example', subject: 'Re: （#MB-0001）', from: extra ? 'x@evil.example' : 'hanako@example.com, x@evil.example',
+      ...(extra ? { edit: (raw: string) => raw.replace('\r\nTo:', `\r\n${bytesOf(extra)}\r\nTo:`) } : {}),
+    });
+    await mail({ from: 'hanako@example.com, x@evil.example', subject: 'Re: （#MB-0001）' });
+    expect((await detail(id)).messages).toHaveLength(0);
+    expect(await list('spam')).toHaveLength(2);
+  });
+  it.each([['"山田, 花子" <Hanako@Example.com>'], ['hanako@example.com']])('ふつうの差出人の書き方は本物と分かる（%s）', async (from) => {
+    await mail({ from, subject: '料金についてだ' });
+    expect(await list('spam')).toHaveLength(0);
+    expect(await list()).toHaveLength(1);
   });
   it('公開の鍵を引けない時は、捨てずに疑いへ分ける', async () => {
     vi.stubGlobal('fetch', async () => { throw new Error('dns'); });

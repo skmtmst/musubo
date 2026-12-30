@@ -8,7 +8,7 @@ function toBase64(bytes: ArrayBuffer | Uint8Array): string {
 
 function relaxedHeader(line: string): string {
   const at = line.indexOf(':');
-  return `${line.slice(0, at).trim().toLowerCase()}:${line.slice(at + 1).replace(/\r\n/g, '').replace(/[ \t]+/g, ' ').trim()}`;
+  return `${line.slice(0, at).trim().toLowerCase()}:${line.slice(at + 1).replace(/\r\n/g, '').replace(/[ \t]+/g, ' ').replace(/^ | $/g, '')}`;
 }
 
 function relaxedBody(body: string): string {

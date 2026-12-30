@@ -1,11 +1,17 @@
 import { logger } from '@line-crm/shared/server';
-import { verifyDkimForDomain } from '../../services/dkim-verify.js';
+import { dkimDomainCovers, verifyDkimForDomain } from '../../services/dkim-verify.js';
 
 /** 原文を文字に広げて確かめるため、メモリーに収まる大きさまで。超えた物は確かめず、疑いに分ける。 */
 const MAX_BYTES = 5 * 1024 * 1024;
+/** 改行だらけのメールは、行に分けるだけでメモリーを使い切る。5MBの添付でも7万行ほど。 */
+const MAX_LINES = 150_000;
+const MAX_HEAD = 64 * 1024;
 /** 署名を大量に並べて、計算と DNS の問い合わせを続けさせるメールを止める。 */
-const MAX_SIGNATURES = 5;
-const DNS_TIMEOUT_MS = 5000;
+const MAX_SIGNATURES = 3;
+const MAX_SIGNATURE_LENGTH = 4096;
+const DNS_TIMEOUT_MS = 4000;
+
+type Field = { name: string; value: string; raw: string };
 
 /** 1バイトを1文字に。TextDecoder の latin1 は 0x80〜0x9f を別の文字に変え、日本語の本文の署名が合わなくなる。 */
 function byteText(raw: ArrayBuffer): string {
@@ -16,31 +22,85 @@ function byteText(raw: ArrayBuffer): string {
 }
 
 /**
+ * 見出しを厳しく読む。決まりから外れた行が1つでもあれば null。
+ * 署名を確かめる側と、差出人を読む側（PostalMime）で行の切り方が違うと、
+ * 自分の署名を付けたまま、他人の名前に見せるメールを作れてしまう。
+ */
+function strictFields(head: string): Field[] | null {
+  const fields: Field[] = [];
+  for (const line of head.split(/\r?\n/)) {
+    if (/[\x00-\x08\x0b-\x1f\x7f]/.test(line)) return null;
+    if (/^[ \t]/.test(line)) {
+      const last = fields.at(-1);
+      if (!last) return null;
+      last.raw += `\r\n${line}`;
+      last.value += line;
+      continue;
+    }
+    const name = /^[!-9;-~]+(?=:)/.exec(line)?.[0];
+    if (!name) return null;
+    fields.push({ name: name.toLowerCase(), value: line.slice(name.length + 1), raw: line });
+  }
+  return fields;
+}
+
+/** From が、ちょうど1人のこのアドレスか。複数の差出人や、読み方の分かれる書き方は本物にしない。 */
+function isOnlyFrom(value: string, sender: string): boolean {
+  const plain = value.replace(/"(?:\\.|[^"\\])*"/g, '').replace(/^[ \t]+|[ \t]+$/g, '');
+  const address = /^[^<>,;"]*<([^<>,;"\s]+)>$/.exec(plain)?.[1] ?? plain;
+  return address.toLowerCase() === sender;
+}
+
+/** 件名の番号で前のやり取りに入れるので、差出人と件名の両方を守っている署名だけを使う。 */
+function coversFromAndSubject(field: Field, domain: string): boolean {
+  if (field.raw.length > MAX_SIGNATURE_LENGTH) return false;
+  const tag = (name: string) => new RegExp(`(?:^|;)[ \\t]*${name}[ \\t]*=([^;]*)`, 'i').exec(field.value)?.[1].replace(/[ \t]/g, '').toLowerCase() ?? '';
+  const signed = tag('h').split(':');
+  return dkimDomainCovers(tag('d'), domain) && signed.includes('from') && signed.includes('subject');
+}
+
+/** 鍵の問い合わせ。一時の失敗で本物を疑いに入れないよう、1回だけやり直す。 */
+const lookup: typeof fetch = async (input, init) => {
+  const once = () => fetch(input, { ...init, signal: AbortSignal.timeout(DNS_TIMEOUT_MS) });
+  const first = await once().catch(() => null);
+  return first?.ok ? first : once();
+};
+
+type Reason = 'too_large' | 'malformed' | 'no_signature' | 'key_unavailable' | 'mismatch' | 'error';
+
+async function check(raw: ArrayBuffer, sender: string): Promise<'pass' | Reason> {
+  if (raw.byteLength > MAX_BYTES) return 'too_large';
+  let lines = 0;
+  for (const byte of new Uint8Array(raw)) if (byte === 10 && (lines += 1) > MAX_LINES) return 'too_large';
+  const text = byteText(raw);
+  const blank = /\r?\n\r?\n/.exec(text.slice(0, MAX_HEAD));
+  if (!blank) return 'malformed';
+  const fields = strictFields(text.slice(0, blank.index));
+  const only = (name: string) => fields?.filter((field) => field.name === name) ?? [];
+  if (!fields || only('from').length !== 1 || only('subject').length > 1 || !isOnlyFrom(only('from')[0].value, sender)) return 'malformed';
+  const domain = sender.slice(sender.lastIndexOf('@') + 1);
+  const signatures = only('dkim-signature').filter((field) => coversFromAndSubject(field, domain)).slice(0, MAX_SIGNATURES);
+  if (!signatures.length) return 'no_signature';
+  // 使わない署名を外してから渡す。
+  const head = [...signatures, ...fields.filter((field) => field.name !== 'dkim-signature')].map((field) => field.raw).join('\r\n');
+  const result = await verifyDkimForDomain(`${head}\r\n\r\n${text.slice(blank.index + blank[0].length)}`, domain, { fetcher: lookup });
+  if (result.pass) return 'pass';
+  return result.reason === 'key_unavailable' ? 'key_unavailable' : 'mismatch';
+}
+
+/**
  * 差出人が本物か。差出人のドメインが付けた電子署名（DKIM）を、自分で確かめる。
  * メールの中の「確認済み」の行（Authentication-Results など）は、送り主が書けるので使わない
  * （Cloudflare の行は、Worker に届く原文に付いていないことがあり、付いている物と見分けられない）。
  */
 export async function isGenuineSender(raw: ArrayBuffer, sender: string): Promise<boolean> {
-  if (raw.byteLength > MAX_BYTES) {
-    logger.log('ops_inquiries.sender_check.too_large');
-    return false;
-  }
-  const text = byteText(raw);
-  const head = text.slice(0, text.search(/\r?\n\r?\n/) + 1 || undefined);
-  if ((head.match(/^dkim-signature[ \t]*:/gim) ?? []).length > MAX_SIGNATURES) {
-    logger.log('ops_inquiries.sender_check.too_many_signatures');
-    return false;
-  }
-  const result = await verifyDkimForDomain(text, sender.slice(sender.lastIndexOf('@') + 1), {
-    fetcher: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(DNS_TIMEOUT_MS) }),
-  });
-  if (result.pass) return true;
+  const result = await check(raw, sender).catch(() => 'error' as const);
   // 本物まで疑いに入った時に、理由の種類だけを後から追えるようにする（アドレスや中身は残さない）。
-  if (result.reason === 'no_signature') logger.log('ops_inquiries.sender_check.no_signature');
-  else if (result.reason === 'no_matching_domain') logger.log('ops_inquiries.sender_check.no_matching_domain');
-  else if (result.reason === 'key_unavailable') logger.log('ops_inquiries.sender_check.key_unavailable');
-  else if (result.reason === 'body_hash_mismatch') logger.log('ops_inquiries.sender_check.body_hash_mismatch');
-  else if (result.reason === 'signature_mismatch') logger.log('ops_inquiries.sender_check.signature_mismatch');
-  else logger.log('ops_inquiries.sender_check.other');
-  return false;
+  if (result === 'too_large') logger.log('ops_inquiries.sender_check.too_large');
+  if (result === 'malformed') logger.log('ops_inquiries.sender_check.malformed');
+  if (result === 'no_signature') logger.log('ops_inquiries.sender_check.no_signature');
+  if (result === 'key_unavailable') logger.log('ops_inquiries.sender_check.key_unavailable');
+  if (result === 'mismatch') logger.log('ops_inquiries.sender_check.mismatch');
+  if (result === 'error') logger.log('ops_inquiries.sender_check.error');
+  return result === 'pass';
 }
