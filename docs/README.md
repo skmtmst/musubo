@@ -15,6 +15,7 @@
 - [紹介者への支払いを確定するときの対象の確かめの修正履歴](release-log/unreleased/0000-kenta-payout-confirm-target.md)
 - [1件ずつ支払いを確定した人の支払明細の修正履歴](release-log/unreleased/0000-kenta-payout-partial-statement.md)
 - [紹介者をまとめて止めるときの対象と結果の知らせの修正履歴](release-log/unreleased/0000-kenta-affiliate-stop-bulk-1223.md)
+- [一部を返金した予約の支払い表示と絞り込みの修正履歴](release-log/unreleased/735-kenta-partial-refund-display.md)
 - [お店の共用タブレット用アカウントの金額非表示と機能制限の追加履歴](release-log/unreleased/701-kenta-store-device-api-guard.md)
 - [飲食店の予約取消時のLINE通知に日時と人数を入れる修正履歴](release-log/unreleased/700-kenta-restaurant-cancel-notice-1226.md)
 - [予約の盤（時間）の印刷で予約の無い時間帯をまとめる変更履歴](release-log/unreleased/700-kenta-board-print-compress.md)
@@ -2506,6 +2507,9 @@
 - [紹介者への振込CSVの受け取り修正](release-log/unreleased/0000-kenta-payout-receive.md) — 反映履歴、確認 2026-12-30。
 
 - [返金の安全性の修正](release-log/unreleased/0000-kenta-refund-safety.md) — 反映履歴、確認 2026-12-30。
+- [返金の窓を720pxの2列にした反映履歴](release-log/unreleased/735-kenta-refund-popup.md) — 反映履歴、確認 2026-12-26。
+
+- [返金の安全性の修正](release-log/unreleased/735-kenta-refund-safety.md) — 反映履歴、確認 2026-12-30。
 - [統括の請求・利用開始・再開画面で見られない理由と次の操作の案内を整えた反映履歴](release-log/unreleased/730-kenta-billing-guide-1230.md) — 反映履歴、確認 2026-12-30。
 - [電話用の画面を自動検査へ足し、登録忘れを見つけられるようにした反映履歴](release-log/unreleased/729-kenta-guard-gap-1230.md) — 反映履歴、確認 2026-12-30。
 
