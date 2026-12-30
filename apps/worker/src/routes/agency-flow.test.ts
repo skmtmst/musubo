@@ -517,6 +517,9 @@ describe('代理店報酬', () => {
       INSERT INTO musubo_headquarters_charges VALUES ('h', 'shop', 5500, '2026-01-01')`);
     // LINE 13,800円＋統括 5,500円＋友だち 1,100円。
     invoice('one', 'shop', '2026-02-10T00:00:00+09:00', 20_400, { subscription: 'sub_one' });
+    // 追加の料金の額がまだ分からない間は、報酬を付けずに待つ。
+    await syncAgencyRewards(fixture.db, new Date('2026-04-20T00:00:00+09:00'));
+    expect(fixture.raw.prepare('SELECT COUNT(*) AS n FROM agency_reward_entries').get()).toEqual({ n: 0 });
     fixture.raw.exec("UPDATE billing_invoices SET options_yen = 6600 WHERE id = 'one'");
     await syncAgencyRewards(fixture.db, new Date('2026-04-20T00:00:00+09:00'));
     expect(fixture.raw.prepare('SELECT invoice_id, gross_yen, base_yen FROM agency_reward_entries').all())

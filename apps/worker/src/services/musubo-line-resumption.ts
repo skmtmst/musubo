@@ -6,7 +6,7 @@ import { verifyLineMessagingIdentity } from './line-messaging-identity.js';
 import { acceptedMusuboLineResumption,
   type MusuboLineResumptionOffer } from './musubo-line-resumption-review.js';
 import { ensureMusuboResumptionSubscription } from './musubo-resumption-subscription.js';
-import { sharesOneContract } from './musubo-contract-items.js';
+import { isCombinedContract, sharesOneContract } from './musubo-contract-items.js';
 import { stripeApi, type StripeSubscription } from './stripe-api.js';
 
 interface EndedLine {
@@ -82,7 +82,7 @@ export async function requestMusuboLineResumption(env: WorkerBindings, tenantId:
   if ((result.meta?.changes ?? 0) !== 1) throw new Error('Resumption intent changed');
 }
 
-/** Reconcile both new-generation contracts; LINE access starts only after both are payable. */
+/** Reconcile the new-generation contract(s); LINE access starts only after everything is payable. */
 export async function reconcileMusuboLineResumption(env: WorkerBindings, tenantId: string,
   now = new Date()): Promise<boolean> {
   const billing = await getMusuboTenantBilling(env.DB, tenantId);
@@ -131,7 +131,7 @@ export async function reconcileMusuboLineResumption(env: WorkerBindings, tenantI
     chargeAtEpoch: coreDeferred,
     ...(combined ? { options: { productId: env.STRIPE_PRODUCT_MUSUBO_OPTIONS, unitAmountYen: optionsYen } } : {}),
   });
-  const options = combined ? core : await ensureMusuboResumptionSubscription(env, {
+  const options = isCombinedContract(core) ? core : await ensureMusuboResumptionSubscription(env, {
     customerId: legacy.stripe_customer_id, tenantId, productId: env.STRIPE_PRODUCT_MUSUBO_OPTIONS,
     purpose: 'options', interval: 'month', unitAmountYen: optionsYen, generation,
     chargeAtEpoch: optionsDeferred,

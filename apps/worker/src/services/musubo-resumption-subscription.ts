@@ -1,4 +1,4 @@
-import { matchesRecurringTerms } from './musubo-contract-items.js';
+import { isCombinedContract, matchesRecurringTerms } from './musubo-contract-items.js';
 import { stripeApi, type MusuboSubscriptionInput, type StripeEnv, type StripeSubscription } from './stripe-api.js';
 
 export interface ResumptionSubscriptionInput {
@@ -86,7 +86,7 @@ export async function ensureMusuboResumptionSubscription(env: StripeEnv,
   if (input.chargeAtEpoch && subscription.trial_end !== input.chargeAtEpoch) {
     throw new Error('Prepaid coverage deadline did not match the new Stripe contract');
   }
-  const dueYen = input.unitAmountYen + (input.options?.unitAmountYen ?? 0);
+  const dueYen = input.unitAmountYen + (isCombinedContract(subscription) ? input.options!.unitAmountYen : 0);
   if (!input.chargeAtEpoch && dueYen > 0) {
     if (!subscription.latest_invoice) throw new Error('Immediate resumption invoice is unavailable');
     const invoice = await stripeApi.retrieveInvoice(env, subscription.latest_invoice);

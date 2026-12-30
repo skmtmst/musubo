@@ -271,6 +271,8 @@ const PAID_BY_REFERRALS = `FROM billing_invoices bi
   LEFT JOIN musubo_pending_additions pa ON pa.id = (SELECT p.id FROM musubo_pending_additions p WHERE p.tenant_id = bi.tenant_id AND p.stripe_invoice_id = bi.id LIMIT 1)
   LEFT JOIN agency_reward_entries pe ON pe.invoice_id = bi.id AND pe.kind = 'payment'
   WHERE bi.currency = 'jpy' AND bi.paid_at IS NOT NULL AND bi.amount_paid > 0
+    -- 1件にまとめた請求は、追加の料金の額が分かるまで待つ。先に付けた明細は後から直せない。
+    AND COALESCE(bi.options_yen IS NULL AND tb.core_subscription_id = tb.options_subscription_id AND bi.subscription_id = tb.core_subscription_id, 0) = 0
     AND (EXISTS (SELECT 1 FROM registration_applications ra WHERE ra.tenant_id = bi.tenant_id AND ra.agency_id IS NOT NULL)
       OR EXISTS (SELECT 1 FROM tenant_agency_assignments ta WHERE ta.tenant_id = bi.tenant_id))`;
 

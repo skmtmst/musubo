@@ -24,12 +24,16 @@ export function contractItem(subscription: StripeSubscription, purpose: MusuboCo
   return found.length === 1 ? found[0]! : null;
 }
 
-/** 作った契約の項目が、頼んだ料金とちょうど同じか。 */
+/**
+ * 契約の項目が、頼んだ料金とちょうど同じか。
+ * まとめる前の作りで途中まで作った契約（LINEの料金だけ）は、そのまま使って2つの契約で続ける。
+ */
 export function matchesRecurringTerms(subscription: StripeSubscription, input: Pick<MusuboSubscriptionInput,
   'purpose' | 'productId' | 'interval' | 'unitAmountYen' | 'options'>): boolean {
-  if (isCombinedContract(subscription) !== Boolean(input.options)) return false;
+  const combined = isCombinedContract(subscription);
+  if (combined && !input.options) return false;
   const wanted = [{ purpose: input.purpose, productId: input.productId, unitAmountYen: input.unitAmountYen },
-    ...(input.options ? [{ purpose: 'options' as const, ...input.options }] : [])];
+    ...(combined ? [{ purpose: 'options' as const, ...input.options! }] : [])];
   return wanted.every((term) => {
     const price = contractItem(subscription, term.purpose, term.productId)?.price;
     return price?.unit_amount === term.unitAmountYen && price.currency === 'jpy'

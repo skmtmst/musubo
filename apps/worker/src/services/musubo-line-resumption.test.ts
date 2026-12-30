@@ -10,8 +10,9 @@ const stripe = vi.hoisted(() => ({ retrieveCustomer: vi.fn(async () => ({
 })) }));
 const follower = vi.hoisted(() => ({ friends: 2800, measuredOn: '2027-01-24' }));
 const ensure = vi.hoisted(() => vi.fn(async (_env: unknown, input: { purpose: 'core' | 'options';
-  chargeAtEpoch?: number; unitAmountYen: number }) => ({
+  chargeAtEpoch?: number; unitAmountYen: number; options?: unknown }) => ({
   id: input.purpose === 'core' ? 'sub_resumed_core' : 'sub_resumed_options',
+  metadata: { purpose: `musubo_${input.purpose}`, ...(input.options ? { includes_options: '1' } : {}) },
   current_period_end: input.chargeAtEpoch ?? 1800000000,
 })));
 vi.mock('./stripe-api.js', async (original) => ({ ...await original<typeof import('./stripe-api.js')>(), stripeApi: stripe }));
@@ -125,14 +126,14 @@ it('holds LINE access when one Stripe subscription cannot be confirmed, then ret
   const now = new Date('2027-12-25T00:00:00+09:00');
   await acceptMusuboLineResumption(env, tenantId, now);
   await requestMusuboLineResumption(env, tenantId, now);
-  ensure.mockImplementationOnce(async () => ({ id: 'sub_resumed_core', current_period_end: 1800000000 }))
+  ensure.mockImplementationOnce(async () => ({ id: 'sub_resumed_core', current_period_end: 1800000000, metadata: { purpose: 'musubo_core' } }))
     .mockRejectedValueOnce(new Error('Stripe payment pending'));
   await expect(reconcileMusuboLineResumption(env, tenantId, now)).rejects.toThrow('pending');
   expect(fixture.raw.prepare('SELECT status FROM musubo_tenant_billing WHERE tenant_id=?')
     .get(tenantId)).toMatchObject({ status: 'ended' });
   ensure.mockImplementation(async (_env: unknown, input: { purpose: 'core' | 'options' }) => ({
     id: input.purpose === 'core' ? 'sub_resumed_core' : 'sub_resumed_options',
-    current_period_end: 1800000000,
+    current_period_end: 1800000000, metadata: { purpose: `musubo_${input.purpose}` },
   }));
   expect(await sweepMusuboLineResumptions(env, now)).toEqual({ processed: 1, failed: 0 });
   expect(fixture.raw.prepare('SELECT status FROM musubo_tenant_billing WHERE tenant_id=?')

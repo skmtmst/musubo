@@ -5,6 +5,7 @@ import {
 import type { AppliedMusuboCondition } from '@line-crm/shared';
 import { friendAllowanceForLineCount } from '@line-crm/shared';
 import type { WorkerBindings } from '../worker-bindings.js';
+import { isCombinedContract } from './musubo-contract-items.js';
 import { firstMusuboCoreTerms } from './musubo-contract-terms.js';
 import { ensureMusuboSubscription } from './musubo-subscription-reconciliation.js';
 
@@ -80,14 +81,14 @@ export async function ensureMusuboCoreContract(env: WorkerBindings, tenantId: st
     SET core_subscription_id=?,options_subscription_id=COALESCE(?,options_subscription_id),updated_at=?
     WHERE tenant_id=? AND core_subscription_id IS NULL AND termination_requested_at IS NULL
       AND status IN ('trialing','active','past_due')`)
-    .bind(subscription.id, combined ? subscription.id : null, new Date().toISOString(), tenantId).run();
+    .bind(subscription.id, isCombinedContract(subscription) ? subscription.id : null, new Date().toISOString(), tenantId).run();
   if ((claimed.meta?.changes ?? 0) === 1) return subscription.id;
   const current = await getMusuboTenantBilling(env.DB, tenantId);
   if (current?.core_subscription_id === subscription.id) return subscription.id;
   throw new Error('Core subscription claim conflicts with the current contract');
 }
 
-/** Keep monthly options independent from the annual or monthly LINE core. */
+/** 年払いの毎月の追加の料金。月払いは、LINEの料金の契約に入っている。 */
 export async function ensureMusuboOptionsContract(env: WorkerBindings, tenantId: string): Promise<string> {
   const productId = env.STRIPE_PRODUCT_MUSUBO_OPTIONS;
   if (!productId || !/^prod_[A-Za-z0-9]+$/.test(productId)) {

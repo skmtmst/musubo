@@ -4,6 +4,7 @@ import { DEFAULT_MUSUBO_PRICE_SCHEDULE, jstDateOffset, musuboChargeDateEpoch } f
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import type { WorkerBindings } from '../worker-bindings.js';
+import { syncBillingInvoices } from './billing-invoices-sync.js';
 import { processMusuboBillingEvent } from './musubo-billing-webhook.js';
 import { ensureMusuboCoreContract, ensureMusuboOptionsContract } from './musubo-core-subscription.js';
 import { requestMusuboFinalLineEnd } from './musubo-final-line-end.js';
@@ -64,6 +65,32 @@ it('月払いは1つの契約に2つの料金を入れ、何度動いても増�
   fixture.raw.exec('UPDATE musubo_tenant_billing SET core_subscription_id=NULL,options_subscription_id=NULL');
   expect(await ensureMusuboCoreContract(env, tenantId)).toBe('sub_one');
   expect(create).toHaveBeenCalledTimes(1);
+});
+
+it('まとめる前の作りで途中まで作った契約は、作り直さず2つの契約で続ける', async () => {
+  const { fixture, env, create, change } = setup();
+  await ensureMusuboCoreContract(env, tenantId);
+  const made = change({})!;
+  change({ metadata: { tenant_id: tenantId, purpose: 'musubo_core' }, items: { data: [made.items.data[1]!] } });
+  fixture.raw.exec('UPDATE musubo_tenant_billing SET core_subscription_id=NULL,options_subscription_id=NULL');
+  expect(await ensureMusuboCoreContract(env, tenantId)).toBe('sub_one');
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(fixture.raw.prepare('SELECT core_subscription_id AS core,options_subscription_id AS options FROM musubo_tenant_billing').get())
+    .toEqual({ core: 'sub_one', options: null });
+});
+
+it('支払いの通知より先に請求の同期が保存しても、追加の料金の額を残す', async () => {
+  const { fixture, env } = setup('active');
+  await ensureMusuboCoreContract(env, tenantId);
+  // 運営の会社は同期の対象外なので、別の会社へ移す。
+  fixture.raw.exec("INSERT INTO tenants (id,name,stripe_customer_id,plan_key,plan_status) VALUES ('shop','店','cus_shop','musubo','active')");
+  fixture.raw.exec("UPDATE musubo_tenant_billing SET tenant_id='shop'");
+  vi.spyOn(stripeApi, 'listInvoices').mockResolvedValue({ has_more: false, data: [{ id: 'in_one', customer: 'cus_shop', subscription: 'sub_one', status: 'paid',
+    currency: 'jpy', amount_due: 7_000, amount_paid: 7_000, created: 1_800_000_000, lines: { data: [
+      { amount: 5_900, description: null, pricing: { price_details: { product: 'prod_core' } } },
+      { amount: 1_100, description: null, pricing: { price_details: { product: 'prod_options' } } }] } }] } as never);
+  await syncBillingInvoices(env as never, { since: new Date(0), tenantId: 'shop' });
+  expect(fixture.raw.prepare('SELECT amount_paid,options_yen FROM billing_invoices').get()).toEqual({ amount_paid: 7_000, options_yen: 1_100 });
 });
 
 it('友だちの数が変わった時は、追加の料金の項目だけを変える', async () => {

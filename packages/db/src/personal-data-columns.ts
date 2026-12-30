@@ -27,10 +27,12 @@ function agencyLoginCondition(staffId:string):string {
     UNION ALL SELECT tenant_id,agency_id,'0000-01',created_at FROM registration_applications WHERE tenant_id IS NOT NULL AND agency_id IS NOT NULL`;
   const currentLinks=`SELECT tenant_id,agency_id,effective_month,created_at FROM (SELECT l.*,ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY effective_month DESC,created_at DESC) AS priority FROM (${links}) l WHERE effective_month<=strftime('%Y-%m','now','+9 hours')) WHERE priority=1 UNION ALL SELECT tenant_id,agency_id,effective_month,created_at FROM tenant_agency_assignments WHERE effective_month>strftime('%Y-%m','now','+9 hours')`;
   // 報酬の計算（agencies.ts）と同じ見分け方。基本料金は、追加料金の契約なら統括の分がある時だけ。
+  const headquarters=(invoice:string)=>`COALESCE((SELECT h.headquarters_yen FROM musubo_headquarters_charges h WHERE h.tenant_id=${invoice}.tenant_id AND julianday(h.created_at)<=julianday(${invoice}.created_at) ORDER BY julianday(h.created_at) DESC,h.rowid DESC LIMIT 1),0)`;
   const basic=(invoice:string)=>`((SELECT kind FROM musubo_pending_additions WHERE tenant_id=${invoice}.tenant_id AND stripe_invoice_id=${invoice}.id LIMIT 1) IS NOT 'linked_slot'
     AND (NOT EXISTS (SELECT 1 FROM musubo_tenant_billing tb WHERE tb.tenant_id=${invoice}.tenant_id AND tb.options_subscription_id=${invoice}.subscription_id AND tb.options_subscription_id IS NOT tb.core_subscription_id)
       AND NOT EXISTS (SELECT 1 FROM musubo_past_options_subscriptions o WHERE o.subscription_id=${invoice}.subscription_id)
-      OR (SELECT h.headquarters_yen FROM musubo_headquarters_charges h WHERE h.tenant_id=${invoice}.tenant_id AND julianday(h.created_at)<=julianday(${invoice}.created_at) ORDER BY julianday(h.created_at) DESC,h.rowid DESC LIMIT 1)>0))`;
+      AND ${invoice}.amount_paid-MAX(0,COALESCE(${invoice}.options_yen,0)-${headquarters(invoice)})>0
+      OR ${headquarters(invoice)}>0))`;
   const invoices=`SELECT bi.*,strftime('%Y-%m',bi.paid_at,'+9 hours') AS paid_month,
     (SELECT agency_id FROM (${links}) l WHERE l.tenant_id=bi.tenant_id AND l.effective_month<=strftime('%Y-%m',COALESCE(bi.paid_at,bi.created_at),'+9 hours') ORDER BY effective_month DESC,created_at DESC LIMIT 1) AS agency_id
     FROM billing_invoices bi`;
