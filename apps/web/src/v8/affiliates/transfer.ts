@@ -4,7 +4,7 @@ type Payee = { transferRequired?: boolean; bankProfileRegistered?: boolean; code
 
 export const DELETED_AFFILIATE_CODE_PREFIX = 'deleted-affiliate:'
 
-/** 個人情報を消した削除済みの紹介者か。口座情報も消去済みのため、自動振込の対象から外す。 */
+/** 個人情報を消去済みの削除済みの紹介者か。口座情報も消去済みのため、自動振込の対象から除外する。 */
 export const isDeletedAffiliate = (item: { code?: string | null } | null | undefined) =>
   Boolean(item?.code?.startsWith(DELETED_AFFILIATE_CODE_PREFIX))
 
@@ -12,7 +12,7 @@ export const isDeletedAffiliate = (item: { code?: string | null } | null | undef
 export const hasTransfer = (item: Payee) => item.transferRequired !== false
 /** 銀行用CSVで自動振込する対象か。削除済みの紹介者は手で精算するため含めない。 */
 export const hasAutomaticTransfer = (item: Payee) => hasTransfer(item) && !isDeletedAffiliate(item)
-/** 口座情報を消したため自動では振り込めず、手で精算する必要がある削除済みの紹介者か。 */
+/** 口座情報を消去済みのため自動では振り込めず、手で精算する必要がある削除済みの紹介者か。 */
 export const needsManualSettlement = (item: Payee) => hasTransfer(item) && isDeletedAffiliate(item)
 /** 振込があるのに、振込先が無い人か。0円の人と削除済みの紹介者には登録を求めない。 */
 export const lacksBank = (item: Payee) => hasAutomaticTransfer(item) && !item.bankProfileRegistered

@@ -451,9 +451,9 @@ export interface AffiliatePayoutBatch {
   createdAt: string;
   /** 銀行用CSVに出る人の数。数えていない返事では付けない。 */
   payeeCount?: number;
-  /** 口座情報を消したため銀行用CSVから外した削除済みの紹介者の件数（外した人がいる時だけ付ける）。 */
+  /** 口座情報を消去済みのため銀行用CSVの除外対象となる削除済みの紹介者の件数（該当者がいる時だけ付ける）。 */
   excludedDeletedCount?: number;
-  /** 口座情報を消したため銀行用CSVから外した削除済みの紹介者の合計額（外した人がいる時だけ付ける）。 */
+  /** 口座情報を消去済みのため銀行用CSVの除外対象となる削除済みの紹介者の合計額（該当者がいる時だけ付ける）。 */
   excludedDeletedAmount?: number;
 }
 

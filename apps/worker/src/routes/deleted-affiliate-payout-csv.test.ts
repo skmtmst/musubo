@@ -209,7 +209,7 @@ describe('削除済みの紹介者の振込用CSV除外と画面合計・除外�
     return rawToken;
   }
 
-  it('紹介者削除後も締め・取消・持越し計算を変えず、振込用CSVから削除済み紹介者を外し、画面合計＝ファイル合計＋外した額を守る', async () => {
+  it('紹介者削除後も締め・取消・持越し計算を変えず、振込用CSVから削除済み紹介者を除外し、画面合計＝ファイル合計＋除外額を守る', async () => {
     const period = {
       tenantId: TENANT_ID,
       lineAccountId: ACCOUNT_ID,
@@ -271,7 +271,7 @@ describe('削除済みの紹介者の振込用CSV除外と画面合計・除外�
     expect(closed).toMatchObject({ kind: 'created', totalAmount: 8000, conversionCount: 2 });
     if (closed.kind !== 'created') throw new Error('close failed');
 
-    // 未払いの締め一覧では CSV対象 1人・外した削除済み紹介者 1件 3,000円・合計 8,000円を返す
+    // 未払いの締め一覧では CSV対象 1人・除外対象の削除済み紹介者 1件 3,000円・合計 8,000円を返す
     const unpaidBefore = await listUnpaidAccountSettlements(db, {
       tenantId: TENANT_ID,
       lineAccountId: ACCOUNT_ID,
@@ -321,7 +321,7 @@ describe('削除済みの紹介者の振込用CSV除外と画面合計・除外�
       excludedDeletedCount: 1,
       excludedDeletedAmount: 3000,
     });
-    // 画面の合計 === ファイルの合計 + 外した額
+    // 画面の合計 === ファイルの合計 + 除外額
     expect(closed.totalAmount).toBe(createJson.data.totalAmount + createJson.data.excludedDeletedAmount);
 
     // DBの affiliate_payout_batch_lines にも削除済みの紹介者が1行も入っていない
@@ -389,7 +389,7 @@ describe('削除済みの紹介者の振込用CSV除外と画面合計・除外�
       .reduce((sum, line) => sum + Number(line.split(',').at(-1)), 0);
     expect(csvTotal + exportJson.data.excludedDeletedAmount).toBe(closed.totalAmount);
 
-    // 6. 締めた後に削除済みの紹介者の成果を取り消した時、翌月へのマイナス持越し計算も従来どおり変わらない
+    // 6. 締めた後に削除済みの紹介者の成果を却下した時、翌月へのマイナス持越し計算も従来どおり変わらない
     expect(await setConversionApproval(db, 'ce-del', 'rejected')).toBe(true);
     const nextPeriod = {
       tenantId: TENANT_ID,
@@ -401,7 +401,7 @@ describe('削除済みの紹介者の振込用CSV除外と画面合計・除外�
     expect(nextPreview.carriedDeduction).toEqual({ count: 1, amount: 3000 });
   });
 
-  it('削除済みの紹介者しかいない締めでは空の振込バッチを作らず、手で精算する案内と外した件数・金額を返す', async () => {
+  it('削除済みの紹介者しかいない締めでは空の振込バッチを作らず、手で精算する案内と除外件数・金額を返す', async () => {
     // 通常紹介者の成果を却下し、削除済みの紹介者（3,000円）だけの締めにする
     await setConversionApproval(db, 'ce-live', 'rejected');
     await deleteCustomerData(

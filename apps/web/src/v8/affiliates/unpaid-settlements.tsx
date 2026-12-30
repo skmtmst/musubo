@@ -171,7 +171,7 @@ export function UnpaidSettlements({ accountId, currentSettlementId, currentReady
                 formatYen(item.totalAmount)
               )}
             </Td>
-            <ActionCell><Button disabled={busy || loading || manualOnly} title={manualOnly ? MANUAL_ONLY_PAYOUT_REASON : undefined} onClick={() => { if (!manualOnly) void prepare(item) }}>{manualOnly ? '手で精算' : recovered.some(row => row.settlementId === item.settlementId) ? 'CSVを受け取る' : 'CSVを作る'}</Button></ActionCell>
+            <ActionCell><Button disabled={busy || loading || manualOnly} title={manualOnly ? MANUAL_ONLY_PAYOUT_REASON : undefined} onClick={() => { if (!manualOnly) void prepare(item) }}>{recovered.some(row => row.settlementId === item.settlementId) ? 'CSVを受け取る' : 'CSVを作る'}</Button></ActionCell>
           </Tr>
         })}</tbody>}
       </DataTable>}

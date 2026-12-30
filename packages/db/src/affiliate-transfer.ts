@@ -1,4 +1,4 @@
-/** 個人情報を消した紹介者に付ける識別接頭辞。口座情報も消去済みのため、自動振込の対象から外す。 */
+/** 個人情報を消去済みの紹介者に付ける識別接頭辞。口座情報も消去済みのため、自動振込の対象から除外する。 */
 export const DELETED_AFFILIATE_CODE_PREFIX = 'deleted-affiliate:';
 
 export const isDeletedAffiliateCode = (code: string | null | undefined): boolean =>
@@ -33,7 +33,7 @@ const isDeletedOwnerSql = (owner: string) =>
   `EXISTS (SELECT 1 FROM affiliates a WHERE a.id = ${owner} AND ${deletedAffiliateCondition('a')})`;
 const liveIncluded = (settlement: string) => `${included(settlement)} AND NOT ${isDeletedOwnerSql(OWNER)}`;
 const deletedIncluded = (settlement: string) => `${included(settlement)} AND ${isDeletedOwnerSql(OWNER)}`;
-/** 銀行用CSVから外した削除済みの紹介者（支払額がプラスの人）の件数と合計額。 */
+/** 銀行用CSVの除外対象となる削除済みの紹介者（支払額がプラスの人）の件数と合計額。 */
 export const excludedDeletedPayeeCountSql = (settlement: string) =>
   `(SELECT COUNT(*) FROM (SELECT 1 ${deletedIncluded(settlement)} GROUP BY ${OWNER} HAVING SUM(l.amount_minor) > 0))`;
 export const excludedDeletedAmountSql = (settlement: string) =>
@@ -43,7 +43,7 @@ export const TRANSFER_ACCOUNT_COLUMNS = 'bank_code, bank_name, branch_code, bran
 /** 人ごとに足した額。0円の人は、行があっても無くても同じに扱う。 */
 const peopleSql = (from: string) => `SELECT ${OWNER} AS person, SUM(l.amount_minor) AS amount ${from} GROUP BY 1 HAVING SUM(l.amount_minor) <> 0`;
 
-/** 締めの合計・締めの行の合計・（振込額＋削除済み紹介者として外した額）の合計が、1円も違わないか。 */
+/** 締めの合計・締めの行の合計・（振込額＋削除済み紹介者の除外額）の合計が、1円も違わないか。 */
 export const settlementAmountsAgree = (
   settlementTotal: number,
   lines: Array<{ amount_minor: number }>,
@@ -77,7 +77,7 @@ const settlementHeaderTotalSql = (b: string) => `(SELECT s.total_amount_minor FR
              WHERE s.id = ${b}.settlement_id AND s.organization_id = ${b}.organization_id AND s.line_account_id = ${b}.line_account_id)`;
 
 /**
- * 振込データの合計と行に削除済みの紹介者が1人も入っておらず、（振込データの合計＋外した額）が元の締めの合計・行の合計と1円も違わず、
+ * 振込データの合計と行に削除済みの紹介者が1人も入っておらず、（振込データの合計＋除外額）が元の締めの合計・行の合計と1円も違わず、
  * CSVに出る行が1人1行でマイナスも無いか。作った直後・書き出す前・書き出し済みにする文が、必ずこの式で決める。`b` は振込データの表の名前。
  */
 export const batchAmountsAgreeSql = (b: string) => `(NOT EXISTS (SELECT 1 ${ofBatch(`${b}.id`)} AND ${isDeletedOwnerSql(OWNER)})

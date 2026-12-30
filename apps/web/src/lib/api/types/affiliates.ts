@@ -326,9 +326,9 @@ export type AffiliatePayoutBatch = {
   lineCount: number
   /** 銀行用CSVに出る人の数。古いWorkerでは付かず、lineCount は行の数のことがある。 */
   payeeCount?: number
-  /** 口座情報を消したため振込用CSVから外した削除済みの紹介者の件数。 */
+  /** 口座情報を消去済みのため振込用CSVの除外対象となる削除済みの紹介者の件数。 */
   excludedDeletedCount?: number
-  /** 口座情報を消したため振込用CSVから外した削除済みの紹介者の合計額。 */
+  /** 口座情報を消去済みのため振込用CSVの除外対象となる削除済みの紹介者の合計額。 */
   excludedDeletedAmount?: number
   state: string
   bankFormat: string | null

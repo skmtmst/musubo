@@ -266,7 +266,7 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
       </AffiliateShell.Provider>,
     )
 
-  it('一覧・締め確認・CSV出力確認のすべてで削除済みの紹介者の額と理由を出し、画面の合計＝ファイルの合計＋外した額が一致する', async () => {
+  it('一覧・締め確認・CSV出力確認のすべてで削除済みの紹介者の額と理由を出し、画面の合計＝ファイルの合計＋除外額が一致する', async () => {
     renderView()
 
     // 1. 一覧に「削除済みの紹介者」・金額・口座情報を消去済み・手で精算が出る
@@ -301,7 +301,7 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
     })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
-    // 4. 「銀行用 CSV…」でファイルを作る時に「何件・いくらを外したか」と「締めの合計」が見える
+    // 4. 「銀行用 CSV…」でファイルを作る時に除外対象の件数・金額と「締めの合計」が見える
     const csvBtn = await screen.findByRole('button', { name: /^銀行用 CSV/ })
     expect(csvBtn).toHaveProperty('disabled', false)
     fireEvent.click(csvBtn)
