@@ -13,7 +13,7 @@ export const log=(name:string,v:any)=>{
  if(['A1','A2','A7'].includes(name)){
   if(name==='A1')expect(v.r1.ok?.deleted).toBe(true);
   if(name==='A2')expect(v.r.ok?.deleted).toBe(true);
-  if(name==='A7')for(const row of Object.values(v) as any[])expect(row.r.ok?.deleted).toBe(true);
+  if(name==='A7')for(const row of Object.values(v) as any[]){expect(row.r.ok?.deleted).toBe(true);expect(row.maxBinds).toBeLessThanOrEqual(100);expect(row.maxBind).toBeLessThan(2_000_000);}
  }
  if(name==='A5'){expect(v.d.ok?.deleted).toBe(true);expect(v.s2.wallet[0].available).toBe(0);expect(v.s3.wallet[0].available).toBe(50);}
 };

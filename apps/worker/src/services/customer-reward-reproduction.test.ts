@@ -93,3 +93,10 @@ it('注文番号の匿名照合値でも同じ注文の警告を出せる',async
  expect(queue.find(row=>row.eventId===event.id)?.sameOrderDuplicate).toBe(true);
  expect(queue.filter(row=>row.friendId.startsWith('deleted-customer:')).every(row=>row.orderNumber===null)).toBe(true);
 },T);
+it('引継ぎ後も金額行が属する店に成果を保持する',async()=>{
+ const f=await setup();mf=f.mf;const {db}=f;const {expect}=await import('vitest');
+ await db.prepare("UPDATE friends SET line_account_id='acc2' WHERE id='buyer'").run();
+ expect(await del(db,'buyer')).toMatchObject({ok:{deleted:true}});
+ expect(await db.prepare("SELECT friend_id FROM conversion_events WHERE id='e_settled'").first()).toMatchObject({friend_id:'deleted-customer:acc1'});
+ expect(await db.prepare("SELECT line_account_id FROM affiliate_reward_calculations WHERE conversion_event_id='e_settled'").first()).toMatchObject({line_account_id:'acc1'});
+},T);
