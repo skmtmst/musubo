@@ -30,3 +30,14 @@ it('大きなJSONは上限で拒否し画像と署名本文は共通入口で読
   expect(response.status).toBe(200);expect(await response.text()).toBe(raw);
  }
 });
+
+it('別名・重複項目・配列と前後の空白でも内部顧客を拒否する',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',c=>c.json({ok:true}));
+ for(const body of [{friend:' deleted-customer:a'},{friends:[{id:'deleted-customer:a'}]},{ids:['deleted-customer:a']},{lineUserId:'deleted-customer:a'}]){
+  expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'Application/JSON'},body:JSON.stringify(body)})).status).toBe(404);
+ }
+ for(const body of ['friendId=ordinary&friendId=deleted-customer%3Aa','friendIds[]=deleted-customer%3Aa'])expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'Application/X-WWW-Form-Urlencoded'},body})).status).toBe(404);
+ expect((await app.request('/api/action?friendId=ordinary&friendId=deleted-customer:a',{method:'POST'})).status).toBe(404);
+ const deep='{"x":'.repeat(5000)+'{"friendId":"deleted-customer:a"}'+'}'.repeat(5000);
+ expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:deep})).status).toBe(404);
+});

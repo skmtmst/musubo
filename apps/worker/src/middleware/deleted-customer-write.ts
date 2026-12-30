@@ -1,10 +1,22 @@
 import type { MiddlewareHandler } from 'hono';
 import { isDeletedCustomerId } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
+const FRIEND_FIELDS = new Set(['friend','friends','friendid','friendids','recipient','recipients','recipientid','recipientids','ids','lineuserid','targetfriendid','targetfriendids','sourcefriendid']);
+const normalizeField = (field:string) => field.toLowerCase().replace(/[_\[\]-]/g,'');
 function containsInternalFriend(value: unknown, field=''): boolean {
- if(typeof value==='string') return /(friend_?ids?|recipient_?ids?)$/i.test(field) && isDeletedCustomerId(value);
- if(Array.isArray(value))return value.some(item=>containsInternalFriend(item,field));
- return !!value && typeof value==='object' && Object.entries(value).some(([key,item])=>containsInternalFriend(item,key));
+ const pending:Array<{value:unknown;field:string}>=[{value,field}];
+ while(pending.length){
+  const current=pending.pop()!;
+  const key=normalizeField(current.field);
+  if(typeof current.value==='string'){
+   if(FRIEND_FIELDS.has(key) && isDeletedCustomerId(current.value.trim()))return true;
+  }else if(Array.isArray(current.value)){
+   for(const item of current.value)pending.push({value:item,field:key});
+  }else if(current.value && typeof current.value==='object'){
+   for(const [name,item] of Object.entries(current.value))pending.push({value:item,field:normalizeField(name)==='id' && FRIEND_FIELDS.has(key)?key:name});
+  }
+ }
+ return false;
 }
 /** 内部の金融記録は、個別APIや公開APIからも顧客として操作させない。 */
 export const deletedCustomerWriteBoundary: MiddlewareHandler<Env> = async(c,next)=>{
@@ -30,9 +42,9 @@ export const deletedCustomerWriteBoundary: MiddlewareHandler<Env> = async(c,next
   const bytes=new Uint8Array(size);let offset=0;
   for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
   const text=new TextDecoder().decode(bytes);
-  if(form)body=Object.fromEntries(new URLSearchParams(text));
+  if(form)body=Array.from(new URLSearchParams(text),([key,value])=>({[key]:value}));
   else try{body=JSON.parse(text);}catch{body=null;}
  }
- if(path.some(isDeletedCustomerId) || containsInternalFriend(body) || containsInternalFriend(c.req.query()))return c.json({success:false,error:'友だちが見つかりません'},404);
+ if(path.some(isDeletedCustomerId) || containsInternalFriend(body) || Array.from(new URL(c.req.url).searchParams).some(([key,value])=>containsInternalFriend(value,key)))return c.json({success:false,error:'友だちが見つかりません'},404);
  await next();
 };
