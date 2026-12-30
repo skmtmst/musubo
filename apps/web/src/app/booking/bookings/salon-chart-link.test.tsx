@@ -312,6 +312,11 @@ describe('サロンのカルテ：予約詳細3か所からのカルテ入口と
     fireEvent.click(rowCells.find((el) => el.closest('tr'))!.closest('tr')!)
     const drawerLink = await screen.findByRole('link', { name: 'この予約のカルテを開く' })
     expect(drawerLink.getAttribute('href')).toBe(expectedHref)
+    const rescheduleLink = screen.getByRole('link', { name: '日時を変更する' })
+    const completeBtn = screen.getByRole('button', { name: '来店にする' })
+    const footerRow = rescheduleLink.closest('[data-button-row]')
+    expect(footerRow).toBeTruthy()
+    expect(completeBtn.closest('[data-button-row]')).toBe(footerRow)
     drawer.unmount()
 
     // 3. 予約詳細画面（BookingDetailScreen）

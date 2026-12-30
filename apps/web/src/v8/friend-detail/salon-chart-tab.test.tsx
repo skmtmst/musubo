@@ -14,6 +14,7 @@ import type {
   SalonChartPermissions,
 } from '@/lib/api/salon-charts'
 import ToastHost, { clearToastsForTest } from '@/components/shared/toast'
+import { findSiblingZeroGaps } from './salon-chart-model'
 import SalonChartTab from './salon-chart-tab'
 import FriendDetailV8 from './detail'
 
@@ -1155,5 +1156,224 @@ describe('サロンのカルテ：友だち詳細の「カルテ」タブ', () =
     fireEvent.click(within(noteDialog).getByRole('button', { name: '保存する' }))
     expect(await within(noteDialog).findByRole('button', { name: '違いを比べる' })).toBeTruthy()
     expect(within(noteDialog).getByDisplayValue('手元で追記した最新の注意メモ')).toBeTruthy()
+  })
+
+  it('前の店と閲覧のみの画面では文字を薄くせず「変更できません」札を並べず、来店日を日本語表記にし、履歴はサーバーの新しい順を保つ', async () => {
+    const currentItem = makeReadableItem({
+      id: 'chart-current-new',
+      visitDate: '2026-12-29',
+      menuSummary: '現店の年末メンテナンスカット',
+    })
+    const prevItem = makeReadableItem({
+      id: 'chart-prev-aug',
+      lineAccountId: 'acc-prev',
+      isFromPreviousStore: true,
+      previousStoreName: '表参道旧店',
+      previousStoreLabel: '前の店：表参道旧店',
+      visitDate: '2026-08-18',
+      menuSummary: '旧店の酸性ストレート',
+      canEdit: false,
+      canArchive: true,
+    })
+    const prevDetail = makeDetail({
+      id: 'chart-prev-aug',
+      lineAccountId: 'acc-prev',
+      accountName: '表参道旧店',
+      isFromPreviousStore: true,
+      previousStoreName: '表参道旧店',
+      previousStoreLabel: '前の店：表参道旧店',
+      visitDate: '2026-08-18',
+      menuSummary: '旧店の酸性ストレート',
+      treatmentSummary: '旧店で記録した施術メモ',
+      canEdit: false,
+      canArchive: true,
+    })
+
+    mocks.overview.mockResolvedValueOnce({
+      success: true,
+      data: makeOverview({
+        items: [currentItem, prevItem],
+        selectedChart: prevDetail,
+        selection: { status: 'selected', chartId: 'chart-prev-aug', bookingId: null, message: null },
+      }),
+    })
+
+    const first = render(
+      <SalonChartTab
+        friendId="friend-1"
+        accountId="acc-salon"
+        initialChartId="chart-prev-aug"
+        initialBookingId={null}
+      />,
+    )
+
+    expect(await screen.findByDisplayValue('旧店で記録した施術メモ')).toBeTruthy()
+
+    // 1. サーバーの順（12/29 → 8/18）をそのまま保ち、選択中の 8/18 を勝手に上へ並べ替えない
+    const list = screen.getByRole('list', { name: '来店カルテの履歴' })
+    const entries = within(list).getAllByRole('listitem')
+    expect(entries).toHaveLength(2)
+    expect(entries[0]!.textContent).toContain('現店の年末メンテナンスカット')
+    expect(entries[1]!.textContent).toContain('旧店の酸性ストレート')
+    expect(within(entries[1]!).getByRole('button').getAttribute('aria-current')).toBe('true')
+
+    // 2. 来店日はハイフン区切りではなく曜日つきの日本語日付で出す
+    expect(screen.getByDisplayValue('2026年8月18日（火）')).toBeTruthy()
+    expect(screen.queryByDisplayValue('2026-08-18')).toBeNull()
+
+    // 3. 各欄に「変更できません」の札を付けず、上部の案内1回だけにする
+    expect(screen.queryByText('変更できません')).toBeNull()
+    expect(
+      screen.getByText('前の店：表参道旧店で記録されたカルテのため、閲覧のみできます。'),
+    ).toBeTruthy()
+
+    // 4. 読むための文字欄には薄暗いロック属性や disabled を付けない
+    for (const label of ['この記録を見られる人の範囲', '来店日', '担当スタッフ', 'メニュー', '施術内容']) {
+      const control = screen.getByLabelText(label) as HTMLInputElement | HTMLTextAreaElement
+      expect(control.disabled).toBe(false)
+      expect(control.hasAttribute('data-permission-locked')).toBe(false)
+    }
+    first.unmount()
+
+    // 5. 閲覧のみスタッフでも文字欄は普通の濃さで読め、ボタンだけがロック状態になる
+    mocks.role.current = 'viewer'
+    mocks.overview.mockResolvedValueOnce({
+      success: true,
+      data: makeOverview({
+        selectedChart: makeDetail({
+          visitDate: '2026-12-24',
+          canEdit: false,
+          canArchive: false,
+        }),
+        permissions: makePermissions({
+          readOnly: true,
+          canCreate: false,
+          canEditNote: false,
+          canBypassAssignedRestriction: false,
+          canManageRestrictedStaffAssignment: false,
+          canArchive: false,
+        }),
+      }),
+    })
+
+    render(
+      <SalonChartTab
+        friendId="friend-1"
+        accountId="acc-salon"
+        initialChartId={null}
+        initialBookingId={null}
+      />,
+    )
+
+    expect(await screen.findByDisplayValue('2026年12月24日（木）')).toBeTruthy()
+    expect(screen.queryByText('変更できません')).toBeNull()
+    for (const label of ['この記録を見られる人の範囲', '来店日', '担当スタッフ', 'メニュー', '施術内容']) {
+      const control = screen.getByLabelText(label) as HTMLInputElement | HTMLTextAreaElement
+      expect(control.disabled).toBe(false)
+      expect(control.hasAttribute('data-permission-locked')).toBe(false)
+    }
+    expect(
+      screen.getByRole('button', { name: 'カルテを保存する' }).hasAttribute('data-permission-locked'),
+    ).toBe(true)
+  })
+
+  it('カード縦積み・写真1重枠とcompact追加枠・折り返し時の先頭「／」防止・保存ボタンの✓印・複数行欄の自動伸長・隙間0検出が機能する', async () => {
+    mocks.overview.mockResolvedValueOnce({
+      success: true,
+      data: makeOverview({
+        selectedChart: makeDetail({
+          staffName: 'チーフスタイリスト 高橋 彩乃（表参道・青山エリア統括）',
+          nextProposal:
+            '次回は2月中旬頃（約1.5か月後）に根元のリタッチと、冬の乾燥対策の集中保湿トリートメントをご案内する。',
+        }),
+        staffOptions: [
+          {
+            id: 'staff-sato',
+            displayName: 'チーフスタイリスト 高橋 彩乃（表参道・青山エリア統括）',
+            isSelf: true,
+          },
+        ],
+      }),
+    })
+
+    const { container } = render(
+      <SalonChartTab
+        friendId="friend-1"
+        accountId="acc-salon"
+        initialChartId={null}
+        initialBookingId={null}
+      />,
+    )
+
+    expect(await screen.findByDisplayValue('カット＋カラー＋保湿トリートメント')).toBeTruthy()
+
+    // 1. 毎回の注意・来店履歴・右のカルテの親 Card がすべて縦フレックス（gap が効く形）になっていること
+    const noteHeading = screen.getByRole('heading', { name: '毎回の注意（固定）' })
+    const historyHeading = screen.getByRole('heading', { name: '来店履歴' })
+    const chartHeading = screen.getByRole('heading', { name: '2026年12月24日（木）のカルテ' })
+    for (const heading of [noteHeading, historyHeading, chartHeading]) {
+      const cardEl = heading.closest('[data-design-part="card"]')
+      expect(cardEl).toBeTruthy()
+      expect(cardEl?.hasAttribute('data-card-spacing')).toBe(true)
+      expect(cardEl?.className).toContain('vertical')
+    }
+    // 毎回の注意の見出しがカード内の二重左右余白を持たない content ヘッダであること
+    expect(noteHeading.closest('[data-design-node="t0jk8p"]')?.className).toContain('headerContent')
+
+    // 2. 見出し下の「時刻／担当／予約」で、どの塊も先頭が「／」から始まらないこと
+    const subParagraph = chartHeading.parentElement?.nextElementSibling
+    expect(subParagraph?.tagName).toBe('P')
+    const subChunks = Array.from(subParagraph?.children ?? [])
+    expect(subChunks.length).toBe(3)
+    for (const chunk of subChunks) {
+      expect(chunk.textContent?.trim().startsWith('／')).toBe(false)
+    }
+
+    // 3. 写真は1重の Card 枠（入れ子 Card なし・余白重ねなし）で、追加枠 MediaSlot は compact サイズであること
+    const enlargeBtn = await screen.findByRole('button', { name: '「仕上がり（後ろ）」を拡大表示' })
+    expect(enlargeBtn.getAttribute('data-design-part')).toBe('card')
+    expect(enlargeBtn.getAttribute('data-card-padding')).toBe('rows')
+    expect(enlargeBtn.parentElement?.closest('[data-design-part="card"]')).toBe(
+      chartHeading.closest('[data-design-part="card"]'),
+    )
+    const addSlot = container.querySelector('[data-media-slot]')
+    expect(addSlot?.getAttribute('data-size')).toBe('compact')
+
+    // 4. ［カルテを保存する］ボタンに ✓ アイコン（svg）が付いていること
+    const saveBtn = screen.getByRole('button', { name: 'カルテを保存する' })
+    expect(saveBtn.querySelector('svg')).toBeTruthy()
+
+    // 5. 複数行テキスト欄が中身（scrollHeight）に合わせて自動で高さを伸ばすこと
+    const proposalArea = screen.getByLabelText('次回の提案') as HTMLTextAreaElement
+    Object.defineProperty(proposalArea, 'scrollHeight', { configurable: true, get: () => 216 })
+    Object.defineProperty(proposalArea, 'offsetHeight', { configurable: true, get: () => 120 })
+    Object.defineProperty(proposalArea, 'clientHeight', { configurable: true, get: () => 118 })
+    fireEvent.change(proposalArea, {
+      target: {
+        value:
+          '次回は2月中旬頃に根元のリタッチと集中保湿トリートメントをご案内し、春先はシアーベージュも提案する。',
+      },
+    })
+    expect(proposalArea.style.height).toBe('218px')
+
+    // 6. 隙間0検出（文字の行と箱の縦接触・引き出しボタンの横接触をすべて検出し、共通余白で0件になること）
+    expect(
+      findSiblingZeroGaps([
+        { label: '黄色い注意箱', left: 280, top: 320, right: 568, bottom: 420 },
+        { label: '店舗スタッフ全員に共有＋編集する', left: 280, top: 420, right: 568, bottom: 452 },
+      ]),
+    ).toHaveLength(1)
+    expect(
+      findSiblingZeroGaps([
+        { label: '日時を変更する', left: 1096, top: 1020, right: 1208, bottom: 1056 },
+        { label: '来店にする', left: 1208, top: 1020, right: 1298, bottom: 1056 },
+      ]),
+    ).toHaveLength(1)
+    expect(
+      findSiblingZeroGaps([
+        { label: '黄色い注意箱', left: 280, top: 320, right: 568, bottom: 420 },
+        { label: '店舗スタッフ全員に共有＋編集する', left: 280, top: 432, right: 568, bottom: 464 },
+      ]),
+    ).toHaveLength(0)
   })
 })
