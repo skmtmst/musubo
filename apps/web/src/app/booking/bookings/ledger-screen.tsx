@@ -82,6 +82,7 @@ import ContextMenu from '@/components/shared/context-menu'
 
 import BookingDetailV8 from './booking-detail'
 import { bookedRequestPriceLabel } from './detail/detail-model'
+import { salonChartBookingHref } from '@/v8/friend-detail/public/salon-chart-link/index'
 
 import { BookingChargesSection } from '@/v8/booking-payments/public/booking-charges/index'
 
@@ -672,6 +673,21 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
               <DetailRow label={`${words.person}からのご希望`}>
                 {activeBooking.customer_note ?? <span className="text-ink-faint">記入なし</span>}
               </DetailRow>
+              {usageStyle === 'salon' ? (
+                <DetailRow label="カルテ">
+                  {activeBooking.friend_id ? (
+                    <Button
+                      variant="secondary"
+                      size="compact"
+                      href={salonChartBookingHref(activeBooking.friend_id, activeBooking.id)}
+                    >
+                      この予約のカルテを開く
+                    </Button>
+                  ) : (
+                    <span className="text-ink-faint">LINEの友だちと紐づくとカルテを開けます</span>
+                  )}
+                </DetailRow>
+              ) : null}
               {/* この組（B5・Nx1kq）と お支払い（B1・Ae1W1・fom2A）。口が無い・対象でない予約は出さない。 */}
               {selectedAccountId ? <div className="mt-3 flex flex-col gap-3">
                 <BookingChargesSection accountId={selectedAccountId} bookingId={activeBooking.id} customerName={activeBooking.friend_name ?? words.person}

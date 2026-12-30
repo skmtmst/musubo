@@ -668,6 +668,8 @@
     "v8/friend-detail/overview-tab.tsx",
     "v8/friend-detail/reminders-tab.tsx",
     "v8/friend-detail/rich-menu-tab.tsx",
+    "v8/friend-detail/salon-chart-note-card.tsx",
+    "v8/friend-detail/salon-chart-tab.tsx",
     "v8/friend-detail/scenario-tab.tsx",
     "v8/friend-detail/timeline.ts"
   ],
