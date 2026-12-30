@@ -481,15 +481,21 @@ describe('保存と一覧再取得の整合性', () => {
   it('保管後の読み直し中に注意を保存しても、保管したカルテが閉じる', async () => {
     await openLatest(); mocks.archive.mockResolvedValue({ success: true, data: {} }); mocks.overview.mockImplementation((_f: string, p: never) => abortable(p, 5000, afterArchive)); await doArchive(); mocks.overview.mockResolvedValue({ success: true, data: { ...afterArchive().data, note: newNote() } }); await saveNoteViaDialog(); say('Q1d 書ける', canWrite(), '知らせ', texts().includes(BANNER)); expect(canWrite()).toBe(false)
   })
-  it.each([1, 2])('版%sでも内容が異なる新規の結果不明→ほかの人が更新→同じ内容で再送した時、ほかの人の内容を古い文で隠さない', async (lockVersion) => {
+  it.each([{ lockVersion: 1, reconcile: false }, { lockVersion: 2, reconcile: false }, { lockVersion: 1, reconcile: true }, { lockVersion: 2, reconcile: true }])('版$lockVersion・照合$reconcileでも内容が異なる新規の結果不明→ほかの人が更新→同じ内容で再送した時、ほかの人の内容を古い文で隠さない', async ({ lockVersion, reconcile }) => {
     await openLatest(); fireEvent.click(screen.getByRole('button', { name: '来店を追加' })); fireEvent.change(await screen.findByPlaceholderText(NEW_PLACEHOLDER), { target: { value: '自分の文' } })
     mocks.create.mockRejectedValueOnce(new ApiError(503, 'x')); await save()
     const now = makeDetail({ id: 'saved', lockVersion, treatmentSummary: 'ほかの人が直した文', cautionNote: 'かぶれあり・使用中止', bookingId: null, photos: [] })
+    if (reconcile) mocks.create.mockRejectedValueOnce(new ApiError(409, 'conflict', 'idempotency_conflict'))
     mocks.create.mockResolvedValue({ success: true, data: { chart: now, replayed: true } }); mocks.overview.mockResolvedValue({ success: true, data: makeOverview({ items: [makeReadableItem({ id: 'saved' }), ...listItems], selectedChart: now }) }); await save()
     say('Q2 自分の文', Boolean(screen.queryByDisplayValue('自分の文')), 'ほかの人の文', Boolean(screen.queryByDisplayValue('ほかの人が直した文')), '保存した知らせ', texts().includes('カルテを保存しました'), '競合の案内', /ほかの人|別の人/.test(texts()))
     expect(screen.getByDisplayValue('自分の文')).toBeTruthy()
     expect(texts()).toMatch(/ほかの人|別の人/)
     expect(texts()).not.toContain('カルテを保存しました')
+    fireEvent.click(screen.getByRole('button', { name: '違いを比べる' }))
+    await settle()
+    expect(texts()).toContain('ほかの人が直した文')
+    expect(texts()).toContain('かぶれあり・使用中止')
+    expect(screen.getByDisplayValue('自分の文')).toBeTruthy()
   })
   it('読み直しが失敗し続ける間、再試行の待ち時間にも古い注意だけを見せない', async () => {
     await openLatest(); mocks.overview.mockRejectedValue(new ApiError(503, 'x')); await saveNoteViaDialog(); expect(texts()).toContain(BANNER); const d = defer<unknown>(); mocks.overview.mockReturnValue(d.promise); fireEvent.click(screen.getAllByRole('button', { name: /もう一度/ })[0]!); await settle()

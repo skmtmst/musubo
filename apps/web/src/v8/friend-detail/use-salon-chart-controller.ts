@@ -76,7 +76,7 @@ function extractConflictRecord(error: unknown): { currentRecord: SalonChartDetai
   return { currentRecord, updatedAt }
 }
 
-function matchesSubmittedChart(chart: SalonChartDetail, payload: Parameters<typeof salonChartsApi.create>[1]): boolean {
+function matchesSubmittedRecord(chart: SalonChartDetail, payload: Parameters<typeof salonChartsApi.create>[1]): boolean {
   const actual = {
     bookingId: chart.bookingId, staffId: chart.staffId, visitDate: chart.visitDate,
     visitTimeLabel: chart.visitTimeLabel, menuSummary: chart.menuSummary,
@@ -843,7 +843,7 @@ export function useSalonChartController({
           setSaveError(res.error || 'カルテを保存できませんでした。もう一度お試しください。')
           return
         }
-        if (res.data.replayed && !matchesSubmittedChart(res.data.chart, payload)) {
+        if (res.data.replayed && !matchesSubmittedRecord(res.data.chart, payload)) {
           conflictChartRef.current = res.data.chart
           conflict.mark(res.data.chart.updatedAt)
           return
@@ -926,7 +926,7 @@ export function useSalonChartController({
             const replay = await salonChartsApi.create(friendId, createAttemptRef.current, idempotencyKeyRef.current, { accountId })
             if (!mountedRef.current || generationAtStart !== scopeRef.current.generation) return
             if (replay.success) {
-              if (!matchesSubmittedChart(replay.data.chart, createAttemptRef.current)) {
+              if (!matchesSubmittedRecord(replay.data.chart, createAttemptRef.current)) {
                 conflictChartRef.current = replay.data.chart
                 conflict.mark(replay.data.chart.updatedAt)
                 return
