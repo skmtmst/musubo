@@ -227,13 +227,13 @@ function FriendDetailV8Inner() {
     ...data.fields.filter(f => (data.values[f.id] ?? '') !== (f.value ?? '')).map(f => `${f.name}: ${data.values[f.id] ?? ''}`),
     ...(chartDraftScope.current === chartScope ? [chartDraftCopy.current] : []),
   ].filter(Boolean).join('\n')
-  const copyDraft = protectedCopy ? <><p>書きかけの内容が残っています。必要ならコピーしてから戻ってください。</p><CopyTextButton value={protectedCopy} variant="secondary" size="standard" label="下書きをコピーする" aria-label="下書きをコピーする" /></> : null
+  const copyDraft = protectedCopy ? <CopyTextButton value={protectedCopy} variant="secondary" size="standard" label="下書きをコピーする" aria-label="下書きをコピーする" /> : null
   if (!data.loading && data.loadForbidden) {
     // 403 は見つからない案内より先に分ける（監査 228-003）。押しても直らないので再試行は出さない。
-    return <TargetMissing kind="error" title="この友だちを見る権限がありません" onRetry={() => void data.loadFriend()} description={forbiddenMessageForRole(staffRole, 'store', { error: data.loadForbiddenError })} backHref="/friends" backLabel="友だち一覧へ戻る" action={copyDraft ? <>{copyDraft}<Button variant="secondary" onClick={() => void data.loadFriend()}>もう一度読み込む</Button><Button variant="secondary" href="/friends">友だち一覧へ戻る</Button></> : undefined} />
+    return <TargetMissing kind="error" title="この友だちを見る権限がありません" onRetry={() => void data.loadFriend()} description={`${forbiddenMessageForRole(staffRole, 'store', { error: data.loadForbiddenError })}${protectedCopy ? ' 書きかけの内容が残っています。必要ならコピーしてから戻ってください。' : ''}`} backHref="/friends" backLabel="友だち一覧へ戻る" actionLayout="row" action={copyDraft ? <>{copyDraft}<Button variant="secondary" onClick={() => void data.loadFriend()}>もう一度読み込む</Button><Button variant="secondary" href="/friends">友だち一覧へ戻る</Button></> : undefined} />
   }
   if (!data.loading && (data.friendMissing || (!data.error && !friend))) {
-    return <TargetMissing kind="not-found" title="この友だちは見つかりません" description="削除されたか、別の LINE アカウントの人です。一覧から選び直してください。" accountName={selectedAccount?.name} backHref="/friends" backLabel="友だち一覧へ戻る" action={copyDraft ? <>{copyDraft}<Button variant="secondary" href="/friends">友だち一覧へ戻る</Button></> : undefined} />
+    return <TargetMissing kind="not-found" title="この友だちは見つかりません" description={`削除されたか、別の LINE アカウントの人です。一覧から選び直してください。${protectedCopy ? ' 書きかけの内容が残っています。必要ならコピーしてから戻ってください。' : ''}`} accountName={selectedAccount?.name} backHref="/friends" backLabel="友だち一覧へ戻る" actionLayout="row" action={copyDraft ? <>{copyDraft}<Button variant="secondary" href="/friends">友だち一覧へ戻る</Button></> : undefined} />
   }
   if (!data.loading && !friend) {
     return <TargetMissing kind="error" title="友だちを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => data.loadFriend()} />
