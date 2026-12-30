@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { getAffiliates, getAffiliateById, updateAffiliate, getAffiliateByFriendId, createAffiliateLink, saveAffiliateBankProfile, previewAffiliateAccountSettlement } from '@line-crm/db';
+import { setConversionApproval, createAffiliate, getAffiliates, getAffiliateById, updateAffiliate, getAffiliateByFriendId, createAffiliateLink, saveAffiliateBankProfile, previewAffiliateAccountSettlement } from '@line-crm/db';
 import { deleteCustomerData } from './customer-data-deletion.js';
 import { rewardDeletionFixture, ins, all, period } from '../test-utils/customer-reward-deletion-fixture.js';
 vi.mock('./affiliate-notifier.js',()=>({notifyAffiliateApproval:vi.fn(async()=>{})}));
@@ -42,4 +42,32 @@ for(const customerFirst of [true,false])it(`別店舗の顧客と紹介者の削
  expect(await all(db,'SELECT id,amount_minor FROM affiliate_reward_entries ORDER BY id')).toEqual(money);
  expect(await db.prepare("SELECT affiliate_id FROM conversion_events WHERE id='e_other'").first()).toEqual({affiliate_id:'afA'});
  expect(await db.prepare("SELECT id FROM affiliates WHERE id='afB' AND code='codeB'").first()).toEqual({id:'afB'});
+},120000);
+
+it('紹介者を消した後も承認待ちの額と予約接頭辞の拒否を保つ',async()=>{
+ fixture=await rewardDeletionFixture();const {db}=fixture;
+ await remove('partner');
+ await setConversionApproval(db,'e_pending','approved');
+ expect(await db.prepare("SELECT amount_minor FROM affiliate_reward_calculations WHERE conversion_event_id='e_pending'").first()).toEqual({amount_minor:500});
+ await expect(createAffiliate(db,{tenantId:'t1',lineAccountId:'acc1',name:'入力',code:'deleted-affiliate:manual'})).rejects.toThrow('affiliate_code_reserved');
+},120000);
+it('読取直後に匿名化されてもリンクを追加しない',async()=>{
+ fixture=await rewardDeletionFixture();const {db}=fixture;
+ const before=await all(db,'SELECT id FROM affiliate_links ORDER BY id');
+ const guarded=new Proxy(db,{get(target,key){
+  if(key==='prepare')return (sql:string)=>{
+   const wrap=(statement:D1PreparedStatement):D1PreparedStatement=>new Proxy(statement,{get(row,method){
+    if(method==='bind')return (...values:unknown[])=>wrap(row.bind(...values));
+    if(method==='first' && sql.startsWith('SELECT line_account_id FROM affiliates'))return async()=>{
+     const found=await row.first();
+     await db.prepare("UPDATE affiliates SET code='deleted-affiliate:afA',friend_id=NULL,is_active=0 WHERE id='afA'").run();return found;
+    };
+    const value=Reflect.get(row,method);return typeof value==='function'?value.bind(row):value;
+   }});
+   return wrap(target.prepare(sql));
+  };
+  const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value;
+ }});
+ await expect(createAffiliateLink(guarded,{affiliateId:'afA',lineAccountId:'acc1',label:'保存しない'})).rejects.toThrow();
+ expect(await all(db,'SELECT id FROM affiliate_links ORDER BY id')).toEqual(before);
 },120000);
