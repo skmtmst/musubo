@@ -70,7 +70,7 @@ vi.mock('@/v8/affiliates/display', async original => ({
 
 import AffiliatesPage from './page'
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'acc-1' }) }))
-vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => fixture.readonly ? 'staff' : 'owner', canManageRole: (role: string) => role === 'owner' }))
+vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => fixture.readonly ? 'staff' : 'owner', canManageRole: (role: string) => role === 'owner', canAdministerRole: (role: string) => role === 'owner' }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams(), usePathname: () => '/affiliates' }))
 

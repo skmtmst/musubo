@@ -1,4 +1,5 @@
 import { containsText } from '../text-search.js';
+import { liveCustomerCondition } from '../deleted-customer.js';
 import { sqlIdSet } from '../id-queries.js';
 import { type MileageAdminOverview } from './types.js';
 import { ensureDefaultMileageProgram } from './program.js';
@@ -61,7 +62,7 @@ export async function getMileageAdminOverview(
       FROM friends f
       LEFT JOIN users u ON u.id = f.user_id
       LEFT JOIN line_accounts la ON la.id = f.line_account_id
-     WHERE (? IS NULL OR f.line_account_id = ?)
+     WHERE (? IS NULL OR f.line_account_id = ?) AND ${liveCustomerCondition('f')}
      GROUP BY 1
   ), wallet AS (
     SELECT CASE

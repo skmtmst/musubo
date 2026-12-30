@@ -22,6 +22,8 @@ import { PageFrame } from '@/components/templates/page-frame'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { useAccount } from '@/contexts/account-context'
 import { useFeatureVisibility } from '@/lib/use-feature-visibility'
+import { api } from '@/lib/api'
+import { formatYen } from '@/lib/format'
 import { formatDay } from '@/lib/format'
 import { knownValue } from '@/lib/known-value'
 import { useFriendDetail } from './use-friend-detail'
@@ -104,6 +106,13 @@ function FriendDetailV8Inner() {
   }
   const currentScope = deletionScope.current
   const [deletionContext, setDeletionContext] = useState<{ scope: typeof currentScope; ticket: object; targetAccountId: string; friendName: string } | null>(null)
+  const [paymentWarning,setPaymentWarning]=useState<{scope:typeof currentScope;amount:number;pendingCount:number;receivedAmount?:number;failedAmount?:number;failed?:boolean}|null>(null)
+  useEffect(()=>{
+    if(!deletion.target || deletionContext?.scope!==currentScope)return
+    let active=true;setPaymentWarning(null)
+    api.friends.deletionWarning(friendId).then(result=>{if(active)setPaymentWarning(result.success?{scope:currentScope,...result.data}:{scope:currentScope,amount:0,pendingCount:0,failed:true})}).catch(()=>{if(active)setPaymentWarning({scope:currentScope,amount:0,pendingCount:0,failed:true})})
+    return ()=>{active=false}
+  },[deletion.target,deletionContext,currentScope,friendId])
   const deletionTicket = useRef<object | null>(null)
   const deletionMounted = useRef(false)
   const canDelete = useRef(perms.manage); canDelete.current = perms.manage
@@ -163,6 +172,7 @@ function FriendDetailV8Inner() {
     ...(perms.manage ? [{ id: 'delete-friend-data', label: '友だちのデータを削除する', tone: 'danger' as const, onSelect: () => {
       if (!deletionMounted.current || !canDelete.current || deletion.busy || currentScope !== deletionScope.current || data.loading || !friend || friend.id !== friendId) return
       const ticket = {}; deletionTicket.current = ticket
+      setPaymentWarning(null)
       setDeletionContext({ scope: currentScope, ticket, targetAccountId: friend.lineAccountId ?? '', friendName: friend.displayName })
       deletion.open({ id: friendId, name: 'この友だちのデータ', kind: 'friend_data', path: `/api/friends/${encodeURIComponent(friendId)}/data` })
     } }] : []),
@@ -294,9 +304,9 @@ function FriendDetailV8Inner() {
       {scenario.dialog}
       <ConfirmDialog open={deletion.target !== null && deletionContext?.scope === currentScope} title="友だちのデータを削除しますか？" deleteName="この友だちのデータ"
         description="お客さまから削除の依頼を受けた場合に実行してください。次の顧客データを削除します。元に戻せません。監査・支払・審査の記録と外部サービスのデータは残ります。"
-        destructive confirmDisabled={deletion.blocked} busy={deletion.busy} busyLabel="削除中…" error={deletion.error}
+        destructive confirmDisabled={deletion.blocked || !paymentWarning || paymentWarning.scope !== currentScope} busy={deletion.busy} busyLabel="削除中…" error={deletion.error}
         onConfirm={() => {
-          if (!deletionMounted.current || !canDelete.current || !deletionContext || deletionContext.scope !== deletionScope.current || deletionContext.ticket !== deletionTicket.current) return
+          if (!paymentWarning || paymentWarning.scope !== currentScope || !deletionMounted.current || !canDelete.current || !deletionContext || deletionContext.scope !== deletionScope.current || deletionContext.ticket !== deletionTicket.current) return
           deletionTicket.current = null
           void deletion.confirm()
         }} onCancel={() => {
@@ -304,6 +314,9 @@ function FriendDetailV8Inner() {
           deletionTicket.current = null; deletion.close()
         }}>
         {deletionContext ? <OperationTargetSummary accounts={[{ id: deletionContext.targetAccountId }]} externalTarget={{ label: '友だち', name: deletionContext.friendName }} /> : null}
+        {!paymentWarning || paymentWarning.scope!==currentScope ? <Notice tone="info" message="未払いの報酬を確かめています。" /> : paymentWarning.failed ? <Notice tone="warn" message="未払いの報酬を確かめられませんでした。口座は消去します。受け取ったCSVに含まれる分の名前は控えに残します。先に支払いを確認するか、控えを取ってください。" /> : (paymentWarning.amount-(paymentWarning.failedAmount??0))>0 || paymentWarning.pendingCount>0 ? <Notice tone="warn" message={`未払いの報酬 ${formatYen(paymentWarning.amount-(paymentWarning.failedAmount??0))}${paymentWarning.pendingCount>0 ? `・承認待ち ${paymentWarning.pendingCount}件（金額未確定）` : ''}。削除すると名前と口座が消え、誰への支払いか分からなくなります。先に払うか、控えを取ってください。`} /> : null}
+        {(paymentWarning?.failedAmount ?? 0) > 0 ? <Notice tone="warn" message={`振込ができていない報酬 ${formatYen(paymentWarning?.failedAmount ?? 0)}。手で精算してください。名前は控えに残し、口座を消します。`} /> : null}
+        {(paymentWarning?.receivedAmount ?? 0) > 0 ? <Notice tone="warn" message={`銀行用CSVに入っていて振込済みかもしれない額 ${formatYen(paymentWarning?.receivedAmount ?? 0)}。振り込んだか確かめてください。名前は控えに残し、口座を消します。`} /> : null}
         <ul>
           <li>プロフィール・情報欄・タグとの紐付け・メモ</li>
           <li>トークと送信待ち・配信・予約などの顧客記録</li>

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 
 // 外部通信なしで push 内容を検証するため、LINE SDK の全インスタンスで同じ観測関数を使う。
 const pushMessage = vi.fn().mockResolvedValue({});
@@ -108,7 +109,7 @@ describe('notifyAffiliate', () => {
 
 describe('notifyAffiliateFriendAdd', () => {
   beforeEach(() => {
-    dbMocks.getAffiliateById.mockResolvedValue({ id: 'aff-1', friend_id: 'fr-1' });
+    dbMocks.getAffiliateById.mockResolvedValue({ id: 'aff-1', friend_id: 'fr-1', tenant_id: DEFAULT_TENANT_ID });
     dbMocks.getFriendById.mockResolvedValue({
       id: 'fr-1',
       line_user_id: 'Uaaa',
@@ -133,7 +134,7 @@ describe('notifyAffiliateFriendAdd', () => {
 
 describe('notifyAffiliateApproval', () => {
   beforeEach(() => {
-    dbMocks.getAffiliateById.mockResolvedValue({ id: 'aff-1', friend_id: 'fr-1' });
+    dbMocks.getAffiliateById.mockResolvedValue({ id: 'aff-1', friend_id: 'fr-1', tenant_id: DEFAULT_TENANT_ID });
     dbMocks.getFriendById.mockResolvedValue({
       id: 'fr-1',
       line_user_id: 'Uaaa',
@@ -160,7 +161,7 @@ describe('notifyAffiliateApproval', () => {
 });
 
 it('承認通知のLINE失敗は呼出元へ伝え、同じ承認の再試行を可能にする', async () => {
-  dbMocks.getAffiliateById.mockResolvedValue({ id: 'aff-1', friend_id: 'friend' });
+  dbMocks.getAffiliateById.mockResolvedValue({ id: 'aff-1', friend_id: 'friend', tenant_id: DEFAULT_TENANT_ID });
   dbMocks.getFriendById.mockResolvedValue({ line_user_id: 'Ufriend', line_account_id: null });
   pushMessage.mockRejectedValueOnce(new Error('push unavailable'));
   await expect(notifyAffiliateApproval(DB, env, 'aff-1', 'Offer', 100)).rejects.toThrow('push unavailable');
@@ -168,9 +169,20 @@ it('承認通知のLINE失敗は呼出元へ伝え、同じ承認の再試行を
   expect(pushMessage).toHaveBeenCalledTimes(2);
 });
 
+it('送る前に止まった失敗と、送る相手がいない時を、LINEの失敗と分けて返す', async () => {
+  dbMocks.getAffiliateById.mockRejectedValueOnce(new Error('D1 busy'));
+  await expect(notifyAffiliateApproval(DB, env, 'aff-1', 'Offer', 100)).rejects.toMatchObject({ notStarted: true });
+  dbMocks.getAffiliateById.mockResolvedValue({ id: 'aff-1', friend_id: null });
+  await expect(notifyAffiliateApproval(DB, env, 'aff-1', 'Offer', 100)).resolves.toBe('skipped');
+  dbMocks.getAffiliateById.mockResolvedValue({ id: 'aff-1', friend_id: 'friend', tenant_id: DEFAULT_TENANT_ID });
+  dbMocks.getFriendById.mockResolvedValue({ line_user_id: 'Ufriend', line_account_id: null });
+  pushMessage.mockRejectedValueOnce(new Error('push unavailable'));
+  await expect(notifyAffiliateApproval(DB, env, 'aff-1', 'Offer', 100)).rejects.not.toHaveProperty('notStarted');
+});
+
 
 it('W21: 承認の再試行番号をLINEへそのまま渡す', async () => {
-  dbMocks.getAffiliateById.mockResolvedValue({ id: 'aff', friend_id: 'friend' });
+  dbMocks.getAffiliateById.mockResolvedValue({ id: 'aff', friend_id: 'friend', tenant_id: DEFAULT_TENANT_ID });
   dbMocks.getFriendById.mockResolvedValue({ id: 'friend', line_user_id: 'Ufriend', line_account_id: null });
   const key = '00000000-0000-4000-8000-000000000001';
   await notifyAffiliateApproval(DB, env, 'aff', 'Offer', 100, key);

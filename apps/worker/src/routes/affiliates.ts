@@ -22,6 +22,12 @@ import {
   updateAffiliateLifecycle,
   previewAffiliateSettlement,
   confirmAffiliateSettlement,
+  listAffiliateSettlementRecords,
+  getStatementNoticeState,
+  listStatementExtensions,
+  statementLinkState,
+  blockedStatementLink,
+  statementFileState,
   listAffiliateLinks,
   listAffiliateOffers,
   type AffiliateScope,
@@ -37,6 +43,7 @@ import type { Env } from '../worker-env.js';
 import { auditLog } from '../lib/audit-log.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
+import { currentStatementNotice, statementExtensionProblem } from '../services/affiliate-notifier.js';
 
 const affiliates = new Hono<Env>();
 
@@ -220,9 +227,13 @@ affiliates.post('/api/affiliates/:id/archive', requireRole('owner', 'admin'), in
     const body = await c.req.json<{
       mode?: unknown;
       confirmationName?: unknown;
+      requireNoPendingConversions?: unknown;
     }>();
     if (body.mode !== 'pause' && body.mode !== 'archive') {
       return inputError(c, { success: false, error: '停止方法を選んでください' }, 400, ["mode"]);
+    }
+    if (body.requireNoPendingConversions !== undefined && typeof body.requireNoPendingConversions !== 'boolean') {
+      return inputError(c, { success: false, error: '承認待ち確認の指定が不正です' }, 400, ["requireNoPendingConversions"]);
     }
     if (body.mode === 'archive' && body.confirmationName !== affiliate.name) {
       return inputError(c, { success: false, error: '確認用の名前が一致しません' }, 400, ["mode","confirmationName"]);
@@ -232,8 +243,24 @@ affiliates.post('/api/affiliates/:id/archive', requireRole('owner', 'admin'), in
       affiliateId: affiliate.id,
       lineAccountId: affiliate.line_account_id,
       lifecycle: body.mode === 'pause' ? 'paused' : 'archived',
+      requireNoPendingConversions: body.mode === 'pause' && body.requireNoPendingConversions === true,
     });
-    if (!updated) return c.json({ success: false, error: '紹介者が見つかりません' }, 404);
+    if (updated === false) return c.json({ success: false, error: '紹介者が見つかりません' }, 404);
+    if (typeof updated === 'object' && !updated.ok) {
+      if (updated.reason === 'archived') {
+        return c.json({
+          success: false,
+          code: 'AFFILIATE_ALREADY_ARCHIVED',
+          error: 'この紹介者はすでにアーカイブされています',
+        }, 409);
+      }
+      return c.json({
+        success: false,
+        code: 'PENDING_CONVERSIONS_EXIST',
+        error: `承認待ちの成果が ${updated.pendingConversions} 件あるため止めていません`,
+        data: { pendingConversions: updated.pendingConversions },
+      }, 409);
+    }
     return c.json({
       success: true,
       data: {
@@ -258,7 +285,14 @@ affiliates.get('/api/affiliate-payments/:id/preview', requireRole('owner', 'admi
     if (!visible.allowedAccountIds.includes(lineAccountId)) {
       return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     }
-    const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope);
+    const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope, { includeDeleted: true });
+    if (!affiliate) {
+      // 紹介者の行ごと消していた時期の控えは、同じ会社・店の締めに残る本人の番号だけで照合する。
+      const retained = await c.env.DB.prepare(`SELECT 1 AS found FROM affiliate_settlement_lines sl JOIN affiliate_settlements s ON s.id=sl.settlement_id
+        WHERE s.organization_id=? AND s.line_account_id=? AND COALESCE(sl.affiliate_id,sl.affiliate_id_history)=? AND sl.status='included'
+        AND NOT EXISTS(SELECT 1 FROM affiliates a WHERE a.id=COALESCE(sl.affiliate_id,sl.affiliate_id_history)) LIMIT 1`).bind(scope.tenantId,lineAccountId,c.req.param('id')).first();
+      if (retained) return c.json({success:true,data:{affiliateId:c.req.param('id'),affiliateName:'削除済みの紹介者',code:`deleted-affiliate:${c.req.param('id')}`,amount:0,conversionCount:0,breakdown:[],retainedNameAccess:!c.get('staff')?.readOnly && !c.get('impersonation'),retainedName:null}});
+    }
     if (!affiliate || affiliate.line_account_id !== lineAccountId) {
       return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     }
@@ -269,10 +303,66 @@ affiliates.get('/api/affiliate-payments/:id/preview', requireRole('owner', 'admi
     });
     if (!preview) return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     const { entries: _entries, ...data } = preview;
-    return c.json({ success: true, data });
+    const staff=c.get('staff');
+    const allowed=!!staff && ['owner','admin'].includes(staff.role) && !staff.readOnly && !c.get('impersonation');
+    let retainedName:string|null=null;
+    if(allowed && affiliate.code?.startsWith('deleted-affiliate:')) {
+      const row=await c.env.DB.prepare(`SELECT json_extract(snapshot_json,'$.affiliateName') AS name FROM affiliate_statements WHERE organization_id=? AND line_account_id=? AND COALESCE(affiliate_id,affiliate_id_history)=? AND json_valid(snapshot_json) AND trim(COALESCE(json_extract(snapshot_json,'$.affiliateName'),'')) NOT IN ('','削除済みの紹介者') ORDER BY created_at DESC LIMIT 1`).bind(scope.tenantId,lineAccountId,affiliate.id).first<{name:string|null}>();
+      retainedName=row?.name||null;
+      auditLog(c,'affiliate.retained_name.view',{kind:'affiliate',id:affiliate.id});
+    }
+    return c.json({ success: true, data: {...data,retainedNameAccess:allowed,...(allowed?{retainedName}:{})} });
   } catch (err) {
     throw err;
   }
+});
+
+// GET /api/affiliate-payments/:id/settlements - 確定済みの支払いと、明細・知らせの状態（読むだけ）
+affiliates.get('/api/affiliate-payments/:id/settlements', requireRole('owner', 'admin'), async (c) => {
+  const lineAccountId = c.req.query('lineAccountId');
+  if (!lineAccountId) return fail(c, 400, 'LINE公式アカウントを選んでください');
+  const settlementKey = c.req.query('settlementKey');
+  if (settlementKey !== undefined && (settlementKey.length < 8 || settlementKey.length > 200)) {
+    return fail(c, 400, '確定の操作を確認できません。読み直してください');
+  }
+  const { visible, scope } = await getAffiliateScope(c);
+  if (!visible.allowedAccountIds.includes(lineAccountId)) return fail(c, 404, '支払い情報が見つかりません');
+  const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope, { includeDeleted: true });
+  if (!affiliate || affiliate.line_account_id !== lineAccountId) return fail(c, 404, '支払い情報が見つかりません');
+  const { items, truncated } = await listAffiliateSettlementRecords(c.env.DB, {
+    tenantId: scope.tenantId, lineAccountId, affiliateId: affiliate.id, settlementKey,
+  });
+  const nowMs = Date.now();
+  const extensions = await listStatementExtensions(c.env.DB, { tenantId: scope.tenantId, lineAccountId, affiliateId: affiliate.id });
+  const isExpired = (item: (typeof items)[number]) => Boolean(item.statement?.stored && statementLinkState(item.statement.expiresAt, nowMs) === 'expired');
+  // 店の設定と友だちのつながりはこの人の全部の明細で同じなので、1回だけ見る。明細ごとの理由は、押した時に確かめる。
+  const sample = items.find(isExpired)?.statement;
+  const problem = sample
+    ? await statementExtensionProblem({ env: c.env, lineAccountId, affiliateId: affiliate.id, statementId: sample.id, expiresAt: sample.expiresAt! })
+    : null;
+  const extendBlocked = problem === 'unopenable' ? null : problem;
+  const data = await Promise.all(items.map(async (item) => {
+    if (!item.statement) return item;
+    const { stored, ...statement } = item.statement;
+    const notice = await getStatementNoticeState(c.env.DB, {
+      idempotencyKey: (await currentStatementNotice(c.env.DB, item.statement.id)).key,
+      retained: !!await c.env.DB.prepare(`SELECT 1 FROM affiliate_statements WHERE id=? AND request_fingerprint='retained' AND idempotency_key='retained-statement:' || COALESCE(affiliate_id,affiliate_id_history) || ':' || settlement_id`).bind(item.statement.id).first(),
+    });
+    const statementState = statementFileState({
+      fileChecksum: stored ? 'stored' : null, createdAt: statement.createdAt, noticePending: notice.pending, nowMs,
+    });
+    if (statementState !== 'ready') return { ...item, statement, statementState };
+    const blocked = blockedStatementLink(notice.status, statement.expiresAt, nowMs);
+    const extension = extensions.get(statement.id);
+    return {
+      ...item, statement, statementState,
+      notificationStatus: notice.status, notificationRetryable: notice.retryable && !blocked, notificationRecorded: notice.recorded,
+      ...(blocked ? { statementLinkState: blocked } : {}),
+      ...(isExpired(item) ? { statementExpired: true, ...(extendBlocked ? { statementExtendBlocked: extendBlocked } : {}) } : {}),
+      ...(extension?.until === statement.expiresAt ? { statementExtendedAt: extension.at } : {}),
+    };
+  }));
+  return c.json({ success: true, data: { items: data, truncated } });
 });
 
 // POST /api/affiliate-payments/:id/confirm - 承認済み報酬を追記台帳へ固定する
@@ -283,6 +373,7 @@ affiliates.post('/api/affiliate-payments/:id/confirm', requireRole('owner', 'adm
       lineAccountId?: unknown;
       expectedAmount?: unknown;
       idempotencyKey?: unknown;
+      targetVersion?: unknown;
     }>();
     if (typeof body.lineAccountId !== 'string' || !body.lineAccountId) {
       return inputError(c, { success: false, error: 'LINE公式アカウントを選んでください' }, 400, ["lineAccountId"]);
@@ -293,11 +384,15 @@ affiliates.post('/api/affiliate-payments/:id/confirm', requireRole('owner', 'adm
     if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length < 8 || body.idempotencyKey.length > 200) {
       return inputError(c, { success: false, error: 'もう一度、確定内容を開き直してください' }, 400, []);
     }
+    // 版が無い送信は、何を見て押したかを確かめられない。何も確定せずに断る。
+    if (typeof body.targetVersion !== 'string' || !/^[0-9a-f]{64}$/.test(body.targetVersion)) {
+      return inputError(c, { success: false, code: 'TARGET_VERSION_REQUIRED', error: '画面が古くなっているため確定していません。画面を読み直してください' }, 400, []);
+    }
     const { visible, scope } = await getAffiliateScope(c);
     if (!visible.allowedAccountIds.includes(body.lineAccountId)) {
       return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     }
-    const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope);
+    const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope, { includeDeleted: true });
     if (!affiliate || affiliate.line_account_id !== body.lineAccountId) {
       return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     }
@@ -309,6 +404,7 @@ affiliates.post('/api/affiliate-payments/:id/confirm', requireRole('owner', 'adm
       actorId: c.get('staff').id,
       idempotencyKey: body.idempotencyKey,
       expectedAmount: Number(body.expectedAmount),
+      expectedTargetVersion: body.targetVersion,
     });
     if (result.kind === 'not_found') {
       return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
@@ -317,7 +413,7 @@ affiliates.post('/api/affiliate-payments/:id/confirm', requireRole('owner', 'adm
       return c.json({ success: false, code: 'NOTHING_TO_SETTLE', error: '確定できる報酬はありません' }, 409);
     }
     if (result.kind === 'changed') {
-      return c.json({ success: false, code: 'SETTLEMENT_CHANGED', error: '金額が変わりました。内容を読み直してください' }, 409);
+      return c.json({ success: false, code: 'SETTLEMENT_CHANGED', error: '確定する対象が変わりました。内容を読み直してください' }, 409);
     }
     if (result.kind === 'idempotency_conflict') {
       return c.json({ success: false, code: 'IDEMPOTENCY_CONFLICT', error: '同じ再実行キーが別の入力に使われています' }, 409);

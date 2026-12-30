@@ -46,7 +46,10 @@ const dbMocks = {
   getPoolAccounts: vi.fn().mockResolvedValue([]),
   jstNow: () => '2026-09-08 00:00:00',
 };
-vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('@line-crm/db', async (importOriginal) => {
+  const { isDeletedCustomerId } = await importOriginal<typeof import('@line-crm/db')>();
+  return { ...dbMocks, isDeletedCustomerId };
+});
 
 const attachTagAndFireSideEffects = vi.fn().mockResolvedValue({ added: true });
 vi.mock('../features/friends/friend-tag-attach.js', () => ({ attachTagAndFireSideEffects }));

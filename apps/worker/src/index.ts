@@ -1,3 +1,4 @@
+import { deletedCustomerWriteBoundary } from './middleware/deleted-customer-write.js';
 import { withCouponDeliveryGuard } from './services/coupon-delivery-guard.js';
 import { hqMediaMessageBoundary } from './middleware/hq-media-message-boundary.js';
 import interpolation from './routes/interpolation.js';
@@ -117,6 +118,7 @@ import { liffCouponRoutes } from './routes/liff-coupons.js';
 import { couponRoutes } from './routes/coupons.js';
 import { affiliateSelfRoutes } from './routes/affiliate-self.js';
 import { affiliatePayouts } from './routes/affiliate-payouts.js';
+import { affiliateUnsyncedRewards } from './routes/affiliate-unsynced-rewards.js';
 import { webhooks } from './routes/webhooks.js';
 import { publicApi } from './routes/public-api.js';
 import { calendar } from './routes/calendar.js';
@@ -329,6 +331,7 @@ app.use('/api/events/liff/*', timingMiddleware('tenant', tenantPublicBoundaryMid
 
 // /webhook と /docs はスタッフ認証の対象外とする。
 app.use('*', authMiddleware);
+app.use('/api/*', deletedCustomerWriteBoundary);
 app.use('/api/*', hqMediaMessageBoundary);
 app.use('*', timingMiddleware('rate', authenticatedRateLimitMiddleware));
 app.use('/api/*', timingMiddleware('audit', outputAuditMiddleware));
@@ -429,6 +432,7 @@ app.route('/', couponRoutes);
 app.route('/', liffNotificationPreferences);
 app.route('/', affiliateSelfRoutes);
 app.route('/', affiliatePayouts);
+app.route('/', affiliateUnsyncedRewards);
 
 
 app.route('/', webhooks);

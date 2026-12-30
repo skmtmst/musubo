@@ -1,4 +1,5 @@
 import { analyticsWindow, analyticsWindowWhere } from './utils.js';
+import { liveCustomerCondition } from './deleted-customer.js';
 import { type EventCoverage, type AnalyticsMetricState, type AnalyticsOverviewContext } from './analytics-overviews-types.js';
 import { addUtcDays, envelope, metric } from './analytics-overviews-metrics.js';
 
@@ -82,7 +83,7 @@ export async function getAnalyticsFriendsOverview(
     getCoverage(db, context.lineAccountId, 'friend_unfollow', context.from),
     db.prepare(
       `SELECT COUNT(*) AS count FROM friends
-        WHERE line_account_id = ? AND is_following = 1 AND is_hidden = 0`,
+        WHERE line_account_id = ? AND is_following = 1 AND is_hidden = 0 AND ${liveCustomerCondition('friends')}`,
     ).bind(context.lineAccountId).first<{ count: number }>(),
     db.prepare(
       `SELECT COUNT(*) AS total,

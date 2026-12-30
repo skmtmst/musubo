@@ -6,6 +6,7 @@ export type { SupportMark, SupportMarkWithUsage } from './support-mark-impact-re
 import { CHAT_SUPPORT_STATUS, parseSupportMarkLocations, type SupportMarkLocation } from '@line-crm/shared';
 
 import { recordOperation } from './operation-audit.js';
+import { liveCustomerCondition } from './deleted-customer.js';
 import { jstNow } from './utils.js';
 
 /** 移行前の対応マークを所属させる既定テナント。既存IDは変えない。 */
@@ -134,7 +135,7 @@ export async function getSupportMarksWithUsage(
      )
      SELECT sm.*,
        (SELECT COUNT(*) FROM friends f
-         WHERE f.support_mark_id = sm.id AND f.line_account_id = ?) AS friend_count,
+         WHERE f.support_mark_id = sm.id AND f.line_account_id = ? AND ${liveCustomerCondition('f')}) AS friend_count,
        (SELECT COUNT(*) FROM broadcasts b WHERE b.line_account_id = ? AND EXISTS (
           SELECT 1 FROM json_tree(CASE WHEN json_valid(b.segment_conditions)
                                        THEN b.segment_conditions ELSE 'null' END) j

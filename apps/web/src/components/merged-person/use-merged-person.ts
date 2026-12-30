@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MergedPersonDeliveryPriority, MergedPersonLinkedFriend } from '@line-crm/shared'
 import { api, ApiError, type MergedPersonWithCandidates } from '@/lib/api'
+import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import { failureOf, type MergedPersonFailure } from './merged-person-view'
 import type { ProfileCandidateDraft } from './merged-profile-dialog'
 import { emptyProfileCandidateDraft } from './merged-profile-dialog'
@@ -38,8 +39,12 @@ export function useMergedPerson(personId: string, selectedAccountId: string | nu
   const setUnlinkTarget = useCallback((friend: MergedPersonLinkedFriend | null) => {
     if (!friend) { setUnlinkSnapshot(null); return }
     if (!canManage || !person || person.id !== personId || !person.linkedFriends.some(item => item.friendId === friend.friendId)) return
+    setSaveError('')
     setUnlinkSnapshot({ friend, personId, revision: person.revision, epoch: scope.current.epoch })
   }, [canManage, person, personId])
+  const [mileageRetention, setMileageRetention] = useState('')
+  useEffect(() => { setMileageRetention('') }, [unlinkSnapshot])
+  useEffect(() => { setMileageRetention(''); setSaveError('') }, [personId])
   const [unlinkReason, setUnlinkReason] = useState('')
   const [unlinking, setUnlinking] = useState(false)
 
@@ -143,6 +148,7 @@ export function useMergedPerson(personId: string, selectedAccountId: string | nu
     api.mergedPeople.unlink(unlinkSnapshot.personId, unlinkSnapshot.friend.friendId, {
       expectedRevision: unlinkSnapshot.revision,
       reason: unlinkReason.trim(),
+      ...(mileageRetention ? { acknowledgeMileageRetention: true } : {}),
     }).then((res) => {
       if (scope.current.epoch !== unlinkSnapshot.epoch) return
       if (!res.success) {
@@ -154,6 +160,12 @@ export function useMergedPerson(personId: string, selectedAccountId: string | nu
       setReloadKey((key) => key + 1)
     }).catch((error: unknown) => {
       if (scope.current.epoch !== unlinkSnapshot.epoch) return
+      if (error instanceof ApiError && (error.code === 'MILEAGE_RETENTION_CONFIRM' || error.code === 'MILEAGE_LAST_LINK')) {
+        const reason = japaneseDetailOf(error) || failureOf(error).description
+        setSaveError(reason)
+        if (error.code === 'MILEAGE_RETENTION_CONFIRM') setMileageRetention(reason)
+        return
+      }
       const next = error instanceof ApiError
         ? failureOf({ status: error.status, code: error.code })
         : failureOf(null)
@@ -168,7 +180,7 @@ export function useMergedPerson(personId: string, selectedAccountId: string | nu
         setReloadKey((key) => key + 1)
       }
     }).finally(() => setUnlinking(false))
-  }, [person, personId, canManage, unlinkReason, unlinkTarget, unlinkSnapshot, setUnlinkTarget])
+  }, [person, personId, canManage, unlinkReason, unlinkTarget, unlinkSnapshot, setUnlinkTarget, mileageRetention])
 
   const openProfileEditor = useCallback(() => {
     if (!person) return
@@ -231,6 +243,7 @@ export function useMergedPerson(personId: string, selectedAccountId: string | nu
     unlinkTarget,
     setUnlinkTarget,
     unlinkReason,
+    mileageRetention,
     setUnlinkReason,
     unlinking,
     unlink,

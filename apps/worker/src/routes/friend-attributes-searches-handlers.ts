@@ -1,3 +1,4 @@
+import { isDeletedCustomerId } from '@line-crm/db';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { inputError } from '../lib/input-errors.js';
 
@@ -20,6 +21,7 @@ export const post__api_friends_support_mark_bulk_1 = async (c: Context<Env, "/ap
       if (scope instanceof Response) return scope;
       const body = await c.req.json<{ friendIds?: unknown; markId?: unknown }>();
       const friendIds = Array.isArray(body.friendIds) ? body.friendIds.map(String) : [];
+      if (friendIds.some(id=>isDeletedCustomerId(id.trim()))) return inputError(c, {success:false,code:'internal_customer',error:'削除済みのお客さまの記録は操作できません'},409,['friendIds']);
       if (friendIds.length === 0) {
         return inputError(c, { success: false, error: '対象の友だちが選ばれていません' }, 400, ["friendIds"]);
       }

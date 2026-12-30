@@ -1,3 +1,4 @@
+import { listTestR2Objects } from '../test-utils/r2-list.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { R2_KEY_REFERENCE_COLUMNS, RETENTION_TABLES } from '@line-crm/db';
@@ -21,7 +22,7 @@ const NOW = at(0);
 type Bucket = R2Bucket & { delete: ReturnType<typeof vi.fn> };
 
 function bucket(objects: Set<string>): Bucket {
-  return {
+  return {list: async (options: R2ListOptions) => listTestR2Objects(objects, options),
     delete: vi.fn(async (keys: string | string[]) => {
       for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
     }),
@@ -328,7 +329,7 @@ const IMAGE_SAVE_SITES: Record<string, { count: number; columns: string[]; notIn
     columns: ['broadcast_media_upload_sessions.public_key'],
     notInColumns: '写真の添付は送った本文の住所にだけ入り、受け渡しの控えは DB に鍵が無い',
   },
-  'routes/affiliate-payouts.ts': { count: 2, columns: ['affiliate_payout_batches.export_object_key', 'affiliate_statements.pdf_object_key'] },
+  'routes/affiliate-payouts.ts': { count: 3, columns: ['affiliate_payout_batches.export_object_key', 'affiliate_statements.pdf_object_key'] },
   'services/instagram.ts': { count: 1, columns: [], notInColumns: 'Instagram へ渡す変換済みの写真。DB に鍵が無い' },
   'services/banner-jobs.ts': {
     count: 2,
@@ -360,7 +361,7 @@ describe('画像の鍵の行き先の台帳', () => {
       if (hits > 0) found[relative(root, file)] = hits;
     }
     expect(found).toEqual(Object.fromEntries(Object.entries(IMAGE_SAVE_SITES).map(([file, site]) => [file, site.count])));
-    expect(Object.values(found).reduce((sum, hits) => sum + hits, 0)).toBe(22);
+    expect(Object.values(found).reduce((sum, hits) => sum + hits, 0)).toBe(23);
     const known = new Set(R2_KEY_REFERENCE_COLUMNS.map(({ table, column }) => `${table}.${column}`));
     for (const [file, site] of Object.entries(IMAGE_SAVE_SITES)) {
       for (const column of site.columns) expect(known.has(column), `${file} -> ${column}`).toBe(true);

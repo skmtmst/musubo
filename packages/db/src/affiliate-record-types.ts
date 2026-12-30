@@ -23,4 +23,6 @@ export interface Affiliate {
   payout_cycle: string | null;
   /** 成果が出たときに本人へ知らせるか */
   notify_on_conversion: number;
+  /** 未判断の帰属成果数（一覧の取得時に添える集計値） */
+  pending_conversions?: number;
 }

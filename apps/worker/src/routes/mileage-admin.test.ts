@@ -944,6 +944,22 @@ describe('mileage admin API', () => {
     });
     expect(insufficient.status).toBe(400);
     expect(await insufficient.json()).toMatchObject({ code: 'insufficient_balance' });
+
+    // マイルの残りが同時に動き続けて書けなかった時は、500 ではなく 409 でもう一度の操作を案内する。
+    dbMocks.postMileageAdjustment.mockRejectedValueOnce(new Error('MILEAGE_LOTS_BUSY'));
+    const busy = await call('/api/mileage/adjustments', {
+      method: 'POST',
+      headers: {
+        'Idempotency-Key': '11111111-2222-4333-8444-555555555556',
+        'X-Confirm-Irreversible': 'mileage-adjustment',
+      },
+      body: JSON.stringify({
+        accountId: 'account-1', friendId: 'friend-1', direction: 'decrease', amount: 1,
+        reasonCategory: 'grant_correction', reason: '誤付与の訂正',
+      }),
+    });
+    expect(busy.status).toBe(409);
+    expect(await busy.json()).toMatchObject({ code: 'mileage_lots_busy', error: expect.stringContaining('もう一度お試しください') });
   });
 
   it('blocks high-value and cross-account adjustments before writing the ledger', async () => {

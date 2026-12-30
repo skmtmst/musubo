@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { scheduledJstIso } from '@line-crm/shared';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono } from 'hono';
@@ -121,7 +122,7 @@ bookingPlus.get(
       return c.json({ success: false, error: '対象が見つかりません' }, 404);
     }
     const friend = await c.env.DB.prepare(
-      `SELECT id FROM friends WHERE id = ? AND line_account_id = ?`,
+      `SELECT id FROM friends WHERE id = ? AND line_account_id = ? AND ${liveCustomerCondition('friends')}`,
     ).bind(friendId, accountId).first<{ id: string }>();
     if (!friend) return c.json({ success: false, error: '対象が見つかりません' }, 404);
     return c.json({ success: true, data: await decidePrepayOnly(c.env.DB, accountId, friendId) });

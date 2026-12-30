@@ -25,6 +25,7 @@ import type {
 
 export const friendsMethods = {
   friends: {
+    deletionWarning: (id:string) => fetchApi<{success:boolean;data:{amount:number;pendingCount:number;receivedAmount?:number;failedAmount?:number}}>(`/api/friends/${encodeURIComponent(id)}/data`),
     list: (params?: FriendListParams) => {
       const query: Record<string, string> = {}
       if (params?.pagination) query.pagination = params.pagination

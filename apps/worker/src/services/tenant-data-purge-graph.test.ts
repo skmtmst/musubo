@@ -1,3 +1,4 @@
+import { listTestR2Objects } from '../test-utils/r2-list.js';
 import { describe, expect, test, vi } from 'vitest';
 import {
   RETENTION_FOREIGN_KEYS,
@@ -195,7 +196,7 @@ describe('外部キー1本ずつの親子を、退会した統括から最後ま
     expect(placed.length, notPlaced.join('\n')).toBeGreaterThan(edges.length * 0.95);
 
     const objects = new Set(seeder.rows.flatMap((row) => row.keys));
-    const images = { delete: vi.fn(async (keys: string | string[]) => {
+    const images = {list: async (options: R2ListOptions) => listTestR2Objects(objects, options),  delete: vi.fn(async (keys: string | string[]) => {
       for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
     }) } as unknown as R2Bucket;
 

@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { countScheduledRecipients } from './broadcast-recipient-count.js';
 import { sendingBroadcastSender, withBroadcastSender } from '../../services/broadcast-sender.js';
 import { prepareCorrectionRecipients } from '../../services/broadcast-corrections.js';
@@ -208,7 +209,7 @@ export async function processBroadcastSend(
       return (await getBroadcastById(db, broadcastId))!;
     }
 
-    const where: string[] = ['f.is_following = 1', 'COALESCE(f.is_hidden,0)=0', DELIVERY_CONSENT_ALLOWED_SQL];
+    const where: string[] = ['f.is_following = 1', 'COALESCE(f.is_hidden,0)=0', DELIVERY_CONSENT_ALLOWED_SQL, liveCustomerCondition('f')];
     const binds: unknown[] = [];
     if (accountId) {
       where.push('f.line_account_id = ?');
