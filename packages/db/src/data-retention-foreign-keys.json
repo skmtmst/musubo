@@ -459,6 +459,8 @@
   "operator_push_deliveries": [["line_accounts","line_account_id","id","NO ACTION"],["operator_push_subscriptions","subscription_id","id","NO ACTION"]],
   "operator_push_preferences": [["staff_members","staff_id","id","NO ACTION"]],
   "operator_push_subscriptions": [["staff_members","staff_id","id","NO ACTION"]],
+  "ops_inquiry_drafts": [["ops_inquiries","inquiry_id","id","CASCADE"]],
+  "ops_inquiry_messages": [["ops_inquiries","inquiry_id","id","CASCADE"]],
   "outbound_send_requests": [["line_accounts","line_account_id","id","SET NULL"]],
   "outgoing_webhook_deliveries": [["line_accounts","line_account_id","id","CASCADE"],["outgoing_webhooks","webhook_id","id","CASCADE"]],
   "outgoing_webhooks": [["folders","folder_id","id","SET NULL"],["line_accounts","line_account_id","id","NO ACTION"]],

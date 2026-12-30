@@ -11,6 +11,9 @@ const DATA_RETENTION_DAYS = JSON.parse(
 export default {
   origin: "https://musubo.jp",
   previewOrigin: "https://stg.musubo.jp",
+  // お問い合わせのフォームを送る先（apps/worker の WORKER_URL と同じ）。
+  productionApiOrigin: "https://api.musubo.jp",
+  stagingApiOrigin: "https://stg-api.musubo.jp",
   // 検証環境の管理画面の公開ドメイン（apps/worker/wrangler.staging.toml の ADMIN_PUBLIC_URL と同じ）。
   stagingAppOrigin: "https://stg-admin.musubo.jp",
   // Set only after the production /register AND /login pages have been verified.
@@ -21,12 +24,13 @@ export default {
     name: "Shed Products株式会社",
     representative: "代表取締役 山本 恭平",
     address: "東京都世田谷区上野毛４丁目２２番２号カヤカミノゲ１Ｆ",
-    phone: "公式LINEの窓口からご請求いただいた場合、遅滞なく電話番号を開示します。",
     /** 電気通信事業の届出番号（2026-11-09 届出、2026-11-19 総務省の通知）。 */
     telecomFilingNumber: "A-08-24668",
-    supportLineUrl: "https://lin.ee/nITNIsa",
+    phone: "お問い合わせフォームからご請求いただいた場合、遅滞なく電話番号を開示します。",
+    /** BOT対策（Cloudflare Turnstile）の公開してよい鍵（管理画面の登録ページと同じ部品）。空の間はフォームを送れない。秘密の鍵は Worker にだけ置く。 */
+    turnstileSiteKey: "0x4AAAAAAEx6DL_Jxv5kxx5o",
     supportHours:
-      "公式LINEは24時間受付。返信は平日10:00〜18:00（土日祝・年末年始を除く）。",
+      "フォームは24時間受付。返信は平日10:00〜18:00（土日祝・年末年始を除く）。",
   },
   // 単価の正本は packages/shared/src/musubo-pricing.ts（DEFAULT_MUSUBO_PRICE_SCHEDULE）。
   // 無料期間は musubo-condition.ts（30日）。数字を変えるときは、ここも合わせる。
@@ -38,7 +42,7 @@ export default {
     cancellation:
       "契約は、利用を終了されるまで自動で更新します。終了のお手続きは、管理画面の「請求」からいつでもできます。次の更新日に終了するか、今すぐ終了するかを選べます。更新日に終了する場合は、その前日まで使えます。今すぐ終了する場合は、接続と配信がすぐに止まります。",
     refunds:
-      "サービスの性質上、ご利用期間中の日割りでの返金は行いません。今すぐ終了された場合も、お支払い済みの料金は返金しません。当社の責めに帰すべき不具合によりご利用いただけなかった場合は、公式LINEの窓口にご連絡いただいたうえで個別に対応します。",
+      "サービスの性質上、ご利用期間中の日割りでの返金は行いません。今すぐ終了された場合も、お支払い済みの料金は返金しません。当社の責めに帰すべき不具合によりご利用いただけなかった場合は、お問い合わせフォームからご連絡いただいたうえで個別に対応します。",
   },
   legal: {
     approved: true,
@@ -46,6 +50,6 @@ export default {
     retentionDays: DATA_RETENTION_DAYS,
     retention: `解約または無料体験の終了から${DATA_RETENTION_DAYS}日間はお客様のデータを保存し、その後に削除します。${DATA_RETENTION_DAYS}日の間にご連絡いただければ、それより早い削除にも対応します。`,
     overseasProcessing:
-      "お問い合わせメールの送受信は日本国内のサーバー（エックスサーバー）で処理します。サイトの配信とデータの保管（Cloudflare）、LINEの配信（LINEヤフー）、Googleビジネスプロフィールとの連携（Google）、Instagramへの投稿（Meta）、決済（Stripe）、文章の生成（OpenAI）では、各社の設備の所在地により日本国外で処理される場合があります。委託先の一覧はプライバシーポリシーに記載しています。",
+      "サイトの配信は日本国内のサーバー（エックスサーバー）で行います。お問い合わせの受け付けとメールの送受信、データの保管（Cloudflare）、LINEの配信（LINEヤフー）、Googleビジネスプロフィールとの連携（Google）、Instagramへの投稿（Meta）、決済（Stripe）、文章の生成（OpenAI）では、各社の設備の所在地により日本国外で処理される場合があります。委託先の一覧はプライバシーポリシーに記載しています。",
   },
 };

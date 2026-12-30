@@ -58,6 +58,7 @@
 {"label":"メンバーの招待","screens":"*"},
 {"label":"二段階認証","screens":"*"},
 {"label":"利用条件","screens":"*"},
+{"label":"〇、未対応〇件","screens":"*"},
 {"label":"二段階認証（設定済み）","screens":"*"},
 {"label":"二段階認証の設定","screens":"*"},
 {"label":"ログアウト","screens":"*"},

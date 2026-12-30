@@ -232,6 +232,8 @@ import { authEmail } from './routes/auth-email.js';
 import { agency } from './routes/agency.js';
 import { opsAgencies } from './routes/ops-agencies.js';
 import { opsInvite } from './routes/ops-invite.js';
+import { opsInquiries } from './routes/ops-inquiries.js';
+import { inquiryCorsOrigin, publicInquiries } from './routes/public-inquiries.js';
 import { opsSupport } from './routes/ops-support.js';
 import { opsDashboard } from './routes/ops-dashboard.js';
 import { opsBilling } from './routes/ops-billing.js';
@@ -309,7 +311,7 @@ app.get('/robots.txt', robotsTxtHandler);
 
 // 段とD1の待ちを、認証前の拒否・公開応答も含めて数値だけで返す。
 app.use('*', timingMiddleware('cors', cors({
-  origin: (origin, c) => resolveCorsOrigin(c.env, origin, c.req.url),
+  origin: (origin, c) => inquiryCorsOrigin(c.env, origin, c.req.path) ?? resolveCorsOrigin(c.env, origin, c.req.url),
   credentials: true,
   allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowHeaders: [...ADMIN_REQUEST_HEADERS],
@@ -572,6 +574,9 @@ app.route('/', hqBilling);
 app.route('/', authEmail);
 app.route('/', opsInvite);
 app.route('/', agency);
+app.route('/', publicInquiries);
+// 契約者のお問い合わせと同じ口を使うので、先に見る。
+app.route('/', opsInquiries);
 app.route('/', opsSupport);
 app.route('/', opsDashboard);
 app.route('/', opsBilling);
