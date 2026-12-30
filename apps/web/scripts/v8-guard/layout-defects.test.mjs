@@ -456,7 +456,7 @@ test('診断記録のカナリア試験：氏名・メール・電話・Bearer�
         res.end(JSON.stringify({ detail: 'Bearer CANARY_BEARER_9911 hanako.canary@example.test' }))
         return
       }
-      if (url.pathname.startsWith('/api/hq/broadcasts/')) {
+      if (url.pathname.startsWith('/api/hq/broadcasts/') || url.pathname.startsWith('/nav-abort')) {
         req.socket.destroy()
         return
       }
@@ -499,15 +499,33 @@ test('診断記録のカナリア試験：氏名・メール・電話・Bearer�
         }
         assert.ok(directGapError?.diagnosis)
 
+        let gotoDefectsError = null
+        try {
+          await measureRoute(
+            browser,
+            authBaseUrl,
+            '/nav-abort/山田花子?token=CANARY_TOKEN_8822&signature=CANARY_SIGNATURE_7733&email=hanako.canary@example.test&phone=090-9876-5432&auth=Bearer+CANARY_BEARER_9911',
+            1152,
+            { timeoutMs: 400, side: 'head' },
+          )
+        } catch (err) {
+          gotoDefectsError = err
+        }
+        assert.ok(gotoDefectsError?.diagnosis)
+
         const directOutputs = [
           directDefectsError.message,
           JSON.stringify(directDefectsError.diagnosis),
           directGapError.message,
           JSON.stringify(directGapError.diagnosis),
+          gotoDefectsError.message,
+          JSON.stringify(gotoDefectsError.diagnosis),
         ].join('\n')
         for (const canary of canaries) {
           assert.equal(directOutputs.includes(canary), false, `直接診断出力にカナリア値が残らない: ${canary}`)
         }
+        assert.equal(gotoDefectsError.diagnosis.errorKind, 'NavigationError')
+        assert.equal(gotoDefectsError.diagnosis.route, '/:id/:id')
         assert.equal(directDefectsError.diagnosis.route, '/friends/:id')
         assert.equal(directDefectsError.diagnosis.errorKind, 'TimeoutError')
         assert.equal(directDefectsError.diagnosis.pendingRequests[0].path, '/api/events/:id')
