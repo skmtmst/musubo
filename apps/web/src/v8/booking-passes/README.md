@@ -1,4 +1,4 @@
-> 文書：booking-passes のコード案内｜区分：今の説明｜最終確認：2026-10-20（日本時間）
+> 文書：booking-passes のコード案内｜区分：今の説明｜最終確認：2026-12-29（日本時間）
 
 # booking-passes：コードの入口
 
@@ -6,9 +6,9 @@
 
 ## URLから本体へ
 
-- `/booking/passes/new` → [app/booking/passes/new/page.tsx](../../app/booking/passes/new/page.tsx)
-
-本体：[create.tsx](create.tsx)
+- `/booking/menus?tab=passes` → [passes-tab.tsx](passes-tab.tsx)（予約設定の「回数券・月謝」タブ）
+- `/booking/passes/new` → [app/booking/passes/new/page.tsx](../../app/booking/passes/new/page.tsx) → [create.tsx](create.tsx)・[disclosure-dialog.tsx](disclosure-dialog.tsx)
+- `/restaurant-test/reservations/passes` → [app/restaurant-test/reservations/passes/page.tsx](../../app/restaurant-test/reservations/passes/page.tsx) → [store-device-passes.tsx](store-device-passes.tsx)
 
 ## 外に見せる名前（index.ts）
 
@@ -21,13 +21,16 @@
 - [lib/api.ts](../../lib/api.ts)
 - [lib/api/helpers/booking-pass-notices.ts](../../lib/api/helpers/booking-pass-notices.ts)
 - [lib/api/helpers/gap3.ts](../../lib/api/helpers/gap3.ts)
+- [lib/restaurant-test-api.ts](../../lib/restaurant-test-api.ts)
 
 HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗の形式は [エラーの共通契約](../../../../../docs/error-codes.md)。公開名や応答を改名しません。
 
 ## 動きと試験
 
+- 動きの説明：[BEHAVIOR.md](BEHAVIOR.md)
 - 動きの正本：[機能要件の索引](../../../../../docs/v6-requirements/v6-requirements-master-index.md)、[追加要件](../../../../../docs/v8-requirements/README.md)。
 - [create.test.tsx](create.test.tsx)
 - [passes-tab.test.tsx](passes-tab.test.tsx)
+- [store-device-passes.test.tsx](store-device-passes.test.tsx)
 
-実行：`NEXT_PUBLIC_API_URL=http://127.0.0.1:8788 pnpm --filter web test -- src/v8/booking-passes`。関連する入口の試験も実行してください。保存・入力保持・権限・別店舗・失敗からの回復を守り、文書の整合だけを動作の合格に数えません。
+実行：`NEXT_PUBLIC_API_URL=http://localhost:9 pnpm --filter web exec vitest run --maxWorkers=1 src/v8/booking-passes`。関連する入口の試験も実行してください。保存・入力保持・権限・別店舗・失敗からの回復を守り、文書の整合だけを動作の合格に数えません。

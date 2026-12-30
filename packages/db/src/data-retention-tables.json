@@ -1,4 +1,6 @@
 {
+  "booking_store_pass_operations": {"category":"retain","scope":{"by":"lineAccount","column":"line_account_id"}},
+  "booking_sales_disclosures": {"category":"purge","scope":{"by":"lineAccount","column":"line_account_id"}},
   "restaurant_payment_policies": {
     "category": "purge",
     "scope": {

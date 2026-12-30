@@ -410,11 +410,21 @@ export default function StoreDeviceShell({
   }, [pickerOpen, verifyingId])
 
   const displayStoreName = chrome.storeName || selectedAccount?.name || '店舗端末'
+  const onPassesPage =
+    pathname === '/restaurant-test/reservations/passes'
+    || pathname.startsWith('/restaurant-test/reservations/passes/')
   const onReservationsPage =
-    pathname === '/restaurant-test/reservations' || pathname.startsWith('/restaurant-test/reservations/')
+    !onPassesPage
+    && (pathname === '/restaurant-test/reservations' || pathname.startsWith('/restaurant-test/reservations/'))
   const onVisitStampsPage = pathname === '/visit-stamps' || pathname.startsWith('/visit-stamps/')
   const onCouponsPage = pathname === '/coupons' || pathname.startsWith('/coupons/')
-  const mainLabel = onVisitStampsPage ? '来店スタンプの内容' : onCouponsPage ? 'クーポンの内容' : '予約台帳の内容'
+  const mainLabel = onVisitStampsPage
+    ? '来店スタンプの内容'
+    : onCouponsPage
+      ? 'クーポンの内容'
+      : onPassesPage
+        ? '回数券の内容'
+        : '予約台帳の内容'
 
   const handleLogout = async () => {
     if (loggingOut) return
@@ -743,6 +753,20 @@ export default function StoreDeviceShell({
               >
                 <Ticket size={20} aria-hidden="true" />
                 <span>クーポン</span>
+              </button>
+              <button
+                type="button"
+                className={styles.menuItem}
+                aria-current={onPassesPage ? 'page' : undefined}
+                onClick={() => {
+                  setMenuOpen(false)
+                  if (!onPassesPage) {
+                    router.push('/restaurant-test/reservations/passes')
+                  }
+                }}
+              >
+                <Ticket size={20} aria-hidden="true" />
+                <span>回数券</span>
               </button>
             </div>
             <div className={styles.menuFoot}>

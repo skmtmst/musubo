@@ -10,7 +10,7 @@
 .menuBox { display: inline-flex; }
 .pager { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); }
 .pagerCount { color: var(--color-ink-secondary); font-size: var(--text-caption); white-space: nowrap; }
-.dialogBody { display: flex; flex-direction: column; gap: var(--space-12); }
+.dialogBody { display: flex; flex-direction: column; gap: var(--space-12); width: 100%; }
 .holderRow { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); padding: var(--space-8) 0; border-top: 1px solid var(--color-divider); font-size: var(--text-body); }
 .holderRow:first-of-type { border-top: 0; }
 
@@ -18,7 +18,12 @@
 .formSections { display: flex; flex-direction: column; gap: var(--polish-space-field); }
 .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-16); }
 .picked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
-.note { color: var(--color-ink-secondary); font-size: var(--text-body); }
+.note { color: var(--color-ink-secondary); font-size: var(--text-body); margin: 0; }
+.reasonNote { color: var(--color-ink-secondary); font-size: var(--text-caption); margin: 0; }
+.disclosureRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-12); }
+.disclosureForm { display: flex; flex-direction: column; gap: var(--space-12); width: 100%; }
+.noticeRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-12); }
+.noticeGrow { flex: 1 1 auto; min-width: 0; }
 
 .toolRow { display: flex; align-items: center; gap: var(--space-12); min-width: 0; }
 .search { flex: 0 1 auto; inline-size: calc(var(--space-32) * 7 + var(--space-16)); min-width: 0; }

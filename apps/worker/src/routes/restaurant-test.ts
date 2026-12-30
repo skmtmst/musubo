@@ -1,3 +1,4 @@
+import { listStorePasses,useStorePass } from './restaurant-store-passes.js';
 import { getRestaurantReservationForm,putRestaurantReservationForm } from './restaurant-reservation-form.js';
 import { restaurantTableAutomationResponse } from './restaurant-table-automation.js';
 import { stopRestaurantTable } from './restaurant-table-stop.js';
@@ -551,6 +552,10 @@ restaurantTest.get('/api/restaurant-test/reservations/checkout-customers',requir
 restaurantTest.get('/api/restaurant-test/reservations/customer-coupons',requireRole('owner','admin','staff'),get__api_restaurant_test_reservations_customer_coupons);
 
 restaurantTest.post('/api/restaurant-test/reservations/customer-coupons/:couponId/use',requireRole('owner','admin','staff'),requirePermission('/restaurant-test/reservations'),inputJsonBoundary(),post__api_restaurant_test_reservations_customer_coupons_id_use);
+
+restaurantTest.get('/api/restaurant-test/reservations/customer-passes',requireRole('owner','admin','staff'),requirePermission('/restaurant-test/reservations'),listStorePasses);
+restaurantTest.post('/api/restaurant-test/reservations/customer-passes/:id/use',requireRole('owner','admin','staff'),requirePermission('/restaurant-test/reservations'),inputJsonBoundary(),useStorePass);
+restaurantTest.post('/api/restaurant-test/reservations/customer-passes/:id/operations/:operationId/reverse',requireRole('owner','admin','staff'),requirePermission('/restaurant-test/reservations'),inputJsonBoundary(),useStorePass);
 
 restaurantTest.get('/api/restaurant-test/reservations/:id',requireRole('owner','admin','staff'),get__api_restaurant_test_reservations_id_23);
 
