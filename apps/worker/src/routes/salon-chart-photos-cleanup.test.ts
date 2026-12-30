@@ -3,9 +3,7 @@ import { Hono } from 'hono';
 import { Miniflare } from 'miniflare';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
-import { rollbackHandover } from '@line-crm/db';
 import {
-  SALON_CHART_PHOTO_MAX_BYTES,
   SALON_CHART_SWEEP_STATE_KEY,
   buildSalonChartViewSourceId,
   finalizeArchivingSalonChart,
@@ -19,10 +17,7 @@ import { businessAuditMiddleware } from '../middleware/business-audit.js';
 import { featureEnforcementMiddleware } from '../middleware/feature-enforcement.js';
 import { outputAuditMiddleware } from '../middleware/output-audit.js';
 import { tenantScopeMiddleware } from '../middleware/tenant-scope.js';
-import { moveHandoverFriend } from '../services/account-handover-move.js';
-import { makeAiDraft } from '../services/ai-drafts.js';
 import { deleteCustomerData } from '../services/customer-data-deletion.js';
-import { fireEvent } from '../services/event-bus.js';
 import { processPersonalDataRetention, RETENTION_POLICY_KEY } from '../services/personal-data-retention.js';
 import { processTenantDataPurge } from '../services/tenant-data-purge.js';
 import type { Env } from '../worker-env.js';
@@ -51,36 +46,6 @@ const VALID_JPEG = Uint8Array.from([
   0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0xd2, 0xcf, 0x20,
   0xff, 0xd9,
 ]);
-
-function makeValidWebp(exactTotalBytes = 34): Uint8Array {
-  // RIFF + size + WEBP + VP8L チャンクで任意の偶数サイズ（最小34バイト）を生成する。
-  const total = Math.max(34, exactTotalBytes);
-  const vp8lLen = total - 20;
-  const riffSize = total - 8;
-  const out = new Uint8Array(total);
-  out.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
-  out.set([riffSize & 0xff, (riffSize >> 8) & 0xff, (riffSize >> 16) & 0xff, (riffSize >> 24) & 0xff], 4);
-  out.set([0x57, 0x45, 0x42, 0x50], 8); // WEBP
-  out.set([0x56, 0x50, 0x38, 0x4c], 12); // VP8L
-  out.set([vp8lLen & 0xff, (vp8lLen >> 8) & 0xff, (vp8lLen >> 16) & 0xff, (vp8lLen >> 24) & 0xff], 16);
-  // VP8L signature 0x2f + width=2 (1), height=2 (1 << 14 = 0x4000) -> bits = 0x00004001
-  out[20] = 0x2f;
-  out[21] = 0x01;
-  out[22] = 0x40;
-  out[23] = 0x00;
-  out[24] = 0x00;
-  return out;
-}
-
-function makeExactSizeJpeg(totalBytes: number): Uint8Array {
-  const out = new Uint8Array(totalBytes);
-  out.set(VALID_JPEG.subarray(0, VALID_JPEG.length - 2), 0);
-  // EOI (FF D9) を末尾2バイトに置き、途中に 0xFF が出ない安全なデータで埋める。
-  out.fill(0x20, VALID_JPEG.length - 2, totalBytes - 2);
-  out[totalBytes - 2] = 0xff;
-  out[totalBytes - 1] = 0xd9;
-  return out;
-}
 
 function makeExactSizePng(totalBytes: number): Uint8Array {
   // IHDR(25) + PNG signature(8) + IDAT header/crc(12) + IEND(12) = 57 bytes overhead
@@ -488,23 +453,6 @@ describe('サロンカルテ写真のリース直列化・外部再検査・R2�
       { method: 'GET', headers },
       bindings(options.envExtra),
     );
-  }
-
-  async function handover(fromAccount: string, toAccount: string) {
-    const handoverId = `handover-${friendId}-${fromAccount}-${toAccount}-${Math.random().toString(36).slice(2, 7)}`;
-    await nativeDb.prepare(
-      "INSERT INTO account_handovers(id, from_account_id, to_account_id, code, code_expires_at, status, created_at) VALUES (?1, ?2, ?3, ?1, '2999-01-01', 'executing', '2026-12-30')",
-    ).bind(handoverId, fromAccount, toAccount).run();
-    expect(
-      await moveHandoverFriend(createProxiedDb(), {
-        handoverId,
-        friendId,
-        fromAccountId: fromAccount,
-        toAccountId: toAccount,
-        targetFriendId: null,
-      }),
-    ).toBe(true);
-    return handoverId;
   }
 
   it('IMAGES.put後の中断・補償失敗・残リース75秒検査・削除後の遅い再開・外部検査5回上限と隔離消去・cron保管主体固定を直列化する', async () => {
@@ -1198,4 +1146,350 @@ describe('サロンカルテ写真のリース直列化・外部再検査・R2�
     expect(serializedTenantAudits).not.toContain(purgeChartId);
     expect(serializedTenantAudits).not.toContain(purgePhotoId);
   }, 90_000);
+
+  it('定期掃除の問い合わせ計画にSCANとTEMP B-TREEが無く、共用検査表の他用途書込みを増やさず、各200件（添付済み隔離を含む）を段階回収し、添付済み10万枚・候補0件で読取1000行以下に収まる', async () => {
+    // 先行テストが残した写真をクリアして件数と読取行数を独立に計測する
+    await nativeDb.batch([
+      nativeDb.prepare('DELETE FROM salon_visit_chart_photos'),
+      nativeDb.prepare('DELETE FROM salon_visit_charts'),
+      nativeDb.prepare('DELETE FROM media_file_scans'),
+    ]);
+
+    // 1. カルテ一覧（案2の索引）の EXPLAIN QUERY PLAN に SCAN と TEMP B-TREE が無いことを確認する
+    const chartListPlan = await nativeDb.prepare(
+      `EXPLAIN QUERY PLAN
+       SELECT id, line_account_id, visit_date, created_at
+         FROM salon_visit_charts
+        WHERE friend_id = ?1
+          AND lifecycle_status = 'active'
+        ORDER BY visit_date DESC, created_at DESC
+        LIMIT 50 OFFSET 0`,
+    ).bind(friendId).all<{ detail: string }>();
+    const chartListPlanText = JSON.stringify(chartListPlan.results);
+    expect(chartListPlanText).toContain('SEARCH salon_visit_charts USING INDEX idx_salon_visit_charts_friend_date');
+    expect(chartListPlanText).not.toContain('SCAN');
+    expect(chartListPlanText).not.toContain('TEMP B-TREE');
+
+    // 3. 候補が各 200件（①期限切れ uploading 200件、②24時間超の未添付 active 200件、③危険と分かった写真 200件［うち100件はカルテ添付済み］）
+    //    ＋保護すべき有効リース中 uploading（clean 10件 + quarantined 5件）・24時間未満の未添付 active 10件を投入する
+    const cleanupNow = new Date('2026-12-30T12:00:00.000Z');
+    const attachedChartId = `chart-cleanup-attached-${seq}`;
+    await nativeDb.prepare(
+      "INSERT INTO salon_visit_charts(id, line_account_id, friend_id, visit_date, treatment_summary) VALUES (?1, ?2, ?3, '2026-12-30', '添付済み隔離救済確認')",
+    ).bind(attachedChartId, storeA, friendId).run();
+
+    const candidateR2Keys: string[] = [];
+    const protectedR2Keys: string[] = [];
+    const insertBatch: D1PreparedStatement[] = [];
+
+    // ① 期限切れ uploading 200件（pending スキャンつき）
+    for (let i = 0; i < 200; i += 1) {
+      const pid = `cand-exp-${seq}-${String(i).padStart(3, '0')}`;
+      const sid = `scan-exp-${seq}-${String(i).padStart(3, '0')}`;
+      const key = `private/salon-charts/2026-12-30/${storeA}/${pid}.jpg`;
+      candidateR2Keys.push(key);
+      await nativeR2.put(key, VALID_JPEG);
+      insertBatch.push(
+        nativeDb.prepare(
+          "INSERT INTO media_file_scans(id, line_account_id, subject_kind, subject_id, filename, mime_type, size_bytes, status, updated_at) VALUES (?1, ?2, 'generic_image', ?3, 'e.jpg', 'image/jpeg', 60, 'pending', '2026-12-30T11:50:00.000Z')",
+        ).bind(sid, storeA, key),
+        nativeDb.prepare(
+          "INSERT INTO salon_visit_chart_photos(id, line_account_id, friend_id, r2_key, filename, mime_type, size_bytes, scan_id, created_at, purge_status, upload_expires_at) VALUES (?1, ?2, ?3, ?4, 'e.jpg', 'image/jpeg', 60, ?5, '2026-12-30T11:50:00.000Z', 'uploading', '2026-12-30T11:52:00.000Z')",
+        ).bind(pid, storeA, friendId, key, sid),
+      );
+    }
+
+    // ② 24時間超の未添付 active 200件（うち前半100件は pending スキャン、後半100件は clean スキャン）
+    for (let i = 0; i < 200; i += 1) {
+      const pid = `cand-abd-${seq}-${String(i).padStart(3, '0')}`;
+      const sid = `scan-abd-${seq}-${String(i).padStart(3, '0')}`;
+      const key = `private/salon-charts/2026-12-28/${storeA}/${pid}.jpg`;
+      candidateR2Keys.push(key);
+      await nativeR2.put(key, VALID_JPEG);
+      insertBatch.push(
+        nativeDb.prepare(
+          "INSERT INTO media_file_scans(id, line_account_id, subject_kind, subject_id, filename, mime_type, size_bytes, status, updated_at) VALUES (?1, ?2, 'generic_image', ?3, 'a.jpg', 'image/jpeg', 60, ?4, '2026-12-28T10:00:00.000Z')",
+        ).bind(sid, storeA, key, i < 100 ? 'pending' : 'clean'),
+        nativeDb.prepare(
+          "INSERT INTO salon_visit_chart_photos(id, line_account_id, friend_id, r2_key, filename, mime_type, size_bytes, scan_id, created_at, purge_status) VALUES (?1, ?2, ?3, ?4, 'a.jpg', 'image/jpeg', 60, ?5, '2026-12-28T10:00:00.000Z', 'active')",
+        ).bind(pid, storeA, friendId, key, sid),
+      );
+    }
+
+    // ③ 危険と分かった写真 200件（前半100件はカルテに確定添付済み active + quarantined、後半100件は未添付 active + rejected[scan_attempts_exhausted]）
+    for (let i = 0; i < 200; i += 1) {
+      const pid = `cand-uns-${seq}-${String(i).padStart(3, '0')}`;
+      const sid = `scan-uns-${seq}-${String(i).padStart(3, '0')}`;
+      const key = `private/salon-charts/2026-12-30/${storeA}/${pid}.jpg`;
+      const isAttached = i < 100;
+      candidateR2Keys.push(key);
+      await nativeR2.put(key, VALID_JPEG);
+      insertBatch.push(
+        nativeDb.prepare(
+          "INSERT INTO media_file_scans(id, line_account_id, subject_kind, subject_id, filename, mime_type, size_bytes, status, reason_code, updated_at) VALUES (?1, ?2, 'generic_image', ?3, 'u.jpg', 'image/jpeg', 60, ?4, ?5, '2026-12-30T11:59:00.000Z')",
+        ).bind(
+          sid,
+          storeA,
+          key,
+          isAttached ? 'quarantined' : 'rejected',
+          isAttached ? 'external_flagged' : 'scan_attempts_exhausted',
+        ),
+        nativeDb.prepare(
+          "INSERT INTO salon_visit_chart_photos(id, line_account_id, friend_id, chart_id, r2_key, filename, mime_type, size_bytes, scan_id, created_at, purge_status) VALUES (?1, ?2, ?3, ?4, ?5, 'u.jpg', 'image/jpeg', 60, ?6, '2026-12-30T11:30:00.000Z', 'active')",
+        ).bind(pid, storeA, friendId, isAttached ? attachedChartId : null, key, sid),
+      );
+    }
+
+    // 保護対象：有効リース中 uploading（clean 10件 + quarantined 5件）および 24時間未満の未添付 active 10件
+    for (let i = 0; i < 15; i += 1) {
+      const pid = `prot-up-${seq}-${i}`;
+      const sid = `prot-upscan-${seq}-${i}`;
+      const key = `private/salon-charts/2026-12-30/${storeA}/${pid}.jpg`;
+      protectedR2Keys.push(key);
+      await nativeR2.put(key, VALID_JPEG);
+      insertBatch.push(
+        nativeDb.prepare(
+          "INSERT INTO media_file_scans(id, line_account_id, subject_kind, subject_id, filename, mime_type, size_bytes, status, reason_code, updated_at) VALUES (?1, ?2, 'generic_image', ?3, 'p.jpg', 'image/jpeg', 60, ?4, ?5, '2026-12-30T11:59:30.000Z')",
+        ).bind(sid, storeA, key, i < 10 ? 'pending' : 'quarantined', i < 10 ? null : 'external_flagged'),
+        nativeDb.prepare(
+          "INSERT INTO salon_visit_chart_photos(id, line_account_id, friend_id, r2_key, filename, mime_type, size_bytes, scan_id, created_at, purge_status, upload_expires_at) VALUES (?1, ?2, ?3, ?4, 'p.jpg', 'image/jpeg', 60, ?5, '2026-12-30T11:59:30.000Z', 'uploading', '2026-12-30T12:01:30.000Z')",
+        ).bind(pid, storeA, friendId, key, sid),
+      );
+    }
+    for (let i = 0; i < 10; i += 1) {
+      const pid = `prot-fresh-${seq}-${i}`;
+      const sid = `prot-freshscan-${seq}-${i}`;
+      const key = `private/salon-charts/2026-12-30/${storeA}/${pid}.jpg`;
+      protectedR2Keys.push(key);
+      await nativeR2.put(key, VALID_JPEG);
+      insertBatch.push(
+        nativeDb.prepare(
+          "INSERT INTO media_file_scans(id, line_account_id, subject_kind, subject_id, filename, mime_type, size_bytes, status, updated_at) VALUES (?1, ?2, 'generic_image', ?3, 'f.jpg', 'image/jpeg', 60, 'clean', '2026-12-30T11:00:00.000Z')",
+        ).bind(sid, storeA, key),
+        nativeDb.prepare(
+          "INSERT INTO salon_visit_chart_photos(id, line_account_id, friend_id, r2_key, filename, mime_type, size_bytes, scan_id, created_at, purge_status) VALUES (?1, ?2, ?3, ?4, 'f.jpg', 'image/jpeg', 60, ?5, '2026-12-30T11:00:00.000Z', 'active')",
+        ).bind(pid, storeA, friendId, key, sid),
+      );
+    }
+
+    for (let offset = 0; offset < insertBatch.length; offset += 50) {
+      await nativeDb.batch(insertBatch.slice(offset, offset + 50));
+    }
+
+    // 1回目（claimLimit=50, deleteLimit=100）：各種類50件×3=150件が claim され、100件が R2 から消えて purged になる
+    const round1 = await purgeSalonChartPhotos(createProxiedDb(), createProxiedR2(), cleanupNow, {
+      claimLimit: 50,
+      deleteLimit: 100,
+    });
+    expect(round1).toEqual({ claimed: 150, purged: 100, finalizedCharts: 0 });
+
+    // 2回目で一時的に R2 delete が失敗しても claim は進み deleting として保持される
+    deleteHook = async () => {
+      throw new Error('temporary_r2_delete_error');
+    };
+    const round2Fail = await purgeSalonChartPhotos(createProxiedDb(), createProxiedR2(), cleanupNow, {
+      claimLimit: 50,
+      deleteLimit: 100,
+    });
+    expect(round2Fail).toEqual({ claimed: 150, purged: 0, finalizedCharts: 0 });
+    deleteHook = null;
+
+    // 残りの回を回すと 600件すべて（添付済みの隔離写真100件を含む）が上限どおり段階的に purged になり、次の回では 0件になる
+    let totalClaimed = round1.claimed + round2Fail.claimed;
+    let totalPurged = round1.purged;
+    for (let step = 0; step < 8; step += 1) {
+      const nextRound = await purgeSalonChartPhotos(createProxiedDb(), createProxiedR2(), cleanupNow, {
+        claimLimit: 50,
+        deleteLimit: 100,
+      });
+      totalClaimed += nextRound.claimed;
+      totalPurged += nextRound.purged;
+    }
+    expect(totalClaimed).toBe(600);
+    expect(totalPurged).toBe(600);
+
+    // 添付済みだった隔離写真100件もすべて purged & R2 実体消去済み
+    const remainingAttachedUnsafe = await nativeDb.prepare(
+      "SELECT COUNT(*) AS n FROM salon_visit_chart_photos WHERE chart_id = ?1 AND purge_status <> 'purged'",
+    ).bind(attachedChartId).first<{ n: number }>();
+    expect(remainingAttachedUnsafe).toEqual({ n: 0 });
+    expect(await nativeR2.head(candidateR2Keys[0]!)).toBeNull();
+    expect(await nativeR2.head(candidateR2Keys[400]!)).toBeNull(); // 添付済み隔離写真
+
+    // 孤立していた pending スキャン行（uploading 200件 + abandoned 前半100件）もすべて rejected (check_interrupted) に閉じられている
+    const remainingOrphanPending = await nativeDb.prepare(
+      `SELECT COUNT(*) AS n
+         FROM media_file_scans s
+         JOIN salon_visit_chart_photos p ON p.scan_id = s.id
+        WHERE p.purge_status = 'purged'
+          AND s.status = 'pending'`,
+    ).first<{ n: number }>();
+    expect(remainingOrphanPending).toEqual({ n: 0 });
+
+    // 保護対象（有効リース中 15件［quarantined 5件含む］＋24時間未満の未添付 10件）は1件も消えていない
+    const aliveProtected = await nativeDb.prepare(
+      "SELECT COUNT(*) AS n FROM salon_visit_chart_photos WHERE id GLOB 'prot-*' AND purge_status IN ('uploading', 'active')",
+    ).first<{ n: number }>();
+    expect(aliveProtected).toEqual({ n: 25 });
+    for (const protKey of protectedR2Keys) {
+      expect(await nativeR2.head(protKey)).not.toBeNull();
+    }
+
+    // 4. 確定添付済みの active clean 写真 100,000枚（10万枚）・回収候補 0件の状態を作り、
+    //    掃除1回の全問い合わせの EXPLAIN（SCAN / TEMP B-TREE 無し）と合計 rows_read <= 1,000 を実測検証する
+    await nativeDb.batch([
+      nativeDb.prepare("DELETE FROM salon_visit_chart_photos WHERE friend_id = ?1").bind(friendId),
+      nativeDb.prepare("DELETE FROM media_file_scans WHERE line_account_id = ?1").bind(storeA),
+    ]);
+
+    for (let start = 1; start <= 100_000; start += 5_000) {
+      const end = start + 4_999;
+      await nativeDb.prepare(
+        `WITH RECURSIVE seq_n(x) AS (
+           SELECT ?1
+           UNION ALL
+           SELECT x + 1 FROM seq_n WHERE x < ?2
+         )
+         INSERT INTO media_file_scans(id, line_account_id, subject_kind, subject_id, filename, mime_type, size_bytes, status, created_at, updated_at)
+         SELECT
+           'bulk-scan-' || x,
+           ?3,
+           'generic_image',
+           'private/salon-charts/2026-12-01/' || ?3 || '/bulk-photo-' || x || '.jpg',
+           'p.jpg',
+           'image/jpeg',
+           1024,
+           'clean',
+           '2026-12-01T00:00:00.000Z',
+           '2026-12-01T00:00:00.000Z'
+         FROM seq_n`,
+      ).bind(start, end, storeA).run();
+
+      await nativeDb.prepare(
+        `WITH RECURSIVE seq_n(x) AS (
+           SELECT ?1
+           UNION ALL
+           SELECT x + 1 FROM seq_n WHERE x < ?2
+         )
+         INSERT INTO salon_visit_chart_photos(id, line_account_id, friend_id, chart_id, r2_key, filename, mime_type, size_bytes, scan_id, created_at, purge_status)
+         SELECT
+           'bulk-photo-' || x,
+           ?3,
+           ?4,
+           ?5,
+           'private/salon-charts/2026-12-01/' || ?3 || '/bulk-photo-' || x || '.jpg',
+           'p.jpg',
+           'image/jpeg',
+           1024,
+           'bulk-scan-' || x,
+           '2026-12-01T00:00:00.000Z',
+           'active'
+         FROM seq_n`,
+      ).bind(start, end, storeA, friendId, attachedChartId).run();
+    }
+
+    const totalAttachedCount = await nativeDb.prepare(
+      "SELECT COUNT(*) AS n FROM salon_visit_chart_photos WHERE chart_id = ?1 AND purge_status = 'active'",
+    ).bind(attachedChartId).first<{ n: number }>();
+    expect(totalAttachedCount).toEqual({ n: 100_000 });
+
+    const observedCleanupQueries: Array<{ sql: string; binds: unknown[]; rowsRead: number }> = [];
+    const meteringDb = new Proxy(nativeDb, {
+      get(target, prop) {
+        if (prop === 'prepare') {
+          return (sql: string) => {
+            const stmt = target.prepare(sql);
+            const wrap = (inner: D1PreparedStatement, boundArgs: unknown[] = []): D1PreparedStatement =>
+              new Proxy(inner, {
+                get(s, member) {
+                  if (member === 'bind') {
+                    return (...vals: unknown[]) => wrap(s.bind(...vals), vals);
+                  }
+                  if (member === 'run' || member === 'all') {
+                    return async () => {
+                      const res = await (s[member] as () => Promise<D1Result<unknown>>)();
+                      observedCleanupQueries.push({
+                        sql,
+                        binds: boundArgs,
+                        rowsRead: Number(res.meta?.rows_read ?? 0),
+                      });
+                      return res;
+                    };
+                  }
+                  const val = Reflect.get(s, member);
+                  return typeof val === 'function' ? val.bind(s) : val;
+                },
+              });
+            return wrap(stmt);
+          };
+        }
+        const val = Reflect.get(target, prop);
+        return typeof val === 'function' ? val.bind(target) : val;
+      },
+    }) as unknown as D1Database;
+
+    const zeroCandidateRes = await purgeSalonChartPhotos(meteringDb, createProxiedR2(), cleanupNow);
+    expect(zeroCandidateRes).toEqual({ claimed: 0, purged: 0, finalizedCharts: 0 });
+
+    const totalRowsRead = observedCleanupQueries.reduce((sum, q) => sum + q.rowsRead, 0);
+    process.stdout.write(
+      `${JSON.stringify({
+        cleanup100kAttachedZeroCandidates: {
+          queryCount: observedCleanupQueries.length,
+          totalRowsRead,
+          perQueryRowsRead: observedCleanupQueries.map((q) => q.rowsRead),
+        },
+      })}\n`,
+    );
+    expect(totalRowsRead).toBeLessThanOrEqual(1_000);
+
+    // 実行された全問い合わせの EXPLAIN QUERY PLAN に写真の表の SCAN も TEMP B-TREE も一切無いことを検証する
+    for (const q of observedCleanupQueries) {
+      const plan = await nativeDb.prepare(`EXPLAIN QUERY PLAN ${q.sql}`).bind(...q.binds).all<{ detail: string }>();
+      const planDetails = (plan.results ?? []).map((r) => r.detail).join(' | ');
+      expect(planDetails, q.sql).not.toMatch(/\bSCAN\s+(?:salon_visit_chart_photos|p)\b/i);
+      expect(planDetails, q.sql).not.toContain('TEMP B-TREE');
+    }
+
+    // 5. 他用途の media_file_scans 書込み（INSERT / clean / quarantined）で部分索引が rows_written を増やさないことを確認する
+    const savedUnsafeIdx = await nativeDb.prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_media_file_scans_salon_unsafe'",
+    ).first<{ sql: string }>();
+    expect(savedUnsafeIdx?.sql).toBeTruthy();
+
+    const measureOtherScanWrites = async (suffix: string): Promise<number> => {
+      let written = 0;
+      const kinds = [
+        ['media', `media-${suffix}`],
+        ['media_version', `ver-${suffix}`],
+        ['upload_session', `sess-${suffix}`],
+        ['photo', `photo-${suffix}`],
+        ['form_file', `private/form-documents/${suffix}.pdf`],
+        ['broadcast_asset', `broadcast/${suffix}.png`],
+        ['generic_image', `public/other-generic/${suffix}.jpg`],
+      ] as const;
+      for (const [kind, subjectId] of kinds) {
+        const sid = `other-scan-${kind}-${suffix}`;
+        const ins = await nativeDb.prepare(
+          'INSERT INTO media_file_scans(id, line_account_id, subject_kind, subject_id, filename, mime_type, size_bytes, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 128, ?7)',
+        ).bind(sid, storeA, kind, subjectId, 'f.png', 'image/png', 'pending').run();
+        const updClean = await nativeDb.prepare(
+          "UPDATE media_file_scans SET status = 'clean', updated_at = '2026-12-30T10:00:00Z' WHERE id = ?1",
+        ).bind(sid).run();
+        const updQuarantine = await nativeDb.prepare(
+          "UPDATE media_file_scans SET status = 'quarantined', reason_code = 'external_flagged', updated_at = '2026-12-30T10:01:00Z' WHERE id = ?1",
+        ).bind(sid).run();
+        written += Number(ins.meta.rows_written ?? 0)
+          + Number(updClean.meta.rows_written ?? 0)
+          + Number(updQuarantine.meta.rows_written ?? 0);
+      }
+      return written;
+    };
+
+    const writtenWithSalonPartialIdx = await measureOtherScanWrites(`with-idx-${seq}`);
+    await nativeDb.prepare('DROP INDEX idx_media_file_scans_salon_unsafe').run();
+    const writtenWithoutSalonPartialIdx = await measureOtherScanWrites(`without-idx-${seq}`);
+    await nativeDb.prepare(savedUnsafeIdx!.sql).run();
+    expect(writtenWithSalonPartialIdx).toBe(writtenWithoutSalonPartialIdx);
+  }, 180_000);
 });

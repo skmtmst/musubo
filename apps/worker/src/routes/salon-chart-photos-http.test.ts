@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Hono } from 'hono';
 import { Miniflare } from 'miniflare';
@@ -8,11 +9,23 @@ import {
   SALON_CHART_PHOTO_MAX_BYTES,
   SALON_CHART_SWEEP_STATE_KEY,
   buildSalonChartViewSourceId,
-  finalizeArchivingSalonChart,
-  purgeSalonChartPhotos,
-  sweepOrphanSalonChartPhotosFromR2,
-  uploadSalonChartPhoto,
 } from '../features/salon-charts/index.js';
+import {
+  SAMPLE_BASELINE_JPEG,
+  SAMPLE_LOSSLESS_WEBP,
+  SAMPLE_PROGRESSIVE_JPEG,
+  buildExtendedWebpWithMetadata,
+  buildJpegSegment,
+  buildPngChunk,
+  buildRgbPngWithMetadata,
+  buildRichExifPayload,
+  concatUint8,
+  decodeJpegToRgb,
+  decodeRgbPng,
+  injectJpegSegmentsAfterSoi,
+  inspectJpegExifSegments,
+} from '../test-utils/salon-chart-photo-fixtures.js';
+import { FILE_SCAN_TAIL_BYTES, builtinFileScan } from '../services/file-scan.js';
 import { unhandledWorkerError } from '../lib/unhandled-error.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { businessAuditMiddleware } from '../middleware/business-audit.js';
@@ -507,7 +520,7 @@ describe('サロンカルテ写真の予約・検査・認証配信・定期回�
     return handoverId;
   }
 
-  it('初版3形式（JPEG・PNG・WebP）の10MBちょうどを受理し、+1バイト・0バイト・HEIC/HEIF・PDF・SVG・偽装・末尾不正データをR2/DB残存0で拒否する', async () => {
+  it('初版3形式（JPEG・PNG・WebP）の10MBちょうどを受理し、受け取り10MB超・0バイト・HEIC/HEIF・PDF・SVG・偽装・破損/途中切れデータをR2/DB残存0で拒否し、共通file-scanの末尾検査は変えない', async () => {
     for (const [mime, filename, exactBytes] of [
       ['image/jpeg', 'exact.jpg', makeExactSizeJpeg(SALON_CHART_PHOTO_MAX_BYTES)],
       ['image/png', 'exact.png', makeExactSizePng(SALON_CHART_PHOTO_MAX_BYTES)],
@@ -589,43 +602,269 @@ describe('サロンカルテ写真の予約・検査・認証配信・定期回�
       expect(res.response.status, mime).toBe(400);
     }
 
-    // 拡張子偽装・署名不一致・実行ファイル偽装・JPEG/PNG/WebP 末尾不正データ → 422
-    const pngWithTrailing = new Uint8Array(VALID_PNG.length + 16);
-    pngWithTrailing.set(VALID_PNG, 0);
-    pngWithTrailing.set(new TextEncoder().encode('EXTRA_TRAILING!!'), VALID_PNG.length);
+    // 本体自体は小さくても、受け取った全体の大きさが 10,485,761 バイトなら 413 で断る
+    const smallBodyOver10Mb = new Uint8Array(SALON_CHART_PHOTO_MAX_BYTES + 1);
+    smallBodyOver10Mb.set(VALID_JPEG, 0);
+    const overReceived = await postPhoto(friendId, assignedStaffKey, smallBodyOver10Mb as unknown as BodyInit, {
+      mime: 'image/jpeg',
+      filename: 'motion-over-10mb.jpg',
+    });
+    expect(overReceived.response.status).toBe(413);
 
-    const pngWithLargeTrailing = new Uint8Array(VALID_PNG.length + 80_000);
-    pngWithLargeTrailing.set(VALID_PNG, 0);
-    pngWithLargeTrailing.fill(0x41, VALID_PNG.length);
-
-    const jpegWithTrailing = new Uint8Array(VALID_JPEG.length + 8);
-    jpegWithTrailing.set(VALID_JPEG, 0);
-    jpegWithTrailing.set(new TextEncoder().encode('TRAILING'), VALID_JPEG.length);
-
+    // 拡張子偽装・署名不一致・実行ファイル偽装・途中切れ/嘘の区切り長/本体無し → 422
+    const truncatedJpeg = SAMPLE_BASELINE_JPEG.subarray(0, SAMPLE_BASELINE_JPEG.byteLength - 6);
+    const liedLengthJpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0x7f, 0xff, 0x45, 0x78, 0xff, 0xd9]);
+    const truncatedPng = VALID_PNG.subarray(0, VALID_PNG.byteLength - 5);
+    const liedLengthPng = VALID_PNG.slice();
+    liedLengthPng[33] = 0x00;
+    liedLengthPng[34] = 0x05;
     const baseWebp = makeValidWebp(40);
-    const webpWithTrailing = new Uint8Array(baseWebp.length + 12);
-    webpWithTrailing.set(baseWebp, 0);
-    webpWithTrailing.set(new TextEncoder().encode('WEBP_TRAIL!!'), baseWebp.length);
+    const liedLengthWebp = baseWebp.slice();
+    liedLengthWebp[4] = 0xff;
+    liedLengthWebp[5] = 0x01;
 
     for (const [label, mime, filename, payload] of [
       ['拡張子偽装exe', 'image/png', 'evil.exe', VALID_PNG],
       ['拡張子不一致jpg', 'image/png', 'mismatch.jpg', VALID_PNG],
       ['署名不一致', 'image/jpeg', 'fake.jpg', new TextEncoder().encode('not-a-jpeg-file')],
       ['MZ実行体偽装', 'image/jpeg', 'mz.jpg', new TextEncoder().encode('MZ\x90\x00executable')],
-      ['PNG末尾データ', 'image/png', 'trail.png', pngWithTrailing],
-      ['PNG64KB超末尾データ', 'image/png', 'trail-large.png', pngWithLargeTrailing],
-      ['JPEG末尾データ', 'image/jpeg', 'trail.jpg', jpegWithTrailing],
-      ['WebP末尾データ', 'image/webp', 'trail.webp', webpWithTrailing],
+      ['JPEG途中切れ', 'image/jpeg', 'truncated.jpg', truncatedJpeg],
+      ['JPEG嘘のセグメント長', 'image/jpeg', 'lied.jpg', liedLengthJpeg],
+      ['PNG途中切れ', 'image/png', 'truncated.png', truncatedPng],
+      ['PNG嘘のチャンク長', 'image/png', 'lied.png', liedLengthPng],
+      ['WebP嘘のRIFF長', 'image/webp', 'lied.webp', liedLengthWebp],
     ] as const) {
       const res = await postPhoto(friendId, assignedStaffKey, payload as unknown as BodyInit, { mime, filename });
       expect(res.response.status, label).toBe(422);
       expect(res.json.code, label).toBe('file_scan_blocked');
     }
 
+    // 共通の file-scan.ts の末尾検査は他の用途のために変更していないことを確認する
+    const jpegWithTrailing = concatUint8(VALID_JPEG, new TextEncoder().encode('TRAILING'));
+    const pngWithTrailing = concatUint8(VALID_PNG, new TextEncoder().encode('EXTRA_TRAILING!!'));
+    expect(
+      builtinFileScan(jpegWithTrailing, {
+        filename: 'common.jpg',
+        mimeType: 'image/jpeg',
+        sizeBytes: jpegWithTrailing.byteLength,
+        width: 1,
+        height: 1,
+        tail: jpegWithTrailing.subarray(Math.max(0, jpegWithTrailing.byteLength - FILE_SCAN_TAIL_BYTES)),
+      }),
+    ).toMatchObject({ verdict: 'quarantined', reasonCode: 'trailing_data' });
+    expect(
+      builtinFileScan(pngWithTrailing, {
+        filename: 'common.png',
+        mimeType: 'image/png',
+        sizeBytes: pngWithTrailing.byteLength,
+        width: 1,
+        height: 1,
+        tail: pngWithTrailing.subarray(Math.max(0, pngWithTrailing.byteLength - FILE_SCAN_TAIL_BYTES)),
+      }),
+    ).toMatchObject({ verdict: 'quarantined', reasonCode: 'trailing_data' });
+
     expect(putCalls).toBe(0);
     expect(await listBucketKeys()).toEqual(beforeKeys);
     expect((await nativeDb.prepare('SELECT COUNT(*) AS n FROM salon_visit_chart_photos').first<{ n: number }>())!.n).toBe(beforePhotoCount);
     expect((await nativeDb.prepare('SELECT COUNT(*) AS n FROM media_file_scans').first<{ n: number }>())!.n).toBe(beforeScanCount);
+  }, 60_000);
+
+  it('Motion Photo動画・MPO2枚・70KB/数MB末尾データ・EXIFサムネイルFFD9・位置情報つきのJPEG/PNG/WebPを断らず本体だけ保存し、R2実体・size_bytes・ハッシュ・外部検査・デコード画素を一致させる', async () => {
+    await nativeDb.prepare(
+      "INSERT INTO file_scan_configs(line_account_id, external_provider, external_endpoint_url, external_secret_ref, external_timeout_ms, updated_at) VALUES (?1, 'scanner', 'https://scan.example.com/check', 'FILE_SCAN_SECRET_PRIMARY', 2000, '2026-12-30')",
+    ).bind(storeA).run();
+    const scannerEnv = { FILE_SCAN_SECRET_PRIMARY: 'scanner-token' } as Partial<Env['Bindings']>;
+
+    const scannedPayloads: Array<{ bytes: Uint8Array; headerSize: string | null }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const raw = init?.body instanceof Uint8Array
+        ? init.body.slice()
+        : new Uint8Array(await new Response(init?.body ?? null).arrayBuffer());
+      const headers = new Headers(init?.headers);
+      scannedPayloads.push({ bytes: raw, headerSize: headers.get('x-file-scan-size') });
+      return new Response(JSON.stringify({ verdict: 'clean' }), { status: 200 });
+    }));
+
+    const sha256 = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
+
+    const mp4Trailer = new TextEncoder().encode(
+      '\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom\x00\x00\x00\x1cmdat_short_motion_video_\xff\xd9',
+    );
+    const exifWithThumbAndGps = buildJpegSegment(
+      0xe1,
+      buildRichExifPayload({
+        orientation: 6,
+        littleEndian: true,
+        includeThumbnailWithEoi: true,
+        extraPaddingBytes: 20_000,
+      }),
+    );
+    const xmpSeg = buildJpegSegment(
+      0xe1,
+      new TextEncoder().encode('http://ns.adobe.com/xap/1.0/\0<x:xmpmeta GPS="35.6580,139.7016" GCamera:MotionPhoto="1"/>'),
+    );
+    const iccSeg = buildJpegSegment(
+      0xe2,
+      concatUint8(new TextEncoder().encode('ICC_PROFILE\0'), Uint8Array.of(1, 1), new Uint8Array(16_000).fill(0x52)),
+    );
+    const mpfSeg = buildJpegSegment(0xe2, concatUint8(new TextEncoder().encode('MPF\0'), new Uint8Array(24).fill(1)));
+    const commentSeg = buildJpegSegment(0xfe, new TextEncoder().encode('Shibuya_Salon_Private_Location'));
+
+    const richBaselineCore = injectJpegSegmentsAfterSoi(SAMPLE_BASELINE_JPEG, [
+      exifWithThumbAndGps,
+      xmpSeg,
+      iccSeg,
+      commentSeg,
+    ]);
+    const expectedBaseRgb = decodeJpegToRgb(SAMPLE_BASELINE_JPEG);
+    const expectedProgRgb = decodeJpegToRgb(SAMPLE_PROGRESSIVE_JPEG);
+
+    // JPEG 4パターン（①短い動画付き Motion Photo、②70KB 付き、③2MB 付き、④MPO 2枚 + 進行式1枚目）
+    const trailer70k = new Uint8Array(70_000).fill(0xee);
+    const trailer2Mb = new Uint8Array(2 * 1024 * 1024).fill(0xab);
+    trailer2Mb[900_000] = 0xff;
+    trailer2Mb[900_001] = 0xd9;
+
+    const jpegCases = [
+      {
+        label: '短い動画付きMotionPhoto＋EXIFサムネイルFFD9',
+        input: concatUint8(richBaselineCore, mp4Trailer),
+        expectedRgb: expectedBaseRgb,
+        expectedOrientation: 6,
+      },
+      {
+        label: '70KB付加データ付きJPEG',
+        input: concatUint8(richBaselineCore, trailer70k),
+        expectedRgb: expectedBaseRgb,
+        expectedOrientation: 6,
+      },
+      {
+        label: '2MB付加データ（途中に偽FFD9あり）付きJPEG',
+        input: concatUint8(richBaselineCore, trailer2Mb),
+        expectedRgb: expectedBaseRgb,
+        expectedOrientation: 6,
+      },
+      {
+        label: '進行式1枚目＋MPO2枚組＋Orientation=1（EXIF除去）',
+        input: concatUint8(
+          injectJpegSegmentsAfterSoi(SAMPLE_PROGRESSIVE_JPEG, [
+            buildJpegSegment(0xe1, buildRichExifPayload({ orientation: 1, includeThumbnailWithEoi: true })),
+            mpfSeg,
+          ]),
+          SAMPLE_BASELINE_JPEG,
+        ),
+        expectedRgb: expectedProgRgb,
+        expectedOrientation: null,
+      },
+    ] as const;
+
+    const storedBaseBodies: Uint8Array[] = [];
+    for (const tc of jpegCases) {
+      scannedPayloads.length = 0;
+      const res = await postPhoto(friendId, assignedStaffKey, tc.input as unknown as BodyInit, {
+        mime: 'image/jpeg',
+        filename: 'camera.jpg',
+        envExtra: scannerEnv,
+      });
+      expect(res.response.status, tc.label).toBe(201);
+      const photoId = res.json.data.photo.id as string;
+      const dbRow = await nativeDb.prepare(
+        `SELECT p.r2_key, p.size_bytes AS photo_size, s.size_bytes AS scan_size
+           FROM salon_visit_chart_photos p
+           JOIN media_file_scans s ON s.id = p.scan_id
+          WHERE p.id = ?1`,
+      ).bind(photoId).first<{ r2_key: string; photo_size: number; scan_size: number }>();
+      expect(dbRow).toBeTruthy();
+
+      const r2Obj = await nativeR2.get(dbRow!.r2_key);
+      const r2Bytes = new Uint8Array(await r2Obj!.arrayBuffer());
+      const deliveredRes = await getPhotoContent(photoId, assignedStaffKey);
+      expect(deliveredRes.status).toBe(200);
+      const deliveredBytes = new Uint8Array(await deliveredRes.arrayBuffer());
+
+      // R2 保存実体・配信応答・DB size_bytes・外部スキャナ送信バイト列・SHA-256 がすべて完全一致する
+      expect(r2Bytes.byteLength).toBeLessThan(tc.input.byteLength);
+      expect(r2Bytes[r2Bytes.byteLength - 2]).toBe(0xff);
+      expect(r2Bytes[r2Bytes.byteLength - 1]).toBe(0xd9);
+      expect(dbRow!.photo_size).toBe(r2Bytes.byteLength);
+      expect(dbRow!.scan_size).toBe(r2Bytes.byteLength);
+      expect(res.json.data.photo.sizeBytes).toBe(r2Bytes.byteLength);
+      expect(scannedPayloads).toHaveLength(1);
+      expect(scannedPayloads[0]!.headerSize).toBe(String(r2Bytes.byteLength));
+      expect(sha256(scannedPayloads[0]!.bytes)).toBe(sha256(r2Bytes));
+      expect(sha256(deliveredBytes)).toBe(sha256(r2Bytes));
+
+      // デコードした全画素が元の本体と一致し、場所や機種の情報が1バイトも残らない
+      expect(decodeJpegToRgb(r2Bytes)).toEqual(tc.expectedRgb);
+      const exifInfo = inspectJpegExifSegments(r2Bytes);
+      expect(exifInfo.orientation).toBe(tc.expectedOrientation);
+      expect(exifInfo.exifCount).toBe(tc.expectedOrientation === null ? 0 : 1);
+
+      const latin = new TextDecoder('latin1').decode(r2Bytes);
+      for (const secret of ['SecretCameraMaker', '35.6580', '2026:12:30', 'Shibuya_Salon', 'MPF\0', 'ftypmp42', 'MotionPhoto']) {
+        expect(latin).not.toContain(secret);
+      }
+      if (tc.expectedOrientation === 6) {
+        expect(latin).toContain('ICC_PROFILE');
+        storedBaseBodies.push(r2Bytes);
+      }
+    }
+    // 短い動画付き・70KB付き・2MB付きの3つは切り落とし後の保存実体ハッシュが完全に同一になる
+    expect(sha256(storedBaseBodies[0]!)).toBe(sha256(storedBaseBodies[1]!));
+    expect(sha256(storedBaseBodies[0]!)).toBe(sha256(storedBaseBodies[2]!));
+
+    // PNG（位置メタデータ + 70KB 末尾データ）
+    const { png: metaPng, pixels: expectedPngPixels } = buildRgbPngWithMetadata(10, 8, [
+      buildPngChunk('eXIf', buildRichExifPayload({ orientation: 6 }).subarray(6)),
+      buildPngChunk('tEXt', new TextEncoder().encode('GPS\0Shibuya_35.6580')),
+      buildPngChunk('iTXt', new TextEncoder().encode('Place\0\0\0\0\0東京都渋谷区')),
+    ]);
+    scannedPayloads.length = 0;
+    const pngUp = await postPhoto(
+      friendId,
+      assignedStaffKey,
+      concatUint8(metaPng, trailer70k) as unknown as BodyInit,
+      { mime: 'image/png', filename: 'shot.png', envExtra: scannerEnv },
+    );
+    expect(pngUp.response.status).toBe(201);
+    const pngRow = await nativeDb.prepare('SELECT r2_key, size_bytes FROM salon_visit_chart_photos WHERE id = ?1')
+      .bind(pngUp.json.data.photo.id).first<{ r2_key: string; size_bytes: number }>();
+    const savedPng = new Uint8Array(await (await nativeR2.get(pngRow!.r2_key))!.arrayBuffer());
+    expect(savedPng.byteLength).toBe(pngRow!.size_bytes);
+    expect(sha256(scannedPayloads[0]!.bytes)).toBe(sha256(savedPng));
+    expect(Array.from(savedPng.subarray(savedPng.byteLength - 12)))
+      .toEqual([0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
+    expect(decodeRgbPng(savedPng).pixels).toEqual(expectedPngPixels);
+    expect(new TextDecoder('latin1').decode(savedPng)).not.toContain('35.6580');
+    expect(new TextDecoder().decode(savedPng)).not.toContain('渋谷区');
+
+    // WebP（VP8X + ICC + EXIF + XMP + 末尾動画データ）
+    const metaWebp = buildExtendedWebpWithMetadata({
+      iccBytes: new TextEncoder().encode('ICC_COLOR_SPACE_P3'),
+      exifBytes: buildRichExifPayload({ orientation: 6 }),
+      xmpBytes: new TextEncoder().encode('<x:xmpmeta>35.6580,139.7016</x:xmpmeta>'),
+    });
+    scannedPayloads.length = 0;
+    const webpUp = await postPhoto(
+      friendId,
+      assignedStaffKey,
+      concatUint8(metaWebp, mp4Trailer) as unknown as BodyInit,
+      { mime: 'image/webp', filename: 'shot.webp', envExtra: scannerEnv },
+    );
+    expect(webpUp.response.status).toBe(201);
+    const webpRow = await nativeDb.prepare('SELECT r2_key, size_bytes FROM salon_visit_chart_photos WHERE id = ?1')
+      .bind(webpUp.json.data.photo.id).first<{ r2_key: string; size_bytes: number }>();
+    const savedWebp = new Uint8Array(await (await nativeR2.get(webpRow!.r2_key))!.arrayBuffer());
+    expect(savedWebp.byteLength).toBe(webpRow!.size_bytes);
+    expect(sha256(scannedPayloads[0]!.bytes)).toBe(sha256(savedWebp));
+    const savedRiffSize = (savedWebp[4]! | (savedWebp[5]! << 8) | (savedWebp[6]! << 16) | (savedWebp[7]! << 24)) >>> 0;
+    expect(savedRiffSize).toBe(savedWebp.byteLength - 8);
+    expect(savedWebp[20]).toBe(0x30);
+    expect(Buffer.from(savedWebp).includes(Buffer.from(SAMPLE_LOSSLESS_WEBP.subarray(12)))).toBe(true);
+    const webpText = new TextDecoder('latin1').decode(savedWebp);
+    expect(webpText).toContain('ICC_COLOR_SPACE_P3');
+    expect(webpText).not.toContain('35.6580');
+    expect(webpText).not.toContain('ftypmp42');
   }, 60_000);
 
   it('uploading中・未添付下書き・限定カルテ・公開画像口・LIFF・CSV・Webhook・AIの境界を守り、拒否監査を毎回記録し閲覧監査を1時間集約する', async () => {
