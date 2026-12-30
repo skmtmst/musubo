@@ -19,10 +19,14 @@ import {
   decodeSalonChartCursor,
   encodeSalonChartCursor,
   formatPreviousStoreLabel,
+  friendInAuthorizedStoreWhereSql,
+  guardAuthorizedStoreBeforeRespond,
   hydrateSalonChartDetail,
   loadBookingSummaryForFriend,
   loadSalonChartRowById,
+  readSalonScopeJsonPayload,
   resolveSalonFriendScope,
+  verifyFriendInAuthorizedStore,
   type DbSalonChartRow,
 } from './salon-chart-shared.js';
 import type {
@@ -118,8 +122,8 @@ const LIST_FROM_JOINS = `
 async function queryActiveChartPage(
   db: D1Database,
   friendId: string,
+  currentAccountId: string,
   fetchCount: number,
-  offset: number,
   cursor: { v: string; c: string; a: string; r: number } | null,
 ): Promise<DbSalonChartListRow[]> {
   if (!cursor) {
@@ -128,21 +132,24 @@ async function queryActiveChartPage(
          ${LIST_FROM_JOINS}
         WHERE c.friend_id = ?1
           AND c.lifecycle_status = 'active'
+          AND ${friendInAuthorizedStoreWhereSql('?1', '?2')}
         ORDER BY c.visit_date DESC, c.created_at DESC, c.line_account_id ASC, c.rowid ASC
-        LIMIT ?2 OFFSET ?3`,
-    ).bind(friendId, fetchCount, offset).all<DbSalonChartListRow>();
+        LIMIT ?3`,
+    ).bind(friendId, currentAccountId, fetchCount).all<DbSalonChartListRow>();
     return res.results ?? [];
   }
 
   // idx_salon_visit_charts_friend_date(friend_id, visit_date DESC, created_at DESC, line_account_id) の
-  // 全列と暗黙の rowid に直接シークする4分岐の複合問い合わせ。同一日時・同一作成時刻が大量に並んでも
-  // 全体の件数に比例せず、要求ページの件数分だけを索引順に取り出す。
+  // 全列と暗黙の rowid に直接シークする4分岐の複合問い合わせ。各分岐にも現在の所属店舗一致と非削除条件を入れ、
+  // 同一日時・同一作成時刻が大量に並んでも全体の件数に比例せず要求ページの件数分だけを索引順に取り出す。
+  const storeGuard = friendInAuthorizedStoreWhereSql('?1', '?7');
   const res = await db.prepare(
     `SELECT * FROM (
        SELECT ${LIST_SELECT_COLUMNS}
          ${LIST_FROM_JOINS}
         WHERE c.friend_id = ?1
           AND c.lifecycle_status = 'active'
+          AND ${storeGuard}
           AND c.visit_date = ?2
           AND c.created_at = ?3
           AND c.line_account_id = ?4
@@ -156,6 +163,7 @@ async function queryActiveChartPage(
          ${LIST_FROM_JOINS}
         WHERE c.friend_id = ?1
           AND c.lifecycle_status = 'active'
+          AND ${storeGuard}
           AND c.visit_date = ?2
           AND c.created_at = ?3
           AND c.line_account_id > ?4
@@ -168,6 +176,7 @@ async function queryActiveChartPage(
          ${LIST_FROM_JOINS}
         WHERE c.friend_id = ?1
           AND c.lifecycle_status = 'active'
+          AND ${storeGuard}
           AND c.visit_date = ?2
           AND c.created_at < ?3
         ORDER BY c.created_at DESC, c.line_account_id ASC, c.rowid ASC
@@ -179,6 +188,7 @@ async function queryActiveChartPage(
          ${LIST_FROM_JOINS}
         WHERE c.friend_id = ?1
           AND c.lifecycle_status = 'active'
+          AND ${storeGuard}
           AND c.visit_date < ?2
         ORDER BY c.visit_date DESC, c.created_at DESC, c.line_account_id ASC, c.rowid ASC
         LIMIT ?6
@@ -191,25 +201,30 @@ async function queryActiveChartPage(
     cursor.a,
     cursor.r,
     fetchCount,
+    currentAccountId,
   ).all<DbSalonChartListRow>();
   return res.results ?? [];
 }
 
 async function queryActivePhotoCounts(
   db: D1Database,
+  friendId: string,
+  currentAccountId: string,
   readableChartIds: readonly string[],
 ): Promise<Map<string, number>> {
   const counts = new Map<string, number>();
   if (readableChartIds.length === 0) return counts;
-  const placeholders = readableChartIds.map(() => '?').join(', ');
+  const placeholders = readableChartIds.map((_, idx) => `?${idx + 3}`).join(', ');
   const res = await db.prepare(
     `SELECT chart_id, COUNT(*) AS cnt
        FROM salon_visit_chart_photos
-      WHERE chart_id IN (${placeholders})
+      WHERE friend_id = ?1
+        AND ${friendInAuthorizedStoreWhereSql('?1', '?2')}
+        AND chart_id IN (${placeholders})
         AND purge_status = 'active'
         AND deleted_at IS NULL
       GROUP BY chart_id`,
-  ).bind(...readableChartIds).all<{ chart_id: string; cnt: number }>();
+  ).bind(friendId, currentAccountId, ...readableChartIds).all<{ chart_id: string; cnt: number }>();
   for (const row of res.results ?? []) {
     if (row.chart_id) counts.set(row.chart_id, Number(row.cnt));
   }
@@ -225,11 +240,19 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
   const db = c.env.DB;
   const staff = c.get('staff');
 
-  const scopeResult = await resolveSalonFriendScope(c, { mode: 'read' });
+  const payloadResult = await readSalonScopeJsonPayload(c);
+  if (!payloadResult.ok) return payloadResult.response;
+
+  const scopeResult = await resolveSalonFriendScope(c, {
+    body: payloadResult.value.body,
+    rawJsonText: payloadResult.value.rawJsonText,
+  });
   if (!scopeResult.ok) return scopeResult.response;
   const { friendId, currentAccountId, currentAccountName } = scopeResult.scope;
 
   if (!staff || !canViewSalonCharts(staff)) {
+    const preDenyGuard = await guardAuthorizedStoreBeforeRespond(c, db, friendId, currentAccountId);
+    if (preDenyGuard) return preDenyGuard;
     await writeSalonChartRequestAudit(c, {
       lineAccountId: currentAccountId,
       action: 'salon_chart.view',
@@ -239,6 +262,9 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
       friendId,
       after: { friendId },
     });
+    if (await verifyFriendInAuthorizedStore(db, friendId, currentAccountId) === 'moved') {
+      return c.json({ success: false, error: '友だちが見つかりません' }, 404);
+    }
     return c.json({ success: false, error: 'この操作を実行する権限がありません' }, 403);
   }
 
@@ -263,24 +289,15 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
     }, 400);
   }
 
-  const rawOffset = c.req.query('offset');
-  const parsedOffset = parseListQueryNumber(rawOffset, { min: 0, fallback: 0 });
-  if (!parsedOffset.ok) {
+  if (c.req.query('offset') !== undefined) {
     return c.json({
       success: false,
-      code: 'invalid_offset',
-      error: '取得位置の指定を確認してください',
+      code: 'offset_not_supported',
+      error: 'ページの取得には nextCursor を指定してください',
     }, 400);
   }
 
   const rawCursor = c.req.query('cursor')?.trim() ?? '';
-  if (rawCursor && parsedOffset.value > 0) {
-    return c.json({
-      success: false,
-      code: 'cursor_offset_conflict',
-      error: 'cursor と offset は同時に指定できません',
-    }, 400);
-  }
   const decodedCursor = rawCursor ? decodeSalonChartCursor(rawCursor) : null;
   if (rawCursor && !decodedCursor) {
     return c.json({
@@ -291,7 +308,6 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
   }
 
   const limit = parsedLimit.value;
-  const offset = parsedOffset.value;
   const canEdit = canEditSalonCharts(staff);
   const canArchive = canArchiveSalonCharts(staff);
   const canBypass = canBypassAssignedChartRestriction(staff);
@@ -304,14 +320,15 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
         WHERE s.line_account_id = ?1
           AND s.deleted_at IS NULL
           AND s.is_active = 1
+          AND ${friendInAuthorizedStoreWhereSql('?2', '?1')}
         ORDER BY s.sort_order ASC, s.created_at ASC, s.id ASC`,
-    ).bind(currentAccountId).all<{
+    ).bind(currentAccountId, friendId).all<{
       id: string;
       name: string;
       display_name: string;
       staff_member_id: string | null;
     }>(),
-    queryActiveChartPage(db, friendId, limit + 1, offset, decodedCursor),
+    queryActiveChartPage(db, friendId, currentAccountId, limit + 1, decodedCursor),
   ]);
 
   const myActiveStaffIds = new Set<string>();
@@ -336,7 +353,6 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
         r: Number(lastRow.chart_rowid),
       })
     : null;
-  const nextOffset = hasMore && !decodedCursor ? offset + pageRows.length : null;
 
   const readableIds = pageRows
     .filter((row) => canStaffReadChartRow(
@@ -348,7 +364,7 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
       myActiveStaffIds,
     ))
     .map((row) => row.id);
-  const photoCountByChartId = await queryActivePhotoCounts(db, readableIds);
+  const photoCountByChartId = await queryActivePhotoCounts(db, friendId, currentAccountId, readableIds);
 
   const items: SalonChartListItem[] = pageRows.map((row) => {
     const isFromPreviousStore = row.line_account_id !== currentAccountId;
@@ -416,7 +432,7 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
 
   const requestedChartId = c.req.query('chartId')?.trim() || null;
   const requestedBookingId = c.req.query('bookingId')?.trim() || null;
-  const isInitialLoad = !decodedCursor && offset === 0;
+  const isInitialLoad = !decodedCursor;
 
   let selectedChart: SalonChartDetailItem | null = null;
   let requestedBooking: SalonChartBookingSummary | null = null;
@@ -429,7 +445,7 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
   };
 
   if (requestedChartId) {
-    const targetRow = await loadSalonChartRowById(db, friendId, requestedChartId);
+    const targetRow = await loadSalonChartRowById(db, friendId, requestedChartId, currentAccountId);
     if (!targetRow) {
       selection = {
         status: 'not_found',
@@ -447,6 +463,8 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
         myActiveStaffIds,
       )
     ) {
+      const preDenyGuard = await guardAuthorizedStoreBeforeRespond(c, db, friendId, currentAccountId);
+      if (preDenyGuard) return preDenyGuard;
       restricted = true;
       selection = {
         status: 'restricted',
@@ -463,6 +481,9 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
         friendId,
         after: { friendId, chartId: targetRow.id },
       });
+      if (await verifyFriendInAuthorizedStore(db, friendId, currentAccountId) === 'moved') {
+        return c.json({ success: false, error: '友だちが見つかりません' }, 404);
+      }
     } else if (targetRow.lifecycle_status !== 'active') {
       selection = {
         status: 'archived',
@@ -489,15 +510,16 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
           WHERE friend_id = ?1
             AND booking_id = ?2
             AND lifecycle_status <> 'archived'
+            AND ${friendInAuthorizedStoreWhereSql('?1', '?3')}
           ORDER BY CASE WHEN lifecycle_status = 'active' THEN 0 ELSE 1 END ASC,
                    updated_at DESC
           LIMIT 1`,
-      ).bind(friendId, requestedBookingId).first<{ id: string }>(),
+      ).bind(friendId, requestedBookingId, currentAccountId).first<{ id: string }>(),
       loadBookingSummaryForFriend(db, friendId, requestedBookingId, currentAccountId, staff),
     ]);
 
     if (chartForBooking) {
-      const targetRow = await loadSalonChartRowById(db, friendId, chartForBooking.id);
+      const targetRow = await loadSalonChartRowById(db, friendId, chartForBooking.id, currentAccountId);
       if (targetRow) {
         const readable = canStaffReadChartRow(
           staff,
@@ -508,6 +530,8 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
           myActiveStaffIds,
         );
         if (!readable) {
+          const preDenyGuard = await guardAuthorizedStoreBeforeRespond(c, db, friendId, currentAccountId);
+          if (preDenyGuard) return preDenyGuard;
           restricted = true;
           selection = {
             status: 'restricted',
@@ -524,6 +548,9 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
             friendId,
             after: { friendId, chartId: targetRow.id },
           });
+          if (await verifyFriendInAuthorizedStore(db, friendId, currentAccountId) === 'moved') {
+            return c.json({ success: false, error: '友だちが見つかりません' }, 404);
+          }
         } else if (targetRow.lifecycle_status !== 'active') {
           requestedBooking = bookingSummary;
           selection = {
@@ -574,9 +601,10 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
            FROM salon_visit_charts
           WHERE friend_id = ?1
             AND lifecycle_status = 'active'
+            AND ${friendInAuthorizedStoreWhereSql('?1', '?2')}
           ORDER BY visit_date DESC, created_at DESC, line_account_id ASC, rowid ASC
           LIMIT 50`,
-      ).bind(friendId).all<{
+      ).bind(friendId, currentAccountId).all<{
         id: string;
         line_account_id: string;
         staff_id: string | null;
@@ -594,7 +622,7 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
     }
 
     if (candidateId) {
-      const targetRow = await loadSalonChartRowById(db, friendId, candidateId);
+      const targetRow = await loadSalonChartRowById(db, friendId, candidateId, currentAccountId);
       if (targetRow && targetRow.lifecycle_status === 'active') {
         selectedChart = await hydrateSalonChartDetail(db, targetRow, currentAccountId, staff, {
           canEditChart: canEdit,
@@ -622,6 +650,10 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
       message: null,
     };
   }
+
+  // 別々に読んだ結果を組み立てて閲覧監査を記録する直前に、友だちの現在店舗と非削除を再確認する。
+  const beforeAuditGuard = await guardAuthorizedStoreBeforeRespond(c, db, friendId, currentAccountId);
+  if (beforeAuditGuard) return beforeAuditGuard;
 
   // 初期表示時（または明示指定時）に存在する注意行と展開されたカルテの閲覧監査をそれぞれ1時間集約で記録する。
   const hasExistingNotes = notesData.note !== null || notesData.previousNotes.length > 0;
@@ -677,6 +709,10 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
     });
   }
 
+  // 監査書込み待機中に引き継ぎまたは本人削除が完了した場合も、中身を一切返さず破棄する。
+  const finalRespondGuard = await guardAuthorizedStoreBeforeRespond(c, db, friendId, currentAccountId);
+  if (finalRespondGuard) return finalRespondGuard;
+
   const responseData: SalonChartOverviewResponse = {
     friendId,
     lineAccountId: currentAccountId,
@@ -701,10 +737,8 @@ export async function listFriendSalonCharts(c: Context<Env>): Promise<Response> 
     },
     paging: {
       limit,
-      offset,
       hasMore,
       nextCursor,
-      nextOffset,
     },
   };
 
@@ -724,7 +758,13 @@ export async function getFriendSalonChartDetail(c: Context<Env>): Promise<Respon
   const staff = c.get('staff');
   const chartId = (c.req.param('chartId') ?? '').trim();
 
-  const scopeResult = await resolveSalonFriendScope(c, { mode: 'read' });
+  const payloadResult = await readSalonScopeJsonPayload(c);
+  if (!payloadResult.ok) return payloadResult.response;
+
+  const scopeResult = await resolveSalonFriendScope(c, {
+    body: payloadResult.value.body,
+    rawJsonText: payloadResult.value.rawJsonText,
+  });
   if (!scopeResult.ok) return scopeResult.response;
   const { friendId, currentAccountId } = scopeResult.scope;
 
@@ -733,6 +773,8 @@ export async function getFriendSalonChartDetail(c: Context<Env>): Promise<Respon
   }
 
   if (!staff || !canViewSalonCharts(staff)) {
+    const preDenyGuard = await guardAuthorizedStoreBeforeRespond(c, db, friendId, currentAccountId);
+    if (preDenyGuard) return preDenyGuard;
     await writeSalonChartRequestAudit(c, {
       lineAccountId: currentAccountId,
       action: 'salon_chart.view',
@@ -742,11 +784,16 @@ export async function getFriendSalonChartDetail(c: Context<Env>): Promise<Respon
       friendId,
       after: { friendId, chartId },
     });
+    if (await verifyFriendInAuthorizedStore(db, friendId, currentAccountId) === 'moved') {
+      return c.json({ success: false, error: '友だちが見つかりません' }, 404);
+    }
     return c.json({ success: false, error: 'この操作を実行する権限がありません' }, 403);
   }
 
-  const row: DbSalonChartRow | null = await loadSalonChartRowById(db, friendId, chartId);
+  const row: DbSalonChartRow | null = await loadSalonChartRowById(db, friendId, chartId, currentAccountId);
   if (!row) {
+    const missingGuard = await guardAuthorizedStoreBeforeRespond(c, db, friendId, currentAccountId);
+    if (missingGuard) return missingGuard;
     return c.json({ success: false, error: 'カルテが見つかりません' }, 404);
   }
 
@@ -754,8 +801,10 @@ export async function getFriendSalonChartDetail(c: Context<Env>): Promise<Respon
     const allowedByManagerOrHq = canBypassAssignedChartRestriction(staff);
     const allowedByAssignedSelf = !allowedByManagerOrHq
       && row.line_account_id === currentAccountId
-      && await isAssignedSalonChartStaffSelf(db, row.staff_id, currentAccountId, staff.id);
+      && await isAssignedSalonChartStaffSelf(db, row.staff_id, currentAccountId, staff.id, friendId);
     if (!allowedByManagerOrHq && !allowedByAssignedSelf) {
+      const preDenyGuard = await guardAuthorizedStoreBeforeRespond(c, db, friendId, currentAccountId);
+      if (preDenyGuard) return preDenyGuard;
       await writeSalonChartRequestAudit(c, {
         lineAccountId: currentAccountId,
         action: 'salon_chart.view',
@@ -765,6 +814,9 @@ export async function getFriendSalonChartDetail(c: Context<Env>): Promise<Respon
         friendId,
         after: { friendId, chartId: row.id },
       });
+      if (await verifyFriendInAuthorizedStore(db, friendId, currentAccountId) === 'moved') {
+        return c.json({ success: false, error: '友だちが見つかりません' }, 404);
+      }
       return c.json({
         success: false,
         code: 'chart_restricted',
@@ -793,6 +845,9 @@ export async function getFriendSalonChartDetail(c: Context<Env>): Promise<Respon
     canEditChart: canEditSalonCharts(staff),
   });
 
+  const beforeAuditGuard = await guardAuthorizedStoreBeforeRespond(c, db, friendId, currentAccountId);
+  if (beforeAuditGuard) return beforeAuditGuard;
+
   const sourceId = await buildSalonChartViewSourceId(currentAccountId, staff.id, 'chart', chart.id);
   await writeSalonChartRequestAudit(c, {
     lineAccountId: currentAccountId,
@@ -810,6 +865,9 @@ export async function getFriendSalonChartDetail(c: Context<Env>): Promise<Respon
       staffId: chart.staffId,
     },
   });
+
+  const finalRespondGuard = await guardAuthorizedStoreBeforeRespond(c, db, friendId, currentAccountId);
+  if (finalRespondGuard) return finalRespondGuard;
 
   return c.json({
     success: true,

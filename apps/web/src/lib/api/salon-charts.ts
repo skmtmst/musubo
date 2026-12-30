@@ -195,10 +195,8 @@ export type SalonChartOverview = {
   permissions: SalonChartPermissions
   paging: {
     limit: number
-    offset: number
     hasMore: boolean
     nextCursor: string | null
-    nextOffset: number | null
   }
 }
 
@@ -236,7 +234,6 @@ export const salonChartsApi = {
     friendId: string,
     params?: {
       limit?: number
-      offset?: number
       cursor?: string | null
       chartId?: string | null
       bookingId?: string | null
@@ -247,7 +244,6 @@ export const salonChartsApi = {
   ) => {
     const query = new URLSearchParams()
     if (params?.limit !== undefined) query.set('limit', String(params.limit))
-    if (params?.offset !== undefined) query.set('offset', String(params.offset))
     if (params?.cursor) query.set('cursor', params.cursor)
     if (params?.chartId) query.set('chartId', params.chartId)
     if (params?.bookingId) query.set('bookingId', params.bookingId)

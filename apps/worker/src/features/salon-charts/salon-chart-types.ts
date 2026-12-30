@@ -180,10 +180,8 @@ export interface SalonChartOverviewResponse {
   permissions: SalonChartPermissions;
   paging: {
     limit: number;
-    offset: number;
     hasMore: boolean;
     nextCursor: string | null;
-    nextOffset: number | null;
   };
 }
 

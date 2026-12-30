@@ -18,10 +18,12 @@ import {
 import {
   codePointLength,
   formatPreviousStoreLabel,
-  isPreviousHandoverStore,
+  friendInAuthorizedStoreWhereSql,
+  guardAuthorizedStoreBeforeRespond,
   liveFriendAndTenantWhereSql,
-  readSalonJsonBody,
+  readSalonScopeJsonPayload,
   resolveSalonFriendScope,
+  verifyFriendInAuthorizedStore,
 } from './salon-chart-shared.js';
 import type { SalonChartNoteItem } from './salon-chart-types.js';
 
@@ -84,6 +86,7 @@ export async function loadSalonChartNotesForFriend(
        LEFT JOIN line_accounts la ON la.id = n.line_account_id
        LEFT JOIN staff_members sm ON sm.id = n.updated_by_staff_id
       WHERE n.friend_id = ?1
+        AND ${friendInAuthorizedStoreWhereSql('?1', '?2')}
       ORDER BY CASE WHEN n.line_account_id = ?2 THEN 0 ELSE 1 END ASC,
                n.updated_at DESC,
                n.line_account_id ASC`,
@@ -105,7 +108,7 @@ export async function loadSalonChartNotesForFriend(
 async function loadSingleStoreNote(
   db: D1Database,
   friendId: string,
-  accountId: string,
+  currentAccountId: string,
   canEditCurrentStore: boolean,
 ): Promise<SalonChartNoteItem | null> {
   const row = await db.prepare(
@@ -123,44 +126,36 @@ async function loadSingleStoreNote(
        LEFT JOIN line_accounts la ON la.id = n.line_account_id
        LEFT JOIN staff_members sm ON sm.id = n.updated_by_staff_id
       WHERE n.friend_id = ?1
-        AND n.line_account_id = ?2`,
-  ).bind(friendId, accountId).first<DbSalonChartNoteRow>();
-  return row ? serializeSalonChartNoteRow(row, accountId, canEditCurrentStore) : null;
+        AND n.line_account_id = ?2
+        AND ${friendInAuthorizedStoreWhereSql('?1', '?2')}`,
+  ).bind(friendId, currentAccountId).first<DbSalonChartNoteRow>();
+  return row ? serializeSalonChartNoteRow(row, currentAccountId, canEditCurrentStore) : null;
 }
 
 /**
  * 友だちの現在の店舗に対する「毎回の注意（固定）」を作成または版付きで更新する。
- * 引き継ぎ前の店舗の注意は読み取り専用とし、変更要求は409で拒否する。
+ * 引き継ぎ前の店舗の注意は読み取り専用とし、店舗指定の食い違い・重複も保存前に拒否する。
  */
 export async function putFriendSalonChartNote(c: Context<Env>): Promise<Response> {
   c.set('auditRecorded', true);
   const db = c.env.DB;
   const staff = c.get('staff');
-  const body = readSalonJsonBody(c);
+
+  const payloadResult = await readSalonScopeJsonPayload(c);
+  if (!payloadResult.ok) return payloadResult.response;
+  const { body, rawJsonText } = payloadResult.value;
 
   const scopeResult = await resolveSalonFriendScope(c, {
-    mode: 'write',
     body,
+    rawJsonText,
     previousStoreError: '引き継ぎ前の店舗の毎回の注意は編集できません',
   });
   if (!scopeResult.ok) return scopeResult.response;
   const { friendId, currentAccountId, tenantId } = scopeResult.scope;
 
-  for (const extraKey of ['targetAccountId', 'noteAccountId'] as const) {
-    const rawTarget = body[extraKey];
-    if (typeof rawTarget === 'string' && rawTarget.trim() && rawTarget.trim() !== currentAccountId) {
-      if (await isPreviousHandoverStore(db, friendId, rawTarget.trim())) {
-        return c.json({
-          success: false,
-          code: 'chart_from_previous_store',
-          error: '引き継ぎ前の店舗の毎回の注意は編集できません',
-        }, 409);
-      }
-      return c.json({ success: false, error: '友だちが見つかりません' }, 404);
-    }
-  }
-
   if (!staff || !canEditSalonCharts(staff)) {
+    const preDenyGuard = await guardAuthorizedStoreBeforeRespond(c, db, friendId, currentAccountId);
+    if (preDenyGuard) return preDenyGuard;
     await writeSalonChartRequestAudit(c, {
       lineAccountId: currentAccountId,
       action: 'salon_chart_note.update',
@@ -170,6 +165,9 @@ export async function putFriendSalonChartNote(c: Context<Env>): Promise<Response
       friendId,
       after: { friendId },
     });
+    if (await verifyFriendInAuthorizedStore(db, friendId, currentAccountId) === 'moved') {
+      return c.json({ success: false, error: '友だちが見つかりません' }, 404);
+    }
     const message = staff?.readOnly || staff?.hqRole === 'viewer'
       ? '閲覧のみの権限では変更操作を実行できません'
       : 'この操作を実行する権限がありません';
@@ -222,7 +220,7 @@ export async function putFriendSalonChartNote(c: Context<Env>): Promise<Response
   }
 
   const existing = await loadSingleStoreNote(db, friendId, currentAccountId, true);
-  const respondNoteConflict = async (): Promise<Response> => {
+  const respondNoteConflict = async (fromBatchFailure: boolean): Promise<Response> => {
     const latestFriend = await db.prepare(
       'SELECT id, line_account_id FROM friends WHERE id = ?1',
     ).bind(friendId).first<{ id: string; line_account_id: string | null }>();
@@ -230,11 +228,14 @@ export async function putFriendSalonChartNote(c: Context<Env>): Promise<Response
       return c.json({ success: false, error: '友だちが見つかりません' }, 404);
     }
     if (latestFriend.line_account_id !== currentAccountId) {
-      return c.json({
-        success: false,
-        code: 'chart_from_previous_store',
-        error: '引き継ぎ前の店舗の毎回の注意は編集できません',
-      }, 409);
+      if (fromBatchFailure) {
+        return c.json({
+          success: false,
+          code: 'chart_from_previous_store',
+          error: '引き継ぎ前の店舗の毎回の注意は編集できません',
+        }, 409);
+      }
+      return c.json({ success: false, error: '友だちが見つかりません' }, 404);
     }
     if (await customerDeletionPending(db, friendId)) {
       return c.json({
@@ -244,12 +245,17 @@ export async function putFriendSalonChartNote(c: Context<Env>): Promise<Response
       }, 409);
     }
     const currentNote = await loadSingleStoreNote(db, friendId, currentAccountId, true);
-    if (!currentNote && expectedVersion === 0) {
-      return c.json({
-        success: false,
-        code: 'tenant_purging',
-        error: 'この会社のデータは削除処理中のため保存できません',
-      }, 409);
+    const afterReadGuard = await guardAuthorizedStoreBeforeRespond(c, db, friendId, currentAccountId);
+    if (afterReadGuard) return afterReadGuard;
+    if (!currentNote) {
+      if (expectedVersion === 0 && fromBatchFailure) {
+        return c.json({
+          success: false,
+          code: 'tenant_purging',
+          error: 'この会社のデータは削除処理中のため保存できません',
+        }, 409);
+      }
+      return c.json({ success: false, error: '友だちが見つかりません' }, 404);
     }
     return c.json({
       success: false,
@@ -258,16 +264,21 @@ export async function putFriendSalonChartNote(c: Context<Env>): Promise<Response
       currentNote,
       data: {
         currentNote,
-        updatedAt: currentNote?.updatedAt ?? null,
+        updatedAt: currentNote.updatedAt,
       },
     }, 409);
   };
+
+  if (existing === null && expectedVersion > 0) {
+    const preGuard = await guardAuthorizedStoreBeforeRespond(c, db, friendId, currentAccountId);
+    if (preGuard) return preGuard;
+  }
 
   if (
     (expectedVersion === 0 && existing !== null)
     || (expectedVersion > 0 && (!existing || existing.lockVersion !== expectedVersion))
   ) {
-    return respondNoteConflict();
+    return respondNoteConflict(false);
   }
 
   const now = new Date();
@@ -349,12 +360,18 @@ export async function putFriendSalonChartNote(c: Context<Env>): Promise<Response
     ]);
   } catch (error) {
     if (/malformed JSON|UNIQUE constraint failed|salon_chart_note_scope_invalid/i.test(String(error))) {
-      return respondNoteConflict();
+      return respondNoteConflict(true);
     }
     throw error;
   }
 
   const saved = await loadSingleStoreNote(db, friendId, currentAccountId, true);
+  const afterSaveGuard = await guardAuthorizedStoreBeforeRespond(c, db, friendId, currentAccountId);
+  if (afterSaveGuard) return afterSaveGuard;
+  if (!saved) {
+    return c.json({ success: false, error: '友だちが見つかりません' }, 404);
+  }
+
   return c.json({
     success: true,
     data: {

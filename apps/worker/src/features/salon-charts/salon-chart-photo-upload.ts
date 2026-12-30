@@ -25,6 +25,12 @@ import {
 } from './salon-chart-photo-access.js';
 import { extractSalonChartPhotoBody } from './salon-chart-photo-body.js';
 import { purgeUnsafeSalonChartPhotos } from './salon-chart-photo-cleanup.js';
+import {
+  guardAuthorizedStoreBeforeRespond,
+  readSalonScopeJsonPayload,
+  resolveSalonFriendScope,
+  verifyFriendInAuthorizedStore,
+} from './salon-chart-scope.js';
 
 export const SALON_CHART_PHOTO_MAX_BYTES = 10_485_760;
 export const SALON_CHART_PHOTO_LEASE_MS = 120_000;
@@ -59,41 +65,6 @@ function sanitizeUploadFilename(raw: string | null | undefined, extension: strin
     return `${cleaned.slice(0, Math.max(1, 200 - extPart.length))}${extPart}`;
   }
   return cleaned.slice(0, 200);
-}
-
-function requestedAccountFromContext(c: Context<Env>): string | null {
-  for (const key of ['accountId', 'lineAccountId', 'account_id', 'line_account_id', 'account'] as const) {
-    const val = c.req.query(key)?.trim();
-    if (val) return val;
-  }
-  const headerVal = c.req.header('X-Line-Account-Id')?.trim();
-  return headerVal || null;
-}
-
-async function isPreviousHandoverStore(
-  db: D1Database,
-  friendId: string,
-  accountId: string,
-): Promise<boolean> {
-  const row = await db.prepare(
-    `SELECT 1 AS matched
-       FROM account_handover_moves
-      WHERE friend_id = ?1 AND (from_account_id = ?2 OR to_account_id = ?2)
-     UNION ALL
-     SELECT 1 AS matched
-       FROM salon_visit_charts
-      WHERE friend_id = ?1 AND line_account_id = ?2
-     UNION ALL
-     SELECT 1 AS matched
-       FROM salon_friend_chart_notes
-      WHERE friend_id = ?1 AND line_account_id = ?2
-     UNION ALL
-     SELECT 1 AS matched
-       FROM salon_visit_chart_photos
-      WHERE friend_id = ?1 AND line_account_id = ?2
-      LIMIT 1`,
-  ).bind(friendId, accountId).first();
-  return Boolean(row);
 }
 
 async function putObjectWithTimeout(
@@ -134,39 +105,21 @@ export async function uploadSalonChartPhoto(
 ): Promise<Response> {
   const db = c.env.DB;
   const staff = c.get('staff');
-  const friendId = (c.req.param('friendId') ?? '').trim();
-  if (!friendId) {
-    return c.json({ success: false, error: '友だちが見つかりません' }, 404);
-  }
 
-  const friend = await db.prepare(
-    'SELECT id, line_account_id FROM friends WHERE id = ?1',
-  ).bind(friendId).first<{ id: string; line_account_id: string | null }>();
-  if (!friend?.line_account_id) {
-    return c.json({ success: false, error: '友だちが見つかりません' }, 404);
-  }
+  const payloadResult = await readSalonScopeJsonPayload(c, { binaryBodyUnlessJson: true });
+  if (!payloadResult.ok) return payloadResult.response;
 
-  const currentAccountId = friend.line_account_id;
-  const requestedAccountId = requestedAccountFromContext(c);
-  if (requestedAccountId && requestedAccountId !== currentAccountId) {
-    if (!await canAccessAllLineAccounts(db, staff, [requestedAccountId])) {
-      return c.json({ success: false, error: '友だちが見つかりません' }, 404);
-    }
-    if (await isPreviousHandoverStore(db, friendId, requestedAccountId)) {
-      return c.json({
-        success: false,
-        code: 'chart_from_previous_store',
-        error: '引き継ぎ前の店舗のカルテには写真を追加できません',
-      }, 409);
-    }
-    return c.json({ success: false, error: '友だちが見つかりません' }, 404);
-  }
-
-  if (!await canAccessAllLineAccounts(db, staff, [currentAccountId])) {
-    return c.json({ success: false, error: '友だちが見つかりません' }, 404);
-  }
+  const scopeResult = await resolveSalonFriendScope(c, {
+    body: payloadResult.value.body,
+    rawJsonText: payloadResult.value.rawJsonText,
+    previousStoreError: '引き継ぎ前の店舗のカルテには写真を追加できません',
+  });
+  if (!scopeResult.ok) return scopeResult.response;
+  const { friendId, currentAccountId } = scopeResult.scope;
 
   if (!canEditSalonCharts(staff)) {
+    const preDenyGuard = await guardAuthorizedStoreBeforeRespond(c, db, friendId, currentAccountId);
+    if (preDenyGuard) return preDenyGuard;
     await writeSalonChartRequestAudit(c, {
       lineAccountId: currentAccountId,
       action: 'salon_chart_photo.upload',
@@ -176,6 +129,9 @@ export async function uploadSalonChartPhoto(
       friendId,
       after: { friendId },
     });
+    if (await verifyFriendInAuthorizedStore(db, friendId, currentAccountId) === 'moved') {
+      return c.json({ success: false, error: '友だちが見つかりません' }, 404);
+    }
     const message = staff?.readOnly || staff?.hqRole === 'viewer'
       ? '閲覧のみの権限では変更操作を実行できません'
       : 'この操作を実行する権限がありません';
@@ -423,6 +379,11 @@ export async function uploadSalonChartPhoto(
           WHERE id = ?1
             AND purge_status = 'uploading'
             AND julianday(upload_expires_at) > julianday(?2)
+            AND EXISTS (
+              SELECT 1 FROM friends f
+               WHERE f.id = ?3
+                 AND f.line_account_id = ?4
+            )
             AND NOT EXISTS (
               SELECT 1 FROM operation_audit oa
                WHERE oa.target_kind = 'customer_deletion'
@@ -430,7 +391,7 @@ export async function uploadSalonChartPhoto(
                  AND (oa.id = 'customer-delete:friend_data:' || ?3 OR oa.friend_id = ?3)
             )
           LIMIT 1`,
-      ).bind(photoId, prePutIso, friendId).first()
+      ).bind(photoId, prePutIso, friendId, currentAccountId).first()
     : null;
 
   if (!hasRemainingLease || !reservationAlive) {
@@ -444,7 +405,20 @@ export async function uploadSalonChartPhoto(
           AND purge_status = 'uploading'`,
     ).bind(prePutIso, photoId).run();
     await markFileScanRejected(db, scanId, 'check_interrupted', '確認が途中で止まりました').catch(() => false);
-    const deletingNow = await customerDeletionPending(db, friendId);
+    const liveState = await verifyFriendInAuthorizedStore(db, friendId, currentAccountId);
+    if (liveState === 'moved') {
+      const latestFriend = await db.prepare('SELECT line_account_id FROM friends WHERE id = ?1')
+        .bind(friendId).first<{ line_account_id: string | null }>();
+      if (!latestFriend?.line_account_id || !await canAccessAllLineAccounts(db, staff, [latestFriend.line_account_id])) {
+        return c.json({ success: false, error: '友だちが見つかりません' }, 404);
+      }
+      return c.json({
+        success: false,
+        code: 'chart_from_previous_store',
+        error: '引き継ぎ前の店舗のカルテには写真を追加できません',
+      }, 409);
+    }
+    const deletingNow = liveState === 'deleting';
     return c.json({
       success: false,
       code: deletingNow ? 'friend_deleting' : 'upload_lease_expired',
@@ -566,7 +540,20 @@ export async function uploadSalonChartPhoto(
 
   if (Number(promoted.meta.changes ?? 0) !== 1) {
     await compensateFailedOrDefeatedUpload(postPutIso);
-    const deletingNow = await customerDeletionPending(db, friendId);
+    const liveState = await verifyFriendInAuthorizedStore(db, friendId, currentAccountId);
+    if (liveState === 'moved') {
+      const latestFriend = await db.prepare('SELECT line_account_id FROM friends WHERE id = ?1')
+        .bind(friendId).first<{ line_account_id: string | null }>();
+      if (!latestFriend?.line_account_id || !await canAccessAllLineAccounts(db, staff, [latestFriend.line_account_id])) {
+        return c.json({ success: false, error: '友だちが見つかりません' }, 404);
+      }
+      return c.json({
+        success: false,
+        code: 'chart_from_previous_store',
+        error: '引き継ぎ前の店舗のカルテには写真を追加できません',
+      }, 409);
+    }
+    const deletingNow = liveState === 'deleting';
     return c.json({
       success: false,
       code: deletingNow ? 'friend_deleting' : 'photo_upload_conflict',
@@ -608,6 +595,35 @@ export async function uploadSalonChartPhoto(
       code: 'file_scan_blocked',
       error: '安全を確認できませんでした。別のファイルを選んでください',
     }, 422);
+  }
+
+  const beforeRespondGuard = await guardAuthorizedStoreBeforeRespond(c, db, friendId, currentAccountId);
+  if (beforeRespondGuard) {
+    const abandonIso = new Date(nowFn()).toISOString();
+    await db.prepare(
+      `UPDATE salon_visit_chart_photos
+          SET purge_status = 'deleting',
+              upload_expires_at = NULL,
+              delete_claimed_at = COALESCE(delete_claimed_at, ?1),
+              deletion_reason = COALESCE(deletion_reason, 'abandoned')
+        WHERE id = ?2
+          AND chart_id IS NULL
+          AND purge_status = 'active'`,
+    ).bind(abandonIso, photoId).run();
+    try {
+      await c.env.IMAGES.delete(r2Key);
+      await db.prepare(
+        `UPDATE salon_visit_chart_photos
+            SET purge_status = 'purged',
+                upload_expires_at = NULL,
+                deleted_at = COALESCE(deleted_at, ?1)
+          WHERE id = ?2
+            AND purge_status = 'deleting'`,
+      ).bind(abandonIso, photoId).run();
+    } catch {
+      logger.error('salon_chart_photo.compensating_delete_failed');
+    }
+    return beforeRespondGuard;
   }
 
   c.set('auditRecorded', true);

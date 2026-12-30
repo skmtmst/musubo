@@ -1,10 +1,23 @@
-import { DEFAULT_TENANT_ID, jstCalendar, type ApiFieldErrors } from '@line-crm/shared';
+import { jstCalendar, type ApiFieldErrors } from '@line-crm/shared';
 import type { Context } from 'hono';
 import { inputError, validatedInputBody } from '../../lib/input-errors.js';
 import type { AuthenticatedStaff } from '../../middleware/auth/principal/auth.js';
-import { canAccessAllLineAccounts } from '../../services/account-access.js';
 import type { Env } from '../../worker-env.js';
 import { canEditSalonCharts } from './salon-chart-photo-access.js';
+import {
+  SALON_ACCOUNT_SPEC_KEYS,
+  collectRequestedSalonAccountSpecs,
+  friendInAuthorizedStoreWhereSql,
+  guardAuthorizedStoreBeforeRespond,
+  isPreviousHandoverStore,
+  readSalonScopeJsonPayload,
+  resolveSalonFriendScope,
+  validateRequestedSalonAccountScope,
+  verifyFriendInAuthorizedStore,
+  type AuthorizedFriendLiveState,
+  type ParsedSalonScopeBody,
+  type ResolvedSalonFriendScope,
+} from './salon-chart-scope.js';
 import type {
   NormalizedSalonChartPhotoInput,
   SalonChartAttachedPhotoItem,
@@ -81,138 +94,23 @@ export function formatBookingJstVisitDefaults(
   return { visitDate, visitTimeLabel: `${startClock}〜${endClock}` };
 }
 
+export {
+  SALON_ACCOUNT_SPEC_KEYS,
+  collectRequestedSalonAccountSpecs,
+  friendInAuthorizedStoreWhereSql,
+  guardAuthorizedStoreBeforeRespond,
+  isPreviousHandoverStore,
+  readSalonScopeJsonPayload,
+  resolveSalonFriendScope,
+  validateRequestedSalonAccountScope,
+  verifyFriendInAuthorizedStore,
+  type AuthorizedFriendLiveState,
+  type ParsedSalonScopeBody,
+  type ResolvedSalonFriendScope,
+};
+
 export function readSalonJsonBody(c: Context<Env>): Record<string, unknown> {
   return validatedInputBody(c) ?? {};
-}
-
-export function requestedAccountFromContext(
-  c: Context<Env>,
-  body?: Record<string, unknown> | null,
-): string | null {
-  for (const key of ['accountId', 'lineAccountId', 'account_id', 'line_account_id', 'account'] as const) {
-    const val = c.req.query(key)?.trim();
-    if (val) return val;
-  }
-  const headerVal = c.req.header('X-Line-Account-Id')?.trim();
-  if (headerVal) return headerVal;
-  if (body) {
-    for (const key of ['lineAccountId', 'accountId', 'line_account_id', 'account_id'] as const) {
-      const raw = body[key];
-      if (typeof raw === 'string' && raw.trim()) return raw.trim();
-    }
-  }
-  return null;
-}
-
-export async function isPreviousHandoverStore(
-  db: D1Database,
-  friendId: string,
-  accountId: string,
-): Promise<boolean> {
-  const row = await db.prepare(
-    `SELECT 1 AS matched
-       FROM account_handover_moves
-      WHERE friend_id = ?1 AND (from_account_id = ?2 OR to_account_id = ?2)
-     UNION ALL
-     SELECT 1 AS matched
-       FROM salon_visit_charts
-      WHERE friend_id = ?1 AND line_account_id = ?2
-     UNION ALL
-     SELECT 1 AS matched
-       FROM salon_friend_chart_notes
-      WHERE friend_id = ?1 AND line_account_id = ?2
-     UNION ALL
-     SELECT 1 AS matched
-       FROM salon_visit_chart_photos
-      WHERE friend_id = ?1 AND line_account_id = ?2
-      LIMIT 1`,
-  ).bind(friendId, accountId).first();
-  return Boolean(row);
-}
-
-export interface ResolvedSalonFriendScope {
-  friendId: string;
-  currentAccountId: string;
-  currentAccountName: string;
-  tenantId: string;
-}
-
-/**
- * 友だちの現在の所属店舗を解決し、店舗スコープを最優先で検証する。
- * 範囲外の店舗からは常に404を返し、書込で引き継ぎ前の店舗が指定された場合は409を返す。
- */
-export async function resolveSalonFriendScope(
-  c: Context<Env>,
-  options: {
-    mode: 'read' | 'write' | 'archive';
-    body?: Record<string, unknown> | null;
-    previousStoreError?: string;
-  },
-): Promise<{ ok: true; scope: ResolvedSalonFriendScope } | { ok: false; response: Response }> {
-  const db = c.env.DB;
-  const staff = c.get('staff');
-  const friendId = (c.req.param('friendId') ?? '').trim();
-  if (!friendId) {
-    return { ok: false, response: c.json({ success: false, error: '友だちが見つかりません' }, 404) };
-  }
-
-  const friend = await db.prepare(
-    `SELECT f.id,
-            f.line_account_id,
-            la.name AS account_name,
-            la.tenant_id
-       FROM friends f
-       JOIN line_accounts la ON la.id = f.line_account_id
-      WHERE f.id = ?1`,
-  ).bind(friendId).first<{
-    id: string;
-    line_account_id: string | null;
-    account_name: string | null;
-    tenant_id: string | null;
-  }>();
-
-  if (!friend?.line_account_id) {
-    return { ok: false, response: c.json({ success: false, error: '友だちが見つかりません' }, 404) };
-  }
-
-  const currentAccountId = friend.line_account_id;
-  if (!await canAccessAllLineAccounts(db, staff, [currentAccountId])) {
-    return { ok: false, response: c.json({ success: false, error: '友だちが見つかりません' }, 404) };
-  }
-
-  const requestedAccountId = requestedAccountFromContext(c, options.body);
-  if (requestedAccountId && requestedAccountId !== currentAccountId) {
-    if (options.mode === 'write') {
-      if (await isPreviousHandoverStore(db, friendId, requestedAccountId)) {
-        return {
-          ok: false,
-          response: c.json({
-            success: false,
-            code: 'chart_from_previous_store',
-            error: options.previousStoreError ?? '引き継ぎ前の店舗の記録は変更できません',
-          }, 409),
-        };
-      }
-      return { ok: false, response: c.json({ success: false, error: '友だちが見つかりません' }, 404) };
-    }
-    if (options.mode === 'read') {
-      return { ok: false, response: c.json({ success: false, error: '友だちが見つかりません' }, 404) };
-    }
-    if (!await isPreviousHandoverStore(db, friendId, requestedAccountId)) {
-      return { ok: false, response: c.json({ success: false, error: '友だちが見つかりません' }, 404) };
-    }
-  }
-
-  const tenantId = c.get('impersonation')?.tenantId ?? friend.tenant_id ?? staff?.tenantId ?? DEFAULT_TENANT_ID;
-  return {
-    ok: true,
-    scope: {
-      friendId,
-      currentAccountId,
-      currentAccountName: friend.account_name ?? '',
-      tenantId,
-    },
-  };
 }
 
 /** 退会・個人列消去対象に入っていない現役店舗・現役友だちであることを単一 SQL 内で確認する条件句。 */
@@ -561,6 +459,7 @@ export async function loadSalonChartRowById(
   db: D1Database,
   friendId: string,
   chartId: string,
+  currentAccountId: string,
 ): Promise<DbSalonChartRow | null> {
   return db.prepare(
     `SELECT c.id,
@@ -590,8 +489,9 @@ export async function loadSalonChartRowById(
        LEFT JOIN line_accounts la ON la.id = c.line_account_id
        LEFT JOIN staff s ON s.id = c.staff_id
       WHERE c.id = ?1
-        AND c.friend_id = ?2`,
-  ).bind(chartId, friendId).first<DbSalonChartRow>();
+        AND c.friend_id = ?2
+        AND ${friendInAuthorizedStoreWhereSql('?2', '?3')}`,
+  ).bind(chartId, friendId, currentAccountId).first<DbSalonChartRow>();
 }
 
 export async function loadBookingSummaryForFriend(
@@ -623,8 +523,9 @@ export async function loadBookingSummaryForFriend(
        LEFT JOIN menus m ON m.id = b.menu_id
        LEFT JOIN staff s ON s.id = b.staff_id
       WHERE b.id = ?1
-        AND b.friend_id = ?2`,
-  ).bind(bookingId, friendId).first<{
+        AND b.friend_id = ?2
+        AND ${friendInAuthorizedStoreWhereSql('?2', '?3')}`,
+  ).bind(bookingId, friendId, currentAccountId).first<{
     id: string;
     line_account_id: string;
     starts_at: string;
@@ -701,8 +602,9 @@ export async function hydrateSalonChartDetail(
           AND p.friend_id = ?3
           AND p.purge_status = 'active'
           AND p.deleted_at IS NULL
+          AND ${friendInAuthorizedStoreWhereSql('?3', '?4')}
         ORDER BY p.sort_order ASC, p.id ASC`,
-    ).bind(row.id, row.line_account_id, row.friend_id).all<{
+    ).bind(row.id, row.line_account_id, row.friend_id, currentAccountId).all<{
       id: string;
       filename: string;
       caption: string;

@@ -48,8 +48,27 @@ export async function isAssignedSalonChartStaffSelf(
   chartStaffId: string | null,
   currentAccountId: string,
   staffMemberId: string,
+  friendId?: string,
 ): Promise<boolean> {
   if (!chartStaffId || !staffMemberId) return false;
+  if (friendId) {
+    const matched = await db.prepare(
+      `SELECT 1
+         FROM staff s
+        WHERE s.id = ?1
+          AND s.line_account_id = ?2
+          AND s.deleted_at IS NULL
+          AND s.is_active = 1
+          AND s.staff_member_id = ?3
+          AND EXISTS (
+            SELECT 1 FROM friends f_guard
+             WHERE f_guard.id = ?4
+               AND f_guard.line_account_id = ?2
+          )
+        LIMIT 1`,
+    ).bind(chartStaffId, currentAccountId, staffMemberId, friendId).first();
+    return Boolean(matched);
+  }
   const matched = await db.prepare(
     `SELECT 1
        FROM staff s

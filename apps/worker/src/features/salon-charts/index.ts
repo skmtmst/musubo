@@ -48,8 +48,10 @@ export {
 } from './salon-chart-shared.js';
 export {
   archiveFriendSalonChart,
-  createFriendSalonChart,
   purgeExpiredSalonChartReceipts,
+} from './salon-chart-archive.js';
+export {
+  createFriendSalonChart,
   updateFriendSalonChart,
 } from './salon-chart-write.js';
 export type {
