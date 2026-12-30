@@ -36,7 +36,8 @@
 .colWho { width: var(--tpl-am-col-who); flex-shrink: 0; }
 .colDo { width: var(--tpl-am-col-do); flex-shrink: 0; }
 .colRuns { width: var(--tpl-am-col-runs); flex-shrink: 0; }
-.colState { width: var(--tpl-am-col-state); flex-shrink: 0; }
+/* 札の右に「？」が付く行でも、状態の文字が切れない幅。 */
+.colState { width: calc(var(--tpl-am-col-state) + var(--space-24)); flex-shrink: 0; }
 .colOps { width: var(--tpl-icon-btn-row-hit); flex-shrink: 0; }
 
 /* 短い名称は途中で折り返さず、全文は title で確認する。 */

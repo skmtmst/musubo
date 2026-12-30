@@ -1,3 +1,4 @@
+import { responseValues } from '../test-utils/response-values.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   STORE_DEVICE_PERMISSION_KEY,
@@ -400,9 +401,9 @@ describe('店舗端末アカウントの会計額・価格の除去と退店金�
     const ledgerText = await ledgerRes.text();
     expect(ledgerText).not.toContain('checkout_amount');
     expect(ledgerText).not.toContain('checkoutAmount');
-    expect(ledgerText).not.toContain('17600');
-    expect(ledgerText).not.toContain('8800');
-    expect(ledgerText).not.toContain('9900');
+    expect(responseValues(ledgerText)).not.toContain('17600');
+    expect(responseValues(ledgerText)).not.toContain('8800');
+    expect(responseValues(ledgerText)).not.toContain('9900');
     expect(ledgerText).not.toContain('pendingPrice');
     const ledgerBody = JSON.parse(ledgerText) as {
       data: {
@@ -438,8 +439,8 @@ describe('店舗端末アカウントの会計額・価格の除去と退店金�
     expect(dayRes.status).toBe(200);
     const dayText = await dayRes.text();
     expect(dayText).not.toContain('checkout_amount');
-    expect(dayText).not.toContain('17600');
-    expect(dayText).not.toContain('8800');
+    expect(responseValues(dayText)).not.toContain('17600');
+    expect(responseValues(dayText)).not.toContain('8800');
     const dayBody = JSON.parse(dayText) as { data: { reservations: Array<Record<string, unknown>> } };
     expect(dayBody.data.reservations).toHaveLength(2);
     for (const row of dayBody.data.reservations) {
@@ -453,8 +454,8 @@ describe('店舗端末アカウントの会計額・価格の除去と退店金�
     expect(detailRes.status).toBe(200);
     const detailText = await detailRes.text();
     expect(detailText).not.toContain('checkout_amount');
-    expect(detailText).not.toContain('17600');
-    expect(detailText).not.toContain('8800');
+    expect(responseValues(detailText)).not.toContain('17600');
+    expect(responseValues(detailText)).not.toContain('8800');
     expect(detailText).not.toContain('unitPrice');
     const detailBody = JSON.parse(detailText) as {
       data: { reservation: { id: string; customerName: string; dining: Record<string, unknown> | null } };
@@ -485,7 +486,7 @@ describe('店舗端末アカウントの会計額・価格の除去と退店金�
     expect(manualRes.status).toBe(201);
     const manualText = await manualRes.text();
     expect(manualText).not.toContain('checkout_amount');
-    expect(manualText).not.toContain('8800');
+    expect(responseValues(manualText)).not.toContain('8800');
 
     const walkInRes = await callApi('/api/restaurant-test/reservations/walk-in?account_id=account-shibuya', {
       method: 'POST',
@@ -502,7 +503,7 @@ describe('店舗端末アカウントの会計額・価格の除去と退店金�
     expect(walkInRes.status).toBe(201);
     const walkInText = await walkInRes.text();
     expect(walkInText).not.toContain('checkout_amount');
-    expect(walkInText).not.toContain('8800');
+    expect(responseValues(walkInText)).not.toContain('8800');
 
     const memoPatchRes = await callApi(
       '/api/restaurant-test/reservations/res-active?account_id=account-shibuya',
@@ -515,7 +516,7 @@ describe('店舗端末アカウントの会計額・価格の除去と退店金�
     );
     expect(memoPatchRes.status).toBe(200);
     const memoPatchText = await memoPatchRes.text();
-    expect(memoPatchText).not.toContain('8800');
+    expect(responseValues(memoPatchText)).not.toContain('8800');
     expect(memoPatchText).not.toContain('unitPrice');
 
     const fullPatchRes = await callApi(
@@ -529,7 +530,7 @@ describe('店舗端末アカウントの会計額・価格の除去と退店金�
     );
     expect(fullPatchRes.status).toBe(200);
     const fullPatchText = await fullPatchRes.text();
-    expect(fullPatchText).not.toContain('8800');
+    expect(responseValues(fullPatchText)).not.toContain('8800');
     expect(fullPatchText).not.toContain('unitPrice');
 
     const departWithAmount = await callApi(
@@ -880,8 +881,8 @@ describe('印のない既存スタッフの応答完全一致（1文字も変え
       await callApi('/api/restaurant-test/reservations/ledger?account_id=account-shibuya', { bearer: 'lh_before_after' })
     ).text();
     expect(markedLedger).not.toBe(beforeSnapshot);
-    expect(markedLedger).not.toContain('17600');
-    expect(markedLedger).not.toContain('8800');
+    expect(responseValues(markedLedger)).not.toContain('17600');
+    expect(responseValues(markedLedger)).not.toContain('8800');
 
     fixture.raw
       .prepare('UPDATE staff_members SET permission_keys = ? WHERE id = ?')

@@ -1,5 +1,5 @@
 'use client'
-import { weeklyDayKnown } from './format'
+import { regularHoursKnown, weeklyDayKnown } from './format'
 import { useEffect, useRef, useState } from 'react'
 import { HOURS_WEEKDAYS, HOURS_SERVICE_LABELS, hoursPeriodsProblem, type HoursWorkspace, type HoursWeekday, type HoursService, type HolidayHoursRule, type OpeningPeriod } from '@line-crm/shared'
 import '@/components/shared/google-hours-tokens.css'
@@ -66,7 +66,7 @@ export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes,
  const draftWeek=(days:HoursWeekday[],periods:OpeningPeriod[],closed:boolean)=>{
   setEditing(true);setWeekdays(days);setWeekPeriods(periods);setWeekClosed(closed)
   const ok=Boolean(days.length)&&(closed||!hoursPeriodsProblem(periods));setValid(ok)
-  if(ok){const w=structuredClone(base.draft.weekly??data.profile.regularHours);for(const d of days)w[d]=closed?[]:periods;const confirmedWeekdays=[...new Set([...(base.draft.confirmedWeekdays??[]),...days])];const unchanged=JSON.stringify(w)===JSON.stringify(data.profile.regularHours);onDraft({...workspace,draft:{...workspace.draft,weekly:unchanged&&data.profile.regularHoursKnown?null:w,confirmedWeekdays,reviewIds:[]}})}
+  if(ok){const w=structuredClone(base.draft.weekly??data.profile.regularHours);for(const d of days)w[d]=closed?[]:periods;const confirmedWeekdays=regularHoursKnown(data.profile)?[]:[...new Set([...(base.draft.confirmedWeekdays??[]),...days])];const unchanged=JSON.stringify(w)===JSON.stringify(data.profile.regularHours);onDraft({...workspace,draft:{...workspace.draft,weekly:unchanged&&data.profile.regularHoursKnown?null:w,confirmedWeekdays,reviewIds:[]}})}
  }
  const draftHoliday=(patch:Partial<HolidayHoursRule>)=>{
   setEditing(true);const rule={...workspace.holiday,...patch};const ok=rule.mode!=='custom'||!hoursPeriodsProblem(rule.periods);setValid(ok)
@@ -91,7 +91,7 @@ export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes,
    const result=await restaurantGoogleApi.proposeHours(data.store.lineAccountId,{source:'text',text:text.trim()})
    if(!aliveRef.current||parseSeqRef.current!==seq)return
    if((result as {success?:boolean}|null)?.success===false)throw new Error((result as {error?:string}).error||'変更案を読み取れませんでした。入力内容は残っています。')
-   if(result.change){setParsed(result.change);setValid(true);const change=result.change;if(change.kind==='special_hours'){const days=new Map(workspace.draft.days.map(d=>[d.date,d]));for(const day of change.after as import('@line-crm/shared').OpeningDate[])days.set(day.date,day);onDraft({...workspace,draft:{...workspace.draft,days:[...days.values()].sort((a,b)=>a.date.localeCompare(b.date)),reviewIds:[]}})}else if(change.kind==='regular_hours'&&'weekdays' in change.target){const weekly=structuredClone(base.draft.weekly??data.profile.regularHours);for(const day of result.weekdays??change.target.weekdays)weekly[day]=(change.after as import('@line-crm/shared').OpeningWeek)[day];onDraft({...workspace,draft:{...workspace.draft,weekly,confirmedWeekdays:[...new Set([...(base.draft.confirmedWeekdays??[]),...(result.weekdays??change.target.weekdays)])],reviewIds:[]}})}}else setQuestion(result.question??'変更する日付と時間を入力してください。')
+   if(result.change){setParsed(result.change);setValid(true);const change=result.change;if(change.kind==='special_hours'){const days=new Map(workspace.draft.days.map(d=>[d.date,d]));for(const day of change.after as import('@line-crm/shared').OpeningDate[])days.set(day.date,day);onDraft({...workspace,draft:{...workspace.draft,days:[...days.values()].sort((a,b)=>a.date.localeCompare(b.date)),reviewIds:[]}})}else if(change.kind==='regular_hours'&&'weekdays' in change.target){const weekly=structuredClone(base.draft.weekly??data.profile.regularHours);for(const day of result.weekdays??change.target.weekdays)weekly[day]=(change.after as import('@line-crm/shared').OpeningWeek)[day];onDraft({...workspace,draft:{...workspace.draft,weekly,confirmedWeekdays:regularHoursKnown(data.profile)?[]:[...new Set([...(base.draft.confirmedWeekdays??[]),...(result.weekdays??change.target.weekdays)])],reviewIds:[]}})}}else setQuestion(result.question??'変更する日付と時間を入力してください。')
   }catch(e){if(aliveRef.current&&parseSeqRef.current===seq)setParseError(errorMessage(e,'変更案を読み取れませんでした。入力内容は残っています。'))}
   finally{if(parseSeqRef.current===seq){parsingRef.current=false;if(aliveRef.current)setParsing(false)}}
  }

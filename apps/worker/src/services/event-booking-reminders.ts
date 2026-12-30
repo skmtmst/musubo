@@ -67,6 +67,13 @@ export async function processDueEventReminders(
   db: D1Database,
   params: ProcessDueEventRemindersParams,
 ): Promise<{ sent: number; failed: number }> {
+  // 承認前に過ぎた未送信の予定だけを止め、試行済みの通は既存の回復へ任せる。
+  await db.prepare(`UPDATE event_booking_reminders SET status='cancelled',last_error='scheduled_before_approval'
+    WHERE status='pending' AND retry_count=0 AND sent_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM workflow_steps ws WHERE ws.subject_id=event_booking_reminders.id
+        AND ws.process_kind='event_reminder' AND ws.step_key='send' AND ws.attempt_count>0)
+      AND EXISTS (SELECT 1 FROM event_bookings b WHERE b.id=event_booking_reminders.booking_id
+        AND b.status='confirmed' AND julianday(event_booking_reminders.scheduled_at)<julianday(b.decided_at))`).run();
   await db.prepare(
     `UPDATE event_booking_reminders
         SET status = 'cancelled', last_error = 'tenant_suspended'

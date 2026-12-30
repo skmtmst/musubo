@@ -1,3 +1,4 @@
+import { runEventBookingExpirer } from '../services/event-booking-expirer.js';
 /**
  *  回帰テスト (5件目): イベント枠の日程変更は、枠更新より先に を移す。
  *
@@ -108,7 +109,8 @@ async function putSlot(app: Hono<Env>, env: { DB: D1Database }) {
 describe('イベント枠の日程変更の再送可能性', () => {
   it('イベント予約の承認・取消・編集では確認版がそれぞれ1進む', async () => {
     const { db, raw } = createTestD1(); seed(raw); const { app, env } = makeApp(db);
-    raw.prepare("UPDATE event_bookings SET status='requested' WHERE id='eb-1'").run();
+    raw.prepare("UPDATE event_bookings SET status='requested', requested_at=?, approval_expires_at=? WHERE id='eb-1'").run(new Date().toISOString(),new Date(Date.now()+86400000).toISOString());
+    raw.prepare('UPDATE event_slots SET starts_at=?,ends_at=?').run(new Date(Date.now()+7*86400000).toISOString(),new Date(Date.now()+7*86400000+3600000).toISOString());
     const url='/api/events/admin/events/ev-1/bookings/eb-1';
     const revision=()=>(raw.prepare("SELECT confirmation_revision FROM event_bookings WHERE id='eb-1'").get() as {confirmation_revision:number}).confirmation_revision;
     const before=revision();
@@ -329,5 +331,47 @@ describe('イベント枠の日程変更の再送可能性', () => {
       { target_date: NEW_STARTS_AT },
       { target_date: NEW_STARTS_AT },
     ]);
+  });
+});
+
+describe('イベントの承認期限',()=>{
+  it.each(['saved','setting','start'] as const)('%s: 設定時間を保ち期限の境界から承認を拒否する',async kind=>{
+    vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-09-02T00:00:00Z'));
+    const {db,raw}=createTestD1();seed(raw);const {app,env}=makeApp(db);
+    try {
+      raw.exec("UPDATE events SET approval_deadline_hours=72; UPDATE event_bookings SET status='requested',requested_at='2026-09-01T00:00:00Z',approval_expires_at=NULL");
+      if(kind==='saved') raw.exec("UPDATE event_bookings SET approval_expires_at='2026-09-04T00:00:00Z'");
+      if(kind==='start') raw.exec("UPDATE event_slots SET starts_at='2026-09-02T00:00:00Z',ends_at='2026-09-02T01:00:00Z'");
+      const url='/api/events/admin/events/ev-1/bookings/eb-1/decide?account_id=account-1';
+      const decide=(action:string)=>app.request(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})},env);
+      if(kind!=='start'){
+        expect((await decide('confirm')).status).toBe(200);
+        // 別の申込を同じ設定で作り、保存済み期限の瞬間を確かめる。
+        raw.exec("UPDATE event_bookings SET status='requested',decided_at=NULL");
+        vi.setSystemTime(new Date('2026-09-04T00:00:00Z'));
+      }
+      expect((await decide('confirm')).status).toBe(409);
+      expect((await decide('reject')).status).toBe(200);
+    } finally {raw.close();vi.useRealTimers();}
+  });
+  it('枠の開始が読めなくても、時間の期限までは承認でき、過ぎたら失効する',async()=>{
+    vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-09-02T00:00:00Z'));
+    const {db,raw}=createTestD1();seed(raw);
+    try {
+      raw.exec("UPDATE events SET approval_deadline_hours=72; UPDATE event_bookings SET status='requested',requested_at='2026-09-01T00:00:00Z',approval_expires_at=NULL; UPDATE event_slots SET starts_at='2026/09/20 10:00:00Z'");
+      expect((await runEventBookingExpirer(db,{now:new Date('2026-09-03T23:59:59Z')})).expired).toBe(0);
+      expect((await runEventBookingExpirer(db,{now:new Date('2026-09-04T00:00:00Z')})).expired).toBe(1);
+    } finally {raw.close();vi.useRealTimers();}
+  });
+  it.each(['','2027/10/20 10:00:00Z','2027-10-20T10:00:00'])('時差の無い・読めない開始「%s」の枠は作らず、変えもしない',async starts_at=>{
+    const {db,raw}=createTestD1();seed(raw);const {app,env}=makeApp(db);
+    try {
+      const before=raw.prepare('SELECT * FROM event_slots ORDER BY id').all();
+      const send=(method:string,path:string,body:unknown)=>app.request(`/api/events/admin/events/ev-1/slots${path}?account_id=account-1`,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},env);
+      const id=(before[0] as {id:string}).id;
+      expect((await send('POST','',{slots:[{starts_at,ends_at:'2027-10-20T12:00:00Z'}]})).status).toBe(422);
+      expect((await send('PUT',`/${id}`,{starts_at,ends_at:'2027-10-20T12:00:00Z'})).status).toBe(422);
+      expect(raw.prepare('SELECT * FROM event_slots ORDER BY id').all()).toEqual(before);
+    } finally {raw.close();}
   });
 });

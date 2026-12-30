@@ -126,3 +126,30 @@ it.each(['下書きを保存', '動画の設定へ'])('不正なslugでは保存
   expect(fixture.create).toHaveBeenCalledOnce()
   expect(fixture.push).toHaveBeenCalledWith(label === '下書きを保存' ? '/webinars?highlight=sample-id' : '/webinars/edit?id=sample-id&pane=video')
 })
+
+it('フォルダの読み込み中・再読み込み中は保存と次へ進む共通ボタンへ読み込み中の理由を渡す', async () => {
+  let resolveRetry!: (value: { success: true; data: never[] }) => void
+  fixture.folders
+    .mockRejectedValueOnce(new Error('folders down'))
+    .mockImplementationOnce(() => new Promise((resolve) => { resolveRetry = resolve }))
+
+  render(<WebinarNew />)
+  const retryButton = await screen.findByRole('button', { name: 'もう一度読み込む' })
+  const draftButton = screen.getByRole('button', { name: '下書きを保存' }) as HTMLButtonElement
+  const nextButton = screen.getByRole('button', { name: '動画の設定へ' }) as HTMLButtonElement
+  expect(draftButton.disabled).toBe(true)
+  expect(draftButton.getAttribute('aria-description')).toBe('フォルダを読み込めていないため保存できません')
+
+  fireEvent.click(retryButton)
+  await waitFor(() => {
+    expect(draftButton.disabled).toBe(true)
+    expect(nextButton.disabled).toBe(true)
+    expect(draftButton.getAttribute('aria-description')).toBe('フォルダを読み込んでいます')
+    expect(draftButton.getAttribute('title')).toBe('フォルダを読み込んでいます')
+    expect(nextButton.getAttribute('aria-description')).toBe('フォルダを読み込んでいます')
+    expect(nextButton.getAttribute('title')).toBe('フォルダを読み込んでいます')
+  })
+
+  await act(async () => { resolveRetry({ success: true, data: [] }) })
+  await waitFor(() => expect(draftButton.disabled).toBe(false))
+})
