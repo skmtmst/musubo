@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import {
   getSlotsWithRemaining,
   getActiveBookingCountsBySlot,
@@ -57,16 +58,16 @@ function memDB(state: { slots: SlotRow[]; bookings: BookingRow[]; waitlist?: Wai
           if (sql.includes('FROM event_slots')) {
             const event_id = bound[0] as string;
             const onlyActive = sql.includes('is_active = 1');
-            const onlyFuture = sql.includes('starts_at >');
-            const nowIso = new Date().toISOString();
+            const onlyFuture = sql.includes("julianday('now')") || sql.includes('starts_at >');
+            const nowMs = Date.now();
             const filtered = state.slots
               .filter((s) => s.event_id === event_id && s.deleted_at == null)
               .filter((s) => (onlyActive ? s.is_active === 1 : true))
-              .filter((s) => (onlyFuture ? s.starts_at > nowIso : true))
+              .filter((s) => (onlyFuture ? Date.parse(s.starts_at) > nowMs : true))
               .sort((a, b) =>
                 a.sort_order !== b.sort_order
                   ? a.sort_order - b.sort_order
-                  : a.starts_at.localeCompare(b.starts_at),
+                  : (Date.parse(a.starts_at) - Date.parse(b.starts_at)) || a.starts_at.localeCompare(b.starts_at),
               );
             return { results: filtered } as { results: T[] };
           }
@@ -229,17 +230,37 @@ describe('getSlotsWithRemaining', () => {
       slots: [
         slot({ id: 'b', sort_order: 1, starts_at: '2099-06-01T09:00:00Z' }),
         slot({ id: 'a', sort_order: 0, starts_at: '2099-06-01T11:00:00Z' }),
+        slot({ id: 'd', sort_order: 0, starts_at: '2099-06-01T18:30:00+09:00' }),
         slot({ id: 'c', sort_order: 0, starts_at: '2099-06-01T10:00:00Z' }),
       ],
       bookings: [],
     });
     const out = await getSlotsWithRemaining(db, 'e1');
-    expect(out.map((s) => s.id)).toEqual(['c', 'a', 'b']);
+    expect(out.map((s) => s.id)).toEqual(['d', 'c', 'a', 'b']);
   });
 
   test('empty slot list returns empty', async () => {
     const db = memDB({ slots: [], bookings: [] });
     expect(await getSlotsWithRemaining(db, 'e1')).toEqual([]);
+  });
+
+  test('orders and filters mixed Z and timezone offset slots by actual instant in SQLite', async () => {
+    const { db, raw } = createTestD1({ now: () => new Date('2027-10-20T02:00:00Z') });
+    try {
+      raw.exec(`
+        INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret)
+        VALUES ('la1', 'ch1', 'A', 'tok', 'sec');
+        INSERT INTO events (id, line_account_id, name) VALUES ('e1', 'la1', 'Event');
+        INSERT INTO event_slots (id, event_id, starts_at, ends_at, capacity, is_active, sort_order) VALUES
+          ('past-jst', 'e1', '2027-10-20T10:00:00+09:00', '2027-10-20T11:00:00+09:00', 5, 1, 0),
+          ('later-utc', 'e1', '2027-10-20T10:00:00Z', '2027-10-20T11:00:00Z', 5, 1, 0),
+          ('earlier-jst', 'e1', '2027-10-20T18:00:00+09:00', '2027-10-20T19:00:00+09:00', 5, 1, 0);
+      `);
+      const future = await getSlotsWithRemaining(db, 'e1', { only_active: true, only_future: true });
+      expect(future.map((s) => s.id)).toEqual(['earlier-jst', 'later-utc']);
+    } finally {
+      raw.close();
+    }
   });
 });
 

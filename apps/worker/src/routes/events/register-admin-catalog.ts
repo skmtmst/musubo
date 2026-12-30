@@ -13,6 +13,7 @@ import { canTransitionLifecycle, isLifecycleStatus } from '../../services/event-
 import { getAccountId, ACCOUNT_ACCESS_ERROR, validEventFolder, eventDefinitionSnapshot, withFolder } from './input.js';
 import { summarizeFutureEventSlots } from './future-slots.js';
 import { rebuildRemindersForEvent } from './admin-input.js';
+import { slotInstantsValid } from './slot-input.js';
 
 export function registerAdminCatalog(events: Hono<Env>): void {
 // ============================================================
@@ -26,6 +27,7 @@ events.post('/api/events/admin/application-preview', requireRole('owner', 'admin
   if (!validation.ok) return bad(c, validation.code, 422, ["name","description","venue_name","venue_address","sort_order","approval_deadline_hours","target_type","account_ids","dedup_priority","questions"]);
   const slot = body.slot as { starts_at?: unknown; ends_at?: unknown; capacity?: unknown } | undefined;
   if (!slot || typeof slot.starts_at !== 'string' || typeof slot.ends_at !== 'string'
+    || !slotInstantsValid(slot)
     || !Number.isFinite(Date.parse(slot.starts_at)) || !Number.isFinite(Date.parse(slot.ends_at))
     || Date.parse(slot.ends_at) <= Date.parse(slot.starts_at)
     || !Number.isSafeInteger(slot.capacity) || Number(slot.capacity) < 1) return bad(c, 'invalid_slot', 422, ["slot"]);

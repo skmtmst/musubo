@@ -372,4 +372,16 @@ describe('W5 durable reminder delivery',()=>{
   expect(JSON.stringify(item.raw.prepare('SELECT input_json,error_code FROM workflow_steps').all())).not.toContain('secret provider body');
   expect(JSON.stringify(item.raw.prepare('SELECT input_json FROM workflow_steps').all())).not.toContain('tok');
  });
+ test('compares mixed timezone offset starts_at by actual instant',async()=>{
+  const state={rows:[
+   dueRow({id:'past-offset',booking_id:'b-past',starts_at:'2026-05-09T09:30:00+09:00',scheduled_at:'2026-05-09T00:00:00Z'}),
+   dueRow({id:'future-offset',booking_id:'b-future',starts_at:'2026-05-09T00:00:00-05:00',scheduled_at:'2026-05-09T00:00:00Z'}),
+  ]};
+  const db=dueDB(state);
+  const sender=vi.fn(async()=>undefined);
+  const result=await processDueEventReminders(db,{now:new Date('2026-05-09T01:00:00Z'),sender});
+  expect(result).toEqual({sent:1,failed:0});
+  expect(state.rows[0].status).toBe('pending');
+  expect(state.rows[1].status).toBe('sent');
+ });
 });

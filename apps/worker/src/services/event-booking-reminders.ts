@@ -116,10 +116,10 @@ export async function processDueEventReminders(
          INNER JOIN friends f ON f.id = b.friend_id AND f.line_account_id=b.line_account_id
          LEFT JOIN account_styles ast ON ast.line_account_id=b.line_account_id AND ast.selection_mode='configured'
         WHERE r.status IN ('pending','failed')
-          AND r.scheduled_at <= ?
+          AND julianday(r.scheduled_at) <= julianday(?)
           AND f.is_following=1
           AND b.status = 'confirmed' AND b.lock_version=r.booking_version
-          AND s.starts_at > ?
+          AND julianday(s.starts_at) > julianday(?)
           AND ${activeTenantLineAccountSql('b.line_account_id')}
           AND NOT EXISTS(SELECT 1 FROM workflow_steps ws WHERE ws.scope_id='line:' || b.line_account_id
             AND ws.process_kind='event_reminder' AND ws.subject_id=r.id AND ws.step_key='send'

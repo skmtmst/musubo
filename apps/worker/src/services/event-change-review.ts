@@ -17,7 +17,7 @@ import {
   reconcileV6ToStartsAt,
   rescheduleByTrigger,
 } from './reminder-trigger.js';
-import { slotInstantsValid } from '../routes/events/slot-input.js';
+import { compareSlotInstants, slotInstantsValid } from '../routes/events/slot-input.js';
 
 /** -29 §11-2 の保存する状態。「満席」「申込が少ない」は保存しない。 */
 export type EventLifecycleStatus =
@@ -312,7 +312,7 @@ export async function previewEventChange(
       errors.push('invalid_datetime');
     } else if (Date.parse(nextStarts) >= Date.parse(nextEnds)) {
       errors.push('invalid_range');
-    } else if (nextStarts !== slot.starts_at && seats.confirmed > 0) {
+    } else if (compareSlotInstants(nextStarts, slot.starts_at) !== 0 && seats.confirmed > 0) {
       notices.push('datetime_moved_with_bookings');
     }
     if (change.is_active === 0 && (seats.confirmed > 0 || seats.waiting > 0)) {
@@ -496,7 +496,7 @@ export async function applyEventChange(
     if (!slot) return { kind: 'invalid', error: 'slot_not_found' };
     const nextStarts = (change.starts_at ?? slot.starts_at) as string;
     const nextEnds = (change.ends_at ?? slot.ends_at) as string;
-    if(nextStarts!==slot.starts_at)movedSlots.push({slotId:change.slot_id,oldStartsAt:slot.starts_at as string,newStartsAt:nextStarts});
+    if(compareSlotInstants(nextStarts,slot.starts_at as string)!==0)movedSlots.push({slotId:change.slot_id,oldStartsAt:slot.starts_at as string,newStartsAt:nextStarts});
     const sets: string[] = [];
     const values: unknown[] = [];
     if (change.starts_at !== undefined) { sets.push('starts_at = ?'); values.push(change.starts_at); }
