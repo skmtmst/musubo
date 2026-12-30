@@ -6,6 +6,7 @@ import { describeApiFailure } from '@/components/shared/api-error-message'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import Dialog from '@/components/shared/dialog'
 import { Field } from '@/components/shared/form-controls'
+import { ApiError } from '@/lib/api'
 import Notice from '@/components/shared/notice'
 import EntitySelect from '@/components/shared/entity-select'
 import { ToggleField } from '@/components/shared/toggle'
@@ -13,17 +14,25 @@ import { Steps } from '@/components/templates'
 import { shoppingApi, type ShoppingConnection } from '@/lib/api/helpers/shopping'
 import styles from './connect-dialog.module.css'
 
-const STEPS = ['［Shopify を開く］を押し、お店の Shopify にログインする', 'musubo が使う範囲を確かめて、インストールを押す', '売れた分にかかる musubo の利用料を確かめて、承認する', 'この画面に戻ったら、LINE で見せる商品を選んで公開する']
+const STEPS = ['［Shopify を開く］を押して、musubo のアプリを入れる', 'アプリの画面で［musubo と連携する］を押す', '利用料を承認して、商品を公開する']
 
 const RETURNED: Record<string, string> = {
-  denied: 'Shopify でインストールされませんでした。つなぐ時は、もう一度［Shopify を開く］を押してください。',
-  in_use: 'この Shopify のお店は、ほかのアカウントでつないでいます。先にそちらで解除してください。',
-  failed: 'Shopify とつなげませんでした。もう一度［Shopify を開く］を押してください。',
+  denied: 'アプリが入りませんでした。もう一度［Shopify を開く］を押してください。',
+  in_use: 'このお店は、ほかのアカウントと連携しています。先に、そちらを解除してください。',
+  other_shop: 'このアカウントは、別のお店と連携しています。先に、そちらを解除してください。',
+  currency: '日本円で販売しているお店だけ、連携できます。',
+  failed: '連携できませんでした。もう一度［Shopify を開く］を押してください。',
 }
 
 /** お店の Shopify をログインでつなぎ、LINE の中のショッピングで見せる商品を決める。 */
-export default function ShopifyConnect({ accountId, connection, returned, onChanged, onClose }: {
+export default function ShopifyConnect({ accountId, accounts, onAccount, link, canManage, lockedReason, connection, returned, onChanged, onClose }: {
   accountId: string
+  accounts: Array<{ id: string; name: string }>
+  onAccount: (id: string) => void
+  /** Shopify の中の musubo の画面から来た時の、お店の証明。 */
+  link?: string | null
+  canManage: boolean
+  lockedReason?: string
   connection: ShoppingConnection
   /** Shopify から戻った時の結果。 */
   returned?: string | null
@@ -36,7 +45,10 @@ export default function ShopifyConnect({ accountId, connection, returned, onChan
   const [published, setPublished] = useState(connection.published)
   const [collectionId, setCollectionId] = useState(connection.collectionId ?? '')
 
-  const settled = connection.connected && !connection.unreadable
+  const shop = link?.split('~')[0]
+  /** 選んだアカウントが、もう別のお店と連携している。 */
+  const taken = Boolean(shop) && connection.connected && !connection.unreadable
+  const settled = connection.connected && !connection.unreadable && !taken
   const canPublish = connection.billingApproved && connection.legalNotice
 
   const run = async (label: string, work: () => Promise<void>) => {
@@ -45,12 +57,12 @@ export default function ShopifyConnect({ accountId, connection, returned, onChan
     try {
       await work()
     } catch (cause) {
-      setError(describeApiFailure(cause, label))
+      setError(cause instanceof ApiError && cause.status === 410 ? '時間が切れました。Shopify の画面から、もう一度［musubo と連携する］を押してください。' : describeApiFailure(cause, label))
       setBusy(false)
     }
   }
   const finish = () => { onChanged(); onClose() }
-  const start = () => run('Shopify を開く操作', async () => window.location.assign((await shoppingApi.install(accountId)).data.installUrl))
+  const start = () => run('Shopify を開く操作', async () => window.location.assign((await shoppingApi.install(accountId, link ?? undefined)).data.installUrl))
   const save = () => run('保存', async () => { await shoppingApi.save(accountId, { published, collectionId: collectionId || null }); finish() })
   const stop = () => run('解除', async () => { await shoppingApi.disconnect(accountId); finish() })
 
@@ -72,22 +84,25 @@ export default function ShopifyConnect({ accountId, connection, returned, onChan
   return (
     <Dialog
       open
-      title={settled ? 'Shopify' : 'Shopify をつなぐ'}
-      description="Shopify の商品を、LINE の中のショッピングで見せて売ります。商品・在庫・配送・返金は、今までどおり Shopify で行います。"
+      title={settled ? 'Shopify' : 'Shopify と連携する'}
+      description="Shopify の商品を、LINE の中で売ります。"
       designWidth={600}
       footerAlign="center"
       cancelLabel="閉じる"
       busy={busy}
       error={error || undefined}
-      confirmLabel={settled ? '保存する' : 'Shopify を開く'}
+      confirmLabel={settled ? '保存する' : shop ? '連携する' : 'Shopify を開く'}
+      confirmLockedReason={canManage ? undefined : lockedReason}
+      confirmDisabled={!connection.ready || taken}
+      confirmDisabledReason={taken ? '連携していないアカウントを選んでください。' : 'いま準備中です。'}
       onConfirm={() => void (settled ? save() : start())}
       onCancel={onClose}
     >
       {settled ? (
         <div className={styles.body}>
-          <Notice tone="success">{connection.shopName} とつながっています。</Notice>
-          {!connection.billingApproved ? <Notice tone="warn" action={connection.billingUrl ? <Button size="compact" href={connection.billingUrl}>Shopify で承認する</Button> : undefined}>利用料の承認がまだです。承認すると公開できます。</Notice>
-            : !connection.legalNotice ? <Notice tone="warn" action={connection.adminUrl ? <Button size="compact" href={`${connection.adminUrl}/settings/legal`} external>Shopify で登録する</Button> : undefined}>特定商取引法に基づく表示がまだありません。登録すると公開できます。</Notice> : null}
+          <Notice tone="success">{connection.shopName} と連携しています。</Notice>
+          {!connection.billingApproved ? <Notice tone="warn" action={connection.billingUrl ? <Button size="compact" href={connection.billingUrl}>Shopify で承認する</Button> : undefined}>利用料を承認すると、公開できます。</Notice>
+            : !connection.legalNotice ? <Notice tone="warn" action={connection.adminUrl ? <Button size="compact" href={`${connection.adminUrl}/settings/legal`} external>Shopify で登録する</Button> : undefined}>特定商取引法に基づく表示を登録すると、公開できます。</Notice> : null}
           <ToggleField checked={published} disabled={!canPublish} description="オフの間は、お客さまが開いても商品は出ません" onChange={setPublished}>LINE のショッピングを公開する</ToggleField>
           <Field label="見せる商品" optional={false}>
             <EntitySelect
@@ -106,9 +121,17 @@ export default function ShopifyConnect({ accountId, connection, returned, onChan
         </div>
       ) : (
         <div className={styles.body}>
-          {connection.unreadable ? <Notice tone="warn" action={<Button size="compact" variant="danger-outline" onClick={() => setStopping(true)}>連携を解除</Button>}>{connection.shopName} の情報を読めませんでした。時間をおいても変わらない時は、つなぎ直してください。</Notice> : null}
-          <Steps label="Shopify をつなぐ手順" layout="guidance" steps={STEPS.map((label) => ({ label, state: 'todo' }))} />
-          <p className={styles.text}>売れた分に応じて、musubo の利用料がかかります。率と上限は、Shopify の承認の画面に出ます。請求は Shopify にまとまります。</p>
+          {connection.unreadable ? <Notice tone="warn" action={<Button size="compact" variant="danger-outline" onClick={() => setStopping(true)}>連携を解除</Button>}>{connection.shopName} の情報を読めませんでした。もう一度連携してください。</Notice> : null}
+          {shop ? <>
+            <dl className={styles.pair}><div><dt>Shopify のお店</dt><dd>{shop}</dd></div></dl>
+            <Field label="LINE 公式アカウント" optional={false}>
+              <EntitySelect aria-label="LINE 公式アカウント" noun="アカウント" value={accountId} onChange={onAccount} disabled={busy} options={accounts.map((item) => ({ value: item.id, label: item.name }))} />
+            </Field>
+            {taken ? <Notice tone="warn">このアカウントは、別のお店（{connection.shopName}）と連携しています。</Notice> : <p className={styles.text}>このあと、Shopify で利用料を確かめて承認します。</p>}
+          </> : <>
+            <Steps label="Shopify と連携する手順" layout="guidance" steps={STEPS.map((label) => ({ label, state: 'todo' }))} />
+            <p className={styles.text}>利用料がかかるのは、売れた分だけです。率と上限は、承認の前に出ます。</p>
+          </>}
         </div>
       )}
     </Dialog>

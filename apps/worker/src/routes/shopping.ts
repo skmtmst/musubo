@@ -5,8 +5,8 @@ import { readBoundedBytes } from '../lib/input-errors.js';
 import { GapError, gapAccount, gapBody, gapWrite } from '../services/gap-common.js';
 import { sha256Hex } from '../features/ai-connect/index.js';
 import {
-  acceptShopifyEvent, accountConnection, bindTicket, feeApprovalUrl, finishConnect, isShopDomain, openTicket, readShopStatus, runShoppingEvents, SHOPIFY_CALLBACK, SHOPIFY_SCOPES, shoppingConfig,
-  ShoppingError, shopToken, stateOf, stopConnection, uninstallApp, validShopifyQuery, validShopifyWebhook, WEBHOOK_PATH, type ShoppingConfig,
+  acceptShopifyEvent, accountConnection, bindTicket, embeddedError, embeddedPage, embeddedPolicy, embeddedState, feeApprovalUrl, finishConnect, isShopDomain, openTicket, readShopStatus, runShoppingEvents, SHOPIFY_CALLBACK, SHOPIFY_SCOPES, shoppingConfig,
+  ShoppingError, shopOfIdToken, shopOfProof, shopToken, stateOf, stopConnection, uninstallApp, validShopifyQuery, validShopifyWebhook, WEBHOOK_PATH, type ShoppingConfig,
 } from '../features/shopping/index.js';
 
 /** お店の Shopify をつなぐ口と、Shopify からの合図の受け口。 */
@@ -53,8 +53,14 @@ shopping.get('/api/shopping/connection', async (c) => {
 
 shopping.post('/api/shopping/connection/install', async (c) => {
   const account = await managed(c, true);
-  ready(c);
+  const config = ready(c);
+  const { link } = await c.req.json<{ link?: unknown }>().catch(() => ({ link: undefined }));
+  // お店が決まるのは、Shopify の中の musubo の画面だけ。証明が無ければ、アプリを入れる画面を開く。
+  if (link === undefined) return c.json({ success: true, data: { installUrl: config.installUrl } }, 201);
+  const shop = typeof link === 'string' ? await shopOfProof(link, config.clientSecret, Date.now()) : null;
+  if (!shop) throw new ShoppingError('link_expired', 410);
   const ticket = await openTicket(c.env.DB, account, c.get('staff').id, Date.now());
+  await bindTicket(c.env.DB, ticket, shop, Date.now());
   return c.json({ success: true, data: { installUrl: `${new URL('/api/shopping/start', c.env.WORKER_URL).href}?ticket=${ticket}` } }, 201);
 });
 
@@ -96,28 +102,43 @@ const setCookie = (c: Context<Env>, value: string, seconds: number): void => c.h
 const back = (c: Context<Env>, config: ShoppingConfig, result?: string): Response => c.redirect(`${config.adminUrl}/settings/connections${result ? `?shopify=${result}` : ''}`, 302);
 shopping.use('/api/shopping/*', async (c, next) => { c.header('Cache-Control', 'no-store'); c.header('Referrer-Policy', 'no-referrer'); await next(); });
 
-/** 管理画面で押した人のブラウザに札を持たせて、Shopify のインストールの画面へ送る。 */
+async function authorizeUrl(config: ShoppingConfig, shop: string, ticket: string): Promise<string> {
+  const url = new URL(`https://${shop}/admin/oauth/authorize`);
+  url.search = new URLSearchParams({ client_id: config.clientId, scope: SHOPIFY_SCOPES.join(','), redirect_uri: config.callbackUrl, state: await stateOf(ticket) }).toString();
+  return url.href;
+}
+
+/** 管理画面で押した人のブラウザに札を持たせて、その人が証明したお店の、許可の画面へ送る。 */
 shopping.get('/api/shopping/start', async (c) => {
   const config = ready(c);
   const ticket = c.req.query('ticket') ?? '';
-  const live = /^msh_[0-9a-f]{64}$/.test(ticket) && await c.env.DB.prepare('SELECT 1 FROM shopping_connect_tickets WHERE ticket_hash=? AND used_at IS NULL AND expires_at>?').bind(await sha256Hex(ticket), new Date().toISOString()).first();
-  if (!live) return back(c, config, 'failed');
+  const live = /^msh_[0-9a-f]{64}$/.test(ticket) ? await c.env.DB.prepare('SELECT shop_domain FROM shopping_connect_tickets WHERE ticket_hash=? AND used_at IS NULL AND expires_at>?').bind(await sha256Hex(ticket), new Date().toISOString()).first<{ shop_domain: string | null }>() : null;
+  if (!live?.shop_domain) return back(c, config, 'failed');
   setCookie(c, ticket, 1800);
-  return c.redirect(config.installUrl, 302);
+  return c.redirect(await authorizeUrl(config, live.shop_domain, ticket), 302);
 });
 
-/** Shopify がお店を決めて開く入口。札を持つ人だけを、許可の画面へ進める。 */
+/** Shopify の管理画面から開く入口。中に musubo の画面を出す。 */
 shopping.get('/api/shopping/open', async (c) => {
-  const config = ready(c);
+  const config = shoppingConfig(c.env);
   const params = new URL(c.req.url).searchParams;
   const shop = params.get('shop') ?? '';
-  const ticket = cookieOf(c);
-  if (!isShopDomain(shop) || !await validShopifyQuery(params, config.clientSecret)) return back(c, config, 'failed');
-  // つないだ後に Shopify の管理画面から開いた時は、札が無い。連携の画面へ案内する。
-  if (!ticket || !await bindTicket(c.env.DB, ticket, shop, Date.now())) return back(c, config);
-  const url = new URL(`https://${shop}/admin/oauth/authorize`);
-  url.search = new URLSearchParams({ client_id: config.clientId, scope: SHOPIFY_SCOPES.join(','), redirect_uri: config.callbackUrl, state: await stateOf(ticket) }).toString();
-  return c.redirect(url.href, 302);
+  const nonce = crypto.randomUUID().replace(/-/g, '');
+  if (!config || !isShopDomain(shop) || !await validShopifyQuery(params, config.clientSecret)) {
+    c.header('Content-Security-Policy', embeddedPolicy(null, nonce));
+    return c.html(embeddedError(), config ? 401 : 503);
+  }
+  if (params.get('embedded') !== '1') return back(c, config);
+  c.header('Content-Security-Policy', embeddedPolicy(shop, nonce));
+  return c.html(embeddedPage(config, params.get('locale') ?? '', nonce));
+});
+
+/** 管理画面の中の画面が読む、このお店のつながり。 */
+shopping.get('/api/shopping/embedded', async (c) => {
+  const config = ready(c);
+  const shop = await shopOfIdToken(c.req.header('Authorization'), config, Date.now());
+  if (!shop) return c.json({ success: false, error: 'unauthorized' }, 401);
+  return c.json({ success: true, data: await embeddedState(c.env, config, shop, Date.now()) });
 });
 
 shopping.get(SHOPIFY_CALLBACK, async (c) => {
@@ -132,7 +153,7 @@ shopping.get(SHOPIFY_CALLBACK, async (c) => {
   try {
     const result = await finishConnect(c.env, config, { ticket, shop, code, now: Date.now() });
     if (result.kind === 'approve') return c.redirect(result.url, 302);
-    return back(c, config, result.kind === 'currency' ? 'failed' : result.kind);
+    return back(c, config, result.kind);
   } catch {
     logger.error('shopping_connect_failed');
     return back(c, config, 'failed');

@@ -131,7 +131,7 @@ function approvedFee(data: Installation, config: ShoppingConfig): { id: string; 
   return null;
 }
 
-export type ConnectResult = { kind: 'approve'; url: string } | { kind: 'done' } | { kind: 'in_use' } | { kind: 'currency' };
+export type ConnectResult = { kind: 'approve'; url: string } | { kind: 'done' } | { kind: 'in_use' } | { kind: 'other_shop' } | { kind: 'currency' };
 
 /** Shopify で許可された後の仕上げ。鍵を受け取り、合図を登録し、利用料の承認へ進める。 */
 export async function finishConnect(env: Bindings, config: ShoppingConfig, input: { ticket: string; shop: string; code: string; now: number }): Promise<ConnectResult> {
@@ -141,7 +141,7 @@ export async function finishConnect(env: Bindings, config: ShoppingConfig, input
   // 新しい鍵を受け取ると、同じお店の前の鍵は使えなくなる。使用中のお店は、受け取る前に断る。
   const current = await env.DB.prepare("SELECT id,account_id FROM shopping_connections WHERE shop_domain=? AND status='active'").bind(shop).first<{ id: string; account_id: string }>();
   if (current && current.account_id !== ticket.account_id) return { kind: 'in_use' };
-  if (await env.DB.prepare("SELECT 1 FROM shopping_connections WHERE account_id=? AND shop_domain<>? AND status='active'").bind(ticket.account_id, shop).first()) return { kind: 'in_use' };
+  if (await env.DB.prepare("SELECT 1 FROM shopping_connections WHERE account_id=? AND shop_domain<>? AND status='active'").bind(ticket.account_id, shop).first()) return { kind: 'other_shop' };
   const tokens = await requestShopifyTokens(shop, { client_id: config.clientId, client_secret: config.clientSecret, code: input.code, expiring: '1' });
   const { shop: info } = await shopifyAdmin<{ shop: { name: string; currencyCode: string; taxesIncluded: boolean } }>(shop, tokens.accessToken, '{shop{name currencyCode taxesIncluded}}');
   if (info.currencyCode !== 'JPY') return { kind: 'currency' };

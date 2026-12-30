@@ -4,21 +4,21 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
   style: 'restaurant', role: 'owner', query: '', push: vi.fn(), replace: vi.fn(),
-  google: vi.fn(), instagram: vi.fn(), mail: vi.fn(), sheets: vi.fn(), stripe: vi.fn(), connector: vi.fn(), booking: vi.fn(), visible: vi.fn(), get: vi.fn(), shopify: vi.fn(),
+  google: vi.fn(), shopInstall: vi.fn(), pick: vi.fn(), accounts: [{ id: 'acc-1', name: '見本 アカウント' }, { id: 'acc-2', name: '2号店' }], instagram: vi.fn(), mail: vi.fn(), sheets: vi.fn(), stripe: vi.fn(), connector: vi.fn(), booking: vi.fn(), visible: vi.fn(), get: vi.fn(), shopify: vi.fn(),
   sites: { sites: null as unknown, failed: false, refresh: vi.fn() },
   store: { status: 'ready', id: 'st-1', stores: [{ id: 'st-1', name: '見本 渋谷店' }, { id: 'st-2', name: '見本 恵比寿店' }], choose: vi.fn() },
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: h.push, replace: h.replace }), usePathname: () => '/settings/connections', useSearchParams: () => new URLSearchParams(h.query) }))
 vi.mock('@/components/layout/settings-inner-nav', () => ({ default: () => null }))
 vi.mock('@/components/shell/page-chrome', async (original) => ({ ...await original<object>(), usePageTitle: () => undefined, usePageCrumbs: () => undefined }))
-vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'acc-1', accounts: [] }) }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'acc-1', setSelectedAccountId: h.pick, accounts: h.accounts }) }))
 vi.mock('@/hooks/use-account-style', () => ({ useAccountStyle: () => ({ status: 'ready', data: { style: h.style, styleSelected: true } }) }))
 vi.mock('@/lib/staff-role', async (original) => ({ ...await original<object>(), useStaffRole: () => h.role }))
 vi.mock('@/lib/feature-visibility-cache', () => ({ loadFeatureVisibility: h.visible }))
 vi.mock('@/lib/restaurant-google-api', () => ({ restaurantGoogleApi: { connection: h.google } }))
 vi.mock('@/lib/api/helpers/booking-payment-admin', async (original) => ({ ...await original<object>(), bookingPaymentAdminApi: { connection: h.stripe } }))
 vi.mock('@/v8/booking-menus/public/lib-booking-channels/index', () => ({ bookingChannelsApi: { channels: h.booking } }))
-vi.mock('@/lib/api/helpers/shopping', () => ({ shoppingApi: { connection: h.shopify } }))
+vi.mock('@/lib/api/helpers/shopping', () => ({ shoppingApi: { connection: h.shopify, install: h.shopInstall } }))
 vi.mock('@/lib/api', async (original) => ({ ...await original<object>(), fetchApi: h.get, api: {
   instagram: { connection: h.instagram }, accountEmail: { connection: h.mail }, webhooks: { googleSheets: { connection: h.sheets } }, ecCommerce: { connector: h.connector },
 } }))
@@ -155,4 +155,46 @@ it('Shopify を読めない時も、つなぎ直しと解除へ進める', async
   expect(await button('Shopify を開く')).toBeTruthy()
   fireEvent.click(await button('連携を解除'))
   expect(await button('解除する')).toBeTruthy()
+})
+
+const LINK = `mihon.myshopify.com~1798700000~${'a'.repeat(64)}`
+it('Shopify の中の musubo の画面から来た時は、つなぐお店とアカウントを見せてから、そのお店につなぐ', async () => {
+  h.query = `shopify_link=${LINK}`
+  h.shopify.mockImplementation(() => ok(shop({ ready: true })))
+  h.shopInstall.mockRejectedValue(new Error('stop'))
+  render(<ConnectionsScreen />)
+  expect(await screen.findByText('mihon.myshopify.com')).toBeTruthy()
+  expect(screen.getByText('見本 アカウント')).toBeTruthy()
+  fireEvent.click(await button('連携する'))
+  await waitFor(() => expect(h.shopInstall).toHaveBeenCalledWith('acc-1', LINK))
+})
+
+it('もう別のお店とつながっているアカウントでは、新しいお店がつながったと見せない', async () => {
+  h.query = `shopify_link=${LINK}`
+  h.shopify.mockImplementation(() => ok(shop({ ready: true, connected: true, shopName: '前のお店', billingApproved: true, legalNotice: true })))
+  render(<ConnectionsScreen />)
+  expect(await screen.findByText(/このアカウントは、別のお店（前のお店）と連携しています/)).toBeTruthy()
+  expect((await button('連携する') as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.queryByText('LINE のショッピングを公開する')).toBeNull()
+})
+
+it('準備中の時は、つなぐを押せない', async () => {
+  h.query = `shopify_link=${LINK}`
+  render(<ConnectionsScreen />)
+  expect((await button('連携する') as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.getByText('いま準備中です。')).toBeTruthy()
+})
+
+it('Shopify の画面で連携済みの時は、そのアカウントに替えて窓を出す', async () => {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('musubo-account:acc-2')))
+  h.query = `shopify_open=${Array.from(digest.slice(0, 8), (byte) => byte.toString(16).padStart(2, '0')).join('')}`
+  h.shopify.mockImplementation(() => ok(shop({ ready: true, connected: true, shopName: '見本の店', billingApproved: true, legalNotice: true })))
+  render(<ConnectionsScreen />)
+  await waitFor(() => expect(h.pick).toHaveBeenCalledWith('acc-2'))
+  expect(await screen.findByText(/見本の店 と連携しています/)).toBeTruthy()
+  cleanup(); h.pick.mockClear()
+  h.query = 'shopify_open=0000000000000000'
+  render(<ConnectionsScreen />)
+  await screen.findByText('食べログ')
+  expect(h.pick).not.toHaveBeenCalled()
 })

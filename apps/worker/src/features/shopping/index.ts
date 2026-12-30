@@ -6,6 +6,7 @@ export {
   type ShoppingConnectionRow,
 } from './connection.js';
 export { cartOf, keepDelivery, MAX_QUANTITY, openCustomer, readDelivery, savedDelivery, setCartItem, type ShoppingCustomer } from './customers.js';
+export { embeddedError, embeddedPage, embeddedPolicy, embeddedState, shopOfIdToken } from './embedded.js';
 export { acceptShopifyEvent, runShoppingEvents } from './events.js';
 export { readOrders, toPastOrder, toPlacedOrder } from './orders.js';
-export { validShopifyQuery, validShopifyWebhook } from './signature.js';
+export { shopOfProof, validShopifyQuery, validShopifyWebhook } from './signature.js';
