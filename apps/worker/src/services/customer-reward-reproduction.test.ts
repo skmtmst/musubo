@@ -39,3 +39,34 @@ it('成果の多いお客さま',async()=>{const f=await setup();mf=f.mf;const {
  }
  log('A7',out);
 },T);
+it('削除後の別顧客への注文再送は重複になり注文取消も照合できる',async()=>{
+ const f=await setup();mf=f.mf;const {db}=f;
+ const { reverseSourceConversions }=await import('@line-crm/db');
+ await db.prepare("UPDATE conversion_points SET event_type='ec_order_confirmed',reversal_policy='source_cancelled' WHERE id='cp'").run();
+ const event=await trackConversion(db,{conversionPointId:'cp',friendId:'buyer2',idempotencyKey:'order-key',metadata:JSON.stringify({orderNumber:'private-order'})});
+ const result=await del(db,'buyer2');
+ if(!('ok' in result))throw new Error('deletion_failed');
+ const out={deduplicated:false};
+ const duplicate=await trackConversion(db,{conversionPointId:'cp',friendId:'buyer',idempotencyKey:'order-key',metadata:JSON.stringify({orderNumber:'private-order'})},undefined,out);
+ const {expect}=await import('vitest');
+ expect(duplicate.id).toBe(event.id);expect(out.deduplicated).toBe(true);
+ expect(await reverseSourceConversions(db,{lineAccountId:'acc1',sourceType:'ec_order_confirmed',orderNumber:'private-order',friendId:'buyer'})).toBe(1);
+ const rows=await all(db,"SELECT * FROM conversion_events WHERE id=?",event.id);
+ expect(JSON.stringify(rows)).not.toContain('private-order');expect(JSON.stringify(rows)).not.toContain('order-key');
+ const plan=await all(db,'EXPLAIN QUERY PLAN SELECT * FROM conversion_events WHERE conversion_point_id=? AND idempotency_key=?','cp','deleted:value');
+ expect(plan.some(row=>String(row.detail).includes('idx_conversion_events_point_idempotency'))).toBe(true);
+},T);
+it('店のない顧客の報酬を持たない成果は削除できる',async()=>{
+ const f=await setup();mf=f.mf;const {db}=f;const {expect}=await import('vitest');
+ await ins(db,'friends',{id:'unassigned',line_user_id:'U-unassigned',line_account_id:null});
+ await ins(db,'conversion_points',{id:'unassigned-point',name:'共通',event_type:'purchase',line_account_id:null,tenant_id:null});
+ await ins(db,'conversion_events',{id:'unassigned-event',conversion_point_id:'unassigned-point',friend_id:'unassigned',tenant_id:null});
+ expect(await del(db,'unassigned')).toMatchObject({ok:{deleted:true}});
+},T);
+it('共用顧客のメモと点数を初期化して削除を続行する',async()=>{
+ const f=await setup();mf=f.mf;const {db}=f;const {expect}=await import('vitest');
+ expect(await del(db,'buyer')).toMatchObject({ok:{deleted:true}});
+ await db.prepare("UPDATE friends SET score=99,metadata='{\"memo\":\"private\"}' WHERE id='deleted-customer:acc1'").run();
+ expect(await del(db,'buyer2')).toMatchObject({ok:{deleted:true}});
+ expect(await db.prepare("SELECT score,metadata FROM friends WHERE id='deleted-customer:acc1'").first()).toMatchObject({score:0,metadata:'{}'});
+},T);

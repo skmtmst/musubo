@@ -1,0 +1,16 @@
+import { Hono } from 'hono';
+import { expect, it } from 'vitest';
+import { deletedCustomerWriteBoundary } from './deleted-customer-write.js';
+import type { Env } from '../worker-env.js';
+it('内部顧客を指定する個別操作を入口で拒否する',async()=>{
+ const app=new Hono<Env>();let writes=0;
+ app.use('*',deletedCustomerWriteBoundary);app.all('*',c=>{writes++;return c.json({ok:true});});
+ for(const field of ['friendId','friend_id','friendIds','recipientId']){
+  const response=await app.request('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({[field]:field==='friendIds'?['deleted-customer:a']:'deleted-customer:a'})});
+  expect(response.status).toBe(404);
+ }
+ for(const method of ['PUT','PATCH','POST','DELETE'])expect((await app.request('/api/friends/deleted-customer%3Aa/metadata',{method})).status).toBe(404);
+ expect(writes).toBe(0);
+ expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:'{"friendId":"ordinary"}'})).status).toBe(200);
+ expect(writes).toBe(1);
+});
