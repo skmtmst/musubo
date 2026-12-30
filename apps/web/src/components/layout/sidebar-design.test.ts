@@ -63,7 +63,7 @@ const DESIGN: Array<{ section: string | null; items: string[] }> = [
     section: '飲食店向け（テスト）',
     items: [
       '予約台帳', '座席・卓管理',
-      '予約枠・休業日', 'メニュー管理', 'デリバリー受注', 'Googleビジネス', 'LINE来店フォロー',
+      '予約枠・休業日', 'メニュー管理', 'デリバリー', 'Googleビジネス', 'LINE来店フォロー',
     ],
   },
 ];
@@ -122,7 +122,7 @@ const ROUTES: Record<string, string> = {
   '座席・卓管理': '/restaurant-test/tables',
   '予約枠・休業日': '/restaurant-test/inventory',
   メニュー管理: '/restaurant-test/menu',
-  デリバリー受注: '/restaurant-test/delivery',
+  デリバリー: '/restaurant-test/delivery',
   'Googleビジネス': '/restaurant-test/google',
   LINE来店フォロー: '/restaurant-test/line-followup',
 };

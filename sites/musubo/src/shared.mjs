@@ -25,21 +25,6 @@ export function isHttpsOrigin(value) {
   }
 }
 
-export function isSupportLine(value) {
-  try {
-    const url = new URL(value);
-    return (
-      url.protocol === "https:" &&
-      !url.username &&
-      !url.password &&
-      ["lin.ee", "line.me"].includes(url.hostname) &&
-      url.pathname !== "/"
-    );
-  } catch {
-    return false;
-  }
-}
-
 export function publicationIssues(config) {
   const issues = [];
   if (!isHttpsOrigin(config.origin)) issues.push("サイトの公開URL");
@@ -57,8 +42,6 @@ export function publicationIssues(config) {
   })) {
     if (!config.operator[key]?.trim()) issues.push(label);
   }
-  if (!isSupportLine(config.operator.supportLineUrl))
-    issues.push("問い合わせ公式LINEのURL");
   for (const [key, label] of Object.entries({
     prices: "税込料金・追加費用",
     paymentTiming: "支払時期",
@@ -112,16 +95,12 @@ export function structuredData({ path, heading, config, origin }) {
       streetAddress: config.operator.address,
       addressCountry: "JP",
     },
-    ...(isSupportLine(config.operator.supportLineUrl)
-      ? {
-          contactPoint: {
-            "@type": "ContactPoint",
-            contactType: "customer support",
-            url: config.operator.supportLineUrl,
-            availableLanguage: "ja",
-          },
-        }
-      : {}),
+    contactPoint: {
+      "@type": "ContactPoint",
+      contactType: "customer support",
+      url: `${origin}/contact/`,
+      availableLanguage: "ja",
+    },
   };
   const graph = [
     org,
@@ -179,7 +158,7 @@ ${production && !noindex ? `<link rel="canonical" href="${escapeHtml(pageUrl)}">
 <meta property="og:image" content="${escapeHtml(origin)}/assets/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="結ぶたび、また会える。musubo">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${escapeHtml(shareTitle)}"><meta name="twitter:description" content="${escapeHtml(description)}"><meta name="twitter:image" content="${escapeHtml(origin)}/assets/og.png">
 <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png"><link rel="icon" href="/assets/favicon-16.png" sizes="16x16" type="image/png"><link rel="icon" href="/assets/symbol.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" sizes="180x180"><link rel="manifest" href="/assets/site.webmanifest">
-${path === "/" ? '<link rel="stylesheet" href="/assets/home3d/home3d.css"><script type="module" src="/assets/home3d/home3d.js"></script>' : '<link rel="stylesheet" href="/assets/site.css"><script src="/assets/site.js" defer></script>'}
+${path === "/" ? '<link rel="stylesheet" href="/assets/home3d/home3d.css"><script type="module" src="/assets/home3d/home3d.js"></script>' : '<link rel="stylesheet" href="/assets/site.css"><script src="/assets/site.js" defer></script>'}${path === "/contact/" ? '<script src="/assets/contact.js" defer></script>' : ""}
 ${noindex ? "" : structuredData({ path, heading, config, origin })}</head>
 ${path === "/" ? `<body class="home3d"><a class="skip-link" href="#main">本文へ移動</a>${preview}
 ${body}

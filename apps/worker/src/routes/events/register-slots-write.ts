@@ -12,7 +12,7 @@ import { writeEventChangeLog } from '../../services/event-change-review.js';
 import { getEventApplicantSnapshot } from '../../services/event-applicant-snapshot.js';
 import { getAccountId, UUID_PATTERN, eventApplicantBroadcastDraft, EventApplicantBroadcastDraft } from './input.js';
 import { waitlistReason, changeActor, rebuildRemindersForSlot } from './admin-input.js';
-import { ownsEvent, SlotInput, slotInstantsValid, validateSlotInput } from './slot-input.js';
+import { compareSlotInstants, ownsEvent, SlotInput, slotInstantsValid, validateSlotInput } from './slot-input.js';
 
 export function registerSlotsWrite(events: Hono<Env>): void {
 // preview時点の申込者IDをbroadcastの条件へ保存する。confirm/send時に予約一覧を
@@ -332,7 +332,7 @@ events.put('/api/events/admin/events/:id/slots/:slotId', requireRole('owner', 'a
       .bind(slot_id)
       .all<{ id: string; friend_id: string; line_account_id: string }>();
     const bookings = confirmed.results ?? [];
-    if (oldStartsAt !== newStartsAt) {
+    if (compareSlotInstants(oldStartsAt, newStartsAt) !== 0) {
       // 複数予約を1件ずつ移す。途中で落ちると一部だけ新日時になるため、
       // (1) 各件の前に旧起点へ戻して同じ形からやり直し (heal-first)、
       // (2) 失敗時は動かし終えた分を旧起点へ戻して (補償)、

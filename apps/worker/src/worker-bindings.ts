@@ -34,6 +34,8 @@ export type WorkerBindings = {
     DAILY_SUPPORT_RETENTION_APPROVED?: string;
     DAILY_LOGIN_RETENTION_APPROVED?: string;
     DAILY_UNATTRIBUTED_RETENTION_APPROVED?: string;
+    /** 契約前の方のお問い合わせを期限で消す許可。件数を見てから Masato が入れる。 */
+    DAILY_INQUIRY_RETENTION_APPROVED?: string;
     HQ_MEDIA_PURGE_ENABLED?: string;
     HQ_MEDIA_PURGE_D1_PLAN?: 'free'|'paid';
     BANNER_GENERATION_WORKFLOW?: Workflow<BannerGenerationRequest>;
@@ -41,6 +43,10 @@ export type WorkerBindings = {
     OPS_SUPPORT_AI_MODEL?: string;
     EMAIL?: SendEmail;
     CONTACT_EMAIL?: string;
+    /** 契約前の方のお問い合わせを受け、返信を送るアドレス。未設定ならフォームもメールも受け付けない。 */
+    INQUIRY_EMAIL?: string;
+    /** お問い合わせのフォームを置いた公式サイト（https://…）。この場所からの送信だけを受ける。 */
+    INQUIRY_SITE_ORIGIN?: string;
     /** Dedicated receive-only store forwarding domain; provisioned separately. */
     ACCOUNT_EMAIL_DOMAIN?: string;
     SUPPORT_INBOUND_EMAIL?: string;
@@ -136,6 +142,8 @@ export type WorkerBindings = {
     SUPPORT_NOTIFY_EMAIL?: string;
     /** 統括の課金（Stripe サブスクリプション）。値は secret／var で持ち、ここには書かない。 */
     STRIPE_SECRET_KEY?: string;
+    /** LINE の中のデリバリー。'true' にするまで、連携の一覧にも左のメニューにも出さない。 */
+    LINE_DELIVERY_ENABLED?: string;
     // Shopify のショッピング。そろうまで、画面に Shopify の行を出さない。
     SHOPIFY_CLIENT_ID?: string;
     SHOPIFY_CLIENT_SECRET?: string;

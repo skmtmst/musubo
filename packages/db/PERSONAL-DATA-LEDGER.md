@@ -64,3 +64,10 @@ APIキー・LINE連携・通知・会社の権限と割当を消し、代理店�
 個人項目消去後に保護を外れた行があれば完了印を保留して次回の削除へ回します。
 会社の削除完了後に代理店を外れた場合も、既存の残置処理が認証用の子から順に削除します。
 削除済み会社は認証上の既存の保管状態へ寄せ、代理店・運営の正規入口を除き会社のAPIを拒否します。
+
+## 契約前の方のお問い合わせの分類（2026-12-29 確認）
+
+`ops_inquiries`・`ops_inquiry_messages`・`ops_inquiry_drafts`・`ops_inquiry_blocked_senders` は、
+契約前の方と運営のやり取りです。どの会社にも属さないので、会社退会では消しません。
+消すのは日数だけです。`apps/worker/src/features/daily-retention/inquiries.ts` が、最後のやり取りから2年、
+迷惑の疑いは分けてから30日で、返信・下書き・添付ごと行を消します（許可は `DAILY_INQUIRY_RETENTION_APPROVED`）。

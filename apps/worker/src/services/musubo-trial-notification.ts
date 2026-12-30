@@ -7,6 +7,7 @@ import { billingRecipient } from './billing-invoice-notifications.js';
 import { sendPlainMail } from './plain-mail.js';
 import { sendRecordedNotification } from './recorded-notification-send.js';
 import { stripeApi, type StripeSubscription } from './stripe-api.js';
+import { contractItem } from './musubo-contract-items.js';
 import { musuboTrialMail } from './musubo-trial-mail.js';
 
 function url(env: WorkerBindings, path: string): string | null {
@@ -21,14 +22,13 @@ function url(env: WorkerBindings, path: string): string | null {
 
 function price(subscription: StripeSubscription, input: {
   customerId: string; tenantId: string; purpose: 'core' | 'options';
-  interval: 'month' | 'year'; firstChargeDate: string;
+  interval: 'month' | 'year'; firstChargeDate: string; productId: string | undefined;
 }): number {
-  const item = subscription.items?.data?.[0];
+  const item = contractItem(subscription, input.purpose, input.productId);
   const amount = item?.price.unit_amount;
   if (subscription.status !== 'trialing' || subscription.customer !== input.customerId
     || subscription.metadata?.tenant_id !== input.tenantId
-    || subscription.metadata?.purpose !== `musubo_${input.purpose}`
-    || subscription.items?.data?.length !== 1 || item?.price.currency !== 'jpy'
+    || item?.price.currency !== 'jpy'
     || item.price.tax_behavior !== 'inclusive' || item.price.recurring?.interval !== input.interval
     || subscription.trial_end !== musuboChargeDateEpoch(input.firstChargeDate)
     || typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 0) {
@@ -75,9 +75,10 @@ export async function deliverMusuboTrialNotice(env: WorkerBindings, tenantId: st
   ]);
   const coreYen = price(subscriptions[0], { customerId: legacy.stripe_customer_id,
     tenantId, purpose: 'core', interval: billing.billing_interval,
-    firstChargeDate: billing.first_charge_date });
+    firstChargeDate: billing.first_charge_date, productId: env.STRIPE_PRODUCT_MUSUBO_CORE });
   const optionsYen = price(subscriptions[1], { customerId: legacy.stripe_customer_id,
-    tenantId, purpose: 'options', interval: 'month', firstChargeDate: billing.first_charge_date });
+    tenantId, purpose: 'options', interval: 'month', firstChargeDate: billing.first_charge_date,
+    productId: env.STRIPE_PRODUCT_MUSUBO_OPTIONS });
   const lineCount = await env.DB.prepare(`SELECT COUNT(*) AS value FROM musubo_line_usage
     WHERE tenant_id=? AND status IN ('active','ending')`).bind(tenantId).first<{ value: number }>();
   if (!lineCount?.value) return false;

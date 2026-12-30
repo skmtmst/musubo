@@ -48,6 +48,24 @@ it('月払いオプションを別契約にし、無い場合は0円を許容す
   expect(body.get('metadata[purpose]')).toBe('musubo_options');
 });
 
+it('月払いは、LINEの料金と追加の料金を1つの契約の2項目で送る', async () => {
+  let body = new URLSearchParams();
+  const fakeFetch = async (_url: string | URL | Request, init?: RequestInit) => {
+    body = new URLSearchParams(String(init?.body));
+    return Response.json({ id: 'sub_one', customer: input.customerId, status: 'trialing', items: { data: [] } });
+  };
+  const send = (options: { productId: string; unitAmountYen: number }, interval: 'month' | 'year' = 'month') =>
+    stripeApi.createMusuboSubscription({ STRIPE_SECRET_KEY: 'sk_test_example' },
+      { ...input, interval, unitAmountYen: 5_900, options }, fakeFetch as typeof fetch);
+  await send({ productId: 'prod_options', unitAmountYen: 6_600 });
+  expect([0, 1].map((index) => [body.get(`items[${index}][price_data][product]`), body.get(`items[${index}][price_data][unit_amount]`),
+    body.get(`items[${index}][price_data][recurring][interval]`)])).toEqual([['prod_core', '5900', 'month'], ['prod_options', '6600', 'month']]);
+  expect(body.get('metadata[purpose]')).toBe('musubo_core');
+  expect(body.get('metadata[includes_options]')).toBe('1');
+  expect(() => send({ productId: 'prod_options', unitAmountYen: 0 }, 'year')).toThrow('Invalid');
+  expect(() => send({ productId: 'prod_core', unitAmountYen: 0 })).toThrow('Invalid');
+});
+
 it('不正な金額やStripe商品IDは送信前に止める', async () => {
   let called = false;
   const fakeFetch = async () => { called = true; return Response.json({}); };

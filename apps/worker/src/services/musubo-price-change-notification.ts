@@ -15,7 +15,7 @@ const PAGE_SIZE = 100;
 async function previousCharge(db: D1Database, billing: MusuboTenantBillingRecord, nextDate: string): Promise<{ amountYen: number; date: string } | null> {
   // 年払いの「次の請求」は毎月の追加の料金。LINEの料金は、年の更新の30日前に別に知らせる。
   const contracts = billing.billing_interval === 'year' ? [billing.options_subscription_id]
-    : [billing.core_subscription_id, billing.options_subscription_id];
+    : [...new Set([billing.core_subscription_id, billing.options_subscription_id])];
   let amountYen = 0; let date: string | null = null;
   for (const id of contracts) {
     if (!id) return null;

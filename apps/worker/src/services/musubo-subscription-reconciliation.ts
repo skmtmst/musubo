@@ -1,17 +1,11 @@
 import { musuboChargeDateEpoch } from '@line-crm/shared';
+import { matchesRecurringTerms } from './musubo-contract-items.js';
 import { stripeApi, type MusuboSubscriptionInput, type StripeEnv, type StripeSubscription } from './stripe-api.js';
 
 function matchesTerms(subscription: StripeSubscription, input: MusuboSubscriptionInput): boolean {
-  const price = subscription.items?.data?.[0]?.price;
   return subscription.customer === input.customerId
     && subscription.metadata?.tenant_id === input.tenantId
-    && subscription.metadata?.purpose === `musubo_${input.purpose}`
-    && subscription.items?.data?.length === 1
-    && price?.product === input.productId
-    && price.unit_amount === input.unitAmountYen
-    && price.currency === 'jpy'
-    && price.recurring?.interval === input.interval
-    && price.tax_behavior === 'inclusive'
+    && matchesRecurringTerms(subscription, input)
     && subscription.trial_end === musuboChargeDateEpoch(input.firstChargeDateJst);
 }
 

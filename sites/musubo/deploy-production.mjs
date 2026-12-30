@@ -48,15 +48,25 @@ export const home3dPublicFiles = [
   "assets/home3d/logo.png",
 ];
 
-export const publicFiles = [
+// The 25 files served with the Mincho fonts until the contact form.
+export const minchoPublicFiles = [
   ...home3dPublicFiles,
   "assets/fonts/Medium.woff2",
   "assets/fonts/Bold.woff2",
   "assets/fonts/ExtraBold.woff2",
   "assets/fonts/OFL.license",
 ];
+
+export const publicFiles = [
+  ...minchoPublicFiles,
+  "contact/.htaccess",
+  "assets/contact.js",
+  "assets/musubon-hello.svg",
+  "assets/musubon-think.svg",
+  "assets/musubon-trouble.svg",
+];
 // Every before-state a deploy may start from, newest first.
-export const knownPublicFiles = [publicFiles, home3dPublicFiles, flatPublicFiles, legacyPublicFiles];
+export const knownPublicFiles = [publicFiles, minchoPublicFiles, home3dPublicFiles, flatPublicFiles, legacyPublicFiles];
 // Folders a served file needs. `mkdir -p` only adds missing ones.
 export const publicDirectories = [
   ...new Set(publicFiles.map((file) => dirname(file)).filter((dir) => dir !== ".")),

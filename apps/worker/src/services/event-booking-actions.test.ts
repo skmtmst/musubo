@@ -219,3 +219,41 @@ describe('イベント申込アクションの質問検証', () => {
     expect(bookings()).toEqual([{ friend_id: 'f1', slot_id: 'early', status: 'confirmed' }])
   })
 })
+
+it('時差表記が混在しても実時刻で締切境界と最も早い空き枠を判定する', async () => {
+  raw.close()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2027-10-20T02:00:00.000Z'))
+  try {
+    ({ db, raw } = createTestD1({ now: () => new Date('2027-10-20T02:00:00.000Z') }))
+    raw.exec(`
+      INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret) VALUES ('a','a','A','','');
+      INSERT INTO tags (id,name,line_account_id) VALUES ('tag','後続','a');
+      INSERT INTO events (id,line_account_id,name,is_published,lifecycle_status,entry_cutoff_hours_before,reminder_day_before_enabled)
+        VALUES ('ev-tz','a','時差混在イベント',1,'published',2,0);
+      INSERT INTO event_slots (id,event_id,starts_at,ends_at,capacity,sort_order) VALUES
+        ('cutoff-past-jst','ev-tz','2027-10-20T12:30:00+09:00','2027-10-20T13:30:00+09:00',5,0),
+        ('later-utc','ev-tz','2027-10-20T08:00:00Z','2027-10-20T09:00:00Z',5,0),
+        ('early-jst','ev-tz','2027-10-20T15:00:00+09:00','2027-10-20T16:00:00+09:00',1,0),
+        ('earliest-minus','ev-tz','2027-10-20T00:30:00-05:00','2027-10-20T01:30:00-05:00',1,0);
+    `)
+    insertFriend(raw, 'f1', { line_account_id: 'a' })
+    insertFriend(raw, 'f2', { line_account_id: 'a' })
+
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect((await run({ eventId: 'ev-tz', slotId: 'cutoff-past-jst' }, 'cut-1')).failed).toBe(1)
+    expect(bookings()).toEqual([])
+    log.mockRestore()
+
+    expect((await run({ eventId: 'ev-tz' }, 'auto-1')).failed).toBe(0)
+    expect(
+      await runActionRows(db, [action({ eventId: 'ev-tz' })], 'f2', { accountId: 'a', sourceEventId: 'auto-2' }),
+    ).toMatchObject({ failed: 0 })
+    expect(raw.prepare('SELECT friend_id, slot_id FROM event_bookings ORDER BY friend_id').all()).toEqual([
+      { friend_id: 'f1', slot_id: 'earliest-minus' },
+      { friend_id: 'f2', slot_id: 'early-jst' },
+    ])
+  } finally {
+    vi.useRealTimers()
+  }
+})

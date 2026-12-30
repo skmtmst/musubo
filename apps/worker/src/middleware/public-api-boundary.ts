@@ -19,6 +19,8 @@ export function isPublicApiBoundary(method: string, path: string): boolean {
   if (normalizedMethod === 'GET' && (path === '/api/shopping/start' || path === '/api/shopping/open' || path === '/api/shopping/callback')) return true;
   // 外の AI がログインでつなぐ入口。許可は管理画面で人が出す。
   if (normalizedMethod === 'GET' && (path === '/oauth/ai/authorize' || /^\/\.well-known\/oauth-(?:protected-resource|authorization-server)(?:\/mcp)?$/.test(path))) return true;
+  // 公式サイトのお問い合わせ。route 内でロボット確認と回数制限をかける。
+  if (normalizedMethod === 'POST' && path === '/api/public/inquiries') return true;
   // フォーム定義の GET は LIFF が認証なしで読む。PUT/DELETE は管理 API。
   if (isPublicFormDefinition(normalizedMethod, path)) return true;
   if (normalizedMethod === 'GET' && /^\/api\/forms\/[^/]+\/images\/[^/]+$/.test(path)) return true;

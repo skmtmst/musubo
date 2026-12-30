@@ -29,6 +29,7 @@ import { featureJobCanRun } from './feature-enforcement.js';
 export {computeRemindersForBooking,insertRemindersForBooking,type ComputedReminder,type ComputeRemindersInput} from './event-reminder-schedule.js';
 export {cancelPendingRemindersFor} from './event-reminder-cleanup.js';
 const JST_OFFSET_MS=9*3600_000;
+const REMINDER_SCHEDULE_INDEX_MARGIN_MS = 2 * 86_400_000;
 
 interface DueEventReminderRow {
   id: string;
@@ -74,29 +75,33 @@ export async function processDueEventReminders(
         AND ws.process_kind='event_reminder' AND ws.step_key='send' AND ws.attempt_count>0)
       AND EXISTS (SELECT 1 FROM event_bookings b WHERE b.id=event_booking_reminders.booking_id
         AND b.status='confirmed' AND julianday(event_booking_reminders.scheduled_at)<julianday(b.decided_at))`).run();
+  const nowIso = params.now.toISOString();
+  const scheduledUpperBoundIso = new Date(params.now.getTime() + REMINDER_SCHEDULE_INDEX_MARGIN_MS).toISOString();
   await db.prepare(
     `UPDATE event_booking_reminders
         SET status = 'cancelled', last_error = 'tenant_suspended'
       WHERE status IN ('pending','failed')
-        AND scheduled_at <= ?
+        AND scheduled_at < ?
+        AND COALESCE(julianday(scheduled_at) <= julianday(?), scheduled_at <= ?)
         AND EXISTS (
           SELECT 1 FROM event_bookings stopped_booking
            WHERE stopped_booking.id = event_booking_reminders.booking_id
              AND ${stoppedTenantLineAccountSql('stopped_booking.line_account_id')}
         )`,
-  ).bind(params.now.toISOString()).run();
+  ).bind(scheduledUpperBoundIso, nowIso, nowIso).run();
   // ブロック中に過ぎた分は、開始にいちばん近い1通だけを残す。送り始めた行は触らない。
   await db.prepare(
     `UPDATE event_booking_reminders SET status='cancelled', last_error=?
       WHERE id IN (SELECT r.id FROM event_booking_reminders r
         JOIN event_bookings b ON b.id=r.booking_id
         JOIN event_booking_reminders near ON near.booking_id=r.booking_id AND near.booking_version=r.booking_version
-       WHERE r.status IN ('pending','failed') AND r.scheduled_at <= ?
+       WHERE r.status IN ('pending','failed') AND r.scheduled_at < ?
+         AND COALESCE(julianday(r.scheduled_at) <= julianday(?), r.scheduled_at <= ?)
          AND NOT EXISTS(SELECT 1 FROM workflow_steps ws WHERE ws.scope_id='line:' || b.line_account_id
            AND ws.process_kind='event_reminder' AND ws.subject_id=r.id AND ws.step_key='send'
            AND ws.status IN ('running','unknown','succeeded'))
          AND ${supersededReminderSql('b.friend_id', 'b.lock_version=r.booking_version')})`,
-  ).bind(BEFORE_RESTORE_CODE, params.now.toISOString()).run();
+  ).bind(BEFORE_RESTORE_CODE, scheduledUpperBoundIso, nowIso, nowIso).run();
   // pending と再試行可能な failed だけを拾い、成功・恒久失敗・取消を除く。処理時点でも予約が確定済みで開始前であることを求める。
   const due = await db
     .prepare(
@@ -116,10 +121,11 @@ export async function processDueEventReminders(
          INNER JOIN friends f ON f.id = b.friend_id AND f.line_account_id=b.line_account_id
          LEFT JOIN account_styles ast ON ast.line_account_id=b.line_account_id AND ast.selection_mode='configured'
         WHERE r.status IN ('pending','failed')
-          AND r.scheduled_at <= ?
+          AND r.scheduled_at < ?
+          AND COALESCE(julianday(r.scheduled_at) <= julianday(?), r.scheduled_at <= ?)
           AND f.is_following=1
           AND b.status = 'confirmed' AND b.lock_version=r.booking_version
-          AND s.starts_at > ?
+          AND COALESCE(julianday(s.starts_at) > julianday(?), s.starts_at > ?)
           AND ${activeTenantLineAccountSql('b.line_account_id')}
           AND NOT EXISTS(SELECT 1 FROM workflow_steps ws WHERE ws.scope_id='line:' || b.line_account_id
             AND ws.process_kind='event_reminder' AND ws.subject_id=r.id AND ws.step_key='send'
@@ -127,7 +133,7 @@ export async function processDueEventReminders(
               OR (ws.status='running' AND ws.lease_expires_at>?)))
         LIMIT 100`,
     )
-    .bind(params.now.toISOString(), params.now.toISOString(),params.now.getTime(),params.now.getTime())
+    .bind(scheduledUpperBoundIso, nowIso, nowIso, nowIso, nowIso, params.now.getTime(), params.now.getTime())
     .all<DueEventReminderRow>();
 
   let sent = 0;
