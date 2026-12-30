@@ -4,7 +4,7 @@ const stripe = vi.hoisted(() => ({
   listCustomerSubscriptions: vi.fn(), retrieveInvoice: vi.fn(),
   createMusuboResumptionSubscription: vi.fn(),
 }));
-vi.mock('./stripe-api.js', () => ({ stripeApi: stripe }));
+vi.mock('./stripe-api.js', async (original) => ({ ...await original<typeof import('./stripe-api.js')>(), stripeApi: stripe }));
 
 import { ensureMusuboResumptionSubscription, getMusuboResumptionPaymentState } from
   './musubo-resumption-subscription.js';

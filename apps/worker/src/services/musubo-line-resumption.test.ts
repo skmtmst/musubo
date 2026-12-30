@@ -14,7 +14,7 @@ const ensure = vi.hoisted(() => vi.fn(async (_env: unknown, input: { purpose: 'c
   id: input.purpose === 'core' ? 'sub_resumed_core' : 'sub_resumed_options',
   current_period_end: input.chargeAtEpoch ?? 1800000000,
 })));
-vi.mock('./stripe-api.js', () => ({ stripeApi: stripe }));
+vi.mock('./stripe-api.js', async (original) => ({ ...await original<typeof import('./stripe-api.js')>(), stripeApi: stripe }));
 vi.mock('./musubo-resumption-subscription.js', () => ({
   ensureMusuboResumptionSubscription: ensure,
 }));
@@ -62,7 +62,7 @@ function setup() {
   return { fixture, env, tenantId };
 }
 
-it('restarts only after consent, card, LINE proof and two reconciled subscriptions', async () => {
+it('restarts only after consent, card, LINE proof and a reconciled subscription', async () => {
   stripe.retrieveCustomer.mockClear(); ensure.mockClear();
   const { fixture, env, tenantId } = setup();
   fixture.raw.prepare("UPDATE tenants SET retention_anchor_at='2027-01-20T00:00:00+09:00',purge_requested_at='2027-01-21T00:00:00+09:00',data_purged_at='2027-01-22T00:00:00+09:00' WHERE id=?").run(tenantId);
@@ -75,8 +75,14 @@ it('restarts only after consent, card, LINE proof and two reconciled subscriptio
   await reconcileMusuboLineResumption(env, tenantId, now);
   expect(fixture.raw.prepare('SELECT retention_anchor_at,purge_requested_at,data_purged_at FROM tenants WHERE id=?').get(tenantId))
     .toEqual({ retention_anchor_at: null, purge_requested_at: null, data_purged_at: null });
-  expect(ensure).toHaveBeenCalledTimes(2);
-  expect(ensure.mock.calls[0]?.[1]).toMatchObject({ purpose: 'core', unitAmountYen: 5_900 });
+  // 月払いは1つの契約に2つの料金を入れ、請求を1件にする。
+  expect(ensure).toHaveBeenCalledTimes(1);
+  expect(ensure.mock.calls[0]?.[1]).toMatchObject({ purpose: 'core', unitAmountYen: 5_900,
+    options: { productId: 'prod_options', unitAmountYen: 0 } });
+  expect(fixture.raw.prepare('SELECT options_subscription_id FROM musubo_tenant_billing').get())
+    .toEqual({ options_subscription_id: 'sub_resumed_core' });
+  expect(fixture.raw.prepare('SELECT subscription_id FROM musubo_past_options_subscriptions').all())
+    .toEqual([{ subscription_id: 'sub_old_options' }]);
   expect(fixture.raw.prepare(`SELECT status,core_subscription_id,resumption_requested_at
     FROM musubo_tenant_billing WHERE tenant_id=?`).get(tenantId)).toMatchObject({
     status: 'active', core_subscription_id: 'sub_resumed_core', resumption_requested_at: null,
@@ -106,12 +112,17 @@ it('shows and charges the accepted friend and linked-slot options without changi
   ensure.mockClear();
   await requestMusuboLineResumption(env, tenantId, now);
   await reconcileMusuboLineResumption(env, tenantId, now);
-  expect(ensure.mock.calls[1]?.[1]).toMatchObject({ purpose: 'options', unitAmountYen: 7_700 });
+  expect(ensure).toHaveBeenCalledTimes(1);
+  expect(ensure.mock.calls[0]?.[1]).toMatchObject({ purpose: 'core', unitAmountYen: 5_900,
+    options: { productId: 'prod_options', unitAmountYen: 7_700 } });
 });
 
 it('holds LINE access when one Stripe subscription cannot be confirmed, then retries', async () => {
   const { fixture, env, tenantId } = setup();
-  const now = new Date('2027-01-25T00:00:00+09:00');
+  // 年払いは、LINEの料金と毎月の追加の料金を別の契約のまま作る。
+  fixture.raw.prepare("UPDATE musubo_tenant_billing SET billing_interval='year',ended_at='2027-12-20T00:00:00+09:00'").run();
+  follower.measuredOn = '2027-12-24';
+  const now = new Date('2027-12-25T00:00:00+09:00');
   await acceptMusuboLineResumption(env, tenantId, now);
   await requestMusuboLineResumption(env, tenantId, now);
   ensure.mockImplementationOnce(async () => ({ id: 'sub_resumed_core', current_period_end: 1800000000 }))
@@ -179,7 +190,7 @@ it('ends again after resumption with a fresh retention start', async () => {
   await reconcileMusuboLineResumption(env, tenantId, now);
   expect(fixture.raw.prepare('SELECT retention_anchor_at FROM tenants WHERE id=?').get(tenantId)).toEqual({ retention_anchor_at: null });
   const subscription = (id: string, status: string) => ({ id, status, customer: 'cus_resumption',
-    metadata: { tenant_id: tenantId, purpose: id.includes('core') ? 'musubo_core' : 'musubo_options' } });
+    metadata: { tenant_id: tenantId, purpose: 'musubo_core', includes_options: '1' } });
   Object.assign(stripe, {
     retrieveSubscription: vi.fn(async (_env: unknown, id: string) => subscription(id, 'active')),
     cancelMusuboSubscription: vi.fn(async (_env: unknown, id: string) => subscription(id, 'canceled')),

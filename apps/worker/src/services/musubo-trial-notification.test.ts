@@ -38,7 +38,8 @@ it('sends trial start once and the seven-day warning only when due, using annual
   });
   vi.spyOn(stripeApi, 'retrieveSubscription').mockImplementation(async (_env, id) =>
     id === 'sub_core' ? subscription('core', 63720) : subscription('options', 0));
-  const env = { DB: f.db, ADMIN_PUBLIC_URL: 'https://admin.example.com' } as WorkerBindings;
+  const env = { DB: f.db, ADMIN_PUBLIC_URL: 'https://admin.example.com',
+    STRIPE_PRODUCT_MUSUBO_CORE: 'prod_core', STRIPE_PRODUCT_MUSUBO_OPTIONS: 'prod_options' } as WorkerBindings;
   expect(await sweepMusuboTrialNotices(env, new Date('2026-11-09T00:00:00+09:00')))
     .toEqual({ checked: 1, failed: 0 });
   expect(sendPlainMail).toHaveBeenCalledTimes(1);

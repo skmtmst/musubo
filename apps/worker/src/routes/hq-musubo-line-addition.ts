@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { getTenantBilling } from '@line-crm/db';
+import { logger } from '@line-crm/shared/server';
 import type { Env } from '../worker-env.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { inputJsonBoundary } from '../lib/input-errors.js';
@@ -133,6 +134,9 @@ hqMusuboLineAddition.get('/api/hq/billing/musubo/line-addition', requireRole('ow
       return c.json({ success: false, code: 'MUSUBO_LINE_ADDITION_CUSTOMER_UNAVAILABLE',
         error: '契約のお支払い情報を確認できません。サポートへお問い合わせください' }, 409);
     }
+    // 決まった文だけを返すので、後で原因を追えるよう、理由だけを残す。決済サービスの文は残さない。
+    logger.warn('musubo.line_addition.quote_failed', { tenantId,
+      reason: error instanceof StripeApiError ? `stripe:${error.code ?? error.status}` : reason.slice(0, 120) });
     return c.json({ success: false, error: '追加料金を確認できませんでした。時間をおいて再度お試しください' }, 409);
   }
 });

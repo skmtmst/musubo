@@ -2,6 +2,7 @@ import { prepareInvoiceArchiveForEvent } from './billing-invoice-archive.js';
 import { prepareBillingInvoice, type MusuboTenantBillingRecord } from '@line-crm/db';
 import { jstDate, musuboChargeDateEpoch } from '@line-crm/shared';
 import { billingInvoiceInput } from './billing-invoices-sync.js';
+import { invoiceOptionsYen, sharesOneContract } from './musubo-contract-items.js';
 import { stripeExpandableId, stripeInvoiceServicePeriod, stripeInvoiceSubscriptionId, type StripeInvoice } from './stripe-api.js';
 
 interface MusuboBillingEvent {
@@ -18,6 +19,8 @@ export async function processMusuboBillingEvent(input: {
   tenantId: string;
   customerId: string;
   billing: MusuboTenantBillingRecord;
+  /** 1件にまとめた請求から、追加の料金の額を読むための商品。 */
+  optionsProductId?: string;
 }): Promise<'completed' | 'duplicate' | 'retry'> {
   const { db, event, tenantId, customerId, billing } = input;
   const object = event.data.object;
@@ -95,6 +98,7 @@ export async function processMusuboBillingEvent(input: {
       }, { tenantId }),
       // The event's API version may omit the price on its lines; the contract already knows it.
       interval: kind === 'core' ? billing.billing_interval : 'month',
+      optionsYen: sharesOneContract(billing) ? invoiceOptionsYen(invoice, input.optionsProductId) : null,
     }, pending));
     statements.push(prepareInvoiceArchiveForEvent(db, invoice, tenantId, event.created, pending));
     // A paid renewal is the source of truth for the next billing date. Ignore

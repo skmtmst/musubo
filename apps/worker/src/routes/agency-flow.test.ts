@@ -508,6 +508,21 @@ describe('代理店報酬', () => {
     expect((await detail(id)).referrals).toMatchObject([{ rewardUntil: '2027-07-31' }]);
   });
 
+  it('1件にまとめた請求では、友だちと連携の追加だけを基本料金から除く', async () => {
+    vi.setSystemTime(new Date('2026-01-05T00:00:00+09:00'));
+    const id = await addAgency('agency@example.com', await addPattern());
+    attach(id);
+    fixture.raw.exec(`INSERT INTO musubo_tenant_billing (tenant_id, pricing_snapshot_json, billing_interval, core_subscription_id, options_subscription_id, created_at, updated_at)
+      VALUES ('shop', '{}', 'month', 'sub_one', 'sub_one', '2026-01-01', '2026-01-01');
+      INSERT INTO musubo_headquarters_charges VALUES ('h', 'shop', 5500, '2026-01-01')`);
+    // LINE 13,800円＋統括 5,500円＋友だち 1,100円。
+    invoice('one', 'shop', '2026-02-10T00:00:00+09:00', 20_400, { subscription: 'sub_one' });
+    fixture.raw.exec("UPDATE billing_invoices SET options_yen = 6600 WHERE id = 'one'");
+    await syncAgencyRewards(fixture.db, new Date('2026-04-20T00:00:00+09:00'));
+    expect(fixture.raw.prepare('SELECT invoice_id, gross_yen, base_yen FROM agency_reward_entries').all())
+      .toEqual([{ invoice_id: 'one', gross_yen: 20_400, base_yen: Math.floor(19_300 / 1.1) }]);
+  });
+
   it('報酬は割引後に入金された額から計算し、無料と100%割引の月は続く期間を使わない', async () => {
     vi.setSystemTime(new Date('2026-01-05T00:00:00+09:00'));
     const id = await addAgency('agency@example.com', await addPattern());

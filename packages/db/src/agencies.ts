@@ -248,6 +248,8 @@ export async function assignTenantAgency(db: D1Database, input: {
 // ---------------------------------------------------------------------------
 
 type InvoiceRow = {
+  /** 1件にまとめた請求のうち、毎月の追加の料金の額。 */
+  options_yen: number | null;
   id: string; tenant_id: string; company_name: string; amount_paid: number; amount_refunded: number;
   interval: 'month' | 'year' | null; paid_at: string;
   is_options_contract: number; headquarters_yen: number | null; addition_kind: 'line' | 'linked_slot' | null; addition_price: string | null;
@@ -257,8 +259,8 @@ type InvoiceRow = {
 };
 
 /** 請求1件の、基本料金と追加料金の見分けに要る列。 */
-const INVOICE_KIND = `bi.tenant_id, bi.amount_paid, bi.paid_at, bi.interval,
-    CASE WHEN bi.subscription_id = tb.options_subscription_id
+const INVOICE_KIND = `bi.tenant_id, bi.amount_paid, bi.options_yen, bi.paid_at, bi.interval,
+    CASE WHEN (bi.subscription_id = tb.options_subscription_id AND tb.options_subscription_id IS NOT tb.core_subscription_id)
       OR EXISTS (SELECT 1 FROM musubo_past_options_subscriptions o WHERE o.subscription_id = bi.subscription_id) THEN 1 ELSE 0 END AS is_options_contract,
     (SELECT h.headquarters_yen FROM musubo_headquarters_charges h WHERE h.tenant_id = bi.tenant_id AND julianday(h.created_at) <= julianday(bi.created_at)
       ORDER BY julianday(h.created_at) DESC, h.rowid DESC LIMIT 1) AS headquarters_yen,
@@ -284,7 +286,7 @@ const INVOICES_WITHOUT_ENTRY = `
       WHERE r.invoice_id = bi.id AND r.kind = 'refund'))
   ORDER BY julianday(bi.paid_at) ASC, bi.id ASC`;
 
-type InvoiceKind = Pick<InvoiceRow, 'tenant_id' | 'amount_paid' | 'paid_at' | 'interval' | 'is_options_contract' | 'headquarters_yen' | 'addition_kind' | 'addition_price'>;
+type InvoiceKind = Pick<InvoiceRow, 'tenant_id' | 'amount_paid' | 'options_yen' | 'paid_at' | 'interval' | 'is_options_contract' | 'headquarters_yen' | 'addition_kind' | 'addition_price'>;
 
 /**
  * 契約先ごとの、続く期間を数え始める月。報酬の対象になる料金が初めて入金された月から数える。
@@ -305,7 +307,10 @@ async function firstPaidMonths(db: D1Database): Promise<Map<string, Record<Rewar
 /** 請求のうち、基本料金（LINE と統括の料金）の額。追加料金の契約と連携の追加は、統括の分だけ。 */
 function basicYen(invoice: InvoiceKind): number {
   if (invoice.addition_kind === 'linked_slot') return 0;
-  return invoice.is_options_contract ? invoice.headquarters_yen ?? 0 : invoice.amount_paid;
+  if (invoice.is_options_contract) return invoice.headquarters_yen ?? 0;
+  // 1件にまとめた請求は、追加の料金のうち統括の分だけを基本料金に残す。
+  const extraYen = Math.max(0, (invoice.options_yen ?? 0) - (invoice.headquarters_yen ?? 0));
+  return Math.max(0, invoice.amount_paid - extraYen);
 }
 function prepaidPart(invoice: InvoiceKind, paidMonth: string): PrepaidPart | null {
   if (invoice.interval === 'year') return { yen: invoice.amount_paid, months: 12 };

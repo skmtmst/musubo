@@ -1,11 +1,38 @@
 import {
   getMusuboIndividualQuote, getMusuboTenantBilling, getTenantBilling, musuboQuoteFromRecord,
+  type MusuboTenantBillingRecord,
 } from '@line-crm/db';
 import type { AppliedMusuboCondition } from '@line-crm/shared';
 import { friendAllowanceForLineCount } from '@line-crm/shared';
 import type { WorkerBindings } from '../worker-bindings.js';
 import { firstMusuboCoreTerms } from './musubo-contract-terms.js';
 import { ensureMusuboSubscription } from './musubo-subscription-reconciliation.js';
+
+/** 毎月の追加の料金。友だちの数を確かめられるまでは決めない。 */
+async function optionsAmount(env: WorkerBindings, tenantId: string, billing: MusuboTenantBillingRecord): Promise<number> {
+  const active = await env.DB.prepare(`SELECT friend_count_excluding_blocked FROM musubo_line_usage
+    WHERE tenant_id=? AND status IN ('active','ending') ORDER BY activated_at`)
+    .bind(tenantId).all<{ friend_count_excluding_blocked: number | null }>();
+  if (!active.results?.length || active.results.some((row) => row.friend_count_excluding_blocked === null)) {
+    throw new Error('Verified LINE friend count is unavailable');
+  }
+  const condition = JSON.parse(billing.pricing_snapshot_json) as AppliedMusuboCondition;
+  const quote = billing.quote_id ? await getMusuboIndividualQuote(env.DB, billing.quote_id) : null;
+  if (billing.quote_id && (!quote || quote.status !== 'accepted' || quote.tenant_id !== tenantId)) {
+    throw new Error('Accepted quote is unavailable');
+  }
+  const acceptedQuote = quote ? musuboQuoteFromRecord(quote) : null;
+  const schedule = acceptedQuote?.finalSchedule ?? condition.schedule;
+  const contractedCapacity = acceptedQuote?.plannedLineCount ?? active.results.length;
+  const allowance = friendAllowanceForLineCount(
+    contractedCapacity > 10 ? contractedCapacity : active.results.length, schedule);
+  const friends = active.results.reduce((sum, row) => sum + row.friend_count_excluding_blocked!, 0);
+  const friendBlocks = Math.ceil(Math.max(friends - allowance, 0) / schedule.extraFriendBlockSize);
+  const optionsAmountYen = friendBlocks * schedule.extraFriendBlockYen
+    + (active.results.length > 1 ? schedule.headquartersYen : 0);
+  if (!Number.isSafeInteger(optionsAmountYen)) throw new RangeError('Musubo options amount exceeds the safe range');
+  return optionsAmountYen;
+}
 
 /** Reconcile Stripe first, then claim its ID in D1. A failed D1 write can safely retry. */
 export async function ensureMusuboCoreContract(env: WorkerBindings, tenantId: string): Promise<string> {
@@ -36,17 +63,24 @@ export async function ensureMusuboCoreContract(env: WorkerBindings, tenantId: st
     condition, quote, interval: billing.billing_interval,
     firstChargeDate: billing.first_charge_date,
   });
+  // 月払いは、追加の料金も同じ契約に入れて、請求を1件にする。年払いは毎月の分を別の契約にする。
+  const optionsProductId = env.STRIPE_PRODUCT_MUSUBO_OPTIONS;
+  const combined = terms.interval === 'month';
+  if (combined && (!optionsProductId || !/^prod_[A-Za-z0-9]+$/.test(optionsProductId))) {
+    throw new Error('Musubo options product is not configured');
+  }
+  const options = combined ? { productId: optionsProductId!, unitAmountYen: await optionsAmount(env, tenantId, billing) } : undefined;
   const subscription = await ensureMusuboSubscription(env, {
     customerId: legacy.stripe_customer_id, tenantId, productId,
     purpose: 'core', interval: terms.interval, unitAmountYen: terms.amountYen,
     firstChargeDateJst: billing.first_charge_date,
-    idempotencyKey: `musubo-core-${tenantId}`,
+    idempotencyKey: `musubo-core-${tenantId}`, options,
   });
   const claimed = await env.DB.prepare(`UPDATE musubo_tenant_billing
-    SET core_subscription_id=?,updated_at=?
+    SET core_subscription_id=?,options_subscription_id=COALESCE(?,options_subscription_id),updated_at=?
     WHERE tenant_id=? AND core_subscription_id IS NULL AND termination_requested_at IS NULL
       AND status IN ('trialing','active','past_due')`)
-    .bind(subscription.id, new Date().toISOString(), tenantId).run();
+    .bind(subscription.id, combined ? subscription.id : null, new Date().toISOString(), tenantId).run();
   if ((claimed.meta?.changes ?? 0) === 1) return subscription.id;
   const current = await getMusuboTenantBilling(env.DB, tenantId);
   if (current?.core_subscription_id === subscription.id) return subscription.id;
@@ -68,27 +102,7 @@ export async function ensureMusuboOptionsContract(env: WorkerBindings, tenantId:
   if (!billing.core_subscription_id) throw new Error('Core contract must be ready first');
   const legacy = await getTenantBilling(env.DB, tenantId);
   if (!legacy?.stripe_customer_id) throw new Error('Stripe customer is unavailable');
-  const active = await env.DB.prepare(`SELECT friend_count_excluding_blocked FROM musubo_line_usage
-    WHERE tenant_id=? AND status IN ('active','ending') ORDER BY activated_at`)
-    .bind(tenantId).all<{ friend_count_excluding_blocked: number | null }>();
-  if (!active.results?.length || active.results.some((row) => row.friend_count_excluding_blocked === null)) {
-    throw new Error('Verified LINE friend count is unavailable');
-  }
-  const condition = JSON.parse(billing.pricing_snapshot_json) as AppliedMusuboCondition;
-  const quote = billing.quote_id ? await getMusuboIndividualQuote(env.DB, billing.quote_id) : null;
-  if (billing.quote_id && (!quote || quote.status !== 'accepted' || quote.tenant_id !== tenantId)) {
-    throw new Error('Accepted quote is unavailable');
-  }
-  const acceptedQuote = quote ? musuboQuoteFromRecord(quote) : null;
-  const schedule = acceptedQuote?.finalSchedule ?? condition.schedule;
-  const contractedCapacity = acceptedQuote?.plannedLineCount ?? active.results.length;
-  const allowance = friendAllowanceForLineCount(
-    contractedCapacity > 10 ? contractedCapacity : active.results.length, schedule);
-  const friends = active.results.reduce((sum, row) => sum + row.friend_count_excluding_blocked!, 0);
-  const friendBlocks = Math.ceil(Math.max(friends - allowance, 0) / schedule.extraFriendBlockSize);
-  const optionsAmountYen = friendBlocks * schedule.extraFriendBlockYen
-    + (active.results.length > 1 ? schedule.headquartersYen : 0);
-  if (!Number.isSafeInteger(optionsAmountYen)) throw new RangeError('Musubo options amount exceeds the safe range');
+  const optionsAmountYen = await optionsAmount(env, tenantId, billing);
   const subscription = await ensureMusuboSubscription(env, {
     customerId: legacy.stripe_customer_id, tenantId, productId,
     purpose: 'options', interval: 'month', unitAmountYen: optionsAmountYen,

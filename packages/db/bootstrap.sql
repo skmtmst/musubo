@@ -1788,7 +1788,7 @@ CREATE TABLE billing_invoices (
   raw_updated_at      TEXT,
   synced_at           TEXT NOT NULL,
   created_at          TEXT NOT NULL
-);
+, options_yen INTEGER);
 
 CREATE TABLE booking_addons(booking_id TEXT NOT NULL REFERENCES bookings(id),addon_menu_id TEXT NOT NULL REFERENCES menus(id),duration_min INTEGER NOT NULL CHECK(duration_min>0),price_at_booking INTEGER NOT NULL CHECK(price_at_booking>=0),PRIMARY KEY(booking_id,addon_menu_id));
 

@@ -1,4 +1,5 @@
 import type { MusuboTenantBillingRecord } from '@line-crm/db';
+import { sharesOneContract } from './musubo-contract-items.js';
 import { stripeInvoiceServicePeriod, stripeInvoiceSubscriptionId, type StripeInvoice } from './stripe-api.js';
 
 const DAY_MS = 86_400_000;
@@ -12,10 +13,10 @@ function days(period: { start: number; end: number }, withYear: boolean): string
 
 /** 請求書の「内容」。決済サービスの英語の説明は出さない。 */
 export function musuboInvoiceTitle(invoice: StripeInvoice,
-  billing: Pick<MusuboTenantBillingRecord, 'options_subscription_id' | 'pricing_snapshot_json'>): string {
+  billing: Pick<MusuboTenantBillingRecord, 'core_subscription_id' | 'options_subscription_id' | 'pricing_snapshot_json'>): string {
   if (invoice.metadata?.purpose === 'musubo_addition') return 'LINEの追加（日割り）';
   const period = stripeInvoiceServicePeriod(invoice);
-  const options = stripeInvoiceSubscriptionId(invoice) === billing.options_subscription_id;
+  const options = !sharesOneContract(billing) && stripeInvoiceSubscriptionId(invoice) === billing.options_subscription_id;
   if (options) {
     const terms = JSON.parse(billing.pricing_snapshot_json) as { schedule?: { headquartersYen?: number } };
     const name = invoice.amount_due === terms.schedule?.headquartersYen ? '統括コンソール' : '追加の料金';
