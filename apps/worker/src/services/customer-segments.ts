@@ -1,4 +1,5 @@
 import { jstDate as japanDate } from '@line-crm/shared';
+import { liveCustomerCondition } from '@line-crm/db';
 /** 日別の写しは原子的に作り直し、失敗時は前日の値を保持する。 */
 export async function refreshCustomerSegments(db:D1Database,a:string,now=new Date()){
  const at=now.toISOString(),from=new Date(now.getTime()-365*86400000).toISOString();
@@ -7,7 +8,7 @@ export async function refreshCustomerSegments(db:D1Database,a:string,now=new Dat
  WHERE b.line_account_id=? AND b.friend_id IS NOT NULL AND b.status NOT IN('cancelled','rejected','no_show') AND (SELECT kind FROM booking_visit_marks v WHERE v.booking_id=b.id ORDER BY julianday(v.marked_at) DESC,v.id DESC LIMIT 1)='visited'
  UNION ALL SELECT friend_id,'purchase',ordered_at,MAX(0,COALESCE(total_amount_minor,0)-COALESCE(refunded_amount_minor,0)) FROM ec_orders WHERE line_account_id=? AND normalized_status='current' AND currency='JPY' AND friend_id IS NOT NULL
  ), expanded AS(SELECT * FROM activities UNION ALL SELECT friend_id,'both',at,amount FROM activities),
- agg AS(SELECT f.id friend_id,b.basis,COUNT(CASE WHEN julianday(x.at)>=julianday(?) AND julianday(x.at)<=julianday(?) THEN 1 END) activity_count,COALESCE(SUM(CASE WHEN julianday(x.at)>=julianday(?) AND julianday(x.at)<=julianday(?) THEN x.amount ELSE 0 END),0) amount,MAX(CASE WHEN julianday(x.at)<=julianday(?) THEN x.at END) last_activity_at FROM friends f CROSS JOIN (SELECT 'visit' basis UNION ALL SELECT 'purchase' UNION ALL SELECT 'both') b LEFT JOIN expanded x ON x.friend_id=f.id AND x.basis=b.basis WHERE f.line_account_id=? GROUP BY f.id,b.basis),
+ agg AS(SELECT f.id friend_id,b.basis,COUNT(CASE WHEN julianday(x.at)>=julianday(?) AND julianday(x.at)<=julianday(?) THEN 1 END) activity_count,COALESCE(SUM(CASE WHEN julianday(x.at)>=julianday(?) AND julianday(x.at)<=julianday(?) THEN x.amount ELSE 0 END),0) amount,MAX(CASE WHEN julianday(x.at)<=julianday(?) THEN x.at END) last_activity_at FROM friends f CROSS JOIN (SELECT 'visit' basis UNION ALL SELECT 'purchase' UNION ALL SELECT 'both') b LEFT JOIN expanded x ON x.friend_id=f.id AND x.basis=b.basis WHERE f.line_account_id=? AND ${liveCustomerCondition('f')} GROUP BY f.id,b.basis),
  buckets AS(SELECT *,CASE WHEN last_activity_at IS NULL THEN NULL WHEN julianday(?)-julianday(last_activity_at)<=30 THEN 1 WHEN julianday(?)-julianday(last_activity_at)<=60 THEN 2 WHEN julianday(?)-julianday(last_activity_at)<=90 THEN 3 WHEN julianday(?)-julianday(last_activity_at)<=180 THEN 4 ELSE 5 END r,
  CASE WHEN last_activity_at IS NULL THEN NULL WHEN activity_count<=1 THEN 1 WHEN activity_count=2 THEN 2 WHEN activity_count<=4 THEN 3 WHEN activity_count<=9 THEN 4 ELSE 5 END f FROM agg)
  INSERT INTO customer_activity_daily(account_id,friend_id,basis,activity_count,amount,last_activity_at,r_bucket,f_bucket,m_bucket,computed_at)

@@ -8,6 +8,7 @@ import {
   createAccountMigration,
   updateAccountMigration,
   isLineAccountTenantActive,
+  liveCustomerCondition,
 } from '@line-crm/db';
 import { lineConnectionRisk, DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
@@ -139,7 +140,7 @@ health.post('/api/accounts/:id/migrate', requireRole('owner'), inputJsonBoundary
 
     // この移行件数に、別アカウントの友だちを含めない。
     const countResult = await db
-      .prepare(`SELECT COUNT(*) as count FROM friends WHERE is_following = 1 AND line_account_id = ?`)
+      .prepare(`SELECT COUNT(*) as count FROM friends WHERE is_following = 1 AND line_account_id = ? AND ${liveCustomerCondition('friends')}`)
       .bind(fromAccountId)
       .first<{ count: number }>();
     const totalCount = countResult?.count ?? 0;

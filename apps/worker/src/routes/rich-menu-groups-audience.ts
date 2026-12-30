@@ -4,7 +4,7 @@ import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { logger } from '@line-crm/shared/server';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
-import { getRichMenuGroupById, getRichMenuGroupWithPages, getLineAccountById, getFollowingLineUserIdsByTag, recordRichMenuAssignmentsByLineUserIds, duplicateRichMenuGroupAtomic, createRichMenuTestApplyAtomic, getActiveRichMenuTestApply, getRichMenuTestApplyById, listRichMenuTestApplies, captureRichMenuTestApplyPrevious, recordRichMenuTestApplyShells, markRichMenuTestApplyApplied, markRichMenuTestApplyFailed, getStaffById, recordAuditEvent, maskAuditIp, auditDeviceFamily } from '@line-crm/db';
+import { getRichMenuGroupById, getRichMenuGroupWithPages, getLineAccountById, getFollowingLineUserIdsByTag, liveCustomerCondition, recordRichMenuAssignmentsByLineUserIds, duplicateRichMenuGroupAtomic, createRichMenuTestApplyAtomic, getActiveRichMenuTestApply, getRichMenuTestApplyById, listRichMenuTestApplies, captureRichMenuTestApplyPrevious, recordRichMenuTestApplyShells, markRichMenuTestApplyApplied, markRichMenuTestApplyFailed, getStaffById, recordAuditEvent, maskAuditIp, auditDeviceFamily } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
 import { canAccessAllLineAccounts } from '../services/account-access.js';
@@ -221,7 +221,7 @@ export const get__api_rich_menu_groups_groupId_audience_summary_3 = async (c: Co
       c.env.DB
         .prepare(
           `SELECT COUNT(*) AS count FROM friends f
-            WHERE f.line_account_id = ? AND f.is_following = 1`,
+            WHERE f.line_account_id = ? AND f.is_following = 1 AND ${liveCustomerCondition('f')}`,
         )
         .bind(group.account_id)
         .first<{ count: number }>(),
@@ -231,6 +231,7 @@ export const get__api_rich_menu_groups_groupId_audience_summary_3 = async (c: Co
              FROM friends f
             WHERE f.line_account_id = ?
               AND f.is_following = 1
+              AND ${liveCustomerCondition('f')}
               AND (${targetWhere.sql})`,
         )
         .bind(group.account_id, ...targetWhere.bindings)
@@ -269,6 +270,7 @@ export const get__api_rich_menu_groups_groupId_audience_summary_3 = async (c: Co
              FROM friends f
             WHERE f.line_account_id = ?
               AND f.is_following = 1
+              AND ${liveCustomerCondition('f')}
               AND (${targetWhere.sql})
               AND (${higherSql})`,
         )

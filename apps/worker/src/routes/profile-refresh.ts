@@ -7,7 +7,7 @@ import { Hono } from 'hono';
 import { LineClient } from '@line-crm/line-sdk';
 import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
-import { getBroadcastById, resolveLineCredential } from '@line-crm/db';
+import { getBroadcastById, liveCustomerCondition, resolveLineCredential } from '@line-crm/db';
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
 import { resolveLineToken } from '../services/line-token.js';
 import { parseOffsetPaging, buildOffsetListResponse, listLimit, listQueryNumber } from '../lib/list-paging.js';
@@ -654,6 +654,7 @@ profileRefresh.get('/api/admin/friend-debug/:id', requireRole('owner'), async (c
     .prepare(`SELECT id, display_name, line_platform_user_id AS line_user_id, line_account_id, is_following, user_id
                 FROM friends f
                WHERE id = ?
+                 AND ${liveCustomerCondition('f')}
                  ${adminScope.where}`)
     .bind(id, ...accountScopeBindings(adminScope.scope))
     .first();

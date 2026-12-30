@@ -1,7 +1,7 @@
 import { scopedFriendIds, storedBroadcastFriendScope } from '../../services/segment-query-scope.js';
 import { DELIVERY_CONSENT_ALLOWED_SQL } from '@line-crm/db/src/friend-delivery-consents.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
-import { INSIGHT_MIN_AUDIENCE } from '@line-crm/db';
+import { INSIGHT_MIN_AUDIENCE, liveCustomerCondition } from '@line-crm/db';
 import { buildSegmentWhere } from '../../services/segment-query.js';
 import { type SegmentCondition } from '@line-crm/shared';
 
@@ -73,7 +73,7 @@ export async function previewAudience(
   input: PreflightInput,
 ): Promise<AudiencePreview> {
   if (input.targetType === 'tag' && !input.targetTagId) return emptyAudiencePreview();
-  const where: string[] = ['1 = 1'];
+  const where: string[] = [liveCustomerCondition('f')];
   const binds: unknown[] = [];
   if (input.targetType === 'multi-account-dedup') {
     const ids = input.accountIds ?? [];
@@ -203,7 +203,7 @@ export async function countAudience(
   input: PreflightInput,
 ): Promise<{ total: number; hiddenExcluded: number }> {
   if (input.targetType === 'tag' && !input.targetTagId) return { total: 0, hiddenExcluded: 0 };
-  const where: string[] = ['f.is_following = 1', DELIVERY_CONSENT_ALLOWED_SQL];
+  const where: string[] = ['f.is_following = 1', DELIVERY_CONSENT_ALLOWED_SQL, liveCustomerCondition('f')];
   const binds: unknown[] = [];
 
   if (input.targetType === 'multi-account-dedup') {

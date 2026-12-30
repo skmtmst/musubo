@@ -1,4 +1,5 @@
 import { restaurantBackground } from '../services/restaurant-background.js';
+import { liveCustomerCondition } from '@line-crm/db';
 import { restaurantWriteFollowups } from '../services/restaurant-write-followups.js';
 import { attachReservationFriendAllergies, reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
 import { restaurantAttendanceWarning } from '../services/restaurant-attendance-warning.js';
@@ -126,7 +127,7 @@ export const get__api_restaurant_test_stores_7 = async (c: Context<Env, "/api/re
       (SELECT token FROM rt_reservation_links WHERE store_id = s.id) AS reservation_token,
       CASE WHEN s.line_account_id IS NULL THEN NULL ELSE (
         SELECT COUNT(*) FROM friends f
-        WHERE f.line_account_id = s.line_account_id AND f.is_following = 1
+        WHERE f.line_account_id = s.line_account_id AND f.is_following = 1 AND ${liveCustomerCondition('f')}
       ) END AS friend_count
     FROM rt_stores s
     LEFT JOIN line_accounts la ON la.id = s.line_account_id

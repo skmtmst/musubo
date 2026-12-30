@@ -1,4 +1,5 @@
 import {resolveAccountIdFromLiff,verifyCallerLineUserId,resolveFriendId} from './booking.js';
+import { liveCustomerCondition } from '@line-crm/db';
 import {requirePermission} from '../middleware/role-guard.js';
 import {Hono} from 'hono';
 import type { Env } from '../worker-env.js';
@@ -50,7 +51,7 @@ for(const action of ['activate','stop']as const)memberRanks.post(`/api/member-ra
  return c.json({success:true,data});
 });
 memberRanks.get('/api/friends/:id/member-rank',requirePermission('/mileage'),async c=>{
- const a=await gapAccount(c),id=c.req.param('id');if(!await c.env.DB.prepare('SELECT id FROM friends WHERE id=? AND line_account_id=?').bind(id,a).first())throw new GapError('not_found',404);
+ const a=await gapAccount(c),id=c.req.param('id');if(!await c.env.DB.prepare(`SELECT id FROM friends WHERE id=? AND line_account_id=? AND ${liveCustomerCondition('friends')}`).bind(id,a).first())throw new GapError('not_found',404);
  const current=await c.env.DB.prepare('SELECT r.*,t.name,t.threshold,t.mile_multiplier FROM member_ranks r JOIN member_rank_tiers t ON t.id=r.tier_id WHERE r.account_id=? AND r.friend_id=?').bind(a,id).first();
  const history=(await c.env.DB.prepare(`SELECT h.id,h.account_id,h.friend_id,h.from_tier_id,h.to_tier_id,h.reason,
  CASE WHEN EXISTS(SELECT 1 FROM member_rank_notices n JOIN outbound_send_requests o ON o.resource_id='rank-notice:'||n.id AND o.line_account_id=n.account_id AND o.channel='line' AND o.status='succeeded'

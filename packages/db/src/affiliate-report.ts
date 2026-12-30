@@ -1,5 +1,5 @@
 import { customerDeletionDigest } from './customer-deletion-digest.js';
-import { deletedCustomerId, isDeletedCustomerId } from './deleted-customer.js';
+import { deletedCustomerId, isDeletedCustomerId, liveCustomerCondition } from './deleted-customer.js';
 import { sqlIdSet } from './id-queries.js';
 import { ATTRIBUTION_WINDOW_DAYS } from './affiliate-attribution.js';
 import { boundedListLimit, nonNegativeListOffset } from './utils.js';
@@ -572,7 +572,7 @@ export async function getFriendJourney(
   friendId: string,
 ): Promise<JourneyEvent[]> {
   const friend = await db
-    .prepare(`SELECT id FROM friends WHERE id = ?`)
+    .prepare(`SELECT id FROM friends WHERE id = ? AND ${liveCustomerCondition('friends')}`)
     .bind(friendId)
     .first<{ id: string }>();
   if (!friend) return [];

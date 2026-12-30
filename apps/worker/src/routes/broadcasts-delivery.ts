@@ -1,4 +1,5 @@
 import { prepareCorrectionRecipients } from '../services/broadcast-correction-delivery.js';
+import { liveCustomerCondition } from '@line-crm/db';
 import { mayUseBroadcastSender } from '../services/broadcast-sender.js';
 import { assertLimitedAudienceNames, LimitedBroadcastError, storedDeliveryLimit, limitedDeliveryPlan, optionsWithDeliveryConfirmation } from '../features/broadcasts/broadcast-delivery-limit/index.js';
 import { isReservationPinnedSnapshot, RELEASE_RESERVATION_PIN_SQL } from '../services/common-var-snapshot.js';
@@ -338,7 +339,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
     && existing.target_type !== 'multi-account-dedup' && !limitedDelivery) {
     const rawExisting = existing as unknown as Record<string, unknown>;
     const accountId = rawExisting.line_account_id as string | null;
-    const where: string[] = ['f.is_following = 1', 'COALESCE(f.is_hidden,0)=0', DELIVERY_CONSENT_ALLOWED_SQL];
+    const where: string[] = ['f.is_following = 1', 'COALESCE(f.is_hidden,0)=0', DELIVERY_CONSENT_ALLOWED_SQL, liveCustomerCondition('f')];
     const binds: unknown[] = [];
     if (accountId) {
       where.push('f.line_account_id = ?');

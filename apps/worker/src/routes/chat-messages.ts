@@ -1,4 +1,5 @@
 import { buildOffsetListResponse, listQueryNumber, parseOffsetPaging } from '../lib/list-paging.js';
+import { liveCustomerCondition } from '@line-crm/db';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
@@ -28,7 +29,7 @@ export const normalizeConversationSearch = (s: string) =>
 async function authorize(c: Context<Env>): Promise<string | Response> {
   const id = c.req.param('friendId')!;
   const friend = await c.env.DB.prepare(
-    'SELECT line_account_id FROM friends WHERE id=?',
+    `SELECT line_account_id FROM friends WHERE id=? AND ${liveCustomerCondition('friends')}`,
   )
     .bind(id)
     .first<{ line_account_id: string | null }>();

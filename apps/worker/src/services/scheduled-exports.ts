@@ -13,7 +13,7 @@ import { logger } from '@line-crm/shared/server';
  * で画面の履歴（/friends/migrations の書き出し・取り込み履歴）に
  * 手動分と区別して出る。
  */
-import { getLineAccounts } from '@line-crm/db';
+import { getLineAccounts, liveCustomerCondition } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
 function jstDate(iso: string): string {
@@ -45,7 +45,7 @@ export async function processDueScheduledExports(
         continue;
       }
       const count = await env.DB.prepare(
-        'SELECT COUNT(*) AS count FROM friends WHERE line_account_id = ?',
+        `SELECT COUNT(*) AS count FROM friends WHERE line_account_id = ? AND ${liveCustomerCondition('friends')}`,
       ).bind(account.id).first<{ count: number }>();
       const expiresAt = new Date(Date.parse(input.now) + EXPORT_TTL_MS).toISOString();
       const inserted = await env.DB.prepare(

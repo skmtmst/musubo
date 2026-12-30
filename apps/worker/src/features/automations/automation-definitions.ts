@@ -1,4 +1,5 @@
 import { readFollowupEngineGate } from '../../services/restaurant-followup-engine-approval.js';
+import { liveCustomerCondition } from '@line-crm/db';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { processAutomationRun, resolveCommonActionVersion, startAutomationRun, type ActionDefinition } from './automation-engine.js';
 import { type RunStatus } from './run-types.js';
@@ -397,10 +398,10 @@ export async function previewAutomationAudience(
   const [matched, total] = await Promise.all([
     db.prepare(
       `SELECT COUNT(*) AS count FROM friends f
-        WHERE f.line_account_id = ? AND (${where.sql})`,
+        WHERE f.line_account_id = ? AND ${liveCustomerCondition('f')} AND (${where.sql})`,
     ).bind(input.lineAccountId, ...where.bindings).first<{ count: number }>(),
     db.prepare(
-      `SELECT COUNT(*) AS count FROM friends WHERE line_account_id = ?`,
+      `SELECT COUNT(*) AS count FROM friends WHERE line_account_id = ? AND ${liveCustomerCondition('friends')}`,
     ).bind(input.lineAccountId).first<{ count: number }>(),
   ]);
   return {
@@ -483,7 +484,7 @@ export async function runAutomationTest(
   }
   const friendId = input.friendId.trim();
   const friend = await db.prepare(
-    `SELECT id FROM friends WHERE id = ? AND line_account_id = ?`,
+    `SELECT id FROM friends WHERE id = ? AND line_account_id = ? AND ${liveCustomerCondition('friends')}`,
   ).bind(friendId, input.lineAccountId).first<{ id: string }>();
   if (!friend) throw new AutomationDefinitionError('not_found', 'テストする友だちが見つかりません');
   const condition = targetCondition(version.condition_config);

@@ -6,6 +6,7 @@ import {
   getScenarioPublishedVersion,
   getStepsForDelivery,
   jstNow,
+  liveCustomerCondition,
   parseScenarioVersionSteps,
   type DeliveryMode,
   type FriendScenario,
@@ -466,17 +467,17 @@ export async function simulateScenario(
   const audience = storedCondition(scenario.audience_condition_json, 'audienceCondition');
   const audienceWhere = audience ? buildSegmentWhere(audience) : { sql: '1=1', bindings: [] as unknown[] };
   const baseBinds = [input.lineAccountId, ...audienceWhere.bindings];
-  const accountTotal = await count(db, 'SELECT COUNT(*) AS total FROM friends f WHERE f.line_account_id = ?', [input.lineAccountId]);
+  const accountTotal = await count(db, `SELECT COUNT(*) AS total FROM friends f WHERE f.line_account_id = ? AND ${liveCustomerCondition('f')}`, [input.lineAccountId]);
   const matched = await count(
     db,
     `SELECT COUNT(*) AS total FROM friends f
-      WHERE f.line_account_id = ? AND f.is_following = 1 AND (${audienceWhere.sql})`,
+      WHERE f.line_account_id = ? AND f.is_following = 1 AND ${liveCustomerCondition('f')} AND (${audienceWhere.sql})`,
     baseBinds,
   );
   const alreadySubscribed = await count(
     db,
     `SELECT COUNT(DISTINCT f.id) AS total FROM friends f
-      WHERE f.line_account_id = ? AND f.is_following = 1 AND (${audienceWhere.sql})
+      WHERE f.line_account_id = ? AND f.is_following = 1 AND ${liveCustomerCondition('f')} AND (${audienceWhere.sql})
         AND EXISTS (
           SELECT 1 FROM friend_scenarios fs
            WHERE fs.friend_id = f.id AND fs.scenario_id = ?
@@ -499,7 +500,7 @@ export async function simulateScenario(
     const targetCount = await count(
       db,
       `SELECT COUNT(*) AS total FROM friends f
-        WHERE f.line_account_id = ? AND f.is_following = 1
+        WHERE f.line_account_id = ? AND f.is_following = 1 AND ${liveCustomerCondition('f')}
           AND (${audienceWhere.sql}) AND (${targetWhere.sql})`,
       [input.lineAccountId, ...audienceWhere.bindings, ...targetWhere.bindings],
     );

@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { listMonthlyContracts, MonthlyLedgerError, type MonthlyScope } from '@line-crm/db';
+import { listMonthlyContracts, liveCustomerCondition, MonthlyLedgerError, type MonthlyScope } from '@line-crm/db';
 import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
 import { requirePermission, requireRole } from '../middleware/role-guard.js';
@@ -34,7 +34,7 @@ function paging(c: Context<Env>) {
 bookingMonthly.get('/api/booking/admin/monthly-contracts', async c => {
   const accountId = await gapAccount(c), friendId = c.req.query('friend_id');
   if (!friendId) throw new GapError('missing_friend_id');
-  if (!await c.env.DB.prepare('SELECT id FROM friends WHERE id=? AND line_account_id=?').bind(friendId, accountId).first()) throw new GapError('not_found', 404);
+  if (!await c.env.DB.prepare(`SELECT id FROM friends WHERE id=? AND line_account_id=? AND ${liveCustomerCondition('friends')}`).bind(friendId, accountId).first()) throw new GapError('not_found', 404);
   const scope = await monthlyScope(c, accountId);
   return c.json({ success: true, data: await listMonthlyContracts(c.env.DB, scope, friendId, paging(c)) });
 });

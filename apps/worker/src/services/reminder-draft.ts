@@ -6,6 +6,7 @@ import {
   getReminderVersionSteps,
   getTemplateById,
   jstNow,
+  liveCustomerCondition,
   type ReminderDraftSettings,
   type ReminderVersionRow,
 } from '@line-crm/db';
@@ -69,7 +70,7 @@ export async function countReminderAudience(
   settings: ReminderDraftSettings,
 ): Promise<{ matched: number; excluded: number }> {
   const total = await db.prepare(
-    `SELECT COUNT(*) AS count FROM friends WHERE line_account_id = ?`,
+    `SELECT COUNT(*) AS count FROM friends WHERE line_account_id = ? AND ${liveCustomerCondition('friends')}`,
   ).bind(settings.lineAccountId).first<{ count: number }>();
   const totalCount = Number(total?.count ?? 0);
   // 条件があるときは条件が勝つ。無いときだけ従来のタグ・全員へ倒す。
@@ -84,11 +85,11 @@ export async function countReminderAudience(
         `SELECT COUNT(DISTINCT f.id) AS count
            FROM friends f
            JOIN friend_tags ft ON ft.friend_id = f.id AND ft.tag_id = ?
-          WHERE f.line_account_id = ? AND f.is_following = 1`,
+          WHERE f.line_account_id = ? AND f.is_following = 1 AND ${liveCustomerCondition('f')}`,
       ).bind(settings.targetTagId, settings.lineAccountId).first<{ count: number }>()
     : await db.prepare(
         `SELECT COUNT(*) AS count FROM friends
-          WHERE line_account_id = ? AND is_following = 1`,
+          WHERE line_account_id = ? AND is_following = 1 AND ${liveCustomerCondition('friends')}`,
       ).bind(settings.lineAccountId).first<{ count: number }>();
   const matchedCount = Number(matched?.count ?? 0);
   return { matched: matchedCount, excluded: Math.max(0, totalCount - matchedCount) };
@@ -111,7 +112,7 @@ export async function countReminderAudienceByCondition(
   const where = buildSegmentWhere(condition as never);
   const row = await db.prepare(
     `SELECT COUNT(*) AS count FROM friends f
-      WHERE f.line_account_id = ? AND f.is_following = 1 AND (${where.sql})`,
+      WHERE f.line_account_id = ? AND f.is_following = 1 AND ${liveCustomerCondition('f')} AND (${where.sql})`,
   ).bind(lineAccountId, ...where.bindings).first<{ count: number }>();
   return { matched: Number(row?.count ?? 0) };
 }
@@ -133,7 +134,7 @@ export async function sampleReminderAudience(
     const where = buildSegmentWhere(settings.targetCondition as never);
     const rows = await db.prepare(
       `SELECT f.id AS id, f.display_name AS displayName FROM friends f
-        WHERE f.line_account_id = ? AND f.is_following = 1 AND (${where.sql})
+        WHERE f.line_account_id = ? AND f.is_following = 1 AND ${liveCustomerCondition('f')} AND (${where.sql})
         ORDER BY f.created_at ASC, f.id ASC LIMIT ?`,
     ).bind(settings.lineAccountId, ...where.bindings, capped)
       .all<{ id: string; displayName: string | null }>();
@@ -147,7 +148,7 @@ export async function sampleReminderAudience(
       `SELECT DISTINCT f.id AS id, f.display_name AS displayName
          FROM friends f
          JOIN friend_tags ft ON ft.friend_id = f.id AND ft.tag_id = ?
-        WHERE f.line_account_id = ? AND f.is_following = 1
+        WHERE f.line_account_id = ? AND f.is_following = 1 AND ${liveCustomerCondition('f')}
         ORDER BY f.id ASC LIMIT ?`,
     ).bind(settings.targetTagId, settings.lineAccountId, capped)
       .all<{ id: string; displayName: string | null }>();
@@ -158,7 +159,7 @@ export async function sampleReminderAudience(
   }
   const rows = await db.prepare(
     `SELECT f.id AS id, f.display_name AS displayName FROM friends f
-      WHERE f.line_account_id = ? AND f.is_following = 1
+      WHERE f.line_account_id = ? AND f.is_following = 1 AND ${liveCustomerCondition('f')}
       ORDER BY f.created_at ASC, f.id ASC LIMIT ?`,
   ).bind(settings.lineAccountId, capped)
     .all<{ id: string; displayName: string | null }>();
@@ -256,7 +257,7 @@ export async function countBookingEmptyAudience(
     return { uses: false, empty: 0, emptyTokens: [] };
   }
   let audienceFrom = 'FROM friends f';
-  let audienceWhere = 'f.line_account_id = ? AND f.is_following = 1';
+  let audienceWhere = `f.line_account_id = ? AND f.is_following = 1 AND ${liveCustomerCondition('f')}`;
   let audienceBindings: unknown[] = [settings.lineAccountId];
   if (!isEmptySegmentCondition(settings.targetCondition as never)) {
     buildPublicSegmentQuery(settings.targetCondition as never);

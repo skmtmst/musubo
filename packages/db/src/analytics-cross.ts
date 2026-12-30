@@ -1,4 +1,5 @@
 import { accountFeatureOffExclusionSql, isAccountFeatureEnabled } from './account-settings.js';
+import { liveCustomerCondition } from './deleted-customer.js';
 import { ANALYTICS_EVENT_TYPES, type AnalyticsEventType } from './analytics-event-types.js';
 
 const DAY_MS = 86_400_000;
@@ -442,13 +443,14 @@ async function loadFriendIds(
   db: D1Database,
   lineAccountId: string,
 ): Promise<{ ids: string[]; total: number; exceedsLimit: boolean }> {
+  const where = `line_account_id = ? AND ${liveCustomerCondition('friends')}`;
   const count = await db.prepare(
-    `SELECT COUNT(*) AS count FROM friends WHERE line_account_id = ?`,
+    `SELECT COUNT(*) AS count FROM friends WHERE ${where}`,
   ).bind(lineAccountId).first<{ count: number }>();
   const total = Number(count?.count ?? 0);
   if (total > MAX_ACCOUNT_FRIENDS) return { ids: [], total, exceedsLimit: true };
   const rows = await db.prepare(
-    `SELECT id FROM friends WHERE line_account_id = ? ORDER BY id`,
+    `SELECT id FROM friends WHERE ${where} ORDER BY id`,
   ).bind(lineAccountId).all<{ id: string }>();
   return { ids: rows.results.map((row) => row.id), total, exceedsLimit: false };
 }

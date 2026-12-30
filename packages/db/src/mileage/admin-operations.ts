@@ -1,4 +1,5 @@
 import { containsText } from '../text-search.js';
+import { liveCustomerCondition } from '../deleted-customer.js';
 export { getMileageHistoryPeriodSummary } from './history-summary.js';
 import { getActionScoreBands } from '../action-score-rules';
 import { publishedRuleContentFromDraft } from './rules.js';
@@ -402,7 +403,7 @@ export async function getMileageFriendsV6(
            la.name AS line_account_name,
            CASE WHEN f.user_id IS NOT NULL THEN 'user:' || f.user_id ELSE 'friend:' || f.id END AS beneficiary_key
       FROM friends f JOIN line_accounts la ON la.id = f.line_account_id
-     WHERE f.line_account_id = ?
+     WHERE f.line_account_id = ? AND ${liveCustomerCondition('f')}
   /*
    * 同じ本人へ複数プロフィールが結ばれていると selected に同じ beneficiary_key の
    * 行が並び、そのまま台帳へJOINすると1人の記録がプロフィール数だけ重複して
@@ -589,7 +590,7 @@ export async function getActionScoreBandOverview(db: D1Database, lineAccountId: 
          SELECT friend_id, SUM(score_change) AS change_30d FROM friend_scores
           WHERE created_at >= datetime('now', '-30 days') GROUP BY friend_id
        ) recent ON recent.friend_id = f.id
-      WHERE f.line_account_id = ? GROUP BY band`,
+      WHERE f.line_account_id = ? AND ${liveCustomerCondition('f')} GROUP BY band`,
   ).bind(bands.highMin, bands.normalMin, lineAccountId).all<{
     band: 'low' | 'normal' | 'high'; friend_count: number; change_30d: number;
   }>();

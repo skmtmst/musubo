@@ -9,7 +9,7 @@ import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
 import { parseExecutionDateRange } from '@line-crm/shared';
 import { fail } from '../lib/fail.js';
-import { getBroadcastListPage, getBroadcastById, getVersionedAccountSetting, saveVersionedAccountSetting, countBroadcastLedger, classifyBroadcastRecipient, deriveBroadcastDisplayStatus, listBroadcastActivity, BROADCAST_DISPLAY_STATUS_LABELS } from '@line-crm/db';
+import { getBroadcastListPage, getBroadcastById, getVersionedAccountSetting, liveCustomerCondition, saveVersionedAccountSetting, countBroadcastLedger, classifyBroadcastRecipient, deriveBroadcastDisplayStatus, listBroadcastActivity, BROADCAST_DISPLAY_STATUS_LABELS } from '@line-crm/db';
 import type { BroadcastDisplayStatus } from '@line-crm/db';
 import { LineClient } from '@line-crm/line-sdk';
 import { listResponse } from '../lib/list-etag.js';
@@ -426,7 +426,7 @@ export const get__api_broadcasts_id_preview_count_12 = async (c: Context<Env, "/
     const tagSql = tagAccountId
       ? `SELECT COUNT(*) AS cnt FROM friends f
            INNER JOIN friend_tags ft ON ft.friend_id = f.id
-           WHERE ft.tag_id = ? AND f.is_following = 1 AND f.line_account_id = ?`
+           WHERE ft.tag_id = ? AND f.is_following = 1 AND f.line_account_id = ? AND ${liveCustomerCondition('f')}`
       : `SELECT COUNT(*) AS cnt FROM friends f
            INNER JOIN friend_tags ft ON ft.friend_id = f.id
            WHERE ft.tag_id = ? AND f.is_following = 1 AND f.id IN (${ids!.sql})`;
@@ -463,7 +463,7 @@ export const get__api_broadcasts_id_preview_count_12 = async (c: Context<Env, "/
     const accountId = (raw.line_account_id as string | null) || null;
     const ids = accountId ? null : scopedFriendIds(await getVisibleLineAccountScope(c.env.DB, c.get('staff')));
     const sql = accountId
-      ? `SELECT COUNT(*) AS cnt FROM friends WHERE is_following = 1 AND line_account_id = ?`
+      ? `SELECT COUNT(*) AS cnt FROM friends WHERE is_following = 1 AND line_account_id = ? AND ${liveCustomerCondition('friends')}`
       : `SELECT COUNT(*) AS cnt FROM friends WHERE is_following = 1 AND id IN (${ids!.sql})`;
     const binds: unknown[] = accountId ? [accountId] : ids!.bindings;
     const row = await c.env.DB.prepare(sql).bind(...binds).first<{ cnt: number }>();

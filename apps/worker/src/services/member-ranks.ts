@@ -1,4 +1,4 @@
-import { beforeRestoreSql } from '@line-crm/db';
+import { beforeRestoreSql, liveCustomerCondition } from '@line-crm/db';
 import { jstDate as japanDate } from '@line-crm/shared';
 import {assertChanged,clearAssertions} from '../features/booking/booking-series/index.js';
 import {GapError} from './gap-common.js';
@@ -16,7 +16,7 @@ export async function rankPreview(db:D1Database,a:string,program?:Awaited<Return
  `SELECT l.beneficiary_friend_id friend_id,SUM(l.amount) score FROM mileage_ledger l JOIN friends f ON f.id=l.beneficiary_friend_id WHERE f.line_account_id=? AND l.status='available' AND l.entry_type IN('grant','reversal') AND julianday(l.occurred_at)>=julianday(?) AND julianday(l.occurred_at)<=julianday(?) GROUP BY l.beneficiary_friend_id`;
  const scores=(await db.prepare(sql).bind(a,since.toISOString(),now.toISOString()).all<{friend_id:string;score:number}>()).results;
  const scoreMap=new Map(scores.map(s=>[s.friend_id,s.score]));
- const friends=(await db.prepare('SELECT f.id,r.tier_id,r.downgrade_due_at,t.threshold current_threshold FROM friends f LEFT JOIN member_ranks r ON r.friend_id=f.id AND r.account_id=f.line_account_id LEFT JOIN member_rank_tiers t ON t.id=r.tier_id AND t.account_id=r.account_id WHERE f.line_account_id=? ORDER BY f.id').bind(a).all<{id:string;tier_id:string|null;downgrade_due_at:string|null;current_threshold:number|null}>()).results;
+ const friends=(await db.prepare(`SELECT f.id,r.tier_id,r.downgrade_due_at,t.threshold current_threshold FROM friends f LEFT JOIN member_ranks r ON r.friend_id=f.id AND r.account_id=f.line_account_id LEFT JOIN member_rank_tiers t ON t.id=r.tier_id AND t.account_id=r.account_id WHERE f.line_account_id=? AND ${liveCustomerCondition('f')} ORDER BY f.id`).bind(a).all<{id:string;tier_id:string|null;downgrade_due_at:string|null;current_threshold:number|null}>()).results;
  const byTier=p.tiers.map(t=>({tierId:t.id,name:t.name,count:0}));let wouldUpgrade=0,wouldDowngrade=0;
  const decisions=friends.map(f=>{const score=Math.max(0,scoreMap.get(f.id)??0),tier=[...p.tiers].reverse().find(t=>t.threshold<=score)??p.tiers[0];byTier.find(t=>t.tierId===tier.id)!.count++;const before=f.current_threshold;if(before!==null&&tier.threshold>before)wouldUpgrade++;if(before!==null&&tier.threshold<before)wouldDowngrade++;return {...f,score,tier};});
  return {byTier,wouldUpgrade,wouldDowngrade,decisions};

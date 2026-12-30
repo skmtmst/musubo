@@ -6,7 +6,7 @@ import { serializeGroup } from './rich-menu-group-display.js';
 import { type ExternalLineArea } from './rich-menu-external-types.js';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
-import { getRichMenuGroups, createRichMenuGroup, setRichMenuPageImage, acquirePublishLease, releasePublishLease, renewPublishLease, setPageRichMenuId, markRichMenuGroupPublished, getLineAccountById, getRichMenuTapStats, getRichMenuAudienceStats, listRichMenuGroupIdsByAreaLabel, normalizeRichMenuSearchText, jstNow, type RichMenuAreaInput } from '@line-crm/db';
+import { getRichMenuGroups, createRichMenuGroup, setRichMenuPageImage, acquirePublishLease, releasePublishLease, renewPublishLease, setPageRichMenuId, markRichMenuGroupPublished, getLineAccountById, getRichMenuTapStats, getRichMenuAudienceStats, listRichMenuGroupIdsByAreaLabel, normalizeRichMenuSearchText, jstNow, liveCustomerCondition, type RichMenuAreaInput } from '@line-crm/db';
 
 import { RICH_MENU_DIMENSIONS } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
@@ -592,6 +592,7 @@ export const get__api_rich_menu_groups_6 = async (c: Context<Env, "/api/rich-men
                FROM friends f
               WHERE f.line_account_id = ?
                 AND f.is_following = 1
+                AND ${liveCustomerCondition('f')}
                 AND (${where.sql})`,
           )
           .bind(accountId, ...where.bindings)

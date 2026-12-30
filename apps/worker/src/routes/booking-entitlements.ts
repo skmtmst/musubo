@@ -1,4 +1,5 @@
 import { liffBookingJson, liffBookingInputError } from './liff-booking-response.js';
+import { liveCustomerCondition } from '@line-crm/db';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { validateEventEntitlement } from '../services/event-entitlements.js';
 import { logger } from '@line-crm/shared/server';
@@ -28,7 +29,7 @@ bookingEntitlements.use('/api/booking/admin/entitlements/*', requireRole('owner'
 bookingEntitlements.get('/api/booking/admin/entitlements',requireRole('owner','admin','staff'),async c=>{
   const account=c.req.query('account_id')!,friend=c.req.query('friend_id');
   if(!friend)return inputError(c,{error:'missing_friend_id'},400,['friend_id']);
-  if(!await c.env.DB.prepare('SELECT id FROM friends WHERE id=? AND line_account_id=?').bind(friend,account).first())return c.json({error:'not_found'},404);
+  if(!await c.env.DB.prepare(`SELECT id FROM friends WHERE id=? AND line_account_id=? AND ${liveCustomerCondition('friends')}`).bind(friend,account).first())return c.json({error:'not_found'},404);
   return c.json({success:true,data:await entitlementViews(c.env.DB,account,friend,new Date().toISOString())});
 });
 bookingEntitlements.post('/api/booking/admin/entitlements',requireRole('owner','admin','staff'),inputJsonBoundary(),async c=>{

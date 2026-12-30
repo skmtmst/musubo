@@ -1,5 +1,5 @@
 import { getCookie } from 'hono/cookie';
-import { bumpAuthThrottle } from '@line-crm/db';
+import { bumpAuthThrottle, liveCustomerCondition } from '@line-crm/db';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 import { patchFriendMetadata } from '../features/friends/friend-metadata/index.js';
@@ -417,6 +417,7 @@ export const get__api_analytics_ref_summary_4 = async (c: Context<Env, "/api/ana
         LEFT JOIN entry_routes er ON er.ref_code = f.ref_code
         LEFT JOIN ref_tracking rt ON rt.ref_code = f.ref_code AND rt.friend_id = f.id
         WHERE f.ref_code IS NOT NULL AND f.ref_code != ''
+          AND ${liveCustomerCondition('f')}
           ${accountScope.where}
         GROUP BY f.ref_code, er.name
         ORDER BY friend_count DESC`,
@@ -439,12 +440,12 @@ export const get__api_analytics_ref_summary_4 = async (c: Context<Env, "/api/ana
       }>();
 
     const totalStmt = db
-      .prepare(`SELECT COUNT(*) as count FROM friends f WHERE 1 = 1 ${accountScope.where}`)
+      .prepare(`SELECT COUNT(*) as count FROM friends f WHERE ${liveCustomerCondition('f')} ${accountScope.where}`)
       .bind(...accountScope.binds);
     const totalFriendsRes = await totalStmt.first<{ count: number }>();
 
     const refStmt = db
-      .prepare(`SELECT COUNT(*) as count FROM friends f WHERE ref_code IS NOT NULL AND ref_code != '' ${accountScope.where}`)
+      .prepare(`SELECT COUNT(*) as count FROM friends f WHERE ref_code IS NOT NULL AND ref_code != '' AND ${liveCustomerCondition('f')} ${accountScope.where}`)
       .bind(...accountScope.binds);
     const friendsWithRefRes = await refStmt.first<{ count: number }>();
 
@@ -537,7 +538,7 @@ export const get__api_analytics_ref_refCode_5 = async (c: Context<Env, "/api/ana
           rt.created_at as tracked_at
         FROM friends f
         LEFT JOIN ref_tracking rt ON f.id = rt.friend_id AND rt.ref_code = ?
-        WHERE f.ref_code = ? ${accountScope.where}
+        WHERE f.ref_code = ? AND ${liveCustomerCondition('f')} ${accountScope.where}
         ORDER BY rt.created_at DESC`,
       )
       .bind(...binds)

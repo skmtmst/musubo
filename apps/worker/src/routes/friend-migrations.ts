@@ -18,6 +18,7 @@ import {
   isFriendLineUserIdConflict,
   listUidMigrationItems,
   listUidMigrationRuns,
+  liveCustomerCondition,
   protectCsvCell,
   type UidEvidenceType,
   type UidMigrationClassification,
@@ -382,7 +383,7 @@ friendMigrations.post('/api/friends/migrations/:id/execute', requireRole('owner'
           }
           const oldFriendId: string = item.old_friend_id;
           const source = await c.env.DB.prepare(`SELECT id, line_account_id, user_id,
-              display_name, real_name, system_display_name FROM friends WHERE id = ?`)
+              display_name, real_name, system_display_name FROM friends WHERE id = ? AND ${liveCustomerCondition('friends')}`)
             .bind(item.old_friend_id)
             .first<{
               id: string; line_account_id: string | null; user_id: string | null;
@@ -393,7 +394,7 @@ friendMigrations.post('/api/friends/migrations/:id/execute', requireRole('owner'
             continue;
           }
           const selectTarget = () => c.env.DB.prepare(`SELECT id, user_id FROM friends
-            WHERE line_account_id = ? AND line_platform_user_id = ? LIMIT 1`)
+            WHERE line_account_id = ? AND line_platform_user_id = ? AND ${liveCustomerCondition('friends')} LIMIT 1`)
             .bind(run.to_account_id, item.new_uid)
             .first<{ id: string; user_id: string | null }>();
           /*
@@ -456,8 +457,9 @@ friendMigrations.post('/api/friends/migrations/:id/execute', requireRole('owner'
           continue;
         }
         const pair = await c.env.DB.prepare(`SELECT id, user_id, display_name FROM friends
-          WHERE (id = ? AND line_account_id = ? AND line_platform_user_id = ?)
-            OR (id = ? AND line_account_id = ? AND line_platform_user_id = ?)`)
+          WHERE ${liveCustomerCondition('friends')}
+            AND ((id = ? AND line_account_id = ? AND line_platform_user_id = ?)
+              OR (id = ? AND line_account_id = ? AND line_platform_user_id = ?))`)
           .bind(item.old_friend_id, run.from_account_id, item.old_uid, item.new_friend_id, run.to_account_id, item.new_uid)
           .all<{ id: string; user_id: string | null; display_name: string | null }>();
         const oldFriend = pair.results.find((friend) => friend.id === item.old_friend_id);
@@ -799,7 +801,7 @@ friendMigrations.post('/api/friends/exports', requireRole('owner', 'admin'), inp
     if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [accountId])) {
       return c.json({ success: false, error: 'Not found' }, 404);
     }
-    const count = await c.env.DB.prepare('SELECT COUNT(*) AS count FROM friends WHERE line_account_id = ?')
+    const count = await c.env.DB.prepare(`SELECT COUNT(*) AS count FROM friends WHERE line_account_id = ? AND ${liveCustomerCondition('friends')}`)
       .bind(accountId).first<{ count: number }>();
     const id = crypto.randomUUID();
     const now = new Date();
@@ -829,7 +831,7 @@ friendMigrations.get('/api/friends/exports/:id/download', requireRole('owner', '
   const fields = (JSON.parse(job.columns_json) as ExportColumn[]).includes('friend_fields')
     ? await getFriendFieldsForScope(c.env.DB, { tenantId: c.get('staff').tenantId ?? DEFAULT_TENANT_ID, lineAccountId: job.line_account_id }, { status: 'active' })
     : [];
-  const count = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM friends WHERE line_account_id=?').bind(job.line_account_id).first<{ n: number }>();
+  const count = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM friends WHERE line_account_id=? AND ${liveCustomerCondition('friends')}`).bind(job.line_account_id).first<{ n: number }>();
   c.set('outputAudit', { count: count?.n ?? 0, accountId: job.line_account_id, targetId: c.req.param('id') });
   const encoder = new TextEncoder();
   let offset = 0;
@@ -841,7 +843,7 @@ friendMigrations.get('/api/friends/exports/:id/download', requireRole('owner', '
         started = true;
       }
       const page = await c.env.DB.prepare(`SELECT id, line_platform_user_id AS line_user_id, display_name, real_name, system_display_name, created_at
-        FROM friends WHERE line_account_id = ? ORDER BY created_at DESC, id ASC LIMIT 500 OFFSET ?`)
+        FROM friends WHERE line_account_id = ? AND ${liveCustomerCondition('friends')} ORDER BY created_at DESC, id ASC LIMIT 500 OFFSET ?`)
         .bind(job.line_account_id, offset).all<ExportRow>();
       if (page.results.length === 0) {
         controller.close();
@@ -933,7 +935,7 @@ friendMigrations.post('/api/friends/imports', requireRole('owner', 'admin'), inp
         continue;
       }
       const sameAccount = await c.env.DB.prepare(`SELECT id, display_name, real_name, system_display_name
-        FROM friends WHERE line_account_id = ? AND line_platform_user_id = ? LIMIT 1`).bind(accountId, lineUid).first<ImportCandidate>();
+        FROM friends WHERE line_account_id = ? AND line_platform_user_id = ? AND ${liveCustomerCondition('friends')} LIMIT 1`).bind(accountId, lineUid).first<ImportCandidate>();
       if (!sameAccount) {
         results.push({ lineUid, kind: 'add', reason: null, values });
         continue;
@@ -1029,7 +1031,7 @@ friendMigrations.post('/api/friends/imports/:id/execute', requireRole('owner', '
         applied += 1;
         statements.push(c.env.DB.prepare(`UPDATE friends
           SET display_name = ?, real_name = ?, system_display_name = ?, updated_at = ?
-          WHERE line_account_id = ? AND line_platform_user_id = ?`).bind(
+          WHERE line_account_id = ? AND line_platform_user_id = ? AND ${liveCustomerCondition('friends')}`).bind(
           row.values.displayName, row.values.realName, row.values.systemDisplayName,
           now, job.line_account_id, row.lineUid,
         ));
@@ -1037,11 +1039,11 @@ friendMigrations.post('/api/friends/imports/:id/execute', requireRole('owner', '
       if (row.kind === 'add' || row.kind === 'update') {
         for (const [key, value] of Object.entries(checked.values)) {
           const field = fields.find((item) => item.field_key === key)!;
-          const friendSelect = 'SELECT id FROM friends WHERE line_account_id = ? AND line_platform_user_id = ?';
+          const friendSelect = `SELECT id FROM friends WHERE line_account_id = ? AND line_platform_user_id = ? AND ${liveCustomerCondition('friends')}`;
           statements.push(value === null
             ? c.env.DB.prepare(`DELETE FROM friend_field_values WHERE field_id = ? AND friend_id IN (${friendSelect})`).bind(field.id, job.line_account_id, row.lineUid)
             : c.env.DB.prepare(`INSERT INTO friend_field_values (friend_id, field_id, value, updated_by, updated_at)
-                SELECT id, ?, ?, ?, ? FROM friends WHERE line_account_id = ? AND line_platform_user_id = ?
+                SELECT id, ?, ?, ?, ? FROM friends WHERE line_account_id = ? AND line_platform_user_id = ? AND ${liveCustomerCondition('friends')}
                 ON CONFLICT(friend_id, field_id) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
               .bind(field.id, value, c.get('staff').id, now, job.line_account_id, row.lineUid));
         }

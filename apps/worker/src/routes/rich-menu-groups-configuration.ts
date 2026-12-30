@@ -8,7 +8,7 @@ import { logger } from '@line-crm/shared/server';
 import { withStyleSampleMetadata } from '../services/style-sample-metadata.js';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
-import { getRichMenuGroups, getRichMenuGroupById, getRichMenuGroupWithPages, getRichMenuDeleteImpact, createRichMenuGroup, saveRichMenuGroupDraft, deleteRichMenuGroup, setRichMenuPageImage, listRichMenuSchedulesByGroup, cancelRichMenuSchedule, getMediaById, jstNow } from '@line-crm/db';
+import { getRichMenuGroups, getRichMenuGroupById, getRichMenuGroupWithPages, getRichMenuDeleteImpact, createRichMenuGroup, saveRichMenuGroupDraft, deleteRichMenuGroup, setRichMenuPageImage, listRichMenuSchedulesByGroup, cancelRichMenuSchedule, getMediaById, jstNow, liveCustomerCondition } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
 import { canAccessAllLineAccounts } from '../services/account-access.js';
@@ -103,6 +103,7 @@ export const post__api_rich_menu_groups_groupId_preview_targets_2 = async (c: Co
            FROM friends f
           WHERE f.line_account_id = ?
             AND f.is_following = 1
+            AND ${liveCustomerCondition('f')}
             AND (${targetWhere.sql})`,
       )
       .bind(group.account_id, ...targetWhere.bindings)
@@ -149,6 +150,7 @@ export const post__api_rich_menu_groups_groupId_preview_targets_2 = async (c: Co
              FROM friends f
             WHERE f.line_account_id = ?
               AND f.is_following = 1
+              AND ${liveCustomerCondition('f')}
               AND (${targetWhere.sql})
               AND (${higherSql})`,
         )

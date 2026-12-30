@@ -2,6 +2,7 @@ export type { Friend } from './types.js';
 import type { Friend } from './types.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { encodeScopedFriendLineUserId, findFriendAccountIdentity, getFriendByLineUserIdForAccount, normalizeFriendLineUserId, withFriendIdentityColumn, type FriendIdentityColumn, type StoredFriend } from '../friend-account-identity.js';
+import { liveCustomerCondition } from '../deleted-customer.js';
 import { sqlIdSet } from '../id-queries.js';
 import { WORKFLOW_WHERE, workflowBindings, workflowJson, type WorkflowStepRef } from '../workflow-steps.js';
 import { boundedListLimit, followTimeSql, jstNow, nonNegativeListOffset } from '../utils.js';
@@ -29,6 +30,7 @@ export async function getFriends(
          FROM friends f
          INNER JOIN friend_tags ft ON ft.friend_id = f.id
          WHERE ft.tag_id = ?
+           AND ${liveCustomerCondition('f')}
          ORDER BY f.created_at DESC
          LIMIT ? OFFSET ?`,
       )
@@ -40,6 +42,7 @@ export async function getFriends(
   const result = await db
     .prepare(
       `SELECT * FROM friends
+       WHERE ${liveCustomerCondition('friends')}
        ORDER BY created_at DESC
        LIMIT ? OFFSET ?`,
     )
@@ -69,7 +72,8 @@ export async function getFollowingLineUserIdsByTag(
            INNER JOIN friend_tags ft ON ft.friend_id = f.id
           WHERE ft.tag_id = ?
             AND f.line_account_id = ?
-            AND f.is_following = 1`,
+            AND f.is_following = 1
+            AND ${liveCustomerCondition('f')}`,
       )
       .bind(tagId, accountId)
       .all<{ line_user_id: string }>()
@@ -77,7 +81,7 @@ export async function getFollowingLineUserIdsByTag(
     .prepare(
       `SELECT ${column} AS line_user_id
          FROM friends
-        WHERE line_account_id = ? AND is_following = 1`,
+        WHERE line_account_id = ? AND is_following = 1 AND ${liveCustomerCondition('friends')}`,
     )
     .bind(accountId)
     .all<{ line_user_id: string }>());
@@ -91,7 +95,7 @@ export async function getFriendByLineUserId(
   lineUserId: string,
 ): Promise<Friend | null> {
   const { results } = await withFriendIdentityColumn(column => db
-    .prepare(`SELECT * FROM friends WHERE ${column} = ? LIMIT 2`)
+    .prepare(`SELECT * FROM friends WHERE ${column} = ? AND ${liveCustomerCondition('friends')} LIMIT 2`)
     .bind(lineUserId)
     .all<StoredFriend>());
   const [friend] = results;
@@ -103,7 +107,7 @@ export async function getFriendById(
   id: string,
 ): Promise<Friend | null> {
   const friend = await db
-    .prepare(`SELECT * FROM friends WHERE id = ?`)
+    .prepare(`SELECT * FROM friends WHERE id = ? AND ${liveCustomerCondition('friends')}`)
     .bind(id)
     .first<StoredFriend>();
   return friend ? normalizeFriendLineUserId(friend) : null;
@@ -127,7 +131,8 @@ export async function getFriendWithFirstTrackedLinkName(
       `SELECT f.*, tl.name AS first_tracked_link_name
          FROM friends f
          LEFT JOIN tracked_links tl ON tl.id = f.first_tracked_link_id
-        WHERE f.id = ?`,
+        WHERE f.id = ?
+          AND ${liveCustomerCondition('f')}`,
     )
     .bind(id)
     .first<StoredFriend<FriendWithFirstTrackedLinkName>>();
@@ -520,6 +525,7 @@ export async function getFriendAddBreakdown(
          SUM(CASE WHEN COALESCE(unfollow_count, 0) > 0 THEN 1 ELSE 0 END) AS returning_count
        FROM friends
        WHERE julianday('now', '+9 hours') - julianday(created_at) <= ?
+         AND ${liveCustomerCondition('friends')}
          ${accountClause}`,
     )
     .bind(...binds)
@@ -536,6 +542,7 @@ export async function getFriendAddBreakdown(
           AND COALESCE(unfollow_count, 0) > 0
           AND last_followed_at IS NOT NULL
           AND julianday('now', '+9 hours') - julianday(last_followed_at) <= ?
+          AND ${liveCustomerCondition('friends')}
           ${accountClause}`,
     )
     .bind(...unblockBinds)

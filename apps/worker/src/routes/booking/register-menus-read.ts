@@ -4,7 +4,7 @@ import type { Hono } from 'hono';
 import { menuAudience } from '../../features/booking/booking-audience/index.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError, inputJsonBoundary } from '../../lib/input-errors.js';
-import { listMenuVersions, revertMenuToVersion, menuVersionContentLines, replaceBookingMenuResources } from '@line-crm/db';
+import { listMenuVersions, liveCustomerCondition, revertMenuToVersion, menuVersionContentLines, replaceBookingMenuResources } from '@line-crm/db';
 import { BOOKING_MENUS_KEY } from '@line-crm/shared';
 import { requirePermission } from '../../middleware/role-guard.js';
 import { resolveAccountIdAdmin } from './identity.js';
@@ -14,7 +14,7 @@ export function registerMenusRead(booking: Hono<Env>): void {
 booking.get('/api/booking/admin/menus/preview-as',async(c)=>{
  const account=await resolveAccountIdAdmin(c),friend=c.req.query('friend_id');
  if(!account||!friend)return c.json({error:'missing_params'},400);
- if(!await c.env.DB.prepare('SELECT id FROM friends WHERE id=? AND line_account_id=?').bind(friend,account).first())return c.json({error:'not_found'},404);
+ if(!await c.env.DB.prepare(`SELECT id FROM friends WHERE id=? AND line_account_id=? AND ${liveCustomerCondition('friends')}`).bind(friend,account).first())return c.json({error:'not_found'},404);
  const menus=(await c.env.DB.prepare('SELECT * FROM menus WHERE line_account_id=? AND deleted_at IS NULL ORDER BY sort_order,id').bind(account).all<{id:string}>()).results;
  const results=[];for(const menu of menus)results.push({...menu,...await menuAudience(c.env.DB,account,menu.id,friend)});
  return c.json({success:true,data:results});

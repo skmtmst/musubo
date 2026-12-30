@@ -1,4 +1,5 @@
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
+import { liveCustomerCondition } from '@line-crm/db';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import {
   computeUnansweredInbox,
@@ -212,6 +213,7 @@ export async function getActivityDigest(
          FROM friends f
          LEFT JOIN line_accounts la ON la.id = f.line_account_id
         WHERE julianday(f.created_at) >= julianday(?)
+          AND ${liveCustomerCondition('f')}
           ${friendsScope.clause}
         ORDER BY f.created_at DESC
         LIMIT ?`,

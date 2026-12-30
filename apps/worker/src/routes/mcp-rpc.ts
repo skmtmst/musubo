@@ -1,4 +1,5 @@
 import {HqMediaMessageUrlError} from '../services/hq-media-message-url.js';
+import { liveCustomerCondition } from '@line-crm/db';
 import {requestMcpBroadcast} from '../services/mcp-broadcast-request.js';
 import {mcpBroadcastDraft} from '../services/mcp-broadcast-drafts.js';
 import {canAccessAllLineAccounts} from '../services/account-access.js';
@@ -53,7 +54,7 @@ mcpRpc.post('/mcp',async c=>{
   data=await mcpBroadcastDraft(c.env.DB,{connectionId:row.id,account,tool,args,now});
   return finish({content:[{type:'text',text:JSON.stringify(data)}]});
  }
- if(tool==='get_account_summary')data=await c.env.DB.prepare('SELECT count(*) friends,count(CASE WHEN is_following=1 THEN 1 END) following FROM friends WHERE line_account_id=?').bind(account).first();
+ if(tool==='get_account_summary')data=await c.env.DB.prepare(`SELECT count(*) friends,count(CASE WHEN is_following=1 THEN 1 END) following FROM friends WHERE line_account_id=? AND ${liveCustomerCondition('friends')}`).bind(account).first();
  else if(tool==='list_tags')data=(await c.env.DB.prepare('SELECT t.id,t.name,(SELECT count(*) FROM friend_tags ft JOIN friends f ON f.id=ft.friend_id WHERE ft.tag_id=t.id AND f.line_account_id=?) count FROM tags t WHERE t.line_account_id=? AND t.archived_at IS NULL ORDER BY t.id LIMIT 100').bind(account,account).all()).results;
  else if(tool==='list_broadcasts')data=(await c.env.DB.prepare('SELECT id,title,status,sent_at FROM broadcasts WHERE line_account_id=? ORDER BY created_at DESC,id LIMIT 20').bind(account).all()).results;
  else if(tool==='get_broadcast_result')data=await c.env.DB.prepare('SELECT id,status,total_count totalRecipients,success_count sent,MAX(0,total_count-success_count) failed FROM broadcasts WHERE id=? AND line_account_id=?').bind(String(args.broadcastId??''),account).first();

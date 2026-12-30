@@ -1,4 +1,4 @@
-import { inspectTenantPersonalData, listEndedTenantRetentionPreview } from '@line-crm/db';
+import { inspectTenantPersonalData, listEndedTenantRetentionPreview, liveCustomerCondition } from '@line-crm/db';
 import { containsText } from '@line-crm/db/src/text-search.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { jstMonthStart as japanMonthStart } from '@line-crm/shared';
@@ -159,7 +159,7 @@ ops.get('/api/ops/tenants/:id', async (c) => {
   const accounts = await db
     .prepare(
       `SELECT la.id, la.name, la.is_active, la.archived_at, la.updated_at,
-              (SELECT COUNT(*) FROM friends f WHERE f.line_account_id = la.id) AS friend_count
+              (SELECT COUNT(*) FROM friends f WHERE f.line_account_id = la.id AND ${liveCustomerCondition('f')}) AS friend_count
        FROM line_accounts la WHERE la.tenant_id = ? ORDER BY la.created_at ASC`,
     )
     .bind(tenant.id)

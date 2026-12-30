@@ -1,4 +1,5 @@
 import { starterCatalogRuntime } from './style-starter-runtime.js';
+import { liveCustomerCondition } from '@line-crm/db';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { readLineAccountListMetadata } from '../services/line-account-list-metadata.js';
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
@@ -131,6 +132,7 @@ lineAccounts.get('/api/line-accounts/summary', async (c) => {
       `SELECT COUNT(DISTINCT (${IDENTITY_KEY_SQL})) AS count
        FROM friends
        WHERE friends.is_following = 1
+         AND ${liveCustomerCondition('friends')}
          AND friends.line_account_id IN (${placeholders})`,
     ).bind(...sqlIdSet(visibleActiveIds).binds).first<{ count: number }>();
     return c.json({ success: true, data: { uniqueFriendCount: row?.count ?? 0 } });

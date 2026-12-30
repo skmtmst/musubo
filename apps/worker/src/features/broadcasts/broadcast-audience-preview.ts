@@ -1,5 +1,5 @@
 import { scopeStoredBroadcastSegmentQuery, scopedFriendIds, storedBroadcastFriendScope } from '../../services/segment-query-scope.js';
-import { getLineAccountById, type Broadcast } from '@line-crm/db';
+import { getLineAccountById, liveCustomerCondition, type Broadcast } from '@line-crm/db';
 
 
 import { computeDedupBroadcastPreview } from '../../services/dedup-broadcast.js';
@@ -82,7 +82,7 @@ export async function getBroadcastAudiencePreview(
       ? `SELECT COUNT(*) AS count
            FROM friends f
            JOIN friend_tags ft ON ft.friend_id = f.id
-          WHERE ft.tag_id = ? AND f.is_following = 1 AND f.line_account_id = ?`
+          WHERE ft.tag_id = ? AND f.is_following = 1 AND f.line_account_id = ? AND ${liveCustomerCondition('f')}`
       : `SELECT COUNT(*) AS count
            FROM friends f
            JOIN friend_tags ft ON ft.friend_id = f.id
@@ -114,7 +114,7 @@ export async function getBroadcastAudiencePreview(
 
   if (broadcast.target_type === 'all') {
     const sql = accountId
-      ? 'SELECT COUNT(*) AS count FROM friends WHERE is_following = 1 AND line_account_id = ?'
+      ? `SELECT COUNT(*) AS count FROM friends WHERE is_following = 1 AND line_account_id = ? AND ${liveCustomerCondition('friends')}`
       : `SELECT COUNT(*) AS count FROM friends WHERE is_following = 1 AND id IN (${ids!.sql})`;
     const row = accountId
       ? await db.prepare(sql).bind(accountId).first<{ count: number }>()

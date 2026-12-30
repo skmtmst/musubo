@@ -1,4 +1,5 @@
 import { sqlIdSet } from '@line-crm/db/id-queries';
+import { liveCustomerCondition } from '@line-crm/db';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
@@ -199,7 +200,7 @@ conversations.get('/api/conversations/:friendId', async (c) => {
 
     const friend = await c.env.DB.prepare(
       `SELECT f.id, f.line_platform_user_id AS line_user_id, f.display_name, f.is_following, f.line_account_id, la.name AS line_account_name
-       FROM friends f LEFT JOIN line_accounts la ON la.id = f.line_account_id WHERE f.id = ?`,
+       FROM friends f LEFT JOIN line_accounts la ON la.id = f.line_account_id WHERE f.id = ? AND ${liveCustomerCondition('f')}`,
     )
       .bind(friendId)
       .first<{

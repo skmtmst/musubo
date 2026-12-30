@@ -2,7 +2,7 @@ import { countScheduledRecipients } from './broadcast-recipient-count.js';
 import { sendingBroadcastSender, withBroadcastSender } from '../../services/broadcast-sender.js';
 import { prepareCorrectionRecipients } from '../../services/broadcast-corrections.js';
 import { listInterpolations } from '@line-crm/shared';
-import { recordBroadcastPreparationFailure } from '@line-crm/db';
+import { liveCustomerCondition, recordBroadcastPreparationFailure } from '@line-crm/db';
 import { RecipientInterpolationError } from '../../lib/recipient-interpolation-error.js';
 import { recipientBroadcastContext } from '../../services/recipient-broadcast-context.js';
 import { finishDedupBroadcast, recoverDispatchedDedupClaims } from './broadcast-dedup-progress.js';
@@ -208,7 +208,7 @@ export async function processBroadcastSend(
       return (await getBroadcastById(db, broadcastId))!;
     }
 
-    const where: string[] = ['f.is_following = 1', 'COALESCE(f.is_hidden,0)=0', DELIVERY_CONSENT_ALLOWED_SQL];
+    const where: string[] = ['f.is_following = 1', 'COALESCE(f.is_hidden,0)=0', DELIVERY_CONSENT_ALLOWED_SQL, liveCustomerCondition('f')];
     const binds: unknown[] = [];
     if (accountId) {
       where.push('f.line_account_id = ?');

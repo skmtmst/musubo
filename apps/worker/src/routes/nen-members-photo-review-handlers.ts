@@ -8,7 +8,7 @@ import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
-import { findRewardedAdoptedDuplicate, getEffectivePhotoRewardPolicy, jstNow } from '@line-crm/db';
+import { findRewardedAdoptedDuplicate, getEffectivePhotoRewardPolicy, jstNow, liveCustomerCondition } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
@@ -409,7 +409,7 @@ export const get__api_nen_members_friends_friendId_7 = async (c: Context<Env, "/
             f.created_at, f.updated_at, f.line_account_id, la.name AS line_account_name
        FROM friends f
        LEFT JOIN line_accounts la ON la.id = f.line_account_id
-      WHERE f.id = ?`,
+      WHERE f.id = ? AND ${liveCustomerCondition('f')}`,
   ).bind(friendId).first<Record<string, unknown>>();
   if (!friend || !await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [friend.line_account_id as string | null])) return fail(c, 404, 'FRIEND_NOT_FOUND');
 

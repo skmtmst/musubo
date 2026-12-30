@@ -1,4 +1,5 @@
 import { sqlIdSet } from '@line-crm/db/id-queries';
+import { liveCustomerCondition } from '@line-crm/db';
 import { IDENTITY_KEY_SQL } from '../lib/identity-key.js';
 
 const MSG_UNIT_YEN = 3;
@@ -46,7 +47,7 @@ const TOTALS_SQL = `
     SELECT friends.id, friends.line_account_id, (${IDENTITY_KEY_SQL}) AS ident_key
     FROM friends
     JOIN line_accounts ON line_accounts.id = friends.line_account_id
-    WHERE friends.is_following = 1 AND line_accounts.is_active = 1
+    WHERE friends.is_following = 1 AND line_accounts.is_active = 1 AND ${liveCustomerCondition('friends')}
   ),
   groups AS (
     SELECT ident_key, COUNT(DISTINCT line_account_id) AS span, COUNT(*) AS row_cnt
@@ -55,7 +56,7 @@ const TOTALS_SQL = `
   SELECT
     (SELECT COUNT(*) FROM friends
        JOIN line_accounts ON line_accounts.id = friends.line_account_id
-       WHERE friends.is_following = 1 AND line_accounts.is_active = 1) AS total_following,
+       WHERE friends.is_following = 1 AND line_accounts.is_active = 1 AND ${liveCustomerCondition('friends')}) AS total_following,
     (SELECT COUNT(*) FROM groups)                                       AS duplicate_groups,
     (SELECT COALESCE(SUM(row_cnt - 1), 0) FROM groups)                  AS friend_dups
 `;
@@ -65,7 +66,7 @@ const PER_ACCOUNT_SQL = `
     SELECT friends.id, friends.line_account_id, (${IDENTITY_KEY_SQL}) AS ident_key
     FROM friends
     JOIN line_accounts ON line_accounts.id = friends.line_account_id
-    WHERE friends.is_following = 1 AND line_accounts.is_active = 1
+    WHERE friends.is_following = 1 AND line_accounts.is_active = 1 AND ${liveCustomerCondition('friends')}
   ),
   spans AS (
     SELECT ident_key, COUNT(DISTINCT line_account_id) AS span
@@ -92,7 +93,7 @@ const PAIRWISE_RAW_SQL = `
     SELECT friends.id, friends.line_account_id, (${IDENTITY_KEY_SQL}) AS ident_key
     FROM friends
     JOIN line_accounts ON line_accounts.id = friends.line_account_id
-    WHERE friends.is_following = 1 AND line_accounts.is_active = 1
+    WHERE friends.is_following = 1 AND line_accounts.is_active = 1 AND ${liveCustomerCondition('friends')}
   ),
   dup_keys AS (
     SELECT ident_key

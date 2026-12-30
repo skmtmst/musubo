@@ -1,4 +1,4 @@
-import { recordBroadcastPreparationFailure,getBroadcastPreparationFailureIds } from '@line-crm/db';
+import { getBroadcastPreparationFailureIds, liveCustomerCondition, recordBroadcastPreparationFailure } from '@line-crm/db';
 import { RecipientInterpolationError } from '../lib/recipient-interpolation-error.js';
 import { recipientBroadcastContext } from './recipient-broadcast-context.js';
 import { logger } from '@line-crm/shared/server';
@@ -52,6 +52,7 @@ export async function computeDedupBroadcastPreview(
     SELECT line_account_id, COUNT(*) AS cnt
     FROM friends
     WHERE is_following = 1
+      AND ${liveCustomerCondition('friends')}
       AND line_account_id IN (${inPlaceholders})
       AND line_account_id IS NOT NULL
       ${tagJoinForSelectedCount}
@@ -83,6 +84,7 @@ export async function computeDedupBroadcastPreview(
         COALESCE(${URL_TOKEN_SQL}, 'uid:'||f.user_id, 'solo:'||f.id) AS ident_key
       FROM friends f
       WHERE f.is_following = 1
+        AND ${liveCustomerCondition('f')}
         AND f.line_account_id IN (${inPlaceholders})
         AND f.line_account_id IS NOT NULL
         ${tagJoinForRanked}
