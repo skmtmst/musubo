@@ -167,3 +167,25 @@ it('長いカード名でも、両方のカードに何個付いたかを短い�
   const note = grantPlacementNote([{ ordinal: 1, count: 1, current: false, cardName: long }, { ordinal: 1, count: 2, current: true, cardName: 'シルバー' }])
   expect(note).toBe('来店ありがとう特…1枚目に1個、シルバー1枚目に2個。')
 })
+
+it('同じ名前の別カードへ進んだ時は、前のカードと今のカードを区別して両方の個数を残す', () => {
+  const sameOrdinal = grantPlacementNote([
+    { ordinal: 1, count: 1, current: false, cardName: '見本カード' },
+    { ordinal: 1, count: 2, current: true, cardName: '見本カード' },
+  ])
+  expect(sameOrdinal).toBe('前のカード1枚目に1個、今のカード1枚目に2個。')
+  expect(`3 個 押しました。${sameOrdinal}`.length).toBeLessThanOrEqual(40)
+
+  const fromSecondSheet = grantPlacementNote([
+    { ordinal: 2, count: 1, current: false, cardName: '見本カード' },
+    { ordinal: 1, count: 2, current: true, cardName: '見本カード' },
+  ])
+  expect(fromSecondSheet).toBe('前のカード2枚目に1個、今のカード1枚目に2個。')
+
+  const threeCardsSameName = grantPlacementNote([
+    { ordinal: 1, count: 1, current: false, cardName: '見本カード' },
+    { ordinal: 1, count: 10, current: false, cardName: '見本カード' },
+    { ordinal: 1, count: 2, current: true, cardName: '見本カード' },
+  ])
+  expect(threeCardsSameName).toBe('1種目1枚目に1個、2種目1枚目に10個、3種目1枚目に2個。')
+})

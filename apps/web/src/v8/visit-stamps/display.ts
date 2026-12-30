@@ -270,17 +270,66 @@ export function settingsProblem(name: string, s: VisitStampSettings): string | n
  * 店の手入力の知らせに足す、押した数が付いたカードの短い文。取消で空いた前のカードへ先に入った時など、
  * 今のカード以外に付いた分がある時だけ返す。今のカードだけなら空文字。
  */
-/** 知らせの中のカード名。8文字を超える分は省き、何個付いたかを必ず読めるようにする。 */
-const noteCardName = (name: string) => { const chars = Array.from(name); return chars.length > 8 ? `${chars.slice(0, 8).join('')}…` : name }
-export function grantPlacementNote(grantedTo: ReadonlyArray<{ ordinal: number; count: number; current: boolean; cardName?: string }> | undefined): string {
+/** 知らせの中のカード名。文字数の上限を超える分は省き、何個付いたかを必ず読めるようにする。 */
+const noteCardName = (name: string, maxChars = 8) => {
+  const chars = Array.from(name)
+  return chars.length > maxChars ? `${chars.slice(0, maxChars).join('')}…` : name
+}
+export function grantPlacementNote(
+  grantedTo: ReadonlyArray<{ ordinal: number; count: number; current: boolean; cardName?: string; cardId?: string }> | undefined,
+): string {
   if (!grantedTo?.some(p => !p.current)) return ''
-  const showName = new Set(grantedTo.map(p => p.cardName)).size > 1
-  return grantedTo.map(p => {
-    const label = showName && p.cardName
-      ? `${noteCardName(p.cardName)}${p.ordinal}枚目`
-      : p.current && grantedTo.length > 1
-        ? `今の${p.ordinal}枚目`
-        : `${p.ordinal}枚目`
-    return `${label}に${p.count}個`
+  const seriesOf: number[] = []
+  const seriesNames: string[] = []
+  const seriesHasCurrent: boolean[] = []
+  for (let i = 0; i < grantedTo.length; i++) {
+    const p = grantedTo[i]
+    const name = p.cardName?.trim() ?? ''
+    if (i === 0) {
+      seriesOf.push(0)
+      seriesNames.push(name)
+      seriesHasCurrent.push(p.current)
+      continue
+    }
+    const prev = grantedTo[i - 1]
+    const prevName = prev.cardName?.trim() ?? ''
+    const changedSeries = prev.cardId && p.cardId
+      ? prev.cardId !== p.cardId
+      : prevName !== name || p.ordinal <= prev.ordinal
+    if (changedSeries) {
+      seriesOf.push(seriesNames.length)
+      seriesNames.push(name)
+      seriesHasCurrent.push(p.current)
+    } else {
+      const currentSeries = seriesNames.length - 1
+      seriesOf.push(currentSeries)
+      if (p.current) seriesHasCurrent[currentSeries] = true
+    }
+  }
+  const seriesCount = seriesNames.length
+  if (seriesCount <= 1) {
+    return grantedTo.map(p => {
+      const label = p.current && grantedTo.length > 1 ? `今の${p.ordinal}枚目` : `${p.ordinal}枚目`
+      return `${label}に${p.count}個`
+    }).join('、') + '。'
+  }
+  const allDistinctNamed = seriesNames.every(Boolean) && new Set(seriesNames).size === seriesCount
+  const maxNameChars = grantedTo.length >= 3 ? 4 : 8
+  const nameCounts = new Map<string, number>()
+  for (const n of seriesNames) if (n) nameCounts.set(n, (nameCounts.get(n) ?? 0) + 1)
+  return grantedTo.map((p, i) => {
+    const s = seriesOf[i]
+    const name = seriesNames[s]
+    let cardPrefix: string
+    if (allDistinctNamed) {
+      cardPrefix = noteCardName(name, maxNameChars)
+    } else if (seriesCount === 2) {
+      cardPrefix = s === 0 ? '前のカード' : (seriesHasCurrent[1] ? '今のカード' : '次のカード')
+    } else if (name && nameCounts.get(name) === 1) {
+      cardPrefix = noteCardName(name, maxNameChars)
+    } else {
+      cardPrefix = `${s + 1}種目`
+    }
+    return `${cardPrefix}${p.ordinal}枚目に${p.count}個`
   }).join('、') + '。'
 }
