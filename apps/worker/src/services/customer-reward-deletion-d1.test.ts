@@ -113,7 +113,11 @@ describe('顧客削除後の報酬保持（実ローカルD1）',()=>{
  it.each(['追加','個人項目の変更'] as const)('削除直前の%sを検出して全体を戻し、再試行で消す',async(kind)=>{
   fixture=await rewardDeletionFixture();const {db}=fixture;
   const changing=interceptCustomerDeletion(db,async()=>{
-   if(kind==='追加')await db.prepare("INSERT INTO conversion_events(id,conversion_point_id,friend_id,tenant_id,metadata) VALUES('late','cp','buyer','t1','{\"name\":\"ERASE-ME-late\"}')").run();
+   if(kind==='追加') {
+    await db.prepare("INSERT INTO conversion_events(id,conversion_point_id,friend_id,tenant_id,metadata) VALUES('late','cp','buyer','t1','{\"name\":\"ERASE-ME-late\"}')").run();
+    // 広告の控えが先に整理されても、成果自身の追加を検出する。
+    await db.prepare("DELETE FROM ad_conversion_event_accounts WHERE conversion_event_id='late'").run();
+   }
    else await db.prepare("UPDATE conversion_events SET metadata='{\"name\":\"ERASE-ME-changed\"}' WHERE id='e_pending'").run();
   });
   await expect(deleteCustomerData({DB:changing},target,'staff')).rejects.toMatchObject({status:503});
