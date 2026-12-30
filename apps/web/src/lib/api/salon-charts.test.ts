@@ -32,8 +32,10 @@ describe('salonChartsApi クライアント契約', () => {
       limit: 20,
       cursor: 'cur_abc',
       bookingId: 'bk-1',
+      accountId: 'store-1',
     })
-    expect(calls[0]?.url).toContain('/api/friends/friend-1/salon-charts?limit=20&cursor=cur_abc&bookingId=bk-1')
+    expect(calls[0]?.url).toContain('/api/friends/friend-1/salon-charts?limit=20&cursor=cur_abc&bookingId=bk-1&accountId=store-1')
+    expect(calls[0]?.url).not.toContain('offset=')
     expect((calls[0]?.init?.method ?? 'GET').toUpperCase()).toBe('GET')
 
     await salonChartsApi.get('friend-1', 'chart-1')

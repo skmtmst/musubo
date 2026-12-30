@@ -1050,10 +1050,11 @@ describe('サロンカルテ写真のリース直列化・外部再検査・R2�
       `owner-${seq}`,
     );
 
-    // 止めていた2つの監査 INSERT を再開する
+    // 止めていた2つの監査 INSERT を再開する（本人削除完了後の遅れた写真GETは中身を返さず404になる）
     for (const release of releases) release();
     const [allowedRes, deniedRes] = await Promise.all([allowedGetPromise, deniedGetPromise]);
-    expect(allowedRes.status).toBe(200);
+    expect(allowedRes.status).toBe(404);
+    expect(allowedRes.headers.get('Content-Type')).toContain('application/json');
     expect(deniedRes.status).toBe(403);
 
     const auditsAfterFriendDelete = await nativeDb.prepare(
@@ -1129,7 +1130,8 @@ describe('サロンカルテ写真のリース直列化・外部再検査・R2�
 
     for (const release of tenantReleases) release();
     const [tAllowedRes, tDeniedRes] = await Promise.all([tenantAllowedGet, tenantDeniedGet]);
-    expect(tAllowedRes.status).toBe(200);
+    expect(tAllowedRes.status).toBe(404);
+    expect(tAllowedRes.headers.get('Content-Type')).toContain('application/json');
     expect(tDeniedRes.status).toBe(403);
 
     const tenantAudits = await nativeDb.prepare(
