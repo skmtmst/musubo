@@ -19,3 +19,14 @@ it('content-typeのないJSONやフォーム指定も拒否する',async()=>{
  expect((await app.request('/api/action',{method:'POST',body:'{"targetFriendId":"deleted-customer:a"}'})).status).toBe(404);
  expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:'friendId=deleted-customer%3Aa'})).status).toBe(404);
 });
+
+it('大きなJSONは上限で拒否し画像と署名本文は共通入口で読まない',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);
+ app.post('*',async c=>c.text(await c.req.text()));
+ expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'application/json','content-length':String(11*1024*1024)},body:'{}'})).status).toBe(413);
+ for(const [path,type] of [['/api/upload','image/png'],['/api/integrations/stripe/webhook','application/json']]){
+  const raw='  {"friendId":"deleted-customer:a","emoji":"😀"}  ';
+  const response=await app.request(path,{method:'POST',headers:{'content-type':type},body:raw});
+  expect(response.status).toBe(200);expect(await response.text()).toBe(raw);
+ }
+});
