@@ -29,7 +29,7 @@ vi.mock('./musubo-large-line-consultation.js', () => ({
 
 import { acceptMusuboLineResumption, getMusuboLineResumptionOffer } from
   './musubo-line-resumption-review.js';
-import { reconcileMusuboLineResumption, requestMusuboLineResumption,
+import { getMusuboLineResumptionComplete, reconcileMusuboLineResumption, requestMusuboLineResumption,
   sweepMusuboLineResumptions } from './musubo-line-resumption.js';
 import { requestMusuboFinalLineEnd, sweepMusuboFinalLineEnds } from './musubo-final-line-end.js';
 
@@ -116,6 +116,12 @@ it('shows and charges the accepted friend and linked-slot options without changi
   expect(ensure).toHaveBeenCalledTimes(1);
   expect(ensure.mock.calls[0]?.[1]).toMatchObject({ purpose: 'core', unitAmountYen: 5_900,
     options: { productId: 'prod_options', unitAmountYen: 7_700 } });
+  // 完了の画面は、1件の請求の合計を1回だけ数える。
+  Object.assign(stripe, {
+    retrieveSubscription: vi.fn(async () => ({ id: 'sub_resumed_core', customer: 'cus_resumption', latest_invoice: 'in_one' })),
+    retrieveInvoice: vi.fn(async () => ({ status: 'paid', customer: 'cus_resumption', subscription: 'sub_resumed_core', amount_paid: 13_600 })),
+  });
+  await expect(getMusuboLineResumptionComplete(env, tenantId)).resolves.toMatchObject({ kind: 'paid', chargedNowYen: 13_600 });
 });
 
 it('holds LINE access when one Stripe subscription cannot be confirmed, then retries', async () => {

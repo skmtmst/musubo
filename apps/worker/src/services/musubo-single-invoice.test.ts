@@ -5,6 +5,9 @@ import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import type { WorkerBindings } from '../worker-bindings.js';
 import { syncBillingInvoices } from './billing-invoices-sync.js';
+import { deliverMusuboPaidNotice } from './musubo-paid-notification.js';
+import { deliverMusuboTrialNotice } from './musubo-trial-notification.js';
+import { sendPlainMail } from './plain-mail.js';
 import { processMusuboBillingEvent } from './musubo-billing-webhook.js';
 import { ensureMusuboCoreContract, ensureMusuboOptionsContract } from './musubo-core-subscription.js';
 import { requestMusuboFinalLineEnd } from './musubo-final-line-end.js';
@@ -14,6 +17,7 @@ import { reconcileMusuboRecurringPrices } from './musubo-recurring-prices.js';
 import { sweepMusuboSuspendedHolds } from './musubo-suspended-hold.js';
 import { stripeApi, type StripeInvoice, type StripeSubscription } from './stripe-api.js';
 
+vi.mock('./plain-mail.js', () => ({ sendPlainMail: vi.fn(async () => undefined) }));
 afterEach(() => vi.restoreAllMocks());
 
 const tenantId = DEFAULT_TENANT_ID;
@@ -27,7 +31,7 @@ function setup(status = 'trialing', friends = 3_100) {
   fixture.raw.prepare(`INSERT INTO musubo_tenant_billing (tenant_id,pricing_snapshot_json,pricing_selection_json,pricing_consented_at,
       billing_interval,status,first_line_activated_at,first_charge_date,created_at,updated_at)
     VALUES (?,?,?,'2026-11-09','month',?,'2026-11-09','2099-01-01','2026-11-09','2026-11-09')`)
-    .run(tenantId, JSON.stringify(condition), JSON.stringify({ selection: { lineCount: 1 } }), status);
+    .run(tenantId, JSON.stringify(condition), JSON.stringify({ selection: { lineCount: 1, friendCountExcludingBlocked: 1_000 } }), status);
   fixture.raw.prepare(`INSERT INTO line_accounts (id,channel_id,name,channel_access_token,channel_secret,tenant_id,is_active)
     VALUES ('line-one','line-one','LINE','token','secret',?,1)`).run(tenantId);
   fixture.raw.prepare(`INSERT INTO musubo_line_usage (line_account_id,tenant_id,status,activated_at,friend_count_excluding_blocked,
@@ -91,6 +95,30 @@ it('支払いの通知より先に請求の同期が保存しても、追加の�
       { amount: 1_100, description: null, pricing: { price_details: { product: 'prod_options' } } }] } }] } as never);
   await syncBillingInvoices(env as never, { since: new Date(0), tenantId: 'shop' });
   expect(fixture.raw.prepare('SELECT amount_paid,options_yen FROM billing_invoices').get()).toEqual({ amount_paid: 7_000, options_yen: 1_100 });
+});
+
+it('無料期間の知らせと入金の知らせは、2つの料金を合わせた額と内訳を書く', async () => {
+  const { fixture, env, change } = setup();
+  await ensureMusuboCoreContract(env, tenantId);
+  Object.assign(env, { ADMIN_PUBLIC_URL: 'https://admin.example.com' });
+  fixture.raw.exec("UPDATE tenants SET contact_email='owner@example.com'");
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-10T00:00:00+09:00') });
+  try {
+    fixture.raw.exec("UPDATE musubo_tenant_billing SET first_line_activated_at='2026-11-09T10:00:00+09:00',first_charge_date='2026-12-09'");
+    vi.mocked(stripeApi.retrieveSubscription).mockImplementation(async () => {
+      const value = change({})!;
+      return { ...value, trial_end: musuboChargeDateEpoch('2026-12-09') };
+    });
+    expect(await deliverMusuboTrialNotice(env, tenantId, 'started')).toBe(true);
+    expect(vi.mocked(sendPlainMail).mock.calls.at(-1)![1].body).toContain('7,000');
+    fixture.raw.exec(`UPDATE musubo_tenant_billing SET status='active',next_monthly_charge_at='2027-01-09';
+      INSERT INTO billing_invoices (id,tenant_id,subscription_id,status,amount_paid,amount_due,options_yen,period_start,period_end,paid_at,synced_at,created_at)
+        VALUES ('in_one','${tenantId}','sub_one','paid',7000,7000,1100,'2026-12-09T00:00:00+09:00','2027-01-09T00:00:00+09:00','2026-12-09T01:00:00+09:00','2026-12-09','2026-12-09')`);
+    vi.setSystemTime(new Date('2026-12-09T02:00:00+09:00'));
+    expect(await deliverMusuboPaidNotice(env, 'in_one')).toBe(true);
+    const body = vi.mocked(sendPlainMail).mock.calls.at(-1)![1].body;
+    for (const text of ['LINE基本料金（1個）', '5,900', '友だちの追加', '1,100', '7,000']) expect(body).toContain(text);
+  } finally { vi.useRealTimers(); }
 });
 
 it('友だちの数が変わった時は、追加の料金の項目だけを変える', async () => {
