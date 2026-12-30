@@ -450,6 +450,21 @@ describe('来店スタンプ（管理画面）', () => {
     fireEvent.click(screen.getByRole('button', { name: '1個ふやす' }))
     fireEvent.click(screen.getByRole('button', { name: '押印を足す' }))
     await waitFor(() => expect(notifyToast).toHaveBeenLastCalledWith('3 個 押しました。ノーマル1枚目に1個、シルバー1枚目に2個。'))
+
+    fx.grant.mockResolvedValueOnce({
+      success: true,
+      data: {
+        grantedTo: [
+          { ordinal: 1, count: 1, current: false, cardName: '然 来店スタンプカード' },
+          { ordinal: 1, count: 2, current: true, cardName: '然 来店スタンプカード' },
+        ],
+      },
+    })
+    fireEvent.change(screen.getByPlaceholderText('例：紙のカードを確かめて回収済み'), { target: { value: '同名別カードまたぎ' } })
+    fireEvent.click(screen.getByRole('button', { name: '1個ふやす' }))
+    fireEvent.click(screen.getByRole('button', { name: '1個ふやす' }))
+    fireEvent.click(screen.getByRole('button', { name: '押印を足す' }))
+    await waitFor(() => expect(notifyToast).toHaveBeenLastCalledWith('3 個 押しました。前のカード1枚目に1個、今のカード1枚目に2個。'))
     view.unmount()
   })
 

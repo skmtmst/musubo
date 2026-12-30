@@ -2,6 +2,7 @@ import { dbTableExists, jstNow, toJstString } from '../utils.js';
 import { type RecordEngagementEventInput, type EngagementEvent, type EnqueueMileageEventInput, type PostMileageEntryInput, type MileageLedgerEntry } from './types.js';
 import { DEFAULT_MILEAGE_PROGRAM_ID, ensureBuiltInProgram, getAccountRuleVersionMap } from './program.js';
 import { resolveMileageSource } from './source.js';
+import { guardedValues } from './conversion-decision.js';
 
 
 /**
@@ -19,6 +20,7 @@ export async function recordEngagementEvent(
   const now = jstNow();
   const programId = input.programId ?? DEFAULT_MILEAGE_PROGRAM_ID;
   await ensureBuiltInProgram(db, programId);
+  const values = guardedValues(15, input.onlyWhile);
 
   await db
     .prepare(
@@ -26,7 +28,7 @@ export async function recordEngagementEvent(
          (id, program_id, idempotency_key, event_type, source, source_event_id,
           actor_user_id, actor_friend_id, subject_user_id, subject_friend_id,
           identity_provider, identity_subject, metadata, occurred_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ${values.sql}`,
     )
     .bind(
       id,
@@ -44,6 +46,7 @@ export async function recordEngagementEvent(
       input.metadata ? JSON.stringify(input.metadata) : null,
       input.occurredAt ? toJstString(new Date(input.occurredAt)) : now,
       now,
+      ...values.binds,
     )
     .run();
 
@@ -76,6 +79,7 @@ export async function enqueueMileageEvent(
   const snapshot = JSON.stringify(versionMap);
   const now = jstNow();
   const event = await recordEngagementEvent(db, {
+    onlyWhile: input.onlyWhile,
     idempotencyKey: `${input.source}:${input.eventType}:${input.sourceEventId}`,
     eventType: input.eventType,
     source: input.source,
@@ -89,14 +93,15 @@ export async function enqueueMileageEvent(
     occurredAt: input.occurredAt ?? now,
   });
 
+  const values = guardedValues(7, input.onlyWhile);
   await db
     .prepare(
       `INSERT OR IGNORE INTO mileage_event_queue
          (engagement_event_id, status, attempts, available_at,
           applied_published_snapshot, created_at, updated_at)
-       VALUES (?, 'pending', 0, ?, ?, ?, ?)`,
+       ${values.sql}`,
     )
-    .bind(event.id, now, snapshot, now, now)
+    .bind(event.id, 'pending', 0, now, snapshot, now, now, ...values.binds)
     .run();
   return event;
 }
@@ -124,13 +129,14 @@ export async function postMileageEntry(
   const now = jstNow();
   const programId = input.programId ?? DEFAULT_MILEAGE_PROGRAM_ID;
   await ensureBuiltInProgram(db, programId);
+  const values = guardedValues(17, input.onlyWhile);
   const statement = db.prepare(
       `INSERT OR IGNORE INTO mileage_ledger
          (id, program_id, beneficiary_user_id, beneficiary_friend_id,
           engagement_event_id, mileage_rule_id, entry_type, status, amount, reason, source,
           source_event_id, idempotency_key, reverses_entry_id, metadata,
           occurred_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ${values.sql}`,
     )
     .bind(
       id,
@@ -150,6 +156,7 @@ export async function postMileageEntry(
       input.metadata ? JSON.stringify(input.metadata) : null,
       input.occurredAt ? toJstString(new Date(input.occurredAt)) : now,
       now,
+      ...values.binds,
     );
   if (input.voidReversedGrantLot && input.reversesEntryId && input.entryType === 'reversal' && input.amount < 0
     && await dbTableExists(db, 'mileage_grant_lots')) {

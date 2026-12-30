@@ -105,12 +105,14 @@ export async function getAffiliatePaymentSummaries(
              AND sre.organization_id = a.tenant_id
              AND sre.entry_type = 'credit'
              AND sre.status <> 'reversed') AS settled_conversions
-       , (SELECT COALESCE(SUM(CASE WHEN sre.entry_type = 'credit'
-                                   THEN sre.amount_minor ELSE -sre.amount_minor END), 0)
+       -- 取り消しの行は認め直しても残る。有効な確定だけを足すと、認め直した額が戻る。
+       , (SELECT COALESCE(SUM(sre.amount_minor), 0)
             FROM affiliate_reward_entries sre
            WHERE sre.affiliate_id = a.id
              AND sre.line_account_id = a.line_account_id
-             AND sre.organization_id = a.tenant_id) AS settled_reward
+             AND sre.organization_id = a.tenant_id
+             AND sre.entry_type = 'credit'
+             AND sre.status <> 'reversed') AS settled_reward
      FROM affiliates a
      JOIN scoped_affiliate_ids scoped ON scoped.id = a.id
      LEFT JOIN conversion_events ce

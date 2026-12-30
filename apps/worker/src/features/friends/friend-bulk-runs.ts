@@ -5,6 +5,7 @@ import { sqlIdSet } from '@line-crm/db/id-queries';
 import {
   canRecordConversion,
   createChat,
+  dropHeldApprovalNotices,
   createFriendBulkRun,
   FriendBulkIdempotencyConflictError,
   getChatByFriendId,
@@ -888,8 +889,12 @@ async function executeOperation(
         `SELECT COUNT(*) AS count FROM conversion_events WHERE friend_id = ? AND conversion_point_id = ?`,
       ).bind(friend.id, operation.conversionPointId).first<{ count: number }>();
       if (Number(count?.count ?? 0) === 0) return { status: 'skipped', before: { count: 0 }, after: { count: 0 } };
-      await db.prepare(`DELETE FROM conversion_events WHERE friend_id = ? AND conversion_point_id = ?`)
-        .bind(friend.id, operation.conversionPointId).run();
+      // 消す成果の、承認の知らせの待ちの行も同じまとまりで消す。送った・分からない記録は残す。
+      await db.batch([
+        dropHeldApprovalNotices(db, 'ce.friend_id = ? AND ce.conversion_point_id = ?', [friend.id, operation.conversionPointId], 'none'),
+        db.prepare(`DELETE FROM conversion_events WHERE friend_id = ? AND conversion_point_id = ?`)
+          .bind(friend.id, operation.conversionPointId),
+      ]);
       return { status: 'success', before: { count: Number(count?.count ?? 0) }, after: { count: 0 } };
     }
   }

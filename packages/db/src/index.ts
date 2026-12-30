@@ -612,7 +612,7 @@ export type {
 } from './affiliate-links';
 export {
   OFFER_ATTRIBUTION_WINDOW_DEFAULT, createAffiliateOffer, createOfferVersion, decideConversionApproval, enrollAffiliateInOffer, freezeConversionApproval,
-  getAffiliateOfferById, getApprovalNotificationState, getConversionApprovalNotifyInfo, getConversionOfferActionPlan, getCurrentOfferVersion, getOfferCapStatus,
+  APPROVAL_NOTICE_WAITING_CODE, approvalNoticeResource, conversionOfferActionsLeft, dropHeldApprovalNotice, dropHeldApprovalNotices, type ApprovalNoticeKeyOf, holdApprovalNotice, readApprovalNoticeRecord, getAffiliateOfferById, getApprovalNotificationState, getConversionApprovalNotifyInfo, getConversionOfferActionPlan, getCurrentOfferVersion, getOfferCapStatus,
   jstMonthRange, listAffiliateOffers, listOfferVersions, markApprovalNotified, releaseApprovalNotification, setConversionApproval,
   updateAffiliateOffer,
 } from './affiliate-offers';
@@ -684,23 +684,30 @@ export type {
   AffiliatePaymentSummary,
 } from './affiliate-payments';
 export {
-  confirmAffiliateSettlement, ensureConversionRewardSnapshot, getAffiliateArchiveImpact, getOfferVersionAtTime, previewAffiliateSettlement, resolveApprovalRewardBasis,
-  restoreSettledRewardOnReapproval, reverseSettledRewardOnRejection, settlementSurvived, settlementWriteStatements, updateAffiliateLifecycle,
+  affiliatePendingConversionsSubquery, confirmAffiliateSettlement, ensureConversionRewardSnapshot, getAffiliateArchiveImpact, getOfferVersionAtTime, previewAffiliateSettlement, resolveApprovalRewardBasis,
+  settlementSurvived, syncRewardLedger, settlementWriteStatements, updateAffiliateLifecycle,
 } from './affiliate-settlements';
 export type {
-  AffiliateArchiveImpact, AffiliateLifecycle, AffiliateRewardCalculation, AffiliateRewardFormula, AffiliateRewardReversal, AffiliateSettlementBreakdown,
-  AffiliateSettlementPreview, ApprovalRewardBasis, ApprovalRewardVersionBasis, ConfirmAffiliateSettlementResult, SettlementWriteTarget,
+  AffiliateArchiveImpact, AffiliateLifecycle, AffiliateRewardCalculation, AffiliateRewardFormula, AffiliateSettlementBreakdown,
+  AffiliateSettlementPreview, ApprovalRewardBasis, ApprovalRewardVersionBasis, ConfirmAffiliateSettlementResult, RewardLedgerState, SettlementWriteTarget, UpdateAffiliateLifecycleResult,
 } from './affiliate-settlements';
 export {
-  EXCLUDED_ZERO_AMOUNT_PREVIEW_ROWS, accountPreviewVersion, closeAffiliateAccountSettlement, createAffiliatePayoutBatch, createAffiliateStatement, getAffiliateBankProfile,
-  getAffiliatePayoutBatchExport, getAffiliatePayoutDownload, getAffiliateStatementDownload, getAffiliateStatementReplay, getClosedAccountSettlement, listAffiliateStatementsForSelf,
-  markAffiliatePayoutExported, prepareAffiliateStatement, previewAffiliateAccountSettlement, saveAffiliateBankProfile, unappliedSettlementDebits,
+  EXCLUDED_ZERO_AMOUNT_PREVIEW_ROWS, LINE_STATEMENT_RETRY_KEY_TTL_MS, STATEMENT_LINK_MARGIN_MS, STATEMENT_NOTICE_PENDING_CODE, STATEMENT_NOTICE_SKIPPED_CODE, blockedStatementLink, claimOrGetAffiliateStatement, closeAffiliateAccountSettlement, createAffiliatePayoutBatch, createAffiliateStatement, getAffiliateBankProfile,
+  getAffiliatePayoutBatchExport, getAffiliatePayoutDownload, getAffiliateStatementDownload, getAffiliateStatementReplay, getClosedAccountSettlement, listUnpaidAccountSettlements, getIssuedAffiliateStatement, isStatementExpired, listAffiliateStatementsForSelf,
+  markAffiliatePayoutExported, prepareAffiliateStatement, previewAffiliateAccountSettlement, saveAffiliateBankProfile, statementFileState, statementLinkState,
 } from './affiliate-payouts';
 export type {
   AffiliateAccountSettlementPreview, AffiliateBankAccountType, AffiliateBankProfile, AffiliatePayoutBatch, AffiliateSettlementExcludedRow, AffiliateSettlementPreviewRow,
-  AffiliateSettlementResume, AffiliateStatement, AffiliateStatementSnapshot, CloseAffiliateAccountSettlementResult, CreateAffiliatePayoutBatchResult, EligibleRewardRow,
-  MarkAffiliatePayoutExportedResult, SaveAffiliateBankProfileResult,
+  AffiliateSettlementResume, AffiliateStatement, AffiliateStatementFileState, AffiliateStatementLinkState, AffiliateStatementNoticeState, AffiliateStatementNotificationStatus, AffiliateStatementSnapshot, ClaimAffiliateStatementResult, CloseAffiliateAccountSettlementResult, CreateAffiliatePayoutBatchResult, EligibleRewardRow,
+  MarkAffiliatePayoutExportedResult, SaveAffiliateBankProfileResult, StoredAffiliateStatementRecord,
 } from './affiliate-payouts';
+export { secondReturnAmount, settlementCarries } from './affiliate-settlement-carry';
+export type { SettlementCarry } from './affiliate-settlement-carry';
+export { OUTBOUND_HOLD_CODES, notOutboundHoldSql } from './outbound-holds';
+export { countApprovalNotices, getApprovalNotice, getUnsyncedReward, rewardOutOfSync, listApprovalNotices, listUnsyncedRewards, type ApprovalNoticeItem, UNSYNCED_REWARD_LIST_LIMIT, type UnsyncedRewardItem } from './affiliate-unsynced-rewards';
+export { STATEMENT_EXTENSION_ACTION, STATEMENT_NOTICE_REPLACED_CODE, extendAffiliateStatement, getStatementExpiry, hasStatementNotice, listStatementExtensions } from './affiliate-statement-extension';
+export { AFFILIATE_SETTLEMENT_RECORD_LIMIT, getStatementNoticeState, listAffiliateSettlementRecords } from './affiliate-settlement-records';
+export type { AffiliateSettlementRecord } from './affiliate-settlement-records';
 export {
   accountFeatureOffExclusionSql, getAccountSetting, getAccountSettings, getLinkBaseUrl, getMileageManualAdjustmentPolicy, getTrackedLinkBaseUrl,
   getVersionedAccountSetting, hasSavedFeatureConfiguration, isSavedFeatureConfiguration, isAccountFeatureEnabled, saveVersionedAccountSetting, setAccountSetting, setLinkBaseUrl,
@@ -1387,3 +1394,6 @@ export { tenantPersonalReprocessCondition, reopenApprovedTenantPersonalPurge } f
 export { markEndedMusuboRetentionAnchors, tenantPurgePermissionCondition } from './tenant-data-retention.js';
 
 export { SALON_VISIT_CHART_CREATE_ACTION, salonChartAuditStatement, recordSalonChartAudit, type SalonChartAuditInput } from './salon-chart-audit.js';
+export {
+  claimStatementRecovery, confirmAffiliateStatementFile, releaseStatementRecovery, rollbackUnstoredAffiliateStatement,
+} from './affiliate-statement-storage.js';

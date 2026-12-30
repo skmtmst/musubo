@@ -8,12 +8,22 @@
 - [デリバリーの結果が分からない注文の印と、確かめた結果の記録の修正履歴](release-log/unreleased/720-kenta-delivery-unknown-followup-1223.md)
 - [デリバリーの注文が二重に届くのを防ぐ修正履歴](release-log/unreleased/720-kenta-delivery-unknown-result-1223.md)
 - [外部部品の安全対策版への更新履歴](release-log/unreleased/720-kenta-deps-security.md)
+- [認め直して却下し直した成果の、締めと差し引きの修正履歴](release-log/unreleased/737-kenta-payout-rereject.md)
+- [紹介者の成果を締めるときの対象の確かめの修正履歴](release-log/unreleased/737-kenta-payout-close-target.md)
+- [紹介者への支払いの確定した分の一覧の追加履歴](release-log/unreleased/737-kenta-payout-settled-list.md)
+- [紹介者への支払いを確定するときの対象の確かめの修正履歴](release-log/unreleased/737-kenta-payout-confirm-target.md)
+- [1件ずつ支払いを確定した人の支払明細の修正履歴](release-log/unreleased/737-kenta-payout-partial-statement.md)
+- [紹介者をまとめて止めるときの対象と結果の知らせの修正履歴](release-log/unreleased/737-kenta-affiliate-stop-bulk-1223.md)
+- [一部を返金した予約の支払い表示と絞り込みの修正履歴](release-log/unreleased/735-kenta-partial-refund-display.md)
 - [お店の共用タブレット用アカウントの金額非表示と機能制限の追加履歴](release-log/unreleased/701-kenta-store-device-api-guard.md)
 - [飲食店の予約取消時のLINE通知に日時と人数を入れる修正履歴](release-log/unreleased/700-kenta-restaurant-cancel-notice-1226.md)
 - [予約の盤（時間）の印刷で予約の無い時間帯をまとめる変更履歴](release-log/unreleased/700-kenta-board-print-compress.md)
 - [ブロックを解除した人をフォロー中へ戻す修正履歴](release-log/unreleased/699-kenta-follow-restore-1223.md)
 - [ブロック中の人への自動化の案内の修正履歴](release-log/unreleased/699-kenta-automation-following-1223.md)
 - [統合ユーザーと重複検出の一覧表示をそろえた変更履歴](release-log/unreleased/699-kenta-friends-lists-align.md)
+- [支払明細をまとめて出すときの二重発行の防止と確認の窓の変更履歴](release-log/unreleased/737-kenta-payout-bulk-1223.md)
+- [成果をまとめて承認・却下するときの確認と結果の知らせの修正履歴](release-log/unreleased/737-kenta-approvals-bulk-1223.md)
+- [確定・締めと、まとめて操作の結果を確認できない時の知らせの修正履歴](release-log/unreleased/737-kenta-payout-confirm-wording.md)
 - [まとめて操作を途中で止めた時の動きの修正履歴](release-log/unreleased/673-kenta-bulk-aba.md)
 - [一覧の左はしをそろえ、まとめて操作を足した履歴](release-log/unreleased/673-kenta-list-lead.md)
 - [登録前の人のブロックと友だち追加のやり直しの修正履歴](release-log/unreleased/673-kenta-unfollow-replay-1223.md)
@@ -70,12 +80,15 @@
 - [AI連携と「連携」の画面の反映履歴](release-log/unreleased/698-claude-ai-connect.md)
 - [お店のメールから返信の反映履歴](release-log/unreleased/702-claude-store-email-reply.md)
 - [請求の画面と、止まった会社が戻る時の請求の反映履歴](release-log/unreleased/724-claude-billing.md)
+- [お問い合わせのメールの差出人の確かめ方の反映履歴](release-log/unreleased/734-claude-inquiry-sender-check.md)
+- [お問い合わせのメールの電子署名の確かめ方の反映履歴](release-log/unreleased/736-claude-inquiry-sender-signature.md)
 - [#714の点検を直した反映履歴](release-log/unreleased/718-claude-714-followup.md)
 - [代理店報酬を何個でも作れるようにした反映履歴](release-log/unreleased/717-claude-agency-reward.md)
 - [一斉配信を作る画面を5つの手順に分けた反映履歴](release-log/unreleased/714-claude-broadcast-easy.md)
 - [Uber Direct をつないでデリバリーの値段を決める画面の反映履歴](release-log/unreleased/727-claude-line-delivery-setup.md)
 - [公開サイトの言葉と文字を作り直した反映履歴](release-log/unreleased/721-claude-site-copy-mincho.md)
 - [公式サイトのお問い合わせを運営コンソールで受けて返信できるようにした反映履歴](release-log/unreleased/723-claude-ops-inquiry.md)
+- [月払いの請求を1件にまとめ、Uber Direct をつなぐ窓を直した反映履歴](release-log/unreleased/733-claude-single-monthly-invoice.md)
 - [LINEのショッピング（Shopify）の反映履歴](release-log/unreleased/714-claude-shopify-shopping.md)
 - [一斉配信で送る日時を決めると人数を数えられない不具合の反映履歴](release-log/unreleased/711-claude-broadcast-count.md)
 - [12/28の列車と利用条件の変更の反映履歴](release-log/unreleased/713-claude-train-1228.md)
@@ -96,6 +109,7 @@
 - [飲食店の予約操作・閲覧権限の確認履歴](release-log/unreleased/643-kenta-restaurant-permissions.md)
 - [飲食店5画面の役割別権限の修正履歴](release-log/unreleased/650-kenta-restaurant-scope-items.md)
 - [自動検査の重複待ちの削減](release-log/unreleased/729-kenta-ci-cost-1230.md)
+- [代理ログイン帯・来店スタンプ通知・Google営業時間の表示修正履歴](release-log/unreleased/732-kenta-train-web-1230.md)
 - [イベントのスマホ見本の修正](release-log/unreleased/0000-kenta-fix-ds109-1213.md)
 - [LINEアカウント登録画面の夜間画面点検の修正履歴](release-log/unreleased/699-kenta-nightly-guard-line-connect.md) — 反映履歴、確認 2026-12-26。
 - [検証環境の決済・全額返金の土台](release-log/unreleased/636-kenta-money-c4.md)
@@ -2478,6 +2492,21 @@
 - [権限不足や一部読み込み失敗の案内保護と予約印刷の自動検査を追加した反映履歴](release-log/unreleased/720-kenta-guards-1228.md) — 反映履歴、確認 2026-12-28。
 - [テンプレートの作成・編集やデリバリー受注などの操作途中と権限表示を直した反映履歴](release-log/unreleased/720-kenta-flow-fixes-1228.md) — 反映履歴、確認 2026-12-28。
 - [過去の予約台帳の案内帯と見出しの間隔を整えた反映履歴](release-log/unreleased/720-kenta-rollback-guide-1228.md) — 反映履歴、確認 2026-12-28。
+- [予約の返金操作の権限表示と二重送信防止](release-log/unreleased/618-kenta-money-refund-lock-1221.md)
+- [顧客削除後の返金要対応の反映履歴](release-log/unreleased/614-kenta-money-purge-refund.md) — 反映履歴。
+- [同じ締めの銀行用CSVの二重作成・書き出し防止の反映履歴](release-log/unreleased/737-kenta-payout-single-batch.md) — 反映履歴、確認 2026-12-24。
+- [差し引きの繰り越し・返す分と振込額の照合の反映履歴](release-log/unreleased/737-kenta-payout-carry.md) — 反映履歴、確認 2026-12-24。
+- [締めを止めている成果の一覧とやり直しの反映履歴](release-log/unreleased/737-kenta-payout-fix-entry.md) — 反映履歴、確認 2026-12-24。
+- [知らせだけを送り直す道と、届いたか分からない知らせの見せ方の反映履歴](release-log/unreleased/737-kenta-payout-notice-only.md) — 反映履歴、確認 2026-12-26。
+- [支払明細の期限を延ばす反映履歴](release-log/unreleased/737-kenta-payout-expiry.md) — 反映履歴、確認 2026-12-24。
+
+- [過去の未払いの締めの反映履歴](release-log/unreleased/737-kenta-money-unpaid.md) — 反映履歴、確認 2026-12-30。
+
+- [紹介者への振込CSVの受け取り修正](release-log/unreleased/737-kenta-payout-receive.md) — 反映履歴、確認 2026-12-30。
+
+- [返金の窓を720pxの2列にした反映履歴](release-log/unreleased/735-kenta-refund-popup.md) — 反映履歴、確認 2026-12-26。
+
+- [返金の安全性の修正](release-log/unreleased/735-kenta-refund-safety.md) — 反映履歴、確認 2026-12-30。
 - [統括の請求・利用開始・再開画面で見られない理由と次の操作の案内を整えた反映履歴](release-log/unreleased/730-kenta-billing-guide-1230.md) — 反映履歴、確認 2026-12-30。
 - [電話用の画面を自動検査へ足し、登録忘れを見つけられるようにした反映履歴](release-log/unreleased/729-kenta-guard-gap-1230.md) — 反映履歴、確認 2026-12-30。
 
@@ -2493,3 +2522,4 @@
 - [予約の承認期限と案内を直した反映履歴](release-log/unreleased/729-kenta-approval-rules.md) — 反映履歴、確認 2026-12-30。
 
 - [サロンカルテの保存・削除の土台](release-log/unreleased/0000-kenta-salon-charts.md)
+- [イベント枠の日時検査と自動検査の安定化・失敗記録を強化した反映履歴](release-log/unreleased/732-kenta-train-server-1230.md) — 反映履歴、確認 2026-12-30。

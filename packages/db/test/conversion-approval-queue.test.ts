@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { getConversionApprovalQueue } from '../src/affiliate-report.js';
 import { getConversionEvents } from '../src/conversions/index.js';
 import { setConversionApproval } from '../src/affiliate-offers.js';
+import { asD1 } from './d1-test-helper.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = join(__dirname, '..');
@@ -56,40 +57,6 @@ function setupDb(): Database.Database {
   }
   migratedSnapshot = db.serialize();
   return db;
-}
-
-function asD1(sqlite: Database.Database): D1Database {
-  return {
-    prepare(query: string) {
-      return {
-        bind(...params: unknown[]) {
-          const stmt = sqlite.prepare(query);
-          return {
-            async run() {
-              const info = stmt.run(...params);
-              return { results: [], success: true, meta: { changes: info.changes } };
-            },
-            async first<T>() {
-              return (stmt.get(...params) as T) ?? null;
-            },
-            async all<T>() {
-              return { results: stmt.all(...params) as T[], success: true, meta: {} };
-            },
-          };
-        },
-        async run() {
-          const info = sqlite.prepare(query).run();
-          return { results: [], success: true, meta: { changes: info.changes } };
-        },
-        async first<T>() {
-          return (sqlite.prepare(query).get() as T) ?? null;
-        },
-        async all<T>() {
-          return { results: sqlite.prepare(query).all() as T[], success: true, meta: {} };
-        },
-      };
-    },
-  } as unknown as D1Database;
 }
 
 function insertFriend(

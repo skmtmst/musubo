@@ -380,6 +380,26 @@ it('preserves another customer conversion and attribution while detaching a dele
   expect(sqlite.raw.prepare('SELECT friend_id,affiliate_id,ref_code,candidates_json FROM affiliate_attribution_decisions').get()).toEqual({friend_id:'v',affiliate_id:null,ref_code:null,candidates_json:JSON.stringify([{affiliateId:'affiliate',affiliateName:'削除済みのお客さま',refCode:''},{affiliateId:'unrelated',affiliateName:'Keep this candidate',refCode:'other'}])});
 });
 
+it.each([
+  ['承認・確定が有効', 'approved', 'settled', false], ['却下・確定が有効', 'rejected', 'settled', false],
+  ['却下・差し引き前', 'rejected', 'reversed', true], ['承認・確定が取り消し済み', 'approved', 'reversed', true],
+] as const)('紹介者の記録を消すと、ほかのお客さまの成果（%s）の報酬の台帳も消え、次の締めにも差し引きにも入らない', async (_name, approval, credit, debit) => {
+  const { closeAffiliateAccountSettlement, previewAffiliateAccountSettlement } = await import('@line-crm/db');
+  const scope = { tenantId: (sqlite.raw.prepare("SELECT tenant_id FROM line_accounts WHERE id='a'").get() as { tenant_id: string }).tenant_id, lineAccountId: 'a', periodFrom: '2026-09-01T00:00:00.000Z', periodTo: '2026-09-30T23:59:59.000Z' };
+  sqlite.raw.exec(`INSERT INTO affiliates(id,name,code,friend_id,tenant_id,line_account_id,hold_days) VALUES ('affiliate','R','ref','u','${scope.tenantId}','a',0);
+    INSERT INTO conversion_points(id,name,event_type,line_account_id) VALUES ('point','P','purchase','a');
+    INSERT INTO conversion_events(id,conversion_point_id,friend_id,affiliate_id,affiliate_code,approval_status,approved_at) VALUES ('ev','point','v','affiliate','ref','${approval}','2026-08-20T00:00:00.000Z');
+    INSERT INTO affiliate_reward_entries(id,organization_id,line_account_id,affiliate_id,conversion_event_id,entry_type,amount_minor,status,idempotency_key) VALUES ('credit','${scope.tenantId}','a','affiliate','ev','credit',300,'${credit}','credit');
+    INSERT INTO affiliate_settlements(id,organization_id,line_account_id,period_from,period_to,total_amount_minor,state,closed_by,idempotency_key,closed_at) VALUES ('s','${scope.tenantId}','a','2026-08-01','2026-08-31',300,'closed','owner','s','2026-08-31');
+    INSERT INTO affiliate_settlement_lines(id,settlement_id,affiliate_id,entry_id,amount_minor) VALUES ('line','s','affiliate','credit',300);`);
+  if (debit) sqlite.raw.exec(`INSERT INTO affiliate_reward_entries(id,organization_id,line_account_id,affiliate_id,conversion_event_id,entry_type,amount_minor,status,idempotency_key) VALUES ('debit','${scope.tenantId}','a','affiliate','ev','debit',300,'reversed','debit')`);
+  expect((await app().request(friendUrl, { method: 'DELETE', headers: headers('delete-friend-data') }, env())).status).toBe(200);
+  expect([count('affiliates'), count('conversion_events'), count('affiliate_reward_entries'), count('affiliate_settlement_lines')]).toEqual([0, 1, 0, 1]);
+  const preview = await previewAffiliateAccountSettlement(sqlite.db, scope);
+  expect(preview).toMatchObject({ totalAmount: 0, conversionCount: 0, totalDeduction: 0, carriedDeduction: { count: 0, amount: 0 }, unsyncedRewards: { count: 0 } });
+  expect(await closeAffiliateAccountSettlement(sqlite.db, { ...scope, actorId: 'owner', expectedPreviewVersion: preview.previewVersion, idempotencyKey: 'k', requestFingerprint: 'f' })).toEqual({ kind: 'empty' });
+});
+
 it('denies post-action replay while the friend deletion is incomplete', async () => {
   remove.mockRejectedValueOnce(new Error('storage-failed'));
   expect((await app().request(friendUrl, { method: 'DELETE', headers: headers('delete-friend-data') }, env())).status).toBe(503);
@@ -446,7 +466,8 @@ it('retains all 13 tables, all amounts and other customers through failure, retr
   expect(await getAffiliateStatementReplay(sqlite.db,{...scope,idempotencyKey:'deleted-statement'})).toMatchObject({statement:{affiliateId:'deleted-0-affiliate'}});
   expect(await listAffiliateStatementsForSelf(sqlite.db,{...scope,affiliateId:'deleted-0-affiliate'})).toEqual([]);
   expect(await getAffiliatePayoutBatchExport(sqlite.db,{...scope,batchId:'deleted-0-batch'})).toMatchObject({lines:[{affiliateId:'deleted-0-affiliate',amount:900}]});
-  expect(await createAffiliatePayoutBatch(sqlite.db,{...scope,settlementId:'deleted-0-settlement',expectedVersion:1,idempotencyKey:'new-batch',requestFingerprint:'fake',actorId:'owner',bankFormat:'zengin_csv'})).toMatchObject({kind:'bank_missing',missingAffiliateIds:['deleted-0-affiliate']});
+  expect(await createAffiliatePayoutBatch(sqlite.db,{...scope,settlementId:'deleted-0-settlement',expectedVersion:1,idempotencyKey:'new-batch',requestFingerprint:'fake',actorId:'owner',bankFormat:'zengin_csv'})).toMatchObject({kind:'already_exists',batch:{id:'deleted-0-batch',state:'created'}});
+  expect(sqlite.raw.prepare("SELECT COUNT(*) AS count FROM affiliate_payout_batches WHERE settlement_id='deleted-0-settlement'").get()).toEqual({count:1});
   const sales=await getBookingSalesSummary(sqlite.db,'fixture-account','2026-10-01','2026-11-01');
   expect(sales.total.paidRevenue).toBe(2000);
   expect(sales.menus).toContainEqual(expect.objectContaining({menu_name:'削除済みのお客さま',paidRevenue:1000}));

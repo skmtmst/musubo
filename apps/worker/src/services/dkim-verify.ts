@@ -49,7 +49,8 @@ function canonicalHeader(raw: string, mode: string): string {
   if (mode === 'simple') return raw;
   const at = raw.indexOf(':');
   const name = raw.slice(0, at).trim().toLowerCase();
-  const value = raw.slice(at + 1).replace(/\r\n/g, '').replace(/[ \t]+/g, ' ').trim();
+  // 外すのは空白とタブだけ。trim() は日本語の文字の最後の1バイト（0xA0 など）まで削ってしまう。
+  const value = raw.slice(at + 1).replace(/\r\n/g, '').replace(/[ \t]+/g, ' ').replace(/^ | $/g, '');
   return `${name}:${value}`;
 }
 

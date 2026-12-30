@@ -8,6 +8,7 @@ import { musuboChargeLines, musuboCoreCharge, musuboOptionsCharge, type MusuboCh
 import { musuboPaidMail } from './musubo-paid-mail.js';
 import { sendPlainMail } from './plain-mail.js';
 import { sendRecordedNotification } from './recorded-notification-send.js';
+import { sharesOneContract } from './musubo-contract-items.js';
 import { stripeApi } from './stripe-api.js';
 
 const WINDOW_MS = 72 * 3_600_000;
@@ -58,7 +59,8 @@ export async function deliverMusuboPaidNotice(env: WorkerBindings, invoiceId: st
     lines = [{ label: 'LINEの追加（日割り）', amountYen: row.amount_paid }];
   } else {
     const isCore = row.subscription_id === billing.core_subscription_id;
-    lines = [{ label: isCore ? 'LINE基本料金' : '追加の料金', amountYen: row.amount_paid }];
+    const combined = sharesOneContract(billing);
+    lines = [{ label: combined ? '利用料' : isCore ? 'LINE基本料金' : '追加の料金', amountYen: row.amount_paid }];
     const usage = (await env.DB.prepare(`SELECT friend_count_excluding_blocked AS friends,google_business_count AS googleBusiness,
       instagram_count AS instagram FROM musubo_line_usage WHERE tenant_id=? AND status IN ('active','ending')`)
       .bind(row.tenant_id).all<{ friends: number | null; googleBusiness: number; instagram: number }>()).results
@@ -67,8 +69,9 @@ export async function deliverMusuboPaidNotice(env: WorkerBindings, invoiceId: st
     const terms = { condition: JSON.parse(billing.pricing_snapshot_json) as AppliedMusuboCondition,
       quote: quoteRow ? musuboQuoteFromRecord(quoteRow) : null, interval: billing.billing_interval };
     if (usage.length) {
-      const detail = musuboChargeLines({ terms, ...(isCore
-        ? { core: musuboCoreCharge(terms, usage, jstDate(new Date(start))) } : { options: musuboOptionsCharge(terms, usage) }) });
+      const detail = musuboChargeLines({ terms,
+        ...(isCore ? { core: musuboCoreCharge(terms, usage, jstDate(new Date(start))) } : {}),
+        ...(!isCore || combined ? { options: musuboOptionsCharge(terms, usage) } : {}) });
       // 今の契約から出した内訳が、受け取った額とちょうど同じ時だけ、くわしく書く。
       if (detail.length && detail.reduce((sum, line) => sum + line.amountYen, 0) === row.amount_paid) lines = detail;
     }

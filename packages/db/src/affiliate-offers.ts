@@ -1,4 +1,5 @@
-import { hasConversionApprovalRevision } from './conversion-approval-revision.js';
+import { secondReturnAmount, secondReturnNeededSql } from './affiliate-settlement-carry.js';
+import { DECIDED_AT_SQL, hasConversionApprovalRevision } from './conversion-approval-revision.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from './id-queries.js';
@@ -6,9 +7,10 @@ import { readFolderAssignment } from './folder-assignment.js';
 import { dbTableExists, jstNow } from './utils.js';
 import {
   ensureConversionRewardSnapshot,
+  readDecidedReward,
   resolveApprovalRewardBasis,
-  restoreSettledRewardOnReapproval,
-  reverseSettledRewardOnRejection,
+  rewardLedgerStatements,
+  syncRewardLedger,
   type ApprovalRewardBasis,
 } from './affiliate-settlements.js';
 import { createAffiliateLink } from './affiliate-links.js';
@@ -324,13 +326,15 @@ async function findOfferLink(
  * @returns
  *   - `true`          — row was updated (status changed)
  *   - `'already_set'` — row exists and attributed but status was already this value
+ *   - `'conflict'`    — someone changed the decision while this one was being finished
+ *   - `'return_limit'` — re-approval would need a second return of a deduction
  *   - `false`         — row not found or not affiliate-attributed
  */
 export async function setConversionApproval(
   db: D1Database,
   eventId: string,
   status: 'approved' | 'rejected',
-): Promise<boolean | 'already_set'> {
+): Promise<boolean | 'already_set' | 'conflict' | 'return_limit'> {
   const now = jstNow();
   // 版管理下の案件なのに記録時刻の版が無い成果を
   // 承認すると現在額で固まるため、状態を変えずに拒む（false）。通すときは
@@ -349,51 +353,85 @@ export async function setConversionApproval(
       if (flipBasis === null) return false;
     }
   }
-  const hasRevision = await hasConversionApprovalRevision(db);
-  const result = await db
-    .prepare(
-      `UPDATE conversion_events
-          SET approval_status = ?, approved_at = ?${hasRevision ? ', approval_revision = approval_revision + 1' : ''}
-        WHERE id = ? AND affiliate_id IS NOT NULL
-          AND (approval_status IS NULL OR approval_status != ?)`,
-    )
-    .bind(status, now, eventId, status)
-    .run();
-  if ((result.meta?.changes ?? 0) > 0) {
-    // 承認が通ったら計算根拠の版を作る。承認後・締め前の設定編集で
-    // 金額/条件/対象が変わらないようにする。曖昧な行は版を作らずnullで
-    // 終える(版が無い行は締め・支払い・レポートで0として扱う)。
-    // 版の書き込みが落ちた場合は再試行(already_set側)で修復する。
-    // 版より先に承認時の金額・マイルを凍結する。
-    // 締め後の却下→再承認では取り消し済みの確定を戻す。
-    // 判断時の根拠をそのまま渡し、間の割り込みでずらさない。
-    if (status === 'approved') await freezeConversionApproval(db, eventId, flipBasis);
-    if (status === 'approved') await ensureConversionRewardSnapshot(db, eventId, now, flipBasis);
-    if (status === 'approved') await restoreSettledRewardOnReapproval(db, eventId);
-    // 確定済みの成果を取り消したときは、確定を消さずに同額の反対仕訳を起こす。
-    // 締めの記録はそのまま残し、支払いの確定済みだけが相殺される。
-    if (status === 'rejected') await reverseSettledRewardOnRejection(db, eventId, now);
-    return true;
+  if (await writeApprovalDecision(db, eventId, status, now, '(approval_status IS NULL OR approval_status != ?)', [status])) {
+    return await finishApprovalDecision(db, eventId, status, now, flipBasis) === status ? true : 'conflict';
   }
 
-  // Distinguish no-op (same status already set) from truly missing/non-attributed.
+  // 変わらなかった時は、もともと同じ判断か、対象が無い。台帳の残りは上の書き込みで済んでいる。
   const existing = await db
-    .prepare(
-      `SELECT 1 FROM conversion_events WHERE id = ? AND affiliate_id IS NOT NULL AND approval_status = ?`,
-    )
-    .bind(eventId, status)
-    .first<{ 1: number }>();
+    .prepare(`SELECT approval_status FROM conversion_events WHERE id = ? AND affiliate_id IS NOT NULL`)
+    .bind(eventId)
+    .first<{ approval_status: string | null }>();
   if (!existing) return false;
-  // 二重押しの再試行は承認済みの修復にも使う: 承認だけ通って版が無い
-  // 行があればここで作る(締めは版優先のため、版が無いと後編集で金額が動く)。
-  // 凍結が無ければここで埋め直し、版の修復は凍結値を優先する。
-  // 復活の戻し忘れもここで修復する（再送では何も起きない）。
-  if (status === 'approved') await freezeConversionApproval(db, eventId);
-  if (status === 'approved') await ensureConversionRewardSnapshot(db, eventId, now);
-  if (status === 'approved') await restoreSettledRewardOnReapproval(db, eventId);
-  // 取消の再試行も同じく修復に使う: 取消だけ通って反対仕訳が無い行を起票する。
-  if (status === 'rejected') await reverseSettledRewardOnRejection(db, eventId, now);
-  return 'already_set';
+  if (status === 'approved' && existing.approval_status !== 'approved' && await secondReturnAmount(db, eventId) !== null) return 'return_limit';
+  return await finishApprovalDecision(db, eventId, status, now) === status ? 'already_set' : 'conflict';
+}
+
+/** 承認の知らせの鍵を、承認の版から作る。鍵の作り方は送る側が持つ。 */
+export type ApprovalNoticeKeyOf = (approvedAt: string) => Promise<string>;
+
+/**
+ * 承認の判断と、確定済みの台帳を、1つのまとまりで書く。判断を変える口は全部ここを通す。
+ * 途中で失敗すれば判断も変わらない。matches は今の判断への条件で、変えられた時だけ true。
+ * noticeKeyOf があれば、承認の知らせの待ちの行も同じまとまりで書く。待ちの行の鍵は版から作るので、版を先に決めて書く。
+ * 決めた後に版が変わっていれば、判断を書かない。どの判断でも、今の判断で送ることのない待ちの行は同じまとまりで消す。
+ */
+async function writeApprovalDecision(
+  db: D1Database,
+  eventId: string,
+  status: 'approved' | 'rejected',
+  now: string,
+  matches: string,
+  binds: string[],
+  noticeKeyOf?: ApprovalNoticeKeyOf,
+): Promise<boolean> {
+  const hasRevision = await hasConversionApprovalRevision(db);
+  const revision = hasRevision ? ', approval_revision = approval_revision + 1' : '';
+  const secondReturn = status === 'approved' ? ` AND NOT ${secondReturnNeededSql('conversion_events.id')}` : '';
+  const where = `WHERE id = ? AND affiliate_id IS NOT NULL AND ${matches}`;
+  const statements: D1PreparedStatement[] = [];
+  if (status === 'approved' && noticeKeyOf) {
+    const version = await db.prepare(
+      `SELECT approved_at, ${DECIDED_AT_SQL} AS decided_at FROM conversion_events WHERE id = ? AND affiliate_id IS NOT NULL`,
+    ).bind(now, now, eventId).first<{ approved_at: string | null; decided_at: string }>();
+    if (!version) return false;
+    statements.push(db.prepare(
+      `UPDATE conversion_events SET approval_status = ?, approved_at = ?${revision} ${where} AND approved_at IS ?${secondReturn}`,
+    ).bind(status, version.decided_at, eventId, ...binds, version.approved_at));
+    statements.push(holdApprovalNoticeStatement(db, eventId, version.decided_at, {
+      key: await noticeKeyOf(version.decided_at), now: new Date().toISOString(),
+    }));
+  } else {
+    statements.push(db.prepare(
+      `UPDATE conversion_events SET approval_status = ?, approved_at = ${DECIDED_AT_SQL}${revision} ${where}${secondReturn}`,
+    ).bind(status, now, now, eventId, ...binds));
+  }
+  const [decided] = await db.batch([
+    ...statements,
+    dropHeldApprovalNotices(db, 'ce.id = ?', [eventId], 'current'),
+    ...rewardLedgerStatements(db, eventId, status, now),
+  ]);
+  return (decided?.meta?.changes ?? 0) > 0;
+}
+
+/**
+ * 判断を書いた後の残り。同じ判断の再送でも呼び、欠けた分だけを埋める。
+ * 承認では、後から設定を変えても額が動かないよう、金額・マイルを凍結してから計算の版を作る。
+ * 判断した時の根拠をそのまま渡し、間の割り込みでずらさない。
+ * 最後に今の判断を返す。求めた判断と違えば、呼ぶ側は成功にせず、後の処理へ進まない。
+ */
+async function finishApprovalDecision(
+  db: D1Database,
+  eventId: string,
+  status: 'approved' | 'rejected',
+  now: string,
+  basis?: ApprovalRewardBasis | null,
+): Promise<ApprovalDecisionStatus> {
+  if (status === 'approved') {
+    await freezeConversionApproval(db, eventId, basis);
+    await ensureConversionRewardSnapshot(db, eventId, now, basis);
+  }
+  return (await readDecidedReward(db, eventId, status)).approval;
 }
 
 /**
@@ -561,51 +599,203 @@ export async function getApprovalNotificationState(
   return { send: row.approval_notified_generation !== row.approved_at, approvedAt: row.approved_at };
 }
 
+/** 承認の知らせを送る記録の持ち主。版まで入れて、承認のたびに別の知らせとして扱う。 */
+export const approvalNoticeResource = (eventId: string, approvedAt: string): string =>
+  `${APPROVAL_NOTICE_PREFIX}${eventId}:${approvedAt}`;
+export const APPROVAL_NOTICE_PREFIX = 'affiliate-approval:';
+
 /**
- * 通知を送った記録を残す。別の走者が先に記録していたら false を返す
- * （送った側だけが true。二重送信の抑止に使う）。
+ * 承認の後の処理が済むまで、知らせを待たせている記録の印。送信の記録と同じ行に、断られた物とは別の理由で残す。
+ * この印は承認を保存した直後に付けるので、この仕組みより前に承認した成果には付いていない。
+ */
+export const APPROVAL_NOTICE_WAITING_CODE = 'APPROVAL_NOTICE_WAITING';
+
+/**
+ * その承認の版で、知らせの段まで進んだ記録。marked は送信権の印が今の版に付いている、status はその版の送信の記録。
+ * 承認の後の処理は、報酬の記録・マイル・案件の動作が済んでから知らせへ進むので、どちらかがあれば、その版の後の処理は一度済んでいる。
+ * waiting は、後の処理が済むのを待っている記録で、知らせの段にはまだ進んでいない。leaseExpiresAt は送っている途中の物の期限。
+ */
+export async function readApprovalNoticeRecord(
+  db: D1Database,
+  eventId: string,
+  approvedAt: string,
+): Promise<{ marked: boolean; status: string | null; waiting: boolean; leaseExpiresAt: string | null }> {
+  const row = await db.prepare(
+    `SELECT ce.approval_notified_generation IS ? AS marked, o.status, o.failure_code, o.lease_expires_at
+       FROM conversion_events ce LEFT JOIN outbound_send_requests o ON o.resource_id = ?
+      WHERE ce.id = ?`,
+  ).bind(approvedAt, approvalNoticeResource(eventId, approvedAt), eventId)
+    .first<{ marked: number; status: string | null; failure_code: string | null; lease_expires_at: string | null }>();
+  return {
+    marked: Number(row?.marked ?? 0) === 1,
+    status: row?.status ?? null,
+    waiting: row?.status === 'failed' && row.failure_code === APPROVAL_NOTICE_WAITING_CODE,
+    leaseExpiresAt: row?.lease_expires_at ?? null,
+  };
+}
+
+/** 待ちの行を置く店。成果の地点の店で、紹介者の店を後で変えても同じ行を探せる。送り始める時に、送る店へ書き換わる。 */
+const heldNoticeAccountSql = (event: string) =>
+  `(SELECT cp.line_account_id FROM conversion_points cp WHERE cp.id = ${event}.conversion_point_id)`;
+
+/**
+ * 承認の知らせを「後の処理が済むまで待っている」と残す文。送るのは後の処理が全部済んでから。
+ * 途中で止まっても、この記録があれば、知らせがまだだと分かる。
+ * 残すのは、今も同じ版で承認済み・その版の知らせをまだ送り始めていない・紹介者が知らせを受け取り送り先の店がある時だけ。
+ * 同じ鍵の記録が既にあれば何もしない。送る中身はまだ決めないので、中身の印には仮の値を入れる。送り始める時に本当の値へ書き換わる。
+ */
+function holdApprovalNoticeStatement(
+  db: D1Database,
+  eventId: string,
+  approvedAt: string,
+  hold: { key: string; now: string },
+): D1PreparedStatement {
+  return db.prepare(
+    `INSERT INTO outbound_send_requests
+       (idempotency_key, channel, resource_id, payload_hash, line_account_id, status, failure_code,
+        attempt_count, retryable, last_failed_at, created_at, updated_at)
+     SELECT ?, 'line', ?, ?, ${heldNoticeAccountSql('ce')}, 'failed', ?, 1, 0, ?, ?, ?
+       FROM conversion_events ce JOIN affiliates a ON a.id = ce.affiliate_id
+      WHERE ce.id = ? AND ce.approval_status = 'approved' AND ce.approved_at IS ?
+        AND ce.approval_notified_generation IS NOT ?
+        AND a.notify_on_conversion = 1 AND a.line_account_id IS NOT NULL
+     ON CONFLICT(idempotency_key) DO NOTHING`,
+  ).bind(
+    hold.key, approvalNoticeResource(eventId, approvedAt), APPROVAL_NOTICE_WAITING_CODE, APPROVAL_NOTICE_WAITING_CODE,
+    hold.now, hold.now, hold.now, eventId, approvedAt, approvedAt,
+  );
+}
+
+/**
+ * 承認を保存した後に、その版の知らせを待ちとして残す。承認と同じまとまりで書けなかった時の補いで、何度呼んでも1行だけ。
+ * 戻り値は、今この版の知らせが待っている状態か。紹介者が知らせを受け取らない時は残さず false。
+ */
+export async function holdApprovalNotice(
+  db: D1Database,
+  eventId: string,
+  approvedAt: string,
+  hold: { key: string; now: string },
+): Promise<boolean> {
+  const [, read] = await db.batch([holdApprovalNoticeStatement(db, eventId, approvedAt, hold), db.prepare(
+    `SELECT 1 AS waiting FROM outbound_send_requests WHERE idempotency_key = ? AND status = 'failed' AND failure_code = ?`,
+  ).bind(hold.key, APPROVAL_NOTICE_WAITING_CODE)]);
+  return (read?.results?.length ?? 0) > 0;
+}
+
+/**
+ * 成果の承認の知らせの待ちの行を消す文。eventWhere は conversion_events ce の行を選ぶ条件。
+ * keep が 'current' なら、今も承認済みの成果の今の版の待ちの行だけを残す（判断を変えた時）。'none' なら全部の版を消す（成果を消す時）。
+ * 消すのは待ちの印の行だけで、送った・送信中・分からない・断られた記録は残す。成果の行を消す時は、成果の行より先に流す。
+ * 地点に店の無い成果の行は店も空なので、店の空の行も候補に入れ、成果と店は中の条件で確かめる。
+ */
+export function dropHeldApprovalNotices(
+  db: D1Database,
+  eventWhere: string,
+  binds: unknown[],
+  keep: 'current' | 'none',
+): D1PreparedStatement {
+  const prefix = `'${APPROVAL_NOTICE_PREFIX}' || ce.id || ':'`;
+  const current = keep === 'current'
+    ? ` AND (ce.approval_status IS NOT 'approved' OR outbound_send_requests.resource_id IS NOT ${prefix} || ce.approved_at)`
+    : '';
+  return db.prepare(
+    `DELETE FROM outbound_send_requests
+      WHERE (line_account_id IS NULL OR line_account_id IN (SELECT ${heldNoticeAccountSql('ce')} FROM conversion_events ce WHERE ${eventWhere}))
+        AND status = 'failed' AND failure_code = ?
+        AND EXISTS (SELECT 1 FROM conversion_events ce
+                     WHERE ${eventWhere}
+                       AND outbound_send_requests.line_account_id IS ${heldNoticeAccountSql('ce')}
+                       AND substr(outbound_send_requests.resource_id, 1, length(${prefix})) = ${prefix}${current})`,
+  ).bind(...binds, APPROVAL_NOTICE_WAITING_CODE, ...binds);
+}
+
+/** 知らせを送らないと決まった時に、待っている記録だけを消す。送り始めた記録・断られた記録は残す。 */
+export async function dropHeldApprovalNotice(db: D1Database, key: string): Promise<void> {
+  await db.prepare(`DELETE FROM outbound_send_requests WHERE idempotency_key = ? AND status = 'failed' AND failure_code = ?`)
+    .bind(key, APPROVAL_NOTICE_WAITING_CODE).run();
+}
+export interface ApprovalNoticeClaim { key: string; payloadHash: string; leaseToken: string; leaseExpiresAt: string; now: string }
+
+/**
+ * 通知を送る権利を取る。別の走者が先に取っていたら false を返す
+ * （送る側だけが true。二重送信の抑止に使う）。
+ * 書く瞬間に、今も承認済みで版が同じ時だけ取れる。claim があれば、送信中の記録も同じまとまりで残す。
  */
 export async function markApprovalNotified(
   db: D1Database,
   eventId: string,
   approvedAt: string,
+  claim?: ApprovalNoticeClaim,
 ): Promise<boolean> {
-  const result = await db.prepare(
+  const mark = db.prepare(
     `UPDATE conversion_events
         SET approval_notified_generation = ?
       WHERE id = ?
+        AND approval_status = 'approved'
         AND approved_at IS ?
-        AND (approval_notified_generation IS NULL OR approval_notified_generation != ?)`,
-  ).bind(approvedAt, eventId, approvedAt, approvedAt).run();
-  return (result.meta?.changes ?? 0) > 0;
+        AND (approval_notified_generation IS NULL OR approval_notified_generation != ?)${claim ? `
+        AND NOT EXISTS (SELECT 1 FROM outbound_send_requests WHERE idempotency_key = ? AND status <> 'failed')` : ''}`,
+  ).bind(approvedAt, eventId, approvedAt, approvedAt, ...(claim ? [claim.key] : []));
+  if (!claim) return ((await mark.run()).meta?.changes ?? 0) > 0;
+  const [marked] = await db.batch([mark, db.prepare(
+    `INSERT INTO outbound_send_requests
+       (idempotency_key, channel, resource_id, payload_hash, line_account_id, status,
+        attempt_count, retryable, lease_token, lease_expires_at, created_at, updated_at)
+     SELECT ?, 'line', ?, ?, a.line_account_id, 'in_progress', 1, 0, ?, ?, ?, ?
+       FROM conversion_events ce LEFT JOIN affiliates a ON a.id = ce.affiliate_id
+      WHERE ce.id = ? AND changes() = 1
+     ON CONFLICT(idempotency_key) DO UPDATE
+        SET status = 'in_progress', payload_hash = excluded.payload_hash, line_account_id = excluded.line_account_id,
+            failure_code = NULL, retryable = 0, next_retry_at = NULL,
+            -- 待っていた記録は、ここが初めての送信。
+            attempt_count = CASE WHEN outbound_send_requests.failure_code = '${APPROVAL_NOTICE_WAITING_CODE}' THEN 1 ELSE attempt_count + 1 END,
+            created_at = CASE WHEN outbound_send_requests.failure_code = '${APPROVAL_NOTICE_WAITING_CODE}' THEN excluded.created_at ELSE created_at END,
+            lease_token = excluded.lease_token, lease_expires_at = excluded.lease_expires_at, updated_at = excluded.updated_at
+      WHERE outbound_send_requests.status = 'failed'`,
+  ).bind(
+    claim.key, approvalNoticeResource(eventId, approvedAt), claim.payloadHash,
+    claim.leaseToken, claim.leaseExpiresAt, claim.now, claim.now, eventId,
+  )]);
+  return (marked?.meta?.changes ?? 0) > 0;
 }
 
 /**
- * 送信権の解放。送信の途中で落ちたとき、同じ承認世代の
+ * 送信権の解放。LINE にはっきり断られたとき、同じ承認世代の
  * 記録だけを NULL に戻し、再試行で送り直せるようにする（欠落防止）。
  * 世代が変わっていたら（却下→再承認の新しい世代）何もしない。
+ * refused があれば、断られた記録も同じまとまりで残す。片方だけ残ると、二度送るか、二度と送れなくなる。
  */
 export async function releaseApprovalNotification(
   db: D1Database,
   eventId: string,
   approvedAt: string,
+  refused?: { key: string; leaseToken: string; code: string; now: string },
 ): Promise<boolean> {
-  const result = await db.prepare(
+  const release = db.prepare(
     `UPDATE conversion_events
         SET approval_notified_generation = NULL
       WHERE id = ?
         AND approved_at IS ?
-        AND approval_notified_generation IS ?`,
-  ).bind(eventId, approvedAt, approvedAt).run();
-  return (result.meta?.changes ?? 0) > 0;
+        AND approval_notified_generation IS ?${refused ? ' AND changes() = 1' : ''}`,
+  ).bind(eventId, approvedAt, approvedAt);
+  if (!refused) return ((await release.run()).meta?.changes ?? 0) > 0;
+  const results = await db.batch([db.prepare(
+    `UPDATE outbound_send_requests
+        SET status = 'failed', failure_code = ?, retryable = 1, last_failed_at = ?, updated_at = ?,
+            lease_token = NULL, lease_expires_at = NULL
+      WHERE idempotency_key = ? AND status = 'in_progress' AND lease_token = ?`,
+  ).bind(refused.code, refused.now, refused.now, refused.key, refused.leaseToken), release]);
+  return (results[1]?.meta?.changes ?? 0) > 0;
 }
 
 export type ApprovalDecisionStatus = 'pending' | 'approved' | 'rejected';
 
 export interface ApprovalDecisionResult {
-  outcome: 'updated' | 'already_set' | 'conflict' | 'not_found' | 'unbillable';
+  outcome: 'updated' | 'already_set' | 'conflict' | 'not_found' | 'unbillable' | 'return_limit';
   /** 判断時点の状態。NULLは未判断(pending)として返す。 */
   currentStatus: ApprovalDecisionStatus;
+  /** return_limit の時だけ。この仕組みでは返せず、手で払う額。 */
+  amount?: number;
 }
 
 /**
@@ -621,6 +811,7 @@ export async function decideConversionApproval(
   eventId: string,
   status: 'approved' | 'rejected',
   expectedStatus: ApprovalDecisionStatus,
+  options: { noticeKeyOf?: ApprovalNoticeKeyOf } = {},
 ): Promise<ApprovalDecisionResult> {
   const now = jstNow();
   // 期待状態と求める判断が同じときは書き換えが無いのでUPDATEを撃たない。
@@ -652,24 +843,9 @@ export async function decideConversionApproval(
       ? `(approval_status IS NULL OR approval_status = 'pending')`
       : `approval_status = ?`;
     const expectedBinds = expectedStatus === 'pending' ? [] : [expectedStatus];
-    const hasRevision = await hasConversionApprovalRevision(db);
-    const result = await db
-      .prepare(
-        `UPDATE conversion_events
-            SET approval_status = ?, approved_at = ?${hasRevision ? ', approval_revision = approval_revision + 1' : ''}
-          WHERE id = ? AND affiliate_id IS NOT NULL AND ${expectedSql}`,
-      )
-      .bind(status, now, eventId, ...expectedBinds)
-      .run();
-    if ((result.meta?.changes ?? 0) > 0) {
-      // 版より先に承認時の金額・マイルを凍結する。
-      // 判断時の根拠をそのまま渡し、間の割り込みでずらさない。
-      if (status === 'approved') await freezeConversionApproval(db, eventId, flipBasis);
-      if (status === 'approved') await ensureConversionRewardSnapshot(db, eventId, now, flipBasis);
-      // 締め後の却下→再承認では取り消し済みの確定を戻す。
-      if (status === 'approved') await restoreSettledRewardOnReapproval(db, eventId);
-      if (status === 'rejected') await reverseSettledRewardOnRejection(db, eventId, now);
-      return { outcome: 'updated', currentStatus: status };
+    if (await writeApprovalDecision(db, eventId, status, now, expectedSql, expectedBinds, options.noticeKeyOf)) {
+      const currentStatus = await finishApprovalDecision(db, eventId, status, now, flipBasis);
+      return { outcome: currentStatus === status ? 'updated' : 'conflict', currentStatus };
     }
   }
 
@@ -684,14 +860,14 @@ export async function decideConversionApproval(
     ? row.approval_status
     : 'pending';
   if (current === status) {
-    // 同じ判断の再送は冪等成功にし、版・反対仕訳の欠落だけ修復する。
-    // 凍結が無ければここで埋め直し、版の修復は凍結値を優先する。
-    // 復活の戻し忘れもここで修復する（再送では何も起きない）。
-    if (status === 'approved') await freezeConversionApproval(db, eventId);
-    if (status === 'approved') await ensureConversionRewardSnapshot(db, eventId, now);
-    if (status === 'approved') await restoreSettledRewardOnReapproval(db, eventId);
-    if (status === 'rejected') await reverseSettledRewardOnRejection(db, eventId, now);
-    return { outcome: 'already_set', currentStatus: current };
+    await dropHeldApprovalNotices(db, 'ce.id = ?', [eventId], 'current').run();
+    await syncRewardLedger(db, eventId, status, now);
+    const currentStatus = await finishApprovalDecision(db, eventId, status, now);
+    return { outcome: currentStatus === status ? 'already_set' : 'conflict', currentStatus };
+  }
+  if (status === 'approved' && current === expectedStatus) {
+    const amount = await secondReturnAmount(db, eventId);
+    if (amount !== null) return { outcome: 'return_limit', currentStatus: current, amount };
   }
   return { outcome: 'conflict', currentStatus: current };
 }
@@ -787,6 +963,33 @@ export async function getConversionOfferActionPlan(
     scenarioId: row.scenario_id,
     scenarioExecutable: row.scenario_executable === 1,
   };
+}
+
+/**
+ * 承認済みの成果に、案件の動作の残りがはっきり残っているか。読むだけで、何も動かさない。
+ * 人がタグを取り除いた・シナリオを止めた形は残りに数えない（知らせだけの送り直しで、もう一度付けないため）。
+ * 数えるのは、タグ付与の後の処理が台帳で済んでいない・付いていないタグが今は使えない・この成果でシナリオを一度も始めていない、のどれか。
+ * 停止中の案件や、案件を結んでいない成果は、動かす物が無いので残りなし。
+ */
+export async function conversionOfferActionsLeft(db: D1Database, eventId: string): Promise<boolean> {
+  const row = await db.prepare(
+    `SELECT 1 AS left_over
+       FROM conversion_events ce
+       JOIN affiliate_links al ON al.ref_code = ce.attributed_ref_code AND al.affiliate_id = ce.affiliate_id
+       JOIN affiliate_offers off ON off.id = al.offer_id AND off.is_active = 1
+      WHERE ce.id = ? AND ce.approval_status = 'approved'
+        AND ((off.tag_id IS NOT NULL AND (
+               EXISTS (SELECT 1 FROM friend_tag_side_effect_runs tr
+                        WHERE tr.friend_id = ce.friend_id AND tr.tag_id = off.tag_id AND tr.status != 'completed')
+               OR (NOT EXISTS (SELECT 1 FROM friend_tags ft WHERE ft.friend_id = ce.friend_id AND ft.tag_id = off.tag_id)
+                   AND NOT EXISTS (SELECT 1 FROM tags t WHERE t.id = off.tag_id AND t.status = 'active' AND t.line_account_id = off.line_account_id))))
+          OR (off.scenario_id IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM friend_scenarios fs
+                                WHERE fs.friend_id = ce.friend_id AND fs.scenario_id = off.scenario_id AND fs.status != 'completed')
+               AND NOT EXISTS (SELECT 1 FROM friend_scenarios fsd
+                                WHERE fsd.id = 'conversion-offer:' || ce.id AND fsd.friend_id = ce.friend_id AND fsd.scenario_id = off.scenario_id)))`,
+  ).bind(eventId).first<{ left_over: number }>();
+  return row !== null;
 }
 
 /** Resolved attribution detail for an affiliate-attributed conversion event. */

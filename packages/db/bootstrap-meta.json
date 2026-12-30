@@ -728,6 +728,7 @@
     "841_scenario_action_kinds_repair.sql",
     "843_visit_stamp_milestone_cards.sql",
     "844_delivery_intake_sync.sql",
+    "845_affiliate_settlement_carry_over.sql",
     "846_visit_stamp_group_cards.sql",
     "847_ai_connect.sql",
     "848_store_email_login.sql",
@@ -741,9 +742,10 @@
     "859_booking_store_pass_operations.sql",
     "861_unattributed_email_reviews.sql",
     "862_ops_inquiries.sql",
+    "863_invoice_options_amount.sql",
     "864_line_delivery.sql",
     "865_trigger_depth_limits.sql",
     "867_salon_charts.sql"
   ],
-  "migrationCount": 744
+  "migrationCount": 746
 }

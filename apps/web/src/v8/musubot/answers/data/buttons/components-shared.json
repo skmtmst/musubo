@@ -56,7 +56,7 @@
 {"id":"b323336b255","revision":"5b252fd9","label":"すべてを選択する","place":"一覧（行を選ぶと出る帯）","what":"見えていない分も含めて、条件に合う物を全部選びます。","after":"選ぶだけです。まとめて行う操作は次のボタンで決めます。"},
 {"id":"bc057b99c9c","revision":"4c5f684b","label":"選択を外す","place":"各一覧（まとめ操作の帯）","what":"一覧で付けた選択の印を、すべて外します。","after":"すぐに印が外れます。選んでいた物は変わりません。","undo":"戻せる"}
 ]},
-{"screens":["/booking/menus","/booking/menus/staff","/coupons","/form-submissions","/friend-add-settings","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/restaurant-test/delivery","/rich-menus","/tags","/tags/folders/new"],"buttons":[
+{"screens":["/affiliates","/booking/menus","/booking/menus/staff","/coupons","/form-submissions","/friend-add-settings","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/restaurant-test/delivery","/rich-menus","/tags","/tags/folders/new"],"buttons":[
 {"id":"bcbed6a6c33","revision":"64cbc89c","label":"失敗した〇件をやり直す","place":"まとめて操作の結果の窓","what":"まとめて操作で、できなかった分だけをもう一度やり直します。","after":"すぐにやり直します。成功した分は変わりません。","undo":"一部だけ戻せる"},
 {"id":"bf134633358","revision":"38584559","label":"閉じる","place":"一覧のまとめて操作の窓（結果）","what":"まとめて行った操作の、結果の窓を閉じます。","after":"操作はもう終わっています。閉じても元には戻りません。"},
 {"id":"b5b82e7462d","revision":"e1ad8392","label":"キャンセル","place":"一覧のまとめて操作の窓（始める前）","what":"まとめて行う操作をやめて、窓を閉じます。","after":"選んだ物は何も変わりません。"},
@@ -184,7 +184,6 @@
 ]},
 {"screens":"*","buttons":[
 {"id":"b671783cbe2","revision":"5fac46f2","label":"閉じる","place":"いろいろな窓の右上","what":"開いている窓を閉じて、元の画面に戻ります。","after":"入れた内容がある時は、消してよいか先に確かめる窓が多いです。"},
-{"id":"be48f3ced95","revision":"5b1f849e","label":"キャンセル（窓によって「戻る」「やめる」「閉じる」）","place":"いろいろな窓の下","what":"何も実行せずに、窓を閉じます。","after":"書きかけがある時は「入力を破棄しますか？」と確認が出ることがあります。"},
 {"id":"b8edf7849a2","revision":"49ebe74d","label":"破棄する","place":"各画面の窓（入力を破棄しますか？）","what":"保存していない入力を捨てて、閉じます。","after":"すぐに閉じ、入力は消えます。続けたい時は「編集を続ける」を押します。","undo":"戻せない","warning":"保存していない入力は消えて、元に戻せません。"},
 {"id":"be39e65fe17","revision":"49ebe74d","label":"編集を続ける","place":"入力を破棄してよいか確かめる窓","what":"入力を捨てずに、元の窓に戻ります。","after":"入れた内容はそのまま残り、続きを書けます。"}
 ]},

@@ -35,6 +35,7 @@ vi.mock('@/contexts/account-context', () => ({
 vi.mock('@/lib/staff-role', () => ({
   useStaffRole: () => 'admin',
   canManageRole: () => true,
+  canAdministerRole: () => true,
 }))
 
 vi.mock('@/components/shell/page-chrome', () => ({

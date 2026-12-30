@@ -1,14 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, chmodSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, chmodSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 // scripts/codex/doctor.sh の直接契約テスト。
 // curl と gh をスタブに差し替え、通信と秘密の有無だけを切り替えて判定を見る。
 // 秘密の値はテストでも扱わない。漏えい検査用のカナリアは出力に現れてはならない。
 
-const script = resolve(process.cwd(), 'scripts/codex/doctor.sh');
+const DOCTOR_SOURCE = readFileSync(resolve(process.cwd(), 'scripts/codex/doctor.sh'), 'utf8');
 
 const LOCAL_CREDENTIAL_VARS = [
   'CLOUDFLARE_API_TOKEN',
@@ -54,11 +54,15 @@ fi
 exit 1
 `;
 
-function setupStubs(): string {
+function createStubDir(): string {
   const dir = mkdtempSync(join(tmpdir(), 'doctor-stub-'));
   const curlPath = join(dir, 'curl');
   const ghPath = join(dir, 'gh');
+  const nodePath = join(dir, 'node');
   const pnpmPath = join(dir, 'pnpm');
+  writeFileSync(join(dir, 'doctor.sh'), DOCTOR_SOURCE, 'utf8');
+  writeFileSync(nodePath, '#!/bin/sh\n[ "$*" = "--version" ] || exit 1\nprintf "v22.23.4-doctor-stub\\n"\n', 'utf8');
+  chmodSync(nodePath, 0o755);
   writeFileSync(pnpmPath, '#!/bin/sh\n[ "$*" = "--version" ] || exit 1\nprintf "9.15.4-doctor-stub\\n"\n', 'utf8');
   chmodSync(pnpmPath, 0o755);
   writeFileSync(curlPath, CURL_STUB, 'utf8');
@@ -68,17 +72,36 @@ function setupStubs(): string {
   return dir;
 }
 
+let sharedStubDir = '';
+let script = '';
+let callSeq = 0;
+
+beforeAll(() => {
+  sharedStubDir = createStubDir();
+  script = join(sharedStubDir, 'doctor.sh');
+  // 初回実行時の OS による実行ファイル検査を beforeAll で済ませ、各ケースの実行時間を安定させる。
+  spawnSync('bash', [script], {
+    cwd: sharedStubDir,
+    encoding: 'utf8',
+    env: { PATH: `${sharedStubDir}:/usr/bin:/bin`, STUB_GH_SECRETS: ALL_STAGING_NAMES, STUB_GH_CALL_FILE: join(sharedStubDir, 'warmup') },
+  });
+});
+
+afterAll(() => {
+  if (sharedStubDir) rmSync(sharedStubDir, { recursive: true, force: true });
+});
+
 function runDoctor(extraEnv: Record<string, string> = {}): {
   status: number | null;
   stdout: string;
   ghCalls: string;
 } {
-  const stubDir = setupStubs();
+  const ghCallFile = join(sharedStubDir, `gh-calls-${++callSeq}`);
   const env: Record<string, string | undefined> = {
     ...process.env,
-    PATH: `${stubDir}:${process.env.PATH ?? ''}`,
+    PATH: `${sharedStubDir}:/usr/bin:/bin:/usr/sbin:/sbin`,
     ...extraEnv,
-    STUB_GH_CALL_FILE: join(stubDir, 'gh-calls'),
+    STUB_GH_CALL_FILE: ghCallFile,
   };
   for (const name of LOCAL_CREDENTIAL_VARS) {
     if (!(name in extraEnv)) {
@@ -88,9 +111,10 @@ function runDoctor(extraEnv: Record<string, string> = {}): {
   if (!('DOCTOR_LOCAL' in extraEnv)) {
     delete env.DOCTOR_LOCAL;
   }
-  const result = spawnSync('bash', [script], { encoding: 'utf8', env });
+  const result = spawnSync('bash', [script], { cwd: sharedStubDir, encoding: 'utf8', env });
+  expect(result.stdout).toContain('Node.js: v22.23.4-doctor-stub');
   expect(result.stdout).toContain('pnpm: 9.15.4-doctor-stub');
-  return { status: result.status, stdout: result.stdout ?? '', ghCalls: existsSync(env.STUB_GH_CALL_FILE!) ? readFileSync(env.STUB_GH_CALL_FILE!, 'utf8') : '' };
+  return { status: result.status, stdout: result.stdout ?? '', ghCalls: existsSync(ghCallFile) ? readFileSync(ghCallFile, 'utf8') : '' };
 }
 
 function lastLine(stdout: string): string {

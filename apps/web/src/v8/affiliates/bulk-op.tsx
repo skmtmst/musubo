@@ -1,5 +1,4 @@
 'use client'
-import { formatYen } from '@line-crm/shared';
 
 /*
  * 成果をまとめて操作（★V8-B ：手順1/3「操作を選ぶ」・640幅）。
@@ -12,35 +11,55 @@ import { Steps } from '@/components/templates/steps'
 import { useState } from 'react'
 import { ArrowRight, Check, ListChecks, X } from 'lucide-react'
 import Dialog from '@/components/shared/dialog'
+import Notice from '@/components/shared/notice'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import { formatNumber } from '@/lib/format'
+import { formatBulkMoneyNote } from './bulk-money-note'
 import styles from './affiliates.module.css'
+
+export { formatBulkMoneyNote } from './bulk-money-note'
 
 export type BulkOpChoice = 'approved' | 'rejected'
 
 export interface BulkOpTarget {
   id: string
   displayName: string
-  amountYen: number
+  /** 確定済みの報酬額（承認前の未確定成果は null または未設定）。 */
+  rewardAmountYen?: number | null
+  /** 成果の金額（注文額・成果地点の額。報酬とは区別する）。 */
+  conversionValueYen?: number | null
+}
+
+export interface BulkOpExcludedTarget {
+  id: string
+  displayName: string
+  reasons: string[]
 }
 
 export default function BulkOpWizard({
   open,
   targets,
+  excludedTargets = [],
   onReselect,
   onClose,
   onChoose,
 }: {
   open: boolean
   targets: BulkOpTarget[]
+  excludedTargets?: BulkOpExcludedTarget[]
   onReselect: () => void
   onClose: () => void
   onChoose: (choice: BulkOpChoice) => void
 }) {
   const [choice, setChoice] = useState<BulkOpChoice>('approved')
-  const totalYen = targets.reduce((sum, target) => sum + target.amountYen, 0)
+  const moneyNote = formatBulkMoneyNote(targets)
   const shownNames = targets.slice(0, 2).map((target) => target.displayName).join('・')
   const restCount = targets.length - Math.min(targets.length, 2)
+
+  const summaryText =
+    targets.length > 0
+      ? `選択した成果 ${formatNumber(targets.length)} 件：${shownNames}${restCount > 0 ? `ほか${formatNumber(restCount)} 件` : ''}（${moneyNote}）`
+      : 'まとめて操作できる成果がありません'
 
   return (
     <Dialog
@@ -66,13 +85,22 @@ export default function BulkOpWizard({
       cancelLabel="閉じる"
       confirmLabel="実行内容を確認"
       confirmIcon={<ArrowRight size={16} />}
-      onConfirm={() => onChoose(choice)}
+      confirmDisabled={targets.length === 0}
+      confirmDisabledReason={targets.length === 0 ? '確認が必要な成果のためまとめて操作できません。行ごとに詳細を確認してください。' : undefined}
+      onConfirm={() => { if (targets.length > 0) onChoose(choice) }}
     >
       <div className={styles.bulkBody}>
+      {excludedTargets.length > 0 ? (
+        <Notice tone="warn">
+          {`要確認になった成果 ${formatNumber(excludedTargets.length)} 件を対象から外しました：${excludedTargets
+            .map((item) => `${item.displayName}（${item.reasons.join('・')}）`)
+            .join('、')}`}
+        </Notice>
+      ) : null}
       <div className={styles.bulkTargets}>
         <ListChecks size={16} aria-hidden="true" />
-        <span className={styles.bulkTargetsText}>
-          {`選択した成果 ${formatNumber(targets.length)} 件：${shownNames}${restCount > 0 ? `ほか${formatNumber(restCount)} 件` : ''}（報酬 ${formatYen(totalYen)}）`}
+        <span className={styles.bulkTargetsText} title={summaryText}>
+          {summaryText}
         </span>
         <button type="button" className={styles.linkButton} onClick={onReselect}>選び直す</button>
       </div>

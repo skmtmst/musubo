@@ -153,3 +153,5 @@ html:root [data-list-state='empty'] .iconWrap svg:global(.lucide) {
 :global([data-page-template]) > :is([data-list-state='error'], [data-list-state='forbidden'], [data-list-state='loading'], [data-list-state='empty']):not(.compactError) {
   margin-inline: var(--space-24);
 }
+
+.captionEmpty { margin: 0; color: var(--color-ink-faint); font-size: var(--text-caption); line-height: normal; }

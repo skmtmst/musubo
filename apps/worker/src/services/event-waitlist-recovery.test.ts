@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { processEventWaitlistPromotionJobs, promoteEventWaitlist } from './event-waitlist.js';
+import { dispatchPendingEventWaitlistOffers, eventWaitlistDeliveryStatements } from './event-waitlist-delivery.js';
 import { type EventWaitlistOfferSender } from './event-waitlist-sender.js';
 
 let fixture: SqliteD1;
@@ -63,4 +64,56 @@ it('EV-C02: 次job保存の失敗は失効も戻し、再開すると次の人�
   await processEventWaitlistPromotionJobs(fixture.db,{now,sender});
   expect(sender).toHaveBeenCalledTimes(1);
   expect(fixture.raw.prepare('SELECT COUNT(*) AS n FROM event_waitlist_promotion_jobs').get()).toEqual({n:1});
+});
+
+it('繰上げ案内の送信判定は時差表記が混ざっても枠開始と案内期限を実時刻で比べる', async () => {
+  const evalNow = new Date('2026-10-11T02:00:00.000Z');
+  fixture.raw.exec(`
+    INSERT INTO event_slots (id, event_id, starts_at, ends_at, capacity) VALUES
+      ('s-started-jst', 'e', '2026-10-11T10:00:00+09:00', '2026-10-11T11:00:00+09:00', 1),
+      ('s-future-minus', 'e', '2026-10-11T00:30:00-05:00', '2026-10-11T01:30:00-05:00', 1);
+    UPDATE event_waitlist
+       SET slot_id = 's-started-jst', status = 'offered', offered_at = '2026-10-11T00:00:00Z',
+           offer_expires_at = '2026-10-11T12:00:00+09:00', offer_token_hash = 'hash-started'
+     WHERE id = 'w1';
+    UPDATE event_waitlist
+       SET slot_id = 's-future-minus', status = 'offered', offered_at = '2026-10-11T00:00:00Z',
+           offer_expires_at = '2026-10-11T12:00:00+09:00', offer_token_hash = 'hash-future'
+     WHERE id = 'w2';
+  `);
+  const makeOffer = (waitlistId: string, friendId: string, startsAt: string) => ({
+    partySize: 1,
+    waitlistId,
+    lineAccountId: 'a',
+    friendId,
+    eventName: '人工イベント',
+    startsAt,
+    venueName: null,
+    venueUrl: null,
+    token: `tok-${waitlistId}`,
+    expiresAt: '2026-10-11T12:00:00+09:00',
+  });
+  await fixture.db.batch([
+    ...eventWaitlistDeliveryStatements(fixture.db, makeOffer('w1', 'f1', '2026-10-11T10:00:00+09:00'), 'hash-started', evalNow.toISOString()),
+    ...eventWaitlistDeliveryStatements(fixture.db, makeOffer('w2', 'f2', '2026-10-11T00:30:00-05:00'), 'hash-future', evalNow.toISOString()),
+  ]);
+
+  await dispatchPendingEventWaitlistOffers(fixture.db, { now: evalNow, sender });
+  expect(sender.mock.calls.map(call => call[0].waitlistId)).toEqual(['w2']);
+});
+
+it('julianday が NULL になる +0900 保存値の繰上げ案内も落とさず文字列比較で送信・失効させる', async () => {
+  const evalNow = new Date('2026-10-11T02:00:00.000Z');
+  fixture.raw.exec(`
+    UPDATE event_slots SET starts_at = '2099-01-01T10:00:00+0900', ends_at = '2099-01-01T11:00:00+0900' WHERE id = 's';
+    UPDATE event_waitlist
+       SET status = 'offered', offered_at = '2026-10-10T00:00:00+0900',
+           offer_expires_at = '2026-10-10T12:00:00+0900', offer_token_hash = 'hash-expired-cl', notified_at = '2026-10-10T00:00:00+0900'
+     WHERE id = 'w1';
+  `);
+  await processEventWaitlistPromotionJobs(fixture.db, { now: evalNow, sender });
+  await processEventWaitlistPromotionJobs(fixture.db, { now: evalNow, sender });
+  expect(fixture.raw.prepare("SELECT status FROM event_waitlist WHERE id='w1'").get()).toEqual({ status: 'expired' });
+  expect(fixture.raw.prepare("SELECT status FROM event_waitlist WHERE id='w2'").get()).toEqual({ status: 'offered' });
+  expect(sender.mock.calls.map(call => call[0].waitlistId)).toEqual(['w2']);
 });

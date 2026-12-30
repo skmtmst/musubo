@@ -28,15 +28,16 @@ export type HoursPanel = { kind:'weekly'; weekday?:HoursWeekday } | {kind:'holid
 type HoursEditorDraft = {
  version?: number; panel: string; weekdays: HoursWeekday[]; weekPeriods: OpeningPeriod[]; weekClosed: boolean | null;
  dateValue: DateEditorValue | null; service: HoursService; text: string; parsed: GoogleChange | null; valid: boolean; editing: boolean;
+ baseDraft?: HoursWorkspace['draft'];
 }
 
-export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes, onDraft, onReview, onClose, onEditDates, onUnsavedChange, saving, saved, disabled, lockedReason, draftKey = null, draftVersion }: { panel:HoursPanel;data:GoogleProfileData;workspace:HoursWorkspace;holidays:Array<{date:string;name:string}>;serviceTypes:Array<{id:string;label:string}>;onUnsavedChange?:(dirty:boolean)=>void;onDraft:(w:HoursWorkspace)=>void;onReview:()=>void;onClose:()=>void;onEditDates:(dates:string[])=>void;saving:boolean;saved:boolean;disabled:boolean;lockedReason?:string;draftKey?:string|null;draftVersion?:number }) {
+export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes, onDraft, onReview, onClose, onEditDates, onUnsavedChange, saving, saved, disabled, lockedReason, error, draftKey = null, draftVersion }: { panel:HoursPanel;data:GoogleProfileData;workspace:HoursWorkspace;holidays:Array<{date:string;name:string}>;serviceTypes:Array<{id:string;label:string}>;onUnsavedChange?:(dirty:boolean)=>void;onDraft:(w:HoursWorkspace)=>void;onReview:()=>void;onClose:()=>void;onEditDates:(dates:string[])=>void;saving:boolean;saved:boolean;disabled:boolean;lockedReason?:string;error?:string;draftKey?:string|null;draftVersion?:number }) {
  const panelKey=JSON.stringify(panel)
  const [restored]=useState(()=>{
   const value=readGuideDraft<HoursEditorDraft>(draftKey)
   return value?.version===draftVersion&&value?.panel===panelKey?value:null
  })
- const [base]=useState(()=>structuredClone(workspace))
+ const [base]=useState(()=>restored?.baseDraft?{...structuredClone(workspace),draft:structuredClone(restored.baseDraft)}:structuredClone(workspace))
  const weekly=workspace.draft.weekly??data.profile.regularHours
  const first=panel.kind==='weekly'?(panel.weekday??HOURS_WEEKDAYS.find(d=>weekly[d].length)??'MONDAY'):'MONDAY'
  const [weekdays,setWeekdays]=useState<HoursWeekday[]>(restored?.weekdays??(panel.kind==='weekly'&&panel.weekday?[first]:HOURS_WEEKDAYS.filter(d=>JSON.stringify(weekly[d])===JSON.stringify(weekly[first]))))
@@ -53,13 +54,14 @@ export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes,
  const [question,setQuestion]=useState('')
  const [valid,setValid]=useState(restored?.valid??false)
  const [editing,setEditing]=useState(restored?.editing??false)
- const aliveRef=useRef(true),parseSeqRef=useRef(0),parsingRef=useRef(false)
+ const aliveRef=useRef(true),parseSeqRef=useRef(0),parsingRef=useRef(false),errorRef=useRef<HTMLDivElement>(null)
  useEffect(()=>{aliveRef.current=true;return()=>{aliveRef.current=false;parseSeqRef.current+=1;parsingRef.current=false}},[])
  useEffect(()=>{parseSeqRef.current+=1;parsingRef.current=false;setParsing(false)},[data.store.lineAccountId,panelKey])
+ useEffect(()=>{if(!error)return;const frame=requestAnimationFrame(()=>errorRef.current?.scrollIntoView?.({block:'nearest'}));return()=>cancelAnimationFrame(frame)},[error])
  useEffect(()=>{
   if(!draftKey)return
-  writeGuideDraft(draftKey,{version:draftVersion,panel:panelKey,weekdays,weekPeriods,weekClosed,dateValue,service,text,parsed,valid,editing} satisfies HoursEditorDraft)
- },[draftKey,draftVersion,panelKey,weekdays,weekPeriods,weekClosed,dateValue,service,text,parsed,valid,editing])
+  writeGuideDraft(draftKey,{version:draftVersion,panel:panelKey,weekdays,weekPeriods,weekClosed,dateValue,service,text,parsed,valid,editing,baseDraft:base.draft} satisfies HoursEditorDraft)
+ },[draftKey,draftVersion,panelKey,weekdays,weekPeriods,weekClosed,dateValue,service,text,parsed,valid,editing,base.draft])
  const localUnsaved=panel.kind==='text'?Boolean(text.trim())&&!parsed:editing&&(!saved||!valid)
  useEffect(()=>{onUnsavedChange?.(localUnsaved);return()=>onUnsavedChange?.(false)},[localUnsaved,onUnsavedChange])
  const title=panel.kind==='weekly'?'毎週の営業時間を編集':panel.kind==='holiday'?'祝日の営業時間':panel.kind==='service'?'サービスの営業時間':panel.kind==='text'?'文章で入力':panel.group?'連休の営業時間':'特別営業日の変更'
@@ -91,7 +93,7 @@ export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes,
    const result=await restaurantGoogleApi.proposeHours(data.store.lineAccountId,{source:'text',text:text.trim()})
    if(!aliveRef.current||parseSeqRef.current!==seq)return
    if((result as {success?:boolean}|null)?.success===false)throw new Error((result as {error?:string}).error||'変更案を読み取れませんでした。入力内容は残っています。')
-   if(result.change){setParsed(result.change);setValid(true);const change=result.change;if(change.kind==='special_hours'){const days=new Map(workspace.draft.days.map(d=>[d.date,d]));for(const day of change.after as import('@line-crm/shared').OpeningDate[])days.set(day.date,day);onDraft({...workspace,draft:{...workspace.draft,days:[...days.values()].sort((a,b)=>a.date.localeCompare(b.date)),reviewIds:[]}})}else if(change.kind==='regular_hours'&&'weekdays' in change.target){const weekly=structuredClone(base.draft.weekly??data.profile.regularHours);for(const day of result.weekdays??change.target.weekdays)weekly[day]=(change.after as import('@line-crm/shared').OpeningWeek)[day];onDraft({...workspace,draft:{...workspace.draft,weekly,confirmedWeekdays:regularHoursKnown(data.profile)?[]:[...new Set([...(base.draft.confirmedWeekdays??[]),...(result.weekdays??change.target.weekdays)])],reviewIds:[]}})}}else setQuestion(result.question??'変更する日付と時間を入力してください。')
+   if(result.change){setParsed(result.change);setValid(true);const change=result.change;if(change.kind==='special_hours'){const days=new Map(base.draft.days.map(d=>[d.date,d]));for(const day of change.after as import('@line-crm/shared').OpeningDate[])days.set(day.date,day);onDraft({...workspace,draft:{...workspace.draft,weekly:structuredClone(base.draft.weekly),confirmedWeekdays:base.draft.confirmedWeekdays?[...base.draft.confirmedWeekdays]:undefined,days:[...days.values()].sort((a,b)=>a.date.localeCompare(b.date)),reviewIds:[]}})}else if(change.kind==='regular_hours'&&'weekdays' in change.target){const nextWeekly=structuredClone(base.draft.weekly??data.profile.regularHours);for(const day of result.weekdays??change.target.weekdays)nextWeekly[day]=(change.after as import('@line-crm/shared').OpeningWeek)[day];onDraft({...workspace,draft:{...workspace.draft,days:structuredClone(base.draft.days),weekly:nextWeekly,confirmedWeekdays:regularHoursKnown(data.profile)?[]:[...new Set([...(base.draft.confirmedWeekdays??[]),...(result.weekdays??change.target.weekdays)])],reviewIds:[]}})}}else setQuestion(result.question??'変更する日付と時間を入力してください。')
   }catch(e){if(aliveRef.current&&parseSeqRef.current===seq)setParseError(errorMessage(e,'変更案を読み取れませんでした。入力内容は残っています。'))}
   finally{if(parseSeqRef.current===seq){parsingRef.current=false;if(aliveRef.current)setParsing(false)}}
  }
@@ -125,6 +127,7 @@ export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes,
     {parsed?<HoursTextProposal change={parsed} data={data} workspace={workspace} holidays={holidays} onEditDates={onEditDates}/>:null}
   </>}
   {panel.kind==='dates'&&dateValue?.remove?<p className="text-body">通常の営業時間に戻します。</p>:null}
+  {error?<Notice ref={errorRef} tone="danger" role="alert">{error}</Notice>:null}
   </div>
  </Drawer><Dialog open={deleteOpen} title={`${service.label}の営業時間を削除しますか？`} description="変更内容を確認してからGoogleに反映します。" confirmLabel="削除する" cancelLabel="キャンセル" onCancel={()=>setDeleteOpen(false)} onConfirm={()=>{onDraft({...workspace,services:workspace.services.filter(s=>s.id!==service.id),draft:{...workspace.draft,serviceIds:[...new Set([...workspace.draft.serviceIds,service.googleTypeId?`remove:${service.googleTypeId}`:service.id])],reviewIds:[]}});setDeleteOpen(false);onClose()}} /></>
 }

@@ -141,7 +141,7 @@ async function openRowMenu(name = '利用者1') {
 
 async function retryAction() {
   await openRowMenu()
-  return screen.findByRole('menuitem', { name: /^付帯動作をやり直す/ })
+  return screen.findByRole('menuitem', { name: /^残りの処理をやり直す/ })
 }
 
 describe('一括承認の確認と結果表示', () => {
@@ -219,7 +219,7 @@ describe('一括承認の確認と結果表示', () => {
 /*
  * 付帯動作のやり直し(N-212)。
  * 承認は済んでいて案件のタグ付与・シナリオ開始だけ未完の行に
- * 「付帯動作をやり直す」を出す。押下は既存の承認PATCHの already_set
+ * 「残りの処理をやり直す」を出す。押下は既存の承認PATCHの already_set
  * 経路を使い、成功したら一覧を読み直す。
  */
 describe('付帯動作のやり直し', () => {
@@ -230,8 +230,8 @@ describe('付帯動作のやり直し', () => {
         return {
           success: true,
           data: [
-            { ...item('ev-1', '利用者1'), approvalStatus: 'approved', offerActionsIncomplete: flagged.current },
-            { ...item('ev-2', '利用者2'), approvalStatus: 'approved', offerActionsIncomplete: false },
+            { ...item('ev-1', '利用者1'), approvalStatus: 'approved', offerActionsIncomplete: flagged.current, rewardAmount: 0 },
+            { ...item('ev-2', '利用者2'), approvalStatus: 'approved', offerActionsIncomplete: false, rewardAmount: 0 },
           ],
         }
       }
@@ -263,7 +263,7 @@ describe('付帯動作のやり直し', () => {
     await openApprovedTab()
     // flag が立った行にだけ出る（ev-2 には出ない）。
     await openRowMenu('利用者2')
-    expect(screen.queryByRole('menuitem', { name: '付帯動作をやり直す' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: '残りの処理をやり直す' })).toBeNull()
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
     const retry = await retryAction()
 
@@ -276,7 +276,7 @@ describe('付帯動作のやり直し', () => {
       expect(screen.queryByText('付帯動作が未完')).toBeNull()
     })
     await openRowMenu()
-    expect(screen.queryByRole('menuitem', { name: '付帯動作をやり直す' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: '残りの処理をやり直す' })).toBeNull()
   })
 
   test('失敗は一覧のエラー領域に理由が出る', async () => {
@@ -317,7 +317,7 @@ describe('付帯動作のやり直し', () => {
       expect(screen.getByLabelText('利用者1の成果を選ぶ')).toBeTruthy()
     })
     await openRowMenu()
-    expect(screen.queryByRole('menuitem', { name: '付帯動作をやり直す' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: '残りの処理をやり直す' })).toBeNull()
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
 
     await act(async () => {
@@ -329,7 +329,7 @@ describe('付帯動作のやり直し', () => {
     await waitFor(() => {
       expect(screen.getByText('条件に合うものはありません')).toBeTruthy()
     })
-    expect(screen.queryByRole('button', { name: '付帯動作をやり直す' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '残りの処理をやり直す' })).toBeNull()
   })
 })
 

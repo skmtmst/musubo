@@ -1788,7 +1788,7 @@ CREATE TABLE billing_invoices (
   raw_updated_at      TEXT,
   synced_at           TEXT NOT NULL,
   created_at          TEXT NOT NULL
-);
+, options_yen INTEGER);
 
 CREATE TABLE booking_addons(booking_id TEXT NOT NULL REFERENCES bookings(id),addon_menu_id TEXT NOT NULL REFERENCES menus(id),duration_min INTEGER NOT NULL CHECK(duration_min>0),price_at_booking INTEGER NOT NULL CHECK(price_at_booking>=0),PRIMARY KEY(booking_id,addon_menu_id));
 
@@ -11173,7 +11173,11 @@ CREATE UNIQUE INDEX idx_affiliate_settlement_lines_adjustment
   ON affiliate_settlement_lines(adjustment_id) WHERE adjustment_id IS NOT NULL;
 
 CREATE UNIQUE INDEX idx_affiliate_settlement_lines_entry
-  ON affiliate_settlement_lines(entry_id) WHERE entry_id IS NOT NULL;
+  ON affiliate_settlement_lines(entry_id, CASE WHEN amount_minor >= 0 THEN '' ELSE settlement_id END)
+  WHERE entry_id IS NOT NULL;
+
+CREATE INDEX idx_affiliate_settlement_lines_settlement
+  ON affiliate_settlement_lines(settlement_id);
 
 CREATE INDEX idx_affiliate_settlements_scope_created
   ON affiliate_settlements(organization_id, line_account_id, affiliate_id, created_at DESC);

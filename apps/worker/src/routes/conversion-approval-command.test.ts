@@ -65,11 +65,11 @@ function patch(eventId: string, body: unknown, staff: AuthenticatedStaff = owner
   });
 }
 
-function bulk(items: unknown, staff: AuthenticatedStaff = owner) {
+function bulk(items: unknown, staff: AuthenticatedStaff = owner, extra: Record<string, unknown> = {}) {
   return app(staff).request('/api/conversions/approvals/bulk', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ items }),
+    body: JSON.stringify({ items, ...extra }),
   });
 }
 
@@ -359,5 +359,124 @@ describe('成果の一括承認は成功・競合・拒否・失敗を区別す�
     const res = await bulk([{ id: 'ev-ok', status: 'approved', expectedStatus: 'pending' }], noKeyStaff);
     expect(res.status).toBe(403);
     expect(statusOf('ev-ok')).toBeNull();
+  });
+
+  test('一括承認で返金・取消・重複の要確認成果は認めず分類して返し、問題ない成果だけ進める（却下と単体承認は維持）', async () => {
+    const raw = sqlite.raw;
+    raw.prepare(
+      `INSERT INTO friends (id, line_user_id, display_name, line_account_id, user_id)
+       VALUES ('fr-dup-a', 'U-dup-a', '重複客A', 'acc-1', 'shared-ec-user'),
+              ('fr-dup-b', 'U-dup-b', '重複客B', 'acc-1', 'shared-ec-user'),
+              ('fr-clean', 'U-clean', '通常客', 'acc-1', 'unique-ec-user')`,
+    ).run();
+    raw.prepare(
+      `INSERT INTO ec_events (id, source, external_event_id, event_type, line_account_id, payload, status, received_at, updated_at)
+       VALUES ('ece-ref', 'shopify', 'ext-ref', 'order.refunded', 'acc-1', '{}', 'processed', '2026-09-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z'),
+              ('ece-can', 'shopify', 'ext-can', 'order.cancelled', 'acc-1', '{}', 'processed', '2026-09-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z')`,
+    ).run();
+    raw.prepare(
+      `INSERT INTO ec_orders (id, line_account_id, source_key, external_order_id, friend_id, order_number, normalized_status, provider_status, ordered_at, last_event_id, created_at, updated_at)
+       VALUES ('ord-ref', 'acc-1', 'shopify', 'so-ref', 'fr-1', 'ORD-REF', 'refunded', 'refunded', '2026-09-01T00:00:00.000Z', 'ece-ref', '2026-09-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z'),
+              ('ord-can', 'acc-1', 'shopify', 'so-can', 'fr-1', 'ORD-CAN', 'cancelled', 'cancelled', '2026-09-01T00:00:00.000Z', 'ece-can', '2026-09-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z')`,
+    ).run();
+
+    raw.prepare(
+      `INSERT INTO conversion_events (id, conversion_point_id, friend_id, affiliate_id, metadata, created_at)
+       VALUES ('ev-clean', 'cp-1', 'fr-clean', 'aff-1', '{"orderNumber":"ORD-OK"}', '2026-09-01T00:00:00.000Z'),
+              ('ev-refund', 'cp-1', 'fr-1', 'aff-1', '{"orderNumber":"ORD-REF"}', '2026-09-01T00:00:00.000Z'),
+              ('ev-cancel', 'cp-1', 'fr-1', 'aff-1', '{"orderNumber":"ORD-CAN"}', '2026-09-01T00:00:00.000Z'),
+              ('ev-friend-dup-1', 'cp-1', 'fr-dup-a', 'aff-1', NULL, '2026-09-01T00:00:00.000Z'),
+              ('ev-friend-dup-2', 'cp-1', 'fr-dup-b', 'aff-1', NULL, '2026-09-01T00:00:00.000Z'),
+              ('ev-order-dup-1', 'cp-1', 'fr-1', 'aff-1', '{"orderNumber":"ORD-DUP"}', '2026-09-01T00:00:00.000Z'),
+              ('ev-order-dup-2', 'cp-1', 'fr-clean', 'aff-1', '{"orderNumber":"ORD-DUP"}', '2026-09-01T00:00:00.000Z')`,
+    ).run();
+
+    const res = await bulk([
+      { id: 'ev-clean', status: 'approved', expectedStatus: 'pending' },
+      { id: 'ev-refund', status: 'approved', expectedStatus: 'pending' },
+      { id: 'ev-cancel', status: 'approved', expectedStatus: 'pending' },
+      { id: 'ev-friend-dup-1', status: 'approved', expectedStatus: 'pending' },
+      { id: 'ev-order-dup-1', status: 'approved', expectedStatus: 'pending' },
+    ]);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      data: {
+        succeeded: string[];
+        reviewRequired: Array<{ id: string; reasons: string[] }>;
+        failed: Array<{ id: string; error: string }>;
+      };
+    };
+    expect(body.data.succeeded).toEqual(['ev-clean']);
+    expect(body.data.failed).toEqual([]);
+    expect(body.data.reviewRequired).toEqual([
+      { id: 'ev-refund', reasons: ['注文は返金済み'] },
+      { id: 'ev-cancel', reasons: ['注文は取り消し済み'] },
+      { id: 'ev-friend-dup-1', reasons: ['同じ友だちの重複'] },
+      { id: 'ev-order-dup-1', reasons: ['同じ注文の重複'] },
+    ]);
+    expect(statusOf('ev-clean')).toBe('approved');
+    expect(statusOf('ev-refund')).toBeNull();
+    expect(statusOf('ev-cancel')).toBeNull();
+    expect(statusOf('ev-friend-dup-1')).toBeNull();
+    expect(statusOf('ev-order-dup-1')).toBeNull();
+
+    // 一括の却下（認めない）は返金済みの成果でも通る
+    const rejectRes = await bulk([{ id: 'ev-cancel', status: 'rejected', expectedStatus: 'pending' }]);
+    expect(rejectRes.status).toBe(200);
+    expect(statusOf('ev-cancel')).toBe('rejected');
+
+    // 1件ずつの承認口（PATCH）は従来どおり動きを変えない
+    const singleRes = await patch('ev-friend-dup-1', { status: 'approved', expectedStatus: 'pending' });
+    expect(singleRes.status).toBe(200);
+    expect(statusOf('ev-friend-dup-1')).toBe('approved');
+  });
+
+  test('本文に lineAccountId があるときは全件その店の成果かを照らし、1件でも違えば全体を断る（未指定時は従来どおり）', async () => {
+    sqlite.raw.prepare(`INSERT INTO conversion_points (id, name, event_type, line_account_id) VALUES ('cp-null', '共通購入', 'purchase', NULL)`).run();
+    seedEvent('ev-a', 'cp-1', null);
+    seedEvent('ev-b', 'cp-2', null);
+    seedEvent('ev-unassigned', 'cp-null', null);
+
+    // 別店の成果が混ざっている場合は403で断り、同じ店の分も含めて1件も更新しない
+    const mixed = await bulk(
+      [
+        { id: 'ev-a', status: 'approved', expectedStatus: 'pending' },
+        { id: 'ev-b', status: 'approved', expectedStatus: 'pending' },
+      ],
+      owner,
+      { lineAccountId: 'acc-1' },
+    );
+    expect(mixed.status).toBe(403);
+    const mixedBody = (await mixed.json()) as { code?: string };
+    expect(mixedBody.code).toBe('LINE_ACCOUNT_MISMATCH');
+    expect(statusOf('ev-a')).toBeNull();
+    expect(statusOf('ev-b')).toBeNull();
+
+    // 所属アカウント未設定（NULL）の成果が混ざる場合も403で断る
+    const unassignedMixed = await bulk(
+      [{ id: 'ev-unassigned', status: 'approved', expectedStatus: 'pending' }],
+      owner,
+      { lineAccountId: 'acc-1' },
+    );
+    expect(unassignedMixed.status).toBe(403);
+    expect(statusOf('ev-unassigned')).toBeNull();
+
+    // 担当外の店を lineAccountId に指定した場合も403で断る
+    const forbidden = await bulk(
+      [{ id: 'ev-b', status: 'approved', expectedStatus: 'pending' }],
+      scopedAdmin,
+      { lineAccountId: 'acc-2' },
+    );
+    expect(forbidden.status).toBe(403);
+    expect(statusOf('ev-b')).toBeNull();
+
+    // 全件が指定した店の成果なら通る
+    const matched = await bulk(
+      [{ id: 'ev-a', status: 'approved', expectedStatus: 'pending' }],
+      owner,
+      { lineAccountId: 'acc-1' },
+    );
+    expect(matched.status).toBe(200);
+    expect(statusOf('ev-a')).toBe('approved');
   });
 });

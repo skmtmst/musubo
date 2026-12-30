@@ -5,7 +5,8 @@ import { sha256Hex } from '../../middleware/auth/credentials/auth.js';
 import { hashMail, mailText, parseStoreMail } from '../store-mail/index.js';
 import { acceptedFiles, storeFiles } from './files.js';
 import { inquiryAddress, notifyOperators, sendReceived } from './outgoing.js';
-import { EMAIL_SHAPE, isSenderAuthenticated, mailSpamReason, safeMessageId, sameTextKey, threadTokens, ticketNoInSubject, withoutQuote } from './rules.js';
+import { EMAIL_SHAPE, mailSpamReason, safeMessageId, sameTextKey, threadTokens, ticketNoInSubject, withoutQuote } from './rules.js';
+import { isGenuineSender } from './sender.js';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const BODY_MAX = 10_000;
@@ -29,7 +30,7 @@ export async function receiveInquiryMail(message: ForwardableEmailMessage, env: 
     logger.log('ops_inquiries.automatic_mail_skipped');
     return;
   }
-  const authenticated = isSenderAuthenticated(mail.headers, sender);
+  const authenticated = await isGenuineSender(raw, sender, message.to.trim().toLowerCase());
   // 相手の番号を使うのは、本物と確かめられた時だけ。偽物に先に使われて、本物が「取り込み済み」で消えるのを防ぐ。
   const messageId = (authenticated ? safeMessageId(mail.messageId) : null) ?? `raw:${await hashMail(raw)}`;
   if (await hasInquiryMail(env.DB, messageId)) return;

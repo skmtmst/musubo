@@ -7,6 +7,7 @@ import { computeRemindersForBooking, insertRemindersForBooking, cancelPendingRem
 import { cancelByTrigger, enrollByTrigger } from './reminder-trigger.js'
 import { enqueueEventWaitlistPromotion } from './event-waitlist.js'
 import { hasUnparseableRequiredEventQuestions, inspectEventAnswers, parseEventQuestions, serializeAnswerSnapshot } from './event-questions.js'
+import { compareSlotInstants } from '../routes/events/slot-input.js'
 
 function stop(code: string, reason: string): never {
   throw new AutomationActionError(code, reason, false)
@@ -109,7 +110,7 @@ export async function executeEventBookingAction(context: AutomationActionContext
       const slots = (await getSlotsWithRemaining(db, eventId, { only_future: true, only_active: true }))
         .filter(slot => !params.slotId || slot.id === params.slotId)
         .filter(slot => Date.parse(slot.starts_at) > Date.parse(now) + (event.entry_cutoff_hours_before ?? 0) * 3600000)
-        .sort((a, b) => a.starts_at.localeCompare(b.starts_at) || a.id.localeCompare(b.id))
+        .sort((a, b) => compareSlotInstants(a.starts_at, b.starts_at) || a.id.localeCompare(b.id))
       for (const slot of slots) {
         if (slot.remaining != null && slot.remaining < 1) continue
         const status = event.requires_approval === 1 ? 'requested' : 'confirmed'
@@ -127,7 +128,7 @@ export async function executeEventBookingAction(context: AutomationActionContext
             (SELECT COUNT(*) FROM event_bookings WHERE friend_id=?4 AND status='attended'),?6
           FROM event_slots s WHERE s.id=?11 AND s.event_id=?3 AND s.is_active=1 AND s.deleted_at IS NULL
           AND EXISTS (SELECT 1 FROM events eq WHERE eq.id=?3 AND COALESCE(eq.questions_json,'')=COALESCE(?15,''))
-          AND s.starts_at > ?12
+          AND COALESCE(julianday(s.starts_at) > julianday(?12), s.starts_at > ?12)
           AND (s.capacity IS NULL OR s.capacity >
             COALESCE((SELECT SUM(party_size) FROM event_bookings WHERE slot_id=s.id AND status IN ('requested','confirmed')),0)
             + COALESCE((SELECT SUM(party_size) FROM event_waitlist WHERE slot_id=s.id AND status IN ('offered','accepted')),0))
