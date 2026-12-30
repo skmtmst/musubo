@@ -40,13 +40,14 @@ vi.mock('../services/affiliate-notifier.js', () => notifier);
 const { affiliatePayouts } = await import('./affiliate-payouts.js');
 
 const bucket = {
+  list: vi.fn(async()=>({objects:[],truncated:false})),
   put: vi.fn(),
   head: vi.fn(),
   get: vi.fn(),
   delete: vi.fn(),
 };
 const env = {
-  DB: {} as D1Database,
+  DB: {prepare:()=>({bind:()=>({first:async()=>null})})} as unknown as D1Database,
   IMAGES: bucket,
   LINE_CREDENTIAL_ENCRYPTION_KEY: 'test-key',
   LINE_CHANNEL_ACCESS_TOKEN: 'line-token',

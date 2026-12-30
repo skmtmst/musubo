@@ -35,6 +35,7 @@ function createMemoryR2() {
   return {
     objects,
     bucket: {
+      async list({prefix=''}={}) {return {objects:[...objects.keys()].filter(key=>key.startsWith(prefix)).map(key=>({key})),truncated:false};},
       async put(key: string, value: Uint8Array | ArrayBuffer | string, opts?: { customMetadata?: Record<string, string> }) {
         const bytes =
           typeof value === 'string'

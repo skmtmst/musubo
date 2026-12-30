@@ -652,6 +652,7 @@ export function AffiliatePaymentConfirmDialog({
           </>
         </DialogActions>)}>
         <div className="w-full space-y-3">
+      {(target.name === '削除済みの紹介者' || (preview && isDeletedAffiliate(preview))) && !invalidSession && phase !== 'loading' ? <Notice tone="info" message={preview?.retainedNameAccess ? preview.retainedName || '名前は残っていません' : '名前はオーナーか管理者が確かめられます'} /> : null}
       {settled && !invalidSession ? <div><Notice tone="info"><Sentences>{created
         ? `支払いは確定しました（${yen(settled.record.amount)}・${formatNumber(settled.record.conversionCount)}件）。\n${created.text}`
         : settledText(settled.record, settled.chosen)}</Sentences></Notice></div> : null}

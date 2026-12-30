@@ -1,3 +1,4 @@
+import {deletePayoutCsvFiles} from './affiliate-payout-files.js';
 import {prepareRedactedStatements,writeRedactedStatements} from './affiliate-statement-redaction.js';
 import { anonymizeAffiliates } from './affiliate-anonymization.js';
 import { CUSTOMER_REWARD_TABLES, customerRewardConditions, preserveCustomerRewards } from './customer-reward-preservation.js';
@@ -104,7 +105,7 @@ function childFirst(tables: string[]): string[] {
 }
 type Snapshot = { table: string; condition: string; rows: Array<Record<string, unknown> & { _delete_rowid: number }>; keys: string[] };
 
-export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2Bucket, 'delete'> & Partial<Pick<R2Bucket,'put'>> }, target: DeletionTarget, actorId: string): Promise<{ deleted: true; replayed: boolean }> {
+export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2Bucket, 'delete'> & Partial<Pick<R2Bucket,'put'|'list'>> }, target: DeletionTarget, actorId: string): Promise<{ deleted: true; replayed: boolean }> {
   if (target.kind === 'friend_data' && isDeletedCustomerId(target.id)) throw new DeletionFailure(409, 'deletion_internal_customer');
   const db = env.DB, id = deletionJournalId(target.kind, target.id);
   const prior = await deletionJournal(db, target.kind, target.id);
@@ -227,6 +228,13 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       throw new DeletionFailure(409,'deletion_account_scope_conflict');
     const stampDeletion=target.kind==='friend_data'?await stampCustomerDeletion(db,target.id,target.accountId!):null;
     const receiptState=target.kind==='friend_data' ? (await db.prepare(`SELECT b.id,EXISTS(SELECT 1 FROM audit_events e WHERE e.target_id=b.id AND e.action='affiliate.payout.received' AND e.result='success') AS received FROM affiliate_payout_batches b WHERE b.settlement_id IN(SELECT sl.settlement_id FROM affiliate_settlement_lines sl JOIN affiliates a ON a.id=sl.affiliate_id WHERE a.friend_id=?)`).bind(target.id).all<{id:string;received:number}>()).results : [];
+    if(target.kind==='friend_data') {
+      const batches=(await db.prepare(`SELECT DISTINCT b.id,b.line_account_id FROM affiliate_payout_batches b JOIN affiliate_settlement_lines sl ON sl.settlement_id=b.settlement_id JOIN affiliates a ON a.id=sl.affiliate_id WHERE a.friend_id=?`).bind(target.id).all<{id:string;line_account_id:string}>()).results;
+      for(const batch of batches) {
+        if(!env.IMAGES) throw new DeletionFailure(503,'deletion_retry_required');
+        await deletePayoutCsvFiles(env.IMAGES,batch.line_account_id,batch.id);
+      }
+    }
     const paidStatements=target.kind==='friend_data'?await prepareRedactedStatements(db,target.id):[];
     if(paidStatements.length && !env.IMAGES?.put)throw new DeletionFailure(503,'deletion_retry_required');
     const keys = [...new Set(snapshots.flatMap(snapshot => snapshot.keys))];

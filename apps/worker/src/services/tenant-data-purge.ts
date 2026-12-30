@@ -1,3 +1,4 @@
+import {deletePayoutCsvFiles} from './affiliate-payout-files.js';
 import { clearRemainingStaffPersonalRows, clearTenantPersonalRows, hasPendingPersonalSharedRows, personalSharedLinkCondition, type PersonalPurgePrepare } from './tenant-personal-data-purge.js';
 import { logger } from '@line-crm/shared/server';
 import {
@@ -479,6 +480,12 @@ async function purgeOneTenant(
   out: OneTenantResult,
   pass: PurgePass,
 ): Promise<OneTenantResult> {
+  const allowed=await env.DB.prepare(`SELECT 1 WHERE 1=1${pass.still}`).bind(...pass.stillParams).first();
+  if(allowed) {
+    const batches=(await env.DB.prepare('SELECT id,line_account_id FROM affiliate_payout_batches WHERE organization_id=?').bind(tenant.id).all<{id:string;line_account_id:string}>()).results;
+    if(batches.length&&!env.IMAGES) {out.finished=false;out.failure={table:'affiliate_payout_batches',failureCode:'r2_unavailable',r2DeletedBeforeFailure:0};return out;}
+    for(const batch of batches) await deletePayoutCsvFiles(env.IMAGES!,batch.line_account_id,batch.id);
+  }
   const startedAt = now;
   const dueParams = pass.stillParams;
   const byTable: Record<string, number> = {};

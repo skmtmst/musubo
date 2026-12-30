@@ -27,7 +27,7 @@ function app() {
   app.route('/', forms); app.route('/', friends); app.route('/', formDocuments);
   return app;
 }
-function env(): Env['Bindings'] { return { DB: sqlite.db, IMAGES: { delete: remove,put:vi.fn(async()=>({})) } } as unknown as Env['Bindings']; }
+function env(): Env['Bindings'] { return { DB: sqlite.db, IMAGES: { list:async()=>({objects:[],truncated:false}), delete: remove,put:vi.fn(async()=>({})) } } as unknown as Env['Bindings']; }
 function count(table: string) { return (sqlite.raw.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n; }
 
 it('cleans old delivery orphans after a customer deletion without touching linked items', async () => {

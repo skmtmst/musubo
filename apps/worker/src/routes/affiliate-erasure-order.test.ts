@@ -34,6 +34,11 @@ function createMemoryR2() {
   return {
     objects,
     bucket: {
+      async list({prefix='',cursor}: {prefix?:string;cursor?:string}={}) {
+        const keys=[...objects.keys()].filter(key=>key.startsWith(prefix)).sort();
+        const remaining=keys.filter(key=>!cursor||key>cursor), page=remaining.slice(0,1000);
+        return {objects:page.map(key=>({key})),truncated:remaining.length>1000,cursor:page.at(-1)};
+      },
       async put(key: string, value: Uint8Array | ArrayBuffer | string, opts?: { customMetadata?: Record<string, string> }) {
         const bytes =
           typeof value === 'string'
@@ -51,8 +56,8 @@ function createMemoryR2() {
         const found = objects.get(key);
         return found ? { body: found.bytes } : null;
       },
-      async delete(key: string) {
-        objects.delete(key);
+      async delete(key: string | string[]) {
+        for(const item of [key].flat()) objects.delete(item);
       },
     },
   };
@@ -303,6 +308,7 @@ describe('紹介者削除と銀行用CSVの順序', () => {
     const stored=all("SELECT pdf_object_key FROM affiliate_statements WHERE affiliate_id='aff-del'")[0];
     expect(stored.pdf_object_key).not.toBe('');expect(r2.objects.has(stored.pdf_object_key)).toBe(true);
     expect(new TextDecoder().decode(r2.objects.get(stored.pdf_object_key)!.bytes)).toContain('4f5085e482b15b50');
+    expect(issued.json.notificationStatus).toBe('skipped');
   });
 
   it('紹介者の行がなくなった古いCSVを再利用せず、残った人で作り直す',async()=>{
@@ -355,10 +361,10 @@ describe('紹介者削除と銀行用CSVの順序', () => {
     if(outcome!=='success'){
       let armed=false;const faultyBucket={...bucket(),delete:async(k:any)=>{await bucket().delete(k);armed=true;}};let failed=false;const bad=new Proxy(db,{get(t,p,r){if(p==='batch')return async(x:any[])=>{if(armed&&x.length>5&&!failed){failed=true;throw new Error('injected failure');}return t.batch(x);};return Reflect.get(t,p,r);}});
       const failure=await del(faultyBucket,bad);expect(failure,JSON.stringify(failure)).toMatchObject({status:503});expect(failed).toBe(true);
-      // R2 was already erased, but the same export operation must recreate it.
+      // 削除中は口座入りCSVを渡さず、残った人の書き出しは削除完了を条件とする。
       if(state!=='created'){
-        const e=await exp(batches[0],1,'export-0');expect(e.status).toBe(200);
-        expect((await makeApp().request('http://localhost'+e.json.data.downloadUrl)).status).toBe(200);
+        const e=await exp(batches[0],1,'export-0');expect(e.status).toBe(409);
+        expect(e.json.data?.downloadUrl).toBeUndefined();
       }
     }
     for(const friend of ids)expect((await del(bucket(),db,friend)).deleted).toBe(true);
@@ -369,7 +375,7 @@ describe('紹介者削除と銀行用CSVの順序', () => {
       expect(c!.batch!.totalAmount+(c!.batch!.excludedDeletedAmount??0)).toBe(8000);
       expect(c!.batch!.csvPayeeCount).toBe(everyone?0:1);expect(c!.batch!.csvAmount).toBe(everyone?0:5000);
       const st=all(`SELECT snapshot_json FROM affiliate_statements WHERE settlement_id='${settlements[i].settlementId}' AND affiliate_id='aff-del'`)[0];
-      const possiblyReceived=['received','paid','failed','returned'].includes(state)||outcome!=='success'&&state!=='created'&&i===0;
+      const possiblyReceived=['received','paid','failed','returned'].includes(state);
       expect(JSON.parse(st.snapshot_json).affiliateName).toBe(possiblyReceived?'佐藤花子':'');
       expect(c?.affiliates.find(row=>row.affiliateId==='aff-del')?.payoutStatus).toBe(state==='paid'?'paid':['failed','returned'].includes(state)?'failed':possiblyReceived?'received':undefined);
       const rows=all(`SELECT * FROM affiliate_payout_batch_lines WHERE batch_id='${batches[i]}' AND affiliate_id='aff-del'`);
@@ -383,4 +389,54 @@ describe('紹介者削除と銀行用CSVの順序', () => {
       }
     }
   });
+  it.each([false,true])('DB記録失敗のCSVを削除で残さない・押し直し=%s',async(retry)=>{
+    const c=await close();const b=await mk(c);const puts:string[]=[];const put=r2.bucket.put;
+    r2.bucket.put=async(...args)=>{puts.push(args[0]);return put(...args);};
+    sqlite.raw.exec(`CREATE TRIGGER fail_csv_record BEFORE UPDATE OF export_object_key ON affiliate_payout_batches WHEN NEW.export_object_key IS NOT NULL BEGIN SELECT RAISE(ABORT,'injected export record failure'); END;`);
+    const first=await exp(b.json.data.id,1);expect(first.status).toBe(500);
+    expect([...r2.objects.keys()].filter(key=>key.endsWith('.csv'))).toEqual([]);
+    sqlite.raw.exec('DROP TRIGGER fail_csv_record');
+    if(retry){expect((await exp(b.json.data.id,1)).status).toBe(200);expect(puts[1]).toBe(puts[0]);}
+    // 旧版が記録せずに残したCSVも消去対象とする。
+    await r2.bucket.put(`affiliate-payouts/${ACCOUNT_ID}/${b.json.data.id}-old-uuid.csv`,'old account data');
+    expect((await del()).deleted).toBe(true);
+    expect([...r2.objects.keys()].filter(key=>key.endsWith('.csv'))).toEqual([]);
+  });
+
+  it('DBは保存済みで返事だけ失った時はCSVを消さず受け取れる',async()=>{
+    const c=await close();const b=await mk(c);const original=db;let lost=false;
+    db=new Proxy(db,{get(target,key,receiver){if(key==='batch')return async(statements:any[])=>{const result=await target.batch(statements);if(!lost&&all("SELECT export_object_key FROM affiliate_payout_batches WHERE export_object_key IS NOT NULL").length){lost=true;throw new Error('lost commit acknowledgement');}return result;};return Reflect.get(target,key,receiver);}});
+    expect((await exp(b.json.data.id,1)).status).toBe(500);expect(lost).toBe(true);
+    const key=all('SELECT export_object_key FROM affiliate_payout_batches')[0].export_object_key;expect(r2.objects.has(key)).toBe(true);
+    db=original;const replay=await exp(b.json.data.id,1);expect(replay.status).toBe(200);
+    expect((await makeApp().request('http://localhost'+replay.json.data.downloadUrl)).status).toBe(200);
+  });
+
+  it('会社の退会で記録の無いCSVも消し、別店舗を残す',async()=>{
+    const c=await close();const b=await mk(c);
+    const key=`affiliate-payouts/${ACCOUNT_ID}/${b.json.data.id}-legacy.csv`;
+    await r2.bucket.put(key,'orphan account');const other='affiliate-payouts/other/other-batch.csv';await r2.bucket.put(other,'other');
+    sqlite.raw.prepare("UPDATE tenants SET plan_status='canceled',retention_anchor_at='2026-01-01T00:00:00.000Z' WHERE id=?").run(TENANT_ID);
+    const {processTenantDataPurge}=await import('../services/tenant-data-purge.js');
+    for(let i=0;i<12;i++) await processTenantDataPurge({DB:db,IMAGES:bucket() as never},{now:'2027-06-01T00:00:00.000Z'});
+    expect(r2.objects.has(key)).toBe(false);expect(r2.objects.has(other)).toBe(true);
+  });
+
+  it('同じCSVを同時に作っても、先に記録できたファイルを消さない',async()=>{
+    const c=await close();const b=await mk(c);let release!:()=>void;let entered!:()=>void;
+    const gate=new Promise<void>(resolve=>release=resolve),started=new Promise<void>(resolve=>entered=resolve);
+    const put=r2.bucket.put;let waiting=true;
+    r2.bucket.put=async(...args)=>{await put(...args);if(waiting){waiting=false;entered();await gate;}};
+    const first=exp(b.json.data.id,1,'parallel-first');await started;
+    const second=await exp(b.json.data.id,1,'parallel-second');release();const late=await first;
+    expect(second.status).toBe(200);expect(late.status).toBe(409);
+    const response=await makeApp().request('http://localhost'+second.json.data.downloadUrl);expect(response.status).toBe(200);
+  });
+
+  it('送金対象の削除と報酬の相殺を区別して断る',async()=>{
+    const c=await close();const b=await mk(c);expect((await del()).deleted).toBe(true);expect((await del(bucket(),db,'f-live')).deleted).toBe(true);
+    const current=await getClosedAccountSettlement(db,P);const e=await exp(b.json.data.id,current!.batch!.version,'empty-recipients');
+    expect(e.status).toBe(409);expect(e.json.error).toContain('削除済み');expect(e.json.error).not.toContain('全員が');
+  });
+
 });

@@ -121,6 +121,7 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
               excludedDeletedCount: state.payoutStatus ? 0 : 1,
               excludedDeletedAmount: state.payoutStatus ? 0 : 3000,
               csvPayeeCount:state.onlyDeleted?0:1,csvAmount:state.onlyDeleted?0:5000,
+              receivedDeletedCount:state.payoutStatus === 'received' ? 1 : 0,
               receivedDeletedAmount:state.payoutStatus === 'received' ? 3000 : 0,
               failedDeletedAmount:state.payoutStatus === 'failed' ? 3000 : 0,
             }
@@ -341,7 +342,7 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
     state.closed=true;state.batchState='exported';state.payoutStatus=status;renderView();
     await screen.findByText('削除済みの紹介者');
     if(status==='received'){
-      expect(screen.queryByText(/書き出したCSVに入っています。振り込んだか確かめてください/)).toBeTruthy();
+      expect(screen.queryByText(/前に受け取ったCSVに入っています。振り込んだか確かめてください/)).toBeTruthy();
       expect(screen.queryByText('手で精算')).toBeNull();
     expect(screen.queryByText(/^振込あり.*手で精算/)).toBeNull();
       expect(screen.getByText('振込を確認')).toBeTruthy();

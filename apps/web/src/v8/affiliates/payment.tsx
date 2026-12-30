@@ -75,7 +75,7 @@ import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form
 
 type PayoutResumeBatch = Pick<
   AffiliatePayoutBatch,
-  'id' | 'state' | 'lineCount' | 'payeeCount' | 'version' | 'totalAmount' | 'excludedDeletedCount' | 'excludedDeletedAmount' | 'receivedDeletedAmount' | 'failedDeletedAmount' | 'csvPayeeCount' | 'csvAmount'
+  'id' | 'state' | 'lineCount' | 'payeeCount' | 'version' | 'totalAmount' | 'excludedDeletedCount' | 'excludedDeletedAmount' | 'receivedDeletedCount' | 'receivedDeletedAmount' | 'failedDeletedAmount' | 'csvPayeeCount' | 'csvAmount'
 >
 
 type PaymentFilter = 'all' | 'bank_missing' | 'bank_ok'
@@ -1227,7 +1227,7 @@ export default function PaymentTab() {
       </ToolbarNotices>
       <div className={styles.fullRow}>
         <div className={styles.noticeStack}>
-          {ready && (preparedBatch?.receivedDeletedAmount ?? 0) > 0 ? <Notice tone="warn" message="書き出したCSVに入っています。振り込んだか確かめてください。作り直したCSVには削除済みの紹介者を含めません。前のCSVには入っていました。" /> : null}
+          {ready && (preparedBatch?.receivedDeletedAmount ?? 0) > 0 ? <Notice tone="warn" message={`削除済みの紹介者 ${formatNumber(preparedBatch?.receivedDeletedCount ?? 0)} 人（${formatYen(preparedBatch?.receivedDeletedAmount ?? 0)}）は、前に受け取ったCSVに入っています。振り込んだか確かめてください。名前は「…」の「明細を見る」で確かめられます。作り直したCSVには入りません。`} /> : null}
           {ready && (preparedBatch?.failedDeletedAmount ?? 0) > 0 ? <Notice tone="warn" message={`振込ができていません。手で精算してください（${formatYen(preparedBatch?.failedDeletedAmount ?? 0)}）。`} /> : null}
           {ready && excludedDeletedCount > 0 ? (
             <Notice tone="warn" role="note" icon={<TriangleAlert size={16} aria-hidden="true" />}>

@@ -296,7 +296,15 @@ affiliates.get('/api/affiliate-payments/:id/preview', requireRole('owner', 'admi
     });
     if (!preview) return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     const { entries: _entries, ...data } = preview;
-    return c.json({ success: true, data });
+    const staff=c.get('staff');
+    const allowed=!!staff && ['owner','admin'].includes(staff.role) && !staff.readOnly && !c.get('impersonation');
+    let retainedName:string|null=null;
+    if(allowed && affiliate.code?.startsWith('deleted-affiliate:')) {
+      const row=await c.env.DB.prepare(`SELECT json_extract(snapshot_json,'$.affiliateName') AS name FROM affiliate_statements WHERE organization_id=? AND line_account_id=? AND COALESCE(affiliate_id,affiliate_id_history)=? AND json_valid(snapshot_json) ORDER BY created_at DESC LIMIT 1`).bind(scope.tenantId,lineAccountId,affiliate.id).first<{name:string|null}>();
+      retainedName=row?.name||null;
+      auditLog(c,'affiliate.retained_name.view',{kind:'affiliate',id:affiliate.id});
+    }
+    return c.json({ success: true, data: {...data,retainedNameAccess:allowed,...(allowed?{retainedName}:{})} });
   } catch (err) {
     throw err;
   }

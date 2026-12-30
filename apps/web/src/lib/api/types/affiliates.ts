@@ -141,6 +141,8 @@ export type AffiliateArchiveImpact = {
 }
 
 export type AffiliateSettlementPreview = {
+  retainedNameAccess?: boolean
+  retainedName?: string | null
   affiliateId: string
   affiliateName: string
   code: string
@@ -307,6 +309,7 @@ export type AffiliateSettlementResume = {
     excludedDeletedCount?: number
     csvPayeeCount?: number
     csvAmount?: number
+    receivedDeletedCount?: number
     receivedDeletedAmount?: number
     failedDeletedAmount?: number
     excludedDeletedAmount?: number
@@ -336,6 +339,7 @@ export type AffiliatePayoutBatch = {
   /** 口座情報を消去済みのため振込用CSVの除外対象となる削除済みの紹介者の合計額。 */
   csvPayeeCount?:number
   csvAmount?:number
+  receivedDeletedCount?: number
   receivedDeletedAmount?: number
   failedDeletedAmount?: number
   excludedDeletedAmount?: number

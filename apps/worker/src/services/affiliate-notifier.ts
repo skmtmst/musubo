@@ -309,7 +309,7 @@ export async function deliverAffiliateStatementNotice(input: {
 
   if (!existing) {
     if (input.mode === 'retry_failed_only') {
-      return { attempted: false, status: 'unknown', retryable: false, retried: false, recorded: false };
+      return { attempted: false, status: 'skipped', retryable: false, retried: false, recorded: false };
     }
   } else {
     if (existing.status === 'succeeded') {
@@ -501,6 +501,7 @@ export async function deliverAffiliateStatementNotice(input: {
 async function latestStatementNotice(db: D1Database, key: string): Promise<StatementNoticeDeliveryResult> {
   const row = await db.prepare(`SELECT status, failure_code, retryable FROM outbound_send_requests WHERE idempotency_key = ?`)
     .bind(key).first<{ status: string; failure_code: string | null; retryable: number }>();
+  if (!row) return { attempted: false, status: 'skipped', retryable: false, retried: false };
   if (row?.status === 'succeeded') return { attempted: false, status: 'sent', retryable: false, retried: false };
   if (row?.status === 'failed' && row.failure_code === STATEMENT_NOTICE_SKIPPED_CODE) {
     return { attempted: false, status: 'skipped', retryable: false, retried: false };
