@@ -189,6 +189,7 @@ export function purgeTablesChildFirst(): string[] {
     if (name === 'booking_makeup_credits') return ['event_bookings'];
     // Files also reference answers and friends; remove them before either parent.
     if (name === 'form_submission_files') return ['form_submissions'];
+    if (name === 'salon_visit_chart_photos') return ['media_file_scans', 'salon_visit_charts', 'friends', 'line_accounts'];
     if (name === 'scenario_source_jobs') return ['scenario_versions'];
     if (name === 'hq_form_test_tokens') return ['hq_template_versions'];
     if (name === 'hq_broadcast_saved_views' || name === 'hq_template_saved_views') return ['staff_members'];
@@ -727,6 +728,7 @@ export const RETENTION_R2_KEY_COLUMNS: ReadonlyArray<{ table: string; column: st
   { table: 'hq_media_storage_reservations', column: 'r2_key' },
   { table: 'hq_media_publications', column: 'r2_key' },
   { table: 'form_submission_files', column: 'r2_key' },
+  { table: 'salon_visit_chart_photos', column: 'r2_key' },
   { table: 'imagemap_images', column: 'r2_key' },
   { table: 'broadcast_media_upload_sessions', column: 'r2_key' },
   { table: 'broadcast_media_upload_sessions', column: 'public_key' },

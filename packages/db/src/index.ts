@@ -1385,3 +1385,5 @@ export { inspectTenantPersonalData, listEndedTenantRetentionPreview } from './pe
 export { tenantPersonalReprocessCondition, reopenApprovedTenantPersonalPurge } from './tenant-data-retention.js';
 
 export { markEndedMusuboRetentionAnchors, tenantPurgePermissionCondition } from './tenant-data-retention.js';
+
+export { salonChartAuditStatement, recordSalonChartAudit, type SalonChartAuditInput } from './salon-chart-audit.js';

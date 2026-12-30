@@ -69,7 +69,7 @@ function conditionsFor(target: DeletionTarget, identityColumn: FriendIdentityCol
   result.visit_stamp_holder_aliases = `tenant_id=(SELECT tenant_id FROM line_accounts WHERE id=?3) AND alias_kind='friend' AND alias_id=?1`;
   result.event_booking_transition_runs = `line_account_id IS ?3 AND (json_extract(input_snapshot,'$.friendId')=?1 OR json_extract(input_snapshot,'$.recipient')=?2)`;
   result.style_analytics_results = `line_account_id IS ?3 AND EXISTS(SELECT 1 FROM json_each(style_analytics_results.selection_json,'$.ids') p WHERE json_extract(p.value,'$.friendId')=?1)`;
-  result.media_file_scans = 'id IN (SELECT scan_id FROM form_submission_files WHERE friend_id = ?1)';
+  result.media_file_scans = 'id IN (SELECT scan_id FROM form_submission_files WHERE friend_id = ?1 UNION SELECT scan_id FROM salon_visit_chart_photos WHERE friend_id = ?1)';
   // 同名・同電話は本人照合に使わない。LINE ID とアカウントが友だちの現在値と一致する場合だけ扱う。
   const identity = `?2 <> '' AND ?3 IS NOT NULL AND EXISTS (SELECT 1 FROM friends f WHERE f.id = ?1 AND f.line_account_id = ?3 AND f.${identityColumn} = ?2)`;
   result.line_message_unsends = `${identity} AND source_user_id = ?2 AND line_message_account_key = 'account:' || ?3`;
@@ -86,7 +86,7 @@ function childFirst(tables: string[]): string[] {
     for (const child of tables) if (graph[child]?.references.some(ref => ref.parent === table)) visit(child);
     // 外部キーでない親子関係も、子を消すまで親を保持する。
     if (table === 'form_submissions') for (const child of ['form_submission_files', 'form_submit_outbox', 'form_submit_claims', 'form_capacity_claims', 'media_file_scans']) if (tables.includes(child)) visit(child);
-    if (table === 'form_submission_files' && tables.includes('media_file_scans')) visit('media_file_scans');
+    if (table === 'media_file_scans') for (const child of ['form_submission_files', 'salon_visit_chart_photos']) if (tables.includes(child)) visit(child);
     if (table === 'form_submit_claims' && tables.includes('form_submit_outbox')) visit('form_submit_outbox');
     result.push(table);
   };
@@ -192,6 +192,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
   }
   try {
     const snapshots: Snapshot[] = [];
+    if (target.kind === 'friend_data' && await db.prepare("SELECT 1 FROM salon_visit_chart_photos WHERE friend_id=? AND purge_status='uploading' AND julianday(upload_expires_at)>julianday('now') LIMIT 1").bind(target.id).first()) throw new DeletionFailure(503, 'upload_lease_running');
     // R2待機/再試行中も受付から7日で消せるよう、本人の工程へ先に期限を付ける。
     if(target.kind==='friend_data')await db.prepare(`UPDATE workflow_steps
       SET customer_redaction_requested_at=COALESCE(customer_redaction_requested_at,?4) WHERE ${workflowCondition}`)
@@ -228,6 +229,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
     const statements = [db.prepare('PRAGMA defer_foreign_keys = ON'), guard("action = 'deleting' AND json_extract(detail_json, '$.token') = ?", [token])];
     if (target.kind === 'friend_data') {
       statements.push(restaurantPaymentDeletionFence(db,target.accountId,target.id));
+      statements.push(guard("NOT EXISTS (SELECT 1 FROM salon_visit_chart_photos WHERE friend_id=? AND purge_status='uploading' AND julianday(upload_expires_at)>julianday('now'))", [target.id]));
       const workflowParams = [target.id, target.lineUserId ?? null, target.accountId];
       statements.push(guard(`EXISTS (SELECT 1 FROM friends WHERE id=?1 AND ${identityColumn} IS ?2 AND line_account_id IS ?3)`, workflowParams));
       const workflowIds = JSON.stringify(workflowRows.map(row => row.rowid));
@@ -263,6 +265,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       const first = snapshot.rows[0];
       const candidates = ['id', 'line_user_id', 'line_account_id', 'form_id', 'submission_id',
         ...(snapshot.table === 'line_message_unsends' ? ['source_user_id', 'line_message_account_key'] : []),
+        ...(snapshot.table === 'salon_visit_chart_photos' ? ['purge_status','upload_expires_at','chart_id','scan_id'] : []),
         ...(snapshot.table === 'rt_reservations' ? ['line_uid', 'store_id', 'customer_version', 'updated_at', 'waitlist_entry_id', 'inbound_email_id', 'customer_anonymized'] : []),
         ...(snapshot.table === 'rt_customer_notice_outbox' ? ['reservation_id', 'line_uid', 'valid', 'sent_at', 'lease_until', 'lease_token'] : []),
         ...(snapshot.table === 'rt_seat_waitlist' ? ['store_id', 'line_uid', 'status', 'identity_key', 'updated_at', 'notification_claim_until'] : []),
@@ -273,6 +276,16 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       if (columns.length) statements.push(guard(`NOT EXISTS (SELECT 1 FROM json_each(?) expected LEFT JOIN ${q(snapshot.table)} actual
         ON actual.rowid = json_extract(expected.value,'$.rowid') WHERE ${columns.map(col => `actual.${q(col)} IS NOT json_extract(expected.value,'$.values.${col}')`).join(' OR ')})`,
         [JSON.stringify(snapshot.rows.map(row => ({ rowid: row._delete_rowid, values: Object.fromEntries(columns.map(col => [col, row[col] ?? null])) })))]));
+    }
+    if (target.kind === 'friend_data') {
+      statements.push(db.prepare(`DELETE FROM operation_request_receipts WHERE action GLOB 'salon_chart*' AND (resource_id IN (SELECT id FROM salon_visit_charts WHERE friend_id=?1) OR resource_id=?1)`).bind(target.id));
+      statements.push(db.prepare(`UPDATE audit_events SET source_id=NULL,target_id=NULL,
+        before_json=CASE WHEN before_json IS NULL THEN NULL ELSE json_remove(before_json,'$.friendId','$.chartId','$.photoId','$.bookingId','$.staffId') END,
+        after_json=CASE WHEN after_json IS NULL THEN NULL ELSE json_patch(json_remove(after_json,'$.friendId','$.chartId','$.photoId','$.bookingId','$.staffId'),'{"customerRedacted":true}') END
+        WHERE line_account_id IS ?1 AND action GLOB 'salon_chart*' AND (target_id=?2
+          OR json_extract(after_json,'$.friendId')=?2 OR json_extract(before_json,'$.friendId')=?2
+          OR target_id IN (SELECT id FROM salon_visit_charts WHERE friend_id=?2)
+          OR target_id IN (SELECT id FROM salon_visit_chart_photos WHERE friend_id=?2))`).bind(target.accountId,target.id));
     }
     if(stampDeletion)statements.push(...stampDeletion.statements);
     const byTable = new Map(snapshots.map(snapshot => [snapshot.table, snapshot]));
