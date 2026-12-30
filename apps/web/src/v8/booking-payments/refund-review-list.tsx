@@ -62,7 +62,7 @@ export default function RefundReviewList({ accountId, canEdit, refreshRevision =
       : current.state === 'error' ? <ListState kind="error" title="返金の要対応を表示できませんでした" onRetry={reload} />
         : current.items.length === 0 ? <ListState kind="empty" title="返金の要対応はありません" description="読み込んだ記録に、確認が必要な返金はありません。" />
           : <>
-            <p>全体 {formatNumber(current.total)}件{current.total > 100 ? '（古い順に100件を表示）' : ''}</p>
+            <p className={styles.minor}>全体 {formatNumber(current.total)}件{current.total > 100 ? '（古い順に100件を表示）' : ''}</p>
             <Notice tone="warn">返金はまだ確認できていません。Stripeの画面で直接返金せず、musuboの運営にお問い合わせください。この一覧から自動で返金をやり直すことはありません。</Notice>
             <Card overflow="hidden"><DataTable aria-label="返金の要対応" columnSizing="content">
               <thead><TableHeadRow><Th grow truncate>支払いID</Th><Th align="right" truncate>支払い金額</Th><Th align="right" truncate>返金済み</Th><Th truncate>確認が必要な理由</Th></TableHeadRow></thead>
@@ -75,7 +75,7 @@ export default function RefundReviewList({ accountId, canEdit, refreshRevision =
             </DataTable></Card>
           </>}
     <Dialog open={guide && canEdit && current.state === 'ready'} title="返金についてのご案内" cancelLabel="閉じる" onCancel={() => setGuide(false)}>
-      <p>この支払いは自動で返金できません。Stripeの画面で直接返金せず、musuboの運営にお問い合わせください。</p>
+      <p className={styles.minor}>この支払いは自動で返金できません。Stripeの画面で直接返金せず、musuboの運営にお問い合わせください。</p>
       {CONFIGURED_CONTACT_URL ? <TextLink href={CONFIGURED_CONTACT_URL} external>お問い合わせ</TextLink> : null}
     </Dialog>
   </section>
