@@ -571,6 +571,11 @@ describe('削除済みの紹介者の振込用CSV除外と画面合計・除外�
     expect(download.status).toBe(200);
     expect(data.csvAmount + (data.excludedDeletedAmount ?? 0) + data.receivedDeletedAmount + data.failedDeletedAmount).toBe(8000);
     expect(data.receivedDeletedAmount).toBe(['received','legacy-export'].includes(when) ? 3000 : 0);
+    // 振込データの行を外した時だけ記録し、普通の書き出しを操作履歴の「削除」に数えない。
+    const recorded = (action: string) => (sqlite.raw.prepare('SELECT COUNT(*) AS n FROM audit_events WHERE target_id=? AND action=?').get(batch.id, action) as { n: number }).n;
+    expect(recorded('affiliate.payout.manual_settlement')).toBe(['before-export','prepared'].includes(when) ? 1 : 0);
+    expect(recorded('affiliate.payout.prepared')).toBe(['before-batch','before-export','prepared'].includes(when) ? 1 : 0);
+    expect(sqlite.raw.prepare("SELECT action FROM audit_events WHERE target_id=? AND lower(action) LIKE '%delete%'").all(batch.id)).toEqual([]);
     const resumed = await getClosedAccountSettlement(db,period);
     expect(resumed!.affiliates.find(a=>a.affiliateId==='aff-del')).toMatchObject({code:'deleted-affiliate:aff-del',amount:3000});
     expect([...r2.objects.values()].every(o=>!new TextDecoder().decode(o.bytes).includes('7654321'))).toBe(true);
