@@ -1,4 +1,5 @@
 'use client'
+import { FRIEND_PASSES_TAB_LABEL } from '@/lib/friend-detail-labels'
 
 import ListToolbar from '@/components/shared/list-toolbar'
 
@@ -184,7 +185,7 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
       <KpiCard loading={status === 'loading'} presentation="band" title="期限が近い" value={summary?.expiringIn30d ?? null} unit="枚" detail="30 日以内" />
       <KpiCard loading={status === 'loading'}
         presentation="band" title="引き落としの失敗" value={summary?.billingFailed ?? null} unit="件"
-        detail={summary ? `実課金は未接続（試験：失敗${summary.billingSimulationFailed}・正常解約${summary.billingSimulationCancelled}）` : status === 'error' ? '読み込めませんでした' : null}
+        detail={summary ? '自動の引き落としは準備中です' : status === 'error' ? '読み込めませんでした' : null}
         detailLayout="qualifier"
         help="試験の内訳は券の件数で、復旧済みの請求失敗を除き、解約した券は正常解約として数えます。実課金は未接続なので「—」と表示し、試験の結果と正常解約を実際の引き落とし失敗に含めません。"
         helpDisplay="question"
@@ -206,7 +207,7 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
     <EmptyList
       icon={<Gift aria-hidden="true" />}
       title="まだ回数券・月謝がありません"
-      description="回数券や月謝を作ると、お客さまが券で予約できます。回数券・月謝は、お客さまごとに入れます。店頭で売った物・紙の回数券の引き継ぎは、友だちの詳細の「予約」タブから手で入れられます。"
+      description={`回数券や月謝を作ると、お客さまが券で予約できます。回数券・月謝は、お客さまごとに入れます。店頭で売った物・紙の回数券の引き継ぎは、友だちの詳細の「${FRIEND_PASSES_TAB_LABEL}」タブから手で入れられます。`}
       create={{ label: '回数券・月謝を作る', href: '/booking/passes/new' }}
       canCreate={canEdit}
       filtered={Boolean(query.trim()) || kind !== ''}
@@ -279,7 +280,7 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
     <SaveErrorScope errors={errors}><section className={styles.panel} aria-label="回数券・月謝">
       <div className={styles.noticeRow}>
         <div className={styles.noticeGrow}>
-          <Notice tone="info" compact message="回数券・月謝は、お客さまごとに入れます（店頭で売った物・紙の回数券の引き継ぎは、友だちの詳細の「予約」タブから）。" />
+          <Notice tone="info" compact message={`回数券・月謝は、お客さまごとに入れます（店頭で売った物・紙の回数券の引き継ぎは、友だちの詳細の「${FRIEND_PASSES_TAB_LABEL}」タブから）。`} />
         </div>
         {hasStoreCheckoutPlan ? (
           <Button variant="secondary" href="/restaurant-test/reservations/passes">店頭で回数券を使う</Button>

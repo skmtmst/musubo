@@ -89,7 +89,7 @@ it('閲覧のみでは付与窓を開かず送信しない', () => {
  expect(plans.grant).not.toHaveBeenCalled()
 })
 
-it('窓を開き直した新しい付与には、同じ内容でも新しいキーを使う', async () => {
+it('別の付与窓では同じ入力にも別のキーを発行する', async () => {
  plans.list.mockResolvedValue({ data: { items: [{ id: 'plan-a', name: '券', status: 'on_sale', kind: 'ticket', count: 10, validDays: 180, menuIds: [] }], total: 1 } })
  plans.grant.mockRejectedValue(new Error('offline'))
  const initial = { action: 'give', id: '__new__' } as const
