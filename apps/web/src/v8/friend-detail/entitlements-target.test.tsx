@@ -116,7 +116,7 @@ it('持っている券の回数を足す窓は、販売中の券があっても�
  api.operate.mockResolvedValue({ success: true })
  render(<EntitlementDialog {...props} initial={{ action: 'give', id: 'ticket-1' }} />)
  const dialog = await screen.findByRole('dialog')
- await waitFor(() => expect(within(dialog).queryByText('販売中の券を読み込んでいます')).toBeNull())
+ await waitFor(() => expect(within(dialog).queryByLabelText('販売中の券を読み込んでいます')).toBeNull())
  fireEvent.change(within(dialog).getByLabelText('回数'), { target: { value: '3' } })
  fireEvent.change(within(dialog).getByLabelText('理由'), { target: { value: '買い足し' } })
  fireEvent.click(within(dialog).getByRole('button', { name: '回数券を渡す' }))
@@ -137,15 +137,33 @@ it('販売中の券を読み込めなくても、持っている券には回数�
  await waitFor(() => expect(api.operate).toHaveBeenCalledTimes(1))
 })
 
-it('読み込み中は、手で入れた内容で新しい券を渡さない', async () => {
- plans.list.mockReturnValue(new Promise(() => {}))
+it('販売中の券がそろうまで手で入れる欄を出さず、渡すこともできない', async () => {
+ let finish: (value: unknown) => void = () => {}
+ plans.list.mockReturnValue(new Promise((resolve) => { finish = resolve }))
  render(<EntitlementDialog {...props} initial={{ action: 'give', id: '__new__' }} />)
  const dialog = await screen.findByRole('dialog')
- fireEvent.change(within(dialog).getByLabelText('回数券の名前'), { target: { value: '紙の券' } })
- fireEvent.change(within(dialog).getByLabelText('回数'), { target: { value: '3' } })
- fireEvent.change(within(dialog).getByLabelText('理由'), { target: { value: '引き継ぎ' } })
+ expect(within(dialog).getByLabelText('販売中の券を読み込んでいます')).toBeTruthy()
+ for (const label of ['回数券の名前', '回数', '期限', '理由']) expect(within(dialog).queryByLabelText(label)).toBeNull()
  fireEvent.click(within(dialog).getByRole('button', { name: '回数券を渡す' }))
+ finish({ data: { items: [salePlan], total: 1 } })
+ await screen.findByText('渡した日から 180 日')
+ expect(within(dialog).getByLabelText('理由')).toBeTruthy()
  expect(api.grant).not.toHaveBeenCalled()
+ expect(plans.grant).not.toHaveBeenCalled()
+})
+
+it('読み込めずに手で入れ始めた内容は、読み直しても販売中の券に替わらない', async () => {
+ plans.list.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ data: { items: [salePlan], total: 1 } })
+ render(<EntitlementDialog {...props} initial={{ action: 'give', id: '__new__' }} />)
+ const dialog = await screen.findByRole('dialog')
+ await within(dialog).findByText('販売中の券を読み込めませんでした')
+ fireEvent.change(within(dialog).getByLabelText('回数券の名前'), { target: { value: '紙の3回券' } })
+ fireEvent.change(within(dialog).getByLabelText('理由'), { target: { value: '紙の引き継ぎ' } })
+ fireEvent.click(within(dialog).getByRole('button', { name: /読み込む|試す/ }))
+ await waitFor(() => expect(plans.list).toHaveBeenCalledTimes(2))
+ await waitFor(() => expect((within(dialog).getByLabelText('回数券の名前') as HTMLInputElement).value).toBe('紙の3回券'))
+ expect(within(dialog).queryByText('渡した日から 180 日')).toBeNull()
+ fireEvent.click(within(dialog).getByRole('button', { name: '回数券を渡す' }))
  expect(plans.grant).not.toHaveBeenCalled()
 })
 
