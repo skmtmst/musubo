@@ -8,7 +8,6 @@
 - [デリバリーの結果が分からない注文の印と、確かめた結果の記録の修正履歴](release-log/unreleased/720-kenta-delivery-unknown-followup-1223.md)
 - [デリバリーの注文が二重に届くのを防ぐ修正履歴](release-log/unreleased/720-kenta-delivery-unknown-result-1223.md)
 - [外部部品の安全対策版への更新履歴](release-log/unreleased/720-kenta-deps-security.md)
-- [一部を返金した予約の支払い表示と絞り込みの修正履歴](release-log/unreleased/0000-kenta-partial-refund-display.md)
 - [認め直して却下し直した成果の、締めと差し引きの修正履歴](release-log/unreleased/0000-kenta-payout-rereject.md)
 - [紹介者の成果を締めるときの対象の確かめの修正履歴](release-log/unreleased/0000-kenta-payout-close-target.md)
 - [紹介者への支払いの確定した分の一覧の追加履歴](release-log/unreleased/0000-kenta-payout-settled-list.md)
@@ -2495,7 +2494,6 @@
 - [過去の予約台帳の案内帯と見出しの間隔を整えた反映履歴](release-log/unreleased/720-kenta-rollback-guide-1228.md) — 反映履歴、確認 2026-12-28。
 - [予約の返金操作の権限表示と二重送信防止](release-log/unreleased/618-kenta-money-refund-lock-1221.md)
 - [顧客削除後の返金要対応の反映履歴](release-log/unreleased/614-kenta-money-purge-refund.md) — 反映履歴。
-- [返金の窓を720pxの2列にした反映履歴](release-log/unreleased/0000-kenta-refund-popup.md) — 反映履歴、確認 2026-12-26。
 - [同じ締めの銀行用CSVの二重作成・書き出し防止の反映履歴](release-log/unreleased/0000-kenta-payout-single-batch.md) — 反映履歴、確認 2026-12-24。
 - [差し引きの繰り越し・返す分と振込額の照合の反映履歴](release-log/unreleased/0000-kenta-payout-carry.md) — 反映履歴、確認 2026-12-24。
 - [締めを止めている成果の一覧とやり直しの反映履歴](release-log/unreleased/0000-kenta-payout-fix-entry.md) — 反映履歴、確認 2026-12-24。
@@ -2506,7 +2504,6 @@
 
 - [紹介者への振込CSVの受け取り修正](release-log/unreleased/0000-kenta-payout-receive.md) — 反映履歴、確認 2026-12-30。
 
-- [返金の安全性の修正](release-log/unreleased/0000-kenta-refund-safety.md) — 反映履歴、確認 2026-12-30。
 - [返金の窓を720pxの2列にした反映履歴](release-log/unreleased/735-kenta-refund-popup.md) — 反映履歴、確認 2026-12-26。
 
 - [返金の安全性の修正](release-log/unreleased/735-kenta-refund-safety.md) — 反映履歴、確認 2026-12-30。
