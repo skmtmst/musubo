@@ -384,4 +384,57 @@ describe('W5 durable reminder delivery',()=>{
   expect(state.rows[0].status).toBe('pending');
   expect(state.rows[1].status).toBe('sent');
  });
+
+ test('uses status and scheduled_at range index while accurately filtering mixed timezones up to +14:00', async () => {
+  const state = {
+   rows: [
+    dueRow({ id: 'due-plus14', booking_id: 'b-p14', starts_at: '2026-05-12T10:00:00Z', scheduled_at: '2026-05-10T09:30:00+14:00' }),
+    dueRow({ id: 'future-plus14', booking_id: 'b-fp14', starts_at: '2026-05-12T10:00:00Z', scheduled_at: '2026-05-10T10:30:00+14:00' }),
+    dueRow({ id: 'due-minus12', booking_id: 'b-m12', starts_at: '2026-05-12T10:00:00Z', scheduled_at: '2026-05-09T07:00:00-12:00' }),
+    dueRow({ id: 'future-minus12', booking_id: 'b-fm12', starts_at: '2026-05-12T10:00:00Z', scheduled_at: '2026-05-09T09:00:00-12:00' }),
+    dueRow({ id: 'far-future-utc', booking_id: 'b-far', starts_at: '2026-06-01T10:00:00Z', scheduled_at: '2026-05-30T09:00:00Z' }),
+   ],
+  };
+  const db = dueDB(state);
+  const item = opened.at(-1)!;
+  let capturedDueQuery: { sql: string; args: unknown[] } | null = null;
+  const originalPrepare = db.prepare.bind(db);
+  vi.spyOn(db, 'prepare').mockImplementation((sql: string) => {
+   const statement = originalPrepare(sql);
+   if (!sql.includes('SELECT r.id') || !sql.includes('FROM event_booking_reminders r')) {
+    return statement;
+   }
+   const originalBind = statement.bind.bind(statement);
+   statement.bind = (...args: unknown[]) => {
+    capturedDueQuery = { sql, args };
+    return originalBind(...args);
+   };
+   return statement;
+  });
+
+  const sender = vi.fn(async () => undefined);
+  const result = await processDueEventReminders(db, {
+   now: new Date('2026-05-09T20:00:00Z'),
+   sender,
+  });
+
+  expect(result).toEqual({ sent: 2, failed: 0 });
+  expect(state.rows.find(r => r.id === 'due-plus14')?.status).toBe('sent');
+  expect(state.rows.find(r => r.id === 'due-minus12')?.status).toBe('sent');
+  expect(state.rows.find(r => r.id === 'future-plus14')?.status).toBe('pending');
+  expect(state.rows.find(r => r.id === 'future-minus12')?.status).toBe('pending');
+  expect(state.rows.find(r => r.id === 'far-future-utc')?.status).toBe('pending');
+
+  expect(capturedDueQuery).not.toBeNull();
+  const plan = item.raw
+   .prepare(`EXPLAIN QUERY PLAN ${capturedDueQuery!.sql}`)
+   .all(...(capturedDueQuery!.args as Parameters<ReturnType<typeof item.raw.prepare>['all']>)) as Array<{ detail: string }>;
+  expect(
+   plan.some(
+    step =>
+     step.detail.includes('idx_event_booking_reminders_status_scheduled')
+     && step.detail.includes('scheduled_at<?'),
+   ),
+  ).toBe(true);
+ });
 });
