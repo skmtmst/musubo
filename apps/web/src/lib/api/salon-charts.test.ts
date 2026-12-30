@@ -87,7 +87,9 @@ describe('salonChartsApi クライアント契約', () => {
       mimeType: 'image/webp',
       filename: 'after.webp',
     })
-    expect(calls[6]?.url).toContain('/api/friends/friend-1/salon-chart-photos?filename=after.webp')
+    expect(calls[6]?.url).toContain('/api/friends/friend-1/salon-chart-photos')
+    expect(calls[6]?.url).not.toContain('filename=')
+    expect(new Headers(calls[6]?.init?.headers).get('X-Filename')).toBe('after.webp')
     expect(calls[6]?.init?.method).toBe('POST')
     expect(new Headers(calls[6]?.init?.headers).get('Content-Type')).toBe('image/webp')
 

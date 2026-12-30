@@ -363,14 +363,13 @@ export const salonChartsApi = {
     },
   ) => {
     const query = new URLSearchParams()
-    if (options.filename) query.set('filename', options.filename)
     if (options.accountId) query.set('accountId', options.accountId)
     const suffix = query.size > 0 ? `?${query.toString()}` : ''
     return fetchApi<ApiResponse<{ photo: SalonChartUploadedPhoto; scanStatus: SalonChartPhotoScanStatus }>>(
       `/api/friends/${encodeURIComponent(friendId)}/salon-chart-photos${suffix}`,
       {
         method: 'POST',
-        headers: { 'Content-Type': options.mimeType },
+        headers: { 'Content-Type': options.mimeType, ...(options.filename ? { 'X-Filename': encodeURIComponent(options.filename) } : {}) },
         body: file,
         signal: options.signal,
         accountId: options.accountId,
