@@ -70,3 +70,26 @@ it('共用顧客のメモと点数を初期化して削除を続行する',async
  expect(await del(db,'buyer2')).toMatchObject({ok:{deleted:true}});
  expect(await db.prepare("SELECT score,metadata FROM friends WHERE id='deleted-customer:acc1'").first()).toMatchObject({score:0,metadata:'{}'});
 },T);
+
+it('外部受信の同じ注文を再登録後に再送',async()=>{const f=await setup();mf=f.mf;const {db}=f;const app=appOf(db,conversions);
+ await db.prepare("UPDATE conversion_points SET ingest_secret_encrypted=? WHERE id='cp'").bind(await encryptWebhookSecret('sec',{current:KEY} as any)).run();
+ const join=async()=>{const fr=await upsertFriend(db,{lineUserId:'U-re',lineAccountId:'acc1',displayName:'再'} as any);await recordRefTracking(db,{refCode:'refA',friendId:fr.id});return fr.id;};
+ const send=async()=>{const body=JSON.stringify({timestamp:Math.floor(Date.now()/1000),nonce:crypto.randomUUID().replaceAll('-',''),lineUserId:'U-re',sourceEventId:'order-77',value:1000});
+  const r=await app.request('/api/conversions/ingest/cp',{method:'POST',headers:{'content-type':'application/json','X-Conversion-Signature':await hmac('sec',body)},body});return {s:r.status,b:await r.json()};};
+ const mine=()=>all(db,"SELECT id,friend_id,affiliate_id,approval_status,idempotency_key FROM conversion_events WHERE id NOT LIKE 'e\\_%' ESCAPE '\\'");
+ const id=await join();const a=await send(),b=await send();const before=await mine();
+ await setConversionApproval(db,String((before[0] as any).id),'approved');const p0=await previewAffiliateAccountSettlement(db,period);
+ const d=await del(db,id);const c=await send();const id2=await join();const e=await send();const e2=await send();const after=await mine();
+ for(const x of after as any[]) if(x.approval_status==='pending') await setConversionApproval(db,x.id,'approved');
+ const p1=await previewAffiliateAccountSettlement(db,period);
+ log('A3',{a,b,before,d,resendNoFriend:c,resendAfterRejoin:e,e2,after,net0:p0,net1:p1,id,id2});
+},T);
+it('注文番号の匿名照合値でも同じ注文の警告を出せる',async()=>{
+ const f=await setup();mf=f.mf;const {db}=f;const {expect}=await import('vitest');const {getConversionApprovalQueue}=await import('@line-crm/db');
+ expect(await del(db,'buyer')).toMatchObject({ok:{deleted:true}});
+ const event=await trackConversion(db,{conversionPointId:'cp',friendId:'buyer2',idempotencyKey:'different-source-key',metadata:JSON.stringify({orderNumber:'ERASE-ME-order'})});
+ await db.prepare("UPDATE conversion_events SET affiliate_id='afA',approval_status='pending' WHERE id=?").bind(event.id).run();
+ const queue=await getConversionApprovalQueue(db,{scope:{allowedAccountIds:['acc1'],includeUnassigned:false},status:'pending',identityKeySql:'friends.id'});
+ expect(queue.find(row=>row.eventId===event.id)?.sameOrderDuplicate).toBe(true);
+ expect(queue.filter(row=>row.friendId.startsWith('deleted-customer:')).every(row=>row.orderNumber===null)).toBe(true);
+},T);

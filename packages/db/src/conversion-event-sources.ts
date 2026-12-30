@@ -1,3 +1,4 @@
+import { customerDeletionDigest } from './customer-deletion-digest.js';
 import { logger } from '@line-crm/shared/server';
 import { jstNow } from './utils.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
@@ -209,12 +210,15 @@ export async function reverseSourceConversions(db: D1Database, input: {
   lineAccountId: string; sourceType: 'reservation_confirmed' | 'ec_order_confirmed';
   bookingId?: string; orderNumber?: string; friendId?: string | null;
 }): Promise<number> {
+  const tenant=await db.prepare('SELECT tenant_id FROM line_accounts WHERE id=?').bind(input.lineAccountId).first<{tenant_id:string}>();
+  const retained= input.sourceType==='ec_order_confirmed' && await db.prepare("SELECT 1 FROM conversion_events ce JOIN friends f ON f.id=ce.friend_id WHERE f.line_account_id=? AND f.id LIKE 'deleted-customer:%' LIMIT 1").bind(input.lineAccountId).first();
+  const digest=retained && input.orderNumber ? await customerDeletionDigest('order-number',tenant?.tenant_id ?? DEFAULT_TENANT_ID,input.orderNumber) : '';
   const match = input.sourceType === 'reservation_confirmed'
     ? "(json_extract(CASE WHEN json_valid(ce.metadata) THEN ce.metadata ELSE '{}' END, '$.bookingId') = ? OR ce.idempotency_key = ?)"
-    : "json_extract(CASE WHEN json_valid(ce.metadata) THEN ce.metadata ELSE '{}' END, '$.orderNumber') = ?";
+    : "json_extract(CASE WHEN json_valid(ce.metadata) THEN ce.metadata ELSE '{}' END, '$.orderNumber') IN (?,?)";
   const bindings = input.sourceType === 'reservation_confirmed'
     ? [input.bookingId ?? '', `cvsrc:reservation_confirmed:${(input.bookingId ?? '').slice(0, 120)}`]
-    : [input.orderNumber ?? ''];
+    : [input.orderNumber ?? '',digest];
   if ((input.sourceType === 'reservation_confirmed' && !input.bookingId) || (input.sourceType === 'ec_order_confirmed' && !input.orderNumber)) return 0;
   const result = await db.prepare(`INSERT OR IGNORE INTO conversion_event_reversals
     (id, conversion_event_id, kind, reason, actor_id, actor_name, created_at)
@@ -224,11 +228,11 @@ export async function reverseSourceConversions(db: D1Database, input: {
     JOIN friends f ON f.id = ce.friend_id
     WHERE cp.reversal_policy = 'source_cancelled' AND cp.event_type = ?
       AND f.line_account_id = ? AND (cp.line_account_id IS NULL OR cp.line_account_id = ?)
-      AND (? IS NULL OR ce.friend_id = ?) AND ${match}
+      AND (? IS NULL OR ce.friend_id = ? OR (ce.friend_id LIKE 'deleted-customer:%' AND ? <> '' AND json_extract(CASE WHEN json_valid(ce.metadata) THEN ce.metadata ELSE '{}' END,'$.orderNumber')=?)) AND ${match}
       AND NOT EXISTS (SELECT 1 FROM conversion_event_reversals r WHERE r.conversion_event_id = ce.id AND r.kind = 'reverse'
         AND NOT EXISTS (SELECT 1 FROM conversion_event_reversals newer WHERE newer.conversion_event_id = r.conversion_event_id
           AND (newer.created_at > r.created_at OR (newer.created_at = r.created_at AND newer.rowid > r.rowid))))`)
     .bind(jstNow(), input.sourceType, input.lineAccountId, input.lineAccountId,
-      input.friendId ?? null, input.friendId ?? null, ...bindings).run();
+      input.friendId ?? null, input.friendId ?? null, digest,digest, ...bindings).run();
   return Number(result.meta?.changes ?? 0);
 }

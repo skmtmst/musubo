@@ -52,7 +52,7 @@ export function friendDeletionCondition(table: string, seen = new Set<string>(),
     const inner = friendDeletionCondition(ref.parent, next, preserveRewards);
     if (inner !== '0') conditions.push(`EXISTS (SELECT 1 FROM ${q(ref.parent)} WHERE ${inner} AND ${ref.columns.map(col => `${q(ref.parent)}.${q(col.parentColumn)} = ${q(table)}.${q(col.column)}`).join(' AND ')})`);
   }
-  return conditions.length ? `(${conditions.join(' OR ')})` : '0';
+  return conditions.length ? `(${conditions.join(' OR ')})${preserveRewards && table === 'engagement_events' ? " AND source <> 'affiliate_conversion'" : ''}` : '0';
 }
 const responseConditions: Record<string, string> = {
   form_submissions: 'id = ?1',
@@ -282,9 +282,18 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
         ...(graph[snapshot.table]?.references.flatMap(ref => ref.columns.map(col => col.column)) ?? []),
         ...RETENTION_R2_KEY_COLUMNS.filter(entry => entry.table === snapshot.table).map(entry => entry.column)];
       const columns = [...new Set(preserveRewards && CUSTOMER_REWARD_TABLES.has(snapshot.table) ? Object.keys(first ?? {}).filter(col => col !== '_delete_rowid') : candidates)].filter(col => first && Object.hasOwn(first, col));
-      if (columns.length) statements.push(guard(`NOT EXISTS (SELECT 1 FROM json_each(?) expected LEFT JOIN ${q(snapshot.table)} actual
-        ON actual.rowid = json_extract(expected.value,'$.rowid') WHERE ${columns.map(col => `actual.${q(col)} IS NOT json_extract(expected.value,'$.values.${col}')`).join(' OR ')})`,
-        [JSON.stringify(snapshot.rows.map(row => ({ rowid: row._delete_rowid, values: Object.fromEntries(columns.map(col => [col, row[col] ?? null])) })))]));
+      if(columns.length){
+        let chunk: unknown[]=[];let bytes=2;
+        const flush=()=>{if(!chunk.length)return;statements.push(guard(`NOT EXISTS (SELECT 1 FROM json_each(?) expected LEFT JOIN ${q(snapshot.table)} actual
+          ON actual.rowid = json_extract(expected.value,'$.rowid') WHERE ${columns.map(col => `actual.${q(col)} IS NOT json_extract(expected.value,'$.values.${col}')`).join(' OR ')})`,[JSON.stringify(chunk)]));chunk=[];bytes=2;};
+        for(const row of snapshot.rows){
+          const expected={rowid:row._delete_rowid,values:Object.fromEntries(columns.map(col=>[col,row[col] ?? null]))};
+          const size=new TextEncoder().encode(JSON.stringify(expected)).length+1;
+          if(bytes+size>512_000)flush();
+          chunk.push(expected);bytes+=size;
+        }
+        flush();
+      }
     }
     if(stampDeletion)statements.push(...stampDeletion.statements);
     const byTable = new Map(snapshots.map(snapshot => [snapshot.table, snapshot]));
@@ -310,11 +319,12 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       statements.push(db.prepare(`DELETE FROM rt_reservation_event_receipts WHERE event_id IN (${generatedEvents})`).bind(reservationVersions));
       statements.push(db.prepare(`DELETE FROM rt_reservation_events WHERE id IN (${generatedEvents})`).bind(reservationVersions));
       statements.push(...financialRedactionStatements(db,target.accountId,target.id,(byTable.get('bookings')?.rows ?? []).map(row=>String(row.id))));
-      if (preserveRewards) statements.push(...preserveCustomerRewards(db,target.accountId,target.id,byTable.get('conversion_events')?.rows ?? [],guard));
+      if (preserveRewards) statements.push(db.prepare("UPDATE engagement_events SET subject_user_id=CASE WHEN subject_friend_id=?1 THEN NULL ELSE subject_user_id END, actor_user_id=CASE WHEN actor_friend_id=?1 THEN NULL ELSE actor_user_id END, subject_friend_id=CASE WHEN subject_friend_id=?1 THEN NULL ELSE subject_friend_id END, actor_friend_id=CASE WHEN actor_friend_id=?1 THEN NULL ELSE actor_friend_id END WHERE source='affiliate_conversion' AND (subject_friend_id=?1 OR actor_friend_id=?1)").bind(target.id));
+      if (preserveRewards) statements.push(...await preserveCustomerRewards(db,target.accountId,target.id,byTable.get('conversion_events')?.rows ?? [],guard));
       const affiliateCondition = conditions.affiliates;
       // 承認済み保持表以外へスキーマを増やさず、既に NULL を許す参照を解除する。紹介者の名前とコードも除く。
       statements.push(db.prepare(`UPDATE conversion_events SET affiliate_id = NULL, affiliate_code = NULL
-        WHERE affiliate_id IN (SELECT id FROM affiliates WHERE ${affiliateCondition}) AND ${liveCustomerCondition('conversion_events')}`).bind(...(affiliateCondition.includes('?3') ? params : [params[0]])));
+        WHERE affiliate_id IN (SELECT id FROM affiliates WHERE ${affiliateCondition}) AND ${liveCustomerCondition('conversion_events').replace('conversion_events.id','conversion_events.friend_id')}`).bind(...(affiliateCondition.includes('?3') ? params : [params[0]])));
       const removed = `SELECT id FROM affiliates WHERE ${affiliateCondition}`;
       statements.push(db.prepare(`UPDATE affiliate_attribution_decisions
         SET affiliate_id = CASE WHEN affiliate_id IN (${removed}) THEN NULL ELSE affiliate_id END,
@@ -325,7 +335,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
               ELSE candidate.value END)) FROM json_each(candidates_json) candidate)
         WHERE (affiliate_id IN (${removed}) OR EXISTS (SELECT 1 FROM json_each(candidates_json) candidate
           WHERE json_extract(candidate.value, '$.affiliateId') IN (${removed})))
-          AND NOT EXISTS (SELECT 1 FROM conversion_events retained WHERE retained.id=affiliate_attribution_decisions.conversion_event_id AND NOT (${liveCustomerCondition('retained')}))`)
+          AND NOT EXISTS (SELECT 1 FROM conversion_events retained WHERE retained.id=affiliate_attribution_decisions.conversion_event_id AND NOT (${liveCustomerCondition('retained').replace('retained.id','retained.friend_id')}))`)
         .bind(...(affiliateCondition.includes('?3') ? params : [params[0]])));
     }
     for (const table of childFirst(Object.keys(conditions))) {

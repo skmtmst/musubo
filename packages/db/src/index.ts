@@ -1394,3 +1394,5 @@ export {
 export { settleOpenShortfalls } from './mileage/index.js';
 
 export { deletedCustomerId, isDeletedCustomerId, liveCustomerCondition } from './deleted-customer.js';
+
+export { customerDeletionDigest } from './customer-deletion-digest.js';

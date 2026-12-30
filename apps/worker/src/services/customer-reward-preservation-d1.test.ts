@@ -18,7 +18,7 @@ it('金融保持のSQLを実ローカルD1のEXPLAINでも処理できる', asyn
       queries.push({ sql, values });
       return db.prepare(sql).bind(...values);
     };
-    preserveCustomerRewards(trace, 'acc1', 'buyer', await all(db, "SELECT * FROM conversion_events WHERE friend_id='buyer'"), guard);
+    await preserveCustomerRewards(trace, 'acc1', 'buyer', await all(db, "SELECT * FROM conversion_events WHERE friend_id='buyer'"), guard);
     expect(queries.length).toBeGreaterThan(0);
     for (const query of queries) {
       const plan = await db.prepare(`EXPLAIN QUERY PLAN ${query.sql}`).bind(...query.values).all<{ detail: string }>();

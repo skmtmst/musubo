@@ -14,3 +14,8 @@ it('内部顧客を指定する個別操作を入口で拒否する',async()=>{
  expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:'{"friendId":"ordinary"}'})).status).toBe(200);
  expect(writes).toBe(1);
 });
+it('content-typeのないJSONやフォーム指定も拒否する',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',c=>c.json({ok:true}));
+ expect((await app.request('/api/action',{method:'POST',body:'{"targetFriendId":"deleted-customer:a"}'})).status).toBe(404);
+ expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:'friendId=deleted-customer%3Aa'})).status).toBe(404);
+});

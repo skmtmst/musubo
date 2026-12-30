@@ -1,3 +1,5 @@
+import { customerDeletionDigest } from './customer-deletion-digest.js';
+import { isDeletedCustomerId } from './deleted-customer.js';
 import { sqlIdSet } from './id-queries.js';
 import { ATTRIBUTION_WINDOW_DAYS } from './affiliate-attribution.js';
 import { boundedListLimit, nonNegativeListOffset } from './utils.js';
@@ -900,7 +902,7 @@ export async function getConversionApprovalQueue(
          HAVING COUNT(*) >= 2
        )
        SELECT
-         ce.id AS event_id,
+         ce.id AS event_id, ce.conversion_point_id AS point_id, ce.tenant_id AS tenant_id,
          ce.created_at AS created_at,
          ce.friend_id AS friend_id,
          friends.display_name AS friend_name,
@@ -977,6 +979,7 @@ export async function getConversionApprovalQueue(
     )
     .bind(status, ...(opts.scope.allowedAccountIds.length ? sqlIdSet(opts.scope.allowedAccountIds).binds : []), limit, offset)
     .all<{
+      point_id: string; tenant_id: string | null;
       event_id: string;
       created_at: string;
       friend_id: string;
@@ -1000,6 +1003,15 @@ export async function getConversionApprovalQueue(
       reward_entry_status: string | null;
     }>();
 
+  for(const row of result.results){
+   if(!row.order_number || isDeletedCustomerId(row.friend_id) || !row.line_account_id)continue;
+   const retained=await db.prepare(`SELECT 1 FROM conversion_events ce JOIN friends f ON f.id=ce.friend_id WHERE ce.conversion_point_id=? AND f.line_account_id=? AND f.id LIKE 'deleted-customer:%' LIMIT 1`).bind(row.point_id,row.line_account_id).first();
+   if(!retained)continue;
+   const tenant=row.tenant_id ?? (await db.prepare('SELECT tenant_id FROM line_accounts WHERE id=?').bind(row.line_account_id).first<{tenant_id:string}>())?.tenant_id ?? '';
+   const digest=await customerDeletionDigest('order-number',tenant,row.order_number);
+   const duplicate=await db.prepare(`SELECT 1 FROM conversion_events ce JOIN friends f ON f.id=ce.friend_id WHERE ce.conversion_point_id=? AND f.line_account_id=? AND ce.affiliate_id IS NOT NULL AND json_valid(ce.metadata) AND json_extract(ce.metadata,'$.orderNumber')=? LIMIT 1`).bind(row.point_id,row.line_account_id,digest).first();
+   if(duplicate)row.same_order_flag=1;
+  }
   return result.results.map((r) => ({
     eventId: r.event_id,
     createdAt: r.created_at,
@@ -1017,7 +1029,7 @@ export async function getConversionApprovalQueue(
     offerActionsIncomplete: r.offer_actions_incomplete === 1,
     lineAccountId: r.line_account_id,
     lineAccountName: r.line_account_name,
-    orderNumber: r.order_number,
+    orderNumber: isDeletedCustomerId(r.friend_id) ? null : r.order_number,
     orderStatus: r.order_status,
     sameOrderDuplicate: r.same_order_flag === 1,
     rewardAmount: r.reward_amount_minor == null ? null : Number(r.reward_amount_minor),

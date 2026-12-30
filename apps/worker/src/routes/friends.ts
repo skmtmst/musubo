@@ -1,3 +1,4 @@
+import { deletedCustomerWriteBoundary } from '../middleware/deleted-customer-write.js';
 import { getFriendStore } from './friends-store.js';
 import { registerFriendDeliveryConsents } from './friend-delivery-consents.js';
 
@@ -23,6 +24,7 @@ export { requireVisibleFriend } from './friends-definition.js';
 // 顧客が依頼した消去だけを扱い、ブロック解除・友だち解除では呼ばない。
 friends.delete('/api/friends/:id/data', requireRole('owner', 'admin'), denyReadOnly(), requireIrreversibleConfirmation('delete-friend-data'), delete__api_friends_id_data_1);
 
+friends.use('/api/friends/*', deletedCustomerWriteBoundary);
 registerFriendDeliveryConsents(friends, requireVisibleFriend);
 
 // 機能3の正規URL。旧 /api/saved-searches は互換口として残す。

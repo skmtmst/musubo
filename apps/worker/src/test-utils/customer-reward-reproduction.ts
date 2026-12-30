@@ -7,6 +7,9 @@ import { deleteCustomerData as now } from '../services/customer-data-deletion.js
 const deleteCustomerData=now;
 export const LOG=process.env.REVIEW_LOG!;
 export const log=(name:string,v:any)=>{
+ if(name==='A3'){expect(v.d.ok?.deleted).toBe(true);expect(v.after).toHaveLength(v.before.length);}
+ if(name==='E1'||name==='E2'){expect(v.d.ok?.deleted).toBe(true);expect(v.m1).toHaveLength(1);expect(v.n1).toEqual(v.n0);}
+ if(name==='E3'){expect(v.d.ok?.deleted).toBe(true);expect(v.after[0].rev).toBe(1);}
  if(['A1','A2','A7'].includes(name)){
   if(name==='A1')expect(v.r1.ok?.deleted).toBe(true);
   if(name==='A2')expect(v.r.ok?.deleted).toBe(true);
