@@ -38,7 +38,7 @@ import { BookingGapSections } from '@/v8/booking-gap/public/booking-gap-sections
 
 import { SeriesHost } from '@/v8/booking-gap/public/series-host/index'
 
-import Button from '@/components/shared/button'
+import Button, { ButtonRow } from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import ListToolbar from '@/components/shared/list-toolbar'
@@ -636,7 +636,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
               : undefined
           }
           footer={activeBooking ? (
-            <>
+            <ButtonRow>
               {/* 絵 Nx1kq の言葉（日時を変える）。来店にするを並べても 360 の帯で 1 行に収める。 */}
               <Button href={`/booking/bookings/detail?id=${encodeURIComponent(activeBooking.id)}`} variant="secondary">
                 日時を変更する
@@ -652,7 +652,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
                   この人と話す
                 </Button>
               ) : null}
-            </>
+            </ButtonRow>
           ) : undefined}
         >
           {activeBooking ? (

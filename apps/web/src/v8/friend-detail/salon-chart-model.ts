@@ -333,10 +333,17 @@ export function validateSalonChartPhotoFile(
   return { ok: true, mimeType }
 }
 
-function visibilityLabel(scope: SalonChartVisibilityScope): string {
+export function visibilityScopeLabel(scope: SalonChartVisibilityScope): string {
   return scope === 'assigned_and_managers'
     ? '担当スタッフとオーナー・管理者のみ'
     : 'この店舗のスタッフ全員（お客さまには非公開）'
+}
+
+/** 読むだけの欄に出す来店日表記（「2026年8月18日（火）」）を作る。 */
+export function formatReadOnlyVisitDate(visitDate: string): string {
+  const trimmed = visitDate.trim()
+  if (!trimmed) return '未設定'
+  return formatChartListDate(trimmed).full
 }
 
 /** 409 版競合時の「違いを比べる」窓に出す比較行を作る。 */
@@ -351,7 +358,7 @@ export function buildSalonChartConflictLines(
     return staffOptions.find((s) => s.id === id)?.displayName ?? (id === saved.staffId && saved.staffName ? saved.staffName : '担当スタッフ')
   }
   if (draft.visitDate !== saved.visitDate) {
-    lines.push({ kind: 'change', text: `来店日：あなたの入力「${draft.visitDate || '未設定'}」／最新の保存「${saved.visitDate}」` })
+    lines.push({ kind: 'change', text: `来店日：あなたの入力「${draft.visitDate ? formatReadOnlyVisitDate(draft.visitDate) : '未設定'}」／最新の保存「${formatReadOnlyVisitDate(saved.visitDate)}」` })
   }
   const draftTime = buildVisitTimeLabel(draft) ?? ''
   const savedTime = (saved.visitTimeLabel ?? '').trim()
@@ -362,7 +369,7 @@ export function buildSalonChartConflictLines(
     lines.push({ kind: 'change', text: `担当スタッフ：あなたの入力「${staffNameOf(draft.staffId || null)}」／最新の保存「${staffNameOf(saved.staffId)}」` })
   }
   if (draft.visibilityScope !== saved.visibilityScope) {
-    lines.push({ kind: 'change', text: `公開範囲：あなたの入力「${visibilityLabel(draft.visibilityScope)}」／最新の保存「${visibilityLabel(saved.visibilityScope)}」` })
+    lines.push({ kind: 'change', text: `公開範囲：あなたの入力「${visibilityScopeLabel(draft.visibilityScope)}」／最新の保存「${visibilityScopeLabel(saved.visibilityScope)}」` })
   }
   if (draft.menuSummary.trim() !== saved.menuSummary.trim()) {
     lines.push({ kind: 'change', text: `メニュー：あなたの入力「${draft.menuSummary.trim() || 'なし'}」／最新の保存「${saved.menuSummary.trim() || 'なし'}」` })
@@ -397,4 +404,71 @@ export function formatProtectedDraftCopyText(draft: SalonChartDraft): string {
     draft.cautionNote.trim() ? `この日の注意・引き継ぎ：\n${draft.cautionNote}` : '',
   ].filter(Boolean)
   return parts.join('\n\n')
+}
+
+export interface SiblingBoxSample {
+  label: string
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+export interface ZeroGapFinding {
+  direction: 'horizontal' | 'vertical'
+  gap: number
+  first: string
+  second: string
+}
+
+/**
+ * 同じ親コンテナ内の兄弟要素（block / flex / grid を問わず、文字の行と箱・箱と箱・ボタン同士を含む）の
+ * 縦方向・横方向のすき間0（くっつき）を検出する。
+ */
+export function findSiblingZeroGaps(
+  siblings: readonly SiblingBoxSample[],
+  minGapPx: number = 4,
+): ZeroGapFinding[] {
+  const findings: ZeroGapFinding[] = []
+  for (let i = 0; i < siblings.length; i += 1) {
+    const a = siblings[i]!
+    const widthA = a.right - a.left
+    const heightA = a.bottom - a.top
+    if (widthA <= 1 || heightA <= 1) continue
+
+    for (let j = i + 1; j < siblings.length; j += 1) {
+      const b = siblings[j]!
+      const widthB = b.right - b.left
+      const heightB = b.bottom - b.top
+      if (widthB <= 1 || heightB <= 1) continue
+
+      const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
+      const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left)
+
+      if (overlapY > 6) {
+        const hDist = Math.max(a.left - b.right, b.left - a.right)
+        if (hDist >= -0.5 && hDist < minGapPx) {
+          findings.push({
+            direction: 'horizontal',
+            gap: Number(hDist.toFixed(2)),
+            first: a.label,
+            second: b.label,
+          })
+        }
+      }
+
+      if (overlapX > 6) {
+        const vDist = Math.max(a.top - b.bottom, b.top - a.bottom)
+        if (vDist >= -0.5 && vDist < minGapPx) {
+          findings.push({
+            direction: 'vertical',
+            gap: Number(vDist.toFixed(2)),
+            first: a.label,
+            second: b.label,
+          })
+        }
+      }
+    }
+  }
+  return findings
 }

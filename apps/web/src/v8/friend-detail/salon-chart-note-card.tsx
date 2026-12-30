@@ -193,8 +193,9 @@ export default function SalonChartNoteCard({
 
   return (
     <>
-      <Card padding="default" gap="tight">
+      <Card layout="vertical" padding="default" gap="var(--polish-space-field)">
         <CardHeader
+          size="content"
           headingLevel={3}
           title="毎回の注意（固定）"
           help={(

@@ -1,6 +1,7 @@
 'use client'
 
-import { Archive, Lock, Plus } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, type ComponentPropsWithoutRef } from 'react'
+import { Archive, Check, Lock, Plus, X } from 'lucide-react'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
@@ -9,6 +10,7 @@ import DateField from '@/components/shared/date-field'
 import Dialog from '@/components/shared/dialog'
 import { EntityPickerField } from '@/components/shared/entity-picker'
 import { Field, FieldError } from '@/components/shared/form-controls'
+import IconButton from '@/components/shared/icon-button'
 import { InboxHistoryButton } from '@/components/shared/inbox-list'
 import ListState from '@/components/shared/list-state'
 import MediaSlot from '@/components/shared/media-slot'
@@ -42,11 +44,53 @@ import {
   formatChartHeadingTitle,
   formatChartListDate,
   formatProtectedDraftCopyText,
+  formatReadOnlyVisitDate,
   shortBookingCode,
+  visibilityScopeLabel,
 } from './salon-chart-model'
 import SalonChartNoteCard from './salon-chart-note-card'
 import styles from './salon-chart-tab.module.css'
 import { useSalonChartController, type SalonChartTabProps } from './use-salon-chart-controller'
+
+export function syncAutoGrowTextareaHeight(el: HTMLTextAreaElement | null): void {
+  if (!el) return
+  el.style.height = 'auto'
+  if (el.scrollHeight > 0) {
+    const borderOffset = Math.max(0, el.offsetHeight - el.clientHeight)
+    el.style.height = `${el.scrollHeight + borderOffset}px`
+  }
+}
+
+function AutoGrowTextArea(props: ComponentPropsWithoutRef<typeof TextArea>) {
+  const innerRef = useRef<HTMLTextAreaElement | null>(null)
+  const lastWidthRef = useRef<number>(-1)
+
+  const sync = useCallback(() => {
+    syncAutoGrowTextareaHeight(innerRef.current)
+  }, [])
+
+  useLayoutEffect(() => {
+    sync()
+  }, [props.value, props.readOnly, sync])
+
+  useEffect(() => {
+    const el = innerRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    lastWidthRef.current = el.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (!innerRef.current) return
+      const width = innerRef.current.clientWidth
+      if (width !== lastWidthRef.current) {
+        lastWidthRef.current = width
+        syncAutoGrowTextareaHeight(innerRef.current)
+      }
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  return <TextArea {...props} ref={innerRef} />
+}
 
 export default function SalonChartTab(props: SalonChartTabProps) {
   const { friendId, accountId, initialChartId, initialBookingId } = props
@@ -113,13 +157,13 @@ export default function SalonChartTab(props: SalonChartTabProps) {
           skeleton={
             <div className={styles.columns}>
               <div className={styles.leftRail}>
-                <Card padding="default" gap="tight">
+                <Card layout="vertical" padding="default" gap="tight">
                   <div className={styles.skeletonStack}>
                     <Skeleton width="55%" height={20} />
                     <Skeleton width="100%" height={72} />
                   </div>
                 </Card>
-                <Card padding="default" gap="tight">
+                <Card layout="vertical" padding="default" gap="tight">
                   <div className={styles.skeletonStack}>
                     <Skeleton width="45%" height={20} />
                     <Skeleton width="100%" height={68} />
@@ -129,7 +173,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                 </Card>
               </div>
               <div className={styles.rightMain}>
-                <Card padding="roomy" gap="normal">
+                <Card layout="vertical" padding="default" gap="normal">
                   <div className={styles.skeletonStack}>
                     <Skeleton width="48%" height={24} />
                     <Skeleton width="100%" height={36} />
@@ -218,7 +262,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
             }}
           />
 
-          <Card padding="default" gap="normal">
+          <Card layout="vertical" padding="default" gap="var(--polish-space-field)">
             <div className={styles.historyHead}>
               <div className={styles.historyTitleGroup}>
                 <h3 className={styles.historyTitle}>来店履歴</h3>
@@ -359,7 +403,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
         {/* 右列：選択中または新規作成中のカルテ */}
         <div className={styles.rightMain}>
           {detailLoading ? (
-            <Card padding="roomy" gap="normal">
+            <Card layout="vertical" padding="default" gap="normal">
               <DelayedSkeleton
                 loading
                 skeleton={
@@ -438,58 +482,66 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                 <Notice tone="info" density="compact">
                   {`${editorMode.chart.previousStoreLabel ?? `前の店：${editorMode.chart.previousStoreName || '前の店舗'}`}で記録されたカルテのため、閲覧のみできます。`}
                 </Notice>
+              ) : !canEditCurrentRecord && !midEditRestricted && !overview.permissions.readOnly ? (
+                <Notice tone="info" density="compact">
+                  このカルテは閲覧のみできます。
+                </Notice>
               ) : null}
 
               <SaveErrorScope errors={formErrors}>
-                <Card padding="roomy" gap="normal">
+                <Card layout="vertical" padding="default" gap="var(--polish-space-card)">
                   <div className={styles.chartHead}>
-                    <div className={styles.chartTitleGroup}>
+                    <div className={styles.chartHeadTop}>
                       <h3 className={styles.chartTitle} title={headingTitle}>{headingTitle}</h3>
-                      <p className={styles.chartSub}>
-                        <span>{shownTimeSummary}</span>
-                        <span aria-hidden="true">／</span>
-                        <span>{`担当：${currentStaffName}`}</span>
-                        {linkedBookingId ? (
-                          <>
-                            <span aria-hidden="true">／</span>
-                            {isPreviousStoreRecord ? (
-                              <span title={linkedBookingId}>{`予約 ${shortBookingCode(linkedBookingId)}`}</span>
-                            ) : (
-                              <TextLink
-                                inline
-                                href={`/booking/bookings/detail?id=${encodeURIComponent(linkedBookingId)}`}
-                              >
-                                {`予約 ${shortBookingCode(linkedBookingId)}`}
-                              </TextLink>
-                            )}
-                          </>
+                      <div className={styles.badgeRow}>
+                        {isPreviousStoreRecord && editorMode.kind === 'edit' ? (
+                          <StatusBadge tone="neutral">
+                            {editorMode.chart.previousStoreLabel ?? `前の店：${editorMode.chart.previousStoreName || '前の店舗'}`}
+                          </StatusBadge>
                         ) : null}
-                      </p>
+                        <StatusBadge tone="info">お客さま非公開</StatusBadge>
+                      </div>
                     </div>
-                    <div className={styles.badgeRow}>
-                      {isPreviousStoreRecord && editorMode.kind === 'edit' ? (
-                        <StatusBadge tone="neutral">
-                          {editorMode.chart.previousStoreLabel ?? `前の店：${editorMode.chart.previousStoreName || '前の店舗'}`}
-                        </StatusBadge>
+                    <p className={styles.chartSub}>
+                      <span className={styles.chartSubItem}>
+                        <span>{shownTimeSummary}</span>
+                        <span className={styles.chartSubSep} aria-hidden="true">／</span>
+                      </span>
+                      <span className={styles.chartSubItem}>
+                        <span className={styles.chartSubText} title={`担当：${currentStaffName}`}>
+                          {`担当：${currentStaffName}`}
+                        </span>
+                        {linkedBookingId ? (
+                          <span className={styles.chartSubSep} aria-hidden="true">／</span>
+                        ) : null}
+                      </span>
+                      {linkedBookingId ? (
+                        <span className={styles.chartSubItem}>
+                          {isPreviousStoreRecord ? (
+                            <span title={linkedBookingId}>{`予約 ${shortBookingCode(linkedBookingId)}`}</span>
+                          ) : (
+                            <TextLink
+                              inline
+                              href={`/booking/bookings/detail?id=${encodeURIComponent(linkedBookingId)}`}
+                            >
+                              {`予約 ${shortBookingCode(linkedBookingId)}`}
+                            </TextLink>
+                          )}
+                        </span>
                       ) : null}
-                      <StatusBadge tone="info">お客さま非公開</StatusBadge>
-                    </div>
+                    </p>
                   </div>
 
                   <div className={styles.formStack}>
                     <Field
                       label="この記録を見られる人の範囲"
                       optional={false}
-                      readOnly={isPreviousStoreRecord}
                     >
-                      {isPreviousStoreRecord ? (
+                      {!canEditCurrentRecord ? (
                         <TextField
                           readOnly
-                          value={
-                            draft.visibilityScope === 'assigned_and_managers'
-                              ? '担当スタッフとオーナー・管理者のみ'
-                              : 'この店舗のスタッフ全員（お客さまには非公開）'
-                          }
+                          aria-label="この記録を見られる人の範囲"
+                          value={visibilityScopeLabel(draft.visibilityScope)}
                         />
                       ) : (
                         <SaveErrorField names={['visibilityScope']}>
@@ -498,7 +550,6 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                             aria-label="この記録を見られる人の範囲"
                             value={draft.visibilityScope}
                             disabled={saving || archiving || midEditRestricted}
-                            lockedReason={fieldLockReason}
                             options={SALON_CHART_VISIBILITY_OPTIONS}
                             onChange={(next) =>
                               setDraft((prev) => ({
@@ -512,25 +563,37 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                     </Field>
 
                     <SettingsFormRow layout="columns" keepColumns>
-                      <Field label="来店日" required={!isPreviousStoreRecord} readOnly={isPreviousStoreRecord}>
-                        {isPreviousStoreRecord ? (
-                          <TextField readOnly value={draft.visitDate} />
+                      <Field
+                        label="来店日"
+                        required={canEditCurrentRecord}
+                        optional={false}
+                      >
+                        {!canEditCurrentRecord ? (
+                          <TextField
+                            readOnly
+                            aria-label="来店日"
+                            value={formatReadOnlyVisitDate(draft.visitDate)}
+                          />
                         ) : (
                           <SaveErrorField names={['visitDate']}>
                             <DateField
                               aria-label="来店日"
                               value={draft.visitDate}
                               clearable={false}
-                              disabled={saving || archiving || !canEditCurrentRecord}
+                              disabled={saving || archiving}
                               onChange={(next) => setDraft((prev) => ({ ...prev, visitDate: next }))}
                             />
                           </SaveErrorField>
                         )}
                       </Field>
 
-                      <Field label="担当スタッフ" optional readOnly={isPreviousStoreRecord}>
-                        {isPreviousStoreRecord ? (
-                          <TextField readOnly value={currentStaffName} />
+                      <Field label="担当スタッフ" optional={canEditCurrentRecord}>
+                        {!canEditCurrentRecord ? (
+                          <TextField
+                            readOnly
+                            aria-label="担当スタッフ"
+                            value={currentStaffName}
+                          />
                         ) : (
                           <SaveErrorField names={['staffId']}>
                             <EntityPickerField
@@ -542,8 +605,6 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                               items={staffPickerItems}
                               value={draft.staffId}
                               disabled={saving || archiving || midEditRestricted}
-                              lockedReason={fieldLockReason}
-                              readOnly={!canEditCurrentRecord && !fieldLockReason && !midEditRestricted}
                               onChange={(next) => setDraft((prev) => ({ ...prev, staffId: next }))}
                             />
                           </SaveErrorField>
@@ -552,14 +613,14 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                     </SettingsFormRow>
 
                     <SettingsFormRow layout="columns" keepColumns>
-                      <Field label="開始時刻" optional readOnly={isPreviousStoreRecord}>
+                      <Field label="開始時刻" optional={canEditCurrentRecord}>
                         <SaveErrorField names={['visitTimeLabel']}>
                           <TimeFieldV8
                             aria-label="開始時刻"
                             value={draft.startTime}
                             minuteStep={15}
                             readOnly={!canEditCurrentRecord}
-                            disabled={saving || archiving}
+                            disabled={canEditCurrentRecord && (saving || archiving)}
                             onChange={(next) =>
                               setDraft((prev) => ({ ...prev, startTime: next, customTimeLabel: '' }))
                             }
@@ -567,14 +628,14 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                         </SaveErrorField>
                       </Field>
 
-                      <Field label="終了時刻" optional readOnly={isPreviousStoreRecord}>
+                      <Field label="終了時刻" optional={canEditCurrentRecord}>
                         <TimeFieldV8
                           aria-label="終了時刻"
                           value={draft.endTime}
                           minuteStep={15}
                           allowEndOfDay
                           readOnly={!canEditCurrentRecord}
-                          disabled={saving || archiving}
+                          disabled={canEditCurrentRecord && (saving || archiving)}
                           onChange={(next) =>
                             setDraft((prev) => ({ ...prev, endTime: next, customTimeLabel: '' }))
                           }
@@ -584,18 +645,16 @@ export default function SalonChartTab(props: SalonChartTabProps) {
 
                     <Field
                       label="メニュー"
-                      optional
-                      readOnly={isPreviousStoreRecord}
-                      count={{ value: countCodePoints(draft.menuSummary), max: 200 }}
+                      optional={canEditCurrentRecord}
+                      count={canEditCurrentRecord ? { value: countCodePoints(draft.menuSummary), max: 200 } : undefined}
                     >
                       <SaveErrorField names={['menuSummary']}>
                         <TextField
                           value={draft.menuSummary}
-                          maxLength={200}
-                          placeholder="例：カット＋透明感カラー＋超音波TR"
+                          maxLength={canEditCurrentRecord ? 200 : undefined}
+                          placeholder={canEditCurrentRecord ? '例：カット＋透明感カラー＋超音波TR' : undefined}
                           readOnly={!canEditCurrentRecord}
-                          lockedReason={fieldLockReason}
-                          disabled={saving || archiving}
+                          disabled={canEditCurrentRecord && (saving || archiving)}
                           onChange={(event) =>
                             setDraft((prev) => ({ ...prev, menuSummary: event.target.value }))
                           }
@@ -605,19 +664,18 @@ export default function SalonChartTab(props: SalonChartTabProps) {
 
                     <Field
                       label="施術内容"
-                      required={!isPreviousStoreRecord}
-                      readOnly={isPreviousStoreRecord}
-                      count={{ value: countCodePoints(draft.treatmentSummary), max: 4000 }}
+                      required={canEditCurrentRecord}
+                      optional={false}
+                      count={canEditCurrentRecord ? { value: countCodePoints(draft.treatmentSummary), max: 4000 } : undefined}
                     >
                       <SaveErrorField names={['treatmentSummary']}>
-                        <TextArea
+                        <AutoGrowTextArea
                           rows={4}
-                          maxLength={4000}
+                          maxLength={canEditCurrentRecord ? 4000 : undefined}
                           value={draft.treatmentSummary}
-                          placeholder="施術した内容や仕上がりのポイントを入力してください"
+                          placeholder={canEditCurrentRecord ? '施術した内容や仕上がりのポイントを入力してください' : undefined}
                           readOnly={!canEditCurrentRecord}
-                          lockedReason={fieldLockReason}
-                          disabled={saving || archiving}
+                          disabled={canEditCurrentRecord && (saving || archiving)}
                           onChange={(event) =>
                             setDraft((prev) => ({ ...prev, treatmentSummary: event.target.value }))
                           }
@@ -627,19 +685,17 @@ export default function SalonChartTab(props: SalonChartTabProps) {
 
                     <Field
                       label="使った薬剤・配合"
-                      optional
-                      readOnly={isPreviousStoreRecord}
-                      count={{ value: countCodePoints(draft.formulaNote), max: 4000 }}
+                      optional={canEditCurrentRecord}
+                      count={canEditCurrentRecord ? { value: countCodePoints(draft.formulaNote), max: 4000 } : undefined}
                     >
                       <SaveErrorField names={['formulaNote']}>
-                        <TextArea
+                        <AutoGrowTextArea
                           rows={3}
-                          maxLength={4000}
+                          maxLength={canEditCurrentRecord ? 4000 : undefined}
                           value={draft.formulaNote}
-                          placeholder="例：根元：オーシャン 8番（オキシ 4.5%・15分）"
+                          placeholder={canEditCurrentRecord ? '例：根元：オーシャン 8番（オキシ 4.5%・15分）' : undefined}
                           readOnly={!canEditCurrentRecord}
-                          lockedReason={fieldLockReason}
-                          disabled={saving || archiving}
+                          disabled={canEditCurrentRecord && (saving || archiving)}
                           onChange={(event) =>
                             setDraft((prev) => ({ ...prev, formulaNote: event.target.value }))
                           }
@@ -649,8 +705,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
 
                     <Field
                       label="写真（仕上がり・施術前の控え）"
-                      optional={!isPreviousStoreRecord}
-                      readOnly={isPreviousStoreRecord}
+                      optional={canEditCurrentRecord}
                       help="1回の来店につき最大6枚まで追加できます。お客さまには一切公開されません。"
                       error={
                         !isPreviousStoreRecord
@@ -665,52 +720,60 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                           const view = photoStateOf(photo.id)
                           const captionLabel = photo.caption.trim() || photo.filename || `写真 ${index + 1}`
                           return (
-                            <Card key={photo.id} padding="compact" gap="tight">
-                              <div className={styles.photoItem}>
+                            <div key={photo.id} className={styles.photoItem}>
+                              <div className={styles.photoBoxWrap}>
                                 {photo.scanStatus === 'pending' ? (
-                                  <div className={styles.photoFrame} role="status">
-                                    <p className={styles.photoStateText}>検査中</p>
-                                    {editorMode.kind === 'edit' ? (
+                                  <Card layout="media" padding="rows" surface="muted" edge="hairline" overflow="hidden">
+                                    <div className={styles.photoStateBox} role="status">
+                                      <p className={styles.photoStateText}>検査中</p>
+                                      {editorMode.kind === 'edit' ? (
+                                        <Button
+                                          size="compact"
+                                          variant="secondary"
+                                          onClick={() => void handleRefreshPendingPhotos()}
+                                        >
+                                          再確認
+                                        </Button>
+                                      ) : null}
+                                    </div>
+                                  </Card>
+                                ) : photo.scanStatus === 'quarantined' || photo.scanStatus === 'rejected' ? (
+                                  <Card layout="media" padding="rows" surface="muted" edge="hairline" overflow="hidden">
+                                    <div className={styles.photoStateBox}>
+                                      <FieldError id={`salon-chart-photo-blocked-${photo.id}`}>
+                                        安全を確認できませんでした
+                                      </FieldError>
+                                    </div>
+                                  </Card>
+                                ) : view.status === 'loading' ? (
+                                  <Card layout="media" padding="rows" surface="muted" edge="hairline" overflow="hidden">
+                                    <div className={styles.photoFrame} aria-busy="true">
+                                      <Skeleton width="100%" height="100%" />
+                                    </div>
+                                  </Card>
+                                ) : view.status === 'error' || !view.url ? (
+                                  <Card layout="media" padding="rows" surface="muted" edge="hairline" overflow="hidden">
+                                    <div className={styles.photoStateBox}>
+                                      <FieldError id={`salon-chart-photo-error-${photo.id}`}>
+                                        読み込めませんでした
+                                      </FieldError>
                                       <Button
                                         size="compact"
                                         variant="secondary"
-                                        onClick={() => void handleRefreshPendingPhotos()}
+                                        onClick={() => retryPhoto(photo.id)}
                                       >
-                                        再確認
+                                        再試行
                                       </Button>
-                                    ) : null}
-                                  </div>
-                                ) : photo.scanStatus === 'quarantined' || photo.scanStatus === 'rejected' ? (
-                                  <div className={styles.photoFrame}>
-                                    <FieldError id={`salon-chart-photo-blocked-${photo.id}`}>
-                                      安全を確認できませんでした
-                                    </FieldError>
-                                  </div>
-                                ) : view.status === 'loading' ? (
-                                  <div className={styles.photoFrame} aria-busy="true">
-                                    <Skeleton width="100%" height="100%" />
-                                  </div>
-                                ) : view.status === 'error' || !view.url ? (
-                                  <div className={styles.photoFrame}>
-                                    <FieldError id={`salon-chart-photo-error-${photo.id}`}>
-                                      読み込めませんでした
-                                    </FieldError>
-                                    <Button
-                                      size="compact"
-                                      variant="secondary"
-                                      onClick={() => retryPhoto(photo.id)}
-                                    >
-                                      再試行
-                                    </Button>
-                                  </div>
+                                    </div>
+                                  </Card>
                                 ) : (
                                   <Card
                                     as="button"
-                                    padding="none"
-                                    frame="inset"
-                                    surface="inset"
+                                    layout="media"
+                                    padding="rows"
+                                    surface="muted"
+                                    edge="hairline"
                                     overflow="hidden"
-                                    className={styles.photoThumbButton}
                                     aria-label={`「${captionLabel}」を拡大表示`}
                                     onClick={() => setZoomPhotoId(photo.id)}
                                   >
@@ -726,52 +789,50 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                                   </Card>
                                 )}
 
-                                <div className={styles.photoControls}>
-                                  {isPreviousStoreRecord ? (
-                                    <p className={styles.photoCaptionReadOnly} title={captionLabel}>
-                                      {captionLabel}
-                                    </p>
-                                  ) : (
-                                    <>
-                                      <TextField
-                                        value={photo.caption}
-                                        maxLength={100}
-                                        placeholder="説明（例：仕上がり・後ろ姿）"
-                                        aria-label={`写真${index + 1}の説明`}
-                                        readOnly={!canEditCurrentRecord}
-                                        lockedReason={fieldLockReason}
-                                        disabled={saving || archiving}
-                                        onChange={(event) => {
-                                          const value = event.target.value
-                                          setDraft((prev) => ({
-                                            ...prev,
-                                            photos: prev.photos.map((p) =>
-                                              p.id === photo.id ? { ...p, caption: value } : p,
-                                            ),
-                                          }))
-                                        }}
-                                      />
-                                      <PermissionGatedButton
-                                        allowed={canEditCurrentRecord}
-                                        deniedReason={fieldLockReason}
-                                        size="compact"
-                                        variant="secondary"
-                                        disabled={saving || archiving}
-                                        onClick={() => handleRemovePhoto(photo.id)}
-                                      >
-                                        外す
-                                      </PermissionGatedButton>
-                                    </>
-                                  )}
-                                </div>
+                                {!isPreviousStoreRecord ? (
+                                  <span className={styles.photoRemoveCorner}>
+                                    <IconButton
+                                      size="row"
+                                      aria-label="外す"
+                                      title="外す"
+                                      lockedReason={fieldLockReason}
+                                      disabled={saving || archiving}
+                                      onClick={() => handleRemovePhoto(photo.id)}
+                                    >
+                                      <X size={14} aria-hidden="true" />
+                                    </IconButton>
+                                  </span>
+                                ) : null}
                               </div>
-                            </Card>
+
+                              <TextField
+                                value={canEditCurrentRecord ? photo.caption : captionLabel}
+                                maxLength={canEditCurrentRecord ? 100 : undefined}
+                                textSize="caption"
+                                padding="xs"
+                                placeholder={canEditCurrentRecord ? '説明（例：仕上がり・後ろ姿）' : undefined}
+                                title={captionLabel}
+                                aria-label={`写真${index + 1}の説明`}
+                                readOnly={!canEditCurrentRecord}
+                                disabled={canEditCurrentRecord && (saving || archiving)}
+                                onChange={(event) => {
+                                  const value = event.target.value
+                                  setDraft((prev) => ({
+                                    ...prev,
+                                    photos: prev.photos.map((p) =>
+                                      p.id === photo.id ? { ...p, caption: value } : p,
+                                    ),
+                                  }))
+                                }}
+                              />
+                            </div>
                           )
                         })}
 
                         {!isPreviousStoreRecord && draft.photos.length < SALON_CHART_MAX_PHOTOS ? (
                           <MediaSlot
                             kind="image"
+                            size="compact"
                             title="写真を追加"
                             chooseLabel="写真を追加"
                             accept={SALON_CHART_PHOTO_ACCEPT}
@@ -797,19 +858,17 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                     <SettingsFormRow layout="columns" keepColumns>
                       <Field
                         label="次回の提案"
-                        optional
-                        readOnly={isPreviousStoreRecord}
-                        count={{ value: countCodePoints(draft.nextProposal), max: 2000 }}
+                        optional={canEditCurrentRecord}
+                        count={canEditCurrentRecord ? { value: countCodePoints(draft.nextProposal), max: 2000 } : undefined}
                       >
                         <SaveErrorField names={['nextProposal']}>
-                          <TextArea
+                          <AutoGrowTextArea
                             rows={4}
-                            maxLength={2000}
+                            maxLength={canEditCurrentRecord ? 2000 : undefined}
                             value={draft.nextProposal}
-                            placeholder="例：次回は1.5か月後に根元のリタッチと集中保湿トリートメントをご案内する。"
+                            placeholder={canEditCurrentRecord ? '例：次回は1.5か月後に根元のリタッチと集中保湿トリートメントをご案内する。' : undefined}
                             readOnly={!canEditCurrentRecord}
-                            lockedReason={fieldLockReason}
-                            disabled={saving || archiving}
+                            disabled={canEditCurrentRecord && (saving || archiving)}
                             onChange={(event) =>
                               setDraft((prev) => ({ ...prev, nextProposal: event.target.value }))
                             }
@@ -819,19 +878,17 @@ export default function SalonChartTab(props: SalonChartTabProps) {
 
                       <Field
                         label="この日の注意・引き継ぎ"
-                        optional
-                        readOnly={isPreviousStoreRecord}
-                        count={{ value: countCodePoints(draft.cautionNote), max: 2000 }}
+                        optional={canEditCurrentRecord}
+                        count={canEditCurrentRecord ? { value: countCodePoints(draft.cautionNote), max: 2000 } : undefined}
                       >
                         <SaveErrorField names={['cautionNote']}>
-                          <TextArea
+                          <AutoGrowTextArea
                             rows={4}
-                            maxLength={2000}
+                            maxLength={canEditCurrentRecord ? 2000 : undefined}
                             value={draft.cautionNote}
-                            placeholder="例：耳うしろに保護オイルを塗布して刺激なし。シャンプー時の湯温は38℃で対応。"
+                            placeholder={canEditCurrentRecord ? '例：耳うしろに保護オイルを塗布して刺激なし。シャンプー時の湯温は38℃で対応。' : undefined}
                             readOnly={!canEditCurrentRecord}
-                            lockedReason={fieldLockReason}
-                            disabled={saving || archiving}
+                            disabled={canEditCurrentRecord && (saving || archiving)}
                             onChange={(event) =>
                               setDraft((prev) => ({ ...prev, cautionNote: event.target.value }))
                             }
@@ -901,6 +958,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                 allowed={canEditCurrentRecord}
                 deniedReason={fieldLockReason}
                 variant="primary"
+                icon={<Check size={16} aria-hidden="true" />}
                 disabled={
                   saving
                   || archiving

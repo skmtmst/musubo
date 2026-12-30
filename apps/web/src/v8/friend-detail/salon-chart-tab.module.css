@@ -44,7 +44,7 @@
 }
 
 .noteCallout[data-attention='true'] {
-  background: var(--color-status-warn-soft);
+  background: var(--color-caution-band);
   border: 1px solid var(--color-status-warn);
 }
 
@@ -98,7 +98,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--polish-space-row);
-  padding-top: var(--polish-space-row);
+  padding-top: var(--polish-space-field);
   border-top: 1px solid var(--color-hairline);
 }
 
@@ -113,7 +113,7 @@
 }
 
 .prevNoteItem[data-attention='true'] {
-  background: var(--color-status-warn-soft);
+  background: var(--color-caution-band);
   border: 1px solid var(--color-status-warn);
 }
 
@@ -246,29 +246,29 @@
 /* ---- 右列：来店カルテ詳細・編集 ---- */
 .chartHead {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--polish-space-field);
-  flex-wrap: wrap;
-}
-
-.chartTitleGroup {
-  display: flex;
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
-  flex: 1 1 0;
+}
+
+.chartHeadTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--polish-space-row);
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .chartTitle {
   margin: 0;
-  font-size: var(--text-title);
-  line-height: var(--tpl-fdt-mile-lh);
+  flex: 0 0 auto;
+  max-width: 100%;
+  font-size: var(--text-section);
+  line-height: var(--tpl-fdt-sec-lh);
   font-weight: var(--polish-weight-title);
   color: var(--color-ink);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .chartSub {
@@ -280,8 +280,30 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--space-6);
+  column-gap: var(--space-6);
+  row-gap: var(--space-4);
+  min-width: 0;
   font-variant-numeric: tabular-nums;
+}
+
+.chartSubItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chartSubText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chartSubSep {
+  flex: 0 0 auto;
+  color: var(--color-ink-faint);
 }
 
 .formStack {
@@ -296,6 +318,7 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--polish-space-field);
+  align-items: start;
   min-width: 0;
 }
 
@@ -306,30 +329,48 @@
   min-width: 0;
 }
 
-.photoThumbButton {
+.photoBoxWrap {
+  position: relative;
   width: 100%;
-  padding: 0;
+  min-width: 0;
+}
+
+.photoRemoveCorner {
+  position: absolute;
+  top: var(--polish-space-row);
+  right: var(--polish-space-row);
+  z-index: 1;
+  display: inline-flex;
 }
 
 .photoFrame {
   width: 100%;
-  aspect-ratio: 4 / 3;
+  height: calc(var(--tpl-slot-h-compact) - var(--tpl-field-h) - var(--polish-space-row));
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: var(--polish-space-row);
-  background: var(--color-surface-pearl);
-  border-radius: var(--radius-control);
   overflow: hidden;
+}
+
+.photoStateBox {
+  width: 100%;
+  height: calc(var(--tpl-slot-h-compact) - var(--tpl-field-h) - var(--polish-space-row));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--polish-space-row);
   padding: var(--polish-space-row);
+  text-align: center;
 }
 
 .photoImage {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  border-radius: var(--radius-mini);
+  display: block;
+  object-fit: contain;
 }
 
 .photoStateText {
@@ -339,36 +380,6 @@
   font-weight: var(--polish-weight-label);
   color: var(--color-ink-secondary);
   text-align: center;
-}
-
-.photoStateDanger {
-  margin: 0;
-  font-size: var(--text-caption);
-  line-height: var(--tpl-fdt-small-lh);
-  font-weight: var(--polish-weight-label);
-  color: var(--color-danger);
-  text-align: center;
-}
-
-.photoControls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--polish-space-row);
-  min-width: 0;
-}
-
-.photoCaptionReadOnly {
-  margin: 0;
-  flex: 1 1 0;
-  min-width: 0;
-  font-size: var(--text-caption);
-  line-height: var(--tpl-fdt-small-lh);
-  font-weight: var(--polish-weight-label);
-  color: var(--color-ink-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .photoNote {
@@ -403,8 +414,14 @@
   gap: var(--polish-space-field);
 }
 
-/* 1024px 幅（白い板が狭いとき）でもはみ出し・潰れが起きないよう縦積みと2列写真へ切り替える。1152px・1440px では2列横並びを保つ。 */
-@container v8-page (max-width: 820px) {
+/* 中間の横幅では左列を 280px へ絞って右列の写真3列と説明欄に十分な幅を確保し、さらに狭い横幅では縦積みへ切り替える。 */
+@container v8-page (max-width: 980px) {
+  .leftRail {
+    width: var(--tpl-fe-rail-narrow-w);
+  }
+}
+
+@container v8-page (max-width: 780px) {
   .columns {
     flex-direction: column;
   }
@@ -414,7 +431,7 @@
   }
 }
 
-@container v8-page (max-width: 960px) {
+@container v8-page (max-width: 680px) {
   .photoGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
