@@ -7,6 +7,7 @@ export {
   isAssignedSalonChartStaffSelf,
   writeSalonChartRequestAudit,
 } from './salon-chart-photo-access.js';
+export { extractSalonChartPhotoBody } from './salon-chart-photo-body.js';
 export {
   SALON_CHART_SWEEP_STATE_KEY,
   finalizeArchivingSalonChart,

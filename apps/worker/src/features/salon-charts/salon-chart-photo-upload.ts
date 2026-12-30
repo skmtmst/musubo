@@ -23,6 +23,7 @@ import {
   canEditSalonCharts,
   writeSalonChartRequestAudit,
 } from './salon-chart-photo-access.js';
+import { extractSalonChartPhotoBody } from './salon-chart-photo-body.js';
 import { purgeUnsafeSalonChartPhotos } from './salon-chart-photo-cleanup.js';
 
 export const SALON_CHART_PHOTO_MAX_BYTES = 10_485_760;
@@ -39,61 +40,6 @@ const SALON_CHART_PHOTO_TYPES: Readonly<Record<string, string>> = {
 export interface UploadSalonChartPhotoOptions {
   now?: () => number;
   putTimeoutMs?: number;
-}
-
-function readUint32BE(bytes: Uint8Array, offset: number): number {
-  return (
-    ((bytes[offset] ?? 0) << 24)
-    | ((bytes[offset + 1] ?? 0) << 16)
-    | ((bytes[offset + 2] ?? 0) << 8)
-    | (bytes[offset + 3] ?? 0)
-  ) >>> 0;
-}
-
-function readUint32LE(bytes: Uint8Array, offset: number): number {
-  return (
-    (bytes[offset] ?? 0)
-    | ((bytes[offset + 1] ?? 0) << 8)
-    | ((bytes[offset + 2] ?? 0) << 16)
-    | ((bytes[offset + 3] ?? 0) << 24)
-  ) >>> 0;
-}
-
-function asciiAt(bytes: Uint8Array, offset: number, length: number): string {
-  let out = '';
-  for (let i = 0; i < length; i += 1) {
-    out += String.fromCharCode(bytes[offset + i] ?? 0);
-  }
-  return out;
-}
-
-/** PNG の全チャンク境界および WebP の RIFF コンテナ長を超えた末尾データを検出する。 */
-function hasInvalidImageContainerTrailingBytes(bytes: Uint8Array, mimeType: string): boolean {
-  if (mimeType === 'image/png') {
-    if (bytes.byteLength < 33) return true;
-    let offset = 8;
-    while (offset + 12 <= bytes.byteLength) {
-      const length = readUint32BE(bytes, offset);
-      const chunkType = asciiAt(bytes, offset + 4, 4);
-      const next = offset + 12 + length;
-      if (next > bytes.byteLength) return true;
-      if (chunkType === 'IEND') {
-        return next !== bytes.byteLength;
-      }
-      offset = next;
-    }
-    return true;
-  }
-  if (mimeType === 'image/webp') {
-    if (bytes.byteLength < 20 || asciiAt(bytes, 0, 4) !== 'RIFF' || asciiAt(bytes, 8, 4) !== 'WEBP') {
-      return true;
-    }
-    const riffSize = readUint32LE(bytes, 4);
-    const exactEnd = 8 + riffSize;
-    const paddedEnd = exactEnd + (riffSize % 2);
-    return bytes.byteLength !== exactEnd && bytes.byteLength !== paddedEnd;
-  }
-  return false;
 }
 
 function formatUtcDate(atMs: number): string {
@@ -273,15 +219,15 @@ export async function uploadSalonChartPhoto(
     }
   }
 
-  const bytes = await readBoundedBytes(c.req.raw, SALON_CHART_PHOTO_MAX_BYTES);
-  if (bytes === null) {
+  const receivedBytes = await readBoundedBytes(c.req.raw, SALON_CHART_PHOTO_MAX_BYTES);
+  if (receivedBytes === null) {
     return c.json({
       success: false,
       code: 'file_too_large',
       error: '1ファイル10MBまでです',
     }, 413);
   }
-  if (bytes.byteLength === 0) {
+  if (receivedBytes.byteLength === 0) {
     return c.json({
       success: false,
       code: 'empty_file',
@@ -300,7 +246,15 @@ export async function uploadSalonChartPhoto(
   }
   const filename = sanitizeUploadFilename(c.req.query('filename') ?? rawHeaderFilename, extension);
 
-  // 手順1: メモリ上で寸法・署名・末尾データを先に検査し、不合格時は DB にも R2 にも一切書かない。
+  // 手順1: 1枚目の画像本体だけを抽出して不要な付加情報を除去し、その bytes で寸法・署名・脅威を検査する。
+  const bytes = extractSalonChartPhotoBody(receivedBytes, mime);
+  if (!bytes || bytes.byteLength === 0 || bytes.byteLength > SALON_CHART_PHOTO_MAX_BYTES) {
+    return c.json({
+      success: false,
+      code: 'file_scan_blocked',
+      error: '安全を確認できませんでした。別のファイルを選んでください',
+    }, 422);
+  }
   const dims = imageDimensions(bytes, mime);
   const scanVerdict = builtinFileScan(bytes, {
     filename,
@@ -310,7 +264,7 @@ export async function uploadSalonChartPhoto(
     height: dims?.height ?? null,
     tail: bytes.subarray(Math.max(0, bytes.byteLength - FILE_SCAN_TAIL_BYTES)),
   });
-  if (scanVerdict.verdict !== 'clean' || hasInvalidImageContainerTrailingBytes(bytes, mime)) {
+  if (scanVerdict.verdict !== 'clean') {
     return c.json({
       success: false,
       code: 'file_scan_blocked',
