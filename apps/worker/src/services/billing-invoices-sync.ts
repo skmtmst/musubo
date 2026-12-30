@@ -1,6 +1,7 @@
 import { logger } from '@line-crm/shared/server';
 import {
   BILLING_INVOICES_LAST_SYNCED_KEY,
+  getMusuboTenantBilling,
   getPlatformSetting,
   listBillingSyncTenants,
   setPlatformSetting,
@@ -11,6 +12,7 @@ import {
 } from '@line-crm/db';
 
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
+import { invoiceOptionsYen, sharesOneContract } from './musubo-contract-items.js';
 import { stripeApi, stripeExpandableId, stripeInvoiceServicePeriod, stripeInvoiceSubscriptionId, type StripeEnv, type StripeInvoice } from './stripe-api.js';
 
 const DAY_SECONDS = 24 * 60 * 60;
@@ -19,6 +21,7 @@ const SYNC_BUDGET_MS = 55_000;
 
 export interface BillingInvoiceSyncEnv extends StripeEnv {
   DB: D1Database;
+  STRIPE_PRODUCT_MUSUBO_OPTIONS?: string; STRIPE_PRODUCT_MUSUBO_CORE?: string;
 }
 
 export interface BillingInvoiceSyncResult {
@@ -102,6 +105,9 @@ export async function syncBillingInvoices(
       completed = false;
       break;
     }
+    // 1件にまとめた請求は、追加の料金の額も残す。先に同期が保存しても、代理店報酬がずれない。
+    const billing = await getMusuboTenantBilling(env.DB, tenant.id);
+    const combinedId = billing && sharesOneContract(billing) ? billing.core_subscription_id : null;
     let startingAfter: string | undefined;
     let tenantImported = 0;
     try {
@@ -112,10 +118,11 @@ export async function syncBillingInvoices(
           createdGte: sinceSeconds,
         });
         for (const invoice of page.data) {
-          await upsertBillingInvoice(env.DB, billingInvoiceInput(invoice, {
-            tenantId: tenant.id,
-            syncedAt,
-          }));
+          await upsertBillingInvoice(env.DB, {
+            ...billingInvoiceInput(invoice, { tenantId: tenant.id, syncedAt }),
+            optionsYen: invoiceOptionsYen(invoice, { core: env.STRIPE_PRODUCT_MUSUBO_CORE, options: env.STRIPE_PRODUCT_MUSUBO_OPTIONS },
+              combinedId !== null && stripeInvoiceSubscriptionId(invoice) === combinedId),
+          });
           imported += 1;
           tenantImported += 1;
         }
