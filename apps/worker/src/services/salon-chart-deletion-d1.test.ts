@@ -1,19 +1,22 @@
 import { readFileSync } from 'node:fs';
 import { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { moveHandoverFriend } from './account-handover-move.js';
 import { processPersonalDataRetention, RETENTION_POLICY_KEY } from './personal-data-retention.js';
 import { processTenantDataPurge } from './tenant-data-purge.js';
 import { deleteCustomerData, friendDeletionCondition } from './customer-data-deletion.js';
-import { salonChartAuditStatement, tenantScopeConditionFor, RETENTION_TABLES } from '@line-crm/db';
+import { SALON_VISIT_CHART_CREATE_ACTION, salonChartAuditStatement, tenantScopeConditionFor, RETENTION_TABLES } from '@line-crm/db';
 let mf: Miniflare;
 let native: Awaited<ReturnType<Miniflare['getD1Database']>>;
 let sequence = 0;
+let anonymizeSql = "";
 let objects: Set<string>;
 let friendId: string, submissionId: string, scanId: string, fileId: string;
 let remove: ReturnType<typeof vi.fn<(keys: string | string[]) => Promise<void>>>;
 const db = () => new Proxy(native, {
   get(target, key) {
     if (key === 'prepare') return (sql: string) => {
+      if(sql.startsWith('UPDATE audit_events SET source_id=NULL')) anonymizeSql=sql;
       const statement = target.prepare(sql);
       return new Proxy(statement, { get(stmt, member) {
         if (member === 'bind') return (...values: unknown[]) => {
@@ -67,13 +70,83 @@ describe('サロンカルテのD1削除と監査', () => {
     await native.prepare("INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES (?,'account','generic_image',?,'private.jpg','image/jpeg',10,'clean')").bind('salon-'+scanId,`private/salon-charts/${friendId}`).run();
     await native.prepare("INSERT INTO salon_friend_chart_notes(friend_id,line_account_id,caution_note) VALUES (?,'account','Sensitive caution')").bind(friendId).run();
     await native.prepare("INSERT INTO salon_visit_charts(id,line_account_id,friend_id,visit_date,treatment_summary,lifecycle_status) VALUES (?,'account',?,'2027-01-01','Sensitive treatment','archived')").bind('chart-'+friendId,friendId).run();
-    await native.prepare("INSERT INTO operation_request_receipts(action,actor_id,idempotency_key,request_hash,resource_id,created_at) VALUES ('salon_chart.create','owner',?,'hash',?,'now')").bind(friendId,'chart-'+friendId).run();
+    await native.prepare("INSERT INTO operation_request_receipts(action,actor_id,idempotency_key,request_hash,resource_id,created_at) VALUES (?,'owner',?,'hash',?,'now')").bind(SALON_VISIT_CHART_CREATE_ACTION,friendId,'chart-'+friendId).run();
     await native.prepare("INSERT INTO salon_visit_chart_photos(id,line_account_id,friend_id,r2_key,filename,mime_type,size_bytes,scan_id,purge_status,upload_expires_at) VALUES (?,'account',?,?,'private.jpg','image/jpeg',10,?,?,?)").bind(`photo-${friendId}`,friendId,`private/salon-charts/${friendId}`,'salon-'+scanId,status,expires).run();
     objects.add(`private/salon-charts/${friendId}`);
   }
   function audit() {
     return salonChartAuditStatement(db(), {friendId,lineAccountId:'account', category:'business', action:'salon_chart.view',targetId:`chart-${friendId}`, targetKind:'salon_visit_chart', after:{friendId,chartId:`chart-${friendId}`,formulaNote:'秘密の薬剤',filename:'秘密.jpg'}}).run();
   }
+
+  async function handover(from: string, to: string) {
+    const id=friendId+from+to;
+    await native.prepare("INSERT OR IGNORE INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret,tenant_id) SELECT ?,'Synthetic',?,'unused','unused',tenant_id FROM line_accounts WHERE id=?").bind(to,to,from).run();
+    await native.prepare("INSERT INTO account_handovers(id,from_account_id,to_account_id,code,code_expires_at,status,created_at) VALUES (?,?,?,?,'2999-01-01','executing','2026-12-30')").bind(id,from,to,id).run();
+    expect(await moveHandoverFriend(db(),{handoverId:id,friendId,fromAccountId:from,toAccountId:to,targetFriendId:null})).toBe(true);
+  }
+  it.each([false,true])('複数回の引き継ぎ前監査をカルテ残存=%sでも匿名化する',async missing=>{
+    await photo(); await audit();
+    await handover('account','moved-'+friendId);
+    await salonChartAuditStatement(db(),{friendId,lineAccountId:'moved-'+friendId,category:'business',action:'salon_chart.view',targetId:friendId,after:{friendId}}).run();
+    await handover('moved-'+friendId,'final-'+friendId);
+    if(missing) await native.prepare('DELETE FROM salon_visit_charts WHERE friend_id=?').bind(friendId).run();
+    await deleteCustomerData(env(),{...target('friend_data'),accountId:'final-'+friendId},'owner');
+    const plan=await native.prepare('EXPLAIN QUERY PLAN '+anonymizeSql).bind('final-'+friendId,friendId).all();
+    expect(JSON.stringify(plan.results)).toContain('SEARCH audit_events');
+    expect(JSON.stringify(plan.results)).not.toContain('SCAN audit_events');
+    const rows=await native.prepare("SELECT target_id,before_json,after_json FROM audit_events WHERE action GLOB 'salon_chart*'").all();
+    expect(JSON.stringify(rows.results)).not.toContain(friendId);
+    expect(objects.size).toBe(0);
+  },30000);
+  it('引き継ぎ後も注意更新・担当削除・予約削除・保管・写真掃除が通る',async()=>{
+    await photo();
+    await native.prepare("INSERT INTO staff_members(id,name,role,api_key) VALUES (?,'Synthetic','staff',?)").bind(friendId,friendId).run();
+    await native.prepare('UPDATE salon_friend_chart_notes SET updated_by_staff_id=? WHERE friend_id=?').bind(friendId,friendId).run();
+    await native.prepare('DELETE FROM salon_visit_chart_photos WHERE friend_id=?').bind(friendId).run();
+    await native.prepare("INSERT INTO salon_visit_chart_photos(id,line_account_id,friend_id,r2_key,filename,mime_type,size_bytes,scan_id,purge_status,uploaded_by_staff_id) VALUES (?,'account',? ,?,'x.jpg','image/jpeg',1,?,'active',?)").bind('photo-'+friendId,friendId,'private/salon-charts/'+friendId,'salon-'+scanId,friendId).run();
+    await native.prepare("INSERT INTO staff(id,line_account_id,name,display_name) VALUES (?,'account','Synthetic','Synthetic')").bind('staff-'+friendId).run();
+    await native.prepare("INSERT OR IGNORE INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES ('handover-menu','account','Synthetic',30,0)").run();
+    await native.prepare("INSERT INTO bookings(id,line_account_id,friend_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at) VALUES (?,'account',?,?,'handover-menu','2030-01-01','2030-01-02','2030-01-02','completed',0,'2030-01-01')").bind('booking-'+friendId,friendId,'staff-'+friendId).run();
+    await native.prepare("INSERT INTO salon_visit_charts(id,line_account_id,friend_id,booking_id,staff_id,visit_date,treatment_summary) VALUES (?,'account',?,?,?,'2026-12-30','Synthetic')").bind('active-'+friendId,friendId,'booking-'+friendId,'staff-'+friendId).run();
+    await native.prepare('UPDATE salon_visit_chart_photos SET chart_id=? WHERE friend_id=?').bind('active-'+friendId,friendId).run();
+    await handover('account','moved-'+friendId);
+    await native.prepare('DELETE FROM bookings WHERE id=?').bind('booking-'+friendId).run();
+    await native.prepare('DELETE FROM staff WHERE id=?').bind('staff-'+friendId).run();
+    await native.prepare('DELETE FROM staff_members WHERE id=?').bind(friendId).run();
+    await native.batch([
+      native.prepare("UPDATE salon_visit_charts SET lifecycle_status='archiving' WHERE id=?").bind('active-'+friendId),
+      native.prepare("UPDATE salon_visit_chart_photos SET purge_status='deleting' WHERE friend_id=?").bind(friendId),
+    ]);
+    await native.prepare("UPDATE salon_visit_charts SET lifecycle_status='archived' WHERE id=?").bind('active-'+friendId).run();
+    await native.prepare('DELETE FROM staff_members WHERE id=?').bind(friendId).run();
+    await native.prepare("UPDATE salon_friend_chart_notes SET caution_note='changed' WHERE friend_id=?").bind(friendId).run();
+    await native.prepare("UPDATE salon_visit_charts SET booking_id=NULL,staff_id=NULL WHERE friend_id=?").bind(friendId).run();
+    await native.prepare("UPDATE salon_visit_chart_photos SET purge_status='deleting' WHERE friend_id=?").bind(friendId).run();
+    await native.prepare("UPDATE salon_visit_chart_photos SET purge_status='purged',deleted_at='2026-12-30' WHERE friend_id=?").bind(friendId).run();
+    await deleteCustomerData(env(),{...target('friend_data'),accountId:'moved-'+friendId},'owner');
+    expect(objects.size).toBe(0);
+  },30000);
+
+  it('外部キー索引で別店の各2万件による予約削除の全走査を防ぐ',async()=>{
+    for(const [table,column] of [['salon_visit_charts','friend_id'],['salon_visit_charts','booking_id'],['salon_visit_chart_photos','friend_id'],['salon_visit_chart_photos','scan_id'],['salon_visit_chart_photos','chart_id']]) {
+      const plan=await native.prepare(`EXPLAIN QUERY PLAN SELECT rowid FROM ${table} WHERE ${column}=?`).bind('absent').all();
+      expect(JSON.stringify(plan.results)).toContain('SEARCH');
+    }
+    await native.prepare("INSERT OR IGNORE INTO staff(id,line_account_id,name,display_name) VALUES ('perf-staff','account','Synthetic','Synthetic')").run();
+    await native.prepare("INSERT OR IGNORE INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES ('perf-menu','account','Synthetic',30,0)").run();
+    const booking=()=>native.prepare("INSERT INTO bookings(id,line_account_id,friend_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at) VALUES (?,'account',?,'perf-staff','perf-menu','2030-01-01','2030-01-02','2030-01-02','completed',0,'2030-01-01')").bind('perf-'+friendId,friendId).run();
+    await booking();
+    const empty=await native.prepare('DELETE FROM bookings WHERE id=?').bind('perf-'+friendId).run();
+    await native.prepare("INSERT OR IGNORE INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret) VALUES ('perf-other','Synthetic','perf-other','unused','unused')").run();
+    await native.prepare("INSERT OR IGNORE INTO friends(id,line_user_id,line_account_id) VALUES ('perf-other','perf-other','perf-other')").run();
+    await native.prepare("INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES ('perf-scan','perf-other','generic_image','perf','x.jpg','image/jpeg',1,'clean')").run();
+    await native.prepare("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<20000) INSERT INTO salon_visit_charts(id,line_account_id,friend_id,visit_date,treatment_summary) SELECT 'perf-'||x,'perf-other','perf-other','2026-12-30','Synthetic' FROM n").run();
+    await native.prepare("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<20000) INSERT INTO salon_visit_chart_photos(id,line_account_id,friend_id,chart_id,r2_key,filename,mime_type,size_bytes,scan_id,purge_status) SELECT 'perf-'||x,'perf-other','perf-other','perf-'||x,'perf-key-'||x,'x.jpg','image/jpeg',1,'perf-scan','active' FROM n").run();
+    await booking();
+    const full=await native.prepare('DELETE FROM bookings WHERE id=?').bind('perf-'+friendId).run();
+    expect(full.meta.rows_read).toBeLessThanOrEqual(Number(empty.meta.rows_read)+20);
+    process.stdout.write(JSON.stringify({bookingDeleteRowsRead:{empty:empty.meta.rows_read,full:full.meta.rows_read}})+'\n');
+  },60000);
   it.each(['active','deleting','purged','uploading'])('写真の%s状態をR2失敗後も再開して完全消去する', async status => {
     await photo(status); await audit();
     remove.mockRejectedValueOnce(new Error('unavailable'));
@@ -137,7 +210,13 @@ describe('サロンカルテのD1削除と監査', () => {
       const values=column==='line_account_id'?'':"'account',";
       await expect(native.prepare(`INSERT INTO salon_visit_charts(id,${columns}friend_id,visit_date,treatment_summary,${column}) VALUES (?,${values}?,'2027-01-01','Synthetic',?)`).bind('scope-'+friendId,friendId,value).run()).rejects.toThrow();
     }
+    await native.prepare("INSERT INTO salon_visit_charts(id,line_account_id,friend_id,visit_date,treatment_summary) VALUES (?,'account',?,'2026-12-30','Synthetic')").bind('updates-'+friendId,friendId).run();
+    for(const [column,value] of [['booking_id','scope-booking'],['staff_id','scope-staff'],['line_account_id','scope-other']]) {
+      await expect(native.prepare(`UPDATE salon_visit_charts SET ${column}=? WHERE id=?`).bind(value,'updates-'+friendId).run()).rejects.toThrow();
+    }
     await expect(native.prepare("INSERT INTO salon_friend_chart_notes(friend_id,line_account_id) VALUES (?,'scope-other')").bind(friendId).run()).rejects.toThrow();
+    await native.prepare("INSERT INTO salon_friend_chart_notes(friend_id,line_account_id) VALUES (?,'account')").bind(friendId).run();
+    await expect(native.prepare("UPDATE salon_friend_chart_notes SET line_account_id='scope-other' WHERE friend_id=?").bind(friendId).run()).rejects.toThrow();
   });
   it('添付後の移動と所有列の変更を拒み、担当者削除のNULL化だけを許す',async()=>{
     await native.prepare("INSERT INTO staff_members(id,name,role,api_key) VALUES (?, 'Synthetic','staff',?)").bind(friendId,friendId).run();
@@ -156,8 +235,9 @@ describe('サロンカルテのD1削除と監査', () => {
   });
   it('ブロック後の期限削除でもアップロード待機後に写真と監査を消す',async()=>{
     await photo('uploading','2999-01-01');
+    await handover('account','retention-'+friendId);
     await native.prepare("UPDATE friends SET is_following=0,last_unfollowed_at='2000-01-01' WHERE id=?").bind(friendId).run();
-    await native.prepare("INSERT OR REPLACE INTO account_settings(line_account_id,key,value) VALUES ('account',?,?)").bind(RETENTION_POLICY_KEY,JSON.stringify({enabled:true,hold:false,responseDays:3650,blockedFriendDays:30})).run();
+    await native.prepare("INSERT OR REPLACE INTO account_settings(line_account_id,key,value) VALUES (?, ?,?)").bind('retention-'+friendId,RETENTION_POLICY_KEY,JSON.stringify({enabled:true,hold:false,responseDays:3650,blockedFriendDays:30})).run();
     expect((await processPersonalDataRetention(env())).failed).toBeGreaterThan(0);
     await native.prepare("UPDATE salon_visit_chart_photos SET purge_status='deleting' WHERE friend_id=?").bind(friendId).run();
     expect((await processPersonalDataRetention(env())).deleted).toBeGreaterThan(0);
@@ -187,6 +267,7 @@ describe('サロンカルテのD1削除と監査', () => {
     await native.prepare("INSERT INTO tenants(id,name,plan_status,retention_anchor_at) VALUES (?, 'Synthetic','canceled','2000-01-01')").bind(tenant).run();
     await native.prepare("UPDATE line_accounts SET tenant_id=? WHERE id='account'").bind(tenant).run();
     await photo('uploading','2999-01-01');
+    await handover('account','purge-'+friendId);
     expect((await processTenantDataPurge({...env(),IMAGES:{delete:remove} as unknown as R2Bucket})).failedTenants).toBeGreaterThan(0);
     expect(await native.prepare('SELECT data_purged_at FROM tenants WHERE id=?').bind(tenant).first()).toMatchObject({data_purged_at:null});
     expect(await native.prepare('SELECT id FROM salon_visit_chart_photos WHERE friend_id=?').bind(friendId).first()).toBeTruthy();

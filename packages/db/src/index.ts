@@ -1386,4 +1386,4 @@ export { tenantPersonalReprocessCondition, reopenApprovedTenantPersonalPurge } f
 
 export { markEndedMusuboRetentionAnchors, tenantPurgePermissionCondition } from './tenant-data-retention.js';
 
-export { salonChartAuditStatement, recordSalonChartAudit, type SalonChartAuditInput } from './salon-chart-audit.js';
+export { SALON_VISIT_CHART_CREATE_ACTION, salonChartAuditStatement, recordSalonChartAudit, type SalonChartAuditInput } from './salon-chart-audit.js';

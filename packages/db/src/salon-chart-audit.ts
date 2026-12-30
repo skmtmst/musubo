@@ -3,6 +3,8 @@ import { jstNow } from './utils.js';
 import { tenantDueForPurgeParams } from './tenant-data-retention.js';
 import type { RecordAuditEventInput } from './access-audit.js';
 
+export const SALON_VISIT_CHART_CREATE_ACTION = 'salon_visit_chart.create';
+
 const afterKeys: Record<string, string[]> = {
   'salon_chart.create': ['friendId','chartId','bookingId','visibilityScope','staffId','photoCount'],
   'salon_chart.update': ['friendId','chartId','bookingId','visibilityScope','staffId','photoCount','visibilityChanged','staffChanged'],

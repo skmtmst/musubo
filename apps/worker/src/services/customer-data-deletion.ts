@@ -1,6 +1,6 @@
 import {stampCustomerDeletion} from './visit-stamp-customer-deletion.js';
 import { restaurantPaymentDeletionBlocked, restaurantPaymentDeletionFence } from './restaurant-payment-redaction.js';
-import { auditEventStatement, RETENTION_R2_KEY_COLUMNS, type FriendIdentityColumn } from '@line-crm/db';
+import { SALON_VISIT_CHART_CREATE_ACTION, auditEventStatement, RETENTION_R2_KEY_COLUMNS, type FriendIdentityColumn } from '@line-crm/db';
 import relations from './customer-data-relations.json';
 import protectedRelations from './customer-data-protected-relations.json';
 import { financialRedactionStatements } from './customer-data-financial-redaction.js';
@@ -278,11 +278,13 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
         [JSON.stringify(snapshot.rows.map(row => ({ rowid: row._delete_rowid, values: Object.fromEntries(columns.map(col => [col, row[col] ?? null])) })))]));
     }
     if (target.kind === 'friend_data') {
-      statements.push(db.prepare(`DELETE FROM operation_request_receipts WHERE action GLOB 'salon_chart*' AND (resource_id IN (SELECT id FROM salon_visit_charts WHERE friend_id=?1) OR resource_id=?1)`).bind(target.id));
+      statements.push(db.prepare(`DELETE FROM operation_request_receipts WHERE action=?2 AND (resource_id IN (SELECT id FROM salon_visit_charts WHERE friend_id=?1) OR resource_id=?1)`).bind(target.id,SALON_VISIT_CHART_CREATE_ACTION));
       statements.push(db.prepare(`UPDATE audit_events SET source_id=NULL,target_id=NULL,
         before_json=CASE WHEN before_json IS NULL THEN NULL ELSE json_remove(before_json,'$.friendId','$.chartId','$.photoId','$.bookingId','$.staffId') END,
         after_json=CASE WHEN after_json IS NULL THEN NULL ELSE json_patch(json_remove(after_json,'$.friendId','$.chartId','$.photoId','$.bookingId','$.staffId'),'{"customerRedacted":true}') END
-        WHERE line_account_id IS ?1 AND action GLOB 'salon_chart*' AND (target_id=?2
+        WHERE (line_account_id IS ?1
+          OR line_account_id IN (SELECT line_account_id FROM salon_visit_charts WHERE friend_id=?2 UNION SELECT line_account_id FROM salon_friend_chart_notes WHERE friend_id=?2 UNION SELECT line_account_id FROM salon_visit_chart_photos WHERE friend_id=?2 UNION SELECT from_account_id FROM account_handover_moves WHERE friend_id=?2))
+          AND action GLOB 'salon_chart*' AND (target_id=?2
           OR json_extract(after_json,'$.friendId')=?2 OR json_extract(before_json,'$.friendId')=?2
           OR target_id IN (SELECT id FROM salon_visit_charts WHERE friend_id=?2)
           OR target_id IN (SELECT id FROM salon_visit_chart_photos WHERE friend_id=?2))`).bind(target.accountId,target.id));
