@@ -4,7 +4,7 @@
 {"id":"be675ccb599","revision":"49a2e5c7","label":"変更する","alias":"友だちの引き継ぎを変更する","place":"LINEアカウントを登録（登録の直前）","what":"いまのLINEの友だちを引き継ぐかを、「する」「しない」で切り替えます。","after":"押すたびに切り替わります。登録するまで始まりません。","undo":"戻せる"}
 ]},
 {"screens":["/hq/onboarding/line"],"buttons":[
-{"id":"b624d8435a3","revision":"ef5e7f02","label":"LINE登録を再開する","place":"利用開始の準備","what":"途中で止めたLINEアカウントの登録の続きを開きます。","after":"料金の確認の途中だった時は、料金の画面が開きます。"}
+{"id":"b624d8435a3","revision":"6b3cbfe7","label":"LINE登録を再開する","place":"利用開始の準備","what":"途中で止めたLINEアカウントの登録の続きを開きます。","after":"料金の確認の途中だった時は、料金の画面が開きます。"}
 ]},
 {"screens":["/accounts/new"],"buttons":[
 {"id":"b018e1e056a","revision":"42e5cb43","label":"保存して閉じる","place":"LINEアカウントを登録（事前確認）","what":"ここまでの答えを残して、登録を途中で止めます。","after":"このパソコンのブラウザに残ります。あとで続きから始められます。","undo":"戻せる"},

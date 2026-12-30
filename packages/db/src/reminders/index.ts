@@ -71,7 +71,7 @@ export {
   rescheduleV6RemindersForSource,
 } from './source-changes.js';
 export {
-  getPendingReminderDeliveries,
+  bookingPolicyGateSql, getPendingReminderDeliveries,
   markReminderStepDelivered,
   completeReminderIfDone,
   LINE_RETRY_KEY_VALIDITY_MS,

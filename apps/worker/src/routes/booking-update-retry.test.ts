@@ -197,7 +197,8 @@ function insertBooking(
     block.toISOString(),
     input.status ?? 'confirmed',
     8000,
-    '2026-09-01T00:00:00.000Z',
+    // 承認待ちの期限（申込から24時間）に掛からないよう、申し込んだ直後にする。
+    new Date().toISOString(),
     input.lockVersion ?? 0,
     input.policy ?? '{}',
     input.externalEventId ?? null,

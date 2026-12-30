@@ -421,6 +421,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'DELETE /api/ops/announcements/:id',
     'DELETE /api/ops/support/templates/:id',
     'DELETE /api/ops/support/tickets/:id/draft',
+    'DELETE /api/restaurant-test/delivery/line/connection',
     'DELETE /api/restaurant-test/delivery/ubereats/connection',
     'DELETE /api/shopping/connection',
     'DELETE /api/staff/:id',
@@ -894,6 +895,8 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'PUT /api/ops/support/tickets/:id/draft',
     // 新しい保存口も担当者には拒否する。許可を増やす表ではない。
     'PUT /api/ops/tenants/:id/agency',
+    'PUT /api/restaurant-test/delivery/line/connection',
+    'PUT /api/restaurant-test/delivery/line/settings',
     'PUT /api/restaurant-test/memberships/:id/login',
     'PUT /api/restaurant-test/opening-hours',
     'PUT /api/restaurant-test/stores/:id/referral-location',

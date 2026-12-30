@@ -5,7 +5,7 @@
  * - LINE idToken 検証は fetch stub
  * - 空き枠計算 getAvailability だけ mock（要求 instant と一致する候補を返す）
  * - Google 同期は未接続店舗なので skipped（外部呼び出しなし）
- * - waitUntil は noop のため、LINE 送信自体は走らない。DB に残る行を見る。
+ * - LINE 送信は代役で数え、waitUntil の完了を待ってから DB を閉じる。
  *
  * 見ること:
  * 1. manual の店は今までどおり requested で作られる
@@ -19,18 +19,30 @@ import Database from 'better-sqlite3';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { sendBookingNotification } from '../features/booking/booking-notifier.js';
+import { cancelByTrigger } from '../services/reminder-trigger.js';
+import { runExpirer } from '../features/booking/booking-expirer.js';
 import type { Env } from '../worker-env.js';
 
 vi.mock('../services/account-access.js', () => ({
   canAccessAllLineAccounts: vi.fn(async () => true),
 }));
 
-const availabilityMocks = {
+const availabilityMocks = vi.hoisted(() => ({
   getAvailability: vi.fn(),
-};
+}));
 vi.mock('../services/availability.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/availability.js')>()),
   ...availabilityMocks,
+}));
+
+vi.mock('../features/booking/booking-notifier.js', async original => ({
+  ...await original<typeof import('../features/booking/booking-notifier.js')>(),
+  sendBookingNotification: vi.fn(async () => {}),
+}));
+vi.mock('../services/reminder-trigger.js', async original => ({
+  ...await original<typeof import('../services/reminder-trigger.js')>(),
+  cancelByTrigger: vi.fn((...args: Parameters<typeof cancelByTrigger>) => original<typeof import('../services/reminder-trigger.js')>().then(module => module.cancelByTrigger(...args))),
 }));
 
 const { bookingPayments } = await import('./booking-payments.js');
@@ -75,8 +87,10 @@ function asD1(sqlite: Database.Database): D1Database {
   return db as unknown as D1Database;
 }
 
+const pending: Promise<unknown>[] = [];
+async function flush() { while (pending.length) await Promise.all(pending.splice(0)); }
 const execCtx = {
-  waitUntil: () => undefined,
+  waitUntil: (task: Promise<unknown>) => { pending.push(task); },
   passThroughOnException: () => undefined,
 } as unknown as ExecutionContext;
 
@@ -156,10 +170,12 @@ describe('予約のルール approvalMode', () => {
     }));
   }
 
-  afterEach(() => {
-    sqlite.close();
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
+  afterEach(async () => {
+    try { await flush(); } finally {
+      sqlite.close();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 
   function liffCreate(key: string,extra:Record<string,unknown>={}) {
@@ -276,6 +292,189 @@ describe('予約のルール approvalMode', () => {
     sqlite.exec("UPDATE menus SET is_active=1 WHERE id='menu-am';UPDATE form_submissions SET is_test=1");
     expect((await liffCreate('test',{formAnswer})).status).toBe(404);
     expect((await liffCreate('missing',{formAnswer:{...formAnswer,submissionKey:'other'}})).status).toBe(404);
+  });
+
+  function hotel() {
+    setup('manual');
+    sqlite.exec("INSERT INTO account_styles(line_account_id,style,updated_at) VALUES('account-am','hotel','2026-10-20')");
+  }
+  function decision(id: string, action: string) {
+    return app.request(`/api/booking/admin/requests/${id}?account_id=account-am`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    }, env, execCtx);
+  }
+  async function ledger(id: string, status: string) {
+    const response = await app.request(`/api/booking/admin/requests?account_id=account-am&status=${status}`, {}, env, execCtx);
+    expect(response.status).toBe(200);
+    const body = await response.json() as { requests: { id: string; status: string }[] };
+    expect(body.requests).toEqual(expect.arrayContaining([expect.objectContaining({ id, status })]));
+  }
+  test('hotel: 申込の再送は同じ予約、承認待ちの枠は別申込に渡さず、承認後の台帳に残る', async () => {
+    hotel();
+    const response = await liffCreate('hotel-request');
+    expect(response.status).toBe(201);
+    const body = await response.json() as { booking_id: string; status: string };
+    expect(body.status).toBe('requested');
+    await ledger(body.booking_id, 'requested');
+    expect(await (await liffCreate('hotel-request')).json()).toMatchObject(body);
+    expect((await liffCreate('another-request')).status).toBe(409);
+    expect((await decision(body.booking_id, 'approve')).status).toBe(200);
+    expect((await decision(body.booking_id, 'approve')).status).toBe(409);
+    await ledger(body.booking_id, 'confirmed');
+    expect(sqlite.prepare('SELECT COUNT(*) n FROM bookings').get()).toEqual({ n: 1 });
+  });
+  test('hotel: 却下の再送で状態を戻さず枠を解放する', async () => {
+    hotel();
+    const body = await (await liffCreate('hotel-reject')).json() as { booking_id: string };
+    expect((await decision(body.booking_id, 'reject')).status).toBe(200);
+    expect((await decision(body.booking_id, 'reject')).status).toBe(200);
+    expect((await decision(body.booking_id, 'approve')).status).toBe(409);
+    await ledger(body.booking_id, 'rejected');
+    expect((await liffCreate('replacement')).status).toBe(201);
+  });
+
+  test('hotel: 24時間未満の枠を保持し、期限処理で一度だけ知らせ、枠と台帳を更新する', async () => {
+    hotel();
+    const body = await (await liffCreate('hotel-expire')).json() as { booking_id: string };
+    const sender = vi.fn(async () => {});
+    expect((await runExpirer(db, { now: new Date('2026-10-21T11:59:59Z'), sender })).expired).toBe(0);
+    expect((await liffCreate('still-held')).status).toBe(409);
+    expect((await runExpirer(db, { now: new Date('2026-10-21T12:00:01Z'), sender })).expired).toBe(1);
+    expect(sender).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'expired', ctx: expect.objectContaining({ style: 'hotel' }) }));
+    expect((await runExpirer(db, { now: new Date('2026-10-21T12:00:02Z'), sender })).expired).toBe(0);
+    await ledger(body.booking_id, 'expired');
+    expect((await decision(body.booking_id, 'approve')).status).toBe(409);
+    expect((await liffCreate('after-expiry')).status).toBe(201);
+  });
+
+  test('hotel: 承認と本人の取消が競合しても最終状態を失わず、取消を再送できる', async () => {
+    hotel();
+    const body = await (await liffCreate('hotel-race')).json() as { booking_id: string };
+    const cancel = () => app.request(`/api/liff/booking/${body.booking_id}/cancel?liffId=liff-am-1`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer fake' },
+      body: JSON.stringify({ lock_version: getBooking(body.booking_id).lock_version }),
+    }, env, execCtx);
+    const results = await Promise.all([decision(body.booking_id, 'approve'), cancel()]);
+    expect(results.map(response => response.status).sort()).toEqual([200, 409]);
+    expect((await cancel()).status).toBe(200);
+    await ledger(body.booking_id, 'cancelled');
+    expect((await decision(body.booking_id, 'approve')).status).toBe(409);
+    expect((await liffCreate('after-cancel')).status).toBe(201);
+  });
+
+  test('hotel: 申込・承認の二度押しでも、それぞれ一通だけ通知する', async () => {
+    hotel();
+    const body = await (await liffCreate('hotel-notice')).json() as { booking_id: string };
+    await flush();
+    expect(vi.mocked(sendBookingNotification).mock.calls.map(([input]) => input.kind)).toEqual(['requested']);
+    expect((await decision(body.booking_id, 'approve')).status).toBe(200);
+    await flush();
+    expect((await decision(body.booking_id, 'approve')).status).toBe(409);
+    await flush();
+    expect(vi.mocked(sendBookingNotification).mock.calls.map(([input]) => input.kind)).toEqual(['requested', 'approved']);
+  });
+  test('hotel: 却下後の後処理が失敗しても押し直しで通知を回復し、二度送らない', async () => {
+    hotel();
+    const body = await (await liffCreate('hotel-reject-recovery')).json() as { booking_id: string };
+    await flush();
+    vi.mocked(cancelByTrigger).mockRejectedValueOnce(new Error('storage unavailable'));
+    expect((await decision(body.booking_id, 'reject')).status).toBe(500);
+    expect(getBooking(body.booking_id).status).toBe('rejected');
+    expect((await decision(body.booking_id, 'reject')).status).toBe(200);
+    await flush();
+    expect((await decision(body.booking_id, 'reject')).status).toBe(200);
+    await flush();
+    expect(vi.mocked(sendBookingNotification).mock.calls.map(([input]) => input.kind)).toEqual(['requested', 'rejected']);
+  });
+
+  test('hotel: 却下通知の準備失敗を押し直しで回復する', async () => {
+    hotel();
+    const body = await (await liffCreate('hotel-preflight')).json() as { booking_id: string };
+    await flush();
+    sqlite.exec("UPDATE line_accounts SET channel_access_token='',channel_access_token_encrypted='broken'");
+    expect((await decision(body.booking_id, 'reject')).status).toBe(200);
+    await flush();
+    const operation = () => sqlite.prepare("SELECT status,error_code FROM booking_operation_runs WHERE idempotency_key=?").get(`${body.booking_id}:confirmation-line:rejected`);
+    expect(operation()).toMatchObject({ status: 'retry_wait' });
+    sqlite.exec("UPDATE line_accounts SET channel_access_token='token-am',channel_access_token_encrypted=NULL");
+    expect((await decision(body.booking_id, 'reject')).status).toBe(200);
+    expect(operation()).toMatchObject({ status: 'succeeded' });
+    expect(vi.mocked(sendBookingNotification).mock.calls.map(([input]) => input.kind)).toEqual(['requested', 'rejected']);
+  });
+  test('hotel: 却下通知の結果が不明なら押し直しても再送せず記録を残す', async () => {
+    hotel();
+    const body = await (await liffCreate('hotel-unknown')).json() as { booking_id: string };
+    await flush();
+    vi.mocked(sendBookingNotification).mockRejectedValueOnce(new Error('response lost'));
+    expect((await decision(body.booking_id, 'reject')).status).toBe(200);
+    await flush();
+    expect((await decision(body.booking_id, 'reject')).status).toBe(200);
+    expect(sqlite.prepare("SELECT status,error_code FROM booking_operation_runs WHERE idempotency_key=?").get(`${body.booking_id}:confirmation-line:rejected`)).toMatchObject({ status: 'permanent_failed', error_code: 'delivery_unknown' });
+    expect(vi.mocked(sendBookingNotification).mock.calls.map(([input]) => input.kind)).toEqual(['requested', 'rejected']);
+  });
+
+  test.each(['ttl','start'] as const)('%s: 期限ちょうどの承認を拒み却下は許す', async kind => {
+    hotel();
+    const body=await (await liffCreate('deadline')).json() as {booking_id:string};
+    const deadline=kind==='ttl'?'2026-10-21T12:00:00.000Z':STARTS_AT;
+    if(kind==='start') sqlite.prepare('UPDATE bookings SET requested_at=? WHERE id=?').run('2026-10-26T00:00:00Z',body.booking_id);
+    vi.setSystemTime(new Date(Date.parse(deadline)-1));
+    // 期限の直前までrequestedを保ち、古い画面から境界で承認する。
+    expect(getBooking(body.booking_id).status).toBe('requested');
+    vi.setSystemTime(new Date(deadline));
+    const response=await decision(body.booking_id,'approve');
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error:'approval_expired',message:'期限を過ぎたため承認できません'});
+    expect(getBooking(body.booking_id).status).toBe('requested');
+    expect((await decision(body.booking_id,'reject')).status).toBe(200);
+  });
+  test('支払い済みの申込は24時間を過ぎても承認できる', async () => {
+    hotel();
+    const body=await (await liffCreate('paid-late')).json() as {booking_id:string};
+    sqlite.prepare(`INSERT INTO booking_payments
+      (id,line_account_id,booking_id,amount,provider,provider_payment_id,idempotency_key,status,created_at,updated_at)
+      VALUES ('pay-late','account-am',?,1000,'fake','fake-late','booking:late','paid','2026-10-20','2026-10-20')`).run(body.booking_id);
+    vi.setSystemTime(new Date('2026-10-22T12:00:00.000Z'));
+    expect((await runExpirer(db,{now:new Date(),sender:vi.fn(async()=>{})})).expired).toBe(0);
+    expect((await decision(body.booking_id,'approve')).status).toBe(200);
+    expect(getBooking(body.booking_id).status).toBe('confirmed');
+  });
+  test.each([['1日以内','2026-10-22T11:59:00Z',1,'succeeded'],['1日を過ぎた','2026-10-22T12:00:01Z',0,'skipped']] as const)('期限から%s期限切れの知らせの扱い', async (_label,now,sent,status) => {
+    hotel();const body=await (await liffCreate('stale-'+status)).json() as {booking_id:string};
+    await flush();
+    const sender=vi.fn(async()=>{});
+    expect((await runExpirer(db,{now:new Date(now),sender})).expired).toBe(1);
+    expect(sender).toHaveBeenCalledTimes(sent);
+    expect(sqlite.prepare("SELECT status FROM booking_operation_runs WHERE idempotency_key=?").get(body.booking_id+':confirmation-line:expired')).toEqual({status});
+  });
+  test('承認を同時に押しても一件だけ確定する',async()=>{
+    hotel();const body=await (await liffCreate('approve-race')).json() as {booking_id:string};
+    const responses=await Promise.all([decision(body.booking_id,'approve'),decision(body.booking_id,'approve')]);
+    expect(responses.map(r=>r.status).sort()).toEqual([200,409]);
+  });
+
+  test('期限切れ通知の準備失敗を次の定期処理で回復し二度送らない',async()=>{
+    hotel();const body=await (await liffCreate('expiry-recovery')).json() as {booking_id:string};
+    await flush();
+    sqlite.exec("UPDATE line_accounts SET channel_access_token='',channel_access_token_encrypted='broken' WHERE id='account-am'");
+    const sender=vi.fn(async()=>{});
+    const params={now:new Date('2026-10-21T12:00:00Z'),sender};
+    expect((await runExpirer(db,params)).expired).toBe(1);
+    expect(sender).not.toHaveBeenCalled();
+    expect(sqlite.prepare("SELECT status FROM booking_operation_runs WHERE idempotency_key=?").get(body.booking_id+':confirmation-line:expired')).toEqual({status:'retry_wait'});
+    sqlite.exec("UPDATE line_accounts SET channel_access_token='token-am',channel_access_token_encrypted=NULL WHERE id='account-am'");
+    await runExpirer(db,params);await runExpirer(db,params);
+    expect(sender).toHaveBeenCalledOnce();
+    expect(sqlite.prepare("SELECT status FROM booking_operation_runs WHERE idempotency_key=?").get(body.booking_id+':confirmation-line:expired')).toEqual({status:'succeeded'});
+  });
+  test('期限切れ通知の結果不明は次の定期処理でも送り直さない',async()=>{
+    hotel();await liffCreate('expiry-unknown');await flush();
+    const sender=vi.fn(async()=>{throw new Error('lost response');});
+    const params={now:new Date('2026-10-21T12:00:00Z'),sender};
+    await runExpirer(db,params);await runExpirer(db,params);
+    expect(sender).toHaveBeenCalledOnce();
+    expect(sqlite.prepare("SELECT error_code FROM booking_operation_runs WHERE idempotency_key LIKE '%:expired'").get()).toEqual({error_code:'delivery_unknown'});
   });
 
 });

@@ -28,6 +28,13 @@ export async function runSixHourlyHeavyJobs(
 ): Promise<void> {
   const jobs: ScheduledJob[] = [
     {
+      name: 'HQ template image cleanup',
+      run: async () => {
+        const { retryFailedOwnedImages } = await import('../services/hq-templates/runtime-r2.js');
+        await retryFailedOwnedImages(env.DB, env.IMAGES);
+      },
+    },
+    {
       name: 'expired trusted logins',
       run: () => purgeExpiredTrustedLogins(env.DB, new Date(event.scheduledTime)),
     },

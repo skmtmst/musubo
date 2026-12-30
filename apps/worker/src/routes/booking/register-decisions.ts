@@ -1,3 +1,4 @@
+import { bookingRequestDeadlineSql } from '../../features/booking/index.js';
 import { closeBookingTriggeredReminders, rollbackBookingClose } from './close-reminders.js';
 import { logger } from '@line-crm/shared/server';
 import type { Env } from '../../worker-env.js';
@@ -28,12 +29,13 @@ booking.patch('/api/booking/admin/requests/:id', requireRole('owner', 'admin', '
   if(b.cancellationReason!==undefined&&!['store','customer'].includes(b.cancellationReason))return c.json({error:'invalid_cancellation_reason'},400);
   const row = await c.env.DB
     .prepare(
-      `SELECT id, status, starts_at, friend_id, menu_id, staff_id, decided_at, confirmation_revision
+      `SELECT id, status, starts_at, ${bookingRequestDeadlineSql()} <= julianday(?) AS approval_expired, friend_id, menu_id, staff_id, decided_at, confirmation_revision
          FROM bookings WHERE id = ? AND line_account_id = ?`,
     )
-    .bind(id, accountId)
+    .bind(new Date().toISOString(), id, accountId)
     .first<{
       id: string;
+      approval_expired: number;
       status: BookingStatus;
       starts_at: string;
       friend_id: string | null;
@@ -84,11 +86,18 @@ booking.patch('/api/booking/admin/requests/:id', requireRole('owner', 'admin', '
         remove: () => removeBookingFromGoogle(c.env.DB, googleCredentials(c.env), id),
       });
     }
+    if (isRejectRetry) {
+      await cancelObsoleteConfirmationRuns(c.env.DB, id, accountId);
+      await notifyForBooking(c.env.DB, id, 'rejected').catch(() =>
+        logger.error('booking.admin_requests_by_id_update_failed'));
+    }
     return c.json({ status: row.status });
   }
   if (!canTransition(row.status, b.action)) {
     return c.json({ error: 'invalid_transition' }, 409);
   }
+  const deadlineError = () => c.json({ error: 'approval_expired', message: '期限を過ぎたため承認できません', reason: '期限を過ぎたため承認できません' }, 409);
+  if (b.action === 'approve' && row.approval_expired) return deadlineError();
   const next = nextStatus(row.status, b.action);
   // 条件付き UPDATE: 同時 PATCH の race を防ぐ。changes=0 のときは別オペレータが先に
   // 状態を変えたので 409 を返し、副作用（reminders 作成・通知）は走らせない。
@@ -97,9 +106,10 @@ booking.patch('/api/booking/admin/requests/:id', requireRole('owner', 'admin', '
     .prepare(
       `UPDATE bookings SET confirmation_revision = confirmation_revision + 1, lock_version=lock_version+1, status = ?, decided_at = ?, cancellation_reason=COALESCE(?,cancellation_reason),
                             updated_at = strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')
-        WHERE id = ? AND line_account_id = ? AND status = ? AND (? IS NULL OR confirmation_revision = ?)`,
+        WHERE id = ? AND line_account_id = ? AND status = ? AND (? IS NULL OR confirmation_revision = ?)
+          AND (? != 'confirmed' OR ${bookingRequestDeadlineSql()} > julianday(?))`,
     )
-    .bind(next, new Date().toISOString(), next==='cancelled'?b.cancellationReason??null:null, id, accountId, row.status, b.expectedConfirmationRevision ?? null, b.expectedConfirmationRevision ?? null);
+    .bind(next, new Date().toISOString(), next==='cancelled'?b.cancellationReason??null:null, id, accountId, row.status, b.expectedConfirmationRevision ?? null, b.expectedConfirmationRevision ?? null, next, new Date().toISOString());
   let updateResult: D1Result;
   try { [updateResult] = await c.env.DB.batch([
     updateStatement, ...(next === 'confirmed' ? [confirmationWorkflowStatement(c.env.DB, id, true)] : []),
@@ -117,6 +127,7 @@ booking.patch('/api/booking/admin/requests/:id', requireRole('owner', 'admin', '
     throw error;
   }
   if ((updateResult.meta?.changes ?? 0) === 0) {
+    if (next === 'confirmed' && await c.env.DB.prepare(`SELECT 1 FROM bookings WHERE id=? AND line_account_id=? AND status='requested' AND ${bookingRequestDeadlineSql()} <= julianday(?)`).bind(id,accountId,new Date().toISOString()).first()) return deadlineError();
     if (b.expectedConfirmationRevision !== undefined) {
       const current = await c.env.DB.prepare('SELECT status, confirmation_revision AS confirmationRevision FROM bookings WHERE id=? AND line_account_id=?').bind(id, accountId).first();
       return c.json({ error: 'version_conflict', reason: '確認した予約が変更されました。読み直してください。', current }, 409);

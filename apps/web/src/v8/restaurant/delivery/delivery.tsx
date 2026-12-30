@@ -60,6 +60,9 @@ import SoldOutBoard, { IntakeStopDialog } from './bulk'
 import { intakeStopSelection } from './intake-stop-selection'
 import { DASH, errorMessage, formatClock, storeToday } from './format'
 import { useUberConnection } from './use-uber-connection'
+import { useLineDelivery } from '@/lib/use-line-delivery-on'
+import LineDeliveryScreen from './line'
+import DeliveryTabs from './line/tabs'
 import styles from './delivery.module.css'
 import { intakeAutoSendingNotice, intakeConflictNotice, intakeResultNotice, latestSync } from './intake-sync'
 import { intakeAutoSendingOf, isIntakeConflict, useIntakeCheck, useIntakeSync } from './use-intake-sync'
@@ -1287,10 +1290,23 @@ function DeliveryInner() {
 /** 送る直前に、店や商品の版・送り先が確かめられなかった。 */
 class SoldOutTargetUnknown extends Error {}
 
+/** Uber Direct だけの店は「デリバリー」の画面。ほかの配達サービスも使う店の受注は、今ある画面のまま。 */
+function DeliveryRoute() {
+  const view = useSearchParams().get('view')
+  const { selectedAccountId } = useAccount()
+  const { status, connection, reload } = useLineDelivery(selectedAccountId)
+  const lineView = view === 'menu' || view === 'settings'
+  if (lineView && selectedAccountId && status === 'loading') return <ListState kind="loading" title="デリバリーを読み込んでいます" />
+  if (lineView && status === 'failed') return <ListState kind="error" title="デリバリーを表示できませんでした" onRetry={reload} />
+  if (connection && lineView) return <LineDeliveryScreen view={view} connection={connection} />
+  if (connection && !view && !connection.otherServices) return <LineDeliveryScreen view="orders" connection={connection} />
+  return <>{connection && !view ? <DeliveryTabs current="orders" /> : null}<DeliveryInner /></>
+}
+
 export default function DeliveryPage() {
   return (
     <Suspense fallback={<ListState kind="loading" />}>
-      <DeliveryInner />
+      <DeliveryRoute />
     </Suspense>
   )
 }

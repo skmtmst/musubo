@@ -63,3 +63,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 入力欄や段が続く窓。上下の間を広めにそろえる。 */
+.group[data-loose] { gap: var(--space-16); }
+
+/* 窓の題の左に置く、サービスの公式アイコン。 */
+.logo {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}

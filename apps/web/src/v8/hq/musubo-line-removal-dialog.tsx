@@ -7,7 +7,7 @@ import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components
 import Button from '@/components/shared/button'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import Notice from '@/components/shared/notice'
-import { japaneseDetailOf } from '@/components/shared/api-error-message'
+import { isForbidden, japaneseDetailOf } from '@/components/shared/api-error-message'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import styles from './musubo-line-removal-dialog.module.css'
 
@@ -32,7 +32,13 @@ export default function MusuboLineRemovalDialog({ lineId, activeCount = 2, onClo
     if (!response.success) throw new Error(response.error)
     setState(response.data)
   }, [lineId])
-  useEffect(() => { void load().catch(() => setError('利用終了の状態を読み込めませんでした。')) }, [load])
+  useEffect(() => {
+    void load().catch((caught: unknown) => {
+      setError(isForbidden(caught)
+        ? 'この操作はオーナーだけができます。オーナーに頼んでください。'
+        : japaneseDetailOf(caught) || '利用終了の状態を読み込めませんでした。')
+    })
+  }, [load])
 
   const change = async (action: 'schedule' | 'now' | 'cancel', grant?: string) => {
     setBusy(true); setError('')
@@ -50,7 +56,9 @@ export default function MusuboLineRemovalDialog({ lineId, activeCount = 2, onClo
         })
       } else {
         await load().catch(() => undefined)
-        setError(japaneseDetailOf(cause) || '利用終了の状態を確認できませんでした。')
+        setError(isForbidden(cause)
+          ? 'この操作はオーナーだけができます。オーナーに頼んでください。'
+          : japaneseDetailOf(cause) || '利用終了の状態を確認できませんでした。')
       }
     } finally { setBusy(false) }
   }

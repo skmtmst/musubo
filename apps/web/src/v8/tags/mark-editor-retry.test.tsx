@@ -40,13 +40,27 @@ vi.mock('@/lib/api', async (importOriginal) => {
 import MarkEditor from './mark-editor'
 afterEach(cleanup)
 
-test('初めの読み込みに失敗して再試行したら、保存済みの名前が入る', async () => {
+test('初めの読み込みに失敗して再試行している間は保存ボタンへ読み直し中の理由を渡し、完了後に保存済みの名前が入る', async () => {
+  let resolveRetry!: (value: { success: true; data: Array<{ id: string; name: string; color: string; displayOrder: number; isDefault: boolean }> }) => void
   net.list
     .mockRejectedValueOnce(new Error('down'))
-    .mockResolvedValue({ success: true, data: [{ id: 'mk1', name: '至急', color: '#d33', displayOrder: 0, isDefault: false }] })
+    .mockImplementationOnce(() => new Promise((resolve) => { resolveRetry = resolve }))
   render(<MarkEditor markId="mk1" />)
   const retry = await screen.findByRole('button', { name: /もう一度/ })
-  await act(async () => { retry.click() })
+  const saveButton = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
+  expect(saveButton.disabled).toBe(true)
+  expect(saveButton.getAttribute('aria-description')).toBe('一覧を読み込めませんでした。再読み込みしてください')
+
+  fireEvent.click(retry)
+  await waitFor(() => {
+    expect(saveButton.disabled).toBe(true)
+    expect(saveButton.getAttribute('aria-description')).toBe('一覧を読み直しています')
+    expect(saveButton.getAttribute('title')).toBe('一覧を読み直しています')
+  })
+
+  await act(async () => {
+    resolveRetry({ success: true, data: [{ id: 'mk1', name: '至急', color: '#d33', displayOrder: 0, isDefault: false }] })
+  })
   await waitFor(() => expect((screen.getByPlaceholderText('例：要確認') as HTMLInputElement).value).toBe('至急'))
 })
 
