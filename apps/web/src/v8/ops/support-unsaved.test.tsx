@@ -175,3 +175,19 @@ test('返信の入力途中に別チケットへ移る・画面を離れると�
   await act(async () => { requestUnsavedAction(leaveAction) })
   expect(leaveAction).toHaveBeenCalledTimes(1)
 })
+
+test('差出人を確かめられないメールは印と知らせを出し、前のやり取りを開ける。返信した後は、自動の返事の説明を消す', async () => {
+  const lead = { company: '', email: 'suzuki@example.jp', source: null, replyFrom: 'contact@musubo.jp', spamReason: null, unverified: true }
+  const unverified = { ...mkTicket(2), lead: { ...lead, follows: { id: 't1', ticketLabel: '#MB-0001' } } }
+  const answered = { ...mkTicket(1), replyCount: 1, lead: { ...lead, follows: null } }
+  net.tickets.mockResolvedValue({ success: true, data: [unverified, answered], total: 2 })
+  net.ticket.mockImplementation(async (id: string) => ({ success: true, data: { ticket: id === 't1' ? answered : unverified, messages: [], draft: null, tenant: {} } }))
+  render(<OpsSupportV8 />)
+  expect(await screen.findByText(/#MB-0001 の続きかもしれません。差出人が本物か確かめられないメールです。.*受け付けのメールは送っていません。/)).toBeTruthy()
+  expect(screen.getAllByText('差出人は未確認')).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: '前のやり取りを開く' }))
+  await waitFor(() => expect(net.ticket).toHaveBeenLastCalledWith('t1'))
+  await waitFor(() => expect(screen.queryByText(/受け付けのメールは送っていません/)).toBeNull())
+  expect(screen.getByText(/差出人が本物か確かめられないメールです/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: '前のやり取りを開く' })).toBeNull()
+})

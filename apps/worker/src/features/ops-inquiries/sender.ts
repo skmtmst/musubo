@@ -75,26 +75,26 @@ const lookup: typeof fetch = async (input, init) => {
 type Reason = 'too_large' | 'malformed' | 'other_recipient' | 'weak_signature' | 'no_signature' | 'key_unavailable' | 'mismatch' | 'error';
 
 async function check(raw: ArrayBuffer, sender: string, address: string): Promise<'pass' | Reason> {
-  if (raw.byteLength > MAX_BYTES) return 'too_large';
-  let lines = 0;
-  for (const byte of new Uint8Array(raw)) if (byte === 10 && (lines += 1) > MAX_LINES) return 'malformed';
-  const text = byteText(raw);
-  const blank = /\r?\n\r?\n/.exec(text.slice(0, MAX_HEAD));
+  const top = byteText(raw.slice(0, MAX_HEAD));
+  const blank = /\r?\n\r?\n/.exec(top);
   if (!blank) return 'malformed';
-  const fields = strictFields(text.slice(0, blank.index));
+  const fields = strictFields(top.slice(0, blank.index));
   const only = (name: string) => fields?.filter((field) => field.name === name) ?? [];
   if (!fields || only('from').length !== 1 || ['subject', 'to', 'cc'].some((name) => only(name).length > 1) || !isOnlyFrom(only('from')[0].value, sender)) return 'malformed';
   const domain = sender.slice(sender.lastIndexOf('@') + 1);
   // ほかの人に宛てた本物のメールを、ここへ送り直して使えないようにする。
   const recipients = ['to', 'cc'].filter((name) => only(name).some((field) => isAddressedTo(field.value, address)));
   if (!recipients.length) return 'other_recipient';
+  if (raw.byteLength > MAX_BYTES) return 'too_large';
+  let lines = 0;
+  for (const byte of new Uint8Array(raw)) if (byte === 10 && (lines += 1) > MAX_LINES) return 'malformed';
   // 件名の番号で前のやり取りに入れるので、件名があれば、それも守られていること。
   const needed = ['from', ...only('subject').map((field) => field.name)];
   const signatures = only('dkim-signature').filter((field) => covers(field, domain, needed, recipients)).slice(0, MAX_SIGNATURES);
   if (!signatures.length) return only('dkim-signature').some((field) => covers(field, domain, [], ['from'])) ? 'weak_signature' : 'no_signature';
   // 使わない署名を外してから渡す。
   const head = [...signatures, ...fields.filter((field) => field.name !== 'dkim-signature')].map((field) => field.raw).join('\r\n');
-  const result = await verifyDkimForDomain(`${head}\r\n\r\n${text.slice(blank.index + blank[0].length)}`, domain, { fetcher: lookup });
+  const result = await verifyDkimForDomain(`${head}\r\n\r\n${byteText(raw.slice(blank.index + blank[0].length))}`, domain, { fetcher: lookup });
   if (result.pass) return 'pass';
   return result.reason === 'key_unavailable' ? 'key_unavailable' : 'mismatch';
 }

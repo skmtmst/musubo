@@ -66,13 +66,15 @@ export async function receiveInquiryMail(message: ForwardableEmailMessage, env: 
   const bodyHash = await sha256Hex(sameTextKey(body));
   const history = await inquirySenderHistory(env.DB, sender, bodyHash);
   const many = await bumpAuthThrottle(env.DB, `inquiry:new-mail:${senderKey}`, DAY_MS) > NEW_PER_DAY;
-  const flood = trust === 'unverified' && await bumpAuthThrottle(env.DB, 'inquiry:unverified-mail', DAY_MS) > UNVERIFIED_PER_DAY;
+  const spamReason = mailSpamReason({ suspect: trust === 'suspect', body }, history) ?? (many ? '1日に6通以上届いている' : null);
+  // ほかの理由で疑いに入る物は数えない。1人の迷惑メールで、ほかの人の枠を使い切らせない。
+  const flood = trust === 'unverified' && !spamReason && await bumpAuthThrottle(env.DB, 'inquiry:unverified-mail', DAY_MS) > UNVERIFIED_PER_DAY;
   const id = newInquiryId();
   const stored = await storeFiles(env.IMAGES, id, many ? [] : files);
   const inquiry = await createInquiry(env.DB, {
     id, requestId: null, channel: 'email', company: '', name, email: sender, topic: 'メール', subject, body, bodyHash, source: null, messageId,
     attachments: stored.attachments, droppedAttachments: dropped + stored.lost + (many ? files.length : 0),
-    spamReason: mailSpamReason({ suspect: trust === 'suspect', body }, history) ?? (many ? '1日に6通以上届いている' : flood ? '差出人を確かめられないメールが、1日にたくさん届いている' : null),
+    spamReason: spamReason ?? (flood ? '差出人を確かめられないメールが、1日にたくさん届いている' : null),
     senderUnverified: trust === 'unverified', followsId: found?.email === sender ? found.id : null,
   });
   if (!inquiry) return;

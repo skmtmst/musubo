@@ -339,6 +339,8 @@ describe('メールで届いた物', () => {
   it('5MBを超えるメールは、確かめずに未確認として出す', async () => {
     await mail({ body: `${'a'.repeat(76)}\r\n`.repeat(70_000) });
     expect((await list())[0].lead.unverified).toBe(true);
+    await mail({ to: 'x@evil.example', body: `${'b'.repeat(76)}\r\n`.repeat(70_000) });
+    expect(await list('spam')).toHaveLength(1);
   });
   it('同じ相手から本物と確かめられた続きが来たら、印を外す。前の件が迷惑の疑いなら、入口は出さない', async () => {
     await mail({ auth: null, subject: 'A' });
@@ -359,6 +361,11 @@ describe('メールで届いた物', () => {
     for (let n = 0; n < 31; n += 1) await mail({ auth: null, from: `a${n}@example.com`, body: `question ${n}` });
     expect(await list()).toHaveLength(30);
     expect(await list('spam')).toHaveLength(1);
+  });
+  it('ほかの理由で疑いに入る未確認のメールは、みんなの枠を使わない', async () => {
+    for (let n = 0; n < 35; n += 1) await mail({ auth: null, from: 'same@example.com', body: `question ${n}` });
+    await mail({ auth: null, from: 'new@example.com', body: 'hello' });
+    expect((await list()).some((item: { lead: { email: string } }) => item.lead.email === 'new@example.com')).toBe(true);
   });
   it('公開の鍵を引けない時は、捨てずに未確認として出す', async () => {
     vi.stubGlobal('fetch', async () => { throw new Error('dns'); });

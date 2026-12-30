@@ -552,7 +552,7 @@ export default function OpsSupportV8() {
   }
   /** 続きかもしれない前のやり取りへ移る。 */
   const openFollowed = (id: string | undefined) => {
-    if (id) leaveGuard.guarded(() => { deepLink.current = id; setSelectedId(id) })
+    if (id) leaveGuard.guarded(() => { deepLink.current = null; setSelectedId(id) })
   }
   const openTemplates = () => { insertAt.current = replyCaretKnown.current ? replyRef.current?.selectionStart ?? insertAt.current : reply.length; setTemplateOpen(true) }
   const insertTemplate = (body: string): boolean => {
