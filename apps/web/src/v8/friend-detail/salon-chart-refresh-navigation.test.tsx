@@ -473,6 +473,7 @@ describe('一覧更新と編集の独立', () => {
     expect(screen.queryByText('一覧と毎回の注意を最新にできていません')).toBeNull()
   })
   it('権限の再読込に失敗してもコピーする文を維持する', async () => {
+    const reload = vi.spyOn(window.location, 'reload')
     await openCharts(); fill('最新の来店の施術', '再読込でも残す文')
     mocks.friendGet.mockRejectedValue(new ApiError(403, 'forbidden')); await saveSupport()
     fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' })); await settle()
@@ -480,6 +481,7 @@ describe('一覧更新と編集の独立', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: write } })
     fireEvent.click(screen.getByRole('button', { name: '下書きをコピーする' })); await settle()
     expect(write).toHaveBeenCalledWith(expect.stringContaining('再読込でも残す文'))
+    expect(reload).not.toHaveBeenCalled()
   })
   it('基本の保存後の読み直し中に離れる時、情報欄の書きかけを確認する', async () => {
     await openInfoDraft(); mocks.fieldsGet.mockReturnValue(new Promise(() => {})); await saveBasic(); const r = await clickTab('history'); say('N1', JSON.stringify(r)); expect(!r.passed && r.dialogs > 0).toBe(true)
