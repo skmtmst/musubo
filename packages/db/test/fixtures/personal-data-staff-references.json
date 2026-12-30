@@ -89,6 +89,8 @@
   "operation_alert_notification_outbox.staff_id",
   "operator_push_preferences.staff_id",
   "operator_push_subscriptions.staff_id",
+  "ops_inquiry_drafts.author_staff_id",
+  "ops_inquiry_messages.author_staff_id",
   "outgoing_webhooks.deleted_by_staff_id",
   "outgoing_webhooks.updated_by_staff_id",
   "photo_reward_policies.created_by_staff_id",
