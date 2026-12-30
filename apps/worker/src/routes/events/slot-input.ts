@@ -70,11 +70,14 @@ export function slotInstantsValid(s: { starts_at?: unknown; ends_at?: unknown })
   return [s.starts_at, s.ends_at].every((value) => value === undefined || isInstant(value));
 }
 
-/** Z と ±HH:MM が混ざっても実時刻で前後を比べ、解釈できない保存値だけ文字列順へ落とす。 */
+/** Z と ±HH:MM が混ざっても実時刻で前後を比べ、解釈できない保存値だけ後ろへ回して文字列順へ落とす。 */
 export function compareSlotInstants(a: string, b: string): number {
   const ta = Date.parse(a);
   const tb = Date.parse(b);
-  if (Number.isFinite(ta) && Number.isFinite(tb)) return ta - tb;
+  const fa = Number.isFinite(ta);
+  const fb = Number.isFinite(tb);
+  if (fa && fb) return ta - tb;
+  if (fa !== fb) return fa ? -1 : 1;
   return a < b ? -1 : a > b ? 1 : 0;
 }
 

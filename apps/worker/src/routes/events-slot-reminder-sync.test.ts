@@ -442,4 +442,59 @@ describe('イベントの承認期限',()=>{
       expect((await runEventBookingExpirer(db,{now:new Date('2027-10-20T09:00:00Z')})).expired).toBe(1);
     } finally {raw.close();vi.useRealTimers();}
   });
+
+  it('管理一覧の受付中絞り込み・次回枠・直近終了枠・開催順並べ替え・予約通知順も実時刻と元の文字列を保つ',async()=>{
+    vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2027-10-20T02:00:00Z'));
+    const {db,raw}=createTestD1({now:()=>new Date('2027-10-20T02:00:00Z')});seed(raw);const {app,env}=makeApp(db);
+    try {
+      raw.exec(`
+        DELETE FROM event_bookings;
+        DELETE FROM event_slots;
+        DELETE FROM events;
+        INSERT INTO events (id, line_account_id, name, target_type, is_published, lifecycle_status) VALUES
+          ('ev-past-jst', 'account-1', '終了済みJST', 'single', 1, 'published'),
+          ('ev-mixed', 'account-1', '混在枠イベント', 'single', 1, 'published'),
+          ('ev-utc', 'account-1', 'UTC枠イベント', 'single', 1, 'published');
+        INSERT INTO event_slots (id, event_id, starts_at, ends_at, capacity, is_active) VALUES
+          ('s-past-only', 'ev-past-jst', '2027-10-20T10:00:00+09:00', '2027-10-20T11:00:00+09:00', 5, 1),
+          ('s-past-jst', 'ev-mixed', '2027-10-19T23:00:00+09:00', '2027-10-20T00:00:00+09:00', 5, 1),
+          ('s-past-utc', 'ev-mixed', '2027-10-19T16:00:00Z', '2027-10-19T17:00:00Z', 5, 1),
+          ('s-future-jst', 'ev-mixed', '2027-10-20T15:00:00+09:00', '2027-10-20T16:00:00+09:00', 10, 1),
+          ('s-future-utc', 'ev-mixed', '2027-10-20T08:00:00Z', '2027-10-20T09:00:00Z', 10, 1),
+          ('s-mid-utc', 'ev-utc', '2027-10-20T07:00:00Z', '2027-10-20T08:00:00Z', 10, 1);
+      `);
+
+      const openList = await (await app.request('/api/events/admin/events?account_id=account-1&filter=open&sort=soon', {}, env)).json() as {
+        items: Array<{ id: string; next_slot_starts_at: string | null; latest_past_slot_starts_at: string | null }>;
+        summary: { upcoming_slots: number; nearest_upcoming_starts_at: string | null };
+      };
+      expect(openList.items.map(item => item.id)).toEqual(['ev-mixed', 'ev-utc']);
+      expect(openList.items[0]?.next_slot_starts_at).toBe('2027-10-20T15:00:00+09:00');
+      expect(openList.items[0]?.latest_past_slot_starts_at).toBe('2027-10-19T16:00:00Z');
+      expect(openList.summary.upcoming_slots).toBe(3);
+      expect(openList.summary.nearest_upcoming_starts_at).toBe('2027-10-20T15:00:00+09:00');
+
+      const allList = await (await app.request('/api/events/admin/events?account_id=account-1&filter=all&sort=soon', {}, env)).json() as {
+        items: Array<{ id: string; next_slot_starts_at: string | null; latest_past_slot_starts_at: string | null }>;
+      };
+      expect(allList.items.map(item => item.id)).toEqual(['ev-mixed', 'ev-utc', 'ev-past-jst']);
+      expect(allList.items[2]?.next_slot_starts_at).toBeNull();
+      expect(allList.items[2]?.latest_past_slot_starts_at).toBe('2027-10-20T10:00:00+09:00');
+
+      raw.exec(`
+        INSERT INTO event_bookings (id, line_account_id, event_id, slot_id, friend_id, status, requested_at)
+        VALUES ('eb-rem', 'account-1', 'ev-mixed', 's-future-jst', 'friend-1', 'confirmed', '2027-10-19T00:00:00Z');
+        INSERT INTO event_booking_reminders (id, booking_id, kind, scheduled_at, status, retry_count) VALUES
+          ('rem-utc', 'eb-rem', 'hours_before', '2027-10-20T05:30:00Z', 'pending', 0),
+          ('rem-jst', 'eb-rem', 'day_before', '2027-10-20T14:00:00+09:00', 'pending', 0);
+      `);
+      const bookingsList = await (await app.request('/api/events/admin/events/ev-mixed/bookings?account_id=account-1', {}, env)).json() as {
+        items: Array<{ reminders: Array<{ scheduled_at: string }> }>;
+      };
+      expect(bookingsList.items[0]?.reminders.map(r => r.scheduled_at)).toEqual([
+        '2027-10-20T14:00:00+09:00',
+        '2027-10-20T05:30:00Z',
+      ]);
+    } finally {raw.close();vi.useRealTimers();}
+  });
 });

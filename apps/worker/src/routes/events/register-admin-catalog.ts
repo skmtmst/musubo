@@ -204,7 +204,7 @@ events.get('/api/events/admin/events', async (c) => {
   if (filter === 'open') conditions.push(`e.is_published = 1
     AND EXISTS (SELECT 1 FROM event_slots s
                  WHERE s.event_id = e.id AND s.deleted_at IS NULL AND s.is_active = 1
-                   AND s.starts_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now'))`);
+                   AND julianday(s.starts_at) >= julianday('now'))`);
   if (filter === 'pending') conditions.push(`EXISTS (
     SELECT 1 FROM event_bookings pending WHERE pending.event_id = e.id AND pending.status = 'requested'
   )`);
@@ -225,19 +225,23 @@ events.get('/api/events/admin/events', async (c) => {
     .prepare(
       `SELECT
          e.*,
-         (SELECT MIN(s.starts_at)
+         (SELECT s.starts_at
             FROM event_slots s
            WHERE s.event_id = e.id
              AND s.deleted_at IS NULL
              AND s.is_active = 1
-             AND s.starts_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             AND julianday(s.starts_at) >= julianday('now')
+           ORDER BY julianday(s.starts_at) IS NULL ASC, julianday(s.starts_at) ASC, s.starts_at ASC
+           LIMIT 1
          ) AS next_slot_starts_at,
-         (SELECT MAX(s.starts_at)
+         (SELECT s.starts_at
             FROM event_slots s
            WHERE s.event_id = e.id
              AND s.deleted_at IS NULL
              AND s.is_active = 1
-             AND s.starts_at < strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             AND julianday(s.starts_at) < julianday('now')
+           ORDER BY julianday(s.starts_at) IS NULL ASC, julianday(s.starts_at) DESC, s.starts_at DESC
+           LIMIT 1
          ) AS latest_past_slot_starts_at,
          -- 定員なしの枠が1つでも混ざっていたら合計は出さない(null)。
          -- 編集画面は同じ決め方で「—」と出している。一覧だけ数を出すと、
@@ -270,7 +274,7 @@ events.get('/api/events/admin/events', async (c) => {
        ${where}
        ORDER BY ${c.req.query('highlight') ? 'CASE WHEN e.id = ? THEN 0 ELSE 1 END,' : ''} ${sort === 'name'
          ? `e.name COLLATE NOCASE ASC, e.id ASC`
-         : `next_slot_starts_at IS NULL ASC, next_slot_starts_at ASC, e.id ASC`}
+         : `next_slot_starts_at IS NULL ASC, julianday(next_slot_starts_at) IS NULL ASC, julianday(next_slot_starts_at) ASC, next_slot_starts_at ASC, e.id ASC`}
        LIMIT ? OFFSET ?`,
     )
     .bind(...params, ...(c.req.query('highlight') ? [c.req.query('highlight')!] : []), paging.limit, paging.offset)
@@ -298,7 +302,7 @@ events.get('/api/events/admin/events', async (c) => {
        FROM event_slots s
        WHERE s.deleted_at IS NULL
          AND s.is_active = 1
-         AND s.starts_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         AND julianday(s.starts_at) >= julianday('now')
          -- 数値カードは受付の見通し。下書きの枠を混ぜると、まだ出せない回まで
          -- 「これからの回」に数えてしまう。画面の summarizeEventAttention と
          -- 同じく公開済みだけを数える。

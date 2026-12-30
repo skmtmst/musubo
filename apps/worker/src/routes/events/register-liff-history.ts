@@ -10,6 +10,7 @@ import { getMyEventWaitlist, cancelMyEventWaitlist, enqueueEventWaitlistPromotio
 import { resolveAccountIdFromLiff } from './input.js';
 import { eventWaitlistCaller } from './liff-input.js';
 import { eventBookingMakeupView } from './history-makeup.js';
+import { compareSlotInstants } from './slot-input.js';
 
 export function registerLiffHistory(events: Hono<Env>): void {
 // me が動的 ID と解釈されないよう、本人の履歴と取消を /:id より先に登録する。
@@ -27,6 +28,7 @@ events.get('/api/liff/events/me', async (c) => {
 
   const tab = c.req.query('tab') === 'past' ? 'past' : 'upcoming';
   const nowIso = new Date().toISOString();
+  const slotStartsAtExpr = `CASE WHEN b.event_snapshot_json IS NOT NULL THEN json_extract(b.event_snapshot_json, '$.slotStartsAt') ELSE s.starts_at END`;
   const sql =
     tab === 'upcoming'
       ? `SELECT b.id,b.lock_version,(SELECT entitlement_id FROM event_booking_entitlement_uses u WHERE u.event_booking_id=b.id) AS entitlement_id, b.event_id, b.status, b.customer_note, b.requested_at, b.decided_at, b.cancelled_at,
@@ -36,7 +38,7 @@ events.get('/api/liff/events/me', async (c) => {
                 CASE WHEN b.event_snapshot_json IS NOT NULL THEN json_extract(b.event_snapshot_json, '$.venueAddress') ELSE e.venue_address END AS venue_address,
                 CASE WHEN b.status = 'confirmed' THEN CASE WHEN b.event_snapshot_json IS NOT NULL THEN json_extract(b.event_snapshot_json, '$.venueUrl') ELSE e.venue_url END ELSE NULL END AS venue_url,
                 CASE WHEN b.event_snapshot_json IS NOT NULL THEN json_extract(b.event_snapshot_json, '$.cancelDeadlineHoursBefore') ELSE e.cancel_deadline_hours_before END AS cancel_deadline_hours_before,
-                CASE WHEN b.event_snapshot_json IS NOT NULL THEN json_extract(b.event_snapshot_json, '$.slotStartsAt') ELSE s.starts_at END AS slot_starts_at,
+                ${slotStartsAtExpr} AS slot_starts_at,
                 CASE WHEN b.event_snapshot_json IS NOT NULL THEN json_extract(b.event_snapshot_json, '$.slotEndsAt') ELSE s.ends_at END AS slot_ends_at,
                 e.makeup_rule_json AS _makeup_rule_json, s.starts_at AS _makeup_starts_at
            FROM event_bookings b
@@ -45,8 +47,8 @@ events.get('/api/liff/events/me', async (c) => {
           WHERE b.friend_id = ?
             AND b.line_account_id = ?
             AND b.status IN ('requested','confirmed')
-            AND CASE WHEN b.event_snapshot_json IS NOT NULL THEN json_extract(b.event_snapshot_json, '$.slotStartsAt') ELSE s.starts_at END >= ?
-          ORDER BY slot_starts_at ASC`
+            AND julianday(${slotStartsAtExpr}) >= julianday(?)
+          ORDER BY julianday(slot_starts_at) IS NULL ASC, julianday(slot_starts_at) ASC, slot_starts_at ASC`
       : `SELECT b.id,b.lock_version,(SELECT entitlement_id FROM event_booking_entitlement_uses u WHERE u.event_booking_id=b.id) AS entitlement_id, b.event_id, b.status, b.customer_note, b.requested_at, b.decided_at, b.cancelled_at,
                 CASE WHEN b.event_snapshot_json IS NOT NULL THEN json_extract(b.event_snapshot_json, '$.eventName') ELSE e.name END AS event_name,
                 CASE WHEN b.event_snapshot_json IS NOT NULL THEN json_extract(b.event_snapshot_json, '$.eventImageUrl') ELSE e.image_url END AS event_image_url,
@@ -54,7 +56,7 @@ events.get('/api/liff/events/me', async (c) => {
                 CASE WHEN b.event_snapshot_json IS NOT NULL THEN json_extract(b.event_snapshot_json, '$.venueAddress') ELSE e.venue_address END AS venue_address,
                 CASE WHEN b.status = 'confirmed' THEN CASE WHEN b.event_snapshot_json IS NOT NULL THEN json_extract(b.event_snapshot_json, '$.venueUrl') ELSE e.venue_url END ELSE NULL END AS venue_url,
                 CASE WHEN b.event_snapshot_json IS NOT NULL THEN json_extract(b.event_snapshot_json, '$.cancelDeadlineHoursBefore') ELSE e.cancel_deadline_hours_before END AS cancel_deadline_hours_before,
-                CASE WHEN b.event_snapshot_json IS NOT NULL THEN json_extract(b.event_snapshot_json, '$.slotStartsAt') ELSE s.starts_at END AS slot_starts_at,
+                ${slotStartsAtExpr} AS slot_starts_at,
                 CASE WHEN b.event_snapshot_json IS NOT NULL THEN json_extract(b.event_snapshot_json, '$.slotEndsAt') ELSE s.ends_at END AS slot_ends_at,
                 e.makeup_rule_json AS _makeup_rule_json, s.starts_at AS _makeup_starts_at
            FROM event_bookings b
@@ -62,8 +64,8 @@ events.get('/api/liff/events/me', async (c) => {
            JOIN event_slots s ON s.id = b.slot_id
           WHERE b.friend_id = ?
             AND b.line_account_id = ?
-            AND (b.status NOT IN ('requested','confirmed') OR CASE WHEN b.event_snapshot_json IS NOT NULL THEN json_extract(b.event_snapshot_json, '$.slotStartsAt') ELSE s.starts_at END < ?)
-          ORDER BY slot_starts_at DESC`;
+            AND (b.status NOT IN ('requested','confirmed') OR julianday(${slotStartsAtExpr}) < julianday(?))
+          ORDER BY julianday(slot_starts_at) IS NULL ASC, julianday(slot_starts_at) DESC, slot_starts_at DESC`;
   const { results } = await c.env.DB
     .prepare(sql)
     .bind(friend.id, account_id, nowIso)
@@ -72,14 +74,14 @@ events.get('/api/liff/events/me', async (c) => {
   const waitlistItems = waiting.filter(row => {
     // 予約化済みは予約の行に出るため二重に載せない。
     if (row.status === 'converted') return false;
-    const upcoming = ['waiting', 'offered', 'accepted'].includes(row.status) && row.slot_starts_at >= nowIso;
+    const upcoming = ['waiting', 'offered', 'accepted'].includes(row.status) && compareSlotInstants(row.slot_starts_at, nowIso) >= 0;
     return tab === 'upcoming' ? upcoming : !upcoming;
   });
   // 予約に欠席の案内を足し、待ちの行は元のまま並べる。
   const items = [...(results ?? []).map(row => eventBookingMakeupView(row, Date.parse(nowIso))), ...waitlistItems] as Array<Record<string, unknown> & { slot_starts_at: string }>;
   items.sort((a, b) => tab === 'upcoming'
-    ? a.slot_starts_at.localeCompare(b.slot_starts_at)
-    : b.slot_starts_at.localeCompare(a.slot_starts_at));
+    ? compareSlotInstants(a.slot_starts_at, b.slot_starts_at) || (a.slot_starts_at < b.slot_starts_at ? -1 : a.slot_starts_at > b.slot_starts_at ? 1 : 0)
+    : compareSlotInstants(b.slot_starts_at, a.slot_starts_at) || (b.slot_starts_at < a.slot_starts_at ? -1 : b.slot_starts_at > a.slot_starts_at ? 1 : 0));
   return liffBookingJson(c, { items });
 });
 

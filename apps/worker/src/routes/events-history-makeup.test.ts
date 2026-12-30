@@ -119,3 +119,36 @@ it('DBや認証の実障害を不正設定として隠さない', async () => {
   auth.verifyCallerLineUserId.mockRejectedValue(new Error('auth_unavailable'));
   expect((await read()).status).toBe(500);
 });
+it('時差表記と Z が混ざった予約・キャンセル待ちを実時刻で今後と終了分に分類し並べ替える', async () => {
+  fixture.raw.exec(`
+    INSERT INTO event_slots(id,event_id,starts_at,ends_at,capacity) VALUES
+      ('past-jst','enabled','2026-11-01T11:00:00+09:00','2026-11-01T12:00:00+09:00',10),
+      ('past-wait-jst','enabled','2026-11-01T11:30:00+09:00','2026-11-01T12:30:00+09:00',10),
+      ('future-wait-jst','enabled','2026-11-01T14:00:00+09:00','2026-11-01T15:00:00+09:00',10),
+      ('future-minus','enabled','2026-11-01T01:00:00-05:00','2026-11-01T02:00:00-05:00',10);
+    INSERT INTO event_bookings(id,line_account_id,event_id,slot_id,friend_id,status,requested_at) VALUES
+      ('b-past-jst','a','enabled','past-jst','f','confirmed','2026-10-01'),
+      ('b-future-minus','a','enabled','future-minus','f','confirmed','2026-10-01');
+    INSERT INTO event_waitlist(id,line_account_id,event_id,slot_id,friend_id,identity_key,status,created_at,updated_at) VALUES
+      ('w-past-jst','a','enabled','past-wait-jst','f','f-pw','waiting','2026-10-01','2026-10-01'),
+      ('w-future-jst','a','enabled','future-wait-jst','f','f-fw','waiting','2026-10-01','2026-10-01');
+  `);
+  const upcoming = await rows('upcoming');
+  expect(upcoming.map(row => row.id)).toEqual([
+    'now-booking',
+    'w-future-jst',
+    'b-future-minus',
+    'on-booking',
+    'waiting',
+    'off-booking',
+    'unset-booking',
+    'invalid-booking',
+  ]);
+  const past = await rows('past');
+  expect(past.map(row => row.id)).toEqual(['w-past-jst', 'b-past-jst', 'past-booking']);
+
+  const waitlistRes = await read('/api/liff/events/me/waitlist?liffId=L1');
+  expect(waitlistRes.status).toBe(200);
+  const waitlistBody = await waitlistRes.json() as { items: Array<{ id: string }> };
+  expect(waitlistBody.items.map(item => item.id)).toEqual(['w-past-jst', 'w-future-jst', 'waiting']);
+});
