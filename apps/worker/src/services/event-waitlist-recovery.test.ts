@@ -101,3 +101,19 @@ it('繰上げ案内の送信判定は時差表記が混ざっても枠開始と�
   await dispatchPendingEventWaitlistOffers(fixture.db, { now: evalNow, sender });
   expect(sender.mock.calls.map(call => call[0].waitlistId)).toEqual(['w2']);
 });
+
+it('julianday が NULL になる +0900 保存値の繰上げ案内も落とさず文字列比較で送信・失効させる', async () => {
+  const evalNow = new Date('2026-10-11T02:00:00.000Z');
+  fixture.raw.exec(`
+    UPDATE event_slots SET starts_at = '2099-01-01T10:00:00+0900', ends_at = '2099-01-01T11:00:00+0900' WHERE id = 's';
+    UPDATE event_waitlist
+       SET status = 'offered', offered_at = '2026-10-10T00:00:00+0900',
+           offer_expires_at = '2026-10-10T12:00:00+0900', offer_token_hash = 'hash-expired-cl', notified_at = '2026-10-10T00:00:00+0900'
+     WHERE id = 'w1';
+  `);
+  await processEventWaitlistPromotionJobs(fixture.db, { now: evalNow, sender });
+  await processEventWaitlistPromotionJobs(fixture.db, { now: evalNow, sender });
+  expect(fixture.raw.prepare("SELECT status FROM event_waitlist WHERE id='w1'").get()).toEqual({ status: 'expired' });
+  expect(fixture.raw.prepare("SELECT status FROM event_waitlist WHERE id='w2'").get()).toEqual({ status: 'offered' });
+  expect(sender.mock.calls.map(call => call[0].waitlistId)).toEqual(['w2']);
+});

@@ -128,7 +128,7 @@ export async function executeEventBookingAction(context: AutomationActionContext
             (SELECT COUNT(*) FROM event_bookings WHERE friend_id=?4 AND status='attended'),?6
           FROM event_slots s WHERE s.id=?11 AND s.event_id=?3 AND s.is_active=1 AND s.deleted_at IS NULL
           AND EXISTS (SELECT 1 FROM events eq WHERE eq.id=?3 AND COALESCE(eq.questions_json,'')=COALESCE(?15,''))
-          AND julianday(s.starts_at) > julianday(?12)
+          AND COALESCE(julianday(s.starts_at) > julianday(?12), s.starts_at > ?12)
           AND (s.capacity IS NULL OR s.capacity >
             COALESCE((SELECT SUM(party_size) FROM event_bookings WHERE slot_id=s.id AND status IN ('requested','confirmed')),0)
             + COALESCE((SELECT SUM(party_size) FROM event_waitlist WHERE slot_id=s.id AND status IN ('offered','accepted')),0))

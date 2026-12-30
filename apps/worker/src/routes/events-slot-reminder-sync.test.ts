@@ -497,4 +497,30 @@ describe('イベントの承認期限',()=>{
       ]);
     } finally {raw.close();vi.useRealTimers();}
   });
+
+  it('julianday が NULL になる +0900 保存枠でも管理一覧と集計から落とさず文字列比較へ戻す',async()=>{
+    vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2027-10-20T02:00:00Z'));
+    const {db,raw}=createTestD1({now:()=>new Date('2027-10-20T02:00:00Z')});seed(raw);const {app,env}=makeApp(db);
+    try {
+      raw.exec(`
+        DELETE FROM event_bookings;
+        DELETE FROM event_slots;
+        DELETE FROM events;
+        INSERT INTO events (id, line_account_id, name, target_type, is_published, lifecycle_status) VALUES
+          ('ev-colonless', 'account-1', 'コロンなし保存イベント', 'single', 1, 'published');
+        INSERT INTO event_slots (id, event_id, starts_at, ends_at, capacity, is_active) VALUES
+          ('s-cl-past', 'ev-colonless', '2027-10-19T10:00:00+0900', '2027-10-19T11:00:00+0900', 5, 1),
+          ('s-cl-future', 'ev-colonless', '2027-10-21T10:00:00+0900', '2027-10-21T11:00:00+0900', 8, 1);
+      `);
+      const openList = await (await app.request('/api/events/admin/events?account_id=account-1&filter=open&sort=soon', {}, env)).json() as {
+        items: Array<{ id: string; next_slot_starts_at: string | null; latest_past_slot_starts_at: string | null }>;
+        summary: { upcoming_slots: number; nearest_upcoming_starts_at: string | null };
+      };
+      expect(openList.items.map(item => item.id)).toEqual(['ev-colonless']);
+      expect(openList.items[0]?.next_slot_starts_at).toBe('2027-10-21T10:00:00+0900');
+      expect(openList.items[0]?.latest_past_slot_starts_at).toBe('2027-10-19T10:00:00+0900');
+      expect(openList.summary.upcoming_slots).toBe(1);
+      expect(openList.summary.nearest_upcoming_starts_at).toBe('2027-10-21T10:00:00+0900');
+    } finally {raw.close();vi.useRealTimers();}
+  });
 });

@@ -48,7 +48,7 @@ export async function getSlotsWithRemaining(
     conditions.push('is_active = 1');
   }
   if (options.only_future) {
-    conditions.push("julianday(starts_at) > julianday('now')");
+    conditions.push("COALESCE(julianday(starts_at) > julianday('now'), starts_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))");
   }
   const slotsResult = await db
     .prepare(

@@ -262,6 +262,26 @@ describe('getSlotsWithRemaining', () => {
       raw.close();
     }
   });
+
+  test('falls back to lexical comparison in SQLite when starts_at uses +0900 and julianday is null', async () => {
+    const { db, raw } = createTestD1({ now: () => new Date('2027-10-20T02:00:00Z') });
+    try {
+      raw.exec(`
+        INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret)
+        VALUES ('la1', 'ch1', 'A', 'tok', 'sec');
+        INSERT INTO events (id, line_account_id, name) VALUES ('e1', 'la1', 'Event');
+        INSERT INTO event_slots (id, event_id, starts_at, ends_at, capacity, is_active, sort_order) VALUES
+          ('past-colonless', 'e1', '2027-10-19T10:00:00+0900', '2027-10-19T11:00:00+0900', 5, 1, 0),
+          ('same-day-colonless', 'e1', '2027-10-20T10:00:00+0900', '2027-10-20T11:00:00+0900', 5, 1, 0),
+          ('future-colonless', 'e1', '2027-10-21T10:00:00+0900', '2027-10-21T11:00:00+0900', 5, 1, 0),
+          ('future-utc', 'e1', '2027-10-20T08:00:00Z', '2027-10-20T09:00:00Z', 5, 1, 0);
+      `);
+      const future = await getSlotsWithRemaining(db, 'e1', { only_active: true, only_future: true });
+      expect(future.map((s) => s.id)).toEqual(['future-utc', 'same-day-colonless', 'future-colonless']);
+    } finally {
+      raw.close();
+    }
+  });
 });
 
 describe('getActiveBookingCountsBySlot', () => {

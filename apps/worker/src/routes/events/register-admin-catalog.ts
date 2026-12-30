@@ -204,7 +204,7 @@ events.get('/api/events/admin/events', async (c) => {
   if (filter === 'open') conditions.push(`e.is_published = 1
     AND EXISTS (SELECT 1 FROM event_slots s
                  WHERE s.event_id = e.id AND s.deleted_at IS NULL AND s.is_active = 1
-                   AND julianday(s.starts_at) >= julianday('now'))`);
+                   AND COALESCE(julianday(s.starts_at) >= julianday('now'), s.starts_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now')))`);
   if (filter === 'pending') conditions.push(`EXISTS (
     SELECT 1 FROM event_bookings pending WHERE pending.event_id = e.id AND pending.status = 'requested'
   )`);
@@ -230,7 +230,7 @@ events.get('/api/events/admin/events', async (c) => {
            WHERE s.event_id = e.id
              AND s.deleted_at IS NULL
              AND s.is_active = 1
-             AND julianday(s.starts_at) >= julianday('now')
+             AND COALESCE(julianday(s.starts_at) >= julianday('now'), s.starts_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now'))
            ORDER BY julianday(s.starts_at) IS NULL ASC, julianday(s.starts_at) ASC, s.starts_at ASC
            LIMIT 1
          ) AS next_slot_starts_at,
@@ -239,7 +239,7 @@ events.get('/api/events/admin/events', async (c) => {
            WHERE s.event_id = e.id
              AND s.deleted_at IS NULL
              AND s.is_active = 1
-             AND julianday(s.starts_at) < julianday('now')
+             AND COALESCE(julianday(s.starts_at) < julianday('now'), s.starts_at < strftime('%Y-%m-%dT%H:%M:%fZ','now'))
            ORDER BY julianday(s.starts_at) IS NULL ASC, julianday(s.starts_at) DESC, s.starts_at DESC
            LIMIT 1
          ) AS latest_past_slot_starts_at,
@@ -302,7 +302,7 @@ events.get('/api/events/admin/events', async (c) => {
        FROM event_slots s
        WHERE s.deleted_at IS NULL
          AND s.is_active = 1
-         AND julianday(s.starts_at) >= julianday('now')
+         AND COALESCE(julianday(s.starts_at) >= julianday('now'), s.starts_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now'))
          -- 数値カードは受付の見通し。下書きの枠を混ぜると、まだ出せない回まで
          -- 「これからの回」に数えてしまう。画面の summarizeEventAttention と
          -- 同じく公開済みだけを数える。

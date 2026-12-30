@@ -152,3 +152,27 @@ it('時差表記と Z が混ざった予約・キャンセル待ちを実時刻�
   const waitlistBody = await waitlistRes.json() as { items: Array<{ id: string }> };
   expect(waitlistBody.items.map(item => item.id)).toEqual(['w-past-jst', 'w-future-jst', 'waiting']);
 });
+it('julianday が NULL になる +0900 保存枠は本人履歴でも落とさず文字列比較と同じ分類にする', async () => {
+  fixture.raw.exec(`
+    INSERT INTO event_slots(id,event_id,starts_at,ends_at,capacity) VALUES
+      ('s-cl-same-day','enabled','2026-11-01T11:00:00+0900','2026-11-01T12:00:00+0900',10),
+      ('s-cl-past-day','enabled','2026-10-31T11:00:00+0900','2026-10-31T12:00:00+0900',10);
+    INSERT INTO event_bookings(id,line_account_id,event_id,slot_id,friend_id,status,requested_at) VALUES
+      ('b-cl-same-day','a','enabled','s-cl-same-day','f','confirmed','2026-10-01'),
+      ('b-cl-past-day','a','enabled','s-cl-past-day','f','confirmed','2026-10-01');
+    INSERT INTO event_waitlist(id,line_account_id,event_id,slot_id,friend_id,identity_key,status,created_at,updated_at) VALUES
+      ('w-cl-same-day','a','enabled','s-cl-same-day','f','f-cl-same','waiting','2026-10-01','2026-10-01'),
+      ('w-cl-past-day','a','enabled','s-cl-past-day','f','f-cl-past','waiting','2026-10-01','2026-10-01');
+  `);
+  const upcomingIds = (await rows('upcoming')).map(row => row.id);
+  expect(upcomingIds).toContain('b-cl-same-day');
+  expect(upcomingIds).toContain('w-cl-same-day');
+  expect(upcomingIds).not.toContain('b-cl-past-day');
+  expect(upcomingIds).not.toContain('w-cl-past-day');
+
+  const pastIds = (await rows('past')).map(row => row.id);
+  expect(pastIds).toContain('b-cl-past-day');
+  expect(pastIds).toContain('w-cl-past-day');
+  expect(pastIds).not.toContain('b-cl-same-day');
+  expect(pastIds).not.toContain('w-cl-same-day');
+});

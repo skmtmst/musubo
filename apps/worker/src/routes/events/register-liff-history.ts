@@ -10,7 +10,7 @@ import { getMyEventWaitlist, cancelMyEventWaitlist, enqueueEventWaitlistPromotio
 import { resolveAccountIdFromLiff } from './input.js';
 import { eventWaitlistCaller } from './liff-input.js';
 import { eventBookingMakeupView } from './history-makeup.js';
-import { compareSlotInstants } from './slot-input.js';
+import { compareSlotInstants, hasSqliteJuliandayInstant } from './slot-input.js';
 
 export function registerLiffHistory(events: Hono<Env>): void {
 // me が動的 ID と解釈されないよう、本人の履歴と取消を /:id より先に登録する。
@@ -47,7 +47,7 @@ events.get('/api/liff/events/me', async (c) => {
           WHERE b.friend_id = ?
             AND b.line_account_id = ?
             AND b.status IN ('requested','confirmed')
-            AND julianday(${slotStartsAtExpr}) >= julianday(?)
+            AND COALESCE(julianday(${slotStartsAtExpr}) >= julianday(?), ${slotStartsAtExpr} >= ?)
           ORDER BY julianday(slot_starts_at) IS NULL ASC, julianday(slot_starts_at) ASC, slot_starts_at ASC`
       : `SELECT b.id,b.lock_version,(SELECT entitlement_id FROM event_booking_entitlement_uses u WHERE u.event_booking_id=b.id) AS entitlement_id, b.event_id, b.status, b.customer_note, b.requested_at, b.decided_at, b.cancelled_at,
                 CASE WHEN b.event_snapshot_json IS NOT NULL THEN json_extract(b.event_snapshot_json, '$.eventName') ELSE e.name END AS event_name,
@@ -64,17 +64,21 @@ events.get('/api/liff/events/me', async (c) => {
            JOIN event_slots s ON s.id = b.slot_id
           WHERE b.friend_id = ?
             AND b.line_account_id = ?
-            AND (b.status NOT IN ('requested','confirmed') OR julianday(${slotStartsAtExpr}) < julianday(?))
+            AND (b.status NOT IN ('requested','confirmed') OR COALESCE(julianday(${slotStartsAtExpr}) < julianday(?), ${slotStartsAtExpr} < ?))
           ORDER BY julianday(slot_starts_at) IS NULL ASC, julianday(slot_starts_at) DESC, slot_starts_at DESC`;
   const { results } = await c.env.DB
     .prepare(sql)
-    .bind(friend.id, account_id, nowIso)
+    .bind(friend.id, account_id, nowIso, nowIso)
     .all();
   const waiting = await getMyEventWaitlist(c.env.DB, { lineAccountId: account_id, callerLineUserId });
   const waitlistItems = waiting.filter(row => {
     // 予約化済みは予約の行に出るため二重に載せない。
     if (row.status === 'converted') return false;
-    const upcoming = ['waiting', 'offered', 'accepted'].includes(row.status) && compareSlotInstants(row.slot_starts_at, nowIso) >= 0;
+    const upcoming =
+      ['waiting', 'offered', 'accepted'].includes(row.status)
+      && (hasSqliteJuliandayInstant(row.slot_starts_at)
+        ? compareSlotInstants(row.slot_starts_at, nowIso) >= 0
+        : row.slot_starts_at >= nowIso);
     return tab === 'upcoming' ? upcoming : !upcoming;
   });
   // 予約に欠席の案内を足し、待ちの行は元のまま並べる。

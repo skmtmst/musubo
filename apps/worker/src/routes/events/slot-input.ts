@@ -70,6 +70,31 @@ export function slotInstantsValid(s: { starts_at?: unknown; ends_at?: unknown })
   return [s.starts_at, s.ends_at].every((value) => value === undefined || isInstant(value));
 }
 
+const SQLITE_JULIANDAY_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|([+-])(\d{2}):(\d{2}))?)?$/;
+
+/** SQLite の julianday が数値として解釈できる日時形式かどうかを判定する。 */
+export function hasSqliteJuliandayInstant(value: string): boolean {
+  const match = SQLITE_JULIANDAY_PATTERN.exec(value);
+  if (!match) return false;
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  if (match[4] !== undefined) {
+    const hour = Number(match[4]);
+    const minute = Number(match[5]);
+    const second = match[6] === undefined ? 0 : Number(match[6]);
+    const valid24 = hour === 24 && minute === 0 && second === 0;
+    if ((!valid24 && hour > 23) || minute > 59 || second > 59) return false;
+  }
+  if (match[7] && match[7] !== 'Z') {
+    const offsetHour = Number(match[9]);
+    const offsetMinute = Number(match[10]);
+    if (offsetMinute > 59 || offsetHour * 60 + offsetMinute > 14 * 60) return false;
+  }
+  return true;
+}
+
 /** Z と ±HH:MM が混ざっても実時刻で前後を比べ、解釈できない保存値だけ後ろへ回して文字列順へ落とす。 */
 export function compareSlotInstants(a: string, b: string): number {
   const ta = Date.parse(a);

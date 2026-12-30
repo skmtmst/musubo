@@ -437,4 +437,40 @@ describe('W5 durable reminder delivery',()=>{
    ),
   ).toBe(true);
  });
+
+ test('falls back to lexical comparison without dropping +0900 values where julianday is null', async () => {
+  const state = {
+   rows: [
+    dueRow({
+     id: 'due-colonless',
+     booking_id: 'b-due-cl',
+     starts_at: '2026-05-10T10:00:00+0900',
+     scheduled_at: '2026-05-09T00:30:00+0900',
+    }),
+    dueRow({
+     id: 'later-lexical-colonless',
+     booking_id: 'b-later-cl',
+     starts_at: '2026-05-10T10:00:00+0900',
+     scheduled_at: '2026-05-09T09:30:00+0900',
+    }),
+    dueRow({
+     id: 'past-slot-colonless',
+     booking_id: 'b-past-cl',
+     starts_at: '2026-05-08T10:00:00+0900',
+     scheduled_at: '2026-05-08T00:00:00+0900',
+    }),
+   ],
+  };
+  const db = dueDB(state);
+  const sender = vi.fn(async () => undefined);
+  const result = await processDueEventReminders(db, {
+   now: new Date('2026-05-09T01:00:00Z'),
+   sender,
+  });
+
+  expect(result).toEqual({ sent: 1, failed: 0 });
+  expect(state.rows.find(r => r.id === 'due-colonless')?.status).toBe('sent');
+  expect(state.rows.find(r => r.id === 'later-lexical-colonless')?.status).toBe('pending');
+  expect(state.rows.find(r => r.id === 'past-slot-colonless')?.status).toBe('pending');
+ });
 });
