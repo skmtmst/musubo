@@ -42,6 +42,10 @@ import { friendFilterHref } from '@/components/shared/friend-filter-band'
 import ActionsTab from './actions-tab'
 import MilesTab from './miles-tab'
 import RichMenuTab from './rich-menu-tab'
+import SalonChartTab from './salon-chart-tab'
+import { SALON_CHART_PROBE_CURSOR } from './salon-chart-model'
+import { salonChartsApi } from '@/lib/api/salon-charts'
+import { useAccountStyle } from '@/hooks/use-account-style'
 import styles from './detail.module.css'
 import { PageHeading } from '@/components/templates/page-frame'
 import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
@@ -64,6 +68,7 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 export const FRIEND_DETAIL_TABS = [
   { key: 'timeline', label: '概要' },
   { key: 'history', label: '履歴' },
+  { key: 'charts', label: 'カルテ' },
   { key: 'info', label: '情報欄' },
   { key: 'forms', label: '回答フォーム' },
   { key: 'scenario', label: '配信・シナリオ' },
@@ -84,7 +89,48 @@ function FriendDetailV8Inner() {
   const rawTab = params.get('tab')
   const tab: TabKey = (FRIEND_DETAIL_TABS.find((t) => t.key === rawTab)?.key ?? 'timeline') as TabKey
   const group = params.get('group') ?? ALL_GROUP
+  const chartIdParam = params.get('chartId')
+  const bookingIdParam = params.get('bookingId')
   const { selectedAccountId, selectedAccount } = useAccount()
+  const accountStyle = useAccountStyle(selectedAccountId)
+  const isSalonStore = accountStyle.data?.style === 'salon'
+  const [chartMeta, setChartMeta] = useState<{ scope: string; hasAnyContent: boolean; exactChartCount?: number } | null>(null)
+  const [chartReadOnlyScope, setChartReadOnlyScope] = useState<string | null>(null)
+  const chartScope = `${friendId}::${selectedAccountId ?? ''}`
+  const currentChartMeta = chartMeta?.scope === chartScope ? chartMeta : null
+  const chartReadOnly = chartReadOnlyScope === chartScope
+
+  // サロン以外の店舗でも、スタイル変更前や引き継ぎ前の保存済みカルテがある友だちには「カルテ」タブを出す。
+  useEffect(() => {
+    if (!friendId || !selectedAccountId || tab === 'charts') return
+    if (accountStyle.status !== 'ready' || accountStyle.data?.style === 'salon') return
+    let active = true
+    const controller = new AbortController()
+    void salonChartsApi
+      .overview(friendId, {
+        limit: 1,
+        cursor: SALON_CHART_PROBE_CURSOR,
+        accountId: selectedAccountId,
+        signal: controller.signal,
+      })
+      .then((res) => {
+        if (!active || !res?.success) return
+        setChartMeta((prev) => ({
+          scope: chartScope,
+          hasAnyContent: Boolean(res.data?.hasAnyContent),
+          exactChartCount: prev?.scope === chartScope ? prev.exactChartCount : undefined,
+        }))
+      })
+      .catch(() => {
+        // 補助確認の失敗で友だち詳細の他タブ表示を妨げない。
+      })
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [accountStyle.data?.style, accountStyle.status, chartScope, friendId, selectedAccountId, tab])
+
+  const showChartsTab = isSalonStore || Boolean(currentChartMeta?.hasAnyContent) || tab === 'charts'
   // 情報欄タブは friend_fields の画面。オフのアカウントではタブごと出さない。
   const visibility = useFeatureVisibility(selectedAccountId)
   const fieldsEnabled = visibility.enabled('friend_fields')
@@ -93,7 +139,7 @@ function FriendDetailV8Inner() {
   // マイルの読み込みでサーバーが機能オフと返した店だけ、マイルのタブと入口を出さない（失敗・読み込み中は出したまま）。
   const mileageOff = data.mileageStatus === 'disabled'
   const visibleTabs = FRIEND_DETAIL_TABS.filter((t) =>
-    (fieldsEnabled || t.key !== 'info') && (bookingEnabled || t.key !== 'orders') && (!mileageOff || t.key !== 'miles') && !LINK_ONLY_TABS.includes(t.key))
+    (showChartsTab || t.key !== 'charts') && (fieldsEnabled || t.key !== 'info') && (bookingEnabled || t.key !== 'orders') && (!mileageOff || t.key !== 'miles') && !LINK_ONLY_TABS.includes(t.key))
   const activeLinkOnlyTab = FRIEND_DETAIL_TABS.find((t) => t.key === tab && LINK_ONLY_TABS.includes(t.key))
   const perms = useFriendDetailPermissions()
   const { friend } = data
@@ -220,6 +266,10 @@ function FriendDetailV8Inner() {
         <div className={styles.band}>
           <ReadOnlyNotice >閲覧のみで見ています。変える操作は管理者に頼んでください。</ReadOnlyNotice>
         </div>
+      ) : tab === 'charts' && data.friend && chartReadOnly ? (
+        <div className={styles.band}>
+          <ReadOnlyNotice >閲覧のみで見ています。変える操作はオーナーか管理者に頼んでください。</ReadOnlyNotice>
+        </div>
       ) : null}
 
       <div className={styles.tabs}>
@@ -227,6 +277,7 @@ function FriendDetailV8Inner() {
           label="友だち詳細の中身"
           items={[...visibleTabs, ...(activeLinkOnlyTab ? [activeLinkOnlyTab] : [])].map((t) => ({
             label: t.label,
+            count: t.key === 'charts' ? currentChartMeta?.exactChartCount : undefined,
             href: `/friends/detail?id=${encodeURIComponent(friendId)}&tab=${t.key}${group === ALL_GROUP ? '' : `&group=${encodeURIComponent(group)}`}`,
             current: tab === t.key,
           }))}
@@ -259,6 +310,35 @@ function FriendDetailV8Inner() {
         />
       ) : tab === 'history' ? (
         <HistoryTab friend={friend} friendId={friendId} data={data} />
+      ) : tab === 'charts' ? (
+        <SalonChartTab
+          friendId={friendId}
+          accountId={selectedAccountId}
+          initialChartId={chartIdParam}
+          initialBookingId={bookingIdParam}
+          onClearUrlTarget={() => {
+            if (!chartIdParam && !bookingIdParam) return
+            router.replace(`/friends/detail?id=${encodeURIComponent(friendId)}&tab=charts${group === ALL_GROUP ? '' : `&group=${encodeURIComponent(group)}`}`)
+          }}
+          onOverviewMeta={(meta) => {
+            setChartMeta((prev) => {
+              if (
+                prev?.scope === chartScope
+                && prev.hasAnyContent === meta.hasAnyContent
+                && prev.exactChartCount === meta.exactChartCount
+              ) {
+                return prev
+              }
+              return {
+                scope: chartScope,
+                hasAnyContent: meta.hasAnyContent,
+                exactChartCount: meta.exactChartCount,
+              }
+            })
+            const nextReadOnlyScope = meta.readOnly ? chartScope : null
+            setChartReadOnlyScope((prev) => (prev === nextReadOnlyScope ? prev : nextReadOnlyScope))
+          }}
+        />
       ) : tab === 'info' ? (
         fieldsEnabled ? (
           /* ：情報欄タブも左に概要と同じ要点（顧客情報・対応・タグ・マイル・メモ）を置く。 */
