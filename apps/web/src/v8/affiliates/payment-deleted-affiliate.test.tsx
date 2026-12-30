@@ -25,6 +25,7 @@ vi.mock('@/components/shared/toast', async (original) => ({
 }))
 
 import PaymentTab from './payment'
+import { AffiliatePaymentConfirmDialog } from './dialogs'
 
 const NOW = currentSettlementPeriod()
 const PAST = previousSettlementPeriod(NOW.periodFrom)
@@ -287,8 +288,29 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
     fireEvent.click(await screen.findByRole('button',{name:'削除済みの紹介者',exact:true}))
     const dialog=await screen.findByRole('dialog')
     expect(await within(dialog).findByText('登録名 花子')).toBeTruthy()
-    expect(within(dialog).getByText('振込の確認が要る額')).toBeTruthy()
+    expect(within(dialog).getByText('この締めの額')).toBeTruthy()
+    expect((within(dialog).getByRole('checkbox',{name:'支払明細を作成する'}) as HTMLInputElement).checked).toBe(true)
+    expect(within(dialog).getByText('明細を作ります。LINEにはつながっていないため、お知らせは送りません')).toBeTruthy()
     expect(within(dialog).getByText('確定する額')).toBeTruthy()
+  })
+
+  it.each(['received','paid','failed'] as const)('控えの額の項目名は振込の確認が必要な時だけ切り替える %s',async status=>{
+    state.receipt=true
+    render(<AffiliatePaymentConfirmDialog target={{id:'aff-del',name:'削除済みの紹介者',amount:3000}} deletedPayoutStatus={status} accountId="acc-1" settlement={null} periodTo={null} onClose={()=>{}} onConfirmed={()=>{}} onShowSettled={()=>{}} />)
+    const dialog=await screen.findByRole('dialog')
+    await within(dialog).findByText('登録名 花子')
+    expect(within(dialog).getByText(status==='received'?'振込の確認が要る額':'この締めの額')).toBeTruthy()
+    expect(within(dialog).getByText('¥3,000')).toBeTruthy()
+  })
+
+  it('額が渡らない窓では不明な額をゼロと表示しない', async()=>{
+    state.receipt=true
+    render(<AffiliatePaymentConfirmDialog target={{id:'aff-del',name:'削除済みの紹介者'}} accountId="acc-1" settlement={null} periodTo={null} onClose={()=>{}} onConfirmed={()=>{}} onShowSettled={()=>{}} />)
+    const dialog=await screen.findByRole('dialog')
+    await within(dialog).findByText('登録名 花子')
+    expect(within(dialog).queryByText('¥0')).toBeNull()
+    expect(within(dialog).queryByText('この締めの額')).toBeNull()
+    expect(within(dialog).queryByText('振込の確認が要る額')).toBeNull()
   })
 
   it.each(['owner','staff','none'])('削除済みの控えは今回の額と登録名を項目で表示し、×だけで閉じる %s', async nameMode=>{
@@ -300,7 +322,7 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
     await within(dialog).findByText('振り込んだか確かめるための控えです。');
     expect(within(dialog).getByText('登録していた名前')).toBeTruthy();
     expect(await within(dialog).findByText(nameMode==='owner'?'登録名 花子':nameMode==='staff'?'オーナーか管理者が確かめられます':'名前は残っていません')).toBeTruthy();
-    const amount=within(dialog).getByText('振込の確認が要る額').nextElementSibling;
+    const amount=within(dialog).getByText('この締めの額').nextElementSibling;
     expect(amount?.textContent).toBe('¥3,000');
     if(nameMode==='staff')expect(state.previewCalls).toBe(0);
     expect(within(dialog).queryByText('確定できる報酬はありません')).toBeNull();

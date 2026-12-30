@@ -703,7 +703,7 @@ export function AffiliatePaymentConfirmDialog({
       ) : receiptOnly ? (
         <DetailContent><DetailSection label="支払いの控え"><DetailFields>
           <div><dt>登録していた名前</dt><dd>{preview?.retainedNameAccess ? preview.retainedName || '名前は残っていません' : 'オーナーか管理者が確かめられます'}</dd></div>
-          <div><dt>振込の確認が要る額</dt><dd>{yen(target.amount ?? settlement?.amount ?? preview?.amount ?? 0)}</dd></div>
+          {target.amount != null ? <div><dt>{deletedPayoutStatus === 'received' ? '振込の確認が要る額' : 'この締めの額'}</dt><dd>{yen(target.amount)}</dd></div> : null}
         </DetailFields></DetailSection><OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} /></DetailContent>
       ) : phase === 'empty' ? (
         <>
@@ -718,7 +718,7 @@ export function AffiliatePaymentConfirmDialog({
         <>
         {deleted ? <DetailContent><DetailSection label="支払いの控え"><DetailFields>
           <div><dt>登録していた名前</dt><dd>{preview.retainedNameAccess ? preview.retainedName || '名前は残っていません' : 'オーナーか管理者が確かめられます'}</dd></div>
-          <div><dt>振込の確認が要る額</dt><dd>{yen(target.amount ?? 0)}</dd></div>
+          {target.amount != null ? <div><dt>{deletedPayoutStatus === 'received' ? '振込の確認が要る額' : 'この締めの額'}</dt><dd>{yen(target.amount)}</dd></div> : null}
         </DetailFields></DetailSection></DetailContent> : null}
         <DialogColumns
           summary={
@@ -807,8 +807,8 @@ export function AffiliatePaymentConfirmDialog({
                 onCheckedChange={setIssueStatement}
                 disabled={fixedChoice !== undefined}
                 aria-description={fixedChoice !== undefined ? FIXED_CHOICE_REASON : undefined}
-                description={`明細を作り、「支払明細を発行しました。確定額: ${yen(preview.amount)}」と、明細を開くリンクを送ります。`}
-              >支払明細を作成して、この方のLINEに知らせる</Checkbox></SaveErrorField>
+                description={deleted ? '明細を作ります。LINEにはつながっていないため、お知らせは送りません' : `明細を作り、「支払明細を発行しました。確定額: ${yen(preview.amount)}」と、明細を開くリンクを送ります。`}
+              >{deleted ? '支払明細を作成する' : '支払明細を作成して、この方のLINEに知らせる'}</Checkbox></SaveErrorField>
               {fixedChoice !== undefined ? <p className="text-xs text-ink-secondary">{FIXED_CHOICE_REASON}</p> : null}
             </div>
           </div>
