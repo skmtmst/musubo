@@ -1392,3 +1392,5 @@ export {
 } from './affiliate-statement-storage.js';
 
 export { settleOpenShortfalls } from './mileage/index.js';
+
+export { deletedCustomerId, isDeletedCustomerId, liveCustomerCondition } from './deleted-customer.js';

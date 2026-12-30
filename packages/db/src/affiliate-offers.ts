@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from './deleted-customer.js';
 import { secondReturnAmount, secondReturnNeededSql } from './affiliate-settlement-carry.js';
 import { DECIDED_AT_SQL, hasConversionApprovalRevision } from './conversion-approval-revision.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
@@ -937,6 +938,7 @@ export async function getConversionOfferActionPlan(
          LEFT JOIN tags t ON t.id = off.tag_id
          LEFT JOIN scenarios s ON s.id = off.scenario_id
         WHERE ce.id = ? AND ce.affiliate_id IS NOT NULL
+          AND EXISTS (SELECT 1 FROM friends customer WHERE customer.id=ce.friend_id AND ${liveCustomerCondition('customer')})
           AND off.is_active = 1`,
     )
     .bind(eventId)
@@ -978,6 +980,7 @@ export async function conversionOfferActionsLeft(db: D1Database, eventId: string
        JOIN affiliate_links al ON al.ref_code = ce.attributed_ref_code AND al.affiliate_id = ce.affiliate_id
        JOIN affiliate_offers off ON off.id = al.offer_id AND off.is_active = 1
       WHERE ce.id = ? AND ce.approval_status = 'approved'
+        AND EXISTS (SELECT 1 FROM friends customer WHERE customer.id=ce.friend_id AND ${liveCustomerCondition('customer')})
         AND ((off.tag_id IS NOT NULL AND (
                EXISTS (SELECT 1 FROM friend_tag_side_effect_runs tr
                         WHERE tr.friend_id = ce.friend_id AND tr.tag_id = off.tag_id AND tr.status != 'completed')

@@ -1,3 +1,4 @@
+import { isDeletedCustomerId, liveCustomerCondition } from '@line-crm/db';
 import { bulkRunAccountIds } from '../../services/account-operators.js';
 import { canAssignChatTo, chatAssigneeId, staffIdFromChatAssignee } from '../../services/chat-assignees.js';
 import {accountClause} from './friend-bulk-scope.js';
@@ -140,6 +141,7 @@ function parseSelection(value: unknown): FriendBulkSelection {
     if (!Array.isArray(value.friendIds) || value.friendIds.some((id) => typeof id !== 'string')) {
       throw new FriendBulkRunError('invalid_selection', '選択した友だちIDが正しくありません');
     }
+    if ((value.friendIds as string[]).some(id=>isDeletedCustomerId(id.trim()))) throw new FriendBulkRunError('internal_customer', '削除済みのお客さまの記録は操作できません', 409);
     const friendIds = [...new Set((value.friendIds as string[]).map((id) => id.trim()).filter(Boolean))];
     if (friendIds.length === 0) throw new FriendBulkRunError('selection_empty', '友だちを1人以上選んでください');
     if (friendIds.length > MAX_TARGETS) throw new FriendBulkRunError('selection_too_large', `一度に実行できるのは${MAX_TARGETS.toLocaleString()}人までです`, 413);
@@ -240,7 +242,7 @@ async function querySelected(
 ): Promise<SelectedFriend[]> {
   const result = await db.prepare(
     `SELECT f.id, f.display_name, f.picture_url, f.line_account_id, f.is_following
-       FROM friends f WHERE ${where}
+       FROM friends f WHERE ${where} AND ${liveCustomerCondition('f')}
       ORDER BY f.created_at ASC, f.id ASC LIMIT ?`,
   ).bind(...binds, MAX_TARGETS + 1).all<SelectedFriend>();
   if (result.results.length > MAX_TARGETS) {
@@ -604,6 +606,7 @@ function addMinutes(value: string, minutes: number): string {
 }
 
 async function requireFriend(db: D1Database, item: ItemRow) {
+  if (isDeletedCustomerId(item.friend_id)) throw new ItemExecutionError('internal_customer', '削除済みのお客さまの記録は操作できません', false);
   const row = await db.prepare(
     `SELECT id, line_platform_user_id AS line_user_id, line_account_id, is_following, metadata, is_hidden, support_mark_id
        FROM friends WHERE id = ? AND line_account_id IS ?`,

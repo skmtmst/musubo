@@ -13,7 +13,7 @@ const T='2026-11-05T10:00:00.000+09:00';
 async function seed(db: D1Database){
   await ins(db,'tenants',{id:'t1',name:'会社'});
   for(const a of ['acc1','acc2']) await ins(db,'line_accounts',{id:a,channel_id:'ch-'+a,name:a,channel_access_token:'x',channel_secret:'y',tenant_id:'t1'});
-  for(const f of ['buyer','buyer2','partner']) await ins(db,'friends',{id:f,line_user_id:'U-'+f,display_name:f==='buyer'?'ERASE-ME-name':f,line_account_id:'acc1'});
+  for(const f of ['buyer','buyer2','partner']) await ins(db,'friends',{id:f,line_user_id:f==='buyer'?'ERASE-ME-line':'U-'+f,display_name:f==='buyer'?'ERASE-ME-name':f,line_account_id:'acc1'});
   await ins(db,'affiliates',{id:'afA',name:'紹介A',code:'codeA',commission_rate:0,reward_mode:'fixed',tenant_id:'t1',line_account_id:'acc1',friend_id:'partner'});
   await ins(db,'affiliates',{id:'afB',name:'紹介B',code:'codeB',commission_rate:10,reward_mode:'rate',tenant_id:'t1',line_account_id:'acc1'});
   if(!(await all(db,"SELECT id FROM mileage_programs WHERE id='default'")).length) await ins(db,'mileage_programs',{id:'default',name:'既定'});
@@ -27,7 +27,7 @@ async function seed(db: D1Database){
   // 旧形式：紹介者の番号が無く、紹介コードだけで結び付く成果（承認済み・計算版あり・未締め）
   await ev('e_codeonly',{affiliate_id:null,affiliate_code:'codeB',attributed_ref_code:null,approval_status:'approved',approved_at:'2026-11-06T10:00:00.000+09:00'});
   await ins(db,'affiliate_reward_calculations',{id:'calc_codeonly',organization_id:'t1',line_account_id:'acc1',affiliate_id:'afB',conversion_event_id:'e_codeonly',formula:'rate',commission_rate_snapshot:10,base_amount_snapshot:1000,amount_minor:100});
-  for(const e of ['e_settled','e_reversed','e_unsettled','e_pending','e_other']) await ins(db,'affiliate_attribution_decisions',{id:'d-'+e,conversion_event_id:e,friend_id:'buyer',conversion_point_id:'cp',affiliate_id:'afA',ref_code:'refA',offer_id:'off',offer_version_id:'ov1',reason:'matched_last_touch',window_days:90});
+  for(const e of ['e_settled','e_reversed','e_unsettled','e_pending','e_other']) await ins(db,'affiliate_attribution_decisions',{id:'d-'+e,conversion_event_id:e,friend_id:e==='e_other'?'buyer2':'buyer',conversion_point_id:'cp',affiliate_id:'afA',ref_code:'refA',offer_id:'off',offer_version_id:'ov1',reason:'matched_last_touch',window_days:90,candidates_json:e==='e_other'?'[]':'[{"affiliateName":"ERASE-ME-candidate","refCode":"ERASE-ME-candidate-key"}]'});
   await ins(db,'conversion_event_reversals',{id:'rev1',conversion_event_id:'e_reversed',kind:'reverse',reason:'ERASE-ME-reason',actor_name:'ERASE-ME-actor'});
   await ins(db,'ad_event_mapping_dispatches',{conversion_event_id:'e_settled',ad_platform_id:'plat',line_account_id:'acc1',snapshot_json:'{"name":"ERASE-ME-ad"}'});
 }
@@ -45,17 +45,21 @@ export async function rewardDeletionFixture() {
  await closeAffiliateAccountSettlement(db,{...period,actorId:'staff',expectedPreviewVersion:preview.previewVersion,idempotencyKey:'close1',requestFingerprint:'f1'});
  await setConversionApproval(db,'e_reversed','rejected');
  await setConversionApproval(db,'e_unsettled','approved');
+ await db.prepare("UPDATE affiliate_reward_calculations SET offer_name_snapshot='ERASE-ME-snapshot' WHERE conversion_event_id<>'e_other'").run();
  return {mf,db};
 }
 export async function financialSnapshot(db: D1Database) {
  const result: Record<string, unknown>={};
- for(const table of ['affiliate_reward_calculations','affiliate_reward_entries','affiliate_settlement_lines','affiliate_settlements','affiliate_adjustments']) result[table]=await all(db,`SELECT * FROM ${table} ORDER BY id`);
+ for(const table of ['affiliate_reward_calculations','affiliate_reward_entries','affiliate_settlement_lines','affiliate_settlements','affiliate_adjustments']) result[table]=(await all(db,`SELECT * FROM ${table} ORDER BY id`)).map(({reason, offer_name_snapshot, ...row})=>row);
+ result.attributions=await all(db,'SELECT id,conversion_event_id,conversion_point_id,affiliate_id,ref_code,offer_id,offer_version_id,reason,window_days,created_at FROM affiliate_attribution_decisions ORDER BY id');
+ result.links=await all(db,'SELECT * FROM affiliate_links ORDER BY id');
+ result.versions=await all(db,'SELECT * FROM affiliate_offer_versions ORDER BY id');
  result.events=await all(db,'SELECT id,conversion_point_id,affiliate_id,affiliate_code,attributed_ref_code,approval_status,approved_at,value_snapshot,approval_amount_minor,approval_revision FROM conversion_events ORDER BY id');
  result.reversals=await all(db,'SELECT id,conversion_event_id,kind,created_at FROM conversion_event_reversals ORDER BY id');
  return result;
 }
 export async function privateLeaks(db: D1Database) {
- const tables=await all(db,"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
+ const tables=await all(db,"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND substr(name,1,4)<>'_cf_'");
  const leaks: string[]=[];
  for(const row of tables) {
   const name=String(row.name).replaceAll('"','""');

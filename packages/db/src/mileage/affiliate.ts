@@ -1,3 +1,4 @@
+import { isDeletedCustomerId } from '../deleted-customer.js';
 import { dbTableExists } from '../utils.js';
 import { type AffiliateConversionMileageContext, type MileageLedgerEntry } from './types.js';
 import { DEFAULT_MILEAGE_PROGRAM_ID } from './program.js';
@@ -82,7 +83,7 @@ export async function syncAffiliateConversionMileage(
     actorUserId: context.beneficiary_user_id,
     actorFriendId: context.beneficiary_friend_id,
     subjectUserId: context.subject_user_id,
-    subjectFriendId: context.subject_friend_id,
+    subjectFriendId: isDeletedCustomerId(context.subject_friend_id) ? null : context.subject_friend_id,
     metadata: { offerId: context.offer_id, offerName: context.offer_name },
     occurredAt,
   });
