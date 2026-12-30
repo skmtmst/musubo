@@ -19,13 +19,14 @@ import MailConnect from './mail-connect'
 import StoreChoice from './store-choice'
 import ShopifyConnect from './shopify-connect'
 import StripeConnect from './stripe-connect'
+import UberDirectConnect from './uber-direct-connect'
 import styles from './connections.module.css'
 
 const siteState = (site: BookingSite): ConnectionState => site.paused ? 'paused' : site.connected ? 'on' : site.started ? 'started' : 'off'
 const SITE_CODES = ['tabelog', 'hotpepper', 'gurunavi', 'ikyu', 'retty']
 
 /** 使える店だけに出す行。使えると分かるまで出さない。 */
-const WAIT_CODES = ['stripe', 'shopify', 'hotpepper-beauty', 'epark', 'google-calendar']
+const WAIT_CODES = ['stripe', 'shopify', 'uber-direct', 'hotpepper-beauty', 'epark', 'google-calendar']
 
 /** 設定 › 連携。つなげるサービスを1つずつ並べ、［連携］からつなぎ始める。 */
 export default function ConnectionsScreen() {
@@ -40,7 +41,7 @@ export default function ConnectionsScreen() {
   const lockedReason = usePermissionLockReason(canManage, 'manager')
   const { sites, failed, refresh } = useBookingSites(selectedAccountId, store.id)
   const services = useServiceStates(selectedAccountId, canManage, style.data?.styleSelected === true ? style.data.style : null)
-  const { stripe, shopify } = services
+  const { stripe, shopify, uberDirect } = services
   const search = useSearchParams()
   const returned = search.get('stripe')
   const returnedShop = search.get('shopify')
@@ -72,6 +73,7 @@ export default function ConnectionsScreen() {
       {open === 'mail' && selectedAccountId ? <MailConnect key={selectedAccountId} accountId={selectedAccountId} canManage={canManage} lockedReason={lockedReason ?? ''} onChanged={services.refresh} onClose={() => setOpen(null)} /> : null}
       {open === 'stripe' && stripe && selectedAccountId ? <StripeConnect accountId={selectedAccountId} connection={stripe} returned={returned} onChanged={services.refresh} onClose={closeStripe} /> : null}
       {open === 'shopify' && shopify && selectedAccountId ? <ShopifyConnect accountId={selectedAccountId} connection={shopify} returned={returnedShop} onChanged={services.refresh} onClose={closeStripe} /> : null}
+      {open === 'uber-direct' && uberDirect && selectedAccountId ? <UberDirectConnect accountId={selectedAccountId} connection={uberDirect} onChanged={services.refresh} onClose={() => setOpen(null)} /> : null}
     </SettingsPage>
   )
 }

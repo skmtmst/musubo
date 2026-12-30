@@ -969,6 +969,7 @@
   "rt_memberships.line_uid",
   "rt_memberships.staff_name",
   "rt_menu_items.allergens_json",
+  "rt_menu_items.category",
   "rt_menu_items.description",
   "rt_menu_items.name",
   "rt_menu_items.photo_gallery_json",
