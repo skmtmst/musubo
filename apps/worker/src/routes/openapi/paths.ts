@@ -28,6 +28,7 @@ import { reservationBoardPaths } from '../reservation-board-openapi.js';
 import { archiveRestorePaths } from '../archive-restore-openapi.js';
 import { formDocumentPaths } from '../form-documents-openapi.js';
 import { salonChartPhotoPaths } from '../salon-chart-photos-openapi.js';
+import { salonChartPaths } from '../salon-charts-openapi.js';
 import { pagesParityPaths } from '../pages-parity-openapi.js';
 import { folderUpgradePaths } from '../folder-upgrade-openapi.js';
 import { auditPaths } from '../openapi-audit-paths.js';
@@ -122,6 +123,7 @@ export const paths = {
   ...archiveRestorePaths,
   ...formDocumentPaths,
   ...salonChartPhotoPaths,
+  ...salonChartPaths,
   ...tabCountPaths,
   ...instagramInboxPaths,
   ...tenantCompanyContactPaths,
