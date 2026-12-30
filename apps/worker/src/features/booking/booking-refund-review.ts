@@ -17,11 +17,13 @@ export async function requireCustomerRefundReview(db:D1Database,paymentId:string
 
 /** 運用者が未処理を確認する口。領収書・名前・連絡先は返さない。 */
 export async function customerRefundReviews(db:D1Database,accountId:string) {
-  return (await db.prepare(`SELECT p.id AS paymentId,'requires_review' AS status,
+  const rows = (await db.prepare(`SELECT COUNT(*) OVER() AS total,p.id AS paymentId,'requires_review' AS status,
       'customer_redacted_refund_review_required' AS code,p.amount,p.refunded_amount AS refundedAmount,p.currency
     FROM operation_audit a JOIN booking_payments p ON p.id=a.target_id
     WHERE a.target_kind='booking_payment' AND a.action='refund_review_required' AND p.line_account_id=?
       AND json_valid(a.detail_json) AND json_extract(a.detail_json,'$.accountId')=p.line_account_id
+      AND p.customer_redacted_at IS NOT NULL
       AND p.status='paid' AND p.refunded_amount<p.amount ORDER BY a.created_at,a.id LIMIT 100`).bind(accountId)
-    .all<{paymentId:string;status:string;code:string;amount:number;refundedAmount:number;currency:string}>()).results;
+    .all<{total:number;paymentId:string;status:string;code:string;amount:number;refundedAmount:number;currency:string}>()).results;
+  return { total: rows[0]?.total ?? 0, items: rows.map(({total: _total, ...item}) => item) };
 }

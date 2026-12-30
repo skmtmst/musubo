@@ -266,21 +266,88 @@ export function settingsProblem(name: string, s: VisitStampSettings): string | n
   return settingsIssue(name, s)?.message ?? null
 }
 
+/** 知らせの中のカード名。文字数の上限を超える分は省き、何個付いたかを必ず読めるようにする。 */
+const noteCardName = (name: string, maxChars = 8) => {
+  const chars = Array.from(name)
+  return chars.length > maxChars ? `${chars.slice(0, maxChars).join('')}…` : name
+}
+/** 知らせは幅288pxの2行まで。「23 個 押しました。」の後ろに続けて切れない長さ（全角の文字数）。 */
+const NOTE_MAX_WIDTH = 30
+const noteWidth = (text: string) => Array.from(text).reduce((sum, ch) => sum + (/[ -~]/.test(ch) ? 0.6 : 1), 0)
+
+type GrantPlacement = { ordinal: number; count: number; current: boolean; cardName?: string; cardId?: string }
+
 /**
  * 店の手入力の知らせに足す、押した数が付いたカードの短い文。取消で空いた前のカードへ先に入った時など、
  * 今のカード以外に付いた分がある時だけ返す。今のカードだけなら空文字。
+ * 1枚ずつ書くと知らせの2行に収まらない時は、今のカードとほかのカードの合計にまとめる。
  */
-/** 知らせの中のカード名。8文字を超える分は省き、何個付いたかを必ず読めるようにする。 */
-const noteCardName = (name: string) => { const chars = Array.from(name); return chars.length > 8 ? `${chars.slice(0, 8).join('')}…` : name }
-export function grantPlacementNote(grantedTo: ReadonlyArray<{ ordinal: number; count: number; current: boolean; cardName?: string }> | undefined): string {
+export function grantPlacementNote(grantedTo: ReadonlyArray<GrantPlacement> | undefined): string {
   if (!grantedTo?.some(p => !p.current)) return ''
-  const showName = new Set(grantedTo.map(p => p.cardName)).size > 1
-  return grantedTo.map(p => {
-    const label = showName && p.cardName
-      ? `${noteCardName(p.cardName)}${p.ordinal}枚目`
-      : p.current && grantedTo.length > 1
-        ? `今の${p.ordinal}枚目`
-        : `${p.ordinal}枚目`
-    return `${label}に${p.count}個`
+  const detail = placementDetail(grantedTo)
+  return noteWidth(detail) <= NOTE_MAX_WIDTH ? detail : placementSummary(grantedTo)
+}
+
+function placementSummary(grantedTo: ReadonlyArray<GrantPlacement>): string {
+  const current = grantedTo.find(p => p.current)
+  if (!current) return `カード${grantedTo.length}枚に分けて付きました。`
+  const others = grantedTo.filter(p => p !== current)
+  const total = others.reduce((sum, p) => sum + p.count, 0)
+  return `今のカード${current.ordinal}枚目に${current.count}個、ほかのカード${others.length}枚に${total}個。`
+}
+
+function placementDetail(grantedTo: ReadonlyArray<GrantPlacement>): string {
+  const seriesOf: number[] = []
+  const seriesNames: string[] = []
+  const seriesHasCurrent: boolean[] = []
+  for (let i = 0; i < grantedTo.length; i++) {
+    const p = grantedTo[i]
+    const name = p.cardName?.trim() ?? ''
+    if (i === 0) {
+      seriesOf.push(0)
+      seriesNames.push(name)
+      seriesHasCurrent.push(p.current)
+      continue
+    }
+    const prev = grantedTo[i - 1]
+    const prevName = prev.cardName?.trim() ?? ''
+    const changedSeries = prev.cardId && p.cardId
+      ? prev.cardId !== p.cardId
+      : prevName !== name || p.ordinal <= prev.ordinal
+    if (changedSeries) {
+      seriesOf.push(seriesNames.length)
+      seriesNames.push(name)
+      seriesHasCurrent.push(p.current)
+    } else {
+      const currentSeries = seriesNames.length - 1
+      seriesOf.push(currentSeries)
+      if (p.current) seriesHasCurrent[currentSeries] = true
+    }
+  }
+  const seriesCount = seriesNames.length
+  if (seriesCount <= 1) {
+    return grantedTo.map(p => {
+      const label = p.current && grantedTo.length > 1 ? `今の${p.ordinal}枚目` : `${p.ordinal}枚目`
+      return `${label}に${p.count}個`
+    }).join('、') + '。'
+  }
+  const maxNameChars = grantedTo.length >= 3 ? 4 : 8
+  // 見分けられるかは、省いた後の名前で決める
+  const labels = seriesNames.map(name => noteCardName(name, maxNameChars))
+  const labelCounts = new Map<string, number>()
+  for (const label of labels) if (label) labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1)
+  const distinct = (label: string) => labelCounts.get(label) === 1
+  const allDistinctNamed = labels.every(distinct)
+  return grantedTo.map((p, i) => {
+    const s = seriesOf[i]
+    let cardPrefix: string
+    if (allDistinctNamed) {
+      cardPrefix = labels[s]
+    } else if (seriesCount === 2) {
+      cardPrefix = s === 0 ? '前のカード' : (seriesHasCurrent[1] ? '今のカード' : '次のカード')
+    } else {
+      cardPrefix = distinct(labels[s]) ? labels[s] : `${s + 1}種目`
+    }
+    return `${cardPrefix}${p.ordinal}枚目に${p.count}個`
   }).join('、') + '。'
 }

@@ -63,6 +63,18 @@ describe('代理ログイン帯のV8（VtJQ6）', () => {
     for (const label of ['代理ログイン中', '閲覧のみ', '個人情報を表示する', '書き込みに切り替える', '代理ログインを終える']) {
       expect(host.textContent).toContain(label)
     }
+    expect(host.querySelector('[data-notice-status-word]')?.textContent).toBe('要確認：')
+  })
+
+  it('書き込み中の帯は「失敗：」ではなく「注意：」で表示・読み上げする', () => {
+    const view = renderView(<ImpersonationBar initial={{ ...READ_STATE, mode: 'write' }} />)
+    const banner = view.container.querySelector('[data-design-node="WXp5T"]')
+    expect(banner).not.toBeNull()
+    expect(banner?.getAttribute('role')).toBe('status')
+    expect(banner?.querySelector('[data-notice-status-word]')?.textContent).toBe('注意：')
+    expect(banner?.querySelector('[data-notice-status-word]')?.getAttribute('aria-hidden')).toBeNull()
+    expect(banner?.querySelector('[data-notice-heading]')?.textContent).toBe('注意：然 -NEN- 本部 として書き込み中')
+    expect(banner?.textContent).not.toContain('失敗：')
   })
 
   it.each([

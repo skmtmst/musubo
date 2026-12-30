@@ -28,6 +28,19 @@ describe('Dialogの画面内への収まり', () => {
     expect(cancel).toHaveBeenCalledOnce()
   })
 
+  it('手順つきの確認の窓だけを前の手順と同じ真ん中に置く印を付け、手順の無い確認は上寄せのまま', () => {
+    const overlay = () => document.querySelector('[role="presentation"]') as HTMLElement
+    const steps = <ol aria-label="手順"><li>入力</li><li>確かめ</li></ol>
+    const view = render(<Dialog open title="入力" steps={steps} stepKey={1} onCancel={() => {}}><p>本文</p></Dialog>)
+    expect(overlay().hasAttribute('data-stepped')).toBe(false)
+    view.rerender(<Dialog open title="確かめ" steps={steps} stepKey={2} confirmation onCancel={() => {}}><p>本文</p></Dialog>)
+    expect(overlay().hasAttribute('data-stepped')).toBe(true)
+    view.rerender(<Dialog open title="確かめ" confirmation onCancel={() => {}}><p>本文</p></Dialog>)
+    expect(overlay().hasAttribute('data-stepped')).toBe(false)
+    view.rerender(<Dialog open title="確かめ" confirmation onCancel={() => {}} />)
+    expect(overlay().hasAttribute('data-stepped')).toBe(false)
+  })
+
   it('明示falseと上位置を持たない窓の配置条件を保つ', () => {
     const view = render(<Dialog open title="特殊配置" designTop={140} fitViewport={false} onCancel={() => {}} />)
     const overlay = screen.getByRole('dialog').closest('[role="presentation"]') as HTMLElement
