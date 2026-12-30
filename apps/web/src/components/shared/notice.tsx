@@ -20,6 +20,7 @@ export function NoticeDetailAction({ children, note }: { children: ReactNode; no
 
 /** 知らせは案内・成功・注意・危険の4種類。呼び名と見た目はここが持つ。 */
 export type NoticeTone = 'info' | 'success' | 'warn' | 'danger'
+export type NoticeStatusWord = false | 'caution'
 type CanonicalTone = NoticeTone
 
 /* 正本は Pencil ★V8 `ThDed`「帯/案内」。下の節点の印 uR9s8 は前の版から引き継いだ値で、4種とも同じ。 */
@@ -110,10 +111,11 @@ export type NoticeProps = Omit<HTMLAttributes<HTMLDivElement>, 'children'> & {
   /** アカウントの短い説明。既定の帯の色・寸法は変えない。 */
   presentation?: 'account-note' | 'ops'
   /**
-   * 頭の言葉（注意＝「要確認：」・失敗＝「失敗：」）を付けない。危ない操作の窓で、
-   * 題そのものが問いかけになっている帯だけが使う。知らせでは使わない。
+   * 頭の言葉（既定は注意＝「要確認：」・危険＝「失敗：」）。
+   * `'caution'` は危険色でも失敗ではない強い注意（「注意：」）。
+   * `false` は危ない操作の窓で題そのものが問いかけになっている帯だけが使う。
    */
-  statusWord?: false
+  statusWord?: NoticeStatusWord
 }
 
 /**
@@ -151,7 +153,11 @@ export default function Notice({
   void marker
   const canonical = tone
   const body = typeof children === 'string' ? humanizeErrorText(children) : children ?? (message === undefined ? message : humanizeErrorText(message))
-  const word = statusWord === false || appearance === 'caution' ? undefined : STATUS_WORD_BY_TONE[canonical]
+  const word = statusWord === false || appearance === 'caution'
+    ? undefined
+    : statusWord === 'caution'
+      ? '注意'
+      : STATUS_WORD_BY_TONE[canonical]
   const lead = heading ? heading : body
   // 呼び出し側がもう同じ言葉で書き出している時（「失敗した処理が…」など）は重ねない。
   const prefix = word && !leadingText(lead).startsWith(word)
@@ -173,7 +179,7 @@ export default function Notice({
       className={[styles.notice, styles[canonical], heading ? styles.twoLine : null, className].filter(Boolean).join(' ')}
       // 呼び出し側が role を指定したらそれを優先する（下書きの競合帯の alert など）。
       // 指定がないときだけ、種類から既定（危険＝alert、ほかは note）を決める。
-      role={role ?? (canonical === 'danger' ? 'alert' : 'note')}
+      role={role ?? (canonical === 'danger' && statusWord !== 'caution' ? 'alert' : 'note')}
       data-compact={compact || undefined}
       data-appearance={appearance}
       data-design-part="notice"

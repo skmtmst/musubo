@@ -20,6 +20,7 @@ export * from "./setup-precheck";
 export * from "./flex-content";
 export * from "./tenant";
 export * from "./data-retention";
+export * from "./inquiry-form";
 export * from "./friend-bulk-runs";
 export * from "./identity-candidates";
 export * from "./merged-people";
@@ -120,6 +121,7 @@ export * from './support-mark-display.js';
 export * from './payment-status.js';
 export * from './yen.js';
 export * from './phone.js';
+export * from './line-delivery.js';
 export type {LineSenderSnapshot,LineSender,SendConfirmationPreview,InboxFirstResponseSettings,InboxFirstResponseWrite,InboxSlaState,BookingCancellationPolicy,BookingCancellationQuote,BookingCancellationReview,BookingCancellationConfirmation,BookingCancellationCharge,BookingCalendarSwitch,BookingCalendarSwitchWrite} from './gap1.js';
 export * from './gap2.js';
 

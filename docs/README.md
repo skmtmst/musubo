@@ -1,4 +1,5 @@
 - [パンくず・来店スタンプの知らせ・初期設定の窓・読み直し中のボタン理由の修正履歴](release-log/unreleased/729-kenta-shared-small-1230.md)
+- [イベント保存と2027年の祝日追加の修正履歴](release-log/unreleased/731-kenta-trigger-depth.md)
 - [スタンプが増えた時のLINE通知を画面から切り替える追加履歴](release-log/unreleased/722-kenta-stamp-notify-ui-1228.md)
 - [店舗端末と開発前検査の安定化](release-log/unreleased/729-kenta-flaky-web-1230.md)
 - [スタンプが増えた時のLINE通知の追加履歴](release-log/unreleased/722-kenta-stamp-notify-1228.md)
@@ -79,10 +80,15 @@
 - [AI連携と「連携」の画面の反映履歴](release-log/unreleased/698-claude-ai-connect.md)
 - [お店のメールから返信の反映履歴](release-log/unreleased/702-claude-store-email-reply.md)
 - [請求の画面と、止まった会社が戻る時の請求の反映履歴](release-log/unreleased/724-claude-billing.md)
+- [お問い合わせのメールの差出人の確かめ方の反映履歴](release-log/unreleased/734-claude-inquiry-sender-check.md)
+- [お問い合わせのメールの電子署名の確かめ方の反映履歴](release-log/unreleased/736-claude-inquiry-sender-signature.md)
 - [#714の点検を直した反映履歴](release-log/unreleased/718-claude-714-followup.md)
 - [代理店報酬を何個でも作れるようにした反映履歴](release-log/unreleased/717-claude-agency-reward.md)
 - [一斉配信を作る画面を5つの手順に分けた反映履歴](release-log/unreleased/714-claude-broadcast-easy.md)
+- [Uber Direct をつないでデリバリーの値段を決める画面の反映履歴](release-log/unreleased/727-claude-line-delivery-setup.md)
 - [公開サイトの言葉と文字を作り直した反映履歴](release-log/unreleased/721-claude-site-copy-mincho.md)
+- [公式サイトのお問い合わせを運営コンソールで受けて返信できるようにした反映履歴](release-log/unreleased/723-claude-ops-inquiry.md)
+- [月払いの請求を1件にまとめ、Uber Direct をつなぐ窓を直した反映履歴](release-log/unreleased/733-claude-single-monthly-invoice.md)
 - [LINEのショッピング（Shopify）の反映履歴](release-log/unreleased/714-claude-shopify-shopping.md)
 - [一斉配信で送る日時を決めると人数を数えられない不具合の反映履歴](release-log/unreleased/711-claude-broadcast-count.md)
 - [12/28の列車と利用条件の変更の反映履歴](release-log/unreleased/713-claude-train-1228.md)
@@ -103,6 +109,7 @@
 - [飲食店の予約操作・閲覧権限の確認履歴](release-log/unreleased/643-kenta-restaurant-permissions.md)
 - [飲食店5画面の役割別権限の修正履歴](release-log/unreleased/650-kenta-restaurant-scope-items.md)
 - [自動検査の重複待ちの削減](release-log/unreleased/729-kenta-ci-cost-1230.md)
+- [代理ログイン帯・来店スタンプ通知・Google営業時間の表示修正履歴](release-log/unreleased/732-kenta-train-web-1230.md)
 - [イベントのスマホ見本の修正](release-log/unreleased/0000-kenta-fix-ds109-1213.md)
 - [LINEアカウント登録画面の夜間画面点検の修正履歴](release-log/unreleased/699-kenta-nightly-guard-line-connect.md) — 反映履歴、確認 2026-12-26。
 - [検証環境の決済・全額返金の土台](release-log/unreleased/636-kenta-money-c4.md)
@@ -647,6 +654,7 @@
 - [出前館 QAチェック表の回答台帳](integrations/demaecan-qa-checklist.md)
 - [LINE公式アカウントの接続と確認](integrations/line-connection.md)
 - [Shopify のショッピングのつなぎ方](integrations/shopify-connection.md)
+- [LINE の中のデリバリーと Uber Direct のつなぎ方](integrations/uber-direct.md)
 - [ロケットナウ 接続台帳](integrations/rocketnow-connection.md)
 - [Uber Eats 接続台帳](integrations/uber-eats-connection.md)
 - [musubo 利用規約（仮 / v0.1 draft）](legal/musubo-terms-v0.1-draft.md)
@@ -2498,6 +2506,7 @@
 - [紹介者への振込CSVの受け取り修正](release-log/unreleased/0000-kenta-payout-receive.md) — 反映履歴、確認 2026-12-30。
 
 - [返金の安全性の修正](release-log/unreleased/0000-kenta-refund-safety.md) — 反映履歴、確認 2026-12-30。
+- [統括の請求・利用開始・再開画面で見られない理由と次の操作の案内を整えた反映履歴](release-log/unreleased/730-kenta-billing-guide-1230.md) — 反映履歴、確認 2026-12-30。
 - [電話用の画面を自動検査へ足し、登録忘れを見つけられるようにした反映履歴](release-log/unreleased/729-kenta-guard-gap-1230.md) — 反映履歴、確認 2026-12-30。
 
 - [店舗端末とメールの試験の安定化](release-log/unreleased/729-kenta-flaky-small-1230.md) — 更新履歴。
@@ -2510,3 +2519,4 @@
 - [承認待ちの予約へのリマインドと、断った時のお知らせの回復を直した反映履歴](release-log/unreleased/728-kenta-hotel-request.md) — 反映履歴、確認 2026-12-30。
 
 - [予約の承認期限と案内を直した反映履歴](release-log/unreleased/729-kenta-approval-rules.md) — 反映履歴、確認 2026-12-30。
+- [イベント枠の日時検査と自動検査の安定化・失敗記録を強化した反映履歴](release-log/unreleased/732-kenta-train-server-1230.md) — 反映履歴、確認 2026-12-30。

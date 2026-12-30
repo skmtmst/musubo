@@ -592,6 +592,8 @@ describe('店舗端末アカウントの 403 遮断（デリバリー・API鍵�
       '/api/restaurant-test/delivery/history?account_id=account-shibuya',
       '/api/restaurant-test/delivery/history.csv?account_id=account-shibuya',
       '/api/restaurant-test/delivery/menu-items?account_id=account-shibuya',
+      '/api/restaurant-test/delivery/line/connection?account_id=account-shibuya',
+      '/api/restaurant-test/delivery/line/settings?account_id=account-shibuya',
     ]) {
       const response = await callApi(path, {
         bearer: deviceSession,

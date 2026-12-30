@@ -248,10 +248,10 @@ describe('お問い合わせの続き（★36-3-A）', () => {
     const res = await call('POST', `/api/hq/support/requests/${id}/messages`, { body: '直りました。ありがとうございます。', attachments: [{ mimeType: 'image/png', data: toB64(PNG) }] });
     expect(res.status).toBe(201);
     const body = await res.json<{ data: { authorKind: string; stage: string; status: string; attachments: Array<{ url: string }> } }>();
-    expect(body.data).toMatchObject({ authorKind: 'tenant', stage: 'in_progress', status: 'open' });
+    expect(body.data).toMatchObject({ authorKind: 'tenant', stage: 'new', status: 'open' });
     expect(body.data.attachments[0].url).toContain('https://api.example.com/images/support/');
     const row = testDb.raw.prepare('SELECT stage, status, closed_at, resolved_at FROM hq_support_requests WHERE id = ?').get(id) as Record<string, unknown>;
-    expect(row).toEqual({ stage: 'in_progress', status: 'open', closed_at: null, resolved_at: null });
+    expect(row).toEqual({ stage: 'new', status: 'open', closed_at: null, resolved_at: null });
     expect(mail.send).toHaveBeenCalledTimes(2);
     const [toOps, toStaff] = mail.send.mock.calls.map((c) => c[1] as { to: string; subject: string; body: string });
     expect(toOps.to).toBe('ops@example.com');

@@ -4,6 +4,7 @@ import { getMusuboTenantBilling, getTenantBilling,
   type MusuboTenantBillingRecord } from '@line-crm/db';
 import type { WorkerBindings } from '../worker-bindings.js';
 import { stripeApi, type StripeSubscription } from './stripe-api.js';
+import { hasContractPurpose } from './musubo-contract-items.js';
 import { cancellationNoticeSnapshot, finalLineNoticeInsert } from './musubo-final-line-notice-record.js';
 
 type EndState = 'choose' | 'scheduled' | 'ending' | 'ended';
@@ -88,7 +89,7 @@ function verifySubscription(subscription: StripeSubscription, input: {
 }): void {
   if (subscription.id !== input.id || subscription.customer !== input.customerId
     || subscription.metadata?.tenant_id !== input.tenantId
-    || subscription.metadata?.purpose !== `musubo_${input.purpose}`) {
+    || !hasContractPurpose(subscription, input.purpose)) {
     throw new Error('The Stripe subscription does not belong to this musubo contract');
   }
 }
@@ -113,7 +114,7 @@ export async function reconcileMusuboFinalLineEnd(env: WorkerBindings, tenantId:
       && subscription.metadata?.tenant_id === tenantId);
   }
   const discover = (purpose: 'core' | 'options'): string | null => {
-    const found = discovered.filter((subscription) => subscription.metadata?.purpose === `musubo_${purpose}`
+    const found = discovered.filter((subscription) => hasContractPurpose(subscription, purpose)
       && subscription.status !== 'canceled');
     if (found.length > 1) throw new Error('Multiple active musubo subscriptions require manual reconciliation');
     return found[0]?.id ?? null;

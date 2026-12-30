@@ -1134,8 +1134,15 @@ export {
 } from './ops-support';
 export type {
   SupportChannel, SupportMessage, SupportPriority, SupportReplyDraft, SupportStage, SupportTicketListInput,
-  SupportTicketRow,
+  SupportTicketRow, SupportCountSource,
 } from './ops-support';
+export {
+  addInquiryLeadMessage, beginInquiryReply, countRecentSpamInquiries, createInquiry, findInquiryForMail,
+  finishInquiryReply, getInquiry, getInquiryDraft, getInquiryMessage, hasInquiryMail, hasInquiryRequest,
+  INQUIRY_SEND_TIMEOUT_MS, inquirySenderHistory, listInquiries, listInquiryMessages, inquiryCounts, newInquiryId, opsWaitingCounts, retryInquiryReply,
+  saveInquiryDraft, setInquiryReceivedMail, setInquirySpam, updateInquiry,
+} from './ops-inquiries';
+export type { InquiryAttachment, InquiryMessage, InquiryRow, NewInquiry } from './ops-inquiries';
 export {
   DEFAULT_SUPPORT_TEMPLATE_FOLDERS, createSupportReplyTemplate, createSupportTemplateFolder, deleteSupportReplyTemplate, listSupportTemplateCatalog, updateSupportReplyTemplate,
 } from './ops-support-templates';

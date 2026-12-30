@@ -1159,6 +1159,11 @@
     "official_profile_url"
    ]
   },
+  "line_delivery_menus": {
+   "notMedia": [
+    "options_json"
+   ]
+  },
   "line_message_unsends": {
    "notMedia": [
     "line_message_account_key",
@@ -1585,6 +1590,29 @@
   "ref_tracking": {
    "notMedia": [
     "source_url"
+   ]
+  },
+  "ops_inquiries": {
+   "history": [
+    "body"
+   ],
+   "notMedia": [
+    "body_hash",
+    "last_message_at",
+    "message_id"
+   ]
+  },
+  "ops_inquiry_drafts": {
+   "history": [
+    "body"
+   ]
+  },
+  "ops_inquiry_messages": {
+   "history": [
+    "body"
+   ],
+   "notMedia": [
+    "message_id"
    ]
   },
   "registration_applications": {

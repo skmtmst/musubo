@@ -58,6 +58,7 @@ it('keeps the billing overview readable after personal selection data is cleared
   const overview = await musuboBillingOverview(fixture.db, tenantId, billing!);
   expect(overview.activeLines).toEqual([{ id: 'line-cleared', name: 'LINE' }]);
   expect(overview.estimatedPrice).toBeNull();
+  expect(overview).toMatchObject({ nextCharge: null, annualRenewal: null, restartCharge: null });
 });
 
 it('shows the accepted eleven-LINE base capacity even before all LINE accounts connect', async () => {

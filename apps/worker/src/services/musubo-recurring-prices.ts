@@ -4,6 +4,7 @@ import {
 } from '@line-crm/db';
 import { jstDate, jstDateOffset, type AppliedMusuboCondition } from '@line-crm/shared';
 import type { WorkerBindings } from '../worker-bindings.js';
+import { contractItem, sharesOneContract } from './musubo-contract-items.js';
 import { musuboCoreCharge, musuboOptionsCharge } from './musubo-charge-breakdown.js';
 import { fetchPreConnectFollowerInsight } from './musubo-large-line-consultation.js';
 import type { MusuboContractPurpose } from './musubo-restart-charge.js';
@@ -21,13 +22,11 @@ function currentPrice(subscription: StripeSubscription, input: {
   tenantId: string; customerId: string; purpose: 'core' | 'options'; productId?: string;
   interval: 'month' | 'year'; restarting: boolean;
 }): { itemId: string; priceId: string; amountYen: number } {
-  const item = subscription.items.data[0];
+  const item = contractItem(subscription, input.purpose, input.productId);
   if (subscription.customer !== input.customerId
     || subscription.metadata?.tenant_id !== input.tenantId
-    || subscription.metadata?.purpose !== `musubo_${input.purpose}`
     || !['trialing', 'active', ...(input.restarting ? ['past_due', 'unpaid'] : [])].includes(subscription.status)
-    || subscription.items.data.length !== 1 || !item?.id
-    || item.price.product !== input.productId
+    || !item?.id
     || item.price.recurring?.interval !== input.interval
     || !Number.isSafeInteger(item.price.unit_amount)) {
     throw new Error('The Stripe contract does not match the agreed musubo terms');
@@ -107,10 +106,8 @@ export async function reconcileMusuboRecurringPrices(env: WorkerBindings, tenant
     throw new Error('Accepted individual quote is unavailable');
   }
   const quote = quoteRow ? musuboQuoteFromRecord(quoteRow) : null;
-  const [core, options] = await Promise.all([
-    stripeApi.retrieveSubscription(env, billing.core_subscription_id),
-    stripeApi.retrieveSubscription(env, billing.options_subscription_id),
-  ]);
+  const core = await stripeApi.retrieveSubscription(env, billing.core_subscription_id);
+  const options = sharesOneContract(billing) ? core : await stripeApi.retrieveSubscription(env, billing.options_subscription_id);
   const yearly = billing.billing_interval === 'year';
   const trialDate = billing.status === 'trialing' ? billing.first_charge_date : null;
   const coreDate = restarting.includes('core') ? jstDate() : nextChargeDate(core, trialDate ?? (yearly ? billing.next_annual_renewal_at : billing.next_monthly_charge_at));

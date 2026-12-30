@@ -1,5 +1,5 @@
 import { processVisitStampQueue } from '../services/visit-stamps.js';
-import { canonicalAllergyOptions } from '@line-crm/shared';
+import { MENU_CATEGORIES, canonicalAllergyOptions } from '@line-crm/shared';
 import {accountCustomerLook} from '../services/customer-look.js';
 import { parseRestaurantCoursePhotos } from '@line-crm/shared';
 import { validRestaurantCoursePhotos, validRestaurantMenuDescription, validRestaurantMenuImage } from './restaurant-menu-media.js';
@@ -468,7 +468,8 @@ export const updateRestaurantMenu = async (c: Context<Env>) => {
   if (!await storeBelongsTo(c, organization.id, current.store_id)) {
     return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
   }
-  const body = await c.req.json<{ kind?: string; name?: string; price?: number; allergens?: string[]; servicePeriods?: string[]; status?: string; effectiveAt?: string | null; description?: string | null; imageMediaId?: string | null; photos?: unknown; durationMinutes?: number | null; expectedVersion?: number }>();
+  const body = await c.req.json<{ kind?: string; name?: string; price?: number; allergens?: string[]; servicePeriods?: string[]; status?: string; effectiveAt?: string | null; description?: string | null; imageMediaId?: string | null; photos?: unknown; durationMinutes?: number | null; expectedVersion?: number; category?: string | null }>();
+  if (body.category != null && !(MENU_CATEGORIES as readonly string[]).includes(body.category)) return inputError(c, { success: false, error: '分類を選び直してください' }, 400, ['category']);
   if (body.expectedVersion !== undefined && (!Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 1)) return inputError(c, { success: false, error: "確認した版が正しくありません" }, 400, ["expectedVersion"]);
   const kind = body.kind === undefined ? current.kind : body.kind;
   const name = body.name === undefined ? current.name : body.name;
@@ -497,8 +498,8 @@ export const updateRestaurantMenu = async (c: Context<Env>) => {
   const scheduledChange = approvalId ? await db.prepare(`SELECT id, approval_id FROM rt_menu_change_requests
     WHERE menu_id = ? AND store_id = ? AND status = 'approved' LIMIT 1`)
     .bind(c.req.param('id'), current.store_id).first<{ id: string; approval_id: string }>() : null;
-  const writes = [db.prepare(`UPDATE rt_menu_items SET confirmation_revision = confirmation_revision + 1, kind = ?, name = ?, duration_minutes = ?, allergens_json = ?, service_periods_json = ?, status = ?, description = CASE WHEN ? THEN ? ELSE description END, image_media_id = CASE WHEN ? THEN ? ELSE image_media_id END, photo_gallery_json = CASE WHEN ? THEN ? ELSE photo_gallery_json END, updated_at = datetime('now') WHERE id = ? AND store_id = ? AND (? IS NULL OR confirmation_revision = ?)` )
-    .bind(kind, name.trim(), kind === 'course' ? (body.durationMinutes === undefined ? current.duration_minutes : body.durationMinutes) : null, body.allergens === undefined ? current.allergens_json : JSON.stringify(canonicalAllergyOptions(body.allergens)), body.servicePeriods === undefined ? current.service_periods_json : JSON.stringify(body.servicePeriods), status, body.description !== undefined ? 1 : 0, body.description?.trim() || null, Number(body.imageMediaId !== undefined || body.photos !== undefined), cover, Number(galleryChanged), body.photos === undefined ? null : JSON.stringify(photos), c.req.param('id'), current.store_id, body.expectedVersion ?? null, body.expectedVersion ?? null)];
+  const writes = [db.prepare(`UPDATE rt_menu_items SET confirmation_revision = confirmation_revision + 1, kind = ?, name = ?, duration_minutes = ?, allergens_json = ?, service_periods_json = ?, status = ?, description = CASE WHEN ? THEN ? ELSE description END, image_media_id = CASE WHEN ? THEN ? ELSE image_media_id END, photo_gallery_json = CASE WHEN ? THEN ? ELSE photo_gallery_json END, category = CASE WHEN ? THEN ? ELSE category END, updated_at = datetime('now') WHERE id = ? AND store_id = ? AND (? IS NULL OR confirmation_revision = ?)` )
+    .bind(kind, name.trim(), kind === 'course' ? (body.durationMinutes === undefined ? current.duration_minutes : body.durationMinutes) : null, body.allergens === undefined ? current.allergens_json : JSON.stringify(canonicalAllergyOptions(body.allergens)), body.servicePeriods === undefined ? current.service_periods_json : JSON.stringify(body.servicePeriods), status, body.description !== undefined ? 1 : 0, body.description?.trim() || null, Number(body.imageMediaId !== undefined || body.photos !== undefined), cover, Number(galleryChanged), body.photos === undefined ? null : JSON.stringify(photos), Number(body.category !== undefined || kind !== 'a_la_carte'), kind === 'a_la_carte' ? body.category ?? null : null, c.req.param('id'), current.store_id, body.expectedVersion ?? null, body.expectedVersion ?? null)];
   if (body.expectedVersion !== undefined) writes.push(db.prepare("SELECT json(CASE WHEN changes() = 1 THEN '{}' ELSE 'menu_confirmation_conflict' END)"));
   if (approvalId) {
     const requester = c.get('staff')?.id || '管理者';

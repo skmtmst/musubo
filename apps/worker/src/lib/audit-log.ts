@@ -204,6 +204,9 @@ export type AuditAction =
   | 'restaurant.media_email_import.held_expired'
   // 履歴CSVの書き出し（注文番号・金額が店舗の外へ出るため、他の出力と同じく残す）。
   | 'restaurant.delivery.history.export'
+  | 'restaurant.delivery.line.connect'
+  | 'restaurant.delivery.line.disconnect'
+  | 'restaurant.delivery.line.settings'
   // Uber Eats のログイン連携。店舗の代理で使えるトークンを得る操作なので必ず残す。
   | 'restaurant.delivery.ubereats.connect.start'
   | 'restaurant.delivery.ubereats.connect'

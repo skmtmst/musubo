@@ -25,6 +25,7 @@ import {
   HQ_MEDIA_RETENTION_JOB,
   GOOGLE_CONTENT_RETENTION_JOB,
   REGISTRATION_APPLICATION_RETENTION_JOB,
+  OPS_INQUIRY_SPAM_REPORT_JOB,
 } from './retention-job-manifest.js';
 
 const FEATURE_SETTINGS_BUNDLE_KEY = 'feature.settings_bundle_v1';
@@ -435,6 +436,7 @@ export const FEATURE_JOB_MANIFEST: readonly FeatureJobMetadata[] = [
   },
   GOOGLE_CONTENT_RETENTION_JOB,
   REGISTRATION_APPLICATION_RETENTION_JOB,
+  OPS_INQUIRY_SPAM_REPORT_JOB,
   {
     name: 'automation deliveries',
     dispatchLane: 'delivery',
