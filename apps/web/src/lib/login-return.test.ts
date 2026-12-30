@@ -8,7 +8,7 @@ const ID = 'a'.repeat(64)
 describe('ログインの後に戻る場所', () => {
   beforeEach(() => { sessionStorage.clear(); vi.useRealTimers() })
 
-  it.each(['/ai-connect?client_id=x&state=s', `/ai-input#${ID}`, `/settings/connections?shopify_link=mihon.myshopify.com~1798700000~${ID}`])('%s へ1回だけ戻る', (path) => {
+  it.each(['/ai-connect?client_id=x&state=s', `/ai-input#${ID}`, `/settings/connections?shopify_link=mihon.myshopify.com~1798700000~${ID}`, '/settings/connections?shopify_open=0123456789abcdef'])('%s へ1回だけ戻る', (path) => {
     at(path)
     rememberLoginReturn()
     expect(takeLoginReturn()).toBe(path)

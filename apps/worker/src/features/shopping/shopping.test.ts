@@ -197,7 +197,7 @@ describe('お店の Shopify をつなぐ', () => {
       expect(page.headers.get('Content-Security-Policy')).toContain(`frame-ancestors https://${SHOP} https://admin.shopify.com;`);
       const html = await page.text();
       expect(html.match(/<script[^>]*>/)![0]).toBe('<script src="https://cdn.shopify.com/shopifycloud/app-bridge.js">');
-      expect(html).toContain('代金の 2%（30日ごとに 30,000円まで）');
+      expect(html).toContain('代金の 2%（30日ごとに最大 30,000円）');
       expect(html).not.toContain(SECRET);
       const english = await (await visit(`/api/shopping/open?${await signed({ shop: SHOP, embedded: '1', locale: 'en', timestamp: '1' })}`)).text();
       expect(english).toContain('Connect to musubo');
@@ -211,7 +211,7 @@ describe('お店の Shopify をつなぐ', () => {
     it('開いている人の印が正しい時だけ、このお店のつながりを返す', async () => {
       expect((await data(await inside(await idToken()))).connected).toBe(false);
       await connect();
-      expect(await data(await inside(await idToken()))).toMatchObject({ connected: true, unreadable: false, feeApproved: true, published: false, connectUrl: 'https://admin.example.com/settings/connections' });
+      expect(await data(await inside(await idToken()))).toMatchObject({ connected: true, unreadable: false, feeApproved: true, published: false, connectUrl: expect.stringMatching(/^https:\/\/admin\.example\.com\/settings\/connections\?shopify_open=[0-9a-f]{16}$/) });
       world.fee = false;
       expect((await data(await inside(await idToken()))).feeApproved).toBe(false);
       expect((await data(await inside(await idToken({ iss: 'https://other.myshopify.com/admin', dest: 'https://other.myshopify.com' })))).connected).toBe(false);
