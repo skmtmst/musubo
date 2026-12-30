@@ -58,6 +58,7 @@ const json = (body: unknown, status = 200) =>
 
 describe('支払い画面：削除済みの紹介者の表示と振込用CSV除外の整合', () => {
   const state = {
+    receipt: false, nameMode: 'owner',
     closed: false,
     onlyDeleted: false,
     batchState: null as null | 'created' | 'exported',
@@ -70,7 +71,7 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
     rememberStaffIdentity({ id: 'staff-a' } as Parameters<typeof rememberStaffIdentity>[0])
     flushListUrlState()
     window.history.replaceState(null, '', '/affiliates?tab=payment')
-    Object.assign(state, { closed: false, onlyDeleted: false, batchState: null, batchVersion:1, exportVersions:[], payoutStatus:undefined, affiliateGetCalls: [] })
+    Object.assign(state, { receipt:false, nameMode: "owner", closed: false, onlyDeleted: false, batchState: null, batchVersion:1, exportVersions:[], payoutStatus:undefined, affiliateGetCalls: [] })
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
     vi.stubGlobal('fetch', vi.fn(async (input: string, init?:RequestInit) => {
@@ -205,8 +206,10 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
             affiliateId: 'aff-del',
             affiliateName: '削除済みの紹介者',
             code: 'deleted-affiliate:aff-del',
-            amount: 3000,
-            conversionCount: 1,
+            amount: state.receipt ? 0 : 3000,
+            retainedNameAccess: state.nameMode !== 'staff',
+            retainedName: state.nameMode === 'none' ? null : '登録名 花子',
+            conversionCount: state.receipt ? 0 : 1,
             targetVersion: 'b'.repeat(64),
             periodFrom: NOW.periodFrom,
             periodTo: NOW.periodTo,
@@ -275,6 +278,23 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
         <PaymentTab />
       </AffiliateShell.Provider>,
     )
+
+  it.each(['owner','staff','none'])('削除済みの控えは今回の額と登録名を項目で表示し、×だけで閉じる %s', async nameMode=>{
+    state.receipt=true; state.nameMode=nameMode;
+    renderView();
+    fireEvent.click(await screen.findByRole('button',{name:'削除済みの紹介者'}));
+    const dialog=await screen.findByRole('dialog',{name:'削除済みの紹介者の支払い'});
+    await within(dialog).findByText('振り込んだか確かめるための控えです。');
+    expect(within(dialog).getByText('登録していた名前')).toBeTruthy();
+    expect(within(dialog).getByText(nameMode==='owner'?'登録名 花子':nameMode==='staff'?'オーナーか管理者が確かめられます':'名前は残っていません')).toBeTruthy();
+    const amount=within(dialog).getByText('金額').nextElementSibling;
+    expect(amount?.textContent).toBe('¥3,000');
+    expect(within(dialog).queryByText('確定できる報酬はありません')).toBeNull();
+    expect(within(dialog).queryByText('確定すると、この金額で固定されます。')).toBeNull();
+    expect(within(dialog).getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(within(dialog).getByRole('button',{name:'閉じる'}));
+    await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  });
 
   it('一覧・締め確認・CSV出力確認のすべてで削除済みの紹介者の額と理由を出し、画面の合計＝ファイルの合計＋除外額が一致する', async () => {
     renderView()

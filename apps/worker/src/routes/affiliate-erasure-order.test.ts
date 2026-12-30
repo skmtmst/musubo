@@ -224,6 +224,28 @@ describe('紹介者削除と銀行用CSVの順序', () => {
   const stm=(c:any,aff:string,key:string)=>call('/api/affiliate-statements',{lineAccountId:ACCOUNT_ID,settlementId:c.settlementId,affiliateId:aff,expectedVersion:1},key);
 
 
+  it.each([
+    ['active', null, null, null, 200],
+    ['canceled', '2099-01-01', null, null, 200],
+    ['canceled', '2099-01-01', '2099-02-01', null, 200],
+    ['canceled', '2020-01-01', null, null, 409],
+    ['canceled', '2099-01-01', '2020-01-01', null, 409],
+    ['active', null, null, '2020-01-01', 409],
+  ])('会社の保存期限でCSVを判定する %s %s %s %s', async (status,anchor,requested,purged,expected) => {
+    const c=await close(); const b=await mk(c);
+    sqlite.raw.prepare('UPDATE tenants SET plan_status=?,retention_anchor_at=?,purge_requested_at=?,data_purged_at=? WHERE id=?').run(status,anchor,requested,purged,TENANT_ID);
+    expect((await exp(b.json.data.id,1)).status).toBe(expected);
+    expect([...r2.objects.keys()].filter(key=>key.endsWith('.csv')).length).toBe(expected===200?1:0);
+  });
+
+  it('送信記録がない古い明細を未送信と断定しない', async()=>{
+    const c=await close(); const first=await stm(c,'aff-del','legacy-notice');
+    expect([200,201]).toContain(first.status);
+    sqlite.raw.exec('DELETE FROM outbound_send_requests');
+    const replay=await stm(c,'aff-del','legacy-notice');
+    expect(replay.json.notificationStatus).toBe('unknown');
+  });
+
   it('CSV作成中に削除が確定したら、古い口座入りのファイルを確定しない',async()=>{
     const c=await close();const b=await mk(c);let release!:()=>void;let started!:()=>void;
     const ready=new Promise<void>(resolve=>{started=resolve});const gate=new Promise<void>(resolve=>{release=resolve});

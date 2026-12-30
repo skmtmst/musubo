@@ -33,6 +33,8 @@ import {
   type AffiliateStatementSnapshot,
   type StoredAffiliateStatementRecord,
   countApprovalNotices,
+  tenantDueForPurgeCondition,
+  tenantDueForPurgeParams,
 } from '@line-crm/db';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
@@ -396,7 +398,7 @@ affiliatePayouts.post(
       if (!originalObject) {
         const current = await getAffiliatePayoutBatchExport(c.env.DB, { tenantId: tenantId(c), lineAccountId, batchId });
         const deleting = await c.env.DB.prepare(`SELECT 1 FROM operation_audit d JOIN affiliates a ON a.friend_id=d.target_id JOIN affiliate_settlement_lines sl ON sl.affiliate_id=a.id WHERE sl.settlement_id=? AND d.target_kind='customer_deletion' AND d.action<>'deleted' LIMIT 1`).bind(exportData.batch.settlement_id).first();
-        const purging=await c.env.DB.prepare(`SELECT 1 FROM tenants WHERE id=? AND (data_purged_at IS NOT NULL OR purge_requested_at IS NOT NULL OR (plan_status='canceled' AND retention_anchor_at IS NOT NULL))`).bind(tenantId(c)).first();
+        const purging=await c.env.DB.prepare(`SELECT 1 FROM tenants WHERE id=? AND (data_purged_at IS NOT NULL OR (${tenantDueForPurgeCondition()}))`).bind(tenantId(c), ...tenantDueForPurgeParams(new Date().toISOString())).first();
         if (!current || deleting || purging || Number(current.batch.version)!==Number(exportData.batch.version)) {
           if (deleting || purging || current?.batch.export_object_key !== objectKey) await c.env.IMAGES.delete(objectKey);
           return c.json({success:false,error:'支払バッチが更新されています',code:'VERSION_CONFLICT'},409);

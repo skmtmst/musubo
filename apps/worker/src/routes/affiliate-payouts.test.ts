@@ -33,7 +33,7 @@ const notifier = {
   deliverAffiliateStatementNotice: vi.fn(),
 };
 
-vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('@line-crm/db', async (original) => { const actual=await original<typeof import('@line-crm/db')>(); return { ...dbMocks, tenantDueForPurgeCondition:actual.tenantDueForPurgeCondition, tenantDueForPurgeParams:actual.tenantDueForPurgeParams }; });
 vi.mock('../services/account-access.js', () => accountAccess);
 vi.mock('../services/affiliate-notifier.js', () => notifier);
 

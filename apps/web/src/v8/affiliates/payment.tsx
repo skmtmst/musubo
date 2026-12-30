@@ -181,7 +181,7 @@ export default function PaymentTab() {
   const [saved, setSaved] = useState('')
   const [pageSize, setPageSize] = useListUrlValue('pageSize', 20)
   const [page, setPage] = useListUrlValue('page', 1)
-  const [confirmTarget, setConfirmTarget] = useState<{ id: string; name: string } | null>(null)
+  const [confirmTarget, setConfirmTarget] = useState<{ id: string; name: string; amount?: number } | null>(null)
   /* 確定した支払いを開いている人。店が替わったら出さない。 */
   const [settledTarget, setSettledTarget] = useState<{ id: string; name: string; accountId: string; settlementKey?: string } | null>(null)
   /* 店を替えたら閉じる。元の店へ戻っても、前に開いていた引き出しは出さない。 */
@@ -1291,7 +1291,7 @@ export default function PaymentTab() {
               <Tr key={item.affiliateId} data-table-layout="columns">
                 <Td grow><FolderDotName>
                   <span className={styles.stack}>
-                    <RowNameButton title={item.affiliateName} onClick={() => setConfirmTarget({ id: item.affiliateId, name: item.affiliateName })}>{item.affiliateName}</RowNameButton>
+                    <RowNameButton title={item.affiliateName} onClick={() => setConfirmTarget({ id: item.affiliateId, name: item.affiliateName, amount: item.amount })}>{item.affiliateName}</RowNameButton>
 
                   </span>
                 </FolderDotName></Td>
@@ -1339,7 +1339,7 @@ export default function PaymentTab() {
                   {/* 行の右端は「…」メニューに統一し、明細確認はその中から開く。 */}
                   <RowMenu
                     label={`${item.affiliateName}の支払いの操作`}
-                    items={[{ id: 'detail', label: '明細を見る', onSelect: () => setConfirmTarget({ id: item.affiliateId, name: item.affiliateName }) },
+                    items={[{ id: 'detail', label: '明細を見る', onSelect: () => setConfirmTarget({ id: item.affiliateId, name: item.affiliateName, amount: item.amount }) },
                       /* 確定した支払いはオーナーと管理者だけが読める（サーバーも同じ）。閲覧だけの人にも隠さず、灰色と理由で出す。 */
                       { id: 'settled', label: '確定した支払いを見る', lockedReason: paymentLockedReason ?? undefined, onSelect: () => { if (accountId) setSettledTarget({ id: item.affiliateId, name: item.affiliateName, accountId }) } }]}
                   />

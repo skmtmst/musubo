@@ -1,6 +1,7 @@
 'use client'
 import { formatYen as yen } from '@line-crm/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { DetailContent, DetailSection, DetailFields } from '@/components/shared/detail-content'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { Check, Landmark, X } from 'lucide-react'
 import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
@@ -283,7 +284,7 @@ export function AffiliatePaymentConfirmDialog({
   onShowSettled,
 }: {
   deletedPayoutStatus?: 'received'|'paid'|'failed'
-  target: { id: string; name: string } | null
+  target: { id: string; name: string; amount?: number } | null
   accountId: string
   settlement: AffiliateAccountSettlementPreview['affiliates'][number] | null
   periodTo: string | null
@@ -634,10 +635,12 @@ export function AffiliatePaymentConfirmDialog({
   const usable = !invalidSession && Boolean(scope?.accountId) && !scope?.stale
   /* この窓で確定した後は、読んであった対象をもう確定させない。 */
   const created = settled?.created
+  const deleted = target.name === '削除済みの紹介者' || Boolean(preview && isDeletedAffiliate(preview))
+  const receiptOnly = deleted && phase === 'empty' && !held?.unsure && !settled && !invalidSession
   const finished = Boolean(created) || (Boolean(settled) && phase === 'empty')
 
   return (
-    <SaveErrorScope errors={saveErrors}><Dialog open title={finished ? `${target.name} への支払いは確定済みです` : title} description={finished ? undefined : '確定すると、この金額で固定されます。'} onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={(<DialogActions align="center" leadingAction={<p className="min-w-0 flex-1 text-xs text-ink-faint">振込そのものはここでは行いません。1件ずつ確定した分は、振込用CSVに入りません。</p>}>
+    <SaveErrorScope errors={saveErrors}><Dialog open title={receiptOnly ? '削除済みの紹介者の支払い' : finished ? `${target.name} への支払いは確定済みです` : title} description={receiptOnly ? '振り込んだか確かめるための控えです。' : finished ? undefined : '確定すると、この金額で固定されます。'} onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={receiptOnly ? undefined : (<DialogActions align="center" leadingAction={<p className="min-w-0 flex-1 text-xs text-ink-faint">振込そのものはここでは行いません。1件ずつ確定した分は、振込用CSVに入りません。</p>}>
 
           <>
             <Button type="button" onClick={onClose} disabled={busy} className="gap-1.5"><X size={16} />{finished ? '閉じる' : 'キャンセル'}</Button>
@@ -652,7 +655,7 @@ export function AffiliatePaymentConfirmDialog({
           </>
         </DialogActions>)}>
         <div className="w-full space-y-3">
-      {(target.name === '削除済みの紹介者' || (preview && isDeletedAffiliate(preview))) && !invalidSession && phase !== 'loading' ? <Notice tone="info" message={preview?.retainedNameAccess ? preview.retainedName || '名前は残っていません' : '名前はオーナーか管理者が確かめられます'} /> : null}
+
       {settled && !invalidSession ? <div><Notice tone="info"><Sentences>{created
         ? `支払いは確定しました（${yen(settled.record.amount)}・${formatNumber(settled.record.conversionCount)}件）。\n${created.text}`
         : settledText(settled.record, settled.chosen)}</Sentences></Notice></div> : null}
@@ -684,6 +687,11 @@ export function AffiliatePaymentConfirmDialog({
             onRetry={() => { void load(held) }}
           />
         </>
+      ) : receiptOnly ? (
+        <DetailContent><DetailSection label="支払いの控え"><DetailFields>
+          <div><dt>登録していた名前</dt><dd>{preview?.retainedNameAccess ? preview.retainedName || '名前は残っていません' : 'オーナーか管理者が確かめられます'}</dd></div>
+          <div><dt>金額</dt><dd>{yen(target.amount ?? settlement?.amount ?? preview?.amount ?? 0)}</dd></div>
+        </DetailFields></DetailSection><OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} /></DetailContent>
       ) : phase === 'empty' ? (
         <>
           <OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} />
