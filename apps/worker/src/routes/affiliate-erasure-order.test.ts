@@ -244,6 +244,8 @@ describe('紹介者削除と銀行用CSVの順序', () => {
     sqlite.raw.exec('DELETE FROM outbound_send_requests');
     const replay=await stm(c,'aff-del','legacy-notice');
     expect(replay.json.notificationStatus).toBe('unknown');
+    const reopened=await getClosedAccountSettlement(db,P);
+    expect(reopened?.affiliates.find(item=>item.affiliateId==='aff-del')?.statementNotificationStatus).toBe('unknown');
   });
 
   it('CSV作成中に削除が確定したら、古い口座入りのファイルを確定しない',async()=>{
@@ -331,6 +333,8 @@ describe('紹介者削除と銀行用CSVの順序', () => {
     expect(stored.pdf_object_key).not.toBe('');expect(r2.objects.has(stored.pdf_object_key)).toBe(true);
     expect(new TextDecoder().decode(r2.objects.get(stored.pdf_object_key)!.bytes)).toContain('4f5085e482b15b50');
     expect(issued.json.notificationStatus).toBe('skipped');
+    const reopened=await getClosedAccountSettlement(db,P);
+    expect(reopened?.affiliates.find(row=>row.affiliateId==='aff-del')?.statementNotificationStatus).toBe('skipped');
   });
 
   it('紹介者の行がなくなった古いCSVを再利用せず、残った人で作り直す',async()=>{

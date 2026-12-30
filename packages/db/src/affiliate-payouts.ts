@@ -1189,12 +1189,13 @@ export interface AffiliateSettlementResume {
   batch: { id: string; state: string; lineCount: number; payeeCount: number; version: number; totalAmount: number; excludedDeletedCount?:number; excludedDeletedAmount?:number; receivedDeletedCount?:number; receivedDeletedAmount?:number; failedDeletedAmount?:number; csvPayeeCount?:number; csvAmount?:number } | null;
 }
 
-/** 明細の知らせの送信記録から、画面に出す状態を決める。記録が無い時は不明とし、送り直しもさせない。 */
+/** 明細の知らせの送信記録から、画面に出す状態を決める。記録が無い時は不明とし、送り直しもさせない。紹介者の削除で自動で残した控え（retained）だけは、送っていないと分かる。 */
 export function statementNoticeState(
   notice: { status: string; failureCode: string | null; retryable: number | null; createdAt: string | null } | null,
   nowMs: number,
+  retained = false,
 ): AffiliateStatementNoticeState {
-  if (!notice) return { status: 'skipped', retryable: false, recorded: false, pending: false };
+  if (!notice) return { status: retained ? 'skipped' : 'unknown', retryable: false, recorded: false, pending: false };
   const state = (status: AffiliateStatementNotificationStatus, retryable = false, pending = false) =>
     ({ status, retryable, recorded: true, pending });
   if (notice.status === 'succeeded') return state('sent');
@@ -1323,7 +1324,7 @@ export async function getClosedAccountSettlement(
       const notice = statementNoticeState(line.outbound_status == null ? null : {
         status: line.outbound_status, failureCode: line.outbound_failure_code,
         retryable: line.outbound_retryable, createdAt: line.outbound_created_at,
-      }, nowMs);
+      }, nowMs, line.statement_id?.startsWith('retained-statement:') ?? false);
       const file = line.statement_id === null ? null : line.statement_object_key === '' ? 'stalled' : statementFileState({
         fileChecksum: line.statement_checksum, createdAt: line.statement_created_at ?? '',
         noticePending: notice.pending, nowMs,
