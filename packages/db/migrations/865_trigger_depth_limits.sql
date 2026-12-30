@@ -1,4 +1,5 @@
 -- 退会時の例外と各列の比較を維持し、論理積を平衡化してD1の式深さに収める。
+DROP VIEW IF EXISTS tenant_purge_event_slot_rows;
 CREATE VIEW tenant_purge_event_slot_rows AS
 WITH purged_tenants AS MATERIALIZED (
   SELECT t.id FROM tenants t WHERE t.data_purged_at IS NOT NULL
@@ -30,6 +31,7 @@ AND NOT EXISTS (
     JOIN line_accounts store ON store.id=listed.value
   WHERE store.tenant_id IS NOT g.tenant_id AND NOT EXISTS (SELECT 1 FROM purged_tenants p WHERE p.id=store.tenant_id)
 );
+DROP VIEW IF EXISTS tenant_purge_event_payment_rows;
 CREATE VIEW tenant_purge_event_payment_rows AS
 WITH purged_tenants AS MATERIALIZED (
   SELECT t.id FROM tenants t WHERE t.data_purged_at IS NOT NULL

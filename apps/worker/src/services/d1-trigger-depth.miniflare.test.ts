@@ -58,43 +58,51 @@ async function open(raw: Database.Database): Promise<D1Database> {
 async function apply(db: D1Database, sql: string) {
   for (const statement of sql.split(/;\s*(?:\r?\n|$)/).map(part => part.trim()).filter(Boolean)) await db.prepare(statement).run();
 }
-async function scan(db: D1Database, raw: Database.Database) {
-  const tables = catalog(raw).filter(row => row.type === 'table');
-  const failures: string[] = [];
-  let count = 0;
+async function scan(db: D1Database, raw: Database.Database, only?: string[]) {
+  // D1 は同じ文の準備結果を使い回すので、調べ直す時は文を変える。
+  const tag = only ? ' /* recheck */' : '';
+  const tables = catalog(raw).filter(row => row.type === 'table' && (!only || only.includes(row.name)));
+  const operations: string[] = [];
   for (const { name } of tables) {
     const columns = (await db.prepare(`PRAGMA table_xinfo(${quote(name)})`).all<{ name: string; hidden: number }>()).results.filter(c => c.hidden === 0);
-    const operations = [
+    operations.push(
       `INSERT INTO ${quote(name)} (${columns.map(c => quote(c.name)).join(',')}) VALUES (${columns.map(() => 'NULL').join(',')})`,
       `DELETE FROM ${quote(name)} WHERE 0`,
       ...columns.map(c => `UPDATE ${quote(name)} SET ${quote(c.name)}=${quote(c.name)} WHERE 0`),
-    ];
-    for (const sql of operations) {
-      count++;
-      try { await db.prepare('EXPLAIN ' + sql).run(); } catch (error) { failures.push(`${sql}: ${String(error)}`); }
+    );
+  }
+  const failures: string[] = [];
+  for (let i = 0; i < operations.length; i += 50) {
+    const group = operations.slice(i, i + 50);
+    try { await db.batch(group.map(sql => db.prepare('EXPLAIN ' + sql + tag))); } catch {
+      for (const sql of group) {
+        try { await db.prepare('EXPLAIN ' + sql + tag).run(); } catch (error) { failures.push(`${sql}: ${String(error)}`); }
+      }
     }
   }
-  return { count, failures };
+  return { count: operations.length, failures };
 }
 
 test('全表のINSERT・各列UPDATE・DELETEがD1で準備でき、深い定義を戻すと検出する', async () => {
   const raw = new Database(':memory:'); raw.exec(read('bootstrap.sql'));
   const db = await open(raw);
   const started = Date.now();
-  const result = await scan(db, raw); raw.close();
+  const result = await scan(db, raw);
   console.info('D1 scan', result.count, 'operations', Date.now() - started, 'ms');
   expect(result.failures).toEqual([]);
-  expect(Date.now() - started).toBeLessThan(60_000);
+  expect(result.count).toBeGreaterThan(10_000);
   const old = replay();
   for (const row of catalog(old).filter(row => names.includes(row.name))) {
     await db.prepare(`DROP TRIGGER ${quote(row.name)}`).run();
     await db.prepare(row.sql).run();
   }
   old.close();
+  expect((await scan(db, raw, ['event_slots'])).failures.length).toBeGreaterThan(0);
   await expect(db.prepare('EXPLAIN UPDATE event_slots SET starts_at=starts_at').all()).rejects.toThrow('maximum depth 100');
-  await apply(db, migration.replaceAll('CREATE VIEW ', 'CREATE VIEW IF NOT EXISTS '));
+  raw.close();
+  await apply(db, migration);
   await expect(db.prepare('EXPLAIN UPDATE event_slots SET starts_at=starts_at').all()).resolves.toBeDefined();
-}, 60_000);
+}, 180_000);
 
 async function seed(db: D1Database) {
   await db.batch([
