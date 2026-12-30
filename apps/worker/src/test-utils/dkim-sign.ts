@@ -28,7 +28,7 @@ export async function createDkimTestKey(): Promise<DkimTestKey> {
   return { privateKey: pair.privateKey, publicKeyBase64: toBase64(await crypto.subtle.exportKey('spki', pair.publicKey) as ArrayBuffer) };
 }
 
-/** 見出しの行（`Name: value`）と本文から、署名を先頭に付けた原文を作る。本文は ASCII のみ。 */
+/** 見出しの行（`Name: value`）と本文から、署名を先頭に付けた原文を作る。どちらも1バイト1文字で渡す。 */
 export async function signDkim(input: {
   headers: string[];
   body: string;
@@ -38,13 +38,13 @@ export async function signDkim(input: {
   signedHeaders?: string[];
 }): Promise<string> {
   const signed = input.signedHeaders ?? ['from', 'date', 'subject', 'message-id'];
-  const bodyHash = toBase64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(relaxedBody(input.body))));
+  const bodyHash = toBase64(await crypto.subtle.digest('SHA-256', Uint8Array.from(relaxedBody(input.body), (character) => character.charCodeAt(0))));
   const base = `DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=${input.domain}; s=${input.selector}; h=${signed.join(':')}; bh=${bodyHash}; b=`;
   const lines = signed.flatMap((name) => {
     const found = [...input.headers].reverse().find((line) => line.slice(0, line.indexOf(':')).trim().toLowerCase() === name);
     return found ? [`${relaxedHeader(found)}\r\n`] : [];
   });
-  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', input.key.privateKey, new TextEncoder().encode(lines.join('') + relaxedHeader(base)));
+  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', input.key.privateKey, Uint8Array.from(lines.join('') + relaxedHeader(base), (character) => character.charCodeAt(0)));
   return [`${base}${toBase64(signature)}`, ...input.headers, '', input.body].join('\r\n');
 }
 

@@ -58,36 +58,6 @@ export function mailSpamReason(input: { authenticated: boolean; body: string }, 
   return null;
 }
 
-const RESULT_HEADERS = new Set(['authentication-results', 'arc-authentication-results']);
-export type SenderCheck = 'pass' | 'missing' | 'unreadable' | 'failed';
-
-/**
- * 差出人を名乗るだけの偽物を分ける。受け取った Cloudflare が一番上に付けた結果だけを見る（下の行は送り主が書けるため）。
- * Cloudflare は結果を ARC-Authentication-Results（先頭に i=番号）にだけ書くことがあるので、2つの名前のうち上にある方を読む。
- * DMARC の結果があればそれだけに従い、無い時は、差出人と同じドメインの DKIM・SPF の合格を本物とみなす。
- */
-export function checkSender(headers: Array<{ key: string; value: string }>, sender: string): SenderCheck {
-  const top = headers.find((header) => RESULT_HEADERS.has(header.key.toLowerCase()));
-  const domain = sender.split('@')[1]?.toLowerCase() ?? '';
-  if (!top || !domain) return 'missing';
-  let result = top.value.toLowerCase();
-  if (top.key.toLowerCase().startsWith('arc-')) result = result.replace(/^\s*i=\d+\s*;/, '');
-  if (!/^\s*mx\.cloudflare\.net\s*;/.test(result)) return 'unreadable';
-  // 署名の頭の数文字は、記号が入ると引用符で囲まれる。判定には使わないので、先に外す。
-  result = result.replace(/\bheader\.b="[a-z0-9+/=]*"/g, '');
-  // 引用符のある送信元アドレスを使うと、結果に似せた文字をここへ書き込める。そういう行は読まない。
-  if (/["\\]/.test(result) || (result.match(/(?<![.\w])dmarc=/g) ?? []).length > 1) return 'unreadable';
-  const plain = result.replace(/\([^()]*\)/g, ' ');
-  if (/[()]/.test(plain)) return 'unreadable';
-  const parts = plain.split(';').map((part) => part.trim());
-  const same = (value: string | undefined) => value !== undefined && (value === domain || (value.includes('.') && domain.endsWith(`.${value}`)));
-  const dmarc = parts.find((part) => part.startsWith('dmarc='));
-  if (dmarc && !/^dmarc=none\b/.test(dmarc)) return /^dmarc=pass\b/.test(dmarc) && dmarc.match(/header\.from=(\S+)/)?.[1] === domain ? 'pass' : 'failed';
-  return parts.some((part) =>
-    (/^dkim=pass\b/.test(part) && same(part.match(/header\.d=(\S+)/)?.[1] ?? part.match(/header\.i=[^\s@]*@(\S+)/)?.[1]))
-    || (/^spf=pass\b/.test(part) && same(part.match(/smtp\.mailfrom=(?:[^\s@]*@)?(\S+)/)?.[1]))) ? 'pass' : 'failed';
-}
-
 /** 相手が決めた番号のうち、送るメールのヘッダーにそのまま書いてよい形の物だけ。 */
 export const safeMessageId = (value: string | null | undefined): string | null => {
   const id = value?.trim() ?? '';

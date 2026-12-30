@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import { createDkimTestKey, dkimDnsFetch, signDkim, type DkimTestKey } from '../test-utils/dkim-sign.js';
 
 const mocks = vi.hoisted(() => ({
   operator: vi.fn(async (_env: unknown, _mail: { subject: string; body: string }) => {}),
@@ -67,20 +68,30 @@ const list = async (audience = 'lead') => data(await request(`/api/ops/support/t
 const detail = async (id: string) => data(await request(`/api/ops/support/tickets/${id}`));
 
 const PASS = 'mx.cloudflare.net; dkim=pass header.d=example.com; dmarc=pass header.from=example.com policy.dmarc=none; spf=pass (mx.cloudflare.net: ok) smtp.mailfrom=hanako@example.com';
-async function mail(input: { from?: string; subject?: string; body?: string; headers?: string[]; auth?: string | null; id?: string; type?: string }) {
-  const raw = [
-    ...(input.auth === null ? [] : [`Authentication-Results: ${input.auth ?? PASS}`]),
+let key: DkimTestKey;
+const bytesOf = (text: string) => new TextEncoder().encode(text).reduce((all, byte) => all + String.fromCharCode(byte), '');
+/** auth：書かない＝本物の署名を付ける。null＝署名なし。文字＝署名なしで、先頭に偽の「確認済み」の行を書く。 */
+async function mail(input: { signer?: string; tamper?: boolean; from?: string; subject?: string; body?: string; headers?: string[]; auth?: string | null; id?: string; type?: string }) {
+  const headers = [
     `From: ${input.from ?? '=?UTF-8?B?5bGx55SwIOiKseWtkA==?= <hanako@example.com>'}`, `To: ${ADDRESS}`, `Subject: ${input.subject ?? 'Hello'}`,
     `Message-ID: ${input.id ?? `<${crypto.randomUUID()}@example.com>`}`, ...(input.headers ?? []),
-    `Content-Type: ${input.type ?? 'text/plain; charset=utf-8'}`, 'MIME-Version: 1.0', '', input.body ?? 'question',
-  ].join('\r\n');
-  const bytes = new TextEncoder().encode(raw);
+    `Content-Type: ${input.type ?? 'text/plain; charset=utf-8'}`, 'MIME-Version: 1.0',
+  ].map(bytesOf);
+  const body = bytesOf(input.body ?? 'question');
+  let raw = input.auth === undefined
+    ? await signDkim({ headers, body, domain: input.signer ?? 'example.com', selector: 'sel', key })
+    : [...(input.auth ? [`Authentication-Results: ${input.auth}`, `ARC-Authentication-Results: i=1; ${input.auth}`] : []), ...headers, '', body].join('\r\n');
+  if (input.tamper) raw += 'x';
+  const bytes = Uint8Array.from(raw, (character) => character.charCodeAt(0));
   const setReject = vi.fn();
   await receiveInquiryMail({ from: 'x@example.com', to: ADDRESS, raw: new Response(bytes).body, rawSize: bytes.length, headers: new Headers(), setReject } as unknown as ForwardableEmailMessage, environment());
   return setReject;
 }
 
+beforeAll(async () => { key = await createDkimTestKey(); });
+afterEach(() => { vi.unstubAllGlobals(); });
 beforeEach(() => {
+  vi.stubGlobal('fetch', dkimDnsFetch({ 'sel._domainkey.example.com': key.publicKeyBase64, 'sel._domainkey.evil.example': key.publicKeyBase64 }));
   testDb = createTestD1(); sent = []; sendFails = false; files = new Map(); pending = [];
   mocks.operator.mockClear(); mocks.robot.mockReset(); mocks.robot.mockResolvedValue({ ok: true });
   testDb.raw.prepare("INSERT INTO tenants (id, name, status, plan_key, plan_status) VALUES ('tenant-a', '株式会社サンプル', 'active', 'standard', 'active')").run();
@@ -254,38 +265,28 @@ describe('メールで届いた物', () => {
     expect(sent[0].headers['In-Reply-To']).toMatch(/@example\.com>$/);
   });
   it.each([
-    ['結果が無い', null], ['不合格', 'mx.cloudflare.net; dmarc=fail header.from=example.com; spf=fail smtp.mailfrom=example.com'],
-    ['別のドメインの合格', 'mx.cloudflare.net; dkim=pass header.d=evil.example; spf=pass smtp.mailfrom=x@evil.example'],
-    ['別のサーバーが付けた結果', 'mail.evil.example; dmarc=pass header.from=example.com'],
-    ['引用符の中の合格', 'mx.cloudflare.net; dmarc=fail header.from=example.com; spf=pass smtp.mailfrom="a;dmarc=pass header.from=example.com "@evil.example'],
-    ['注釈を閉じる文字の後の合格', 'mx.cloudflare.net; spf=fail (x);dmarc=pass header.from=example.com ( y) smtp.mailfrom=evil.example; dmarc=fail header.from=example.com'],
-    ['DMARC が不合格で DKIM だけ合格', 'mx.cloudflare.net; dkim=pass header.d=example.com; dmarc=fail header.from=example.com'],
-    ['下の階層のドメインの合格', 'mx.cloudflare.net; dkim=pass header.d=evil.example.com'],
-    ['注釈の中の合格', 'mx.cloudflare.net; spf=fail (x; dmarc=pass header.from=example.com) smtp.mailfrom=evil.example'],
-  ])('差出人が本物と確かめられない時は、前のやり取りに入れず、返信もしない（%s）', async (_name, auth) => {
+    ['署名が無い', { auth: null }],
+    ['署名が無く、確認済みの行だけを書いた', { auth: PASS }],
+    ['別のドメインの署名', { signer: 'evil.example' }],
+    ['下の階層のドメインの署名', { signer: 'evil.example.com' }],
+    ['署名の後に本文を書き換えた', { tamper: true }],
+    ['署名を大量に並べた', { headers: Array.from({ length: 6 }, () => 'DKIM-Signature: v=1; d=example.com') }],
+  ])('差出人が本物と確かめられない時は、前のやり取りに入れず、返信もしない（%s）', async (_name, input) => {
     await submit();
     const [{ id }] = await list();
-    await mail({ auth, subject: 'Re: （#MB-0001）', headers: [`References: ${sent[0].headers.References}`] });
+    await mail({ subject: 'Re: （#MB-0001）', ...input, headers: [`References: ${sent[0].headers.References}`, ...('headers' in input ? input.headers : [])] });
     expect((await detail(id)).messages).toHaveLength(0);
     expect((await list('spam'))[0].lead.spamReason).toBe('差出人が本物か確かめられない');
     expect(sent).toHaveLength(1);
   });
-  it.each([
-    ['ARC の行だけに結果がある', null, ['ARC-Seal: i=1; a=rsa-sha256; d=cloudflare-email.net', `ARC-Authentication-Results: i=1; ${PASS}; arc=none smtp.remote-ip=192.0.2.1`]],
-    ['署名の頭が引用符で囲まれている', PASS.replace('header.d=example.com', 'header.d=example.com header.s=s1 header.b="aB/9+x=="'), []],
-  ])('Cloudflare の書き方が違っても、本物は疑いに入れない（%s）', async (_name, auth, headers) => {
-    await mail({ auth, headers });
-    expect(await list()).toHaveLength(1);
+  it('Gmail が付ける中身の無い確認の行や、日本語の本文があっても、本物は疑いに入れない', async () => {
+    await mail({ headers: ['ARC-Authentication-Results: i=1; mx.google.com; arc=none'], body: '料金を知りたいです。「予約」と「配信」は使えますか？' });
     expect(await list('spam')).toHaveLength(0);
+    expect((await list())[0].body).toContain('料金を知りたいです');
   });
-  it.each([
-    ['Cloudflare の ARC に結果が無い', null, ['ARC-Authentication-Results: i=2; mx.cloudflare.net; arc=none', `Authentication-Results: ${PASS}`]],
-    ['Cloudflare の不合格の下', 'mx.cloudflare.net; dmarc=fail header.from=example.com', [`ARC-Authentication-Results: i=1; ${PASS}`]],
-    ['別のサーバーの ARC', null, [`ARC-Authentication-Results: i=1; ${PASS.replace('mx.cloudflare.net;', 'mail.evil.example;')}`]],
-    ['署名の頭に似せた合格', 'mx.cloudflare.net; spf=fail smtp.mailfrom="a header.b=;dmarc=pass header.from=example.com "@evil.example', []],
-  ])('送り主が書き足した合格は、本物の印にしない（%s）', async (_name, auth, headers) => {
-    await mail({ auth, headers });
-    expect(await list()).toHaveLength(0);
+  it('公開の鍵を引けない時は、捨てずに疑いへ分ける', async () => {
+    vi.stubGlobal('fetch', async () => { throw new Error('dns'); });
+    await mail({});
     expect(await list('spam')).toHaveLength(1);
   });
   it('相手の番号に改行が入っていても、送るメールのヘッダーに載せない', async () => {
