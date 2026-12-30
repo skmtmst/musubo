@@ -157,18 +157,28 @@ it('Shopify を読めない時も、つなぎ直しと解除へ進める', async
   expect(await button('解除する')).toBeTruthy()
 })
 
+const LINK = `mihon.myshopify.com~1798700000~${'a'.repeat(64)}`
 it('Shopify の中の musubo の画面から来た時は、つなぐお店とアカウントを見せてから、そのお店につなぐ', async () => {
-  h.query = 'shopify_shop=mihon.myshopify.com'
+  h.query = `shopify_link=${LINK}`
   h.shopify.mockImplementation(() => ok(shop({ ready: true })))
   h.shopInstall.mockRejectedValue(new Error('stop'))
   render(<ConnectionsScreen />)
   expect(await screen.findByText('mihon.myshopify.com')).toBeTruthy()
   expect(screen.getByText('見本 アカウント')).toBeTruthy()
   fireEvent.click(await button('つなぐ'))
-  await waitFor(() => expect(h.shopInstall).toHaveBeenCalledWith('acc-1', 'mihon.myshopify.com'))
-  cleanup()
-  h.query = 'shopify_shop=evil.example.com'
+  await waitFor(() => expect(h.shopInstall).toHaveBeenCalledWith('acc-1', LINK))
+})
+
+it('もう別のお店とつながっているアカウントでは、新しいお店がつながったと見せない', async () => {
+  h.query = `shopify_link=${LINK}`
+  h.shopify.mockImplementation(() => ok(shop({ ready: true, connected: true, shopName: '前のお店', billingApproved: true, legalNotice: true })))
   render(<ConnectionsScreen />)
-  await button('Shopify：つなぐ').catch(() => null)
-  expect(screen.queryByText('evil.example.com')).toBeNull()
+  expect(await screen.findByText(/このアカウントは、もう 前のお店 とつながっています。mihon\.myshopify\.com をつなぐ時は/)).toBeTruthy()
+})
+
+it('準備中の時は、つなぐを押せない', async () => {
+  h.query = `shopify_link=${LINK}`
+  render(<ConnectionsScreen />)
+  expect((await button('つなぐ') as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.getByText('Shopify とのつなぎは、いま準備中です。')).toBeTruthy()
 })

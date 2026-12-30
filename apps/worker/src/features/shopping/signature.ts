@@ -17,6 +17,16 @@ export async function validShopifyQuery(params: URLSearchParams, secret: string)
   return same(Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join(''), given);
 }
 
+/** お店の管理画面から来た事の証明。中の画面で確かめたお店だけに出し、30分だけ使える。 */
+export async function shopProof(shop: string, secret: string, now: number): Promise<string> {
+  const body = `${shop}~${Math.floor(now / 1000) + 1800}`;
+  return `${body}~${Array.from(await hmac(secret, new TextEncoder().encode(`musubo-link:${body}`)), (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+}
+export async function shopOfProof(proof: string, secret: string, now: number): Promise<string | null> {
+  const [shop = '', expires = ''] = proof.split('~');
+  return Number(expires) > now / 1000 && same(await shopProof(shop, secret, (Number(expires) - 1800) * 1000), proof) ? shop : null;
+}
+
 /** 管理画面の中の画面が送ってくる印（JWT）の署名。 */
 export async function validHs256(message: string, signature: string, secret: string): Promise<boolean> {
   const digest = btoa(String.fromCharCode(...await hmac(secret, new TextEncoder().encode(message))));

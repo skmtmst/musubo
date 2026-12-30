@@ -8,14 +8,14 @@ const ID = 'a'.repeat(64)
 describe('ログインの後に戻る場所', () => {
   beforeEach(() => { sessionStorage.clear(); vi.useRealTimers() })
 
-  it.each(['/ai-connect?client_id=x&state=s', `/ai-input#${ID}`])('%s へ1回だけ戻る', (path) => {
+  it.each(['/ai-connect?client_id=x&state=s', `/ai-input#${ID}`, `/settings/connections?shopify_link=mihon.myshopify.com~1798700000~${ID}`])('%s へ1回だけ戻る', (path) => {
     at(path)
     rememberLoginReturn()
     expect(takeLoginReturn()).toBe(path)
     expect(takeLoginReturn()).toBeNull()
   })
 
-  it.each(['/broadcasts', '/ai-connect', '/ai-input#短い', '/ai-connect/evil?x=1'])('%s は覚えない', (path) => {
+  it.each(['/broadcasts', '/settings/connections?shopify_link=evil.example.com~1798700000~' + ID, '/settings/connections?open=mail', '/ai-connect', '/ai-input#短い', '/ai-connect/evil?x=1'])('%s は覚えない', (path) => {
     at(path)
     rememberLoginReturn()
     expect(takeLoginReturn()).toBeNull()
