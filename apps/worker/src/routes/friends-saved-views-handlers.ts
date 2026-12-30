@@ -1,3 +1,4 @@
+import { customerDeletionPaymentWarning } from '../services/customer-deletion-payment-warning.js';
 import { deleteCustomerData, deletionJournal, DeletionFailure } from '../services/customer-data-deletion.js';
 import { inputError } from '../lib/input-errors.js';
 import { cleanupDeliveryOrphans } from '../services/delivery-orphan-cleanup.js';
@@ -109,4 +110,10 @@ export const post__api_friends_saved_views_3 = async (c: Context<Env, "/api/frie
     }
     throw error;
   }
+};
+
+export const getFriendDeletionWarning = async(c:Context<Env,"/api/friends/:id/data">)=>{
+ const friend=await getFriendById(c.env.DB,c.req.param('id'));
+ if(!friend?.line_account_id || !await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[friend.line_account_id]))return c.json({success:false,error:'友だちが見つかりません'},404);
+ return c.json({success:true,data:await customerDeletionPaymentWarning(c.env.DB,friend.id,friend.line_account_id)});
 };

@@ -28,6 +28,7 @@ it('支払済みの登録名だけ明細に残し、口座と自由記述を消�
  UPDATE affiliate_statements SET snapshot_json='{"affiliateName":"PRIVATE-name","bank":"PRIVATE-bank","periodFrom":"2026-01-01","periodTo":"2026-02-01"}';`);
  await db.batch(anonymizeAffiliates(db,[{id:'person-0-affiliate',name:'Registered',code:'person-0-affiliate',tenant_id:'fixture-tenant',line_account_id:'fixture-account'}]));
  const bank=raw.prepare("SELECT * FROM affiliate_payout_batch_lines WHERE affiliate_id='person-0-affiliate'").get();
+ expect(raw.prepare("SELECT reason FROM affiliate_adjustments WHERE affiliate_id='person-0-affiliate'").get()).toEqual({reason:''});
  expect(bank).toMatchObject({amount_minor:900,account_holder_name:'',account_number_encrypted:'',account_last4:'',bank_code:'',branch_name:''});
  const statement=raw.prepare("SELECT snapshot_json,pdf_object_key FROM affiliate_statements WHERE affiliate_id='person-0-affiliate'").get() as {snapshot_json:string;pdf_object_key:string};
  expect(JSON.parse(statement.snapshot_json)).toMatchObject({affiliateName:'Registered',totalAmount:900,periodFrom:'2026-01-01'});

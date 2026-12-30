@@ -18,6 +18,7 @@ vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
 })
 
+const warning = vi.hoisted(()=>vi.fn(async()=>({success:true,data:{amount:0,pendingCount:0}})))
 const getFriend = vi.hoisted(() => vi.fn())
 const fetchApi = vi.hoisted(() => vi.fn())
 const forFriend = vi.hoisted(() => vi.fn())
@@ -41,6 +42,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
         // 友だち詳細の門が読む所属店の口。読んだ時点で選んでいる店の友だちとして答える。
         store: async () => ({ success: true, data: { lineAccountId: account.current, displayName: '本店' } }),
         get: getFriend,
+        deletionWarning: warning,
         upcoming: async () => ({
           success: true,
           data: {
@@ -485,3 +487,19 @@ it('保存記録の構造変更が必要な場合は案内を出し、再押下�
 })
 
 afterEach(() => { verifiedStaffRole(null) })
+
+it.each([{amount:3500,pendingCount:2},{amount:0,pendingCount:0}])('削除前に未払いと承認待ちを知らせる %j',async data=>{
+ warning.mockResolvedValueOnce({success:true,data});
+ await render();await friendMoreMenu();
+ act(()=>bodyButtons().find(button=>button.textContent==='友だちのデータを削除する')!.click());await flush();
+ const dialog=document.querySelector('[role="dialog"], [role="alertdialog"]')!;
+ if(data.amount){expect(dialog.textContent).toContain('¥3,500');expect(dialog.textContent).toContain('先に払うか、控えを取ってください');expect(dialog.textContent).toContain('承認待ち 2件');}
+ else expect(dialog.textContent).not.toContain('先に払うか、控えを取ってください');
+});
+it('額が読めない時は0円にせず削除を選べる',async()=>{
+ warning.mockRejectedValueOnce(new Error('offline'));
+ await render();await friendMoreMenu();
+ act(()=>bodyButtons().find(button=>button.textContent==='友だちのデータを削除する')!.click());await flush();
+ const dialog=document.querySelector('[role="dialog"], [role="alertdialog"]')!;
+ expect(dialog.textContent).toContain('確かめられませんでした');expect(dialog.textContent).not.toContain('¥0');
+});
