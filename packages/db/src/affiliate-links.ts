@@ -96,7 +96,7 @@ export async function createAffiliateLink(
   const id = crypto.randomUUID();
   const now = jstNow();
   const affiliate = await db
-    .prepare(`SELECT line_account_id FROM affiliates WHERE id = ?`)
+    .prepare(`SELECT line_account_id FROM affiliates WHERE id = ? AND substr(code,1,18)<>'deleted-affiliate:'`)
     .bind(input.affiliateId)
     .first<{ line_account_id: string | null }>();
   if (!affiliate) throw new Error('affiliate not found');
@@ -253,7 +253,7 @@ export async function getAffiliateByFriendId(
   const hasAccount = arguments.length >= 3;
   return db
     .prepare(
-      `SELECT * FROM affiliates WHERE friend_id = ?${hasAccount ? ' AND line_account_id IS ?' : ''}`,
+      `SELECT * FROM affiliates WHERE friend_id = ? AND substr(code,1,18)<>'deleted-affiliate:'${hasAccount ? ' AND line_account_id IS ?' : ''}`,
     )
     .bind(friendId, ...(hasAccount ? [lineAccountId ?? null] : []))
     .first<Affiliate>();

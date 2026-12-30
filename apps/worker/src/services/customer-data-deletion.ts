@@ -1,3 +1,4 @@
+import { anonymizeAffiliates } from './affiliate-anonymization.js';
 import { CUSTOMER_REWARD_TABLES, customerRewardConditions, preserveCustomerRewards } from './customer-reward-preservation.js';
 import { isDeletedCustomerId, liveCustomerCondition } from '@line-crm/db';
 import {stampCustomerDeletion} from './visit-stamp-customer-deletion.js';
@@ -114,9 +115,9 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
     .bind(target.id,target.lineUserId ?? null,target.accountId).first()) {
     throw new DeletionFailure(409, 'deletion_identity_conflict');
   }
-  // 紹介者本人の削除は既存の経路を保つ。顧客の成果を残す処理と混ぜない。
+  // 紹介者本人も金融上の参照を匿名化して残す。
   const deletingAffiliate = target.kind === 'friend_data' && !!await db.prepare('SELECT 1 FROM affiliates WHERE friend_id=? LIMIT 1').bind(target.id).first();
-  const preserveRewards = target.kind === 'friend_data' && !deletingAffiliate;
+  const preserveRewards = target.kind === 'friend_data';
   const conditions = conditionsFor(target, identityColumn, preserveRewards);
   const params = target.kind === 'friend_data' ? [target.id, target.lineUserId ?? '', target.accountId] : [target.id];
   if (target.kind === 'friend_data') {
@@ -321,25 +322,10 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       statements.push(...financialRedactionStatements(db,target.accountId,target.id,(byTable.get('bookings')?.rows ?? []).map(row=>String(row.id))));
       if (preserveRewards) statements.push(db.prepare("UPDATE engagement_events SET subject_user_id=CASE WHEN subject_friend_id=?1 THEN NULL ELSE subject_user_id END, actor_user_id=CASE WHEN actor_friend_id=?1 THEN NULL ELSE actor_user_id END, subject_friend_id=CASE WHEN subject_friend_id=?1 THEN NULL ELSE subject_friend_id END, actor_friend_id=CASE WHEN actor_friend_id=?1 THEN NULL ELSE actor_friend_id END WHERE source='affiliate_conversion' AND (subject_friend_id=?1 OR actor_friend_id=?1)").bind(target.id));
       if (preserveRewards) statements.push(...await preserveCustomerRewards(db,target.accountId,target.id,byTable.get('conversion_events')?.rows ?? [],guard));
-      const affiliateCondition = conditions.affiliates;
-      // 承認済み保持表以外へスキーマを増やさず、既に NULL を許す参照を解除する。紹介者の名前とコードも除く。
-      statements.push(db.prepare(`UPDATE conversion_events SET affiliate_id = NULL, affiliate_code = NULL
-        WHERE affiliate_id IN (SELECT id FROM affiliates WHERE ${affiliateCondition}) AND ${liveCustomerCondition('conversion_events').replace('conversion_events.id','conversion_events.friend_id')}`).bind(...(affiliateCondition.includes('?3') ? params : [params[0]])));
-      const removed = `SELECT id FROM affiliates WHERE ${affiliateCondition}`;
-      statements.push(db.prepare(`UPDATE affiliate_attribution_decisions
-        SET affiliate_id = CASE WHEN affiliate_id IN (${removed}) THEN NULL ELSE affiliate_id END,
-            ref_code = CASE WHEN affiliate_id IN (${removed}) THEN NULL ELSE ref_code END,
-            candidates_json = (SELECT json_group_array(json(CASE
-              WHEN json_extract(candidate.value, '$.affiliateId') IN (${removed})
-              THEN json_set(candidate.value, '$.affiliateName', '削除済みのお客さま', '$.refCode', '')
-              ELSE candidate.value END)) FROM json_each(candidates_json) candidate)
-        WHERE (affiliate_id IN (${removed}) OR EXISTS (SELECT 1 FROM json_each(candidates_json) candidate
-          WHERE json_extract(candidate.value, '$.affiliateId') IN (${removed})))
-          AND NOT EXISTS (SELECT 1 FROM conversion_events retained WHERE retained.id=affiliate_attribution_decisions.conversion_event_id AND NOT (${liveCustomerCondition('retained').replace('retained.id','retained.friend_id')}))`)
-        .bind(...(affiliateCondition.includes('?3') ? params : [params[0]])));
+      statements.push(...anonymizeAffiliates(db,byTable.get('affiliates')?.rows ?? []));
     }
     for (const table of childFirst(Object.keys(conditions))) {
-      if (preserveRewards && CUSTOMER_REWARD_TABLES.has(table)) continue;
+      if (preserveRewards && (CUSTOMER_REWARD_TABLES.has(table) || table === 'affiliates')) continue;
       if (target.kind === 'friend_data' && ['line_message_unsends', 'rt_reservations', 'rt_customer_notice_outbox', 'rt_seat_waitlist'].includes(table)) continue;
       const snapshot = byTable.get(table)!;
       if (snapshot.rows.length) statements.push(db.prepare(`DELETE FROM ${q(table)} WHERE rowid IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(snapshot.rows.filter(row=>table!=='visit_stamp_wallets'||!stampDeletion?.preservedWalletRows.has(row._delete_rowid)).map(row => row._delete_rowid))));
