@@ -78,6 +78,13 @@ export async function runFrequentHeavyJobs(
       name: 'form document retention',
       run: async () => { await purgeExpiredFormDocuments(env.DB, env.IMAGES, new Date(event.scheduledTime)); },
     },
+    {
+      name: 'salon chart photo retention',
+      run: async () => {
+        const { purgeSalonChartPhotos } = await import('../features/salon-charts/index.js');
+        await purgeSalonChartPhotos(env.DB, env.IMAGES, new Date(event.scheduledTime));
+      },
+    },
     {name:'API draft and integration retention',run:async()=>{const now=new Date(event.scheduledTime);await purgeExpiredScenarioDrafts(env.DB,now);await purgeInstagramTransientData(env.DB,now);await purgeUnboundBookingStripeReceipts(env.DB,event.scheduledTime);const pending=await markOverdueBookingStripeReceipts(env.DB,event.scheduledTime);if(pending>0)logger.warn('booking_stripe_binding_overdue');}},
     {name:'booking waitlist expiry and promotion',run:async()=>{const {processBookingWaitlists}=await import('../services/waitlist-tick.js');await processBookingWaitlists(env);}},
     {

@@ -311,8 +311,12 @@ export interface ThreatScanner {
 }
 
 export const FORM_FILE_SCAN_MAX_ATTEMPTS = 5;
+export const SALON_CHART_PHOTO_KEY_PREFIX = 'private/salon-charts/';
 export function isPrivateFormDocumentScan(scan: Pick<FileScanRow, 'subject_kind' | 'subject_id'>): boolean {
   return scan.subject_kind === 'form_file' && scan.subject_id.startsWith('private/form-documents/');
+}
+export function isPrivateSalonChartPhotoScan(scan: Pick<FileScanRow, 'subject_kind' | 'subject_id'>): boolean {
+  return scan.subject_kind === 'generic_image' && scan.subject_id.startsWith(SALON_CHART_PHOTO_KEY_PREFIX);
 }
 export class ScanRetryableError extends Error {}
 
@@ -492,16 +496,19 @@ export async function runScanForStoredObject(
   etag?: string,
   expectedRevision?: number,
 ): Promise<FileScanRow> {
+  const maxAttempts = isPrivateFormDocumentScan(scan) || isPrivateSalonChartPhotoScan(scan)
+    ? FORM_FILE_SCAN_MAX_ATTEMPTS
+    : undefined;
   const head = await readSlice(store, r2Key, { offset: 0, length: FILE_SCAN_HEAD_BYTES }, etag);
   if (!head || head.length === 0) {
-    const status = await markFileScanPendingRetry(db, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined, expectedRevision);
+    const status = await markFileScanPendingRetry(db, scan.id, scan.attempts, maxAttempts, expectedRevision);
     return { ...scan, status, attempts: scan.attempts + 1 };
   }
   const tail = scan.size_bytes > head.length
     ? await readSlice(store, r2Key, { suffix: FILE_SCAN_TAIL_BYTES }, etag)
     : null;
   if (scan.size_bytes > head.length && !tail) {
-    const status = await markFileScanPendingRetry(db, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined, expectedRevision);
+    const status = await markFileScanPendingRetry(db, scan.id, scan.attempts, maxAttempts, expectedRevision);
     return { ...scan, status, attempts: scan.attempts + 1 };
   }
   const measured = scan.mime_type.startsWith('image/') ? imageDimensions(head, scan.mime_type) : null;
