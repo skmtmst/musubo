@@ -6,7 +6,7 @@ const log = (_name:string, value:unknown) => process.stdout.write(JSON.stringify
 import { ins } from '../test-utils/customer-reward-deletion-fixture.js';
 vi.mock('./affiliate-notifier.js',()=>({notifyAffiliateApproval:vi.fn(async()=>{})}));
 let mf:any;afterEach(async()=>{await mf?.dispose();mf=null;});
-// 追加された問い合わせだけを「該当なし」で即答させると、直す前と同じ流れになる
+// D1の問い合わせ回数と読んだ行数を集計する。
 const wrap=(db:any,skip:boolean)=>{const m={q:0,rows:0};const st=(s:any,hit:boolean):any=>new Proxy(s,{get(x:any,k){if(k==='bind')return (...v:any[])=>st(x.bind(...v),hit);if(k==='first')return async(c?:string)=>{if(hit&&skip)return null;m.q++;const r:any=await x.all();m.rows+=r.meta.rows_read??0;const f=r.results[0]??null;return c&&f?f[c]:f;};if(k==='all'||k==='run')return async()=>{m.q++;const r:any=await x[k]();m.rows+=r.meta.rows_read??0;return r;};const g=x[k];return typeof g==='function'?g.bind(x):g;}});
  return {m,db:new Proxy(db,{get(t:any,k){if(k==='prepare')return (s:string)=>st(t.prepare(s),/SELECT 1 FROM conversion_events.*deleted-customer/s.test(s));const g=t[k];return typeof g==='function'?g.bind(t):g;}}) as D1Database};};
 it('成果が多い地点でも一覧を定数回の索引検索で読む',async()=>{const f=await setup();mf=f.mf;const {db}=f;const out:any={};
