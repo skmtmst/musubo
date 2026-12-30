@@ -256,8 +256,9 @@ export default function Dialog({
     setAutomaticError('')
   }, [open])
   const busy = providedBusy === true || automaticBusy
+  const stepBlockedUntil = useRef(0)
   const runConfirm = onConfirm ? () => {
-    if (busy || confirmDisabled || confirmLockedReason || automaticLock.current) return
+    if (Date.now() < stepBlockedUntil.current || busy || confirmDisabled || confirmLockedReason || automaticLock.current) return
     setAutomaticError('')
     let pending: unknown
     try { pending = onConfirm() }
@@ -311,6 +312,18 @@ export default function Dialog({
     initialFocusId ? () => document.getElementById(initialFocusId)
       : primaryAction === 'cancel' ? () => cancelRef.current : undefined,
   )
+  const currentStep = stepKey ?? (React.isValidElement<{ currentKey?: string | number }>(steps) ? steps.props.currentKey : undefined)
+  const previousStep = useRef(currentStep)
+  useLayoutEffect(() => {
+    if (!open || !steps) {
+      stepBlockedUntil.current = 0
+    } else if (previousStep.current !== currentStep) {
+      // 手順を進めたクリックやキーの連打で、読み合わせ前に確定しない。
+      stepBlockedUntil.current = Date.now() + 600
+      cancelRef.current?.focus({ preventScroll: true })
+    }
+    previousStep.current = currentStep
+  }, [open, steps, currentStep])
   const layer = useOverlayLayer(open && modal)
   const panelOwners = useContext(OverlayPanelChainContext)
   const panelOwnersRef = useRef(panelOwners)
@@ -438,7 +451,9 @@ export default function Dialog({
                 variant={primaryAction === 'cancel' ? 'primary' : undefined}
                 className={styles.designButton}
                 widthReserve={actionWidthReserve}
-                ref={primaryAction === 'cancel' ? cancelRef : undefined}
+                ref={cancelRef}
+                // 押し続けの Enter では閉じない。手順が変わって焦点が移った直後に、入力を失わないため。
+                onKeyDown={event => { if (event.repeat && event.key === 'Enter') event.preventDefault() }}
                 onClick={discard.requestClose}
                 disabled={busy}
               >
@@ -470,7 +485,7 @@ export default function Dialog({
   const discardDialog = discard.confirming ? <Dialog open={discard.confirming} title="入力を破棄しますか？" description="保存していない入力が消えます。" primaryAction="cancel" cancelLabel="編集を続ける" confirmLabel="破棄する" onCancel={discard.continueEditing} onConfirm={discard.discard} busy={busy} confirmation compact /> : null
   if (!modal) return <OverlayDepthContext.Provider value={depth + 1}>{panel}{discardDialog}</OverlayDepthContext.Provider>
   const overlay = (
-    <div className={`${styles.overlay} ${confirmation ? styles.confirmationOverlay : ''}`} role="presentation" data-closing={leaving || undefined} data-design-node={designNode} data-design-layout={designLayout} data-viewport-fit={fitViewport || undefined} data-design-top={designTop ? '' : undefined} style={{ zIndex: layer, ...(designTop ? ({ '--dialog-design-top': `${designTop}px` } as CSSProperties) : null) }} onMouseDown={(event) => {
+    <div className={`${styles.overlay} ${confirmation ? styles.confirmationOverlay : ''}`} role="presentation" data-closing={leaving || undefined} data-design-node={designNode} data-design-layout={designLayout} data-viewport-fit={fitViewport || undefined} data-design-top={designTop ? '' : undefined} data-stepped={confirmation && steps ? '' : undefined} style={{ zIndex: layer, ...(designTop ? ({ '--dialog-design-top': `${designTop}px` } as CSSProperties) : null) }} onMouseDown={(event) => {
       if (!busy && event.target === event.currentTarget) discard.requestClose()
     }}>
       {panel}

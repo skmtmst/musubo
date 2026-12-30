@@ -50,3 +50,20 @@ it('別の予約を開いた後に遅れて届く見積もりを表示しない'
  calls.quote.mockResolvedValue({...quote,feeNow:100});view.rerender(<Dialog {...props} booking={{...booking,id:'other'}} onConfirm={vi.fn()}/>);
  await screen.findByText('今取り消すとキャンセル料 ¥100 が掛かります');resolve({...quote,feeNow:999});await waitFor(()=>expect(screen.queryByText(/¥999/)).toBeNull());
 });
+
+it.each([
+ [8800,2200,'残り ¥6,600 の返金を試験で記録します'],
+ [8800,8800,'返金する残額はありません。'],
+ [0,0,'返金する残額はありません。'],
+ [null,0,'返金額を確認できません。トークで担当者へご確認ください。'],
+] as const)('取消の返金案内は残額を表示する %s %s',async(amount,refundedAmount,label)=>{
+ render(<Dialog {...props} booking={{...booking,cancellationQuote:undefined}} payment={{kind:'paid',label:'支払い済み',tone:'confirmed',amount,refundedAmount,receiptUrl:null,holdUntil:null}} onConfirm={vi.fn()}/>)
+ expect(await screen.findByText(label)).toBeTruthy()
+})
+it('支払い済みでも、料金の読み込み前とキャンセル料がある時は返金額を出さない',async()=>{
+ const payment={kind:'paid',label:'支払い済み',tone:'confirmed',amount:8800,refundedAmount:0,receiptUrl:null,holdUntil:null} as const;
+ render(<Dialog {...props} payment={payment} onConfirm={vi.fn()}/>);
+ expect(screen.queryByText(/全額返金|の返金を試験で/)).toBeNull();
+ await screen.findByText('今取り消すとキャンセル料 ¥4,200 が掛かります');
+ expect(screen.queryByText(/全額返金|の返金を試験で/)).toBeNull();
+});
