@@ -61,6 +61,8 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
     closed: false,
     onlyDeleted: false,
     batchState: null as null | 'created' | 'exported',
+    batchVersion:1, exportVersions:[] as number[],
+    payoutStatus: undefined as undefined | 'received' | 'paid' | 'failed',
     affiliateGetCalls: [] as string[],
   }
 
@@ -68,10 +70,10 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
     rememberStaffIdentity({ id: 'staff-a' } as Parameters<typeof rememberStaffIdentity>[0])
     flushListUrlState()
     window.history.replaceState(null, '', '/affiliates?tab=payment')
-    Object.assign(state, { closed: false, onlyDeleted: false, batchState: null, affiliateGetCalls: [] })
+    Object.assign(state, { closed: false, onlyDeleted: false, batchState: null, batchVersion:1, exportVersions:[], payoutStatus:undefined, affiliateGetCalls: [] })
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
-    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?:RequestInit) => {
       const url = new URL(String(input))
       const p = url.pathname
       if (p === '/api/staff/me') return json({ success: true, data: { id: 'staff-a', role: 'owner' } })
@@ -105,6 +107,7 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
         const affiliates = (state.onlyDeleted ? [deletedPerson] : [livePerson, deletedPerson]).map((a) => ({
           ...a,
           statementIssued: false,
+          payoutStatus: a.affiliateId==='aff-del' ? state.payoutStatus : undefined,
         }))
         const totalAmount = affiliates.reduce((s, a) => s + a.amount, 0)
         const batch = state.batchState
@@ -113,10 +116,13 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
               state: state.batchState,
               lineCount: 1,
               payeeCount: 1,
-              version: state.batchState === 'created' ? 1 : 2,
-              totalAmount: 5000,
-              excludedDeletedCount: 1,
-              excludedDeletedAmount: 3000,
+              version: state.batchVersion,
+              totalAmount: state.payoutStatus ? state.onlyDeleted ? 3000 : 8000 : 5000,
+              excludedDeletedCount: state.payoutStatus ? 0 : 1,
+              excludedDeletedAmount: state.payoutStatus ? 0 : 3000,
+              csvPayeeCount:state.onlyDeleted?0:1,csvAmount:state.onlyDeleted?0:5000,
+              receivedDeletedAmount:state.payoutStatus === 'received' ? 3000 : 0,
+              failedDeletedAmount:state.payoutStatus === 'failed' ? 3000 : 0,
             }
           : null
         return json({
@@ -219,13 +225,16 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
         return json({ success: true, data: { token: 'step-tok', purpose: 'affiliate.payout.export', expiresAt: 'x' } })
       }
       if (p.endsWith('/export')) {
+        const version=JSON.parse(String(init?.body)).expectedVersion;state.exportVersions.push(version);
+        if(version!==state.batchVersion)return json({success:false,error:'版が変わっています',code:'VERSION_CONFLICT'},409);
+        state.batchVersion+=1;
         state.batchState = 'exported'
         return json({
           success: true,
           data: {
             id: 'batch-1',
             state: 'exported',
-            version: 2,
+            version: state.batchVersion,
             totalAmount: 5000,
             payeeCount: 1,
             excludedDeletedCount: 1,
@@ -328,4 +337,46 @@ describe('支払い画面：削除済みの紹介者の表示と振込用CSV除�
     expect(csvBtn.getAttribute('title')).toContain('口座の情報を消したため')
     expect(screen.getByText(/削除済みの紹介者のみのため、銀行用CSVはありません（手で精算してください）/)).toBeTruthy()
   })
+  it.each(['received','paid','failed'] as const)('受け取りと振込結果を分けて表示する %s',async status=>{
+    state.closed=true;state.batchState='exported';state.payoutStatus=status;renderView();
+    await screen.findByText('削除済みの紹介者');
+    if(status==='received'){
+      expect(screen.queryByText(/書き出したCSVに入っています。振り込んだか確かめてください/)).toBeTruthy();
+      expect(screen.queryByText('手で精算')).toBeNull();
+    expect(screen.queryByText(/^振込あり.*手で精算/)).toBeNull();
+      expect(screen.getByText('振込を確認')).toBeTruthy();
+    }else if(status==='failed'){
+      expect(screen.getByText(/振込ができていません。手で精算してください/)).toBeTruthy();
+    }else{
+      expect(screen.queryByText('手で精算')).toBeNull();
+    expect(screen.queryByText(/^振込あり.*手で精算/)).toBeNull();
+      expect(screen.queryByText(/振り込んだか確かめてください/)).toBeNull();
+    }
+    const recreate=screen.getByRole('button',{name:'銀行用 CSV を取り直す…'});expect(recreate.disabled).toBe(false);
+    fireEvent.click(recreate);const dialog=await screen.findByRole('dialog',{name:'本人確認をしてください'});
+    expect(within(dialog).queryByText('1 人・¥5,000')).toBeTruthy();
+  })
+
+  it('同じ画面で書き出した返事の版を使い、続けて取り直せる',async()=>{
+    state.closed=true;state.batchState='created';renderView();
+    await screen.findByText('削除済みの紹介者');
+    for(let turn=0;turn<2;turn++){
+      fireEvent.click(screen.getByRole('button',{name:turn===0?'銀行用 CSV の出力を再開…':'銀行用 CSV を取り直す…'}));
+      const dialog=await screen.findByRole('dialog',{name:'本人確認をしてください'});
+      fireEvent.change(within(dialog).getByLabelText('パスワード'),{target:{value:'fixture-password'}});
+      fireEvent.click(within(dialog).getByRole('button',{name:'確認して書き出す'}));
+      await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+    }
+    expect(state.exportVersions).toEqual([1,2]);
+  })
+
+  it.each(['received','paid','failed'] as const)('全員の口座がない時も振込結果を区別する %s',async status=>{
+    state.closed=true;state.onlyDeleted=true;state.batchState='exported';state.payoutStatus=status;renderView();
+    await screen.findByText('削除済みの紹介者');
+    if(status==='failed')expect(screen.queryByText(/振込ができていません。手で精算してください/)).toBeTruthy();
+    else {expect(screen.queryByText('手で精算')).toBeNull();expect(screen.queryByText(/^振込あり.*手で精算/)).toBeNull();}
+    const button=screen.getByRole('button',{name:'銀行用 CSV を取り直す…'});
+    expect(button.disabled).toBe(true);expect(button.title).toContain(status==='failed'?'手で精算':'前のCSVで振り込んだか確かめてください');
+  })
+
 })

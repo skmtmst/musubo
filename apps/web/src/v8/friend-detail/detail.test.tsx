@@ -503,3 +503,23 @@ it('額が読めない時は0円にせず削除を選べる',async()=>{
  const dialog=document.querySelector('[role="dialog"], [role="alertdialog"]')!;
  expect(dialog.textContent).toContain('確かめられませんでした');expect(dialog.textContent).not.toContain('¥0');
 });
+
+it('報酬を確かめている間は削除できず、読取失敗の後は削除できる',async()=>{
+ let fail!: (error:Error)=>void;
+ warning.mockImplementationOnce(()=>new Promise((_,reject)=>{fail=reject}));
+ await render();await friendMoreMenu();
+ act(()=>bodyButtons().find(button=>button.textContent==='友だちのデータを削除する')!.click());await flush();
+ const dialog=document.querySelector('[role="dialog"], [role="alertdialog"]')!;
+ const confirm=Array.from(dialog.querySelectorAll('button')).find(button=>button.textContent==='削除する')!;
+ expect(confirm.disabled).toBe(true);
+ act(()=>fail(new Error('offline')));await flush();
+ expect(confirm.disabled).toBe(false);
+});
+
+it('受け取ったCSVと振込失敗の警告は名前を控えに残すと知らせる',async()=>{
+ warning.mockResolvedValueOnce({success:true,data:{amount:3000,pendingCount:0,receivedAmount:5000,failedAmount:3000} as never});
+ await render();await friendMoreMenu();act(()=>bodyButtons().find(button=>button.textContent==='友だちのデータを削除する')!.click());await flush();
+ const dialog=document.querySelector('[role="dialog"], [role="alertdialog"]')!;
+ expect(dialog.textContent).toContain('振込済みかもしれない額 ¥5,000');expect(dialog.textContent).toContain('振込ができていない報酬 ¥3,000');
+ expect(dialog.textContent).toContain('名前は控えに残し、口座を消します');expect(dialog.textContent).not.toContain('誰への支払いか分からなくなります');
+});

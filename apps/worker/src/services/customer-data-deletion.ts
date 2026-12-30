@@ -226,6 +226,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
     if(target.kind==='friend_data' && (snapshots.find(snapshot=>snapshot.table==='bookings')?.rows ?? []).some(row=>!target.accountId || row.line_account_id!==target.accountId))
       throw new DeletionFailure(409,'deletion_account_scope_conflict');
     const stampDeletion=target.kind==='friend_data'?await stampCustomerDeletion(db,target.id,target.accountId!):null;
+    const receiptState=target.kind==='friend_data' ? (await db.prepare(`SELECT b.id,EXISTS(SELECT 1 FROM audit_events e WHERE e.target_id=b.id AND e.action='affiliate.payout.received' AND e.result='success') AS received FROM affiliate_payout_batches b WHERE b.settlement_id IN(SELECT sl.settlement_id FROM affiliate_settlement_lines sl JOIN affiliates a ON a.id=sl.affiliate_id WHERE a.friend_id=?)`).bind(target.id).all<{id:string;received:number}>()).results : [];
     const paidStatements=target.kind==='friend_data'?await prepareRedactedStatements(db,target.id):[];
     if(paidStatements.length && !env.IMAGES?.put)throw new DeletionFailure(503,'deletion_retry_required');
     const keys = [...new Set(snapshots.flatMap(snapshot => snapshot.keys))];
@@ -301,6 +302,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       }
     }
     if(stampDeletion)statements.push(...stampDeletion.statements);
+    for(const receipt of receiptState)statements.push(guard(`EXISTS(SELECT 1 FROM audit_events WHERE target_id=?1 AND action='affiliate.payout.received' AND result='success')=?2`,[receipt.id,receipt.received]));
     const byTable = new Map(snapshots.map(snapshot => [snapshot.table, snapshot]));
     if (target.kind === 'friend_data') {
       const reservations = JSON.stringify(byTable.get('rt_reservations')!.rows.map(row => row._delete_rowid));
@@ -326,7 +328,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       statements.push(...financialRedactionStatements(db,target.accountId,target.id,(byTable.get('bookings')?.rows ?? []).map(row=>String(row.id))));
       if (preserveRewards) statements.push(db.prepare("UPDATE engagement_events SET subject_user_id=CASE WHEN subject_friend_id=?1 THEN NULL ELSE subject_user_id END, actor_user_id=CASE WHEN actor_friend_id=?1 THEN NULL ELSE actor_user_id END, subject_friend_id=CASE WHEN subject_friend_id=?1 THEN NULL ELSE subject_friend_id END, actor_friend_id=CASE WHEN actor_friend_id=?1 THEN NULL ELSE actor_friend_id END WHERE source='affiliate_conversion' AND (subject_friend_id=?1 OR actor_friend_id=?1)").bind(target.id));
       if (preserveRewards) statements.push(...await preserveCustomerRewards(db,target.accountId,target.id,byTable.get('conversion_events')?.rows ?? [],guard));
-      statements.push(...anonymizeAffiliates(db,byTable.get('affiliates')?.rows ?? []));
+      statements.push(...anonymizeAffiliates(db,byTable.get('affiliates')?.rows ?? [],actorId));
       statements.push(...redactedFiles);
     }
     for (const table of childFirst(Object.keys(conditions))) {

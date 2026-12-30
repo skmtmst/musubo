@@ -273,6 +273,7 @@ function Sentences({ children }: { children: string }) {
 const FIXED_CHOICE_REASON = '先に送った確定の結果が分かるまで、この選択は変えられません。'
 
 export function AffiliatePaymentConfirmDialog({
+  deletedPayoutStatus,
   target,
   accountId,
   settlement,
@@ -281,6 +282,7 @@ export function AffiliatePaymentConfirmDialog({
   onConfirmed,
   onShowSettled,
 }: {
+  deletedPayoutStatus?: 'received'|'paid'|'failed'
   target: { id: string; name: string } | null
   accountId: string
   settlement: AffiliateAccountSettlementPreview['affiliates'][number] | null
@@ -731,7 +733,7 @@ export function AffiliatePaymentConfirmDialog({
                   <>
                     <p className="text-sm font-semibold text-ink">振込先　口座情報を消去済み</p>
                     <p className="mt-0.5 text-xs text-ink-faint">
-                      口座の情報を消したため、自動では振り込めません。手で精算してください。
+                      {deletedPayoutStatus === 'received' ? '書き出したCSVに入っています。振り込んだか確かめてください。' : deletedPayoutStatus === 'paid' ? '支払い済みです。口座の情報を消去しています。' : deletedPayoutStatus === 'failed' ? '振込ができていません。手で精算してください。' : '口座の情報を消したため、自動では振り込めません。手で精算してください。'}
                     </p>
                   </>
                 ) : (

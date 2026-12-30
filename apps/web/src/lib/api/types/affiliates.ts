@@ -282,6 +282,7 @@ export type AffiliateSettlementResume = {
     amount: number
     conversionCount: number
     /** 明細のファイルまで保存できているか。 */
+    payoutStatus?: 'received' | 'paid' | 'failed'
     statementIssued: boolean
     statementId?: string
     /** 明細か知らせを処理している途中か。 */
@@ -304,6 +305,10 @@ export type AffiliateSettlementResume = {
     version: number
     totalAmount: number
     excludedDeletedCount?: number
+    csvPayeeCount?: number
+    csvAmount?: number
+    receivedDeletedAmount?: number
+    failedDeletedAmount?: number
     excludedDeletedAmount?: number
   } | null
 }
@@ -329,6 +334,10 @@ export type AffiliatePayoutBatch = {
   /** 口座情報を消去済みのため振込用CSVの除外対象となる削除済みの紹介者の件数。 */
   excludedDeletedCount?: number
   /** 口座情報を消去済みのため振込用CSVの除外対象となる削除済みの紹介者の合計額。 */
+  csvPayeeCount?:number
+  csvAmount?:number
+  receivedDeletedAmount?: number
+  failedDeletedAmount?: number
   excludedDeletedAmount?: number
   state: string
   bankFormat: string | null

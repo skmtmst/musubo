@@ -449,7 +449,7 @@ describe('削除済みの紹介者の振込用CSV除外と画面合計・除外�
     expect(sqlite.raw.prepare('SELECT COUNT(*) AS c FROM affiliate_payout_batches').get()).toEqual({ c: 0 });
   });
 
-  it('振込バッチ作成後・CSV出力前に紹介者が削除された場合は、削除済み紹介者を含むバッチの書き出しを拒否する', async () => {
+  it('振込データ作成後の削除でも、残った紹介者のCSVを出せる', async () => {
     const period = {
       tenantId: TENANT_ID,
       lineAccountId: ACCOUNT_ID,
@@ -480,19 +480,9 @@ describe('削除済みの紹介者の振込用CSV除外と画面合計・除外�
     expect(createRes.status).toBe(201);
     const batch = ((await createRes.json()) as { data: { id: string; version: number } }).data;
 
-    // CSV出力前に佐藤花子を削除する（仮に相殺で削除済み紹介者の純額が0円になっていても、バッチ行に削除済み紹介者が残っていれば拒否される）
-    await deleteCustomerData(
-      { DB: db } as never,
-      { kind: 'friend_data', id: 'f-del', friendId: 'f-del', accountId: ACCOUNT_ID, lineUserId: 'U-del' },
-      STAFF.id,
-    );
-    sqlite.raw.exec(`
-      UPDATE affiliate_settlements SET total_amount_minor = 5000 WHERE id = '${closed.settlementId}';
-      UPDATE affiliate_settlement_lines SET amount_minor = 0 WHERE settlement_id = '${closed.settlementId}' AND COALESCE(affiliate_id, affiliate_id_history) = 'aff-del';
-      UPDATE affiliate_payout_batches SET total_amount_minor = 5000 WHERE id = '${batch.id}';
-      UPDATE affiliate_payout_batch_lines SET amount_minor = 0 WHERE batch_id = '${batch.id}' AND COALESCE(affiliate_id, affiliate_id_history) = 'aff-del';
-    `);
-
+    await deleteCustomerData({ DB: db, IMAGES:r2.bucket } as never,
+      { kind:'friend_data',id:'f-del',friendId:'f-del',accountId:ACCOUNT_ID,lineUserId:'U-del' }, STAFF.id);
+    const current=await getClosedAccountSettlement(db,period);
     const stepUpToken = await issueExportStepUpToken();
     const exportRes = await app.request(`http://localhost/api/affiliate-payout-batches/${batch.id}/export`, {
       method: 'POST',
@@ -502,10 +492,10 @@ describe('削除済みの紹介者の振込用CSV除外と画面合計・除外�
         'X-Step-Up-Token': stepUpToken,
         Authorization: `Bearer ${SESSION_TOKEN}`,
       },
-      body: JSON.stringify({ lineAccountId: ACCOUNT_ID, expectedVersion: batch.version }),
+      body: JSON.stringify({ lineAccountId: ACCOUNT_ID, expectedVersion: current!.batch!.version }),
     });
-    expect(exportRes.status).toBe(409);
-    expect(await exportRes.json()).toMatchObject({ code: 'PAYOUT_AMOUNT_MISMATCH' });
-    expect(r2.objects.size).toBe(0);
+    expect(exportRes.status).toBe(200);
+    expect(await exportRes.json()).toMatchObject({data:{totalAmount:5000,excludedDeletedAmount:3000}});
+    expect(r2.objects.size).toBe(1);
   });
 });

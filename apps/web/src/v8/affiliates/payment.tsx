@@ -75,7 +75,7 @@ import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form
 
 type PayoutResumeBatch = Pick<
   AffiliatePayoutBatch,
-  'id' | 'state' | 'lineCount' | 'payeeCount' | 'version' | 'totalAmount' | 'excludedDeletedCount' | 'excludedDeletedAmount'
+  'id' | 'state' | 'lineCount' | 'payeeCount' | 'version' | 'totalAmount' | 'excludedDeletedCount' | 'excludedDeletedAmount' | 'receivedDeletedAmount' | 'failedDeletedAmount' | 'csvPayeeCount' | 'csvAmount'
 >
 
 type PaymentFilter = 'all' | 'bank_missing' | 'bank_ok'
@@ -87,6 +87,7 @@ type StatementMemberSource = {
   amount?: number
   bankProfileRegistered?: boolean
   transferRequired?: boolean
+  payoutStatus?: 'received' | 'paid' | 'failed'
   statementIssued?: boolean
 }
 
@@ -334,7 +335,7 @@ export default function PaymentTab() {
 
 
   const summaries = useMemo(() => new Map(items.map((item) => [item.affiliateId, item])), [items])
-  const rows = useMemo(() => preview?.affiliates ?? [], [preview])
+  const rows = useMemo(() => (preview?.affiliates ?? []).map(item=>({...item,payoutStatus:resumed?.affiliates.find(member=>member.affiliateId===item.affiliateId)?.payoutStatus})), [preview,resumed])
   const missingBanks = rows.filter(lacksBank)
   const counts = transferCounts(rows)
   const shown = useMemo(
@@ -400,15 +401,15 @@ export default function PaymentTab() {
     () => manualPayees.reduce((sum, item) => sum + (item.amount ?? 0), 0),
     [manualPayees],
   )
-  const excludedDeletedCount = preparedBatch?.excludedDeletedCount ?? manualPayees.length
-  const excludedDeletedAmount = preparedBatch?.excludedDeletedAmount ?? manualPayeesAmount
+  const excludedDeletedCount = preparedBatch ? preparedBatch.excludedDeletedCount ?? 0 : manualPayees.length
+  const excludedDeletedAmount = preparedBatch ? preparedBatch.excludedDeletedAmount ?? 0 : manualPayeesAmount
   const screenTotalAmount = closed ? closed.totalAmount : (preview?.totalAmount ?? 0)
   const transferTargetAmount = preparedBatch
     ? preparedBatch.totalAmount
     : Math.max(0, screenTotalAmount - excludedDeletedAmount)
   /* 自動で振り込める人が1人もいない（全員0円、または削除済みの紹介者のみ）なら、銀行へ渡す物が無い。 */
   const nothingToTransfer = Boolean(closed) && settlementMembers.length > 0 && !settlementMembers.some(hasAutomaticTransfer)
-  const manualOnlyTransfer = nothingToTransfer && settlementMembers.some(needsManualSettlement)
+  const manualOnlyTransfer = nothingToTransfer && settlementMembers.some(item=>needsManualSettlement(item)&&(!item.payoutStatus||item.payoutStatus==='failed'))
   /* 作った振込データに、振り込む人が1人もいない。書き出し済みでも、受け取るファイルは無い。 */
   const noPayoutFile = hasNoPayoutFile(preparedBatch)
   const allStatementsIssued = Boolean(closed)
@@ -977,7 +978,6 @@ export default function PaymentTab() {
     if (!closed || !accountId || operationBusy) return
     if (preparedBatch) {
       if (noPayoutFile) return
-      if (csvExported && !csvUnreceived) return
       setBatch(preparedBatch)
       return
     }
@@ -1227,10 +1227,12 @@ export default function PaymentTab() {
       </ToolbarNotices>
       <div className={styles.fullRow}>
         <div className={styles.noticeStack}>
+          {ready && (preparedBatch?.receivedDeletedAmount ?? 0) > 0 ? <Notice tone="warn" message="書き出したCSVに入っています。振り込んだか確かめてください。作り直したCSVには削除済みの紹介者を含めません。前のCSVには入っていました。" /> : null}
+          {ready && (preparedBatch?.failedDeletedAmount ?? 0) > 0 ? <Notice tone="warn" message={`振込ができていません。手で精算してください（${formatYen(preparedBatch?.failedDeletedAmount ?? 0)}）。`} /> : null}
           {ready && excludedDeletedCount > 0 ? (
             <Notice tone="warn" role="note" icon={<TriangleAlert size={16} aria-hidden="true" />}>
               {closed
-                ? `削除済みの紹介者 ${formatNumber(excludedDeletedCount)} 件（${formatYen(excludedDeletedAmount)}）は、口座の情報を消したため自動では振り込めません。振込用CSVから外しているので、手で精算してください（画面の合計 ${formatYen(screenTotalAmount)} ＝ 振込用CSV ${formatYen(transferTargetAmount)} ＋ 外した額 ${formatYen(excludedDeletedAmount)}）。`
+                ? `削除済みの紹介者 ${formatNumber(excludedDeletedCount)} 件（${formatYen(excludedDeletedAmount)}）は、口座の情報を消したため自動では振り込めません。振込用CSVから外しているので、手で精算してください（画面の合計 ${formatYen(screenTotalAmount)} ＝ 振込データ ${formatYen(transferTargetAmount)} ＋ 外した額 ${formatYen(excludedDeletedAmount)}）。`
                 : `削除済みの紹介者が ${formatNumber(excludedDeletedCount)} 人（${formatYen(excludedDeletedAmount)}）います。口座の情報を消したため、自動では振り込めません。振込用CSVには入らないので、手で精算してください（画面の合計 ${formatYen(screenTotalAmount)} ＝ 振込用CSVの見込み ${formatYen(transferTargetAmount)} ＋ 手で精算 ${formatYen(excludedDeletedAmount)}）。`}
             </Notice>
           ) : null}
@@ -1306,7 +1308,7 @@ export default function PaymentTab() {
                   {isDeletedAffiliate(item) ? (
                     <span className={styles.stack}>
                       <span className={styles.cellNum}>口座情報を消去済み</span>
-                      <span className={styles.rowPlan}>{hasTransfer(item) ? '自動では振り込めません' : '今回は精算なし'}</span>
+                      <span className={styles.rowPlan}>{item.payoutStatus === 'received' ? '前のCSVに含まれています' : item.payoutStatus === 'paid' ? '支払済み' : hasTransfer(item) ? '自動では振り込めません' : '今回は精算なし'}</span>
                     </span>
                   ) : item.bankProfileRegistered ? (
                     <span className={styles.stack}>
@@ -1325,7 +1327,7 @@ export default function PaymentTab() {
                   <span className={styles.stack}>
                     {isDeletedAffiliate(item)
                       ? hasTransfer(item)
-                        ? <StatusPill tone="warn">手で精算</StatusPill>
+                        ? <StatusPill tone="warn">{item.payoutStatus === 'received' ? '振込を確認' : item.payoutStatus === 'paid' ? '支払済み' : '手で精算'}</StatusPill>
                         : <StatusBadge tone="neutral">振込なし</StatusBadge>
                       : hasTransfer(item)
                         ? <StatusPill tone={item.bankProfileRegistered ? 'active' : 'warn'}>{item.bankProfileRegistered ? '確定できる' : '振込先待ち'}</StatusPill>
@@ -1396,10 +1398,10 @@ export default function PaymentTab() {
       <Button
         type="button"
         onClick={() => { void preparePayout() }}
-        disabled={!closed || nothingToTransfer || noPayoutFile || operationBusy || (csvExported && !csvUnreceived)}
-        title={!closed ? '期間を締めると書き出せます' : noPayoutFile ? NO_PAYOUT_FILE : manualOnlyTransfer ? MANUAL_ONLY_PAYOUT_REASON : nothingToTransfer ? '全員が0円のため、振り込む相手がいません' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
+        disabled={!closed || nothingToTransfer || noPayoutFile || operationBusy}
+        title={!closed ? '期間を締めると書き出せます' : noPayoutFile ? NO_PAYOUT_FILE : manualOnlyTransfer ? MANUAL_ONLY_PAYOUT_REASON : nothingToTransfer ? settlementMembers.some(hasTransfer) ? 'CSVに含められる紹介者はいません。前のCSVで振り込んだか確かめてください。' : '全員が0円のため、振り込む相手がいません' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
       >
-        <Landmark size={16} aria-hidden="true" /> {noPayoutFile ? '銀行用 CSV…' : csvUnreceived ? '銀行用 CSV を受け取る…' : csvExported ? '銀行用 CSV は出力済み' : preparedBatch ? '銀行用 CSV の出力を再開…' : '銀行用 CSV…'}
+        <Landmark size={16} aria-hidden="true" /> {noPayoutFile ? '銀行用 CSV…' : csvUnreceived ? '銀行用 CSV を受け取る…' : csvExported ? '銀行用 CSV を取り直す…' : preparedBatch ? '銀行用 CSV の出力を再開…' : '銀行用 CSV…'}
       </Button>
       <Button
         type="button"
@@ -1452,8 +1454,9 @@ export default function PaymentTab() {
             onSent={() => bumpScopedMemory((v) => v + 1)}
             onUnsyncedChanged={() => { void load({ background: true }) }}
           />
-          <PayoutStepUpDialog batch={batch} accountId={accountId} accountName={resolvedAccountName || accountId} period={{ ...period, settlementId: closed?.settlementId }} onFoundExported={setPreparedBatch} onClose={() => setBatch(null)} onAlreadyExported={(exported) => { setPreparedBatch(exported); setExistingPayout(exported) }} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
+          <PayoutStepUpDialog batch={batch} accountId={accountId} accountName={resolvedAccountName || accountId} period={{ ...period, settlementId: closed?.settlementId }} onFoundExported={setPreparedBatch} onClose={() => setBatch(null)} onAlreadyExported={(exported) => { setPreparedBatch(exported); setExistingPayout(exported) }} onExported={(url, exported) => { setPreparedBatch(current => exported ?? (current ? {...current,state:'exported'} : current)); download(url) }} />
           <AffiliatePaymentConfirmDialog
+            deletedPayoutStatus={settlementMembers.find(item=>item.affiliateId===confirmTarget?.id)?.payoutStatus}
             target={confirmTarget}
             accountId={accountId}
             settlement={preview?.affiliates.find((item) => item.affiliateId === confirmTarget?.id) ?? null}

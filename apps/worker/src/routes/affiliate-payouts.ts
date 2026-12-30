@@ -326,15 +326,16 @@ affiliatePayouts.post(
         tenantId: tenantId(c), lineAccountId, batchId,
       });
       if (!exportData) return c.json({ success: false, error: '支払バッチが見つかりません' }, 404);
+      const storedObject = exportData.batch.export_object_key ? await c.env.IMAGES.head(exportData.batch.export_object_key) : null;
       const requestFingerprint = await sha256Hex(JSON.stringify(body));
-      const replay = exportData.batch.state === 'exported'
+      const replay = ['exported','imported'].includes(exportData.batch.state)
         && exportData.batch.export_idempotency_key === key
         && exportData.batch.export_request_fingerprint === requestFingerprint;
       if (!replay && exportData.otherExportedBatch) return c.json(payoutAlreadyExported(exportData.otherExportedBatch), 409);
-      if (!replay && (Number(exportData.batch.version) !== version || exportData.batch.state !== 'created')) {
+      if (!replay && (Number(exportData.batch.version) !== version || !['created','exported','imported'].includes(exportData.batch.state))) {
         return c.json({ success: false, error: '支払バッチが更新されています', code: 'VERSION_CONFLICT' }, 409);
       }
-      if (!exportData.amountsAgree && (!replay || exportData.lines.length === 0)) return amountMismatch(c);
+      if (!exportData.amountsAgree) return amountMismatch(c);
       if (exportData.lines.length === 0) {
         if (!replay) return nothingToTransfer(c);
         // 書き出し済みの記録はそのまま。送金の行が1つも無いので、銀行用のファイルは渡さない。
@@ -343,8 +344,10 @@ affiliatePayouts.post(
       }
       // Original exporter identity lives with the immutable CSV; legacy exports
       // without this metadata always require a new step-up grant (no migration).
-      const originalObject = replay && exportData.batch.export_object_key
-        ? await c.env.IMAGES.head(exportData.batch.export_object_key) : null;
+      // 消去済みの口座を含む旧ファイルは、現在の行で作り直す。
+      const recipientFingerprint = await sha256Hex(JSON.stringify(exportData.lines));
+      const filteredHistoricalRows = exportData.lines.reduce((sum,line)=>sum+line.amount,0)!==Number(exportData.batch.total_amount_minor);
+      const originalObject = storedObject && (!filteredHistoricalRows || storedObject.customMetadata?.recipientFingerprint===recipientFingerprint) ? storedObject : null;
       const exportAge = Date.now() - Date.parse(exportData.batch.exported_at ?? '');
       const sameStaffRetry = replay
         && originalObject?.customMetadata?.exportedByStaffId === c.get('staff')!.id
@@ -361,7 +364,8 @@ affiliatePayouts.post(
       }
       let objectKey = exportData.batch.export_object_key;
       let checksum = exportData.batch.file_checksum;
-      if (!replay) {
+      if (!originalObject) {
+        if(exportData.batch.export_object_key)await c.env.IMAGES.delete(exportData.batch.export_object_key);
         const decrypted = await Promise.all(exportData.lines.map(async (line) => ({
           ...line,
           accountNumber: await decryptCredential(line.encryptedAccountNumber, c.env.LINE_CREDENTIAL_ENCRYPTION_KEY),
@@ -376,10 +380,10 @@ affiliatePayouts.post(
         ].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
         const bytes = new TextEncoder().encode(csv);
         checksum = await sha256Hex(csv);
-        objectKey = `affiliate-payouts/${lineAccountId}/${batchId}-${checksum.slice(0, 12)}.csv`;
+        objectKey = `affiliate-payouts/${lineAccountId}/${batchId}-${crypto.randomUUID()}.csv`;
         await c.env.IMAGES.put(objectKey, bytes, {
           httpMetadata: { contentType: 'text/csv; charset=utf-8' },
-          customMetadata: { exportedByStaffId: c.get('staff')!.id },
+          customMetadata: { exportedByStaffId: c.get('staff')!.id, recipientFingerprint },
         });
       }
       if (!objectKey || !checksum) return c.json({ success: false, error: '出力ファイルが見つかりません' }, 404);
@@ -387,11 +391,15 @@ affiliatePayouts.post(
       const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
       const result = await markAffiliatePayoutExported(c.env.DB, {
         tenantId: tenantId(c), lineAccountId, batchId,
-        expectedVersion: version, idempotencyKey: key, requestFingerprint, objectKey,
+        expectedVersion: version, observedVersion:Number(exportData.batch.version), replaceMissing:!originalObject, allowRepeat:true, idempotencyKey: key, requestFingerprint, objectKey,
         checksum, expiresAt, downloadTokenHash: await sha256Hex(token),
       });
-      if (result.kind === 'settlement_already_exported') return c.json(payoutAlreadyExported(result.batch), 409);
+      if (result.kind === 'settlement_already_exported') {
+        if (!originalObject) await c.env.IMAGES.delete(objectKey);
+        return c.json(payoutAlreadyExported(result.batch), 409);
+      }
       if (result.kind === 'changed' || result.kind === 'idempotency_conflict') {
+        if (!originalObject) await c.env.IMAGES.delete(objectKey);
         return c.json({ success: false, error: '支払バッチまたは再実行キーが競合しました', code: 'VERSION_CONFLICT' }, 409);
       }
       c.set('outputAudit', { count: exportData.lines.length, accountId: lineAccountId, targetId: batchId, phase: 'requested' });
@@ -426,6 +434,10 @@ affiliatePayouts.get(
     c.set('outputAudit', { count: file.lineCount, accountId: lineAccountId, targetId: batchId });
     const object = await c.env.IMAGES.get(file.objectKey);
     if (!object) return c.json({ success: false, error: '出力ファイルが見つかりません' }, 404);
+    const receipt=await c.env.DB.prepare(`INSERT INTO audit_events(id,source_kind,source_id,tenant_id,line_account_id,category,action,target_kind,target_id,result,risk_level,retention_class)
+      SELECT ?, 'export_request', ?, ?, ?, 'business','affiliate.payout.received','export',?,'success','high','security'
+      WHERE EXISTS(SELECT 1 FROM affiliate_payout_batches WHERE id=? AND organization_id=? AND line_account_id=? AND download_token_hash=? AND export_object_key=? AND export_expires_at>?) RETURNING id`).bind(crypto.randomUUID(),crypto.randomUUID(),tenantId(c),lineAccountId,batchId,batchId,tenantId(c),lineAccountId,await sha256Hex(token),file.objectKey,new Date().toISOString()).first<{id:string}>();
+    if(!receipt)return c.json({success:false,error:'出力ファイルが更新されています'},409);
     return new Response(object.body, {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
@@ -470,6 +482,7 @@ function parseStoredStatementSnapshot(
 
 /** 保存済みの明細が、発行の途中か・止まったか・済んだか。発行と送り直しのどの口も、これで決める。 */
 async function storedStatementState(c: Context<Env>, record: StoredAffiliateStatementRecord): Promise<AffiliateStatementFileState> {
+  if (!record.objectKey) return 'stalled';
   const notice = await getStatementNoticeState(c.env.DB, { idempotencyKey: (await currentStatementNotice(c.env.DB, record.statement.id)).key });
   return statementFileState({
     fileChecksum: record.fileChecksum, createdAt: record.statement.createdAt, noticePending: notice.pending, nowMs: Date.now(),
@@ -496,6 +509,13 @@ async function ensureExistingStatementPdf(
   record: StoredAffiliateStatementRecord,
   fallbackSnapshot: AffiliateStatementSnapshot | null,
 ): Promise<'ready' | 'preparing' | 'failed'> {
+  if (!record.objectKey) {
+    const objectKey = `affiliate-statements/recovered/${record.statement.id}/${crypto.randomUUID()}.pdf`;
+    await c.env.DB.prepare("UPDATE affiliate_statements SET pdf_object_key=? WHERE id=? AND pdf_object_key=''").bind(objectKey, record.statement.id).run();
+    const current = await c.env.DB.prepare('SELECT pdf_object_key FROM affiliate_statements WHERE id=?').bind(record.statement.id).first<{pdf_object_key:string}>();
+    if (!current?.pdf_object_key) return 'failed';
+    record = {...record, objectKey:current.pdf_object_key};
+  }
   const issued = record.fileChecksum !== null;
   if (issued && await c.env.IMAGES.head(record.objectKey)) return 'ready';
   const resolvedSnapshot = parseStoredStatementSnapshot(record.snapshotJson, fallbackSnapshot);

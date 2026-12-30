@@ -425,7 +425,7 @@ export function SettlementCloseDialog({
 
 export type PayoutBatchSummary = Pick<
   AffiliatePayoutBatch,
-  'id' | 'state' | 'lineCount' | 'payeeCount' | 'version' | 'totalAmount' | 'excludedDeletedCount' | 'excludedDeletedAmount'
+  'id' | 'state' | 'lineCount' | 'payeeCount' | 'version' | 'totalAmount' | 'excludedDeletedCount' | 'excludedDeletedAmount' | 'csvPayeeCount' | 'csvAmount'
 >
 
 /** 同じ締めにもう振込データがあって断られた時の、その振込データ。別の理由の断りなら null。 */
@@ -435,7 +435,7 @@ export function existingPayoutBatch(cause: unknown, code: 'PAYOUT_BATCH_ALREADY_
   return batch && typeof batch.id === 'string' && typeof batch.state === 'string' ? batch as PayoutBatchSummary : null
 }
 
-export const payoutBatchText = (batch: PayoutBatchSummary) => `${batchCountText(batch)}・${formatYen(batch.totalAmount)}`
+export const payoutBatchText = (batch: PayoutBatchSummary) => `${batchCountText({...batch,payeeCount:batch.csvPayeeCount ?? batch.payeeCount})}・${formatYen(batch.csvAmount ?? batch.totalAmount)}`
 
 const UNSURE_EXPORT = {
   exported: '銀行用CSVは書き出し済みですが、ファイルをまだ受け取っていません。もう一度本人確認をすると、同じファイルを受け取れます。振込データは増えません。',
@@ -460,7 +460,7 @@ export function PayoutStepUpDialog({
   period: { periodFrom: string; periodTo: string; settlementId?: string }
   onClose: () => void
   /** 振り込む人がいない時は null。銀行用のファイルは無い。 */
-  onExported: (downloadUrl: string | null) => void
+  onExported: (downloadUrl: string | null, exported?: PayoutBatchSummary) => void
   /** 返事は途切れたが、今の状態は書き出し済みの時。ファイルはまだ受け取っていない。 */
   onFoundExported: (batch: PayoutBatchSummary) => void
   /** 同じ締めの別の振込データが、先に書き出されていた時。 */
@@ -567,7 +567,7 @@ export function PayoutStepUpDialog({
         return
       }
       releasePayoutExport(mine.id)
-      onExported(exported.data.downloadUrl)
+      onExported(exported.data.downloadUrl, exported.data)
       onClose()
     } catch (cause) {
       const uncertain = isUncertainFailure(cause)
@@ -643,6 +643,7 @@ export function PayoutStepUpDialog({
                 ) : null}
               </dl>
             ) : null}
+            {batch?.state === 'exported' ? <Notice tone="warn" message="前のCSVで振込済みの人がいる場合は、銀行で二重に振り込まないよう確かめてください。" /> : null}
             {batch && (batch.excludedDeletedCount ?? 0) > 0 ? (
               <Notice
                 tone="warn"

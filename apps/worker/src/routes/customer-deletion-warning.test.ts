@@ -19,5 +19,5 @@ it('削除前の確認は管理者と所属店を照合し、未払い額を返�
  expect((await call('staff')).status).toBe(403);
  expect((await call('owner','different')).status).toBe(404);
  const response=await call('owner');expect(response.status).toBe(200);
- expect(await response.json()).toEqual({success:true,data:{amount:900,pendingCount:1}});
+ expect(await response.json()).toEqual({success:true,data:{amount:900,pendingCount:1,failedAmount:900}});
 });

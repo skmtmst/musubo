@@ -24,7 +24,7 @@ it('計算のない旧成果とリンクの帰属を店内で保ち、自由記�
  expect(raw.prepare("SELECT ref_code FROM ref_tracking WHERE id='r'").get()).toEqual({ref_code:'deleted-affiliate-link:l'});
  expect(raw.prepare("SELECT ref_code FROM ref_tracking WHERE id='s'").get()).toEqual({ref_code:'link'});
 });
-it('支払済みの登録名だけ明細に残し、口座と自由記述を消す',async()=>{
+it('振込結果がある登録名を明細に残し、口座と自由記述を消す',async()=>{
  fixture=createTestD1();const {raw,db}=fixture;
  const {seedDeletionRecords}=await import('../../../../packages/db/test/fixtures/customer-deletion.mjs');
  seedDeletionRecords(raw,'person','person-friend');
@@ -39,7 +39,7 @@ it('支払済みの登録名だけ明細に残し、口座と自由記述を消�
  expect(statement.snapshot_json).not.toContain('PRIVATE');expect(statement.pdf_object_key).toBe('');
  raw.exec("UPDATE affiliate_payout_results SET paid_amount_minor=100 WHERE affiliate_id='person-0-affiliate'");
  await db.batch(anonymizeAffiliates(db,[{id:'person-0-affiliate',name:'Registered',code:'deleted-affiliate:person-0-affiliate',tenant_id:'fixture-tenant',line_account_id:'fixture-account'}]));
- expect(JSON.parse((raw.prepare("SELECT snapshot_json FROM affiliate_statements WHERE affiliate_id='person-0-affiliate'").get() as {snapshot_json:string}).snapshot_json).affiliateName).toBe('');
+ expect(JSON.parse((raw.prepare("SELECT snapshot_json FROM affiliate_statements WHERE affiliate_id='person-0-affiliate'").get() as {snapshot_json:string}).snapshot_json).affiliateName).toBe('Registered');
  expect(raw.prepare("SELECT external_reference FROM affiliate_payout_results WHERE affiliate_id='person-0-affiliate'").get()).toEqual({external_reference:null});
 });
 it('削除前の知らせは入金済みを除き未払いを示す',async()=>{
@@ -49,10 +49,10 @@ it('削除前の知らせは入金済みを除き未払いを示す',async()=>{
  seedDeletionRecords(raw,'warning','warning-friend');
  expect(await customerDeletionPaymentWarning(db,'warning-friend','fixture-account')).toEqual({amount:0,pendingCount:1});
  raw.exec("UPDATE affiliate_payout_results SET result='failed'");
- expect(await customerDeletionPaymentWarning(db,'warning-friend','fixture-account')).toEqual({amount:900,pendingCount:1});
+ expect(await customerDeletionPaymentWarning(db,'warning-friend','fixture-account')).toEqual({amount:900,pendingCount:1,failedAmount:900});
  expect(await customerDeletionPaymentWarning(db,'warning-friend','different')).toEqual({amount:0,pendingCount:0});
 });
-it('支払済みPDFは安全な項目で作り直し、未払分は再作成しない',async()=>{
+it('振込結果のあるPDFは安全な項目で作り直し、失敗でも名前を保持する',async()=>{
  fixture=createTestD1();const {raw,db}=fixture;
  const {seedDeletionRecords}=await import('../../../../packages/db/test/fixtures/customer-deletion.mjs');
  const {prepareRedactedStatements,writeRedactedStatements}=await import('./affiliate-statement-redaction.js');
@@ -67,5 +67,5 @@ it('支払済みPDFは安全な項目で作り直し、未払分は再作成し�
  expect(pdf).not.toContain('PRIVATE-bank');expect(pdf).toContain('Amount: JPY 900');expect(pdf).toContain('<767b9332540d> Tj');
  expect(raw.prepare("SELECT pdf_object_key FROM affiliate_statements WHERE affiliate_id='pdf-0-affiliate'").get()).toEqual({pdf_object_key:'affiliate-statements/redacted/pdf-0-statement.pdf'});
  raw.exec("UPDATE affiliate_payout_results SET result='failed'");
- expect(await prepareRedactedStatements(db,'pdf-friend')).toEqual([]);
+ expect(await prepareRedactedStatements(db,'pdf-friend')).toHaveLength(1);
 });
