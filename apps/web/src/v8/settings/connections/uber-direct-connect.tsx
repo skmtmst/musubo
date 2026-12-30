@@ -64,7 +64,7 @@ export default function UberDirectConnect({ accountId, connection, onChanged, on
           [STEP_KEYS]: <div className={styles.group} data-loose>
             <Field label="Customer ID" required><TextField aria-label="Customer ID" autoComplete="off" value={keys.customerId} onChange={put('customerId')} /></Field>
             <Field label="Client ID" required><TextField aria-label="Client ID" autoComplete="off" value={keys.clientId} onChange={put('clientId')} /></Field>
-            <Field label="Client Secret" required note="保存した後は、画面に出しません"><TextField aria-label="Client Secret" type="password" autoComplete="off" value={keys.clientSecret} onChange={put('clientSecret')} /></Field>
+            <Field label="Client Secret" required note="保存した後は、画面に出しません"><TextField aria-label="Client Secret" type="password" autoComplete="new-password" value={keys.clientSecret} onChange={put('clientSecret')} /></Field>
           </div>,
         }} />
         <p className={styles.text}>まだ契約していない時は、開いた画面で申し込めます。</p>
