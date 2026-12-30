@@ -33,11 +33,12 @@ it('大きなJSONは上限で拒否し画像と署名本文は共通入口で読
 
 it('別名・重複項目・配列と前後の空白でも内部顧客を拒否する',async()=>{
  const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',c=>c.json({ok:true}));
- for(const body of [{friend:' deleted-customer:a'},{friends:[{id:'deleted-customer:a'}]},{ids:['deleted-customer:a']},{lineUserId:'deleted-customer:a'}]){
+ for(const body of [{friend:' deleted-customer:a'},{friends:[{id:'deleted-customer:a'}]},{ids:['deleted-customer:a']},{lineUserId:'deleted-customer:a'},{friendIds:{x:'deleted-customer:a'}},{targetId:'deleted-customer:a'},{subject_id:'deleted-customer:a'},{to:'deleted-customer:a'}]){
   expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'Application/JSON'},body:JSON.stringify(body)})).status).toBe(404);
  }
  for(const body of ['friendId=ordinary&friendId=deleted-customer%3Aa','friendIds[]=deleted-customer%3Aa'])expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'Application/X-WWW-Form-Urlencoded'},body})).status).toBe(404);
  expect((await app.request('/api/action?friendId=ordinary&friendId=deleted-customer:a',{method:'POST'})).status).toBe(404);
+ expect((await app.request('/api/friends/deleted-customer%253Aa',{method:'POST'})).status).toBe(404);
  const deep='{"x":'.repeat(5000)+'{"friendId":"deleted-customer:a"}'+'}'.repeat(5000);
  expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:deep})).status).toBe(404);
 });
@@ -53,7 +54,7 @@ it('画像と署名受信の本文を共通入口で複製しない',async()=>{
  const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',async c=>c.text(await c.req.text()));
  const clone=vi.spyOn(Request.prototype,'clone');
  try{
-  for(const [path,type] of [['/api/upload','image/png'],['/api/integrations/stripe/webhook','application/json'],['/api/integrations/eccube/events','application/json']]){
+  for(const [path,type] of [['/api/upload','image/png'],['/api/integrations/stripe/webhook','application/json'],['/api/integrations/eccube/events','application/json'],['/api/integrations/eccube/columns', 'application/json'],['/api/integrations/eccube/coupon-usages', 'application/json'],['/api/integrations/slack/events', 'application/json'],['/api/integrations/slack/actions', 'application/json'],['/api/integrations/codex-slack/events', 'application/json'],['/api/integrations/ai-loop/reports', 'application/json'],['/api/integrations/ig-harness/engagement', 'application/json'],['/api/ec/events', 'application/json'],['/api/booking/stripe-test/webhook', 'application/json'],['/api/booking/pass-payments/webhook', 'application/json'],['/api/liff/booking/setup-webhook', 'application/json'],['/api/hq/billing/webhook', 'application/json'],['/api/instagram/webhook', 'application/json'],['/api/meet-callback', 'application/json'],['/api/internal/deployments/events', 'application/json'],['/api/conversions/ingest/example','application/json'],['/api/webhooks/incoming/example/receive','application/json'],['/api/booking/payments/webhook/stripe','application/json'],['/api/restaurant-test/delivery/webhooks/example','application/json']]){
    const body=' {"emoji":"😀"} ';
    const response=await app.request(path,{method:'POST',headers:{'content-type':type,'content-length':String(100*1024*1024)},body});
    expect(response.status).toBe(200);expect(await response.text()).toBe(body);

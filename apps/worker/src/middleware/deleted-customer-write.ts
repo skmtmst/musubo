@@ -1,7 +1,26 @@
 import type { MiddlewareHandler } from 'hono';
 import { isDeletedCustomerId } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
-const FRIEND_FIELDS = new Set(['friend','friends','friendid','friendids','recipient','recipients','recipientid','recipientids','ids','lineuserid','targetfriendid','targetfriendids','sourcefriendid']);
+const FRIEND_FIELDS = new Set(['friend','friends','friendid','friendids','recipient','recipients','recipientid','recipientids','id','ids','targetid','targetids','subjectid','subjectids','to','lineuserid','lineuserids','lineuid','targetfriendid','targetfriendids','sourcefriendid']);
+const SIGNED_BODY_PATHS = new Set([
+ '/api/integrations/stripe/webhook',
+ '/api/integrations/eccube/events',
+ '/api/integrations/eccube/columns',
+ '/api/integrations/eccube/coupon-usages',
+ '/api/integrations/slack/events',
+ '/api/integrations/slack/actions',
+ '/api/integrations/codex-slack/events',
+ '/api/integrations/ai-loop/reports',
+ '/api/integrations/ig-harness/engagement',
+ '/api/ec/events',
+ '/api/booking/stripe-test/webhook',
+ '/api/booking/pass-payments/webhook',
+ '/api/liff/booking/setup-webhook',
+ '/api/hq/billing/webhook',
+ '/api/instagram/webhook',
+ '/api/meet-callback',
+ '/api/internal/deployments/events',
+]);
 const normalizeField = (field:string) => field.toLowerCase().replace(/[_\[\]-]/g,'');
 function containsInternalFriend(value: unknown, field=''): boolean {
  const pending:Array<{value:unknown;field:string}>=[{value,field}];
@@ -13,7 +32,7 @@ function containsInternalFriend(value: unknown, field=''): boolean {
   }else if(Array.isArray(current.value)){
    for(const item of current.value)pending.push({value:item,field:key});
   }else if(current.value && typeof current.value==='object'){
-   for(const [name,item] of Object.entries(current.value))pending.push({value:item,field:normalizeField(name)==='id' && FRIEND_FIELDS.has(key)?key:name});
+   for(const [name,item] of Object.entries(current.value))pending.push({value:item,field:FRIEND_FIELDS.has(key)?key:name});
   }
  }
  return false;
@@ -21,9 +40,15 @@ function containsInternalFriend(value: unknown, field=''): boolean {
 /** 内部の金融記録は、個別APIや公開APIからも顧客として操作させない。 */
 export const deletedCustomerWriteBoundary: MiddlewareHandler<Env> = async(c,next)=>{
  if(['GET','HEAD','OPTIONS'].includes(c.req.method))return next();
- const path=c.req.path.split('/').map(part=>{try{return decodeURIComponent(part);}catch{return part;}});
+ const path=c.req.path.split('/').map(part=>{
+  for(let depth=0;depth<10;depth++){
+   try{const decoded=decodeURIComponent(part);if(decoded===part)break;part=decoded;}catch{break;}
+  }
+  return part.trim();
+ });
+ if(path.some(isDeletedCustomerId) || Array.from(new URL(c.req.url).searchParams).some(([key,value])=>containsInternalFriend(value,key)))return c.json({success:false,error:'友だちが見つかりません'},404);
  // 外部署名の本文は各受け口の上限と検証に任せ、共通入口では消費しない。
- if(/^\/api\/integrations\/(?:stripe\/webhook|(?:eccube|slack|codex-slack)\/events)$/.test(c.req.path))return next();
+ if(SIGNED_BODY_PATHS.has(c.req.path) || /^\/api\/(?:conversions\/ingest\/[^/]+|webhooks\/incoming\/[^/]+\/receive|booking\/payments\/webhook\/[^/]+|restaurant-test\/delivery\/webhooks\/[^/]+)$/.test(c.req.path))return next();
  const contentType=(c.req.header('content-type') ?? '').toLowerCase();
  const multipart=/multipart\/form-data/.test(contentType);
  const form=multipart || /application\/x-www-form-urlencoded/.test(contentType);
@@ -49,6 +74,6 @@ export const deletedCustomerWriteBoundary: MiddlewareHandler<Env> = async(c,next
   }else if(form)body=Array.from(new URLSearchParams(text),([key,value])=>({[key]:value}));
   else try{body=JSON.parse(text);}catch{body=null;}
  }
- if(path.some(isDeletedCustomerId) || containsInternalFriend(body) || Array.from(new URL(c.req.url).searchParams).some(([key,value])=>containsInternalFriend(value,key)))return c.json({success:false,error:'友だちが見つかりません'},404);
+ if(containsInternalFriend(body))return c.json({success:false,error:'友だちが見つかりません'},404);
  await next();
 };
