@@ -9,6 +9,7 @@ vi.mock('@/lib/api', async original => {
   return { ...actual, api: { ...actual.api, hqBilling: { ...actual.api.hqBilling, ...calls } } }
 })
 
+import { ApiError } from '@/lib/api/transport/errors'
 import CardRegistration, { isStripeCardSetupUrl } from './card-registration'
 
 let host: HTMLDivElement
@@ -86,5 +87,21 @@ describe('料金確認からクレジットカード登録を経てLINE接続へ
     await act(async () => { root.render(<CardRegistration {...action} returnState="cancel" />) })
     expect(action.onBackToPricing).toHaveBeenCalledOnce()
     expect(calls.cardSetup).not.toHaveBeenCalled()
+  })
+
+  it('403なら再試行ではなく統括の管理者へ頼む案内を出し、429なら待ち秒数を出す', async () => {
+    calls.cardStatus.mockRejectedValueOnce(new ApiError(403, 'Forbidden'))
+    await act(async () => { root.render(<CardRegistration {...props()} />) })
+    const box = host.querySelector('[data-target-missing="forbidden"]')
+    expect(box).not.toBeNull()
+    expect(box!.textContent).toBe('この画面を見る権限がありません統括の管理者に権限を頼んでください。')
+    expect(host.querySelector('button')).toBeNull()
+
+    act(() => root.unmount())
+    root = createRoot(host)
+    calls.cardStatus.mockRejectedValueOnce(new ApiError(429, undefined, undefined, undefined, undefined, 20))
+    await act(async () => { root.render(<CardRegistration {...props()} />) })
+    expect(host.textContent).toContain('20秒ほど待って')
+    expect(host.querySelector('button')?.textContent).toContain('もう一度読み込む')
   })
 })

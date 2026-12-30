@@ -360,6 +360,20 @@ it('来月の付け替え先も、同月に停止してもログインを残す'
   } finally {s.raw.close();}
 });
 
+it('1件にまとめた請求で追加の料金だけを払った時は、報酬が無いのでログインを残さない',async()=>{
+  const {s,run}=await setup('stopped');
+  try {
+    run("UPDATE tenants SET plan_status='canceled',data_purged_at=? WHERE id='live'",NOW);
+    run("INSERT INTO tenant_agency_assignments(id,tenant_id,agency_id,effective_month,reason,created_at,created_by) VALUES('link','live','own','2025-01','test','2025-01-01','ops')");
+    reward(run);
+    run("INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,core_subscription_id,options_subscription_id,created_at,updated_at) VALUES('live','{}','month','ended','one','one','2025-01-01','2025-01-01')");
+    run("INSERT INTO billing_invoices(id,tenant_id,subscription_id,status,amount_paid,amount_due,options_yen,currency,paid_at,synced_at,created_at) VALUES('invoice','live','one','paid',1100,1100,1100,'jpy','2026-11-01T00:00:00Z',?,'2026-11-01T00:00:00Z')",NOW);
+    expect(await syncAgencyRewards(s.db,new Date(NOW))).toEqual({added:0});
+    await purge(s.db);
+    expect(s.raw.prepare("SELECT id FROM staff_members WHERE id='agent'").get()).toBeUndefined();
+  } finally {s.raw.close();}
+});
+
 it('最新の統括料金が0円なら以前の料金があっても保持し続けない',async()=>{
   const {s,run}=await setup('stopped');
   try {

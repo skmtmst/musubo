@@ -51,7 +51,7 @@ describe('機能設定とサイドメニューが同じ一覧を見る', () => {
     expect(restaurant.label).toBe('飲食店向け（テスト）')
     expect(restaurant.items.map((item) => item.label)).toEqual([
       '予約台帳', '座席・卓管理',
-      '予約枠・休業日', 'メニュー管理', 'デリバリー受注', 'Googleビジネス', 'LINE来店フォロー',
+      '予約枠・休業日', 'メニュー管理', 'デリバリー', 'Googleビジネス', 'LINE来店フォロー',
     ])
   })
 

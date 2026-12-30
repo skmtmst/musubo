@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Card from '@/components/shared/card'
-import Button from '@/components/shared/button'
+import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import Notice from '@/components/shared/notice'
 import { notifyToast } from '@/components/shared/toast'
 import { api } from '@/lib/api'
@@ -15,10 +15,11 @@ type Failure = NonNullable<BillingSummary['paymentFailure']>
 const time = (value: string) => new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value))
 
 /** 支払えなかった請求を、この場で支払う。カードの入力は決済サービスの画面だけで行う。 */
-export default function UnpaidCard({ failure, amountYen, count = 1, restart: restartCharge = null, card, canPay, ended = false, checking = false, onChangeCard, onPaid, onReload = onPaid }: {
+export default function UnpaidCard({ failure, amountYen, count = 1, restart: restartCharge = null, card, canPay, deniedReason, ended = false, checking = false, onChangeCard, onPaid, onReload = onPaid }: {
   failure: Failure; amountYen: number; count?: number
   /** 戻った日に、続けて請求する分。 */
   restart?: { amountYen: number; lines: Array<{ label: string }> } | null
+  deniedReason?: string
   card: string | null; canPay: boolean
   /** 契約が終わった後の未払い。止まる・戻るの話はしない。 */
   ended?: boolean
@@ -71,10 +72,10 @@ export default function UnpaidCard({ failure, amountYen, count = 1, restart: res
   const until = ended ? '解約した後も、このお支払いは残っています。'
     : failure.state === 'suspended' ? `${time(failure.graceDeadlineAt)}から、配信などを止めています。お支払いが終わると、元に戻ります。`
       : `${time(failure.graceDeadlineAt)}までにお支払いください。過ぎると、配信などが止まります。`
-  const actions = !canPay ? <p className={styles.muted}>お支払いは、オーナーか管理者ができます。</p>
+  const actions = !canPay && !deniedReason ? <p className={styles.muted}>お支払いは、オーナーか管理者ができます。</p>
     : waiting ? null : <div className={styles.buttons}>
-      {card ? <Button type="button" variant="primary" busy={busy} busyLabel="支払っています…" onClick={() => void pay()}>{`${card} で支払う`}</Button> : null}
-      <Button type="button" variant={card ? 'secondary' : 'primary'} disabled={busy} onClick={onChangeCard}>{card ? 'カードを変更' : 'カードを登録して支払う'}</Button>
+      {card ? <PermissionGatedButton allowed={canPay} deniedReason={deniedReason} need="tenantWide" type="button" variant="primary" busy={busy} busyLabel="支払っています…" onClick={() => void pay()}>{`${card} で支払う`}</PermissionGatedButton> : null}
+      <PermissionGatedButton allowed={canPay} deniedReason={deniedReason} need="tenantWide" type="button" variant={card ? 'secondary' : 'primary'} disabled={busy} onClick={onChangeCard}>{card ? 'カードを変更' : 'カードを登録して支払う'}</PermissionGatedButton>
     </div>
   return <Card as="section" layout="vertical" padding="default" gap="normal" surface="danger" aria-labelledby="billing-unpaid">
     <div className={styles.head}>

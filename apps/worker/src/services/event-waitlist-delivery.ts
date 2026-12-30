@@ -44,10 +44,12 @@ export async function dispatchPendingEventWaitlistOffers(
     JOIN event_waitlist w ON w.id = i.source_event_id AND w.line_account_id = d.line_account_id
     JOIN event_slots s ON s.id = w.slot_id
     WHERE i.source_event_type = ? AND d.status = 'pending'
-      AND w.status = 'offered' AND w.offer_expires_at > ? AND s.starts_at > ?
+      AND w.status = 'offered'
+      AND COALESCE(julianday(w.offer_expires_at) > julianday(?), w.offer_expires_at > ?)
+      AND COALESCE(julianday(s.starts_at) > julianday(?), s.starts_at > ?)
       AND (? IS NULL OR w.id = ?) AND ${activeTenantLineAccountSql('d.line_account_id')}
     ORDER BY d.queued_at, d.id LIMIT ?`)
-    .bind(SOURCE, nowIso, nowIso, params.waitlistId ?? null, params.waitlistId ?? null, params.limit ?? 50)
+    .bind(SOURCE, nowIso, nowIso, nowIso, nowIso, params.waitlistId ?? null, params.waitlistId ?? null, params.limit ?? 50)
     .all<{ id: string; instance_id: string; line_account_id: string; source_event_id: string; source_metadata_json: string }>();
   for (const row of rows.results ?? []) {
     if (!await featureJobCanRun(db, { accountId: row.line_account_id, featureId: 'events', job: 'event waitlist offers' })
@@ -59,8 +61,8 @@ export async function dispatchPendingEventWaitlistOffers(
         failed_at = ?, updated_at = ?
       WHERE id = ? AND status = 'pending' AND EXISTS (
         SELECT 1 FROM event_waitlist w WHERE w.id = ? AND w.status = 'offered'
-          AND w.offer_token_hash = ? AND w.offer_expires_at > ?)`)
-      .bind(nowIso, nowIso, row.id, row.source_event_id, payload.tokenHash, nowIso).run();
+          AND w.offer_token_hash = ? AND COALESCE(julianday(w.offer_expires_at) > julianday(?), w.offer_expires_at > ?))`)
+      .bind(nowIso, nowIso, row.id, row.source_event_id, payload.tokenHash, nowIso, nowIso).run();
     if ((claimed.meta?.changes ?? 0) !== 1) continue;
     // 外部に渡す直前から応答保存までの中断は受理の有無が分からない。自動で二度送らない。
     try { await params.sender(payload.offer); }

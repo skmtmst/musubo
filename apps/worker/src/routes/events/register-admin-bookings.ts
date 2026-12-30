@@ -112,7 +112,7 @@ events.get('/api/events/admin/events/:id/bookings', async (c) => {
         `SELECT booking_id, kind, scheduled_at, sent_at, status
            FROM event_booking_reminders
           WHERE booking_id IN (${sqlIdSet(bookingIds).sql})
-          ORDER BY scheduled_at ASC`,
+          ORDER BY julianday(scheduled_at) IS NULL ASC, julianday(scheduled_at) ASC, scheduled_at ASC`,
       )
       .bind(...(bookingIds.length ? sqlIdSet(bookingIds).binds : []))
       .all<{

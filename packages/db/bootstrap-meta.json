@@ -740,7 +740,11 @@
     "857_agency_reward_patterns.sql",
     "858_booking_pass_store_plans.sql",
     "859_booking_store_pass_operations.sql",
-    "861_unattributed_email_reviews.sql"
+    "861_unattributed_email_reviews.sql",
+    "862_ops_inquiries.sql",
+    "863_invoice_options_amount.sql",
+    "864_line_delivery.sql",
+    "865_trigger_depth_limits.sql"
   ],
-  "migrationCount": 741
+  "migrationCount": 745
 }
