@@ -175,7 +175,28 @@ WHERE (
     SELECT 1 FROM audit_events ae
      WHERE ae.source_kind = ?2 AND ae.source_id = ?3
   )
-);
+)
+  AND NOT (
+    (?9 IN ('salon_chart.view', 'salon_chart_note.view', 'salon_chart_photo.view') OR ?12 = 'denied')
+    AND v.account_live = 1
+    AND ?22 IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM friends f_moved
+       WHERE f_moved.id = ?22
+         AND (f_moved.line_account_id IS NULL OR f_moved.line_account_id <> ?5)
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM operation_audit oa_del
+       WHERE oa_del.id = 'customer-delete:friend_data:' || ?22
+         AND oa_del.action <> 'deleted'
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM operation_audit oa_del2
+       WHERE oa_del2.target_kind = 'customer_deletion'
+         AND oa_del2.friend_id = ?22
+         AND oa_del2.action <> 'deleted'
+    )
+  );
 `).bind(
     input.id ?? crypto.randomUUID(), input.result === 'denied' ? null : input.sourceKind ?? null, input.result === 'denied' ? null : input.sourceId ?? null,
     input.tenantId ?? DEFAULT_TENANT_ID, input.lineAccountId ?? null, input.category,
