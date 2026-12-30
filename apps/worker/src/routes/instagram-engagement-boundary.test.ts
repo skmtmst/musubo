@@ -12,6 +12,7 @@ it('tenant boundary: external engagement requires signature, role and visible fr
  const f=createTestD1();try{
  f.raw.exec(`INSERT INTO tenants(id,name) VALUES('other','Other');
  INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES('a','a','A','fixture','fixture',NULL),('b','b','B','fixture','fixture','other');`);
+ insertFriend(f.raw,'deleted-customer:a',{line_account_id:'a'});
  insertFriend(f.raw,'own',{line_account_id:'a'});insertFriend(f.raw,'other',{line_account_id:'b'});
  const call=(friendId:string,signature=true,role:'owner'|'staff'='owner',age=0)=>{
  const app=new Hono<Env>();app.use('*',async(c,next)=>{c.set('staff',{id:'env-owner',name:'Owner',role,readOnly:false});await next()});app.route('/',instagramEngagement);
@@ -22,6 +23,7 @@ it('tenant boundary: external engagement requires signature, role and visible fr
  expect((await call('own',true,'owner',600)).status).toBe(401);
  expect((await call('own',true,'staff')).status).toBe(403);
  expect((await call('other')).status).toBe(404);
+ expect((await call('deleted-customer:a')).status).toBe(404);
  expect(apply).not.toHaveBeenCalled();
  expect((await call('own')).status).toBe(202);expect(apply).toHaveBeenCalledOnce();
  sourceMode.value='ec';
