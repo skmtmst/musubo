@@ -5,6 +5,7 @@ import { Archive, Check, Lock, Plus, X } from 'lucide-react'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
+import { requestUnsavedAction } from '@/lib/unsaved-action'
 import CopyTextButton from '@/components/shared/copy-text-button'
 import DateField from '@/components/shared/date-field'
 import Dialog from '@/components/shared/dialog'
@@ -61,13 +62,20 @@ export function syncAutoGrowTextareaHeight(el: HTMLTextAreaElement | null): void
   }
 }
 
-function AutoGrowTextArea(props: ComponentPropsWithoutRef<typeof TextArea>) {
+function AutoGrowTextArea({ paired = false, ...props }: ComponentPropsWithoutRef<typeof TextArea> & { paired?: boolean }) {
   const innerRef = useRef<HTMLTextAreaElement | null>(null)
   const lastWidthRef = useRef<number>(-1)
 
   const sync = useCallback(() => {
-    syncAutoGrowTextareaHeight(innerRef.current)
-  }, [])
+    const el = innerRef.current
+    if (!el) return
+    if (!paired) { syncAutoGrowTextareaHeight(el); return }
+    const row = el.closest('[data-paired-fields]')
+    const fields = Array.from(row?.querySelectorAll('textarea') ?? [])
+    fields.forEach(field => { field.style.height = 'auto'; field.style.resize = 'none' })
+    const height = Math.max(...fields.map(field => field.scrollHeight + Math.max(0, field.offsetHeight - field.clientHeight)))
+    if (height > 0) fields.forEach(field => { field.style.height = `${height}px` })
+  }, [paired])
 
   useLayoutEffect(() => {
     sync()
@@ -82,12 +90,12 @@ function AutoGrowTextArea(props: ComponentPropsWithoutRef<typeof TextArea>) {
       const width = innerRef.current.clientWidth
       if (width !== lastWidthRef.current) {
         lastWidthRef.current = width
-        syncAutoGrowTextareaHeight(innerRef.current)
+        sync()
       }
     })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [])
+  }, [sync])
 
   return <TextArea {...props} ref={innerRef} />
 }
@@ -95,6 +103,7 @@ function AutoGrowTextArea(props: ComponentPropsWithoutRef<typeof TextArea>) {
 export default function SalonChartTab(props: SalonChartTabProps) {
   const { friendId, accountId, initialChartId, initialBookingId } = props
   const {
+    recoveryChartId,
     loadStatus,
     loadError,
     overview,
@@ -258,7 +267,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
             noteLockReason={noteLockReason}
             onSaved={async () => {
               const currentId = editorMode.kind === 'edit' ? editorMode.chart.id : null
-              await loadFirstPage({ chartId: currentId, reload: true, silent: true })
+              await loadFirstPage({ chartId: currentId, reload: true, silent: true, preserveDraft: true })
             }}
           />
 
@@ -459,7 +468,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                   title={saveConflictTitle(conflict.conflict.updatedAt, 'カルテ', headingTitle)}
                   compareBusy={conflict.compareBusy}
                   onCompare={() => void conflict.compare()}
-                  onReload={() => void conflict.reloadLatest()}
+                  onReload={() => requestUnsavedAction(() => void conflict.reloadLatest())}
                 />
               ) : null}
 
@@ -474,8 +483,10 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                 </Notice>
               ) : null}
 
+              {recoveryChartId ? <Button variant="secondary" onClick={() => requestNavigation({ kind: 'select_chart', chartId: recoveryChartId })}>この予約のカルテを開く</Button> : null}
               {saveError ? (
-                <Notice tone="danger" message={saveError} onClose={() => setSaveError('')} />
+                <Notice tone="danger" message={saveError} onClose={() => setSaveError('')}
+                  action={<CopyTextButton value={formatProtectedDraftCopyText(draft)} label="下書きをコピーする" aria-label="下書きをコピーする" />} />
               ) : null}
 
               {isPreviousStoreRecord && editorMode.kind === 'edit' ? (
@@ -612,6 +623,8 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                       </Field>
                     </SettingsFormRow>
 
+                    {draft.startTime && draft.endTime && draft.endTime < draft.startTime ? <Notice tone="info" message="翌日の終了として保存します" /> : null}
+                    {(editorMode.kind === 'create' ? editorMode.booking : editorMode.kind === 'edit' ? editorMode.chart.bookingSummary : null)?.status === 'cancelled' ? <StatusBadge tone="neutral">取り消した予約</StatusBadge> : null}
                     <SettingsFormRow layout="columns" keepColumns>
                       <Field label="開始時刻" optional={canEditCurrentRecord}>
                         <SaveErrorField names={['visitTimeLabel']}>
@@ -726,7 +739,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                                   <Card layout="media" padding="rows" surface="muted" edge="hairline" overflow="hidden">
                                     <div className={styles.photoStateBox} role="status">
                                       <p className={styles.photoStateText}>検査中</p>
-                                      {editorMode.kind === 'edit' ? (
+                                      {(editorMode.kind === 'edit' || editorMode.kind === 'create') ? (
                                         <Button
                                           size="compact"
                                           variant="secondary"
@@ -855,6 +868,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                       ) : null}
                     </Field>
 
+                    <div data-paired-fields>
                     <SettingsFormRow layout="columns" keepColumns>
                       <Field
                         label="次回の提案"
@@ -862,7 +876,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                         count={canEditCurrentRecord ? { value: countCodePoints(draft.nextProposal), max: 2000 } : undefined}
                       >
                         <SaveErrorField names={['nextProposal']}>
-                          <AutoGrowTextArea
+                          <AutoGrowTextArea paired
                             rows={4}
                             maxLength={canEditCurrentRecord ? 2000 : undefined}
                             value={draft.nextProposal}
@@ -882,7 +896,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                         count={canEditCurrentRecord ? { value: countCodePoints(draft.cautionNote), max: 2000 } : undefined}
                       >
                         <SaveErrorField names={['cautionNote']}>
-                          <AutoGrowTextArea
+                          <AutoGrowTextArea paired
                             rows={4}
                             maxLength={canEditCurrentRecord ? 2000 : undefined}
                             value={draft.cautionNote}
@@ -895,7 +909,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                           />
                         </SaveErrorField>
                       </Field>
-                    </SettingsFormRow>
+                    </SettingsFormRow></div>
                   </div>
                 </Card>
               </SaveErrorScope>
@@ -1044,7 +1058,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
         open={conflict.compareOpen}
         error={conflict.compareError}
         lines={compareLines}
-        onReload={() => void conflict.reloadLatest()}
+        onReload={() => requestUnsavedAction(() => void conflict.reloadLatest())}
         onCancel={conflict.closeCompare}
       />
 

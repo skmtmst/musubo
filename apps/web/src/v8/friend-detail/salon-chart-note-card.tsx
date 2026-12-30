@@ -69,6 +69,11 @@ export default function SalonChartNoteCard({
   const savingRef = useRef(false)
 
   const scopeKey = `${friendId}::${accountId ?? ''}`
+  const scopeRef = useRef({ key: scopeKey, generation: 0 })
+  if (scopeRef.current.key !== scopeKey) {
+    scopeRef.current = { key: scopeKey, generation: scopeRef.current.generation + 1 }
+  }
+  useEffect(() => () => { scopeRef.current.generation += 1 }, [])
   useEffect(() => {
     setDialogOpen(false)
     setSaving(false)
@@ -124,7 +129,7 @@ export default function SalonChartNoteCard({
     setSaving(true)
     setFieldError('')
     setSaveError('')
-    const requestedScope = scopeKey
+    const requestedScope = scopeRef.current.generation
     try {
       const res = await salonChartsApi.saveNote(
         friendId,
@@ -135,7 +140,7 @@ export default function SalonChartNoteCard({
         },
         { accountId },
       )
-      if (`${friendId}::${accountId ?? ''}` !== requestedScope) return
+      if (scopeRef.current.generation !== requestedScope) return
       if (!res.success) {
         setSaveError(res.error || '毎回の注意を保存できませんでした。もう一度お試しください。')
         return
@@ -145,7 +150,7 @@ export default function SalonChartNoteCard({
       notifyToast('毎回の注意を保存しました', { tone: 'success' })
       await onSaved()
     } catch (caught) {
-      if (`${friendId}::${accountId ?? ''}` !== requestedScope) return
+      if (scopeRef.current.generation !== requestedScope) return
       if (caught instanceof ApiError && caught.status === 422) {
         const fields = caught.fields ?? {}
         if (fields.cautionNote) {
@@ -161,8 +166,10 @@ export default function SalonChartNoteCard({
       }
       setSaveError(describeApiFailure(caught, '毎回の注意の保存'))
     } finally {
-      savingRef.current = false
-      setSaving(false)
+      if (scopeRef.current.generation === requestedScope) {
+        savingRef.current = false
+        setSaving(false)
+      }
     }
   }
 

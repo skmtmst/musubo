@@ -7,14 +7,13 @@ import type {
   ReadableSalonChartListItem,
   RestrictedSalonChartListItem,
   SalonChartAttachedPhoto,
-  SalonChartBookingSummary,
   SalonChartDetail,
   SalonChartNote,
   SalonChartOverview,
   SalonChartPermissions,
 } from '@/lib/api/salon-charts'
 import ToastHost, { clearToastsForTest } from '@/components/shared/toast'
-import { findSiblingZeroGaps } from './salon-chart-model'
+import { findSiblingZeroGaps } from './salon-chart-geometry.test-support'
 import SalonChartTab from './salon-chart-tab'
 import FriendDetailV8 from './detail'
 
@@ -371,6 +370,7 @@ beforeEach(() => {
     revokedObjectUrls.push(url)
   })
 
+  mocks.replace.mockImplementation((url: string) => { mocks.searchParams.current = new URLSearchParams(url.split('?')[1] ?? '') })
   mocks.fetchPhotoBlob.mockResolvedValue(new Blob(['img-bytes'], { type: 'image/jpeg' }))
   mocks.overview.mockResolvedValue({ success: true, data: makeOverview() })
 })

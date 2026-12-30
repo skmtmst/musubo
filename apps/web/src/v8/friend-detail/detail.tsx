@@ -1,6 +1,7 @@
 'use client'
 
 import { Suspense, useEffect, useRef, useState } from 'react'
+import { requestUnsavedAction } from '@/lib/unsaved-action'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { ArrowLeft, CircleCheck, Copy, List, MessageCircle, MessageSquare, Star, Workflow, Zap } from 'lucide-react'
@@ -102,7 +103,7 @@ function FriendDetailV8Inner() {
 
   // サロン以外の店舗でも、スタイル変更前や引き継ぎ前の保存済みカルテがある友だちには「カルテ」タブを出す。
   useEffect(() => {
-    if (!friendId || !selectedAccountId || tab === 'charts') return
+    if (!friendId || !selectedAccountId) return
     if (accountStyle.status !== 'ready' || accountStyle.data?.style === 'salon') return
     let active = true
     const controller = new AbortController()
@@ -128,7 +129,7 @@ function FriendDetailV8Inner() {
       active = false
       controller.abort()
     }
-  }, [accountStyle.data?.style, accountStyle.status, chartScope, friendId, selectedAccountId, tab])
+  }, [accountStyle.data?.style, accountStyle.status, chartScope, friendId, selectedAccountId])
 
   const showChartsTab = isSalonStore || Boolean(currentChartMeta?.hasAnyContent) || tab === 'charts'
   // 情報欄タブは friend_fields の画面。オフのアカウントではタブごと出さない。
@@ -188,7 +189,7 @@ function FriendDetailV8Inner() {
   const primaryActions: ActionMenuItem[] = [
     ...(perms.editSupport ? [{ id: 'support', label: '対応状況を編集', icon: <CircleCheck size={16} />, onSelect: () => void support.openEditor() }] : []),
     ...(fieldsEnabled && perms.saveFields
-      ? [{ id: 'fields', label: '情報欄を編集', icon: <List size={16} />, onSelect: () => router.push(`/friends/detail?id=${encodeURIComponent(friendId)}&tab=info`) }]
+      ? [{ id: 'fields', label: '情報欄を編集', icon: <List size={16} />, onSelect: () => requestUnsavedAction(() => router.push(`/friends/detail?id=${encodeURIComponent(friendId)}&tab=info`)) }]
       : []),
     ...(perms.manage ? [{ id: 'scenario-enroll', label: 'シナリオに登録する', icon: <Workflow size={16} />, onSelect: () => void scenario.openPicker() }] : []),
     {
@@ -196,23 +197,23 @@ function FriendDetailV8Inner() {
       label: 'テンプレートを送る',
       icon: <MessageSquare size={16} />,
       dividerBefore: perms.editSupport || perms.manage || (fieldsEnabled && perms.saveFields),
-      onSelect: () => router.push(inbox),
+      onSelect: () => requestUnsavedAction(() => router.push(inbox)),
     },
   ]
   // 「…」＝関連する画面を開く。別の画面へ移るものは ↗（external）。
   const secondaryActions: ActionMenuItem[] = [
-    { id: 'templates', label: 'テンプレート一覧を見る', icon: <List size={16} />, external: false, href: '/templates', onSelect: () => router.push('/templates') },
-    { id: 'scenarios', label: 'シナリオ一覧を見る', icon: <List size={16} />, external: false, href: '/scenarios', onSelect: () => router.push('/scenarios') },
-    { id: 'reminders', label: 'この友だちのリマインダを見る', icon: <List size={16} />, external: false, href: friendFilterHref('/reminders', friendId), onSelect: () => router.push(friendFilterHref('/reminders', friendId)) },
-    ...(mileageOff ? [] : [{ id: 'mileage', label: 'マイルを確認', icon: <Star size={16} />, external: false, href: '/mileage', onSelect: () => router.push('/mileage') }]),
-    { id: 'duplicates', label: '重複候補を確認', icon: <Copy size={16} />, external: false, href: '/duplicates', onSelect: () => router.push('/duplicates') },
+    { id: 'templates', label: 'テンプレート一覧を見る', icon: <List size={16} />, external: false, href: '/templates', onSelect: () => requestUnsavedAction(() => router.push('/templates')) },
+    { id: 'scenarios', label: 'シナリオ一覧を見る', icon: <List size={16} />, external: false, href: '/scenarios', onSelect: () => requestUnsavedAction(() => router.push('/scenarios')) },
+    { id: 'reminders', label: 'この友だちのリマインダを見る', icon: <List size={16} />, external: false, href: friendFilterHref('/reminders', friendId), onSelect: () => requestUnsavedAction(() => router.push(friendFilterHref('/reminders', friendId))) },
+    ...(mileageOff ? [] : [{ id: 'mileage', label: 'マイルを確認', icon: <Star size={16} />, external: false, href: '/mileage', onSelect: () => requestUnsavedAction(() => router.push('/mileage')) }]),
+    { id: 'duplicates', label: '重複候補を確認', icon: <Copy size={16} />, external: false, href: '/duplicates', onSelect: () => requestUnsavedAction(() => router.push('/duplicates')) },
     ...(perms.manage ? [{ id: 'delete-friend-data', label: '友だちのデータを削除する', tone: 'danger' as const, onSelect: () => {
       if (!deletionMounted.current || !canDelete.current || deletion.busy || currentScope !== deletionScope.current || data.loading || !friend || friend.id !== friendId) return
       const ticket = {}; deletionTicket.current = ticket
       setDeletionContext({ scope: currentScope, ticket, targetAccountId: friend.lineAccountId ?? '', friendName: friend.displayName })
       deletion.open({ id: friendId, name: 'この友だちのデータ', kind: 'friend_data', path: `/api/friends/${encodeURIComponent(friendId)}/data` })
     } }] : []),
-    { id: 'back-to-list', label: '友だち一覧へ戻る', icon: <ArrowLeft size={16} />, dividerBefore: true, onSelect: () => router.push('/friends') },
+    { id: 'back-to-list', label: '友だち一覧へ戻る', icon: <ArrowLeft size={16} />, dividerBefore: true, onSelect: () => requestUnsavedAction(() => router.push('/friends')) },
   ]
 
   // ---- 開けないとき（白い板の中に1つだけ。題・タブは出さない） ----

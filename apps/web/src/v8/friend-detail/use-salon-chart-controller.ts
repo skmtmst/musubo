@@ -88,6 +88,13 @@ export function useSalonChartController({
     scopeRef.current = { friendId, accountId, generation: scopeRef.current.generation + 1 }
   }
   const currentGeneration = scopeRef.current.generation
+  const handledTargetRef = useRef<string | null>(null)
+  const mountedRef = useRef(true)
+  const clearUrlTarget = useCallback(() => {
+    if (!mountedRef.current) return
+    handledTargetRef.current = JSON.stringify([friendId, accountId, null, null])
+    onClearUrlTargetRef.current?.()
+  }, [friendId, accountId])
 
   const [renderedGeneration, setRenderedGeneration] = useState(currentGeneration)
   const [loadStatus, setLoadStatus] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -108,6 +115,7 @@ export function useSalonChartController({
 
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const [recoveryChartId, setRecoveryChartId] = useState<string | null>(null)
   const [midEditRestricted, setMidEditRestricted] = useState(false)
 
   const [archiveDialogOpen, setArchiveDialogOpen] = useState(false)
@@ -120,6 +128,7 @@ export function useSalonChartController({
   const detailAbortRef = useRef<AbortController | null>(null)
   const moreAbortRef = useRef<AbortController | null>(null)
   const photoUploadAbortsRef = useRef<Set<AbortController>>(new Set())
+  const createAttemptRef = useRef<Parameters<typeof salonChartsApi.create>[1] | null>(null)
   const idempotencyKeyRef = useRef<string>(newIdempotencyKey())
   const conflictChartRef = useRef<SalonChartDetail | null>(null)
   const savingRef = useRef(false)
@@ -149,6 +158,8 @@ export function useSalonChartController({
     archivingRef.current = false
     idempotencyKeyRef.current = newIdempotencyKey()
 
+    setRecoveryChartId(null)
+    createAttemptRef.current = null
     setRenderedGeneration(currentGeneration)
     setLoadStatus('loading')
     setLoadError(null)
@@ -174,7 +185,9 @@ export function useSalonChartController({
   }
 
   useEffect(() => {
+    mountedRef.current = true
     return () => {
+      mountedRef.current = false
       overviewAbortRef.current?.abort()
       detailAbortRef.current?.abort()
       moreAbortRef.current?.abort()
@@ -191,6 +204,7 @@ export function useSalonChartController({
       setDraft(nextDraft)
       setActiveListChartId(chart.id)
       setSaveError('')
+      setRecoveryChartId(null)
       setPhotoUploadError('')
       setMidEditRestricted(false)
       conflictChartRef.current = null
@@ -205,11 +219,13 @@ export function useSalonChartController({
       const nextDraft = createInitialNewDraft({ booking, defaultStaffId: selfStaffId })
       const sessionId = newIdempotencyKey()
       idempotencyKeyRef.current = sessionId
+      createAttemptRef.current = null
       setEditorMode({ kind: 'create', draftSessionId: sessionId, booking })
       setBaselineDraft(nextDraft)
       setDraft(nextDraft)
       setActiveListChartId(null)
       setSaveError('')
+      setRecoveryChartId(null)
       setPhotoUploadError('')
       setMidEditRestricted(false)
       conflictChartRef.current = null
@@ -280,7 +296,7 @@ export function useSalonChartController({
   )
 
   const loadFirstPage = useCallback(
-    async (target?: { chartId?: string | null; bookingId?: string | null; reload?: boolean; silent?: boolean }) => {
+    async (target?: { chartId?: string | null; bookingId?: string | null; reload?: boolean; silent?: boolean; preserveDraft?: boolean }) => {
       if (!friendId) return
       overviewAbortRef.current?.abort()
       moreAbortRef.current?.abort()
@@ -308,6 +324,7 @@ export function useSalonChartController({
         if (
           controller.signal.aborted
           || seq !== requestSeqRef.current
+          || !mountedRef.current
           || generationAtStart !== scopeRef.current.generation
           || requestedAccountId !== scopeRef.current.accountId
         ) {
@@ -318,12 +335,14 @@ export function useSalonChartController({
           setLoadStatus('error')
           return
         }
-        applyOverviewResponse(res.data)
+        if (target?.preserveDraft) setOverview(res.data)
+        else applyOverviewResponse(res.data)
         setLoadStatus('ready')
       } catch (caught) {
         if (
           controller.signal.aborted
           || seq !== requestSeqRef.current
+          || !mountedRef.current
           || generationAtStart !== scopeRef.current.generation
           || requestedAccountId !== scopeRef.current.accountId
         ) {
@@ -337,6 +356,9 @@ export function useSalonChartController({
   )
 
   useEffect(() => {
+    const targetKey = JSON.stringify([friendId, accountId, initialChartId, initialBookingId])
+    if (handledTargetRef.current === targetKey) return
+    handledTargetRef.current = targetKey
     void loadFirstPage({
       chartId: initialChartId,
       bookingId: initialChartId ? null : initialBookingId,
@@ -383,7 +405,6 @@ export function useSalonChartController({
     : standardArchiveLock ?? (permissions?.readOnly ? PERMISSION_LOCK_REASON.viewer : PERMISSION_LOCK_REASON.manager)
 
   const isDirty = (editorMode.kind === 'create' || editorMode.kind === 'edit')
-    && canEditCurrentRecord
     && isSalonChartDraftDirty(draft, baselineDraft)
 
   const handleResetDraft = useCallback(() => {
@@ -437,7 +458,7 @@ export function useSalonChartController({
   const executeNavigation = useCallback(
     async (nav: SalonChartPendingNavigation) => {
       setPendingNav(null)
-      onClearUrlTargetRef.current?.()
+      clearUrlTarget()
       conflict.clear()
       if (nav.kind === 'new_walkin') {
         applyNewDraft(null, overview)
@@ -459,7 +480,6 @@ export function useSalonChartController({
       detailAbortRef.current = controller
       const generationAtStart = scopeRef.current.generation
       const requestedAccountId = accountId
-      setActiveListChartId(nav.chartId)
       setDetailLoading(true)
       setSaveError('')
       try {
@@ -469,6 +489,7 @@ export function useSalonChartController({
         })
         if (
           controller.signal.aborted
+          || !mountedRef.current
           || generationAtStart !== scopeRef.current.generation
           || requestedAccountId !== scopeRef.current.accountId
         ) {
@@ -482,6 +503,7 @@ export function useSalonChartController({
       } catch (caught) {
         if (
           controller.signal.aborted
+          || !mountedRef.current
           || generationAtStart !== scopeRef.current.generation
           || requestedAccountId !== scopeRef.current.accountId
         ) {
@@ -509,7 +531,7 @@ export function useSalonChartController({
         }
       }
     },
-    [accountId, applyNewDraft, applySelectedRecord, conflict, friendId, overview],
+    [accountId, applyNewDraft, applySelectedRecord, clearUrlTarget, conflict, friendId, overview],
   )
 
   const requestNavigation = useCallback(
@@ -547,6 +569,7 @@ export function useSalonChartController({
       })
       if (
         controller.signal.aborted
+        || !mountedRef.current
         || generationAtStart !== scopeRef.current.generation
         || requestedAccountId !== scopeRef.current.accountId
       ) {
@@ -573,6 +596,7 @@ export function useSalonChartController({
     } catch {
       if (
         controller.signal.aborted
+        || !mountedRef.current
         || generationAtStart !== scopeRef.current.generation
         || requestedAccountId !== scopeRef.current.accountId
       ) {
@@ -590,8 +614,10 @@ export function useSalonChartController({
     if (!canEditCurrentRecord || saving || archiving || files.length === 0) return
     setPhotoUploadError('')
     let plannedCount = draft.photos.length
+    const generationAtStart = scopeRef.current.generation
 
     for (const file of files) {
+      if (generationAtStart !== scopeRef.current.generation || !mountedRef.current) break;
       const validation = validateSalonChartPhotoFile(file, plannedCount)
       if (!validation.ok) {
         setPhotoUploadError(validation.reason)
@@ -600,7 +626,6 @@ export function useSalonChartController({
       plannedCount += 1
       const controller = new AbortController()
       photoUploadAbortsRef.current.add(controller)
-      const generationAtStart = scopeRef.current.generation
       const requestedAccountId = accountId
       setUploadingPhotoCount((c) => c + 1)
 
@@ -613,6 +638,7 @@ export function useSalonChartController({
         })
         if (
           controller.signal.aborted
+          || !mountedRef.current
           || generationAtStart !== scopeRef.current.generation
           || requestedAccountId !== scopeRef.current.accountId
         ) {
@@ -633,6 +659,7 @@ export function useSalonChartController({
       } catch (caught) {
         if (
           controller.signal.aborted
+          || !mountedRef.current
           || generationAtStart !== scopeRef.current.generation
           || requestedAccountId !== scopeRef.current.accountId
         ) {
@@ -665,20 +692,18 @@ export function useSalonChartController({
   }
 
   const handleRefreshPendingPhotos = async () => {
-    if (editorMode.kind !== 'edit') return
-    try {
-      const res = await salonChartsApi.get(friendId, editorMode.chart.id, { accountId })
-      if (!res.success) return
-      const statusById = new Map(res.data.chart.photos.map((p) => [p.id, p.scanStatus]))
-      setDraft((prev) => ({
-        ...prev,
-        photos: prev.photos.map((p) => ({
-          ...p,
-          scanStatus: statusById.get(p.id) ?? p.scanStatus,
-        })),
-      }))
-    } catch {
-      // 再確認の失敗時は現在の表示を保つ。
+    setPhotoUploadError('')
+    const generation = scopeRef.current.generation
+    const pending = draft.photos.filter(photo => photo.scanStatus === 'pending')
+    for (const photo of pending) {
+      try {
+        await salonChartsApi.fetchPhotoBlob(photo.id, { accountId })
+        if (!mountedRef.current || generation !== scopeRef.current.generation) return
+        setDraft(prev => ({ ...prev, photos: prev.photos.map(item => item.id === photo.id ? { ...item, scanStatus: 'clean' } : item) }))
+      } catch {
+        if (!mountedRef.current || generation !== scopeRef.current.generation) return
+        setPhotoUploadError('写真をまだ確認できません。少し待って再確認するか、写真を外してください。')
+      }
     }
   }
 
@@ -745,6 +770,7 @@ export function useSalonChartController({
 
     try {
       if (editorMode.kind === 'create') {
+        createAttemptRef.current ??= payload
         const res = await salonChartsApi.create(
           friendId,
           payload,
@@ -752,7 +778,8 @@ export function useSalonChartController({
           { accountId: requestedAccountId },
         )
         if (
-          generationAtStart !== scopeRef.current.generation
+          !mountedRef.current
+          || generationAtStart !== scopeRef.current.generation
           || requestedAccountId !== scopeRef.current.accountId
         ) {
           return
@@ -761,10 +788,9 @@ export function useSalonChartController({
           setSaveError(res.error || 'カルテを保存できませんでした。もう一度お試しください。')
           return
         }
-        idempotencyKeyRef.current = newIdempotencyKey()
         conflict.clear()
         notifyToast('カルテを保存しました', { tone: 'success' })
-        onClearUrlTargetRef.current?.()
+        clearUrlTarget()
         // 保存後は古い nextCursor を使い続けず、必ず先頭（1ページ目）から取り直す。
         await loadFirstPage({ chartId: res.data.chart.id, reload: true, silent: true })
       } else if (editorMode.kind === 'edit') {
@@ -778,7 +804,8 @@ export function useSalonChartController({
           { accountId: requestedAccountId },
         )
         if (
-          generationAtStart !== scopeRef.current.generation
+          !mountedRef.current
+          || generationAtStart !== scopeRef.current.generation
           || requestedAccountId !== scopeRef.current.accountId
         ) {
           return
@@ -793,7 +820,8 @@ export function useSalonChartController({
       }
     } catch (caught) {
       if (
-        generationAtStart !== scopeRef.current.generation
+        !mountedRef.current
+        || generationAtStart !== scopeRef.current.generation
         || requestedAccountId !== scopeRef.current.accountId
       ) {
         return
@@ -810,6 +838,54 @@ export function useSalonChartController({
         // 競合中に他担当の限定カルテへ変えられた場合：相手の最新本文は出さず、自分の下書きだけを保護表示する。
         conflict.clear()
         setMidEditRestricted(true)
+        return
+      }
+      if (isSaveConflict(caught) && caught instanceof ApiError && ['photo_attach_conflict', 'file_scan_pending', 'photo_uploading'].includes(caught.code ?? '')) {
+        if (caught.code !== 'photo_attach_conflict') {
+          setDraft(prev => ({ ...prev, photos: prev.photos.map(photo => ({ ...photo, scanStatus: 'pending' })) }))
+        }
+        setPhotoUploadError(caught.code === 'photo_attach_conflict' ? '写真を添付できません。写真を選び直してください。' : '写真を確認中です。再確認してから保存してください。')
+        return
+      }
+      if (isSaveConflict(caught) && caught instanceof ApiError && ['booking_chart_already_exists', 'idempotency_conflict'].includes(caught.code ?? '')) {
+        setSaveError(caught.code === 'booking_chart_already_exists' ? 'この予約のカルテは作成済みです。下書きをコピーしてから、この予約のカルテを開いてください。' : '保存できている可能性があります。下書きをコピーし、来店履歴で保存内容を確認してください。')
+        if (caught.code === 'idempotency_conflict' && createAttemptRef.current) {
+          try {
+            const replay = await salonChartsApi.create(friendId, createAttemptRef.current, idempotencyKeyRef.current, { accountId })
+            if (!mountedRef.current || generationAtStart !== scopeRef.current.generation) return
+            if (replay.success) {
+              setEditorMode({ kind: 'edit', chart: replay.data.chart })
+              setBaselineDraft(createDraftFromRecord(replay.data.chart))
+              setActiveListChartId(replay.data.chart.id)
+              setSaveError('保存済みのカルテを確認しました。書き足した内容は残っています。内容を確認して保存してください。')
+            }
+          } catch {
+            setSaveError('保存内容を確認できません。下書きをコピーし、来店履歴を確認してください。')
+          }
+        }
+        try {
+        const result = await salonChartsApi.overview(friendId, { bookingId: draft.bookingId, accountId, reload: true })
+        if (!mountedRef.current || generationAtStart !== scopeRef.current.generation) return
+        if (result.success) {
+          setOverview(result.data)
+          const selected = result.data.selectedChart
+          const match = draft.bookingId
+            ? selected?.bookingId === draft.bookingId ? selected : result.data.items.find(item => item.bookingId === draft.bookingId)
+            : null
+          setRecoveryChartId(match?.id ?? null)
+        }
+        } catch {
+          // 一覧を確認できなくても、下書きと次の操作の案内を残す。
+        }
+        return
+      }
+      if (isSaveConflict(caught) && caught instanceof ApiError && caught.code !== 'version_conflict') {
+        const messages: Record<string, string> = {
+          friend_deleting: 'この友だちは削除中です。下書きをコピーして管理者に確認してください。',
+          chart_from_previous_store: '前の店のカルテは変更できません。下書きをコピーして管理者に確認してください。',
+          tenant_purging: 'この店舗は削除中です。下書きをコピーして管理者に確認してください。',
+        }
+        setSaveError(messages[caught.code ?? ''] ?? '保存できませんでした。下書きを残しています。時間をおいてもう一度お試しください。')
         return
       }
       if (isSaveConflict(caught)) {
@@ -844,7 +920,8 @@ export function useSalonChartController({
         { accountId: requestedAccountId },
       )
       if (
-        generationAtStart !== scopeRef.current.generation
+        !mountedRef.current
+        || generationAtStart !== scopeRef.current.generation
         || requestedAccountId !== scopeRef.current.accountId
       ) {
         return
@@ -856,16 +933,17 @@ export function useSalonChartController({
       setArchiveDialogOpen(false)
       conflict.clear()
       notifyToast('カルテを保管しました', { tone: 'success' })
-      onClearUrlTargetRef.current?.()
+      clearUrlTarget()
       await loadFirstPage({ reload: true, silent: true })
     } catch (caught) {
       if (
-        generationAtStart !== scopeRef.current.generation
+        !mountedRef.current
+        || generationAtStart !== scopeRef.current.generation
         || requestedAccountId !== scopeRef.current.accountId
       ) {
         return
       }
-      if (isSaveConflict(caught)) {
+      if (isSaveConflict(caught) && caught instanceof ApiError && caught.code === 'version_conflict') {
         setArchiveDialogOpen(false)
         const extracted = extractConflictRecord(caught)
         conflictChartRef.current = extracted.currentRecord
@@ -900,6 +978,7 @@ export function useSalonChartController({
   }, [editorMode, overview?.staffOptions])
 
   return {
+    recoveryChartId,
     loadStatus,
     loadError,
     overview,
