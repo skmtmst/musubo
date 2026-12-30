@@ -88,6 +88,26 @@ describe('帯（Notice）の4種類', () => {
     expect(word(container)).toBeNull()
   })
 
+  it('失敗ではない強い注意は statusWord=caution で「注意：」を表示・読み上げし、本当の失敗は「失敗：」のまま保つ', () => {
+    const caution = render(<Notice tone="danger" statusWord="caution" heading={<>見本 本部 として書き込み中</>} />)
+    expect(word(caution.container)).toBe('注意：')
+    expect(caution.container.querySelector('[data-notice-status-word]')?.getAttribute('aria-hidden')).toBeNull()
+    expect(caution.container.querySelector('[data-notice-heading]')?.textContent).toBe('注意：見本 本部 として書き込み中')
+    expect(caution.container.firstElementChild?.getAttribute('role')).toBe('note')
+    caution.unmount()
+
+    const dedup = render(<Notice tone="danger" statusWord="caution">注意して操作してください。</Notice>)
+    expect(word(dedup.container)).toBeNull()
+    expect(dedup.container.querySelector('[data-notice-message]')?.textContent).toBe('注意して操作してください。')
+    dedup.unmount()
+
+    const failure = render(<Notice tone="danger" heading="保存できませんでした" message="通信を確認してください" />)
+    expect(word(failure.container)).toBe('失敗：')
+    expect(failure.container.querySelector('[data-notice-heading]')?.textContent).toBe('失敗：保存できませんでした')
+    expect(failure.container.firstElementChild?.getAttribute('role')).toBe('alert')
+    failure.unmount()
+  })
+
   it.each(['info', 'success', 'warn', 'danger'] as const)('%s は題の前に8pxの色点だけを出す', tone => {
     const { container } = render(<Notice tone={tone} heading="題" message="説明" />)
     const notice = container.firstElementChild!
