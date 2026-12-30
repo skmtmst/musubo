@@ -13,6 +13,7 @@ import { ensureMusuboCoreContract, ensureMusuboOptionsContract } from './musubo-
 import { requestMusuboFinalLineEnd } from './musubo-final-line-end.js';
 import { musuboInvoiceTitle } from './musubo-invoice-title.js';
 import { quoteMusuboLineAddition } from './musubo-line-addition.js';
+import { invoiceOptionsYen } from './musubo-contract-items.js';
 import { reconcileMusuboRecurringPrices } from './musubo-recurring-prices.js';
 import { sweepMusuboSuspendedHolds } from './musubo-suspended-hold.js';
 import { stripeApi, type StripeInvoice, type StripeSubscription } from './stripe-api.js';
@@ -97,6 +98,42 @@ it('支払いの通知より先に請求の同期が保存しても、追加の�
   expect(fixture.raw.prepare('SELECT amount_paid,options_yen FROM billing_invoices').get()).toEqual({ amount_paid: 7_000, options_yen: 1_100 });
 });
 
+it('まとめた請求は、契約番号ではなく明細の商品で見分ける', () => {
+  const products = { core: 'prod_core', options: 'prod_options' };
+  const of = (...lines: Array<[string, number]>) => ({ lines: { data: lines.map(([product, amount]) => ({ amount, description: null, price: { product } })) } }) as never;
+  // 解約の前や再開の途中の、いまの契約と違う請求。
+  expect(invoiceOptionsYen(of(['prod_core', 5_900], ['prod_options', 1_100]), products, false)).toBe(1_100);
+  // 2つに分かれた契約の請求には付けない。
+  expect(invoiceOptionsYen(of(['prod_core', 5_900]), products, false)).toBeNull();
+  expect(invoiceOptionsYen(of(['prod_options', 1_100]), products, false)).toBeNull();
+  // 知らない商品や設定もれは、0円と決めずに待つ。
+  expect(invoiceOptionsYen(of(['prod_core', 5_900], ['prod_other', 1_100]), products, true)).toBeNull();
+  expect(invoiceOptionsYen(of(['prod_core', 5_900]), { core: 'prod_core' }, true)).toBeNull();
+  expect(invoiceOptionsYen(of(['prod_core', 5_900]), products, true)).toBe(0);
+});
+
+it('支払えなかった後に払えた時も、古い通知や同じ通知が重なっても、支払い済みのまま1件で残す', async () => {
+  const { fixture, env } = setup('active');
+  await ensureMusuboCoreContract(env, tenantId);
+  fixture.raw.exec("UPDATE musubo_tenant_billing SET first_charge_date='2026-12-09'");
+  const at = musuboChargeDateEpoch('2026-12-09');
+  const lines = { data: [{ amount: 5_900, description: null, price: { product: 'prod_core' } }, { amount: 1_100, description: null, price: { product: 'prod_options' } }] };
+  const send = async (id: string, type: string, created: number, paid: number) => {
+    fixture.raw.prepare("INSERT OR IGNORE INTO billing_events (id,type,tenant_id,summary) VALUES (?,?,?,'pending')").run(id, type, tenantId);
+    const billing = (await getMusuboTenantBilling(fixture.db, tenantId))!;
+    return processMusuboBillingEvent({ db: fixture.db, tenantId, customerId: 'cus_one', billing, products: { core: 'prod_core', options: 'prod_options' },
+      event: { id, type, created, data: { object: { id: 'in_one', customer: 'cus_one', subscription: 'sub_one', status: paid ? 'paid' : 'open', currency: 'jpy',
+        amount_due: 7_000, amount_paid: paid, billing_reason: 'subscription_cycle', created: at, lines } } } } as never);
+  };
+  await send('failed', 'invoice.payment_failed', at + 60, 0);
+  expect((await getMusuboTenantBilling(fixture.db, tenantId))?.status).toBe('past_due');
+  await send('paid', 'invoice.paid', at + 120, 7_000);
+  await send('paid', 'invoice.paid', at + 120, 7_000);
+  await send('late', 'invoice.payment_failed', at + 30, 0);
+  expect(fixture.raw.prepare('SELECT status,amount_paid,options_yen FROM billing_invoices').all()).toEqual([{ status: 'paid', amount_paid: 7_000, options_yen: 1_100 }]);
+  expect((await getMusuboTenantBilling(fixture.db, tenantId))?.status).toBe('active');
+});
+
 it('無料期間の知らせと入金の知らせは、2つの料金を合わせた額と内訳を書く', async () => {
   const { fixture, env, change } = setup();
   await ensureMusuboCoreContract(env, tenantId);
@@ -146,7 +183,7 @@ it('1件の支払いで次の請求日まで進め、追加の料金の額を残
   const object = { id: 'in_one', customer: 'cus_one', subscription: 'sub_one', status: 'paid', currency: 'jpy', amount_due: 7_000, amount_paid: 7_000,
     billing_reason: 'subscription_cycle', created: period.start, lines: { data: [line('prod_options', 1_100), line('prod_core', 5_900)] } };
   fixture.raw.prepare("INSERT INTO billing_events (id,type,tenant_id,summary) VALUES ('evt','invoice.paid',?,'pending')").run(tenantId);
-  expect(await processMusuboBillingEvent({ db: fixture.db, tenantId, customerId: 'cus_one', billing, optionsProductId: 'prod_options',
+  expect(await processMusuboBillingEvent({ db: fixture.db, tenantId, customerId: 'cus_one', billing, products: { core: 'prod_core', options: 'prod_options' },
     event: { id: 'evt', type: 'invoice.paid', created: period.start + 60, data: { object } } })).toBe('completed');
   expect(fixture.raw.prepare('SELECT amount_paid,options_yen FROM billing_invoices').get()).toEqual({ amount_paid: 7_000, options_yen: 1_100 });
   expect(await getMusuboTenantBilling(fixture.db, tenantId)).toMatchObject({ status: 'active', next_monthly_charge_at: '2027-01-09' });

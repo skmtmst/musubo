@@ -42,7 +42,7 @@ async function apply(env: WorkerBindings, event: StripeEvent): Promise<'applied'
   await db.prepare('INSERT OR IGNORE INTO billing_events (id,type,tenant_id,summary) VALUES (?,?,?,?)')
     .bind(event.id, event.type, tenant.id, 'pending').run();
   const result = await processMusuboBillingEvent({ db, event, tenantId: tenant.id, customerId, billing,
-    optionsProductId: env.STRIPE_PRODUCT_MUSUBO_OPTIONS });
+    products: { core: env.STRIPE_PRODUCT_MUSUBO_CORE, options: env.STRIPE_PRODUCT_MUSUBO_OPTIONS } });
   if (result === 'completed' && event.type === 'customer.subscription.deleted') {
     await reportLostContract(env, tenant.id, stripeExpandableId(event.data.object.id));
   }

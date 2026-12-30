@@ -41,11 +41,17 @@ export function matchesRecurringTerms(subscription: StripeSubscription, input: P
   });
 }
 
-/** 1件にまとめた請求のうち、追加の料金の額。明細の商品が読めない時は null。 */
-export function invoiceOptionsYen(invoice: Pick<StripeInvoice, 'lines'>, productId: string | undefined): number | null {
+/**
+ * 1件にまとめた請求のうち、追加の料金の額。まとめた請求でない時と、明細の商品が読めない時は null。
+ * 明細に両方の商品があれば、いまの契約番号と違っても（解約の後・再開の途中でも）まとめた請求と分かる。
+ */
+export function invoiceOptionsYen(invoice: Pick<StripeInvoice, 'lines'>, products: { core?: string; options?: string }, combined: boolean): number | null {
   const lines = (invoice.lines?.data ?? []).map((line) => ({ amount: line.amount,
     // 通知の版によって、商品の入る場所が違う。
     product: stripeExpandableId(line.price?.product) ?? stripeExpandableId(line.pricing?.price_details?.product) }));
-  if (!productId || !lines.length || lines.some((line) => !line.product || !Number.isSafeInteger(line.amount))) return null;
-  return Math.max(0, lines.reduce((sum, line) => sum + (line.product === productId ? line.amount! : 0), 0));
+  if (!products.core || !products.options || !lines.length || lines.some((line) => !Number.isSafeInteger(line.amount)
+    || (line.product !== products.core && line.product !== products.options))) return null;
+  const options = lines.filter((line) => line.product === products.options);
+  if (!combined && (!options.length || options.length === lines.length)) return null;
+  return Math.max(0, options.reduce((sum, line) => sum + line.amount!, 0));
 }

@@ -21,7 +21,7 @@ const SYNC_BUDGET_MS = 55_000;
 
 export interface BillingInvoiceSyncEnv extends StripeEnv {
   DB: D1Database;
-  STRIPE_PRODUCT_MUSUBO_OPTIONS?: string;
+  STRIPE_PRODUCT_MUSUBO_OPTIONS?: string; STRIPE_PRODUCT_MUSUBO_CORE?: string;
 }
 
 export interface BillingInvoiceSyncResult {
@@ -120,8 +120,8 @@ export async function syncBillingInvoices(
         for (const invoice of page.data) {
           await upsertBillingInvoice(env.DB, {
             ...billingInvoiceInput(invoice, { tenantId: tenant.id, syncedAt }),
-            optionsYen: combinedId !== null && stripeInvoiceSubscriptionId(invoice) === combinedId
-              ? invoiceOptionsYen(invoice, env.STRIPE_PRODUCT_MUSUBO_OPTIONS) : null,
+            optionsYen: invoiceOptionsYen(invoice, { core: env.STRIPE_PRODUCT_MUSUBO_CORE, options: env.STRIPE_PRODUCT_MUSUBO_OPTIONS },
+              combinedId !== null && stripeInvoiceSubscriptionId(invoice) === combinedId),
           });
           imported += 1;
           tenantImported += 1;
