@@ -8,7 +8,7 @@
 - [デリバリーの結果が分からない注文の印と、確かめた結果の記録の修正履歴](release-log/unreleased/720-kenta-delivery-unknown-followup-1223.md)
 - [デリバリーの注文が二重に届くのを防ぐ修正履歴](release-log/unreleased/720-kenta-delivery-unknown-result-1223.md)
 - [外部部品の安全対策版への更新履歴](release-log/unreleased/720-kenta-deps-security.md)
-- [1件ずつ支払いを確定する窓の表示収まりの修正履歴](release-log/unreleased/0000-kenta-payout-confirm-layout.md)
+- [1件ずつ支払いを確定する窓の表示収まりの修正履歴](release-log/unreleased/739-kenta-payout-confirm-layout.md)
 - [認め直して却下し直した成果の、締めと差し引きの修正履歴](release-log/unreleased/737-kenta-payout-rereject.md)
 - [紹介者の成果を締めるときの対象の確かめの修正履歴](release-log/unreleased/737-kenta-payout-close-target.md)
 - [紹介者への支払いの確定した分の一覧の追加履歴](release-log/unreleased/737-kenta-payout-settled-list.md)
@@ -2495,15 +2495,15 @@
 - [過去の予約台帳の案内帯と見出しの間隔を整えた反映履歴](release-log/unreleased/720-kenta-rollback-guide-1228.md) — 反映履歴、確認 2026-12-28。
 - [予約の返金操作の権限表示と二重送信防止](release-log/unreleased/618-kenta-money-refund-lock-1221.md)
 - [顧客削除後の返金要対応の反映履歴](release-log/unreleased/614-kenta-money-purge-refund.md) — 反映履歴。
-- [手で取り消したマイルを認め直しで付け直さない反映履歴](release-log/unreleased/0000-kenta-manual-revoke-keep.md) — 反映履歴、確認 2026-12-26。
-- [取り消したマイルの内訳が残高とずれるのを直した反映履歴](release-log/unreleased/0000-kenta-mileage-lot-gap.md) — 反映履歴、確認 2026-12-26。
-- [結び替えの後のマイルの数え方をそろえた反映履歴](release-log/unreleased/0000-kenta-mileage-relink-owner.md) — 反映履歴、確認 2026-12-26。
-- [支払明細の知らせの状態・確定した支払いの入口・詳細の余白の反映履歴](release-log/unreleased/0000-kenta-payout-small-1226.md) — 反映履歴、確認 2026-12-26。
+- [手で取り消したマイルを認め直しで付け直さない反映履歴](release-log/unreleased/739-kenta-manual-revoke-keep.md) — 反映履歴、確認 2026-12-26。
+- [取り消したマイルの内訳が残高とずれるのを直した反映履歴](release-log/unreleased/739-kenta-mileage-lot-gap.md) — 反映履歴、確認 2026-12-26。
+- [結び替えの後のマイルの数え方をそろえた反映履歴](release-log/unreleased/739-kenta-mileage-relink-owner.md) — 反映履歴、確認 2026-12-26。
+- [支払明細の知らせの状態・確定した支払いの入口・詳細の余白の反映履歴](release-log/unreleased/739-kenta-payout-small-1226.md) — 反映履歴、確認 2026-12-26。
 
-- [保存済み支払明細の知らせを送り直す反映履歴](release-log/unreleased/0000-kenta-statement-notice-ready.md) — 反映履歴、確認 2026-12-30。
-- [紹介者一覧の所属範囲集計の反映履歴](release-log/unreleased/0000-kenta-affiliate-list-scope.md) — 反映履歴、確認 2026-12-30。
+- [保存済み支払明細の知らせを送り直す反映履歴](release-log/unreleased/739-kenta-statement-notice-ready.md) — 反映履歴、確認 2026-12-30。
+- [紹介者一覧の所属範囲集計の反映履歴](release-log/unreleased/739-kenta-affiliate-list-scope.md) — 反映履歴、確認 2026-12-30。
 
-- [マイルの取消・承認・名寄せの修正](release-log/unreleased/0000-kenta-mileage-consistency.md) — 更新履歴、確認 2026-12-30。
+- [マイルの取消・承認・名寄せの修正](release-log/unreleased/739-kenta-mileage-consistency.md) — 更新履歴、確認 2026-12-30。
 - [同じ締めの銀行用CSVの二重作成・書き出し防止の反映履歴](release-log/unreleased/737-kenta-payout-single-batch.md) — 反映履歴、確認 2026-12-24。
 - [差し引きの繰り越し・返す分と振込額の照合の反映履歴](release-log/unreleased/737-kenta-payout-carry.md) — 反映履歴、確認 2026-12-24。
 - [締めを止めている成果の一覧とやり直しの反映履歴](release-log/unreleased/737-kenta-payout-fix-entry.md) — 反映履歴、確認 2026-12-24。
