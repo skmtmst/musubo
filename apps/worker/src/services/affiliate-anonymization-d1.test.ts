@@ -7,7 +7,7 @@ let fixture:Awaited<ReturnType<typeof rewardDeletionFixture>>;
 afterEach(async()=>{await fixture?.mf.dispose();});
 async function remove(id:string){
  const friend=await fixture.db.prepare('SELECT line_account_id,line_platform_user_id FROM friends WHERE id=?').bind(id).first<{line_account_id:string;line_platform_user_id:string}>();
- return deleteCustomerData({DB:fixture.db},{kind:'friend_data',id,friendId:id,accountId:friend!.line_account_id,lineUserId:friend!.line_platform_user_id},'staff');
+ await expect(deleteCustomerData({DB:fixture.db},{kind:'friend_data',id,friendId:id,accountId:friend!.line_account_id,lineUserId:friend!.line_platform_user_id},'staff')).resolves.toMatchObject({deleted:true});
 }
 for(const customerFirst of [true,false])it(`紹介者とお客さまを${customerFirst?'顧客から':'紹介者から'}消しても金額と旧形式の成果を残す`,async()=>{
  fixture=await rewardDeletionFixture();const {db}=fixture;

@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { deletedCustomerWriteBoundary } from './deleted-customer-write.js';
 import type { Env } from '../worker-env.js';
 it('内部顧客を指定する個別操作を入口で拒否する',async()=>{
@@ -47,4 +47,17 @@ it('multipartの重複指定を拒否し署名受信以外の連携APIにも境�
  const form=new FormData();form.append('friendId','ordinary');form.append('friendId','deleted-customer:a');
  expect((await app.request('/api/action',{method:'POST',body:form})).status).toBe(404);
  expect((await app.request('/api/integrations/settings',{method:'POST',headers:{'content-type':'application/json'},body:'{"friendId":"deleted-customer:a"}'})).status).toBe(404);
+});
+
+it('画像と署名受信の本文を共通入口で複製しない',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',async c=>c.text(await c.req.text()));
+ const clone=vi.spyOn(Request.prototype,'clone');
+ try{
+  for(const [path,type] of [['/api/upload','image/png'],['/api/integrations/stripe/webhook','application/json'],['/api/integrations/eccube/events','application/json']]){
+   const body=' {"emoji":"😀"} ';
+   const response=await app.request(path,{method:'POST',headers:{'content-type':type,'content-length':String(100*1024*1024)},body});
+   expect(response.status).toBe(200);expect(await response.text()).toBe(body);
+  }
+  expect(clone).not.toHaveBeenCalled();
+ }finally{clone.mockRestore();}
 });
