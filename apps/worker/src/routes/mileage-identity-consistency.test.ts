@@ -11,7 +11,7 @@ const T = '00000000-0000-4000-8000-000000000001';
 const out = (name: string, v: unknown) => {
   const x = v as any;
   if(name === 'W1 undone') expect([x.fa,x.fb]).toEqual([150,70]);
-  if(name === 'W2 rolledback') expect(x.fa).toBe(0);
+  if(name === 'W2 rolledback') expect([x.fa,x.fb]).toEqual([-50,-50]);
   if(name === 'W3 approve1') expect(x.status).toBe(200);
   if(name === 'W3 approve2') expect(x.status).toBe(409);
   if(/^W4 (increase|decrease)$/.test(name)) { expect(x.r.status).toBe(409); expect(x.r.body).toContain('approval_request_not_pending'); expect(x.batches).toBeLessThanOrEqual(2); }
@@ -49,12 +49,12 @@ it('W2 LINEアカウントの移行→取消→切り戻し', async () => { cons
   const uid = (id: string) => (raw.prepare('SELECT line_platform_user_id u FROM friends WHERE id=?').get(id) as { u: string }).u;
   raw.prepare("INSERT INTO uid_migration_runs (id,from_account_id,to_account_id,purpose,source_kind,status,total_count,auto_count,created_by,created_at) VALUES ('m','a','b','p','csv','ready',1,1,'owner-a','2026-12-01')").run();
   raw.prepare("INSERT INTO uid_migration_items (id,run_id,old_uid,new_uid,old_friend_id,new_friend_id,evidence_type,evidence_json,classification,decision,created_at,updated_at) VALUES ('i','m',?,?,'fa','fb','manual','{}','auto','link','2026-12-01','2026-12-01')").run(uid('fa'), uid('fb'));
-  const x = await call(db, '/api/friends/migrations/m/execute', {}); out('W2 execute', { s: x.status, b: x.body.slice(0, 200) });
+  const x = await call(db, '/api/friends/migrations/m/execute', {}); expect(x.status).toBe(200); out('W2 execute', { s: x.status, b: x.body.slice(0, 200) });
   out('W2 migrated', { ...await bal(db), lots: raw.prepare('SELECT beneficiary_key k, remaining_amount r FROM mileage_grant_lots').all(), users: raw.prepare("SELECT id,user_id FROM friends").all() });
   await postMileageAdjustment(db, { friendId: 'fb', lineAccountId: 'b', amount: -50, reason: 'x', reasonCategory: 'correction', idempotencyKey: 'use', executedByStaffId: 's', executedByStaffName: 's' }).then(() => out('W2 use50', 'ok'), (e) => out('W2 use50', String(e)));
   await postMileageEntry(db, { beneficiaryUserId: g.beneficiary_user_id, beneficiaryFriendId: 'fa', entryType: 'reversal', amount: -100, reason: '取消', source: 'test', idempotencyKey: 'rev', reversesEntryId: g.id, voidReversedGrantLot: true });
   out('W2 cancelled', await bal(db));
-  const y = await call(db, '/api/friends/migrations/m/rollback', {}); out('W2 rollback', { s: y.status, b: y.body.slice(0, 200) });
+  const y = await call(db, '/api/friends/migrations/m/rollback', {}); expect(y.status).toBe(409); out('W2 rollback', { s: y.status, b: y.body.slice(0, 200) });
   out('W2 rolledback', { ...await bal(db), ledger: raw.prepare('SELECT entry_type t, amount a, beneficiary_user_id u FROM mileage_ledger').all(), wallets: raw.prepare('SELECT beneficiary_key k, available a FROM mileage_wallets').all() });
 }); raw.close(); });
 

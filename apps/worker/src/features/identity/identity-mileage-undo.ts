@@ -36,10 +36,14 @@ export async function prepareMileageUndo(db: D1Database, candidate: string, uid:
     const guard = `NOT EXISTS(SELECT 1 FROM mileage_grant_lots WHERE beneficiary_key=? AND remaining_amount>0)`;
     return {guard,binds:['user:'+uid],restore:()=>[]};
   }
+  return prepareMileageSnapshotUndo(db, record, uid, friends);
+}
+
+export function prepareMileageSnapshotUndo(db: D1Database, record: {id:string;before_json:string;after_json:string}, uid:string, friends:string[]) {
   // 自分の復元で条件が変わるため、判定のINSERTだけで検査し、残りはその判定の印で守る。
   const guard = `(${mileageSnapshotSql(Boolean(JSON.parse(record.after_json).keys))}) = ?`;
   const binds = [uid,...friends,record.after_json];
-  return {guard,binds,restore:(won,wonBinds)=> {
+  return {guard,binds,restore:(won:string,wonBinds:unknown[])=> {
     const before = JSON.parse(record.before_json) as {friends:{id:string;uid:string|null}[];lots:{id:string;key:string}[];wallets:{program:string;key:string;available:number;pending:number}[]};
     const statements: D1PreparedStatement[]=[];
     for (const friend of before.friends) {
