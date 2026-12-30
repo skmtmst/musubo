@@ -1090,6 +1090,7 @@ export async function listAffiliateStatementsForSelf(
     `SELECT * FROM affiliate_statements
       WHERE organization_id = ? AND line_account_id = ? AND affiliate_id = ?
         AND status = 'generated'
+        AND EXISTS(SELECT 1 FROM affiliates a WHERE a.id=affiliate_statements.affiliate_id AND substr(a.code,1,18)<>'deleted-affiliate:')
       ORDER BY created_at DESC, id DESC`,
   ).bind(input.tenantId, input.lineAccountId, input.affiliateId).all<StatementRow>();
   return rows.results.map(affiliateStatement);
@@ -1109,6 +1110,7 @@ export async function getAffiliateStatementDownload(
   const row = await db.prepare(
     `SELECT * FROM affiliate_statements
       WHERE id = ? AND organization_id = ? AND line_account_id = ? AND affiliate_id = ?
+        AND EXISTS(SELECT 1 FROM affiliates a WHERE a.id=affiliate_statements.affiliate_id AND substr(a.code,1,18)<>'deleted-affiliate:')
         AND status = 'generated' AND expires_at IS NOT NULL AND expires_at > ?`,
   ).bind(
     input.statementId, input.tenantId, input.lineAccountId, input.affiliateId,
