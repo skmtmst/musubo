@@ -637,7 +637,7 @@ describe('保存内容の照合と再確認', () => {
     const saved = makeDetail({ id: 'saved', lockVersion: 1, treatmentSummary: '最初の本文', bookingId: null, photos: [] })
     mocks.create.mockRejectedValueOnce(new ApiError(503, 'timeout'))
       .mockRejectedValueOnce(new ApiError(409, 'conflict', 'idempotency_conflict'))
-      .mockResolvedValueOnce({ success: true, data: { chart: saved, replayed: true } })
+      .mockImplementationOnce(async (_friend, input) => ({ success: true, data: { chart: { ...saved, ...input }, replayed: true } }))
     mocks.update.mockResolvedValue({ success: true, data: { chart: saved } })
     render(<Host />)
     await screen.findByDisplayValue('最新の来店の施術')

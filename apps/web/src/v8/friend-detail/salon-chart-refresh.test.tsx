@@ -496,7 +496,7 @@ describe('読み直しと保存内容の保護', () => {
     mocks.create.mockImplementation(async (_f: string, p: { treatmentSummary: string }) => { n += 1
       if (n === 1) throw new ApiError(503, 'x'); if (n === 2) throw new ApiError(429, 'x')
       if (p.treatmentSummary !== '本文1') throw new ApiError(409, 'x', 'idempotency_conflict')
-      return { success: true, data: { chart: makeDetail({ id: 'saved', lockVersion: 1, treatmentSummary: '本文1', bookingId: null, photos: [] }), replayed: true } } })
+      return { success: true, data: { chart: makeDetail({ id: 'saved', lockVersion: 1, bookingId: null, photos: [], ...p }), replayed: true } } })
     for (const v of ['本文1', '本文2', '本文3']) { fireEvent.change(screen.getByPlaceholderText(NEW_PLACEHOLDER), { target: { value: v } }); await save() }
     expect(texts()).toContain('保存済みのカルテを確認しました')
     expect(screen.queryByRole('button', { name: 'この予約のカルテを開く' })).toBeNull()
@@ -559,7 +559,7 @@ it('照合した保存先で編集を続ける時は予約を開く操作を外�
   await save()
   expect(screen.getByRole('button', { name: 'この予約のカルテを開く' })).toBeTruthy()
   // 予約の照合先を持つ状態から、同じ保存の再送結果で編集へ移る。
-  mocks.create.mockRejectedValueOnce(new ApiError(409, 'exists', 'idempotency_conflict')).mockResolvedValueOnce({ success: true, data: { chart: stored, replayed: true } })
+  mocks.create.mockRejectedValueOnce(new ApiError(409, 'exists', 'idempotency_conflict')).mockImplementationOnce(async (_friend, input) => ({ success: true, data: { chart: { ...stored, ...input }, replayed: true } }))
   fireEvent.change(screen.getByPlaceholderText(NEW_PLACEHOLDER), { target: { value: '追記本文' } }); await save()
   expect(screen.getByDisplayValue('追記本文')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'この予約のカルテを開く' })).toBeNull()

@@ -488,7 +488,7 @@ describe('カルテの下書きと保存結果', () => {
       const body = JSON.stringify(input)
       if (receipt === null) { receipt = body; throw new ApiError(503, 'x') }
       if (receipt !== body) throw new ApiError(409, 'x', 'idempotency_conflict')
-      return { success: true, data: { chart: saved, replayed: true } }
+      return { success: true, data: { chart: { ...saved, ...(input as Partial<SalonChartDetail>) }, replayed: true } }
     })
     render(<Host />); const box = await startNew()
     fireEvent.change(box, { target: { value: '1回目' } }); await save()
@@ -504,7 +504,7 @@ describe('カルテの下書きと保存結果', () => {
   it('照合で更新に移った後、［この予約のカルテを開く］が効かないまま残らない', async () => {
     serverLikeOverview()
     const saved = makeDetail({ id: 'saved', treatmentSummary: '最初', bookingId: 'bk-old', photos: [], lockVersion: 1 })
-    mocks.create.mockRejectedValueOnce(new ApiError(503, 'x')).mockRejectedValueOnce(new ApiError(409, 'x', 'idempotency_conflict')).mockResolvedValueOnce({ success: true, data: { chart: saved, replayed: true } })
+    mocks.create.mockRejectedValueOnce(new ApiError(503, 'x')).mockRejectedValueOnce(new ApiError(409, 'x', 'idempotency_conflict')).mockImplementationOnce(async (_friend, input) => ({ success: true, data: { chart: { ...saved, ...input }, replayed: true } }))
     render(<Host bookingId="bk-old" />); const box = await screen.findByPlaceholderText(NEW_PLACEHOLDER)
     fireEvent.change(box, { target: { value: '最初' } }); await save()
     mocks.overview.mockResolvedValue({ success: true, data: makeOverview({ selectedChart: saved, items: listItems }) })
@@ -606,7 +606,7 @@ describe('カルテの下書きと保存結果', () => {
       const body = JSON.stringify(input)
       if (!receipts.has(key)) { receipts.set(key, body); throw new ApiError(503, 'timeout') }
       if (receipts.get(key) !== body) throw new ApiError(409, 'conflict', 'idempotency_conflict')
-      return { success: true, data: { chart: saved, replayed: true } }
+      return { success: true, data: { chart: { ...saved, ...(input as Partial<SalonChartDetail>) }, replayed: true } }
     })
     render(<Host />)
     const box = await startNew()

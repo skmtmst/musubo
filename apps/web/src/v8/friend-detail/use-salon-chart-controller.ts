@@ -76,6 +76,17 @@ function extractConflictRecord(error: unknown): { currentRecord: SalonChartDetai
   return { currentRecord, updatedAt }
 }
 
+function matchesSubmittedChart(chart: SalonChartDetail, payload: Parameters<typeof salonChartsApi.create>[1]): boolean {
+  const actual = {
+    bookingId: chart.bookingId, staffId: chart.staffId, visitDate: chart.visitDate,
+    visitTimeLabel: chart.visitTimeLabel, menuSummary: chart.menuSummary,
+    visibilityScope: chart.visibilityScope, treatmentSummary: chart.treatmentSummary,
+    formulaNote: chart.formulaNote, nextProposal: chart.nextProposal, cautionNote: chart.cautionNote,
+    photos: chart.photos.map(photo => ({ id: photo.id, caption: photo.caption })),
+  }
+  return Object.entries(actual).every(([key, value]) => JSON.stringify(value) === JSON.stringify(payload[key as keyof typeof payload]))
+}
+
 export function useSalonChartController({
   friendId,
   accountId,
@@ -142,6 +153,7 @@ export function useSalonChartController({
   const requestSeqRef = useRef(0)
   const selectionSeqRef = useRef(0)
   const [overviewRefreshError, setOverviewRefreshError] = useState(false)
+  const [overviewRefreshing, setOverviewRefreshing] = useState(false)
 
   const formErrors = useSaveFormErrors()
   const formErrorsRef = useRef(formErrors)
@@ -171,6 +183,7 @@ export function useSalonChartController({
     idempotencyKeyRef.current = newIdempotencyKey()
 
     setOverviewRefreshError(false)
+    setOverviewRefreshing(false)
     setRecoveryChartId(null)
     createAttemptRef.current = null
     setRenderedGeneration(currentGeneration)
@@ -321,7 +334,8 @@ export function useSalonChartController({
       overviewAbortRef.current = controller
       const seq = ++requestSeqRef.current
       const selectionSeq = selectionSeqRef.current
-      setOverviewRefreshError(false)
+      setOverviewRefreshing(true)
+      setLoadingMore(false)
       const generationAtStart = scopeRef.current.generation
       const requestedAccountId = accountId
 
@@ -362,6 +376,7 @@ export function useSalonChartController({
           setOverview(res.data)
           onOverviewMetaRef.current?.({ hasAnyContent: res.data.hasAnyContent, exactChartCount: !res.data.paging.hasMore ? res.data.items.length : undefined, readOnly: res.data.permissions.readOnly })
         } else applyOverviewResponse(res.data)
+        setOverviewRefreshError(false)
         setLoadStatus('ready')
       } catch (caught) {
         if (
@@ -376,6 +391,8 @@ export function useSalonChartController({
         if (target?.silent) { setOverviewRefreshError(true); return }
         setLoadError(caught)
         setLoadStatus('error')
+      } finally {
+        if (seq === requestSeqRef.current && generationAtStart === scopeRef.current.generation) setOverviewRefreshing(false)
       }
     },
     [friendId, accountId, applyOverviewResponse],
@@ -826,6 +843,11 @@ export function useSalonChartController({
           setSaveError(res.error || 'カルテを保存できませんでした。もう一度お試しください。')
           return
         }
+        if (res.data.replayed && !matchesSubmittedChart(res.data.chart, payload)) {
+          conflictChartRef.current = res.data.chart
+          conflict.mark(res.data.chart.updatedAt)
+          return
+        }
         updateAttemptRef.current = null
         conflict.clear()
         setEditorMode({ kind: 'edit', chart: res.data.chart })
@@ -904,7 +926,7 @@ export function useSalonChartController({
             const replay = await salonChartsApi.create(friendId, createAttemptRef.current, idempotencyKeyRef.current, { accountId })
             if (!mountedRef.current || generationAtStart !== scopeRef.current.generation) return
             if (replay.success) {
-              if (replay.data.chart.lockVersion !== 1) {
+              if (!matchesSubmittedChart(replay.data.chart, createAttemptRef.current)) {
                 conflictChartRef.current = replay.data.chart
                 conflict.mark(replay.data.chart.updatedAt)
                 return
@@ -1003,6 +1025,9 @@ export function useSalonChartController({
       }
       setArchiveDialogOpen(false)
       conflict.clear()
+      setEditorMode({ kind: 'status_message', title: 'このカルテは保管されました', description: '左の来店履歴からほかのカルテを選ぶか、新しく来店を追加してください。' })
+      setActiveListChartId(null)
+      setOverview(prev => prev ? { ...prev, items: prev.items.filter(item => item.id !== targetRecord.id) } : prev)
       notifyToast('カルテを保管しました', { tone: 'success' })
       clearUrlTarget()
       await loadFirstPage({ chartId: null, bookingId: null, reload: true, silent: true })
@@ -1051,6 +1076,7 @@ export function useSalonChartController({
   return {
     recoveryChartId,
     overviewRefreshError,
+    overviewRefreshing,
     loadStatus,
     loadError,
     overview,

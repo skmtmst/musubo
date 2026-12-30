@@ -160,6 +160,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
     retryPhoto,
     staffPickerItems,
     overviewRefreshError,
+    overviewRefreshing,
     loadFirstPage,
     handleResetDraft,
     executeNavigation,
@@ -272,7 +273,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
         お客さまのLINE・予約画面には一切表示されません。予約の詳細画面の「この予約のカルテを開く」からも、該当日の記録が直接開きます。
       </Notice>
 
-      {overviewRefreshError ? <ListState kind="error" title="一覧と毎回の注意を最新にできていません" onRetry={() => void loadFirstPage({ reload: true, silent: true, preserveDraft: true })} /> : null}
+      {overviewRefreshError ? <ListState kind="error" title="一覧と毎回の注意を最新にできていません" action={<Button variant="secondary" disabled={overviewRefreshing} onClick={() => void loadFirstPage({ reload: true, silent: true, preserveDraft: true })}>{overviewRefreshing ? '読み込み中…' : 'もう一度読み込む'}</Button>} /> : null}
       <div className={styles.columns}>
         {/* 左列（320px）：毎回の注意（固定）＋ 来店履歴 */}
         <div className={styles.leftRail}>
