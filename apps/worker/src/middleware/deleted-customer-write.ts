@@ -51,6 +51,7 @@ export const deletedCustomerWriteBoundary: MiddlewareHandler<Env> = async(c,next
  if(path.some(isDeletedCustomerId) || Array.from(new URL(c.req.url).searchParams).some(([key,value])=>containsInternalFriend(value,key)))return c.json({success:false,error:'友だちが見つかりません'},404);
  // 外部署名の本文は各受け口の上限と検証に任せ、共通入口では消費しない。
  if(SIGNED_BODY_PATHS.has(c.req.path) || /^\/api\/(?:conversions\/ingest\/[^/]+|webhooks\/incoming\/[^/]+\/receive|booking\/payments\/webhook\/[^/]+|restaurant-test\/delivery\/webhooks\/[^/]+)$/.test(c.req.path))return next();
+ if(c.req.raw.body===null)return next();
  const contentType=(c.req.header('content-type') ?? '').toLowerCase();
  const multipart=/multipart\/form-data/.test(contentType);
  const form=multipart || /application\/x-www-form-urlencoded/.test(contentType);
@@ -68,17 +69,20 @@ export const deletedCustomerWriteBoundary: MiddlewareHandler<Env> = async(c,next
    if(size>limit){void reader.cancel();return c.json({success:false,error:'本文が大きすぎます'},413);}
    if(multipart)chunks.push(part.value);else text+=decoder.decode(part.value,{stream:true});
   }
-  if(!multipart){text+=decoder.decode();c.req.bodyCache.text=Promise.resolve(text);}
+  // 読み終えた元のストリームを置き換え、rawを読む既存の検証にも同じ本文を渡す。
+  reader?.releaseLock();
+  if(!multipart){text+=decoder.decode();c.req.raw=new Request(c.req.raw,{body:text});}
   if(multipart){
    const bytes=new Uint8Array(size);let offset=0;
    for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
    chunks.length=0;
-   c.req.bodyCache.arrayBuffer=Promise.resolve(bytes.buffer);
+   c.req.raw=new Request(c.req.raw,{body:bytes});
    const data=await new Response(bytes,{headers:{'content-type':c.req.header('content-type')!}}).formData().catch(()=>null);
    body=data?Array.from(data,([key,value])=>({[key]:value})):null;
   }else if(form)body=Array.from(new URLSearchParams(text),([key,value])=>({[key]:value}));
   else try{body=JSON.parse(text);}catch{body=null;}
  }
  if(containsInternalFriend(body))return c.json({success:false,error:'友だちが見つかりません'},404);
+ body=null;
  await next();
 };

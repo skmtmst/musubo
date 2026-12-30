@@ -33,6 +33,9 @@ it('支払済みの登録名だけ明細に残し、口座と自由記述を消�
  const statement=raw.prepare("SELECT snapshot_json,pdf_object_key FROM affiliate_statements WHERE affiliate_id='person-0-affiliate'").get() as {snapshot_json:string;pdf_object_key:string};
  expect(JSON.parse(statement.snapshot_json)).toMatchObject({affiliateName:'Registered',totalAmount:900,periodFrom:'2026-01-01'});
  expect(statement.snapshot_json).not.toContain('PRIVATE');expect(statement.pdf_object_key).toBe('');
+ raw.exec("UPDATE affiliate_payout_results SET paid_amount_minor=100 WHERE affiliate_id='person-0-affiliate'");
+ await db.batch(anonymizeAffiliates(db,[{id:'person-0-affiliate',name:'Registered',code:'deleted-affiliate:person-0-affiliate',tenant_id:'fixture-tenant',line_account_id:'fixture-account'}]));
+ expect(JSON.parse((raw.prepare("SELECT snapshot_json FROM affiliate_statements WHERE affiliate_id='person-0-affiliate'").get() as {snapshot_json:string}).snapshot_json).affiliateName).toBe('');
  expect(raw.prepare("SELECT external_reference FROM affiliate_payout_results WHERE affiliate_id='person-0-affiliate'").get()).toEqual({external_reference:null});
 });
 it('削除前の知らせは入金済みを除き未払いを示す',async()=>{

@@ -5,7 +5,8 @@ export function anonymizeAffiliates(db:D1Database, rows:Array<Record<string,unkn
   const id=String(affiliate.id), code=`deleted-affiliate:${id}`;
   // 旧形式も成果の会社と店が一致する場合だけ番号を補う。
   statements.push(db.prepare(`UPDATE conversion_events SET affiliate_id=?1 WHERE affiliate_id IS NULL AND affiliate_code=?2
-    AND tenant_id=?3 AND EXISTS(SELECT 1 FROM conversion_points cp WHERE cp.id=conversion_events.conversion_point_id AND cp.line_account_id=?4)`).bind(id,affiliate.code,affiliate.tenant_id,affiliate.line_account_id));
+    AND (tenant_id IS NULL OR tenant_id=?3) AND EXISTS(SELECT 1 FROM conversion_points cp JOIN line_accounts la ON la.id=cp.line_account_id WHERE cp.id=conversion_events.conversion_point_id AND cp.line_account_id=?4 AND la.tenant_id=?3)
+    AND NOT EXISTS(SELECT 1 FROM affiliate_reward_calculations calc WHERE calc.conversion_event_id=conversion_events.id AND (calc.affiliate_id<>?1 OR calc.organization_id<>?3 OR calc.line_account_id<>?4))`).bind(id,affiliate.code,affiliate.tenant_id,affiliate.line_account_id));
   statements.push(db.prepare(`UPDATE conversion_events SET affiliate_code=?2 WHERE affiliate_id=?1`).bind(id,code));
   statements.push(db.prepare(`UPDATE conversion_events SET attributed_ref_code='deleted-affiliate-link:' || (SELECT id FROM affiliate_links WHERE ref_code=conversion_events.attributed_ref_code AND affiliate_id=?1)
     WHERE affiliate_id=?1 AND attributed_ref_code IN (SELECT ref_code FROM affiliate_links WHERE affiliate_id=?1)`).bind(id));

@@ -74,3 +74,9 @@ it('3枚分の画像本文を下流へ渡しRequestを複製しない',async()=>
   expect(clone).not.toHaveBeenCalled();
  }finally{clone.mockRestore();}
 });
+
+it('本文のない操作は本文のないまま下流へ渡す',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);
+ app.post('*',c=>c.json({empty:c.req.raw.body===null}));
+ expect(await (await app.request('/api/action',{method:'POST',headers:{'content-type':'application/json'}})).json()).toEqual({empty:true});
+});

@@ -1,3 +1,4 @@
+import {deletedCustomerWriteBoundary} from '../middleware/deleted-customer-write.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
@@ -61,6 +62,7 @@ function app(staff: AuthenticatedStaff) {
     c.set('staff', staff);
     return next();
   });
+  instance.use('*',deletedCustomerWriteBoundary);
   instance.route('/', hqBanners);
   return instance;
 }
@@ -1018,4 +1020,10 @@ it('残り容量が画像1枚の上限未満なら有料生成の前に止める
   openai.generate.mockResolvedValue({bytes:JPEG,mimeType:'image/jpeg'});
   expect((await call('POST',`/api/hq/banners/generations/${generation.id}/run`)).status).toBe(409);
   expect(openai.generate).not.toHaveBeenCalled();
+});
+
+it.each([0,1])('バナーの画像上限ちょうどと1byte超過 %s',async extra=>{
+ const project=await createProject();const bytes=Buffer.alloc(10*1024*1024+extra);bytes.set(PNG);
+ const response=await call('POST',`/api/hq/banners/projects/${project.id}/uploads`,{filename:'limit.png',mimeType:'image/png',data:bytes.toString('base64')});
+ expect(response.status).toBe(extra?413:201);if(extra)expect(await response.text()).not.toContain('本文が大きすぎます');
 });
