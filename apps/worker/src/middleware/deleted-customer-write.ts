@@ -54,6 +54,7 @@ export const deletedCustomerWriteBoundary: MiddlewareHandler<Env> = async(c,next
  if(c.req.raw.body===null)return next();
  const contentType=(c.req.header('content-type') ?? '').toLowerCase();
  const multipart=/multipart\/form-data/.test(contentType);
+ const byteBody=multipart || !contentType;
  const form=multipart || /application\/x-www-form-urlencoded/.test(contentType);
  const json=!contentType || /application\/(?:[a-z0-9.+-]+\+)?json|text\/plain/.test(contentType);
  let body:unknown=null;
@@ -67,18 +68,20 @@ export const deletedCustomerWriteBoundary: MiddlewareHandler<Env> = async(c,next
    const part=await reader.read();if(part.done)break;
    size+=part.value.byteLength;
    if(size>limit){void reader.cancel();return c.json({success:false,error:'本文が大きすぎます'},413);}
-   if(multipart)chunks.push(part.value);else text+=decoder.decode(part.value,{stream:true});
+   if(byteBody)chunks.push(part.value);else text+=decoder.decode(part.value,{stream:true});
   }
   // 読み終えた元のストリームを置き換え、rawを読む既存の検証にも同じ本文を渡す。
   reader?.releaseLock();
-  if(!multipart){text+=decoder.decode();c.req.raw=new Request(c.req.raw,{body:text});}
-  if(multipart){
+  if(!byteBody){text+=decoder.decode();c.req.raw=new Request(c.req.raw,{body:text});}
+  if(byteBody){
    const bytes=new Uint8Array(size);let offset=0;
    for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
    chunks.length=0;
    c.req.raw=new Request(c.req.raw,{body:bytes});
-   const data=await new Response(bytes,{headers:{'content-type':c.req.header('content-type')!}}).formData().catch(()=>null);
-   body=data?Array.from(data,([key,value])=>({[key]:value})):null;
+   if(multipart){
+    const data=await new Response(bytes,{headers:{'content-type':c.req.header('content-type')!}}).formData().catch(()=>null);
+    body=data?Array.from(data,([key,value])=>({[key]:value})):null;
+   }else try{body=JSON.parse(new TextDecoder().decode(bytes));}catch{body=null;}
   }else if(form)body=Array.from(new URLSearchParams(text),([key,value])=>({[key]:value}));
   else try{body=JSON.parse(text);}catch{body=null;}
  }

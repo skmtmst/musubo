@@ -80,3 +80,16 @@ it('本文のない操作は本文のないまま下流へ渡す',async()=>{
  app.post('*',c=>c.json({empty:c.req.raw.body===null}));
  expect(await (await app.request('/api/action',{method:'POST',headers:{'content-type':'application/json'}})).json()).toEqual({empty:true});
 });
+
+it('種類の見出しがない本文をバイトのまま渡す',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',async c=>new Response(await c.req.arrayBuffer()));
+ const bytes=new Uint8Array([137,80,78,71,255,0,239,187,191]);
+ const response=await app.request('/api/images',{method:'POST',body:bytes});
+ expect(response.status).toBe(200);expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+});
+
+it('見出しのないJSONバイトでも内部顧客への操作を拒否する',async()=>{
+ const app=new Hono<Env>();let writes=0;app.use('*',deletedCustomerWriteBoundary);app.post('*',c=>{writes++;return c.json({ok:true})});
+ const response=await app.request('/api/action',{method:'POST',body:new TextEncoder().encode('{"friendId":"deleted-customer:a"}')});
+ expect(response.status).toBe(404);expect(writes).toBe(0);
+});
