@@ -317,11 +317,17 @@ export type {
   AffiliatePaymentSummary,
   AffiliateArchiveImpact,
   AffiliateSettlementPreview,
+  AffiliateSettlementRecord,
   AffiliateAccountSettlementPreview,
+  AffiliateApprovalNotice,
+  AffiliateUnsyncedReward,
+  AffiliateUnsyncedRewards,
   AffiliateSettlementResume,
   AffiliateAccountSettlementResult,
   AffiliatePayoutBatch,
   AffiliateStatement,
+  AffiliateStatementLinkProblem,
+  AffiliateStatementNoticeResult,
 } from './types/affiliates'
 export type {
   ConversionDefinitionStatus,

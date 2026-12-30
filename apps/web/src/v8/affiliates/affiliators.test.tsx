@@ -16,7 +16,7 @@ vi.hoisted(() => {
 })
 
 const folderList = vi.hoisted(() => vi.fn())
-const role = vi.hoisted(() => ({ manage: true }))
+const role = vi.hoisted(() => ({ manage: true, account: 'account-a' }))
 const updateAffiliate = vi.hoisted(() => vi.fn())
 const affiliatesList = vi.hoisted(() => vi.fn())
 const allReport = vi.hoisted(() => vi.fn())
@@ -61,7 +61,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 vi.mock('@/contexts/account-context', () => ({
-  useAccount: () => ({ selectedAccountId: 'account-a', accounts: [{ id: 'account-a', name: '本店' }], loading: false }),
+  useAccount: () => ({ selectedAccountId: role.account, accounts: [{ id: 'account-a', name: '本店' }, { id: 'account-b', name: '二号店' }], loading: false }),
 }))
 
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
@@ -73,6 +73,8 @@ vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('
 
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import AffiliatesV8 from './affiliates'
+import { resetReferralMarks } from './referral-marks'
+import { ApiError } from '@/lib/api'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -99,6 +101,7 @@ beforeEach(() => {
   updateAffiliate.mockReset().mockResolvedValue({ success: true })
   folderList.mockResolvedValue({success:true,data:[{id:'f1',name:'紹介の仲間',color:'#228b22',kind:'affiliate',accountId:'account-a',displayOrder:0}]})
   role.manage = true
+  role.account = 'account-a'
   verifiedStaffRole('owner')
   affiliatesList.mockResolvedValue({ success: true, data: affiliates })
   allReport.mockResolvedValue({ success: true, data: report })
@@ -110,6 +113,7 @@ beforeEach(() => {
   root = createRoot(host)
 })
 
+afterEach(() => { resetReferralMarks() })
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
@@ -149,7 +153,7 @@ describe('V8 アフィリエイター', () => {
 
 it('止めた紹介者は確認後に再開し、失敗した理由を窓に残す', async () => {
   affiliatesList.mockResolvedValue({ success: true, data: [{ ...affiliates[0], isActive: false }] })
-  updateAffiliate.mockRejectedValue(new Error('offline'))
+  updateAffiliate.mockRejectedValue(new ApiError(409, 'ほかの人が先に変更しました'))
   await render()
   fireEvent.click(screen.getByRole('button', { name: /少ない人.*操作/ }))
   fireEvent.click(screen.getByRole('menuitem', { name: '紹介を再開する' }))
@@ -157,6 +161,133 @@ it('止めた紹介者は確認後に再開し、失敗した理由を窓に残�
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '紹介を再開する', exact: true }))
   await waitFor(() => expect(updateAffiliate).toHaveBeenCalledWith('af-1', { isActive: true }))
   await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('紹介を再開できませんでした'))
+})
+
+describe('紹介の再開で返事が無かった時', () => {
+  const stopped = { success: true, data: [{ ...affiliates[0], isActive: false }] }
+  const resume = async () => {
+    affiliatesList.mockResolvedValue(stopped)
+    await render()
+    fireEvent.click(screen.getByRole('button', { name: /少ない人.*操作/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '紹介を再開する' }))
+    return () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '紹介を再開する', exact: true }))
+  }
+
+  it.each([
+    ['通信の途切れ', () => new TypeError('Failed to fetch')],
+    ['サーバーの不調', () => new ApiError(503, '一時的な不調')],
+  ])('%s でまだ停止中なら、失敗と言わずに今の状態を出して押し直せる', async (_name, cause) => {
+    const press = await resume()
+    updateAffiliate.mockRejectedValueOnce(cause())
+    press()
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('再開できたか確認できなかったため、一覧を読み直しました。今は停止中です'))
+    expect(screen.getByRole('dialog').textContent).not.toContain('再開できませんでした')
+    press()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(updateAffiliate).toHaveBeenCalledTimes(2)
+  })
+
+  it('一覧で再開済みと分かれば窓を閉じ、もう一度送らない', async () => {
+    const press = await resume()
+    updateAffiliate.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    affiliatesList.mockResolvedValue({ success: true, data: [affiliates[0]] })
+    press()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.body.textContent).not.toContain('再開できませんでした')
+    expect(updateAffiliate).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: /少ない人.*操作/ }))
+    expect(screen.getByRole('menuitem', { name: '紹介を止める' })).toBeTruthy()
+  })
+
+  it('一覧も読めなければ、確認できないことだけを出す', async () => {
+    const press = await resume()
+    updateAffiliate.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    affiliatesList.mockRejectedValue(new TypeError('Failed to fetch'))
+    press()
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('再開できたか確認できません。一覧も読み直せませんでした'))
+    expect(screen.getByRole('dialog').textContent).not.toContain('再開できませんでした')
+    expect(screen.getByRole('dialog').textContent).not.toContain('失敗')
+  })
+
+  it('再開の結果も一覧も読めない時は同じ窓で再送できない', async () => {
+    const press = await resume()
+    updateAffiliate.mockRejectedValue(new TypeError('Failed to fetch'))
+    affiliatesList.mockRejectedValue(new TypeError('Failed to fetch'))
+    press()
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('再開できたか確認できません。一覧も読み直せませんでした'))
+    press()
+    expect(updateAffiliate).toHaveBeenCalledTimes(1)
+  })
+
+  it('窓の外で始めた一覧の読み取りが返っても、押せる状態に戻さない', async () => {
+    const press = await resume()
+    const releases: Array<(value: unknown) => void> = []
+    updateAffiliate.mockRejectedValue(new TypeError('Failed to fetch'))
+    affiliatesList.mockImplementation(() => new Promise((resolve) => { releases.push(resolve) }))
+    press()
+    await waitFor(() => expect(releases).toHaveLength(2))
+    await act(async () => { releases[0]!(stopped) })
+    expect((within(screen.getByRole('dialog')).getByRole('button', { name: '紹介を再開する', exact: true }) as HTMLButtonElement).disabled).toBe(true)
+    press()
+    expect(updateAffiliate).toHaveBeenCalledTimes(1)
+  })
+
+  it('店を替えて元の店へ戻っても、開いていた再開の窓は閉じたままにする', async () => {
+    const press = await resume()
+    for (const account of ['account-b', 'account-a']) {
+      role.account = account
+      await render()
+    }
+    if (screen.queryByRole('dialog')) press()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(updateAffiliate).not.toHaveBeenCalled()
+  })
+
+  it('再開の窓を開いた後に店を替えたら、古い店の紹介者へ送らない', async () => {
+    const press = await resume()
+    role.account = 'account-b'
+    affiliatesList.mockResolvedValue({success:true,data:[]})
+    await render()
+    const dialog = screen.queryByRole('dialog')
+    if (dialog) press()
+    expect(updateAffiliate).not.toHaveBeenCalled()
+  })
+
+
+  it('結果も一覧も読めず窓を閉じて開き直しても、古い行から再開を送らない', async () => {
+    const press = await resume()
+    updateAffiliate.mockRejectedValue(new TypeError('Failed to fetch'))
+    affiliatesList.mockRejectedValue(new TypeError('Failed to fetch'))
+    press()
+    await waitFor(()=>expect(screen.getByRole('dialog').textContent).toContain('一覧も読み直せませんでした'))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'キャンセル'}))
+    await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('button',{name:/少ない人.*操作/}))
+    fireEvent.click(screen.getByRole('menuitem',{name:'紹介を再開する'}))
+    press()
+    expect(updateAffiliate).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('一覧も読み直せませんでした'))
+
+    /* 店を切り替えて戻っても残り、一覧で分かった時だけ押せる形に戻る。 */
+    for (const account of ['account-b', 'account-a']) { role.account = account; affiliatesList.mockResolvedValueOnce(stopped); await render() }
+    affiliatesList.mockResolvedValue(stopped)
+    if (!screen.queryByRole('dialog')) {
+      fireEvent.click(screen.getByRole('button', { name: /少ない人.*操作/ }))
+      fireEvent.click(screen.getByRole('menuitem', { name: '紹介を再開する' }))
+    }
+    await waitFor(() => expect((within(screen.getByRole('dialog')).getByRole('button', { name: '紹介を再開する', exact: true }) as HTMLButtonElement).disabled).toBe(false))
+    expect(updateAffiliate).toHaveBeenCalledTimes(1)
+  })
+
+  it('再開の窓を開いた後に閲覧のみになったら送らない', async () => {
+    const press = await resume()
+    role.manage = false
+    verifiedStaffRole('staff')
+    await render()
+    if (screen.queryByRole('dialog')) press()
+    expect(updateAffiliate).not.toHaveBeenCalled()
+  })
+
 })
 
 
@@ -219,7 +350,7 @@ describe('V8 アフィリエイター：読み込みの状態と報酬', () => {
     expect(reward('多い人')).toContain('¥10,000')
   })
 
-  it('詳細引き出しの支払いタブで今回の締めと支払いの取り決めを共通の詳細本文に並べる', async () => {
+  it('詳細引き出しの支払いタブで締め・確定した支払い・取り決めを共通の詳細本文の直下に順に並べる', async () => {
     settlementPreview.mockResolvedValue({
       success: true,
       data: {
@@ -243,7 +374,13 @@ describe('V8 アフィリエイター：読み込みの状態と報酬', () => {
     await waitFor(() => expect(settlementSection.textContent).toContain('登録済み'))
     const detailContainer = settlementSection.parentElement!
     expect(detailContainer.hasAttribute('data-detail-content')).toBe(true)
-    expect(settlementSection.nextElementSibling?.textContent).toContain('支払いの取り決め')
+    const settledSection = within(detailContainer).getByRole('region', { name: '確定した支払い', exact: true })
+    const termsHeading = within(detailContainer).getByText('支払いの取り決め', { exact: true })
+    const termsSection = termsHeading.closest('section')!
+    expect(settledSection.parentElement).toBe(detailContainer)
+    expect(termsSection.parentElement).toBe(detailContainer)
+    expect(settlementSection.nextElementSibling).toBe(settledSection)
+    expect(settledSection.nextElementSibling).toBe(termsSection)
   })
 })
 

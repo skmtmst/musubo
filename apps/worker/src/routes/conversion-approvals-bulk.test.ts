@@ -20,6 +20,9 @@ const dbMocks = {
   // 再送が already_set でも通知を取り残さないよう、送信記録を使う。
   getApprovalNotificationState: vi.fn(),
   markApprovalNotified: vi.fn(),
+  // 知らせを待たせる記録はここでは見ない。紹介者は知らせを受け取らない扱いにする。
+  holdApprovalNotice: vi.fn().mockResolvedValue(false),
+  dropHeldApprovalNotice: vi.fn().mockResolvedValue(undefined),
 };
 vi.mock('@line-crm/db', () => dbMocks);
 
@@ -28,12 +31,15 @@ vi.mock('../services/affiliate-notifier.js', () => ({ notifyAffiliateApproval })
 
 const worker = (await import('../index.js')).default;
 
+/** 保存した判断と版の読み取り。直前に求めた判断が、そのまま保存されている形で答える。 */
+const savedDecision = () => ({ approval_status: dbMocks.decideConversionApproval.mock.lastCall?.[2] ?? null, approved_at: '2026-09-01T00:00:00.000+09:00', found: 1 });
 const API_KEY = 'test-owner-key';
 const env = {
   DB: {
     prepare: vi.fn((sql: string) => ({
       bind: vi.fn().mockReturnThis(),
-      first: vi.fn(async () => (sql.includes('WHERE ce.id = ?') ? { line_account_id: 'account-1' } : null)),
+      first: vi.fn(async () => sql.includes('1 AS found') ? savedDecision() : (sql.includes('WHERE ce.id = ?') ? { line_account_id: 'account-1' } : null)),
+      run: vi.fn(async () => ({ meta: { changes: 1 } })),
       all: vi.fn(async () => ({ results: [] })),
     })),
   } as unknown as D1Database,

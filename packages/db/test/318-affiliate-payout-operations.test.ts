@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  claimOrGetAffiliateStatement,
   closeAffiliateAccountSettlement,
   createAffiliatePayoutBatch,
   createAffiliateStatement,
@@ -10,6 +11,8 @@ import {
   getAffiliatePayoutBatchExport,
   getAffiliatePayoutDownload,
   getAffiliateStatementDownload,
+  getClosedAccountSettlement,
+  listUnpaidAccountSettlements,
   listAffiliateStatementsForSelf,
   markAffiliatePayoutExported,
   prepareAffiliateStatement,
@@ -219,6 +222,11 @@ describe('migration 318 affiliate settlement and payout ledger', () => {
       idempotencyKey: 'settlement-request-1', requestFingerprint: 'settlement-fingerprint',
     });
     if (settlement.kind !== 'created') throw new Error('settlement was not created');
+    expect(await getClosedAccountSettlement(db, { ...period, settlementId: 'not-this-settlement' })).toBeNull();
+    expect(await getClosedAccountSettlement(db, { ...period, settlementId: settlement.settlementId })).toMatchObject({ settlementId: settlement.settlementId });
+    const unpaid = await listUnpaidAccountSettlements(db, { tenantId: TENANT_ID, lineAccountId: 'account-1', offset: 0 });
+    expect(unpaid.items).toMatchObject([{ settlementId: settlement.settlementId, totalAmount: 5000 }]);
+    expect((await previewAffiliateAccountSettlement(db, { ...period, periodFrom: '2026-09-01', periodTo: '2026-09-30' })).totalAmount).toBe(0);
     expect(await createAffiliatePayoutBatch(db, {
       tenantId: TENANT_ID, lineAccountId: 'account-1', settlementId: settlement.settlementId,
       expectedVersion: 1, bankFormat: 'zengin_csv', actorId: 'staff-1',
@@ -260,6 +268,15 @@ describe('migration 318 affiliate settlement and payout ledger', () => {
       tokenHash: 'replacement-token-hash', now: '2026-09-01T00:30:00.000Z',
     })).toEqual({ objectKey: 'affiliate-payouts/file.csv', fileChecksum: 'checksum', lineCount: batchResult.batch.lineCount });
 
+    expect((await listUnpaidAccountSettlements(db, { tenantId: TENANT_ID, lineAccountId: 'account-1', offset: 0 })).items).toEqual([]);
+    expect(await createAffiliatePayoutBatch(db, {
+      tenantId: TENANT_ID, lineAccountId: 'account-1', settlementId: settlement.settlementId,
+      expectedVersion: 1, bankFormat: 'zengin_csv', actorId: 'staff-1',
+      idempotencyKey: 'another-batch-key', requestFingerprint: 'another-batch',
+    })).toMatchObject({ kind: 'already_exists' });
+    sqlite.prepare("UPDATE affiliate_settlements SET state = 'paid' WHERE id = ?").run(settlement.settlementId);
+    expect((await listUnpaidAccountSettlements(db, { tenantId: TENANT_ID, lineAccountId: 'account-1', offset: 0 })).items).toEqual([]);
+    sqlite.prepare("UPDATE affiliate_settlements SET state = 'closed' WHERE id = ?").run(settlement.settlementId);
     const snapshot = await prepareAffiliateStatement(db, {
       tenantId: TENANT_ID, lineAccountId: 'account-1',
       settlementId: settlement.settlementId, affiliateId: 'affiliate-1',
@@ -285,4 +302,303 @@ describe('migration 318 affiliate settlement and payout ledger', () => {
       statementId: statement.id, now: '2026-09-02T00:00:00.000Z',
     })).toBeNull();
   });
+});
+
+async function payoutInput(lineAccountId = 'account-1', month = '08') {
+  const period = {
+    tenantId: TENANT_ID, lineAccountId,
+    periodFrom: `2026-${month}-01T00:00:00.000Z`,
+    periodTo: `2026-${month}-${month === '08' ? '31' : '30'}T23:59:59.000Z`,
+  };
+  const preview = await previewAffiliateAccountSettlement(db, period);
+  const settlement = await closeAffiliateAccountSettlement(db, {
+    ...period, actorId: 'staff-1', expectedPreviewVersion: preview.previewVersion,
+    idempotencyKey: `settlement-${lineAccountId}-${month}`, requestFingerprint: `settlement-${lineAccountId}-${month}`,
+  });
+  if (settlement.kind !== 'created') throw new Error('settlement was not created');
+  const affiliateId = lineAccountId === 'account-1' ? 'affiliate-1' : 'affiliate-2';
+  const profile = await getAffiliateBankProfile(db, { ...period, affiliateId });
+  if (!profile) await saveAffiliateBankProfile(db, {
+    ...period, affiliateId, bankCode: '0001', bankName: 'テスト銀行',
+    branchCode: '001', branchName: '本店', accountType: 'ordinary',
+    encryptedAccountNumber: 'encrypted-number', accountLast4: '4567',
+    accountHolderName: 'ﾀﾅｶ', accountFingerprint: 'bank-fingerprint',
+    expectedVersion: 0, idempotencyKey: 'bank-request-1', requestFingerprint: 'bank-fingerprint-1',
+  });
+  return {
+    tenantId: TENANT_ID, lineAccountId, settlementId: settlement.settlementId,
+    expectedVersion: 1, bankFormat: 'zengin_csv' as const, actorId: 'staff-1',
+    idempotencyKey: 'batch-request-1', requestFingerprint: 'batch-fingerprint-1',
+  };
+}
+
+async function nextMonthPayoutInput() {
+  sqlite.exec(`INSERT INTO conversion_events
+    (id, conversion_point_id, friend_id, affiliate_id, attributed_ref_code, approval_status, approved_at, value_snapshot)
+    VALUES ('conversion-next', 'point-1', 'friend-1', 'affiliate-1', 'ref-1', 'approved', '2026-09-10T00:00:00.000Z', 10000)`);
+  await ensureConversionRewardSnapshot(db, 'conversion-next', '2026-09-10T00:00:00.000Z');
+  return payoutInput('account-1', '09');
+}
+
+function expectPayoutCounts(batches: number, lines: number) {
+  expect(sqlite.prepare('SELECT COUNT(*) AS count FROM affiliate_payout_batches').get()).toEqual({ count: batches });
+  expect(sqlite.prepare('SELECT COUNT(*) AS count FROM affiliate_payout_batch_lines').get()).toEqual({ count: lines });
+  expect(sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+}
+
+async function createPayoutFixture(input: Awaited<ReturnType<typeof payoutInput>>) {
+  const result = await createAffiliatePayoutBatch(db, input);
+  if (result.kind !== 'created') throw new Error('batch was not created');
+  return result.batch;
+}
+
+function duplicateLegacyBatch(batchId: string, duplicateId = 'legacy-duplicate') {
+  sqlite.prepare(`INSERT INTO affiliate_payout_batches
+    (id, organization_id, line_account_id, settlement_id, total_amount_minor, currency, line_count,
+     state, bank_format, created_by, version, idempotency_key, request_fingerprint)
+    SELECT ?, organization_id, line_account_id, settlement_id, total_amount_minor, currency, line_count,
+     'created', bank_format, created_by, 1, ?, request_fingerprint FROM affiliate_payout_batches WHERE id=?`)
+    .run(duplicateId, duplicateId, batchId);
+  sqlite.prepare(`INSERT INTO affiliate_payout_batch_lines
+    (id, batch_id, settlement_line_id, affiliate_id, amount_minor, bank_code, bank_name, branch_code,
+     branch_name, account_type, account_number_encrypted, account_last4, account_holder_name)
+    SELECT 'legacy-'||id, ?, settlement_line_id, affiliate_id, amount_minor, bank_code, bank_name,
+     branch_code, branch_name, account_type, account_number_encrypted, account_last4, account_holder_name
+    FROM affiliate_payout_batch_lines WHERE batch_id=?`).run(duplicateId, batchId);
+  return duplicateId;
+}
+
+function exportInput(batchId: string, lineAccountId = 'account-1') {
+  return {
+    tenantId: TENANT_ID, lineAccountId, batchId,
+    expectedVersion: 1, idempotencyKey: 'export-' + batchId, requestFingerprint: 'export-fingerprint',
+    objectKey: batchId + '.csv', checksum: 'checksum', expiresAt: '2099-01-01T00:00:00.000Z',
+    downloadTokenHash: 'token-' + batchId, now: '2026-09-01T00:00:00.000Z',
+  };
+}
+
+describe('同じ締めの振込準備と書き出しを一度に限る', () => {
+  it.each(['created', 'approved', 'exported', 'imported'])('別の鍵では作り直さず、同じ鍵は再送できる（%s）', async state => {
+    const input = await payoutInput();
+    const batch = await createPayoutFixture(input);
+    sqlite.prepare('UPDATE affiliate_payout_batches SET state=? WHERE id=?').run(state, batch.id);
+    const existing = { ...batch, state };
+    expect(await createAffiliatePayoutBatch(db, { ...input, idempotencyKey: 'new-key' }))
+      .toEqual({ kind: 'already_exists', batch: existing });
+    expect(await createAffiliatePayoutBatch(db, input)).toEqual({ kind: 'duplicate', batch: existing });
+    expect(await createAffiliatePayoutBatch(db, { ...input, requestFingerprint: 'changed' }))
+      .toEqual({ kind: 'idempotency_conflict' });
+    expectPayoutCounts(1, 1);
+  });
+
+  it('同時に別の鍵が届いてもバッチと明細は一つだけ', async () => {
+    const input = await payoutInput();
+    const batch = db.batch.bind(db);
+    let attempted = 0;
+    db.batch = async <T>(statements: D1PreparedStatement[]) => {
+      attempted++;
+      return batch<T>(statements);
+    };
+    const results = await Promise.all([
+      createAffiliatePayoutBatch(db, input),
+      createAffiliatePayoutBatch(db, { ...input, idempotencyKey: 'parallel-key' }),
+    ]);
+    expect(attempted).toBe(2);
+    expect(results.map(result => result.kind).sort()).toEqual(['already_exists', 'created']);
+    const ids = results.map(result => 'batch' in result ? result.batch.id : null);
+    expect(ids[0]).toBe(ids[1]);
+    expectPayoutCounts(1, 1);
+  });
+
+  it('同じ鍵の同時再送は同じバッチを返す', async () => {
+    const input = await payoutInput();
+    const results = await Promise.all([
+      createAffiliatePayoutBatch(db, input),
+      createAffiliatePayoutBatch(db, input),
+    ]);
+    expect(results.map(result => result.kind).sort()).toEqual(['created', 'duplicate']);
+    const ids = results.map(result => 'batch' in result ? result.batch.id : null);
+    expect(ids[0]).not.toBeNull();
+    expect(ids[1]).toBe(ids[0]);
+    expectPayoutCounts(1, 1);
+  });
+
+  it('同じ店舗の別々の締めに同じ鍵が同時に使われたら片方は競合になる', async () => {
+    const first = await payoutInput();
+    const second = await nextMonthPayoutInput();
+    const results = await Promise.all([
+      createAffiliatePayoutBatch(db, first),
+      createAffiliatePayoutBatch(db, { ...second, requestFingerprint: 'second-settlement' }),
+    ]);
+    expect(results.map(result => result.kind).sort()).toEqual(['created', 'idempotency_conflict']);
+    expectPayoutCounts(1, 1);
+  });
+
+  it('返事を失って別の鍵で再送しても既存を返し、訂正前の口座明細を上書きしない', async () => {
+    const input = await payoutInput();
+    await createAffiliatePayoutBatch(db, input);
+    const original = sqlite.prepare('SELECT * FROM affiliate_payout_batches').get() as { id: string };
+    const lines = sqlite.prepare('SELECT * FROM affiliate_payout_batch_lines').all();
+    expect(await saveAffiliateBankProfile(db, {
+      ...input, affiliateId: 'affiliate-1', bankCode: '0002', bankName: '変更後銀行',
+      branchCode: '002', branchName: '変更後支店', accountType: 'ordinary',
+      encryptedAccountNumber: 'new-encrypted-number', accountLast4: '5678',
+      accountHolderName: 'ﾀﾅｶ', accountFingerprint: 'new-bank-fingerprint',
+      expectedVersion: 1, idempotencyKey: 'bank-new', requestFingerprint: 'bank-new',
+    })).toMatchObject({ kind: 'updated', profile: { bankCode: '0002', accountLast4: '5678', version: 2 } });
+    expect(await createAffiliatePayoutBatch(db, { ...input, idempotencyKey: 'lost-response' }))
+      .toMatchObject({ kind: 'already_exists', batch: { id: original.id, state: 'created' } });
+    expect(sqlite.prepare('SELECT * FROM affiliate_payout_batches').get()).toEqual(original);
+    expect(sqlite.prepare('SELECT * FROM affiliate_payout_batch_lines').all()).toEqual(lines);
+    expect(await getAffiliatePayoutBatchExport(db, { ...input, batchId: original.id }))
+      .toMatchObject({ lines: [{ bankCode: '0001', encryptedAccountNumber: 'encrypted-number' }] });
+    expectPayoutCounts(1, 1);
+  });
+
+  it.each(['version', 'state'])('締めの%sが読取後に変わったらバッチも明細も作らない', async field => {
+    const input = await payoutInput();
+    const batch = db.batch.bind(db);
+    db.batch = async <T>(statements: D1PreparedStatement[]) => {
+      if (field === 'version') sqlite.prepare('UPDATE affiliate_settlements SET version=version+1 WHERE id=?').run(input.settlementId);
+      else sqlite.prepare("UPDATE affiliate_settlements SET state='exported' WHERE id=?").run(input.settlementId);
+      return batch<T>(statements);
+    };
+    expect(await createAffiliatePayoutBatch(db, input)).toEqual({ kind: 'changed' });
+    expectPayoutCounts(0, 0);
+  });
+
+  it.each(['exported', 'imported'])('古い2つのバッチで片方が%sなら別の書き出しを止める', async state => {
+    const batch = await createPayoutFixture(await payoutInput());
+    const duplicateId = duplicateLegacyBatch(batch.id);
+    const exported = await markAffiliatePayoutExported(db, exportInput(batch.id));
+    expect(exported).toMatchObject({ kind: 'exported' });
+    if (state === 'imported') sqlite.prepare("UPDATE affiliate_payout_batches SET state='imported', exported_at=NULL WHERE id=?").run(batch.id);
+    expect(await getAffiliatePayoutBatchExport(db, { tenantId: TENANT_ID, lineAccountId: 'account-1', batchId: duplicateId }))
+      .toMatchObject({ batch: { id: duplicateId }, otherExportedBatch: { id: batch.id, state } });
+    const duplicate = sqlite.prepare('SELECT * FROM affiliate_payout_batches WHERE id=?').get(duplicateId);
+    expect(await markAffiliatePayoutExported(db, exportInput(duplicateId)))
+      .toMatchObject({ kind: 'settlement_already_exported', batch: { id: batch.id, state } });
+    expect(sqlite.prepare('SELECT * FROM affiliate_payout_batches WHERE id=?').get(duplicateId)).toEqual(duplicate);
+    expectPayoutCounts(2, 2);
+    if (state === 'exported') {
+      expect(await markAffiliatePayoutExported(db, { ...exportInput(batch.id), downloadTokenHash: 'replay-token' }))
+        .toMatchObject({ kind: 'duplicate', batch: { id: batch.id, state: 'exported', version: 2 }, objectKey: batch.id + '.csv' });
+      expect(await getAffiliatePayoutDownload(db, {
+        tenantId: TENANT_ID, lineAccountId: 'account-1', batchId: batch.id,
+        tokenHash: 'replay-token', now: '2026-09-01T00:00:00.000Z',
+      })).toMatchObject({ objectKey: batch.id + '.csv' });
+    }
+  });
+
+  it.each([
+    ['古い方', 'exported'], ['新しい方', 'exported'], ['古い方', 'imported'], ['新しい方', 'imported'],
+  ])('古い2つのバッチで%sが%sなら、締めの読み出しも作り直しの断りもそちらを返す', async (which, state) => {
+    const input = await payoutInput();
+    const batch = await createPayoutFixture(input);
+    const duplicateId = duplicateLegacyBatch(batch.id);
+    sqlite.prepare("UPDATE affiliate_payout_batches SET created_at='2026-08-31T00:00:00.000Z' WHERE id=?").run(batch.id);
+    sqlite.prepare("UPDATE affiliate_payout_batches SET created_at='2026-09-01T00:00:00.000Z' WHERE id=?").run(duplicateId);
+    const exportedId = which === '古い方' ? batch.id : duplicateId;
+    sqlite.prepare('UPDATE affiliate_payout_batches SET state=? WHERE id=?').run(state, exportedId);
+    const period = sqlite.prepare('SELECT period_from AS periodFrom, period_to AS periodTo FROM affiliate_settlements WHERE id=?')
+      .get(input.settlementId) as { periodFrom: string; periodTo: string };
+    expect(await getClosedAccountSettlement(db, { tenantId: TENANT_ID, lineAccountId: 'account-1', ...period }))
+      .toMatchObject({ settlementId: input.settlementId, batch: { id: exportedId, state } });
+    expect(await createAffiliatePayoutBatch(db, { ...input, idempotencyKey: 'new-key' }))
+      .toMatchObject({ kind: 'already_exists', batch: { id: exportedId, state } });
+    expectPayoutCounts(2, 2);
+  });
+
+  it('古い未書き出し2件に同時に書き出しが来ても先に確定した一件だけ通る', async () => {
+    const batch = await createPayoutFixture(await payoutInput());
+    const duplicateId = duplicateLegacyBatch(batch.id);
+    const results = await Promise.all([
+      markAffiliatePayoutExported(db, exportInput(batch.id)),
+      markAffiliatePayoutExported(db, exportInput(duplicateId)),
+    ]);
+    expect(results.map(result => result.kind).sort()).toEqual(['exported', 'settlement_already_exported']);
+    const winner = results.find(result => result.kind === 'exported');
+    expect(results.find(result => result.kind === 'settlement_already_exported')).toMatchObject({
+      batch: { id: winner && 'batch' in winner ? winner.batch.id : null },
+    });
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM affiliate_payout_batches WHERE state='exported'").get()).toEqual({ count: 1 });
+    expectPayoutCounts(2, 2);
+  });
+
+  it('既に両方書き出し済みの古いデータでも同じバッチの再ダウンロードを維持する', async () => {
+    const batch = await createPayoutFixture(await payoutInput());
+    const duplicateId = duplicateLegacyBatch(batch.id);
+    await markAffiliatePayoutExported(db, exportInput(batch.id));
+    const old = exportInput(duplicateId);
+    sqlite.prepare(`UPDATE affiliate_payout_batches SET state='exported', version=2,
+      export_idempotency_key=?, export_request_fingerprint=?, export_object_key=?, file_checksum=?, exported_at=?
+      WHERE id=?`).run(old.idempotencyKey, old.requestFingerprint, old.objectKey, old.checksum, old.now, duplicateId);
+    expect(await markAffiliatePayoutExported(db, { ...old, downloadTokenHash: 'legacy-token' }))
+      .toMatchObject({ kind: 'duplicate', batch: { id: duplicateId, state: 'exported', version: 2 }, objectKey: old.objectKey });
+    expect(await getAffiliatePayoutDownload(db, {
+      tenantId: TENANT_ID, lineAccountId: 'account-1', batchId: duplicateId,
+      tokenHash: 'legacy-token', now: '2026-09-01T00:00:00.000Z',
+    })).toMatchObject({ objectKey: old.objectKey });
+    expectPayoutCounts(2, 2);
+  });
+
+  it('別の店舗・別の締めは作成も書き出しも妨げない', async () => {
+    const first = await createPayoutFixture(await payoutInput());
+    const other = await createPayoutFixture(await payoutInput('account-2'));
+    const next = await createPayoutFixture({ ...await nextMonthPayoutInput(), idempotencyKey: 'next-month' });
+    expect(await markAffiliatePayoutExported(db, exportInput(first.id))).toMatchObject({ kind: 'exported' });
+    expect(await markAffiliatePayoutExported(db, exportInput(other.id, 'account-2'))).toMatchObject({ kind: 'exported' });
+    expect(await markAffiliatePayoutExported(db, exportInput(next.id))).toMatchObject({ kind: 'exported' });
+    expectPayoutCounts(3, 3);
+  });
+});
+
+
+it('明細の履歴トリガーを含む更新件数でも新規と再試行を識別する', async () => {
+  const period = {
+    tenantId: TENANT_ID, lineAccountId: 'account-1',
+    periodFrom: '2026-08-01T00:00:00.000Z', periodTo: '2026-08-31T23:59:59.000Z',
+  };
+  const preview = await previewAffiliateAccountSettlement(db, period);
+  const closed = await closeAffiliateAccountSettlement(db, {
+    ...period, actorId: 'staff-1', expectedPreviewVersion: preview.previewVersion,
+    idempotencyKey: 'trigger-settlement', requestFingerprint: 'trigger-fingerprint',
+    now: '2026-09-01T00:00:00.000Z',
+  });
+  if (closed.kind !== 'created') throw new Error('settlement missing');
+  const snapshot = await prepareAffiliateStatement(db, {
+    tenantId: TENANT_ID, lineAccountId: 'account-1', settlementId: closed.settlementId,
+    affiliateId: 'affiliate-1',
+  });
+  if (!snapshot) throw new Error('statement snapshot missing');
+  const originalBatch = db.batch.bind(db);
+  const triggerDb = {
+    ...db,
+    async batch(statements: D1PreparedStatement[]) {
+      const before = sqlite.prepare('SELECT total_changes() AS count').get() as { count: number };
+      const results = await originalBatch(statements);
+      const after = sqlite.prepare('SELECT total_changes() AS count').get() as { count: number };
+      results[0].meta.changes = after.count - before.count;
+      return results;
+    },
+  } as D1Database;
+  const input = {
+    ...period, snapshot, objectKey: 'statements/trigger.pdf',
+    idempotencyKey: 'trigger-statement', requestFingerprint: 'trigger-statement-fingerprint',
+    actorId: 'staff-1', expiresAt: '2026-10-01T00:00:00.000Z',
+    now: '2026-09-01T00:00:00.000Z',
+  };
+  expect(await claimOrGetAffiliateStatement(triggerDb, input)).toMatchObject({
+    kind: 'created', objectKey: input.objectKey, requestFingerprint: input.requestFingerprint,
+    generatedBy: input.actorId, fileChecksum: null, snapshotJson: JSON.stringify(snapshot),
+    statement: {
+      lineAccountId: input.lineAccountId, affiliateId: snapshot.affiliateId,
+      settlementId: snapshot.settlementId, totalAmount: snapshot.totalAmount,
+      status: 'generated', version: 1, expiresAt: input.expiresAt, createdAt: input.now,
+    },
+  });
+  expect(await claimOrGetAffiliateStatement(triggerDb, input)).toMatchObject({ kind: 'existing', sameKey: true });
+  expect(await claimOrGetAffiliateStatement(triggerDb, { ...input, idempotencyKey: 'another-key' }))
+    .toMatchObject({ kind: 'existing', sameKey: false });
+  expect(sqlite.prepare('SELECT COUNT(*) AS count FROM affiliate_statements').get()).toEqual({ count: 1 });
 });

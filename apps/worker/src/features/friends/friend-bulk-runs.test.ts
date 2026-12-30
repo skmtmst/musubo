@@ -425,6 +425,35 @@ describe('一括の成果登録は主経路と同じ4つのsnapshotを凍結す�
       `SELECT COUNT(*) AS n FROM conversion_events WHERE conversion_point_id = 'point-cross'`,
     ).get()).toEqual({ n: 0 });
   });
+
+  it('remove_conversionで成果を消す時は、その成果の承認の知らせの待ちの行だけを消し、送った記録とほかの成果の待ちの行は残す', async () => {
+    const raw = testDb.raw;
+    raw.prepare(`INSERT INTO conversion_points (id, name, event_type, value, line_account_id, version, tenant_id)
+      VALUES ('point-other', '別の地点', 'manual', 100, 'account-1', 1, 'default')`).run();
+    raw.prepare(`INSERT INTO affiliates (id, name, code, tenant_id, line_account_id, notify_on_conversion)
+      VALUES ('aff-1', '見本の紹介者', 'CODE1', 'default', 'account-1', 1)`).run();
+    for (const [id, point] of [['ev-gone', 'point-718'], ['ev-stay', 'point-other']] as const) {
+      raw.prepare(`INSERT INTO conversion_events (id, conversion_point_id, friend_id, affiliate_id, approval_status, approved_at, created_at)
+        VALUES (?, ?, 'friend-1', 'aff-1', 'approved', '2026-08-01T00:00:00.000+09:00', ?)`).run(id, point, NOW);
+    }
+    const record = raw.prepare(`INSERT INTO outbound_send_requests (idempotency_key, channel, resource_id, payload_hash, line_account_id, status,
+        response_id, failure_code, attempt_count, retryable, last_failed_at, created_at, updated_at, completed_at)
+      VALUES (?, 'line', ?, 'h', 'account-1', ?, ?, ?, 1, 0, ?, ?, ?, ?)`);
+    record.run('wait-gone', 'affiliate-approval:ev-gone:2026-08-01T00:00:00.000+09:00', 'failed', null, 'APPROVAL_NOTICE_WAITING', NOW, NOW, NOW, null);
+    record.run('sent-gone', 'affiliate-approval:ev-gone:2026-07-01T00:00:00.000+09:00', 'succeeded', 'r', null, null, NOW, NOW, NOW);
+    record.run('unknown-gone', 'affiliate-approval:ev-gone:2026-06-01T00:00:00.000+09:00', 'unknown', null, 'LINE_DELIVERY_UNKNOWN', NOW, NOW, NOW, null);
+    record.run('wait-stay', 'affiliate-approval:ev-stay:2026-08-01T00:00:00.000+09:00', 'failed', null, 'APPROVAL_NOTICE_WAITING', NOW, NOW, NOW, null);
+
+    const created = await startFriendBulkRun(testDb.db, staff, {
+      selection: { kind: 'explicit', friendIds: ['friend-1'] },
+      operation: { kind: 'remove_conversion', conversionPointId: 'point-718' },
+      idempotencyKey: crypto.randomUUID(), now: NOW, confirmIrreversible: true,
+    });
+    expect(await processFriendBulkRun(testDb.db, created.run.id, { now: NOW })).toMatchObject({ status: 'success' });
+    expect(raw.prepare(`SELECT id FROM conversion_events ORDER BY id`).all()).toEqual([{ id: 'ev-stay' }]);
+    expect(raw.prepare(`SELECT idempotency_key FROM outbound_send_requests ORDER BY idempotency_key`).all())
+      .toEqual([{ idempotency_key: 'sent-gone' }, { idempotency_key: 'unknown-gone' }, { idempotency_key: 'wait-stay' }]);
+  });
 });
 
 describe('一括操作の友だち情報は型どおりに検証する（N-042）', () => {

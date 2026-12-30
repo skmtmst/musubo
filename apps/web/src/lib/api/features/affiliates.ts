@@ -4,11 +4,15 @@ import type {
   AffiliateArchiveImpact,
   AffiliatePaymentSummary,
   AffiliateSettlementPreview,
+  AffiliateSettlementRecord,
   AffiliateAccountSettlementPreview,
+  AffiliateUnsyncedRewards,
   AffiliateSettlementResume,
+  UnpaidSettlementPage,
   AffiliateAccountSettlementResult,
   AffiliatePayoutBatch,
   AffiliateStatement,
+  AffiliateStatementNoticeResult,
   AffiliateOffer,
   OfferVersion,
   OfferCapStatus,
@@ -70,7 +74,14 @@ export const affiliatesMethods = {
       }),
     archiveImpact: (id: string) =>
       fetchApi<ApiResponse<AffiliateArchiveImpact>>(`/api/affiliates/${id}/archive-impact`),
-    archive: (id: string, data: { mode: 'pause' | 'archive'; confirmationName?: string }) =>
+    archive: (
+      id: string,
+      data: {
+        mode: 'pause' | 'archive'
+        confirmationName?: string
+        requireNoPendingConversions?: boolean
+      },
+    ) =>
       fetchApi<ApiResponse<{
         affiliateId: string
         lifecycle: 'paused' | 'archived'
@@ -161,15 +172,20 @@ export const affiliatesMethods = {
       fetchApi<ApiResponse<AffiliateSettlementPreview>>(
         `/api/affiliate-payments/${id}/preview?${new URLSearchParams({ lineAccountId })}`,
       ),
+    settlementRecords: (id: string, lineAccountId: string, settlementKey?: string | null) =>
+      fetchApi<ApiResponse<{ items: AffiliateSettlementRecord[]; truncated: boolean }>>(
+        `/api/affiliate-payments/${id}/settlements?${new URLSearchParams({ lineAccountId, ...(settlementKey ? { settlementKey } : {}) })}`,
+      ),
     confirmPayment: (
       id: string,
-      data: { lineAccountId: string; expectedAmount: number; idempotencyKey: string },
+      data: { lineAccountId: string; expectedAmount: number; idempotencyKey: string; targetVersion: string },
     ) => fetchApi<ApiResponse<{
       kind: 'created' | 'duplicate'
       settlementId: string
       amount: number
       conversionCount: number
       closedAt: string
+      targetVersion: string
     }>>(`/api/affiliate-payments/${id}/confirm`, {
       method: 'POST',
       body: JSON.stringify(data),
@@ -180,10 +196,22 @@ export const affiliatesMethods = {
     ) => fetchApi<ApiResponse<AffiliateAccountSettlementPreview>>(
       `/api/affiliate-settlements/preview?${new URLSearchParams({ lineAccountId, ...period })}`,
     ),
+    /** 締めを止めている成果の一覧。 */
+    unsyncedRewards: (lineAccountId: string, page = 1, noticePage = 1) => fetchApi<ApiResponse<AffiliateUnsyncedRewards>>(
+      `/api/affiliate-settlements/unsynced-rewards?${new URLSearchParams({ lineAccountId, page: String(page), noticePage: String(noticePage) })}`,
+    ),
+    /** 1件だけ、今の判断のまま残りの処理をやり直す。 */
+    retryUnsyncedReward: (lineAccountId: string, eventId: string) => fetchApi<ApiResponse<{ eventId: string }>>(
+      `/api/affiliate-settlements/unsynced-rewards/${encodeURIComponent(eventId)}/retry`,
+      { method: 'POST', body: JSON.stringify({ lineAccountId }) },
+    ),
     /** R43: この期間に締め済みの台帳があれば、明細発行・CSV準備を再開するための情報を返す。 */
+    unpaidSettlements: (lineAccountId: string, offset = 0) => fetchApi<ApiResponse<UnpaidSettlementPage>>(
+      `/api/affiliate-settlements/unpaid?${new URLSearchParams({ lineAccountId, offset: String(offset) })}`,
+    ),
     settlementCurrent: (
       lineAccountId: string,
-      period: { periodFrom: string; periodTo: string },
+      period: { periodFrom: string; periodTo: string; settlementId?: string },
     ) => fetchApi<ApiResponse<AffiliateSettlementResume | null>>(
       `/api/affiliate-settlements/current?${new URLSearchParams({ lineAccountId, ...period })}`,
     ),
@@ -223,7 +251,7 @@ export const affiliatesMethods = {
       data: { lineAccountId: string; expectedVersion: number },
       stepUpToken: string,
       idempotencyKey: string,
-    ) => fetchApi<ApiResponse<AffiliatePayoutBatch & { downloadUrl: string }>>(
+    ) => fetchApi<ApiResponse<AffiliatePayoutBatch & { /** 振り込む人がいない時は null */ downloadUrl: string | null }>>(
       `/api/affiliate-payout-batches/${encodeURIComponent(batchId)}/export`,
       {
         method: 'POST',
@@ -237,13 +265,35 @@ export const affiliatesMethods = {
     createStatement: (
       data: { lineAccountId: string; settlementId: string; affiliateId: string; expectedVersion: number },
       idempotencyKey: string,
-    ) => fetchApi<ApiResponse<AffiliateStatement> & { notificationAttempted?: boolean }>(
+    ) => fetchApi<
+      ApiResponse<AffiliateStatement> & AffiliateStatementNoticeResult & {
+        created?: boolean
+        alreadyIssued?: boolean
+        notificationRetried?: boolean
+      }
+    >(
       '/api/affiliate-statements',
       {
         method: 'POST',
         headers: { 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify(data),
       },
+    ),
+    /** 保存済みの明細の知らせだけを送り直す。明細は作られない。 */
+    resendStatementNotice: (
+      statementId: string,
+      data: { lineAccountId: string; settlementId: string; affiliateId: string },
+    ) => fetchApi<ApiResponse<{ statementId: string }> & AffiliateStatementNoticeResult>(
+      `/api/affiliate-statements/${encodeURIComponent(statementId)}/resend-notice`,
+      { method: 'POST', body: JSON.stringify(data) },
+    ),
+    /** 期限が切れた明細の期限を延ばし、もう一度知らせる。番号・金額・PDFは変わらない。 */
+    extendStatement: (
+      statementId: string,
+      data: { lineAccountId: string; settlementId: string; affiliateId: string; expectedExpiresAt: string },
+    ) => fetchApi<ApiResponse<{ statementId: string; expiresAt: string }> & AffiliateStatementNoticeResult>(
+      `/api/affiliate-statements/${encodeURIComponent(statementId)}/extend`,
+      { method: 'POST', body: JSON.stringify(data) },
     ),
   },
   affiliateOffers: {

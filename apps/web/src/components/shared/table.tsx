@@ -312,12 +312,15 @@ export type TdProps = Omit<TdHTMLAttributes<HTMLTableCellElement>, 'align' | 'ch
   presentation?: 'friend-list' | 'template-plain'
   columnKind?: 'check' | 'star' | 'menu'
   weight?: number
+  emphasis?: 'name' | 'amount'
 }
 
 /** 標準一覧の本文セル。 */
-export function Td({ children, align = 'left', className, collapseAt, grow, presentation, columnKind, weight, style, ...cellProps }: TdProps) {
+export function Td({ children, align = 'left', className, collapseAt, grow, presentation, columnKind, weight, emphasis, style, ...cellProps }: TdProps) {
   const classes = [
     shell.bodyCell,
+    emphasis === 'name' && styles.nameEmphasis,
+    emphasis === 'amount' && styles.amountEmphasis,
     presentation === 'friend-list' && cellPresentations.friendListCell,
     presentation === 'template-plain' && cellPresentations.templatePlainCell,
     align === 'right' && styles.right,

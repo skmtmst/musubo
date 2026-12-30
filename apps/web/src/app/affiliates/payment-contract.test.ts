@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
 const mocks = vi.hoisted(() => ({
   settlementPreview: vi.fn(),
@@ -55,6 +56,8 @@ vi.mock('@/v8/affiliates/frame', async (orig) => {
   }
 })
 
+const defaultLedgerIssued = vi.hoisted(() => new Set<string>())
+
 vi.mock('@/lib/api', async (orig) => {
   const actual = await orig<typeof import('@/lib/api')>()
   return {
@@ -67,7 +70,14 @@ vi.mock('@/lib/api', async (orig) => {
         paymentSummaries: mocks.paymentSummaries,
         settlementCurrent: mocks.settlementCurrent,
         closeSettlement: mocks.closeSettlement,
-        createStatement: mocks.createStatement,
+        createStatement: async (...args: unknown[]) => {
+          const res = await mocks.createStatement(...args)
+          const input = args[0] as { affiliateId?: string } | undefined
+          if (res && typeof res === 'object' && 'success' in res && (res as { success?: boolean }).success && input?.affiliateId) {
+            defaultLedgerIssued.add(input.affiliateId)
+          }
+          return res
+        },
         createPayoutBatch: mocks.createPayoutBatch,
         payoutStepUp: mocks.payoutStepUp,
         exportPayoutBatch: mocks.exportPayoutBatch,
@@ -80,6 +90,7 @@ vi.mock('@/lib/api', async (orig) => {
 })
 
 import PaymentTab from '@/v8/affiliates/payment'
+import { ApiError } from '@/lib/api'
 import { AffiliatePaymentConfirmDialog } from '@/v8/affiliates/dialogs'
 
 const sampleSettlement = {
@@ -108,22 +119,44 @@ const sampleSettlement = {
 }
 
 beforeEach(() => {
+  verifiedStaffRole('owner')
   vi.clearAllMocks()
+  defaultLedgerIssued.clear()
   mocks.settlementPreview.mockResolvedValue({ success: true, data: sampleSettlement })
   mocks.paymentSummaries.mockResolvedValue({ success: true, data: [] })
   mocks.settlementCurrent.mockResolvedValue({ success: true, data: null })
-  mocks.closeSettlement.mockResolvedValue({
-    success: true,
-    data: {
-      kind: 'created',
-      settlementId: 'stl-1',
-      totalAmount: 15000,
-      conversionCount: 2,
-      version: 1,
-      closedAt: '2026-10-31T15:00:00Z',
-    },
+  mocks.closeSettlement.mockImplementation(async () => {
+    mocks.settlementCurrent.mockImplementation(async () => ({
+      success: true,
+      data: {
+        settlementId: 'stl-1',
+        state: 'closed',
+        version: 1,
+        closedAt: '2026-10-31T15:00:00Z',
+        totalAmount: 15000,
+        conversionCount: 2,
+        periodFrom: sampleSettlement.periodFrom,
+        periodTo: sampleSettlement.periodTo,
+        affiliates: sampleSettlement.affiliates.map((item) => ({
+          ...item,
+          statementIssued: defaultLedgerIssued.has(item.affiliateId),
+        })),
+        batch: null,
+      },
+    }))
+    return {
+      success: true,
+      data: {
+        kind: 'created',
+        settlementId: 'stl-1',
+        totalAmount: 15000,
+        conversionCount: 2,
+        version: 1,
+        closedAt: '2026-10-31T15:00:00Z',
+      },
+    }
   })
-  mocks.createStatement.mockResolvedValue({ success: true, data: { statementId: 'st-1' } })
+  mocks.createStatement.mockResolvedValue({ success: true, data: { statementId: 'st-1' }, notificationAttempted: true })
   mocks.createPayoutBatch.mockResolvedValue({
     success: true,
     data: { batchId: 'batch-1', count: 1, totalAmount: 10000, skippedMissingBank: 1 },
@@ -132,13 +165,14 @@ beforeEach(() => {
   mocks.exportPayoutBatch.mockResolvedValue({ success: true, data: { downloadUrl: '/download/zengin.csv' } })
   mocks.paymentPreview.mockResolvedValue({
     success: true,
-    data: { amount: 10000, conversionCount: 1, breakdown: [], closeDate: '2026-10-31', paymentDate: null },
+    data: { amount: 10000, conversionCount: 1, breakdown: [], closeDate: '2026-10-31', paymentDate: null, targetVersion: 'v1' },
   })
-  mocks.confirmPayment.mockResolvedValue({ success: true, data: { settlementId: 'stl-1' } })
+  mocks.confirmPayment.mockResolvedValue({ success: true, data: { kind: 'created', settlementId: 'stl-1' } })
   mocks.get.mockResolvedValue({ success: true, data: { id: 'aff-1', friendId: 'fr-1', email: 'yamada@example.com' } })
 })
 
 afterEach(() => {
+  verifiedStaffRole(null)
   cleanup()
 })
 
@@ -160,8 +194,8 @@ describe('管理画面 支払いの追記台帳・明細発行・個別確定の
 
   it('明細一括発行で1人失敗しても全体を止めず、失敗した人の名前と再試行案内を出す', async () => {
     mocks.createStatement
-      .mockResolvedValueOnce({ success: true, data: { statementId: 'st-1' } })
-      .mockRejectedValueOnce(new Error('line error'))
+      .mockResolvedValueOnce({ success: true, data: { statementId: 'st-1' }, notificationAttempted: true })
+      .mockRejectedValueOnce(new ApiError(422, 'line error'))
 
     const { container } = render(React.createElement(PaymentTab))
     const closeOpenBtn = await screen.findByRole('button', { name: /期間を締める/ })
@@ -173,6 +207,8 @@ describe('管理画面 支払いの追記台帳・明細発行・個別確定の
     const issueBtn = screen.getByRole('button', { name: /支払明細をまとめて出す/ }) as HTMLButtonElement
     expect(issueBtn.disabled).toBe(false)
     fireEvent.click(issueBtn)
+    const confirmDialog = await screen.findByRole('dialog')
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: '支払明細を発行する' }))
 
     await waitFor(() => {
       expect(container.textContent).toContain('佐藤花子')
@@ -201,7 +237,7 @@ describe('管理画面 支払いの追記台帳・明細発行・個別確定の
   })
 
   it('個別支払確定ダイアログは口座番号を出さず本人依頼導線と明細作成チェックを持ち、明細失敗時に警告する', async () => {
-    mocks.createStatement.mockRejectedValueOnce(new Error('statement fail'))
+    mocks.createStatement.mockRejectedValueOnce(new ApiError(422, 'statement fail'))
 
     render(
       React.createElement(AffiliatePaymentConfirmDialog, {
@@ -223,7 +259,7 @@ describe('管理画面 支払いの追記台帳・明細発行・個別確定の
 
     fireEvent.click(screen.getByRole('button', { name: /10,000.*確定する/ }))
     await waitFor(() => {
-      expect(document.body.textContent).toContain('支払いは確定しましたが、支払明細とLINE通知を作れませんでした')
+      expect(document.body.textContent).toMatch(/支払いは確定しました[\s\S]*支払明細とLINE通知を作れませんでした/)
     })
   })
 })

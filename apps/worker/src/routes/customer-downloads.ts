@@ -1,9 +1,8 @@
 import { Hono, type MiddlewareHandler } from 'hono';
-import { activeTenantLineAccountSql } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { CHAT_ATTACHMENT_ID, CHAT_ATTACHMENT_PREFIX, ChatAttachmentError, ownedAttachment } from '../services/chat-attachments.js';
 import { customerFileOwner } from '../services/customer-file-access.js';
-import { customerLiffDownload, privateDownloadHeaders } from '../services/download-entrypoints.js';
+import { customerLiffDownload, customerLiffId, privateDownloadHeaders } from '../services/download-entrypoints.js';
 import { signDownload } from '../services/download-capability.js';
 
 const customerDownloads = new Hono<Env>();
@@ -56,10 +55,8 @@ customerDownloads.get('/liff/:kind/:id', async c => {
       .bind(id).first<{ line_account_id: string }>();
     accountId = statement?.line_account_id;
   }
-  const account = accountId ? await c.env.DB.prepare(`SELECT a.liff_id FROM line_accounts a
-    WHERE a.id = ? AND a.is_active = 1 AND a.archived_at IS NULL AND ${activeTenantLineAccountSql('a.id')}`)
-    .bind(accountId).first<{ liff_id: string | null }>() : null;
-  const url = customerLiffDownload(account?.liff_id, kind as 'files' | 'statements', id);
+  const liffId = accountId ? await customerLiffId(c.env.DB, accountId) : null;
+  const url = customerLiffDownload(liffId, kind as 'files' | 'statements', id);
   if (url) return c.redirect(url, 303);
   return c.html('<!doctype html><html lang="ja"><meta charset="utf-8"><title>ファイルの取り直し</title><p>LINEでの本人確認が必要です。このリンクを利用できない場合は、お店へお問い合わせください。</p></html>', 410);
 });

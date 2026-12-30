@@ -102,7 +102,7 @@ afterEach(() => {
 })
 
 it('まとめ停止の受け付けた分を行へ反映し、取消後の読み込みでも未完了だけ選択に残る', async () => {
- archiveAffiliate.mockReset().mockImplementation(async (id: string) => { if (id === 'af-2') return { success: true }; throw new Error('通信できませんでした。') })
+ archiveAffiliate.mockReset().mockImplementation(async (id: string) => { if (id === 'af-2') return { success: true }; return { success: false, error: '停止条件を確認してください' } })
  await render()
  fireEvent.click(screen.getByRole('checkbox', { name: '多い人を選ぶ' })); fireEvent.click(screen.getByRole('checkbox', { name: '少ない人を選ぶ' }))
  fireEvent.click(screen.getByRole('button', { name: 'まとめて紹介を止める' }))
@@ -112,7 +112,7 @@ it('まとめ停止の受け付けた分を行へ反映し、取消後の読み�
  expect(screen.getByRole('checkbox', { name: '多い人を選ぶ' })).toHaveProperty('checked', false)
  expect(screen.getByRole('checkbox', { name: '少ない人を選ぶ' })).toHaveProperty('checked', true)
  expect(screen.getByText('多い人').closest('tr')?.textContent).toContain('停止中')
- expect(archiveAffiliate.mock.calls.map(call => call[0])).toEqual(['af-1', 'af-2'])
+ expect(archiveAffiliate.mock.calls.map(call => call[0])).toEqual(['af-2', 'af-1'])
  affiliatesList.mockResolvedValue({ success: true, data: affiliates.map(row => row.id === 'af-2' ? { ...row, isActive: false } : row) })
  const reads = affiliatesList.mock.calls.length
  fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
@@ -123,7 +123,7 @@ it('まとめ停止の受け付けた分を行へ反映し、取消後の読み�
 })
 
 it('まとめ停止の再試行は受け付け済みを飛ばし、未完了だけ1回送って閉じる', async () => {
- archiveAffiliate.mockReset().mockImplementation(async (id: string) => { if (id === 'af-2') return { success: true }; throw new Error('通信できませんでした。') })
+ archiveAffiliate.mockReset().mockImplementation(async (id: string) => { if (id === 'af-2') return { success: true }; return { success: false, error: '停止条件を確認してください' } })
  await render()
  fireEvent.click(screen.getByRole('checkbox', { name: '多い人を選ぶ' })); fireEvent.click(screen.getByRole('checkbox', { name: '少ない人を選ぶ' }))
  fireEvent.click(screen.getByRole('button', { name: 'まとめて紹介を止める' }))
@@ -132,7 +132,7 @@ it('まとめ停止の再試行は受け付け済みを飛ばし、未完了だ�
  expect(within(dialog).getByRole('alert').textContent).toContain('1 人を止めました。1 人は止められませんでした')
  archiveAffiliate.mockResolvedValue({ success: true })
  await act(async () => { const retry = within(dialog).getByRole('button', { name: 'もう一度' }); fireEvent.click(retry); fireEvent.click(retry) })
- expect(archiveAffiliate.mock.calls.map(call => call[0])).toEqual(['af-1', 'af-2', 'af-1'])
+ expect(archiveAffiliate.mock.calls.map(call => call[0])).toEqual(['af-2', 'af-1', 'af-1'])
  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
  expect(screen.getByRole('checkbox', { name: '多い人を選ぶ' })).toHaveProperty('checked', false)
  expect(screen.getByRole('checkbox', { name: '少ない人を選ぶ' })).toHaveProperty('checked', false)

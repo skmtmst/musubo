@@ -9,6 +9,7 @@
  *   - チェックを外して確定すると明細・通知の口を呼ばないこと
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { act } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import React from 'react'
@@ -20,6 +21,7 @@ const fixture = vi.hoisted(() => ({
   statementImpl: null as null | (() => Promise<unknown>),
   confirmCalls: 0,
   confirmKeys: [] as string[],
+  confirmVersions: [] as (string | undefined)[],
   statementCalls: 0,
 }))
 
@@ -27,10 +29,12 @@ vi.mock('@/lib/api', () => ({
   api: {
     affiliates: {
       paymentPreview: () => fixture.previewImpl!(),
+      settlementRecords: async () => ({ success: true, data: { items: [], truncated: false } }),
       get: () => fixture.getImpl!(),
-      confirmPayment: (_id: string, body: { idempotencyKey: string }) => {
+      confirmPayment: (_id: string, body: { idempotencyKey: string; targetVersion?: string }) => {
         fixture.confirmCalls += 1
         fixture.confirmKeys.push(body.idempotencyKey)
+        fixture.confirmVersions.push(body.targetVersion)
         return fixture.confirmImpl!()
       },
       createStatement: () => {
@@ -47,6 +51,7 @@ vi.mock('next/link', () => ({
 }))
 
 const { AffiliatePaymentConfirmDialog } = await import('@/v8/affiliates/dialogs')
+const { forgetPaymentConfirmMemory } = await import('@/v8/affiliates/payment-confirm-memory')
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -62,6 +67,7 @@ const PREVIEW = {
   paymentDate: '2026-09-30',
   bankDestination: null,
   breakdown: [{ offerName: '案件A', conversions: 1, unitReward: 1000, subtotal: 1000 }],
+  targetVersion: 'v1',
 }
 
 function renderDialog(settlement: { bankProfileRegistered: boolean } | null) {
@@ -74,14 +80,17 @@ function renderDialog(settlement: { bankProfileRegistered: boolean } | null) {
       periodTo={PREVIEW.periodTo}
       onClose={() => {}}
       onConfirmed={confirmed}
+      onShowSettled={() => {}}
     />,
   )
   return { confirmed }
 }
 
 beforeEach(() => {
+  verifiedStaffRole('owner')
   fixture.confirmCalls = 0
   fixture.confirmKeys = []
+  fixture.confirmVersions = []
   fixture.statementCalls = 0
   fixture.previewImpl = async () => ({ success: true, data: PREVIEW })
   fixture.getImpl = async () => ({
@@ -96,12 +105,15 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  verifiedStaffRole(null)
   cleanup()
+  sessionStorage.clear()
+  forgetPaymentConfirmMemory()
 })
 
 describe('NEXT-22: 明細作成とLINE通知のチェック', () => {
   test('窓を開いたままアカウントが変わったら、元に戻っても確定できない', async () => {
-    const props = { settlement: null, periodTo: PREVIEW.periodTo, onClose: vi.fn(), onConfirmed: vi.fn() }
+    const props = { settlement: null, periodTo: PREVIEW.periodTo, onClose: vi.fn(), onConfirmed: vi.fn(), onShowSettled: vi.fn() }
     const view = render(<AffiliatePaymentConfirmDialog {...props} accountId="acc-1" target={{ id: 'aff-1', name: '紹介者いち' }} />)
     await screen.findByRole('checkbox')
     view.rerender(<AffiliatePaymentConfirmDialog {...props} accountId="acc-2" target={{ id: 'aff-1', name: '紹介者いち' }} />)
@@ -113,7 +125,7 @@ describe('NEXT-22: 明細作成とLINE通知のチェック', () => {
     expect(fixture.confirmCalls).toBe(0)
   })
   test('窓を開いたまま対象オブジェクトが作り直されても鍵を保ち、連打しても一度だけ確定する', async () => {
-    const props = { accountId: 'acc-1', settlement: null, periodTo: PREVIEW.periodTo, onClose: vi.fn(), onConfirmed: vi.fn() }
+    const props = { accountId: 'acc-1', settlement: null, periodTo: PREVIEW.periodTo, onClose: vi.fn(), onConfirmed: vi.fn(), onShowSettled: vi.fn() }
     let release!: (value: unknown) => void
     const paidKeys = new Set<string>()
     fixture.confirmImpl = () => {
@@ -177,6 +189,56 @@ describe('NEXT-22: 明細作成とLINE通知のチェック', () => {
     await waitFor(() => expect(fixture.statementCalls).toBe(1))
     expect(fixture.confirmCalls).toBe(1)
     expect(confirmed).toHaveBeenCalled()
+  })
+})
+
+describe('見ていた対象だけを確定する', () => {
+  const conflict = (code: string) => Object.assign(new Error('409'), { name: 'ApiError', status: 409, code })
+  const press = async (name: RegExp) => { const button = await screen.findByRole('button', { name }); await act(async () => { fireEvent.click(button) }) }
+
+  test('対象が変わったと断られたら読み直し、鍵はそのまま新しい版で送る', async () => {
+    renderDialog({ bankProfileRegistered: true })
+    await screen.findByRole('checkbox')
+    fixture.confirmImpl = async () => { throw conflict('SETTLEMENT_CHANGED') }
+    fixture.previewImpl = async () => ({ success: true, data: { ...PREVIEW, amount: 2500, conversionCount: 2, targetVersion: 'v2' } })
+    await press(/1,000 で確定する/)
+    expect(await screen.findByText(/今回の送信では確定していません/)).toBeTruthy()
+    expect(fixture.confirmCalls).toBe(1)
+    expect(fixture.statementCalls).toBe(0)
+    await press(/2,500 で確定する/)
+    expect(fixture.confirmVersions).toEqual(['v1', 'v2'])
+    expect(fixture.confirmKeys[1]).toBe(fixture.confirmKeys[0])
+  })
+
+  test('対象の版が返らない時は確定させず、読み直しを案内する', async () => {
+    fixture.previewImpl = async () => ({ success: true, data: { ...PREVIEW, targetVersion: undefined } })
+    renderDialog({ bankProfileRegistered: true })
+    expect(await screen.findByText('確定する内容を読み込めませんでした')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /で確定する/ })).toBeNull()
+  })
+
+  test('すでに確定済みだった時は、済んでいた額と件数を見せ、明細と知らせは出さない', async () => {
+    fixture.confirmImpl = async () => ({ success: true, data: { kind: 'duplicate', settlementId: 'set-0', amount: 3000, conversionCount: 3, closedAt: '2026-09-19T00:00:00.000Z', targetVersion: 'v0' } })
+    const { confirmed } = renderDialog({ bankProfileRegistered: true })
+    await screen.findByRole('checkbox')
+    fixture.previewImpl = async () => ({ success: true, data: { ...PREVIEW, amount: 0, conversionCount: 0 } })
+    await press(/で確定する/)
+    expect(await screen.findByText(/すでに確定済みでした（.*3,000・3件/)).toBeTruthy()
+    expect(screen.queryByText(/確定しますか/)).toBeNull()
+    expect(fixture.statementCalls).toBe(0)
+    expect(confirmed).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: /で確定する/ })).toBeNull()
+  })
+
+  test('確定の後に明細だけ失敗したら、確定は送らず、明細と知らせだけをやり直せる', async () => {
+    renderDialog({ bankProfileRegistered: true })
+    fixture.statementImpl = async () => { throw Object.assign(new Error('statement'), { name: 'ApiError', status: 422 }) }
+    await press(/で確定する/)
+    expect(await screen.findByText(/支払明細とLINE通知を作れませんでした/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /で確定する/ })).toBeNull()
+    await press(/明細とLINEの知らせだけをやり直す/)
+    expect(fixture.statementCalls).toBe(2)
+    expect(fixture.confirmCalls).toBe(1)
   })
 })
 
