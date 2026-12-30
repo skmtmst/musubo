@@ -40,7 +40,6 @@
 {"label":"使う","screens":["/coupons"]},
 {"label":"キャンセル","screens":["/coupons"]},
 {"label":"条件を外す","screens":["/friend-add-settings/runs"]},
-{"label":"設定","screens":["/hq/billing","/settings/billing"]},
 {"label":"プランを設定する","screens":["/","/restaurant-test/dashboard"]},
 {"label":"お部屋・施設の受付枠を設定する","screens":["/","/restaurant-test/dashboard"]},
 {"label":"パスワードを設定して次へ","screens":["/agency/invite"]},

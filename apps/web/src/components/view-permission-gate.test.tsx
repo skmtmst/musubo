@@ -377,3 +377,57 @@ it.each([
   expect(screen.queryByText('一覧の中身') !== null).toBe(opens)
   expect(screen.queryByText('この画面を見る権限がありません') === null).toBe(opens)
 })
+
+describe('統括の料金・利用開始画面での権限と代理閲覧の案内', () => {
+  it.each([
+    '/hq/billing/payment-recovery',
+    '/hq/billing/line-addition',
+    '/hq/billing/last-line-end',
+    '/hq/billing/resume',
+    '/hq/onboarding/pricing',
+    '/hq/onboarding/card',
+    '/hq/onboarding/quotes',
+  ])('運営の代理閲覧中は %s で子を開始せず、書き込みへ切り替える案内を出す', path => {
+    nav.path = path
+    signIn({ role: 'owner', readOnly: true, accountScope: 'all' })
+    rememberSessionSnapshot({ impersonation: { mode: 'read' } } as unknown as Parameters<typeof rememberSessionSnapshot>[0])
+    const mounted = vi.fn()
+    function Probe() { React.useEffect(mounted, []); return <p>課金の本文</p> }
+    render(<ViewPermissionGate><Probe /></ViewPermissionGate>)
+    expect(mounted).not.toHaveBeenCalled()
+    expect(screen.getByText('代理ログイン（閲覧）中のため、ここでは変えられません')).toBeTruthy()
+    expect(screen.getByText('書き込みに切り替えてから操作してください。')).toBeTruthy()
+    expect(screen.queryByText(/オーナーか管理者に頼んでください/)).toBeNull()
+    expect(screen.getByRole('link', { name: /請求へ/ }).getAttribute('href')).toBe('/hq/billing')
+  })
+
+  it('閲覧のみがオーナー専用の終了・再開画面を開いた時はオーナーへ、統括管理画面を開いた時は統括の管理者へ案内する', () => {
+    signIn({ role: 'staff', readOnly: true, roleBundle: 'view_only', accountScope: 'all' })
+    nav.path = '/hq/billing/resume'
+    const view = render(<ViewPermissionGate><p>再開本文</p></ViewPermissionGate>)
+    expect(screen.getByText('この画面を見る権限がありません')).toBeTruthy()
+    expect(screen.getByText('オーナーに権限を頼んでください。')).toBeTruthy()
+
+    nav.path = '/hq/billing/payment-recovery'
+    view.rerender(<ViewPermissionGate><p>支払い本文</p></ViewPermissionGate>)
+    expect(screen.getByText('統括の管理者に権限を頼んでください。')).toBeTruthy()
+  })
+})
+
+describe('料金の入口と役割の組合せ', () => {
+  for (const path of ['/hq/billing/last-line-end', '/hq/billing/resume', '/hq/billing/line-addition', '/hq/onboarding/card']) {
+    it.each(['owner', 'admin', 'viewer', 'impread', 'impwrite'])('%s の入口を判定する：' + path, (actor) => {
+      nav.path = path
+      const read = actor === 'viewer' || actor === 'impread'
+      signIn({ role: actor === 'admin' ? 'admin' : actor === 'viewer' ? 'staff' : 'owner', readOnly: read, accountScope: 'all', ...(actor === 'viewer' ? { roleBundle: 'view_only' } : {}) })
+      if (actor.startsWith('imp')) rememberSessionSnapshot({ impersonation: { mode: actor === 'impread' ? 'read' : 'write' } } as unknown as Parameters<typeof rememberSessionSnapshot>[0])
+      const view = gate()
+      if (read) {
+        expect(screen.queryByText('一覧の中身')).toBeNull()
+        expect(view.container.querySelectorAll('[data-target-missing="forbidden"]')).toHaveLength(1)
+        if (path.endsWith('last-line-end')) expect(screen.getByRole('heading', { name: '解約' })).toBeTruthy()
+        if (actor === 'impread') expect(view.container.textContent).not.toContain('権限を頼んで')
+      } else expect(screen.getByText('一覧の中身')).toBeTruthy()
+    })
+  }
+})
