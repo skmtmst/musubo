@@ -12,6 +12,8 @@ const MAX_BYTES = 10 * 1024 * 1024;
 const BODY_MAX = 10_000;
 const NEW_PER_DAY = 5;
 const ANY_PER_DAY = 40;
+/** 差出人を変えながら届く偽物で、一覧と知らせが埋まらないようにする、未確認の全部の合計。 */
+const UNVERIFIED_PER_DAY = 30;
 const DAY_MS = 24 * 60 * 60_000;
 
 export const isInquiryRecipient = (to: string, env: Env['Bindings']): boolean => inquiryAddress(env) === to.trim().toLowerCase();
@@ -53,6 +55,7 @@ export async function receiveInquiryMail(message: ForwardableEmailMessage, env: 
     const stored = await storeFiles(env.IMAGES, existing.id, files);
     const added = await addInquiryLeadMessage(env.DB, {
       inquiryId: existing.id, body, messageId, attachments: stored.attachments, droppedAttachments: dropped + stored.lost,
+      senderVerified: sender === existing.email,
       authorName: sender === existing.email ? existing.name : `${name || sender}（${sender}）`,
     });
     if (added) await notifyOperators(env, existing, { body, followUp: true });
@@ -63,12 +66,13 @@ export async function receiveInquiryMail(message: ForwardableEmailMessage, env: 
   const bodyHash = await sha256Hex(sameTextKey(body));
   const history = await inquirySenderHistory(env.DB, sender, bodyHash);
   const many = await bumpAuthThrottle(env.DB, `inquiry:new-mail:${senderKey}`, DAY_MS) > NEW_PER_DAY;
+  const flood = trust === 'unverified' && await bumpAuthThrottle(env.DB, 'inquiry:unverified-mail', DAY_MS) > UNVERIFIED_PER_DAY;
   const id = newInquiryId();
   const stored = await storeFiles(env.IMAGES, id, many ? [] : files);
   const inquiry = await createInquiry(env.DB, {
     id, requestId: null, channel: 'email', company: '', name, email: sender, topic: 'メール', subject, body, bodyHash, source: null, messageId,
     attachments: stored.attachments, droppedAttachments: dropped + stored.lost + (many ? files.length : 0),
-    spamReason: mailSpamReason({ suspect: trust === 'suspect', body }, history) ?? (many ? '1日に6通以上届いている' : null),
+    spamReason: mailSpamReason({ suspect: trust === 'suspect', body }, history) ?? (many ? '1日に6通以上届いている' : flood ? '差出人を確かめられないメールが、1日にたくさん届いている' : null),
     senderUnverified: trust === 'unverified', followsId: found?.email === sender ? found.id : null,
   });
   if (!inquiry) return;

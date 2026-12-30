@@ -334,6 +334,30 @@ describe('メールで届いた物', () => {
     await mail({ auth: null, from: 'other@example.com', subject: 'Re: （#MB-0001）', headers: [`References: ${sent[0].headers.References}`] });
     expect((await list())[0].lead).toMatchObject({ unverified: true, follows: null });
   });
+  it('5MBを超えるメールは、確かめずに未確認として出す', async () => {
+    await mail({ body: `${'a'.repeat(76)}\r\n`.repeat(70_000) });
+    expect((await list())[0].lead.unverified).toBe(true);
+  });
+  it('同じ相手から本物と確かめられた続きが来たら、印を外す。前の件が迷惑の疑いなら、入口は出さない', async () => {
+    await mail({ auth: null, subject: 'A' });
+    const [{ id }] = await list();
+    await mail({ auth: null, subject: 'Re: （#MB-0001）' });
+    const next = (await list()).find((item: { id: string }) => item.id !== id);
+    expect(next.lead.follows.id).toBe(id);
+    await mail({ subject: 'Re: （#MB-0001）' });
+    expect((await detail(id)).ticket.lead.unverified).toBe(false);
+    expect(mocks.operator.mock.calls.at(-1)![1].body).not.toContain('未確認');
+    await request(`/api/ops/support/tickets/${id}/spam`, json({ spam: true }));
+    expect((await detail(next.id)).ticket.lead.follows).toBeNull();
+    // 迷惑にしたアドレスは、未確認でも疑いへ。
+    await mail({ auth: null, subject: 'B' });
+    expect(await list('spam')).toHaveLength(2);
+  });
+  it('未確認のメールが、差出人を変えてたくさん届いた時は、途中から疑いへ分ける', async () => {
+    for (let n = 0; n < 31; n += 1) await mail({ auth: null, from: `a${n}@example.com`, body: `question ${n}` });
+    expect(await list()).toHaveLength(30);
+    expect(await list('spam')).toHaveLength(1);
+  });
   it('公開の鍵を引けない時は、捨てずに未確認として出す', async () => {
     vi.stubGlobal('fetch', async () => { throw new Error('dns'); });
     await mail({});

@@ -172,7 +172,7 @@ export async function listInquiryMessages(db: D1Database, inquiryId: string): Pr
 /** お客さまからの続き。対応が終わっていても「未対応」へ戻し、左のメニューの件数に出す。 */
 export async function addInquiryLeadMessage(
   db: D1Database,
-  input: { inquiryId: string; authorName: string; body: string; messageId: string; attachments: InquiryAttachment[]; droppedAttachments: number },
+  input: { inquiryId: string; authorName: string; body: string; messageId: string; attachments: InquiryAttachment[]; droppedAttachments: number; /** 同じ相手から、本物と確かめられた続きが来た。未確認の印を外す。 */ senderVerified?: boolean },
 ): Promise<boolean> {
   const id = crypto.randomUUID();
   const now = jstNow();
@@ -180,9 +180,9 @@ export async function addInquiryLeadMessage(
     db.prepare(`INSERT INTO ops_inquiry_messages (id, inquiry_id, author_kind, author_name, body, attachments, dropped_attachments, delivery, message_id, created_at)
                 VALUES (?, ?, 'lead', ?, ?, ?, ?, 'received', ?, ?) ON CONFLICT DO NOTHING`)
       .bind(id, input.inquiryId, input.authorName, input.body, JSON.stringify(input.attachments), input.droppedAttachments, input.messageId, now),
-    db.prepare(`UPDATE ops_inquiries SET stage = 'new', resolved_at = NULL, closed_at = NULL, last_message_at = ?, updated_at = ?
+    db.prepare(`UPDATE ops_inquiries SET stage = 'new', sender_unverified = CASE WHEN ? THEN 0 ELSE sender_unverified END, resolved_at = NULL, closed_at = NULL, last_message_at = ?, updated_at = ?
                  WHERE id = ? AND EXISTS (SELECT 1 FROM ops_inquiry_messages WHERE id = ?)`)
-      .bind(now, now, input.inquiryId, id),
+      .bind(input.senderVerified ? 1 : 0, now, now, input.inquiryId, id),
   ]);
   return Boolean(inserted.meta?.changes);
 }

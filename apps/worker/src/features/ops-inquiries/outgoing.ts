@@ -61,7 +61,7 @@ export async function notifyOperators(env: Bindings, inquiry: InquiryRow, input:
   const rows = [
     { label: '相手', value: '新規のお客さま' }, { label: '会社名・店名', value: inquiry.company || '（書かれていません）' },
     { label: 'お名前', value: inquiry.name || '（書かれていません）' },
-    ...(inquiry.sender_unverified ? [{ label: '差出人', value: '未確認' }] : []), { label: '内容', value: inquiry.subject },
+    ...(inquiry.sender_unverified && !input.followUp ? [{ label: '差出人', value: '未確認' }] : []), { label: '内容', value: inquiry.subject },
   ];
   try {
     await sendPlainMail(env, {
