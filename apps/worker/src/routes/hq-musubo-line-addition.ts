@@ -19,17 +19,16 @@ import { getVisibleLineAccountEntry } from './line-account-access.js';
 export const hqMusuboLineAddition = new Hono<Env>();
 
 /** 見積もりを出せなかった理由の名前。決済サービスの文や会社の情報は入れない。 */
-function quoteFailureCode(error: unknown): string {
-  const prefix = 'musubo.line_addition.quote_failed';
-  if (error instanceof StripeApiError) return `${prefix}.payment_service`;
-  const reasons: Record<string, string> = {
-    'The current Stripe contract could not be verified': 'contract_mismatch',
-    'Current Stripe prices are unavailable': 'price_missing',
-    'The current Stripe basic price must be reconciled before adding a LINE': 'price_differs',
-    'Stripe billing period is unavailable': 'period_missing',
-    'Accepted quote is unavailable': 'agreement_missing',
-  };
-  return `${prefix}.${reasons[error instanceof Error ? error.message : ''] ?? 'other'}`;
+function logQuoteFailure(error: unknown): void {
+  if (error instanceof StripeApiError) return void logger.warn('musubo.line_addition.quote_failed.payment_service', { status: error.status });
+  switch (error instanceof Error ? error.message : '') {
+    case 'The current Stripe contract could not be verified': return void logger.warn('musubo.line_addition.quote_failed.contract_mismatch');
+    case 'Current Stripe prices are unavailable': return void logger.warn('musubo.line_addition.quote_failed.price_missing');
+    case 'The current Stripe basic price must be reconciled before adding a LINE': return void logger.warn('musubo.line_addition.quote_failed.price_differs');
+    case 'Stripe billing period is unavailable': return void logger.warn('musubo.line_addition.quote_failed.period_missing');
+    case 'Accepted quote is unavailable': return void logger.warn('musubo.line_addition.quote_failed.agreement_missing');
+    default: return void logger.warn('musubo.line_addition.quote_failed.other');
+  }
 }
 
 function additionTarget(additionId: unknown, accountId: unknown): MusuboLineAdditionTarget | null {
@@ -149,7 +148,7 @@ hqMusuboLineAddition.get('/api/hq/billing/musubo/line-addition', requireRole('ow
         error: '契約のお支払い情報を確認できません。サポートへお問い合わせください' }, 409);
     }
     // 決まった文だけを返すので、後で原因を追えるよう、決まった短い名前だけを残す。
-    logger.warn(quoteFailureCode(error), error instanceof StripeApiError ? { status: error.status } : {});
+    logQuoteFailure(error);
     return c.json({ success: false, error: '追加料金を確認できませんでした。時間をおいて再度お試しください' }, 409);
   }
 });
