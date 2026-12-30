@@ -1,0 +1,19 @@
+/* 運営へのお知らせメールの宛先。 */
+.card { display: flex; min-width: 0; flex-direction: column; gap: var(--space-12); border: 1px solid var(--color-hairline); border-radius: var(--radius-card); background: var(--color-canvas); box-shadow: var(--card-shadow); padding: var(--space-16) var(--space-20); }
+.title { margin: 0; color: var(--color-ink); font-size: var(--text-label); font-weight: 600; }
+.note { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--text-caption--line-height); overflow-wrap: anywhere; }
+.list { margin: 0; padding: 0; list-style: none; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); border-top: 1px solid var(--color-hairline); padding-block: var(--space-8); }
+.row:last-child { border-bottom: 1px solid var(--color-hairline); }
+.address { min-width: 0; color: var(--color-ink); font-size: var(--text-body); overflow-wrap: anywhere; }
+.add { display: flex; align-items: flex-start; gap: var(--space-8); }
+.add > :first-child { width: var(--tpl-op-mem-invite-w); min-width: 0; }
+@media (max-width: 640px) { .add > :first-child { flex: 1; width: auto; } }
+/* 指で押す端末では共通の決まりで高さが44になる。幅もそろえて四角に保つ。 */
+@media (pointer: coarse) { .row button { min-width: var(--tpl-op-touch); } }
+.address { flex: 1; }
+.waiting { display: flex; flex-shrink: 0; align-items: center; gap: var(--space-8); }
+@media (max-width: 640px) {
+  .row { flex-wrap: wrap; }
+  .waiting { order: 1; width: 100%; justify-content: space-between; }
+}

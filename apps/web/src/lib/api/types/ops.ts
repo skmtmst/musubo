@@ -259,6 +259,9 @@ export type OpsFirstRunFunnel = {
   allStepsDone: { count: number; percent: number }
 }
 
+/** 運営に届くメールの宛先。 */
+export type OpsNotifyEmail = { email: string; state: 'on' | 'waiting' }
+
 /** 運営からのお知らせ配信（★管理画面 37-7）。形は `apps/worker/src/routes/ops-announcements.ts`。 */
 export type OpsAnnouncementAudience = 'all' | 'plan' | 'tenants'
 
