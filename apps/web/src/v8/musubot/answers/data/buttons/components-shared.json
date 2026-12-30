@@ -56,7 +56,7 @@
 {"id":"b323336b255","revision":"5b252fd9","label":"すべてを選択する","place":"一覧（行を選ぶと出る帯）","what":"見えていない分も含めて、条件に合う物を全部選びます。","after":"選ぶだけです。まとめて行う操作は次のボタンで決めます。"},
 {"id":"bc057b99c9c","revision":"4c5f684b","label":"選択を外す","place":"各一覧（まとめ操作の帯）","what":"一覧で付けた選択の印を、すべて外します。","after":"すぐに印が外れます。選んでいた物は変わりません。","undo":"戻せる"}
 ]},
-{"screens":["/booking/menus","/booking/menus/staff","/coupons","/form-submissions","/friend-add-settings","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/restaurant-test/delivery","/rich-menus","/tags","/tags/folders/new"],"buttons":[
+{"screens":["/affiliates","/booking/menus","/booking/menus/staff","/coupons","/form-submissions","/friend-add-settings","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/restaurant-test/delivery","/rich-menus","/tags","/tags/folders/new"],"buttons":[
 {"id":"bcbed6a6c33","revision":"64cbc89c","label":"失敗した〇件をやり直す","place":"まとめて操作の結果の窓","what":"まとめて操作で、できなかった分だけをもう一度やり直します。","after":"すぐにやり直します。成功した分は変わりません。","undo":"一部だけ戻せる"},
 {"id":"bf134633358","revision":"38584559","label":"閉じる","place":"一覧のまとめて操作の窓（結果）","what":"まとめて行った操作の、結果の窓を閉じます。","after":"操作はもう終わっています。閉じても元には戻りません。"},
 {"id":"b5b82e7462d","revision":"e1ad8392","label":"キャンセル","place":"一覧のまとめて操作の窓（始める前）","what":"まとめて行う操作をやめて、窓を閉じます。","after":"選んだ物は何も変わりません。"},

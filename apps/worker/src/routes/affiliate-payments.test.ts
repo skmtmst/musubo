@@ -48,6 +48,7 @@ function makeApp(role: 'owner' | 'admin' | 'staff' = 'owner') {
 }
 
 const env = { DB: {} as D1Database };
+const TARGET_VERSION = 'a'.repeat(64);
 
 function get(path: string, role?: 'owner' | 'admin' | 'staff') {
   return makeApp(role).fetch(new Request(`https://example.com${path}`), env);
@@ -162,6 +163,7 @@ describe('紹介停止・アーカイブ', () => {
       tenantId: 'tenant-1',
       lineAccountId: 'account-1',
       lifecycle: 'paused',
+      requireNoPendingConversions: false,
     }));
     expect(await stopped.json()).toMatchObject({ success: true, data: { recordsPreserved: true } });
   });
@@ -177,6 +179,48 @@ describe('紹介停止・アーカイブ', () => {
     expect((await get('/api/affiliates/affiliate-1/archive-impact', 'staff')).status).toBe(403);
     dbMocks.getAffiliateArchiveImpact.mockRejectedValueOnce(new Error('db unavailable'));
     expect((await get('/api/affiliates/affiliate-1/archive-impact')).status).toBe(500);
+  });
+
+  it('まとめて停止の承認待ち無し指定で承認待ちがあれば 409 と件数を返し、単体停止は従来どおり通す', async () => {
+    dbMocks.updateAffiliateLifecycle.mockResolvedValueOnce({
+      ok: false,
+      reason: 'pending_conversions',
+      pendingConversions: 2,
+    });
+    const conflict = await post('/api/affiliates/affiliate-1/archive', {
+      mode: 'pause',
+      requireNoPendingConversions: true,
+    });
+    expect(conflict.status).toBe(409);
+    expect(dbMocks.updateAffiliateLifecycle).toHaveBeenCalledWith(env.DB, expect.objectContaining({
+      affiliateId: 'affiliate-1',
+      lifecycle: 'paused',
+      requireNoPendingConversions: true,
+    }));
+    expect(await conflict.json()).toMatchObject({
+      success: false,
+      code: 'PENDING_CONVERSIONS_EXIST',
+      data: { pendingConversions: 2 },
+    });
+
+    // 型違いの指定は 400 で弾く
+    const invalid = await post('/api/affiliates/affiliate-1/archive', {
+      mode: 'pause',
+      requireNoPendingConversions: 'yes',
+    });
+    expect(invalid.status).toBe(400);
+
+    // アーカイブ済みの紹介者への pause は 409 で弾く
+    dbMocks.updateAffiliateLifecycle.mockResolvedValueOnce({
+      ok: false,
+      reason: 'archived',
+    });
+    const archived = await post('/api/affiliates/affiliate-1/archive', { mode: 'pause' });
+    expect(archived.status).toBe(409);
+    expect(await archived.json()).toMatchObject({
+      success: false,
+      code: 'AFFILIATE_ALREADY_ARCHIVED',
+    });
   });
 });
 
@@ -207,7 +251,7 @@ describe('支払い確定', () => {
   it('金額と再試行キーを検証して追記台帳へ確定する', async () => {
     const res = await post('/api/affiliate-payments/affiliate-1/confirm', {
       lineAccountId: 'account-1',
-      expectedAmount: 72000,
+      expectedAmount: 72000, targetVersion: TARGET_VERSION,
       idempotencyKey: 'confirm-20260906-1',
     });
     expect(res.status).toBe(201);
@@ -215,14 +259,25 @@ describe('支払い確定', () => {
       tenantId: 'tenant-1',
       actorId: 'staff-1',
       expectedAmount: 72000,
+      expectedTargetVersion: TARGET_VERSION,
       idempotencyKey: 'confirm-20260906-1',
     }));
+  });
+
+  it.each([undefined, '', 'old', 72000])('画面で見た対象の版が無い送信（%s）は、何も確定せず読み直しを案内する', async (targetVersion) => {
+    dbMocks.confirmAffiliateSettlement.mockClear();
+    const res = await post('/api/affiliate-payments/affiliate-1/confirm', {
+      lineAccountId: 'account-1', expectedAmount: 72000, idempotencyKey: 'confirm-no-version', targetVersion,
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'TARGET_VERSION_REQUIRED', error: expect.stringContaining('画面を読み直してください') });
+    expect(dbMocks.confirmAffiliateSettlement).not.toHaveBeenCalled();
   });
 
   it('金額変更・重複再試行・権限不足を区別する', async () => {
     dbMocks.confirmAffiliateSettlement.mockResolvedValueOnce({ kind: 'changed' });
     const changed = await post('/api/affiliate-payments/affiliate-1/confirm', {
-      lineAccountId: 'account-1', expectedAmount: 72000, idempotencyKey: 'confirm-changed-1',
+      lineAccountId: 'account-1', expectedAmount: 72000, targetVersion: TARGET_VERSION, idempotencyKey: 'confirm-changed-1',
     });
     expect(changed.status).toBe(409);
     expect(await changed.json()).toMatchObject({ code: 'SETTLEMENT_CHANGED' });
@@ -232,17 +287,17 @@ describe('支払い確定', () => {
       conversionCount: 18, closedAt: '2026-09-06T00:00:00.000Z',
     });
     expect((await post('/api/affiliate-payments/affiliate-1/confirm', {
-      lineAccountId: 'account-1', expectedAmount: 72000, idempotencyKey: 'confirm-duplicate-1',
+      lineAccountId: 'account-1', expectedAmount: 72000, targetVersion: TARGET_VERSION, idempotencyKey: 'confirm-duplicate-1',
     })).status).toBe(200);
     expect((await post('/api/affiliate-payments/affiliate-1/confirm', {
-      lineAccountId: 'account-1', expectedAmount: 72000, idempotencyKey: 'confirm-staff-1',
+      lineAccountId: 'account-1', expectedAmount: 72000, targetVersion: TARGET_VERSION, idempotencyKey: 'confirm-staff-1',
     }, 'staff')).status).toBe(403);
   });
 
   it('同じ再実行キーで別入力が来たら409で別紹介者の確定にしない', async () => {
     dbMocks.confirmAffiliateSettlement.mockResolvedValueOnce({ kind: 'idempotency_conflict' });
     const res = await post('/api/affiliate-payments/affiliate-1/confirm', {
-      lineAccountId: 'account-1', expectedAmount: 72000, idempotencyKey: 'confirm-conflict-1',
+      lineAccountId: 'account-1', expectedAmount: 72000, targetVersion: TARGET_VERSION, idempotencyKey: 'confirm-conflict-1',
     });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });

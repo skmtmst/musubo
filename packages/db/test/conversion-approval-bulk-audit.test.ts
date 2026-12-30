@@ -19,16 +19,22 @@ import {
   releaseApprovalNotification,
 } from '../src/affiliate-offers.js';
 import {
-  confirmAffiliateSettlement,
+  confirmAffiliateSettlement as confirmWithTarget,
   previewAffiliateSettlement,
 } from '../src/affiliate-settlements.js';
-import { unappliedSettlementDebits } from '../src/affiliate-payouts.js';
+import { settlementCarries } from '../src/affiliate-settlement-carry.js';
 
 async function unappliedDebits() {
-  return unappliedSettlementDebits(db, { tenantId: TENANT_ID, lineAccountId: 'account-1' });
+  return settlementCarries(db, { tenantId: TENANT_ID, lineAccountId: 'account-1' });
 }
 import { syncAffiliateConversionMileage } from '../src/mileage/index.js';
 import { asD1 } from './d1-test-helper.js';
+
+/** 画面と同じく、直前に見た対象の版を添えて確定する。 */
+async function confirmAffiliateSettlement(db: D1Database, input: Omit<Parameters<typeof confirmWithTarget>[1], 'expectedTargetVersion'>) {
+  const seen = await previewAffiliateSettlement(db, input);
+  return confirmWithTarget(db, { ...input, expectedTargetVersion: seen?.targetVersion ?? 'none' });
+}
 
 const TENANT_ID = '00000000-0000-4000-8000-000000000001';
 let sqlite: Database.Database;

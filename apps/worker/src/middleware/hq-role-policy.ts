@@ -24,6 +24,7 @@ export function isHqAdministratorOperation(method: string, path: string, staffId
   if (/^\/api\/booking\/payments\/[^/]+\/booking(?:\/|$)/.test(path)) return true;
   if (/^\/api\/booking\/admin\/payment-events\/[^/]+\/replay$/.test(path)) return true;
   if (path === '/api/affiliate-payments' || path.startsWith('/api/affiliate-payments/')) return true;
+  if (path === '/api/affiliate-statements' || path.startsWith('/api/affiliate-statements/')) return true;
   if (path === '/api/affiliate-payout-batches' || path.startsWith('/api/affiliate-payout-batches/')) return true;
   return false;
 }

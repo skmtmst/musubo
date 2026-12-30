@@ -224,6 +224,8 @@ async function sendRequest<T>(path: string, options: FetchApiOptions | undefined
     const data = res.status === 400 && code === 'UNRESOLVED_TEMPLATE_VARIABLES'
       ? extractUnresolvedVariableData(raw)
       : res.status === 409 || res.status === 429 || res.status === 502 || res.status === 503 && code === 'invalid_saved_form'
+        /* 知らせだけが残った成果の承認の版。知らせだけを送り直す時に、そのまま返す。 */
+        || res.status === 422 && code === 'approval_notice_incomplete'
         ? extractApiErrorData(raw) : undefined
     const error = responseApiError(res, raw, code, data)
     const detail = { status: res.status, code, feature: extractFeatureDisabledDetail(raw) }
