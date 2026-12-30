@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import ListState from '@/components/shared/list-state'
+import { isForbidden, isForbiddenOrRateLimited } from '@/components/shared/api-error-message'
 import { api } from '@/lib/api'
+import { BillingForbidden } from '@/v8/hq'
 
 type ReturnState = 'success' | 'cancel' | null
 
@@ -29,6 +31,7 @@ export function isStripeCardSetupUrl(value: string): boolean {
 export default function CardRegistration({ returnState = null, sessionId, quoteId,
   onContinue, onBackToPricing, onOpenCheckout }: Props) {
   const [error, setError] = useState(false)
+  const [failure, setFailure] = useState<unknown>(undefined)
   const [retry, setRetry] = useState(0)
   const startedAttempt = useRef<number | null>(null)
   const run = useCallback(async () => {
@@ -61,13 +64,23 @@ export default function CardRegistration({ returnState = null, sessionId, quoteI
     if (startedAttempt.current === retry) return
     startedAttempt.current = retry
     let active = true
-    void run().catch(() => { if (active) setError(true) })
+    void run().catch((caught: unknown) => {
+      if (active) {
+        setFailure(caught)
+        setError(true)
+      }
+    })
     return () => { active = false }
   }, [run, retry])
 
-  if (error) return <ListState kind="error" title="クレジットカード登録を確認できませんでした"
-    description="登録済みの情報を確認してから続けます。時間をおいて再試行してください。"
-    onRetry={() => { setError(false); setRetry((value) => value + 1) }} />
+  if (error && isForbidden(failure)) return <BillingForbidden ask="hq" />
+  if (error) {
+    const sharedCopy = isForbiddenOrRateLimited(failure)
+    return <ListState kind="error" permissionScope="hq" error={failure}
+      title={sharedCopy ? undefined : 'クレジットカード登録を確認できませんでした'}
+      description={sharedCopy ? undefined : '登録済みの情報を確認してから続けます。時間をおいて再試行してください。'}
+      onRetry={() => { setFailure(undefined); setError(false); setRetry((value) => value + 1) }} />
+  }
   return <ListState kind="loading" title={returnState === 'success'
     ? 'クレジットカードの登録を確認しています' : 'クレジットカード登録画面を開いています'} />
 }
