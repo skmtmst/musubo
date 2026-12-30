@@ -1,3 +1,4 @@
+import { rememberStaffIdentity } from '@/lib/staff-identity-state'
 // @vitest-environment happy-dom
 /* 同じ締めの振込データがもうある時の画面。fetch だけを差し替え、API の層は本物を通す。 */
 import React from 'react'
@@ -35,13 +36,16 @@ type Sent = { path: string; key: string | null; body: { expectedVersion?: number
 const server = { create: null as null | (() => Promise<Response> | Response), exportCsv: null as null | (() => Promise<Response> | Response), resume: null as null | ReturnType<typeof batch>, reads: null as null | (() => Promise<Response> | Response), close: null as null | (() => Promise<Response>), stepUp: null as null | (() => Promise<Response>), closed: true, creates: [] as Sent[], exports: [] as Sent[] }
 
 beforeEach(() => {
+  rememberStaffIdentity({ id: 'staff-a' } as Parameters<typeof rememberStaffIdentity>[0])
   flushListUrlState()
   window.history.replaceState(null, '', '/affiliates?tab=payment')
   Object.assign(server, { create: null, exportCsv: null, resume: null, reads: null, close: null, stepUp: null, closed: true, creates: [], exports: [] })
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const { pathname } = new URL(String(input))
+    if (new URL(String(input)).pathname === '/api/staff/me') return json({ success: true, data: { id: 'staff-a', role: 'owner' } })
     const sent = () => ({ path: pathname, key: new Headers(init?.headers).get('Idempotency-Key'), body: JSON.parse(String(init?.body)) as Sent['body'] })
+    if (new URL(String(input)).pathname === '/api/affiliate-settlements/unpaid') return json({ success: true, data: { items: [], hasMore: false } })
     if (pathname === '/api/affiliate-payout-batches') { server.creates.push(sent()); return server.create!() }
     if (pathname.endsWith('/export')) { server.exports.push(sent()); return server.exportCsv!() }
     if (pathname === '/api/auth/step-up' && server.stepUp) return server.stepUp()
@@ -535,7 +539,7 @@ it('書き出しを待つ間に店を替え、振り込む人がいないと分�
   ui.rerender(view('acc-2'))
   await screen.findByText('山田太郎')
   await late.answer(json({ success: true, data: { id: 'b-old', state: 'exported', version: 4, totalAmount: 0, payeeCount: 0, downloadUrl: null } }))
-  expect(toastSpy.mock.calls.map(([text]) => text)).toEqual(['切り替え前の店に、振込する人はいません。銀行用のファイルはありません。'])
+  expect(toastSpy.mock.calls.map(([text]) => text)).toEqual(['本店LINEに、振込する人はいません。銀行用のファイルはありません。'])
 })
 
 /* 台帳の返事と同じ形。全員が0円の締めは、振込なしの人だけが並ぶ。 */
@@ -557,8 +561,9 @@ it.each([['控えがある', true], ['控えが無い', false]])('振り込む�
     expect(document.body.textContent).not.toMatch(/受け取る|受け取れ|出力済み|書き出し済み|準備も作成済み/)
     ui.unmount()
     forgetPayoutExportMemory()
+    rememberStaffIdentity({ id: 'staff-a' } as Parameters<typeof rememberStaffIdentity>[0])
   }
-  expect(readHeldPayoutExport('b-other')).toEqual({ key: 'k-other', version: 3 })
+  expect(readHeldPayoutExport('b-other')).toMatchObject({ key: 'k-other', version: 3, staffId: 'staff-a' })
   expect([server.creates.length, server.exports.length]).toEqual([0, 0])
 })
 
@@ -586,7 +591,7 @@ it('書き出しの返事が途切れ、読み直して0人の書き出し済み
   expect(toastSpy.mock.calls.map(([text]) => text)).toContain('振込する人はいません。銀行用のファイルはありません。')
   expect(screen.getByRole('button', { name: '銀行用 CSV…' })).toHaveProperty('disabled', true)
   expect(document.body.textContent).not.toMatch(/受け取る|受け取れます/)
-  expect([readHeldPayoutExport('b-zero'), readHeldPayoutExport('b-other')]).toEqual([null, { key: 'k-other', version: 3 }])
+  expect([readHeldPayoutExport('b-zero'), readHeldPayoutExport('b-other')]).toEqual([null, { key: 'k-other', version: 3, staffId: 'staff-a' }])
 })
 
 it.each(['created', 'exported'])('もうある振込データ（%s）が0人の時は、開くボタンも書き出し済みの知らせも出さない', async (state) => {

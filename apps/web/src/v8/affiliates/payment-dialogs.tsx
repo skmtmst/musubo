@@ -1,4 +1,6 @@
 'use client'
+import { readStaffIdentity } from '@/lib/staff-identity-state'
+import { reconcilePayoutExport, announceAwayPayout } from './payout-export-memory'
 import { whosePassword } from '@/components/shared/step-up-dialog'
 import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
 import { useEffect, useRef, useState } from 'react'
@@ -437,10 +439,12 @@ export function PayoutStepUpDialog({
   onExported,
   onFoundExported,
   onAlreadyExported,
+  accountName = accountId,
 }: {
+  accountName?: string
   batch: PayoutBatchSummary | null
   accountId: string
-  period: { periodFrom: string; periodTo: string }
+  period: { periodFrom: string; periodTo: string; settlementId?: string }
   onClose: () => void
   /** 振り込む人がいない時は null。銀行用のファイルは無い。 */
   onExported: (downloadUrl: string | null) => void
@@ -449,6 +453,8 @@ export function PayoutStepUpDialog({
   /** 同じ締めの別の振込データが、先に書き出されていた時。 */
   onAlreadyExported?: (batch: PayoutBatchSummary) => void
 }) {
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -526,25 +532,25 @@ export function PayoutStepUpDialog({
   const exportCsv = async () => {
     if (!batch || !ready || busy || blocked || unread || stepUpMethod === 'none') return
     const mine = batch
-    const stillShown = () => shown.current.batch === mine && shown.current.accountId === accountId
+    const staffId = readStaffIdentity()?.id
+    const stillShown = () => mounted.current && shown.current.batch === mine && shown.current.accountId === accountId && readStaffIdentity()?.id === staffId
+    const previous = readHeldPayoutExport(mine.id)
     let sent = false
     setBusy(true)
     setError('')
     try {
       const verified = await api.affiliates.payoutStepUp({ method: usePassword ? 'password' : 'totp', value: code })
       if (!verified.success) throw new Error(verified.error)
-      if (!stillShown()) return
-      holdPayoutExport(mine.id, held)
+      if (!stillShown() || staffId !== readStaffIdentity()?.id) return
+      holdPayoutExport(mine.id, { ...held, context: {
+        accountId, settlementId: period.settlementId ?? '', ...period,
+        totalAmount: mine.totalAmount, payeeCount: mine.payeeCount ?? 0,
+      } })
       sent = true
       const exported = await api.affiliates.exportPayoutBatch(mine.id, { lineAccountId: accountId, expectedVersion: held.version }, verified.data.token, held.key)
       if (!exported.success) throw new Error(exported.error)
       if (!stillShown()) {
-        if (exported.data.downloadUrl === null) {
-          releasePayoutExport(mine.id)
-          notifyToast('切り替え前の店に、振込する人はいません。銀行用のファイルはありません。', { tone: 'info' })
-          return
-        }
-        notifyToast('切り替え前の店の銀行用CSVを書き出しました。ファイルは、その店に戻ると受け取れます。', { tone: 'info' })
+        announceAwayPayout(accountName, exported.data.downloadUrl === null ? 'empty' : 'success')
         return
       }
       releasePayoutExport(mine.id)
@@ -552,13 +558,15 @@ export function PayoutStepUpDialog({
       onClose()
     } catch (cause) {
       const uncertain = isUncertainFailure(cause)
-      /* 断られた書き出しは、同じ鍵で送り直しても受け取れない。 */
-      if (sent && !uncertain && isApiErrorInstance(cause) && [404, 409].includes(cause.status)) releasePayoutExport(mine.id)
+      const refused = sent && isApiErrorInstance(cause) && [400, 401, 403, 404, 409, 422, 428, 429].includes(cause.status)
+      /* 404・409は、控えの鍵が書き出した時の鍵ではない返事。書き出し済みでも、この控えでは受け取れない。 */
+      const receivable = Boolean(previous) && isApiErrorInstance(cause) && ![404, 409].includes(cause.status)
+      const reconciled = refused ? await reconcilePayoutExport(accountId, period, mine.id, receivable) : null
       if (!stillShown()) {
-        if (sent && uncertain) notifyToast('切り替え前の店の銀行用CSVを書き出せたか、確認できていません。その店に戻って確かめてください。', { tone: 'error' })
+        if (sent && uncertain) announceAwayPayout(accountName, 'uncertain')
         return
       }
-      const exported = existingPayoutBatch(cause, 'PAYOUT_SETTLEMENT_ALREADY_EXPORTED')
+      const exported = existingPayoutBatch(cause, 'PAYOUT_SETTLEMENT_ALREADY_EXPORTED') ?? (isApiErrorInstance(cause) && cause.status === 409 && reconciled?.state !== 'created' ? reconciled : null)
       if (exported) {
         setUnsure(null)
         setBlocked(exported)

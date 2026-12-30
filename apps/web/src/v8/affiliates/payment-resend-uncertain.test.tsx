@@ -8,6 +8,7 @@ import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { AffiliateShell } from './frame'
 
 const mocks = vi.hoisted(() => ({
+  unpaidSettlements: vi.fn(async () => ({ success: true, data: { items: [], hasMore: false } })),
   settlementPreview: vi.fn(),
   paymentSummaries: vi.fn(),
   settlementCurrent: vi.fn(),

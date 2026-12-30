@@ -2503,6 +2503,10 @@
 
 - [マイルの取消・承認・名寄せの修正](release-log/unreleased/0000-kenta-mileage-consistency.md) — 更新履歴、確認 2026-12-30。
 
+- [過去の未払いの締めの反映履歴](release-log/unreleased/0000-kenta-money-unpaid.md) — 反映履歴、確認 2026-12-30。
+
+- [紹介者への振込CSVの受け取り修正](release-log/unreleased/0000-kenta-payout-receive.md) — 反映履歴、確認 2026-12-30。
+
 - [返金の安全性の修正](release-log/unreleased/0000-kenta-refund-safety.md) — 反映履歴、確認 2026-12-30。
 - [電話用の画面を自動検査へ足し、登録忘れを見つけられるようにした反映履歴](release-log/unreleased/729-kenta-guard-gap-1230.md) — 反映履歴、確認 2026-12-30。
 

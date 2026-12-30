@@ -63,7 +63,7 @@ import { gettingStartedGuideRead, gettingStartedGuideWrite } from './getting-sta
 import { seatWaitlistRead } from './mock-seat-waitlist.mjs'; import { storeDevicePassesRead } from './mock-store-device-passes.mjs'
 import { nenRankSettingsRead } from './nen-rank-settings-mock.mjs'
 import { mockBookingAvailability } from './mock-booking-availability.mjs'
-import { inboxChannelsMock } from './inbox-channels-mock.mjs'; import { settledPaymentsRead, settlementPreviewRead } from './mock-settled-payments.mjs'
+import { inboxChannelsMock } from './inbox-channels-mock.mjs'; import { settledPaymentsRead, settlementPreviewRead, unpaidSettlementsRead, respondPayoutPreparation } from './mock-settled-payments.mjs'
 import { friendAddRuleReadMock, friendAddRuleWriteMock } from './friend-add-rules-mock.mjs'; import { broadcastRetryScopeMock, hqBroadcastRetryPreviewMock, scopedTagsMock, WEBHOOK_BULK_RETRY_RESULT, WEBHOOK_INTERACTIONS_RETRY_SCOPE } from './broadcast-retry-mock.mjs'
 import {
   mileageWriteResponse,
@@ -3307,7 +3307,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
       },
     }
   }
-  const settlementPreview = settlementPreviewRead(pathname, query, AFFILIATE_SETTLEMENT_PREVIEW)
+  const settlementPreview = unpaidSettlementsRead(pathname, query) ?? settlementPreviewRead(pathname, query, AFFILIATE_SETTLEMENT_PREVIEW)
   if (settlementPreview) return settlementPreview
   /* ★V8-B nAesv：注文1件の状況（引き出し）。出来事2件・成果とマイルとスコア・発送後の案内2件。 */
   {
@@ -7464,7 +7464,7 @@ const server = createServer((req, res) => {
       return
     }
     if (method === 'POST' && url.pathname === '/api/affiliate-payout-batches') {
-      res.writeHead(201).end(JSON.stringify({ success: true, data: AFFILIATE_PAYOUT_BATCH }))
+      respondPayoutPreparation(req, res, AFFILIATE_PAYOUT_BATCH)
       return
     }
     if (method === 'POST' && /^\/api\/affiliate-statements(\/[^/]+\/(?:resend-notice|extend))?$/.test(url.pathname)) {

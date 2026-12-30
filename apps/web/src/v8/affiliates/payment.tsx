@@ -1,4 +1,5 @@
 'use client'
+import { payoutPreparationFailure, existingPayoutMessage, PAYOUT_UNSURE, downloadPayout } from './payout-preparation'
 
 import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 
@@ -10,6 +11,7 @@ import { hasNoPayoutFile, hasTransfer, lacksBank, NO_PAYOUT_FILE, transferCounts
 import { useOptionalAccount } from '@/contexts/account-context'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { readHeldPayoutExport } from './payout-export-memory'
+import { UnpaidSettlements } from './unpaid-settlements'
 import { daysUntilClose } from './payment-dates'
 import { acceptLedger, createStatementClock, newStatementMemory, noticeFromLedger, noticeFromResponse, noticeToLedger, type LedgerRead, type ScopedStatementMemory, type FailedStatementRecord, type StatementNoticeState } from './statement-memory'
 import { FolderDotName } from '@/components/shared/folder-dot'
@@ -47,8 +49,6 @@ import {
   BulkStatementConfirmDialog,
   PayoutStepUpDialog,
   SettlementCloseDialog,
-  existingPayoutBatch,
-  payoutBatchText,
   unsyncedFix,
   unsyncedReason,
   OTHER_CLOSE_STATEMENTS,
@@ -980,44 +980,20 @@ export default function PaymentTab() {
       else setBatch(response.data)
     } catch (cause) {
       if (!stillHere()) return
-      const existing = existingPayoutBatch(cause, 'PAYOUT_BATCH_ALREADY_EXISTS')
-      if (existing) {
-        setPreparedBatch(existing)
-        setExistingPayout(existing)
-        return
-      }
-      if (isUncertainFailure(cause)) {
-        /* 作れたかは読むだけで確かめる。できていれば、そのまま本人確認へ進む。 */
-        invalidateApiReads('/api/affiliate-settlements')
-        const current = await api.affiliates.settlementCurrent(targetAccountId, period).catch(() => null)
-        if (!stillHere()) return
-        const found = current?.success ? current.data?.batch ?? null : null
-        if (found) {
-          setPreparedBatch(found)
-          if (found.state === 'created' && !hasNoPayoutFile(found)) setBatch(found)
-          else setExistingPayout(found)
-        } else setPayoutUnsure(true)
-        return
-      }
-      const fieldFailure = saveErrors.capture(cause)
-      { if (!fieldFailure)
-      setOperationError(describeApiFailure(cause, '振込先の確認')) }
+      const failure = await payoutPreparationFailure(cause, targetAccountId, { ...period, settlementId: closed.settlementId })
+      if (!stillHere()) return
+      if (failure.kind === 'existing' || failure.kind === 'recovered') {
+        setPreparedBatch(failure.batch)
+        if (failure.kind === 'recovered' && failure.batch.state === 'created' && !hasNoPayoutFile(failure.batch)) setBatch(failure.batch)
+        else setExistingPayout(failure.batch)
+      } else if (failure.kind === 'uncertain') setPayoutUnsure(true)
+      else if (!saveErrors.capture(cause)) setOperationError(failure.message)
     } finally {
       endAccountBusy(targetAccountId)
     }
   }
 
-  const download = (downloadUrl: string | null) => {
-    if (downloadUrl === null) {
-      notifyToast(NO_PAYOUT_FILE)
-      return
-    }
-    const anchor = document.createElement('a')
-    anchor.href = `${process.env.NEXT_PUBLIC_API_URL ?? ''}${downloadUrl}`
-    anchor.download = ''
-    anchor.click()
-    notifyToast('銀行用CSVを書き出しました。ファイルは15分で期限切れになります。')
-  }
+  const download = downloadPayout
 
   const ready = loadState === 'ready'
   const pageCount = pageCountOf(shown.length, pageSize)
@@ -1116,7 +1092,7 @@ export default function PaymentTab() {
 
   const notices = (
     <>
-      <ToolbarNotices error={operationError || undefined} warn={payoutUnsure ? '振込データを作れたか、確認できませんでした。もう一度押しても、二重には作りません。' : undefined}>
+      <ToolbarNotices error={operationError || undefined} warn={payoutUnsure ? PAYOUT_UNSURE : undefined}>
         {failedStatements.length > 0 ? (
           <div className={styles.fullRow}>
             <Notice
@@ -1204,9 +1180,7 @@ export default function PaymentTab() {
             <Notice
               tone="warn"
               role="alert"
-              message={hasNoPayoutFile(existingPayout) ? NO_PAYOUT_FILE : existingPayout.state === 'created'
-                ? `この締めの振込データはすでにあります（${payoutBatchText(existingPayout)}）。新しくは作っていません。`
-                : `この締めの振込データはすでにあり、書き出し済みです（${payoutBatchText(existingPayout)}）。二重の振込を防ぐため、もう1つは書き出せません。`}
+              message={existingPayoutMessage(existingPayout)}
               action={existingPayout.state === 'created' && !hasNoPayoutFile(existingPayout) && !readonly ? (
                 <Button type="button" onClick={() => { setBatch(existingPayout); setExistingPayout(null) }}>すでにある振込データを開く</Button>
               ) : undefined}
@@ -1237,6 +1211,7 @@ export default function PaymentTab() {
             </Notice>
           ) : null}
           {closeBox}
+          {accountId && !readonly ? <UnpaidSettlements key={accountId} accountId={accountId} accountName={resolvedAccountName || accountId} currentSettlementId={closed?.settlementId} currentReady={loadState !== 'loading'} /> : null}
         </div>
       </div>
     </>
@@ -1439,7 +1414,7 @@ export default function PaymentTab() {
             onSent={() => bumpScopedMemory((v) => v + 1)}
             onUnsyncedChanged={() => { void load({ background: true }) }}
           />
-          <PayoutStepUpDialog batch={batch} accountId={accountId} period={period} onFoundExported={setPreparedBatch} onClose={() => setBatch(null)} onAlreadyExported={(exported) => { setPreparedBatch(exported); setExistingPayout(exported) }} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
+          <PayoutStepUpDialog batch={batch} accountId={accountId} accountName={resolvedAccountName || accountId} period={{ ...period, settlementId: closed?.settlementId }} onFoundExported={setPreparedBatch} onClose={() => setBatch(null)} onAlreadyExported={(exported) => { setPreparedBatch(exported); setExistingPayout(exported) }} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
           <AffiliatePaymentConfirmDialog
             target={confirmTarget}
             accountId={accountId}

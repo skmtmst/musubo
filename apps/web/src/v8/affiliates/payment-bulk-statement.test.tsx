@@ -7,6 +7,7 @@ import { AffiliateShell } from './frame'
 
 const mocks = vi.hoisted(() => ({
   accountId: 'acc-1' as string | null,
+  unpaidSettlements: vi.fn(async () => ({ success: true, data: { items: [], hasMore: false } })),
   settlementPreview: vi.fn(),
   paymentSummaries: vi.fn(),
   settlementCurrent: vi.fn(),
@@ -65,6 +66,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
       ...actual.api,
       affiliates: {
         ...actual.api.affiliates,
+        unpaidSettlements: mocks.unpaidSettlements,
         settlementPreview: (...args: unknown[]) => mocks.settlementPreview(...args),
         paymentSummaries: (...args: unknown[]) => mocks.paymentSummaries(...args),
         settlementCurrent: (...args: unknown[]) => mocks.settlementCurrent(...args),

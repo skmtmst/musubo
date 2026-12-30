@@ -6,6 +6,7 @@ const dbMocks = {
   previewAffiliateAccountSettlement: vi.fn(),
   countApprovalNotices: vi.fn().mockResolvedValue({ refused: 0, unknown: 0 }),
   getClosedAccountSettlement: vi.fn(),
+  listUnpaidAccountSettlements: vi.fn(),
   closeAffiliateAccountSettlement: vi.fn(),
   createAffiliatePayoutBatch: vi.fn(),
   getAffiliatePayoutBatchExport: vi.fn(),
@@ -516,4 +517,10 @@ describe('同じ締めの振込データを二重に作成・出力しない契�
       expect(dbMocks.decryptCredential).not.toHaveBeenCalled();
     }
   });
+});
+
+it('未払いの締めも権限なし・見えない店から読めない', async () => {
+  expect((await app('staff').request('/api/affiliate-settlements/unpaid?lineAccountId=shop', {}, env)).status).toBe(403);
+  accountAccess.getVisibleLineAccountScope.mockResolvedValue({ allowedAccountIds: [], canSeeUnassigned: false });
+  expect((await app().request('/api/affiliate-settlements/unpaid?lineAccountId=shop', {}, env)).status).toBe(404);
 });
