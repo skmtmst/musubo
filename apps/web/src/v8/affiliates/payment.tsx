@@ -1330,7 +1330,7 @@ export default function PaymentTab() {
                         ? <StatusPill tone="warn">{item.payoutStatus === 'received' ? '振込を確認' : item.payoutStatus === 'paid' ? '支払済み' : '手で精算'}</StatusPill>
                         : <StatusBadge tone="neutral">振込なし</StatusBadge>
                       : hasTransfer(item)
-                        ? <StatusPill tone={item.bankProfileRegistered ? 'active' : 'warn'}>{item.bankProfileRegistered ? '確定できる' : '振込先待ち'}</StatusPill>
+                        ? <StatusBadge tone={item.bankProfileRegistered ? 'success' : 'warning'}>{item.bankProfileRegistered ? '確定できる' : '振込先待ち'}</StatusBadge>
                         : <StatusBadge tone="neutral">振込なし</StatusBadge>}
                     {hasAutomaticTransfer(item) && item.bankProfileRegistered && summary?.holdDays ? <span className={styles.rowPlan}>{`認めてから ${formatNumber(summary.holdDays)}日保留`}</span> : null}
                   </span>
