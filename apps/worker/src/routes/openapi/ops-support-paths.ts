@@ -1,5 +1,23 @@
 // 実行時の副作用を混ぜず定義だけを置き、ハンドラは各機能の経路に保つ。
+const audience = { name: 'audience', in: 'query', required: false, description: '契約者（既定）・契約前の方・迷惑の疑い', schema: { type: 'string', enum: ['tenant', 'lead', 'spam'] } };
+const inquiryId = { name: 'id', in: 'path', required: true, schema: { type: 'string' } };
+
 export const opsSupportPaths = {
+  '/api/public/inquiries': {
+    post: { tags: ['Public'], security: [], summary: '公式サイトのお問い合わせフォームを受け付ける', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['requestId', 'company', 'name', 'email', 'topic', 'agree', 'turnstileToken'], properties: { requestId: { type: 'string', format: 'uuid' }, company: { type: 'string', maxLength: 100 }, name: { type: 'string', maxLength: 60 }, email: { type: 'string', maxLength: 254 }, topic: { type: 'string' }, body: { type: 'string', maxLength: 2000 }, source: { type: 'string' }, agree: { type: 'string' }, seconds: { type: 'number' }, turnstileToken: { type: 'string' } } } } } }, responses: { '201': { description: 'Accepted' }, '400': { description: 'Invalid input' }, '403': { description: 'Unknown origin or robot check failed' }, '413': { description: 'Too large' }, '429': { description: 'Too many requests; retry is hour or day' }, '503': { description: 'Not configured or robot check unavailable' } } },
+  },
+  '/api/ops/menu-counts': {
+    get: { tags: ['Ops Console'], summary: '左のメニューの札に出す件数（承認待ちの申込と、未対応のお問い合わせ）', responses: { '200': { description: 'Counts' }, '403': { description: 'Not a platform admin' } } },
+  },
+  '/api/ops/support/files/{id}/{owner}/{index}': {
+    get: { tags: ['Ops Console'], summary: '契約前の方のメールに付いていた添付を開く', parameters: [inquiryId, { name: 'owner', in: 'path', required: true, schema: { type: 'string' } }, { name: 'index', in: 'path', required: true, schema: { type: 'integer' } }], responses: { '200': { description: 'File' }, '404': { description: 'Not found' } } },
+  },
+  '/api/ops/support/tickets/{id}/spam': {
+    post: { tags: ['Ops Console'], summary: '迷惑の疑いへ移す・お問い合わせに戻す', parameters: [inquiryId], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['spam'], properties: { spam: { type: 'boolean' } } } } } }, responses: { '200': { description: 'Moved' }, '400': { description: 'Validation error' }, '404': { description: 'Not found' } } },
+  },
+  '/api/ops/support/tickets/{id}/messages/{messageId}/resend': {
+    post: { tags: ['Ops Console'], summary: '相手に届かなかった返信を、もう一度送る', parameters: [inquiryId, { name: 'messageId', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Delivery result' }, '404': { description: 'Not found' }, '409': { description: 'Already sent or sending' } } },
+  },
   // ── HQ Support ─────────────────────────────────────────────────────────
   '/api/hq/support/context': {
     get: {
@@ -142,7 +160,7 @@ export const opsSupportPaths = {
   },
   // ── Ops Console: お問い合わせ（★37-6） ────────────────────────────
   '/api/ops/support/summary': {
-    get: { tags: ['Ops Console'], summary: 'お問い合わせの状態別件数と数値カード（未対応・初回返信・解決率・解決時間）', responses: { '200': { description: 'Counts by stage and KPIs' } } },
+    get: { tags: ['Ops Console'], summary: 'お問い合わせの状態別件数と数値カード（未対応・初回返信・解決率・解決時間）', parameters: [audience], responses: { '200': { description: 'Counts by stage and KPIs' } } },
   },
   '/api/ops/support/templates': {
     get: { tags: ['Ops Console'], summary: '返信テンプレートとフォルダの一覧', responses: { '200': { description: 'Default and custom folders with saved reply templates' } } },
@@ -157,6 +175,7 @@ export const opsSupportPaths = {
   },
   '/api/ops/support/tickets': {
     get: { tags: ['Ops Console'], summary: 'チケット一覧（状態・優先度・検索・並び替え）', parameters: [
+      audience,
       { name: 'stage', in: 'query', required: false, schema: { type: 'string', enum: ['all', 'new', 'in_progress', 'waiting', 'resolved', 'closed'] } },
       { name: 'priority', in: 'query', required: false, schema: { type: 'string', enum: ['low', 'medium', 'high'] } },
       { name: 'q', in: 'query', required: false, schema: { type: 'string' } },

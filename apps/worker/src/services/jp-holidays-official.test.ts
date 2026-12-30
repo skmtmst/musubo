@@ -1,6 +1,6 @@
 /**
  * 祝日法の規則から計算した日付が、内閣府の公開表と一致することを確かめる。
- * 2024〜2026年は共有の CSV 写しの全日、2027年は令和9年の17日を使う。
+ * 2024〜2027年は共有の CSV 写しの全日、2027年は令和9年の17日を使う。
  * 出典: https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html （2026-09-28取得）
  */
 import { describe, expect, it } from 'vitest';
@@ -11,8 +11,8 @@ const datesOf = (year: number): Set<string> =>
   new Set(holidaysOfYear(year).map((h) => h.date));
 
 describe('R253 計算の祝日は内閣府の公開表と一致する', () => {
-  it('2024〜2026年は共有の祝日表（内閣府CSVの写し）と全日一致する', () => {
-    for (let year = 2024; year <= 2026; year++) {
+  it('2024〜2027年は共有の祝日表（内閣府CSVの写し）と全日一致する', () => {
+    for (let year = 2024; year <= 2027; year++) {
       const computed = datesOf(year);
       const day = new Date(Date.UTC(year, 0, 1));
       while (day.getUTCFullYear() === year) {

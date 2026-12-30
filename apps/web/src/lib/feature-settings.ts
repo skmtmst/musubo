@@ -25,7 +25,7 @@ export interface FeatureGroup {
 export { FEATURE_SETTINGS_UPDATED_EVENT } from './feature-settings-event'
 export const SPECIALIZED_FEATURE_KEYS: FeatureKey[] = ['nen_campaigns', 'photo_review', 'ec_commerce', 'line_notifications']
 /**
- * まだ使わない項目（デリバリー受注）。左メニューにも機能設定にも出さない。使い始める時は、この目印を外す。
+ * まだ使わない項目（デリバリー受注）。機能設定には出さず、左メニューには Uber Direct をつないだ店だけに出す。
  * 並びの保存はサーバーが過不足を断るため、一覧の計算（visibleFeatureGroups）には残し、見せる所だけで隠す。
  */
 export const PREPARING_MENU_ITEM_ID = 'restaurant-delivery'

@@ -114,7 +114,7 @@ export default function ImpersonationBar({
 
   return (
     <>
-      <Notice tone={writing ? 'danger' : 'warn'} role="status"
+      <Notice tone={writing ? 'danger' : 'warn'} statusWord={writing ? 'caution' : undefined} role="status"
         data-design-node={writing ? 'WXp5T' : 'VtJQ6'}
         icon={writing ? <PencilLine aria-hidden="true" /> : <Eye aria-hidden="true" />}
         heading={writing

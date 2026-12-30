@@ -18,7 +18,7 @@ events.get('/api/liff/events',async c=>{
  let caller:string|null=null;
  try {caller=await verifyCallerLineUserId(c.req.header('Authorization'),c.env,account);} catch {caller=null;}
  const rows=(await c.env.DB.prepare(`SELECT e.id,e.name,e.image_url,e.venue_name,
-   (SELECT MIN(s.starts_at) FROM event_slots s WHERE s.event_id=e.id AND s.is_active=1 AND s.deleted_at IS NULL AND julianday(s.starts_at)>julianday('now')) nextStartsAt
+   (SELECT s.starts_at FROM event_slots s WHERE s.event_id=e.id AND s.is_active=1 AND s.deleted_at IS NULL AND julianday(s.starts_at)>julianday('now') ORDER BY julianday(s.starts_at) IS NULL ASC, julianday(s.starts_at) ASC, s.starts_at ASC LIMIT 1) nextStartsAt
    FROM events e WHERE e.id>? AND e.deleted_at IS NULL AND e.is_published=1
    AND (e.lifecycle_status IS NULL OR e.lifecycle_status='published')
    AND ((e.target_type='single' AND e.line_account_id=?) OR (e.target_type='multi-account-dedup' AND EXISTS(SELECT 1 FROM json_each(e.account_ids) WHERE value=?)))

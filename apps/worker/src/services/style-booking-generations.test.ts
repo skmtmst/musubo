@@ -163,7 +163,7 @@ test('the approved nullable table rebuild preserves populated plans, balances, u
   const sql=readFileSync(new URL('../../../../packages/db/migrations/734_unlimited_monthly_passes.sql',import.meta.url),'utf8');
   // 後から追加された月謝・削除ガードは過去の作り直しの対象外。
   // 後から親表の参照を足した消去ガードも含め、一時的に外して同じtransactionで完全に戻す。
-  const extensions=f.raw.prepare("SELECT type,name,sql FROM sqlite_master WHERE type IN('view','trigger') AND (sql LIKE '%booking_monthly_%' OR sql LIKE '%tenant_purge_guard%' OR name LIKE 'store_pass_%' OR name LIKE 'pass_store_%' OR name IN('booking_entitlement_deletion_guard','event_entitlement_deletion_guard'))").all() as Array<{type:string;name:string;sql:string}>;
+  const extensions=f.raw.prepare("SELECT type,name,sql FROM sqlite_master WHERE type IN('view','trigger') AND (sql LIKE '%booking_monthly_%' OR sql LIKE '%tenant_purge_guard%' OR sql LIKE '%tenant_purge_event_%' OR name LIKE 'store_pass_%' OR name LIKE 'pass_store_%' OR name IN('booking_entitlement_deletion_guard','event_entitlement_deletion_guard'))").all() as Array<{type:string;name:string;sql:string}>;
   const planIndex=f.raw.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='monthly_plan_scope'").get() as {sql:string}|undefined;
   const replacedTriggers=new Set([...sql.matchAll(/DROP TRIGGER (\w+)/g)].map(match=>match[1]));
   const rename='ALTER TABLE booking_pass_plans_new RENAME TO booking_pass_plans;';

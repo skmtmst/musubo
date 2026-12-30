@@ -219,11 +219,21 @@ describe('参照のない卓とメニューの削除', () => {
   });
 
 
+  it('LINE の値段を決めただけの料理は削除でき、値段も一緒に消える', async () => {
+    seedRestaurantFixture();
+    testDb.raw.exec(`INSERT INTO rt_menu_items(id,store_id,kind,name,price) VALUES('line-menu','store-ginza','a_la_carte','カレー',1000);
+      INSERT INTO line_delivery_menus(menu_id,account_id,line_price,shown) VALUES('line-menu','account-1',1500,1);`);
+    expect((await requestWithMethod('/api/restaurant-test/menus/line-menu?account_id=account-1', 'DELETE')).status).toBe(200);
+    expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM line_delivery_menus').get()).toEqual({ n: 0 });
+  });
+
   it('外部キーの参照先一覧が変われば判定の見直しを促す', () => {
     const tables = testDb.raw.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as {name:string}[];
     const refs = tables.flatMap(({name}) => (testDb.raw.prepare(`PRAGMA foreign_key_list("${name.replaceAll('"','""')}")`).all() as {table:string;from:string}[])
       .filter(f => f.table === 'rt_tables' || f.table === 'rt_menu_items').map(f => `${name}.${f.from}->${f.table}`)).sort();
+    // LINE の値段（line_delivery_menus）は料理に付く設定なので、削除を止めず、料理と一緒に消す。
     expect(refs).toEqual([
+      'line_delivery_menus.menu_id->rt_menu_items',
       'restaurant_course_payment_settings.menu_id->rt_menu_items', 'rt_menu_change_requests.menu_id->rt_menu_items',
       'rt_reservation_table_links.table_id->rt_tables', 'rt_reservations.course_id->rt_menu_items',
       'rt_reservations.table_id->rt_tables', 'rt_seat_waitlist.table_id->rt_tables',

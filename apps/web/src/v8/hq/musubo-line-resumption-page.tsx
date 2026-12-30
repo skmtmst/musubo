@@ -6,6 +6,7 @@ import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { RotateCw } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
 import type { MusuboLineResumptionState } from '@/lib/api/features/musubo-line-resumption'
 import type { LineResumeCompleteView } from '@/lib/musubo-line-resumption-types'
@@ -28,23 +29,57 @@ export function MusuboLineResumptionReviewPage() {
   usePageCrumbs([{ label: '統括の設定', href: '/hq/settings' }, { label: '請求', href: '/hq/billing' }])
   const router = useRouter()
   const [state, setState] = useState<MusuboLineResumptionState | null>(null)
-  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [loadFailure, setLoadFailure] = useState<unknown>(undefined)
+  const [reloadCount, setReloadCount] = useState(0)
   const [recoveryId, setRecoveryId] = useState<string | null | undefined>(undefined)
   const load = useCallback(async () => {
     const result = await api.musuboLineResumption.get()
     if (!result.success) throw new Error(result.error)
     setState(result.data)
   }, [])
-  useEffect(() => { void load().catch((caught: unknown) => {
-    if (caught instanceof ApiError && caught.code === 'MUSUBO_RESUMPTION_LINE_RECONNECT') {
-      const data = caught.data as { previousLineAccountId?: unknown } | null
-      setRecoveryId(typeof data?.previousLineAccountId === 'string' ? data.previousLineAccountId : null)
-    } else setError('再開時の料金を表示できませんでした。')
-  }) }, [load])
+  useEffect(() => {
+    let disposed = false
+    void load().catch((caught: unknown) => {
+      if (disposed) return
+      if (caught instanceof ApiError && caught.code === 'MUSUBO_RESUMPTION_LINE_RECONNECT') {
+        const data = caught.data as { previousLineAccountId?: unknown } | null
+        setRecoveryId(typeof data?.previousLineAccountId === 'string' ? data.previousLineAccountId : null)
+      } else {
+        setLoadFailure(caught)
+      }
+    }).finally(() => {
+      if (!disposed) setLoading(false)
+    })
+    return () => { disposed = true }
+  }, [load, reloadCount])
+  const retryLoad = useCallback(() => {
+    setLoadFailure(undefined)
+    setLoading(true)
+    setReloadCount(count => count + 1)
+  }, [])
   if (recoveryId !== undefined) return <LineResumptionConnectionRecovery lineAccountId={recoveryId}
     onBack={() => router.push('/hq/billing')} />
-  if (!state) return <PageLoadFrame title="LINEの利用再開">{<ListState kind={error ? 'error' : 'loading'}
-    title={error || '再開時の料金を確認しています'} />}</PageLoadFrame>
+  if (loading) return <PageLoadFrame title="LINEの利用再開"><ListState kind="loading"
+    title="再開時の料金を確認しています" /></PageLoadFrame>
+  if (!state && isForbidden(loadFailure)) return <PageLoadFrame title="LINEの利用再開"><BillingForbidden ask="owner" /></PageLoadFrame>
+  if (!state && loadFailure instanceof ApiError && loadFailure.status === 409 && !loadFailure.code) {
+    return <PageLoadFrame title="LINEの利用再開"><ListState kind="error" title="利用再開の手続きを進められません"
+      description="利用終了後の再開対象を確認できないため、再開時の料金を表示できません。請求の画面で契約の状態を確かめてください。解決しない場合は、サポートへお問い合わせください。"
+      actionLayout="row"
+      action={<>
+        <Button type="button" variant="secondary" onClick={retryLoad}><RotateCw aria-hidden="true" size={16} />もう一度読み込む</Button>
+        <Button href="/hq/billing" variant="secondary">請求の画面を開く</Button>
+        <Button href="/hq/support" variant="text" textTone="accent">サポートに質問する</Button>
+      </>} /></PageLoadFrame>
+  }
+  if (!state) {
+    const sharedCopy = isForbiddenOrRateLimited(loadFailure)
+    return <PageLoadFrame title="LINEの利用再開"><ListState kind="error" error={loadFailure} permissionScope="owner"
+      title={sharedCopy ? undefined : '再開時の料金を表示できませんでした'}
+      description={sharedCopy ? undefined : '通信の状態を確認して、もう一度読み込んでください。'}
+      onRetry={retryLoad} /></PageLoadFrame>
+  }
   const accept = async () => {
     const result = await api.musuboLineResumption.accept()
     if (!result.success) { await load(); throw new Error(result.error) }
@@ -68,29 +103,76 @@ export function MusuboLineResumptionCardPage() {
   const router = useRouter()
   const [state, setState] = useState<MusuboLineResumptionState | null>(null)
   const [cardReady, setCardReady] = useState<boolean | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadFailure, setLoadFailure] = useState<unknown>(undefined)
+  const [reloadCount, setReloadCount] = useState(0)
   const [error, setError] = useState('')
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null)
   const load = useCallback(async () => {
     let resume: Awaited<ReturnType<typeof api.musuboLineResumption.get>>
+    let redirected = false
     try { resume = await api.musuboLineResumption.get() }
     catch (caught) {
       if (caught instanceof ApiError && caught.code === 'MUSUBO_RESUMPTION_LINE_RECONNECT') {
-        router.push(reviewPath); return
+        router.push(reviewPath)
+        redirected = true
+        return { redirected }
       }
       throw caught
     }
     const card = await api.hqBilling.cardStatus()
     if (!resume.success) {
       const complete = await api.musuboLineResumption.complete()
-      if (complete.success) { router.push(completePath); return }
+      if (complete.success) {
+        router.push(completePath)
+        redirected = true
+        return { redirected }
+      }
       throw new Error('再開の状態を確認できませんでした')
     }
     if (!card.success) throw new Error('カードの状態を確認できませんでした')
     setState(resume.data); setCardReady(card.data.registered)
+    return { redirected }
   }, [router])
-  useEffect(() => { void load().catch(() => setError('再開の状態を確認できませんでした。')) }, [load])
-  if (!state || cardReady === null) return <PageLoadFrame title="LINEの利用再開">{<ListState kind={error ? 'error' : 'loading'}
-    title={error || 'カードと再開条件を確認しています'} />}</PageLoadFrame>
+  useEffect(() => {
+    let disposed = false
+    let redirecting = false
+    void load().then((res) => {
+      if (res?.redirected) redirecting = true
+    }).catch((caught: unknown) => {
+      if (!disposed) setLoadFailure(caught)
+    }).finally(() => {
+      if (!disposed && !redirecting) setLoading(false)
+    })
+    return () => { disposed = true }
+  }, [load, reloadCount])
+  const retryLoad = useCallback(() => {
+    setLoadFailure(undefined)
+    setLoading(true)
+    setReloadCount(count => count + 1)
+  }, [])
+  if (loading) return <PageLoadFrame title="LINEの利用再開"><ListState kind="loading"
+    title="カードと再開条件を確認しています" /></PageLoadFrame>
+  if ((!state || cardReady === null) && isForbidden(loadFailure)) {
+    return <PageLoadFrame title="LINEの利用再開"><BillingForbidden ask="owner" /></PageLoadFrame>
+  }
+  if ((!state || cardReady === null) && loadFailure instanceof ApiError && loadFailure.status === 409 && !loadFailure.code) {
+    return <PageLoadFrame title="LINEの利用再開"><ListState kind="error" title="利用再開の手続きを進められません"
+      description="利用終了後の再開対象を確認できないため、カードと再開条件を表示できません。請求の画面で契約の状態を確かめてください。解決しない場合は、サポートへお問い合わせください。"
+      actionLayout="row"
+      action={<>
+        <Button type="button" variant="secondary" onClick={retryLoad}><RotateCw aria-hidden="true" size={16} />もう一度読み込む</Button>
+        <Button href="/hq/billing" variant="secondary">請求の画面を開く</Button>
+        <Button href="/hq/support" variant="text" textTone="accent">サポートに質問する</Button>
+      </>} /></PageLoadFrame>
+  }
+  if (!state || cardReady === null) {
+    const sharedCopy = isForbiddenOrRateLimited(loadFailure)
+    return <PageLoadFrame title="LINEの利用再開"><ListState kind="error" error={loadFailure} permissionScope="owner"
+      title={sharedCopy ? undefined : '再開の状態を確認できませんでした'}
+      description={sharedCopy ? undefined : '通信の状態を確認して、もう一度読み込んでください。'}
+      onRetry={retryLoad} /></PageLoadFrame>
+  }
   if (!state.consented) return <PageLoadFrame title="LINEの利用再開">{<ListState kind="error" title="料金の確認が必要です"
     description="再開時の料金が変わったか、未払いが発生しました。料金を読み直してください。"
     action={<TextLink href={reviewPath}>料金を確認する</TextLink>} />}</PageLoadFrame>
@@ -102,7 +184,7 @@ export function MusuboLineResumptionCardPage() {
   if (state.reconciliationPending && state.payment) return <LineResumptionPaymentRecovery
     hostedInvoiceUrl={state.payment.hostedInvoiceUrl}
     expired={state.payment.kind === 'payment_expired'}
-    onCardUpdate={updateCard} onRecheck={load} />
+    onCardUpdate={updateCard} onRecheck={async () => { await load() }} />
   if (state.reconciliationPending) return <PageLoadFrame title="LINEの利用再開"><ResumptionChecking onRecheck={() => void load()} /></PageLoadFrame>
   const primary = async (token?: string) => {
     if (!cardReady) {

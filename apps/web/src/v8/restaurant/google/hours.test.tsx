@@ -27,6 +27,8 @@ afterEach(()=>{cleanup();forgetStaffIdentity();sessionStorage.clear()})
 async function open(){render(<HoursPage accountId="a" tabs={<span>営業時間</span>}/>);await screen.findByRole('heading',{name:'毎週の営業時間'})}
 async function dates(){fireEvent.click(screen.getByRole('button',{name:'日付を指定'}));return await screen.findByRole('dialog',{name:'特別営業日の変更'})}
 async function pick(dialog:HTMLElement,date:string){fireEvent.click(within(dialog).getByRole('button',{name:date,exact:true}));await waitFor(()=>expect(mocks.saveHoursWorkspace).toHaveBeenCalled())}
+/** 自動保存は最後の入力から0.6秒後に始まる。混んだ計算機でも保存が済むまで待つ。 */
+const AUTOSAVED={timeout:5000}
 describe('営業時間ツールの操作',()=>{
  it('文章の変更案を日付の編集へ引き継ぎ、既存の別日の下書きも保持する',async()=>{
   stored.draft.days=[{date:'2026-11-14',closed:true,periods:[]}]
@@ -193,4 +195,58 @@ it('取得できている曜日を編集しても確認済みの印を残さな�
  fireEvent.click(within(dialog).getByRole('radio',{name:'定休日にする'}))
  await waitFor(()=>expect(mocks.saveHoursWorkspace).toHaveBeenCalled())
  expect(stored.draft.confirmedWeekdays??[]).toEqual([])
+})
+
+it('分からない曜日が残る時は、編集引き出しや営業予定から確認を押してもその場に理由を出す',async()=>{
+ mocks.profile.mockResolvedValue({...profile,profile:{...profile.profile,regularHoursKnown:false,regularHours:Object.fromEntries(HOURS_WEEKDAYS.map(d=>[d,[]]))}})
+ await open()
+ fireEvent.click(screen.getByRole('button',{name:'月曜日を編集'}))
+ const dialog=await screen.findByRole('dialog',{name:'毎週の営業時間を編集'})
+ fireEvent.click(within(dialog).getByRole('radio',{name:'営業する'}))
+ await waitFor(()=>expect(mocks.saveHoursWorkspace).toHaveBeenCalled())
+ await waitFor(()=>expect(within(dialog).getByRole('button',{name:'変更内容を確認'})).toHaveProperty('disabled',false))
+ fireEvent.click(within(dialog).getByRole('button',{name:'変更内容を確認'}))
+ expect(await within(dialog).findByText('7曜日すべての営業時間を入れてください。')).toBeTruthy()
+ expect(screen.getAllByText('7曜日すべての営業時間を入れてください。')).toHaveLength(1)
+ expect(mocks.reviewHoursWorkspace).not.toHaveBeenCalled()
+
+ fireEvent.click(within(dialog).getAllByRole('button',{name:'閉じる'}).at(-1)!)
+ await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull())
+ fireEvent.click(screen.getByRole('button',{name:'カレンダーで営業予定を見る'}))
+ await screen.findByRole('heading',{name:'営業予定'})
+ fireEvent.click(screen.getByRole('button',{name:'変更内容を確認'}))
+ expect(await screen.findByText('7曜日すべての営業時間を入れてください。')).toBeTruthy()
+ expect(mocks.reviewHoursWorkspace).not.toHaveBeenCalled()
+})
+
+it('文章で毎週→特定の日・特定の日→毎週と作り直しても1回目の読み取りを残さず、編集前の下書きだけ保つ',async()=>{
+ rememberStaffIdentity({id:'owner',tenantId:'tenant',name:'担当者',role:'owner'} as StaffMember)
+ stored.draft.days=[{date:'2026-11-14',closed:true,periods:[]}]
+ const saturdayClosed={...weekly,SATURDAY:[]}
+ mocks.proposeHours
+  .mockResolvedValueOnce({weekdays:['SATURDAY'],change:{id:'first-week',kind:'regular_hours',summary:'土曜は定休日',target:{weekdays:['SATURDAY']},after:saturdayClosed}})
+  .mockResolvedValueOnce({change:{id:'second-special',kind:'special_hours',summary:'11月18日は休業',target:{dates:['2026-11-18']},after:[{date:'2026-11-18',closed:true,periods:[]}]}})
+  .mockResolvedValueOnce({weekdays:['SUNDAY'],change:{id:'third-week',kind:'regular_hours',summary:'日曜は定休日',target:{weekdays:['SUNDAY']},after:{...weekly,SUNDAY:[]}}})
+ await open()
+ fireEvent.click(screen.getByRole('button',{name:'文章で入力'}))
+ let dialog=await screen.findByRole('dialog',{name:'文章で入力'})
+ fireEvent.change(within(dialog).getByRole('textbox',{name:'文章で入力'}),{target:{value:'土曜は定休日'}})
+ fireEvent.click(within(dialog).getByRole('button',{name:'変更案を作る'}))
+ await waitFor(()=>expect(stored.draft.weekly?.SATURDAY).toEqual([]),AUTOSAVED)
+
+ // 引き出しを開いたまま再読み込みしても、編集前の土台から作り直せる
+ cleanup();await open()
+ dialog=await screen.findByRole('dialog',{name:'文章で入力'})
+ fireEvent.change(within(dialog).getByRole('textbox',{name:'文章で入力'}),{target:{value:'11月18日は休業'}})
+ fireEvent.click(within(dialog).getByRole('button',{name:'変更案を作る'}))
+ await waitFor(()=>expect(stored.draft.days.map(d=>d.date)).toEqual(['2026-11-14','2026-11-18']),AUTOSAVED)
+ expect(stored.draft.weekly).toBeNull()
+ expect(stored.draft.confirmedWeekdays).toBeUndefined()
+
+ // 続けて特定の日→毎週へ作り直すと、さきほどの11月18日は消え、編集前の11月14日だけ残る
+ expect(within(dialog).getByRole('button',{name:'変更案を作り直す'})).toBeTruthy()
+ fireEvent.change(within(dialog).getByRole('textbox',{name:'文章で入力'}),{target:{value:'日曜は定休日'}})
+ fireEvent.click(within(dialog).getByRole('button',{name:'変更案を作る'}))
+ await waitFor(()=>expect(stored.draft.weekly?.SUNDAY).toEqual([]),AUTOSAVED)
+ expect(stored.draft.days.map(d=>d.date)).toEqual(['2026-11-14'])
 })

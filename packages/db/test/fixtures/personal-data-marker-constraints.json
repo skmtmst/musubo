@@ -10759,6 +10759,153 @@
     ]
   },
   {
+    "table": "ops_inquiries",
+    "column": "channel",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "ops_inquiries",
+    "column": "closed_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "ops_inquiries",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "ops_inquiries",
+    "column": "first_replied_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "ops_inquiries",
+    "column": "id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "ops_inquiries",
+    "column": "last_message_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "ops_inquiries",
+    "column": "priority",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "ops_inquiries",
+    "column": "received_mail",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "ops_inquiries",
+    "column": "resolved_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "ops_inquiries",
+    "column": "spam_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "ops_inquiries",
+    "column": "stage",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "ops_inquiries",
+    "column": "updated_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "ops_inquiry_blocked_senders",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "ops_inquiry_drafts",
+    "column": "inquiry_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "ops_inquiry_drafts",
+    "column": "updated_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "ops_inquiry_messages",
+    "column": "attempted_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "ops_inquiry_messages",
+    "column": "author_kind",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "ops_inquiry_messages",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "ops_inquiry_messages",
+    "column": "delivery",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "ops_inquiry_messages",
+    "column": "inquiry_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "ops_inquiry_messages",
+    "column": "next_stage",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
     "table": "outgoing_webhooks",
     "column": "auto_stopped_at",
     "reasons": [
