@@ -666,6 +666,7 @@ export async function getAffiliatePayoutBatchExport(
   const result = await db.prepare(
     `SELECT COALESCE(affiliate_id, affiliate_id_history) AS affiliate_id, SUM(amount_minor) AS amount_minor, ${TRANSFER_ACCOUNT_COLUMNS}
        FROM affiliate_payout_batch_lines WHERE batch_id = ?
+        AND NOT EXISTS(SELECT 1 FROM affiliates a WHERE a.id=COALESCE(affiliate_id,affiliate_id_history) AND substr(a.code,1,18)='deleted-affiliate:')
       GROUP BY COALESCE(affiliate_id, affiliate_id_history), ${TRANSFER_ACCOUNT_COLUMNS}
       ORDER BY affiliate_id`,
   ).bind(input.batchId).all<{

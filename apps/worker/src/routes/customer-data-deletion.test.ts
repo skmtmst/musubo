@@ -457,6 +457,10 @@ it('retains all 13 tables, all amounts and other customers through failure, retr
       const deleted=(old.id ?? old.token_hash as string).toString().startsWith('deleted-');
       for(const [column,value] of Object.entries(old)) {
         if(deleted && ['booking_payments','booking_audit_logs'].includes(table) && column==='customer_redacted_at') expect(now[column]).toEqual(expect.any(String));
+        else if(deleted && table==='affiliate_payout_batch_lines' && ['bank_code','bank_name','branch_code','branch_name','account_number_encrypted','account_last4','account_holder_name'].includes(column)) expect(now[column]).toBe('');
+        else if(deleted && table==='affiliate_statements' && ['pdf_object_key'].includes(column)) expect(now[column]).toBe('');
+        else if(deleted && table==='affiliate_statements' && column==='file_checksum') expect(now[column]).toBeNull();
+        else if(deleted && table==='affiliate_statements' && column==='snapshot_json') expect(JSON.parse(String(now[column]))).toMatchObject({affiliateName:'Synthetic',totalAmount:900});
         else if(deleted && columns.includes(column)) expect(now[column]).toBeNull();
         else expect(now[column]).toEqual(value);
       }
@@ -471,7 +475,7 @@ it('retains all 13 tables, all amounts and other customers through failure, retr
   const scope={tenantId:'fixture-tenant',lineAccountId:'fixture-account'};
   const resume=await getClosedAccountSettlement(sqlite.db,{...scope,periodFrom:'2026-10-01T00:00:00Z',periodTo:'2026-11-01T00:00:00Z'});
   expect(resume?.totalAmount).toBe(900);
-  expect(resume?.affiliates).toEqual([expect.objectContaining({affiliateId:'deleted-0-affiliate',affiliateName:'削除済みの紹介者',amount:900,statementIssued:true})]);
+  expect(resume?.affiliates).toEqual([expect.objectContaining({affiliateId:'deleted-0-affiliate',affiliateName:'削除済みの紹介者',amount:900,statementIssued:false})]);
   const snapshot=await prepareAffiliateStatement(sqlite.db,{...scope,settlementId:'deleted-0-settlement',affiliateId:'deleted-0-affiliate'});
   expect(snapshot).toMatchObject({affiliateName:'削除済みの紹介者',totalAmount:900,grossAmount:1000,deductionAmount:100,lineCount:2});
   expect(await createAffiliateStatement(sqlite.db,{...scope,snapshot:snapshot!,objectKey:'synthetic.pdf',checksum:'fake',idempotencyKey:'deleted-statement',requestFingerprint:'fake',actorId:'owner',expiresAt:'2999-01-01'})).toMatchObject({affiliateId:'deleted-0-affiliate',totalAmount:900});
@@ -479,7 +483,7 @@ it('retains all 13 tables, all amounts and other customers through failure, retr
   expect(replay).toMatchObject({statement:{affiliateId:'deleted-0-affiliate'}});
   expect(await getAffiliateStatementDownload(sqlite.db,{...scope,affiliateId:'deleted-0-affiliate',statementId:replay!.statement.id})).toBeNull();
   expect(await listAffiliateStatementsForSelf(sqlite.db,{...scope,affiliateId:'deleted-0-affiliate'})).toEqual([]);
-  expect(await getAffiliatePayoutBatchExport(sqlite.db,{...scope,batchId:'deleted-0-batch'})).toMatchObject({lines:[{affiliateId:'deleted-0-affiliate',amount:900}]});
+  expect(await getAffiliatePayoutBatchExport(sqlite.db,{...scope,batchId:'deleted-0-batch'})).toMatchObject({lines:[]});
   expect(await createAffiliatePayoutBatch(sqlite.db,{...scope,settlementId:'deleted-0-settlement',expectedVersion:1,idempotencyKey:'new-batch',requestFingerprint:'fake',actorId:'owner',bankFormat:'zengin_csv'})).toMatchObject({kind:'already_exists',batch:{id:'deleted-0-batch',state:'created'}});
   expect(sqlite.raw.prepare("SELECT COUNT(*) AS count FROM affiliate_payout_batches WHERE settlement_id='deleted-0-settlement'").get()).toEqual({count:1});
   const sales=await getBookingSalesSummary(sqlite.db,'fixture-account','2026-10-01','2026-11-01');
@@ -596,9 +600,9 @@ it('keeps two deleted customers separate in an existing CSV batch instead of mer
     await deleteCustomerData(env(),{kind:'friend_data',id,friendId:id,accountId:'fixture-account',lineUserId:`LINE-${id}`},'owner');
   }
   const exported=await getAffiliatePayoutBatchExport(sqlite.db,{tenantId:'fixture-tenant',lineAccountId:'fixture-account',batchId:'first-0-batch'});
-  expect(exported?.lines).toHaveLength(2);
-  expect(exported?.lines.map(l=>l.affiliateId).sort()).toEqual(['first-0-affiliate','second-0-affiliate']);
-  expect(exported?.lines.reduce((n,l)=>n+l.amount,0)).toBe(1800);
+  expect(exported?.lines).toEqual([]);
+  const retained=sqlite.raw.prepare("SELECT affiliate_id,amount_minor FROM affiliate_payout_batch_lines WHERE batch_id='first-0-batch' ORDER BY affiliate_id").all();
+  expect(retained).toEqual([{affiliate_id:'first-0-affiliate',amount_minor:900},{affiliate_id:'second-0-affiliate',amount_minor:900}]);
 });
 
 it('accepts a late payment result without recreating a deleted booking or adding another audit', async () => {
