@@ -148,8 +148,11 @@ export async function musuboBillingOverview(
       AND period_end IS NOT NULL ORDER BY julianday(period_end) DESC LIMIT 1`).bind(tenantId, id).first<{ period_end: string }>() : null;
     return row ? jstDate(new Date(row.period_end)) : null;
   };
-  const upcoming = billing.status === 'awaiting_first_line' || billing.status === 'ended' || terminationPhase !== 'none' ? null
-    : upcomingCharges(billing, { condition: JSON.parse(billing.pricing_snapshot_json) as AppliedMusuboCondition,
+  const condition = JSON.parse(billing.pricing_snapshot_json) as Partial<AppliedMusuboCondition>;
+  // 料金の控えが空の会社は、額を決める元が無いので次の請求を出さない。
+  const priced = Boolean(quoteTerms?.finalSchedule ?? condition.schedule);
+  const upcoming = !priced || billing.status === 'awaiting_first_line' || billing.status === 'ended' || terminationPhase !== 'none' ? null
+    : upcomingCharges(billing, { condition: condition as AppliedMusuboCondition,
       quote: quoteTerms, interval: billing.billing_interval }, active, removal && removal.status !== 'cancelling' ? removal : null, chargesFrom, missed,
       { core: await paidUntil(billing.core_subscription_id), options: await paidUntil(billing.options_subscription_id) });
   const unpaid = await db.prepare(`SELECT COALESCE(SUM(amount_due-amount_paid),0) AS yen,COUNT(*) AS n
