@@ -10,6 +10,7 @@ const mail = vi.hoisted(() => ({
 }));
 vi.mock('../services/plain-mail.js', () => ({ sendPlainMail: mail.sendPlainMail }));
 
+const { opsInquiries } = await import('./ops-inquiries.js');
 const { opsSupport } = await import('./ops-support.js');
 const { hqSupport } = await import('./hq-support.js');
 
@@ -26,6 +27,7 @@ function app(staff: AuthenticatedStaff) {
     c.set('staff', staff);
     return next();
   });
+  instance.route('/', opsInquiries);
   instance.route('/', opsSupport);
   instance.route('/', hqSupport);
   return { request: (path: string, init?: RequestInit) => instance.request(path, init, environment()) };

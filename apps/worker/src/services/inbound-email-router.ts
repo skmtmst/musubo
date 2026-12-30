@@ -5,6 +5,7 @@ import { isRestaurantIntakeRecipient, receiveRestaurantIntakeEmail } from './res
 import { accountEmailPrefix } from '../features/store-mail/index.js';
 import { receiveAccountEmail } from './account-email-inbound.js';
 import { receiveSupportEmail } from './support-email.js';
+import { isInquiryRecipient, receiveInquiryMail } from '../features/ops-inquiries/index.js';
 
 type InboundEmailHandlers = {
   receiveRestaurantIntakeEmail: typeof receiveRestaurantIntakeEmail;
@@ -32,6 +33,17 @@ export async function routeInboundEmail(
     } catch (error) {
       logger.error("restaurant_email.receive_failed");
       message.setReject('予約メール受信処理に失敗しました');
+    }
+    return;
+  }
+
+  if (isInquiryRecipient(message.to, env)) {
+    try {
+      await receiveInquiryMail(message, env);
+    } catch {
+      logger.error('ops_inquiries.receive_failed');
+      // 断らずに落とすと、送り主のサーバーが後でもう一度送ってくる。
+      throw new Error('お問い合わせのメールを受け取れませんでした');
     }
     return;
   }

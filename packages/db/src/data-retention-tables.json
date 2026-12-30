@@ -1,4 +1,6 @@
 {
+  "booking_store_pass_operations": {"category":"retain","scope":{"by":"lineAccount","column":"line_account_id"}},
+  "booking_sales_disclosures": {"category":"purge","scope":{"by":"lineAccount","column":"line_account_id"}},
   "restaurant_payment_policies": {
     "category": "purge",
     "scope": {
@@ -5694,6 +5696,18 @@
       "parent": "rt_inventory_window_tasks",
       "parentColumn": "id"
     }
+  },
+  "ops_inquiries": {
+    "category": "global"
+  },
+  "ops_inquiry_messages": {
+    "category": "global"
+  },
+  "ops_inquiry_drafts": {
+    "category": "global"
+  },
+  "ops_inquiry_blocked_senders": {
+    "category": "global"
   },
   "rt_unattributed_email_reviews": {
     "category": "purge",

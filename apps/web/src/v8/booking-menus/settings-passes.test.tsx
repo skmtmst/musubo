@@ -2,12 +2,18 @@
 import React from 'react'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-const state = vi.hoisted(() => ({ query: 'tab=passes', replace: vi.fn(), list: vi.fn(), canEdit: true }))
+const state = vi.hoisted(() => ({ query: 'tab=passes', replace: vi.fn(), list: vi.fn(), canEdit: true, accountStyle: 'salon' as 'salon' | 'restaurant' }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: state.replace }), useSearchParams: () => new URLSearchParams(state.query), usePathname: () => '/booking/menus' }))
 vi.mock('@/lib/use-same-page-url', () => ({ useSamePageUrl: () => ({ replace: state.replace, push: vi.fn() }) }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccount: null }) }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 vi.mock('./lib/edit-permission', () => ({ useBookingEdit: () => state.canEdit }))
+vi.mock('@/hooks/use-account-style', () => ({
+  useAccountStyle: (accountId: string | null | undefined) =>
+    accountId
+      ? { data: { style: state.accountStyle, styleSelected: true, version: 1 }, error: null, reload: () => {}, stale: false, status: 'ready' as const }
+      : { data: null, error: null, reload: () => {}, stale: false, status: 'idle' as const },
+}))
 vi.mock('@/lib/api/helpers/gap3', () => ({ bookingPassPlansApi: { list: state.list, holders: async () => ({ success: true, data: { total: 0, items: [] } }) } }))
 vi.mock('@/lib/api', async original => {
   const actual = await original<typeof import('@/lib/api')>()
@@ -17,6 +23,7 @@ import Settings from './settings'
 beforeEach(() => {
   state.replace.mockClear()
   state.canEdit = true
+  state.accountStyle = 'salon'
   state.list.mockResolvedValue({ success: true, data: { items: [], total: 0, summary: { onSale: 0, holders: 0, expiringIn30d: 0, billingFailed: 0 } } })
 })
 afterEach(cleanup)
@@ -47,4 +54,33 @@ it('閲覧のみでは回数券の作成入口を止める', async () => {
     expect(b.disabled || b.getAttribute('aria-disabled') === 'true').toBe(true)
     expect(b.getAttribute('href')).toBeNull()
   }
+})
+
+it('飲食店スタイルでは題を「回数券・月謝」にし、予約受付を始める3手順と予約設定のタブを出さない', async () => {
+  state.query = 'tab=passes'
+  state.accountStyle = 'restaurant'
+  render(<Settings accountId="acc-restaurant" />)
+
+  expect(screen.getByRole('heading', { level: 1, name: '回数券・月謝' })).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: '予約設定' })).toBeNull()
+  expect(screen.queryByText('予約受付を始める3手順')).toBeNull()
+  expect(screen.queryByRole('tablist', { name: '予約設定のタブ' })).toBeNull()
+  expect(screen.queryByRole('tab', { name: '受付枠' })).toBeNull()
+  expect(screen.queryByRole('tab', { name: '担当スタッフ' })).toBeNull()
+  expect(await screen.findByText('まだ回数券・月謝がありません')).toBeTruthy()
+})
+
+it('飲食店以外の業種（サロンなど）では題「予約設定」・予約受付を始める3手順・予約設定のタブをそのまま出す', async () => {
+  state.query = 'tab=passes'
+  state.accountStyle = 'salon'
+  render(<Settings accountId="acc-salon" />)
+
+  expect(screen.getByRole('heading', { level: 1, name: '予約設定' })).toBeTruthy()
+  expect(screen.getByText('予約受付を始める3手順')).toBeTruthy()
+  const tablist = screen.getByRole('tablist', { name: '予約設定のタブ' })
+  expect(tablist).toBeTruthy()
+  expect(screen.getByRole('tab', { name: '受付枠' })).toBeTruthy()
+  expect(screen.getByRole('tab', { name: '担当スタッフ' })).toBeTruthy()
+  expect(screen.getByRole('tab', { name: '回数券・月謝' }).getAttribute('aria-selected')).toBe('true')
+  expect(await screen.findByText('まだ回数券・月謝がありません')).toBeTruthy()
 })

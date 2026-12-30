@@ -529,6 +529,11 @@
     "store_photo_order_json"
    ]
   },
+  "booking_store_pass_operations": {
+   "history": [
+    "request_json"
+   ]
+  },
   "booking_stripe_test_operations": {
    "history": [
     "request_json"
@@ -1585,6 +1590,29 @@
   "ref_tracking": {
    "notMedia": [
     "source_url"
+   ]
+  },
+  "ops_inquiries": {
+   "history": [
+    "body"
+   ],
+   "notMedia": [
+    "body_hash",
+    "last_message_at",
+    "message_id"
+   ]
+  },
+  "ops_inquiry_drafts": {
+   "history": [
+    "body"
+   ]
+  },
+  "ops_inquiry_messages": {
+   "history": [
+    "body"
+   ],
+   "notMedia": [
+    "message_id"
    ]
   },
   "registration_applications": {

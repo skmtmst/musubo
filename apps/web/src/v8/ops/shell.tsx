@@ -27,6 +27,7 @@ import { useOverlayFocus } from '@/components/shared/overlay-utils'
 import { SIDEBAR_TOGGLE_EVENT } from '@/lib/events'
 import { logoutAndGoToLogin } from '@/lib/logout'
 import type { OpsMe } from '@/lib/api'
+import { useOpsMenuCounts, type OpsMenuCounts } from './use-menu-counts'
 import shellStyles from '@/components/app-shell.module.css'
 import nav from '@/components/layout/sidebar.module.css'
 import styles from './shell.module.css'
@@ -41,12 +42,12 @@ const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayout
  * そのまま使い、値は変えない。認証・担当者の取得は呼び元（OpsShell）が持つ。
  */
 
-export const OPS_MENU: Array<{ href: string; label: string; icon: typeof LayoutDashboard }> = [
+export const OPS_MENU: Array<{ href: string; label: string; icon: typeof LayoutDashboard; badge?: keyof OpsMenuCounts }> = [
   { href: '/ops/dashboard', label: 'ダッシュボード', icon: LayoutDashboard },
-  { href: '/ops/applications', label: '申込アカウント', icon: Building2 },
+  { href: '/ops/applications', label: '申込アカウント', icon: Building2, badge: 'applications' },
   { href: '/ops/tenants', label: '契約先アカウント', icon: Building2 },
   { href: '/ops/agencies', label: '代理店', icon: Handshake },
-  { href: '/ops/support', label: 'お問い合わせ', icon: MessagesSquare },
+  { href: '/ops/support', label: 'お問い合わせ', icon: MessagesSquare, badge: 'support' },
   { href: '/ops/announcements', label: 'お知らせ', icon: Megaphone },
   { href: '/ops/audit', label: '監査ログ', icon: ScrollText },
 ]
@@ -121,6 +122,7 @@ function OpsShellFrame({
   }, [])
   useEffect(() => { setDrawer(false) }, [pathname])
 
+  const counts = useOpsMenuCounts(!area && me !== null, pathname)
   const cleanPath = normalizeOpsPath(pathname)
   const areaName = area?.name ?? '運営'
   const entries = area?.menu ?? OPS_MENU
@@ -143,17 +145,21 @@ function OpsShellFrame({
           {entries.map((item) => {
             const Icon = item.icon
             const active = isActive(item.href)
+            const count = item.badge ? counts?.[item.badge] ?? 0 : 0
+            const shown = count > 99 ? '99+' : String(count)
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 prefetch={false}
-                title={item.label}
+                title={count > 0 ? `${item.label}（未対応 ${count}件）` : item.label}
+                aria-label={count > 0 ? `${item.label}、未対応${count}件` : undefined}
                 aria-current={active ? 'page' : undefined}
                 className={`${nav.item} ${active ? nav.active : ''}`}
               >
                 <Icon aria-hidden="true" />
                 <span className={`${nav.itemLabel} min-w-0 flex-1 truncate`}>{item.label}</span>
+                {count > 0 ? <span className={nav.badge} aria-hidden="true">{shown}</span> : null}
               </Link>
             )
           })}

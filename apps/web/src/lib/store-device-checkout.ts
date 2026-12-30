@@ -79,6 +79,7 @@ export function useStoreDeviceCheckoutContext() {
   )
   const [reconnecting, setReconnecting] = useState(false)
   const retryHandlerRef = useRef<(() => Promise<void>) | null>(null)
+  const storeLoadSeqRef = useRef(0)
 
   const markSyncedNow = useCallback(() => {
     const now = new Date()
@@ -96,6 +97,7 @@ export function useStoreDeviceCheckoutContext() {
   }, [])
 
   const loadStores = useCallback(async () => {
+    const seq = ++storeLoadSeqRef.current
     if (!accountId) {
       setStores([])
       setSelectedStoreId('')
@@ -109,6 +111,7 @@ export function useStoreDeviceCheckoutContext() {
         restaurantTestApi.listStores(accountId),
         restaurantTestApi.storeContext(accountId).catch(() => null),
       ])
+      if (seq !== storeLoadSeqRef.current) return
       const activeStores = (listRes.data.stores ?? [])
         .filter((item) => item.status === 'active')
         .map((item) => ({ id: item.id, name: item.name }))
@@ -123,13 +126,16 @@ export function useStoreDeviceCheckoutContext() {
       )
       markSyncedNow()
     } catch (error) {
+      if (seq !== storeLoadSeqRef.current) return
       if (!markNetworkErrorIfOffline(error)) {
         setStoreError(describeApiFailure(error, '店舗情報の読み込み'))
       } else {
         setStoreError('通信が切れているため店舗情報を読み込めませんでした。')
       }
     } finally {
-      setStoreLoading(false)
+      if (seq === storeLoadSeqRef.current) {
+        setStoreLoading(false)
+      }
     }
   }, [accountId, markNetworkErrorIfOffline, markSyncedNow])
 

@@ -7,6 +7,7 @@ import { useSearchParams } from 'next/navigation'
 import { usePageCrumbs, usePageTitle } from '../../components/shell/page-chrome'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { useAccount } from '@/contexts/account-context'
+import { useAccountStyle } from '@/hooks/use-account-style'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import { useBookingEdit } from './lib/edit-permission'
 import { api, bookingApi, type BookingAvailabilitySlot, type BookingMenu, type BookingResource, type BookingSettings, type BookingStaff, type StaffMenuMatrix } from '@/lib/api'
@@ -18,20 +19,22 @@ import { DAYS, WEEKDAY_JP, sortedMenus, type LoadStatus, type V8TabEdit } from '
 import { V8TabKey, V8_TAB_KEYS, V8_TAB_NODE, previewRange } from './settings-parts'
 
 export function useBookingSettings(accountId: string | null) {
-  usePageTitle('予約設定')
-  // 左メニューの項目そのものの画面なので、上の帯は「ホーム › 予約設定」だけ。
-  usePageCrumbs(null)
+  const accountStyle = useAccountStyle(accountId)
   const samePageUrl = useSamePageUrl()
   const searchParams = useSearchParams()
   const requestedTab = searchParams.get('tab')
   const rawTab = requestedTab === 'tickets' ? 'passes' : requestedTab
+  const restaurantPassesOnly = accountStyle.data?.style === 'restaurant' && (rawTab === 'passes' || !rawTab)
+  usePageTitle(restaurantPassesOnly ? '回数券・月謝' : '予約設定')
+  // 左メニューの項目そのものの画面なので、上の帯は「ホーム › 予約設定」（飲食店では「ホーム › 回数券・月謝」）だけ。
+  usePageCrumbs(null)
   useEffect(() => {
     if (requestedTab !== 'tickets') return
     const params = new URLSearchParams(searchParams.toString())
     params.set('tab', 'passes')
     samePageUrl.replace(`?${params.toString()}`)
   }, [requestedTab, searchParams, samePageUrl])
-  const tab: V8TabKey = V8_TAB_KEYS.has(rawTab ?? '') ? (rawTab as V8TabKey) : 'menus'
+  const tab: V8TabKey = restaurantPassesOnly ? 'passes' : V8_TAB_KEYS.has(rawTab ?? '') ? (rawTab as V8TabKey) : 'menus'
   const tabRef = useRef(tab)
   tabRef.current = tab
 
@@ -364,5 +367,5 @@ export function useBookingSettings(accountId: string | null) {
   )
   const phoneView = settings?.liffDateView ?? 'list'
 
-  return { accountId, tab, previewUrl, tabNode, canEditMenus, canEditSettings, tabReadOnly, menus, menusStatus, menusError, settings, settingsStatus, settingsError, staff, staffStatus, staffError, staffMatrices, staffExtras, phoneOpen, setPhoneOpen, members, resources, resourcesStatus, resourcesError, closedBookingCount, storeExceptions, tabEdit, registerTabEdit, switchTarget, setSwitchTarget, leaveTarget, confirmLeave, cancelLeave, requestTab, confirmSwitch, reloadCore, saveSettings, saveResource, createResource, deleteResource, retryResources, closedWeekdays, previewMenu, designationFree, preview, phoneView, hasChanges: Boolean(tabEdit?.dirty), menuFormState: { dirty: false } }
+  return { accountId, tab, restaurantPassesOnly, previewUrl, tabNode, canEditMenus, canEditSettings, tabReadOnly, menus, menusStatus, menusError, settings, settingsStatus, settingsError, staff, staffStatus, staffError, staffMatrices, staffExtras, phoneOpen, setPhoneOpen, members, resources, resourcesStatus, resourcesError, closedBookingCount, storeExceptions, tabEdit, registerTabEdit, switchTarget, setSwitchTarget, leaveTarget, confirmLeave, cancelLeave, requestTab, confirmSwitch, reloadCore, saveSettings, saveResource, createResource, deleteResource, retryResources, closedWeekdays, previewMenu, designationFree, preview, phoneView, hasChanges: Boolean(tabEdit?.dirty), menuFormState: { dirty: false } }
 }

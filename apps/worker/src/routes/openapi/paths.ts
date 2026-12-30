@@ -1,3 +1,5 @@
+import { passSalesDisclosurePaths } from './pass-sales-disclosure-paths.js';
+import { storePassPaths } from './store-pass-paths.js';
 import {stampNotificationPaths} from './stamp-notification-paths.js';
 import { dailyRetentionPaths } from '../daily-retention-openapi.js';
 import { personalDataInspectionPaths } from './personal-data-inspection-paths.js';
@@ -94,6 +96,8 @@ import { webinarsPaths } from './webinars-paths.js';
 
 // 後の定義が先の定義を上書きする場合があるため、展開の優先順と挿入順を保つ。
 export const paths = {
+  ...passSalesDisclosurePaths,
+  ...storePassPaths,
   ...bookingStripeTestPaths,
   ...restaurantPaymentPaths,
   ...interpolationPaths,

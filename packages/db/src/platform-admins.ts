@@ -229,6 +229,7 @@ export const PLATFORM_AUDIT_ACTIONS = [
   'ticket.reply',
   'ticket.stage.change',
   'ticket.create',
+  'ticket.spam',
   'knowledge.update',
   'knowledge.status',
   'knowledge.feedback',

@@ -53,6 +53,9 @@
 ## キャンセル待ち
 - 頭の右の「…」の［キャンセル待ちを見る］は、同じ店のキャンセル待ちの一覧（`/restaurant-test/reservations/waitlist?store=`）へ移る。一覧・取り消し・数の帯は `../seat-waitlist/BEHAVIOR.md`。前の窓は一覧へ移した。
 
+## 店頭の回数券利用への導線
+- 店舗用iPadの予約詳細ドロワー（`store-device-detail-drawer.tsx`）および一覧の予約詳細ドロワー（`list-detail-drawer.tsx`）では、予約にLINE連携（`line_uid`）がある場合に［回数券を確認・使う］を出し、同じ店舗・予約・日付・お名前を添えて `/restaurant-test/reservations/passes` を開く。店舗用iPadの上部メニューからも「回数券」へ切り替えられる。利用・取り消しの動きは `../../booking-passes/BEHAVIOR.md`。
+
 ## 閲覧のみ
 - 予約の口は owner・admin・staff に開いている（今と同じ）。閲覧のみには 卓を変える・右上の「…」と「＋ 予約を入れる」・詳細の取り消す／変更する を置かない。受信データを試すだけ管理者に限る。
 
