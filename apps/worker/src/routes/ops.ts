@@ -1,4 +1,5 @@
-import { inspectTenantPersonalData, listEndedTenantRetentionPreview, liveCustomerCondition } from '@line-crm/db';
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
+import { inspectTenantPersonalData, listEndedTenantRetentionPreview } from '@line-crm/db';
 import { containsText } from '@line-crm/db/src/text-search.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { jstMonthStart as japanMonthStart } from '@line-crm/shared';

@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE } from './coupon-delivery-error.js';
 import { failOutboundSend } from './outbound-idempotency.js';
 import {
@@ -6,7 +7,6 @@ import {
   getReminderVersionSteps,
   getTemplateById,
   jstNow,
-  liveCustomerCondition,
   type ReminderDraftSettings,
   type ReminderVersionRow,
 } from '@line-crm/db';

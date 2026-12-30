@@ -1,5 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { assertChanged, clearAssertions } from '../features/booking/booking-series/index.js';
-import { liveCustomerCondition } from '@line-crm/db';
 
 /** 更新と実績の保存は一緒に成功する。記録できない移動は巻き戻る。 */
 export async function moveHandoverFriend(db: D1Database, input: { handoverId: string; friendId: string; fromAccountId: string; toAccountId: string; targetFriendId: string | null }): Promise<boolean> {

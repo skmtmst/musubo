@@ -1,5 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { prepareCorrectionRecipients } from '../services/broadcast-correction-delivery.js';
-import { liveCustomerCondition } from '@line-crm/db';
 import { mayUseBroadcastSender } from '../services/broadcast-sender.js';
 import { assertLimitedAudienceNames, LimitedBroadcastError, storedDeliveryLimit, limitedDeliveryPlan, optionsWithDeliveryConfirmation } from '../features/broadcasts/broadcast-delivery-limit/index.js';
 import { isReservationPinnedSnapshot, RELEASE_RESERVATION_PIN_SQL } from '../services/common-var-snapshot.js';

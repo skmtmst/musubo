@@ -1,5 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import {DELIVERY_CONSENT_ALLOWED_SQL} from '@line-crm/db/src/friend-delivery-consents.js';
-import {liveCustomerCondition} from '@line-crm/db';
 import {buildSegmentWhere} from '../../services/segment-query.js';
 import {GapError} from '../../services/gap-common.js';
 import {assertChanged,clearAssertions} from '../booking/booking-series/index.js';

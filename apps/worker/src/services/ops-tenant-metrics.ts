@@ -1,5 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { findPlan } from './billing-plans.js';
-import { liveCustomerCondition } from '@line-crm/db';
 import { hqBillingMetrics } from '../features/hq-billing/hq-billing-metrics/index.js';
 
 /** 保存された件数だけを使い、プランの定価と実際の請求額は区別する。 */

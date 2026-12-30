@@ -1,5 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { restaurantBackground } from '../services/restaurant-background.js';
-import { liveCustomerCondition } from '@line-crm/db';
 import { restaurantWriteFollowups } from '../services/restaurant-write-followups.js';
 import { attachReservationFriendAllergies, reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
 import { restaurantAttendanceWarning } from '../services/restaurant-attendance-warning.js';

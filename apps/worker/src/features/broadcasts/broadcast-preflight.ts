@@ -1,7 +1,8 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { scopedFriendIds, storedBroadcastFriendScope } from '../../services/segment-query-scope.js';
 import { DELIVERY_CONSENT_ALLOWED_SQL } from '@line-crm/db/src/friend-delivery-consents.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
-import { INSIGHT_MIN_AUDIENCE, liveCustomerCondition } from '@line-crm/db';
+import { INSIGHT_MIN_AUDIENCE } from '@line-crm/db';
 import { buildSegmentWhere } from '../../services/segment-query.js';
 import { type SegmentCondition } from '@line-crm/shared';
 

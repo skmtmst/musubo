@@ -1,5 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import type { StyleBooking } from '@line-crm/shared';
-import { liveCustomerCondition } from '@line-crm/db';
 
 import { DAY, instant, civilDate, eligible, cancelled, ratio } from './style-analytics-core.js';
 

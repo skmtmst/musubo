@@ -1,8 +1,9 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { countScheduledRecipients } from './broadcast-recipient-count.js';
 import { sendingBroadcastSender, withBroadcastSender } from '../../services/broadcast-sender.js';
 import { prepareCorrectionRecipients } from '../../services/broadcast-corrections.js';
 import { listInterpolations } from '@line-crm/shared';
-import { liveCustomerCondition, recordBroadcastPreparationFailure } from '@line-crm/db';
+import { recordBroadcastPreparationFailure } from '@line-crm/db';
 import { RecipientInterpolationError } from '../../lib/recipient-interpolation-error.js';
 import { recipientBroadcastContext } from '../../services/recipient-broadcast-context.js';
 import { finishDedupBroadcast, recoverDispatchedDedupClaims } from './broadcast-dedup-progress.js';

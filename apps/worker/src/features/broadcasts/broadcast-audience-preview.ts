@@ -1,5 +1,6 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { scopeStoredBroadcastSegmentQuery, scopedFriendIds, storedBroadcastFriendScope } from '../../services/segment-query-scope.js';
-import { getLineAccountById, liveCustomerCondition, type Broadcast } from '@line-crm/db';
+import { getLineAccountById, type Broadcast } from '@line-crm/db';
 
 
 import { computeDedupBroadcastPreview } from '../../services/dedup-broadcast.js';

@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { scheduledJstIso } from '@line-crm/shared';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono } from 'hono';
@@ -5,7 +6,6 @@ import {
   decidePrepayOnly,
   getBookingSalesSummary,
   getNoshowSettings,
-  liveCustomerCondition,
   logNoshowFlagEvent,
   saveNoshowSettings,
   setNoshowFlagMode,

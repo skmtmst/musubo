@@ -1,10 +1,11 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { logger } from '@line-crm/shared/server';
 import type { Env } from '../../worker-env.js';
 import type { Hono } from 'hono';
 import { menuAudience } from '../../features/booking/booking-audience/index.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError, inputJsonBoundary } from '../../lib/input-errors.js';
-import { listMenuVersions, liveCustomerCondition, revertMenuToVersion, menuVersionContentLines, replaceBookingMenuResources } from '@line-crm/db';
+import { listMenuVersions, revertMenuToVersion, menuVersionContentLines, replaceBookingMenuResources } from '@line-crm/db';
 import { BOOKING_MENUS_KEY } from '@line-crm/shared';
 import { requirePermission } from '../../middleware/role-guard.js';
 import { resolveAccountIdAdmin } from './identity.js';

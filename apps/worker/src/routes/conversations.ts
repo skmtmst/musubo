@@ -1,5 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
-import { liveCustomerCondition } from '@line-crm/db';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';

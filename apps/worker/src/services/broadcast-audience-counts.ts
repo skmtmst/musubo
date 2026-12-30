@@ -1,6 +1,7 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { limitedDeliveryPlan } from '../features/broadcasts/broadcast-delivery-limit/index.js';
 import { DELIVERY_CONSENT_ALLOWED_SQL } from '@line-crm/db/src/friend-delivery-consents.js';
-import { buildSegmentWhere, liveCustomerCondition, type Broadcast, type SegmentCondition } from '@line-crm/db';
+import { buildSegmentWhere, type Broadcast, type SegmentCondition } from '@line-crm/db';
 
 /** 人数だけをSQLで集計する。本文・全宛先はWorkerへ読み出さない。 */
 export async function sendAudienceCounts(db: D1Database, accountId: string, condition?: SegmentCondition, correctionId?:string) {

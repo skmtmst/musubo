@@ -1,5 +1,6 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { getCookie } from 'hono/cookie';
-import { bumpAuthThrottle, liveCustomerCondition } from '@line-crm/db';
+import { bumpAuthThrottle } from '@line-crm/db';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 import { patchFriendMetadata } from '../features/friends/friend-metadata/index.js';

@@ -1,5 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { buildOffsetListResponse, listQueryNumber, parseOffsetPaging } from '../lib/list-paging.js';
-import { liveCustomerCondition } from '@line-crm/db';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';

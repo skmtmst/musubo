@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { logger } from '@line-crm/shared/server';
 import { runJson } from './friend-migration-display.js';
@@ -18,7 +19,6 @@ import {
   isFriendLineUserIdConflict,
   listUidMigrationItems,
   listUidMigrationRuns,
-  liveCustomerCondition,
   protectCsvCell,
   type UidEvidenceType,
   type UidMigrationClassification,

@@ -1,5 +1,6 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { containsText } from '@line-crm/db/src/text-search.js';
-import { getNenRankSettings, liveCustomerCondition } from '@line-crm/db';
+import { getNenRankSettings } from '@line-crm/db';
 export { resolveMileageSource } from '@line-crm/db/src/mileage/index.js';
 
 type Input = { lineAccountId: string; search: string; friendId?: string; limit: number; offset: number };

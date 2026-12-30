@@ -1,5 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { readFollowupEngineGate } from '../../services/restaurant-followup-engine-approval.js';
-import { liveCustomerCondition } from '@line-crm/db';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { processAutomationRun, resolveCommonActionVersion, startAutomationRun, type ActionDefinition } from './automation-engine.js';
 import { type RunStatus } from './run-types.js';

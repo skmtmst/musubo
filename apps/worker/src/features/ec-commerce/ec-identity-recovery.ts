@@ -1,5 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
-import { liveCustomerCondition } from '@line-crm/db';
 import type { EcEvent } from './member-snapshot.js';
 import { upsertIdentityCandidate } from '../identity/identity-candidates/index.js';
 

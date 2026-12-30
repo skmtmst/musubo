@@ -1,5 +1,6 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { Hono } from 'hono';
-import { listMonthlyContracts, liveCustomerCondition, MonthlyLedgerError, type MonthlyScope } from '@line-crm/db';
+import { listMonthlyContracts, MonthlyLedgerError, type MonthlyScope } from '@line-crm/db';
 import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
 import { requirePermission, requireRole } from '../middleware/role-guard.js';

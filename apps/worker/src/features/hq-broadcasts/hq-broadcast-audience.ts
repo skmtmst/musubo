@@ -1,5 +1,6 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { DELIVERY_CONSENT_ALLOWED_SQL } from '@line-crm/db/src/friend-delivery-consents.js';
-import { buildSegmentWhere, liveCustomerCondition } from '@line-crm/db';
+import { buildSegmentWhere } from '@line-crm/db';
 import type { HqBroadcastInput, SegmentCondition, SegmentRule } from '@line-crm/shared';
 
 import { StampError } from '../../services/visit-stamps.js';

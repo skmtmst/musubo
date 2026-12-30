@@ -1,5 +1,6 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
-import { getLineAccountScopeEntries, liveCustomerCondition } from '@line-crm/db';
+import { getLineAccountScopeEntries } from '@line-crm/db';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 
 type SegmentQuery = { sql: string; bindings: unknown[] };

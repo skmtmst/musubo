@@ -1,8 +1,9 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../../services/coupon-delivery-error.js';
 import { mapHqInterpolationReferences } from '../interpolation/index.js';
 import { recipientBroadcastContext } from '../../services/recipient-broadcast-context.js';
 import type { HqMediaRuntime } from '../../services/hq-media.js';
-import { getLineAccountById, liveCustomerCondition } from '@line-crm/db';
+import { getLineAccountById } from '@line-crm/db';
 import { LineClient } from '@line-crm/line-sdk';
 import { withHonorific } from '@line-crm/shared';
 import { StampError } from '../../services/visit-stamps.js';

@@ -1,5 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import {purposeAliases,type BroadcastPurpose} from '../features/broadcasts/broadcast-simulation/index.js';
-import { liveCustomerCondition } from '@line-crm/db';
 import {Hono} from 'hono';
 import type { Env } from '../worker-env.js';
 import {requirePermission} from '../middleware/role-guard.js';

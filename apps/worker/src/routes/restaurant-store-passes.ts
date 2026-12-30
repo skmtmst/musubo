@@ -1,5 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import type { Context } from 'hono';
-import { liveCustomerCondition } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { gapBody,gapKey,gapWrite,GapError } from '../services/gap-common.js';
 import { dbFor } from '../services/db-router.js';

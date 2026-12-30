@@ -1,7 +1,8 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { jstDate as japanDate, jstDateOffset as japanDateOffset } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { visibleAccountId } from './site-tracking-scope.js';
-import { consumePublicIngressReceipt, getMeasurementSite, liveCustomerCondition, siteAllowsHost, normalizeSiteHost } from '@line-crm/db';
+import { consumePublicIngressReceipt, getMeasurementSite, siteAllowsHost, normalizeSiteHost } from '@line-crm/db';
 import {
   recordSiteEvent,
   linkVisitorToFriend,

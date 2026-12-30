@@ -1,4 +1,5 @@
-import { beforeRestoreSql, liveCustomerCondition } from '@line-crm/db';
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
+import { beforeRestoreSql } from '@line-crm/db';
 import { jstDate as japanDate } from '@line-crm/shared';
 import {assertChanged,clearAssertions} from '../features/booking/booking-series/index.js';
 import {GapError} from './gap-common.js';

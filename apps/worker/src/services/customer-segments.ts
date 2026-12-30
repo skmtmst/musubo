@@ -1,5 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { jstDate as japanDate } from '@line-crm/shared';
-import { liveCustomerCondition } from '@line-crm/db';
 /** 日別の写しは原子的に作り直し、失敗時は前日の値を保持する。 */
 export async function refreshCustomerSegments(db:D1Database,a:string,now=new Date()){
  const at=now.toISOString(),from=new Date(now.getTime()-365*86400000).toISOString();

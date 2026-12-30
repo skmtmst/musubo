@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { hqMediaPreviewNotDeliverable } from '../middleware/hq-media-message-boundary.js';
 import { hqMediaPreviewUrls } from '../services/hq-media-message-url.js';
 import { tracedFetch as fetch, logger } from '@line-crm/shared/server';
@@ -6,7 +7,7 @@ import { serializeGroup } from './rich-menu-group-display.js';
 import { type ExternalLineArea } from './rich-menu-external-types.js';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
-import { getRichMenuGroups, createRichMenuGroup, setRichMenuPageImage, acquirePublishLease, releasePublishLease, renewPublishLease, setPageRichMenuId, markRichMenuGroupPublished, getLineAccountById, getRichMenuTapStats, getRichMenuAudienceStats, listRichMenuGroupIdsByAreaLabel, normalizeRichMenuSearchText, jstNow, liveCustomerCondition, type RichMenuAreaInput } from '@line-crm/db';
+import { getRichMenuGroups, createRichMenuGroup, setRichMenuPageImage, acquirePublishLease, releasePublishLease, renewPublishLease, setPageRichMenuId, markRichMenuGroupPublished, getLineAccountById, getRichMenuTapStats, getRichMenuAudienceStats, listRichMenuGroupIdsByAreaLabel, normalizeRichMenuSearchText, jstNow, type RichMenuAreaInput } from '@line-crm/db';
 
 import { RICH_MENU_DIMENSIONS } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';

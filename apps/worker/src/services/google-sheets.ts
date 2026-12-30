@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { jstDate as japanDate } from '@line-crm/shared';
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 
@@ -16,7 +17,6 @@ import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 import {
   decryptCredential,
   isAccountFeatureEnabled,
-  liveCustomerCondition,
   type LineAccount,
 } from '@line-crm/db';
 

@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono } from 'hono';
 import {
@@ -8,7 +9,6 @@ import {
   createAccountMigration,
   updateAccountMigration,
   isLineAccountTenantActive,
-  liveCustomerCondition,
 } from '@line-crm/db';
 import { lineConnectionRisk, DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';

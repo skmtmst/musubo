@@ -1,10 +1,11 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { containsText, equalsText, startsWithText } from '@line-crm/db/src/text-search.js';
 import { assigneeFilter } from '../services/chat-assignees.js';
 import { logger } from '@line-crm/shared/server';
 import { readFriendListCursor, friendListCursor, type FriendListCursor } from './friend-list-cursor.js';
 import { idChunks } from '@line-crm/db/id-queries';
 
-import { getFriendListFieldValues, getFriendAddBreakdown, getFriendTagsByFriendIds, getSavedSearchById, liveCustomerCondition, recordSavedSearchUsage, validateSearchConditions } from '@line-crm/db';
+import { getFriendListFieldValues, getFriendAddBreakdown, getFriendTagsByFriendIds, getSavedSearchById, recordSavedSearchUsage, validateSearchConditions } from '@line-crm/db';
 import type { Friend as DbFriend, Tag as DbTag } from '@line-crm/db';
 
 

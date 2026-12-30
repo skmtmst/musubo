@@ -1,4 +1,5 @@
-import { liveCustomerCondition, type Broadcast } from '@line-crm/db';
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
+import { type Broadcast } from '@line-crm/db';
 import { DELIVERY_CONSENT_ALLOWED_SQL } from '@line-crm/db/src/friend-delivery-consents.js';
 import { broadcastAudienceCounts } from '../../services/gap-send-preview.js';
 import { parseStoredConditions } from './broadcast-queue-planning.js';

@@ -1,5 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { liffBookingJson, liffBookingInputError } from './liff-booking-response.js';
-import { liveCustomerCondition } from '@line-crm/db';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { validateEventEntitlement } from '../services/event-entitlements.js';
 import { logger } from '@line-crm/shared/server';

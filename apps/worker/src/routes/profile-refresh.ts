@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { containsText } from '@line-crm/db/src/text-search.js';
 import { logger } from '@line-crm/shared/server';
 import { accountScopeWhere, accountScopeBindings, adminAccountScope, visibleAccountNames } from '../services/profile-refresh-scope.js';
@@ -7,7 +8,7 @@ import { Hono } from 'hono';
 import { LineClient } from '@line-crm/line-sdk';
 import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
-import { getBroadcastById, liveCustomerCondition, resolveLineCredential } from '@line-crm/db';
+import { getBroadcastById, resolveLineCredential } from '@line-crm/db';
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
 import { resolveLineToken } from '../services/line-token.js';
 import { parseOffsetPaging, buildOffsetListResponse, listLimit, listQueryNumber } from '../lib/list-paging.js';

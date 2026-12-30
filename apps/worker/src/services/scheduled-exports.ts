@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { jstDate as japanDate } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 /**
@@ -13,7 +14,7 @@ import { logger } from '@line-crm/shared/server';
  * で画面の履歴（/friends/migrations の書き出し・取り込み履歴）に
  * 手動分と区別して出る。
  */
-import { getLineAccounts, liveCustomerCondition } from '@line-crm/db';
+import { getLineAccounts } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
 function jstDate(iso: string): string {

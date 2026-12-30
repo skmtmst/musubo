@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import {
   computeNextDeliveryAt,
@@ -6,7 +7,6 @@ import {
   getScenarioPublishedVersion,
   getStepsForDelivery,
   jstNow,
-  liveCustomerCondition,
   parseScenarioVersionSteps,
   type DeliveryMode,
   type FriendScenario,

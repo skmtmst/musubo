@@ -1,5 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
-import { liveCustomerCondition } from '@line-crm/db';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import {
   computeUnansweredInbox,

@@ -1,6 +1,6 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import {
   jstNow,
-  liveCustomerCondition,
   validateSearchConditions,
   type SavedSearch,
   type SearchConditions,

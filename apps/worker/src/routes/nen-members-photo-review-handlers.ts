@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { photoSafetyAllowed } from '../services/photo-safety-state.js';
 import {
   pausedPhotoOperationResponse,
@@ -8,7 +9,7 @@ import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
-import { findRewardedAdoptedDuplicate, getEffectivePhotoRewardPolicy, jstNow, liveCustomerCondition } from '@line-crm/db';
+import { findRewardedAdoptedDuplicate, getEffectivePhotoRewardPolicy, jstNow } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';

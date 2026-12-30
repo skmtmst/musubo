@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { storedDeliveryLimit } from '../features/broadcasts/broadcast-delivery-limit/index.js';
 import { scopeSegmentQuery, scopedFriendIds } from '../services/segment-query-scope.js';
 import { buildOffsetListResponse, buildCursorListResponse, listQueryNumber } from '../lib/list-paging.js';
@@ -9,7 +10,7 @@ import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
 import { parseExecutionDateRange } from '@line-crm/shared';
 import { fail } from '../lib/fail.js';
-import { getBroadcastListPage, getBroadcastById, getVersionedAccountSetting, liveCustomerCondition, saveVersionedAccountSetting, countBroadcastLedger, classifyBroadcastRecipient, deriveBroadcastDisplayStatus, listBroadcastActivity, BROADCAST_DISPLAY_STATUS_LABELS } from '@line-crm/db';
+import { getBroadcastListPage, getBroadcastById, getVersionedAccountSetting, saveVersionedAccountSetting, countBroadcastLedger, classifyBroadcastRecipient, deriveBroadcastDisplayStatus, listBroadcastActivity, BROADCAST_DISPLAY_STATUS_LABELS } from '@line-crm/db';
 import type { BroadcastDisplayStatus } from '@line-crm/db';
 import { LineClient } from '@line-crm/line-sdk';
 import { listResponse } from '../lib/list-etag.js';

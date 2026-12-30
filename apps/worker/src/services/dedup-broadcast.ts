@@ -1,4 +1,5 @@
-import { getBroadcastPreparationFailureIds, liveCustomerCondition, recordBroadcastPreparationFailure } from '@line-crm/db';
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
+import { getBroadcastPreparationFailureIds, recordBroadcastPreparationFailure } from '@line-crm/db';
 import { RecipientInterpolationError } from '../lib/recipient-interpolation-error.js';
 import { recipientBroadcastContext } from './recipient-broadcast-context.js';
 import { logger } from '@line-crm/shared/server';

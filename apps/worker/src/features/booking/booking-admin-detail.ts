@@ -1,6 +1,7 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { previewBookingConfirmation } from './booking-notification.js';
 import { listBookingOperations, type BookingOperationRun } from './booking-operation-runs.js';
-import { DEFAULT_MILEAGE_PROGRAM_ID, listBookingAuditLogs, liveCustomerCondition, mileageDisplayAvailableBinds, mileageDisplayAvailableSql } from '@line-crm/db';
+import { DEFAULT_MILEAGE_PROGRAM_ID, listBookingAuditLogs, mileageDisplayAvailableBinds, mileageDisplayAvailableSql } from '@line-crm/db';
 
 /**
  * 詳細の初回応答に同梱する変更履歴は要点だけ（直近10件）。

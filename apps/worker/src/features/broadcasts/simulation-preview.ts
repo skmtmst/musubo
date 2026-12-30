@@ -1,4 +1,4 @@
-import { liveCustomerCondition } from '@line-crm/db';
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { GapError } from '../../services/gap-common.js';
 export type BroadcastPurpose='transaction'|'notice'|'marketing';
 

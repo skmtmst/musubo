@@ -1,5 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
-import { liveCustomerCondition } from '@line-crm/db';
 import { IDENTITY_KEY_SQL } from '../lib/identity-key.js';
 
 const MSG_UNIT_YEN = 3;

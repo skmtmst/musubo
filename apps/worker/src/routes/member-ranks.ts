@@ -1,5 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import {resolveAccountIdFromLiff,verifyCallerLineUserId,resolveFriendId} from './booking.js';
-import { liveCustomerCondition } from '@line-crm/db';
 import {requirePermission} from '../middleware/role-guard.js';
 import {Hono} from 'hono';
 import type { Env } from '../worker-env.js';

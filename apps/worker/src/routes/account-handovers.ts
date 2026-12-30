@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { logger } from '@line-crm/shared/server';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono } from 'hono';
@@ -11,7 +12,6 @@ import {
   linkHandover,
   listDecisions,
   listHandoversForAccount,
-  liveCustomerCondition,
   markExecuting,
   markResolved,
   rollbackDeadlineOf,
