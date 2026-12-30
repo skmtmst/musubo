@@ -60,7 +60,7 @@ test('失敗通知の間隔と入力幅、全文通知の行数を実寸で守�
  try { for(const width of [1024,1152,1180,1440]) for(const kind of ['footer','empty','body','stacked','toast','photo','table','button','compact']) {
   await page.setViewportSize({width,height:width===1024?768:width===1180?820:960});
   await page.emulateMedia({reducedMotion:'reduce'});
-  await page.setContent(`<html data-theme="v8"><style>${css}*{box-sizing:border-box}body{margin:0}</style><div id="root"></div></html>`);
+  await page.setContent(`<html data-theme="v8" ${[1024,1180].includes(width)?'data-store-device="true"':''}><style>${css}*{box-sizing:border-box}body{margin:0}</style><div id="root"></div></html>`);
   await page.addScriptTag({content:`globalThis.dialogKind=${JSON.stringify(kind)};`+compiled.outputFiles[0].text});
   if(process.env.DIALOG_PHOTOS) {
    await page.waitForTimeout(100);
