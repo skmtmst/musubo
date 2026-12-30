@@ -17,6 +17,7 @@ import { PageFrame } from '@/components/templates/page-frame'
 import Button from '@/components/shared/button'
 import TextLink from '@/components/shared/text-link'
 import { OPS_READONLY_LOCK_REASON, useOpsReadOnlyState } from './use-ops-read-only'
+import { OPS_COUNTS_CHANGED } from './use-menu-counts'
 import { TextArea } from '@/components/shared/text-field'
 import EntitySelect from '@/components/shared/entity-select'
 import { Field } from '@/components/shared/form-controls'
@@ -144,6 +145,7 @@ function Detail() {
       if (generation !== targetGeneration.current || currentIdRef.current !== targetId) return
       if (!result.success) { setError(result.error || '保存できませんでした'); return }
       setApplication(result.data); setMessage('連絡内容を保存しました')
+      window.dispatchEvent(new Event(OPS_COUNTS_CHANGED))
     } catch (caught) {
       if (generation === targetGeneration.current && currentIdRef.current === targetId) setError(japaneseDetailOf(caught) || '保存できませんでした')
     } finally {
@@ -169,6 +171,7 @@ function Detail() {
       if (!result.success) { setError(result.error || '承認できませんでした'); return }
       setApplication(result.data.application)
       setConfirmOpen(false)
+      window.dispatchEvent(new Event(OPS_COUNTS_CHANGED))
       setMessage(result.data.mailSent ? '承認し、招待メールを送りました' : '承認しました。招待メールの送信に失敗したため、再送してください')
     } catch (caught) {
       if (generation === targetGeneration.current && currentIdRef.current === targetId) setError(japaneseDetailOf(caught) || '承認できませんでした')

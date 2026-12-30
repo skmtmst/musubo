@@ -97,6 +97,7 @@ export const AUDIT_ACTION_LABEL: Record<string, { label: string; tone: ChipTone 
   'member.deactivate': { label: '運営メンバーを停止', tone: 'warn' },
   'member.activate': { label: '運営メンバーを再開', tone: 'info' },
   'ticket.create': { label: 'お問い合わせを作成', tone: 'info' },
+  'ticket.spam': { label: 'お問い合わせの迷惑の疑いを変更', tone: 'neutral' },
   'ticket.reply': { label: 'お問い合わせに返信', tone: 'info' },
   'ticket.stage.change': { label: 'お問い合わせの段階を変更', tone: 'neutral' },
   'pricing_condition.create': { label: '利用条件を作成', tone: 'info' },

@@ -1,9 +1,10 @@
 import { followTimeSql } from '@line-crm/db';
 import { jstCalendar } from '@line-crm/shared';
 import type { Env } from '../../worker-env.js';
+import { inquiryRetentionCounts, purgeInquiries } from './inquiries.js';
 
 const DAY = 86_400_000;
-// 行ごとの処理は20件。単文のログイン/監査処理は1000件でも呼出数を増やさず、D1/R2合計90回。
+// 行ごとの処理は20件。単文のログイン/監査処理は1000件でも呼出数を増やさず、D1/R2合計91回。
 const MAX_RETENTION_PER_CATEGORY = 20;
 const MAX_RETENTION_PER_STATEMENT = 1000;
 const JST_OFFSET = 9 * 3_600_000;
@@ -64,7 +65,9 @@ export async function dailyRetentionCounts(db: D1Database, now = new Date()) {
     FROM audit_events WHERE source_kind = 'login_audit' AND ${followTimeSql('created_at')} < julianday(?) AND ${auditPrivate}`)
     .bind(cut.login).first();
   const legacyAdmins = await db.prepare('SELECT COUNT(*) AS count FROM admin_users').first();
-  return { support, emails, login, auditCopies, legacyAdmins };
+  // 表がまだ無い環境でも、ほかの片付けは止めない。
+  const inquiries = await inquiryRetentionCounts(db, now).catch(() => null);
+  return { support, emails, login, auditCopies, legacyAdmins, inquiries };
 }
 
 /** 削除・匿名化と実績を同じbatchに入れる。ID・本文・IPは実績へ複写しない。 */
@@ -83,7 +86,7 @@ export async function runDailyRetention(env: Env['Bindings'], options: { now?: D
   const limit = Math.min(MAX_RETENTION_PER_CATEGORY, maximum);
   const statementLimit = Math.min(MAX_RETENTION_PER_STATEMENT, maximum);
   const counts = await dailyRetentionCounts(db, options.now);
-  const changed = { support: 0, emails: 0, loginDeleted: 0, loginScrubbed: 0, auditScrubbed: 0 };
+  const changed = { support: 0, emails: 0, loginDeleted: 0, loginScrubbed: 0, auditScrubbed: 0, inquiries: 0 };
   if (env.DAILY_SUPPORT_RETENTION_APPROVED === 'true') {
     const candidates = await db.prepare(`SELECT t.id FROM support_email_threads t WHERE ${supportEligible()}
       ORDER BY ${followTimeSql('t.last_message_at')},t.id LIMIT ?`).bind(cut.support,cut.support,limit).all<{id:string}>();
@@ -139,6 +142,7 @@ export async function runDailyRetention(env: Env['Bindings'], options: { now?: D
         WHERE ${selectedEmailEligible}`).bind(messageId,...expected), 'unattributed_email_anonymized');
     }
   }
+  if (env.DAILY_INQUIRY_RETENTION_APPROVED === 'true') changed.inquiries = await purgeInquiries(env, limit, options.now);
   return { counts, changed, limit };
 }
 

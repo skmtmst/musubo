@@ -5695,6 +5695,18 @@
       "parentColumn": "id"
     }
   },
+  "ops_inquiries": {
+    "category": "global"
+  },
+  "ops_inquiry_messages": {
+    "category": "global"
+  },
+  "ops_inquiry_drafts": {
+    "category": "global"
+  },
+  "ops_inquiry_blocked_senders": {
+    "category": "global"
+  },
   "rt_unattributed_email_reviews": {
     "category": "purge",
     "scope": {

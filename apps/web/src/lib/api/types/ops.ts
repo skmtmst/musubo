@@ -119,7 +119,10 @@ export type OpsSupportStage = 'new' | 'in_progress' | 'waiting' | 'resolved' | '
 
 export type OpsSupportPriority = 'low' | 'medium' | 'high'
 
-export type OpsSupportChannel = 'admin' | 'line' | 'ops'
+export type OpsSupportChannel = 'admin' | 'line' | 'ops' | 'form' | 'email'
+
+/** 契約前の方。公式サイトのフォームか、メールで届く。 */
+export type OpsSupportLead = { company: string; email: string; source: string | null; replyFrom: string; /** 迷惑の疑いで分けた理由。疑いが無ければ無い。 */ spamReason?: string | null }
 
 export type OpsSupportAttachment = { key: string; url: string; name: string }
 
@@ -132,6 +135,7 @@ export type OpsSupportTicket = {
   tenantPlanKey: string | null
   tenantPlanStatus: string
   tenantStatus: string
+  lead?: OpsSupportLead | null
   staffId: string | null
   staffName: string
   staffRole: string | null
@@ -165,6 +169,10 @@ export type OpsSupportMessage = {
   body: string
   attachments: OpsSupportAttachment[]
   deliveredVia: string[]
+  /** メールで届けられなかった返信。 */
+  failed?: boolean
+  /** 送った結果が分からない返信。相手に届いているかもしれない。 */
+  unconfirmed?: boolean
   createdAt: string
 }
 
@@ -175,6 +183,7 @@ export type OpsSupportTemplateCatalog = { folders: OpsSupportTemplateFolder[]; t
 
 export type OpsSupportSummary = {
   byStage: Record<OpsSupportStage | 'all', number>
+  openByAudience?: { tenant: number; lead: number; spam?: number }
   kpis: {
     untouched: number
     untouchedFromLine: number

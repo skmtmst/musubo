@@ -3,6 +3,7 @@ import { ACCOUNT_EMAIL_BASELINE } from './openapi-coverage-account-email-baselin
 import { AUTHENTICATION_BASELINE } from './openapi-coverage-authentication-baseline.js';
 import { STYLE_BASELINE } from './openapi-coverage-style-baseline.js';
 import { AGENCY_BASELINE } from './openapi-coverage-agency-baseline.js';
+import { INQUIRIES_BASELINE } from './openapi-coverage-inquiries-baseline.js';
 import { ONBOARDING_BASELINE } from './openapi-coverage-onboarding-baseline.js';
 import { COUPONS_BASELINE } from './openapi-coverage-coupons-baseline.js';
 
@@ -31,6 +32,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   ...AUTHENTICATION_BASELINE,
   ...STYLE_BASELINE,
   ...AGENCY_BASELINE,
+  ...INQUIRIES_BASELINE,
   ...ONBOARDING_BASELINE,
   ...COUPONS_BASELINE,
   'GET /api/hq/onboarding/pricing',
