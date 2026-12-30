@@ -792,6 +792,7 @@ hqBilling.post('/api/hq/billing/webhook', async (c) => {
         const result = await processMusuboBillingEvent({
           db: c.env.DB, event, tenantId: tenant.id,
           customerId: tenant.stripe_customer_id, billing: musuboBilling,
+          products: { core: c.env.STRIPE_PRODUCT_MUSUBO_CORE, options: c.env.STRIPE_PRODUCT_MUSUBO_OPTIONS },
         });
         if (result === 'retry') return retry('event_unresolved');
         if (result === 'duplicate') return c.json({ success: true, data: { received: true, duplicate: true } });

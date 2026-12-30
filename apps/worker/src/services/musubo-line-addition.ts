@@ -7,7 +7,8 @@ import {
 } from '@line-crm/shared';
 import type { WorkerBindings } from '../worker-bindings.js';
 import { musuboLineAdditionPrice } from './musubo-line-addition-price.js';
-import { isMusuboHeld } from './musubo-restart-charge.js';
+import { contractItem, hasContractPurpose } from './musubo-contract-items.js';
+import { isMusuboHeld, type MusuboContractPurpose } from './musubo-restart-charge.js';
 import { StripeApiError, stripeApi, type StripeInvoice, type StripeSubscription } from './stripe-api.js';
 import { fetchPreConnectFollowerInsight } from './musubo-large-line-consultation.js';
 
@@ -41,9 +42,9 @@ function period(subscription: StripeSubscription): { start: string; end: string 
   return { start: jstDate(new Date(start * 1000)), end: jstDate(new Date(end * 1000)) };
 }
 
-function assertContract(subscription: StripeSubscription, tenantId: string, customerId: string, purpose: string): void {
+function assertContract(subscription: StripeSubscription, tenantId: string, customerId: string, purpose: MusuboContractPurpose): void {
   if (subscription.customer !== customerId || subscription.metadata?.tenant_id !== tenantId
-    || subscription.metadata?.purpose !== purpose || !['trialing', 'active'].includes(subscription.status)) {
+    || !hasContractPurpose(subscription, purpose) || !['trialing', 'active'].includes(subscription.status)) {
     throw new Error('The current Stripe contract could not be verified');
   }
 }
@@ -61,7 +62,7 @@ export async function getMusuboOptionsBillingPeriod(
   const legacy = await getTenantBilling(env.DB, tenantId);
   if (!legacy?.stripe_customer_id) throw new Error('Stripe customer is unavailable');
   const options = await stripeApi.retrieveSubscription(env, billing.options_subscription_id);
-  assertContract(options, tenantId, legacy.stripe_customer_id, 'musubo_options');
+  assertContract(options, tenantId, legacy.stripe_customer_id, 'options');
   return period(options);
 }
 
@@ -85,8 +86,8 @@ export async function quoteMusuboLineAddition(env: WorkerBindings, tenantId: str
     stripeApi.retrieveSubscription(env, billing.core_subscription_id),
     stripeApi.retrieveSubscription(env, billing.options_subscription_id),
   ]);
-  assertContract(core, tenantId, legacy.stripe_customer_id, 'musubo_core');
-  assertContract(options, tenantId, legacy.stripe_customer_id, 'musubo_options');
+  assertContract(core, tenantId, legacy.stripe_customer_id, 'core');
+  assertContract(options, tenantId, legacy.stripe_customer_id, 'options');
   const condition = JSON.parse(billing.pricing_snapshot_json) as AppliedMusuboCondition;
   const quoteRow = billing.quote_id ? await getMusuboIndividualQuote(env.DB, billing.quote_id) : null;
   if (billing.quote_id && (!quoteRow || quoteRow.tenant_id !== tenantId || quoteRow.status !== 'accepted')) {
@@ -106,8 +107,8 @@ export async function quoteMusuboLineAddition(env: WorkerBindings, tenantId: str
     annualPeriodStartJst: annualPeriod?.start, nextAnnualRenewalDateJst: annualPeriod?.end,
     trialing, firstChargeDateJst: billing.first_charge_date ?? undefined,
   });
-  const currentCoreYen = core.items?.data?.[0]?.price.unit_amount;
-  const currentOptionsYen = options.items?.data?.[0]?.price.unit_amount;
+  const currentCoreYen = contractItem(core, 'core', env.STRIPE_PRODUCT_MUSUBO_CORE)?.price.unit_amount;
+  const currentOptionsYen = contractItem(options, 'options', env.STRIPE_PRODUCT_MUSUBO_OPTIONS)?.price.unit_amount;
   if (typeof currentCoreYen !== 'number' || typeof currentOptionsYen !== 'number'
     || !Number.isSafeInteger(currentCoreYen) || !Number.isSafeInteger(currentOptionsYen)) {
     throw new Error('Current Stripe prices are unavailable');
@@ -414,20 +415,19 @@ export async function reconcilePaidMusuboLine(env: WorkerBindings, additionId: s
     stripeApi.retrieveSubscription(env, billing.core_subscription_id),
     stripeApi.retrieveSubscription(env, billing.options_subscription_id),
   ]);
-  assertContract(core, tenantId, legacy.stripe_customer_id, 'musubo_core');
-  assertContract(options, tenantId, legacy.stripe_customer_id, 'musubo_options');
+  assertContract(core, tenantId, legacy.stripe_customer_id, 'core');
+  assertContract(options, tenantId, legacy.stripe_customer_id, 'options');
   const reconcile = async (subscription: StripeSubscription, amountYen: number,
-    productId: string | undefined, interval: 'month' | 'year', purpose: string) => {
-    const item = subscription.items.data[0];
+    productId: string | undefined, interval: 'month' | 'year', purpose: MusuboContractPurpose) => {
+    const item = contractItem(subscription, purpose, productId);
     if (!item?.id || !productId) throw new Error('Stripe subscription item is unavailable');
-    if (subscription.items.data.length !== 1) throw new Error('Stripe subscription has unexpected items');
-    if (item.price.unit_amount === amountYen && item.price.product === productId
+    if (item.price.unit_amount === amountYen
       && item.price.recurring?.interval === interval) return;
     const updated = await stripeApi.updateMusuboRecurringAmount(env, {
       subscriptionId: subscription.id, itemId: item.id, productId, interval,
       amountYen, idempotencyKey: `musubo-addition-${additionId}-${purpose}-${amountYen}`,
     });
-    if (updated.items.data[0]?.price.unit_amount !== amountYen || updated.customer !== legacy.stripe_customer_id) {
+    if (contractItem(updated, purpose, productId)?.price.unit_amount !== amountYen || updated.customer !== legacy.stripe_customer_id) {
       throw new Error('Updated Stripe subscription did not match the approved price');
     }
   };
