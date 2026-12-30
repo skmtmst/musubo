@@ -8,7 +8,10 @@ const NO_PLANS: BookingPassPlan[] = []
 export function usePassGrant(open: boolean, accountId: string, friendId: string) {
   const [snapshot, setSnapshot] = useState<{ scope: string; items: BookingPassPlan[]; status: 'loading' | 'ready' | 'error' } | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const scope = `${accountId}:${friendId}:${open}:${attempt}`
+  // 開くたびに番号を進め、読み込んだ一覧をその窓だけで使う。
+  const visit = useRef({ open, count: 0 })
+  if (visit.current.open !== open) visit.current = { open, count: visit.current.count + 1 }
+  const scope = `${accountId}:${friendId}:${open}:${visit.current.count}:${attempt}`
   const current = useRef(scope)
   current.current = scope
   useEffect(() => {
