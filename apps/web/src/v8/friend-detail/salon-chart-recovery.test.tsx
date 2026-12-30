@@ -534,7 +534,8 @@ describe('カルテの下書きと保存結果', () => {
     mocks.update.mockResolvedValue({ success: true, data: { chart: older } }); mocks.overview.mockRejectedValueOnce(new ApiError(503, 'x'))
     await save()
     const retry = screen.queryByRole('button', { name: /もう一度|再読み込み|再試行/ }); if (retry) { fireEvent.click(retry); await settle() }
-    expect(screen.queryByDisplayValue('11月の施術')).not.toBeNull()
+    expect(screen.queryByDisplayValue('11月に追記')).not.toBeNull()
+    expect(mocks.overview).toHaveBeenLastCalledWith('friend-1', expect.objectContaining({ chartId: older.id }))
   })
   it('既存のカルテが結果不明の後に書き足しても、自分の保存をほかの人の保存と言わない', async () => {
     serverLikeOverview()

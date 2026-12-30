@@ -470,7 +470,7 @@ describe('読み直しと保存内容の保護', () => {
     render(<FriendDetailV8 />); await screen.findByDisplayValue('最新の来店の施術'); fill('最新の来店の施術', '保存する文')
     mocks.update.mockResolvedValue({ success: true, data: { chart: { ...latest, treatmentSummary: '保存する文', lockVersion: 4 } } })
     mocks.overview.mockRejectedValue(new ApiError(503, 'x')); await save()
-    expect(texts()).toContain('カルテを読み込めませんでした')
+    expect(texts()).toContain('一覧と毎回の注意を最新にできていません')
     const link = document.querySelector('a[href*="tab=history"]')!
     const passed = fireEvent.click(link); await settle()
     expect(passed).toBe(true)

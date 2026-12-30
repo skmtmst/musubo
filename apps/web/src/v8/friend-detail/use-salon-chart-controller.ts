@@ -140,6 +140,8 @@ export function useSalonChartController({
   const savingRef = useRef(false)
   const archivingRef = useRef(false)
   const requestSeqRef = useRef(0)
+  const selectionSeqRef = useRef(0)
+  const [overviewRefreshError, setOverviewRefreshError] = useState(false)
 
   const formErrors = useSaveFormErrors()
   const formErrorsRef = useRef(formErrors)
@@ -168,6 +170,7 @@ export function useSalonChartController({
     archivingRef.current = false
     idempotencyKeyRef.current = newIdempotencyKey()
 
+    setOverviewRefreshError(false)
     setRecoveryChartId(null)
     createAttemptRef.current = null
     setRenderedGeneration(currentGeneration)
@@ -317,6 +320,8 @@ export function useSalonChartController({
       const controller = new AbortController()
       overviewAbortRef.current = controller
       const seq = ++requestSeqRef.current
+      const selectionSeq = selectionSeqRef.current
+      setOverviewRefreshError(false)
       const generationAtStart = scopeRef.current.generation
       const requestedAccountId = accountId
 
@@ -349,12 +354,14 @@ export function useSalonChartController({
         }
         if (!res.success) {
           setLoadError(new Error(res.error || 'カルテを読み込めませんでした'))
-          if (target?.preserveDraft) { setSaveError('一覧を更新できませんでした。書きかけを残しています。'); return }
+          if (target?.silent) { setOverviewRefreshError(true); return }
           setLoadStatus('error')
           return
         }
-        if (target?.preserveDraft) setOverview(res.data)
-        else applyOverviewResponse(res.data)
+        if (target?.preserveDraft || selectionSeq !== selectionSeqRef.current) {
+          setOverview(res.data)
+          onOverviewMetaRef.current?.({ hasAnyContent: res.data.hasAnyContent, exactChartCount: !res.data.paging.hasMore ? res.data.items.length : undefined, readOnly: res.data.permissions.readOnly })
+        } else applyOverviewResponse(res.data)
         setLoadStatus('ready')
       } catch (caught) {
         if (
@@ -366,7 +373,7 @@ export function useSalonChartController({
         ) {
           return
         }
-        if (target?.preserveDraft) { setSaveError('一覧を更新できませんでした。書きかけを残しています。'); return }
+        if (target?.silent) { setOverviewRefreshError(true); return }
         setLoadError(caught)
         setLoadStatus('error')
       }
@@ -479,8 +486,7 @@ export function useSalonChartController({
 
   const executeNavigation = useCallback(
     async (nav: SalonChartPendingNavigation) => {
-      overviewAbortRef.current?.abort()
-      requestSeqRef.current += 1
+      selectionSeqRef.current += 1
       detailAbortRef.current?.abort()
       setDetailLoading(false)
       if (refreshingSaved) {
@@ -822,12 +828,14 @@ export function useSalonChartController({
         }
         updateAttemptRef.current = null
         conflict.clear()
+        setEditorMode({ kind: 'edit', chart: res.data.chart })
+        setActiveListChartId(res.data.chart.id)
         setBaselineDraft(draft)
         setRefreshingSaved(true)
         notifyToast('カルテを保存しました', { tone: 'success' })
         clearUrlTarget()
         // 保存後は古い nextCursor を使い続けず、必ず先頭（1ページ目）から取り直す。
-        await loadFirstPage({ chartId: res.data.chart.id, reload: true, silent: true })
+        await loadFirstPage({ chartId: res.data.chart.id, reload: true, silent: true, preserveDraft: true })
       } else if (editorMode.kind === 'edit') {
         const res = await salonChartsApi.update(
           friendId,
@@ -851,10 +859,12 @@ export function useSalonChartController({
         }
         updateAttemptRef.current = null
         conflict.clear()
+        setEditorMode({ kind: 'edit', chart: res.data.chart })
+        setActiveListChartId(res.data.chart.id)
         setBaselineDraft(draft)
         setRefreshingSaved(true)
         notifyToast('カルテを保存しました', { tone: 'success' })
-        await loadFirstPage({ chartId: res.data.chart.id, reload: true, silent: true })
+        await loadFirstPage({ chartId: res.data.chart.id, reload: true, silent: true, preserveDraft: true })
       }
     } catch (caught) {
       if (
@@ -1040,6 +1050,7 @@ export function useSalonChartController({
 
   return {
     recoveryChartId,
+    overviewRefreshError,
     loadStatus,
     loadError,
     overview,
