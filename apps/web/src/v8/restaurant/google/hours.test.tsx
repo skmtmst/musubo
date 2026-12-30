@@ -242,8 +242,9 @@ it('文章で毎週→特定の日・特定の日→毎週と作り直しても1
  expect(stored.draft.confirmedWeekdays).toBeUndefined()
 
  // 続けて特定の日→毎週へ作り直すと、さきほどの11月18日は消え、編集前の11月14日だけ残る
+ expect(within(dialog).getByRole('button',{name:'変更案を作り直す'})).toBeTruthy()
  fireEvent.change(within(dialog).getByRole('textbox',{name:'文章で入力'}),{target:{value:'日曜は定休日'}})
- fireEvent.click(within(dialog).getByRole('button',{name:'変更案を作り直す'}))
+ fireEvent.click(within(dialog).getByRole('button',{name:'変更案を作る'}))
  await waitFor(()=>expect(stored.draft.weekly?.SUNDAY).toEqual([]))
  expect(stored.draft.days.map(d=>d.date)).toEqual(['2026-11-14'])
 })
