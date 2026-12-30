@@ -8,7 +8,7 @@ import { spawnSync, execFile } from 'node:child_process'
 import { createServer } from 'node:http'
 import { promisify } from 'node:util'
 import { connectGuardBrowser } from './browser-session.mjs'
-import { assess, assessAgainstBase, scopeFailed, DEFECT_ROUTES, measurePage } from './layout-defects.mjs'
+import { DEFAULT_ROUTE_TIMEOUT_MS, assess, assessAgainstBase, scopeFailed, DEFECT_ROUTES, measurePage, measureRoute } from './layout-defects.mjs'
 const shell = body => '<style>*{box-sizing:border-box}body{margin:0;font:16px/20px sans-serif}main{width:1000px}</style><main>'+body+'</main>'
 
 const cases = {
@@ -199,4 +199,183 @@ for (const marker of ['data-status-pill', 'data-design-node="xRvDB"']) test(`短
     await page.locator('#badge').evaluate(el => { el.style.width = '200px' })
     assert.equal((await page.evaluate(scanLayoutDefects)).some(f => f.kind === 'wrap'), false)
   } finally { await browser.close() }
+})
+
+async function withDiagnosticServer(handler, runCase) {
+  const server = createServer(handler)
+  await promisify(server.listen.bind(server))(0, '127.0.0.1')
+  const { port } = server.address()
+  try {
+    await runCase(`http://127.0.0.1:${port}`)
+  } finally {
+    server.closeAllConnections?.()
+    await promisify(server.close.bind(server))()
+  }
+}
+
+test('読み込み待ちが時間切れになった時、待機段階・未完了通信・画面状態を記録し再試行しない', async () => {
+  assert.equal(DEFAULT_ROUTE_TIMEOUT_MS, 30_000)
+  const browser = await connectGuardBrowser()
+  try {
+    const counts = { networkIdlePage: 0, hangingApi: 0, skeletonPage: 0, droppedApi: 0, gotoPage: 0, hangingAsset: 0 }
+    await withDiagnosticServer((req, res) => {
+      const url = new URL(req.url, 'http://127.0.0.1')
+      if (url.pathname === '/hq/broadcasts/detail' && url.searchParams.get('case') === 'networkidle') {
+        counts.networkIdlePage += 1
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+        res.end(`<!doctype html><html lang="ja"><body><main><h1>一括配信の詳細</h1><div data-list-state="loading" aria-busy="true">配信結果を読み込み中…</div></main><script>
+          fetch('/api/hq/broadcasts/audit?token=secret-value').catch(() => {});
+          fetch('/api/hq/broadcasts/run-1?id=bc-1').catch(() => {});
+        </script></body></html>`)
+        return
+      }
+      if (url.pathname === '/api/hq/broadcasts/audit') {
+        res.writeHead(503, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ ok: false }))
+        return
+      }
+      if (url.pathname === '/api/hq/broadcasts/run-1') {
+        counts.hangingApi += 1
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+        return
+      }
+      if (url.pathname === '/hq/broadcasts/detail' && url.searchParams.get('case') === 'skeleton') {
+        counts.skeletonPage += 1
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', connection: 'close' })
+        res.end(`<!doctype html><html lang="ja"><body><main><div data-page-pending="true" aria-busy="true">詳細を準備しています</div></main><script>
+          fetch('/api/hq/broadcasts/pending').catch(() => {});
+        </script></body></html>`)
+        return
+      }
+      if (url.pathname === '/api/hq/broadcasts/pending') {
+        counts.droppedApi += 1
+        req.socket.destroy()
+        return
+      }
+      if (url.pathname === '/hq/broadcasts/detail' && url.searchParams.get('case') === 'goto') {
+        counts.gotoPage += 1
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+        res.end('<!doctype html><html lang="ja"><body><main><div data-list-state="loading">初期資産を取得中</div></main><img src="/assets/blocking.png" alt="" /></body></html>')
+        return
+      }
+      if (url.pathname === '/assets/blocking.png') {
+        counts.hangingAsset += 1
+        return
+      }
+      res.writeHead(404)
+      res.end('not found')
+    }, async baseUrl => {
+      await assert.rejects(
+        () => measureRoute(browser, baseUrl, '/hq/broadcasts/detail?case=networkidle', 1920, { timeoutMs: 400, side: 'head' }),
+        error => {
+          assert.match(error.message, /待機=通信の完了待ち \(waitForLoadState: networkidle\)/)
+          assert.match(error.message, /未完了通信\(1件\)=GET .*\/api\/hq\/broadcasts\/run-1\?id=bc-1/)
+          assert.match(error.message, /HTTP異常\(1件\)=503 GET .*\/api\/hq\/broadcasts\/audit\?token=%2A%2A%2A|HTTP異常\(1件\)=503 GET .*\/api\/hq\/broadcasts\/audit\?token=\*\*\*/)
+          assert.doesNotMatch(error.message, /secret-value/)
+          assert.match(error.message, /画面状態=/)
+          assert.equal(error.diagnosis.width, 1920)
+          assert.equal(error.diagnosis.side, 'head')
+          assert.equal(error.diagnosis.waitingFor, '通信の完了待ち (waitForLoadState: networkidle)')
+          assert.equal(error.diagnosis.pendingRequests.length, 1)
+          assert.match(error.diagnosis.pendingRequests[0].url, /\/api\/hq\/broadcasts\/run-1\?id=bc-1$/)
+          assert.equal(error.diagnosis.httpErrors.length, 1)
+          assert.equal(error.diagnosis.httpErrors[0].status, 503)
+          assert.equal(error.diagnosis.screenState.hasMain, true)
+          assert.equal(error.diagnosis.screenState.readyTargetsCount, 1)
+          assert.deepEqual(error.diagnosis.screenState.headings, ['一括配信の詳細'])
+          assert.ok(error.diagnosis.screenState.markers.some(marker => marker.startsWith('data-list-state=loading')))
+          assert.ok(error.diagnosis.screenState.markers.some(marker => marker.startsWith('[aria-busy="true"]')))
+          assert.match(error.diagnosis.screenState.textExcerpt, /配信結果を読み込み中/)
+          return true
+        },
+      )
+      assert.equal(counts.networkIdlePage, 1, '時間切れを再試行で隠さない')
+      assert.equal(counts.hangingApi, 1, '未完了通信を再試行しない')
+
+      await assert.rejects(
+        () => measureRoute(browser, baseUrl, '/hq/broadcasts/detail?case=skeleton', 1920, { timeoutMs: 400, side: 'base' }),
+        error => {
+          assert.equal(error.diagnosis.side, 'base')
+          assert.equal(error.diagnosis.waitingFor, '本文の見出し・入力欄・数値の表示待ち (waitForFunction: main h1,main h2,main input,main [data-kpi-number])')
+          assert.equal(error.diagnosis.failedRequests.length, 1)
+          assert.match(error.diagnosis.failedRequests[0].url, /\/api\/hq\/broadcasts\/pending$/)
+          assert.equal(error.diagnosis.screenState.hasMain, true)
+          assert.equal(error.diagnosis.screenState.readyTargetsCount, 0)
+          assert.ok(error.diagnosis.screenState.markers.some(marker => marker.startsWith('[data-page-pending]')))
+          assert.match(error.diagnosis.screenState.textExcerpt, /詳細を準備しています/)
+          return true
+        },
+      )
+      assert.equal(counts.skeletonPage, 1, '本文待機失敗を再試行しない')
+      assert.equal(counts.droppedApi, 1)
+
+      await assert.rejects(
+        () => measureRoute(browser, baseUrl, '/hq/broadcasts/detail?case=goto', 1920, { timeoutMs: 400, side: 'head' }),
+        error => {
+          assert.equal(error.diagnosis.waitingFor, 'ページの初期読み込み (openPage / page.goto)')
+          assert.equal(error.diagnosis.pendingRequests.length, 1)
+          assert.match(error.diagnosis.pendingRequests[0].url, /\/assets\/blocking\.png$/)
+          assert.equal(error.diagnosis.screenState.hasMain, true)
+          assert.match(error.diagnosis.screenState.textExcerpt, /初期資産を取得中/)
+          return true
+        },
+      )
+      assert.equal(counts.gotoPage, 1, '初期読み込み時間切れを再試行しない')
+      assert.equal(counts.hangingAsset, 1)
+    })
+  } finally {
+    await browser.close()
+  }
+})
+
+test('CLI の測定失敗で 1920 /hq/broadcasts/detail の診断を JSON と標準エラーへ出力し終了コード1を返す', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'v8-defects-diag-'))
+  const outJson = join(dir, 'defects.json')
+  const execFileAsync = promisify(execFile)
+  let hits = 0
+  try {
+    await withDiagnosticServer((req, res) => {
+      const url = new URL(req.url, 'http://127.0.0.1')
+      if (url.pathname === '/hq/broadcasts/detail') {
+        hits += 1
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+        res.end('<!doctype html><html lang="ja"><body><main><h1>一括配信の詳細</h1><div role="alert">画面を表示できませんでした</div></main><script>fetch("/api/hq/broadcasts/summary").catch(() => {})</script></body></html>')
+        return
+      }
+      if (url.pathname === '/api/hq/broadcasts/summary') {
+        res.writeHead(502, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ ok: false }))
+        return
+      }
+      res.writeHead(404)
+      res.end('not found')
+    }, async baseUrl => {
+      let failedRun = null
+      try {
+        await execFileAsync(
+          process.execPath,
+          ['apps/web/scripts/v8-guard/layout-defects.mjs', baseUrl, outJson, '--route', '/hq/broadcasts/detail'],
+          { timeout: 60_000 },
+        )
+      } catch (error) {
+        failedRun = error
+      }
+      assert.ok(failedRun, '測定失敗時は終了コード1で失敗する')
+      assert.equal(failedRun.code, 1, failedRun.stderr)
+      assert.equal(hits, 4, '4幅それぞれ1回だけ測定し再試行しない')
+      assert.match(failedRun.stderr, /測定失敗 1920 \/hq\/broadcasts\/detail .*待機=画面到達とエラー境界の確認/)
+      assert.match(failedRun.stderr, /HTTP異常\(1件\)=502 GET .*\/api\/hq\/broadcasts\/summary/)
+      assert.match(failedRun.stderr, /画面状態=/)
+      const parsed = JSON.parse(readFileSync(outJson, 'utf8'))
+      const scope = parsed['1920 /hq/broadcasts/detail']
+      assert.equal(scopeFailed(scope), true)
+      assert.match(scope.error, /待機=画面到達とエラー境界の確認/)
+      assert.equal(scope.diagnosis.width, 1920)
+      assert.equal(scope.diagnosis.route, '/hq/broadcasts/detail')
+      assert.equal(scope.diagnosis.httpErrors[0].status, 502)
+      assert.deepEqual(scope.diagnosis.screenState.headings, ['一括配信の詳細'])
+    })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

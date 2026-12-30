@@ -4,6 +4,7 @@ import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 import { ROUTES, openPage } from './browser-env.mjs'
+import { DEFAULT_ROUTE_TIMEOUT_MS, createRouteLoadTracker, waitForFontsReady } from './route-load-diagnosis.mjs'
 import scanBlankGap from './blank-gap-browser.mjs'
 
 export const GAP_ROUTES = {
@@ -79,17 +80,25 @@ async function run() {
   try {
     for (const width of [1152,1440]) for (const [name,route] of Object.entries(GAP_ROUTES).filter(([name,route],i,entries) => entries.findIndex(([,other]) => other === route) === i)) {
       let page
+      const tracker = createRouteLoadTracker({ baseUrl, route, width, side: 'head' })
       try {
-        page=await openPage(browser,{baseUrl,route,width,theme:'v8',stable:true,settleMs:0})
-        await page.waitForSelector('main', {timeout:30000})
-        await page.waitForFunction(() => document.querySelectorAll('main h1,main h2,main input,main [data-kpi-number]').length > 0, null, {timeout:30000})
-        await page.waitForLoadState('networkidle', {timeout:30000})
-        await page.evaluate(() => document.fonts.ready.then(() => true))
+        tracker.setStage('ページの初期読み込み (openPage / page.goto)')
+        page=await openPage(browser,{baseUrl,route,width,theme:'v8',stable:true,settleMs:0,gotoTimeout:DEFAULT_ROUTE_TIMEOUT_MS,onPageCreated:created=>tracker.attach(created),onOpenError:failedPage=>tracker.captureScreenState(failedPage),onPageError:e=>tracker.recordPageError(e)})
+        tracker.setStage('画面枠の表示待ち (waitForSelector: main)')
+        await page.waitForSelector('main', {timeout:DEFAULT_ROUTE_TIMEOUT_MS})
+        tracker.setStage('本文の見出し・入力欄・数値の表示待ち (waitForFunction: main h1,main h2,main input,main [data-kpi-number])')
+        await page.waitForFunction(() => document.querySelectorAll('main h1,main h2,main input,main [data-kpi-number]').length > 0, null, {timeout:DEFAULT_ROUTE_TIMEOUT_MS})
+        tracker.setStage('通信の完了待ち (waitForLoadState: networkidle)')
+        await page.waitForLoadState('networkidle', {timeout:DEFAULT_ROUTE_TIMEOUT_MS})
+        tracker.setStage('フォントの読み込み待ち (document.fonts.ready)')
+        await waitForFontsReady(page, DEFAULT_ROUTE_TIMEOUT_MS)
+        tracker.setStage('画面到達とエラー境界の確認')
         if (new URL(page.url()).pathname !== new URL(route,baseUrl).pathname || !(await page.locator('main').count())) throw new Error('指定画面を開けませんでした')
+        tracker.setStage('空白量の計測')
         const result=whitespaceReport(await page.evaluate(scanBlankGap))
         results[`${width} ${name}`]=result
         console.log(`空白の参考測定 ${width} ${route}: ${result.findings.length}件・数の帯${result.bands.length}件（合否なし）`)
-      } catch(error) {bad++;results[`${width} ${name}`]={error:error.message};console.error('測定失敗',width,route,error.message)}
+      } catch(rawError) {const error=await tracker.buildFailure(rawError,page);bad++;results[`${width} ${name}`]=error.diagnosis?{error:error.message,diagnosis:error.diagnosis}:{error:error.message};console.error('測定失敗',width,route,error.message)}
       finally {await page?.close()}
     }
   } finally {await browser.close()}
