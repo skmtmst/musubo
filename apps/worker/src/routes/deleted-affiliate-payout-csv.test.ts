@@ -499,4 +499,91 @@ describe('削除済みの紹介者の振込用CSV除外と画面合計・除外�
     expect(await exportRes.json()).toMatchObject({data:{totalAmount:5000,excludedDeletedAmount:3000}});
     expect(r2.objects.size).toBe(1);
   });
+  it.each(['before-batch','before-export','prepared','received','legacy-export','failed'])('以前の削除で行が無い紹介者の額も一度だけ計上する %s', async (when) => {
+    const period = {
+      tenantId: TENANT_ID,
+      lineAccountId: ACCOUNT_ID,
+      periodFrom: '2026-08-01T00:00:00.000Z',
+      periodTo: '2026-08-31T23:59:59.000Z',
+    };
+    const preview = await previewAffiliateAccountSettlement(db, period);
+    const closed = await closeAffiliateAccountSettlement(db, {
+      ...period,
+      expectedPreviewVersion: preview.previewVersion,
+      actorId: STAFF.id,
+      idempotencyKey: 'close-before-del',
+      requestFingerprint: 'close-before-del',
+    });
+    if (closed.kind !== 'created') throw new Error('close failed');
+
+    const legacyDelete = () => {
+    sqlite.raw.pragma('foreign_keys = OFF');
+    for (const table of ['affiliate_settlement_lines','affiliate_payout_batch_lines','affiliate_payout_results']) {
+      sqlite.raw.prepare(`UPDATE ${table} SET affiliate_id_history=affiliate_id,affiliate_id=NULL WHERE affiliate_id='aff-del'`).run();
+    }
+    sqlite.raw.exec("DELETE FROM affiliate_bank_profiles WHERE affiliate_id='aff-del'; DELETE FROM affiliates WHERE id='aff-del';");
+    sqlite.raw.pragma('foreign_keys = ON');
+
+    };
+    if (when === 'before-batch') legacyDelete();
+    const app = makeApp();
+    const createRes = await app.request('http://localhost/api/affiliate-payout-batches', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'batch-before-del' },
+      body: JSON.stringify({
+        lineAccountId: ACCOUNT_ID,
+        settlementId: closed.settlementId,
+        expectedVersion: 1,
+        bankFormat: 'zengin_csv',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const batch = ((await createRes.json()) as { data: { id: string; version: number } }).data;
+
+    if (['prepared','received','legacy-export','failed'].includes(when)) {
+      sqlite.raw.prepare("UPDATE affiliate_payout_batches SET state='exported',exported_at='2026-08-31T00:00:00Z' WHERE id=?").run(batch.id);
+      if (when === 'prepared') sqlite.raw.prepare("INSERT INTO audit_events(id,tenant_id,category,action,target_kind,target_id,result) VALUES('prep',?,'business','affiliate.payout.prepared','batch',?,'success')").run(TENANT_ID,batch.id);
+      if (when === 'received') sqlite.raw.prepare("INSERT INTO audit_events(id,tenant_id,category,action,target_kind,target_id,result) VALUES('received',?,'business','affiliate.payout.received','batch',?,'success')").run(TENANT_ID,batch.id);
+      if (when === 'failed') sqlite.raw.prepare("INSERT INTO affiliate_payout_results(id,batch_id,affiliate_id,result,paid_amount_minor,settlement_line_id,imported_by) SELECT 'failed',?,'aff-del','failed',0,id,'staff' FROM affiliate_settlement_lines WHERE affiliate_id='aff-del' LIMIT 1").run(batch.id);
+    }
+    if (when !== 'before-batch') legacyDelete();
+    const detail = await app.request(`http://localhost/api/affiliate-payments/aff-del/preview?lineAccountId=${ACCOUNT_ID}`);
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({data:{code:'deleted-affiliate:aff-del',amount:0,conversionCount:0}});
+    expect((await app.request(`http://localhost/api/affiliate-payments/unknown/preview?lineAccountId=${ACCOUNT_ID}`)).status).toBe(404);
+    expect((await app.request('http://localhost/api/affiliate-payments/aff-del/preview?lineAccountId=other-shop')).status).toBe(404);
+    const current=await getClosedAccountSettlement(db,period);
+    const stepUpToken = await issueExportStepUpToken();
+    const exportRes = await app.request(`http://localhost/api/affiliate-payout-batches/${batch.id}/export`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'export-after-del',
+        'X-Step-Up-Token': stepUpToken,
+        Authorization: `Bearer ${SESSION_TOKEN}`,
+      },
+      body: JSON.stringify({ lineAccountId: ACCOUNT_ID, expectedVersion: current!.batch!.version }),
+    });
+    expect(exportRes.status).toBe(200);
+    const result = await exportRes.json() as {data:{csvAmount:number;excludedDeletedAmount?:number;receivedDeletedAmount:number;failedDeletedAmount:number}};
+    const data = result.data;
+    const download = await app.request('http://localhost'+(result as unknown as {data:{downloadUrl:string}}).data.downloadUrl);
+    expect(download.status).toBe(200);
+    expect(data.csvAmount + (data.excludedDeletedAmount ?? 0) + data.receivedDeletedAmount + data.failedDeletedAmount).toBe(8000);
+    expect(data.receivedDeletedAmount).toBe(['received','legacy-export'].includes(when) ? 3000 : 0);
+    const resumed = await getClosedAccountSettlement(db,period);
+    expect(resumed!.affiliates.find(a=>a.affiliateId==='aff-del')).toMatchObject({code:'deleted-affiliate:aff-del',amount:3000});
+    expect([...r2.objects.values()].every(o=>!new TextDecoder().decode(o.bytes).includes('7654321'))).toBe(true);
+    expect(resumed!.affiliates.find(a=>a.affiliateId==='aff-del')!.payoutStatus).toBe(when==='failed'?'failed':['received','legacy-export'].includes(when)?'received':undefined);
+    const again = await app.request(`http://localhost/api/affiliate-payout-batches/${batch.id}/export`, {
+      method:'POST', headers:{'Content-Type':'application/json','Idempotency-Key':'export-again-after-del','X-Step-Up-Token':await issueExportStepUpToken(),Authorization:`Bearer ${SESSION_TOKEN}`},
+      body:JSON.stringify({lineAccountId:ACCOUNT_ID,expectedVersion:resumed!.batch!.version}),
+    });
+    expect(again.status).toBe(200);
+    const repeated = (await again.json() as {data:typeof data}).data;
+    expect(repeated.receivedDeletedAmount).toBe(data.receivedDeletedAmount);
+    expect(repeated.excludedDeletedAmount??0).toBe(data.excludedDeletedAmount??0);
+    expect(repeated.csvAmount + (repeated.excludedDeletedAmount??0) + repeated.receivedDeletedAmount + repeated.failedDeletedAmount).toBe(8000);
+    expect(r2.objects.size).toBe(1);
+  });
 });

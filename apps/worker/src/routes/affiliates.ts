@@ -286,6 +286,13 @@ affiliates.get('/api/affiliate-payments/:id/preview', requireRole('owner', 'admi
       return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     }
     const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope, { includeDeleted: true });
+    if (!affiliate) {
+      // 紹介者の行ごと消していた時期の控えは、同じ会社・店の締めに残る本人の番号だけで照合する。
+      const retained = await c.env.DB.prepare(`SELECT 1 AS found FROM affiliate_settlement_lines sl JOIN affiliate_settlements s ON s.id=sl.settlement_id
+        WHERE s.organization_id=? AND s.line_account_id=? AND COALESCE(sl.affiliate_id,sl.affiliate_id_history)=? AND sl.status='included'
+        AND NOT EXISTS(SELECT 1 FROM affiliates a WHERE a.id=COALESCE(sl.affiliate_id,sl.affiliate_id_history)) LIMIT 1`).bind(scope.tenantId,lineAccountId,c.req.param('id')).first();
+      if (retained) return c.json({success:true,data:{affiliateId:c.req.param('id'),affiliateName:'削除済みの紹介者',code:`deleted-affiliate:${c.req.param('id')}`,amount:0,conversionCount:0,breakdown:[],retainedNameAccess:!c.get('staff')?.readOnly && !c.get('impersonation'),retainedName:null}});
+    }
     if (!affiliate || affiliate.line_account_id !== lineAccountId) {
       return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     }

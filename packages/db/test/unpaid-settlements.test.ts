@@ -8,6 +8,7 @@ describe('月をまたぐ未払い', () => {
     const sqlite = new Database(':memory:');
     sqlite.exec(readFileSync(new URL('../bootstrap.sql', import.meta.url), 'utf8'));
     sqlite.pragma('foreign_keys = OFF');
+    sqlite.exec("INSERT INTO affiliates(id,name,code,tenant_id,line_account_id) VALUES('person','紹介者','person','t','s');");
     const insert = sqlite.prepare(`INSERT INTO affiliate_settlements
       (id, organization_id, line_account_id, period_from, period_to, total_amount_minor, state, closed_by, idempotency_key)
       VALUES (?, ?, ?, ?, ?, 1000, ?, 'staff', ?)`);
@@ -35,4 +36,15 @@ describe('月をまたぐ未払い', () => {
     expect(new Set([...first.items,...second.items].map(x=>x.settlementId)).size).toBe(100);
     sqlite.close();
   });
+  it('行が無い紹介者は振込人数に数えず除外額だけを返す', async()=>{
+    const sqlite=new Database(':memory:');
+    sqlite.exec(readFileSync(new URL('../bootstrap.sql', import.meta.url),'utf8'));
+    sqlite.pragma('foreign_keys = OFF');
+    sqlite.exec(`INSERT INTO affiliate_settlements(id,organization_id,line_account_id,period_from,period_to,total_amount_minor,state,closed_by,idempotency_key) VALUES('old','t','s','2026-08-01','2026-08-31',3000,'closed','staff','old');
+      INSERT INTO affiliate_settlement_lines(id,settlement_id,affiliate_id_history,entry_id_history,amount_minor) VALUES('line','old','missing','entry',3000);`);
+    const result=await listUnpaidAccountSettlements(asD1(sqlite),{tenantId:'t',lineAccountId:'s',offset:0});
+    expect(result.items).toMatchObject([{payeeCount:0,excludedDeletedCount:1,excludedDeletedAmount:3000}]);
+    sqlite.close();
+  });
+
 });

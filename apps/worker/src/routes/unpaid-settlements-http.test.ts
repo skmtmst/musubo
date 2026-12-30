@@ -25,3 +25,19 @@ it('実際のSQLiteとHTTPで古い締めを読み出す', async()=> {
  expect(f.raw.prepare('SELECT COUNT(*) AS n FROM affiliate_payout_batches').get()).toEqual({n:1});
  f.raw.close();
 });
+
+it('紹介者の行が無い締めは振込人数に重ねず手で精算する額をHTTPで返す', async()=> {
+ const f=createTestD1({foreignKeys:false});
+ f.raw.exec(`INSERT INTO affiliate_settlements(id,organization_id,line_account_id,period_from,period_to,total_amount_minor,state,closed_by,idempotency_key) VALUES('missing','tenant','shop','2026-08-01','2026-08-31',3000,'closed','staff','missing');
+ INSERT INTO affiliate_settlement_lines(id,settlement_id,affiliate_id_history,entry_id_history,amount_minor) VALUES('missing-line','missing','old-person','entry',3000);`);
+ const app=new Hono<Env>();
+ app.use('*',async(c,next)=>{c.set('staff',{id:'staff',role:'owner',tenantId:'tenant'} as never);await next()});app.route('/',affiliatePayouts);
+ const response=await app.request('/api/affiliate-settlements/unpaid?lineAccountId=shop',{}, {DB:f.db} as Env['Bindings']);
+ expect(response.status).toBe(200);
+ expect(await response.json()).toMatchObject({data:{items:[{payeeCount:0,excludedDeletedCount:1,excludedDeletedAmount:3000}]}});
+ const create=await app.request('/api/affiliate-payout-batches',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':'missing-person-batch'},body:JSON.stringify({lineAccountId:'shop',settlementId:'missing',expectedVersion:1,bankFormat:'zengin_csv'})},{DB:f.db} as Env['Bindings']);
+ expect(create.status).toBe(409);
+ expect(await create.json()).toMatchObject({code:'NOTHING_TO_TRANSFER',data:{excludedDeletedCount:1,excludedDeletedAmount:3000}});
+ expect(f.raw.prepare('SELECT COUNT(*) AS n FROM affiliate_payout_batches').get()).toEqual({n:0});
+ f.raw.close();
+});

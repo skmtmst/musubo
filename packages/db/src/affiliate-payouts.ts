@@ -2,7 +2,7 @@ import type { AffiliateBankAccountType } from './affiliate-bank-profile.js';
 import { hasConversionApprovalRevision } from './conversion-approval-revision.js';
 import { conversionLineSql, isReturnLineSql, planSettlementCarries, returnedDeductionMonths, settlementCarries, SETTLEMENT_CARRIES_SQL, type SettlementCarry } from './affiliate-settlement-carry.js';
 import {
-  batchCsvPayeeCountSql, batchCsvAmountSql, batchAmountsAgreeSql, batchPayeeCountSql, deletedAffiliateCondition, excludedDeletedAmountSql, excludedDeletedPayeeCountSql, isDeletedAffiliateCode, needsTransfer, SETTLEMENT_AMOUNTS_UNCHANGED_SQL, settlementAmountsAgree, settlementAmountsUnchangedBinds, TRANSFER_ACCOUNT_COLUMNS, transferLines,
+  isDeletedOwnerSql, payoutOwnerPossiblyReceivedSql, batchCsvPayeeCountSql, batchCsvAmountSql, batchAmountsAgreeSql, batchPayeeCountSql, excludedDeletedAmountSql, excludedDeletedPayeeCountSql, isDeletedAffiliateCode, needsTransfer, SETTLEMENT_AMOUNTS_UNCHANGED_SQL, settlementAmountsAgree, settlementAmountsUnchangedBinds, TRANSFER_ACCOUNT_COLUMNS, transferLines,
 } from './affiliate-transfer.js';
 import { settlementSurvived, settlementWriteStatements, UNSYNCED_REWARDS_SQL, unsettledConversionBinds, unsettledConversionsSql } from './affiliate-settlements.js';
 
@@ -504,7 +504,7 @@ const payoutBatchPriority = `ORDER BY CASE WHEN state IN ('exported','imported')
                created_at, id`;
 /** 書いた行が合わない時に、作成のまとまりを丸ごと取り消すための、わざと断られる更新の返事。 */
 const PAYOUT_BATCH_REFUSED = /NOT NULL constraint failed: affiliate_payout_batches\.line_count/;
-const PAYOUT_BATCH_EXCLUDED_COLS = `${batchCsvPayeeCountSql('b.id')} AS csv_payee_count, ${batchCsvAmountSql('b.id')} AS csv_amount, (SELECT COALESCE(SUM(bl.amount_minor),0) FROM affiliate_payout_batch_lines bl JOIN affiliates a ON a.id=bl.affiliate_id WHERE bl.batch_id=b.id AND ${deletedAffiliateCondition('a')} AND (NOT EXISTS(SELECT 1 FROM affiliate_payout_results r WHERE r.batch_id=b.id AND r.affiliate_id=bl.affiliate_id AND r.result IN ('failed','returned')) OR EXISTS(SELECT 1 FROM affiliate_payout_results r WHERE r.batch_id=b.id AND r.affiliate_id=bl.affiliate_id AND r.result='paid')) AND NOT EXISTS(SELECT 1 FROM affiliate_payout_results r WHERE r.batch_id=b.id AND r.affiliate_id=bl.affiliate_id AND r.result='paid' GROUP BY r.affiliate_id HAVING SUM(r.paid_amount_minor)>=(SELECT SUM(person.amount_minor) FROM affiliate_payout_batch_lines person WHERE person.batch_id=b.id AND person.affiliate_id=bl.affiliate_id))) AS received_deleted_amount, (SELECT COUNT(DISTINCT bl.affiliate_id) FROM affiliate_payout_batch_lines bl JOIN affiliates a ON a.id=bl.affiliate_id WHERE bl.batch_id=b.id AND ${deletedAffiliateCondition('a')} AND (NOT EXISTS(SELECT 1 FROM affiliate_payout_results r WHERE r.batch_id=b.id AND r.affiliate_id=bl.affiliate_id AND r.result IN ('failed','returned')) OR EXISTS(SELECT 1 FROM affiliate_payout_results r WHERE r.batch_id=b.id AND r.affiliate_id=bl.affiliate_id AND r.result='paid')) AND NOT EXISTS(SELECT 1 FROM affiliate_payout_results r WHERE r.batch_id=b.id AND r.affiliate_id=bl.affiliate_id AND r.result='paid' GROUP BY r.affiliate_id HAVING SUM(r.paid_amount_minor)>=(SELECT SUM(person.amount_minor) FROM affiliate_payout_batch_lines person WHERE person.batch_id=b.id AND person.affiliate_id=bl.affiliate_id))) AS received_deleted_count, (SELECT COALESCE(SUM(bl.amount_minor),0) FROM affiliate_payout_batch_lines bl JOIN affiliates a ON a.id=bl.affiliate_id WHERE bl.batch_id=b.id AND ${deletedAffiliateCondition('a')} AND EXISTS(SELECT 1 FROM affiliate_payout_results r WHERE r.batch_id=b.id AND r.affiliate_id=bl.affiliate_id AND r.result IN ('failed','returned')) AND NOT EXISTS(SELECT 1 FROM affiliate_payout_results r WHERE r.batch_id=b.id AND r.affiliate_id=bl.affiliate_id AND r.result='paid')) AS failed_deleted_amount, ${excludedDeletedPayeeCountSql('b.settlement_id')} AS excluded_deleted_count, ${excludedDeletedAmountSql('b.settlement_id')} AS excluded_deleted_amount`;
+const PAYOUT_BATCH_EXCLUDED_COLS = `${batchCsvPayeeCountSql('b.id')} AS csv_payee_count, ${batchCsvAmountSql('b.id')} AS csv_amount, (SELECT COALESCE(SUM(bl.amount_minor),0) FROM affiliate_payout_batch_lines bl WHERE bl.batch_id=b.id AND ${isDeletedOwnerSql("COALESCE(bl.affiliate_id,bl.affiliate_id_history)")} AND ${payoutOwnerPossiblyReceivedSql("b","COALESCE(bl.affiliate_id,bl.affiliate_id_history)")} AND (NOT EXISTS(SELECT 1 FROM affiliate_payout_results r WHERE r.batch_id=b.id AND COALESCE(r.affiliate_id,r.affiliate_id_history)=COALESCE(bl.affiliate_id,bl.affiliate_id_history) AND r.result IN ('failed','returned')) OR EXISTS(SELECT 1 FROM affiliate_payout_results r WHERE r.batch_id=b.id AND COALESCE(r.affiliate_id,r.affiliate_id_history)=COALESCE(bl.affiliate_id,bl.affiliate_id_history) AND r.result='paid')) AND NOT EXISTS(SELECT 1 FROM affiliate_payout_results r WHERE r.batch_id=b.id AND COALESCE(r.affiliate_id,r.affiliate_id_history)=COALESCE(bl.affiliate_id,bl.affiliate_id_history) AND r.result='paid' GROUP BY r.affiliate_id HAVING SUM(r.paid_amount_minor)>=(SELECT SUM(person.amount_minor) FROM affiliate_payout_batch_lines person WHERE person.batch_id=b.id AND COALESCE(person.affiliate_id,person.affiliate_id_history)=COALESCE(bl.affiliate_id,bl.affiliate_id_history)))) AS received_deleted_amount, (SELECT COUNT(DISTINCT COALESCE(bl.affiliate_id,bl.affiliate_id_history)) FROM affiliate_payout_batch_lines bl WHERE bl.batch_id=b.id AND ${isDeletedOwnerSql("COALESCE(bl.affiliate_id,bl.affiliate_id_history)")} AND ${payoutOwnerPossiblyReceivedSql("b","COALESCE(bl.affiliate_id,bl.affiliate_id_history)")} AND (NOT EXISTS(SELECT 1 FROM affiliate_payout_results r WHERE r.batch_id=b.id AND COALESCE(r.affiliate_id,r.affiliate_id_history)=COALESCE(bl.affiliate_id,bl.affiliate_id_history) AND r.result IN ('failed','returned')) OR EXISTS(SELECT 1 FROM affiliate_payout_results r WHERE r.batch_id=b.id AND COALESCE(r.affiliate_id,r.affiliate_id_history)=COALESCE(bl.affiliate_id,bl.affiliate_id_history) AND r.result='paid')) AND NOT EXISTS(SELECT 1 FROM affiliate_payout_results r WHERE r.batch_id=b.id AND COALESCE(r.affiliate_id,r.affiliate_id_history)=COALESCE(bl.affiliate_id,bl.affiliate_id_history) AND r.result='paid' GROUP BY r.affiliate_id HAVING SUM(r.paid_amount_minor)>=(SELECT SUM(person.amount_minor) FROM affiliate_payout_batch_lines person WHERE person.batch_id=b.id AND COALESCE(person.affiliate_id,person.affiliate_id_history)=COALESCE(bl.affiliate_id,bl.affiliate_id_history)))) AS received_deleted_count, (SELECT COALESCE(SUM(bl.amount_minor),0) FROM affiliate_payout_batch_lines bl WHERE bl.batch_id=b.id AND ${isDeletedOwnerSql("COALESCE(bl.affiliate_id,bl.affiliate_id_history)")} AND ${payoutOwnerPossiblyReceivedSql("b","COALESCE(bl.affiliate_id,bl.affiliate_id_history)")} AND EXISTS(SELECT 1 FROM affiliate_payout_results r WHERE r.batch_id=b.id AND COALESCE(r.affiliate_id,r.affiliate_id_history)=COALESCE(bl.affiliate_id,bl.affiliate_id_history) AND r.result IN ('failed','returned')) AND NOT EXISTS(SELECT 1 FROM affiliate_payout_results r WHERE r.batch_id=b.id AND COALESCE(r.affiliate_id,r.affiliate_id_history)=COALESCE(bl.affiliate_id,bl.affiliate_id_history) AND r.result='paid')) AS failed_deleted_amount, ${excludedDeletedPayeeCountSql('b.settlement_id')} AS excluded_deleted_count, ${excludedDeletedAmountSql('b.settlement_id')} AS excluded_deleted_amount`;
 const PAYOUT_BATCH_SQL = `SELECT b.*, ${batchPayeeCountSql('b')} AS payee_count, ${PAYOUT_BATCH_EXCLUDED_COLS} FROM affiliate_payout_batches b`;
 
 export async function createAffiliatePayoutBatch(
@@ -674,7 +674,7 @@ export async function getAffiliatePayoutBatchExport(
   const result = await db.prepare(
     `SELECT COALESCE(affiliate_id, affiliate_id_history) AS affiliate_id, SUM(amount_minor) AS amount_minor, ${TRANSFER_ACCOUNT_COLUMNS}
        FROM affiliate_payout_batch_lines WHERE batch_id = ?
-        AND EXISTS(SELECT 1 FROM affiliates a WHERE a.id=COALESCE(affiliate_id,affiliate_id_history) AND NOT (${deletedAffiliateCondition('a')}))
+        AND NOT ${isDeletedOwnerSql('COALESCE(affiliate_id,affiliate_id_history)')}
       GROUP BY COALESCE(affiliate_id, affiliate_id_history), ${TRANSFER_ACCOUNT_COLUMNS}
       ORDER BY affiliate_id`,
   ).bind(input.batchId).all<{
@@ -721,6 +721,7 @@ export async function markAffiliatePayoutExported(
   if(current.state!=='created' && !sameRequest && !input.replaceMissing && !input.allowRepeat)return {kind:'changed'};
   if(current.state==='created' && observed!==input.expectedVersion)return {kind:'changed'};
   const now = input.now ?? new Date().toISOString();
+  const excludedOwners = await db.prepare(`SELECT DISTINCT COALESCE(bl.affiliate_id,bl.affiliate_id_history) AS id FROM affiliate_payout_batch_lines bl JOIN affiliate_payout_batches b ON b.id=bl.batch_id WHERE b.id=? AND ${isDeletedOwnerSql('COALESCE(bl.affiliate_id,bl.affiliate_id_history)')} AND NOT ${payoutOwnerPossiblyReceivedSql('b','COALESCE(bl.affiliate_id,bl.affiliate_id_history)')}`).bind(input.batchId).all<{id:string}>();
   const updates = await db.batch([db.prepare(
     `UPDATE affiliate_payout_batches AS target
         SET state = CASE WHEN state='created' THEN 'exported' ELSE state END, file_checksum = ?, export_object_key = ?,
@@ -738,7 +739,7 @@ export async function markAffiliatePayoutExported(
     input.checksum, input.objectKey, input.expiresAt, input.downloadTokenHash, now,
     input.idempotencyKey, input.requestFingerprint, input.batchId, input.tenantId,
     input.lineAccountId, observed,
-  ), db.prepare(`INSERT INTO audit_events(id,source_kind,source_id,tenant_id,line_account_id,category,action,target_kind,target_id,result,risk_level,retention_class) SELECT ?, 'export_request', ?, ?, ?, 'business','affiliate.payout.prepared','export',?,'success','high','security' WHERE changes()=1 AND ?='created'`).bind(crypto.randomUUID(),crypto.randomUUID(),input.tenantId,input.lineAccountId,input.batchId,current.state)]);
+  ), db.prepare(`INSERT INTO audit_events(id,tenant_id,line_account_id,category,action,target_kind,target_id,result,after_json,risk_level,retention_class) SELECT ?,?,?,'business','affiliate.payout.deleted_excluded','export',?,'success',?,'high','security' WHERE changes()=1`).bind(crypto.randomUUID(),input.tenantId,input.lineAccountId,input.batchId,JSON.stringify(excludedOwners.results.map(row=>row.id))), db.prepare(`INSERT INTO audit_events(id,source_kind,source_id,tenant_id,line_account_id,category,action,target_kind,target_id,result,risk_level,retention_class) SELECT ?, 'export_request', ?, ?, ?, 'business','affiliate.payout.prepared','export',?,'success','high','security' WHERE changes()=1 AND ?='created'`).bind(crypto.randomUUID(),crypto.randomUUID(),input.tenantId,input.lineAccountId,input.batchId,current.state)]);
   const result=updates[0];
   if (Number(result.meta.changes ?? 0) !== 1) {
     const winner = await otherExportedPayoutBatch(db, current);
@@ -1249,11 +1250,11 @@ export async function getClosedAccountSettlement(
     `WITH grouped_lines AS (
        SELECT COALESCE(sl.affiliate_id, sl.affiliate_id_history) AS affiliate_id,
               COALESCE(a.name, '削除済みの紹介者') AS affiliate_name,
-              COALESCE(a.code, '') AS affiliate_code,
+              COALESCE(a.code, 'deleted-affiliate:' || COALESCE(sl.affiliate_id, sl.affiliate_id_history)) AS affiliate_code,
               SUM(sl.amount_minor) AS amount,
               CASE WHEN SUM(sl.amount_minor)>0 AND COALESCE((SELECT SUM(r.paid_amount_minor) FROM affiliate_payout_results r JOIN affiliate_payout_batches b ON b.id=r.batch_id WHERE b.settlement_id=sl.settlement_id AND COALESCE(r.affiliate_id,r.affiliate_id_history)=COALESCE(sl.affiliate_id,sl.affiliate_id_history) AND r.result='paid'),0)>=SUM(sl.amount_minor) THEN 'paid'
               WHEN EXISTS(SELECT 1 FROM affiliate_payout_results r JOIN affiliate_payout_batches b ON b.id=r.batch_id WHERE b.settlement_id=sl.settlement_id AND COALESCE(r.affiliate_id,r.affiliate_id_history)=COALESCE(sl.affiliate_id,sl.affiliate_id_history) AND r.result IN ('failed','returned')) AND NOT EXISTS(SELECT 1 FROM affiliate_payout_results r JOIN affiliate_payout_batches b ON b.id=r.batch_id WHERE b.settlement_id=sl.settlement_id AND COALESCE(r.affiliate_id,r.affiliate_id_history)=COALESCE(sl.affiliate_id,sl.affiliate_id_history) AND r.result='paid') THEN 'failed'
-              WHEN EXISTS(SELECT 1 FROM affiliate_payout_batch_lines bl JOIN affiliate_payout_batches b ON b.id=bl.batch_id WHERE b.settlement_id=sl.settlement_id AND COALESCE(bl.affiliate_id,bl.affiliate_id_history)=COALESCE(sl.affiliate_id,sl.affiliate_id_history)) THEN 'received'  ELSE NULL END AS payout_status,
+              WHEN EXISTS(SELECT 1 FROM affiliate_payout_batch_lines bl JOIN affiliate_payout_batches b ON b.id=bl.batch_id WHERE b.settlement_id=sl.settlement_id AND COALESCE(bl.affiliate_id,bl.affiliate_id_history)=COALESCE(sl.affiliate_id,sl.affiliate_id_history) AND ${payoutOwnerPossiblyReceivedSql('b','COALESCE(bl.affiliate_id,bl.affiliate_id_history)')}) THEN 'received'  ELSE NULL END AS payout_status,
               COUNT(CASE WHEN ${conversionLineSql('sl')} THEN 1 END) AS line_count,
               (SELECT st.id FROM affiliate_statements st
                 WHERE st.settlement_id = sl.settlement_id
@@ -1382,11 +1383,7 @@ export async function listUnpaidAccountSettlements(
            (SELECT COUNT(*) FROM (
              SELECT 1 FROM affiliate_settlement_lines sl
              WHERE sl.settlement_id = s.id AND sl.status = 'included'
-               AND NOT EXISTS (
-                 SELECT 1 FROM affiliates a
-                  WHERE a.id = COALESCE(sl.affiliate_id, sl.affiliate_id_history)
-                    AND ${deletedAffiliateCondition('a')}
-               )
+               AND NOT ${isDeletedOwnerSql('COALESCE(sl.affiliate_id,sl.affiliate_id_history)')}
              GROUP BY COALESCE(sl.affiliate_id, sl.affiliate_id_history)
              HAVING SUM(sl.amount_minor) >= 1)) AS payeeCount,
            ${excludedDeletedPayeeCountSql('s.id')} AS excluded_deleted_count,

@@ -29,10 +29,17 @@ export function transferLines<T extends { affiliate_id: string; amount_minor: nu
 const included = (settlement: string) => `FROM affiliate_settlement_lines l WHERE l.settlement_id = ${settlement} AND l.status = 'included'`;
 const ofBatch = (batch: string) => `FROM affiliate_payout_batch_lines l WHERE l.batch_id = ${batch}`;
 const OWNER = 'COALESCE(l.affiliate_id, l.affiliate_id_history)';
-const isDeletedOwnerSql = (owner: string) =>
+export const isDeletedOwnerSql = (owner: string) =>
   `NOT EXISTS (SELECT 1 FROM affiliates a WHERE a.id = ${owner} AND NOT (${deletedAffiliateCondition('a')}))`;
 const liveIncluded = (settlement: string) => `${included(settlement)} AND NOT ${isDeletedOwnerSql(OWNER)}`;
-const deletedIncluded = (settlement: string) => `${included(settlement)} AND ${isDeletedOwnerSql(OWNER)} AND NOT EXISTS (SELECT 1 FROM affiliate_payout_batch_lines bl JOIN affiliate_payout_batches pb ON pb.id=bl.batch_id WHERE pb.settlement_id=${settlement} AND COALESCE(bl.affiliate_id,bl.affiliate_id_history)=${OWNER})`;
+const unbatchedDeletedIncluded = (settlement: string) => `${included(settlement)} AND ${isDeletedOwnerSql(OWNER)} AND NOT EXISTS (SELECT 1 FROM affiliate_payout_batch_lines bl JOIN affiliate_payout_batches pb ON pb.id=bl.batch_id WHERE pb.settlement_id=${settlement} AND COALESCE(bl.affiliate_id,bl.affiliate_id_history)=${OWNER})`;
+/** 受け取りの証拠がない旧書き出しも、振込済みかもしれない側に倒す。 */
+export const payoutPossiblyReceivedSql = (batch: string) => `(EXISTS(SELECT 1 FROM affiliate_payout_results pr WHERE pr.batch_id=${batch}.id AND pr.result IN ('paid','failed','returned')) OR (${batch}.state IN ('exported','imported') AND (
+ EXISTS(SELECT 1 FROM audit_events ev WHERE ev.target_id=${batch}.id AND ev.action='affiliate.payout.received' AND ev.result='success')
+ OR NOT EXISTS(SELECT 1 FROM audit_events ev WHERE ev.target_id=${batch}.id AND ev.action='affiliate.payout.prepared' AND ev.result='success'))))`;
+/** 除外後に受け取ったCSVを、その人も含まれていた証拠にはしない。実際の振込結果は優先する。 */
+export const payoutOwnerPossiblyReceivedSql = (batch: string, owner: string) => `(EXISTS(SELECT 1 FROM affiliate_payout_results pr WHERE pr.batch_id=${batch}.id AND COALESCE(pr.affiliate_id,pr.affiliate_id_history)=${owner}) OR (${payoutPossiblyReceivedSql(batch)} AND NOT EXISTS(SELECT 1 FROM audit_events ev,json_each(ev.after_json) person WHERE ev.target_id=${batch}.id AND ev.action='affiliate.payout.deleted_excluded' AND ev.result='success' AND person.value=${owner})))`;
+const deletedIncluded = (settlement: string) => `${included(settlement)} AND ${isDeletedOwnerSql(OWNER)} AND NOT EXISTS (SELECT 1 FROM affiliate_payout_batch_lines bl JOIN affiliate_payout_batches pb ON pb.id=bl.batch_id WHERE pb.settlement_id=${settlement} AND COALESCE(bl.affiliate_id,bl.affiliate_id_history)=${OWNER} AND ${payoutOwnerPossiblyReceivedSql('pb',OWNER)})`;
 /** 銀行用CSVの除外対象となる削除済みの紹介者（支払額がプラスの人）の件数と合計額。 */
 export const excludedDeletedPayeeCountSql = (settlement: string) =>
   `(SELECT COUNT(*) FROM (SELECT 1 ${deletedIncluded(settlement)} GROUP BY ${OWNER} HAVING SUM(l.amount_minor) > 0))`;
@@ -81,7 +88,7 @@ const settlementHeaderTotalSql = (b: string) => `(SELECT s.total_amount_minor FR
  * CSVに出る行が1人1行でマイナスも無いか。作った直後・書き出す前・書き出し済みにする文が、必ずこの式で決める。`b` は振込データの表の名前。
  */
 export const batchAmountsAgreeSql = (b: string) => `( ${settlementHeaderTotalSql(b)} = (SELECT SUM(l.amount_minor) ${included(`${b}.settlement_id`)})
-          AND ${b}.total_amount_minor + ${excludedDeletedAmountSql(`${b}.settlement_id`)} = ${settlementHeaderTotalSql(b)}
+          AND ${b}.total_amount_minor + COALESCE((SELECT SUM(amount) FROM (SELECT SUM(l.amount_minor) AS amount ${unbatchedDeletedIncluded(`${b}.settlement_id`)} GROUP BY ${OWNER} HAVING SUM(l.amount_minor)>0)),0) = ${settlementHeaderTotalSql(b)}
           AND ${b}.total_amount_minor = COALESCE((SELECT SUM(l.amount_minor) ${ofBatch(`${b}.id`)}), 0)
           AND NOT EXISTS (${peopleSql(`${included(`${b}.settlement_id`)} AND EXISTS(SELECT 1 FROM affiliate_payout_batch_lines bl WHERE bl.batch_id=${b}.id AND COALESCE(bl.affiliate_id,bl.affiliate_id_history)=${OWNER})`)} EXCEPT ${peopleSql(ofBatch(`${b}.id`))})
           AND NOT EXISTS (${peopleSql(ofBatch(`${b}.id`))} EXCEPT ${peopleSql(`${included(`${b}.settlement_id`)} AND EXISTS(SELECT 1 FROM affiliate_payout_batch_lines bl WHERE bl.batch_id=${b}.id AND COALESCE(bl.affiliate_id,bl.affiliate_id_history)=${OWNER})`)})
@@ -90,11 +97,6 @@ export const batchAmountsAgreeSql = (b: string) => `( ${settlementHeaderTotalSql
 /** 振込データに記録された人の数。line_count が行の数で入っている場合も、人ごとに数え直す。 */
 export const batchPayeeCountSql = (b: string) =>
   `(SELECT COUNT(*) FROM (SELECT 1 ${ofBatch(`${b}.id`)} GROUP BY ${OWNER} HAVING SUM(l.amount_minor) > 0))`;
-
-/** 受け取りの証拠がない旧書き出しも、振込済みかもしれない側に倒す。 */
-export const payoutPossiblyReceivedSql = (batch: string) => `(EXISTS(SELECT 1 FROM affiliate_payout_results pr WHERE pr.batch_id=${batch}.id AND pr.result IN ('paid','failed','returned')) OR (${batch}.state IN ('exported','imported') AND (
- EXISTS(SELECT 1 FROM audit_events ev WHERE ev.target_id=${batch}.id AND ev.action='affiliate.payout.received' AND ev.result='success')
- OR NOT EXISTS(SELECT 1 FROM audit_events ev WHERE ev.target_id=${batch}.id AND ev.action='affiliate.payout.prepared' AND ev.result='success'))))`;
 
 /** 作り直す銀行用CSVの内訳。保管する振込データの合計とは分けて返す。 */
 export const batchCsvPayeeCountSql = (batch: string) => `(SELECT COUNT(*) FROM (SELECT 1 ${ofBatch(batch)} AND NOT ${isDeletedOwnerSql(OWNER)} GROUP BY ${OWNER} HAVING SUM(l.amount_minor)>0))`;
