@@ -3,14 +3,15 @@
 
 -- 1. 友だちごとの「毎回の注意（固定）」
 CREATE TABLE salon_friend_chart_notes (
-  friend_id           TEXT PRIMARY KEY REFERENCES friends(id) ON DELETE CASCADE,
+  friend_id           TEXT NOT NULL REFERENCES friends(id) ON DELETE CASCADE,
   line_account_id     TEXT NOT NULL REFERENCES line_accounts(id) ON DELETE CASCADE,
   caution_note        TEXT NOT NULL DEFAULT '' CHECK (length(caution_note) <= 2000),
   is_attention        INTEGER NOT NULL DEFAULT 0 CHECK (is_attention IN (0, 1)),
   lock_version        INTEGER NOT NULL DEFAULT 1 CHECK (lock_version > 0),
   updated_by_staff_id TEXT REFERENCES staff_members(id) ON DELETE SET NULL,
   created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')),
-  updated_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))
+  updated_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')),
+  PRIMARY KEY (friend_id, line_account_id)
 );
 
 CREATE INDEX idx_salon_friend_chart_notes_account
@@ -67,7 +68,7 @@ CREATE INDEX idx_salon_visit_charts_archiving
 -- 作成時と所属列の変更時に友だち・予約・担当の店舗を照合する。引き継ぎ済みの記録の保管や外部キーのNULL化は許す。
 CREATE TRIGGER salon_visit_charts_scope_insert BEFORE INSERT ON salon_visit_charts WHEN NOT EXISTS ( SELECT 1 FROM friends f WHERE f.id = NEW.friend_id AND f.line_account_id = NEW.line_account_id ) OR ( NEW.booking_id IS NOT NULL AND NOT EXISTS ( SELECT 1 FROM bookings b WHERE b.id = NEW.booking_id AND b.line_account_id = NEW.line_account_id AND b.friend_id = NEW.friend_id ) ) OR ( NEW.staff_id IS NOT NULL AND NOT EXISTS ( SELECT 1 FROM staff s WHERE s.id = NEW.staff_id AND s.line_account_id = NEW.line_account_id ) ) BEGIN SELECT RAISE(ABORT, 'salon_visit_chart_scope_invalid'); END;
 
-CREATE TRIGGER salon_visit_charts_scope_update BEFORE UPDATE OF line_account_id, friend_id, booking_id, staff_id, lifecycle_status ON salon_visit_charts WHEN ((NEW.friend_id IS NOT OLD.friend_id OR NEW.line_account_id IS NOT OLD.line_account_id) AND NOT EXISTS ( SELECT 1 FROM friends f WHERE f.id = NEW.friend_id AND f.line_account_id = NEW.line_account_id )) OR ( (NEW.booking_id IS NOT OLD.booking_id OR NEW.friend_id IS NOT OLD.friend_id OR NEW.line_account_id IS NOT OLD.line_account_id) AND NEW.booking_id IS NOT NULL AND NOT EXISTS ( SELECT 1 FROM bookings b WHERE b.id = NEW.booking_id AND b.line_account_id = NEW.line_account_id AND b.friend_id = NEW.friend_id ) ) OR ( (NEW.staff_id IS NOT OLD.staff_id OR NEW.line_account_id IS NOT OLD.line_account_id) AND NEW.staff_id IS NOT NULL AND NOT EXISTS ( SELECT 1 FROM staff s WHERE s.id = NEW.staff_id AND s.line_account_id = NEW.line_account_id ) ) OR ( OLD.lifecycle_status = 'archived' AND NEW.lifecycle_status <> 'archived' ) BEGIN SELECT RAISE(ABORT, 'salon_visit_chart_scope_invalid'); END;
+CREATE TRIGGER salon_visit_charts_scope_update BEFORE UPDATE OF line_account_id, friend_id, booking_id, staff_id, lifecycle_status ON salon_visit_charts WHEN NEW.friend_id IS NOT OLD.friend_id OR NEW.line_account_id IS NOT OLD.line_account_id OR ( (NEW.booking_id IS NOT OLD.booking_id OR NEW.friend_id IS NOT OLD.friend_id OR NEW.line_account_id IS NOT OLD.line_account_id) AND NEW.booking_id IS NOT NULL AND NOT EXISTS ( SELECT 1 FROM bookings b WHERE b.id = NEW.booking_id AND b.line_account_id = NEW.line_account_id AND b.friend_id = NEW.friend_id ) ) OR ( (NEW.staff_id IS NOT OLD.staff_id OR NEW.line_account_id IS NOT OLD.line_account_id) AND NEW.staff_id IS NOT NULL AND NOT EXISTS ( SELECT 1 FROM staff s WHERE s.id = NEW.staff_id AND s.line_account_id = NEW.line_account_id ) ) OR ( OLD.lifecycle_status = 'archived' AND NEW.lifecycle_status <> 'archived' ) BEGIN SELECT RAISE(ABORT, 'salon_visit_chart_scope_invalid'); END;
 
 -- 3. カルテの非公開写真（R2の private/salon-charts/... を指す。公開URLは作らない。初版はJPEG/PNG/WebPのみ）
 CREATE TABLE salon_visit_chart_photos (
@@ -124,3 +125,15 @@ CREATE INDEX idx_salon_visit_chart_photos_friend_id ON salon_visit_chart_photos(
 CREATE INDEX idx_salon_visit_chart_photos_scan_id ON salon_visit_chart_photos(scan_id);
 
 CREATE INDEX idx_salon_visit_chart_photos_chart_id ON salon_visit_chart_photos(chart_id);
+
+CREATE INDEX idx_salon_friend_chart_notes_updated_by_staff_id ON salon_friend_chart_notes(updated_by_staff_id);
+
+CREATE INDEX idx_salon_visit_charts_created_by_staff_id ON salon_visit_charts(created_by_staff_id);
+
+CREATE INDEX idx_salon_visit_charts_updated_by_staff_id ON salon_visit_charts(updated_by_staff_id);
+
+CREATE INDEX idx_salon_visit_charts_archived_by_staff_id ON salon_visit_charts(archived_by_staff_id);
+
+CREATE INDEX idx_salon_visit_charts_staff_id ON salon_visit_charts(staff_id);
+
+CREATE INDEX idx_salon_visit_chart_photos_uploaded_by_staff_id ON salon_visit_chart_photos(uploaded_by_staff_id);

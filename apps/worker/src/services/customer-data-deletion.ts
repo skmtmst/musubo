@@ -282,8 +282,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       statements.push(db.prepare(`UPDATE audit_events SET source_id=NULL,target_id=NULL,
         before_json=CASE WHEN before_json IS NULL THEN NULL ELSE json_remove(before_json,'$.friendId','$.chartId','$.photoId','$.bookingId','$.staffId') END,
         after_json=CASE WHEN after_json IS NULL THEN NULL ELSE json_patch(json_remove(after_json,'$.friendId','$.chartId','$.photoId','$.bookingId','$.staffId'),'{"customerRedacted":true}') END
-        WHERE (line_account_id IS ?1
-          OR line_account_id IN (SELECT line_account_id FROM salon_visit_charts WHERE friend_id=?2 UNION SELECT line_account_id FROM salon_friend_chart_notes WHERE friend_id=?2 UNION SELECT line_account_id FROM salon_visit_chart_photos WHERE friend_id=?2 UNION SELECT from_account_id FROM account_handover_moves WHERE friend_id=?2))
+        WHERE line_account_id IN (SELECT ?1 UNION SELECT line_account_id FROM salon_visit_charts WHERE friend_id=?2 UNION SELECT line_account_id FROM salon_friend_chart_notes WHERE friend_id=?2 UNION SELECT line_account_id FROM salon_visit_chart_photos WHERE friend_id=?2 UNION SELECT account_id FROM (SELECT from_account_id AS account_id FROM account_handover_moves WHERE friend_id=?2 UNION SELECT to_account_id AS account_id FROM account_handover_moves WHERE friend_id=?2))
           AND action GLOB 'salon_chart*' AND (target_id=?2
           OR json_extract(after_json,'$.friendId')=?2 OR json_extract(before_json,'$.friendId')=?2
           OR target_id IN (SELECT id FROM salon_visit_charts WHERE friend_id=?2)

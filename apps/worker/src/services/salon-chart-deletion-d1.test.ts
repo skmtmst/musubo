@@ -5,7 +5,7 @@ import { moveHandoverFriend } from './account-handover-move.js';
 import { processPersonalDataRetention, RETENTION_POLICY_KEY } from './personal-data-retention.js';
 import { processTenantDataPurge } from './tenant-data-purge.js';
 import { deleteCustomerData, friendDeletionCondition } from './customer-data-deletion.js';
-import { SALON_VISIT_CHART_CREATE_ACTION, salonChartAuditStatement, tenantScopeConditionFor, RETENTION_TABLES } from '@line-crm/db';
+import { rollbackHandover, SALON_VISIT_CHART_CREATE_ACTION, salonChartAuditStatement, tenantScopeConditionFor, RETENTION_TABLES } from '@line-crm/db';
 let mf: Miniflare;
 let native: Awaited<ReturnType<Miniflare['getD1Database']>>;
 let sequence = 0;
@@ -84,6 +84,45 @@ describe('サロンカルテのD1削除と監査', () => {
     await native.prepare("INSERT INTO account_handovers(id,from_account_id,to_account_id,code,code_expires_at,status,created_at) VALUES (?,?,?,?,'2999-01-01','executing','2026-12-30')").bind(id,from,to,id).run();
     expect(await moveHandoverFriend(db(),{handoverId:id,friendId,fromAccountId:from,toAccountId:to,targetFriendId:null})).toBe(true);
   }
+  it('注意は店ごとに作成・CAS更新でき、同店の重複は拒む',async()=>{
+    await photo();
+    await handover('account','notes-'+friendId);
+    await native.prepare("INSERT INTO salon_friend_chart_notes(friend_id,line_account_id,caution_note,is_attention,lock_version) SELECT ?,?,'new',1,1 WHERE EXISTS(SELECT 1 FROM friends WHERE id=? AND line_account_id=?)").bind(friendId,'notes-'+friendId,friendId,'notes-'+friendId).run();
+    await expect(native.prepare("INSERT INTO salon_friend_chart_notes(friend_id,line_account_id) VALUES (?,?)").bind(friendId,'notes-'+friendId).run()).rejects.toThrow();
+    const update=()=>native.prepare("UPDATE salon_friend_chart_notes SET caution_note='updated',lock_version=lock_version+1 WHERE friend_id=? AND line_account_id=? AND lock_version=1").bind(friendId,'notes-'+friendId).run();
+    expect((await update()).meta.changes).toBe(1);
+    expect((await update()).meta.changes).toBe(0);
+    expect((await native.prepare('SELECT caution_note FROM salon_friend_chart_notes WHERE friend_id=? ORDER BY line_account_id').bind(friendId).all()).results).toEqual([{caution_note:'Sensitive caution'},{caution_note:'updated'}]);
+    await deleteCustomerData(env(),{...target('friend_data'),accountId:'notes-'+friendId},'owner');
+    expect(await native.prepare('SELECT * FROM salon_friend_chart_notes WHERE friend_id=?').bind(friendId).first()).toBeNull();
+  },30000);
+  it.each(['rollback','roundtrip','three'])('受取店の監査も%s後に匿名化する',async route=>{
+    await photo(); await audit();
+    const second='route-'+friendId;
+    await handover('account',second);
+    await salonChartAuditStatement(db(),{friendId,lineAccountId:second,category:'business',action:'salon_chart_note.view',targetId:friendId,after:{friendId}}).run();
+    let current=second;
+    if(route==='rollback') {
+      await native.prepare("UPDATE account_handovers SET status='completed',completed_at=? WHERE id=?").bind(new Date().toISOString(),friendId+'account'+second).run();
+      expect(await rollbackHandover(db(),friendId+'account'+second,{})).toMatchObject({ok:true,restoredCount:1});
+      current='account';
+    } else {
+      current=route==='roundtrip'?'account':'third-'+friendId;
+      await handover(second,current);
+    }
+    await deleteCustomerData(env(),{...target('friend_data'),accountId:current},'owner');
+    expect(JSON.stringify((await native.prepare("SELECT source_id,target_id,before_json,after_json FROM audit_events WHERE action GLOB 'salon_chart*'").all()).results)).not.toContain(friendId);
+  },30000);
+  it('写真つきカルテの店と友だちを作成後に変えられない',async()=>{
+    await photo();
+    await native.prepare("INSERT INTO salon_visit_charts(id,line_account_id,friend_id,visit_date,treatment_summary) VALUES (?,'account',?,'2026-12-30','Synthetic')").bind('attached-'+friendId,friendId).run();
+    await native.prepare('UPDATE salon_visit_chart_photos SET chart_id=? WHERE friend_id=?').bind('attached-'+friendId,friendId).run();
+    await handover('account','immutable-'+friendId);
+    await native.prepare("INSERT INTO friends(id,line_user_id,line_account_id) VALUES (?,?,'account')").bind('replacement-'+friendId,'replacement-'+friendId).run();
+    for(const [column,value] of [['line_account_id','immutable-'+friendId],['friend_id','replacement-'+friendId]]) {
+      await expect(native.prepare(`UPDATE salon_visit_charts SET ${column}=? WHERE id=?`).bind(value,'attached-'+friendId).run()).rejects.toThrow('salon_visit_chart_scope_invalid');
+    }
+  });
   it.each([false,true])('複数回の引き継ぎ前監査をカルテ残存=%sでも匿名化する',async missing=>{
     await photo(); await audit();
     await handover('account','moved-'+friendId);
@@ -98,10 +137,22 @@ describe('サロンカルテのD1削除と監査', () => {
     expect(JSON.stringify(rows.results)).not.toContain(friendId);
     expect(objects.size).toBe(0);
   },30000);
+  it('監査匿名化の読む行数を同店の無関係な2万件で計測する',async()=>{
+    await photo(); await audit();
+    await deleteCustomerData(env(),target('friend_data'),'owner');
+    await native.prepare("INSERT INTO friends(id,line_user_id,line_account_id) VALUES (?,?,'account')").bind(friendId,'LINE-'+friendId).run();
+    await native.prepare("INSERT INTO salon_friend_chart_notes(friend_id,line_account_id) VALUES (?,'account')").bind(friendId).run();
+    const empty=await native.prepare(anonymizeSql).bind('account',friendId).run();
+    await native.prepare("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<20000) INSERT INTO audit_events(id,tenant_id,line_account_id,category,action,result) SELECT 'perf-audit-'||x,'synthetic','account','business','unrelated','success' FROM n").run();
+    const full=await native.prepare(anonymizeSql).bind('account',friendId).run();
+    expect(full.meta.rows_read).toBeLessThan(Number(empty.meta.rows_read)+30000);
+    process.stdout.write(JSON.stringify({auditRedactionRowsRead:{empty:empty.meta.rows_read,full:full.meta.rows_read}})+'\n');
+  },30000);
   it('引き継ぎ後も注意更新・担当削除・予約削除・保管・写真掃除が通る',async()=>{
     await photo();
     await native.prepare("INSERT INTO staff_members(id,name,role,api_key) VALUES (?,'Synthetic','staff',?)").bind(friendId,friendId).run();
     await native.prepare('UPDATE salon_friend_chart_notes SET updated_by_staff_id=? WHERE friend_id=?').bind(friendId,friendId).run();
+    await native.prepare('UPDATE salon_visit_charts SET created_by_staff_id=?1,updated_by_staff_id=?1,archived_by_staff_id=?1 WHERE friend_id=?2').bind(friendId,friendId).run();
     await native.prepare('DELETE FROM salon_visit_chart_photos WHERE friend_id=?').bind(friendId).run();
     await native.prepare("INSERT INTO salon_visit_chart_photos(id,line_account_id,friend_id,r2_key,filename,mime_type,size_bytes,scan_id,purge_status,uploaded_by_staff_id) VALUES (?,'account',? ,?,'x.jpg','image/jpeg',1,?,'active',?)").bind('photo-'+friendId,friendId,'private/salon-charts/'+friendId,'salon-'+scanId,friendId).run();
     await native.prepare("INSERT INTO staff(id,line_account_id,name,display_name) VALUES (?,'account','Synthetic','Synthetic')").bind('staff-'+friendId).run();
@@ -135,6 +186,16 @@ describe('サロンカルテのD1削除と監査', () => {
     await native.prepare("INSERT OR IGNORE INTO staff(id,line_account_id,name,display_name) VALUES ('perf-staff','account','Synthetic','Synthetic')").run();
     await native.prepare("INSERT OR IGNORE INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES ('perf-menu','account','Synthetic',30,0)").run();
     const booking=()=>native.prepare("INSERT INTO bookings(id,line_account_id,friend_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at) VALUES (?,'account',?,'perf-staff','perf-menu','2030-01-01','2030-01-02','2030-01-02','completed',0,'2030-01-01')").bind('perf-'+friendId,friendId).run();
+    const staffDelete=async()=>{
+      await native.prepare("INSERT INTO staff_members(id,name,role,api_key) VALUES (?,'Synthetic','staff',?)").bind('perf-member-'+friendId,'perf-member-'+friendId).run();
+      return native.prepare('DELETE FROM staff_members WHERE id=?').bind('perf-member-'+friendId).run();
+    };
+    const treatmentStaffDelete=async()=>{
+      await native.prepare("INSERT INTO staff(id,line_account_id,name,display_name) VALUES (?,'account','Synthetic','Synthetic')").bind('perf-treatment-'+friendId).run();
+      return native.prepare('DELETE FROM staff WHERE id=?').bind('perf-treatment-'+friendId).run();
+    };
+    const treatmentStaffEmpty=await treatmentStaffDelete();
+    const staffEmpty=await staffDelete();
     await booking();
     const empty=await native.prepare('DELETE FROM bookings WHERE id=?').bind('perf-'+friendId).run();
     await native.prepare("INSERT OR IGNORE INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret) VALUES ('perf-other','Synthetic','perf-other','unused','unused')").run();
@@ -142,6 +203,12 @@ describe('サロンカルテのD1削除と監査', () => {
     await native.prepare("INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES ('perf-scan','perf-other','generic_image','perf','x.jpg','image/jpeg',1,'clean')").run();
     await native.prepare("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<20000) INSERT INTO salon_visit_charts(id,line_account_id,friend_id,visit_date,treatment_summary) SELECT 'perf-'||x,'perf-other','perf-other','2026-12-30','Synthetic' FROM n").run();
     await native.prepare("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<20000) INSERT INTO salon_visit_chart_photos(id,line_account_id,friend_id,chart_id,r2_key,filename,mime_type,size_bytes,scan_id,purge_status) SELECT 'perf-'||x,'perf-other','perf-other','perf-'||x,'perf-key-'||x,'x.jpg','image/jpeg',1,'perf-scan','active' FROM n").run();
+    const treatmentStaffFull=await treatmentStaffDelete();
+    expect(treatmentStaffFull.meta.rows_read).toBeLessThanOrEqual(Number(treatmentStaffEmpty.meta.rows_read)+20);
+    process.stdout.write(JSON.stringify({treatmentStaffDeleteRowsRead:{empty:treatmentStaffEmpty.meta.rows_read,full:treatmentStaffFull.meta.rows_read}})+'\n');
+    const staffFull=await staffDelete();
+    expect(staffFull.meta.rows_read).toBeLessThanOrEqual(Number(staffEmpty.meta.rows_read)+20);
+    process.stdout.write(JSON.stringify({staffDeleteRowsRead:{empty:staffEmpty.meta.rows_read,full:staffFull.meta.rows_read}})+'\n');
     await booking();
     const full=await native.prepare('DELETE FROM bookings WHERE id=?').bind('perf-'+friendId).run();
     expect(full.meta.rows_read).toBeLessThanOrEqual(Number(empty.meta.rows_read)+20);
