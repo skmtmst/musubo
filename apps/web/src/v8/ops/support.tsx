@@ -550,6 +550,10 @@ export default function OpsSupportV8() {
     if (id === selectedId) return
     leaveGuard.guarded(() => { deepLink.current = null; setSelectedId(id) })
   }
+  /** 続きかもしれない前のやり取りへ移る。 */
+  const openFollowed = (id: string | undefined) => {
+    if (id) leaveGuard.guarded(() => { deepLink.current = id; setSelectedId(id) })
+  }
   const openTemplates = () => { insertAt.current = replyCaretKnown.current ? replyRef.current?.selectionStart ?? insertAt.current : reply.length; setTemplateOpen(true) }
   const insertTemplate = (body: string): boolean => {
     const point = Math.min(insertAt.current, reply.length)
@@ -679,6 +683,7 @@ export default function OpsSupportV8() {
                     </span>
                     <span className={styles.ticketSubject}>{t.subject}</span>
                     <span className={styles.ticketMeta} title={`${t.staffName || emptyValue('unknown')}・${t.channelLabel}・最終のやり取り ${formatDateTime(t.lastMessageAt)}（${elapsedLabel(t.lastMessageAt)}）`}>{t.lead ? [t.lead.company, t.staffName].filter(Boolean).join('　') : t.tenantName}</span>
+                    {t.lead?.unverified ? <StatusBadge tone="neutral">差出人は未確認</StatusBadge> : null}
                   </Card>
                 </li>
               ))}
@@ -714,7 +719,8 @@ export default function OpsSupportV8() {
                 {ticket.lead ? null : <Button variant="secondary" className={styles.contractLink} href={tenantDetailHref(ticket.tenantId)}><Building2 aria-hidden="true" />契約先を開く</Button>}
                 <div className={styles.moreWrap}><RowMenu label="その他の操作" appearance="outlined" className={styles.outlinedMore} items={proxyMenuItems} /></div>
               </div>
-              {ticket.lead?.spamReason ? <Notice tone="warn" action={<Button lockedReason={lock} disabled={busy || unknown} onClick={() => moveSpam()}>迷惑メールではない</Button>}>{`迷惑の疑いで分けました。理由：${ticket.lead.spamReason}。相手には何も送っていません。返信するには［迷惑メールではない］を押してください。お問い合わせに戻し、受け付けのメールを送ります。`}</Notice> : null}
+              {ticket.lead?.spamReason ? <Notice tone="warn" action={<Button lockedReason={lock} disabled={busy || unknown} onClick={() => moveSpam()}>迷惑メールではない</Button>}>{`迷惑の疑いで分けました。理由：${ticket.lead.spamReason}。相手には何も送っていません。返信するには［迷惑メールではない］を押してください。${ticket.lead.unverified ? 'お問い合わせに戻します。' : 'お問い合わせに戻し、受け付けのメールを送ります。'}`}</Notice> : null}
+              {ticket.lead?.unverified && !ticket.lead.spamReason ? <Notice tone="warn" action={ticket.lead.follows ? <Button onClick={() => openFollowed(ticket.lead?.follows?.id)}>前のやり取りを開く</Button> : undefined}>{`差出人は未確認です。${ticket.lead.follows ? `${ticket.lead.follows.ticketLabel} の続きかもしれません。` : ''}名前やアドレスが本物か確かめられないメールです。契約の内容や個人の情報は、本人と確かめてから答えてください。受け付けのメールは送っていません。`}</Notice> : null}
               {ticket.lead ? <dl className={styles.leadFacts}>
                 {([['会社名・店名', ticket.lead.company], ['お名前', ticket.staffName], ['メール', ticket.lead.email], ['内容', ticket.kindLabel], ['きっかけ', ticket.lead.source]] as const)
                   .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}

@@ -265,10 +265,6 @@ describe('メールで届いた物', () => {
     expect(sent[0].headers['In-Reply-To']).toMatch(/@example\.com>$/);
   });
   it.each([
-    ['署名が無い', { auth: null }],
-    ['署名が無く、確認済みの行だけを書いた', { auth: PASS }],
-    ['別のドメインの署名', { signer: 'evil.example' }],
-    ['下の階層のドメインの署名', { signer: 'evil.example.com' }],
     ['署名の後に本文を書き換えた', { edit: (raw: string) => `${raw}x` }],
     ['件名を守っていない署名', { signed: ['from', 'to', 'date'] }],
     ['宛先を守っていない署名', { signed: ['from', 'subject', 'date'] }],
@@ -313,10 +309,35 @@ describe('メールで届いた物', () => {
     await mail({ signed: ['from', 'to'], edit: (raw) => raw.replace(/\r\nSubject: [^\r]*/, '') });
     expect(await list()).toHaveLength(1);
   });
-  it('公開の鍵を引けない時は、捨てずに疑いへ分ける', async () => {
+  it.each([
+    ['署名が無い', { auth: null }],
+    ['署名が無く、確認済みの行だけを書いた', { auth: PASS }],
+    ['別のドメインの署名', { signer: 'evil.example' }],
+    ['下の階層のドメインの署名', { signer: 'evil.example.com' }],
+  ])('手がかりが無いだけの時は、印を付けてふつうの一覧に出し、前の件には混ぜず、自動の返事もしない（%s）', async (_name, input) => {
+    await submit();
+    const [{ id }] = await list();
+    await mail({ subject: 'Re: （#MB-0001）', ...input, headers: [`References: ${sent[0].headers.References}`] });
+    expect((await detail(id)).messages).toHaveLength(0);
+    expect(await list('spam')).toHaveLength(0);
+    const added = (await list()).find((item: { id: string }) => item.id !== id);
+    expect(added.lead).toMatchObject({ unverified: true, follows: { id, ticketLabel: '#MB-0001' } });
+    expect(sent).toHaveLength(1);
+    expect(mocks.operator).toHaveBeenCalledTimes(2);
+    expect(mocks.operator.mock.calls[1][1].body).toContain('差出人：未確認');
+    // 迷惑にして戻しても、自動の返事は送らない。
+    for (const spam of [true, false]) await request(`/api/ops/support/tickets/${added.id}/spam`, json({ spam }));
+    expect(sent).toHaveLength(1);
+  });
+  it('番号だけを書いた別の人の未確認のメールには、前の件への入口も付けない', async () => {
+    await submit();
+    await mail({ auth: null, from: 'other@example.com', subject: 'Re: （#MB-0001）', headers: [`References: ${sent[0].headers.References}`] });
+    expect((await list())[0].lead).toMatchObject({ unverified: true, follows: null });
+  });
+  it('公開の鍵を引けない時は、捨てずに未確認として出す', async () => {
     vi.stubGlobal('fetch', async () => { throw new Error('dns'); });
     await mail({});
-    expect(await list('spam')).toHaveLength(1);
+    expect((await list())[0].lead.unverified).toBe(true);
   });
   it('相手の番号に改行が入っていても、送るメールのヘッダーに載せない', async () => {
     await mail({ id: '=?utf-8?q?<a@b>=0D=0ABcc:_v@v.com?=' });
@@ -328,8 +349,7 @@ describe('メールで届いた物', () => {
     await mail({ id: '<same@example.com>', auth: null });
     await mail({ id: '<same@example.com>' });
     await mail({ id: '<same@example.com>' });
-    expect(await list()).toHaveLength(1);
-    expect(await list('spam')).toHaveLength(1);
+    expect((await list()).map((item: { lead: { unverified: boolean } }) => item.lead.unverified).sort()).toEqual([false, true]);
   });
   it('番号だけを書いた別の人のメールは、前のやり取りに入れない', async () => {
     await submit();

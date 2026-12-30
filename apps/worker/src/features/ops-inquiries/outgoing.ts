@@ -34,9 +34,9 @@ export async function sendToLead(env: Bindings, inquiry: InquiryRow, mail: { sub
   return result.messageId;
 }
 
-/** 受け付けのメール。1件につき1回だけ。迷惑の疑いには送らない。 */
+/** 受け付けのメール。1件につき1回だけ。迷惑の疑いと、差出人を確かめられない件には送らない（名前を使われた他人に届くのを防ぐ）。 */
 export async function sendReceived(env: Bindings, inquiry: InquiryRow): Promise<void> {
-  if (inquiry.spam_reason || inquiry.received_mail === 'sent') return;
+  if (inquiry.spam_reason || inquiry.sender_unverified || inquiry.received_mail === 'sent') return;
   let status: 'sent' | 'failed' = 'sent';
   try {
     await sendToLead(env, inquiry, inquiryReceivedMail({
@@ -60,7 +60,8 @@ export async function notifyOperators(env: Bindings, inquiry: InquiryRow, input:
   const url = `${(env.ADMIN_PUBLIC_URL ?? '').replace(/\/+$/, '')}/ops/support?audience=lead&id=${encodeURIComponent(inquiry.id)}`;
   const rows = [
     { label: '相手', value: '新規のお客さま' }, { label: '会社名・店名', value: inquiry.company || '（書かれていません）' },
-    { label: 'お名前', value: inquiry.name || '（書かれていません）' }, { label: '内容', value: inquiry.subject },
+    { label: 'お名前', value: inquiry.name || '（書かれていません）' },
+    ...(inquiry.sender_unverified ? [{ label: '差出人', value: '未確認' }] : []), { label: '内容', value: inquiry.subject },
   ];
   try {
     await sendPlainMail(env, {

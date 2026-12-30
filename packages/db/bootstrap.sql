@@ -7280,7 +7280,7 @@ CREATE TABLE ops_inquiries (
   closed_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
-);
+, sender_unverified INTEGER NOT NULL DEFAULT 0 CHECK(sender_unverified IN (0,1)), follows_id TEXT REFERENCES ops_inquiries(id) ON DELETE SET NULL);
 
 CREATE TABLE ops_inquiry_blocked_senders (
   email TEXT PRIMARY KEY,

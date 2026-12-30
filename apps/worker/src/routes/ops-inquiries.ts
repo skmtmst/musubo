@@ -39,7 +39,8 @@ function serializeInquiry(c: Context<Env>, row: InquiryRow) {
   return {
     id: row.id, ticketNo: row.ticket_no, ticketLabel: formatTicketNo(row.ticket_no),
     tenantId: '', tenantName: '', tenantPlanKey: null, tenantPlanStatus: '', tenantStatus: '',
-    lead: { company: row.company, email: row.email, source: row.source, replyFrom: inquiryAddress(c.env) ?? '', spamReason: row.spam_reason },
+    lead: { company: row.company, email: row.email, source: row.source, replyFrom: inquiryAddress(c.env) ?? '', spamReason: row.spam_reason,
+      unverified: row.sender_unverified === 1, follows: row.follows_id && row.follows_ticket_no ? { id: row.follows_id, ticketLabel: formatTicketNo(row.follows_ticket_no) } : null },
     staffId: null, staffName: row.name, staffRole: null, staffEmailRegistered: true,
     kind: 'other', kindLabel: row.topic, subject: row.subject, subjectAuto: row.channel === 'form',
     body: withDropped(row.body, row.dropped_attachments),

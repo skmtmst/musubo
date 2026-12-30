@@ -6,7 +6,7 @@ import { hashMail, mailText, parseStoreMail } from '../store-mail/index.js';
 import { acceptedFiles, storeFiles } from './files.js';
 import { inquiryAddress, notifyOperators, sendReceived } from './outgoing.js';
 import { EMAIL_SHAPE, mailSpamReason, safeMessageId, sameTextKey, threadTokens, ticketNoInSubject, withoutQuote } from './rules.js';
-import { isGenuineSender } from './sender.js';
+import { checkSender } from './sender.js';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const BODY_MAX = 10_000;
@@ -30,7 +30,8 @@ export async function receiveInquiryMail(message: ForwardableEmailMessage, env: 
     logger.log('ops_inquiries.automatic_mail_skipped');
     return;
   }
-  const authenticated = await isGenuineSender(raw, sender, message.to.trim().toLowerCase());
+  const trust = await checkSender(raw, sender, message.to.trim().toLowerCase());
+  const authenticated = trust === 'genuine';
   // 相手の番号を使うのは、本物と確かめられた時だけ。偽物に先に使われて、本物が「取り込み済み」で消えるのを防ぐ。
   const messageId = (authenticated ? safeMessageId(mail.messageId) : null) ?? `raw:${await hashMail(raw)}`;
   if (await hasInquiryMail(env.DB, messageId)) return;
@@ -42,10 +43,11 @@ export async function receiveInquiryMail(message: ForwardableEmailMessage, env: 
   const full = mailText(mail).slice(0, BODY_MAX * 2);
   const { files, dropped } = acceptedFiles(mail.attachments);
 
-  // 本物と確かめられた差出人だけを、前のやり取りに入れる。
-  const existing = authenticated
+  // 本物と確かめられた差出人だけを、前のやり取りに入れる。確かめられない時は、新しい1件にして、前の件への入口だけを付ける。
+  const found = trust !== 'suspect'
     ? await findInquiryForMail(env.DB, { tokens: threadTokens(`${mail.references ?? ''} ${mail.inReplyTo ?? ''}`), ticketNo: ticketNoInSubject(subject), email: sender })
     : null;
+  const existing = authenticated ? found : null;
   if (existing) {
     const body = withoutQuote(full).slice(0, BODY_MAX) || '（本文はありません）';
     const stored = await storeFiles(env.IMAGES, existing.id, files);
@@ -66,7 +68,8 @@ export async function receiveInquiryMail(message: ForwardableEmailMessage, env: 
   const inquiry = await createInquiry(env.DB, {
     id, requestId: null, channel: 'email', company: '', name, email: sender, topic: 'メール', subject, body, bodyHash, source: null, messageId,
     attachments: stored.attachments, droppedAttachments: dropped + stored.lost + (many ? files.length : 0),
-    spamReason: mailSpamReason({ authenticated, body }, history) ?? (many ? '1日に6通以上届いている' : null),
+    spamReason: mailSpamReason({ suspect: trust === 'suspect', body }, history) ?? (many ? '1日に6通以上届いている' : null),
+    senderUnverified: trust === 'unverified', followsId: found?.email === sender ? found.id : null,
   });
   if (!inquiry) return;
   // ここから先で失敗しても、届いた物は一覧に残っている。
