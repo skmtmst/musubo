@@ -82,6 +82,7 @@ export function useSalonChartController({
   initialChartId,
   initialBookingId,
   onClearUrlTarget,
+  onDraftCopy,
   onOverviewMeta,
 }: SalonChartTabProps) {
   const scopeRef = useRef({ friendId, accountId, generation: 0 })
@@ -134,6 +135,8 @@ export function useSalonChartController({
   const createAttemptRef = useRef<Parameters<typeof salonChartsApi.create>[1] | null>(null)
   const idempotencyKeyRef = useRef<string>(newIdempotencyKey())
   const conflictChartRef = useRef<SalonChartDetail | null>(null)
+  const [refreshingSaved, setRefreshingSaved] = useState(false)
+  const saveOperationRef = useRef(0)
   const savingRef = useRef(false)
   const archivingRef = useRef(false)
   const requestSeqRef = useRef(0)
@@ -159,6 +162,8 @@ export function useSalonChartController({
     updateAttemptRef.current = null
     retryTargetRef.current = { chartId: initialChartId, bookingId: initialBookingId }
     conflictChartRef.current = null
+    saveOperationRef.current += 1
+    setRefreshingSaved(false)
     savingRef.current = false
     archivingRef.current = false
     idempotencyKeyRef.current = newIdempotencyKey()
@@ -424,6 +429,7 @@ export function useSalonChartController({
   const handleResetDraft = useCallback(() => {
     createAttemptRef.current = null
     updateAttemptRef.current = null
+    onDraftCopy?.('')
     setDraft(baselineDraft)
     setSaveError('')
     setPhotoUploadError('')
@@ -431,11 +437,11 @@ export function useSalonChartController({
     if (editorMode.kind === 'create') {
       idempotencyKeyRef.current = newIdempotencyKey()
     }
-  }, [baselineDraft, editorMode.kind])
+  }, [baselineDraft, editorMode.kind, onDraftCopy])
 
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({
     dirty: isDirty,
-    busy: saving || archiving || uploadingPhotoCount > 0,
+    busy: (saving && !refreshingSaved) || archiving || uploadingPhotoCount > 0,
     onDiscard: handleResetDraft,
   })
 
@@ -473,6 +479,16 @@ export function useSalonChartController({
 
   const executeNavigation = useCallback(
     async (nav: SalonChartPendingNavigation) => {
+      overviewAbortRef.current?.abort()
+      requestSeqRef.current += 1
+      detailAbortRef.current?.abort()
+      setDetailLoading(false)
+      if (refreshingSaved) {
+        saveOperationRef.current += 1
+        savingRef.current = false
+        setSaving(false)
+        setRefreshingSaved(false)
+      }
       setPendingNav(null)
       clearUrlTarget()
       conflict.clear()
@@ -547,12 +563,12 @@ export function useSalonChartController({
         }
       }
     },
-    [accountId, applyNewDraft, applySelectedRecord, clearUrlTarget, conflict, friendId, overview],
+    [accountId, applyNewDraft, applySelectedRecord, clearUrlTarget, conflict, friendId, overview, refreshingSaved],
   )
 
   const requestNavigation = useCallback(
     (nav: SalonChartPendingNavigation) => {
-      if (saving || archiving || uploadingPhotoCount > 0) return
+      if ((saving && !refreshingSaved) || archiving || uploadingPhotoCount > 0) return
       if (nav.kind === 'select_chart' && editorMode.kind === 'edit' && editorMode.chart.id === nav.chartId && !detailLoading) {
         return
       }
@@ -562,7 +578,7 @@ export function useSalonChartController({
       }
       void executeNavigation(nav)
     },
-    [archiving, detailLoading, editorMode, executeNavigation, isDirty, saving, uploadingPhotoCount],
+    [archiving, detailLoading, editorMode, executeNavigation, isDirty, saving, refreshingSaved, uploadingPhotoCount],
   )
 
   const handleLoadMore = async () => {
@@ -779,6 +795,7 @@ export function useSalonChartController({
       photos: draft.photos.map((p) => ({ id: p.id, caption: p.caption })),
     }
 
+    const saveOperation = ++saveOperationRef.current
     savingRef.current = true
     setSaving(true)
     const generationAtStart = scopeRef.current.generation
@@ -806,7 +823,7 @@ export function useSalonChartController({
         updateAttemptRef.current = null
         conflict.clear()
         setBaselineDraft(draft)
-        setSaving(false)
+        setRefreshingSaved(true)
         notifyToast('カルテを保存しました', { tone: 'success' })
         clearUrlTarget()
         // 保存後は古い nextCursor を使い続けず、必ず先頭（1ページ目）から取り直す。
@@ -835,7 +852,7 @@ export function useSalonChartController({
         updateAttemptRef.current = null
         conflict.clear()
         setBaselineDraft(draft)
-        setSaving(false)
+        setRefreshingSaved(true)
         notifyToast('カルテを保存しました', { tone: 'success' })
         await loadFirstPage({ chartId: res.data.chart.id, reload: true, silent: true })
       }
@@ -939,9 +956,10 @@ export function useSalonChartController({
       if (editorMode.kind === 'edit' && (!(caught instanceof ApiError) || caught.status >= 500)) updateAttemptRef.current ??= draft
       setSaveError(describeApiFailure(caught, 'カルテの保存'))
     } finally {
-      savingRef.current = false
-      if (generationAtStart === scopeRef.current.generation) {
+      if (saveOperation === saveOperationRef.current && generationAtStart === scopeRef.current.generation) {
+        savingRef.current = false
         setSaving(false)
+        setRefreshingSaved(false)
       }
     }
   }
@@ -1057,6 +1075,7 @@ export function useSalonChartController({
     fieldLockReason,
     archiveLockReason,
     isDirty,
+    refreshingSaved,
     leaveTarget,
     confirmLeave,
     cancelLeave,

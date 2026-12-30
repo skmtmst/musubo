@@ -151,6 +151,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
     fieldLockReason,
     archiveLockReason,
     isDirty,
+    refreshingSaved,
     leaveTarget,
     confirmLeave,
     cancelLeave,
@@ -298,7 +299,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
                 deniedReason={createLockReason}
                 size="compact"
                 variant="secondary"
-                disabled={saving || archiving || uploadingPhotoCount > 0}
+                disabled={(saving && !refreshingSaved) || archiving || uploadingPhotoCount > 0}
                 onClick={() => requestNavigation({ kind: 'new_walkin' })}
               >
                 <Plus size={16} aria-hidden="true" />来店を追加

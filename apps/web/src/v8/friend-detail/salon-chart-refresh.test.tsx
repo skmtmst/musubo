@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { requestUnsavedAction } from '@/lib/unsaved-action'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
 import type {
@@ -18,6 +18,7 @@ import ToastHost, { clearToastsForTest } from '@/components/shared/toast'
 import { findSiblingZeroGaps } from './salon-chart-geometry.test-support'
 import SalonChartTab from './salon-chart-tab'
 import FriendDetailV8 from './detail'
+import { useFriendDetail } from './use-friend-detail'
 
 const mocks = vi.hoisted(() => ({
   overview: vi.fn(),
@@ -400,9 +401,9 @@ function serverLikeOverview(byId: Record<string, SalonChartDetail> = { 'chart-la
   })
   mocks.get.mockImplementation(async (_f: string, id: string) => ({ success: true, data: { chart: byId[id] } }))
 }
-function Host({ bookingId = null as string | null }) {
+function Host({ bookingId = null as string | null, onDraftCopy = undefined as ((text: string) => void) | undefined }) {
   const [target, setTarget] = React.useState<string | null>(bookingId)
-  return <><ToastHost /><SalonChartTab friendId="friend-1" accountId="acc-salon" initialChartId={null} initialBookingId={target} onClearUrlTarget={() => setTimeout(() => setTarget(null), 0)} /></>
+  return <><ToastHost /><SalonChartTab onDraftCopy={onDraftCopy} friendId="friend-1" accountId="acc-salon" initialChartId={null} initialBookingId={target} onClearUrlTarget={() => setTimeout(() => setTarget(null), 0)} /></>
 }
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 60)) })
 async function saveNoteViaDialog() {
@@ -562,4 +563,73 @@ it('照合した保存先で編集を続ける時は予約を開く操作を外�
   fireEvent.change(screen.getByPlaceholderText(NEW_PLACEHOLDER), { target: { value: '追記本文' } }); await save()
   expect(screen.getByDisplayValue('追記本文')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'この予約のカルテを開く' })).toBeNull()
+})
+
+it('情報欄の読み直しは編集中の欄を残し、未編集の欄を最新にする', async () => {
+  const hook = renderHook(() => useFriendDetail('friend-1', 'acc-salon', 'info'))
+  await waitFor(() => expect(hook.result.current.fieldsStatus).toBe('ready'))
+  act(() => hook.result.current.setValues(prev => ({ ...prev, pet: '入力中' })))
+  mocks.fieldsGet.mockResolvedValue({ success: true, data: { hiddenPersonalCount: 0, items: [
+    { id: 'name', name: '名前', type: 'text', value: '最新の名前', status: 'active' },
+    { id: 'pet', name: 'ペット', type: 'text', value: '別の人が保存した値', status: 'active' },
+  ] } })
+  await act(async () => { await hook.result.current.loadFields() })
+  expect(hook.result.current.values).toEqual({ name: '最新の名前', pet: '入力中' })
+  await act(async () => { await hook.result.current.loadFields() })
+  expect(hook.result.current.values.pet).toBe('入力中')
+})
+
+for (const destination of ['new', 'older', 'saved'] as const) it(`保存後の読み直し中は入力を止め、移動先 ${destination} を保つ`, async () => {
+  serverLikeOverview(); render(<Host />); await screen.findByDisplayValue('最新の来店の施術')
+  fill('最新の来店の施術', '保存する文')
+  const saved = { ...latest, treatmentSummary: '保存する文', lockVersion: 4 }
+  mocks.update.mockResolvedValue({ success: true, data: { chart: saved } })
+  const late = defer<unknown>(); mocks.overview.mockReturnValue(late.promise)
+  fireEvent.click(saveBtn()); await settle()
+  expect((screen.getByDisplayValue('保存する文') as HTMLTextAreaElement).disabled).toBe(true)
+  const leave = vi.fn(); act(() => requestUnsavedAction(leave)); expect(leave).toHaveBeenCalledOnce()
+  if (destination === 'new') {
+    fireEvent.click(screen.getByRole('button', { name: '来店を追加' })); await settle()
+    fireEvent.change(screen.getByPlaceholderText(NEW_PLACEHOLDER), { target: { value: '新しい来店の入力' } })
+  } else if (destination === 'older') {
+    fireEvent.click(screen.getByRole('button', { name: /11月の来店メニュー/ })); await settle()
+    expect(screen.getByDisplayValue('11月の施術')).toBeTruthy()
+  }
+  late.resolve({ success: true, data: makeOverview({ items: listItems, selectedChart: saved }) }); await settle()
+  expect(screen.getByDisplayValue(destination === 'new' ? '新しい来店の入力' : destination === 'older' ? '11月の施術' : '保存する文')).toBeTruthy()
+})
+
+it('情報欄の保存中に別の読み直しが完了しても保存失敗時の入力を保つ', async () => {
+  const hook = renderHook(() => useFriendDetail('friend-1', 'acc-salon', 'info'))
+  await waitFor(() => expect(hook.result.current.fieldsStatus).toBe('ready'))
+  act(() => hook.result.current.setValues(prev => ({ ...prev, pet: '未保存の入力' })))
+  const pending = defer<unknown>(); mocks.fieldsSave.mockReturnValue(pending.promise)
+  let saving!: Promise<void>; act(() => { saving = hook.result.current.saveFields() })
+  await act(async () => { await hook.result.current.loadFields() })
+  expect(hook.result.current.values.pet).toBe('未保存の入力')
+  await act(async () => { pending.reject(new ApiError(503, 'offline')); await saving })
+  expect(hook.result.current.values.pet).toBe('未保存の入力')
+})
+
+it('保存せずに移る時はコピー用の下書きも空にする', async () => {
+  const copy = vi.fn(); serverLikeOverview(); const view = render(<Host onDraftCopy={copy} />)
+  await screen.findByDisplayValue('最新の来店の施術'); fill('最新の来店の施術', '破棄する本文')
+  await waitFor(() => expect(copy.mock.lastCall?.[0]).toContain('破棄する本文'))
+  const leave = vi.fn(); act(() => requestUnsavedAction(() => { leave(); view.unmount() }))
+  fireEvent.click(screen.getByRole('button', { name: '保存せずに移る' }))
+  expect(leave).toHaveBeenCalledOnce()
+  expect(copy.mock.lastCall?.[0]).toBe('')
+})
+
+it('新規保存の読み直し中は欄を止めたまま画面を離れられる', async () => {
+  serverLikeOverview(); render(<Host />); await startNew()
+  fireEvent.change(screen.getByPlaceholderText(NEW_PLACEHOLDER), { target: { value: '新規本文' } })
+  const stored = makeDetail({ id: 'saved', treatmentSummary: '新規本文', photos: [] })
+  mocks.create.mockResolvedValue({ success: true, data: { chart: stored } })
+  const late = defer<unknown>(); mocks.overview.mockReturnValue(late.promise)
+  fireEvent.click(saveBtn()); await settle()
+  expect((screen.getByDisplayValue('新規本文') as HTMLTextAreaElement).disabled).toBe(true)
+  const leave = vi.fn(); act(() => requestUnsavedAction(leave)); expect(leave).toHaveBeenCalledOnce()
+  late.resolve({ success: true, data: makeOverview({ selectedChart: stored }) }); await settle()
+  expect((screen.getByDisplayValue('新規本文') as HTMLTextAreaElement).disabled).toBe(false)
 })

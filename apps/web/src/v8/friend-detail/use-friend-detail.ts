@@ -368,7 +368,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
         setSaveNotice('変更はありません')
         return
       }
-      saveSnapshotRef.current = { ...values }
+      const sentValues = { ...values }
       const res = await api.friendFields.saveForFriend(friendId, changed)
       if (isStale(generation, requestedAccountId)) return
       if (!res.success) {
@@ -376,6 +376,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
         setSaveError(res.error)
         return
       }
+      saveSnapshotRef.current = sentValues
       if (res.warnings?.length) setWarnings(res.warnings)
       setSaveNotice(`${res.data.updated} 件を保存しました`)
       void loadFields()
