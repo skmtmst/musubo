@@ -22,7 +22,7 @@ import React from 'react'; import {createRoot} from 'react-dom/client';
 import Dialog from './src/components/shared/dialog';
 import {Toast} from './src/components/shared/toast';
 const kind=globalThis.dialogKind;
-createRoot(document.getElementById('root')).render(kind==='toast'?<Toast item={{message:'各カードに10個押しました。'.repeat(15),fullMessage:true,tone:'success'}}/>:<Dialog open title="失敗の確認" onCancel={()=>{}} onConfirm={kind==='footer'?()=>{}:undefined} error="保存できませんでした" designLayout={kind==='stacked'?'stacked':undefined}>{kind==='empty'?null:<><div>本文</div><textarea aria-label="理由"/></>}</Dialog>);
+createRoot(document.getElementById('root')).render(kind==='toast'?<Toast item={{message:'各カードに10個押しました。'.repeat(15),fullMessage:true,tone:'success'}}/>:<Dialog open title="失敗の確認" onCancel={()=>{}} onConfirm={kind==='footer'?()=>{}:undefined} error="保存できませんでした" designLayout={kind==='stacked'?'stacked':undefined}>{kind==='empty'?null:kind==='photo'?<img alt="カードの写真" style={{height:240,width:135,margin:'0 auto'}} src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='135' height='240'%3E%3Crect width='135' height='240' fill='%23ddd'/%3E%3C/svg%3E"/>:kind==='table'?<table><tbody><tr><td>記録</td><td>停止</td></tr></tbody></table>:kind==='button'?<><div>配布内容</div><button>もう一度確かめる</button></>:<><div>本文</div><textarea aria-label="理由"/></>}</Dialog>);
   ` },
   bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic',
   tsconfig: `${webRoot}/tsconfig.json`, define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
@@ -57,7 +57,7 @@ const css = [globals, ...sheets].join('\n').replace(/:global\(([^()]*)\)/g, '$1'
 
 test('失敗通知の間隔と入力幅、全文通知の行数を実寸で守る', async () => {
  const browser=await connectGuardBrowser(); const page=await browser.newPage();
- try { for(const width of [1024,1152,1180,1440]) for(const kind of ['footer','empty','body','stacked','toast']) {
+ try { for(const width of [1024,1152,1180,1440]) for(const kind of ['footer','empty','body','stacked','toast','photo','table','button','compact']) {
   await page.setViewportSize({width,height:width===1024?768:width===1180?820:960});
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.setContent(`<html data-theme="v8"><style>${css}*{box-sizing:border-box}body{margin:0}</style><div id="root"></div></html>`);
