@@ -13,7 +13,8 @@ import { Steps } from '@/components/templates'
 import { shoppingApi, type ShoppingConnection } from '@/lib/api/helpers/shopping'
 import styles from './connect-dialog.module.css'
 
-const STEPS = ['［Shopify を開く］を押し、お店の Shopify にログインする', 'musubo が使う範囲を確かめて、インストールを押す', '売れた分にかかる musubo の利用料を確かめて、承認する', 'この画面に戻ったら、LINE で見せる商品を選んで公開する']
+const STEPS = ['［Shopify を開く］を押し、お店の Shopify に musubo のアプリを入れる', 'Shopify に出た musubo の画面で、［musubo とつなぐ］を押す', 'つなぐ LINE 公式アカウントを確かめて、［つなぐ］を押す', '売れた分にかかる musubo の利用料を確かめて、承認する']
+const LINK_STEPS = ['［つなぐ］を押す。Shopify で確かめる画面が出たら、進む', '売れた分にかかる musubo の利用料を確かめて、承認する', 'この画面に戻ったら、LINE で見せる商品を選んで公開する']
 
 const RETURNED: Record<string, string> = {
   denied: 'Shopify でインストールされませんでした。つなぐ時は、もう一度［Shopify を開く］を押してください。',
@@ -22,8 +23,11 @@ const RETURNED: Record<string, string> = {
 }
 
 /** お店の Shopify をログインでつなぎ、LINE の中のショッピングで見せる商品を決める。 */
-export default function ShopifyConnect({ accountId, connection, returned, onChanged, onClose }: {
+export default function ShopifyConnect({ accountId, accountName, shop, connection, returned, onChanged, onClose }: {
   accountId: string
+  accountName: string
+  /** Shopify の中の musubo の画面から来た時の、つなぐお店。 */
+  shop?: string | null
   connection: ShoppingConnection
   /** Shopify から戻った時の結果。 */
   returned?: string | null
@@ -50,7 +54,7 @@ export default function ShopifyConnect({ accountId, connection, returned, onChan
     }
   }
   const finish = () => { onChanged(); onClose() }
-  const start = () => run('Shopify を開く操作', async () => window.location.assign((await shoppingApi.install(accountId)).data.installUrl))
+  const start = () => run('Shopify を開く操作', async () => window.location.assign((await shoppingApi.install(accountId, shop ?? undefined)).data.installUrl))
   const save = () => run('保存', async () => { await shoppingApi.save(accountId, { published, collectionId: collectionId || null }); finish() })
   const stop = () => run('解除', async () => { await shoppingApi.disconnect(accountId); finish() })
 
@@ -79,7 +83,7 @@ export default function ShopifyConnect({ accountId, connection, returned, onChan
       cancelLabel="閉じる"
       busy={busy}
       error={error || undefined}
-      confirmLabel={settled ? '保存する' : 'Shopify を開く'}
+      confirmLabel={settled ? '保存する' : shop ? 'つなぐ' : 'Shopify を開く'}
       onConfirm={() => void (settled ? save() : start())}
       onCancel={onClose}
     >
@@ -107,7 +111,12 @@ export default function ShopifyConnect({ accountId, connection, returned, onChan
       ) : (
         <div className={styles.body}>
           {connection.unreadable ? <Notice tone="warn" action={<Button size="compact" variant="danger-outline" onClick={() => setStopping(true)}>連携を解除</Button>}>{connection.shopName} の情報を読めませんでした。時間をおいても変わらない時は、つなぎ直してください。</Notice> : null}
-          <Steps label="Shopify をつなぐ手順" layout="guidance" steps={STEPS.map((label) => ({ label, state: 'todo' }))} />
+          {shop ? <dl className={styles.pair}>
+            <div><dt>Shopify のお店</dt><dd>{shop}</dd></div>
+            <div><dt>LINE 公式アカウント</dt><dd>{accountName}</dd></div>
+          </dl> : null}
+          {shop ? <p className={styles.text}>ほかのアカウントにつなぐ時は、この窓を閉じ、画面の上でアカウントを選んでから、Shopify の画面でもう一度［musubo とつなぐ］を押してください。</p> : null}
+          <Steps label="Shopify をつなぐ手順" layout="guidance" steps={(shop ? LINK_STEPS : STEPS).map((label) => ({ label, state: 'todo' }))} />
           <p className={styles.text}>売れた分に応じて、musubo の利用料がかかります。率と上限は、Shopify の承認の画面に出ます。請求は Shopify にまとまります。</p>
         </div>
       )}

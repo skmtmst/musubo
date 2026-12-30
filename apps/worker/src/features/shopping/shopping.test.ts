@@ -176,6 +176,56 @@ describe('お店の Shopify をつなぐ', () => {
     expect(count('shopping_connections')).toBe(0);
   });
 
+  describe('Shopify の管理画面の中の画面', () => {
+    const b64 = (value: string | Uint8Array) => Buffer.from(value).toString('base64url');
+    const idToken = async (over: Record<string, unknown> = {}, head: Record<string, unknown> = { alg: 'HS256', typ: 'JWT' }) => {
+      const now = Math.floor(Date.now() / 1000);
+      const body = `${b64(JSON.stringify(head))}.${b64(JSON.stringify({ iss: `https://${SHOP}/admin`, dest: `https://${SHOP}`, aud: 'client', exp: now + 60, nbf: now, ...over }))}`;
+      return `${body}.${b64(await hex(body))}`;
+    };
+    const state = async (token: string) => app().request('/api/shopping/embedded', { headers: { Authorization: `Bearer ${token}` } });
+
+    it('お店の管理画面の中だけに出せて、App Bridge を最初に読む', async () => {
+      const page = await visit(`/api/shopping/open?${await signed({ shop: SHOP, embedded: '1', locale: 'ja', timestamp: '1' })}`);
+      expect(page.status).toBe(200);
+      expect(page.headers.get('Content-Security-Policy')).toContain(`frame-ancestors https://${SHOP} https://admin.shopify.com;`);
+      const html = await page.text();
+      expect(html.match(/<script[^>]*>/)![0]).toBe('<script src="https://cdn.shopify.com/shopifycloud/app-bridge.js">');
+      expect(html).toContain(`https://admin.example.com/settings/connections?shopify_shop=${SHOP}`);
+      expect(html).toContain('代金の 2%（30日ごとに 30,000円まで）');
+      expect(html).not.toContain(SECRET);
+      const english = await (await visit(`/api/shopping/open?${await signed({ shop: SHOP, embedded: '1', locale: 'en', timestamp: '1' })}`)).text();
+      expect(english).toContain('Connect to musubo');
+      expect((await visit(`/api/shopping/open?shop=${SHOP}&embedded=1&hmac=00`)).status).toBe(302);
+    });
+
+    it('開いている人の印が正しい時だけ、このお店のつながりを返す', async () => {
+      expect((await data(await state(await idToken()))).connected).toBe(false);
+      await connect();
+      expect(await data(await state(await idToken()))).toMatchObject({ connected: true, published: false });
+      expect((await data(await state(await idToken({ iss: 'https://other.myshopify.com/admin', dest: 'https://other.myshopify.com' })))).connected).toBe(false);
+      for (const bad of [await idToken({ exp: 1 }), await idToken({ aud: 'other' }), await idToken({ nbf: Date.now() }), await idToken({ iss: 'https://other.myshopify.com/admin' }), await idToken({ dest: 'https://evil.example.com' }), await idToken({}, { alg: 'none' }), `${(await idToken()).slice(0, -3)}AAA`, 'x.y.z', ''])
+        expect((await state(bad)).status).toBe(401);
+    });
+
+    it('その画面から来た時は、インストールの画面を通らず、選んだアカウントにつながる', async () => {
+      const { installUrl } = await data(await call('/api/shopping/connection/install?account_id=a2', 'POST', { shop: SHOP }));
+      const start = await visit(new URL(installUrl).pathname + new URL(installUrl).search);
+      const authorize = new URL(start.headers.get('Location')!);
+      expect(authorize.origin + authorize.pathname).toBe(`https://${SHOP}/admin/oauth/authorize`);
+      const cookie = start.headers.get('Set-Cookie')!.split(';')[0]!;
+      const callback = async (shop: string) => (await visit(`/api/shopping/callback?${await signed({ shop, code: 'c', state: authorize.searchParams.get('state')!, timestamp: '2' })}`, cookie)).headers.get('Location');
+      expect(await callback('other.myshopify.com')).toContain('shopify=failed');
+      expect(await callback(SHOP)).toContain('shopify=done');
+      expect(d.raw.prepare('SELECT account_id FROM shopping_connections').all()).toEqual([{ account_id: 'a2' }]);
+      expect((await call('/api/shopping/connection/install?account_id=a', 'POST', { shop: 'evil.example.com' })).status).toBe(400);
+    });
+
+    it('外から開いた時は、つなぐお店を持って連携の画面へ進む', async () => {
+      expect((await visit(`/api/shopping/open?${await signed({ shop: SHOP, timestamp: '1' })}`)).headers.get('Location')).toBe(`https://admin.example.com/settings/connections?shopify_shop=${SHOP}`);
+    });
+  });
+
   it('ほかのアカウントでつないでいるお店は、取り上げない', async () => {
     await connect();
     expect(await connect('a2')).toContain('shopify=in_use');

@@ -17,6 +17,12 @@ export async function validShopifyQuery(params: URLSearchParams, secret: string)
   return same(Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join(''), given);
 }
 
+/** 管理画面の中の画面が送ってくる印（JWT）の署名。 */
+export async function validHs256(message: string, signature: string, secret: string): Promise<boolean> {
+  const digest = btoa(String.fromCharCode(...await hmac(secret, new TextEncoder().encode(message))));
+  return same(digest.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), signature);
+}
+
 /** Shopify からの合図の署名。受け取ったままの本文で確かめる。 */
 export async function validShopifyWebhook(body: Uint8Array<ArrayBuffer>, signature: string, secret: string): Promise<boolean> {
   return same(btoa(String.fromCharCode(...await hmac(secret, body))), signature);

@@ -94,6 +94,7 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
   exempt('/api/shopping/webhooks','public','Shopify の署名で確かめる合図の受け口'),
   exempt('/api/shopping/start','public','つなぎ始めの札で確かめる'),
   exempt('/api/shopping/open','public','Shopify の署名と札で確かめる'),
+  exempt('/api/shopping/embedded','public','Shopify の管理画面を開いている人の印（1分だけ使える署名）で確かめる'),
   exempt('/api/shopping/callback','public','Shopify の署名と札で確かめる'),
   exempt('/api/shopping','core','「設定」の連携に出す Shopify の接続。外部連携（Webhook）の画面とは別の機能で、routeで権限と所属を確かめる'),
   exempt('/api/ai-inputs','core','AIが用意した入力。店・画面の権限・機能の可否は入力ごとに検査する'),

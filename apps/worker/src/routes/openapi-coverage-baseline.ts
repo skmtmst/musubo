@@ -127,6 +127,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   "DELETE /api/shopping/connection",
   "GET /api/shopping/start",
   "GET /api/shopping/open",
+  "GET /api/shopping/embedded",
   "GET /api/shopping/callback",
   "POST /api/shopping/webhooks",
   "GET /api/liff/shopping/catalog",

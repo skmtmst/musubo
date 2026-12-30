@@ -32,7 +32,7 @@ const WAIT_CODES = ['stripe', 'shopify', 'uber-direct', 'hotpepper-beauty', 'epa
 export default function ConnectionsScreen() {
   usePageTitle('連携')
   usePageCrumbs([{ label: '設定', href: '/settings/customer-look' }])
-  const { selectedAccountId } = useAccount()
+  const { selectedAccountId, selectedAccount } = useAccount()
   const style = useAccountStyle(selectedAccountId)
   const restaurant = style.data?.style === 'restaurant'
   const store = useBookingMediaStoreSelection(restaurant ? selectedAccountId : null)
@@ -45,7 +45,8 @@ export default function ConnectionsScreen() {
   const search = useSearchParams()
   const returned = search.get('stripe')
   const returnedShop = search.get('shopify')
-  const [open, setOpen] = useState<string | null>(returned ? 'stripe' : returnedShop ? 'shopify' : search.get('open') === 'mail' ? 'mail' : null)
+  const linkShop = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.exec(search.get('shopify_shop') ?? '')?.[0] ?? null
+  const [open, setOpen] = useState<string | null>(returned ? 'stripe' : returnedShop || linkShop ? 'shopify' : search.get('open') === 'mail' ? 'mail' : null)
   const target = sites?.find((site) => site.code === open)
   const siteStates = sites ? Object.fromEntries(sites.map((site) => [site.code, siteState(site)]))
     : Object.fromEntries(SITE_CODES.map((code) => [code, failed || store.status === 'error' ? 'unknown' as const : store.status === 'ready' && !store.id ? 'off' as const : 'loading' as const]))
@@ -63,7 +64,7 @@ export default function ConnectionsScreen() {
   }
   const closeStripe = () => {
     setOpen(null)
-    if (returned || returnedShop) router.replace('/settings/connections', { scroll: false })
+    if (returned || returnedShop || linkShop) router.replace('/settings/connections', { scroll: false })
   }
   return (
     <SettingsPage layout="narrow-nav" title="連携" help="ほかのサービスとつなぎます。［連携］を押すと、つなぎ方を順に案内します。" navigation={<SettingsInnerNav inline />}>
@@ -72,7 +73,7 @@ export default function ConnectionsScreen() {
       {target && selectedAccountId ? <BookingSiteConnect key={target.code} accountId={selectedAccountId} storeId={store.id} site={target} onRefresh={refresh} onClose={() => setOpen(null)} /> : null}
       {open === 'mail' && selectedAccountId ? <MailConnect key={selectedAccountId} accountId={selectedAccountId} canManage={canManage} lockedReason={lockedReason ?? ''} onChanged={services.refresh} onClose={() => setOpen(null)} /> : null}
       {open === 'stripe' && stripe && selectedAccountId ? <StripeConnect accountId={selectedAccountId} connection={stripe} returned={returned} onChanged={services.refresh} onClose={closeStripe} /> : null}
-      {open === 'shopify' && shopify && selectedAccountId ? <ShopifyConnect accountId={selectedAccountId} connection={shopify} returned={returnedShop} onChanged={services.refresh} onClose={closeStripe} /> : null}
+      {open === 'shopify' && shopify && selectedAccountId ? <ShopifyConnect accountId={selectedAccountId} accountName={selectedAccount?.name ?? ''} shop={linkShop} connection={shopify} returned={returnedShop} onChanged={services.refresh} onClose={closeStripe} /> : null}
       {open === 'uber-direct' && uberDirect && selectedAccountId ? <UberDirectConnect accountId={selectedAccountId} connection={uberDirect} onChanged={services.refresh} onClose={() => setOpen(null)} /> : null}
     </SettingsPage>
   )

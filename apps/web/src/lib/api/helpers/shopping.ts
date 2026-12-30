@@ -23,7 +23,8 @@ const path = (accountId: string, tail = '') => `/api/shopping/connection${tail}?
 
 export const shoppingApi = {
   connection: (accountId: string) => fetchApi<{ success: true; data: ShoppingConnection }>(path(accountId)),
-  install: (accountId: string) => fetchApi<{ success: true; data: { installUrl: string } }>(path(accountId, '/install'), { method: 'POST' }),
+  /** shop は、Shopify の中の musubo の画面から来た時に、もう決まっているお店。 */
+  install: (accountId: string, shop?: string) => fetchApi<{ success: true; data: { installUrl: string } }>(path(accountId, '/install'), { method: 'POST', body: JSON.stringify(shop ? { shop } : {}) }),
   save: (accountId: string, body: { published: boolean; collectionId: string | null }) => fetchApi<{ success: true }>(path(accountId), { method: 'PUT', body: JSON.stringify(body) }),
   disconnect: (accountId: string) => fetchApi<{ success: true }>(path(accountId), { method: 'DELETE' }),
 }
