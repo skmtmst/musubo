@@ -5,6 +5,7 @@ const mail = vi.hoisted(() => ({ send: vi.fn(async () => {}) }));
 vi.mock('./plain-mail.js', () => ({ sendPlainMail: mail.send }));
 
 import { sendAlreadyRegisteredMail, sendPasswordResetMail } from './auth-mail.js';
+import { MAIL_LOGO_ROW } from './musubo-mail-layout.js';
 import { announcementMailHtml, supportReceiptMailHtml, supportReplyMailHtml, unfamiliarLoginMailHtml } from './musubo-notice-mails.js';
 import { sendOpsInviteMail } from './ops-invite-mail.js';
 import { sendStaffEmailChangeCompletedEmail, sendStaffEmailChangeConfirmEmail, sendStaffEmailChangeNoticeEmail } from './staff-invite.js';
@@ -47,7 +48,8 @@ describe('お知らせのメールの飾り', () => {
       supportReceiptMailHtml({ name: bad, followUp: true, rows: [{ label: '件名', value: bad }], body: bad, attachmentUrls: [] }),
     ]) {
       expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
-      expect(html).not.toContain('<img');
+      // 画像は公式のロゴだけ。
+      expect(html!.replace(MAIL_LOGO_ROW, '')).not.toContain('<img');
     }
     const html = supportReceiptMailHtml({ name: '見本', followUp: false, rows: [], body: '1.\n   字下げ', attachmentUrls: [] });
     expect(html).toContain('white-space:pre-wrap;">1.\n   字下げ</p>');
