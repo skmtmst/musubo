@@ -268,24 +268,32 @@ test('読み込み待ちが時間切れになった時、待機段階・未完�
       await assert.rejects(
         () => measureRoute(browser, baseUrl, '/hq/broadcasts/detail?case=networkidle', 1920, { timeoutMs: 400, side: 'head' }),
         error => {
+          assert.match(error.message, /例外=TimeoutError/)
           assert.match(error.message, /待機=通信の完了待ち \(waitForLoadState: networkidle\)/)
-          assert.match(error.message, /未完了通信\(1件\)=GET .*\/api\/hq\/broadcasts\/run-1\?id=bc-1/)
-          assert.match(error.message, /HTTP異常\(1件\)=503 GET .*\/api\/hq\/broadcasts\/audit\?token=%2A%2A%2A|HTTP異常\(1件\)=503 GET .*\/api\/hq\/broadcasts\/audit\?token=\*\*\*/)
-          assert.doesNotMatch(error.message, /secret-value/)
-          assert.match(error.message, /画面状態=/)
+          assert.match(error.message, /未完了通信\(1件\)=GET \/api\/hq\/broadcasts\/:id /)
+          assert.match(error.message, /HTTP異常\(1件\)=503 GET \/api\/hq\/broadcasts\/audit/)
+          assert.doesNotMatch(error.message, /secret-value|bc-1|run-1|127\.0\.0\.1/)
+          assert.match(error.message, /画面状態=path=\/hq\/broadcasts\/detail readyState=complete main=1 readyTargets=1 skeleton=1 loading=1 alert=0/)
           assert.equal(error.diagnosis.width, 1920)
           assert.equal(error.diagnosis.side, 'head')
+          assert.equal(error.diagnosis.route, '/hq/broadcasts/detail')
+          assert.equal(error.diagnosis.errorKind, 'TimeoutError')
           assert.equal(error.diagnosis.waitingFor, '通信の完了待ち (waitForLoadState: networkidle)')
           assert.equal(error.diagnosis.pendingRequests.length, 1)
-          assert.match(error.diagnosis.pendingRequests[0].url, /\/api\/hq\/broadcasts\/run-1\?id=bc-1$/)
+          assert.equal(error.diagnosis.pendingRequests[0].method, 'GET')
+          assert.equal(error.diagnosis.pendingRequests[0].path, '/api/hq/broadcasts/:id')
           assert.equal(error.diagnosis.httpErrors.length, 1)
           assert.equal(error.diagnosis.httpErrors[0].status, 503)
+          assert.equal(error.diagnosis.httpErrors[0].path, '/api/hq/broadcasts/audit')
+          assert.equal(error.diagnosis.screenState.path, '/hq/broadcasts/detail')
           assert.equal(error.diagnosis.screenState.hasMain, true)
           assert.equal(error.diagnosis.screenState.readyTargetsCount, 1)
-          assert.deepEqual(error.diagnosis.screenState.headings, ['一括配信の詳細'])
-          assert.ok(error.diagnosis.screenState.markers.some(marker => marker.startsWith('data-list-state=loading')))
-          assert.ok(error.diagnosis.screenState.markers.some(marker => marker.startsWith('[aria-busy="true"]')))
-          assert.match(error.diagnosis.screenState.textExcerpt, /配信結果を読み込み中/)
+          assert.equal(error.diagnosis.screenState.headingCount, 1)
+          assert.equal(error.diagnosis.screenState.skeletonCount, 1)
+          assert.equal(error.diagnosis.screenState.loadingCount, 1)
+          assert.equal('headings' in error.diagnosis.screenState, false)
+          assert.equal('textExcerpt' in error.diagnosis.screenState, false)
+          assert.equal('markers' in error.diagnosis.screenState, false)
           return true
         },
       )
@@ -296,13 +304,14 @@ test('読み込み待ちが時間切れになった時、待機段階・未完�
         () => measureRoute(browser, baseUrl, '/hq/broadcasts/detail?case=skeleton', 1920, { timeoutMs: 400, side: 'base' }),
         error => {
           assert.equal(error.diagnosis.side, 'base')
+          assert.equal(error.diagnosis.errorKind, 'TimeoutError')
           assert.equal(error.diagnosis.waitingFor, '本文の見出し・入力欄・数値の表示待ち (waitForFunction: main h1,main h2,main input,main [data-kpi-number])')
           assert.equal(error.diagnosis.failedRequests.length, 1)
-          assert.match(error.diagnosis.failedRequests[0].url, /\/api\/hq\/broadcasts\/pending$/)
+          assert.equal(error.diagnosis.failedRequests[0].path, '/api/hq/broadcasts/pending')
           assert.equal(error.diagnosis.screenState.hasMain, true)
           assert.equal(error.diagnosis.screenState.readyTargetsCount, 0)
-          assert.ok(error.diagnosis.screenState.markers.some(marker => marker.startsWith('[data-page-pending]')))
-          assert.match(error.diagnosis.screenState.textExcerpt, /詳細を準備しています/)
+          assert.equal(error.diagnosis.screenState.skeletonCount, 1)
+          assert.equal(error.diagnosis.screenState.loadingCount, 1)
           return true
         },
       )
@@ -312,11 +321,12 @@ test('読み込み待ちが時間切れになった時、待機段階・未完�
       await assert.rejects(
         () => measureRoute(browser, baseUrl, '/hq/broadcasts/detail?case=goto', 1920, { timeoutMs: 400, side: 'head' }),
         error => {
+          assert.equal(error.diagnosis.errorKind, 'TimeoutError')
           assert.equal(error.diagnosis.waitingFor, 'ページの初期読み込み (openPage / page.goto)')
           assert.equal(error.diagnosis.pendingRequests.length, 1)
-          assert.match(error.diagnosis.pendingRequests[0].url, /\/assets\/blocking\.png$/)
+          assert.equal(error.diagnosis.pendingRequests[0].path, '/assets/:id')
           assert.equal(error.diagnosis.screenState.hasMain, true)
-          assert.match(error.diagnosis.screenState.textExcerpt, /初期資産を取得中/)
+          assert.equal(error.diagnosis.screenState.skeletonCount, 1)
           return true
         },
       )
@@ -363,17 +373,241 @@ test('CLI の測定失敗で 1920 /hq/broadcasts/detail の診断を JSON と標
       assert.ok(failedRun, '測定失敗時は終了コード1で失敗する')
       assert.equal(failedRun.code, 1, failedRun.stderr)
       assert.equal(hits, 4, '4幅それぞれ1回だけ測定し再試行しない')
-      assert.match(failedRun.stderr, /測定失敗 1920 \/hq\/broadcasts\/detail .*待機=画面到達とエラー境界の確認/)
-      assert.match(failedRun.stderr, /HTTP異常\(1件\)=502 GET .*\/api\/hq\/broadcasts\/summary/)
-      assert.match(failedRun.stderr, /画面状態=/)
+      assert.match(failedRun.stderr, /測定失敗 1920 \/hq\/broadcasts\/detail 例外=ErrorBoundaryError .*待機=画面到達とエラー境界の確認/)
+      assert.match(failedRun.stderr, /HTTP異常\(1件\)=502 GET \/api\/hq\/broadcasts\/summary/)
+      assert.match(failedRun.stderr, /画面状態=path=\/hq\/broadcasts\/detail/)
       const parsed = JSON.parse(readFileSync(outJson, 'utf8'))
       const scope = parsed['1920 /hq/broadcasts/detail']
       assert.equal(scopeFailed(scope), true)
       assert.match(scope.error, /待機=画面到達とエラー境界の確認/)
       assert.equal(scope.diagnosis.width, 1920)
       assert.equal(scope.diagnosis.route, '/hq/broadcasts/detail')
+      assert.equal(scope.diagnosis.errorKind, 'ErrorBoundaryError')
       assert.equal(scope.diagnosis.httpErrors[0].status, 502)
-      assert.deepEqual(scope.diagnosis.screenState.headings, ['一括配信の詳細'])
+      assert.equal(scope.diagnosis.httpErrors[0].path, '/api/hq/broadcasts/summary')
+      assert.equal(scope.diagnosis.screenState.headingCount, 1)
+      assert.equal(scope.diagnosis.screenState.alertCount, 1)
+    })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('診断記録のカナリア試験：氏名・メール・電話・Bearer・token・signature・userinfo が stdout・stderr・JSON のどこにも出ない', async () => {
+  const { sanitizeDiagnosticUrl } = await import('./route-load-diagnosis.mjs')
+  const { measureGapRoute } = await import('./blank-gap.mjs')
+
+  const canaries = [
+    '山田花子',
+    'CANARY_PERSON_NAME',
+    'hanako.canary@example.test',
+    '090-9876-5432',
+    'CANARY_BEARER_9911',
+    'CANARY_TOKEN_8822',
+    'CANARY_SIGNATURE_7733',
+    'canaryuser',
+    'CANARY_USERINFO_6644',
+  ]
+
+  const sanitizedDirect = sanitizeDiagnosticUrl(
+    'https://canaryuser:CANARY_USERINFO_6644@example.test/friends/hanako.canary@example.test/090-9876-5432?token=CANARY_TOKEN_8822&signature=CANARY_SIGNATURE_7733&auth=Bearer%20CANARY_BEARER_9911#山田花子',
+  )
+  assert.equal(sanitizedDirect, '/friends/:id/:id')
+  for (const canary of canaries) {
+    assert.equal(sanitizedDirect.includes(canary), false, `URL正規化にカナリア値が残らない: ${canary}`)
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), 'v8-canary-diag-'))
+  const defectsJson = join(dir, 'defects.json')
+  const gapJson = join(dir, 'gap.json')
+  const execFileAsync = promisify(execFile)
+  try {
+    await withDiagnosticServer((req, res) => {
+      const url = new URL(req.url, 'http://127.0.0.1')
+      if (url.pathname.startsWith('/hq/broadcasts/detail') || url.pathname.startsWith('/friends/')) {
+        const shouldHang = url.searchParams.get('hang') === '1'
+        const cleanOrigin = `http://${req.headers.host}`
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+        res.end(`<!doctype html><html lang="ja"><head><title>山田花子 hanako.canary@example.test</title></head><body>
+          <main>
+            <h1>山田花子 CANARY_PERSON_NAME</h1>
+            <h2>連絡先 hanako.canary@example.test / 090-9876-5432</h2>
+            <div data-list-state="CANARY_TOKEN_8822" data-target-missing="CANARY_SIGNATURE_7733" aria-busy="true">090-9876-5432 Bearer CANARY_BEARER_9911</div>
+            <div role="alert">画面を表示できませんでした 山田花子 hanako.canary@example.test Bearer CANARY_BEARER_9911</div>
+            <img src="http://canaryuser:CANARY_USERINFO_6644@${req.headers.host}/assets/CANARY_PERSON_NAME.png?token=CANARY_TOKEN_8822&signature=CANARY_SIGNATURE_7733#CANARY_BEARER_9911" alt="" />
+          </main>
+          <script>
+            const origin = ${JSON.stringify(cleanOrigin)};
+            console.error('console leak 山田花子 hanako.canary@example.test 090-9876-5432 Bearer CANARY_BEARER_9911 token=CANARY_TOKEN_8822 signature=CANARY_SIGNATURE_7733 canaryuser:CANARY_USERINFO_6644');
+            fetch(origin + '/api/friends/hanako.canary@example.test?token=CANARY_TOKEN_8822&signature=CANARY_SIGNATURE_7733#CANARY_BEARER_9911').catch(() => {});
+            fetch(origin + '/api/hq/broadcasts/CANARY_PERSON_NAME?phone=090-9876-5432&auth=Bearer+CANARY_BEARER_9911').catch(() => {});
+            if (${JSON.stringify(shouldHang)}) {
+              fetch(origin + '/api/events/CANARY_PERSON_NAME?token=CANARY_TOKEN_8822&signature=CANARY_SIGNATURE_7733#CANARY_BEARER_9911').catch(() => {});
+            }
+            queueMicrotask(() => {
+              throw new Error('Authorization: Bearer CANARY_BEARER_9911 / 山田花子 / hanako.canary@example.test / 090-9876-5432 / token=CANARY_TOKEN_8822 / signature=CANARY_SIGNATURE_7733 / canaryuser:CANARY_USERINFO_6644');
+            });
+          </script>
+        </body></html>`)
+        return
+      }
+      if (url.pathname.startsWith('/api/friends/')) {
+        res.writeHead(503, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ detail: 'Bearer CANARY_BEARER_9911 hanako.canary@example.test' }))
+        return
+      }
+      if (url.pathname.startsWith('/api/hq/broadcasts/')) {
+        req.socket.destroy()
+        return
+      }
+      if (url.pathname.startsWith('/api/events/')) {
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+        return
+      }
+      res.writeHead(404)
+      res.end('not found')
+    }, async baseUrl => {
+      const host = new URL(baseUrl).host
+      const authBaseUrl = `http://canaryuser:CANARY_USERINFO_6644@${host}`
+      const browser = await connectGuardBrowser()
+      try {
+        let directDefectsError = null
+        try {
+          await measureRoute(
+            browser,
+            authBaseUrl,
+            '/friends/CANARY_PERSON_NAME?hang=1&token=CANARY_TOKEN_8822&signature=CANARY_SIGNATURE_7733&email=hanako.canary@example.test',
+            1152,
+            { timeoutMs: 400, side: 'head' },
+          )
+        } catch (err) {
+          directDefectsError = err
+        }
+        assert.ok(directDefectsError?.diagnosis)
+
+        let directGapError = null
+        try {
+          await measureGapRoute(
+            browser,
+            authBaseUrl,
+            '/friends/CANARY_PERSON_NAME?hang=1&token=CANARY_TOKEN_8822&signature=CANARY_SIGNATURE_7733',
+            1152,
+            { timeoutMs: 400, side: 'head' },
+          )
+        } catch (err) {
+          directGapError = err
+        }
+        assert.ok(directGapError?.diagnosis)
+
+        const directOutputs = [
+          directDefectsError.message,
+          JSON.stringify(directDefectsError.diagnosis),
+          directGapError.message,
+          JSON.stringify(directGapError.diagnosis),
+        ].join('\n')
+        for (const canary of canaries) {
+          assert.equal(directOutputs.includes(canary), false, `直接診断出力にカナリア値が残らない: ${canary}`)
+        }
+        assert.equal(directDefectsError.diagnosis.route, '/friends/:id')
+        assert.equal(directDefectsError.diagnosis.errorKind, 'TimeoutError')
+        assert.equal(directDefectsError.diagnosis.pendingRequests[0].path, '/api/events/:id')
+        assert.ok(directDefectsError.diagnosis.counts.pageErrors >= 1)
+        assert.ok(directDefectsError.diagnosis.counts.consoleErrors >= 1)
+        assert.ok(directDefectsError.diagnosis.counts.httpErrors >= 1)
+        assert.ok(directDefectsError.diagnosis.httpErrors.some(item => item.path === '/assets/:id'))
+        assert.ok(directDefectsError.diagnosis.httpErrors.some(item => item.path === '/api/friends/:id'))
+        assert.equal(directGapError.diagnosis.route, '/friends/:id')
+        assert.equal(directGapError.diagnosis.errorKind, 'TimeoutError')
+        assert.equal(directGapError.diagnosis.pendingRequests[0].path, '/api/events/:id')
+      } finally {
+        await browser.close()
+      }
+
+      let defectsRun = null
+      try {
+        await execFileAsync(
+          process.execPath,
+          ['apps/web/scripts/v8-guard/layout-defects.mjs', authBaseUrl, defectsJson, '--route', '/hq/broadcasts/detail'],
+          { timeout: 60_000 },
+        )
+      } catch (err) {
+        defectsRun = err
+      }
+      assert.ok(defectsRun, 'layout-defects CLI は失敗時に終了コード1を返す')
+      assert.equal(defectsRun.code, 1)
+
+      let gapFailedRun = null
+      await withDiagnosticServer((req, res) => {
+        const u = new URL(req.url, 'http://127.0.0.1')
+        if (u.pathname === '/hq/broadcasts/detail') {
+          const cleanOrigin = `http://${req.headers.host}`
+          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+          res.end(`<!doctype html><html lang="ja"><head><title>山田花子 hanako.canary@example.test</title></head><body>
+            <main><h1>山田花子 090-9876-5432</h1></main>
+            <script>
+              const origin = ${JSON.stringify(cleanOrigin)};
+              console.error('Bearer CANARY_BEARER_9911 hanako.canary@example.test 090-9876-5432 token=CANARY_TOKEN_8822 signature=CANARY_SIGNATURE_7733');
+              fetch(origin + '/api/friends/hanako.canary@example.test?token=CANARY_TOKEN_8822&signature=CANARY_SIGNATURE_7733').catch(() => {});
+              history.replaceState(null, '', '/login/CANARY_PERSON_NAME?token=CANARY_TOKEN_8822&signature=CANARY_SIGNATURE_7733&email=hanako.canary@example.test#CANARY_BEARER_9911');
+              queueMicrotask(() => { throw new Error('Bearer CANARY_BEARER_9911 山田花子'); });
+            </script>
+          </body></html>`)
+          return
+        }
+        if (u.pathname.startsWith('/api/friends/')) {
+          res.writeHead(503, { 'content-type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ detail: 'CANARY_TOKEN_8822' }))
+          return
+        }
+        res.writeHead(404)
+        res.end('not found')
+      }, async mismatchBaseUrl => {
+        const mismatchHost = new URL(mismatchBaseUrl).host
+        try {
+          await execFileAsync(
+            process.execPath,
+            [
+              'apps/web/scripts/v8-guard/blank-gap.mjs',
+              `http://canaryuser:CANARY_USERINFO_6644@${mismatchHost}`,
+              gapJson,
+              '--route',
+              '/hq/broadcasts/detail',
+            ],
+            { timeout: 60_000 },
+          )
+        } catch (err) {
+          gapFailedRun = err
+        }
+      })
+      assert.ok(gapFailedRun, 'blank-gap CLI は到達不一致時に終了コード1を返す')
+      assert.equal(gapFailedRun.code, 1)
+
+      const combinedOutputs = [
+        defectsRun.stdout ?? '',
+        defectsRun.stderr ?? '',
+        readFileSync(defectsJson, 'utf8'),
+        gapFailedRun.stdout ?? '',
+        gapFailedRun.stderr ?? '',
+        readFileSync(gapJson, 'utf8'),
+      ].join('\n')
+
+      for (const canary of canaries) {
+        assert.equal(combinedOutputs.includes(canary), false, `CLI の stdout/stderr/JSON にカナリア値が残らない: ${canary}`)
+      }
+
+      const parsedDefects = JSON.parse(readFileSync(defectsJson, 'utf8'))
+      const scope1920 = parsedDefects['1920 /hq/broadcasts/detail']
+      assert.equal(scope1920.diagnosis.route, '/hq/broadcasts/detail')
+      assert.equal(scope1920.diagnosis.waitingFor, '画面到達とエラー境界の確認')
+      assert.ok(['PageRuntimeError', 'ErrorBoundaryError'].includes(scope1920.diagnosis.errorKind))
+      assert.ok(scope1920.diagnosis.counts.httpErrors >= 1)
+      assert.ok(scope1920.diagnosis.counts.consoleErrors >= 1)
+
+      const parsedGap = JSON.parse(readFileSync(gapJson, 'utf8'))
+      const gapScope1152 = parsedGap['1152 /hq/broadcasts/detail']
+      assert.equal(gapScope1152.diagnosis.route, '/hq/broadcasts/detail')
+      assert.equal(gapScope1152.diagnosis.errorKind, 'RouteMismatchError')
+      assert.equal(gapScope1152.diagnosis.screenState.path, '/login/:id')
     })
   } finally {
     rmSync(dir, { recursive: true, force: true })

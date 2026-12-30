@@ -80,7 +80,13 @@ export async function openPage(browser, { baseUrl, route, width, height = 900, m
       new URL(route, baseUrl).toString(),
       gotoTimeout != null ? { timeout: gotoTimeout } : undefined,
     )
-    if (requireSuccess && (!response || !response.ok())) throw new Error(`指定画面のHTTP応答が正常ではありません: ${response?.status() ?? 'なし'}`)
+    if (requireSuccess && (!response || !response.ok())) {
+      const status = response?.status() ?? null
+      const httpError = new Error(`指定画面のHTTP応答が正常ではありません: ${status ?? 'なし'}`)
+      httpError.diagnosticKind = 'HttpStatusError'
+      if (Number.isInteger(status)) httpError.httpStatus = status
+      throw httpError
+    }
     if (stable) {
       await page.addStyleTag({
         /*

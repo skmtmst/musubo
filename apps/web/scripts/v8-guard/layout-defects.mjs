@@ -8,7 +8,7 @@ import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ROUTES, WIDTHS, openPage } from './browser-env.mjs'
-import { DEFAULT_ROUTE_TIMEOUT_MS, createRouteLoadTracker, waitForFontsReady } from './route-load-diagnosis.mjs'
+import { DEFAULT_ROUTE_TIMEOUT_MS, createDiagnosticStageError, createRouteLoadTracker, sanitizeDiagnosticUrl, waitForFontsReady } from './route-load-diagnosis.mjs'
 import scanLayoutDefects from './layout-defects-browser.mjs'
 import scanPendec2Rules from './pendec2-rules-browser.mjs'
 import scanOwnerRules from './owner-rules-browser.mjs'
@@ -51,7 +51,7 @@ export async function measurePage(page) {
 export { DEFAULT_ROUTE_TIMEOUT_MS }
 export async function measureRoute(browser, baseUrl, route, width, { timeoutMs = DEFAULT_ROUTE_TIMEOUT_MS, side = 'head' } = {}) {
   let page
-  const errors = []
+  let pageErrorCount = 0
   const tracker = createRouteLoadTracker({ baseUrl, route, width, side })
   try {
     tracker.setStage('ページの初期読み込み (openPage / page.goto)')
@@ -66,7 +66,7 @@ export async function measureRoute(browser, baseUrl, route, width, { timeoutMs =
       onPageCreated: created => tracker.attach(created),
       onOpenError: failedPage => tracker.captureScreenState(failedPage),
       onPageError: e => {
-        errors.push(e.message)
+        pageErrorCount += 1
         tracker.recordPageError(e)
       },
       requireSuccess: true,
@@ -83,7 +83,15 @@ export async function measureRoute(browser, baseUrl, route, width, { timeoutMs =
     tracker.setStage('フォントの読み込み待ち (document.fonts.ready)')
     await waitForFontsReady(page, timeoutMs)
     tracker.setStage('画面到達とエラー境界の確認')
-    if (new URL(page.url()).pathname !== new URL(route, baseUrl).pathname || errors.length || (await page.locator('body').innerText()).includes('画面を表示できませんでした')) throw new Error(errors.join('; ') || '指定画面を開けませんでした')
+    if (new URL(page.url()).pathname !== new URL(route, baseUrl).pathname) {
+      throw createDiagnosticStageError('RouteMismatchError')
+    }
+    if (pageErrorCount > 0) {
+      throw createDiagnosticStageError('PageRuntimeError')
+    }
+    if ((await page.locator('body').innerText()).includes('画面を表示できませんでした')) {
+      throw createDiagnosticStageError('ErrorBoundaryError')
+    }
     tracker.setStage('画面崩れの計測 (measurePage)')
     return await measurePage(page)
   } catch (error) {
@@ -135,7 +143,7 @@ async function run() {
       } catch (error) {
         bad++
         results[`${width} ${route}`] = error.diagnosis ? { error: error.message, diagnosis: error.diagnosis } : { error: error.message }
-        console.error('測定失敗', width, route, error.message)
+        console.error('測定失敗', width, sanitizeDiagnosticUrl(route), error.message)
       }
       finally { await page?.close() }
     }
