@@ -326,7 +326,7 @@ function SuspendedSupportWorkspace({ children }: { children: React.ReactNode }) 
             <div className={`${styles.content} ${styles.contentFull} flex min-h-full flex-col`}>
               <div className="flex min-h-full flex-1 flex-col gap-4">
                 <div data-design-node="MdTiR">
-                  <NoteBar tone="danger">
+                  <NoteBar tone="danger" statusWord="caution">
                     ご契約の利用が停止されています。この画面の「お問い合わせ」と、運営からのお知らせだけご利用いただけます。他の機能は復帰後に使えるようになります。
                   </NoteBar>
                 </div>
