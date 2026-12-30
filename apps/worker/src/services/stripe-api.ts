@@ -197,7 +197,8 @@ export interface StripeInvoice {
     amount?: number;
     metadata?: Record<string, string> | null;
     description: string | null;
-    price?: { recurring?: { interval?: string | null } | null } | null;
+    price?: { product?: string | { id: string } | null; recurring?: { interval?: string | null } | null } | null;
+    pricing?: { price_details?: { product?: string | null } | null } | null;
     period?: { start: number; end: number } | null;
   }> };
 }
@@ -257,6 +258,21 @@ export interface MusuboSubscriptionInput {
   unitAmountYen: number;
   firstChargeDateJst: string;
   idempotencyKey: string;
+  /** 月払いだけ。追加の料金を同じ契約の2つめの項目に入れ、請求を1件にする。 */
+  options?: { productId: string; unitAmountYen: number };
+}
+
+/** LINEの料金と、いっしょに請求する追加の料金。 */
+const recurringItems = (input: Pick<MusuboSubscriptionInput, 'productId' | 'unitAmountYen' | 'interval' | 'options'>) =>
+  [input, ...(input.options ? [input.options] : [])].map((item) => ({ price_data: {
+    currency: 'jpy', product: item.productId, unit_amount: item.unitAmountYen,
+    tax_behavior: 'inclusive', recurring: { interval: input.interval },
+  }, quantity: 1 }));
+
+function validOptions(input: Pick<MusuboSubscriptionInput, 'productId' | 'purpose' | 'interval' | 'options'>): boolean {
+  return !input.options || (input.purpose === 'core' && input.interval === 'month'
+    && /^prod_[A-Za-z0-9]+$/.test(input.options.productId) && input.options.productId !== input.productId
+    && Number.isSafeInteger(input.options.unitAmountYen) && input.options.unitAmountYen >= 0);
 }
 
 function validMusuboSubscription(input: MusuboSubscriptionInput): void {
@@ -267,6 +283,7 @@ function validMusuboSubscription(input: MusuboSubscriptionInput): void {
     || !['month', 'year'].includes(input.interval)
     || !Number.isSafeInteger(input.unitAmountYen) || input.unitAmountYen < 0
     || !/^\d{4}-\d{2}-\d{2}$/.test(input.firstChargeDateJst)
+    || !validOptions(input)
     || !input.idempotencyKey || input.idempotencyKey.length > 255) {
     throw new RangeError('Invalid musubo subscription request');
   }
@@ -383,7 +400,7 @@ export const stripeApi = {
     customer: customerId, status: 'all', limit: 100, starting_after: startingAfter,
   }, { fetchImpl }),
 
-  /** 年払いの基本料金と月払いのオプションは別契約にし、同じ無料期間終了日で開始する。 */
+  /** 年払いの基本料金と月払いのオプションは別契約、月払い同士は1つの契約にし、無料期間終了日で開始する。 */
   createMusuboSubscription: (
     env: StripeEnv,
     input: MusuboSubscriptionInput,
@@ -397,11 +414,8 @@ export const stripeApi = {
       payment_behavior: 'default_incomplete',
       trial_end: trialEndEpoch,
       trial_settings: { end_behavior: { missing_payment_method: 'create_invoice' } },
-      items: [{ price_data: {
-        currency: 'jpy', product: input.productId, unit_amount: input.unitAmountYen,
-        tax_behavior: 'inclusive', recurring: { interval: input.interval },
-      }, quantity: 1 }],
-      metadata: { tenant_id: input.tenantId, purpose: `musubo_${input.purpose}` },
+      items: recurringItems(input),
+      metadata: { tenant_id: input.tenantId, purpose: `musubo_${input.purpose}`, ...(input.options ? { includes_options: '1' } : {}) },
     }, { fetchImpl, idempotencyKey: input.idempotencyKey });
   },
 
@@ -409,7 +423,7 @@ export const stripeApi = {
   createMusuboResumptionSubscription: (env: StripeEnv, input: {
     customerId: string; tenantId: string; productId: string; purpose: 'core' | 'options';
     interval: 'month' | 'year'; unitAmountYen: number; generation: number;
-    chargeAtEpoch?: number; idempotencyKey: string;
+    chargeAtEpoch?: number; idempotencyKey: string; options?: MusuboSubscriptionInput['options'];
   }, fetchImpl?: typeof fetch) => {
     if (!/^cus_[A-Za-z0-9]+$/.test(input.customerId)
       || !/^prod_[A-Za-z0-9]+$/.test(input.productId) || !input.tenantId.trim()
@@ -417,6 +431,7 @@ export const stripeApi = {
       || !Number.isSafeInteger(input.unitAmountYen) || input.unitAmountYen < 0
       || (input.chargeAtEpoch !== undefined && (!Number.isSafeInteger(input.chargeAtEpoch)
         || input.chargeAtEpoch <= Math.floor(Date.now() / 1000)))
+      || !validOptions(input)
       || !input.idempotencyKey || input.idempotencyKey.length > 255) {
       throw new RangeError('Invalid musubo resumption subscription request');
     }
@@ -426,10 +441,8 @@ export const stripeApi = {
       payment_behavior: input.chargeAtEpoch ? 'default_incomplete' : 'error_if_incomplete',
       ...(input.chargeAtEpoch ? { trial_end: input.chargeAtEpoch,
         trial_settings: { end_behavior: { missing_payment_method: 'create_invoice' } } } : {}),
-      items: [{ price_data: { currency: 'jpy', product: input.productId,
-        unit_amount: input.unitAmountYen, tax_behavior: 'inclusive',
-        recurring: { interval: input.interval } }, quantity: 1 }],
-      metadata: { tenant_id: input.tenantId, purpose: `musubo_${input.purpose}`,
+      items: recurringItems(input),
+      metadata: { tenant_id: input.tenantId, purpose: `musubo_${input.purpose}`, ...(input.options ? { includes_options: '1' } : {}),
         resumption_generation: String(input.generation) },
     }, { fetchImpl, idempotencyKey: input.idempotencyKey });
   },

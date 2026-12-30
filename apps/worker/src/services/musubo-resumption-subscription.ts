@@ -1,4 +1,5 @@
-import { stripeApi, type StripeEnv, type StripeSubscription } from './stripe-api.js';
+import { isCombinedContract, matchesRecurringTerms } from './musubo-contract-items.js';
+import { stripeApi, type MusuboSubscriptionInput, type StripeEnv, type StripeSubscription } from './stripe-api.js';
 
 export interface ResumptionSubscriptionInput {
   customerId: string;
@@ -9,6 +10,8 @@ export interface ResumptionSubscriptionInput {
   unitAmountYen: number;
   generation: number;
   chargeAtEpoch?: number;
+  /** 月払いで、同じ日に請求する追加の料金。 */
+  options?: MusuboSubscriptionInput['options'];
 }
 
 export interface ResumptionPaymentState {
@@ -46,15 +49,10 @@ export async function getMusuboResumptionPaymentState(env: StripeEnv, customerId
 }
 
 function matches(subscription: StripeSubscription, input: ResumptionSubscriptionInput): boolean {
-  const price = subscription.items?.data?.[0]?.price;
   return subscription.customer === input.customerId
     && subscription.metadata?.tenant_id === input.tenantId
-    && subscription.metadata?.purpose === `musubo_${input.purpose}`
     && subscription.metadata?.resumption_generation === String(input.generation)
-    && subscription.items?.data?.length === 1
-    && price?.product === input.productId && price.unit_amount === input.unitAmountYen
-    && price.currency === 'jpy' && price.tax_behavior === 'inclusive'
-    && price.recurring?.interval === input.interval;
+    && matchesRecurringTerms(subscription, input);
 }
 
 /** A generation is stable across retries even after Stripe's idempotency cache expires. */
@@ -88,12 +86,13 @@ export async function ensureMusuboResumptionSubscription(env: StripeEnv,
   if (input.chargeAtEpoch && subscription.trial_end !== input.chargeAtEpoch) {
     throw new Error('Prepaid coverage deadline did not match the new Stripe contract');
   }
-  if (!input.chargeAtEpoch && input.unitAmountYen > 0) {
+  const dueYen = input.unitAmountYen + (isCombinedContract(subscription) ? input.options!.unitAmountYen : 0);
+  if (!input.chargeAtEpoch && dueYen > 0) {
     if (!subscription.latest_invoice) throw new Error('Immediate resumption invoice is unavailable');
     const invoice = await stripeApi.retrieveInvoice(env, subscription.latest_invoice);
     if (invoice.status !== 'paid' || invoice.customer !== input.customerId
       || invoice.subscription !== subscription.id || invoice.currency !== 'jpy'
-      || invoice.amount_paid !== input.unitAmountYen) {
+      || invoice.amount_paid !== dueYen) {
       throw new Error('Immediate resumption payment is not confirmed');
     }
   }

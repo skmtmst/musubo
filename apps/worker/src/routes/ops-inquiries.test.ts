@@ -270,6 +270,24 @@ describe('メールで届いた物', () => {
     expect((await list('spam'))[0].lead.spamReason).toBe('差出人が本物か確かめられない');
     expect(sent).toHaveLength(1);
   });
+  it.each([
+    ['ARC の行だけに結果がある', null, ['ARC-Seal: i=1; a=rsa-sha256; d=cloudflare-email.net', `ARC-Authentication-Results: i=1; ${PASS}; arc=none smtp.remote-ip=192.0.2.1`]],
+    ['署名の頭が引用符で囲まれている', PASS.replace('header.d=example.com', 'header.d=example.com header.s=s1 header.b="aB/9+x=="'), []],
+  ])('Cloudflare の書き方が違っても、本物は疑いに入れない（%s）', async (_name, auth, headers) => {
+    await mail({ auth, headers });
+    expect(await list()).toHaveLength(1);
+    expect(await list('spam')).toHaveLength(0);
+  });
+  it.each([
+    ['Cloudflare の ARC に結果が無い', null, ['ARC-Authentication-Results: i=2; mx.cloudflare.net; arc=none', `Authentication-Results: ${PASS}`]],
+    ['Cloudflare の不合格の下', 'mx.cloudflare.net; dmarc=fail header.from=example.com', [`ARC-Authentication-Results: i=1; ${PASS}`]],
+    ['別のサーバーの ARC', null, [`ARC-Authentication-Results: i=1; ${PASS.replace('mx.cloudflare.net;', 'mail.evil.example;')}`]],
+    ['署名の頭に似せた合格', 'mx.cloudflare.net; spf=fail smtp.mailfrom="a header.b=;dmarc=pass header.from=example.com "@evil.example', []],
+  ])('送り主が書き足した合格は、本物の印にしない（%s）', async (_name, auth, headers) => {
+    await mail({ auth, headers });
+    expect(await list()).toHaveLength(0);
+    expect(await list('spam')).toHaveLength(1);
+  });
   it('相手の番号に改行が入っていても、送るメールのヘッダーに載せない', async () => {
     await mail({ id: '=?utf-8?q?<a@b>=0D=0ABcc:_v@v.com?=' });
     expect(sent).toHaveLength(1);

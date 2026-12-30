@@ -6,7 +6,7 @@ import type { WorkerBindings } from '../worker-bindings.js';
 
 const ensureSubscription = vi.hoisted(() => vi.fn(async (_env: unknown, input: {
   purpose: 'core' | 'options'; unitAmountYen: number;
-}) => ({ id: input.purpose === 'core' ? 'sub_core' : 'sub_options' })));
+}) => ({ id: input.purpose === 'core' ? 'sub_core' : 'sub_options', metadata: { purpose: `musubo_${input.purpose}` } })));
 vi.mock('./musubo-subscription-reconciliation.js', () => ({
   ensureMusuboSubscription: ensureSubscription,
 }));
