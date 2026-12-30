@@ -226,6 +226,8 @@ describe('運営からの返信', () => {
     sendFails = true;
     await request(`/api/ops/support/tickets/${id}/reply`, json({ body: '返信A' }));
     sendFails = false;
+    // 返信と下書きの時刻が同じミリ秒にならないようにする。
+    await new Promise((done) => { setTimeout(done, 5); });
     await request(`/api/ops/support/tickets/${id}/draft`, json({ body: '別の文B' }, 'PUT'));
     await new Promise((done) => { setTimeout(done, 5); });
     await mail({ subject: '（#MB-0001）', body: 'まだですか' });
