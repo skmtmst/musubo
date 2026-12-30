@@ -38,8 +38,8 @@ export async function customerDeletionPending(db: D1Database, friendId: string |
 }
 
 /** 値はバインドし、SQL の識別子は確認済みスキーマの関係一覧だけから取る。 */
-export function friendDeletionCondition(table: string, seen = new Set<string>()): string {
-  if (CUSTOMER_REWARD_TABLES.has(table)) return '0';
+export function friendDeletionCondition(table: string, seen = new Set<string>(), preserveRewards = true): string {
+  if (preserveRewards && CUSTOMER_REWARD_TABLES.has(table)) return '0';
   if (table === 'friends') return '"friends".id = ?1';
   if (seen.has(table) || !graph[table]) return '0';
   const next = new Set(seen).add(table);
@@ -49,7 +49,7 @@ export function friendDeletionCondition(table: string, seen = new Set<string>())
   for (const ref of rel.references) {
     // 顧客自身の成果・帰属は紹介者のデータと区別し、参照だけを最後の原子的 batch で外す。
     if (ref.parent === 'affiliates' && ['conversion_events', 'affiliate_attribution_decisions'].includes(table)) continue;
-    const inner = friendDeletionCondition(ref.parent, next);
+    const inner = friendDeletionCondition(ref.parent, next, preserveRewards);
     if (inner !== '0') conditions.push(`EXISTS (SELECT 1 FROM ${q(ref.parent)} WHERE ${inner} AND ${ref.columns.map(col => `${q(ref.parent)}.${q(col.parentColumn)} = ${q(table)}.${q(col.column)}`).join(' AND ')})`);
   }
   return conditions.length ? `(${conditions.join(' OR ')})` : '0';
@@ -65,11 +65,13 @@ const responseConditions: Record<string, string> = {
     AND c.idempotency_key = form_submit_outbox.idempotency_key)`,
   form_capacity_claims: 'submission_id = ?1',
 };
-function conditionsFor(target: DeletionTarget, identityColumn: FriendIdentityColumn): Record<string, string> {
+function conditionsFor(target: DeletionTarget, identityColumn: FriendIdentityColumn, preserveRewards: boolean): Record<string, string> {
   if (target.kind === 'form_response') return responseConditions;
-  const result = Object.fromEntries(Object.keys(graph).map(table => [table, friendDeletionCondition(table)]).filter(([,condition])=>condition!=='0'));
-  Object.assign(result, customerRewardConditions());
-  for (const table of ['ad_conversion_event_accounts', 'ad_event_mapping_dispatches']) result[table] = 'conversion_event_id IN (SELECT id FROM conversion_events WHERE friend_id=?1)';
+  const result = Object.fromEntries(Object.keys(graph).map(table => [table, friendDeletionCondition(table, new Set(), preserveRewards)]).filter(([,condition])=>condition!=='0'));
+  if (preserveRewards) {
+    Object.assign(result, customerRewardConditions());
+    for (const table of ['ad_conversion_event_accounts', 'ad_event_mapping_dispatches']) result[table] = 'conversion_event_id IN (SELECT id FROM conversion_events WHERE friend_id=?1)';
+  }
   // 本人の別名は消し、押印・使用の監査は保持する。他店に残る同じ会員の別名は巻き込まない。
   result.visit_stamp_holder_aliases = `tenant_id=(SELECT tenant_id FROM line_accounts WHERE id=?3) AND alias_kind='friend' AND alias_id=?1`;
   result.event_booking_transition_runs = `line_account_id IS ?3 AND (json_extract(input_snapshot,'$.friendId')=?1 OR json_extract(input_snapshot,'$.recipient')=?2)`;
@@ -112,7 +114,10 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
     .bind(target.id,target.lineUserId ?? null,target.accountId).first()) {
     throw new DeletionFailure(409, 'deletion_identity_conflict');
   }
-  const conditions = conditionsFor(target, identityColumn);
+  // 紹介者本人の削除は既存の経路を保つ。顧客の成果を残す処理と混ぜない。
+  const deletingAffiliate = target.kind === 'friend_data' && !!await db.prepare('SELECT 1 FROM affiliates WHERE friend_id=? LIMIT 1').bind(target.id).first();
+  const preserveRewards = target.kind === 'friend_data' && !deletingAffiliate;
+  const conditions = conditionsFor(target, identityColumn, preserveRewards);
   const params = target.kind === 'friend_data' ? [target.id, target.lineUserId ?? '', target.accountId] : [target.id];
   if (target.kind === 'friend_data') {
     const columns = (await db.prepare('PRAGMA table_info(rt_reservations)').all<{ name: string }>()).results;
@@ -153,14 +158,14 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
   }
   const protectedChecks = Object.entries(protectedGraph).flatMap(([table, refs]) => refs.flatMap(ref => {
     if (target.kind === 'friend_data' && ref.mode !== 'restrict') return [];
-    const condition = target.kind === 'friend_data' ? friendDeletionCondition(ref.parent) : conditions[ref.parent];
+    const condition = target.kind === 'friend_data' ? friendDeletionCondition(ref.parent, new Set(), preserveRewards) : conditions[ref.parent];
     if (!condition) return [];
     return [{ table, condition: `EXISTS (SELECT 1 FROM ${q(ref.parent)} WHERE ${condition} AND ${ref.columns.map(col => `${q(ref.parent)}.${q(col.parentColumn)} = ${q(table)}.${q(col.column)}`).join(' AND ')})` }];
   }));
   // 他の顧客の成果から参照される参加者を消す場合も、関係をたどって別顧客の記録まで消さない。
   if (target.kind === 'friend_data') {
     for (const [table, relation] of Object.entries(graph)) {
-      if (!CUSTOMER_REWARD_TABLES.has(table) && relation.friendColumns.includes('friend_id')) protectedChecks.push({ table,
+      if ((!preserveRewards || !CUSTOMER_REWARD_TABLES.has(table)) && relation.friendColumns.includes('friend_id')) protectedChecks.push({ table,
         condition: `(${conditions[table]}) AND ${q(table)}.friend_id IS NOT NULL AND ${q(table)}.friend_id <> ?1` });
     }
   }
@@ -234,6 +239,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
     const statements = [db.prepare('PRAGMA defer_foreign_keys = ON'), guard("action = 'deleting' AND json_extract(detail_json, '$.token') = ?", [token])];
     if (target.kind === 'friend_data') {
       statements.push(restaurantPaymentDeletionFence(db,target.accountId,target.id));
+      statements.push(guard('EXISTS(SELECT 1 FROM affiliates WHERE friend_id=?) = ?', [target.id, deletingAffiliate ? 1 : 0]));
       const workflowParams = [target.id, target.lineUserId ?? null, target.accountId];
       statements.push(guard(`EXISTS (SELECT 1 FROM friends WHERE id=?1 AND ${identityColumn} IS ?2 AND line_account_id IS ?3)`, workflowParams));
       const workflowIds = JSON.stringify(workflowRows.map(row => row.rowid));
@@ -275,7 +281,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
         ...(graph[snapshot.table]?.friendColumns ?? []),
         ...(graph[snapshot.table]?.references.flatMap(ref => ref.columns.map(col => col.column)) ?? []),
         ...RETENTION_R2_KEY_COLUMNS.filter(entry => entry.table === snapshot.table).map(entry => entry.column)];
-      const columns = [...new Set(CUSTOMER_REWARD_TABLES.has(snapshot.table) ? Object.keys(first ?? {}).filter(col => col !== '_delete_rowid') : candidates)].filter(col => first && Object.hasOwn(first, col));
+      const columns = [...new Set(preserveRewards && CUSTOMER_REWARD_TABLES.has(snapshot.table) ? Object.keys(first ?? {}).filter(col => col !== '_delete_rowid') : candidates)].filter(col => first && Object.hasOwn(first, col));
       if (columns.length) statements.push(guard(`NOT EXISTS (SELECT 1 FROM json_each(?) expected LEFT JOIN ${q(snapshot.table)} actual
         ON actual.rowid = json_extract(expected.value,'$.rowid') WHERE ${columns.map(col => `actual.${q(col)} IS NOT json_extract(expected.value,'$.values.${col}')`).join(' OR ')})`,
         [JSON.stringify(snapshot.rows.map(row => ({ rowid: row._delete_rowid, values: Object.fromEntries(columns.map(col => [col, row[col] ?? null])) })))]));
@@ -304,7 +310,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       statements.push(db.prepare(`DELETE FROM rt_reservation_event_receipts WHERE event_id IN (${generatedEvents})`).bind(reservationVersions));
       statements.push(db.prepare(`DELETE FROM rt_reservation_events WHERE id IN (${generatedEvents})`).bind(reservationVersions));
       statements.push(...financialRedactionStatements(db,target.accountId,target.id,(byTable.get('bookings')?.rows ?? []).map(row=>String(row.id))));
-      statements.push(...preserveCustomerRewards(db,target.accountId,target.id,byTable.get('conversion_events')?.rows ?? [],guard));
+      if (preserveRewards) statements.push(...preserveCustomerRewards(db,target.accountId,target.id,byTable.get('conversion_events')?.rows ?? [],guard));
       const affiliateCondition = conditions.affiliates;
       // 承認済み保持表以外へスキーマを増やさず、既に NULL を許す参照を解除する。紹介者の名前とコードも除く。
       statements.push(db.prepare(`UPDATE conversion_events SET affiliate_id = NULL, affiliate_code = NULL
@@ -323,7 +329,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
         .bind(...(affiliateCondition.includes('?3') ? params : [params[0]])));
     }
     for (const table of childFirst(Object.keys(conditions))) {
-      if (target.kind === 'friend_data' && CUSTOMER_REWARD_TABLES.has(table)) continue;
+      if (preserveRewards && CUSTOMER_REWARD_TABLES.has(table)) continue;
       if (target.kind === 'friend_data' && ['line_message_unsends', 'rt_reservations', 'rt_customer_notice_outbox', 'rt_seat_waitlist'].includes(table)) continue;
       const snapshot = byTable.get(table)!;
       if (snapshot.rows.length) statements.push(db.prepare(`DELETE FROM ${q(table)} WHERE rowid IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(snapshot.rows.filter(row=>table!=='visit_stamp_wallets'||!stampDeletion?.preservedWalletRows.has(row._delete_rowid)).map(row => row._delete_rowid))));
@@ -340,8 +346,8 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       unlinkedCandidates = { legacyDestinationMatchingLineId: Number((counts[0].results[0] as {n:number}).n), accountReservationsWithoutLineId: Number((counts[1].results[0] as {n:number}).n), reservationsWithRawEmail: byTable.get('rt_reservations')!.rows.filter(row => row.inbound_email_id != null).length };
     }
     const anonymousTables = target.kind === 'friend_data' ? new Set(['line_message_unsends', 'rt_reservations', 'rt_customer_notice_outbox', 'rt_seat_waitlist']) : new Set<string>();
-    const completed: Detail = { ...detail, completedAt: new Date().toISOString(), rows: snapshots.reduce((sum, s) => sum + (anonymousTables.has(s.table) || (target.kind === 'friend_data' && CUSTOMER_REWARD_TABLES.has(s.table)) ? 0 : s.rows.length), 0), anonymizedRows: snapshots.reduce((sum, s) => sum + (anonymousTables.has(s.table) ? s.rows.length : 0), 0), ...(unlinkedCandidates ? { unlinkedCandidates } : {}),
-      preservedRows: target.kind === 'friend_data' ? snapshots.reduce((sum,s)=>sum+(CUSTOMER_REWARD_TABLES.has(s.table)?s.rows.length:0),0) : 0,
+    const completed: Detail = { ...detail, completedAt: new Date().toISOString(), rows: snapshots.reduce((sum, s) => sum + (anonymousTables.has(s.table) || (preserveRewards && CUSTOMER_REWARD_TABLES.has(s.table)) ? 0 : s.rows.length), 0), anonymizedRows: snapshots.reduce((sum, s) => sum + (anonymousTables.has(s.table) ? s.rows.length : 0), 0), ...(unlinkedCandidates ? { unlinkedCandidates } : {}),
+      preservedRows: preserveRewards ? snapshots.reduce((sum,s)=>sum+(CUSTOMER_REWARD_TABLES.has(s.table)?s.rows.length:0),0) : 0,
       workflowPendingIds:workflowRows.filter(row=>row.status==='running'||row.status==='unknown').map(row=>row.rowid),
       workflowPendingAtDeletion:workflowRows.filter(row=>row.status==='running'||row.status==='unknown').length };
     statements.push(db.prepare("UPDATE operation_audit SET action = 'deleted', detail_json = ? WHERE id = ? AND json_extract(detail_json,'$.token') = ?").bind(JSON.stringify(completed), id, token));

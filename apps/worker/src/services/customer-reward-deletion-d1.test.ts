@@ -153,4 +153,31 @@ describe('顧客削除後の報酬保持（実ローカルD1）',()=>{
   expect(await db.prepare('SELECT status FROM friend_bulk_run_items WHERE run_id=?').bind(run.id).first()).toEqual({status:'permanent_failure'});
  },120000);
 
+ it.each(['追加','解除'] as const)('紹介者本人かの判定後の%sは区分を読み直してやり直す',async(kind)=>{
+  fixture=await rewardDeletionFixture();const {db}=fixture;
+  const insert=()=>ins(db,'affiliates',{id:'temporary-affiliate',name:'作り物',code:'temporary',tenant_id:'t1',line_account_id:'acc1',friend_id:'buyer'});
+  if(kind==='解除')await insert();
+  const before=await financialSnapshot(db);
+  const changing=new Proxy(db,{get(native,key){
+   if(key==='prepare')return (sql:string)=>{
+    const statement=native.prepare(sql);
+    if(sql!=='SELECT 1 FROM affiliates WHERE friend_id=? LIMIT 1')return statement;
+    return new Proxy(statement,{get(st,method){
+     if(method==='bind')return (...values:unknown[])=>{
+      const bound=st.bind(...values);
+      return new Proxy(bound,{get(query,operation){
+       if(operation==='first')return async()=>{const result=await query.first();if(kind==='追加')await insert();else await db.prepare("DELETE FROM affiliates WHERE id='temporary-affiliate'").run();return result;};
+       return Reflect.get(query,operation);
+      }});
+     };
+     return Reflect.get(st,method);
+    }});
+   };
+   return Reflect.get(native,key);
+  }});
+  await expect(deleteCustomerData({DB:changing},target,'staff')).rejects.toMatchObject({status:503});
+  expect(await financialSnapshot(db)).toEqual(before);
+  expect(await db.prepare("SELECT id FROM friends WHERE id='buyer'").first()).not.toBeNull();
+ },120000);
+
 });
