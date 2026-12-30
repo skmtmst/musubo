@@ -106,11 +106,11 @@ function FriendDetailV8Inner() {
   }
   const currentScope = deletionScope.current
   const [deletionContext, setDeletionContext] = useState<{ scope: typeof currentScope; ticket: object; targetAccountId: string; friendName: string } | null>(null)
-  const [paymentWarning,setPaymentWarning]=useState<{scope:typeof currentScope;amount:number;pendingCount:number}|null>(null)
+  const [paymentWarning,setPaymentWarning]=useState<{scope:typeof currentScope;amount:number;pendingCount:number;failed?:boolean}|null>(null)
   useEffect(()=>{
     if(!deletion.target || deletionContext?.scope!==currentScope)return
     let active=true;setPaymentWarning(null)
-    api.friends.deletionWarning(friendId).then(result=>{if(active && result.success)setPaymentWarning({scope:currentScope,...result.data})}).catch(()=>{})
+    api.friends.deletionWarning(friendId).then(result=>{if(active)setPaymentWarning(result.success?{scope:currentScope,...result.data}:{scope:currentScope,amount:0,pendingCount:0,failed:true})}).catch(()=>{if(active)setPaymentWarning({scope:currentScope,amount:0,pendingCount:0,failed:true})})
     return ()=>{active=false}
   },[deletion.target,deletionContext,currentScope,friendId])
   const deletionTicket = useRef<object | null>(null)
@@ -313,7 +313,7 @@ function FriendDetailV8Inner() {
           deletionTicket.current = null; deletion.close()
         }}>
         {deletionContext ? <OperationTargetSummary accounts={[{ id: deletionContext.targetAccountId }]} externalTarget={{ label: '友だち', name: deletionContext.friendName }} /> : null}
-        {!paymentWarning || paymentWarning.scope!==currentScope ? <Notice tone="warning" message="未払いの報酬を確かめられませんでした。削除すると紹介者の名前と口座が消えます。先に支払いを確認するか、控えを取ってください。" /> : paymentWarning.amount>0 || paymentWarning.pendingCount>0 ? <Notice tone="warning" message={`未払いの報酬 ${formatYen(paymentWarning.amount)}${paymentWarning.pendingCount>0 ? `・承認待ち ${paymentWarning.pendingCount}件（金額未確定）` : ''}。削除すると名前と口座が消え、誰への支払いか分からなくなります。先に払うか、控えを取ってください。`} /> : null}
+        {!paymentWarning || paymentWarning.scope!==currentScope ? <Notice tone="info" message="未払いの報酬を確かめています。" /> : paymentWarning.failed ? <Notice tone="warn" message="未払いの報酬を確かめられませんでした。削除すると紹介者の名前と口座が消えます。先に支払いを確認するか、控えを取ってください。" /> : paymentWarning.amount>0 || paymentWarning.pendingCount>0 ? <Notice tone="warn" message={`未払いの報酬 ${formatYen(paymentWarning.amount)}${paymentWarning.pendingCount>0 ? `・承認待ち ${paymentWarning.pendingCount}件（金額未確定）` : ''}。削除すると名前と口座が消え、誰への支払いか分からなくなります。先に払うか、控えを取ってください。`} /> : null}
         <ul>
           <li>プロフィール・情報欄・タグとの紐付け・メモ</li>
           <li>トークと送信待ち・配信・予約などの顧客記録</li>
