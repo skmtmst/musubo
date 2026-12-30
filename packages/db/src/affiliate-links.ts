@@ -134,7 +134,7 @@ export async function createAffiliateLink(
              (id, affiliate_id, ref_code, label, line_account_id, offer_id, is_active, created_at, operation_id)
            SELECT ?, ?, ?, ?, ?, ?, 1, ?, ?
            WHERE NOT EXISTS (SELECT 1 FROM entry_route_slugs WHERE slug=?)
-             AND EXISTS(SELECT 1 FROM affiliates a WHERE a.id=?2 AND substr(a.code,1,18)<>'deleted-affiliate:')`,
+             AND EXISTS(SELECT 1 FROM affiliates a WHERE a.id=? AND substr(a.code,1,18)<>'deleted-affiliate:')`,
         )
         .bind(
           id,
@@ -146,6 +146,7 @@ export async function createAffiliateLink(
           now,
           input.operationId ?? null,
           refCode,
+          input.affiliateId,
         )
         .run();
       if (saved.meta.changes !== 1) {
