@@ -1,3 +1,4 @@
+import { isDeletedCustomerId } from '@line-crm/db';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono, type Context } from 'hono';
 import {
@@ -986,6 +987,7 @@ friendFields.post('/api/friend-fields/bulk', requireRole('owner', 'admin', 'staf
     }
     const scope = { tenantId: staff.tenantId, lineAccountId };
     const friendIds = Array.isArray(body.friendIds) ? body.friendIds.map(String) : [];
+      if (friendIds.some(id=>isDeletedCustomerId(id.trim()))) return inputError(c, {success:false,code:'internal_customer',error:'削除済みのお客さまの記録は操作できません'},409,['friendIds']);
     if (friendIds.length === 0) {
       return inputError(c, { success: false, error: '対象の友だちが選ばれていません' }, 400, ["friendIds"]);
     }

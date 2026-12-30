@@ -606,7 +606,6 @@ function addMinutes(value: string, minutes: number): string {
 }
 
 async function requireFriend(db: D1Database, item: ItemRow) {
-  if (isDeletedCustomerId(item.friend_id)) throw new ItemExecutionError('internal_customer', '削除済みのお客さまの記録は操作できません', false);
   const row = await db.prepare(
     `SELECT id, line_platform_user_id AS line_user_id, line_account_id, is_following, metadata, is_hidden, support_mark_id
        FROM friends WHERE id = ? AND line_account_id IS ?`,
@@ -1107,6 +1106,7 @@ export async function processFriendBulkRun(
     if (!claimed) continue;
     processed += 1;
     try {
+      if (isDeletedCustomerId(claimed.friend_id)) throw new ItemExecutionError('internal_customer', '削除済みのお客さまの記録は操作できません', false);
       const result = run.undo_of_run_id
         ? await executeUndo(db, run, claimed, operation, now)
         : await executeOperation(db, run, claimed, operation, plan, executors, now);
@@ -1200,6 +1200,7 @@ export async function createFriendBulkUndoRun(
     `SELECT friend_id, line_account_id FROM friend_bulk_run_items
       WHERE run_id = ? AND status = 'success' ORDER BY ordinal`,
   ).bind(sourceRunId).all<{ friend_id: string; line_account_id: string | null }>();
+  if (rows.results.some(row=>isDeletedCustomerId(row.friend_id))) throw new FriendBulkRunError('internal_customer', '削除済みのお客さまの記録は操作できません', 409);
   if (rows.results.length === 0) throw new FriendBulkRunError('nothing_to_undo', '取り消せる完了分がありません', 409);
   return createFriendBulkRun(db, {
     tenantId,
