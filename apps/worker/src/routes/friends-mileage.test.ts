@@ -18,7 +18,10 @@ const dbMocks = {
   enrollFriendInScenario: vi.fn(),
   jstNow: vi.fn(() => '2026-08-09T00:00:00.000+09:00'),
 };
-vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('@line-crm/db', async (importOriginal) => {
+  const { isDeletedCustomerId } = await importOriginal<typeof import('@line-crm/db')>();
+  return { ...dbMocks, isDeletedCustomerId };
+});
 const accountAccessMocks = {
   canAccessAllLineAccounts: vi.fn().mockResolvedValue(true),
   getVisibleLineAccountScope: vi.fn(),

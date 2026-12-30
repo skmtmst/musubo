@@ -42,7 +42,10 @@ const dbMocks = {
   ConversionDefinitionError: class ConversionDefinitionError extends Error {},
   CONVERSION_DEFINITION_USAGE_KINDS: [],
 };
-vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('@line-crm/db', async (importOriginal) => {
+  const { isDeletedCustomerId } = await importOriginal<typeof import('@line-crm/db')>();
+  return { ...dbMocks, isDeletedCustomerId };
+});
 
 // LINE や DB の解決経路を呼ばず通知を観測するため、参加者向け通知だけを差し替える。
 const notifyAffiliateApproval = vi.fn().mockResolvedValue(undefined);

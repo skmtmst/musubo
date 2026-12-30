@@ -40,8 +40,8 @@ const dbMocks = {
   getLinkBaseUrl: vi.fn().mockResolvedValue(null),
 };
 vi.mock('@line-crm/db', async (importOriginal) => {
-  const { followTimeSql } = await importOriginal<typeof import('@line-crm/db')>();
-  return { ...dbMocks, followTimeSql };
+  const { followTimeSql, isDeletedCustomerId } = await importOriginal<typeof import('@line-crm/db')>();
+  return { ...dbMocks, followTimeSql, isDeletedCustomerId };
 });
 
 const deliveryMocks = { deliverMileageReward: vi.fn() };
