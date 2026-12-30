@@ -85,12 +85,18 @@ const send = async (dialog: HTMLElement) => {
   await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '確認して書き出す' })) })
   await waitFor(() => expect(s.exportCalls).toBe(1))
 }
-const report = (label: string, value: any) => {
-  if (label === 'A') { expect(value.exportCalls).toBe(1); expect(value.samples.every((row: any) => row.reads <= 1)).toBe(true); expect(value.text).toContain('もう一度本人確認') }
-  if (label === 'B') { expect(value.afterClose.dialog).toBe(false); expect(value.afterClose.stillLooping).toBe(0); expect(value.heldAfterReload).not.toBeNull(); expect(value.afterReload.some((row: any) => row[0] === 'CSVを受け取る')).toBe(true) }
+type Report = {
+  exportCalls?: number; samples?: Array<{ reads: number }>; text?: unknown; typedThenAfter250ms?: string
+  afterClose?: { dialog: boolean; stillLooping: number }; afterReload?: unknown[][]; heldAfterReload?: unknown
+  cancelDisabled?: unknown; section?: boolean; toasts?: unknown[][]; downloads?: number
+  shows500?: boolean; dialog?: boolean; mentions?: boolean
+}
+const report = (label: string, value: Report) => {
+  if (label === 'A') { expect(value.exportCalls).toBe(1); expect(value.samples?.every((row) => row.reads <= 1)).toBe(true); expect(value.text).toContain('もう一度本人確認') }
+  if (label === 'B') { expect(value.afterClose?.dialog).toBe(false); expect(value.afterClose?.stillLooping).toBe(0); expect(value.heldAfterReload).not.toBeNull(); expect(value.afterReload?.some((row) => row[0] === 'CSVを受け取る')).toBe(true) }
   if (label === 'C') { expect(value.toasts).toHaveLength(1); expect(value.downloads).toBe(0) }
   if (label === 'D') expect(value.shows500).toBe(true)
-  if (label === 'E') { expect(value.dialog).toBe(false); expect(value.toasts.some((row: any) => row[0].includes('書き出し済み'))).toBe(true) }
+  if (label === 'E') { expect(value.dialog).toBe(false); expect(value.toasts?.some((row) => String(row[0]).includes('書き出し済み'))).toBe(true) }
 }
 
 it('A: 過去の締めで書き出しの返事が切れた後の窓', async () => {
