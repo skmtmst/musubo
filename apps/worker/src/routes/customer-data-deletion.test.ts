@@ -615,3 +615,24 @@ it('accepts a late payment result without recreating a deleted booking or adding
   expect(sqlite.raw.prepare("SELECT booking_id,status,amount FROM booking_payments WHERE id='late-0-payment'").get()).toEqual({booking_id:null,status:'paid',amount:1000});
   expect(count('bookings')).toBe(0); expect(count('booking_audit_logs')).toBe(1);
 });
+it('支払済みPDFの再作成に失敗したらDBの消去を確定せず再試行できる',async()=>{
+ const {seedDeletionRecords}=await import('../../../../packages/db/test/fixtures/customer-deletion.mjs');
+ seedDeletionRecords(sqlite.raw,'pdf-retry','pdf-retry-friend');
+ const target={kind:'friend_data' as const,id:'pdf-retry-friend',friendId:'pdf-retry-friend',accountId:'fixture-account',lineUserId:'LINE-pdf-retry-friend'};
+ const before=sqlite.raw.prepare("SELECT * FROM affiliate_statements WHERE id='pdf-retry-0-statement'").get();
+ await expect(deleteCustomerData({...env(),IMAGES:{delete:env().IMAGES!.delete,put:vi.fn(async()=>{throw new Error('storage unavailable');})}},target,'owner')).rejects.toMatchObject({status:503});
+ expect(sqlite.raw.prepare("SELECT * FROM affiliate_statements WHERE id='pdf-retry-0-statement'").get()).toEqual(before);
+ expect(sqlite.raw.prepare("SELECT id FROM friends WHERE id='pdf-retry-friend'").get()).toBeTruthy();
+ expect(await deleteCustomerData(env(),target,'owner')).toMatchObject({deleted:true,replayed:false});
+ expect(sqlite.raw.prepare("SELECT pdf_object_key FROM affiliate_statements WHERE id='pdf-retry-0-statement'").get()).toEqual({pdf_object_key:'affiliate-statements/redacted/pdf-retry-0-statement.pdf'});
+});
+
+it('作成済みの銀行用ファイルも消し、金額と振込結果は残す',async()=>{
+ const {seedDeletionRecords}=await import('../../../../packages/db/test/fixtures/customer-deletion.mjs');
+ seedDeletionRecords(sqlite.raw,'bank-file','bank-file-friend');
+ sqlite.raw.exec("UPDATE affiliate_payout_batches SET export_object_key='bank-private.csv',download_token_hash='private-token',state='imported' WHERE id='bank-file-0-batch'");
+ await deleteCustomerData(env(),{kind:'friend_data',id:'bank-file-friend',friendId:'bank-file-friend',accountId:'fixture-account',lineUserId:'LINE-bank-file-friend'},'owner');
+ expect(remove.mock.calls.flat(2)).toContain('bank-private.csv');
+ expect(sqlite.raw.prepare("SELECT total_amount_minor,state,export_object_key,download_token_hash FROM affiliate_payout_batches WHERE id='bank-file-0-batch'").get()).toEqual({total_amount_minor:900,state:'imported',export_object_key:null,download_token_hash:null});
+ expect(sqlite.raw.prepare("SELECT paid_amount_minor,result FROM affiliate_payout_results WHERE id='bank-file-0-result'").get()).toEqual({paid_amount_minor:900,result:'paid'});
+});

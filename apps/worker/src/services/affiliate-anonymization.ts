@@ -15,6 +15,9 @@ export function anonymizeAffiliates(db:D1Database, rows:Array<Record<string,unkn
     ref_code=CASE WHEN ref_code IN (SELECT ref_code FROM affiliate_links WHERE affiliate_id=?1) THEN 'deleted-affiliate-link:' || (SELECT id FROM affiliate_links WHERE ref_code=affiliate_attribution_decisions.ref_code AND affiliate_id=?1) WHEN affiliate_id=?1 AND ref_code=?3 THEN ?2 ELSE ref_code END,
     candidates_json=(SELECT json_group_array(json(CASE WHEN json_extract(value,'$.affiliateId')=?1 THEN json_set(value,'$.affiliateName','削除済みの紹介者','$.refCode','') ELSE value END)) FROM json_each(candidates_json))
     WHERE affiliate_id=?1 OR EXISTS(SELECT 1 FROM json_each(candidates_json) WHERE json_extract(value,'$.affiliateId')=?1)`).bind(id,code,affiliate.code));
+  // すでに作られた銀行用ファイルも口座を含むため、ダウンロードを失効させる。
+  statements.push(db.prepare(`UPDATE affiliate_payout_batches SET export_object_key=NULL,download_token_hash=NULL,file_checksum=NULL,export_expires_at=NULL
+    WHERE id IN (SELECT batch_id FROM affiliate_payout_batch_lines WHERE affiliate_id=?)`).bind(id));
   statements.push(db.prepare(`UPDATE affiliate_payout_batch_lines SET bank_code='',bank_name='',branch_code='',branch_name='',account_number_encrypted='',account_last4='',account_holder_name='' WHERE affiliate_id=?`).bind(id));
   statements.push(db.prepare(`UPDATE affiliate_payout_results SET external_reference=NULL WHERE affiliate_id=?`).bind(id));
   // 明細は自由記入の値を持ち越さず、金額・日付・番号と支払い済みの登録名だけを残す。

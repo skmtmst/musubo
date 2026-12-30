@@ -5,7 +5,7 @@ export const CUSTOMER_REWARD_TABLES = new Set([
  'conversion_events', 'affiliate_attribution_decisions', 'conversion_event_reversals',
  'affiliate_reward_calculations', 'affiliate_reward_entries', 'affiliate_adjustments',
  'affiliate_links', 'affiliate_offer_versions',
- 'affiliate_payout_batch_lines','affiliate_payout_results','affiliate_statements',
+ 'affiliate_payout_batch_lines','affiliate_payout_batches','affiliate_payout_results','affiliate_statements',
 ]);
 
 /** 削除グラフから切り離しても、並行追加と書き換えの照合は続ける。 */
@@ -13,6 +13,7 @@ export function customerRewardConditions(friendIdSlot = '?1'): Record<string, st
  const events=`SELECT id FROM conversion_events WHERE friend_id=${friendIdSlot}`;
  const affiliates=`SELECT id FROM affiliates WHERE friend_id=${friendIdSlot}`;
  return {
+  affiliate_payout_batches:`id IN (SELECT batch_id FROM affiliate_payout_batch_lines WHERE affiliate_id IN (${affiliates}))`,
   affiliate_payout_batch_lines:`affiliate_id IN (${affiliates})`,
   affiliate_payout_results:`affiliate_id IN (${affiliates})`,
   affiliate_statements:`affiliate_id IN (${affiliates})`,

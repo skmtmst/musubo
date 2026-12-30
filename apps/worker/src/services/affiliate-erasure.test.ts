@@ -13,7 +13,11 @@ it('計算のない旧成果とリンクの帰属を店内で保ち、自由記�
  INSERT INTO ref_tracking(id,ref_code,friend_id,line_account_id) VALUES('r','link','f','a'),('s','link','other','b');
  INSERT INTO conversion_points(id,name,event_type,line_account_id) VALUES('cp','P','purchase','a');
  INSERT INTO conversion_events(id,conversion_point_id,friend_id,affiliate_code,tenant_id) VALUES('e','cp','f','code','t');`);
+ const counts=()=>({tracking:raw.prepare("SELECT COUNT(*) AS n FROM ref_tracking rt JOIN affiliate_links l ON l.ref_code=rt.ref_code AND l.line_account_id=rt.line_account_id WHERE l.affiliate_id='af'").get(),friends:raw.prepare("SELECT COUNT(*) AS n FROM friends f JOIN affiliate_links l ON l.ref_code=f.last_ref_code AND l.line_account_id=f.line_account_id WHERE l.affiliate_id='af'").get()});
+ const before=counts();
  await db.batch(anonymizeAffiliates(db,[{id:'af',name:'Name',code:'code',tenant_id:'t',line_account_id:'a'}]));
+ expect(counts()).toEqual(before);
+ expect(before).toEqual({tracking:{n:1},friends:{n:1}});
  expect(raw.prepare("SELECT affiliate_id,affiliate_code FROM conversion_events WHERE id='e'").get()).toEqual({affiliate_id:'af',affiliate_code:'deleted-affiliate:af'});
  expect(raw.prepare("SELECT ref_code,last_ref_code FROM friends WHERE id='f'").get()).toEqual({ref_code:'deleted-affiliate-link:l',last_ref_code:'deleted-affiliate-link:l'});
  expect(raw.prepare("SELECT ref_code FROM friends WHERE id='other'").get()).toEqual({ref_code:'link'});
