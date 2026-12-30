@@ -1,5 +1,5 @@
 - [パンくず・来店スタンプの知らせ・初期設定の窓・読み直し中のボタン理由の修正履歴](release-log/unreleased/729-kenta-shared-small-1230.md)
-- [2027年の祝日追加](release-log/unreleased/0000-kenta-trigger-depth.md)
+- [イベント保存と2027年の祝日追加の修正履歴](release-log/unreleased/0000-kenta-trigger-depth.md)
 - [スタンプが増えた時のLINE通知を画面から切り替える追加履歴](release-log/unreleased/722-kenta-stamp-notify-ui-1228.md)
 - [店舗端末と開発前検査の安定化](release-log/unreleased/729-kenta-flaky-web-1230.md)
 - [スタンプが増えた時のLINE通知の追加履歴](release-log/unreleased/722-kenta-stamp-notify-1228.md)

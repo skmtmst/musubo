@@ -737,7 +737,8 @@
     "854_tenant_personal_data_guards.sql",
     "855_agencies.sql",
     "857_agency_reward_patterns.sql",
-    "861_unattributed_email_reviews.sql"
+    "861_unattributed_email_reviews.sql",
+    "865_trigger_depth_limits.sql"
   ],
-  "migrationCount": 738
+  "migrationCount": 739
 }
