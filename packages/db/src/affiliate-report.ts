@@ -1,5 +1,5 @@
 import { customerDeletionDigest } from './customer-deletion-digest.js';
-import { isDeletedCustomerId } from './deleted-customer.js';
+import { deletedCustomerId, isDeletedCustomerId } from './deleted-customer.js';
 import { sqlIdSet } from './id-queries.js';
 import { ATTRIBUTION_WINDOW_DAYS } from './affiliate-attribution.js';
 import { boundedListLimit, nonNegativeListOffset } from './utils.js';
@@ -1003,14 +1003,20 @@ export async function getConversionApprovalQueue(
       reward_entry_status: string | null;
     }>();
 
+  const pairs = [...new Map(result.results.filter(row => row.order_number && row.line_account_id && !isDeletedCustomerId(row.friend_id)).map(row => [JSON.stringify([row.line_account_id,row.point_id]), {friendId:deletedCustomerId(row.line_account_id!),pointId:row.point_id,accountId:row.line_account_id}])).values()];
+  const retained = pairs.length ? (await db.prepare(`SELECT ce.conversion_point_id AS point_id, f.line_account_id, la.tenant_id,
+      json_extract(CASE WHEN json_valid(ce.metadata) THEN ce.metadata ELSE '{}' END,'$.orderNumber') AS order_number
+    FROM json_each(?) pair
+    JOIN conversion_events ce INDEXED BY idx_conversion_events_friend ON ce.friend_id=json_extract(pair.value,'$.friendId') AND ce.conversion_point_id=json_extract(pair.value,'$.pointId')
+    JOIN friends f ON f.id=ce.friend_id
+    JOIN line_accounts la ON la.id=f.line_account_id
+    WHERE ce.affiliate_id IS NOT NULL`).bind(JSON.stringify(pairs)).all<{point_id:string;line_account_id:string;tenant_id:string;order_number:string|null}>()).results : [];
+  const orders = new Set(retained.map(row=>JSON.stringify([row.line_account_id,row.point_id,row.order_number])));
+  const tenants = new Map(retained.map(row=>[row.line_account_id,row.tenant_id]));
   for(const row of result.results){
-   if(!row.order_number || isDeletedCustomerId(row.friend_id) || !row.line_account_id)continue;
-   const retained=await db.prepare(`SELECT 1 FROM conversion_events ce JOIN friends f ON f.id=ce.friend_id WHERE ce.conversion_point_id=? AND f.line_account_id=? AND f.id LIKE 'deleted-customer:%' LIMIT 1`).bind(row.point_id,row.line_account_id).first();
-   if(!retained)continue;
-   const tenant=row.tenant_id ?? (await db.prepare('SELECT tenant_id FROM line_accounts WHERE id=?').bind(row.line_account_id).first<{tenant_id:string}>())?.tenant_id ?? '';
-   const digest=await customerDeletionDigest('order-number',tenant,row.order_number);
-   const duplicate=await db.prepare(`SELECT 1 FROM conversion_events ce JOIN friends f ON f.id=ce.friend_id WHERE ce.conversion_point_id=? AND f.line_account_id=? AND ce.affiliate_id IS NOT NULL AND json_valid(ce.metadata) AND json_extract(ce.metadata,'$.orderNumber')=? LIMIT 1`).bind(row.point_id,row.line_account_id,digest).first();
-   if(duplicate)row.same_order_flag=1;
+    if(!row.order_number || !row.line_account_id || isDeletedCustomerId(row.friend_id) || !tenants.has(row.line_account_id))continue;
+    const digest=await customerDeletionDigest('order-number',row.tenant_id ?? tenants.get(row.line_account_id) ?? '',row.order_number);
+    if(orders.has(JSON.stringify([row.line_account_id,row.point_id,digest])))row.same_order_flag=1;
   }
   return result.results.map((r) => ({
     eventId: r.event_id,

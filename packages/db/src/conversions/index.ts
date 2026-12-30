@@ -1,5 +1,5 @@
 import { customerDeletionDigest } from '../customer-deletion-digest.js';
-import { isDeletedCustomerId } from '../deleted-customer.js';
+import { deletedCustomerId, isDeletedCustomerId } from '../deleted-customer.js';
 import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from '../id-queries.js';
 import { queueMappedAdConversion } from '../ad-event-mappings.js';
@@ -622,7 +622,7 @@ export async function trackConversion(
 
   if(input.idempotencyKey){
    const tenant=friend.tenant_id ?? point.tenant_id ?? DEFAULT_TENANT_ID;
-   const retained=await db.prepare(`SELECT 1 FROM conversion_events WHERE conversion_point_id=? AND friend_id LIKE 'deleted-customer:%' LIMIT 1`).bind(input.conversionPointId).first();
+   const retained=await db.prepare(`SELECT 1 FROM conversion_events INDEXED BY idx_conversion_events_friend WHERE friend_id=? AND conversion_point_id=? LIMIT 1`).bind(deletedCustomerId(friend.line_account_id ?? ''),input.conversionPointId).first();
    if(retained){
     const key=await customerDeletionDigest('conversion-key',tenant,input.idempotencyKey);
     const event=await findEventByIdempotencyKey(db,input.conversionPointId,key);
