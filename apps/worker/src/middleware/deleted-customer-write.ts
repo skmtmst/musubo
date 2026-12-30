@@ -23,9 +23,10 @@ export const deletedCustomerWriteBoundary: MiddlewareHandler<Env> = async(c,next
  if(['GET','HEAD','OPTIONS'].includes(c.req.method))return next();
  const path=c.req.path.split('/').map(part=>{try{return decodeURIComponent(part);}catch{return part;}});
  // 外部署名の本文は各受け口の上限と検証に任せ、共通入口では消費しない。
- if(c.req.path.startsWith('/api/integrations/'))return next();
+ if(/^\/api\/integrations\/(?:stripe\/webhook|(?:eccube|slack|codex-slack)\/events)$/.test(c.req.path))return next();
  const contentType=(c.req.header('content-type') ?? '').toLowerCase();
- const form=/application\/x-www-form-urlencoded/.test(contentType);
+ const multipart=/multipart\/form-data/.test(contentType);
+ const form=multipart || /application\/x-www-form-urlencoded/.test(contentType);
  const json=!contentType || /application\/(?:[a-z0-9.+-]+\+)?json|text\/plain/.test(contentType);
  let body:unknown=null;
  if(form || json){
@@ -42,7 +43,10 @@ export const deletedCustomerWriteBoundary: MiddlewareHandler<Env> = async(c,next
   const bytes=new Uint8Array(size);let offset=0;
   for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
   const text=new TextDecoder().decode(bytes);
-  if(form)body=Array.from(new URLSearchParams(text),([key,value])=>({[key]:value}));
+  if(multipart){
+   const data=await new Response(bytes,{headers:{'content-type':c.req.header('content-type')!}}).formData().catch(()=>null);
+   body=data?Array.from(data,([key,value])=>({[key]:value})):null;
+  }else if(form)body=Array.from(new URLSearchParams(text),([key,value])=>({[key]:value}));
   else try{body=JSON.parse(text);}catch{body=null;}
  }
  if(path.some(isDeletedCustomerId) || containsInternalFriend(body) || Array.from(new URL(c.req.url).searchParams).some(([key,value])=>containsInternalFriend(value,key)))return c.json({success:false,error:'友だちが見つかりません'},404);

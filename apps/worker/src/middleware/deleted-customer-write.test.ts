@@ -41,3 +41,10 @@ it('別名・重複項目・配列と前後の空白でも内部顧客を拒否�
  const deep='{"x":'.repeat(5000)+'{"friendId":"deleted-customer:a"}'+'}'.repeat(5000);
  expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:deep})).status).toBe(404);
 });
+
+it('multipartの重複指定を拒否し署名受信以外の連携APIにも境界を適用する',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',c=>c.json({ok:true}));
+ const form=new FormData();form.append('friendId','ordinary');form.append('friendId','deleted-customer:a');
+ expect((await app.request('/api/action',{method:'POST',body:form})).status).toBe(404);
+ expect((await app.request('/api/integrations/settings',{method:'POST',headers:{'content-type':'application/json'},body:'{"friendId":"deleted-customer:a"}'})).status).toBe(404);
+});
