@@ -1,3 +1,4 @@
+import { applyPaidBookingPayment } from './booking-payments.js';
 import { env as workerSecretFixture } from '../test-utils/cloudflare-workers-stub.js';
 import { seedExistingRestaurantFollowup } from '../test-utils/restaurant-followup-fixture.js';
 import { Hono } from 'hono';
@@ -589,7 +590,6 @@ it('keeps two deleted customers separate in an existing CSV batch instead of mer
 
 it('accepts a late payment result without recreating a deleted booking or adding another audit', async () => {
   const { seedDeletionRecords } = await import('../../../../packages/db/test/fixtures/customer-deletion.mjs');
-  const { applyPaidBookingPayment } = await import('./booking-payments.js');
   seedDeletionRecords(sqlite.raw,'late','late-person');
   sqlite.raw.exec("UPDATE booking_payments SET status='pending',provider_payment_id='synthetic-provider' WHERE id='late-0-payment'");
   await deleteCustomerData(env(),{kind:'friend_data',id:'late-person',friendId:'late-person',accountId:'fixture-account',lineUserId:'LINE-late-person'},'owner');
