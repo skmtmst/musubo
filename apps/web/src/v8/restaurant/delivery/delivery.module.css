@@ -451,3 +451,11 @@
 
 /* 結果を記録する窓：質問の文と選択肢の間を空ける。 */
 .outcomeChoices { margin-top: var(--tpl-rt-dlv-act-gap); }
+
+/* 狭い幅では全サービスの操作を同じ行に置く。 */
+@media (max-width: 1152px) {
+  .serviceTop { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .serviceTop > :last-child { grid-column: 1 / -1; justify-self: end; }
+  .serviceTop > .spacer { display: none; }
+}
+.headActions { min-width: 0; max-width: 100%; }
