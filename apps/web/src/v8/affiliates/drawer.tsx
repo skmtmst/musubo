@@ -156,7 +156,7 @@ export default function AffiliateDrawer({
       ])
       if (!isCurrent(id, gen)) return
       setReport(reportRes.success ? asReportV2(reportRes.data) : null)
-      setLinks(linksRes.success && isResponseArray(linksRes.data) ? (linksRes.data as unknown as AffiliateLink[]) : [])
+      setLinks(linksRes.success && Array.isArray(linksRes.data) ? (linksRes.data as unknown as AffiliateLink[]) : [])
       if (!reportRes.success || !linksRes.success) setError(true)
     } catch {
       if (isCurrent(id, gen)) setError(true)
