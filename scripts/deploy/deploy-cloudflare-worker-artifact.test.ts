@@ -32,8 +32,8 @@ describe('production Worker generated artifact safety', () => {
     Object.freeze(multiRoutesSource.routes);
     Object.freeze(multiRoutesBuilt.routes);
     expect(() => assertWorkerConfig(multiRoutesSource, multiRoutesBuilt)).not.toThrow();
-    expect(multiRoutesSource.routes.map(r => r.pattern)).toEqual(['z.musubo.jp', 'a.musubo.jp']);
-    expect(multiRoutesBuilt.routes.map(r => r.pattern)).toEqual(['a.musubo.jp', 'z.musubo.jp']);
+    expect(multiRoutesSource.routes.map((route: { pattern: string }) => route.pattern)).toEqual(['z.musubo.jp', 'a.musubo.jp']);
+    expect(multiRoutesBuilt.routes.map((route: { pattern: string }) => route.pattern)).toEqual(['a.musubo.jp', 'z.musubo.jp']);
     const duplicateRoutesBuilt = {
       ...candidate(multiRoutesSource),
       routes: [...multiRoutesSource.routes, multiRoutesSource.routes[0]],
@@ -106,7 +106,7 @@ describe('production Worker generated artifact safety', () => {
     Object.freeze(reorderedEmail.send_email[1].allowed_destination_addresses);
 
     expect(() => assertWorkerConfig(withEmail, reorderedEmail)).not.toThrow();
-    expect(withEmail.send_email.map(item => item.name)).toEqual(['SECOND_EMAIL', 'EMAIL']);
+    expect(withEmail.send_email.map((item: { name: string }) => item.name)).toEqual(['SECOND_EMAIL', 'EMAIL']);
     expect(withEmail.send_email[0].allowed_sender_addresses).toEqual([secretAddressA, secretAddressB]);
     expect(reorderedEmail.send_email[1].allowed_destination_addresses).toEqual([secretDestB, secretDestA]);
 
