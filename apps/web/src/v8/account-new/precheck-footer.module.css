@@ -26,8 +26,9 @@ html:root .footer[data-shadow-inset]:has(.proceed) {
   }
 
   @media (max-width: 1100px) {
-    .footer :global([data-sticky-layout='center']) > :global([data-sticky-actions]) { grid-row: 1; }
-    .footer :global([data-sticky-layout='center']) > :global([data-sticky-lead]) { grid-row: 2; justify-content: center; }
+    .footer :global([data-sticky-layout='center']) { grid-template-columns: 1fr; justify-items: stretch; }
+    .footer :global([data-sticky-layout='center']) > :global([data-sticky-actions]) { grid-column: 1; grid-row: 1; }
+    .footer :global([data-sticky-layout='center']) > :global([data-sticky-lead]) { grid-column: 1; grid-row: 2; justify-content: center; }
     .footer :global([data-sticky-layout='center']) > [aria-hidden='true'] { display: none; }
 
     .proceed {

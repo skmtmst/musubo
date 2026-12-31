@@ -17,7 +17,7 @@
 .bar {
   position: static;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(min-content, 1fr) auto minmax(0, 1fr);
   align-items: center; /* alignItems: center */
   gap: 16px; /* height: 72 */
   padding: 12px 20px; /* padding: [0, 20]。折り返したときのために上下を持つ */ /* stroke: $hairline */
@@ -68,7 +68,7 @@
 .leadAction { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; gap: var(--tpl-label-tag-gap); }
 .leadReason { color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-text-sm-lh); overflow-wrap: anywhere; }
 
-.bar[data-has-status] .status { grid-column: 1 / -1; grid-row: 2; margin: 0; text-align: center; }
+.bar[data-has-status] .status { grid-column: 1 / -1; grid-row: 2; justify-self: center; max-width: 100%; margin: 0; text-align: center; }
 .bar[data-has-status] .actions { grid-column: 2; grid-row: 1; }
 .bar[data-has-status] .lead { grid-column: 1; grid-row: 1; }
 
@@ -130,21 +130,26 @@
 .splitTrailing .actions:has(:is(:global([data-button-error]), :global([data-missing-input]))) { flex-wrap: wrap; }
 
 /*
- * 1440 では、左の削除と中央の操作がぶつかることがある。
- * **横スクロールさせずに2段へ折る。**
+ * 狭い幅では、左の操作と中央の操作がぶつかる前に2段へ折る。
+ * 1024px（iPad 横）までは左の戻る・削除と中央の操作を同じ段に保つ。
  */
-@media (max-width: 1100px) {
+@media (max-width: 700px) {
   .bar,
   .withInfo {
     grid-template-columns: 1fr;
     justify-items: stretch;
   }
 
+  .bar > .lead:empty,
+  .bar > [aria-hidden='true'] {
+    display: none;
+  }
+
   .actions {
     justify-content: center;
   }
 
-  /* 2段に折れたら、一言は操作と同じ右そろえにする（横スクロールは出さない）。 */
+  /* 2段に折れたら、一言は操作と同じ中央そろえにする（横スクロールは出さない）。 */
   .info {
     justify-content: center;
   }
@@ -192,7 +197,7 @@
 .bar:has(.leadReason) .leadReason { grid-column: 1 / -1; grid-row: 2; text-align: center; }
 .bar:has(.leadReason) > .status { grid-row: 3; }
 
-@media (max-width: 1100px) {
+@media (max-width: 700px) {
   .bar[data-has-status] :is(.lead, .actions, .status),
   .bar:has(.leadReason) :is(.actions, .leadReason, .status),
   .bar:has(.leadReason) .leadAction > :first-child { grid-column: 1; grid-row: auto; }
