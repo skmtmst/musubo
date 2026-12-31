@@ -247,6 +247,8 @@ function PassCreateInner() {
           : undefined
 
   const switchKind = (kind: BookingPassPlan['kind']) => {
+    // 種類で欄が替わるので、替わる欄の直し方は消す。
+    setErrors(({ name, price }) => ({ name, price }))
     if (kind === 'monthly') {
       patch({ kind, targetKind: 'booking', storeId: '', lineSalesEnabled: false })
       return
