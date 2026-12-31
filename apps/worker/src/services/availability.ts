@@ -162,7 +162,16 @@ export async function getAccountTimeZone(
   return normalizeTimeZone(row?.timezone ?? FALLBACK_TIME_ZONE);
 }
 
+export function availabilityDateRange(timeZone:string,from:string,to:string) {
+  return {start:new Date(zonedTimeToUtcMs(timeZone,from,'00:00')),
+    end:new Date(zonedTimeToUtcMs(timeZone,addDays(to,1),'00:00'))};
+}
+
 export interface GetAvailabilityParams {
+  /** 同一読取で確認した、外部予定の読取が有効な担当。 */
+  internalCalendarReadStaffIds?: ReadonlySet<string>;
+  /** ホテルの定員判定と共用する、対象期間・自己除外済みの占有。 */
+  internalBookingRows?: { staff_id:string; menu_id:string; starts_at:string; block_ends_at:string }[];
   /** LIFFのキャンセル待ち表示用。確定直前の照合では指定しない。 */
   includeFullSlots?: boolean;
   additionalDurationMinutes?:number;
@@ -654,7 +663,7 @@ async function loadAvailabilityData(
   const rangeStart = new Date(zonedTimeToUtcMs(timeZone, params.from, '00:00'));
   const rangeEnd = new Date(zonedTimeToUtcMs(timeZone, addDays(params.to, 1), '00:00'));
 
-  const bookings = await db
+  const bookings = params.internalBookingRows ? {results:params.internalBookingRows} : await db
     .prepare(
       `SELECT staff_id, menu_id, starts_at, block_ends_at
          FROM booking_slot_allocations
@@ -722,7 +731,7 @@ async function loadAvailabilityData(
   const calendarSync: CalendarSyncState[] = [];
   for (const staff of staffRows.results) {
     try {
-      const busy = await getStaffGoogleBusy(db, params.googleCredentials ?? {}, {
+      const busy = params.internalCalendarReadStaffIds && !params.internalCalendarReadStaffIds.has(staff.id) ? null : await getStaffGoogleBusy(db, params.googleCredentials ?? {}, {
         lineAccountId: params.lineAccountId,
         staffId: staff.id,
         fresh: params.forceCalendarRefresh,

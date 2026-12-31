@@ -187,9 +187,14 @@ booking.post('/api/liff/booking/requests', inputJsonBoundary({"menu_id":["string
     if (body.expected_quote !== undefined && (!expected || typeof expected !== 'object' || Array.isArray(expected)))
       return liffBookingJson(c, hotelQuoteConflict('price_or_date_changed'), 409);
     if (expected || ((!body.staff_id || body.staff_id === hotelSetting.omakaseStaffId) && (await getBookingAutoAssign(c.env.DB, accountId) || !!body.routingToken))) {
+      const displayed = !expected ? await resolveHotelBookingPriceQuote(c.env.DB, {
+        lineAccountId:accountId,menuId:body.menu_id,staffId:body.staff_id||hotelSetting.omakaseStaffId,
+        startsAtIso:body.starts_at,nominated,addons:addons.map(a=>({price:a.base_price,duration_minutes:a.duration_minutes})),
+        omakaseStaffId:hotelSetting.omakaseStaffId,allowVirtualSlot:true,
+      }) : null;
       hotelSelected = await hotelQuote(c.env.DB, { accountId, menuId: body.menu_id,
         staffId: body.staff_id, startsAt: body.starts_at, setting: hotelSetting, addons,
-        routed: !!body.routingToken, allowedStaffIds: routingAllowedStaff,
+        requiredTotalPrice: displayed?.totalPrice, routed: !!body.routingToken, allowedStaffIds: routingAllowedStaff,
         expectedStaffId: typeof expected?.staff_id === 'string' ? expected.staff_id : undefined,
         availability: { now: new Date(), minLeadTimeMinutes: DEFAULT_ACCOUNT_SETTINGS.min_lead_time_minutes,
           applyStoreRules: true, googleCredentials: googleCredentials(c.env), forceCalendarRefresh: true,
@@ -307,7 +312,7 @@ booking.post('/api/liff/booking/requests', inputJsonBoundary({"menu_id":["string
   if (!slotMatched) return liffBookingInputError(c, { error: 'slot_not_available' }, 422, ["menu_id","staff_id","waitlist_id"]);
 
   if (hotelSetting && !await hotelCapacityAvailable(c.env.DB, { accountId,
-    omakaseStaffId: hotelSetting.omakaseStaffId, staffId: body.staff_id, menuId: body.menu_id,
+    omakaseStaffId: hotelSetting.omakaseStaffId, staffId: body.staff_id, menuId: body.menu_id, excludeWaitlistId: body.waitlist_id,
     start: startsAt.toISOString(), end: blockEndsAt.toISOString() })) return liffBookingJson(c, { error: 'slot_conflict' }, 409);
 
   const bookingId = crypto.randomUUID();
@@ -372,7 +377,7 @@ booking.post('/api/liff/booking/requests', inputJsonBoundary({"menu_id":["string
   const hotelGuardBindings = hotelResolved && hotelSetting ? [body.staff_id, body.menu_id, accountId,
     hotelResolved.expectedQuotePayload.price_mode, hotelResolved.targetDate, hotelResolved.unitPrice,
     hotelResolved.durationMinutes - addonDuration, nominated ? 1 : 0, nominationFee,
-    JSON.stringify({ accountId, omakaseStaffId: hotelSetting.omakaseStaffId, staffId: body.staff_id,
+    JSON.stringify({ excludeWaitlistId: body.waitlist_id, accountId, omakaseStaffId: hotelSetting.omakaseStaffId, staffId: body.staff_id,
       menuId: body.menu_id, start: startsAt.toISOString(), end: blockEndsAt.toISOString(), excludeBookingId: null }),
     ...(body.expected_quote === undefined || hotelVirtual ? [accountId, body.menu_id, hotelResolved.targetDate] : []),
   ] : [];
@@ -509,6 +514,9 @@ booking.post('/api/liff/booking/requests', inputJsonBoundary({"menu_id":["string
         nominated, addons: addons.map(a => ({ price: a.base_price, duration_minutes: a.duration_minutes })),
         omakaseStaffId: hotelSetting.omakaseStaffId, allowVirtualSlot: true,
       });
+      if (!limitError && latest && hotelResolved && latest.settingsVersion===hotelResolved.settingsVersion
+        && JSON.stringify(latest.expectedQuotePayload)===JSON.stringify(hotelResolved.expectedQuotePayload))
+        return liffBookingJson(c, {error:'slot_conflict'},409);
       return liffBookingJson(c, limitError ?? hotelQuoteConflict('concurrent_price_or_setting_changed', latest ? {
         ...hotelSelected?.data, ...latest.expectedQuotePayload, duration_minutes: latest.durationMinutes,
       } : null), limitError ? 422 : 409);

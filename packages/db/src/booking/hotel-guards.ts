@@ -47,19 +47,28 @@ export const HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL = `AND NOT EXISTS (
         json_extract(raw.j, '$.menuId') AS target_menu_id,
         json_extract(raw.j, '$.start') AS win_start,
         json_extract(raw.j, '$.end') AS win_end,
-        json_extract(raw.j, '$.excludeBookingId') AS exclude_id
+        json_extract(raw.j, '$.excludeBookingId') AS exclude_id,
+        json_extract(raw.j, '$.excludeWaitlistId') AS exclude_waitlist_id
       FROM (SELECT ? AS j) raw
     ) ctx
    WHERE ctx.omakase_id IS NOT NULL
      AND ctx.omakase_id != ''
      AND ctx.omakase_id != '__none__'
      AND EXISTS (
+       WITH occupied AS MATERIALIZED (
+         SELECT id,line_account_id,staff_id,menu_id,starts_at,block_ends_at,'confirmed' AS status
+         FROM booking_slot_allocations
+         WHERE line_account_id=ctx.account_id
+           AND starts_at < date(ctx.win_end,'+1 day') AND block_ends_at > date(ctx.win_start,'-1 day')
+           AND (ctx.exclude_id IS NULL OR id!=ctx.exclude_id)
+           AND (ctx.exclude_waitlist_id IS NULL OR COALESCE(waitlist_id,'')!=ctx.exclude_waitlist_id)
+       )
        SELECT 1
          FROM (
            SELECT julianday(ctx.win_start) AS pt
            UNION
            SELECT julianday(bp.starts_at) AS pt
-             FROM bookings bp
+             FROM occupied bp
             WHERE bp.line_account_id = ctx.account_id
               AND bp.status IN ('requested', 'confirmed')
               AND (ctx.exclude_id IS NULL OR bp.id != ctx.exclude_id)
@@ -97,7 +106,7 @@ export const HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL = `AND NOT EXISTS (
         AND (
           (
             SELECT COUNT(*)
-              FROM bookings bu
+              FROM occupied bu
              WHERE bu.line_account_id = ctx.account_id
                AND bu.staff_id = ctx.omakase_id
                AND bu.status IN ('requested', 'confirmed')
@@ -163,7 +172,7 @@ export const HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL = `AND NOT EXISTS (
           SELECT COALESCE(SUM(
             CASE
               WHEN EXISTS (
-                SELECT 1 FROM bookings bo
+                SELECT 1 FROM occupied bo
                  WHERE bo.line_account_id = ctx.account_id
                    AND bo.staff_id = sr.id
                    AND bo.status IN ('requested', 'confirmed')
@@ -178,7 +187,7 @@ export const HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL = `AND NOT EXISTS (
                 MAX(1, COALESCE(mp.concurrent_capacity, 1))
                 - (CASE WHEN sr.id = ctx.target_staff_id AND ctx.target_menu_id = mp.id THEN 1 ELSE 0 END)
                 - (
-                  SELECT COUNT(*) FROM bookings bo2
+                  SELECT COUNT(*) FROM occupied bo2
                    WHERE bo2.line_account_id = ctx.account_id
                      AND bo2.staff_id = sr.id
                      AND bo2.status IN ('requested', 'confirmed')

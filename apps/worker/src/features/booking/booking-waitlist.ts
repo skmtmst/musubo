@@ -1,3 +1,5 @@
+import { HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL, readHotelOmakaseSetting } from '@line-crm/db';
+import { hotelAvailability } from './hotel-booking/index.js';
 import { noticeQueueJoinSql, noteNoticeQueueScopes } from '../../services/notice-queue-cursor.js';
 import { noteManagedWaitlistInspection, waitlistQueueOrderSql } from './booking-waitlist-queue.js';
 import { restaurantLiffBase } from '../../services/restaurant-followup-delivery-variables.js';
@@ -41,7 +43,9 @@ export async function promoteBookingWaitlist(db: D1Database, slot: WaitlistSlot,
   const next = await db.prepare(`SELECT * FROM booking_waitlist WHERE line_account_id=? AND staff_id=? AND julianday(starts_at)=julianday(?) AND status='waiting' ORDER BY created_at,rowid LIMIT 1`).bind(slot.lineAccountId, slot.staffId, slot.startsAt).first<WaitlistEntry>();
   if (!next) return { promoted: false, reason: 'empty' };
   const tz = await getAccountTimeZone(db, slot.lineAccountId), date = tzDateStr(tz, new Date(next.starts_at));
-  const available = await getAvailability(db, { lineAccountId: slot.lineAccountId, menuId: next.menu_id, staffId: slot.staffId, from: date, to: date, now: new Date(), minLeadTimeMinutes: 0, applyStoreRules: true, waitlistOffer: true, googleCredentials: env ? { email: env.GOOGLE_SERVICE_ACCOUNT_EMAIL, privateKey: env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY } : undefined });
+  const hotelSetting = await readHotelOmakaseSetting(db, slot.lineAccountId);
+  const availability = hotelSetting ? (db: D1Database, params: Parameters<typeof getAvailability>[1]) => hotelAvailability(db, params, hotelSetting) : getAvailability;
+  const available = await availability(db, { lineAccountId: slot.lineAccountId, menuId: next.menu_id, staffId: slot.staffId, from: date, to: date, now: new Date(), minLeadTimeMinutes: 0, applyStoreRules: true, waitlistOffer: true, googleCredentials: env ? { email: env.GOOGLE_SERVICE_ACCOUNT_EMAIL, privateKey: env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY } : undefined });
   const start = Date.parse(next.starts_at);
   const found = available.by_staff.find(s => s.staff_id === slot.staffId)?.slots.some(s => Date.parse(s.startUtc) === start && s.remaining > 0);
   // 空き枠の開始instantと照合し、夏時間や店舗タイムゾーンの違いでずらさない。
@@ -51,7 +55,7 @@ export async function promoteBookingWaitlist(db: D1Database, slot: WaitlistSlot,
   const now = new Date(), endsAt = new Date(start + menu.duration * 60_000).toISOString(), blockEndsAt = new Date(Date.parse(endsAt) + menu.buffer_after_minutes * 60_000).toISOString();
   const capacity = await getStoreCapacitySnapshot(db, slot.lineAccountId, new Date(start), new Date(blockEndsAt));
   const holdMinutes = waitlistHoldMinutes(next.starts_at, now), expires = new Date(Math.min(start, now.getTime() + holdMinutes * 60_000)).toISOString();
-  const result = await db.prepare(`UPDATE booking_waitlist SET status='invited',hold_minutes=?,invited_at=?,hold_expires_at=?,ends_at=?,block_ends_at=?,capacity_windows_json=?,notification_retry_key=?,updated_at=? WHERE id=? AND status='waiting'`).bind(holdMinutes, now.toISOString(), expires, endsAt, blockEndsAt, JSON.stringify(capacity.windows), crypto.randomUUID(), now.toISOString(), next.id).run();
+  const result = await db.prepare(`UPDATE booking_waitlist SET status='invited',hold_minutes=?,invited_at=?,hold_expires_at=?,ends_at=?,block_ends_at=?,capacity_windows_json=?,notification_retry_key=?,updated_at=? WHERE id=? AND status='waiting' ${hotelSetting ? HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL : ''}`).bind(holdMinutes, now.toISOString(), expires, endsAt, blockEndsAt, JSON.stringify(capacity.windows), crypto.randomUUID(), now.toISOString(), next.id, ...(hotelSetting ? [JSON.stringify({accountId:slot.lineAccountId,omakaseStaffId:hotelSetting.omakaseStaffId,staffId:slot.staffId,menuId:next.menu_id,start:next.starts_at,end:blockEndsAt})] : [])).run();
   if (!result.meta.changes) return { promoted: false, reason: 'race' };
   const entry = (await db.prepare('SELECT * FROM booking_waitlist WHERE id=?').bind(next.id).first<WaitlistEntry>())!;
   if (env) await dispatchWaitlistInvites(env, slot.lineAccountId, liffBaseUrl);
