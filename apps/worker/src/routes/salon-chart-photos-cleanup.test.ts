@@ -758,13 +758,13 @@ describe('サロンカルテ写真のリース直列化・外部再検査・R2�
         capturedOrphanKey = key;
         let finish!: () => void;
         const gate = new Promise<void>((r) => { finish = r; });
+        const stored = gate.then(() => nativeR2.put(key, value as Parameters<R2Bucket['put']>[1], opts));
         resolveDelayedPut = async () => {
           finish();
-          await gate;
+          await stored;
         };
         resolve();
-        await gate;
-        return nativeR2.put(key, value as Parameters<R2Bucket['put']>[1], opts);
+        return stored;
       };
     });
 

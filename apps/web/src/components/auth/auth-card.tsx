@@ -6,7 +6,7 @@ import { PageHeading } from '@/components/templates/page-frame'
 import authStyles from '@/components/templates/auth-page.module.css'
 import { CONTACT_URL, LEGAL_LINKS } from '@/lib/auth-email'
 import MusuboLogo from '@/components/shared/musubo-logo'
-import { Check, Clock3, ShieldCheck } from 'lucide-react'
+import { Check, Clock3 } from 'lucide-react'
 import applicationStyles from './application-auth.module.css'
 
 /**
@@ -82,12 +82,11 @@ export default function AuthCard({
 
   if (applicationFlow) return <main data-design-node={node} className={applicationStyles.page} data-flow={applicationFlow}>
     <section data-design-node={cardNode} className={applicationStyles.card} data-flow={applicationFlow} aria-label={title}>
-      {applicationFlow === 'login' || applicationFlow === 'passkey' || applicationFlow === 'code' ? <CardMascot flow={applicationFlow} /> : null}
+      {applicationFlow === 'login' || applicationFlow === 'passkey' || applicationFlow === 'code' || applicationFlow === 'enroll' ? <CardMascot flow={applicationFlow} /> : null}
       {/* 認証前の頭は公式ロゴだけ（会社名・段数は出さない）。 */}
       <div className={applicationStyles.brand} data-auth-head=""><MusuboLogo /></div>
       {applicationFlow === 'sent' ? <div className={applicationStyles.stateIcon} data-tone="success"><Check aria-hidden="true" /></div> : null}
       {applicationFlow === 'pending' ? <div className={applicationStyles.stateIcon} data-tone="warning"><Clock3 aria-hidden="true" /></div> : null}
-      {applicationFlow === 'enroll' ? <div className={applicationStyles.stateIcon} data-tone="success"><ShieldCheck aria-hidden="true" /></div> : null}
       <header className={applicationStyles.heading}><h1 id={titleId}>{title}</h1>{description ? <p>{description}</p> : null}</header>
       <div className={applicationStyles.body}>{children}</div>
     </section>
@@ -181,7 +180,7 @@ export function AuthField({
   )
 }
 
-const MASCOTS = { login: ['login', 'login-closed'], passkey: ['key'], code: ['shield'] } as const
+const MASCOTS = { login: ['login', 'login-closed'], passkey: ['key'], code: ['shield'], enroll: ['phone'] } as const
 
 /** カードの上から顔を出すむすぼん。飾りなので読み上げない。パスワードを入れる間は目をつぶる。 */
 function CardMascot({ flow }: { flow: keyof typeof MASCOTS }) {
