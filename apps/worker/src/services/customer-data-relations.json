@@ -193,5 +193,8 @@
   "booking_pass_purchases": {"friendColumns":["friend_id"],"lineUserColumn":false,"references":[{"parent":"friends","columns":[{"column":"friend_id","parentColumn":"id"}]}]},
   "booking_pass_billing_events": {"friendColumns":[],"lineUserColumn":false,"references":[{"parent":"booking_pass_purchases","columns":[{"column":"purchase_id","parentColumn":"id"}]}]},
   "meet_consultation_notification_runs": {"friendColumns":["friend_id"],"lineUserColumn":false,"references":[{"parent":"meet_consultations","columns":[{"column":"consultation_id","parentColumn":"id"}]}]},
-  "event_booking_transition_runs": {"friendColumns":[],"lineUserColumn":false,"references":[{"parent":"event_bookings","columns":[{"column":"booking_id","parentColumn":"id"}]}]}
+  "event_booking_transition_runs": {"friendColumns":[],"lineUserColumn":false,"references":[{"parent":"event_bookings","columns":[{"column":"booking_id","parentColumn":"id"}]}]},
+  "salon_friend_chart_notes": {"friendColumns":["friend_id"],"lineUserColumn":false,"references":[{"parent":"friends","columns":[{"column":"friend_id","parentColumn":"id"}]}]},
+  "salon_visit_charts": {"friendColumns":["friend_id"],"lineUserColumn":false,"references":[{"parent":"bookings","columns":[{"column":"booking_id","parentColumn":"id"}]},{"parent":"friends","columns":[{"column":"friend_id","parentColumn":"id"}]}]},
+  "salon_visit_chart_photos": {"friendColumns":["friend_id"],"lineUserColumn":false,"references":[{"parent":"salon_visit_charts","columns":[{"column":"chart_id","parentColumn":"id"}]},{"parent":"friends","columns":[{"column":"friend_id","parentColumn":"id"}]}]}
 }

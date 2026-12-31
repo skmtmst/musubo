@@ -2,7 +2,7 @@
 
 import { twoFactorChallengeHandoffPath } from '@/lib/admin-session'
 import { ArrowRight } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import PasswordField from '@/components/auth/password-field'
 import PasswordRequirements from '@/components/auth/password-requirements'
 import Button from '@/components/shared/button'
@@ -22,6 +22,19 @@ import { PageHeading } from '@/components/templates/page-frame'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 
 type Check = { email: string; name: string; needsPassword: boolean }
+
+/** ログイン前に開く運営の画面（招待・宛先の確認）の外枠。 */
+export function OpsPublicFrame({ place, node, children }: { place: string; node?: string; children: ReactNode }) {
+  return (
+    <main className={styles.page} data-design-node={node}>
+      <div className={styles.brand}>
+        <MusuboLogo size="ops" />
+        <span className={styles.brandSub}>{place}</span>
+      </div>
+      {children}
+    </main>
+  )
+}
 
 /**
  * 運営メンバーの招待を受ける V8。
@@ -149,11 +162,7 @@ export default function OpsInviteV8({ area = 'ops' }: { area?: 'ops' | 'agency' 
     : inviteCode === 'used' ? 'この招待はすでに使われています' : inviteCode === 'expired' ? 'この招待は期限切れです' : 'この招待は使えません'
 
   return (
-    <main className={styles.page} data-design-node="tVaUh">
-      <div className={styles.brand}>
-        <MusuboLogo size="ops" />
-        <span className={styles.brandSub}>{place}</span>
-      </div>
+    <OpsPublicFrame place={place} node="tVaUh">
       <Card variant="form" className={styles.card} aria-labelledby="ops-invite-title">
         <PageHeading inset="none" title={agency ? '代理店の招待' : '運営メンバーの招待'} titleId="ops-invite-title" titleAs="h1" subtitleSize="body" subtitle={headingSubtitle} />
 
@@ -194,6 +203,6 @@ export default function OpsInviteV8({ area = 'ops' }: { area?: 'ops' | 'agency' 
         )}
       </Card>
       <p className={styles.foot}>{agency ? 'この画面は、musubo の代理店の方だけが開けます。' : 'この画面は運営メンバーだけが開けます。操作はすべて記録されます。'}</p>
-    </main>
+    </OpsPublicFrame>
   )
 }

@@ -85,6 +85,7 @@ const STAFF_API_PERMISSION_OVERRIDES: Array<[RegExp, string]> = [
   [/^\/api\/booking\/admin\/staff\/me(?:\/|$)/, 'booking.staff.own'],
   [/^\/api\/booking\/admin\/staff\/[^/]+\/(?:availability-rules|breaks|break-dates|shifts|google-calendar|calendar-sync|meeting-url)(?:\/|$)/, 'booking.staff.own'],
     // メニューと担当割当は「予約メニュー」の鍵。
+  [/^\/api\/booking\/admin\/hotel-omakase-setting(?:\/|$)/, '/booking/menus'],
   [/^\/api\/booking\/admin\/staff-menus(?:\/|$)/, '/booking/menus'],
   [/^\/api\/booking\/admin\/staff\/[^/]+\/menus(?:\/|$)/, '/booking/menus'],
   [/^\/api\/booking\/admin\/menus(?:\/|$)/, '/booking/menus'],
@@ -110,6 +111,8 @@ const STAFF_API_PERMISSION_OVERRIDES: Array<[RegExp, string]> = [
   [/^\/api\/friends\/[^/]+\/fields(?:\/|$)/, '/tags'],
   [/^\/api\/friends\/[^/]+\/support-mark(?:\/|$)/, '/tags'],
   [/^\/api\/friends\/support-mark\/bulk(?:\/|$)/, '/tags'],
+  [/^\/api\/salon-chart-photos(?:\/|$)/, '/friends'],
+  [/^\/api\/friends\/[^/]+\/salon-chart(?:-note|s)(?:\/|$)/, '/friends'],
   // 友だち単位の購読操作（機能05 §7）は操作ごとの個別鍵で
   // 委譲する。失敗の再送だけを任された staff（scenario.step_run.retry）が
   // 購読の操作権限なしで retry へ届くよう、第一関門も操作単位の鍵を見る。

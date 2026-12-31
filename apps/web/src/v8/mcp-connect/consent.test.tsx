@@ -32,9 +32,9 @@ it('戻り先とできないことを見せ、つなぐと元のアプリへ返�
   expect(await screen.findByText('Claude とつながりました')).toBeTruthy()
 })
 
-it('やめると、つながずに元のアプリへ返す', async () => {
+it('キャンセルすると、つながずに元のアプリへ返す', async () => {
   render(<AiConnectConsent />)
-  fireEvent.click(await screen.findByRole('button', { name: 'やめる' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'キャンセル' }))
   expect(assign).toHaveBeenCalledWith('https://claude.ai/cb?error=access_denied')
   expect(api.approve).not.toHaveBeenCalled()
 })

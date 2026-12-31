@@ -34,6 +34,11 @@ bucket_name = "nen-line-images"
 binding = "RAW_MAIL"
 bucket_name = "musubo-raw-mail"
 
+# お問い合わせの返信を送る口。差出人にできるのは、このアドレスだけ。
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["contact@musubo.jp"]
+
 [ai]
 binding = "AI"
 
@@ -56,6 +61,7 @@ crons = ["* * * * *", "*/5 * * * *", "1-56/5 * * * *", "0 */6 * * *", "3-58/5 * 
 [vars]
 HQ_MEDIA_PURGE_ENABLED = "false"
 HQ_MEDIA_PURGE_D1_PLAN = "free"
+SALON_CHART_R2_PURGE_ENABLED = "false"
 DEPLOY_ENV = "production"
 # Googleの機密スコープ審査（デモ動画の撮影と本番運用）のため本番でも有効。
 # 書き込みは確認画面＋owner/adminの権限が前提。確認していない内容の自動送信はしない
@@ -83,6 +89,9 @@ MEDIA_R2_BUCKET_NAME = "nen-line-images"
 NEN_EC_BASE_URL = "https://nen-petfood.com"
 NEN_RICH_MENU_STORE_URL = "https://nen-petfood.com"
 CONTACT_EMAIL = "contact-shed@nen-petfood.com"
+# 契約前の方のお問い合わせ。migration 862・866 を当ててから配備する。
+INQUIRY_EMAIL = "contact@musubo.jp"
+INQUIRY_SITE_ORIGIN = "https://musubo.jp"
 XSERVER_MAIL_HOST = "sv12504.xserver.jp"
 XSERVER_MAIL_USER = "contact-shed@nen-petfood.com"
 XSERVER_RELAY_URL = "https://nen-petfood.com/_system/support-mail-relay.php"

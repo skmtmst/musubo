@@ -3,7 +3,7 @@ import {depositEstimate,cancellationCardRequired} from './booking-deposit.js';
 import type {Context} from 'hono';
 import type { Env } from '../../worker-env.js';
 import type {SeriesInput,BookingRecurrence} from '@line-crm/shared';
-import {getBookingAdminSettings,resolveBookingPaymentConfig} from '@line-crm/db';
+import {getBookingAdminSettings,resolveBookingPaymentConfig,readHotelOmakaseSetting} from '@line-crm/db';
 import {GapError,gapKey} from '../../services/gap-common.js';
 import {getAvailability,getAccountTimeZone,tzDateStr,addDays} from '../../services/availability.js';
 import {assignBookingStaff} from './booking-assignment.js';
@@ -42,6 +42,8 @@ export async function previewParty(db:D1Database,a:string,members:PreparedMember
   offsets.push([...new Set(offsets[i-1].flatMap(offset=>durations.map(duration=>(offset+duration+addons+previous.buffer)%60)))]);
  }
  const availability=await Promise.all(members.map((m,i)=>getAvailability(db,{lineAccountId:a,menuId:m.menuId,staffId:m.staffId??undefined,from,to,minLeadTimeMinutes:60,now:new Date(),applyStoreRules:true,additionalDurationMinutes:m.addons.reduce((n,r)=>n+r.duration_minutes,0),...(startMode==='sequential'&&i>0?{internalSlotOffsetsMinutes:offsets[i]}:{}),forceCalendarRefresh:true,googleCredentials:{email:env.GOOGLE_SERVICE_ACCOUNT_EMAIL as string,privateKey:env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY as string}})));
+ const hotelSetting=await readHotelOmakaseSetting(db,a);
+ if(hotelSetting)for(const [i,result] of availability.entries())if(!members[i].staffId)result.by_staff=result.by_staff.filter(s=>s.staff_id!==hotelSetting.omakaseStaffId);
  const availableTimes=availability.map(result=>new Map(result.by_staff.map(staff=>[staff.staff_id,new Set(staff.slots.map(slot=>Date.parse(slot.startUtc!)))])));
  const hasSlot=(index:number,staffId:string,at:number)=>availableTimes[index].get(staffId)?.has(at)??false;
  const starts=[...new Set(availability[0].by_staff.flatMap(s=>s.slots.map(t=>t.startUtc!)))];

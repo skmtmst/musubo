@@ -105,11 +105,11 @@ async function subscribeWebhooks(shop: string, token: string, config: ShoppingCo
 }
 
 /** 利用料を承認する画面の URL。もう承認されていれば null。 */
-export async function feeApprovalUrl(shop: string, token: string, config: ShoppingConfig): Promise<string | null> {
+export async function feeApprovalUrl(shop: string, token: string, config: ShoppingConfig, returnUrl = `${config.adminUrl}/settings/connections?shopify=done`): Promise<string | null> {
   if (approvedFee(await shopifyAdmin<Installation>(shop, token, `{${INSTALLATION}}`), config)) return null;
   const data = await shopifyAdmin<{ appSubscriptionCreate: { confirmationUrl: string | null; userErrors: unknown[] } }>(shop, token,
     'mutation($name:String!,$url:URL!,$test:Boolean,$lines:[AppSubscriptionLineItemInput!]!){appSubscriptionCreate(name:$name,returnUrl:$url,test:$test,lineItems:$lines){confirmationUrl userErrors{message}}}', {
-      name: 'musubo ショッピング', url: `${config.adminUrl}/settings/connections?shopify=done`, test: config.feeTest,
+      name: 'musubo ショッピング', url: returnUrl, test: config.feeTest,
       lines: [{ plan: { appUsagePricingDetails: { terms: feeTerms(config.feePercent), cappedAmount: { amount: config.feeCap, currencyCode: 'JPY' } } } }],
     });
   if (!data.appSubscriptionCreate.confirmationUrl || data.appSubscriptionCreate.userErrors.length) throw new ShoppingError('billing_failed');
@@ -131,7 +131,7 @@ function approvedFee(data: Installation, config: ShoppingConfig): { id: string; 
   return null;
 }
 
-export type ConnectResult = { kind: 'approve'; url: string } | { kind: 'done' } | { kind: 'in_use' } | { kind: 'currency' };
+export type ConnectResult = { kind: 'approve'; url: string } | { kind: 'done' } | { kind: 'in_use' } | { kind: 'other_shop' } | { kind: 'currency' };
 
 /** Shopify で許可された後の仕上げ。鍵を受け取り、合図を登録し、利用料の承認へ進める。 */
 export async function finishConnect(env: Bindings, config: ShoppingConfig, input: { ticket: string; shop: string; code: string; now: number }): Promise<ConnectResult> {
@@ -141,7 +141,7 @@ export async function finishConnect(env: Bindings, config: ShoppingConfig, input
   // 新しい鍵を受け取ると、同じお店の前の鍵は使えなくなる。使用中のお店は、受け取る前に断る。
   const current = await env.DB.prepare("SELECT id,account_id FROM shopping_connections WHERE shop_domain=? AND status='active'").bind(shop).first<{ id: string; account_id: string }>();
   if (current && current.account_id !== ticket.account_id) return { kind: 'in_use' };
-  if (await env.DB.prepare("SELECT 1 FROM shopping_connections WHERE account_id=? AND shop_domain<>? AND status='active'").bind(ticket.account_id, shop).first()) return { kind: 'in_use' };
+  if (await env.DB.prepare("SELECT 1 FROM shopping_connections WHERE account_id=? AND shop_domain<>? AND status='active'").bind(ticket.account_id, shop).first()) return { kind: 'other_shop' };
   const tokens = await requestShopifyTokens(shop, { client_id: config.clientId, client_secret: config.clientSecret, code: input.code, expiring: '1' });
   const { shop: info } = await shopifyAdmin<{ shop: { name: string; currencyCode: string; taxesIncluded: boolean } }>(shop, tokens.accessToken, '{shop{name currencyCode taxesIncluded}}');
   if (info.currencyCode !== 'JPY') return { kind: 'currency' };
@@ -191,4 +191,17 @@ export async function readShopStatus(env: Bindings, config: ShoppingConfig, row:
   const fee = approvedFee(data, config);
   if ((fee?.id ?? null) !== row.fee_line_id || (fee?.percent ?? null) !== row.fee_percent) await env.DB.prepare('UPDATE shopping_connections SET fee_line_id=?,fee_percent=? WHERE id=?').bind(fee?.id ?? null, fee?.percent ?? null, row.id).run();
   return { feeLineId: fee?.id ?? null, legalUrl: legal?.url ?? null, collections: data.collections.nodes.map((item) => ({ id: item.id, name: item.title, productCount: item.productsCount?.count ?? 0 })) };
+}
+
+/** LINE で見せる商品と、公開を決める。musubo の画面からも、Shopify の中の画面からも、同じ条件で確かめる。 */
+export async function saveShopping(env: Bindings, config: ShoppingConfig, row: ShoppingConnectionRow, body: { published?: unknown; collectionId?: unknown }): Promise<void> {
+  const collection = body.collectionId;
+  if (typeof body.published !== 'boolean' || !(collection === null || (typeof collection === 'string' && /^gid:\/\/shopify\/Collection\/\d{1,20}$/.test(collection)))) throw new ShoppingError('invalid_body', 400);
+  if (body.published || collection) {
+    const status = await readShopStatus(env, config, row);
+    if (body.published && !status.feeLineId) throw new ShoppingError('billing_required', 409);
+    if (body.published && !status.legalUrl) throw new ShoppingError('legal_notice_required', 409);
+    if (collection && !status.collections.some((item) => item.id === collection)) throw new ShoppingError('collection_missing', 409);
+  }
+  await env.DB.prepare("UPDATE shopping_connections SET published=?,collection_id=?,version=version+1,updated_at=? WHERE id=? AND status='active'").bind(body.published ? 1 : 0, collection, iso(Date.now()), row.id).run();
 }

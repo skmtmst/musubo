@@ -8,7 +8,19 @@
 .card[data-flow='recovery'] { min-height: 0; }
 /* ログイン・二段階認証：申込と同じカード。中身の量だけの高さにする。 */
 .card[data-flow='login'], .card[data-flow='passkey'], .card[data-flow='code'], .card[data-flow='plain'] { width: min(var(--tpl-auth-flow-card-w), 100%); min-height: 0; }
-.card[data-flow='passkey'] .heading, .card[data-flow='code'] .heading, .card[data-flow='enroll'] .heading { margin-top: 20px; }
+.card[data-flow='login'] .heading { margin-top: 8px; }
+.card[data-flow='passkey'] .heading, .card[data-flow='code'] .heading { margin-top: 16px; }
+.card[data-flow='login'] .body { margin-top: 8px; }
+.card[data-flow='passkey'] .body, .card[data-flow='code'] .body { margin-top: 20px; }
+.card[data-flow='enroll'] .heading { margin-top: 20px; }
+/* カードの上から顔を出すむすぼん。絵の高さ176のうち、上の158がカードの外、下の18が縁にかけた手。 */
+.card:has(> .mascot) { --mascot-h: 116px; position: relative; margin-top: calc(var(--mascot-h) * 158 / 176); }
+.mascot { position: absolute; bottom: calc(100% - 1px); left: 50%; width: calc(var(--mascot-h) * 320 / 176); height: calc(var(--mascot-h) * 158 / 176); transform: translateX(-50%); pointer-events: none; }
+.mascot img { position: absolute; top: 0; left: 0; width: 100%; max-width: none; height: var(--mascot-h); }
+.mascot img[data-eyes='closed'], .card:has(input[autocomplete='current-password']:focus) .mascot img[data-eyes='open'] { visibility: hidden; }
+.card:has(input[autocomplete='current-password']:focus) .mascot img[data-eyes='closed'] { visibility: visible; }
+/* 低い画面とスマホのログインは、入力とボタンを1画面に収めるために小さくする。 */
+@media (max-height: 829px), (max-width: 580px) { .page[data-flow='login'] { padding-top: 16px; } .card[data-flow='login'] { --mascot-h: 76px; } }
 /* 二段階認証の設定：QR と鍵を並べるので少し広い。 */
 .card[data-flow='enroll'] { width: min(var(--tpl-auth-enroll-card-w), 100%); min-height: 0; }
 .stateIcon { display: grid; place-items: center; width: 72px; height: 72px; margin-top: 24px; border-radius: 50%; }

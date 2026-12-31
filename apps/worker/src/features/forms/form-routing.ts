@@ -1,3 +1,4 @@
+import { readHotelOmakaseSetting } from '@line-crm/db';
 import {collectInputs,parseLayout,type FormLayout,type BookingRouting,type RoutingTarget} from '@line-crm/shared';
 
 
@@ -12,7 +13,8 @@ export async function routingTargetUsable(db:D1Database,a:string,t:RoutingTarget
  let ids:string[]|null=null;
  if(t.staffGroupId){const g=await db.prepare('SELECT staff_ids_json FROM booking_routing_staff_groups WHERE id=? AND line_account_id=?').bind(t.staffGroupId,a).first<{staff_ids_json:string}>();if(!g)return false;ids=JSON.parse(g.staff_ids_json);}
  if(t.staffId)ids=[t.staffId];
- const staff=(await db.prepare(`SELECT s.id FROM staff s JOIN staff_menus sm ON sm.staff_id=s.id AND sm.menu_id=? AND sm.is_offered=1 WHERE s.line_account_id=? AND s.is_active=1 AND s.deleted_at IS NULL AND s.is_designation_optional=0`).bind(t.menuId,a).all<{id:string}>()).results.map(x=>x.id);
+ const hotel = await readHotelOmakaseSetting(db,a);
+ const staff=(await db.prepare(`SELECT s.id FROM staff s JOIN staff_menus sm ON sm.staff_id=s.id AND sm.menu_id=? AND sm.is_offered=1 WHERE s.line_account_id=? AND s.is_active=1 AND s.deleted_at IS NULL AND ${hotel ? 's.id != ?' : 's.is_designation_optional=0'}`).bind(t.menuId,a,...(hotel ? [hotel.omakaseStaffId] : [])).all<{id:string}>()).results.map(x=>x.id);
  return ids?ids.some(id=>staff.includes(id)):staff.length>0;
 }
 export async function validateLayoutRouting(db:D1Database,a:string,layout:FormLayout, options:{validateTargets?:boolean}={}){

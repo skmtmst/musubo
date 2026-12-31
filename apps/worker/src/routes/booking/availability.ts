@@ -130,7 +130,7 @@ export async function bookingConflictAlternatives(
          FROM bookings
         WHERE line_account_id = ? AND staff_id = ?
           AND status IN ('requested', 'confirmed')
-          AND starts_at < ? AND block_ends_at > ?`,
+          AND julianday(starts_at) < julianday(?) AND julianday(block_ends_at) > julianday(?)`,
     ).bind(
       input.lineAccountId,
       input.staffId,

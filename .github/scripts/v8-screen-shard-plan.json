@@ -239,7 +239,8 @@
         "/webhooks/edit",
         "/ai-input",
         "/hq/visit-stamps/edit",
-        "/settings/billing"
+        "/settings/billing",
+        "/ops/notify-confirm"
       ],
       [
         "/auto-replies/edit",
@@ -320,7 +321,7 @@
     "seconds": [
       809.577796459198,
       776.9577894210815,
-      775.7671084403992,
+      780.2366845607758,
       786.489251613617
     ],
     "routeSeconds": {
@@ -606,7 +607,8 @@
       "/agency": 6,
       "/agency/referrals": 6,
       "/agency/login": 5,
-      "/agency/invite#invite=visual-qa-invite": 5
+      "/agency/invite#invite=visual-qa-invite": 5,
+      "/ops/notify-confirm": 4.469576120376587
     }
   },
   "comparison": {

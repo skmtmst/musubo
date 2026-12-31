@@ -67,5 +67,7 @@ describe('73 レシピを複製する：板の中にパンくずを置かない'
     expect(await screen.findByText('レシピを複製する')).toBeTruthy()
     expect(crumbsFn).toHaveBeenCalledWith([{ label: 'レシピ', href: '/recipes' }])
     expect(titleFn).toHaveBeenCalledWith('来店後フォローを作る')
+    expect(screen.getByRole('link', { name: 'キャンセル' }).getAttribute('href')).toBe('/recipes')
+    expect(screen.queryByRole('link', { name: 'やめる' })).toBeNull()
   })
 })

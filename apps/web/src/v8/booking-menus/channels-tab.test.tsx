@@ -61,7 +61,11 @@ describe('予約経路の連携（ZyDd6）', () => {
     expect(screen.getByText('高田誠の Google カレンダー')).toBeTruthy()
     expect(screen.getAllByText('takada@example.com').length).toBeGreaterThan(0)
     fireEvent.click(screen.getAllByRole('button', { name: 'つなぎ直す' }).at(-1)!)
-    expect(screen.getByText('高田誠の Google カレンダーをつなぐ')).toBeTruthy()
+    const connectDialog = screen.getByRole('dialog', { name: '高田誠の Google カレンダーをつなぐ' })
+    expect(connectDialog).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
+    expect(screen.queryByRole('dialog', { name: '高田誠の Google カレンダーをつなぐ' })).toBeNull()
+    expect(api.connectCalendar).not.toHaveBeenCalled()
   })
 
   it('閲覧のみは行の連携操作を理由付きで残して拒み、予定を見る窓は読める', async () => {

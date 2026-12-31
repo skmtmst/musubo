@@ -64,7 +64,9 @@
         if (!response.ok) throw new Error(response.status === 429 && (await response.json().catch(() => ({}))).retry === 'day' ? '429-day' : String(response.status));
         document.getElementById('ask-done-mail').textContent = form.elements.email.value;
         form.hidden = true;
-        const done = document.getElementById('ask-done'); done.hidden = false; done.focus();
+        const done = document.getElementById('ask-done'); done.hidden = false;
+        // 案内の箱はフォームと同じ高さになる。題が見える所まで動かしてから、読み上げの位置を移す。
+        done.scrollIntoView({ block: 'start' }); done.focus({ preventScroll: true });
       } catch (error) {
         failed.textContent = error.message === '429-day' ? '同じメールアドレスから送れるのは、1日に5件までです。明日、もう一度お試しください。入力した内容は残っています。'
           : error.message === '429' ? '短い間に何度も送られたため、いまは送れません。1時間ほどたってから、もう一度お試しください。入力した内容は残っています。'

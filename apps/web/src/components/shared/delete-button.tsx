@@ -18,7 +18,7 @@ export default function DeleteButton({
   onConfirm,
   label = '削除する',
   confirmLabel = '削除する',
-  cancelLabel = 'やめる',
+  cancelLabel = 'キャンセル',
   disabled = false,
 }: {
   /** ✓ を押したとき。実際の削除・結果表示は呼び出し側が持つ。 */

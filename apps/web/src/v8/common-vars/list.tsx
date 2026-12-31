@@ -754,7 +754,7 @@ function CommonVarsListInner() {
   /* ===== フォルダの列 ===== */
   const folderForbidden = folderFailure != null && classifyApiFailure(folderFailure) === 'forbidden'
   const folderFailureNote = folderFailure ? (
-    <Notice tone="danger" action={<> {folderForbidden ? null : (
+    <Notice tone="danger" statusWord={folderForbidden ? 'caution' : undefined} action={<> {folderForbidden ? null : (
         <Button type="button" busy={folderReloading} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadFolders()} disabled={folderReloading}>
           もう一度読み込む
         </Button>

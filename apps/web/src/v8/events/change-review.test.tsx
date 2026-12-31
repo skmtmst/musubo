@@ -3,7 +3,7 @@ import React from 'react'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const state = vi.hoisted(() => ({ reason: '', endsAt: '2026-10-12T12:30' }))
+const state = vi.hoisted(() => ({ reason: '', endsAt: '2026-10-12T12:30', blocked: false }))
 const apply = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams('id=ev-1') }))
 vi.mock('next/link', () => ({ default: ({ children, href, ...rest }: React.PropsWithChildren<{ href: string }>) => <a href={href} {...rest}>{children}</a> }))
@@ -18,7 +18,7 @@ vi.mock('./change-review-model', async (importOriginal) => {
       slotList: [{ id: 'slot-1', starts_at: '2026-10-12T01:00:00Z', ends_at: '2026-10-12T03:00:00Z', capacity: 12, active_count: 10, is_active: 1 }],
       edits: { 'slot-1': { startsAt: '2026-10-12T10:30', endsAt: state.endsAt, capacity: '12', isActive: true } },
       setEdits: vi.fn(), venueName: '', setVenueName: vi.fn(), venueUrl: '', setVenueUrl: vi.fn(),
-      preview: { blocked: false, total_confirmed: 10, total_waiting: 2, impacts: [] },
+      preview: { blocked: state.blocked, total_confirmed: 10, total_waiting: 2, impacts: [] },
       previewBusy: false, previewError: '', reason: reasonValue, setReason: (next: string) => { state.reason = next; setReasonValue(next) },
       applyBusy: false, applyError: null, applied: null, isPublished: true,
       refresh: vi.fn(), touchEdits: vi.fn(), runApply: apply,
@@ -30,6 +30,7 @@ import ChangeReview from './change-review'
 beforeEach(() => {
   state.reason = ''
   state.endsAt = '2026-10-12T12:30'
+  state.blocked = false
   apply.mockReset()
   Element.prototype.scrollIntoView = vi.fn()
 })
@@ -115,4 +116,15 @@ it('開催前の回には終了の説明を出さない', () => {
     expect(screen.queryByText(/現在は開催終了のため受付できません/)).toBeNull()
     expect((screen.getByRole('radio', { name: '受付する' }) as HTMLInputElement).checked).toBe(true)
   } finally { vi.useRealTimers() }
+})
+
+it('変更前の影響確認で止められる条件は操作失敗ではなく注意として出す', () => {
+  state.blocked = true
+  render(<ChangeReview />)
+  const notices = document.querySelectorAll('[data-design-part="notice"]')
+  const blockedNotice = [...notices].find((node) => node.textContent?.includes('このままでは変えられません'))
+  expect(blockedNotice).toBeTruthy()
+  expect(blockedNotice?.getAttribute('role')).toBe('note')
+  expect(blockedNotice?.textContent).toContain('注意：このままでは変えられません')
+  expect(blockedNotice?.textContent).not.toContain('失敗：')
 })

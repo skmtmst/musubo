@@ -42,7 +42,7 @@ class ScreenShards(unittest.TestCase):
 
     def test_all_original_routes_and_widths_once(self):
         screen.validate_plan(self.plan)
-        for kind, count in [('inventory', 885), ('comparison', 268)]:
+        for kind, count in [('inventory', 888), ('comparison', 268)]:
             rows, bad = screen.aggregate(kind, self.envelopes(kind), self.plan, self.ident)
             self.assertEqual(len(rows), count)
             self.assertFalse(bad)

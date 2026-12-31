@@ -10,6 +10,9 @@ const fx = vi.hoisted(() => {
     deleteImpact: vi.fn(),
     update: vi.fn(),
     download: vi.fn(),
+    prepareUploads: vi.fn(),
+    completeUpload: vi.fn(),
+    previewVersion: vi.fn(),
   }
 })
 
@@ -23,6 +26,11 @@ vi.mock('@/lib/staff-role', async (original) => ({
   useStaffRole: () => 'owner',
 }))
 vi.mock('@/components/shared/toast', () => ({ notifyToast: vi.fn(), notifySaved: vi.fn() }))
+vi.mock('./media-direct-upload', async (original) => ({
+  ...(await original<typeof import('./media-direct-upload')>()),
+  extractMediaMetadata: vi.fn(async () => ({ width: 800, height: 600 })),
+  putMediaFile: vi.fn(async () => 'etag-1'),
+}))
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>()
   return {
@@ -35,6 +43,9 @@ vi.mock('@/lib/api', async (original) => {
         deleteImpact: (...args: unknown[]) => fx.deleteImpact(...args),
         update: (...args: unknown[]) => fx.update(...args),
         download: (...args: unknown[]) => fx.download(...args),
+        prepareUploads: (...args: unknown[]) => fx.prepareUploads(...args),
+        completeUpload: (...args: unknown[]) => fx.completeUpload(...args),
+        previewVersion: (...args: unknown[]) => fx.previewVersion(...args),
       },
     },
   }
@@ -162,5 +173,53 @@ describe('登録メディア詳細のアンマウント時の対象別ロック�
       holdDownload.resolve(new Blob(['img'], { type: 'image/png' }))
       await Promise.resolve()
     })
+  })
+
+  it('差し替え内容の確認で寸法が合わないときは言葉を注意にしつつ読み上げは alert で知らせる', async () => {
+    fx.prepareUploads.mockResolvedValue({ success: true, data: { sessions: [{ id: 'sess-1', uploadUrl: 'https://upload.test/1', headers: {} }] } })
+    fx.completeUpload.mockResolvedValue({ success: true, data: { status: 'verified' } })
+    fx.previewVersion.mockResolvedValue({ success: true, data: { canReplace: false, currentVersionNo: 1, blockers: ['incompatible_dimensions'] } })
+
+    const { container } = render(
+      <MediaDetailDialog
+        item={sampleItem}
+        accountId="acc-1"
+        folderName="未分類"
+        canManage
+        onClose={vi.fn()}
+        onVersionCreated={vi.fn()}
+      />,
+    )
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(fileInput, { target: { files: [new File(['png'], 'next.png', { type: 'image/png' })] } })
+    fireEvent.click(screen.getByRole('button', { name: '差し替え内容を確認' }))
+    const note = await screen.findByText(/現在のメディアと寸法が違うため、このメディアへ追加できません。/)
+    expect(note.closest('[data-design-part="notice"]')?.getAttribute('role')).toBe('alert')
+    expect(note.textContent).toContain('注意：')
+    expect(note.textContent).not.toContain('失敗：')
+  })
+
+  it('差し替え内容の確認で追加できるときは成功の案内を note として出す', async () => {
+    fx.prepareUploads.mockResolvedValue({ success: true, data: { sessions: [{ id: 'sess-1', uploadUrl: 'https://upload.test/1', headers: {} }] } })
+    fx.completeUpload.mockResolvedValue({ success: true, data: { status: 'verified' } })
+    fx.previewVersion.mockResolvedValue({ success: true, data: { canReplace: true, currentVersionNo: 1, blockers: [] } })
+
+    const { container } = render(
+      <MediaDetailDialog
+        item={sampleItem}
+        accountId="acc-1"
+        folderName="未分類"
+        canManage
+        onClose={vi.fn()}
+        onVersionCreated={vi.fn()}
+      />,
+    )
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(fileInput, { target: { files: [new File(['png'], 'next.png', { type: 'image/png' })] } })
+    fireEvent.click(screen.getByRole('button', { name: '差し替え内容を確認' }))
+    const okNote = await screen.findByText(/現在の第1版から第2版へ追加できます。/)
+    expect(okNote.closest('[data-design-part="notice"]')?.getAttribute('role')).toBe('note')
+    expect(okNote.textContent).not.toContain('注意：')
+    expect(okNote.textContent).not.toContain('失敗：')
   })
 })

@@ -8312,6 +8312,83 @@
     ]
   },
   {
+    "table": "media_file_scans",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "media_file_scans",
+    "column": "id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "media_file_scans",
+    "column": "line_account_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "media_file_scans",
+    "column": "media_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "media_file_scans",
+    "column": "next_retry_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "media_file_scans",
+    "column": "quarantined_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "media_file_scans",
+    "column": "released_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "media_file_scans",
+    "column": "scanned_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "media_file_scans",
+    "column": "status",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "media_file_scans",
+    "column": "subject_kind",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "media_file_scans",
+    "column": "updated_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
     "table": "media_usage_scan_state",
     "column": "cycle_started_at",
     "reasons": [
@@ -10788,6 +10865,13 @@
   },
   {
     "table": "ops_inquiries",
+    "column": "follows_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "ops_inquiries",
     "column": "id",
     "reasons": [
       "FK"
@@ -13009,6 +13093,147 @@
     "column": "updated_at",
     "reasons": [
       "日時"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "archived_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "archived_by_staff_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "booking_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "caution_note",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "created_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "created_by_staff_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "formula_note",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "friend_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "lifecycle_status",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "line_account_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "menu_summary",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "next_proposal",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "staff_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "treatment_summary",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "updated_at",
+    "reasons": [
+      "日時"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "updated_by_staff_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "visibility_scope",
+    "reasons": [
+      "CHECK"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "visit_date",
+    "reasons": [
+      "CHECK",
+      "日時"
+    ]
+  },
+  {
+    "table": "salon_visit_charts",
+    "column": "visit_time_label",
+    "reasons": [
+      "CHECK"
     ]
   },
   {

@@ -156,7 +156,8 @@ it('作成中の役割変更後の成功はDB結果を消さず、UI選択/名�
   expect(mock.create).toHaveBeenCalledOnce(); expect(screen.queryByRole('checkbox', { name: '保存済みタグ' })).toBeNull()
   expect((screen.getByRole('textbox', { name: '新しいタグの名前' }) as HTMLInputElement).value).toBe('新しいタグ')
   expect(button('選択する（1件）').getAttribute('aria-disabled')).toBe('true'); expect(p.onChange).not.toHaveBeenCalled()
-  fireEvent.click(button('キャンセル'))
+  // タグを作る欄にも同じ名前のボタンがあるので、窓の下の操作から選ぶ。
+  fireEvent.click(within(button('選択する（1件）').parentElement!).getByRole('button', { name: 'キャンセル' }))
   const discard = await screen.findByRole('dialog', { name: '入力を破棄しますか？' })
   fireEvent.click(within(discard).getByRole('button', { name: '破棄する' }))
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'タグを選ぶ' })).toBeNull())

@@ -25,12 +25,15 @@ export const mailMoney = (yen: number): string => {
   return `¥${new Intl.NumberFormat('ja-JP').format(yen)}`;
 };
 
+/** 公式のロゴ。画像は本番の管理画面に置いた物を使う（ログインなしで読める）。余白の付いた画像なので、文の左端とそろうように内側の余白を引く。 */
+export const MAIL_LOGO_ROW = '<tr><td style="padding:16px 32px 14px 17px;border-bottom:1px solid #e5eaec;"><img src="https://admin.musubo.jp/brand/musubo-color-188-2x.png" width="188" height="55" alt="musubo" style="display:block;width:188px;height:55px;border:0;background:#ffffff;color:#173f35;font-size:28px;font-weight:800;line-height:55px;"></td></tr>';
+
 export function musuboMailShell(content: string): string {
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="margin:0;padding:0;background:#f3f5f7;color:#202428;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Kaku Gothic ProN','Yu Gothic',Meiryo,sans-serif;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f5f7;"><tr><td align="center" style="padding:32px 16px 48px;">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#fff;border:1px solid #dfe5e7;border-radius:16px;">
-<tr><td style="padding:28px 32px 24px;border-bottom:1px solid #e5eaec;"><span style="display:inline-block;color:#087c43;font-size:34px;font-weight:800;line-height:1;vertical-align:middle;">m</span><span style="display:inline-block;margin-left:12px;color:#173f35;font-size:28px;font-weight:800;line-height:1.2;vertical-align:middle;">musubo</span></td></tr>
+${MAIL_LOGO_ROW}
 <tr><td style="padding:36px 32px 32px;">${content}</td></tr>
 <tr><td style="padding:20px 32px;border-top:1px solid #e5eaec;color:#778698;font-size:12px;">musubo（ムスボ） ・ このメールは送信専用です。</td></tr>
 </table></td></tr></table></body></html>`;

@@ -210,8 +210,8 @@ export default function SettingsBoard({ accountId, data, onChanged, connectSourc
   /* 状態は札で出す。理由と直し方は上の帯が書いている。検証環境で外へ送らない注記は検証環境の帯（google.tsx）へ。 */
   return (
     <SaveErrorScope errors={saveErrors}><>
-      {connection.status === 'expired' ? <Notice tone="danger">Googleとの接続を確認してください。認可が切れています。店舗を管理するGoogleアカウントで再接続してください。保存中の返信の下書きはいま残っていますが、Googleから取得した口コミは最終更新から30日以内に削除するため、再接続しないままだと下書きも一緒に消えます。</Notice> : null}
-      {connection.status === 'no_permission' ? <Notice tone="danger">この店舗を操作する権限がありません。接続済み店舗の管理権限をGoogle側で確認してください。</Notice> : null}
+      {connection.status === 'expired' ? <Notice tone="danger" statusWord="caution">Googleとの接続を確認してください。認可が切れています。店舗を管理するGoogleアカウントで再接続してください。保存中の返信の下書きはいま残っていますが、Googleから取得した口コミは最終更新から30日以内に削除するため、再接続しないままだと下書きも一緒に消えます。</Notice> : null}
+      {connection.status === 'no_permission' ? <Notice tone="danger" statusWord="caution">この店舗を操作する権限がありません。接続済み店舗の管理権限をGoogle側で確認してください。</Notice> : null}
       {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
       <div className={styles.connectionPanel}>
         <SectionHeader size="small" title={<span id="google-account-title">Googleアカウント</span>} />

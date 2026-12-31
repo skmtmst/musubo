@@ -39,7 +39,7 @@ export function useManualHoursConnectConfirm(accountId: string | null | undefine
       title="Googleとつなぎますか？"
       description="つなぐと、手で入れた営業時間はGoogleの営業時間に置き換わります。"
       confirmLabel="つなぐ"
-      cancelLabel="やめる"
+      cancelLabel="キャンセル"
       onConfirm={() => { const { proceed } = pending; setPending(null); proceed() }}
       onCancel={() => setPending(null)}
     />
