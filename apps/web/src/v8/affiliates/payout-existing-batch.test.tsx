@@ -94,7 +94,7 @@ it('もう作ってある時は新しく作っていないと伝え、すでに�
   fireEvent.click(screen.getByRole('button', { name: 'すでにある振込データを開く' }))
   await confirmExport()
   expect(server.exports).toEqual([expect.objectContaining({ path: '/api/affiliate-payout-batches/b-old/export', body: expect.objectContaining({ expectedVersion: 3 }) })])
-  await waitFor(() => expect(screen.getByRole('button', { name: '銀行用 CSV は出力済み' })).toHaveProperty('disabled', true))
+  await waitFor(() => expect(screen.getByRole('button', { name: '銀行用 CSV を取り直す…' })).toHaveProperty('disabled', false))
   expect(server.creates).toHaveLength(1)
   expect(closedNotice()).toMatch(/全員分の支払明細を発行済みです。銀行用CSVは書き出し済みです。$/)
 })
@@ -106,10 +106,10 @@ it('すでにある物が書き出し済みなら、開くボタンを出さず�
   await screen.findByText(/すでにあり、書き出し済みです.*二重の振込を防ぐため/)
   expect(screen.queryByRole('button', { name: 'すでにある振込データを開く' })).toBeNull()
   expect(closedNotice()).toMatch(/全員分の支払明細を発行済みです。銀行用CSVは書き出し済みです。$/)
-  expect(screen.getByRole('button', { name: '銀行用 CSV は出力済み' })).toHaveProperty('disabled', true)
+  expect(screen.getByRole('button', { name: '銀行用 CSV を取り直す…' })).toHaveProperty('disabled', false)
 })
 
-it('別の振込データが先に書き出されていたら理由を出し、同じ窓でも閉じた後でも押し直せない', async () => {
+it('別の振込データが先に書き出されていたら理由を出し、同じ窓では止まり、閉じた後は先の振込データを取り直せる', async () => {
   server.resume = batch('b-second')
   server.exportCsv = exportedElsewhere
   render(view('acc-1'))
@@ -121,16 +121,21 @@ it('別の振込データが先に書き出されていたら理由を出し、�
   expect(within(dialog).queryByLabelText('パスワード')).toBeNull()
   fireEvent.click(within(dialog).getAllByRole('button', { name: '閉じる' }).at(-1)!)
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-  expect(screen.getByRole('button', { name: '銀行用 CSV は出力済み' })).toHaveProperty('disabled', true)
+  expect(screen.getByRole('button', { name: '銀行用 CSV を取り直す…' })).toHaveProperty('disabled', false)
   expect(screen.getByText(/すでにあり、書き出し済みです/)).toBeTruthy()
   expect(closedNotice()).not.toContain('準備')
   expect(server.exports).toHaveLength(1)
+  server.exportCsv=()=>received('b-first')
+  await pressCsv()
+  await confirmExport()
+  expect(server.exports[1].path).toBe('/api/affiliate-payout-batches/b-first/export')
+  expect(server.creates).toHaveLength(0)
 })
 
 it('最初から書き出し済みなら、締めの知らせもそう伝える', async () => {
   server.resume = batch('b-1', 'exported')
   render(view('acc-1'))
-  await screen.findByRole('button', { name: '銀行用 CSV は出力済み' })
+  await screen.findByRole('button', { name: '銀行用 CSV を取り直す…' })
   expect(closedNotice()).toMatch(/全員分の支払明細を発行済みです。銀行用CSVは書き出し済みです。$/)
 })
 
@@ -270,7 +275,7 @@ it.each([
   await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '確認して受け取る' })) })
   await waitFor(() => expect(clicks()).toBe(1))
   expect(server.exports[1]).toEqual(server.exports[0])
-  expect(await screen.findByRole('button', { name: '銀行用 CSV は出力済み' })).toHaveProperty('disabled', true)
+  expect(await screen.findByRole('button', { name: '銀行用 CSV を取り直す…' })).toHaveProperty('disabled', false)
 })
 
 it('本人確認を待つ間に店を替えたら、書き出しを送らない', async () => {
@@ -569,7 +574,7 @@ it.each([['控えがある', true], ['控えが無い', false]])('振り込む�
 
 it.each([
   ['人数が分からない', { totalAmount: 1000 }, true, '銀行用 CSV を受け取る…'],
-  ['人数が分からず額も0円の', { totalAmount: 0 }, false, '銀行用 CSV は出力済み'],
+  ['人数が分からず額も0円の', { totalAmount: 0 }, false, '銀行用 CSV を取り直す…'],
   ['0人なのに額がある', { payeeCount: 0, totalAmount: 500 }, true, '銀行用 CSV を受け取る…'],
 ])('%s返事は、振り込む人がいないとは言わない', async (_name, counts, kept, label) => {
   if (kept) holdPayoutExport('b-zero', { key: 'k-zero', version: 3 })

@@ -89,8 +89,8 @@ export const customerWorkflowCondition = (column: FriendIdentityColumn) => `EXIS
 /** 完了を確認できたものは消し、結果不明は受付から7日を上限に待つ。 */
 export async function redactCustomerWorkflows(db:D1Database, now = Date.now()):Promise<number> {
   // 本人の受付時点を基準に消す。他人や同店の別工程の待機は期限を延ばさない。
-  await db.prepare(`UPDATE operation_audit SET detail_json=CASE WHEN action='deleted' THEN json_remove(detail_json,'$.recipientDigest','$.workflowPendingIds','$.token','$.leaseUntil')
-      ELSE json_remove(detail_json,'$.recipientDigest','$.workflowPendingIds') END
+  await db.prepare(`UPDATE operation_audit SET detail_json=CASE WHEN action='deleted' THEN json_remove(detail_json,'$.recipientDigest','$.recipientDigests','$.workflowPendingIds','$.token','$.leaseUntil')
+      ELSE json_remove(detail_json,'$.recipientDigest','$.recipientDigests','$.workflowPendingIds') END
     WHERE target_kind='customer_deletion' AND id LIKE 'customer-delete:friend_data:%'
       AND json_valid(detail_json) AND (json_extract(detail_json,'$.recipientDigest') IS NOT NULL OR json_type(detail_json,'$.workflowPendingIds') IS NOT NULL)
       AND (COALESCE(json_extract(detail_json,'$.acceptedAt'),CAST(strftime('%s',created_at) AS INTEGER)*1000)<=?

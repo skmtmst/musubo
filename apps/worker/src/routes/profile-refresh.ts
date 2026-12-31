@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { containsText } from '@line-crm/db/src/text-search.js';
 import { logger } from '@line-crm/shared/server';
 import { accountScopeWhere, accountScopeBindings, adminAccountScope, visibleAccountNames } from '../services/profile-refresh-scope.js';
@@ -654,6 +655,7 @@ profileRefresh.get('/api/admin/friend-debug/:id', requireRole('owner'), async (c
     .prepare(`SELECT id, display_name, line_platform_user_id AS line_user_id, line_account_id, is_following, user_id
                 FROM friends f
                WHERE id = ?
+                 AND ${liveCustomerCondition('f')}
                  ${adminScope.where}`)
     .bind(id, ...accountScopeBindings(adminScope.scope))
     .first();

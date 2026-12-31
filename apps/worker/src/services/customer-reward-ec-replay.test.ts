@@ -1,0 +1,28 @@
+import { afterEach, it, vi } from 'vitest';
+import { recordRefTracking, upsertFriend, setConversionApproval, previewAffiliateAccountSettlement } from '@line-crm/db';
+import { setup, log, del, all, appOf, hmac } from '../test-utils/customer-reward-reproduction.js';
+import { period } from '../test-utils/customer-reward-deletion-fixture.js';
+import { ecIntegrations } from '../routes/ec-integrations.js';
+import { processDueEcRetries } from '../features/ec-commerce/ec-retry.js';
+vi.mock('./affiliate-notifier.js',()=>({notifyAffiliateApproval:vi.fn(async()=>{})}));
+vi.mock('./nen-tag-sync.js',()=>({syncNenEcTags:vi.fn(),syncNenPetTags:vi.fn()}));
+vi.mock('./nen-engagement.js',()=>({enqueuePostShippingFollowUps:vi.fn(),syncNenPetProfiles:vi.fn(),cancelPendingOrderFollowUps:vi.fn()}));
+vi.stubGlobal('fetch',async()=>{throw new Error('no network');});
+let mf:any;afterEach(async()=>{await mf?.dispose();mf=null;});
+const L='U'+'b'.repeat(32);
+async function make(){const f=await setup();mf=f.mf;const {db}=f;const app=appOf(db,ecIntegrations);
+ await db.prepare("INSERT INTO conversion_points(id,name,event_type,value,line_account_id,tenant_id,reversal_policy) VALUES('cpEc','注文','ec_order_confirmed',1000,'acc1','t1','source_cancelled')").run();
+ for(const t of ['ec.order.confirmed','ec.order.cancelled'])await db.prepare("INSERT OR REPLACE INTO ec_notification_settings(event_type,is_enabled,title_override,intro_text,outro_text,category,created_at,updated_at) VALUES(?,0,'','','','order','2026-09-01','2026-09-01')").bind(t).run();
+ const join=async()=>{const fr=await upsertFriend(db,{lineUserId:L,lineAccountId:'acc1',displayName:'再'} as any);await recordRefTracking(db,{refCode:'refA',friendId:fr.id});return fr.id;};
+ const send=async(over:any={})=>{const body=JSON.stringify({event_id:'evt-order-1',event_type:'ec.order.confirmed',occurred_at:'2026-12-20T09:00:00+09:00',customer_id:'c1',line_user_id:L,order:{number:'NEN-1',total:1000,items:[{name:'x',quantity:1}]},...over});const t=String(Math.floor(Date.now()/1000));
+  const r=await app.request('/api/integrations/eccube/events',{method:'POST',headers:{'content-type':'application/json','x-line-account-id':'acc1','x-nen-timestamp':t,'x-nen-signature':'sha256='+await hmac('a'.repeat(32),`${t}.acc1.${body}`)},body});return [r.status,await r.json()];};
+ const mine=()=>all(db,"SELECT friend_id,affiliate_id,approval_status,idempotency_key,(SELECT count(*) FROM conversion_event_reversals r WHERE r.conversion_event_id=conversion_events.id) rev FROM conversion_events WHERE conversion_point_id='cpEc'");
+ const net=async()=>{for(const x of await all(db,"SELECT id FROM conversion_events WHERE conversion_point_id='cpEc' AND approval_status='pending'") as any[])await setConversionApproval(db,x.id,'approved');return (await previewAffiliateAccountSettlement(db,period)).totalAmount;};
+ return {db,join,send,mine,net};}
+const cancel={event_id:'evt-cancel-1',event_type:'ec.order.cancelled',occurred_at:'2026-12-21T09:00:00+09:00'};
+it('再登録の後に同じ注文を再送',async()=>{const x=await make();const id=await x.join();const s=[await x.send(),await x.send()];const m0=await x.mine();const n0=await x.net();
+ const d=await del(x.db,id);await x.join();const r=await x.send();const m1=await x.mine();log('E1',{s,m0,n0,d,r,m1,n1:await x.net()});},60000);
+it('友だち不在中の再送を再登録後に回復',async()=>{const x=await make();const id=await x.join();await x.send();const n0=await x.net();
+ const d=await del(x.db,id);const r=await x.send();await x.join();const c=await processDueEcRetries(x.db,{now:new Date().toISOString()});const m1=await x.mine();log('E2',{n0,d,r,c,m1,n1:await x.net()});},60000);
+it('注文取消は顧客削除後も印を残す',async()=>{const x=await make();await x.join();await x.send();const r=await x.send(cancel);const control=await x.mine();await mf.dispose();
+ const y=await make();const id=await y.join();await y.send();const d=await del(y.db,id);const r2=await y.send(cancel);log('E3',{r,control,d,r2,after:await y.mine()});},60000);

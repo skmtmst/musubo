@@ -1,3 +1,4 @@
+import { requireMusuboServicePeriod } from './musubo-invoice-period.js';
 import type { MusuboTenantBillingRecord } from '@line-crm/db';
 
 export type MusuboContractPurpose = 'core' | 'options';
@@ -10,11 +11,12 @@ export async function missedMusuboContracts(db: D1Database, billing: MusuboTenan
   const missed: MusuboContractPurpose[] = [];
   for (const [purpose, id] of [['core', billing.core_subscription_id], ['options', billing.options_subscription_id]] as const) {
     if (!id) continue;
-    const last = await db.prepare(`SELECT period_end FROM billing_invoices i WHERE tenant_id=? AND subscription_id=? AND period_end IS NOT NULL
+    const last = await db.prepare(`SELECT created_at,period_start,period_end FROM billing_invoices i WHERE tenant_id=? AND subscription_id=? AND period_end IS NOT NULL
       AND (status IN ('paid','open','uncollectible') OR EXISTS (SELECT 1 FROM billing_events e
         WHERE e.tenant_id=i.tenant_id AND e.type='invoice.payment_failed'
           AND CASE WHEN json_valid(e.summary) THEN json_extract(e.summary,'$.subjectId') END=i.id))
-      ORDER BY julianday(period_end) DESC LIMIT 1`).bind(billing.tenant_id, id).first<{ period_end: string }>();
+      ORDER BY julianday(period_end) DESC LIMIT 1`).bind(billing.tenant_id, id).first<{ created_at: string; period_start: string | null; period_end: string }>();
+    if (last) requireMusuboServicePeriod(last);
     if (last && Date.parse(last.period_end) <= now.getTime()) missed.push(purpose);
   }
   return missed;

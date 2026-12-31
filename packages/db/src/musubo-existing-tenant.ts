@@ -3,6 +3,7 @@ import {
   type AppliedMusuboCondition, type MusuboPriceBreakdown,
 } from '@line-crm/shared';
 import { jstNow } from './utils.js';
+import { liveCustomerCondition } from './deleted-customer.js';
 
 /** Up to this many LINE accounts can be priced by the ordinary schedule. More needs an individual quote. */
 const ORDINARY_LINE_LIMIT = 10;
@@ -90,7 +91,7 @@ export async function planExistingTenantMusuboSwitch(
   if (existing) return { ok: false, reason: 'already_switched' };
   if (tenant.stripe_subscription_id) return { ok: false, reason: 'legacy_subscription' };
   const rows = await db.prepare(`SELECT a.id,a.name,
-      (SELECT COUNT(*) FROM friends f WHERE f.line_account_id=a.id AND f.is_following=1) AS friends
+      (SELECT COUNT(*) FROM friends f WHERE f.line_account_id=a.id AND f.is_following=1 AND ${liveCustomerCondition('f')}) AS friends
     FROM line_accounts a
     WHERE COALESCE(a.tenant_id,?)=? AND a.is_active=1 AND a.archived_at IS NULL
     ORDER BY a.created_at,a.id`)

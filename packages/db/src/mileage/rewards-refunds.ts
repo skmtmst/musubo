@@ -1,8 +1,29 @@
 import { jstNow } from '../utils.js';
-import { sqlIdSet } from '../id-queries.js';
 import { type MileageRewardRedemption, type RedemptionRow } from './rewards-types.js';
 import { getMileageRedemption, mapRedemption } from './rewards-redemptions.js';
 import { MileageRewardError, requiredText } from './rewards-validation.js';
+import { LOT_PLAN_TRIES, refundLotWrite, type LotOwner } from './reversal-lots.js';
+
+const METADATA_SQL = `CASE WHEN json_valid(metadata) THEN metadata ELSE '{}' END`;
+const ownerOf = (current: MileageRewardRedemption): LotOwner => ({
+  beneficiaryKey: current.beneficiaryKey, beneficiaryFriendId: current.beneficiaryFriendId,
+});
+
+/**
+ * 返却の持ち主。交換で使った台帳の行（返却の行を書いた後の修復なら、その行）の本人に戻す。
+ * 友だちだけで交換した後に本人へ結ばれた時も、交換の行と同じ本人の山と財布へ戻り、結び替えた先の本人へは移らない。
+ * 行に本人の印が無ければ、交換の記録の持ち主。書く時に行の本人が読んだ時のままかを check で照らす。
+ */
+async function refundOwner(db: D1Database, current: MileageRewardRedemption, ledgerId: string) {
+  const row = await db.prepare(`SELECT beneficiary_user_id AS userId FROM mileage_ledger WHERE id = ?`)
+    .bind(ledgerId).first<{ userId: string | null }>();
+  const userId = row?.userId ?? null;
+  return {
+    lots: userId ? { beneficiaryKey: `user:${userId}`, beneficiaryFriendId: current.beneficiaryFriendId } : ownerOf(current),
+    userId: userId ?? current.beneficiaryUserId,
+    check: { sql: `(SELECT beneficiary_user_id FROM mileage_ledger WHERE id = ?) IS ?`, binds: [ledgerId, userId] },
+  };
+}
 
 
 /**
@@ -82,48 +103,60 @@ export async function completeRefundWrites(
   const now = jstNow();
   const existing = await selectRefundReversal(db, current);
   if (!existing) {
-    try {
-      await db.batch([
-        db.prepare(
-          `INSERT INTO mileage_ledger
-             (id, program_id, beneficiary_user_id, beneficiary_friend_id,
-              entry_type, amount, status, source, source_event_id, reason,
-              idempotency_key, occurred_at, created_at, metadata)
-           VALUES (?, ?, ?, ?, 'reversal', ?, 'available', 'mileage_reward_refund', ?, ?, ?, ?, ?, ?)`,
-        ).bind(
-          crypto.randomUUID(), current.programId,
-          current.beneficiaryUserId, current.beneficiaryFriendId,
-          reward.required_miles, current.id, requiredText(reason, '戻す理由', 500),
-          refundReversalIdempotencyKey(current.id), now, now,
-          JSON.stringify({ redemptionId: current.id, spendLedgerId: current.spendLedgerEntryId }),
-        ),
-        ...allocations.map((allocation) => db.prepare(
-          // 返却は有効なロットだけへ戻す。成果の取消で無効化した
-          // ロット(void)へは戻さない（取り消した付与が交換で復活しないように）。
-          `UPDATE mileage_grant_lots
-              SET remaining_amount = remaining_amount + ?,
-                  status = 'available'
-            WHERE ledger_entry_id = ? AND beneficiary_key = ?
-              AND status IN ('available', 'exhausted')`,
-        ).bind(allocation.amount, allocation.grant_lot_id, current.beneficiaryKey)),
-        ...(current.rewardCodeId
-          ? [db.prepare(
-            `UPDATE mileage_reward_codes
-                SET status = 'available', redemption_id = NULL, reserved_at = NULL
-              WHERE id = ? AND redemption_id = ? AND status = 'reserved'`,
-          ).bind(current.rewardCodeId, current.id)]
-          : []),
-      ]);
-      return;
-    } catch (error) {
-      // 同時再開の負け（一意制約）か、本当の書き込み失敗かを見分ける。
-      // 台帳があれば相手が書き終えた（batch 原子なのでロット・コードも済み）。
-      if (await selectRefundReversal(db, current)) {
-        await verifyRefundWrites(db, current, allocations);
-        return;
+    // 内訳の山へ量を戻す書き換えは、読んだ時の山と記録のままの時だけ書く。
+    // 読んだ後に別の返却や取消が山を動かしていたら、台帳の行も山も1件も書かれないので、読み直して組み直す。
+    for (let attempt = 0; attempt < LOT_PLAN_TRIES; attempt += 1) {
+      const writeId = crypto.randomUUID();
+      const owner = await refundOwner(db, current, current.spendLedgerEntryId!);
+      const lots = await refundLotWrite(db, allocations, owner.lots, {
+        sql: `EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ? AND program_id = ? AND idempotency_key = ?)`,
+        binds: [writeId, current.programId, refundReversalIdempotencyKey(current.id)],
+      });
+      try {
+        await db.batch([
+          db.prepare(
+            `INSERT INTO mileage_ledger
+               (id, program_id, beneficiary_user_id, beneficiary_friend_id,
+                entry_type, amount, status, source, source_event_id, reason,
+                idempotency_key, occurred_at, created_at, metadata)
+             SELECT ?, ?, ?, ?, 'reversal', ?, 'available', 'mileage_reward_refund', ?, ?, ?, ?, ?, ?
+              WHERE ${lots.guard.sql} AND ${owner.check.sql}`,
+          ).bind(
+            writeId, current.programId,
+            owner.userId, current.beneficiaryFriendId,
+            reward.required_miles, current.id, requiredText(reason, '戻す理由', 500),
+            refundReversalIdempotencyKey(current.id), now, now,
+            JSON.stringify({
+              redemptionId: current.id, spendLedgerId: current.spendLedgerEntryId,
+              // 本人統合をまたいで持ち主を確かめられず、山へ戻さなかった量（要確認）。
+              ...(lots.unverified > 0 ? { lotReturnUnverified: lots.unverified } : {}),
+            }),
+            ...lots.guard.binds, ...owner.check.binds,
+          ),
+          // 返却は生きている山へ戻す（その人の引けなかった分を先に埋める）。取り消して閉じた山(void)へは戻さず、
+          // 閉じた時の引き直し先へ戻す（取消済みの付与が交換で復活しないように）。持ち主を確かめられない山へは戻さない。
+          ...lots.statements,
+          ...(current.rewardCodeId
+            ? [db.prepare(
+              `UPDATE mileage_reward_codes
+                  SET status = 'available', redemption_id = NULL, reserved_at = NULL
+                WHERE id = ? AND redemption_id = ? AND status = 'reserved'
+                  AND EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ?)`,
+            ).bind(current.rewardCodeId, current.id, writeId)]
+            : []),
+        ]);
+      } catch (error) {
+        // 同時再開の負け（一意制約）か、本当の書き込み失敗かを見分ける。
+        // 台帳があれば相手が書き終えた（batch 原子なのでロット・コードも済み）。
+        if (await selectRefundReversal(db, current)) {
+          await verifyRefundWrites(db, current, allocations);
+          return;
+        }
+        throw error;
       }
-      throw error;
+      if (await selectRefundReversal(db, current)) return;
     }
+    throw new MileageRewardError('mileage_lots_busy', 'マイルの残りが同時に動いたため戻せませんでした。もう一度お試しください', 409);
   }
   // 台帳がある再開時は、ロットを戻さない（二重に戻さない）。
   // ただし旧処理で残った「台帳あり・コード未解放」だけは直す。
@@ -167,15 +200,11 @@ export async function selectRefundReversal(
 
 /**
  * 旧処理で残り得る「台帳あり・コード未解放」の照合。
- * batch は原子なので、コードが未解放ならロット復元も未実行。
- * ロットの復元は読んだ残数への条件付き更新（CAS）で行う。同時修復で
- * 誰かが直した分は残数が変わっているため触らず、合計は1回分になる。
- * さらに内訳の更新は1件ごとに「いまもこの交換に予約中」の条件を付ける。
- * 読み直しが遅れて新しい残数で条件を作り直しても、先に終わった修復が
- * コードを解放していれば1件も通らず、二重に戻らない。コード解放も
- * 予約中のときだけ通る。照合自体は何度呼んでも壊さない。
- * updated_at の一致だけの柵では、同じ時刻の同時修復が両方通って
- * 内訳を二重に戻していた（時刻が同じだと柵が開いたままになる）。
+ * batch は原子なので、コードが未解放ならロット復元も未実行。返却の台帳を書いた時と同じ計画（refundLotWrite）で戻す。
+ * 取り消して閉じた山へ割り当てていた分は引き直し先へたどり、引けなかった分を先に埋め、持ち主を確かめられない山へは戻さない。
+ * 返却の台帳の行へ今回だけの印（lotRepairAttempt）を書けた呼び出しだけが山を動かし、コードを放す。
+ * 印を書く文は、コードがいまもこの交換に予約中で、読んだ山と記録が動いていない時だけ通る。
+ * 同時に修復が走っても、先に終えた修復がコードを放しているので、後の修復は印を書けず二重に戻らない。読んだ後に山が動いていたら読み直す。
  */
 export async function verifyRefundWrites(
   db: D1Database,
@@ -183,48 +212,38 @@ export async function verifyRefundWrites(
   allocations: Array<{ grant_lot_id: string; amount: number }>,
 ): Promise<void> {
   if (!current.rewardCodeId) return;
-  const code = await db.prepare(
-    `SELECT status FROM mileage_reward_codes WHERE id = ? AND redemption_id = ?`,
-  ).bind(current.rewardCodeId, current.id).first<{ status: string }>();
-  if (!code || code.status !== 'reserved') return;
-  const placeholders = sqlIdSet(allocations.map(allocation => allocation.grant_lot_id)).sql;
-  const currentLots = allocations.length > 0
-    ? await db.prepare(
-      `SELECT ledger_entry_id, remaining_amount FROM mileage_grant_lots
-        WHERE ledger_entry_id IN (${placeholders}) AND beneficiary_key = ?
-          AND status IN ('available', 'exhausted')`,
-    ).bind(...sqlIdSet(allocations.map(allocation => allocation.grant_lot_id)).binds, current.beneficiaryKey)
-      .all<{ ledger_entry_id: string; remaining_amount: number }>()
-    : { results: [] as Array<{ ledger_entry_id: string; remaining_amount: number }> };
-  const remainingByLot = new Map(
-    currentLots.results.map((row) => [row.ledger_entry_id, row.remaining_amount]),
-  );
-  await db.batch([
-    ...allocations.map((allocation) => db.prepare(
-      `UPDATE mileage_grant_lots
-          SET remaining_amount = remaining_amount + ?,
-              status = 'available'
-        WHERE ledger_entry_id = ? AND beneficiary_key = ?
-          AND remaining_amount = ?
-          AND status IN ('available', 'exhausted')
-          AND EXISTS (
-            SELECT 1 FROM mileage_reward_codes
-             WHERE id = ? AND redemption_id = ? AND status = 'reserved'
-          )`,
-    ).bind(
-      allocation.amount,
-      allocation.grant_lot_id,
-      current.beneficiaryKey,
-      remainingByLot.get(allocation.grant_lot_id) ?? -1,
-      current.rewardCodeId,
-      current.id,
-    )),
-    db.prepare(
-      `UPDATE mileage_reward_codes
-          SET status = 'available', redemption_id = NULL, reserved_at = NULL
-        WHERE id = ? AND redemption_id = ? AND status = 'reserved'`,
-    ).bind(current.rewardCodeId, current.id),
-  ]);
+  const codeReserved = `EXISTS (SELECT 1 FROM mileage_reward_codes WHERE id = ? AND redemption_id = ? AND status = 'reserved')`;
+  for (let attempt = 0; attempt < LOT_PLAN_TRIES; attempt += 1) {
+    const code = await db.prepare(
+      `SELECT status FROM mileage_reward_codes WHERE id = ? AND redemption_id = ?`,
+    ).bind(current.rewardCodeId, current.id).first<{ status: string }>();
+    if (!code || code.status !== 'reserved') return;
+    const refund = await selectRefundReversal(db, current);
+    if (!refund) return;
+    const repairId = crypto.randomUUID();
+    const won = {
+      sql: `EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ? AND json_extract(${METADATA_SQL}, '$.lotRepairAttempt') = ?)`,
+      binds: [refund.id, repairId],
+    };
+    const owner = await refundOwner(db, current, refund.id);
+    const lots = await refundLotWrite(db, allocations, owner.lots, won);
+    const results = await db.batch([
+      db.prepare(
+        `UPDATE mileage_ledger
+            SET metadata = json_set(${METADATA_SQL}, '$.lotRepairAttempt', ?, '$.lotReturnUnverified', ?)
+          WHERE id = ? AND ${codeReserved} AND ${lots.guard.sql} AND ${owner.check.sql}`,
+      ).bind(repairId, lots.unverified > 0 ? lots.unverified : null, refund.id, current.rewardCodeId, current.id, ...lots.guard.binds, ...owner.check.binds),
+      ...lots.statements,
+      db.prepare(
+        `UPDATE mileage_reward_codes
+            SET status = 'available', redemption_id = NULL, reserved_at = NULL
+          WHERE id = ? AND redemption_id = ? AND status = 'reserved' AND ${won.sql}`,
+      ).bind(current.rewardCodeId, current.id, ...won.binds),
+    ]);
+    // 書けたら終える。書けなかった時は、コードがもう放されていれば次の読み直しで終え、山が動いていれば組み直す。
+    if (Number(results[0]?.meta?.changes ?? 0) === 1) return;
+  }
+  throw new MileageRewardError('mileage_lots_busy', 'マイルの残りが同時に動いたため戻せませんでした。もう一度お試しください', 409);
 }
 
 /**

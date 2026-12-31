@@ -100,3 +100,8 @@ describe('extractApiErrorCode', () => {
     expect(extractApiErrorCode(JSON.stringify({ code: 'FORBIDDEN' }))).toBe('FORBIDDEN')
   })
 })
+
+it('旧店の本人削除を先に行う案内を画面へそのまま渡す',()=>{
+ const message='前の店にも同じお客さまがいます。そちらを先に削除してください';
+ expect(extractApiErrorMessage(JSON.stringify({code:'deletion_previous_account_customer',error:message}),409)).toBe(message);
+});

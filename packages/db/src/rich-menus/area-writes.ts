@@ -1,4 +1,5 @@
 import { type RichMenuGroup } from './types.js';
+import { liveCustomerCondition } from '../deleted-customer.js';
 
 
 // tag_ids は JSON 文字列で持つ。壊れた値が入っていても画面を落とさない。
@@ -43,6 +44,7 @@ export async function getRichMenuCurrentAudience(
              ON current.line_account_id = ? AND current.friend_id = f.id
           WHERE f.line_account_id = ?
             AND f.is_following = 1
+            AND ${liveCustomerCondition('f')}
             AND (current.id IS NULL OR current.group_id = ?)`,
       )
       .bind(accountId, accountId, groupId)

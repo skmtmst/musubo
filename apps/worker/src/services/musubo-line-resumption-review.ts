@@ -1,3 +1,4 @@
+import { hasMusuboServicePeriod, requireMusuboServicePeriod } from './musubo-invoice-period.js';
 import { getLineAccountsByIds, getMusuboIndividualQuote, getMusuboTenantBilling,
   musuboQuoteFromRecord } from '@line-crm/db';
 import { friendAllowanceForLineCount, jstDate, linkedAccountSlots,
@@ -103,7 +104,7 @@ export async function getMusuboLineResumptionReview(db: D1Database, tenantId: st
       interval: billing.billing_interval };
   }
   const covering = (invoices.results ?? []).find((row) => row.subscription_id === billing.core_subscription_id && row.status === 'paid'
-    && row.amount_paid >= row.amount_due && row.period_start && row.period_end
+    && row.amount_paid >= row.amount_due && row.period_start && row.period_end && hasMusuboServicePeriod(row)
     // A zero-yen invoice covers a period only after the free trial (a 100% discount).
     && (row.amount_due > 0 || Date.parse(row.period_start) >= Date.parse(firstChargeAt))
     && Date.parse(row.period_start) <= nowEpoch && Date.parse(row.period_end) > nowEpoch);
@@ -117,6 +118,9 @@ export async function getMusuboLineResumptionReview(db: D1Database, tenantId: st
       : { kind: 'monthly_paid', conditionName, paidThrough, renewalAt,
         nextLineBaseYen: amount };
   }
+  // 残りの期間が見つからない時は、最後の支払いの期間を確かめられた時だけ、期限切れとして扱う。
+  const lastPaid = (invoices.results ?? []).find((row) => row.status === 'paid' && row.amount_paid >= row.amount_due);
+  if (lastPaid) requireMusuboServicePeriod(lastPaid);
   const recordedNext = billing.billing_interval === 'year'
     ? billing.next_annual_renewal_at : billing.next_monthly_charge_at;
   if (recordedNext && Date.parse(asInstant(recordedNext)) > nowEpoch) {
@@ -172,14 +176,15 @@ export async function getMusuboLineResumptionOffer(env: WorkerBindings, tenantId
   let optionsChargeAt: string | null = review.kind === 'trial_remaining'
     ? review.nextChargeAt : null;
   if (!optionsChargeAt && billing.options_subscription_id) {
-    const paid = await env.DB.prepare(`SELECT period_start,period_end FROM billing_invoices
+    const paid = await env.DB.prepare(`SELECT created_at,period_start,period_end FROM billing_invoices
       WHERE tenant_id=? AND subscription_id=? AND status='paid'
         AND period_start IS NOT NULL AND period_end IS NOT NULL
       ORDER BY created_at DESC LIMIT 12`)
       .bind(tenantId, billing.options_subscription_id)
-      .all<{ period_start: string; period_end: string }>();
-    optionsChargeAt = paid.results?.find((row) => Date.parse(row.period_start) <= now.getTime()
+      .all<{ created_at: string; period_start: string; period_end: string }>();
+    optionsChargeAt = paid.results?.find((row) => hasMusuboServicePeriod(row) && Date.parse(row.period_start) <= now.getTime()
       && Date.parse(row.period_end) > now.getTime())?.period_end ?? null;
+    if (!optionsChargeAt && paid.results?.[0]) requireMusuboServicePeriod(paid.results[0]);
   }
   if (optionsChargeAt && Date.parse(optionsChargeAt) <= now.getTime()) optionsChargeAt = null;
   const optionsDueNowYen = optionsChargeAt ? 0 : optionsMonthlyYen;

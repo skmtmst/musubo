@@ -1,3 +1,5 @@
+import { customerDeletionDigest } from './customer-deletion-digest.js';
+import { deletedCustomerId, isDeletedCustomerId, liveCustomerCondition } from './deleted-customer.js';
 import { sqlIdSet } from './id-queries.js';
 import { ATTRIBUTION_WINDOW_DAYS } from './affiliate-attribution.js';
 import { boundedListLimit, nonNegativeListOffset } from './utils.js';
@@ -570,7 +572,7 @@ export async function getFriendJourney(
   friendId: string,
 ): Promise<JourneyEvent[]> {
   const friend = await db
-    .prepare(`SELECT id FROM friends WHERE id = ?`)
+    .prepare(`SELECT id FROM friends WHERE id = ? AND ${liveCustomerCondition('friends')}`)
     .bind(friendId)
     .first<{ id: string }>();
   if (!friend) return [];
@@ -900,7 +902,7 @@ export async function getConversionApprovalQueue(
          HAVING COUNT(*) >= 2
        )
        SELECT
-         ce.id AS event_id,
+         ce.id AS event_id, ce.conversion_point_id AS point_id, ce.tenant_id AS tenant_id,
          ce.created_at AS created_at,
          ce.friend_id AS friend_id,
          friends.display_name AS friend_name,
@@ -977,6 +979,7 @@ export async function getConversionApprovalQueue(
     )
     .bind(status, ...(opts.scope.allowedAccountIds.length ? sqlIdSet(opts.scope.allowedAccountIds).binds : []), limit, offset)
     .all<{
+      point_id: string; tenant_id: string | null;
       event_id: string;
       created_at: string;
       friend_id: string;
@@ -1000,6 +1003,21 @@ export async function getConversionApprovalQueue(
       reward_entry_status: string | null;
     }>();
 
+  const pairs = [...new Map(result.results.filter(row => row.order_number && row.line_account_id && !isDeletedCustomerId(row.friend_id)).map(row => [JSON.stringify([row.line_account_id,row.point_id]), {friendId:deletedCustomerId(row.line_account_id!),pointId:row.point_id,accountId:row.line_account_id}])).values()];
+  const retained = pairs.length ? (await db.prepare(`SELECT ce.conversion_point_id AS point_id, f.line_account_id, la.tenant_id,
+      json_extract(CASE WHEN json_valid(ce.metadata) THEN ce.metadata ELSE '{}' END,'$.orderNumber') AS order_number
+    FROM json_each(?) pair
+    JOIN conversion_events ce ON ce.friend_id=json_extract(pair.value,'$.friendId') AND +ce.conversion_point_id=json_extract(pair.value,'$.pointId')
+    JOIN friends f ON f.id=ce.friend_id
+    JOIN line_accounts la ON la.id=f.line_account_id
+    WHERE ce.affiliate_id IS NOT NULL`).bind(JSON.stringify(pairs)).all<{point_id:string;line_account_id:string;tenant_id:string;order_number:string|null}>()).results : [];
+  const orders = new Set(retained.map(row=>JSON.stringify([row.line_account_id,row.point_id,row.order_number])));
+  const tenants = new Map(retained.map(row=>[row.line_account_id,row.tenant_id]));
+  for(const row of result.results){
+    if(!row.order_number || !row.line_account_id || isDeletedCustomerId(row.friend_id) || !tenants.has(row.line_account_id))continue;
+    const digest=await customerDeletionDigest('order-number',row.tenant_id ?? tenants.get(row.line_account_id) ?? '',row.order_number);
+    if(orders.has(JSON.stringify([row.line_account_id,row.point_id,digest])))row.same_order_flag=1;
+  }
   return result.results.map((r) => ({
     eventId: r.event_id,
     createdAt: r.created_at,
@@ -1017,7 +1035,7 @@ export async function getConversionApprovalQueue(
     offerActionsIncomplete: r.offer_actions_incomplete === 1,
     lineAccountId: r.line_account_id,
     lineAccountName: r.line_account_name,
-    orderNumber: r.order_number,
+    orderNumber: isDeletedCustomerId(r.friend_id) ? null : r.order_number,
     orderStatus: r.order_status,
     sameOrderDuplicate: r.same_order_flag === 1,
     rewardAmount: r.reward_amount_minor == null ? null : Number(r.reward_amount_minor),

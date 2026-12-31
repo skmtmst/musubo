@@ -2,7 +2,7 @@ import { unstable_readConfig } from 'wrangler';
 
 export type SafetyConfig = { vars?: Record<string,unknown>; r2_buckets?: Array<{binding:string;bucket_name:string}> };
 export type SafetySnapshot = { bindings: Array<{name:string;type:string;text?:string;bucket_name?:string}>; buckets: Array<{name:string;managed:boolean;custom:boolean}> };
-export const REQUIRED_SECURITY_SECRETS = ['API_KEY','LINE_CREDENTIAL_ENCRYPTION_KEY','TURNSTILE_SECRET_KEY','GOOGLE_CALENDAR_CREDENTIAL_ENCRYPTION_KEY'] as const;
+export const REQUIRED_SECURITY_SECRETS = ['API_KEY','LINE_CREDENTIAL_ENCRYPTION_KEY','TURNSTILE_SECRET_KEY','GOOGLE_CALENDAR_CREDENTIAL_ENCRYPTION_KEY','CUSTOMER_DELETION_HMAC_SECRET'] as const;
 const productionOrigins = new Set(['https://admin.musubo.jp','https://api.musubo.jp']);
 const stagingOrigins = new Set(['https://stg-admin.musubo.jp','https://nen-line-stg-admin.pages.dev','https://stg-api.musubo.jp']);
 const secretName = /(?:SECRET|PASSWORD|PRIVATE_KEY|ENCRYPTION_KEY|(?:^|_)API_KEY$|ACCESS_TOKEN$|API_TOKEN$)/;

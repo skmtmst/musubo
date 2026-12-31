@@ -1,3 +1,5 @@
+import { mileageSnapshotSql, recordMileageBefore, prepareMileageUndo, mileageUndoMessage } from './identity-mileage-undo.js';
+import { mileageIdentityTransferStatements, settleOpenShortfalls } from '@line-crm/db';
 import { containsText } from '@line-crm/db/src/text-search.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import type {
@@ -647,6 +649,7 @@ export async function decideIdentityCandidate(
   /* 200/409 の判定に使う、件数が要る文の位置。 */
   const friendUpdateIndexes: number[] = [];
   const linkInsertIndexes: number[] = [];
+  const mileageUsers = new Set<string>();
 
   if (request.decision === 'linked' && row.kind === 'friend_duplicate') {
     const userId = await linkedUserId(db, row);
@@ -661,6 +664,12 @@ export async function decideIdentityCandidate(
         ) VALUES (?, ?, 'active', ?, ?, 1, ?, ?, ?)`,
       ).bind(userId, row.tenant_id, displayName, displayName, actor.id, now, now),
     );
+    const size = await db.prepare(`SELECT length(CAST(snapshot AS BLOB)) AS bytes FROM (${mileageSnapshotSql()})`)
+      .bind(userId,row.left_subject_id,row.right_subject_id).first<{bytes:number}>();
+    if (Number(size?.bytes) > 850_000) throw new IdentityCandidateError(409,'MILEAGE_RECORD_TOO_LARGE','マイルの記録が多いため、安全に名寄せできません。管理者にご相談ください');
+    const mileageEventId = crypto.randomUUID();
+    statements.push(recordMileageBefore(db, mileageEventId, row.tenant_id, userId, row.id,
+      [row.left_subject_id, row.right_subject_id], actor, now, candidateGuard, [...versionBinds]));
     for (const friendId of [row.left_subject_id, row.right_subject_id]) {
       linkInsertIndexes.push(statements.length);
       statements.push(
@@ -685,6 +694,21 @@ export async function decideIdentityCandidate(
         ).bind(userId, now, friendId, userId, ...versionBinds),
       );
     }
+    // 移した台帳だけを戻すため、行番号の列挙の代わりに今回の移動の印を残す。
+    statements.push(db.prepare(`UPDATE mileage_ledger SET metadata=json_set(COALESCE(metadata,'{}'),'$._identityMileageMove',?)
+      WHERE beneficiary_user_id IS NULL AND EXISTS (SELECT 1 FROM json_each(?) WHERE value=mileage_ledger.beneficiary_friend_id) AND ${candidateGuard}`)
+      .bind(mileageEventId,JSON.stringify([row.left_subject_id,row.right_subject_id]),...versionBinds));
+    mileageUsers.add(userId);
+    for (const friendId of [row.left_subject_id, row.right_subject_id]) {
+      statements.push(...mileageIdentityTransferStatements(db, friendId, userId, now, {
+        sql: candidateGuard + ' AND EXISTS (SELECT 1 FROM friends WHERE id = ? AND user_id = ?)',
+        binds: [...versionBinds, friendId, userId],
+      }));
+    }
+    statements.push(db.prepare(`UPDATE identity_events SET after_json=(${mileageSnapshotSql()}) WHERE id=? AND ${candidateGuard}`)
+      .bind(userId,row.left_subject_id,row.right_subject_id,mileageEventId,...versionBinds));
+    statements.push(db.prepare(`UPDATE identity_events SET after_json=json('MILEAGE_RECORD_TOO_LARGE') WHERE id=?
+      AND length(CAST(before_json AS BLOB))+length(CAST(after_json AS BLOB))>1900000`).bind(mileageEventId));
     /*
      * 結び付きが変わるので本人の版を進める。後に開いた保存は409になり、
      * 古い採用値・配信順位が再保存されない。新規作成の本人も+1されるが、
@@ -784,6 +808,9 @@ export async function decideIdentityCandidate(
   try {
     results = await db.batch(statements) as Array<{ meta?: { changes?: number } }>;
   } catch (error) {
+    if (String(error).toLowerCase().includes('malformed json')) {
+      throw new IdentityCandidateError(409,'MILEAGE_RECORD_TOO_LARGE','マイルの記録が大きいか、記録を保存できないため名寄せを止めました。管理者にご相談ください');
+    }
     throw mapCandidateWriteError(error);
   }
   if (!candidateBatchApplied(results, friendUpdateIndexes, linkInsertIndexes)) {
@@ -791,6 +818,7 @@ export async function decideIdentityCandidate(
       409, 'STALE_CANDIDATE', '別の人が先に判定しました。最新の状態を読み直してください',
     );
   }
+  for (const userId of mileageUsers) await settleOpenShortfalls(db, 'user:' + userId);
   return getIdentityCandidate(db, actor.tenantId, id);
 }
 
@@ -842,13 +870,16 @@ export async function undoIdentityCandidate(
     detachingUsers = [...new Set(activeLinks.results.map((link) => link.user_id))];
     for (const friend of currentFriends.results) {
       const linkedUser = linkUserOf.get(friend.id) ?? null;
-      if (friend.user_id !== null && linkedUser !== null && friend.user_id !== linkedUser) {
+      if (row.status === 'linked' && friend.user_id !== null && (linkedUser === null || friend.user_id !== linkedUser)) {
         throw new IdentityCandidateError(
           409,
           'IDENTITY_RELINKED',
           '別の担当が結び直した友だちがあるため取り消せません。現在の結び付きを確認してください',
         );
       }
+    }
+    if (row.status === 'linked' && currentFriends.results.some(friend => friend.user_id === null || !linkUserOf.has(friend.id))) {
+      throw new IdentityCandidateError(409, 'IDENTITY_UNLINKED', '1人が解除済みのため取り消せません。現在の結び付きを確認してください');
     }
     if (detachingUsers.length > 0) {
       const placeholders = detachingUsers.map(() => '?').join(', ');
@@ -863,6 +894,16 @@ export async function undoIdentityCandidate(
       );
     }
   }
+  const mileagePlans = [];
+  for (const uid of detachingUsers) {
+    const plan = await prepareMileageUndo(db,row.id,uid,[row.left_subject_id,row.right_subject_id]);
+    const holds = await db.prepare(`SELECT 1 AS ok WHERE ${plan.guard}`).bind(...plan.binds).first();
+    if (!holds) throw new IdentityCandidateError(409,'MILEAGE_CHANGED',mileageUndoMessage);
+    mileagePlans.push(plan);
+    detachGuard += ` AND ${plan.guard}`;
+    detachBinds.push(...plan.binds);
+  }
+  const undoDecisionId = crypto.randomUUID();
   const statements: D1PreparedStatement[] = [
     db.prepare(
       `INSERT INTO identity_candidate_decisions (
@@ -870,10 +911,13 @@ export async function undoIdentityCandidate(
         actor_name, reason, evidence_fingerprint, impact_snapshot_json, decided_at
       ) SELECT ?, ?, ?, ?, 'invalidated', ?, ?, ?, ?, ?, ? WHERE ${detachGuard}`,
     ).bind(
-      crypto.randomUUID(), row.id, nextVersion, row.status, actor.id, actor.name,
+      undoDecisionId, row.id, nextVersion, row.status, actor.id, actor.name,
       reason, row.evidence_fingerprint, row.impact_json, now, ...detachBinds,
     ),
   ];
+  detachGuard = 'EXISTS (SELECT 1 FROM identity_candidate_decisions WHERE id = ?) AND ' + candidateGuard;
+  detachBinds.splice(0,detachBinds.length,undoDecisionId,...versionBinds);
+  for (const plan of mileagePlans) statements.push(...plan.restore(detachGuard,detachBinds));
   const friendUpdateIndexes: number[] = [];
   if (row.kind === 'friend_duplicate') {
     statements.push(
@@ -1002,6 +1046,16 @@ export async function undoIdentityCandidate(
     const moved = detachingUsers.length > 0 && current.results.some(
       (friend) => friend.user_id !== null && !detachingUsers.includes(friend.user_id),
     );
+    if (row.status === 'linked' && current.results.some(friend=>friend.user_id===null)) {
+      throw new IdentityCandidateError(409,'IDENTITY_UNLINKED','1人が解除済みのため取り消せません。現在の結び付きを確認してください');
+    }
+    if (!moved) {
+      for (const plan of mileagePlans) {
+        if (!await db.prepare(`SELECT 1 AS ok WHERE ${plan.guard}`).bind(...plan.binds).first()) {
+          throw new IdentityCandidateError(409, 'MILEAGE_CHANGED', mileageUndoMessage);
+        }
+      }
+    }
     throw new IdentityCandidateError(
       409,
       moved ? 'IDENTITY_RELINKED' : 'STALE_CANDIDATE',

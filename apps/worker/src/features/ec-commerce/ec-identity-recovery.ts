@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { EcEvent } from './member-snapshot.js';
 import { upsertIdentityCandidate } from '../identity/identity-candidates/index.js';
@@ -11,7 +12,7 @@ export async function detectEcIdentityCandidates(db: D1Database, eventId: string
   const source = await db.prepare('SELECT source FROM ec_events WHERE id=? AND line_account_id=?').bind(eventId,accountId).first<{source:string}>();
   const account = await db.prepare('SELECT tenant_id,name FROM line_accounts WHERE id=?').bind(accountId).first<{tenant_id:string|null;name:string}>();
   if (!source || !account) return 0;
-  const friends = await db.prepare('SELECT id,metadata FROM friends WHERE line_account_id=?').bind(accountId).all<{id:string;metadata:string}>();
+  const friends = await db.prepare(`SELECT id,metadata FROM friends WHERE line_account_id=? AND ${liveCustomerCondition('friends')}`).bind(accountId).all<{id:string;metadata:string}>();
   let count=0;
   const contact = event.customer_identity;
   for (const friend of friends.results) {
@@ -45,9 +46,9 @@ export async function recoverEcIdentityPending(db: D1Database, now: string): Pro
     LEFT JOIN identity_candidate_decisions c ON c.candidate_id=l.candidate_id AND c.to_status='linked'
       AND c.candidate_version=(SELECT MAX(d.candidate_version) FROM identity_candidate_decisions d WHERE d.candidate_id=l.candidate_id AND d.to_status='linked')
     WHERE e.status='identity_pending' AND (
-      (l.friend_id IS NULL AND EXISTS(SELECT 1 FROM friends f WHERE f.line_platform_user_id=e.line_user_id AND f.line_account_id=e.line_account_id))
+      (l.friend_id IS NULL AND EXISTS(SELECT 1 FROM friends f WHERE f.line_platform_user_id=e.line_user_id AND f.line_account_id=e.line_account_id AND ${liveCustomerCondition('f')}))
       OR (l.friend_id IS NOT NULL AND json_extract(c.reprocess_scope_json,'$.mode') IN ('analytics_snapshot','non_delivery_actions')
-        AND EXISTS(SELECT 1 FROM friends f WHERE f.id=l.friend_id AND f.line_account_id=e.line_account_id)
+        AND EXISTS(SELECT 1 FROM friends f WHERE f.id=l.friend_id AND f.line_account_id=e.line_account_id AND ${liveCustomerCondition('f')})
         AND (json_extract(c.reprocess_scope_json,'$.from') IS NULL OR datetime(json_extract(e.payload,'$.occurred_at'))>=datetime(json_extract(c.reprocess_scope_json,'$.from')))
         AND (json_extract(c.reprocess_scope_json,'$.to') IS NULL OR datetime(json_extract(e.payload,'$.occurred_at'))<=datetime(json_extract(c.reprocess_scope_json,'$.to'))))
     ) ORDER BY e.received_at LIMIT 100`).all<{id:string;source:string;line_account_id:string;customer_id:string|null;line_user_id:string|null;payload:string;friend_id:string|null;reprocess_scope_json:string|null}>();

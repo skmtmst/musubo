@@ -95,7 +95,10 @@ const folders = {
   isFolderKind: (v: unknown) =>
     typeof v === 'string' && ['tag', 'template', 'media', 'webinar', 'reminder', 'scenario', 'auto_reply', 'broadcast', 'automation', 'common_action', 'webhook', 'conversion'].includes(v),
 };
-vi.mock('@line-crm/db', () => ({ ...marks, ...searches, ...folders }));
+vi.mock('@line-crm/db', async (importOriginal) => {
+  const { isDeletedCustomerId } = await importOriginal<typeof import('@line-crm/db')>();
+  return { isDeletedCustomerId, ...marks, ...searches, ...folders };
+});
 vi.mock('../services/account-access.js', () => accountAccess);
 vi.mock('../services/saved-search-insights.js', () => savedSearchInsights);
 vi.mock('../services/support-mark-automation.js', () => supportMarkAutomation);

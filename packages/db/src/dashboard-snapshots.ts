@@ -1,4 +1,5 @@
 import { jstCalendar, jstDateOffset as japanDateOffset } from '@line-crm/shared';
+import { liveCustomerCondition } from './deleted-customer.js';
 import { sqlIdSet } from './id-queries.js';
 import { followTimeSql } from './utils.js';
 import { jstDate, nextDate, latestDashboardTime, periodStart } from './dashboard-freshness.js';
@@ -91,8 +92,9 @@ function friendCountsSql(targetsSql: string): string {
            ?
       FROM (${targetsSql}) targets
       CROSS JOIN (SELECT julianday(?) AS starts, julianday(?) AS ends) bounds
-      LEFT JOIN friends f ON f.line_account_id = targets.value
-        OR (targets.value = ? AND f.line_account_id IS NULL)
+      LEFT JOIN friends f ON (f.line_account_id = targets.value
+        OR (targets.value = ? AND f.line_account_id IS NULL))
+        AND ${liveCustomerCondition('f')}
      WHERE 1
      GROUP BY targets.value`;
 }
@@ -211,7 +213,7 @@ export async function friendTrend(
     .prepare(
       `SELECT substr(created_at, 1, 10) AS d, COUNT(*) AS n
          FROM friends
-        WHERE created_at >= ? AND ${friends.sql}
+        WHERE created_at >= ? AND (${friends.sql}) AND ${liveCustomerCondition('friends')}
         GROUP BY d`,
     )
     .bind(...binds)
@@ -228,7 +230,7 @@ export async function friendTrend(
             COUNT(*) AS n
        FROM friends f
        LEFT JOIN entry_routes er ON er.ref_code = f.ref_code
-      WHERE f.created_at >= ? AND ${accountScopeSql(scope, 'f.line_account_id').sql}
+      WHERE f.created_at >= ? AND (${accountScopeSql(scope, 'f.line_account_id').sql}) AND ${liveCustomerCondition('f')}
       GROUP BY d, name
       ORDER BY n DESC`,
   ).bind(...binds).all<{ d: string; name: string | null; n: number }>();

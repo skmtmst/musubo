@@ -1,3 +1,4 @@
+import { listTestR2Objects } from '../test-utils/r2-list.js';
 import { describe, expect, test } from 'vitest';
 import {
   PURGE_KEPT_ROWS,
@@ -41,7 +42,7 @@ interface ForeignKey { id: number; table: string; from: string; to: string | nul
 interface Seeded { table: string; where: string; args: unknown[] }
 
 function bucket(objects: Set<string>): R2Bucket {
-  return {
+  return {list: async (options: R2ListOptions) => listTestR2Objects(objects, options),
     delete: async (keys: string | string[]) => {
       for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
     },

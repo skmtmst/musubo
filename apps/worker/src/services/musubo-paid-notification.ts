@@ -1,4 +1,5 @@
-import { getMusuboIndividualQuote, getMusuboTenantBilling, getTenantBilling, musuboQuoteFromRecord } from '@line-crm/db';
+import { requireMusuboServicePeriod } from './musubo-invoice-period.js';
+import { BILLING_INVOICES_PERIODS_SYNCED_KEY, getMusuboIndividualQuote, getMusuboTenantBilling, getTenantBilling, getPlatformSetting, musuboQuoteFromRecord } from '@line-crm/db';
 import { jstDate, type AppliedMusuboCondition } from '@line-crm/shared';
 import type { WorkerBindings } from '../worker-bindings.js';
 import { adminBillingPageUrl, billingRecipient } from './billing-invoice-notifications.js';
@@ -20,11 +21,11 @@ export const cardBrandName = (brand: string): string => BRANDS[brand.toLowerCase
 export const includedTaxYen = (amountYen: number): number => Math.floor(amountYen * 10 / 110);
 
 interface PaidRow {
-  id: string; tenant_id: string; subscription_id: string | null; amount_paid: number; paid_at: string;
+  created_at: string; id: string; tenant_id: string; subscription_id: string | null; amount_paid: number; paid_at: string;
   period_start: string | null; period_end: string | null; addition_snapshot: string | null;
 }
 
-const PAID_SQL = `SELECT bi.id,bi.tenant_id,bi.subscription_id,bi.amount_paid,bi.paid_at,bi.period_start,bi.period_end,
+const PAID_SQL = `SELECT bi.created_at,bi.id,bi.tenant_id,bi.subscription_id,bi.amount_paid,bi.paid_at,bi.period_start,bi.period_end,
     a.price_snapshot_json AS addition_snapshot
   FROM billing_invoices bi JOIN musubo_tenant_billing mb ON mb.tenant_id=bi.tenant_id
     LEFT JOIN musubo_pending_additions a ON a.stripe_invoice_id=bi.id AND a.tenant_id=bi.tenant_id
@@ -38,6 +39,7 @@ const dayBefore = (value: string) => jstDate(new Date(Date.parse(value) - 86_400
 export async function deliverMusuboPaidNotice(env: WorkerBindings, invoiceId: string): Promise<boolean> {
   const row = await env.DB.prepare(`${PAID_SQL} AND bi.id=?`).bind(invoiceId).first<PaidRow>();
   if (!row) return false;
+  if (row.addition_snapshot === null) requireMusuboServicePeriod(row);
   await settleBillingBell(env.DB, row.tenant_id);
   const sourceId = `billing-invoice:${row.id}:paid`;
   const [recipient, billing, tenant] = await Promise.all([billingRecipient(env.DB, row.tenant_id),
@@ -97,11 +99,13 @@ export async function deliverMusuboPaidNotice(env: WorkerBindings, invoiceId: st
   return true;
 }
 
-/** 入金の記録の後に送信が途切れた分を拾う。配備より前の古い入金には送らない。 */
+/** 入金の記録の後に送信が途切れた分を拾う。過去の請求の利用期間を読み直す前の入金には送らない。 */
 export async function sweepMusuboPaidNotices(env: WorkerBindings, now = new Date()): Promise<{ checked: number; failed: number }> {
-  const rows = await env.DB.prepare(`${PAID_SQL} AND julianday(bi.paid_at)>=julianday(?)
+  const periodsSyncedAt = await getPlatformSetting(env.DB, BILLING_INVOICES_PERIODS_SYNCED_KEY);
+  if (!periodsSyncedAt) return { checked: 0, failed: 0 };
+  const rows = await env.DB.prepare(`${PAID_SQL} AND julianday(bi.paid_at)>=MAX(julianday(?),julianday(?))
       AND NOT EXISTS (SELECT 1 FROM billing_events e WHERE e.id='notice:paid:'||bi.id)
-    ORDER BY julianday(bi.paid_at) LIMIT ?`).bind(new Date(now.getTime() - WINDOW_MS).toISOString(), PAGE_SIZE).all<PaidRow>();
+    ORDER BY julianday(bi.paid_at) LIMIT ?`).bind(new Date(now.getTime() - WINDOW_MS).toISOString(), periodsSyncedAt, PAGE_SIZE).all<PaidRow>();
   let failed = 0;
   for (const row of rows.results ?? []) {
     try { if (!await deliverMusuboPaidNotice(env, row.id)) failed += 1; }

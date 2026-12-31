@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { logger } from '@line-crm/shared/server';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono } from 'hono';
@@ -235,7 +236,7 @@ accountHandovers.post('/api/account-handovers/:id/preview', requireRole('owner',
       数え直して防ぐ。合わなければ確認のやり直しを求める。
     */
     const actual = await c.env.DB.prepare(
-      'SELECT COUNT(*) AS count FROM friends WHERE line_account_id = ?',
+      `SELECT COUNT(*) AS count FROM friends WHERE line_account_id = ? AND ${liveCustomerCondition('friends')}`,
     ).bind(handover.from_account_id).first<{ count: number }>();
     const actualTotal = actual?.count ?? 0;
     if (total !== actualTotal) {
@@ -277,8 +278,8 @@ accountHandovers.put('/api/account-handovers/:id/decisions', requireRole('owner'
       return inputError(c, { success: false, error: 'decisions が要ります' }, 400, ["decisions"]);
     }
     for (const d of decisions) {
-      const source = await c.env.DB.prepare('SELECT id FROM friends WHERE id=? AND line_account_id=?').bind(d.fromFriendId ?? '', handover.from_account_id).first();
-      const target = !d.toFriendId || await c.env.DB.prepare('SELECT id FROM friends WHERE id=? AND line_account_id=?').bind(d.toFriendId, handover.to_account_id).first();
+      const source = await c.env.DB.prepare(`SELECT id FROM friends WHERE id=? AND line_account_id=? AND ${liveCustomerCondition('friends')}`).bind(d.fromFriendId ?? '', handover.from_account_id).first();
+      const target = !d.toFriendId || await c.env.DB.prepare(`SELECT id FROM friends WHERE id=? AND line_account_id=? AND ${liveCustomerCondition('friends')}`).bind(d.toFriendId, handover.to_account_id).first();
       if (!source || !target) return c.json({ success: false, error: 'Not found' }, 404);
     }
     const staff = c.get('staff');

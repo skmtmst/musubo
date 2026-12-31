@@ -318,7 +318,7 @@ mergedPeople.delete(
         { id: staff.id, name: staff.name, tenantId: tenantId(c) },
         c.req.param('id'),
         c.req.param('friendId'),
-        { expectedRevision: Number(raw.expectedRevision), reason: raw.reason },
+        { expectedRevision: Number(raw.expectedRevision), reason: raw.reason, ...(raw.acknowledgeMileageRetention === true ? { acknowledgeMileageRetention: true } : {}) },
       );
       return c.json({ success: true, data });
     } catch (error) {

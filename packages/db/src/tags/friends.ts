@@ -1,4 +1,5 @@
 import { tagReadPredicate, type TagReadScope } from '../tag-lists.js';
+import { liveCustomerCondition } from '../deleted-customer.js';
 import type { Friend } from '../friends/types/index.js';
 import { normalizeFriendLineUserId, type StoredFriend } from '../friend-account-identity.js';
 import { type Tag } from './types.js';
@@ -81,6 +82,7 @@ export async function getFriendsByTag(
        FROM ${friendSource}
        INNER JOIN friend_tags ft ON ft.friend_id = f.id
        WHERE ft.tag_id = ?${accountClause}
+         AND ${liveCustomerCondition('f')}
        ORDER BY f.created_at DESC`,
     )
     .bind(...(predicate?.binds ?? []), ...bindings)

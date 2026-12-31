@@ -33,7 +33,7 @@ export async function claimWebhookInteractionRetryAndInsert(
   const [claim, insert] = await db.batch([
     db.prepare(
       `UPDATE webhook_interaction_logs SET status='retried', confirmation_revision=confirmation_revision+1
-        WHERE id=? AND line_account_id=? AND direction='outgoing' AND status='failed'
+        WHERE id=? AND line_account_id=? AND direction='outgoing' AND status='failed' AND request_body_json IS NOT NULL
           AND (? IS NULL OR confirmation_revision=?)
           AND (? IS NULL OR EXISTS (SELECT 1 FROM outgoing_webhooks w WHERE w.id=webhook_interaction_logs.webhook_id AND w.line_account_id=webhook_interaction_logs.line_account_id AND w.deleted_at IS NULL AND w.is_active=1 AND w.confirmation_revision=?))`,
     ).bind(original.id, original.line_account_id, input.expectedInteractionRevision ?? null, input.expectedInteractionRevision ?? null, input.expectedWebhookRevision ?? null, input.expectedWebhookRevision ?? null),

@@ -285,7 +285,14 @@ affiliates.get('/api/affiliate-payments/:id/preview', requireRole('owner', 'admi
     if (!visible.allowedAccountIds.includes(lineAccountId)) {
       return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     }
-    const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope);
+    const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope, { includeDeleted: true });
+    if (!affiliate) {
+      // 紹介者の行ごと消していた時期の控えは、同じ会社・店の締めに残る本人の番号だけで照合する。
+      const retained = await c.env.DB.prepare(`SELECT 1 AS found FROM affiliate_settlement_lines sl JOIN affiliate_settlements s ON s.id=sl.settlement_id
+        WHERE s.organization_id=? AND s.line_account_id=? AND COALESCE(sl.affiliate_id,sl.affiliate_id_history)=? AND sl.status='included'
+        AND NOT EXISTS(SELECT 1 FROM affiliates a WHERE a.id=COALESCE(sl.affiliate_id,sl.affiliate_id_history)) LIMIT 1`).bind(scope.tenantId,lineAccountId,c.req.param('id')).first();
+      if (retained) return c.json({success:true,data:{affiliateId:c.req.param('id'),affiliateName:'削除済みの紹介者',code:`deleted-affiliate:${c.req.param('id')}`,amount:0,conversionCount:0,breakdown:[],retainedNameAccess:!c.get('staff')?.readOnly && !c.get('impersonation'),retainedName:null}});
+    }
     if (!affiliate || affiliate.line_account_id !== lineAccountId) {
       return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     }
@@ -296,7 +303,15 @@ affiliates.get('/api/affiliate-payments/:id/preview', requireRole('owner', 'admi
     });
     if (!preview) return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     const { entries: _entries, ...data } = preview;
-    return c.json({ success: true, data });
+    const staff=c.get('staff');
+    const allowed=!!staff && ['owner','admin'].includes(staff.role) && !staff.readOnly && !c.get('impersonation');
+    let retainedName:string|null=null;
+    if(allowed && affiliate.code?.startsWith('deleted-affiliate:')) {
+      const row=await c.env.DB.prepare(`SELECT json_extract(snapshot_json,'$.affiliateName') AS name FROM affiliate_statements WHERE organization_id=? AND line_account_id=? AND COALESCE(affiliate_id,affiliate_id_history)=? AND json_valid(snapshot_json) AND trim(COALESCE(json_extract(snapshot_json,'$.affiliateName'),'')) NOT IN ('','削除済みの紹介者') ORDER BY created_at DESC LIMIT 1`).bind(scope.tenantId,lineAccountId,affiliate.id).first<{name:string|null}>();
+      retainedName=row?.name||null;
+      auditLog(c,'affiliate.retained_name.view',{kind:'affiliate',id:affiliate.id});
+    }
+    return c.json({ success: true, data: {...data,retainedNameAccess:allowed,...(allowed?{retainedName}:{})} });
   } catch (err) {
     throw err;
   }
@@ -312,7 +327,7 @@ affiliates.get('/api/affiliate-payments/:id/settlements', requireRole('owner', '
   }
   const { visible, scope } = await getAffiliateScope(c);
   if (!visible.allowedAccountIds.includes(lineAccountId)) return fail(c, 404, '支払い情報が見つかりません');
-  const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope);
+  const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope, { includeDeleted: true });
   if (!affiliate || affiliate.line_account_id !== lineAccountId) return fail(c, 404, '支払い情報が見つかりません');
   const { items, truncated } = await listAffiliateSettlementRecords(c.env.DB, {
     tenantId: scope.tenantId, lineAccountId, affiliateId: affiliate.id, settlementKey,
@@ -331,6 +346,7 @@ affiliates.get('/api/affiliate-payments/:id/settlements', requireRole('owner', '
     const { stored, ...statement } = item.statement;
     const notice = await getStatementNoticeState(c.env.DB, {
       idempotencyKey: (await currentStatementNotice(c.env.DB, item.statement.id)).key,
+      retained: !!await c.env.DB.prepare(`SELECT 1 FROM affiliate_statements WHERE id=? AND request_fingerprint='retained' AND idempotency_key='retained-statement:' || COALESCE(affiliate_id,affiliate_id_history) || ':' || settlement_id`).bind(item.statement.id).first(),
     });
     const statementState = statementFileState({
       fileChecksum: stored ? 'stored' : null, createdAt: statement.createdAt, noticePending: notice.pending, nowMs,
@@ -376,7 +392,7 @@ affiliates.post('/api/affiliate-payments/:id/confirm', requireRole('owner', 'adm
     if (!visible.allowedAccountIds.includes(body.lineAccountId)) {
       return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     }
-    const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope);
+    const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope, { includeDeleted: true });
     if (!affiliate || affiliate.line_account_id !== body.lineAccountId) {
       return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     }
@@ -426,7 +442,7 @@ affiliates.get('/api/affiliates/:id', async (c) => {
   }
 });
 
-// 友だち指定の作成は推測しにくいコードを生成し、DB の部分 UNIQUE で1対1を守る。名前は友だちの表示名、初期リンク発行は既定 true とする。OSS の互換用の明示コードは4文字以上の英数字を受け付ける。
+// 友だち指定の作成は推測しにくいコードを生成し、DB の部分 UNIQUE で1対1を守る。表示には友だちの表示名を使い、初期リンク発行は既定 true とする。OSS の互換用の明示コードは4文字以上の英数字を受け付ける。
 const CODE_RE = /^[A-Za-z0-9]{4,}$/;
 
 affiliates.post('/api/affiliates', requireRole('owner', 'admin'), inputJsonBoundary({"folderId":["string","null"],"name":["string"],"code":["string"],"rewardMode":["string"],"friendId":["string"],"issueInitialLink":["boolean"],"lineAccountId":["string"],"operationId":["string"],"isActive":["boolean"]}), async (c) => {

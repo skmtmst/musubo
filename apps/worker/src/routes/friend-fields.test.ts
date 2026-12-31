@@ -64,7 +64,10 @@ const mocks = {
   ],
   getFolderById: vi.fn(),
 };
-vi.mock('@line-crm/db', () => mocks);
+vi.mock('@line-crm/db', async (importOriginal) => {
+  const { isDeletedCustomerId } = await importOriginal<typeof import('@line-crm/db')>();
+  return { isDeletedCustomerId, ...mocks };
+});
 const accountMocks = {
   getVisibleLineAccountScope: vi.fn().mockResolvedValue({ allowedAccountIds: ['account-1'] }),
   canAccessAllLineAccounts: vi.fn().mockResolvedValue(true),

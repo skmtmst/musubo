@@ -1,3 +1,4 @@
+import { deletedCustomerWriteBoundary } from './middleware/deleted-customer-write.js';
 import { withCouponDeliveryGuard } from './services/coupon-delivery-guard.js';
 import { hqMediaMessageBoundary } from './middleware/hq-media-message-boundary.js';
 import interpolation from './routes/interpolation.js';
@@ -330,6 +331,7 @@ app.use('/api/events/liff/*', timingMiddleware('tenant', tenantPublicBoundaryMid
 
 // /webhook と /docs はスタッフ認証の対象外とする。
 app.use('*', authMiddleware);
+app.use('/api/*', deletedCustomerWriteBoundary);
 app.use('/api/*', hqMediaMessageBoundary);
 app.use('*', timingMiddleware('rate', authenticatedRateLimitMiddleware));
 app.use('/api/*', timingMiddleware('audit', outputAuditMiddleware));

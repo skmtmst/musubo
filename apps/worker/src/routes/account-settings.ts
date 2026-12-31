@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { canonicalAllergyOptions } from '@line-crm/shared';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { personalDataRetention } from './personal-data-retention.js';
@@ -108,7 +109,7 @@ accountSettings.get('/api/account-settings/test-recipients', async (c) => {
   }
   const placeholders = sqlIdSet(friendIds).sql;
   const friends = await c.env.DB.prepare(
-    `SELECT id, display_name, picture_url, is_following FROM friends WHERE line_account_id = ? AND id IN (${placeholders})`
+    `SELECT id, display_name, picture_url, is_following FROM friends WHERE line_account_id = ? AND id IN (${placeholders}) AND ${liveCustomerCondition('friends')}`
   ).bind(accountId, ...sqlIdSet(friendIds).binds).all<{ id: string; display_name: string; picture_url: string | null; is_following: number }>();
   const inOrder = friends.results.sort((a, b) => friendIds.indexOf(a.id) - friendIds.indexOf(b.id));
 
@@ -215,7 +216,7 @@ accountSettings.put('/api/account-settings/test-recipients', requireRole('owner'
   if (uniqueFriendIds.length > 0) {
     const placeholders = sqlIdSet(uniqueFriendIds).sql;
     const matchingFriends = await c.env.DB.prepare(
-      `SELECT id, is_following FROM friends WHERE line_account_id = ? AND id IN (${placeholders})`
+      `SELECT id, is_following FROM friends WHERE line_account_id = ? AND id IN (${placeholders}) AND ${liveCustomerCondition('friends')}`
     ).bind(body.accountId, ...(uniqueFriendIds.length ? sqlIdSet(uniqueFriendIds).binds : [])).all<{ id: string; is_following: number }>();
     if (matchingFriends.results.length !== uniqueFriendIds.length) {
       return inputError(c, { success: false, error: 'One or more friendIds are invalid for this account' }, 400, ["accountId","friendIds"]);

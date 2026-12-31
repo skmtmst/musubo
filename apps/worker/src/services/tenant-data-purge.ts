@@ -1,3 +1,4 @@
+import {deleteAccountPayoutCsvFiles} from './affiliate-payout-files.js';
 import { clearRemainingStaffPersonalRows, clearTenantPersonalRows, hasPendingPersonalSharedRows, personalSharedLinkCondition, type PersonalPurgePrepare } from './tenant-personal-data-purge.js';
 import { logger } from '@line-crm/shared/server';
 import {
@@ -239,6 +240,7 @@ const LOGIN_ROWS_REMAIN = anyOf([...LOGIN_LEFTOVER_TABLES.map(table=>
 /** 統括を消す回の決まり。due は保存期限の過ぎた統括を全部の表で、leftover は消し終えた統括の残りを片付ける。 */
 interface PurgePass {
   kind: 'due' | 'leftover';
+  loginOnly?: boolean;
   tables: string[];
   /** 文を流す時点でもその統括が対象のままかを確かめる条件（先頭に AND）と、その `?` の値。 */
   still: string;
@@ -250,7 +252,7 @@ function duePass(tenantId: string, now: string, enabled: boolean): PurgePass {
 }
 
 function leftoverPass(tenantId: string, enabled: boolean, loginOnly=false): PurgePass {
-  return { kind: 'leftover', tables: loginOnly ? LOGIN_LEFTOVER_TABLES : IMAGE_LEFTOVER_TABLES, still: stillPurged(enabled), stillParams: [tenantId] };
+  return { kind: 'leftover', loginOnly, tables: loginOnly ? LOGIN_LEFTOVER_TABLES : IMAGE_LEFTOVER_TABLES, still: stillPurged(enabled), stillParams: [tenantId] };
 }
 
 /** 条件を OR で二分木に組む。D1 の式の深さの上限に当てない。 */
@@ -479,6 +481,12 @@ async function purgeOneTenant(
   out: OneTenantResult,
   pass: PurgePass,
 ): Promise<OneTenantResult> {
+  const allowed=await env.DB.prepare(`SELECT 1 WHERE 1=1${pass.still}`).bind(...pass.stillParams).first();
+  if(allowed && !pass.loginOnly) {
+    const accounts=(await env.DB.prepare('SELECT id FROM line_accounts WHERE tenant_id=? UNION SELECT line_account_id AS id FROM affiliate_payout_batches WHERE organization_id=?').bind(tenant.id,tenant.id).all<{id:string}>()).results;
+    if(!env.IMAGES && await env.DB.prepare('SELECT 1 FROM affiliate_payout_batches WHERE organization_id=? LIMIT 1').bind(tenant.id).first()) {out.finished=false;out.failure={table:'affiliate_payout_batches',failureCode:'r2_unavailable',r2DeletedBeforeFailure:0};return out;}
+    if(env.IMAGES) for(const account of accounts) await deleteAccountPayoutCsvFiles(env.IMAGES,account.id);
+  }
   const startedAt = now;
   const dueParams = pass.stillParams;
   const byTable: Record<string, number> = {};
