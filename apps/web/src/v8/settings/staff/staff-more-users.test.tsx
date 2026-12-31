@@ -45,6 +45,10 @@ vi.mock('@/lib/api', async (importOriginal) => {
 })
 
 import StaffV8 from './staff'
+
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
 beforeEach(() => { session.accountId = 'acc'; session.me.mockReset().mockResolvedValue(meAs('owner')) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); route.query = '' })
 
