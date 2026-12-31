@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { build } from "../build.mjs";
 import { DEFAULT_MUSUBO_PRICE_SCHEDULE, friendAllowanceForLineCount, musuboPrice } from "../../../packages/shared/src/musubo-pricing.ts";
 import config from "../site.config.mjs";
-import { kinds, videos } from "../src/content.mjs";
+import { jobs, kinds, videos } from "../src/content.mjs";
 import {
   escapeHtml,
   isHttpsOrigin,
@@ -348,7 +348,7 @@ test("厳しい配信制限で消えるインライン指定と外部フォン�
   const js = await readFile(new URL("../public/assets/site.js", import.meta.url), "utf8");
   assert.doesNotMatch(js, /setAttribute\(\s*["']style/);
   // トップの3Dの元ソースと、メニュー・動画のスクリプトも、情報を集めたり外へ送ったりしない。
-  for (const file of ["home3d/entry.js", "home3d/app.js", "home3d/ink.js", "home3d/buddy.js", "home3d/acts.js", "home3d/signs.js", "home3d/team.js", "public/assets/nav.js", "public/assets/videos.js"]) {
+  for (const file of ["home3d/entry.js", "home3d/app.js", "home3d/copy.js", "home3d/ink.js", "home3d/buddy.js", "home3d/acts.js", "home3d/signs.js", "home3d/team.js", "public/assets/nav.js", "public/assets/videos.js"]) {
     const src = await readFile(new URL(`../${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(src, /setAttribute\(\s*["']style/, file);
     assert.doesNotMatch(src, /fetch\(|XMLHttpRequest|sendBeacon|localStorage|sessionStorage|document\.cookie|eval\(|https?:\/\/(?!www\.w3\.org\/2000\/svg")/, file);
@@ -463,4 +463,18 @@ test("動画のページは、置いてある動画と再生前の絵だけを�
   }
   const files = (await readdir(join(preview.output, "mihon"))).sort();
   assert.deepEqual(files, ["index.html", ...videos.flatMap(({ file }) => [`${file}.jpg`, `${file}.mp4`])].sort());
+});
+
+test("1つずつ入れかわる段も、全部の文と行き先がHTMLに入っている", async () => {
+  const html = await page("/");
+  const plain = (part) => part.replace(/<[^>]*>/g, "");
+  const trio = html.match(/<section class="copy trio"[\s\S]*?<\/section>/)[0];
+  const troubles = [...trio.matchAll(/<span><b>([\s\S]*?)<\/b><small>([^<]+)<\/small><\/span>/g)];
+  assert.deepEqual(troubles.map((m) => plain(m[1])), ["配信は、三回で止まった。", "返信は、いつも閉店のあと。", "あの常連さんの名前が、出てこない。"]);
+  assert.equal(new Set(troubles.map((m) => m[2])).size, 3);
+  assert.equal(trio.match(/<p class="tri" aria-hidden="true">(.*?)<\/p>/)[1], "<i></i>".repeat(troubles.length));
+  const items = [...html.matchAll(/<section class="copy duo"[\s\S]*?<\/section>/g)].flatMap(([section]) =>
+    [...section.matchAll(/<li><b><button type="button" data-go="([\d.]+)">([^<]+)<\/button><\/b><span>(.*?)<\/span><small>([^<]+)<\/small><\/li>/g)]);
+  assert.deepEqual(items.map((m) => [m[2], Number(m[1])]), jobs.map((job) => [job.name, job.at]));
+  for (const item of items) assert.ok(plain(item[3]).endsWith("。"), item[2]);
 });

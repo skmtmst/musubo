@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { makeBuddy } from "./buddy.js";
+import { copyAt } from "./copy.js";
 import { flat, makeInk } from "./ink.js";
 import { makeSigns } from "./signs.js";
 import { makeTeam } from "./team.js";
@@ -39,7 +40,6 @@ function pace(x) { // スクロールの位置 x（0〜SPAN）→ 旅の進み�
   const [a, b] = SLOW;
   return x < a ? x : x < b + EXTRA ? a + ((x - a) * (b - a)) / (b - a + EXTRA) : x - EXTRA;
 }
-const COPY = [[-1, 0.075], [0.09, 0.275], [0.277, 0.337], [0.35, 0.415], [0.42, 0.545], [0.58, 0.735], [0.745, 0.895], [0.915, 1.015]]; // こちらは x で数える
 
 // ---------- 画面 ----------
 const canvas = document.getElementById("stage");
@@ -720,13 +720,12 @@ function tick(now) {
   // 案内の文字：スクロールに合わせて流れてきて、流れていく
   let ch = 0;
   ui.copies.forEach((c, i) => {
-    const [a, b] = COPY[i], f = 0.028;
-    const x = along, inn = sm(x, a - f * 0.2, a + f), out = sm(x, b - f, b + f * 0.2), vis = x > a - f * 0.2 && x < b + f * 0.2;
-    c.style.visibility = vis ? "visible" : "hidden";
+    const { inn, out, shown, on, reached } = copyAt(i, along);
+    c.style.visibility = shown ? "visible" : "hidden";
     c.style.opacity = String(inn * (1 - out));
     c.style.transform = c.dataset.fx === "side" ? `translateX(${(1 - inn) * -70 + out * 40}px)` : c.dataset.fx === "wide" ? `scale(${1.04 - 0.04 * inn + 0.03 * out})` : `translateY(${(1 - inn) * 60 - out * 60}px)`;
-    c.classList.toggle("on", vis && x > a + f * 0.3);
-    if (x >= a - f) ch = i;
+    c.classList.toggle("on", on);
+    if (reached) ch = i;
   });
   // さいごの吹き出し：むすぼんの頭の上から、ぽんと出る
   const k = sm(prog, 0.93, 0.96);

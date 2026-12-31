@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
+import { COPY, copyAt } from "../home3d/copy.js";
 import { jobs, kinds } from "../src/content.mjs";
 import { siteHeader } from "../src/header.mjs";
 
@@ -116,4 +117,17 @@ test("動きを減らす設定では、スクロールを横取りしない", ()
   assert.equal(view.wheel(100), false);
   assert.equal(view.press("ArrowDown"), false);
   assert.equal(view.at(), 0);
+});
+
+test("どの止まる所でも、案内の文が1つだけ、薄くならずに読める", () => {
+  const view = screen();
+  const stops = walk(view, () => view.press("ArrowDown"));
+  const sections = [...template.matchAll(/<section class="copy/g)].length;
+  assert.equal(COPY.length, sections);
+  for (const stop of stops.slice(0, -1)) {
+    const shown = COPY.map((_, i) => copyAt(i, stop)).filter((copy) => copy.shown);
+    assert.equal(shown.length, 1, `${stop} に出る文の数`);
+    assert.ok(shown[0].on, `${stop} の文が出そろっていない`);
+    assert.ok(shown[0].inn * (1 - shown[0].out) > 0.99, `${stop} の文が薄い`);
+  }
 });
