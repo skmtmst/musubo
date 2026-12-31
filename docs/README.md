@@ -115,6 +115,7 @@
 - [飲食店5画面の役割別権限の修正履歴](release-log/unreleased/650-kenta-restaurant-scope-items.md)
 - [自動検査の重複待ちの削減](release-log/unreleased/729-kenta-ci-cost-1230.md)
 - [配信作成の下部帯・お知らせ説明・注意表示・キャンセル文言の修正履歴](release-log/unreleased/749-kenta-small-0102.md)
+- [受信箱の最古未返信・店舗タブレットの通信断復帰・件数が多い一覧の表示の修正履歴](release-log/unreleased/0000-kenta-small-0110.md)
 - [解除の窓・複数カードのスタンプ通知の修正履歴](release-log/unreleased/747-kenta-small-train.md)
 - [ログインと本人確認の画面のむすぼんの変更履歴](release-log/unreleased/749-kenta-login-musubon.md)
 - [代理ログイン帯・来店スタンプ通知・Google営業時間の表示修正履歴](release-log/unreleased/732-kenta-train-web-1230.md)
