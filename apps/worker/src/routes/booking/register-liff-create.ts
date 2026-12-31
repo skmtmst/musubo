@@ -178,7 +178,7 @@ booking.post('/api/liff/booking/requests', inputJsonBoundary({"menu_id":["string
     return liffBookingInputError(c, { error: 'menu_not_offered' }, 422, ['menu_id','staff_id']);
   const addonDuration=addons.reduce((n,a)=>n+a.duration_minutes,0);
   const nominated = !body.routingToken && (hotelSetting
-    ? !virtualOfferRequested && !!body.staff_id && body.staff_id !== hotelSetting.omakaseStaffId
+    ? !body.waitlist_id && !!body.staff_id && body.staff_id !== hotelSetting.omakaseStaffId
     : !(await needsAutoAssignment(c,accountId,body.staff_id)));
   let routingAllowedStaff:string[]|undefined;
   if(body.routingToken){const claim=await verifyRoutingToken(c.env.DB,accountId,friendId,body.routingToken,body.menu_id,body.staff_id||undefined);if(claim.target.staffId)body.staff_id=claim.target.staffId;else body.staff_id='';

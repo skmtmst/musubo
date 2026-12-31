@@ -39,7 +39,7 @@ booking.post('/api/liff/booking/waitlist', inputJsonBoundary(), async (c) => {
   const hotelSetting = await readHotelOmakaseSetting(c.env.DB,caller.accountId);
   const hotelSlots = hotelSetting ? await hotelAvailability(c.env.DB,{lineAccountId:caller.accountId,
     menuId:String(body.menu_id??''),staffId:String(body.staff_id??''),from:date,to:date,now:new Date(),
-    minLeadTimeMinutes:0,waitlistOffer:true,applyStoreRules:true,includeFullSlots:true,googleCredentials:googleCredentials(c.env)},hotelSetting,false) : null;
+    minLeadTimeMinutes:0,waitlistOffer:true,applyStoreRules:true,includeFullSlots:true,googleCredentials:googleCredentials(c.env)},hotelSetting) : null;
   const full=check.per_staff.find(s=>s.staff_id===body.staff_id);
   const fullReasons=new Set(['other_booking','capacity_full','google_busy','store_full','resource_shortage']);
   const hotelSlot=hotelSlots?.by_staff.find(s=>s.staff_id===body.staff_id)?.slots.find(s=>Date.parse(s.startUtc)===start.getTime());

@@ -132,7 +132,7 @@ booking.get('/api/liff/booking/availability', async (c) => {
     googleCredentials: googleCredentials(c.env),
   };
   const hotelSetting = await readHotelOmakaseSetting(c.env.DB, accountId);
-  const result = hotelSetting ? await hotelAvailability(c.env.DB, params, hotelSetting, c.req.query('include_hotel_quote') === '1') : await getAvailability(c.env.DB, params);
+  const result = hotelSetting ? await hotelAvailability(c.env.DB, params, hotelSetting) : await getAvailability(c.env.DB, params);
   if(!showFullSlots){
     for(const bucket of result.by_staff){
       bucket.slots=bucket.slots.filter(slot=>slot.state!=='full'&&(slot.remaining??1)>0);
