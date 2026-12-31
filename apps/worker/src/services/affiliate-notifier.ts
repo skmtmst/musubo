@@ -273,7 +273,7 @@ export async function statementExtensionProblem(input: {
 
 /**
  * 明細の知らせを送る、ただ1つの場所。発行・一括の発行・送り直しのどの口もここを通り、
- * 受取人がリンクを開けない時は、送信の記録を変えずに送らない。
+ * 受取人がリンクを開けない時は、送信の記録を変えずに送らない。記録がない過去の送信は不明とし、削除時に自動作成した控えだけ未送信とする。
  */
 export async function deliverAffiliateStatementNotice(input: {
   db: D1Database;
@@ -309,7 +309,9 @@ export async function deliverAffiliateStatementNotice(input: {
 
   if (!existing) {
     if (input.mode === 'retry_failed_only') {
-      return { attempted: false, status: 'unknown', retryable: false, retried: false, recorded: false };
+      // 削除で自動作成した控えだけは、送っていないことを識別できる。
+      const retained = await input.db.prepare(`SELECT 1 FROM affiliate_statements WHERE id=? AND request_fingerprint='retained' AND idempotency_key='retained-statement:' || COALESCE(affiliate_id,affiliate_id_history) || ':' || settlement_id`).bind(input.statementId).first();
+      return { attempted: false, status: retained ? 'skipped' : 'unknown', retryable: false, retried: false, recorded: false };
     }
   } else {
     if (existing.status === 'succeeded') {
@@ -362,7 +364,7 @@ export async function deliverAffiliateStatementNotice(input: {
   const target = await resolveAffiliatePushTarget(input.db, input.env, input.affiliateId);
   if (!target) {
     if (!existing || existing.failure_code === STATEMENT_NOTICE_PENDING_CODE) {
-      await input.db
+      const written = await input.db
         .prepare(
           `INSERT INTO outbound_send_requests
              (idempotency_key, channel, resource_id, payload_hash, line_account_id, status,
@@ -393,7 +395,9 @@ export async function deliverAffiliateStatementNotice(input: {
           STATEMENT_NOTICE_PENDING_CODE,
         )
         .run();
-      return { attempted: false, status: 'skipped', retryable: false, retried: false };
+      if ((written.meta?.changes ?? 0) === 1) return { attempted: false, status: 'skipped', retryable: false, retried: false };
+      // 読んだ後に、ほかの操作が送り終えたか、届いたか分からない状態にしていた。記録は変えず、今の状態を返す。
+      return latestStatementNotice(input.db, key);
     }
     return { attempted: false, status: 'failed', retryable: false, retried: false };
   }
@@ -493,6 +497,19 @@ export async function deliverAffiliateStatementNotice(input: {
       retried,
     };
   }
+}
+
+/** 送信の記録の今の状態を、送らずに返す。送り直しはしない。 */
+async function latestStatementNotice(db: D1Database, key: string): Promise<StatementNoticeDeliveryResult> {
+  const row = await db.prepare(`SELECT status, failure_code, retryable FROM outbound_send_requests WHERE idempotency_key = ?`)
+    .bind(key).first<{ status: string; failure_code: string | null; retryable: number }>();
+  if (!row) return { attempted: false, status: 'unknown', retryable: false, retried: false };
+  if (row?.status === 'succeeded') return { attempted: false, status: 'sent', retryable: false, retried: false };
+  if (row?.status === 'failed' && row.failure_code === STATEMENT_NOTICE_SKIPPED_CODE) {
+    return { attempted: false, status: 'skipped', retryable: false, retried: false };
+  }
+  if (row?.status === 'failed') return { attempted: false, status: 'failed', retryable: row.retryable === 1, retried: false };
+  return { attempted: false, status: 'unknown', retryable: false, retried: false };
 }
 
 /** 友だち追加など、従来の通知は主処理を止めない。 */

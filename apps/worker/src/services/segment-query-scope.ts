@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { getLineAccountScopeEntries } from '@line-crm/db';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -11,7 +12,7 @@ export function restrictSegmentInput(query: SegmentQuery, predicate: string, bin
   if (!/^SELECT f\.id, f\.(?:line_user_id|line_platform_user_id AS line_user_id), f\.display_name FROM (?:\(SELECT \* FROM )*friends f WHERE /.test(query.sql)) throw new Error('Segment account scope could not be applied');
   const sql = query.sql
     .replace(/^SELECT f\.id, f\.line_user_id,/, 'SELECT f.id, f.line_platform_user_id AS line_user_id,')
-    .replace('FROM friends f', () => `FROM (SELECT * FROM friends f WHERE ${predicate}) f`);
+    .replace('FROM friends f', () => `FROM (SELECT * FROM friends f WHERE ${liveCustomerCondition('f')} AND (${predicate})) f`);
   return { sql, bindings: [...bindings, ...query.bindings] };
 }
 

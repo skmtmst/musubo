@@ -1,4 +1,5 @@
-import type { Broadcast } from '@line-crm/db';
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
+import { type Broadcast } from '@line-crm/db';
 import { DELIVERY_CONSENT_ALLOWED_SQL } from '@line-crm/db/src/friend-delivery-consents.js';
 import { broadcastAudienceCounts } from '../../services/gap-send-preview.js';
 import { parseStoredConditions } from './broadcast-queue-planning.js';
@@ -24,7 +25,7 @@ export async function countScheduledRecipients(
       const total = Number(row?.total ?? 0);
       return Number.isFinite(total) ? total : null;
     }
-    const where: string[] = ['f.is_following = 1', 'f.line_account_id = ?', 'COALESCE(f.is_hidden,0)=0', DELIVERY_CONSENT_ALLOWED_SQL];
+    const where: string[] = ['f.is_following = 1', 'f.line_account_id = ?', 'COALESCE(f.is_hidden,0)=0', DELIVERY_CONSENT_ALLOWED_SQL, liveCustomerCondition('f')];
     const binds: unknown[] = [accountId];
     if (broadcast.target_type === 'tag' && broadcast.target_tag_id) {
       where.push('EXISTS (SELECT 1 FROM friend_tags ft WHERE ft.friend_id = f.id AND ft.tag_id = ?)');

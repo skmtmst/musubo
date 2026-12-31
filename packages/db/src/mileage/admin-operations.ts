@@ -1,9 +1,11 @@
 import { containsText } from '../text-search.js';
+import { liveCustomerCondition } from '../deleted-customer.js';
 export { getMileageHistoryPeriodSummary } from './history-summary.js';
 import { getActionScoreBands } from '../action-score-rules';
 import { publishedRuleContentFromDraft } from './rules.js';
 import type { SegmentCondition } from '@line-crm/shared';
 import { jstMonthStartString, jstNow } from '../utils.js';
+import { walletRowScopeSql } from './wallet.js';
 
 const CONDITION_TYPES = new Set([
   'tag_exists', 'tag_not_exists', 'tag_all', 'tag_not_all',
@@ -401,7 +403,7 @@ export async function getMileageFriendsV6(
            la.name AS line_account_name,
            CASE WHEN f.user_id IS NOT NULL THEN 'user:' || f.user_id ELSE 'friend:' || f.id END AS beneficiary_key
       FROM friends f JOIN line_accounts la ON la.id = f.line_account_id
-     WHERE f.line_account_id = ?
+     WHERE f.line_account_id = ? AND ${liveCustomerCondition('f')}
   /*
    * 同じ本人へ複数プロフィールが結ばれていると selected に同じ beneficiary_key の
    * 行が並び、そのまま台帳へJOINすると1人の記録がプロフィール数だけ重複して
@@ -412,22 +414,20 @@ export async function getMileageFriendsV6(
       FROM selected GROUP BY beneficiary_key
   ), ledger AS (
     SELECT k.beneficiary_key,
-           SUM(CASE WHEN ml.status = 'available' THEN ml.amount ELSE 0 END) AS available,
+           -- 画面の残高と同じく、期限切れ・期限が読めない山の残りは使えないので引く。
+           SUM(CASE WHEN ml.status = 'available' THEN ml.amount ELSE 0 END) - COALESCE((
+             SELECT SUM(l.remaining_amount) FROM mileage_grant_lots l
+              WHERE l.program_id = 'default' AND l.beneficiary_key = k.beneficiary_key
+                AND l.status = 'available' AND l.remaining_amount > 0
+                AND l.expires_at IS NOT NULL AND (julianday(l.expires_at) IS NULL OR julianday(l.expires_at) <= julianday('now'))
+           ), 0) AS available,
            SUM(CASE WHEN ml.status = 'pending' THEN ml.amount ELSE 0 END) AS pending,
            SUM(CASE WHEN ml.entry_type = 'grant' AND ml.amount > 0 THEN ml.amount ELSE 0 END) AS lifetime_earned,
            ABS(SUM(CASE WHEN ml.entry_type = 'spend' AND ml.amount < 0 THEN ml.amount ELSE 0 END)) AS spent,
            SUM(CASE WHEN julianday(ml.occurred_at) >= julianday(?) THEN ml.amount ELSE 0 END) AS month_change,
            strftime('%Y-%m-%dT%H:%M:%f+09:00', MAX(julianday(ml.occurred_at)), '+9 hours') AS last_changed_at
       FROM keys k
-      LEFT JOIN mileage_ledger ml ON ml.program_id = 'default' AND (
-        (k.user_id IS NOT NULL AND (
-          ml.beneficiary_user_id = k.user_id
-          OR ml.beneficiary_friend_id IN (
-            SELECT lf.id FROM friends lf WHERE lf.user_id = k.user_id
-          )
-        ))
-        OR (k.user_id IS NULL AND ml.beneficiary_friend_id = k.friend_id)
-      )
+      LEFT JOIN mileage_ledger ml ON ml.program_id = 'default' AND ${walletRowScopeSql('ml', 'k.user_id', 'k.friend_id')}
      GROUP BY k.beneficiary_key
   ), expiring AS (
     SELECT k.beneficiary_key,
@@ -450,8 +450,7 @@ export async function getMileageFriendsV6(
             (SELECT json_object('name',ml.reason,'amount',ml.amount,'occurredAt',ml.occurred_at,'entryType',ml.entry_type,'status',ml.status)
                FROM mileage_ledger ml LEFT JOIN friends lf ON lf.id=ml.beneficiary_friend_id
               WHERE ml.program_id='default'
-                AND ((s.user_id IS NOT NULL AND (ml.beneficiary_user_id=s.user_id OR lf.user_id=s.user_id))
-                  OR (s.user_id IS NULL AND ml.beneficiary_friend_id=s.friend_id))
+                AND ${walletRowScopeSql('ml', 's.user_id', 's.friend_id')}
                 AND (lf.line_account_id IN (SELECT value FROM json_each(?))
                   OR (ml.beneficiary_friend_id IS NULL AND ml.beneficiary_user_id IS NOT NULL AND EXISTS(
                     SELECT 1 FROM friends vf WHERE vf.user_id=ml.beneficiary_user_id AND vf.line_account_id IN (SELECT value FROM json_each(?)))))
@@ -591,7 +590,7 @@ export async function getActionScoreBandOverview(db: D1Database, lineAccountId: 
          SELECT friend_id, SUM(score_change) AS change_30d FROM friend_scores
           WHERE created_at >= datetime('now', '-30 days') GROUP BY friend_id
        ) recent ON recent.friend_id = f.id
-      WHERE f.line_account_id = ? GROUP BY band`,
+      WHERE f.line_account_id = ? AND ${liveCustomerCondition('f')} GROUP BY band`,
   ).bind(bands.highMin, bands.normalMin, lineAccountId).all<{
     band: 'low' | 'normal' | 'high'; friend_count: number; change_30d: number;
   }>();

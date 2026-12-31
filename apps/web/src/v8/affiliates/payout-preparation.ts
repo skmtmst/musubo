@@ -1,6 +1,8 @@
 import { api } from '@/lib/api'
 import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
+import { formatNumber } from '@/lib/format'
+import { formatYen } from './display'
 import { existingPayoutBatch, payoutBatchText, type PayoutBatchSummary } from './payment-dialogs'
 import { isUncertainFailure } from './uncertain-failure'
 import { lacksBank, hasNoPayoutFile, NO_PAYOUT_FILE } from './transfer'
@@ -18,6 +20,9 @@ export async function payoutPreparationFailure(cause: unknown, accountId: string
   if (isApiErrorInstance(cause) && cause.code === 'PAYOUT_AMOUNT_MISMATCH') {
     return { kind: 'error', message: '締めの金額と振込データの金額が合いません。書き出しは止めています。運営へお問い合わせください。' }
   }
+  if (isApiErrorInstance(cause) && cause.code === 'NOTHING_TO_TRANSFER') {
+    return { kind: 'error', message: cause.message }
+  }
   const bankMissing = isApiErrorInstance(cause) && (cause.code === 'PAYOUT_BANK_MISSING' || cause.message.includes('振込先が未登録'))
   if (bankMissing || isUncertainFailure(cause)) {
     invalidateApiReads('/api/affiliate-settlements')
@@ -34,9 +39,13 @@ export async function payoutPreparationFailure(cause: unknown, accountId: string
 
 export const PAYOUT_UNSURE = '振込データを作れたか、確認できませんでした。もう一度押しても、二重には作りません。'
 export function existingPayoutMessage(batch: PayoutBatchSummary): string {
-  return hasNoPayoutFile(batch) ? NO_PAYOUT_FILE : batch.state === 'created'
-    ? `この締めの振込データはすでにあります（${payoutBatchText(batch)}）。新しくは作っていません。`
-    : `この締めの振込データはすでにあり、書き出し済みです（${payoutBatchText(batch)}）。二重の振込を防ぐため、もう1つは書き出せません。`
+  if (hasNoPayoutFile(batch)) return NO_PAYOUT_FILE
+  const excludedNote = (batch.excludedDeletedCount ?? 0) > 0
+    ? `（削除済みの紹介者 ${formatNumber(batch.excludedDeletedCount!)} 件・${formatYen(batch.excludedDeletedAmount ?? 0)} は振込用CSVから外しています）`
+    : ''
+  return batch.state === 'created'
+    ? `この締めの振込データはすでにあります（${payoutBatchText(batch)}）${excludedNote}。新しくは作っていません。`
+    : `この締めの振込データはすでにあり、書き出し済みです（${payoutBatchText(batch)}）${excludedNote}。二重の振込を防ぐため、もう1つは書き出せません。`
 }
 export function downloadPayout(downloadUrl: string | null) {
   if (downloadUrl === null) { notifyToast(NO_PAYOUT_FILE); return }

@@ -36,10 +36,11 @@ vi.mock('../services/account-access.js', () => accountAccess);
 
 const { affiliates } = await import('./affiliates.js');
 
-function makeApp(role: 'owner' | 'admin' | 'staff' = 'owner') {
+function makeApp(role: 'owner' | 'admin' | 'staff' = 'owner', readOnly=false, proxy=false) {
   const app = new Hono<Env>();
   app.use('*', async (c, next) => {
-    c.set('staff', { id: 'staff-1', name: '担当', role, readOnly: false, tenantId: 'tenant-1' });
+    c.set('staff', { id: 'staff-1', name: '担当', role, readOnly, tenantId: 'tenant-1' });
+    if(proxy) c.set('impersonation', {} as never);
     return next();
   });
   app.route('/', affiliates);
@@ -302,4 +303,38 @@ describe('支払い確定', () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
   });
+});
+
+describe('削除済みの登録名の応答',()=>{
+ for(const role of ['owner','admin','staff'] as const) for(const readOnly of [false,true]) for(const proxy of [false,true]) {
+  it(`${role} / 閲覧のみ=${readOnly} / 代理=${proxy}`,async()=>{
+   dbMocks.getAffiliateById.mockResolvedValue({id:'affiliate-1',code:'deleted-affiliate:affiliate-1',line_account_id:'account-1'});
+   const prepare=vi.fn(()=>({bind:()=>({first:async()=>({name:'保存した登録名'})})}));
+   const response=await makeApp(role,readOnly,proxy).fetch(new Request('https://example.com/api/affiliate-payments/affiliate-1/preview?lineAccountId=account-1'),{DB:{prepare} as unknown as D1Database});
+   const body=await response.json() as any;
+   if(role==='staff'){expect(response.status).toBe(403);expect(JSON.stringify(body)).not.toContain('保存した登録名');return;}
+   expect(response.status).toBe(200);
+   expect(body.data.retainedNameAccess).toBe(!readOnly&&!proxy);
+   if(!readOnly&&!proxy) expect(body.data.retainedName).toBe('保存した登録名');
+   else {expect(body.data).not.toHaveProperty('retainedName');expect(prepare).not.toHaveBeenCalled();}
+  });
+ }
+ it.each([null,{name:''}])('名前の控えが無い時は復元せず空を返す %j',async(row)=>{
+  dbMocks.getAffiliateById.mockResolvedValue({id:'affiliate-1',code:'deleted-affiliate:affiliate-1',line_account_id:'account-1'});
+  const response=await makeApp().fetch(new Request('https://example.com/api/affiliate-payments/affiliate-1/preview?lineAccountId=account-1'),{DB:{prepare:()=>({bind:()=>({first:async()=>row})})} as unknown as D1Database});
+  const body=await response.json() as any;expect(response.status).toBe(200);expect(body.data.retainedName).toBeNull();
+ });
+
+});
+
+it.each([
+  ['carry_pending', 'SETTLEMENT_CARRY_PENDING', '月次で締める'],
+  ['rewards_unsynced', 'SETTLEMENT_REWARDS_UNSYNCED', '報酬の記録を確かめています'],
+])('個別確定の停止理由 %s を409で返す', async (kind, code, message) => {
+  dbMocks.confirmAffiliateSettlement.mockResolvedValueOnce({ kind });
+  const res = await post('/api/affiliate-payments/affiliate-1/confirm', {
+    lineAccountId: 'account-1', expectedAmount: 72000, targetVersion: TARGET_VERSION, idempotencyKey: 'blocked-confirm-1',
+  });
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({ code, error: expect.stringContaining(message) });
 });

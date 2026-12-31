@@ -138,7 +138,7 @@ describe('明細の知らせだけを送り直す', () => {
   it.each([
     { stop: '保存の前', then: '保存できた', during: [409, 'STATEMENT_PREPARING'], issued: 201, after: [200, 'sent'], end: { statements: 1, pushes: 1, files: 1 } },
     { stop: '保存の前', then: '保存に失敗', during: [409, 'STATEMENT_PREPARING'], issued: 502, after: [404, 'STATEMENT_NOT_FOUND'], end: { statements: 0, pushes: 0, files: 0 } },
-    { stop: '保存の後・知らせの前', then: '送れた', during: [409, 'STATEMENT_PREPARING'], issued: 201, after: [200, 'sent'], end: { statements: 1, pushes: 1, files: 1 } },
+    { stop: '保存の後・知らせの前', then: '送れた', during: [200, 'sent'], issued: 201, after: [200, 'sent'], end: { statements: 1, pushes: 1, files: 1 } },
     { stop: '知らせの送信中', then: '送れた', during: [200, 'unknown'], issued: 201, after: [200, 'sent'], end: { statements: 1, pushes: 1, files: 1 } },
     { stop: '知らせの送信中', then: '一時的に失敗', during: [200, 'unknown'], issued: 201, after: [200, 'sent'], end: { statements: 1, pushes: 1, files: 1 } },
   ] as const)('$stopで止まった発行に送り直しを重ねても、$thenあとの明細と知らせは1つまで', async ({ stop, then, during, issued, after, end }) => {
@@ -160,9 +160,10 @@ describe('明細の知らせだけを送り直す', () => {
       expect((await ledger()).statementNotificationRetryable ?? false).toBe(false);
     }
     for (const result of await Promise.all([resend(id), resend(id)])) {
-      expect([result.status, result.body.code ?? result.body.notificationStatus]).toEqual(during);
+      if (stop === '保存の後・知らせの前') expect([200, ['sent', 'unknown'].includes(result.body.notificationStatus)]).toEqual([result.status, true]);
+      else expect([result.status, result.body.code ?? result.body.notificationStatus]).toEqual(during);
     }
-    expect(totals()).toEqual(before);
+    expect(totals()).toEqual(stop === '保存の後・知らせの前' ? { ...before, pushes: 1 } : before);
 
     held.release();
     expect((await first).status).toBe(issued);
@@ -171,6 +172,46 @@ describe('明細の知らせだけを送り直す', () => {
     expect(late.map((result) => result.body.code ?? result.body.notificationStatus)).toContain(after[1]);
     expect(totals()).toEqual(end);
     expect(count('outbound_send_requests')).toBe(end.statements);
+  });
+
+  it('リンク確認で止まった知らせも設定が直れば直ちに本人へ1通だけ送れる', async () => {
+    sqlite.exec("UPDATE line_accounts SET liff_id = NULL WHERE id = 'account-1'");
+    expect((await issue()).body.notificationAttempted).toBe(false);
+    expect(pushes).toHaveLength(0);
+    sqlite.exec("UPDATE line_accounts SET liff_id = '1234567890-abcdefgh' WHERE id = 'account-1'");
+    const results = await Promise.all([resend(statementId()), resend(statementId())]);
+    expect(results.map((result) => result.status)).toEqual([200, 200]);
+    expect(pushes).toEqual(['U_ONE']);
+    expect(totals()).toEqual({ statements: 1, files: 1, pushes: 1 });
+  });
+
+  it('保存確定後の中断は10分待たず、同時に送り直しても本人へ1通だけ届く', async () => {
+    const held = gate();
+    noticeGate = held;
+    const issuing = issue();
+    await held.reached;
+    noticeGate = null;
+    const results = await Promise.all([resend(statementId()), resend(statementId())]);
+    expect(results.map((result) => result.status)).toEqual([200, 200]);
+    expect(pushes).toEqual(['U_ONE']);
+    held.release();
+    await issuing;
+    expect(totals()).toEqual({ statements: 1, files: 1, pushes: 1 });
+  });
+
+  it.each(['欠落', '確認失敗'])('保存記録があっても実ファイルが%sなら待機を維持する', async (kind) => {
+    const held = gate();
+    noticeGate = held;
+    const issuing = issue();
+    await held.reached;
+    noticeGate = null;
+    const has = files.has.bind(files);
+    files.has = () => { if (kind === '確認失敗') throw new Error('storage unavailable'); return false; };
+    expect((await resend(statementId())).body.code).toBe('STATEMENT_PREPARING');
+    expect(pushes).toHaveLength(0);
+    files.has = has;
+    held.release();
+    await issuing;
   });
 
   it('送れなかった知らせは、保存済みの明細のIDで1回だけ送り直せる', async () => {
@@ -265,7 +306,7 @@ describe('明細の知らせだけを送り直す', () => {
     ['知らせの前に中断・残り25時間', async () => { await crashedLongAgo(); expiresIn(25); }, { door: [200, 'sent'], resend: [200, 'sent'], pushes: 1 }],
     ['一度送れなかった・期限切れ', async () => { await failedOnce(); expiresIn(-1); }, { door: [200, 'failed'], resend: [409, 'STATEMENT_LINK_EXPIRED'], pushes: 0, link: 'expired' }],
     ['一度送れなかった・残り25時間', async () => { await failedOnce(); expiresIn(25); }, { door: [200, 'sent'], resend: [200, 'sent'], pushes: 1 }],
-    ['保存の後・知らせの前で処理中', crashed, { door: [409, 'STATEMENT_PREPARING'], resend: [409, 'STATEMENT_PREPARING'], pushes: 0 }],
+    ['保存の後・知らせの前で処理中', crashed, { door: [409, 'STATEMENT_PREPARING'], resend: [200, 'sent'], pushes: 0 }],
     ['記録なし', async () => { await issue(); sqlite.exec('DELETE FROM outbound_send_requests'); pushes = []; }, { door: [200, 'unknown'], resend: [200, 'unknown'], pushes: 0 }],
     ['記録なし・期限切れ', async () => { await issue(); sqlite.exec('DELETE FROM outbound_send_requests'); pushes = []; expiresIn(-1); }, { door: [200, 'unknown'], resend: [200, 'unknown'], pushes: 0 }],
     ['送信済み', async () => { await issue(); pushes = []; }, { door: [200, 'sent'], resend: [200, 'sent'], pushes: 0 }],
@@ -276,7 +317,7 @@ describe('明細の知らせだけを送り直す', () => {
       await arrange();
       const result = await doors[door]();
       expect([result.status, result.body.code ?? result.body.notificationStatus]).toEqual(door === '知らせだけの送り直し' ? expected.resend : expected.door);
-      expect(pushes).toHaveLength(expected.pushes);
+      expect(pushes).toHaveLength(door === '知らせだけの送り直し' && expected.resend[1] === 'sent' && expected.door[1] === 'STATEMENT_PREPARING' ? 1 : expected.pushes);
       expect(count('affiliate_statements')).toBe(1);
       if (door !== '知らせだけの送り直し') expect(result.body.statementLinkState).toBe(expected.link);
       if (expected.link) {

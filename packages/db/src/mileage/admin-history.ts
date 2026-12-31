@@ -1,4 +1,5 @@
 import { containsText } from '../text-search.js';
+import { liveCustomerCondition } from '../deleted-customer.js';
 import { sqlIdSet } from '../id-queries.js';
 import type { MileageHistoryTypeFilter, MileageHistoryKind } from '@line-crm/shared';
 import { type MileageEntryType, type MileageEntryStatus, type MileageAdminHistory } from './types.js';
@@ -51,7 +52,7 @@ export async function getMileageAdminHistory(
       FROM friends f
       LEFT JOIN users u ON u.id = f.user_id
       JOIN line_accounts la ON la.id = f.line_account_id
-     WHERE f.line_account_id = ?
+     WHERE f.line_account_id = ? AND ${liveCustomerCondition('f')}
      GROUP BY identity_key
   ), ledger_rows AS (
     SELECT ml.*,

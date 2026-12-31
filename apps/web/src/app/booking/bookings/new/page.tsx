@@ -1007,7 +1007,7 @@ export default function NewProxyBookingPage() {
           </div>
 
           <div data-design="Right" className="w-full space-y-4 xl:flex-none" style={{ maxWidth: 390 }}>
-            <Card title={friend ? `${withHonorific(friend.displayName)}にはこう届きます` : 'お客様にはこう届きます'}>
+            <Card title={friend ? `${(withHonorific(friend.displayName) || 'お名前未登録')}にはこう届きます` : 'お客様にはこう届きます'}>
               {phoneCustomer && !isLineLinked ? (
                 // N-390: 未連携の電話客へLINEプレビューを見せると
                 // 「送れる」と誤解させる。実態をそのまま伝える。
@@ -1017,7 +1017,7 @@ export default function NewProxyBookingPage() {
               ) : (
                 <LinePreview>
                   <div className="rounded-card bg-canvas p-4 text-sm leading-6">
-                    <p>{withHonorific(friend?.displayName ?? 'お客様', 'さま')}</p>
+                    <p>{(friend ? withHonorific(friend.displayName, 'さま') || 'お名前未登録' : 'お客様')}</p>
                     <p className="font-semibold">ご予約を承りました。</p>
                     <p className="mt-3">{slotStartIso ? dateLabel(slotStartIso, slotTimeZone) : '日時を選ぶと表示されます'}</p>
                     <p>{menu?.name ?? 'メニューを選ぶと表示されます'} ／ 担当 {selectedStaff?.display_name ?? '—'}</p>
@@ -1266,7 +1266,7 @@ function BookingConfirmPreview({ friendName, menuName, staffName, timeZone, star
     <p className="text-ink-secondary mb-2 text-center text-xs">{deliveryLabel}</p>
     <LinePreview>
       <div className="bg-canvas rounded-card p-4 text-sm leading-6">
-        <p>{withHonorific(friendName, 'さま')}</p>
+        <p>{(withHonorific(friendName, 'さま') || 'お名前未登録')}</p>
         <p>{dateLabel(startUtc, timeZone)} から、{menuName}をお受けしました。</p>
         <p>担当は{staffName}です。ご来店をお待ちしています。</p>
         <Button href="/booking/bookings" variant="primary" className="mt-3 w-full">予約内容を確認する</Button>

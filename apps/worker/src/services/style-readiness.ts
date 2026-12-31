@@ -8,17 +8,18 @@ import {
   featureLink,
   questionsForStyle,
 } from './style-setup-core.js';
-import { profile, profileAnswers } from './style-profile.js';
-import { connectedGoogleProfile, googleOpeningWeek } from './restaurant-google-hours-source.js';
-import { primaryGoogleConnection } from './google-connection-primary.js';
+import { profile, profileAnswers, type StyleProfile } from './style-profile.js';
+import { readConnectedGoogleProfile, googleOpeningWeek } from './restaurant-google-hours-source.js';
+import { GOOGLE_PRIMARY_KEY, googleConnectionPickSql, PROFILE_FOR_CONNECTION_SQL, type PrimaryConnection } from './google-connection-primary.js';
 import { accountOpeningHours, openingWeek } from './account-opening-hours.js';
 export async function featureReadiness(
   db: D1Database,
   account: string,
   feature: string,
   styleOverride?: import('@line-crm/shared').AccountStyle,
+  savedProfile?: StyleProfile | null,
 ) {
-  const p = await profile(db, account),
+  const p = savedProfile === undefined ? await profile(db, account) : savedProfile,
     answers = profileAnswers(p);
   if (!Object.hasOwn(features, feature))
     throw new StyleError('invalid_feature');
@@ -33,15 +34,27 @@ export async function featureReadiness(
         WHERE s.line_account_id=? AND s.status='active' AND t.is_active=1`)
         .bind(account).all<{ id: string; hours_json: string | null }>()).results;
       configured = false;
-      for (const store of stores) {
-        // 接続の有無の判定と写しの読み取りで**同じ1件**を見る（773で互換索引が外れ接続が2件入り得る）。
-        const connection = await primaryGoogleConnection(db, store.id);
-        const googleProfile = connection ? await connectedGoogleProfile(db, store.id, connection.id) : null;
-        const week: unknown = connection ? googleProfile && googleOpeningWeek(googleProfile)
-          : store.hours_json ? JSON.parse(store.hours_json) : null;
-        if (Array.isArray(week) && week.some(day => day && Array.isArray(day.periods) && day.periods.length > 0)) {
-          configured = true;
-          break;
+      if (stores.length) {
+        const connections = await db.batch<PrimaryConnection>(stores.map(store =>
+          db.prepare(googleConnectionPickSql('c.id, c.status, c.location_name')).bind(store.id, GOOGLE_PRIMARY_KEY)));
+        const connected = stores.flatMap((store, index) => {
+          const connection = connections[index].results[0];
+          return connection?.status === 'connected' && connection.location_name ? [{ store, connection }] : [];
+        });
+        const snapshots = connected.length ? await db.batch<{ profile_json: string | null; profile_location: string | null }>(
+          connected.map(({ store, connection }) => db.prepare(`SELECT profile_json, location_name AS profile_location ${PROFILE_FOR_CONNECTION_SQL}`).bind(store.id, connection.id))) : [];
+        const profiles = new Map(connected.map(({ store, connection }, index) =>
+          [store.id, readConnectedGoogleProfile(connection, snapshots[index].results[0] ?? null)]));
+        for (let index = 0; index < stores.length; index++) {
+          const store = stores[index];
+          const connection = connections[index].results[0];
+          const googleProfile = profiles.get(store.id);
+          const week: unknown = connection ? googleProfile && googleOpeningWeek(googleProfile)
+            : store.hours_json ? JSON.parse(store.hours_json) : null;
+          if (Array.isArray(week) && week.some(day => day && Array.isArray(day.periods) && day.periods.length > 0)) {
+            configured = true;
+            break;
+          }
         }
       }
     } else {
@@ -85,8 +98,8 @@ export async function featureReadiness(
     ...featureLink(feature),
   };
 }
-export async function styleWarnings(db: D1Database, account: string) {
-  const p = await profile(db, account),
+export async function styleWarnings(db: D1Database, account: string, savedProfile?: StyleProfile | null) {
+  const p = savedProfile === undefined ? await profile(db, account) : savedProfile,
     answers = profileAnswers(p);
   const areas = (
     await db
@@ -105,9 +118,9 @@ export async function styleWarnings(db: D1Database, account: string) {
       }>()
   ).results;
   const warnings = [];
-  for (const area of areas) {
+  const areaFeature = (area: typeof areas[number]) => {
     const text = [area.label, area.intent, area.action_data].join(' ');
-    const feature = /stamp|ポイント|スタンプ/.test(text)
+    return /stamp|ポイント|スタンプ/.test(text)
       ? 'stamps'
       : /ticket|回数券/.test(text)
         ? 'tickets'
@@ -116,7 +129,13 @@ export async function styleWarnings(db: D1Database, account: string) {
           : /booking|予約/.test(text)
             ? 'booking'
             : null;
-    if (feature && !(await featureReadiness(db, account, feature)).ready)
+  };
+  const requested = [...new Set(areas.map(areaFeature).filter((feature) => feature !== null))];
+  const readiness = new Map(await Promise.all(requested.map(async feature =>
+    [feature, await featureReadiness(db, account, feature, undefined, p)] as const)));
+  for (const area of areas) {
+    const feature = areaFeature(area);
+    if (feature && !readiness.get(feature)!.ready)
       warnings.push({
         feature,
         areaId: area.id,

@@ -383,6 +383,7 @@ export default function Dialog({
       data-mobile-controls={mobileControls || undefined}
       data-design-layout={designLayout}
       data-plain-close={plainCloseButton || undefined}
+      data-has-error={Boolean(error || automaticError) || undefined}
       data-confirm-first={confirmFirst || undefined}
       data-confirm-placement={confirmPlacement}
       data-layout={layout}
@@ -415,7 +416,7 @@ export default function Dialog({
       {fullscreen ? null : (
         <div className={styles.headerRow} hidden={inlinePreview && !open && !leaving}>
           <div className={styles.headerContent}>
-            {descriptionBand === 'danger' ? heading : (tone === 'destructive' && !confirmation) || descriptionBand === 'warning' ? <Notice tone={descriptionBand === 'warning' ? 'warn' : 'danger'} statusWord={false} icon={null} role="presentation" data-qa-dialog-callout>{heading}</Notice> : heading}
+            {descriptionBand === 'warning' ? <Notice tone="warn" statusWord={false} icon={null} role="presentation" data-qa-dialog-callout>{heading}</Notice> : heading}
           </div>
           {headerAction ? <div className={styles.headerAction}>{headerAction}</div> : null}
           {/* 窓の形に応じて閉じる操作を表示する。 */}

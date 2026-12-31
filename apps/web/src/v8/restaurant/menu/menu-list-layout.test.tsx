@@ -58,6 +58,7 @@ describe('飲食店メニュー一覧の共通構成と変更予定価格の表�
       {
         ...data.menuItems[0],
         id: 'm-approved',
+        allergens_json: '["卵"]',
         name: '秋の鹿肉コース',
         price: 8800,
         status: 'active',
@@ -68,6 +69,7 @@ describe('飲食店メニュー一覧の共通構成と変更予定価格の表�
       {
         ...data.menuItems[1],
         id: 'm-pending',
+        allergens_json: '[]',
         name: 'ランチコース',
         kind: 'course',
         duration_minutes: 90,
@@ -89,7 +91,7 @@ describe('飲食店メニュー一覧の共通構成と変更予定価格の表�
     expect(createButton.getAttribute('data-guide-anchor')).toBe('menu.create')
     expect(createButton.closest('[data-shared-part="list-toolbar"]')).not.toBeNull()
 
-    const allergyText = screen.getByText(/アレルギー登録.*注意品目あり/)
+    const allergyText = screen.getByText('アレルギー登録 1件')
     const allergyNotice = allergyText.closest('[data-design-part="notice"]')
     expect(allergyNotice?.getAttribute('data-tone')).toBe('info')
 

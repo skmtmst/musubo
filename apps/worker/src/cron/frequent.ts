@@ -61,6 +61,10 @@ export async function runFrequentHeavyJobs(
 
   const defaultLineClient = new LineClient(env.LINE_CHANNEL_ACCESS_TOKEN);
   const jobs: ScheduledJob[] = [
+    { name: 'billing invoice sync', run: async () => {
+      const { syncBillingInvoicePeriodsIfNeeded } = await import('../services/billing-invoices-sync.js');
+      await syncBillingInvoicePeriodsIfNeeded(env, new Date(event.scheduledTime));
+    } },
     ...(env.DEPLOY_ENV==='staging'&&env.BOOKING_STRIPE_TEST_ENABLED==='true'?[{name:'booking stripe test schedule',run:async()=>{
       const {scheduleStripeTestCharges}=await import('../features/booking/stripe-test/index.js');await scheduleStripeTestCharges(env.DB,new Date(event.scheduledTime));
       const {drainStripeTestReceipts}=await import('../features/booking/stripe-test/index.js');await drainStripeTestReceipts(env.DB);

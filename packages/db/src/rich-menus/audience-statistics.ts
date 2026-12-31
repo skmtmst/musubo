@@ -1,4 +1,5 @@
 import { type RichMenuGroup, type RichMenuAudienceStat, type RichMenuTapStats, type RichMenuAreaTapCount } from './types.js';
+import { liveCustomerCondition } from '../deleted-customer.js';
 import { getRichMenuGroups } from './area-writes.js';
 
 
@@ -38,7 +39,7 @@ export async function getRichMenuAudienceStats(
     db
       .prepare(
         `SELECT COUNT(*) AS count FROM friends
-          WHERE line_account_id = ? AND is_following = 1`,
+          WHERE line_account_id = ? AND is_following = 1 AND ${liveCustomerCondition('friends')}`,
       )
       .bind(accountId)
       .first<{ count: number }>(),

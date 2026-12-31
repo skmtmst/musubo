@@ -308,7 +308,7 @@ export default function CampaignEdit({ campaignKey }: { campaignKey: string }) {
       const response = await api.friends.list({ search: query, accountId: selectedAccountId, limit: 5 })
       if (request !== searchRequest.current || generation !== contextRef.current.generation) return
       if (!response.success) throw new Error('failed')
-      const loginUsers = testLoginUsers.filter(candidate => candidate.displayName.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
+      const loginUsers = testLoginUsers.filter(candidate => (candidate.displayName ?? '').toLocaleLowerCase().includes(query.toLocaleLowerCase()))
       const friends = response.data.items.map(friend => ({ id: friend.id, displayName: friend.displayName }))
       const next = [...new Map([...loginUsers, ...friends].map(candidate => [candidate.id, candidate])).values()]
       setTestCandidates(next); setTestTarget(next[0]?.id ?? ''); setCandidateScope(loadScope)

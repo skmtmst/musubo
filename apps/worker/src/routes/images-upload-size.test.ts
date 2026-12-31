@@ -1,3 +1,4 @@
+import {deletedCustomerWriteBoundary} from '../middleware/deleted-customer-write.js';
 import { unhandledWorkerError } from '../lib/unhandled-error.js';
 import { describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
@@ -10,6 +11,7 @@ const maxBytes = 10 * 1024 * 1024;
 function app(put: ReturnType<typeof vi.fn>) {
   const instance = new Hono<Env>();
   instance.use('*', async (c, next) => { c.set('staff', { id: 'synthetic-staff', name: 'Synthetic', role: 'admin', readOnly: false }); await next(); });
+  instance.use('*',deletedCustomerWriteBoundary);
   instance.route('/', images);
   instance.onError(unhandledWorkerError);
   return { instance, env: { IMAGES: { put }, DB: {} } as unknown as Env['Bindings'] };
@@ -54,4 +56,10 @@ describe('S13 image size before allocation', () => {
       expect(output).not.toContain('synthetic-private-id');
     } finally { log.mockRestore(); }
   });
+});
+
+it.each([0,1])('画像APIのJSON上限ちょうどと1byte超過 %s',async extra=>{
+ const put=vi.fn();const {instance,env}=app(put);
+ const response=await instance.request('/api/images',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({data:Buffer.alloc(maxBytes+extra).toString('base64'),mimeType:'image/png'})},env);
+ expect(response.status).toBe(extra?400:201);if(extra)expect(await response.text()).not.toContain('本文が大きすぎます');
 });

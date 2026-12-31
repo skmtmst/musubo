@@ -1,3 +1,4 @@
+import { listTestR2Objects } from '../test-utils/r2-list.js';
 import { describe, expect, test, vi } from 'vitest';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { processTenantDataPurge } from './tenant-data-purge.js';
@@ -20,7 +21,7 @@ function permutations<T>(items: T[]): T[][] {
 
 function bucket(objects: Set<string>, failFirst = false): R2Bucket {
   let failed = !failFirst;
-  return {
+  return {list: async (options: R2ListOptions) => listTestR2Objects(objects, options),
     delete: vi.fn(async (keys: string | string[]) => {
       if (!failed) { failed = true; throw new Error('一時的な失敗'); }
       for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);

@@ -95,7 +95,7 @@ export function useTestRecipient({ accountId, enabled, me, guide }: { accountId:
     onSelect: () => { close(); if (isOn(person.id)) void save(person, false); else open(person) },
   }]
   const empty = ready !== null && everyone.length === 0
-  const removable = (tone: 'info' | 'warn', message: string, list: { id: string; displayName: string }[]) => enabled && list.length ? <Notice tone={tone}>{message}<span className="mt-2 flex flex-wrap gap-2">{list.map((person) => <Button key={person.id} size="compact" disabled={busy} onClick={() => void save({ id: '', name: person.displayName }, false, person.id)}>{`${withHonorific(person.displayName)}を外す`}</Button>)}</span></Notice> : null
+  const removable = (tone: 'info' | 'warn', message: string, list: { id: string; displayName: string }[]) => enabled && list.length ? <Notice tone={tone}>{message}<span className="mt-2 flex flex-wrap gap-2">{list.map((person) => <Button key={person.id} size="compact" disabled={busy} onClick={() => void save({ id: '', name: person.displayName }, false, person.id)}>{`${(withHonorific(person.displayName) || 'お名前未登録')}を外す`}</Button>)}</span></Notice> : null
   const goneNotice = removable('warn', 'いまは使えないユーザーのLINEが、テスト送信先に残っています。', gone)
   const blockedNotice = removable('warn', 'LINEをブロックしているため、テストが届かない人がいます。', ready?.unreachable ?? [])
   const unknownNotice = guide ? removable('info', 'ユーザーと結び付いていない登録があります。', unknown) : null

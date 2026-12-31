@@ -30,7 +30,7 @@ import { TextField as SharedTextField } from '@/components/shared/text-field'
 import { notifyToast } from '@/components/shared/toast'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { holdPayoutExport, readHeldPayoutExport, releasePayoutExport } from './payout-export-memory'
-import { NO_PAYOUT_FILE, hasNoPayoutFile, batchCountText, lacksBank, transferCounts } from './transfer'
+import { NO_PAYOUT_FILE, hasNoPayoutFile, batchCountText, lacksBank, needsManualSettlement, transferCounts } from './transfer'
 import { SentenceLines, WholeSentence } from './unconfirmed-bulk'
 import { UnsyncedRewards } from './unsynced-rewards'
 
@@ -213,6 +213,8 @@ export function SettlementCloseDialog({
 
   const excludedZero = preview?.excludedZeroAmount ?? null
   const missing = preview?.affiliates.filter(lacksBank) ?? []
+  const manualPayees = preview?.affiliates.filter(needsManualSettlement) ?? []
+  const manualAmount = manualPayees.reduce((sum, item) => sum + item.amount, 0)
   const counts = preview ? transferCounts(preview.affiliates) : null
 
   /*
@@ -371,6 +373,14 @@ export function SettlementCloseDialog({
               </dd>
             </div>
           </dl>
+          {!duplicate && manualPayees.length > 0 ? (
+            <Notice tone="warn" role="note" icon={<CircleHelp size={16} aria-hidden="true" />}>
+              <span>
+                {`削除済みの紹介者が ${formatNumber(manualPayees.length)} 件（${formatYen(manualAmount)}）含まれています。`}
+                <WholeSentence>{`口座の情報を消したため自動では振り込めません。振込用CSV（${formatYen(preview.totalAmount - manualAmount)}）から外れるので、締めたあとに手で精算してください。`}</WholeSentence>
+              </span>
+            </Notice>
+          ) : null}
           {!duplicate && missing.length > 0 ? (
             <Notice tone="warn" role="note" icon={<CircleHelp size={16} aria-hidden="true" />}>
               <span>
@@ -413,7 +423,10 @@ export function SettlementCloseDialog({
   )
 }
 
-export type PayoutBatchSummary = Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'payeeCount' | 'version' | 'totalAmount'>
+export type PayoutBatchSummary = Pick<
+  AffiliatePayoutBatch,
+  'id' | 'state' | 'lineCount' | 'payeeCount' | 'version' | 'totalAmount' | 'excludedDeletedCount' | 'excludedDeletedAmount' | 'csvPayeeCount' | 'csvAmount'
+>
 
 /** 同じ締めにもう振込データがあって断られた時の、その振込データ。別の理由の断りなら null。 */
 export function existingPayoutBatch(cause: unknown, code: 'PAYOUT_BATCH_ALREADY_EXISTS' | 'PAYOUT_SETTLEMENT_ALREADY_EXPORTED'): PayoutBatchSummary | null {
@@ -422,7 +435,7 @@ export function existingPayoutBatch(cause: unknown, code: 'PAYOUT_BATCH_ALREADY_
   return batch && typeof batch.id === 'string' && typeof batch.state === 'string' ? batch as PayoutBatchSummary : null
 }
 
-export const payoutBatchText = (batch: PayoutBatchSummary) => `${batchCountText(batch)}・${formatYen(batch.totalAmount)}`
+export const payoutBatchText = (batch: PayoutBatchSummary) => `${batchCountText({...batch,payeeCount:batch.csvPayeeCount ?? batch.payeeCount})}・${formatYen(batch.csvAmount ?? batch.totalAmount)}`
 
 const UNSURE_EXPORT = {
   exported: '銀行用CSVは書き出し済みですが、ファイルをまだ受け取っていません。もう一度本人確認をすると、同じファイルを受け取れます。振込データは増えません。',
@@ -447,7 +460,7 @@ export function PayoutStepUpDialog({
   period: { periodFrom: string; periodTo: string; settlementId?: string }
   onClose: () => void
   /** 振り込む人がいない時は null。銀行用のファイルは無い。 */
-  onExported: (downloadUrl: string | null) => void
+  onExported: (downloadUrl: string | null, exported?: PayoutBatchSummary) => void
   /** 返事は途切れたが、今の状態は書き出し済みの時。ファイルはまだ受け取っていない。 */
   onFoundExported: (batch: PayoutBatchSummary) => void
   /** 同じ締めの別の振込データが、先に書き出されていた時。 */
@@ -554,7 +567,7 @@ export function PayoutStepUpDialog({
         return
       }
       releasePayoutExport(mine.id)
-      onExported(exported.data.downloadUrl)
+      onExported(exported.data.downloadUrl, exported.data)
       onClose()
     } catch (cause) {
       const uncertain = isUncertainFailure(cause)
@@ -619,6 +632,25 @@ export function PayoutStepUpDialog({
             </p>
             {usePassword ? <p className={styles.closeDesc}>{whosePassword()}</p> : null}
             <p className={styles.closeDesc}>口座は、振込データを作った時の内容です。あとから口座を直した人がいても、反映されません。</p>
+            {batch ? (
+              <dl className={styles.closeLines}>
+                <div><dt>振込用CSV</dt><dd>{payoutBatchText(batch)}</dd></div>
+                {(batch.excludedDeletedCount ?? 0) > 0 ? (
+                  <>
+                    <div><dt>CSVから外した分</dt><dd>{`削除済みの紹介者 ${formatNumber(batch.excludedDeletedCount!)} 件・${formatYen(batch.excludedDeletedAmount ?? 0)}`}</dd></div>
+                    <div><dt>締めの合計</dt><dd>{formatYen(batch.totalAmount + (batch.excludedDeletedAmount ?? 0))}</dd></div>
+                  </>
+                ) : null}
+              </dl>
+            ) : null}
+            {batch?.state === 'exported' ? <Notice tone="warn" message="前のCSVで振込済みの人がいる場合は、銀行で二重に振り込まないよう確かめてください。" /> : null}
+            {batch && (batch.excludedDeletedCount ?? 0) > 0 ? (
+              <Notice
+                tone="warn"
+                role="note"
+                message={`削除済みの紹介者 ${formatNumber(batch.excludedDeletedCount!)} 件（${formatYen(batch.excludedDeletedAmount ?? 0)}）は、口座の情報を消したため自動では振り込めません。振込用CSVから外しているので、手で精算してください。`}
+              />
+            ) : null}
           </>
         )}
         {blocked ? null : usePassword ? (

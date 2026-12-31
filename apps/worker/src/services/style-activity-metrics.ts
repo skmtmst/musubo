@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import type { StyleBooking } from '@line-crm/shared';
 
 import { DAY, instant, civilDate, eligible, cancelled, ratio } from './style-analytics-core.js';
@@ -25,7 +26,7 @@ export async function activityMetrics(context:StyleAnalyticsContext) {
       )
       .bind(account, window.from, window.to, staffId ?? null, staffId ?? null),
     db.prepare(
-        "SELECT COALESCE(ref_code,'unknown') route,COUNT(*) friends FROM friends WHERE line_account_id=? GROUP BY ref_code",
+        `SELECT COALESCE(ref_code,'unknown') route,COUNT(*) friends FROM friends WHERE line_account_id=? AND ${liveCustomerCondition('friends')} GROUP BY ref_code`,
       )
       .bind(account),
     db.prepare(

@@ -84,9 +84,10 @@ function MobileShellState({ children }: { children: ReactNode }) {
   const accountStyle = useAccountStyle(selectedAccountId)
   const styleKind = accountStyle.status === 'ready' && !accountStyle.stale ? accountStyle.data?.style : null
   const visible = useMemo(() => visibleMobileTabs(role ? canView : null, styleKind), [role, canView, styleKind])
+  const inboxCountChannel = accounts.find(account => account.id === selectedAccountId)?.emailInboxEnabled === true ? 'all' : 'line'
   const talkVisible = visible.some((tab) => tab.id === 'talk')
 
-  /* トークの数の丸。PC の左メニューの「受信箱」と同じ数（未対応）。店を選んでいない・見られない時は出さない。 */
+  /* トークの数の丸。PC の左メニューの「受信箱」と同じ個人別の未読数。店を選んでいない・見られない時は出さない。 */
   const [unanswered, setUnanswered] = useState<number | null>(null)
   useEffect(() => {
     setUnanswered(null)
@@ -97,8 +98,8 @@ function MobileShellState({ children }: { children: ReactNode }) {
       const mine = ++seq
       try {
         const { api } = await import('@/lib/api')
-        const res = await api.inbox.unanswered.count()
-        if (live && mine === seq && res.success) setUnanswered(res.data.total)
+        const res = await api.chats.quickCounts({ accountId: selectedAccountId, unreadOnly: true, channel: inboxCountChannel })
+        if (live && mine === seq && res.success) setUnanswered(res.data.all)
       } catch {
         // 数が取れなくてもタブは使える。
       }
@@ -112,7 +113,7 @@ function MobileShellState({ children }: { children: ReactNode }) {
       window.clearInterval(timer)
       window.removeEventListener(UNANSWERED_REFRESH_EVENT, refresh)
     }
-  }, [selectedAccountId, talkVisible])
+  }, [selectedAccountId, talkVisible, inboxCountChannel])
 
   const current = mobileTabForPath(pathname)
   const tabs: MobileFrameTab[] = visible.map((tab) => ({
@@ -156,8 +157,8 @@ function MobileShellState({ children }: { children: ReactNode }) {
   const readOnly = role === 'viewer'
   const parts: MobileShellParts = {
     tabs,
-    ready: role !== null,
-    stylePending: Boolean(selectedAccountId) && (accountStyle.status === 'idle' || accountStyle.status === 'loading'),
+    ready: role !== null && !loading,
+    stylePending: loading || Boolean(selectedAccountId) && (accountStyle.status === 'idle' || accountStyle.status === 'loading'),
     canView,
     readOnly,
     banner: <><SessionLostNotice /><ImpersonationNotice /><UnfamiliarLoginNotice /></>,

@@ -1,3 +1,4 @@
+import { customerDeletionPaymentWarning } from '../services/customer-deletion-payment-warning.js';
 import { deleteCustomerData, deletionJournal, DeletionFailure } from '../services/customer-data-deletion.js';
 import { inputError } from '../lib/input-errors.js';
 import { cleanupDeliveryOrphans } from '../services/delivery-orphan-cleanup.js';
@@ -25,6 +26,11 @@ export const delete__api_friends_id_data_1 = async (c: Context<Env, "/api/friend
     return c.json({ success: true, data });
   } catch (error) {
     if (error instanceof DeletionFailure && error.code === 'deletion_waitlist_active') return c.json({ success: false, code: error.code, error: 'キャンセル待ちを取り消してから、もう一度削除してください。' }, 409);
+    if (error instanceof DeletionFailure && error.code === 'deletion_restaurant_payment_pending') return c.json({ success: false, code: error.code, error: '飲食の支払いが未完了です。担当者に支払い状況の確認を依頼してください。' }, 409);
+    if (error instanceof DeletionFailure && error.code === 'deletion_shopping_fee_pending') return c.json({ success: false, code: error.code, error: 'ショッピングの注文の利用料を処理しています。少し待ってから、もう一度削除してください。' }, 409);
+    if (error instanceof DeletionFailure && error.code === 'deletion_unclassified_personal_data') return c.json({ success: false, code: error.code, error: '外部連携を送信中です。少し待ってから、もう一度お試しください。受信口の中継は最大24時間お待ちください。' }, 409);
+    if (error instanceof DeletionFailure && error.code === 'deletion_account_scope_conflict') return c.json({ success: false, code: error.code, error: '店舗の引き継ぎ記録を確認できません。管理者に記録の確認を依頼してください。' }, 409);
+    if (error instanceof DeletionFailure && error.code === 'deletion_previous_account_customer') return c.json({ success: false, code: error.code, error: '前の店にも同じお客さまがいます。そちらを先に削除してください' }, 409);
     if (error instanceof DeletionFailure && error.code === 'deletion_identity_conflict') return c.json({ success: false, code: error.code, error: '関連する予約の本人情報を確認できません。管理者に確認してください。' }, 409);
     if (error instanceof DeletionFailure && error.code === 'deletion_monthly_contract_retained') return c.json({ success: false, code: error.code, error: '月謝の契約と支払いの記録を残すため、このお客さまは削除できません。月謝の契約を確認し、削除が必要な場合はサポートへお問い合わせください。' }, 409);
     if (error instanceof DeletionFailure && error.code === 'deletion_schema_approval_required') return c.json({ success: false, code: error.code, error: '支払・監査の記録を残すため、データ構造の変更承認が必要です。オーナーか管理者に頼んでください。' }, 409);
@@ -109,4 +115,10 @@ export const post__api_friends_saved_views_3 = async (c: Context<Env, "/api/frie
     }
     throw error;
   }
+};
+
+export const getFriendDeletionWarning = async(c:Context<Env,"/api/friends/:id/data">)=>{
+ const friend=await getFriendById(c.env.DB,c.req.param('id'));
+ if(!friend?.line_account_id || !await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[friend.line_account_id]))return c.json({success:false,error:'友だちが見つかりません'},404);
+ return c.json({success:true,data:await customerDeletionPaymentWarning(c.env.DB,friend.id,friend.line_account_id)});
 };

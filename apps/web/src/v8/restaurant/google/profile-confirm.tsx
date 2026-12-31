@@ -187,7 +187,7 @@ export function ChangeConfirmScreen({ accountId, ids, go }: { accountId: string;
         help={isHours ? '反映直前にGoogleの最新情報を再確認します。他の担当者が変更していた場合は、差分を表示して止めます。' : '反映直前にGoogleの最新情報を再確認します。他の担当者が同じ項目を変更していた場合は、差分を表示して止めます。'}
         helpLabel="変更の確かめ方の説明" />
       <OperationTargetSummary accounts={[{ id: accountId }]} store={store} />
-      <p className={styles.muted}>{`対象店舗：${store.name} / ${isHours ? store.timeZone : `変更する項目：${FIELD_LABEL[field ?? ''] ?? ''}`}`}</p>
+      <p className={styles.muted}>{`対象店舗：${store.name} / ${isHours ? (store.timeZone === 'Asia/Tokyo' ? '日本時間' : store.timeZone) : `変更する項目：${FIELD_LABEL[field ?? ''] ?? ''}`}`}</p>
       {ids.length > 1 ? <p className={styles.muted}>{index + 1} / {formatNumber(ids.length)}件目</p> : null}
       {sent ? <Notice tone="success">{sent.alreadyApplied ? 'この内容はすでにGoogleに反映されていました。送信はしていません。' : change.status === 'applied' ? 'Googleに変更を送信し、反映を確認しました。' : 'Googleに変更を送信しました。反映を確認できるまで「反映確認中」と表示します。審査・同期に時間がかかることがあります。'}</Notice> : null}
       {conflict !== null ? <Notice tone="warn" role="alert" action={<Button variant="text" onClick={() => go({ tab: 'profile' })}>最新の内容を確認する</Button>}>

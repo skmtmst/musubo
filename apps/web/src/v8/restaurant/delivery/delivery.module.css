@@ -451,3 +451,11 @@
 
 /* 結果を記録する窓：質問の文と選択肢の間を空ける。 */
 .outcomeChoices { margin-top: var(--tpl-rt-dlv-act-gap); }
+
+/* 狭い幅でも、印・サービス名・操作を1行に置く。名前が残りの幅を取り、操作は右端にそろう。 */
+@media (max-width: 1152px) {
+  .serviceTop { flex-wrap: nowrap; }
+  .serviceTop > .serviceName { flex: 1 1 0; min-width: 0; }
+  .serviceTop > .spacer { display: none; }
+}
+.headActions { min-width: 0; max-width: 100%; }

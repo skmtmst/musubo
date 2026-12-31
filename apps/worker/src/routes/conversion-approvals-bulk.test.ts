@@ -24,7 +24,10 @@ const dbMocks = {
   holdApprovalNotice: vi.fn().mockResolvedValue(false),
   dropHeldApprovalNotice: vi.fn().mockResolvedValue(undefined),
 };
-vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('@line-crm/db', async (importOriginal) => {
+  const { isDeletedCustomerId } = await importOriginal<typeof import('@line-crm/db')>();
+  return { ...dbMocks, isDeletedCustomerId };
+});
 
 const notifyAffiliateApproval = vi.fn().mockResolvedValue(undefined);
 vi.mock('../services/affiliate-notifier.js', () => ({ notifyAffiliateApproval }));

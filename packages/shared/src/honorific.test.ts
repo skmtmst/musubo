@@ -20,6 +20,8 @@ describe('敬称を付ける共通の 1 か所', () => {
   })
 
   it('空の名前には敬称だけを出さない', () => {
+    expect(withHonorific(null)).toBe('')
+    expect(withHonorific(undefined)).toBe('')
     expect(withHonorific('')).toBe('')
     expect(withHonorific('  ')).toBe('')
   })

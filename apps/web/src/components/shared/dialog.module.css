@@ -817,3 +817,10 @@ html:root[data-store-device='true'] .panel .close {
 .inlinePreview::backdrop { background: transparent; }
 .inlinePreview[data-inline], .inlinePreview[data-inline] > .overlay, .inlinePreview[data-inline] > .overlay > .panel, .inlinePreview[data-inline] [data-dialog-content] { display: contents; }
 .inlinePreview[data-inline] .headerRow, .inlinePreview[data-inline] [data-window-actions] { display: none; }
+
+/* 窓の本文は入力欄も全幅で並べ、失敗の知らせにも同じ左右の余白を持たせる。 */
+html:root .panel > .content { align-items: stretch; }
+/* 本文の末尾と知らせの間は一度だけ確保する。内側余白を持つ窓は、窓の余白と並びのすき間をそのまま使う。 */
+html:root .panel[data-has-error] > .content { padding-block-end: 0; }
+html:root .panel[data-has-error] > .content::after { content: none; }
+html:root .panel[data-has-error]:not([data-layout]):not([data-design-layout]) > [data-design-part='notice'] { margin: var(--space-16) var(--polish-space-section); }

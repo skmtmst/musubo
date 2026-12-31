@@ -60,6 +60,7 @@ export type AuditAction =
   | 'mileage.reward.codes.import'
   | 'mileage.redemption.create'
   | 'mileage.redemption.retry'
+  | 'affiliate.retained_name.view'
   | 'affiliate.create'
   | 'affiliate.update'
   | 'affiliate.delete'

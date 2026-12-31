@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   confirmAffiliateSettlement as confirmWithTarget,
   ensureConversionRewardSnapshot,
+  syncRewardLedger,
   previewAffiliateSettlement,
 } from '../src/affiliate-settlements.js';
 import { setConversionApproval } from '../src/affiliate-offers.js';
@@ -888,4 +889,65 @@ describe('複数接続の競合 — 共有ファイルDBで直列化と回収を
     }
     // CIの並列負荷でもロック待ちを許す。
   }, 30000);
+});
+
+describe('個別確定の台帳照合', () => {
+  const addNew = async () => {
+    sqlite.exec(`INSERT INTO conversion_events(id,conversion_point_id,friend_id,affiliate_id,approval_status,approved_at,value_snapshot)
+      VALUES ('next','point-1','friend-1','affiliate-rate','approved','2026-08-20T00:00:00Z',10000)`);
+    await ensureConversionRewardSnapshot(db, 'next', '2026-08-20T00:00:00Z');
+  };
+  const reject = async () => {
+    sqlite.exec("UPDATE conversion_events SET approval_status='rejected' WHERE id='conversion-rate-1'");
+    await syncRewardLedger(db, 'conversion-rate-1', 'rejected', '2026-08-21T00:00:00Z');
+  };
+  it('差し引きが残る時は新しい確定を作らず、同じキーは元の結果を返す', async () => {
+    expect(await confirmRate('first')).toMatchObject({ kind: 'created' });
+    await reject();
+    await addNew();
+    expect(await confirmRate('next')).toEqual({ kind: 'carry_pending' });
+    expect(await confirmRate('first')).toMatchObject({ kind: 'duplicate' });
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM affiliate_settlements').get()).toEqual({ n: 1 });
+  });
+  it('判断と台帳が食い違う時は確定しない', async () => {
+    await confirmRate('first');
+    sqlite.exec("UPDATE conversion_events SET approval_status='rejected' WHERE id='conversion-rate-1'");
+    await addNew();
+    expect(await confirmRate('next')).toEqual({ kind: 'rewards_unsynced' });
+  });
+  it('書く直前の取り消しでも確定の行を残さない', async () => {
+    await confirmRate('first');
+    await addNew();
+    const seen = await previewAffiliateSettlement(db, { tenantId: TENANT_ID, lineAccountId: 'account-1', affiliateId: 'affiliate-rate', now: '2026-09-01T00:00:00Z' });
+    const concurrent = new Proxy(db, { get(target, key) {
+      if (key === 'batch') return async (statements: D1PreparedStatement[]) => { await reject(); return target.batch(statements); };
+      const value = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+    expect(await confirmWithTarget(concurrent, { tenantId: TENANT_ID, lineAccountId: 'account-1', affiliateId: 'affiliate-rate',
+      actorId: 'staff-1', idempotencyKey: 'next', expectedAmount: seen!.amount, expectedTargetVersion: seen!.targetVersion,
+      now: '2026-09-01T00:00:00Z' })).toEqual({ kind: 'carry_pending' });
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM affiliate_settlements').get()).toEqual({ n: 1 });
+  });
+  it('差し引いた後の返す分も個別では確定しない', async () => {
+    const first = await confirmRate('first');
+    await reject();
+    const debit = sqlite.prepare("SELECT id FROM affiliate_reward_entries WHERE entry_type='debit'").get() as { id: string };
+    sqlite.prepare(`INSERT INTO affiliate_settlement_lines(id,settlement_id,affiliate_id,entry_id,amount_minor,status,created_at)
+      VALUES ('deduction',?,'affiliate-rate',?,-1000,'included','2026-08-21')`).run('settlementId' in first ? first.settlementId : '', debit.id);
+    sqlite.exec("UPDATE conversion_events SET approval_status='approved' WHERE id='conversion-rate-1'");
+    await syncRewardLedger(db, 'conversion-rate-1', 'approved');
+    await addNew();
+    expect(await confirmRate('next')).toEqual({ kind: 'carry_pending' });
+  });
+  it('別の紹介者の差し引きでは止めない', async () => {
+    await confirmRate('first');
+    await reject();
+    expect(await confirmAffiliateSettlement(db, { tenantId: TENANT_ID, lineAccountId: 'account-1', affiliateId: 'affiliate-fixed',
+      actorId: 'staff-1', idempotencyKey: 'fixed', expectedAmount: 3000, now: '2026-09-01T00:00:00Z' })).toMatchObject({ kind: 'created' });
+  });
+  it('削除済みの紹介者は確定しない', async () => {
+    sqlite.exec("UPDATE affiliates SET code='deleted-affiliate:rate' WHERE id='affiliate-rate'");
+    expect(await confirmRate('next')).toEqual({ kind: 'rewards_unsynced' });
+  });
 });

@@ -153,6 +153,6 @@ it('Shopify を読めない時も、つなぎ直しと解除へ進める', async
   fireEvent.click(await button('Shopify：つなぎ直す'))
   expect(await screen.findByText(/見本の店 の情報を読めませんでした/)).toBeTruthy()
   expect(await button('Shopify を開く')).toBeTruthy()
-  fireEvent.click(await button('連携を解除'))
-  expect(await button('解除する')).toBeTruthy()
+  fireEvent.click(await button('連携を解除する'))
+  expect(await button('連携を解除する')).toBeTruthy()
 })

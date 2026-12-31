@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { containsText, equalsText, startsWithText } from '@line-crm/db/src/text-search.js';
 import { assigneeFilter } from '../services/chat-assignees.js';
 import { logger } from '@line-crm/shared/server';
@@ -114,7 +115,7 @@ export const get__api_friends_1 = async (c: Context<Env, "/api/friends">) => {
     }
 
 
-    const conditions: string[] = [];
+    const conditions: string[] = [liveCustomerCondition('f')];
     const binds: unknown[] = [];
     let appliedSavedSearchRevision: number | null = null;
     if (tagId) {
@@ -547,12 +548,12 @@ export const get__api_friends_count_3 = async (c: Context<Env, "/api/friends/cou
     }
     let count: number;
     if (lineAccountId) {
-      const row = await c.env.DB.prepare('SELECT COUNT(*) as count FROM friends WHERE is_following = 1 AND line_account_id = ?')
+      const row = await c.env.DB.prepare(`SELECT COUNT(*) as count FROM friends WHERE is_following = 1 AND line_account_id = ? AND ${liveCustomerCondition('friends')}`)
         .bind(lineAccountId).first<{ count: number }>();
       count = row?.count ?? 0;
     } else {
       const { binds: scopeBinds, where } = await adminAccountScope(c);
-      const row = await c.env.DB.prepare(`SELECT COUNT(*) as count FROM friends WHERE is_following = 1 AND ${where}`)
+      const row = await c.env.DB.prepare(`SELECT COUNT(*) as count FROM friends WHERE is_following = 1 AND (${where}) AND ${liveCustomerCondition('friends')}`)
         .bind(...scopeBinds).first<{ count: number }>();
       count = row?.count ?? 0;
     }
@@ -569,7 +570,7 @@ export const get__api_friends_ref_stats_4 = async (c: Context<Env, "/api/friends
       return c.json({ success: false, error: 'Not found' }, 404);
     }
     const accountScope = lineAccountId ? null : await adminAccountScope(c);
-    const where = lineAccountId ? 'line_account_id = ?' : accountScope!.where;
+    const where = `${lineAccountId ? 'line_account_id = ?' : `(${accountScope!.where})`} AND ${liveCustomerCondition('friends')}`;
     const binds = lineAccountId ? [lineAccountId] : accountScope!.binds;
     const stmt = c.env.DB.prepare(
       `SELECT ref_code, COUNT(*) as count FROM friends WHERE ${where} AND ref_code IS NOT NULL GROUP BY ref_code ORDER BY count DESC`,

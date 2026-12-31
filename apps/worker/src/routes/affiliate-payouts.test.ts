@@ -33,20 +33,21 @@ const notifier = {
   deliverAffiliateStatementNotice: vi.fn(),
 };
 
-vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('@line-crm/db', async (original) => { const actual=await original<typeof import('@line-crm/db')>(); return { ...dbMocks, tenantDueForPurgeCondition:actual.tenantDueForPurgeCondition, tenantDueForPurgeParams:actual.tenantDueForPurgeParams }; });
 vi.mock('../services/account-access.js', () => accountAccess);
 vi.mock('../services/affiliate-notifier.js', () => notifier);
 
 const { affiliatePayouts } = await import('./affiliate-payouts.js');
 
 const bucket = {
+  list: vi.fn(async()=>({objects:[],truncated:false})),
   put: vi.fn(),
   head: vi.fn(),
   get: vi.fn(),
   delete: vi.fn(),
 };
 const env = {
-  DB: {} as D1Database,
+  DB: {prepare:()=>({bind:()=>({first:async()=>null})})} as unknown as D1Database,
   IMAGES: bucket,
   LINE_CREDENTIAL_ENCRYPTION_KEY: 'test-key',
   LINE_CHANNEL_ACCESS_TOKEN: 'line-token',
@@ -98,7 +99,7 @@ beforeEach(() => {
   });
   dbMocks.consumeStepUpGrant.mockResolvedValue(true);
   dbMocks.getAffiliatePayoutBatchExport.mockResolvedValue({
-    batch: { id: 'batch-1', version: 1, state: 'created' }, amountsAgree: true,
+    batch: { id: 'batch-1', version: 1, state: 'created', total_amount_minor: 5000 }, amountsAgree: true,
     lines: [{
       affiliateId: 'affiliate-1', amount: 5000, bankCode: '0001', bankName: '銀行',
       branchCode: '001', branchName: '本店', accountType: 'ordinary',
@@ -355,7 +356,7 @@ describe('prelaunch CSV safety and retry checks', () => {
     expect(bucket.put).not.toHaveBeenCalled();
   });
   it('振り込む行が無いバッチは、本人確認を使わずに断り、空のCSVを作らない', async () => {
-    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce({ batch: { id: 'batch-1', version: 1, state: 'created' }, amountsAgree: true, lines: [] });
+    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce({ batch: { id: 'batch-1', version: 1, state: 'created', total_amount_minor: 5000 }, amountsAgree: true, lines: [] });
     const response = await request(path, { method: 'POST', body, headers });
     expect([response.status, (await response.json() as { code: string }).code]).toEqual([409, 'NOTHING_TO_TRANSFER']);
     expect(dbMocks.consumeStepUpGrant).not.toHaveBeenCalled();
@@ -416,11 +417,13 @@ describe('bounded payout export retries', () => {
     expect(await response.json()).toEqual({ success: true, data: { id: 'batch-1', state: 'exported', version: 2, totalAmount: 0, payeeCount: 0, downloadUrl: null } });
     expect([dbMocks.markAffiliatePayoutExported, dbMocks.consumeStepUpGrant, dbMocks.decryptCredential, bucket.put].map((mock) => mock.mock.calls.length)).toEqual([0, 0, 0, 0]);
   });
-  it('振り込む行のある書き出し済みデータの取り直しは、照合の結果によらず、その時のファイルを返す', async () => {
+  it('振込行があっても金額の照合が合わない書き出し済みデータは渡さない', async () => {
     await prepareRetry(1);
     const old = await dbMocks.getAffiliatePayoutBatchExport();
     dbMocks.getAffiliatePayoutBatchExport.mockResolvedValue({ ...old, amountsAgree: false });
-    expect((await request('/api/affiliate-payout-batches/batch-1/export', { method: 'POST', body, headers })).status).toBe(200);
+    const response=await request('/api/affiliate-payout-batches/batch-1/export',{method:'POST',body,headers});
+    expect(response.status).toBe(409);expect(await response.json()).toMatchObject({code:'PAYOUT_AMOUNT_MISMATCH'});
+    expect(dbMocks.markAffiliatePayoutExported).not.toHaveBeenCalled();
     expect(bucket.put).not.toHaveBeenCalled();
   });
   it('送金の行が無くても、金額が合わない書き出し済みデータは「振り込む人がいない」と言わない', async () => {
@@ -444,7 +447,7 @@ describe('bounded payout export retries', () => {
   });
   it('stores the original exporter with the first CSV', async () => {
     expect((await request('/api/affiliate-payout-batches/batch-1/export', { method: 'POST', body, headers: { ...headers, 'X-Step-Up-Token': 'fresh' } })).status).toBe(200);
-    expect(bucket.put.mock.calls[0][2].customMetadata).toEqual({ exportedByStaffId: 'staff-1' });
+    expect(bucket.put.mock.calls[0][2].customMetadata).toEqual({ exportedByStaffId: 'staff-1', recipientFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/) });
   });
 });
 

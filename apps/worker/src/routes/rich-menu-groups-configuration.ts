@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { hqMediaPreviewNotDeliverable } from '../middleware/hq-media-message-boundary.js';
 import { hqMediaPreviewUrls } from '../services/hq-media-message-url.js';
 import { canClearDraftDefault } from './rich-menu-draft-default.js';
@@ -103,6 +104,7 @@ export const post__api_rich_menu_groups_groupId_preview_targets_2 = async (c: Co
            FROM friends f
           WHERE f.line_account_id = ?
             AND f.is_following = 1
+            AND ${liveCustomerCondition('f')}
             AND (${targetWhere.sql})`,
       )
       .bind(group.account_id, ...targetWhere.bindings)
@@ -149,6 +151,7 @@ export const post__api_rich_menu_groups_groupId_preview_targets_2 = async (c: Co
              FROM friends f
             WHERE f.line_account_id = ?
               AND f.is_following = 1
+              AND ${liveCustomerCondition('f')}
               AND (${targetWhere.sql})
               AND (${higherSql})`,
         )

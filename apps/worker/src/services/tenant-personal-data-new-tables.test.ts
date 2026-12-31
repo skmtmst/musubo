@@ -1,3 +1,4 @@
+import { listTestR2Objects } from '../test-utils/r2-list.js';
 import { expect, it } from 'vitest';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import { processTenantDataPurge } from './tenant-data-purge.js';
@@ -64,7 +65,7 @@ it('UPDATEの守りを含むbootstrapでも退会した会社の統括メディ�
     }
     const before=s.raw.prepare("SELECT * FROM media WHERE id='live'").get();
     const beforeHq=s.raw.prepare("SELECT * FROM hq_media WHERE id='live'").get();
-    const IMAGES={delete:async()=>{}} as unknown as R2Bucket;
+    const IMAGES={list: async (options: R2ListOptions) => listTestR2Objects([], options), delete:async()=>{}} as unknown as R2Bucket;
     expect(await processTenantDataPurge({DB:s.db,IMAGES,TENANT_PERSONAL_DATA_PURGE_ENABLED:'true'},{now:'2026-12-27T00:00:00Z'})).toMatchObject({completed:1,failedTenants:0});
     for(const table of ['media','hq_media']) expect(s.raw.prepare(`SELECT * FROM ${table} WHERE id='ended'`).get()).toBeUndefined();
     expect(s.raw.prepare("SELECT * FROM media WHERE id='live'").get()).toEqual(before);

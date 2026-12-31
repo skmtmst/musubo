@@ -3,6 +3,7 @@ import { jstCalendar as japanCalendar } from '@/lib/jst-datetime'
  * 来店スタンプ（V8 w4SBbv）の見せ方の決まり。画面から切り離した純粋な関数だけを置く（試験は display.test.ts）。
  * 設定の形は @line-crm/shared の VisitStampSettings（サーバと同じ）。ここで形を変えない。
  */
+import { withHonorific } from '@line-crm/shared'
 import type { VisitStampEntry, VisitStampMultiplier, VisitStampReward, VisitStampSettings } from '@line-crm/shared'
 import { formatDate as polishFormatDate } from '@/lib/format'
 
@@ -231,7 +232,7 @@ export function manualReasonText(reason: ManualReason, memo: string): string {
 /** 友だちの見せ方。氏名（友だち情報の name）があれば「氏名（LINE：表示名）」、無ければ表示名だけ。 */
 export function friendNames(friend: { displayName?: string | null; metadata?: Record<string, unknown> | null }): { name: string; line: string | null } {
   const meta = friend.metadata?.name ?? friend.metadata?.氏名
-  const display = friend.displayName?.trim() || '名前なし'
+  const display = friend.displayName?.trim() || 'お名前未登録'
   return typeof meta === 'string' && meta.trim() ? { name: meta.trim(), line: display } : { name: display, line: null }
 }
 
@@ -271,29 +272,16 @@ const noteCardName = (name: string, maxChars = 8) => {
   const chars = Array.from(name)
   return chars.length > maxChars ? `${chars.slice(0, maxChars).join('')}…` : name
 }
-/** 知らせは幅288pxの2行まで。「23 個 押しました。」の後ろに続けて切れない長さ（全角の文字数）。 */
-const NOTE_MAX_WIDTH = 30
-const noteWidth = (text: string) => Array.from(text).reduce((sum, ch) => sum + (/[ -~]/.test(ch) ? 0.6 : 1), 0)
-
 type GrantPlacement = { ordinal: number; count: number; current: boolean; cardName?: string; cardId?: string }
 
 /**
  * 店の手入力の知らせに足す、押した数が付いたカードの短い文。取消で空いた前のカードへ先に入った時など、
  * 今のカード以外に付いた分がある時だけ返す。今のカードだけなら空文字。
- * 1枚ずつ書くと知らせの2行に収まらない時は、今のカードとほかのカードの合計にまとめる。
+ * 複数カードに付いた個数は省略せず、全文表示の知らせで読む。
  */
 export function grantPlacementNote(grantedTo: ReadonlyArray<GrantPlacement> | undefined): string {
   if (!grantedTo?.some(p => !p.current)) return ''
-  const detail = placementDetail(grantedTo)
-  return noteWidth(detail) <= NOTE_MAX_WIDTH ? detail : placementSummary(grantedTo)
-}
-
-function placementSummary(grantedTo: ReadonlyArray<GrantPlacement>): string {
-  const current = grantedTo.find(p => p.current)
-  if (!current) return `カード${grantedTo.length}枚に分けて付きました。`
-  const others = grantedTo.filter(p => p !== current)
-  const total = others.reduce((sum, p) => sum + p.count, 0)
-  return `今のカード${current.ordinal}枚目に${current.count}個、ほかのカード${others.length}枚に${total}個。`
+  return placementDetail(grantedTo)
 }
 
 function placementDetail(grantedTo: ReadonlyArray<GrantPlacement>): string {
@@ -350,4 +338,9 @@ function placementDetail(grantedTo: ReadonlyArray<GrantPlacement>): string {
     }
     return `${cardPrefix}${p.ordinal}枚目に${p.count}個`
   }).join('、') + '。'
+}
+
+/** 未登録の名前には敬称を付けず、氏名があれば敬称を付ける。 */
+export function friendHonorific(name: string | null | undefined): string {
+  return name === 'お名前未登録' ? name : withHonorific(name) || 'お名前未登録'
 }

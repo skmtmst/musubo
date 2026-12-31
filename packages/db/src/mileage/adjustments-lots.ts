@@ -1,4 +1,5 @@
 import { jstNow } from '../utils.js';
+import { walletRowScope, walletRowScopeSql } from './wallet.js';
 import { type MileageAdjustmentErrorCode, type MileageAdjustmentMetadata, type MileageLedgerEntry, type MileageAdjustmentResult, type PostMileageAdjustmentInput, type AdjustmentLotConsumption } from './types.js';
 import { DEFAULT_MILEAGE_PROGRAM_ID } from './program.js';
 
@@ -90,11 +91,12 @@ export async function findCommittedMileageAdjustment(
  */
 /**
  * 手動減算で使う内訳の選び方。交換の予約と同じ「使える」基準で、
- * 期限の近いロットから順に消費する。台帳の INSERT と同じ batch へ積むため、
+ * 期限の近いロットから順に消費する。期限は julianday() で時刻として比べる（UTC 表記と日本時間の表記が混ざっても近い順）。
+ * 期限が読めないロットは、交換と同じく使えない物として選ばない。台帳の INSERT と同じ batch へ積むため、
  * 台帳が書かれなかった同時操作の負け分は EXISTS の条件でロットへ触らない。
  */
 export function adjustmentLotSpendOrderSql(): string {
-  return `CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END, expires_at, available_at, ledger_entry_id`;
+  return `CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END, julianday(expires_at), julianday(available_at), ledger_entry_id`;
 }
 
 /**
@@ -143,12 +145,12 @@ export function lotRepairLiveExcessGateSql(): string {
   return `AND ? <= (
     (SELECT COALESCE(SUM(remaining_amount), 0) FROM mileage_grant_lots
       WHERE program_id = ? AND beneficiary_key = ? AND status = 'available'
-        AND remaining_amount > 0 AND (expires_at IS NULL OR expires_at > ?))
+        AND remaining_amount > 0 AND (expires_at IS NULL OR julianday(expires_at) > julianday(?)))
     -
-    (SELECT COALESCE(SUM(CASE WHEN status = 'available' THEN amount ELSE 0 END), 0)
-       FROM mileage_ledger
-      WHERE program_id = ?
-        AND (beneficiary_user_id = ? OR beneficiary_friend_id = ?))
+    (SELECT COALESCE(SUM(CASE WHEN ml.status = 'available' THEN ml.amount ELSE 0 END), 0)
+       FROM mileage_ledger ml
+      WHERE ml.program_id = ?
+        AND ${walletRowScopeSql('ml', '?', '?')})
   )`;
 }
 
@@ -171,18 +173,20 @@ export async function repairAdjustmentLotShortfall(
   const key = entry.beneficiary_user_id
     ? `user:${entry.beneficiary_user_id}`
     : `friend:${entry.beneficiary_friend_id}`;
+  // 残高はその行の持ち主の財布（財布の数え方と同じ式）。ほかの人の行を足さない。
+  const owner = walletRowScope('ml', entry.beneficiary_user_id, entry.beneficiary_friend_id);
   const balanceRow = await db.prepare(
-    `SELECT COALESCE(SUM(CASE WHEN status = 'available' THEN amount ELSE 0 END), 0) AS available
-       FROM mileage_ledger
-      WHERE program_id = ?
-        AND (beneficiary_user_id = ? OR beneficiary_friend_id = ?)`,
-  ).bind(entry.program_id, entry.beneficiary_user_id, entry.beneficiary_friend_id)
+    `SELECT COALESCE(SUM(CASE WHEN ml.status = 'available' THEN ml.amount ELSE 0 END), 0) AS available
+       FROM mileage_ledger ml
+      WHERE ml.program_id = ?
+        AND ${owner.sql}`,
+  ).bind(entry.program_id, ...owner.binds)
     .first<{ available: number }>();
   const now = jstNow();
   const usableRow = await db.prepare(
     `SELECT COALESCE(SUM(remaining_amount), 0) AS total FROM mileage_grant_lots
       WHERE program_id = ? AND beneficiary_key = ? AND status = 'available'
-        AND remaining_amount > 0 AND (expires_at IS NULL OR expires_at > ?)`,
+        AND remaining_amount > 0 AND (expires_at IS NULL OR julianday(expires_at) > julianday(?))`,
   ).bind(entry.program_id, key, now).first<{ total: number }>();
   const excess = Number(usableRow?.total ?? 0) - Number(balanceRow?.available ?? 0);
   claimed = Math.min(claimed, excess);
@@ -193,7 +197,7 @@ export async function repairAdjustmentLotShortfall(
     const fresh = await db.prepare(
       `SELECT ledger_entry_id, remaining_amount FROM mileage_grant_lots
         WHERE program_id = ? AND beneficiary_key = ? AND status = 'available'
-          AND remaining_amount > 0 AND (expires_at IS NULL OR expires_at > ?)
+          AND remaining_amount > 0 AND (expires_at IS NULL OR julianday(expires_at) > julianday(?))
         ORDER BY ${adjustmentLotSpendOrderSql()}`,
     ).bind(entry.program_id, key, now)
       .all<{ ledger_entry_id: string; remaining_amount: number }>();
@@ -218,7 +222,7 @@ export async function repairAdjustmentLotShortfall(
         ).bind(
           spend.amount, spend.amount, spend.lotId, spend.amount, entry.id,
           spend.amount, entry.program_id, key, now,
-          entry.program_id, entry.beneficiary_user_id, entry.beneficiary_friend_id,
+          entry.program_id, ...walletRowScope('ml', entry.beneficiary_user_id, entry.beneficiary_friend_id).binds,
         ),
       ),
     )) as Array<{ meta?: { changes?: unknown } }>;

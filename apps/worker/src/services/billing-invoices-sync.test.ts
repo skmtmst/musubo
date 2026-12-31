@@ -10,7 +10,7 @@ vi.mock('./stripe-api.js', async (importOriginal) => {
   return { ...actual, stripeApi: { ...actual.stripeApi, listInvoices } };
 });
 
-const { syncBillingInvoices, syncBillingInvoicesDaily } = await import('./billing-invoices-sync.js');
+const { syncBillingInvoices, syncBillingInvoicesDaily, syncBillingInvoicePeriodsIfNeeded } = await import('./billing-invoices-sync.js');
 const { opsBilling } = await import('../routes/ops-billing.js');
 
 let testDb: SqliteD1;
@@ -116,6 +116,36 @@ describe('Stripe請求書同期', () => {
     expect(listInvoices).not.toHaveBeenCalled();
   });
 
+  it('利用期間を読み直すまでは、前回の同期が直前でも過去12か月を読み、成功したら次からは差分だけ読む', async () => {
+    const setting = testDb.raw.prepare('SELECT value FROM platform_settings WHERE key = ?');
+    const bindings = { DB: testDb.db, STRIPE_SECRET_KEY: 'sk_test_x' };
+    const created = (call: number) => new Date(listInvoices.mock.calls[call]![2].createdGte * 1000).toISOString();
+    testDb.raw.prepare("INSERT INTO platform_settings(key,value) VALUES('billing_invoices_last_synced_at','2026-09-24T23:00:00.000Z')").run();
+    listInvoices.mockRejectedValueOnce(new Error('network')).mockResolvedValue({ data: [], has_more: false });
+    expect(await syncBillingInvoicesDaily(bindings, new Date('2026-09-25T00:00:00Z'))).toMatchObject({ failed: 1, completed: false });
+    expect(created(0)).toBe('2025-09-25T00:00:00.000Z');
+    expect(setting.get('billing_invoices_periods_synced_at')).toBeUndefined();
+    listInvoices.mockClear();
+    expect(await syncBillingInvoicesDaily(bindings, new Date('2026-09-25T06:00:00Z'))).toMatchObject({ completed: true });
+    expect(created(0)).toBe('2025-09-25T06:00:00.000Z');
+    const marked = setting.get('billing_invoices_periods_synced_at') as { value: string };
+    expect(new Date(marked.value).toISOString()).toBe('2026-09-25T06:00:00.000Z');
+    expect(await syncBillingInvoicesDaily(bindings, new Date('2026-09-25T12:00:00Z'))).toBeNull();
+    listInvoices.mockClear();
+    await syncBillingInvoicesDaily(bindings, new Date('2026-09-26T06:00:00Z'));
+    expect(created(0)).toBe('2026-09-18T06:00:00.000Z');
+    expect(setting.get('billing_invoices_periods_synced_at')).toEqual(marked);
+  });
+
+  it('短い期間や1社だけの同期では、利用期間の印を付けない', async () => {
+    listInvoices.mockResolvedValue({ data: [], has_more: false });
+    const bindings = { DB: testDb.db, STRIPE_SECRET_KEY: 'sk_test_x' };
+    const now = new Date('2026-09-25T00:00:00Z');
+    await syncBillingInvoices(bindings, { since: new Date('2025-09-26T00:00:00Z'), now });
+    await syncBillingInvoices(bindings, { since: new Date('2025-01-01T00:00:00Z'), now, tenantId: 'tenant-a' });
+    expect(testDb.raw.prepare("SELECT value FROM platform_settings WHERE key='billing_invoices_periods_synced_at'").get()).toBeUndefined();
+  });
+
   it('手動同期は1〜12か月を受け付け、件数だけを監査する', async () => {
     listInvoices.mockResolvedValue({ data: [], has_more: false });
     const app = new Hono<Env>();
@@ -130,5 +160,26 @@ describe('Stripe請求書同期', () => {
     const audit = testDb.raw.prepare(`SELECT action, detail FROM platform_audit_logs WHERE action = 'billing.sync'`).get() as { action: string; detail: string };
     expect(audit.action).toBe('billing.sync');
     expect(JSON.parse(audit.detail)).toMatchObject({ months: 6, imported: 0, failed: 0, tenants: 2 });
+  });
+});
+
+describe('利用期間の初回同期間隔', () => {
+  it('失敗から1時間は呼ばず、成功後は呼ばない。開始時刻は保持する', async () => {
+    const env = { DB: testDb.db, STRIPE_SECRET_KEY: 'sk_test_x' };
+    const run = (time: string) => syncBillingInvoicePeriodsIfNeeded(env, new Date(time));
+    listInvoices.mockRejectedValue(new Error('network'));
+    await run('2026-12-31T00:00:00Z');
+    const calls = listInvoices.mock.calls.length;
+    expect(calls).toBeGreaterThan(0);
+    await run('2026-12-31T00:59:59Z');
+    expect(listInvoices).toHaveBeenCalledTimes(calls);
+    listInvoices.mockResolvedValue({ data: [], has_more: false });
+    await run('2026-12-31T01:00:00Z');
+    expect(listInvoices.mock.calls.length).toBeGreaterThan(calls);
+    const completed = listInvoices.mock.calls.length;
+    await run('2026-12-31T02:00:00Z');
+    expect(listInvoices).toHaveBeenCalledTimes(completed);
+    const row = testDb.raw.prepare("SELECT value FROM platform_settings WHERE key='billing_invoices_periods_sync_started_at'").get() as { value: string };
+    expect(new Date(row.value).toISOString()).toBe('2026-12-31T00:00:00.000Z');
   });
 });

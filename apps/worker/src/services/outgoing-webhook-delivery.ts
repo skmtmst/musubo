@@ -1037,6 +1037,7 @@ export async function claimOutgoingDelivery(
       `UPDATE outgoing_webhook_deliveries
           SET status = 'sending', lease_token = ?, lease_until = ?, updated_at = ?
         WHERE id = ? AND status = ? AND attempts = ? AND updated_at = ?
+          AND COALESCE(json_extract(body_json,'$.redacted'),0)<>1
           AND (lease_until IS NULL OR lease_until <= ?)
           AND (next_retry_at IS NULL OR julianday(next_retry_at) <= julianday(?))
           AND NOT (COALESCE(error_code,'')='retry_after_exceeds_budget' AND next_retry_at IS NULL)`,

@@ -920,3 +920,6 @@
 :global(:root) .frame > :is(.tabs, :has([role='tablist'])):not(.heading) ~ .split > .createContent > .listBody:first-child > .split > .main > .toolbar.toolbar:has(> [data-template-region='notice']:first-child) { padding-top: var(--polish-space-field); }
 /* 作る型の流れの中のタブの直後で、本文の先頭がお知らせの時（予約設定の受付枠・担当スタッフのシフト）も、タブ→お知らせは12。 */
 :global(:root) .createFlow > .tabs ~ .split:has(> .createContent > :first-child > [data-design-part='notice']:first-child) { margin-top: calc(var(--polish-space-field) - var(--tpl-create-content-gap)); }
+
+/* 操作のまとまりも、頭の内側で折り返せる幅を持つ。 */
+:global(:root) [data-page-template='restaurant'] .heading > .actions { min-width: 0; max-width: 100%; flex-shrink: 1; }

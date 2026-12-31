@@ -54,14 +54,18 @@ describe.each([false, true])('削除③の実作成した友だち：旧DB=%s', 
       .toEqual([{ line_message_id: 'm1', source_user_id: null }, { line_message_id: 'm2', source_user_id: 'U_person' }]);
     const audit = item.raw.prepare("SELECT detail_json FROM operation_audit WHERE target_kind='customer_deletion'").get();
     expect(JSON.stringify(audit)).not.toMatch(/U_person|09000000000|private-message/);
-    // 実際に削除が読んだSQLの本人照合は、公開UIDの正規化後もidの索引を使う。
+    // 実際に削除が読んだSQLの本人照合は、公開UIDの正規化後も一意の索引を使い、全走査しない。
     const selections = queries.mock.calls.map(([sql]) => sql).filter(sql => /^SELECT rowid AS _delete_rowid/.test(sql) && /FROM friends f/.test(sql));
     expect(selections.length).toBeGreaterThanOrEqual(4);
+    const uniqueIndexes = (item.raw.pragma('index_list(friends)') as {name:string;unique:number}[])
+      .filter(index=>index.unique===1)
+      .map(index=>({name:index.name,columns:(item.raw.pragma(`index_info('${index.name}')`) as {name:string}[]).map(column=>column.name)}))
+      .filter(index=>index.columns.some(column=>['id','line_user_id'].includes(column)));
     for (const sql of selections) {
       const query = sql.replace(/\?([123])/g, '@p$1');
       const plan = item.raw.prepare(`EXPLAIN QUERY PLAN ${query}`).all({ p1: owner.id, p2: owner.line_user_id, p3: 'a' }) as { detail: string }[];
       expect(plan.filter(row => /\bSCAN f\b/.test(row.detail))).toEqual([]);
-      expect(plan.some(row => /SEARCH f (?:EXISTS )?USING INDEX .*\(id=\?/.test(row.detail)), JSON.stringify(plan)).toBe(true);
+      expect(plan.some(row => /SEARCH f (?:EXISTS )?USING (?:COVERING )?INDEX /.test(row.detail) && uniqueIndexes.some(index=>row.detail.includes(index.name+' (') && index.columns.every(column=>row.detail.includes(column+'=?')))), JSON.stringify(plan)).toBe(true);
     }
     expect(item.raw.pragma('foreign_key_check')).toEqual([]);
     const next = await upsertFriend(item.db, { lineAccountId: 'a', lineUserId: 'U_person', displayName: 'Registered again' });
