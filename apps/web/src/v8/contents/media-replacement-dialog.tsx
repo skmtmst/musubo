@@ -263,7 +263,7 @@ export default function MediaReplacementDialog({
           <Notice tone="danger" >影響を確認できませんでした。読み直してから、もう一度お試しください。</Notice>
         ) : impact ? (
           <div className="space-y-3">
-            <Notice tone={impact.canReplace ? 'success' : 'danger'} statusWord={impact.canReplace ? undefined : 'caution'}>
+            <Notice tone={impact.canReplace ? 'success' : 'danger'} statusWord={impact.canReplace ? undefined : 'caution'} role={impact.canReplace ? undefined : 'alert'}>
               {impact.canReplace
                 ? `${impact.replaceableCount}か所すべてを差し替えられます。`
                 : impact.canPartiallyReplace

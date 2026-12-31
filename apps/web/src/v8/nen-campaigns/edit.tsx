@@ -605,7 +605,7 @@ export default function CampaignEdit({ campaignKey }: { campaignKey: string }) {
                 value={formAction?.formId ?? ''}
                 onChange={chooseForm}
               /></SaveErrorField>
-              {formIssueMessage ? <Notice tone="danger" statusWord="caution">{formIssueMessage}</Notice> : null}
+              {formIssueMessage ? <Notice tone="danger" statusWord="caution" role="alert">{formIssueMessage}</Notice> : null}
             </>}
             {formIssueBanner ? <p className={styles.muted}>{formIssueBanner}</p> : null}
           </div>

@@ -172,8 +172,11 @@ describe('NEN-07: つなぐ回答フォームが使えない設定（実mount）
     await mount()
 
     expect(container.textContent).toContain('設定不足')
-    expect(container.textContent).toContain('注意：つなぐ回答フォームが見つかりません')
-    expect(container.textContent).not.toContain('失敗：つなぐ回答フォームが見つかりません')
+    const formIssueNotice = [...container.querySelectorAll('[data-design-part="notice"]')]
+      .find((el) => el.textContent?.includes('つなぐ回答フォームが見つかりません'))
+    expect(formIssueNotice?.getAttribute('role')).toBe('alert')
+    expect(formIssueNotice?.textContent).toContain('注意：つなぐ回答フォームが見つかりません')
+    expect(formIssueNotice?.textContent).not.toContain('失敗：つなぐ回答フォームが見つかりません')
 
     await click(saveButton())
     await settle()

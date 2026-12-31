@@ -608,7 +608,7 @@ export default function MediaDetailDialog({
               {versionFile ? <p className="text-ink mt-2 truncate text-xs font-medium" title={versionFile.name}>{`選んだファイル：${versionFile.name}`}</p> : null}
             </div>
             {versionPreview ? (
-              <Notice tone={versionPreview.canReplace ? 'success' : 'danger'} statusWord={versionPreview.canReplace ? undefined : 'caution'}>
+              <Notice tone={versionPreview.canReplace ? 'success' : 'danger'} statusWord={versionPreview.canReplace ? undefined : 'caution'} role={versionPreview.canReplace ? undefined : 'alert'}>
                 {versionPreview.canReplace
                   ? `現在の第${versionPreview.currentVersionNo}版から第${versionPreview.currentVersionNo + 1}版へ追加できます。`
                   : versionBlockerText(versionPreview.blockers)}

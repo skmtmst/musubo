@@ -175,7 +175,7 @@ describe('登録メディア詳細のアンマウント時の対象別ロック�
     })
   })
 
-  it('差し替え内容の確認で寸法が合わない状態は操作失敗ではなく注意として出す', async () => {
+  it('差し替え内容の確認で寸法が合わないときは言葉を注意にしつつ読み上げは alert で知らせる', async () => {
     fx.prepareUploads.mockResolvedValue({ success: true, data: { sessions: [{ id: 'sess-1', uploadUrl: 'https://upload.test/1', headers: {} }] } })
     fx.completeUpload.mockResolvedValue({ success: true, data: { status: 'verified' } })
     fx.previewVersion.mockResolvedValue({ success: true, data: { canReplace: false, currentVersionNo: 1, blockers: ['incompatible_dimensions'] } })
@@ -194,8 +194,32 @@ describe('登録メディア詳細のアンマウント時の対象別ロック�
     fireEvent.change(fileInput, { target: { files: [new File(['png'], 'next.png', { type: 'image/png' })] } })
     fireEvent.click(screen.getByRole('button', { name: '差し替え内容を確認' }))
     const note = await screen.findByText(/現在のメディアと寸法が違うため、このメディアへ追加できません。/)
-    expect(note.closest('[data-design-part="notice"]')?.getAttribute('role')).toBe('note')
+    expect(note.closest('[data-design-part="notice"]')?.getAttribute('role')).toBe('alert')
     expect(note.textContent).toContain('注意：')
     expect(note.textContent).not.toContain('失敗：')
+  })
+
+  it('差し替え内容の確認で追加できるときは成功の案内を note として出す', async () => {
+    fx.prepareUploads.mockResolvedValue({ success: true, data: { sessions: [{ id: 'sess-1', uploadUrl: 'https://upload.test/1', headers: {} }] } })
+    fx.completeUpload.mockResolvedValue({ success: true, data: { status: 'verified' } })
+    fx.previewVersion.mockResolvedValue({ success: true, data: { canReplace: true, currentVersionNo: 1, blockers: [] } })
+
+    const { container } = render(
+      <MediaDetailDialog
+        item={sampleItem}
+        accountId="acc-1"
+        folderName="未分類"
+        canManage
+        onClose={vi.fn()}
+        onVersionCreated={vi.fn()}
+      />,
+    )
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(fileInput, { target: { files: [new File(['png'], 'next.png', { type: 'image/png' })] } })
+    fireEvent.click(screen.getByRole('button', { name: '差し替え内容を確認' }))
+    const okNote = await screen.findByText(/現在の第1版から第2版へ追加できます。/)
+    expect(okNote.closest('[data-design-part="notice"]')?.getAttribute('role')).toBe('note')
+    expect(okNote.textContent).not.toContain('注意：')
+    expect(okNote.textContent).not.toContain('失敗：')
   })
 })
