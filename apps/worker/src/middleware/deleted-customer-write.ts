@@ -22,6 +22,9 @@ const SIGNED_BODY_PATHS = new Set([
  '/api/meet-callback',
  '/api/internal/deployments/events',
 ]);
+// ファイルをそのまま受ける口。下の種類の時は本文をJSONとして読まず、大きさは各受け口が読みながら止める。
+const RAW_UPLOAD_PATH=/^\/api\/(?:broadcast-message-assets\/upload|images|rich-menus\/[^/]+\/image|chats\/[^/]+\/attachments\/upload)$/;
+const RAW_FILE_TYPE=/^(?:image\/[a-z0-9.+-]+|video\/[a-z0-9.+-]+|audio\/[a-z0-9.+-]+|application\/pdf)(?:;|$)/;
 // 5MiBの画像3枚をbase64化した本文と付随項目を受け入れる。
 const BODY_LIMIT=24*1024*1024;
 const normalizeField = (field:string) => field.toLowerCase().replace(/[_\[\]-]/g,'');
@@ -53,37 +56,33 @@ export const deletedCustomerWriteBoundary: MiddlewareHandler<Env> = async(c,next
  // 外部署名の本文は各受け口の上限と検証に任せ、共通入口では消費しない。
  if(SIGNED_BODY_PATHS.has(c.req.path) || /^\/api\/(?:conversions\/ingest\/[^/]+|webhooks\/incoming\/[^/]+\/receive|booking\/payments\/webhook\/[^/]+|restaurant-test\/delivery\/webhooks\/[^/]+)$/.test(c.req.path))return next();
  if(c.req.raw.body===null)return next();
- const contentType=(c.req.header('content-type') ?? '').toLowerCase();
+ const contentType=(c.req.header('content-type') ?? '').trim().toLowerCase();
+ if(RAW_UPLOAD_PATH.test(c.req.path) && RAW_FILE_TYPE.test(contentType) && !contentType.includes('json'))return next();
  const multipart=/multipart\/form-data/.test(contentType);
  const form=multipart || /application\/x-www-form-urlencoded/.test(contentType);
  let body:unknown=null;
- {
-  const limit=BODY_LIMIT;
-  if(Number(c.req.header('content-length'))>limit)return c.json({success:false,error:'本文が大きすぎます'},413);
-  const reader=c.req.raw.body?.getReader();
-  const chunks:Uint8Array[]=[];let size=0;
-  if(reader)while(true){
-   const part=await reader.read();if(part.done)break;
-   size+=part.value.byteLength;
-   if(size>limit){void reader.cancel();return c.json({success:false,error:'本文が大きすぎます'},413);}
-   chunks.push(part.value);
-  }
-  // 読み終えた元のストリームを置き換え、rawを読む既存の検証にも同じ本文を渡す。
-  reader?.releaseLock();
-  {
-   const bytes=new Uint8Array(size);let offset=0;
-   for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
-   chunks.length=0;
-   c.req.raw=new Request(c.req.raw,{body:bytes});
-   if(multipart){
-    const data=await new Response(bytes,{headers:{'content-type':c.req.header('content-type')!}}).formData().catch(()=>null);
-    body=data?Array.from(data,([key,value])=>({[key]:value})):null;
-   }else {
-    const text=new TextDecoder().decode(bytes);
-    if(form)body=Array.from(new URLSearchParams(text),([key,value])=>({[key]:value}));
-    else try{body=JSON.parse(text);}catch{body=null;}
-   }
-  }
+ if(Number(c.req.header('content-length'))>BODY_LIMIT)return c.json({success:false,error:'本文が大きすぎます'},413);
+ const reader=c.req.raw.body.getReader();
+ const chunks:Uint8Array[]=[];let size=0;
+ while(true){
+  const part=await reader.read();if(part.done)break;
+  size+=part.value.byteLength;
+  if(size>BODY_LIMIT){void reader.cancel();return c.json({success:false,error:'本文が大きすぎます'},413);}
+  chunks.push(part.value);
+ }
+ // 読み終えた元のストリームを置き換え、rawを読む既存の検証にも同じ本文を渡す。
+ reader.releaseLock();
+ const bytes=new Uint8Array(size);let offset=0;
+ for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+ chunks.length=0;
+ c.req.raw=new Request(c.req.raw,{body:bytes});
+ if(multipart){
+  const data=await new Response(bytes,{headers:{'content-type':c.req.header('content-type')!}}).formData().catch(()=>null);
+  body=data?Array.from(data,([key,value])=>({[key]:value})):null;
+ }else{
+  const text=new TextDecoder().decode(bytes);
+  if(form)body=Array.from(new URLSearchParams(text),([key,value])=>({[key]:value}));
+  else try{body=JSON.parse(text);}catch{body=null;}
  }
  if(containsInternalFriend(body))return c.json({success:false,error:'友だちが見つかりません'},404);
  body=null;

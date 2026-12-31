@@ -120,3 +120,20 @@ it('バイナリ本文のバイトを変えず下流へ渡す',async()=>{
  const response=await app.request('/api/images',{method:'POST',headers:{'content-type':'image/png'},body:bytes});
  expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
 });
+it.each([
+ ['/api/broadcast-message-assets/upload','video/mp4'],['/api/images','image/png'],['/api/rich-menus/a/image','image/jpeg'],['/api/chats/a/attachments/upload','application/pdf'],
+])('ファイルをそのまま受ける口 %s は、共通入口で読み込まずに流す',async(path,type)=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);
+ let received:ReadableStream|null=null;
+ app.post('*',c=>{received=c.req.raw.body;return c.json({ok:true});});
+ const request=new Request(`http://localhost${path}`,{method:'POST',headers:{'content-type':type,'content-length':String(150*1024*1024)},body:new Uint8Array([0,0,0,24])});
+ const original=request.body;
+ expect((await app.request(request)).status).toBe(200);
+ expect(received).toBe(original);
+});
+it.each([
+ ['/api/images','application/json'],['/api/images','application/octet-stream'],['/api/images','image/png; a=application/json'],['/api/action','image/png'],['/api/broadcast-message-assets/upload-sessions','video/mp4'],
+])('%s へ %s で送ったJSONは検査を通る',async(path,type)=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',c=>c.json({ok:true}));
+ expect((await app.request(path,{method:'POST',headers:{'content-type':type},body:'{"friendId":"deleted-customer:a"}'})).status).toBe(404);
+});
