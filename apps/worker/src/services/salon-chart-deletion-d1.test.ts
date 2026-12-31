@@ -5,6 +5,7 @@ import { moveHandoverFriend } from './account-handover-move.js';
 import { processPersonalDataRetention, RETENTION_POLICY_KEY } from './personal-data-retention.js';
 import { processTenantDataPurge } from './tenant-data-purge.js';
 import { deleteCustomerData, friendDeletionCondition } from './customer-data-deletion.js';
+import { customerRewardConditions } from './customer-reward-preservation.js';
 import { rollbackHandover, SALON_VISIT_CHART_CREATE_ACTION, salonChartAuditStatement, tenantScopeConditionFor, RETENTION_TABLES } from '@line-crm/db';
 let mf: Miniflare;
 let native: Awaited<ReturnType<Miniflare['getD1Database']>>;
@@ -34,6 +35,9 @@ const db = () => new Proxy(native, {
 const target = (kind: 'friend_data' | 'form_response') => ({ kind, id: kind === 'friend_data' ? friendId : submissionId,
   friendId, accountId: 'account', formId: 'form', lineUserId: `LINE-${friendId}` });
 const env = () => ({ DB: db(), IMAGES: { delete: remove } });
+const bucket = () => ({ delete: remove,
+  list: async ({ prefix = '' }: R2ListOptions = {}) => ({ objects: [...objects].filter(key => key.startsWith(prefix)).map(key => ({ key })), truncated: false }),
+}) as unknown as R2Bucket;
 
 describe('サロンカルテのD1削除と監査', () => {
   beforeAll(async () => {
@@ -258,8 +262,11 @@ describe('サロンカルテのD1削除と監査', () => {
   });
   it('全顧客削除条件と保持条件をD1で実行し、bind上限を守る',async()=>{
     const relations=JSON.parse(readFileSync(new URL('./customer-data-relations.json',import.meta.url),'utf8'));
+    const rewards=customerRewardConditions();
     for(const table of Object.keys(relations)) {
-      const condition=friendDeletionCondition(table); const count=condition.includes('?3')?3:1;
+      // 報酬の表は消さずに残すので、削除の条件ではなく、残す行を選ぶ条件を実行する。
+      const condition=rewards[table] ?? friendDeletionCondition(table);
+      const count=condition.includes('?3')?3:condition.includes('?1')?1:0;
       expect(count).toBeLessThan(100);
       await native.prepare(`SELECT rowid FROM "${table}" WHERE ${condition}`).bind(...[friendId,'LINE-'+friendId,'account'].slice(0,count)).all();
     }
@@ -335,11 +342,11 @@ describe('サロンカルテのD1削除と監査', () => {
     await native.prepare("UPDATE line_accounts SET tenant_id=? WHERE id='account'").bind(tenant).run();
     await photo('uploading','2999-01-01');
     await handover('account','purge-'+friendId);
-    expect((await processTenantDataPurge({...env(),IMAGES:{delete:remove} as unknown as R2Bucket})).failedTenants).toBeGreaterThan(0);
+    expect((await processTenantDataPurge({...env(),IMAGES:bucket()})).failedTenants).toBeGreaterThan(0);
     expect(await native.prepare('SELECT data_purged_at FROM tenants WHERE id=?').bind(tenant).first()).toMatchObject({data_purged_at:null});
     expect(await native.prepare('SELECT id FROM salon_visit_chart_photos WHERE friend_id=?').bind(friendId).first()).toBeTruthy();
     await native.prepare("UPDATE salon_visit_chart_photos SET purge_status='deleting' WHERE friend_id=?").bind(friendId).run();
-    await processTenantDataPurge({...env(),IMAGES:{delete:remove} as unknown as R2Bucket});
+    await processTenantDataPurge({...env(),IMAGES:bucket()});
     expect(objects.has(`private/salon-charts/${friendId}`)).toBe(false);
     for (const table of ['salon_friend_chart_notes','salon_visit_charts','salon_visit_chart_photos']) expect(await native.prepare(`SELECT * FROM ${table} WHERE friend_id=?`).bind(friendId).first()).toBeNull();
     expect(await native.prepare('SELECT id FROM media_file_scans WHERE id=?').bind('salon-'+scanId).first()).toBeNull();
