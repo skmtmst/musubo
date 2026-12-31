@@ -673,6 +673,7 @@ export type {
   OpsAnnouncementChannel,
   OpsAnnouncementStatus,
   OpsAnnouncement,
+  OpsNotifyEmail,
   OpsAnnouncementInput,
   OpsAudiencePreview,
   OpsNoticeLineAccount,

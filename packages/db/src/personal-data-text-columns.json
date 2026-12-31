@@ -564,7 +564,7 @@
   "operator_push_preferences": ["staff_id","kinds_json","quiet_start","quiet_end"],
   "operator_push_subscriptions": ["id","staff_id","endpoint","p256dh","auth","user_agent_label","created_at","last_success_at","last_error_code","revoked_at"],
   "operators": ["id","name","email","role","created_at","updated_at"],
-  "ops_inquiries": ["id","request_id","channel","company","name","email","topic","subject","body","body_hash","attachments","source","stage","priority","spam_reason","spam_at","thread_token","message_id","received_mail","first_replied_at","last_message_at","resolved_at","closed_at","created_at","updated_at"],
+  "ops_inquiries": ["id","request_id","channel","company","name","email","topic","subject","body","body_hash","attachments","source","stage","priority","spam_reason","spam_at","thread_token","message_id","received_mail","first_replied_at","last_message_at","resolved_at","closed_at","created_at","updated_at","follows_id"],
   "ops_inquiry_blocked_senders": ["email","created_at"],
   "ops_inquiry_drafts": ["inquiry_id","body","author_staff_id","updated_at"],
   "ops_inquiry_messages": ["id","inquiry_id","author_kind","author_staff_id","author_name","body","attachments","delivery","next_stage","attempted_at","message_id","created_at"],

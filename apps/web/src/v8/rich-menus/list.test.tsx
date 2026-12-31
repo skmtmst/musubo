@@ -102,6 +102,10 @@ vi.mock('@/lib/api', () => ({
 
 import RichMenusListV8 from './list'
 
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
+
 beforeEach(() => {
   document.documentElement.dataset.theme = 'v8'
   fixture.role = 'owner'

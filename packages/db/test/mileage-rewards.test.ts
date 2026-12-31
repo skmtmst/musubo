@@ -64,7 +64,7 @@ function setupSqlite() {
        (id, program_id, beneficiary_user_id, beneficiary_friend_id, entry_type, status,
         amount, reason, source, source_event_id, idempotency_key, metadata, occurred_at, created_at)
      VALUES ('grant-1', 'default', 'user-1', 'friend-1', 'grant', 'available',
-             1000, '初期付与', 'test', 'event-1', 'grant-1', '{"expiresAt":"2027-01-01T00:00:00.000Z"}',
+             1000, '初期付与', 'test', 'event-1', 'grant-1', '{"expiresAt":"2099-01-01T00:00:00.000Z"}',
              '2026-08-01T00:00:00.000Z', '2026-08-01T00:00:00.000Z')`,
   ).run();
   migratedSnapshot = db.serialize();

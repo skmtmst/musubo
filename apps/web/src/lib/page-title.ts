@@ -102,6 +102,7 @@ const DOCUMENT_ONLY_LABELS = [
   ['/ops/announcements', 'お知らせ（運営）'],
   ['/ops/audit', '監査ログ（運営）'],
   ['/ops/members', 'メンバー管理（運営）'],
+  ['/ops/notify-confirm', 'メールの宛先の確認'],
   ['/ops/invite', 'メンバーの招待（運営）'],
   ['/ops', '運営コンソール'],
   ...HQ_MENU_SECTIONS.flatMap((section) => section.items.map((item): [string, string] => [item.href, `${item.label}（統括）`])),

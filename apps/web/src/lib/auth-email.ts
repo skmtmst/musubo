@@ -158,7 +158,7 @@ export const CONFIGURED_CONTACT_URL = process.env.NEXT_PUBLIC_CONTACT_URL?.trim(
 export const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || null
 
 /** ログイン前に開ける画面。`app-shell` と `auth-guard` の両方がこれを見る（片方だけ足すと壊れる）。 */
-export const PUBLIC_AUTH_PATHS = ['/login', '/login/two-factor', '/login/two-factor/setup', '/staff/invite', '/staff/email-change', '/register', '/register/sent', '/register/complete', '/password/forgot', '/password/reset', '/ops/login', '/ops/invite', '/agency/login', '/agency/invite'] as const
+export const PUBLIC_AUTH_PATHS = ['/login', '/login/two-factor', '/login/two-factor/setup', '/staff/invite', '/staff/email-change', '/register', '/register/sent', '/register/complete', '/password/forgot', '/password/reset', '/ops/login', '/ops/invite', '/ops/notify-confirm', '/agency/login', '/agency/invite'] as const
 
 export function isPublicAuthPath(pathname: string | null | undefined): boolean {
   if (!pathname) return false

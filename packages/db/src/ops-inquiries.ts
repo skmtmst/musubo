@@ -22,6 +22,9 @@ export interface InquiryRow {
   stage: SupportStage;
   priority: SupportPriority;
   spam_reason: string | null;
+  sender_unverified: number;
+  follows_id: string | null;
+  follows_ticket_no: number | null;
   thread_token: string;
   message_id: string | null;
   received_mail: 'none' | 'sent' | 'failed';
@@ -53,7 +56,8 @@ export interface InquiryMessage {
 export const INQUIRY_SEND_TIMEOUT_MS = 5 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 
-const SELECT = `SELECT i.*, (SELECT COUNT(*) FROM ops_inquiry_messages m WHERE m.inquiry_id = i.id AND m.author_kind = 'ops') AS reply_count FROM ops_inquiries i`;
+const SELECT = `SELECT i.*, (SELECT COUNT(*) FROM ops_inquiry_messages m WHERE m.inquiry_id = i.id AND m.author_kind = 'ops') AS reply_count,
+  (SELECT f.ticket_no FROM ops_inquiries f WHERE f.id = i.follows_id AND f.spam_reason IS NULL) AS follows_ticket_no FROM ops_inquiries i`;
 
 export interface NewInquiry {
   /** 添付を先に保存する時に、置き場の名前に使った番号。 */
@@ -70,6 +74,10 @@ export interface NewInquiry {
   bodyHash: string;
   source: string | null;
   spamReason: string | null;
+  /** 差出人を電子署名で確かめられなかった。 */
+  senderUnverified?: boolean;
+  /** 続きかもしれない、前のお問い合わせ。 */
+  followsId?: string | null;
   messageId: string | null;
   droppedAttachments?: number;
 }
@@ -84,12 +92,12 @@ export async function createInquiry(db: D1Database, input: NewInquiry): Promise<
   const result = await db
     .prepare(`INSERT INTO ops_inquiries
                 (id, ticket_no, request_id, channel, company, name, email, topic, subject, body, body_hash, attachments, dropped_attachments, source,
-                 spam_reason, spam_at, thread_token, message_id, last_message_at, created_at, updated_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 spam_reason, spam_at, thread_token, message_id, last_message_at, created_at, updated_at, sender_unverified, follows_id)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT DO NOTHING`)
     .bind(id, ticketNo, input.requestId, input.channel, input.company, input.name, input.email, input.topic, input.subject,
       input.body, input.bodyHash, JSON.stringify(input.attachments ?? []), input.droppedAttachments ?? 0, input.source, input.spamReason, input.spamReason ? now : null,
-      crypto.randomUUID().replaceAll('-', ''), input.messageId, now, now, now)
+      crypto.randomUUID().replaceAll('-', ''), input.messageId, now, now, now, input.senderUnverified ? 1 : 0, input.followsId ?? null)
     .run();
   return result.meta?.changes ? getInquiry(db, id) : null;
 }
@@ -164,7 +172,7 @@ export async function listInquiryMessages(db: D1Database, inquiryId: string): Pr
 /** お客さまからの続き。対応が終わっていても「未対応」へ戻し、左のメニューの件数に出す。 */
 export async function addInquiryLeadMessage(
   db: D1Database,
-  input: { inquiryId: string; authorName: string; body: string; messageId: string; attachments: InquiryAttachment[]; droppedAttachments: number },
+  input: { inquiryId: string; authorName: string; body: string; messageId: string; attachments: InquiryAttachment[]; droppedAttachments: number; /** 同じ相手から、本物と確かめられた続きが来た。未確認の印を外す。 */ senderVerified?: boolean },
 ): Promise<boolean> {
   const id = crypto.randomUUID();
   const now = jstNow();
@@ -172,9 +180,9 @@ export async function addInquiryLeadMessage(
     db.prepare(`INSERT INTO ops_inquiry_messages (id, inquiry_id, author_kind, author_name, body, attachments, dropped_attachments, delivery, message_id, created_at)
                 VALUES (?, ?, 'lead', ?, ?, ?, ?, 'received', ?, ?) ON CONFLICT DO NOTHING`)
       .bind(id, input.inquiryId, input.authorName, input.body, JSON.stringify(input.attachments), input.droppedAttachments, input.messageId, now),
-    db.prepare(`UPDATE ops_inquiries SET stage = 'new', resolved_at = NULL, closed_at = NULL, last_message_at = ?, updated_at = ?
+    db.prepare(`UPDATE ops_inquiries SET stage = 'new', sender_unverified = CASE WHEN ? THEN 0 ELSE sender_unverified END, resolved_at = NULL, closed_at = NULL, last_message_at = ?, updated_at = ?
                  WHERE id = ? AND EXISTS (SELECT 1 FROM ops_inquiry_messages WHERE id = ?)`)
-      .bind(now, now, input.inquiryId, id),
+      .bind(input.senderVerified ? 1 : 0, now, now, input.inquiryId, id),
   ]);
   return Boolean(inserted.meta?.changes);
 }

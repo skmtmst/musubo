@@ -14,6 +14,10 @@ import { forgetPaymentConfirmMemory, readHeldPaymentConfirm, replacePaymentConfi
 import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { SettledPayments, SettledPaymentsDrawer } from './settled-payments'
 
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
+
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const lost = () => { throw new TypeError('Failed to fetch') }
 const record = (over: Partial<AffiliateSettlementRecord> = {}): AffiliateSettlementRecord => ({
