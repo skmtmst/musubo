@@ -626,7 +626,7 @@ documentResponse('/api/liff/restaurant/availability/week','get',{
 });
 const hours = {type:'array',minItems:7,maxItems:7,items:{type:'object',required:['weekday','periods'],properties:{weekday:{type:'integer',minimum:0,maximum:6},periods:{type:'array',items:{type:'object',required:['opensAt','closesAt'],properties:{opensAt:string,closesAt:string}}}}}};
 api9Paths['/api/restaurant-test/opening-hours']={
-  get:operation('営業時間と遅刻の案内を読む',[],undefined,{account_id:string,storeId:string}),
+  get:operation('営業時間と遅刻の案内を読む。空の週は多くの場合 unavailable（取得できない状態）であり、全曜日の定休を表すものではない',[],undefined,{account_id:string,storeId:string}),
   put:operation('営業時間と遅刻の案内を版付きで保存。lateArrivalPolicy省略なら維持、nullなら解除',[],{type:'object',required:['storeId','hours','expectedVersion'],properties:{storeId:string,hours,expectedVersion:integer,lateArrivalPolicy:{...lateArrivalPolicy,type:['object','null']}}},{account_id:string})
 };
 documentResponse('/api/restaurant-test/opening-hours','get',{type:'object',required:['storeId','hours','hoursStatus','version','updatedBy','updatedAt'],properties:{storeId:string,hoursStatus:{type:'string',enum:['available','closed','temporarily_closed','permanently_closed','unavailable','unconfigured']},googleStatus:{type:['string','null'],enum:['connected','pending_location','expired','no_permission','disconnected',null]},hours:{...hours,type:['array','null']},version:integer,updatedBy:{type:['string','null']},updatedAt:{type:['string','null']},lateArrivalPolicy:{...lateArrivalPolicy,type:['object','null']}}});

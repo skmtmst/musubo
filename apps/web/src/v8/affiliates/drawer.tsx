@@ -1,4 +1,5 @@
 'use client'
+import { isResponseArray } from '@/lib/api/response-shapes'
 import { DetailContent, DetailField, DetailSection, DetailInlineEdit, DetailNumber, DetailSectionTitle } from '@/components/shared/detail-content'
 
 import { describeApiFailure } from '@/components/shared/api-error-message'
@@ -155,7 +156,7 @@ export default function AffiliateDrawer({
       ])
       if (!isCurrent(id, gen)) return
       setReport(reportRes.success ? asReportV2(reportRes.data) : null)
-      setLinks(linksRes.success && Array.isArray(linksRes.data) ? (linksRes.data as unknown as AffiliateLink[]) : [])
+      setLinks(linksRes.success && isResponseArray(linksRes.data) ? (linksRes.data as unknown as AffiliateLink[]) : [])
       if (!reportRes.success || !linksRes.success) setError(true)
     } catch {
       if (isCurrent(id, gen)) setError(true)
@@ -186,7 +187,7 @@ export default function AffiliateDrawer({
     try {
       const res = await api.affiliates.journeys(id, { limit: JOURNEY_PAGE_SIZE })
       if (!isCurrent(id, gen)) return
-      if (res.success && Array.isArray(res.data)) {
+      if (res.success && isResponseArray(res.data)) {
         setJourneys(res.data)
         journeyCursor.current = res.nextCursor ?? null
         setJourneyMore(Boolean(res.nextCursor))
@@ -207,7 +208,7 @@ export default function AffiliateDrawer({
     try {
       const res = await api.affiliates.journeys(id, { limit: JOURNEY_PAGE_SIZE, beforeAt: cursor.beforeAt, beforeId: cursor.beforeId })
       if (!isCurrent(id, gen)) return
-      if (res.success && Array.isArray(res.data)) {
+      if (res.success && isResponseArray(res.data)) {
         setJourneys((prev) => {
           const seen = new Set(prev.map((j) => j.friendId))
           return [...prev, ...res.data.filter((j) => !seen.has(j.friendId))]
@@ -235,7 +236,7 @@ export default function AffiliateDrawer({
     try {
       const res = await api.affiliates.settlementPreview(accountId, period)
       if (!isCurrent(id, gen)) return
-      if (!res.success || !Array.isArray(res.data.affiliates)) {
+      if (!res.success || !isResponseArray(res.data.affiliates)) {
         setSettlementState('error')
         return
       }

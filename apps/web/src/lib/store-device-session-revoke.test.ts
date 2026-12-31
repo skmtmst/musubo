@@ -145,3 +145,14 @@ it('旧Workerが対象照合に未対応なら自動POSTせず新しいログイ
   expect(fetcher.mock.calls.every(args=>String(args[0]).endsWith('/api/auth/session'))).toBe(true)
   expect(getStoreDevicePendingLogout()).toBe(true)
 })
+
+it.each([200,401,403,503])('対象を指定した終了要求の応答 %s で待ちの印を更新する',async(status)=>{
+  const fetcher=vi.fn(async()=>new Response('{}',{status}));
+  vi.stubGlobal('fetch',fetcher);
+  const success=status===200||status===401;
+  expect(await revokeStoreDeviceServerSession()).toBe(success);
+  expect(fetcher).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/api/auth/logout?sessionTarget='+'a'.repeat(64)),expect.objectContaining({method:'POST',credentials:'include',body:'{}'}));
+  expect(getStoreDevicePendingLogout()).toBe(!success);
+  expect(localStorage.getItem('lh_store_device_revoke_target')).toBe(success?null:'a'.repeat(64));
+  expect(localStorage.getItem('lh_store_device_locked')).toBe('manual');
+});
