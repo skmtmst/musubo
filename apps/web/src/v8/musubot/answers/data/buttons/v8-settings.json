@@ -78,7 +78,6 @@
 ]},
 {"screens":["/settings/connections"],"buttons":[
 {"id":"bafbdf497b1","revision":"1e329986","label":"閉じる","place":"設定の「連携」の Shopify の窓","what":"保存せずに窓を閉じます。","after":"選び直した内容は残りません。"},
-{"id":"b81a97d75d7","revision":"b85d6fa9","label":"解除する","place":"Shopify の連携を解除する確認の窓","what":"お店の Shopify とのつながりを切ります。","after":"LINE のショッピングがすぐ見られなくなります。商品と注文は Shopify に残ります。","undo":"一部だけ戻せる","warning":"お客さまが保存したお届け先は消え、つなぎ直しても戻りません。"},
 {"id":"b62b90ea7aa","revision":"4c9ee7f0","label":"連携を解除する","what":"お店とサービスの連携を解除します。","undo":"戻せない"},
 {"id":"baf795d679c","revision":"1e329986","label":"保存する","place":"設定の「連携」の Shopify の窓","what":"LINE のショッピングを公開するかと、見せる商品を保存します。","after":"すぐお客さまの画面に反映されます。","undo":"戻せる"},
 {"id":"b8e9f114cb3","revision":"1e329986","label":"Shopify を開く","place":"設定の「連携」の Shopify の窓","what":"お店の Shopify を開いて、つなぎ始めます。","after":"ログインと承認が済むと、この画面に戻ります。"},
