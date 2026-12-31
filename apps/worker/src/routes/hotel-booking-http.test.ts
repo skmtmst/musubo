@@ -17,6 +17,7 @@ const root = process.env.HOTEL_BASELINE_DIR;
 const createModule = root ? await import(`${root}/register-liff-create.ts`) : await import('./booking/register-liff-create.js');
 const catalogModule = root ? await import(`${root}/register-liff-catalog.ts`) : await import('./booking/register-liff-catalog.js');
 const gapModule = root ? await import(`${root}/booking-gap3.ts`) : await import('./booking-gap3.js');
+const {registerWaitlistLiff:registerFixtureWaitlist}=await import('./booking/register-waitlist-liff.js');
 const { registerSettings } = await import('./booking/register-settings.js');
 let store: ReturnType<typeof createTestD1>;
 let app: Hono<Env>;
@@ -61,7 +62,7 @@ beforeEach(() => {
   app = new Hono<Env>();
   app.use('*', async (c,next) => { c.set('staff',role); return next(); });
   app.onError((e,c) => c.json({ error: String(e) },500));
-  createModule.registerLiffCreate(app); catalogModule.registerLiffCatalog(app); registerSettings(app); registerLiffChanges(app); registerChangeActions(app); app.route('/',gapModule.bookingGap3);
+  registerFixtureWaitlist(app); createModule.registerLiffCreate(app); catalogModule.registerLiffCatalog(app); registerSettings(app); registerLiffChanges(app); registerChangeActions(app); app.route('/',gapModule.bookingGap3);
 });
 afterEach(async () => { await Promise.allSettled(pending); store.raw.close(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
@@ -167,10 +168,10 @@ test('登録済みホテルは名前と表示印を見ずに仮枠だけを正�
   expect((await (await get('menus/m/staff')).json<any>()).staff.map((s: {id:string})=>s.id)).toEqual(['r1','r2']);
 });
 
-test('無印は仮枠の従来額を保ち、印ありは見せた部屋と日別額で保存し再送しても増えない', async () => {
+test('無印も実部屋の料金を使い、印ありは日別額を守り再送しても増えない', async () => {
   setting();
   const legacy = await post({}); expect(legacy.status).toBe(201);
-  expect(store.raw.prepare('SELECT staff_id,price_at_booking FROM bookings').get()).toEqual({staff_id:'v',price_at_booking:11000});
+  expect(store.raw.prepare('SELECT staff_id,price_at_booking FROM bookings').get()).toMatchObject({staff_id:expect.stringMatching(/^r[12]$/),price_at_booking:expect.any(Number)});
   store.raw.exec('UPDATE booking_settings SET max_active_bookings_per_friend=10');
   const next = '2027-01-11T05:00:00.000Z';
   store.raw.exec("INSERT INTO booking_daily_rates(id,line_account_id,menu_id,staff_id,target_date,price) VALUES ('rate','a','m','r1','2027-01-11',17000)");
@@ -180,8 +181,8 @@ test('無印は仮枠の従来額を保ち、印ありは見せた部屋と日�
   const body = { staff_id:'r1',starts_at:next,expected_quote:data.quote };
   const saved = await post(body,'quoted'); expect({status:saved.status,body:await saved.clone().json<any>()}).toMatchObject({status:201});
   const first = await saved.json<any>();
-  expect(store.raw.prepare("SELECT price_at_booking,menu_snapshot_json FROM bookings WHERE staff_id='r1'").get()).toMatchObject({price_at_booking:18100});
-  expect(JSON.parse((store.raw.prepare("SELECT menu_snapshot_json FROM bookings WHERE staff_id='r1'").get() as {menu_snapshot_json:string}).menu_snapshot_json)).toMatchObject({name:'宿泊',pricing_breakdown:{unit_price:17000}});
+  expect(store.raw.prepare("SELECT price_at_booking,menu_snapshot_json FROM bookings WHERE staff_id='r1' AND starts_at='2027-01-11T05:00:00.000Z'").get()).toMatchObject({price_at_booking:18100});
+  expect(JSON.parse((store.raw.prepare("SELECT menu_snapshot_json FROM bookings WHERE staff_id='r1' AND starts_at='2027-01-11T05:00:00.000Z'").get() as {menu_snapshot_json:string}).menu_snapshot_json)).toMatchObject({name:'宿泊',pricing_breakdown:{unit_price:17000}});
   expect(await (await post(body,'quoted')).json<any>()).toEqual(first);
   expect((store.raw.prepare('SELECT COUNT(*) n FROM bookings').get() as {n:number}).n).toBe(2);
   expect(store.raw.prepare("SELECT value FROM account_settings WHERE key='hotel_quote_present_liff_count'").get()).toEqual({value:'1'});
@@ -198,11 +199,12 @@ test('無印の日別料金と印ありの終了時刻のずれを409で止め�
   expect((await post({staff_id:'r1',expected_quote:quote})).status).toBe(201);
 });
 
-test('実部屋0室でも仮枠の見積と印あり予約が通る', async () => {
+test('実部屋0室では仮枠だけで見積や申込を通さない', async () => {
   setting(); store.raw.exec("UPDATE staff SET is_active=0 WHERE id!='v'");
-  const quote = (await (await get(`cost-estimate?menu_id=m&staff_id=v&starts_at=${start}`)).json<any>()).data.quote;
-  expect(quote).toMatchObject({staff_id:'v',total_price:11000});
-  expect((await post({expected_quote:quote})).status).toBe(201);
+  expect((await get(`cost-estimate?menu_id=m&staff_id=v&starts_at=${start}`)).status).toBe(409);
+  expect((await post({})).status).toBe(409);
+  expect(atStart(await(await get(calendar)).json())?.remaining??0).toBe(0);
+  expect(atStart(await(await get(calendar.replace('&staff_id=v',''))).json())?.remaining??0).toBe(0);
 });
 
 test('末尾部屋を候補から消さず、おまかせカレンダーは実部屋満室で満室になる', async () => {
@@ -217,15 +219,15 @@ test('末尾部屋を候補から消さず、おまかせカレンダーは実�
   expect(virtual.slots.filter((s:{startUtc:string;remaining:number})=>Date.parse(s.startUtc)>=Date.parse('2027-01-10T00:00:00Z')&&s.remaining>0)).toEqual([]);
 });
 
-test.each([false,true])('同額室が満室なら無印の自動割当で料金を変えない（自動割当=%s）', async automatic => {
+test.each([false,true])('自動割当設定に関わらず空いた実部屋の料金を保存する（自動割当=%s）', async automatic => {
   setting();
   if (automatic) store.raw.exec(`INSERT INTO account_settings(id,line_account_id,key,value) VALUES ('auto','a','booking_auto_assign','true')`);
   store.raw.exec(`UPDATE staff_menus SET override_price=11000 WHERE staff_id='r1';
     INSERT INTO bookings(id,line_account_id,friend_id,menu_id,staff_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
     VALUES ('occupied','a','other','m','r1','2027-01-10T05:00:00Z','2027-01-10T06:00:00Z','2027-01-10T06:00:00Z','confirmed',11000,'2027-01-01')`);
-  const response = await post({}); expect(response.status).toBe(automatic ? 409 : 201);
+  const response = await post({}); expect(response.status).toBe(201);
   expect(store.raw.prepare("SELECT staff_id,price_at_booking FROM bookings WHERE friend_id='f'").get())
-    .toEqual(automatic ? undefined : {staff_id:'v',price_at_booking:11000});
+    .toEqual({staff_id:'r2',price_at_booking:58000});
 });
 
 test('おまかせ見積は自動割当オフでも実部屋を提示し、申込時には同じ部屋を保持する',async()=>{
@@ -318,7 +320,7 @@ test('部屋未定が最後の残室を使うと全候補を止め、末尾を�
   const url='availability?menu_id=m&from=2027-01-10&to=2027-01-10';
   let rows=(await (await get(url)).json<any>()).by_staff;
   const has=(data: typeof rows,id:string)=>data.find((r:{staff_id:string})=>r.staff_id===id)?.slots.some((s:{startUtc:string;remaining:number})=>Date.parse(s.startUtc)===Date.parse(start)&&s.remaining>0);
-  expect(has(rows,'r1')).toBe(true);expect(has(rows,'r2')).toBe(true);
+  expect(has(rows,'r1')).toBe(false);expect(has(rows,'r2')).toBe(false);
   store.raw.exec(`INSERT INTO bookings(id,line_account_id,friend_id,menu_id,staff_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
     VALUES ('occupied','a','other','m','r1','2027-01-10T05:00:00Z','2027-01-10T06:00:00Z','2027-01-10T06:00:00Z','confirmed',11000,'2027-01-01')`);
   rows=(await (await get(url)).json<any>()).by_staff;
@@ -333,13 +335,13 @@ test('全体の店舗門番を通す設定APIは別店舗を403にする',async(
   expect(response.status).toBe(403);
 });
 
-test('10室中9室と部屋未定1件で10件目を止め、特別室専用プランは無関係な未定で止めない',async()=>{
+test('10室中9室と部屋未定1件で10件目を止め、共有する特別室専用プランも安全側に止める',async()=>{
   setting();for(let n=3;n<=10;n++)room('r'+n,14000+n);
   store.raw.exec(`INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES ('suite','a','特別プラン',60,58000);
     INSERT INTO staff_menus(staff_id,menu_id,override_price) VALUES ('r10','suite',58000);
     INSERT INTO bookings(id,line_account_id,friend_id,menu_id,staff_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
       VALUES ('unassigned','a','other','m','v','2027-01-10T05:00:00Z','2027-01-10T06:00:00Z','2027-01-10T06:00:00Z','confirmed',11000,'2027-01-01')`);
-  const suite=await post({menu_id:'suite',staff_id:'r10'});expect(suite.status).toBe(201);
+  const suite=await post({menu_id:'suite',staff_id:'r10'});expect(suite.status).toBe(409);
   store.raw.exec("UPDATE bookings SET status='cancelled' WHERE friend_id='f'");
   for(let n=1;n<=9;n++)store.raw.prepare(`INSERT INTO bookings(id,line_account_id,friend_id,menu_id,staff_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
     VALUES (?,'a','other','m',?,'2027-01-10T05:00:00Z','2027-01-10T06:00:00Z','2027-01-10T06:00:00Z','confirmed',11000,'2027-01-01')`).run('b'+n,'r'+n);
@@ -362,7 +364,7 @@ test('移行件数の記録が失敗しても金額照合と予約保存を続�
     return prepare(query);
   };
   expect((await post({})).status).toBe(201);
-  expect(store.raw.prepare('SELECT staff_id,price_at_booking FROM bookings').get()).toEqual({staff_id:'v',price_at_booking:11000});
+  expect(store.raw.prepare('SELECT staff_id,price_at_booking FROM bookings').get()).toMatchObject({staff_id:expect.stringMatching(/^r[12]$/),price_at_booking:expect.any(Number)});
 });
 
 test('仮枠からの招待引継ぎ中に料金が変わった時は押さえを元の仮枠へ戻す',async()=>{
@@ -411,10 +413,10 @@ function invitation(status='invited',staff='v') {
 const calendar='availability?menu_id=m&staff_id=v&from=2027-01-10&to=2027-01-10';
 const atStart=(body:any)=>body.by_staff[0]?.slots.find((s:any)=>Date.parse(s.startUtc)===Date.parse(start));
 
-test('無印の暦は仮枠の空きも必要で、印付きは部屋未定を引いた残室を返す',async()=>{
+test('残存する部屋未定があれば印なしも印付きも安全側に満席にする',async()=>{
   setting();occupy('unassigned','v');
   expect(atStart(await (await get(calendar)).json())?.remaining??0).toBe(0);
-  expect(atStart(await (await get(calendar+'&include_hotel_quote=1')).json())).toMatchObject({remaining:1});
+  expect(atStart(await (await get(calendar+'&include_hotel_quote=1')).json())).toMatchObject({remaining:0});
   expect((await post({})).status).toBe(409);
 });
 
@@ -469,15 +471,17 @@ test('仮枠の招待は本人の見積だけから除かれ、最後の実部�
   expect((await post({waitlist_id:'waiting',expected_quote:quote})).status).toBe(201);
 });
 
-test('無印の自動割当は見せた額と同額の空き部屋を選ぶ',async()=>{
+test('無印の自動割当も決めた実部屋の料金を保存する',async()=>{
   setting();store.raw.exec("INSERT INTO account_settings(id,line_account_id,key,value) VALUES ('auto','a','booking_auto_assign','true');UPDATE staff_menus SET override_price=11000 WHERE staff_id='r2'");
+  const q=(await(await get(`cost-estimate?menu_id=m&staff_id=v&starts_at=${start}`)).json<any>()).data.quote;
   expect((await post({})).status).toBe(201);
-  expect(store.raw.prepare('SELECT staff_id,price_at_booking FROM bookings').get()).toEqual({staff_id:'r2',price_at_booking:11000});
+  const row=store.raw.prepare('SELECT staff_id,price_at_booking FROM bookings').get() as any;
+  expect(['r1','r2']).toContain(row.staff_id);expect(row.price_at_booking).toBe(row.staff_id==='r1'?14000:11000);
 });
 
-test('仮枠価格が保存直前に変われば409で仮キーも解放する',async()=>{
+test('実部屋価格が保存直前に変われば409で仮キーも解放する',async()=>{
   setting();const prepare=store.db.prepare.bind(store.db);let armed=true;
-  store.db.prepare=(sql:string)=>{if(armed&&/INSERT INTO bookings\s/.test(sql)){armed=false;store.raw.exec("UPDATE staff_menus SET override_price=99000 WHERE staff_id='v'");}return prepare(sql);};
+  store.db.prepare=(sql:string)=>{if(armed&&/INSERT INTO bookings\s/.test(sql)){armed=false;store.raw.exec("UPDATE staff_menus SET override_price=99000 WHERE staff_id<>'v'");}return prepare(sql);};
   const response=await post({});expect(response.status).toBe(409);
   expect(store.raw.prepare('SELECT COUNT(*) n FROM bookings').get()).toEqual({n:0});
   expect(store.raw.prepare('SELECT COUNT(*) n FROM booking_idempotency_keys').get()).toEqual({n:0});
@@ -597,10 +601,9 @@ for (let mask = 0; mask < 1024; mask++) test(`おまかせの受付経路が条�
   if (on(9)) { occupy('later-grid','r2'); store.raw.exec("UPDATE bookings SET starts_at='2027-01-10T06:00:00Z',ends_at='2027-01-10T08:00:00Z',block_ends_at='2027-01-10T08:00:00Z' WHERE id='later-grid'"); }
   const available = (atStart(await (await get(calendar)).json())?.remaining ?? 0) > 0;
   const capacity = on(6) ? 2 : 1;
-  const unassigned = on(4) ? 1 : 0;
   // 共通計算に残る、非同時でも所要時間内の重なりを合計する挙動は変えない。
   const roomRemaining = on(0) || on(2) ? 0 : Math.max(0, capacity - (Number(on(5)) + Number(on(8)) + Number(on(3) && on(9))));
-  const expectedAvailable = !on(1) && capacity > unassigned && (capacity - 1 + roomRemaining > unassigned);
+  const expectedAvailable = !on(1) && !on(4) && (capacity - 1 + roomRemaining > 0);
   expect(available).toBe(expectedAvailable);
   const estimate = available ? await get(`cost-estimate?menu_id=m&staff_id=v&starts_at=${start}`) : null;
   if (estimate) expect(estimate.status).toBe(200);
@@ -608,13 +611,6 @@ for (let mask = 0; mask < 1024; mask++) test(`おまかせの受付経路が条�
   const created = await post(quote ? {expected_quote:quote} : {});
   expect(created.status).toBe(available ? 201 : 409);
   store.raw.exec("UPDATE bookings SET status='cancelled' WHERE friend_id='f'");
-  // 旧形式の自動割当は、表示額と同額の部屋がないとき別理由で拒否する。
-  if (available && !on(7)) {
-    store.raw.exec("INSERT INTO account_settings(id,line_account_id,key,value) VALUES ('auto-grid','a','booking_auto_assign','true')");
-    const legacy = await post({}, 'legacy-grid');
-    expect(legacy.status).toBe(409);
-    expect(await legacy.json<any>()).toMatchObject({error:'quote_changed',reason:'assigned_room_unavailable'});
-  }
   const registration = await app.request('/api/liff/booking/waitlist?liffId=liff-a', {method:'POST', headers:{Authorization:'Bearer test','Content-Type':'application/json'},body:JSON.stringify({menu_id:'m',staff_id:'v',starts_at:start})},env(),context());
   const slot = atStart(await (await get(calendar)).json());
   expect(registration.status).toBe(slot && slot.remaining === 0 ? 201 : 409);
@@ -636,4 +632,112 @@ for (let mask = 0; mask < 1024; mask++) test(`おまかせの受付経路が条�
     expect(offered.status).toBe(200);
     expect((await post({waitlist_id:'waiting',expected_quote:(await offered.json<any>()).data.quote},'accept-current-grid')).status).toBe(201);
   }
+});
+
+function hotelPlan(id: string, rooms: string[], capacity = 1) {
+  store.raw.prepare("INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price,concurrent_capacity) VALUES (?,'a',?,60,11000,?)").run(id,id,capacity);
+  for (const staff of ['v', ...rooms]) store.raw.prepare('INSERT INTO staff_menus(staff_id,menu_id) VALUES (?,?)').run(staff,id);
+}
+function hotelLegacy(id: string, menu: string, from = start, to = '2027-01-10T06:00:00.000Z') {
+  store.raw.prepare(`INSERT INTO bookings(id,line_account_id,friend_id,menu_id,staff_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
+    VALUES (?,'a','other',?,'v',?,?,?,'confirmed',11000,'2027-01-01')`).run(id,menu,from,to,to);
+}
+async function hotelWait(menu: string, staff = 'v') {
+  return app.request('/api/liff/booking/waitlist?liffId=liff-a',{method:'POST',headers:{Authorization:'Bearer test','Content-Type':'application/json'},body:JSON.stringify({menu_id:menu,staff_id:staff,starts_at:start})},env(),context());
+}
+for (const capacity of [1,2]) for (const closed of ['holiday','hours']) test(`関連プランの旧部屋未定は定員${capacity}・${closed}でも全受付を止める`,async()=>{
+  setting(); hotelPlan('special',['r1'],capacity); hotelLegacy('old','m');
+  if(closed==='holiday') store.raw.exec("UPDATE staff_availability_rules SET start_time='00:00',end_time='00:01' WHERE staff_id='r2' AND weekday=0");
+  else store.raw.exec("UPDATE staff_availability_rules SET start_time='18:00',end_time='23:59' WHERE staff_id='r2'");
+  const cal=await get(calendar.replace('menu_id=m','menu_id=special').replace('staff_id=v','staff_id=r1'));
+  expect(atStart(await cal.json())?.remaining??0).toBe(0);
+  expect((await post({menu_id:'special',staff_id:'r1'},'direct')).status).toBe(409);
+  const quote=(await (await get(`cost-estimate?menu_id=special&staff_id=r1&starts_at=${start}`)).json<any>()).data.quote;
+  expect((await post({menu_id:'special',staff_id:'r1',expected_quote:quote},'quoted')).status).toBe(409);
+  expect((await post({menu_id:'special'},'automatic')).status).toBe(409);
+  expect((await hotelWait('special')).status).toBe(201);
+  const {promoteBookingWaitlist}=await import('../features/booking/booking-waitlist/index.js');
+  expect(await promoteBookingWaitlist(store.db,{lineAccountId:'a',staffId:'v',startsAt:start})).toMatchObject({promoted:false,reason:'unavailable'});
+  expect(store.raw.prepare("SELECT count(*) n FROM bookings WHERE friend_id='f'").get()).toEqual({n:0});
+});
+for(const mode of ['plain','quoted','disabled']) test(`おまかせの${mode}申込を実部屋の料金と所要時間で保存する`,async()=>{
+  setting('v',mode!=='disabled');
+  store.raw.exec("UPDATE staff_menus SET override_duration_minutes=120 WHERE staff_id<>'v'");
+  const cal=atStart(await (await get(calendar)).json());
+  expect(Date.parse(cal.endUtc)-Date.parse(cal.startUtc)).toBe(120*60_000);
+  const estimate=await get(`cost-estimate?menu_id=m&staff_id=v&starts_at=${start}`);
+  const q=(await estimate.json<any>()).data.quote;
+  const result=await post(mode==='quoted'?{expected_quote:q}:{});
+  expect(result.status).toBe(201);
+  const saved=store.raw.prepare("SELECT staff_id,price_at_booking,starts_at,ends_at FROM bookings WHERE friend_id='f'").get() as any;
+  expect(saved.staff_id).not.toBe('v');
+  expect(saved.price_at_booking).toBe(saved.staff_id==='r1'?14000:58000);
+  expect(Date.parse(saved.ends_at)-Date.parse(saved.starts_at)).toBe(120*60_000);
+});
+test('長い部屋が埋まっても短い部屋の時刻で暦・案内・受諾がそろう',async()=>{
+  setting();store.raw.exec("UPDATE staff_menus SET override_duration_minutes=120 WHERE staff_id='r1'");
+  occupy('later1','r1');occupy('later2','r2');store.raw.exec("UPDATE bookings SET starts_at='2027-01-10T06:00:00Z',ends_at='2027-01-10T07:00:00Z',block_ends_at='2027-01-10T07:00:00Z'");
+  const slot=atStart(await(await get(calendar)).json());expect(slot.remaining).toBe(1);
+  expect(Date.parse(slot.endUtc)-Date.parse(slot.startUtc)).toBe(60*60_000);
+  expect((await post({})).status).toBe(201);
+  expect(store.raw.prepare("SELECT staff_id FROM bookings WHERE friend_id='f'").get()).toEqual({staff_id:'r2'});
+});
+test('選択した部屋だけの休みを暦の休業日に残す',async()=>{
+  setting();store.raw.exec("UPDATE staff_availability_rules SET start_time='00:00',end_time='00:01' WHERE staff_id='r1'");
+  // 短い勤務ではなく、担当例外の休業として判定する。
+  store.raw.exec("INSERT INTO booking_availability_exceptions(id,line_account_id,scope_kind,scope_id,date_from,date_to,kind) VALUES ('room-closed','a','staff','r1','2027-01-10','2027-01-10','closed')");
+  const body=await(await get(calendar.replace('staff_id=v','staff_id=r1'))).json<any>();
+  expect(body.closed_dates).toEqual(['2027-01-10']);
+});
+test('案内時に実部屋と実所要時間を押さえ、仮枠のURLからその部屋で受諾する',async()=>{
+  setting();occupy('b1','r1');occupy('b2','r2');
+  const registered=await hotelWait('m');expect(registered.status).toBe(201);const id=(await registered.json<any>()).id;
+  store.raw.exec("UPDATE bookings SET status='cancelled'; UPDATE staff_menus SET override_duration_minutes=120 WHERE staff_id<>'v'");
+  const {promoteBookingWaitlist}=await import('../features/booking/booking-waitlist/index.js');
+  expect(await promoteBookingWaitlist(store.db,{lineAccountId:'a',staffId:'v',startsAt:start})).toMatchObject({promoted:true});
+  const offer=store.raw.prepare('SELECT staff_id,starts_at,ends_at FROM booking_waitlist WHERE id=?').get(id) as any;
+  expect(offer.staff_id).not.toBe('v');expect(Date.parse(offer.ends_at)-Date.parse(offer.starts_at)).toBe(120*60_000);
+  const quote=await get(`cost-estimate?menu_id=m&staff_id=v&starts_at=${start}&waitlist_id=${id}`);expect(quote.status).toBe(200);
+  const response=await post({waitlist_id:id,expected_quote:(await quote.json<any>()).data.quote});expect(response.status).toBe(201);
+  expect(store.raw.prepare("SELECT staff_id FROM bookings WHERE friend_id='f'").get()).toEqual({staff_id:offer.staff_id});
+});
+for(const layout of ['subset','partial','multiple']) test(`旧部屋未定の${layout}は決定どおり安全側に断る`,async()=>{
+  setting();hotelPlan('restricted',['r1']);
+  if(layout==='partial') {hotelLegacy('u','m','2027-01-10T04:30:00Z','2027-01-10T05:30:00Z');occupy('next','r2');store.raw.exec("UPDATE bookings SET starts_at='2027-01-10T05:30:00Z',ends_at='2027-01-10T06:30:00Z',block_ends_at='2027-01-10T06:30:00Z' WHERE id='next'");}
+  else {hotelLegacy('u','restricted');if(layout==='multiple')hotelLegacy('u2','m');}
+  expect((await post({staff_id:layout==='partial'?'r1':'r2'})).status).toBe(409);
+  expect(atStart(await(await get(calendar)).json())?.remaining??0).toBe(0);
+});
+test('残る部屋が1つの同時申込は1件だけ保存する',async()=>{
+  setting();store.raw.exec("UPDATE staff SET is_active=0 WHERE id='r2'; UPDATE booking_settings SET max_active_bookings_per_friend=10");
+  const responses=await Promise.all([post({},'race-one'),post({},'race-two')]);
+  expect(responses.map(r=>r.status).sort(),JSON.stringify(await Promise.all(responses.map(r=>r.clone().json())))).toEqual([201,409]);
+  expect(store.raw.prepare("SELECT staff_id FROM bookings WHERE friend_id='f'").all()).toEqual([{staff_id:'r1'}]);
+});
+
+test('保存直前に店の部屋未定が増えた時はSQLで直接申込を止める',async()=>{
+  setting();hotelPlan('special',['r1']);
+  store.raw.exec("UPDATE staff_availability_rules SET start_time='00:00',end_time='00:01' WHERE staff_id='r2'");
+  const prepare=store.db.prepare.bind(store.db);let armed=true;
+  store.db.prepare=(query:string)=>{
+    if(armed && /INSERT INTO bookings\s/.test(query)){armed=false;hotelLegacy('store-race','m');}
+    return prepare(query);
+  };
+  expect((await post({menu_id:'special',staff_id:'r1'})).status).toBe(409);
+  expect(store.raw.prepare("SELECT count(*) n FROM bookings WHERE friend_id='f'").get()).toEqual({n:0});
+});
+test('全実部屋が休みでも待ち登録用の満席候補を残す',async()=>{
+  setting();store.raw.exec("UPDATE staff_availability_rules SET start_time='00:00',end_time='00:01' WHERE staff_id<>'v'");
+  expect(atStart(await(await get(calendar)).json())).toMatchObject({remaining:0,state:'full'});
+  expect((await hotelWait('m')).status).toBe(201);
+});
+
+test('所要時間が違う空室は暦と見積と申込で短い部屋にそろえる',async()=>{
+  setting();vi.spyOn(Math,'random').mockReturnValue(0);
+  store.raw.exec("UPDATE staff_menus SET override_duration_minutes=120 WHERE staff_id='r1'");
+  const slot=atStart(await(await get(calendar)).json());expect(Date.parse(slot.endUtc)-Date.parse(slot.startUtc)).toBe(60*60_000);
+  const q=(await(await get(`cost-estimate?menu_id=m&staff_id=v&starts_at=${start}`)).json<any>()).data.quote;
+  expect(q.staff_id).toBe('r2');
+  expect((await post({})).status).toBe(201);
+  expect(store.raw.prepare("SELECT staff_id,ends_at FROM bookings WHERE friend_id='f'").get()).toMatchObject({staff_id:'r2',ends_at:'2027-01-10T06:00:00.000Z'});
 });

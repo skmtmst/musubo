@@ -32,25 +32,25 @@ test('部屋未定で残室を使い切ると止まり、自予約除外と無�
   expect(capacity('suite',undefined,undefined,'suite')).toBe(true);
 });
 
-test('連続する部屋未定2件を同時刻の2件として数えず末尾部屋も通す',()=>{
+test('連続する部屋未定が残る間は関連する部屋を安全側に断る',()=>{
   booking('u1','v','2027-01-10T00:00:00Z','2027-01-10T12:00:00Z');
   booking('u2','v','2027-01-10T12:00:00Z','2027-01-11T00:00:00Z');
   booking('r1','r1');
-  expect(capacity('r3')).toBe(true);
+  expect(capacity('r3')).toBe(false);
 });
 
-test('受け入れ済み：2室を前半と後半で別々に使い終日空く部屋がなくなるケースは止まらない',()=>{
+test('残存部屋未定がある前半と後半の別室申込も安全側に断る',()=>{
   sql.exec("UPDATE staff SET is_active=0 WHERE id='r3'");
   booking('unassigned','v');
-  expect(capacity('r1','2027-01-10T00:00:00Z','2027-01-10T12:00:00Z')).toBe(true);
+  expect(capacity('r1','2027-01-10T00:00:00Z','2027-01-10T12:00:00Z')).toBe(false);
   booking('first','r1','2027-01-10T00:00:00Z','2027-01-10T12:00:00Z');
-  expect(capacity('r2','2027-01-10T12:00:00Z','2027-01-11T00:00:00Z')).toBe(true);
+  expect(capacity('r2','2027-01-10T12:00:00Z','2027-01-11T00:00:00Z')).toBe(false);
 });
 
-test('受け入れ済み：候補が異なる部屋未定3件を2室に残すケースは止まらない',()=>{
+test('候補が重なる複数プランの部屋未定も安全側に断る',()=>{
   booking('u12','v',undefined,undefined,'p12'); booking('u23','v',undefined,undefined,'p23'); booking('u13','v',undefined,undefined,'p13');
   sql.exec("UPDATE menus SET is_active=0 WHERE id='m'");
-  expect(capacity('r1',undefined,undefined,'p12')).toBe(true);
+  expect(capacity('r1',undefined,undefined,'p12')).toBe(false);
 });
 
 test('価格フェンスは9束縛で単価・日付・時間・指名料・業態・仮枠を検査する',()=>{
