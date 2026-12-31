@@ -2,7 +2,7 @@ import { resolveRankMileageMultiplier, resolveMileageMultiplier } from './multip
 import { matchesCondition, parseCondition } from '../segment-conditions.js';
 import { jstNow } from '../utils.js';
 import { type ReferralMileageBeneficiary, type MileageLedgerEntry, type ApplyMileageRulesInput, type EngagementEvent, type MileageRuleRow, type MileageRuleConditions } from './types.js';
-import { ownApprovalOf } from './conversion-decision.js';
+import { conversionRuleGrantManuallyRevoked, ownApprovalOf } from './conversion-decision.js';
 import { listPinnedMileageRules } from './rules.js';
 import { postMileageEntry, recordEngagementEvent, enqueueMileageEvent } from './events.js';
 import { resolveReferralMileageBeneficiary, mileageGrantExpiresAt, getMileageAvailableBalance, reserveMileageGrantNotification, renderMileageGrantNotification, reverseMileageGrantsForCancellation } from './grants-beneficiaries.js';
@@ -28,6 +28,9 @@ export async function applyMileageRulesImmediately(
     ...(input.metadata ?? {}),
     ...(input.subjectKey ? { subjectKey: input.subjectKey } : {}),
   };
+  // 付与の期限は決めごとの設定だけから決める。きっかけの付属情報の expiresAt は台帳へ写さない
+  // （台帳の expiresAt はそのまま山の期限になり、読めない値だと画面の残高と交換で数が合わなくなる）。
+  const ledgerMetadata = Object.fromEntries(Object.entries(metadata).filter(([key]) => key !== 'expiresAt'));
   const event = await recordEngagementEvent(db, {
     idempotencyKey: `${input.source}:${input.eventType}:${input.sourceEventId}`,
     eventType: input.eventType,
@@ -202,6 +205,11 @@ export async function applyMileageRulesImmediately(
         .first<{ action_count: number }>();
       if ((capRow?.action_count ?? 0) >= conditions.dailyCapActions) continue;
     }
+    // musubo の承認の分は、前の承認の時に同じ決めごと・同じ人の分をスタッフが手で取り消していたら付け直さない。
+    if (onlyWhile && await conversionRuleGrantManuallyRevoked(db, {
+      programId: rule.program_id, ruleId: rule.id, conversionEventId: onlyWhile.eventId,
+      beneficiaryUserId, beneficiaryFriendId,
+    })) continue;
 
     const idempotencyKey = conditions.uniquePerReferredFriendPerSubject && input.subjectKey
       ? `rule:${rule.id}:referrer:${beneficiaryIdentityKey}:referred:${identityKey}:subject:${input.subjectKey}`
@@ -231,7 +239,7 @@ export async function applyMileageRulesImmediately(
       sourceEventId: input.sourceEventId,
       idempotencyKey,
       metadata: {
-        ...metadata,
+        ...ledgerMetadata,
         ruleId: rule.id,
         eventType: input.eventType,
         baseAmount: rule.amount,

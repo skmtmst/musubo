@@ -399,6 +399,10 @@ export const post__api_mileage_adjustments_6 = async (c: Context<Env, "/api/mile
           return fail(c, 404, 'FRIEND_NOT_FOUND', { code: err.code, error: '友だちが見つかりません。一覧から開き直してください。' });
         }
       }
+      // マイルの残りが同時に動き続けて書けなかった（何も書いていない）。確定・取消と同じ形で、もう一度の操作を案内する。
+      if (err instanceof Error && err.message === 'MILEAGE_LOTS_BUSY') {
+        return inputError(c, { success: false, error: 'マイルの残りが同時に動いたため変更できませんでした。もう一度お試しください', code: 'mileage_lots_busy' }, 409, []);
+      }
       throw err;
     }
   };

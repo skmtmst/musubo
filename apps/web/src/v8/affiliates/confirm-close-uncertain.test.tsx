@@ -616,6 +616,16 @@ it('報酬が0件になって一覧から消えた人も、支払いの一覧と
   expect(server.confirms).toHaveLength(1)
 })
 
+it('紹介者の詳細の「支払い」では、今回の締めと確定した支払いを共通の詳細の並びに置き、同じ間隔で分ける', async () => {
+  const affiliate = { id: 'aff-1', name: '山田太郎', code: 'aff-1', isActive: true, createdAt: '2026-10-01T00:00:00Z' } as React.ComponentProps<typeof AffiliateDrawer>['affiliate']
+  render(<AffiliateDrawer affiliate={affiliate} accountId="acc-1" readonly={false} startInEdit={false} startInPayment linkBaseUrl="https://example.invalid" onClose={() => {}} onChanged={() => {}} onStopRequest={() => {}} />)
+  const settled = await screen.findByRole('region', { name: '確定した支払い' })
+  const current = screen.getByRole('region', { name: '今回の締め' })
+  // 共通の詳細の並びの直下に置けば、並びの間隔がそのまま2つの間に入る。
+  expect(current.parentElement).toBe(settled.parentElement)
+  expect(current.parentElement?.hasAttribute('data-detail-content')).toBe(true)
+})
+
 it('明細の返事が途切れたら、確定は済んだと伝え、確認できないと言って明細だけをやり直せる', async () => {
   server.confirm = created()
   server.statement = lost

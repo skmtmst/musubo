@@ -1,6 +1,6 @@
 import { previewBookingConfirmation } from './booking-notification.js';
 import { listBookingOperations, type BookingOperationRun } from './booking-operation-runs.js';
-import { listBookingAuditLogs } from '@line-crm/db';
+import { DEFAULT_MILEAGE_PROGRAM_ID, listBookingAuditLogs, mileageDisplayAvailableBinds, mileageDisplayAvailableSql } from '@line-crm/db';
 
 /**
  * 詳細の初回応答に同梱する変更履歴は要点だけ（直近10件）。
@@ -71,11 +71,9 @@ async function friendProfile(db: D1Database, friendId: string | null) {
         WHERE ft.friend_id = ? ORDER BY t.name ASC LIMIT 20`,
     ).bind(friendId).all<{ id: string; name: string }>(),
     db.prepare(
-      `SELECT COALESCE(SUM(ml.amount), 0) AS balance
-         FROM mileage_ledger ml
-         JOIN mileage_programs mp ON mp.id = ml.program_id
-        WHERE ml.beneficiary_friend_id = ? AND ml.status = 'available'`,
-    ).bind(friendId).first<{ balance: number }>(),
+      // お客さまの画面と同じ残高（その人の財布の使える合計 − 期限切れの山の残り）。
+      `SELECT ${mileageDisplayAvailableSql()} AS balance`,
+    ).bind(...mileageDisplayAvailableBinds(friendId, DEFAULT_MILEAGE_PROGRAM_ID, new Date().toISOString())).first<{ balance: number }>(),
   ]);
   const values = fields.results ?? [];
   const phone = values.find((row) => ['phone', 'phone_number', 'tel'].includes(row.field_key));

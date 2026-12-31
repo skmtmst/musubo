@@ -1,3 +1,5 @@
+import { prepareUnlinkMileageCapabilities } from './merged-person-mileage-capabilities.js';
+import { prepareMergedPersonMileage } from './merged-person-mileage.js';
 import type {
   MergedPersonDeliveryPriority,
   MergedPersonDeliveryPriorityInput,
@@ -679,7 +681,7 @@ export async function unlinkMergedPersonFriend(
   actor: MergedPersonActor,
   id: string,
   friendId: string,
-  request: { expectedRevision: number; reason: string },
+  request: { expectedRevision: number; reason: string; acknowledgeMileageRetention?: boolean },
 ): Promise<{ personId: string; friendId: string; revision: number; unlinkedAt: string }> {
   const user = await findUser(db, actor.tenantId, id);
   if (user.revision !== request.expectedRevision) throw staleError();
@@ -692,6 +694,21 @@ export async function unlinkMergedPersonFriend(
   ).bind(friendId, id, actor.tenantId).first<{ id: string; line_account_id: string }>();
   if (!friend) {
     throw new MergedPersonError(404, 'PERSON_LINK_NOT_FOUND', '解除する友だちの結び付けが見つかりません');
+  }
+  const mileage = await prepareMergedPersonMileage(db,id,friendId,actor.tenantId);
+  const capabilities = await prepareUnlinkMileageCapabilities(db,id,friendId);
+  mileage.binds.push(...capabilities.binds);
+  mileage.guard+=` AND ${capabilities.guard}`;
+  if (mileage.lastBlocked && capabilities.detached && mileage.hasPositiveResidual) throw new MergedPersonError(409,'MILEAGE_LAST_LINK', mileage.unadjustableProgram
+    ? 'マイル明細では調整できない別のプログラムのマイルが残っているため解除できません。管理者に残高を確認してください'
+    : mileage.pending
+    ? '確定待ちのマイルは「減らす」で調整できません。確定または取消の処理が終わってから、使えるマイルをマイル明細の「減らす」で0にして解除し、解除した後に「増やす」で付け直してください'
+    : '先にマイル明細の「減らす」で0にしてから解除し、解除した後に「増やす」で付け直してください');
+  if (((mileage.hasOthers && mileage.hasLedger && !mileage.unchanged) || mileage.lastBlocked) && request.acknowledgeMileageRetention !== true) {
+    const message=mileage.lastBlocked
+      ? `${mileage.hasDebt ? '次に貯まるマイルから引かれる分が残っています。解除すると、この友だちには引き継がれません。' : 'musubo に残っているマイルは、解除すると画面から見えなくなります。'}${capabilities.ecNotice}`
+      : `${mileage.record && !mileage.notMoved ? '名寄せの後にマイルが動いたため、' : 'マイルを一緒に使っているため、分けて戻せません。'}マイルは残る人に付いたままになります。${capabilities.guidance}`;
+    throw new MergedPersonError(409,'MILEAGE_RETENTION_CONFIRM',message);
   }
   /*
    * 解除と一緒に、解除した友だち由来の設定を整理する。採用値の情報源を
@@ -715,57 +732,43 @@ export async function unlinkMergedPersonFriend(
    * どれも変えない。最後の users 更新の件数で 200/409 を決める。
    */
   const revisionGuard = `EXISTS (SELECT 1 FROM users WHERE id = ? AND revision = ?)`;
-  const results = await db.batch([
+  const eventId = crypto.randomUUID();
+  const won = 'EXISTS (SELECT 1 FROM identity_events WHERE id=?)';
+  const statements = [
+    db.prepare(`INSERT INTO identity_events(id,tenant_id,user_id,event_type,summary,before_json,after_json,actor_staff_id,actor_name,occurred_at,correlation_id)
+      SELECT ?,?,?,'unlink',?,?,?,?,?,?,? WHERE ${revisionGuard} AND ${mileage.guard}`)
+      .bind(eventId,actor.tenantId,id, mileage.unchanged ? `統合ユーザーから友だちを解除し、${mileage.total}マイルを戻しました` : '統合ユーザーから友だちを解除しました',
+        JSON.stringify({friendId,lineAccountId:friend.line_account_id}),JSON.stringify({friendId,linked:false,reason,retiredPriorities:retiredPriorities?.count ?? 0,deactivatedProfiles:deactivatedProfiles?.count ?? 0}),actor.id,actor.name,now,eventId,id,user.revision,...mileage.binds),
+    ...mileage.restore(won,[eventId]),
     db.prepare(
       `UPDATE friend_identity_links
           SET unlinked_by = ?, unlinked_at = ?, unlink_reason = ?
         WHERE tenant_id = ? AND user_id = ? AND friend_id = ? AND unlinked_at IS NULL
-          AND ${revisionGuard}`,
-    ).bind(actor.id, now, reason, actor.tenantId, id, friendId, id, user.revision),
+          AND ${revisionGuard} AND ${won}`,
+    ).bind(actor.id, now, reason, actor.tenantId, id, friendId, id, user.revision,eventId),
     db.prepare(
       `UPDATE friends SET user_id = NULL, updated_at = ? WHERE id = ? AND user_id = ?
-        AND ${revisionGuard}`,
-    ).bind(now, friendId, id, id, user.revision),
+        AND ${revisionGuard} AND ${won}`,
+    ).bind(now, friendId, id, id, user.revision,eventId),
     db.prepare(
       `UPDATE user_delivery_priorities
           SET retired_at = ?, updated_at = ?
         WHERE tenant_id = ? AND user_id = ? AND friend_id = ? AND retired_at IS NULL
-          AND ${revisionGuard}`,
-    ).bind(now, now, actor.tenantId, id, friendId, id, user.revision),
+          AND ${revisionGuard} AND ${won}`,
+    ).bind(now, now, actor.tenantId, id, friendId, id, user.revision,eventId),
     db.prepare(
       `UPDATE user_profile_values
           SET is_active = 0, updated_at = ?
         WHERE tenant_id = ? AND user_id = ? AND source_friend_id = ? AND is_active = 1
-          AND ${revisionGuard}`,
-    ).bind(now, actor.tenantId, id, friendId, id, user.revision),
-    db.prepare(
-      `INSERT INTO identity_events (
-        id, tenant_id, user_id, event_type, summary, before_json, after_json,
-        actor_staff_id, actor_name, occurred_at, correlation_id
-      )
-      SELECT ?, ?, ?, 'unlink', ?, ?, ?, ?, ?, ?, ?
-      WHERE ${revisionGuard}`,
-    ).bind(
-      crypto.randomUUID(), actor.tenantId, id, '統合ユーザーから友だちを解除しました',
-      JSON.stringify({ friendId, lineAccountId: friend.line_account_id }),
-      JSON.stringify({
-        friendId,
-        linked: false,
-        reason,
-        retiredPriorities: retiredPriorities?.count ?? 0,
-        deactivatedProfiles: deactivatedProfiles?.count ?? 0,
-      }),
-      actor.id, actor.name, now, crypto.randomUUID(),
-      id, user.revision,
-    ),
+          AND ${revisionGuard} AND ${won}`,
+    ).bind(now, actor.tenantId, id, friendId, id, user.revision,eventId),
     db.prepare(
       `UPDATE users SET revision = revision + 1, updated_at = ?
-        WHERE id = ? AND revision = ? AND (tenant_id = ? OR tenant_id IS NULL)`,
-    ).bind(now, id, user.revision, actor.tenantId),
-  ]);
-  const friendChanges = changes(results[1]);
-  const historyChanges = changes(results[4]);
-  if (changes(results.at(-1)) !== 1 || friendChanges !== 1 || historyChanges !== 1) {
+        WHERE id = ? AND revision = ? AND (tenant_id = ? OR tenant_id IS NULL) AND ${won}`,
+    ).bind(now, id, user.revision, actor.tenantId,eventId),
+  ];
+  const results = await db.batch(statements);
+  if (changes(results.at(-1)) !== 1 || changes(results[0]) !== 1) {
     throw staleError();
   }
   return { personId: id, friendId, revision: user.revision + 1, unlinkedAt: now };

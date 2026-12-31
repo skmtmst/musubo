@@ -185,6 +185,28 @@ describe('R: 高額調整の二者承認', () => {
     staffName: 'オーナーA',
   };
 
+  it.each(['cancelled', 'rejected'] as const)('%sが書き込み直前に勝ったら台帳も残高も変えない', async (decision) => {
+    const { request } = await createMileageAdjustmentApprovalRequest(db, baseInput);
+    let once = false;
+    const raced = new Proxy(db, { get(target, key) {
+      if (key === 'batch') return async (statements: D1PreparedStatement[]) => {
+        if (!once) { once = true; if (decision === 'cancelled') await cancelMileageAdjustmentRequest(db, {requestId: request.id, lineAccountId:'account-1', staffId:'staff-owner-1'}); else await rejectMileageAdjustmentRequest(db, {requestId:request.id,lineAccountId:'account-1',staffId:'staff-owner-3',staffName:'C'}); }
+        return target.batch(statements);
+      };
+      const value = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value;
+    }});
+    await expect(approveMileageAdjustmentRequest(raced, {requestId:request.id, lineAccountId:'account-1', staffId:'staff-owner-2', staffName:'B'})).rejects.toBeDefined();
+    expect((await getMileageSummaryForFriend(db, 'friend-1')).available).toBe(0);
+  });
+
+  it('依頼票の確定に失敗したbatchは台帳も財布も戻す', async () => {
+    const { request } = await createMileageAdjustmentApprovalRequest(db, baseInput);
+    sqlite.exec("CREATE TRIGGER fail_approval BEFORE UPDATE ON mileage_adjustment_approval_requests WHEN NEW.status = 'approved' BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+    await expect(approveMileageAdjustmentRequest(db, {requestId:request.id,lineAccountId:'account-1',staffId:'staff-owner-2',staffName:'B'})).rejects.toThrow('interrupted');
+    expect((await getMileageSummaryForFriend(db, 'friend-1')).available).toBe(0);
+    expect(sqlite.prepare('SELECT status FROM mileage_adjustment_approval_requests WHERE id = ?').get(request.id)).toEqual({status:'pending'});
+  });
+
   it('依頼→別人の承認→台帳へ記録される', async () => {
     const { request } = await createMileageAdjustmentApprovalRequest(db, baseInput);
     expect(request.status).toBe('pending');

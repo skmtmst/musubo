@@ -121,7 +121,7 @@ export type {
 export {
   archiveUser, createUser, deleteUser, getUserByEmail, getUserByEmailForAccess, getUserById,
   getUserByIdForAccess, getUserByPhone, getUserByPhoneForAccess, getUserFriends, getUserRelationCounts, getUsers,
-  getUsersForAccess, linkFriendToUser, updateUser,
+  getUsersForAccess, linkFriendToUser, mileageIdentityTransferStatements, updateUser,
 } from './users';
 export type {
   CreateUserInput, RelinkActor, UpdateUserInput, User, UserAccessScope, UserRelationCounts,
@@ -627,6 +627,7 @@ export {
   getMileageConnectedAccountsForFriend, getMileageEarningOpportunitiesForFriend, getMileageHistoryForFriend, getMileageRuleById, getMileageRules, getMileageSelfInsights,
   getMileageSummaryForFriend, getPublishedVersionContent, listTagMileageGrants, parsePublishedSnapshot, postMileageAdjustment, postMileageEntry, processPendingMileageEvents,
   publishedRuleContentFromDraft, recordEngagementEvent, resolvePinnedRuleRow, syncAffiliateConversionMileage, updateMileageRule,
+  mileageDisplayAvailableBinds, mileageDisplayAvailableSql, walletRowScopeSql,
 } from './mileage/index';
 export type {
   ApplyMileageRulesInput, EngagementEvent, EnqueueMileageEventInput, FollowingMileageReconcileResult, MileageAdjustmentErrorCode, MileageAdjustmentResult,
@@ -1396,3 +1397,5 @@ export { markEndedMusuboRetentionAnchors, tenantPurgePermissionCondition } from 
 export {
   claimStatementRecovery, confirmAffiliateStatementFile, releaseStatementRecovery, rollbackUnstoredAffiliateStatement,
 } from './affiliate-statement-storage.js';
+
+export { settleOpenShortfalls } from './mileage/index.js';
