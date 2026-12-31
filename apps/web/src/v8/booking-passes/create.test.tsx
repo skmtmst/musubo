@@ -122,7 +122,7 @@ describe('回数券・月謝を作る', () => {
     fireEvent.change(screen.getByLabelText('回数'), { target: { value: '0' } })
     await act(async () => { fireEvent.click(getPageAction({ name: '下書き保存' })) })
     expect(await screen.findByText('1 以上の回数を入れてください。')).toBeTruthy()
-    fireEvent.click(screen.getByRole('radio', { name: '月謝' }))
+    fireEvent.click(screen.getByRole('button', { name: '月謝' }))
     expect(screen.queryByText('1 以上の回数を入れてください。')).toBeNull()
     expect(screen.getByText('名前を入れてください。')).toBeTruthy()
   })
