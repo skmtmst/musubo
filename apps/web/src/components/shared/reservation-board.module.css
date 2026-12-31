@@ -154,7 +154,7 @@
 .board[data-kind='seats'] .scroller .timeline { margin-block-start: 0; padding-block-start: var(--space-24); }
 .board[data-kind='seats'] .scroller .timeHead { position: sticky; inset-block-start: var(--space-24); z-index: 5; background: var(--color-canvas); }
 .scroller .timeHead::before { content: ''; position: sticky; inset-inline-start: 0; z-index: 4; flex: 0 0 var(--tpl-board-resource-w); margin-inline-start: calc(var(--tpl-board-resource-w) * -1); background: var(--color-canvas); box-shadow: 0 calc(var(--space-24) * -1) var(--color-canvas); }
-.scroller .timeHead::after { content: ''; position: absolute; z-index: -1; inset-inline: 0; inset-block: calc(var(--space-24) * -1) 100%; background: var(--color-canvas); }
+.scroller .timeHead::after { content: ''; position: absolute; z-index: -1; inset-inline: 0; inset-block-start: calc(var(--space-24) * -1); block-size: var(--space-24); background: var(--color-canvas); }
 .nowHead { position: absolute; z-index: 1; inset-block: 0; inset-inline: var(--tpl-board-resource-w) 0; pointer-events: none; }
 .scroller .nowTrack { inset-block-start: calc(var(--space-24) + var(--tpl-board-block-top)); }
 .scroller .nowTrack [data-booking-now] > span { visibility: hidden; }
