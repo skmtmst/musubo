@@ -80,7 +80,7 @@ export const publicFiles = [
   "assets/home3d/friends.jpg",
   "assets/home3d/chats.jpg",
   "assets/home3d/posts.jpg",
-  "assets/home3d/reserve.png",
+  "assets/home3d/stamp-card.png",
   "assets/home3d/google.jpg",
   "assets/home3d/banner.jpg",
   "assets/home3d/hq.jpg",

@@ -104,7 +104,7 @@ function plate([name, sub], seed) {
   c.fillText("準備中", 450, y + 326);
   return cv;
 }
-const isPhone = (k) => k === "phone" || k === "reserve"; // スマホの形の看板
+const isPhone = (k) => k === "phone" || k === "stamp-card"; // スマホの形の看板
 const load = (src) =>
   new Promise((ok, ng) => {
     const i = new Image();
@@ -126,7 +126,7 @@ const SIGNS = [
   ["broadcasts", 500, 0.745, 92, (o) => o.x > 0.6 && o.x < 0.73 && o.lit === 0],
   ["friends", 500, 0.745, 92, (o) => o.x < 0.73 && o.lit === 1],
   ["chats", 500, 0.745, 92, (o) => o.x < 0.73 && o.lit === 2],
-  ["reserve", 214, 0.86, 96, (o) => o.x < 0.75 && o.lit === 3],
+  ["stamp-card", 214, 0.86, 96, (o) => o.x < 0.75 && o.lit === 3],
   ["posts", 500, 0.745, 92, (o) => o.x > 0.765 && o.x < 0.89 && o.more === 0],
   ["google", 500, 0.745, 92, (o) => o.x > 0.765 && o.x < 0.89 && o.more === 1],
   ["banner", 500, 0.745, 92, (o) => o.x > 0.765 && o.x < 0.89 && o.more === 2],
