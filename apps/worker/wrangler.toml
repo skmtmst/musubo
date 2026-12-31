@@ -61,6 +61,7 @@ crons = ["* * * * *", "*/5 * * * *", "1-56/5 * * * *", "0 */6 * * *", "3-58/5 * 
 [vars]
 HQ_MEDIA_PURGE_ENABLED = "false"
 HQ_MEDIA_PURGE_D1_PLAN = "free"
+SALON_CHART_R2_PURGE_ENABLED = "false"
 DEPLOY_ENV = "production"
 # Googleの機密スコープ審査（デモ動画の撮影と本番運用）のため本番でも有効。
 # 書き込みは確認画面＋owner/adminの権限が前提。確認していない内容の自動送信はしない

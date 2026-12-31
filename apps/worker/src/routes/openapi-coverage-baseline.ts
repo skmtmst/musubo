@@ -16,6 +16,14 @@ import { COUPONS_BASELINE } from './openapi-coverage-coupons-baseline.js';
  * 後続票で記載を増やしたら、同じ PR でここへ追加する。
  */
 export const BASELINE_DOCUMENTED = new Set<string>([
+  'GET /api/friends/{friendId}/salon-charts',
+  'POST /api/friends/{friendId}/salon-charts',
+  'GET /api/friends/{friendId}/salon-charts/{chartId}',
+  'PUT /api/friends/{friendId}/salon-charts/{chartId}',
+  'DELETE /api/friends/{friendId}/salon-charts/{chartId}',
+  'PUT /api/friends/{friendId}/salon-chart-note',
+  'POST /api/friends/{friendId}/salon-chart-photos',
+  'GET /api/salon-chart-photos/{photoId}/content',
   'GET /api/booking/admin/pass-sales-disclosure',
   'PUT /api/booking/admin/pass-sales-disclosure',
   'GET /api/restaurant-test/reservations/customer-passes',

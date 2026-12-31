@@ -36,6 +36,8 @@ export const SCHEDULED_JOB_CODES = Object.freeze({
   'durable tracked click continuation': 'durable_tracked_click_continuation',
   'durable banner generation': 'durable_banner_generation',
   'form document retention': 'form_document_retention',
+  'salon chart photo retention': 'salon_chart_photo_retention',
+  'salon chart R2 orphan sweep': 'salon_chart_r2_orphan_sweep',
   'API draft and integration retention': 'api_draft_and_integration_retention',
   'booking waitlist expiry and promotion': 'booking_waitlist_expiry_and_promotion',
   'follower import continuation': 'follower_import_continuation',
