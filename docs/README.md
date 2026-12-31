@@ -2545,4 +2545,4 @@
 - [友だち移行のマイル修正](release-log/unreleased/745-kenta-money-e-migration-mileage.md) — 反映履歴、確認 2026-12-31。
 - [回数券の店頭付与の修正](release-log/unreleased/740-kenta-pass-grant.md)
 
-- [支払い済み利用期間の確認の修正履歴](release-log/unreleased/0000-kenta-billing-period.md) — 反映履歴、確認 2026-12-31。
+- [支払い済み利用期間の確認の修正履歴](release-log/unreleased/746-kenta-billing-period.md) — 反映履歴、確認 2026-12-31。
