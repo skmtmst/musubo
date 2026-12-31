@@ -75,6 +75,10 @@ vi.mock('@/components/shell/page-chrome', async () => ({ ...(await import('@/tes
 import BookingsV8 from '@/v8/events/bookings'
 import BookingsPage from './page'
 
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
+
 const v8css = readFileSync(join(process.cwd(), 'src/v8/events/bookings.module.css'), 'utf8')
 
 function applicant(over: Record<string, unknown>) {

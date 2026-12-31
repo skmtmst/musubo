@@ -148,13 +148,18 @@
  .print .month>div{border-color:#8c8c8c;}
  .print table:not([data-board-paper]) :is(th,td){border-bottom:0.5pt solid #8c8c8c;}
 }
-/* 夜通しの店やスマホ幅で1時間が狭くなる時だけ、盤の中を横に動かす。卓の名前の列は左に留める。 */
-.scroller { min-inline-size: 0; }
-.scroller[data-wide] { overflow-x: auto; overscroll-behavior-x: contain; padding-block-start: var(--space-24); scrollbar-width: thin; }
-.scroller[data-wide]:focus-visible { outline: var(--polish-focus-width) solid var(--polish-focus); outline-offset: calc(var(--polish-focus-width) * -1); }
-.scroller[data-wide] .timeline { margin-block-start: 0; }
-.scroller[data-wide] .resource > strong { position: sticky; inset-inline-start: 0; z-index: 4; background: var(--color-canvas); border-inline-end: 1px solid var(--color-hairline); white-space: normal; }
-.scroller[data-wide] .timeHead::before { content: ''; position: sticky; inset-inline-start: 0; z-index: 4; flex: 0 0 var(--tpl-board-resource-w); margin-inline-start: calc(var(--tpl-board-resource-w) * -1); background: var(--color-canvas); }
+/* 盤は表の中で動かす。時刻の行は上に、卓の名前の列は左に留める。横に動くのは、夜通しの店やスマホ幅で1時間が狭くなる時だけ。 */
+.scroller { min-inline-size: 0; overflow: auto; scroll-padding: calc(var(--space-24) * 2 + var(--space-4)) 0 0 var(--tpl-board-resource-w); overscroll-behavior-x: contain; scrollbar-width: thin; }
+.scroller:focus-visible { outline: var(--polish-focus-width) solid var(--polish-focus); outline-offset: calc(var(--polish-focus-width) * -1); }
+.board[data-kind='seats'] .scroller .timeline { margin-block-start: 0; padding-block-start: var(--space-24); }
+.board[data-kind='seats'] .scroller .timeHead { position: sticky; inset-block-start: var(--space-24); z-index: 5; background: var(--color-canvas); }
+.scroller .timeHead::before { content: ''; position: sticky; inset-inline-start: 0; z-index: 4; flex: 0 0 var(--tpl-board-resource-w); margin-inline-start: calc(var(--tpl-board-resource-w) * -1); background: var(--color-canvas); box-shadow: 0 calc(var(--space-24) * -1) var(--color-canvas); }
+.scroller .timeHead::after { content: ''; position: absolute; z-index: -1; inset-inline: 0; inset-block-start: calc(var(--space-24) * -1); block-size: var(--space-24); background: var(--color-canvas); }
+.nowHead { position: absolute; z-index: 1; inset-block: 0; inset-inline: var(--tpl-board-resource-w) 0; pointer-events: none; }
+.scroller .nowTrack { inset-block-start: calc(var(--space-24) + var(--tpl-board-block-top)); }
+.scroller .nowTrack [data-booking-now] > span { visibility: hidden; }
+.scroller .resource > strong { position: sticky; inset-inline-start: 0; z-index: 4; background: var(--color-canvas); }
+.scroller[data-wide] .resource > strong { border-inline-end: 1px solid var(--color-hairline); white-space: normal; }
 .timeNav { display: flex; align-items: center; gap: var(--polish-space-row); margin-inline-start: auto; }
 @container (min-width: 600px) {
   .stateLegend:has(> .timeNav) { flex-wrap: nowrap; }

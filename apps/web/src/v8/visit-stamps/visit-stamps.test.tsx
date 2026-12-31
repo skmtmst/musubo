@@ -53,6 +53,10 @@ import { forgetHeldStampOperationsInMemory, holdStampOperation, readHeldStampOpe
 import { forgetAllCardCreateKeys, forgetUnsettledWrites } from './unsettled-writes'
 import { notifyToast } from '@/components/shared/toast'
 
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
+
 const card = {
   id: 'card-1', name: '然 来店スタンプカード', accountIds: ['acc-1'], active: true, version: 3, expectedVersion: 3,
   settings: {

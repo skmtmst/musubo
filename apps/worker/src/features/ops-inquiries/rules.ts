@@ -51,9 +51,9 @@ export function formSpamReason(form: InquiryForm, history: { blocked: boolean; r
   return null;
 }
 
-export function mailSpamReason(input: { authenticated: boolean; body: string }, history: { blocked: boolean; repeated: boolean }): string | null {
+export function mailSpamReason(input: { suspect: boolean; body: string }, history: { blocked: boolean; repeated: boolean }): string | null {
   if (history.blocked) return '前に迷惑メールにしたアドレス';
-  if (!input.authenticated) return '差出人が本物か確かめられない';
+  if (input.suspect) return '差出人が本物か確かめられない';
   if (history.repeated && input.body.length >= 20) return '同じ文が繰り返し届いている';
   return null;
 }

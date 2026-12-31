@@ -27,8 +27,8 @@ describe('会員登録・ログインの入力の決まり（36-4）', () => {
 })
 
 describe('ログイン前に開ける画面', () => {
-  it('ログイン・招待・メール変更・登録 3 画面・再設定 2 画面・運営と代理店のログインと招待。末尾の / があっても同じ', () => {
-    expect([...PUBLIC_AUTH_PATHS]).toEqual(['/login', '/login/two-factor', '/login/two-factor/setup', '/staff/invite', '/staff/email-change', '/register', '/register/sent', '/register/complete', '/password/forgot', '/password/reset', '/ops/login', '/ops/invite', '/agency/login', '/agency/invite'])
+  it('ログイン・招待・メール変更・登録 3 画面・再設定 2 画面・運営と代理店のログインと招待・運営に届くメールの宛先の確認。末尾の / があっても同じ', () => {
+    expect([...PUBLIC_AUTH_PATHS]).toEqual(['/login', '/login/two-factor', '/login/two-factor/setup', '/staff/invite', '/staff/email-change', '/register', '/register/sent', '/register/complete', '/password/forgot', '/password/reset', '/ops/login', '/ops/invite', '/ops/notify-confirm', '/agency/login', '/agency/invite'])
     expect(isPublicAuthPath('/staff/invite')).toBe(true)
     expect(isPublicAuthPath('/staff/email-change')).toBe(true)
     expect(isPublicAuthPath('/register/complete/')).toBe(true)

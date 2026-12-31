@@ -158,11 +158,11 @@ describe('友だち追加URLの新規作成(実React)', () => {
     expect(host.textContent).toContain('LINEアカウントを選んでください（画面上部で選べます）')
   })
 
-  it('R39: 所属するアカウントが画面で分かる', async () => {
+  it('R39: 所属するアカウントは見本に出て、グループが無ければ追加先は聞かない', async () => {
     await render()
-    await click(host.querySelector('button[aria-label="友だちの追加先の説明"]')!)
-    expect(host.textContent).toContain('所属するLINEアカウント')
     expect(host.textContent).toContain('然-NEN- TEST')
+    expect(host.querySelector('#ir-pool')).toBeNull()
+    expect(host.querySelector('#ir-redirect')).toBeNull()
   })
 
   it('R18: 入力の途中でキャンセルすると確認が出て、移動を選ぶと一覧へ戻る', async () => {

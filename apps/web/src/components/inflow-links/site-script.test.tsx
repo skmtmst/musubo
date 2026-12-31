@@ -20,6 +20,10 @@ vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mo
 vi.mock('@/lib/staff-role', async original => ({...await original(), useStaffRole: () => staffRole}))
 import { fireEvent, screen } from '@testing-library/react'
 
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
+
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let host: HTMLDivElement

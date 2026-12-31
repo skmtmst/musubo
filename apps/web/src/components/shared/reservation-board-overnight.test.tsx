@@ -86,7 +86,7 @@ describe('盤の横移動', () => {
     const scroll = vi.spyOn(HTMLElement.prototype, 'scrollTo').mockImplementation(() => {})
     const long = entry('朝の予約', at(DAY, '09:00'), at(DAY, '10:00'))
     render(<ReservationBoard {...base} entries={[long, evening]} nextDayEntries={[dawn]} />)
-    expect(screen.getByRole('group', { name: '時間の表。横に動かせます' }).getAttribute('tabindex')).toBe('0')
+    expect(screen.getByRole('group', { name: '時間と卓の表。横に動かせます' }).getAttribute('tabindex')).toBe('0')
     // 今日ではない日は「今の時刻へ」を出さない
     expect(screen.queryByRole('button', { name: '今の時刻へ' })).toBeNull()
     scroll.mockClear()
@@ -108,13 +108,34 @@ describe('盤の横移動', () => {
     setWidth(900)
     render(<ReservationBoard {...base} entries={[entry('夕方', at(DAY, '18:00'), at(DAY, '20:00'))]} />)
     expect(screen.queryByRole('group', { name: '見る時間' })).toBeNull()
+    // 全部が見えている時は、動かす操作の対象にしない
+    expect(screen.queryByRole('group', { name: /時間と卓の表/ })).toBeNull()
+  })
+  it.each([
+    ['画面の上に帯が無い時', 0, '756px'],
+    ['店のiPadのように、画面そのものが動いて上に帯が残る時', 54, '702px'],
+  ])('表の高さは、日付の段から表の下端までが1画面に収まる高さ：%s', (_name, mainTop, expected) => {
+    setWidth(900)
+    vi.stubGlobal('innerHeight', 900)
+    const tall = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1500)
+    const page = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(3000)
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return { top: this.tagName === 'MAIN' ? mainTop : this.hasAttribute('data-board-scroll') ? 420 : 300 } as DOMRect
+    })
+    render(<main><ReservationBoard {...base} entries={[evening]} /></main>)
+    // 900−上の帯−120（日付の段など）−24（すき間）
+    const board = screen.getByRole('group', { name: '時間と卓の表。縦に動かせます' })
+    expect(board.style.maxBlockSize).toBe(expected)
+    expect(board.getAttribute('tabindex')).toBe('0')
+    for (const spy of [tall, page, rect]) spy.mockRestore()
+    vi.unstubAllGlobals()
   })
   it('動かした後に読み直しで表の始まりが早まっても、見ていた時刻を保つ', () => {
     setWidth(700)
     const scroll = vi.spyOn(HTMLElement.prototype, 'scrollTo').mockImplementation(() => {})
     const morning = entry('朝の予約', at(DAY, '09:00'), at(DAY, '10:00'))
     const view = render(<ReservationBoard {...base} entries={[morning, evening]} nextDayEntries={[dawn]} />)
-    const scroller = screen.getByRole('group', { name: '時間の表。横に動かせます' })
+    const scroller = screen.getByRole('group', { name: '時間と卓の表。横に動かせます' })
     Object.defineProperty(scroller, 'scrollLeft', { configurable: true, value: 880 })
     fireEvent.wheel(scroller)
     scroll.mockClear()
