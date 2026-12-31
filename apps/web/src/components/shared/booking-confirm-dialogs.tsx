@@ -65,7 +65,7 @@ export function CancelReservationDialog({ open, title, subtitle, facts, fullAmou
   const input = cancellationOnly ? { refund: 'none' as const, reason, notify: false } : { refund, reason, notify }
   return (
     <Dialog contentLayout="form" open={open} title={title} description={subtitle} designWidth={480} tone="destructive" confirmation busy={busy} error={error}
-      confirmLabel="予約を取り消す" cancelLabel="やめる" footerLead={cancellationOnly ? undefined : <span className={styles.lead}>取り消すと元に戻せません</span>}
+      confirmLabel="予約を取り消す" cancelLabel="閉じる" footerLead={cancellationOnly ? undefined : <span className={styles.lead}>取り消すと元に戻せません</span>}
       confirmDisabled={!reason.trim()} confirmDisabledReason="取り消す理由を入れてください" onCancel={onClose} onConfirm={() => onConfirm(input)}>
       <div className={styles.body}>
         {targetSummary}
@@ -203,7 +203,7 @@ export function CancelClassDialog({ open, subtitle, facts, counts, testMode, bus
   const input = { refundPaid, restoreTickets, stopPaymentLinks, reason }
   return (
     <Dialog contentLayout="form" open={open} title="この回を休講にしますか？" description={subtitle} designWidth={480} tone="destructive" confirmation busy={busy} error={error}
-      confirmLabel="休講にする" cancelLabel="やめる" footerLead={<span className={styles.lead}>{formatNumber(counts.members)}人に LINE を送ります</span>}
+      confirmLabel="休講にする" cancelLabel="閉じる" footerLead={<span className={styles.lead}>{formatNumber(counts.members)}人に LINE を送ります</span>}
       confirmDisabled={!reason.trim()} confirmDisabledReason="休講の理由を入れてください" onCancel={onClose} onConfirm={() => onConfirm(input)}>
       <div className={styles.body}>
         <Facts facts={facts} testMode={testMode} testText="本当の返金は起きません" />

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { isJapaneseHoliday } from '@line-crm/shared';
-import { holidaysOfYear } from './jp-holidays.js';
+import { holidaysOfYear, upcomingHolidays } from './jp-holidays.js';
 
 const datesOf = (year: number): Set<string> =>
   new Set(holidaysOfYear(year).map((h) => h.date));
@@ -52,5 +52,15 @@ describe('R253 計算の祝日は内閣府の公開表と一致する', () => {
     // 9/20（祝）・9/23（祝）に挟まれるが、前後どちらかが平日のため休日にならない。
     expect(computed.has('2027-09-21')).toBe(false);
     expect(computed.has('2027-09-22')).toBe(false);
+  });
+});
+
+describe('祝日の期間指定', () => {
+  it.each([['2026-12-31', 366, '2028-01-01'], ['2028-01-01', 366, '2029-01-01'], ['2027-04-01', 30, '2027-05-01']] as const)('%sから%d日以内のすべての年を含む', (from, days, to) => {
+    const expected = [];
+    for (let year = Number(from.slice(0, 4)); year <= Number(to.slice(0, 4)); year++) {
+      expected.push(...holidaysOfYear(year).filter(h => h.date >= from && h.date <= to));
+    }
+    expect(upcomingHolidays(from, days)).toEqual(expected);
   });
 });

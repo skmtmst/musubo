@@ -313,9 +313,12 @@ it.each(['bookings', 'people'])('飲食の %s タブ内に一覧を表示し、�
   state.search = `tab=${tab}`
   tabStore.ready = true
   const booking = reservation('dashboard-booking', { customer_name: '予約の見本', customer_phone: null, line_uid: null })
-  vi.spyOn(restaurantTestApi, 'snapshot').mockResolvedValue({ success: true, data: snapshotOf({
-    stores: [{ ...store, line_account_id: 'a' }], reservations: [booking], reservationTotal: 1,
-  }) } as Awaited<ReturnType<typeof restaurantTestApi.snapshot>>)
+  vi.spyOn(restaurantTestApi, 'snapshot').mockImplementation(async () => {
+    await new Promise(resolve => setTimeout(resolve, 1_200))
+    return { success: true, data: snapshotOf({
+      stores: [{ ...store, line_account_id: 'a' }], reservations: [booking], reservationTotal: 1,
+    }) } as Awaited<ReturnType<typeof restaurantTestApi.snapshot>>
+  })
   vi.spyOn(restaurantTestApi, 'openingHours').mockResolvedValue({ success: true, data: { storeId: 'store-1', hours: [], hoursStatus: 'available', version: 1, updatedBy: null, updatedAt: null } })
   vi.spyOn(restaurantTestApi, 'reservationsDay').mockResolvedValue({ success: true, data: { date: '2099-01-01', reservations: [], closures: [] } })
   vi.spyOn(restaurantTestApi, 'customerHistory').mockResolvedValue({ success: true, data: { visitCount: 0, visits: [] } })
@@ -330,10 +333,11 @@ it.each(['bookings', 'people'])('飲食の %s タブ内に一覧を表示し、�
   vi.spyOn(api.scenarios, 'list').mockResolvedValue({ success: true, data: [] })
 
   render(<StyleDashboard style="restaurant" />)
-  // 一覧は実コンポーネントを遅延読込するため、importと初回描画が終わるまで待つ。
   if (tab === 'bookings') {
-    const list = await screen.findByRole('table', { name: '予約の一覧' }, { timeout: 8000 })
-    const row = (await within(list).findByRole('button', { name: '予約の見本' })).closest('tr')!
+    const row = await waitFor(() => {
+      const list = screen.getByRole('table', { name: '予約の一覧' })
+      return within(list).getByRole('button', { name: '予約の見本' }).closest('tr')!
+    }, { timeout: 10_000 })
     expect(row).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: '予約の詳細' })).toBeNull()
     fireEvent.click(row)
@@ -341,7 +345,7 @@ it.each(['bookings', 'people'])('飲食の %s タブ内に一覧を表示し、�
     expect(within(detail).getByText('予約の見本 さま')).toBeTruthy()
     expect(within(detail).getByRole('heading', { name: '顧客カルテ' })).toBeTruthy()
   } else {
-    const name = await screen.findByRole('link', { name: 'お客さまの見本' }, { timeout: 8000 })
+    const name = await screen.findByRole('link', { name: 'お客さまの見本' }, { timeout: 10_000 })
     const row = name.closest('tr')!
     expect(row.closest('table')).toBeTruthy()
     expect(name.getAttribute('href')).toBe('/friends/detail?id=dashboard-friend')

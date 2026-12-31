@@ -157,7 +157,16 @@ function PassCreateInner() {
   const menuFolders = useEntityFolders('booking_menu', accountId)
   useEffect(() => { if (pickerOpen && accountId) menuFolders.load() }, [pickerOpen, accountId, menuFolders.load])
 
-  const patch = (next: Partial<Form>) => { setNotice(''); setDirty(true); setForm((current) => ({ ...current, ...next })) }
+  const patch = (next: Partial<Form>) => {
+    setErrors((current) => {
+      const remaining = { ...current }
+      for (const key of Object.keys(next)) {
+        const errorKey = key === 'monthlyLimit' ? 'count' : key === 'lineSalesEnabled' ? 'lineSales' : key
+        delete remaining[errorKey as keyof Errors]
+      }
+      return remaining
+    })
+    setNotice(''); setDirty(true); setForm((current) => ({ ...current, ...next })) }
 
   useEffect(() => {
     setMenus([])
@@ -238,6 +247,8 @@ function PassCreateInner() {
           : undefined
 
   const switchKind = (kind: BookingPassPlan['kind']) => {
+    // 種類で欄が替わるので、替わる欄の直し方は消す。
+    setErrors(({ name, price }) => ({ name, price }))
     if (kind === 'monthly') {
       patch({ kind, targetKind: 'booking', storeId: '', lineSalesEnabled: false })
       return

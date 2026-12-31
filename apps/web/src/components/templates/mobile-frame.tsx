@@ -35,6 +35,7 @@ export function MobileFrame({
   banner,
   band,
   tabs,
+  tabsPending = false,
   hideTabs = false,
   footer,
   children,
@@ -49,6 +50,7 @@ export function MobileFrame({
   banner?: ReactNode
   /** 上の帯のすぐ下の 1 行（閲覧のみの帯など）。 */
   band?: ReactNode
+  tabsPending?: boolean
   tabs: MobileFrameTab[]
   /** 返信を書く画面など、下のタブを隠すとき。 */
   hideTabs?: boolean
@@ -56,7 +58,7 @@ export function MobileFrame({
   footer?: ReactNode
   children: ReactNode
 }) {
-  const showTabs = !hideTabs && tabs.length > 0
+  const showTabs = !hideTabs && (tabsPending || tabs.length > 0)
   return (
     <div className={styles.frame} data-phone-frame="" data-phone-tabs={showTabs ? '' : undefined} data-phone-footer={footer ? '' : undefined}>
       <header className={styles.bar}>
@@ -80,7 +82,7 @@ export function MobileFrame({
       {footer ? <div className={styles.footer} data-phone-footer-part="">{footer}</div> : null}
       {showTabs ? (
         <nav className={styles.tabs} aria-label="電話のメニュー">
-          {tabs.map((tab) => (
+          {(tabsPending ? [] : tabs).map((tab) => (
             <Link key={tab.href} href={tab.href} className={styles.tab} aria-current={tab.current ? 'page' : undefined} data-phone-tab="">
               <span className={styles.tabIcon} aria-hidden="true">
                 {tab.icon}

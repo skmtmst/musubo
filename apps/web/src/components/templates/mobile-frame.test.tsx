@@ -63,3 +63,10 @@ describe('モバイルの会話の一覧（MobileTalkList）', () => {
     expect(links[1].textContent).toContain('返信：ありがとうございます')
   })
 })
+
+it('タブ確定待ちも下の段を予約し、操作リンクを出さない',()=>{
+ render(<MobileFrame title="トーク" tabs={[]} tabsPending>本文</MobileFrame>)
+ expect(document.querySelector('[data-phone-tabs]')).toBeTruthy()
+ expect(screen.getByRole('navigation',{name:'電話のメニュー'})).toBeTruthy()
+ expect(screen.queryByRole('link')).toBeNull()
+})

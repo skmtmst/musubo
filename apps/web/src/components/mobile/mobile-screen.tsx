@@ -39,6 +39,7 @@ export default function MobileScreen({ title, back, permission, hideTabs, footer
       band={shell.band}
       headerEnd={shell.headerEnd}
       tabs={shell.tabs}
+      tabsPending={!shell.ready || shell.stylePending}
       hideTabs={hideTabs}
       footer={allowed && !shell.needsAccount ? footer : undefined}
     >

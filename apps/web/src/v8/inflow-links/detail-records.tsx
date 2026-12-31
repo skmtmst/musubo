@@ -62,7 +62,7 @@ export default function RouteRecords({ route, funnel, funnelState, onRetryFunnel
 
   const word = search.trim().toLocaleLowerCase('ja')
   const month = period === 'this' ? thisMonthKey() : period === 'last' ? lastMonthKey() : null
-  const rows = friends.filter((friend) => (!word || friend.displayName.toLocaleLowerCase('ja').includes(word))
+  const rows = friends.filter((friend) => (!word || (friend.displayName ?? '').toLocaleLowerCase('ja').includes(word))
     && (state !== 'blocked' || isBlockedFriend(friend))
     && (state !== 'converted' || Boolean(friend.conversion))
     && (!month || monthKeyOf(friend.trackedAt) === month))
