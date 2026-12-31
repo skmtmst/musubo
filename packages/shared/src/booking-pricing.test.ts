@@ -56,6 +56,21 @@ describe('ホテルの開始日料金', () => {
   ])('%sの日区分を返す', (date, kind, label) => {
     expect(classifyHotelRateDay(date)).toEqual({ kind, label, holidayUncovered: false });
   });
+  test('不正な一括変更値を拒み、割合の小数と丸めは維持する', () => {
+    for (const mode of ['fixed', 'add', 'percent'] as const) {
+      for (const value of [NaN, Infinity, -Infinity, ...(mode === 'percent' ? [] : [1000.5, -0.5])]) {
+        expect(() => applyBulkRateRule({ roomBasePrice: 10001, mode, value })).toThrow(RangeError);
+      }
+    }
+    expect(applyBulkRateRule({ roomBasePrice: 10001, mode: 'percent', value: 0.5 })).toBe(10051);
+  });
+  test.each(['2027-02-30', '2027-02-29', '2027-04-31', '2027-13-01', '2027-00-01',
+    '2027-01-00', '2027-1-01', 'invalid', ''])('不正な日付 %s を拒む', (date) => {
+    expect(() => classifyHotelRateDay(date)).toThrow(RangeError);
+  });
+  test('うるう日は受け付ける', () => {
+    expect(classifyHotelRateDay('2024-02-29').kind).toBe('weekday');
+  });
   test('祝日表の上限を超えた年を通知する', () => {
     expect(classifyHotelRateDay('2028-06-01').holidayUncovered).toBe(true);
   });

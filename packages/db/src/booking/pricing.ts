@@ -25,7 +25,7 @@ export async function resolveHotelBookingPriceQuote(db: D1Database, input: Hotel
   const settings = await db.prepare(`SELECT timezone, COALESCE(version, 0) AS version
     FROM booking_settings WHERE line_account_id = ?`).bind(input.lineAccountId)
     .first<{ timezone: string | null; version: number }>();
-  let timezone = settings?.timezone || 'Asia/Tokyo';
+  let timezone = settings?.timezone?.trim() || 'Asia/Tokyo';
   try { new Intl.DateTimeFormat('en', { timeZone: timezone }).format(); }
   catch { timezone = 'Asia/Tokyo'; }
   const start = new Date(input.startsAtIso);

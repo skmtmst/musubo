@@ -28,6 +28,9 @@ export function calculateHotelBookingTotalPrice(input: {
 export function applyBulkRateRule(input: {
   roomBasePrice: number; mode: 'fixed' | 'add' | 'percent'; value: number;
 }): number {
+  if (!Number.isFinite(input.value) || (input.mode !== 'percent' && !Number.isInteger(input.value))) {
+    throw new RangeError('Invalid bulk rate value');
+  }
   const price = input.mode === 'fixed' ? input.value
     : input.mode === 'add' ? input.roomBasePrice + input.value
       : Math.round(input.roomBasePrice * (100 + input.value) / 100);
@@ -40,6 +43,12 @@ export function classifyHotelRateDay(isoDate: string): {
   holidayUncovered: boolean;
 } {
   const day = new Date(isoDate + 'T00:00:00Z');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate) || !Number.isFinite(day.getTime())
+    || day.getUTCFullYear() !== Number(isoDate.slice(0, 4))
+    || day.getUTCMonth() + 1 !== Number(isoDate.slice(5, 7))
+    || day.getUTCDate() !== Number(isoDate.slice(8, 10))) {
+    throw new RangeError('Invalid hotel rate date');
+  }
   const year = day.getUTCFullYear();
   const covered = year >= COVERED_YEARS.from && year <= COVERED_YEARS.to;
   const holiday = (date: Date) => {

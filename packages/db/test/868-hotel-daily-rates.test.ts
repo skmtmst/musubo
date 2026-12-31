@@ -22,7 +22,7 @@ describe('ホテルの日別料金と見積', () => {
       VALUES ('m','a','宿泊',1440,10000),('mb','b','宿泊',60,20000);
       INSERT INTO staff(id,line_account_id,name,display_name,is_designation_optional,nomination_fee)
       VALUES ('s','a','指定なし','指定なし',1,1000),('sb','b','B室','B室',0,0);
-      INSERT INTO staff_menus(staff_id,menu_id) VALUES ('s','m'),('sb','mb');
+      INSERT INTO staff_menus(staff_id,menu_id) VALUES ('s','m'),('sb','mb'),('s','mb'),('sb','m');
       INSERT INTO booking_settings(id,line_account_id,timezone,version) VALUES ('settings','a','Asia/Tokyo',7);
     `);
     db = asD1(sqlite);
@@ -83,6 +83,26 @@ describe('ホテルの日別料金と見積', () => {
       expect(() => sqlite.exec('UPDATE booking_rate_revisions SET '+assignment)).toThrow('daily_rate_revision_scope_invalid');
     }
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM booking_daily_rates').get()).toEqual({ n: 1 });
+  });
+
+  test('見積はプランと部屋の店舗、料金の日付と部屋をそれぞれ限定する', async () => {
+    sqlite.exec(`INSERT INTO account_styles(line_account_id,style,selected_at,updated_at)
+      VALUES ('b','hotel','2027-01-01','2027-01-01');
+      INSERT INTO staff(id,line_account_id,name,display_name) VALUES ('s2','a','室2','室2');
+      INSERT INTO staff_menus(staff_id,menu_id) VALUES ('s2','m');`);
+    insert('room2','a','m','s2','2027-01-02',22222);
+    insert('tomorrow','a','m','s','2027-01-03',33333);
+    expect(await quote({ menuId: 'mb', staffId: 'sb' })).toBeNull();
+    expect(await quote({ staffId: 'sb' })).toBeNull();
+    expect(await quote({ menuId: 'mb' })).toBeNull();
+    expect(await quote()).toMatchObject({ unitPrice: 10000 });
+    expect(await quote({ staffId: 's2' })).toMatchObject({ unitPrice: 22222 });
+  });
+
+  test('時差設定の前後の空白を除いて開始日の料金を選ぶ', async () => {
+    sqlite.exec("UPDATE booking_settings SET timezone=' America/New_York '");
+    insert('ny','a','m','s','2027-01-01',12345);
+    expect(await quote()).toMatchObject({ targetDate: '2027-01-01', unitPrice: 12345 });
   });
 
   test('監査担当者の削除はSET NULLになり、削除済みプランでも衝突しない', () => {
