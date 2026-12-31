@@ -22,14 +22,15 @@ export async function keepInput(db: D1Database, connection: AiConnection, screen
   const id = newSecret('');
   const logId = crypto.randomUUID();
   const fields = items.reduce((sum, item) => sum + countAiFields(item), 0);
-  await db.batch([
+  const stored = await db.batch([
     // 期限の過ぎた中身は、定期の掃除を待たずにここでも消す。
     db.prepare('DELETE FROM ai_inputs WHERE expires_at<=?').bind(iso(now)),
-    db.prepare('INSERT INTO ai_inputs(id_hash,connection_id,account_id,screen,items_json,item_count,log_id,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)')
-      .bind(await sha256Hex(id), connection.id, connection.account_id, screen.key, JSON.stringify(items), items.length, logId, iso(now), iso(now + INPUT_MS)),
-    db.prepare("INSERT INTO ai_connect_logs(id,connection_id,kind,result,screen,field_count,summary,at) VALUES(?,?,'input','ok',?,?,?,?)")
+    db.prepare(`INSERT INTO ai_inputs(id_hash,connection_id,account_id,screen,items_json,item_count,log_id,created_at,expires_at) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM line_accounts a JOIN ai_connections c ON c.account_id=a.id WHERE a.id=? AND a.tenant_id=? AND c.id=? AND c.organization_id=a.tenant_id AND c.status='active')`)
+      .bind(await sha256Hex(id), connection.id, connection.account_id, screen.key, JSON.stringify(items), items.length, logId, iso(now), iso(now + INPUT_MS), connection.account_id, connection.organization_id, connection.id),
+    db.prepare("INSERT INTO ai_connect_logs(id,connection_id,kind,result,screen,field_count,summary,at) SELECT ?,?,'input','ok',?,?,?,? WHERE changes()=1")
       .bind(logId, connection.id, screen.key, fields, `${screen.title}（${fields}か所）`, iso(now)),
   ]);
+  if (!stored[1]!.meta.changes) throw new Error('ai_connection_changed');
   return id;
 }
 
