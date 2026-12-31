@@ -128,7 +128,7 @@ it.each(['新規', '編集'])('%s：フォルダ作成の通信中は親の保�
   }
   const stickyBar = document.querySelector('[data-shared-part="sticky-bar"]') as HTMLElement
   expect(within(stickyBar).queryByRole('status')).toBeNull()
-  const cancel = screen.getByRole('button', { name: 'キャンセル' }) as HTMLButtonElement
+  const cancel = within(stickyBar).getByRole('button', { name: 'キャンセル' }) as HTMLButtonElement
   expect(cancel.disabled).toBe(true)
   expect(cancel.getAttribute('aria-description')).toBe('フォルダを作成中です。')
   expect(cancel.title).toBe('フォルダを作成中です。')
