@@ -157,7 +157,16 @@ function PassCreateInner() {
   const menuFolders = useEntityFolders('booking_menu', accountId)
   useEffect(() => { if (pickerOpen && accountId) menuFolders.load() }, [pickerOpen, accountId, menuFolders.load])
 
-  const patch = (next: Partial<Form>) => { setNotice(''); setDirty(true); setForm((current) => ({ ...current, ...next })) }
+  const patch = (next: Partial<Form>) => {
+    setErrors((current) => {
+      const remaining = { ...current }
+      for (const key of Object.keys(next)) {
+        const errorKey = key === 'monthlyLimit' ? 'count' : key === 'lineSalesEnabled' ? 'lineSales' : key
+        delete remaining[errorKey as keyof Errors]
+      }
+      return remaining
+    })
+    setNotice(''); setDirty(true); setForm((current) => ({ ...current, ...next })) }
 
   useEffect(() => {
     setMenus([])
