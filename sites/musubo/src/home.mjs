@@ -43,13 +43,14 @@ function newsArticles() {
 
 const kindButtons = () =>
   kinds
-    .map((kind) => `<li><button type="button" data-go="${kind.at}" aria-pressed="false"><b>${e(kind.name)}</b><small>${kindNote(kind)}</small></button></li>`)
+    .map((kind) => `<li id="go-${kind.at}" tabindex="-1"><button type="button" data-go="${kind.at}" aria-pressed="false"><b>${e(kind.name)}</b><small>${kindNote(kind)}</small></button></li>`)
     .join("");
 
-function jobButton(name) {
+// 行の id は、3Dを使わない表示での、メニューからの行き先
+function jobStart(name) {
   const job = jobs.find((item) => item.name === name);
   if (!job) throw new Error(`できることの一覧にありません：${name}`);
-  return `<button type="button" data-go="${job.at}">${e(name)}</button>`;
+  return `<li id="go-${job.at}" tabindex="-1"><b><button type="button" data-go="${job.at}">${e(name)}</button></b>`;
 }
 
 const yen = (value) => value.toLocaleString("ja-JP");
@@ -69,7 +70,7 @@ export function home(config, production) {
     .replace("{{HEADER}}", siteHeader(e(app), { top: true }))
     .replaceAll("{{APP}}", e(app))
     .replace("{{KINDS}}", kindButtons())
-    .replace(/\{\{JOB:([^}]+)\}\}/g, (_, name) => jobButton(name))
+    .replace(/\{\{JOB:([^}]+)\}\}/g, (_, name) => jobStart(name))
     .replace(/\{\{PRICE_([A-Z_]+)\}\}/g, (_, key) => prices[key])
     .replace("{{FAQ}}", faqItems())
     .replace("{{NEWS}}", newsRows())

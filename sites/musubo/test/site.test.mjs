@@ -55,8 +55,7 @@ test("生成した全ページの内部リンク・画像・ページ内リン�
       const target = new URL(link, `https://preview.invalid${route}`);
       const file = join(preview.output, target.pathname);
       const info = await stat(file);
-      // #go- はトップの場面への行き先。止まる所にあることは nav.test.mjs で確かめる。
-      if (target.hash && !target.hash.startsWith("#go-")) {
+      if (target.hash) {
         const targetHtml = await readFile(
           info.isDirectory() ? join(file, "index.html") : file,
           "utf8",
@@ -348,7 +347,7 @@ test("厳しい配信制限で消えるインライン指定と外部フォン�
   const js = await readFile(new URL("../public/assets/site.js", import.meta.url), "utf8");
   assert.doesNotMatch(js, /setAttribute\(\s*["']style/);
   // トップの3Dの元ソースと、メニュー・動画のスクリプトも、情報を集めたり外へ送ったりしない。
-  for (const file of ["home3d/entry.js", "home3d/app.js", "home3d/copy.js", "home3d/ink.js", "home3d/buddy.js", "home3d/acts.js", "home3d/signs.js", "home3d/team.js", "public/assets/nav.js", "public/assets/videos.js"]) {
+  for (const file of ["home3d/entry.js", "home3d/app.js", "home3d/copy.js", "home3d/plain.js", "home3d/ink.js", "home3d/buddy.js", "home3d/acts.js", "home3d/signs.js", "home3d/team.js", "public/assets/nav.js", "public/assets/videos.js"]) {
     const src = await readFile(new URL(`../${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(src, /setAttribute\(\s*["']style/, file);
     assert.doesNotMatch(src, /fetch\(|XMLHttpRequest|sendBeacon|localStorage|sessionStorage|document\.cookie|eval\(|https?:\/\/(?!www\.w3\.org\/2000\/svg")/, file);
@@ -461,6 +460,12 @@ test("動画のページは、置いてある動画と再生前の絵だけを�
     assert.match(tag, /preload="none"/);
     assert.match(tag, /controls/);
   }
+  // いま選べない業種の動画には、準備中と添える。
+  const heads = [...html.matchAll(/<h2>([^<]+)(<small>準備中<\/small>)?<\/h2><video/g)];
+  const open = heads.filter((m) => !m[2]).map((m) => m[1]);
+  assert.equal(heads.length, videos.length);
+  assert.deepEqual(open, ["標準", ...kinds.filter((kind) => kind.ready).map((kind) => kind.name)]);
+  assert.ok(html.includes(`いま選べるのは、${open.join("・")}です。`));
   const files = (await readdir(join(preview.output, "mihon"))).sort();
   assert.deepEqual(files, ["index.html", ...videos.flatMap(({ file }) => [`${file}.jpg`, `${file}.mp4`])].sort());
 });
@@ -474,7 +479,7 @@ test("1つずつ入れかわる段も、全部の文と行き先がHTMLに入っ
   assert.equal(new Set(troubles.map((m) => m[2])).size, 3);
   assert.equal(trio.match(/<p class="tri" aria-hidden="true">(.*?)<\/p>/)[1], "<i></i>".repeat(troubles.length));
   const items = [...html.matchAll(/<section class="copy duo"[\s\S]*?<\/section>/g)].flatMap(([section]) =>
-    [...section.matchAll(/<li><b><button type="button" data-go="([\d.]+)">([^<]+)<\/button><\/b><span>(.*?)<\/span><small>([^<]+)<\/small><\/li>/g)]);
+    [...section.matchAll(/<li id="go-[\d.]+" tabindex="-1"><b><button type="button" data-go="([\d.]+)">([^<]+)<\/button><\/b><span>(.*?)<\/span><small>([^<]+)<\/small><\/li>/g)]);
   assert.deepEqual(items.map((m) => [m[2], Number(m[1])]), jobs.map((job) => [job.name, job.at]));
   for (const item of items) assert.ok(plain(item[3]).endsWith("。"), item[2]);
 });

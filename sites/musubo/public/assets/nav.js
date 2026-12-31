@@ -77,25 +77,59 @@
     };
     requestAnimationFrame(f);
   }
+  // 3Dを使わない表示では、その業種・機能の文へ移る。下層ページには行き先が無いので、リンクのまま進む
+  function showText(x, from) {
+    const id = `go-${x}`,
+      el = document.getElementById(id);
+    if (!el) return false;
+    if (location.hash !== `#${id}`) location.hash = id; // 戻るボタンで、元の場所へ戻れる
+    el.scrollIntoView({ behavior: "instant" });
+    (from && el.contains(from) ? from : el).focus({ preventScroll: true });
+    return true;
+  }
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-go]");
-    if (!b || e.metaKey || e.ctrlKey || !T()) return;
+    if (!b || e.metaKey || e.ctrlKey) return;
+    if (!T()) {
+      if (showText(b.dataset.go, b)) e.preventDefault();
+      return;
+    }
     e.preventDefault();
     go(+b.dataset.go, { ball: !!b.closest(".hmenu,.hsp") });
   });
   {
     // ほかのページのメニューから来た時
-    const m = location.hash.match(/^#go-([\d.]+)$/);
-    let n = 0;
+    let m = location.hash.match(/^#go-([\d.]+)$/),
+      n = 0;
     const w = () => {
+      if (!m) return;
       if (window.__ready)
         setTimeout(() => {
+          if (!m) return;
           history.replaceState(null, "", "/");
           go(+m[1], { ball: true });
+          m = null;
         }, 500);
       else if (n++ < 200) setTimeout(w, 100);
     };
-    if (m) w();
+    w();
+    // 3Dを使わない表示に切りかわった時：向かっていた業種・機能があれば、その文へ移る
+    document.addEventListener("plain", () => {
+      const x = busy ? busy.x : m && performance.getEntriesByType("navigation")[0]?.type === "navigate" ? m[1] : null;
+      m = tp = null;
+      stop();
+      if (x === null || !showText(x)) return;
+      // 書体や絵の読み込みで行がずれても、自分で動かすまでは同じ文を見せる
+      const at = scrollY;
+      if (document.readyState !== "complete")
+        addEventListener("load", () => Math.abs(scrollY - at) < 2 && showText(x), { once: true });
+    });
+    // 3Dのファイルを読みこめなかった時も、文は読めるようにする
+    document.querySelector('script[src$="/home3d.js"]')?.addEventListener("error", () => {
+      document.body.classList.add("nogl");
+      document.getElementById("loading").hidden = true;
+      document.dispatchEvent(new CustomEvent("plain"));
+    });
   }
   // ---------- 1回のスクロールで、次の項目へ ----------
   const where = () => (busy ? busy.x : (scrollY / max(T())) * END);
@@ -335,7 +369,7 @@
     if (e.target.closest(".hmenu a,.hsp a")) {
       closeMenus();
       phoneMenu.open = false;
-      document.activeElement.blur();
+      if (document.activeElement.closest(".hmenu,.hsp")) document.activeElement.blur(); // 移った先の焦点は外さない
     } else if (phoneMenu.open && !e.target.closest(".hsp")) phoneMenu.open = false;
   });
   document.addEventListener("keydown", (e) => {

@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { COPY, copyAt } from "../home3d/copy.js";
 import { jobs, kinds } from "../src/content.mjs";
+import { showPlain } from "../home3d/plain.js";
 import { siteHeader } from "../src/header.mjs";
 
 const source = await readFile(new URL("../public/assets/nav.js", import.meta.url), "utf8");
@@ -13,31 +14,40 @@ const TRACK = 114000;
 const END = 1.13;
 
 /** nav.js を、時計と画面の高さだけを持つ小さな画面の中で動かす。 */
-function screen({ track = true, calm = false } = {}) {
+function screen({ track = true, calm = false, texts = [], hash = "", arrival = "navigate" } = {}) {
   const listeners = {};
   const on = (type, run) => (listeners[type] ??= []).push(run);
   let clock = 1000;
   let frames = [];
+  let focused = null;
+  const rows = Object.fromEntries(
+    texts.map((at, i) => {
+      const row = { contains: (el) => el === row, scrollIntoView: () => { page.scrollY = 500 * (i + 1); }, focus: () => { focused = at; } };
+      return [`go-${at}`, row];
+    }),
+  );
   const page = {
+    __ready: false,
     scrollY: 0,
     scrollTo: ({ top }) => { page.scrollY = top; },
-    performance: { now: () => clock },
+    performance: { now: () => clock, getEntriesByType: () => [{ type: arrival }] },
     requestAnimationFrame: (run) => frames.push(run),
     matchMedia: () => ({ matches: calm }),
     addEventListener: on,
-    location: { hash: "" },
+    location: { hash },
     setTimeout: () => 0,
     clearTimeout: () => {},
     CustomEvent: class { constructor(type, init) { Object.assign(this, { type }, init); } },
     document: {
       getElementById: (id) =>
-        !track ? null : id === "track" ? { offsetHeight: TRACK } : id === "stage" ? { clientHeight: STAGE } : null,
+        rows[id] ?? (!track ? null : id === "track" ? { offsetHeight: TRACK } : id === "stage" ? { clientHeight: STAGE } : null),
       querySelectorAll: () => [],
       querySelector: (selector) => (selector === ".hsp" ? { open: false } : null),
       addEventListener: on,
       dispatchEvent: () => {},
     },
   };
+  page.window = page;
   vm.runInNewContext(source, page);
   const settle = () => {
     for (let n = 0; frames.length && n < 500; n++) {
@@ -62,6 +72,10 @@ function screen({ track = true, calm = false } = {}) {
       const link = { dataset: { go: String(go) }, closest: () => null };
       return fire("click", { target: { closest: (selector) => (selector === "[data-go]" ? link : null) } });
     },
+    stopTrack: () => { track = false; page.scrollY = 0; fire("plain", {}); },
+    focused: () => focused,
+    hash: () => page.location.hash,
+    y: () => page.scrollY,
     at: () => Number(((page.scrollY / (TRACK - STAGE)) * END).toFixed(4)),
   };
 }
@@ -130,4 +144,56 @@ test("どの止まる所でも、案内の文が1つだけ、薄くならずに�
     assert.ok(shown[0].on, `${stop} の文が出そろっていない`);
     assert.ok(shown[0].inn * (1 - shown[0].out) > 0.99, `${stop} の文が薄い`);
   }
+});
+
+const places = [...kinds, ...jobs].map((item) => item.at);
+
+test("3Dを使わない表示では、選んだ業種・機能の文へ、焦点と住所ごと移る", () => {
+  const view = screen({ track: false, calm: true, texts: places });
+  places.forEach((at, i) => {
+    assert.equal(view.click(at), true);
+    assert.equal(view.y(), 500 * (i + 1));
+    assert.equal(view.focused(), at);
+    assert.equal(view.hash().replace("#", ""), `go-${at}`);
+  });
+});
+
+test("ほかのページから来た時も、3Dを使わない表示に切りかわったら、選んだ文へ移る", () => {
+  const view = screen({ texts: places, hash: `#go-${places[3]}` });
+  assert.equal(view.focused(), null);
+  view.stopTrack();
+  assert.equal(view.focused(), places[3]);
+  const back = screen({ texts: places, hash: `#go-${places[3]}`, arrival: "back_forward" });
+  back.stopTrack();
+  assert.equal(back.focused(), null, "戻るで来た時は、ブラウザが戻した場所のままにする");
+});
+
+test("3Dが途中で止まった時は、場面ごとの見え方を消し、読んでいた文を見せて知らせる", () => {
+  const part = (visibility) => {
+    const values = { visibility, opacity: "0.2", transform: "translateY(60px)" };
+    return { values, shown: 0, style: { ...values, removeProperty: (name) => { delete values[name]; } }, scrollIntoView() { this.shown++; } };
+  };
+  const parts = [part("hidden"), part("visible"), part("hidden")];
+  const say = part("hidden");
+  const classes = new Set();
+  const loading = { hidden: false };
+  const told = [];
+  globalThis.innerHeight = 800;
+  globalThis.document = {
+    body: { classList: { contains: (name) => classes.has(name), add: (name) => classes.add(name) } },
+    querySelectorAll: () => parts,
+    getElementById: (id) => ({ say, loading, below: { getBoundingClientRect: () => ({ top: 9000 }) } })[id],
+    dispatchEvent: (event) => told.push(event.type),
+  };
+  try {
+    showPlain();
+    showPlain();
+  } finally {
+    delete globalThis.document;
+    delete globalThis.innerHeight;
+  }
+  assert.ok(classes.has("nogl") && loading.hidden);
+  for (const { values } of [...parts, say]) assert.deepEqual(values, {});
+  assert.deepEqual(parts.map((p) => p.shown), [0, 1, 0]);
+  assert.deepEqual(told, ["plain"]);
 });

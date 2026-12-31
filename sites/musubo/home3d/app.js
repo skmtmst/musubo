@@ -5,6 +5,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { makeBuddy } from "./buddy.js";
 import { copyAt } from "./copy.js";
 import { flat, makeInk } from "./ink.js";
+import { showPlain } from "./plain.js";
 import { makeSigns } from "./signs.js";
 import { makeTeam } from "./team.js";
 
@@ -43,9 +44,16 @@ function pace(x) { // スクロールの位置 x（0〜SPAN）→ 旅の進み�
 
 // ---------- 画面 ----------
 const canvas = document.getElementById("stage");
-let renderer;
-try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" }); }
-catch (e) { document.body.classList.add("nogl"); document.getElementById("loading").hidden = true; throw e; } // 3Dが使えない端末では、文だけを並べて見せる
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" }); // 3Dが使えない端末ではここで止まり、entry.js が文だけの表示にする
+let stopped = false;
+const stop = () => { stopped = true; showPlain(); };
+// 端末が3Dの絵を手放すことがある。すぐ戻ればそのまま続け、戻らなければ文だけの表示にする
+const LOST_WAIT = 2000;
+const checkLost = () => {
+  if (document.hidden) document.addEventListener("visibilitychange", () => setTimeout(checkLost, LOST_WAIT), { once: true });
+  else if (renderer.getContext().isContextLost()) stop();
+};
+canvas.addEventListener("webglcontextlost", () => setTimeout(checkLost, LOST_WAIT));
 renderer.setClearColor(BG, 0);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -529,6 +537,7 @@ const tmp = new THREE.Color(), pv = new THREE.Vector3();
 const angTo = (from, to) => from + ((((to - from + 180) % 360) + 360) % 360) - 180;
 
 function tick(now) {
+  if (stopped) return;
   requestAnimationFrame(tick);
   if (ready && forced === null && (covered || (now - reading < 160 && Math.abs(target * SPAN - along) < 0.002))) { last = now; along = target * SPAN; return; }
   const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
@@ -756,4 +765,4 @@ loadMascot().then(() => {
   ui.load.classList.add("done"); setTimeout(() => { ui.load.hidden = true; }, 700); ready = true; readyAt = clock; window.__ready = true;
   window.__p = (v) => { forced = v; }; // 確認用：進み具合を直接決める
   window.__scr = scr; // 確認用：むすぼんの画面上の場所
-}).catch((e) => { document.body.classList.add("nogl"); ui.load.hidden = true; console.error(e); });
+}).catch((e) => { stop(); console.error(e); });

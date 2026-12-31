@@ -89,6 +89,13 @@ body.nogl .copy{position:static;visibility:visible;max-width:720px;margin:0 auto
 body.nogl .copy:first-of-type{padding-top:128px}
 body.nogl .copy :is(h1,h2) .ch,body.nogl .say-big,body.nogl .say-big span,body.nogl .say-small,body.nogl .copy ul,body.nogl .copy .row{opacity:1;transform:none;filter:none}
 body.nogl .feat li b,body.nogl .feat li span{color:var(--ink)}
+/* メニューからの行き先。固定の帯に隠れない所で止め、選んだ項目が分かるようにする */
+body.nogl .copy{pointer-events:auto;scroll-margin-top:24px}
+body.nogl [id^="go-"]{scroll-margin-top:104px}
+body.nogl [id^="go-"]:focus-visible{outline:3px solid #2F9E62;outline-offset:4px;border-radius:12px}
+body.nogl .kinds li:target button{background:#2F9E62}
+body.nogl .kinds li:target :is(b,small){color:#fff}
+body.nogl .feat li:target b{color:#2F9E62}
 body.nogl #say{position:static;visibility:visible;margin:64px auto 0;box-shadow:none;background:none}
 body.nogl #say::after{display:none}
 body.nogl .copy[data-fx=wide] :is(h1,h2){letter-spacing:.02em}
@@ -189,7 +196,7 @@ a:focus-visible,summary:focus-visible{outline:2px solid var(--green);outline-off
 .feat button{font:inherit;color:inherit;letter-spacing:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left;white-space:nowrap}
 .feat button::after{content:"";position:absolute;inset:0;border-radius:12px;transition:background .2s}
 .copy.on .feat button{pointer-events:auto}.feat li>*{z-index:1}.feat button:hover::after{background:rgba(47,158,98,.1)}.feat button:focus-visible{outline:none}.feat button:focus-visible::after{outline:3px solid #2F9E62;outline-offset:-3px}
-/* 止まるたびに、大きな見出しごと1つずつ入れかえる段。trio は困りごと3つ、duo は できることの一覧。
+/* 止まるたびに、大きな見出しごと1つずつ入れかえる段。隠れている文は visibility でも隠し、読み上げに出さない。trio は困りごと3つ、duo は できることの一覧。
    3Dが使えない端末（nogl）では入れかえず、全部の文を上から並べる */
 @media (min-width:861px){.trio,.duo{width:44vw}}
 .copy:is(.trio,.duo) h2.long{font-size:clamp(17px,1.45vw,22px);line-height:1.5;font-weight:700}
@@ -202,7 +209,7 @@ body:not(.nogl) .trio .hush{display:grid;margin-top:10px}
 .trio .hush small{display:block;margin-top:clamp(14px,2vh,22px);font-size:clamp(15px,1.25vw,19px);font-weight:500;line-height:1.8;color:var(--sub)}
 .copy.on .hush span{transition:opacity .4s .16s,transform .6s cubic-bezier(.2,.9,.2,1) .16s,filter .5s .16s;filter:none}
 .copy.on .hush span:nth-child(n){transition-delay:.16s}
-body:not(.nogl) .copy .hush span.dim{opacity:0;transform:translateY(-26px);filter:blur(8px);transition:opacity .22s,transform .3s,filter .3s;transition-delay:0s}
+body:not(.nogl) .copy .hush span.dim{opacity:0;transform:translateY(-26px);filter:blur(8px);visibility:hidden;transition:opacity .22s,transform .3s,filter .3s,visibility 0s;transition-delay:0s,0s,0s,.3s}
 body:not(.nogl) .copy .hush span:not(.dim)~span.dim{transform:translateY(38px)}
 /* 3本の進み具合の印 */
 .tri{display:flex;gap:8px;margin:clamp(16px,2.4vh,26px) 0 0}
@@ -214,10 +221,10 @@ body:not(.nogl) .copy .hush span:not(.dim)~span.dim{transform:translateY(38px)}
 .feat li span i{display:block;white-space:nowrap}
 body:not(.nogl) .feat{display:grid;grid-template-columns:repeat(4,max-content) minmax(0,1fr);column-gap:10px;margin-top:10px}
 body:not(.nogl) .feat li{display:contents}
-body:not(.nogl) .feat li :is(span,small){grid-column:1/-1;opacity:0;transform:translateY(26px);filter:blur(8px);transition:opacity .22s,transform .3s,filter .3s}
+body:not(.nogl) .feat li :is(span,small){grid-column:1/-1;opacity:0;transform:translateY(26px);filter:blur(8px);visibility:hidden;transition:opacity .22s,transform .3s,filter .3s,visibility 0s .3s}
 body:not(.nogl) .feat li span{grid-row:1;font-weight:800;font-size:min(clamp(26px,3.9vw,58px),7.4vw);line-height:1.3;letter-spacing:0;color:var(--ink)}
 body:not(.nogl) .feat li small{display:block;grid-row:2;margin-top:clamp(12px,2vh,20px);font-size:clamp(15px,1.25vw,19px);color:var(--sub)}
-body:not(.nogl) .feat li.lit:not(:has(~.lit)) :is(span,small){opacity:1;transform:none;filter:none;transition:opacity .4s .16s,transform .6s cubic-bezier(.2,.9,.2,1) .16s,filter .5s .16s}
+body:not(.nogl) .feat li.lit:not(:has(~.lit)) :is(span,small){opacity:1;transform:none;filter:none;visibility:inherit;transition:opacity .4s .16s,transform .6s cubic-bezier(.2,.9,.2,1) .16s,filter .5s .16s}
 body:not(.nogl) .feat li:has(~.lit) :is(span,small){transform:translateY(-26px)}
 body:not(.nogl) .feat li b{grid-row:3;grid-column:auto;position:relative;margin-top:clamp(16px,2.6vh,28px);padding:7px 16px;border:2.5px solid var(--ink);border-radius:20px 17px 22px 16px/17px 22px 16px 20px;background:#fff;font-size:clamp(14px,1.15vw,17px);letter-spacing:0;color:var(--ink);transition:background .3s,color .3s}
 body:not(.nogl) .feat li.lit:not(:has(~.lit)) b{background:#2F9E62;color:#fff}
