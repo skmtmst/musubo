@@ -137,7 +137,7 @@ describe('Stripe請求書同期', () => {
     expect(setting.get('billing_invoices_periods_synced_at')).toEqual(marked);
   });
 
-  it('短い期間や1社だけの同期では、利用期間を読み直した事にしない', async () => {
+  it('短い期間や1社だけの同期では、利用期間の印を付けない', async () => {
     listInvoices.mockResolvedValue({ data: [], has_more: false });
     const bindings = { DB: testDb.db, STRIPE_SECRET_KEY: 'sk_test_x' };
     const now = new Date('2026-09-25T00:00:00Z');
