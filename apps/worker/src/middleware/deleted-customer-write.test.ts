@@ -122,6 +122,12 @@ it('バイナリ本文のバイトを変えず下流へ渡す',async()=>{
 });
 it.each([
  ['/api/broadcast-message-assets/upload','video/mp4'],['/api/images','image/png'],['/api/rich-menus/a/image','image/jpeg'],['/api/chats/a/attachments/upload','application/pdf'],
+ ['/api/chats/a/attachments/upload','application/zip'],
+ ['/api/chats/a/attachments/upload','application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+ ['/api/chats/a/attachments/upload','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+ ['/api/chats/a/attachments/upload','application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+ ['/api/forms/a/files','image/jpeg'],['/api/forms/a/files','application/pdf'],
+ ['/api/rich-menu-groups/a/pages/b/image','image/png'],['/api/friends/a/salon-chart-photos','image/webp'],['/api/hq/templates/media','image/png'],
 ])('ファイルをそのまま受ける口 %s は、共通入口で読み込まずに流す',async(path,type)=>{
  const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);
  let received:ReadableStream|null=null;
@@ -133,7 +139,16 @@ it.each([
 });
 it.each([
  ['/api/images','application/json'],['/api/images','application/octet-stream'],['/api/images','image/png; a=application/json'],['/api/action','image/png'],['/api/broadcast-message-assets/upload-sessions','video/mp4'],
+ ['/api/forms/a/files','application/json'],['/api/forms/a/submit','image/png'],['/api/friends/a/salon-chart-photos/b','image/png'],['/api/chats/a/attachments/upload','application/octet-stream'],['/api/action','application/zip'],
 ])('%s へ %s で送ったJSONは検査を通る',async(path,type)=>{
  const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',c=>c.json({ok:true}));
  expect((await app.request(path,{method:'POST',headers:{'content-type':type},body:'{"friendId":"deleted-customer:a"}'})).status).toBe(404);
+});
+it('内部顧客のカルテ写真の口は、画像でも友だちなしとして断る',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',c=>c.json({ok:true}));
+ expect((await app.request('/api/friends/deleted-customer:a/salon-chart-photos',{method:'POST',headers:{'content-type':'image/png'},body:new Uint8Array([137,80,78,71])})).status).toBe(404);
+});
+it('同じ道でも送信以外の操作は、画像と名乗っても検査を通る',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.delete('*',c=>c.json({ok:true}));
+ expect((await app.request('/api/hq/templates/media',{method:'DELETE',headers:{'content-type':'image/png'},body:'{"friendId":"deleted-customer:a"}'})).status).toBe(404);
 });

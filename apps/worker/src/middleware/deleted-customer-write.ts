@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from 'hono';
 import { isDeletedCustomerId } from '@line-crm/db';
+import { CHAT_FILE_TYPES } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 const FRIEND_FIELDS = new Set(['friend','friends','friendid','friendids','recipient','recipients','recipientid','recipientids','id','ids','targetid','targetids','subjectid','subjectids','to','lineuserid','lineuserids','lineuid','targetfriendid','targetfriendids','sourcefriendid']);
 const SIGNED_BODY_PATHS = new Set([
@@ -23,8 +24,11 @@ const SIGNED_BODY_PATHS = new Set([
  '/api/internal/deployments/events',
 ]);
 // ファイルをそのまま受ける口。下の種類の時は本文をJSONとして読まず、大きさは各受け口が読みながら止める。
-const RAW_UPLOAD_PATH=/^\/api\/(?:broadcast-message-assets\/upload|images|rich-menus\/[^/]+\/image|chats\/[^/]+\/attachments\/upload)$/;
-const RAW_FILE_TYPE=/^(?:image\/[a-z0-9.+-]+|video\/[a-z0-9.+-]+|audio\/[a-z0-9.+-]+|application\/pdf)(?:;|$)/;
+const RAW_UPLOAD_PATH=/^\/api\/(?:broadcast-message-assets\/upload|images|rich-menus\/[^/]+\/image|rich-menu-groups\/[^/]+\/pages\/[^/]+\/image|chats\/[^/]+\/attachments\/upload|forms\/[^/]+\/files|friends\/[^/]+\/salon-chart-photos|hq\/templates\/media)$/;
+const isRawFileType=(contentType:string) => {
+ const type=contentType.split(';',1)[0].trim();
+ return !contentType.includes('json') && (/^(?:image|video|audio)\/[a-z0-9.+-]+$/.test(type) || Object.hasOwn(CHAT_FILE_TYPES,type));
+};
 // 5MiBの画像3枚をbase64化した本文と付随項目を受け入れる。
 const BODY_LIMIT=24*1024*1024;
 const normalizeField = (field:string) => field.toLowerCase().replace(/[_\[\]-]/g,'');
@@ -57,7 +61,7 @@ export const deletedCustomerWriteBoundary: MiddlewareHandler<Env> = async(c,next
  if(SIGNED_BODY_PATHS.has(c.req.path) || /^\/api\/(?:conversions\/ingest\/[^/]+|webhooks\/incoming\/[^/]+\/receive|booking\/payments\/webhook\/[^/]+|restaurant-test\/delivery\/webhooks\/[^/]+)$/.test(c.req.path))return next();
  if(c.req.raw.body===null)return next();
  const contentType=(c.req.header('content-type') ?? '').trim().toLowerCase();
- if(RAW_UPLOAD_PATH.test(c.req.path) && RAW_FILE_TYPE.test(contentType) && !contentType.includes('json'))return next();
+ if(c.req.method==='POST' && RAW_UPLOAD_PATH.test(c.req.path) && isRawFileType(contentType))return next();
  const multipart=/multipart\/form-data/.test(contentType);
  const form=multipart || /application\/x-www-form-urlencoded/.test(contentType);
  let body:unknown=null;
