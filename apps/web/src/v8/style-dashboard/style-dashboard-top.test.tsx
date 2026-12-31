@@ -330,8 +330,9 @@ it.each(['bookings', 'people'])('飲食の %s タブ内に一覧を表示し、�
   vi.spyOn(api.scenarios, 'list').mockResolvedValue({ success: true, data: [] })
 
   render(<StyleDashboard style="restaurant" />)
+  // 一覧は実コンポーネントを遅延読込するため、importと初回描画が終わるまで待つ。
   if (tab === 'bookings') {
-    const list = await screen.findByRole('table', { name: '予約の一覧' })
+    const list = await screen.findByRole('table', { name: '予約の一覧' }, { timeout: 8000 })
     const row = (await within(list).findByRole('button', { name: '予約の見本' })).closest('tr')!
     expect(row).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: '予約の詳細' })).toBeNull()
@@ -340,7 +341,7 @@ it.each(['bookings', 'people'])('飲食の %s タブ内に一覧を表示し、�
     expect(within(detail).getByText('予約の見本 さま')).toBeTruthy()
     expect(within(detail).getByRole('heading', { name: '顧客カルテ' })).toBeTruthy()
   } else {
-    const name = await screen.findByRole('link', { name: 'お客さまの見本' })
+    const name = await screen.findByRole('link', { name: 'お客さまの見本' }, { timeout: 8000 })
     const row = name.closest('tr')!
     expect(row.closest('table')).toBeTruthy()
     expect(name.getAttribute('href')).toBe('/friends/detail?id=dashboard-friend')

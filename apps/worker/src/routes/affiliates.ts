@@ -442,7 +442,7 @@ affiliates.get('/api/affiliates/:id', async (c) => {
   }
 });
 
-// 友だち指定の作成は推測しにくいコードを生成し、DB の部分 UNIQUE で1対1を守る。名前は友だちの表示名、初期リンク発行は既定 true とする。OSS の互換用の明示コードは4文字以上の英数字を受け付ける。
+// 友だち指定の作成は推測しにくいコードを生成し、DB の部分 UNIQUE で1対1を守る。表示には友だちの表示名を使い、初期リンク発行は既定 true とする。OSS の互換用の明示コードは4文字以上の英数字を受け付ける。
 const CODE_RE = /^[A-Za-z0-9]{4,}$/;
 
 affiliates.post('/api/affiliates', requireRole('owner', 'admin'), inputJsonBoundary({"folderId":["string","null"],"name":["string"],"code":["string"],"rewardMode":["string"],"friendId":["string"],"issueInitialLink":["boolean"],"lineAccountId":["string"],"operationId":["string"],"isActive":["boolean"]}), async (c) => {
