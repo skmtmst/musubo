@@ -2541,7 +2541,7 @@
 - [削除済み紹介者の未払い表示](release-log/unreleased/742-kenta-legacy-affiliate-payment.md)
 - [イベント枠の日時検査と自動検査の安定化・失敗記録を強化した反映履歴](release-log/unreleased/732-kenta-train-server-1230.md) — 反映履歴、確認 2026-12-30。
 
-- [友だち移行のマイル修正](release-log/unreleased/0000-kenta-money-e-migration-mileage.md) — 反映履歴、確認 2026-12-31。
+- [友だち移行のマイル修正](release-log/unreleased/745-kenta-money-e-migration-mileage.md) — 反映履歴、確認 2026-12-31。
 - [回数券の店頭付与の修正](release-log/unreleased/740-kenta-pass-grant.md)
 
 - [支払い済み利用期間の確認の修正履歴](release-log/unreleased/0000-kenta-billing-period.md) — 反映履歴、確認 2026-12-31。
