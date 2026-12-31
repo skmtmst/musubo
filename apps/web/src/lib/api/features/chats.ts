@@ -99,6 +99,26 @@ export const chatsMethods = {
         '/api/chats/quick-counts?' + new URLSearchParams(query),
       )
     },
+    /** 期限のない受信箱で、現在の絞り込み範囲から最も古い未返信を1件取得する（読み取り専用）。 */
+    oldestUnanswered: (params?: {
+      status?: string; operatorId?: string; accountId?: string; q?: string;
+      unreadOnly?: boolean; channel?: import('@line-crm/shared').InboxChannelFilter;
+    }) => {
+      const query: Record<string, string> = {}
+      if (params?.status) query.status = params.status
+      if (params?.operatorId) {
+        query.operatorId = params.operatorId
+        query.assignee = params.operatorId
+      }
+      if (params?.accountId) query.lineAccountId = params.accountId
+      if (params?.q) query.q = params.q
+      if (params?.unreadOnly) query.unreadOnly = '1'
+      if (params?.channel) query.channel = params.channel
+      const qs = new URLSearchParams(query).toString()
+      return fetchApi<ApiResponse<ChatListItem | null>>(
+        `/api/chats/oldest-unanswered${qs ? `?${qs}` : ''}`,
+      )
+    },
     get: (id: string, params?: { limit?: number; beforeAt?: string; beforeId?: string }) => {
       const query = new URLSearchParams()
       if (params?.limit !== undefined) query.set('limit', String(params.limit))

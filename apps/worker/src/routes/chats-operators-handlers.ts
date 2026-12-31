@@ -1,5 +1,5 @@
 import { followTimeSql } from '@line-crm/db';
-import { socialInboxCounts } from '../services/inbox-channel-list.js';
+import { pickOldestInboxItem, socialInboxCounts, socialOldestUnanswered } from '../services/inbox-channel-list.js';
 import { parseInboxAccountQuery } from '../lib/inbox-account-query.js';
 import { verifyHqMailAccess } from '../lib/hq-mail-access.js';
 import { assigneeFilter } from '../services/chat-assignees.js';
@@ -229,6 +229,227 @@ export const get__api_chats_outbound_failures_7 = async (c: Context<Env, "/api/c
     const paging = parseOffsetPaging({ limit: c.req.query('limit') }, { defaultLimit: 50, maxLimit: 100 });
     const failures = await listOutboundSendFailures(c.env.DB, { lineAccountId, limit: paging.limit });
     return c.json(buildOffsetListResponse({ success: true, data: failures, items: failures, total: null, paging, sort: [] }));
+  } catch (err) {
+    throw err;
+  }
+};
+
+export type OldestLineUnansweredInput = {
+  staffId: string;
+  lineAccountId?: string;
+  allowedAccountIds: string[];
+  canSeeUnassigned: boolean;
+  assignee?: string;
+  unreadOnly?: boolean;
+  query?: string;
+};
+
+export function buildOldestLineUnansweredQuery(input: OldestLineUnansweredInput): { sql: string; bindings: unknown[] } | null {
+  const conditions: string[] = [];
+  const bindings: unknown[] = [];
+
+  if (input.lineAccountId) {
+    conditions.push('f.line_account_id = ?');
+    bindings.push(input.lineAccountId);
+  } else {
+    const accountClauses: string[] = [];
+    if (input.allowedAccountIds.length > 0) {
+      const idSet = sqlIdSet(input.allowedAccountIds);
+      accountClauses.push(`f.line_account_id IN (${idSet.sql})`);
+      bindings.push(...idSet.binds);
+    }
+    if (input.canSeeUnassigned) accountClauses.push('f.line_account_id IS NULL');
+    if (accountClauses.length === 0) return null;
+    conditions.push(`(${accountClauses.join(' OR ')})`);
+  }
+
+  if (input.assignee) {
+    const filter = assigneeFilter('c', input.assignee, true);
+    conditions.push(filter.sql);
+    bindings.push(...filter.binds);
+  }
+  if (input.unreadOnly) {
+    conditions.push(`EXISTS (
+      SELECT 1 FROM messages_log incoming
+      LEFT JOIN inbox_staff_reads reads
+        ON reads.channel = 'line' AND reads.conversation_id = f.id AND reads.staff_id = ?
+      WHERE incoming.friend_id = f.id AND incoming.direction = 'incoming'
+        AND (incoming.delivery_type IS NULL OR incoming.delivery_type != 'test')
+        AND (reads.last_read_at IS NULL OR incoming.created_at > reads.last_read_at)
+    )`);
+    bindings.push(input.staffId);
+  }
+  if (input.query) {
+    conditions.push(`(
+      instr(lower(f.display_name), lower(?)) > 0 OR EXISTS (
+        SELECT 1 FROM messages_log mq
+        WHERE mq.friend_id = f.id
+          AND (mq.delivery_type IS NULL OR mq.delivery_type != 'test')
+          AND instr(lower(mq.content), lower(?)) > 0
+      )
+    )`);
+    bindings.push(input.query, input.query);
+  }
+
+  const sql = `
+    WITH candidate AS MATERIALIZED (
+      SELECT
+        f.id AS friend_id,
+        c.id AS chat_id,
+        COALESCE(
+          (SELECT COALESCE(m.line_event_at, m.created_at)
+             FROM messages_log m
+            WHERE m.friend_id = f.id
+              AND (m.delivery_type IS NULL OR m.delivery_type != 'test')
+            ORDER BY COALESCE(m.line_event_at, m.created_at) DESC, m.id DESC
+            LIMIT 1),
+          c.last_message_at
+        ) AS activity_at
+      FROM chats c
+      CROSS JOIN friends f ON f.id = c.friend_id
+      WHERE c.status = 'unread'
+        AND c.id = (SELECT latest_c.id FROM chats latest_c WHERE latest_c.friend_id = f.id ORDER BY latest_c.created_at DESC LIMIT 1)
+        AND ${conditions.join(' AND ')}
+    ),
+    oldest AS MATERIALIZED (
+      SELECT friend_id, chat_id, activity_at
+      FROM candidate
+      WHERE activity_at IS NOT NULL
+        AND ${followTimeSql('activity_at')} IS NOT NULL
+      ORDER BY ${followTimeSql('activity_at')} ASC, friend_id ASC
+      LIMIT 1
+    ),
+    any_agg AS (
+      SELECT friend_id,
+        CASE
+          WHEN unsent_at IS NOT NULL THEN NULL
+          WHEN message_type = 'text' THEN SUBSTR(content, 1, 200)
+          ELSE NULL
+        END AS content,
+        direction,
+        CASE WHEN unsent_at IS NOT NULL THEN 'unsent' ELSE message_type END AS message_type,
+        MAX(created_at) AS created_at
+      FROM messages_log
+      WHERE (delivery_type IS NULL OR delivery_type != 'test')
+        AND friend_id IN (SELECT friend_id FROM oldest)
+      GROUP BY friend_id
+    )
+    SELECT
+      f.id AS id,
+      f.id AS friend_id,
+      o.activity_at AS activity_at,
+      f.display_name,
+      f.picture_url,
+      CASE WHEN json_valid(f.metadata) THEN json_extract(f.metadata, '$.__attention') = '1' ELSE 0 END AS is_attention,
+      f.line_account_id,
+      COALESCE(CASE WHEN c.assignee_staff_id IS NOT NULL THEN 'staff:' || c.assignee_staff_id END, c.operator_id) AS operator_id,
+      CASE
+        WHEN c.assignee_staff_id IS NOT NULL THEN COALESCE((SELECT name FROM staff_members WHERE id = c.assignee_staff_id), '担当者不明')
+        WHEN c.operator_id IS NOT NULL THEN COALESCE((SELECT name FROM operators WHERE id = c.operator_id), '担当者不明')
+      END AS operator_name,
+      COALESCE(c.status, 'resolved') AS status,
+      COALESCE(c.revision, 0) AS revision,
+      c.notes,
+      COALESCE(rm.created_at, o.activity_at) AS last_message_at,
+      rm.content AS last_message_content,
+      rm.direction AS last_message_direction,
+      rm.message_type AS last_message_type,
+      (SELECT COUNT(*) FROM messages_log incoming
+       WHERE incoming.friend_id = f.id AND incoming.direction = 'incoming'
+         AND (incoming.delivery_type IS NULL OR incoming.delivery_type != 'test')
+         AND (sr.last_read_at IS NULL OR incoming.created_at > sr.last_read_at)) AS unread_count_for_staff,
+      COALESCE(c.created_at, o.activity_at) AS created_at,
+      COALESCE(c.updated_at, o.activity_at) AS updated_at
+    FROM oldest o
+    INNER JOIN friends f ON f.id = o.friend_id
+    INNER JOIN chats c ON c.id = o.chat_id
+    LEFT JOIN any_agg rm ON rm.friend_id = f.id
+    LEFT JOIN inbox_staff_reads sr
+      ON sr.channel = 'line'
+     AND sr.conversation_id = f.id
+     AND sr.staff_id = ?
+  `;
+
+  bindings.push(input.staffId);
+  return { sql, bindings };
+}
+
+export const get__api_chats_oldest_unanswered_8 = async (c: Context<Env, "/api/chats/oldest-unanswered">) => {
+  try {
+    const staff = c.get('staff');
+    const status = c.req.query('status') ?? undefined;
+    const assignee = c.req.query('operatorId') || c.req.query('assignee') || undefined;
+    const unreadOnly = c.req.query('unreadOnly') === '1' || c.req.query('unreadOnly') === 'true';
+    const channel = c.req.query('channel') || 'all';
+    if (channel !== 'all' && channel !== 'line' && channel !== 'email' && channel !== 'instagram') {
+      return c.json({ success: false as const, error: 'invalid_channel' }, 400);
+    }
+    const parsedAccount = parseInboxAccountQuery(key => c.req.query(key));
+    if (!parsedAccount.ok) return c.json({ success: false as const, error: 'LINEアカウントを確認してください' }, 400);
+    const lineAccountId = parsedAccount.accountId;
+    const query = (c.req.query('q') ?? '').trim().slice(0, 200);
+    const scope = await getVisibleLineAccountScope(c.env.DB, staff);
+    if (lineAccountId && !scope.allowedAccountIds.includes(lineAccountId)) {
+      return c.json({ success: false as const, error: '受信箱が見つかりません' }, 404);
+    }
+    if (status && status !== 'all' && status !== 'unread') {
+      return c.json({ success: true as const, data: null });
+    }
+
+    let lineItem: (Record<string, unknown> & { id: string; lastMessageAt: string | null; isUnread: boolean }) | null = null;
+    if (channel === 'line' || channel === 'all') {
+      const built = buildOldestLineUnansweredQuery({
+        staffId: staff.id,
+        lineAccountId,
+        allowedAccountIds: scope.allowedAccountIds,
+        canSeeUnassigned: scope.canSeeUnassigned,
+        assignee,
+        unreadOnly,
+        query: query || undefined,
+      });
+      if (built) {
+        const ch = await c.env.DB.prepare(built.sql).bind(...built.bindings).first<Record<string, unknown>>();
+        if (ch) {
+          lineItem = {
+            id: ch.id as string,
+            channel: 'line' as const,
+            friendId: ch.friend_id,
+            lineAccountId: ch.line_account_id,
+            lastActivityAt: ch.activity_at,
+            friendName: ch.display_name || '名前なし',
+            friendPictureUrl: ch.picture_url || null,
+            isAttention: Boolean(ch.is_attention),
+            operatorId: ch.operator_id,
+            operatorName: ch.operator_name,
+            status: ch.status,
+            revision: Number(ch.revision ?? 0),
+            notes: ch.notes,
+            lastMessageAt: ch.last_message_at == null ? null : String(ch.last_message_at),
+            lastMessageContent: ch.last_message_content || null,
+            lastMessageDirection: ch.last_message_direction || null,
+            lastMessageType: ch.last_message_type || null,
+            isUnread: Number(ch.unread_count_for_staff) > 0,
+            unreadCount: Number(ch.unread_count_for_staff),
+            createdAt: ch.created_at,
+            updatedAt: ch.updated_at,
+          };
+        }
+      }
+    }
+
+    const socialItem = channel === 'line'
+      ? null
+      : await socialOldestUnanswered(c.env.DB, {
+          accounts: lineAccountId ? [lineAccountId] : scope.allowedAccountIds,
+          staffId: staff.id,
+          status,
+          assignee,
+          query,
+          unreadOnly,
+        }, channel);
+
+    const oldest = pickOldestInboxItem([lineItem, socialItem]);
+    return c.json({ success: true as const, data: oldest });
   } catch (err) {
     throw err;
   }

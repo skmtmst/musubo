@@ -6,7 +6,7 @@ import type { Env } from '../worker-env.js';
 
 import { requireRole } from '../middleware/role-guard.js';
 
-import { get__api_operators_1, get__api_chats_stats_5, get__api_chats_quick_counts_6, get__api_chats_outbound_failures_7 } from './chats-operators-handlers.js';
+import { get__api_operators_1, get__api_chats_stats_5, get__api_chats_quick_counts_6, get__api_chats_outbound_failures_7, get__api_chats_oldest_unanswered_8 } from './chats-operators-handlers.js';
 import { get__api_chats_1, get__api_chats_id_2, post__api_chats_id_read_3, post__api_chats_read_all_4, get__api_chats_id_events_5 } from './chats-threads-handlers.js';
 import { requireVisibleChat } from './chats-definition.js';
 import { get__api_inbox_saved_views_1, post__api_inbox_saved_views_2, patch__api_inbox_saved_views_id_3, delete__api_inbox_saved_views_id_4, post__api_chats_5, put__api_chats_id_6, post__api_chats_id_loading_7 } from './chats-saved-views-handlers.js';
@@ -47,6 +47,12 @@ chats.get('/api/chats/stats', requireRole('owner', 'admin', 'staff'), get__api_c
  * id より先に置く。あとに置くと 'quick-counts' が id として解釈される。
  */
 chats.get('/api/chats/quick-counts', requireRole('owner', 'admin', 'staff'), get__api_chats_quick_counts_6);
+
+/**
+ * 期限のない受信箱で「いちばん古い会話を開く」が参照する読み取り専用の1件取得口。
+ * 一覧と同じアカウント範囲・担当者・検索条件で最も古い未返信を返す。id より先に置く。
+ */
+chats.get('/api/chats/oldest-unanswered', requireRole('owner', 'admin', 'staff'), get__api_chats_oldest_unanswered_8);
 
 /** 個別送信の失敗台帳。必ずLINEアカウントを指定し、担当範囲の中だけ返す。 */
 chats.get('/api/chats/outbound-failures', requireRole('owner', 'admin', 'staff'), get__api_chats_outbound_failures_7);

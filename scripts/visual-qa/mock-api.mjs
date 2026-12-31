@@ -4869,6 +4869,13 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
     const counts = { all: rows.length, reply, overdue: reply }
     return { success: true, data: { ...counts, line: counts, email: { all: 0, reply: 0, overdue: 0 } } }
   }
+  if (pathname === '/api/chats/oldest-unanswered') {
+    const status = query.get('status')
+    if (status && status !== 'all' && status !== 'unread') return { success: true, data: null }
+    const unreadRows = CHATS.filter((chat) => chat.status === 'unread' && chat.lastMessageAt)
+      .sort((a, b) => Date.parse(a.lastMessageAt) - Date.parse(b.lastMessageAt) || String(a.id).localeCompare(String(b.id)))
+    return { success: true, data: unreadRows[0] ? { ...unreadRows[0], channel: 'line' } : null }
+  }
   /*
     メールの会話の中身。実口（`support-inbox.ts`）と同じ
     `{thread, messages, …}` の形。無いと既定の `{items,total,…}` に落ち、

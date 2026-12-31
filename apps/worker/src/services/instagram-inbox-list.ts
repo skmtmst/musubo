@@ -10,6 +10,20 @@ import {
 type Database = Env['Bindings']['DB'];
 type Filters = { accounts: string[]; staffId: string; query: string; unreadOnly: boolean; from?: string; to?: string; messageTypes?: readonly string[] };
 
+function mapInstagramConversationRow(row: Record<string, unknown>) {
+  return {
+    id: String(row.id), channel: 'instagram' as const,
+    instagramId: String(row.instagram_id), instagramUsername: row.instagram_username as string | null,
+    friendId: row.sender_id,
+    friendName: formatInstagramSenderName(row.sender_username as string | null, row.sender_name as string | null),
+    friendPictureUrl: normalizeInstagramSenderPictureUrl(row.sender_picture_url as string | null),
+    lineAccountId: row.line_account_id, isAttention: false, operatorId: null, operatorName: null,
+    status: row.unread ? 'unread' : 'resolved', revision: 0, notes: null, lastMessageAt: String(row.received_at),
+    lastMessageContent: row.content, lastMessageDirection: row.direction, lastMessageType: 'text',
+    isUnread: Boolean(row.unread), createdAt: row.received_at, updatedAt: row.received_at,
+  };
+}
+
 // The core LINE inbox remains available when a store disables external integrations.
 // Check only stores with DM history, including sent history left after an inbound expires.
 async function readableAccounts(db: Database, accounts: string[]) {
@@ -111,17 +125,21 @@ export async function instagramInboxList(db: Database, options: Filters & {
   const rows = await db.prepare(`${conversations()} SELECT * FROM conversations WHERE ${predicates.join(' AND ')}
     ORDER BY ${options.unreadFirst ? 'unread DESC,' : ''} ${followTimeSql('received_at')} DESC,id DESC LIMIT ?`)
     .bind(...bindings, options.limit).all<Record<string, unknown>>();
-  return rows.results.map(row => ({
-    id: String(row.id), channel: 'instagram' as const,
-    instagramId: String(row.instagram_id), instagramUsername: row.instagram_username as string | null,
-    friendId: row.sender_id,
-    friendName: formatInstagramSenderName(row.sender_username, row.sender_name),
-    friendPictureUrl: normalizeInstagramSenderPictureUrl(row.sender_picture_url),
-    lineAccountId: row.line_account_id, isAttention: false, operatorId: null, operatorName: null,
-    status: row.unread ? 'unread' : 'resolved', revision: 0, notes: null, lastMessageAt: String(row.received_at),
-    lastMessageContent: row.content, lastMessageDirection: row.direction, lastMessageType: 'text',
-    isUnread: Boolean(row.unread), createdAt: row.received_at, updatedAt: row.received_at,
-  }));
+  return rows.results.map(mapInstagramConversationRow);
+}
+
+export async function oldestInstagramUnanswered(db: Database, options: Filters) {
+  const accounts = await readableAccounts(db, options.accounts);
+  if (!accounts.length) return null;
+  const bindings: (string | number)[] = [...conversationBinds(accounts, options)];
+  const extra = extraFilters(options);
+  const predicates = ['needs_reply=1', 'received_at IS NOT NULL', `${followTimeSql('received_at')} IS NOT NULL`, ...extra.terms];
+  bindings.push(...extra.binds);
+  if (options.unreadOnly) predicates.push('unread=1');
+  const row = await db.prepare(`${conversations()} SELECT * FROM conversations WHERE ${predicates.join(' AND ')}
+    ORDER BY ${followTimeSql('received_at')} ASC,id ASC LIMIT 1`)
+    .bind(...bindings).first<Record<string, unknown>>();
+  return row ? mapInstagramConversationRow(row) : null;
 }
 
 export async function instagramInboxCounts(db: Database, options: Filters) {

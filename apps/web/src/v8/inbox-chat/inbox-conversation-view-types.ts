@@ -116,6 +116,8 @@ export type Props = {
   hasMoreChats?: boolean
   hasMoreEmails?: boolean
   onOpenAttentionTarget: (target: OldestAttentionTarget) => void
+  onOpenOldestUnanswered?: () => void
+  openingOldest?: boolean
   unconfiguredChannel?: UnconfiguredInboxChannel
   onOpenChannelSettings?: (href: string) => void
 }

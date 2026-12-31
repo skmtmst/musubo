@@ -6,7 +6,7 @@ import { buildCursorListResponse, listLimit } from '../lib/list-paging.js';
 import { parseInboxAccountQuery } from '../lib/inbox-account-query.js';
 import { getVisibleLineAccountScope } from './account-access.js';
 import { pullInstagramDmsForAccount } from './instagram-dm-pull.js';
-import { instagramInboxList, instagramInboxCounts } from './instagram-inbox-list.js';
+import { instagramInboxList, instagramInboxCounts, oldestInstagramUnanswered } from './instagram-inbox-list.js';
 import { instagramConfig } from './instagram.js';
 import { storeEmailFilter, emailStatuses, lastIncomingAt, newest, unread } from './account-email-filter.js';
 import { plainNumbers, pullOpenedStoreMail, REPLY_COLUMNS, replyState, type ReplyRow } from '../features/store-mail/index.js';
@@ -21,6 +21,51 @@ type Filters = { accounts: string[]; staffId: string; status?: string; assignee?
 type Paging = { beforeAt?: string; beforeId?: string; beforeUnread: number | null; unreadFirst: boolean; limit: number; quickFilter?: string };
 type Item = Record<string, unknown> & { id: string; lastMessageAt: string | null; isUnread: boolean };
 function itemTime(item: Item) { const time = inboxTime(item.lastActivityAt ?? item.lastMessageAt); return Number.isFinite(time) ? time : 0; }
+
+function validItemTime(item: Item): number | null {
+  const raw = item.lastActivityAt ?? item.lastMessageAt;
+  if (typeof raw !== 'string' || !raw) return null;
+  const time = inboxTime(raw);
+  return Number.isFinite(time) ? time : null;
+}
+
+export function pickOldestInboxItem<T extends Item>(items: Array<T | null | undefined>): T | null {
+  let best: T | null = null;
+  let bestTime = Number.POSITIVE_INFINITY;
+  for (const item of items) {
+    if (!item) continue;
+    const time = validItemTime(item);
+    if (time === null) continue;
+    if (time < bestTime || (time === bestTime && best !== null && item.id < best.id)) {
+      best = item;
+      bestTime = time;
+    }
+  }
+  return best;
+}
+
+function mapStoreEmailRow(raw: Record<string, unknown>): Item {
+  const { mailbox, account_name, customer_email, sender_email, login, failed_at, ...row } = raw;
+  return {
+    ...row,
+    lastMessageContent: typeof row.lastMessageContent === 'string' ? plainNumbers(row.lastMessageContent) : row.lastMessageContent,
+    id: String(row.id),
+    channel: 'email',
+    emailSource: 'account',
+    canReply: replyState({ mailbox, account_name, customer_email, sender_email, login, failed_at } as ReplyRow).canReply,
+    friendId: '',
+    friendPictureUrl: null,
+    operatorId: null,
+    operatorName: null,
+    isAttention: false,
+    notes: null,
+    lastMessageType: 'text',
+    isUnread: Boolean(row.isUnread),
+    lastMessageAt: row.lastMessageAt == null ? null : String(row.lastMessageAt),
+    createdAt: row.lastMessageAt,
+    updatedAt: row.lastMessageAt,
+  };
+}
 
 function emailFilter(filters: Filters, quickFilter?: string) {
   return storeEmailFilter({ statuses: emailStatuses(filters.status ?? 'all'), matchUnassigned: !filters.assignee || filters.assignee === 'unassigned',
@@ -40,11 +85,32 @@ export async function storeEmailInboxList(db: Env['Bindings']['DB'], filters: Fi
       (SELECT direction FROM account_email_messages WHERE id=${newest}) AS lastMessageDirection,${REPLY_COLUMNS}
       ${filter.sql}${cursor} ORDER BY ${paging.unreadFirst ? `${unread} DESC,` : ''}${followTimeSql('t.last_message_at')} DESC,t.id DESC LIMIT ?`)
       .bind(filters.staffId,account,...filter.binds,...cursorBinds,paging.limit).all<Record<string,unknown>>();
-    return result.results.map(({mailbox,account_name,customer_email,sender_email,login,failed_at,...row}) => ({...row,lastMessageContent:typeof row.lastMessageContent==='string'?plainNumbers(row.lastMessageContent):row.lastMessageContent,id:String(row.id),channel:'email',emailSource:'account',canReply:replyState({mailbox,account_name,customer_email,sender_email,login,failed_at} as ReplyRow).canReply,friendId:'',friendPictureUrl:null,
-      operatorId:null,operatorName:null,isAttention:false,notes:null,lastMessageType:'text',
-      isUnread:Boolean(row.isUnread),lastMessageAt:row.lastMessageAt == null ? null : String(row.lastMessageAt),createdAt:row.lastMessageAt,updatedAt:row.lastMessageAt}));
+    return result.results.map(mapStoreEmailRow);
   }));
   return pages.flat();
+}
+
+export async function oldestStoreEmailUnanswered(db: Env['Bindings']['DB'], filters: Filters): Promise<Item | null> {
+  if (!filters.accounts.length) return null;
+  const filter = emailFilter({ ...filters, status: 'unread' }, 'reply');
+  const candidates = await Promise.all(filters.accounts.map(async account => {
+    const oldest = await db.prepare(`SELECT t.id AS thread_id
+      ${filter.sql} AND t.last_message_at IS NOT NULL AND ${followTimeSql('t.last_message_at')} IS NOT NULL
+      ORDER BY ${followTimeSql('t.last_message_at')} ASC,t.id ASC LIMIT 1`)
+      .bind(filters.staffId, account, ...filter.binds).first<{ thread_id: string }>();
+    if (!oldest) return null;
+    const row = await db.prepare(`SELECT 'email:'||t.id AS id,t.id AS threadId,c.account_id AS lineAccountId,c.id AS connectionId,
+      COALESCE(NULLIF(t.customer_name,''),t.customer_email) AS friendName,t.status,t.revision,t.last_message_at AS lastMessageAt,
+      ${unread} AS isUnread,(SELECT substr(body_text,1,200) FROM account_email_messages WHERE id=${newest}) AS lastMessageContent,
+      (SELECT direction FROM account_email_messages WHERE id=${newest}) AS lastMessageDirection,${REPLY_COLUMNS}
+      FROM account_email_threads t
+      JOIN account_email_connections c ON c.id=t.connection_id
+      LEFT JOIN account_email_reads r ON r.thread_id=t.id AND r.staff_id=?
+      WHERE t.id=? AND c.account_id=? AND c.status='connected'`)
+      .bind(filters.staffId, oldest.thread_id, account).first<Record<string, unknown>>();
+    return row ? mapStoreEmailRow(row) : null;
+  }));
+  return pickOldestInboxItem(candidates);
 }
 
 export async function storeEmailInboxCounts(db: Env['Bindings']['DB'], filters: Filters) {
@@ -67,6 +133,19 @@ export function includeInstagram(filters: Pick<Filters,'status'|'assignee'>) {
 export async function socialInboxCounts(db: Env['Bindings']['DB'], filters: Filters, channel = 'all') {
   const instagram = (channel === 'all' || channel === 'instagram') && includeInstagram(filters) ? await instagramInboxCounts(db, filters) : {all:0,reply:0,overdue:0};
   return {instagram,email:channel === 'all' || channel === 'email' ? await storeEmailInboxCounts(db,filters) : {all:0,reply:0,overdue:0}};
+}
+
+/** 外部への取り込み通信やDB書き込みを行わず、保存済みデータから最古の未返信1件だけを返す。 */
+export async function socialOldestUnanswered(db: Env['Bindings']['DB'], filters: Filters, channel = 'all'): Promise<Item | null> {
+  const [instagram, email] = await Promise.all([
+    (channel === 'all' || channel === 'instagram') && includeInstagram(filters)
+      ? oldestInstagramUnanswered(db, filters)
+      : Promise.resolve(null),
+    channel === 'all' || channel === 'email'
+      ? oldestStoreEmailUnanswered(db, filters)
+      : Promise.resolve(null),
+  ]);
+  return pickOldestInboxItem([instagram as Item | null, email]);
 }
 
 export async function inboxChannelList(c: Context<Env>, lineList: (limit?: number) => Promise<Response>) {
