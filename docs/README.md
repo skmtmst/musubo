@@ -111,6 +111,7 @@
 - [飲食店5画面の役割別権限の修正履歴](release-log/unreleased/650-kenta-restaurant-scope-items.md)
 - [自動検査の重複待ちの削減](release-log/unreleased/729-kenta-ci-cost-1230.md)
 - [解除の窓・複数カードのスタンプ通知の修正履歴](release-log/unreleased/747-kenta-small-train.md)
+- [ログインと本人確認の画面のむすぼんの変更履歴](release-log/unreleased/0000-kenta-login-musubon.md)
 - [代理ログイン帯・来店スタンプ通知・Google営業時間の表示修正履歴](release-log/unreleased/732-kenta-train-web-1230.md)
 - [イベントのスマホ見本の修正](release-log/unreleased/0000-kenta-fix-ds109-1213.md)
 - [LINEアカウント登録画面の夜間画面点検の修正履歴](release-log/unreleased/699-kenta-nightly-guard-line-connect.md) — 反映履歴、確認 2026-12-26。
