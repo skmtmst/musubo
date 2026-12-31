@@ -14,6 +14,10 @@ vi.mock('@/lib/api', async () => {
 import { ApiError } from '@/lib/api'
 import OrderDrawer from './order-drawer'
 
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
+
 const action = (status: string, retryAvailable: boolean) => ({
   id: `action-${status}`, eventId: 'e', eventType: 'ec.order.confirmed', actionType: 'line_notification', ruleVersion: 'v', status,
   attemptCount: 1, maxAttempts: 3, errorCode: null, errorMessage: status === 'succeeded' ? null : 'LINEが送信を受け付けませんでした', lastAttemptedAt: null,
