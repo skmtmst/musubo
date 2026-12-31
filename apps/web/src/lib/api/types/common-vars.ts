@@ -78,7 +78,7 @@ export type CommonVarReplacementResult = {
 
 /** 共通情報の一覧。件数上限で切ったときは limited で絞り込み誘導を出す。 */
 export type CommonVarsListResponse = ApiResponse<CommonVar[]> & {
-  meta?: { total: number; limited: boolean; limit: number }
+  meta?: { total: number; limited: boolean; limit: number; offset?: number }
 }
 
 /**

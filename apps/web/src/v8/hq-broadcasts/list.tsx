@@ -158,7 +158,28 @@ export default function HqBroadcastList() {
       if (!res || (res as { success?: boolean }).success === false || !Array.isArray(res.data)) {
         throw new Error('invalid_hq_broadcast_list')
       }
-      setRuns(res.data)
+      const merged: HqBroadcastRun[] = [...res.data]
+      const seenIds = new Set(merged.map((item) => item.id))
+      const seenCursors = new Set<string>(['0'])
+      let nextCursor = res.pagination?.nextCursor ?? null
+      const maxClientRuns = 5000
+      while (nextCursor && !seenCursors.has(nextCursor) && merged.length < maxClientRuns) {
+        seenCursors.add(nextCursor)
+        const nextRes = await hqBroadcastsApi.list({ cursor: nextCursor })
+        if (!aliveRef.current || seq !== listSeqRef.current) return
+        if (!nextRes || (nextRes as { success?: boolean }).success === false || !Array.isArray(nextRes.data)) {
+          throw new Error('invalid_hq_broadcast_list')
+        }
+        if (nextRes.data.length === 0) break
+        for (const item of nextRes.data) {
+          if (!seenIds.has(item.id)) {
+            seenIds.add(item.id)
+            merged.push(item)
+          }
+        }
+        nextCursor = nextRes.pagination?.nextCursor ?? null
+      }
+      setRuns(merged)
       setError(null)
     } catch (caught) {
       if (!aliveRef.current || seq !== listSeqRef.current) return

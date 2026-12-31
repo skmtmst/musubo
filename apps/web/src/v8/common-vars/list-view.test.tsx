@@ -280,6 +280,32 @@ describe('共通情報の一覧の出し方', () => {
     expect(host.textContent).not.toContain('表示は最初の200件までです。')
   })
 
+  it('200件を超える共通情報があるときは続きも読み込んで検索・表示できるようにする', async () => {
+    const firstBatch = Array.from({ length: 200 }, (_, index) => ({
+      ...company,
+      id: `var-${index + 1}`,
+      name: `項目${String(index + 1).padStart(3, '0')}`,
+      varKey: `item_${index + 1}`,
+      usageCount: 0,
+    }))
+    const tailBatch = Array.from({ length: 5 }, (_, index) => ({
+      ...company,
+      id: `var-${201 + index}`,
+      name: index === 4 ? '205件目の共通情報' : `項目${201 + index}`,
+      varKey: `item_${201 + index}`,
+      usageCount: 0,
+    }))
+    listVars
+      .mockResolvedValueOnce({ success: true, data: firstBatch, meta: { total: 205, limited: true, limit: 200 } })
+      .mockResolvedValueOnce({ success: true, data: tailBatch, meta: { total: 205, limited: false, limit: 200, offset: 200 } })
+    await render()
+    expect(listVars).toHaveBeenNthCalledWith(1, 'account-a')
+    expect(listVars).toHaveBeenNthCalledWith(2, 'account-a', { limit: 200, offset: 200 })
+    expect(host.textContent).not.toContain('表示は最初の200件までです。')
+    await search('205件目の共通情報')
+    expect(rowNames()).toEqual(['205件目の共通情報'])
+  })
+
   it('空のまま使われているものは、空欄のまま送られることまで言う', async () => {
     listVars.mockResolvedValue({ success: true, data: [{ ...contact, value: '', usageCount: 2 }] })
     await render()

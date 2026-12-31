@@ -30,9 +30,10 @@ export const COMMON_VARS_LIST_LIMIT = 200;
 
 export async function getCommonVars(
   db: D1Database,
-  opts: { folderId?: string; lineAccountId: string; limit?: number },
+  opts: { folderId?: string; lineAccountId: string; limit?: number; offset?: number },
 ): Promise<CommonVar[]> {
   const limit = Math.max(1, Math.min(Math.floor(opts.limit ?? COMMON_VARS_LIST_LIMIT), COMMON_VARS_LIST_LIMIT));
+  const offset = Math.max(0, Math.floor(opts.offset ?? 0));
   const overview = `,
     (SELECT s.effective_from FROM common_var_schedules s
       WHERE s.var_id = common_vars.id AND s.applied_at IS NULL
@@ -44,14 +45,14 @@ export async function getCommonVars(
       WHERE s.var_id = common_vars.id AND s.applied_at IS NULL) AS pending_schedule_count`;
   if (opts.folderId) {
     const result = await db
-      .prepare(`SELECT common_vars.* ${overview} FROM common_vars WHERE line_account_id = ? AND archived_at IS NULL AND folder_id = ? ORDER BY name ASC LIMIT ?`)
-      .bind(opts.lineAccountId, opts.folderId, limit)
+      .prepare(`SELECT common_vars.* ${overview} FROM common_vars WHERE line_account_id = ? AND archived_at IS NULL AND folder_id = ? ORDER BY name ASC, id ASC LIMIT ? OFFSET ?`)
+      .bind(opts.lineAccountId, opts.folderId, limit, offset)
       .all<CommonVar>();
     return result.results;
   }
   const result = await db
-    .prepare(`SELECT common_vars.* ${overview} FROM common_vars WHERE line_account_id = ? AND archived_at IS NULL ORDER BY name ASC LIMIT ?`)
-    .bind(opts.lineAccountId, limit)
+    .prepare(`SELECT common_vars.* ${overview} FROM common_vars WHERE line_account_id = ? AND archived_at IS NULL ORDER BY name ASC, id ASC LIMIT ? OFFSET ?`)
+    .bind(opts.lineAccountId, limit, offset)
     .all<CommonVar>();
   return result.results;
 }

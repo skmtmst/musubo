@@ -155,6 +155,7 @@ export interface DeliveryOrdersData {
   }
   tab: DeliveryOrderTab
   tabCounts: { all: number; new: number; cooking: number; handed_over: number }
+  hasMore?: boolean
   orders: DeliveryOrderSummary[]
 }
 
@@ -239,6 +240,7 @@ export interface DeliveryHistoryData {
       amount: number
     }>
   }
+  hasMore?: boolean
   orders: DeliveryHistoryOrder[]
 }
 
@@ -337,10 +339,14 @@ export const restaurantDeliveryApi = {
   /** D-1 `kDQHr` 注文一覧（サービスカード・KPI・タブ・一覧）。 */
   orders(
     accountId: string,
-    params: { tab?: DeliveryOrderTab; service?: DeliveryService } = {},
+    params: { tab?: DeliveryOrderTab; service?: DeliveryService; offset?: number } = {},
   ): Promise<DeliveryOrdersData> {
     return fetchApi<DeliveryOrdersData>(
-      withAccount(`${BASE}/orders`, accountId, { tab: params.tab, service: params.service }),
+      withAccount(`${BASE}/orders`, accountId, {
+        tab: params.tab,
+        service: params.service,
+        offset: params.offset && params.offset > 0 ? String(params.offset) : undefined,
+      }),
     )
   },
 
@@ -425,6 +431,7 @@ export const restaurantDeliveryApi = {
       to?: string
       service?: DeliveryService
       status?: DeliveryOrderStatus
+      offset?: number
     } = {},
   ): Promise<DeliveryHistoryData> {
     return fetchApi<DeliveryHistoryData>(
@@ -433,6 +440,7 @@ export const restaurantDeliveryApi = {
         to: params.to,
         service: params.service,
         status: params.status,
+        offset: params.offset && params.offset > 0 ? String(params.offset) : undefined,
       }),
     )
   },

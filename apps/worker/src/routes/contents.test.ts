@@ -1785,6 +1785,26 @@ describe('共通情報', () => {
     });
   });
 
+  it('offset 指定で200件目以降の続きを取得し、最後まで届いたら limited を false にする', async () => {
+    mocks.countCommonVars.mockResolvedValueOnce(202);
+    mocks.getCommonVars.mockResolvedValueOnce([
+      { ...VAR, id: 'cv-201', var_key: 'var_201', name: '項目201' },
+      { ...VAR, id: 'cv-202', var_key: 'var_202', name: '項目202' },
+    ]);
+    const res = await req('/api/common-vars?accountId=account-1&limit=200&offset=200', 'GET');
+    expect(res.status).toBe(200);
+    expect(mocks.getCommonVars).toHaveBeenCalledWith(env.DB, {
+      lineAccountId: 'account-1',
+      folderId: undefined,
+      limit: 200,
+      offset: 200,
+    });
+    expect(await res.json()).toMatchObject({
+      meta: { total: 202, limited: false, limit: 200, offset: 200 },
+      offset: 200,
+    });
+  });
+
   it('#544 N4 長すぎる名前・値・メモは登録も更新も止める', async () => {
     const longValue = 'あ'.repeat(201);
     const longMemo = 'あ'.repeat(1001);

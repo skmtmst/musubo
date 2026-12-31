@@ -153,4 +153,97 @@ describe('registered delivery access boundary', () => {
     env.DEPLOY_ENV = 'test';
     expect((await read()).status).toBe(404);
   });
+
+  it('200件を超える注文一覧と注文履歴を offset で漏れなくたどれる', async () => {
+    const nowSec = Math.floor(now.getTime() / 1000);
+    const tx = database.raw.transaction(() => {
+      for (let index = 0; index < 205; index += 1) {
+        seedOrder(`ord-${String(index).padStart(3, '0')}`, 'new', nowSec - index);
+      }
+    });
+    tx();
+
+    const app = new Hono<Env>();
+    app.use('*', async (c, next) => {
+      c.set('staff', { id: 'env-owner', name: '運営', role: 'owner', readOnly: false, tenantId: tenant });
+      return next();
+    });
+    app.route('/', restaurantDelivery);
+
+    const firstOrdersRes = await app.request(
+      '/api/restaurant-test/delivery/orders?account_id=delivery-account&tab=new',
+      {},
+      env,
+    );
+    expect(firstOrdersRes.status).toBe(200);
+    const firstOrdersBody = (await firstOrdersRes.json()) as {
+      hasMore: boolean;
+      tabCounts: { new: number };
+      orders: Array<{ id: string }>;
+    };
+    expect(firstOrdersBody.tabCounts.new).toBe(205);
+    expect(firstOrdersBody.hasMore).toBe(true);
+    expect(firstOrdersBody.orders).toHaveLength(200);
+
+    const secondOrdersRes = await app.request(
+      '/api/restaurant-test/delivery/orders?account_id=delivery-account&tab=new&offset=200',
+      {},
+      env,
+    );
+    expect(secondOrdersRes.status).toBe(200);
+    const secondOrdersBody = (await secondOrdersRes.json()) as {
+      hasMore: boolean;
+      orders: Array<{ id: string }>;
+    };
+    expect(secondOrdersBody.hasMore).toBe(false);
+    expect(secondOrdersBody.orders.map((item) => item.id)).toEqual([
+      'ord-200',
+      'ord-201',
+      'ord-202',
+      'ord-203',
+      'ord-204',
+    ]);
+    expect(new Set([...firstOrdersBody.orders, ...secondOrdersBody.orders].map((item) => item.id)).size).toBe(205);
+
+    const firstHistoryRes = await app.request(
+      '/api/restaurant-test/delivery/history?account_id=delivery-account&from=2026-10-23&to=2026-10-23',
+      {},
+      env,
+    );
+    expect(firstHistoryRes.status).toBe(200);
+    const firstHistoryBody = (await firstHistoryRes.json()) as {
+      hasMore: boolean;
+      totals: { count: number };
+      orders: Array<{ id: string }>;
+    };
+    expect(firstHistoryBody.totals.count).toBe(205);
+    expect(firstHistoryBody.hasMore).toBe(true);
+    expect(firstHistoryBody.orders).toHaveLength(200);
+
+    const secondHistoryRes = await app.request(
+      '/api/restaurant-test/delivery/history?account_id=delivery-account&from=2026-10-23&to=2026-10-23&offset=200',
+      {},
+      env,
+    );
+    expect(secondHistoryRes.status).toBe(200);
+    const secondHistoryBody = (await secondHistoryRes.json()) as {
+      hasMore: boolean;
+      orders: Array<{ id: string }>;
+    };
+    expect(secondHistoryBody.hasMore).toBe(false);
+    expect(secondHistoryBody.orders.map((item) => item.id)).toEqual([
+      'ord-200',
+      'ord-201',
+      'ord-202',
+      'ord-203',
+      'ord-204',
+    ]);
+
+    const badOffsetRes = await app.request(
+      '/api/restaurant-test/delivery/orders?account_id=delivery-account&tab=new&offset=-1',
+      {},
+      env,
+    );
+    expect(badOffsetRes.status).toBe(400);
+  });
 });

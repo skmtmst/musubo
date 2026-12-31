@@ -86,4 +86,23 @@ describe('共通情報の一覧は件数を制限しても総数を返す', () =
     const few = await getCommonVars(db, { lineAccountId: 'account-1', limit: 3 });
     expect(few).toHaveLength(3);
   });
+
+  it('offset を指定すると200件目以降の残りも順序どおり重複なく取得できる', async () => {
+    const firstPage = await getCommonVars(db, { lineAccountId: 'account-1' });
+    const secondPage = await getCommonVars(db, {
+      lineAccountId: 'account-1',
+      offset: COMMON_VARS_LIST_LIMIT,
+    });
+    expect(firstPage).toHaveLength(COMMON_VARS_LIST_LIMIT);
+    expect(secondPage).toHaveLength(5);
+    const ids = new Set([...firstPage, ...secondPage].map((item) => item.id));
+    expect(ids.size).toBe(COMMON_VARS_LIST_LIMIT + 5);
+    expect(secondPage.map((item) => item.name)).toEqual([
+      '項目200',
+      '項目201',
+      '項目202',
+      '項目203',
+      '項目204',
+    ]);
+  });
 });

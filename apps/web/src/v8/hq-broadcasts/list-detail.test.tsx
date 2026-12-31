@@ -100,6 +100,33 @@ describe('統括の一括配信の一覧（U4Eep0）', () => {
     await screen.findByText('ある配信')
     expect(screen.getAllByText('配信を作る').length).toBeGreaterThan(0)
   })
+
+  it('100件を超える一括配信があるときは nextCursor をたどって101件目以降も一覧・検索に出す', async () => {
+    const firstBatch = Array.from({ length: 100 }, (_, index) =>
+      run(`r-${index + 1}`, `配信${index + 1}`, [target('a', 'sent', 10, 5)]),
+    )
+    const secondBatch = [
+      run('r-101', '101件目の過去配信', [target('a', 'sent', 10, 5)]),
+      run('r-102', '102件目の過去配信', [target('a', 'sent', 10, 5)]),
+    ]
+    hq.list
+      .mockResolvedValueOnce({
+        success: true,
+        data: firstBatch,
+        pagination: { total: 102, limit: 100, cursor: 0, nextCursor: '100' },
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        data: secondBatch,
+        pagination: { total: 102, limit: 100, cursor: 100, nextCursor: null },
+      })
+    render(<HqBroadcastList />)
+    await screen.findByText('配信1')
+    expect(hq.list).toHaveBeenNthCalledWith(1)
+    expect(hq.list).toHaveBeenNthCalledWith(2, { cursor: '100' })
+    fireEvent.change(screen.getByLabelText('タイトル・内容で探す'), { target: { value: '102件目の過去配信' } })
+    expect(await screen.findByText('102件目の過去配信')).toBeTruthy()
+  })
 })
 
 describe('統括の一括配信の詳細（M2tJM）', () => {

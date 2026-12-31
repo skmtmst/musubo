@@ -122,6 +122,15 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
       if (serviceFilter && !isDeliveryService(serviceFilter)) {
         return fail(c, 400, '対象のサービスが選べていません');
       }
+      const ordersPageLimit = 200;
+      const rawOffset = c.req.query('offset');
+      let offset = 0;
+      if (rawOffset !== undefined && rawOffset !== '') {
+        if (!/^\d+$/.test(rawOffset) || !Number.isSafeInteger(Number(rawOffset)) || Number(rawOffset) > 100_000) {
+          return fail(c, 400, 'ページの指定を確認してください');
+        }
+        offset = Number(rawOffset);
+      }
 
       // 前日と比べるために、同じ数え方で前日ぶんも取る（D-1のKPIの札）。
       const yesterday = tokyoDayRange(tokyoDateText(now - 24 * 60 * 60), now);
@@ -228,12 +237,14 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
         .prepare(
           `SELECT * FROM rt_delivery_orders
           WHERE store_id = ? AND (${tabClause})${serviceClause}
-          ORDER BY received_at DESC
-          LIMIT 200`,
+          ORDER BY received_at DESC, id DESC
+          LIMIT ? OFFSET ?`,
         )
-        .bind(...bindings)
+        .bind(...bindings, ordersPageLimit + 1, offset)
         .all<DeliveryOrderRow>();
-      const orders = orderRows.results ?? [];
+      const fetchedOrders = orderRows.results ?? [];
+      const hasMore = fetchedOrders.length > ordersPageLimit;
+      const orders = hasMore ? fetchedOrders.slice(0, ordersPageLimit) : fetchedOrders;
       const orderIds = orders.map((row) => row.id);
       const [items, unconfirmed] = await Promise.all([
         itemsForOrders(c, store, orderIds),
@@ -292,6 +303,7 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
         },
         tab,
         tabCounts,
+        hasMore,
         orders: orders.map((row) => {
           const urgency = judgeUrgency({
             status: row.status,

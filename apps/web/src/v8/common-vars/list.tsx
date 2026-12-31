@@ -92,6 +92,7 @@ function CommonVarsListInner() {
   const [folderFailure, setFolderFailure] = useState<unknown>(null)
   const [folderReloading, setFolderReloading] = useState(false)
   const [listLimited, setListLimited] = useState(false)
+  const [limitedCap, setLimitedCap] = useState(200)
 
   const [query, setQuery] = useListUrlValue('q', '')
   const [page, setPage] = useListUrlValue('page', 1)
@@ -115,8 +116,10 @@ function CommonVarsListInner() {
   }
 
   const folderRequestRef = useRef(0)
+  const loadRequestRef = useRef(0)
   useEffect(() => {
     folderRequestRef.current += 1
+    loadRequestRef.current += 1
     setFolderReloading(false)
   }, [selectedAccountId])
 
@@ -152,6 +155,7 @@ function CommonVarsListInner() {
 
   const load = useCallback(async () => {
     const accountAtRequest = selectedAccountId
+    const request = ++loadRequestRef.current
     if (!accountAtRequest) {
       setItems([])
       setLoadedAccountId(null)
@@ -164,11 +168,54 @@ function CommonVarsListInner() {
     setListFailure(null)
     try {
       const vars = await api.commonVars.list(accountAtRequest)
-      if (accountAtRequest !== latestAccountRef.current) return
+      if (accountAtRequest !== latestAccountRef.current || request !== loadRequestRef.current) return
       if (vars.success) {
-        setItems(vars.data)
+        const merged = [...vars.data]
+        const seenIds = new Set(merged.map((item) => item.id))
+        const pageLimit = Math.max(1, vars.meta?.limit ?? 200)
+        let total = vars.meta?.total ?? merged.length
+        let lastLimited = vars.meta?.limited ?? false
+        let lastBatchLength = vars.data.length
+        let nextOffset = vars.data.length
+        const maxClientItems = 5000
+        while (
+          lastLimited
+          && lastBatchLength >= pageLimit
+          && nextOffset < total
+          && merged.length < maxClientItems
+        ) {
+          const nextPage = await api.commonVars.list(accountAtRequest, {
+            limit: pageLimit,
+            offset: nextOffset,
+          })
+          if (accountAtRequest !== latestAccountRef.current || request !== loadRequestRef.current) return
+          if (!nextPage.success) {
+            setItems([])
+            setLoadedAccountId(accountAtRequest)
+            setListFailure(new ApiError(500, nextPage.error))
+            setError('読み込みに失敗しました。接続を確かめて、もう一度お試しください。')
+            return
+          }
+          lastBatchLength = nextPage.data.length
+          if (lastBatchLength === 0) {
+            lastLimited = false
+            break
+          }
+          nextOffset += lastBatchLength
+          for (const item of nextPage.data) {
+            if (!seenIds.has(item.id)) {
+              seenIds.add(item.id)
+              merged.push(item)
+            }
+          }
+          if (typeof nextPage.meta?.total === 'number') total = nextPage.meta.total
+          lastLimited = nextPage.meta?.limited ?? nextOffset < total
+        }
+        const stillLimited = lastLimited || total > merged.length
+        setItems(merged)
         setLoadedAccountId(accountAtRequest)
-        setListLimited(vars.meta?.limited ?? false)
+        setListLimited(stillLimited)
+        setLimitedCap(Math.max(merged.length, pageLimit))
       } else {
         setItems([])
         setLoadedAccountId(accountAtRequest)
@@ -178,7 +225,7 @@ function CommonVarsListInner() {
     } catch (e) {
       const fieldFailure = saveErrors.capture(e);
 
-      if (accountAtRequest === latestAccountRef.current) {
+      if (accountAtRequest === latestAccountRef.current && request === loadRequestRef.current) {
         { if (!fieldFailure)
         setListFailure(e) }
         { if (!fieldFailure)
@@ -189,7 +236,7 @@ function CommonVarsListInner() {
       }
     }
     } finally {
-      if (accountAtRequest === latestAccountRef.current) {
+      if (accountAtRequest === latestAccountRef.current && request === loadRequestRef.current) {
         setLoadedAccountId(accountAtRequest)
         setLoading(false)
       }
@@ -892,7 +939,7 @@ function CommonVarsListInner() {
       ) : null}
       {listLimited && !listFailed ? (
         <Notice tone="warn" role="status" icon={<TriangleAlert size={16} aria-hidden="true" />}>
-          <span className={styles.alertText}>表示は最初の200件までです。フォルダや検索で絞り込んでください。</span>
+          <span className={styles.alertText}>{`表示は最初の${formatNumber(limitedCap)}件までです。フォルダや検索で絞り込んでください。`}</span>
         </Notice>
       ) : null}
       {error && !listFailed ? (

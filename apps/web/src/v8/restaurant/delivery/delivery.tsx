@@ -341,7 +341,7 @@ function DeliveryInner() {
     }
     const run = async (): Promise<DeliveryOrdersData | null> => {
       try {
-        const [orders, snapshot] = await Promise.all([
+        const [firstOrders, snapshot] = await Promise.all([
           restaurantDeliveryApi.orders(requestedAccountId, { tab: requestedTab }),
           restaurantTestApi.snapshot(requestedAccountId).catch(() => null),
         ])
@@ -354,6 +354,40 @@ function DeliveryInner() {
           || liveQueryRef.current.tab !== requestedTab
         ) {
           return await (followActiveReload() ?? Promise.resolve(null))
+        }
+        let orders = firstOrders
+        if (firstOrders.hasMore === true && firstOrders.orders.length > 0) {
+          const mergedOrders = [...firstOrders.orders]
+          const seenIds = new Set(mergedOrders.map((item) => item.id))
+          let nextOffset = firstOrders.orders.length
+          let hasMore = true
+          const maxClientOrders = 5000
+          while (hasMore && mergedOrders.length < maxClientOrders) {
+            const nextPage = await restaurantDeliveryApi.orders(requestedAccountId, {
+              tab: requestedTab,
+              offset: nextOffset,
+            })
+            if (
+              requestId !== ordersRequestId.current
+              || liveQueryRef.current.selectedAccountId !== requestedAccountId
+              || liveQueryRef.current.tab !== requestedTab
+            ) {
+              return await (followActiveReload() ?? Promise.resolve(null))
+            }
+            if (nextPage.orders.length === 0) {
+              hasMore = false
+              break
+            }
+            nextOffset += nextPage.orders.length
+            for (const item of nextPage.orders) {
+              if (!seenIds.has(item.id)) {
+                seenIds.add(item.id)
+                mergedOrders.push(item)
+              }
+            }
+            hasMore = nextPage.hasMore === true
+          }
+          orders = { ...firstOrders, orders: mergedOrders, hasMore }
         }
         latestLoadedRef.current = { accountId: requestedAccountId, data: orders }
         setData(orders)
@@ -505,12 +539,42 @@ function DeliveryInner() {
     setHistoryLoading(true)
     setHistoryError(null)
     try {
-      const next = await restaurantDeliveryApi.history(selectedAccountId, {
+      const requestedAccountId = selectedAccountId
+      const baseParams = {
         from: historyDate,
         to: historyDate,
         ...(historyService ? { service: historyService } : {}),
-      })
+      }
+      const firstHistory = await restaurantDeliveryApi.history(requestedAccountId, baseParams)
       if (requestId !== historyRequestId.current) return
+      let next = firstHistory
+      if (firstHistory.hasMore === true && firstHistory.orders.length > 0) {
+        const mergedOrders = [...firstHistory.orders]
+        const seenIds = new Set(mergedOrders.map((item) => item.id))
+        let nextOffset = firstHistory.orders.length
+        let hasMore = true
+        const maxClientOrders = 5000
+        while (hasMore && mergedOrders.length < maxClientOrders) {
+          const nextPage = await restaurantDeliveryApi.history(requestedAccountId, {
+            ...baseParams,
+            offset: nextOffset,
+          })
+          if (requestId !== historyRequestId.current) return
+          if (nextPage.orders.length === 0) {
+            hasMore = false
+            break
+          }
+          nextOffset += nextPage.orders.length
+          for (const item of nextPage.orders) {
+            if (!seenIds.has(item.id)) {
+              seenIds.add(item.id)
+              mergedOrders.push(item)
+            }
+          }
+          hasMore = nextPage.hasMore === true
+        }
+        next = { ...firstHistory, orders: mergedOrders, hasMore }
+      }
       setHistory(next)
       setHistoryPage(1)
     } catch (err) {

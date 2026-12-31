@@ -607,10 +607,18 @@ export const get__api_common_vars_9 = async (c: Context<Env, "/api/common-vars">
   if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [accountId])) {
     return c.json({ success: false, error: 'Not found' }, 404);
   }
-  const { limit } = parseOffsetPaging({ limit: c.req.query('limit') }, { defaultLimit: COMMON_VARS_LIST_LIMIT, limitPolicy: { fallback: 'finite', truncate: true, minimum: 1, maximum: COMMON_VARS_LIST_LIMIT } });
+  const rawOffset = c.req.query('offset');
+  const { limit, offset } = parseOffsetPaging(
+    { limit: c.req.query('limit'), ...(rawOffset !== undefined ? { offset: rawOffset } : {}) },
+    {
+      defaultLimit: COMMON_VARS_LIST_LIMIT,
+      limitPolicy: { fallback: 'finite', truncate: true, minimum: 1, maximum: COMMON_VARS_LIST_LIMIT },
+      offsetPolicy: { fallback: 'finite', truncate: true, minimum: 0, maximum: 100_000 },
+    },
+  );
   const folderId = c.req.query('folderId') || undefined;
   const [items, total] = await Promise.all([
-    getCommonVars(c.env.DB, { lineAccountId: accountId, folderId, limit }),
+    getCommonVars(c.env.DB, { lineAccountId: accountId, folderId, limit, ...(offset > 0 ? { offset } : {}) }),
     countCommonVars(c.env.DB, { lineAccountId: accountId, folderId }),
   ]);
   const usageSummaries = await getCommonVarUsageSummaries(
@@ -626,9 +634,10 @@ export const get__api_common_vars_9 = async (c: Context<Env, "/api/common-vars">
     ) as CommonVar['usage_by_kind'];
   }
   const responseItems = items.map(serializeVar);
+  const limited = offset + items.length < total;
   return c.json(buildOffsetListResponse({ success: true,
     data: responseItems,
-    meta: { total, limited: total > items.length, limit }, items: responseItems, total: total, paging: { limit, offset: 0 }, sort: [{ field: 'name', direction: 'asc' }] }));
+    meta: { total, limited, limit, ...(offset > 0 ? { offset } : {}) }, items: responseItems, total: total, paging: { limit, offset }, sort: [{ field: 'name', direction: 'asc' }] }));
 };
 
 export const get__api_common_vars_id_10 = async (c: Context<Env, "/api/common-vars/:id">) => {

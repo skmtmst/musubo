@@ -71,6 +71,15 @@ export function registerDeliveryHistory(restaurantDelivery: Hono<Env>): void {
       const now = nowSec();
       const filter = historyFilter(c, now);
       if (!filter.ok) return fail(c, 400, filter.error);
+      const historyPageLimit = 200;
+      const rawOffset = c.req.query('offset');
+      let offset = 0;
+      if (rawOffset !== undefined && rawOffset !== '') {
+        if (!/^\d+$/.test(rawOffset) || !Number.isSafeInteger(Number(rawOffset)) || Number(rawOffset) > 100_000) {
+          return fail(c, 400, 'ページの指定を確認してください');
+        }
+        offset = Number(rawOffset);
+      }
       const { where, binds } = historyQuery(store, filter);
       const db = dbFor(c.env, store.id);
       const [totals, serviceTotals, rows] = await Promise.all([
@@ -98,15 +107,17 @@ export function registerDeliveryHistory(restaurantDelivery: Hono<Env>): void {
         db
           .prepare(
             `SELECT * FROM rt_delivery_orders WHERE ${where}
-            ORDER BY received_at DESC LIMIT 200`,
+            ORDER BY received_at DESC, id DESC LIMIT ? OFFSET ?`,
           )
-          .bind(...binds)
+          .bind(...binds, historyPageLimit + 1, offset)
           .all<DeliveryOrderRow>(),
       ]);
       const serviceTotalMap = new Map(
         (serviceTotals.results ?? []).map((row) => [row.service, row]),
       );
-      const orders = rows.results ?? [];
+      const fetchedOrders = rows.results ?? [];
+      const hasMore = fetchedOrders.length > historyPageLimit;
+      const orders = hasMore ? fetchedOrders.slice(0, historyPageLimit) : fetchedOrders;
       const items = await itemsForOrders(
         c,
         store,
@@ -129,6 +140,7 @@ export function registerDeliveryHistory(restaurantDelivery: Hono<Env>): void {
             amount: serviceTotalMap.get(service)?.amount ?? 0,
           })),
         },
+        hasMore,
         orders: orders.map((row) => ({
           id: row.id,
           service: row.service,
