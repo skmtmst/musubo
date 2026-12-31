@@ -65,7 +65,7 @@ export default function OpsNotifyConfirmV8() {
             : state === 'invalid' ? <ListState permissionScope="ops" kind="error" title="このメールは、もう使えません" description="届いてから7日たったか、宛先から外されています。追加した人に、もう一度送ってもらってください。" action={null} />
             : <div className={styles.form}>
               {error ? <Notice tone="danger">{error}</Notice> : null}
-              <p className={styles.lead}><strong>{email}</strong></p>
+              <strong>{email}</strong>
               <Button variant="primary" className={styles.wide} busy={busy} busyLabel="確認しています…" onClick={() => void accept()}>受け取る</Button>
             </div>}
         </>}
