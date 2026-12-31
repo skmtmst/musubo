@@ -276,12 +276,135 @@ describe('GET /api/chats/oldest-unanswered', () => {
 
     expect(details.some((d) => d.includes('SEARCH c USING INDEX idx_chats_status'))).toBe(true);
     expect(details.some((d) => d.includes('SEARCH f USING') && d.includes('INDEX'))).toBe(true);
-    expect(details.some((d) => d.includes('SEARCH m USING') && d.includes('idx_messages_conversation_position'))).toBe(true);
+    expect(details.some((d) => d.includes('SEARCH m USING') && d.includes('INDEX'))).toBe(true);
 
     // 実テーブル（chats / friends / messages_log / inbox_staff_reads / staff_members / operators）の全件走査が0件であることを確かめる
     const realTableScans = details.filter((d) =>
-      /^SCAN\b/.test(d) && !/^SCAN (candidate|oldest|o|rm|json_each)\b/.test(d),
+      /^SCAN\b/.test(d) && !/^SCAN (candidate|oldest|any_agg|o|rm|json_each)\b/.test(d),
     );
     expect(realTableScans).toEqual([]);
+  });
+
+  test('LINE会話内に空白区切りJST・T区切り・Z・+09:00が混在しても実時刻で最新1通を選び、他経路と正しく最古比較する', async () => {
+    db.raw
+      .prepare('INSERT INTO friends(id, line_user_id, display_name, line_account_id) VALUES (?, ?, ?, ?)')
+      .run('review-mixed', 'U-review-mixed', '混在LINE', 'account-a');
+    db.raw
+      .prepare(
+        `INSERT INTO chats(id, friend_id, status, last_message_at, created_at, updated_at)
+         VALUES ('chat-review-mixed', 'review-mixed', 'unread', '2026-09-13T10:00:00.000Z', '2026-09-13T10:00:00.000Z', '2026-09-13 20:00:00')`,
+      )
+      .run();
+    // 10:00Z より新しい 10:10Z(T区切りJST)・10:15Z(+09:00表記)・11:00Z(空白区切りJST 20:00:00) が同じ会話内にある
+    db.raw
+      .prepare(
+        `INSERT INTO messages_log(id, friend_id, line_account_id, direction, message_type, content, created_at)
+         VALUES ('m-old-z', 'review-mixed', 'account-a', 'incoming', 'text', '10時Zの古い文', '2026-09-13T10:00:00.000Z'),
+                ('m-mid-t', 'review-mixed', 'account-a', 'incoming', 'text', '19時10分Tの文', '2026-09-13T19:10:00'),
+                ('m-mid-offset', 'review-mixed', 'account-a', 'incoming', 'text', '19時15分+09の文', '2026-09-13T19:15:00+09:00'),
+                ('m-new-jst', 'review-mixed', 'account-a', 'incoming', 'text', '20時空白JSTの最新文', '2026-09-13 20:00:00')`,
+      )
+      .run();
+
+    // メール側は 10:30Z（LINE の最新 11:00Z より古い）
+    seedStoreEmail('review-email', { ageMs: 90 * 60_000, customerName: '10時30分メール' });
+
+    const all = await fetchOldest({ lineAccountId: 'account-a', channel: 'all' });
+    expect(all.status).toBe(200);
+    expect(all.body.data?.id).toBe('email:review-email');
+
+    // LINE単体で引いたときも最新メッセージ本文・時刻が 20:00 JST（11:00Z）の行になり、10:30Z既読に対して未読と判定される
+    db.raw
+      .prepare(
+        `INSERT INTO inbox_staff_reads(staff_id, channel, conversation_id, last_read_at, updated_at)
+         VALUES ('owner-1', 'line', 'review-mixed', '2026-09-13T10:30:00.000Z', '2026-09-13T10:30:00.000Z')`,
+      )
+      .run();
+    const lineUnread = await fetchOldest({ lineAccountId: 'account-a', channel: 'line', unreadOnly: '1' });
+    expect(lineUnread.status).toBe(200);
+    expect(lineUnread.body.data).toMatchObject({
+      id: 'review-mixed',
+      lastMessageContent: '20時空白JSTの最新文',
+      lastMessageAt: '2026-09-13 20:00:00',
+      isUnread: true,
+    });
+  });
+
+  test('メールとInstagramでも会話内の最新1通選出と経路横断比較で空白・T・Z・+09:00を実時刻として扱う', async () => {
+    // 1. 店舗メール: thread の last_message_at が古い 09:00Z のままでも、明細に 20:15 JST (11:15Z) があれば 11:15Z として扱う
+    db.raw
+      .prepare(
+        `INSERT INTO account_email_connections (id, account_id, address, mailbox, status, created_at)
+         VALUES ('conn-mixed', 'account-a', 'forward@inbox.example.test', 'a@example.test', 'connected', '2026-09-13T08:00:00.000Z')`,
+      )
+      .run();
+    db.raw
+      .prepare(
+        `INSERT INTO account_email_threads (id, connection_id, customer_email, customer_name, subject, status, revision, last_message_at)
+         VALUES ('mail-mixed', 'conn-mixed', 'c@customer.test', '混在メール客', '件名', 'unread', 1, '2026-09-13T09:00:00.000Z')`,
+      )
+      .run();
+    db.raw
+      .prepare(
+        `INSERT INTO account_email_messages (id, thread_id, dedup_key, direction, subject, body_text, created_at)
+         VALUES ('em-1-z', 'mail-mixed', 'd1', 'incoming', '件名', '09時Z本文', '2026-09-13T09:00:00.000Z'),
+                ('em-2-plus9', 'mail-mixed', 'd2', 'incoming', '件名', '18時30分+09本文', '2026-09-13T18:30:00+09:00'),
+                ('em-3-t', 'mail-mixed', 'd3', 'incoming', '件名', '18時15分T本文', '2026-09-13T18:15:00'),
+                ('em-4-space', 'mail-mixed', 'd4', 'incoming', '件名', '20時15分空白最新本文', '2026-09-13 20:15:00')`,
+      )
+      .run();
+
+    // 2. Instagram A: 18:00 JST (09:00Z) 受信 → 09:30Z 返信済み → 20:30 JST (11:30Z) 再受信（未返信、最新は 11:30Z）
+    db.raw
+      .prepare(
+        `INSERT INTO instagram_connections
+         (line_account_id, page_id, instagram_id, page_name, username, page_token_encrypted, user_token_encrypted, scopes, expires_at, refreshed_at, connected_by)
+         VALUES ('account-a', 'page-a', 'ig-biz-1', '見本店舗', 'sample_shop', 'enc-page', 'enc-user', 'instagram_business_basic', '2026-09-14T12:00:00.000Z', '2026-09-13T08:00:00.000Z', 'owner-1')`,
+      )
+      .run();
+    db.raw
+      .prepare(
+        `INSERT INTO instagram_messages
+         (id, line_account_id, instagram_id, sender_id, recipient_id, content, attachments_json, received_at, created_at)
+         VALUES ('ig-a-1', 'account-a', 'ig-biz-1', 'ig-user-a', 'ig-biz-1', '18時空白受信', '[]', '2026-09-13 18:00:00', '2026-09-13 18:00:00'),
+                ('ig-a-2', 'account-a', 'ig-biz-1', 'ig-user-a', 'ig-biz-1', '20時30分空白再受信', '[]', '2026-09-13 20:30:00', '2026-09-13 20:30:00')`,
+      )
+      .run();
+    db.raw
+      .prepare(
+        `INSERT INTO instagram_outbound_messages
+         (idempotency_key, line_account_id, instagram_id, sender_id, staff_id, content, status, sent_at, created_at)
+         VALUES ('igo-a-1', 'account-a', 'ig-biz-1', 'ig-user-a', 'owner-1', '09時30分Z返信', 'sent', '', '2026-09-13T09:30:00.000Z')`,
+      )
+      .run();
+
+    // 3. Instagram B: 19:15 T区切りJST (10:15Z) と 19:45+09:00 (10:45Z) を受信（最新は 10:45Z で、3件の中で最も古い未返信）
+    db.raw
+      .prepare(
+        `INSERT INTO instagram_messages
+         (id, line_account_id, instagram_id, sender_id, recipient_id, content, attachments_json, received_at, created_at)
+         VALUES ('ig-b-1', 'account-a', 'ig-biz-1', 'ig-user-b', 'ig-biz-1', '19時15分T受信', '[]', '2026-09-13T19:15:00', '2026-09-13T19:15:00'),
+                ('ig-b-2', 'account-a', 'ig-biz-1', 'ig-user-b', 'ig-biz-1', '19時45分+09最新受信', '[]', '2026-09-13 19:45:00+09:00', '2026-09-13 19:45:00+09:00')`,
+      )
+      .run();
+
+    // 全体の最古未返信: Instagram B (10:45Z) < メール (11:15Z) < Instagram A (11:30Z)
+    const all = await fetchOldest({ lineAccountId: 'account-a', channel: 'all' });
+    expect(all.status).toBe(200);
+    expect(all.body.data).toMatchObject({
+      channel: 'instagram',
+      friendId: 'ig-user-b',
+      lastMessageContent: '19時45分+09最新受信',
+    });
+
+    // メール単体: 最新1通の本文が空白区切りJST 20:15 (11:15Z) の明細から選ばれる
+    const emailOnly = await fetchOldest({ lineAccountId: 'account-a', channel: 'email' });
+    expect(emailOnly.status).toBe(200);
+    expect(emailOnly.body.data).toMatchObject({
+      channel: 'email',
+      threadId: 'mail-mixed',
+      lastMessageContent: '20時15分空白最新本文',
+      lastMessageAt: '2026-09-13 20:15:00',
+    });
   });
 });

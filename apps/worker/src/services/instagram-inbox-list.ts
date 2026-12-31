@@ -43,7 +43,7 @@ const conversations = () => `WITH allowed AS (SELECT value FROM json_each(?)),
     SELECT id,line_account_id,instagram_id,sender_id,${instagramIncomingPreviewSql} AS content,received_at,'incoming' AS direction,NULL AS delivery_status
       FROM instagram_messages WHERE line_account_id IN allowed
     UNION ALL
-    SELECT idempotency_key,line_account_id,instagram_id,sender_id,CASE WHEN status='sent' THEN content ELSE '送信結果の確認が必要です' END,COALESCE(sent_at,created_at),'outgoing',status
+    SELECT idempotency_key,line_account_id,instagram_id,sender_id,CASE WHEN status='sent' THEN content ELSE '送信結果の確認が必要です' END,COALESCE(NULLIF(sent_at,''),created_at),'outgoing',status
       FROM instagram_outbound_messages WHERE line_account_id IN allowed
   ), ranked AS (
     SELECT m.*,

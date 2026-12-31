@@ -275,7 +275,7 @@ export function buildOldestLineUnansweredQuery(input: OldestLineUnansweredInput)
         ON reads.channel = 'line' AND reads.conversation_id = f.id AND reads.staff_id = ?
       WHERE incoming.friend_id = f.id AND incoming.direction = 'incoming'
         AND (incoming.delivery_type IS NULL OR incoming.delivery_type != 'test')
-        AND (reads.last_read_at IS NULL OR incoming.created_at > reads.last_read_at)
+        AND (reads.last_read_at IS NULL OR ${followTimeSql('reads.last_read_at')} IS NULL OR ${followTimeSql('incoming.created_at')} > ${followTimeSql('reads.last_read_at')})
     )`);
     bindings.push(input.staffId);
   }
@@ -301,14 +301,21 @@ export function buildOldestLineUnansweredQuery(input: OldestLineUnansweredInput)
              FROM messages_log m
             WHERE m.friend_id = f.id
               AND (m.delivery_type IS NULL OR m.delivery_type != 'test')
-            ORDER BY COALESCE(m.line_event_at, m.created_at) DESC, m.id DESC
+              AND ${followTimeSql('COALESCE(m.line_event_at, m.created_at)')} IS NOT NULL
+            ORDER BY ${followTimeSql('COALESCE(m.line_event_at, m.created_at)')} DESC, m.id DESC
             LIMIT 1),
           c.last_message_at
         ) AS activity_at
       FROM chats c
       CROSS JOIN friends f ON f.id = c.friend_id
       WHERE c.status = 'unread'
-        AND c.id = (SELECT latest_c.id FROM chats latest_c WHERE latest_c.friend_id = f.id ORDER BY latest_c.created_at DESC LIMIT 1)
+        AND c.id = (
+          SELECT latest_c.id
+          FROM chats latest_c
+          WHERE latest_c.friend_id = f.id
+          ORDER BY ${followTimeSql('latest_c.created_at')} DESC, latest_c.id DESC
+          LIMIT 1
+        )
         AND ${conditions.join(' AND ')}
     ),
     oldest AS MATERIALIZED (
@@ -320,19 +327,21 @@ export function buildOldestLineUnansweredQuery(input: OldestLineUnansweredInput)
       LIMIT 1
     ),
     any_agg AS (
-      SELECT friend_id,
+      SELECT
+        m.friend_id,
         CASE
-          WHEN unsent_at IS NOT NULL THEN NULL
-          WHEN message_type = 'text' THEN SUBSTR(content, 1, 200)
+          WHEN m.unsent_at IS NOT NULL THEN NULL
+          WHEN m.message_type = 'text' THEN SUBSTR(m.content, 1, 200)
           ELSE NULL
         END AS content,
-        direction,
-        CASE WHEN unsent_at IS NOT NULL THEN 'unsent' ELSE message_type END AS message_type,
-        MAX(created_at) AS created_at
-      FROM messages_log
-      WHERE (delivery_type IS NULL OR delivery_type != 'test')
-        AND friend_id IN (SELECT friend_id FROM oldest)
-      GROUP BY friend_id
+        m.direction,
+        CASE WHEN m.unsent_at IS NOT NULL THEN 'unsent' ELSE m.message_type END AS message_type,
+        COALESCE(m.line_event_at, m.created_at) AS created_at
+      FROM messages_log m
+      WHERE (m.delivery_type IS NULL OR m.delivery_type != 'test')
+        AND m.friend_id = (SELECT friend_id FROM oldest)
+      ORDER BY ${followTimeSql('COALESCE(m.line_event_at, m.created_at)')} DESC, m.id DESC
+      LIMIT 1
     )
     SELECT
       f.id AS id,
@@ -357,7 +366,7 @@ export function buildOldestLineUnansweredQuery(input: OldestLineUnansweredInput)
       (SELECT COUNT(*) FROM messages_log incoming
        WHERE incoming.friend_id = f.id AND incoming.direction = 'incoming'
          AND (incoming.delivery_type IS NULL OR incoming.delivery_type != 'test')
-         AND (sr.last_read_at IS NULL OR incoming.created_at > sr.last_read_at)) AS unread_count_for_staff,
+         AND (sr.last_read_at IS NULL OR ${followTimeSql('sr.last_read_at')} IS NULL OR ${followTimeSql('incoming.created_at')} > ${followTimeSql('sr.last_read_at')})) AS unread_count_for_staff,
       COALESCE(c.created_at, o.activity_at) AS created_at,
       COALESCE(c.updated_at, o.activity_at) AS updated_at
     FROM oldest o

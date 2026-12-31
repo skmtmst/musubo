@@ -8,13 +8,21 @@ import { getVisibleLineAccountScope } from './account-access.js';
 import { pullInstagramDmsForAccount } from './instagram-dm-pull.js';
 import { instagramInboxList, instagramInboxCounts, oldestInstagramUnanswered } from './instagram-inbox-list.js';
 import { instagramConfig } from './instagram.js';
-import { storeEmailFilter, emailStatuses, lastIncomingAt, newest, unread } from './account-email-filter.js';
+import { storeEmailFilter, emailStatuses, lastIncomingAt, newest, newestAt, unread } from './account-email-filter.js';
 import { plainNumbers, pullOpenedStoreMail, REPLY_COLUMNS, replyState, type ReplyRow } from '../features/store-mail/index.js';
 
 /** オフセットの無い既存のDB時刻はJST。経路が違っても同じ時刻の値で比較する。 */
 export function inboxTime(value: unknown): number {
   if (typeof value !== 'string' || !value) return 0;
-  return Date.parse(/[zZ]$|[+-]\d{2}:?\d{2}$/.test(value) ? value : value.length === 10 ? `${value}T00:00:00+09:00` : `${value.replace(' ', 'T')}+09:00`);
+  const trimmed = value.trim();
+  if (!trimmed) return 0;
+  return Date.parse(
+    /[zZ]$|[+-]\d{2}:?\d{2}$/.test(trimmed)
+      ? trimmed.replace(' ', 'T')
+      : trimmed.length === 10
+        ? `${trimmed}T00:00:00+09:00`
+        : `${trimmed.replace(' ', 'T')}+09:00`,
+  );
 }
 
 type Filters = { accounts: string[]; staffId: string; status?: string; assignee?: string; query: string; unreadOnly: boolean };
@@ -93,14 +101,16 @@ export async function storeEmailInboxList(db: Env['Bindings']['DB'], filters: Fi
 export async function oldestStoreEmailUnanswered(db: Env['Bindings']['DB'], filters: Filters): Promise<Item | null> {
   if (!filters.accounts.length) return null;
   const filter = emailFilter({ ...filters, status: 'unread' }, 'reply');
+  const activityAt = `COALESCE(${newestAt},t.last_message_at)`;
   const candidates = await Promise.all(filters.accounts.map(async account => {
     const oldest = await db.prepare(`SELECT t.id AS thread_id
-      ${filter.sql} AND t.last_message_at IS NOT NULL AND ${followTimeSql('t.last_message_at')} IS NOT NULL
-      ORDER BY ${followTimeSql('t.last_message_at')} ASC,t.id ASC LIMIT 1`)
+      ${filter.sql} AND ${activityAt} IS NOT NULL AND ${followTimeSql(activityAt)} IS NOT NULL
+      ORDER BY ${followTimeSql(activityAt)} ASC,t.id ASC LIMIT 1`)
       .bind(filters.staffId, account, ...filter.binds).first<{ thread_id: string }>();
     if (!oldest) return null;
     const row = await db.prepare(`SELECT 'email:'||t.id AS id,t.id AS threadId,c.account_id AS lineAccountId,c.id AS connectionId,
-      COALESCE(NULLIF(t.customer_name,''),t.customer_email) AS friendName,t.status,t.revision,t.last_message_at AS lastMessageAt,
+      COALESCE(NULLIF(t.customer_name,''),t.customer_email) AS friendName,t.status,t.revision,
+      ${activityAt} AS lastActivityAt,${activityAt} AS lastMessageAt,
       ${unread} AS isUnread,(SELECT substr(body_text,1,200) FROM account_email_messages WHERE id=${newest}) AS lastMessageContent,
       (SELECT direction FROM account_email_messages WHERE id=${newest}) AS lastMessageDirection,${REPLY_COLUMNS}
       FROM account_email_threads t
