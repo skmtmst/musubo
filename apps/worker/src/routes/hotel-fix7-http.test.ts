@@ -160,3 +160,32 @@ for(const entry of ['series','move'])test(`legacy racing ${entry} real room`,asy
  const r=entry==='series'?await series('r1'):await move();const body=await r.json<any>();
  expect(injected).toBe(true);if(entry==='series')expect(r.status).toBe(409);else expect(body.data.conflicts).toContain('moving');expect(feasible()).toBe(true);
 });
+
+// 別プランの旧形式の行が、書き込み直前に同じ実部屋へ入る
+for(const at of ['2027-01-09T22:00:00.000Z','2027-01-10T05:00:00.000Z'])for(const e of ['create','patch','customer'])for(const menu of ['m','m2'])test(`保存直前の旧表記予約 ${e} ${menu} ${at.slice(8,16)}`,async()=>{
+ ready();store.raw.exec("UPDATE booking_settings SET max_active_bookings_per_friend=50;INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES('m2','a','別',60,1);INSERT INTO staff_menus(staff_id,menu_id) VALUES('r1','m2')");if(e==='patch')seed('moving','r1');
+ const b=store.db.batch.bind(store.db),p=store.db.prepare.bind(store.db);let armed=false,hit=false;
+ const inject=()=>{hit=true;seed('x','r1',at);store.raw.prepare("UPDATE bookings SET menu_id=?,starts_at=? WHERE id='x'").run(menu,new Date(Date.parse(at)+9*3600000).toISOString().slice(0,19)+'+09:00');};
+ vi.spyOn(store.db,'prepare').mockImplementation((q:string)=>{if(/INSERT INTO bookings\s*\(/.test(q)||/UPDATE bookings SET\s/.test(q)&&/starts_at\s*=\s*\?/.test(q))armed=true;return p(q);});
+ vi.spyOn(store.db,'batch').mockImplementation((async(s:any)=>{if(armed&&!hit)inject();return b(s);}) as any);
+ const r=await text(await(e==='create'?single('r1',at):e==='patch'?admin('bookings/moving',{lock_version:0,starts_at:at,send_change_notification:false},'PATCH'):post({starts_at:at,staff_id:'r1'},crypto.randomUUID())));
+ expect(hit).toBe(true);expect(r.status,r.body).toBe(409);expect(feasible()).toBe(true);});
+// メモ・料金だけの変更：旧形式の行・明示した同じ値・守りが残る変更
+const j=(utc:string)=>new Date(Date.parse(utc)+9*3600000).toISOString().slice(0,19)+'+09:00';
+for(const form of ['Z','j'])for(const kind of ['v-alone','v-with-room','room-with-v'])for(const when of ['future','past'])for(const what of ['note','customer_note','price','policy','same-time','same-all'])
+ test(`同じ日時のメモ変更 ${form} ${kind} ${when} ${what}`,async()=>{
+  ready();two();seed('b1',kind==='room-with-v'?'r1':'v',start);if(kind!=='v-alone')seed('b2',kind==='room-with-v'?'v':'r1',start);
+  if(form==='j')store.raw.prepare('UPDATE bookings SET starts_at=?').run(j(start));
+  if(when==='past')vi.setSystemTime(new Date('2027-01-10T08:00:00Z'));
+  const body:any={note:{internal_note:'memo'},customer_note:{customer_note:'x'},price:{price:12000},policy:{notification_policy:{day_before:false}},'same-time':{starts_at:j(start),internal_note:'m'},'same-all':{starts_at:start,staff_id:kind==='room-with-v'?'r1':'v',menu_id:'m',price:100}}[what];
+  const r=await text(await admin('bookings/b1',{lock_version:0,...body,send_change_notification:false},'PATCH'));
+  const row=store.raw.prepare("SELECT starts_at,ends_at,block_ends_at,staff_id FROM bookings WHERE id='b1'").get() as any;
+  const audit=store.raw.prepare("SELECT before_json,after_json FROM booking_audit_logs WHERE booking_id='b1' AND action='updated'").get() as any;
+  expect(r.status,r.body).toBe(200);expect(Date.parse(row.starts_at)).toBe(Date.parse(start));expect(Date.parse(row.block_ends_at)).toBe(Date.parse(start)+3600000);
+ });
+for(const form of ['Z','j'])for(const how of ['to-room','to-v','other-menu','time'])test(`実際の予約変更 ${form} ${how} still guarded`,async()=>{
+ ready();two();store.raw.exec("INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES('m2','a','別',60,1);INSERT INTO staff_menus(staff_id,menu_id) VALUES('r1','m2'),('r2','m2'),('v','m2')");
+ seed('x','v',start);seed('y','r2',start);seed('b1','r1',how==='time'?'2027-01-08T05:00:00.000Z':start);if(how!=='time')store.raw.exec("UPDATE bookings SET staff_id='r1' WHERE id='b1'");
+ if(form==='j')store.raw.exec("UPDATE bookings SET starts_at='2027-01-10T14:00:00+09:00' WHERE id IN('x','y')");
+ const r=await text(await admin('bookings/b1',{lock_version:0,...({'to-room':{staff_id:'r2'},'to-v':{staff_id:'v'},'other-menu':{menu_id:'m2'},time:{starts_at:start}} as any)[how],send_change_notification:false},'PATCH'));
+ out({t:'G',form,how,r});expect(r.status,r.body).toBe(409);});
