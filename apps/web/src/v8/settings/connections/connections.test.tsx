@@ -182,7 +182,7 @@ it('準備中の時は、つなぐを押せない', async () => {
   h.query = `shopify_link=${LINK}`
   render(<ConnectionsScreen />)
   expect((await button('連携する') as HTMLButtonElement).disabled).toBe(true)
-  expect(screen.getByText('いま準備中です。時間をおいて、もう一度開いてください。')).toBeTruthy()
+  expect(screen.getByText('いまは連携できません。時間をおいて、もう一度開いてください。')).toBeTruthy()
 })
 
 it('Shopify の画面で連携済みの時は、そのアカウントに替えて窓を出す', async () => {

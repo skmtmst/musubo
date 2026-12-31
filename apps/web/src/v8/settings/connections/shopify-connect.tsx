@@ -104,7 +104,7 @@ export default function ShopifyConnect({ accountId, accounts, onAccount, link, c
       confirmLabel={settled ? '保存する' : shop ? '連携する' : 'Shopify を開く'}
       confirmLockedReason={canManage ? undefined : lockedReason}
       confirmDisabled={!connection.ready || taken}
-      confirmDisabledReason={taken ? undefined : 'いま準備中です。時間をおいて、もう一度開いてください。'}
+      confirmDisabledReason={taken ? undefined : 'いまは連携できません。時間をおいて、もう一度開いてください。'}
       onConfirm={() => void (settled ? save() : start())}
       onCancel={onClose}
     >
