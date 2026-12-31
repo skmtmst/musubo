@@ -36,7 +36,12 @@ describe('ホテルの日別料金と見積', () => {
     sqlite.prepare('INSERT INTO booking_rate_revisions(line_account_id,menu_id,revision) VALUES (?,?,?)').run(account, menu, value);
   const quote = (extra = {}) => resolveHotelBookingPriceQuote(db, {
     lineAccountId: 'a', menuId: 'm', staffId: 's', startsAtIso: '2027-01-01T16:00:00Z',
-    nominated: true, addons: [], ...extra,
+    nominated: true, addons: [], omakaseStaffId: '__none__', ...extra,
+  });
+
+  test.each([undefined, null, '', '   '])('仮枠の識別が未指定なら見積を計算しない: %s', async (omakaseStaffId) => {
+    insert();
+    await expect(quote({ omakaseStaffId, allowVirtualSlot: true })).rejects.toThrow(TypeError);
   });
 
   test('日付・金額・リビジョン・一意制約と0円を守る', () => {
@@ -179,7 +184,7 @@ describe('ホテルの日別料金と見積', () => {
     reads = 0;
     const result = await resolveHotelBookingPriceQuote(counted, {
       lineAccountId: 'a', menuId: 'm', staffId: 's', startsAtIso: '2027-01-01T16:00:00Z',
-      nominated: false, addons: [],
+      nominated: false, addons: [], omakaseStaffId: '__none__',
     });
     expect(result?.settingsVersion).toBe(7);
     expect(reads).toBe(2);

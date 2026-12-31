@@ -2525,3 +2525,5 @@
 - [回数券の店頭付与の修正](release-log/unreleased/740-kenta-pass-grant.md)
 
 - [ホテルの日別料金の準備に関する反映履歴](release-log/unreleased/0000-kenta-hotel-daily-rates-foundation.md) — 反映履歴、確認 2026-12-31。
+
+- [ホテル見積の仮枠識別に関する反映履歴](release-log/unreleased/0000-kenta-hotel-quote-identity.md) — 反映履歴、確認 2026-12-31。

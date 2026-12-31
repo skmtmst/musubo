@@ -14,11 +14,14 @@ interface HotelQuoteInput {
   startsAtIso: string;
   nominated: boolean;
   addons: readonly { price: number; duration_minutes: number }[];
-  omakaseStaffId?: string | null;
+  omakaseStaffId: string;
   allowVirtualSlot?: boolean;
 }
 
 export async function resolveHotelBookingPriceQuote(db: D1Database, input: HotelQuoteInput) {
+  if (typeof input.omakaseStaffId !== 'string' || !input.omakaseStaffId.trim()) {
+    throw new TypeError('omakaseStaffId is required; use __none__ when no virtual slot exists');
+  }
   const virtual = !!input.omakaseStaffId && input.omakaseStaffId !== '__none__'
     && input.staffId === input.omakaseStaffId;
   if (virtual && !input.allowVirtualSlot) return null;
