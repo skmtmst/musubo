@@ -175,11 +175,11 @@ export async function updateAdminBooking(c: Context<Env>, override?: AdminBookin
   // 開始時刻の過ぎた予約でも料金・メモ・担当修正は必要になるため、
   // 開始時刻が未指定または同じ値の変更は、日程変更として拒まない。
   const startsAtMoved = body.starts_at !== undefined
-    && newStartsAt.toISOString() !== row.starts_at;
+    && newStartsAt.getTime() !== Date.parse(row.starts_at);
   if (startsAtMoved && newStartsAt.getTime() < Date.now()) {
     return inputError(c, { error: 'past_datetime' }, 422, ["starts_at"]);
   }
-  const timingChanged = newStartsAt.toISOString() !== row.starts_at
+  const timingChanged = newStartsAt.getTime() !== Date.parse(row.starts_at)
     || newStaffId !== row.staff_id
     || newMenuId !== row.menu_id;
   const addons = await c.env.DB.prepare('SELECT COALESCE(SUM(duration_min),0) minutes FROM booking_addons WHERE booking_id=?')
@@ -279,7 +279,7 @@ export async function updateAdminBooking(c: Context<Env>, override?: AdminBookin
   // 新しい枠の確保と旧枠の解放を1文で行う。lock_version + 状態 + 重なり +
   // 席数 + 営業時間版 + 資源を同時に確かめ、どれか外れれば 0 行更新になる。
   const hotelSetting = await readHotelOmakaseSetting(c.env.DB, accountId);
-  if (hotelSetting && !await hotelStoreSlotAvailable(c.env.DB, { googleCredentials: googleCredentials(c.env), accountId, menuId: newMenuId, staffId: newStaffId, start: newStartsAt.toISOString(), end: newBlockEndsAt.toISOString(), excludeBookingId: bookingId }, hotelSetting)) return c.json({ error: 'slot_not_available' }, 409);
+  if (timingChanged && hotelSetting && !await hotelStoreSlotAvailable(c.env.DB, { googleCredentials: googleCredentials(c.env), accountId, menuId: newMenuId, staffId: newStaffId, start: newStartsAt.toISOString(), end: newBlockEndsAt.toISOString(), excludeBookingId: bookingId }, hotelSetting)) return c.json({ error: 'slot_not_available' }, 409);
   const update = c.env.DB.prepare(
     `UPDATE bookings SET
         confirmation_revision = confirmation_revision + 1, staff_id = ?, menu_id = ?, starts_at = ?, ends_at = ?, block_ends_at = ?,
@@ -296,8 +296,8 @@ export async function updateAdminBooking(c: Context<Env>, override?: AdminBookin
           SELECT 1 FROM bookings
            WHERE staff_id = ?
              AND status IN ('requested','confirmed')
-             AND starts_at < ?
-             AND block_ends_at > ?
+             AND julianday(starts_at) < julianday(?)
+             AND julianday(block_ends_at) > julianday(?)
              AND menu_id != ?
              AND id != ?
         )
@@ -306,14 +306,14 @@ export async function updateAdminBooking(c: Context<Env>, override?: AdminBookin
           SELECT COUNT(*) FROM bookings
            WHERE staff_id = ?
              AND status IN ('requested','confirmed')
-             AND starts_at < ?
-             AND block_ends_at > ?
+             AND julianday(starts_at) < julianday(?)
+             AND julianday(block_ends_at) > julianday(?)
              AND menu_id = ?
              AND id != ?
         ) < ?
         ${STORE_CAPACITY_GUARD_EXCLUDE_SQL}
         ${STORE_SETTINGS_VERSION_GUARD_SQL}
-        ${BOOKING_RESOURCE_CAPACITY_GUARD_EXCLUDE_SQL} ${hotelSetting ? HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL : ''}`,
+        ${BOOKING_RESOURCE_CAPACITY_GUARD_EXCLUDE_SQL} ${timingChanged && hotelSetting ? HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL : ''}`,
   ).bind(
     newStaffId,
     newMenuId,
@@ -352,7 +352,7 @@ export async function updateAdminBooking(c: Context<Env>, override?: AdminBookin
       startsAt: newStartsAt.toISOString(),
       blockEndsAt: newBlockEndsAt.toISOString(),
     }),
-    ...(hotelSetting ? [JSON.stringify({ accountId, staffId: newStaffId, menuId: newMenuId, start: newStartsAt.toISOString(), end: newBlockEndsAt.toISOString(), excludeBookingId: bookingId, omakaseStaffId: hotelSetting.omakaseStaffId })] : []),
+    ...(timingChanged && hotelSetting ? [JSON.stringify({ accountId, staffId: newStaffId, menuId: newMenuId, start: newStartsAt.toISOString(), end: newBlockEndsAt.toISOString(), excludeBookingId: bookingId, omakaseStaffId: hotelSetting.omakaseStaffId })] : []),
   );
   const statements: D1PreparedStatement[] = [update, assertChanged(c.env.DB)];
   if (newMenuId !== row.menu_id) {
@@ -493,7 +493,7 @@ export async function updateAdminBooking(c: Context<Env>, override?: AdminBookin
   if ((timingChanged || policyChanged) && friendId) {
     v6Sync = 'synced';
     if (newPolicy.day_before || newPolicy.hours_before) {
-      if (newStartsAt.toISOString() !== row.starts_at) {
+      if (newStartsAt.getTime() !== Date.parse(row.starts_at)) {
         try {
           await rescheduleByTrigger(c.env.DB, {
             triggerType: 'booking',

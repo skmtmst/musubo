@@ -59,7 +59,7 @@ export const HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL = `AND NOT EXISTS (
          SELECT id,line_account_id,staff_id,menu_id,starts_at,block_ends_at,'confirmed' AS status
          FROM booking_slot_allocations
          WHERE line_account_id=ctx.account_id
-           AND starts_at < date(ctx.win_end,'+1 day') AND block_ends_at > date(ctx.win_start,'-1 day')
+           AND julianday(starts_at) < julianday(ctx.win_end) AND julianday(block_ends_at) > julianday(ctx.win_start)
            AND (ctx.exclude_id IS NULL OR id!=ctx.exclude_id)
            AND (ctx.exclude_waitlist_id IS NULL OR COALESCE(waitlist_id,'')!=ctx.exclude_waitlist_id)
        )

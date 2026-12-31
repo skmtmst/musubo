@@ -35,10 +35,10 @@ async function loadHotelCapacity(db: D1Database, params: GetAvailabilityParams, 
     .all<{id:string;concurrent_capacity:number;staff_id:string}>()).results;
   const range=availabilityDateRange(await getAccountTimeZone(db,params.lineAccountId),params.from,params.to);
   const occupied = (await db.prepare(`SELECT staff_id,menu_id,starts_at,block_ends_at FROM booking_slot_allocations
-    WHERE line_account_id=? AND starts_at < date(?,'+2 days') AND block_ends_at > date(?,'-1 day')
+    WHERE line_account_id=?
     AND julianday(starts_at)<julianday(?) AND julianday(block_ends_at)>julianday(?)
     AND (? IS NULL OR id!=?) AND (? IS NULL OR COALESCE(waitlist_id,'')!=?)`)
-    .bind(params.lineAccountId,params.to,params.from,range.end.toISOString(),range.start.toISOString(),params.excludeBookingId??null,params.excludeBookingId??null,
+    .bind(params.lineAccountId,range.end.toISOString(),range.start.toISOString(),params.excludeBookingId??null,params.excludeBookingId??null,
       params.excludeWaitlistId??null,params.excludeWaitlistId??null)
     .all<{staff_id:string;menu_id:string;starts_at:string;block_ends_at:string}>()).results
     .map(b=>({...b,start:Date.parse(b.starts_at),end:Date.parse(b.block_ends_at)}));

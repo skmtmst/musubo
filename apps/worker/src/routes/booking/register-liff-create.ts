@@ -392,8 +392,8 @@ booking.post('/api/liff/booking/requests', inputJsonBoundary({"menu_id":["string
           SELECT 1 FROM bookings
            WHERE staff_id = ?
              AND status IN ('requested','confirmed')
-             AND starts_at < ?
-             AND block_ends_at > ?
+             AND julianday(starts_at) < julianday(?)
+             AND julianday(block_ends_at) > julianday(?)
              AND menu_id != ?
         )
         AND (
@@ -401,8 +401,8 @@ booking.post('/api/liff/booking/requests', inputJsonBoundary({"menu_id":["string
           SELECT COUNT(*) FROM bookings
            WHERE staff_id = ?
              AND status IN ('requested','confirmed')
-             AND starts_at < ?
-             AND block_ends_at > ?
+             AND julianday(starts_at) < julianday(?)
+             AND julianday(block_ends_at) > julianday(?)
              AND menu_id = ?
         ) < ?
         ${STORE_CAPACITY_GUARD_SQL}
