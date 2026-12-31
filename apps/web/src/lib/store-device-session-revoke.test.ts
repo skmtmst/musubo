@@ -334,3 +334,102 @@ it('後追いタイマー発火時に通信断で未達だった実操作は、�
   expect(touchUrls[1]).toContain('elapsedMs=930000')
   expect(getStoreDeviceLastServerTouchAt()).toBe(baseMs + 4 * 60_000 + 30_000)
 })
+
+it('通常8時間（1分ごとの人間操作・480分）のサーバー通知回数は97回から増えない', async () => {
+  vi.useFakeTimers()
+  const baseMs = Date.parse('2026-10-01T09:00:00.000Z')
+  vi.setSystemTime(new Date(baseMs))
+  setStoreDeviceLockReason(null)
+  setStoreDevicePendingLogout(false)
+
+  let touchCount = 0
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).includes('/api/auth/session?touch=1')) {
+      touchCount += 1
+    }
+    return new Response(JSON.stringify({ success: true }), { status: 200 })
+  }))
+
+  for (let minute = 0; minute <= 480; minute += 1) {
+    if (minute > 0) {
+      await vi.advanceTimersByTimeAsync(60_000)
+    }
+    notifyStoreDeviceServerTouchIfDue(Date.now())
+    await Promise.resolve()
+  }
+
+  expect(touchCount).toBe(97)
+})
+
+it('端末の壁時計が過去へ戻されても単調増加時計で30分超過を判定し、期限切れ操作を絶対に送らない', async () => {
+  vi.useFakeTimers()
+  const baseMs = Date.parse('2026-10-01T09:00:00.000Z')
+  vi.setSystemTime(new Date(baseMs))
+  setStoreDeviceLockReason(null)
+  setStoreDevicePendingLogout(false)
+
+  let online = false
+  Object.defineProperty(window.navigator, 'onLine', {
+    configurable: true,
+    get: () => online,
+  })
+
+  const touchUrls: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/api/auth/session?touch=1')) touchUrls.push(url)
+    return new Response(JSON.stringify({ success: true }), { status: 200 })
+  }))
+
+  // t=0: オフライン中に操作（未確認の操作1件が記録される）
+  notifyStoreDeviceServerTouchIfDue(Date.now())
+
+  // 実時間で30分経過（performance.now は +30分進む）
+  await vi.advanceTimersByTimeAsync(30 * 60_000)
+  // 壁時計だけを15分過去（baseMs + 15分）へ巻き戻す
+  vi.setSystemTime(new Date(baseMs + 15 * 60_000))
+
+  // オンライン復帰しても単調増加時計で30分経過しているため1回も送らない
+  online = true
+  flushUrgentStoreDeviceServerTouchOnOnline(Date.now())
+  await Promise.resolve()
+  expect(touchUrls).toHaveLength(0)
+})
+
+it('別タブが先にサーバー通知やロックを完了した場合は保留タイマー発火時に重複送信しない', async () => {
+  vi.useFakeTimers()
+  const baseMs = Date.parse('2026-10-01T09:00:00.000Z')
+  vi.setSystemTime(new Date(baseMs))
+  setStoreDeviceLockReason(null)
+  setStoreDevicePendingLogout(false)
+
+  const touchUrls: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/api/auth/session?touch=1')) touchUrls.push(url)
+    return new Response(JSON.stringify({ success: true }), { status: 200 })
+  }))
+
+  // t=0: タブAで初回送信
+  notifyStoreDeviceServerTouchIfDue(Date.now())
+  await Promise.resolve()
+  expect(touchUrls).toHaveLength(1)
+
+  // t=1分: タブAで操作（後追いタイマー予約）
+  await vi.advanceTimersByTimeAsync(60_000)
+  notifyStoreDeviceServerTouchIfDue(Date.now())
+
+  // t=3分: 別タブBがより新しい操作時刻（t=3分）をサーバーへ通知済みになり storage が同期される
+  await vi.advanceTimersByTimeAsync(2 * 60_000)
+  localStorage.setItem('lh_store_device_last_server_touch_at', String(baseMs + 3 * 60_000))
+  window.dispatchEvent(
+    new StorageEvent('storage', {
+      key: 'lh_store_device_last_server_touch_at',
+      newValue: String(baseMs + 3 * 60_000),
+    }),
+  )
+
+  // t=5分になってもタブAの古い t=1分 操作では重複送信しない
+  await vi.advanceTimersByTimeAsync(2 * 60_000)
+  expect(touchUrls).toHaveLength(1)
+})
