@@ -311,7 +311,7 @@ describe('デリバリー受注と注文履歴の200件超ページ取得', () =
 
   it('30秒の自動読み直しが失敗したときは「最新にできませんでした。◯時◯分の内容です」を表示し、回復したら消す', async () => {
     vi.useFakeTimers()
-    // 2026-10-09T03:05:00Z = 日本時間 12時5分
+    // UTC 03:05 は日本時間 12時5分
     vi.setSystemTime(new Date('2026-10-09T03:05:00.000Z'))
     fixture.orders.mockResolvedValueOnce({
       ...ordersData([order('o-1', 'UE-0001')]),
