@@ -1,4 +1,5 @@
 import { getAdCostTotalsByRoute } from './ad-costs.js';
+import { liveCustomerCondition } from './deleted-customer.js';
 import { analyticsWindow, analyticsWindowWhere } from './utils.js';
 import { type AnalyticsOverviewContext, type AnalyticsMetricState, type AnalyticsRouteOverviewItem } from './analytics-overviews-types.js';
 import { getCoverage } from './analytics-overviews-friends.js';
@@ -44,7 +45,7 @@ export async function getAnalyticsRoutesOverview(
      ), connected AS (
        SELECT ft.entry_route_id AS route_id, COUNT(*) AS count
          FROM first_touch ft JOIN friends f ON f.id = ft.friend_id
-        WHERE f.line_account_id = ? AND f.is_following = 1 AND f.is_hidden = 0
+        WHERE f.line_account_id = ? AND f.is_following = 1 AND f.is_hidden = 0 AND ${liveCustomerCondition('f')}
         GROUP BY ft.entry_route_id
      ), reactions AS (
        SELECT ft.entry_route_id AS route_id, COUNT(DISTINCT a.friend_id) AS count

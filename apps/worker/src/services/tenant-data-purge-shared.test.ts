@@ -1,3 +1,4 @@
+import { listTestR2Objects } from '../test-utils/r2-list.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { R2_KEY_REFERENCE_COLUMNS, RETENTION_TABLES } from '@line-crm/db';
@@ -21,7 +22,7 @@ const NOW = at(0);
 type Bucket = R2Bucket & { delete: ReturnType<typeof vi.fn> };
 
 function bucket(objects: Set<string>): Bucket {
-  return {
+  return {list: async (options: R2ListOptions) => listTestR2Objects(objects, options),
     delete: vi.fn(async (keys: string | string[]) => {
       for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
     }),

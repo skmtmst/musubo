@@ -1,3 +1,4 @@
+import { listTestR2Objects } from '../test-utils/r2-list.js';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { cleanupLease } from './hq-media-cleanup-lease.js';
@@ -24,7 +25,7 @@ function jst(offsetDays: number): string {
 const NOW = jst(0);
 
 function createR2() {
-  return { delete: vi.fn(async () => {}) } as unknown as R2Bucket & { delete: ReturnType<typeof vi.fn> };
+  return {list: async (options: R2ListOptions) => listTestR2Objects([], options),  delete: vi.fn(async () => {}) } as unknown as R2Bucket & { delete: ReturnType<typeof vi.fn> };
 }
 
 describe('tenant data retention purge', () => {
@@ -119,7 +120,7 @@ describe('tenant data retention purge', () => {
       `hq-media-published/${id}.png`,`private/hq-media/${id}/abandoned.png`,`hq-media-published/${id}-abandoned.png`,
     ]) objects.add(key);
     let pendingFailure=Boolean(fail);
-    const bucket={delete:vi.fn(async(keys:string|string[])=>{
+    const bucket={list: async (options: R2ListOptions) => listTestR2Objects(objects, options), delete:vi.fn(async(keys:string|string[])=>{
       const list=Array.isArray(keys)?keys:[keys];
       if(pendingFailure && list.some(key=>key.endsWith(fail!))){pendingFailure=false;throw new Error('R2 unavailable');}
       for(const key of list) objects.delete(key);

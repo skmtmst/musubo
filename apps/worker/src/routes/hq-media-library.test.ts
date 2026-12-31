@@ -1,3 +1,4 @@
+import {deletedCustomerWriteBoundary} from '../middleware/deleted-customer-write.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
@@ -31,6 +32,7 @@ const admin = (overrides: Partial<AuthenticatedStaff> = {}): AuthenticatedStaff 
 async function call(method: string, path: string, body?: unknown, staff: AuthenticatedStaff = admin()) {
   const app = new Hono<Env>();
   app.use('*', async (c, next) => { c.set('staff', staff); return next(); });
+  app.use('*',deletedCustomerWriteBoundary);
   app.route('/', hqMediaLibrary);
   return app.request(path, {
     method,
@@ -195,4 +197,10 @@ describe('統括の登録メディア', () => {
   it('店のスタッフは使えない', async () => {
     expect((await call('GET', '/api/hq/media', undefined, admin({ role: 'staff' }))).status).toBe(403);
   });
+});
+
+it.each([0,1])('統括メディアの画像上限ちょうどと1byte超過 %s',async extra=>{
+ const bytes=Buffer.alloc(10*1024*1024+extra);bytes.set(Buffer.from(PNG,'base64'));
+ const response=await call('POST','/api/hq/media',{filename:'limit.png',mimeType:'image/png',data:bytes.toString('base64')});
+ expect(response.status).toBe(extra?413:201);if(extra)expect(await response.text()).not.toContain('本文が大きすぎます');
 });

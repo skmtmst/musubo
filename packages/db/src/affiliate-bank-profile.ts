@@ -105,12 +105,13 @@ export async function saveAffiliateBankProfile(
           branch_code, branch_name, account_type, account_number_encrypted,
           account_last4, account_holder_name, account_fingerprint, version,
           last_idempotency_key, last_request_fingerprint, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?
+       WHERE NOT EXISTS(SELECT 1 FROM affiliates WHERE id=? AND substr(code,1,18)='deleted-affiliate:')`,
     ).bind(
       input.affiliateId, input.tenantId, input.lineAccountId, input.bankCode,
       input.bankName, input.branchCode, input.branchName, input.accountType,
       input.encryptedAccountNumber, input.accountLast4, input.accountHolderName,
-      input.accountFingerprint, input.idempotencyKey, input.requestFingerprint, now, now,
+      input.accountFingerprint, input.idempotencyKey, input.requestFingerprint, now, now, input.affiliateId,
     ).run();
   } else {
     const changed = await db.prepare(
@@ -119,7 +120,7 @@ export async function saveAffiliateBankProfile(
               account_type = ?, account_number_encrypted = ?, account_last4 = ?,
               account_holder_name = ?, account_fingerprint = ?, version = version + 1,
               last_idempotency_key = ?, last_request_fingerprint = ?, updated_at = ?
-        WHERE affiliate_id = ? AND organization_id = ? AND line_account_id = ? AND version = ?`,
+        WHERE affiliate_id = ? AND organization_id = ? AND line_account_id = ? AND version = ? AND NOT EXISTS(SELECT 1 FROM affiliates WHERE id=affiliate_bank_profiles.affiliate_id AND substr(code,1,18)='deleted-affiliate:')`,
     ).bind(
       input.bankCode, input.bankName, input.branchCode, input.branchName,
       input.accountType, input.encryptedAccountNumber, input.accountLast4,

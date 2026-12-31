@@ -12,7 +12,7 @@ it('再開に必要な版と金額を返し、銀行の秘密情報を返さな�
   }
  }})} as unknown as D1Database
  const data=await getClosedAccountSettlement(db,{tenantId:'tenant-1',lineAccountId:'shop',periodFrom:'2026-12-01',periodTo:'2026-12-31'})
- expect(data?.batch).toEqual({id:'b1',state:'created',lineCount:1,payeeCount:1,version:3,totalAmount:5000})
+ expect(data?.batch).toEqual({id:'b1',state:'created',lineCount:1,payeeCount:1,version:3,totalAmount:5000,csvPayeeCount:1,csvAmount:5000,receivedDeletedCount:0,receivedDeletedAmount:0,failedDeletedAmount:0})
  const query=statements.find(x=>x.sql.includes('FROM affiliate_payout_batches'))!
  expect(query.sql).toContain('version')
  expect(query.sql).toContain('total_amount_minor')

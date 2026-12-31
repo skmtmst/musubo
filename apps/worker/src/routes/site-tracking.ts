@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { jstDate as japanDate, jstDateOffset as japanDateOffset } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { visibleAccountId } from './site-tracking-scope.js';
@@ -381,7 +382,7 @@ siteTracking.get('/api/friends/:id/site-events', requireRole('owner', 'admin', '
   try {
     const friendId = c.req.param('id');
     const friend = await c.env.DB.prepare(
-      'SELECT line_account_id FROM friends WHERE id = ?',
+      `SELECT line_account_id FROM friends WHERE id = ? AND ${liveCustomerCondition('friends')}`,
     ).bind(friendId).first<{ line_account_id: string | null }>();
     if (!friend?.line_account_id
       || !await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [friend.line_account_id])) {

@@ -1,3 +1,4 @@
+import { listTestR2Objects } from '../test-utils/r2-list.js';
 import { inspectPersonalDataMarkers } from '@line-crm/db/test/personal-data-markers.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
@@ -109,7 +110,7 @@ it.each([undefined,'false','TRUE'])('musubo終了の会社は許可なしでは�
   const s=setup(true);
   s.raw.exec("UPDATE tenants SET purge_requested_at='2026-01-01' WHERE id='ended'");
   s.raw.exec("INSERT INTO media(id,kind,filename,mime_type,size_bytes,r2_key,line_account_id) VALUES('private-media','image','fixture','image/png',1,'private-key','account')");
-  const images={delete:vi.fn()} as unknown as R2Bucket;
+  const images={list: async (options: R2ListOptions) => listTestR2Objects([], options), delete:vi.fn()} as unknown as R2Bucket;
   const before=s.raw.prepare("SELECT * FROM tenants WHERE id='ended'").get();
   const result=await processTenantDataPurge({DB:s.db,IMAGES:images,TENANT_PERSONAL_DATA_PURGE_ENABLED:flag},{now:NOW});
   expect(result).toMatchObject({tenants:0,deletedRows:0,deletedObjects:0,completed:0});
@@ -152,7 +153,7 @@ it('再開手続き中は早期要請も期限も無効にし、行・画像・L
     UPDATE musubo_tenant_billing SET resumption_requested_at='2026-11-01',resumption_consented_at='2026-11-01',resumption_offer_json='{}',resumption_line_account_id='account',resumption_friend_count=0,resumption_friend_measured_on='2026-11-01' WHERE tenant_id='ended';
     INSERT INTO musubo_line_usage(line_account_id,tenant_id,status,updated_at) VALUES('account','ended','ended','2026-01-01');
     INSERT INTO media(id,kind,filename,mime_type,size_bytes,r2_key,line_account_id) VALUES('pending-media','image','fixture','image/png',1,'pending-key','account')`);
-  const images={delete:vi.fn()} as unknown as R2Bucket;
+  const images={list: async (options: R2ListOptions) => listTestR2Objects([], options), delete:vi.fn()} as unknown as R2Bucket;
   const result=await processTenantDataPurge({DB:s.db,IMAGES:images,TENANT_PERSONAL_DATA_PURGE_ENABLED:'true'},{now:NOW});
   expect(result).toMatchObject({tenants:0,deletedRows:0,deletedObjects:0});
   expect(images.delete).not.toHaveBeenCalled();
@@ -168,7 +169,7 @@ it.each(['exempt','canceled','trialing'])('musubo終了なら旧プランの状�
   s.raw.prepare("UPDATE tenants SET plan_status=?,trial_ends_at='2025-01-01',retention_anchor_at=NULL,purge_requested_at='2026-01-01' WHERE id='ended'").run(status);
   s.raw.exec(`UPDATE musubo_tenant_billing SET ended_at='2026-11-20' WHERE tenant_id='ended';
     INSERT INTO media(id,kind,filename,mime_type,size_bytes,r2_key,line_account_id) VALUES('protected','image','fixture','image/png',1,'protected-key','account')`);
-  const images={delete:vi.fn()} as unknown as R2Bucket;
+  const images={list: async (options: R2ListOptions) => listTestR2Objects([], options), delete:vi.fn()} as unknown as R2Bucket;
   const result=await processTenantDataPurge({DB:s.db,IMAGES:images},{now:NOW});
   expect(result).toMatchObject({anchoredTrials:0,tenants:0,deletedRows:0,deletedObjects:0});
   expect(images.delete).not.toHaveBeenCalled();

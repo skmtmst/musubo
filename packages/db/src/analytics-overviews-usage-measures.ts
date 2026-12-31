@@ -1,4 +1,5 @@
 import { type FeatureId } from '@line-crm/shared';
+import { liveCustomerCondition } from './deleted-customer.js';
 import { type FeatureUsageDefinition, type FeatureUsageMeasure } from './analytics-overviews-types.js';
 
 
@@ -209,7 +210,7 @@ export async function collectFeatureUsage(
           (SELECT MAX(v.updated_at) FROM friend_field_values v JOIN friends f ON f.id = v.friend_id
             WHERE f.line_account_id = ?) AS friend_fields_last,
           (SELECT COUNT(*) FROM friends f
-            WHERE f.line_account_id = ? AND f.support_mark_id IS NOT NULL) AS support_marks_count,
+            WHERE f.line_account_id = ? AND f.support_mark_id IS NOT NULL AND ${liveCustomerCondition('f')}) AS support_marks_count,
           (SELECT COUNT(*) FROM bookings b
             WHERE b.line_account_id = ? AND datetime(b.created_at) >= datetime(?)) AS booking_count,
           (SELECT MAX(b.created_at) FROM bookings b

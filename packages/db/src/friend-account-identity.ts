@@ -1,5 +1,6 @@
 import type { Friend } from './friends/types/index.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
+import { liveCustomerCondition } from './deleted-customer.js';
 
 export type FriendIdentityColumn = 'line_platform_user_id' | 'line_user_id';
 
@@ -59,6 +60,7 @@ export async function findFriendAccountIdentity(
       .prepare(
         `SELECT * FROM friends
           WHERE ${column} = ?
+            AND ${liveCustomerCondition('friends')}
             AND (line_account_id = ? OR (line_account_id IS NULL AND EXISTS (
               SELECT 1 FROM line_accounts legacy_owner WHERE legacy_owner.id = ?
                 AND COALESCE(legacy_owner.tenant_id, '${DEFAULT_TENANT_ID}') = '${DEFAULT_TENANT_ID}'
@@ -68,7 +70,7 @@ export async function findFriendAccountIdentity(
       )
       .bind(lineUserId, lineAccountId, lineAccountId, lineAccountId)
       .first<StoredFriend>()
-      : await db.prepare(`SELECT * FROM friends WHERE ${column} = ? AND line_account_id IS NULL LIMIT 1`)
+      : await db.prepare(`SELECT * FROM friends WHERE ${column} = ? AND line_account_id IS NULL AND ${liveCustomerCondition('friends')} LIMIT 1`)
         .bind(lineUserId).first<StoredFriend>();
     return { friend: row ? normalizeFriendLineUserId(row) : null, column };
   });

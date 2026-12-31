@@ -242,8 +242,10 @@ describe('1件ずつ確定した支払いの明細', () => {
 
   it('買った人の記録を削除した後も、一覧の合計は明細と同じ', async () => {
     const { body } = await confirm();
+    const before=sqlite.prepare('SELECT entry_id, entry_id_history, affiliate_id FROM affiliate_settlement_lines').get();
+    expect(before).toMatchObject({entry_id:expect.any(String),affiliate_id:'affiliate-1'});
     await deleteBuyer();
-    expect(sqlite.prepare('SELECT entry_id, entry_id_history, affiliate_id FROM affiliate_settlement_lines').get()).toMatchObject({ entry_id: null, entry_id_history: expect.any(String), affiliate_id: 'affiliate-1' });
+    expect(sqlite.prepare('SELECT entry_id, entry_id_history, affiliate_id FROM affiliate_settlement_lines').get()).toEqual(before);
     const listed = await records();
     const issued = await issue(body.data.settlementId);
     expect(issued.body.data.totalAmount).toBe(5000);
@@ -257,8 +259,11 @@ describe('1件ずつ確定した支払いの明細', () => {
     sqlite.exec("UPDATE affiliate_settlement_lines SET settlement_id = 'store'; DELETE FROM affiliate_settlements WHERE id <> 'store'");
     const expected = [{ settlementId: 'store', kind: 'period', amount: 5000, conversionCount: 1, statementIssuable: true }];
     expect((await records()).body.data.items).toMatchObject(expected);
+    const before=sqlite.prepare('SELECT id,entry_id,entry_id_history,affiliate_id FROM affiliate_settlement_lines ORDER BY id').all();
+    expect(before).toHaveLength(2);
     await deleteBuyer();
-    expect(sqlite.prepare('SELECT COUNT(*) AS c FROM affiliate_settlement_lines WHERE entry_id IS NULL').get()).toEqual({ c: 2 });
+    expect(sqlite.prepare('SELECT COUNT(*) AS c FROM affiliate_settlement_lines WHERE entry_id IS NULL').get()).toEqual({ c: 0 });
+    expect(sqlite.prepare('SELECT id,entry_id,entry_id_history,affiliate_id FROM affiliate_settlement_lines ORDER BY id').all()).toEqual(before);
     expect((await records()).body.data.items).toMatchObject(expected);
     expect((await records('', 'affiliate-2')).body.data.items).toMatchObject(expected);
     const issued = await issue('store');

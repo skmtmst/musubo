@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { containsText } from '@line-crm/db/src/text-search.js';
 import { getNenRankSettings } from '@line-crm/db';
 export { resolveMileageSource } from '@line-crm/db/src/mileage/index.js';
@@ -15,7 +16,7 @@ export async function getEcMileageBalance(db: D1Database, accountId: string, fri
 }
 /** 会員スナップショットがない友だちは残高不明。musubo の財布で埋めない。 */
 export async function getEcMileageFriends(db: D1Database, input: Input) {
-  const where = `f.line_account_id = ? AND (? = '' OR ${containsText('f.display_name')}) AND (? = '' OR f.id = ?)`;
+  const where = `f.line_account_id = ? AND ${liveCustomerCondition('f')} AND (? = '' OR ${containsText('f.display_name')}) AND (? = '' OR f.id = ?)`;
   const filter = [input.lineAccountId, input.search, input.search, input.friendId ?? '', input.friendId ?? ''];
   const [ranks, rows, counts, totals] = await Promise.all([
     getNenRankSettings(db, input.lineAccountId),
@@ -28,7 +29,7 @@ export async function getEcMileageFriends(db: D1Database, input: Input) {
     db.prepare(`SELECT COUNT(*) AS total FROM friends f WHERE ${where}`).bind(...filter).first<{ total: number }>(),
     db.prepare(`SELECT COUNT(*) AS total, COUNT(s.friend_id) AS known, SUM(CASE WHEN s.mile_balance > 0 THEN 1 ELSE 0 END) AS with_balance,
         COALESCE(SUM(s.mile_balance), 0) AS balance FROM friends f LEFT JOIN nen_ec_member_snapshots s ON s.friend_id = f.id
-      WHERE f.line_account_id = ?`).bind(input.lineAccountId).first<{ total: number; known: number; with_balance: number; balance: number }>(),
+      WHERE f.line_account_id = ? AND ${liveCustomerCondition('f')}`).bind(input.lineAccountId).first<{ total: number; known: number; with_balance: number; balance: number }>(),
   ]);
   return {
     balanceSource: 'ec' as const,

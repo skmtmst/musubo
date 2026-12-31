@@ -124,3 +124,8 @@ describe('本番の実設定と管理画面buildの整合', () => {
     expect(await inspectDeployment('apps/worker/wrangler.toml', 'production', 'fixture-token', 'fixture-account', fake)).toEqual([]);
   });
 });
+
+it('顧客削除の照合設定が欠けた配備を拒否する',()=>{
+ const state=snapshot();state.bindings=state.bindings.filter(binding=>binding.name!=='CUSTOMER_DELETION_HMAC_SECRET');
+ expect(evaluateDeploymentSafety(config,state,'production')).toContain('missing-secret:CUSTOMER_DELETION_HMAC_SECRET');
+});

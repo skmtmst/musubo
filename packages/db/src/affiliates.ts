@@ -62,7 +62,7 @@ export async function getAffiliates(
               AND x.id = COALESCE(ce.affiliate_id, (SELECT y.id FROM affiliates y WHERE y.code = ce.affiliate_code))
             WHERE COALESCE(NULLIF(TRIM(ce.approval_status), ''), 'pending') = 'pending'${aggregateScope ? ` AND ${aggregateScope.sql}` : ''}
             GROUP BY x.id
-         ) p ON p.id = a.id${scoped ? ` WHERE ${scoped.sql}` : ''}
+         ) p ON p.id = a.id WHERE substr(a.code,1,18)<>'deleted-affiliate:'${scoped ? ` AND ${scoped.sql}` : ''}
         ORDER BY a.created_at DESC`,
     )
     .bind(...(aggregateScope?.binds ?? []), ...(scoped?.binds ?? []))
@@ -74,10 +74,12 @@ export async function getAffiliateById(
   db: D1Database,
   id: string,
   scope?: AffiliateScope,
+  options?: { includeDeleted?: boolean },
 ): Promise<Affiliate | null> {
   const scoped = scope ? affiliateScopeSql(scope) : null;
+  const liveFilter = options?.includeDeleted ? '' : " AND substr(code,1,18)<>'deleted-affiliate:'";
   return db
-    .prepare(`SELECT * FROM affiliates WHERE id = ?${scoped ? ` AND ${scoped.sql}` : ''}`)
+    .prepare(`SELECT * FROM affiliates WHERE id = ?${liveFilter}${scoped ? ` AND ${scoped.sql}` : ''}`)
     .bind(id, ...(scoped?.binds ?? []))
     .first<Affiliate>();
 }
@@ -87,7 +89,7 @@ export async function getAffiliateByCode(
   code: string,
 ): Promise<Affiliate | null> {
   return db
-    .prepare(`SELECT * FROM affiliates WHERE code = ?`)
+    .prepare(`SELECT * FROM affiliates WHERE code = ? AND substr(code,1,18)<>'deleted-affiliate:'`)
     .bind(code)
     .first<Affiliate>();
 }
@@ -141,6 +143,7 @@ export async function createAffiliate(
   db: D1Database,
   input: CreateAffiliateInput,
 ): Promise<Affiliate> {
+  if(input.code.trim().toLowerCase().startsWith('deleted-affiliate:'))throw new Error('affiliate_code_reserved');
   if (input.operationId) {
     const existing = await findAffiliateByOperationId(db, input.tenantId, input.lineAccountId, input.operationId);
     if (existing) return existing;
@@ -371,7 +374,7 @@ export async function updateAffiliate(
   }
   const result = await db
     .prepare(
-      `UPDATE affiliates SET ${fields.join(', ')} WHERE id = ?${scoped ? ` AND ${scoped.sql}` : ''}${conditions.length ? ` AND ${conditions.join(' AND ')}` : ''}`,
+      `UPDATE affiliates SET ${fields.join(', ')} WHERE id = ? AND substr(code,1,18)<>'deleted-affiliate:'${scoped ? ` AND ${scoped.sql}` : ''}${conditions.length ? ` AND ${conditions.join(' AND ')}` : ''}`,
     )
     .bind(...values)
     .run();
@@ -466,7 +469,8 @@ export async function getAffiliateReport(
     values.push(...scoped.binds);
   }
 
-  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  conditions.push("substr(a.code,1,18)<>'deleted-affiliate:'");
+  const where = `WHERE ${conditions.join(' AND ')}`;
 
   // Build date conditions for subqueries using parameterized queries.
   //   clicks  → ref_tracking.created_at (rt), compared by julianday so mixed

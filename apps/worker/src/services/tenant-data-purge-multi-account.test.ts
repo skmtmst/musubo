@@ -1,3 +1,4 @@
+import { listTestR2Objects } from '../test-utils/r2-list.js';
 import { MULTI_ACCOUNT_SCOPES, RETENTION_FOREIGN_KEYS, RETENTION_TABLES, SHARED_PARENT_SCOPES, type RetentionScope } from '@line-crm/db';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { MEDIA_REFERENCE_SOURCES } from '../features/media/index.js';
@@ -15,7 +16,7 @@ const at = (offsetDays: number) => new Date(BASE + offsetDays * DAY).toISOString
 const NOW = at(0);
 
 function bucket(objects: Set<string>): R2Bucket {
-  return {
+  return {list: async (options: R2ListOptions) => listTestR2Objects(objects, options),
     delete: vi.fn(async (keys: string | string[]) => {
       for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
     }),

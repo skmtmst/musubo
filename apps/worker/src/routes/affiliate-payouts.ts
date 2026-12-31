@@ -1,3 +1,4 @@
+import {deletePayoutCsvFiles} from '../services/affiliate-payout-files.js';
 import { extendedStatementExpiresAt, extendedStatementUntilText, formatYen } from '@line-crm/shared';
 import { simplePdf } from '../services/affiliate-statement-pdf.js';
 import { customerDownloadEntry } from '../services/download-entrypoints.js';
@@ -32,6 +33,8 @@ import {
   type AffiliateStatementSnapshot,
   type StoredAffiliateStatementRecord,
   countApprovalNotices,
+  tenantDueForPurgeCondition,
+  tenantDueForPurgeParams,
 } from '@line-crm/db';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
@@ -240,8 +243,21 @@ function payoutAlreadyExported(batch: AffiliatePayoutBatch) {
   };
 }
 
-const nothingToTransfer = (c: Context<Env>) =>
-  c.json({ success: false, error: '全員が差し引きなどで0円のため、振り込む相手がいません', code: 'NOTHING_TO_TRANSFER' }, 409);
+const nothingToTransfer = (
+  c: Context<Env>,
+  excluded?: { excludedDeletedCount?: number; excludedDeletedAmount?: number },
+) =>
+  (excluded?.excludedDeletedCount ?? 0) > 0
+    ? c.json({
+        success: false,
+        error: '削除済みの紹介者は口座の情報を消したため自動では振り込めません。手で精算してください',
+        code: 'NOTHING_TO_TRANSFER',
+        data: {
+          excludedDeletedCount: excluded!.excludedDeletedCount,
+          excludedDeletedAmount: excluded!.excludedDeletedAmount ?? 0,
+        },
+      }, 409)
+    : c.json({ success: false, error: '全員が差し引きなどで0円のため、振り込む相手がいません', code: 'NOTHING_TO_TRANSFER' }, 409);
 const amountMismatch = (c: Context<Env>) =>
   c.json({ success: false, error: '金額が合いません。運営へお問い合わせください', code: 'PAYOUT_AMOUNT_MISMATCH' }, 409);
 
@@ -274,7 +290,7 @@ affiliatePayouts.post(
       });
       if (result.kind === 'not_found') return c.json({ success: false, error: '支払対象が見つかりません' }, 404);
       if (result.kind === 'amount_mismatch') return amountMismatch(c);
-      if (result.kind === 'nothing_to_transfer') return nothingToTransfer(c);
+      if (result.kind === 'nothing_to_transfer') return nothingToTransfer(c, result);
       if (result.kind === 'bank_missing') return c.json({ success: false, error: '振込先が未登録の紹介者がいます', code: 'PAYOUT_BANK_MISSING', missingAffiliateIds: result.missingAffiliateIds }, 409);
       if (result.kind === 'already_exists') return c.json({
         success: false, error: 'この締めの振込データはすでにあります',
@@ -313,25 +329,32 @@ affiliatePayouts.post(
         tenantId: tenantId(c), lineAccountId, batchId,
       });
       if (!exportData) return c.json({ success: false, error: '支払バッチが見つかりません' }, 404);
+      const deletionRunning = async () => !!await c.env.DB.prepare(`SELECT 1 FROM operation_audit d JOIN affiliates a ON a.friend_id=d.target_id JOIN affiliate_settlement_lines sl ON sl.affiliate_id=a.id WHERE sl.settlement_id=? AND d.target_kind='customer_deletion' AND d.action='deleting' AND json_extract(d.detail_json,'$.leaseUntil')>? LIMIT 1`).bind(exportData.batch.settlement_id,Date.now()).first();
+      const deletionResponse = () => c.json({success:false,error:'お客さまの削除中です。少し待ってから、もう一度押してください',code:'CUSTOMER_DELETION_RUNNING'},409);
+      if (await deletionRunning()) return deletionResponse();
+      const storedObject = exportData.batch.export_object_key ? await c.env.IMAGES.head(exportData.batch.export_object_key) : null;
       const requestFingerprint = await sha256Hex(JSON.stringify(body));
-      const replay = exportData.batch.state === 'exported'
+      const replay = ['exported','imported'].includes(exportData.batch.state)
         && exportData.batch.export_idempotency_key === key
         && exportData.batch.export_request_fingerprint === requestFingerprint;
       if (!replay && exportData.otherExportedBatch) return c.json(payoutAlreadyExported(exportData.otherExportedBatch), 409);
-      if (!replay && (Number(exportData.batch.version) !== version || exportData.batch.state !== 'created')) {
+      if (!replay && (Number(exportData.batch.version) !== version || !['created','exported','imported'].includes(exportData.batch.state))) {
         return c.json({ success: false, error: '支払バッチが更新されています', code: 'VERSION_CONFLICT' }, 409);
       }
-      if (!exportData.amountsAgree && (!replay || exportData.lines.length === 0)) return amountMismatch(c);
+      if (!exportData.amountsAgree) return amountMismatch(c);
       if (exportData.lines.length === 0) {
-        if (!replay) return nothingToTransfer(c);
+        await deletePayoutCsvFiles(c.env.IMAGES,lineAccountId,batchId);
+        if (!replay) return c.json({success:false,error:'CSVに含められる紹介者はいません。削除済みの紹介者の支払い状況を確認してください',code:'NOTHING_TO_TRANSFER'},409);
         // 書き出し済みの記録はそのまま。送金の行が1つも無いので、銀行用のファイルは渡さない。
         c.set('outputAudit', { count: 0, accountId: lineAccountId, targetId: batchId, phase: 'requested' });
         return c.json({ success: true, data: { id: exportData.batch.id, state: 'exported', version: Number(exportData.batch.version), totalAmount: 0, payeeCount: 0, downloadUrl: null } });
       }
       // Original exporter identity lives with the immutable CSV; legacy exports
       // without this metadata always require a new step-up grant (no migration).
-      const originalObject = replay && exportData.batch.export_object_key
-        ? await c.env.IMAGES.head(exportData.batch.export_object_key) : null;
+      // 消去済みの口座を含む旧ファイルは、現在の行で作り直す。
+      const recipientFingerprint = await sha256Hex(JSON.stringify(exportData.lines));
+      const filteredHistoricalRows = exportData.lines.reduce((sum,line)=>sum+line.amount,0)!==Number(exportData.batch.total_amount_minor);
+      const originalObject = storedObject && (!filteredHistoricalRows || storedObject.customMetadata?.recipientFingerprint===recipientFingerprint) ? storedObject : null;
       const exportAge = Date.now() - Date.parse(exportData.batch.exported_at ?? '');
       const sameStaffRetry = replay
         && originalObject?.customMetadata?.exportedByStaffId === c.get('staff')!.id
@@ -348,7 +371,13 @@ affiliatePayouts.post(
       }
       let objectKey = exportData.batch.export_object_key;
       let checksum = exportData.batch.file_checksum;
-      if (!replay) {
+      if (!originalObject) {
+        const unchanged = async () => {
+          const current = await getAffiliatePayoutBatchExport(c.env.DB,{tenantId:tenantId(c),lineAccountId,batchId});
+          return !!current && Number(current.batch.version)===Number(exportData.batch.version) && !await deletionRunning();
+        };
+        if (!await unchanged() || !await deletePayoutCsvFiles(c.env.IMAGES,lineAccountId,batchId,unchanged)) return await deletionRunning() ? deletionResponse() : c.json({success:false,error:'支払バッチが更新されています',code:'VERSION_CONFLICT'},409);
+        if(exportData.batch.export_object_key)await c.env.IMAGES.delete(exportData.batch.export_object_key);
         const decrypted = await Promise.all(exportData.lines.map(async (line) => ({
           ...line,
           accountNumber: await decryptCredential(line.encryptedAccountNumber, c.env.LINE_CREDENTIAL_ENCRYPTION_KEY),
@@ -363,22 +392,50 @@ affiliatePayouts.post(
         ].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
         const bytes = new TextEncoder().encode(csv);
         checksum = await sha256Hex(csv);
-        objectKey = `affiliate-payouts/${lineAccountId}/${batchId}-${checksum.slice(0, 12)}.csv`;
+        objectKey = `affiliate-payouts/${lineAccountId}/${batchId}-${recipientFingerprint}.csv`;
         await c.env.IMAGES.put(objectKey, bytes, {
           httpMetadata: { contentType: 'text/csv; charset=utf-8' },
-          customMetadata: { exportedByStaffId: c.get('staff')!.id },
+          customMetadata: { exportedByStaffId: c.get('staff')!.id, recipientFingerprint },
         });
       }
       if (!objectKey || !checksum) return c.json({ success: false, error: '出力ファイルが見つかりません' }, 404);
       const token = randomToken();
       const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
-      const result = await markAffiliatePayoutExported(c.env.DB, {
+      // put の間に削除が進んだ場合は、そのファイルを公開しない。
+      if (!originalObject) {
+        const current = await getAffiliatePayoutBatchExport(c.env.DB, { tenantId: tenantId(c), lineAccountId, batchId });
+        const deleting = await c.env.DB.prepare(`SELECT 1 FROM operation_audit d JOIN affiliates a ON a.friend_id=d.target_id JOIN affiliate_settlement_lines sl ON sl.affiliate_id=a.id WHERE sl.settlement_id=? AND d.target_kind='customer_deletion' AND d.action='deleting' AND json_extract(d.detail_json,'$.leaseUntil')>? LIMIT 1`).bind(exportData.batch.settlement_id,Date.now()).first();
+        const purging=await c.env.DB.prepare(`SELECT 1 FROM tenants WHERE id=? AND (data_purged_at IS NOT NULL OR (${tenantDueForPurgeCondition()}))`).bind(tenantId(c), ...tenantDueForPurgeParams(new Date().toISOString())).first();
+        if (!current || deleting || purging || Number(current.batch.version)!==Number(exportData.batch.version)) {
+          if (deleting || purging || current?.batch.export_object_key !== objectKey) await c.env.IMAGES.delete(objectKey);
+          if (deleting) return deletionResponse();
+          return c.json({success:false,error:'支払バッチが更新されています',code:'VERSION_CONFLICT'},409);
+        }
+      }
+      let result;
+      try {
+      result = await markAffiliatePayoutExported(c.env.DB, {
         tenantId: tenantId(c), lineAccountId, batchId,
-        expectedVersion: version, idempotencyKey: key, requestFingerprint, objectKey,
+        expectedVersion: version, observedVersion:Number(exportData.batch.version), replaceMissing:!originalObject, allowRepeat:true, idempotencyKey: key, requestFingerprint, objectKey,
         checksum, expiresAt, downloadTokenHash: await sha256Hex(token),
       });
-      if (result.kind === 'settlement_already_exported') return c.json(payoutAlreadyExported(result.batch), 409);
+      } catch (error) {
+        const recorded = await getAffiliatePayoutBatchExport(c.env.DB, {tenantId:tenantId(c),lineAccountId,batchId});
+        if (!originalObject && recorded?.batch.export_object_key !== objectKey) await c.env.IMAGES.delete(objectKey);
+        throw error;
+      }
+      if (result.kind === 'settlement_already_exported') {
+        if (!originalObject) {
+          const saved=await getAffiliatePayoutBatchExport(c.env.DB,{tenantId:tenantId(c),lineAccountId,batchId});
+          if(saved?.batch.export_object_key!==objectKey) await c.env.IMAGES.delete(objectKey);
+        }
+        return c.json(payoutAlreadyExported(result.batch), 409);
+      }
       if (result.kind === 'changed' || result.kind === 'idempotency_conflict') {
+        if (!originalObject) {
+          const saved=await getAffiliatePayoutBatchExport(c.env.DB,{tenantId:tenantId(c),lineAccountId,batchId});
+          if(saved?.batch.export_object_key!==objectKey) await c.env.IMAGES.delete(objectKey);
+        }
         return c.json({ success: false, error: '支払バッチまたは再実行キーが競合しました', code: 'VERSION_CONFLICT' }, 409);
       }
       c.set('outputAudit', { count: exportData.lines.length, accountId: lineAccountId, targetId: batchId, phase: 'requested' });
@@ -413,6 +470,10 @@ affiliatePayouts.get(
     c.set('outputAudit', { count: file.lineCount, accountId: lineAccountId, targetId: batchId });
     const object = await c.env.IMAGES.get(file.objectKey);
     if (!object) return c.json({ success: false, error: '出力ファイルが見つかりません' }, 404);
+    const receipt=await c.env.DB.prepare(`INSERT INTO audit_events(id,source_kind,source_id,tenant_id,line_account_id,category,action,target_kind,target_id,result,risk_level,retention_class)
+      SELECT ?, 'export_request', ?, ?, ?, 'business','affiliate.payout.received','export',?,'success','high','security'
+      WHERE EXISTS(SELECT 1 FROM affiliate_payout_batches WHERE id=? AND organization_id=? AND line_account_id=? AND download_token_hash=? AND export_object_key=? AND export_expires_at>?) RETURNING id`).bind(crypto.randomUUID(),crypto.randomUUID(),tenantId(c),lineAccountId,batchId,batchId,tenantId(c),lineAccountId,await sha256Hex(token),file.objectKey,new Date().toISOString()).first<{id:string}>();
+    if(!receipt)return c.json({success:false,error:'出力ファイルが更新されています'},409);
     return new Response(object.body, {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
@@ -457,6 +518,7 @@ function parseStoredStatementSnapshot(
 
 /** 保存済みの明細が、発行の途中か・止まったか・済んだか。発行と送り直しのどの口も、これで決める。 */
 async function storedStatementState(c: Context<Env>, record: StoredAffiliateStatementRecord): Promise<AffiliateStatementFileState> {
+  if (!record.objectKey) return 'stalled';
   const notice = await getStatementNoticeState(c.env.DB, { idempotencyKey: (await currentStatementNotice(c.env.DB, record.statement.id)).key });
   return statementFileState({
     fileChecksum: record.fileChecksum, createdAt: record.statement.createdAt, noticePending: notice.pending, nowMs: Date.now(),
@@ -483,6 +545,13 @@ async function ensureExistingStatementPdf(
   record: StoredAffiliateStatementRecord,
   fallbackSnapshot: AffiliateStatementSnapshot | null,
 ): Promise<'ready' | 'preparing' | 'failed'> {
+  if (!record.objectKey) {
+    const objectKey = `affiliate-statements/recovered/${record.statement.id}/${crypto.randomUUID()}.pdf`;
+    await c.env.DB.prepare("UPDATE affiliate_statements SET pdf_object_key=? WHERE id=? AND pdf_object_key=''").bind(objectKey, record.statement.id).run();
+    const current = await c.env.DB.prepare('SELECT pdf_object_key FROM affiliate_statements WHERE id=?').bind(record.statement.id).first<{pdf_object_key:string}>();
+    if (!current?.pdf_object_key) return 'failed';
+    record = {...record, objectKey:current.pdf_object_key};
+  }
   const issued = record.fileChecksum !== null;
   if (issued && await c.env.IMAGES.head(record.objectKey)) return 'ready';
   const resolvedSnapshot = parseStoredStatementSnapshot(record.snapshotJson, fallbackSnapshot);

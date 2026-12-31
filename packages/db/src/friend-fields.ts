@@ -1,4 +1,5 @@
 import { logger } from '@line-crm/shared/server';
+import { liveCustomerCondition } from './deleted-customer.js';
 import { friendFieldReminderTargetStatements } from './reminders/index.js';
 import { jstNow } from './utils.js';
 import { ageFromBirthday, allergyValues, validateAllergyValues, DEFAULT_ALLERGY_OPTIONS } from '@line-crm/shared';
@@ -1083,7 +1084,7 @@ export async function getFriendFieldMap(
                      AND COALESCE(account.tenant_id, '${LEGACY_TENANT_ID}') <> '${LEGACY_TENANT_ID}'
                    THEN v.value ELSE COALESCE(v.value, f.default_value) END AS value
          FROM friend_fields f
-         JOIN friends target ON target.id = ?
+         JOIN friends target ON target.id = ? AND ${liveCustomerCondition('target')}
          JOIN line_accounts account ON account.id = target.line_account_id
          LEFT JOIN friend_field_scopes scope ON scope.field_id = f.id
          LEFT JOIN friend_fixed_fields fixed ON fixed.field_id = f.id

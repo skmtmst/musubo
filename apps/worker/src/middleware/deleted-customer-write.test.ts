@@ -1,0 +1,95 @@
+import { Hono } from 'hono';
+import { expect, it, vi } from 'vitest';
+import { deletedCustomerWriteBoundary } from './deleted-customer-write.js';
+import type { Env } from '../worker-env.js';
+it('内部顧客を指定する個別操作を入口で拒否する',async()=>{
+ const app=new Hono<Env>();let writes=0;
+ app.use('*',deletedCustomerWriteBoundary);app.all('*',c=>{writes++;return c.json({ok:true});});
+ for(const field of ['friendId','friend_id','friendIds','recipientId']){
+  const response=await app.request('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({[field]:field==='friendIds'?['deleted-customer:a']:'deleted-customer:a'})});
+  expect(response.status).toBe(404);
+ }
+ for(const method of ['PUT','PATCH','POST','DELETE'])expect((await app.request('/api/friends/deleted-customer%3Aa/metadata',{method})).status).toBe(404);
+ expect(writes).toBe(0);
+ expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:'{"friendId":"ordinary"}'})).status).toBe(200);
+ expect(writes).toBe(1);
+});
+it('content-typeのないJSONやフォーム指定も拒否する',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',c=>c.json({ok:true}));
+ expect((await app.request('/api/action',{method:'POST',body:'{"targetFriendId":"deleted-customer:a"}'})).status).toBe(404);
+ expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:'friendId=deleted-customer%3Aa'})).status).toBe(404);
+});
+
+it('大きなJSONは上限で拒否し画像と署名本文は共通入口で読まない',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);
+ app.post('*',async c=>c.text(await c.req.text()));
+ expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'application/json','content-length':String(25*1024*1024)},body:'{}'})).status).toBe(413);
+ for(const [path,type] of [['/api/upload','image/png'],['/api/integrations/stripe/webhook','application/json']]){
+  const raw='  {"friendId":"deleted-customer:a","emoji":"😀"}  ';
+  const response=await app.request(path,{method:'POST',headers:{'content-type':type},body:raw});
+  expect(response.status).toBe(200);expect(await response.text()).toBe(raw);
+ }
+});
+
+it('別名・重複項目・配列と前後の空白でも内部顧客を拒否する',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',c=>c.json({ok:true}));
+ for(const body of [{friend:' deleted-customer:a'},{friends:[{id:'deleted-customer:a'}]},{ids:['deleted-customer:a']},{lineUserId:'deleted-customer:a'},{friendIds:{x:'deleted-customer:a'}},{targetId:'deleted-customer:a'},{subject_id:'deleted-customer:a'},{to:'deleted-customer:a'}]){
+  expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'Application/JSON'},body:JSON.stringify(body)})).status).toBe(404);
+ }
+ for(const body of ['friendId=ordinary&friendId=deleted-customer%3Aa','friendIds[]=deleted-customer%3Aa'])expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'Application/X-WWW-Form-Urlencoded'},body})).status).toBe(404);
+ expect((await app.request('/api/action?friendId=ordinary&friendId=deleted-customer:a',{method:'POST'})).status).toBe(404);
+ expect((await app.request('/api/friends/deleted-customer%253Aa',{method:'POST'})).status).toBe(404);
+ const deep='{"x":'.repeat(5000)+'{"friendId":"deleted-customer:a"}'+'}'.repeat(5000);
+ expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:deep})).status).toBe(404);
+});
+
+it('multipartの重複指定を拒否し署名受信以外の連携APIにも境界を適用する',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',c=>c.json({ok:true}));
+ const form=new FormData();form.append('friendId','ordinary');form.append('friendId','deleted-customer:a');
+ expect((await app.request('/api/action',{method:'POST',body:form})).status).toBe(404);
+ expect((await app.request('/api/integrations/settings',{method:'POST',headers:{'content-type':'application/json'},body:'{"friendId":"deleted-customer:a"}'})).status).toBe(404);
+});
+
+it('画像と署名受信の本文を共通入口で複製しない',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',async c=>c.text(await c.req.text()));
+ const clone=vi.spyOn(Request.prototype,'clone');
+ try{
+  for(const [path,type] of [['/api/upload','image/png'],['/api/integrations/stripe/webhook','application/json'],['/api/integrations/eccube/events','application/json'],['/api/integrations/eccube/columns', 'application/json'],['/api/integrations/eccube/coupon-usages', 'application/json'],['/api/integrations/slack/events', 'application/json'],['/api/integrations/slack/actions', 'application/json'],['/api/integrations/codex-slack/events', 'application/json'],['/api/integrations/ai-loop/reports', 'application/json'],['/api/integrations/ig-harness/engagement', 'application/json'],['/api/ec/events', 'application/json'],['/api/booking/stripe-test/webhook', 'application/json'],['/api/booking/pass-payments/webhook', 'application/json'],['/api/liff/booking/setup-webhook', 'application/json'],['/api/hq/billing/webhook', 'application/json'],['/api/instagram/webhook', 'application/json'],['/api/meet-callback', 'application/json'],['/api/internal/deployments/events', 'application/json'],['/api/conversions/ingest/example','application/json'],['/api/webhooks/incoming/example/receive','application/json'],['/api/booking/payments/webhook/stripe','application/json'],['/api/restaurant-test/delivery/webhooks/example','application/json']]){
+   const body=' {"emoji":"😀"} ';
+   const response=await app.request(path,{method:'POST',headers:{'content-type':type,'content-length':String(100*1024*1024)},body});
+   expect(response.status).toBe(200);expect(await response.text()).toBe(body);
+  }
+  expect(clone).not.toHaveBeenCalled();
+ }finally{clone.mockRestore();}
+});
+
+it('3枚分の画像本文を下流へ渡しRequestを複製しない',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);
+ app.post('*',async c=>c.json({length:(await c.req.json()).image.length}));
+ const clone=vi.spyOn(Request.prototype,'clone');
+ try {
+  const image='A'.repeat(20*1024*1024);
+  const response=await app.request('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({image})});
+  expect(response.status).toBe(200);expect(await response.json()).toEqual({length:image.length});
+  expect(clone).not.toHaveBeenCalled();
+ }finally{clone.mockRestore();}
+});
+
+it('本文のない操作は本文のないまま下流へ渡す',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);
+ app.post('*',c=>c.json({empty:c.req.raw.body===null}));
+ expect(await (await app.request('/api/action',{method:'POST',headers:{'content-type':'application/json'}})).json()).toEqual({empty:true});
+});
+
+it('種類の見出しがない本文をバイトのまま渡す',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',async c=>new Response(await c.req.arrayBuffer()));
+ const bytes=new Uint8Array([137,80,78,71,255,0,239,187,191]);
+ const response=await app.request('/api/images',{method:'POST',body:bytes});
+ expect(response.status).toBe(200);expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+});
+
+it('見出しのないJSONバイトでも内部顧客への操作を拒否する',async()=>{
+ const app=new Hono<Env>();let writes=0;app.use('*',deletedCustomerWriteBoundary);app.post('*',c=>{writes++;return c.json({ok:true})});
+ const response=await app.request('/api/action',{method:'POST',body:new TextEncoder().encode('{"friendId":"deleted-customer:a"}')});
+ expect(response.status).toBe(404);expect(writes).toBe(0);
+});

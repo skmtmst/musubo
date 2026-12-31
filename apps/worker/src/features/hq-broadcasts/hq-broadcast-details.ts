@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../../services/coupon-delivery-error.js';
 import { mapHqInterpolationReferences } from '../interpolation/index.js';
 import { recipientBroadcastContext } from '../../services/recipient-broadcast-context.js';
@@ -45,7 +46,7 @@ async function readTestRecipients(db:D1Database,accountId:string) {
   const shape=Array.isArray(ids)&&ids.length>0&&ids.length<=5&&ids.every(id=>typeof id==='string')&&new Set(ids).size===ids.length;
   const list=Array.isArray(ids)?ids:[];
   const friends=shape?(await db.prepare(`SELECT id,line_platform_user_id AS line_user_id,display_name FROM friends WHERE line_account_id=? AND id IN (${list.map(()=>'?').join(',')})
-    AND is_following=1 AND COALESCE(is_hidden,0)=0 AND line_platform_user_id IS NOT NULL AND line_platform_user_id<>''`).bind(accountId,...list).all<TestFriend>()).results:[];
+    AND is_following=1 AND COALESCE(is_hidden,0)=0 AND line_platform_user_id IS NOT NULL AND line_platform_user_id<>'' AND ${liveCustomerCondition('friends')}`).bind(accountId,...list).all<TestFriend>()).results:[];
   const valid=shape&&friends.length===list.length;
   const ordered=[...friends].sort((a,b)=>a.id.localeCompare(b.id));
   const bytes=new TextEncoder().encode(JSON.stringify([accountId,ordered.map(f=>[f.id,f.line_user_id])]));
@@ -54,7 +55,7 @@ async function readTestRecipients(db:D1Database,accountId:string) {
 }
 /** 宛先がLINEをブロックしている時は、名前で伝える。 */
 async function blockedTestRecipients(db:D1Database,accountId:string):Promise<string> {
-  const rows=await db.prepare(`SELECT display_name FROM friends WHERE line_account_id=?1 AND is_following=0
+  const rows=await db.prepare(`SELECT display_name FROM friends WHERE line_account_id=?1 AND is_following=0 AND ${liveCustomerCondition('friends')}
     AND id IN (SELECT value FROM json_each((SELECT value FROM account_settings WHERE line_account_id=?1 AND key='test_recipients')))`).bind(accountId).all<{display_name:string|null}>();
   return rows.results.length?`${rows.results.map(row=>withHonorific(row.display_name||'名前未登録')).join('、')}には、LINEをブロックしているため届きません。店のテスト送信先から外してください`:'';
 }
