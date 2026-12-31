@@ -17,7 +17,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => ({
   redirect: state.redirect,
-  useRouter: () => ({ push: state.push, replace: vi.fn(), prefetch: vi.fn(), back: vi.fn() }),
+  useRouter: () => ({ push: state.push, replace: state.push, prefetch: vi.fn(), back: vi.fn() }),
   usePathname: () => '/restaurant-test/dashboard',
   useSearchParams: () => new URLSearchParams(),
 }))
@@ -137,14 +137,14 @@ describe('飲食店向けHQと店舗追加動線', () => {
     expect(state.push.mock.calls.every(([url]) => !String(url).includes('?store='))).toBe(true)
   })
 
-  it('店舗追加と利用規約はページタイトルを登録し、店舗未選択でも利用規約同意から進める', async () => {
+  it('店舗追加と利用規約はページタイトルを登録し、店舗未選択でもアカウント追加へ転送する', async () => {
     state.selectedAccountId = null
     render(React.createElement(TermsV8))
     expect(state.pageTitles).toContain('利用規約')
-    expect(state.crumbs.some((list) => list.some((c) => c.label === '店舗を追加' && c.href === '/restaurant-test/stores/new'))).toBe(true)
+    expect(state.crumbs.some((list) => list.some((c) => c.label === 'アカウントを追加' && c.href === '/accounts/new'))).toBe(true)
     cleanup()
 
-    NewRestaurantStorePage()
-    expect(state.redirect).toHaveBeenLastCalledWith('/accounts/new')
+    render(React.createElement(NewRestaurantStorePage))
+    await waitFor(() => expect(state.push).toHaveBeenLastCalledWith('/accounts/new'))
   })
 })

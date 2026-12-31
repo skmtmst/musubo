@@ -1122,6 +1122,7 @@
     "v8/style-dashboard/empty-bookings.tsx",
     "v8/style-dashboard/lesson-roster.tsx",
     "v8/style-dashboard/parts.tsx",
+    "v8/style-dashboard/register-restaurant-store.tsx",
     "v8/style-dashboard/restaurant-board.tsx",
     "v8/style-dashboard/restaurant-today.ts",
     "v8/style-dashboard/seat-waitlist-card.ts",

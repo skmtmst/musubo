@@ -1,6 +1,5 @@
-import { redirect } from 'next/navigation'
-import { legacyRouteDestination } from '@/lib/canonical-route'
+import LegacyRoute from '@/components/shell/legacy-route'
 
 export default function NewRestaurantStorePage() {
-  redirect(legacyRouteDestination('/restaurant-test/stores/new'))
+  return <LegacyRoute from="/restaurant-test/stores/new" />
 }

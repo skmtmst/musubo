@@ -39,7 +39,6 @@ export const GAP_ROUTES = {
     "/restaurant-test/google?tab=reviews&view=draft&id=rv-2",
     "/restaurant-test/inventory?tab=closures",
     "/restaurant-test/reservations",
-    "/restaurant-test/stores/new",
     "/rich-menus/edit?id=rmg-1&step=publish",
     "/rich-menus/edit?id=rmg-1&step=targeting",
     "/rich-menus/new",
