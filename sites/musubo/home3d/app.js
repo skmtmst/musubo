@@ -425,6 +425,7 @@ function play(dt, x, lit, more) {
 // 上のメニューから飛ぶ時だけ、ころころ転がっていく（スクロールの時は走る）
 const ball = { on: false, a: 0, w: 0, dir: 1, want: false };
 document.addEventListener("jump", (e) => { ball.want = e.detail; });
+let goal = null; document.addEventListener("goal", (e) => { goal = e.detail; }); // 行き先が決まったら、文と看板は先に替わる（進む時も戻る時も同じ）
 function tumble(dt, ds, dx, dy, far) {
   if (ball.want && !ball.on && far > 0.03) { ball.on = true; ball.a = 0; ball.w = 0; ball.dir = 0; }
   if (!ball.on) return 0;
@@ -622,7 +623,7 @@ function tick(now) {
   spin.quaternion.copy(qY).multiply(qR).multiply(qP);
   spin.scale.set(1 + 0.5 * sq, 1 - sq, 1 + 0.5 * sq);
 
-  const litNow = rings.filter((r) => r.on).length - 1, moreNow = prog > 0.71 ? 2 : prog > 0.675 ? 1 : 0; play(dt, along, litNow, moreNow); if (rolling) act.name = null;
+  const gx = goal ?? along, litNow = gx < 0.6 ? -1 : gx < 0.6425 ? 0 : gx < 0.6755 ? 1 : gx < 0.703 ? 2 : 3, moreNow = gx > 0.846 ? 2 : gx > 0.8055 ? 1 : 0; play(dt, along, litNow, moreNow); if (rolling) act.name = null;
   applyCamera(prog, mx, my, lift + deck);
   dress(face, moving, { dt, sq, run, roll: rolling ? ball.a : -pitch, tuck: rolling || (pitch > 8 && pitch < 352) ? 1 : 0, yaw: yaw + lookYaw });
   sun.position.set(mx + 12, 22, -my + 14); sun.target.position.set(mx, 0, -my);
@@ -659,7 +660,7 @@ function tick(now) {
     r.m.scale.setScalar(Math.max(0.001, born) * 0.8 * (1 + 0.35 * kick));
     r.m.position.y = 2.15 + 0.07 * Math.sin(clock * 1.6 + i * 1.3) + 0.45 * kick * Math.sin(Math.min(1, age * 1.4) * Math.PI);
     r.m.rotation.y = (on ? TAU * 2 * (1 - Math.exp(-3.2 * age)) : 0) + 0.18 * Math.sin(clock * 0.9 + i);
-    ui.feats[i].classList.toggle("lit", on);
+    ui.feats[i].classList.toggle("lit", i <= litNow);
   });
   buds.forEach((bd) => { // 通った木に、緑の実がつく
     const on = s > CUM[5] + (LEG - bd.y) - 1;
@@ -673,7 +674,7 @@ function tick(now) {
     bd.mats.forEach((m, i) => m.color.lerp(tmp.set(on && age > i * 0.09 ? GREEN : 0xb4bdba), 0.2));
     bd.g.scale.setScalar(Math.max(0.001, (1 + (on ? 0.12 * Math.exp(-5 * age) * Math.cos(12 * age) : 0)) * (1 - sm(prog, 0.868, 0.9)))); // さいごの場面では、看板はしまう
   });
-  ui.more.forEach((li, i) => li.classList.toggle("lit", prog > 0.64 + 0.035 * i));
+  ui.more.forEach((li, i) => li.classList.toggle("lit", i <= moreNow));
   const wind = fine && clock - ms.t < 1.5, mv = Math.hypot(ms.vx, ms.vy);
   if (fine) { camR.setFromMatrixColumn(camera.matrixWorld, 0); camU.setFromMatrixColumn(camera.matrixWorld, 1); }
   const damp = Math.exp(-dt * 2.4), back = Math.exp(-dt * 0.8);

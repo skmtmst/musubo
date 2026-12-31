@@ -57,7 +57,8 @@ export const minchoPublicFiles = [
   "assets/fonts/OFL.license",
 ];
 
-export const publicFiles = [
+// The 30 files served with the contact form until the illustrated top page.
+export const contactPublicFiles = [
   ...minchoPublicFiles,
   "contact/.htaccess",
   "assets/contact.js",
@@ -65,8 +66,39 @@ export const publicFiles = [
   "assets/musubon-think.svg",
   "assets/musubon-trouble.svg",
 ];
+export const publicFiles = [
+  ...contactPublicFiles,
+  "assets/fonts/mplus1.woff2",
+  "assets/fonts/OFL-mplus1.txt",
+  "assets/nav.css",
+  "assets/nav.js",
+  "assets/videos.css",
+  "assets/videos.js",
+  "assets/home3d/phone.png",
+  "assets/home3d/ledger.jpg",
+  "assets/home3d/broadcasts.jpg",
+  "assets/home3d/friends.jpg",
+  "assets/home3d/chats.jpg",
+  "assets/home3d/posts.jpg",
+  "assets/home3d/google.jpg",
+  "assets/home3d/banner.jpg",
+  "assets/home3d/hq.jpg",
+  "mihon/index.html",
+  "mihon/standard.mp4",
+  "mihon/standard.jpg",
+  "mihon/restaurant.mp4",
+  "mihon/restaurant.jpg",
+  "mihon/salon.mp4",
+  "mihon/salon.jpg",
+  "mihon/consult.mp4",
+  "mihon/consult.jpg",
+  "mihon/lesson.mp4",
+  "mihon/lesson.jpg",
+  "mihon/ec.mp4",
+  "mihon/ec.jpg",
+];
 // Every before-state a deploy may start from, newest first.
-export const knownPublicFiles = [publicFiles, minchoPublicFiles, home3dPublicFiles, flatPublicFiles, legacyPublicFiles];
+export const knownPublicFiles = [publicFiles, contactPublicFiles, minchoPublicFiles, home3dPublicFiles, flatPublicFiles, legacyPublicFiles];
 // Folders a served file needs. `mkdir -p` only adds missing ones.
 export const publicDirectories = [
   ...new Set(publicFiles.map((file) => dirname(file)).filter((dir) => dir !== ".")),

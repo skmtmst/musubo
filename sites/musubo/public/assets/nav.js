@@ -49,8 +49,12 @@
     run++;
     busy = null;
     roll(false);
+    goal(null);
   };
-  function go(x, { ball, ms } = {}) {
+  // 行き先。文と看板は、着く前に行き先の物へ替わる
+  const goal = (x) => document.dispatchEvent(new CustomEvent("goal", { detail: x }));
+  // v：指を離した時の速さ（px/ms）
+  function go(x, { ball, ms, v } = {}) {
     const t = T();
     if (!t) return;
     const at = () => (x / END) * max(t),
@@ -60,19 +64,22 @@
     rest = x;
     if (calm) return scrollTo({ top: at(), behavior: "instant" });
     const len = ms || (ball ? Math.min(2200, 700 + dist * 0.5) : Math.min(1600, 500 + dist * 0.5)),
-      t0 = now();
+      t0 = now(),
+      m0 = v === undefined ? 0 : Math.max(1.6, Math.min(2.8, (v * len) / (at() - from || 1)));
     busy = { x, t0, ball };
     if (ball) roll(true);
+    goal(x);
     const f = (n) => {
       if (me !== run) return;
       const u = Math.min(1, Math.max(0, (n - t0) / len)),
-        k = u * u * (3 - 2 * u);
+        k = u * u * (3 - 2 * u) + m0 * u * (1 - u) * (1 - u); // 指で動かした時は、その勢いのまま流れて止まる
       scrollTo({ top: from + (at() - from) * k, behavior: "instant" });
       if (u < 1) requestAnimationFrame(f);
       else {
         busy = null;
         doneAt = now();
         roll(false);
+        goal(null);
       }
     };
     requestAnimationFrame(f);
@@ -199,7 +206,7 @@
   addEventListener(
     "touchcancel",
     (e) => {
-      tp = null;
+      release();
       lift(e);
     },
     { passive: true },
@@ -213,12 +220,20 @@
   );
   const zone = document.querySelectorAll("#track,#stage,#say,#hint,#scrim,.copy,header,.preview-note"),
     onZone = (k, f, o) => zone.forEach((el) => el.addEventListener(k, f, o));
+  // 指に付いてくる。大きく動かすほど重くなり、となりの項目より手前で止まる
+  const follow = (d, start) => {
+    const m = max(T()),
+      x = (start / m) * END,
+      to = d > 0 ? STOPS.find((s) => s > x + 0.008) : STOPS.findLast((s) => s < x - 0.008),
+      limit = to === undefined ? 40 : Math.min(200, (Math.abs(to - x) / END) * m * 0.6);
+    return limit * Math.tanh((d * 0.9) / limit);
+  };
   onZone(
     "touchstart",
     (e) => {
       tp =
         e.touches.length === 1 && inTrack(e)
-          ? { y: e.touches[0].clientY, from: scrollY, t: now(), d: 0, out: false, was: busy }
+          ? { y: e.touches[0].clientY, from: scrollY, t: now(), d: 0, log: [[now(), 0]], out: false, was: busy }
           : null;
     },
     { passive: true },
@@ -232,6 +247,9 @@
       }
       const d = tp.y - e.touches[0].clientY;
       tp.d = d;
+      const n = now();
+      tp.log.push([n, follow(d, tp.from)]);
+      while (tp.log.length > 2 && n - tp.log[0][0] > 90) tp.log.shift();
       if (tp.was?.ball) return e.cancelable && e.preventDefault();
       if (tp.out || (d > 0 && tp.from >= max(T()) - 12)) {
         tp.out = true;
@@ -241,15 +259,16 @@
       if (Math.abs(d) > 6 && !tp.was) {
         run++;
         busy = null;
+        goal(null);
         scrollTo({
-          top: Math.max(0, Math.min(max(T()), tp.from + Math.max(-160, Math.min(160, d)) * 0.8)),
+          top: Math.max(0, Math.min(max(T()), tp.from + follow(d, tp.from))),
           behavior: "instant",
         });
       } // 指に少しだけ付いてくる
     },
     { passive: false },
   );
-  onZone("touchend", () => {
+  const release = () => {
     const p = tp;
     tp = null;
     if (!p || p.out || p.was?.ball || Math.abs(p.d) <= 6) return;
@@ -257,8 +276,12 @@
       dir = Math.sign(p.d);
     const to =
       Math.abs(p.d) < 28 ? x : dir > 0 ? STOPS.find((s) => s > x + 0.008) : STOPS.findLast((s) => s < x - 0.008);
-    go(to ?? x, { ms: 640 });
-  });
+    const a = p.log[0],
+      z = p.log.at(-1),
+      v = now() - z[0] < 90 && z[0] > a[0] ? (z[1] - a[1]) / (z[0] - a[0]) : 0;
+    go(to ?? x, { ms: 620, v });
+  };
+  onZone("touchend", release);
   addEventListener("keydown", (e) => {
     if (!inTrack(e) || e.metaKey || e.ctrlKey || e.altKey) return;
     const dir =

@@ -30,7 +30,7 @@ test("first-install program is valid bash and scoped to the approved host", () =
   assert.doesNotMatch(script, /rm -|--delete|wrangler|\.env/);
   assert.ok(script.indexOf("tar -czf") < script.indexOf("started=1"));
   assert.ok(script.indexOf("started=1") < script.indexOf("install -m"));
-  assert.equal(publicFiles.length, 30);
+  assert.equal(publicFiles.length, 58);
   assert.match(script, /mkdir -p [^\n]*stg\.musubo\.jp\/assets\/home3d'/);
   assert.ok(publicFiles.includes("404.html"));
   assert.ok(!publicFiles.includes(".user.ini"));

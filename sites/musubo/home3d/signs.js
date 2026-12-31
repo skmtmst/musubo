@@ -128,7 +128,7 @@ const SIGNS = [
   ["phone", 214, 0.86, 96, (o) => o.x < 0.75 && o.lit === 3],
   ["posts", 500, 0.745, 92, (o) => o.x > 0.765 && o.x < 0.89 && o.more === 0],
   ["google", 500, 0.745, 92, (o) => o.x > 0.765 && o.x < 0.89 && o.more === 1],
-  ["rich", 500, 0.745, 92, (o) => o.x > 0.765 && o.x < 0.89 && o.more === 2],
+  ["banner", 500, 0.745, 92, (o) => o.x > 0.765 && o.x < 0.89 && o.more === 2],
   ["hq", 400, 0.8, 92, (o) => o.x > 0.925 && o.x < 1.008],
 ];
 export async function makeSigns(over) {
