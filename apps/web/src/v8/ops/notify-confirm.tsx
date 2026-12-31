@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { CloudOff } from 'lucide-react'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import ListState from '@/components/shared/list-state'
@@ -61,7 +62,7 @@ export default function OpsNotifyConfirmV8() {
             subtitle={state === 'ready' ? 'musubo の運営に届くお問い合わせなどのメールを、このアドレスで受け取ります。' : undefined} />
           {state === 'loading' ? <ListState permissionScope="ops" kind="loading" title="確認しています" />
             : state === 'failed' ? <ListState permissionScope="ops" kind="error" title="読み込めませんでした" error={failure ?? undefined} onRetry={() => check()} />
-            : state === 'invalid' ? <ListState permissionScope="ops" kind="error" title="このメールは、もう使えません" description="届いてから7日たったか、宛先から外されています。追加した人に、もう一度送ってもらってください。" action={null} />
+            : state === 'invalid' ? <ListState permissionScope="ops" kind="empty" emptyPreset="readonly" icon={<CloudOff size={20} aria-hidden="true" />} title="このメールは、もう使えません" description="届いてから7日たったか、宛先から外されています。追加した人に、もう一度送ってもらってください。" action={null} />
             : <div className={styles.form}>
               {error ? <Notice tone="danger">{error}</Notice> : null}
               <strong>{email}</strong>
