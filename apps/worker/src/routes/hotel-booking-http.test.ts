@@ -433,6 +433,23 @@ test('満室のおまかせは待ちへ登録でき、部屋が空くまで案�
   expect((await post({waitlist_id:id,expected_quote:(await estimate.json<any>()).data.quote})).status).toBe(201);
 });
 
+test('部屋未定だけで満席の暦から待ちに登録し、仮枠が空いてから1通ぶん案内する',async()=>{
+  const {registerWaitlistLiff}=await import('./booking/register-waitlist-liff.js');registerWaitlistLiff(app);
+  const {promoteBookingWaitlist}=await import('../features/booking/booking-waitlist/index.js');
+  setting();occupy('unassigned','v');
+  expect(atStart(await (await get(calendar)).json())?.remaining??0).toBe(0);
+  expect((await post({})).status).toBe(409);
+  const response=await app.request('/api/liff/booking/waitlist?liffId=liff-a',{method:'POST',headers:{Authorization:'Bearer test','Content-Type':'application/json'},body:JSON.stringify({menu_id:'m',staff_id:'v',starts_at:start})},env(),context());
+  expect(response.status).toBe(201);
+  const slot={lineAccountId:'a',staffId:'v',startsAt:start};
+  expect(await promoteBookingWaitlist(store.db,slot)).toMatchObject({promoted:false,reason:'unavailable'});
+  expect(store.raw.prepare("SELECT count(*) n FROM booking_waitlist WHERE status='invited'").get()).toEqual({n:0});
+  store.raw.exec("UPDATE bookings SET status='cancelled' WHERE id='unassigned'");
+  expect(await promoteBookingWaitlist(store.db,slot)).toMatchObject({promoted:true});
+  expect(store.raw.prepare("SELECT count(*) n FROM booking_waitlist WHERE status='invited' AND notification_retry_key IS NOT NULL AND notified_at IS NULL").get()).toEqual({n:1});
+  expect(await promoteBookingWaitlist(store.db,slot)).toMatchObject({promoted:false});
+});
+
 test.each(['v','r2'])('仮枠の招待が最後の1室を押さえていると他人の%s申込は通らない',async staff=>{
   setting();occupy('b1','r1');invitation();
   store.raw.exec("INSERT INTO friends(id,line_user_id,line_account_id) VALUES ('g','U2','a')");
