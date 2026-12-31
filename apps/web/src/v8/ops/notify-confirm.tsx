@@ -4,12 +4,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import ListState from '@/components/shared/list-state'
-import MusuboLogo from '@/components/shared/musubo-logo'
 import Notice from '@/components/shared/notice'
 import { PageHeading } from '@/components/templates/page-frame'
 import { ApiError } from '@/lib/api'
 import { authRequest } from '@/lib/auth-email'
 import styles from './auth.module.css'
+import { OpsPublicFrame } from './invite'
 
 const TITLE = 'メールの宛先の確認'
 
@@ -52,8 +52,7 @@ export default function OpsNotifyConfirmV8() {
   }
 
   return (
-    <main className={styles.page}>
-      <div className={styles.brand}><MusuboLogo size="ops" /><span className={styles.brandSub}>運営コンソール</span></div>
+    <OpsPublicFrame place="運営コンソール">
       <Card variant="form" className={styles.card} aria-labelledby="notify-confirm-title">
         {state === 'done' ? <>
           <PageHeading inset="none" title="宛先になりました" titleId="notify-confirm-title" titleAs="h1" subtitleSize="body" subtitle={`これから、${email} に、運営のメールが届きます。この画面は閉じて大丈夫です。`} />
@@ -71,6 +70,6 @@ export default function OpsNotifyConfirmV8() {
         </>}
       </Card>
       {state === 'ready' ? <p className={styles.foot}>心当たりが無い時は、何もせずにこの画面を閉じてください。メールは届きません。</p> : null}
-    </main>
+    </OpsPublicFrame>
   )
 }
