@@ -13,6 +13,7 @@ const SIGNED_BODY_PATHS = new Set([
  '/api/integrations/ai-loop/reports',
  '/api/integrations/ig-harness/engagement',
  '/api/ec/events',
+ '/api/shopping/webhooks',
  '/api/booking/stripe-test/webhook',
  '/api/booking/pass-payments/webhook',
  '/api/liff/booking/setup-webhook',
