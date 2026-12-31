@@ -75,7 +75,7 @@ const detail = {
 function responseFor(url: URL, init?: RequestInit): Response {
   if (url.pathname === '/api/chats') return json({ success: true, data: [chatRow] })
   if (url.pathname === '/api/support/inbox') return json({ success: true, data: { items: [], summary: { total: 0 } } })
-  if (url.pathname === '/api/inbox/unanswered/count') return json({ success: true, data: { total: 3, byAccount: [] } })
+  if (url.pathname === '/api/chats/quick-counts') return json({ success: true, data: { all: 3 } })
   if (url.pathname === '/api/chats/friend-a/render-preview') {
     fixture.previewCalls += 1
     return json({ success: true, data: { content: '山田さん {{var.guest_count}}', unresolved: ['var.guest_count'] } })
@@ -146,9 +146,9 @@ describe('電話の画面のトーク', () => {
   it('一覧はカード 1 列で会話を開く住所を持ち、トークのタブに未対応の数を出す', async () => {
     await show()
     await eventually(() => expect(host.querySelector('a[href="/m/chats?friend=friend-a"]')).not.toBeNull())
-    const tab = host.querySelector('nav[aria-label="電話のメニュー"] a[href="/m/chats"]')!
-    expect(tab.getAttribute('aria-current')).toBe('page')
-    await eventually(() => expect(tab.textContent).toContain('3件'))
+    const tab = () => host.querySelector('nav[aria-label="電話のメニュー"] a[href="/m/chats"]')
+    await eventually(() => expect(tab()?.getAttribute('aria-current')).toBe('page'))
+    await eventually(() => expect(tab()?.textContent).toContain('3件'))
   })
 
   it('送ると冪等キー付きで 1 回だけ送り、送った文が会話に出る', async () => {
