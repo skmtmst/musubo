@@ -820,10 +820,7 @@ html:root[data-store-device='true'] .panel .close {
 
 /* 窓の本文は入力欄も全幅で並べ、失敗の知らせにも同じ左右の余白を持たせる。 */
 html:root .panel > .content { align-items: stretch; }
-/* 本文の末尾と知らせの間は一度だけ確保する。内側余白を持つ窓はその余白を使う。 */
+/* 本文の末尾と知らせの間は一度だけ確保する。内側余白を持つ窓は、窓の余白と並びのすき間をそのまま使う。 */
 html:root .panel[data-has-error] > .content { padding-block-end: 0; }
 html:root .panel[data-has-error] > .content::after { content: none; }
-html:root .panel[data-has-error] > [data-design-part='notice'] { margin-block: var(--space-16); }
-html:root .panel[data-has-error]:not([data-layout]):not([data-design-layout]) > [data-design-part='notice'] { margin-inline: var(--polish-space-section); }
-html:root .panel[data-has-error]:is([data-layout], [data-design-layout]) { row-gap: 0; }
-html:root .panel[data-has-error]:is([data-layout], [data-design-layout]):has(> .footer:empty) > [data-design-part='notice'] { margin-block-end: 0; }
+html:root .panel[data-has-error]:not([data-layout]):not([data-design-layout]) > [data-design-part='notice'] { margin: var(--space-16) var(--polish-space-section); }

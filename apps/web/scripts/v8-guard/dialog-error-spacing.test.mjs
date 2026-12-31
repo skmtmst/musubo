@@ -18,11 +18,12 @@ const webRoot = fileURLToPath(new URL('../..', import.meta.url))
 const sheets = new Set()
 const compiled = await build({
   stdin: { resolveDir: webRoot, loader: 'tsx', contents: `
-import React from 'react'; import {createRoot} from 'react-dom/client';
+import React,{useState} from 'react'; import {createRoot} from 'react-dom/client';
 import Dialog from './src/components/shared/dialog';
 import {Toast} from './src/components/shared/toast';
-const kind=globalThis.dialogKind;
-createRoot(document.getElementById('root')).render(kind==='toast'?<Toast item={{message:'各カードに10個押しました。'.repeat(15),fullMessage:true,tone:'success'}}/>:<Dialog open title="失敗の確認" onCancel={()=>{}} onConfirm={['footer','stacked'].includes(kind)?()=>{}:undefined} error="保存できませんでした" designLayout={kind==='stacked'?'stacked':undefined}>{kind==='empty'?null:kind==='photo'?<img alt="カードの写真" style={{height:240,width:135,margin:'0 auto'}} src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='135' height='240'%3E%3Crect width='135' height='240' fill='%23ddd'/%3E%3C/svg%3E"/>:kind==='table'?<table><tbody><tr><td>記録</td><td>停止</td></tr></tbody></table>:kind==='button'?<><div>配布内容</div><button>もう一度確かめる</button></>:<><div>本文</div><textarea aria-label="理由"/></>}</Dialog>);
+const kind=globalThis.dialogKind;const described=['stacked','stacked-centered','stacked-guided','stacked-picker','inset','continuous'];
+function Fixture(){const [failed,setFailed]=useState(!globalThis.startWithoutError);globalThis.showError=()=>setFailed(true);return kind==='toast'?<Toast item={{message:'各カードに10個押しました。'.repeat(15),fullMessage:true,tone:'success'}}/>:<Dialog open title="失敗の確認" onCancel={()=>{}} onConfirm={['footer',...described].includes(kind)?()=>{}:undefined} error={failed?'保存できませんでした':undefined} description={described.includes(kind)?'説明文':undefined} layout={['inset','continuous'].includes(kind)?kind:undefined} designLayout={kind.startsWith('stacked')?kind:undefined}>{kind==='empty'?null:kind==='photo'?<img alt="カードの写真" style={{height:240,width:135,margin:'0 auto'}} src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='135' height='240'%3E%3Crect width='135' height='240' fill='%23ddd'/%3E%3C/svg%3E"/>:kind==='table'?<table><tbody><tr><td>記録</td><td>停止</td></tr></tbody></table>:kind==='button'?<><div>配布内容</div><button>もう一度確かめる</button></>:<><div>本文</div><textarea aria-label="理由"/></>}</Dialog>}
+createRoot(document.getElementById('root')).render(<Fixture/>);
   ` },
   bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic',
   tsconfig: `${webRoot}/tsconfig.json`, define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
@@ -82,8 +83,31 @@ test('失敗通知の間隔と入力幅、全文通知の行数を実寸で守�
     const bottom=footer?.children.length?footer.getBoundingClientRect().top:p.bottom;
     return {left:n.left-p.left,right:p.right-n.right,top:n.top-previous.bottom,bottom:bottom-n.bottom,field:field?.getBoundingClientRect().width,body:body?.getBoundingClientRect().width};
    });
-   assert.equal(m.left,24);assert.equal(m.right,24);assert.equal(m.top,16);assert.ok(m.bottom>=16);
+   const gap=kind==='stacked'?14:16;
+   assert.equal(m.left,24);assert.equal(m.right,24);assert.equal(m.top,gap);assert.ok(m.bottom>=gap);
    if(kind==='body') assert.equal(m.field,m.body-48);
   }
+ } } finally {await browser.close()}
+});
+
+test('失敗が出ても、見出し・説明・本文の位置を動かさない', async () => {
+ const browser=await connectGuardBrowser(); const page=await browser.newPage();
+ const positions=()=>page.getByRole('dialog').evaluate(panel=>{
+  const top=panel.getBoundingClientRect().top;
+  const description=document.getElementById(panel.getAttribute('aria-describedby'));
+  const parts=[panel.querySelector('h1,h2,h3'),description,panel.querySelector('[data-dialog-content]'),panel.querySelector('textarea')];
+  return parts.map(part=>part&&Math.round((part.getBoundingClientRect().top-top)*10)/10);
+ });
+ try { for(const kind of ['footer','body','stacked','stacked-centered','stacked-guided','stacked-picker','inset','continuous']) {
+  await page.setViewportSize({width:1440,height:960});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.setContent(`<html data-theme="v8"><style>${css}*{box-sizing:border-box}body{margin:0}</style><div id="root"></div></html>`);
+  await page.addScriptTag({content:`globalThis.dialogKind=${JSON.stringify(kind)};globalThis.startWithoutError=true;`+compiled.outputFiles[0].text});
+  await page.getByRole('dialog').waitFor(); await page.waitForTimeout(250);
+  const before=await positions();
+  assert.ok(before.every(value=>value!==undefined)&&before[0]!==null&&before[3]!==null,kind);
+  await page.evaluate(()=>globalThis.showError());
+  await page.getByRole('alert').waitFor(); await page.waitForTimeout(250);
+  assert.deepEqual(await positions(),before,kind);
  } } finally {await browser.close()}
 });
