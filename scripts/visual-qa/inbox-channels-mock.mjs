@@ -1,4 +1,15 @@
 import { accountEmailFixtures } from '../../packages/shared/dist/account-email-fixtures.js'
+
+export function oldestUnansweredMock(pathname, query, chats) {
+  if (pathname !== '/api/chats/oldest-unanswered') return null
+  const status = query.get('status')
+  if (status && status !== 'all' && status !== 'unread') return { success: true, data: null }
+  const unreadRows = chats
+    .filter((chat) => chat.status === 'unread' && chat.lastMessageAt)
+    .sort((a, b) => Date.parse(a.lastMessageAt) - Date.parse(b.lastMessageAt) || String(a.id).localeCompare(String(b.id)))
+  return { success: true, data: unreadRows[0] ? { ...unreadRows[0], channel: 'line' } : null }
+}
+
 /** VISUAL_QA_INBOX_CHANNELS=1で3経路の一覧・件数を撮影する。外部通信や保存はしない。 */
 export function inboxChannelsMock(method, pathname, query, enabled = process.env.VISUAL_QA_INBOX_CHANNELS === '1') {
   if (!enabled || method !== 'GET' || !['/api/chats', '/api/chats/quick-counts', '/api/chats/oldest-unanswered'].includes(pathname)) return null

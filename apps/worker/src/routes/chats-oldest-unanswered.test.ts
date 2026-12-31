@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Hono } from 'hono';
+import type { StaffRole } from '../middleware/auth/principal/auth.js';
 import type { Env } from '../worker-env.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { chats } from './chats.js';
@@ -21,10 +22,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function app(actor = 'owner-1', role: 'owner' | 'admin' | 'staff' | 'viewer' = 'owner') {
+function app(actor = 'owner-1', role: StaffRole | 'viewer' = 'owner') {
   const hono = new Hono<Env>();
   hono.use('*', async (c, next) => {
-    c.set('staff', { id: actor, name: actor, role, readOnly: role === 'viewer' });
+    c.set('staff', { id: actor, name: actor, role: role as StaffRole, readOnly: role === 'viewer' });
     await next();
   });
   hono.route('/', chats);
