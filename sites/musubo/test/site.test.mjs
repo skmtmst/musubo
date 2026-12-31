@@ -476,7 +476,7 @@ test("1つずつ入れかわる段も、全部の文と行き先がHTMLに入っ
   const plain = (part) => part.replace(/<[^>]*>/g, "");
   const trio = html.match(/<section class="copy trio"[\s\S]*?<\/section>/)[0];
   const troubles = [...trio.matchAll(/<span><b>([\s\S]*?)<\/b><small>([^<]+)<\/small><\/span>/g)];
-  assert.deepEqual(troubles.map((m) => plain(m[1])), ["配信は、三回で止まった。", "返信は、いつも閉店のあと。", "あの常連さんの名前が、出てこない。"]);
+  assert.deepEqual(troubles.map((m) => plain(m[1])), ["配信が、続かない…。", "返信は、いつも閉店のあと。", "あの常連さんの名前が、出てこない。"]);
   assert.equal(new Set(troubles.map((m) => m[2])).size, 3);
   assert.equal(trio.match(/<p class="tri" aria-hidden="true">(.*?)<\/p>/)[1], "<i></i>".repeat(troubles.length));
   const items = [...html.matchAll(/<section class="copy duo"[\s\S]*?<\/section>/g)].flatMap(([section]) =>
