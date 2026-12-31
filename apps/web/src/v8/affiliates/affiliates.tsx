@@ -1,4 +1,5 @@
 'use client'
+import { isResponseArray } from '@/lib/api/response-shapes'
 
 /*
  * ★V8 成果とアフィリエイトの入口（/affiliates）。?tab= で6つのタブを切り替える。
@@ -65,10 +66,10 @@ function AffiliatesInner({ pendingWrites }: { pendingWrites: Set<string> }) {
       listAllConversionApprovals('pending', 0, { accountId: selectedAccountId }),
     ]).then(([affiliates, offers, pending]) => {
       if (cancelled) return
-      if (affiliates.status === 'fulfilled' && affiliates.value.success && Array.isArray(affiliates.value.data)) {
+      if (affiliates.status === 'fulfilled' && affiliates.value.success && isResponseArray(affiliates.value.data)) {
         setCount('affiliates', formatNumber(affiliates.value.data.length))
       }
-      if (offers.status === 'fulfilled' && offers.value.success && Array.isArray(offers.value.data)) {
+      if (offers.status === 'fulfilled' && offers.value.success && isResponseArray(offers.value.data)) {
         setCount('offers', formatNumber(offers.value.data.length))
       }
       if (pending.status === 'fulfilled') setCount('approvals', formatNumber(pending.value.items.length))
