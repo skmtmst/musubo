@@ -44,7 +44,7 @@ export async function promoteBookingWaitlist(db: D1Database, slot: WaitlistSlot,
   if (!next) return { promoted: false, reason: 'empty' };
   const tz = await getAccountTimeZone(db, slot.lineAccountId), date = tzDateStr(tz, new Date(next.starts_at));
   const hotelSetting = await readHotelOmakaseSetting(db, slot.lineAccountId);
-  const availability = hotelSetting ? (db: D1Database, params: Parameters<typeof getAvailability>[1]) => hotelAvailability(db, params, hotelSetting) : getAvailability;
+  const availability = hotelSetting ? (db: D1Database, params: Parameters<typeof getAvailability>[1]) => hotelAvailability(db, params, hotelSetting, false) : getAvailability;
   const available = await availability(db, { lineAccountId: slot.lineAccountId, menuId: next.menu_id, staffId: slot.staffId, from: date, to: date, now: new Date(), minLeadTimeMinutes: 0, applyStoreRules: true, waitlistOffer: true, googleCredentials: env ? { email: env.GOOGLE_SERVICE_ACCOUNT_EMAIL, privateKey: env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY } : undefined });
   const start = Date.parse(next.starts_at);
   const found = available.by_staff.find(s => s.staff_id === slot.staffId)?.slots.some(s => Date.parse(s.startUtc) === start && s.remaining > 0);
