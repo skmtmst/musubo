@@ -166,3 +166,17 @@ for(const style of ['standard','salon','consult','lesson','restaurant','hotel'])
   expect(first.status).toBe(201);expect(change.status).toBe(200);
  });
 }
+
+for (const stopped of ['inactive','no-rooms']) for (const entry of ['create','patch','reassign','reschedule'] as const) {
+ test(`FIX6 store ${entry} rejects ${stopped} legacy capacity`,async()=>{
+  setting();store.raw.exec("UPDATE booking_settings SET max_active_bookings_per_friend=10");
+  if(entry!=='create') seed('moving','r1',entry==='reassign'?start:'2027-01-09T05:00:00.000Z');
+  store.raw.exec("INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES ('old','a','旧プラン',60,11000); INSERT INTO staff_menus(staff_id,menu_id) VALUES ('r1','old'),('r2','old');");
+  seed('legacy','v',start);store.raw.exec("UPDATE bookings SET menu_id='old' WHERE id='legacy'");
+  store.raw.exec(stopped==='inactive'?"UPDATE menus SET is_active=0 WHERE id='old'":"UPDATE staff_menus SET is_offered=0 WHERE menu_id='old'");
+  const result=entry==='create'?await create('r1'):entry==='patch'?await admin('bookings/moving',{lock_version:0,starts_at:start,send_change_notification:false},'PATCH'):
+    entry==='reassign'?await admin('bookings/moving/reassign',{staffId:'v',notifyCustomer:false}):
+    await app.request('/api/liff/booking/moving/reschedule?liffId=liff-a',{method:'POST',headers:{Authorization:'Bearer test','Content-Type':'application/json'},body:JSON.stringify({starts_at:start,lock_version:0})},env(),context());
+  expect(result.status).toBe(409);
+ });
+}

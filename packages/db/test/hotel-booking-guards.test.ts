@@ -111,3 +111,11 @@ test('価格が同じでも仮の枠を実部屋の書込フェンスでは受�
   expect(sql.prepare(`SELECT 1 WHERE 1=1 ${HOTEL_BOOKING_PRICE_FENCE_SQL}`)
     .get('v','m','a','fixed','2027-01-10',11000,60,0,0)).toBeUndefined();
 });
+
+for (const stopped of ['inactive','no-rooms']) test(`FIX6 SQL protects ${stopped} legacy plans`,()=>{
+  booking('legacy','v',undefined,undefined,'p12');
+  sql.exec(stopped==='inactive'?"UPDATE menus SET is_active=0 WHERE id='p12'":"UPDATE staff_menus SET is_offered=0 WHERE menu_id='p12'");
+  expect(capacity('r1')).toBe(false);
+  if(stopped==='no-rooms') expect(capacity('r3',undefined,undefined,'p23')).toBe(false);
+  expect(capacity('r1','2027-01-12T00:00:00Z','2027-01-13T00:00:00Z')).toBe(true);
+});

@@ -741,3 +741,50 @@ test('所要時間が違う空室は暦と見積と申込で短い部屋にそ�
   expect((await post({})).status).toBe(201);
   expect(store.raw.prepare("SELECT staff_id,ends_at FROM bookings WHERE friend_id='f'").get()).toMatchObject({staff_id:'r2',ends_at:'2027-01-10T06:00:00.000Z'});
 });
+
+for (const staff of ['v','r1']) test(`FIX6 ${staff}で待った案内を画面の実部屋で見積して受諾しても指名料0`,async()=>{
+  setting();invitation('waiting',staff);
+  const {promoteBookingWaitlist}=await import('../features/booking/booking-waitlist/index.js');
+  occupy('busy','r2');
+  expect(await promoteBookingWaitlist(store.db,{lineAccountId:'a',staffId:staff,startsAt:start})).toMatchObject({promoted:true,entry:{staff_id:'r1'}});
+  const estimate=await get(`cost-estimate?menu_id=m&staff_id=r1&starts_at=${start}&waitlist_id=waiting`);
+  expect(estimate.status).toBe(200);
+  const data=(await estimate.json<any>()).data;
+  expect(data.quote).toMatchObject({nomination_fee:0,nominated:false});
+  expect((await post({staff_id:'r1',waitlist_id:'waiting',expected_quote:data.quote})).status).toBe(201);
+  expect(store.raw.prepare("SELECT price_at_booking,nominated,nomination_fee_at_booking,staff_id FROM bookings WHERE friend_id='f'").get()).toEqual({price_at_booking:14000,nominated:0,nomination_fee_at_booking:0,staff_id:'r1'});
+});
+for (const stopped of ['inactive','no-rooms']) test(`FIX6 ${stopped}の旧部屋未定も暦と見積と申込と待ちをそろえる`,async()=>{
+  setting();hotelPlan('old',['r1','r2']);hotelLegacy('legacy','old');
+  store.raw.exec(stopped==='inactive'?"UPDATE menus SET is_active=0 WHERE id='old'":"UPDATE staff_menus SET is_offered=0 WHERE menu_id='old'");
+  expect(atStart(await(await get(calendar)).json())?.remaining??0).toBe(0);
+  expect((await get(`cost-estimate?menu_id=m&staff_id=v&starts_at=${start}`)).status).toBe(409);
+  expect((await post({})).status).toBe(409);
+  expect((await hotelWait('m')).status).toBe(201);
+});
+test('FIX6 案内部屋とは違う見積を付けても空室へ移動して受諾しない',async()=>{
+  setting();invitation('invited','r1');
+  const other=(await(await get(`cost-estimate?menu_id=m&staff_id=r2&starts_at=${start}`)).json<any>()).data.quote;
+  other.total_price=58000;other.nomination_fee=0;
+  const result=await post({staff_id:'v',waitlist_id:'waiting',expected_quote:other});
+  expect(result.status).toBe(409);
+  expect(store.raw.prepare("SELECT count(*) n FROM bookings WHERE friend_id='f'").get()).toEqual({n:0});
+});
+test('FIX6 同じ本人の部屋待ちと衝突するおまかせは飛ばし後ろの人を案内する',async()=>{
+  setting();store.raw.exec("UPDATE staff SET is_active=0 WHERE id='r2'");invitation('waiting','v');
+  store.raw.exec(`INSERT INTO booking_waitlist(id,line_account_id,friend_id,menu_id,staff_id,identity_key,starts_at,status,created_at)
+    VALUES ('conflict','a','f','m','r1','friend:f','2027-01-10T05:00:00Z','waiting','2027-01-01');
+    INSERT INTO booking_waitlist(id,line_account_id,friend_id,menu_id,staff_id,identity_key,starts_at,status,created_at)
+    VALUES ('next','a','g','m','v','friend:g','2027-01-10T05:00:00Z','waiting','2027-01-02');`);
+  const {promoteBookingWaitlist}=await import('../features/booking/booking-waitlist/index.js');
+  expect(await promoteBookingWaitlist(store.db,{lineAccountId:'a',staffId:'v',startsAt:start})).toMatchObject({promoted:true,entry:{id:'next',staff_id:'r1'}});
+});
+test('FIX6 inactiveの旧プランと部屋が重ならないプランは満席にしない',async()=>{
+  setting();hotelPlan('old',['r1']);hotelPlan('separate',['r2']);hotelLegacy('legacy','old');
+  store.raw.exec("UPDATE menus SET is_active=0 WHERE id='old'");
+  const response=await get(calendar.replace('menu_id=m','menu_id=separate'));
+  expect(response.status).toBe(200);
+  expect(atStart(await response.json()).remaining).toBe(1);
+  expect((await get(`cost-estimate?menu_id=separate&staff_id=v&starts_at=${start}`)).status).toBe(200);
+  expect((await post({menu_id:'separate'})).status).toBe(201);
+});
