@@ -52,7 +52,7 @@ function draw(img, phone, seed) {
     ih = phone ? img.height * 0.8 : img.height;
   cv.width = iw + pad * 2;
   cv.height = CORD + ih + pad * 2;
-  const c = cv.getContext("2d"),
+  const c = cv.getContext("2d", { willReadFrequently: true }),
     y = CORD;
   (phone ? [0.5] : [0.16, 0.84]).forEach((f, i) => cord(c, cv.width * f, 0, y + pad, seed + i * 20));
   if (phone) c.drawImage(img, pad, y + pad, iw, ih);
@@ -79,7 +79,7 @@ function plate([name, sub], seed) {
   const cv = document.createElement("canvas");
   cv.width = 900;
   cv.height = CORD + 400;
-  const c = cv.getContext("2d"),
+  const c = cv.getContext("2d", { willReadFrequently: true }),
     y = CORD;
   [0.16, 0.84].forEach((f, i) => cord(c, 900 * f, 0, y + 40, seed + i * 20));
   box(c, 14, y + 14, 872, 372, 40, seed, 9);
@@ -103,6 +103,18 @@ function plate([name, sub], seed) {
   c.font = '700 40px "MPLUS1 HP","M PLUS 1","Hiragino Sans",sans-serif';
   c.fillText("準備中", 450, y + 326);
   return cv;
+}
+// ほかのアプリから戻った時など、描画の部品が作り直されると canvas の中身は空になる。消えない普通のデータに写して持つ
+function keep(cv) {
+  const { width: w, height: h } = cv,
+    { data } = cv.getContext("2d").getImageData(0, 0, w, h),
+    tex = new THREE.DataTexture(new Uint8Array(data.buffer), w, h);
+  tex.flipY = true;
+  tex.generateMipmaps = true;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.needsUpdate = true;
+  return tex;
 }
 const isPhone = (k) => k === "phone" || k === "stamp-card"; // スマホの形の看板
 const load = (src) =>
@@ -144,7 +156,7 @@ export async function makeSigns(over) {
   );
   const list = SIGNS.map(([k, w, cx, top, when], i) => {
     const cv = typeof k === "string" ? draw(imgs[k], isPhone(k), i * 100 + 7) : plate(k, i * 100 + 7),
-      tex = new THREE.CanvasTexture(cv);
+      tex = keep(cv);
     tex.colorSpace = THREE.NoColorSpace;
     tex.premultiplyAlpha = true;
     tex.anisotropy = 8;
@@ -187,9 +199,9 @@ export async function makeSigns(over) {
   const p = new THREE.Vector3(),
     q = new THREE.Quaternion(),
     Z = new THREE.Vector3(0, 0, 1);
-  return (dt, clock, st, camera, vw, vh) => {
+  return (dt, clock, st, camera, vw, vh, sh = vh) => {
     camera.updateMatrixWorld();
-    const tall = vw / vh < 0.9;
+    const tall = vw / sh < 0.9;
     list.forEach((s, i) => {
       const u = s.m.material.uniforms.gray,
         off = s.phone && st.x < 0.44 && !st.link ? 1 : 0;
@@ -211,8 +223,8 @@ export async function makeSigns(over) {
       s.m.visible = s.y > -0.995;
       if (!s.m.visible) return;
       const w = tall
-          ? (s.phone ? vw * 0.3 : vw * 0.74) * Math.min(1, Math.max(0.6, (vh / 844) ** 2))
-          : s.w * Math.min(vw / 1440, (vh / 860) * 1.15),
+          ? (s.phone ? vw * 0.3 : vw * 0.74) * Math.min(1, Math.max(0.6, (sh / 844) ** 2))
+          : s.w * Math.min(vw / 1440, (sh / 860) * 1.15),
         full = s.h * w,
         top = (tall ? 62 : s.top) - s.cord * w,
         y = top + s.y * (full - s.cord * w + 120);
@@ -222,7 +234,7 @@ export async function makeSigns(over) {
         depth = 6;
       dir.multiplyScalar(depth / dir.dot(fw));
       s.m.position.copy(camera.position).add(dir);
-      s.m.scale.setScalar(((2 * depth * Math.tan((camera.fov * Math.PI) / 360)) / vh) * w);
+      s.m.scale.setScalar(((2 * depth * Math.tan((camera.fov * Math.PI) / 360)) / sh) * w);
       s.ang = 0.007 * Math.sin(clock * 1.5 + i);
       q.setFromAxisAngle(Z, s.ang);
       s.m.quaternion.copy(camera.quaternion).multiply(q);

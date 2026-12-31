@@ -204,7 +204,7 @@ export function makeTeam(over, buddy) {
     drawn = -1;
   const p = new THREE.Vector3(),
     Z = new THREE.Vector3(0, 0, 1);
-  return (dt, clock, st, camera, vw, vh) => {
+  return (dt, clock, st, camera, vw, vh, sh = vh) => {
     const on = st.x > 0.94 && st.x < 0.995;
     scrim.classList.toggle("team", on);
     if (on && a <= 0) {
@@ -221,17 +221,17 @@ export function makeTeam(over, buddy) {
       paint(t);
       tex.needsUpdate = true;
     }
-    const tall = vw / vh < 0.9,
-      w = tall ? Math.min(vw * 0.98, vh * 0.52) : 850 * Math.min(vw / 1440, vh / 860),
+    const tall = vw / sh < 0.9,
+      w = tall ? Math.min(vw * 0.98, sh * 0.52) : 850 * Math.min(vw / 1440, sh / 860),
       cx = tall ? 0.5 : 0.7,
-      bottom = (tall ? (vh < 720 ? 0.625 : 0.655) : 0.945) * vh + 40 * (1 - a);
+      bottom = (tall ? (sh < 720 ? 0.625 : 0.655) : 0.945) * sh + 40 * (1 - a);
     p.set(cx * 2 - 1, 1 - ((bottom - (w * H) / W / 2) / vh) * 2, 0.5).unproject(camera);
     const dir = p.sub(camera.position),
       fw = Z.clone().applyQuaternion(camera.quaternion).negate(),
       depth = 6;
     dir.multiplyScalar(depth / dir.dot(fw));
     m.position.copy(camera.position).add(dir);
-    m.scale.setScalar(((2 * depth * Math.tan((camera.fov * Math.PI) / 360)) / vh) * w);
+    m.scale.setScalar(((2 * depth * Math.tan((camera.fov * Math.PI) / 360)) / sh) * w);
     m.quaternion.copy(camera.quaternion);
     mat.uniforms.a.value = a;
   };

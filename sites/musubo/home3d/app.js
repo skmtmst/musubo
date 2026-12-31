@@ -494,12 +494,20 @@ const CAM = [
   [0.94, [0, -5.0, 1.45], [0, 0, 1.22]],        // むすぼんの目の前まで下りてくる
   [1.0, [0, -5.0, 1.45], [0, 0, 1.22]],
 ];
-let portrait = false, vw = 1, vh = 1, dirty = true, below = false; // dirty：大きさを変えた直後は絵が消えているので、必ず描き直す
+// sh：スマホの上下の帯が出ている時の、見えている高さ。構図はこれで決め、帯が隠れて増えた分は下に足すだけにする（絵が動かず、文字と重ならない）
+const small = document.createElement("div");
+let portrait = false, vw = 1, vh = 1, sh = 1, dirty = true, below = false; // dirty：大きさを変えた直後は絵が消えているので、必ず描き直す
 function resize() {
   vw = canvas.clientWidth; vh = canvas.clientHeight;
+  if (!small.isConnected) {
+    small.id = "svh";
+    small.style.cssText = "position:fixed;top:0;left:0;width:0;height:100svh;visibility:hidden;pointer-events:none";
+    document.body.append(small);
+  }
+  sh = Math.min(vh, small.offsetHeight || vh);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
   renderer.setSize(vw, vh, false); dirty = true;
-  camera.aspect = vw / vh; portrait = vw / vh < 0.9;
+  camera.aspect = vw / sh; portrait = vw / sh < 0.9;
   camera.fov = portrait ? 46 : 32;
   camera.updateProjectionMatrix();
 }
@@ -517,8 +525,8 @@ function applyCamera(p, mx, my, lift) {
   camera.position.copy(cp); camera.lookAt(cl2);
   // 主役を、文字と重ならない側へ寄せる（PCは右、スマホは上）
   const off = lerp(lerp(portrait ? 0.17 : 0.2, 0.2, sm(p, 0.77, 0.815)), 0, sm(p, 0.87, 0.94));
-  if (portrait) camera.setViewOffset(vw, vh, 0, vh * off, vw, vh);
-  else camera.setViewOffset(vw, vh, -vw * off, 0, vw, vh);
+  if (portrait) camera.setViewOffset(vw, sh, 0, sh * off, vw, vh);
+  else camera.setViewOffset(vw, sh, -vw * off, 0, vw, vh);
 }
 
 // ---------- 進行（スクロールにぴったり合わせる） ----------
@@ -751,7 +759,7 @@ function tick(now) {
   ui.hint.style.opacity = prog < 0.02 || prog > 0.985 ? "1" : "0"; // 最後にも「つづきがある」合図を出す
   ui.bar.style.transform = `scaleX(${along / SPAN})`;
 
-  signs(dt, clock, rolling ? { x: 9, lit: -1, more: 0, biz: -1, link: act.link } : { x: along, lit: litNow, more: moreNow, biz: act.biz, link: act.link }, camera, vw, vh); dirty = false; ink.render(scene, camera, buddy.over);
+  signs(dt, clock, rolling ? { x: 9, lit: -1, more: 0, biz: -1, link: act.link } : { x: along, lit: litNow, more: moreNow, biz: act.biz, link: act.link }, camera, vw, vh, sh); dirty = false; ink.render(scene, camera, buddy.over);
   frames++;
   if (now - fpsT > 500) {
     const f = (frames * 1000) / (now - fpsT); ui.fps.textContent = `${Math.round(f)} fps`; frames = 0; fpsT = now;
