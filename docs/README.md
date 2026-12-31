@@ -2533,3 +2533,5 @@
 - [ホテルのキャンセル待ち判定の修正](release-log/unreleased/0000-kenta-hotel-waitlist-calendar.md)
 
 - [ホテルの店側の保存時確認に関する反映履歴](release-log/unreleased/0000-kenta-hotel-store-guard.md) — 反映履歴、確認 2026-12-31。
+
+- [ホテルの組予約とメモ変更の修正](release-log/unreleased/0000-kenta-hotel-store-fix7.md) — 反映履歴、確認 2026-12-31。
