@@ -149,3 +149,45 @@ it('別人の通常通知の自由文が本人番号と一致しても変更し�
  const before=JSON.stringify(s.raw.prepare("SELECT * FROM outgoing_webhook_deliveries").all());
  await del();expect(JSON.stringify(s.raw.prepare("SELECT * FROM outgoing_webhook_deliveries").all())).toBe(before);
 });
+
+it('削除前に読んだ古い失敗行から配送本文を復活させない', async()=>{
+ const {retryWebhookInteraction}=await import('../services/webhook-interactions.js');
+ hook('w','A',['*']);await fire('message_received','u',{text:'SECRET'});
+ run("UPDATE webhook_interaction_logs SET status='failed'");
+ const stale=get('SELECT * FROM webhook_interaction_logs');
+ run('DELETE FROM outgoing_webhook_deliveries');
+ await del();
+ await expect(retryWebhookInteraction(s.db,stale)).rejects.toThrow();
+ expect(get('SELECT count(*) n FROM outgoing_webhook_deliveries').n).toBe(0);
+ expect(get('SELECT request_body_json FROM webhook_interaction_logs').request_body_json).toBeNull();
+});
+it('壊れたJSONは中身を残さず件数だけ記録する', async()=>{
+ hook('w','A',['*']);await fire('message_received','u',{text:'SECRET'});
+ run("UPDATE outgoing_webhook_deliveries SET body_json='{broken'");
+ run("UPDATE webhook_interaction_logs SET request_body_json='{broken'");
+ await del();
+ const detail=JSON.parse(get("SELECT detail_json FROM operation_audit WHERE target_kind='customer_deletion'").detail_json);
+ expect(detail.unlinkedCandidates.malformedJsonRows).toBe(2);
+ expect(JSON.stringify(detail)).not.toContain('broken');
+});
+it('再送の送信中は削除を確定せず、送信終了後の再試行で消す',async()=>{
+ const {retryWebhookInteraction}=await import('../services/webhook-interactions.js');
+ hook('w','A',['*']);await fire('message_received','u',{text:'SECRET'});
+ run("UPDATE webhook_interaction_logs SET status='failed'");
+ run("UPDATE outgoing_webhook_deliveries SET status='failed',next_retry_at=NULL");
+ const original=get('SELECT * FROM webhook_interaction_logs');
+ let started!:()=>void;let release!:(r:Response)=>void;
+ const sending=new Promise<void>(r=>{started=r});
+ const response=new Promise<Response>(r=>{release=r});
+ vi.stubGlobal('fetch',vi.fn(async(input:any)=>{
+  if(String(input?.url??input).includes('dns'))return new Response(JSON.stringify({Status:0,Answer:[{type:1,data:'93.184.216.34'}]}));
+  started();return response;
+ }));
+ const retry=retryWebhookInteraction(s.db,original);
+ await sending;
+ await expect(del()).rejects.toMatchObject({status:409});
+ expect(get("SELECT id FROM friends WHERE id='u'")).toBeTruthy();
+ release(new Response('ok'));await retry;
+ await del();
+ expect(get('SELECT count(*) n FROM webhook_interaction_logs WHERE request_body_json IS NOT NULL').n).toBe(0);
+});

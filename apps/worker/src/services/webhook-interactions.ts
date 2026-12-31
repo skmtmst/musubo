@@ -122,7 +122,7 @@ export async function retryWebhookInteraction(
   if (!delivery) {
     delivery = await enqueueOutgoingWebhookDelivery(db,{
       lineAccountId:original.line_account_id,webhookId,eventType:original.event_type,
-      body:original.request_body_json,idempotencyKey:original.idempotency_key,maxAttempts:8,
+      sourceInteractionId:original.id,body:original.request_body_json,idempotencyKey:original.idempotency_key,maxAttempts:8,
     }) ?? await findOutgoingDeliveryByKey(db,webhookId,original.idempotency_key);
     if (!delivery) throw new Error('delivery_ledger_unavailable');
   }

@@ -3,7 +3,8 @@ function personal(column: string): string {
   return `EXISTS (SELECT 1 FROM json_tree(CASE WHEN json_valid(${column}) THEN ${column} ELSE '{}' END) person
     WHERE person.type='text' AND (person.atom=?1 OR (?2<>'' AND person.atom=?2)))`;
 }
-function webhookPersonal(column: string): string {
+function webhookPersonal(raw: string): string {
+  const column = `CASE WHEN json_valid(${raw}) THEN ${raw} ELSE '{}' END`;
   return `${personal(column)} AND (
     COALESCE(json_extract(${column},'$.data.friendId'),'') IN ('',?1)
     OR event_type LIKE 'incoming_webhook.%'
@@ -11,7 +12,8 @@ function webhookPersonal(column: string): string {
     OR json_extract(${column},'$.data.event.type') LIKE 'incoming_webhook.%'
     OR (event_type='automation.send_webhook' AND json_type(${column},'$.data.event.type') IS NULL))`;
 }
-function single(column: string): string {
+function single(raw: string): string {
+  const column = `CASE WHEN json_valid(${raw}) THEN ${raw} ELSE '{}' END`;
   return `COALESCE(json_extract(${column},'$.data.friendId'),'')=?1
     AND COALESCE(json_extract(${column},'$.type'),'') NOT LIKE 'incoming_webhook.%'
     AND COALESCE(json_extract(${column},'$.data.event.type'),'') NOT LIKE 'incoming_webhook.%'
@@ -26,7 +28,7 @@ export function unclassifiedCustomerChecks(scopeJson: string): string[] {
         OR (NOT (${single('body_json')}) AND status IN ('pending','retry_wait','sending')
           AND (julianday(queued_at) IS NULL OR julianday(queued_at)>julianday('now','-24 hours'))))`,
     `SELECT 1 FROM webhook_interaction_logs WHERE ${scope} AND ${webhookPersonal('request_body_json')}
-      AND NOT (${single('request_body_json')}) AND status='pending'
+      AND status='pending'
       AND (julianday(started_at) IS NULL OR julianday(started_at)>julianday('now','-24 hours'))`,
   ];
 }
