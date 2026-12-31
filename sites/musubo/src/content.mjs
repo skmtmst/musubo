@@ -102,3 +102,38 @@ export const newsData = [
     ],
   },
 ];
+
+// 業種。at はトップの旅の中の止まる所（public/assets/nav.js の STOPS と同じ値）。
+export const kinds = [
+  { name: "飲食店", at: 0.452, ready: true },
+  { name: "ホテル", at: 0.464, ready: false },
+  { name: "美容室・サロン", at: 0.476, ready: false },
+  { name: "教室・レッスン", at: 0.488, ready: false },
+  { name: "相談・士業", at: 0.5, ready: false },
+  { name: "ネットショップ", at: 0.512, ready: false },
+];
+
+// できること。at の決まりは kinds と同じ。
+export const jobs = [
+  { name: "届ける", note: "一斉配信・ステップ配信", at: 0.626 },
+  { name: "知る", note: "友だち情報・タグ・フォーム", at: 0.659 },
+  { name: "話す", note: "自動応答・1対1チャット", at: 0.692 },
+  { name: "つながる", note: "予約・クーポン・スタンプ", at: 0.714 },
+  { name: "投稿", note: "GoogleとInstagramに同時", at: 0.787 },
+  { name: "口コミ", note: "Googleの口コミ返信", at: 0.824 },
+  { name: "つくる", note: "リッチメニュー・バナー", at: 0.868 },
+];
+
+// トップの料金（税込・月額の円）。site.config.mjs の commercial.prices と、
+// packages/shared/src/musubo-pricing.ts に合わせる。ずれると試験が不合格になる。
+export const price = { firstLine: 5900, secondToFifthLine: 7900, headquarters: 5500, extraFriends: 1100, friends: 3000 };
+
+// 業種ごとの紹介動画。file は public/mihon/ の mp4 と、同じ名前の jpg（再生前の絵）。
+export const videos = [
+  { name: "標準", file: "standard" },
+  { name: "飲食店", file: "restaurant" },
+  { name: "美容室・サロン", file: "salon" },
+  { name: "相談・士業", file: "consult" },
+  { name: "教室・レッスン", file: "lesson" },
+  { name: "ネットショップ", file: "ec" },
+];

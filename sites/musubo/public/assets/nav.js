@@ -1,0 +1,349 @@
+// 上のメニュー（全ページ）と、トップの場面から場面への移動。1回のスクロールで、次の項目に止まる。
+// 通信・保存はしない。
+(() => {
+  const T = () => {
+    const t = document.getElementById("track");
+    return t && t.offsetHeight ? t : null;
+  };
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches,
+    END = 1.13;
+  // 止まる所：はじめ・お困りごと3つ・あと一本・つなぐ・業種6つ・届ける/知る/話す/つながる・投稿/口コミ/つくる・統括・おわり
+  const STOPS = [
+    0,
+    0.15,
+    0.1975,
+    0.245,
+    0.307,
+    0.382,
+    0.452,
+    0.464,
+    0.476,
+    0.488,
+    0.5,
+    0.512,
+    0.626,
+    0.659,
+    0.692,
+    0.714,
+    0.787,
+    0.824,
+    0.868,
+    0.965,
+    END,
+  ];
+  // 画面の高さは、上の帯（アドレス）が出入りしても変わらない値で測る
+  const H = () => document.getElementById("stage")?.clientHeight || innerHeight;
+  const max = (t) => t.offsetHeight - H(),
+    now = () => performance.now();
+  let run = 0,
+    rolling = false,
+    busy = null,
+    doneAt = 0,
+    rest = null;
+  const roll = (v) => {
+    if (v === rolling) return;
+    rolling = v;
+    document.dispatchEvent(new CustomEvent("jump", { detail: v }));
+  };
+  const stop = () => {
+    run++;
+    busy = null;
+    roll(false);
+  };
+  function go(x, { ball, ms } = {}) {
+    const t = T();
+    if (!t) return;
+    const at = () => (x / END) * max(t),
+      from = Math.min(scrollY, max(t)),
+      me = ++run,
+      dist = Math.abs(at() - from);
+    rest = x;
+    if (calm) return scrollTo({ top: at(), behavior: "instant" });
+    const len = ms || (ball ? Math.min(2200, 700 + dist * 0.5) : Math.min(1600, 500 + dist * 0.5)),
+      t0 = now();
+    busy = { x, t0, ball };
+    if (ball) roll(true);
+    const f = (n) => {
+      if (me !== run) return;
+      const u = Math.min(1, Math.max(0, (n - t0) / len)),
+        k = u * u * (3 - 2 * u);
+      scrollTo({ top: from + (at() - from) * k, behavior: "instant" });
+      if (u < 1) requestAnimationFrame(f);
+      else {
+        busy = null;
+        doneAt = now();
+        roll(false);
+      }
+    };
+    requestAnimationFrame(f);
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-go]");
+    if (!b || e.metaKey || e.ctrlKey || !T()) return;
+    e.preventDefault();
+    go(+b.dataset.go, { ball: !!b.closest(".hmenu,.hsp") });
+  });
+  {
+    // ほかのページのメニューから来た時
+    const m = location.hash.match(/^#go-([\d.]+)$/);
+    let n = 0;
+    const w = () => {
+      if (window.__ready)
+        setTimeout(() => {
+          history.replaceState(null, "", "/");
+          go(+m[1], { ball: true });
+        }, 500);
+      else if (n++ < 200) setTimeout(w, 100);
+    };
+    if (m) w();
+  }
+  // ---------- 1回のスクロールで、次の項目へ ----------
+  const where = () => (busy ? busy.x : (scrollY / max(T())) * END);
+  function step(dir) {
+    // 進めたら true。いちばん下からさらに下は、ふつうのスクロールに任せる
+    const x = where(),
+      to = dir > 0 ? STOPS.find((s) => s > x + 0.008) : STOPS.findLast((s) => s < x - 0.008);
+    if (to === undefined) return false;
+    go(to, { ms: Math.min(1700, 640 + Math.abs(to - x) * 6500) });
+    return true;
+  }
+  const inTrack = (e) =>
+    T() && !calm && scrollY <= max(T()) + 1 && !e.target.closest?.(".hsp,.hm-p,dialog,input,textarea,select");
+  let lt = 0,
+    ld = 0,
+    free = false;
+  addEventListener(
+    "wheel",
+    (e) => {
+      if (e.ctrlKey || !T() || calm) return;
+      const d = Math.abs(e.deltaY) * (e.deltaMode ? 30 : 1),
+        dir = Math.sign(e.deltaY),
+        n = now(),
+        at = e.timeStamp || n,
+        fresh = at - lt > 180 || (d > 20 && d > ld * 1.5 + 8);
+      lt = at;
+      ld = d;
+      if (scrollY > max(T()) + 1) {
+        // 下の文を読んでいる時は自由。上へ戻って旅に入る所で、いったん止める
+        if (dir < 0 && scrollY - d < max(T())) {
+          e.preventDefault();
+          scrollTo({ top: max(T()), behavior: "instant" });
+          doneAt = n;
+          free = false;
+        } else free = true;
+        return;
+      }
+      if (!inTrack(e) || !dir) return;
+      if (free && dir > 0 && !fresh) return;
+      free = false;
+      if (busy?.ball) return e.preventDefault();
+      const again = busy ? fresh && n - busy.t0 > 350 : fresh ? n - doneAt > 80 : n - doneAt > 550 && d > 15; // 手を離したあとの余韻では進めない
+      if (!again || d < 2) return e.preventDefault();
+      if (step(dir)) e.preventDefault();
+      else if (dir > 0) free = true;
+    },
+    { passive: false },
+  );
+  // 指の動きを横取りするのは、旅の上だけ。下の文では何も待たせず、端末のなめらかな動きに任せる
+  let tp = null,
+    finger = false,
+    byTouch = false;
+  addEventListener(
+    "touchstart",
+    () => {
+      finger = byTouch = true;
+    },
+    { passive: true },
+  );
+  const lift = (e) => {
+    if (!e.touches.length) {
+      finger = false;
+      wall(false);
+    }
+  };
+  addEventListener("touchend", lift, { passive: true });
+  addEventListener(
+    "touchcancel",
+    (e) => {
+      tp = null;
+      lift(e);
+    },
+    { passive: true },
+  );
+  addEventListener(
+    "wheel",
+    () => {
+      byTouch = false;
+    },
+    { passive: true },
+  );
+  const zone = document.querySelectorAll("#track,#stage,#say,#hint,#scrim,.copy,header,.preview-note"),
+    onZone = (k, f, o) => zone.forEach((el) => el.addEventListener(k, f, o));
+  onZone(
+    "touchstart",
+    (e) => {
+      tp =
+        e.touches.length === 1 && inTrack(e)
+          ? { y: e.touches[0].clientY, from: scrollY, t: now(), d: 0, out: false, was: busy }
+          : null;
+    },
+    { passive: true },
+  );
+  onZone(
+    "touchmove",
+    (e) => {
+      if (!tp || e.touches.length > 1) {
+        tp = null;
+        return;
+      }
+      const d = tp.y - e.touches[0].clientY;
+      tp.d = d;
+      if (tp.was?.ball) return e.cancelable && e.preventDefault();
+      if (tp.out || (d > 0 && tp.from >= max(T()) - 12)) {
+        tp.out = true;
+        return;
+      } // いちばん下から先は、ふつうに流れる
+      if (e.cancelable) e.preventDefault();
+      if (Math.abs(d) > 6 && !tp.was) {
+        run++;
+        busy = null;
+        scrollTo({
+          top: Math.max(0, Math.min(max(T()), tp.from + Math.max(-160, Math.min(160, d)) * 0.8)),
+          behavior: "instant",
+        });
+      } // 指に少しだけ付いてくる
+    },
+    { passive: false },
+  );
+  onZone("touchend", () => {
+    const p = tp;
+    tp = null;
+    if (!p || p.out || p.was?.ball || Math.abs(p.d) <= 6) return;
+    const x = p.was ? p.was.x : (p.from / max(T())) * END,
+      dir = Math.sign(p.d);
+    const to =
+      Math.abs(p.d) < 28 ? x : dir > 0 ? STOPS.find((s) => s > x + 0.008) : STOPS.findLast((s) => s < x - 0.008);
+    go(to ?? x, { ms: 640 });
+  });
+  addEventListener("keydown", (e) => {
+    if (!inTrack(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+    const dir =
+      { ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1 }[e.key] ||
+      (e.key === " " && !e.target.closest("button,a,summary") ? (e.shiftKey ? -1 : 1) : 0);
+    if (!dir) {
+      if (e.key === "Home" || e.key === "End") stop();
+      return;
+    }
+    if (busy ? now() - busy.t0 < 350 || busy.ball : false) return e.preventDefault();
+    if (step(dir)) e.preventDefault();
+  });
+  addEventListener("resize", () => {
+    if (
+      T() &&
+      !busy &&
+      !tp &&
+      rest !== null &&
+      scrollY <= max(T()) + 1 &&
+      Math.abs((scrollY / max(T())) * END - rest) < 0.2
+    )
+      scrollTo({ top: (rest / END) * max(T()), behavior: "instant" });
+  });
+  // 下の文から流れて入ってきた時や、右のバーを動かした時も、いちばん近い項目で止まる
+  // 下の文から勢いよく戻ってきた時は、旅の「おわり」でぴたりと止める（勢いのまま何場面も飛ばさない）
+  let idle = 0,
+    py = scrollY,
+    below = false,
+    walled = false,
+    wt = 0;
+  function wall(v) {
+    clearTimeout(wt);
+    if (!walled && !v) return;
+    if (v) {
+      walled = true;
+      document.documentElement.style.overflowY = "hidden";
+      scrollTo({ top: max(T()), behavior: "instant" });
+      py = max(T());
+      rest = END;
+    }
+    if (!finger)
+      wt = setTimeout(() => {
+        walled = false;
+        document.documentElement.style.overflowY = "";
+      }, 140); // 勢いが消えるまで
+  }
+  addEventListener(
+    "scroll",
+    () => {
+      const m = T() && max(T());
+      py = scrollY;
+      if (walled) {
+        if (Math.abs(py - m) > 1) wall(true);
+        return;
+      }
+      if (m && !calm && !busy && !tp && byTouch && below && py < m - 1) {
+        below = false;
+        return wall(true);
+      }
+      if (py > m + 1) below = true;
+      else if (py < m - 1) below = false;
+      clearTimeout(idle);
+      idle = setTimeout(() => {
+        if (busy || tp || calm || !T() || scrollY >= max(T()) - 1) return;
+        const x = where(),
+          to = STOPS.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a));
+        if (Math.abs(to - x) > 0.002) go(to, { ms: 520 });
+      }, 170);
+    },
+    { passive: true },
+  );
+  // ---------- 上のメニュー ----------
+  const menus = [...document.querySelectorAll(".hm")],
+    phoneMenu = document.querySelector(".hsp");
+  const setOpen = (menu, on) => {
+    menu.classList.toggle("open", on);
+    menu.firstElementChild.setAttribute("aria-expanded", String(on));
+  };
+  const closeMenus = (keep) =>
+    menus.forEach((menu) => {
+      if (menu !== keep && menu.classList.contains("open")) setOpen(menu, false);
+    });
+  const openMenu = (menu, on) => {
+    closeMenus(menu);
+    setOpen(menu, on);
+  };
+  menus.forEach((menu) => {
+    let timer;
+    menu.addEventListener("pointerenter", (e) => {
+      if (e.pointerType === "mouse") {
+        clearTimeout(timer);
+        openMenu(menu, true);
+      }
+    });
+    menu.addEventListener("pointerleave", (e) => {
+      if (e.pointerType === "mouse") timer = setTimeout(() => openMenu(menu, false), 180);
+    });
+    // マウスは乗せた時に開いているので、押しても閉じない。指とキーボードは、押すたびに開け閉めする
+    menu.firstElementChild.addEventListener("click", (e) =>
+      openMenu(menu, e.detail && matchMedia("(hover:hover)").matches ? true : !menu.classList.contains("open")),
+    );
+    menu.addEventListener("focusout", (e) => {
+      if (!menu.contains(e.relatedTarget)) openMenu(menu, false);
+    });
+  });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".hm")) closeMenus();
+    if (e.target.closest(".hmenu a,.hsp a")) {
+      closeMenus();
+      phoneMenu.open = false;
+      document.activeElement.blur();
+    } else if (phoneMenu.open && !e.target.closest(".hsp")) phoneMenu.open = false;
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    closeMenus();
+    if (phoneMenu.open) {
+      phoneMenu.open = false;
+      phoneMenu.firstElementChild.focus();
+    }
+  });
+})();

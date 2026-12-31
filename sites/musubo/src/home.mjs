@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
-import { escapeHtml as e } from "./shared.mjs";
-import { faqData, newsData } from "./content.mjs";
+import { escapeHtml as e } from "./escape.mjs";
+import { faqData, jobs, kinds, newsData, price } from "./content.mjs";
+import { kindNote, siteHeader } from "./header.mjs";
 
 // トップページ（3D）。動く絵は /assets/home3d/home3d.js が描く。文・よくある質問・ニュースは
 // ここで組み立てるので、3Dが動かない端末やスクリプトを切った端末でも読める。
@@ -40,10 +41,36 @@ function newsArticles() {
     .join("\n    ");
 }
 
+const kindButtons = () =>
+  kinds
+    .map((kind) => `<li><button type="button" data-go="${kind.at}" aria-pressed="false"><b>${e(kind.name)}</b><small>${kindNote(kind)}</small></button></li>`)
+    .join("");
+
+function jobButton(name) {
+  const job = jobs.find((item) => item.name === name);
+  if (!job) throw new Error(`できることの一覧にありません：${name}`);
+  return `<button type="button" data-go="${job.at}">${e(name)}</button>`;
+}
+
+const yen = (value) => value.toLocaleString("ja-JP");
+const prices = {
+  FIRST: yen(price.firstLine),
+  NEXT: yen(price.secondToFifthLine),
+  NEXT_TWO: yen(price.secondToFifthLine * 2),
+  HQ: yen(price.headquarters),
+  EXTRA: yen(price.extraFriends),
+  FRIENDS: yen(price.friends),
+  THREE: yen(price.firstLine + price.secondToFifthLine * 2 + price.headquarters),
+};
+
 export function home(config, production) {
   const app = production ? config.productionAppOrigin : config.stagingAppOrigin;
   const html = template
+    .replace("{{HEADER}}", siteHeader(e(app), { top: true }))
     .replaceAll("{{APP}}", e(app))
+    .replace("{{KINDS}}", kindButtons())
+    .replace(/\{\{JOB:([^}]+)\}\}/g, (_, name) => jobButton(name))
+    .replace(/\{\{PRICE_([A-Z_]+)\}\}/g, (_, key) => prices[key])
     .replace("{{FAQ}}", faqItems())
     .replace("{{NEWS}}", newsRows())
     .replace("{{NEWS_FULL}}", newsArticles())
