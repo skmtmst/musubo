@@ -3,6 +3,7 @@ import { jstCalendar as japanCalendar } from '@/lib/jst-datetime'
  * 来店スタンプ（V8 w4SBbv）の見せ方の決まり。画面から切り離した純粋な関数だけを置く（試験は display.test.ts）。
  * 設定の形は @line-crm/shared の VisitStampSettings（サーバと同じ）。ここで形を変えない。
  */
+import { withHonorific } from '@line-crm/shared'
 import type { VisitStampEntry, VisitStampMultiplier, VisitStampReward, VisitStampSettings } from '@line-crm/shared'
 import { formatDate as polishFormatDate } from '@/lib/format'
 
@@ -231,7 +232,7 @@ export function manualReasonText(reason: ManualReason, memo: string): string {
 /** 友だちの見せ方。氏名（友だち情報の name）があれば「氏名（LINE：表示名）」、無ければ表示名だけ。 */
 export function friendNames(friend: { displayName?: string | null; metadata?: Record<string, unknown> | null }): { name: string; line: string | null } {
   const meta = friend.metadata?.name ?? friend.metadata?.氏名
-  const display = friend.displayName?.trim() || '名前なし'
+  const display = friend.displayName?.trim() || 'お名前未登録'
   return typeof meta === 'string' && meta.trim() ? { name: meta.trim(), line: display } : { name: display, line: null }
 }
 
@@ -337,4 +338,9 @@ function placementDetail(grantedTo: ReadonlyArray<GrantPlacement>): string {
     }
     return `${cardPrefix}${p.ordinal}枚目に${p.count}個`
   }).join('、') + '。'
+}
+
+/** 未登録の名前には敬称を付けず、氏名があれば敬称を付ける。 */
+export function friendHonorific(name: string | null | undefined): string {
+  return name === 'お名前未登録' ? name : withHonorific(name) || 'お名前未登録'
 }

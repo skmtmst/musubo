@@ -8,8 +8,8 @@ export type Honorific = 'さん' | '様' | 'さま'
 
 const ENDS_WITH_HONORIFIC = /(?:さん|様|さま)$/
 
-export function withHonorific(name: string, honorific: Honorific = 'さん', { space = false }: { space?: boolean } = {}): string {
-  const trimmed = name.trim()
+export function withHonorific(name: string | null | undefined, honorific: Honorific = 'さん', { space = false }: { space?: boolean } = {}): string {
+  const trimmed = name?.trim() ?? ''
   if (!trimmed || ENDS_WITH_HONORIFIC.test(trimmed)) return trimmed
   return `${trimmed}${space ? ' ' : ''}${honorific}`
 }

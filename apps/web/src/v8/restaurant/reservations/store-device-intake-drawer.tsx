@@ -942,7 +942,7 @@ export default function StoreDeviceIntakeDrawer({
                         <div className={styles.friendCardTitle}>
                           {picked ? <Check size={15} aria-hidden="true" /> : null}
                           <span>
-                            {`${withHonorific(friend.name, 'さま', { space: true })}（LINE連携${picked && selectedFriendVisits !== null ? `・来店${selectedFriendVisits}回` : ''}）`}
+                            {`${(withHonorific(friend.name, 'さま', { space: true }) || 'お名前未登録')}（LINE連携${picked && selectedFriendVisits !== null ? `・来店${selectedFriendVisits}回` : ''}）`}
                           </span>
                         </div>
                         <div className={styles.friendCardMeta}>

@@ -152,7 +152,7 @@ export default function ScheduleDialog({ friendId, friendName, accountId, onClos
       open
       designWidth={520}
       footerAlign="center"
-      title={`${withHonorific(friendName)}に予約して送る`}
+      title={`${(withHonorific(friendName) || 'お名前未登録')}に予約して送る`}
       busy={busy}
       error={error}
       designNode="MyJP7"

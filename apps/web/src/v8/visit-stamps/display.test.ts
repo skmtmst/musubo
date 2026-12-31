@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { VisitStampEntry } from '@line-crm/shared'
-import { defaultSettings, friendLabel, grantPlacementNote, historyRows, legacyRefundOf, manualReasonText, multiplierDetail, multiplierName, previewSlots, rewardNote, settingsProblem, shortDateTime, slotCount, withSlotCount, stackedCap } from './display'
+import { defaultSettings, friendHonorific, friendLabel, grantPlacementNote, historyRows, legacyRefundOf, manualReasonText, multiplierDetail, multiplierName, previewSlots, rewardNote, settingsProblem, shortDateTime, slotCount, withSlotCount, stackedCap } from './display'
 
 const settings = { ...defaultSettings(), rewards: [{ id: 'a', name: 'ドリンク 1杯', stamps: 5 }, { id: 'b', name: 'デザート 1品', stamps: 10 }] }
 const entry = (id: string, kind: string, delta: number, actorId: string | null, reason: string, createdAt: string, originalId: string | null = null): VisitStampEntry =>
@@ -205,4 +205,11 @@ it('省いた名前が同じになるカードは、前と今で見分ける', (
     { cardId: 'a', ordinal: 1, count: 1, current: false, cardName: '来店ありがとう会員・通常' },
     { cardId: 'b', ordinal: 1, count: 2, current: true, cardName: '来店ありがとう会員・特別' },
   ])).toBe('前のカード1枚目に1個、今のカード1枚目に2個。')
+})
+
+it('未登録の氏名は敬称を付けずに表示する', () => {
+  expect(friendLabel({ displayName: null })).toBe('お名前未登録')
+  expect(friendHonorific(friendLabel({ displayName: null }))).toBe('お名前未登録')
+  expect(friendHonorific(null)).toBe('お名前未登録')
+  expect(friendHonorific('花子')).toBe('花子さん')
 })

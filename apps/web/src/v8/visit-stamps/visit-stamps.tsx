@@ -58,7 +58,7 @@ import { CardExpiryFields, CardLookFields, CardRewardFields, CustomerStampCard, 
 import { CurrentCard } from './current-card'
 import { HeldOperationNotice, MilestoneCurrentCard, pendingOperationId } from './milestone-current-card'
 import { holdStampOperation, keyFor, readHeldStampOperations, releaseStampOperation, subscribeHeldStampOperations, type HeldStampOperation, type StampOperationKey } from './held-operation-memory'
-import { withHonorific } from '@line-crm/shared'
+import { friendHonorific as withHonorific } from './display'
 import HistoryTable from './history-table'
 import { LegacyCorrectionDialog } from './milestone-dialogs'
 import type { HistoryRow } from './display'
