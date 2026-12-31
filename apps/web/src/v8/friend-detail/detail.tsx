@@ -1,4 +1,5 @@
 'use client'
+import { FRIEND_PASSES_TAB_LABEL } from '@/lib/friend-detail-labels'
 
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -69,7 +70,7 @@ export const FRIEND_DETAIL_TABS = [
   { key: 'info', label: '情報欄' },
   { key: 'forms', label: '回答フォーム' },
   { key: 'scenario', label: '配信・シナリオ' },
-  { key: 'orders', label: '回数券・月謝' },
+  { key: 'orders', label: FRIEND_PASSES_TAB_LABEL },
   { key: 'reminders', label: 'リマインダ' },
   { key: 'actions', label: 'アクション' },
   { key: 'miles', label: 'マイル' },
