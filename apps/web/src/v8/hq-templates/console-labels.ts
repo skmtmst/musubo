@@ -9,7 +9,10 @@ export const MODE_LABELS: Record<DistributionMode, string> = { create: '新し�
 
 const STORE_LIST_HREFS: Record<TemplateType, string> = { tag: '/tags', template: '/templates', rich_menu: '/rich-menus', form: '/form-submissions', scenario: '/scenarios' }
 const STORE_TEMPLATE_HREFS: Record<TemplateKind, string> = { message: '/templates', carousel: '/templates?tab=card_message', question: '/templates?tab=question', rich_message: '/templates?tab=rich_message', rich_video: '/templates?tab=rich_video', research: '/templates?tab=research', coupon: '/coupons' }
-/** 配った先のアカウントへ入ったときに開く、配った物が並ぶ一覧。 */
+/** 配った先のアカウントへ入ったときに開く、配った物が並ぶ一覧。知らない種類はテンプレートの一覧。 */
 export function storeListHref(type: TemplateType, definition: TemplateDefinition): string {
-  return type === 'template' && 'template' in definition ? STORE_TEMPLATE_HREFS[templateKind(definition)] : STORE_LIST_HREFS[type]
+  const [hrefs, key]: [Record<string, string>, string] = type === 'template' && 'template' in definition
+    ? [STORE_TEMPLATE_HREFS, templateKind(definition)]
+    : [STORE_LIST_HREFS, type]
+  return Object.hasOwn(hrefs, key) ? hrefs[key] : '/templates'
 }

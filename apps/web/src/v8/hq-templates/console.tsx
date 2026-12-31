@@ -983,7 +983,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
           setTemplates(await hqTemplatesApi.list(type)); await reloadKind()
           setMessage('ひな形を複製しました。')
         }, `${type}:dup:${detail.template.id}`)}
-        onEnterAccount={(accountId) => { setSelectedAccountId(accountId); router.push(storeListHref(type, detail.definition)) }}
+        onEnterAccount={(accountId) => { const href = storeListHref(type, detail.definition); setSelectedAccountId(accountId); router.push(href) }}
         onRemove={canEdit ? () => { setError(''); setRemove(detail.template) } : undefined}
       />
       <ConfirmDialog

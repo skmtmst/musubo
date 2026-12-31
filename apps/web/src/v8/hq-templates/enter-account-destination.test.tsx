@@ -73,6 +73,9 @@ it.each([
   ['カルーセル', asset('card_message'), '/templates?tab=card_message'],
   ['質問', question, '/templates?tab=question'],
   ['クーポン', asset('coupon'), '/coupons'],
+  ['リッチメッセージ', asset('rich_message'), '/templates?tab=rich_message'],
+  ['リッチビデオ', asset('rich_video'), '/templates?tab=rich_video'],
+  ['リサーチ', asset('research'), '/templates?tab=research'],
 ])('%sの詳細から配った先へ入ると、同じ種類の一覧を開く', async (_name, definition, href) => {
   await enterFromList('template', definition, async (link) => {
     fireEvent.click(link.closest('tr')!)
@@ -84,4 +87,12 @@ it.each([
 it('タグの詳細から配った先へ入ると、タグの一覧を開く', async () => {
   await enterFromList('tag', tag, async (link) => { fireEvent.click(link) })
   expect(push).toHaveBeenCalledExactlyOnceWith('/tags')
+})
+
+it.each(['future_kind', 'constructor'])('知らない種類（%s）の詳細から入っても落ちず、テンプレートの一覧を開く', async (kind) => {
+  await enterFromList('template', asset(kind), async (link) => {
+    fireEvent.click(link.closest('tr')!)
+    fireEvent.click(await screen.findByRole('button', { name: '詳細を見る' }))
+  })
+  expect(push).toHaveBeenCalledExactlyOnceWith('/templates')
 })
