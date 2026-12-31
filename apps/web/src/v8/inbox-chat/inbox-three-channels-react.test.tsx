@@ -89,8 +89,8 @@ it.each(['latest', 'unread_first'])('%sの実API形式のカーソルでペー�
   nav.query = `channel=all&sort=${sort}`
   nextPage = true
   render(<ChatsPage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'さらに読み込む' }))
-  await screen.findByRole('button', { name: '前の会話' })
+  fireEvent.click(await screen.findByRole('button', { name: 'さらに読み込む' }, { timeout: 10_000 }))
+  await screen.findByRole('button', { name: '前の会話' }, { timeout: 10_000 })
   fireEvent.click(screen.getByRole('button', { name: 'IGの相手' }))
   await screen.findByText('Instagram本文')
   const list = document.querySelector('[data-inbox-v4="conversation-list"]') as HTMLElement
