@@ -100,6 +100,11 @@ export async function syncBillingInvoices(
   const started = Date.now();
   const now = input.now ?? new Date();
   const syncedAt = toJstString(now);
+  if (!input.tenantId && input.since <= historyStart(now)) {
+    await env.DB.prepare(`INSERT INTO platform_settings(key,value,updated_by,updated_at)
+      VALUES ('billing_invoices_periods_sync_started_at',?,'system',?)
+      ON CONFLICT(key) DO NOTHING`).bind(syncedAt, syncedAt).run();
+  }
   const sinceSeconds = Math.floor(input.since.getTime() / 1000);
   const allTenants = await listBillingSyncTenants(env.DB, DEFAULT_TENANT_ID);
   const tenants = input.tenantId ? allTenants.filter((tenant) => tenant.id === input.tenantId) : allTenants;
@@ -173,4 +178,14 @@ export async function syncBillingInvoicesDaily(
     ? new Date(new Date(last).getTime() - 7 * DAY_SECONDS * 1000)
     : historyStart(now);
   return syncBillingInvoices(env, { since, now });
+}
+
+/** 初回の利用期間同期を、失敗時は1時間あけて試す。 */
+export async function syncBillingInvoicePeriodsIfNeeded(env: BillingInvoiceSyncEnv, now = new Date()): Promise<void> {
+  if (!env.STRIPE_SECRET_KEY) return;
+  if (await getPlatformSetting(env.DB, BILLING_INVOICES_PERIODS_SYNCED_KEY)) return;
+  const attempted = await getPlatformSetting(env.DB, 'billing_invoices_periods_sync_attempted_at');
+  if (attempted && now.getTime() - new Date(attempted).getTime() < 3_600_000) return;
+  await setPlatformSetting(env.DB, 'billing_invoices_periods_sync_attempted_at', toJstString(now), 'system');
+  await syncBillingInvoicesDaily(env, now);
 }

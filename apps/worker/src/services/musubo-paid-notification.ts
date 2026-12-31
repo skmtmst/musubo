@@ -103,9 +103,10 @@ export async function deliverMusuboPaidNotice(env: WorkerBindings, invoiceId: st
 export async function sweepMusuboPaidNotices(env: WorkerBindings, now = new Date()): Promise<{ checked: number; failed: number }> {
   const periodsSyncedAt = await getPlatformSetting(env.DB, BILLING_INVOICES_PERIODS_SYNCED_KEY);
   if (!periodsSyncedAt) return { checked: 0, failed: 0 };
+  const periodsStartedAt = await getPlatformSetting(env.DB, 'billing_invoices_periods_sync_started_at') ?? periodsSyncedAt;
   const rows = await env.DB.prepare(`${PAID_SQL} AND julianday(bi.paid_at)>=MAX(julianday(?),julianday(?))
       AND NOT EXISTS (SELECT 1 FROM billing_events e WHERE e.id='notice:paid:'||bi.id)
-    ORDER BY julianday(bi.paid_at) LIMIT ?`).bind(new Date(now.getTime() - WINDOW_MS).toISOString(), periodsSyncedAt, PAGE_SIZE).all<PaidRow>();
+    ORDER BY julianday(bi.paid_at) LIMIT ?`).bind(new Date(now.getTime() - WINDOW_MS).toISOString(), periodsStartedAt, PAGE_SIZE).all<PaidRow>();
   let failed = 0;
   for (const row of rows.results ?? []) {
     try { if (!await deliverMusuboPaidNotice(env, row.id)) failed += 1; }

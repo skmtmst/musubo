@@ -57,6 +57,7 @@ const processors = vi.hoisted(() => Object.fromEntries([
   "runExpirer",
   "runEventBookingExpirer",
   "syncBillingInvoicesDaily",
+  "syncBillingInvoicePeriodsIfNeeded",
   "deleteExpiredRestaurantRawEmails",
   "expireHeldReservationEmails",
   "processGoogleBusinessDailyMetrics",
@@ -125,6 +126,7 @@ vi.mock('./services/ban-monitor.js',async original=>({
 vi.mock('./services/billing-invoices-sync.js',async original=>({
   ...await original<Record<string,unknown>>(),
   syncBillingInvoicesDaily:processors.syncBillingInvoicesDaily,
+  syncBillingInvoicePeriodsIfNeeded:processors.syncBillingInvoicePeriodsIfNeeded,
 }));
 vi.mock('./services/event-booking-expirer.js',async original=>({
   ...await original<Record<string,unknown>>(),
@@ -229,6 +231,7 @@ const processorCases = [
   ["booking expirer", "runExpirer", "sixHourlyHeavy"],
   ["event booking expirer", "runEventBookingExpirer", "sixHourlyHeavy"],
   ["billing invoice sync", "syncBillingInvoicesDaily", "sixHourlyHeavy"],
+  ["billing invoice sync", "syncBillingInvoicePeriodsIfNeeded", "frequentHeavy"],
   ["restaurant raw mail retention", "deleteExpiredRestaurantRawEmails", "sixHourlyHeavy"],
   ["restaurant held email retention", "expireHeldReservationEmails", "frequentHeavy"],
   ["google business metrics", "processGoogleBusinessDailyMetrics", "sixHourlyHeavy"],

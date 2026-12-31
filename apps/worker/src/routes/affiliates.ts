@@ -409,6 +409,12 @@ affiliates.post('/api/affiliate-payments/:id/confirm', requireRole('owner', 'adm
     if (result.kind === 'not_found') {
       return c.json({ success: false, error: '支払い情報が見つかりません' }, 404);
     }
+    if (result.kind === 'carry_pending') {
+      return c.json({ success: false, code: 'SETTLEMENT_CARRY_PENDING', error: '前に締めた報酬の差し引きが残っています。「月次で締める」から確定してください。' }, 409);
+    }
+    if (result.kind === 'rewards_unsynced') {
+      return c.json({ success: false, code: 'SETTLEMENT_REWARDS_UNSYNCED', error: '報酬の記録を確かめています。少し待ってから、もう一度お試しください。' }, 409);
+    }
     if (result.kind === 'empty') {
       return c.json({ success: false, code: 'NOTHING_TO_SETTLE', error: '確定できる報酬はありません' }, 409);
     }
