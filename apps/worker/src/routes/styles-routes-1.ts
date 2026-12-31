@@ -96,7 +96,7 @@ styles.get(base, async (c) => {
         recommended: key === 'payment' ? false : true,
         modes: ['configured', 'later', 'manual'],
       })),
-      warnings: await styleWarnings(c.env.DB, id),
+      warnings: await styleWarnings(c.env.DB, id, p),
     },
   });
 });
