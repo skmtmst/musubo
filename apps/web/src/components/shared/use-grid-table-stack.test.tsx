@@ -32,7 +32,7 @@ function renderTable(nameWidth: number, presentation?: 'metrics') {
   const { container } = render(
     <GridTable label="対応が要るもの" presentation={presentation} design={{ columns: 'minmax(0, 1fr) 120px 28px', gap: '16px', rowPadding: '0 24px', fontSize: '14px' }}>
       <GridHeadRow><GridCell role="columnheader">アカウント</GridCell><GridCell role="columnheader">件数</GridCell><GridCell role="columnheader" actionHeader>操作</GridCell></GridHeadRow>
-      <GridRow><GridCell>然 渋谷店</GridCell><GridCell>3 件</GridCell><GridCell>…</GridCell></GridRow>
+      <GridRow><GridCell>見本 渋谷店</GridCell><GridCell>3 件</GridCell><GridCell>…</GridCell></GridRow>
     </GridTable>,
   )
   return container.querySelector<HTMLElement>('[role="table"]')!
