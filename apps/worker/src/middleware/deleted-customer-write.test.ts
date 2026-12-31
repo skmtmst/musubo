@@ -54,7 +54,7 @@ it('画像と署名受信の本文を共通入口で複製しない',async()=>{
  const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',async c=>c.text(await c.req.text()));
  const clone=vi.spyOn(Request.prototype,'clone');
  try{
-  for(const [path,type] of [['/api/upload','image/png'],['/api/integrations/stripe/webhook','application/json'],['/api/integrations/eccube/events','application/json'],['/api/integrations/eccube/columns', 'application/json'],['/api/integrations/eccube/coupon-usages', 'application/json'],['/api/integrations/slack/events', 'application/json'],['/api/integrations/slack/actions', 'application/json'],['/api/integrations/codex-slack/events', 'application/json'],['/api/integrations/ai-loop/reports', 'application/json'],['/api/integrations/ig-harness/engagement', 'application/json'],['/api/ec/events', 'application/json'],['/api/booking/stripe-test/webhook', 'application/json'],['/api/booking/pass-payments/webhook', 'application/json'],['/api/liff/booking/setup-webhook', 'application/json'],['/api/hq/billing/webhook', 'application/json'],['/api/instagram/webhook', 'application/json'],['/api/meet-callback', 'application/json'],['/api/internal/deployments/events', 'application/json'],['/api/conversions/ingest/example','application/json'],['/api/webhooks/incoming/example/receive','application/json'],['/api/booking/payments/webhook/stripe','application/json'],['/api/restaurant-test/delivery/webhooks/example','application/json']]){
+  for(const [path,type] of [['/api/upload','image/png'],['/api/integrations/stripe/webhook','application/json'],['/api/integrations/eccube/events','application/json'],['/api/integrations/eccube/columns', 'application/json'],['/api/integrations/eccube/coupon-usages', 'application/json'],['/api/integrations/slack/events', 'application/json'],['/api/integrations/slack/actions', 'application/json'],['/api/integrations/codex-slack/events', 'application/json'],['/api/integrations/ai-loop/reports', 'application/json'],['/api/integrations/ig-harness/engagement', 'application/json'],['/api/ec/events', 'application/json'],['/api/shopping/webhooks', 'application/json'],['/api/booking/stripe-test/webhook', 'application/json'],['/api/booking/pass-payments/webhook', 'application/json'],['/api/liff/booking/setup-webhook', 'application/json'],['/api/hq/billing/webhook', 'application/json'],['/api/instagram/webhook', 'application/json'],['/api/meet-callback', 'application/json'],['/api/internal/deployments/events', 'application/json'],['/api/conversions/ingest/example','application/json'],['/api/webhooks/incoming/example/receive','application/json'],['/api/booking/payments/webhook/stripe','application/json'],['/api/restaurant-test/delivery/webhooks/example','application/json']]){
    const body=' {"emoji":"😀"} ';
    const response=await app.request(path,{method:'POST',headers:{'content-type':type,'content-length':String(100*1024*1024)},body});
    expect(response.status).toBe(200);expect(await response.text()).toBe(body);
@@ -92,4 +92,12 @@ it('見出しのないJSONバイトでも内部顧客への操作を拒否する
  const app=new Hono<Env>();let writes=0;app.use('*',deletedCustomerWriteBoundary);app.post('*',c=>{writes++;return c.json({ok:true})});
  const response=await app.request('/api/action',{method:'POST',body:new TextEncoder().encode('{"friendId":"deleted-customer:a"}')});
  expect(response.status).toBe(404);expect(writes).toBe(0);
+});
+
+it('ショッピングの署名付きの知らせは、購入者が書いた文字や先頭の印に関わらず、バイトのまま受け口へ渡す',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);
+ app.post('/api/shopping/webhooks',async c=>new Response(await c.req.arrayBuffer()));
+ const bytes=new Uint8Array([239,187,191,...new TextEncoder().encode('{"note_attributes":[{"to":"deleted-customer:x"}]}')]);
+ const response=await app.request('/api/shopping/webhooks',{method:'POST',headers:{'content-type':'application/json'},body:bytes});
+ expect(response.status).toBe(200);expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
 });

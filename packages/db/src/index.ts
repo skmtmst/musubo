@@ -1191,7 +1191,7 @@ export type {
   PurgeCycleBreak, PurgeKeptRowRule, R2KeyColumn, RetentionCategory, RetentionForeignKey, RetentionScope, RetentionTable,
 } from './data-retention-tables';
 export {
-  BILLING_INVOICES_LAST_SYNCED_KEY, billingRevenueTotals, countBillingInvoices, latestPaidBillingInvoices, listBillingSyncTenants, prepareBillingInvoice,
+  BILLING_INVOICES_LAST_SYNCED_KEY, BILLING_INVOICES_PERIODS_SYNCED_KEY, billingRevenueTotals, countBillingInvoices, latestPaidBillingInvoices, listBillingSyncTenants, prepareBillingInvoice,
   updateBillingInvoiceRefund, upsertBillingInvoice,
 } from './billing-invoices';
 export type {

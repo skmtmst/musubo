@@ -2,6 +2,8 @@ import type { BillingWriteCondition } from './tenant-billing.js';
 import { jstNow } from './utils.js';
 
 export const BILLING_INVOICES_LAST_SYNCED_KEY = 'billing_invoices_last_synced_at';
+/** 過去12か月の請求を、明細の利用期間で保存し終えた時刻。これより前の記録は期間の終わりが正しいとは限らない。 */
+export const BILLING_INVOICES_PERIODS_SYNCED_KEY = 'billing_invoices_periods_synced_at';
 
 export type BillingInvoiceInterval = 'month' | 'year';
 

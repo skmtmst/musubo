@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DetailContent, DetailSection, DetailFields } from '@/components/shared/detail-content'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { Check, Landmark, X } from 'lucide-react'
-import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
+import { describeApiFailure, japaneseDetailOf, isApiErrorInstance } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
@@ -608,6 +608,10 @@ export function AffiliatePaymentConfirmDialog({
       if (left()) return
       if (held?.unsure) {
         setError('送り直しを受け付けてもらえませんでした。先に送った確定が済んだかは、まだ分かりません。')
+        return
+      }
+      if (isApiErrorInstance(saveFailure) && ['SETTLEMENT_CARRY_PENDING', 'SETTLEMENT_REWARDS_UNSYNCED'].includes(saveFailure.code ?? '')) {
+        setError(japaneseDetailOf(saveFailure) || '確定できませんでした。「月次で締める」から確かめてください。')
         return
       }
       const fieldFailure = saveErrors.capture(saveFailure)

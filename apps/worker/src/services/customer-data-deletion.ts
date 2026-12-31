@@ -6,6 +6,7 @@ import { anonymizeAffiliates } from './affiliate-anonymization.js';
 import { CUSTOMER_REWARD_TABLES, customerRewardConditions, preserveCustomerRewards } from './customer-reward-preservation.js';
 import { isDeletedCustomerId, liveCustomerCondition } from '@line-crm/db';
 import {stampCustomerDeletion} from './visit-stamp-customer-deletion.js';
+import { SHOPPING_FEE_PENDING_SQL } from '../features/shopping/index.js';
 import { restaurantPaymentDeletionBlocked, restaurantPaymentDeletionFence } from './restaurant-payment-redaction.js';
 import { auditEventStatement, RETENTION_R2_KEY_COLUMNS, type FriendIdentityColumn } from '@line-crm/db';
 import relations from './customer-data-relations.json';
@@ -157,6 +158,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       if(!columns.some(column=>column.name==='customer_redacted_at')) throw new DeletionFailure(409,'deletion_schema_approval_required');
     }
     for (const accountId of bookingAccounts) if(await db.prepare(restaurantPaymentDeletionBlocked).bind(accountId,target.id).first()) throw new DeletionFailure(409,'deletion_restaurant_payment_pending');
+    if (await db.prepare(SHOPPING_FEE_PENDING_SQL).bind(target.id).first()) throw new DeletionFailure(409, 'deletion_shopping_fee_pending');
     for (const [table, refs] of Object.entries(protectedGraph)) {
       const columns = (await db.prepare(`PRAGMA table_info(${q(table)})`).all<{ name: string; notnull: number }>()).results;
       const foreignKeys = (await db.prepare(`PRAGMA foreign_key_list(${q(table)})`).all<{ from: string; table: string; on_delete: string }>()).results;
@@ -270,6 +272,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       for(const check of unclassifiedChecks) statements.push(guard(`NOT EXISTS (${check})`,[target.id,target.lineUserId ?? '']));
       for (const sql of customerWebhookRedactions(scopeJson)) statements.push(db.prepare(sql).bind(target.id,target.lineUserId ?? ''));
       for (const accountId of bookingAccounts) statements.push(restaurantPaymentDeletionFence(db,accountId,target.id));
+      statements.push(guard(`NOT EXISTS (${SHOPPING_FEE_PENDING_SQL})`, [target.id]));
       statements.push(guard('EXISTS(SELECT 1 FROM affiliates WHERE friend_id=?) = ?', [target.id, deletingAffiliate ? 1 : 0]));
       statements.push(guard(`NOT EXISTS (SELECT 1 FROM friends WHERE id<>?1 AND ${identityColumn}=?2 AND line_account_id IN (SELECT value FROM json_each(${scopeJson})))`, [target.id,target.lineUserId ?? '']));
       statements.push(guard(`NOT EXISTS (SELECT 1 FROM account_handover_moves m JOIN line_accounts src ON src.id=m.from_account_id JOIN line_accounts dst ON dst.id=m.to_account_id JOIN line_accounts current ON current.id=?3
@@ -403,6 +406,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
     if(/restaurant_payment_(operation_required|deletion_pending)/.test(String(error))) throw new DeletionFailure(409,'deletion_restaurant_payment_pending');
     if(error instanceof DeletionFailure && error.status===409) throw error;
     if(target.kind==='friend_data'&&await db.prepare(restaurantPaymentDeletionBlocked).bind(target.accountId,target.id).first().catch(()=>null))throw new DeletionFailure(409,'deletion_restaurant_payment_pending');
+    if(target.kind==='friend_data'&&await db.prepare(SHOPPING_FEE_PENDING_SQL).bind(target.id).first().catch(()=>null))throw new DeletionFailure(409,'deletion_shopping_fee_pending');
     throw new DeletionFailure(503, 'deletion_retry_required');
   }
 }

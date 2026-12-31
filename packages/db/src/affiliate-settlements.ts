@@ -1,4 +1,4 @@
-import { carryLineStatement, conversionLineSql, type CarryLine } from './affiliate-settlement-carry.js';
+import { SETTLEMENT_CARRIES_SQL, carryLineStatement, conversionLineSql, type CarryLine } from './affiliate-settlement-carry.js';
 import { needsTransfer } from './affiliate-transfer.js';
 import { hasConversionApprovalRevision } from './conversion-approval-revision.js';
 import { sqlIdSet } from './id-queries.js';
@@ -1001,7 +1001,26 @@ export async function previewAffiliateSettlement(
 
 export type ConfirmAffiliateSettlementResult =
   | { kind: 'created' | 'duplicate'; settlementId: string; amount: number; conversionCount: number; closedAt: string; targetVersion: string }
-  | { kind: 'not_found' | 'empty' | 'changed' | 'idempotency_conflict' };
+  | { kind: 'not_found' | 'empty' | 'changed' | 'idempotency_conflict' | 'carry_pending' | 'rewards_unsynced' };
+
+const individualSettlementBlockSql = `SELECT CASE
+  WHEN EXISTS (SELECT 1 FROM affiliates WHERE id = ? AND tenant_id = ? AND line_account_id = ?
+    AND substr(code,1,18)='deleted-affiliate:') THEN 'rewards_unsynced'
+  WHEN EXISTS (SELECT 1 FROM (${SETTLEMENT_CARRIES_SQL}) carry WHERE carry.affiliate_id = ?) THEN 'carry_pending'
+  WHEN EXISTS (SELECT 1 ${UNSYNCED_REWARDS_SQL} AND credit.affiliate_id = ?) THEN 'rewards_unsynced'
+  ELSE NULL END AS reason`;
+
+function individualSettlementBlockBinds(input: { affiliateId: string; tenantId: string; lineAccountId: string }): string[] {
+  return [input.affiliateId, input.tenantId, input.lineAccountId,
+    input.tenantId, input.lineAccountId, input.affiliateId,
+    input.tenantId, input.lineAccountId, input.affiliateId];
+}
+
+async function individualSettlementBlock(db: D1Database, input: { affiliateId: string; tenantId: string; lineAccountId: string }) {
+  const row = await db.prepare(individualSettlementBlockSql).bind(...individualSettlementBlockBinds(input))
+    .first<{ reason: 'carry_pending' | 'rewards_unsynced' | null }>();
+  return row?.reason ?? null;
+}
 
 export async function confirmAffiliateSettlement(
   db: D1Database,
@@ -1028,6 +1047,8 @@ export async function confirmAffiliateSettlement(
   const existing = await findSettledByKey(db, input);
   if (existing) return existing;
 
+  const blocked = await individualSettlementBlock(db, input);
+  if (blocked) return { kind: blocked };
   if (!preview) return { kind: 'not_found' };
   if (preview.entries.length === 0) return { kind: 'empty' };
   if (preview.targetVersion !== input.expectedTargetVersion || preview.amount !== input.expectedAmount) return { kind: 'changed' };
@@ -1039,7 +1060,8 @@ export async function confirmAffiliateSettlement(
          (id, organization_id, line_account_id, affiliate_id, period_from, period_to,
           timezone, currency, total_amount_minor, state, closed_by, version,
           idempotency_key, closed_at, created_at, request_fingerprint)
-       VALUES (?, ?, ?, ?, ?, ?, 'Asia/Tokyo', 'JPY', ?, 'partial', ?, 1, ?, ?, ?, ?)`,
+       SELECT ?, ?, ?, ?, ?, ?, 'Asia/Tokyo', 'JPY', ?, 'partial', ?, 1, ?, ?, ?, ?
+        WHERE (${individualSettlementBlockSql}) IS NULL`,
     ).bind(
       settlementId,
       input.tenantId,
@@ -1053,6 +1075,7 @@ export async function confirmAffiliateSettlement(
       now,
       now,
       preview.targetVersion,
+      ...individualSettlementBlockBinds(input),
     ),
   ];
 
@@ -1096,7 +1119,7 @@ export async function confirmAffiliateSettlement(
   }
   // fenceが1件でも落ちていれば、この確定は同じトランザクションで巻き戻り
   // headerごと消えている。金額を保証できないので確定にはしない。
-  if (!await settlementSurvived(db, settlementId)) return { kind: 'changed' };
+  if (!await settlementSurvived(db, settlementId)) return { kind: await individualSettlementBlock(db, input) ?? 'changed' };
   return {
     kind: 'created',
     settlementId,

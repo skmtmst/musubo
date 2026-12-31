@@ -36,9 +36,9 @@ function contract(patch: { interval?: 'month' | 'year'; friends?: number; discou
     VALUES ('line-1',?,'active','2026-01-01',?,?,'2026-01-01')`).run(DEFAULT_TENANT_ID, patch.friends ?? 100, day(-1));
 }
 const invoice = (id: string, subscription: string, amount: number, status = 'paid', created = day(-28)) => fixture.raw
-  .prepare(`INSERT INTO billing_invoices (id,tenant_id,stripe_customer_id,subscription_id,status,amount_due,amount_paid,paid_at,synced_at,created_at)
-    VALUES (?,?,'cus_1',?,?,?,?,?,?,?)`).run(id, DEFAULT_TENANT_ID, subscription, status, amount, status === 'paid' ? amount : 0,
-    status === 'paid' ? `${created}T00:00:00Z` : null, created, created);
+  .prepare(`INSERT INTO billing_invoices (id,tenant_id,stripe_customer_id,subscription_id,status,amount_due,amount_paid,paid_at,synced_at,created_at,period_start,period_end)
+    VALUES (?,?,'cus_1',?,?,?,?,?,?,?,?,?)`).run(id, DEFAULT_TENANT_ID, subscription, status, amount, status === 'paid' ? amount : 0,
+    status === 'paid' ? `${created}T00:00:00Z` : null, created, created, `${created}T00:00:00Z`, new Date(Date.parse(created) + 30 * 86_400_000).toISOString());
 const failed = (invoiceId: string, daysAgo: number) => fixture.raw
   .prepare("INSERT INTO billing_events (id,type,tenant_id,summary,received_at) VALUES (?,'invoice.payment_failed',?,?,?)")
   .run(`evt_${invoiceId}`, DEFAULT_TENANT_ID, JSON.stringify({ state: 'completed', subjectId: invoiceId,
