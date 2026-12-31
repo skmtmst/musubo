@@ -494,11 +494,11 @@ const CAM = [
   [0.94, [0, -5.0, 1.45], [0, 0, 1.22]],        // むすぼんの目の前まで下りてくる
   [1.0, [0, -5.0, 1.45], [0, 0, 1.22]],
 ];
-let portrait = false, vw = 1, vh = 1;
+let portrait = false, vw = 1, vh = 1, dirty = true, below = false; // dirty：大きさを変えた直後は絵が消えているので、必ず描き直す
 function resize() {
   vw = canvas.clientWidth; vh = canvas.clientHeight;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
-  renderer.setSize(vw, vh, false);
+  renderer.setSize(vw, vh, false); dirty = true;
   camera.aspect = vw / vh; portrait = vw / vh < 0.9;
   camera.fov = portrait ? 46 : 32;
   camera.updateProjectionMatrix();
@@ -532,7 +532,7 @@ let prevH = 0, prevAir = false, readyAt = 0, lowFps = 0, dprCap = 2;
 let target = 0, along = 0, prog = 0, lastS = 0, speed = 0, yaw = 0, last = performance.now(), frames = 0, fpsT = 0, clock = 0, ready = false, forced = null;
 const trackEl = document.getElementById("track");
 let reading = -1e9, covered = false; // 旅のあとの「よくある質問」が画面をおおったら、3Dは描かない
-const readScroll = () => { const j = window.__journey, max = j ? j.max() : trackEl.offsetHeight - vh, y = j ? j.y() : scrollY; target = max > 0 ? cl(y / max) : 0; covered = y > max + vh; if (y > max + 2) reading = performance.now(); };
+const readScroll = () => { const j = window.__journey, max = j ? j.max() : trackEl.offsetHeight - vh, y = j ? j.y() : scrollY; target = max > 0 ? cl(y / max) : 0; covered = y > max + vh; below = max > 0 && y > max + 0.5; if (!below && canvas.style.height) fit(); if (y > max + 2) reading = performance.now(); };
 document.addEventListener("journey", () => readScroll());
 addEventListener("scroll", readScroll, { passive: true });
 const tmp = new THREE.Color(), pv = new THREE.Vector3();
@@ -541,7 +541,7 @@ const angTo = (from, to) => from + ((((to - from + 180) % 360) + 360) % 360) - 1
 function tick(now) {
   if (stopped) return;
   requestAnimationFrame(tick);
-  if (ready && forced === null && (covered || (now - reading < 160 && Math.abs(target * SPAN - along) < 0.002))) { last = now; along = target * SPAN; return; }
+  if (ready && forced === null && !dirty && (covered || (now - reading < 160 && Math.abs(target * SPAN - along) < 0.002))) { last = now; along = target * SPAN; return; }
   const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
   if (!ready) return;
   if (forced !== null) target = forced;
@@ -751,7 +751,7 @@ function tick(now) {
   ui.hint.style.opacity = prog < 0.02 || prog > 0.985 ? "1" : "0"; // 最後にも「つづきがある」合図を出す
   ui.bar.style.transform = `scaleX(${along / SPAN})`;
 
-  signs(dt, clock, rolling ? { x: 9, lit: -1, more: 0, biz: -1, link: act.link } : { x: along, lit: litNow, more: moreNow, biz: act.biz, link: act.link }, camera, vw, vh); ink.render(scene, camera, buddy.over);
+  signs(dt, clock, rolling ? { x: 9, lit: -1, more: 0, biz: -1, link: act.link } : { x: along, lit: litNow, more: moreNow, biz: act.biz, link: act.link }, camera, vw, vh); dirty = false; ink.render(scene, camera, buddy.over);
   frames++;
   if (now - fpsT > 500) {
     const f = (frames * 1000) / (now - fpsT); ui.fps.textContent = `${Math.round(f)} fps`; frames = 0; fpsT = now;
@@ -760,7 +760,13 @@ function tick(now) {
     if (lowFps >= 5 && dprCap > 1.25 && forced === null) { dprCap = dprCap > 2 ? 2 : dprCap > 1.5 ? 1.5 : 1.25; lowFps = 0; resize(); }
   }
 }
-addEventListener("resize", () => { if (canvas.clientWidth !== vw || canvas.clientHeight !== vh) resize(); readScroll(); });
+// スマホの上下の帯が出入りして高さが変わった時：下の文を読んでいる間は絵の大きさを変えず、旅へ戻った時に合わせる
+const fit = () => {
+  canvas.style.height = ""; const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (w === vw && h !== vh && below && Math.abs(h - vh) < 160) canvas.style.height = vh + "px";
+  else if (w !== vw || h !== vh) resize();
+};
+addEventListener("resize", () => { fit(); readScroll(); });
 resize(); readScroll();
 requestAnimationFrame(tick);
 loadMascot().then(() => {

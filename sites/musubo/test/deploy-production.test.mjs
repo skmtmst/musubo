@@ -55,7 +55,7 @@ test("production deploy program is valid bash and scoped to the apex", () => {
   assert.match(script, /started=1\nmkdir -p [^\n]*\/assets\/home3d'[^\n]*\ninstall -m 644 '[^']+\/payload\//);
   assert.equal(legacyPublicFiles.length, 11);
   assert.equal(flatPublicFiles.length, 18);
-  assert.equal(publicFiles.length, 58);
+  assert.equal(publicFiles.length, 59);
   assert.ok(legacyPublicFiles.every((file) => publicFiles.includes(file)));
   assert.ok(!publicFiles.includes(".user.ini"));
   assert.ok(!publicFiles.includes("default_page.png"));

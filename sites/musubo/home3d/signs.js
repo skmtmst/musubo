@@ -104,6 +104,7 @@ function plate([name, sub], seed) {
   c.fillText("準備中", 450, y + 326);
   return cv;
 }
+const isPhone = (k) => k === "phone" || k === "reserve"; // スマホの形の看板
 const load = (src) =>
   new Promise((ok, ng) => {
     const i = new Image();
@@ -125,7 +126,7 @@ const SIGNS = [
   ["broadcasts", 500, 0.745, 92, (o) => o.x > 0.6 && o.x < 0.73 && o.lit === 0],
   ["friends", 500, 0.745, 92, (o) => o.x < 0.73 && o.lit === 1],
   ["chats", 500, 0.745, 92, (o) => o.x < 0.73 && o.lit === 2],
-  ["phone", 214, 0.86, 96, (o) => o.x < 0.75 && o.lit === 3],
+  ["reserve", 214, 0.86, 96, (o) => o.x < 0.75 && o.lit === 3],
   ["posts", 500, 0.745, 92, (o) => o.x > 0.765 && o.x < 0.89 && o.more === 0],
   ["google", 500, 0.745, 92, (o) => o.x > 0.765 && o.x < 0.89 && o.more === 1],
   ["banner", 500, 0.745, 92, (o) => o.x > 0.765 && o.x < 0.89 && o.more === 2],
@@ -138,11 +139,11 @@ export async function makeSigns(over) {
   );
   await Promise.all(
     [...new Set(SIGNS.map((s) => s[0]).filter((k) => typeof k === "string"))].map(async (k) => {
-      imgs[k] = await load(`/assets/home3d/${k}.${k === "phone" ? "png" : "jpg"}`);
+      imgs[k] = await load(`/assets/home3d/${k}.${isPhone(k) ? "png" : "jpg"}`);
     }),
   );
   const list = SIGNS.map(([k, w, cx, top, when], i) => {
-    const cv = typeof k === "string" ? draw(imgs[k], k === "phone", i * 100 + 7) : plate(k, i * 100 + 7),
+    const cv = typeof k === "string" ? draw(imgs[k], isPhone(k), i * 100 + 7) : plate(k, i * 100 + 7),
       tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.NoColorSpace;
     tex.premultiplyAlpha = true;
@@ -179,7 +180,7 @@ export async function makeSigns(over) {
       y: -1,
       v: 0,
       sw: 0,
-      phone: k === "phone",
+      phone: isPhone(k),
     };
   });
   window.__signs = list; // 確認用：看板の動きを外から数える
