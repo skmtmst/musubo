@@ -44,45 +44,22 @@ async function loadHotelCapacity(db: D1Database, params: GetAvailabilityParams, 
     .map(b=>({...b,start:Date.parse(b.starts_at),end:Date.parse(b.block_ends_at)}));
   const menus = new Map<string,{rooms:Set<string>;capacity:number}>();
   for(const row of offers){const m=menus.get(row.id)??{rooms:new Set<string>(),capacity:Math.max(1,row.concurrent_capacity??1)};m.rooms.add(row.staff_id);menus.set(row.id,m);}
-  const allows = (candidate:{staffId:string;menuId:string;start:number;end:number}, count=1) => {
-    const requested=menus.get(candidate.menuId);
-    if(!requested) return true;
-    const overlapping=occupied.filter(b=>b.start<candidate.end&&candidate.start<b.end);
-    const points=[candidate.start,...overlapping.map(b=>b.start).filter(t=>candidate.start<t&&t<candidate.end)];
-    for(const point of points){
-      const active=overlapping.filter(b=>b.start<=point&&point<b.end);
-      for(const [menuId,menu] of menus){
-        if(candidate.staffId===virtualId ? ![...requested.rooms].some(id=>menu.rooms.has(id)) : !menu.rooms.has(candidate.staffId)) continue;
-        const contained=(id:string)=>{const source=menus.get(id);return !!source&&[...source.rooms].every(r=>menu.rooms.has(r));};
-        const unassigned=active.filter(b=>b.staff_id===virtualId&&contained(b.menu_id)).length
-          +(candidate.staffId===virtualId&&contained(candidate.menuId)?count:0);
-        let free=0;
-        for(const room of menu.rooms){
-          if(active.some(b=>b.staff_id===room&&b.menu_id!==menuId)||(candidate.staffId===room&&candidate.menuId!==menuId))continue;
-          free+=Math.max(0,menu.capacity-active.filter(b=>b.staff_id===room&&b.menu_id===menuId).length
-            -(candidate.staffId===room&&candidate.menuId===menuId?count:0));
-        }
-        if(unassigned>free)return false;
-      }
-    }
-    return true;
-  };
-  const unassignedCount = (menuId: string, start: number, end: number) => {
-    const requested = menus.get(menuId);
-    const rows = occupied.filter(b => b.staff_id === virtualId && b.start < end && start < b.end
-      && requested && menus.get(b.menu_id) && [...menus.get(b.menu_id)!.rooms].every(r => requested.rooms.has(r)));
-    return Math.max(0, ...[start, ...rows.map(b => b.start)].filter(t => start <= t && t < end)
-      .map(t => rows.filter(b => b.start <= t && t < b.end).length));
+  const allows = (candidate:{staffId:string;menuId:string;start:number;end:number}, _count=1) => {
+    const requested = menus.get(candidate.menuId);
+    if (!requested) return true;
+    // 旧行・店の手登録が残る間は、関連するプランを満席として保護する。
+    return !occupied.some(row => row.staff_id === virtualId && row.start < candidate.end && candidate.start < row.end
+      && [...(menus.get(row.menu_id)?.rooms ?? [])].some(room => requested.rooms.has(room)));
   };
   const snapshot=await getStoreCapacitySnapshot(db,params.lineAccountId,
     range.start,range.end);
   const storeBookings=occupied.map(b=>({startMs:b.start,endMs:b.end}));
-  return { allows, unassignedCount, bookings: occupied, storeRemaining:(start:number,end:number)=>storeSeatsForSlot(snapshot.windows,storeBookings,start,end).remaining };
+  return { allows, bookings: occupied, storeRemaining:(start:number,end:number)=>storeSeatsForSlot(snapshot.windows,storeBookings,start,end).remaining };
 }
 
 // 客側だけを接続する。未登録店では元の関数へ同じ引数をそのまま渡す。
 export async function hotelAvailability(db: D1Database, params: GetAvailabilityParams,
-  setting: NonNullable<Awaited<ReturnType<typeof readHotelOmakaseSetting>>>, aggregateVirtual = true) {
+  setting: NonNullable<Awaited<ReturnType<typeof readHotelOmakaseSetting>>>, _aggregateVirtual = true) {
   const rooms = await hotelRealRooms(db, params.lineAccountId, params.menuId, setting.omakaseStaffId);
   const virtualRequested = params.staffId === setting.omakaseStaffId && rooms.length > 0;
   const aggregate = virtualRequested;
@@ -92,7 +69,7 @@ export async function hotelAvailability(db: D1Database, params: GetAvailabilityP
   const enabled=switches.some(s=>s.scope_id==='') ? new Set(switches.map(s=>s.scope_id)) : new Set<string>();
   params = {...params, internalBookingRows: capacity.bookings, internalCalendarReadStaffIds:enabled,
     internalStaffDurationMinutes: new Map(rooms.filter(r => r.override_duration_minutes != null).map(r => [r.id, r.override_duration_minutes!]))};
-  const result = await getAvailability(db, rooms.length > 0 ? { ...params, staffId: undefined } : params);
+  const result = await getAvailability(db, aggregate ? { ...params, staffId: undefined } : params);
   const menu = await db.prepare('SELECT duration_minutes, buffer_after_minutes FROM menus WHERE id = ? AND line_account_id = ?')
     .bind(params.menuId, params.lineAccountId).first<{ duration_minutes: number; buffer_after_minutes: number }>();
   const capacityAvailable = capacity.allows;
@@ -133,20 +110,8 @@ export async function hotelAvailability(db: D1Database, params: GetAvailabilityP
     bucket.slots = retained;
     Object.assign(bucket, { daily_prices: dailyPrices });
   }
-  // 部屋未定の占有は、実際に勤務・所要時間を満たす部屋の残数からも差し引く。
-  const realRemaining = new Map<string, number>();
-  for (const bucket of result.by_staff.filter(b => realIds.has(b.staff_id))) {
-    for (const slot of bucket.slots) realRemaining.set(slot.startUtc, (realRemaining.get(slot.startUtc) ?? 0) + slot.remaining);
-  }
-  for (const bucket of result.by_staff.filter(b => realIds.has(b.staff_id))) {
-    bucket.slots = bucket.slots.map(slot => {
-      const count = capacity.unassignedCount(params.menuId, Date.parse(slot.startUtc), Date.parse(slot.endUtc) + (menu?.buffer_after_minutes ?? 0) * 60_000);
-      return (realRemaining.get(slot.startUtc) ?? 0) <= count ? { ...slot, remaining: 0, state: 'full' as const } : slot;
-    }).filter(slot => params.includeFullSlots || slot.remaining > 0);
-  }
   if (aggregate) {
     const virtualBucket = result.by_staff.find(b => b.staff_id === setting.omakaseStaffId);
-    const virtualSlots = new Map(virtualBucket?.slots.map(s => [Date.parse(s.startUtc), s]) ?? []);
     const slots = new Map<string, typeof result.by_staff[number]['slots'][number]>();
     for (const room of result.by_staff.filter(b => realIds.has(b.staff_id))) {
       for (const slot of room.slots) {
@@ -155,6 +120,10 @@ export async function hotelAvailability(db: D1Database, params: GetAvailabilityP
         if (!previous) slots.set(key, { ...slot });
         else {
           previous.remaining = (previous.remaining ?? 1) + (slot.remaining ?? 1);
+          // 空きのある最短の実部屋の終了時刻を、見積と同じ規則で使う。
+          if (slot.remaining > 0 && (previous.remaining === slot.remaining || Date.parse(slot.endUtc) < Date.parse(previous.endUtc))) {
+            previous.end = slot.end; previous.endUtc = slot.endUtc;
+          }
           previous.capacity += slot.capacity;
           if (previous.remaining > 0) previous.state = 'available';
         }
@@ -167,12 +136,13 @@ export async function hotelAvailability(db: D1Database, params: GetAvailabilityP
       slots: [...slots.values()].map(slot => {
         const start = Date.parse(slot.startUtc), end = Date.parse(slot.endUtc) + (menu?.buffer_after_minutes ?? 0) * 60_000;
         let remaining = 0;
-        while (remaining < Math.max(0, (realRemaining.get(slot.startUtc) ?? 0) - capacity.unassignedCount(params.menuId, start, end)) && capacityAvailable({ staffId: setting.omakaseStaffId, menuId: params.menuId, start, end }, remaining + 1)) remaining++;
-        // 印なしの暦と待ちでは、実部屋に加えて仮枠自身の勤務・占有も守る。
-        const virtualSlot = virtualSlots.get(start);
-        remaining=Math.min(remaining,capacity.storeRemaining(start,end),aggregateVirtual ? Infinity : (virtualSlot?.remaining ?? 0));
+        if (capacityAvailable({staffId:setting.omakaseStaffId,menuId:params.menuId,start,end})) remaining=slot.remaining;
+        remaining=Math.min(remaining,capacity.storeRemaining(start,end));
         return { ...slot, remaining, state: remaining > 0 ? 'available' as const : 'full' as const };
       }).filter(slot => params.includeFullSlots || slot.remaining > 0).sort((a, b) => Date.parse(a.startUtc) - Date.parse(b.startUtc)) }];
+  }
+  if (!rooms.length) {
+    for (const bucket of result.by_staff) bucket.slots = params.includeFullSlots ? bucket.slots.map(s=>({...s,remaining:0,state:'full' as const})) : [];
   }
   if (params.staffId && !aggregate) result.by_staff = result.by_staff.filter(b => b.staff_id === params.staffId);
   return result;
@@ -191,6 +161,7 @@ export async function hotelQuote(db: D1Database, input: {
   const automatic = !input.staffId || input.staffId === setting.omakaseStaffId;
   let staffId = input.staffId || setting.omakaseStaffId;
   let requestedUnavailable = false;
+  if (automatic && rooms.length === 0) return { quote: null, requestedUnavailable: true };
   if (automatic && rooms.length > 0) {
     const availability = await hotelAvailability(db, { ...input.availability,
       lineAccountId: accountId, menuId, from: date, to: date,
@@ -208,6 +179,14 @@ export async function hotelQuote(db: D1Database, input: {
       candidates=matching;
     }
     if (!candidates.length) return { quote: null, requestedUnavailable: true };
+    if (!input.expectedStaffId) {
+      const duration = (id:string) => {
+        const slot=availability.by_staff.find(b=>b.staff_id===id)?.slots.find(s=>Date.parse(s.startUtc)===Date.parse(input.startsAt));
+        return slot ? Date.parse(slot.endUtc)-Date.parse(slot.startUtc) : Infinity;
+      };
+      const shortest=Math.min(...candidates.map(r=>duration(r.id)));
+      candidates=candidates.filter(r=>duration(r.id)===shortest);
+    }
     if (input.expectedStaffId && candidates.some(r => r.id === input.expectedStaffId)) staffId = input.expectedStaffId;
     else {
       requestedUnavailable = !!input.expectedStaffId;

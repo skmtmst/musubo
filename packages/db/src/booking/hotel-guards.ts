@@ -63,6 +63,17 @@ export const HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL = `AND NOT EXISTS (
            AND (ctx.exclude_id IS NULL OR id!=ctx.exclude_id)
            AND (ctx.exclude_waitlist_id IS NULL OR COALESCE(waitlist_id,'')!=ctx.exclude_waitlist_id)
        )
+       SELECT 1 FROM occupied legacy
+        WHERE julianday(legacy.starts_at)<julianday(ctx.win_end)
+          AND julianday(legacy.block_ends_at)>julianday(ctx.win_start)
+          AND (legacy.staff_id=ctx.omakase_id OR ctx.target_staff_id=ctx.omakase_id)
+          AND EXISTS (
+            SELECT 1 FROM staff_menus target_offer
+            JOIN staff_menus old_offer ON old_offer.staff_id=target_offer.staff_id AND old_offer.menu_id=legacy.menu_id AND old_offer.is_offered=1
+            JOIN staff room ON room.id=target_offer.staff_id AND room.line_account_id=ctx.account_id AND room.is_active=1 AND room.deleted_at IS NULL
+            WHERE target_offer.menu_id=ctx.target_menu_id AND target_offer.is_offered=1 AND room.id!=ctx.omakase_id
+          )
+       UNION ALL
        SELECT 1
          FROM (
            SELECT julianday(ctx.win_start) AS pt

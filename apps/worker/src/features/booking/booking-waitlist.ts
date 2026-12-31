@@ -1,5 +1,5 @@
 import { HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL, readHotelOmakaseSetting } from '@line-crm/db';
-import { hotelAvailability } from './hotel-booking/index.js';
+import { hotelAvailability, hotelQuote } from './hotel-booking/index.js';
 import { noticeQueueJoinSql, noteNoticeQueueScopes } from '../../services/notice-queue-cursor.js';
 import { noteManagedWaitlistInspection, waitlistQueueOrderSql } from './booking-waitlist-queue.js';
 import { restaurantLiffBase } from '../../services/restaurant-followup-delivery-variables.js';
@@ -50,12 +50,19 @@ export async function promoteBookingWaitlist(db: D1Database, slot: WaitlistSlot,
   const found = available.by_staff.find(s => s.staff_id === slot.staffId)?.slots.some(s => Date.parse(s.startUtc) === start && s.remaining > 0);
   // 空き枠の開始instantと照合し、夏時間や店舗タイムゾーンの違いでずらさない。
   if (!found) return { promoted: false, reason: 'unavailable' };
-  const menu = await db.prepare(`SELECT COALESCE(sm.override_duration_minutes,m.duration_minutes) duration,m.buffer_after_minutes FROM menus m JOIN staff_menus sm ON sm.menu_id=m.id AND sm.staff_id=? AND sm.is_offered=1 WHERE m.id=? AND m.line_account_id=? AND m.is_active=1 AND m.deleted_at IS NULL`).bind(slot.staffId, next.menu_id, slot.lineAccountId).first<{ duration: number; buffer_after_minutes: number ;}>();
+  let assignedStaff=slot.staffId;
+  if(hotelSetting && assignedStaff===hotelSetting.omakaseStaffId){
+    const selected=await hotelQuote(db,{accountId:slot.lineAccountId,menuId:next.menu_id,staffId:assignedStaff,startsAt:next.starts_at,setting:hotelSetting,addons:[],
+      availability:{now:new Date(),minLeadTimeMinutes:0,applyStoreRules:true,waitlistOffer:true,excludeWaitlistId:next.id,googleCredentials:env?{email:env.GOOGLE_SERVICE_ACCOUNT_EMAIL,privateKey:env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY}:undefined}});
+    if(!selected.quote)return {promoted:false,reason:'unavailable'};
+    assignedStaff=selected.quote.expectedQuotePayload.staff_id;
+  }
+  const menu = await db.prepare(`SELECT COALESCE(sm.override_duration_minutes,m.duration_minutes) duration,m.buffer_after_minutes FROM menus m JOIN staff_menus sm ON sm.menu_id=m.id AND sm.staff_id=? AND sm.is_offered=1 WHERE m.id=? AND m.line_account_id=? AND m.is_active=1 AND m.deleted_at IS NULL`).bind(assignedStaff, next.menu_id, slot.lineAccountId).first<{ duration: number; buffer_after_minutes: number ;}>();
   if (!menu) return { promoted: false, reason: 'unavailable' };
   const now = new Date(), endsAt = new Date(start + menu.duration * 60_000).toISOString(), blockEndsAt = new Date(Date.parse(endsAt) + menu.buffer_after_minutes * 60_000).toISOString();
   const capacity = await getStoreCapacitySnapshot(db, slot.lineAccountId, new Date(start), new Date(blockEndsAt));
   const holdMinutes = waitlistHoldMinutes(next.starts_at, now), expires = new Date(Math.min(start, now.getTime() + holdMinutes * 60_000)).toISOString();
-  const result = await db.prepare(`UPDATE booking_waitlist SET status='invited',hold_minutes=?,invited_at=?,hold_expires_at=?,ends_at=?,block_ends_at=?,capacity_windows_json=?,notification_retry_key=?,updated_at=? WHERE id=? AND status='waiting' ${hotelSetting ? HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL : ''}`).bind(holdMinutes, now.toISOString(), expires, endsAt, blockEndsAt, JSON.stringify(capacity.windows), crypto.randomUUID(), now.toISOString(), next.id, ...(hotelSetting ? [JSON.stringify({accountId:slot.lineAccountId,omakaseStaffId:hotelSetting.omakaseStaffId,staffId:slot.staffId,menuId:next.menu_id,start:next.starts_at,end:blockEndsAt})] : [])).run();
+  const result = await db.prepare(`UPDATE booking_waitlist SET staff_id=?,status='invited',hold_minutes=?,invited_at=?,hold_expires_at=?,ends_at=?,block_ends_at=?,capacity_windows_json=?,notification_retry_key=?,updated_at=? WHERE id=? AND status='waiting' ${hotelSetting ? HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL : ''}`).bind(assignedStaff,holdMinutes, now.toISOString(), expires, endsAt, blockEndsAt, JSON.stringify(capacity.windows), crypto.randomUUID(), now.toISOString(), next.id, ...(hotelSetting ? [JSON.stringify({accountId:slot.lineAccountId,omakaseStaffId:hotelSetting.omakaseStaffId,staffId:assignedStaff,menuId:next.menu_id,start:next.starts_at,end:blockEndsAt})] : [])).run();
   if (!result.meta.changes) return { promoted: false, reason: 'race' };
   const entry = (await db.prepare('SELECT * FROM booking_waitlist WHERE id=?').bind(next.id).first<WaitlistEntry>())!;
   if (env) await dispatchWaitlistInvites(env, slot.lineAccountId, liffBaseUrl);

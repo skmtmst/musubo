@@ -104,10 +104,12 @@ bookingGap3.get('/api/liff/booking/cost-estimate',async c=>{
      }
    }
    const waitlistId = c.req.query('waitlist_id');
-   if (waitlistId && !await c.env.DB.prepare(`SELECT id FROM booking_waitlist WHERE id = ? AND line_account_id = ?
-     AND friend_id = ? AND staff_id = ? AND menu_id = ? AND julianday(starts_at) = julianday(?)
-     AND status = 'invited' AND julianday(hold_expires_at) > julianday('now')`)
-     .bind(waitlistId, a, friend, staffId, id, start).first()) return liffBookingJson(c, { error: 'offer_expired' }, 409);
+   if (waitlistId) {
+     const offer=await c.env.DB.prepare(`SELECT staff_id FROM booking_waitlist WHERE id=? AND line_account_id=? AND friend_id=? AND menu_id=? AND julianday(starts_at)=julianday(?) AND status='invited' AND julianday(hold_expires_at)>julianday('now')`)
+       .bind(waitlistId,a,friend,id,start).first<{staff_id:string}>();
+     if(!offer || (staffId!==hotel.omakaseStaffId && staffId!==offer.staff_id))return liffBookingJson(c,{error:'offer_expired'},409);
+     allowedStaffIds=offer.staff_id===hotel.omakaseStaffId?undefined:[offer.staff_id];
+   }
    hotelResult = await hotelQuote(c.env.DB, { accountId: a, menuId: String(id), staffId: quoteStaff,
      startsAt: start, setting: hotel, addons, routed: !!routingToken, allowedStaffIds,
      availability: { now: new Date(), minLeadTimeMinutes: 60, applyStoreRules: true, googleCredentials: googleCredentials(c.env),
