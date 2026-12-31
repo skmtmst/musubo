@@ -3,6 +3,7 @@ import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.j
 import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { purgeUnsafeFormDocuments } from '../features/forms/form-documents/index.js';
+import { purgeUnsafeSalonChartPhotos } from '../features/salon-charts/index.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { allowedFileScanEndpoint, isFileScanSecretRef } from '../lib/file-scan-policy.js';
 import { pausedPhotoOperationResponse, photoPublicPipelineEnabled } from '../lib/photo-public-pipeline.js';
@@ -16,6 +17,7 @@ import {
   FILE_SCAN_REASON_LABELS,
   FORM_FILE_SCAN_MAX_ATTEMPTS,
   isPrivateFormDocumentScan,
+  isPrivateSalonChartPhotoScan,
   markFileScanRejected,
   claimDueFileScans,
   createFileScan,
@@ -146,14 +148,29 @@ export async function processDueFileScans(
     processed += 1;
     const expectedRevision = scan.subject_kind === 'photo' ? scan.confirmation_revision : undefined;
     if (scan.subject_kind === 'photo' && !Number.isSafeInteger(expectedRevision)) continue;
+    const isPrivateLimitedScan = isPrivateFormDocumentScan(scan) || isPrivateSalonChartPhotoScan(scan);
+    const maxAttempts = isPrivateLimitedScan ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined;
     try {
-      if (isPrivateFormDocumentScan(scan) && scan.attempts >= FORM_FILE_SCAN_MAX_ATTEMPTS) {
+      if (isPrivateSalonChartPhotoScan(scan)) {
+        const salonPhoto = await env.DB.prepare(
+          'SELECT purge_status, upload_expires_at FROM salon_visit_chart_photos WHERE scan_id = ?1 LIMIT 1',
+        ).bind(scan.id).first<{ purge_status: string; upload_expires_at: string | null }>();
+        if (salonPhoto?.purge_status === 'uploading' && salonPhoto.upload_expires_at && Date.parse(salonPhoto.upload_expires_at) > Date.parse(now)) {
+          stillPending += 1;
+          continue;
+        }
+        if (!salonPhoto || salonPhoto.purge_status !== 'active') {
+          await markFileScanRejected(env.DB, scan.id, 'check_interrupted', '確認が途中で止まりました');
+          continue;
+        }
+      }
+      if (isPrivateLimitedScan && scan.attempts >= FORM_FILE_SCAN_MAX_ATTEMPTS) {
         await markFileScanRejected(env.DB, scan.id, 'scan_attempts_exhausted', '検査を5回試しても終わりませんでした');
         continue;
       }
       const target = await findR2Key(env.DB, scan);
       if (!target) {
-        if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined, expectedRevision) === 'pending') stillPending += 1;
+        if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, maxAttempts, expectedRevision) === 'pending') stillPending += 1;
         continue;
       }
       const config = await getFileScanConfig(env.DB, scan.line_account_id);
@@ -163,9 +180,16 @@ export async function processDueFileScans(
       if (scan.subject_kind === 'photo' && config?.external_provider && !external) throw new ScanRetryableError('external scanner unavailable');
       if (external) {
         // 外の検査は設定があれば使う。鍵は設定の secret_ref が指す環境値から。
-        const head = await env.IMAGES.get(target.key, { ...(target.key.startsWith('private/form-documents/') ? {} : { range: { offset: 0, length: 256 * 1024 } }), ...(target.etag ? { onlyIf: { etagMatches: target.etag } } : {}) });
-        if ((target.etag && !head) || (head && !('body' in head))) throw new ScanRetryableError('object_changed');
-        if ((isPrivateFormDocumentScan(scan) || scan.subject_kind === 'photo') && !head) throw new ScanRetryableError('object_missing');
+        const fullRead = target.key.startsWith('private/form-documents/') || isPrivateSalonChartPhotoScan(scan);
+        const getOptions = !fullRead || target.etag
+          ? {
+              ...(fullRead ? {} : { range: { offset: 0, length: 256 * 1024 } }),
+              ...(target.etag ? { onlyIf: { etagMatches: target.etag } } : {}),
+            }
+          : undefined;
+        const head = getOptions ? await env.IMAGES.get(target.key, getOptions) : await env.IMAGES.get(target.key);
+        if ((target.etag && !head) || (head && typeof head.arrayBuffer !== 'function')) throw new ScanRetryableError('object_changed');
+        if ((isPrivateLimitedScan || scan.subject_kind === 'photo') && !head) throw new ScanRetryableError('object_missing');
         const bytes = head ? new Uint8Array(await head.arrayBuffer()) : new Uint8Array();
         try {
           const verdict = await external.scan(bytes, {
@@ -176,11 +200,12 @@ export async function processDueFileScans(
           } else {
             await markFileScanQuarantined(env.DB, scan.id, 'external_flagged', '外部の検査で問題が見つかりました', expectedRevision);
             if (isPrivateFormDocumentScan(scan)) await purgeUnsafeFormDocuments(env.DB, env.IMAGES, scan.id);
+            if (isPrivateSalonChartPhotoScan(scan)) await purgeUnsafeSalonChartPhotos(env.DB, env.IMAGES, scan.id);
           }
           continue;
         } catch (err) {
           if (err instanceof ScanRetryableError) {
-            if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined, expectedRevision) === 'pending') stillPending += 1;
+            if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, maxAttempts, expectedRevision) === 'pending') stillPending += 1;
             continue;
           }
           throw err;
@@ -192,10 +217,13 @@ export async function processDueFileScans(
         maxBytes: config?.max_bytes_override ?? null,
         maxPixels: config?.max_pixels_override ?? null,
       }, target.etag, expectedRevision);
+      if (next.status === 'quarantined' && isPrivateSalonChartPhotoScan(scan)) {
+        await purgeUnsafeSalonChartPhotos(env.DB, env.IMAGES, scan.id);
+      }
       if (next.status === 'pending') stillPending += 1;
     } catch (err) {
       logger.error("file_scan.process_due_file_scans_failed");
-      if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined, expectedRevision) === 'pending') stillPending += 1;
+      if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, maxAttempts, expectedRevision) === 'pending') stillPending += 1;
     }
   }
   return { processed, stillPending };
@@ -347,6 +375,9 @@ fileScan.post('/api/file-scans/:id/retry', requireRole('owner', 'admin'), inputJ
   if (isPrivateFormDocumentScan(scan) && (scan.status !== 'pending' || scan.attempts >= FORM_FILE_SCAN_MAX_ATTEMPTS)) {
     return c.json({ success: false, error: 'この書類は検査をやり直せません。別のファイルを選んでください' }, 409);
   }
+  if (isPrivateSalonChartPhotoScan(scan) && (scan.status !== 'pending' || scan.attempts >= FORM_FILE_SCAN_MAX_ATTEMPTS)) {
+    return c.json({ success: false, error: 'この写真は検査をやり直せません。別のファイルを選んでください' }, 409);
+  }
   // 二重実行は行の状態で抑える。pending の再試行は時刻だけ前倒しする。
   const now = new Date().toISOString();
   const retried = await c.env.DB.prepare(
@@ -386,6 +417,7 @@ fileScan.post('/api/file-scans/:id/release', requireRole('owner', 'admin'), inpu
     return c.json({ success: false, error: 'Not found' }, 404);
   }
   if (isPrivateFormDocumentScan(scan)) return c.json({ success: false, error: '回答の書類は戻せません。別のファイルを選んでください' }, 409);
+  if (isPrivateSalonChartPhotoScan(scan)) return c.json({ success: false, error: 'カルテの写真は戻せません。別のファイルを選んでください' }, 409);
   if (scan.subject_kind === 'photo' && !photoPublicPipelineEnabled(c.env)) {
     return pausedPhotoOperationResponse(c);
   }
@@ -436,8 +468,9 @@ fileScan.delete('/api/file-scans/:id', requireRole('owner', 'admin'), async (c) 
     return c.json({ success: false, code: 'file_scan_not_disposable', error: 'しまった・使えないファイルだけ削除できます', current: serializeScan(scan) }, 409);
   }
   const db = c.env.DB;
+  const keepsTombstoneScan = isPrivateFormDocumentScan(scan) || isPrivateSalonChartPhotoScan(scan);
   const confirmedTarget = await findR2Key(db, scan);
-  if (expected !== undefined && !confirmedTarget && !isPrivateFormDocumentScan(scan)) {
+  if (expected !== undefined && !confirmedTarget && !keepsTombstoneScan) {
     return c.json({ success: false, error: 'ファイルの状態が変わりました。一覧を読み直してください', current: serializeScan(scan) }, 409);
   }
   const lock = await claimFileDeletion(db, scanDeletionLockId(scan), c.get('staff')?.id ?? 'unknown', { id: scan.id, accountId, expected });
@@ -448,7 +481,7 @@ fileScan.delete('/api/file-scans/:id', requireRole('owner', 'admin'), async (c) 
   try {
     const claimed = await db.prepare('SELECT * FROM media_file_scans WHERE id=? AND line_account_id=?').bind(scan.id, accountId).first<FileScanRow>();
     const target = await findR2Key(db, scan);
-    if (!claimed || (expected !== undefined && ((!target && !isPrivateFormDocumentScan(scan)) || target?.key !== confirmedTarget?.key))) {
+    if (!claimed || (expected !== undefined && ((!target && !keepsTombstoneScan) || target?.key !== confirmedTarget?.key))) {
       await releaseFileDeletion(db, lock);
       return c.json({ success: false, error: 'ファイルの状態が変わりました。一覧を読み直してください', current: claimed ? serializeScan(claimed) : null }, 409);
     }
@@ -458,6 +491,11 @@ fileScan.delete('/api/file-scans/:id', requireRole('owner', 'admin'), async (c) 
         await releaseFileDeletion(db, lock);
         return c.json({ success: false, error: '書類を削除できませんでした。もう一度お試しください' }, 503);
       }
+    } else if (isPrivateSalonChartPhotoScan(scan)) {
+      if (!await purgeUnsafeSalonChartPhotos(db, c.env.IMAGES, scan.id)) {
+        await releaseFileDeletion(db, lock);
+        return c.json({ success: false, error: '写真を削除できませんでした。もう一度お試しください' }, 503);
+      }
     } else if (target) {
       if (expected === undefined) await c.env.IMAGES.delete(target.key).catch(() => {});
       else await c.env.IMAGES.delete(target.key);
@@ -466,7 +504,7 @@ fileScan.delete('/api/file-scans/:id', requireRole('owner', 'admin'), async (c) 
       fileDeletionGuard(db, lock),
       ...(scan.media_id ? [db.prepare(`UPDATE media SET archived_at=?, archived_by=?, archive_reason=? WHERE id=? AND line_account_id=?${target && expected !== undefined ? ' AND r2_key=?' : ''}`)
         .bind(new Date().toISOString(), c.get('staff')?.id ?? null, '検査でしまったため', scan.media_id, accountId, ...(target && expected !== undefined ? [target.key] : []))] : []),
-      ...(!isPrivateFormDocumentScan(scan) ? [db.prepare('DELETE FROM media_file_scans WHERE id=? AND line_account_id=? AND confirmation_revision=?').bind(scan.id, accountId, claimed.confirmation_revision),
+      ...(!keepsTombstoneScan ? [db.prepare('DELETE FROM media_file_scans WHERE id=? AND line_account_id=? AND confirmation_revision=?').bind(scan.id, accountId, claimed.confirmation_revision),
         db.prepare("SELECT json(CASE WHEN changes()=1 THEN '{}' ELSE 'FILE_DELETE_CONFLICT' END)")] : []),
       db.prepare("UPDATE operation_audit SET action='released' WHERE id=? AND action='deleting' AND json_extract(detail_json,'$.token')=?").bind(lock.id, lock.token),
     ]);

@@ -146,3 +146,32 @@ test('本文内の「追加」ボタン押下後に別の保存通知が出て�
   expect(screen.getByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
   expect(leave).not.toHaveBeenCalled()
 })
+
+test('本文内のその場で開く小欄のキャンセル（data-overlay-close="false"）はページ離脱の確認を出さずに小欄だけを閉じる', () => {
+  const leave = vi.fn()
+  const closeInline = vi.fn()
+  function Form() {
+    const [name, setName] = useState('')
+    return (
+      <div data-page-template="create">
+        <AutoFormLeaveGuard />
+        <div data-template-region="content">
+          <input aria-label="名前" value={name} onChange={(event) => setName(event.target.value)} />
+          <button type="button" data-overlay-close="false" onClick={closeInline}>キャンセル</button>
+        </div>
+        <div data-template-region="footer">
+          <button type="button" onClick={leave}>キャンセル</button>
+        </div>
+      </div>
+    )
+  }
+  render(<Form />)
+  fireEvent.change(screen.getByLabelText('名前'), { target: { value: '未保存の名前' } })
+  const cancels = screen.getAllByRole('button', { name: 'キャンセル' })
+  fireEvent.click(cancels[0])
+  expect(closeInline).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('dialog', { name: '保存していない変更があります' })).toBeNull()
+  fireEvent.click(cancels[1])
+  expect(screen.getByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
+  expect(leave).not.toHaveBeenCalled()
+})

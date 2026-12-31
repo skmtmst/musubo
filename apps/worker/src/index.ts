@@ -85,6 +85,8 @@ import { businessAuditMiddleware } from './middleware/business-audit.js';
 import { featureEnforcementMiddleware } from './middleware/feature-enforcement.js';
 import { webhook } from './routes/webhook.js';
 import { friends } from './routes/friends.js';
+import { salonChartPhotos } from './routes/salon-chart-photos.js';
+import { salonCharts } from './routes/salon-charts.js';
 import { friendBulkRuns } from './routes/friend-bulk-runs.js';
 import { friendMigrations } from './routes/friend-migrations.js';
 import { tags } from './routes/tags.js';
@@ -240,6 +242,7 @@ import { opsSupport } from './routes/ops-support.js';
 import { opsDashboard } from './routes/ops-dashboard.js';
 import { opsBilling } from './routes/ops-billing.js';
 import { opsAnnouncements } from './routes/ops-announcements.js';
+import { opsNotifyEmails } from './routes/ops-notify-emails.js';
 import { hqNotices } from './routes/hq-notices.js';
 import { codexSlackEvents } from './routes/codex-slack-events.js';
 import { aiLoopSlackReports } from './routes/ai-loop-slack-reports.js';
@@ -401,6 +404,8 @@ app.route('/', friendMigrations);
 // duplicates（本人候補・統合ユーザー）は friends の GET /:id より先でないと
 // people を友だちIDと読んで404になる。broadcastApprovals と同じ考え方。
 app.route('/', duplicates);
+app.route('/', salonChartPhotos);
+app.route('/', salonCharts);
 app.route('/', friends);
 app.route('/', tags);
 app.route('/', scenarios);
@@ -585,6 +590,7 @@ app.route('/', opsSupport);
 app.route('/', opsDashboard);
 app.route('/', opsBilling);
 app.route('/', opsAnnouncements);
+app.route('/', opsNotifyEmails);
 app.route('/', hqNotices);
 app.route('/', codexSlackEvents);
 app.route('/', aiLoopSlackReports);
@@ -635,6 +641,10 @@ app.get('/api/qr', qrHandler);
 const ENTRY_ROUTE_STOPPED_HTML =
   '<!doctype html><html lang="ja"><meta charset="utf-8"><title>このページは利用できません</title><body><main><h1>このページは利用できません</h1><p>公開が終わっているか、アドレスが正しくありません。運用者へ、新しいリンクをご確認ください。</p></main></body></html>';
 
+/** 案内先のLINEアカウントが決められない時。別の店へは送らない。 */
+const LINK_UNAVAILABLE_HTML =
+  '<!doctype html><html lang="ja"><meta charset="utf-8"><title>このリンクは現在利用できません</title><p>お店へお問い合わせください。</p></html>';
+
 // 短縮 URL は端末共通の LIFF リンクへ案内する。PC では QR を出し、起動できない場合だけ /help で外部ブラウザへの手順を案内する。form は友だち追加後の案内へ引き継ぐ。
 app.get('/r/:ref', async (c) => {
   const ref = await resolveEntryRouteRef(c.env.DB, c.req.param('ref'));
@@ -659,7 +669,7 @@ app.get('/r/:ref', async (c) => {
   const couponRoute = route?.coupon_enabled === 1 && Boolean(route.coupon_asset_id);
   if (couponRoute) {
     const account = route?.line_account_id ? await getLineAccountById(c.env.DB, route.line_account_id) : null;
-    if (!account?.liff_id || !/^\d+-[A-Za-z0-9]+$/.test(account.liff_id)) return c.html('<!doctype html><html lang="ja"><meta charset="utf-8"><title>このリンクは現在利用できません</title><p>お店へお問い合わせください。</p></html>', 503);
+    if (!account?.liff_id || !/^\d+-[A-Za-z0-9]+$/.test(account.liff_id)) return c.html(LINK_UNAVAILABLE_HTML, 503);
     liffUrl = `https://liff.line.me/${account.liff_id}`;
   }
   // 転送先が設定された経路はそちらへ送る（ 重大4）。保存はするのに
@@ -701,6 +711,17 @@ app.get('/r/:ref', async (c) => {
   if (!pool && !affiliateResolved && !couponRoute) {
     const poolSlug = c.req.query('pool') || 'main';
     pool = await getTrafficPoolBySlug(c.env.DB, poolSlug);
+    // グループを決めていない経路は、所属アカウントへ案内する。main は全体で1つなので、所属アカウントが入っている時だけ振り分けに使う。
+    if (route?.line_account_id && !c.req.query('pool')) {
+      const own = route.line_account_id;
+      const shared = pool && (pool.active_account_id === own || (await getPoolAccounts(c.env.DB, pool.id)).some((item) => item.line_account_id === own));
+      if (!shared) {
+        pool = null;
+        const account = await getLineAccountById(c.env.DB, own);
+        if (!account?.liff_id || !/^\d+-[A-Za-z0-9]+$/.test(account.liff_id)) return c.html(LINK_UNAVAILABLE_HTML, 503);
+        liffUrl = `https://liff.line.me/${account.liff_id}`;
+      }
+    }
   }
 
   if (pool) {

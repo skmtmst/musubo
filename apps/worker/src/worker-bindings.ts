@@ -38,6 +38,8 @@ export type WorkerBindings = {
     DAILY_INQUIRY_RETENTION_APPROVED?: string;
     HQ_MEDIA_PURGE_ENABLED?: string;
     HQ_MEDIA_PURGE_D1_PLAN?: 'free'|'paid';
+    /** サロンカルテ写真のR2起点の孤児回収で実体削除を有効化する。未設定・falseの間は件数の計測のみ行う。 */
+    SALON_CHART_R2_PURGE_ENABLED?: string;
     BANNER_GENERATION_WORKFLOW?: Workflow<BannerGenerationRequest>;
     /** 運営コンソールの返信下書きに使う Workers AI のモデル名。未設定なら routes/ops-support.ts の既定。 */
     OPS_SUPPORT_AI_MODEL?: string;

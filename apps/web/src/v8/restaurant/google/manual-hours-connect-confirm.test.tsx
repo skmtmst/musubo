@@ -35,12 +35,12 @@ it('手で入れた営業時間がある店は、つなぐ前に確かめの窓�
   expect(fixture.openingHours).toHaveBeenCalledWith('acc-1', 'store-1')
 })
 
-it('「やめる」ではつながない', async () => {
+it('「キャンセル」ではつながない', async () => {
   fixture.openingHours.mockResolvedValue(hoursData(null, true))
   const proceed = vi.fn()
   render(<Harness proceed={proceed} storeId="store-1" />)
   fireEvent.click(screen.getByText('Googleアカウントとつなぐ'))
-  fireEvent.click(await screen.findByRole('button', { name: 'やめる' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'キャンセル' }))
   await waitFor(() => expect(screen.queryByText('Googleとつなぎますか？')).toBeNull())
   expect(proceed).not.toHaveBeenCalled()
 })

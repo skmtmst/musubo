@@ -10,6 +10,8 @@ import { UserPlus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type OpsMember } from '@/lib/api'
 import { opsCall } from '@/components/ops/ops-ui'
+import { Tabs } from '@/components/shared/tabs'
+import NotifyEmailsCard from './notify-emails'
 import NoticeLineAccountCard from '@/components/ops/notice-line-account-card'
 import Button from '@/components/shared/button'
 import Dialog from '@/components/shared/dialog'
@@ -62,7 +64,7 @@ export default function OpsMembersV8() {
   const [members, setMembers] = useState<OpsMember[]>([])
   const [loaded, setLoaded] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [tab] = useUrlTab(['members', 'info'] as const, 'members')
+  const [tab, setTab] = useUrlTab(['members', 'info'] as const, 'members')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<'active' | 'suspended' | 'all'>('active')
   const [page, setPage] = useState(1)
@@ -209,36 +211,39 @@ export default function OpsMembersV8() {
   const pageCount = Math.max(1, Math.ceil(filtered.length / 6))
   const visible = filtered.slice((Math.min(page, pageCount) - 1) * 6, Math.min(page, pageCount) * 6)
 
+  const accessNotice = meFailed && access === 'unknown' ? (
+  <Notice
+    tone="warn"
+    className={parts.alertNoticePlacement}
+    message="操作権限を確認できませんでした。一覧の確認は続けられますが、招待や停止の前に権限を読み直してください。"
+    action={
+      <Button
+        variant="text"
+        size="inline"
+        onClick={() => void reloadMe()}
+        disabled={meLoading}
+        busy={meLoading}
+        busyLabel="確認しています"
+      >
+        権限を読み直す
+      </Button>
+    }
+  />
+  ) : null
+
   return (
     <PageFrame kind="list" boardId="FvbHW" standalone skeleton>
       <OpsHead title="メンバー管理" actions={tab === 'info' ? undefined : <Button variant="primary" lockedReason={lock} disabled={unknown} onClick={() => setInviteOpen(true)}><UserPlus aria-hidden="true" />招待する</Button>} />
+      <div className={`${parts.tabs} ${styles.tabs}`}><Tabs label="メンバー管理の切り替え" items={([['members', 'メンバー'], ['info', '運営の情報']] as const).map(([key, label]) => ({ label, current: tab === key, onClick: () => setTab(key) }))} /></div>
       <div className={styles.layout}>
         <div className={styles.main}>
-          {tab === 'info' ? <div className={parts.stack}><NoticeLineAccountCard /></div> : <>
+          {tab === 'info' ? <div className={parts.stack}>{accessNotice}<NotifyEmailsCard access={access} /><NoticeLineAccountCard /></div> : <>
             <ListToolbarFrame singleRow><ListToolbarRow>
               <SearchField aria-label="名前・メールで探す" placeholder="名前・メールで探す" value={query} onChange={value => { setQuery(value); setPage(1) }} onClear={() => { setQuery(''); setPage(1) }} />
               <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "members-state", label: "利用状態で絞り込む", defaultValue: "all", value: filter, options: [{ value: 'active', label: '有効', count: countsReady ? active : undefined }, { value: 'suspended', label: '止めた', count: countsReady ? suspended : undefined }, { value: 'all', label: 'すべて' }], onChange: value => { setFilter(value); setPage(1) } })]} /></ListToolbarEnd>
             </ListToolbarRow></ListToolbarFrame>
             {notice ? <p role="status" className={parts.status}>{notice}</p> : null}
-            {loaded && !loading && !listFailed && meFailed && access === 'unknown' ? (
-              <Notice
-                tone="warn"
-                className={parts.alertNoticePlacement}
-                message="操作権限を確認できませんでした。一覧の確認は続けられますが、招待や停止の前に権限を読み直してください。"
-                action={
-                  <Button
-                    variant="text"
-                    size="inline"
-                    onClick={() => void reloadMe()}
-                    disabled={meLoading}
-                    busy={meLoading}
-                    busyLabel="確認しています"
-                  >
-                    権限を読み直す
-                  </Button>
-                }
-              />
-            ) : null}
+            {loaded && !loading && !listFailed ? accessNotice : null}
             {error && !listFailed ? <Notice tone="danger" className={parts.alertNoticePlacement}>{error}</Notice> : null}
             {!loaded || (loading && members.length === 0) ? <ListState permissionScope="hq" kind="loading" title="運営メンバーを読み込んでいます" />
               : listFailed ? <ListState permissionScope="hq" kind="error" title="運営メンバーを読み込めませんでした" description={error} onRetry={() => load()} />

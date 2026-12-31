@@ -94,6 +94,7 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
   exempt('/api/shopping/webhooks','public','Shopify の署名で確かめる合図の受け口'),
   exempt('/api/shopping/start','public','つなぎ始めの札で確かめる'),
   exempt('/api/shopping/open','public','Shopify の署名と札で確かめる'),
+  exempt('/api/shopping/embedded','public','Shopify の管理画面を開いている人の印（1分だけ使える署名）で確かめる'),
   exempt('/api/shopping/callback','public','Shopify の署名と札で確かめる'),
   exempt('/api/shopping','core','「設定」の連携に出す Shopify の接続。外部連携（Webhook）の画面とは別の機能で、routeで権限と所属を確かめる'),
   exempt('/api/ai-inputs','core','AIが用意した入力。店・画面の権限・機能の可否は入力ごとに検査する'),
@@ -192,6 +193,7 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
   exempt('/api/line-account-tags', 'core', '統括内のLINEアカウント分類'),
   exempt('/api/line-accounts', 'core', 'LINEアカウント選択の共通基盤'),
   exempt('/api/friends', 'core', '友だち管理は必須機能'),
+  exempt('/api/salon-chart-photos', 'core', 'サロンカルテ写真の非公開配信。店舗範囲と記録別認可をroute内で検査する'),
   exempt('/api/tags', 'core', 'タグは複数機能が参照する共通基盤'),
   exempt('/api/tag-groups', 'core', 'タグは複数機能が参照する共通基盤'),
   exempt('/api/inbox', 'core', '受信箱は必須機能'),
@@ -368,6 +370,13 @@ export const FEATURE_ROUTE_PATTERN_MANIFEST: readonly FeatureRoutePatternMetadat
     methods: ['GET', 'POST'],
     accountResolver: 'none',
     classification: { kind: 'public', reason: '招待メールのトークンで本人確認する運営メンバー登録の入口' },
+  },
+  {
+    // 運営に届くメールの宛先に入った人が、受け取ると答える口。メールの合言葉だけで守る
+    pattern: /^\/api\/auth\/ops-notify-email\//,
+    methods: ['POST'],
+    accountResolver: 'none',
+    classification: { kind: 'public', reason: '確認メールの合言葉で本人確認する、運営メールの受け取りの入口' },
   },
   {
     // 代理店の招待を受ける口。メールの URL のトークンだけで守る

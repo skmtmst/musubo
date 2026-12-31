@@ -105,17 +105,17 @@ export default function InfoTab({ friendId, group, data, perms }: {
 }) {
   const { fields, values, setValues, fieldsStatus, fieldFolders, fieldFoldersStatus, hiddenPersonalCount } = data
   // 保存前の入力があれば、ほかの画面・タブへ移る前に共通の確認を出す（ほかの編集画面と同じ番兵）。
-  const dirty = fieldsStatus === 'ready' && fields.some((field) => (field.value ?? '') !== (values[field.id] ?? ''))
+  const dirty = fields.some((field) => (field.value ?? '') !== (values[field.id] ?? ''))
   const resetValues = () => setValues(Object.fromEntries(fields.map((field) => [field.id, field.value ?? ''])))
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty, busy: data.saving, onDiscard: resetValues })
   const leaveDialog = <UnsavedLeaveDialog open={leaveTarget !== null} subject="情報欄への変更" onConfirm={confirmLeave} onCancel={cancelLeave} />
 
   if (fieldsStatus === 'loading' || fieldsStatus === 'idle') {
-    return <div className={`${styles.pane} ${styles.infoPane}`}><DetailLoading /></div>
+    return <div className={`${styles.pane} ${styles.infoPane}`}><DetailLoading />{leaveDialog}</div>
   }
   if (fieldsStatus === 'error') {
     return (
-      <ListState kind="error" title="情報欄を読み込めませんでした。" description="" action={<><Button onClick={() => data.loadFields()} busyLabel="処理中…">もう一度読み込む</Button></>} />
+      <>{leaveDialog}<ListState kind="error" title="情報欄を読み込めませんでした。" description="" action={<><Button onClick={() => data.loadFields()} busyLabel="処理中…">もう一度読み込む</Button></>} /></>
     )
   }
 

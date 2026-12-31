@@ -38,7 +38,7 @@ import { BookingGapSections } from '@/v8/booking-gap/public/booking-gap-sections
 
 import { SeriesHost } from '@/v8/booking-gap/public/series-host/index'
 
-import Button from '@/components/shared/button'
+import Button, { ButtonRow } from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import ListToolbar from '@/components/shared/list-toolbar'
@@ -82,6 +82,7 @@ import ContextMenu from '@/components/shared/context-menu'
 
 import BookingDetailV8 from './booking-detail'
 import { bookedRequestPriceLabel } from './detail/detail-model'
+import { salonChartBookingHref } from '@/v8/friend-detail/public/salon-chart-link/index'
 
 import { BookingChargesSection } from '@/v8/booking-payments/public/booking-charges/index'
 
@@ -635,7 +636,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
               : undefined
           }
           footer={activeBooking ? (
-            <>
+            <ButtonRow>
               {/* 絵 Nx1kq の言葉（日時を変える）。来店にするを並べても 360 の帯で 1 行に収める。 */}
               <Button href={`/booking/bookings/detail?id=${encodeURIComponent(activeBooking.id)}`} variant="secondary">
                 日時を変更する
@@ -651,7 +652,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
                   この人と話す
                 </Button>
               ) : null}
-            </>
+            </ButtonRow>
           ) : undefined}
         >
           {activeBooking ? (
@@ -672,6 +673,21 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
               <DetailRow label={`${words.person}からのご希望`}>
                 {activeBooking.customer_note ?? <span className="text-ink-faint">記入なし</span>}
               </DetailRow>
+              {usageStyle === 'salon' ? (
+                <DetailRow label="カルテ">
+                  {activeBooking.friend_id ? (
+                    <Button
+                      variant="secondary"
+                      size="compact"
+                      href={salonChartBookingHref(activeBooking.friend_id, activeBooking.id)}
+                    >
+                      この予約のカルテを開く
+                    </Button>
+                  ) : (
+                    <span className="text-ink-faint">LINEの友だちと紐づくとカルテを開けます</span>
+                  )}
+                </DetailRow>
+              ) : null}
               {/* この組（B5・Nx1kq）と お支払い（B1・Ae1W1・fom2A）。口が無い・対象でない予約は出さない。 */}
               {selectedAccountId ? <div className="mt-3 flex flex-col gap-3">
                 <BookingChargesSection accountId={selectedAccountId} bookingId={activeBooking.id} customerName={activeBooking.friend_name ?? words.person}

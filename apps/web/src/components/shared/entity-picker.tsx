@@ -339,7 +339,7 @@ export function EntityMultiPickerDialog({ missingNoun, confirmLabel, title, desc
           <TextField aria-label={createAction.placeholder ?? '新しい名前'} placeholder={createAction.placeholder ?? '名前'} value={newName} invalid={Boolean(createError)} autoFocus disabled={changeDisabled || Boolean(confirmLockedReason)}
             onChange={(event) => { if (canConfirmNow()) setNewName(event.target.value) }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void runCreate() } }} />
           <Button busy={createBusy} disabled={createBusy || !newName.trim() || changeDisabled} lockedReason={confirmLockedReason} onClick={() => void runCreate()}>作る</Button>
-          <Button disabled={createBusy} onClick={() => { setCreating(false); setNewName(''); setCreateError('') }}>やめる</Button>
+          <Button data-overlay-close="false" disabled={createBusy} onClick={() => { setCreating(false); setNewName(''); setCreateError('') }}>キャンセル</Button>
         </div> : null}
         {createError ? <p className={styles.tpError} role="alert">{createError}</p> : null}
       </>} />

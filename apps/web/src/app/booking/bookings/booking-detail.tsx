@@ -10,6 +10,7 @@ import { bookingWords } from '@/v8/booking-bookings/public/words/index'
 import { BookingGapSections } from '@/v8/booking-gap/public/booking-gap-sections/index'
 import { withHonorific } from '@line-crm/shared'
 import { NOT_AVAILABLE } from '@/components/shared/not-connected'
+import { salonChartBookingHref } from '@/v8/friend-detail/public/salon-chart-link/index'
 import { bookedPriceLabel } from './detail/detail-model'
 
 /*
@@ -153,6 +154,24 @@ export default function BookingDetailV8({
           <dt className="text-ink-faint text-xs">{`${words.person}からのご希望`}</dt>
           <dd className="text-ink mt-0.5">{b.customer_note ?? '記入なし'}</dd>
         </div>
+        {usageStyle === 'salon' ? (
+          <div>
+            <dt className="text-ink-faint text-xs">カルテ</dt>
+            <dd className="text-ink mt-0.5">
+              {b.friend_id ? (
+                <Button
+                  variant="secondary"
+                  size="compact"
+                  href={salonChartBookingHref(b.friend_id, b.id)}
+                >
+                  この予約のカルテを開く
+                </Button>
+              ) : (
+                <span className="text-ink-faint">LINEの友だちと紐づくとカルテを開けます</span>
+              )}
+            </dd>
+          </div>
+        ) : null}
       </dl>
     </Dialog>
   )

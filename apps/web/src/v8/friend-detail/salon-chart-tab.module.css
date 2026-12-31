@@ -1,0 +1,438 @@
+/* サロンのカルテタブ（友だち詳細）。すべての数値・色は globals.css の共通変数から読む。 */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--polish-space-card);
+  padding: var(--tpl-fdt-hist-pad);
+  min-width: 0;
+}
+
+.columns {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--polish-space-card);
+  min-width: 0;
+}
+
+.leftRail {
+  width: var(--tpl-fdt-summary-w);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--polish-space-card);
+  min-width: 0;
+}
+
+.rightMain {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--polish-space-card);
+}
+
+/* ---- 毎回の注意（固定） ---- */
+.noteCallout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--polish-space-row);
+  padding: var(--polish-space-field);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-pearl);
+  border: 1px solid var(--color-hairline);
+}
+
+.noteCallout[data-attention='true'] {
+  background: var(--color-caution-band);
+  border: 1px solid var(--color-status-warn);
+}
+
+.noteBody {
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: var(--tpl-fdt-text-lh);
+  font-weight: var(--polish-weight-label);
+  color: var(--color-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.noteEmpty {
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: var(--tpl-fdt-text-lh);
+  color: var(--color-ink-faint);
+}
+
+.noteMeta {
+  margin: 0;
+  font-size: var(--text-caption);
+  line-height: var(--tpl-fdt-small-lh);
+  font-weight: var(--polish-weight-label);
+  color: var(--color-ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.noteFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--polish-space-row);
+  flex-wrap: wrap;
+}
+
+.noteScopeHint {
+  margin: 0;
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: var(--text-caption);
+  line-height: var(--tpl-fdt-small-lh);
+  font-weight: var(--polish-weight-label);
+  color: var(--color-ink-faint);
+}
+
+.prevNoteList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--polish-space-row);
+  padding-top: var(--polish-space-field);
+  border-top: 1px solid var(--color-hairline);
+}
+
+.prevNoteItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--polish-space-field);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-pearl);
+  border: 1px solid var(--color-hairline);
+}
+
+.prevNoteItem[data-attention='true'] {
+  background: var(--color-caution-band);
+  border: 1px solid var(--color-status-warn);
+}
+
+.badgeRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+
+.readOnlyLabel {
+  font-size: var(--text-caption);
+  line-height: var(--tpl-fdt-small-lh);
+  font-weight: var(--polish-weight-label);
+  color: var(--color-ink-secondary);
+  white-space: nowrap;
+}
+
+.noteDialogStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--polish-space-card);
+}
+
+/* ---- 来店履歴 ---- */
+.historyHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--polish-space-field);
+}
+
+.historyTitleGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.historyTitle {
+  margin: 0;
+  font-size: var(--text-section);
+  line-height: var(--tpl-fdt-sec-lh);
+  font-weight: var(--polish-weight-title);
+  color: var(--color-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.historySub {
+  margin: 0;
+  font-size: var(--text-caption);
+  line-height: var(--tpl-fdt-small-lh);
+  font-weight: var(--polish-weight-label);
+  color: var(--color-ink-secondary);
+}
+
+.historyList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--polish-space-field);
+  min-width: 0;
+}
+
+.historyEntry {
+  width: 100%;
+  text-align: left;
+}
+
+.historyItemInner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+  width: 100%;
+}
+
+.historyItemTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--polish-space-row);
+  min-width: 0;
+}
+
+.historyDate {
+  font-size: var(--text-body);
+  line-height: var(--tpl-fdt-text-lh);
+  font-weight: var(--polish-weight-title);
+  color: var(--color-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.historyMenu {
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: var(--tpl-fdt-text-lh);
+  font-weight: var(--polish-weight-title);
+  color: var(--color-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.historyMeta {
+  margin: 0;
+  font-size: var(--text-caption);
+  line-height: var(--tpl-fdt-small-lh);
+  font-weight: var(--polish-weight-label);
+  color: var(--color-ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.loadMoreArea {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--polish-space-row);
+  padding-top: var(--space-4);
+}
+
+/* ---- 右列：来店カルテ詳細・編集 ---- */
+.chartHead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.chartHeadTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--polish-space-row);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.chartTitle {
+  margin: 0;
+  flex: 0 0 auto;
+  max-width: 100%;
+  font-size: var(--text-section);
+  line-height: var(--tpl-fdt-sec-lh);
+  font-weight: var(--polish-weight-title);
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+.chartSub {
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: var(--tpl-fdt-text-lh);
+  font-weight: var(--polish-weight-label);
+  color: var(--color-ink-secondary);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: var(--space-6);
+  row-gap: var(--space-4);
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.chartSubItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chartSubText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chartSubSep {
+  flex: 0 0 auto;
+  color: var(--color-ink-faint);
+}
+
+.formStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--polish-space-card);
+  min-width: 0;
+}
+
+/* ---- 写真一覧と追加枠 ---- */
+.photoGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--polish-space-field);
+  align-items: start;
+  min-width: 0;
+}
+
+.photoItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--polish-space-row);
+  min-width: 0;
+}
+
+.photoBoxWrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.photoRemoveCorner {
+  position: absolute;
+  top: var(--polish-space-row);
+  right: var(--polish-space-row);
+  z-index: 1;
+  display: inline-flex;
+}
+
+.photoFrame {
+  width: 100%;
+  height: calc(var(--tpl-slot-h-compact) - var(--tpl-field-h) - var(--polish-space-row));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--polish-space-row);
+  overflow: hidden;
+}
+
+.photoStateBox {
+  width: 100%;
+  height: calc(var(--tpl-slot-h-compact) - var(--tpl-field-h) - var(--polish-space-row));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--polish-space-row);
+  padding: var(--polish-space-row);
+  text-align: center;
+}
+
+.photoImage {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+.photoStateText {
+  margin: 0;
+  font-size: var(--text-caption);
+  line-height: var(--tpl-fdt-small-lh);
+  font-weight: var(--polish-weight-label);
+  color: var(--color-ink-secondary);
+  text-align: center;
+}
+
+.photoNote {
+  margin: 0;
+  font-size: var(--text-caption);
+  line-height: var(--tpl-fdt-small-lh);
+  font-weight: var(--polish-weight-label);
+  color: var(--color-ink-faint);
+}
+
+.zoomContainer {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--polish-space-field);
+}
+
+.zoomImage {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  object-fit: contain;
+  border-radius: var(--radius-control);
+}
+
+/* ---- 読み込み中の骨格 ---- */
+.skeletonStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--polish-space-field);
+}
+
+/* 中間の横幅では左列を 280px へ絞って右列の写真3列と説明欄に十分な幅を確保し、さらに狭い横幅では縦積みへ切り替える。 */
+@container v8-page (max-width: 980px) {
+  .leftRail {
+    width: var(--tpl-fe-rail-narrow-w);
+  }
+}
+
+@container v8-page (max-width: 780px) {
+  .columns {
+    flex-direction: column;
+  }
+
+  .leftRail {
+    width: 100%;
+  }
+}
+
+@container v8-page (max-width: 680px) {
+  .photoGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -70,7 +70,7 @@ export default function AbsenceSheet({ booking, onClose, onDone }: {
         {eligible ? <p className="text-[13px] leading-5 text-liff-sub">振替が付いた場合、振替先はこのあと選べます。あとで選んでも大丈夫です。</p> : null}
         {error ? <p role="alert" className="text-[13px] leading-5 text-danger">{error}</p> : null}
         <Button variant="primary" disabled={busy} onClick={() => void run()}>欠席する</Button>
-        <div className="flex justify-center"><Button variant="text" disabled={busy} onClick={onClose}>やめる</Button></div>
+        <div className="flex justify-center"><Button variant="text" disabled={busy} onClick={onClose}>キャンセル</Button></div>
       </div>
     </div>
   );

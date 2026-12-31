@@ -89,7 +89,7 @@ export default function AiConnectConsent() {
         description="［つなぐ］のあと本人確認（確認コード）をします。"
         designWidth={620}
         footerAlign="center"
-        cancelLabel="やめる"
+        cancelLabel="キャンセル"
         confirmLabel="つなぐ"
         busy={busy}
         error={error || undefined}

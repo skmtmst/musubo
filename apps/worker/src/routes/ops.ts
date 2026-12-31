@@ -39,6 +39,7 @@ import { requirePlatformAdmin, requirePlatformAdminWrite } from '../middleware/p
 import { toImpersonationContext } from '../middleware/impersonation.js';
 import { clientIp, randomToken } from '../services/admin-session.js';
 import { sha256Hex } from '../middleware/auth.js';
+import { dropMemberNotifyEmail } from '../features/ops-notify/index.js';
 import { OPS_INVITE_TTL_MS, sendOpsInviteMail } from '../services/ops-invite-mail.js';
 import { dbFor } from '../services/db-router.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
@@ -587,11 +588,13 @@ ops.patch('/api/ops/members/:staffId', requirePlatformAdminWrite(), inputJsonBou
   const target = await getStaffById(db, targetId);
   if (!target) return c.json({ success: false, error: '対象の権限者が見つかりません' }, 404);
   await setPlatformAdminActive(db, targetId, body.isActive);
+  // 止めた人に、運営のメールが届き続けないようにする。
+  const mailStopped = !body.isActive && await dropMemberNotifyEmail(c.env, target.email, staff.id);
   await recordPlatformAudit(db, {
     staffId: staff.id,
     staffName: staff.name,
     action: body.isActive ? 'member.activate' : 'member.deactivate',
-    detail: { targetStaffId: targetId, targetName: target.name },
+    detail: { targetStaffId: targetId, targetName: target.name, ...(mailStopped ? { notifyEmailRemoved: true } : {}) },
     ip: clientIp(c),
     visibleToTenant: false,
   });

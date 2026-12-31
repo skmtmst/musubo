@@ -1,6 +1,7 @@
 import { logger } from '@line-crm/shared/server';
 import { HQ_SUPPORT_KIND_LABELS, serialize } from './hq-support-display.js';
 export { HQ_SUPPORT_KIND_LABELS } from './hq-support-display.js';
+import { mailOperators } from '../features/ops-notify/index.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono } from 'hono';
@@ -307,19 +308,12 @@ hqSupport.post('/api/hq/support/requests', requireRole('owner', 'admin', 'staff'
       ],
       body: text, attachmentUrls: uploads.map((u) => `${base}/images/${u.key}`),
     };
-    let notified = false;
-    const operatorTo = c.env.SUPPORT_NOTIFY_EMAIL || c.env.CONTACT_EMAIL;
-    if (operatorTo) {
-      try {
-        await sendPlainMail(c.env, {
-          to: operatorTo,
-          subject: `【musubo お問い合わせ】${kindLabel}: ${subject}`,
-          body: lines.join('\n'),
-          html: supportOperatorMailHtml({ ...mailContent, title: `${kindLabel}: ${subject}` }),
-        });
-        notified = true;
-      } catch { logger.warn('hq_support.send_request_notification_failed'); }
-    }
+    const { sent } = await mailOperators(c.env, {
+      subject: `【musubo お問い合わせ】${kindLabel}: ${subject}`,
+      body: lines.join('\n'),
+      html: supportOperatorMailHtml({ ...mailContent, title: `${kindLabel}: ${subject}` }),
+    });
+    const notified = sent > 0;
     if (receiptEmail) {
       try {
         if (quoteInquiry) {
@@ -432,16 +426,12 @@ hqSupport.post('/api/hq/support/requests/:id/messages', requireRole('owner', 'ad
       ],
       body: text, attachmentUrls: parsed.uploads.map((u) => `${base}/images/${u.key}`),
     };
-    const operatorTo = c.env.SUPPORT_NOTIFY_EMAIL || c.env.CONTACT_EMAIL;
+    await mailOperators(c.env, {
+      subject: `【musubo お問い合わせ】続き ${ticketLabel}: ${row.subject}`,
+      body: lines.join('\n'),
+      html: supportOperatorMailHtml({ ...mailContent, title: `続き ${ticketLabel}: ${row.subject}` }),
+    });
     try {
-      if (operatorTo) {
-        await sendPlainMail(c.env, {
-          to: operatorTo,
-          subject: `【musubo お問い合わせ】続き ${ticketLabel}: ${row.subject}`,
-          body: lines.join('\n'),
-          html: supportOperatorMailHtml({ ...mailContent, title: `続き ${ticketLabel}: ${row.subject}` }),
-        });
-      }
       if (staffEmail) {
         await sendPlainMail(c.env, {
           to: staffEmail,

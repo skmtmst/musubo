@@ -707,7 +707,7 @@ export default function AutomationListV8() {
           title={testing ? `「${testing.name}」を1人で試す` : ''}
           description="選んだ友だち1人に、保存されている内容のまま動かします。取り消せません。"
           footer={testing && !testDone ? (<DialogActions>
-              <Button variant="secondary" onClick={closeTestDialog}>やめる</Button>
+              <Button variant="secondary" onClick={closeTestDialog}>キャンセル</Button>
               <Button onClick={() => runSingleTest()} disabled={testBusy || !testFriendId.trim()} busy={testBusy} busyLabel="動かしています…">試しに動かす</Button>
             </DialogActions>) : undefined}
         >
