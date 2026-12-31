@@ -3,6 +3,7 @@ import { type AffiliateConversionMileageContext, type MileageLedgerEntry } from 
 import { DEFAULT_MILEAGE_PROGRAM_ID } from './program.js';
 import { recordEngagementEvent, enqueueMileageEvent, postMileageEntry } from './events.js';
 import { resolveMileageSource } from './source.js';
+import { conversionGrantManuallyRevoked } from './conversion-decision.js';
 
 
 /**
@@ -115,6 +116,8 @@ export async function syncAffiliateConversionMileage(
     // 凍結値を使う。0 の凍結も有効（0 のまま完了し、後日の再送で増えない）。
     const rewardMiles = context.frozen_miles ?? context.reward_miles ?? 0;
     if (rewardMiles <= 0) return;
+    // 前の承認の時にスタッフが手で取消をした案件のマイルは、却下→再承認でも付け直さない（オーナーの決まり）。
+    if (await conversionGrantManuallyRevoked(db, programId, eventId)) return;
     await postMileageEntry(db, {
       onlyWhile,
       programId,
@@ -167,17 +170,9 @@ export async function syncAffiliateConversionMileage(
       reversesEntryId: grant.id,
       metadata: { originalEntryId: grant.id },
       occurredAt,
+      // 逆向きの行と同じ batch で付与の山を閉じ、交換や手の調整で使われていた分はほかの山から引き直す。
+      // 交換の内訳は山から選ぶため、台帳の取消だけでは取消済みの山が使われてしまう。
+      voidReversedGrantLot: true,
     });
-    // 取り消した付与の未使用分を交換対象から外す。交換の内訳は
-    // ロットから選ぶため、台帳の取消だけでは取消済みロットが使われてしまう。
-    // 使い切った分は交換側の予約が残り、未使用分だけを無効化する。
-    // 再送では取消済みのため grants に載らず、ここも再実行されない。
-    if (await dbTableExists(db, 'mileage_grant_lots')) {
-      await db.prepare(
-        `UPDATE mileage_grant_lots
-            SET remaining_amount = 0, status = 'void'
-          WHERE ledger_entry_id = ? AND status = 'available'`,
-      ).bind(grant.id).run();
-    }
   }
 }
