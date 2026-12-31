@@ -87,7 +87,7 @@ restaurantTest.get('/api/restaurant-test/snapshot', requireRole('owner', 'admin'
 
 restaurantTest.get('/api/restaurant-test/reservations/ledger', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_reservations_ledger);
 
-/** 店舗作成の4段階をサーバーで一括確定し、接続失敗時に店舗や LINE アカウントだけを残さない。送信前の入力はブラウザに保持する。 */
+/** 廃止した店舗接続の要求を拒否する。LINE への通信や保存は行わない。 */
 restaurantTest.post('/api/restaurant-test/stores/connect', requireRole('owner', 'admin'), inputJsonBoundary(), post__api_restaurant_test_stores_connect_14);
 
 /** LINE公式アカウントを必ず1つ割り当てて店舗を作成する。 */

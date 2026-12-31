@@ -431,7 +431,8 @@ it.each(['test', 'staging', 'production'])('廃止した店舗接続は設定・
         environment, staff, method: 'POST',
         body: { name: '新しい店', channelId: 'fixture-new', channelSecret: 'fixture-secret' },
       });
-      expect(response.status).toBeGreaterThanOrEqual(400);
+      if (suffix === '?account_id=restaurant' && ['owner', 'admin'].includes(staff.role) && !('readOnly' in staff && staff.readOnly)) expect(response.status).toBe(410);
+      else expect(response.status).toBeGreaterThanOrEqual(400);
       expect(fetch).not.toHaveBeenCalled();
       expect(savedRows()).toEqual(before);
     }
