@@ -17,6 +17,7 @@ opsNotifyEmails.use('/api/ops/notify-emails/*', requirePlatformAdmin());
 
 const REFUSAL: Record<NotifyEmailError['code'], [text: string, status: 400 | 404 | 409 | 429]> = {
   DUPLICATE: ['このアドレスは、もう入っています', 409],
+  INTAKE: ['お問い合わせを受け付けるアドレスなので、宛先にはできません', 409],
   FULL: ['10件まで追加できます。新しく追加するには、どれかを外してください', 409],
   MISSING: ['この宛先は、もうありません。画面を読み直してください', 404],
   LAST: ['ほかに届く宛先が無いので外せません。先に、別の宛先を追加してください', 409],

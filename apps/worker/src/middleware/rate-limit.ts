@@ -71,7 +71,7 @@ const UNAUTHENTICATED_PATTERNS: Array<string | RegExp> = [
   /^\/liff\/(?:files|statements)\//,
   /^\/api\/liff\/files\//,
   // 会員登録・メールログイン・パスワード再設定。認証前に叩かれる入口なので低い上限にする。
-  /^\/api\/auth\/(register|password)\//,
+  /^\/api\/auth\/(register|password|ops-notify-email)\//,
 ];
 
 function isUnauthenticatedPath(path: string): boolean {

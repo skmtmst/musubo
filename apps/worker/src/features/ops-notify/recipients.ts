@@ -12,7 +12,7 @@ export interface NotifyEmail { email: string; state: 'on' | 'waiting' }
 type Env = Pick<WorkerBindings, 'DB' | 'SUPPORT_NOTIFY_EMAIL' | 'CONTACT_EMAIL'>;
 
 export class NotifyEmailError extends Error {
-  constructor(public code: 'DUPLICATE' | 'FULL' | 'MISSING' | 'LAST' | 'TOO_SOON' | 'CONFLICT') { super(code); }
+  constructor(public code: 'DUPLICATE' | 'FULL' | 'MISSING' | 'LAST' | 'TOO_SOON' | 'CONFLICT' | 'INTAKE') { super(code); }
 }
 
 export const sameEmail = (left: string, right: string): boolean => left.trim().toLowerCase() === right.trim().toLowerCase();
@@ -59,6 +59,8 @@ async function change(env: Env, staffId: string, apply: (saved: Saved, list: Not
 
 /** 足せるかだけを見る。確認のメールを送る前に使う。 */
 export async function checkNewNotifyEmail(env: Env, email: string): Promise<void> {
+  // お問い合わせの受付へ知らせを送ると、その知らせがまた新しいお問い合わせになる。
+  if (sameEmail(email, env.INQUIRY_EMAIL?.trim() ?? '')) throw new NotifyEmailError('INTAKE');
   const list = await listNotifyEmails(env);
   if (list.some((item) => sameEmail(item.email, email))) throw new NotifyEmailError('DUPLICATE');
   if (list.length >= NOTIFY_EMAILS_MAX) throw new NotifyEmailError('FULL');

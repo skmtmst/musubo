@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { BookingRequest, BookingVisitMark } from '@/lib/api'
 const fixture = vi.hoisted(() => ({ mark: null as BookingVisitMark | null, getToday: vi.fn(), post: vi.fn() }))
 vi.mock('@/lib/api', () => ({ bookingApi: { getToday: fixture.getToday, postVisitMark: fixture.post, deleteVisitMark: vi.fn() } }))
+import { ApiError } from '@/lib/api/transport/errors'
 import ToastHost, { clearToastsForTest } from '@/components/shared/toast'
 import PeopleDayList from './day-list'
 import { usePeopleVisitMarks } from './use-visit-marks'
@@ -33,4 +34,11 @@ it('印の結果が欠けている応答も成功と見せず、読み直して�
   expect(screen.queryByText('来店しました')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '読み直す' }))
   expect(await screen.findByRole('button', { name: '取り消す' })).toBeTruthy()
+})
+it('空いた時間に別の予約が入っていて戻せない時は、理由と次にする事を出す', async () => {
+  fixture.getToday.mockImplementation(async () => ({ bookings: [{ id: row.id, visit_mark: { kind: 'no_show', late_minutes: null } }] }))
+  vi.mocked((await import('@/lib/api')).bookingApi.deleteVisitMark).mockRejectedValueOnce(new ApiError(409, 'x', 'slot_not_available'))
+  render(<View />)
+  fireEvent.click(await screen.findByRole('button', { name: '取り消す' }))
+  expect(await screen.findByText(/この時間に別の予約が入っているので、取り消せません/)).toBeTruthy()
 })
