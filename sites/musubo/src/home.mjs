@@ -57,6 +57,7 @@ const yen = (value) => value.toLocaleString("ja-JP");
 const prices = {
   FIRST: yen(price.firstLine),
   NEXT: yen(price.secondToFifthLine),
+  SIXTH: yen(price.sixthToTenthLine),
   NEXT_TWO: yen(price.secondToFifthLine * 2),
   HQ: yen(price.headquarters),
   EXTRA: yen(price.extraFriends),

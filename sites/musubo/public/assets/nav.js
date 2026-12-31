@@ -33,8 +33,31 @@
   ];
   // 画面の高さは、上の帯（アドレス）が出入りしても変わらない値で測る
   const H = () => document.getElementById("stage")?.clientHeight || innerHeight;
-  const max = (t) => t.offsetHeight - H(),
+  // 指で動かす端末では、旅のあいだページ自体は動かさず、場面だけを進める。
+  // ページが動くと、スマホのブラウザは上下の帯を出し入れし、そのたびに画面が揺れて止まる。
+  const pin = !calm && !!T() && matchMedia("(hover: none) and (pointer: coarse)").matches;
+  const max = (t) => (pin ? H() * 18.2 : t.offsetHeight - H()),
     now = () => performance.now();
+  let held = 0; // 場面だけを進める時の、いまの場所（0〜1。画面の向きが変わってもずれない）
+  const y = () => (!pin || !T() ? scrollY : scrollY > 0 ? max(T()) + scrollY : held * max(T()));
+  const move = (top) => {
+    if (!pin) return scrollTo({ top, behavior: "instant" });
+    held = Math.max(0, Math.min(1, top / max(T())));
+    if (scrollY > 0) scrollTo({ top: 0, behavior: "instant" });
+    document.dispatchEvent(new CustomEvent("journey"));
+  };
+  // 旅の中にいる間は、戻った時の場所の復元を自分で行う。下の文を読んでいる時は、ブラウザに任せる
+  const keep = () => {
+    const way = scrollY > 0 ? "auto" : "manual";
+    if (history.scrollRestoration !== way) history.scrollRestoration = way;
+  };
+  window.__journey = { y, max: () => (T() ? max(T()) : 0), move }; // 3Dの側（home3d/app.js）が場所を読む
+  if (pin) {
+    document.documentElement.classList.add("pin");
+    // 戻る・再読み込みでは、見ていた場面から始める
+    if (performance.getEntriesByType("navigation")[0]?.type !== "navigate")
+      held = (history.state?.journey ?? 0) / END;
+  }
   let run = 0,
     rolling = false,
     busy = null,
@@ -58,11 +81,11 @@
     const t = T();
     if (!t) return;
     const at = () => (x / END) * max(t),
-      from = Math.min(scrollY, max(t)),
+      from = Math.min(y(), max(t)),
       me = ++run,
       dist = Math.abs(at() - from);
     rest = x;
-    if (calm) return scrollTo({ top: at(), behavior: "instant" });
+    if (calm) return move(at());
     const len = ms || (ball ? Math.min(2200, 700 + dist * 0.5) : Math.min(1600, 500 + dist * 0.5)),
       t0 = now(),
       m0 = v === undefined ? 0 : Math.max(1.6, Math.min(2.8, (v * len) / (at() - from || 1)));
@@ -73,13 +96,17 @@
       if (me !== run) return;
       const u = Math.min(1, Math.max(0, (n - t0) / len)),
         k = u * u * (3 - 2 * u) + m0 * u * (1 - u) * (1 - u); // 指で動かした時は、その勢いのまま流れて止まる
-      scrollTo({ top: from + (at() - from) * k, behavior: "instant" });
+      move(from + (at() - from) * k);
       if (u < 1) requestAnimationFrame(f);
       else {
         busy = null;
         doneAt = now();
         roll(false);
         goal(null);
+        if (pin) {
+          history.replaceState({ ...history.state, journey: x }, "");
+          keep();
+        }
       }
     };
     requestAnimationFrame(f);
@@ -139,7 +166,7 @@
     });
   }
   // ---------- 1回のスクロールで、次の項目へ ----------
-  const where = () => (busy ? busy.x : (scrollY / max(T())) * END);
+  const where = () => (busy ? busy.x : (y() / max(T())) * END);
   function step(dir) {
     // 進めたら true。いちばん下からさらに下は、ふつうのスクロールに任せる
     const x = where(),
@@ -149,7 +176,7 @@
     return true;
   }
   const inTrack = (e) =>
-    T() && !calm && scrollY <= max(T()) + 1 && !e.target.closest?.(".hsp,.hm-p,dialog,input,textarea,select");
+    T() && !calm && y() <= max(T()) + 1 && !e.target.closest?.(".hsp,.hm-p,dialog,input,textarea,select");
   let lt = 0,
     ld = 0,
     free = false;
@@ -164,11 +191,11 @@
         fresh = at - lt > 180 || (d > 20 && d > ld * 1.5 + 8);
       lt = at;
       ld = d;
-      if (scrollY > max(T()) + 1) {
+      if (y() > max(T()) + 1) {
         // 下の文を読んでいる時は自由。上へ戻って旅に入る所で、いったん止める
-        if (dir < 0 && scrollY - d < max(T())) {
+        if (dir < 0 && y() - d < max(T())) {
           e.preventDefault();
-          scrollTo({ top: max(T()), behavior: "instant" });
+          move(max(T()));
           doneAt = n;
           free = false;
         } else free = true;
@@ -233,7 +260,7 @@
     (e) => {
       tp =
         e.touches.length === 1 && inTrack(e)
-          ? { y: e.touches[0].clientY, from: scrollY, t: now(), d: 0, log: [[now(), 0]], out: false, was: busy }
+          ? { y: e.touches[0].clientY, from: y(), t: now(), d: 0, log: [[now(), 0]], out: false, was: busy }
           : null;
     },
     { passive: true },
@@ -260,10 +287,7 @@
         run++;
         busy = null;
         goal(null);
-        scrollTo({
-          top: Math.max(0, Math.min(max(T()), tp.from + follow(d, tp.from))),
-          behavior: "instant",
-        });
+        move(Math.max(0, Math.min(max(T()), tp.from + follow(d, tp.from))));
       } // 指に少しだけ付いてくる
     },
     { passive: false },
@@ -300,15 +324,15 @@
       !busy &&
       !tp &&
       rest !== null &&
-      scrollY <= max(T()) + 1 &&
-      Math.abs((scrollY / max(T())) * END - rest) < 0.2
+      y() <= max(T()) + 1 &&
+      Math.abs((y() / max(T())) * END - rest) < 0.2
     )
-      scrollTo({ top: (rest / END) * max(T()), behavior: "instant" });
+      move((rest / END) * max(T()));
   });
   // 下の文から流れて入ってきた時や、右のバーを動かした時も、いちばん近い項目で止まる
   // 下の文から勢いよく戻ってきた時は、旅の「おわり」でぴたりと止める（勢いのまま何場面も飛ばさない）
   let idle = 0,
-    py = scrollY,
+    py = y(),
     below = false,
     walled = false,
     wt = 0;
@@ -318,7 +342,7 @@
     if (v) {
       walled = true;
       document.documentElement.style.overflowY = "hidden";
-      scrollTo({ top: max(T()), behavior: "instant" });
+      move(max(T()));
       py = max(T());
       rest = END;
     }
@@ -331,8 +355,13 @@
   addEventListener(
     "scroll",
     () => {
+      if (pin && T()) {
+        if (scrollY > 0 && !busy) held = 1; // 下の文を読んでいる。上へ戻ると「おわり」に着く
+        keep();
+        return;
+      }
       const m = T() && max(T());
-      py = scrollY;
+      py = y();
       if (walled) {
         if (Math.abs(py - m) > 1) wall(true);
         return;
@@ -345,7 +374,7 @@
       else if (py < m - 1) below = false;
       clearTimeout(idle);
       idle = setTimeout(() => {
-        if (busy || tp || calm || !T() || scrollY >= max(T()) - 1) return;
+        if (busy || tp || calm || !T() || y() >= max(T()) - 1) return;
         const x = where(),
           to = STOPS.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a));
         if (Math.abs(to - x) > 0.002) go(to, { ms: 520 });

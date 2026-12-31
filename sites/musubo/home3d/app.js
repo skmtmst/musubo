@@ -532,7 +532,8 @@ let prevH = 0, prevAir = false, readyAt = 0, lowFps = 0, dprCap = 2;
 let target = 0, along = 0, prog = 0, lastS = 0, speed = 0, yaw = 0, last = performance.now(), frames = 0, fpsT = 0, clock = 0, ready = false, forced = null;
 const trackEl = document.getElementById("track");
 let reading = -1e9, covered = false; // 旅のあとの「よくある質問」が画面をおおったら、3Dは描かない
-const readScroll = () => { const max = trackEl.offsetHeight - vh; target = max > 0 ? cl(scrollY / max) : 0; covered = scrollY > max + vh; if (scrollY > max + 2) reading = performance.now(); };
+const readScroll = () => { const j = window.__journey, max = j ? j.max() : trackEl.offsetHeight - vh, y = j ? j.y() : scrollY; target = max > 0 ? cl(y / max) : 0; covered = y > max + vh; if (y > max + 2) reading = performance.now(); };
+document.addEventListener("journey", () => readScroll());
 addEventListener("scroll", readScroll, { passive: true });
 const tmp = new THREE.Color(), pv = new THREE.Vector3();
 const angTo = (from, to) => from + ((((to - from + 180) % 360) + 360) % 360) - 180;

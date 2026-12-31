@@ -14,13 +14,15 @@ const TRACK = 114000;
 const END = 1.13;
 
 /** nav.js を、時計と画面の高さだけを持つ小さな画面の中で動かす。 */
-function screen({ track = true, calm = false, texts = [], menus = [], hash = "", arrival = "navigate" } = {}) {
+function screen({ track = true, calm = false, texts = [], menus = [], hash = "", arrival = "navigate", touch = false, state = null } = {}) {
   const listeners = {};
   const on = (type, run) => (listeners[type] ??= []).push(run);
   let clock = 1000;
   let frames = [];
   let focused = null;
+  let moves = 0;
   const timers = [];
+  const marks = [];
   const rows = Object.fromEntries(
     texts.map((at, i) => {
       const row = { contains: (el) => el === row, scrollIntoView: () => { page.scrollY = 500 * (i + 1); }, focus: () => { focused = at; } };
@@ -30,10 +32,11 @@ function screen({ track = true, calm = false, texts = [], menus = [], hash = "",
   const page = {
     __ready: false,
     scrollY: 0,
-    scrollTo: ({ top }) => { page.scrollY = top; },
+    scrollTo: ({ top }) => { moves++; page.scrollY = top; },
     performance: { now: () => clock, getEntriesByType: () => [{ type: arrival }] },
     requestAnimationFrame: (run) => frames.push(run),
-    matchMedia: () => ({ matches: calm }),
+    matchMedia: (query) => ({ matches: query.includes("reduced-motion") ? calm : touch }),
+    history: { state, replaceState: (next) => { page.history.state = next; } },
     addEventListener: on,
     location: { hash },
     setTimeout: (run, ms) => (ms === 180 ? timers.push(run) : 0), // メニューを閉じるまでの間だけ
@@ -42,10 +45,11 @@ function screen({ track = true, calm = false, texts = [], menus = [], hash = "",
     document: {
       getElementById: (id) =>
         rows[id] ?? (!track ? null : id === "track" ? { offsetHeight: TRACK } : id === "stage" ? { clientHeight: STAGE } : null),
-      querySelectorAll: (selector) => (selector === ".hm" ? menus : []),
+      querySelectorAll: (selector) => (selector === ".hm" ? menus : selector.startsWith("#track") ? [{ addEventListener: on }] : []),
       querySelector: (selector) => (selector === ".hsp" ? { open: false } : null),
       addEventListener: on,
       dispatchEvent: () => {},
+      documentElement: { classList: { add: (name) => marks.push(name) }, style: {} },
     },
   };
   page.window = page;
@@ -77,8 +81,20 @@ function screen({ track = true, calm = false, texts = [], menus = [], hash = "",
     wait: () => timers.splice(0).forEach((run) => run?.()),
     focused: () => focused,
     hash: () => page.location.hash,
+    swipe: (distance, end = "touchend") => {
+      const at = (clientY) => ({ touches: [{ clientY }] });
+      fire("touchstart", at(500));
+      let held = false;
+      for (let n = 1; n <= 8; n++) held = fire("touchmove", { ...at(500 - (distance * n) / 8), cancelable: true });
+      fire(end, { touches: [] });
+      return held;
+    },
+    slide: (top) => { page.scrollY = top; fire("scroll", {}); },
+    marks: () => marks,
+    moves: () => moves,
+    state: () => page.history.state,
     y: () => page.scrollY,
-    at: () => Number(((page.scrollY / (TRACK - STAGE)) * END).toFixed(4)),
+    at: () => Number(((page.__journey.y() / page.__journey.max()) * END).toFixed(4)),
   };
 }
 
@@ -100,6 +116,36 @@ test("1回のスクロールで1つずつ、21か所に止まり、同じ所を�
   assert.equal(down.at(-1), END);
   assert.deepEqual(walk(view, () => view.wheel(-100)), [...down].reverse());
   assert.deepEqual(walk(view, () => view.press("ArrowDown")), down);
+});
+
+test("指で動かす端末では、旅のあいだページを動かさずに、21か所を同じ順で行き来する", () => {
+  const view = screen({ touch: true });
+  assert.deepEqual(view.marks(), ["pin"]);
+  const down = walk(view, () => view.swipe(200));
+  assert.equal(down.length, 21);
+  assert.equal(down.at(-1), END);
+  assert.equal(view.swipe(200), false, "おわりから先は、端末のスクロールに任せる");
+  assert.deepEqual(walk(view, () => view.swipe(-200)), [...down].reverse());
+  assert.equal(view.swipe(200, "touchcancel"), true, "途中で指を取り上げられても、次の場面へ進む");
+  assert.equal(view.at(), down[1]);
+  assert.equal(view.moves(), 0, "ページを動かすと、ブラウザの帯が出入りして画面が揺れる");
+});
+
+test("指で動かす端末でも、下の文から戻ると「おわり」に着き、戻るボタンでは見ていた場面から始まる", () => {
+  const view = screen({ touch: true });
+  view.slide(800);
+  assert.ok(view.at() > END);
+  view.slide(0);
+  assert.equal(view.at(), END);
+  view.swipe(-200);
+  assert.ok(view.at() < END);
+  const seen = view.at();
+  view.slide(800);
+  view.click(jobs[0].at);
+  assert.equal(view.y(), 0);
+  assert.equal(view.at(), jobs[0].at);
+  assert.equal(screen({ touch: true, arrival: "back_forward", state: { journey: seen } }).at(), seen);
+  assert.equal(screen({ touch: true, state: { journey: seen } }).at(), 0);
 });
 
 test("いちばん下から先は、ふつうのスクロールに任せる", () => {

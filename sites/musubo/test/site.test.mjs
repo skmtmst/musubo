@@ -416,6 +416,7 @@ test("トップの料金を、特定商取引法に基づく表記とお申し�
     yen(plan.firstLineYen),
     yen(plan.secondToFifthLineYen),
     yen(plan.secondToFifthLineYen * 2),
+    yen(plan.sixthToTenthLineYen),
     yen(plan.headquartersYen),
     yen(plan.extraFriendBlockYen),
     yen(three),
@@ -423,7 +424,7 @@ test("トップの料金を、特定商取引法に基づく表記とお申し�
   const friends = `${friendAllowanceForLineCount(1, plan).toLocaleString("ja-JP")}人`;
   assert.ok(section.includes(`友だち${friends}まで`));
   // 表記のページの文にも、同じ金額がある（2個の合計と3店舗の合計は計算した値なので除く）。
-  for (const value of [plan.firstLineYen, plan.secondToFifthLineYen, plan.headquartersYen, plan.extraFriendBlockYen])
+  for (const value of [plan.firstLineYen, plan.secondToFifthLineYen, plan.sixthToTenthLineYen, plan.headquartersYen, plan.extraFriendBlockYen])
     assert.ok(config.commercial.prices.includes(yen(value)), yen(value));
   assert.ok(config.commercial.prices.includes(`1個：${friends}`));
 });

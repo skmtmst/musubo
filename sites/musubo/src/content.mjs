@@ -126,7 +126,7 @@ export const jobs = [
 
 // トップの料金（税込・月額の円）。site.config.mjs の commercial.prices と、
 // packages/shared/src/musubo-pricing.ts に合わせる。ずれると試験が不合格になる。
-export const price = { firstLine: 5900, secondToFifthLine: 7900, headquarters: 5500, extraFriends: 1100, friends: 3000 };
+export const price = { firstLine: 5900, secondToFifthLine: 7900, sixthToTenthLine: 6900, headquarters: 5500, extraFriends: 1100, friends: 3000 };
 
 // 業種ごとの紹介動画。file は public/mihon/ の mp4 と、同じ名前の jpg（再生前の絵）。
 export const videos = [

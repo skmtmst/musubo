@@ -231,6 +231,7 @@ body:not(.nogl) .feat li b{grid-row:3;grid-column:auto;position:relative;margin-
 body:not(.nogl) .feat li.lit:not(:has(~.lit)) b{background:#2F9E62;color:#fff}
 /* スマホの上の帯が出入りしても、絵の大きさを変えない */
 #stage{height:100lvh;bottom:auto}
+html.pin{overscroll-behavior-y:none}html.pin #track{height:100lvh}
 /* 仲間が集まる場面だけ、文字の下のぼかしを文字の幅までにする */
 #scrim.team{-webkit-mask-image:linear-gradient(#000 66%,transparent 73%);mask-image:linear-gradient(#000 66%,transparent 73%)}@media (max-aspect-ratio:9/10){#scrim{transform-origin:0 100%;transition:transform .5s}#scrim.team{transform:scaleY(.58);-webkit-mask-image:none;mask-image:none}}
 @media (max-width:768px){.copy ul.kinds{grid-template-columns:repeat(3,1fr);gap:6px;margin-top:12px}.kinds button{padding:5px 8px 6px}.kinds b{font-size:12px;letter-spacing:-.02em}}
@@ -250,10 +251,10 @@ body:not(.nogl) .feat li.lit:not(:has(~.lit)) b{background:#2F9E62;color:#fff}
 .pr-one small{font-size:14px;color:var(--sub)}
 .pr-yen{margin:6px 0 8px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
 .pr-yen strong{font-weight:800;font-size:clamp(44px,5vw,64px);line-height:1.2;white-space:nowrap}
-.pr-sum{padding:26px 34px 30px}.pr-sum b{font-size:18px}
-.pr-sum dl{margin:16px 0 0;display:grid;gap:12px;font-size:14px}
-.pr-sum dl div{display:flex;justify-content:space-between;gap:16px}
-.pr-sum dt{color:var(--sub)}.pr-sum dd{margin:0;font-weight:700;white-space:nowrap}
+.pr-sum,.pr-add{padding:26px 34px 30px}.pr-add{border-bottom:4px solid var(--ink)}.pr-sum b,.pr-add b{font-size:18px}
+.pr-card dl{margin:16px 0 0;display:grid;gap:12px;font-size:14px}
+.pr-card dl div{display:flex;justify-content:space-between;gap:16px}
+.pr-card dt{color:var(--sub)}.pr-add dt small{display:block;font-size:12px;line-height:1.6}.pr-card dd{margin:0;font-weight:700;white-space:nowrap}
 @media (max-width:1023px){.price{grid-template-columns:1fr;row-gap:32px}}
-@media (max-width:480px){.pr-one,.pr-sum{padding-left:20px;padding-right:20px}}
+@media (max-width:480px){.pr-one,.pr-sum,.pr-add{padding-left:20px;padding-right:20px}}
 .blk{scroll-margin-top:88px}
