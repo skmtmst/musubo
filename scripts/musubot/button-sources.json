@@ -1077,6 +1077,7 @@
     "v8/settings/connections/shopify-connect.tsx",
     "v8/settings/connections/store-choice.tsx",
     "v8/settings/connections/stripe-connect.tsx",
+    "v8/settings/connections/uber-direct-connect.tsx",
     "v8/settings/customer-look/screen.tsx",
     "v8/settings/delivery/delivery.tsx",
     "v8/settings/ec-commerce/connector.tsx",
