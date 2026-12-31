@@ -92,6 +92,7 @@ body.nogl .feat li b,body.nogl .feat li span{color:var(--ink)}
 /* メニューからの行き先。固定の帯に隠れない所で止め、選んだ項目が分かるようにする */
 body.nogl .copy{pointer-events:auto;scroll-margin-top:24px}
 body.nogl [id^="go-"]{scroll-margin-top:104px}
+body.nogl .kinds [id^="go-"]{scroll-margin-top:62vh}
 body.nogl [id^="go-"]:focus-visible{outline:3px solid #2F9E62;outline-offset:4px;border-radius:12px}
 body.nogl .kinds li:target button{background:#2F9E62}
 body.nogl .kinds li:target :is(b,small){color:#fff}
