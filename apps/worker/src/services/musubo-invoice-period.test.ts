@@ -61,5 +61,8 @@ it('利用期間を読み直す前の入金には送らず、後の入金だけ�
     expect(await run()).toEqual({ checked: 0, failed: 0 });
     f.raw.prepare("INSERT INTO platform_settings(key,value) VALUES('billing_invoices_periods_synced_at','2026-12-30T15:00:00.000+09:00')").run();
     expect((await run()).checked).toBe(1);
+    f.raw.prepare("INSERT INTO platform_settings(key,value) VALUES('billing_invoices_periods_sync_started_at','2026-12-30T01:00:00Z')").run();
+    f.raw.prepare("UPDATE platform_settings SET value='2026-12-30T23:00:00Z' WHERE key='billing_invoices_periods_synced_at'").run();
+    expect((await run()).checked).toBe(1);
   } finally { f.raw.close(); }
 });

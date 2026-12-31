@@ -10,7 +10,7 @@ vi.mock('./stripe-api.js', async (importOriginal) => {
   return { ...actual, stripeApi: { ...actual.stripeApi, listInvoices } };
 });
 
-const { syncBillingInvoices, syncBillingInvoicesDaily } = await import('./billing-invoices-sync.js');
+const { syncBillingInvoices, syncBillingInvoicesDaily, syncBillingInvoicePeriodsIfNeeded } = await import('./billing-invoices-sync.js');
 const { opsBilling } = await import('../routes/ops-billing.js');
 
 let testDb: SqliteD1;
@@ -160,5 +160,26 @@ describe('Stripe請求書同期', () => {
     const audit = testDb.raw.prepare(`SELECT action, detail FROM platform_audit_logs WHERE action = 'billing.sync'`).get() as { action: string; detail: string };
     expect(audit.action).toBe('billing.sync');
     expect(JSON.parse(audit.detail)).toMatchObject({ months: 6, imported: 0, failed: 0, tenants: 2 });
+  });
+});
+
+describe('利用期間の初回同期間隔', () => {
+  it('失敗から1時間は呼ばず、成功後は呼ばない。開始時刻は保持する', async () => {
+    const env = { DB: testDb.db, STRIPE_SECRET_KEY: 'sk_test_x' };
+    const run = (time: string) => syncBillingInvoicePeriodsIfNeeded(env, new Date(time));
+    listInvoices.mockRejectedValue(new Error('network'));
+    await run('2026-12-31T00:00:00Z');
+    const calls = listInvoices.mock.calls.length;
+    expect(calls).toBeGreaterThan(0);
+    await run('2026-12-31T00:59:59Z');
+    expect(listInvoices).toHaveBeenCalledTimes(calls);
+    listInvoices.mockResolvedValue({ data: [], has_more: false });
+    await run('2026-12-31T01:00:00Z');
+    expect(listInvoices.mock.calls.length).toBeGreaterThan(calls);
+    const completed = listInvoices.mock.calls.length;
+    await run('2026-12-31T02:00:00Z');
+    expect(listInvoices).toHaveBeenCalledTimes(completed);
+    const row = testDb.raw.prepare("SELECT value FROM platform_settings WHERE key='billing_invoices_periods_sync_started_at'").get() as { value: string };
+    expect(new Date(row.value).toISOString()).toBe('2026-12-31T00:00:00.000Z');
   });
 });
