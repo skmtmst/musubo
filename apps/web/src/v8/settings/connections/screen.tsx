@@ -1,12 +1,14 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { SettingsPage } from '@/components/templates'
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
+import Notice from '@/components/shared/notice'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { accountOfMark, shopifyLinkOf, shopifyOpenOf } from '@/lib/login-return'
 import { useAccount } from '@/contexts/account-context'
 import { useAccountStyle } from '@/hooks/use-account-style'
 import { useBookingMediaStoreSelection } from '../booking-media/use-store-selection'
@@ -17,7 +19,7 @@ import { useServiceStates } from './use-service-states'
 import { useBookingSites, type BookingSite } from './use-booking-sites'
 import MailConnect from './mail-connect'
 import StoreChoice from './store-choice'
-import ShopifyConnect from './shopify-connect'
+import ShopifyConnect, { ShopifyWaiting } from './shopify-connect'
 import StripeConnect from './stripe-connect'
 import UberDirectConnect from './uber-direct-connect'
 import styles from './connections.module.css'
@@ -32,7 +34,7 @@ const WAIT_CODES = ['stripe', 'shopify', 'uber-direct', 'hotpepper-beauty', 'epa
 export default function ConnectionsScreen() {
   usePageTitle('連携')
   usePageCrumbs([{ label: '設定', href: '/settings/customer-look' }])
-  const { selectedAccountId } = useAccount()
+  const { accounts, selectedAccountId, setSelectedAccountId } = useAccount()
   const style = useAccountStyle(selectedAccountId)
   const restaurant = style.data?.style === 'restaurant'
   const store = useBookingMediaStoreSelection(restaurant ? selectedAccountId : null)
@@ -45,7 +47,25 @@ export default function ConnectionsScreen() {
   const search = useSearchParams()
   const returned = search.get('stripe')
   const returnedShop = search.get('shopify')
-  const [open, setOpen] = useState<string | null>(returned ? 'stripe' : returnedShop ? 'shopify' : search.get('open') === 'mail' ? 'mail' : null)
+  const link = shopifyLinkOf(search.toString())
+  const [open, setOpen] = useState<string | null>(returned ? 'stripe' : returnedShop || link ? 'shopify' : search.get('open') === 'mail' ? 'mail' : null)
+  // Shopify の画面で連携済みのアカウントを開いた時は、そのアカウントに替えてから窓を出す。
+  const mark = shopifyOpenOf(search.toString())
+  const marked = useRef(false)
+  const [missing, setMissing] = useState(false)
+  useEffect(() => {
+    if (!mark || marked.current || !accounts.length) return
+    marked.current = true
+    void accountOfMark(mark, accounts.map((account) => account.id)).then((id) => {
+      if (!id) { setMissing(true); return }
+      setSelectedAccountId(id)
+      setOpen('shopify')
+    })
+  }, [mark, accounts, setSelectedAccountId])
+  // 2つ以上のアカウントがある人は、ログインの直後は何も選ばれていない。窓の中で選び直せるように、先頭で始める。
+  useEffect(() => {
+    if (link && !selectedAccountId && accounts[0]) setSelectedAccountId(accounts[0].id)
+  }, [link, selectedAccountId, accounts, setSelectedAccountId])
   const target = sites?.find((site) => site.code === open)
   const siteStates = sites ? Object.fromEntries(sites.map((site) => [site.code, siteState(site)]))
     : Object.fromEntries(SITE_CODES.map((code) => [code, failed || store.status === 'error' ? 'unknown' as const : store.status === 'ready' && !store.id ? 'off' as const : 'loading' as const]))
@@ -63,16 +83,17 @@ export default function ConnectionsScreen() {
   }
   const closeStripe = () => {
     setOpen(null)
-    if (returned || returnedShop) router.replace('/settings/connections', { scroll: false })
+    if (returned || returnedShop || link || mark) router.replace('/settings/connections', { scroll: false })
   }
   return (
     <SettingsPage readOnly={!canManage} layout="narrow-nav" title="連携" help="ほかのサービスとつなぎます。［連携］を押すと、つなぎ方を順に案内します。" navigation={<SettingsInnerNav inline />}>
-      <div className={styles.body}><ConnectionList genres={connectionGenres({ restaurant, ecShop: services.ecShop, hidden })} states={states} onOpen={openService} onReload={() => { refresh(); services.refresh() }} lockedReason={lockedReason} /></div>
+      <div className={styles.body}>{missing ? <Notice tone="warn">このお店と連携しているアカウントが見つかりません。連携した人のログインで開いてください。</Notice> : null}<ConnectionList genres={connectionGenres({ restaurant, ecShop: services.ecShop, hidden })} states={states} onOpen={openService} onReload={() => { refresh(); services.refresh() }} lockedReason={lockedReason} /></div>
       {choosingStore ? <StoreChoice stores={store.stores} onChoose={store.choose} onClose={() => setOpen(null)} /> : null}
       {target && selectedAccountId ? <BookingSiteConnect key={target.code} accountId={selectedAccountId} storeId={store.id} site={target} onRefresh={refresh} onClose={() => setOpen(null)} /> : null}
       {open === 'mail' && selectedAccountId ? <MailConnect key={selectedAccountId} accountId={selectedAccountId} canManage={canManage} lockedReason={lockedReason ?? ''} onChanged={services.refresh} onClose={() => setOpen(null)} /> : null}
       {open === 'stripe' && stripe && selectedAccountId ? <StripeConnect accountId={selectedAccountId} connection={stripe} returned={returned} onChanged={services.refresh} onClose={closeStripe} /> : null}
-      {open === 'shopify' && shopify && selectedAccountId ? <ShopifyConnect canManage={canManage} lockedReason={lockedReason ?? ''} accountId={selectedAccountId} connection={shopify} returned={returnedShop} onChanged={services.refresh} onClose={closeStripe} /> : null}
+      {open === 'shopify' && shopify && selectedAccountId ? <ShopifyConnect key={selectedAccountId} accountId={selectedAccountId} accounts={accounts} onAccount={setSelectedAccountId} link={link} canManage={canManage} lockedReason={lockedReason} connection={shopify} returned={returnedShop} onChanged={services.refresh} onClose={closeStripe} />
+        : open === 'shopify' && link && selectedAccountId ? <ShopifyWaiting failed={services.states.shopify === 'unknown'} onRetry={services.refresh} onClose={closeStripe} /> : null}
       {open === 'uber-direct' && uberDirect && selectedAccountId ? <UberDirectConnect canManage={canManage} lockedReason={lockedReason ?? ''} accountId={selectedAccountId} connection={uberDirect} onChanged={services.refresh} onClose={() => setOpen(null)} /> : null}
     </SettingsPage>
   )

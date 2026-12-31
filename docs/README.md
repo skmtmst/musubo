@@ -82,6 +82,7 @@
 - [お店のメールから返信の反映履歴](release-log/unreleased/702-claude-store-email-reply.md)
 - [請求の画面と、止まった会社が戻る時の請求の反映履歴](release-log/unreleased/724-claude-billing.md)
 - [お問い合わせのメールの差出人の確かめ方の反映履歴](release-log/unreleased/734-claude-inquiry-sender-check.md)
+- [Shopify の管理画面の中での連携・運営メールの宛先・メールのロゴの反映履歴](release-log/unreleased/741-claude-shopify-inside-notify.md)
 - [お問い合わせのメールの電子署名の確かめ方の反映履歴](release-log/unreleased/736-claude-inquiry-sender-signature.md)
 - [差出人を確かめられないお問い合わせの反映履歴](release-log/unreleased/738-claude-inquiry-unverified-sender.md)
 - [#714の点検を直した反映履歴](release-log/unreleased/718-claude-714-followup.md)
