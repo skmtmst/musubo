@@ -112,7 +112,8 @@ describe('友だち追加URLのプール取得ゲート（#703）', () => {
     await mount(<NewInflowLinkPage />)
     await settle(300)
 
-    expect(host.textContent).toContain('既定のアカウントグループで振り分ける')
+    expect(host.textContent).toContain('どこに置くリンクですか')
+    expect(host.textContent).not.toContain('追加先のアカウントグループ')
     expect(fetchUrls.some((u) => u.includes('/api/traffic-pools'))).toBe(false)
   })
 
@@ -122,7 +123,7 @@ describe('友だち追加URLのプール取得ゲート（#703）', () => {
     await mount(<NewInflowLinkPage />)
     await settle(300)
 
-    expect(host.textContent).toContain('既定のアカウントグループで振り分ける')
+    expect(host.textContent).toContain('どこに置くリンクですか')
     expect(fetchUrls.some((u) => u.includes('/api/traffic-pools'))).toBe(true)
   })
 

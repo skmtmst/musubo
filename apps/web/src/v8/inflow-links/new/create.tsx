@@ -37,7 +37,6 @@ import ListState from '@/components/shared/list-state'
 import Button from '@/components/shared/button'
 import Card, { CardHeader } from '@/components/shared/card'
 import Dialog from '@/components/shared/dialog'
-import HelpTip from '@/components/shared/help-tip'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
 import { describeApiFailure, isForbidden } from '@/components/shared/api-error-message'
 import Select from '@/components/shared/select'
@@ -57,7 +56,7 @@ import { SettingsFormRow } from '@/components/shared/settings-form-card'
 /*
  * ★V8 友だち追加URLを作る（Pencil：作る ・競合 ・競合の比べ ）。
  *
- * 型（CreatePage）に、4つの段（どこに置くか・どのアカウントか・友だちになったとき・発行される URL）と、
+ * 型（CreatePage）に、4つの段（どこに置くか・クーポン・友だちになったとき・発行される URL）と、
  * 右の列（お客さまの進む順・スマホの見え方）、下の帯を渡す。
  *
  * 聞く項目・保存の口・送る形・失敗の扱いは今の作る画面（app/inflow-links/new/page.tsx）と同じ
@@ -165,7 +164,6 @@ function InflowCreate() {
   const [coupon, setCoupon] = useState<CouponSettingsValue>({ couponEnabled: false, couponAssetId: null, couponAudience: 'new_friends' })
   const [couponOptions, setCouponOptions] = useState<BroadcastMessageAsset[]>([])
   const [poolId, setPoolId] = useState('')
-  const [redirectUrl, setRedirectUrl] = useState('')
   const [isActive, setIsActive] = useState(true)
   const [tags, setTags] = useState<Tag[]>([])
   const [, setTagGroups] = useState<TagGroup[]>([])
@@ -219,7 +217,7 @@ function InflowCreate() {
     void Promise.allSettled([
       tagsRequest,
       scenariosRequest,
-      receive(poolsRequest, (value) => { if (value.success) setPools(value.data) }),
+      receive(poolsRequest, (value) => { if (value.success) { setPools(value.data); setPoolId((now) => value.data.some((pool) => pool.id === now) ? now : '') } }),
       templatesRequest,
       receive(api.tagGroups.list(selectedAccountId), (value) => { if (value.success) setTagGroups(value.data) }),
       receive(api.entryRouteGenres.list(), (value) => { if (value.success) setGenres(value.data) }),
@@ -247,7 +245,7 @@ function InflowCreate() {
 
   const dirty = Boolean(
     (name && name !== initialName) || genre || newGenre || (refTouched && refCode && refCode !== initialRef)
-    || coupon.couponEnabled || coupon.couponAssetId || tagId || scenarioId || introTemplateId || poolId || redirectUrl || !isActive,
+    || coupon.couponEnabled || coupon.couponAssetId || tagId || scenarioId || introTemplateId || poolId || !isActive,
   )
   const { leaveTarget, confirmLeave, cancelLeave, disarm } = useUnsavedGuard({ dirty, busy: saving })
 
@@ -258,14 +256,6 @@ function InflowCreate() {
     const errors: Record<string, string> = {}
     if ((FIELD_REQUIREMENTS.name.check(name) !== null)) errors['ir-name'] = 'リンク名を入力してください'
     if (!validRef) errors['ir-ref'] = '半角英数字・_・ハイフンで1〜64文字にしてください'
-    if (redirectUrl.trim()) {
-      try {
-        const url = new URL(redirectUrl.trim())
-        if (!['http:', 'https:'].includes(url.protocol)) throw new Error()
-      } catch (saveFailure) {
-        saveErrors.capture(saveFailure);
- errors['ir-redirect'] = 'http または https で始まる URL を入力してください' }
-    }
     if (coupon.couponEnabled && !coupon.couponAssetId) errors['route-coupon'] = '渡すクーポンを選んでください'
     setFieldErrors(errors)
     if (Object.keys(errors).length) {
@@ -334,7 +324,7 @@ function InflowCreate() {
       scenarioId: scenarioId || null,
       introTemplateId: introTemplateId || null,
       poolId: poolId || null,
-      redirectUrl: redirectUrl.trim() || null,
+      redirectUrl: null,
       isActive,
       lineAccountId: selectedAccountId,
       ...coupon,
@@ -441,7 +431,6 @@ function InflowCreate() {
     setScenarioId(conflict.scenarioId && scenarios.some((scenario) => scenario.id === conflict.scenarioId) ? conflict.scenarioId : '')
     setIntroTemplateId(conflict.introTemplateId && templates.some((template) => template.id === conflict.introTemplateId) ? conflict.introTemplateId : '')
     setPoolId(conflict.poolId && pools.some((pool) => pool.id === conflict.poolId) ? conflict.poolId : '')
-    setRedirectUrl(conflict.redirectUrl ?? '')
     setIsActive(conflict.isActive)
     setCoupon({ couponEnabled: conflict.couponEnabled ?? false, couponAssetId: conflict.couponAssetId ?? null, couponAudience: conflict.couponAudience ?? 'new_friends' })
     setShowCompare(false)
@@ -481,7 +470,7 @@ function InflowCreate() {
         conflict.scenarioId ? resolveCandidate(conflict.scenarioId, scenarioNames, '') : null,
       ),
     },
-    { label: '行き先 URL', mine: redirectUrl.trim() || '（未設定）', saved: conflict.redirectUrl ?? '（未設定）' },
+    { label: '行き先 URL', mine: '（未設定）', saved: conflict.redirectUrl ?? '（未設定）' },
     {
       label: '追加先',
       mine: poolName,
@@ -578,19 +567,6 @@ function InflowCreate() {
             /></SaveErrorField></Field>
           </div>
         </SettingsFormRow>
-        <Field label={<><span className={styles.labelRow}>
-            <span className={styles.label}>転送先（入れると友だち追加へ進みません）</span>
-
-          </span></>}><SaveErrorField names={["redirectUrl","mine","redirect_url"]}><TextField
-            id="ir-redirect"
-            type="url"
-            value={redirectUrl}
-            onChange={(event) => { setRedirectUrl(event.target.value); setFieldErrors((previous) => ({ ...previous, 'ir-redirect': '' })) }}
-            placeholder="（空欄）"
-            aria-invalid={Boolean(fieldErrors['ir-redirect'])}
-            aria-describedby={fieldErrors['ir-redirect'] ? 'ir-redirect-error' : undefined}
-          /></SaveErrorField>
-<FieldError id="ir-redirect-error">{fieldErrors['ir-redirect']}</FieldError></Field>
         <Field label="見分けるための文字（URL の最後に付く）" required note="半角英数字・_・ハイフン（1〜64文字）"><SaveErrorField names={["refCode","refTouched","ref_code","ref_touched"]}><TextField
             id="ir-ref"
             type="text"
@@ -601,31 +577,22 @@ function InflowCreate() {
             aria-describedby={fieldErrors['ir-ref'] || (refCode !== '' && !validRef) ? 'ir-ref-error' : undefined}
           /></SaveErrorField>
 {fieldErrors['ir-ref'] || (refCode !== '' && !validRef) ? <FieldError id="ir-ref-error">半角英数字・_・ハイフンで1〜64文字にしてください</FieldError> : !refTouched ? <p className={styles.cardNote}>自動で作りました。ほかと重なったら作り直して発行します。直したいときは書き換えてください。</p> : null}</Field>
-      </Card>
-
-      <Card variant="form" gap="normal" aria-labelledby="ir-new-account">
-        <CardHeader size="stacked" titleId="ir-new-account" title={<>どの LINE アカウントに入れますか</>} meta={<>友だちになる先のアカウント</>} />
-        <div className={styles.field}>
-          <span className={styles.labelRow}>
-            <span className={styles.pickLabel}>友だちの追加先</span>
-            <HelpTip label="友だちの追加先の説明">
-              {selectedAccount
-                ? `所属するLINEアカウントは「${selectedAccount.name}」です。いっぱいのときの振り分けは、LINEアカウント側の設定に従います。`
-                : '画面上部でLINEアカウントを選んでください。'}
-            </HelpTip>
-          </span>
-          <SaveErrorField names={["poolId","pool_id"]}><EntitySelect
-            id="ir-pool"
-            value={poolId}
-            onChange={(next) => setPoolId(next)}
-            aria-label="友だちの追加先アカウント"
-            size="full"
-            options={[
-              { value: '', label: '既定のアカウントグループで振り分ける' },
-              ...pools.map((pool) => ({ ...entityOptionMetadata(pool), value: pool.id, label: pool.name })),
-            ]}
-          /></SaveErrorField>
-        </div>
+        {/* 友だちの追加先は、画面上部で選んだLINEアカウント。アカウントグループがある会社だけ、振り分け先を選べる。 */}
+        {pools.length > 0 ? (
+          <Field label="追加先のアカウントグループ">
+            <SaveErrorField names={["poolId","pool_id"]}><EntitySelect
+              id="ir-pool"
+              value={poolId}
+              onChange={(next) => setPoolId(next)}
+              aria-label="追加先のアカウントグループ"
+              size="full"
+              options={[
+                { value: '', label: '既定のアカウントグループで振り分ける' },
+                ...pools.map((pool) => ({ ...entityOptionMetadata(pool), value: pool.id, label: pool.name })),
+              ]}
+            /></SaveErrorField>
+          </Field>
+        ) : null}
       </Card>
 
       <Card variant="form" gap="normal" aria-label="クーポン QR">
@@ -686,7 +653,7 @@ function InflowCreate() {
           <p className={styles.cardNote}>見分けるための文字のほかに、違う項目はありません。</p>
         )}
         <p className={styles.compareNote}>
-          {`上書きはできません（見分けるための文字「${conflict?.refCode ?? ''}」はもう使われています）。「最新を取り込んで直す」を選ぶと、保存されている内容を入力に写します。文字を変えてから発行してください。`}
+          {`上書きはできません（見分けるための文字「${conflict?.refCode ?? ''}」はもう使われています）。「最新を取り込んで直す」を選ぶと、保存されている内容を入力に写します。${conflict?.redirectUrl ? '行き先 URL は写しません。' : ''}文字を変えてから発行してください。`}
         </p>
       </Dialog>
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した友だち追加URL" onConfirm={confirmLeave} onCancel={cancelLeave} />

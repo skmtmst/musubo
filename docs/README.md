@@ -85,6 +85,7 @@
 - [Shopify の管理画面の中での連携・運営メールの宛先・メールのロゴの反映履歴](release-log/unreleased/741-claude-shopify-inside-notify.md)
 - [お問い合わせのメールの電子署名の確かめ方の反映履歴](release-log/unreleased/736-claude-inquiry-sender-signature.md)
 - [差出人を確かめられないお問い合わせの反映履歴](release-log/unreleased/738-claude-inquiry-unverified-sender.md)
+- [予約の表の固定・友だち追加URLの行き先の反映履歴](release-log/unreleased/743-claude-board-fixed-friend-url.md)
 - [#714の点検を直した反映履歴](release-log/unreleased/718-claude-714-followup.md)
 - [代理店報酬を何個でも作れるようにした反映履歴](release-log/unreleased/717-claude-agency-reward.md)
 - [一斉配信を作る画面を5つの手順に分けた反映履歴](release-log/unreleased/714-claude-broadcast-easy.md)
