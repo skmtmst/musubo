@@ -55,26 +55,22 @@ export const deletedCustomerWriteBoundary: MiddlewareHandler<Env> = async(c,next
  if(c.req.raw.body===null)return next();
  const contentType=(c.req.header('content-type') ?? '').toLowerCase();
  const multipart=/multipart\/form-data/.test(contentType);
- const byteBody=multipart || !contentType;
  const form=multipart || /application\/x-www-form-urlencoded/.test(contentType);
- const json=!contentType || /application\/(?:[a-z0-9.+-]+\+)?json|text\/plain/.test(contentType);
  let body:unknown=null;
- if(form || json){
+ {
   const limit=BODY_LIMIT;
   if(Number(c.req.header('content-length'))>limit)return c.json({success:false,error:'本文が大きすぎます'},413);
   const reader=c.req.raw.body?.getReader();
   const chunks:Uint8Array[]=[];let size=0;
-  const decoder=new TextDecoder();let text='';
   if(reader)while(true){
    const part=await reader.read();if(part.done)break;
    size+=part.value.byteLength;
    if(size>limit){void reader.cancel();return c.json({success:false,error:'本文が大きすぎます'},413);}
-   if(byteBody)chunks.push(part.value);else text+=decoder.decode(part.value,{stream:true});
+   chunks.push(part.value);
   }
   // 読み終えた元のストリームを置き換え、rawを読む既存の検証にも同じ本文を渡す。
   reader?.releaseLock();
-  if(!byteBody){text+=decoder.decode();c.req.raw=new Request(c.req.raw,{body:text});}
-  if(byteBody){
+  {
    const bytes=new Uint8Array(size);let offset=0;
    for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
    chunks.length=0;
@@ -82,9 +78,12 @@ export const deletedCustomerWriteBoundary: MiddlewareHandler<Env> = async(c,next
    if(multipart){
     const data=await new Response(bytes,{headers:{'content-type':c.req.header('content-type')!}}).formData().catch(()=>null);
     body=data?Array.from(data,([key,value])=>({[key]:value})):null;
-   }else try{body=JSON.parse(new TextDecoder().decode(bytes));}catch{body=null;}
-  }else if(form)body=Array.from(new URLSearchParams(text),([key,value])=>({[key]:value}));
-  else try{body=JSON.parse(text);}catch{body=null;}
+   }else {
+    const text=new TextDecoder().decode(bytes);
+    if(form)body=Array.from(new URLSearchParams(text),([key,value])=>({[key]:value}));
+    else try{body=JSON.parse(text);}catch{body=null;}
+   }
+  }
  }
  if(containsInternalFriend(body))return c.json({success:false,error:'友だちが見つかりません'},404);
  body=null;
