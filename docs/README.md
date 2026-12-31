@@ -2533,3 +2533,5 @@
 - [イベント枠の日時検査と自動検査の安定化・失敗記録を強化した反映履歴](release-log/unreleased/732-kenta-train-server-1230.md) — 反映履歴、確認 2026-12-30。
 
 - [回数券の店頭付与の修正](release-log/unreleased/740-kenta-pass-grant.md)
+
+- [支払い済み利用期間の確認の修正履歴](release-log/unreleased/0000-kenta-billing-period.md) — 反映履歴、確認 2026-12-31。
