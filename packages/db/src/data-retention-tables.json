@@ -5740,5 +5740,7 @@
       "by": "lineAccount",
       "column": "account_id"
     }
-  }
+  },
+  "booking_daily_rates": { "category": "purge", "scope": { "by": "lineAccount", "column": "line_account_id" } },
+  "booking_rate_revisions": { "category": "purge", "scope": { "by": "lineAccount", "column": "line_account_id" } }
 }

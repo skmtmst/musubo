@@ -1396,3 +1396,5 @@ export { markEndedMusuboRetentionAnchors, tenantPurgePermissionCondition } from 
 export {
   claimStatementRecovery, confirmAffiliateStatementFile, releaseStatementRecovery, rollbackUnstoredAffiliateStatement,
 } from './affiliate-statement-storage.js';
+
+export { isActiveHotelAccount, resolveHotelBookingPriceQuote } from './booking/pricing.js';
