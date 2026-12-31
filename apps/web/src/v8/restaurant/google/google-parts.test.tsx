@@ -1,5 +1,5 @@
 import { readStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
-import { beforeEach as seedIdentity } from 'vitest'
+import { afterEach, beforeEach, beforeEach as seedIdentity, vi } from 'vitest'
 // @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import React from 'react'
@@ -18,6 +18,10 @@ import ProfileBoard from './profile'
 import type { GoogleConnectionData } from '@/lib/restaurant-google-api'
 import { ApiError } from '@/lib/api'
 import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
+
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
 
 const review = {
   id: 'rv-2', reviewName: 'r', reviewerDisplayName: 'Kenji', starRating: 2, comment: '待ちました。', createTime: '2026-09-30T11:12:00Z', updateTime: null,

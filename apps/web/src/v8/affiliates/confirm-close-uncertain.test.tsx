@@ -19,6 +19,10 @@ import { beginClose, forgetCloseMemory, readHeldClose, replaceHeldClose } from '
 import { OLD_READ_CASES, REPLY_ORDER_CASES, heldReplies, timeOut } from '@/test-utils/reply-order'
 import { forgetPaymentConfirmMemory, readHeldPaymentConfirm, replacePaymentConfirm } from './payment-confirm-memory'
 
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: () => {}, replace: () => {} }),
   usePathname: () => '/affiliates',

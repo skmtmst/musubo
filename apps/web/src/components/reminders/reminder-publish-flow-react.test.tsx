@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReminderDraftSettings, ReminderDraftVersion, ReminderPreviewResult, ReminderValidationResult } from '@line-crm/shared'
 
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: vi.fn(), usePageCrumbs: vi.fn() }))
@@ -22,6 +22,10 @@ vi.mock('@/lib/use-feature-visibility', () => ({
 }))
 
 import { ConfirmStage, DoneStage, PreviewStage, TargetStage, TestStage } from '../../test-utils/reminder-stages'
+
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
 
 const SETTINGS: ReminderDraftSettings = {
   name: '予約前のお知らせ',

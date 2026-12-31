@@ -79,6 +79,10 @@ import { ApiError } from '@/lib/api'
 import StaffShiftsV8, { groupBreaks, shortDay, weekdaySetLabel } from './shifts'
 import StaffShiftsPage from '@/app/booking/staff/shifts/page'
 
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
+
 const memStorage = vi.hoisted(() => {
   const values = new Map<string, string>()
   return {

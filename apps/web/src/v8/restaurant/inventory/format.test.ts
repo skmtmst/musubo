@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatAt, formatTime, slotTimeLabel } from './format'
 import { reservationLine } from '../tables/move'
 import type { RestaurantReservation } from '@/lib/restaurant-test-api'
+
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
 
 describe('飲食店の時刻表示', () => {
   it('端末の地域に依存せず店舗の時刻と日付を表示する', () => {
