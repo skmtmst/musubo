@@ -8,7 +8,8 @@
 .card[data-flow='recovery'] { min-height: 0; }
 /* ログイン・二段階認証：申込と同じカード。中身の量だけの高さにする。 */
 .card[data-flow='login'], .card[data-flow='passkey'], .card[data-flow='code'], .card[data-flow='plain'] { width: min(var(--tpl-auth-flow-card-w), 100%); min-height: 0; }
-.card[data-flow='login'] .heading, .card[data-flow='passkey'] .heading, .card[data-flow='code'] .heading { margin-top: 8px; }
+.card[data-flow='login'] .heading { margin-top: 8px; }
+.card[data-flow='passkey'] .heading, .card[data-flow='code'] .heading { margin-top: 16px; }
 .card[data-flow='login'] .body { margin-top: 8px; }
 .card[data-flow='passkey'] .body, .card[data-flow='code'] .body { margin-top: 20px; }
 .card[data-flow='enroll'] .heading { margin-top: 20px; }
