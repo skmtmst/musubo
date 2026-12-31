@@ -128,6 +128,8 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   "GET /api/shopping/start",
   "GET /api/shopping/open",
   "GET /api/shopping/embedded",
+  "PUT /api/shopping/embedded",
+  "POST /api/shopping/embedded/approval",
   "GET /api/shopping/callback",
   "POST /api/shopping/webhooks",
   "GET /api/liff/shopping/catalog",

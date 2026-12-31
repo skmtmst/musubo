@@ -219,6 +219,35 @@ describe('お店の Shopify をつなぐ', () => {
         expect((await inside(bad)).status).toBe(401);
     });
 
+    const act = async (method: string, path: string, body?: unknown, over: Record<string, unknown> = {}) => app().request(`/api/shopping/embedded${path}`, { method, headers: { Authorization: `Bearer ${await idToken(over)}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+
+    it('中の画面で商品を選び、公開と停止ができる。条件は musubo の画面と同じ', async () => {
+      expect((await act('PUT', '', { published: true, collectionId: null })).status).toBe(404);
+      await connect();
+      const saved = await data(await act('PUT', '', { published: true, collectionId: COLLECTION }));
+      expect(saved).toMatchObject({ published: true, collectionId: COLLECTION, legalNotice: true, collections: [{ id: COLLECTION, name: 'LINE用', productCount: 1 }] });
+      expect((await data(await act('PUT', '', { published: false, collectionId: null }))).published).toBe(false);
+      world.legal = false;
+      expect((await act('PUT', '', { published: true, collectionId: null })).status).toBe(409);
+      world.legal = true; world.fee = false;
+      expect((await act('PUT', '', { published: true, collectionId: null })).status).toBe(409);
+      expect((await act('PUT', '', { published: 'yes', collectionId: null })).status).toBe(400);
+      expect((await act('PUT', '', { published: true, collectionId: 'x' })).status).toBe(400);
+      expect((await act('PUT', '', { published: false, collectionId: null }, { exp: 1 })).status).toBe(401);
+      const other = { iss: 'https://other.myshopify.com/admin', dest: 'https://other.myshopify.com' };
+      expect((await act('PUT', '', { published: false, collectionId: null }, other)).status).toBe(404);
+      expect(count('shopping_connections WHERE published=1')).toBe(0);
+    });
+
+    it('利用料の承認へ、中の画面から進める。承認済みなら何も出さない', async () => {
+      world.fee = false;
+      await connect();
+      expect(await data(await act('POST', '/approval'))).toEqual({ url: 'https://admin.shopify.com/approve' });
+      world.fee = true;
+      expect(await data(await act('POST', '/approval'))).toEqual({ url: null });
+      expect((await act('POST', '/approval', undefined, { exp: 1 })).status).toBe(401);
+    });
+
     it('その画面から来た時は、インストールの画面を通らず、選んだアカウントにつながる', async () => {
       const { authorize, cookie } = await begin('a2', await linkOf());
       expect(authorize.origin + authorize.pathname).toBe(`https://${SHOP}/admin/oauth/authorize`);

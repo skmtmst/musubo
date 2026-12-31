@@ -7,6 +7,7 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import Dialog from '@/components/shared/dialog'
 import { Field } from '@/components/shared/form-controls'
 import { ApiError } from '@/lib/api'
+import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import EntitySelect from '@/components/shared/entity-select'
 import { ToggleField } from '@/components/shared/toggle'
@@ -22,6 +23,15 @@ const RETURNED: Record<string, string> = {
   other_shop: 'このアカウントは、別のお店と連携しています。先に、そちらを解除してください。',
   currency: '日本円で販売しているお店だけ、連携できます。',
   failed: '連携できませんでした。もう一度［Shopify を開く］を押してください。',
+}
+
+/** アカウントを選び直した時など、状態を読み終わるまで窓を消さずに待つ。 */
+export function ShopifyWaiting({ failed, onRetry, onClose }: { failed: boolean; onRetry: () => void; onClose: () => void }) {
+  return (
+    <Dialog open title="Shopify と連携する" description="Shopify の商品を、LINE の中で売ります。" designWidth={600} footerAlign="center" cancelLabel="閉じる" confirmLabel="連携する" confirmDisabled onConfirm={() => undefined} onCancel={onClose}>
+      {failed ? <ListState kind="error" title="読み込めませんでした" onRetry={onRetry} /> : <ListState kind="loading" title="読み込んでいます" />}
+    </Dialog>
+  )
 }
 
 /** お店の Shopify をログインでつなぎ、LINE の中のショッピングで見せる商品を決める。 */
@@ -47,7 +57,7 @@ export default function ShopifyConnect({ accountId, accounts, onAccount, link, c
 
   const shop = link?.split('~')[0]
   /** 選んだアカウントが、もう別のお店と連携している。 */
-  const taken = Boolean(shop) && connection.connected && !connection.unreadable
+  const taken = Boolean(shop) && connection.connected && !connection.unreadable && connection.adminUrl !== `https://${shop}/admin`
   const settled = connection.connected && !connection.unreadable && !taken
   const canPublish = connection.billingApproved && connection.legalNotice
 
@@ -94,7 +104,7 @@ export default function ShopifyConnect({ accountId, accounts, onAccount, link, c
       confirmLabel={settled ? '保存する' : shop ? '連携する' : 'Shopify を開く'}
       confirmLockedReason={canManage ? undefined : lockedReason}
       confirmDisabled={!connection.ready || taken}
-      confirmDisabledReason={taken ? '連携していないアカウントを選んでください。' : 'いま準備中です。'}
+      confirmDisabledReason={taken ? undefined : 'いま準備中です。時間をおいて、もう一度開いてください。'}
       onConfirm={() => void (settled ? save() : start())}
       onCancel={onClose}
     >
@@ -127,7 +137,8 @@ export default function ShopifyConnect({ accountId, accounts, onAccount, link, c
             <Field label="LINE 公式アカウント" optional={false}>
               <EntitySelect aria-label="LINE 公式アカウント" noun="アカウント" value={accountId} onChange={onAccount} disabled={busy} options={accounts.map((item) => ({ value: item.id, label: item.name }))} />
             </Field>
-            {taken ? <Notice tone="warn">このアカウントは、別のお店（{connection.shopName}）と連携しています。</Notice> : <p className={styles.text}>このあと、Shopify で利用料を確かめて承認します。</p>}
+            {taken ? <Notice tone="warn">このアカウントは、別のお店（{connection.shopName}）と連携しています。別のアカウントを選んでください。</Notice>
+              : <p className={styles.text}>{canManage ? 'このあと、Shopify で利用料を確かめて承認します。' : '連携できるのは、オーナーと管理者だけです。'}</p>}
           </> : <>
             <Steps label="Shopify と連携する手順" layout="guidance" steps={STEPS.map((label) => ({ label, state: 'todo' }))} />
             <p className={styles.text}>利用料がかかるのは、売れた分だけです。率と上限は、承認の前に出ます。</p>
