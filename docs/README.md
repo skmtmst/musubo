@@ -2556,3 +2556,4 @@
 
 - [本人削除と再送の修正](release-log/unreleased/0000-kenta-small-0105-a.md)
 - [運用の安全確認の修正履歴](release-log/unreleased/0000-kenta-small-0104.md) — 反映履歴、確認 2026-12-31。
+- [狭い画面の読みやすさと行き先の修正履歴](release-log/unreleased/0000-kenta-small-0106.md) — 反映履歴、確認 2027-01-01。
