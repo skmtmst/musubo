@@ -530,11 +530,12 @@ test('D1で10室・28日のおまかせ暦の読取予算と過去300件の影�
       });
       if(inserts.length)await db.batch(inserts);
     }
-    const samples:{history:number;reads:number;rows:number}[]=[];
+    const samples:{history:number;quoted:boolean;reads:number;rows:number}[]=[];
     for(const history of [0,300]){
       if(history){const inserts=Array.from({length:history},(_,i)=>db.prepare(`INSERT INTO bookings(id,line_account_id,friend_id,menu_id,staff_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
         VALUES (?,'a','f','m',?,'2026-01-01T00:00:00Z','2026-01-01T10:00:00Z','2026-01-01T10:00:00Z','confirmed',11000,'2026-01-01')`).bind('old'+i,'r'+(i%10+1)));
         for(let i=0;i<inserts.length;i+=100)await db.batch(inserts.slice(i,i+100));}
+      for (const quoted of [false, true]) {
       let reads=0,rows=0;
       const wrap=(statement:any,sql:string):any=>new Proxy(statement,{get(target,key){
         if(key==='bind')return (...args:any[])=>wrap(target.bind(...args),sql);
@@ -545,14 +546,19 @@ test('D1で10室・28日のおまかせ暦の読取予算と過去300件の影�
         const value=target[key];return typeof value==='function'?value.bind(target):value;
       }});
       store.db={prepare:(q:string)=>wrap(db.prepare(q),q),batch:(queries:any[])=>db.batch(queries)} as any;
-      const response=await get(calendar.replace('to=2027-01-10','to=2027-02-06')+'&include_hotel_quote=1');
+      const response=await get(calendar.replace('to=2027-01-10','to=2027-02-06')+(quoted ? '&include_hotel_quote=1' : ''));
       expect(response.status).toBe(200);expect((await response.json<any>()).by_staff[0].slots.length).toBeGreaterThan(0);
-      samples.push({history,reads,rows});
+      samples.push({history,quoted,reads,rows});
       if(process.env.HOTEL_D1_METRICS)writeFileSync(process.env.HOTEL_D1_METRICS,JSON.stringify(samples,null,2));
+      }
     }
     for(const sample of samples){expect(sample.reads).toBeLessThanOrEqual(30);expect(sample.rows).toBeLessThan(10000);}
     // 索引追加なしで避けられない期間末以前の走査にも上限を設ける。
-    expect(samples[1].rows-samples[0].rows).toBeLessThanOrEqual(2000);
+    for (const quoted of [false, true]) {
+      const pair = samples.filter(s => s.quoted === quoted);
+      expect(pair[1].rows-pair[0].rows).toBeLessThanOrEqual(2000);
+      expect(pair[1].reads).toBe(pair[0].reads);
+    }
   } finally {await mf.dispose();}
 },120000);
 
@@ -569,4 +575,65 @@ test('直接選んだ最後の部屋も保存直前の仮枠招待に譲り、�
 test('合算する残室は店舗全体の残数を重ねて足さない',async()=>{
   setting();store.raw.exec('UPDATE booking_business_hours SET capacity=1');
   expect(atStart(await (await get(calendar+'&include_hotel_quote=1')).json())).toMatchObject({remaining:1});
+});
+
+// 各ビットは独立した条件。全組合せで暦と確定・待ち・案内の関係を照合する。
+for (let mask = 0; mask < 1024; mask++) test(`おまかせの受付経路が条件の組合せ${mask}で一致する`, async () => {
+  const on = (bit: number) => !!(mask & (1 << bit));
+  setting();
+  store.raw.exec("UPDATE booking_business_hours SET start_time='14:00',end_time='16:00'; UPDATE staff_availability_rules SET start_time='14:00',end_time='16:00'");
+  const { registerWaitlistLiff } = await import('./booking/register-waitlist-liff.js'); registerWaitlistLiff(app);
+  const { promoteBookingWaitlist } = await import('../features/booking/booking-waitlist/index.js');
+  occupy('occupied', 'r1');
+  if (on(0)) store.raw.exec("UPDATE staff_availability_rules SET start_time='00:00',end_time='00:01' WHERE staff_id='r2' AND weekday=0");
+  if (on(1)) store.raw.exec("INSERT INTO booking_availability_exceptions(id,line_account_id,scope_kind,date_from,date_to,kind) VALUES ('closed','a','store','2027-01-10','2027-01-10','closed')");
+  if (on(2)) store.raw.exec("UPDATE staff_availability_rules SET start_time='18:00' WHERE staff_id='r2'");
+  if (on(3)) store.raw.exec("UPDATE staff_menus SET override_duration_minutes=120 WHERE staff_id='r2'");
+  if (on(4)) occupy('unassigned-grid', 'v');
+  if (on(5)) { occupy('outside-grid', 'r2'); store.raw.exec("UPDATE bookings SET starts_at='2027-01-09T23:00:00Z',ends_at='2027-01-10T06:00:00Z',block_ends_at='2027-01-10T06:00:00Z' WHERE id='outside-grid'"); }
+  if (on(6)) store.raw.exec('UPDATE menus SET concurrent_capacity=2');
+  if (on(7)) store.raw.exec("UPDATE staff_menus SET override_price=11000 WHERE staff_id<>'v'");
+  if (on(8)) { occupy('overnight-grid','r2'); store.raw.exec("UPDATE bookings SET starts_at='2027-01-09T14:00:00Z',ends_at='2027-01-10T06:00:00Z',block_ends_at='2027-01-10T06:00:00Z' WHERE id='overnight-grid'"); }
+  if (on(9)) { occupy('later-grid','r2'); store.raw.exec("UPDATE bookings SET starts_at='2027-01-10T06:00:00Z',ends_at='2027-01-10T08:00:00Z',block_ends_at='2027-01-10T08:00:00Z' WHERE id='later-grid'"); }
+  const available = (atStart(await (await get(calendar)).json())?.remaining ?? 0) > 0;
+  const capacity = on(6) ? 2 : 1;
+  const unassigned = on(4) ? 1 : 0;
+  // 共通計算に残る、非同時でも所要時間内の重なりを合計する挙動は変えない。
+  const roomRemaining = on(0) || on(2) ? 0 : Math.max(0, capacity - (Number(on(5)) + Number(on(8)) + Number(on(3) && on(9))));
+  const expectedAvailable = !on(1) && capacity > unassigned && (capacity - 1 + roomRemaining > unassigned);
+  expect(available).toBe(expectedAvailable);
+  const estimate = available ? await get(`cost-estimate?menu_id=m&staff_id=v&starts_at=${start}`) : null;
+  if (estimate) expect(estimate.status).toBe(200);
+  const quote = estimate ? (await estimate.json<any>()).data.quote : undefined;
+  const created = await post(quote ? {expected_quote:quote} : {});
+  expect(created.status).toBe(available ? 201 : 409);
+  store.raw.exec("UPDATE bookings SET status='cancelled' WHERE friend_id='f'");
+  // 旧形式の自動割当は、表示額と同額の部屋がないとき別理由で拒否する。
+  if (available && !on(7)) {
+    store.raw.exec("INSERT INTO account_settings(id,line_account_id,key,value) VALUES ('auto-grid','a','booking_auto_assign','true')");
+    const legacy = await post({}, 'legacy-grid');
+    expect(legacy.status).toBe(409);
+    expect(await legacy.json<any>()).toMatchObject({error:'quote_changed',reason:'assigned_room_unavailable'});
+  }
+  const registration = await app.request('/api/liff/booking/waitlist?liffId=liff-a', {method:'POST', headers:{Authorization:'Bearer test','Content-Type':'application/json'},body:JSON.stringify({menu_id:'m',staff_id:'v',starts_at:start})},env(),context());
+  const slot = atStart(await (await get(calendar)).json());
+  expect(registration.status).toBe(slot && slot.remaining === 0 ? 201 : 409);
+  if (registration.status === 201) {
+    expect(await promoteBookingWaitlist(store.db,{lineAccountId:'a',staffId:'v',startsAt:start})).toMatchObject({promoted:false});
+    // 同じ店の休みや占有を解いた後の案内は、必ず受諾できる。
+    store.raw.exec("UPDATE bookings SET status='cancelled'; UPDATE booking_availability_exceptions SET date_from='2027-02-01',date_to='2027-02-01'; UPDATE staff_availability_rules SET start_time='14:00',end_time='16:00'");
+    const promoted = await promoteBookingWaitlist(store.db,{lineAccountId:'a',staffId:'v',startsAt:start});
+    expect(promoted).toMatchObject({promoted:true});
+    const id=(await registration.json<any>()).id;
+    const estimate=await get(`cost-estimate?menu_id=m&staff_id=v&starts_at=${start}&waitlist_id=${id}`);
+    expect(estimate.status).toBe(200);
+    expect((await post({waitlist_id:id,expected_quote:(await estimate.json<any>()).data.quote},'accept-grid')).status).toBe(201);
+  } else if (available) {
+    // 空きがある組合せでも、その条件を残したまま案内と受諾を検証する。
+    invitation('waiting');
+    expect(await promoteBookingWaitlist(store.db,{lineAccountId:'a',staffId:'v',startsAt:start})).toMatchObject({promoted:true});
+    const offered=await get(`cost-estimate?menu_id=m&staff_id=v&starts_at=${start}&waitlist_id=waiting`);
+    expect(offered.status).toBe(200);
+    expect((await post({waitlist_id:'waiting',expected_quote:(await offered.json<any>()).data.quote},'accept-current-grid')).status).toBe(201);
+  }
 });
