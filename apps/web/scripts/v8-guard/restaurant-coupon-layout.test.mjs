@@ -47,7 +47,7 @@ test('飲食店の操作とクーポン一覧は対象幅に収まる',async()=>
   const page=await browser.newPage()
   for(const width of [1024,1152,1440]){
    await page.setViewportSize({width,height:1000})
-   await page.setContent(`<style>${css}body{margin:0;font-family:system-ui,sans-serif}[data-page-template='list']{margin-left:220px}.fixture{margin-left:256px;padding:32px;container-type:inline-size;container-name:v8-page}</style><div data-theme="v8" class="fixture">${module.exports.html}</div>`)
+   await page.setContent(`<style>${css}body{margin:0;font-family:system-ui,sans-serif}[data-page-template='list']{margin-left:${width>=1440?220:0}px}.fixture{margin-left:256px;padding:32px;container-type:inline-size;container-name:v8-page}</style><div data-theme="v8" class="fixture">${module.exports.html}</div>`)
    await page.evaluate(()=>{document.documentElement.dataset.theme='v8'})
    const scan=()=>page.evaluate(()=>{
     const boxes=[...document.querySelectorAll('button,table')].filter(e=>e.getBoundingClientRect().width).map(e=>e.getBoundingClientRect())
@@ -55,6 +55,8 @@ test('飲食店の操作とクーポン一覧は対象幅に収まる',async()=>
     return boxes.filter(r=>r.right>innerWidth||r.left<0).length + (outside?1:0)
    })
    assert.equal(await scan(),0,`width=${width}`)
+   const heads=await page.locator('table th').evaluateAll(nodes=>nodes.filter(n=>n.getBoundingClientRect().width>0).map(n=>n.textContent.trim()))
+   for(const name of ['クーポン名','タイプ','使える期間','配った数','使われた数','状態'])assert.ok(heads.includes(name),`width=${width} ${name}`)
    await page.screenshot({path:root+`/../../node_modules/.cache/pg/layout-${width}.png`,fullPage:true})
    const tops=await page.locator('.'+deliveryClass+' button').evaluateAll(nodes=>nodes.map(n=>Math.round(n.getBoundingClientRect().top)))
    assert.equal(new Set(tops).size,1)

@@ -215,8 +215,8 @@ it('権限マトリクスの操作の見出しは見せる', async () => {
   expect(head.querySelector('[data-truncated-text]')?.textContent).toBe('操作')
 })
 
-it.each(['line-account-1','SHED'])('店舗コード%sは人が設定した場合だけ表示し、未確認の席数を出さない',async code=>{
- fixture.snapshot.mockResolvedValue({data:{...data,stores:[{...data.stores[0],code,capacity:0}],tables:[{id:'t',store_id:'store',max_capacity:30}]}})
+it.each(['line-account-1','SHED'])('店舗コード%sは人が設定した場合だけ表示し、使っている卓だけの席数を出す',async code=>{
+ fixture.snapshot.mockResolvedValue({data:{...data,stores:[{...data.stores[0],code,capacity:0}],tables:[{id:'t',store_id:'store',max_capacity:30,is_active:1},{id:'off',store_id:'store',max_capacity:8,is_active:0}]}})
  render(<OrganizationV8/>)
  await screen.findByText('店舗管理')
  expect(screen.queryByText(/ · 0席/)).toBeNull()

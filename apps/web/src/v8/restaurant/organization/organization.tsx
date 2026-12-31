@@ -211,7 +211,7 @@ function OrganizationBoard({ ctx }: { ctx: RestaurantContext }) {
                 <GridRow key={s.id}>
                   <GridCell className={styles.storeText}>
                     <TruncatedText value={s.name} className={styles.memberName} />
-                    <TruncatedText value={[s.code && s.code !== `line-${s.line_account_id}` ? s.code : null, s.area || 'エリア未設定', Array.isArray(data.tables) ? `${data.tables.filter(table => table.store_id === s.id).reduce((total, table) => total + table.max_capacity, 0)}席` : null].filter(Boolean).join(' · ')} className={styles.sub} />
+                    <TruncatedText value={[s.code && s.code !== `line-${s.line_account_id}` ? s.code : null, s.area || 'エリア未設定', Array.isArray(data.tables) ? `${data.tables.filter(table => table.store_id === s.id && table.is_active === 1).reduce((total, table) => total + table.max_capacity, 0)}席` : null].filter(Boolean).join(' · ')} className={styles.sub} />
                     <TruncatedText value={`LINE: ${s.line_account_name ? `${s.line_account_name} 公式` : emptyValue('unconfigured')}`} className={styles.sub} />
                   </GridCell>
                   <GridCell><Status value={s.status} /></GridCell>
