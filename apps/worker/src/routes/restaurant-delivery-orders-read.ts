@@ -122,14 +122,36 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
       if (serviceFilter && !isDeliveryService(serviceFilter)) {
         return fail(c, 400, '対象のサービスが選べていません');
       }
-      const ordersPageLimit = 200;
+      const rawQuery = (c.req.query('q') ?? '').trim();
+      if (rawQuery.length > 200) {
+        return fail(c, 400, '検索語は200文字以内にしてください');
+      }
+      const rawSort = c.req.query('sort');
+      if (rawSort !== undefined && rawSort !== '' && rawSort !== 'newest' && rawSort !== 'oldest') {
+        return fail(c, 400, '並び順を確認してください');
+      }
+      const sortDirection = rawSort === 'oldest' ? 'ASC' : 'DESC';
+      let ordersPageLimit = 200;
+      const rawLimit = c.req.query('limit');
+      if (rawLimit !== undefined && rawLimit !== '') {
+        if (!/^\d+$/.test(rawLimit) || !Number.isSafeInteger(Number(rawLimit)) || Number(rawLimit) < 1 || Number(rawLimit) > 200) {
+          return fail(c, 400, '件数の指定を確認してください');
+        }
+        ordersPageLimit = Number(rawLimit);
+      }
       const rawOffset = c.req.query('offset');
+      const rawPage = c.req.query('page');
       let offset = 0;
       if (rawOffset !== undefined && rawOffset !== '') {
         if (!/^\d+$/.test(rawOffset) || !Number.isSafeInteger(Number(rawOffset)) || Number(rawOffset) > 100_000) {
           return fail(c, 400, 'ページの指定を確認してください');
         }
         offset = Number(rawOffset);
+      } else if (rawPage !== undefined && rawPage !== '') {
+        if (!/^\d+$/.test(rawPage) || !Number.isSafeInteger(Number(rawPage)) || Number(rawPage) < 1 || Number(rawPage) > 10_000) {
+          return fail(c, 400, 'ページの指定を確認してください');
+        }
+        offset = (Number(rawPage) - 1) * ordersPageLimit;
       }
 
       // 前日と比べるために、同じ数え方で前日ぶんも取る（D-1のKPIの札）。
@@ -232,19 +254,61 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
         serviceClause = ' AND service = ?';
         bindings.push(serviceFilter);
       }
-      // 承認済みデザインの並びは新しい注文が上。急ぎは「急ぎ度」の列で見せる。
+      let searchClause = '';
+      if (rawQuery) {
+        searchClause = ` AND (instr(lower(order_number), lower(?)) > 0
+          OR EXISTS (
+            SELECT 1 FROM rt_delivery_order_items oi
+             WHERE oi.order_id = rt_delivery_orders.id
+               AND instr(lower(oi.name), lower(?)) > 0
+          ))`;
+        bindings.push(rawQuery, rawQuery);
+      }
+      const [countRow, selectableRow] = await Promise.all([
+        db
+          .prepare(
+            `SELECT COUNT(*) AS total FROM rt_delivery_orders
+             WHERE store_id = ? AND (${tabClause})${serviceClause}${searchClause}`,
+          )
+          .bind(...bindings)
+          .first<{ total: number }>(),
+        db
+          .prepare(
+            `SELECT COUNT(*) AS count FROM rt_delivery_orders
+             WHERE store_id = ? AND (${tabClause})${serviceClause}${searchClause}
+               AND status = 'new' AND service <> 'ubereats'
+               AND NOT EXISTS (
+                 SELECT 1 FROM rt_delivery_dispatches d
+                  WHERE d.store_id = rt_delivery_orders.store_id
+                    AND d.target_kind = 'order'
+                    AND d.target_id = rt_delivery_orders.id
+                    AND d.status = 'pending'
+               )`,
+          )
+          .bind(...bindings)
+          .first<{ count: number }>(),
+      ]);
+      const total = countRow?.total ?? 0;
+      const selectableCount = selectableRow?.count ?? 0;
+      // 注文の減少で見ていたページが空になった場合は最終ページへ寄せ、未受付注文があるのに表が空になる状態を防ぐ。
+      const effectiveOffset =
+        total > 0 && offset >= total
+          ? Math.floor((total - 1) / ordersPageLimit) * ordersPageLimit
+          : total === 0
+            ? 0
+            : offset;
+      // 承認済みデザインの既定の並びは新しい注文が上。急ぎは「急ぎ度」の列で見せる。
       const orderRows = await db
         .prepare(
           `SELECT * FROM rt_delivery_orders
-          WHERE store_id = ? AND (${tabClause})${serviceClause}
-          ORDER BY received_at DESC, id DESC
+          WHERE store_id = ? AND (${tabClause})${serviceClause}${searchClause}
+          ORDER BY received_at ${sortDirection}, id ${sortDirection}
           LIMIT ? OFFSET ?`,
         )
-        .bind(...bindings, ordersPageLimit + 1, offset)
+        .bind(...bindings, ordersPageLimit, effectiveOffset)
         .all<DeliveryOrderRow>();
-      const fetchedOrders = orderRows.results ?? [];
-      const hasMore = fetchedOrders.length > ordersPageLimit;
-      const orders = hasMore ? fetchedOrders.slice(0, ordersPageLimit) : fetchedOrders;
+      const orders = orderRows.results ?? [];
+      const hasMore = effectiveOffset + orders.length < total;
       const orderIds = orders.map((row) => row.id);
       const [items, unconfirmed] = await Promise.all([
         itemsForOrders(c, store, orderIds),
@@ -303,6 +367,11 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
         },
         tab,
         tabCounts,
+        total,
+        selectableCount,
+        limit: ordersPageLimit,
+        offset: effectiveOffset,
+        page: Math.floor(effectiveOffset / ordersPageLimit) + 1,
         hasMore,
         orders: orders.map((row) => {
           const urgency = judgeUrgency({

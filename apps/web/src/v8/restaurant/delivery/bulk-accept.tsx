@@ -561,10 +561,22 @@ export function useDeliveryBulkAccept({
     () => currentOrders.filter(isBulkAcceptOrder),
     [currentOrders],
   )
+  const [extraPageOrders, setExtraPageOrders] = useState<DeliveryOrderSummary[]>([])
+  const knownSelectableOrders = useMemo(() => {
+    if (extraPageOrders.length === 0) return allSelectableOrders
+    const byId = new Map(allSelectableOrders.map((item) => [item.id, item]))
+    for (const item of extraPageOrders) {
+      if (!byId.has(item.id) && isBulkAcceptOrder(item)) byId.set(item.id, item)
+    }
+    return [...byId.values()]
+  }, [allSelectableOrders, extraPageOrders])
   const selectableIdSet = useMemo(
-    () => new Set(allSelectableOrders.map((item) => item.id)),
-    [allSelectableOrders],
+    () => new Set(knownSelectableOrders.map((item) => item.id)),
+    [knownSelectableOrders],
   )
+  const totalSelectableCount = typeof currentData?.selectableCount === 'number'
+    ? Math.max(currentData.selectableCount, allSelectableOrders.length)
+    : knownSelectableOrders.length
 
   const [selectedOrders, setSelectedOrders] = useState<SelectedOrderSnapshot[]>([])
   const bulkBusy = isDeliveryBulkRunningForView(selectedAccountId, storeId)
@@ -670,6 +682,7 @@ export function useDeliveryBulkAccept({
     confirmTicketRef.current = null
     setConfirmState(null)
     setSelectedOrders([])
+    setExtraPageOrders([])
   }, [currentScopeGen])
 
   /*
@@ -678,13 +691,18 @@ export function useDeliveryBulkAccept({
    */
   useEffect(() => {
     if (!currentData || confirmState || isDeliveryBulkRunningForView(selectedAccountId, storeId)) return
+    const currentPageIds = new Set(currentData.orders.map((item) => item.id))
     const currentSelectableIds = new Set(currentData.orders.filter(isBulkAcceptOrder).map((item) => item.id))
     setSelectedOrders((prev) => {
       if (prev.length === 0) return prev
-      const next = prev.filter((item) => currentSelectableIds.has(item.id))
+      const next = prev.filter((item) =>
+        currentPageIds.has(item.id)
+          ? currentSelectableIds.has(item.id)
+          : extraPageOrders.some((extra) => extra.id === item.id && isBulkAcceptOrder(extra)),
+      )
       return next.length === prev.length ? prev : next
     })
-  }, [currentData, confirmState, selectedAccountId, storeId])
+  }, [currentData, confirmState, selectedAccountId, storeId, extraPageOrders])
 
   const effectiveSelected = useMemo(
     () => (canManage && currentData ? selectedOrders.filter((item) => selectableIdSet.has(item.id)) : []),
@@ -734,18 +752,45 @@ export function useDeliveryBulkAccept({
   }, [canManage, currentData, selectedAccountId, storeId, page, perPage])
 
   /* 全ページの新着注文を一括バーから選ぶ（既に選んでいた注文の版はそのまま保つ）。 */
-  const selectAllAcrossPages = useCallback(() => {
-    if (!canManage || !currentData || isDeliveryBulkRunningForView(selectedAccountId, storeId)) return
-    const selectableAll = currentData.orders.filter((item) => isBulkAcceptOrder(item) && !isDeliveryOrderInFlight(item.id, selectedAccountId))
+  const selectAllAcrossPages = useCallback(async () => {
+    if (!canManage || !currentData || !selectedAccountId || isDeliveryBulkRunningForView(selectedAccountId, storeId)) return
+    const scopeAtStart = scopeGenRef.current
+    let gathered = [...currentData.orders]
+    const totalOrders = typeof currentData.total === 'number' ? currentData.total : gathered.length
+    if (totalOrders > gathered.length) {
+      const seen = new Set(gathered.map((item) => item.id))
+      let nextOffset = 0
+      const batchLimit = 200
+      while (nextOffset < totalOrders && gathered.length < 5000) {
+        const res = await restaurantDeliveryApi.orders(selectedAccountId, {
+          tab,
+          limit: batchLimit,
+          ...(nextOffset > 0 ? { offset: nextOffset } : {}),
+        }).catch(() => null)
+        if (!res || scopeGenRef.current !== scopeAtStart || !mountedRef.current) return
+        if (res.orders.length === 0) break
+        for (const item of res.orders) {
+          if (!seen.has(item.id)) {
+            seen.add(item.id)
+            gathered.push(item)
+          }
+        }
+        nextOffset += res.orders.length
+        if (res.hasMore === false) break
+      }
+      setExtraPageOrders(gathered)
+    }
+    const selectableAll = gathered.filter((item) => isBulkAcceptOrder(item) && !isDeliveryOrderInFlight(item.id, selectedAccountId))
     setSelectedOrders((prev) => {
       const existingById = new Map(prev.map((item) => [item.id, item]))
       return selectableAll.map((order) => existingById.get(order.id) ?? captureOrderSnapshot(order))
     })
-  }, [canManage, currentData, selectedAccountId, storeId])
+  }, [canManage, currentData, selectedAccountId, storeId, tab])
 
   const clearSelection = useCallback(() => {
     if (isDeliveryBulkRunningForView(selectedAccountId, storeId)) return
     setSelectedOrders([])
+    setExtraPageOrders([])
   }, [selectedAccountId, storeId])
 
   const openBulkAcceptConfirm = useCallback(() => {
@@ -790,7 +835,9 @@ export function useDeliveryBulkAccept({
         excludedTargets: [] as Array<{ target: SelectedOrderSnapshot; reason: string }>,
       }
     }
-    const byId = new Map(currentOrders.map((order) => [order.id, order]))
+    const byId = new Map<string, DeliveryOrderSummary>()
+    for (const order of extraPageOrders) byId.set(order.id, order)
+    for (const order of currentOrders) byId.set(order.id, order)
     const activeTargets: SelectedOrderSnapshot[] = []
     const excludedTargets: Array<{ target: SelectedOrderSnapshot; reason: string }> = []
     for (const target of confirmState.initialTargets) {
@@ -813,7 +860,7 @@ export function useDeliveryBulkAccept({
       }
     }
     return { activeTargets, excludedTargets }
-  }, [confirmState, currentOrders])
+  }, [confirmState, currentOrders, extraPageOrders])
 
   const executeBulkAccept = useCallback(async (state: BulkAcceptConfirmState, targetsToRun: SelectedOrderSnapshot[]) => {
     if (isDeliveryBulkRunningForView(state.accountId, state.storeId) || hasAnySingleInFlightForStore(state.accountId, state.storeId)) return
@@ -857,7 +904,9 @@ export function useDeliveryBulkAccept({
         ? refSnapshot.data
         : liveRef.current.currentData
       if (!source || source.store.id !== state.storeId) return undefined
-      return source.orders.find((item) => item.id === orderId)
+      const found = source.orders.find((item) => item.id === orderId)
+      if (found) return found
+      return extraPageOrders.find((item) => item.id === orderId)
     }
 
     try {
@@ -1075,7 +1124,7 @@ export function useDeliveryBulkAccept({
     } finally {
       releaseBulkRun(bulkRunToken)
     }
-  }, [latestLoadedRef])
+  }, [latestLoadedRef, extraPageOrders])
 
   const confirmBusy = Boolean(confirmState && isDeliveryBulkRunningForView(confirmState.accountId, confirmState.storeId))
   const confirmOpen = Boolean(
@@ -1164,7 +1213,7 @@ export function useDeliveryBulkAccept({
 
   return {
     selectedIds,
-    totalSelectable: allSelectableOrders.length,
+    totalSelectable: totalSelectableCount,
     bulkBusy,
     isCurrentStoreBusy,
     isOrderBusy,

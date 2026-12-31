@@ -155,6 +155,11 @@ export interface DeliveryOrdersData {
   }
   tab: DeliveryOrderTab
   tabCounts: { all: number; new: number; cooking: number; handed_over: number }
+  total?: number
+  selectableCount?: number
+  limit?: number
+  offset?: number
+  page?: number
   hasMore?: boolean
   orders: DeliveryOrderSummary[]
 }
@@ -240,6 +245,10 @@ export interface DeliveryHistoryData {
       amount: number
     }>
   }
+  total?: number
+  limit?: number
+  offset?: number
+  page?: number
   hasMore?: boolean
   orders: DeliveryHistoryOrder[]
 }
@@ -336,15 +345,25 @@ function withAccount(
 }
 
 export const restaurantDeliveryApi = {
-  /** D-1 `kDQHr` 注文一覧（サービスカード・KPI・タブ・一覧）。 */
+  /** D-1 `kDQHr` 注文一覧（サービスカード・KPI・タブ・見ている1ページ分の一覧）。 */
   orders(
     accountId: string,
-    params: { tab?: DeliveryOrderTab; service?: DeliveryService; offset?: number } = {},
+    params: {
+      tab?: DeliveryOrderTab
+      service?: DeliveryService
+      q?: string
+      sort?: 'newest' | 'oldest'
+      limit?: number
+      offset?: number
+    } = {},
   ): Promise<DeliveryOrdersData> {
     return fetchApi<DeliveryOrdersData>(
       withAccount(`${BASE}/orders`, accountId, {
         tab: params.tab,
         service: params.service,
+        q: params.q,
+        sort: params.sort,
+        limit: String(params.limit ?? 20),
         offset: params.offset && params.offset > 0 ? String(params.offset) : undefined,
       }),
     )
@@ -423,7 +442,7 @@ export const restaurantDeliveryApi = {
     )
   },
 
-  /** D-4 `OzHLO` 注文履歴・売上。 */
+  /** D-4 `OzHLO` 注文履歴・売上（集計・見ている1ページ分の一覧）。 */
   history(
     accountId: string,
     params: {
@@ -431,6 +450,9 @@ export const restaurantDeliveryApi = {
       to?: string
       service?: DeliveryService
       status?: DeliveryOrderStatus
+      q?: string
+      sort?: 'newest' | 'oldest'
+      limit?: number
       offset?: number
     } = {},
   ): Promise<DeliveryHistoryData> {
@@ -440,6 +462,9 @@ export const restaurantDeliveryApi = {
         to: params.to,
         service: params.service,
         status: params.status,
+        q: params.q,
+        sort: params.sort,
+        limit: String(params.limit ?? 20),
         offset: params.offset && params.offset > 0 ? String(params.offset) : undefined,
       }),
     )

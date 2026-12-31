@@ -245,5 +245,91 @@ describe('registered delivery access boundary', () => {
       env,
     );
     expect(badOffsetRes.status).toBe(400);
+
+    const badLimitRes = await app.request(
+      '/api/restaurant-test/delivery/orders?account_id=delivery-account&tab=new&limit=0',
+      {},
+      env,
+    );
+    expect(badLimitRes.status).toBe(400);
+  });
+
+  it('見ている1ページ分だけを limit/offset で返し、注文減少で offset が総数を超えても最終ページへ寄せて未受付注文を隠さない', async () => {
+    const nowSec = Math.floor(now.getTime() / 1000);
+    for (let index = 0; index < 21; index += 1) {
+      seedOrder(`p-${String(index + 1).padStart(2, '0')}`, 'new', nowSec - index);
+    }
+
+    const app = new Hono<Env>();
+    app.use('*', async (c, next) => {
+      c.set('staff', { id: 'env-owner', name: '運営', role: 'owner', readOnly: false, tenantId: tenant });
+      return next();
+    });
+    app.route('/', restaurantDelivery);
+
+    const page2Before = await app.request(
+      '/api/restaurant-test/delivery/orders?account_id=delivery-account&tab=new&limit=20&offset=20',
+      {},
+      env,
+    );
+    expect(page2Before.status).toBe(200);
+    const bodyBefore = (await page2Before.json()) as {
+      total: number;
+      limit: number;
+      offset: number;
+      page: number;
+      hasMore: boolean;
+      tabCounts: { new: number };
+      orders: Array<{ id: string }>;
+    };
+    expect(bodyBefore).toMatchObject({
+      total: 21,
+      limit: 20,
+      offset: 20,
+      page: 2,
+      hasMore: false,
+      tabCounts: { new: 21 },
+    });
+    expect(bodyBefore.orders.map((item) => item.id)).toEqual(['p-21']);
+
+    // 別端末で先頭2件が受け付け済みになり新着が19件へ減った状態で page=2 (offset=20) を再読込
+    database.raw
+      .prepare(`UPDATE rt_delivery_orders SET status = 'cooking' WHERE id IN ('p-01', 'p-02')`)
+      .run();
+
+    const page2AfterShrink = await app.request(
+      '/api/restaurant-test/delivery/orders?account_id=delivery-account&tab=new&limit=20&offset=20',
+      {},
+      env,
+    );
+    expect(page2AfterShrink.status).toBe(200);
+    const bodyAfter = (await page2AfterShrink.json()) as {
+      total: number;
+      offset: number;
+      page: number;
+      tabCounts: { new: number };
+      orders: Array<{ id: string }>;
+    };
+    expect(bodyAfter.tabCounts.new).toBe(19);
+    expect(bodyAfter.total).toBe(19);
+    expect(bodyAfter.offset).toBe(0);
+    expect(bodyAfter.page).toBe(1);
+    expect(bodyAfter.orders).toHaveLength(19);
+    expect(bodyAfter.orders[0]?.id).toBe('p-03');
+    expect(bodyAfter.orders[18]?.id).toBe('p-21');
+
+    // 検索・並び順（古い順）もサーバー側で動作する
+    const oldestSearchRes = await app.request(
+      '/api/restaurant-test/delivery/orders?account_id=delivery-account&tab=new&sort=oldest&q=p-2&limit=20',
+      {},
+      env,
+    );
+    expect(oldestSearchRes.status).toBe(200);
+    const oldestSearchBody = (await oldestSearchRes.json()) as {
+      total: number;
+      orders: Array<{ id: string }>;
+    };
+    expect(oldestSearchBody.total).toBe(2);
+    expect(oldestSearchBody.orders.map((item) => item.id)).toEqual(['p-21', 'p-20']);
   });
 });

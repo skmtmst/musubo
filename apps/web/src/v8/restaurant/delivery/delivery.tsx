@@ -58,7 +58,7 @@ import { useConfirmDeliveryResult } from './confirm-result'
 import { leavesPendingResult, pendingBlockReason } from './pending-result'
 import SoldOutBoard, { IntakeStopDialog } from './bulk'
 import { intakeStopSelection } from './intake-stop-selection'
-import { DASH, errorMessage, formatClock, storeToday } from './format'
+import { DASH, errorMessage, formatClock, formatHourMinute, storeToday } from './format'
 import { useUberConnection } from './use-uber-connection'
 import { useLineDelivery } from '@/lib/use-line-delivery-on'
 import LineDeliveryScreen from './line'
@@ -169,18 +169,29 @@ function DeliveryInner() {
   const [dataAccountId, setDataAccountId] = useState<string | null>(null)
   const latestLoadedRef = useRef<{ accountId: string; data: DeliveryOrdersData } | null>(null)
   const ordersRequestId = useRef(0)
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(DEFAULT_PAGE_SIZE)
+  const prevTabRef = useRef(tab)
+  const effectivePage = prevTabRef.current !== tab ? 1 : page
+  if (prevTabRef.current !== tab) {
+    prevTabRef.current = tab
+    if (page !== 1) setPage(1)
+  }
   const latestLoadTaskRef = useRef<{
     id: number
     accountId: string
     tab: DeliveryOrderTab
+    page: number
+    perPage: number
     promise: Promise<DeliveryOrdersData | null>
   } | null>(null)
-  const liveQueryRef = useRef({ selectedAccountId, tab })
-  liveQueryRef.current = { selectedAccountId, tab }
+  const liveQueryRef = useRef({ selectedAccountId, tab, page: effectivePage, perPage })
+  liveQueryRef.current = { selectedAccountId, tab, page: effectivePage, perPage }
   const [stores, setStores] = useState<RestaurantStore[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [loadedAt, setLoadedAt] = useState<number | null>(null)
+  const [autoRefreshFailed, setAutoRefreshFailed] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [localNotice, setLocalNotice] = useState<DeliveryNoticeState | null>(null)
   const persistedBulkNotice = usePersistedDeliveryBulkNotice(selectedAccountId)
@@ -193,14 +204,14 @@ function DeliveryInner() {
   }, [])
   useEffect(() => {
     setLocalNotice(null)
+    setAutoRefreshFailed(false)
+    setPage(1)
   }, [selectedAccountId])
   const noticeRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     if (!notice || (notice.tone !== 'warn' && notice.tone !== 'danger')) return
     noticeRef.current?.scrollIntoView?.({ block: 'nearest' })
   }, [notice])
-  const [page, setPage] = useState(1)
-  const [perPage, setPerPage] = useState(DEFAULT_PAGE_SIZE)
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null)
   const intakeBusy = useRef(new Map<string, IntakeJob>())
   const [intakeJobs, setIntakeJobs] = useState(() => new Map<string, IntakeJob>())
@@ -303,17 +314,21 @@ function DeliveryInner() {
   ), [])
 
   /**
-   * 注文一覧の読み込み。
-   * `silent` のときは回る印も失敗の帯も出さない（30秒ごとの読み直しで画面が点滅しないため）。
-   * 失敗したときは最後に読めた時刻をそのまま残し、古い数字を今の数字に見せない。
+   * 注文一覧の読み込み（見ている1ページ分＋集計だけをサーバーから取る）。
+   * `silent` のときは回る印を出さず、30秒ごとの自動読み直しが失敗したときは
+   * 最後に読めた時刻の内容であることを既存の Notice で知らせる。
    */
-  const loadOrders = useCallback(async (silent = false): Promise<DeliveryOrdersData | null> => {
+  const loadOrders = useCallback(async (silent = false, autoRefresh = false): Promise<DeliveryOrdersData | null> => {
     const requestId = ++ordersRequestId.current
     const requestedAccountId = selectedAccountId
     const requestedTab = tab
+    const requestedPerPage = Number.isFinite(perPage) && perPage >= 1 ? Math.trunc(perPage) : DEFAULT_PAGE_SIZE
+    const requestedPage = Number.isFinite(effectivePage) && effectivePage >= 1 ? Math.trunc(effectivePage) : 1
+    const requestedOffset = (requestedPage - 1) * requestedPerPage
     if (!silent) {
       setDataAccountId(null)
       latestLoadedRef.current = null
+      setAutoRefreshFailed(false)
     }
     if (!requestedAccountId) {
       latestLoadedRef.current = null
@@ -334,66 +349,48 @@ function DeliveryInner() {
         && newer.id !== requestId
         && newer.accountId === liveQueryRef.current.selectedAccountId
         && newer.tab === liveQueryRef.current.tab
+        && newer.page === liveQueryRef.current.page
+        && newer.perPage === liveQueryRef.current.perPage
       ) {
         return newer.promise
       }
       return null
     }
+    const orderParams: { tab: DeliveryOrderTab; limit?: number; offset?: number } = {
+      tab: requestedTab,
+      ...(requestedPerPage !== DEFAULT_PAGE_SIZE ? { limit: requestedPerPage } : {}),
+      ...(requestedOffset > 0 ? { offset: requestedOffset } : {}),
+    }
     const run = async (): Promise<DeliveryOrdersData | null> => {
       try {
-        const [firstOrders, snapshot] = await Promise.all([
-          restaurantDeliveryApi.orders(requestedAccountId, { tab: requestedTab }),
+        const [orders, snapshot] = await Promise.all([
+          restaurantDeliveryApi.orders(requestedAccountId, orderParams),
           restaurantTestApi.snapshot(requestedAccountId).catch(() => null),
         ])
         if (requestId !== ordersRequestId.current) {
           return await (followActiveReload() ?? Promise.resolve(null))
         }
-        /* 到着時に画面のアカウントやタブが変わっていたら、別タブの一覧を今のタブへ絶対に並べない。 */
+        /* 到着時に画面のアカウント・タブ・ページが変わっていたら、古い応答を今の画面へ並べない。 */
         if (
           liveQueryRef.current.selectedAccountId !== requestedAccountId
           || liveQueryRef.current.tab !== requestedTab
+          || liveQueryRef.current.page !== requestedPage
+          || liveQueryRef.current.perPage !== requestedPerPage
         ) {
           return await (followActiveReload() ?? Promise.resolve(null))
         }
-        let orders = firstOrders
-        if (firstOrders.hasMore === true && firstOrders.orders.length > 0) {
-          const mergedOrders = [...firstOrders.orders]
-          const seenIds = new Set(mergedOrders.map((item) => item.id))
-          let nextOffset = firstOrders.orders.length
-          let hasMore = true
-          const maxClientOrders = 5000
-          while (hasMore && mergedOrders.length < maxClientOrders) {
-            const nextPage = await restaurantDeliveryApi.orders(requestedAccountId, {
-              tab: requestedTab,
-              offset: nextOffset,
-            })
-            if (
-              requestId !== ordersRequestId.current
-              || liveQueryRef.current.selectedAccountId !== requestedAccountId
-              || liveQueryRef.current.tab !== requestedTab
-            ) {
-              return await (followActiveReload() ?? Promise.resolve(null))
-            }
-            if (nextPage.orders.length === 0) {
-              hasMore = false
-              break
-            }
-            nextOffset += nextPage.orders.length
-            for (const item of nextPage.orders) {
-              if (!seenIds.has(item.id)) {
-                seenIds.add(item.id)
-                mergedOrders.push(item)
-              }
-            }
-            hasMore = nextPage.hasMore === true
+        if (typeof orders.offset === 'number') {
+          const serverPage = Math.floor(orders.offset / requestedPerPage) + 1
+          if (serverPage !== requestedPage) {
+            setPage(serverPage)
           }
-          orders = { ...firstOrders, orders: mergedOrders, hasMore }
         }
         latestLoadedRef.current = { accountId: requestedAccountId, data: orders }
         setData(orders)
         setDataAccountId(requestedAccountId)
         setStores(snapshot?.data.stores ?? [])
         setLoadedAt(Date.now())
+        setAutoRefreshFailed(false)
         /* 一覧を読んだ時の時刻で期限を見る（30秒ごとの更新を待つと、過ぎた期限を見落とす）。 */
         setNowMs(Date.now())
         setError('')
@@ -403,10 +400,17 @@ function DeliveryInner() {
           requestId !== ordersRequestId.current
           || liveQueryRef.current.selectedAccountId !== requestedAccountId
           || liveQueryRef.current.tab !== requestedTab
+          || liveQueryRef.current.page !== requestedPage
+          || liveQueryRef.current.perPage !== requestedPerPage
         ) {
           return await (followActiveReload() ?? Promise.resolve(null))
         }
-        if (silent && latestLoadedRef.current !== null) return null
+        if (silent && latestLoadedRef.current !== null) {
+          if (autoRefresh) {
+            setAutoRefreshFailed(true)
+          }
+          return null
+        }
         latestLoadedRef.current = null
         setData(null)
         setDataAccountId(null)
@@ -417,28 +421,33 @@ function DeliveryInner() {
       }
     }
     const promise = run()
-    latestLoadTaskRef.current = { id: requestId, accountId: requestedAccountId, tab: requestedTab, promise }
+    latestLoadTaskRef.current = {
+      id: requestId,
+      accountId: requestedAccountId,
+      tab: requestedTab,
+      page: requestedPage,
+      perPage: requestedPerPage,
+      promise,
+    }
     return promise
-  }, [selectedAccountId, tab, ordersErrorText])
+  }, [selectedAccountId, tab, effectivePage, perPage, ordersErrorText])
 
   const uberOrderActionsEnabled = dataAccountId === selectedAccountId
     && data?.services.find((state) => state.service === 'ubereats')?.orderActionsEnabled === true
 
-  useEffect(() => { void loadOrders() }, [loadOrders])
+  useEffect(() => {
+    void loadOrders(latestLoadedRef.current?.accountId === selectedAccountId && latestLoadedRef.current?.data.tab === tab)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadOrders])
 
   /* 30秒ごとに読み直し、経過の列も進める。 */
   useEffect(() => {
     const timer = setInterval(() => {
       setNowMs(Date.now())
-      void loadOrders(true)
+      void loadOrders(true, true)
     }, REFRESH_MS)
     return () => clearInterval(timer)
   }, [loadOrders])
-
-  /* タブを変えたら見せるページを初めに戻す（選択のリセットは useDeliveryBulkAccept が持つ）。 */
-  useEffect(() => {
-    setPage(1)
-  }, [tab])
 
   /*
    * 画面上の店舗選択（snapshot の stores）と、実際に注文を受け付ける店舗（orders の data.store）を突き合わせる。
@@ -540,43 +549,22 @@ function DeliveryInner() {
     setHistoryError(null)
     try {
       const requestedAccountId = selectedAccountId
-      const baseParams = {
+      const safePerPage = Number.isFinite(historyPerPage) && historyPerPage >= 1 ? Math.trunc(historyPerPage) : DEFAULT_PAGE_SIZE
+      const safePage = Number.isFinite(historyPage) && historyPage >= 1 ? Math.trunc(historyPage) : 1
+      const requestedOffset = (safePage - 1) * safePerPage
+      const next = await restaurantDeliveryApi.history(requestedAccountId, {
         from: historyDate,
         to: historyDate,
         ...(historyService ? { service: historyService } : {}),
-      }
-      const firstHistory = await restaurantDeliveryApi.history(requestedAccountId, baseParams)
+        ...(safePerPage !== DEFAULT_PAGE_SIZE ? { limit: safePerPage } : {}),
+        ...(requestedOffset > 0 ? { offset: requestedOffset } : {}),
+      })
       if (requestId !== historyRequestId.current) return
-      let next = firstHistory
-      if (firstHistory.hasMore === true && firstHistory.orders.length > 0) {
-        const mergedOrders = [...firstHistory.orders]
-        const seenIds = new Set(mergedOrders.map((item) => item.id))
-        let nextOffset = firstHistory.orders.length
-        let hasMore = true
-        const maxClientOrders = 5000
-        while (hasMore && mergedOrders.length < maxClientOrders) {
-          const nextPage = await restaurantDeliveryApi.history(requestedAccountId, {
-            ...baseParams,
-            offset: nextOffset,
-          })
-          if (requestId !== historyRequestId.current) return
-          if (nextPage.orders.length === 0) {
-            hasMore = false
-            break
-          }
-          nextOffset += nextPage.orders.length
-          for (const item of nextPage.orders) {
-            if (!seenIds.has(item.id)) {
-              seenIds.add(item.id)
-              mergedOrders.push(item)
-            }
-          }
-          hasMore = nextPage.hasMore === true
-        }
-        next = { ...firstHistory, orders: mergedOrders, hasMore }
+      if (typeof next.offset === 'number') {
+        const serverPage = Math.floor(next.offset / safePerPage) + 1
+        if (serverPage !== safePage) setHistoryPage(serverPage)
       }
       setHistory(next)
-      setHistoryPage(1)
     } catch (err) {
       if (requestId !== historyRequestId.current) return
       setHistory(null)
@@ -584,7 +572,7 @@ function DeliveryInner() {
     } finally {
       if (requestId === historyRequestId.current) setHistoryLoading(false)
     }
-  }, [selectedAccountId, historyDate, historyService])
+  }, [selectedAccountId, historyDate, historyService, historyPage, historyPerPage])
 
   useEffect(() => {
     if (view !== 'history') return
@@ -627,6 +615,12 @@ function DeliveryInner() {
     if (mode === 'replace') samePageUrl.replace(href)
     else samePageUrl.push(href)
   }, [samePageUrl])
+
+  /* タブ選択操作ではページを1へ戻して読み込みを1回にまとめる。 */
+  const switchTab = useCallback((nextTab: DeliveryOrderTab) => {
+    setPage(1)
+    go({ tab: nextTab === 'new' ? undefined : nextTab })
+  }, [go])
 
   const viewParam = view === 'orders' ? undefined : view
   const tabParam = tab === 'new' ? undefined : tab
@@ -1116,10 +1110,10 @@ function DeliveryInner() {
       )
     }
     if ((loading || accountLoading) && !data) {
-      return <><DeliveryOverview data={null} uberConnectionStatus={null} canManage={canManage} intakeLockedReason={intakeLockedReason} busyService={null} onStopService={() => {}} onResumeService={() => {}} /><OrderStateTabs tab={tab} onTab={next => go({ tab: next === 'new' ? undefined : next })} /><ListState kind="loading" title="注文を読み込んでいます" /></>
+      return <><DeliveryOverview data={null} uberConnectionStatus={null} canManage={canManage} intakeLockedReason={intakeLockedReason} busyService={null} onStopService={() => {}} onResumeService={() => {}} /><OrderStateTabs tab={tab} onTab={switchTab} /><ListState kind="loading" title="注文を読み込んでいます" /></>
     }
     if (error && !data) {
-      return <><OrderStateTabs tab={tab} onTab={next => go({ tab: next === 'new' ? undefined : next })} /><ListState
+      return <><OrderStateTabs tab={tab} onTab={switchTab} /><ListState
           kind="error"
           title="注文を表示できませんでした"
           description={error}
@@ -1150,7 +1144,7 @@ function DeliveryInner() {
         onSelectAllOrders={bulkAcceptState.selectAllAcrossPages}
         onClearSelection={bulkAcceptState.clearSelection}
         onBulkAccept={bulkAcceptState.openBulkAcceptConfirm}
-        onTab={(next) => go({ tab: next === 'new' ? undefined : next })}
+        onTab={switchTab}
         onOpenHistory={() => go({ view: 'history' })}
         onOpenOrder={openOrder}
         onAccept={acceptOrder}
@@ -1182,9 +1176,9 @@ function DeliveryInner() {
       date={historyDate}
       service={historyService}
       csvBusy={csvBusy}
-      csvDisabled={(history?.orders.length ?? 0) === 0}
-      onDateChange={setHistoryDate}
-      onServiceChange={setHistoryService}
+      csvDisabled={(history ? (history.total ?? history.orders.length) : 0) === 0}
+      onDateChange={(next) => { setHistoryDate(next); setHistoryPage(1) }}
+      onServiceChange={(next) => { setHistoryService(next); setHistoryPage(1) }}
       onCsv={() => saveCsv()}
       onPage={setHistoryPage}
       onPerPage={(next) => { setHistoryPerPage(next); setHistoryPage(1) }}
@@ -1235,6 +1229,20 @@ function DeliveryInner() {
       <BoundaryBanner note="デリバリー3社とは検証用の接続・本番の注文は流れません" />
 
       <Button onClick={() => preparing.open('Uber Eats の営業状態変更・メニュー同期')}>Uber Eats の対応範囲を見る</Button>
+
+      {autoRefreshFailed && view === 'orders' && data !== null ? (
+        <Notice
+          tone="warn"
+          density="compact"
+          action={
+            <Button variant="text" size="inline" onClick={() => void loadOrders()}>
+              もう一度読み込む
+            </Button>
+          }
+        >
+          {`最新にできませんでした。${loadedAt === null ? DASH : formatHourMinute(new Date(loadedAt).toISOString())}の内容です`}
+        </Notice>
+      ) : null}
 
       {persistedBulkNotice ? (
         <Notice
@@ -1314,7 +1322,15 @@ function DeliveryInner() {
       <CancelOrderDialog
         open={cancelOpen && openedCancelScope.current === cancelScope.current}
         accountId={detailAccountId}
-        store={resolvedStore && data?.orders.some(order => order.id === cancelTarget?.id) ? resolvedStore : undefined}
+        store={
+          resolvedStore
+          && (
+            data?.orders.some((order) => order.id === cancelTarget?.id)
+            || (detailAccountId === selectedAccountId && detailOrder?.id === cancelTarget?.id)
+          )
+            ? resolvedStore
+            : undefined
+        }
         orderNumber={cancelTarget?.orderNumber ?? ''}
         serviceLabel={cancelTarget
           ? cancelTarget.serviceLabel || DELIVERY_SERVICE_LABELS[cancelTarget.service]
