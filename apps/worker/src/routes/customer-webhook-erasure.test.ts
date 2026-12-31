@@ -191,3 +191,14 @@ it('再送の送信中は削除を確定せず、送信終了後の再試行で�
  await del();
  expect(get('SELECT count(*) n FROM webhook_interaction_logs WHERE request_body_json IS NOT NULL').n).toBe(0);
 });
+it('壊れた工程本文でも予約の別列で本人と分かれば消す',async()=>{
+ s.raw.exec(`INSERT INTO events(id,line_account_id,name) VALUES('e','A','試験');
+ INSERT INTO event_slots(id,event_id,starts_at,ends_at,capacity) VALUES('slot','e','2099-01-01T00:00:00Z','2099-01-01T01:00:00Z',5);
+ INSERT INTO event_bookings(id,line_account_id,event_id,slot_id,friend_id,status,requested_at) VALUES('booking','A','e','slot','u','requested','2090-01-01');
+ PRAGMA ignore_check_constraints=ON;
+ INSERT INTO event_booking_transition_runs(id,line_account_id,event_id,booking_id,booking_id_history,expected_booking_version,booking_version,operation_key,action,input_snapshot,before_json,after_json,created_at,updated_at)
+ VALUES('broken','A','e','booking','booking',1,2,'broken','change','{broken','{}','{}','2090-01-01','2090-01-01');
+ PRAGMA ignore_check_constraints=OFF;`);
+ await del();
+ expect(get("SELECT count(*) n FROM event_booking_transition_runs WHERE id='broken'").n).toBe(0);
+});
