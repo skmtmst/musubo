@@ -58,6 +58,11 @@
     if (performance.getEntriesByType("navigation")[0]?.type !== "navigate")
       held = (history.state?.journey ?? 0) / END;
   }
+  // 見ている場面を履歴に残す。ページ内のリンクへ移ったあと、戻るで同じ場面へ帰る
+  const note = (x) => {
+    history.replaceState({ ...history.state, journey: x }, "");
+    keep();
+  };
   let run = 0,
     rolling = false,
     busy = null,
@@ -103,13 +108,23 @@
         doneAt = now();
         roll(false);
         goal(null);
-        if (pin) {
-          history.replaceState({ ...history.state, journey: x }, "");
-          keep();
-        }
+        if (pin) note(x);
       }
     };
     requestAnimationFrame(f);
+  }
+  // 動かさずに、その場面へ移る
+  const land = (x) => {
+    stop();
+    rest = x;
+    move((x / END) * max(T()));
+  };
+  if (pin) {
+    if (scrollY === 0 && !location.hash && history.state?.journey === undefined) note(0);
+    addEventListener("popstate", (e) => {
+      // 下の文を見ていた所へは、ブラウザが戻す
+      if (T() && history.scrollRestoration === "manual" && e.state?.journey !== undefined) land(e.state.journey);
+    });
   }
   // 3Dを使わない表示では、その業種・機能の文へ移る。下層ページには行き先が無いので、リンクのまま進む
   function showText(x, from) {
@@ -123,6 +138,7 @@
   }
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-go]");
+    if (!b && busy && e.target.closest('a[href*="#"]')) stop(); // 移動の途中でも、選んだリンクへ進む
     if (!b || e.metaKey || e.ctrlKey) return;
     if (!T()) {
       if (showText(b.dataset.go, b)) e.preventDefault();
@@ -307,6 +323,13 @@
   };
   onZone("touchend", release);
   addEventListener("keydown", (e) => {
+    const plainKey = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+    if (pin && T() && e.key === "Home" && plainKey && !e.target.closest?.("dialog,input,textarea,select")) {
+      e.preventDefault();
+      land(0);
+      note(0);
+      return;
+    }
     if (!inTrack(e) || e.metaKey || e.ctrlKey || e.altKey) return;
     const dir =
       { ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1 }[e.key] ||

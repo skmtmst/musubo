@@ -63,11 +63,11 @@ function screen({ track = true, calm = false, texts = [], menus = [], hash = "",
     }
     clock += 1000;
   };
-  const fire = (type, event) => {
+  const fire = (type, event, moving = false) => {
     let prevented = false;
     for (const run of listeners[type] ?? [])
       run({ target: { closest: () => null }, preventDefault: () => { prevented = true; }, ...event });
-    settle();
+    if (!moving) settle();
     return prevented;
   };
   return {
@@ -76,6 +76,20 @@ function screen({ track = true, calm = false, texts = [], menus = [], hash = "",
     click: (go) => {
       const link = { dataset: { go: String(go) }, closest: () => null };
       return fire("click", { target: { closest: (selector) => (selector === "[data-go]" ? link : null) } });
+    },
+    /** 移動の途中で、ページ内のリンクを押す。ブラウザがその文まで動かす。 */
+    jumpWhileMoving: (go, top) => {
+      const link = { dataset: { go: String(go) }, closest: () => null };
+      fire("click", { target: { closest: (selector) => (selector === "[data-go]" ? link : null) } }, true);
+      fire("click", { target: { closest: (selector) => (selector.startsWith("a[href") ? {} : null) } }, true);
+      page.scrollY = top;
+      fire("scroll", {});
+    },
+    /** ブラウザの戻る。旅の中の記録は場所を自分で戻し、下の文の記録はブラウザが戻す。 */
+    back: (entry, way = "manual") => {
+      page.history.state = entry;
+      page.history.scrollRestoration = way;
+      fire("popstate", { state: entry });
     },
     stopTrack: () => { track = false; page.scrollY = 0; fire("plain", {}); },
     wait: () => timers.splice(0).forEach((run) => run?.()),
@@ -146,6 +160,45 @@ test("指で動かす端末でも、下の文から戻ると「おわり」に�
   assert.equal(view.at(), jobs[0].at);
   assert.equal(screen({ touch: true, arrival: "back_forward", state: { journey: seen } }).at(), seen);
   assert.equal(screen({ touch: true, state: { journey: seen } }).at(), 0);
+});
+
+test("指で動かす端末で、料金へのリンクから戻ると、見ていた場面へ帰る", () => {
+  const view = screen({ touch: true });
+  assert.equal(view.state()?.journey, 0, "動かす前に押しても、はじめへ帰れる");
+  view.press("PageDown");
+  const seen = view.at();
+  const entry = view.state();
+  view.slide(757);
+  view.back(entry);
+  assert.equal(view.y(), 0);
+  assert.equal(view.at(), seen);
+  view.press("PageDown");
+  assert.ok(view.at() > seen, "帰った場面から、次へ進める");
+  view.slide(757);
+  view.back(entry, "auto");
+  assert.equal(view.y(), 757, "下の文を見ていた記録は、ブラウザに任せる");
+});
+
+test("指で動かす端末でも、Homeキーで旅のはじめへ戻る", () => {
+  const view = screen({ touch: true });
+  view.press("PageDown");
+  assert.equal(view.press("Home"), true);
+  assert.equal(view.at(), 0);
+  assert.equal(view.state().journey, 0);
+  view.slide(757);
+  view.press("Home");
+  assert.equal(view.y(), 0);
+  assert.equal(view.at(), 0);
+  assert.equal(screen().press("Home"), false, "ほかの端末では、ブラウザの動きのまま");
+});
+
+test("場面の移動の途中でも、ページ内のリンクで選んだ文へ進む", () => {
+  for (const touch of [true, false]) {
+    const view = screen({ touch });
+    const below = touch ? 757 : TRACK;
+    view.jumpWhileMoving(jobs[0].at, below);
+    assert.equal(view.y(), below);
+  }
 });
 
 test("いちばん下から先は、ふつうのスクロールに任せる", () => {
