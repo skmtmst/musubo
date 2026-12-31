@@ -68,17 +68,88 @@ export function assertBootstrap(html: string, exists: (file: string) => boolean)
   }
 }
 const bindingMap = (bindings: any[], key: string) => bindings.map(item => [item.binding, item[key]]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-export function assertWorkerConfig(source: any, built: any): void {
+const PRODUCTION_STAMPED_VARS: Readonly<Record<string, string | null>> = {
+  ADMIN_ORIGIN: 'https://admin.musubo.jp',
+  ADMIN_ALLOW_CROSS_SITE: 'false',
+  WORKER_URL: 'https://api.musubo.jp',
+  BUILD_GIT_COMMIT: null,
+  BUILD_VERSION: null,
+  BUILD_RELEASED_AT: null,
+};
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+function normalizeSendEmailBindings(items: unknown): Array<Record<string, unknown>> | null {
+  if (items === undefined) return [];
+  if (!Array.isArray(items)) return null;
+  const normalized: Array<Record<string, unknown>> = [];
+  for (const item of items) {
+    if (!isPlainRecord(item) || typeof item.name !== 'string' || item.name.length === 0) return null;
+    const entry: Record<string, unknown> = {};
+    for (const key of Object.keys(item).sort()) {
+      if (item[key] !== undefined) entry[key] = item[key];
+    }
+    normalized.push(entry);
+  }
+  return normalized.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+}
+function normalizeCronTriggers(config: unknown): string[] | null {
+  if (!isPlainRecord(config) || config.crons !== undefined) return null;
+  if (config.triggers === undefined) return [];
+  if (!isPlainRecord(config.triggers)) return null;
+  const triggerKeys = Object.keys(config.triggers).filter(key => config.triggers && (config.triggers as Record<string, unknown>)[key] !== undefined);
+  if (triggerKeys.some(key => key !== 'crons')) return null;
+  const crons = (config.triggers as Record<string, unknown>).crons ?? [];
+  if (!Array.isArray(crons) || crons.some(item => typeof item !== 'string' || item.trim().length === 0)) return null;
+  return crons;
+}
+function assertWorkerVars(source: Record<string, unknown>, built: Record<string, unknown>, allowStampedVars: boolean): void {
+  const sourceVars = source.vars === undefined ? {} : isPlainRecord(source.vars) ? source.vars : null;
+  const builtVars = built.vars === undefined ? (source.vars === undefined ? {} : null) : isPlainRecord(built.vars) ? built.vars : null;
+  if (sourceVars === null || builtVars === null) throw new Error('vars_drift');
+  if (!allowStampedVars) {
+    if (!isDeepStrictEqual(builtVars, sourceVars)) throw new Error('vars_drift');
+    return;
+  }
+  for (const [key, expected] of Object.entries(sourceVars)) {
+    if (!Object.hasOwn(builtVars, key)) throw new Error('vars_drift');
+    if (Object.hasOwn(PRODUCTION_STAMPED_VARS, key)) {
+      const fixed = PRODUCTION_STAMPED_VARS[key];
+      const actual = builtVars[key];
+      if (typeof actual !== 'string' || actual.length === 0) throw new Error('vars_drift');
+      if (fixed !== null && actual !== fixed && !isDeepStrictEqual(actual, expected)) throw new Error('vars_drift');
+    } else if (!isDeepStrictEqual(builtVars[key], expected)) {
+      throw new Error('vars_drift');
+    }
+  }
+  for (const [key, actual] of Object.entries(builtVars)) {
+    if (Object.hasOwn(sourceVars, key)) continue;
+    if (!Object.hasOwn(PRODUCTION_STAMPED_VARS, key)) throw new Error('vars_drift');
+    const fixed = PRODUCTION_STAMPED_VARS[key];
+    if (typeof actual !== 'string' || actual.length === 0) throw new Error('vars_drift');
+    if (fixed !== null && actual !== fixed) throw new Error('vars_drift');
+  }
+}
+export function assertWorkerConfig(source: any, built: any, options?: { allowStampedVars?: boolean }): void {
+  if (!isPlainRecord(source) || !isPlainRecord(built)) throw new Error('worker_config_invalid');
   for (const key of ['name', 'workers_dev', 'preview_urls', 'routes']) {
     // Wrangler's default preview_urls follows workers_dev when absent in TOML.
     const expected = key === 'preview_urls' ? source.preview_urls ?? source.workers_dev : source[key];
     const actual = key === 'preview_urls' ? built.preview_urls ?? built.workers_dev : built[key];
     if (expected === undefined || !isDeepStrictEqual(actual, expected)) throw new Error('worker_route_drift');
   }
-  for (const key of ['nodejs_compat', 'global_fetch_strictly_public']) if (!built.compatibility_flags?.includes(key)) throw new Error('compatibility_flag');
+  for (const key of ['nodejs_compat', 'global_fetch_strictly_public']) if (!Array.isArray(built.compatibility_flags) || !built.compatibility_flags.includes(key)) throw new Error('compatibility_flag');
   for (const [collection, key] of [['d1_databases', 'database_name'], ['d1_databases', 'database_id'], ['r2_buckets', 'bucket_name']]) {
-    if (!source[collection]?.length || JSON.stringify(bindingMap(source[collection], key)) !== JSON.stringify(bindingMap(built[collection] ?? [], key))) throw new Error('binding_drift');
+    const sourceBindings = source[collection];
+    const builtBindings = built[collection];
+    if (!Array.isArray(sourceBindings) || !sourceBindings.length || !Array.isArray(builtBindings) || JSON.stringify(bindingMap(sourceBindings, key)) !== JSON.stringify(bindingMap(builtBindings, key))) throw new Error('binding_drift');
   }
+  const expectedEmail = normalizeSendEmailBindings(source.send_email);
+  const actualEmail = normalizeSendEmailBindings(built.send_email);
+  if (expectedEmail === null || actualEmail === null || !isDeepStrictEqual(actualEmail, expectedEmail)) throw new Error('send_email_drift');
+  const expectedCrons = normalizeCronTriggers(source);
+  const actualCrons = normalizeCronTriggers(built);
+  if (expectedCrons === null || actualCrons === null || !isDeepStrictEqual(actualCrons, expectedCrons)) throw new Error('cron_drift');
+  assertWorkerVars(source, built, Boolean(options?.allowStampedVars));
 }
 export function workerArtifactPath(name: string): string {
   if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(name)) throw new Error('worker_name');
@@ -93,7 +164,7 @@ export function prepareWorker(sha: string): void {
   if (source.d1_databases?.[0]?.database_name !== requireValue(process.env.D1_DATABASE_NAME) || source.d1_databases?.[0]?.database_id !== requireValue(process.env.D1_DATABASE_ID) || source.account_id !== requireValue(process.env.CLOUDFLARE_ACCOUNT_ID) || source.name !== requireValue(process.env.SECURITY_WORKER_NAME)) throw new Error('production_identity');
   built.vars = { ...built.vars, ADMIN_ORIGIN: 'https://admin.musubo.jp', ADMIN_ALLOW_CROSS_SITE: 'false', WORKER_URL: 'https://api.musubo.jp', BUILD_GIT_COMMIT: sha, BUILD_VERSION: JSON.parse(readFileSync('package.json', 'utf8')).version, BUILD_RELEASED_AT: new Date().toISOString() };
   writeFileSync(path, JSON.stringify(built));
-  assertWorkerConfig(source, JSON.parse(readFileSync(path, 'utf8')));
+  assertWorkerConfig(source, JSON.parse(readFileSync(path, 'utf8')), { allowStampedVars: true });
   requireValue(process.env.GITHUB_ENV);
   // Only an internally derived relative path, never configuration values.
   command('node', ['-e', 'require("fs").appendFileSync(process.env.GITHUB_ENV, "WORKER_DEPLOY_CONFIG="+process.argv[1]+"\\n")', path.replace('apps/worker/', '')]);
