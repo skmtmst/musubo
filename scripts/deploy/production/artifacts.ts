@@ -67,7 +67,11 @@ export function assertBootstrap(html: string, exists: (file: string) => boolean)
     if (code.trim() && type !== 'application/json' && type !== 'application/ld+json') throw new Error('inline_bootstrap');
   }
 }
-const bindingMap = (bindings: any[], key: string) => bindings.map(item => [item.binding, item[key]]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+const compareStrings = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+const bindingMap = (bindings: any[], key: string) =>
+  bindings
+    .map(item => [item.binding, item[key]])
+    .sort((a, b) => compareStrings(String(a[0]), String(b[0])) || compareStrings(String(a[1]), String(b[1])));
 const PRODUCTION_STAMPED_VARS: Readonly<Record<string, string | null>> = {
   ADMIN_ORIGIN: 'https://admin.musubo.jp',
   ADMIN_ALLOW_CROSS_SITE: 'false',
@@ -78,6 +82,29 @@ const PRODUCTION_STAMPED_VARS: Readonly<Record<string, string | null>> = {
 };
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const SEND_EMAIL_ADDRESS_LIST_KEYS = new Set(['allowed_sender_addresses', 'allowed_destination_addresses']);
+function normalizeStringMultiset(items: unknown): string[] | null {
+  if (!Array.isArray(items) || items.some(item => typeof item !== 'string' || item.trim().length === 0)) return null;
+  return [...items].sort(compareStrings);
+}
+function normalizeRouteEntries(routes: unknown): unknown[] | null {
+  if (!Array.isArray(routes)) return null;
+  const entries: Array<{ key: string; value: unknown }> = [];
+  for (const item of routes) {
+    if (typeof item === 'string') {
+      entries.push({ key: `s:${item}`, value: item });
+    } else if (isPlainRecord(item)) {
+      const normalized: Record<string, unknown> = {};
+      for (const key of Object.keys(item).sort(compareStrings)) {
+        if (item[key] !== undefined) normalized[key] = item[key];
+      }
+      entries.push({ key: `o:${JSON.stringify(normalized)}`, value: normalized });
+    } else {
+      return null;
+    }
+  }
+  return entries.sort((a, b) => compareStrings(a.key, b.key)).map(entry => entry.value);
+}
 function normalizeSendEmailBindings(items: unknown): Array<Record<string, unknown>> | null {
   if (items === undefined) return [];
   if (!Array.isArray(items)) return null;
@@ -85,12 +112,22 @@ function normalizeSendEmailBindings(items: unknown): Array<Record<string, unknow
   for (const item of items) {
     if (!isPlainRecord(item) || typeof item.name !== 'string' || item.name.length === 0) return null;
     const entry: Record<string, unknown> = {};
-    for (const key of Object.keys(item).sort()) {
-      if (item[key] !== undefined) entry[key] = item[key];
+    for (const key of Object.keys(item).sort(compareStrings)) {
+      const value = item[key];
+      if (value === undefined) continue;
+      if (SEND_EMAIL_ADDRESS_LIST_KEYS.has(key)) {
+        const addresses = normalizeStringMultiset(value);
+        if (addresses === null) return null;
+        entry[key] = addresses;
+      } else {
+        entry[key] = value;
+      }
     }
     normalized.push(entry);
   }
-  return normalized.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  return normalized.sort(
+    (a, b) => compareStrings(String(a.name), String(b.name)) || compareStrings(JSON.stringify(a), JSON.stringify(b)),
+  );
 }
 function normalizeCronTriggers(config: unknown): string[] | null {
   if (!isPlainRecord(config) || config.crons !== undefined) return null;
@@ -99,8 +136,7 @@ function normalizeCronTriggers(config: unknown): string[] | null {
   const triggerKeys = Object.keys(config.triggers).filter(key => config.triggers && (config.triggers as Record<string, unknown>)[key] !== undefined);
   if (triggerKeys.some(key => key !== 'crons')) return null;
   const crons = (config.triggers as Record<string, unknown>).crons ?? [];
-  if (!Array.isArray(crons) || crons.some(item => typeof item !== 'string' || item.trim().length === 0)) return null;
-  return crons;
+  return normalizeStringMultiset(crons);
 }
 function assertWorkerVars(source: Record<string, unknown>, built: Record<string, unknown>, allowStampedVars: boolean): void {
   const sourceVars = source.vars === undefined ? {} : isPlainRecord(source.vars) ? source.vars : null;
@@ -135,6 +171,14 @@ export function assertWorkerConfig(source: any, built: any, options?: { allowSta
     // Wrangler's default preview_urls follows workers_dev when absent in TOML.
     const expected = key === 'preview_urls' ? source.preview_urls ?? source.workers_dev : source[key];
     const actual = key === 'preview_urls' ? built.preview_urls ?? built.workers_dev : built[key];
+    if (key === 'routes') {
+      const expectedRoutes = normalizeRouteEntries(expected);
+      const actualRoutes = normalizeRouteEntries(actual);
+      if (expectedRoutes === null || actualRoutes === null || !isDeepStrictEqual(actualRoutes, expectedRoutes)) {
+        throw new Error('worker_route_drift');
+      }
+      continue;
+    }
     if (expected === undefined || !isDeepStrictEqual(actual, expected)) throw new Error('worker_route_drift');
   }
   for (const key of ['nodejs_compat', 'global_fetch_strictly_public']) if (!Array.isArray(built.compatibility_flags) || !built.compatibility_flags.includes(key)) throw new Error('compatibility_flag');
