@@ -74,7 +74,7 @@
   border-radius: 50%;
 }
 
-/* つなぐ物どうしの組。長い名前は折り返す。 */
+/* 連携する相手を見せる行。長い語は折り返す。 */
 .pair {
   align-self: stretch;
   min-width: 0;

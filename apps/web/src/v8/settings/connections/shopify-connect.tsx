@@ -25,7 +25,7 @@ const RETURNED: Record<string, string> = {
   failed: '連携できませんでした。もう一度［Shopify を開く］を押してください。',
 }
 
-/** アカウントを選び直した時など、状態を読み終わるまで窓を消さずに待つ。 */
+/** アカウントを替えた時など、状態を読み終わるまで窓を消さずに待つ。 */
 export function ShopifyWaiting({ failed, onRetry, onClose }: { failed: boolean; onRetry: () => void; onClose: () => void }) {
   return (
     <Dialog open title="Shopify と連携する" description="Shopify の商品を、LINE の中で売ります。" designWidth={600} footerAlign="center" cancelLabel="閉じる" confirmLabel="連携する" confirmDisabled onConfirm={() => undefined} onCancel={onClose}>

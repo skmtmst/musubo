@@ -77,10 +77,10 @@
 {"id":"b450baa18c8","revision":"9eff1d31","label":"設定","place":"設定の「連携」の上の道しるべ","what":"設定の画面へ移る、画面の上の道しるべです。","after":"設定の画面へ移ります。"}
 ]},
 {"screens":["/settings/connections"],"buttons":[
+{"id":"bafbdf497b1","revision":"1e329986","label":"閉じる","place":"設定の「連携」の Shopify の窓","what":"保存せずに窓を閉じます。","after":"選び直した内容は残りません。"},
 {"id":"b81a97d75d7","revision":"b85d6fa9","label":"解除する","place":"Shopify の連携を解除する確認の窓","what":"お店の Shopify とのつながりを切ります。","after":"LINE のショッピングがすぐ見られなくなります。商品と注文は Shopify に残ります。","undo":"一部だけ戻せる","warning":"お客さまが保存したお届け先は消え、つなぎ直しても戻りません。"},
 {"id":"baf795d679c","revision":"1e329986","label":"保存する","place":"設定の「連携」の Shopify の窓","what":"LINE のショッピングを公開するかと、見せる商品を保存します。","after":"すぐお客さまの画面に反映されます。","undo":"戻せる"},
 {"id":"b8e9f114cb3","revision":"1e329986","label":"Shopify を開く","place":"設定の「連携」の Shopify の窓","what":"お店の Shopify を開いて、つなぎ始めます。","after":"ログインと承認が済むと、この画面に戻ります。"},
-{"id":"bafbdf497b1","revision":"1e329986","label":"閉じる","place":"設定の「連携」の Shopify の窓","what":"保存せずに窓を閉じます。","after":"選び直した内容は残りません。"},
 {"id":"bae92d0393c","revision":"89937b91","label":"Shopify で承認する","place":"設定の「連携」の Shopify の窓","what":"musubo の利用料を確かめる、Shopify の画面を開きます。","after":"率と上限が出ます。承認すると公開できるようになります。","warning":"承認すると、売れた分に応じて利用料がかかります。"},
 {"id":"b829a465fc6","revision":"a0c33708","label":"Shopify で登録する","place":"設定の「連携」の Shopify の窓","what":"特定商取引法に基づく表示を登録する、Shopify の画面を開きます。","after":"登録してこの画面を開き直すと、公開できるようになります。"},
 {"id":"bc71a225b19","revision":"5b15b30f","label":"リッチメニューに置く","place":"設定の「連携」の Shopify の窓","what":"リッチメニューの画面を開きます。","after":"画面が移るだけです。ボタンの動きで「ショッピング」を選びます。"},

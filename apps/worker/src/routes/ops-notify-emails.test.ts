@@ -104,12 +104,12 @@ describe('運営に届くメールの宛先', () => {
     await accept(tokenOf('two@example.com'));
     expect((await call(`${LIST}/remove`, { email: FIRST })).body.data).toEqual([{ email: 'two@example.com', state: 'on' }]);
     expect(await call(`${LIST}/remove`, { email: 'two@example.com' })).toMatchObject({ status: 409, body: { code: 'LAST' } });
-    // 外した設定の1か所を、もう一度追加できる。
+    // 設定の1か所は、外してもまた追加できる。
     await join(FIRST);
     expect(await recipients()).toEqual(['two@example.com', FIRST]);
   });
 
-  it('外したら、届いていた確認のメールも使えない', async () => {
+  it('外すと、確認のメールは使えなくなる', async () => {
     await add('two@example.com');
     const token = tokenOf('two@example.com');
     expect((await call(`${LIST}/remove`, { email: 'two@example.com' })).body.data).toHaveLength(1);
