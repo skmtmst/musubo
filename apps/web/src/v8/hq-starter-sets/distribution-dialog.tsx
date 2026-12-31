@@ -13,7 +13,7 @@ export function DistributionDialog({share,lockedReason}:{share:ReturnType<typeof
   const busyReasonId = useId()
   if(!draft)return null
   return <Dialog open title="保存した初期セットを配りますか？" description="保存済みの組を、選んだアカウントへ配ります。" size="medium" busy={share.busy} error={share.error} onCancel={()=>share.setDraft(null)} footerDivider footer={<DialogActions>
-    <Button disabled={share.busy} onClick={()=>share.setDraft(null)}>やめる</Button><Button variant="primary" lockedReason={lockedReason} disabled={!share.preview||share.tooMany||share.preview.accountCount===0} busy={share.busy} onClick={()=>void share.run()}>{share.preview ? `${share.preview.accountCount} アカウントへ配る` : '配る'}</Button>
+    <Button disabled={share.busy} onClick={()=>share.setDraft(null)}>キャンセル</Button><Button variant="primary" lockedReason={lockedReason} disabled={!share.preview||share.tooMany||share.preview.accountCount===0} busy={share.busy} onClick={()=>void share.run()}>{share.preview ? `${share.preview.accountCount} アカウントへ配る` : '配る'}</Button>
   </DialogActions>}>
     {share.busy ? <Notice id={busyReasonId} tone="info" message="配布が終わるまで変更できません。" /> : null}
     <RadioCardGroup legend="配る先" legendVisible aria-describedby={share.busy ? busyReasonId : undefined}>

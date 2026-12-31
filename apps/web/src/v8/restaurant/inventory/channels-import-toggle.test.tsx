@@ -15,14 +15,14 @@ const puts=()=>calls.fetch.mock.calls.filter(([,o])=>o?.method==='PUT')
 beforeEach(()=>{calls.addresses.mockReset().mockResolvedValue({data:[]});calls.fetch.mockReset()})
 afterEach(cleanup)
 
-it('⋯の［接続解除］は確認してから解除し、やめるでは何も送らない',async()=>{
+it('⋯の［接続解除］は確認してから解除し、キャンセルでは何も送らない',async()=>{
  calls.fetch.mockImplementation(async(url:string,o?:{method?:string})=>o?.method==='PUT'?{success:true,data:{}}:url.includes('inbound-emails')?{data:[],total:0}:{data:[row(true)]})
  render(<ChannelsBoard accountId="a" storeId="s" date="2026-12-19" canEdit />)
  fireEvent.click(await screen.findByRole('button',{name:/ぐるなび/}))
  fireEvent.click(await screen.findByRole('menuitem',{name:'接続解除'}))
  const dialog=screen.getByRole('dialog',{name:'接続を解除しますか？'})
  expect(within(dialog).getByText('ぐるなびの予約が予約台帳に入らなくなります。解除中に届いた予約メールは最長30日保管します。いつでもつなぎ直せます。')).toBeTruthy()
- fireEvent.click(within(dialog).getByRole('button',{name:'やめる'}))
+ fireEvent.click(within(dialog).getByRole('button',{name:'キャンセル'}))
  expect(puts()).toHaveLength(0)
  fireEvent.click(screen.getByRole('button',{name:/ぐるなび/}))
  fireEvent.click(await screen.findByRole('menuitem',{name:'接続解除'}))

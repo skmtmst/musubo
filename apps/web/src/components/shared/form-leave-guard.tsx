@@ -15,6 +15,7 @@ function FormCancelCapture() {
       if (replaying) return
       const button = (event.target as Element)?.closest?.('button')
       if (!button || !frame?.contains(button) || button.closest('[role="dialog"], [role="alertdialog"]')) return
+      if (button.dataset.overlayClose === 'false') return
       const text = button.textContent?.trim() ?? ''
       const inFooter = Boolean(button.closest('[data-template-region="footer"], [data-shared-part="sticky-bar"]'))
       const isLeaveButton = /^(キャンセル|閉じる)$/.test(text) || (inFooter && /^(やめる|一覧へ戻る|一覧に戻る|.+一覧へ戻る|.+一覧に戻る)$/.test(text))

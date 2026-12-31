@@ -554,7 +554,7 @@ function EventsCreateV8Inner() {
                 setAdding(null)
               }}
             >足す</Button>
-            <Button variant="text" onClick={() => setAdding(null)}>やめる</Button>
+            <Button variant="text" data-overlay-close="false" onClick={() => setAdding(null)}>キャンセル</Button>
           </div>
         ) : (
           <div className={styles.linkRow}>
