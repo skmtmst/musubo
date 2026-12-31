@@ -84,6 +84,7 @@
 - [お問い合わせのメールの差出人の確かめ方の反映履歴](release-log/unreleased/734-claude-inquiry-sender-check.md)
 - [Shopify の管理画面の中での連携・運営メールの宛先・メールのロゴの反映履歴](release-log/unreleased/741-claude-shopify-inside-notify.md)
 - [お問い合わせのメールの電子署名の確かめ方の反映履歴](release-log/unreleased/736-claude-inquiry-sender-signature.md)
+- [列車（1/1）の反映履歴](release-log/unreleased/748-claude-train-0101.md)
 - [差出人を確かめられないお問い合わせの反映履歴](release-log/unreleased/738-claude-inquiry-unverified-sender.md)
 - [予約の表の固定・友だち追加URLの行き先の反映履歴](release-log/unreleased/743-claude-board-fixed-friend-url.md)
 - [#714の点検を直した反映履歴](release-log/unreleased/718-claude-714-followup.md)
