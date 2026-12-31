@@ -41,7 +41,7 @@ import StatusBadge from '@/components/shared/status-badge'
 import { RowActions } from '@/components/shared/row-actions';
 import { usePageTitle } from '@/components/shell/page-chrome';
 import { formatNumber } from '@/lib/format';
-import { hqBroadcastsApi } from '@/lib/hq-broadcasts-api';
+import { hqBroadcastsApi, type HqBroadcastListKey } from '@/lib/hq-broadcasts-api';
 import { failedCount, runStatusView, sendTotals, unknownCount } from './model';
 import styles from '../broadcasts/list.module.css'
 import { emptyValue } from '@/components/shared/empty-value';
@@ -80,6 +80,17 @@ function audienceText(run: HqBroadcastRun): string {
   return run.input?.audience?.kind === 'tag' ? `タグ：${run.input.audience.tagName}` : '友だち全員'
 }
 
+/** サーバーが nextKey を省略したモック応答でも最後の行の日時＋IDで続きを引けるようにする。 */
+function fallbackRunKey(run: HqBroadcastRun | undefined): HqBroadcastListKey | null {
+  if (!run) return null
+  const raw = (run as { scheduledAt?: string | null; createdAt?: string | null }).scheduledAt
+    ?? (run as { createdAt?: string | null }).createdAt
+    ?? ''
+  if (!raw) return { at: '', id: run.id }
+  const ms = Date.parse(raw)
+  return { at: Number.isFinite(ms) ? new Date(ms).toISOString() : raw, id: run.id }
+}
+
 const NEW_HREF = '/hq/broadcasts/new'
 
 /** 開封・クリックの率（API-18。アカウントの合計。1つでも数えていなければ出さない）。 */
@@ -104,6 +115,11 @@ export default function HqBroadcastList() {
   const [runs, setRuns] = useState<HqBroadcastRun[] | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
+  const [hasMoreRuns, setHasMoreRuns] = useState(false)
+  const [totalServerRuns, setTotalServerRuns] = useState<number | null>(null)
+  const [resumeKey, setResumeKey] = useState<HqBroadcastListKey | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [loadMoreError, setLoadMoreError] = useState('')
   const listSeqRef = useRef(0)
   const listInFlightRef = useRef<number | null>(null)
   const [query, setQuery] = useListUrlValue('q', '')
@@ -152,6 +168,10 @@ export default function HqBroadcastList() {
     listInFlightRef.current = seq
     setLoading(true)
     setError(null)
+    setLoadMoreError('')
+    setHasMoreRuns(false)
+    setResumeKey(null)
+    setTotalServerRuns(null)
     try {
       const res = await hqBroadcastsApi.list()
       if (!aliveRef.current || seq !== listSeqRef.current) return
@@ -160,26 +180,43 @@ export default function HqBroadcastList() {
       }
       const merged: HqBroadcastRun[] = [...res.data]
       const seenIds = new Set(merged.map((item) => item.id))
-      const seenCursors = new Set<string>(['0'])
-      let nextCursor = res.pagination?.nextCursor ?? null
-      const maxClientRuns = 5000
-      while (nextCursor && !seenCursors.has(nextCursor) && merged.length < maxClientRuns) {
-        seenCursors.add(nextCursor)
-        const nextRes = await hqBroadcastsApi.list({ cursor: nextCursor })
+      let total = typeof res.pagination?.total === 'number' ? res.pagination.total : null
+      let hasMore = Boolean(res.pagination?.hasMore ?? res.pagination?.nextKey ?? res.pagination?.nextCursor)
+      let nextKey: HqBroadcastListKey | null =
+        res.pagination?.nextKey
+        ?? (hasMore ? fallbackRunKey(res.data[res.data.length - 1]) : null)
+      const seenKeys = new Set<string>()
+      const maxBatchRuns = 5000
+      while (hasMore && nextKey && merged.length < maxBatchRuns) {
+        const token = `${nextKey.at}\u0000${nextKey.id}`
+        if (seenKeys.has(token)) break
+        seenKeys.add(token)
+        const nextRes = await hqBroadcastsApi.list({ afterAt: nextKey.at, afterId: nextKey.id })
         if (!aliveRef.current || seq !== listSeqRef.current) return
         if (!nextRes || (nextRes as { success?: boolean }).success === false || !Array.isArray(nextRes.data)) {
           throw new Error('invalid_hq_broadcast_list')
         }
-        if (nextRes.data.length === 0) break
+        if (nextRes.data.length === 0) {
+          hasMore = false
+          nextKey = null
+          break
+        }
         for (const item of nextRes.data) {
           if (!seenIds.has(item.id)) {
             seenIds.add(item.id)
             merged.push(item)
           }
         }
-        nextCursor = nextRes.pagination?.nextCursor ?? null
+        if (typeof nextRes.pagination?.total === 'number') total = nextRes.pagination.total
+        hasMore = Boolean(nextRes.pagination?.hasMore ?? nextRes.pagination?.nextKey ?? nextRes.pagination?.nextCursor)
+        nextKey =
+          nextRes.pagination?.nextKey
+          ?? (hasMore ? fallbackRunKey(nextRes.data[nextRes.data.length - 1]) : null)
       }
       setRuns(merged)
+      setTotalServerRuns(total)
+      setHasMoreRuns(hasMore)
+      setResumeKey(hasMore ? nextKey : null)
       setError(null)
     } catch (caught) {
       if (!aliveRef.current || seq !== listSeqRef.current) return
@@ -190,6 +227,59 @@ export default function HqBroadcastList() {
       if (aliveRef.current && seq === listSeqRef.current) setLoading(false)
     }
   }, [saveErrors])
+
+  const loadMore = useCallback(async () => {
+    if (!runs || !resumeKey || loadingMore || loading) return
+    const seq = listSeqRef.current
+    setLoadingMore(true)
+    setLoadMoreError('')
+    try {
+      const merged = [...runs]
+      const seenIds = new Set(merged.map((item) => item.id))
+      const targetCap = merged.length + 5000
+      let hasMore = true
+      let nextKey: HqBroadcastListKey | null = resumeKey
+      let total = totalServerRuns
+      const seenKeys = new Set<string>()
+      while (hasMore && nextKey && merged.length < targetCap) {
+        const token = `${nextKey.at}\u0000${nextKey.id}`
+        if (seenKeys.has(token)) break
+        seenKeys.add(token)
+        const nextRes = await hqBroadcastsApi.list({ afterAt: nextKey.at, afterId: nextKey.id })
+        if (!aliveRef.current || seq !== listSeqRef.current) return
+        if (!nextRes || (nextRes as { success?: boolean }).success === false || !Array.isArray(nextRes.data)) {
+          throw new Error('invalid_hq_broadcast_list')
+        }
+        if (nextRes.data.length === 0) {
+          hasMore = false
+          nextKey = null
+          break
+        }
+        for (const item of nextRes.data) {
+          if (!seenIds.has(item.id)) {
+            seenIds.add(item.id)
+            merged.push(item)
+          }
+        }
+        if (typeof nextRes.pagination?.total === 'number') total = nextRes.pagination.total
+        hasMore = Boolean(nextRes.pagination?.hasMore ?? nextRes.pagination?.nextKey ?? nextRes.pagination?.nextCursor)
+        nextKey =
+          nextRes.pagination?.nextKey
+          ?? (hasMore ? fallbackRunKey(nextRes.data[nextRes.data.length - 1]) : null)
+      }
+      setRuns(merged)
+      setTotalServerRuns(total)
+      setHasMoreRuns(hasMore)
+      setResumeKey(hasMore ? nextKey : null)
+    } catch (caught) {
+      if (aliveRef.current && seq === listSeqRef.current) {
+        const fieldFailure = saveErrors.capture(caught)
+        if (!fieldFailure) setLoadMoreError('続きを読み込めませんでした。接続を確かめて、もう一度お試しください。')
+      }
+    } finally {
+      if (aliveRef.current && seq === listSeqRef.current) setLoadingMore(false)
+    }
+  }, [runs, resumeKey, loadingMore, loading, totalServerRuns, saveErrors])
 
   const loadFolders = useCallback(async (options?: { force?: boolean }) => {
     if (!options?.force && folderInFlightRef.current !== null) return
@@ -401,6 +491,33 @@ export default function HqBroadcastList() {
           }
         />
       ) : null}
+      {hasMoreRuns && runs ? (
+        <Notice
+          tone="warn"
+          role="status"
+          action={
+            resumeKey ? (
+              <Button
+                type="button"
+                variant="secondary"
+                busy={loadingMore}
+                busyLabel="読み込み中…"
+                disabled={loadingMore}
+                onClick={() => void loadMore()}
+              >
+                続きを読む
+              </Button>
+            ) : undefined
+          }
+        >
+          {`一覧は全部ではありません（${formatNumber(all.length)}件まで表示中${typeof totalServerRuns === 'number' && totalServerRuns > all.length ? `／全${formatNumber(totalServerRuns)}件` : ''}）。上の集計・フォルダ件数・検索は読み込み済みの範囲が対象です。`}
+        </Notice>
+      ) : null}
+      {loadMoreError ? (
+        <Notice tone="danger" onClose={() => setLoadMoreError('')}>
+          {loadMoreError}
+        </Notice>
+      ) : null}
     </>
   )
 
@@ -412,7 +529,39 @@ export default function HqBroadcastList() {
   else if (error && !runs) content = <ListState permissionScope="hq" kind="error" error={error} onRetry={() => load()} />
   else if (!runs) content = <ListState permissionScope="hq" kind="loading" />
   else if (filtered.length === 0) {
-    content = (
+    content = hasMoreRuns && all.length > 0 ? (
+      <ListState
+        permissionScope="hq"
+        kind="empty"
+        title="読み込み済みの範囲には一致する一括配信がありません"
+        description={`一覧は全部ではありません（${formatNumber(all.length)}件まで読み込み済み）。続きを読むと未取得の一括配信からも探せます。`}
+        action={
+          <>
+            {resumeKey ? (
+              <Button
+                type="button"
+                variant="primary"
+                busy={loadingMore}
+                busyLabel="読み込み中…"
+                disabled={loadingMore}
+                onClick={() => void loadMore()}
+              >
+                続きを読む
+              </Button>
+            ) : null}
+            {hasFilters ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => { setQuery(''); setStatus('all'); setFolderFilter('all'); setPage(1) }}
+              >
+                条件を外す
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+    ) : (
       <EmptyList
         icon={<Send aria-hidden="true" />}
         title="一括配信はまだありません"

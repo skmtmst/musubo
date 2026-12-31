@@ -14,11 +14,20 @@ import type { ApiResponse, CommonVar, CommonVarDeleteImpact, CommonVarSchedule }
 export const commonVarsMethods = {
 /** 共通情報。営業時間などを1か所で直す。 */
   commonVars: {
-    list: (accountId: string, params?: { folderId?: string; limit?: number; offset?: number }, options?: FetchApiOptions) => {
+    list: (
+      accountId: string,
+      params?: { folderId?: string; limit?: number; offset?: number; afterName?: string; afterId?: string },
+      options?: FetchApiOptions,
+    ) => {
       const qs = new URLSearchParams({ accountId })
       if (params?.folderId) qs.set('folderId', params.folderId)
       if (params?.limit !== undefined) qs.set('limit', String(params.limit))
-      if (params?.offset !== undefined && params.offset > 0) qs.set('offset', String(params.offset))
+      if (params?.afterId !== undefined && params.afterName !== undefined) {
+        qs.set('afterName', params.afterName)
+        qs.set('afterId', params.afterId)
+      } else if (params?.offset !== undefined && params.offset > 0) {
+        qs.set('offset', String(params.offset))
+      }
       return fetchApi<CommonVarsListResponse>(`/api/common-vars?${qs.toString()}`, options)
     },
     detail: (id: string, accountId: string) =>

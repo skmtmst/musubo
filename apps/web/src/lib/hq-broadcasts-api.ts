@@ -2,14 +2,20 @@ import { fetchApi } from './api';
 import { withStepUpWindow } from './api/transport/step-up-window';
 import type { HqBroadcastInput,HqBroadcastDraftInput,HqBroadcastRun,HqBroadcastPreflight } from '@line-crm/shared';
 type Response<T>={success:true;data:T};
-export type HqBroadcastListPagination={total:number;limit:number;cursor:number;nextCursor:string|null};
+export type HqBroadcastListKey={at:string;id:string};
+export type HqBroadcastListPagination={total:number;limit:number;cursor:number;hasMore?:boolean;nextCursor:string|null;nextKey?:HqBroadcastListKey|null};
 type ListResponse<T>=Response<T>&{pagination?:HqBroadcastListPagination;statusCounts?:Record<string,number>};
 const path=(s:string)=>`/api/hq/broadcasts${s}`;
 const send=<T>(s:string,body:unknown,confirmed=false,method='POST')=>withStepUpWindow('broadcast.send','一括配信を送る',(token)=>fetchApi<Response<T>>(path(s),{method,body:JSON.stringify(body),...(confirmed||token?{headers:{...(confirmed?{'X-Confirm-Irreversible':'broadcast-send'}:{}),...(token?{'X-Step-Up-Token':token}:{})}}:{})}));
 export const hqBroadcastsApi={
- list:(params?:{cursor?:string;limit?:number})=>{
+ list:(params?:{cursor?:string;limit?:number;afterAt?:string;afterId?:string})=>{
   const qs=new URLSearchParams();
-  if(params?.cursor!==undefined&&params.cursor!=='')qs.set('cursor',params.cursor);
+  if(params?.afterId!==undefined&&params.afterAt!==undefined){
+   qs.set('afterAt',params.afterAt);
+   qs.set('afterId',params.afterId);
+  }else if(params?.cursor!==undefined&&params.cursor!==''){
+   qs.set('cursor',params.cursor);
+  }
   if(params?.limit!==undefined)qs.set('limit',String(params.limit));
   const query=qs.toString();
   return fetchApi<ListResponse<HqBroadcastRun[]>>(path(query?`?${query}`:''));

@@ -608,6 +608,14 @@ export const get__api_common_vars_9 = async (c: Context<Env, "/api/common-vars">
     return c.json({ success: false, error: 'Not found' }, 404);
   }
   const rawOffset = c.req.query('offset');
+  const rawAfterName = c.req.query('afterName');
+  const rawAfterId = c.req.query('afterId');
+  if ((rawAfterName !== undefined) !== (rawAfterId !== undefined) || (rawAfterId !== undefined && rawAfterId === '')) {
+    return c.json({ success: false, error: '続きの位置を確認してください' }, 400);
+  }
+  const after = rawAfterName !== undefined && rawAfterId !== undefined
+    ? { name: rawAfterName, id: rawAfterId }
+    : undefined;
   const { limit, offset } = parseOffsetPaging(
     { limit: c.req.query('limit'), ...(rawOffset !== undefined ? { offset: rawOffset } : {}) },
     {
@@ -617,10 +625,17 @@ export const get__api_common_vars_9 = async (c: Context<Env, "/api/common-vars">
     },
   );
   const folderId = c.req.query('folderId') || undefined;
-  const [items, total] = await Promise.all([
-    getCommonVars(c.env.DB, { lineAccountId: accountId, folderId, limit, ...(offset > 0 ? { offset } : {}) }),
+  const [fetched, total] = await Promise.all([
+    getCommonVars(c.env.DB, {
+      lineAccountId: accountId,
+      folderId,
+      limit,
+      ...(after ? { after, includeExtraForHasMore: true } : offset > 0 ? { offset } : {}),
+    }),
     countCommonVars(c.env.DB, { lineAccountId: accountId, folderId }),
   ]);
+  const hasMore = fetched.length > limit;
+  const items = hasMore ? fetched.slice(0, limit) : fetched;
   const usageSummaries = await getCommonVarUsageSummaries(
     c.env.DB,
     items.map((item) => item.var_key),
@@ -634,10 +649,14 @@ export const get__api_common_vars_9 = async (c: Context<Env, "/api/common-vars">
     ) as CommonVar['usage_by_kind'];
   }
   const responseItems = items.map(serializeVar);
-  const limited = offset + items.length < total;
+  const limited = after ? hasMore : hasMore || offset + items.length < total;
+  const lastItem = items.at(-1);
+  const nextCursor = limited && lastItem ? { name: lastItem.name, id: lastItem.id } : null;
   return c.json(buildOffsetListResponse({ success: true,
     data: responseItems,
-    meta: { total, limited, limit, ...(offset > 0 ? { offset } : {}) }, items: responseItems, total: total, paging: { limit, offset }, sort: [{ field: 'name', direction: 'asc' }] }));
+    meta: { total, limited, limit, ...(offset > 0 ? { offset } : {}) },
+    nextCursor,
+    items: responseItems, total: total, paging: { limit, offset }, sort: [{ field: 'name', direction: 'asc' }, { field: 'id', direction: 'asc' }] }));
 };
 
 export const get__api_common_vars_id_10 = async (c: Context<Env, "/api/common-vars/:id">) => {

@@ -76,9 +76,10 @@ export type CommonVarReplacementResult = {
   completedAt: string
 }
 
-/** 共通情報の一覧。件数上限で切ったときは limited で絞り込み誘導を出す。 */
+/** 共通情報の一覧。件数上限で切ったときは limited と nextCursor で続き取得・案内を出す。 */
 export type CommonVarsListResponse = ApiResponse<CommonVar[]> & {
   meta?: { total: number; limited: boolean; limit: number; offset?: number }
+  nextCursor?: { name: string; id: string } | null
 }
 
 /**

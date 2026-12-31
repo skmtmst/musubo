@@ -39,7 +39,7 @@ describe('共通情報一覧の offset ページ取得', () => {
 
   afterEach(() => testDb.raw.close());
 
-  it('200件を超える共通情報を offset 指定で最後まで重複なく取得し、最終ページで limited を false にする', async () => {
+  it('200件を超える共通情報を afterName＋afterId で取得し、途中で先頭行が消えても未取得行を飛ばさない', async () => {
     const app = routeApp({
       id: 'env-owner',
       name: 'env-owner',
@@ -54,18 +54,31 @@ describe('共通情報一覧の offset ページ取得', () => {
     const firstBody = (await first.json()) as {
       data: Array<{ id: string; name: string }>;
       meta: { total: number; limited: boolean; limit: number };
+      nextCursor: { name: string; id: string } | null;
     };
     expect(firstBody.data).toHaveLength(200);
     expect(firstBody.meta).toEqual({ total: 205, limited: true, limit: 200 });
+    expect(firstBody.nextCursor).toEqual({ name: '項目199', id: 'cv-199' });
 
-    const second = await app.request('/api/common-vars?accountId=account-1&limit=200&offset=200', {}, env);
+    // 1ページ目と2ページ目の間に先頭の1件が削除されても、境界キー指定なら項目200を飛ばさず5件すべて返る
+    testDb.raw.prepare(`DELETE FROM common_vars WHERE id = 'cv-0'`).run();
+
+    const cursorParams = new URLSearchParams({
+      accountId: 'account-1',
+      limit: '200',
+      afterName: firstBody.nextCursor!.name,
+      afterId: firstBody.nextCursor!.id,
+    });
+    const second = await app.request(`/api/common-vars?${cursorParams.toString()}`, {}, env);
     expect(second.status).toBe(200);
     const secondBody = (await second.json()) as {
       data: Array<{ id: string; name: string }>;
-      meta: { total: number; limited: boolean; limit: number; offset?: number };
+      meta: { total: number; limited: boolean; limit: number };
+      nextCursor: { name: string; id: string } | null;
     };
     expect(secondBody.data).toHaveLength(5);
-    expect(secondBody.meta).toEqual({ total: 205, limited: false, limit: 200, offset: 200 });
+    expect(secondBody.meta).toEqual({ total: 204, limited: false, limit: 200 });
+    expect(secondBody.nextCursor).toBeNull();
     expect(secondBody.data.map((item) => item.name)).toEqual([
       '項目200',
       '項目201',
@@ -73,6 +86,8 @@ describe('共通情報一覧の offset ページ取得', () => {
       '項目203',
       '項目204',
     ]);
-    expect(new Set([...firstBody.data, ...secondBody.data].map((item) => item.id)).size).toBe(205);
+
+    const invalidCursor = await app.request('/api/common-vars?accountId=account-1&afterName=x', {}, env);
+    expect(invalidCursor.status).toBe(400);
   });
 });
