@@ -155,8 +155,7 @@ it('同じ時間への409は案内し、保存済み下書きを変えない',as
  render(<HoursEditPanel panel={{kind:'text'}} data={profile} workspace={workspace} holidays={[]} serviceTypes={[]} onDraft={onDraft} onReview={()=>{}} onClose={()=>{}} onEditDates={()=>{}} saving={false} saved disabled={false}/>);
  fireEvent.change(screen.getByRole('textbox',{name:'文章で入力'}),{target:{value:'Googleと同じ時間'}});
  fireEvent.click(screen.getByRole('button',{name:'変更案を作る'}));
- expect(api.proposeHours).not.toHaveBeenCalled();
- fireEvent.click(screen.getByRole('button',{name:'読み直す',exact:true}));
+ expect(screen.queryByRole('dialog',{name:'文章を読み直しますか？'})).toBeNull();
  expect(await screen.findByText('Google と同じ時間なので、変更はありません')).toBeTruthy();
  expect(onDraft).not.toHaveBeenCalled();
  expect((screen.getByRole('button',{name:'変更内容を確認'}) as HTMLButtonElement).disabled).toBe(true);
