@@ -9,7 +9,7 @@ export const CONFIRM_TTL_MS = 7 * 86_400_000;
 interface Item { email: string; confirmed: boolean; tokenHash: string; expiresAt: string; sentAt: string }
 interface Saved { initial: boolean; items: Item[] }
 export interface NotifyEmail { email: string; state: 'on' | 'waiting' }
-type Env = Pick<WorkerBindings, 'DB' | 'SUPPORT_NOTIFY_EMAIL' | 'CONTACT_EMAIL'>;
+type Env = Pick<WorkerBindings, 'DB' | 'SUPPORT_NOTIFY_EMAIL' | 'CONTACT_EMAIL' | 'INQUIRY_EMAIL'>;
 
 export class NotifyEmailError extends Error {
   constructor(public code: 'DUPLICATE' | 'FULL' | 'MISSING' | 'LAST' | 'TOO_SOON' | 'CONFLICT' | 'INTAKE') { super(code); }
