@@ -1,3 +1,4 @@
+import { requireMusuboServicePeriod } from './musubo-invoice-period.js';
 import { jstDate, musuboIndividualQuotePrice, musuboPrice,
   type AppliedMusuboCondition, type MusuboPriceBreakdown } from '@line-crm/shared';
 import { getMusuboIndividualQuote, musuboQuoteFromRecord,
@@ -144,8 +145,9 @@ export async function musuboBillingOverview(
   // 止まっている間に請求日が過ぎていたら、支払って戻った日から新しい期間を始める。
   const missed = billing.status === 'past_due' || await isMusuboHeld(db, tenantId) ? await missedMusuboContracts(db, billing, new Date()) : [];
   const paidUntil = async (id: string | null) => {
-    const row = id ? await db.prepare(`SELECT period_end FROM billing_invoices WHERE tenant_id=? AND subscription_id=? AND status='paid'
-      AND period_end IS NOT NULL ORDER BY julianday(period_end) DESC LIMIT 1`).bind(tenantId, id).first<{ period_end: string }>() : null;
+    const row = id ? await db.prepare(`SELECT created_at,period_start,period_end FROM billing_invoices WHERE tenant_id=? AND subscription_id=? AND status='paid'
+      AND period_end IS NOT NULL ORDER BY julianday(period_end) DESC LIMIT 1`).bind(tenantId, id).first<{ created_at: string; period_start: string | null; period_end: string }>() : null;
+    if (row) requireMusuboServicePeriod(row);
     return row ? jstDate(new Date(row.period_end)) : null;
   };
   const condition = JSON.parse(billing.pricing_snapshot_json) as Partial<AppliedMusuboCondition>;

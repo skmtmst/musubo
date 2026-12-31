@@ -195,8 +195,8 @@ it('止めていた契約は、2つの料金をまとめて1回だけ始め直�
   await ensureMusuboCoreContract(env, tenantId);
   change({ status: 'active', pause_collection: { behavior: 'void' }, current_period_start: 1, current_period_end: musuboChargeDateEpoch('2026-12-09') });
   fixture.raw.exec(`INSERT INTO billing_events (id,type,tenant_id,summary) VALUES ('musubo-hold:${tenantId}','musubo.hold','${tenantId}','held');
-    INSERT INTO billing_invoices (id,tenant_id,subscription_id,status,amount_paid,amount_due,period_end,synced_at,created_at)
-      VALUES ('in_old','${tenantId}','sub_one','paid',7000,7000,'2026-12-09T00:00:00+09:00','2026-11-09','2026-11-09')`);
+    INSERT INTO billing_invoices (id,tenant_id,subscription_id,status,amount_paid,amount_due,period_start,period_end,synced_at,created_at)
+      VALUES ('in_old','${tenantId}','sub_one','paid',7000,7000,'2026-11-09','2026-12-09T00:00:00+09:00','2026-11-09','2026-11-09')`);
   const restart = vi.spyOn(stripeApi, 'restartMusuboCollection').mockImplementation(async () =>
     change({ pause_collection: null, current_period_end: musuboChargeDateEpoch('2027-03-01') })!);
   const release = vi.spyOn(stripeApi, 'setMusuboCollectionPaused');

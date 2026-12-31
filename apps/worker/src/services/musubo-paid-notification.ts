@@ -1,3 +1,4 @@
+import { requireMusuboServicePeriod } from './musubo-invoice-period.js';
 import { getMusuboIndividualQuote, getMusuboTenantBilling, getTenantBilling, musuboQuoteFromRecord } from '@line-crm/db';
 import { jstDate, type AppliedMusuboCondition } from '@line-crm/shared';
 import type { WorkerBindings } from '../worker-bindings.js';
@@ -20,11 +21,11 @@ export const cardBrandName = (brand: string): string => BRANDS[brand.toLowerCase
 export const includedTaxYen = (amountYen: number): number => Math.floor(amountYen * 10 / 110);
 
 interface PaidRow {
-  id: string; tenant_id: string; subscription_id: string | null; amount_paid: number; paid_at: string;
+  created_at: string; id: string; tenant_id: string; subscription_id: string | null; amount_paid: number; paid_at: string;
   period_start: string | null; period_end: string | null; addition_snapshot: string | null;
 }
 
-const PAID_SQL = `SELECT bi.id,bi.tenant_id,bi.subscription_id,bi.amount_paid,bi.paid_at,bi.period_start,bi.period_end,
+const PAID_SQL = `SELECT bi.created_at,bi.id,bi.tenant_id,bi.subscription_id,bi.amount_paid,bi.paid_at,bi.period_start,bi.period_end,
     a.price_snapshot_json AS addition_snapshot
   FROM billing_invoices bi JOIN musubo_tenant_billing mb ON mb.tenant_id=bi.tenant_id
     LEFT JOIN musubo_pending_additions a ON a.stripe_invoice_id=bi.id AND a.tenant_id=bi.tenant_id
@@ -38,6 +39,7 @@ const dayBefore = (value: string) => jstDate(new Date(Date.parse(value) - 86_400
 export async function deliverMusuboPaidNotice(env: WorkerBindings, invoiceId: string): Promise<boolean> {
   const row = await env.DB.prepare(`${PAID_SQL} AND bi.id=?`).bind(invoiceId).first<PaidRow>();
   if (!row) return false;
+  if (row.addition_snapshot === null) requireMusuboServicePeriod(row);
   await settleBillingBell(env.DB, row.tenant_id);
   const sourceId = `billing-invoice:${row.id}:paid`;
   const [recipient, billing, tenant] = await Promise.all([billingRecipient(env.DB, row.tenant_id),
