@@ -755,7 +755,7 @@ export function useDeliveryBulkAccept({
   const selectAllAcrossPages = useCallback(async () => {
     if (!canManage || !currentData || !selectedAccountId || isDeliveryBulkRunningForView(selectedAccountId, storeId)) return
     const scopeAtStart = scopeGenRef.current
-    let gathered = [...currentData.orders]
+    const gathered = [...currentData.orders]
     const totalOrders = typeof currentData.total === 'number' ? currentData.total : gathered.length
     if (totalOrders > gathered.length) {
       const seen = new Set(gathered.map((item) => item.id))
