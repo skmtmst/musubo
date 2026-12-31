@@ -1,5 +1,6 @@
 'use client'
 
+import { STORE_DEVICE_IDLE_LOCK_MS } from '@line-crm/shared'
 import { adminSessionHeaders, clearAdminSession } from './admin-session'
 import { forgetAuthCheck } from './auth-check-marker'
 import { clearCommonCaches } from './common-caches'
@@ -16,21 +17,49 @@ let lastRevokeStatus: number | null = null
 let revokeInFlight: Promise<boolean> | null = null
 let touchInFlight = false
 let trailingTouchTimerId: ReturnType<typeof setTimeout> | null = null
+let urgentRetryTimerId: ReturnType<typeof setTimeout> | null = null
+let deferredConfirmTimerId: ReturnType<typeof setTimeout> | null = null
 let pendingHumanTouchAtMs: number | null = null
+let unconfirmedHumanTouchAtMs: number | null = null
+let lastTouchCompletedWallAtMs: number | null = null
 let lastFailedTouchAtMs: number | null = null
-const FAILED_TOUCH_BACKOFF_MS = 60_000
+let urgentRetryAttempt = 0
+
+const NORMAL_FAILED_TOUCH_BACKOFF_MS = 60_000
+const URGENT_FAILED_TOUCH_BACKOFF_MS = 2_000
+const URGENT_REMAINING_WINDOW_MS = 10 * 60_000
+const URGENT_RETRY_DELAYS_MS = [3_000, 10_000, 25_000] as const
+
+function clearUrgentRetryTimer(): void {
+  if (urgentRetryTimerId !== null) {
+    clearTimeout(urgentRetryTimerId)
+    urgentRetryTimerId = null
+  }
+}
+
+function clearDeferredConfirmTimer(): void {
+  if (deferredConfirmTimerId !== null) {
+    clearTimeout(deferredConfirmTimerId)
+    deferredConfirmTimerId = null
+  }
+}
 
 export function cancelPendingStoreDeviceServerTouch(): void {
   if (trailingTouchTimerId !== null) {
     clearTimeout(trailingTouchTimerId)
     trailingTouchTimerId = null
   }
+  clearUrgentRetryTimer()
+  clearDeferredConfirmTimer()
   pendingHumanTouchAtMs = null
+  unconfirmedHumanTouchAtMs = null
+  urgentRetryAttempt = 0
 }
 
 export function resetStoreDeviceServerTouchStateForTest(): void {
   cancelPendingStoreDeviceServerTouch()
   touchInFlight = false
+  lastTouchCompletedWallAtMs = null
   lastFailedTouchAtMs = null
 }
 
@@ -42,14 +71,95 @@ function canSendStoreDeviceServerTouch(): boolean {
   return true
 }
 
-async function sendStoreDeviceServerTouch(sentAtMs: number, humanAtMs = sentAtMs): Promise<void> {
+function urgentTouchThresholdMs(
+  minIntervalMs: number = STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS,
+  idleLimitMs: number = STORE_DEVICE_IDLE_LOCK_MS,
+): number {
+  return Math.max(minIntervalMs, idleLimitMs - URGENT_REMAINING_WINDOW_MS)
+}
+
+function isServerTouchUrgent(
+  nowMs: number,
+  minIntervalMs: number = STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS,
+  idleLimitMs: number = STORE_DEVICE_IDLE_LOCK_MS,
+): boolean {
+  const lastConfirmed = getStoreDeviceLastServerTouchAt()
+  if (lastConfirmed === null) return true
+  return nowMs - lastConfirmed >= urgentTouchThresholdMs(minIntervalMs, idleLimitMs)
+}
+
+function scheduleUrgentRetry(
+  minIntervalMs: number = STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS,
+  idleLimitMs: number = STORE_DEVICE_IDLE_LOCK_MS,
+): void {
+  if (urgentRetryTimerId !== null || unconfirmedHumanTouchAtMs === null) return
+  if (urgentRetryAttempt >= URGENT_RETRY_DELAYS_MS.length) return
+  const baseDelay = URGENT_RETRY_DELAYS_MS[urgentRetryAttempt] ?? URGENT_RETRY_DELAYS_MS[URGENT_RETRY_DELAYS_MS.length - 1]
+  const now = Date.now()
+  const remainingHumanWindow = idleLimitMs - (now - unconfirmedHumanTouchAtMs)
+  if (idleLimitMs > 0 && remainingHumanWindow <= 0) {
+    cancelPendingStoreDeviceServerTouch()
+    return
+  }
+  const delayMs = idleLimitMs > 0 ? Math.min(baseDelay, Math.max(50, remainingHumanWindow - 50)) : baseDelay
+  urgentRetryAttempt += 1
+  urgentRetryTimerId = setTimeout(() => {
+    urgentRetryTimerId = null
+    const humanAt = unconfirmedHumanTouchAtMs
+    if (humanAt === null || !canSendStoreDeviceServerTouch()) return
+    const fireAt = Date.now()
+    if (idleLimitMs > 0 && fireAt - humanAt >= idleLimitMs) {
+      cancelPendingStoreDeviceServerTouch()
+      return
+    }
+    void sendStoreDeviceServerTouch(fireAt, humanAt, minIntervalMs, idleLimitMs)
+  }, delayMs)
+}
+
+function scheduleDeferredConfirm(
+  minIntervalMs: number = STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS,
+  idleLimitMs: number = STORE_DEVICE_IDLE_LOCK_MS,
+): void {
+  if (deferredConfirmTimerId !== null || unconfirmedHumanTouchAtMs === null) return
+  const lastConfirmed = getStoreDeviceLastServerTouchAt()
+  if (lastConfirmed === null) return
+  const now = Date.now()
+  const dueAt = lastConfirmed + urgentTouchThresholdMs(minIntervalMs, idleLimitMs)
+  const humanExpiryAt = unconfirmedHumanTouchAtMs + idleLimitMs
+  if (idleLimitMs > 0 && (now >= humanExpiryAt || dueAt >= humanExpiryAt)) return
+  const delayMs = Math.max(1, dueAt - now)
+  deferredConfirmTimerId = setTimeout(() => {
+    deferredConfirmTimerId = null
+    const humanAt = unconfirmedHumanTouchAtMs
+    if (humanAt === null || !canSendStoreDeviceServerTouch()) return
+    const fireAt = Date.now()
+    if (idleLimitMs > 0 && fireAt - humanAt >= idleLimitMs) {
+      cancelPendingStoreDeviceServerTouch()
+      return
+    }
+    if (!isServerTouchUrgent(fireAt, minIntervalMs, idleLimitMs)) return
+    void sendStoreDeviceServerTouch(fireAt, humanAt, minIntervalMs, idleLimitMs)
+  }, delayMs)
+}
+
+async function sendStoreDeviceServerTouch(
+  sentAtMs: number,
+  humanAtMs = sentAtMs,
+  minIntervalMs: number = STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS,
+  idleLimitMs: number = STORE_DEVICE_IDLE_LOCK_MS,
+): Promise<void> {
   if (touchInFlight || !canSendStoreDeviceServerTouch()) return
+  const requestStartedAt = Date.now()
+  const elapsedMs = Math.max(0, requestStartedAt - humanAtMs)
+  // 無操作30分を超えた古い操作時刻では絶対にサーバーセッションを延ばさない
+  if (idleLimitMs > 0 && elapsedMs >= idleLimitMs) {
+    cancelPendingStoreDeviceServerTouch()
+    return
+  }
   touchInFlight = true
-  // タブをまたいだ二重送信を避けるため送信開始時点で時刻を記録する
-  setStoreDeviceLastServerTouchAt(sentAtMs)
   try {
     const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/+$/, '')
-    const response = await fetch(`${apiUrl}/api/auth/session?touch=1&elapsedMs=${Math.max(0, Date.now() - humanAtMs)}`, {
+    const response = await fetch(`${apiUrl}/api/auth/session?touch=1&elapsedMs=${elapsedMs}`, {
       method: 'GET',
       credentials: 'include',
       cache: 'no-store',
@@ -59,16 +169,82 @@ async function sendStoreDeviceServerTouch(sentAtMs: number, humanAtMs = sentAtMs
     })
     if (response.ok) {
       lastFailedTouchAtMs = null
+      urgentRetryAttempt = 0
+      clearUrgentRetryTimer()
+      lastTouchCompletedWallAtMs = Date.now()
+      const prevConfirmed = getStoreDeviceLastServerTouchAt()
+      setStoreDeviceLastServerTouchAt(prevConfirmed !== null ? Math.max(prevConfirmed, humanAtMs) : humanAtMs)
+      if (unconfirmedHumanTouchAtMs !== null && unconfirmedHumanTouchAtMs <= humanAtMs) {
+        unconfirmedHumanTouchAtMs = null
+        clearDeferredConfirmTimer()
+      }
+      try {
+        const body = await response.json()
+        const target = body?.data?.sessionTarget
+        if (
+          typeof target === 'string'
+          && /^[a-f0-9]{64}$/.test(target)
+          && getStoreDeviceLockReason() === null
+        ) {
+          window.localStorage.setItem('lh_store_device_revoke_target', target)
+        }
+      } catch {
+        // 応答本文が空でも操作時刻の更新自体は成功している
+      }
+    } else if (response.status === 401) {
+      cancelPendingStoreDeviceServerTouch()
     } else {
-      lastFailedTouchAtMs = Date.now()
+      const failedAt = Date.now()
+      lastFailedTouchAtMs = failedAt
+      unconfirmedHumanTouchAtMs =
+        unconfirmedHumanTouchAtMs !== null ? Math.max(unconfirmedHumanTouchAtMs, humanAtMs) : humanAtMs
+      if (isServerTouchUrgent(failedAt, minIntervalMs, idleLimitMs)) {
+        scheduleUrgentRetry(minIntervalMs, idleLimitMs)
+      } else {
+        scheduleDeferredConfirm(minIntervalMs, idleLimitMs)
+      }
     }
   } catch {
-    // 通信断のときは溜めず、次の実際の人間操作まで何もしない
-    lastFailedTouchAtMs = Date.now()
-    cancelPendingStoreDeviceServerTouch()
+    // 通信失敗時は送信済み時刻を進めず、最新の実操作時刻1件だけを保持して30分期限手前の失効を防ぐ
+    const failedAt = Date.now()
+    lastFailedTouchAtMs = failedAt
+    if (trailingTouchTimerId !== null) {
+      clearTimeout(trailingTouchTimerId)
+      trailingTouchTimerId = null
+    }
+    pendingHumanTouchAtMs = null
+    unconfirmedHumanTouchAtMs =
+      unconfirmedHumanTouchAtMs !== null ? Math.max(unconfirmedHumanTouchAtMs, humanAtMs) : humanAtMs
+    if (isServerTouchUrgent(failedAt, minIntervalMs, idleLimitMs)) {
+      scheduleUrgentRetry(minIntervalMs, idleLimitMs)
+    } else {
+      scheduleDeferredConfirm(minIntervalMs, idleLimitMs)
+    }
   } finally {
     touchInFlight = false
   }
+}
+
+/**
+ * 通信復旧時、サーバーの30分失効期限が迫っている未達の人間操作が1件ある場合だけ即座に伝える。
+ * 通常の短い通信断では送らず、次の人間操作まで待つ。
+ */
+export function flushUrgentStoreDeviceServerTouchOnOnline(
+  nowMs: number = Date.now(),
+  minIntervalMs: number = STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS,
+  idleLimitMs: number = STORE_DEVICE_IDLE_LOCK_MS,
+): void {
+  if (!canSendStoreDeviceServerTouch()) return
+  const humanAt = unconfirmedHumanTouchAtMs
+  if (humanAt === null) return
+  if (idleLimitMs > 0 && nowMs - humanAt >= idleLimitMs) {
+    cancelPendingStoreDeviceServerTouch()
+    return
+  }
+  if (!isServerTouchUrgent(nowMs, minIntervalMs, idleLimitMs)) return
+  clearUrgentRetryTimer()
+  lastFailedTouchAtMs = null
+  void sendStoreDeviceServerTouch(nowMs, humanAt, minIntervalMs, idleLimitMs)
 }
 
 /**
@@ -78,34 +254,89 @@ async function sendStoreDeviceServerTouch(sentAtMs: number, humanAtMs = sentAtMs
 export function notifyStoreDeviceServerTouchIfDue(
   nowMs: number = Date.now(),
   minIntervalMs: number = STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS,
+  idleLimitMs: number = STORE_DEVICE_IDLE_LOCK_MS,
 ): void {
-  if (!canSendStoreDeviceServerTouch()) {
+  if (
+    typeof window === 'undefined'
+    || getStoreDeviceLockReason() !== null
+    || (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+  ) {
     cancelPendingStoreDeviceServerTouch()
     return
   }
-  if (lastFailedTouchAtMs !== null && nowMs - lastFailedTouchAtMs < FAILED_TOUCH_BACKOFF_MS) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (trailingTouchTimerId !== null) {
+      clearTimeout(trailingTouchTimerId)
+      trailingTouchTimerId = null
+    }
+    pendingHumanTouchAtMs = null
+    unconfirmedHumanTouchAtMs = nowMs
+    urgentRetryAttempt = 0
+    if (!isServerTouchUrgent(nowMs, minIntervalMs, idleLimitMs)) {
+      scheduleDeferredConfirm(minIntervalMs, idleLimitMs)
+    }
     return
   }
-  const lastTouch = getStoreDeviceLastServerTouchAt()
-  if (lastTouch === null || nowMs - lastTouch >= minIntervalMs) {
-    cancelPendingStoreDeviceServerTouch()
-    void sendStoreDeviceServerTouch(nowMs)
+
+  const urgent = isServerTouchUrgent(nowMs, minIntervalMs, idleLimitMs)
+  const backoffMs = urgent ? URGENT_FAILED_TOUCH_BACKOFF_MS : NORMAL_FAILED_TOUCH_BACKOFF_MS
+  if (lastFailedTouchAtMs !== null && nowMs - lastFailedTouchAtMs < backoffMs) {
+    unconfirmedHumanTouchAtMs = nowMs
+    if (urgent) {
+      scheduleUrgentRetry(minIntervalMs, idleLimitMs)
+    } else {
+      scheduleDeferredConfirm(minIntervalMs, idleLimitMs)
+    }
+    return
+  }
+
+  const lastConfirmed = getStoreDeviceLastServerTouchAt()
+  const throttleAnchor =
+    lastTouchCompletedWallAtMs !== null && lastConfirmed !== null
+      ? Math.max(lastConfirmed, lastTouchCompletedWallAtMs)
+      : (lastConfirmed ?? lastTouchCompletedWallAtMs)
+
+  if (throttleAnchor === null || nowMs - throttleAnchor >= minIntervalMs) {
+    if (trailingTouchTimerId !== null) {
+      clearTimeout(trailingTouchTimerId)
+      trailingTouchTimerId = null
+    }
+    pendingHumanTouchAtMs = null
+    urgentRetryAttempt = 0
+    void sendStoreDeviceServerTouch(nowMs, nowMs, minIntervalMs, idleLimitMs)
     return
   }
 
   pendingHumanTouchAtMs = nowMs
+  unconfirmedHumanTouchAtMs = nowMs
   if (trailingTouchTimerId !== null) return
-  const delayMs = Math.max(1, minIntervalMs - (nowMs - lastTouch))
+  const delayMs = Math.max(1, minIntervalMs - (nowMs - throttleAnchor))
   trailingTouchTimerId = setTimeout(() => {
     trailingTouchTimerId = null
     const pendingAt = pendingHumanTouchAtMs
     pendingHumanTouchAtMs = null
-    if (pendingAt === null || !canSendStoreDeviceServerTouch()) return
-    const latestTouch = getStoreDeviceLastServerTouchAt()
-    if (latestTouch !== null && pendingAt <= latestTouch) return
+    if (pendingAt === null) return
+    if (
+      getStoreDeviceLockReason() !== null
+      || (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+    ) {
+      cancelPendingStoreDeviceServerTouch()
+      return
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      unconfirmedHumanTouchAtMs = pendingAt
+      scheduleDeferredConfirm(minIntervalMs, idleLimitMs)
+      return
+    }
+    const latestConfirmed = getStoreDeviceLastServerTouchAt()
+    if (latestConfirmed !== null && pendingAt <= latestConfirmed) return
     const fireAt = Date.now()
-    if (latestTouch !== null && fireAt - latestTouch < minIntervalMs) return
-    void sendStoreDeviceServerTouch(fireAt, pendingAt)
+    const latestAnchor =
+      lastTouchCompletedWallAtMs !== null && latestConfirmed !== null
+        ? Math.max(latestConfirmed, lastTouchCompletedWallAtMs)
+        : (latestConfirmed ?? lastTouchCompletedWallAtMs)
+    if (latestAnchor !== null && fireAt - latestAnchor < minIntervalMs) return
+    void sendStoreDeviceServerTouch(fireAt, pendingAt, minIntervalMs, idleLimitMs)
   }, delayMs)
 }
 

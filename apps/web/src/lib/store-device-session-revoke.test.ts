@@ -1,10 +1,29 @@
 // @vitest-environment happy-dom
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { storeAdminSession } from './admin-session'
-import { clearStoreDeviceOperatorAndLock, getStoreDevicePendingLogout, setStoreDeviceLockReason, setStoreDevicePendingLogout } from './store-device-operator-state'
-import { confirmStoreDeviceLogoutAfterReconnect, returnToStoreDeviceLoginIfDenied, finishStoreDeviceServerLogout, captureStoreDeviceSessionTarget, revokeStoreDeviceServerSession, resetStoreDeviceServerTouchStateForTest } from './store-device-session-revoke'
+import {
+  clearStoreDeviceOperatorAndLock,
+  getStoreDeviceLastServerTouchAt,
+  getStoreDevicePendingLogout,
+  setStoreDeviceLockReason,
+  setStoreDevicePendingLogout,
+} from './store-device-operator-state'
+import {
+  confirmStoreDeviceLogoutAfterReconnect,
+  flushUrgentStoreDeviceServerTouchOnOnline,
+  notifyStoreDeviceServerTouchIfDue,
+  returnToStoreDeviceLoginIfDenied,
+  finishStoreDeviceServerLogout,
+  captureStoreDeviceSessionTarget,
+  revokeStoreDeviceServerSession,
+  resetStoreDeviceServerTouchStateForTest,
+} from './store-device-session-revoke'
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); clearStoreDeviceOperatorAndLock(); resetStoreDeviceServerTouchStateForTest(); storeAdminSession('first'); localStorage.setItem('lh_store_device_revoke_target', 'a'.repeat(64)); setStoreDeviceLockReason('manual'); setStoreDevicePendingLogout(true) })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  resetStoreDeviceServerTouchStateForTest()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 it('通信断と再読込後も対象とロックを保持し、成功後だけ待ちを解除する', async () => {
   const fetcher = vi.fn().mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(new Response('{}'))
   vi.stubGlobal('fetch', fetcher)
@@ -156,3 +175,162 @@ it.each([200,401,403,503])('対象を指定した終了要求の応答 %s で待
   expect(localStorage.getItem('lh_store_device_revoke_target')).toBe(success?null:'a'.repeat(64));
   expect(localStorage.getItem('lh_store_device_locked')).toBe('manual');
 });
+
+it('25〜30分無操作の直後に触った瞬間に通信断が起きても送信済み時刻を進めず、5分待たずに実操作時刻で1回だけ再送する', async () => {
+  vi.useFakeTimers()
+  const baseMs = Date.parse('2026-10-01T09:00:00.000Z')
+  vi.setSystemTime(new Date(baseMs))
+  setStoreDeviceLockReason(null)
+  setStoreDevicePendingLogout(false)
+  localStorage.removeItem('lh_store_device_revoke_target')
+
+  let failNetwork = false
+  const touchUrls: string[] = []
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/api/auth/session?touch=1')) {
+      touchUrls.push(url)
+      if (failNetwork) throw new TypeError('Failed to fetch')
+      return new Response(JSON.stringify({ success: true, data: { sessionTarget: 'c'.repeat(64) } }), { status: 200 })
+    }
+    return new Response('{}', { status: 200 })
+  })
+  vi.stubGlobal('fetch', fetcher)
+
+  // t=0: 初回操作 → 即時送信成功。応答から失効照合値も補完保存される
+  notifyStoreDeviceServerTouchIfDue(Date.now())
+  await vi.advanceTimersByTimeAsync(0)
+  expect(touchUrls).toHaveLength(1)
+  expect(touchUrls[0]).toContain('elapsedMs=0')
+  expect(getStoreDeviceLastServerTouchAt()).toBe(baseMs)
+  expect(localStorage.getItem('lh_store_device_revoke_target')).toBe('c'.repeat(64))
+
+  // t=1分: 操作 → 5分スロットルにより t=5分 で elapsedMs=240000（4分前）として送信される
+  vi.advanceTimersByTime(60_000)
+  notifyStoreDeviceServerTouchIfDue(Date.now())
+  expect(touchUrls).toHaveLength(1)
+
+  await vi.advanceTimersByTimeAsync(4 * 60_000)
+  expect(touchUrls).toHaveLength(2)
+  expect(touchUrls[1]).toContain('elapsedMs=240000')
+  // サーバーが実際に記録した操作時刻（t=1分）と一致している（t=5分へ水増ししない）
+  expect(getStoreDeviceLastServerTouchAt()).toBe(baseMs + 60_000)
+
+  // t=26分（最後の操作 t=1分 から25分無操作・サーバー残り寿命5分）に触った瞬間、通信断で失敗
+  await vi.advanceTimersByTimeAsync(21 * 60_000)
+  failNetwork = true
+  notifyStoreDeviceServerTouchIfDue(Date.now())
+  await Promise.resolve()
+  expect(touchUrls).toHaveLength(3)
+  // 失敗した通信では lastServerTouchAt を t=26分 へ進めない
+  expect(getStoreDeviceLastServerTouchAt()).toBe(baseMs + 60_000)
+
+  // 3秒後に通信が戻れば、5分後の t=31分（サーバー失効時刻）を待たず自動で1回だけ elapsedMs=3000 付きで届く
+  failNetwork = false
+  await vi.advanceTimersByTimeAsync(3_000)
+  expect(touchUrls).toHaveLength(4)
+  expect(touchUrls[3]).toContain('elapsedMs=3000')
+  expect(getStoreDeviceLastServerTouchAt()).toBe(baseMs + 26 * 60_000)
+
+  // その後放置している間は追加送信しない
+  await vi.advanceTimersByTimeAsync(10 * 60_000)
+  expect(touchUrls).toHaveLength(4)
+})
+
+it('29分50秒無操作でオフライン中に触り、数秒後にオンライン復帰した場合は30分境界前に1回送り、30分00秒を超えたら絶対に送らない', async () => {
+  vi.useFakeTimers()
+  const baseMs = Date.parse('2026-10-01T09:00:00.000Z')
+  vi.setSystemTime(new Date(baseMs))
+  setStoreDeviceLockReason(null)
+  setStoreDevicePendingLogout(false)
+
+  let online = true
+  Object.defineProperty(window.navigator, 'onLine', {
+    configurable: true,
+    get: () => online,
+  })
+
+  const touchUrls: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/api/auth/session?touch=1')) touchUrls.push(url)
+    return new Response(JSON.stringify({ success: true }), { status: 200 })
+  }))
+
+  // t=0: 初回操作
+  notifyStoreDeviceServerTouchIfDue(Date.now())
+  await Promise.resolve()
+  expect(touchUrls).toHaveLength(1)
+
+  // t=29分50秒: 一瞬オフラインの状態で人が触る
+  await vi.advanceTimersByTimeAsync(29 * 60_000 + 50_000)
+  online = false
+  notifyStoreDeviceServerTouchIfDue(Date.now())
+  expect(touchUrls).toHaveLength(1)
+
+  // 5秒後（t=29分55秒、元の30分期限の5秒前）にオンライン復帰 → 即座に elapsedMs=5000 で1回送る
+  await vi.advanceTimersByTimeAsync(5_000)
+  online = true
+  flushUrgentStoreDeviceServerTouchOnOnline(Date.now())
+  await Promise.resolve()
+  expect(touchUrls).toHaveLength(2)
+  expect(touchUrls[1]).toContain('elapsedMs=5000')
+  expect(getStoreDeviceLastServerTouchAt()).toBe(baseMs + 29 * 60_000 + 50_000)
+
+  // さらにオフラインで触った後、30分00秒ちょうど（1_800_000ms）以上通信が戻らなかった場合は絶対にサーバーを延ばさない
+  await vi.advanceTimersByTimeAsync(25 * 60_000)
+  online = false
+  notifyStoreDeviceServerTouchIfDue(Date.now())
+  await vi.advanceTimersByTimeAsync(30 * 60_000)
+  online = true
+  flushUrgentStoreDeviceServerTouchOnOnline(Date.now())
+  await Promise.resolve()
+  expect(touchUrls).toHaveLength(2)
+})
+
+it('後追いタイマー発火時に通信断で未達だった実操作は、直後に連打せず20分経過時点で1回だけ実操作時刻のまま補完する', async () => {
+  vi.useFakeTimers()
+  const baseMs = Date.parse('2026-10-01T09:00:00.000Z')
+  vi.setSystemTime(new Date(baseMs))
+  setStoreDeviceLockReason(null)
+  setStoreDevicePendingLogout(false)
+
+  let online = true
+  Object.defineProperty(window.navigator, 'onLine', {
+    configurable: true,
+    get: () => online,
+  })
+
+  const touchUrls: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/api/auth/session?touch=1')) touchUrls.push(url)
+    return new Response(JSON.stringify({ success: true }), { status: 200 })
+  }))
+
+  // t=0: 初回操作成功
+  notifyStoreDeviceServerTouchIfDue(Date.now())
+  await Promise.resolve()
+  expect(touchUrls).toHaveLength(1)
+
+  // t=4分30秒: 人が操作（後追いタイマーは t=5分）
+  await vi.advanceTimersByTimeAsync(4 * 60_000 + 30_000)
+  notifyStoreDeviceServerTouchIfDue(Date.now())
+
+  // t=5分: ちょうどオフラインで後追い送信が不発
+  online = false
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(touchUrls).toHaveLength(1)
+
+  // t=6分: 通信は戻るが人は触っていない。残り寿命に余裕がある間（t=19分59秒まで）は送らない
+  await vi.advanceTimersByTimeAsync(60_000)
+  online = true
+  await vi.advanceTimersByTimeAsync(13 * 60_000 + 59_000)
+  expect(touchUrls).toHaveLength(1)
+
+  // t=20分00秒（サーバー確認時刻 t=0 から20分）：未達だった t=4分30秒 の操作を elapsedMs=930000（15分30秒前）で1回だけ補完
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(touchUrls).toHaveLength(2)
+  expect(touchUrls[1]).toContain('elapsedMs=930000')
+  expect(getStoreDeviceLastServerTouchAt()).toBe(baseMs + 4 * 60_000 + 30_000)
+})

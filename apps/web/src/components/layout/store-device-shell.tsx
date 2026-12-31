@@ -25,12 +25,14 @@ import {
   captureStoreDeviceSessionTarget,
   finishStoreDeviceServerLogout,
   confirmStoreDeviceLogoutAfterReconnect,
+  flushUrgentStoreDeviceServerTouchOnOnline,
   returnToStoreDeviceLoginIfDenied,
   notifyStoreDeviceServerTouchIfDue,
   revokeStoreDeviceServerSession,
 } from '@/lib/store-device-session-revoke'
 import {
   STORE_DEVICE_OPERATOR_PROMPT_EVENT,
+  STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS,
   clearStoreDeviceOperator,
   ensureStoreDeviceLastActiveAt,
   ensureStoreDeviceOperator,
@@ -122,7 +124,17 @@ export default function StoreDeviceShell({
   const effectiveLockReason: 'manual' | 'idle' =
     lockReason ?? (expiredOnOpen ? 'idle' : 'manual')
 
-  useEffect(() => { if (!locked) void captureStoreDeviceSessionTarget() }, [locked])
+  useEffect(() => {
+    if (locked) return
+    void captureStoreDeviceSessionTarget()
+    const onOnline = () => {
+      if (!window.localStorage.getItem('lh_store_device_revoke_target')) {
+        void captureStoreDeviceSessionTarget()
+      }
+    }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [locked])
 
   const lockScreen = useCallback((reason: 'manual' | 'idle', revoke = true) => {
     cancelPendingStoreDeviceServerTouch()
@@ -306,17 +318,23 @@ export default function StoreDeviceShell({
       touchStoreDeviceLastActiveAt(now)
       scheduleFromLatestActive()
       if (event.type !== 'focusin') {
-        notifyStoreDeviceServerTouchIfDue(now)
+        notifyStoreDeviceServerTouchIfDue(now, STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS, idleTimeoutMs)
       }
+    }
+
+    const onOnline = () => {
+      flushUrgentStoreDeviceServerTouchOnOnline(Date.now(), STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS, idleTimeoutMs)
     }
 
     const events = ['pointerdown', 'keydown', 'touchstart', 'wheel', 'input', 'click', 'focusin'] as const
     for (const eventName of events) {
       window.addEventListener(eventName, onHumanActivity, { passive: true })
     }
+    window.addEventListener('online', onOnline)
     return () => {
       window.clearTimeout(timerId)
       cancelPendingStoreDeviceServerTouch()
+      window.removeEventListener('online', onOnline)
       for (const eventName of events) {
         window.removeEventListener(eventName, onHumanActivity)
       }
