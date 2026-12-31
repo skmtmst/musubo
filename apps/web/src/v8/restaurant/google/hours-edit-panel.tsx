@@ -22,6 +22,7 @@ import { DateEditor, type DateEditorValue } from './hours-date-editor'
 import { dateLabel, googleTypeFor, hoursText, workspaceDay } from './hours-model'
 import { WEEKDAY_JA, errorMessage } from './format'
 import styles from './hours.module.css'
+import { ApiError } from '@/lib/api/transport/errors'
 import { readGuideDraft, writeGuideDraft } from '@/lib/scoped-guide-draft'
 
 export type HoursPanel = { kind:'weekly'; weekday?:HoursWeekday } | {kind:'holiday'} | {kind:'dates'; dates?:string[]; mode?:'dates'|'range'; group?:Array<{date:string;name?:string}>} | {kind:'service'; service?:HoursService} | {kind:'text'}
@@ -88,13 +89,13 @@ export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes,
  }
  const parse=async()=>{
   if(!text.trim()||disabled||parsing||parsingRef.current)return
-  const seq=++parseSeqRef.current;parsingRef.current=true;setParsing(true);setParseError('');setQuestion('')
+  const seq=++parseSeqRef.current;parsingRef.current=true;setParsing(true);setParsed(null);setValid(false);setParseError('');setQuestion('')
   try{
    const result=await restaurantGoogleApi.proposeHours(data.store.lineAccountId,{source:'text',text:text.trim()})
    if(!aliveRef.current||parseSeqRef.current!==seq)return
    if((result as {success?:boolean}|null)?.success===false)throw new Error((result as {error?:string}).error||'変更案を読み取れませんでした。入力内容は残っています。')
    if(result.change){setParsed(result.change);setValid(true);const change=result.change;if(change.kind==='special_hours'){const days=new Map(base.draft.days.map(d=>[d.date,d]));for(const day of change.after as import('@line-crm/shared').OpeningDate[])days.set(day.date,day);onDraft({...workspace,draft:{...workspace.draft,weekly:structuredClone(base.draft.weekly),confirmedWeekdays:base.draft.confirmedWeekdays?[...base.draft.confirmedWeekdays]:undefined,days:[...days.values()].sort((a,b)=>a.date.localeCompare(b.date)),reviewIds:[]}})}else if(change.kind==='regular_hours'&&'weekdays' in change.target){const nextWeekly=structuredClone(base.draft.weekly??data.profile.regularHours);for(const day of result.weekdays??change.target.weekdays)nextWeekly[day]=(change.after as import('@line-crm/shared').OpeningWeek)[day];onDraft({...workspace,draft:{...workspace.draft,days:structuredClone(base.draft.days),weekly:nextWeekly,confirmedWeekdays:regularHoursKnown(data.profile)?[]:[...new Set([...(base.draft.confirmedWeekdays??[]),...(result.weekdays??change.target.weekdays)])],reviewIds:[]}})}}else setQuestion(result.question??'変更する日付と時間を入力してください。')
-  }catch(e){if(aliveRef.current&&parseSeqRef.current===seq)setParseError(errorMessage(e,'変更案を読み取れませんでした。入力内容は残っています。'))}
+  }catch(e){if(aliveRef.current&&parseSeqRef.current===seq){if(e instanceof ApiError&&e.status===409&&e.code==='unchanged')setQuestion('Google と同じ時間なので、変更はありません');else setParseError(errorMessage(e,'変更案を読み取れませんでした。入力内容は残っています。'))}}
   finally{if(parseSeqRef.current===seq){parsingRef.current=false;if(aliveRef.current)setParsing(false)}}
  }
  return <><Drawer guideSlot="hours.confirm" open title={title} width="hours" headerIcon={false} heightMode="viewport" dirty={localUnsaved} showDirtyIndicator={false} busy={parsing} onClose={onClose} footer={<div className={styles.panelFooter}><span className={styles.muted} role="status">{saving?'下書きを保存しています…':saved&&(!editing||valid)?'入力内容は保存されています':'入力内容を確認してください'}</span><div className={styles.actions}><Button presentation="hours" size="field" onClick={onClose} disabled={saving}>{panel.kind==='text'?'キャンセル':'閉じる'}</Button><Button presentation="hours" size="field" variant="primary" lockedReason={lockedReason} disabled={disabled||saving||!valid} data-guide-anchor="hours.confirm" onClick={onReview}>変更内容を確認</Button></div></div>}>
