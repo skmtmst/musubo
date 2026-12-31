@@ -2529,3 +2529,5 @@
 - [ホテル見積の仮枠識別に関する反映履歴](release-log/unreleased/0000-kenta-hotel-quote-identity.md) — 反映履歴、確認 2026-12-31。
 
 - [ホテル予約の空き・料金に関する反映履歴](release-log/unreleased/0000-kenta-hotel-availability.md) — 反映履歴、確認 2026-12-31。
+
+- [ホテルのキャンセル待ち判定の修正](release-log/unreleased/0000-kenta-hotel-waitlist-calendar.md)
