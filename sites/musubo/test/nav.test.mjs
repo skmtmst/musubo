@@ -14,12 +14,13 @@ const TRACK = 114000;
 const END = 1.13;
 
 /** nav.js を、時計と画面の高さだけを持つ小さな画面の中で動かす。 */
-function screen({ track = true, calm = false, texts = [], hash = "", arrival = "navigate" } = {}) {
+function screen({ track = true, calm = false, texts = [], menus = [], hash = "", arrival = "navigate" } = {}) {
   const listeners = {};
   const on = (type, run) => (listeners[type] ??= []).push(run);
   let clock = 1000;
   let frames = [];
   let focused = null;
+  const timers = [];
   const rows = Object.fromEntries(
     texts.map((at, i) => {
       const row = { contains: (el) => el === row, scrollIntoView: () => { page.scrollY = 500 * (i + 1); }, focus: () => { focused = at; } };
@@ -35,13 +36,13 @@ function screen({ track = true, calm = false, texts = [], hash = "", arrival = "
     matchMedia: () => ({ matches: calm }),
     addEventListener: on,
     location: { hash },
-    setTimeout: () => 0,
-    clearTimeout: () => {},
+    setTimeout: (run, ms) => (ms === 180 ? timers.push(run) : 0), // メニューを閉じるまでの間だけ
+    clearTimeout: (id) => { delete timers[id - 1]; },
     CustomEvent: class { constructor(type, init) { Object.assign(this, { type }, init); } },
     document: {
       getElementById: (id) =>
         rows[id] ?? (!track ? null : id === "track" ? { offsetHeight: TRACK } : id === "stage" ? { clientHeight: STAGE } : null),
-      querySelectorAll: () => [],
+      querySelectorAll: (selector) => (selector === ".hm" ? menus : []),
       querySelector: (selector) => (selector === ".hsp" ? { open: false } : null),
       addEventListener: on,
       dispatchEvent: () => {},
@@ -73,6 +74,7 @@ function screen({ track = true, calm = false, texts = [], hash = "", arrival = "
       return fire("click", { target: { closest: (selector) => (selector === "[data-go]" ? link : null) } });
     },
     stopTrack: () => { track = false; page.scrollY = 0; fire("plain", {}); },
+    wait: () => timers.splice(0).forEach((run) => run?.()),
     focused: () => focused,
     hash: () => page.location.hash,
     y: () => page.scrollY,
@@ -178,8 +180,11 @@ test("3Dが途中で止まった時は、場面ごとの見え方を消し、読
   const classes = new Set();
   const loading = { hidden: false };
   const told = [];
+  const root = { removeProperty: () => { delete root.overflowAnchor; } };
   globalThis.innerHeight = 800;
+  globalThis.requestAnimationFrame = (run) => run();
   globalThis.document = {
+    documentElement: { style: root },
     body: { classList: { contains: (name) => classes.has(name), add: (name) => classes.add(name) } },
     querySelectorAll: () => parts,
     getElementById: (id) => ({ say, loading, below: { getBoundingClientRect: () => ({ top: 9000 }) } })[id],
@@ -191,9 +196,35 @@ test("3Dが途中で止まった時は、場面ごとの見え方を消し、読
   } finally {
     delete globalThis.document;
     delete globalThis.innerHeight;
+    delete globalThis.requestAnimationFrame;
   }
   assert.ok(classes.has("nogl") && loading.hidden);
   for (const { values } of [...parts, say]) assert.deepEqual(values, {});
   assert.deepEqual(parts.map((p) => p.shown), [0, 1, 0]);
+  assert.equal(root.overflowAnchor, undefined, "自動の位置合わせは元に戻す");
   assert.deepEqual(told, ["plain"]);
+});
+
+test("メニューから隣のメニューへマウスを動かすと、隣は開いたまま、前のメニューだけ閉じる", () => {
+  const menu = () => {
+    const names = new Set();
+    const run = {};
+    return {
+      open: () => names.has("open"),
+      mouse: (type) => run[type]({ pointerType: "mouse" }),
+      addEventListener: (type, fn) => { run[type] = fn; },
+      firstElementChild: { setAttribute: () => {}, addEventListener: () => {} },
+      classList: { contains: (name) => names.has(name), toggle: (name, on) => { if (on) names.add(name); else names.delete(name); } },
+    };
+  };
+  const [first, second] = [menu(), menu()];
+  const view = screen({ menus: [first, second] });
+  first.mouse("pointerenter");
+  first.mouse("pointerleave");
+  second.mouse("pointerenter");
+  view.wait();
+  assert.deepEqual([first.open(), second.open()], [false, true]);
+  second.mouse("pointerleave");
+  view.wait();
+  assert.equal(second.open(), false);
 });

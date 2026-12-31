@@ -354,14 +354,14 @@
       }
     });
     menu.addEventListener("pointerleave", (e) => {
-      if (e.pointerType === "mouse") timer = setTimeout(() => openMenu(menu, false), 180);
+      if (e.pointerType === "mouse") timer = setTimeout(() => setOpen(menu, false), 180); // 隣へ移った時に、隣まで閉じない
     });
     // マウスは乗せた時に開いているので、押しても閉じない。指とキーボードは、押すたびに開け閉めする
     menu.firstElementChild.addEventListener("click", (e) =>
       openMenu(menu, e.detail && matchMedia("(hover:hover)").matches ? true : !menu.classList.contains("open")),
     );
     menu.addEventListener("focusout", (e) => {
-      if (!menu.contains(e.relatedTarget)) openMenu(menu, false);
+      if (!menu.contains(e.relatedTarget)) setOpen(menu, false);
     });
   });
   document.addEventListener("click", (e) => {
