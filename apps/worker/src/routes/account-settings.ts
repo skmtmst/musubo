@@ -22,8 +22,9 @@ import {customerLookError, resolveCustomerLook} from '@line-crm/shared';
 import { validateAllergyValues } from '@line-crm/shared';
 import { ALLERGY_OPTIONS_KEY, accountAllergyOptions } from '../services/allergy-options.js';
 import { fail } from '../lib/fail.js';
-import { readSetupPrecheck } from '@line-crm/shared';
-import { SETUP_PRECHECK_SETTING_KEY, accountSetupPrecheck } from '../services/setup-precheck.js';
+import { readSetupPrecheck, readHotelStayTimes } from '@line-crm/shared';
+import { isHotelAccount } from '../services/hotel-account.js';
+import { SETUP_PRECHECK_SETTING_KEY, accountSetupPrecheck, hotelStayTimes, saveHotelStayTimes } from '../services/setup-precheck.js';
 const accountSettings = new Hono<Env>();
 accountSettings.route('/', personalDataRetention);
 accountSettings.put('/api/account-settings/customer-look',requireRole('owner','admin'),inputJsonBoundary(),async c=>{
@@ -59,6 +60,22 @@ accountSettings.put('/api/account-settings/setup-precheck', requireRole('owner',
   const result=await saveVersionedAccountSetting(c.env.DB,{accountId:body.accountId,key:SETUP_PRECHECK_SETTING_KEY,expectedVersion:body.expectedVersion,data:answers});
   if (result.status==='conflict') return c.json({success:false,code:'SAVE_CONFLICT',error:'ほかの人が先に保存しました。最新の答えを読み直してください。'},409);
   return c.json({success:true,data:{version:result.setting.version,answers:result.setting.data}});
+});
+
+// ホテルのチェックイン・チェックアウトの時刻。はじめの設定の答えと同じ1か所を読み書きする。
+accountSettings.get('/api/account-settings/hotel-stay-times', requireRole('owner','admin','staff'), async c => {
+  const accountId=c.req.query('accountId');
+  if (!accountId) return inputError(c,{success:false,error:'お店を選んでください'},400,['accountId']);
+  if (!await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[accountId]) || !await isHotelAccount(c.env.DB,accountId)) return c.json({success:false,error:'not_found'},404);
+  return c.json({success:true,data:await hotelStayTimes(c.env.DB,accountId)});
+});
+accountSettings.put('/api/account-settings/hotel-stay-times', requireRole('owner','admin'), inputJsonBoundary(), async c => {
+  const body=await c.req.json<{accountId?:unknown;checkIn?:unknown;checkOut?:unknown}>();
+  if (typeof body.accountId !== 'string' || !body.accountId) return inputError(c,{success:false,error:'お店を選んでください'},400,['accountId']);
+  if (!await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[body.accountId]) || !await isHotelAccount(c.env.DB,body.accountId)) return c.json({success:false,error:'not_found'},404);
+  const times=readHotelStayTimes(body);
+  if (!times) return inputError(c,{success:false,error:'チェックインとチェックアウトの時刻を、15分きざみで入れてください'},422,['checkIn','checkOut']);
+  return c.json({success:true,data:await saveHotelStayTimes(c.env.DB,body.accountId,times)});
 });
 
 accountSettings.get('/api/account-settings/allergy-options', requireRole('owner','admin','staff'), async c => {
