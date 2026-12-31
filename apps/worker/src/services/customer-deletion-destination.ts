@@ -12,7 +12,7 @@ export async function customerDestinationDigest(accountId:string,to:string,secre
 
 const noCustomerDeletionForDigest = (column: FriendIdentityColumn) => `NOT EXISTS (SELECT 1 FROM operation_audit audit
   WHERE audit.target_kind='customer_deletion' AND audit.id LIKE 'customer-delete:friend_data:%'
-    AND json_extract(CASE WHEN json_valid(audit.detail_json) THEN audit.detail_json ELSE '{}' END,'$.recipientDigest')=?
+    AND ? IN (SELECT json_extract(CASE WHEN json_valid(audit.detail_json) THEN audit.detail_json ELSE '{}' END,'$.recipientDigest') UNION ALL SELECT value FROM json_each(CASE WHEN json_valid(audit.detail_json) THEN audit.detail_json ELSE '{}' END,'$.recipientDigests'))
     AND (audit.action<>'deleted' OR NOT EXISTS (SELECT 1 FROM friends f
       WHERE f.line_account_id=? AND f.${column}=? AND f.id<>audit.friend_id)))`;
 

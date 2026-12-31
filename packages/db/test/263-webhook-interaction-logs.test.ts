@@ -52,6 +52,8 @@ describe('migration 263 Webhookやり取り記録', () => {
       );
       CREATE TABLE outgoing_webhook_deliveries (
         id TEXT PRIMARY KEY,
+        line_account_id TEXT NOT NULL DEFAULT 'account-a',
+        body_json TEXT NOT NULL DEFAULT '{}',
         webhook_id TEXT,
         idempotency_key TEXT,
         status TEXT,

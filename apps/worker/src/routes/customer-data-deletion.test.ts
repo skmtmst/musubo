@@ -171,6 +171,7 @@ describe('private data deletion', () => {
     expect(sqlite.raw.pragma('foreign_key_check')).toEqual([]);
   });
   it('顧客データ削除で引き継ぎの移動記録も対象者だけ消す', async () => {
+    sqlite.raw.exec("UPDATE line_accounts SET tenant_id='t' WHERE id='b'");
     sqlite.raw.exec(`INSERT INTO account_handovers(id,from_account_id,to_account_id,code,code_expires_at,status,created_at) VALUES('move','a','b','move-code','2030-01-01','completed','now');
       INSERT INTO account_handover_moves(handover_id,friend_id,from_account_id,to_account_id,tenant_id,moved_at) VALUES('move','u','a','b','t','now'),('move','v','a','b','t','now')`);
     const res = await app().request(friendUrl, { method: 'DELETE', headers: headers('delete-friend-data') }, env());
@@ -576,6 +577,10 @@ it('対象顧客の予約に別アカウントのものが混ざると画像削�
    VALUES('cross-booking','another','fixture-friend','fixture-staff','fixture-menu','2030-01-01','2030-01-02','2030-01-02','confirmed',100,'2026-01-01')`);
   const remove=vi.fn();
   await expect(deleteCustomerData({...env(),IMAGES:{delete:remove}},{kind:'friend_data',id:'fixture-friend',friendId:'fixture-friend',accountId:'fixture-account',lineUserId:'LINE-fixture-friend'},'owner')).rejects.toMatchObject({status:409,code:'deletion_account_scope_conflict'});
+  staff={...staff!,tenantId:'fixture-tenant'};
+  const response=await app().request('/api/friends/fixture-friend/data',{method:'DELETE',headers:headers('delete-friend-data')},env());
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({code:'deletion_account_scope_conflict',error:'店舗の引き継ぎ記録を確認できません。管理者に記録の確認を依頼してください。'});
   expect(remove).not.toHaveBeenCalled();
   expect(sqlite.raw.prepare("SELECT id FROM bookings WHERE id='cross-booking'").get()).toBeTruthy();
 });
@@ -615,6 +620,35 @@ it('accepts a late payment result without recreating a deleted booking or adding
   expect(sqlite.raw.prepare("SELECT booking_id,status,amount FROM booking_payments WHERE id='late-0-payment'").get()).toEqual({booking_id:null,status:'paid',amount:1000});
   expect(count('bookings')).toBe(0); expect(count('booking_audit_logs')).toBe(1);
 });
+
+
+it.each(['before', 'after', 'rollback', 'three'])('引き継ぎ%sでも本人の予約だけ消し会計を匿名で残す', async stage => {
+  const { seedDeletionRecords } = await import('../../../../packages/db/test/fixtures/customer-deletion.mjs');
+  seedDeletionRecords(sqlite.raw, 'moved', 'fixture-friend');
+  seedDeletionRecords(sqlite.raw, 'untouched', 'kept-friend');
+  sqlite.raw.exec(`UPDATE booking_payments SET receipt_url='https://example.invalid/private',action_reason='private reason',actor_label='private name' WHERE id='moved-0-payment';
+    UPDATE booking_audit_logs SET before_json='{"name":"private name","amount":1000}',reason='private reason',actor_name='private name' WHERE id='moved-0-audit';`);
+  sqlite.raw.exec(`INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret,tenant_id) VALUES
+    ('second','Second','second','fake','fake','fixture-tenant'),('third','Third','third','fake','fake','fixture-tenant');`);
+  const { moveHandoverFriend } = await import('../services/account-handover-move.js');
+  const move = async (from: string, to: string) => {
+    const id = from + to;
+    sqlite.raw.prepare("INSERT INTO account_handovers(id,from_account_id,to_account_id,code,code_expires_at,created_at,status) VALUES (?,?,?,?,?,'2026-12-01','executing')").run(id,from,to,id,'2099-01-01');
+    expect(await moveHandoverFriend(sqlite.db,{handoverId:id,friendId:'fixture-friend',fromAccountId:from,toAccountId:to,targetFriendId:null})).toBe(true);
+  };
+  let accountId = 'fixture-account';
+  if(stage !== 'before') { await move(accountId,'second'); accountId='second'; }
+  if(stage === 'rollback') { sqlite.raw.exec("UPDATE account_handovers SET status='completed',completed_at=datetime('now') WHERE id='fixture-accountsecond'"); const {rollbackHandover}=await import('@line-crm/db'); expect(await rollbackHandover(sqlite.db,'fixture-accountsecond',{})).toMatchObject({ok:true}); accountId='fixture-account'; }
+  if(stage === 'three') { await move(accountId,'third'); accountId='third'; }
+  const kept = sqlite.raw.prepare("SELECT * FROM booking_payments WHERE id='untouched-0-payment'").get();
+  await expect(deleteCustomerData(env(),{kind:'friend_data',id:'fixture-friend',friendId:'fixture-friend',accountId,lineUserId:'LINE-fixture-friend'},'owner')).resolves.toMatchObject({deleted:true});
+  expect(sqlite.raw.prepare("SELECT id FROM bookings WHERE id='moved-0-booking'").get()).toBeUndefined();
+  expect(sqlite.raw.prepare("SELECT id FROM friends WHERE id='fixture-friend'").get()).toBeUndefined();
+  expect(sqlite.raw.prepare("SELECT amount,receipt_url,action_reason,actor_label FROM booking_payments WHERE id='moved-0-payment'").get()).toEqual({amount:1000,receipt_url:null,action_reason:null,actor_label:null});
+  expect(sqlite.raw.prepare("SELECT before_json,reason,actor_name FROM booking_audit_logs WHERE id='moved-0-audit'").get()).toEqual({before_json:'{"amount":1000}',reason:null,actor_name:null});
+  expect(sqlite.raw.prepare("SELECT * FROM booking_payments WHERE id='untouched-0-payment'").get()).toEqual(kept);
+  expect(sqlite.raw.prepare("SELECT id FROM bookings WHERE id='untouched-0-booking'").get()).toBeTruthy();
+});
 it('支払済みPDFの再作成に失敗したらDBの消去を確定せず再試行できる',async()=>{
  const {seedDeletionRecords}=await import('../../../../packages/db/test/fixtures/customer-deletion.mjs');
  seedDeletionRecords(sqlite.raw,'pdf-retry','pdf-retry-friend');
@@ -635,4 +669,34 @@ it('作成済みの銀行用ファイルも消し、金額と振込結果は残�
  expect(remove.mock.calls.flat(2)).toContain('bank-private.csv');
  expect(sqlite.raw.prepare("SELECT total_amount_minor,state,export_object_key,download_token_hash FROM affiliate_payout_batches WHERE id='bank-file-0-batch'").get()).toEqual({total_amount_minor:900,state:'imported',export_object_key:null,download_token_hash:null});
  expect(sqlite.raw.prepare("SELECT paid_amount_minor,result FROM affiliate_payout_results WHERE id='bank-file-0-result'").get()).toEqual({paid_amount_minor:900,result:'paid'});
+});
+
+it('外部連携の本人情報で止まった場合は管理者への確認を案内する',async()=>{
+ sqlite.raw.prepare("INSERT INTO webhook_interaction_logs(id,line_account_id,direction,webhook_name,event_type,trigger_summary,status,request_body_json,idempotency_key,started_at,created_at) VALUES('mixed','a','outgoing','hook','event','summary','pending',?,'key','now','now')").run(JSON.stringify({friendId:'u',people:['v']}));
+ const response=await app().request(friendUrl,{method:'DELETE',headers:headers('delete-friend-data')},env());
+ expect(response.status).toBe(409);
+ expect(await response.json()).toMatchObject({code:'deletion_unclassified_personal_data',error:'外部連携を送信中です。少し待ってから、もう一度お試しください。受信口の中継は最大24時間お待ちください。'});
+ expect(remove).not.toHaveBeenCalled();expect(sqlite.raw.prepare("SELECT id FROM friends WHERE id='u'").get()).toBeTruthy();
+});
+it('未完了の飲食の支払いは待機ではなく担当者への確認を案内する',async()=>{
+ sqlite.raw.exec(`INSERT INTO rt_organizations(id,account_id,name,tenant_id) VALUES('payorg','a','Synthetic','t');
+ INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('paystore','payorg','Synthetic','paystore','a');
+ INSERT INTO rt_reservations(id,store_id,source,customer_name,line_uid,guest_count,starts_at,ends_at,status) VALUES('payreservation','paystore','line','Synthetic','LINE-private',2,'2030-01-01','2030-01-02','visited');
+ INSERT INTO restaurant_reservation_payments(id,line_account_id,tenant_id,store_id,reservation_id,reservation_id_history,friend_id,connected_account,connection_identity,amount_total,deposit_amount,balance_due,policy_snapshot_json,course_snapshot_json,reservation_snapshot_json,policy_version,reservation_revision,hold_until,status,request_key,request_json,created_at,updated_at)
+ VALUES('paypending','a','t','paystore','payreservation','payreservation','u','ca','ci',1000,1000,0,'{}','{}','{}',1,1,'2099-01-01','pending','payrequest','{}','now','now');`);
+ const response=await app().request(friendUrl,{method:'DELETE',headers:headers('delete-friend-data')},env());
+ expect(response.status).toBe(409);
+ expect(await response.json()).toMatchObject({code:'deletion_restaurant_payment_pending',error:'飲食の支払いが未完了です。担当者に支払い状況の確認を依頼してください。'});
+ expect(remove).not.toHaveBeenCalled();
+});
+
+it('旧店に同じ本人がいる場合は先に削除する店を案内する',async()=>{
+ sqlite.raw.exec("INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret,tenant_id) VALUES('old','Old','old','x','x','t')");
+ sqlite.raw.exec("INSERT INTO friends(id,line_user_id,line_account_id) VALUES('old-u','musubo-scope:old-u:LINE-private','old')");
+ sqlite.raw.exec("INSERT INTO account_handovers(id,from_account_id,to_account_id,code,code_expires_at,created_at,status) VALUES('h','old','a','h','2099','now','completed')");
+ sqlite.raw.exec("INSERT INTO account_handover_moves(handover_id,friend_id,from_account_id,to_account_id,tenant_id,moved_at) VALUES('h','u','old','a','t','now')");
+ const response=await app().request(friendUrl,{method:'DELETE',headers:headers('delete-friend-data')},env());
+ expect(response.status).toBe(409);
+ expect(await response.json()).toMatchObject({error:'前の店にも同じお客さまがいます。そちらを先に削除してください'});
+ expect(remove).not.toHaveBeenCalled();
 });

@@ -72,7 +72,9 @@ export async function createWebhookInteraction(
         trigger_summary, status, request_body_json, response_status,
         attempt_count, duration_ms, failure_reason, idempotency_key,
         retry_of_id, started_at, completed_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, NULL, 0, NULL, NULL, ?, ?, ?, NULL, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', CASE WHEN EXISTS (SELECT 1 FROM outgoing_webhook_deliveries d
+       WHERE d.line_account_id=? AND d.webhook_id=? AND d.idempotency_key=?
+         AND json_extract(d.body_json,'$.redacted')=1) THEN NULL ELSE ? END, NULL, 0, NULL, NULL, ?, ?, ?, NULL, ?)`,
   ).bind(
     id,
     input.lineAccountId,
@@ -81,6 +83,9 @@ export async function createWebhookInteraction(
     input.webhookName,
     input.eventType,
     input.triggerSummary,
+    input.lineAccountId,
+    input.webhookId ?? null,
+    input.idempotencyKey ?? '',
     input.requestBodyJson ?? null,
     input.idempotencyKey ?? crypto.randomUUID(),
     input.retryOfId ?? null,
