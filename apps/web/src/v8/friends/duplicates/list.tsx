@@ -218,7 +218,7 @@ export default function DuplicatesListV8() {
                 return (
                   <Tr key={candidate.id} className={styles.row} data-row-id={candidate.id}>
                     <Td>
-                      <RowNameLink href={href} className={styles.pair} title={`${candidate.left.label} ↔ ${candidate.right.label}`}>
+                      <RowNameLink href={href} className={styles.pair} aria-label={`${candidate.left.label} ↔ ${candidate.right.label}`} title={`${candidate.left.label} ↔ ${candidate.right.label}`}>
                         <span className={styles.pairItem}>{candidate.left.label}</span>
                         <span className={styles.pairSeparator}>{' ↔ '}</span>
                         <span className={styles.pairItem}>{candidate.right.label}</span>
