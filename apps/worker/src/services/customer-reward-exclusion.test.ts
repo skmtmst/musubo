@@ -222,7 +222,9 @@ describe('削除済みのお客さま（店ごとの内部行）の集計・一�
     const cal = jstCalendar(now);
     const prevDate = new Date(Date.UTC(cal.getUTCFullYear(), cal.getUTCMonth() - 1, 15));
     const prevYm = `${prevDate.getUTCFullYear()}-${String(prevDate.getUTCMonth() + 1).padStart(2, '0')}`;
-    thisMonthIso = new Date(now.getTime() - 60_000).toISOString();
+    // 製品と同じ日本時間の文字で入れる。UTC の文字では毎月1日の0〜9時に前月の行になる。
+    const monthStart = Date.UTC(cal.getUTCFullYear(), cal.getUTCMonth(), 1);
+    thisMonthIso = new Date(Math.max(now.getTime() + 9 * 3600_000 - 60_000, monthStart)).toISOString().replace('Z', '+09:00');
     lastMonthIso = `${prevYm}-15T01:00:00.000Z`;
 
     await ins(db, 'tenants', { id: 't1', name: '検証会社', status: 'active', plan_key: 'standard' });
