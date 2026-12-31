@@ -1,25 +1,37 @@
-import { appendFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createLotWorld, EXPIRED, type LotWorld } from './mileage-lot-fixture.js';
 let w: LotWorld;
 beforeEach(() => { w = createLotWorld(); });
 afterEach(() => w.sqlite.close());
 const expire = (id: string) => w.sqlite.prepare('UPDATE mileage_grant_lots SET expires_at=? WHERE ledger_entry_id=?').run(EXPIRED, id);
-const out = (name: string, v: unknown) => appendFileSync(process.env.R2_LOG ?? (process.env.HOME + '/lh-work/design/v8/review/money-c-1230/fix2-reproduction.log'), 'R2 ' + name + ' ' + JSON.stringify(v) + '\n');
+const EXPECTED: Record<string, object> = {
+  A0: { display: 0 },
+  A1: { display: -100, usable: 0, uncovered: 100 },
+  'A2 after refund': { display: -40, usable: 0, uncovered: 40, lot: { remaining: 40, status: 'available' } },
+  'A3 after grant150': { display: 110, usable: 110 },
+  Actl: { display: 0, lot: { remaining: 100, status: 'available' } },
+  B: { linked: 0, unlinkedFriend: 0, usable: 0, user3: 0, rows: [{ entry_type: 'grant', amount: 100, u: null }, { entry_type: 'reversal', amount: -100, u: null }] },
+  D: { before: 140, after: 40, again: 'insufficient_miles', l1: { remaining: 100, status: 'available' } },
+};
+/** 手順の途中の残高・使える量・借りを、名前ごとの期待値と比べる。 */
+const check = (name: string, actual: object) => {
+  expect(EXPECTED, name).toHaveProperty([name]);
+  expect(actual, name).toMatchObject(EXPECTED[name]);
+};
 
 it('A 失効した山の交換を返すと、残っている借りを埋めるか', async () => {
   const e = await w.grant(100, 1); const r1 = await w.redeem(60); expire(e.id);
-  out('A0', { display: await w.display() });
+  check('A0', { display: await w.display() });
   const g = await w.grant(100, 2); await w.redeem(100); await w.cancelByRule(g);
-  out('A1', { display: await w.display(), usable: w.usable(), uncovered: w.uncovered() });
+  check('A1', { display: await w.display(), usable: w.usable(), uncovered: w.uncovered() });
   await w.refund(r1);
-  out('A2 after refund', { display: await w.display(), usable: w.usable(), uncovered: w.uncovered(), lot: w.lot(e.id) });
+  check('A2 after refund', { display: await w.display(), usable: w.usable(), uncovered: w.uncovered(), lot: w.lot(e.id) });
   await w.grant(150, 3);
-  out('A3 after grant150', { display: await w.display(), usable: w.usable() });
+  check('A3 after grant150', { display: await w.display(), usable: w.usable() });
 });
 it('A対照 借りが無い時に失効した山の交換を返す', async () => {
   const e = await w.grant(100, 1); const r1 = await w.redeem(60); expire(e.id);
-  await w.refund(r1); out('Actl', { display: await w.display(), lot: w.lot(e.id) });
+  await w.refund(r1); check('Actl', { display: await w.display(), lot: w.lot(e.id) });
 });
 it('B 山が友だちの印のまま本人へ結ばれた人の取消→解除', async () => {
   const g = await w.grantTo('fa-2', 100, 1);
@@ -29,10 +41,10 @@ it('B 山が友だちの印のまま本人へ結ばれた人の取消→解除',
   const linked = await w.display('fa-2');
   w.sqlite.prepare("UPDATE friends SET user_id=NULL WHERE id='fa-2'").run();
   w.sqlite.prepare("INSERT INTO friends (id,line_user_id,display_name,user_id,line_account_id) VALUES ('fk','UK','k','user-3','acc-a')").run();
-  out('B', { linked, unlinkedFriend: await w.display('fa-2'), usable: w.usable('fa-2'), user3: await w.display('fk'), rows: rows() });
+  check('B', { linked, unlinkedFriend: await w.display('fa-2'), usable: w.usable('fa-2'), user3: await w.display('fk'), rows: rows() });
 });
 it('C 乱数：表示＝使える量−埋まっていない分', async () => {
-  const bad: unknown[] = []; let ops = 0, neg = 0; const t0 = Date.now();
+  const bad: unknown[] = []; let ops = 0; const t0 = Date.now();
   for (let seed = 1; seed <= 400 && Date.now() - t0 < 45000; seed++) {
     w.sqlite.close(); w = createLotWorld();
     let s = seed; const rnd = (n: number) => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return Math.floor((s / 2 ** 32) * n); };
@@ -53,15 +65,14 @@ it('C 乱数：表示＝使える量−埋まっていない分', async () => {
       ops++;
       const tot = (await w.display('fa-1')) + (linked ? 0 : await w.display('fa-2'));
       const use = w.usable('fa-1') + (linked ? 0 : w.usable('fa-2'));
-      if (tot < 0) neg++;
       if (tot !== use - w.uncovered() || w.brokenLots().length) { bad.push({ seed, i, tot, use, unc: w.uncovered(), log: [...log] }); break; }
     }
   }
-  out('C', { ops, neg, ms: Date.now() - t0, bad: bad.length, sample: bad.slice(0, 3) });
+  expect(ops).toBeGreaterThan(0);
   expect(bad).toEqual([]);
 }, 90000);
 
 it('D 前の止める1の手順', async () => {
   const l1 = await w.grant(100, 1, EXPIRED); const l2 = await w.grant(100, 2); await w.grant(100, 3); await w.redeem(60); const before = await w.display(); await w.revoke(l2.id);
-  const after = await w.display(); const again = await w.redeem(100).then(() => 'ok', (e) => (e as { code: string }).code); out('D', { before, after, again, l1: w.lot(l1.id) });
+  const after = await w.display(); const again = await w.redeem(100).then(() => 'ok', (e) => (e as { code: string }).code); check('D', { before, after, again, l1: w.lot(l1.id) });
 });
