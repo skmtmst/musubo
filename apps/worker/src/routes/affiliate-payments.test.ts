@@ -326,3 +326,15 @@ describe('削除済みの登録名の応答',()=>{
  });
 
 });
+
+it.each([
+  ['carry_pending', 'SETTLEMENT_CARRY_PENDING', '月次で締める'],
+  ['rewards_unsynced', 'SETTLEMENT_REWARDS_UNSYNCED', '報酬の記録を確かめています'],
+])('個別確定の停止理由 %s を409で返す', async (kind, code, message) => {
+  dbMocks.confirmAffiliateSettlement.mockResolvedValueOnce({ kind });
+  const res = await post('/api/affiliate-payments/affiliate-1/confirm', {
+    lineAccountId: 'account-1', expectedAmount: 72000, targetVersion: TARGET_VERSION, idempotencyKey: 'blocked-confirm-1',
+  });
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({ code, error: expect.stringContaining(message) });
+});

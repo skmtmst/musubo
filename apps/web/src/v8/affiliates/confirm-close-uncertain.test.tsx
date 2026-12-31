@@ -1409,3 +1409,15 @@ it('成果が無く返す分だけでも締められ、内訳を出す', async (
   expect(server.closes).toHaveLength(1)
   expect(within(dialog).queryByText('今、締められる成果はありません。')).toBeNull()
 })
+
+it.each([
+  ['SETTLEMENT_CARRY_PENDING', '前に締めた報酬の差し引きが残っています。「月次で締める」から確定してください。'],
+  ['SETTLEMENT_REWARDS_UNSYNCED', '報酬の記録を確かめています。少し待ってから、もう一度お試しください。'],
+])('個別確定が %s の時は案内を表示して明細を作らない', async (code, message) => {
+  server.confirm = () => json({ success: false, code, error: message }, 409)
+  fireEvent.click(await openConfirm())
+  await screen.findByText(message)
+  expect(server.statements).toEqual([])
+  expect(onShowSettled).not.toHaveBeenCalled()
+  expect(onConfirmed).not.toHaveBeenCalled()
+})

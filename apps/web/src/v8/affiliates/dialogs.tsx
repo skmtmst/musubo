@@ -610,6 +610,10 @@ export function AffiliatePaymentConfirmDialog({
         setError('送り直しを受け付けてもらえませんでした。先に送った確定が済んだかは、まだ分かりません。')
         return
       }
+      if (isApiErrorInstance(saveFailure) && ['SETTLEMENT_CARRY_PENDING', 'SETTLEMENT_REWARDS_UNSYNCED'].includes(saveFailure.code ?? '')) {
+        setError(saveFailure.message)
+        return
+      }
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
