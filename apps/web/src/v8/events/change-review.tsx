@@ -218,7 +218,7 @@ function ChangeReview({ eventId }: { eventId: string }) {
       <div aria-live="polite"><CreateSummaryCard title="影響の確認" rows={[]}>
         {preview ? (
           <>
-            <Notice tone={preview.blocked ? "danger" : "warn"} heading={<>{preview.blocked ? 'このままでは変えられません' : moved ? '日時が変わります' : '内容が変わります'}</>}>
+            <Notice tone={preview.blocked ? "danger" : "warn"} statusWord={preview.blocked ? "caution" : undefined} heading={<>{preview.blocked ? 'このままでは変えられません' : moved ? '日時が変わります' : '内容が変わります'}</>}>
               <p className={styles.bandText}>
                 確定した申込 {confirmedCount ?? '—'} 人へ、LINE で新旧の日時をお知らせします。キャンセル待ち {waitingCount ?? '—'} 人は順番のままです。
               </p>

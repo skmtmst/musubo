@@ -47,6 +47,7 @@ vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('
   return { ...actual, useStaffRole: () => staffRole.value }
 })
 
+import { ApiError } from '@/lib/api'
 import CommonVarsListV8 from './list'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -171,5 +172,24 @@ describe('R38 共通情報の絞り込み0件', () => {
     await render()
     expect(button('条件を外す')).toBeUndefined()
     expect(host.textContent).not.toContain('条件に合うものがありません')
+  })
+
+  it('フォルダ取得が権限なしなら注意として出す', async () => {
+    listFolders.mockRejectedValueOnce(new ApiError(403, 'forbidden'))
+    await render()
+    const forbiddenNotice = host.querySelector('[data-design-part="notice"]')
+    expect(forbiddenNotice?.getAttribute('role')).toBe('note')
+    expect(forbiddenNotice?.textContent).toContain('注意：')
+    expect(forbiddenNotice?.textContent).not.toContain('失敗：')
+    expect(button('もう一度読み込む')).toBeUndefined()
+  })
+
+  it('フォルダ取得の通信失敗は失敗のまま再読み込みを出す', async () => {
+    listFolders.mockRejectedValueOnce(new Error('network'))
+    await render()
+    const loadNotice = host.querySelector('[data-design-part="notice"]')
+    expect(loadNotice?.getAttribute('role')).toBe('alert')
+    expect(loadNotice?.textContent).toContain('失敗：フォルダを読み込めませんでした。')
+    expect(button('もう一度読み込む')).toBeDefined()
   })
 })

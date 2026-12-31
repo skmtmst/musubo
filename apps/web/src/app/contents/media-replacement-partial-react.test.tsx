@@ -202,7 +202,9 @@ describe('使用先の部分差し替え（#918 N-200）', () => {
     const partial = buttons().find((b) => b.textContent === '差し替え可能な1か所だけ差し替える')
     expect(partial).toBeTruthy()
 
-    // 除外される使用先は種類・件数・理由が見える。
+    // 除外される使用先は種類・件数・理由が見え、差し替え範囲の状態は注意として示す。
+    expect(dialog().textContent).toContain('注意：')
+    expect(dialog().textContent).not.toContain('失敗：')
     expect(dialog().textContent).toContain('差し替えられない使用先：')
     expect(dialog().textContent).toContain('ウェビナー動画は配信用の一式を持つため')
 
@@ -223,6 +225,8 @@ describe('使用先の部分差し替え（#918 N-200）', () => {
     await renderDialog()
     await chooseReplacement()
     await waitForDialogText('この画面からは差し替えられる使用先がありません')
+    expect(dialog().textContent).toContain('注意：この画面からは差し替えられる使用先がありません。')
+    expect(dialog().textContent).not.toContain('失敗：')
 
     const labels = buttons().map((b) => b.textContent)
     // UI-25: 「閉じる」はフッターの文字ボタンではなく右上の×（aria-label）へ移った。
