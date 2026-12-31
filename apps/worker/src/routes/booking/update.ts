@@ -1,4 +1,4 @@
-import { hotelStoreSlotAvailable } from '../../features/booking/hotel-booking/hotel-booking.js';
+import { hotelStoreSlotAvailable } from '../../features/booking/hotel-booking/index.js';
 import { HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL, readHotelOmakaseSetting } from '@line-crm/db';
 import { assertChanged, clearAssertions } from '../../features/booking/booking-series/index.js';
 import { logger } from '@line-crm/shared/server';

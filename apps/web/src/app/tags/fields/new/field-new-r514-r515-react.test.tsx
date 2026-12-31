@@ -39,6 +39,12 @@ vi.mock('@/lib/api', () => ({
 
 import NewFriendFieldPage from './page'
 
+/** ページ下の帯のキャンセル。フォルダを作る欄にも同じ名前のボタンがある。 */
+function pageCancelButton(): HTMLElement {
+  const bar = document.querySelector<HTMLElement>('[data-shared-part="sticky-bar"]')!
+  return within(bar).getByRole('button', { name: 'キャンセル' })
+}
+
 function createButton(): HTMLButtonElement {
   return screen.getByRole('button', { name: '項目を作る' }) as HTMLButtonElement
 }
@@ -124,7 +130,7 @@ it('フォルダ名だけが未保存のとき、キャンセルで確認する'
   fireEvent.click(screen.getByRole('button', { name: '友だち情報欄のフォルダ' }))
   fireEvent.click(screen.getByRole('button', { name: '新しいフォルダを作る' }))
   fireEvent.change(screen.getByRole('textbox', { name: '新しいフォルダの名前' }), { target: { value: '作成途中' } })
-  fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
+  fireEvent.click(pageCancelButton())
   expect(screen.getByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
   expect(fixture.routerPush).not.toHaveBeenCalled()
 })
@@ -152,7 +158,7 @@ it('情報欄とフォルダの両方が未保存でもキャンセル確認は1
   fireEvent.click(screen.getByRole('button', { name: '友だち情報欄のフォルダ' }))
   fireEvent.click(screen.getByRole('button', { name: '新しいフォルダを作る' }))
   fireEvent.change(screen.getByRole('textbox', { name: '新しいフォルダの名前' }), { target: { value: '作成途中' } })
-  fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
+  fireEvent.click(pageCancelButton())
   expect(screen.getAllByRole('dialog', { name: '保存していない変更があります' })).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
   expect((screen.getByLabelText('項目名') as HTMLInputElement).value).toBe('試す名前')

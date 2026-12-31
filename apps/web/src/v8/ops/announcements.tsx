@@ -123,8 +123,8 @@ export default function OpsAnnouncementsV8() {
     <SaveErrorScope errors={saveErrors}><ListPage boardId="tQ2MJ"
       title="お知らせ"
       help={<>
-        <p>契約先へ、画面のお知らせ・メール・契約者専用LINE でお知らせを送ります。</p>
-        <p>
+        <p className="text-caption">契約先へ、画面のお知らせ・メール・契約者専用LINE でお知らせを送ります。</p>
+        <p className="text-caption">
           下書き・予約は削除できます。配信済みのものは削除できません。
           {linked ? (isValidCount(linked.linked) && isValidCount(linked.total) ? `契約者専用LINEの登録 ${formatNumber(linked.linked)} 人 / ${formatNumber(linked.total)} 人` : '契約者専用LINEの登録状況を確認できません') : '登録状況を読み込んでいます'}
         </p>

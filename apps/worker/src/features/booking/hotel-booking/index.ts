@@ -1,1 +1,1 @@
-export { hotelAvailability, hotelQuote, hotelQuoteConflict, hotelCapacityAvailable, hotelRealRooms } from './hotel-booking.js';
+export { hotelAvailability, hotelQuote, hotelQuoteConflict, hotelCapacityAvailable, hotelRealRooms, hotelStoreSlotAvailable } from './hotel-booking.js';
