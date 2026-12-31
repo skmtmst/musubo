@@ -190,11 +190,7 @@ function CommonVarsListInner() {
           })
           if (accountAtRequest !== latestAccountRef.current || request !== loadRequestRef.current) return
           if (!nextPage.success) {
-            setItems([])
-            setLoadedAccountId(accountAtRequest)
-            setListFailure(new ApiError(500, nextPage.error))
-            setError('読み込みに失敗しました。接続を確かめて、もう一度お試しください。')
-            return
+            throw new ApiError(500, nextPage.error)
           }
           lastBatchLength = nextPage.data.length
           if (lastBatchLength === 0) {
