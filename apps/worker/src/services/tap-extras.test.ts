@@ -87,7 +87,7 @@ describe('ボタンの追加処理（実SQL）', () => {
     expect(result.content).not.toContain('tapExtras');
   });
   it('クーポンの利用上限を守り、再送でタグ・点数を二重に付けない', async () => {
-    const payload = { description: '割引', startsAt: '2026-01-01T00:00', endsAt: '2027-01-01T00:00', oncePerFriend: true, tapExtras: extras };
+    const payload = { description: '割引', startsAt: '2026-01-01T00:00', endsAt: '2099-01-01T00:00', oncePerFriend: true, tapExtras: extras };
     sql.raw.prepare("INSERT INTO broadcast_message_assets(id,line_account_id,kind,name,payload_json,published_version,created_at,updated_at) VALUES ('coupon','account','coupon','割引',?,1,'2026-10-01','2026-10-01')").run(JSON.stringify(payload));
     const friend = (await getFriendById(sql.db, 'friend'))!;
     expect((await redeemCoupon(sql.db, friend, 'account', 'coupon', 'e')).ok).toBe(true);

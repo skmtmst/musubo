@@ -43,6 +43,10 @@ import AccountHandoverV8 from './handover'
 import { credentialLine, shortDateTime, summaryLine, type AccountDetailView } from './view'
 import { countsLine, handoverPill, totalsMatch } from './handover-view'
 
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
+
 /** 欄の読み上げにつながる誤りの文（共通の Field が欄の下に出す）。 */
 const errorTextOf = (el: Element) => (el.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)).find((node) => node?.getAttribute('role') === 'alert' || /-error$/.test(node?.id ?? ''))?.textContent
 
