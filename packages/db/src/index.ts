@@ -1398,3 +1398,6 @@ export {
 } from './affiliate-statement-storage.js';
 
 export { isActiveHotelAccount, resolveHotelBookingPriceQuote } from './booking/pricing.js';
+
+export { HOTEL_BOOKING_PRICE_FENCE_SQL, HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL } from './booking/hotel-guards.js';
+export { readHotelOmakaseSetting, recordHotelQuoteRequest } from './booking/pricing.js';

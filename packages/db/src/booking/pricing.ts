@@ -78,3 +78,25 @@ export async function resolveHotelBookingPriceQuote(db: D1Database, input: Hotel
   return { unitPrice, totalPrice, durationMinutes, endsAt, targetDate,
     settingsVersion: settings?.version ?? 0, expectedQuotePayload, menuSnapshotJson };
 }
+
+export async function readHotelOmakaseSetting(db: D1Database, lineAccountId: string) {
+  if (!await isActiveHotelAccount(db, lineAccountId)) return null;
+  const row = await db.prepare(`SELECT ast.value AS id,
+      (SELECT value FROM account_settings WHERE line_account_id = ast.line_account_id
+        AND key = 'hotel_omakase_enabled') AS enabled,
+      s.is_active, s.deleted_at, s.is_designation_optional
+    FROM account_settings ast LEFT JOIN staff s ON s.id = ast.value AND s.line_account_id = ast.line_account_id
+    WHERE ast.line_account_id = ? AND ast.key = 'hotel_omakase_staff_id'`).bind(lineAccountId)
+    .first<{ id: string; enabled: string | null; is_active: number | null; deleted_at: string | null; is_designation_optional: number | null }>();
+  if (!row?.id?.trim()) return null;
+  return { omakaseStaffId: row.id, enabled: row.enabled === null
+    ? row.id !== '__none__' && row.is_active === 1 && row.deleted_at === null && row.is_designation_optional === 1
+    : row.enabled === 'true' };
+}
+
+export async function recordHotelQuoteRequest(db: D1Database, accountId: string, present: boolean) {
+  const key = present ? 'hotel_quote_present_liff_count' : 'hotel_quote_last_missing_at';
+  await db.prepare(`INSERT INTO account_settings(id, line_account_id, key, value) VALUES (?, ?, ?, ?)
+    ON CONFLICT(line_account_id, key) DO UPDATE SET value = ${present ? "CAST(COALESCE(CAST(account_settings.value AS INTEGER), 0) + 1 AS TEXT)" : 'excluded.value'}`)
+    .bind(crypto.randomUUID(), accountId, key, present ? '1' : new Date().toISOString()).run();
+}
