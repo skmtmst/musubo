@@ -85,6 +85,7 @@ const STAFF_API_PERMISSION_OVERRIDES: Array<[RegExp, string]> = [
   [/^\/api\/booking\/admin\/staff\/me(?:\/|$)/, 'booking.staff.own'],
   [/^\/api\/booking\/admin\/staff\/[^/]+\/(?:availability-rules|breaks|break-dates|shifts|google-calendar|calendar-sync|meeting-url)(?:\/|$)/, 'booking.staff.own'],
     // メニューと担当割当は「予約メニュー」の鍵。
+  [/^\/api\/booking\/admin\/hotel-omakase-setting(?:\/|$)/, '/booking/menus'],
   [/^\/api\/booking\/admin\/staff-menus(?:\/|$)/, '/booking/menus'],
   [/^\/api\/booking\/admin\/staff\/[^/]+\/menus(?:\/|$)/, '/booking/menus'],
   [/^\/api\/booking\/admin\/menus(?:\/|$)/, '/booking/menus'],

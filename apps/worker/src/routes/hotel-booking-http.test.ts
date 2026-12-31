@@ -1,0 +1,401 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { Hono } from 'hono';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { issueRoutingToken } from '../features/forms/form-routing/index.js';
+import { registerLiffChanges } from './booking/register-liff-changes.js';
+import { registerChangeActions } from './booking/register-change-actions.js';
+import { createTestD1 } from '../test-utils/d1-sqlite.js';
+import type { Env } from '../worker-env.js';
+
+vi.mock('../services/line-id-token-verify.js', () => ({ verifyLineIdToken: vi.fn(async () => ({ sub: 'U1' })) }));
+vi.mock('../services/account-access.js', () => ({ canAccessAllLineAccounts: vi.fn(async (_db, _staff, ids) => ids.every((id: string) => id === 'a')) }));
+vi.mock('../features/booking/booking-confirmed-effects/index.js', () => ({ confirmationWorkflowStatement: (db: D1Database) => db.prepare('SELECT 1'), runConfirmedBookingSideEffects: vi.fn(async () => {}) }));
+vi.mock('../features/booking/booking-notification/index.js', () => ({ notifyForBooking: vi.fn(async () => {}) }));
+
+const root = process.env.HOTEL_BASELINE_DIR;
+const createModule = root ? await import(`${root}/register-liff-create.ts`) : await import('./booking/register-liff-create.js');
+const catalogModule = root ? await import(`${root}/register-liff-catalog.ts`) : await import('./booking/register-liff-catalog.js');
+const gapModule = root ? await import(`${root}/booking-gap3.ts`) : await import('./booking-gap3.js');
+const { registerSettings } = await import('./booking/register-settings.js');
+let store: ReturnType<typeof createTestD1>;
+let app: Hono<Env>;
+let pending: Promise<unknown>[];
+let role: { id: string; name: string; role: 'owner' | 'staff'; readOnly: boolean; permissionKeys: string[]; viewPermissionKeys: string[] };
+const start = '2027-01-10T05:00:00.000Z';
+const env = () => ({ DB: store.db } as Env['Bindings']);
+const context = (): ExecutionContext => ({ props: {}, waitUntil: (p: Promise<unknown>) => { pending.push(p); }, passThroughOnException() {} });
+const get = (path: string) => app.request(`/api/liff/booking/${path}${path.includes('?') ? '&' : '?'}liffId=liff-a`, { headers: { Authorization: 'Bearer test' } }, env(), context());
+const post = (body: Record<string, unknown>, key = 'request-key') => app.request('/api/liff/booking/requests?liffId=liff-a', {
+  method: 'POST', headers: { Authorization: 'Bearer test', 'Content-Type': 'application/json', 'Idempotency-Key': key },
+  body: JSON.stringify({ menu_id: 'm', staff_id: 'v', starts_at: start, ...body }),
+}, env(), context());
+function setting(id = 'v', enabled = true) {
+  store.raw.prepare(`INSERT INTO account_settings(id,line_account_id,key,value) VALUES ('hotel-id','a','hotel_omakase_staff_id',?)`).run(id);
+  store.raw.prepare(`INSERT INTO account_settings(id,line_account_id,key,value) VALUES ('hotel-enabled','a','hotel_omakase_enabled',?)`).run(String(enabled));
+}
+function room(id: string, price = 14000, optional = 1) {
+  store.raw.prepare('INSERT INTO staff(id,line_account_id,name,display_name,is_designation_optional,nomination_fee) VALUES (?,\'a\',?,?,?,1100)').run(id,id,id,optional);
+  store.raw.prepare('INSERT INTO staff_menus(staff_id,menu_id,override_price) VALUES (?,\'m\',?)').run(id,price);
+  for (let day = 0; day < 7; day++) store.raw.prepare(`INSERT INTO staff_availability_rules(id,staff_id,weekday,start_time,end_time) VALUES (?,?,?,'00:00','23:59')`).run(id+day,id,day);
+}
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2027-01-01T00:00:00Z'));
+  let sequence = 0;
+  vi.spyOn(crypto, 'randomUUID').mockImplementation(() => `00000000-0000-4000-8000-${String(sequence++).padStart(12, '0')}`);
+  pending = [];
+  const oldSchema = expect.getState().currentTestName?.includes('no-rate-tables') ?? false;
+  store = createTestD1({ attach: oldSchema, now: () => new Date('2027-01-01T00:00:00Z') });
+  if (oldSchema) store.raw.exec(readFileSync(resolve(import.meta.dirname,'../../../../packages/db/bootstrap.sql'),'utf8')
+    .replace(/CREATE TABLE booking_(?:daily_rates|rate_revisions)[\s\S]*?;\n/g,'')
+    .replace(/CREATE INDEX idx_booking_(?:daily_rates|rate_revisions)[\s\S]*?;\n/g,'')
+    .replace(/CREATE TRIGGER booking_(?:daily_rates|rate_revisions)[\s\S]*?END;/g,''));
+  store.raw.exec(`INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,liff_id) VALUES ('a','a','A','token','secret','liff-a');
+    INSERT INTO friends(id,line_user_id,line_account_id,display_name) VALUES ('f','U1','a','お客さま');
+    INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES ('m','a','宿泊',60,11000);
+    INSERT INTO account_styles(line_account_id,style,selected_at,updated_at) VALUES ('a','hotel','2027-01-01','2027-01-01');
+    INSERT INTO booking_settings(id,line_account_id,business_hours_configured,cutoff_minutes_before,booking_window_days) VALUES ('settings','a',1,0,365);`);
+  for (let day = 0; day < 7; day++) store.raw.prepare(`INSERT INTO booking_business_hours(id,booking_settings_id,weekday,start_time,end_time,capacity) VALUES (?,'settings',?,'00:00','23:59',100)`).run('business'+day,day);
+  room('v',11000); room('r1',14000); room('r2',58000);
+  role = { id: 'owner', name: 'owner', role: 'owner', readOnly: false, permissionKeys: [], viewPermissionKeys: [] };
+  app = new Hono<Env>();
+  app.use('*', async (c,next) => { c.set('staff',role); return next(); });
+  app.onError((e,c) => c.json({ error: String(e) },500));
+  createModule.registerLiffCreate(app); catalogModule.registerLiffCatalog(app); registerSettings(app); registerLiffChanges(app); registerChangeActions(app); app.route('/',gapModule.bookingGap3);
+});
+afterEach(async () => { await Promise.allSettled(pending); store.raw.close(); vi.restoreAllMocks(); vi.useRealTimers(); });
+
+const parityFile = resolve(import.meta.dirname, 'fixtures/hotel-booking-parity.json');
+for (const style of ['standard','salon','consult','lesson','restaurant','hotel']) {
+  for (const mode of ['fixed','free','inquiry']) {
+    test(`未登録${style}の${mode}を変更前のHTTP応答・保存行と比較する`, async () => {
+      store.raw.prepare('UPDATE account_styles SET style=?').run(style);
+      if (style !== 'hotel') setting();
+      store.raw.prepare('UPDATE menus SET price_mode=?,base_price=?').run(mode,mode === 'fixed' ? 11000 : 0);
+      const catalog = await get('menus/m/staff');
+      const cost = await get(`cost-estimate?menu_id=m&staff_id=v&starts_at=${start}`);
+      const result = await post({});
+      const actual = { catalog: { status: catalog.status, body: await catalog.json<any>() }, cost: { status: cost.status, body: await cost.json<any>() },
+        create: { status: result.status, body: await result.json<any>() }, rows: store.raw.prepare('SELECT * FROM bookings').all() };
+      expect(result.status).toBe(201);
+      const key = style+':'+mode;
+      if (process.env.HOTEL_PARITY_RECORD) {
+        let data: Record<string,unknown> = {}; try { data = JSON.parse(readFileSync(parityFile,'utf8')); } catch { /* 初回は空から記録する。 */ }
+        data[key] = actual; writeFileSync(parityFile, JSON.stringify(data,null,2)+'\n');
+      } else expect(actual).toEqual(JSON.parse(readFileSync(parityFile,'utf8'))[key]);
+    });
+  }
+}
+
+function compareParity(key: string, actual: unknown) {
+  if (process.env.HOTEL_PARITY_RECORD) {
+    let data: Record<string,unknown> = {}; try { data = JSON.parse(readFileSync(parityFile,'utf8')); } catch { /* 初回は空から記録する。 */ }
+    data[key] = actual; writeFileSync(parityFile, JSON.stringify(data,null,2)+'\n');
+  } else expect(actual).toEqual(JSON.parse(readFileSync(parityFile,'utf8'))[key]);
+}
+function formVersion(layout?: unknown) {
+  store.raw.exec("INSERT INTO forms(id,name,is_active,status) VALUES ('form','予約',0,'active')");
+  store.raw.prepare(`INSERT INTO form_versions(id,form_id,version_number,source_content_revision,name,save_to_metadata,published_at,created_at,layout)
+    VALUES ('version','form',1,1,'予約',0,'2027-01-01','2027-01-01',?)`).run(layout ? JSON.stringify(layout) : null);
+}
+for (const style of ['standard','salon','consult','lesson','restaurant','hotel']) {
+  for (const variant of ['addon','routing','waitlist','entitlement','reschedule','paid-edit','no-rate-tables']) {
+    test(`未登録${style}の${variant}を変更前のHTTP口・保存行と比較する`, async () => {
+      store.raw.prepare('UPDATE account_styles SET style=?').run(style);
+      if (style !== 'hotel') setting();
+      const body: Record<string,unknown> = { staff_id: 'r1' };
+      if (variant === 'addon') {
+        store.raw.exec(`INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price,addon_only) VALUES ('breakfast','a','朝食',30,2200,1);
+          UPDATE menus SET addon_menu_ids_json='["breakfast"]',price_mode='free',base_price=0 WHERE id='m';
+          UPDATE staff_menus SET override_price=5000 WHERE staff_id='r1'`);
+        body.addonIds=['breakfast'];
+      }
+      if (variant === 'routing') {
+        formVersion(); store.raw.exec("UPDATE staff SET is_designation_optional=0 WHERE id='r1'");
+        body.routingToken=await issueRoutingToken(store.db,{account:'a',friend:'f',formId:'form',versionId:'version',blockId:'block',target:{menuId:'m',staffId:'r1'},matchedIndex:0,exp:Date.now()+3600000});
+      }
+      if (variant === 'waitlist') {
+        store.raw.exec(`INSERT INTO booking_waitlist(id,line_account_id,friend_id,menu_id,staff_id,identity_key,starts_at,ends_at,block_ends_at,status,hold_expires_at)
+          VALUES ('waiting','a','f','m','r1','f','2027-01-10T05:00:00Z','2027-01-10T06:00:00Z','2027-01-10T06:00:00Z','invited','2027-01-02T00:00:00Z')`);
+        body.waitlist_id='waiting';
+      }
+      if (variant === 'entitlement') {
+        store.raw.exec(`INSERT INTO booking_entitlements(id,line_account_id,friend_id,menu_id,kind,name,remaining,valid_from,expires_at,created_at,updated_at)
+          VALUES ('pass','a','f','m','ticket','回数券',2,'2027-01-01','2027-02-01','2027-01-01','2027-01-01')`);
+        body.entitlement_id='pass';
+      }
+      if (variant === 'paid-edit') store.raw.exec(`INSERT INTO booking_payment_configs(line_account_id,mode,provider,hold_minutes,created_at,updated_at)
+        VALUES ('a','online','stripe',30,'2027-01-01','2027-01-01')`);
+      const created=await post(body); const response=await created.json<any>();
+      expect({status:created.status,body:response}).toMatchObject({status:201});
+      const extra: unknown[]=[];
+      if (variant === 'reschedule') {
+        store.raw.exec("UPDATE menus SET base_price=99000; UPDATE staff_menus SET override_price=99000");
+        const change=await app.request(`/api/liff/booking/${response.booking_id}/reschedule?liffId=liff-a`,{method:'POST',headers:{Authorization:'Bearer test','Content-Type':'application/json'},body:JSON.stringify({starts_at:'2027-01-11T05:00:00Z',lock_version:0})},env(),context());
+        extra.push({status:change.status,body:await change.json<any>()});expect(change.status).toBe(200);
+      }
+      if (variant === 'paid-edit') {
+        const change=await app.request(`/api/booking/admin/bookings/${response.booking_id}?account_id=a`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({lock_version:0,internal_note:'確認済み'})},env(),context());
+        extra.push({status:change.status,body:await change.json<any>()});expect(change.status).toBe(200);
+      }
+      compareParity(style+':'+variant,{status:created.status,body:response,extra,rows:store.raw.prepare('SELECT * FROM bookings').all(),
+        payments:store.raw.prepare('SELECT * FROM booking_payments').all(),addons:store.raw.prepare('SELECT * FROM booking_addons').all(),
+        uses:store.raw.prepare('SELECT * FROM booking_entitlement_uses').all(),waitlist:store.raw.prepare('SELECT * FROM booking_waitlist').all()});
+    });
+  }
+}
+
+test('設定は同店のIDだけ保存し、公開オフでもIDを保持し権限を守る', async () => {
+  const url = '/api/booking/admin/hotel-omakase-setting?account_id=a';
+  const put = (body: unknown) => app.request(url,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},env(),context());
+  expect((await put({omakaseStaffId:'',enabled:true})).status).toBe(422);
+  expect((await put({omakaseStaffId:'missing',enabled:true})).status).toBe(422);
+  expect((await put({omakaseStaffId:'v',enabled:false})).status).toBe(200);
+  expect(await (await app.request(url,{},env(),context())).json<any>()).toMatchObject({data:{omakaseStaffId:'v',enabled:false}});
+  role.readOnly = true; expect((await put({omakaseStaffId:'r1',enabled:true})).status).toBe(403);
+  role.role='staff'; expect((await app.request(url,{},env(),context())).status).toBe(403);
+  role.viewPermissionKeys=['/booking/menus']; expect((await app.request(url,{},env(),context())).status).toBe(200);
+});
+
+test('登録済みホテルは名前と表示印を見ずに仮枠だけを正規化する', async () => {
+  setting();
+  store.raw.exec("UPDATE staff SET display_name='指定なし' WHERE id='r1'; UPDATE staff SET display_name='フロントで決めます' WHERE id='v'");
+  const response = await get('menus/m/staff');
+  expect((await response.json<any>()).staff.map((s: {id:string;is_designation_optional:number}) => [s.id,s.is_designation_optional]))
+    .toEqual([['v',1],['r1',0],['r2',0]]);
+  store.raw.exec("UPDATE account_settings SET value='false' WHERE key='hotel_omakase_enabled'");
+  expect((await (await get('menus/m/staff')).json<any>()).staff.map((s: {id:string})=>s.id)).toEqual(['r1','r2']);
+});
+
+test('無印は仮枠の従来額を保ち、印ありは見せた部屋と日別額で保存し再送しても増えない', async () => {
+  setting();
+  const legacy = await post({}); expect(legacy.status).toBe(201);
+  expect(store.raw.prepare('SELECT staff_id,price_at_booking FROM bookings').get()).toEqual({staff_id:'v',price_at_booking:11000});
+  store.raw.exec('UPDATE booking_settings SET max_active_bookings_per_friend=10');
+  const next = '2027-01-11T05:00:00.000Z';
+  store.raw.exec("INSERT INTO booking_daily_rates(id,line_account_id,menu_id,staff_id,target_date,price) VALUES ('rate','a','m','r1','2027-01-11',17000)");
+  const estimate = await get(`cost-estimate?menu_id=m&staff_id=r1&starts_at=${next}&include_hotel_quote=1`);
+  const data = (await estimate.json<any>()).data;
+  expect(data.quote).toMatchObject({staff_id:'r1',unit_price:17000,total_price:18100});
+  const body = { staff_id:'r1',starts_at:next,expected_quote:data.quote };
+  const saved = await post(body,'quoted'); expect({status:saved.status,body:await saved.clone().json<any>()}).toMatchObject({status:201});
+  const first = await saved.json<any>();
+  expect(store.raw.prepare("SELECT price_at_booking,menu_snapshot_json FROM bookings WHERE staff_id='r1'").get()).toMatchObject({price_at_booking:18100});
+  expect(JSON.parse((store.raw.prepare("SELECT menu_snapshot_json FROM bookings WHERE staff_id='r1'").get() as {menu_snapshot_json:string}).menu_snapshot_json)).toMatchObject({name:'宿泊',pricing_breakdown:{unit_price:17000}});
+  expect(await (await post(body,'quoted')).json<any>()).toEqual(first);
+  expect((store.raw.prepare('SELECT COUNT(*) n FROM bookings').get() as {n:number}).n).toBe(2);
+  expect(store.raw.prepare("SELECT value FROM account_settings WHERE key='hotel_quote_present_liff_count'").get()).toEqual({value:'1'});
+});
+
+test('無印の日別料金と印ありの終了時刻のずれを409で止め固定キーで再送できる', async () => {
+  setting();
+  store.raw.exec("INSERT INTO booking_daily_rates(id,line_account_id,menu_id,staff_id,target_date,price) VALUES ('rate','a','m','r1','2027-01-10',17000)");
+  const missing = await post({}); expect(missing.status).toBe(409);
+  expect(await missing.json<any>()).toMatchObject({error:'quote_changed',reason:'quote_required_for_daily_rate'});
+  const quote = (await (await get(`cost-estimate?menu_id=m&staff_id=r1&starts_at=${start}`)).json<any>()).data.quote;
+  const wrong = await post({staff_id:'r1',expected_quote:{...quote,ends_at:'2027-01-10T09:00:00Z'}});
+  expect(wrong.status).toBe(409);
+  expect((await post({staff_id:'r1',expected_quote:quote})).status).toBe(201);
+});
+
+test('実部屋0室でも仮枠の見積と印あり予約が通る', async () => {
+  setting(); store.raw.exec("UPDATE staff SET is_active=0 WHERE id!='v'");
+  const quote = (await (await get(`cost-estimate?menu_id=m&staff_id=v&starts_at=${start}`)).json<any>()).data.quote;
+  expect(quote).toMatchObject({staff_id:'v',total_price:11000});
+  expect((await post({expected_quote:quote})).status).toBe(201);
+});
+
+test('末尾部屋を候補から消さず、おまかせカレンダーは実部屋満室で満室になる', async () => {
+  setting();
+  const path = 'availability?menu_id=m&from=2027-01-10&to=2027-01-10';
+  const all = await get(path);
+  const rows = (await all.json<any>()).by_staff;
+  expect(rows.find((r: {staff_id:string})=>r.staff_id==='r2').slots.length).toBeGreaterThan(0);
+  for (const id of ['r1','r2']) store.raw.prepare(`INSERT INTO bookings(id,line_account_id,friend_id,menu_id,staff_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
+    VALUES (?,'a','f','m',?,'2027-01-10T00:00:00Z','2027-01-11T00:00:00Z','2027-01-11T00:00:00Z','confirmed',10000,'2027-01-01')`).run(id,id);
+  const virtual = (await (await get(path+'&staff_id=v')).json<any>()).by_staff[0];
+  expect(virtual.slots.filter((s:{startUtc:string;remaining:number})=>Date.parse(s.startUtc)>=Date.parse('2027-01-10T00:00:00Z')&&s.remaining>0)).toEqual([]);
+});
+
+test.each([false,true])('同額室が満室でも無印は従来の割当と額を維持する（自動割当=%s）', async automatic => {
+  setting();
+  if (automatic) store.raw.exec(`INSERT INTO account_settings(id,line_account_id,key,value) VALUES ('auto','a','booking_auto_assign','true')`);
+  store.raw.exec(`UPDATE staff_menus SET override_price=11000 WHERE staff_id='r1';
+    INSERT INTO bookings(id,line_account_id,friend_id,menu_id,staff_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
+    VALUES ('occupied','a','other','m','r1','2027-01-10T05:00:00Z','2027-01-10T06:00:00Z','2027-01-10T06:00:00Z','confirmed',11000,'2027-01-01')`);
+  const response = await post({}); expect(response.status).toBe(201);
+  expect(store.raw.prepare("SELECT staff_id,price_at_booking FROM bookings WHERE friend_id='f'").get())
+    .toEqual(automatic ? {staff_id:'r2',price_at_booking:58000} : {staff_id:'v',price_at_booking:11000});
+});
+
+test('おまかせ見積は自動割当オフでも実部屋を提示し、申込時には同じ部屋を保持する',async()=>{
+  setting();
+  const quote=(await (await get(`cost-estimate?menu_id=m&staff_id=v&starts_at=${start}`)).json<any>()).data.quote;
+  expect(quote.staff_id).not.toBe('v');expect(quote.nomination_fee).toBe(0);
+  const saved=await post({expected_quote:quote});expect(saved.status).toBe(201);
+  expect(store.raw.prepare('SELECT staff_id,price_at_booking,nominated,nomination_fee_at_booking FROM bookings').get())
+    .toEqual({staff_id:quote.staff_id,price_at_booking:quote.total_price,nominated:0,nomination_fee_at_booking:0});
+});
+
+test('キャンセル待ちの本人の押さえを除外し、仮枠から実部屋へ同じ取引で引き継ぐ',async()=>{
+  setting();
+  store.raw.exec(`INSERT INTO booking_waitlist(id,line_account_id,friend_id,menu_id,staff_id,identity_key,starts_at,ends_at,block_ends_at,status,hold_expires_at)
+    VALUES ('waiting','a','f','m','v','f','2027-01-10T05:00:00Z','2027-01-10T06:00:00Z','2027-01-10T06:00:00Z','invited','2027-01-02T00:00:00Z')`);
+  const estimate=await get(`cost-estimate?menu_id=m&staff_id=v&starts_at=${start}&waitlist_id=waiting`);
+  expect(estimate.status).toBe(200);
+  const quote=(await estimate.json<any>()).data.quote;
+  const saved=await post({waitlist_id:'waiting',expected_quote:quote});
+  expect({status:saved.status,body:await saved.clone().json<any>()}).toMatchObject({status:201});
+  expect(store.raw.prepare("SELECT status,staff_id FROM booking_waitlist WHERE id='waiting'").get()).toEqual({status:'converted',staff_id:quote.staff_id});
+});
+
+test('分岐フォームの実部屋指定は表示印が1でも指名料を付けない',async()=>{
+  setting();formVersion();
+  const token=await issueRoutingToken(store.db,{account:'a',friend:'f',formId:'form',versionId:'version',blockId:'block',target:{menuId:'m',staffId:'r1'},matchedIndex:0,exp:Date.now()+3600000});
+  const quote=(await (await get(`cost-estimate?menu_id=m&staff_id=r1&starts_at=${start}&routing_token=${encodeURIComponent(token)}`)).json<any>()).data.quote;
+  expect(quote.nomination_fee).toBe(0);
+  expect((await post({staff_id:'r1',routingToken:token,expected_quote:quote})).status).toBe(201);
+  expect(store.raw.prepare('SELECT price_at_booking,nomination_fee_at_booking FROM bookings').get()).toEqual({price_at_booking:14000,nomination_fee_at_booking:0});
+});
+
+test('回答済みフォームの固定キーは見積が409でも失われず訂正後に1件だけ保存する',async()=>{
+  setting();
+  const layout={version:2,sections:[{id:'section',blocks:[{id:'booking',kind:'input',type:'booking',name:'visit',label:'予約',booking:{kind:'people',menuId:'m',staffId:'r1',allowMenuSelection:false,daysAhead:14}}]}]};
+  formVersion(layout);
+  store.raw.exec("INSERT INTO form_accounts(form_id,line_account_id) VALUES ('form','a')");
+  store.raw.prepare(`INSERT INTO form_submissions(id,form_id,friend_id,form_version_id,data) VALUES ('answer','form','f','version',?)`)
+    .run(JSON.stringify({visit:{kind:'people',menuId:'m',staffId:'r1',startsAt:start}}));
+  store.raw.exec(`INSERT INTO form_submit_claims(line_account_id,form_id,friend_id,idempotency_key,request_hash,status,submission_id,owner,created_at,updated_at,expires_at)
+    VALUES ('a','form','f','submitted','hash','completed','answer','owner','2027-01-01','2027-01-01','2027-01-02')`);
+  const source={formId:'form',blockId:'booking',submissionKey:'submitted'};
+  const quote=(await (await get(`cost-estimate?menu_id=m&staff_id=r1&starts_at=${start}`)).json<any>()).data.quote;
+  expect((await post({formAnswer:source,expected_quote:{...quote,total_price:1}})).status).toBe(409);
+  const result=await post({formAnswer:source,expected_quote:quote});expect({status:result.status,body:await result.clone().json<any>()}).toMatchObject({status:201});
+  expect((await post({formAnswer:source,expected_quote:quote})).status).toBe(201);
+  expect(store.raw.prepare('SELECT COUNT(*) n FROM bookings').get()).toEqual({n:1});
+  const key=store.raw.prepare('SELECT key FROM booking_idempotency_keys').get();
+  expect(key).toMatchObject({key:expect.stringMatching(/^form_/)});
+});
+
+for (const change of ['daily','settings','capacity']) test(`保存直前の${change}変更は原子的に止まり仮キーを解放する`,async()=>{
+  setting();
+  const quote=(await (await get(`cost-estimate?menu_id=m&staff_id=r1&starts_at=${start}`)).json<any>()).data.quote;
+  const original=store.db.prepare.bind(store.db);let armed=true;
+  store.db.prepare=(query:string)=>{
+    if(armed&&/INSERT INTO bookings\s/.test(query)) {
+      armed=false;
+      if(change==='daily')store.raw.exec("INSERT INTO booking_daily_rates(id,line_account_id,menu_id,staff_id,target_date,price) VALUES ('changed','a','m','r1','2027-01-10',99000)");
+      if(change==='settings')store.raw.exec('UPDATE booking_settings SET version=version+1');
+      if(change==='capacity')for(const id of ['u1','u2'])store.raw.prepare(`INSERT INTO bookings(id,line_account_id,friend_id,menu_id,staff_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at) VALUES (?,'a','other','m','v','2027-01-10T05:00:00Z','2027-01-10T06:00:00Z','2027-01-10T06:00:00Z','confirmed',11000,'2027-01-01')`).run(id);
+    }
+    return original(query);
+  };
+  const saved=await post({staff_id:'r1',expected_quote:quote});
+  expect(saved.status).toBe(409);
+  expect(store.raw.prepare("SELECT COUNT(*) n FROM bookings WHERE friend_id='f'").get()).toEqual({n:0});
+  expect(store.raw.prepare('SELECT COUNT(*) n FROM booking_idempotency_keys').get()).toEqual({n:0});
+});
+
+test('ホテルの複数人・繰り返し作成は409で閉じ、予約を増やさない',async()=>{
+  setting();for(const body of [{members:[]},{recurrence:{}}])expect((await post(body)).status).toBe(409);
+  expect(store.raw.prepare('SELECT COUNT(*) n FROM bookings').get()).toEqual({n:0});
+});
+
+test('実部屋の残り1枠を本人の招待が押さえていても見積と確定が通る',async()=>{
+  setting();store.raw.exec("UPDATE staff SET is_active=0 WHERE id='r2'");
+  store.raw.exec(`INSERT INTO booking_waitlist(id,line_account_id,friend_id,menu_id,staff_id,identity_key,starts_at,ends_at,block_ends_at,status,hold_expires_at)
+    VALUES ('waiting','a','f','m','r1','f','2027-01-10T05:00:00Z','2027-01-10T06:00:00Z','2027-01-10T06:00:00Z','invited','2027-01-02T00:00:00Z')`);
+  const estimate=await get(`cost-estimate?menu_id=m&staff_id=r1&starts_at=${start}&waitlist_id=waiting`);
+  expect(estimate.status).toBe(200);
+  const quote=(await estimate.json<any>()).data.quote;
+  expect((await post({staff_id:'r1',waitlist_id:'waiting',expected_quote:quote})).status).toBe(201);
+});
+
+test('部屋未定が最後の残室を使うと全候補を止め、末尾を恣意的に削らない',async()=>{
+  setting();
+  store.raw.exec(`INSERT INTO bookings(id,line_account_id,friend_id,menu_id,staff_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
+    VALUES ('unassigned','a','other','m','v','2027-01-10T05:00:00Z','2027-01-10T06:00:00Z','2027-01-10T06:00:00Z','confirmed',11000,'2027-01-01')`);
+  const url='availability?menu_id=m&from=2027-01-10&to=2027-01-10';
+  let rows=(await (await get(url)).json<any>()).by_staff;
+  const has=(data: typeof rows,id:string)=>data.find((r:{staff_id:string})=>r.staff_id===id)?.slots.some((s:{startUtc:string;remaining:number})=>Date.parse(s.startUtc)===Date.parse(start)&&s.remaining>0);
+  expect(has(rows,'r1')).toBe(true);expect(has(rows,'r2')).toBe(true);
+  store.raw.exec(`INSERT INTO bookings(id,line_account_id,friend_id,menu_id,staff_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
+    VALUES ('occupied','a','other','m','r1','2027-01-10T05:00:00Z','2027-01-10T06:00:00Z','2027-01-10T06:00:00Z','confirmed',11000,'2027-01-01')`);
+  rows=(await (await get(url)).json<any>()).by_staff;
+  expect(has(rows,'r2')).toBe(false);
+  expect((await post({staff_id:'r2'})).status).toBe(409);
+});
+
+test('全体の店舗門番を通す設定APIは別店舗を403にする',async()=>{
+  const {default:booking}=await import('./booking.js');
+  const full=new Hono<Env>();full.use('*',async(c,next)=>{c.set('staff',role);return next();});full.route('/',booking);
+  const response=await full.request('/api/booking/admin/hotel-omakase-setting?account_id=other',{},env(),context());
+  expect(response.status).toBe(403);
+});
+
+test('10室中9室と部屋未定1件で10件目を止め、特別室専用プランは無関係な未定で止めない',async()=>{
+  setting();for(let n=3;n<=10;n++)room('r'+n,14000+n);
+  store.raw.exec(`INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES ('suite','a','特別プラン',60,58000);
+    INSERT INTO staff_menus(staff_id,menu_id,override_price) VALUES ('r10','suite',58000);
+    INSERT INTO bookings(id,line_account_id,friend_id,menu_id,staff_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
+      VALUES ('unassigned','a','other','m','v','2027-01-10T05:00:00Z','2027-01-10T06:00:00Z','2027-01-10T06:00:00Z','confirmed',11000,'2027-01-01')`);
+  const suite=await post({menu_id:'suite',staff_id:'r10'});expect(suite.status).toBe(201);
+  store.raw.exec("UPDATE bookings SET status='cancelled' WHERE friend_id='f'");
+  for(let n=1;n<=9;n++)store.raw.prepare(`INSERT INTO bookings(id,line_account_id,friend_id,menu_id,staff_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
+    VALUES (?,'a','other','m',?,'2027-01-10T05:00:00Z','2027-01-10T06:00:00Z','2027-01-10T06:00:00Z','confirmed',11000,'2027-01-01')`).run('b'+n,'r'+n);
+  expect((await post({staff_id:'r10'},'last-room')).status).toBe(409);
+});
+
+test('仮枠設定の変更は予約設定の版も進め、見積中の設定変更を検知できる',async()=>{
+  const before=(store.raw.prepare("SELECT version FROM booking_settings WHERE id='settings'").get() as {version:number}).version;
+  const response=await app.request('/api/booking/admin/hotel-omakase-setting?account_id=a',{
+    method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({omakaseStaffId:'v',enabled:false}),
+  },env(),context());
+  expect(response.status).toBe(200);
+  expect(store.raw.prepare("SELECT version FROM booking_settings WHERE id='settings'").get()).toEqual({version:before+1});
+});
+
+test('移行件数の記録が失敗しても金額照合と予約保存を続ける',async()=>{
+  setting();const prepare=store.db.prepare.bind(store.db);
+  store.db.prepare=(query:string)=>{
+    if(query.includes('INSERT INTO account_settings'))throw new Error('measurement unavailable');
+    return prepare(query);
+  };
+  expect((await post({})).status).toBe(201);
+  expect(store.raw.prepare('SELECT staff_id,price_at_booking FROM bookings').get()).toEqual({staff_id:'v',price_at_booking:11000});
+});
+
+test('仮枠からの招待引継ぎ中に料金が変わった時は押さえを元の仮枠へ戻す',async()=>{
+  setting();
+  store.raw.exec(`INSERT INTO booking_waitlist(id,line_account_id,friend_id,menu_id,staff_id,identity_key,starts_at,ends_at,block_ends_at,status,hold_expires_at)
+    VALUES ('waiting','a','f','m','v','f','2027-01-10T05:00:00Z','2027-01-10T06:00:00Z','2027-01-10T06:00:00Z','invited','2027-01-02T00:00:00Z')`);
+  const quote=(await (await get(`cost-estimate?menu_id=m&staff_id=v&starts_at=${start}&waitlist_id=waiting`)).json<any>()).data.quote;
+  const prepare=store.db.prepare.bind(store.db);let armed=true;
+  store.db.prepare=(query:string)=>{
+    if(armed&&/INSERT INTO bookings\s/.test(query)){
+      armed=false;store.raw.prepare(`INSERT INTO booking_daily_rates(id,line_account_id,menu_id,staff_id,target_date,price) VALUES ('changed','a','m',?,'2027-01-10',99000)`).run(quote.staff_id);
+    }
+    return prepare(query);
+  };
+  expect((await post({waitlist_id:'waiting',expected_quote:quote})).status).toBe(409);
+  expect(store.raw.prepare("SELECT status,staff_id FROM booking_waitlist WHERE id='waiting'").get()).toEqual({status:'invited',staff_id:'v'});
+  expect(store.raw.prepare('SELECT COUNT(*) n FROM bookings').get()).toEqual({n:0});
+});
+
+test('日時不正と追加専用メニューは見積を呼ぶ前に従来の入力エラーで止める',async()=>{
+  setting();
+  expect((await post({starts_at:'invalid',expected_quote:{}})).status).toBe(422);
+  store.raw.exec("UPDATE menus SET addon_only=1 WHERE id='m'");
+  expect((await post({expected_quote:{}})).status).toBe(400);
+  expect((await get(`cost-estimate?menu_id=m&staff_id=r1&starts_at=${start}`)).status).toBe(400);
+});
+
+test('28日表示の定員と日別単価は枠ごとのD1往復を増やさず返す',async()=>{
+  setting();const prepare=store.db.prepare.bind(store.db);let reads=0;
+  store.db.prepare=(query:string)=>{reads++;return prepare(query);};
+  const response=await get('availability?menu_id=m&staff_id=r1&from=2027-01-10&to=2027-02-06');
+  expect(response.status).toBe(200);
+  const data=await response.json<any>();
+  expect(Object.keys(data.by_staff[0].daily_prices)).toHaveLength(28);
+  expect(reads).toBeLessThan(500);
+});
