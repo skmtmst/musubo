@@ -29,7 +29,7 @@ const RETURNED: Record<string, string> = {
 export function ShopifyWaiting({ failed, onRetry, onClose }: { failed: boolean; onRetry: () => void; onClose: () => void }) {
   return (
     <Dialog open title="Shopify と連携する" description="Shopify の商品を、LINE の中で売ります。" designWidth={600} footerAlign="center" cancelLabel="閉じる" confirmLabel="連携する" confirmDisabled onConfirm={() => undefined} onCancel={onClose}>
-      {failed ? <ListState kind="error" title="読み込めませんでした" onRetry={onRetry} /> : <ListState kind="loading" title="読み込んでいます" />}
+      {failed ? <ListState kind="error" title="読み込めませんでした" description="時間をおいて、もう一度お試しください。" onRetry={onRetry} /> : <ListState kind="loading" title="読み込んでいます" />}
     </Dialog>
   )
 }

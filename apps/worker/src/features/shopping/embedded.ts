@@ -49,7 +49,7 @@ const TEXT = {
     feeTitle: '利用料', fee: (percent: string, cap: string) => `LINE で売れた商品代金の ${percent}%（30日ごとに最大 ${cap}円）。Shopify の請求にまとまります。`,
     onTitle: '連携しています', account: 'LINE 公式アカウント', state: 'LINE での販売', open: '公開中', closed: '公開していません', open_app: 'musubo を開く',
     needFee: '利用料を承認すると、公開できます。', approve: '利用料を確かめる', needLegal: '特定商取引法に基づく表示を登録すると、公開できます。', legal: '登録する', broken: '時間をおいても変わらない時は、もう一度連携してください。', brokenTitle: 'お店の情報を読めません', again: 'もう一度連携する',
-    products: 'LINE で見せる商品', all: 'すべての商品', items: '点', publish: '公開する', save: '保存する', stop: '公開を止める', saved: '保存しました。', published: '公開しました。', stopped: '公開を止めました。', notSaved: '保存できませんでした。もう一度お試しください。', newTab: '新しいタブで開く',
+    products: 'LINE で見せる商品', all: 'すべての商品', items: (count: string) => `（${count}点）`, publish: '公開する', save: '保存する', stop: '公開を止める', saved: '保存しました。', published: '公開しました。', stopped: '公開を止めました。', notSaved: '保存できませんでした。もう一度お試しください。', newTab: '新しいタブで開く',
   },
   en: {
     lead: 'Sell your Shopify products inside LINE.', loading: 'Loading…', failed: 'Could not load.', failedLink: 'Contact us', retry: 'Try again',
@@ -57,7 +57,7 @@ const TEXT = {
     feeTitle: 'Usage fee', fee: (percent: string, cap: string) => `${percent}% of product sales made through LINE, up to ¥${cap} every 30 days. Billed through Shopify.`,
     onTitle: 'Connected', account: 'LINE Official Account', state: 'Selling in LINE', open: 'Published', closed: 'Not published', open_app: 'Open musubo',
     needFee: 'Approve the usage fee to publish.', approve: 'Review usage fee', needLegal: 'Add your legal notice (Act on Specified Commercial Transactions) to publish.', legal: 'Add legal notice', broken: 'If this does not clear up shortly, please connect again.', brokenTitle: 'We cannot read your store', again: 'Connect again',
-    products: 'Products to show in LINE', all: 'All products', items: ' items', publish: 'Publish', save: 'Save', stop: 'Unpublish', saved: 'Saved.', published: 'Published.', stopped: 'Unpublished.', notSaved: 'Could not save. Please try again.', newTab: 'opens in a new tab',
+    products: 'Products to show in LINE', all: 'All products', items: (count: string) => ` (${count} items)`, publish: 'Publish', save: 'Save', stop: 'Unpublish', saved: 'Saved.', published: 'Published.', stopped: 'Unpublished.', notSaved: 'Could not save. Please try again.', newTab: 'opens in a new tab',
   },
 } as const;
 
@@ -76,8 +76,8 @@ export function embeddedPage(config: ShoppingConfig, shop: string, locale: strin
   const lang = locale.toLowerCase().startsWith('ja') || !locale ? 'ja' : 'en';
   const t = TEXT[lang];
   const out = (label: string, id: string) => `<a class="go" id="${id}" data-out aria-describedby="tab" href="${escape(config.adminUrl)}/settings/connections" target="_blank" rel="noopener">${label}${ARROW}</a>`;
-  const { fee: _fee, steps: _steps, ...plain } = t;
-  const words = JSON.stringify(plain).replace(/</g, '\\u003c');
+  const { fee: _fee, steps: _steps, items, ...plain } = t;
+  const words = JSON.stringify({ ...plain, items: items('#') }).replace(/</g, '\\u003c');
   // 画面を動かす部品は、Shopify の決まりで、ほかのどのスクリプトよりも先に置く。
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="shopify-api-key" content="${escape(config.clientId)}"><script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script><title>musubo</title><style>${STYLE}</style></head><body><main>
 <h1>musubo</h1><p>${t.lead}</p>
@@ -97,7 +97,7 @@ const touch=()=>{$('save').textContent=now.published?w.save:w.publish;$('save').
 const draw=(d,keep)=>{const picked=keep&&now?$('products').value:null;now=d;for(const a of document.querySelectorAll('[data-out]'))a.href=d.connectUrl;
 if(d.connected){$('name').textContent=d.accountName;$('title').textContent=d.unreadable?w.brokenTitle:w.onTitle;$('title').className=d.unreadable?'':'ok';$('state').parentElement.hidden=d.unreadable;$('state').textContent=d.published?w.open:w.closed;
 const need=d.unreadable?'broken':!d.feeApproved?'needFee':!d.legalNotice?'needLegal':'';hide('need',!need);$('todo').textContent=need?w[need]:'';hide('approve',need!=='needFee');hide('legal',need!=='needLegal');$('again2').hidden=need!=='broken';hide('sell',Boolean(need)&&!(d.published&&!d.unreadable));
-$('products').replaceChildren(new Option(w.all,''),...d.collections.map((c)=>new Option(c.name+'（'+c.productCount+w.items+'）',c.id)));$('products').value=picked??d.collectionId??'';if($('products').selectedIndex<0)$('products').value='';hide('stop',!d.published);touch()}
+$('products').replaceChildren(new Option(w.all,''),...d.collections.map((c)=>new Option(c.name+w.items.replace('#',c.productCount),c.id)));$('products').value=picked??d.collectionId??'';if($('products').selectedIndex<0)$('products').value='';hide('stop',!d.published);touch()}
 show(d.connected?'on':'off');shown=true};
 const lock=(on)=>{busy=on;for(const id of ['save','stop','approve','products'])$(id).disabled=on;if(!on&&now&&now.connected)touch()};
 const load=async()=>{if(busy)return;busy=true;try{draw(await call('GET',''),shown)}catch{if(!shown)show('bad')}finally{busy=false}};
