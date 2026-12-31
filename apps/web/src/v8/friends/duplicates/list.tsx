@@ -1,5 +1,6 @@
 'use client'
 
+import { Fragment } from 'react'
 import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 
 import { jstDate } from '@/lib/jst-datetime';
@@ -211,13 +212,16 @@ export default function DuplicatesListV8() {
                 </td></tr>
               ) : d.candidates.map((candidate) => {
                 const href = `/friends/identity-candidates?id=${encodeURIComponent(candidate.id)}`
-                const accounts = [candidate.left.lineAccountName, candidate.right.lineAccountName].filter(Boolean).join(' ／ ') || emptyValue('unknown')
+                const accountNames = [candidate.left.lineAccountName, candidate.right.lineAccountName].filter(Boolean)
+                const accounts = accountNames.join(' ／ ') || emptyValue('unknown')
                 const evidence = candidate.evidenceSummary.length ? candidate.evidenceSummary.join('・') : '根拠を確認'
                 return (
                   <Tr key={candidate.id} className={styles.row} data-row-id={candidate.id}>
                     <Td>
                       <RowNameLink href={href} className={styles.pair} title={`${candidate.left.label} ↔ ${candidate.right.label}`}>
-                        {`${candidate.left.label} ↔ ${candidate.right.label}`}
+                        <span className={styles.pairItem}>{candidate.left.label}</span>
+                        <span className={styles.pairSeparator}>{' ↔ '}</span>
+                        <span className={styles.pairItem}>{candidate.right.label}</span>
                       </RowNameLink>
                     </Td>
                     <Td>
@@ -226,7 +230,16 @@ export default function DuplicatesListV8() {
                       </span>
                     </Td>
                     <Td className={styles.td}><span className={styles.cellText} title={evidence}>{evidence}</span></Td>
-                    <Td className={styles.td}><span className={styles.cellText} title={accounts}>{accounts}</span></Td>
+                    <Td className={styles.td}>
+                      <span className={styles.cellText} title={accounts}>
+                        {accountNames.length ? accountNames.map((name, index) => (
+                          <Fragment key={index}>
+                            {index > 0 ? <span className={styles.pairSeparator}>{' ／ '}</span> : null}
+                            <span className={styles.pairItem}>{name}</span>
+                          </Fragment>
+                        )) : emptyValue('unknown')}
+                      </span>
+                    </Td>
                     <Td className={styles.td}>
                       <StatusBadge tone={statusTone(candidate.status) === 'ok' ? 'success' : statusTone(candidate.status) === 'warn' ? 'warning' : 'neutral'} title={`最終更新 ${slashDateTime(candidate.reviewedAt ?? candidate.detectedAt)}`}>
                         {candidateStatusWord(candidate.status)}

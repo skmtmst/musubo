@@ -90,13 +90,16 @@
 /* 1152 の板：白い板が 1000 未満のときの列と探す欄。 */
 @container v8-page (max-width: 1000px) {
   .colConfidence { width: var(--tpl-fr-dup-n-col-confidence); }
-  .colEvidence { width: var(--tpl-fr-dup-n-col-evidence); }
-  .colAccount { width: var(--tpl-fr-dup-n-col-account); }
+  .colEvidence { width: calc(var(--tpl-fr-dup-n-col-evidence) + var(--space-24)); }
+  .colAccount { width: calc(var(--tpl-fr-dup-n-col-account) + var(--space-8)); }
   .colStatus { width: var(--tpl-fr-dup-n-col-status); }
+  /* 候補とアカウントは2人を上下の行に分け、列の幅を1つの名前に使う。 */
+  .pairItem { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .pairSeparator { display: none; }
 }
 
 @container v8-page (min-width: 920px) and (max-width: 1000px) {
-  .colEvidence { width: var(--tpl-fr-dup-m-col-evidence); }
+  .colEvidence { width: calc(var(--tpl-fr-dup-m-col-evidence) + var(--space-4)); }
   .colAccount { width: var(--tpl-fr-dup-m-col-account); }
 }
 
