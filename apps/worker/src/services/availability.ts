@@ -168,6 +168,8 @@ export function availabilityDateRange(timeZone:string,from:string,to:string) {
 }
 
 export interface GetAvailabilityParams {
+  /** ホテルの部屋別所要時間を一括読取から適用する。 */
+  internalStaffDurationMinutes?: ReadonlyMap<string, number>;
   /** 同一読取で確認した、外部予定の読取が有効な担当。 */
   internalCalendarReadStaffIds?: ReadonlySet<string>;
   /** ホテルの定員判定と共用する、対象期間・自己除外済みの占有。 */
@@ -1216,7 +1218,11 @@ export async function getAvailability(
   // 全担当で閉まっている日だけを返す（外部カレンダー故障で読めない
   // 担当は除外し、休みと決めつけない）。枠の有無の判定は変えない。
   const closedSets: Array<Set<string>> = [];
-  for (const s of d.staffRows) {
+  const sharedData = d;
+  for (const s of sharedData.staffRows) {
+    const duration = params.internalStaffDurationMinutes?.get(s.id);
+    const d = duration == null ? sharedData : { ...sharedData,
+      menuForCalc: { ...sharedData.menuForCalc, duration_minutes: duration + (params.additionalDurationMinutes ?? 0) } };
     const slots: AvailabilityByStaff['slots'] = [];
     const unavailable_dates: Record<string, BookingDayUnavailableReason> = {};
     const syncState = d.calendarSync.find((state) => state.staff_id === s.id);
