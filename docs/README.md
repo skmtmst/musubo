@@ -114,9 +114,9 @@
 - [飲食店の予約操作・閲覧権限の確認履歴](release-log/unreleased/643-kenta-restaurant-permissions.md)
 - [飲食店5画面の役割別権限の修正履歴](release-log/unreleased/650-kenta-restaurant-scope-items.md)
 - [自動検査の重複待ちの削減](release-log/unreleased/729-kenta-ci-cost-1230.md)
-- [配信作成の下部帯・お知らせ説明・注意表示・キャンセル文言の修正履歴](release-log/unreleased/0000-kenta-small-0102.md)
+- [配信作成の下部帯・お知らせ説明・注意表示・キャンセル文言の修正履歴](release-log/unreleased/749-kenta-small-0102.md)
 - [解除の窓・複数カードのスタンプ通知の修正履歴](release-log/unreleased/747-kenta-small-train.md)
-- [ログインと本人確認の画面のむすぼんの変更履歴](release-log/unreleased/0000-kenta-login-musubon.md)
+- [ログインと本人確認の画面のむすぼんの変更履歴](release-log/unreleased/749-kenta-login-musubon.md)
 - [代理ログイン帯・来店スタンプ通知・Google営業時間の表示修正履歴](release-log/unreleased/732-kenta-train-web-1230.md)
 - [イベントのスマホ見本の修正](release-log/unreleased/0000-kenta-fix-ds109-1213.md)
 - [LINEアカウント登録画面の夜間画面点検の修正履歴](release-log/unreleased/699-kenta-nightly-guard-line-connect.md) — 反映履歴、確認 2026-12-26。
@@ -2546,7 +2546,7 @@
 
 - [店の引き継ぎ後の本人データ削除の修正履歴](release-log/unreleased/744-kenta-later-1231.md) — 反映履歴、確認 2026-12-31。
 - [削除済み紹介者の未払い表示](release-log/unreleased/742-kenta-legacy-affiliate-payment.md)
-- [サロンカルテの保存・削除の土台](release-log/unreleased/0000-kenta-salon-charts.md)
+- [サロンカルテの保存・削除の土台](release-log/unreleased/749-kenta-salon-charts.md)
 - [イベント枠の日時検査と自動検査の安定化・失敗記録を強化した反映履歴](release-log/unreleased/732-kenta-train-server-1230.md) — 反映履歴、確認 2026-12-30。
 
 - [友だち移行のマイル修正](release-log/unreleased/745-kenta-money-e-migration-mileage.md) — 反映履歴、確認 2026-12-31。
