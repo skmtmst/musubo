@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultScheduleLocal, jstLongDateTime, jstMonthRange, jstShortDate, jstShortDateTime } from './nen-period'
+
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
 
 describe('NEN配信の今月・先月（日本時間）', () => {
   it('今月は日本時間の月初0:00から翌月初0:00まで', () => {

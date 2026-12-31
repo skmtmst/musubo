@@ -7,6 +7,10 @@ import OpsAuditPage from './page'
 import type { OpsAuditRow } from '@/lib/api'
 import styles from '@/v8/ops/audit.module.css'
 
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
+
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 /** 現役V8の日時の欄と、監査R159（CSVの全件）を守る。 */

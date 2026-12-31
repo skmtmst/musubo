@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   LINK_STATUS_LABEL,
@@ -17,6 +17,10 @@ import {
   statusOf,
   urlLabel,
 } from './manual-link-view'
+
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
 
 /**
  * マニュアルの正本表の状態・絞り込み・権限。
