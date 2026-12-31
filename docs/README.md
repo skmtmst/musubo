@@ -2545,3 +2545,4 @@
 - [回数券の店頭付与の修正](release-log/unreleased/740-kenta-pass-grant.md)
 
 - [支払い済み利用期間の確認の修正履歴](release-log/unreleased/746-kenta-billing-period.md) — 反映履歴、確認 2026-12-31。
+- [公式サイトの新しいトップの反映履歴](release-log/unreleased/0000-kenta-hp-1231.md) — 反映履歴、確認 2026-12-31。
