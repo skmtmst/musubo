@@ -208,3 +208,21 @@ export async function hotelQuote(db: D1Database, input: {
     duration_minutes: q.durationMinutes, nomination_fee: q.totalPrice - q.unitPrice - input.addons.reduce((n,a)=>n+a.base_price,0),
     addon_total_price: input.addons.reduce((n,a)=>n+a.base_price,0) } };
 }
+
+export async function hotelStoreSlotAvailable(db: D1Database, input: {
+  accountId: string; menuId: string; staffId: string; start: string; end: string; excludeBookingId?: string; googleCredentials?: GetAvailabilityParams['googleCredentials'];
+}, setting: NonNullable<Awaited<ReturnType<typeof readHotelOmakaseSetting>>>) {
+  if (input.staffId !== setting.omakaseStaffId) return true;
+  const rooms = await hotelRealRooms(db, input.accountId, input.menuId, setting.omakaseStaffId);
+  if (!rooms.length) return false;
+  const menu = await db.prepare('SELECT buffer_after_minutes FROM menus WHERE id=? AND line_account_id=?')
+    .bind(input.menuId,input.accountId).first<{buffer_after_minutes:number}>();
+  const date = tzDateStr(await getAccountTimeZone(db,input.accountId),new Date(input.start));
+  const duration = (Date.parse(input.end)-Date.parse(input.start))/60000-(menu?.buffer_after_minutes??0);
+  const available = await getAvailability(db, {lineAccountId:input.accountId,menuId:input.menuId,from:date,to:date,
+    now:new Date(),minLeadTimeMinutes:0,excludeBookingId:input.excludeBookingId,
+    googleCredentials:input.googleCredentials,forceCalendarRefresh:true,
+    internalStaffDurationMinutes:new Map(rooms.map(r=>[r.id,duration]))});
+  return available.by_staff.some(b=>rooms.some(r=>r.id===b.staff_id)
+    && b.slots.some(s=>Date.parse(s.startUtc)===Date.parse(input.start)&&s.remaining>0));
+}

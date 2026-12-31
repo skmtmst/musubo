@@ -1,3 +1,5 @@
+import { hotelStoreSlotAvailable } from '../../features/booking/hotel-booking/hotel-booking.js';
+import { HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL, readHotelOmakaseSetting } from '@line-crm/db';
 import { assertChanged, clearAssertions } from '../../features/booking/booking-series/index.js';
 import { logger } from '@line-crm/shared/server';
 import type { SelfBookingChange } from '../booking-self-meet-sync.js';
@@ -276,6 +278,8 @@ export async function updateAdminBooking(c: Context<Env>, override?: AdminBookin
   const newVersion = expectedVersion + 1;
   // 新しい枠の確保と旧枠の解放を1文で行う。lock_version + 状態 + 重なり +
   // 席数 + 営業時間版 + 資源を同時に確かめ、どれか外れれば 0 行更新になる。
+  const hotelSetting = await readHotelOmakaseSetting(c.env.DB, accountId);
+  if (hotelSetting && !await hotelStoreSlotAvailable(c.env.DB, { googleCredentials: googleCredentials(c.env), accountId, menuId: newMenuId, staffId: newStaffId, start: newStartsAt.toISOString(), end: newBlockEndsAt.toISOString(), excludeBookingId: bookingId }, hotelSetting)) return c.json({ error: 'slot_not_available' }, 409);
   const update = c.env.DB.prepare(
     `UPDATE bookings SET
         confirmation_revision = confirmation_revision + 1, staff_id = ?, menu_id = ?, starts_at = ?, ends_at = ?, block_ends_at = ?,
@@ -309,7 +313,7 @@ export async function updateAdminBooking(c: Context<Env>, override?: AdminBookin
         ) < ?
         ${STORE_CAPACITY_GUARD_EXCLUDE_SQL}
         ${STORE_SETTINGS_VERSION_GUARD_SQL}
-        ${BOOKING_RESOURCE_CAPACITY_GUARD_EXCLUDE_SQL}`,
+        ${BOOKING_RESOURCE_CAPACITY_GUARD_EXCLUDE_SQL} ${hotelSetting ? HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL : ''}`,
   ).bind(
     newStaffId,
     newMenuId,
@@ -348,6 +352,7 @@ export async function updateAdminBooking(c: Context<Env>, override?: AdminBookin
       startsAt: newStartsAt.toISOString(),
       blockEndsAt: newBlockEndsAt.toISOString(),
     }),
+    ...(hotelSetting ? [JSON.stringify({ accountId, staffId: newStaffId, menuId: newMenuId, start: newStartsAt.toISOString(), end: newBlockEndsAt.toISOString(), excludeBookingId: bookingId, omakaseStaffId: hotelSetting.omakaseStaffId })] : []),
   );
   const statements: D1PreparedStatement[] = [update, assertChanged(c.env.DB)];
   if (newMenuId !== row.menu_id) {
