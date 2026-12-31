@@ -1,5 +1,5 @@
 import { requireMusuboServicePeriod } from './musubo-invoice-period.js';
-import { getMusuboIndividualQuote, getMusuboTenantBilling, getTenantBilling, musuboQuoteFromRecord } from '@line-crm/db';
+import { BILLING_INVOICES_PERIODS_SYNCED_KEY, getMusuboIndividualQuote, getMusuboTenantBilling, getTenantBilling, getPlatformSetting, musuboQuoteFromRecord } from '@line-crm/db';
 import { jstDate, type AppliedMusuboCondition } from '@line-crm/shared';
 import type { WorkerBindings } from '../worker-bindings.js';
 import { adminBillingPageUrl, billingRecipient } from './billing-invoice-notifications.js';
@@ -99,11 +99,13 @@ export async function deliverMusuboPaidNotice(env: WorkerBindings, invoiceId: st
   return true;
 }
 
-/** 入金の記録の後に送信が途切れた分を拾う。配備より前の古い入金には送らない。 */
+/** 入金の記録の後に送信が途切れた分を拾う。過去の請求の利用期間を読み直す前の入金には送らない。 */
 export async function sweepMusuboPaidNotices(env: WorkerBindings, now = new Date()): Promise<{ checked: number; failed: number }> {
-  const rows = await env.DB.prepare(`${PAID_SQL} AND julianday(bi.paid_at)>=julianday(?)
+  const periodsSyncedAt = await getPlatformSetting(env.DB, BILLING_INVOICES_PERIODS_SYNCED_KEY);
+  if (!periodsSyncedAt) return { checked: 0, failed: 0 };
+  const rows = await env.DB.prepare(`${PAID_SQL} AND julianday(bi.paid_at)>=MAX(julianday(?),julianday(?))
       AND NOT EXISTS (SELECT 1 FROM billing_events e WHERE e.id='notice:paid:'||bi.id)
-    ORDER BY julianday(bi.paid_at) LIMIT ?`).bind(new Date(now.getTime() - WINDOW_MS).toISOString(), PAGE_SIZE).all<PaidRow>();
+    ORDER BY julianday(bi.paid_at) LIMIT ?`).bind(new Date(now.getTime() - WINDOW_MS).toISOString(), periodsSyncedAt, PAGE_SIZE).all<PaidRow>();
   let failed = 0;
   for (const row of rows.results ?? []) {
     try { if (!await deliverMusuboPaidNotice(env, row.id)) failed += 1; }

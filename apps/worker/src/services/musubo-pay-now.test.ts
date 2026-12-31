@@ -122,6 +122,10 @@ describe('その場の支払い', () => {
 });
 
 describe('払えた時のメール', () => {
+  beforeEach(() => {
+    fixture.raw.prepare("INSERT INTO platform_settings(key,value) VALUES('billing_invoices_periods_synced_at','2027-01-01T00:00:00.000Z')").run();
+  });
+
   it('請求1件に1回だけ、内訳と次の請求を書いて送る', async () => {
     vi.spyOn(stripeApi, 'retrieveDefaultCard').mockResolvedValue({ brand: 'visa', last4: '4242', expMonth: 8, expYear: 2029 });
     events([event('evt_1', 'invoice.paid', paid(invoice('in_core', 'sub_core')), at('2027-05-29T02:59:00Z'))]);

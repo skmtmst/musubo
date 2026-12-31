@@ -1,6 +1,7 @@
 import { logger } from '@line-crm/shared/server';
 import {
   BILLING_INVOICES_LAST_SYNCED_KEY,
+  BILLING_INVOICES_PERIODS_SYNCED_KEY,
   getMusuboTenantBilling,
   getPlatformSetting,
   listBillingSyncTenants,
@@ -48,6 +49,12 @@ function refundedAmount(invoice: StripeInvoice): number | undefined {
   return invoice.charge && typeof invoice.charge === 'object'
     ? Math.max(0, Math.floor(invoice.charge.amount_refunded ?? 0))
     : undefined;
+}
+
+function historyStart(now: Date): Date {
+  const since = new Date(now);
+  since.setUTCMonth(since.getUTCMonth() - INITIAL_MONTHS);
+  return since;
 }
 
 /** Stripe の請求書から、保存してよい非PII項目だけを取り出す。 */
@@ -138,6 +145,9 @@ export async function syncBillingInvoices(
   if (failed > 0) completed = false;
   if (completed && !input.tenantId) {
     await setPlatformSetting(env.DB, BILLING_INVOICES_LAST_SYNCED_KEY, syncedAt, 'system');
+    if (input.since <= historyStart(now) && !await getPlatformSetting(env.DB, BILLING_INVOICES_PERIODS_SYNCED_KEY)) {
+      await setPlatformSetting(env.DB, BILLING_INVOICES_PERIODS_SYNCED_KEY, syncedAt, 'system');
+    }
   }
   return {
     tenants: tenants.length,
@@ -155,11 +165,12 @@ export async function syncBillingInvoicesDaily(
 ): Promise<BillingInvoiceSyncResult | null> {
   // Stripe を使わない環境では定期ジョブ自体を静かに止める。手動同期は明示的な 503 にする。
   if (!env.STRIPE_SECRET_KEY) return null;
-  const last = await getPlatformSetting(env.DB, BILLING_INVOICES_LAST_SYNCED_KEY);
+  // 利用期間をまだ読み直していない時は、前回の同期の時刻に関わらず過去12か月を読む。
+  const last = await getPlatformSetting(env.DB, BILLING_INVOICES_PERIODS_SYNCED_KEY)
+    ? await getPlatformSetting(env.DB, BILLING_INVOICES_LAST_SYNCED_KEY) : null;
   if (last && now.getTime() - new Date(last).getTime() < DAY_SECONDS * 1000) return null;
   const since = last
     ? new Date(new Date(last).getTime() - 7 * DAY_SECONDS * 1000)
-    : new Date(now);
-  if (!last) since.setUTCMonth(since.getUTCMonth() - INITIAL_MONTHS);
+    : historyStart(now);
   return syncBillingInvoices(env, { since, now });
 }

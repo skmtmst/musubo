@@ -690,6 +690,40 @@ it('未完了の飲食の支払いは待機ではなく担当者への確認を�
  expect(remove).not.toHaveBeenCalled();
 });
 
+function shoppingFee(status = 'queued', age = '-1 hour') {
+ sqlite.raw.exec(`INSERT INTO shopping_connections(id,organization_id,account_id,shop_domain,shop_name,created_by,created_at,updated_at) VALUES('shop','t','a','s.myshopify.com','見本','o','now','now');
+ INSERT INTO shopping_customers(ref,connection_id,friend_id,created_at,updated_at) VALUES('buyer','shop','u','now','now');
+ INSERT INTO shopping_orders(connection_id,order_id,customer_ref,order_number,attempt,awaiting_payment,created_at) VALUES('shop','order','buyer','1','a',0,'now');`);
+ sqlite.raw.prepare("INSERT INTO shopping_events(id,connection_id,order_id,kind,status,next_at,created_at) VALUES('fee','shop','order','fee',?,'now',strftime('%Y-%m-%dT%H:%M:%fZ','now',?))").run(status,age);
+}
+it('ショッピングの利用料の請求が終わるまでは、注文の記録と本人を消さない',async()=>{
+ shoppingFee();document('fee-file','answer');
+ const erase=()=>app().request(friendUrl,{method:'DELETE',headers:headers('delete-friend-data')},env());
+ const response=await erase();
+ expect(response.status).toBe(409);expect(remove).not.toHaveBeenCalled();
+ expect(await response.json()).toMatchObject({code:'deletion_shopping_fee_pending',error:expect.stringContaining('少し待ってから')});
+ expect([count('shopping_events'),count('shopping_orders')]).toEqual([1,1]);
+ sqlite.raw.exec("UPDATE shopping_events SET status='done'");
+ expect((await erase()).status).toBe(200);
+ expect([count('shopping_events'),count('shopping_orders')]).toEqual([0,0]);
+});
+it.each([['done','-1 hour'],['failed','-1 hour'],['queued','-8 days']])('終わった利用料と期限を過ぎた利用料では削除を止めない %s %s',async(status,age)=>{
+ shoppingFee(status,age);
+ expect((await app().request(friendUrl,{method:'DELETE',headers:headers('delete-friend-data')},env())).status).toBe(200);
+});
+it('削除の途中で利用料の請求が入った時も、注文の記録を残して止める',async()=>{
+ shoppingFee('done');
+ const bindings=env(),batch=sqlite.db.batch.bind(sqlite.db);
+ bindings.DB=new Proxy(sqlite.db,{get(target,key){
+  if(key==='batch')return async(statements:D1PreparedStatement[])=>{ if(statements.length>10)sqlite.raw.exec("UPDATE shopping_events SET status='queued'"); return batch(statements); };
+  const value=Reflect.get(target,key); return typeof value==='function'?value.bind(target):value;
+ }});
+ const response=await app().request(friendUrl,{method:'DELETE',headers:headers('delete-friend-data')},bindings);
+ expect(response.status).toBe(409);
+ expect(await response.json()).toMatchObject({code:'deletion_shopping_fee_pending'});
+ expect([count('shopping_events'),count('friends')]).toEqual([1,3]);
+});
+
 it('旧店に同じ本人がいる場合は先に削除する店を案内する',async()=>{
  sqlite.raw.exec("INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret,tenant_id) VALUES('old','Old','old','x','x','t')");
  sqlite.raw.exec("INSERT INTO friends(id,line_user_id,line_account_id) VALUES('old-u','musubo-scope:old-u:LINE-private','old')");

@@ -48,14 +48,18 @@ it.each([
 });
 
 import { sweepMusuboPaidNotices } from './musubo-paid-notification.js';
-it('retains a visible failure for an unresolved historical payment in the retry window', async () => {
+it('利用期間を読み直す前の入金には送らず、後の入金だけを拾う', async () => {
   const f = createTestD1();
   try {
     f.raw.prepare(`INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,core_subscription_id,created_at,updated_at)
       VALUES (?,'{}','month','active','core','2026-01-01','2026-01-01')`).run(DEFAULT_TENANT_ID);
-    f.raw.prepare(`INSERT INTO billing_invoices(id,tenant_id,subscription_id,status,amount_due,amount_paid,period_start,period_end,paid_at,created_at,synced_at)
-      VALUES ('historical',?,'core','paid',100,100,'2026-11-01','2026-12-01','2026-12-30','2026-12-01','2026-12-01')`).run(DEFAULT_TENANT_ID);
-    expect(await sweepMusuboPaidNotices({ DB: f.db } as WorkerBindings, new Date('2026-12-31'))).toEqual({ checked: 1, failed: 1 });
-    expect(f.raw.prepare("SELECT COUNT(*) AS n FROM billing_events WHERE type='notice.paid'").get()).toEqual({ n: 0 });
+    for (const [id, paid] of [['before', '2026-12-30T00:00:00Z'], ['after', '2026-12-30T12:00:00Z']]) {
+      f.raw.prepare(`INSERT INTO billing_invoices(id,tenant_id,subscription_id,status,amount_due,amount_paid,period_start,period_end,paid_at,created_at,synced_at)
+        VALUES (?,?,'core','paid',100,100,'2026-12-29','2027-01-29',?,'2026-12-29','2026-12-29')`).run(id, DEFAULT_TENANT_ID, paid);
+    }
+    const run = () => sweepMusuboPaidNotices({ DB: f.db } as WorkerBindings, new Date('2026-12-31T00:00:00Z'));
+    expect(await run()).toEqual({ checked: 0, failed: 0 });
+    f.raw.prepare("INSERT INTO platform_settings(key,value) VALUES('billing_invoices_periods_synced_at','2026-12-30T15:00:00.000+09:00')").run();
+    expect((await run()).checked).toBe(1);
   } finally { f.raw.close(); }
 });
