@@ -16,6 +16,7 @@ import type {
   OpsLineUnregistered,
   OpsFirstRunFunnel,
   OpsSupportDetail,
+  OpsNotifyEmail,
   OpsAnnouncement,
   OpsAnnouncementAudience,
   OpsAudiencePreview,
@@ -129,6 +130,14 @@ export const opsMethods = {
         body: JSON.stringify(expectedUpdatedAt === undefined ? input : { ...input, expectedUpdatedAt }),
       }),
       remove: (id: string) => fetchApi<ApiResponse<null>>(`/api/ops/announcements/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    },
+    /** 運営に届くメールの宛先。waiting は、本人がまだ［受け取る］を押していない物。 */
+    notifyEmails: {
+      list: () => fetchApi<ApiResponse<OpsNotifyEmail[]>>('/api/ops/notify-emails'),
+      add: (email: string, stepUpToken?: string) => fetchApi<ApiResponse<OpsNotifyEmail[]>>('/api/ops/notify-emails',
+        { method: 'POST', headers: stepUpToken ? { 'X-Step-Up-Token': stepUpToken } : undefined, body: JSON.stringify({ email }) }),
+      resend: (email: string) => fetchApi<ApiResponse<OpsNotifyEmail[]>>('/api/ops/notify-emails/resend', { method: 'POST', body: JSON.stringify({ email }) }),
+      remove: (email: string) => fetchApi<ApiResponse<OpsNotifyEmail[]>>('/api/ops/notify-emails/remove', { method: 'POST', body: JSON.stringify({ email }) }),
     },
     noticeLineAccount: () => fetchApi<ApiResponse<OpsNoticeLineAccount>>('/api/ops/notice-line-account'),
     connectNoticeLineAccount: (input: { channelId: string; channelSecret: string; basicId: string }, stepUpToken?: string) =>

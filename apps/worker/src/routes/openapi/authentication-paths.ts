@@ -132,6 +132,12 @@ export const authenticationPaths = {
       responses: { '200': { description: '確認または登録用のchallengeTokenのみ。セッションは二段階の確認後に発行' }, '400': { description: 'Invalid name or password' }, '404': { description: 'Unknown invite' }, '410': { description: 'Expired or used' } },
     },
   },
+  '/api/auth/ops-notify-email/check': {
+    post: { tags: ['Auth'], summary: '運営メールの受け取りの確認が使えるかを見る', security: [], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['token'], properties: { token: { type: 'string' } } } } } }, responses: { '200': { description: 'email and confirmed' }, '404': { description: 'Unknown, replaced or expired' } } },
+  },
+  '/api/auth/ops-notify-email/accept': {
+    post: { tags: ['Auth'], summary: '運営メールを受け取ると答える', security: [], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['token'], properties: { token: { type: 'string' } } } } } }, responses: { '200': { description: 'Accepted' }, '404': { description: 'Unknown, replaced or expired' } } },
+  },
   '/api/auth/sessions': {
     get: {
       tags: ['Auth'], summary: '本人のアクティブなセッション一覧',

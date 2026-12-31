@@ -97,6 +97,7 @@ export type StepUpPurpose =
   | 'staff.permissions.change'
   | 'staff.two_factor.remove'
   | 'line_account.connect'
+  | 'ops_notify_email.add'
   | 'line_account.credentials'
   | 'line_account.archive'
   | 'account_handover.execute'

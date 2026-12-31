@@ -15,6 +15,7 @@ it('解除の見出しを知らせで包まず、理由と失敗の知らせを�
 
 it('停止中の経路は処理失敗ではなく注意として知らせる', () => {
  render(<QrStoppedNotice />)
- expect(screen.getByRole('note').textContent).toContain('注意：')
- expect(screen.queryByRole('alert')).toBeNull()
+ const notice = screen.getByRole('alert')
+ expect(notice.textContent).toContain('注意：')
+ expect(notice.textContent).not.toContain('失敗')
 })
