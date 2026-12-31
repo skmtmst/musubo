@@ -62,6 +62,11 @@ export const friendsPaths = {
     },
   },
   '/api/friends/{id}/data': {
+    get: {
+      tags:['Friends'],summary:'削除前に紹介者の未払いを確認',
+      parameters:[{name:'id',in:'path',required:true,schema:{type:'string'}}],
+      responses:{'200':{description:'data.amountは未払い額、data.pendingCountは金額未確定の承認待ち件数'},'403':{description:'オーナー・管理者のみ'},'404':{description:'対象なし・別の店'},'500':{description:'確認できず。0円と扱わない'}},
+    },
     delete: {
       tags: ['Friends'], summary: 'お客さまの依頼で友だちの顧客データと書類を削除（B-215）',
       description: '書込可能なオーナー・管理者だけ。友だちのアカウントの所属を照合し、R2・DB・完了監査を再試行可能に削除する。成功済みの再実行はreplayed=true。同時実行は409。',

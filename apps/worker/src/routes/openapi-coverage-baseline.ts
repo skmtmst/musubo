@@ -751,6 +751,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/file-scans/health',
   'GET /api/friends',
   'GET /api/friends/{friendId}/reminders',
+  'GET /api/friends/{id}/data',
   'GET /api/friends/{id}',
   'GET /api/friends/{id}/fields',
   'GET /api/friends/{id}/form-submissions',

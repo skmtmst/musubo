@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { jstDate as japanDate } from '@line-crm/shared';
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 
@@ -162,7 +163,7 @@ const friendsSource: DataSource = {
   header: FRIENDS_HEADER,
   async fetchPage(db, lineAccountId, cursor) {
     const binds: unknown[] = [lineAccountId];
-    let where = 'f.line_account_id = ?';
+    let where = `f.line_account_id = ? AND ${liveCustomerCondition('f')}`;
     if (cursor) {
       where += ` AND ${changedAfterClause('f', 'updated_at')}`;
       binds.push(cursor.after, cursor.after, cursor.lastId);

@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import {
   jstNow,
   validateSearchConditions,
@@ -46,7 +47,7 @@ export async function getSavedSearchMatchPreview(
                  AND NULLIF(CAST(json_extract(f.metadata, '$.email') AS TEXT), '') IS NOT NULL
                 THEN f.id END) AS mail_total
          FROM friends f
-        WHERE f.line_account_id = ? AND ${compiled.value.sql}`,
+        WHERE f.line_account_id = ? AND ${liveCustomerCondition('f')} AND (${compiled.value.sql})`,
     ).bind(lineAccountId, ...compiled.value.binds).first<{
       total: number | string;
       line_total: number | string;
@@ -106,7 +107,7 @@ export async function getSavedSearchMatchInsights(
       statement: db.prepare(
         `SELECT COUNT(DISTINCT f.id) AS total
            FROM friends f
-          WHERE f.line_account_id = ? AND ${compiled.value.sql}`,
+          WHERE f.line_account_id = ? AND ${liveCustomerCondition('f')} AND (${compiled.value.sql})`,
       ).bind(lineAccountId, ...compiled.value.binds),
     });
   }

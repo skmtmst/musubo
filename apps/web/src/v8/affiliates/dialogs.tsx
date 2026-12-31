@@ -1,6 +1,7 @@
 'use client'
 import { formatYen as yen } from '@line-crm/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { DetailContent, DetailSection, DetailFields } from '@/components/shared/detail-content'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { Check, Landmark, X } from 'lucide-react'
 import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
@@ -28,8 +29,8 @@ import { TextField as SharedTextField } from '@/components/shared/text-field'
 import { linkProblemText } from './statement-memory'
 import { asSentence, isUncertainFailure } from './uncertain-failure'
 import { currentSettlementPeriod } from './display'
-import { hasTransfer } from './transfer'
-import { usePaymentLockedReason } from './settled-payments'
+import { hasTransfer, isDeletedAffiliate } from './transfer'
+import { PAYMENT_ROLE_PENDING, usePaymentLockedReason } from './settled-payments'
 import { readHeldPaymentConfirm, replacePaymentConfirm, type HeldPaymentConfirm } from './payment-confirm-memory'
 import { REFERRAL_LOCKED_REASON, useReferralChange } from './referral-change'
 
@@ -273,6 +274,7 @@ function Sentences({ children }: { children: string }) {
 const FIXED_CHOICE_REASON = '先に送った確定の結果が分かるまで、この選択は変えられません。'
 
 export function AffiliatePaymentConfirmDialog({
+  deletedPayoutStatus,
   target,
   accountId,
   settlement,
@@ -281,7 +283,8 @@ export function AffiliatePaymentConfirmDialog({
   onConfirmed,
   onShowSettled,
 }: {
-  target: { id: string; name: string } | null
+  deletedPayoutStatus?: 'received'|'paid'|'failed'
+  target: { id: string; name: string; amount?: number } | null
   accountId: string
   settlement: AffiliateAccountSettlementPreview['affiliates'][number] | null
   periodTo: string | null
@@ -338,14 +341,20 @@ export function AffiliatePaymentConfirmDialog({
    * 控えがあれば、先に送った確定が済んだかを鍵で確かめてから、今の対象を読む。
    * 順番が逆だと、読む間に確定された分が残って見える。済んでいた時だけ true。
    */
+  const loadGeneration = useRef(0)
   const load = useCallback(async (sent: HeldPaymentConfirm | null, known?: SettledConfirm): Promise<boolean> => {
     const opened = session.current
     if (!targetId || !opened || opened.invalid || opened.targetId !== targetId || opened.accountId !== accountId) return false
-    const left = () => session.current !== opened || opened.invalid
+    const generation = ++loadGeneration.current
+    const left = () => session.current !== opened || opened.invalid || loadGeneration.current !== generation
     setPhase('loading')
     setPreview(null)
     setContact(null)
     setError('')
+    if (target?.name === '削除済みの紹介者' && roleReason) {
+      setPhase(roleReason === PAYMENT_ROLE_PENDING ? 'loading' : 'empty')
+      return false
+    }
     let found = known
     if (sent) {
       // 送った後の読み取りは、送る前に始まった取得中の答えを使わない。
@@ -373,6 +382,7 @@ export function AffiliatePaymentConfirmDialog({
       }
     }
     const done = Boolean(found)
+    let loadedPreview: AffiliateSettlementPreview | null = null
     try {
       const [response, deduction] = await Promise.all([api.affiliates.paymentPreview(targetId, accountId), readPendingDeduction(targetId, accountId)])
       if (left()) return done
@@ -389,6 +399,7 @@ export function AffiliatePaymentConfirmDialog({
       }
       /* 版が無い返事では、見た対象と同じものだけを確定できる保証が無い。 */
       if (response.data.conversionCount > 0 && !response.data.targetVersion) throw new Error('対象の版を確認できませんでした')
+      loadedPreview = response.data
       setPendingDeduction(deduction)
       setPreview(response.data)
       setPhase(response.data.conversionCount === 0 ? 'empty' : 'ready')
@@ -399,7 +410,11 @@ export function AffiliatePaymentConfirmDialog({
 
       return done
     }
-    // 依頼先の連絡手段は別口。ここが落ちても確定の画面自体は止めない。
+    // 依頼先の連絡手段は別口。削除済みの紹介者は連絡先も消去済みのため取得しない。
+    if (isDeletedAffiliate(loadedPreview)) {
+      setContact(null)
+      return done
+    }
     try {
       const detail = await api.affiliates.get(targetId);
 
@@ -415,7 +430,7 @@ export function AffiliatePaymentConfirmDialog({
       setContact(null)
     }
     return done
-  }, [accountId, onConfirmed, targetId, saveErrors])
+  }, [accountId, onConfirmed, targetId, saveErrors, roleReason, target?.name])
 
   /** 控えがあれば、同じ鍵と、送った時の選択で続ける。 */
   const resume = useCallback(() => {
@@ -443,6 +458,13 @@ export function AffiliatePaymentConfirmDialog({
     session.current = { targetId, accountId, invalid: false }
     resume()
   }, [resume, targetId])
+
+  const previousRoleReason = useRef(roleReason)
+  useEffect(() => {
+    const changed = previousRoleReason.current !== roleReason
+    previousRoleReason.current = roleReason
+    if (changed && target?.name === '削除済みの紹介者' && session.current && !session.current.invalid) void load(held)
+  }, [roleReason, target?.name, load, held])
 
   /* 一度送った版の選択は、結果が分かるまで変えない。画面・控え・明細の発行は、どれもこの値を使う。 */
   const fixedChoice = preview ? held?.choices[preview.targetVersion] : undefined
@@ -626,10 +648,12 @@ export function AffiliatePaymentConfirmDialog({
   const usable = !invalidSession && Boolean(scope?.accountId) && !scope?.stale
   /* この窓で確定した後は、読んであった対象をもう確定させない。 */
   const created = settled?.created
+  const deleted = target.name === '削除済みの紹介者' || Boolean(preview && isDeletedAffiliate(preview))
+  const receiptOnly = deleted && phase === 'empty' && !held?.unsure && !settled && !invalidSession
   const finished = Boolean(created) || (Boolean(settled) && phase === 'empty')
 
   return (
-    <SaveErrorScope errors={saveErrors}><Dialog open title={finished ? `${target.name} への支払いは確定済みです` : title} description={finished ? undefined : '確定すると、この金額で固定されます。'} onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={(<DialogActions align="center" leadingAction={<p className="min-w-0 flex-1 text-xs text-ink-faint">振込そのものはここでは行いません。1件ずつ確定した分は、振込用CSVに入りません。</p>}>
+    <SaveErrorScope errors={saveErrors}><Dialog open title={receiptOnly ? '削除済みの紹介者の支払い' : finished ? `${target.name} への支払いは確定済みです` : title} description={receiptOnly ? '振り込んだか確かめるための控えです。' : finished ? undefined : '確定すると、この金額で固定されます。'} onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={receiptOnly ? undefined : (<DialogActions align="center" leadingAction={<p className="min-w-0 flex-1 text-xs text-ink-faint">振込そのものはここでは行いません。1件ずつ確定した分は、振込用CSVに入りません。</p>}>
 
           <>
             <Button type="button" onClick={onClose} disabled={busy} className="gap-1.5"><X size={16} />{finished ? '閉じる' : 'キャンセル'}</Button>
@@ -644,6 +668,7 @@ export function AffiliatePaymentConfirmDialog({
           </>
         </DialogActions>)}>
         <div className="w-full space-y-3">
+
       {settled && !invalidSession ? <div><Notice tone="info"><Sentences>{created
         ? `支払いは確定しました（${yen(settled.record.amount)}・${formatNumber(settled.record.conversionCount)}件）。\n${created.text}`
         : settledText(settled.record, settled.chosen)}</Sentences></Notice></div> : null}
@@ -675,6 +700,11 @@ export function AffiliatePaymentConfirmDialog({
             onRetry={() => { void load(held) }}
           />
         </>
+      ) : receiptOnly ? (
+        <DetailContent><DetailSection label="支払いの控え"><DetailFields>
+          <div><dt>登録していた名前</dt><dd>{preview?.retainedNameAccess ? preview.retainedName || '名前は残っていません' : 'オーナーか管理者が確かめられます'}</dd></div>
+          {target.amount != null ? <div><dt>{deletedPayoutStatus === 'received' ? '振込の確認が要る額' : 'この締めの額'}</dt><dd>{yen(target.amount)}</dd></div> : null}
+        </DetailFields></DetailSection><OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} /></DetailContent>
       ) : phase === 'empty' ? (
         <>
           <OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} />
@@ -685,6 +715,11 @@ export function AffiliatePaymentConfirmDialog({
           />
         </>
       ) : preview ? (
+        <>
+        {deleted ? <DetailContent><DetailSection label="支払いの控え"><DetailFields>
+          <div><dt>登録していた名前</dt><dd>{preview.retainedNameAccess ? preview.retainedName || '名前は残っていません' : 'オーナーか管理者が確かめられます'}</dd></div>
+          {target.amount != null ? <div><dt>{deletedPayoutStatus === 'received' ? '振込の確認が要る額' : 'この締めの額'}</dt><dd>{yen(target.amount)}</dd></div> : null}
+        </DetailFields></DetailSection></DetailContent> : null}
         <DialogColumns
           summary={
             <div className="space-y-3">
@@ -721,16 +756,27 @@ export function AffiliatePaymentConfirmDialog({
             <div className="flex items-center gap-3 rounded-control border border-hairline bg-canvas-sunken px-4 py-3 text-sm">
               <Landmark size={20} className="shrink-0 text-ink-faint" aria-hidden="true" />
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-ink">振込先　{settlement?.bankProfileRegistered ? '登録済み' : '登録されていません'}</p>
-                <p className="mt-0.5 text-xs text-ink-faint">
-                  口座番号は本人だけに表示します。登録と修正は、本人が自分のLINEから行います。
-                </p>
+                {isDeletedAffiliate(preview) ? (
+                  <>
+                    <p className="text-sm font-semibold text-ink">振込先　口座情報を消去済み</p>
+                    <p className="mt-0.5 text-xs text-ink-faint">
+                      {deletedPayoutStatus === 'received' ? '書き出したCSVに入っています。振り込んだか確かめてください。' : deletedPayoutStatus === 'paid' ? '支払い済みです。口座の情報を消去しています。' : deletedPayoutStatus === 'failed' ? '振込ができていません。手で精算してください。' : '口座の情報を消したため、自動では振り込めません。手で精算してください。'}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm font-semibold text-ink">振込先　{settlement?.bankProfileRegistered ? '登録済み' : '登録されていません'}</p>
+                    <p className="mt-0.5 text-xs text-ink-faint">
+                      口座番号は本人だけに表示します。登録と修正は、本人が自分のLINEから行います。
+                    </p>
+                  </>
+                )}
               </div>
               {/*
                 未登録のときは「直す」ではなく、本人へ依頼する実際の導線だけを出す。
-                連絡手段が無い・読めなかったときは、押せる形の飾りは置かない。
+                連絡手段が無い・読めなかったときや削除済みの紹介者には、押せる形の飾りは置かない。
               */}
-              {hasTransfer(preview) && !settlement?.bankProfileRegistered ? (
+              {!isDeletedAffiliate(preview) && hasTransfer(preview) && !settlement?.bankProfileRegistered ? (
                 contact?.friendId ? (
                   <Button href={`/chats?friend=${encodeURIComponent(contact.friendId)}`}>
                     本人にLINEで依頼する
@@ -761,12 +807,13 @@ export function AffiliatePaymentConfirmDialog({
                 onCheckedChange={setIssueStatement}
                 disabled={fixedChoice !== undefined}
                 aria-description={fixedChoice !== undefined ? FIXED_CHOICE_REASON : undefined}
-                description={`明細を作り、「支払明細を発行しました。確定額: ${yen(preview.amount)}」と、明細を開くリンクを送ります。`}
-              >支払明細を作成して、この方のLINEに知らせる</Checkbox></SaveErrorField>
+                description={deleted ? '明細を作ります。LINEにはつながっていないため、お知らせは送りません' : `明細を作り、「支払明細を発行しました。確定額: ${yen(preview.amount)}」と、明細を開くリンクを送ります。`}
+              >{deleted ? '支払明細を作成する' : '支払明細を作成して、この方のLINEに知らせる'}</Checkbox></SaveErrorField>
               {fixedChoice !== undefined ? <p className="text-xs text-ink-secondary">{FIXED_CHOICE_REASON}</p> : null}
             </div>
           </div>
         </DialogColumns>
+        </>
       ) : null}
         </div>
     </Dialog></SaveErrorScope>

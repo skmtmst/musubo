@@ -2530,8 +2530,18 @@
 - [承認待ちの予約へのリマインドと、断った時のお知らせの回復を直した反映履歴](release-log/unreleased/728-kenta-hotel-request.md) — 反映履歴、確認 2026-12-30。
 
 - [予約の承認期限と案内を直した反映履歴](release-log/unreleased/729-kenta-approval-rules.md) — 反映履歴、確認 2026-12-30。
+
+- [お客さま削除後の紹介報酬保持の反映履歴](release-log/unreleased/0000-kenta-customer-rewards.md) — 反映履歴、確認 2026-12-30。
+
+- [紹介者の情報消去の反映履歴](release-log/unreleased/0000-kenta-affiliate-erasure.md) — 反映履歴、確認 2026-12-30。
+
+- [支払いの再試行と控えの修正](release-log/unreleased/0000-kenta-payment-recovery.md)
+
+- [削除済み紹介者の未払い表示](release-log/unreleased/0000-kenta-legacy-affiliate-payment.md)
+- [店の引き継ぎ後の本人データ削除の修正履歴](release-log/unreleased/0000-kenta-later-1231.md) — 反映履歴、確認 2026-12-31。
 - [イベント枠の日時検査と自動検査の安定化・失敗記録を強化した反映履歴](release-log/unreleased/732-kenta-train-server-1230.md) — 反映履歴、確認 2026-12-30。
 
+- [友だち移行のマイル修正](release-log/unreleased/0000-kenta-money-e-migration-mileage.md) — 反映履歴、確認 2026-12-31。
 - [回数券の店頭付与の修正](release-log/unreleased/740-kenta-pass-grant.md)
 
 - [支払い済み利用期間の確認の修正履歴](release-log/unreleased/0000-kenta-billing-period.md) — 反映履歴、確認 2026-12-31。

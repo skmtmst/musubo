@@ -2,4 +2,4 @@
 export { IdentityCandidateError, candidateAccountIds, decideIdentityCandidate, getIdentityCandidate, listIdentityCandidates, undoIdentityCandidate, upsertIdentityCandidate } from './identity-candidates.js';
 export type { IdentityCandidateDraft } from './identity-candidates.js';
 
-export { mileageSnapshotSql } from './identity-mileage-undo.js';
+export { mileageSnapshotSql, prepareMileageSnapshotUndo } from './identity-mileage-undo.js';

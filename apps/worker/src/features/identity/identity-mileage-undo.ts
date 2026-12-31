@@ -1,11 +1,11 @@
-import { walletRowScopeSql } from '@line-crm/db';
+import { identityMileageRowIdsSql } from '@line-crm/db';
 
 /** 名寄せの財布の移動を既存の履歴へ記録し、後続の利用がない場合だけ戻す。 */
 export const mileageUndoMessage = '名寄せの後にマイルが動いたため、まとめて取り消せません。統合ユーザーの詳細で1人ずつ「解除する」を押し、マイルはマイル明細の「増やす」「減らす」で調整してください';
 
 // 台帳は件数と末尾だけを記録する。行番号の全列挙を避け、山と財布は元の持ち主も保存する。
 export function mileageSnapshotSql(compact = true): string {
-  const ledgerScope = `(${walletRowScopeSql('ml', 'uid', 'fa')} OR ${walletRowScopeSql('ml', 'NULL', 'fa')} OR ${walletRowScopeSql('ml', 'NULL', 'fb')})`;
+  const ledgerScope = `ml.rowid IN (${identityMileageRowIdsSql('(SELECT uid FROM scope)', 'SELECT fa FROM scope UNION SELECT fb FROM scope')})`;
   // 山の持ち主は辞書の番号にし、同じ長い本人IDを山ごとに保存しない。
   const lotValue = compact
     ? "json_array(ledger_entry_id,CASE beneficiary_key WHEN 'user:'||uid THEN 0 WHEN 'friend:'||fa THEN 1 ELSE 2 END,remaining_amount,status,expires_at)"
@@ -36,14 +36,18 @@ export async function prepareMileageUndo(db: D1Database, candidate: string, uid:
     const guard = `NOT EXISTS(SELECT 1 FROM mileage_grant_lots WHERE beneficiary_key=? AND remaining_amount>0)`;
     return {guard,binds:['user:'+uid],restore:()=>[]};
   }
+  return prepareMileageSnapshotUndo(db, record, uid, friends);
+}
+
+export function prepareMileageSnapshotUndo(db: D1Database, record: {id:string;before_json:string;after_json:string}, uid:string, friends:string[]) {
   // 自分の復元で条件が変わるため、判定のINSERTだけで検査し、残りはその判定の印で守る。
   const guard = `(${mileageSnapshotSql(Boolean(JSON.parse(record.after_json).keys))}) = ?`;
   const binds = [uid,...friends,record.after_json];
-  return {guard,binds,restore:(won,wonBinds)=> {
+  return {guard,binds,restore:(won:string,wonBinds:unknown[])=> {
     const before = JSON.parse(record.before_json) as {friends:{id:string;uid:string|null}[];lots:{id:string;key:string}[];wallets:{program:string;key:string;available:number;pending:number}[]};
     const statements: D1PreparedStatement[]=[];
     for (const friend of before.friends) {
-      statements.push(db.prepare(`UPDATE mileage_ledger SET beneficiary_user_id=NULL,metadata=json_remove(metadata,'$._identityMileageMove') WHERE beneficiary_friend_id=? AND beneficiary_user_id=? AND json_extract(metadata,'$._identityMileageMove')=? AND ${won}`).bind(friend.id,uid,record.id,...wonBinds));
+      statements.push(db.prepare(`UPDATE mileage_ledger INDEXED BY idx_mileage_ledger_friend SET beneficiary_user_id=NULL,metadata=json_remove(metadata,'$._identityMileageMove') WHERE program_id IN (SELECT id FROM mileage_programs) AND beneficiary_friend_id=? AND beneficiary_user_id=? AND json_extract(metadata,'$._identityMileageMove')=? AND ${won}`).bind(friend.id,uid,record.id,...wonBinds));
     }
     const compact = before as unknown as {keys?:string[];lots:unknown[]};
     const lots = JSON.stringify(compact.keys ? compact.lots.map(value => { const lot = value as [string,number]; return {id:lot[0],key:compact.keys![lot[1]]}; }) : before.lots);

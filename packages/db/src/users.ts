@@ -283,11 +283,11 @@ export function mileageIdentityTransferStatements(db: D1Database, friendId: stri
       // 山が本人の印なら（前に結んでいた本人の時に書いた行）その本人、山が友だちの印か山の無い行なら今回の本人（山も下で今回の本人へ移る）。
       // 台帳だけを今回の本人へ移すと、前の本人の山と今回の本人の台帳に分かれ、どちらの画面の残高も使える量と合わなくなる。
       db.prepare(
-        `UPDATE mileage_ledger
+        `UPDATE mileage_ledger INDEXED BY idx_mileage_ledger_friend
             SET beneficiary_user_id = COALESCE((
               SELECT substr(lot.beneficiary_key, length('user:') + 1) FROM mileage_grant_lots AS lot
                WHERE lot.ledger_entry_id = mileage_ledger.id AND lot.beneficiary_key LIKE 'user:%'), ?)
-          WHERE beneficiary_friend_id = ? AND beneficiary_user_id IS NULL AND ${guard.sql}`,
+          WHERE program_id IN (SELECT id FROM mileage_programs) AND beneficiary_friend_id = ? AND beneficiary_user_id IS NULL AND ${guard.sql}`,
       ).bind(userId, friendId, ...guard.binds),
       db.prepare(
         `UPDATE mileage_grant_lots SET beneficiary_key = ?

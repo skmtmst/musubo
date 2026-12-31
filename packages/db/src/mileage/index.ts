@@ -49,7 +49,7 @@ export {
   getMileageConnectedAccountsForFriend,
   mileageDisplayAvailableBinds,
   mileageDisplayAvailableSql,
-  walletRowScopeSql,
+  walletRowScopeSql, identityMileageRowIdsSql, unownedMileageFriendsScopeSql,
 } from './wallet.js';
 export {
   getMileageEarningOpportunitiesForFriend,

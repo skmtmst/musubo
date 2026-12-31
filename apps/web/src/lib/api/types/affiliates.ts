@@ -141,6 +141,8 @@ export type AffiliateArchiveImpact = {
 }
 
 export type AffiliateSettlementPreview = {
+  retainedNameAccess?: boolean
+  retainedName?: string | null
   affiliateId: string
   affiliateName: string
   code: string
@@ -282,6 +284,7 @@ export type AffiliateSettlementResume = {
     amount: number
     conversionCount: number
     /** 明細のファイルまで保存できているか。 */
+    payoutStatus?: 'received' | 'paid' | 'failed'
     statementIssued: boolean
     statementId?: string
     /** 明細か知らせを処理している途中か。 */
@@ -296,7 +299,21 @@ export type AffiliateSettlementResume = {
     /** 振り込む物があるか。差し引きなどで0円になった人は false。古いWorkerでは付かない。 */
     transferRequired?: boolean
   }>
-  batch: { id: string; state: string; lineCount: number; payeeCount?: number; version: number; totalAmount: number } | null
+  batch: {
+    id: string
+    state: string
+    lineCount: number
+    payeeCount?: number
+    version: number
+    totalAmount: number
+    excludedDeletedCount?: number
+    csvPayeeCount?: number
+    csvAmount?: number
+    receivedDeletedCount?: number
+    receivedDeletedAmount?: number
+    failedDeletedAmount?: number
+    excludedDeletedAmount?: number
+  } | null
 }
 
 export type AffiliateAccountSettlementResult = {
@@ -317,6 +334,15 @@ export type AffiliatePayoutBatch = {
   lineCount: number
   /** 銀行用CSVに出る人の数。古いWorkerでは付かず、lineCount は行の数のことがある。 */
   payeeCount?: number
+  /** 口座情報を消去済みのため振込用CSVの除外対象となる削除済みの紹介者の件数。 */
+  excludedDeletedCount?: number
+  /** 口座情報を消去済みのため振込用CSVの除外対象となる削除済みの紹介者の合計額。 */
+  csvPayeeCount?:number
+  csvAmount?:number
+  receivedDeletedCount?: number
+  receivedDeletedAmount?: number
+  failedDeletedAmount?: number
+  excludedDeletedAmount?: number
   state: string
   bankFormat: string | null
   fileChecksum: string | null
@@ -387,7 +413,15 @@ export type AffiliateStatement = {
 }
 
 export type UnpaidSettlementPage = {
-  items: Array<{ settlementId: string; version: number; periodFrom: string; periodTo: string;
-    totalAmount: number; payeeCount: number }>
+  items: Array<{
+    settlementId: string
+    version: number
+    periodFrom: string
+    periodTo: string
+    totalAmount: number
+    payeeCount: number
+    excludedDeletedCount?: number
+    excludedDeletedAmount?: number
+  }>
   hasMore: boolean
 }

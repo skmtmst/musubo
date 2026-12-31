@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { previewBookingConfirmation } from './booking-notification.js';
 import { listBookingOperations, type BookingOperationRun } from './booking-operation-runs.js';
 import { DEFAULT_MILEAGE_PROGRAM_ID, listBookingAuditLogs, mileageDisplayAvailableBinds, mileageDisplayAvailableSql } from '@line-crm/db';
@@ -197,7 +198,7 @@ export async function getBookingCustomerContext(
   const bookingCustomerId = input.bookingCustomerId ?? null;
   const identity = friendId
     ? await db.prepare(
-      `SELECT id, display_name FROM friends WHERE id = ? AND line_account_id = ?`,
+      `SELECT id, display_name FROM friends WHERE id = ? AND line_account_id = ? AND ${liveCustomerCondition('friends')}`,
     ).bind(friendId, input.lineAccountId).first<{ id: string; display_name: string | null }>()
     : await db.prepare(
       `SELECT id, display_name, phone_last4, pet_name, friend_id

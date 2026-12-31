@@ -627,7 +627,7 @@ export {
   getMileageConnectedAccountsForFriend, getMileageEarningOpportunitiesForFriend, getMileageHistoryForFriend, getMileageRuleById, getMileageRules, getMileageSelfInsights,
   getMileageSummaryForFriend, getPublishedVersionContent, listTagMileageGrants, parsePublishedSnapshot, postMileageAdjustment, postMileageEntry, processPendingMileageEvents,
   publishedRuleContentFromDraft, recordEngagementEvent, resolvePinnedRuleRow, syncAffiliateConversionMileage, updateMileageRule,
-  mileageDisplayAvailableBinds, mileageDisplayAvailableSql, walletRowScopeSql,
+  mileageDisplayAvailableBinds, mileageDisplayAvailableSql, walletRowScopeSql, identityMileageRowIdsSql, unownedMileageFriendsScopeSql,
 } from './mileage/index';
 export type {
   ApplyMileageRulesInput, EngagementEvent, EnqueueMileageEventInput, FollowingMileageReconcileResult, MileageAdjustmentErrorCode, MileageAdjustmentResult,
@@ -703,6 +703,7 @@ export type {
   MarkAffiliatePayoutExportedResult, SaveAffiliateBankProfileResult, StoredAffiliateStatementRecord,
 } from './affiliate-payouts';
 export { secondReturnAmount, settlementCarries } from './affiliate-settlement-carry';
+export { DELETED_AFFILIATE_CODE_PREFIX, deletedAffiliateCondition, isDeletedAffiliateCode } from './affiliate-transfer';
 export type { SettlementCarry } from './affiliate-settlement-carry';
 export { OUTBOUND_HOLD_CODES, notOutboundHoldSql } from './outbound-holds';
 export { countApprovalNotices, getApprovalNotice, getUnsyncedReward, rewardOutOfSync, listApprovalNotices, listUnsyncedRewards, type ApprovalNoticeItem, UNSYNCED_REWARD_LIST_LIMIT, type UnsyncedRewardItem } from './affiliate-unsynced-rewards';
@@ -1399,3 +1400,9 @@ export {
 } from './affiliate-statement-storage.js';
 
 export { settleOpenShortfalls } from './mileage/index.js';
+
+export { deletedCustomerId, isDeletedCustomerId, liveCustomerCondition } from './deleted-customer.js';
+
+export { customerDeletionDigest } from './customer-deletion-digest.js';
+
+export { payoutPossiblyReceivedSql } from './affiliate-transfer.js';

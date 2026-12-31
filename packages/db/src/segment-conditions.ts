@@ -1,4 +1,5 @@
 import { containsText, excludesText } from './text-search.js';
+import { isDeletedCustomerId, liveCustomerCondition } from './deleted-customer.js';
 import {asString,asStringArray,asRecord,buildDateRange} from './segment-condition-values.js';
 import { sqlIdSet } from './id-queries.js';
 /*
@@ -568,7 +569,7 @@ export function buildSegmentWhere(condition: SegmentCondition): { sql: string; b
 export function buildSegmentQuery(condition: SegmentCondition): { sql: string; bindings: unknown[] } {
   const where = buildSegmentWhere(condition)
   return {
-    sql: `SELECT f.id, f.line_platform_user_id AS line_user_id, f.display_name FROM friends f WHERE ${where.sql} ORDER BY f.created_at ASC, f.id ASC`,
+    sql: `SELECT f.id, f.line_platform_user_id AS line_user_id, f.display_name FROM friends f WHERE ${liveCustomerCondition('f')} AND (${where.sql}) ORDER BY f.created_at ASC, f.id ASC`,
     bindings: where.bindings,
   }
 }
@@ -600,13 +601,13 @@ export async function matchesCondition(
   friendId: string,
   condition: SegmentCondition | null,
 ): Promise<boolean> {
-  if (!condition) return true
+  if (!condition) return !isDeletedCustomerId(friendId)
   const hasAnything = (condition.rules?.length ?? 0) > 0 || (condition.groups?.length ?? 0) > 0
-  if (!hasAnything) return true
+  if (!hasAnything) return !isDeletedCustomerId(friendId)
 
   const where = buildSegmentWhere(condition)
   const row = await db
-    .prepare(`SELECT 1 AS ok FROM friends f WHERE f.id = ? AND (${where.sql}) LIMIT 1`)
+    .prepare(`SELECT 1 AS ok FROM friends f WHERE f.id = ? AND ${liveCustomerCondition('f')} AND (${where.sql}) LIMIT 1`)
     .bind(friendId, ...where.bindings)
     .first<{ ok: number }>()
   return !!row

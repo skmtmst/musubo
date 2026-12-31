@@ -26,7 +26,10 @@ const dbMocks = {
   revokeStaffAuthentication: vi.fn(),
   consumeStepUpGrant: vi.fn(async () => true),
 };
-vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('@line-crm/db', async (importOriginal) => {
+  const { isDeletedCustomerId } = await importOriginal<typeof import('@line-crm/db')>();
+  return { ...dbMocks, isDeletedCustomerId };
+});
 
 const inviteMocks = {
   sendStaffInviteEmail: vi.fn(),

@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
 import { gapBody,gapKey,gapWrite,GapError } from '../services/gap-common.js';
@@ -10,7 +11,7 @@ async function scope(c:Context<Env>,store:unknown,friend:unknown){
  const org=await organizationFor(c);
  if(!org||(org.scopedStoreId&&org.scopedStoreId!==store)||!await storeBelongsTo(c,org.id,store))throw new GapError('forbidden',403);
  const db=dbFor(c.env,store);
- const row=await db.prepare('SELECT s.line_account_id FROM rt_stores s JOIN friends f ON f.line_account_id=s.line_account_id WHERE s.id=? AND s.organization_id=? AND f.id=?').bind(store,org.id,friend).first<{line_account_id:string}>();
+ const row=await db.prepare(`SELECT s.line_account_id FROM rt_stores s JOIN friends f ON f.line_account_id=s.line_account_id WHERE s.id=? AND s.organization_id=? AND f.id=? AND ${liveCustomerCondition('f')}`).bind(store,org.id,friend).first<{line_account_id:string}>();
  if(!row)throw new GapError('not_found',404);
  c.header('Cache-Control','private, no-store');
  return {db,account:row.line_account_id,store,friend};

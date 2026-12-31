@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { hqMediaPreviewNotDeliverable } from '../middleware/hq-media-message-boundary.js';
 import { hqMediaPreviewUrls } from '../services/hq-media-message-url.js';
 import { tracedFetch as fetch, logger } from '@line-crm/shared/server';
@@ -592,6 +593,7 @@ export const get__api_rich_menu_groups_6 = async (c: Context<Env, "/api/rich-men
                FROM friends f
               WHERE f.line_account_id = ?
                 AND f.is_following = 1
+                AND ${liveCustomerCondition('f')}
                 AND (${where.sql})`,
           )
           .bind(accountId, ...where.bindings)

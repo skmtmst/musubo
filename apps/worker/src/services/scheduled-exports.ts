@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { jstDate as japanDate } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 /**
@@ -45,7 +46,7 @@ export async function processDueScheduledExports(
         continue;
       }
       const count = await env.DB.prepare(
-        'SELECT COUNT(*) AS count FROM friends WHERE line_account_id = ?',
+        `SELECT COUNT(*) AS count FROM friends WHERE line_account_id = ? AND ${liveCustomerCondition('friends')}`,
       ).bind(account.id).first<{ count: number }>();
       const expiresAt = new Date(Date.parse(input.now) + EXPORT_TTL_MS).toISOString();
       const inserted = await env.DB.prepare(

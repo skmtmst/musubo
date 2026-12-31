@@ -1,3 +1,4 @@
+import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { buildSegmentQuery } from './segment-query.js';
 import { type SegmentCondition } from '@line-crm/shared';
@@ -108,8 +109,11 @@ describe('詳細条件で絞る', () => {
 
   it('条件が空なら全員。絞り込みを外した状態と同じ', () => {
     const { sql, bindings } = buildSegmentQuery({ operator: 'AND', rules: [] });
-    expect(sql).toContain('WHERE 1=1');
-    expect(bindings).toEqual([]);
+    const db = new Database(':memory:');
+    try {
+      db.exec("CREATE TABLE friends (id TEXT PRIMARY KEY, line_platform_user_id TEXT, display_name TEXT, created_at TEXT); INSERT INTO friends(id) VALUES ('ordinary-a'),('ordinary-b'),('deleted-customer:erased');");
+      expect(db.prepare(sql).all(...bindings).map((row:any)=>row.id).sort()).toEqual(['ordinary-a','ordinary-b']);
+    } finally { db.close(); }
   });
 });
 

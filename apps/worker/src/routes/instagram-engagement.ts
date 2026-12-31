@@ -4,7 +4,7 @@ import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { verifyInstagramSignature } from '../services/instagram.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono } from 'hono';
-import { applyMileageRulesForEvent, getFriendById } from '@line-crm/db';
+import { applyMileageRulesForEvent, getFriendById, isDeletedCustomerId } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
 const ALLOWED_EVENTS = new Set([
@@ -57,6 +57,7 @@ instagramEngagement.post('/api/integrations/ig-harness/engagement', requireRole(
     return c.json({ success: false, error: 'metadata_too_large' }, 413);
   }
 
+  if (isDeletedCustomerId(friendId)) return c.json({success:false,error:'friend_not_found'},404);
   const friend=await getFriendById(c.env.DB,friendId);
   if (!friend?.line_account_id || !await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[friend.line_account_id??null])) {
     return c.json({success:false,error:'friend_not_found'},404);

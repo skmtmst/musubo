@@ -9,6 +9,7 @@ function returnedMonthLines(months: string[]): string[] {
 }
 
 export function simplePdf(snapshot: {
+  affiliateName?: string; statementId?:string; issuedAt?:string;
   affiliateCode: string; periodFrom: string; periodTo: string; totalAmount: number; currency: string;
   grossAmount?: number; deductionAmount?: number; returnedAmount?: number; returnedFrom?: string[]; exportedBy?: string; exportedAt?: string;
 }): Uint8Array {
@@ -19,6 +20,8 @@ export function simplePdf(snapshot: {
     'Affiliate payment statement',
     ...(snapshot.exportedBy && snapshot.exportedAt ? [`Exported by: ${ascii(snapshot.exportedBy)}`, `Exported at: ${ascii(snapshot.exportedAt)}`] : []),
     `Affiliate: ${ascii(snapshot.affiliateCode)}`,
+    ...(snapshot.statementId?[`Statement: ${ascii(snapshot.statementId)}`]:[]),
+    ...(snapshot.issuedAt?[`Issued at: ${ascii(snapshot.issuedAt)}`]:[]),
     `Period: ${ascii(snapshot.periodFrom)} - ${ascii(snapshot.periodTo)}`,
     // 取消の差し引きか、差し引いた分を返す額があるときだけ内訳を分けて出す。
     ...(deduction > 0 || returned > 0 ? [`Gross: ${snapshot.currency} ${snapshot.grossAmount ?? snapshot.totalAmount + deduction - returned}`] : []),
@@ -26,14 +29,17 @@ export function simplePdf(snapshot: {
     ...(returned > 0 ? [`Adjustment returned: +${snapshot.currency} ${returned}`, ...returnedMonthLines(snapshot.returnedFrom ?? []).map(ascii)] : []),
     `Amount: ${snapshot.currency} ${snapshot.totalAmount}`,
   ];
-  const stream = `BT /F1 14 Tf 72 760 Td ${lines.map((line, index) => `${index ? '0 -24 Td ' : ''}(${line}) Tj`).join(' ')} ET`;
+  let nameHex='';
+  for(let i=0;i<(snapshot.affiliateName?.length ?? 0);i++)nameHex+=snapshot.affiliateName!.charCodeAt(i).toString(16).padStart(4,'0');
+  const stream = `${nameHex?`BT /F2 14 Tf 72 784 Td <${nameHex}> Tj ET `:''}BT /F1 14 Tf 72 760 Td ${lines.map((line, index) => `${index ? '0 -24 Td ' : ''}(${line}) Tj`).join(' ')} ET`;
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 6 0 R >> >> /Contents 5 0 R >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
     `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
   ];
+  objects.push('<< /Type /Font /Subtype /Type0 /BaseFont /HeiseiKakuGo-W5 /Encoding /UniJIS-UTF16-H /DescendantFonts [7 0 R] >>', '<< /Type /Font /Subtype /CIDFontType0 /BaseFont /HeiseiKakuGo-W5 /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> >>');
   let document = '%PDF-1.4\n';
   const offsets = [0];
   for (let index = 0; index < objects.length; index += 1) {

@@ -24,6 +24,18 @@ export function walletRowScopeSql(row: string, userId: string, friendId: string)
 )`;
 }
 
+/** 本人未連携の台帳を友だちの索引で選ぶ。friendIds は友だちIDを返す SELECT。 */
+export function unownedMileageFriendsScopeSql(friendIds: string): string {
+  return `program_id IN (SELECT id FROM mileage_programs) AND beneficiary_user_id IS NULL AND beneficiary_friend_id IN (${friendIds})`;
+}
+
+/** 本人の財布と指定した友だちの台帳を、各索引から行番号で選ぶ。 */
+export function identityMileageRowIdsSql(userId: string, friendIds: string): string {
+  return `SELECT rowid FROM mileage_ledger WHERE program_id IN (SELECT id FROM mileage_programs) AND beneficiary_user_id=${userId}
+    UNION SELECT rowid FROM mileage_ledger INDEXED BY idx_mileage_ledger_friend
+      WHERE ${unownedMileageFriendsScopeSql(`SELECT id FROM friends WHERE user_id=${userId} UNION ${friendIds}`)}`;
+}
+
 /** walletRowScopeSql を値で渡す形。値は本人・本人・友だち・本人の順に入る。 */
 export function walletRowScope(row: string, userId: string | null, friendId: string | null): { sql: string; binds: unknown[] } {
   return { sql: walletRowScopeSql(row, '?', '?'), binds: [userId, userId, friendId, userId] };
