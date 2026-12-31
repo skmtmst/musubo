@@ -19,6 +19,7 @@ import {
   useSaveConflict,
   type SaveConflictDiffLine,
 } from '@/components/shared/save-conflict'
+import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import StatusBadge from '@/components/shared/status-badge'
 import { TextArea } from '@/components/shared/text-field'
 import { notifyToast } from '@/components/shared/toast'
@@ -66,6 +67,7 @@ export default function SalonChartNoteCard({
   const [saving, setSaving] = useState(false)
   const [fieldError, setFieldError] = useState('')
   const [saveError, setSaveError] = useState('')
+  const formErrors = useSaveFormErrors()
   const conflictNoteRef = useRef<SalonChartNote | null>(null)
   const savingRef = useRef(false)
 
@@ -81,8 +83,9 @@ export default function SalonChartNoteCard({
     savingRef.current = false
     setFieldError('')
     setSaveError('')
+    formErrors.reset()
     conflictNoteRef.current = null
-  }, [scopeKey])
+  }, [scopeKey, formErrors])
 
   const conflict = useSaveConflict<SalonChartNote>({
     contextKey: `${scopeKey}::${dialogOpen ? 'open' : 'closed'}`,
@@ -104,6 +107,7 @@ export default function SalonChartNoteCard({
       conflict.clear()
       setSaveError('')
       setFieldError('')
+      formErrors.reset()
       await onSaved()
     },
   })
@@ -115,10 +119,11 @@ export default function SalonChartNoteCard({
     setExpectedVersion(note?.lockVersion ?? 0)
     setFieldError('')
     setSaveError('')
+    formErrors.reset()
     conflictNoteRef.current = null
     conflict.clear()
     setDialogOpen(true)
-  }, [canEditNote, note, conflict])
+  }, [canEditNote, note, conflict, formErrors])
 
   const handleSave = async () => {
     if (!canEditNote || savingRef.current) return
@@ -130,6 +135,7 @@ export default function SalonChartNoteCard({
     setSaving(true)
     setFieldError('')
     setSaveError('')
+    formErrors.reset()
     const requestedScope = scopeRef.current.generation
     try {
       const res = await salonChartsApi.saveNote(
@@ -153,13 +159,7 @@ export default function SalonChartNoteCard({
       await onSaved()
     } catch (caught) {
       if (scopeRef.current.generation !== requestedScope) return
-      if (caught instanceof ApiError && caught.status === 422) {
-        const fields = caught.fields ?? {}
-        if (fields.cautionNote) {
-          setFieldError(fields.cautionNote)
-          return
-        }
-      }
+      if (formErrors.capture(caught)) return
       if (isSaveConflict(caught)) {
         const extracted = extractConflictNote(caught)
         conflictNoteRef.current = extracted.currentNote
@@ -272,7 +272,7 @@ export default function SalonChartNoteCard({
         ) : null}
       </Card>
 
-      <Dialog
+      <SaveErrorScope errors={formErrors}><Dialog
         open={dialogOpen}
         title="毎回の注意を編集"
         description="この店舗のスタッフ全員に表示されます（お客さまには非公開）。他のスタッフに伏せたい相談事は、来店ごとのカルテで範囲を絞って記録してください。"
@@ -301,33 +301,37 @@ export default function SalonChartNoteCard({
             />
           ) : null}
           {saveError ? <Notice tone="danger" message={saveError} onClose={() => setSaveError('')} /> : null}
-          <Checkbox
-            checked={draftAttention}
-            disabled={saving}
-            onCheckedChange={setDraftAttention}
-          >
-            要注意にする（アレルギー・薬剤かぶれなど施術前に必ず確認）
-          </Checkbox>
+          <SaveErrorField names={['isAttention']}>
+            <Checkbox
+              checked={draftAttention}
+              disabled={saving}
+              onCheckedChange={setDraftAttention}
+            >
+              要注意にする（アレルギー・薬剤かぶれなど施術前に必ず確認）
+            </Checkbox>
+          </SaveErrorField>
           <Field
             label="毎回の注意"
             optional
             error={fieldError || undefined}
             count={{ value: countCodePoints(draftCaution), max: 2000 }}
           >
-            <TextArea
-              rows={4}
-              maxLength={2000}
-              value={draftCaution}
-              disabled={saving}
-              placeholder="例：耳まわりと襟足がしみやすいため、カラー塗布の前に保護オイルを厚めに塗る。"
-              onChange={(event) => {
-                setDraftCaution(event.target.value)
-                if (fieldError) setFieldError('')
-              }}
-            />
+            <SaveErrorField names={['cautionNote']}>
+              <TextArea
+                rows={4}
+                maxLength={2000}
+                value={draftCaution}
+                disabled={saving}
+                placeholder="例：耳まわりと襟足がしみやすいため、カラー塗布の前に保護オイルを厚めに塗る。"
+                onChange={(event) => {
+                  setDraftCaution(event.target.value)
+                  if (fieldError) setFieldError('')
+                }}
+              />
+            </SaveErrorField>
           </Field>
         </div>
-      </Dialog>
+      </Dialog></SaveErrorScope>
 
       <SaveConflictCompareDialog
         open={conflict.compareOpen}
