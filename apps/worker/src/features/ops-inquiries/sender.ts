@@ -72,47 +72,52 @@ const lookup: typeof fetch = async (input, init) => {
   return first?.ok ? first : once();
 };
 
-type Reason = 'too_large' | 'malformed' | 'other_recipient' | 'no_signature' | 'key_unavailable' | 'mismatch' | 'error';
+type Reason = 'too_large' | 'malformed' | 'other_recipient' | 'weak_signature' | 'no_signature' | 'key_unavailable' | 'mismatch' | 'error';
 
 async function check(raw: ArrayBuffer, sender: string, address: string): Promise<'pass' | Reason> {
-  if (raw.byteLength > MAX_BYTES) return 'too_large';
-  let lines = 0;
-  for (const byte of new Uint8Array(raw)) if (byte === 10 && (lines += 1) > MAX_LINES) return 'too_large';
-  const text = byteText(raw);
-  const blank = /\r?\n\r?\n/.exec(text.slice(0, MAX_HEAD));
+  const top = byteText(raw.slice(0, MAX_HEAD));
+  const blank = /\r?\n\r?\n/.exec(top);
   if (!blank) return 'malformed';
-  const fields = strictFields(text.slice(0, blank.index));
+  const fields = strictFields(top.slice(0, blank.index));
   const only = (name: string) => fields?.filter((field) => field.name === name) ?? [];
   if (!fields || only('from').length !== 1 || ['subject', 'to', 'cc'].some((name) => only(name).length > 1) || !isOnlyFrom(only('from')[0].value, sender)) return 'malformed';
   const domain = sender.slice(sender.lastIndexOf('@') + 1);
   // ほかの人に宛てた本物のメールを、ここへ送り直して使えないようにする。
   const recipients = ['to', 'cc'].filter((name) => only(name).some((field) => isAddressedTo(field.value, address)));
   if (!recipients.length) return 'other_recipient';
+  if (raw.byteLength > MAX_BYTES) return 'too_large';
+  let lines = 0;
+  for (const byte of new Uint8Array(raw)) if (byte === 10 && (lines += 1) > MAX_LINES) return 'malformed';
   // 件名の番号で前のやり取りに入れるので、件名があれば、それも守られていること。
   const needed = ['from', ...only('subject').map((field) => field.name)];
   const signatures = only('dkim-signature').filter((field) => covers(field, domain, needed, recipients)).slice(0, MAX_SIGNATURES);
-  if (!signatures.length) return 'no_signature';
+  if (!signatures.length) return only('dkim-signature').some((field) => covers(field, domain, [], ['from'])) ? 'weak_signature' : 'no_signature';
   // 使わない署名を外してから渡す。
   const head = [...signatures, ...fields.filter((field) => field.name !== 'dkim-signature')].map((field) => field.raw).join('\r\n');
-  const result = await verifyDkimForDomain(`${head}\r\n\r\n${text.slice(blank.index + blank[0].length)}`, domain, { fetcher: lookup });
+  const result = await verifyDkimForDomain(`${head}\r\n\r\n${byteText(raw.slice(blank.index + blank[0].length))}`, domain, { fetcher: lookup });
   if (result.pass) return 'pass';
   return result.reason === 'key_unavailable' ? 'key_unavailable' : 'mismatch';
 }
+
+/** genuine＝本物。unverified＝確かめる手がかりが無い（署名を付けていない会社など）。suspect＝手がかりと合わない。 */
+export type SenderTrust = 'genuine' | 'unverified' | 'suspect';
+const NO_EVIDENCE = new Set<string>(['too_large', 'no_signature', 'key_unavailable']);
 
 /**
  * 差出人が本物か。差出人のドメインが付けた電子署名（DKIM）を、自分で確かめる。
  * メールの中の「確認済み」の行（Authentication-Results など）は、送り主が書けるので使わない
  * （Cloudflare の行は、Worker に届く原文に付いていないことがあり、付いている物と見分けられない）。
  */
-export async function isGenuineSender(raw: ArrayBuffer, sender: string, address: string): Promise<boolean> {
+export async function checkSender(raw: ArrayBuffer, sender: string, address: string): Promise<SenderTrust> {
   const result = await check(raw, sender, address).catch(() => 'error' as const);
-  // 本物まで疑いに入った時に、理由の種類だけを後から追えるようにする（アドレスや中身は残さない）。
+  // 本物を確かめられなかった時に、理由の種類だけを後から追えるようにする（アドレスや中身は残さない）。
   if (result === 'too_large') logger.log('ops_inquiries.sender_check.too_large');
   if (result === 'malformed') logger.log('ops_inquiries.sender_check.malformed');
   if (result === 'other_recipient') logger.log('ops_inquiries.sender_check.other_recipient');
+  if (result === 'weak_signature') logger.log('ops_inquiries.sender_check.weak_signature');
   if (result === 'no_signature') logger.log('ops_inquiries.sender_check.no_signature');
   if (result === 'key_unavailable') logger.log('ops_inquiries.sender_check.key_unavailable');
   if (result === 'mismatch') logger.log('ops_inquiries.sender_check.mismatch');
   if (result === 'error') logger.log('ops_inquiries.sender_check.error');
-  return result === 'pass';
+  return result === 'pass' ? 'genuine' : NO_EVIDENCE.has(result) ? 'unverified' : 'suspect';
 }

@@ -744,7 +744,8 @@
     "862_ops_inquiries.sql",
     "863_invoice_options_amount.sql",
     "864_line_delivery.sql",
-    "865_trigger_depth_limits.sql"
+    "865_trigger_depth_limits.sql",
+    "866_ops_inquiry_unverified_sender.sql"
   ],
   "migrationCount": 745
 }

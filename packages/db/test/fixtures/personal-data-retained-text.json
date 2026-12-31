@@ -1753,6 +1753,7 @@
   "ops_inquiries.created_at",
   "ops_inquiries.email",
   "ops_inquiries.first_replied_at",
+  "ops_inquiries.follows_id",
   "ops_inquiries.id",
   "ops_inquiries.last_message_at",
   "ops_inquiries.message_id",

@@ -122,7 +122,7 @@ export type OpsSupportPriority = 'low' | 'medium' | 'high'
 export type OpsSupportChannel = 'admin' | 'line' | 'ops' | 'form' | 'email'
 
 /** 契約前の方。公式サイトのフォームか、メールで届く。 */
-export type OpsSupportLead = { company: string; email: string; source: string | null; replyFrom: string; /** 迷惑の疑いで分けた理由。疑いが無ければ無い。 */ spamReason?: string | null }
+export type OpsSupportLead = { company: string; email: string; source: string | null; replyFrom: string; /** 迷惑の疑いで分けた理由。疑いが無ければ無い。 */ spamReason?: string | null; /** メールの差出人を確かめられなかった。 */ unverified?: boolean; /** 続きかもしれない、前のやり取り。 */ follows?: { id: string; ticketLabel: string } | null }
 
 export type OpsSupportAttachment = { key: string; url: string; name: string }
 
