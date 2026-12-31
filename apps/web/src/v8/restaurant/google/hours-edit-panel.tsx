@@ -87,8 +87,10 @@ export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes,
   const ok=next.label.trim().length>0&&next.periods.length>0&&!hoursPeriodsProblem(next.periods)&&(next.sameWeekdays||next.weekdays.length>0);setValid(Boolean(ok))
   if(ok)onDraft({...workspace,services:[...workspace.services.filter(s=>s.id!==next.id),next],draft:{...workspace.draft,serviceIds:[...new Set([...workspace.draft.serviceIds,...(panel.kind==='service'&&panel.service?.googleTypeId&&panel.service.googleTypeId!==next.googleTypeId?[`remove:${panel.service.googleTypeId}`]:[]),next.id])],reviewIds:[]}})
  }
- const parse=async()=>{
+ const [reparseOpen,setReparseOpen]=useState(false)
+ const parse=async(confirmed=false)=>{
   if(!text.trim()||disabled||parsing||parsingRef.current)return
+  if(!confirmed&&(base.draft.weekly||base.draft.days.length||base.draft.serviceIds.length||base.draft.holidayChanged)){setReparseOpen(true);return}
   const seq=++parseSeqRef.current;parsingRef.current=true;setParsing(true);setParsed(null);setValid(false);setParseError('');setQuestion('')
   try{
    const result=await restaurantGoogleApi.proposeHours(data.store.lineAccountId,{source:'text',text:text.trim()})
@@ -122,7 +124,7 @@ export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes,
     {panel.service?<Button presentation="hours" variant="text" textTone="danger" size="compact" disabled={disabled} lockedReason={lockedReason} onClick={()=>setDeleteOpen(true)}>{service.label}の営業時間を削除する</Button>:null}
   </>:<>
     <p className={styles.editorIntro}>変更したい内容を、そのまま入力できます。</p>
-    <TextArea aria-label="文章で入力" value={text} rows={3} maxLength={500} disabled={disabled||!data.aiAvailable} placeholder="例：12月30日から1月3日まで年末年始のため休業。1月4日から通常どおり営業します。" onChange={e=>{parseSeqRef.current+=1;parsingRef.current=false;setParsing(false);setEditing(true);setText(e.target.value);setParsed(null);setParseError('');setQuestion('');setValid(false)}} action={data.aiAvailable?<Button presentation="hours" variant="text" size="compact" disabled={disabled||!text.trim()} busy={parsing} onMouseDown={event=>event.preventDefault()} onClick={parse}>{parsed?'変更案を作り直す':'変更案を作る'}</Button>:undefined}/>
+    <TextArea aria-label="文章で入力" value={text} rows={3} maxLength={500} disabled={disabled||!data.aiAvailable} placeholder="例：12月30日から1月3日まで年末年始のため休業。1月4日から通常どおり営業します。" onChange={e=>{parseSeqRef.current+=1;parsingRef.current=false;setParsing(false);setEditing(true);setText(e.target.value);setParsed(null);setParseError('');setQuestion('');setValid(false)}} action={data.aiAvailable?<Button presentation="hours" variant="text" size="compact" disabled={disabled||!text.trim()} busy={parsing} onMouseDown={event=>event.preventDefault()} onClick={()=>parse()}>{parsed?'変更案を作り直す':'変更案を作る'}</Button>:undefined}/>
     {!data.aiAvailable?<p className={styles.muted}>文章で入力できる環境ではありません。日付を選んで変更できます。</p>:null}
     {question?<Notice tone="info">{question}</Notice>:null}{parseError?<Notice tone="danger">{parseError}</Notice>:null}
     {parsed?<HoursTextProposal change={parsed} data={data} workspace={workspace} holidays={holidays} onEditDates={onEditDates}/>:null}
@@ -130,5 +132,5 @@ export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes,
   {panel.kind==='dates'&&dateValue?.remove?<p className="text-body">通常の営業時間に戻します。</p>:null}
   {error?<Notice ref={errorRef} tone="danger" role="alert">{error}</Notice>:null}
   </div>
- </Drawer><Dialog open={deleteOpen} title={`${service.label}の営業時間を削除しますか？`} description="変更内容を確認してからGoogleに反映します。" confirmLabel="削除する" cancelLabel="キャンセル" onCancel={()=>setDeleteOpen(false)} onConfirm={()=>{onDraft({...workspace,services:workspace.services.filter(s=>s.id!==service.id),draft:{...workspace.draft,serviceIds:[...new Set([...workspace.draft.serviceIds,service.googleTypeId?`remove:${service.googleTypeId}`:service.id])],reviewIds:[]}});setDeleteOpen(false);onClose()}} /></>
+ </Drawer><Dialog open={reparseOpen} title="文章を読み直しますか？" description="入力済みの欄があります。前の読み取り結果を新しい結果に置き換えます。保存済みの下書きは自動で削除しません。" confirmLabel="読み直す" cancelLabel="キャンセル" onCancel={()=>setReparseOpen(false)} onConfirm={()=>{setReparseOpen(false);void parse(true)}}/><Dialog open={deleteOpen} title={`${service.label}の営業時間を削除しますか？`} description="変更内容を確認してからGoogleに反映します。" confirmLabel="削除する" cancelLabel="キャンセル" onCancel={()=>setDeleteOpen(false)} onConfirm={()=>{onDraft({...workspace,services:workspace.services.filter(s=>s.id!==service.id),draft:{...workspace.draft,serviceIds:[...new Set([...workspace.draft.serviceIds,service.googleTypeId?`remove:${service.googleTypeId}`:service.id])],reviewIds:[]}});setDeleteOpen(false);onClose()}} /></>
 }

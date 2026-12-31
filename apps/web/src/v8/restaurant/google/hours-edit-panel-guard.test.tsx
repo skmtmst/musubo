@@ -155,7 +155,25 @@ it('同じ時間への409は案内し、保存済み下書きを変えない',as
  render(<HoursEditPanel panel={{kind:'text'}} data={profile} workspace={workspace} holidays={[]} serviceTypes={[]} onDraft={onDraft} onReview={()=>{}} onClose={()=>{}} onEditDates={()=>{}} saving={false} saved disabled={false}/>);
  fireEvent.change(screen.getByRole('textbox',{name:'文章で入力'}),{target:{value:'Googleと同じ時間'}});
  fireEvent.click(screen.getByRole('button',{name:'変更案を作る'}));
+ expect(api.proposeHours).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'読み直す',exact:true}));
  expect(await screen.findByText('Google と同じ時間なので、変更はありません')).toBeTruthy();
  expect(onDraft).not.toHaveBeenCalled();
  expect((screen.getByRole('button',{name:'変更内容を確認'}) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('毎週の読み取り後に特定日を読み直すと前の曜日案を残さない',async()=>{
+ const onDraft=vi.fn();
+ const nextWeekly=structuredClone(weekly);nextWeekly.MONDAY=[{open:'12:00',close:'18:00'}];
+ api.proposeHours.mockResolvedValueOnce({change:{id:'weekly',kind:'regular_hours',target:{kind:'regular_hours',weekdays:['MONDAY']},after:nextWeekly,summary:'毎週月曜'},weekdays:['MONDAY']})
+ .mockResolvedValueOnce({change:{id:'special',kind:'special_hours',target:{kind:'special_hours'},after:[{date:'2099-01-02',closed:true,periods:[]}],summary:'特定日'}});
+ render(<HoursEditPanel panel={{kind:'text'}} data={profile} workspace={emptyHoursWorkspace()} holidays={[]} serviceTypes={[]} onDraft={onDraft} onReview={()=>{}} onClose={()=>{}} onEditDates={()=>{}} saving={false} saved disabled={false}/>);
+ const input=screen.getByRole('textbox',{name:'文章で入力'});
+ fireEvent.change(input,{target:{value:'毎週月曜'}});fireEvent.click(screen.getByRole('button',{name:'変更案を作る'}));
+ await waitFor(()=>expect(onDraft).toHaveBeenCalledTimes(1));
+ expect(onDraft.mock.calls[0][0].draft.weekly.MONDAY).toEqual([{open:'12:00',close:'18:00'}]);
+ fireEvent.change(input,{target:{value:'特定日を休業'}});fireEvent.click(screen.getByRole('button',{name:'変更案を作る'}));
+ await waitFor(()=>expect(onDraft).toHaveBeenCalledTimes(2));
+ expect(onDraft.mock.calls[1][0].draft.weekly).toBeNull();
+ expect(onDraft.mock.calls[1][0].draft.days).toEqual([{date:'2099-01-02',closed:true,periods:[]}]);
 });
