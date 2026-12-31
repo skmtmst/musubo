@@ -1,10 +1,13 @@
-// musubo 3D サイト試作：「たどると、m になる」
+// トップの3Dの場面：「たどると、m になる」
 // スクロール＝緑の紐を引くこと。むすぼんが紐の上を進み、通った所から緑につながっていく。最後に上から見ると、道が「m」になっている。
 import * as THREE from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { makeBuddy } from "./buddy.js";
+import { flat, makeInk } from "./ink.js";
+import { makeSigns } from "./signs.js";
+import { makeTeam } from "./team.js";
 
-const BG = 0xf7f8f5, GREEN = 0x16a36a, OFF = 0x8e9693, PALE = 0xd5dad5;
+const BG = 0xf7f8f5, GREEN = 0x2f9e62, OFF = 0xc9cfcb, PALE = 0xe3e7e3;
 const R = 0.62, PIVOT = 0.66, TAU = Math.PI * 2, LEG = 14, RAD = 6, ARC = Math.PI * RAD;
 const B = (x, y, z = 0) => new THREE.Vector3(x, z, -y); // Blender(x,y,z) → three(x,z,-y)
 const cl = (u) => Math.max(0, Math.min(1, u));
@@ -36,7 +39,7 @@ function pace(x) { // スクロールの位置 x（0〜SPAN）→ 旅の進み�
   const [a, b] = SLOW;
   return x < a ? x : x < b + EXTRA ? a + ((x - a) * (b - a)) / (b - a + EXTRA) : x - EXTRA;
 }
-const COPY = [[-1, 0.075], [0.09, 0.285], [0.3, 0.425], [0.44, 0.565], [0.58, 0.735], [0.745, 0.895], [0.915, 1.015]]; // こちらは x で数える
+const COPY = [[-1, 0.075], [0.09, 0.275], [0.277, 0.337], [0.35, 0.415], [0.42, 0.545], [0.58, 0.735], [0.745, 0.895], [0.915, 1.015]]; // こちらは x で数える
 
 // ---------- 画面 ----------
 const canvas = document.getElementById("stage");
@@ -45,26 +48,26 @@ try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true,
 catch (e) { document.body.classList.add("nogl"); document.getElementById("loading").hidden = true; throw e; } // 3Dが使えない端末では、文だけを並べて見せる
 renderer.setClearColor(BG, 0);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(BG, 22, 95);
 const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 500);
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0xe9ede9, 1.7));
-const sun = new THREE.DirectionalLight(0xfff6ea, 1.5);
+scene.add(new THREE.AmbientLight(0xffffff, Math.PI * 0.8));
+const sun = new THREE.DirectionalLight(0xffffff, Math.PI * 0.2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.radius = 6;
+sun.shadow.radius = 1;
 sun.shadow.bias = -0.0004;
 Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 90 });
 scene.add(sun, sun.target);
 
 const M = {
-  white: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 }),
-  gray: new THREE.MeshStandardMaterial({ color: 0xb9c2c3, roughness: 0.7 }),
-  dark: new THREE.MeshStandardMaterial({ color: 0x4b5351, roughness: 0.6 }),
-  green: new THREE.MeshStandardMaterial({ color: GREEN, roughness: 0.35 }),
-  pale: new THREE.MeshStandardMaterial({ color: PALE, roughness: 0.8 }),
+  white: flat({ color: 0xffffff, roughness: 0.35 }),
+  gray: flat({ color: 0xd3dad6, roughness: 0.7 }),
+  dark: flat({ color: 0x1b2220, roughness: 0.6 }),
+  green: flat({ color: GREEN, roughness: 0.35 }),
+  pale: flat({ color: 0xffffff, roughness: 0.8 }),
   sun: new THREE.MeshBasicMaterial({ color: 0xffd9c0, fog: false }),
 };
 const add = (geo, mat, pos, o = {}) => {
@@ -88,7 +91,7 @@ const bridgeH0 = (s) => bump0(s - (CUM[1] + ARC / 2)) + bump0(s - (CUM[4] + ARC 
 // 紐：まだ通っていない所は淡い灰色、通った所から緑になる
 const SEGS = 720;
 const curve = new THREE.CatmullRomCurve3(Array.from({ length: 721 }, (_, k) => { const q = pathAt((k / 720) * TOTAL); return B(q[0], q[1], 0.035 + bridgeH0((k / 720) * TOTAL)); }));
-add(new THREE.TubeGeometry(curve, SEGS, 0.022, 6), M.pale, new THREE.Vector3(), { cast: false });
+const paleCord = add(new THREE.TubeGeometry(curve, SEGS, 0.022, 6), new THREE.MeshBasicMaterial({ color: 0xdfe4e0 }), new THREE.Vector3(), { cast: false });
 const cordGeo = new THREE.TubeGeometry(curve, SEGS, 0.055, 8);
 add(cordGeo, M.green, new THREE.Vector3(), { cast: false });
 const PER = cordGeo.index.count / SEGS;
@@ -114,8 +117,8 @@ function shop(x, y, face, machiya) { // face: 店の正面が向く方向（+1 =
   add(box(2.24 * s, 0.18 * s, 1.84 * s), M.white, P(0, 0, 1.9 * s), { parent: g });
   if (machiya) add(cone(1.6 * s, 0.9 * s, 0.4 * s, 4), M.dark, P(0, 0, 2.2 * s), { rot: Y45, parent: g });
   else add(box(1.44 * s, 0.4 * s, 0.1 * s), M.white, P(0, -0.84 * s, 2.3 * s), { parent: g });
-  const mat = new THREE.MeshStandardMaterial({ color: OFF, roughness: 0.5 });
-  const win = new THREE.MeshStandardMaterial({ color: 0x4b5351, roughness: 0.5 });
+  const mat = flat({ color: OFF, roughness: 0.5 });
+  const win = flat({ color: 0x4b5351, roughness: 0.5 });
   const kind = shopN++ % 6;
   add(box(0.54 * s, 1.0 * s, 0.06 * s), M.dark, P(-0.35 * s, -0.8 * s, 0.52 * s), { parent: g, cast: false });
   add(box(0.66 * s, 0.56 * s, 0.06 * s), win, P(0.42 * s, -0.8 * s, 0.85 * s), { parent: g, cast: false });
@@ -131,7 +134,7 @@ function shop(x, y, face, machiya) { // face: 店の正面が向く方向（+1 =
   const sign = new THREE.Group(); sign.position.copy(P(0.95 * s, -1.22 * s, 1.6 * s)); sign.rotation.y = Math.PI / 2; g.add(sign);
   add(new THREE.CylinderGeometry(0.46 * s, 0.46 * s, 0.05, 32), M.white, new THREE.Vector3(), { rot: [Math.PI / 2, 0, 0], parent: sign });
   add(new THREE.TorusGeometry(0.46 * s, 0.025, 8, 40), mat, new THREE.Vector3(), { parent: sign, cast: false });
-  trade(kind).forEach((sh) => [1, -1].forEach((f) => { const e = add(new THREE.ShapeGeometry(sh, 20), mat, new THREE.Vector3(0, 0, 0.03 * f), { parent: sign, cast: false, scale: [0.9 * s, 0.9 * s, 1] }); if (f < 0) e.rotation.y = Math.PI; }));
+  trade(kind).forEach((sh) => [1, -1].forEach((f) => { const e = add(new THREE.ShapeGeometry(sh, 20), mat, new THREE.Vector3(0, 0, 0.05 * f), { parent: sign, cast: false, scale: [0.9 * s, 0.9 * s, 1] }); if (f < 0) e.rotation.y = Math.PI; }));
   // 店先：鉢植え、立て看板、パラソルの席
   add(new THREE.CylinderGeometry(0.1, 0.08, 0.16, 12), M.white, P(-0.9 * s, -1.02 * s, 0.08), { parent: g });
   add(new THREE.SphereGeometry(0.15, 14, 10), M.green, P(-0.9 * s, -1.02 * s, 0.28), { parent: g });
@@ -215,9 +218,9 @@ function emblem(kind) {
   else { s.moveTo(-0.28, 0); s.lineTo(-0.2, 0.09); s.lineTo(-0.07, -0.06); s.lineTo(0.2, 0.24); s.lineTo(0.29, 0.15); s.lineTo(-0.07, -0.25); s.closePath(); } // チェック
   return [s];
 }
-const coinMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, emissive: 0x8a8f8c });
+const coinMat = flat({ color: 0xffffff, roughness: 0.3, emissive: 0x8a8f8c });
 const rings = [3, 6, 9, 12].map((y, i) => {
-  const mat = new THREE.MeshStandardMaterial({ color: 0xaab3b0, roughness: 0.4 });
+  const mat = flat({ color: 0xaab3b0, roughness: 0.4 });
   const m = new THREE.Group(); m.position.copy(B(12, y, 2.15)); scene.add(m);
   add(new THREE.CylinderGeometry(0.56, 0.56, 0.07, 56), coinMat, new THREE.Vector3(), { rot: [Math.PI / 2, 0, 0], parent: m });
   add(new THREE.TorusGeometry(0.56, 0.035, 10, 64), mat, new THREE.Vector3(), { parent: m, cast: false });
@@ -244,7 +247,7 @@ const boards = [[21.8, 12.6, 0], [26.2, 11.2, 3], [21.8, 9.6, 1], [26.2, 8.0, 4]
   const g = new THREE.Group(); g.position.copy(B(x, y, 0)); g.rotation.y = x < 24 ? 0.5 : -0.5; scene.add(g);
   add(box(1.5, 1.05, 0.08), M.white, new THREE.Vector3(0, 1.3, 0), { parent: g });
   [-0.55, 0.55].forEach((d) => add(new THREE.CylinderGeometry(0.035, 0.035, 0.8, 8), M.gray, new THREE.Vector3(d, 0.4, 0), { parent: g }));
-  const mats = boardArt(kind).map((sh) => { const mat = new THREE.MeshStandardMaterial({ color: 0xb4bdba, roughness: 0.5 }); add(new THREE.ShapeGeometry(sh, 20), mat, new THREE.Vector3(0, 1.3, 0.045), { parent: g, cast: false, scale: [1.15, 1.15, 1] }); return mat; });
+  const mats = boardArt(kind).map((sh) => { const mat = flat({ color: 0xb4bdba, roughness: 0.5 }); add(new THREE.ShapeGeometry(sh, 20), mat, new THREE.Vector3(0, 1.3, 0.045), { parent: g, cast: false, scale: [1.15, 1.15, 1] }); return mat; });
   return { g, mats, y, pop: -9, on: false };
 });
 add(new THREE.TorusGeometry(1.5, 0.04, 10, 72), M.green, B(24, 0, 0.04), { rot: [Math.PI / 2, 0, 0], cast: false });
@@ -356,13 +359,7 @@ const clouds = [[-14, 34, 10, 2.6], [2, 40, 12, 3.0], [20, 36, 10.5, 2.6], [36, 
 // ---------- むすぼん ----------
 const mover = new THREE.Group(), spin = new THREE.Group(), parts = {};
 spin.position.y = PIVOT; mover.add(spin); scene.add(mover);
-const loader = new GLTFLoader();
-const SLOTS = { eyes: ["idle", "roll", "hello"], mouth: ["idle", "roll", "hello", "small"], armL: ["dn", "up", "lo"], armR: ["dn", "up", "wave"], legs: ["st", "bend"] };
-const LOOK = { // 表情ごとに、どの部品を出すか
-  idle: { eyes: "idle", mouth: "idle", armL: "dn", armR: "dn", legs: "st" },
-  roll: { eyes: "roll", mouth: "roll", armL: "up", armR: "up", legs: "bend" },
-  hello: { eyes: "hello", mouth: "hello", armL: "lo", armR: "wave", legs: "st" },
-};
+
 // 動かない物を、材料ごとに1つの形にまとめる（描く回数を減らして、スマホでも軽く動くようにする）
 function bake() {
   const dyn = new Set([mover, train, glints, petals, floor, ...koi, ...ripples.map((r) => r.m), ...rings.map((r) => r.m), ...boards.map((b) => b.g), ...buds.map((b) => b.m), ...guests, ...noren, ...quiet.map((q) => q.b), ...lively.map((q) => q.b)]);
@@ -391,31 +388,59 @@ function bake() {
   });
 }
 bake();
-const loadMascot = () => loader.parseAsync(window.__GLB, "").then((g) => {
-  g.scene.position.y = -PIVOT;
-  g.scene.traverse((o) => {
-    if (!o.isMesh) return;
-    o.castShadow = true;
-    const c = o.material.color;
-    if (c.r > 0.8 && c.g > 0.8 && c.b > 0.8) { o.material.roughness = 0.22; o.material.metalness = 0; }
-  });
-  for (const slot in SLOTS) SLOTS[slot].forEach((v) => { parts[`${slot}_${v}`] = g.scene.getObjectByName(`${slot}_${v}`); });
-  spin.add(g.scene);
-});
-function dress(face, moving) { // まばたき・口・腕を、止まっている間もずっと動かす
-  const look = { ...LOOK[face] };
-  if (face === "idle") {
-    const t = clock % 3.7;
-    if (t < 0.12 || (t > 0.3 && t < 0.4 && Math.floor(clock / 3.7) % 3 === 0)) look.eyes = "hello"; // まばたき
+const hidden = [paleCord, floor, petals, glints, ...ripples.map((r) => r.m)];
+const ink = makeInk(renderer, hidden), buddy = makeBuddy(ink, 0.0058);
+{ // 影だけを落とす、見えない体
+  const m = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  const b = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.58, 1.0, 24), m); b.position.y = 0.6; b.castShadow = true; mover.add(b); hidden.push(mover);
+}
+let signs = null; const loadMascot = () => makeSigns(buddy.over).then((f) => { const team = makeTeam(buddy.over, buddy.mesh); signs = (...a) => { f(...a); team(...a); }; });
+const FACE = {
+  idle: { smile: 0.6 },
+  roll: { armLeft: 96, armRight: 96, open: 0.75, smile: 0.9 },
+  run: { armLeft: 34, armRight: 34, open: 0.35, smile: 0.9 },
+};
+// 場面ごとの演技。スクロールの場所だけで決まり、ひとりでに次へは進まない（止まる所は public/assets/nav.js の STOPS と同じ）
+const PLAYS = [[0.1, 0.275, ["stop", "busy", "who"], 0.15, 0.0475], [0.42, 0.545, ["restaurant", "hotel", "salon", "lesson", "consult", "ec"], 0.452, 0.012], [0.345, 0.415, ["connect"], 0, 1], [0.283, 0.337, ["find"], 0, 1]];
+const act = { name: null, scene: -1, i: 0, t: 0, biz: -1, lines: [...document.querySelectorAll(".copy .hush span")], kinds: [...document.querySelectorAll("#kinds button")] };
+function play(dt, x, lit, more) {
+  const n = PLAYS.findIndex(([a, b]) => x > a && x < b);
+  if (n !== act.scene) { act.scene = n; act.t = 0; }
+  if (n >= 0) {
+    const [, , list, first, gap] = PLAYS[n]; act.t += dt; act.i = Math.max(0, Math.min(list.length - 1, Math.round((x - first) / gap)));
+    act.name = list[act.i];
+  } else act.name = x > 0.6 && x < 0.735 && lit >= 0 ? ["send", "know", "talk", "bond"][lit] : x > 0.75 && x < 0.895 ? ["post", "review", "make"][more] : null;
+  act.biz = n === 1 ? act.i : -1; act.link = n === 2 ? act.t > 1.75 : x >= 0.415;
+  act.lines.forEach((l, i) => l.classList.toggle("dim", n === 0 && i !== act.i));
+  act.kinds.forEach((l, i) => { l.classList.toggle("lit", i === act.biz); const on = String(i === act.biz); if (l.getAttribute("aria-pressed") !== on) l.setAttribute("aria-pressed", on); });
+}
+// 上のメニューから飛ぶ時だけ、ころころ転がっていく（スクロールの時は走る）
+const ball = { on: false, a: 0, w: 0, dir: 1, want: false };
+document.addEventListener("jump", (e) => { ball.want = e.detail; });
+function tumble(dt, ds, dx, dy, far) {
+  if (ball.want && !ball.on && far > 0.03) { ball.on = true; ball.a = 0; ball.w = 0; ball.dir = 0; }
+  if (!ball.on) return 0;
+  const go = ball.want || far > 0.02;
+  if (go) {
+    const e = camera.matrixWorld.elements, side = Math.sign(ds) * (dx * e[0] - dy * e[2]); // 画面で右へ進む時は、右まわり
+    if (!ball.dir || Math.abs(side) > 0.4) ball.dir = side < 0 ? -1 : 1;
+    ball.w += (ball.dir * (360 + 440 * sm(speed, 2, 14)) - ball.w) * (1 - Math.exp(-dt * 9)); ball.a += ball.w * dt;
+  } else { // 着いたら、立った向きまで回りきって止まる
+    if (ball.end === undefined) { const d = ball.w < 0 ? -1 : 1; ball.end = d * 360 * Math.ceil((d * ball.a + 40) / 360); }
+    ball.a += (ball.end - ball.a) * (1 - Math.exp(-dt * 8));
+    if (Math.abs(ball.end - ball.a) < 5) { ball.on = false; ball.a = 0; ball.end = undefined; happyT = clock; return 0; }
   }
-  if (face === "hello" && (clock * 2.3) % 1 < 0.22) look.mouth = "small"; // 話している口
-  for (const slot in SLOTS) SLOTS[slot].forEach((v) => { const p = parts[`${slot}_${v}`]; if (p) p.visible = look[slot] === v; });
-  const sw = 0.16 * Math.sin(clock * 2.1) * (1 - moving);
-  parts.armL_dn.rotation.x = sw; parts.armR_dn.rotation.x = -sw;
-  parts.armR_wave.rotation.z = 0.3 * Math.sin(clock * 8.5);
-  parts.armL_lo.rotation.x = 0.1 * Math.sin(clock * 2.6);
-  const fl = 0.18 * Math.sin(clock * 11) * moving;
-  parts.armL_up.rotation.z = fl; parts.armR_up.rotation.z = -fl;
+  if (go) ball.end = undefined;
+  return 1;
+}
+function dress(face, moving, o) {
+  const w = face === "hello" ? { smile: 1, open: (clock * 2.3) % 1 < 0.22 ? 0.25 : 0.7, armLeft: 20, armRight: 128 + 24 * Math.sin(clock * 9), noBlink: true } : { ...FACE[o.run > 0.2 ? "run" : face] };
+  const az = (Math.atan2(camera.position.x - mover.position.x, camera.position.z - mover.position.z) * 180) / Math.PI;
+  w.act = act.name; w.scaleX = 1 + 0.5 * o.sq; w.scaleY = 1 - o.sq; w.roll = o.roll; w.tuck = o.tuck;
+  // 演技の間は、こちらを振り向く。走りだしたら前を向く
+  act.turn = (act.turn || 0) + ((ball.on || act.name && o.run < 0.4 && !o.tuck ? 1 : 0) - (act.turn || 0)) * (1 - Math.exp(-o.dt * 7));
+  const rel = ((((o.yaw - az + 180) % 360) + 360) % 360) - 180;
+  buddy.draw(o.dt, clock, w, o.run, rel * (1 - act.turn), camera, mover.position);
 }
 // マウス（PCだけ）：むすぼんが気づく・花びらがマウスの風で舞う・押すとぴょんと跳ねる
 const fine = matchMedia("(hover: hover) and (pointer: fine)").matches && !matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -497,15 +522,15 @@ const ui = {
 let prevH = 0, prevAir = false, readyAt = 0, lowFps = 0, dprCap = 2;
 let target = 0, along = 0, prog = 0, lastS = 0, speed = 0, yaw = 0, last = performance.now(), frames = 0, fpsT = 0, clock = 0, ready = false, forced = null;
 const trackEl = document.getElementById("track");
-let covered = false; // 旅のあとの「よくある質問」が画面をおおったら、3Dは描かない
-const readScroll = () => { const max = trackEl.offsetHeight - innerHeight; target = max > 0 ? cl(scrollY / max) : 0; covered = scrollY > max + innerHeight; };
+let reading = -1e9, covered = false; // 旅のあとの「よくある質問」が画面をおおったら、3Dは描かない
+const readScroll = () => { const max = trackEl.offsetHeight - vh; target = max > 0 ? cl(scrollY / max) : 0; covered = scrollY > max + vh; if (scrollY > max + 2) reading = performance.now(); };
 addEventListener("scroll", readScroll, { passive: true });
 const tmp = new THREE.Color(), pv = new THREE.Vector3();
 const angTo = (from, to) => from + ((((to - from + 180) % 360) + 360) % 360) - 180;
 
 function tick(now) {
   requestAnimationFrame(tick);
-  if (covered && ready && forced === null) { last = now; return; }
+  if (ready && forced === null && (covered || (now - reading < 160 && Math.abs(target * SPAN - along) < 0.002))) { last = now; along = target * SPAN; return; }
   const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
   if (!ready) return;
   if (forced !== null) target = forced;
@@ -513,19 +538,17 @@ function tick(now) {
   prog = pace(along);
   const { s, piece, u } = sAt(prog);
   const [mx, my, dx, dy] = pathAt(s);
-  speed = lerp(speed, Math.abs(s - lastS) / Math.max(dt, 1e-3), 1 - Math.exp(-dt * 10)); lastS = s;
+  speed = lerp(speed, Math.abs(s - lastS) / Math.max(dt, 1e-3), 1 - Math.exp(-dt * 10)); const ds = s - lastS; lastS = s;
   const moving = sm(speed, 0.1, 1.5);
   const bb = 0.5 - 0.5 * Math.cos(TAU * clock * 1.1);
 
   // 動き方：奥へ行く道とアーチは「転がる」、こちらへ来る道は「跳ねる」、谷では「大きく宙返り」
-  let lift = 0.04 * bb * (1 - moving), sq = -0.03 * (bb - 0.5) * (1 - moving), pitch = 0, wantYaw = 0, face = "idle";
+  let run = 0; let lift = 0.04 * bb * (1 - moving), sq = -0.03 * (bb - 0.5) * (1 - moving), pitch = 0, wantYaw = 0, face = "idle";
   const heading = (Math.atan2(dx, -dy) * 180) / Math.PI;
   if (piece === 2 || piece === 3) { // 1つ目のアーチを転がる（3回転）
-    const raw = 1080 * (s / CUM[2]); pitch = lerp(360 * Math.round(raw / 360), raw, moving);
-    lift += 0.1 * moving; wantYaw = heading; face = "roll";
+    run = moving; wantYaw = heading; face = "roll";
   } else if (piece === 6 || piece === 7) { // 2つ目のアーチを転がる（3回転）
-    const raw = 1080 * ((s - CUM[3]) / (CUM[5] - CUM[3])); pitch = lerp(360 * Math.round(raw / 360), raw, moving);
-    lift += 0.1 * moving; wantYaw = heading; face = "roll";
+    run = moving; wantYaw = heading; face = "roll";
   } else if (piece === 4 || piece === 8) { // こちらへ跳ねてくる
     const d = piece === 4 ? s - CUM[2] : s - CUM[5], h = Math.abs(Math.sin((Math.PI * d) / 1.75));
     lift += 0.5 * h; sq += 0.16 * Math.pow(1 - h, 5) - 0.06 * h; wantYaw = heading; face = "roll";
@@ -543,9 +566,11 @@ function tick(now) {
   if (moving < 0.2 && face === "roll" && piece !== 5) face = "idle";
   if (piece === 1) { // はじまり：空から降ってきて、はずんで着地する
     wantYaw = 0;
-    const t = (clock - readyAt) / 1.15;
+    const t = (clock - readyAt) / 1.15; if (moving < 0.2 && t > 1.1 && (t - 1.1) % 6 < 2.4) face = 'hello';
     if (t < 1 && prog < 0.03) { const e = 1 - t, b = Math.abs(Math.cos(t * Math.PI * 2.5)) * e * e; lift += 7 * b; sq += 0.12 * Math.max(0, 0.25 - b) * e; face = "roll"; }
   }
+  const rolling = tumble(dt, ds, dx, dy, Math.abs(target * SPAN - along));
+  if (rolling) { run = 0; pitch = 0; face = "roll"; sq = 0; lift = Math.max(lift, 0.2 * Math.abs(Math.sin((ball.a * 1.5 * Math.PI) / 180))); } // 三角なので、角でコトンコトンと弾む
   // マウス：止まっているときだけ、カーソルのほうを向く・近づくと手を振る・押すと跳ねる
   canHop = fine && moving < 0.25 && piece !== 5 && lift < 0.3 && !(piece === 1 && clock - readyAt < 1.4);
   const mdt = Math.max(dt, 1e-3);
@@ -587,14 +612,16 @@ function tick(now) {
   qP.setFromAxisAngle(AX.x, THREE.MathUtils.degToRad(pitch));
   spin.quaternion.copy(qY).multiply(qR).multiply(qP);
   spin.scale.set(1 + 0.5 * sq, 1 - sq, 1 + 0.5 * sq);
-  dress(face, moving);
 
+  const litNow = rings.filter((r) => r.on).length - 1, moreNow = prog > 0.71 ? 2 : prog > 0.675 ? 1 : 0; play(dt, along, litNow, moreNow); if (rolling) act.name = null;
   applyCamera(prog, mx, my, lift + deck);
+  dress(face, moving, { dt, sq, run, roll: rolling ? ball.a : -pitch, tuck: rolling || (pitch > 8 && pitch < 352) ? 1 : 0, yaw: yaw + lookYaw });
   sun.position.set(mx + 12, 22, -my + 14); sun.target.position.set(mx, 0, -my);
   const wide = sm(prog, 0.77, 0.815) * (1 - sm(prog, 0.87, 0.93));
   scene.fog.near = lerp(22, 60, wide); scene.fog.far = lerp(95, 190, wide);
 
   // つながっていく：通った所まで紐が緑になる
+  paleCord.visible = prog > 0.062; // 立っている間は、足の間に紐が見えないようにする
   cordGeo.setDrawRange(0, Math.max(0, Math.floor((s / TOTAL) * SEGS)) * PER);
   lively.forEach((sh, i) => {
     const on = s > CUM[2] + (LEG - sh.y) - 1.2;
@@ -689,7 +716,6 @@ function tick(now) {
   ui.dawn.style.opacity = String(1 - sm(prog, 0.08, 0.3));
   ui.dusk.style.opacity = String(sm(prog, 0.46, 0.58) * (1 - sm(prog, 0.72, 0.8)));
   const warm = 1 - sm(prog, 0.08, 0.3) + 0.8 * sm(prog, 0.46, 0.58) * (1 - sm(prog, 0.72, 0.8));
-  sun.color.setRGB(1, 0.98 - 0.05 * warm, 0.94 - 0.11 * warm);
 
   // 案内の文字：スクロールに合わせて流れてきて、流れていく
   let ch = 0;
@@ -715,7 +741,7 @@ function tick(now) {
   ui.hint.style.opacity = prog < 0.02 || prog > 0.985 ? "1" : "0"; // 最後にも「つづきがある」合図を出す
   ui.bar.style.transform = `scaleX(${along / SPAN})`;
 
-  renderer.render(scene, camera);
+  signs(dt, clock, rolling ? { x: 9, lit: -1, more: 0, biz: -1, link: act.link } : { x: along, lit: litNow, more: moreNow, biz: act.biz, link: act.link }, camera, vw, vh); ink.render(scene, camera, buddy.over);
   frames++;
   if (now - fpsT > 500) {
     const f = (frames * 1000) / (now - fpsT); ui.fps.textContent = `${Math.round(f)} fps`; frames = 0; fpsT = now;
@@ -724,7 +750,7 @@ function tick(now) {
     if (lowFps >= 5 && dprCap > 1.25 && forced === null) { dprCap = dprCap > 2 ? 2 : dprCap > 1.5 ? 1.5 : 1.25; lowFps = 0; resize(); }
   }
 }
-addEventListener("resize", () => { resize(); readScroll(); });
+addEventListener("resize", () => { if (canvas.clientWidth !== vw || canvas.clientHeight !== vh) resize(); readScroll(); });
 resize(); readScroll();
 requestAnimationFrame(tick);
 loadMascot().then(() => {

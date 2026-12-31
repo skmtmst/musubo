@@ -1,4 +1,3 @@
-import glb from "./musubon.glb";
 // 見出しを1文字ずつ立ち上げる
 document.querySelectorAll(".copy").forEach((sec) => {
   const h = sec.querySelector("h1,h2"), lines = sec.dataset.h.split("|"); let n = 0;
@@ -32,6 +31,5 @@ document.querySelectorAll(".copy").forEach((sec) => {
 if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
   document.body.classList.add("nogl"); document.getElementById("loading").hidden = true;
 } else {
-  window.__GLB = glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength);
   import("./app.js");
 }
