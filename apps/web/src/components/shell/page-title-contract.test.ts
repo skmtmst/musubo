@@ -92,7 +92,6 @@ describe('画面名は上部バーだけが持つ', () => {
       'rich-menus/edit/page.tsx',
       'rich-menus/new/page.tsx',
       'search-console/page.tsx',
-      'restaurant-test/stores/new/page.tsx',
       'booking/staff/shifts/page.tsx',
     ]
     for (const rel of moved) {

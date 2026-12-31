@@ -431,3 +431,16 @@ describe('料金の入口と役割の組合せ', () => {
     })
   }
 })
+
+it.each(['owner', 'admin', 'staff', 'viewer'] as const)('旧店舗追加は %s でも転送を妨げず、移動先で権限を確認する', (role) => {
+  signIn({ role, accountScope: 'accounts', permissionKeys: [], permissionViewKeys: [] })
+  nav.path = '/restaurant-test/stores/new'
+  gate()
+  expect(screen.getByText('一覧の中身')).toBeTruthy()
+  cleanup()
+  nav.path = '/accounts/new'
+  signIn({ role, accountScope: 'accounts', permissionKeys: [], permissionViewKeys: [] })
+  gate()
+  expect(screen.queryByText('一覧の中身')).toBeNull()
+  expect(screen.getByText('この画面を見る権限がありません')).toBeTruthy()
+})

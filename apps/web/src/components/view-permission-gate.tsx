@@ -45,7 +45,7 @@ export function warmInitialRouteStylesheets(doc: Document = document, win: Windo
 }
 // メニューに置かない既知の入口だけを列挙する。未登録の子の道筋まで許可しない。
 const SELF_SERVICE_PATHS = new Set(['/notifications', '/updates', '/support'])
-const REDIRECT_PATHS = new Set(['/restaurant-test', '/restaurant-test/stores', '/scoring', '/scoring/new'])
+const REDIRECT_PATHS = new Set(['/restaurant-test', '/restaurant-test/stores', '/restaurant-test/stores/new', '/scoring', '/scoring/new'])
 const MANAGER_PATHS = new Set([
   '/accounts', '/accounts/detail', '/accounts/handover', '/users', '/search-console',
   '/line-notifications', '/line-notifications/operator/new', '/recipes', '/recipes/clone',
@@ -96,6 +96,8 @@ function ResolvedViewPermissionGate({ children }: { children: ReactNode }) {
   const session = useSyncExternalStore(subscribeSession, readSessionSnapshot, serverSession)
   // 本人の権限が分かるまで子をマウントせず、自動下書きや読込を始めさせない。
   if (role === null) return <PagePending failed={failed} onRetry={retry} />
+
+  if (pathname === '/restaurant-test/stores/new') return <>{children}</>
 
   if (isStoreDeviceIdentity(staffIdentity)) {
     const allowedStoreDevicePath =

@@ -71,7 +71,7 @@ import RestaurantStores from './stores/page'
 import RestaurantShell from '@/v8/restaurant/booking-kit/shell'
 import { SidebarAccountMenu } from '@/components/hq/account-menu'
 import TermsV8 from '@/v8/restaurant/terms/terms'
-import StoreNewV8 from '@/v8/restaurant/store-new/store-new'
+import NewRestaurantStorePage from './stores/new/page'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
 
 beforeEach(() => {
@@ -144,11 +144,7 @@ describe('飲食店向けHQと店舗追加動線', () => {
     expect(state.crumbs.some((list) => list.some((c) => c.label === '店舗を追加' && c.href === '/restaurant-test/stores/new'))).toBe(true)
     cleanup()
 
-    render(React.createElement(StoreNewV8))
-    expect(state.pageTitles).toContain('店舗を追加')
-    expect(await screen.findByRole('region', { name: '利用規約' })).toBeTruthy()
-    expect(document.body.textContent).not.toContain('チャネルアクセストークン（長期）')
-    expect(document.body.textContent).not.toContain('ベーシックIDを入力')
-    expect(document.body.textContent).not.toContain('一意制約')
+    NewRestaurantStorePage()
+    expect(state.redirect).toHaveBeenLastCalledWith('/accounts/new')
   })
 })

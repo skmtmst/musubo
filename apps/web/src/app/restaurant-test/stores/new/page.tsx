@@ -1,7 +1,6 @@
-'use client'
-
-import StoreNewV8 from '@/v8/restaurant/store-new/store-new'
+import { redirect } from 'next/navigation'
+import { legacyRouteDestination } from '@/lib/canonical-route'
 
 export default function NewRestaurantStorePage() {
-  return <StoreNewV8 />
+  redirect(legacyRouteDestination('/restaurant-test/stores/new'))
 }
