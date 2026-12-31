@@ -2524,4 +2524,4 @@
 - [サロンカルテの保存・削除の土台](release-log/unreleased/0000-kenta-salon-charts.md)
 - [イベント枠の日時検査と自動検査の安定化・失敗記録を強化した反映履歴](release-log/unreleased/732-kenta-train-server-1230.md) — 反映履歴、確認 2026-12-30。
 
-- [カルテの保存と保管の整合性の反映履歴](release-log/unreleased/0000-kenta-salon-chart-save-consistency.md)
+- [回数券の店頭付与の修正](release-log/unreleased/740-kenta-pass-grant.md)

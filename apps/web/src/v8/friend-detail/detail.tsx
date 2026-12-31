@@ -1,4 +1,5 @@
 'use client'
+import { FRIEND_PASSES_TAB_LABEL } from '@/lib/friend-detail-labels'
 
 import CopyTextButton from '@/components/shared/copy-text-button'
 import { Suspense, useEffect, useRef, useState } from 'react'
@@ -74,7 +75,7 @@ export const FRIEND_DETAIL_TABS = [
   { key: 'info', label: '情報欄' },
   { key: 'forms', label: '回答フォーム' },
   { key: 'scenario', label: '配信・シナリオ' },
-  { key: 'orders', label: '回数券・月謝' },
+  { key: 'orders', label: FRIEND_PASSES_TAB_LABEL },
   { key: 'reminders', label: 'リマインダ' },
   { key: 'actions', label: 'アクション' },
   { key: 'miles', label: 'マイル' },
@@ -229,7 +230,7 @@ function FriendDetailV8Inner() {
   ].filter(Boolean).join('\n')
   const copyDraft = protectedCopy ? <CopyTextButton value={protectedCopy} variant="secondary" size="standard" label="下書きをコピーする" aria-label="下書きをコピーする" /> : null
   if (!data.loading && data.loadForbidden) {
-    // 403 は見つからない案内より先に分ける（監査 228-003）。押しても直らないので再試行は出さない。
+    // 403 は見つからない案内より先に分ける（監査 228-003）。
     return <TargetMissing kind="error" title="この友だちを見る権限がありません" onRetry={() => void data.loadFriend()} description={`${forbiddenMessageForRole(staffRole, 'store', { error: data.loadForbiddenError })}${protectedCopy ? ' 書きかけの内容が残っています。読み込み直すと書きかけは消えます。先にコピーしてください。' : ''}`} backHref="/friends" backLabel="友だち一覧へ戻る" actionLayout="row" action={copyDraft ? <>{copyDraft}<Button variant="secondary" onClick={() => void data.loadFriend()}>もう一度読み込む</Button><Button variant="secondary" href="/friends">友だち一覧へ戻る</Button></> : undefined} />
   }
   if (!data.loading && (data.friendMissing || (!data.error && !friend))) {
