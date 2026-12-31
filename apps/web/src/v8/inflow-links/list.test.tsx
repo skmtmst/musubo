@@ -28,6 +28,8 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(''),
 }))
 
+const visibilityState = vi.hoisted(()=>({status:'idle',features:null as Record<string,boolean>|null}))
+vi.mock('@/lib/use-feature-visibility',()=>({useFeatureVisibility:()=>({...visibilityState,enabled:(key:string)=>visibilityState.features?.[key]===true})}))
 const account = vi.hoisted(() => ({ id: null as string | null }))
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({ selectedAccountId: account.id, accounts: [], loading: false }),
@@ -76,6 +78,7 @@ let root: Root
 let host: HTMLDivElement
 
 beforeEach(() => {
+  visibilityState.status='idle';visibilityState.features=null
   account.id = null
   flushListUrlState()
   window.history.replaceState(null, '', '/inflow-links')
@@ -677,4 +680,27 @@ it('計測記録のない有効経路の状態欄に受付中を表示する', a
   expect(row.textContent).toContain('受付中')
   expect(row.textContent).not.toContain('計測済')
   expect(row.querySelector('[title="受付しています。流入の計測記録はまだありません。"]')).toBeTruthy()
+})
+
+it.each([403,500])('流入集計の%sを機能オフと通信失敗に分ける',async status=>{
+ const original=globalThis.fetch
+ vi.stubGlobal('fetch',async(input:RequestInfo|URL,init?:RequestInit)=>{
+  if(new URL(String(input)).pathname==='/api/analytics/ref-summary')return new Response(JSON.stringify({code:status===403?'FEATURE_DISABLED':'INTERNAL_ERROR',featureId:'analytics'}),{status,headers:{'Content-Type':'application/json'}})
+  return original(input,init)
+ })
+ await render()
+ await waitFor(()=>expect(host.textContent).toContain(status===403?'分析の機能がオフです':'読み込めませんでした'))
+})
+
+it('分析がオフと確認済みの時は集計を呼ばない',async()=>{
+ visibilityState.status='ready';visibilityState.features={analytics:false}
+ const original=globalThis.fetch
+ const summary=vi.fn()
+ vi.stubGlobal('fetch',async(input:RequestInfo|URL,init?:RequestInit)=>{
+  if(new URL(String(input)).pathname==='/api/analytics/ref-summary')summary()
+  return original(input,init)
+ })
+ await render()
+ await waitFor(()=>expect(host.textContent).toContain('分析の機能がオフです'))
+ expect(summary).not.toHaveBeenCalled()
 })

@@ -9,7 +9,7 @@ import Notice from '@/components/shared/notice'
 import { RowMenu } from '@/components/shared/row-actions'
 import StatusBadge from '@/components/shared/status-badge'
 import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
-import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
+import { ListLeadCell, ListLeadTh } from '@/components/shared/list-lead'
 import { useListBulk } from '@/components/shared/use-list-bulk'
 import { bulkFailureReason } from '@/components/shared/bulk-run-dialog'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -129,18 +129,7 @@ function CouponTable({ items, canMutate, lockedReason, onEdit, onDelete, reload,
   })
   return <>
     <DataTable aria-label="クーポン一覧">
-      {/* 左はしは共通の幅。ほかの列は前の重み（全体に対する割合）のまま、名前が残りを取る。 */}
-      <colgroup>
-        <ListLeadCol />
-        <col />
-        <col style={{ width: '18.52%' }} />
-        <col style={{ width: '14.81%' }} />
-        <col style={{ width: '11.11%' }} />
-        <col style={{ width: '11.11%' }} />
-        <col style={{ width: '14.81%' }} />
-        <col style={{ width: '3.7%' }} />
-      </colgroup>
-      <thead><TableHeadRow><ListLeadTh selection={bulk.pageSelection} /><Th>クーポン名</Th><Th>タイプ</Th><Th>使える期間</Th><Th>配った数</Th><Th>使われた数</Th><Th>状態</Th>
+      <thead><TableHeadRow><ListLeadTh selection={bulk.pageSelection} /><Th>クーポン名</Th><Th collapseAt="narrow">タイプ</Th><Th>使える期間</Th><Th collapseAt="narrow">配った数</Th><Th collapseAt="narrow">使われた数</Th><Th>状態</Th>
         <Th columnKind="menu" aria-label="操作" /></TableHeadRow></thead>
       <tbody>{items.map(item => {
         const stat = stats[item.id], status = couponStatus(item, stat), words = COUPON_STATUS_WORDS[status], type = couponTypeLabel(item)
@@ -148,10 +137,10 @@ function CouponTable({ items, canMutate, lockedReason, onEdit, onDelete, reload,
         return <Tr key={item.id} selected={bulk.isSelected(item.id) || undefined}>
           <ListLeadCell selection={bulk.rowSelection(item)} />
           <Td>{canMutate ? <Link className={styles.nameLink} href={`/coupons/edit?id=${encodeURIComponent(item.id)}`}><TruncatedText value={item.name} /></Link> : <TruncatedText value={item.name} />}</Td>
-          <Td>{type ? <StatusBadge tone="info">{type}</StatusBadge> : '—'}</Td>
+          <Td collapseAt="narrow">{type ? <StatusBadge tone="info">{type}</StatusBadge> : '—'}</Td>
           <Td><TruncatedText value={couponPeriod(item) || '—'} /></Td>
-          <Td>{couponCount(item, stat?.receivedCount, '人')}</Td>
-          <Td>{couponCount(item, stat?.usedCount, '回')}</Td>
+          <Td collapseAt="narrow">{couponCount(item, stat?.receivedCount, '人')}</Td>
+          <Td collapseAt="narrow">{couponCount(item, stat?.usedCount, '回')}</Td>
           <Td><StatusBadge tone={words.tone}>{words.label}</StatusBadge></Td>
           <Td columnKind="menu"><RowMenu label={`${item.name}の操作`} items={[
             { id: 'edit', label: '編集する', disabled: !canMutate, lockedReason, onSelect: () => { if (canMutate) onEdit(item) } },
