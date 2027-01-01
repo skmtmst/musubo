@@ -177,6 +177,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
 
 import StyleDashboard from './style-dashboard'
 import { jstToday } from './date-range'
+import { reservationBoardApi } from '@/lib/api/helpers/reservation-board'
 
 const metric = (value: number, unit = '件') => ({
   value,
@@ -382,6 +383,18 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
     expect(state.search).toBe('view=floor')
     React.act(() => { state.search = ''; rerenderHarness?.() })
     await waitFor(() => expect(pressed('盤（時間×卓）')).toBe('true'))
+  })
+
+  it('座席表は1枚目の階から開き、階を選ぶとその階の卓に替わる', async () => {
+    const floorOf = (id: string, name: string, tableId: string) => ({ id, name, storeId: 'store-1', width: 600, height: 400, version: 1, outline: [], fixtures: [], tables: [{ id: tableId, x: 80, y: 80, width: 90, height: 80, rotation: 0, shape: 'rectangle' }] })
+    vi.mocked(reservationBoardApi.floors).mockResolvedValue({ data: [floorOf('f1', '1階', 'first'), floorOf('f2', '2階', 'second')] } as never)
+    state.search = 'view=floor'
+    render(<StyleDashboard style="restaurant" />)
+    const floors = await screen.findByRole('group', { name: '階・エリア' })
+    const drawn = (id: string) => within(screen.getByRole('region', { name: '座席表の表示範囲' })).queryAllByRole('button', { name: new RegExp(id) }).length > 0
+    expect([drawn('first'), drawn('second')]).toEqual([true, false])
+    fireEvent.click(within(floors).getByRole('button', { name: '2階' }))
+    expect([drawn('first'), drawn('second')]).toEqual([false, true])
   })
 
   it('URL の ?view=list は端末に覚えた盤より優先し、ほかの表示の指定（?view=board）も覚えた一覧より優先する', async () => {

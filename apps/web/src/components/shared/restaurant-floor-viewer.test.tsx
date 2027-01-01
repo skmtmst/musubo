@@ -28,6 +28,12 @@ it('卓が1つだけでも座席・卓管理の最初の表示より大きく広
  const one = { ...floor, tables: [floor.tables[0]] }
  expect(floorViewGeometry(one, 2000, 2000, initialFloorView).scale).toBeCloseTo(604 / initialFloorViewport(one).size)
 })
+it('枠より図が小さい時は、卓と入口の集まりを枠の真ん中に置く', () => {
+ const one = { ...floor, fixtures: [{ id: 'door', kind: 'entrance' as const, x: 80, y: 200, width: 100, height: 40 }], tables: [floor.tables[0]] }
+ const g = floorViewGeometry(one, 2000, 1500, initialFloorView)
+ expect(g.x + g.width / 2).toBeCloseTo(130)
+ expect(g.y + g.height / 2).toBeCloseTo(160)
+})
 it('壁際の卓に部屋の外周の線を重ねず、卓の位置・向き・形・椅子は座席・卓管理と同じに描く', () => {
  const wall = { ...floor, tables: [{ ...floor.tables[0], x: 0, y: 0, maxCapacity: 4 }, { ...floor.tables[1], x: 300, y: 120, rotation: 45, maxCapacity: 2 }] }
  const shapes = () => [...document.querySelectorAll('svg[role="group"] > g[role="button"]')].filter(g => g.querySelector('title')?.textContent?.includes('人卓')).map(g => [g.getAttribute('transform'), ...[...g.querySelectorAll('rect.' + styles.chair + ', :scope > rect')].map(r => ['x', 'y', 'width', 'height', 'rx', 'transform'].map(a => r.getAttribute(a)).join())])
