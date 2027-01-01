@@ -121,9 +121,12 @@ export default function RouteSettingsForm({ route, candidates, candidatesStatus,
   const rules = useEntryRules(accountId)
   const [rulesChanged, setRulesChanged] = useState(false)
   const nameOf = (list: Array<{ id: string; name: string }>, id: string | null) => id ? list.find((item) => item.id === id)?.name ?? '名前を確認できません' : null
+  // いま選んでいる物が候補に無い時も、名前を出して選んだまま残す。
+  const messages = route.introTemplateId && !candidates.templates.some((item) => item.id === route.introTemplateId)
+    ? [{ id: route.introTemplateId, name: route.introTemplateName ?? '名前を確認できません' }, ...candidates.templates] : candidates.templates
   const delivery = !route.isActive ? ['受付を止めているので、このURLからは何も届きません。'] : deliveryLines(
     rules.state === 'ready' ? entrySelections(rules.rules, route.id) : null, form.runAccountFriendAddScenarios,
-    { message: nameOf(candidates.templates, form.introTemplateId), scenario: nameOf(candidates.scenarios, form.scenarioId), coupon: form.couponEnabled })
+    { message: nameOf(messages, form.introTemplateId), scenario: nameOf(candidates.scenarios, form.scenarioId), coupon: form.couponEnabled })
 
   const change = (next: Partial<RouteSettings>, field?: FieldId) => {
     setForm((current) => ({ ...current, ...next }))
@@ -234,7 +237,7 @@ export default function RouteSettingsForm({ route, candidates, candidatesStatus,
             <Field label="最初のメッセージ" optional>
               <SaveErrorField names={['introTemplateId', 'intro_template_id']}><EntitySelect {...picker} id="route-message" kind="template" aria-label="最初のメッセージ" value={form.introTemplateId ?? ''}
                 onChange={(value) => change({ introTemplateId: value || null })}
-                options={candidates.templates.map((template) => ({ ...entityOptionMetadata(template), value: template.id, label: template.name }))} /></SaveErrorField>
+                options={messages.map((template) => ({ ...entityOptionMetadata(template), value: template.id, label: template.name }))} /></SaveErrorField>
             </Field>
             <Field label="始めるシナリオ" optional>
               <SaveErrorField names={['scenarioId', 'scenario_id']}><EntitySelect {...picker} id="route-scenario" kind="scenario" aria-label="始めるシナリオ" value={form.scenarioId ?? ''}

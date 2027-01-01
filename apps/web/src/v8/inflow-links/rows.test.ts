@@ -60,6 +60,12 @@ it('集計を取得できない経路は追加ありにも追加なしにも含�
 })
 
 
+it('「届くもの」の最初のメッセージは、保存先が返した名前で出す', () => {
+  const [named, unknown] = buildRows([route({ introTemplateId: 'm1', introTemplateName: 'ようこそ' }), route({ id: 'er-2', refCode: 'r2', introTemplateId: 'm2', introTemplateName: null })], [], null)
+  expect(deliveredLines(named, { template: named.introTemplateName ?? undefined }, null)[0]).toContain('最初のメッセージ：ようこそ')
+  expect(deliveredLines(unknown, { template: unknown.introTemplateName ?? undefined }, null)[0]).toContain('最初のメッセージ：名前を確認できません')
+})
+
 describe('受付と計測の状態表示', () => {
   it('計測記録のない有効経路は受付中、停止経路は停止中になる', () => {
     const [active, stopped] = buildRows([route({}), route({ id: 'er-2', refCode: 'r2', isActive: false })], [], null)

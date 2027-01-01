@@ -73,6 +73,8 @@ export type RouteRow = {
   scenarioId: string | null
   /** 友だちになった直後に送るテンプレート（entry_route のみ）。WEB033。 */
   introTemplateId: string | null
+  /** 保存先が返す名前。読めない時は null。 */
+  introTemplateName?: string | null
   /** 読み取った人にクーポンを渡すか（entry_route のみ）。 */
   couponEnabled: boolean
   /** entry_route のみ意味を持つ（並走／上書き）。他は null。 */
@@ -109,6 +111,7 @@ export function buildRows(
       tagId: r.tagId,
       scenarioId: r.scenarioId,
       introTemplateId: r.introTemplateId ?? null,
+      introTemplateName: r.introTemplateName ?? null,
       couponEnabled: r.couponEnabled ?? false,
       runAccountFriendAddScenarios: r.runAccountFriendAddScenarios,
       isActive: r.isActive,

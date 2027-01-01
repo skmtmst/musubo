@@ -5,7 +5,7 @@ import { contentExcerpt } from '@/lib/broadcast-summary'
 
 import RouteNameField from '../name-field'
 import Checkbox from '@/components/shared/checkbox'
-import { ENTRY_DELIVERY_TITLE, NOTHING_DELIVERED_MESSAGE, RUN_COMMON_LABEL, RUN_COMMON_NOTE, deliversNothing } from '../route-form'
+import { ENTRY_DELIVERY_TITLE, NOTHING_DELIVERED_MESSAGE, RUN_COMMON_LABEL, RUN_COMMON_NOTE, deliversNothing, firstMessageTemplates } from '../route-form'
 
 import { PreviewFirst } from '@/components/templates/preview-first'
 import FolderSelect from '@/components/shared/folder-select'
@@ -211,7 +211,7 @@ function InflowCreate() {
     }
     const tagsRequest = arrive(api.tags.list(accountParams), 'tag', (value) => { if (value.success) setTags(value.data) })
     const scenariosRequest = arrive(api.scenarios.list(accountParams), 'scenario', (value) => { if (value.success) setScenarios(value.data) })
-    const templatesRequest = arrive(api.templates.list(undefined, selectedAccountId ?? undefined), 'template', (value) => { if (value.success) setTemplates(value.data as unknown as Template[]) })
+    const templatesRequest = arrive(api.templates.list(undefined, selectedAccountId ?? undefined), 'template', (value) => { if (value.success) setTemplates(firstMessageTemplates(value.data as unknown as Array<Template & { publishedVersion?: number; question?: unknown }>)) })
     /* 追加先のグループ・タグのまとまり・フォルダも、届いたものから並べる。 */
     const receive = <T extends { success: boolean }>(request: Promise<T>, apply: (value: T) => void) => {
       void Promise.allSettled([request]).then(([result]) => {
@@ -475,7 +475,7 @@ function InflowCreate() {
       mine: afterAdd(tagName, introTemplate?.name ?? null, scenarioName),
       saved: afterAdd(
         conflict.tagId ? resolveCandidate(conflict.tagId, tagNames, '') : null,
-        conflict.introTemplateId ? resolveCandidate(conflict.introTemplateId, templateNames, '') : null,
+        conflict.introTemplateId ? conflict.introTemplateName ?? resolveCandidate(conflict.introTemplateId, templateNames, '') : null,
         conflict.scenarioId ? resolveCandidate(conflict.scenarioId, scenarioNames, '') : null,
       ),
     },

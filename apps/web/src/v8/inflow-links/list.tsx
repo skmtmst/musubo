@@ -63,6 +63,7 @@ import { ROUTE_CONFLICT_REASON, isRouteVersionConflict, useRouteConflict } from 
 import { CONFLICT_TEXT } from '@/components/shared/save-conflict'
 import StatusBadge from '@/components/shared/status-badge'
 import QrDialog, { referralUrl, type QrRoute } from './qr-dialog';
+import { firstMessageTemplates, type MessageTemplate } from './route-form';
 import { buildRows, deliveredLines, deliveredTo, isRefSummaryData, isUnconfigured, matchesFilter, routeStatus, shouldShowRow, sortRows, type RefSummaryData, type RouteFilter, type RouteRow, type RouteSort, type TrackedLinkRow } from './rows';
 import styles from './list.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -81,13 +82,6 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
  * データの口と判断は今の一覧（app/inflow-links/page.tsx の InflowLinksPageInner）と同じ。
  * 動きの一覧は同じ場所の BEHAVIOR.md。
  */
-
-interface MessageTemplate {
-  id: string
-  name: string
-  messageType: string
-  messageContent: string
-}
 
 /** フォルダの「未分類」。空文字は「すべて」なので別の値にする。 */
 const UNCATEGORIZED = '__uncategorized__'
@@ -330,7 +324,7 @@ export default function InflowListV8({
           ? api.scenarios.list(candidateParams)
           : Promise.resolve({ success: false as const, data: [] as Scenario[] }),
         featureAllowed('templates')
-          ? api.messageTemplates.list()
+          ? api.templates.list(undefined, accountAtRequest ?? undefined)
           : Promise.resolve({ success: false as const, data: [] as MessageTemplate[] }),
         api.tags.list(candidateParams),
       ])
@@ -339,7 +333,7 @@ export default function InflowListV8({
       // 形の違う返事（古い Worker など）で行の描画ごと落ちないよう、配列のときだけ受け取る。
       if (p.success && Array.isArray(p.data)) setPools(p.data)
       if (s.success && Array.isArray(s.data)) setScenarios(s.data)
-      if (t.success && Array.isArray(t.data)) setTemplates(t.data)
+      if (t.success && Array.isArray(t.data)) setTemplates(firstMessageTemplates(t.data))
       if (tagRes.success && Array.isArray(tagRes.data)) setTags(tagRes.data)
       if (p.success && Array.isArray(p.data)) {
         // プール→所属アカウントは1回でまとめて取る。
@@ -744,9 +738,8 @@ export default function InflowListV8({
                 const tag = tags.find((t) => t.id === r.tagId)
                 const editTarget = r.source === 'entry_route' ? routes.find((e) => e.id === r.entryRouteId) ?? null : null
                 const status = routeStatus(r)
-                const introTemplate = r.introTemplateId ? templates.find((t) => t.id === r.introTemplateId) : undefined
                 const rowRules = r.entryRouteId ? rulesFor(r.entryRouteId) : null
-                const [deliveredFirst, deliveredSecond] = deliveredLines(r, { scenario: sc?.name, tag: tag?.name, template: introTemplate?.name }, rowRules)
+                const [deliveredFirst, deliveredSecond] = deliveredLines(r, { scenario: sc?.name, tag: tag?.name, template: r.introTemplateName ?? undefined }, rowRules)
                 const menuItems = rowMenuItems(r)
                 const menuLabel = `「${r.name}」の操作`
                 const nameNode = r.source === 'entry_route' && r.entryRouteId ? (

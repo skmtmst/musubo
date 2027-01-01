@@ -7,7 +7,14 @@ export interface MessageTemplate {
   name: string
   messageType: string
   messageContent: string
+  /** 公開版の番号。0 はまだ公開していない。 */
+  publishedVersion?: number
+  question?: unknown
 }
+
+/** 「最初のメッセージ」に選べる物だけ。未公開と質問は保存先も断る。 */
+export const firstMessageTemplates = <T extends Pick<MessageTemplate, 'publishedVersion' | 'question'>>(rows: T[]): T[] =>
+  rows.filter((row) => (row.publishedVersion ?? 1) > 0 && !row.question)
 
 export interface RouteCandidates {
   tags: Tag[]

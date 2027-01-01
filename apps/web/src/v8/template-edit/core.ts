@@ -34,7 +34,7 @@ export function isTemplateDetailData(data: unknown): data is TemplateDetailData 
   if (usedBy === undefined || usedBy === null) return true
   if (typeof usedBy !== 'object') return false
   const lists = usedBy as Record<string, unknown>
-  for (const key of ['broadcasts', 'reminderEnrollments'] as const) {
+  for (const key of ['broadcasts', 'reminderEnrollments', 'entryRoutes'] as const) {
     const value = lists[key]
     if (value !== undefined && !Array.isArray(value)) return false
   }
@@ -177,6 +177,11 @@ export function templateUsageEntries(usedBy: TemplateUsedBy): Array<{ key: strin
       key: `tracked-link-${usage.id}`,
       href: `/inflow-links/detail?id=${encodeURIComponent(usage.id)}`,
       label: `友だち追加URL「${usage.name}」`,
+    })),
+    ...(usedBy.entryRoutes ?? []).map((usage) => ({
+      key: `entry-route-${usage.id}`,
+      href: `/inflow-links/detail?id=${encodeURIComponent(usage.id)}`,
+      label: `友だち追加URL「${usage.name}」の最初のメッセージ`,
     })),
   ]
 }

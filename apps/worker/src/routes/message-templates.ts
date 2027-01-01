@@ -98,6 +98,10 @@ messageTemplates.put('/api/message-templates/:id', requireRole('owner', 'admin')
     }
 
 
+    if (body.messageContent !== undefined && !body.messageContent) {
+      return inputError(c, { success: false, error: '本文を入力してください' }, 400, ["messageContent"]);
+    }
+
     const existing = await getMessageTemplateById(c.env.DB, c.req.param('id'));
     if (!existing) return c.json({ success: false, error: 'Not found' }, 404);
     const effectiveType = body.messageType ?? existing.message_type;

@@ -12,7 +12,7 @@
 
 ## 呼ぶ口（今の一覧と同じ）
 - 行：`GET /api/entry-routes?account_id=`・`api.entryRouteGenres.list()`・`GET /api/analytics/ref-summary?lineAccountId=`・`api.trackedLinks.list()`
-- 補助（行を待たせない）：`api.pools.list`（multi_store_hierarchy が有効のときだけ）・`api.pools.listAccounts`・`api.scenarios.list`・`api.messageTemplates.list`・`api.tags.list`（切られている機能は呼ばない）
+- 補助（行を待たせない）：`api.pools.list`（multi_store_hierarchy が有効のときだけ）・`api.pools.listAccounts`・`api.scenarios.list`・`api.templates.list`（未登録の流入を登録する窓の候補。行に出す名前は経路の `introTemplateName`）・`api.tags.list`（切られている機能は呼ばない）
 - 数の帯の4枚目：`api.adPlatforms.list(accountId)`（有効なものの数と名前）。アカウントを替えた時だけ空に戻して読み直す。一覧の読み直しでは消さず、前のアカウントの遅い返事は捨てる
 - 役割：`本人情報の共通読取（useStaffRole / loadStaffIdentity）`（`useStaffRole`）。owner／admin 以外は閲覧のみ。ただし「流入」（`/inflow-links`）を任された staff は、経路の作る・編集・止める／再開ができる（口の `requireEntryRouteManagement` と同じ。監査 WEB034）。フォルダの追加・名前の変更・完全削除は owner／admin だけ
 - 受付の停止・再開（行の「…」）・まとめて操作：`api.entryRoutes.update(id, { isActive })`／`{ genre }`。どれも読んだ時の版（`expectedUpdatedAt`）を添える。ほかの人が先に変えていたら、止める確認は窓の中の帯、再開は知らせの［最新を読み込む］、まとめて操作は結果の行で伝え、上書きしない
@@ -56,6 +56,7 @@
 - 経路：`api.entryRoutes.get(id)`。補助：`list()`（別リンクの候補）・`api.entryRouteGenres.list()`（フォルダ）
 - 数：`api.entryRoutes.funnel(id)`。友だち：`GET /api/analytics/ref/:refCode`。注文の合計：`api.entryRoutes.orderSummary(refCode)`、明細は `ref-orders.tsx`
 - 選ぶ欄の候補は経路のアカウントの物だけ（`api.tags.list`・`api.scenarios.list`・`api.templates.list`）。`api.pools.list` は multi_store_hierarchy が有効のときだけ
+- 「最初のメッセージ」の候補は、公開ずみで質問でないテンプレートだけ。選んでいる物が候補に無い時は `introTemplateName` の名前で出し、選んだまま残す。保存先も同じ条件で断り、`introTemplateId` の欄に理由を出す
 - それぞれ別に読み、失敗した所だけ「—」と読み直しを出す。0 とは出さない。別の経路へ移ったあとに届いた答えは捨てる
 
 ## 設定（`detail-form.tsx`）

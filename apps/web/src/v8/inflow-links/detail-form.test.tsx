@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EntryRoute, Tag, TrafficPool } from '@line-crm/shared'
 import { ApiError } from '@/lib/api'
 import RouteSettingsForm from './detail-form'
-import type { RouteCandidates } from './route-form'
+import { firstMessageTemplates, type RouteCandidates } from './route-form'
 
 const net = vi.hoisted(() => ({ update: vi.fn(), get: vi.fn(), available: vi.fn(), accounts: vi.fn(), changed: vi.fn(), lock: '' }))
 vi.mock('@/lib/api', async original => {
@@ -89,6 +89,31 @@ describe('保存は1回で全部', () => {
     fireEvent.click(within(await screen.findByRole('option', { name: '未分類' })).getByRole('button'))
     await save()
     expect(net.update).toHaveBeenCalledWith('route-1', expect.objectContaining({ genre: null }))
+  })
+
+  it('最初のメッセージは選んだテンプレートの ID で送る', async () => {
+    const templates = [{ id: 'tpl-1', name: 'ようこそ', messageType: 'text', messageContent: 'こんにちは' }]
+    render(<Host candidates={{ templates }} />)
+    fireEvent.click(screen.getByRole('button', { name: '最初のメッセージ' }))
+    const picker = await screen.findByRole('dialog')
+    fireEvent.click(within(picker).getByRole('radio', { name: 'ようこそ' }))
+    fireEvent.click(within(picker).getByRole('button', { name: '選択する' }))
+    await save()
+    expect(net.update.mock.calls[0][1]).toMatchObject({ introTemplateId: 'tpl-1' })
+  })
+
+  it('選んでいるメッセージが候補に無くても、名前を出し、ほかの項目の保存で消さない', async () => {
+    render(<Host initial={{ ...route, introTemplateId: 'old', introTemplateName: '前の案内' }} />)
+    const box = screen.getByRole('button', { name: '最初のメッセージ' }).closest('[data-entity-picker-field]')!
+    expect(box.textContent).toContain('前の案内')
+    type('route-name', '新しい名前')
+    await save()
+    expect(net.update.mock.calls[0][1]).toMatchObject({ name: '新しい名前', introTemplateId: 'old' })
+  })
+
+  it('まだ公開していない物と質問は、最初のメッセージの候補に出さない', () => {
+    const rows = [{ id: 'ok', publishedVersion: 2, question: null }, { id: 'draft', publishedVersion: 0, question: null }, { id: 'question', publishedVersion: 1, question: { text: '？' } }]
+    expect(firstMessageTemplates(rows).map((row) => row.id)).toEqual(['ok'])
   })
 
   it('タグは「選択する」まで送らず、選択と解除を ID と null で送る', async () => {

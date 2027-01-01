@@ -523,7 +523,7 @@ describe('V8 友だち追加URLの一覧', () => {
   })
 })
 
-it.each(['/api/entry-route-genres','/api/scenarios','/api/message-templates','/api/tags'])('%sの拒否は空の候補として隠さず読み直す',async(path)=>{
+it.each(['/api/entry-route-genres','/api/scenarios','/api/templates','/api/tags'])('%sの拒否は空の候補として隠さず読み直す',async(path)=>{
  const fixtureFetch=globalThis.fetch
  let failed=true,reads=0
  vi.stubGlobal('fetch',async(input:RequestInfo|URL,init?:RequestInit)=>{

@@ -543,6 +543,8 @@ export {
   createMessageTemplate, deleteMessageTemplate, getCarouselTapCounts, getCarouselTapTotals, getMessageTemplateById, hasCarouselTap,
   listMessageTemplates, recordCarouselTap, updateMessageTemplate,
 } from './message-templates';
+export { getFirstMessageSource } from './entry-first-message';
+export type { FirstMessageSource } from './entry-first-message';
 export type {
   CarouselTapCount, CreateMessageTemplateInput, MessageTemplate, UpdateMessageTemplateInput,
 } from './message-templates';

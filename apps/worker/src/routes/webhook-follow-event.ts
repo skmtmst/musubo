@@ -2,6 +2,7 @@ import { logger } from '@line-crm/shared/server';
 import { logWebhookStepFailure } from './webhook-analytics.js';
 
 import { sendEntryRouteCoupon } from '../services/entry-route-coupon.js';
+import { buildFirstMessage, logFirstMessage, notifyFirstMessageUnavailable, type FirstMessage } from '../services/entry-first-message.js';
 
 import type { WorkflowExecution } from '../services/workflow-execution.js';
 
@@ -9,7 +10,7 @@ import { LineClient } from '@line-crm/line-sdk';
 
 import type { WebhookEvent } from '@line-crm/line-sdk';
 
-import { upsertFriend, getScenarios, enrollFriendInScenario, jstNow, getEntryRouteByRefCode, getMessageTemplateById, getFriendAddScenarioIds, canContinueOlderFollow, getFollowSendStop, recordFriendAddEvent, captureFriendAddEventAttribution, markFriendAddEventRouting, claimFriendAddSendRight, touchFriendAddSendClaim, recordFriendAddDelivery, releaseFriendAddSendRight, toJstString } from '@line-crm/db';
+import { upsertFriend, getScenarios, enrollFriendInScenario, jstNow, getEntryRouteByRefCode, getFriendAddScenarioIds, canContinueOlderFollow, getFollowSendStop, recordFriendAddEvent, captureFriendAddEventAttribution, markFriendAddEventRouting, claimFriendAddSendRight, touchFriendAddSendClaim, recordFriendAddDelivery, releaseFriendAddSendRight, toJstString } from '@line-crm/db';
 import type { EntryRoute, FollowSendStop, Friend } from '@line-crm/db';
 
 
@@ -609,27 +610,27 @@ export async function handleFollowEvent(
 
       if (referralRoute.intro_template_id && await holdSendRight({ external: true })) {
         try {
-          const template = await getMessageTemplateById(db, referralRoute.intro_template_id);
-          if (template) {
-            // 紹介リンクの案内文にも {{var.*}} を書ける。消えた共通情報は
-            // 空文字にせず止め、解決できるものは送信時点の値へ置き換える。
-            const { expandSendCommonVars } = await import('../services/interpolation-context.js');
-            const introContent = await expandSendCommonVars(
-              db, template.message_content,
-              { kind: 'notification', id: referralRoute.id },
-              { lineAccountId, friendId: friend.id, messageType: template.message_type },
-            );
-            const message = buildMessage(template.message_type, introContent);
-            try {
-              await lineClient.pushMessage(userId, [message], sendRetryKey(`referral-intro:${referralRoute.id}`));
-            } catch (pushErr) {
-              // 4xx は届いていない。それ以外は届いたかもしれない（送達不明）。
-              noteSendOutcome(classifyFollowSendFailure(pushErr));
-              throw pushErr;
-            }
-            noteSendOutcome('delivered');
-            logger.log("routes_webhook_log");
+          const to = { lineAccountId, friendId: friend.id, workerUrl };
+          let firstMessage: FirstMessage;
+          try {
+            firstMessage = await buildFirstMessage(db, { id: referralRoute.id, intro_template_id: referralRoute.intro_template_id }, to);
+          } catch (error) {
+            noteSendOutcome('failed');
+            await notifyFirstMessageUnavailable(db, referralRoute.id, lineAccountId);
+            throw error;
           }
+          try {
+            await lineClient.pushMessage(userId, firstMessage.messages, sendRetryKey(`referral-intro:${referralRoute.id}`));
+          } catch (pushErr) {
+            // 4xx は届いていない。それ以外は届いたかもしれない（送達不明）。
+            noteSendOutcome(classifyFollowSendFailure(pushErr));
+            throw pushErr;
+          }
+          noteSendOutcome('delivered');
+          friendAddDeliveryCount += 1;
+          await noteDelivered();
+          await logFirstMessage(db, firstMessage, to);
+          logger.log("routes_webhook_log");
         } catch (err) {
           logWebhookStepFailure('referral_intro_push', err, lineAccountId, event);
         }
