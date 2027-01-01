@@ -46,7 +46,7 @@ it('質問の前文だけを書き換え、質問文と照合用の選択肢を�
 it('来店フォローは上のボタン列に［差し込む］を並べて本文枠の下には行を置かず、対象のお店と予約用の利用先で候補を取得する', async () => {
   function Host() {
     const [bubbles, setBubbles] = useState<BroadcastBubble[]>([{ id: 'body-a', type: 'text', content: { text: 'ご来店ありがとうございます' } }])
-    return <><FollowupMessageEditor accountId="shop-a" storeName="見本のお店" bubbles={bubbles} onChange={setBubbles} /><output data-testid="saved">{JSON.stringify(bubbles)}</output></>
+    return <><FollowupMessageEditor trigger="post_visit" sources={{ reviewUrl: null, couponsOff: false }} featureOff={() => false} onFeatureBlocked={() => {}} accountId="shop-a" storeName="見本のお店" bubbles={bubbles} onChange={setBubbles} /><output data-testid="saved">{JSON.stringify(bubbles)}</output></>
   }
   const { container } = render(<Host />)
   const tplBtn = screen.getByRole('button', { name: 'テンプレートから選択する' })
