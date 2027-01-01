@@ -654,7 +654,7 @@ export default function InflowListV8({
     : entryRules.state === 'loading' ? '読み込んでいます' : entryRules.state === 'disabled' ? '決まりの機能がオフです' : entryRules.state === 'forbidden' ? '見る権限がありません' : '読み込めませんでした'
   const commonReaches = rulesFor(null)?.reaches
   const commonRow = (
-    <Tr className={styles.commonRow} data-table-layout="columns" data-entry-common="" href={commonOpen ? ENTRY_COMMON_PATH : undefined}>
+    <Tr highlighted data-table-layout="columns" data-entry-common="" href={commonOpen ? ENTRY_COMMON_PATH : undefined}>
       <ListLeadCell />
       <Td grow data-list-name-cell>
         {commonOpen ? <RowNameLink href={ENTRY_COMMON_PATH}><TruncatedText value={ENTRY_COMMON_NAME} /></RowNameLink>

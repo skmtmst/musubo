@@ -57,10 +57,10 @@ import { canEnableRule, overlapNotesFor } from './overlap'
 import { formatNumber } from '@/lib/format'
 
 /** 詳細の画面の右の欄で、1つの項目だけを変える時の範囲。 */
-export type RulePart = 'who' | 'when' | 'condition' | 'message' | 'actions' | 'resend'
-const PART_STEP: Record<RulePart, Step> = { who: 'routes', when: 'routes', condition: 'routes', message: 'message', actions: 'actions', resend: 'message' }
+export type RulePart = 'who' | 'when' | 'condition' | 'greeting' | 'actions' | 'resend'
+const partStep = (part: RulePart): Step => part === 'actions' ? 'actions' : ['who', 'when', 'condition'].includes(part) ? 'routes' : 'message'
 const PART_TITLE: Record<RulePart, string> = {
-  who: 'だれに', when: '期間・曜日・時間', condition: '対象をしぼる', message: '最初に送るもの', actions: 'あわせて行うこと', resend: '同じ人に何度も送らない',
+  who: 'だれに', when: '期間・曜日・時間', condition: '対象をしぼる', greeting: '最初に送るもの', actions: 'あわせて行うこと', resend: '同じ人に何度も送らない',
 }
 
 export type RulePanel = {
@@ -100,7 +100,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
   const role = useStaffRole()
   const canEdit = canManageRole(role)
   const requestedStep = searchParams.get('step') as Step | null
-  const [panelStep, setPanelStep] = useState<Step>(panel ? PART_STEP[panel.part] : 'basic')
+  const [panelStep, setPanelStep] = useState<Step>(panel ? partStep(panel.part) : 'basic')
   const step: Step = panel ? panelStep : STEPS.some((item) => item.key === requestedStep) ? requestedStep! : 'basic'
   usePageTitle('初回案内を作る', !panel)
   /* 一覧へは上の帯のパンくずで戻る。 */
@@ -294,7 +294,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
 
   const showFieldError = (problem: { step: Step; message: string }) => {
     setError('')
-    if (panel && (problem.step !== PART_STEP[panel.part] || !['message', 'who'].includes(panel.part))) {
+    if (panel && (problem.step !== partStep(panel.part) || !['greeting', 'who'].includes(panel.part))) {
       setError(`${problem.message}「${STEPS.find((item) => item.key === problem.step)?.label}」から直せます。`)
       return
     }
@@ -747,7 +747,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
         busy={saving || enabling}
         onClose={panel.onClose}
         footer={!canEdit ? <Button onClick={panel.onClose}>閉じる</Button> : checking ? <>
-          <Button disabled={saving || enabling} onClick={() => setPanelStep(PART_STEP[panel.part])}>戻る</Button>
+          <Button disabled={saving || enabling} onClick={() => setPanelStep(partStep(panel.part))}>戻る</Button>
           <Button variant="primary" disabled={!canEnable} busy={enabling} busyLabel="有効化中…"
             title={!testOk ? 'テストで判定が通るまで、有効にはできません' : !overlapOk ? '確認の直しを終えてから有効にできます' : undefined}
             onClick={() => enableRule()}><Power size={16} aria-hidden="true" />有効にする</Button>
@@ -767,7 +767,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
           {!canEdit ? null : rule.status === 'published'
             ? <Notice tone="warn" message="保存するか次へ進むと、この決まりは下書きになります。「有効にする」を押すまで、直す前の内容も届きません。" />
             : <Notice tone="warn" message="この決まりは、いま動いていません。「有効にする」を押すと届き始めます。" />}
-          {step === PART_STEP[panel.part] && panel.part === 'who' ? <>
+          {step === partStep(panel.part) && panel.part === 'who' ? <>
             <BasicStep rule={rule} setRule={setRule} definition={definition} setDefinition={setDefinition} options={options} canEdit={canEdit} isExisting />
             {rule.isFallback ? null : <RoutesStep rule={rule} definition={definition} setDefinition={setDefinition} options={options} routeUses={routeUses} toggleRoute={toggleRoute} canEdit={canEdit}
               showConditions={false} routeError={fieldError?.step === 'routes' ? fieldError.message : undefined} />}
@@ -777,7 +777,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
             <ScheduleCard {...fields} />
           </> : null}
           {!checking && panel.part === 'condition' ? <Card variant="form" gap="normal" aria-label="対象をしぼる"><CardHeader size="stacked" title="対象をしぼる" meta="空のままなら、全員に送ります。" /><FriendConditionFields {...fields} tags={options.tags} /></Card> : null}
-          {!checking && panel.part === 'message' ? <MessageStep accountId={selectedAccountId} tokenNames={tokenNames} definition={definition} setDefinition={setDefinition} friendKind={rule.friendKind} scenarios={options.scenarios} canEdit={canEdit}
+          {!checking && panel.part === 'greeting' ? <MessageStep accountId={selectedAccountId} tokenNames={tokenNames} definition={definition} setDefinition={setDefinition} friendKind={rule.friendKind} scenarios={options.scenarios} canEdit={canEdit}
             messageOnly scenarioError={fieldError?.step === 'message' ? fieldError.message : undefined} /> : null}
           {!checking && panel.part === 'actions' ? <ActionsStep definition={definition} setDefinition={setDefinition} options={options} canEdit={canEdit} /> : null}
           {!checking && panel.part === 'resend' ? <ResendCard {...fields} /> : null}

@@ -13,4 +13,3 @@
 .ruleName > :first-child { min-width: 0; }
 .links { display: flex; flex-wrap: wrap; gap: var(--polish-space-field); }
 .choices { display: flex; flex-direction: column; gap: var(--polish-space-row); width: 100%; }
-.choice { display: flex; align-items: center; gap: var(--polish-space-field); padding: var(--space-12); border-radius: var(--radius-control); box-shadow: inset 0 0 0 1px var(--color-hairline); }

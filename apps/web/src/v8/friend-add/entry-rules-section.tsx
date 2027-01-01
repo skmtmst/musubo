@@ -25,7 +25,7 @@ import type { useEntryRules } from './use-entry-rules'
 import styles from './entry-rules-section.module.css'
 
 const PART_LABEL: Record<RulePart, string> = {
-  message: 'あいさつ・シナリオ', who: 'だれに', when: '期間・曜日・時間', condition: '対象をしぼる', actions: 'あわせて行うこと', resend: '同じ人に何度も送らない',
+  greeting: 'あいさつ・シナリオ', who: 'だれに', when: '期間・曜日・時間', condition: '対象をしぼる', actions: 'あわせて行うこと', resend: '同じ人に何度も送らない',
 }
 const PARTS = Object.keys(PART_LABEL) as RulePart[]
 
@@ -66,7 +66,7 @@ export function EntryRulesSection({ entryId, rules, runsCommon = true, divided =
   const all = ENTRY_KINDS.flatMap((kind) => shownRules(selections[kind]))
   const read = (part: RulePart) => (rule: FriendAddRule): string => {
     switch (part) {
-      case 'message': return ruleMessage(rule) ?? '届きません'
+      case 'greeting': return ruleMessage(rule) ?? '届きません'
       case 'who': return rule.isFallback ? '受け皿' : rule.definition.allRoutes ? '共通の決まり' : 'この入口の決まり'
       case 'when': return ruleScheduleText(rule)
       case 'condition': return ruleConditionText(rule, options.tags)
@@ -74,7 +74,7 @@ export function EntryRulesSection({ entryId, rules, runsCommon = true, divided =
       case 'resend': return ruleResendText(rule)
     }
   }
-  const value = (part: RulePart): string => part === 'message' ? entryMessageText(selections)
+  const value = (part: RulePart): string => part === 'greeting' ? entryMessageText(selections)
     : part === 'who' && usesOnlyCommon(selections) ? 'はじめての人・戻ってきた人' : combinedText(selections, read(part))
   const newHref = (kind: FriendAddRuleKind) => `${ENTRY_RULES_PATH}?view=new&kind=${kind}&route=${encodeURIComponent(entryId ?? 'all')}`
   const openRule = (rule: FriendAddRule) => `${ENTRY_RULES_PATH}?view=edit&id=${encodeURIComponent(rule.id)}`
@@ -157,10 +157,10 @@ export function EntryRulesSection({ entryId, rules, runsCommon = true, divided =
         {choosing ? (
           <div className={styles.choices}>
             {all.map((rule) => (
-              <div key={rule.id} className={styles.choice}>
+              <div key={rule.id} className={styles.rule}>
                 <div className={styles.ruleText}>
                   <div className={styles.ruleName}><TruncatedText value={`${ENTRY_KIND_LABEL[rule.friendKind]}：${rule.name}`} /></div>
-                  <p className={styles.note}>いま：{read(choosing === 'who' ? 'message' : choosing)(rule)}</p>
+                  <p className={styles.note}>いま：{read(choosing === 'who' ? 'greeting' : choosing)(rule)}</p>
                   <p className={styles.note}>{sharedRuleNotice(rule, entryId, options.routes) ?? 'この入口だけで使う決まりです。'}</p>
                 </div>
                 <Button aria-label={`${ENTRY_KIND_LABEL[rule.friendKind]}の「${rule.name}」を変える`} onClick={() => { setChoosing(null); setEditing({ rule, part: choosing }) }}>変える</Button>
