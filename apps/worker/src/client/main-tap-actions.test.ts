@@ -69,6 +69,18 @@ test('クーポンQRも未フォローなら友だち追加へ進み、追加前
   expect(couponMount).not.toHaveBeenCalled();
 });
 
+const shoppingMount = vi.hoisted(() => vi.fn());
+vi.mock('./shopping/main.js', () => ({ mountShopping: shoppingMount }));
+test.each(['', '&paid=attempt-1'])('リッチメニューのショッピングと、お支払いの後の戻り先（%s）は、ショッピングの画面を開く', async paid => {
+  shoppingMount.mockClear();
+  window.history.replaceState(null, '', `/?liffId=store-id&page=shopping${paid}`);
+  vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url.startsWith('/api/liff/config') ? configResponse() : Response.json({ success: true, data: {} }))));
+  await import('./main.js');
+  await vi.waitFor(() => expect(shoppingMount).toHaveBeenCalledOnce());
+  expect(shoppingMount.mock.calls[0][1]).toMatchObject({ liffId: 'store-id', lineUserId: 'friend', idToken: 'id-token' });
+  expect(window.location.search).toContain(`page=shopping${paid}`);
+});
+
 const restaurantMount = vi.hoisted(() => vi.fn());
 vi.mock('./restaurant/main.js', () => ({ mountRestaurant: restaurantMount }));
 
