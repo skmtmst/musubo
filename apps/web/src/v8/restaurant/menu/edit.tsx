@@ -67,7 +67,7 @@ import styles from './edit.module.css'
  * 「受ける人数」は今のデータに無いので置かない（口待ち）。所要時間を保存する。
  */
 
-type Period = '' | 'lunch' | 'dinner' | 'both'
+type Period = 'lunch' | 'dinner' | 'both'
 type Draft = { category: string; duration: string; kind: 'course' | 'a_la_carte'; name: string; price: string; period: Period; effectiveAt: string; allergens: string[]; description: string; imageMediaId: string | null; photos: RestaurantCoursePhoto[]; status: 'draft' | 'active' }
 const LIST_HREF = '/restaurant-test/menu'
 const COURSE_DURATION_MINUTES = Array.from({ length: 12 }, (_, index) => (index + 1) * 30)
@@ -82,11 +82,11 @@ function periodLabel(periods: string[]): string {
   return periods.map((period) => (period === 'lunch' ? 'ランチ' : 'ディナー')).join('・') || emptyValue('unknown')
 }
 function draftOf(item: RestaurantMenuItem | null): Draft {
-  if (!item) return { category: '', duration: '', kind: 'course', name: '', price: '', period: '', effectiveAt: '', allergens: [], description: '', imageMediaId: null, photos: [], status: 'draft' }
+  if (!item) return { category: '', duration: '', kind: 'course', name: '', price: '', period: 'both', effectiveAt: '', allergens: [], description: '', imageMediaId: null, photos: [], status: 'draft' }
   const periods = storedStringList(item.service_periods_json)
   return {
     category: item.category ?? '', duration: item.duration_minutes == null ? '' : String(item.duration_minutes), kind: item.kind, name: item.name, price: String(item.price),
-    period: periods.length > 1 ? 'both' : periods[0] === 'lunch' || periods[0] === 'dinner' ? periods[0] : '',
+    period: periods.length > 1 ? 'both' : periods[0] === 'lunch' || periods[0] === 'dinner' ? periods[0] : 'both',
     effectiveAt: '', allergens: storedStringList(item.allergens_json), description: item.description ?? '', imageMediaId: item.image_media_id ?? null, photos: readRestaurantCoursePhotos(item.photo_gallery_json, item.image_media_id), status: item.status === 'draft' ? 'draft' : 'active',
   }
 }
@@ -102,7 +102,7 @@ function restoreCourseDraft(key: string | null, baseline: Draft): Draft {
     name: text('name'), category: text('category', 20), price: text('price', 15), duration: text('duration', 10), description: text('description'),
     allergens: Array.isArray(input.allergens) ? allergyValues(JSON.stringify(input.allergens)) : baseline.allergens, effectiveAt: text('effectiveAt', 25),
     kind: input.kind === 'a_la_carte' ? input.kind : 'course',
-    period: input.period === 'lunch' || input.period === 'dinner' || input.period === 'both' ? input.period : '',
+    period: input.period === 'lunch' || input.period === 'dinner' ? input.period : 'both',
     status: input.status === 'active' ? 'active' : 'draft',
     photos, imageMediaId: photos[0]?.mediaId ?? (typeof input.imageMediaId === 'string' ? input.imageMediaId : null),
   }
@@ -233,11 +233,15 @@ function MenuEditBody() {
   const fields = useFormErrors()
   fields.define('name', course ? 'コースの名前' : 'メニューの名前', () => (draft.name.trim() ? null : '名前を入力してください。'), { required: true })
   fields.define('price', course ? '1名の値段' : '値段', () => (draft.price !== '' ? null : '値段を入力してください。'), { required: true })
+  // 分類が無いと、お酒をデリバリーから外せない。
+  const categoryRequired = !course && deliveryOn
+  fields.define('category', '分類', () => (!categoryRequired || draft.category ? null : '分類を選んでください。'), { required: categoryRequired })
   fields.define('duration', '所要時間', () => (!course || draft.duration !== '' ? null : '所要時間を入力してください。'), { required: course })
   const missingReason = courseSaved ? null : missingInputsReason([
     { label: course ? 'コースの名前' : 'メニューの名前', value: draft.name },
     { label: course ? '1名の値段' : '値段', value: draft.price },
     ...(course ? [{ label: '所要時間', value: draft.duration }] : []),
+    ...(categoryRequired ? [{ label: '分類', value: draft.category }] : []),
   ])
   const formatReason = priceError ? '値段を確認してください。' : course && draft.duration !== '' && durationError ? durationError : undefined
   const saveBlockedReason = courseSaved ? '保存済みです' : !guideCanSave ? 'ガイドの「次へ」で保存の手順に進んでください。' : missingReason ? formatReason : saveDisabledReason
@@ -297,7 +301,7 @@ function MenuEditBody() {
         : (editing && draft.imageMediaId === (editing.image_media_id ?? null) ? {} : { imageMediaId: draft.imageMediaId })),
       effectiveAt: draft.effectiveAt ? datetimeLocalJstToUtcIso(draft.effectiveAt) : null,
       allergens: draft.allergens,
-      servicePeriods: draft.period === 'both' ? ['lunch', 'dinner'] : draft.period ? [draft.period] : [],
+      servicePeriods: draft.period === 'both' ? ['lunch', 'dinner'] : [draft.period],
     }
     try {
       if (editing) {
@@ -420,14 +424,14 @@ function MenuEditBody() {
             </div> : null
   /* 必須の判定はそのまま。空のコースは予約の候補に出ないことを、選ぶまで知らせる。 */
   const durationMissingNotice = course && draft.duration === '' ? <Notice tone="warn">{COURSE_DURATION_BOOKING_REASON}</Notice> : null
-  const periodField = <Field label="出す時間帯">
+  const periodField = <Field label="出す時間帯" required>
                 <SaveErrorField names={['period', 'draft.period']}><Select aria-label="提供時間" size="full" value={draft.period}
-                  onChange={(value) => setDraft({ ...draft, period: value === 'lunch' || value === 'dinner' || value === 'both' ? value : '' })}
-                  options={[{ value: '', label: '提供時間帯を選ぶ' }, { value: 'lunch', label: 'ランチ' }, { value: 'dinner', label: 'ディナー' }, { value: 'both', label: 'ランチ・ディナー' }]} /></SaveErrorField>
+                  onChange={(value) => setDraft({ ...draft, period: value === 'lunch' || value === 'dinner' ? value : 'both' })}
+                  options={[{ value: 'lunch', label: 'ランチ' }, { value: 'dinner', label: 'ディナー' }, { value: 'both', label: 'ランチ・ディナー' }]} /></SaveErrorField>
               </Field>
 
   const publishStatusField = !editing || draftItem ? <div data-guide-anchor="menu.status" data-guide-ready>
-            <Field label="保存する状態" help="下書きは、お客さまに見せるメニューには出ません。内容を確かめてから公開できます。">
+            <Field label="保存する状態" required help="下書きは、お客さまに見せるメニューには出ません。内容を確かめてから公開できます。">
               <SaveErrorField names={['status', 'draft.status']}><Select aria-label="保存する状態" size="full" value={draft.status} disabled={publishedAfterPartialSave} onChange={(value) => { if (publishedAfterPartialSave) return; setDraft({ ...draft, status: value === 'active' ? 'active' : 'draft' }) }} options={[{ value: 'draft', label: '下書き' }, { value: 'active', label: '公開' }]} /></SaveErrorField>
             </Field>
             {publishedAfterPartialSave ? <p className="text-body" role="status">メニューは公開済みです（下書きには戻せません）。公開を止めるには一覧の「…」から［停止］を選んでください。</p> : null}
@@ -467,7 +471,13 @@ function MenuEditBody() {
         {canEdit ? (<>
           <Card variant="form" gap="normal">
             <CardHeader size="stacked" title="基本" />
-            {publishStatusField}
+            {/* 種類で下の欄が変わるので、いちばん先に選ぶ。 */}
+            <SettingsFormRow layout="columns" columns={2}>
+              <Field label="種類" required>
+                <SaveErrorField names={['kind', 'draft.kind']}><Select aria-label="種類" size="full" value={draft.kind} onChange={(value) => setDraft({ ...draft, kind: value === 'a_la_carte' ? 'a_la_carte' : 'course' })} options={[{ value: 'course', label: 'コース' }, { value: 'a_la_carte', label: '単品' }]} /></SaveErrorField>
+              </Field>
+              {publishStatusField}
+            </SettingsFormRow>
             <SettingsFormRow layout="columns" columns={3}>
               <div data-guide-anchor="menu.name" data-guide-ready={nameValid || undefined}>
                 <Field label={course ? 'コースの名前' : 'メニューの名前'} htmlFor="rs-menu-name" required error={fields.error('name') ?? undefined}>
@@ -490,10 +500,7 @@ function MenuEditBody() {
             }} /> : null}
           <Card variant="form" gap="normal">
             <SettingsFormRow layout="columns" columns={3}>
-              <Field label="種類" required>
-                <SaveErrorField names={['kind', 'draft.kind']}><Select aria-label="種類" size="full" value={draft.kind} onChange={(value) => setDraft({ ...draft, kind: value === 'a_la_carte' ? 'a_la_carte' : 'course' })} options={[{ value: 'course', label: 'コース' }, { value: 'a_la_carte', label: '単品' }]} /></SaveErrorField>
-              </Field>
-              {!course && deliveryOn ? <Field label="分類" note="デリバリーの画面で、料理を分けて出します"><SaveErrorField names={['category', 'draft.category']}><Select aria-label="分類" size="full" value={draft.category} onChange={(value) => setDraft({ ...draft, category: value })} options={[{ value: '', label: '選んでいません' }, ...MENU_CATEGORIES.map((value) => ({ value, label: value }))]} /></SaveErrorField></Field> : null}
+              {!course && deliveryOn ? <Field label="分類" required error={fields.error('category') ?? undefined} note="デリバリーの画面で、料理を分けて出します。お酒はデリバリーに出しません"><SaveErrorField names={['category', 'draft.category']}><span {...fields.bind('category')}><Select aria-label="分類" size="full" value={draft.category} onChange={(value) => setDraft({ ...draft, category: value })} options={[{ value: '', label: '分類を選ぶ', disabled: true }, ...MENU_CATEGORIES.map((value) => ({ value, label: value }))]} /></span></SaveErrorField></Field> : null}
               {periodField}
 
               <Field label={editing ? '新しい価格の開始日時' : '価格の開始日時'} htmlFor="rs-menu-effective">
