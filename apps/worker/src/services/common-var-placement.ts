@@ -16,7 +16,7 @@ const LINK_START = /(?<![a-z0-9])(?:[a-z][a-z0-9+.-]*:\/\/|mailto:|www\.|(?:[a-z
 const BRACKETS = [['（', '）'], ['［', '］'], ['〈', '〉'], ['《', '》'], ['〔', '〕'], ['(', ')'], ['[', ']']] as const;
 
 /** 文字の終わりが、リンクの途中かどうか。迷う所は途中とみなし、リンクの中身を変えない。 */
-function endsInsideLink(text: string): boolean {
+export function endsInsideLink(text: string): boolean {
   const last = text.split(LINK_BREAK).at(-1) ?? '';
   const start = last.search(LINK_START);
   if (start < 0) return false;

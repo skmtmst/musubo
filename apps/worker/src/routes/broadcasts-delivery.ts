@@ -35,6 +35,7 @@ import { getLineAccountById } from '@line-crm/db';
 import { isOperationCapabilityStopped } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { resolveLineToken } from '../services/line-token.js';
+import { tapExtrasErrorBody, tapExtrasProblem } from '../features/broadcasts/broadcast-tap-extras-guard/index.js';
 
 import { hasStaffPermission } from '../middleware/role-guard.js';
 import { BROADCAST_DEFINITION_PUBLISH_KEY } from '@line-crm/shared';
@@ -174,6 +175,8 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
     }
     if(existing.correction_of_broadcast_id)approvedCorrectionCount=approvalGate.gate.recipientCount;
     const abResponse=await maybeStartAb(c,id,sendBody);if(abResponse)return abResponse;
+    const extrasProblem=tapExtrasProblem(deliveryParts(existing),existing.track_links!==0);
+    if(extrasProblem)return inputError(c,tapExtrasErrorBody(extrasProblem),400,[]);
     if(sendBody?.expectedVersion!==undefined && existing.line_account_id) {
       if(sendBody.scheduledAt!==undefined && (typeof sendBody.scheduledAt!=='string'||!Number.isFinite(Date.parse(sendBody.scheduledAt))||Date.parse(sendBody.scheduledAt)<=Date.now()))return c.json({success:false,error:'invalid_scheduled_at'},400);
       const at=typeof sendBody.scheduledAt==='string'?sendBody.scheduledAt:new Date().toISOString();
@@ -720,6 +723,9 @@ export const post__api_broadcasts_id_send_segment_3 = async (c: Context<Env, "/a
       error: `Unsupported broadcast variables: ${unsupported.map((v) => `{{${v}}}`).join(', ')}`,
     }, 400, ["messageContent"]);
   }
+
+  const extrasProblem = tapExtrasProblem(segmentParts, existing.track_links !== 0);
+  if (extrasProblem) return inputError(c, tapExtrasErrorBody(extrasProblem), 400, []);
 
   if (listInterpolations(combinedMessageContent(segmentParts)).includes('name')) {
     const { buildPublicSegmentQuery } = await import('../services/segment-query.js');

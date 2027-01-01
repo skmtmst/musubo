@@ -85,6 +85,12 @@ async function readOutboundRow(db: D1Database, key: string): Promise<OutboundRow
     .first<OutboundRow>();
 }
 
+/** 送り直しでも中身が変わらないよう、最初に送ろうとした時刻を返す。LINEが同じ鍵を見分ける24時間を過ぎていれば、いまの時刻にする。 */
+export async function outboundStartedAt(db: D1Database, key: string, now = new Date()): Promise<Date> {
+  const started = Date.parse((await readOutboundRow(db, key))?.created_at ?? '');
+  return Number.isFinite(started) && now.getTime() - started < 86_400_000 ? new Date(started) : now;
+}
+
 export function isUnsentScenarioCouponFailure(row: Pick<OutboundRow, 'status' | 'failure_code' | 'response_id' | 'completed_at'>): boolean {
   return row.status === 'failed' && row.failure_code === SCENARIO_COUPON_UNSENT_CODE
     && row.response_id === null && row.completed_at === null;
@@ -117,6 +123,8 @@ export async function reserveOutboundSend(
     lineAccountId?: string | null;
     retryInProgress: boolean;
     renewInProgressLease?: boolean;
+    /** 1通も送っていないと分かっている予約を始め直す時だけ、始め直した時刻の中身へ置き換える。 */
+    restartPayloadHash?: string;
     now: string;
   },
 ): Promise<OutboundReservation> {
@@ -172,7 +180,8 @@ export async function reserveOutboundSend(
           SET status = 'in_progress', failure_code = NULL, retryable = 0,
               next_retry_at = NULL, lease_token = ?, lease_expires_at = ?,
               attempt_count = attempt_count + 1, updated_at = ?,
-              created_at = CASE WHEN ? = 1 AND response_id IS NULL AND completed_at IS NULL THEN ? ELSE created_at END
+              created_at = CASE WHEN ? = 1 AND response_id IS NULL AND completed_at IS NULL THEN ? ELSE created_at END,
+              payload_hash = CASE WHEN ? = 1 AND response_id IS NULL AND completed_at IS NULL THEN ? ELSE payload_hash END
         WHERE idempotency_key = ?
           AND status = 'failed' AND retryable = 1
           AND failure_code IS ?
@@ -185,6 +194,8 @@ export async function reserveOutboundSend(
       args.now,
       restartWindow ? 1 : 0,
       args.now,
+      restartWindow && args.restartPayloadHash ? 1 : 0,
+      args.restartPayloadHash ?? null,
       args.key,
       row.failure_code,
       restartWindow ? 1 : 0,

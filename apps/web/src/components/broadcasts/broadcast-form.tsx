@@ -34,6 +34,7 @@ import { BroadcastBasicStep } from './broadcast-basic-step'
 import { buildBroadcastDraft,saveBroadcastDraft } from './broadcast-draft-actions'
 import { MessageButtonsSection,TITLE_MAX,VALIDATION_STEP_LABEL,bubblesError,emptyBubble,formatScheduleTime,typeLabel } from './broadcast-form-model'
 import { BroadcastMessageStep } from './broadcast-message-step'
+import { BroadcastPersonalLinkNotice } from './broadcast-personal-link-notice'
 import { runBroadcastPreflight } from './broadcast-preflight'
 import { broadcastPreflightSummary } from './broadcast-preflight-summary'
 import { BroadcastPreviewRail } from './broadcast-preview-rail'
@@ -1405,7 +1406,8 @@ export default function BroadcastForm({
         )}
         <Disclosure size="compact" title="くわしい設定" hint={[messageButtons.length ? `ボタン${formatNumber(messageButtons.length)}つ` : '', senderId ? '送る名前' : '', afterActionVersionId ? '送った後の動き' : ''].filter(Boolean).join('・') || 'ボタン・送る名前など'} detailsRef={(el) => { buttonsRef.current = el; fields.bind('buttons').ref(el) }} onBlur={fields.bind('buttons').onBlur}>
         <div className={styles.moreFields}>
-        {bubbles.some(bubble => bubble.type === 'text') ? <><SaveErrorField names={["trackLinks","track_links"]}><ToggleField checked={trackLinks} onChange={setTrackLinks}>URLを短縮してクリックを数える</ToggleField></SaveErrorField><MessageButtonsSection buttons={messageButtons} error={messageButtonsError(messageButtons, { hasLiff: Boolean(selectedAccount?.liffId) })} onChange={setMessageButtons} liffId={selectedAccount?.liffId ?? null} accountId={selectedAccountId ?? null} /></> : null}
+        {bubbles.some(bubble => bubble.type === 'text') || !trackLinks ? <SaveErrorField names={["trackLinks","track_links"]}><ToggleField checked={trackLinks} onChange={setTrackLinks}>URLを短縮してクリックを数える</ToggleField></SaveErrorField> : null}
+        {bubbles.some(bubble => bubble.type === 'text') ? <><MessageButtonsSection buttons={messageButtons} error={messageButtonsError(messageButtons, { hasLiff: Boolean(selectedAccount?.liffId) })} onChange={setMessageButtons} liffId={selectedAccount?.liffId ?? null} accountId={selectedAccountId ?? null} /></> : null}
         <SenderSelect layout="field" heading="送る名前" accountId={selectedAccountId} value={senderId} onChange={setSenderId} onResolved={setSenderInfo} preservedSender={editingDraft?.senderId&&editingDraft.sender?{id:editingDraft.senderId,...editingDraft.sender}:null} />
         <section className="rounded-card border content-card bg-canvas p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1448,6 +1450,7 @@ export default function BroadcastForm({
       </details>
     </div>
     <BroadcastLengthNotice visible={shows('message')} notice={lengthNotice} />
+    <BroadcastPersonalLinkNotice visible={shows('message') && trackLinks} content={[bubbles, messageButtons]} />
       </StepContent>
       <BroadcastPreviewRail senderName={senderInfo?.name} senderIconUrl={senderInfo?.iconUrl} reviewKey={visualQaAugustCampaign ? 'visual-example' : JSON.stringify([senderId,bubbles, ab.hasB, ab.b, messageButtons, selectedAccountId, scheduledDate, scheduledTime, sendMode, effectiveSpreadMinutes])} {...{ ab, bubbles, currentStep, messageButtons, openTestDialog, previewCloseRef, previewOpen, previewToggleRef, saving, scheduledLabel, selectedAccount, sendWhenLabel, setPreviewOpen, testBlockReason, tokenNames }} />
     </CreateColumns>

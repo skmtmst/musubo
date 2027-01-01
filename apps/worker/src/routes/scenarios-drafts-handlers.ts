@@ -1,3 +1,5 @@
+import { tapExtrasErrorBody } from '../features/broadcasts/broadcast-tap-extras-guard/index.js';
+import { scenarioTapExtrasProblem } from '../features/scenarios/scenario-tap-extras/index.js';
 import { parseQuestion } from '../features/scenarios/scenario-question/index.js';
 import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
@@ -573,6 +575,9 @@ export const post__api_scenarios_id_steps_10 = async (c: Context<Env, "/api/scen
       const { ok: _ok, ...failure } = message;
       return inputError(c, { success: false, ...failure }, 422, ["messageType","messageContent"]);
     }
+
+    const extrasProblem = body.isDraft === true || body.question ? null : scenarioTapExtrasProblem(body.messageType, body.messageContent);
+    if (extrasProblem) return inputError(c, tapExtrasErrorBody(extrasProblem), 422, ['messageContent']);
 
     const scenarioRow = await c.env.DB
       .prepare(`SELECT delivery_mode FROM scenarios WHERE id = ?`)

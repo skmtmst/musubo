@@ -219,6 +219,24 @@ it('人数0・LINE応答なし・失敗の分類を返し、生のエラー本�
  const result=await readHqBroadcastResult(f.db,await getHqBroadcastRun(f.db,tenant,run.id));expect(result.targets[0].failureReasons).toEqual([{code:'delivery_unknown',label:'LINEの応答なし（届いたか確認が必要）',count:1,retryable:false}]);
  f.raw.exec('DELETE FROM broadcast_send_claims;DELETE FROM friends;');const preflight=await preflightHqBroadcast(f.db,run);expect(preflight[0].blockedReasons).toContain('友だちが0人です');
 });
+it('人ごとに違うタップ先に追加処理が付いた配信は、下書きにできるが、承認の依頼・テスト・送信の前に理由を出して止める',async()=>{
+ const {updateHqApproval}=await import('../features/hq-broadcasts/hq-broadcast-approval.js'),{testHqBroadcast}=await import('../features/hq-broadcasts/hq-broadcast-details.js');
+ f.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('tr','shop1','test_recipients','[\"friend-shop1\"]')").run();
+ const area=(uri:string)=>[{id:'m',type:'rich_message' as const,content:{imageUrl:'https://image.test/map/1040',baseUrl:'https://image.test/map',baseSize:{width:1040,height:520},altText:'案内',tapAreas:[{x:0,y:0,width:100,height:100,label:'予約する',actionType:'uri',uri,tapExtras:{tagIds:[],scoreChange:5}}]}}];
+ const r=await prepareHqBroadcast(f.db,tenant,'owner',{...input,accountIds:['shop1'],messageBubbles:area('https://example.test/r?n={{name}}') as never});
+ const reason=(await preflightHqBroadcast(f.db,r))[0].blockedReasons.find(text=>text.includes('「予約する」'));
+ expect(reason).toContain('名前');
+ await expect(updateHqApproval(f.db,r as never,'owner','request',{expectedVersion:1,approverStaffId:'other'})).rejects.toMatchObject({message:reason});
+ await expect(testHqBroadcast(f.db,r as never,'owner','shop1')).rejects.toMatchObject({message:reason});
+ await expect(dispatchHqBroadcast(f.db,r,'owner',1)).rejects.toMatchObject({status:409});
+ expect(f.raw.prepare('SELECT COUNT(*) n FROM broadcasts').get()).toEqual({n:0});
+ const same=await prepareHqBroadcast(f.db,tenant,'owner',{...input,requestId:'run-2',accountIds:['shop1'],messageBubbles:area('https://example.test/r?n={{account.name}}') as never});
+ expect((await preflightHqBroadcast(f.db,same))[0].blockedReasons).toEqual([]);
+ const sent=vi.fn(async(_url:string,_init?:RequestInit)=>new Response('{}'));vi.stubGlobal('fetch',sent);
+ expect(await testHqBroadcast(f.db,same as never,'owner','shop1')).toEqual({sent:1,failed:0});
+ const body=sent.mock.calls.map(call=>String(call[1]?.body)).find(text=>text.includes('"messages"'))!;
+ expect(body).toContain('https://example.test/r?n=shop1');expect(body).not.toContain('tapExtras');
+});
 it('店の電話番号と予約ページは決定した共通キーで調べ、空なら送信を止める',async()=>{
  const b={...input,accountIds:['shop1'],messageContent:'{店の電話番号} / {予約ページ}'};const r=await prepareHqBroadcast(f.db,tenant,'owner',b);
  const check=await preflightHqBroadcast(f.db,r);expect(check[0].blockedReasons).toContain('店舗の共通情報を確認してください');

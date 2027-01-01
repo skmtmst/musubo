@@ -20,6 +20,7 @@ import type { Env } from '../worker-env.js';
 import { BROADCAST_DEFINITION_EDIT_KEY, BROADCAST_DEFINITION_PUBLISH_KEY, BROADCAST_JOB_RETRY_KEY, hasStaffAccess } from '@line-crm/shared';
 import { hasStaffPermission } from '../middleware/role-guard.js';
 import { canAccessBroadcast, BROADCAST_DRAFT_STEPS, validateMessageOptions, broadcastWriteBoundary, ACCOUNT_ACCESS_ERROR, unsupportedVariablesError, parseStoredSegmentConditions, rejectIfAudienceUnusable, rejectIfConditionInvalid, rejectIfEmptyMemberTier, recordLifecycle, serializeBroadcast, broadcastLedgerSummary, parseExpectedVersion, recordBroadcastControlAudit, queueMarkerFor, kickQueueProcessing } from './broadcasts-definition.js';
+import { tapExtrasErrorBody, tapExtrasProblem } from '../features/broadcasts/broadcast-tap-extras-guard/index.js';
 import type { Context } from 'hono';
 import { isReservationPinnedSnapshot } from '../services/common-var-snapshot.js';
 import { BroadcastCommonVarResolutionError, isCommonVarGuardError, reservationCommonVarPin, reservationPinConflictErrorBody, reservationPinErrorBody } from '../features/broadcasts/index.js';
@@ -145,7 +146,7 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
   }
 
   try {
-    parseBroadcastMessageParts({
+    const resultingParts = parseBroadcastMessageParts({
       messageType: body.messageType ?? existing.message_type,
       messageContent: body.messageContent ?? existing.message_content,
       messageBubbles: body.messageBubbles,
@@ -153,6 +154,11 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
       messageOptions: body.messageOptions,
           messageOptionsJson: existing.message_options_json,
     });
+    // 名前やフォルダだけの変更と、予約の取りやめは通す。
+    const preparesDelivery = body.saveAsDraft !== true && (Boolean(body.scheduledAt)
+      || [body.messageType, body.messageContent, body.messageBubbles, body.messageOptions, body.trackLinks].some((value) => value !== undefined));
+    const extrasProblem = preparesDelivery ? tapExtrasProblem(resultingParts, body.trackLinks ?? existing.track_links !== 0) : null;
+    if (extrasProblem) return inputError(c, tapExtrasErrorBody(extrasProblem), 400, []);
   } catch (error) { return inputError(c, { success: false, error: error instanceof Error ? error.message : '本文を確認してください' }, 400, ["messageContent"]); }
 
   if (body.messageContent !== undefined) {

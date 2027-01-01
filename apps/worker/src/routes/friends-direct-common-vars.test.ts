@@ -38,3 +38,11 @@ it('友だち直接送信の通知欄も本人値を一度だけ展開し、欠�
   expect(res.status,await res.clone().text()).toBe(200);
   expect(push).toHaveBeenCalledWith('Uf',[{type:'flex',altText:'見本 {{name}}へのご案内',contents:JSON.parse(content)}],expect.any(String));
 });
+
+it('計測しない個別送信でも、追加処理の設定はLINEへ渡さない',async()=>{
+  const app=gapApp(fixture,[friends]);
+  const bubble=(extra:object)=>({type:'bubble',body:{type:'box',layout:'vertical',contents:[{type:'button',action:{type:'uri',label:'開く',uri:'https://example.test/open',...extra}}]}});
+  const res=await gapCall(app,'/api/friends/f/messages','POST',{messageType:'flex',content:JSON.stringify(bubble({tapExtras:{tagIds:[],scoreChange:5}})),altText:'案内',trackLinks:false},'aaaaaaaa-1111-4111-8111-111111111114');
+  expect(res.status,await res.clone().text()).toBe(200);
+  expect(push).toHaveBeenCalledWith('Uf',[{type:'flex',altText:'案内',contents:bubble({})}],expect.any(String));
+});
