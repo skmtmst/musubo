@@ -145,7 +145,8 @@ test('初めからのマークの色だけを変えても、見せている言�
 })
 test('名前を書き直した時は入れた名前を保存し、次の保存でも元の名前へ戻さない', async () => {
   net.list.mockReset().mockResolvedValue({ success: true, data: [seeded] })
-  net.update.mockReset().mockResolvedValue({ success: true, data: { ...seeded, storedName: undefined, name: '完了', version: 2 } })
+  const saved = Object.fromEntries(Object.entries(seeded).filter(([key]) => key !== 'storedName'))
+  net.update.mockReset().mockResolvedValue({ success: true, data: { ...saved, name: '完了', version: 2 } })
   render(<MarkEditor markId="mark_done" />)
   fireEvent.change(await nameField(), { target: { value: '完了' } })
   const button = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
