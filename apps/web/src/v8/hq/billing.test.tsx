@@ -115,7 +115,7 @@ describe('V8 統括の請求：契約の記録が無い統括', () => {
     const band = document.querySelector('[data-template-region="stats"]')!
     expect(band.textContent).toContain('¥0')
     expect(band.textContent).toContain('1契約')
-    expect(band.textContent).toContain('稼働中 5アカウント')
+    expect(band.textContent).toContain('稼働中 5・トライアル 0')
     expect(band.textContent).toContain('0件')
     expect(band.textContent).toContain('11/01')
     expect(band.textContent).not.toContain('未取得')
