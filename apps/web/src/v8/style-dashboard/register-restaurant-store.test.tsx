@@ -7,7 +7,7 @@ const fx = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), lock: undefined as s
 vi.mock('@/components/shared/use-permission-lock-reason', () => ({ usePermissionLockReason: () => fx.lock }))
 vi.mock('@/lib/api/helpers/styles', () => ({ styleApi: fx }))
 vi.mock('@/components/shared/button', () => ({ default: ({ children, busy, lockedReason, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { busy?: boolean; lockedReason?: string }) => <button {...props} disabled={props.disabled || busy || !!lockedReason}>{children}</button> }))
-vi.mock('@/components/shared/list-state', () => ({ default: ({ title, action }: { title: string; action: ReactNode }) => <div>{title}{action}</div> }))
+vi.mock('@/components/shared/list-state', () => ({ default: ({ title, description, action }: { title: string; description?: string; action: ReactNode }) => <div>{title}<p data-testid="reason">{description}</p>{action}</div> }))
 afterEach(cleanup)
 beforeEach(() => { vi.resetAllMocks(); fx.lock = undefined; fx.get.mockResolvedValue({ success: true, data: { style: 'restaurant', version: 7 } }); fx.save.mockResolvedValue({ success: true }) })
 it('今のアカウントの使い方を保存し、連打中は重複せず、成功後は読み直す', async () => {
@@ -35,6 +35,7 @@ it('失敗を表示して再試行できる', async () => {
   render(<RegisterRestaurantStore accountId="current" role="admin" onCreated={vi.fn().mockResolvedValue(undefined)} />)
   fireEvent.click(screen.getByRole('button'))
   await screen.findByText('店舗を登録できませんでした')
+  expect(screen.getByTestId('reason').textContent).toContain('店舗の登録')
   fireEvent.click(screen.getByRole('button'))
   await screen.findByText('店舗を登録しました')
   expect(fx.save).toHaveBeenCalledTimes(2)
