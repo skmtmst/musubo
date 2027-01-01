@@ -163,7 +163,7 @@ ${siteHeader(app)}
   <div class="fb"><img src="/assets/home3d/logo.png" alt="musubo" width="157" height="24"><p>人と人を、結ぼう。</p></div>
   <nav aria-label="フッターメニュー"><a href="${app}/register">無料ではじめる</a><a href="${app}/login">ログイン</a><a href="/mihon/">スタイルごとの動画</a><a href="/contact/">お問い合わせ</a></nav>
   <nav aria-label="法務情報"><a href="/terms/">利用規約</a><a href="/privacy/">プライバシーポリシー</a><a href="/legal/">特定商取引法に基づく表記</a></nav>
-  <p class="fine">© ${new Date().getFullYear()} ${escapeHtml(config.operator.name)}　電気通信事業届出番号：${escapeHtml(config.operator.telecomFilingNumber)}<br>LINEはLINEヤフー株式会社の商標または登録商標です。musuboは同社の公式サービスではありません。</p>
+  <p class="fine">© ${new Date().getFullYear()} ${escapeHtml(config.operator.name)}　電気通信事業届出番号：<span>${escapeHtml(config.operator.telecomFilingNumber)}</span><br>LINEはLINEヤフー株式会社の商標または登録商標です。musuboは同社の公式サービスではありません。</p>
 </footer>
 </div>
 </body></html>`}`;

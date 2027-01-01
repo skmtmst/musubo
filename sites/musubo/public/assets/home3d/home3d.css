@@ -152,6 +152,7 @@ html.modal{overflow:hidden}
 .site-foot .fb p{margin:14px 0 0;font-family:"MPLUS1 HP","M PLUS 1","Hiragino Sans","Noto Sans JP",sans-serif;font-weight:800;font-size:15px;letter-spacing:.08em;color:var(--sub)}
 .site-foot nav{display:grid;gap:4px}
 .site-foot nav a{color:var(--ink);text-decoration:none;font-size:14px;min-height:36px;display:inline-flex;align-items:center}
+.site-foot :is(nav a,.fine span){white-space:nowrap}
 .site-foot nav a:hover{color:#12905C}
 .site-foot .fine{grid-column:1/-1;margin:16px 0 0;color:#7C8782;font-size:12px;line-height:1.9}
 body.nogl #below{border-top:0;margin-top:72px}
@@ -166,7 +167,7 @@ body.nogl #below{border-top:0;margin-top:72px}
   .news-row .go{width:44px;height:44px}
   .nd-top{padding:14px 14px 14px 22px;gap:14px}
   #nd-text p{font-size:15px;line-height:2;margin-top:22px}
-  .site-foot{grid-template-columns:1fr 1fr;gap:28px 24px;margin-top:72px}
+  .site-foot{grid-template-columns:1fr max-content;gap:28px 24px;margin-top:72px}
   .site-foot .fb{grid-column:1/-1}
 }
 #bar{position:fixed;left:0;right:0;top:0;height:3px;background:var(--green);transform-origin:0 50%;transform:scaleX(0);z-index:6}

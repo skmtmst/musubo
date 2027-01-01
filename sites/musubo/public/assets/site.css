@@ -819,6 +819,7 @@ body.sub .site-foot .fb img { height: 24px; width: auto; display: block; }
 body.sub .site-foot .fb p { margin: 14px 0 0; font-family: var(--face); font-weight: 800; font-size: 15px; letter-spacing: .08em; color: var(--sub); }
 body.sub .site-foot nav { display: grid; gap: 4px; }
 body.sub .site-foot nav a { color: var(--ink); font-size: 14px; min-height: 36px; display: inline-flex; align-items: center; }
+body.sub .site-foot :is(nav a, .fine span) { white-space: nowrap; }
 body.sub .site-foot nav a:hover { color: var(--green-strong); }
 body.sub .site-foot .fine { grid-column: 1 / -1; margin: 16px 0 0; color: var(--muted); font-size: 12px; line-height: 1.9; }
 body.sub .preview-note { background: var(--ink); }
@@ -833,7 +834,7 @@ body.sub :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; 
   body.sub .sub-hero { padding-top: 64px; }
   body.sub .sub-hero-card { padding-top: 44px; }
   body.sub .sub-body { padding-top: 40px; }
-  body.sub .site-foot { grid-template-columns: 1fr 1fr; gap: 28px 24px; margin-top: 72px; }
+  body.sub .site-foot { grid-template-columns: 1fr max-content; gap: 28px 24px; margin-top: 72px; }
   body.sub .site-foot .fb { grid-column: 1 / -1; }
 }
 

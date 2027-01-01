@@ -539,7 +539,7 @@ const ui = {
 let prevH = 0, prevAir = false, readyAt = 0, lowFps = 0, dprCap = 2;
 let target = 0, along = 0, prog = 0, lastS = 0, speed = 0, yaw = 0, last = performance.now(), frames = 0, fpsT = 0, clock = 0, ready = false, forced = null;
 const trackEl = document.getElementById("track");
-let reading = -1e9, covered = false; // 旅のあとの「よくある質問」が画面をおおったら、3Dは描かない
+let reading = -1e9, covered = false, drawn = -1, settle = 0; // 旅のあとの「よくある質問」が画面をおおったら、3Dは描かない
 const readScroll = () => { const j = window.__journey, max = j ? j.max() : trackEl.offsetHeight - vh, y = j ? j.y() : scrollY; target = max > 0 ? cl(y / max) : 0; covered = y > max + vh; below = max > 0 && y > max + 0.5; if (!below && canvas.style.height) fit(); if (y > max + 2) reading = performance.now(); };
 document.addEventListener("journey", () => readScroll());
 addEventListener("scroll", readScroll, { passive: true });
@@ -549,10 +549,13 @@ const angTo = (from, to) => from + ((((to - from + 180) % 360) + 360) % 360) - 1
 function tick(now) {
   if (stopped) return;
   requestAnimationFrame(tick);
-  if (ready && forced === null && !dirty && (covered || (now - reading < 160 && Math.abs(target * SPAN - along) < 0.002))) { last = now; along = target * SPAN; return; }
+  // 絵がかくれている時と下の文を読んでいる間は描かない。ただし、いまの場面を描き終えてから休む（下で読み直したり、メニューで移ったりしたあとに戻っても、古い場面を見せない）
+  const arrived = Math.abs(target * SPAN - along) < 0.002 && Math.abs(target * SPAN - drawn) < 0.002 && settle <= 0;
+  if (ready && forced === null && !dirty && arrived && (covered || now - reading < 160)) { last = now; along = target * SPAN; return; }
   const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
   if (!ready) return;
   if (forced !== null) target = forced;
+  if (covered && forced === null && Math.abs(target * SPAN - along) >= 0.002) { along = target * SPAN; settle = 45; } // かくれている間は一気に合わせ、むすぼんの向きが落ち着くまで少しだけ描く
   along += (target * SPAN - along) * (1 - Math.exp(-dt * 9)); // スクロールに、ほぼそのまま付いていく
   prog = pace(along);
   const { s, piece, u } = sAt(prog);
@@ -759,7 +762,7 @@ function tick(now) {
   ui.hint.style.opacity = prog < 0.02 || prog > 0.985 ? "1" : "0"; // 最後にも「つづきがある」合図を出す
   ui.bar.style.transform = `scaleX(${along / SPAN})`;
 
-  signs(dt, clock, rolling ? { x: 9, lit: -1, more: 0, biz: -1, link: act.link } : { x: along, lit: litNow, more: moreNow, biz: act.biz, link: act.link }, camera, vw, vh, sh); dirty = false; ink.render(scene, camera, buddy.over);
+  signs(dt, clock, rolling ? { x: 9, lit: -1, more: 0, biz: -1, link: act.link } : { x: along, lit: litNow, more: moreNow, biz: act.biz, link: act.link }, camera, vw, vh, sh); dirty = false; drawn = along; settle--; ink.render(scene, camera, buddy.over);
   frames++;
   if (now - fpsT > 500) {
     const f = (frames * 1000) / (now - fpsT); ui.fps.textContent = `${Math.round(f)} fps`; frames = 0; fpsT = now;
