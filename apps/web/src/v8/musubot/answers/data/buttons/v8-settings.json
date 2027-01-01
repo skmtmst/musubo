@@ -41,9 +41,6 @@
 {"id":"b1fbe6817e8","revision":"e1db9bd6","label":"次へ","place":"予約サイトの設定（媒体を足す窓）","what":"選んだ媒体の、リンクを入れる窓へ進みます。","after":"この窓が閉じて次の窓が開きます。まだ保存されません。"}
 ]},
 {"screens":["/settings/connections"],"buttons":[
-{"id":"bc587c11b99","revision":"075dcab1","label":"解除・くわしい設定","place":"設定の「連携」の予約サイトの窓（つながっている時）","what":"予約サイトの接続の解除や、ためたメールの扱いを決める画面を開きます。","after":"「予約サイト・グルメ媒体」の画面へ移ります。まだ解除されません。"}
-]},
-{"screens":["/settings/connections"],"buttons":[
 {"id":"bfcc0b5536b","revision":"3b7ac264","label":"もう一度読み込む","place":"設定の「連携」の行（つなぎ具合を読めない時）","what":"サービスのつなぎ具合を読み直します。","after":"読めると、「連携中」か「連携」に変わります。"},
 {"id":"ba72561c667","revision":"f7593b6a","label":"〇：連携中","place":"設定の「連携」のメール・Stripe などの行","what":"つながっているサービスの、いまの様子を見る窓を開きます。","after":"窓が開くだけです。"},
 {"id":"b6d3c4885d6","revision":"a620895f","label":"〇：連携中","place":"設定の「連携」の Instagram・Google・メール・AIなどの行","what":"つながっているサービスの設定の画面を開きます。","after":"画面が移るだけです。"},
@@ -74,7 +71,8 @@
 {"id":"bbc1924caa8","revision":"204a7eb7","label":"アプリパスワードの画面を開く／Yahoo! JAPAN の設定を開く","place":"設定の「連携」のメールの窓","what":"Gmail や Yahoo! で先に済ませる設定の画面を、新しいタブで開きます。"}
 ]},
 {"screens":["/settings/connections"],"buttons":[
-{"id":"b450baa18c8","revision":"9eff1d31","label":"設定","place":"設定の「連携」の上の道しるべ","what":"設定の画面へ移る、画面の上の道しるべです。","after":"設定の画面へ移ります。"}
+{"id":"b450baa18c8","revision":"9eff1d31","label":"設定","place":"設定の「連携」の上の道しるべ","what":"設定の画面へ移る、画面の上の道しるべです。","after":"設定の画面へ移ります。"},
+{"id":"bbd68b2ead9","revision":"46e307b5","label":"予約経路の連携を開く","place":"設定の「連携」（飲食店）","what":"食べログやホットペッパーなど、予約サイトをつなぐ画面を開きます。","after":"開くだけです。つながりは変わりません。"}
 ]},
 {"screens":["/settings/connections"],"buttons":[
 {"id":"bafbdf497b1","revision":"1e329986","label":"閉じる","place":"設定の「連携」の Shopify の窓","what":"保存せずに窓を閉じます。","after":"選び直した内容は残りません。"},
@@ -85,9 +83,6 @@
 {"id":"b829a465fc6","revision":"a0c33708","label":"Shopify で登録する","place":"設定の「連携」の Shopify の窓","what":"特定商取引法に基づく表示を登録する、Shopify の画面を開きます。","after":"登録してこの画面を開き直すと、公開できるようになります。"},
 {"id":"bc71a225b19","revision":"5b15b30f","label":"リッチメニューに置く","place":"設定の「連携」の Shopify の窓","what":"リッチメニューの画面を開きます。","after":"画面が移るだけです。ボタンの動きで「ショッピング」を選びます。"},
 {"id":"b48fd097baa","revision":"c6a10610","label":"Shopify の管理画面を開く","place":"設定の「連携」の Shopify の窓","what":"お店の Shopify の管理画面を、別の画面で開きます。","after":"商品・在庫・発送・返金は Shopify で行います。"}
-]},
-{"screens":["/settings/connections"],"buttons":[
-{"id":"bd27b469e5f","revision":"171f4f28","label":"次へ","place":"「どのお店をつなぎますか？」の窓","what":"選んだお店で、予約サイトをつなぐ手順へ進みます。","after":"つなぎ方の窓が開きます。まだつながりません。"}
 ]},
 {"screens":["/settings/connections"],"buttons":[
 {"id":"b7ea53ca04c","revision":"76b822dc","label":"解除する","place":"「Stripe の連携を解除しますか？」の窓","what":"お店の Stripe とのつなぎを外します。","after":"すぐ外れ、新しいカードのお支払いを受けられなくなります。もう一度つなぐことはできます。"},

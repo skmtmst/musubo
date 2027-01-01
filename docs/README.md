@@ -1,3 +1,4 @@
+- [検証で見つけた予約・連携・回数券・配信の画面の修正履歴](release-log/unreleased/0000-kenta-stg-findings12-0133.md)
 - [受信箱の一覧の幅と右の欄の直し](release-log/unreleased/0000-kenta-inbox-panel-0135.md)
 - [検証で見つけたスタンプ・予約・表示・タグの修正履歴](release-log/unreleased/0000-kenta-stg-findings6-0127.md)
 - [飲食店の空き案内と次回予約の修正履歴](release-log/unreleased/0000-kenta-waitlist-accept-0131.md)
