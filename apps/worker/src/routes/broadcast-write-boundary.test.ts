@@ -9,6 +9,7 @@
  */
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { Hono } from 'hono';
+import * as stepUp from '../lib/step-up.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import type { Env } from '../worker-env.js';
 import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
@@ -56,11 +57,12 @@ const scopedStaff: AuthenticatedStaff = {
   permissionKeys: ['/broadcasts'],
 };
 
-function app(staff: AuthenticatedStaff) {
+function app(staff: AuthenticatedStaff, impersonating = false) {
   const instance = new Hono<Env>();
   instance.use('*', async (c, next) => {
     c.env = { DB: sqlite.db } as Env['Bindings'];
     c.set('staff', staff);
+    if (impersonating) c.set('impersonation', {id:'fixture',tenantId:'tenant-1',mode:'write',piiRevealed:false,startedAt:'2027-01-01'});
     await next();
   });
   instance.route('/', broadcasts);
@@ -231,5 +233,32 @@ describe('配信の共通境界(N-061)', () => {
 
     const fixed = await postCreate({ ...CREATE_BODY, messageOptions: { buttons: [button({})] } });
     expect(fixed.status).toBe(201);
+  });
+});
+
+
+describe('代理操作の予約保存（実HTTP・実DB）', () => {
+  const future = '2099-01-01T00:00:00Z';
+  const request = (method:string,path:string,body:unknown,impersonating=true) => app(owner,impersonating).request(path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  test('予約作成は403で一行も増えず、下書きと通常の予約作成は通る',async()=>{
+    const count=()=>sqlite.raw.prepare('SELECT count(*) n FROM broadcasts').get();
+    const before=count();
+    expect((await request('POST','/api/broadcasts',{...CREATE_BODY,scheduledAt:future})).status).toBe(403);
+    expect(count()).toEqual(before);
+    expect((await request('POST','/api/broadcasts',{...CREATE_BODY,scheduledAt:future,saveAsDraft:true})).status).toBe(201);
+    expect((await request('POST','/api/broadcasts',{...CREATE_BODY,scheduledAt:future},false)).status).toBe(201);
+  });
+  test('日時省略でも予約を維持する更新を拒否し、下書き保存と予約解除を許す',async()=>{
+    const confirmed = vi.spyOn(stepUp, 'sensitiveStepUpSatisfied').mockResolvedValue(true);
+    seedBroadcast('reserved','acc-1','scheduled');
+    sqlite.raw.prepare('UPDATE broadcasts SET scheduled_at=? WHERE id=?').run(future,'reserved');
+    const before=sqlite.raw.prepare('SELECT * FROM broadcasts WHERE id=?').get('reserved');
+    expect((await request('PUT','/api/broadcasts/reserved',{expectedVersion:1})).status).toBe(403);
+    expect(sqlite.raw.prepare('SELECT * FROM broadcasts WHERE id=?').get('reserved')).toEqual(before);
+    expect((await request('PUT','/api/broadcasts/reserved',{expectedVersion:1,saveAsDraft:true})).status).toBe(200);
+    seedBroadcast('clear','acc-1','scheduled');
+    sqlite.raw.prepare('UPDATE broadcasts SET scheduled_at=? WHERE id=?').run(future,'clear');
+    expect((await request('PUT','/api/broadcasts/clear',{expectedVersion:1,scheduledAt:null})).status).toBe(200);
+    confirmed.mockRestore();
   });
 });
