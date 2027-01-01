@@ -31,6 +31,7 @@ import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
 import { RowMenu } from '@/components/shared/row-actions'
 import StatusBadge from '@/components/shared/status-badge'
+import ListDateTime from '@/components/shared/list-date-time'
 import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
 import { useListBulk } from '@/components/shared/use-list-bulk'
 import { bulkFailureReason } from '@/components/shared/bulk-run-dialog'
@@ -40,7 +41,7 @@ import { TextField } from '@/components/shared/text-field'
 import TruncatedText from '@/components/shared/truncated-text'
 import { ListPage } from '@/components/templates'
 import { api, type BroadcastAssetKind, type BroadcastMessageAsset } from '@/lib/api'
-import { formatNumber, formatDateTime } from '@/lib/format'
+import { formatNumber } from '@/lib/format'
 import listStyles from './list.module.css'
 import { withCreateFolder } from './folder-handoff'
 import { KIND_CARDS, excerptOf, type Template } from './list-model'
@@ -343,7 +344,7 @@ function AssetTable({ items, label, canMutate, lockedReason, onEdit, onDelete, b
       <Td>{item.status ? <StatusBadge tone={item.status === 'published' || item.status === 'published_with_draft' ? 'success' : 'neutral'}>
         {item.status === 'published_with_draft' ? '未公開の変更' : item.status === 'published' ? (item.hasDraft ? '未公開の変更' : '公開中') : item.status === 'draft' ? '下書き' : '状態を確認できません'}
       </StatusBadge> : '—'}</Td>
-      <Td><TruncatedText value={formatDateTime(item.updatedAt)} /></Td>
+      <Td><ListDateTime value={item.updatedAt} /></Td>
       <Td columnKind="menu">{canMutate ? <RowMenu label={`${item.name}の操作`} items={[
         { id: 'use', label: '一斉配信で使う', href: native ? `/broadcasts/new?templateId=${encodeURIComponent(native.id)}` : `/broadcasts/new?contentTemplateId=${encodeURIComponent(item.id)}`,
           disabled: !canMutate, lockedReason },
