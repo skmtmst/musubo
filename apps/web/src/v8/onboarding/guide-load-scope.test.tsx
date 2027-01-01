@@ -591,3 +591,64 @@ describe('進み具合に関わる保存の時だけ札を変える', () => {
     expect(screen.getByRole('button', { name: 'はじめの設定 1/5。ガイドを再開する' })).toBeTruthy()
   })
 })
+
+describe('画面を直接開いた時の前回の数', () => {
+  const previous = () => document.querySelector('[data-setup-chip="previous"]')
+  /** 一度読み終えてから、タブを開き直す（タブの控えは消え、端末の控えだけが残る）。次の答えは返らない。 */
+  async function openedBefore() {
+    render(<Shell />)
+    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    cleanup(); window.sessionStorage.clear()
+    net.gettingStarted.mockImplementation(() => new Promise(() => {}))
+  }
+
+  it('最初の答えを待つ間は同じ店の前回の数を出し、答えが届いたら新しい数にする', async () => {
+    await openedBefore()
+    let answer!: (value: unknown) => void
+    net.gettingStarted.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+    render(<Shell />)
+    expect(previous()?.textContent).toBe('はじめの設定 1/5')
+    expect(previous()?.getAttribute('aria-label')).toContain('前回の数です')
+    await waitFor(() => expect(answer).toBeTruthy())
+    await act(async () => { answer(stepsPayload(3)) })
+    await screen.findByRole('link', { name: 'はじめの設定 2/5。はじめの設定を開く' })
+    expect(previous()).toBeNull()
+  })
+
+  it('別の店・権限が変わった人・閲覧のみ・共通の控えを捨てた後は出さない', async () => {
+    await openedBefore()
+    switchTo('acc-2')
+    const other = render(<Shell />)
+    expect(previous()).toBeNull()
+    other.unmount()
+    switchTo('acc-1')
+    for (const role of ['admin', 'viewer']) {
+      nav.role = role
+      const changed = render(<Shell />)
+      expect(previous()).toBeNull()
+      changed.unmount()
+    }
+    nav.role = 'owner'
+    clearCommonCaches()
+    render(<Shell />)
+    expect(previous()).toBeNull()
+  })
+
+  it('関係する保存をしたら前回の数を捨て、開き直しても出さない', async () => {
+    await openedBefore()
+    const view = render(<Shell />)
+    expect(previous()).toBeTruthy()
+    act(() => { announceApiMutation('/api/tags', 'acc-1') })
+    expect(previous()).toBeNull()
+    view.unmount()
+    render(<Shell />)
+    expect(previous()).toBeNull()
+  })
+
+  it('読み込みに失敗した時は前回の数を残さない', async () => {
+    await openedBefore()
+    net.gettingStarted.mockRejectedValue(new Error('offline'))
+    render(<Shell />)
+    await waitFor(() => expect(previous()).toBeNull())
+  })
+})

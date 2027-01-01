@@ -57,6 +57,13 @@ export function SetupChip() {
     その店の「はじめの設定」になってしまうので、どの状態でも出さない。店の画面へ戻ればまた出る。
   */
   if (isHqShellPath(pathname)) return null
+  const previous = shared?.previousCount
+  if (!summary && previous) {
+    /* 最初の答えを待つ間だけ、同じ本人・同じ店の前回の数を出す。 */
+    const text = `はじめの設定 ${previous.done}/${previous.total}`
+    return <Link href="/getting-started" prefetch={false} className={styles.chip} data-setup-chip="previous" aria-busy="true"
+      aria-label={`${text}。前回の数です。最新を確認しています。はじめの設定を開く`}>{text}</Link>
+  }
   if (!summary || summary.total === 0) return null
   if (summary.done >= summary.total) {
     /* はじめにやることが全部済んだ飲食店は「もっと使いこなす N/M」（A08）。押すとダッシュボードのカードへ。全部済んだら出さない。 */
