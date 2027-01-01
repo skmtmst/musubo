@@ -12,8 +12,8 @@
 .main { display: flex; flex-direction: column; gap: var(--tpl-settings-content-gap); min-width: 0; }
 .rail { min-width: 0; }
 @container v8-page (max-width: 1099px) {
-  .body { flex-direction: column; gap: var(--polish-space-field); }
-  .navigation[data-settings-collapsed] + .columns { padding-top: 0; }
+  .body { flex-direction: column; }
+  .navigation[data-settings-collapsed] + .columns { padding-top: var(--polish-space-field); }
   .body > .navigation { padding-inline: var(--tpl-head-pad-side); box-sizing: border-box; }
   .columns[data-has-aside='true'] { grid-template-columns: minmax(0, 1fr); }
 }

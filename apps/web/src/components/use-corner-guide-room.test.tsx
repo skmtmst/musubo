@@ -31,7 +31,7 @@ it('案内役に届く長さの一覧だけ余白を持ち、付けた余白で�
   expect(mark()).toBe('reserved')
   window.dispatchEvent(new Event('resize'))
   expect(mark()).toBe('reserved')
-  height = 740
+  height = 750
   window.dispatchEvent(new Event('resize'))
   expect(mark()).toBe('clear')
 })

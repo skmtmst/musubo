@@ -34,7 +34,7 @@
 .main {
   min-width: 0;
   flex: 1;
-  --corner-guide-room: 88px;
+  --corner-guide-room: 80px;
   overflow: auto;
   scroll-padding-block-end: var(--guide-scroll-clearance, 0px);
   background: var(--color-board-tint);

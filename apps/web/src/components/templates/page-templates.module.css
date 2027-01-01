@@ -880,9 +880,10 @@
 :global(:root) .frame[data-page-template='create'] [data-template-region='preview']:not([data-preview-surface='plain']) { background: transparent; }
 
 @container v8-page (max-width: 1099px) {
-  /* 畳んだ目次と本文の間は、上に帯が出ている時も出ていない時も12。本文は自分の上の余白を足さない。 */
-  :global(:root) .frame[data-page-template='settings'] .settings:has(> .settingsNav [data-settings-nav='inline']) { gap: var(--polish-space-field); }
-  :global(:root) .frame[data-page-template='settings'] .settings:has(> .settingsNav [data-settings-nav='inline']) > .settingsContent { padding-top: 0; }
+  /* 畳んだ目次と本文の間は、上に帯が出ている時も出ていない時も12。本文は自分の上の余白を足さない。見た目の設定は、見本を開く段が12を持つ。 */
+  :global(:root) .frame[data-template-layout='customer-look'] .settings:has(> .settingsNav [data-settings-nav='inline']) { gap: 0; }
+  :global(:root) .frame[data-page-template='settings']:not([data-template-layout='customer-look']) .settings:has(> .settingsNav [data-settings-nav='inline']) { gap: var(--polish-space-field); }
+  :global(:root) .frame[data-page-template='settings']:not([data-template-layout='customer-look']) .settings:has(> .settingsNav [data-settings-nav='inline']) > .settingsContent { padding-top: 0; }
 }
 
 /* 知らせを挟む時も、前後の間隔は一覧の型が1か所で持つ。 */
@@ -939,7 +940,7 @@
  * 右下の案内役（むすぼん）の分の、下の余白。いちばん下まで送れば、右下の文字や「…」が案内役の上に出る。
  * 外枠（AppShell）が案内役の出る画面に印を付け、型がここで1か所だけ余白を持つ。受信箱は中の欄が別々に送るので除く。
  */
-:global([data-corner-guide]) .frame:not([data-page-template='inbox'], [data-height-mode='content']),
-:global([data-corner-guide='reserved']) .frame[data-height-mode='content'] { padding-bottom: var(--corner-guide-room); }
+:global([data-corner-guide]) .frame:not([data-page-template='inbox'], [data-height-mode='content'])::after,
+:global([data-corner-guide='reserved']) .frame[data-height-mode='content']::after { content: ''; display: block; flex: none; block-size: var(--corner-guide-room); }
 :global([data-corner-guide]) .frame:has([data-shared-part='sticky-bar']) { --corner-guide-room: 24px; }
-:global([data-corner-guide]) .frame .frame.frame { padding-bottom: 0; }
+:global([data-corner-guide]) .frame .frame.frame::after { content: none; }

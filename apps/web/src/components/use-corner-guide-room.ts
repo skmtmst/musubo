@@ -1,7 +1,7 @@
 import { useLayoutEffect, type RefObject } from 'react'
 
 /** 板の下端から、右下の案内役（むすぼん）の頭の少し上までの高さ。CSS の --corner-guide-room と同じ値。 */
-export const CORNER_GUIDE_ROOM = 88
+export const CORNER_GUIDE_ROOM = 80
 
 /**
  * 内容で高さが決まる板に、案内役の分の余白が要るか。
