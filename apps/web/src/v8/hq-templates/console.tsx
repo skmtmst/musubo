@@ -96,7 +96,7 @@ import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/comp
  * タグ・リッチメニュー・回答フォーム・シナリオのひな形編集は、入口が `DefinitionEditor` として渡す。
  */
 
-import { PAGE_TITLES, LIST_HREFS, EDIT_TITLES, MODE_LABELS } from './console-labels'
+import { PAGE_TITLES, LIST_HREFS, EDIT_TITLES, MODE_LABELS, storeListHref } from './console-labels'
 import { consoleCreateHref, consoleEntryHref, consoleListHrefKeepingType, isSameConsoleEntryInUrl, syncConsoleCreateHistory, syncConsoleEntryHistory } from './console-history'
 
 type Stage = 'saved' | 'list' | 'detail' | 'edit' | 'accounts' | 'duplicates' | 'result'
@@ -983,7 +983,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
           setTemplates(await hqTemplatesApi.list(type)); await reloadKind()
           setMessage('ひな形を複製しました。')
         }, `${type}:dup:${detail.template.id}`)}
-        onEnterAccount={(accountId) => { setSelectedAccountId(accountId); router.push('/templates') }}
+        onEnterAccount={(accountId) => { const href = storeListHref(type, detail.definition); setSelectedAccountId(accountId); router.push(href) }}
         onRemove={canEdit ? () => { setError(''); setRemove(detail.template) } : undefined}
       />
       <ConfirmDialog

@@ -31,10 +31,17 @@ let cachedOperator: StoreDeviceSelectedOperator | null | undefined = undefined
 let cachedLockReason: 'manual' | 'idle' | null | undefined = undefined
 let cachedSessionStartedAtMs: number | null | undefined = undefined
 let cachedLastActiveAtMs: number | null | undefined = undefined
+let cachedLastActiveMonoMs: number | null = null
 let cachedLastServerTouchAtMs: number | null | undefined = undefined
 let cachedPendingLogout: boolean | undefined = undefined
 let storageListenerAttached = false
 const listeners = new Set<() => void>()
+
+function readMonoNowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : 0
+}
 
 function emitChange(): void {
   for (const listener of listeners) listener()
@@ -118,9 +125,16 @@ function readStoredPendingLogout(): boolean {
 }
 
 export function syncStoreDeviceStateFromStorage(): void {
+  const prevLastActive = cachedLastActiveAtMs
+  const nextLastActive = readStoredLastActiveAt()
   cachedOperator = readStoredOperator()
   cachedLockReason = readStoredLockReason()
-  cachedLastActiveAtMs = readStoredLastActiveAt()
+  cachedLastActiveAtMs = nextLastActive
+  if (nextLastActive === null) {
+    cachedLastActiveMonoMs = null
+  } else if (prevLastActive !== nextLastActive || cachedLastActiveMonoMs === null) {
+    cachedLastActiveMonoMs = readMonoNowMs() - Math.max(0, Date.now() - nextLastActive)
+  }
   cachedLastServerTouchAtMs = readStoredLastServerTouchAt()
   cachedPendingLogout = readStoredPendingLogout()
   emitChange()
@@ -200,18 +214,39 @@ export function setStoreDeviceLockReason(next: 'manual' | 'idle' | null): void {
 
 export function getStoreDeviceLastActiveAt(): number | null {
   if (cachedLastActiveAtMs === undefined) {
-    cachedLastActiveAtMs = readStoredLastActiveAt()
+    const stored = readStoredLastActiveAt()
+    cachedLastActiveAtMs = stored
+    if (stored !== null && cachedLastActiveMonoMs === null) {
+      cachedLastActiveMonoMs = readMonoNowMs() - Math.max(0, Date.now() - stored)
+    }
   }
   return cachedLastActiveAtMs ?? null
+}
+
+/**
+ * 壁時計の差と単調増加時計（performance.now）の差の大きい方で無操作経過時間を測る。
+ * 端末の時計が過去へ戻されても30分ロックが延びず、スリープ復帰で壁時計だけ進んだ場合も即検知する。
+ */
+export function getStoreDeviceIdleElapsedMs(nowMs: number = Date.now()): number | null {
+  const lastWall = getStoreDeviceLastActiveAt()
+  if (lastWall === null) return null
+  const wallDiff = nowMs - lastWall
+  const monoDiff =
+    cachedLastActiveMonoMs !== null ? readMonoNowMs() - cachedLastActiveMonoMs : 0
+  return Math.max(0, wallDiff, monoDiff)
 }
 
 export function ensureStoreDeviceLastActiveAt(nowMs: number = Date.now()): number {
   const existing = readStoredLastActiveAt()
   if (existing !== null) {
+    if (cachedLastActiveAtMs !== existing || cachedLastActiveMonoMs === null) {
+      cachedLastActiveMonoMs = readMonoNowMs() - Math.max(0, nowMs - existing)
+    }
     cachedLastActiveAtMs = existing
     return existing
   }
   cachedLastActiveAtMs = nowMs
+  cachedLastActiveMonoMs = readMonoNowMs()
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(nowMs))
@@ -226,11 +261,18 @@ export function touchStoreDeviceLastActiveAt(
   nowMs: number = Date.now(),
   minIntervalMs: number = 1_000,
 ): void {
+  const monoNow = readMonoNowMs()
   const prev = cachedLastActiveAtMs ?? readStoredLastActiveAt()
-  if (prev !== null && nowMs >= prev && nowMs - prev < minIntervalMs) {
+  if (
+    prev !== null
+    && nowMs >= prev
+    && nowMs - prev < minIntervalMs
+    && (cachedLastActiveMonoMs === null || monoNow - cachedLastActiveMonoMs < minIntervalMs)
+  ) {
     return
   }
   cachedLastActiveAtMs = nowMs
+  cachedLastActiveMonoMs = monoNow
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(nowMs))
@@ -292,6 +334,7 @@ export function clearStoreDeviceOperatorAndLock(): void {
   cachedLockReason = null
   cachedSessionStartedAtMs = null
   cachedLastActiveAtMs = null
+  cachedLastActiveMonoMs = null
   cachedLastServerTouchAtMs = null
   cachedPendingLogout = false
   if (typeof window !== 'undefined') {

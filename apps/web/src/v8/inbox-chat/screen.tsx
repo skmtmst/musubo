@@ -590,12 +590,55 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
 
   }
 
+  const [openingOldest, setOpeningOldest] = useState(false)
+  const openingOldestRef = useRef(false)
+
+  const openChatItem = (row: (typeof chats)[number]) => {
+    if (row.channel === 'instagram') { instagram.select(row); return }
+    if (row.channel === 'email') { selectAccountEmail(row); return }
+    handleSelectChat(row.id)
+  }
+
+  const openOldestUnanswered = async () => {
+    if (openingOldestRef.current) return
+    openingOldestRef.current = true
+    setOpeningOldest(true)
+    setError('')
+    const requestAccount = selectedAccountId
+    try {
+      const res = await withRequestTimeout(api.chats.oldestUnanswered({
+        operatorId: assigneeFilter === 'all' ? undefined : assigneeFilter,
+        accountId: requestAccount || undefined,
+        q: debouncedNameQuery || undefined,
+        unreadOnly,
+        channel,
+      }))
+      if (detailAccountRef.current !== requestAccount) return
+      if (!res.success) {
+        setError('いちばん古い未返信を読み込めませんでした。時間をおいて、もう一度お試しください。')
+        return
+      }
+      if (!res.data || Array.isArray(res.data)) {
+        void loadChatsQuietly()
+        window.dispatchEvent(new Event(INBOX_READ_REFRESH_EVENT))
+        return
+      }
+      openChatItem(res.data)
+    } catch {
+      if (detailAccountRef.current === requestAccount) {
+        setError('いちばん古い未返信を読み込めませんでした。時間をおいて、もう一度お試しください。')
+      }
+    } finally {
+      openingOldestRef.current = false
+      setOpeningOldest(false)
+    }
+  }
+
   // 未選択の中央の「いちばん古い会話を開く」（ID27）。一覧の行を押した時と同じ開き方。
   const openAttentionTarget = (target: OldestAttentionTarget) => {
     if (target.kind === 'chat') {
       const row = chats.find(row => target.key ? inboxChatKey(row) === target.key : isLineChat(row) && row.id === target.id)
-      if (row?.channel === 'instagram') { instagram.select(row); return }
-      if (row?.channel === 'email') { selectAccountEmail(row); return }
+      if (row) { openChatItem(row); return }
       if (target.channel && target.channel !== 'line') { setError('会話を一覧から選び直してください。'); return }
       handleSelectChat(target.id)
       return
@@ -852,6 +895,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
           handleCancelScheduled, showTemplatePicker, setPendingPack, pendingPack, handleSendPack,
           imagePreviewOpen, sendError, pendingMessages, quickCountsNow: instagramCountsUnavailable ? null : quickCountsNow, statusCountsNow: instagramCountsUnavailable ? null : statusCountsNow, slaEnabled,
           overdueTotal: instagramCountsUnavailable ? null : overdueTotal, chats, emailItems: [], hasMoreChats, hasMoreEmails, onOpenAttentionTarget: openAttentionTarget,
+          onOpenOldestUnanswered: !slaEnabled ? () => { void openOldestUnanswered() } : undefined, openingOldest,
           unconfiguredChannel, onOpenChannelSettings: (href: string) => router.push(href),
         }} />}
 

@@ -348,6 +348,9 @@ test('未選択の中央に件数と行き先を出し、押すと最も古い�
         row('古い会話', '2026-09-01T00:00:00.000Z'),
       ] })
     }
+    if (url.pathname === '/api/chats/oldest-unanswered') {
+      return response({ success: true, data: { ...row('古い会話', '2026-09-01T00:00:00.000Z'), channel: 'line' } })
+    }
     const single = url.pathname.match(/^\/api\/chats\/([^/]+)$/)
     if (single && single[1].startsWith('chat-')) {
       const name = single[1].slice(5)
@@ -382,6 +385,10 @@ test('中央の行き先からメールも開ける（共用の開き方・ID27�
       return response({ success: true, data: { all: 1, reply: 1, overdue: 0 } })
     }
     if (url.pathname === '/api/chats') return response({ success: true, data: emailPayload(['問合せメール']).data.items.map(item => ({ ...item, channel: 'email', emailSource: 'account', lineAccountId: item.accountId, friendName: item.customerName, friendId: '', lastMessageContent: item.preview, lastMessageDirection: 'incoming' })) })
+    if (url.pathname === '/api/chats/oldest-unanswered') {
+      const item = emailPayload(['問合せメール']).data.items[0]
+      return response({ success: true, data: { ...item, channel: 'email', emailSource: 'account', lineAccountId: item.accountId, friendName: item.customerName, friendId: '', lastMessageContent: item.preview, lastMessageDirection: 'incoming' } })
+    }
     const thread = url.pathname.match(/^\/api\/account-email\/[^/]+\/threads\/([^/]+)$/)
     if (thread && !url.pathname.endsWith('/read')) {
       return response({ success: true, data: {
@@ -473,26 +480,53 @@ test('未設定のメールタブでも設定画面へ飛ばず右の欄にメ�
   expect(fixture.push).toHaveBeenCalledWith('/settings/connections?open=mail')
 })
 
-test('期限なしの一覧に未読込の続きがある時は、読み込み済み一覧から古い未返信を開く範囲を説明する', async () => {
+test('期限なしの一覧で未読込の400件超の先に最も古い未返信がある時も、サーバーから取得してその会話を開く', async () => {
   const fullPage = Array.from({ length: 200 }, (_, i) => ({
     id: `chat-${i}`, friendId: `friend-${i}`, friendName: `友だち${i}`, operatorId: 'operator-a',
     status: i === 199 ? 'unread' : 'in_progress', isUnread: i === 199,
     lastMessageAt: new Date(Date.UTC(2026, 8, 2, 0, 0) - i * 60_000).toISOString(),
     lastMessageContent: `本文${i}`, lastMessageType: 'text', lastMessageDirection: 'incoming',
   }))
+  const serverOldest = {
+    id: 'chat-450', friendId: 'friend-450', friendName: '450件目の最古の友だち', operatorId: 'operator-a',
+    channel: 'line', lineAccountId: fixture.accountId,
+    status: 'unread', isUnread: true,
+    lastMessageAt: '2026-08-01T00:00:00.000Z',
+    lastMessageContent: '一番古い未返信の本文', lastMessageType: 'text', lastMessageDirection: 'incoming',
+  }
   handler = (url) => {
     if (url.pathname === '/api/chats/quick-counts') {
       const status = url.searchParams.get('status')
       if (status === 'unread') return response({ success: true, data: { all: 5, reply: 5, overdue: 0 } })
       if (status) return response({ success: true, data: { all: 0, reply: 0, overdue: 0 } })
-      return response({ success: true, data: { all: 250, reply: 5, overdue: 2 } })
+      return response({ success: true, data: { all: 450, reply: 5, overdue: 2 } })
     }
     if (url.pathname === '/api/chats') return response({ success: true, data: fullPage })
+    if (url.pathname === '/api/chats/oldest-unanswered') return response({ success: true, data: serverOldest })
+    if (url.pathname === '/api/chats/chat-450') {
+      return response({ success: true, data: {
+        id: 'chat-450', friendId: 'friend-450', friendName: '450件目の最古の友だち', friendRealName: null, friendPictureUrl: null,
+        isAttention: false, operatorId: 'operator-a', status: 'unread', notes: null, revision: 1,
+        lastMessageAt: '2026-08-01T00:00:00.000Z', createdAt: '2026-08-01T00:00:00.000Z', total: 1,
+        messages: [{
+          id: 'm-450', direction: 'incoming', messageType: 'text', content: '一番古い未返信の本文です', isUnsent: false,
+          source: 'user', originKind: null, sentByStaffId: null, sentByStaffName: null,
+          scenarioName: null, quoted: null, createdAt: '2026-08-01T00:00:00.000Z',
+        }],
+        hasMoreMessages: false,
+      } })
+    }
     return base(url)
   }
   await act(async () => root.render(<ChatsPage />))
-  await eventually(() => expect(document.body.textContent).toContain('読み込み済みの会話の中でいちばん古い未返信を開きます'))
-  expect(document.body.textContent).toContain('さらに読み込む')
+  await eventually(() => expect(document.body.textContent).toContain('未対応 5 件・1時間以上待ち 2 件'))
+  expect(document.body.textContent).not.toContain('読み込み済みの会話の中で')
+  await click('いちばん古い会話を開く')
+  await eventually(() => expect(document.body.textContent).toContain('一番古い未返信の本文です'))
+  const oldestCall = calls.find((url) => url.pathname === '/api/chats/oldest-unanswered')
+  expect(oldestCall?.searchParams.get('lineAccountId')).toBe('account-a')
+  expect(oldestCall?.searchParams.get('channel')).toBe('all')
+  expect(calls.some((url) => url.pathname === '/api/chats/chat-199')).toBe(false)
 })
 
 // A39: 会話欄が隠れる幅でも、設定へ進める案内を一覧内に残す。

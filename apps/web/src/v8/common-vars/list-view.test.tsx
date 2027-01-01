@@ -268,16 +268,111 @@ describe('共通情報の一覧の出し方', () => {
     expect(rowNames()).toEqual(['問い合わせ先', '会社名', '臨時のお知らせ'])
   })
 
-  it('上限で切られたら黙らず、絞り込みを案内する', async () => {
-    listVars.mockResolvedValue({ success: true, data: [company], meta: { total: 250, limited: true, limit: 200 } })
+  it('上限で切られたら黙らず「一覧は全部ではありません」と「続きを読む」を案内し、未読行がある間は検索0件でも「該当なし」と言わない', async () => {
+    listVars.mockResolvedValue({
+      success: true,
+      data: [company],
+      meta: { total: 250, limited: true, limit: 200 },
+      nextCursor: { name: company.name, id: company.id },
+    })
     await render()
-    expect(host.textContent).toContain('表示は最初の200件までです。フォルダや検索で絞り込んでください。')
+    expect(host.textContent).toContain('一覧は全部ではありません（1件まで表示中／全250件）')
+    expect(findButton('続きを読む')).toBeTruthy()
+
+    // 未読の行が残っている状態で検索したとき、「条件に合う共通情報がありません（該当なし）」と断定せず続きを読む手段を出す
+    await search('未取得の項目250')
+    expect(host.textContent).toContain('読み込み済みの範囲には一致する共通情報がありません')
+    expect(host.textContent).not.toContain('条件に合う共通情報がありません')
+
+    listVars.mockResolvedValueOnce({
+      success: true,
+      data: [{ ...notice, id: 'v-250', name: '未取得の項目250', varKey: 'item_250' }],
+      meta: { total: 250, limited: false, limit: 200 },
+      nextCursor: null,
+    })
+    await click(button('続きを読む'))
+    expect(rowNames()).toEqual(['未取得の項目250'])
+    expect(host.textContent).not.toContain('一覧は全部ではありません')
   })
 
   it('上限に届いていなければ案内を出さない', async () => {
     listVars.mockResolvedValue({ success: true, data: [company], meta: { total: 1, limited: false, limit: 200 } })
     await render()
-    expect(host.textContent).not.toContain('表示は最初の200件までです。')
+    expect(host.textContent).not.toContain('一覧は全部ではありません')
+  })
+
+  it('200件を超える共通情報があるときは最後の行の名前＋IDで続きを取り、途中で先頭行が消えても抜けなく検索・表示できる', async () => {
+    const allRows = Array.from({ length: 205 }, (_, index) => ({
+      ...company,
+      id: `var-${String(index + 1).padStart(3, '0')}`,
+      name: index === 204 ? '項目999_205件目の共通情報' : `項目${String(index + 1).padStart(3, '0')}`,
+      varKey: `item_${index + 1}`,
+      usageCount: 0,
+    }))
+    listVars.mockImplementation(async (_accountId: string, params?: { limit?: number; afterName?: string; afterId?: string }) => {
+      const limit = params?.limit ?? 200
+      // 2回目の取得時点で先頭1件が別端末から削除されていても、境界キー（afterName＋afterId）なら201件目を飛ばさない
+      const live = params?.afterId ? allRows.slice(1) : allRows
+      const filtered = params?.afterId && params.afterName !== undefined
+        ? live.filter((row) => row.name > params.afterName! || (row.name === params.afterName! && row.id > params.afterId!))
+        : live
+      const slice = filtered.slice(0, limit)
+      const hasMore = filtered.length > limit
+      const last = slice.at(-1)
+      return {
+        success: true,
+        data: slice,
+        meta: { total: live.length, limited: hasMore, limit },
+        nextCursor: hasMore && last ? { name: last.name, id: last.id } : null,
+      }
+    })
+    await render()
+    expect(listVars).toHaveBeenNthCalledWith(1, 'account-a')
+    expect(listVars).toHaveBeenNthCalledWith(2, 'account-a', {
+      limit: 200,
+      afterName: '項目200',
+      afterId: 'var-200',
+    })
+    expect(host.textContent).not.toContain('一覧は全部ではありません')
+    await search('項目201')
+    expect(rowNames()).toEqual(['項目201'])
+    await search('205件目の共通情報')
+    expect(rowNames()).toEqual(['項目999_205件目の共通情報'])
+  })
+
+  it('5,000件を超えたときは5,000件で一旦止めて「一覧は全部ではありません」と「続きを読む」を表示する', async () => {
+    const allRows = Array.from({ length: 5005 }, (_, index) => ({
+      ...company,
+      id: `cap-${String(index + 1).padStart(4, '0')}`,
+      name: `項目${String(index + 1).padStart(4, '0')}`,
+      varKey: `cap_${index + 1}`,
+      usageCount: 0,
+    }))
+    listVars.mockImplementation(async (_accountId: string, params?: { limit?: number; afterName?: string; afterId?: string }) => {
+      const limit = params?.limit ?? 200
+      const filtered = params?.afterId && params.afterName !== undefined
+        ? allRows.filter((row) => row.name > params.afterName! || (row.name === params.afterName! && row.id > params.afterId!))
+        : allRows
+      const slice = filtered.slice(0, limit)
+      const hasMore = filtered.length > limit
+      const last = slice.at(-1)
+      return {
+        success: true,
+        data: slice,
+        meta: { total: allRows.length, limited: hasMore, limit },
+        nextCursor: hasMore && last ? { name: last.name, id: last.id } : null,
+      }
+    })
+    await render()
+    expect(listVars).toHaveBeenCalledTimes(25)
+    expect(host.textContent).toContain('一覧は全部ではありません（5,000件まで表示中／全5,005件）')
+    expect(findButton('続きを読む')).toBeTruthy()
+
+    await click(button('続きを読む'))
+    expect(listVars).toHaveBeenCalledTimes(26)
+    expect(host.textContent).not.toContain('一覧は全部ではありません')
+    await search('項目5005')
+    expect(rowNames()).toEqual(['項目5005'])
   })
 
   it('空のまま使われているものは、空欄のまま送られることまで言う', async () => {

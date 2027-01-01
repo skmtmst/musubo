@@ -44,6 +44,9 @@ type RenderCommonVarListContext = {
   items: CommonVar[]
   listFailed: boolean
   listFailure: unknown
+  listLimited?: boolean
+  loadingMore?: boolean
+  onLoadMore?: (() => Promise<void>) | null
   load: () => Promise<void>
   loading: boolean
   narrow: boolean
@@ -64,7 +67,7 @@ type RenderCommonVarListContext = {
   toggle: (id: string) => void
 }
 
-export function renderCommonVarList({ bulkRunner, leadPending, selectionResetKey, accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filterActive = false, filtered, folderDotOf, items, listFailed, listFailure, load, loading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle }: RenderCommonVarListContext) {
+export function renderCommonVarList({ bulkRunner, leadPending, selectionResetKey, accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filterActive = false, filtered, folderDotOf, items, listFailed, listFailure, listLimited = false, loadingMore = false, onLoadMore = null, load, loading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle }: RenderCommonVarListContext) {
   return (accountLoading || (loading && items.length === 0 && !listFailed) ? (
     <div className={styles.skeletonRows} aria-label="読み込み中">
         {[0, 1, 2, 3].map((n) => (
@@ -84,17 +87,45 @@ export function renderCommonVarList({ bulkRunner, leadPending, selectionResetKey
       <ListState kind="error" title="共通情報を読み込めませんでした" description={error || '読み込みに失敗しました。接続を確かめて、もう一度お試しください。'} data-design-node="RqO7O" action={<><Button type="button" onClick={() => load()} busyLabel="処理中…">もう一度読み込む</Button></>} />
     )
   ) : filtered.length === 0 ? (
-    /* 修正案 D-2：空の一覧。 */
-    <EmptyList
-      icon={<Braces aria-hidden="true" />}
-      title="まだ共通情報がありません"
-      description="会社名や営業時間を1か所で持ち、メッセージに差し込みます。"
-      create={{ label: '最初の共通情報を作る', href: '/contents/vars/new' }}
-      canCreate={canWrite}
-      filtered={items.length > 0}
-      onClearFilters={clearVarFilters}
-      filteredDescription="「空のまま」「期限つき」「使われていない」「下書き・止めた」や検索を外すと、すべて出ます"
-    />
+    listLimited && items.length > 0 ? (
+      <ListState
+        kind="empty"
+        icon={<Braces size={20} aria-hidden="true" />}
+        title="読み込み済みの範囲には一致する共通情報がありません"
+        description={`一覧は全部ではありません（${formatNumber(items.length)}件まで読み込み済み）。続きを読むと未取得の行からも探せます。`}
+        action={
+          <>
+            {onLoadMore ? (
+              <Button
+                type="button"
+                variant="primary"
+                busy={loadingMore}
+                busyLabel="読み込み中…"
+                disabled={loadingMore}
+                onClick={() => void onLoadMore()}
+              >
+                続きを読む
+              </Button>
+            ) : null}
+            <Button type="button" variant="secondary" onClick={clearVarFilters}>
+              条件を外す
+            </Button>
+          </>
+        }
+      />
+    ) : (
+      /* 修正案 D-2：空の一覧。 */
+      <EmptyList
+        icon={<Braces aria-hidden="true" />}
+        title="まだ共通情報がありません"
+        description="会社名や営業時間を1か所で持ち、メッセージに差し込みます。"
+        create={{ label: '最初の共通情報を作る', href: '/contents/vars/new' }}
+        canCreate={canWrite}
+        filtered={items.length > 0}
+        onClearFilters={clearVarFilters}
+        filteredDescription="「空のまま」「期限つき」「使われていない」「下書き・止めた」や検索を外すと、すべて出ます"
+      />
+    )
   ) : (
     <>
       <ContextMenu

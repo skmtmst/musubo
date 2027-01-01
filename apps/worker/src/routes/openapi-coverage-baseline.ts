@@ -735,6 +735,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/broadcasts/{id}/activity',
   'GET /api/broadcasts/{id}/approval',
   'GET /api/broadcasts/{id}/recipients',
+  'GET /api/chats/oldest-unanswered',
   'GET /api/chats/outbound-failures',
   'GET /api/chats/quick-counts',
   'GET /api/chats/{id}/scheduled',

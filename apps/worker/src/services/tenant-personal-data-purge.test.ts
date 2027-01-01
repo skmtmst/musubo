@@ -185,3 +185,23 @@ it.each(['canceled','trialing'])('musuboの行がない従来の終了会社は�
   expect((await processTenantDataPurge({DB:s.db},{now:NOW})).completed).toBe(1);
   s.raw.close();
 });
+
+it('同時に選んだ個人欄を後から消す実行は消去済み行を件数へ足さない',async()=>{
+  const { clearTenantPersonalRows } = await import('./tenant-personal-data-purge.js');
+  const s=setup();
+  let prepared=0;
+  let release!:()=>void;
+  const bothPrepared=new Promise<void>(resolve=>{release=resolve});
+  const prepare=async()=>{
+    prepared++;
+    if(prepared===2)release();
+    await bothPrepared;
+    return {pickSql:"SELECT rowid FROM tenants WHERE id='ended'",pickParams:[]};
+  };
+  try {
+    const results=await Promise.all([1,2].map(()=>clearTenantPersonalRows(s.db,'ended',NOW,'tenant',prepare,5000,true)));
+    expect(prepared).toBe(2);
+    expect(results.map(result=>result.cleared).sort()).toEqual([0,1]);
+    expect(s.raw.prepare("SELECT name,contact_email FROM tenants WHERE id='ended'").get()).toEqual({name:'',contact_email:null});
+  }finally{s.raw.close()}
+});

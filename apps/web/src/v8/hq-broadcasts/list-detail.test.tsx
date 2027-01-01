@@ -100,6 +100,99 @@ describe('統括の一括配信の一覧（U4Eep0）', () => {
     await screen.findByText('ある配信')
     expect(screen.getAllByText('配信を作る').length).toBeGreaterThan(0)
   })
+
+  it('100件を超える一括配信があるときは最後の行の日時＋ID（afterAt＋afterId）で続きを取り、途中で先頭が増減しても抜けなく表示する', async () => {
+    const allRuns = Array.from({ length: 102 }, (_, index) => {
+      const ts = new Date(Date.parse('2026-10-10T12:00:00.000Z') - index * 60_000).toISOString()
+      return run(
+        `r-${String(index + 1).padStart(3, '0')}`,
+        index === 100 ? '101件目の過去配信' : index === 101 ? '102件目の過去配信' : `配信${index + 1}`,
+        [target('a', 'sent', 10, 5)],
+        { createdAt: ts },
+      )
+    })
+    hq.list.mockImplementation(async (query?: { afterAt?: string; afterId?: string }) => {
+      // 2ページ目取得時に先頭1件が削除されていても、境界キー（afterAt＋afterId）なら101件目を飛ばさない
+      const live = query?.afterId ? allRuns.slice(1) : allRuns
+      const filtered = query?.afterId && query.afterAt !== undefined
+        ? live.filter((item) => {
+            const at = (item as unknown as { createdAt: string }).createdAt
+            return at < query.afterAt! || (at === query.afterAt! && item.id < query.afterId!)
+          })
+        : live
+      const slice = filtered.slice(0, 100)
+      const hasMore = filtered.length > 100
+      const last = slice.at(-1) as (typeof allRuns)[number] | undefined
+      return {
+        success: true,
+        data: slice,
+        pagination: {
+          total: live.length,
+          limit: 100,
+          cursor: 0,
+          hasMore,
+          nextCursor: hasMore ? '100' : null,
+          nextKey: hasMore && last ? { at: (last as unknown as { createdAt: string }).createdAt, id: last.id } : null,
+        },
+      }
+    })
+    render(<HqBroadcastList />)
+    await screen.findByText('配信1')
+    expect(hq.list).toHaveBeenNthCalledWith(1)
+    expect(hq.list).toHaveBeenNthCalledWith(2, {
+      afterAt: (allRuns[99] as unknown as { createdAt: string }).createdAt,
+      afterId: 'r-100',
+    })
+    fireEvent.change(screen.getByLabelText('タイトル・内容で探す'), { target: { value: '101件目の過去配信' } })
+    expect(await screen.findByText('101件目の過去配信')).toBeTruthy()
+  })
+
+  it('5,000件を超えたときは「一覧は全部ではありません」と「続きを読む」を出し、未読行がある間は検索・フォルダで「該当なし」と言わない', async () => {
+    const allRuns = Array.from({ length: 5002 }, (_, index) => {
+      const ts = new Date(Date.parse('2026-10-10T12:00:00.000Z') - index * 1_000).toISOString()
+      return run(
+        `cap-${String(index + 1).padStart(4, '0')}`,
+        index === 5001 ? '末尾5002件目の配信' : `配信${index + 1}`,
+        [target('a', 'sent', 10, 5)],
+        { createdAt: ts },
+      )
+    })
+    hq.list.mockImplementation(async (query?: { afterAt?: string; afterId?: string }) => {
+      const filtered = query?.afterId && query.afterAt !== undefined
+        ? allRuns.filter((item) => {
+            const at = (item as unknown as { createdAt: string }).createdAt
+            return at < query.afterAt! || (at === query.afterAt! && item.id < query.afterId!)
+          })
+        : allRuns
+      const slice = filtered.slice(0, 100)
+      const hasMore = filtered.length > 100
+      const last = slice.at(-1)
+      return {
+        success: true,
+        data: slice,
+        pagination: {
+          total: allRuns.length,
+          limit: 100,
+          cursor: 0,
+          hasMore,
+          nextCursor: hasMore ? '100' : null,
+          nextKey: hasMore && last ? { at: (last as unknown as { createdAt: string }).createdAt, id: last.id } : null,
+        },
+      }
+    })
+    render(<HqBroadcastList />)
+    await screen.findByText('配信1')
+    expect(hq.list).toHaveBeenCalledTimes(50)
+    expect(await screen.findByText(/一覧は全部ではありません（5,000件まで表示中／全5,002件）/)).toBeTruthy()
+
+    // 未読の5,002件目を探したとき、「該当なし」と断定せず「読み込み済みの範囲には一致する一括配信がありません」＋「続きを読む」を出す
+    fireEvent.change(screen.getByLabelText('タイトル・内容で探す'), { target: { value: '末尾5002件目の配信' } })
+    expect(await screen.findByText('読み込み済みの範囲には一致する一括配信がありません')).toBeTruthy()
+
+    fireEvent.click(screen.getAllByRole('button', { name: '続きを読む' })[0]!)
+    expect(await screen.findByText('末尾5002件目の配信')).toBeTruthy()
+    expect(screen.queryByText(/一覧は全部ではありません/)).toBeNull()
+  })
 })
 
 describe('統括の一括配信の詳細（M2tJM）', () => {

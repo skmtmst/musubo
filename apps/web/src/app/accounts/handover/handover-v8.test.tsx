@@ -144,7 +144,7 @@ beforeEach(() => {
   handoversRollback.mockReset()
   toast.mockReset()
   nav.query = 'id=acc-1'
-  lineAccountsGet.mockResolvedValue({ success: true, data: { id: 'acc-1', name: '然-NEN-TEST' } })
+  lineAccountsGet.mockResolvedValue({ success: true, data: { id: 'acc-1', name: '見本 テスト店' } })
   lineAccountsList.mockResolvedValue({ success: true, data: [{ id: 'acc-2', name: '然-NEN-本店' }] })
   staffMe.mockResolvedValue({ success: true, data: { role: 'owner' } })
   handoversListForAccount.mockResolvedValue({ success: true, data: [{ id: 'h1' }] })
@@ -172,7 +172,7 @@ describe('V8-B 乗り換え（x2dSNv）', () => {
   it('手順・判断の表・下の帯が出て、未判断の間は本実行を押せない', async () => {
     await renderV8()
     expect(document.querySelector('[data-design-node="x2dSNv"]'), '板IDの枠がある').toBeTruthy()
-    expect(document.body.textContent).toContain('乗り換え（然-NEN-TEST → 然-NEN-本店）')
+    expect(document.body.textContent).toContain('乗り換え（見本 テスト店 → 然-NEN-本店）')
     expect(document.body.textContent).toContain('要確認')
     const execute = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('本実行する')) as HTMLButtonElement
     expect(execute, '本実行の口がある').toBeTruthy()

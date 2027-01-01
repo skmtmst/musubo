@@ -30,9 +30,18 @@ export const COMMON_VARS_LIST_LIMIT = 200;
 
 export async function getCommonVars(
   db: D1Database,
-  opts: { folderId?: string; lineAccountId: string; limit?: number },
+  opts: {
+    folderId?: string;
+    lineAccountId: string;
+    limit?: number;
+    offset?: number;
+    after?: { name: string; id: string };
+    includeExtraForHasMore?: boolean;
+  },
 ): Promise<CommonVar[]> {
   const limit = Math.max(1, Math.min(Math.floor(opts.limit ?? COMMON_VARS_LIST_LIMIT), COMMON_VARS_LIST_LIMIT));
+  const queryLimit = opts.includeExtraForHasMore ? limit + 1 : limit;
+  const offset = Math.max(0, Math.floor(opts.offset ?? 0));
   const overview = `,
     (SELECT s.effective_from FROM common_var_schedules s
       WHERE s.var_id = common_vars.id AND s.applied_at IS NULL
@@ -42,16 +51,32 @@ export async function getCommonVars(
       ORDER BY s.effective_from ASC, s.id ASC LIMIT 1) AS next_value,
     (SELECT COUNT(*) FROM common_var_schedules s
       WHERE s.var_id = common_vars.id AND s.applied_at IS NULL) AS pending_schedule_count`;
+  const clauses = ['line_account_id = ?', 'archived_at IS NULL'];
+  const binds: unknown[] = [opts.lineAccountId];
   if (opts.folderId) {
+    clauses.push('folder_id = ?');
+    binds.push(opts.folderId);
+  }
+  if (opts.after) {
+    clauses.push('(name > ? OR (name = ? AND id > ?))');
+    binds.push(opts.after.name, opts.after.name, opts.after.id);
     const result = await db
-      .prepare(`SELECT common_vars.* ${overview} FROM common_vars WHERE line_account_id = ? AND archived_at IS NULL AND folder_id = ? ORDER BY name ASC LIMIT ?`)
-      .bind(opts.lineAccountId, opts.folderId, limit)
+      .prepare(
+        `SELECT common_vars.* ${overview} FROM common_vars
+          WHERE ${clauses.join(' AND ')}
+          ORDER BY name ASC, id ASC LIMIT ?`,
+      )
+      .bind(...binds, queryLimit)
       .all<CommonVar>();
     return result.results;
   }
   const result = await db
-    .prepare(`SELECT common_vars.* ${overview} FROM common_vars WHERE line_account_id = ? AND archived_at IS NULL ORDER BY name ASC LIMIT ?`)
-    .bind(opts.lineAccountId, limit)
+    .prepare(
+      `SELECT common_vars.* ${overview} FROM common_vars
+        WHERE ${clauses.join(' AND ')}
+        ORDER BY name ASC, id ASC LIMIT ? OFFSET ?`,
+    )
+    .bind(...binds, queryLimit, offset)
     .all<CommonVar>();
   return result.results;
 }

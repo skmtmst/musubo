@@ -96,7 +96,7 @@ export function useHoursWorkspace(accountId:string, retainDraft = false) {
  const review=useCallback(async()=>{
   const myScope=scopeGen.current
   const draft=current.current.draft
-  if(data&&draft.weekly&&HOURS_WEEKDAYS.some(day=>!draft.confirmedWeekdays?.includes(day)&&!weeklyDayKnown(data.profile,draft.weekly!,day)))throw new ApiError(400,'7曜日すべての営業時間を入れてください。')
+  if(data&&(draft.weekly||draft.days.length>0||draft.holidayChanged)&&HOURS_WEEKDAYS.some(day=>!draft.confirmedWeekdays?.includes(day)&&!weeklyDayKnown(data.profile,draft.weekly??data.profile.regularHours,day)))throw new ApiError(400,'7曜日すべての営業時間を入れてください。')
   await flush()
   if(scopeGen.current!==myScope)return []
   const w=current.current

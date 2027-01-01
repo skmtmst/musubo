@@ -33,7 +33,7 @@ function makeStoppedAccount(): AccountDetailView {
   return {
     id: 'acc-1',
     channelId: '@nen-test',
-    name: '然-NEN-TEST',
+    name: '見本 テスト店',
     loginChannelId: 'login-1',
     liffId: null,
     isActive: false,
@@ -96,7 +96,7 @@ describe('AccountDetailV8 ガード', () => {
     const view = render(<AccountDetailV8 />)
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: '然-NEN-TEST' })).toBeTruthy()
+      expect(screen.getByRole('heading', { name: '見本 テスト店' })).toBeTruthy()
     })
 
     // 破損した親アカウント一覧でクラッシュせず再読み込み案内が出る

@@ -74,7 +74,7 @@ export async function createWebhookInteraction(
         retry_of_id, started_at, completed_at, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', CASE WHEN EXISTS (SELECT 1 FROM outgoing_webhook_deliveries d
        WHERE d.line_account_id=? AND d.webhook_id=? AND d.idempotency_key=?
-         AND json_extract(d.body_json,'$.redacted')=1) THEN NULL ELSE ? END, NULL, 0, NULL, NULL, ?, ?, ?, NULL, ?)`,
+         AND json_extract(CASE WHEN json_valid(d.body_json) THEN d.body_json ELSE '{}' END,'$.redacted')=1) THEN NULL ELSE ? END, NULL, 0, NULL, NULL, ?, ?, ?, NULL, ?)`,
   ).bind(
     id,
     input.lineAccountId,

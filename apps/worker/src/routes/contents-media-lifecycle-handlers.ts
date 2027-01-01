@@ -607,12 +607,35 @@ export const get__api_common_vars_9 = async (c: Context<Env, "/api/common-vars">
   if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [accountId])) {
     return c.json({ success: false, error: 'Not found' }, 404);
   }
-  const { limit } = parseOffsetPaging({ limit: c.req.query('limit') }, { defaultLimit: COMMON_VARS_LIST_LIMIT, limitPolicy: { fallback: 'finite', truncate: true, minimum: 1, maximum: COMMON_VARS_LIST_LIMIT } });
+  const rawOffset = c.req.query('offset');
+  const rawAfterName = c.req.query('afterName');
+  const rawAfterId = c.req.query('afterId');
+  if ((rawAfterName !== undefined) !== (rawAfterId !== undefined) || (rawAfterId !== undefined && rawAfterId === '')) {
+    return c.json({ success: false, error: '続きの位置を確認してください' }, 400);
+  }
+  const after = rawAfterName !== undefined && rawAfterId !== undefined
+    ? { name: rawAfterName, id: rawAfterId }
+    : undefined;
+  const { limit, offset } = parseOffsetPaging(
+    { limit: c.req.query('limit'), ...(rawOffset !== undefined ? { offset: rawOffset } : {}) },
+    {
+      defaultLimit: COMMON_VARS_LIST_LIMIT,
+      limitPolicy: { fallback: 'finite', truncate: true, minimum: 1, maximum: COMMON_VARS_LIST_LIMIT },
+      offsetPolicy: { fallback: 'finite', truncate: true, minimum: 0, maximum: 100_000 },
+    },
+  );
   const folderId = c.req.query('folderId') || undefined;
-  const [items, total] = await Promise.all([
-    getCommonVars(c.env.DB, { lineAccountId: accountId, folderId, limit }),
+  const [fetched, total] = await Promise.all([
+    getCommonVars(c.env.DB, {
+      lineAccountId: accountId,
+      folderId,
+      limit,
+      ...(after ? { after, includeExtraForHasMore: true } : offset > 0 ? { offset } : {}),
+    }),
     countCommonVars(c.env.DB, { lineAccountId: accountId, folderId }),
   ]);
+  const hasMore = fetched.length > limit;
+  const items = hasMore ? fetched.slice(0, limit) : fetched;
   const usageSummaries = await getCommonVarUsageSummaries(
     c.env.DB,
     items.map((item) => item.var_key),
@@ -626,9 +649,14 @@ export const get__api_common_vars_9 = async (c: Context<Env, "/api/common-vars">
     ) as CommonVar['usage_by_kind'];
   }
   const responseItems = items.map(serializeVar);
+  const limited = after ? hasMore : hasMore || offset + items.length < total;
+  const lastItem = items.at(-1);
+  const nextCursor = limited && lastItem ? { name: lastItem.name, id: lastItem.id } : null;
   return c.json(buildOffsetListResponse({ success: true,
     data: responseItems,
-    meta: { total, limited: total > items.length, limit }, items: responseItems, total: total, paging: { limit, offset: 0 }, sort: [{ field: 'name', direction: 'asc' }] }));
+    meta: { total, limited, limit, ...(offset > 0 ? { offset } : {}) },
+    nextCursor,
+    items: responseItems, total: total, paging: { limit, offset }, sort: [{ field: 'name', direction: 'asc' }, { field: 'id', direction: 'asc' }] }));
 };
 
 export const get__api_common_vars_id_10 = async (c: Context<Env, "/api/common-vars/:id">) => {

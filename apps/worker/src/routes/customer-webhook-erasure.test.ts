@@ -149,3 +149,56 @@ it('別人の通常通知の自由文が本人番号と一致しても変更し�
  const before=JSON.stringify(s.raw.prepare("SELECT * FROM outgoing_webhook_deliveries").all());
  await del();expect(JSON.stringify(s.raw.prepare("SELECT * FROM outgoing_webhook_deliveries").all())).toBe(before);
 });
+
+it('削除前に読んだ古い失敗行から配送本文を復活させない', async()=>{
+ const {retryWebhookInteraction}=await import('../services/webhook-interactions.js');
+ hook('w','A',['*']);await fire('message_received','u',{text:'SECRET'});
+ run("UPDATE webhook_interaction_logs SET status='failed'");
+ const stale=get('SELECT * FROM webhook_interaction_logs');
+ run('DELETE FROM outgoing_webhook_deliveries');
+ await del();
+ await expect(retryWebhookInteraction(s.db,stale)).rejects.toThrow();
+ expect(get('SELECT count(*) n FROM outgoing_webhook_deliveries').n).toBe(0);
+ expect(get('SELECT request_body_json FROM webhook_interaction_logs').request_body_json).toBeNull();
+});
+it('壊れたJSONは中身を残さず件数だけ記録する', async()=>{
+ hook('w','A',['*']);await fire('message_received','u',{text:'SECRET'});
+ run("UPDATE outgoing_webhook_deliveries SET body_json='{broken'");
+ run("UPDATE webhook_interaction_logs SET request_body_json='{broken'");
+ await del();
+ const detail=JSON.parse(get("SELECT detail_json FROM operation_audit WHERE target_kind='customer_deletion'").detail_json);
+ expect(detail.unlinkedCandidates.malformedJsonRows).toBe(2);
+ expect(JSON.stringify(detail)).not.toContain('broken');
+});
+it('再送の送信中は削除を確定せず、送信終了後の再試行で消す',async()=>{
+ const {retryWebhookInteraction}=await import('../services/webhook-interactions.js');
+ hook('w','A',['*']);await fire('message_received','u',{text:'SECRET'});
+ run("UPDATE webhook_interaction_logs SET status='failed'");
+ run("UPDATE outgoing_webhook_deliveries SET status='failed',next_retry_at=NULL");
+ const original=get('SELECT * FROM webhook_interaction_logs');
+ let started!:()=>void;let release!:(r:Response)=>void;
+ const sending=new Promise<void>(r=>{started=r});
+ const response=new Promise<Response>(r=>{release=r});
+ vi.stubGlobal('fetch',vi.fn(async(input:any)=>{
+  if(String(input?.url??input).includes('dns'))return new Response(JSON.stringify({Status:0,Answer:[{type:1,data:'93.184.216.34'}]}));
+  started();return response;
+ }));
+ const retry=retryWebhookInteraction(s.db,original);
+ await sending;
+ await expect(del()).rejects.toMatchObject({status:409});
+ expect(get("SELECT id FROM friends WHERE id='u'")).toBeTruthy();
+ release(new Response('ok'));await retry;
+ await del();
+ expect(get('SELECT count(*) n FROM webhook_interaction_logs WHERE request_body_json IS NOT NULL').n).toBe(0);
+});
+it('壊れた工程本文でも予約の別列で本人と分かれば消す',async()=>{
+ s.raw.exec(`INSERT INTO events(id,line_account_id,name) VALUES('e','A','試験');
+ INSERT INTO event_slots(id,event_id,starts_at,ends_at,capacity) VALUES('slot','e','2099-01-01T00:00:00Z','2099-01-01T01:00:00Z',5);
+ INSERT INTO event_bookings(id,line_account_id,event_id,slot_id,friend_id,status,requested_at) VALUES('booking','A','e','slot','u','requested','2090-01-01');
+ PRAGMA ignore_check_constraints=ON;
+ INSERT INTO event_booking_transition_runs(id,line_account_id,event_id,booking_id,booking_id_history,expected_booking_version,booking_version,operation_key,action,input_snapshot,before_json,after_json,created_at,updated_at)
+ VALUES('broken','A','e','booking','booking',1,2,'broken','change','{broken','{}','{}','2090-01-01','2090-01-01');
+ PRAGMA ignore_check_constraints=OFF;`);
+ await del();
+ expect(get("SELECT count(*) n FROM event_booking_transition_runs WHERE id='broken'").n).toBe(0);
+});

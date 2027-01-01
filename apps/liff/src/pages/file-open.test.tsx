@@ -6,7 +6,7 @@ import { setLiffContext } from '../lib/liff-auth.js';
 
 vi.mock('@line/liff', () => ({ default: { isInClient: () => true, closeWindow: vi.fn() } }));
 vi.mock('../lib/api.js', () => ({
-  api: { liffConfig: () => Promise.resolve({ data: { accountName: '然 渋谷店' } }), customerLook: () => Promise.reject(new Error('x')) },
+  api: { liffConfig: () => Promise.resolve({ data: { accountName: '見本 渋谷店' } }), customerLook: () => Promise.reject(new Error('x')) },
 }));
 
 import FileOpen from './file-open.js';

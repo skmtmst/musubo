@@ -21,7 +21,7 @@ export type DeletionTarget = {
   formId?: string; lineUserId?: string;
 };
 type Journal = { id: string; action: string; detail_json: string; actor_id: string; accepted_at_ms: number | null };
-type Detail = { accountId: string | null; formId?: string; recipientDigest?:string; recipientDigests?:string[]; acceptedAt?:number; token: string; leaseUntil: number; completedAt?: string; rows?: number; workflowPendingIds?:number[]; workflowPendingAtDeletion?:number; anonymizedRows?:number; preservedRows?:number; unlinkedCandidates?: { legacyDestinationMatchingLineId: number; accountReservationsWithoutLineId: number; reservationsWithRawEmail: number } };
+type Detail = { accountId: string | null; formId?: string; recipientDigest?:string; recipientDigests?:string[]; acceptedAt?:number; token: string; leaseUntil: number; completedAt?: string; rows?: number; workflowPendingIds?:number[]; workflowPendingAtDeletion?:number; anonymizedRows?:number; preservedRows?:number; unlinkedCandidates?: { legacyDestinationMatchingLineId: number; accountReservationsWithoutLineId: number; reservationsWithRawEmail: number; malformedJsonRows: number } };
 type Relation = { friendColumns: string[]; lineUserColumn: boolean; references: Array<{ parent: string; columns: Array<{ column: string; parentColumn: string }> }> };
 const graph: Record<string, Relation> = relations;
 type ProtectedReference = {parent:string;mode?:'restrict';columns:Array<{column:string;parentColumn:string}>};
@@ -80,8 +80,8 @@ function conditionsFor(target: DeletionTarget, identityColumn: FriendIdentityCol
   }
   // 本人の別名は消し、押印・使用の監査は保持する。他店に残る同じ会員の別名は巻き込まない。
   result.visit_stamp_holder_aliases = `tenant_id=(SELECT tenant_id FROM line_accounts WHERE id=?3) AND alias_kind='friend' AND alias_id=?1`;
-  result.event_booking_transition_runs = `line_account_id IS ?3 AND (json_extract(input_snapshot,'$.friendId')=?1 OR json_extract(input_snapshot,'$.recipient')=?2)`;
-  result.style_analytics_results = `line_account_id IS ?3 AND EXISTS(SELECT 1 FROM json_each(style_analytics_results.selection_json,'$.ids') p WHERE json_extract(p.value,'$.friendId')=?1)`;
+  result.event_booking_transition_runs = `line_account_id IS ?3 AND (EXISTS (SELECT 1 FROM event_bookings booking WHERE booking.friend_id=?1 AND booking.line_account_id IS ?3 AND booking.id IN (event_booking_transition_runs.booking_id,event_booking_transition_runs.booking_id_history)) OR json_extract(CASE WHEN json_valid(input_snapshot) THEN input_snapshot ELSE '{}' END,'$.friendId')=?1 OR json_extract(CASE WHEN json_valid(input_snapshot) THEN input_snapshot ELSE '{}' END,'$.recipient')=?2)`;
+  result.style_analytics_results = `line_account_id IS ?3 AND EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(style_analytics_results.selection_json) THEN style_analytics_results.selection_json ELSE '{}' END,'$.ids') p WHERE json_extract(p.value,'$.friendId')=?1)`;
   result.media_file_scans = 'id IN (SELECT scan_id FROM form_submission_files WHERE friend_id = ?1 UNION SELECT scan_id FROM salon_visit_chart_photos WHERE friend_id = ?1)';
   // 同名・同電話は本人照合に使わない。LINE ID とアカウントが友だちの現在値と一致する場合だけ扱う。
   const identity = `?2 <> '' AND ?3 IS NOT NULL AND EXISTS (SELECT 1 FROM friends f WHERE f.id = ?1 AND f.line_account_id = ?3 AND f.${identityColumn} = ?2)`;
@@ -344,11 +344,11 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
     if (target.kind === 'friend_data') {
       statements.push(db.prepare(`DELETE FROM operation_request_receipts WHERE action=?2 AND (resource_id IN (SELECT id FROM salon_visit_charts WHERE friend_id=?1) OR resource_id=?1)`).bind(target.id,SALON_VISIT_CHART_CREATE_ACTION));
       statements.push(db.prepare(`UPDATE audit_events SET source_id=NULL,target_id=NULL,
-        before_json=CASE WHEN before_json IS NULL THEN NULL ELSE json_remove(before_json,'$.friendId','$.chartId','$.photoId','$.bookingId','$.staffId') END,
-        after_json=CASE WHEN after_json IS NULL THEN NULL ELSE json_patch(json_remove(after_json,'$.friendId','$.chartId','$.photoId','$.bookingId','$.staffId'),'{"customerRedacted":true}') END
+        before_json=CASE WHEN before_json IS NULL THEN NULL ELSE json_remove(CASE WHEN json_valid(before_json) THEN before_json ELSE '{}' END,'$.friendId','$.chartId','$.photoId','$.bookingId','$.staffId') END,
+        after_json=CASE WHEN after_json IS NULL THEN NULL ELSE json_patch(json_remove(CASE WHEN json_valid(after_json) THEN after_json ELSE '{}' END,'$.friendId','$.chartId','$.photoId','$.bookingId','$.staffId'),'{"customerRedacted":true}') END
         WHERE line_account_id IN (SELECT ?1 UNION SELECT line_account_id FROM salon_visit_charts WHERE friend_id=?2 UNION SELECT line_account_id FROM salon_friend_chart_notes WHERE friend_id=?2 UNION SELECT line_account_id FROM salon_visit_chart_photos WHERE friend_id=?2 UNION SELECT account_id FROM (SELECT from_account_id AS account_id FROM account_handover_moves WHERE friend_id=?2 UNION SELECT to_account_id AS account_id FROM account_handover_moves WHERE friend_id=?2))
           AND action GLOB 'salon_chart*' AND (target_id=?2
-          OR json_extract(after_json,'$.friendId')=?2 OR json_extract(before_json,'$.friendId')=?2
+          OR json_extract(CASE WHEN json_valid(after_json) THEN after_json ELSE '{}' END,'$.friendId')=?2 OR json_extract(CASE WHEN json_valid(before_json) THEN before_json ELSE '{}' END,'$.friendId')=?2
           OR target_id IN (SELECT id FROM salon_visit_charts WHERE friend_id=?2)
           OR target_id IN (SELECT id FROM salon_visit_chart_photos WHERE friend_id=?2))`).bind(target.accountId,target.id));
     }
@@ -371,7 +371,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       statements.push(db.prepare(`UPDATE rt_customer_notice_outbox SET line_uid = '', message = '', valid = 0, lease_until = NULL, lease_token = NULL WHERE rowid IN (SELECT value FROM json_each(?))`).bind(notices));
       statements.push(db.prepare(`UPDATE rt_seat_waitlist SET customer_name = '削除済みのお客さま', customer_phone = NULL, line_uid = NULL, identity_key = 'deleted:' || id WHERE rowid IN (SELECT value FROM json_each(?))`).bind(waitlist));
       statements.push(db.prepare(`UPDATE rt_reservations SET customer_anonymized = 1, customer_name = '削除済みのお客さま', customer_phone = NULL, line_uid = NULL, allergy_note = NULL, note = NULL, staff_memo = NULL, cancel_reason = NULL,
-        dining_snapshot_json = CASE WHEN dining_snapshot_json IS NULL THEN NULL ELSE json_object('courseId',json_extract(dining_snapshot_json,'$.courseId'),'courseAllergens',json_extract(dining_snapshot_json,'$.courseAllergens')) END
+        dining_snapshot_json = CASE WHEN dining_snapshot_json IS NULL THEN NULL ELSE json_object('courseId',json_extract(CASE WHEN json_valid(dining_snapshot_json) THEN dining_snapshot_json ELSE '{}' END,'$.courseId'),'courseAllergens',json_extract(CASE WHEN json_valid(dining_snapshot_json) THEN dining_snapshot_json ELSE '{}' END,'$.courseAllergens')) END
         WHERE rowid IN (SELECT value FROM json_each(?))`).bind(reservations));
       const generatedEvents = `SELECT e.id FROM json_each(?) j JOIN rt_reservations r ON r.rowid=json_extract(j.value,'$.rowid') AND r.customer_version=json_extract(j.value,'$.version')+1 JOIN rt_reservation_events e ON e.reservation_id=r.id AND e.reservation_version=r.customer_version AND e.event_type='restaurant.reservation.changed'`;
       statements.push(db.prepare(`DELETE FROM rt_reservation_event_receipts WHERE event_id IN (${generatedEvents})`).bind(reservationVersions));
@@ -399,7 +399,8 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
         db.prepare("SELECT COUNT(*) AS n FROM line_message_unsends WHERE ? IS NOT NULL AND ? <> '' AND source_user_id = ? AND line_message_account_key LIKE 'destination:%'").bind(target.accountId, target.lineUserId ?? '', target.lineUserId ?? ''),
         db.prepare("SELECT COUNT(*) AS n FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id WHERE ? IS NOT NULL AND s.line_account_id = ? AND (r.line_uid IS NULL OR trim(r.line_uid)='') AND r.customer_name <> '削除済みのお客さま'").bind(target.accountId, target.accountId),
       ]);
-      unlinkedCandidates = { legacyDestinationMatchingLineId: Number((counts[0].results[0] as {n:number}).n), accountReservationsWithoutLineId: Number((counts[1].results[0] as {n:number}).n), reservationsWithRawEmail: byTable.get('rt_reservations')!.rows.filter(row => row.inbound_email_id != null).length };
+      const malformed = await db.prepare(`SELECT (SELECT COUNT(*) FROM outgoing_webhook_deliveries WHERE line_account_id IN (SELECT value FROM json_each(${scopeJson})) AND NOT json_valid(body_json)) + (SELECT COUNT(*) FROM webhook_interaction_logs WHERE line_account_id IN (SELECT value FROM json_each(${scopeJson})) AND request_body_json IS NOT NULL AND NOT json_valid(request_body_json)) + (SELECT COUNT(*) FROM event_booking_transition_runs r WHERE r.line_account_id IN (SELECT value FROM json_each(${scopeJson})) AND NOT json_valid(r.input_snapshot) AND NOT EXISTS (SELECT 1 FROM event_bookings b WHERE b.friend_id=?1 AND b.line_account_id=r.line_account_id AND b.id IN (r.booking_id,r.booking_id_history))) + (SELECT COUNT(*) FROM style_analytics_results WHERE line_account_id IN (SELECT value FROM json_each(${scopeJson})) AND NOT json_valid(selection_json)) AS n`).bind(target.id).first<{n:number}>();
+      unlinkedCandidates = { malformedJsonRows: malformed?.n ?? 0, legacyDestinationMatchingLineId: Number((counts[0].results[0] as {n:number}).n), accountReservationsWithoutLineId: Number((counts[1].results[0] as {n:number}).n), reservationsWithRawEmail: byTable.get('rt_reservations')!.rows.filter(row => row.inbound_email_id != null).length };
     }
     const anonymousTables = target.kind === 'friend_data' ? new Set(['line_message_unsends', 'rt_reservations', 'rt_customer_notice_outbox', 'rt_seat_waitlist']) : new Set<string>();
     const completed: Detail = { ...detail, completedAt: new Date().toISOString(), rows: snapshots.reduce((sum, s) => sum + (anonymousTables.has(s.table) || (preserveRewards && CUSTOMER_REWARD_TABLES.has(s.table)) ? 0 : s.rows.length), 0), anonymizedRows: snapshots.reduce((sum, s) => sum + (anonymousTables.has(s.table) ? s.rows.length : 0), 0), ...(unlinkedCandidates ? { unlinkedCandidates } : {}),

@@ -192,6 +192,28 @@ export const chatsPaths = {
       },
     },
   },
+  '/api/chats/oldest-unanswered': {
+    get: {
+      tags: ['Chats'],
+      summary: '現在の絞り込み条件と店舗範囲から最も古い未返信の会話を1件取得（読み取り専用）',
+      parameters: [
+        { name: 'status', in: 'query', schema: { type: 'string' } },
+        { name: 'operatorId', in: 'query', schema: { type: 'string' } },
+        { name: 'assignee', in: 'query', schema: { type: 'string' } },
+        { name: 'unreadOnly', in: 'query', schema: { type: 'string', enum: ['1', 'true'] } },
+        { name: 'channel', in: 'query', schema: { type: 'string', enum: ['all', 'line', 'instagram', 'email'] } },
+        { name: 'lineAccountId', in: 'query', schema: { type: 'string' } },
+        { name: 'accountId', in: 'query', schema: { type: 'string' } },
+        { name: 'q', in: 'query', schema: { type: 'string' } },
+      ],
+      responses: {
+        '200': { description: '最も古い未返信会話1件（該当なしは null）' },
+        '400': { description: 'channel またはアカウント指定が不正' },
+        '403': { description: 'Staff role required' },
+        '404': { description: 'LINE account not found in account scope' },
+      },
+    },
+  },
   '/api/chats/outbound-failures': {
     get: {
       tags: ['Chats'],

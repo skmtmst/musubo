@@ -63,7 +63,7 @@ import { gettingStartedGuideRead, gettingStartedGuideWrite } from './getting-sta
 import { seatWaitlistRead } from './mock-seat-waitlist.mjs'; import { storeDevicePassesRead } from './mock-store-device-passes.mjs'
 import { nenRankSettingsRead } from './nen-rank-settings-mock.mjs'
 import { mockBookingAvailability } from './mock-booking-availability.mjs'
-import { inboxChannelsMock } from './inbox-channels-mock.mjs'; import { settledPaymentsRead, settlementPreviewRead, unpaidSettlementsRead, respondPayoutPreparation } from './mock-settled-payments.mjs'
+import { inboxChannelsMock, oldestUnansweredMock } from './inbox-channels-mock.mjs'; import { settledPaymentsRead, settlementPreviewRead, unpaidSettlementsRead, respondPayoutPreparation } from './mock-settled-payments.mjs'
 import { friendAddRuleReadMock, friendAddRuleWriteMock } from './friend-add-rules-mock.mjs'; import { broadcastRetryScopeMock, hqBroadcastRetryPreviewMock, scopedTagsMock, WEBHOOK_BULK_RETRY_RESULT, WEBHOOK_INTERACTIONS_RETRY_SCOPE } from './broadcast-retry-mock.mjs'
 import {
   mileageWriteResponse,
@@ -4872,9 +4872,9 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
   /*
     メールの会話の中身。実口（`support-inbox.ts`）と同じ
     `{thread, messages, …}` の形。無いと既定の `{items,total,…}` に落ち、
-    受信箱でメールを開くと `reading 'id'`（`detail.thread.id`）で落ちる。
-    載っていない ID は実口と同じく失敗にする。
+    受信箱でメールを開くと `reading 'id'`（`detail.thread.id`）で落ちる。載っていない ID は実口と同じく失敗にする。
   */
+  { const oldest = oldestUnansweredMock(pathname, query, CHATS); if (oldest) return oldest }
   const emailThread = /^\/api\/support\/email\/threads\/([^/]+)$/.exec(pathname)
   if (emailThread) {
     const item = SUPPORT_EMAIL_ITEMS.find((mail) => mail.threadId === emailThread[1])

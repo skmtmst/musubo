@@ -624,20 +624,23 @@ export default function OrdersBoard({
   onPage,
   onPerPage,
 }: OrdersBoardProps) {
-  const total = data.tabCounts[data.tab]
+  const total = typeof data.total === 'number' ? data.total : data.tabCounts[data.tab]
   const safePerPage = Number.isFinite(perPage) && perPage >= 1 ? Math.trunc(perPage) : 20
-  const pageCount = Math.max(1, Math.ceil(data.orders.length / safePerPage))
+  const serverPaged = typeof data.total === 'number' || typeof data.offset === 'number'
+  const pageCount = Math.max(1, Math.ceil((serverPaged ? total : data.orders.length) / safePerPage))
   const safePage = Number.isFinite(page) ? Math.trunc(page) : 1
   const currentPage = Math.max(1, Math.min(safePage, pageCount))
-  const firstIndex = (currentPage - 1) * safePerPage
-  const visible = data.orders.slice(firstIndex, firstIndex + safePerPage)
+  const firstIndex = typeof data.offset === 'number' ? data.offset : (currentPage - 1) * safePerPage
+  const visible = !serverPaged && data.orders.length > safePerPage
+    ? data.orders.slice(firstIndex, firstIndex + safePerPage)
+    : data.orders.slice(0, safePerPage)
   /*
    * 「まとめて受け付ける」は新着だけを相手にする。
    * まとめ送りの口はWorkerに無いので、親が1件ずつ順に送る（絵の操作は変えない）。
    */
   const selectedSet = new Set(selected)
   const allSelectableIdSet = new Set(data.orders.filter(isBulkAcceptOrder).map((order) => order.id))
-  const totalSelectedCount = selected.filter((id) => allSelectableIdSet.has(id)).length
+  const totalSelectedCount = selected.length
   const pageSelectableOrders = visible.filter(isBulkAcceptOrder)
   const selectableIds = pageSelectableOrders.map((order) => order.id)
   const checkedCount = selectableIds.filter((id) => selectedSet.has(id)).length
@@ -744,7 +747,7 @@ export default function OrdersBoard({
         </BulkBar>
       ) : null}
 
-      {data.orders.length > 0 ? (
+      {visible.length > 0 ? (
         <Pagination
           page={currentPage}
           pageCount={pageCount}

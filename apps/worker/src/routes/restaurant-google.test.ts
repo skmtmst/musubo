@@ -319,12 +319,12 @@ describe('Googleビジネス：設定（接続）', () => {
           (id, channel_id, name, channel_access_token, channel_secret, is_active, tenant_id)
          VALUES (?, ?, ?, ?, ?, 1, ?)`,
       )
-      .run('account-1', 'channel-1', '然-NEN-TEST', 'token', 'secret', TENANT);
+      .run('account-1', 'channel-1', '見本 テスト店', 'token', 'secret', TENANT);
 
     const response = await call('/api/restaurant-test/google/connection?account_id=account-1');
     expect(response.status).toBe(200);
     const json = (await response.json()) as { store: { name: string; lineAccountId: string }; connection: { status: string } };
-    expect(json.store).toMatchObject({ name: '然-NEN-TEST', lineAccountId: 'account-1' });
+    expect(json.store).toMatchObject({ name: '見本 テスト店', lineAccountId: 'account-1' });
     expect(json.connection.status).toBe('disconnected');
 
     const secondResponse = await call('/api/restaurant-test/google/connection?account_id=account-1');
@@ -843,7 +843,7 @@ describe('Googleビジネス：接続一覧（受入条件2）', () => {
           (id, channel_id, name, channel_access_token, channel_secret, is_active, tenant_id)
          VALUES (?, ?, ?, ?, ?, 1, ?)`,
       )
-      .run('account-1', 'channel-1', '然-NEN-TEST', 'token', 'secret', TENANT);
+      .run('account-1', 'channel-1', '見本 テスト店', 'token', 'secret', TENANT);
 
     const response = await call('/api/restaurant-test/google/connections?account_id=account-1');
     expect(response.status).toBe(200);
