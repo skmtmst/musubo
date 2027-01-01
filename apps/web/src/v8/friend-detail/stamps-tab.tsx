@@ -49,12 +49,12 @@ const STATUS_BADGES = { full: ['success', 'ゴール'], expired: ['warning', '�
 function CardSection({ card, onRetry }: { card: StampCardView; onRetry: () => void }) {
   const badge = card.state === 'ready' && card.status !== 'active' ? STATUS_BADGES[card.status] : null
   return (
-    <section aria-label={card.name}>
-      <SectionHeader inset="content" title={card.name} note={<>
+    <section aria-label={card.name} className={styles.stampSection}>
+      <SectionHeader inset="content" title={card.name} note={<span className={styles.stampBadges}>
         {card.tier ? <StatusBadge size="compact" tone="info">{card.tier}</StatusBadge> : null}
         {badge ? <StatusBadge size="compact" tone={badge[0]}>{badge[1]}</StatusBadge> : null}
         {card.stopped ? <StatusBadge size="compact" tone="neutral">停止中</StatusBadge> : null}
-      </>} />
+      </span>} />
       {card.state === 'error' ? <ListState kind="error" density="compact" title="このカードの数を読み込めませんでした" error={card.error} onRetry={onRetry} />
         : card.state === 'unopened' ? <ListState kind="empty" title="この店では、まだこのカードを使っていません" description="前の店のカードやほかの店でためた数は、お客さまがカードを開いた時か、次に押した時に入ります。" />
           : <CardNumbers card={card} />}
@@ -70,10 +70,10 @@ function CardNumbers({ card }: { card: Extract<StampCardView, { state: 'ready' }
       <KpiCard presentation="band" icon={<Stamp size={16} aria-hidden="true" />} title="たまった数" value={card.count} valueText={card.slots ? `${card.count} / ${card.slots}` : undefined} valueTextWithUnit unit="個"
         detail={card.ordinal ? `${card.ordinal}枚目のカード` : '今のカード'} />
       <KpiCard presentation="band" icon={<Flag size={16} aria-hidden="true" />} title="次の特典まで" value={card.next?.remain ?? null} unit="個" detailLayout="single"
-        detail={card.next?.text ?? (card.status === 'full' ? '次のスタンプで新しいカードになります' : live ? '次の特典はありません' : 'このカードは使えません')} />
-      <KpiCard presentation="band" icon={<Gift size={16} aria-hidden="true" />} title="使える特典" value={card.settling ? null : card.usable.length} unit="件" detailLayout="single"
+        detail={card.next?.text ?? (card.status === 'full' ? '次から新しいカードです' : live ? '次の特典はありません' : 'このカードは使えません')} />
+      <KpiCard presentation="band" icon={<Gift size={16} aria-hidden="true" />} title="使える特典" value={card.settling ? null : card.usable.length} unit="件"
         detail={card.settling ? '押した数を反映しています' : usable ? <span title={usable}>{usable}</span> : '使える特典はありません'} />
-      <KpiCard presentation="band" icon={<CalendarClock size={16} aria-hidden="true" />} title="期限" value={null} primaryText={card.expiresAt ? formatListDay(card.expiresAt) : '期限なし'} unit=""
+      <KpiCard presentation="band" icon={<CalendarClock size={16} aria-hidden="true" />} title="期限" value={null} {...(card.expiresAt ? { valueText: formatListDay(card.expiresAt) } : { primaryText: '期限なし' })} unit=""
         detail={card.status === 'expired' ? '期限が切れています' : card.expiresAt ? 'この日を過ぎると使えません' : '期限は決まっていません'} />
     </KpiBand>
   )
@@ -86,7 +86,7 @@ function History({ state, page, storeName, onPageChange, onRetry }: { state: Loa
   if (total === 0) return <ListState kind="empty" title="この店でのスタンプの履歴はありません" description="押したり特典を使ったりすると、ここに日時と内容が出ます。" />
   return (
     <>
-      <DataTable>
+      <DataTable columnWeights={[3, 5, 3, 3]}>
         <thead><TableHeadRow><Th>日時</Th><Th grow>内容</Th><Th>増減</Th><Th>店</Th></TableHeadRow></thead>
         {/* 取り消しも1行で数える。元の行へまとめると、ページの行の数が件数と合わなくなる。 */}
         <tbody>{items.flatMap((entry) => historyRows([entry], () => undefined)).map((row) => (
@@ -136,7 +136,7 @@ export default function StampsTab({ friendId, accountId }: { friendId: string; a
           : never ? <ListState kind="empty" title="まだスタンプはありません" description="来店してスタンプを押すと、ここにたまった数と使える特典が出ます。" />
             : cards.map((card) => <CardSection key={card.key} card={card} onRetry={retryCards} />)}
       {never && noHistory ? null : (
-        <section aria-label="スタンプの履歴">
+        <section aria-label="スタンプの履歴" className={styles.stampSection}>
           <SectionHeader inset="content" title="スタンプの履歴" note="この店の記録" />
           <History state={history} page={page} storeName={account?.displayName || account?.name || 'この店'} onPageChange={(next) => setPageState({ target, page: next })} onRetry={retryHistory} />
         </section>

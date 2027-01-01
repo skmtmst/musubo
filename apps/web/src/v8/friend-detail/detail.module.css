@@ -63,6 +63,8 @@ a.recentTitle:hover { text-decoration: underline; }
 
 /* ---- 履歴タブ ---- */
 .pane { display: flex; flex-direction: column; gap: var(--tpl-fdt-hist-gap); padding: var(--tpl-fdt-hist-pad); min-width: 0; }
+.stampSection { display: flex; flex-direction: column; gap: var(--space-12); min-width: 0; }
+.stampBadges { display: inline-flex; flex-wrap: wrap; gap: var(--space-6); }
 .milesReason { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tools { display: flex; align-items: center; gap: var(--tpl-fdt-group-gap); }
 .seg { display: inline-flex; gap: var(--tpl-fdt-seg-gap); padding: var(--tpl-fdt-seg-pad); border-radius: var(--tpl-fdt-seg-radius); background: var(--color-surface-pearl); }

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { useLayoutEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VisitStampIssuedCard, VisitStampRewardGroup } from '@line-crm/shared'
 import { ApiError } from '@/lib/api/transport/errors'
@@ -177,16 +178,20 @@ describe('失敗と切り替え', () => {
   })
 
   it.each([['人', { friendId: 'two', accountId: 'a' }], ['店', { friendId: 'one', accountId: 'b' }]])('%sを切り替えたら前の数と履歴をすぐ消し、遅れた返事も出さない', async (_, next) => {
-    const view = render(<StampsTab friendId="one" accountId="a" />)
+    // 読み直しが始まる前の、切り替えた最初の1コマに出ている文字。
+    let firstFrame = ''
+    const Frame = (props: { friendId: string; accountId: string }) => { useLayoutEffect(() => { firstFrame = text() }, [props.friendId, props.accountId]); return <StampsTab {...props} /> }
+    const view = render(<Frame friendId="one" accountId="a" />)
     await screen.findByText('3 / 10')
     await screen.findByText('押印1')
     let lateCards!: (value: unknown) => void, lateEntries!: (value: unknown) => void
     api.wallet.mockReturnValueOnce(new Promise((resolve) => { lateCards = resolve })); api.entries.mockReturnValueOnce(new Promise((resolve) => { lateEntries = resolve }))
-    view.rerender(<StampsTab friendId="slow" accountId="a" />)
-    expect(text()).not.toMatch(/3 \/ 10|押印1/)
+    view.rerender(<Frame friendId="slow" accountId="a" />)
+    expect(firstFrame).toContain('今のカード')
+    expect(firstFrame).not.toMatch(/3 \/ 10|押印1/)
     await vi.waitFor(() => expect(api.wallet).toHaveBeenCalledTimes(2))
     api.wallet.mockResolvedValue(wallet(4)); api.entries.mockResolvedValue(entries([entry(3)]))
-    view.rerender(<StampsTab {...next} />)
+    view.rerender(<Frame {...next} />)
     await screen.findByText('4 / 10')
     await act(async () => { lateCards(wallet(9)); lateEntries(entries([entry(9)])) })
     expect(text()).not.toMatch(/9 \/ 10|押印9/)
