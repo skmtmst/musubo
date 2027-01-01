@@ -10,6 +10,7 @@ import {
   type CommonVarResolutionFailureReason,
 } from '@line-crm/db';
 
+import { commonVarValueAt, messagePropertyName } from './common-var-placement.js';
 import { commonVarKeysInContent } from './common-var-snapshot.js';
 import { resolveMusuboCommonVarsAt } from './google-common-vars.js';
 
@@ -203,11 +204,11 @@ function isStructuredMessageType(messageType: string): boolean {
   return STRUCTURED_MESSAGE_TYPES.has(messageType) || isBroadcastAssetKind(messageType);
 }
 
-function mapStringValues(value: unknown, visit: (text: string) => string): unknown {
-  if (typeof value === 'string') return visit(value);
-  if (Array.isArray(value)) return value.map((item) => mapStringValues(item, visit));
+function mapStringValues(value: unknown, visit: (text: string, property: string) => string, property = ''): unknown {
+  if (typeof value === 'string') return visit(value, property);
+  if (Array.isArray(value)) return value.map((item) => mapStringValues(item, visit, property));
   if (value !== null && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mapStringValues(item, visit)]));
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mapStringValues(item, visit, messagePropertyName(value, key))]));
   }
   return value;
 }
@@ -225,9 +226,9 @@ export function substituteCommonVars(
   vars: Record<string, string>,
   messageType = 'text',
 ): string {
-  const substitute = (text: string) => normalizeStoreInterpolations(text).replace(
+  const substitute = (text: string, property = '') => normalizeStoreInterpolations(text).replace(
     /\{\{\s*(?:var\.([a-z][a-z0-9_]*)|var_ref:[A-Za-z0-9_-]+:[1-9][0-9]*:([a-z][a-z0-9_]*))\s*\}\}/g,
-    (_match, key: string, refKey: string) => vars[key ?? refKey],
+    (_match, key: string, refKey: string, offset: number, source: string) => commonVarValueAt(vars, key ?? refKey, source, offset, property)!,
   );
   if (!isStructuredMessageType(messageType)) return substitute(content);
   return JSON.stringify(mapStringValues(JSON.parse(content), substitute));
@@ -270,7 +271,7 @@ export async function expandSendCommonVars(
     const context={...extra,deliveredAt:executionAt?new Date(executionAt):undefined};
     if(!isStructuredMessageType(messageType))return expandVariables(content,friend,undefined,messageType,context);
     assertRecipientInterpolationPlacement(content,messageType);
-    const rendered=JSON.stringify(mapStringValues(JSON.parse(content),value=>expandVariables(value,friend,undefined,'text',context)));
+    const rendered=JSON.stringify(mapStringValues(JSON.parse(content),(value,property)=>expandVariables(value,friend,undefined,'text',{...context,property})));
     assertResolvedRecipientMessage(messageType,content,rendered);
     return rendered;
   };
