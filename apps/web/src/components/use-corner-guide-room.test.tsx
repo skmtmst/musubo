@@ -81,7 +81,7 @@ it('余白の要る・要らないが同じでも、内容の高さが変わっ�
   vi.unstubAllGlobals()
 })
 
-it('板の高さが同じままでも、表の行の高さが決まり直したら案内役に測り直してもらう', async () => {
+it('板の高さが同じでも、表の行の高さが変わったら案内役がもう一度測る', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((run) => { run(0); return 1 })
   height = 828

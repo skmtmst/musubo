@@ -1,4 +1,4 @@
-/** オートメーションがオフの間の実行を、オンに戻した後に送らないことを、本物の保存の口・きっかけ・定期処理で確かめる。 */
+/** オートメーションがオフの間の実行は、オンにしても送らないことを、本物の保存の口・きっかけ・定期処理で確かめる。 */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';

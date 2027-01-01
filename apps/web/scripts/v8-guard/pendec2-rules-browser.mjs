@@ -36,13 +36,16 @@ export default function scanPendec2Rules() {
     })
     let excess=0
     // カードの中で自分で送れる枠（予約台帳の盤など）の中身は、枠の外には描かれない。見えている範囲で測る。
-    // 送れない枠（hidden）で切れた中身は、読めない崩れなのでそのまま数える。
+    // 送れない枠（hidden・clip）で切れた中身は、外側の枠を送っても読めない崩れなので、切らずに数える。
     const shownBox = el => {
       const r=el.getBoundingClientRect(), b={left:r.left,right:r.right,top:r.top,bottom:r.bottom}
+      const open={x:true,y:true}, scrolls=v=>v==='auto'||v==='scroll', cuts=v=>v==='hidden'||v==='clip'
       for(let p=el.parentElement;p && p!==card;p=p.parentElement){
-        const s=css(p), q=p.getBoundingClientRect(), scrolls=v=>v==='auto'||v==='scroll'
-        if(scrolls(s.overflowY)){b.top=Math.min(Math.max(b.top,q.top),q.bottom);b.bottom=Math.max(Math.min(b.bottom,q.bottom),q.top)}
-        if(scrolls(s.overflowX)){b.left=Math.min(Math.max(b.left,q.left),q.right);b.right=Math.max(Math.min(b.right,q.right),q.left)}
+        const s=css(p), q=p.getBoundingClientRect()
+        if(cuts(s.overflowY) && (b.top<q.top-2||b.bottom>q.bottom+2)) open.y=false
+        if(cuts(s.overflowX) && (b.left<q.left-2||b.right>q.right+2)) open.x=false
+        if(open.y && scrolls(s.overflowY)){b.top=Math.min(Math.max(b.top,q.top),q.bottom);b.bottom=Math.max(Math.min(b.bottom,q.bottom),q.top)}
+        if(open.x && scrolls(s.overflowX)){b.left=Math.min(Math.max(b.left,q.left),q.right);b.right=Math.max(Math.min(b.right,q.right),q.left)}
       }
       return b
     }

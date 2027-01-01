@@ -5,7 +5,7 @@ export const FEATURE_OFF_MESSAGE = 'オートメーションがオフの間だ�
 
 /**
  * 出来事を受けた時点で、その店のオートメーションが動いてよいか。
- * 受けた所で1回だけ読み、後から読み直した設定では上書きしない。読めない時は送らない。
+ * 受けた所で1回だけ読み、その値を最後まで使う。読めない時は送らない。
  */
 export async function automationAcceptsEvent(db: D1Database, accountId: string): Promise<boolean> {
   try { return await accountFeatureIsEnabled(db, accountId, 'automations'); } catch { return false; }

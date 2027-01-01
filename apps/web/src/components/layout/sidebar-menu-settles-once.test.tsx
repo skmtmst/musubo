@@ -90,7 +90,7 @@ it('並びや配達のつながりを読めない時は待ち続けず、元の�
   expect(screen.queryByLabelText('メニューを読み込んでいます')).toBeNull()
 })
 
-it('開いた直後、アカウントが決まる前は一部の項目を先に出さず、決まってから全部をまとめて出す', async () => {
+it('アカウントが決まるまで一部の項目を出さず、決まってから全部をまとめて出す', async () => {
   fixture.account = { id: null, loading: true }
   fixture.style = { data: null, status: 'idle' }
   const view = render(<Sidebar />)

@@ -751,7 +751,7 @@ describe('お客さまの答えと、お店が足した物の出どころ',()=>{
    if('customerAnswerUnknown' in expected)expect(snapshot()).not.toHaveProperty('customerAnswer');
   }
  });
- /** 選ぶ形になる前の予約（文字だけ）を、お店が品目ごとの形で直した後の仮予約。 */
+ /** 文字だけで答えた予約を、お店が品目ごとの形へ書き換えた仮予約。 */
  async function heldFromText(answer:string,now:string[]){
   const made=await held();
   const row={allergy_note:answer,allergies_json:null,line_uid:'U1',guest_count:2,course_id:null};
