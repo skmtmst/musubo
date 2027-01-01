@@ -234,3 +234,53 @@ it('有効な細かい条件の部分更新・下書き・複製を保ち、全�
  const all=(await getBroadcastById(s.db,'b'))!;expect(all.segment_conditions).toBeNull();expect(all.target_tag_id).toBeNull();
  const payload=s.raw.prepare("SELECT draft_payload_json FROM broadcasts WHERE id='b'").get() as {draft_payload_json:string};expect(JSON.parse(payload.draft_payload_json)).toMatchObject({targetType:'all',segmentConditions:null,targetTagId:null});s.raw.close();
 });
+
+it.each(['tag','all'] as const)('古い細かい条件が残った%s宛でも、即時受付後の読取失敗から現在の宛先だけに一度送る',async targetType=>{
+ const {gapApp,gapOwner}=await import('../../test-utils/gap1.js');const {broadcasts}=await import('../../routes/broadcasts.js');const {DEFAULT_TENANT_ID}=await import('@line-crm/shared');
+ const s=seed();line.pushed.length=0;scheduled(s,{type:'tag_exists',value:'old'});
+ s.raw.exec("INSERT INTO tags(id,name,line_account_id) VALUES('old','昔の条件','a');INSERT INTO friend_tags(friend_id,tag_id) VALUES('f2','old')");
+ s.raw.prepare("UPDATE broadcasts SET status='draft',scheduled_at=NULL,target_type=?,target_tag_id=? WHERE id='b'").run(targetType,targetType==='tag'?'tag':null);
+ let reads=0,failed=false;
+ const db={...s.db,prepare(sql:string){if(sql.includes('UNION ALL SELECT 1 FROM broadcast_ab_live_recipients')&&++reads===2){failed=true;throw new Error('one temporary read failure')}return s.db.prepare(sql)}} as D1Database;
+ const app=gapApp({...s,db},[broadcasts],{...gapOwner,tenantId:DEFAULT_TENANT_ID});
+ const response=await app.request('/api/broadcasts/b/send',{method:'POST',headers:{'Content-Type':'application/json','x-confirm-irreversible':'broadcast-send'},body:'{}'});
+ expect([200,202]).toContain(response.status);expect(failed).toBe(true);expect(line.pushed).toEqual([]);
+ const waiting=(await getBroadcastById(s.db,'b'))!;expect(waiting.status).toBe('sending');
+ expect(JSON.parse(waiting.segment_conditions!)).toEqual({operator:'AND',rules:targetType==='tag'?[{type:'tag_exists',value:'tag'}]:[{type:'is_following',value:true}]});
+ await tick(s);await tick(s);expect(line.pushed.sort()).toEqual(targetType==='tag'?['U1']:['U1','U2','U3']);s.raw.close();
+});
+it.each(['tag','all'] as const)('旧%s宛の送信待ちに古い条件が残っていても現在の宛先へ送る',async targetType=>{
+ const s=seed();line.pushed.length=0;scheduled(s,{type:'tag_exists',value:'old'});
+ s.raw.exec("INSERT INTO tags(id,name,line_account_id) VALUES('old','昔の条件','a');INSERT INTO friend_tags(friend_id,tag_id) VALUES('f2','old')");
+ s.raw.prepare("UPDATE broadcasts SET status='sending',scheduled_at=NULL,batch_offset=0,target_type=?,target_tag_id=? WHERE id='b'").run(targetType,targetType==='tag'?'tag':null);
+ await tick(s);await tick(s);expect(line.pushed.sort()).toEqual(targetType==='tag'?['U1']:['U1','U2','U3']);s.raw.close();
+});
+
+
+it.each(['tag','all'] as const)('予約の旧%s宛も一度の読取失敗後は現在の宛先だけに送る',async targetType=>{
+ const {useSqliteClock}=await import('../../test-utils/sqlite-clock.js');
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2027-01-01T00:00:00Z'));
+ const s=seed();useSqliteClock(s.raw,()=>new Date());line.pushed.length=0;
+ try{
+  scheduled(s,{type:'tag_exists',value:'old'});s.raw.exec("INSERT INTO tags(id,name,line_account_id) VALUES('old','昔の条件','a');INSERT INTO friend_tags(friend_id,tag_id) VALUES('f2','old')");
+  s.raw.prepare("UPDATE broadcasts SET target_type=?,target_tag_id=?,scheduled_at='2026-12-31T23:59:00Z' WHERE id='b'").run(targetType,targetType==='tag'?'tag':null);
+  let reads=0,failed=false;const db={...s.db,prepare(sql:string){if(sql.includes('UNION ALL SELECT 1 FROM broadcast_ab_live_recipients')&&++reads===2){failed=true;throw new Error('one temporary read failure')}return s.db.prepare(sql)}} as D1Database;
+  await processScheduledBroadcasts(db,{} as never);expect(failed).toBe(true);expect(line.pushed).toEqual([]);
+  await tick(s);await tick(s);expect(line.pushed).toEqual(targetType==='tag'?['U1']:['ALL']);
+ }finally{s.raw.close();vi.useRealTimers();}
+});
+it.each(['tag','all'] as const)('予約の旧%s宛の人数は使わない細かい条件から数えない',async targetType=>{
+ const {countScheduledRecipients}=await import('./broadcast-recipient-count.js');const s=seed();scheduled(s,{type:'tag_exists',value:'old'});
+ s.raw.exec("INSERT INTO tags(id,name,line_account_id) VALUES('old','昔の条件','a');INSERT INTO friend_tags(friend_id,tag_id) VALUES('f2','old'),('f3','old')");
+ s.raw.prepare("UPDATE broadcasts SET target_type=?,target_tag_id=? WHERE id='b'").run(targetType,targetType==='tag'?'tag':null);
+ expect(await countScheduledRecipients(s.db,(await getBroadcastById(s.db,'b'))!,'a')).toBe(targetType==='tag'?1:3);s.raw.close();
+});
+
+it.each(['tag','all'] as const)('旧%s宛の使わない条件が読めなくても、最初の送信は現在の宛先を使う',async targetType=>{
+ const {gapApp,gapOwner}=await import('../../test-utils/gap1.js');const {broadcasts}=await import('../../routes/broadcasts.js');const {DEFAULT_TENANT_ID}=await import('@line-crm/shared');
+ const s=seed();line.pushed.length=0;scheduled(s,{type:'tag_exists',value:'tag'});
+ s.raw.prepare("UPDATE broadcasts SET status='draft',scheduled_at=NULL,target_type=?,target_tag_id=?,segment_conditions='{bad' WHERE id='b'").run(targetType,targetType==='tag'?'tag':null);
+ const app=gapApp(s,[broadcasts],{...gapOwner,tenantId:DEFAULT_TENANT_ID});
+ const response=await app.request('/api/broadcasts/b/send',{method:'POST',headers:{'Content-Type':'application/json','x-confirm-irreversible':'broadcast-send'},body:'{}'});
+ expect([200,202]).toContain(response.status);await tick(s);expect(line.pushed).toEqual(targetType==='tag'?['U1']:['ALL']);s.raw.close();
+});

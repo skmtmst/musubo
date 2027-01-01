@@ -1,4 +1,4 @@
-import { holdUnavailableBroadcastCondition } from './broadcast-condition-guard.js';
+import { broadcastTargetConditions,holdUnavailableBroadcastCondition } from './broadcast-condition-guard.js';
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { countScheduledRecipients } from './broadcast-recipient-count.js';
 import { sendingBroadcastSender, withBroadcastSender } from '../../services/broadcast-sender.js';
@@ -889,7 +889,7 @@ export async function processQueuedBroadcasts(
      */
     const queuedRaw = broadcast as unknown as Record<string, unknown>;
     if (((queuedRaw.batch_offset as number) || 0) === 0) {
-      const storedConditions = parseStoredConditions(queuedRaw.segment_conditions);
+      const storedConditions = broadcast.target_type==='segment'?parseStoredConditions(queuedRaw.segment_conditions):null;
       if (storedConditions) {
         try {
           await assertAnalyticsAudiencesUsable(db, storedConditions, accountId);
@@ -932,7 +932,7 @@ async function processQueuedBroadcastBatches(
 ): Promise<void> {
   const raw = broadcast as unknown as Record<string, unknown>;
   const lockVersion = Number(raw.lock_version ?? 1);
-  const segmentConditionsStr = raw.segment_conditions as string | null;
+  const segmentConditionsStr = broadcastTargetConditions(broadcast);
   const batchOffset = (raw.batch_offset as number) || 0;
   const sender = await sendingBroadcastSender(db,broadcast);
   const storedParts = parseBroadcastMessageParts({
