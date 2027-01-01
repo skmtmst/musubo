@@ -1,3 +1,4 @@
+import { forbidsBroadcastReservation, impersonationDeniedMessage } from '../middleware/impersonation.js';
 import { broadcastRetryScope, bulkScopeConflict, outOfScopeUnsentClaimConflict } from '../lib/bulk-operation-scope.js';
 import { selectedBroadcastSender,mayUseBroadcastSender } from '../services/broadcast-sender.js';
 import { GapError } from '../services/gap-common.js';
@@ -70,6 +71,7 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
   if(keepsSender&&!await mayUseBroadcastSender(c,existing))return c.json({success:false,error:'sender_forbidden'},403);
   if((body.targetType??existing.target_type)==='multi-account-dedup'&&(body.senderId===undefined?existing.sender_id:body.senderId))return c.json({success:false,error:'sender_requires_single_account'},400);
   const existingRaw = existing as unknown as Record<string, unknown>;
+  if (c.get('impersonation') && forbidsBroadcastReservation(body, existing.status)) return c.json({ success: false, error: impersonationDeniedMessage(c.req.method, c.req.path) }, 403);
   const resultingTargetType = body.targetType ?? existing.target_type;
   const requestedAccountIds = resultingTargetType === 'multi-account-dedup'
     ? (body.accountIds ?? parseJsonArray(existingRaw.account_ids) ?? [null])

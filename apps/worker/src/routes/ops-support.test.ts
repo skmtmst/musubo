@@ -95,6 +95,19 @@ describe('返信テンプレート', () => {
     expect(catalog.data.templates).toContainEqual(expect.objectContaining({ folderId: folder.id, title: '確認のご案内', body: 'お問い合わせありがとうございます。' }));
   });
 
+  it('返信の署名は運営で1つ。保存した人が変わっても同じ物を読み、先に変えられていたら上書きしない', async () => {
+    const read = async () => (await (await app(master).request('/api/ops/support/signature')).json() as { data: { text: string; updatedAt: string | null; senderName: string } }).data;
+    expect(await read()).toEqual({ text: '', updatedAt: null, senderName: '坂本 真人' });
+    const put = (text: string, expectedUpdatedAt: string | null, staff = master) => app(staff).request('/api/ops/support/signature', json({ text, expectedUpdatedAt }, 'PUT'));
+    expect((await put('musubo\n担当：{担当者名}', null, readOnlyMaster)).status).toBe(403);
+    expect((await put('あ'.repeat(1001), null)).status).toBe(400);
+    expect((await put(' musubo\n担当：{担当者名} ', null)).status).toBe(200);
+    expect(await read()).toMatchObject({ text: 'musubo\n担当：{担当者名}', senderName: '坂本 真人' });
+    expect((await put('別の人の署名', null)).status).toBe(409);
+    expect((await put('別の人の署名', '2000-01-01T00:00:00+09:00')).status).toBe(409);
+    expect((await read()).text).toBe('musubo\n担当：{担当者名}');
+  });
+
   it('閲覧のみは作成できず、重複フォルダと不明な保存先を拒否する', async () => {
     expect((await app(readOnlyMaster).request('/api/ops/support/template-folders', json({ name: '追加' }))).status).toBe(403);
     expect((await app(master).request('/api/ops/support/template-folders', json({ name: '契約・解約' }))).status).toBe(409);

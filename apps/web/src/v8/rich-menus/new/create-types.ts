@@ -30,6 +30,10 @@ export type Group = {
   defaultPageId: string | null
   isDefaultForAll: boolean
   status: 'draft' | 'published'
+  /** 公開中のメニューを直している途中の控えなら、元のメニューの番号。 */
+  editsGroupId?: string | null
+  /** 直している途中の控えの番号。 */
+  editId?: string | null
   targetingCondition: string | null
   targetingPriority: number
   targetingEnabled: boolean

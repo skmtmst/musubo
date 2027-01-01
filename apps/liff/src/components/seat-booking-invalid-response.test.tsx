@@ -9,7 +9,8 @@ vi.mock('../lib/api.js', () => ({ restaurantBookingApi: net }));
 const block = { id: 'reservation', booking: { storeId: 'store' } } as FormInputBlock;
 beforeEach(() => { net.courses.mockReset().mockResolvedValue({ data: [] }); net.availability.mockReset().mockResolvedValue({ data: { slots: [] } }); });
 afterEach(cleanup);
-function open() { render(<SeatBookingBlock block={block} value="" onChange={() => {}} />); }
+function open() { render(<SeatBookingBlock block={block} value="" onChange={() => {}} />);
+ fireEvent.change(screen.getByRole('spinbutton'), {target:{value:'2'}}); }
 
 it('コース情報が不正なら空きなしにせず読み直せる', async () => {
   net.courses.mockResolvedValueOnce({ data: null });

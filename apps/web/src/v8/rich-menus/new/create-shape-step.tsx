@@ -50,7 +50,7 @@ type RenderShapeStepContext = {
   setName: Dispatch<SetStateAction<string>>
   setSize: Dispatch<SetStateAction<"large" | "compact">>
   setTabNames: Dispatch<SetStateAction<string[]>>
-  setTemplateKey: Dispatch<SetStateAction<string>>
+  setTemplateKey: (key: string) => void
   shownLayouts: RichMenuTemplate[]
   size: "large" | "compact"
   tabCount: number
@@ -65,6 +65,8 @@ export function renderShapeStep({ accountId, busy, canOperate, chatBarText, defa
     const hasTabs = slotCount > 1
     const tabValue = String(Math.max(0, Math.min(group ? pages.length - 1 : tabCount, MAX_TAB_PAGES - 1)))
     const shapeLocked = locked || busy
+    /* タブがある時は、面の動きがタブごとに違うので②で直す。 */
+    const layoutLocked = busy || (locked && (hasTabs || !canOperate))
 
     return (
       <>
@@ -95,7 +97,7 @@ export function renderShapeStep({ accountId, busy, canOperate, chatBarText, defa
 
         <Card variant="form" gap="normal">
           <SectionHeader title="大きさと切替タブ" />
-          <SaveErrorField names={["rich-menu-size","value","opt.value","size"]}><RadioCardGroup legend="大きさ" className="grid grid-cols-2 gap-3">
+          <SaveErrorField names={["rich-menu-size","value","opt.value","size"]}><RadioCardGroup legend="大きさ" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {SIZE_OPTIONS.map((opt) => <RadioCard key={opt.value} name="rich-menu-size" value={opt.value}
               title={`${opt.label} ${opt.dims}`} note={opt.hint} icon={<opt.icon size={16} aria-hidden="true" />} checked={size === opt.value}
               disabled={shapeLocked}
@@ -107,7 +109,7 @@ export function renderShapeStep({ accountId, busy, canOperate, chatBarText, defa
               }} />)}
           </RadioCardGroup></SaveErrorField>
           {locked ? (
-            <p className={styles.fieldHint}>形は下書きを作ったあとは変えられません。別の形で作るときは、新しく作り直してください。</p>
+            <p className={styles.fieldHint}>大きさは、作ったあとは変えられません。別の大きさにするときは、新しく作ってください。</p>
           ) : null}
           <div className={styles.segRow}>
             <span className={styles.segLabel}>切替タブの数</span>
@@ -158,10 +160,10 @@ export function renderShapeStep({ accountId, busy, canOperate, chatBarText, defa
         <Card variant="form" gap="normal">
           <div className={`flex flex-col ${styles.stackCompact}`}>
             <SectionHeader title="面の分け方" />
-            <p className={styles.cardNote}>押せるところをいくつに分けるか。あとで区切り直せます</p>
+            <p className={styles.cardNote}>{locked && hasTabs ? 'タブがあるメニューの面は、「ボタンの動き」でタブごとに区切り直せます' : locked ? '押せるところをいくつに分けるか。変えても、決めたボタンの動きは残ります' : '押せるところをいくつに分けるか。あとで区切り直せます'}</p>
           </div>
           <LayoutPicker
-            value={templateKey} onChange={(next) => { if (!shapeLocked) setTemplateKey(next) }} disabled={shapeLocked}
+            value={templateKey} onChange={(next) => { if (!layoutLocked) setTemplateKey(next) }} disabled={layoutLocked}
             preview={size === 'compact' ? 'compact-menu' : 'menu'}
             options={shownLayouts.map((item) => ({
               value: item.key, label: V8_LAYOUT_LABEL[item.key] ?? item.label,

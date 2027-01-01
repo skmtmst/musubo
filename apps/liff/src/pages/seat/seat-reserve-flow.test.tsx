@@ -81,7 +81,7 @@ function err(status: number, error: string) {
   return Object.assign(new Error(`API ${status}`), { status, body: { success: false, error } });
 }
 
-function open(entry = '/restaurant/reserve/tok') {
+function open(entry = '/restaurant/reserve/tok?guestCount=2') {
   render(
     <MemoryRouter initialEntries={[entry]}>
       <Routes>
@@ -108,6 +108,16 @@ afterEach(() => {
 });
 
 describe('席の予約の流れ', () => {
+  it('人数を選ぶまでは日時と空きの通信を出さず、選ぶと読み込む', async () => {
+    open('/restaurant/reserve/tok');
+    await screen.findByText('人数を選ぶと、空いている日が出ます');
+    expect(seat.availabilityWeek).not.toHaveBeenCalled();
+    expect(screen.queryByText('日にち・時間')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '人数を増やす' }));
+    await screen.findByText('日にち・時間');
+    await waitFor(() => expect(seat.availabilityWeek).toHaveBeenCalledWith('st', expect.any(Array), 1, null));
+  });
+
   it('メニューを開いて戻ると人数・時刻・コースがそのまま残る', async () => {
     vi.mocked(seat.menu).mockResolvedValue({
       storeId: 'st', storeName: '見本店', items: [], bookingUrl: 'https://liff.line.me/demo/?page=restaurant&token=tok',
@@ -332,7 +342,7 @@ it('XL-02: 予約の変更を送っている間に戻ると古い成功で変更
   let resolve!: (value: { success: true; data: RestaurantCustomerBooking }) => void;
   const pending = new Promise<{ success: true; data: RestaurantCustomerBooking }>((r) => { resolve = r; });
   vi.mocked(seat.reschedule).mockReturnValue(pending);
-  open('/restaurant/reserve/tok?view=mine');
+  open('/restaurant/reserve/tok?view=mine&guestCount=2');
   fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変更する' }));
   fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
   fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
@@ -432,7 +442,7 @@ it.each([
   vi.mocked(seat.link).mockResolvedValue({ success: true, data: { id: store.id, name: store.name, timezone: 'Asia/Tokyo', reservationForm: { version: 7, definition } } });
   vi.mocked(seat.hold).mockResolvedValue({ success: true, data: held({ storeId: store.id }) });
   vi.mocked(seat.confirm).mockResolvedValue({ success: true, data: held({ storeId: store.id, status: 'confirmed', version: 4, holdExpiresAt: null }) });
-  open(`/restaurant/reserve/tok${store.referralId ? `?referralId=${store.referralId}` : ''}`);
+  open(`/restaurant/reserve/tok?guestCount=2${store.referralId ? `&referralId=${store.referralId}` : ''}`);
   fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
   fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
   const heading = await screen.findByRole('heading', { name: 'ご予約の内容' });
@@ -453,7 +463,7 @@ it('変更予約もリンクの店名を折り畳み外に出し、仮押さえ�
   vi.mocked(seat.link).mockResolvedValue({ success: true, data: { id: 'store-east', name: '然 - NEN - 東口店', timezone: 'Asia/Tokyo' } });
   vi.mocked(seat.mine).mockResolvedValue({ success: true, data: [original] });
   vi.mocked(seat.reschedule).mockResolvedValue({ success: true, data: { ...original, version: 10 } });
-  open('/restaurant/reserve/tok?view=mine');
+  open('/restaurant/reserve/tok?view=mine&guestCount=2');
   fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変更する' }));
   fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
   fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
@@ -481,4 +491,26 @@ it('満席を隠した応答では満席を出さず、貸切を満席と呼ば�
  vi.mocked(api.bookingSettings).mockResolvedValue({liff_date_view:'list',booking_window_days:60,liff_show_full_slots:false});
  vi.mocked(seat.availability).mockImplementation(async(_s,date,guestCount)=>({success:true,data:{storeId:'st',date,guestCount,slots:slots(date).map(s=>s.available?s:{...s,unavailableReason:'private_event' as const}),cancelDeadlineMinutesBefore:120,cutoffMinutesBefore:60}}));
  open();await screen.findByRole('radio',{name:'19:00 空きあり'});expect(screen.queryByRole('radio',{name:/19:30/})).toBeNull();expect(screen.queryByText(/は満席です/)).toBeNull();expect(screen.queryByRole('button',{name:/空いたら知らせ/})).toBeNull();
+});
+
+it.each(['手動で選んだ日', 'リンクで指定した日'] as const)('%sは人数変更で満席になっても勝手に別の日へ移さない', async kind => {
+  const wanted = '2026-10-08';
+  vi.mocked(seat.availability).mockImplementation(async (_store, date, guestCount) => ({
+    success: true,
+    data: {storeId:'st',date,guestCount,slots:slots(date).map(slot => date === wanted && guestCount !== 2 ? {...slot,available:false,remainingTables:0} : slot),cancelDeadlineMinutesBefore:120,cutoffMinutesBefore:60},
+  }));
+  if (kind === 'リンクで指定した日') {
+    open(`/restaurant/reserve/tok?date=${wanted}`);
+    await screen.findByText('人数を選ぶと、空いている日が出ます');
+  } else {
+    open();
+    const days = await screen.findByRole('radiogroup', {name:'日にち'});
+    fireEvent.click(within(days).getByRole('radio', {name:/10月8日/}));
+    await screen.findByRole('radio', {name:'19:00 空きあり'});
+  }
+  fireEvent.click(screen.getByRole('button', {name:'人数を増やす'}));
+  await screen.findByText(/10月8日.*は満席です/);
+  const days = screen.getByRole('radiogroup', {name:'日にち'});
+  expect(within(days).getByRole('radio', {name:/10月8日/}).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('button',{name:'この時刻で進む'}).hasAttribute('disabled')).toBe(true);
 });

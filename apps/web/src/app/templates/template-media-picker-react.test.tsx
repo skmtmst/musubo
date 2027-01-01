@@ -55,7 +55,7 @@ vi.mock('@/lib/api', () => ({
     media: {
       list: (accountId: string, params?: { kind?: string }) => {
         fixture.listCalls.push({ accountId, params })
-        return Promise.resolve({ success: true, data: { items: [MEDIA], total: 1, limit: 20, offset: 0 } })
+        return Promise.resolve({ success: true, data: { items: [{ ...MEDIA, lineAccountId: accountId }], total: 1, limit: 20, offset: 0 } })
       },
       contentUrl: (id: string, accountId: string) => `/api/media/${id}/content?accountId=${accountId}`,
     },
@@ -150,8 +150,8 @@ describe('テンプレート作成で登録メディアから選択する', () =
       await settle()
     })
     expect(document.body.querySelector('[role="dialog"]')).toBeNull()
-    const urlInput = host.querySelector<HTMLInputElement>('input[aria-label="画像のURL"]')!
-    expect(urlInput.value).toBe('https://cdn.example.test/campaign.png')
+    expect(host.querySelector('input[aria-label="画像のURL"]')).toBeNull()
+    expect(host.querySelector<HTMLImageElement>('img[alt="リッチメッセージの画像"]')!.src).toBe('https://cdn.example.test/campaign.png')
 
     // 名前を入れて保存すると、選んだメディアのID・種別も保存値へ載る。
     const nameInput = host.querySelector<HTMLInputElement>('input[type="text"]')!
@@ -195,30 +195,37 @@ describe('テンプレート作成で登録メディアから選択する', () =
     })
     expect(host.textContent).toContain('選択中：キャンペーン画像.png')
 
-    // account-b へ切り替えると、「選択中」表示とURL欄のピック値が消える。
+    // account-b へ切り替えると、「選択中」表示と選んだ画像が消える。
     fixture.accountId = 'account-b'
     await act(async () => {
       root.render(<TemplateAssetEditor kind="rich_message" />)
       await settle()
     })
     expect(host.textContent).not.toContain('選択中：')
-    expect(host.querySelector<HTMLInputElement>('input[aria-label="画像のURL"]')!.value).toBe('')
+    expect(host.querySelector('img[alt="リッチメッセージの画像"]')).toBeNull()
 
-    // そのまま保存しても、別アカウントのメディアID・種別は保存値へ載らない。
-    // （#989: 画像なしでは保存しない。URL欄へ直接入れて保存する。）
+    // 名前だけ入れて保存しても、別アカウントの画像は使われず、画像が無いので保存しない。
     const nameInput = host.querySelector<HTMLInputElement>('input[type="text"]')!
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
     await act(async () => {
       setter.call(nameInput, '夏のキャンペーン告知')
       nameInput.dispatchEvent(new Event('input', { bubbles: true }))
-      setter.call(host.querySelector<HTMLInputElement>('input[aria-label="画像のURL"]')!, 'https://cdn.example.test/other.png')
-      host.querySelector<HTMLInputElement>('input[aria-label="画像のURL"]')!.dispatchEvent(new Event('input', { bubbles: true }))
       await settle()
     })
     await act(async () => { buttonByText('下書きを保存').click(); await settle() })
+    expect(fixture.createCalls).toHaveLength(0)
+
+    // この店の登録メディアから選び直すと、この店の物として保存する。
+    await act(async () => { buttonByText('画像を選ぶ').click(); await settle() })
+    await waitForDialogText('キャンペーン画像.png')
+    await act(async () => {
+      ;dialog().querySelector<HTMLInputElement>('input[type="checkbox"][aria-label="キャンペーン画像.png"]')!.click()
+      ;[...dialog().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.endsWith('を使う'))!.click()
+      await settle()
+    })
+    expect(fixture.listCalls.at(-1)).toMatchObject({ accountId: 'account-b' })
+    await act(async () => { buttonByText('下書きを保存').click(); await settle() })
     expect(fixture.createCalls).toHaveLength(1)
     expect(fixture.createCalls[0].lineAccountId).toBe('account-b')
-    expect(fixture.createCalls[0].payload.imageMediaId).toBeNull()
-    expect(fixture.createCalls[0].payload.imageMediaKind).toBeNull()
   })
 })

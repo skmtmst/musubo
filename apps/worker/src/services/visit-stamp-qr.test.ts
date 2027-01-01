@@ -158,9 +158,11 @@ it('金額型の台帳来店は会計待ちを維持し、QRからも補充し�
 });
 
 it('退店・待ち案内・台帳押印・QRが競っても、占有と押印が一度にそろう',async()=>{
+ // 仮押さえの期限はSQLiteの実時計とも比べる。実行する日で結果が変わらないよう、先の日付に固定する。
+ vi.setSystemTime(new Date('2099-01-01T03:00:00Z'));
  restaurantReservation();
  f.raw.exec("INSERT INTO rt_tables(id,store_id,code,label,seat_type,min_capacity,max_capacity) VALUES('table','store','T','卓','table',1,2);UPDATE rt_reservations SET table_id='table' WHERE id='reservation'");
- // SQLiteの締切は実時計で検査するため、待ち枠を未来にする。実来店とは別の時刻を保存。
+ // 待ち枠は来店より先の時刻にする。
  const startsAt=new Date(Date.now()+5*3600000).toISOString(),endsAt=new Date(Date.now()+7*3600000).toISOString();
  f.raw.prepare("UPDATE rt_reservations SET starts_at=?,ends_at=? WHERE id='reservation'").run(startsAt,endsAt);
  await setRestaurantAttendance(f.db,'reservation','store',{action:'visited',expectedVersion:3,requestId:'arrive'},'staff','担当');

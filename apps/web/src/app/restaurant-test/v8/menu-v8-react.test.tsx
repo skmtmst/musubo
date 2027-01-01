@@ -109,7 +109,7 @@ describe('MJoJR メニュー管理のV8', () => {
       render(<MenuEditV8 />)
       const duration = await screen.findByRole('button', { name: '所要時間' })
       expect(duration.textContent).toContain('所要時間を選ぶ')
-      expect(screen.getByRole('button', { name: '提供時間', exact: true }).textContent).toContain('提供時間帯を選ぶ')
+      expect(screen.getByRole('button', { name: '提供時間', exact: true }).textContent).toContain('ランチ・ディナー')
       fireEvent.change(screen.getByLabelText('メニュー名'), { target: { value: '新コース' } })
       fireEvent.change(screen.getByLabelText('価格（税込）'), { target: { value: '5000' } })
       /* 押せる保存：所要時間が空でも押せ、押すと保存せずに「保存できません」と所要時間の赤枠を出す。 */
@@ -124,7 +124,7 @@ describe('MJoJR メニュー管理のV8', () => {
       fireEvent.click(duration)
       fireEvent.click(within(screen.getByRole('listbox')).getByRole('button', { name: '2時間30分（150分）' }))
       fireEvent.click(screen.getByRole('button', { name: '保存して追加する' }))
-      await waitFor(() => expect(fixture.createMenu).toHaveBeenCalledWith('account-1', expect.objectContaining({ durationMinutes: 150, servicePeriods: [] })))
+      await waitFor(() => expect(fixture.createMenu).toHaveBeenCalledWith('account-1', expect.objectContaining({ durationMinutes: 150, servicePeriods: ['lunch', 'dinner'] })))
     } finally { nav.params = new URLSearchParams('id=m1') }
   })
 

@@ -31,7 +31,6 @@ type RenderWizardPreviewContext = {
   imageContent: { originalContentUrl: string; previewImageUrl: string; } | null
   isActive: boolean | null
   matchedLast28Days: number | null
-  myIndex: number
   myPositionLabel: string
   orderedRules: RuleRow[]
   previewAccountName: string
@@ -44,7 +43,7 @@ type RenderWizardPreviewContext = {
   triggerSamples: { text: string; hit: boolean; }[]
 }
 
-export function renderWizardPreview({ conflictsReadable = true, acknowledged, autoReplyId, conflicts, dryRun, form, imageContent, isActive, matchedLast28Days, myIndex, myPositionLabel, orderedRules, previewAccountName, replyPreviewText, selectedTemplate, setAcknowledged, step, testMessage, tokenNames, triggerSamples }: RenderWizardPreviewContext, withPhone: boolean) {
+export function renderWizardPreview({ conflictsReadable = true, acknowledged, autoReplyId, conflicts, dryRun, form, imageContent, isActive, matchedLast28Days, myPositionLabel, orderedRules, previewAccountName, replyPreviewText, selectedTemplate, setAcknowledged, step, testMessage, tokenNames, triggerSamples }: RenderWizardPreviewContext, withPhone: boolean) {
   const safeTriggerSamples = Array.isArray(triggerSamples) ? triggerSamples : []
   const firstSampleText = safeTriggerSamples[0]?.text ?? ''
   const validMatched28 = typeof matchedLast28Days === 'number' && Number.isInteger(matchedLast28Days) && matchedLast28Days >= 0
@@ -52,7 +51,7 @@ export function renderWizardPreview({ conflictsReadable = true, acknowledged, au
           {step === 'basic' && (
             <CreateSummaryCard rows={[
               { label: '状態', value: '停止中' },
-              { label: '動く順番', value: myIndex >= 0 ? myPositionLabel : `いちばん下（${orderedRules.length + 1}番目）` },
+              { label: '動く順番', value: myPositionLabel },
               { label: '同時に当たるルール', value: conflictsReadable ? '手順4で確かめる' : emptyValue('unknown') },
             ]} />
           )}

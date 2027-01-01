@@ -262,6 +262,10 @@
   gap: var(--tpl-rt-chip-row-gap);
 }
 
+/* 返信の下書きと送信。広い幅は右寄せ、1列の幅では2つを同じ幅で並べる。 */
+.replyActions { display: flex; justify-content: flex-end; gap: var(--tpl-rt-chip-row-gap); }
+@media (max-width: 600px) { .replyActions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .replyActions > * { width: 100%; } }
+
 .count {
   color: var(--color-ink-faint);
   font-size: var(--text-micro);

@@ -17,7 +17,7 @@ import { ShellStaleStyleNotice } from '@/components/shared/stale-style-notice'
 import { defaultTitleForPath } from '@/components/shell/app-top-bar'
 import { usePageChrome } from '@/components/shell/page-chrome'
 import { useAccount } from '@/contexts/account-context'
-import { useLineDeliveryOn } from '@/lib/use-line-delivery-on'
+import { useLineDelivery } from '@/lib/use-line-delivery-on'
 import { useAccountStyle } from '@/hooks/use-account-style'
 import { styleMenuItemVisible, styleMenuLabel } from './style-menu'
 import { allowFeatureNavigation, featureGateVisibility, usePreparingDialog } from './sidebar-feature-gate'
@@ -34,7 +34,7 @@ import { useBrand } from '@/lib/use-brand'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect,useLayoutEffect,useMemo,useRef,useState } from 'react'
-import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
+import { Skeleton, useDelayedSkeleton } from '@/components/shared/skeleton'
 import { brandInitial } from './brand-initial'
 import SidebarIdentity from './sidebar-identity'
 import { isBooleanRecord,watchNavOverflow } from './sidebar-nav-overflow'
@@ -242,6 +242,8 @@ export default function Sidebar({
   const [visibilityAccountId, setVisibilityAccountId] = useState<string | null>(null)
   const [visibilityStatus, setVisibilityStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [visibilityRetry, setVisibilityRetry] = useState(0)
+  /** 保存済みの並びを読み終えた（失敗も含む）アカウント。 */
+  const [orderSettledAccountId, setOrderSettledAccountId] = useState<string | null>(null)
   const [specializedFeatureKeys, setSpecializedFeatureKeys] = useState<string[]>([])
   const [explicitSettings, setExplicitSettings] = useState<{ accountId: string; value: boolean | null } | null>(null)
   const [currentSearch, setCurrentSearch] = useState('')
@@ -304,6 +306,7 @@ export default function Sidebar({
     setExplicitSettings(null)
     setVisibilityAccountId(null)
     setVisibilityStatus('loading')
+    setOrderSettledAccountId(null)
     const loadSettings = () => {
       void Promise.all([import('@/lib/feature-visibility-cache'), import('@/lib/feature-settings-cache')])
         .then(async ([{ loadFeatureVisibility }, { loadFeatureSettings }]) => {
@@ -339,6 +342,7 @@ export default function Sidebar({
             // 権限降格後など管理GETが拒否されても、最小read-modelの表示可否は残す。
             if (!cancelled) setExplicitSettings({ accountId, value: null })
           }
+          if (!cancelled) setOrderSettledAccountId(accountId)
         })
         .catch(() => {
           if (!cancelled) setVisibilityStatus('error')
@@ -358,7 +362,8 @@ export default function Sidebar({
   // 区分の中の並びを当ててから、区分そのものの並びを当てる。
   const currentVisibility = visibilityAccountId === selectedAccountId ? featureVisibility : null
   const restaurantStyle = accountStyle.status === 'ready' && accountStyle.data?.style === 'restaurant'
-  const lineDeliveryOn = useLineDeliveryOn(selectedAccountId, restaurantStyle)
+  const lineDelivery = useLineDelivery(selectedAccountId, restaurantStyle)
+  const lineDeliveryOn = lineDelivery.connection !== null
   const storeSections = restaurantStyle
     ? restaurantMenuSections(orderedMenuSections(null), itemOrder)
     : generalMenuSections(orderedMenuSections(itemOrder))
@@ -430,11 +435,18 @@ export default function Sidebar({
     ...freshSections,
   ]
 
-  const menuLoading = !isHq && (visibilityStatus === 'loading' || accountStyle.status === 'loading')
+  /*
+   * アカウント・項目・並び・業種の全部がそろうまで待つ。1つずつ反映すると、項目が後から足されて下へずれる。
+   * 並びを読めるのは管理者だけ。読めなかった時は元の並びで出す。
+   */
+  const orderLoading = canManageRole(staffRole) && Boolean(selectedAccountId) && visibilityStatus === 'ready' && orderSettledAccountId !== selectedAccountId
+  const deliveryLoading = restaurantStyle && lineDelivery.status === 'loading'
+  const accountUndecided = accountLoading && !selectedAccountId
+  const menuLoading = !isHq && (accountUndecided || visibilityStatus === 'loading' || accountStyle.status === 'loading' || orderLoading || deliveryLoading)
   /*
    * 使い方のスタイルを読み込む間は、どちらのメニューになるか決まっていない。
    * 前回の項目は飲食店・一般のどちらの区分からも引き当てる（お気に入りも含む）。
-   * 前回が無いときは、一般のメニューを先に出さず、決まるまで項目を出さない（12/21 健太の点検 14 番）。
+   * 前回が無いときは、一部の項目や一般のメニューを先に出さず、行の形だけを出して決まるまで待つ。
    */
   const rememberableSections = useMemo(() => {
     if (isHq) return sections
@@ -449,9 +461,12 @@ export default function Sidebar({
     const allItems = remembered.flatMap((section) => section.items)
     return [{ id: 'favorites', label: 'お気に入り', title: 'お気に入り', items: allItems }, ...remembered]
   }, [isHq, sections, itemOrder, operatorMenuVisible])
-  const styleUndecided = !isHq && Boolean(selectedAccountId) && accountStyle.status === 'loading'
   const visibleSections = useRememberedSidebar(displayedSections, rememberableSections, selectedAccountId, menuLoading,
-    !isHq && visibilityStatus === 'ready' && accountStyle.status === 'ready', styleUndecided)
+    !isHq && !menuLoading && visibilityStatus === 'ready' && accountStyle.status === 'ready', menuLoading)
+  const menuWaiting = menuLoading && visibleSections.length === 0
+  const menuWaitingShown = useDelayedSkeleton(menuWaiting)
+  /* 行の形を出している間は本物の項目を並べない。並べると行の形の下に出て、消えた時に上へ動く。 */
+  const showItems = !menuWaiting && !menuWaitingShown
 
   /*
    * PERF-08: バッジ用の件数は「出す項目があるもの」だけを購読する。
@@ -720,7 +735,7 @@ export default function Sidebar({
     .flatMap((section) => section.items)
     .find((item) => isActive(item))?.id ?? ''
   // 機能の表示可否を読み終えて項目が増減したときも測り直す。
-  const visibleItemCount = visibleSections.reduce((sum, section) => sum + section.items.length, 0)
+  const visibleItemCount = showItems ? visibleSections.reduce((sum, section) => sum + section.items.length, 0) : 0
   useEffect(() => {
     if (!activeItemKey) return
     const reveal = () => {
@@ -812,13 +827,13 @@ export default function Sidebar({
         {/* 前に読めたスタイルで出している時の 1 行。本文が同じ 1 行を出す画面（ホーム・予約台帳など）では出さない。 */}
         {accountStyle.stale && selectedAccountId ? <ShellStaleStyleNotice onRetry={accountStyle.reload} /> : null}
         {/* B-261: 設定の入口は下の歯車。定義と現在地の判定は残す。 */}
-        {/* スタイルが決まるまで（前回の項目が無いとき）は、項目の形だけ出して待つ。違うメニューを先に出さない。 */}
-        <DelayedSkeleton loading={styleUndecided && visibleSections.length === 0} skeleton={
-          <div className={styles.menuWaiting} aria-busy="true" aria-label="メニューを読み込んでいます">
+        {/* 出す項目が決まるまで（前回の項目が無いとき）は、項目の形だけ出して待つ。違うメニューや一部の項目を先に出さない。 */}
+        {showItems ? null : (
+          <div className={`${styles.menuWaiting} ${menuWaitingShown ? '' : 'invisible'}`} aria-busy="true" aria-label="メニューを読み込んでいます">
             {Array.from({ length: 8 }, (_, index) => <div key={index} className={styles.menuWaitingRow} aria-hidden="true"><Skeleton width={20} height={20} /><Skeleton width={index % 3 === 0 ? 96 : 120} height={14} /></div>)}
           </div>
-        } />
-        {visibleSections.filter((section) => isHq || section.id !== 'settings').map((section) => {
+        )}
+        {(showItems ? visibleSections : []).filter((section) => isHq || section.id !== 'settings').map((section) => {
           /*
            * ★V8（夕44-A）：組の見出しは押せる開閉。畳んだ組は見出しだけ
            * 残るので、組が丸ごと消えることはない。見出しの無い組（統括）は

@@ -7,6 +7,7 @@ import styles from './button.module.css'
 import { normalizeActionLabel, normalizeActionNode } from './action-words'
 import { MISSING_INPUT_PRESSED, missingInputLine, useHeadingSecondaryVariant, useMissingInputHostContext } from './missing-input-host'
 import { usePermissionLockTip } from './permission-lock-tip'
+import { findInvalidEntry } from './invalid-entry-guard'
 
 type CommonProps = {
   /**
@@ -342,6 +343,10 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
     else if (ref) ref.current = el
   }
 
+  /* 先へ進める操作（主ボタン・送信・処理中の形を持つ操作・押せる保存）だけが、読めない時刻の欄で止まる。キャンセルは止めない。 */
+  const commits = _variant === 'primary' || type === 'submit' || Boolean(missingInput) || busy !== undefined || done !== undefined
+  const pendingInvalidEntry = () => (commits && !busyNow && !disabled && elementRef.current ? findInvalidEntry(elementRef.current) : null)
+
   const handleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
     if (permissionLocked || ariaLocked) {
       if (lock.handlers) lock.handlers.onClick(event)
@@ -349,6 +354,12 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
       return
     }
     if (busyNow || disabled || automaticLock.current) return
+    const invalidEntry = pendingInvalidEntry()
+    if (invalidEntry) {
+      event.preventDefault()
+      invalidEntry.reveal()
+      return
+    }
     // 入力不足の押せる保存：保存は呼ばず、欄の検査（赤くして1つ目へ移る）と「保存できません」の1行だけ。
     // フォームの中の送信ボタン（type=submit）でも本来の送信を起こさない。
     if (missingActive && missingInput && missingReason) {
@@ -416,7 +427,7 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
          * 入力不足の押せる保存では、押し下げで打っている欄の焦点を外さない。外すと欄の赤字（焦点が外れた時に出す）が先に出て
          * 下の帯がずれ、離した所がボタンの外になって押しが消える（作るページの 1152 で起きた）。押した後は onPress が最初の欄へ移す。
          */
-        if (missingActive && missingInput) event.preventDefault()
+        if ((missingActive && missingInput) || pendingInvalidEntry()) event.preventDefault()
       }}
       onFocus={(event) => { onFocusProp?.(event); lock.handlers?.onFocus() }}
       onBlur={(event) => { onBlurProp?.(event); lock.handlers?.onBlur() }}

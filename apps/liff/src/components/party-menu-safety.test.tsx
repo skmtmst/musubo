@@ -38,3 +38,11 @@ it('別メニューの追加項目の失敗を知らせ、再試行して選べ�
   fireEvent.click(screen.getByRole('button', {name:'もう一度'}));
   expect(await screen.findByRole('checkbox', {name:/追加項目/})).toBeTruthy();
 });
+it('人数をまだ選んでいない時はどの人数も選択済みにせず、選んだ人数を通知する', () => {
+  const choose = vi.fn(); const change = vi.fn();
+  render(<PartyMenuStep menu={base} party={initialParty()} chosen={false} onChoose={choose} onParty={change} onChangeMenu={vi.fn()} />);
+  for (const button of screen.getAllByRole('button', { name: /^[123] 人$/ })) expect(button.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(screen.getByRole('button', { name: '1 人' }));
+  expect(choose).toHaveBeenCalledOnce();
+  expect(change.mock.calls[0][0].size).toBe(1);
+});

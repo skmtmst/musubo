@@ -104,3 +104,22 @@ export async function deleteSupportReplyTemplate(
     .bind(JSON.stringify(archived), staffId, archivedAt, key, row.value).run();
   return result.meta.changes === 1 ? 'deleted' : 'conflict';
 }
+
+const SIGNATURE_KEY = 'ops.support.reply.signature';
+export const REPLY_SIGNATURE_MAX = 1000;
+export type ReplySignature = { text: string; updatedAt: string | null };
+
+/** 新規のお客さまへの返信に付ける署名。運営で1つ。まだ無い時は空。 */
+export async function getReplySignature(db: D1Database): Promise<ReplySignature> {
+  const row = await db.prepare('SELECT value, updated_at FROM platform_settings WHERE key = ?').bind(SIGNATURE_KEY).first<{ value: string; updated_at: string }>();
+  return { text: row?.value ?? '', updatedAt: row?.updated_at ?? null };
+}
+
+/** 読んだ時から変わっていなければ保存する。ほかの人が先に変えていたら null。 */
+export async function saveReplySignature(db: D1Database, input: { text: string; expectedUpdatedAt: string | null }, staffId: string): Promise<ReplySignature | null> {
+  const now = jstNow();
+  const result = input.expectedUpdatedAt === null
+    ? await db.prepare('INSERT OR IGNORE INTO platform_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?)').bind(SIGNATURE_KEY, input.text, staffId, now).run()
+    : await db.prepare('UPDATE platform_settings SET value = ?, updated_by = ?, updated_at = ? WHERE key = ? AND updated_at = ?').bind(input.text, staffId, now, SIGNATURE_KEY, input.expectedUpdatedAt).run();
+  return result.meta.changes === 1 ? { text: input.text, updatedAt: now } : null;
+}

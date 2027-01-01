@@ -175,6 +175,18 @@ describe('コース・単品の編集：所要時間が無いと予約に出な�
     expect(screen.queryByText(REASON)).toBeNull()
   })
 
+  it('種類・保存する状態・出す時間帯は必須で、空の出す時間帯はランチ・ディナーとして保存する', async () => {
+    fixture.snapshot.mockResolvedValue({ data: { ...withEmptyDuration(), menuItems: withEmptyDuration().menuItems.map((item) => ({ ...item, duration_minutes: 90, service_periods_json: '[]' })) } })
+    nav.params = new URLSearchParams('id=m1')
+    render(<MenuEditPage />)
+    const name = await screen.findByLabelText('メニュー名')
+    for (const label of ['種類', '提供時間']) expect(screen.getByRole('button', { name: label }).closest('[data-form-requirement]')?.getAttribute('data-form-requirement')).toBe('required')
+    expect(screen.getByRole('button', { name: '提供時間' }).textContent).toContain('ランチ・ディナー')
+    fireEvent.change(name, { target: { value: '名前を直したコース' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fixture.updateMenu).toHaveBeenCalledWith('account-1', 'm1', expect.objectContaining({ servicePeriods: ['lunch', 'dinner'] })))
+  })
+
   it('閲覧のみでも理由と「未設定」を読めて、入力は出ず、保存は理由つきで押せない', async () => {
     role.value = verifiedStaffRole('staff')
     fixture.snapshot.mockResolvedValue({ data: withEmptyDuration() })

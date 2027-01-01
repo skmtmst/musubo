@@ -110,6 +110,7 @@ const stripOf = (start: string): string[] => (start ? dayChips(start, STRIP_DAYS
 /**
  * 飲食店の席の予約 (★V8 sAnyy)。入口は ?page=restaurant&token=...。
  * token は管理画面の「LINE 予約の URL」から店を決める。?view=mine で変更・取り消しから開く。
+ * ?seat_waitlist=<待ちの番号> は LINE の「この時間で予約する」、&action=decline は「今回は見送る」で、空いた枠の案内を出す。
  * 流れ：① 人数と日時 → ② コース（公開コースがある店だけ）→ 仮押さえ → ③ 確認 (残り時間) → 確定 → 受け付けました。
  * 変更は ①② で選び直して確認で「この内容に変更する」(仮押さえなし・版を指定)。担当を選ぶ段は無い。
  */
@@ -117,15 +118,39 @@ type SeatReserveProps = { initialPrefetch?: RestaurantInitialPrefetch; accountNa
 
 export default function SeatReserve(props: SeatReserveProps = {}) {
   const route = useParams();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  const [offerClosed, setOfferClosed] = useState(0);
   const legacy = window.location.pathname.match(/\/restaurant\/reserve\/([^/]+)$/)?.[1];
   let legacyToken='';try{legacyToken=legacy ? decodeURIComponent(legacy):'';}catch{}
   const token = route.token ?? params.get('token') ?? legacyToken;
+  const offerId = params.get('seat_waitlist');
+  /** 閉じたら URL からも外す（読み込み直しや戻るで、済んだ案内をもう一度出さない）。 */
+  const closeOffer = () => {
+    const next = new URLSearchParams(params);
+    next.delete('seat_waitlist');
+    next.delete('action');
+    setParams(next, { replace: true });
+    setOfferClosed((count) => count + 1);
+  };
   // 店（token）ごとに画面を作り直す。前の店の照合・送信の返事、控え、段を次の店へ持ち越さない。
-  return <SeatReserveForStore key={token} token={token} {...props} />;
+  // 空いた枠の案内は期限があるので、店の読み込みを待たず、読めない時も出す。
+  return (
+    <>
+      <SeatReserveForStore key={token} token={token} {...props} offerClosed={offerClosed} />
+      {offerId ? (
+        <LiffLookScope>
+          <DeferredSheet label="空いたら知らせる" load={loadWaitlistOffer} onClose={closeOffer}>
+            {(WaitlistOfferContent) => (
+              <WaitlistOfferContent key={offerId} id={offerId} seat decline={params.get('action') === 'decline'} onClose={closeOffer} />
+            )}
+          </DeferredSheet>
+        </LiffLookScope>
+      ) : null}
+    </>
+  );
 }
 
-function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserveProps & { token: string }) {
+function SeatReserveForStore({ token, initialPrefetch, accountName, offerClosed }: SeatReserveProps & { token: string; offerClosed: number }) {
   const [params, setParams] = useSearchParams();
   usePreloadWhenIdle(loadSeatMine);
   usePreloadWhenIdle(loadSeatConfirm);
@@ -283,6 +308,19 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
   });
   onMineOperationEnd.current = resetMineOperation;
 
+  /** 空いた枠の案内を閉じた後、取れた予約・見送った待ちを一覧へ出す。 */
+  const reloadAfterOffer = useCallback((s: Store) => {
+    void loadMine(s).catch((err) => logFailure('seat-mine', err));
+    void loadWaitlists(s, { silent: true });
+  }, [loadMine, loadWaitlists]);
+  // LINE から開いた案内は店の読み込み中にも閉じられる。その時は読み終えてから読み直す。
+  const offerReloaded = useRef(offerClosed);
+  useEffect(() => {
+    if (offerClosed === offerReloaded.current || loadState !== 'ready' || !store) return;
+    offerReloaded.current = offerClosed;
+    reloadAfterOffer(store);
+  }, [offerClosed, loadState, store, reloadAfterOffer]);
+
   const [waitlistEnabled,setWaitlistEnabled]=useState(false);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const currentSlots=Array.isArray(days[date]) ? days[date] as import('@line-crm/shared').RestaurantCustomerSlot[] : null;
@@ -426,7 +464,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
         setCancelMinutes(s.initial.cancelDeadlineMinutesBefore);
         setDays({});
       }
-      await Promise.all([coursesPromise,...(mineOnly?[]:[loadDays(s,list,defaultGuests,s.initial?.dates.join()===list.join()?s.initial.availability:undefined)]),...(showMine?[s.initial?.bookings?Promise.resolve(applyMineRows(s.initial.bookings)):loadMine(s),loadWaitlists(s)]:[])]);
+      await Promise.all([coursesPromise,...((mineOnly || !defaultGuests)?[]:[loadDays(s,list,defaultGuests,s.initial?.dates.join()===list.join()?s.initial.availability:undefined)]),...(showMine?[s.initial?.bookings?Promise.resolve(applyMineRows(s.initial.bookings)):loadMine(s),loadWaitlists(s)]:[])]);
       if(attempt===loadAttempt.current){
         if(showMine)markInitialMineLoaded();
         setLoadState('ready');
@@ -463,7 +501,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
 
   // 仮押さえの送信中は選び直させない（表示は B・確定は A の食い違いを作らない）。
   function pickGuests(n: number) {
-    if (!store || busy || n === guestCount) return;
+    if (!store || busy || n === guestCount || !Number.isInteger(n) || n < 1 || n > 100) return;
     setGuestCount(n);
     setWaitlistOpen(false);
     setReferrals([]);setReferralLoaded(false);
@@ -618,7 +656,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
 
   /** 日時の段の「次へ」。公開コースがある店はコースの段へ、無い店はそのまま仮押さえする。 */
   function goNext() {
-    if (!slotOpen || busyRef.current) return;
+    if (!guestCount || !slotOpen || busyRef.current) return;
     if (!hasCourses) {
       void proceed();
       return;
@@ -663,7 +701,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
   }
 
   async function proceed() {
-    if (!store || !slot || !slotOpen || busyRef.current) return;
+    if (!guestCount || !store || !slot || !slotOpen || busyRef.current) return;
     // 前の確定の結果が分からないままなら、確かめられるまで新しい仮押さえを作らない。
     const op = ops.begin();
     const gate = target ? true : holdGate('done', op);
@@ -901,7 +939,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
       setResult(null);
       setStartsAt(null);
       setError(null);
-      if(store && Object.keys(days).length===0)void loadDays(store,stripOf(stripStart),guestCount);
+      if(store && guestCount && Object.keys(days).length===0)void loadDays(store,stripOf(stripStart),guestCount);
       setView('pick');
     });
   }
@@ -1333,8 +1371,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
           decline={waitlistOffer.decline}
           onClose={() => {
             setWaitlistOffer(null);
-            void loadMine(store).catch((err) => logFailure('seat-mine', err));
-            void loadWaitlists(store, { silent: true });
+            reloadAfterOffer(store);
           }}
         />}
         </DeferredSheet>

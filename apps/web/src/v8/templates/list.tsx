@@ -1182,7 +1182,6 @@ export default function TemplatesListV8() {
   return (
     <SaveErrorScope errors={saveErrors}><ListPage heightMode="content" folderWidth={FOLDER_RAIL_WIDTH}
       skeleton
-      createPlacement="narrow-heading"
       boardId={narrow ? 'L7zA7C' : 'v19Ivv'}
       headingSize="regular"
       {...heading}

@@ -29,6 +29,11 @@ describe('コースの時間帯と、予約の時刻', () => {
     expect(courseOutsidePeriod({ service_periods_json: 'こわれた値' }, split, unsaved, day, '12:00')).toBeNull()
   })
 
+  it('境目が未保存でも夜だけ営業はランチコースの注意を出す', () => {
+    expect(courseOutsidePeriod(course('lunch'), week([{ opensAt: '17:00', closesAt: '23:00' }]), unsaved, day, '18:00')).toBe('ランチ')
+    expect(courseOutsidePeriod(course('dinner'), week([{ opensAt: '17:00', closesAt: '23:00' }]), unsaved, day, '18:00')).toBeNull()
+  })
+
   it('通し営業は、店がディナーの始まりを決めた時だけ分ける', () => {
     expect(courseOutsidePeriod(course('dinner'), through, unsaved, day, '12:00')).toBeNull()
     expect(courseOutsidePeriod(course('dinner'), through, { dinnerFromMinute: 1020, saved: true }, day, '16:30')).toBe('ディナー')

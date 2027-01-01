@@ -55,7 +55,7 @@ function PreviewImage({ block }: { block: FormBlock & { kind: 'image' } }) {
   if (!block.mediaUrl) {
     return (
       <div className="border-hairline text-ink-faint rounded-control border border-dashed py-6 text-center text-xs">
-        画像のURLを入れると、ここに出ます
+        画像を入れると、ここに出ます
       </div>
     )
   }

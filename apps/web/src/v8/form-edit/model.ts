@@ -75,7 +75,7 @@ export function formSavedContentMatches(sent: FormSavedContent, current: FormSav
 
 /* ---------------- カードの画像URL：form-validate.ts と同じ ---------------- */
 
-export const OG_IMAGE_URL_ERROR = 'カードの画像URLは https:// で始まるURLを入れてください'
+export const OG_IMAGE_URL_ERROR = 'カードの画像は使えません。画像を入れ直してください'
 
 export function ogImageUrlError(url: string | null | undefined): string {
   const trimmed = (url ?? '').trim()

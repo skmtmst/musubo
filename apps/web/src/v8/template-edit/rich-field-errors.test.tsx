@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { pickMedia } from '@/test-utils/media-picker-mock'
 import TemplateRichEditor from './rich'
 
+vi.mock('@/components/shared/media-picker-dialog', async () => (await import('@/test-utils/media-picker-mock')).mediaPickerMock())
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 const fixture = vi.hoisted(() => ({ account: 'acc-1', folders: vi.fn() }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fixture.account, accounts: [] }) }))
@@ -32,7 +34,7 @@ it('名前・画像が空、面 B の URL が空なら送らず、それぞれ�
   expect(create).not.toHaveBeenCalled()
   /* 名前と画像を入れて保存し直すと、残った面 B を開いてその欄へ移る。 */
   fireEvent.change(name, { target: { value: '夏の告知' } })
-  fireEvent.change(screen.getByLabelText('画像のURL'), { target: { value: 'https://img.example/a.png' } })
+  pickMedia('https://img.example/a.png')
   fireEvent.click(screen.getByRole('button', { name: '下書きを保存' }))
   await waitFor(() => expect(screen.getByRole('group', { name: '面 B' })).toBeTruthy())
   expect(document.getElementById('te-rich-area-error')?.textContent).toBe('この面のURLを入力してください')
@@ -58,7 +60,7 @@ it('空の画像と名前でも主保存は押せ、押すと送らずに「保�
   /* 名前を入れると1行は画像だけになり、画像も入れると消える。 */
   fireEvent.change(name, { target: { value: '告知' } })
   expect(missingLine()?.textContent).toBe('保存できません。画像を入れてください。')
-  fireEvent.change(screen.getByLabelText('画像のURL'), { target: { value: 'https://img.example/a.png' } })
+  pickMedia('https://img.example/a.png')
   expect(missingLine()).toBeNull()
   expect(create).not.toHaveBeenCalled()
 })
@@ -117,7 +119,7 @@ it('選んだフォルダの ID を付けて保存する', async () => {
   render(<TemplateRichEditor />)
   fireEvent.click(screen.getByRole('radio', { name: '1面（面 A）' }))
   fireEvent.change(document.getElementById('te-rich-name')!, { target: { value: '夏の告知' } })
-  fireEvent.change(screen.getByLabelText('画像のURL'), { target: { value: 'https://img.example/a.png' } })
+  pickMedia('https://img.example/a.png')
   await waitFor(() => expect((screen.getByRole('button', { name: 'フォルダ' }) as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(screen.getByRole('button', { name: 'フォルダ' }))
   fireEvent.click(await screen.findByText('夏'))

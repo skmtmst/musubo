@@ -1063,8 +1063,8 @@
   /* 隠れた所の誤りの数の丸（・ErrorCountBadge）。 */
   --tpl-error-badge-size: 18px;
   --tpl-error-badge-gap: 6px;
-  --tpl-stamp-history-date-w: 16%; /* 日時は右の欄が出て表が狭い時も全部見せる。縮めるのは「何で」「誰が」。 */
-  --tpl-stamp-history-friend-w: 18%;
+  --tpl-stamp-history-date-w: 156px; /* 「2026/12/24 12:34」とセルの左右の余白が入る幅。表が狭い時に縮めるのは、ほかの列。 */
+  --tpl-stamp-history-friend-w: auto;
   --tpl-stamp-history-count-w: 17%;
   --tpl-stamp-history-reason-w: 20%;
   --tpl-stamp-history-actor-w: 20%;
@@ -1677,7 +1677,7 @@
   --tpl-sb-hc-banner-pad: 14px 16px; --tpl-sb-hc-banner-icon: 20px; --tpl-sb-hc-banner-title: var(--polish-text-section); --tpl-sb-hc-banner-title-lh: 22px; --tpl-sb-hc-body-lh: 17px; --tpl-sb-hc-alert-pad: 8px 0; --tpl-sb-hc-row-pad: 12px 16px; --tpl-sb-hc-col-judge: 90px; --tpl-sb-hc-col-time: 110px; --tpl-sb-hc-col-how: 220px;
   --tpl-sb-ln-preview-w: 390px; --tpl-sb-ln-brand-track: 0.22em; --tpl-sb-focus-ring: 2px solid var(--color-accent);
   --tpl-sb-line-top: inset 0 1px 0 var(--color-hairline); --tpl-sb-line-top-soft: inset 0 1px 0 var(--color-divider); --tpl-sb-line-bottom: inset 0 -1px 0 var(--color-hairline); --tpl-sb-line-bottom-soft: inset 0 -1px 0 var(--color-divider);
-  --tpl-inbox-list-width: 372px; --tpl-inbox-summary-width: 320px;
+  --tpl-inbox-list-width: 336px; --tpl-inbox-summary-width: 320px;
   /* 飲食店向け（担当 a：店舗ダッシュボード CHz31・承認 ・組織 bSp4h・LINE来店フォロー xLpnS・Googleビジネス  ほか）。 */
   --tpl-rt-body-pad: 16px 24px 24px; --tpl-rt-body-gap: 16px; --tpl-rt-card-radius: var(--polish-radius-card); --tpl-rt-line-bottom: inset 0 -1px 0 var(--color-hairline); --tpl-rt-line-top: inset 0 1px 0 var(--color-hairline);
   --tpl-rt-band-pad: 10px 16px; --tpl-rt-band-gap: 12px; --tpl-rt-band-radius: var(--polish-radius-control); --tpl-rt-band-bg: #faf6ec; --tpl-rt-band-line: #e7dcc2; --tpl-rt-band-badge-pad: 2px 10px; --tpl-rt-band-dot: 8px; --tpl-rt-band-dot-color: #c9a24b;
@@ -1939,9 +1939,6 @@
  * 現役の受信箱（v8/inbox-chat）は共通の値を var で読む。
  */
 :root {
-  --tpl-inbox-list-w: 372px;              /* 一覧の列の幅（絵の 1440 の幅） */
-  --tpl-inbox-list-w-min: 340px;          /* 狭い幅（左メニューを開いた 1135 など）で中央の欄を残す下限 */
-  --tpl-inbox-list-w-ratio: 32%;          /* 3つの列の幅に対する一覧の割合（1440 で 372 に届く） */
   --tpl-inbox-panes-bleed: -20px -24px -28px; /* 板の中の余白（.content）を打ち消して板いっぱいに */
   --tpl-inbox-panes-h: calc(100dvh - 74px); /* 板の内側の高さ（上の帯60＋板の下12＋板の縁の上下2を引く） */
   --tpl-inbox-auto: auto;             /* 管理画面 の決まった高さを外して中身の高さにする */
