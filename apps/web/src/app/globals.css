@@ -1961,7 +1961,7 @@
   --tpl-inbox-seg-item-pad: 6px 4px;      /* 状態の切り替え1つの内側 */
   --tpl-inbox-seg-item-radius: var(--polish-radius-control);       /* 状態の切り替え1つの角丸 */
   --tpl-inbox-status-count-gap: 4px;      /* 状態の名前と件数の間 */
-  --tpl-inbox-row-pad: 12px 16px;         /* 会話の行の内側 */
+  --tpl-inbox-row-pad: 12px 12px 12px 16px; /* 会話の行の内側（右は時刻・状態の札の欄を寄せ、本文の幅を取る） */
   --tpl-inbox-row-gap: 10px;              /* 顔と文の間 */
   --tpl-inbox-row-line-gap: 2px;          /* 名前・内容・札の段の間 */
   --tpl-inbox-row-preview-lh: 20px;       /* 内容1行の高さ */
