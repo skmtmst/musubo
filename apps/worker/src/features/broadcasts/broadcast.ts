@@ -1,3 +1,4 @@
+import { sharedLinkResolver } from '../../services/shared-link-values.js';
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { countScheduledRecipients } from './broadcast-recipient-count.js';
 import { sendingBroadcastSender, withBroadcastSender } from '../../services/broadcast-sender.js';
@@ -319,19 +320,12 @@ export async function processBroadcastSend(
 
   // URL の計測リンク化は track_links で制御し、0 の場合は短縮せず元の URL を送る。
   const broadcastAccountId = (broadcast as unknown as Record<string, unknown>).line_account_id as string | null;
-  let finalParts = await autoTrackMessageParts(
-    db,
-    storedParts,
-    workerUrl,
-    broadcastAccountId,
-    broadcast.track_links !== 0,
-    broadcast.id,
-  );
   /*
-   * 配信全体で決まる差し込みを、ここで置き換える。
+   * 配信全体で決まる差し込みを用意する。
    *   {{liff_id}} … この配信のアカウントの LIFF ID
    *   {{var.…}}   … 共通情報
    *   {{date…}}   … 配信日・目標日までの日数
+   * リンクの中だけは計測にする前に埋め、ほかは計測にした後で埋める。
    * ここは tag / all 系の単一 account 経路のみ (multi-account-dedup は冒頭で
    * queue に委譲済みで到達しない。dedup の置換は dedup-broadcast.ts 側で
    * per-account に行う)。
@@ -339,9 +333,18 @@ export async function processBroadcastSend(
   const wideContext = await broadcastWideContext(
     db,
     broadcastAccountId,
-    combinedMessageContent(finalParts),
+    combinedMessageContent(storedParts),
     commonVarValuesForAccount(commonVarSnapshot, broadcastAccountId),
     broadcast.id,
+  );
+  let finalParts = await autoTrackMessageParts(
+    db,
+    storedParts,
+    workerUrl,
+    broadcastAccountId,
+    broadcast.track_links !== 0,
+    broadcast.id,
+    sharedLinkResolver(wideContext),
   );
   finalParts = renderMessageParts(finalParts, wideContext);
   assertMessagePartsResolved(finalParts);
@@ -988,19 +991,31 @@ async function processQueuedBroadcastBatches(
   // アカウントが同じなら同じ追跡リンクを再利用するため、再開してもリンクは増えない。
   const isDedupContinuation =
     broadcast.target_type === 'multi-account-dedup' && !!broadcast.dedup_progress;
+  const queuedAccountId = (raw.line_account_id as string | null) ?? null;
+  // 単一の店の配信だけ、全員同じ値をここで決める。複数の店への配信は店ごとに決める。
+  const wide = broadcast.target_type === 'multi-account-dedup' ? null : await broadcastWideContext(
+    db,
+    queuedAccountId,
+    combinedMessageContent(storedParts),
+    commonVarValuesForAccount(commonVarSnapshot, queuedAccountId),
+    broadcast.id,
+  );
   let finalParts = await autoTrackMessageParts(
     db,
     storedParts,
     workerUrl,
-    (raw.line_account_id as string | null) ?? null,
+    queuedAccountId,
     broadcast.track_links !== 0,
     broadcast.id,
+    wide ? sharedLinkResolver(wide) : undefined,
   );
   // 旧1通だけは従来どおり追跡後の中身を保存する。複数通は編集用の
   // message_bubbles_json を保ち、各tickで既存の追跡リンクを再利用する。
   if (!broadcast.message_bubbles_json && batchOffset === 0 && !isDedupContinuation) {
     const tracked = finalParts[0];
-    if (tracked.messageType !== broadcast.message_type || tracked.messageContent !== broadcast.message_content) {
+    // リンクの中の差し込みを埋めた時は保存しない。下書きへ戻した後も、元の差し込みのまま直せる。
+    const keptInterpolations = tracked.messageContent.split('{{').length === broadcast.message_content.split('{{').length;
+    if (keptInterpolations && (tracked.messageType !== broadcast.message_type || tracked.messageContent !== broadcast.message_content)) {
       await db.prepare('UPDATE broadcasts SET message_type = ?, message_content = ? WHERE id = ? AND lock_version=? AND batch_offset=-1 AND stopped_at IS NULL')
         .bind(tracked.messageType, tracked.messageContent, broadcast.id,lockVersion).run();
     }
@@ -1010,19 +1025,8 @@ async function processQueuedBroadcastBatches(
   const unsupportedVariables = unsupportedMessageVariables(finalParts);
   // 配信全体で決まる差し込み（{{liff_id}} / {{var.…}} / {{date…}}）を先に置き換える。
   // single account 経路のみ; multi は dedup 側で per-account に置換する。
-  const queuedAccountId = raw.line_account_id as string | null;
-  let recipientWide:Awaited<ReturnType<typeof broadcastWideContext>>={};
-  if (broadcast.target_type !== 'multi-account-dedup') {
-    const wide = await broadcastWideContext(
-      db,
-      queuedAccountId,
-      combinedMessageContent(finalParts),
-      commonVarValuesForAccount(commonVarSnapshot, queuedAccountId),
-      broadcast.id,
-    );
-    recipientWide=wide;
-    if(!personalized)finalParts = renderMessageParts(finalParts, wide);
-  }
+  const recipientWide = wide ?? {};
+  if (wide && !personalized) finalParts = renderMessageParts(finalParts, wide);
   const messages = !personalized&&broadcast.target_type!=='multi-account-dedup'?withBroadcastSender(buildMessages(finalParts),sender):[];
 
   // 複数アカウントの重複除外は専用処理へ委ねる。内部でアカウント別に LIFF ID と本文を組み立てるため、計測リンク化済みの message_type/message_content を渡して変換結果を失わないようにする。
@@ -1034,7 +1038,11 @@ async function processQueuedBroadcastBatches(
       messageParts: finalParts,
       common_var_snapshot: commonVarSnapshot ? JSON.stringify(commonVarSnapshot) : null,
     };
-    const result = await processMultiAccountDedupBroadcast(db, broadcastForDedup);
+    const result = await processMultiAccountDedupBroadcast(db, broadcastForDedup, undefined, {
+      trackSharedLinks: (parts, context) => autoTrackMessageParts(
+        db, parts, workerUrl, null, broadcast.track_links !== 0, broadcast.id, sharedLinkResolver(context),
+      ),
+    });
     if (!result.complete) {
       // 時間バジェットに達して途中で yield した。status='sending' のまま batch_offset を
       // -1(ロック) → 0 に戻し、次の cron tick が getQueuedBroadcasts で拾って続きを送る。

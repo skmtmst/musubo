@@ -1,6 +1,8 @@
 import { getOrCreateAutoTrackedLink, validateScenarioActionReferences } from '@line-crm/db';
 import { collectTapExtraTagIds, hasTapExtras, tapExtrasError, validateTapExtrasTree, type TapExtras } from '@line-crm/shared';
 import { resolveTrackedLinkBaseUrl } from '../lib/link-base-url.js';
+import type { SharedLinkResolver } from './shared-link-values.js';
+
 export const PREFIX = 'tapextra1:';
 
 /** 保存済み計測リンクの再利用キーに、変更されない追加処理の写しを持つ。 */
@@ -36,11 +38,12 @@ async function imagemapTextDestination(db: D1Database, accountId: string | null,
 }
 
 /** LINEへは独自項目を渡さず、URLとイメージマップのテキストは既存の転送、ほかのテキストはpostbackにする。 */
-export async function decorateTapExtras(db: D1Database, tree: unknown, workerUrl: string, accountId: string | null, templateId?: string | null, broadcastId?: string | null, canTrackDestination?: (url: string) => boolean): Promise<unknown> {
-  if (Array.isArray(tree)) return Promise.all(tree.map(child => decorateTapExtras(db, child, workerUrl, accountId, templateId, broadcastId, canTrackDestination)));
+export async function decorateTapExtras(db: D1Database, tree: unknown, workerUrl: string, accountId: string | null, templateId?: string | null, broadcastId?: string | null, canTrackDestination?: (url: string) => boolean, interpolation?: { resolveShared?: SharedLinkResolver; deferInterpolated?: boolean }): Promise<unknown> {
+  if (Array.isArray(tree)) return Promise.all(tree.map(child => decorateTapExtras(db, child, workerUrl, accountId, templateId, broadcastId, canTrackDestination, interpolation)));
   if (!tree || typeof tree !== 'object') return tree;
-  const node = tree as Record<string, unknown>;
-  const { tapExtras, ...rest } = node;
+  let node = tree as Record<string, unknown>;
+  const { tapExtras, ...original } = node;
+  let rest: Record<string, unknown> = original;
   const extras = tapExtras as TapExtras | undefined;
   if (tapExtrasError(tapExtras)) throw new Error('invalid_tap_extras');
   if (hasTapExtras(extras)) {
@@ -50,12 +53,21 @@ export async function decorateTapExtras(db: D1Database, tree: unknown, workerUrl
     const originalData = typeof node.data === 'string' ? node.data : '';
     if (node.type === 'postback' && (/^coupon_use:/.test(originalData) || /^sq:/.test(originalData))) return rest;
     if (node.type !== 'uri' && node.type !== 'postback' && node.type !== 'message') throw new Error('tap_extra_action_unsupported');
+    // 差し込みの残る行き先や文章を、そのまま行き先の記録へ入れない。埋まらない時は追加処理より、正しく届くことを優先する。
+    const field = node.type === 'message' ? 'text' : node.type === 'postback' ? 'data' : node.uri !== undefined ? 'uri' : 'linkUri';
+    const template = node[field];
+    if (interpolation && typeof template === 'string' && template.includes('{{')) {
+      const filled = interpolation.resolveShared?.(template, field === 'text' ? '' : field) ?? null;
+      if (filled === null) return interpolation.deferInterpolated ? node : rest;
+      node = { ...node, [field]: filled };
+      rest = { ...rest, [field]: filled };
+    }
     const imagemapMessage = node.type === 'message' && Boolean(node.area);
     const destination = imagemapMessage ? await imagemapTextDestination(db, accountId, node.text)
       : node.type === 'uri' ? String(node.uri ?? node.linkUri ?? '') : `${workerUrl.replace(/\/$/, '')}/`;
     if (node.type === 'uri' && canTrackDestination && !canTrackDestination(destination)) return rest;
     if (!/^https?:\/\//.test(destination)) throw new Error('tap_extra_url_unsupported');
-    const scope = PREFIX + encodeURIComponent(JSON.stringify({ extras: { tagIds: [...new Set(extras?.tagIds ?? [])].sort(), scoreChange: extras?.scoreChange ?? null }, broadcastId: broadcastId ?? null, inner: node.type === 'uri' || imagemapMessage ? null : node.type === 'message' ? String(node.text ?? '') : originalData }));
+    const scope = PREFIX + encodeURIComponent(JSON.stringify({ extras: { tagIds: [...new Set(extras?.tagIds ?? [])].sort(), scoreChange: extras?.scoreChange ?? null }, broadcastId: broadcastId ?? null, inner: node.type === 'uri' || imagemapMessage ? null : node.type === 'message' ? String(node.text ?? '') : String(node.data ?? '') }));
     const link = await getOrCreateAutoTrackedLink(db, { originalUrl: destination, lineAccountId: accountId, templateId, dedupScope: scope });
     const key = link.short_code ?? link.id;
     if (node.type === 'uri' || imagemapMessage) {
@@ -76,5 +88,5 @@ export async function decorateTapExtras(db: D1Database, tree: unknown, workerUrl
     const { text: _text, ...action } = rest;
     return { ...action, type: 'postback', data, ...(node.type === 'message' ? { displayText: node.text } : {}) };
   }
-  return Object.fromEntries(await Promise.all(Object.entries(rest).map(async ([key, child]) => [key, await decorateTapExtras(db, child, workerUrl, accountId, templateId, broadcastId, canTrackDestination)])));
+  return Object.fromEntries(await Promise.all(Object.entries(rest).map(async ([key, child]) => [key, await decorateTapExtras(db, child, workerUrl, accountId, templateId, broadcastId, canTrackDestination, interpolation)])));
 }

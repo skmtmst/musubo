@@ -1,6 +1,7 @@
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { getBroadcastPreparationFailureIds, recordBroadcastPreparationFailure } from '@line-crm/db';
 import { RecipientInterpolationError } from '../lib/recipient-interpolation-error.js';
+import type { BroadcastRenderContext } from './render-message.js';
 import { recipientBroadcastContext } from './recipient-broadcast-context.js';
 import { logger } from '@line-crm/shared/server';
 import { countPreLedgerSentKeys, parseProgress } from './dedup-broadcast-progress.js';
@@ -242,7 +243,12 @@ export async function processMultiAccountDedupBroadcast(
     common_var_snapshot?: string | null;
   },
   lineClientFactory: (token: string) => LineClient = (t) => new LineClient(t),
-  opts: { maxRunMs?: number; now?: () => number } = {},
+  opts: {
+    maxRunMs?: number;
+    now?: () => number;
+    /** 差し込みの残るリンクを、その店の値で埋めて計測にする。 */
+    trackSharedLinks?: (parts: BroadcastMessagePart[], context: BroadcastRenderContext) => Promise<BroadcastMessagePart[]>;
+  } = {},
 ): Promise<ProcessMultiAccountDedupResult> {
   // 時間バジェット制御 (テストでは clock を注入して yield を決定的に再現できる)。
   // 変数名は clock — batch ループ内の `const now = jstNow` (timestamp 文字列) と
@@ -373,7 +379,7 @@ export async function processMultiAccountDedupBroadcast(
     );
     if (remaining.length === 0) continue; // このアカに残作業なし
 
-    const sourceParts = broadcast.messageParts ?? parseBroadcastMessageParts({
+    let sourceParts = broadcast.messageParts ?? parseBroadcastMessageParts({
       messageType: broadcast.message_type,
       messageContent: broadcast.message_content,
       messageBubblesJson: broadcast.message_bubbles_json,
@@ -427,6 +433,7 @@ export async function processMultiAccountDedupBroadcast(
     const client = lineClientFactory(account.channel_access_token);
     const accountContext={accountName:account.name,liffId: (account as unknown as { liff_id?: string | null }).liff_id ?? null,
       ...(accountVars ? { vars: accountVars } : {}),deliveredAt:new Date()};
+    if (opts.trackSharedLinks && combinedMessageContent(sourceParts).includes('{{')) sourceParts = await opts.trackSharedLinks(sourceParts, accountContext);
     const personalized = hasRecipientVariablesInParts(sourceParts);
     const accountParts = personalized ? sourceParts : renderMessageParts(sourceParts, accountContext);
     if (!personalized) assertMessagePartsResolved(accountParts);
