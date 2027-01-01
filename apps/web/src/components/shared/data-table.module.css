@@ -731,3 +731,13 @@ html:root .frame[data-content-width] .table > tbody > .row:last-child > :is(th, 
     position: sticky; right: 0; z-index: 1; background: var(--color-canvas);
   }
 }
+
+.cellStack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--polish-space-row);
+  min-width: 0;
+  width: 100%;
+}
+.cellStack > :not(button) { max-width: 100%; }

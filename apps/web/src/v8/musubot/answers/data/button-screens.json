@@ -1,6 +1,6 @@
 {
 "*":["components","components-auth","components-hq","components-layout","components-mobile","components-ops","components-shared","components-shell","components-templates","lib","v8-musubot","v8-not-found","v8-onboarding","v8-settings"],
-"/":["components-dashboard","components-events","components-friends","components-scenarios","components-support","v8-dashboard","v8-events","v8-friends","v8-restaurant","v8-restaurant-reservations","v8-style-dashboard"],
+"/":["components-dashboard","components-events","components-scenarios","components-support","v8-dashboard","v8-events","v8-restaurant","v8-restaurant-reservations","v8-style-dashboard"],
 "/accounts":["app-accounts","app-friends","components-accounts","v8-friends"],
 "/accounts/detail":["components-accounts","v8-accounts-detail"],
 "/accounts/handover":["v8-accounts-detail"],
@@ -140,7 +140,7 @@
 "/reminders/new":["v8-reminders"],
 "/restaurant-test/approvals":["v8-restaurant"],
 "/restaurant-test/close-tasks":["v8-restaurant"],
-"/restaurant-test/dashboard":["components-dashboard","components-events","components-friends","components-scenarios","v8-dashboard","v8-events","v8-friends","v8-restaurant","v8-restaurant-reservations","v8-style-dashboard"],
+"/restaurant-test/dashboard":["components-dashboard","components-events","components-scenarios","v8-dashboard","v8-events","v8-restaurant","v8-restaurant-reservations","v8-style-dashboard"],
 "/restaurant-test/delivery":["v8-restaurant"],
 "/restaurant-test/google":["v8-restaurant"],
 "/restaurant-test/inventory":["v8-restaurant"],

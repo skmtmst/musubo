@@ -490,3 +490,8 @@ export function TableStateRow({
     </tr>
   )
 }
+
+/** セル内の値・候補・操作を共通の段間で並べる。 */
+export function TableCellStack({ children }: { children: ReactNode }) {
+  return <div className={shell.cellStack} data-table-cell-stack="">{children}</div>
+}

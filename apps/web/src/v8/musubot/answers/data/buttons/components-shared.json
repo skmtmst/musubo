@@ -180,10 +180,10 @@
 {"id":"be544540793","revision":"723be169","label":"〇（テンプレートの種類の名前）","place":"テンプレートを作る窓","what":"押した種類のテンプレートを作る画面を開きます。","after":"作成画面へ移ります。まだ何も作られません。"}
 ]},
 {"screens":["/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/templates/detail"],"buttons":[
-{"id":"b853660b590","revision":"b11fc2fa","label":"開いて差し替える","place":"テンプレートを使っている所の一覧（消せない時の窓）","what":"このテンプレートを使っている画面を開きます。","after":"別のタブで開きます。そこで別の物に差し替えて保存してください。"},
-{"id":"bdc7fb3ec37","revision":"da3bf543","label":"キャンセル・編集を続ける","place":"共通の確認や編集の窓","what":"今の操作をやめて、編集していた画面へ戻ります。","after":"保存していない入力がある窓では、閉じる前に確認します。"}
+{"id":"b853660b590","revision":"b11fc2fa","label":"開いて差し替える","place":"テンプレートを使っている所の一覧（消せない時の窓）","what":"このテンプレートを使っている画面を開きます。","after":"別のタブで開きます。そこで別の物に差し替えて保存してください。"}
 ]},
 {"screens":"*","buttons":[
+{"id":"bdc7fb3ec37","revision":"da3bf543","label":"キャンセル・編集を続ける","place":"共通の確認や編集の窓","what":"今の操作をやめて、編集していた画面へ戻ります。","after":"保存していない入力がある窓では、閉じる前に確認します。"},
 {"id":"b671783cbe2","revision":"5fac46f2","label":"閉じる","place":"いろいろな窓の右上","what":"開いている窓を閉じて、元の画面に戻ります。","after":"入れた内容がある時は、消してよいか先に確かめる窓が多いです。"},
 {"id":"b037a716108","revision":"08d7dd8d","label":"保存せずに閉じる","place":"保存していない変更を確かめる窓の左の灰色の操作","what":"保存していない入力を消して、窓や右の欄を閉じます。","after":"保存済みの内容は変わりません。","undo":"戻せない","warning":"入力を残したいときは、右の緑の「編集を続ける」を押します。"},
 {"id":"be39e65fe17","revision":"49ebe74d","label":"編集を続ける","place":"入力を破棄してよいか確かめる窓","what":"入力を捨てずに、元の窓に戻ります。","after":"入れた内容はそのまま残り、続きを書けます。"}
@@ -196,7 +196,7 @@
 {"id":"b38a7996a17","revision":"a62d5faa","label":"〇（見出し）","place":"いろいろな画面の、開け閉めする欄","what":"隠れている中身を開きます。","after":"すぐ下に中身が出ます。もう一度押すと閉じます。"},
 {"id":"be924e1ad40","revision":"464f9385","label":"〇（見出し）","place":"カードの中の、開け閉めする項目","what":"その項目の中身を開きます。","after":"すぐ下に中身が出ます。もう一度押すと閉じます。"}
 ]},
-{"screens":["/","/chats","/friends","/friends/detail","/hq/store-comparison","/restaurant-test/dashboard"],"buttons":[
+{"screens":["/chats","/friends","/friends/detail","/hq/store-comparison"],"buttons":[
 {"id":"bb3211dbc37","revision":"5c6290ac","label":"情報欄を管理","place":"表示する項目を選ぶ窓","what":"お店で作った情報欄を足したり直したりする画面を開きます。","after":"窓が閉じて画面が移ります。窓で選んだ内容は保存されません。"},
 {"id":"b1cc83ce4e9","revision":"ae7d9785","label":"情報欄を作る","place":"友だち一覧の、表示する列を選ぶ窓","what":"お店だけの情報欄を作る画面を開きます。","after":"窓が閉じて画面が移ります。窓で選んだ内容は保存されません。"},
 {"id":"b398d0660a2","revision":"80f05955","label":"保存する","place":"表示する項目を選ぶ窓","what":"表示する項目と、並べる順番を決めます。","after":"窓が閉じ、その項目と順番で出ます。今使っているブラウザだけに効きます。","undo":"戻せる"}
@@ -624,7 +624,7 @@
 {"id":"ba32fc19f4b","revision":"ff4c788c","label":"〇で並べ替える","place":"統括の「店の比較」の表の見出し","what":"見出しの数字の順に、店を並べ替えます。","after":"もう一度押すと順番が逆になります。見え方だけ変わります。"},
 {"id":"bd132afc3b7","revision":"bd7f3227","label":"もう一度読み込む","place":"一覧の表（読み込めなかった時）","what":"読み込めなかった一覧を、もう一度読み込みます。","after":"読み直すだけで、登録した内容は変わりません。"}
 ]},
-{"screens":["/","/auto-replies","/chats","/friends","/friends/detail","/hq","/restaurant-test/close-tasks","/restaurant-test/dashboard","/restaurant-test/menu/edit"],"buttons":[
+{"screens":["/auto-replies","/chats","/friends","/friends/detail","/hq","/restaurant-test/close-tasks","/restaurant-test/menu/edit"],"buttons":[
 {"id":"b4fd6693a80","revision":"b9513d10","label":"+〇（隠れている札の数）","alias":"〇（ほか〇件）","place":"友だち一覧・自動応答の一覧などのタグの列","what":"1行に入りきらなかったタグや条件を、すべて見せます。","after":"小さな窓が開き、全部の札が並びます。何も変わりません。"}
 ]},
 {"screens":"*","buttons":[

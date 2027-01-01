@@ -1134,6 +1134,7 @@
     "v8/style-dashboard/style-dashboard.tsx",
     "v8/style-dashboard/today-check.tsx",
     "v8/style-dashboard/today-list.tsx",
+    "v8/style-dashboard/upcoming-customers.tsx",
     "v8/style-dashboard/use-style-dashboard.ts"
   ],
   "v8-tag-edit": [
