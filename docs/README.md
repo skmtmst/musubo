@@ -1,3 +1,5 @@
+- [座席・卓の詳細と全体表示の修正履歴](release-log/unreleased/0000-codex-kenta-seats-detail-0137.md)
+- [スマホの予約で人数を先に選ぶ修正履歴](release-log/unreleased/0000-kenta-booking-party-first-0139.md)
 - [受信箱の一覧の幅と右の欄の直し](release-log/unreleased/0000-kenta-inbox-panel-0135.md)
 - [検証で見つけたスタンプ・予約・表示・タグの修正履歴](release-log/unreleased/0000-kenta-stg-findings6-0127.md)
 - [飲食店の空き案内と次回予約の修正履歴](release-log/unreleased/0000-kenta-waitlist-accept-0131.md)
