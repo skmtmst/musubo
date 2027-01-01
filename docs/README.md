@@ -500,9 +500,9 @@
 - [回答フォームの編集の動き（BEHAVIOR.md）](../apps/web/src/v8/form-edit/BEHAVIOR.md)
 - [集まった回答（V8）の動き](../apps/web/src/v8/form-responses/BEHAVIOR.md)
 - [回答フォーム一覧の動き（BEHAVIOR.md）](../apps/web/src/v8/forms/BEHAVIOR.md)
-- [友だち追加時の配信 作る⑤ 確認・完了（V8）の動き](../apps/web/src/v8/friend-add-publish/BEHAVIOR.md)
-- [友だち追加時の配信の実行結果（V8）の動き](../apps/web/src/v8/friend-add-runs/BEHAVIOR.md)
-- [友だち追加時の配信（V8）の動き](../apps/web/src/v8/friend-add/BEHAVIOR.md)
+- [友だち追加URLの決まり 作る⑤ 確認・完了（V8）の動き](../apps/web/src/v8/friend-add-publish/BEHAVIOR.md)
+- [友だち追加URLの決まりの実行結果（V8）の動き](../apps/web/src/v8/friend-add-runs/BEHAVIOR.md)
+- [友だち追加URLの決まり（V8）の動き](../apps/web/src/v8/friend-add/BEHAVIOR.md)
 - [友だち詳細の動き（BEHAVIOR.md）](../apps/web/src/v8/friend-detail/BEHAVIOR.md)
 - [友だち（V8）の動き（BEHAVIOR.md）](../apps/web/src/v8/friends/BEHAVIOR.md)
 - [統括の対応が要るもの（BEHAVIOR.md）](../apps/web/src/v8/hq-attention/BEHAVIOR.md)
@@ -2562,3 +2562,4 @@
 - [飲食店のダッシュボードと座席表の変更履歴](release-log/unreleased/0000-kenta-rest-dashboard-0119.md) — 反映履歴、確認 2027-01-01。
 - [送信方法ごとの差し込みの修正履歴](release-log/unreleased/0000-kenta-insert-surfaces-0119.md) — 反映履歴、確認 2027-01-01。
 - [保存前に離れる確認の統一履歴](release-log/unreleased/0000-kenta-leave-dialog-0119.md) — 反映履歴、確認 2027-01-01。
+- [友だち追加時の画面を友だち追加URLにまとめた変更履歴](release-log/unreleased/0000-kenta-entry-merge-0119.md) — 反映履歴、確認 2027-01-01。

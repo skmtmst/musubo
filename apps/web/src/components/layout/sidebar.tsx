@@ -26,7 +26,7 @@ PREPARING_MENU_ITEM_ID,
 SIDEBAR_FEATURE_BY_HREF,
 SPECIALIZED_FEATURE_KEYS,
 } from '@/lib/feature-settings'
-import { HQ_MENU_SECTIONS,generalMenuSections,isHqShellPath,orderedMenuSections,restaurantMenuSections,sidebarMenuOwnerForScreen,type MenuItem,type MenuSection } from '@/lib/menu'
+import { HQ_MENU_SECTIONS,foldMergedIds,foldMergedItems,foldMergedLabels,generalMenuSections,isHqShellPath,orderedMenuSections,restaurantMenuSections,sidebarMenuOwnerForScreen,type MenuItem,type MenuSection } from '@/lib/menu'
 import { useStaffRole, canManageRole, canAdministerRole } from '@/lib/staff-role'
 import { useBrand } from '@/lib/use-brand'
 import Link from 'next/link'
@@ -371,7 +371,7 @@ export default function Sidebar({
     : storeSections
   const sections = isHq ? HQ_MENU_SECTIONS : orderedStoreSections.map(section => ({ ...section, items: section.items.filter(item => item.id !== 'conversions') }))
 
-  const freshSections = sections
+  const permittedSections = sections
     .map((section) => ({
       ...section,
       items: section.items.filter((item) => {
@@ -417,7 +417,9 @@ export default function Sidebar({
      */
     .filter((_section, index) => isHq || currentVisibility !== null || visibilityStatus !== 'loading' || (!selectedAccountId && !accountLoading) || index === 0)
 
-  const favoriteIds = restaurantStyle ? new Set(favoriteItemIds) : new Set<string>()
+  const freshSections = isHq ? permittedSections : foldMergedItems(permittedSections)
+
+  const favoriteIds = restaurantStyle ? new Set(foldMergedIds(favoriteItemIds)) : new Set<string>()
   const favoriteItems = freshSections.flatMap((section) => section.items.filter((item) => favoriteIds.has(item.id)))
   const displayedSections = favoriteItems.length === 0 ? freshSections : [
     { id: 'favorites', label: 'お気に入り', title: 'お気に入り', items: favoriteItems },
@@ -439,8 +441,9 @@ export default function Sidebar({
       const seen = merged.get(section.id)
       merged.set(section.id, seen ? { ...seen, items: [...seen.items, ...section.items.filter((item) => !seen.items.some((x) => x.id === item.id))] } : section)
     }
-    const allItems = [...merged.values()].flatMap((section) => section.items)
-    return [{ id: 'favorites', label: 'お気に入り', title: 'お気に入り', items: allItems }, ...merged.values()]
+    const remembered = foldMergedLabels([...merged.values()])
+    const allItems = remembered.flatMap((section) => section.items)
+    return [{ id: 'favorites', label: 'お気に入り', title: 'お気に入り', items: allItems }, ...remembered]
   }, [isHq, sections, itemOrder])
   const styleUndecided = !isHq && Boolean(selectedAccountId) && accountStyle.status === 'loading'
   const visibleSections = useRememberedSidebar(displayedSections, rememberableSections, selectedAccountId, menuLoading,

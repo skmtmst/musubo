@@ -42,7 +42,7 @@ import styles from './console.module.css'
 
 const TYPES: Array<{ id: HqDeliveryTemplateType; label: string }> = [
   { id: 'auto_reply', label: '自動応答' },
-  { id: 'friend_add_rule', label: '友だち追加時の配信' },
+  { id: 'friend_add_rule', label: '友だち追加URLの決まり' },
   { id: 'reminder', label: 'リマインダ' },
 ]
 const titleOf = (type: HqDeliveryTemplateType) => TYPES.find((item) => item.id === type)?.label ?? '配信設定'

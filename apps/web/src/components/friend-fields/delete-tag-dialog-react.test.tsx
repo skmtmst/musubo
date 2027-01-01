@@ -121,7 +121,7 @@ describe('タグの保管の窓', () => {
     render(<DeleteTagDialog tag={tag} accountId="acc" onCancel={() => {}} onArchived={() => {}} />)
     await waitFor(() => expect(rowValue('参照先')).not.toBe('—'))
     expect(rowValue('参照先')).toBe('一斉配信1・テンプレート9・リッチメニュー8・ウェビナー10・イベント予約16・予約メニュー14・流入経路12・計測リンク13・ファネル17')
-    expect(rowValue('参照先（自動）')).toBe('シナリオ3・自動応答4・保存検索5・オートメーション6・共通アクション7・リマインダ11・友だち追加時の配信18')
+    expect(rowValue('参照先（自動）')).toBe('シナリオ3・自動応答4・保存検索5・オートメーション6・共通アクション7・リマインダ11・友だち追加URLの決まり18')
     expect(rowValue('参照先')).not.toContain('回答フォーム')
     expect(rowValue('参照先')).not.toContain('アフィリエイト')
     expect(screen.getByText('アフィリエイトのオファーで使用中のタグは保管できません')).toBeTruthy()

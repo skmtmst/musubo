@@ -11,7 +11,7 @@ export const LIST_PATHS = [
   '/tags', '/templates', '/form-submissions', '/friends', '/broadcasts', '/scenarios',
   '/auto-replies', '/reminders', '/rich-menus', '/events', '/webinars', '/automations',
   '/common-actions', '/contents/vars', '/contents', '/conversions', '/inflow-links',
-  '/friend-add-settings', '/accounts', '/staff', '/pools', '/webhooks', '/scoring',
+  '/inflow-links/common/rules', '/accounts', '/staff', '/pools', '/webhooks', '/scoring',
   '/mileage', '/affiliate-offers', '/affiliates', '/nen-campaigns', '/nen/pets',
   '/booking/menus', '/booking/staff', '/booking/bookings', '/line-notifications',
   '/hq/friend-attributes', '/hq/templates', '/hq/coupons', '/hq/form-submissions', '/hq/rich-menus', '/hq/broadcasts', '/hq/banners', '/hq/media',

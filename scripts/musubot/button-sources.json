@@ -376,6 +376,7 @@
     "components/ui/notification-switch.tsx"
   ],
   "lib": [
+    "lib/entry-rule-paths.ts",
     "lib/menu.ts",
     "lib/mobile-shell.ts",
     "lib/unsaved-leave-dialog.tsx"
@@ -642,10 +643,12 @@
     "v8/forms/list.tsx"
   ],
   "v8-friend-add": [
+    "v8/friend-add/common.tsx",
     "v8/friend-add/editor-actions-preview.tsx",
     "v8/friend-add/editor-basic-routes.tsx",
     "v8/friend-add/editor-message.tsx",
     "v8/friend-add/editor.tsx",
+    "v8/friend-add/entry-rules-section.tsx",
     "v8/friend-add/list.tsx"
   ],
   "v8-friend-add-publish": [

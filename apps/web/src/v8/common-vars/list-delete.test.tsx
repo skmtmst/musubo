@@ -314,7 +314,7 @@ describe('行の削除の窓（xxKtW）', () => {
     expect(summary, '「確認した範囲」がありません').toBeTruthy()
     await click(summary as HTMLElement)
     expect(checkedAtText('2026-09-07T10:00:00.000+09:00')).not.toBe('—')
-    expect(deleteDialog().textContent).toContain(`${checkedAtText('2026-09-07T10:00:00.000+09:00')} 時点で、テンプレート・一斉配信・シナリオ・リマインダ・自動応答・回答フォーム・オートメーション・友だち追加時・共通アクションの9種類を確認しました。`)
+    expect(deleteDialog().textContent).toContain(`${checkedAtText('2026-09-07T10:00:00.000+09:00')} 時点で、テンプレート・一斉配信・シナリオ・リマインダ・自動応答・回答フォーム・オートメーション・友だち追加URL・共通アクションの9種類を確認しました。`)
   })
 
   it('使われているものは差し替え先と影響を読んでから、理由つきで確認時の版と世代を渡して差し替える', async () => {

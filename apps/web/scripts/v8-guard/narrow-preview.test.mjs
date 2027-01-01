@@ -75,7 +75,7 @@ test('狭い作成画面の見え方は1回で開き、二重の入口を出さ�
       ['d9xoI', '設定内容を見る', 'タグの設定'],
       ['AqDWN', '検索結果と使用状況を見る', '検索結果と使っている所', '/tags/searches/edit?id=ss-1'],
       ['hsD8e', '送るデータを見る', '送るデータの見本'],
-      ['wDzkc', '設定内容を見る', '設定内容', '/friend-add-settings?view=edit&id=rule-autumn&step=basic'],
+      ['wDzkc', '設定内容を見る', '設定内容', '/inflow-links/common/rules?view=edit&id=rule-autumn&step=basic'],
       ['VE1u5', '設定内容を見る', '設定内容'],
     ]
     Object.assign(cases.find(item => item.board === 'K7HWG'), { label: '設定内容を見る', title: '設定内容', phone: false })

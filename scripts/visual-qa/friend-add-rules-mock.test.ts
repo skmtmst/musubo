@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { friendAddRuleReadMock, friendAddRuleWriteMock } from './friend-add-rules-mock.mjs'
 
-describe('友だち追加時配信の撮影モック応答', () => {
+describe('友だち追加URLの決まりの撮影モック応答', () => {
   const rules = [{ id: 'rule-shop', name: '店頭QR' }]
   const options = { routes: [], scenarios: [], tags: [] }
   const publishFixture = { id: 'rule-shop', versionNumber: 1 }

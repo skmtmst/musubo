@@ -22,7 +22,7 @@ export interface RecipeRequirement {
 
 /** 作られるものの 1 行。**状態は必ず「下書き」。** */
 export interface RecipeItem {
-  /** 種類。タグ・友だち追加時のルール・シナリオ・テンプレートなど。 */
+  /** 種類。タグ・友だち追加URLの決まり・シナリオ・テンプレートなど。 */
   kind: string
   /** 作られるものの名前。 */
   name: string
@@ -60,12 +60,12 @@ export const RECIPES: ReadonlyArray<Recipe> = [
     id: 'signup-7day-follow',
     name: '新規登録 7日間フォロー',
     purpose: '友だちが増えたあと、7日かけて関係を作ります。',
-    creates: 'タグ1つ、友だち追加時のルール1本、シナリオ7通、テンプレート7本',
+    creates: 'タグ1つ、友だち追加URLの決まり1本、シナリオ7通、テンプレート7本',
     itemCount: 16,
     items: [
-      { kind: 'タグ', name: '新規', note: '友だち追加時のルールから付きます' },
+      { kind: 'タグ', name: '新規', note: '友だち追加URLの決まりから付きます' },
       {
-        kind: '友だち追加時のルール',
+        kind: '友だち追加URLの決まり',
         name: 'はじめて',
         note: 'タグを付けて、シナリオを開始します',
       },
@@ -84,7 +84,7 @@ export const RECIPES: ReadonlyArray<Recipe> = [
     itemsRest: 'ほか 11件（テンプレート6本、シナリオの各通の設定5件）',
     requirements: [
       FRIEND_ATTRIBUTES,
-      { label: '友だち追加時の配信', feature: 'friend_add_routing' },
+      { label: '友だち追加URLの決まり', feature: 'friend_add_routing' },
       { label: 'シナリオ配信', feature: 'scenarios' },
       { label: 'テンプレート', feature: 'templates' },
     ],
@@ -132,7 +132,7 @@ export const RECIPES: ReadonlyArray<Recipe> = [
 ]
 
 const FEATURE_LABELS: Record<string, string> = {
-  friend_add_routing: '友だち追加時の配信',
+  friend_add_routing: '友だち追加URLの決まり',
   scenarios: 'シナリオ配信',
   reminders: 'リマインダ',
   templates: 'テンプレート',

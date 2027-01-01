@@ -37,7 +37,7 @@ describe('レシピは設計の3本', () => {
 
   it('作られるものの1行が設計どおり', () => {
     expect(RECIPES.map((r) => r.creates)).toEqual([
-      'タグ1つ、友だち追加時のルール1本、シナリオ7通、テンプレート7本',
+      'タグ1つ、友だち追加URLの決まり1本、シナリオ7通、テンプレート7本',
       'タグ1つ、リマインダ2本、テンプレート2本',
       'タグ2つ、ウェビナー1件、リマインダ3本、テンプレート4本',
     ])
@@ -60,7 +60,7 @@ describe('必要な機能', () => {
     }
     expect(apiRecipeRequirements(recipe).map((item) => [item.label, item.on])).toEqual([
       ['タグ', true],
-      ['友だち追加時の配信', true],
+      ['友だち追加URLの決まり', true],
       ['シナリオ配信', false],
     ])
     expect(apiRecipeFeatureSummary(recipe)).toContain('シナリオ配信がオフ')
@@ -148,7 +148,7 @@ describe('34-3 複製画面', () => {
     expect(RECIPES[0].itemCount).toBe(16)
     expect(RECIPES[0].items?.map((i) => [i.kind, i.name])).toEqual([
       ['タグ', '新規'],
-      ['友だち追加時のルール', 'はじめて'],
+      ['友だち追加URLの決まり', 'はじめて'],
       ['シナリオ', '新規登録 7日間フォロー'],
       ['テンプレート', '1通目 はじめまして ほか6本'],
       ['タグ', 'フォロー完了'],

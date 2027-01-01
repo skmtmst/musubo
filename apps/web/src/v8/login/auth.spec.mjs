@@ -24,7 +24,7 @@ for (const width of [1152,1440,1920]) test(`shared list tools and support action
     const url = new URL(route.request().url())
     return route.fulfill({ response: await route.fetch({ url: `http://127.0.0.1:${mockPort}${url.pathname}${url.search}` }) })
   })
-  for (const path of ['/auto-replies/runs?id=ar-2', '/friend-add-settings/runs', '/mileage/friends/detail?id=friend-1', '/ops/tenants', '/ops/support']) {
+  for (const path of ['/auto-replies/runs?id=ar-2', '/inflow-links/common/runs', '/mileage/friends/detail?id=friend-1', '/ops/tenants', '/ops/support']) {
     await page.goto(path)
     await expect(page.locator('[data-list-toolbar]').first()).toBeVisible()
     if (path === '/ops/support') await expect(page.getByRole('button', { name: '返信する', exact: true })).toBeVisible()

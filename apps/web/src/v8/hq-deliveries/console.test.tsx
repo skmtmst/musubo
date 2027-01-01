@@ -39,7 +39,7 @@ describe('統括の配信設定を共通の一覧と配布画面で扱う', () =
     expect(row.textContent).not.toContain('—')
   })
 
-  it.each([['auto_reply', '自動応答'], ['friend_add_rule', '友だち追加時の配信'], ['reminder', 'リマインダ']] as const)('%s の一覧の題はパンくずと同じ「%sを配る」', async (type, label) => {
+  it.each([['auto_reply', '自動応答'], ['friend_add_rule', '友だち追加URLの決まり'], ['reminder', 'リマインダ']] as const)('%s の一覧の題はパンくずと同じ「%sを配る」', async (type, label) => {
     render(<HqDeliveryConsole type={type} />)
     await screen.findByRole('searchbox', { name: 'ひな形を検索' })
     expect(screen.getByRole('heading', { name: `${label}を配る` })).toBeTruthy()

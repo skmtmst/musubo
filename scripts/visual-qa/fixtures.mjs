@@ -482,7 +482,7 @@ export const SCENARIO_FOLDERS = [
 }))
 
 /**
- * 友だち追加時配信の実行結果 `P2J0Te`。4行は直近の例、summary は直近28日。
+ * 友だち追加URLの決まりの実行結果 `P2J0Te`。4行は直近の例、summary は直近28日。
  * 実在する友だち・秘密値は含めず、設計に置かれた固定名だけを使う。
  */
 export const FRIEND_ADD_EVENTS = {
@@ -537,7 +537,7 @@ export const FRIEND_ADD_EVENTS = {
 }
 
 /**
- * 友だち追加時配信の新しい実行結果契約。
+ * 友だち追加URLの決まりの新しい実行結果契約。
  * 一覧4行と集計値は設計 `P2J0Te` に置かれた固定値を使う。
  */
 export const FRIEND_ADD_RUNS = {
@@ -606,7 +606,7 @@ export const FRIEND_ADD_RUNS = {
 }
 
 /**
- * 友だち追加時配信を公開する2画面（`ec9vg` / `quhg6`）の固定データ。
+ * 友だち追加URLの決まりを公開する2画面（`ec9vg` / `quhg6`）の固定データ。
  *
  * 正本は `FriendAddRoutingVersion` / `FriendAddRoutingValidation` /
  * `FriendAddRoutingDraftTestResult` / `FriendAddRoutingPublishResult`。
@@ -6480,8 +6480,8 @@ export const GETTING_STARTED = {
 }
 
 const SIGNUP_RECIPE_ITEMS = [
-  { kind: 'タグ', name: '新規', note: '友だち追加時のルールから付きます' },
-  { kind: '友だち追加時のルール', name: 'はじめて', note: 'タグを付けて、シナリオを開始します' },
+  { kind: 'タグ', name: '新規', note: '友だち追加URLの決まりから付きます' },
+  { kind: '友だち追加URLの決まり', name: 'はじめて', note: 'タグを付けて、シナリオを開始します' },
   { kind: 'シナリオ', name: '新規登録 7日間フォロー', note: '7通。0日目・1日目・3日目・5日目・7日目・質問1通・完了時のタグ付け' },
   { kind: 'テンプレート', name: '1通目 はじめまして ほか6本', note: '本文は見本です。会社名などは共通情報から入ります' },
   { kind: 'タグ', name: 'フォロー完了', note: 'シナリオを最後まで受け取った人に付きます' },
@@ -6491,7 +6491,7 @@ export const RECIPES = [
   {
     id: 'signup-7day-follow', name: '新規登録 7日間フォロー',
     purpose: '友だちが増えたあと、7日かけて関係を作ります。',
-    creates: 'タグ1つ、友だち追加時のルール1本、シナリオ7通、テンプレート7本',
+    creates: 'タグ1つ、友だち追加URLの決まり1本、シナリオ7通、テンプレート7本',
     version: 1, origin: 'builtin',
     requiredFeatures: ['friend_add_routing', 'scenarios', 'templates'], missingFeatures: [],
     items: SIGNUP_RECIPE_ITEMS, itemCount: 16, cloneCount: 12,
@@ -8611,7 +8611,7 @@ export const NEN_HEALTH_SUMMARY_KOMUGI = {
   },
 }
 
-/** 友だち追加時配信の実行詳細。本物は `GET /api/friend-add-runs/:id` の形。 */
+/** 友だち追加URLの決まりの実行詳細。本物は `GET /api/friend-add-runs/:id` の形。 */
 export const FRIEND_ADD_RUN_DETAIL = {
   id: 'friend-add-run-1', receivedAt: '2026-09-07T01:32:00.000Z', processedAt: '2026-09-07T01:32:00.800Z',
   friend: { id: 'visual-friend-add-1', displayName: 'Demo Person' }, friendKind: 'first_time',
