@@ -1,4 +1,6 @@
 'use client'
+import { useOpsStatusVisible } from '@/lib/ops-status-access'
+import { storeMenuItemVisible } from '@/lib/store-menu-visibility'
 
 import { SetupChip } from '@/components/shell/setup-chip'
 import SharedButton from '@/components/shared/button'
@@ -369,6 +371,7 @@ export default function Sidebar({
         ...storeSections.filter((s) => !normalizedSectionOrder.includes(s.label ?? '')),
       ]
     : storeSections
+  const operatorMenuVisible = useOpsStatusVisible()
   const sections = isHq ? HQ_MENU_SECTIONS : orderedStoreSections.map(section => ({ ...section, items: section.items.filter(item => item.id !== 'conversions') }))
 
   const permittedSections = sections
@@ -384,6 +387,7 @@ export default function Sidebar({
          */
 
         if (isHq) return true
+        if (!storeMenuItemVisible(item, operatorMenuVisible)) return false
         // デリバリー受注は、Uber Direct をつないだ店にだけ出す。
         if (item.id === PREPARING_MENU_ITEM_ID && !(restaurantStyle && lineDeliveryOn)) return false
         if (restaurantStyle && restaurantHiddenItemIds.includes(item.id)) return false
@@ -441,10 +445,10 @@ export default function Sidebar({
       const seen = merged.get(section.id)
       merged.set(section.id, seen ? { ...seen, items: [...seen.items, ...section.items.filter((item) => !seen.items.some((x) => x.id === item.id))] } : section)
     }
-    const remembered = foldMergedLabels([...merged.values()])
+    const remembered = foldMergedLabels([...merged.values()]).map(section => ({ ...section, items: section.items.filter(item => storeMenuItemVisible(item, operatorMenuVisible)) }))
     const allItems = remembered.flatMap((section) => section.items)
     return [{ id: 'favorites', label: 'お気に入り', title: 'お気に入り', items: allItems }, ...remembered]
-  }, [isHq, sections, itemOrder])
+  }, [isHq, sections, itemOrder, operatorMenuVisible])
   const styleUndecided = !isHq && Boolean(selectedAccountId) && accountStyle.status === 'loading'
   const visibleSections = useRememberedSidebar(displayedSections, rememberableSections, selectedAccountId, menuLoading,
     !isHq && visibilityStatus === 'ready' && accountStyle.status === 'ready', styleUndecided)

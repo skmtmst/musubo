@@ -1,4 +1,6 @@
 'use client'
+import { useOpsStatusVisible } from '@/lib/ops-status-access'
+import { storeMenuItemVisible } from '@/lib/store-menu-visibility'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { SaveConflictBand } from '@/components/shared/save-conflict'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -292,10 +294,11 @@ export default function FeatureSettingsScreen() {
   const renderedImpactScope = impactScope.current
   const accountStyle = useAccountStyle(selectedAccountId)
   const showEcCommerce = accountStyle.status === 'ready' && accountStyle.data?.style === 'ec' && accountStyle.data.styleSelected === true
+  const operatorMenuVisible = useOpsStatusVisible()
   const styleGroups = useMemo(() => groups.map((group) => ({
     ...group,
-    items: group.items.filter((item) => !item.preparing && (item.id !== 'ec-commerce' || showEcCommerce)),
-  })).filter((group) => group.items.length > 0), [groups, showEcCommerce])
+    items: group.items.filter((item) => !item.preparing && storeMenuItemVisible(item, operatorMenuVisible) && (item.id !== 'ec-commerce' || showEcCommerce)),
+  })).filter((group) => group.items.length > 0), [groups, showEcCommerce, operatorMenuVisible])
 
   /* 本人未確認は通常disabled。確認後の権限拒否は共通の灰色と理由で示す。 */
   const staffRole = useStaffRole()
