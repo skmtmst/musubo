@@ -1,3 +1,4 @@
+import { logger } from '@line-crm/shared/server';
 import { assertBroadcastCondition } from './broadcast-condition-guard.js';
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import {DELIVERY_CONSENT_ALLOWED_SQL} from '@line-crm/db/src/friend-delivery-consents.js';
@@ -63,6 +64,7 @@ export async function decideAbTests(db:D1Database,now=new Date()){
  const gate=createFeatureJobGate();
  const tests=(await db.prepare("SELECT t.*,b.line_account_id FROM broadcast_ab_tests t JOIN broadcasts b ON b.id=t.broadcast_id WHERE t.status IN('testing','undecided','decided') AND b.stopped_at IS NULL AND t.test_mode=1 LIMIT 100").all<AbSettings&{broadcast_id:string;status:string;version:number;decide_at:string;decided_at:string|null;remainder_scheduled_at:string|null;line_account_id:string}>()).results;
  for(const t of tests){
+  try{
   if(!await gate.canRun(db,t.line_account_id,'broadcasts','AB test decisions (test transport)'))continue;
   if(t.status==='undecided'){if(t.decided_at&&Date.parse(t.decided_at)+86400000<=now.getTime())await db.prepare("UPDATE broadcast_ab_tests SET status='expired',version=version+1 WHERE broadcast_id=? AND status='undecided' AND version=?").bind(t.broadcast_id,t.version).run();continue;}
   if(t.status==='decided'){
@@ -74,6 +76,7 @@ export async function decideAbTests(db:D1Database,now=new Date()){
   const changed=await db.prepare("UPDATE broadcast_ab_tests SET status=?,winner=?,decided_at=?,decided_by='auto',remainder_scheduled_at=?,stats_json=?,version=version+1 WHERE broadcast_id=? AND status='testing' AND version=?").bind(winner?'decided':'undecided',winner,now.toISOString(),winner?(shift??now.toISOString()):null,JSON.stringify({variants:stats,...result}),t.broadcast_id,t.version).run();
   if(changed.meta.changes&&!winner)await db.prepare("INSERT INTO notifications(id,event_type,title,body,channel,status,line_account_id,category) VALUES(?,'broadcast_ab_undecided','A/Bの勝ちを決められません','配信の結果から、残りの人へ送る案を選んでください','dashboard','sent',?,'info')").bind(crypto.randomUUID(),t.line_account_id).run();
   if(changed.meta.changes&&winner&&!shift)await finishMockRemainder(db,t.broadcast_id,now);
+  }catch{logger.warn("broadcast_ab.condition_check_failed");continue;}
  }
 }
 export async function finishMockRemainder(db:D1Database,id:string,now=new Date()){

@@ -3,52 +3,66 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { getBroadcastById, createNotification, type Broadcast } from '@line-crm/db';
 import { jstNow } from '@line-crm/db';
 import { buildSegmentWhere } from '../../services/segment-query.js';
-import { validateConditionReferences, collectConditionReferenceIds } from '../../services/segment-condition-owner.js';
+import { validateConditionReferences } from '../../services/segment-condition-owner.js';
 import { GapError } from '../../services/gap-common.js';
 
+class UnreadableCondition extends Error {}
 const labels = {tag:'タグ',member_tier:'会員ランク',support_mark:'対応マーク',friend_field:'友だち情報欄',scenario:'シナリオ',form:'フォーム',broadcast:'配信（リンク）'};
 /** 保存・集計の契約を変えず、送る入口だけで参照を調べる。 */
 export async function broadcastConditionIssue(db:D1Database,b:Broadcast):Promise<string|null> {
  if(b.account_ids){
-  const accounts=JSON.parse(b.account_ids) as string[];
-  if(!Array.isArray(accounts)||accounts.length===0||accounts.some(id=>typeof id!=='string'||!id))throw new Error('送信先の店を確認できません');
+  let accounts:string[];try{accounts=JSON.parse(b.account_ids);}catch{throw new UnreadableCondition();}
+  if(!Array.isArray(accounts)||accounts.length===0||accounts.some(id=>typeof id!=='string'||!id))throw new UnreadableCondition();
   for(const account of accounts){const issue=await broadcastConditionIssue(db,{...b,line_account_id:account,account_ids:null});if(issue)return issue;}
   return null;
  }
- const condition=b.segment_conditions?JSON.parse(b.segment_conditions):null;
- if(condition) buildSegmentWhere(condition);
+ let condition:SegmentCondition|null;
+ try{condition=b.segment_conditions?JSON.parse(b.segment_conditions):null;if(b.target_type==='segment'&&(!condition||!Array.isArray(condition.rules)||(condition.operator!=='AND'&&condition.operator!=='OR')))throw new UnreadableCondition();if(condition)buildSegmentWhere(condition);}catch{throw new UnreadableCondition();}
  const prune=(node:SegmentCondition):SegmentCondition=>({...node,rules:(node.rules??[]).filter(r=>r.type!=='member_tier'||(typeof r.value==='string'&&r.value.trim()!=='')),groups:node.groups?.map(prune)});
- const check=await validateConditionReferences(db,b.line_account_id??null,condition?prune(condition):null);
+ const check=await validateConditionReferences(db,b.line_account_id??null,condition?prune(condition):null,undefined,{allowArchived:true});
  if(!check.ok && check.reason!=='empty')return labels[check.kind];
  if(b.target_type==='tag'&&!b.target_tag_id)return 'タグ';
  if(b.target_tag_id){
   const tag=await validateConditionReferences(db,b.line_account_id??null,{operator:'AND',rules:[{type:'tag_exists',value:b.target_tag_id}]});
   if(!tag.ok)return 'タグ';
  }
- // 共通配信でも保管済みの定義を使って送らない。
- const refs=collectConditionReferenceIds(condition);
- if(b.target_tag_id&&!refs.tag.includes(b.target_tag_id))refs.tag.push(b.target_tag_id);
- for(const [kind,table,predicate] of [['tag','tags',"status='archived'"],['support_mark','support_marks','archived_at IS NOT NULL'],['friend_field','friend_fields',"status='archived'"],['form','forms',"archived_at IS NOT NULL OR status='archived'"]] as const){
-  if(!refs[kind].length)continue;
-  const row=await db.prepare(`SELECT 1 FROM ${table} WHERE id IN (SELECT value FROM json_each(?)) AND (${predicate}) LIMIT 1`).bind(JSON.stringify(refs[kind])).first();
-  if(row)return labels[kind];
- }
  const search=await db.prepare(`SELECT 1 FROM saved_search_references r LEFT JOIN saved_searches s ON s.id=r.saved_search_id
   WHERE r.reference_kind='broadcast' AND r.reference_id=? AND (s.id IS NULL OR s.line_account_id<>r.line_account_id OR (? IS NOT NULL AND s.line_account_id<>?)) LIMIT 1`).bind(b.id,b.line_account_id,b.line_account_id).first();
  if(search)return '保存した検索';
  return null;
 }
-/** 一時障害は送らず次回まで待つ。確定した欠落は台帳を保持して停止する。 */
-export async function holdUnavailableBroadcastCondition(db:D1Database,b:Broadcast):Promise<boolean>{
+/** 固定済みの宛先は条件から選び直さず、送達台帳を正本にして続ける。 */
+export async function holdUnavailableBroadcastCondition(db:D1Database,b:Broadcast,options?:{ignoreFixed?:boolean}):Promise<boolean>{
  let label:string|null;
- try{label=await broadcastConditionIssue(db,b);}catch{return true;}
+ try{
+  if(b.target_type!=='multi-account-dedup'&&!options?.ignoreFixed){
+   const fixed=await db.prepare(`SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=?
+    UNION ALL SELECT 1 FROM broadcast_ab_live_recipients WHERE broadcast_id=?
+    UNION ALL SELECT 1 FROM broadcast_ab_recipients WHERE broadcast_id=? LIMIT 1`).bind(b.id,b.id,b.id).first();
+   if(fixed)return false;
+  }
+  label=await broadcastConditionIssue(db,b);
+ }catch(error){
+  if(error instanceof UnreadableCondition)label='絞り込み条件';
+  else{
+   if(options?.ignoreFixed)await db.prepare(`DELETE FROM broadcast_send_claims WHERE broadcast_id=? AND dispatched_at IS NULL AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=? AND (c.dispatched_at IS NOT NULL OR c.state IN ('sent','unknown'))) AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND lock_version=?)` ).bind(b.id,b.id,b.id,b.lock_version??1).run();
+   // 読み取りの一時障害は送達済みを消さず、必ずロックを外して次回へ回す。
+   const marker=JSON.stringify({operator:'AND',rules:b.target_tag_id?[{type:'tag_exists',value:b.target_tag_id}]:[{type:'is_following',value:true}]});
+   await db.prepare(`UPDATE broadcasts SET batch_lock_at=NULL,batch_offset=CASE WHEN batch_offset<0 THEN 0 ELSE batch_offset END,segment_conditions=CASE WHEN segment_conditions IS NULL AND EXISTS(SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=broadcasts.id) THEN ? ELSE segment_conditions END,
+    status=CASE WHEN status='sending' AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=broadcasts.id)
+      THEN CASE WHEN scheduled_at IS NOT NULL THEN 'scheduled' ELSE 'draft' END ELSE status END
+    WHERE id=? AND lock_version=? AND stopped_at IS NULL`).bind(marker,b.id,b.lock_version??1).run();
+   return true;
+  }
+ }
  if(!label)return false;
- const reason=`条件に使っている${label}が見つからないので送っていません。条件を選び直してください`;
+ const reason=label==='絞り込み条件'?'絞り込み条件を読み取れないので送っていません。条件を選び直してください':`条件に使っている${label}が見つからないので送っていません。条件を選び直してください`;
+ const dispatched=`EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=broadcasts.id AND (c.dispatched_at IS NOT NULL OR c.state IN ('sent','unknown'))) OR EXISTS(SELECT 1 FROM broadcast_ab_live_recipients a WHERE a.broadcast_id=broadcasts.id AND a.state IN ('sent','unknown'))`;
  const [result]=await db.batch([
-  db.prepare(`UPDATE broadcasts SET stopped_at=?,scheduled_at=NULL,batch_lock_at=NULL,status=CASE WHEN EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=broadcasts.id AND c.dispatched_at IS NOT NULL) THEN status ELSE 'draft' END WHERE id=? AND stopped_at IS NULL AND lock_version=?`).bind(jstNow(),b.id,b.lock_version??1),
-  db.prepare(`DELETE FROM broadcast_send_claims WHERE broadcast_id=? AND dispatched_at IS NULL AND state='claimed' AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=? AND (c.dispatched_at IS NOT NULL OR c.state IN ('sent','unknown'))) AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND stopped_at IS NOT NULL AND lock_version=?)`).bind(b.id,b.id,b.id,b.lock_version??1),
+  db.prepare(`UPDATE broadcasts SET stopped_at=CASE WHEN ${dispatched} THEN ? ELSE NULL END,scheduled_at=NULL,batch_lock_at=NULL,batch_offset=CASE WHEN batch_offset<0 THEN 0 ELSE batch_offset END,status=CASE WHEN ${dispatched} THEN status ELSE 'draft' END WHERE id=? AND lock_version=?`).bind(jstNow(),b.id,b.lock_version??1),
+  db.prepare(`DELETE FROM broadcast_send_claims WHERE broadcast_id=? AND dispatched_at IS NULL AND state='claimed' AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=? AND (c.dispatched_at IS NOT NULL OR c.state IN ('sent','unknown'))) AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND status='draft' AND lock_version=?)`).bind(b.id,b.id,b.id,b.lock_version??1),
  ]);
- if(result.meta.changes)await createNotification(db,{eventType:'broadcast.condition_missing',title:'配信を停止しました',body:reason,channel:'dashboard',category:'error',lineAccountId:b.line_account_id,metadata:JSON.stringify({broadcastId:b.id})});
+ if(result.meta.changes)await createNotification(db,{eventType:'broadcast.condition_missing',title:`「${b.title}」の配信を停止しました`,body:reason,channel:'dashboard',category:'error',lineAccountId:b.line_account_id,metadata:JSON.stringify({broadcastId:b.id,url:`/broadcasts/detail?id=${encodeURIComponent(b.id)}`})});
  return true;
 }
 export async function assertBroadcastCondition(db:D1Database,id:string):Promise<void>{

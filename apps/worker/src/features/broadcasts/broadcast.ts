@@ -130,10 +130,13 @@ export async function processBroadcastSend(
   const storedSegment = broadcast.target_type === 'segment' ? parseStoredConditions(broadcast.segment_conditions) : null;
   if (storedSegment) await assertAnalyticsAudiencesUsable(db, storedSegment, broadcast.line_account_id ?? null);
   if (storedDeliveryLimit(broadcast)) {
+    const fixed=await db.prepare('SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=? LIMIT 1').bind(broadcast.id).first();
+    if(fixed)return broadcast;
     const plan = await limitedDeliveryPlan(db, broadcast);
     if (listInterpolations(combinedMessageContent(storedParts)).includes('name')) await assertLimitedAudienceNames(db, plan!.query);
     await prepareBroadcastCommonVarSnapshot(db, broadcast, combinedMessageContent(storedParts));
     await freezeLimitedAudience(db, broadcast, Math.min(plan!.recipientCount, delivery?.recipientLimitCount ?? plan!.recipientCount));
+    if(await holdUnavailableBroadcastCondition(db,broadcast,{ignoreFixed:true}))return (await getBroadcastById(db,broadcastId))!;
     return (await getBroadcastById(db, broadcastId))!;
   }
   const commonVarSnapshot = await prepareBroadcastCommonVarSnapshot(db, broadcast, combinedMessageContent(storedParts));
@@ -1103,14 +1106,14 @@ async function processQueuedBroadcastBatches(
       return;
     }
     if (storedDeliveryLimit(broadcast)) throw new LimitedBroadcastError('上限付きの配信の宛先を確認できません。全員へは送りません。');
-      if (await holdUnavailableBroadcastCondition(db,broadcast)) return;
-      const { requestId } = await lineClient.broadcast(messages, retryKey);
+        const { requestId } = await lineClient.broadcast(messages, retryKey);
     await updateBroadcastLineRequestId(db, broadcast.id, requestId, null);
     await createBroadcastInsight(db, broadcast.id);
     await updateBroadcastStatus(db, broadcast.id, 'sent', { totalCount: 0, successCount: 0 });
     return;
   }
   // 前の実行が外部呼出しの途中で失われた行は、送達不明として残す。
+  if (!hasAudience && await holdUnavailableBroadcastCondition(db,broadcast,{ignoreFixed:true})) return;
   await db.prepare(`UPDATE broadcast_send_claims SET state='unknown',error_code='interrupted_dispatch'
     WHERE broadcast_id=? AND state='claimed' AND dispatched_at IS NOT NULL
       AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND lock_version=? AND batch_offset=-1 AND stopped_at IS NULL)`).bind(broadcast.id,broadcast.id,lockVersion).run();
@@ -1252,7 +1255,6 @@ async function processQueuedBroadcastBatches(
           // 外へ出す**直前**に台帳へ「出す」と書く。書いてから送ると、
           // 送信と記録のあいだで Worker が消えても送達不明として残る。
           // 逆にすると「届いたのに台帳は空」になり、次の試行が再送する。
-          if (await holdUnavailableBroadcastCondition(db,broadcast)) return;
           const dispatched=await markBroadcastRecipientsDispatched(db, {
             broadcastId: broadcast.id,
             attemptNo,
@@ -1368,7 +1370,6 @@ async function processQueuedBroadcastBatches(
     let sendableIds = sendable.map((f) => f.id);
     // 外へ出す直前に台帳へ「出す」と書く。ここで書いた印が残ったまま決着が
     // 付かなければ、その相手は送達不明として再送の対象から外れる。
-    if (await holdUnavailableBroadcastCondition(db,broadcast)) return;
     const dispatched=await markBroadcastRecipientsDispatched(db, {
       broadcastId: broadcast.id,
       attemptNo,

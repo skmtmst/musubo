@@ -170,14 +170,50 @@ test('実試験がある配信を見本の残り送信で完了にしない',asy
  expect(d.raw.prepare("SELECT COUNT(*) n FROM broadcast_ab_live_recipients WHERE variant_key='R' AND state='sent'").get()).toEqual({n:0});
 });
 
-test('配信の途中で条件のタグが消えたら残りを送らず同じ鍵でも再送しない',async()=>{
- await configure();
- const send=vi.fn(async(_input:AbLiveTransmitInput)=>{d.raw.prepare("DELETE FROM tags WHERE id='audience'").run();});
+test('宛先を固定したA/Bは途中でタグが消えても固定した人に1回だけ送る',async()=>{
+ await configure();const send=vi.fn(async(_input:AbLiveTransmitInput)=>{d.raw.prepare("DELETE FROM tags WHERE id='audience'").run();});
  const opts={transmit:send,liveDeliveryEnabled:true};
- await expect(startAbLive(d.db,'br',4,2400,'condition-gone',opts)).rejects.toThrow('条件');
- expect(send).toHaveBeenCalledTimes(1);
- expect(d.raw.prepare("SELECT COUNT(*) n FROM broadcast_ab_live_recipients WHERE state='sent'").get()).toEqual({n:240});
- expect(d.raw.prepare("SELECT COUNT(*) n FROM broadcast_ab_live_recipients WHERE state='pending'").get()).toEqual({n:2160});
- await expect(startAbLive(d.db,'br',4,2400,'condition-gone',opts)).rejects.toThrow('停止');
- expect(send).toHaveBeenCalledTimes(1);expect(fetch).not.toHaveBeenCalled();
+ const result=await startAbLive(d.db,'br',4,2400,'condition-gone',opts);
+ expect(send).toHaveBeenCalledTimes(2);
+ expect(d.raw.prepare("SELECT COUNT(*) n FROM broadcast_ab_live_recipients WHERE state='sent'").get()).toEqual({n:480});
+ expect(await startAbLive(d.db,'br',4,2400,'condition-gone',opts)).toEqual(result);
+ expect(send).toHaveBeenCalledTimes(2);expect(fetch).not.toHaveBeenCalled();
+});
+
+test('未送信のA/Bは条件を直すと同じ配信で一度だけ届く',async()=>{
+ await configure();d.raw.prepare("UPDATE broadcasts SET target_type='segment',segment_conditions=? WHERE id='br'").run(JSON.stringify({operator:'AND',rules:[{type:'tag_not_exists',value:'gone'}]}));
+ const send=transmit(),opts={transmit:send,liveDeliveryEnabled:true};
+ await expect(startAbLive(d.db,'br',4,2400,'repair-ab',opts)).rejects.toThrow('条件');expect(send).not.toHaveBeenCalled();
+ expect(d.raw.prepare("SELECT stopped_at FROM broadcasts WHERE id='br'").get()).toEqual({stopped_at:null});
+ d.raw.exec("UPDATE broadcasts SET target_type='tag',segment_conditions=NULL WHERE id='br'");
+ const result=await startAbLive(d.db,'br',4,2400,'repair-ab',opts);expect(send).toHaveBeenCalledTimes(2);
+ expect(await startAbLive(d.db,'br',4,2400,'repair-ab',opts)).toEqual(result);expect(send).toHaveBeenCalledTimes(2);
+});
+
+test('A/Bの一束後の読取失敗は同じ鍵で残りだけを再開する',async()=>{
+ await configure();let sent=0,failed=false;
+ const db={...d.db,prepare(sql:string){if(sent>0&&!failed&&sql.includes('UNION ALL SELECT 1 FROM broadcast_ab_live_recipients')){failed=true;throw new Error('temporary read failure')}return d.db.prepare(sql)}} as D1Database;
+ const send=vi.fn(async(_input:AbLiveTransmitInput)=>{sent++});const opts={transmit:send,liveDeliveryEnabled:true};
+ await expect(startAbLive(db,'br',4,2400,'resume-read',opts)).rejects.toThrow('条件');expect(sent).toBe(1);
+ await startAbLive(db,'br',4,2400,'resume-read',opts);expect(sent).toBe(2);
+ const first=new Set(send.mock.calls[0][0].to);expect(send.mock.calls[1][0].to.every(id=>!first.has(id))).toBe(true);
+ expect(d.raw.prepare("SELECT COUNT(*) n FROM broadcast_ab_live_recipients WHERE state='sent'").get()).toEqual({n:480});
+ await startAbLive(db,'br',4,2400,'resume-read',opts);expect(sent).toBe(2);
+});
+test('応答が分からないA/Bの束は同じ鍵でも再送せず未着手だけを送る',async()=>{
+ await configure();d.raw.exec("UPDATE broadcast_ab_tests SET test_ratio_pct=50 WHERE broadcast_id='br'");
+ const calls:AbLiveTransmitInput[]=[];
+ const send=vi.fn(async(input:AbLiveTransmitInput)=>{calls.push(input);if(input.variantKey==='A'&&input.retryKey.endsWith(':1'))throw new Error('response_lost')});
+ await startAbLive(d.db,'br',4,2400,'unknown-safe',{transmit:send,liveDeliveryEnabled:true});
+ const previous=new Set(calls.flatMap(c=>c.to));const before=calls.length;
+ await startAbLive(d.db,'br',4,2400,'unknown-safe',{transmit:send,liveDeliveryEnabled:true});
+ expect(calls.length).toBe(before+1);expect(calls.at(-1)!.to).toHaveLength(200);expect(calls.at(-1)!.to.every(id=>!previous.has(id))).toBe(true);
+ expect(d.raw.prepare("SELECT COUNT(*) n FROM broadcast_ab_live_recipients WHERE state='unknown'").get()).toEqual({n:500});
+});
+
+test('再開用の宛先と本文の控えを結果APIへ出さない',async()=>{
+ await configure();await startAbLive(d.db,'br',4,2400,'private-plan',{transmit:transmit(),liveDeliveryEnabled:true});
+ const res=await gapCall(gapApp(d,[broadcastAb]),'/api/broadcasts/br/ab-result');expect(res.status).toBe(200);
+ const body=await res.json() as {data:Record<string,unknown>};expect(body.data).not.toHaveProperty('start_request_json');expect(body.data).not.toHaveProperty('plan');
+ expect(d.raw.prepare("SELECT start_request_json FROM broadcast_ab_live_tests WHERE broadcast_id='br'").get()).toEqual(expect.objectContaining({start_request_json:expect.stringContaining('plan')}));
 });

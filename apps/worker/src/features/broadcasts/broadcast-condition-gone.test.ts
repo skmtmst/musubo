@@ -1,13 +1,15 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('External network is forbidden in this test'); }));
 import { createTestD1 } from '../../test-utils/d1-sqlite.js';
-const line = vi.hoisted(() => ({ pushed: [] as string[] }));
+const line = vi.hoisted(() => ({ pushed: [] as string[], afterSend: undefined as (()=>void)|undefined }));
 vi.mock('@line-crm/line-sdk', () => ({ LineClient: class {
   async broadcast() { line.pushed.push('ALL'); return { requestId: 'r' }; }
-  async multicast(to: string[]) { line.pushed.push(...to); return { requestId: 'r' }; }
+  async multicast(to: string[]) { line.pushed.push(...to); line.afterSend?.(); return { requestId: 'r' }; }
   async pushMessage(to: string) { line.pushed.push(to); return { requestId: 'r' }; }
   async pushMessageWithRequestId(to: string) { line.pushed.push(to); return { data: {}, requestId: 'r' }; }
 } }));
+afterEach(()=>{line.afterSend=undefined;});
+vi.mock('../../services/stealth.js',async original=>({...await original<typeof import('../../services/stealth.js')>(),sleep:async()=>{}}));
 const { processScheduledBroadcasts, processQueuedBroadcasts } = await import('./broadcast.js');
 
 const { deleteScenario } = await import('@line-crm/db');
@@ -67,16 +69,16 @@ it('正常な参照とどのフォームでもは欠落として止めない',as
 });
 it('読取障害では予約を残して送らない',async()=>{
  const s=seed();scheduled(s,{type:'tag_not_exists',value:'tag'});const b=(await getBroadcastById(s.db,'b'))!;
- const broken={prepare(){throw new Error('temporary read failure')}} as unknown as D1Database;
+ let failed=false;const broken={...s.db,prepare(sql:string){if(!failed){failed=true;throw new Error('temporary read failure')}return s.db.prepare(sql);}} as unknown as D1Database;
  expect(await holdUnavailableBroadcastCondition(broken,b)).toBe(true);
  expect((await getBroadcastById(s.db,'b'))!.status).toBe('scheduled');s.raw.close();
 });
-it.each([null,'2027-01-01T00:00:00'])('停止時の宛先台帳：送達開始=%s',async dispatched=>{
+it.each([null,'2027-01-01T00:00:00'])('固定済みの宛先を使い切る：送達開始=%s',async dispatched=>{
  const s=seed();scheduled(s,{type:'tag_not_exists',value:'gone'});
  s.raw.prepare("INSERT INTO broadcast_send_claims(broadcast_id,friend_id,line_account_id,attempt_no,state,dispatched_at) VALUES('b','f1','a',1,'claimed',?)").run(dispatched);
- expect(await holdUnavailableBroadcastCondition(s.db,(await getBroadcastById(s.db,'b'))!)).toBe(true);
- expect(s.raw.prepare('SELECT COUNT(*) n FROM broadcast_send_claims').get()).toEqual({n:dispatched?1:0});
- expect((await getBroadcastById(s.db,'b'))!.stopped_at).toBeTruthy();s.raw.close();
+ expect(await holdUnavailableBroadcastCondition(s.db,(await getBroadcastById(s.db,'b'))!)).toBe(false);
+ expect(s.raw.prepare('SELECT COUNT(*) n FROM broadcast_send_claims').get()).toEqual({n:1});
+ expect((await getBroadcastById(s.db,'b'))!.stopped_at).toBeNull();s.raw.close();
 });
 it('送信済みの配信の参照だけではシナリオ削除を妨げない',async()=>{
  const s=seed();scheduled(s,{type:'scenario_state',value:{scenarioId:'sc',state:'not_subscribed'}});
@@ -98,4 +100,83 @@ it('対象外の入口が使う欠落条件の現状を試験DBで調べる',asy
   expect(await matchesCondition(s.db,id,{operator:'AND',rules:[{type:'ref_code',value:'gone'}]})).toBe(false);
   expect(await matchesCondition(s.db,id,{operator:'AND',rules:[{type:'operator_id',value:'gone'}]})).toBe(false);
  }s.raw.close();
+});
+
+it('途中の読み取り失敗はロックを外し、次回は残りの人だけに届く',async()=>{
+ const s=seed();line.pushed.length=0;scheduled(s,{type:'tag_not_exists',value:'gone'});
+ s.raw.exec("UPDATE broadcasts SET status='sending',batch_offset=0,total_count=2,success_count=1 WHERE id='b';INSERT INTO broadcast_send_claims(broadcast_id,friend_id,line_account_id,attempt_no,state,dispatched_at) VALUES('b','f1','a',1,'sent','2027-01-01'),('b','f2','a',1,'claimed',NULL)");
+ let failed=false;
+ const db={...s.db,prepare(sql:string){if(!failed&&sql.includes('UNION ALL SELECT 1 FROM broadcast_ab_live_recipients')){failed=true;throw new Error('temporary read failure')}return s.db.prepare(sql)}} as D1Database;
+ await processQueuedBroadcasts(db,{} as never);expect(failed).toBe(true);expect(line.pushed).toEqual([]);
+ const held=await getBroadcastById(s.db,'b');expect(held!.batch_lock_at).toBeNull();expect(held!.batch_offset).toBe(0);
+ await processQueuedBroadcasts(s.db,{} as never);await processQueuedBroadcasts(s.db,{} as never);
+ expect(line.pushed).toEqual(['U2']);s.raw.close();
+});
+it.each(['segment','multi-account-dedup'])('150人の%s差し込みは読み取り1000回以内で1回ずつ届く',async mode=>{
+ const s=seed();line.pushed.length=0;scheduled(s,{type:'is_following',value:true});
+ for(let i=4;i<=150;i++)s.raw.prepare("INSERT INTO friends(id,line_user_id,display_name,line_account_id,is_following) VALUES(?,?,?,'a',1)").run(`f${i}`,`U${i}`,`名前${i}`);
+ s.raw.exec("UPDATE broadcasts SET status='sending',scheduled_at=NULL,batch_offset=0,message_content='こんにちは{{name}}' WHERE id='b'");
+ if(mode==='multi-account-dedup')s.raw.exec(`UPDATE broadcasts SET target_type='multi-account-dedup',account_ids='[\"a\"]',dedup_priority='[\"a\"]' WHERE id='b'`);
+ let reads=0;let guardReads=0;let referenceReads=0;let calls=0,inBatch=0;
+ const wrap=(stmt:any,sql:string):any=>new Proxy(stmt,{get(target,key){if(key==='bind')return(...args:unknown[])=>wrap(target.bind(...args),sql);const value=target[key];if(typeof value!=='function')return value;return(...args:unknown[])=>{if(!inBatch&&(key==='all'||key==='first'||key==='run'))calls++;if(key==='all'||key==='first'){reads++;if(sql.includes('UNION ALL SELECT 1 FROM broadcast_ab_live_recipients'))guardReads++;if(sql.includes('FROM saved_search_references'))referenceReads++;}return value.apply(target,args);};}});
+ const db={...s.db,prepare(sql:string){return wrap(s.db.prepare(sql),sql)},async batch(statements:D1PreparedStatement[]){calls++;inBatch++;try{return await s.db.batch(statements);}finally{inBatch--;}}} as D1Database;
+ await processQueuedBroadcasts(db,{} as never);
+ expect(line.pushed).toHaveLength(150);expect(new Set(line.pushed).size).toBe(150);expect(reads).toBeLessThanOrEqual(1000);expect(guardReads).toBeLessThanOrEqual(2);expect(referenceReads).toBeLessThanOrEqual(20);expect(calls+line.pushed.length).toBeLessThanOrEqual(1000);
+ process.stdout.write(`personalized ${mode} delivery reads=${reads}, guard reads=${guardReads}, reference reads=${referenceReads}, D1 calls=${calls}, D1+LINE calls=${calls+line.pushed.length}\n`);s.raw.close();
+});
+
+it.each(['immediate','scheduled'])('欠落で止まった後に条件を直すと%sで正しい相手に一度だけ届く',async mode=>{
+ const s=seed();line.pushed.length=0;scheduled(s,{type:'tag_not_exists',value:'gone'});await tick(s);
+ expect((await getBroadcastById(s.db,'b'))!.stopped_at).toBeNull();expect(line.pushed).toEqual([]);
+ s.raw.prepare('UPDATE broadcasts SET segment_conditions=? WHERE id=?').run(JSON.stringify({operator:'AND',rules:[{type:'tag_exists',value:'tag'}]}),'b');
+ if(mode==='scheduled'){s.raw.exec("UPDATE broadcasts SET status='scheduled',scheduled_at='2026-01-01' WHERE id='b'");await tick(s);}
+ else {const {processBroadcastSend}=await import('./broadcast.js');const {LineClient}=await import('@line-crm/line-sdk');await processBroadcastSend(s.db,new LineClient('test'),'b');await processQueuedBroadcasts(s.db,{} as never);}
+ await tick(s);expect(line.pushed).toEqual(['U1']);s.raw.close();
+});
+it.each(['{bad',JSON.stringify({operator:'AND',rules:[{type:'unknown_rule',value:'x'}]})])('壊れた条件は黙って滞留せず下書きと案内を残す：%s',async raw=>{
+ const s=seed();scheduled(s,{type:'is_following',value:true});s.raw.prepare('UPDATE broadcasts SET segment_conditions=?').run(raw);
+ await tick(s);const b=await getBroadcastById(s.db,'b');expect(b!.status).toBe('draft');expect(b!.stopped_at).toBeNull();
+ expect(s.raw.prepare('SELECT body,title FROM notifications').all()).toEqual(expect.arrayContaining([expect.objectContaining({body:expect.stringContaining('読み取れない'),title:expect.stringContaining('除外つき')})]));s.raw.close();
+});
+
+it('未送信の重複除外は条件を直して予約すると正しい相手に一度だけ届く',async()=>{
+ const s=seed();line.pushed.length=0;scheduled(s,{type:'tag_not_exists',value:'gone'});
+ s.raw.pragma('foreign_keys = OFF');
+ s.raw.exec(`UPDATE broadcasts SET target_type='multi-account-dedup',segment_conditions=NULL,target_tag_id='gone',account_ids='["a"]',dedup_priority='["a"]' WHERE id='b'`);
+ await tick(s);expect(line.pushed).toEqual([]);expect((await getBroadcastById(s.db,'b'))!.stopped_at).toBeNull();
+ s.raw.exec("UPDATE broadcasts SET target_tag_id='tag',status='scheduled',scheduled_at='2026-01-01' WHERE id='b'");
+ await tick(s);await tick(s);expect(line.pushed).toEqual(['U1']);s.raw.close();
+});
+
+it.each(['missing','read-failure'])('一束送った重複除外は%sから未送信の人だけに届く',async mode=>{
+ const s=seed();s.raw.pragma('foreign_keys = OFF');line.pushed.length=0;scheduled(s,{type:'is_following',value:true});
+ s.raw.exec("INSERT INTO tags(id,name,line_account_id) VALUES('repair','直した条件','a');DELETE FROM friend_tags;UPDATE broadcasts SET status='sending',batch_offset=0,target_type='multi-account-dedup',segment_conditions=NULL,target_tag_id='tag',account_ids='[\"a\"]',dedup_priority='[\"a\"]' WHERE id='b'");
+ for(let i=4;i<=501;i++)s.raw.prepare("INSERT INTO friends(id,line_user_id,display_name,line_account_id,is_following) VALUES(?,?,?,'a',1)").run(`f${i}`,`U${i}`,`名前${i}`);
+ s.raw.exec("INSERT INTO friend_tags(friend_id,tag_id) SELECT id,'tag' FROM friends;INSERT INTO friend_tags(friend_id,tag_id) SELECT id,'repair' FROM friends");
+ let trigger=false,failed=false;
+ line.afterSend=()=>{line.afterSend=undefined;trigger=true;if(mode==='missing')s.raw.exec("DELETE FROM tags WHERE id='tag'");};
+ const db={...s.db,prepare(sql:string){if(mode==='read-failure'&&trigger&&!failed&&sql.includes('FROM tags t')){failed=true;throw new Error('temporary read failure')}return s.db.prepare(sql)}} as D1Database;
+ await processQueuedBroadcasts(db,{} as never);expect(line.pushed).toHaveLength(500);const held=(await getBroadcastById(s.db,'b'))!;
+ if(mode==='missing'){expect(held.stopped_at).toBeTruthy();const {resumeBroadcastSending}=await import('@line-crm/db');expect(await resumeBroadcastSending(s.db,{id:'b',expectedVersion:held.lock_version,targetTagId:'repair'})).toBe(1);}
+ else{expect(failed).toBe(true);expect(held.stopped_at).toBeNull();expect(held.batch_lock_at).toBeNull();}
+ await processQueuedBroadcasts(db,{} as never);await processQueuedBroadcasts(db,{} as never);
+ expect(line.pushed).toHaveLength(501);expect(new Set(line.pushed).size).toBe(501);s.raw.close();
+});
+
+it('タグへの即時配信も一束後の読取失敗から定期処理で残りだけ届く',async()=>{
+ const s=seed();line.pushed.length=0;scheduled(s,{type:'is_following',value:true});
+ for(let i=4;i<=501;i++)s.raw.prepare("INSERT INTO friends(id,line_user_id,display_name,line_account_id,is_following) VALUES(?,?,?,'a',1)").run(`f${i}`,`U${i}`,`名前${i}`);
+ s.raw.exec("DELETE FROM friend_tags;INSERT INTO friend_tags(friend_id,tag_id) SELECT id,'tag' FROM friends;UPDATE broadcasts SET target_type='tag',target_tag_id='tag',segment_conditions=NULL,status='draft',scheduled_at=NULL WHERE id='b'");
+ let trigger=false,failed=false;line.afterSend=()=>{line.afterSend=undefined;trigger=true;};
+ const db={...s.db,prepare(sql:string){if(trigger&&!failed&&sql.includes('UNION ALL SELECT 1 FROM broadcast_ab_live_recipients')){failed=true;throw new Error('temporary read failure')}return s.db.prepare(sql)}} as D1Database;
+ const {processBroadcastSend}=await import('./broadcast.js');const {LineClient}=await import('@line-crm/line-sdk');await processBroadcastSend(db,new LineClient('test'),'b');
+ expect(failed).toBe(true);expect(line.pushed).toHaveLength(500);expect((await getBroadcastById(s.db,'b'))!.segment_conditions).toBeTruthy();
+ await processQueuedBroadcasts(db,{} as never);await processQueuedBroadcasts(db,{} as never);expect(line.pushed).toHaveLength(501);expect(new Set(line.pushed).size).toBe(501);s.raw.close();
+});
+
+it('予約の開始直後の読取失敗は予約へ戻し次回に一度だけ届く',async()=>{
+ const s=seed();line.pushed.length=0;scheduled(s,{type:'tag_exists',value:'tag'});let reads=0;
+ const db={...s.db,prepare(sql:string){if(sql.includes('UNION ALL SELECT 1 FROM broadcast_ab_live_recipients')&&++reads===2)throw new Error('temporary startup read failure');return s.db.prepare(sql)}} as D1Database;
+ await processScheduledBroadcasts(db,{} as never);expect(line.pushed).toEqual([]);expect((await getBroadcastById(s.db,'b'))!.status).toBe('scheduled');
+ await processScheduledBroadcasts(db,{} as never);await processQueuedBroadcasts(db,{} as never);await tick(s);expect(line.pushed).toEqual(['U1']);s.raw.close();
 });

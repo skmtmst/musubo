@@ -469,6 +469,8 @@ export async function processMultiAccountDedupBroadcast(
           await sleep(calculateStaggerDelay(remaining.length, batchIdx, deliveryBatchSize));
         }
 
+        if (opts.beforeSend && !await opts.beforeSend()) { stopRequested=true; break; }
+
         const delivered = [] as Array<{
           recipient: (typeof batch)[number];
           messageType: string;
@@ -507,7 +509,6 @@ export async function processMultiAccountDedupBroadcast(
               );
               // 外へ出す直前に台帳へ書く。1人ずつ押さえるので、束の途中で
               // 落ちたときに**まだ試していない相手**を送達不明にしない。
-              if (opts.beforeSend && !await opts.beforeSend()) { stopRequested=true; break; }
               const marked = await markBroadcastRecipientsDispatched(db, {
                 guardAttempt: true,
                 guardLockVersion: broadcast.lock_version ?? undefined,
@@ -549,7 +550,6 @@ export async function processMultiAccountDedupBroadcast(
             ...batch.map((r) => r.identKey),
             JSON.stringify(batchMessages),
           );
-          if (opts.beforeSend && !await opts.beforeSend()) { stopRequested=true; break; }
           const marked = await markBroadcastRecipientsDispatched(db, {
             guardAttempt: true,
             guardLockVersion: broadcast.lock_version ?? undefined,
