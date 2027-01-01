@@ -185,6 +185,12 @@ function DeliveryInner() {
     perPage: number
     promise: Promise<DeliveryOrdersData | null>
   } | null>(null)
+  const clampedOrdersPageRef = useRef<{
+    accountId: string
+    tab: DeliveryOrderTab
+    page: number
+    perPage: number
+  } | null>(null)
   const liveQueryRef = useRef({ selectedAccountId, tab, page: effectivePage, perPage })
   liveQueryRef.current = { selectedAccountId, tab, page: effectivePage, perPage }
   const [stores, setStores] = useState<RestaurantStore[]>([])
@@ -253,6 +259,13 @@ function DeliveryInner() {
   const [historyService, setHistoryService] = useState<DeliveryService | ''>('')
   const [historyPage, setHistoryPage] = useState(1)
   const [historyPerPage, setHistoryPerPage] = useState(DEFAULT_PAGE_SIZE)
+  const clampedHistoryPageRef = useRef<{
+    accountId: string
+    date: string
+    service: DeliveryService | ''
+    page: number
+    perPage: number
+  } | null>(null)
   const [csvBusy, setCsvBusy] = useState(false)
   const csvBusyRef = useRef(false)
   const [csvNote, setCsvNote] = useState<string | null>(null)
@@ -382,6 +395,13 @@ function DeliveryInner() {
         if (typeof orders.offset === 'number') {
           const serverPage = Math.floor(orders.offset / requestedPerPage) + 1
           if (serverPage !== requestedPage) {
+            clampedOrdersPageRef.current = {
+              accountId: requestedAccountId,
+              tab: requestedTab,
+              page: serverPage,
+              perPage: requestedPerPage,
+            }
+            liveQueryRef.current = { ...liveQueryRef.current, page: serverPage }
             setPage(serverPage)
           }
         }
@@ -436,6 +456,18 @@ function DeliveryInner() {
     && data?.services.find((state) => state.service === 'ubereats')?.orderActionsEnabled === true
 
   useEffect(() => {
+    const clamped = clampedOrdersPageRef.current
+    if (
+      clamped
+      && clamped.accountId === selectedAccountId
+      && clamped.tab === tab
+      && clamped.page === effectivePage
+      && clamped.perPage === perPage
+    ) {
+      clampedOrdersPageRef.current = null
+      return
+    }
+    clampedOrdersPageRef.current = null
     void loadOrders(latestLoadedRef.current?.accountId === selectedAccountId && latestLoadedRef.current?.data.tab === tab)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadOrders])
@@ -562,7 +594,16 @@ function DeliveryInner() {
       if (requestId !== historyRequestId.current) return
       if (typeof next.offset === 'number') {
         const serverPage = Math.floor(next.offset / safePerPage) + 1
-        if (serverPage !== safePage) setHistoryPage(serverPage)
+        if (serverPage !== safePage) {
+          clampedHistoryPageRef.current = {
+            accountId: requestedAccountId,
+            date: historyDate,
+            service: historyService,
+            page: serverPage,
+            perPage: safePerPage,
+          }
+          setHistoryPage(serverPage)
+        }
       }
       setHistory(next)
     } catch (err) {
@@ -576,9 +617,24 @@ function DeliveryInner() {
 
   useEffect(() => {
     if (view !== 'history') return
+    const clamped = clampedHistoryPageRef.current
+    const safePerPage = Number.isFinite(historyPerPage) && historyPerPage >= 1 ? Math.trunc(historyPerPage) : DEFAULT_PAGE_SIZE
+    const safePage = Number.isFinite(historyPage) && historyPage >= 1 ? Math.trunc(historyPage) : 1
+    if (
+      clamped
+      && clamped.accountId === selectedAccountId
+      && clamped.date === historyDate
+      && clamped.service === historyService
+      && clamped.page === safePage
+      && clamped.perPage === safePerPage
+    ) {
+      clampedHistoryPageRef.current = null
+      return
+    }
+    clampedHistoryPageRef.current = null
     void loadHistory()
     return () => { historyRequestId.current += 1 }
-  }, [view, loadHistory])
+  }, [view, loadHistory, selectedAccountId, historyDate, historyService, historyPage, historyPerPage])
 
   const loadItems = useCallback(async () => {
     if (!selectedAccountId) return

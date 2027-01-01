@@ -307,6 +307,8 @@ describe('デリバリー受注と注文履歴の200件超ページ取得', () =
     expect(screen.getByText('#REVIEW-0003')).toBeTruthy()
     expect(screen.getByText('#REVIEW-0021')).toBeTruthy()
     expect(screen.getByText('19件中 1〜19件を表示')).toBeTruthy()
+    expect(fixture.orders).toHaveBeenCalledTimes(3)
+    expect(fixture.snapshot).toHaveBeenCalledTimes(3)
   })
 
   it('30秒の自動読み直しが失敗したときは「最新にできませんでした。◯時◯分の内容です」を表示し、回復したら消す', async () => {
