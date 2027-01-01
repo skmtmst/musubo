@@ -160,7 +160,6 @@
 /* 閲覧のみ：作るボタンを隠したあとも、その高さだけ空けてフォルダの列の並びを保つ。 */
 /* 名前の前のフォルダの丸（「フォルダの丸」）。2行目・札は名前の頭にそろえる（「説明の行」の左 16）。 */
 .nameLine { display: flex; min-width: 0; max-width: 100%; }
-.dotIndentPad { padding-inline-start: var(--tpl-folder-dot-indent); }
 .dotIndentMargin { margin-inline-start: var(--tpl-folder-dot-indent); }
 
 .colStatus { width: var(--tpl-il-col-url); flex: none; }

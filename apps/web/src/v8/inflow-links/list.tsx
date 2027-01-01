@@ -776,10 +776,10 @@ export default function InflowListV8({
                     }} />
                     <Td grow data-list-name-cell>
                       <FolderDotName folder={r.genre ? { name: r.genre } : null}>{nameNode}</FolderDotName>
-                      {pool ? <span className={`${styles.cellSub} ${styles.dotIndentPad}`} title={`追加先：${pool.name}`}>{`追加先：${pool.name}`}</span> : null}
                     </Td>
                     <Td collapseAt="narrow" className={styles.colWho}>
                       <span className={styles.cellMain}>{deliveredTo(r, rowRules) ?? emptyValue('unknown')}</span>
+                      {pool ? <span className={styles.cellSub} title={`追加先：${pool.name}`}>{`追加先：${pool.name}`}</span> : null}
                     </Td>
                     <Td className={styles.colBecame}>
                       <span className={styles.cellMain} title={deliveredFirst}>{deliveredFirst}</span>
