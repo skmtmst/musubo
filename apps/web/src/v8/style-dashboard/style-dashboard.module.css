@@ -155,7 +155,7 @@
 /* 分析 */
 .chartCard { min-inline-size: 0; }
 .sectionTitle { display: flex; align-items: center; gap: var(--polish-space-row); margin: var(--tpl-sd-text-margin); color: var(--color-ink); font-size: var(--text-callout); font-weight: 700; white-space: nowrap; }
-.pairChart { display: grid; grid-template-columns: minmax(var(--tpl-sd-time-col), max-content) minmax(0, 1fr); grid-template-rows: var(--tpl-sd-chart-h) auto; }
+.pairChart { display: grid; grid-template-columns: minmax(var(--tpl-sd-time-col), max-content) minmax(0, 1fr); grid-template-rows: var(--tpl-sd-chart-h) auto; padding-block-start: var(--polish-space-row); }
 .pairTicks { display: flex; flex-direction: column; justify-content: space-between; padding-inline-end: var(--polish-space-row); color: var(--color-ink-faint); font-size: var(--text-nano); white-space: nowrap; }
 /* 高さを持たせず、文字の真ん中を線の高さに置く。 */
 .pairTicks span { block-size: 0; line-height: 0; }
