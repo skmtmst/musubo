@@ -436,12 +436,13 @@ export default function Sidebar({
   ]
 
   /*
-   * 項目・並び・業種の全部がそろうまで待つ。1つずつ反映すると、項目が後から足されて下へずれる。
+   * アカウント・項目・並び・業種の全部がそろうまで待つ。1つずつ反映すると、項目が後から足されて下へずれる。
    * 並びを読めるのは管理者だけ。読めなかった時は元の並びで出す。
    */
   const orderLoading = canManageRole(staffRole) && Boolean(selectedAccountId) && visibilityStatus === 'ready' && orderSettledAccountId !== selectedAccountId
   const deliveryLoading = restaurantStyle && lineDelivery.status === 'loading'
-  const menuLoading = !isHq && (visibilityStatus === 'loading' || accountStyle.status === 'loading' || orderLoading || deliveryLoading)
+  const accountUndecided = accountLoading && !selectedAccountId
+  const menuLoading = !isHq && (accountUndecided || visibilityStatus === 'loading' || accountStyle.status === 'loading' || orderLoading || deliveryLoading)
   /*
    * 使い方のスタイルを読み込む間は、どちらのメニューになるか決まっていない。
    * 前回の項目は飲食店・一般のどちらの区分からも引き当てる（お気に入りも含む）。

@@ -7,6 +7,7 @@ import { MENU_SECTIONS } from '@/lib/menu'
 
 const fixture = vi.hoisted(() => ({
   visibility: vi.fn(), get: vi.fn(), connection: vi.fn(),
+  account: { id: 'account-1' as string | null, loading: false },
   style: { data: null as { style: AccountStyle } | null, status: 'loading' as string },
 }))
 const values = new Map<string, string>()
@@ -16,7 +17,7 @@ Object.defineProperty(window, 'localStorage', { configurable: true, value: stora
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/' }))
 vi.mock('next/link', () => ({ default: ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a href={href} {...props}>{children}</a> }))
-vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-1' }) }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fixture.account.id, loading: fixture.account.loading }) }))
 vi.mock('@/lib/use-brand', () => ({ useBrand: () => ({ name: '会社', iconUrl: null }) }))
 vi.mock('@/components/layout/sidebar-identity', () => ({ default: () => null }))
 vi.mock('@/components/layout/sidebar-version', () => ({ default: () => null }))
@@ -47,6 +48,7 @@ beforeEach(() => {
   values.clear(); values.set('lh_staff_role', 'owner'); values.set('lh-sidebar-collapsed', '0')
   forgetStaffIdentity(); rememberStaffIdentity({ role: 'owner' } as StaffMember)
   clearFeatureVisibilityCache(); clearSidebarCountCache()
+  fixture.account = { id: 'account-1', loading: false }
   fixture.style = { data: null, status: 'loading' }
   fixture.visibility.mockReset().mockResolvedValue({ success: true, data: { features } })
   fixture.get.mockReset().mockResolvedValue(settings)
@@ -86,4 +88,25 @@ it('並びや配達のつながりを読めない時は待ち続けず、元の�
   await waitFor(() => expect(hrefs().length).toBeGreaterThan(5), { timeout: 4000 })
   expect(hrefs().length).toBeGreaterThan(5)
   expect(screen.queryByLabelText('メニューを読み込んでいます')).toBeNull()
+})
+
+it('開いた直後、アカウントが決まる前は一部の項目を先に出さず、決まってから全部をまとめて出す', async () => {
+  fixture.account = { id: null, loading: true }
+  fixture.style = { data: null, status: 'idle' }
+  const view = render(<Sidebar />)
+  expect(hrefs()).toEqual([])
+  await pass(400)
+  expect(hrefs()).toEqual([])
+  fixture.account = { id: 'account-1', loading: false }
+  fixture.style = { data: { style: 'restaurant' }, status: 'ready' }
+  view.rerender(<Sidebar />)
+  await waitFor(() => expect(hrefs().length).toBeGreaterThan(5), { timeout: 4000 })
+})
+
+it('アカウントを読み終えても選べる物が無い時は、待ち続けずに必ず出す項目を出す', async () => {
+  fixture.account = { id: null, loading: false }
+  fixture.style = { data: null, status: 'idle' }
+  render(<Sidebar />)
+  await pass(400)
+  expect(hrefs()).toContain('/')
 })
