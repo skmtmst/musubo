@@ -70,7 +70,7 @@ const EVENT_MAIL_BODIES: Record<string, string> = Object.assign(Object.create(nu
   ec_order_received: 'ECで注文（注文番号）を受け付けました',
   nen_birthday_coupon_failed: '誕生日クーポンの発行に失敗しました。次の日次処理でやり直します（コード: クーポンコード）',
   common_var_expiry: '共通情報「（共通情報の名前）」の期限が（日数）日後に切れます。期限を延ばすか、代替値を決めてください',
-  manual_link_broken: 'マニュアルのリンクが開けなくなっています。正本表の管理画面で URL を直してください',
+  manual_link_broken: 'マニュアルのリンクが開けなくなっています。マニュアルの対応表で URL を直してください',
 })
 
 /** お店の人へ届くメールの件名と本文の見本。決まった文が無いきっかけは、送る側の標準の文で見せる。 */
