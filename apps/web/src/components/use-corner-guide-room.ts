@@ -30,19 +30,26 @@ export function useCornerGuideRoom(main: RefObject<HTMLElement | null>, active: 
     update()
     /* 余白を足すと見張っている高さが変わる。見張りの中で変えるとブラウザがエラーを出すので、次の描画で変える。 */
     let frame = 0
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+    let moves = 0
+    const remeasure = () => {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
         update()
-        /* 後から一覧が伸び縮みすると、案内役が測った後に押す物が下へ来る。案内役が見張る印（data-state）を変えて測り直してもらう。
+        /* 後から一覧の中身が動くと、案内役が測った後に押す物が下へ来る。案内役が見張る印（data-state）を変えて測り直してもらう。
            resize を知らせると、開いているメニューや説明が閉じるので使わない。 */
-        board.dataset.state = `content-${content.offsetHeight}`
+        moves += 1
+        board.dataset.state = `content-${moves}`
       })
-    })
+    }
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(remeasure)
+    /* 板が画面いっぱいの時は、行の高さが決まり直しても板の高さは変わらない。行の印も見張る。 */
+    const rows = new MutationObserver(remeasure)
+    rows.observe(content, { subtree: true, attributes: true, attributeFilter: ['data-list-content-lines'] })
     observer?.observe(content)
     window.addEventListener('resize', update)
     return () => {
       observer?.disconnect()
+      rows.disconnect()
       cancelAnimationFrame(frame)
       window.removeEventListener('resize', update)
       delete board.dataset.cornerGuide

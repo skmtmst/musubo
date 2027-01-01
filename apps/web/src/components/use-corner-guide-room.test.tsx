@@ -80,3 +80,15 @@ it('余白の要る・要らないが同じでも、内容の高さが変わっ�
   expect(document.querySelector('main')!.hasAttribute('data-state')).toBe(false)
   vi.unstubAllGlobals()
 })
+
+it('板の高さが同じままでも、表の行の高さが決まり直したら案内役に測り直してもらう', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((run) => { run(0); return 1 })
+  height = 828
+  render(<Board />)
+  const before = document.querySelector('main')!.getAttribute('data-state')
+  // 一覧の行の高さは、読み込みの後に use-list-row-density がこの印で決める。
+  document.querySelector<HTMLElement>('[data-page-template]')!.dataset.listContentLines = '2'
+  await vi.waitFor(() => expect(document.querySelector('main')!.getAttribute('data-state')).not.toBe(before))
+  vi.unstubAllGlobals()
+})
