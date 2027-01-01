@@ -10,11 +10,13 @@ async function graphql<T>(url: string, headers: Record<string, string>, query: s
       method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...headers }, body: JSON.stringify({ query, variables }),
     }, LIMITS);
   } catch { throw new ShoppingError('shopify_unreachable'); }
-  if (response.status === 401 || response.status === 403) throw new ShoppingError('shopify_denied');
   if (response.status === 429) throw new ShoppingError('shopify_busy');
-  const body = await response.json().catch(() => null) as { data?: T; errors?: Array<{ extensions?: { code?: string } }> } | null;
+  const body = await response.json().catch(() => null) as { data?: T; errors?: string | Array<{ message?: string; extensions?: { code?: string } }> } | null;
+  const errors = Array.isArray(body?.errors) ? body.errors : [{ message: String(body?.errors ?? '') }] as Array<{ message?: string; extensions?: { code?: string } }>;
+  if (errors.some((error) => /channel is locked/i.test(error.message ?? ''))) throw new ShoppingError('store_locked');
+  if (response.status === 401 || response.status === 403) throw new ShoppingError('shopify_denied');
   // お店の側の文は、お客さまの情報が混ざるかもしれないので外へ出さない。
-  if (body?.errors?.some((error) => error.extensions?.code === 'THROTTLED')) throw new ShoppingError('shopify_busy');
+  if (errors.some((error) => error.extensions?.code === 'THROTTLED')) throw new ShoppingError('shopify_busy');
   if (!response.ok || !body?.data) throw new ShoppingError('shopify_failed');
   return body.data;
 }
@@ -23,9 +25,9 @@ async function graphql<T>(url: string, headers: Record<string, string>, query: s
 export const shopifyAdmin = <T>(shop: string, token: string, query: string, variables: Record<string, unknown> = {}): Promise<T> =>
   graphql<T>(`https://${shop}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, { 'X-Shopify-Access-Token': token }, query, variables);
 
-/** お店のサイトと同じ範囲だけが見える、鍵のいらない口（商品・カート）。 */
-export const shopifyStorefront = <T>(shop: string, query: string, variables: Record<string, unknown> = {}): Promise<T> =>
-  graphql<T>(`https://${shop}/api/${SHOPIFY_API_VERSION}/graphql.json`, {}, query, variables);
+/** お店のサイトと同じ範囲だけが見える口（商品・カート）。公開しているお店は鍵がいらない。 */
+export const shopifyStorefront = <T>(shop: string, query: string, variables: Record<string, unknown> = {}, token: string | null = null): Promise<T> =>
+  graphql<T>(`https://${shop}/api/${SHOPIFY_API_VERSION}/graphql.json`, token ? { 'X-Shopify-Storefront-Access-Token': token } : {}, query, variables);
 
 export interface ShopifyTokens { accessToken: string; expiresIn: number; refreshToken: string }
 
