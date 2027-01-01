@@ -127,6 +127,7 @@ const GUARDED = [
   'v8/restaurant/delivery/line/menus.tsx',
   // 自動配席の編集窓。保存前の変更を、離れる前に確認する。
   'v8/restaurant/tables/auto-assignment-dialog.tsx',
+  'v8/restaurant/tables/table-detail.tsx',
   'v8/restaurant/google/profile-hours.tsx',
   'v8/rich-menus/new/create.tsx',
   'app/rich-menus/new/page.tsx',
@@ -464,7 +465,7 @@ const EXEMPTIONS: Record<string, string> = {
   'v8/restaurant/menu/menu.tsx':
     'app/restaurant-test/v8/menu.tsx と同じ画面の★V8版（MJoJR）。メニューの追加・変更は窓（NkmwU）の中で、閉じると戻る',
   'v8/restaurant/tables/tables.tsx':
-    'app/restaurant-test/v8/tables.tsx と同じ画面の★V8版（BERxg）。卓の追加・変更は窓（gBrCz）の中で、閉じると戻る',
+    'app/restaurant-test/v8/tables.tsx と同じ画面の★V8版（BERxg）。卓の追加・変更は窓（gBrCz）の中で、閉じると戻る。座席図の右の詳細の下書きは table-detail.tsx の番兵が守る',
   'components/shared/restaurant-table-pen-editor.tsx':
     '卓の追加・変更フォーム本体。下書きは親の tables.tsx が持ち、親の窓を閉じると保存前の値を破棄する。',
   'v8/nen-pets/editor.tsx':

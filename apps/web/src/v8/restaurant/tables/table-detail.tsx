@@ -143,7 +143,7 @@ export function TableDetail({ detail, rows, floors, canEdit, busy, onClose, onRe
 }) {
   const { table, draft, guard } = detail
   const leave = <UnsavedLeaveDialog open={guard.leaveTarget !== null} action={guard.leaveTarget?.kind === 'action' ? guard.leaveTarget.intent : undefined} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} busy={busy} subject="卓の詳細の変更" />
-  if (!table || !draft) return <><DetailPreview title="卓の詳細"><p>{canEdit ? '卓を押すと、ここで名前・人数・椅子の位置を変えられます。' : '卓を押すと、ここで名前・人数・椅子の位置を確かめられます。'}</p></DetailPreview>{leave}</>
+  if (!table || !draft) return <><DetailPreview title="卓の詳細"><p className="text-body">{canEdit ? '卓を押すと、ここで名前・人数・椅子の位置を変えられます。' : '卓を押すと、ここで名前・人数・椅子の位置を確かめられます。'}</p></DetailPreview>{leave}</>
   const choices = joinChoices(rows, table.id, draft.floorId)
   const close = <IconButton aria-label="卓の詳細を閉じる" title="閉じる" size="compact" onClick={() => guard.guarded(onClose, 'close')}><X size={16} aria-hidden="true" /></IconButton>
   if (!canEdit) {
