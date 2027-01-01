@@ -17,6 +17,7 @@ import {Field as FormField} from '@/components/shared/form-controls'
 import QrDialog from '@/components/dashboard/qr-dialog'
 import {qrToDataURL} from '@/lib/qr-image'
 import {visitStampsApi} from '@/lib/visit-stamps-api'
+import {enableStampQrReader} from '@/lib/visit-stamp-qr-reader'
 import styles from './qr.module.css'
 import { formatNumber } from '@/lib/format'
 import { useIsStoreDevice } from '@/lib/store-device-identity'
@@ -54,7 +55,7 @@ export function StorefrontQr({card,accountId,shop,canManage}: {card:VisitStampCa
       if(loadSeq.current===seq)loadingRef.current=false
     }
   },[card.id,accountId])
-  useEffect(()=>{live.current=true;setQr(null);setBusy(false);pending.current=null;issuingRef.current=false;if(canManage)void loadQr(true);return()=>{live.current=false;loadSeq.current+=1;loadingRef.current=false;issuingRef.current=false}},[card.version,loadQr,canManage])
+  useEffect(()=>{live.current=true;setQr(null);setBusy(false);pending.current=null;issuingRef.current=false;if(canManage){void loadQr(true);enableStampQrReader(accountId)}return()=>{live.current=false;loadSeq.current+=1;loadingRef.current=false;issuingRef.current=false}},[card.version,loadQr,canManage])
   const image=useQrImage(qr?.status==='active'?qr.url:undefined,1024)
   const issue=async()=>{
     if(issuingRef.current||busy||loadError)return

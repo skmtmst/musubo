@@ -15,6 +15,7 @@ const PATHS = {
     <path key="c" d="m7 22-4-4 4-4" />,
     <path key="d" d="M21 13v1a4 4 0 0 1-4 4H3" />,
   ],
+  'scan-line': [<path key="a" d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10" />],
   'qr-code': [
     <rect key="a" width="5" height="5" x="3" y="3" rx="1" />,
     <rect key="b" width="5" height="5" x="16" y="3" rx="1" />,
