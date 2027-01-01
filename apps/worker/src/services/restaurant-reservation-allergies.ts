@@ -20,7 +20,7 @@ export async function validateReservationAllergies(db: D1Database, storeId: stri
   return validateRestaurantReservationAllergies(input, [...options, ...existingOptions], legacyOther, existingOthers);
 }
 
-function allergyProjection(row: { allergies_json?: unknown; allergy_note?: unknown }) {
+export function allergyProjection(row: { allergies_json?: unknown; allergy_note?: unknown }) {
   if (typeof row.allergies_json === 'string') {
     try {
       const parsed: unknown = JSON.parse(row.allergies_json);
@@ -200,6 +200,7 @@ export function reservationAllergyProjection(row:{allergies_json?:unknown;allerg
  const notice = resolveRestaurantReservationAllergyNotice({
   allergies: projected.allergies,
   allergyNote: projected.allergy_note,
+  customerAnswer: dining?.customerAnswer,
   friendAllergy,
   friendAllergyStatus,
   snapshotAllergy: snapshotAllergyOf(dining),

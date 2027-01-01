@@ -2,6 +2,7 @@ import { canonicalAllergyOptions } from './allergy-state.js';
 import {
  resolveRestaurantReservationAllergyNotice,
  snapshotAllergyOf,
+ type CustomerAllergyAnswer,
  type FriendAllergyReadStatus,
  type RestaurantReservationAllergy,
  type RestaurantReservationAllergyNoticeKind,
@@ -10,7 +11,7 @@ import { allergyValues } from './fixed-friend-fields.js';
 import { maskPhone } from './phone.js';
 /** 共通盤。保存先・状態・版は種類ごとの既存契約を保つ。 */
 export type ReservationAxis = 'resource' | 'floor' | 'list' | 'month';
-export type DiningSnapshot = { allergy: string | null; allergyValues?:string[]; anniversary: string | null; seatPreference: string | null; courseId: string | null; courseAllergens?: string[]; capturedAt: string; currentCapturedAt?:string; guestCount?:number; original?:DiningSnapshot };
+export type DiningSnapshot = { allergy: string | null; allergyValues?:string[]; anniversary: string | null; seatPreference: string | null; courseId: string | null; courseAllergens?: string[]; capturedAt: string; currentCapturedAt?:string; guestCount?:number; /** お店が書き換える前の、お客さまのアレルギーの答え。書き換えていない予約には無い。 */customerAnswer?:CustomerAllergyAnswer; original?:DiningSnapshot };
 export interface ReservationBoardEntry {
  id: string; kind: 'people' | 'seats'; version: number; scopeId: string;
  startsAt: string; endsAt: string; status: string; customerName: string;
@@ -79,6 +80,7 @@ export function seatBoardEntry(r:Record<string,unknown>):ReservationBoardEntry {
  const notice = resolveRestaurantReservationAllergyNotice({
   allergies,
   allergyNote,
+  customerAnswer: dining?.customerAnswer,
   friendAllergy,
   friendAllergyStatus,
   snapshotAllergy: snapshotAllergyOf(dining),

@@ -596,7 +596,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
             next.customer_phone,
             next.customer_name,next.allergy_note,
             ...(mergedAllergies && action === 'confirm' ? [JSON.stringify(mergedAllergies)] : []),
-            courseId, ...(action==='cancel'?[]:[refreshedDiningSnapshot(row.dining_snapshot_json,{allergy_note:next.allergy_note,guest_count:count,course_id:courseId},action==='confirm' && next.allergy_note!==row.allergy_note),courseId,store.id]),
+            courseId, ...(action==='cancel'?[]:[refreshedDiningSnapshot(row.dining_snapshot_json,{allergy_note:next.allergy_note,guest_count:count,course_id:courseId},action==='confirm' && next.allergy_note!==row.allergy_note ? {by:'customer',said:requestedAllergies?.ok ? requestedAllergies.values.map(item=>item.value) : typeof b.allergyNote==='string' ? customerDetailValue(b.allergyNote) : next.allergy_note} : null),courseId,store.id]),
             row.id,
             self.uid,
             b.expectedVersion,

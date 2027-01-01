@@ -166,11 +166,11 @@ export function restaurantReservationAllergyAnswer(booking: { allergies?: readon
 }
 
 export type FriendAllergyReadStatus = 'ready' | 'unreadable';
-export type AllergyNoticeSourceKind = 'reservation' | 'friend' | 'snapshot';
+export type AllergyNoticeSourceKind = 'reservation' | 'store' | 'friend' | 'snapshot';
 export interface AllergyNoticeSource {
   source: AllergyNoticeSourceKind;
-  shortLabel: '予約' | '友だち' | '控え';
-  longLabel: '予約で答えた' | '友だち情報' | '予約時の控え';
+  shortLabel: '予約' | 'お店' | '友だち' | '控え';
+  longLabel: '予約で答えた' | 'お店で足した' | 'お店で直した' | '友だち情報' | '予約時の控え';
   values: string[];
   text: string;
 }
@@ -181,9 +181,14 @@ export type RestaurantReservationAllergyNoticeKind =
   | 'none'
   | 'unset';
 
+/** 品目ごとの答え。選ぶ形になる前の予約だけ、1つの文で残る。 */
+export type CustomerAllergyAnswer = readonly string[] | string | null;
+
 export interface RestaurantReservationAllergyNoticeInput {
   allergies?: readonly RestaurantReservationAllergy[] | null;
   allergyNote?: string | null;
+  /** お店が書き換える前の、お客さまの答え。undefined は書き換えの記録なし、null は「未回答だった」。 */
+  customerAnswer?: CustomerAllergyAnswer;
   friendAllergy?: unknown;
   friendAllergyStatus?: FriendAllergyReadStatus | null;
   snapshotAllergy?: unknown;
@@ -205,6 +210,8 @@ export interface RestaurantReservationAllergyNotice {
   hasCourseOverlap: boolean;
   needsTodayNotice: boolean;
   sources: AllergyNoticeSource[];
+  /** お客さまの答えの後に、お店が食事の情報を変えている。 */
+  storeEdited: boolean;
   friendCautionText: string | null;
   unreadableText: string | null;
   courseOverlapText: string | null;
@@ -221,6 +228,46 @@ export function snapshotAllergyOf(
 }
 
 /**
+ * 予約の食事情報の出どころ。お店が後から変えた時だけ、お客さまの答えとお店の変更を分ける。
+ * 足しただけなら足した品目を「お店で足した」、答えを外した・置き換えた時は今の内容を「お店で直した」で出す。
+ */
+function reservationAllergySources(
+  current: { state: 'unset' | 'none' | 'present'; values: string[] },
+  customerAnswer: CustomerAllergyAnswer | undefined,
+): { sources: AllergyNoticeSource[]; storeEdited: boolean } {
+  const textOf = (answer: typeof current) =>
+    answer.state === 'present' ? answer.values.join('・') : answer.state === 'none' ? 'なし' : '未回答';
+  const answered = (answer: typeof current): AllergyNoticeSource => ({
+    source: 'reservation',
+    shortLabel: '予約',
+    longLabel: '予約で答えた',
+    values: answer.values,
+    text: textOf(answer),
+  });
+  const original = customerAnswer === undefined ? null : classifyAllergy(customerAnswer);
+  const removed = original?.values.filter((value) => !current.values.some((now) => sameAllergen(now, value))) ?? [];
+  const added = original ? current.values.filter((value) => !original.values.some((was) => sameAllergen(was, value))) : [];
+  if (!original || (original.state === current.state && removed.length === 0 && added.length === 0)) {
+    return { sources: current.state === 'unset' ? [] : [answered(current)], storeEdited: false };
+  }
+  const onlyAdded = added.length > 0 && removed.length === 0 && original.state !== 'none';
+  const values = onlyAdded ? added : current.values;
+  return {
+    sources: [
+      answered(original),
+      {
+        source: 'store',
+        shortLabel: 'お店',
+        longLabel: onlyAdded ? 'お店で足した' : 'お店で直した',
+        values,
+        text: onlyAdded ? values.join('・') : textOf(current),
+      },
+    ],
+    storeEdited: true,
+  };
+}
+
+/**
  * お店の3画面（今日の予約の右の段・予約台帳の一覧・予約の詳細の窓）と時間の盤で使うアレルギー注意の共通判定。
  * 注意の対象は「予約の答え ∪ 今の友だち情報」とし、予約が未回答で今の友だち情報が空または読めない時に控えに品目があれば控えも注意に出す。
  * コースとの重なりも出した品目で照合する。予約が「なし」で友だち情報に品目がある時は予約の「なし」を残したまま琥珀の一文を返す。
@@ -230,6 +277,11 @@ export function resolveRestaurantReservationAllergyNotice(
   input: RestaurantReservationAllergyNoticeInput,
 ): RestaurantReservationAllergyNotice {
   const reservation = classifyAllergy(input.allergies?.length ? input.allergies : input.allergyNote);
+  const { sources: reservationSources, storeEdited } = reservationAllergySources(
+    reservation,
+    // 前に1つの文で入った答えは、品目ごとの今の答えと比べる時だけ区切りで分ける。
+    typeof input.customerAnswer === 'string' && input.allergies?.length ? answerValues(input.customerAnswer) : input.customerAnswer,
+  );
   const friendUnreadable = input.friendAllergyStatus === 'unreadable';
   const classifiedFriend = friendUnreadable ? { state: 'unset' as const, values: [] as string[] } : classifyAllergy(input.friendAllergy);
   const friendState: RestaurantReservationAllergyNotice['friendState'] = friendUnreadable
@@ -259,16 +311,7 @@ export function resolveRestaurantReservationAllergyNotice(
   const unreadableText = friendUnreadable ? FRIEND_UNREADABLE_TEXT : null;
 
   if (reservation.state === 'present' || (reservation.state === 'unset' && friendState === 'present') || useSnapshot) {
-    const sources: AllergyNoticeSource[] = [];
-    if (reservation.state === 'present') {
-      sources.push({
-        source: 'reservation',
-        shortLabel: '予約',
-        longLabel: '予約で答えた',
-        values: reservation.values,
-        text: reservation.values.join('・'),
-      });
-    }
+    const sources: AllergyNoticeSource[] = [...reservationSources];
     if (friendState === 'present') {
       sources.push({
         source: 'friend',
@@ -301,6 +344,7 @@ export function resolveRestaurantReservationAllergyNotice(
       hasCourseOverlap,
       needsTodayNotice: true,
       sources,
+      storeEdited,
       friendCautionText: null,
       unreadableText,
       courseOverlapText,
@@ -321,15 +365,8 @@ export function resolveRestaurantReservationAllergyNotice(
       courseOverlap,
       hasCourseOverlap,
       needsTodayNotice: true,
-      sources: [
-        {
-          source: 'reservation',
-          shortLabel: '予約',
-          longLabel: '予約で答えた',
-          values: [],
-          text: 'なし',
-        },
-      ],
+      sources: reservationSources,
+      storeEdited,
       friendCautionText: `友だち情報には ${classifiedFriend.values.join('・')} の登録があります`,
       unreadableText: null,
       courseOverlapText,
@@ -350,18 +387,8 @@ export function resolveRestaurantReservationAllergyNotice(
       courseOverlap: [],
       hasCourseOverlap: false,
       needsTodayNotice: true,
-      sources:
-        reservation.state === 'none'
-          ? [
-              {
-                source: 'reservation',
-                shortLabel: '予約',
-                longLabel: '予約で答えた',
-                values: [],
-                text: 'なし',
-              },
-            ]
-          : [],
+      sources: reservationSources,
+      storeEdited,
       friendCautionText: null,
       unreadableText: FRIEND_UNREADABLE_TEXT,
       courseOverlapText: null,
@@ -383,15 +410,10 @@ export function resolveRestaurantReservationAllergyNotice(
       courseOverlap: [],
       hasCourseOverlap: false,
       needsTodayNotice: false,
-      sources: [
-        {
-          source: fromReservation ? 'reservation' : 'friend',
-          shortLabel: fromReservation ? '予約' : '友だち',
-          longLabel: fromReservation ? '予約で答えた' : '友だち情報',
-          values: [],
-          text: 'なし',
-        },
-      ],
+      sources: fromReservation
+        ? reservationSources
+        : [...reservationSources, { source: 'friend', shortLabel: '友だち', longLabel: '友だち情報', values: [], text: 'なし' }],
+      storeEdited,
       friendCautionText: null,
       unreadableText: null,
       courseOverlapText: null,
@@ -411,7 +433,8 @@ export function resolveRestaurantReservationAllergyNotice(
     courseOverlap: [],
     hasCourseOverlap: false,
     needsTodayNotice: false,
-    sources: [],
+    sources: reservationSources,
+    storeEdited,
     friendCautionText: null,
     unreadableText: null,
     courseOverlapText: null,
