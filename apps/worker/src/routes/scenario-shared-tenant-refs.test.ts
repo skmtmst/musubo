@@ -29,7 +29,7 @@ function insertResources(suffix: string, account: string, tenant: string) {
   run(`INSERT INTO scenario_steps (id, scenario_id, step_order, delay_minutes, message_type, message_content) VALUES (?, ?, 0, 0, 'text', '本文')`, `step-${suffix}`, `scen-${suffix}`);
   run(`INSERT INTO templates (id, name, message_type, message_content, line_account_id) VALUES (?, ?, 'text', '文', ?)`, `tpl-${suffix}`, suffix, account);
   run(`INSERT INTO reminders (id, name, line_account_id) VALUES (?, ?, ?)`, `rem-${suffix}`, suffix, account);
-  run(`INSERT INTO events (id, line_account_id, name) VALUES (?, ?, ?)`, `event-${suffix}`, account, suffix);
+  run(`INSERT INTO events (id, line_account_id, name, is_published, lifecycle_status) VALUES (?, ?, ?, 1, 'published')`, `event-${suffix}`, account, suffix);
   run(`INSERT INTO support_marks (id, name, color) VALUES (?, ?, '#444444')`, `mark-${suffix}`, suffix);
   run(`INSERT INTO support_mark_scopes (mark_id, tenant_id, line_account_id, created_at) VALUES (?, ?, ?, '2026-09-01')`, `mark-${suffix}`, tenant, account);
   run(`INSERT INTO friend_fields (id, name, field_key, type, status) VALUES (?, ?, ?, 'text', 'active')`, `field-${suffix}`, suffix, `key_${suffix}`);

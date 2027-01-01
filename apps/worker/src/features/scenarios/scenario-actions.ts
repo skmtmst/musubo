@@ -706,10 +706,17 @@ export async function runScenarioOp(
   }
 
   // 元の購読を止めるのは、移動先への登録が成功した後だけ。
-  const pausePrevious = previousScenarioId ? [db.prepare(
+  const transitionCondition = (id: string, fromRead: boolean): WriteCondition => ({
+    sql: `EXISTS(SELECT 1 FROM friend_scenarios target JOIN scenarios s ON s.id=target.scenario_id
+      WHERE target.id=? AND ${fromRead ? "target.status='active' AND target.updated_at=?" : "target.status IN ('active','delivering')"}
+      AND target.previous_scenario_id IS ? AND s.is_active=1 AND s.current_published_version_id IS NOT NULL) AND ${onlyIf.sql}`,
+    binds: [id, ...(fromRead ? [now] : []), previousScenarioId, ...onlyIf.binds],
+  })
+  const pausePrevious = (condition: WriteCondition) => previousScenarioId ? [db.prepare(
     `UPDATE friend_scenarios SET confirmation_revision = confirmation_revision + 1, status='paused', updated_at=?
-      WHERE friend_id=? AND scenario_id=? AND status IN ('active','delivering')`,
-  ).bind(now, friendId, previousScenarioId)] : []
+      WHERE friend_id=? AND scenario_id=? AND status IN ('active','delivering')
+        AND json(CASE WHEN ${condition.sql} THEN '{}' ELSE 'SCENARIO_NOT_STARTED' END) IS NOT NULL`,
+  ).bind(now, friendId, previousScenarioId, ...condition.binds)] : []
 
   if (c.restart === 'from_read') {
     // 「読んだところから」。止まっている行があれば起こすだけで済む。
@@ -724,14 +731,14 @@ export async function runScenarioOp(
       const available = await db.prepare(`SELECT 1 FROM scenarios WHERE id=? AND is_active=1 AND current_published_version_id IS NOT NULL`)
         .bind(c.scenarioId).first()
       if (!available) throw new Error('移動先のシナリオを開始できませんでした。元のシナリオは継続しています')
-      await db.batch([
+      const transitioned = transitionCondition(paused.id, true)
+      const [moved] = await db.batch([
         db.prepare(`UPDATE friend_scenarios SET confirmation_revision = confirmation_revision + 1, status='active', previous_scenario_id=COALESCE(?,previous_scenario_id), updated_at=?
           WHERE id=? AND status='paused' AND EXISTS(SELECT 1 FROM scenarios WHERE id=? AND is_active=1 AND current_published_version_id IS NOT NULL) AND ${onlyIf.sql}`)
           .bind(previousScenarioId, now, paused.id, c.scenarioId, ...onlyIf.binds),
-        // 読み取り後に先が変わっていたらbatch全体を戻し、元の停止へ進まない。
-        db.prepare(`SELECT json(CASE WHEN changes()=1 THEN '{}' ELSE 'SCENARIO_NOT_RESUMED' END)`),
-        ...pausePrevious,
+        ...pausePrevious(transitioned),
       ])
+      if (!moved?.meta?.changes) throw new Error('移動先のシナリオを開始できませんでした。元のシナリオは継続しています')
       return
     }
   }
@@ -747,13 +754,16 @@ export async function runScenarioOp(
     if (active && !previousScenarioId && await conditionHolds(db, onlyIf)) return
     throw new Error('移動先のシナリオを開始できませんでした。元のシナリオは継続しています')
   }
-  if (previousScenarioId) await db.batch([
-    db.prepare(`UPDATE friend_scenarios SET confirmation_revision = confirmation_revision + 1, previous_scenario_id=COALESCE(?,previous_scenario_id)
-      WHERE id=? AND status IN ('active','delivering') AND EXISTS(SELECT 1 FROM scenarios WHERE id=? AND is_active=1 AND current_published_version_id IS NOT NULL)`)
-      .bind(previousScenarioId, enrolled.id, c.scenarioId),
-    db.prepare(`SELECT json(CASE WHEN changes()=1 THEN '{}' ELSE 'SCENARIO_NOT_STARTED' END)`),
-    ...pausePrevious,
-  ])
+  if (previousScenarioId) {
+    const transitioned = transitionCondition(enrolled.id, false)
+    const [moved] = await db.batch([
+      db.prepare(`UPDATE friend_scenarios SET confirmation_revision = confirmation_revision + 1, previous_scenario_id=COALESCE(?,previous_scenario_id)
+        WHERE id=? AND status IN ('active','delivering') AND EXISTS(SELECT 1 FROM scenarios WHERE id=? AND is_active=1 AND current_published_version_id IS NOT NULL)`)
+        .bind(previousScenarioId, enrolled.id, c.scenarioId),
+      ...pausePrevious(transitioned),
+    ])
+    if (!moved?.meta?.changes) throw new Error('移動先のシナリオを開始できませんでした。元のシナリオは継続しています')
+  }
 }
 
 /**
@@ -855,12 +865,11 @@ async function applyCommonVar(
     ),
   ]
   if (effectKey) {
-    await commitNumericEffect(db, friendId, effectKey, [
-      db.prepare(`SELECT json(CASE WHEN EXISTS(SELECT 1 FROM common_vars WHERE var_key=?
-        AND line_account_id=(SELECT line_account_id FROM friends WHERE id=?) AND archived_at IS NULL) AND ${onlyIf.sql}
-        THEN '{}' ELSE 'MISSING_COMMON_VAR' END)`).bind(c.varKey, friendId, ...onlyIf.binds),
-      ...statements,
-    ])
+    await commitNumericEffect(db, friendId, effectKey, statements, {
+      sql: `EXISTS(SELECT 1 FROM common_vars WHERE var_key=?
+        AND line_account_id=(SELECT line_account_id FROM friends WHERE id=?) AND archived_at IS NULL) AND ${onlyIf.sql}`,
+      binds: [c.varKey, friendId, ...onlyIf.binds],
+    })
   } else {
     const results = await db.batch(statements)
     if ((results[0]?.meta?.changes ?? 0) === 0) throw new Error(`common_var not found: ${c.varKey}`)
@@ -870,20 +879,22 @@ async function applyCommonVar(
 /** DB内の数値更新と受領記録を同じbatchへ入れる。工程記録を失っても加算し直さない。 */
 async function commitNumericEffect(
   db: D1Database, friendId: string, effectKey: string, statements: D1PreparedStatement[],
+  onlyIf?: WriteCondition,
 ): Promise<void> {
   const sourceId = JSON.stringify([friendId, effectKey])
   const recorded = () => db.prepare('SELECT 1 FROM audit_events WHERE source_kind=? AND source_id=?')
     .bind('scenario_numeric_action', sourceId).first()
   if (await recorded()) return
   try {
-    await db.batch([
+    const results = await db.batch([
       db.prepare(`INSERT INTO audit_events(id,source_kind,source_id,tenant_id,line_account_id,category,actor_role,action,target_kind,target_id,result)
         SELECT ?,'scenario_numeric_action',?,COALESCE(a.tenant_id,'00000000-0000-4000-8000-000000000001'),f.line_account_id,
           'business','system','scenario.numeric','friend',f.id,'success'
-        FROM friends f LEFT JOIN line_accounts a ON a.id=f.line_account_id WHERE f.id=?`)
-        .bind(crypto.randomUUID(), sourceId, friendId),
+        FROM friends f LEFT JOIN line_accounts a ON a.id=f.line_account_id WHERE f.id=?${onlyIf ? ` AND json(CASE WHEN ${onlyIf.sql} THEN '{}' ELSE 'MISSING_COMMON_VAR' END) IS NOT NULL` : ''}`)
+        .bind(crypto.randomUUID(), sourceId, friendId, ...(onlyIf?.binds ?? [])),
       ...statements,
     ])
+    if (onlyIf && !results[0]?.meta?.changes) throw new Error('common_var not found')
   } catch (error) {
     // 同じ出来事の並行実行だけは成功済みとして収束する。その他のDB失敗は返す。
     if (!await recorded()) throw error
