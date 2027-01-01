@@ -471,9 +471,9 @@
 .detailColumns[data-detail-columns='restaurant-tables'] { gap: var(--tpl-rs-body-gap); margin-right: 0; }
 .detailColumns[data-detail-columns='restaurant-inventory'] { grid-template-columns: minmax(0, 1fr) var(--tpl-rs-inv-side-w); margin-right: 0; }
 .detailColumns[data-detail-columns='restaurant-ledger'] { grid-template-columns: minmax(0, 1fr) var(--tpl-board-detail-w); gap: var(--polish-space-card); margin-right: 0; }
-.detailColumns[data-detail-columns='restaurant-tables'] { grid-template-columns: minmax(0, 640px) minmax(0, 1fr); }
-/* 枠を持つ詳細カードの高さは内容で決め、図面の高さへ引き伸ばさない。 */
-.detailColumns[data-detail-columns='restaurant-tables'] .detailColumnAside { min-height: 600px; border: 1px solid var(--color-border-soft); border-radius: 10px; overflow: hidden; background: var(--color-canvas); }
+.detailColumns[data-detail-columns='restaurant-tables'] { grid-template-columns: minmax(0, 1fr) var(--tpl-floor-aside-w); align-items: stretch; }
+/* 卓の詳細は座席図の列と同じ高さにし、長い内容は欄の中で送る。 */
+.detailColumns[data-detail-columns='restaurant-tables'] .detailColumnAside { height: 0; min-height: 100%; border: 1px solid var(--color-border-soft); border-radius: 10px; overflow: hidden; background: var(--color-canvas); }
 .detailColumns[data-detail-columns^='restaurant-'] .detailColumnMain { gap: var(--tpl-rs-body-gap); }
 .detailColumns[data-detail-columns^='restaurant-'] .detailColumnAside { padding-left: 0; border-left: 0; }
 .detailColumns[data-presentation='notification'] { grid-template-columns: minmax(0, 1fr) var(--tpl-hb2-op-side-w); gap: var(--tpl-hb2-op-gap); margin-right: 0; }
@@ -494,9 +494,16 @@
   .detailColumns[data-detail-columns='customer-look'] .detailColumnToggle { padding-top: var(--polish-space-field); }
   .detailColumnAside, .detailColumns[data-presentation='notification'] .detailColumnAside { display: none; min-height: 0; padding-left: 0; border-left: 0; }
   .detailColumnAside[data-expanded] { display: block; }
+  .detailColumns[data-detail-columns='restaurant-tables'] .detailColumnAside { height: auto; min-height: 0; }
   /* 同じ見本を拡大中は、祖先を畳んで開いた窓まで隠さない。 */
   .detailColumns[data-detail-columns='customer-look'] .detailColumnAside:has(dialog[open]) { display: block; }
   .detailColumns[data-presentation='notification'] .detailColumnAside[data-expanded] { display: flex; }
+}
+/* 畳む幅でも座席図と詳細が並ぶ間は、開いた卓の詳細を図の右に置く。 */
+@container v8-page (min-width: 760px) and (max-width: 1099px) {
+  .detailColumns[data-detail-columns='restaurant-tables']:has(> .detailColumnAside[data-expanded]) { grid-template-columns: minmax(0, 1fr) var(--tpl-board-detail-w); }
+  .detailColumns[data-detail-columns='restaurant-tables'] > .detailColumnToggle { grid-column: 1 / -1; }
+  .detailColumns[data-detail-columns='restaurant-tables'] > .detailColumnAside[data-expanded] { height: 0; min-height: 100%; }
 }
 
 :global(:root) [data-page-template='create'] .heading[data-steps-spacing='compact'] > .steps { margin-top: 0; }
