@@ -438,10 +438,10 @@ function RewardEditorInner() {
       hidePreviewWhenNarrow
       footerActions={<>
         <Button variant="secondary" href="/mileage?tab=rewards">キャンセル</Button>
-        <Button onClick={() => save(false)} disabled={saving || testing} busy={saving && !publishTarget} busyLabel="保存しています…" widthReserve="idle">
+        <Button missingInput={{ reason: Object.values(errors).find(Boolean) ?? null, onPress: () => { validateInputs() } }} onClick={() => save(false)} disabled={saving || testing} busy={saving && !publishTarget} busyLabel="保存しています…" widthReserve="idle">
           下書きを保存
         </Button>
-        <Button variant="primary" onClick={requestPublish} disabled={saving || testing}>
+        <Button variant="primary" missingInput={{ reason: Object.values(errors).find(Boolean) ?? null, onPress: () => { validateInputs() } }} onClick={requestPublish} disabled={saving || testing}>
           <Check size={16} aria-hidden="true" /> 保存して出す
         </Button>
       </>} dirty={false}

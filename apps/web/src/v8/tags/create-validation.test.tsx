@@ -40,6 +40,7 @@ test('未入力で保存すると名前欄に理由を一度だけ出し、そ�
   fireEvent.click(screen.getByRole('button', { name: 'タグを作る', exact: true }))
   const input = screen.getByLabelText('タグ名')
   expect(input.getAttribute('aria-invalid')).toBe('true')
+  expect(screen.getByText(/保存できません。/)).toBeTruthy()
   expect(document.activeElement).toBe(input)
   expect(scroll).toHaveBeenCalledWith({ block: 'center' })
   expect(screen.getAllByText('タグ名を入力してください')).toHaveLength(1)

@@ -284,8 +284,8 @@ function TagCreate() {
         )}
         footerActions={<>
           <Button type="button" onClick={() => requestUnsavedAction(() => router.push('/tags'))} disabled={saving || folderCreating} disabledReason={folderCreating ? 'フォルダを作成中です。' : saving ? 'タグを作っています。終わるまでお待ちください。' : undefined}>キャンセル</Button>
-          <Button type="button" onClick={() => requestSave(true)} disabled={saving} busy={saving || folderCreating} busyLabel={folderCreating ? "フォルダ作成中" : "処理中…"}><Plus size={16} aria-hidden="true" />保存して続けて作る</Button>
-          <Button type="button" variant="primary" onClick={() => requestSave(false)} busy={saving || folderCreating} busyLabel={folderCreating ? "フォルダ作成中" : "作っています…"}><Check size={16} aria-hidden="true" />タグを作る</Button>
+          <Button type="button" missingInput={{ reason: tagNameProblem(name), onPress: () => { setNameError(tagNameProblem(name) ?? ''); nameRef.current?.focus(); nameRef.current?.scrollIntoView({ block: 'center' }) } }} onClick={() => requestSave(true)} disabled={saving} busy={saving || folderCreating} busyLabel={folderCreating ? "フォルダ作成中" : "処理中…"}><Plus size={16} aria-hidden="true" />保存して続けて作る</Button>
+          <Button type="button" variant="primary" missingInput={{ reason: tagNameProblem(name), onPress: () => { setNameError(tagNameProblem(name) ?? ''); nameRef.current?.focus(); nameRef.current?.scrollIntoView({ block: 'center' }) } }} onClick={() => requestSave(false)} busy={saving || folderCreating} busyLabel={folderCreating ? "フォルダ作成中" : "作っています…"}><Check size={16} aria-hidden="true" />タグを作る</Button>
         </>} dirty={false}
       >
         {createdName ? <Notice tone="success" message={`「${createdName}」を作成しました。続けて新しいタグを作れます。`} /> : null}
