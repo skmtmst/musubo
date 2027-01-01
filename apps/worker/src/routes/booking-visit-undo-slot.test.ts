@@ -56,7 +56,7 @@ describe('印の取り消しと、空いた時間に入った予約', () => {
     mark(); hold('w1'); expect((await visit('b', 'DELETE')).status).toBe(200);
     mark(); hold('w2'); expect(await visit('b', 'DELETE')).toEqual({ status: 409, body: { error: 'slot_not_available' } }); expect(statusOf('b')).toBe('no_show');
   });
-  it('備品は、ほかの予約と取り合う時だけ断る。使わない設定に変えただけなら戻せる', async () => {
+  it('備品は、ほかの予約と取り合う時だけ断る。使わない設定の備品では断らない', async () => {
     db.raw.exec("INSERT INTO booking_resources(id,line_account_id,name,resource_type,capacity) VALUES('r','a','個室','room',1)");
     const use = (id: string) => db.raw.prepare("INSERT OR IGNORE INTO booking_resource_consumptions(booking_id,line_account_id,resource_id,quantity,snapshot_source) VALUES(?,'a','r',1,'booking')").run(id);
     use('b'); await visit('b', 'POST', 'no_show'); row('x', '06:00', '08:00', { staff: 't' }); use('x');
@@ -64,7 +64,7 @@ describe('印の取り消しと、空いた時間に入った予約', () => {
     db.raw.exec("UPDATE bookings SET status='cancelled' WHERE id='x'; UPDATE booking_resources SET is_active=0");
     expect((await visit('b', 'DELETE')).status).toBe(200);
   });
-  it('終わった時間の予約は、まちがえた印を後から直せる', async () => {
+  it('終わった時間の予約は、まちがえた印を取り消せる', async () => {
     await visit('b', 'POST', 'no_show'); row('x', '06:00', '07:00'); vi.setSystemTime(new Date(`${day}T07:00:00Z`)); expect((await visit('b', 'DELETE')).status).toBe(200);
   });
   it('遅れるの印は、予約の状態を変えていないので、いつでも消せる', async () => {
