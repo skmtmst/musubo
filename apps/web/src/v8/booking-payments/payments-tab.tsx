@@ -157,7 +157,7 @@ export function PaymentsTabV8({ accountId, canEdit, onConnectedChange }: { accou
     <div className={settings.tabStack} data-design={connected ? 'Payments' : 'PaymentsNotConnected'}>
       {saveError ? <Notice tone="danger" role="alert">{saveError}</Notice> : null}
       {/* 絵 FcGmv・i2iv4g（B1）：決済のつなぎ → キャンセル料 → デポジット。つなぐのは Stripe の試験の接続（組3 の口）。 */}
-      <ConnectionCard connected={connected} testMode={testMode} checkedAt={link.connectedAt ? formatListTimestamp(link.connectedAt) : null} accountIdTail={link.accountIdTail} dashboardUrl={link.dashboardUrl} canEdit={canEdit} busy={connecting} onConnect={() => void connect()} onReconnect={() => preparing.open('Stripe のつなぎ直し')} />
+      <ConnectionCard connected={connected} ready={link.ready} testMode={testMode} checkedAt={link.connectedAt ? formatListTimestamp(link.connectedAt) : null} accountIdTail={link.accountIdTail} dashboardUrl={link.dashboardUrl} canEdit={canEdit} busy={connecting} onConnect={() => void connect()} onReconnect={() => preparing.open('Stripe のつなぎ直し')} />
       <CancellationSection state={cancellation} connected={connected} testMode={testMode} canEdit={canEdit} />
       <DepositSection state={cancellation} connected={connected} canEdit={canEdit} />
 
