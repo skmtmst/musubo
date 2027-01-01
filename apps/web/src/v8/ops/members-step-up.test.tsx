@@ -11,7 +11,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/v8/settings/staff', () => ({ SelfSecurity: () => null }))
 vi.mock('@/components/ops/notice-line-account-card', () => ({ default: () => null }))
 
-import StepUpHost from '@/components/step-up-host'
+import OpsShell from '@/components/ops/ops-shell'
 import { rememberSessionSnapshot } from '@/lib/session-snapshot'
 import { api } from '@/lib/api'
 import OpsMembersV8 from './members'
@@ -29,6 +29,7 @@ beforeEach(() => {
     const method = init?.method ?? 'GET'
     const token = new Headers(init?.headers).get('X-Step-Up-Token')
     calls.push({ path, method, token })
+    if (path === '/api/auth/session') return json(200, { success: true, data: { id: 'stf-1', platformAdmin: true } })
     if (path === '/api/ops/me') return json(200, { success: true, data: { id: 'stf-1', readOnly: false } })
     if (path === '/api/auth/step-up') return json(201, { success: true, data: { token: 'grant', purpose: 'staff.permissions.change', expiresAt: '' } })
     if (path === '/api/ops/members' && method === 'POST') {
@@ -42,7 +43,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 const posts = () => calls.filter((call) => call.path === '/api/ops/members' && call.method === 'POST')
 const invite = async () => {
-  render(<><StepUpHost /><OpsMembersV8 /></>)
+  render(<OpsShell><OpsMembersV8 /></OpsShell>)
   await screen.findAllByText(/運営 太郎/)
   fireEvent.click(screen.getByRole('button', { name: /招待する/ }))
   fireEvent.change(screen.getByLabelText('招待する人のメールアドレス'), { target: { value: 'new@example.com' } })
@@ -83,7 +84,8 @@ it.each([
     calls.push({ path, method: init?.method ?? 'GET', token })
     return token === 'grant' ? json(200, { success: true, data: {} }) : json(401, { success: false, error: 'もう一度本人確認してください', code: 'STEP_UP_REQUIRED' })
   }))
-  render(<StepUpHost />)
+  render(<OpsShell><p>運営の画面</p></OpsShell>)
+  await screen.findByText('運営の画面')
   const done = run()
   const prompt = await screen.findByRole('dialog', { name: /認証アプリで本人確認/ })
   expect(prompt.textContent).toContain(action)

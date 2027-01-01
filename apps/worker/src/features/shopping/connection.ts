@@ -1,3 +1,4 @@
+import { logger } from '@line-crm/shared/server';
 import { decryptCredential, encryptCredential } from '@line-crm/db';
 import type { Env } from '../../worker-env.js';
 import { newSecret, sha256Hex } from '../ai-connect/index.js';
@@ -85,32 +86,55 @@ export const adminFor = async <T>(env: Bindings, config: ShoppingConfig, row: Sh
   shopifyAdmin<T>(row.shop_domain, await shopToken(env, config, row), query, variables);
 
 const STOREFRONT_TITLE = 'musubo';
-/** 閉じているお店の鍵。開いたお店に古い鍵を使い続けないよう、短く持つ。 */
-const lockedShops = new Map<string, { until: number; token: string }>();
+const KEY_MS = 10 * 60_000;
+const NO_KEY_MS = 60_000;
+/** 閉じているお店の鍵。同時に来ても作るのは1つ。作れなかった事も短く覚え、読むたびに頼み直さない。 */
+const lockedShops = new Map<string, { until: number; token: Promise<string> }>();
 async function storefrontToken(env: Bindings, config: ShoppingConfig, row: ShoppingConnectionRow): Promise<string> {
-  const { shop } = await adminFor<{ shop: { storefrontAccessTokens: { nodes: Array<{ title: string; accessToken: string }> } } }>(env, config, row, '{shop{storefrontAccessTokens(first:100){nodes{title accessToken}}}}');
+  const { shop } = await adminFor<{ shop: { plan: { partnerDevelopment: boolean }; storefrontAccessTokens: { nodes: Array<{ title: string; accessToken: string }> } } }>(env, config, row,
+    '{shop{plan{partnerDevelopment} storefrontAccessTokens(first:100){nodes{title accessToken}}}}');
+  // 鍵で読むのは、合言葉を外せない試し用のお店だけ。本物のお店が自分で閉じた時は、LINE でも売らない。
+  if (!shop.plan.partnerDevelopment) throw new ShoppingError('store_locked');
   const made = shop.storefrontAccessTokens.nodes.find((item) => item.title === STOREFRONT_TITLE);
   if (made) return made.accessToken;
-  const { storefrontAccessTokenCreate: result } = await adminFor<{ storefrontAccessTokenCreate: { storefrontAccessToken: { accessToken: string } | null } }>(env, config, row,
+  // 許可が足りない時は、中身の無い返事が来る。
+  const { storefrontAccessTokenCreate: result } = await adminFor<{ storefrontAccessTokenCreate: { storefrontAccessToken: { accessToken: string } | null } | null }>(env, config, row,
     'mutation($input:StorefrontAccessTokenInput!){storefrontAccessTokenCreate(input:$input){storefrontAccessToken{accessToken} userErrors{message}}}', { input: { title: STOREFRONT_TITLE } });
-  if (!result.storefrontAccessToken) throw new ShoppingError('store_locked');
+  if (!result?.storefrontAccessToken) {
+    logger.warn('shopping.storefront_key_refused');
+    throw new ShoppingError('store_locked');
+  }
   return result.storefrontAccessToken.accessToken;
 }
 
-/** 商品とカートを読む口。公開前で閉じているお店（試し用のお店など）は、アプリの鍵で読む。 */
-export async function storefrontFor<T>(env: Bindings, config: ShoppingConfig, row: ShoppingConnectionRow, query: string, variables: Record<string, unknown> = {}, now = Date.now()): Promise<T> {
-  const key = `${row.id}:${row.version}`;
-  const known = lockedShops.get(key);
-  if (known && known.until > now) return shopifyStorefront<T>(row.shop_domain, query, variables, known.token);
+/** 商品とカートを読む口。閉じている試し用のお店は、アプリの鍵で読む。 */
+export async function storefrontFor<T>(env: Bindings, config: ShoppingConfig, row: ShoppingConnectionRow, query: string, variables: Record<string, unknown> = {}): Promise<T> {
+  const name = `${row.id}:${row.version}`;
+  const withKey = async (): Promise<T> => {
+    let known = lockedShops.get(name);
+    if (!known || known.until <= Date.now()) {
+      if (lockedShops.size >= 200) lockedShops.clear();
+      const made = { until: Date.now() + KEY_MS, token: storefrontToken(env, config, row) };
+      made.token.catch(() => { made.until = Date.now() + NO_KEY_MS; });
+      lockedShops.set(name, made);
+      known = made;
+    }
+    return shopifyStorefront<T>(row.shop_domain, query, variables, await known.token);
+  };
+  const known = lockedShops.get(name);
+  if (known && known.until > Date.now()) {
+    try { return await withKey(); } catch (error) {
+      // 鍵が消されていたら、覚えを捨てて最初から読み直す。
+      if (!(error instanceof ShoppingError) || error.code !== 'shopify_denied') throw error;
+      lockedShops.delete(name);
+    }
+  }
   try {
     return await shopifyStorefront<T>(row.shop_domain, query, variables);
   } catch (error) {
     if (!(error instanceof ShoppingError) || error.code !== 'store_locked') throw error;
   }
-  const token = await storefrontToken(env, config, row);
-  if (lockedShops.size >= 200) lockedShops.clear();
-  lockedShops.set(key, { until: now + 10 * 60_000, token });
-  return shopifyStorefront<T>(row.shop_domain, query, variables, token);
+  return withKey();
 }
 
 const TOPICS: ReadonlyArray<[topic: string, fields: string[]]> = [
