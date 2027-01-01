@@ -10,7 +10,7 @@ import type { Env } from '../worker-env.js';
 import { resolveLineToken } from '../services/line-token.js';
 import { photoPublicPipelineEnabled } from '../lib/photo-public-pipeline.js';
 
-import { classifyLineOutboundFailure, completeOutboundSendStatement, failOutboundSend, hashOutboundPayload, isValidIdempotencyKey, reserveOutboundSend } from '../services/outbound-idempotency.js';
+import { classifyLineOutboundFailure, completeOutboundSendStatement, failOutboundSend, hashOutboundPayload, isValidIdempotencyKey, outboundStartedAt, reserveOutboundSend } from '../services/outbound-idempotency.js';
 
 import type { Context } from 'hono';
 
@@ -319,7 +319,7 @@ export const post__api_friends_id_messages_2 = async (c: Context<Env, "/api/frie
       const { appendFriendToTrackedLinks } = await import('../services/auto-track.js');
       tracked = {
         ...tracked,
-        content: await appendFriendToTrackedLinks(db, tracked.content, sendWorkerUrl, friend.id),
+        content: await appendFriendToTrackedLinks(db, tracked.content, sendWorkerUrl, friend.id, await outboundStartedAt(db, idempotencyKey)),
       };
     } catch (prepareError) {
       // LINEへ届く前の失敗なので、再送しても二重送信にならない失敗として残す。

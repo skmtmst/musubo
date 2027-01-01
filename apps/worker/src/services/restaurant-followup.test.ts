@@ -152,6 +152,17 @@ describe('飲食3・承認した共通版と予約ごとの送り方',()=>{
   expect(counts.reduce((a,b)=>a+b,0)).toBe(2);expect(sender).toHaveBeenCalledTimes(2);
   expect(await processScenarioSourceJobs(env,sender)).toBe(0);
  });
+ it('計測リンクの入った案内をやり直しても、同じ鍵には同じ中身を渡す',async()=>{
+  const step='restaurant-followup:s:reservation_created';
+  t.raw.prepare('UPDATE scenario_steps SET message_bubbles_json=? WHERE id=?').run(JSON.stringify([{id:'text',type:'text',content:{text:'店の案内 https://example.test/shop'}}]),step);
+  await activate();await scheduleRestaurantFollowup(t.db,reservation());
+  sender.mockRejectedValueOnce(new Error('429'));
+  expect(await processScenarioSourceJobs(env,sender)).toBe(0);
+  vi.setSystemTime(Date.now()+6*60000);
+  expect(await processScenarioSourceJobs(env,sender)).toBe(1);
+  const [first,second]=(sender.mock.calls as unknown[][]).map(call=>({key:(call[1] as {idempotency_key:string}).idempotency_key,messages:call[2] as any[]}));
+  expect(first.messages[0].text).toMatch(/\/t\/\S+identity=/);expect(second).toEqual(first);
+ });
  it('失敗後は同じretry keyでやり直し、成功後は再送しない',async()=>{
   await activate();await scheduleRestaurantFollowup(t.db,reservation());
   sender.mockRejectedValueOnce(new Error('timeout'));

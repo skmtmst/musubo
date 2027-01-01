@@ -86,6 +86,23 @@ beforeEach(() => {
 afterEach(() => sqlite.raw.close());
 
 describe('N-028/N-029 新規DM送信の失敗契約', () => {
+  test('計測リンクの入った文章を同じkeyで送り直しても、中身は変わらない', async () => {
+    mocks.pushMessage.mockRejectedValueOnce(Object.assign(new Error('busy'), { status: 500 })).mockResolvedValue({});
+    const direct = () => app().request('/api/friends/friend-1/messages', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': KEY1 }, body: JSON.stringify({ messageType: 'text', content: '案内 https://example.test/shop' }) });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-01T00:00:00Z'));
+      expect((await direct()).status).toBe(502);
+      vi.setSystemTime(new Date('2026-12-01T00:10:00Z'));
+      expect((await direct()).status).toBe(200);
+      vi.setSystemTime(new Date('2026-12-01T00:20:00Z'));
+      expect((await direct()).status).toBe(200);
+    } finally { vi.useRealTimers(); }
+    expect(mocks.pushMessage).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(mocks.pushMessage.mock.calls[0])).toContain('identity=');
+    expect(mocks.pushMessage.mock.calls[1]).toEqual(mocks.pushMessage.mock.calls[0]);
+  });
   test('429は再試行可能な失敗として記録し、同じkeyの再送はLINE・DBとも1回だけ増える', async () => {
     mocks.pushMessage
       .mockRejectedValueOnce(Object.assign(new Error('秘密を含む応答'), { status: 429, retryAfter: '0' }))

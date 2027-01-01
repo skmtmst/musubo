@@ -182,7 +182,8 @@ export async function processScenarioSourceJobs(env: Env['Bindings'], send: Sour
                 const scanned = part.messageContent.replace(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g, (m, key: string) => key in vars ? '' : m);
                 const extra = await resolveSendInterpolationExtra(db, friend.id, scanned, { kind: 'scenario', id: j.id });
                 const content = expandVariables(part.messageContent, { ...friend, metadata } as never, env.WORKER_PUBLIC_URL, part.messageType, { ...extra, vars: { ...extra.vars, ...vars }, deliveredAt });
-                const tracked = await decorateForFriendPush(db, part.messageType, content, env.WORKER_PUBLIC_URL, { lineAccountId: j.line_account_id, friendId: j.friend_id, sourceContent: part.messageContent,
+                // 同じ鍵の送り直しで資格が変わらないよう、変わらない予定時刻から作る。24時間より後は上で止まる。
+                const tracked = await decorateForFriendPush(db, part.messageType, content, env.WORKER_PUBLIC_URL, { lineAccountId: j.line_account_id, friendId: j.friend_id, sourceContent: part.messageContent, issuedAt: new Date(instantMs(j.scheduled_at)),
                     resolveShared: friendSharedLinkResolver({ ...extra, reservationAliases: { ...extra.reservationAliases, ...vars } }, deliveredAt) });
                 extrasSkipped ||= tracked.extrasSkipped === true;
                 messages.push(buildMessage(tracked.messageType, tracked.content));

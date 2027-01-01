@@ -230,6 +230,7 @@ export async function appendFriendToTrackedLinks(
   content: string,
   workerUrl: string,
   friendId: string | null | undefined,
+  issuedAt?: Date,
 ): Promise<string> {
   if (!friendId) return content;
   // 計測リンクは必ず /t/ を含むため、ない本文は設定読取を省く。短時間で送る replyToken の前処理を軽くする。
@@ -250,7 +251,7 @@ export async function appendFriendToTrackedLinks(
       identifier = decodeURIComponent(parsed.pathname.slice(3));
     } catch { return [match, match] as const; }
     const link = await getTrackedLinkByIdOrShortCode(db, identifier);
-    const token = link ? await issueTrackedLinkIdentity(db, link, friendId) : null;
+    const token = link ? await issueTrackedLinkIdentity(db, link, friendId, undefined, issuedAt) : null;
     parsed.searchParams.delete('f');
     parsed.searchParams.delete('lu');
     parsed.searchParams.delete('identity');
@@ -425,7 +426,7 @@ export async function decorateForFriendPush(
   messageType: string,
   content: string,
   workerUrl: string | undefined,
-  opts: { lineAccountId: string | null; friendId: string; sourceContent?: string; resolveShared?: SharedLinkResolver },
+  opts: { lineAccountId: string | null; friendId: string; sourceContent?: string; resolveShared?: SharedLinkResolver; issuedAt?: Date },
 ): Promise<AutoTrackResult> {
   if (!workerUrl) return { messageType, content: withoutTapExtras({ messageType, messageContent: content }).messageContent };
   const tracked = await autoTrackContent(db, messageType, content, workerUrl, {
@@ -433,6 +434,6 @@ export async function decorateForFriendPush(
     sourceContent: opts.sourceContent ?? '',
     sharedLinks: opts.resolveShared && opts.sourceContent ? sharedLinksIn(messageType, opts.sourceContent, opts.resolveShared) : undefined,
   });
-  const decorated = await appendFriendToTrackedLinks(db, tracked.content, workerUrl, opts.friendId);
+  const decorated = await appendFriendToTrackedLinks(db, tracked.content, workerUrl, opts.friendId, opts.issuedAt);
   return { ...tracked, content: decorated };
 }
