@@ -9,7 +9,7 @@ type PartProps = HTMLAttributes<HTMLDivElement>
 /**
  * 返信の上の道具の段。文字つきのボタンが段の幅に入らない時だけ、アイコンだけに畳む。
  * 幅の数字で決めず、文字を出した形で測って決める（道具が増えても畳む幅を直さずに済む）。
- * 畳んでも、道具の名前を読み上げ用の文字と吹き出し（title）に残す。
+ * 畳んでも、道具の名前を読み上げ用の文字と共通の吹き出し（data-name-tip）に残す。
  */
 export function InboxComposerTools(props: PartProps) {
   const ref = useRef<HTMLDivElement>(null)
@@ -80,7 +80,7 @@ export function InboxToolButton(props: ButtonProps) {
   const labelText = extractPlainLabel(props.children)
   const fallbackTitle = !props.lockedReason && labelText ? labelText : undefined
   return (
-    <Button {...props} title={props.title ?? fallbackTitle} variant="secondary" size="inbox-tool" className={styles.tool}>
+    <Button {...props} data-name-tip={fallbackTitle} title={props.title ?? fallbackTitle} variant="secondary" size="inbox-tool" className={styles.tool}>
       {wrapToolChildren(props.children)}
     </Button>
   )

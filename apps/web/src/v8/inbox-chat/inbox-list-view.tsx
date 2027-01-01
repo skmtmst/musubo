@@ -449,7 +449,7 @@ export default function InboxList({ selectedInstagramKey, handleSelectInstagram,
                               <span className={`bg-action-soft text-action flex h-4 w-4 shrink-0 items-center justify-center rounded-pill font-bold ${styles.rowAssigneeMark}`}>
                                 {(item.assignedStaffName ?? '未').charAt(0)}
                               </span>
-                              <span className="truncate">{`担当：${item.assignedStaffName ?? '未割り当て'}`}</span>
+                              <span className="truncate" title={`担当：${item.assignedStaffName ?? '未割り当て'}`}><span className="sr-only">担当：</span>{item.assignedStaffName ?? '未割り当て'}</span>
                             </span>
                           </div>
                         </div>
@@ -540,7 +540,7 @@ export default function InboxList({ selectedInstagramKey, handleSelectInstagram,
                                 <span className={`bg-action-soft text-action flex h-4 w-4 shrink-0 items-center justify-center rounded-pill font-bold ${styles.rowAssigneeMark}`}>
                                   {(operatorName ?? '未').charAt(0)}
                                 </span>
-                                <span className="truncate">{`担当：${assigneeLabel(operatorName, chat as ChatSlaFields)}`}</span>
+                                <span className="truncate" title={`担当：${assigneeLabel(operatorName, chat as ChatSlaFields)}`}><span className="sr-only">担当：</span>{assigneeLabel(operatorName, chat as ChatSlaFields)}</span>
                               </span>
                             </div>
                           </div>

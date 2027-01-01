@@ -39,7 +39,7 @@ describe('型の見出し（379板の絵）', () => {
       ['--tpl-settings-nav-width', '208px'], ['--tpl-settings-nav-pad-block', '16px'], ['--tpl-settings-nav-pad-side', '12px'],
       ['--tpl-settings-content-pad-block', '24px'], ['--tpl-settings-content-pad-side', '24px'], ['--tpl-settings-content-gap', '16px'],
       ['--tpl-settings-gap', '16px'],
-      ['--tpl-inbox-list-width', '372px'], ['--tpl-inbox-summary-width', '320px'],
+      ['--tpl-inbox-list-width', '336px'], ['--tpl-inbox-summary-width', '320px'],
       ['--tpl-inbox-summary-pad', '20px'], ['--tpl-inbox-summary-gap', '16px'],
       ['--tpl-conv-head-pad-block', '12px'], ['--tpl-conv-head-pad-side', '20px'], ['--tpl-conv-head-gap', '8px'],
       ['--tpl-conv-messages-pad-block', '20px'], ['--tpl-conv-messages-pad-side', '24px'], ['--tpl-conv-messages-gap', '12px'],
@@ -141,7 +141,7 @@ describe('型の見出し（379板の絵）', () => {
     expect(css).toMatch(/\.settings \{[^}]*gap:\s*var\(--tpl-settings-gap\)/s)
   })
 
-  it('受信箱は列372・会話・要点260・会話の頭と書く欄は変数', () => {
+  it('受信箱は列312・会話・要点260・会話の頭と書く欄は変数', () => {
     expect(css).toMatch(/\.inboxList \{[^}]*width:\s*var\(--tpl-inbox-list-width\)/s)
     expect(css).toMatch(/\.inboxSummary \{[^}]*width:\s*var\(--tpl-inbox-summary-width\)/s)
     expect(css).toMatch(/\.inboxSummary \{[^}]*padding:\s*var\(--tpl-inbox-summary-pad\)/s)
