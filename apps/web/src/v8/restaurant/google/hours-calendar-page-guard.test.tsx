@@ -145,3 +145,13 @@ describe('HoursCalendarPage の未公開の案（12/21 健太の2回目の点検
     expect(screen.queryByText('未公開の案')).toBeNull()
   })
 })
+
+it('時間帯の途中では折り返さず、時間帯ごとに1つのまとまりで出す', () => {
+  const periods = [{ open: '11:30', close: '15:00' }, { open: '17:00', close: '00:00' }]
+  render(<HoursCalendarPage data={DATA} workspace={{ ...WORKSPACE, draft: { ...WORKSPACE.draft, days: [{ date: '2026-11-28', closed: false, periods }] } } as HoursWorkspace}
+    holidays={[]} month="2026-11" onMonth={vi.fn()} selected="2026-11-28" onSelect={vi.fn()} onBack={vi.fn()} onEdit={vi.fn()} onRemove={vi.fn()} onReview={vi.fn()} disabled={false} changed={false} />)
+  const last = screen.getByText(/翌0:00$/)
+  expect(last.tagName).toBe('SPAN')
+  expect(last.textContent).toMatch(/^17:00 . 翌0:00$/)
+  expect(last.parentElement?.textContent).toMatch(/^11:30 . 15:00 \/ 17:00 . 翌0:00$/)
+})
