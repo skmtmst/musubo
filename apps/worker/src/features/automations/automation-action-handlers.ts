@@ -1,3 +1,4 @@
+import { prepareRestaurantFollowupMessage } from '../../services/restaurant-followup-card-values.js';
 import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../../services/coupon-delivery-error.js';
 import { claimRestaurantConfirmationFollowup, completeRestaurantConfirmationFollowup } from '../../services/restaurant-confirmation-scope.js';
 import { RecipientInterpolationError } from '../../lib/recipient-interpolation-error.js';
@@ -444,8 +445,13 @@ async function sendMessageExecutor(
   try {
     const { expandSendCommonVars } = await import('../../services/interpolation-context.js');
     if(initialGate.source.restaurant){
-      const body=resolved.content;
-      const vars:Record<string,string>={...restaurantBookingVariables(initialGate.source.context),...(initialGate.source.waitlistId?await restaurantWaitlistVariables(context.db,context.lineAccountId,initialGate.source.waitlistId):{})};
+      // フォローのカードだけを整える。詳しい設定で作ったほかの自動化には、同じ差し込みの値だけを用意する。
+      const followup=await prepareRestaurantFollowupMessage(context.db,{
+        trigger:initialGate.approval.managed?initialGate.approval.trigger:'reservation_created',
+        storeId:initialGate.source.context.store_id,accountId:context.lineAccountId,sentAt:new Date(dependencies.now?.()??jstNow()),
+        visit:initialGate.source.context,waitlistId:initialGate.source.waitlistId},resolved.type,resolved.content,altText);
+      const body=followup.content;
+      const vars:Record<string,string>={...followup.vars,...restaurantBookingVariables(initialGate.source.context),...(initialGate.source.waitlistId?await restaurantWaitlistVariables(context.db,context.lineAccountId,initialGate.source.waitlistId):{})};
       const scanned=`${body}\n${altText??''}`.replace(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g,(match,key:string)=>key in vars?'':match).replace(/\{\{\s*(reservation_datetime|meet_url)\s*\}\}/g,'');
       const fullFriend=await getFriendById(context.db,friend.id);
       if(!fullFriend)throw invalid('friend_not_found','対象の友だちが見つかりません');

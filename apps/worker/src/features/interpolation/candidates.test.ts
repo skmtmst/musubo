@@ -79,6 +79,17 @@ describe('候補と個人の実値を混同しない',()=>{
 
 });
 
+it('来店フォローの予約の日時と人数は、LINEの来店フォローで予約機能がある店だけに出す',async()=>{
+  const visit=async(patch:object)=>(await interpolationCandidates(db,{...req,...patch},access)).candidates.filter(c=>c.token.startsWith('{{var.restaurant_visit_'));
+  const shown=await visit({surface:'restaurant_followup'});
+  expect(shown.map(c=>c.token)).toEqual(['{{var.restaurant_visit_summary}}','{{var.restaurant_visit_date}}','{{var.restaurant_visit_time}}']);
+  expect(shown.every(c=>c.disabledReason===null&&c.perRecipient&&Boolean(c.example))).toBe(true);
+  for(const surface of ['chat','broadcast','reminder','template'] as const) expect(await visit({surface})).toEqual([]);
+  expect(await visit({surface:'restaurant_followup',media:'email'})).toEqual([]);
+  vi.mocked(accountFeatureAvailability).mockResolvedValue({effectiveEnabled:false} as Awaited<ReturnType<typeof accountFeatureAvailability>>);
+  expect(await visit({surface:'restaurant_followup'}).catch(()=>[])).toEqual([]);
+});
+
 it('送信で解決する経路だけ回答と日付生成を開放する',async()=>{
   const layout=emptyLayout();layout.header=[{id:'block-a',name:'answer',label:'見本の質問',kind:'input',type:'text'}];
   vi.mocked(listFormAnswerDefinitions).mockResolvedValue([{id:'form-a',name:'見本フォーム',layout:JSON.stringify(layout)}]);

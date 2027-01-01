@@ -19,6 +19,13 @@ export async function restaurantWaitlistVariables(db:D1Database,accountId:string
   waitlist_hold_expires_at:wait?.hold_expires_at??''};
 }
 
+/** 予約の無い案内（誕生日前）でも、送る店の名前を使えるようにする。 */
+export async function restaurantStoreVariables(db:D1Database,storeId:string,accountId:string|null){
+ const store=await db.prepare('SELECT name FROM rt_stores WHERE id=? AND line_account_id=?').bind(storeId,accountId).first<{name:string}>();
+ if(!store)throw new Error('restaurant_store_unavailable');
+ return {store_name:store.name};
+}
+
 /** 既存の来店確認の本人・予約版・期限の保護を、送り手が変わっても保つ。 */
 export async function restaurantConfirmationVariables(db:D1Database,requestId:string,context:RestaurantBookingContext,now:string){
  await db.prepare(`INSERT OR IGNORE INTO rt_reservation_confirmations(request_id,reservation_id,reservation_version,friend_id,requested_at,expires_at)

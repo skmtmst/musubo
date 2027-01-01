@@ -1,5 +1,6 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { publishScenarioVersion } from '@line-crm/db';
+import { restaurantFollowupSampleText } from '@line-crm/shared';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { readRestaurantFollowupRows, setRestaurantFollowupRow } from './restaurant-followup-rows.js';
 import { requestRestaurantFollowupApproval } from './restaurant-followup.js';
@@ -42,7 +43,7 @@ describe('停止行とオン時の原子的な作成',()=>{
   expect(pages[0]).toHaveLength(7);expect(count('rt_store_followup_rows')).toBe(7);
   expect(pages[0].every(row=>row.step_id===null&&row.initial_message.length>0)).toBe(true);
   expect(pages[0].find(row=>row.trigger==='reservation_24h')!.default_offset_minutes).toBe(-1440);
-  expect(pages[0].find(row=>row.trigger==='anniversary_before')!.initial_message).toBe('もうすぐお誕生日ですね。お祝いのご用意はいかがですか。');
+  expect(pages[0].find(row=>row.trigger==='anniversary_before')!.initial_message).toBe(restaurantFollowupSampleText('anniversary_before'));
   expect(count('scenario_steps')).toBe(0);expect(count('rt_store_followup_step_bindings')).toBe(0);
  });
  it('飲食の選択で7行を用意し、他業種と後で選ぶ状態には配線しない',async()=>{

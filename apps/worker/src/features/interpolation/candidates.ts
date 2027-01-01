@@ -1,4 +1,4 @@
-import { interpolationDefinitionToken } from '@line-crm/shared';
+import { interpolationDefinitionToken, RESTAURANT_FOLLOWUP_VARIABLES } from '@line-crm/shared';
 import { mapHqInterpolationReferences } from './hq-references.js';
 import { getFriendFieldsForScope, listFormAnswerDefinitions, formAnswerBlocks, evaluateCommonVarRowAt } from '@line-crm/db';
 import { RECIPIENT_RESERVATION_KEYS, formAnswerInterpolationToken, parseFormAnswerInterpolation, isPerRecipientInterpolation, type InterpolationCandidate, type InterpolationCandidatesRequest, type InterpolationCandidatesResponse } from '@line-crm/shared';
@@ -33,6 +33,13 @@ export async function interpolationCandidates(db: D1Database, request: Interpola
     add({id:`${accountId}:reservation:${key}`,token:`{{reservation.${key}}}`,label:reservationLabels[key],category:'reservation',type:key==='guest_count'?'number':key==='meet_url'?'url':key==='reservation_datetime'?'datetime':'text',
       source:{kind:'reservation',accountId},example:key==='guest_count'?'2':key==='reservation_datetime'?'2027年1月1日 10:00':key==='meet_url'?'https://meet.google.com/sample-only':'見本の予約情報',
       disabledReason:!reservationEnabled?{code:'feature_disabled',message:'予約機能が有効な店で選んでください'}:connected?null:{code:'resolver_pending',message:'この送信経路の予約差し込みは接続準備中です'}});
+  }
+  // 来店フォローの3つの送り手すべてで値が入り、空にならない項目だけを選ばせる。
+  if (surface === 'restaurant_followup' && media === 'line' && reservationEnabled) {
+    for (const key of ['restaurant_visit_summary','restaurant_visit_date','restaurant_visit_time'] as const) {
+      const {label,sample}=RESTAURANT_FOLLOWUP_VARIABLES[key];
+      candidates.push({id:`${accountId}:reservation:${key}`,token:`{{var.${key}}}`,label,category:'reservation',type:'text',source:{kind:'reservation',accountId},example:sample,perRecipient:true,disabledReason:null});
+    }
   }
   if (surface !== 'reminder') {
     for (const [format,label,example] of [

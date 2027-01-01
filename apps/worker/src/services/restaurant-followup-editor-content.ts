@@ -1,6 +1,6 @@
-import { restaurantFollowupInitialValues } from './restaurant-followup-rows.js';
+import { restaurantFollowupInitialOffset } from './restaurant-followup-rows.js';
 import { parseReminderVersionSettings,type ReminderVersionRow } from '@line-crm/db';
-import { parseAutomationWait,type RestaurantFollowupEditorContent,type RestaurantFollowupTrigger } from '@line-crm/shared';
+import { initialRestaurantFollowupParts,parseAutomationWait,type RestaurantFollowupEditorContent,type RestaurantFollowupTrigger } from '@line-crm/shared';
 import { parseActions } from '../features/automations/automation-plan/index.js';
 import { parseBroadcastMessageParts } from '../features/broadcasts/broadcast-message-set/index.js';
 
@@ -46,7 +46,7 @@ export function automationFollowupEditorContent(version:{action_config:string;co
   return {timing,messageParts:actions.map(action=>({messageType:String(action.params.messageType),messageContent:String(action.params.content)}))};
  }catch{return null;}
 }
-export async function readLegacyFollowupEditorContents(db:D1Database,storeId:string){
+export async function readLegacyFollowupEditorContents(db:D1Database,storeId:string,reviewUrl:string|null=null){
  const rows=(await db.prepare(`SELECT r.trigger,b.offset_minutes,b.anniversary_time,st.message_type,st.message_content,st.message_bubbles_json
  FROM rt_store_followup_rows r LEFT JOIN rt_store_followup_templates t ON t.store_id=r.store_id
  LEFT JOIN rt_store_followup_step_bindings b ON b.store_id=r.store_id AND b.trigger=r.trigger AND (r.step_id IS NULL OR r.step_id=b.step_id)
@@ -58,12 +58,13 @@ export async function readLegacyFollowupEditorContents(db:D1Database,storeId:str
   if(matches.length!==1)return {trigger,content:null};
   const row=matches[0];
   try{
-   const initial=restaurantFollowupInitialValues(row.trigger);
-   const offset=row.offset_minutes??initial.offset;
+   const offset=row.offset_minutes??restaurantFollowupInitialOffset(row.trigger);
    if(row.trigger==='anniversary_before'&&offset%1440!==0)return {trigger:row.trigger,content:null};
    const timing:RestaurantFollowupEditorContent['timing']=row.trigger==='anniversary_before'?{mode:'time',offsetDays:offset/1440,sendAtTime:row.anniversary_time??'10:00'}:{mode:'countdown',offsetMinutes:offset};
-   const parts=parseBroadcastMessageParts({messageType:row.message_type??'text',messageContent:row.message_content??initial.message,messageBubblesJson:row.message_bubbles_json});
-   return {trigger:row.trigger,content:{timing,messageParts:parts.map(part=>({messageType:part.messageType,messageContent:part.messageContent}))}};
+   // 保存済みの内容はそのまま返す。まだ本文が無い行だけに、新しい初期のカードを入れる。
+   const messageParts=row.message_content===null||row.message_type===null?initialRestaurantFollowupParts(row.trigger,{reviewUrl})
+    :parseBroadcastMessageParts({messageType:row.message_type,messageContent:row.message_content,messageBubblesJson:row.message_bubbles_json}).map(part=>({messageType:part.messageType,messageContent:part.messageContent}));
+   return {trigger:row.trigger,content:{timing,messageParts}};
   }catch{return {trigger:row.trigger,content:null};}
  });
 }

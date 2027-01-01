@@ -9,7 +9,7 @@ import { createBroadcastRetryKey } from '../features/broadcasts/broadcast-retry-
 import { completeOutboundSendStatement,hashOutboundPayload,reserveOutboundSend } from './outbound-idempotency.js';
 import { getSendPermissionForAccount } from './send-entitlements.js';
 import { featureJobCanRun } from './feature-enforcement.js';
-import type { RestaurantBookingContext } from './restaurant-booking-context.js';
+import { restaurantFollowupSample } from './restaurant-followup-sample.js';
 
 /** 任意の友だちは受け取らず、本人か登録済み宛先へ、保存した版の全内容を試す。 */
 export async function testRestaurantFollowupEngine(db:D1Database,input:{storeId:string;trigger:RestaurantFollowupTrigger;expectedTargetVersion:number;staffId:string},dependencies?:{
@@ -26,12 +26,7 @@ export async function testRestaurantFollowupEngine(db:D1Database,input:{storeId:
  const account=await getLineAccountById(db,accountId,dependencies?.credentialEncryptionKey);
  if(!account)throw new Error('REMINDER_LINE_ACCOUNT_NOT_FOUND');
  const client=dependencies?.createClient?.(account.channel_access_token)??new LineClient(account.channel_access_token);
- // 見本の予約と無効な返事を使い、実際の予約・招待・確認の状態は変えない。
- const sample:RestaurantBookingContext={reservation_id:'test',store_id:input.storeId,line_account_id:accountId,friend_id:friend.id,
-  starts_at:'2030-04-01T18:00:00',ends_at:'2030-04-01T20:00:00',guest_count:2,status:'confirmed',departed_at:null,customer_version:0,
-  line_uid:friend.line_user_id,timezone:store.timezone,store_name:store.name,course_name:'見本のコース'};
- const variables={restaurant_going:'test:restaurant_going',restaurant_change:'test:restaurant_change',restaurant_cancel:'test:restaurant_cancel',
-  waitlist_book_url:'https://example.com/?test=reservation',waitlist_decline_url:'https://example.com/?test=decline'};
+ const {sentAt,options}=restaurantFollowupSample(input.trigger,{id:input.storeId,line_account_id:accountId,...store},friend);
  const steps:ReminderStepRow[]=[];
  if(target.engine==='reminder'){
   const settings=JSON.parse((JSON.parse(snapshot.sourceContentJson) as {settings:string}).settings) as ReminderDraftSettings;
@@ -43,8 +38,8 @@ export async function testRestaurantFollowupEngine(db:D1Database,input:{storeId:
   steps.push({id:action.id,reminder_id:targetId,offset_minutes:0,offset_days:null,send_at_time:null,template_id:typeof(action.params.templateId??action.params.template_id)==='string'?String(action.params.templateId??action.params.template_id):null,
    message_type:String(action.params.messageType??'text'),message_content:String(action.params.content??''),created_at:''});
  }
- const built=await Promise.all(steps.map(step=>buildReminderStepMessage(db,step,friend,new Date('2030-04-01T00:00:00Z'),'test_send',{
-  restaurantContext:sample,restaurantVariables:variables,approvedTemplates:snapshot.templates})));
+ const built=await Promise.all(steps.map(step=>buildReminderStepMessage(db,step,friend,sentAt,'test_send',{
+  ...options,approvedTemplates:snapshot.templates})));
  const messages:Message[]=[{type:'text',text:'【テスト送信】予約日時・人数・リンクは見本です。お客さまには送っていません。'},...built.flatMap(item=>item.messages??[item.message])];
  if(messages.length<2)throw new Error('REMINDER_TEST_STEP_NOT_FOUND');
  const resource=followupTestResource(targetId,snapshot),chunkResources:string[]=[];
