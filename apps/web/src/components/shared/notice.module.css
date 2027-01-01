@@ -98,6 +98,7 @@
 
 /* 並べる帯だけは段間が余白を持つ。単独の帯の既定には触れない。 */
 :root .stack { display: flex; flex-direction: column; gap: var(--polish-space-field); min-width: 0; margin-block: var(--polish-space-field); }
+:root .stack[data-notice-stack='flush'] { margin-block: 0; }
 :root .stack > .notice { margin-block: 0; }
 
 @layer components {
