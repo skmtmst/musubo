@@ -149,12 +149,12 @@ describe('共通カードを使う店', () => {
     expect(within(screen.getByRole('region', { name: '前の店のカード' })).getByText('このカードの数を読み込めませんでした')).toBeTruthy()
   })
 
-  it('共通カードの印が無いカードが一覧に混ざっても、書き込む口を呼ばない', async () => {
-    api.cards.mockResolvedValue(ok([card('old'), card('g', { shared: true })]))
-    api.issues.mockResolvedValue(ok({ items: [issue('i1')], nextCursor: null }))
+  it('一覧に共通カードの印が無くても、共通カードの店なら書き込む口を呼ばない', async () => {
+    api.cards.mockResolvedValue(ok([card('old')]))
+    api.leftovers.mockResolvedValue(ok([{ name: 'oldカード', tier: null, issued: issue('o1', { cardId: 'old', status: 'closed', rewardGroups: groups('used', 'available') }) }]))
     render(<StampsTab friendId="one" accountId="a" />)
-    await screen.findByRole('region', { name: 'gカード' })
-    expect(api.issues.mock.calls.map(([id]) => id)).toEqual(['g'])
+    expect(await screen.findAllByRole('region', { name: 'oldカード' })).toHaveLength(1)
+    expect(api.issues).not.toHaveBeenCalled()
     expect(api.current).not.toHaveBeenCalled()
     expect(api.wallet).not.toHaveBeenCalled()
   })

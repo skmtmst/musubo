@@ -181,6 +181,11 @@ describe('前の店のカードに残った特典', () => {
     const { body } = await unchanged(() => leftovers('m1'));
     expect(usable(body)).toEqual(['ノーマル:1:5個の特典', 'ノーマル:1:ゴール']);
     expect(body.data[0].tier).toBe('normal');
+    // お客さまの画面と同じく、特典のあるカードか今の種類のカードが止まっていれば使えない。
+    for (const stopped of [normal, silver]) {
+      f.raw.prepare('UPDATE visit_stamp_cards SET active=(id<>?)').run(stopped);
+      expect((await leftovers('m1')).body.data).toEqual([]);
+    }
   });
 
   it('止めたカードの特典は使えないので返さない。共通カードを使わない店も空', async () => {
