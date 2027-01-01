@@ -71,7 +71,7 @@ test('署名を付けた文を確かめてから、同じ文を送る。入力�
   await waitFor(() => expect(net.reply).toHaveBeenCalledWith('t1', expect.objectContaining({ body: SIGNED })))
 })
 
-test('「署名を付ける」を外した返信には付けない', async () => {
+test('「署名を付ける」がオフの返信には付けない', async () => {
   render(<OpsSupportV8 />)
   fireEvent.click(await screen.findByLabelText('署名を付ける'))
   const dialog = await openConfirm()

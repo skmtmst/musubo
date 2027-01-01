@@ -103,7 +103,7 @@ describe('公開中のメニューを、取り下げずに直す', () => {
     expect((await save(await edit(), { name: '3回目' })).status).toBe(200);
   });
 
-  test('LINE の切り替えに失敗したら、元のメニューも直した内容も残る', async () => {
+  test('LINE の切り替えに失敗したら、元のメニューも編集中の内容も残る', async () => {
     const saved = (await save(await edit(), { name: '新しい案内' })).data;
     failSwitch = true;
     expect((await publish(saved)).success).toBeFalsy();
@@ -114,7 +114,7 @@ describe('公開中のメニューを、取り下げずに直す', () => {
     expect(rows('SELECT id,name FROM rich_menu_groups')).toEqual([{ id: 'menu', name: '新しい案内' }]);
   });
 
-  test('タブを消して公開すると、消したタブの LINE の形も片付ける', async () => {
+  test('タブを減らして公開すると、減らしたタブの LINE の形も片付ける', async () => {
     const copy = await edit();
     const top = { ...copy.pages[0], areas: [copy.pages[0].areas[0]] };
     expect((await publish((await save(copy, { pages: [top] })).data)).status).toBe(200);
@@ -164,7 +164,7 @@ describe('公開中のメニューを、取り下げずに直す', () => {
     expect([...alias.values()]).toEqual(['new-3', 'new-4']);
   });
 
-  test('いまの既定がほかのメニューなら、ボタンを直しただけで既定を奪わない', async () => {
+  test('いまの既定がほかのメニューなら、ボタンの変更だけで既定を奪わない', async () => {
     defaultMenu = 'other';
     expect((await publish((await save(await edit())).data)).status).toBe(200);
     expect(defaultMenu).toBe('other');
@@ -204,7 +204,7 @@ describe('公開中のメニューを、取り下げずに直す', () => {
     expect((await call<Array<{ id: string }>>('GET', '/edit-menu/schedules')).data.map((row) => row.id)).toEqual(['s']);
   });
 
-  test('公開している途中は、直した内容を消せず、保存もできない', async () => {
+  test('公開している途中は、編集中の内容を消せず、保存もできない', async () => {
     const copy = await edit();
     fixture.raw.exec("UPDATE rich_menu_groups SET publishing_owner='x',publishing_expires_at='2999-01-01T00:00:00.000Z' WHERE id='menu'");
     expect((await call('DELETE', '/menu/edit')).status).toBe(409);

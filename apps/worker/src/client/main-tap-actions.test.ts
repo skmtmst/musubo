@@ -29,7 +29,7 @@ test('本人の紐付け完了後、認証とカード指定を保って既存�
   await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/liff/link', expect.anything()));
   expect(mount).not.toHaveBeenCalled();
   complete(new Response(JSON.stringify({ success: true, data: { userId: 'uuid' } })));
-  await vi.waitFor(() => expect(mount).toHaveBeenCalledWith(document.getElementById('app'), { liffId: 'store-id', lineUserId: 'friend', idToken: 'id-token' }));
+  await vi.waitFor(() => expect(mount).toHaveBeenCalledWith(document.getElementById('app'), { liffId: 'store-id', lineUserId: 'friend', idToken: 'id-token', sdk: expect.anything() }));
   expect(new URLSearchParams(window.location.search).get('card')).toBe('chosen');
 });
 test('未フォローの人は友だち追加へ案内し、スタンプ画面を開かない', async () => {

@@ -281,7 +281,7 @@ async function relinkFriends(
 ): Promise<boolean> {
   if (oldIds.length === 0) return true;
   const first = [...shells].sort((a, b) => a.order_index - b.order_index)[0];
-  // 割り当てたタブはそのまま。消したタブを見ていた人だけ、先頭のタブへ移す。
+  // 割り当てたタブはそのまま。無くなったタブを見ていた人だけ、先頭のタブへ移す。
   const sameTab = new Map(shells.flatMap((shell) => shell.old_richmenu_id ? [[shell.old_richmenu_id, shell.new_richmenu_id] as const] : []));
   try {
     const byMenu = new Map<string, string[]>();
@@ -310,13 +310,13 @@ async function handleManualPublish(
   idempotencyKey: string,
   expected?:{version:number;generation:number;pages:Array<{orderIndex:number;imageR2Key:string|null;imageContentType:string|null}>},
 ) {
-  // 公開中のメニューを直した控えなら、元のメニューを、控えの内容で公開し直す。
+  // 公開中のメニューの控えなら、元のメニューを、控えの内容で公開し直す。
   const editedId = editedRichMenuId(requestedId);
   const groupId = editedId ?? requestedId;
   const readTarget = () => editedId ? readRichMenuEditForPublish(c.env.DB, requestedId) : getRichMenuGroupWithPages(c.env.DB, groupId);
   const group = await readTarget();
   if (!group && editedId) {
-    // 公開が済むと控えは消える。返事が届かずに押し直した時は、済んだ結果を返す。
+    // 公開が済むと控えは消える。返事が届かずにもう一度押された時は、済んだ結果を返す。
     const published = await getRichMenuGroupWithPages(c.env.DB, editedId);
     const before = published && await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [published.account_id])
       ? await getRichMenuManualPublishRequest(c.env.DB, published.account_id, idempotencyKey) : null;
@@ -490,7 +490,7 @@ async function handleManualPublish(
     // 実機で見た確認は任意。無くても公開できる。
     // 自前検査のあと、公開する形のまま LINE の検査 API に通す。
     let editApplied = false;
-    // 直した時に消したタブの、LINE に残っている前の形。切り替えた後に片付ける。
+    // 編集で減ったタブの、LINE に残っている前の形。切り替えた後に片付ける。
     const liveGroup = editedId ? await getRichMenuGroupWithPages(c.env.DB, editedId) : null;
     const removedPages = editedId
       ? (liveGroup?.pages ?? []).filter((page) => !latestGroup.pages.some((kept) => kept.id === page.id)) : [];
@@ -564,7 +564,7 @@ async function handleManualPublish(
           oldIds: latestGroup.pages.map((page) => ({ pageId: page.id, orderIndex: page.order_index, lineRichMenuId: page.line_richmenu_id })),
           previousDefaultId: previousDefaultId ?? null,
         };
-        // 先に控えを消す。消した形へ、やり直しが切り替えないようにする。
+        // 先に控えを消す。片付けた形へ、やり直しが切り替えないようにする。
         await clearRichMenuManualPublishShells(c.env.DB, journalId);
         const unrestored = await restorePreSwitchLive(line, groupId, prev);
         const restoredDefault = await restorePreSwitchDefault(line, prev, newShells.map((shell) => shell.newRichMenuId));
@@ -572,7 +572,7 @@ async function handleManualPublish(
         return unrestored.size === 0 && restoredDefault.state !== 'failed';
       };
     }
-    // 前から既定の印が付いていても、いまの既定がほかのメニューなら、直しただけで奪わない（期間公開の途中など）。
+    // 前から既定の印が付いていても、いまの既定がほかのメニューなら、中身の変更だけで奪わない（期間公開の途中など）。
     const keepsOtherDefault = Boolean(liveGroup) && liveGroup?.is_default_for_all === 1 && groupInput.isDefaultForAll
       && typeof previousDefaultId === 'string' && !liveIds.includes(previousDefaultId) && !newShells.some((shell) => shell.newRichMenuId === previousDefaultId);
     await switchRichMenuLive(line, keepsOtherDefault ? { ...groupInput, isDefaultForAll: false } : groupInput, newShells, heartbeat);

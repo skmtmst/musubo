@@ -1,4 +1,4 @@
-> 文書：来店スタンプ（V8）の動き｜区分：今の説明｜最終確認：2026-12-28（日本時間）
+> 文書：来店スタンプ（V8）の動き｜区分：今の説明｜最終確認：2027-01-01（日本時間）
 
 # 来店スタンプ（V8）の動き
 
@@ -12,6 +12,7 @@
 
 ## 呼ぶ口（`lib/visit-stamps-api.ts`・Codex の API-7）
 - 読む：`GET /api/visit-stamps/cards`（権限の範囲の全部の店のカードが返る。画面はその中から、選んでいる店が「押せる店」に入っているカードだけを「この店のカード」にする。下の「この店のカード」）、`GET /api/visit-stamps/notification-settings?accountId`（店ごとの「スタンプが増えたら LINE で知らせる」のオン・オフ・版・見本文面）、`GET /api/visit-stamps/paper-requests?accountId`、`GET /api/visit-stamps/entries?accountId&page&pageSize`（店全体のスタンプ履歴）、`GET /api/visit-stamps/paper-photos/:id?accountId`（紙の写真。非公開なので権限つきで Blob として読む）。名前は `api.friends.list`（店の友だち 200 人）と `api.friends.get`（一覧に無い人だけ）、担当者は `api.staff.list`。
+- お客さまの画面のQRの読み取り：オーナー・管理者がQRコードの欄を開いた時に、`POST /qr-reader` を店ごとに1回だけ送り、LINE側の「QRコードの読み取り」をオンにする。できなくても画面には出さない。お客さまの「スタンプ」の画面は、読み取れる時だけ［QRコードをスキャン］を出し、読めたら今ある2つのQRと同じ押印の画面へ進む。たまる決まりは変えない。
 - 書く：
   - カードがある店：一覧の行を押して開いた窓の［保存する］で、すぐ `PUT /cards/:id`（`expectedVersion` 付き）。変えていなければ送らずに閉じる。ほかの人が先に保存していたら（409）窓を閉じ、比べる・読み直すの知らせを出す。
   - カードがまだ無い店：窓の［保存する］は下書きに入れるだけ。下の帯の［このカードを始める］でまとめて `POST /cards`。帯の［キャンセル］は初めの値に戻す。

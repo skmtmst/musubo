@@ -213,7 +213,7 @@ export function renderHqPublishStep({ areaActionSummary, goToStep, group, host, 
   }
 
 type RenderPublishStepContext = {
-  /** 公開中のメニューを直した時は、すぐの公開だけにする。 */
+  /** 公開中のメニューの変更は、すぐの公開だけにする。 */
   editingPublished?: boolean
   accountId: string | null
   aggregateOnly: boolean

@@ -1,9 +1,10 @@
 'use client'
 
+import { useState } from 'react'
 import { createAreaDrafts, isAreaActionConfigured } from '@/components/rich-menus/action-drafts'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
-import type { RichMenuTemplate } from '@/lib/rich-menu-templates'
-import type { Page } from './create-types'
+import { TEMPLATES, type RichMenuTemplate } from '@/lib/rich-menu-templates'
+import type { Group, Page } from './create-types'
 
 type Areas = Page['areas']
 
@@ -42,4 +43,29 @@ export function RelayoutConfirm({ layout, areas, onApply, onCancel }: {
       onCancel={onCancel}
     />
   )
+}
+
+/** ①の面の分け方。新しく作る時は選ぶだけ。作った後は、いまのボタンの動きを引き継いで区切りだけを変える（大きさが同じで、タブが無い時だけ）。 */
+export function useRelayout({ group, pages, setTemplateKey, setPageAreas }: {
+  group: Group | null
+  pages: Page[]
+  setTemplateKey: (key: string) => void
+  setPageAreas: (pageId: string, areas: Areas) => void
+}) {
+  const [pending, setPending] = useState<RichMenuTemplate | null>(null)
+  const apply = (layout: RichMenuTemplate) => {
+    setPending(null)
+    const page = pages[0]
+    if (!page) return
+    setTemplateKey(layout.key)
+    setPageAreas(page.id, relayoutAreas(page.areas, layout))
+  }
+  const change = (key: string) => {
+    if (!group) { setTemplateKey(key); return }
+    const layout = TEMPLATES.find((item) => item.key === key)
+    if (!layout || layout.size !== group.size || pages.length !== 1) return
+    if (lostButtonNames(pages[0].areas, layout).length > 0) { setPending(layout); return }
+    apply(layout)
+  }
+  return { change, confirm: <RelayoutConfirm layout={pending} areas={pages[0]?.areas ?? []} onApply={apply} onCancel={() => setPending(null)} /> }
 }

@@ -62,7 +62,7 @@ export async function publishMenuNow({ audience, group, confirmedImages, loadChe
       )
       clearPublishPlanDraft(group.id)
       emitGuideSignal('reception.menuPublished', group.accountId)
-      // 直した内容を公開すると控えは消える。元のメニューを読み直す。
+      // 控えの内容を公開すると控えは消える。元のメニューを読み直す。
       void reloadGroup(res.data?.groupId || group.id).catch(cause => setError(describeApiFailure(cause, '読み込み')))
       return true
     } catch (e) {
