@@ -8,8 +8,7 @@ import { setCustomerLiffRuntime, type CustomerLiffRuntime } from './lib/liff-run
 import './index.css';
 
 /** 別URLへの転送を挟まず、同じLIFF認証・店・APIで既存画面を開く。 */
-export function mountVisitStamps(container: HTMLElement, context: { liffId: string; lineUserId: string; idToken: string; sdk?: CustomerLiffRuntime }): void {
-  if (context.sdk) setCustomerLiffRuntime(context.sdk);
+export function mountVisitStamps(container: HTMLElement, context: { liffId: string; lineUserId: string; idToken: string }): void {
   setLiffContext(context);
   document.body.classList.add('sb-active');
   container.innerHTML = '';

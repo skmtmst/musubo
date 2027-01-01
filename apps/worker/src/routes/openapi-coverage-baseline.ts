@@ -602,7 +602,6 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   // V8 integration endpoints.
   'GET /api/visit-stamps/cards',
   'POST /api/visit-stamps/cards',
-  'POST /api/visit-stamps/qr-reader',
   'PUT /api/visit-stamps/cards/{id}',
   'POST /api/visit-stamps/cards/{id}/legacy-corrections/use',
   'POST /api/visit-stamps/cards/{id}/legacy-corrections',

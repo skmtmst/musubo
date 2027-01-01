@@ -131,8 +131,8 @@ export function MilestoneFullNotice() {
  * 今のカード。いま使える特典を先に、その下に前のカードで使える特典（previous）、
  * いちばん下にまだ使えない特典・使い終えた特典を置く。
  */
-export function MilestoneCard({ card, wallet, pick, onPick, previous, action }: {
-  card: VisitStampCard; wallet: VisitStampWallet; pick: MilestonePick | null; onPick: (pick: MilestonePick) => void; previous?: ReactNode; /** カードのすぐ下の操作。 */ action?: ReactNode;
+export function MilestoneCard({ card, wallet, pick, onPick, previous }: {
+  card: VisitStampCard; wallet: VisitStampWallet; pick: MilestonePick | null; onPick: (pick: MilestonePick) => void; previous?: ReactNode;
 }) {
   const progress = wallet.progress ?? 0;
   const groups = wallet.rewardGroups ?? [];
@@ -143,7 +143,6 @@ export function MilestoneCard({ card, wallet, pick, onPick, previous, action }: 
   return (
     <>
       <MilestoneCardFace card={card} wallet={wallet} />
-      {action}
       <p className="flex items-center gap-2 text-[13px] leading-5 text-liff-sub"><Icon name="info" className="h-4 w-4 shrink-0" />{MILESTONE_KEEPS_STAMPS}</p>
       {card.storeNames ? <dl className="flex w-full gap-3 rounded-xl bg-liff-off-bg p-4 text-[13px] leading-5"><dt className="w-14 shrink-0 text-liff-sub">使える店</dt><dd className="min-w-0 flex-1 font-medium text-ink">{card.storeNames.join('・')}</dd></dl> : null}
       {full ? <MilestoneFullNotice /> : null}

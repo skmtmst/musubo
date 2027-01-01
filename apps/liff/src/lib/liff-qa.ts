@@ -51,13 +51,6 @@ const qaLiff = {
   openWindow(_options: { url: string; external?: boolean }): void {
     // 撮影モードでは外部ブラウザを開かない。
   },
-  isApiAvailable(name: string): boolean {
-    return name === 'scanCodeV2';
-  },
-  async scanCodeV2(): Promise<{ value: string | null }> {
-    // カメラは開けないので、撮影の台本が入れた文字を読んだことにする。
-    return { value: (globalThis as { qaScanValue?: string }).qaScanValue ?? null };
-  },
   closeWindow(): void {
     // 撮影モードでは窓を閉じられない。押せることだけ担保する。
   },

@@ -40,7 +40,6 @@ export const stampPaths={
  '/api/hq/visit-stamps/cards/{id}':{get:op('統括の共通カード',{},[],['id']),put:op('統括の共通カードの設定・使う店・店が決めてよい範囲を保存',groupCard,Object.keys(groupCard),['id'])},
  '/api/hq/visit-stamps/cards/{id}/stats':{get:{...op('統括の共通カードの、店ごとの月の数',{},[],['id']),parameters:[{name:'id',in:'path',required:true,schema:string},{name:'month',in:'query',required:true,schema:{type:'string',pattern:'^[0-9]{4}-(0[1-9]|1[0-2])$'}}]}},
  '/api/visit-stamps/group-card':{get:{...op('店が使っている共通カードと、この店だけの決まり。使っていなければnull'),parameters:[{name:'accountId',in:'query',required:true,schema:string}]},put:op('店のたまり方・ボーナス・この店だけの特典を、共通カードの範囲の中で保存',{accountId:string,rules:{type:'object'},expectedVersion:number},['accountId','rules','expectedVersion'])},
- '/api/visit-stamps/qr-reader':{post:op('お客さまの画面でQRコードを読めるよう、LINE側の読み取りの設定をオンにする。済んでいれば何もしない。できない時はenabledがfalse',{accountId:{type:'string'}},['accountId'])},
  '/api/visit-stamps/cards':{get:op('可視店舗の来店スタンプカード'),post:op('来店スタンプカードを作る。requestId（UUID）が同じなら作らずに今の内容と alreadyCreated・sameInput を返す。next があれば次の種類も一緒に作る',{...card,requestId:{type:'string',format:'uuid'},next:{type:'object',properties:card}},Object.keys(card).filter(key=>key!=='rewardRule'))},
  '/api/visit-stamps/cards/{id}/next-tier':{post:op('次の種類のカードを作り、元カードの次のカードにする。元カードの版が違えば何も書かずに409',{card:{type:'object',properties:card},next:{type:'object',properties:card}},['card','next'],['id'])},
  '/api/visit-stamps/cards/{id}':{put:op('来店スタンプカードの設定と押せる店を保存',card,Object.keys(card).filter(key=>key!=='rewardRule'),['id'])},

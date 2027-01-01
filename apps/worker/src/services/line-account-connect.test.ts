@@ -89,7 +89,6 @@ describe('LINEアカウント自動接続', () => {
     expect(result.liffId).toBe('2007123456-auto');
     const update = calls.find((call) => call.url.includes('/liff/v1/apps/2007123456-auto') && call.method === 'PUT');
     expect(update?.body).toContain('https://nen-line-stg.skmtmst.workers.dev?liffId=2007123456-auto');
-    expect(update?.body).toContain('"features":{"qrCode":true}');
   });
 
   it('LIFFが0件の404から初回作成し、次の接続確認で再利用する', async () => {
