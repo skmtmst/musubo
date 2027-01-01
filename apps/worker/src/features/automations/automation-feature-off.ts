@@ -1,4 +1,15 @@
 import { accountFeatureOffExclusionSql, AUTOMATION_FEATURE_OFF_CODE } from '@line-crm/db';
+import { accountFeatureIsEnabled } from '../../services/feature-enforcement.js';
+
+export const FEATURE_OFF_MESSAGE = 'オートメーションがオフの間だったため、送りませんでした';
+
+/**
+ * 出来事を受けた時点で、その店のオートメーションが動いてよいか。
+ * 受けた所で1回だけ読み、後から読み直した設定では上書きしない。読めない時は送らない。
+ */
+export async function automationAcceptsEvent(db: D1Database, accountId: string): Promise<boolean> {
+  try { return await accountFeatureIsEnabled(db, accountId, 'automations'); } catch { return false; }
+}
 
 /** 保存と同じ前提でだけ閉じるための条件。 */
 interface WriteGuard { sql: string; params: unknown[] }
@@ -19,10 +30,10 @@ export function closeFeatureOffRunStatements(db: D1Database, input: {
   const binds = [input.accountId, ...(input.runId ? [input.runId] : []), ...(input.guard?.params ?? [])];
   return [
     db.prepare(`UPDATE automation_run_steps
-        SET status = 'skipped', error_code = ?, error_message = 'オートメーションがオフの間だったため、送りませんでした',
+        SET status = 'skipped', error_code = ?, error_message = ?,
             completed_at = ?, retry_at = NULL, lease_expires_at = NULL
       WHERE status IN ('queued', 'waiting') AND automation_run_id IN (${target})`)
-      .bind(AUTOMATION_FEATURE_OFF_CODE, input.now, ...binds),
+      .bind(AUTOMATION_FEATURE_OFF_CODE, FEATURE_OFF_MESSAGE, input.now, ...binds),
     db.prepare(`UPDATE automation_runs
         SET status = 'skipped_condition', completed_at = ?, resume_at = NULL, lease_expires_at = NULL
       WHERE id IN (${target})`)

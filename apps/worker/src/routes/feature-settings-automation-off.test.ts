@@ -5,6 +5,7 @@ import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { processDueAutomationRuns } from '../features/automations/automation-engine.js';
 import { dispatchAutomationEvent } from '../features/automations/automation-triggers.js';
+import { fireEvent } from '../services/event-bus.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { automations } from './automations.js';
 import { featureSettings } from './feature-settings.js';
@@ -100,6 +101,7 @@ it('閉じられなければオンにもならない', async () => {
   expect((await save('a', { automations: true })).status).toBe(500);
   expect(isOn('a')).toBe(false);
   expect(runs()).toEqual({ queued: 'queued' });
+  expect(f.raw.prepare('SELECT status,error_code FROM automation_run_steps').all()).toEqual([{ status: 'queued', error_code: null }]);
 });
 
 it('ほかの人の保存に負けた時は、何も閉じない', async () => {
@@ -125,4 +127,64 @@ it('もともとオンの店の保存では、待っている実行を閉じな�
   expect(runs()).toEqual({ queued: 'queued' });
   await tick(LATER);
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+/** 条件に合う SQL を最初に実行する直前で、1回だけ割り込む。 */
+function interrupt(match: RegExp, action: () => Promise<void>): D1Database {
+  let done = false;
+  const wrap = (statement: D1PreparedStatement, hit: boolean): D1PreparedStatement => new Proxy(statement, {
+    get(target, key) {
+      const value = Reflect.get(target, key) as unknown;
+      if (typeof value !== 'function') return value;
+      if (key === 'bind') return (...args: unknown[]) => wrap(target.bind(...args), hit);
+      return async (...args: unknown[]) => {
+        if (hit && !done) { done = true; await action(); }
+        return (value as (...input: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+  return new Proxy(f.db, {
+    get(target, key) {
+      if (key === 'prepare') return (sql: string) => wrap(target.prepare(sql), match.test(sql));
+      const value = Reflect.get(target, key) as unknown;
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+const turnOn = async () => { expect((await save('a', { automations: true })).status).toBe(200); };
+const event = (id: string) => ({ lineAccountId: 'a', eventType: 'calendar_booked', sourceEventId: id, friendId: 'f-a', eventData: {} });
+const options = () => ({ now: OFF_DAY, executors: { send_message: send as never } });
+
+it.each([['候補を探す前', /FROM automation_definitions d/], ['実行を作る直前', /INSERT OR IGNORE INTO automation_runs/]])('オフ中に受けた出来事は、%sにオンの保存が終わっても送らない', async (_when, match) => {
+  await dispatchAutomationEvent(interrupt(match, turnOn), event('crossed'), options());
+  expect(isOn('a')).toBe(true);
+  await tick(LATER);
+  expect(send).not.toHaveBeenCalled();
+  expect(runs()).toEqual({ crossed: 'skipped_condition' });
+  expect(f.raw.prepare('SELECT status,error_code FROM automation_run_steps').all()).toEqual([{ status: 'skipped', error_code: 'feature_disabled' }]);
+
+  await dispatchAutomationEvent(f.db, event('after-on'), options());
+  await dispatchAutomationEvent(f.db, event('after-on'), options());
+  await tick(LATER);
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('受けた後のほかの処理を待つ間にオンになっても、受けた時点の判定で送らない', async () => {
+  await fireEvent(interrupt(/FROM friend_scores|scoring_rules|outgoing_webhooks/, turnOn), 'calendar_booked', { friendId: 'f-a', sourceEventId: 'bus', eventData: {} }, undefined, 'a');
+  expect(isOn('a')).toBe(true);
+  expect(runs()).toEqual({ bus: 'skipped_condition' });
+});
+
+it('オンで受けても、送る前にオフになれば送らない', async () => {
+  setAutomations('a', true);
+  await dispatchAutomationEvent(interrupt(/INSERT OR IGNORE INTO automation_runs/, async () => setAutomations('a', false)), event('turned-off'), options());
+  expect(send).not.toHaveBeenCalled();
+  expect(runs()).toEqual({ 'turned-off': 'skipped_condition' });
+});
+
+it('受けた時の設定を読めなければ送らない', async () => {
+  setAutomations('a', true);
+  await dispatchAutomationEvent(interrupt(/FROM account_settings/, async () => { throw new Error('読めない'); }), event('unread'), options());
+  await tick(LATER);
+  expect(send).not.toHaveBeenCalled();
 });
