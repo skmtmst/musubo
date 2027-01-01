@@ -108,7 +108,7 @@ it('途中の読み取り失敗はロックを外し、次回は残りの人だ�
  let failed=false;
  const db={...s.db,prepare(sql:string){if(!failed&&sql.includes('UNION ALL SELECT 1 FROM broadcast_ab_live_recipients')){failed=true;throw new Error('temporary read failure')}return s.db.prepare(sql)}} as D1Database;
  await processQueuedBroadcasts(db,{} as never);expect(failed).toBe(true);expect(line.pushed).toEqual([]);
- const held=await getBroadcastById(s.db,'b');expect(held!.batch_lock_at).toBeNull();expect(held!.batch_offset).toBe(0);
+ const held=await getBroadcastById(s.db,'b');expect(held!.batch_lock_at).toBeNull();expect(s.raw.prepare("SELECT batch_offset FROM broadcasts WHERE id='b'").get()).toEqual({batch_offset:0});
  await processQueuedBroadcasts(s.db,{} as never);await processQueuedBroadcasts(s.db,{} as never);
  expect(line.pushed).toEqual(['U2']);s.raw.close();
 });
@@ -157,7 +157,7 @@ it.each(['missing','read-failure'])('一束送った重複除外は%sから未�
  line.afterSend=()=>{line.afterSend=undefined;trigger=true;if(mode==='missing')s.raw.exec("DELETE FROM tags WHERE id='tag'");};
  const db={...s.db,prepare(sql:string){if(mode==='read-failure'&&trigger&&!failed&&sql.includes('FROM tags t')){failed=true;throw new Error('temporary read failure')}return s.db.prepare(sql)}} as D1Database;
  await processQueuedBroadcasts(db,{} as never);expect(line.pushed).toHaveLength(500);const held=(await getBroadcastById(s.db,'b'))!;
- if(mode==='missing'){expect(held.stopped_at).toBeTruthy();const {resumeBroadcastSending}=await import('@line-crm/db');expect(await resumeBroadcastSending(s.db,{id:'b',expectedVersion:held.lock_version,targetTagId:'repair'})).toBe(1);}
+ if(mode==='missing'){expect(held.stopped_at).toBeTruthy();const {resumeBroadcastSending}=await import('@line-crm/db');expect(await resumeBroadcastSending(s.db,{id:'b',expectedVersion:held.lock_version??1,targetTagId:'repair'})).toBe(1);}
  else{expect(failed).toBe(true);expect(held.stopped_at).toBeNull();expect(held.batch_lock_at).toBeNull();}
  await processQueuedBroadcasts(db,{} as never);await processQueuedBroadcasts(db,{} as never);
  expect(line.pushed).toHaveLength(501);expect(new Set(line.pushed).size).toBe(501);s.raw.close();
