@@ -516,7 +516,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
                 {careCount > 0 ? <span className={rail.count}><ErrorCountBadge count={careCount} name={`確認が要るもの ${careCount}件`} /></span> : null}
               </> : storeDevice ? (
                 <IconButton variant="plain" aria-label="今日の確認を畳む" aria-expanded={!sideFolded} aria-controls={sideId} onClick={toggleSide}><ChevronRight size={18} aria-hidden="true" /></IconButton>
-              ) : <DisclosureToggle open={!sideFolded} controls={sideId} onToggle={toggleSide} subject="今日の確認" />}
+              ) : <DisclosureToggle open={!sideFolded} controls={sideId} onToggle={toggleSide} subject="今日の確認" foldTo={canSideRail ? 'right' : 'up'} />}
             </div>
             <div id={sideId} hidden={sideFolded}>
               <DisclosureItem title="次の予約" summary={nextSummary} empty={!next} open={sideOpen('next')} onOpenChange={value => setSideOpen('next', value)}>
