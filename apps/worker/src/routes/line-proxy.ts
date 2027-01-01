@@ -611,8 +611,9 @@ function proxyHandler(prefix: string, upstreamBase: string, logSends: boolean) {
       if (Array.isArray(payload?.messages)) {
         const messages = await filterCouponDelivery(c.env.DB, { accountId: caller.lineAccountId, path, messages: payload.messages, deliveryId: retryKey });
         if (payload.messages.length && !messages.length) return c.json({ code: 'COUPON_NOT_DELIVERABLE', message: COUPON_DELIVERY_MESSAGE }, 422);
-        // 画面の設定のためだけの項目は、LINEへ出す所で除く。
-        if (messages !== payload.messages || rawBody.includes('"tapExtras"')) rawBody = JSON.stringify({ ...payload, messages: stripTapExtras(messages) });
+        // 画面の設定のためだけの項目は、LINEへ出す所で除く。変わらない時は、届いた本文をそのまま渡す。
+        const cleaned = stripTapExtras(messages);
+        if (messages !== payload.messages || JSON.stringify(cleaned) !== JSON.stringify(messages)) rawBody = JSON.stringify({ ...payload, messages: cleaned });
       }
     }
 

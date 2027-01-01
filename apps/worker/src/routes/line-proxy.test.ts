@@ -344,6 +344,15 @@ describe('auth', () => {
     expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({ to: USER_A, messages: [message({})], notificationDisabled: true });
   });
 
+  test.each([
+    ['別の書き方の項目名', String.raw`{"to":"${USER_A}","messages":[{"type":"text","text":"案内","\u0074apExtras":{"tagIds":["t"]}}]}`, JSON.stringify({ to: USER_A, messages: [{ type: 'text', text: '案内' }] })],
+    ['除く物が無い本文', String.raw`{ "to": "${USER_A}", "messages": [ { "type": "text", "text": "\u6848内 \"tapExtras\"" } ] }`, null],
+  ])('除く物がある時だけ本文を作り直す：%s', async (_name, raw, expected) => {
+    const res = await setupApp().request('http://worker.test/line-api/v2/bot/message/push', { method: 'POST', headers: { Authorization: 'Bearer acc-token', 'Content-Type': 'application/json' }, body: raw }, env(fakeDb().db));
+    expect(res.status).toBe(200);
+    expect(fetchMock.mock.calls[0][1].body).toBe(expected ?? raw);
+  });
+
   test('no Authorization header → 401, upstream not called', async () => {
     const { db } = fakeDb();
     const res = await setupApp().request(pushRequest(null), {}, env(db));
