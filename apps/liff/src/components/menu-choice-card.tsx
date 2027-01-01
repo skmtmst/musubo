@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import Button from './ui/button/index.js';
 import Icon from './ui/icon.js';
 import styles from './menu-choice-card.module.css';
@@ -39,6 +39,7 @@ export default function MenuChoiceCard({
   onShowDetail?: () => void;
 }) {
   // 読めなかった写真だけ外す。新しい URL が来たら、その URL でもう一度出す。
+  const nameId = useId();
   const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
   const photo = photoUrl && photoUrl !== failedPhoto ? photoUrl : null;
   const hasMinutes = typeof durationMinutes === 'number';
@@ -57,7 +58,7 @@ export default function MenuChoiceCard({
             : <span aria-hidden="true">写真なし</span>}
         </span>
         <span className="min-w-0 flex-1">
-          <span data-choice-name="" className={styles.name} title={name}>{name}</span>
+          <span id={nameId} data-choice-name="" className={styles.name} title={name}>{name}</span>
           {hasMinutes || hasPrice ? <span data-choice-meta="" className={styles.meta}>
             {hasMinutes ? <span className={styles.metaPart}>{durationMinutes}分{hasPrice ? '・' : ''}</span> : null}
             {hasPrice ? <span className={styles.metaPart}>{priceText}</span> : null}
@@ -71,7 +72,7 @@ export default function MenuChoiceCard({
     return (
       <div className={styles.withDetail}>
         {option}
-        <Button variant="text" className={`absolute ${styles.detailButton}`} aria-haspopup="dialog" aria-label={`${name}の詳細を見る`}
+        <Button variant="text" className={`absolute ${styles.detailButton}`} aria-haspopup="dialog" aria-describedby={nameId}
           disabled={disabled} onClick={onShowDetail}>
           詳しく見る<Icon name="chevron-right" className="h-4 w-4" />
         </Button>

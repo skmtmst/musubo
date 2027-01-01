@@ -156,6 +156,8 @@ describe('料理メニュー LIFF', () => {
     vi.mocked(restaurantBookingApi.menu).mockResolvedValue({ ...menu, items: [course] });
     open();
     const opener = await screen.findByRole('button', { name: /詳細を見る/ });
+    // 前の試験で窓を片づけた時の「戻る」待ちを使い切り、この窓への戻るだけを見る。
+    fireEvent(window, new PopStateEvent('popstate', { state: null }));
     fireEvent.click(opener);
     window.history.replaceState(null, '', window.location.href);
     fireEvent(window, new PopStateEvent('popstate', { state: null }));

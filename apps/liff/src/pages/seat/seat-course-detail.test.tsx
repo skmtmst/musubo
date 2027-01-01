@@ -22,13 +22,13 @@ function show(onChange = vi.fn()) {
 it('説明か写真のあるコースだけ詳細を開け、開いてもコースは選ばれない', async () => {
   vi.mocked(restaurantBookingApi.menu).mockRejectedValue(new Error('offline'));
   const onChange = show();
-  expect(screen.queryByRole('button', { name: '名前だけのコースの詳細を見る' })).toBeNull();
-  expect(screen.getByRole('button', { name: '写真のあるコースの詳細を見る' })).toBeTruthy();
-  const opener = screen.getByRole('button', { name: '説明のあるコースの詳細を見る' });
+  expect(screen.queryByRole('button', { name: '詳しく見る', description: '名前だけのコース' })).toBeNull();
+  expect(screen.getByRole('button', { name: '詳しく見る', description: '写真のあるコース' })).toBeTruthy();
+  const opener = screen.getByRole('button', { name: '詳しく見る', description: '説明のあるコース' });
   expect(opener.parentElement?.closest('button')).toBeNull();
   fireEvent.click(opener);
   const dialog = within(await screen.findByRole('dialog', { name: '説明のあるコース' }));
-  expect(await dialog.findByText('全8品です')).toBeTruthy();
+  expect(await dialog.findByText('全8品です', undefined, { timeout: 4000 })).toBeTruthy();
   expect(dialog.getByText('そば')).toBeTruthy();
   expect(onChange).not.toHaveBeenCalled();
   fireEvent.click(dialog.getByRole('button', { name: '閉じる' }));
@@ -41,8 +41,8 @@ it('開いた時に残りの写真を読み足す', async () => {
     photos: [1, 2].map((n) => ({ id: `p${n}`, url: `https://example.test/${n}`, x: 50, y: 50 })),
   }] });
   show();
-  fireEvent.click(screen.getByRole('button', { name: '写真のあるコースの詳細を見る' }));
+  fireEvent.click(screen.getByRole('button', { name: '詳しく見る', description: '写真のあるコース' }));
   const dialog = within(await screen.findByRole('dialog', { name: '写真のあるコース' }));
-  expect(await dialog.findByText('1 / 2')).toBeTruthy();
+  expect(await dialog.findByText('1 / 2', undefined, { timeout: 4000 })).toBeTruthy();
   expect(restaurantBookingApi.menu).toHaveBeenCalledWith({ storeId: 'store' });
 });

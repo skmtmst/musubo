@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { DEFAULT_CUSTOMER_LOOK, MENU_PREVIEW_CONFIG, PREVIEW_CONFIG, type MenuPreviewConfig } from '@line-crm/shared';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { setLiffContext } from '../src/lib/liff-auth.js';
 import { MenuPreview } from './menu.js';
@@ -28,7 +28,7 @@ it('入力を変えるとその場で変わり、詳細を開いても管理画�
   expect(onView).toHaveBeenLastCalledWith('detail');
   view.rerender(<MenuPreview config={edit({ name: '直したコース', description: '全8品' }, 'detail')} onView={onView} />);
   expect(screen.getByRole('dialog', { name: '直したコース' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '閉じる' }));
   expect(onView).toHaveBeenLastCalledWith('list');
   expect(push).not.toHaveBeenCalled();
   push.mockRestore();
