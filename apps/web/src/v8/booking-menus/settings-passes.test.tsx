@@ -84,3 +84,18 @@ it('飲食店以外の業種（サロンなど）では題「予約設定」・�
   expect(screen.getByRole('tab', { name: '回数券・月謝' }).getAttribute('aria-selected')).toBe('true')
   expect(await screen.findByText('まだ回数券・月謝がありません')).toBeTruthy()
 })
+
+it.each(['salon', 'restaurant'] as const)('%s：一覧の型で出し、作るボタンは見出しの右ではなく探す欄の左に置く', async (style) => {
+  state.query = 'tab=passes'
+  state.accountStyle = style
+  const { container } = render(<Settings accountId={`acc-layout-${style}`} />)
+  await screen.findByText('まだ回数券・月謝がありません')
+
+  expect(container.querySelector('[data-page-template]')!.getAttribute('data-page-template')).toBe('list')
+  const heading = container.querySelector('[data-template-region="heading"]')!
+  expect(heading.querySelector('a[href="/booking/passes/new"]')).toBeNull()
+  const toolbar = container.querySelector('[data-template-region="toolbar"]')!
+  const create = toolbar.querySelector('a[href="/booking/passes/new"]')!
+  const search = toolbar.querySelector('input')!
+  expect(Boolean(create.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
+})
