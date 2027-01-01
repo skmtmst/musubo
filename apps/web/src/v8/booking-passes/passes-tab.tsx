@@ -15,7 +15,7 @@ import EmptyList from '@/components/shared/empty-list'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
-import Notice, { NoticeStack } from '@/components/shared/notice'
+import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
 import PageSizeSelect from '@/components/shared/page-size-select'
 import { RowMenu } from '@/components/shared/row-actions'
@@ -288,11 +288,12 @@ export default function PassesTabV8({ accountId, canEdit, heading = { title: '�
   )
 
   return (
-    <SaveErrorScope errors={errors}><ListPage skeleton {...heading} stats={stats}
-      notice={<NoticeStack flush>
+    <SaveErrorScope errors={errors}><ListPage skeleton {...heading}
+      stats={<>
         <Notice tone="info" message={`回数券・月謝は、お客さまごとに入れます（店頭で売った物・紙の回数券の引き継ぎは、友だちの詳細の「${FRIEND_PASSES_TAB_LABEL}」タブから）。`} />
         {notice ? <Notice tone="danger" message={notice} /> : null}
-      </NoticeStack>}
+        {stats}
+      </>}
       toolbar={toolbar}
       pagination={status === 'ready' && total > 0 ? <Pagination page={page} pageCount={pageCount} onPageChange={setPage} range={{ total, first, last }} /> : null}
       overlays={<>
