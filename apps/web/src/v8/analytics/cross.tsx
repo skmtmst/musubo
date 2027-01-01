@@ -533,7 +533,7 @@ export default function CrossV8({
             {picked && canManage ? <>
               <span><Button variant="secondary" widthReserve="idle" disabled={audienceBusy !== null} onClick={() => requestUnsavedAction(() => void openAudience('friends'))} busy={audienceBusy === 'friends'} busyLabel="処理中…"><Users size={16} aria-hidden="true" />対象者を開く</Button></span>
               <span><Button variant="secondary" widthReserve="idle" disabled={audienceBusy !== null} onClick={() => requestUnsavedAction(() => void openAudience('broadcast'))} busy={audienceBusy === 'broadcast'} busyLabel="処理中…"><Send size={16} aria-hidden="true" />この対象者へ配信を作る</Button></span>
-            </> : picked ? <p className={styles.caption}>結果の保存と対象者づくりは、統括・管理者だけが行えます。</p> : null}
+            </> : picked ? <p className={styles.caption}>結果の保存と対象者づくりは、オーナー・管理者だけが行えます。</p> : null}
             {readings.length > 0 ? <>
               <h3 className={styles.compareTitle}>この表から読めること</h3>
               {readings.map((reading) => <p key={reading} className={styles.observation}>{`・${reading}`}</p>)}

@@ -130,7 +130,7 @@ it('閲覧者の期間操作は残し、分析保存は表示しない', async (
   expect(screen.queryByText('マスを押すと、その人たちを抽出できます')).toBeNull()
   expect(screen.queryByRole('button', { name: 'この分析を保存' })).toBeNull()
   expect(screen.queryByRole('button', { name: '対象者を開く' })).toBeNull()
-  expect(screen.getByText('結果の保存と対象者づくりは、統括・管理者だけが行えます。')).toBeTruthy()
+  expect(screen.getByText('結果の保存と対象者づくりは、オーナー・管理者だけが行えます。')).toBeTruthy()
 })
 
 it('友だち情報欄がないときは実際の項目作成へ案内し、集計を勝手に始めない', async () => {
