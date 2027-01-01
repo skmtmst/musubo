@@ -31,7 +31,7 @@ import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
 import { RowMenu } from '@/components/shared/row-actions'
 import StatusBadge from '@/components/shared/status-badge'
-import { ListLeadCell, ListLeadTh } from '@/components/shared/list-lead'
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
 import { useListBulk } from '@/components/shared/use-list-bulk'
 import { bulkFailureReason } from '@/components/shared/bulk-run-dialog'
 import { DataTable, NameCell, RowNameLink, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
@@ -41,6 +41,7 @@ import TruncatedText from '@/components/shared/truncated-text'
 import { ListPage } from '@/components/templates'
 import { api, type BroadcastAssetKind, type BroadcastMessageAsset } from '@/lib/api'
 import { formatNumber, formatDateTime } from '@/lib/format'
+import listStyles from './list.module.css'
 import { withCreateFolder } from './folder-handoff'
 import { KIND_CARDS, excerptOf, type Template } from './list-model'
 import { useListNavigationRouter } from '@/components/shared/list-navigation'
@@ -327,7 +328,8 @@ function assetDescription(item: BroadcastMessageAsset): string {
 }
 
 function AssetTable({ items, label, canMutate, lockedReason, onEdit, onDelete, bulk }: AssetTableProps & { bulk: ReturnType<typeof useListBulk<BroadcastMessageAsset>> }) {
-  return <DataTable aria-label={`${label}一覧`} columnWeights={[4, 4, 2, 3, 1]}>
+  return <DataTable aria-label={`${label}一覧`}>
+    <colgroup><ListLeadCol /><col /><col /><col className={listStyles.colPublish} /><col className={listStyles.colUpdated} /><col className={listStyles.colMenu} /></colgroup>
     <thead><TableHeadRow><ListLeadTh selection={bulk.pageSelection} /><Th>{label}</Th><Th>内容</Th><Th>公開</Th><Th>更新</Th>
       <Th columnKind="menu" aria-label="操作" /></TableHeadRow></thead>
     <tbody>{items.map(item => {
