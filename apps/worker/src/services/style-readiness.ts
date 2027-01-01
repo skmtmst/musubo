@@ -1,3 +1,4 @@
+import { RICH_MENU_NOT_EDIT_SQL } from '@line-crm/db/src/rich-menus/edit-mark.js';
 import { validateStampSettings } from './visit-stamps.js';
 
 import type { VisitStampSettings } from '@line-crm/shared';
@@ -104,7 +105,7 @@ export async function styleWarnings(db: D1Database, account: string, savedProfil
   const areas = (
     await db
       .prepare(
-        `SELECT a.id,a.label,a.intent,a.action_data,a.template_id,a.form_id,g.id groupId FROM rich_menu_areas a JOIN rich_menu_pages p ON p.id=a.page_id JOIN rich_menu_groups g ON g.id=p.group_id WHERE g.account_id=?`,
+        `SELECT a.id,a.label,a.intent,a.action_data,a.template_id,a.form_id,g.id groupId FROM rich_menu_areas a JOIN rich_menu_pages p ON p.id=a.page_id JOIN rich_menu_groups g ON g.id=p.group_id WHERE g.account_id=? AND ${RICH_MENU_NOT_EDIT_SQL('g.id')}`,
       )
       .bind(account)
       .all<{

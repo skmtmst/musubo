@@ -1,3 +1,4 @@
+import { RICH_MENU_NOT_EDIT_SQL } from '@line-crm/db/src/rich-menus/edit-mark.js';
 import { normalizeScopedTagName } from '@line-crm/db';
 import { requireTargetAccounts, HqTemplateError } from './distribution.js';
 import { parseRichMenuTemplateDefinition, richMenuReferences } from './rich-menu.js';
@@ -69,7 +70,7 @@ export async function previewRichMenu(db: D1Database, authority: HqTemplateAutho
   }
   const stores = [];
   for (const account of accounts) {
-    const menus = (await db.prepare(`SELECT g.id,g.name,g.status,CASE WHEN g.status='draft' AND g.publishing_owner IS NULL AND g.publishing_at IS NULL AND g.publishing_expires_at IS NULL AND NOT EXISTS(SELECT 1 FROM rich_menu_pages p WHERE p.group_id=g.id AND p.line_richmenu_id IS NOT NULL) THEN 1 ELSE 0 END can_overwrite FROM rich_menu_groups g WHERE g.account_id=? AND g.name=? ORDER BY g.id`).bind(account.id,name).all<{id:string;name:string;status:string;can_overwrite:number}>()).results;
+    const menus = (await db.prepare(`SELECT g.id,g.name,g.status,CASE WHEN g.status='draft' AND g.publishing_owner IS NULL AND g.publishing_at IS NULL AND g.publishing_expires_at IS NULL AND NOT EXISTS(SELECT 1 FROM rich_menu_pages p WHERE p.group_id=g.id AND p.line_richmenu_id IS NOT NULL) THEN 1 ELSE 0 END can_overwrite FROM rich_menu_groups g WHERE g.account_id=? AND g.name=? AND ${RICH_MENU_NOT_EDIT_SQL('g.id')} ORDER BY g.id`).bind(account.id,name).all<{id:string;name:string;status:string;can_overwrite:number}>()).results;
     stores.push({accountId:account.id,accountName:account.name,sameNameMenus:menus,canOverwrite:menus.length === 1 && menus[0].can_overwrite === 1,missingReferences:references.filter(ref => ref.accounts.find(row => row.accountId === account.id)?.status !== 'available').map(ref => ({kind:ref.kind,sourceId:ref.sourceId,name:ref.name}))});
   }
   const images = [];

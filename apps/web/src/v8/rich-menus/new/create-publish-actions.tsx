@@ -18,7 +18,7 @@ type PublishMenuNowContext = {
   group: Group | null
   confirmedImages: Array<{orderIndex:number;imageR2Key:string|null;imageContentType:string|null}>
   loadChecks: () => Promise<void>
-  persistDraft: () => Promise<void>
+  persistDraft: () => Promise<string | void>
   publishAttempt: RefObject<ManualPublishAttempt>
   publishing: boolean
   reloadGroup: (groupId: string) => Promise<void>
@@ -62,7 +62,8 @@ export async function publishMenuNow({ audience, group, confirmedImages, loadChe
       )
       clearPublishPlanDraft(group.id)
       emitGuideSignal('reception.menuPublished', group.accountId)
-      void reloadGroup(group.id).catch(cause => setError(describeApiFailure(cause, '読み込み')))
+      // 直した内容を公開すると控えは消える。元のメニューを読み直す。
+      void reloadGroup(res.data?.groupId || group.id).catch(cause => setError(describeApiFailure(cause, '読み込み')))
       return true
     } catch (e) {
       if(e instanceof ApiError&&e.code==='RICH_MENU_PUBLISH_CHANGED')publishAttempt.current.succeed()

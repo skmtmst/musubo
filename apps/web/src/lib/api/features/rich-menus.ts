@@ -51,6 +51,10 @@ export const richMenusMethods = {
         defaultPageId: string | null;
         isDefaultForAll: boolean;
         status: 'draft' | 'published';
+        /** 公開中のメニューを直している途中の控えなら、元のメニューの番号。 */
+        editsGroupId?: string | null;
+        /** 直している途中の控えの番号。無ければ null。 */
+        editId?: string | null;
         publishingAt: string | null;
         publicationGeneration?: number;
         confirmationRevision?: number;
@@ -207,8 +211,14 @@ export const richMenusMethods = {
     delete: (groupId: string, expectedVersion?: number) =>
       fetchApi<ApiResponse<null>>(`/api/rich-menu-groups/${groupId}${expectedVersion === undefined ? '' : `?expectedVersion=${expectedVersion}`}`, { method: 'DELETE' }),
 
+    /** 公開中のメニューを直し始める。控えを返す（LINE に出ている形は変わらない）。 */
+    openEdit: (groupId: string) =>
+      fetchApi<ApiResponse<unknown>>(`/api/rich-menu-groups/${encodeURIComponent(groupId)}/edit`, { method: 'POST', body: '{}' }),
+    /** 直している内容をやめて、公開中の内容に戻す。 */
+    discardEdit: (groupId: string) =>
+      fetchApi<ApiResponse<{ discarded: boolean }>>(`/api/rich-menu-groups/${encodeURIComponent(groupId)}/edit`, { method: 'DELETE' }),
     publish: (groupId: string, idempotencyKey: string, confirmation?:{expectedVersion:number;expectedPublishGeneration:number;expectedImages:Array<{orderIndex:number;imageR2Key:string|null;imageContentType:string|null}>}) =>
-      fetchApi<ApiResponse<{ pages: Array<{ pageId: string; newRichMenuId: string }> }>>(
+      fetchApi<ApiResponse<{ groupId?: string; pages: Array<{ pageId: string; newRichMenuId: string }> }>>(
         `/api/rich-menu-groups/${groupId}/publish`,
         { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey },...(confirmation?{body:JSON.stringify(confirmation)}:{}) },
       ),

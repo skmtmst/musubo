@@ -34,6 +34,8 @@ import StatusBadge from '@/components/shared/status-badge'
 import { notifySaved } from '@/components/shared/toast'
 
 type Group = {
+  /** まだ公開していない変更（控え）の番号。 */
+  editId?: string | null
   id: string
   accountId: string
   name: string
@@ -455,6 +457,7 @@ export default function RichMenuDetailV8({ groupId }: { groupId: string }) {
                   </p>
                 </Notice>
             ) : null}
+            {group.editId ? <Notice tone="warn" heading="まだ公開していない変更があります" action={canOperate ? <Button variant="primary" href={`/rich-menus/edit?id=${encodeURIComponent(group.id)}&step=shape`}>続きを編集する</Button> : undefined}>お客さまの画面には、まだ出ていません。</Notice> : null}
             {notice ? <p className={styles.notice} role="status">{notice}</p> : null}
             {actionError ? <Notice tone="danger" >{actionError}</Notice> : null}
 

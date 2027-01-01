@@ -106,6 +106,7 @@ CalendarClock,
 Send
 } from 'lucide-react'
 import { useCallback,useEffect,useRef,useState } from 'react'
+import { openWorkingCopy } from './create-working-copy'
 import { describeMenuAudience,describeMenuSummary,isGroupResponse,mediaToFile,parseStoredCondition,projectAreaForDraft } from './create-draft'
 import styles from '../../../app/rich-menus/new/create-v8.module.css'
 
@@ -198,6 +199,9 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   const [checksLoading, setChecksLoading] = useState(false)
   const [checksError, setChecksError] = useState(false)
   const [validating, setValidating] = useState(false)
+  const [discardOpen, setDiscardOpen] = useState(false)
+  const [discardBusy, setDiscardBusy] = useState(false)
+  const [discardError, setDiscardError] = useState('')
   const [restoreMenus, setRestoreMenus] = useState<Array<{ id: string; name: string; folderId?: string | null }>>([])
 
   /* 候補・他メニュー・権限 */
@@ -500,7 +504,9 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
         setEditLoad('missing')
         return
       }
-      hydrate(res.data)
+      // 直している途中の控えがあれば、その続きを開く。
+      const copy = res.data.editId ? await api.richMenuGroups.get(res.data.editId) : null
+      hydrate(copy?.success && isGroupResponse(copy.data) ? copy.data : res.data)
       setEditForbiddenError(null)
       setEditLoad('ready')
     } catch (caught) {
@@ -611,7 +617,23 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   function createDraft(): Promise<boolean> { return createMenuDraft({ accountId, audience, chatBarText, defaultOpen, folderId, host, hostSeedFromShape, hydrate, name, pendingImages, reloadGroup, saveErrors, setError, setPendingImages, size, tabCount, tabNameAt, targetingCondition, targetingPriority, templateKey, validateBasics }) }
 
   /** 作成後の保存（PATCH）。 */
-  function persistDraft(): Promise<void> { return persistMenuDraft({ accountId, audience, chatBarText, defaultOpen, folderId, group, host, name, pages, targetingCondition, targetingPriority }) }
+  async function persistDraft(): Promise<string | void> {
+    const target = await editable()
+    await persistMenuDraft({ accountId, audience, chatBarText, defaultOpen, folderId, group: target.group, host, name, pages: target.pages, targetingCondition, targetingPriority })
+    return target.group?.id
+  }
+
+  /** 公開中のメニューなら、直すための控えを先に作り、入力中の内容を控えの番号へ付け替える。 */
+  async function editable(): Promise<{ group: Group | null; pages: Page[] }> {
+    if (host || !group || group.status !== 'published') return { group, pages }
+    const copy = await openWorkingCopy(group, pages)
+    setGroup(copy.group)
+    setPages(copy.pages)
+    setActivePageId((id) => id && copy.rename(id))
+    setSelectedAreaId((id) => id && copy.rename(id))
+    setBaselineSignature(copy.signature)
+    return copy
+  }
 
   /** 保存して読み直す。戻り値は成否。 */
   function saveDraft(): Promise<boolean> {
@@ -755,11 +777,14 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
       return
     }
     try {
-      if(!Number.isSafeInteger(group.publishingGeneration))throw new Error('画像の版を確認できません。読み直してください。')
-      const res = await api.richMenuGroups.uploadImage(group.id, pageId, file,group.publishingGeneration)
-      if(res.data.publishingGeneration!==group.publishingGeneration+1)throw new Error('画像の版を確認できません。読み直してください。')
-      setGroup(current=>current&&current.id===group.id&&current.publishingGeneration===group.publishingGeneration?{...current,publishingGeneration:res.data.publishingGeneration!}:current)
-      updatePage(pageId, {
+      const target = await editable()
+      const menu = target.group!
+      const targetPageId = target.pages[pages.findIndex((page) => page.id === pageId)]?.id ?? pageId
+      if(!Number.isSafeInteger(menu.publishingGeneration))throw new Error('画像の版を確認できません。読み直してください。')
+      const res = await api.richMenuGroups.uploadImage(menu.id, targetPageId, file,menu.publishingGeneration)
+      if(res.data.publishingGeneration!==menu.publishingGeneration+1)throw new Error('画像の版を確認できません。読み直してください。')
+      setGroup(current=>current&&current.id===menu.id&&current.publishingGeneration===menu.publishingGeneration?{...current,publishingGeneration:res.data.publishingGeneration!}:current)
+      updatePage(targetPageId, {
         imageR2Key: res.data.imageR2Key,
         imageContentType: res.data.imageContentType,
       })
@@ -944,6 +969,24 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   useEffect(() => {
     if (step === 'publish' && group && !host) void loadChecks()
   }, [step, group, loadChecks, host])
+
+  /* 公開中のメニューの手順④へ直接来た時も、入力した変更を先に保存する（「次へ」と同じ）。 */
+  const savesBeforePublish = step === 'publish' && !host && group?.status === 'published' && canOperate && !saving
+  useEffect(() => {
+    if (savesBeforePublish && draftSignature() !== baselineSignature) void saveDraft()
+    // 手順④に入った時に一度だけ。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step])
+
+  /* musuboの確かめが通ったら、LINEの確かめも続けて行う。内容が変わった時は、確かめ直す。 */
+  const lineChecked = useRef('')
+  const lineCheckKey = step === 'publish' && !host && canOperate && group && checks?.self.state === 'ok' ? `${group.id}:${group.version}:${group.publishingGeneration}` : ''
+  useEffect(() => {
+    if (!lineCheckKey || lineChecked.current === lineCheckKey) return
+    lineChecked.current = lineCheckKey
+    void validateWithLine()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lineCheckKey])
 
   // 「終わりを決める」の戻し先候補：公開中のほかのメニュー。
   useEffect(() => {
@@ -1200,6 +1243,28 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     return intentLabelOf(area)
   }
 
+  /* 公開中のメニューを直しているか（まだ控えが無い時も含む）。 */
+  const editingPublished = !host && Boolean(group) && (group?.status === 'published' || Boolean(group?.editsGroupId)) && !done
+
+  /** 直した内容を消して、公開中の内容を開き直す。 */
+  async function discardEdit() {
+    if (!group?.editsGroupId || discardBusy) return
+    setDiscardBusy(true)
+    setDiscardError('')
+    try {
+      const res = await api.richMenuGroups.discardEdit(group.editsGroupId)
+      if (!res.success) throw new Error(res.error)
+      await reloadGroup(group.editsGroupId)
+      setDiscardOpen(false)
+      setError(null)
+      setNotice('公開中の内容に戻しました。')
+    } catch {
+      setDiscardError('変更を消せませんでした。しばらくおいてから、もう一度お試しください。')
+    } finally {
+      setDiscardBusy(false)
+    }
+  }
+
   /* ---------- 手順ごとの中身 ---------- */
 
   const stepIndex = STEP_KEYS.indexOf(step)
@@ -1218,9 +1283,9 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   }))
 
   const headNote =
-    step === 'shape'
+    step === 'shape' && !editingPublished
       ? host ? 'いまは下書きとして作ります。最後の「配る」で選んだアカウントへ届けます。' : 'いまは下書きとして作ります。最後の「公開」で LINE に出します。'
-      : `名前：${name || emptyValue('unconfigured')}・いまは下書きです`
+      : `名前：${name || emptyValue('unconfigured')}・${editingPublished ? '公開中のメニューを直しています' : 'いまは下書きです'}`
   const conditionHelp = audience === 'targeted' && conditionEmpty
     ? '条件が空のままだと、公開しても誰にも出ません。条件を1つ以上足してください。'
     : ''
@@ -1321,11 +1386,12 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
                     disabled={
                       busy ||
                       !canOperate ||
+                      group?.status === 'published' ||
                       !publishSizeKnown ||
                       (checks !== null && publishPlan.mode === 'now' && !checksAllOk) ||
                       (checks !== null && publishPlan.mode !== 'now' && !scheduleGateOk)
                     }
-                    title={!canOperate ? '公開する権限がありません' : busy ? '処理が終わるまでお待ちください' : !publishSizeKnown ? 'メニューのサイズを確認できないため公開できません。画面を読み直すか新しく作り直してください' : checks !== null && publishPlan.mode === 'now' && !checksAllOk ? '公開前の確認で未完了の項目があります。確認結果を直してください' : checks !== null && publishPlan.mode !== 'now' && !scheduleGateOk ? '予約公開の確認に通っていません。確認結果を直してください' : undefined}
+                    title={!canOperate ? '公開する権限がありません' : group?.status === 'published' ? '公開中の内容から変えた所がありません' : busy ? '処理が終わるまでお待ちください' : !publishSizeKnown ? 'メニューのサイズを確認できないため公開できません。画面を読み直すか新しく作り直してください' : checks !== null && publishPlan.mode === 'now' && !checksAllOk ? '公開前の確認で未完了の項目があります。確認結果を直してください' : checks !== null && publishPlan.mode !== 'now' && !scheduleGateOk ? '予約公開の確認に通っていません。確認結果を直してください' : undefined}
                     busy={publishing || saving} icon={publishPlan.mode === 'now' ? <Send size={16} aria-hidden="true" /> : <CalendarClock size={16} aria-hidden="true" />}
                     busyLabel={publishPlan.mode === 'now' ? '公開しています…' : '予約しています…'}
                     onClick={() => void handlePublishSubmit()}
@@ -1357,6 +1423,11 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
         } status={dirty ? '未保存の変更があります' : undefined} >
       {hqDraft.failed ? <Notice tone="danger" message="一時保存できません。再読み込み前に入力を控えるか、下書きを保存してください。" /> : null}
       {host?.notice}
+      {editingPublished ? (
+        <Notice tone="info" action={canOperate && group?.editsGroupId && !done ? <Button variant="text" textTone="danger" disabled={busy} onClick={() => { setDiscardError(''); setDiscardOpen(true) }}>変更をやめる</Button> : undefined}>
+          公開中のメニューを直しています。「公開する」を押すまで、お客さまの画面は変わりません。
+        </Notice>
+      ) : null}
       <ValidationSummary problems={fields.listProblems()} onFocusFirst={fields.focusFirst} minProblems={2} />
 
       <RichMenuCreateNotices
@@ -1405,6 +1476,8 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
         onSave={discardUnknown ? async () => true : createdDraft ? async () => !dirty || await saveDraft() : undefined}
         onSavedLeave={discardUnknown ? () => { disarm(); router.push('/rich-menus') } : confirmLeave} onConfirm={createdDraft ? () => void discardCreatedDraft() : confirmLeaveAndDiscard}
         onCancel={() => { setDiscardDraftError(''); setDiscardUnknown(false); cancelLeave() }} />
+      <ConfirmDialog open={discardOpen} title="直した内容を消しますか？" description="まだ公開していない変更を消して、いま公開中の内容に戻します。お客さまの画面は変わりません。"
+        destructive confirmLabel="変更を消す" busy={discardBusy} error={discardError || undefined} onConfirm={() => discardEdit()} onCancel={() => { if (!discardBusy) setDiscardOpen(false) }} />
       <Dialog open={priorityOpen} title="出す順番" description="一覧で上にあるメニューが優先されます。1がいちばん先です。"
         confirmLabel="順番を変更する" onConfirm={() => {
           setTargetingPriority(Math.max(0, (parseInt(priorityInput, 10) || 1) - 1))
@@ -1481,7 +1554,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   function renderHqPublish() { return renderHqPublishStep({ areaActionSummary, goToStep, group, host, hqDuplicateMode, pages, setHqDuplicateMode, size, tabCount, totalAreaCount }) }
 
   /* ======== 手順④：公開 ======== */
-  function renderPublish() { return renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, renderHqPublish, restoreMenus, restoreMenusStatus: host ? undefined : menusStatus, onRetryRestoreMenus: () => void load(), setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }) }
+  function renderPublish() { return renderPublishStep({ editingPublished, accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, renderHqPublish, restoreMenus, restoreMenusStatus: host ? undefined : menusStatus, onRetryRestoreMenus: () => void load(), setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }) }
   /* ======== 右の列 ======== */
   /* LINEでの見え方（スマホの見本）。広い板は右の列に、狭い板は右の列のボタンから窓で開く。 */
   function renderLinePreview() { return renderMenuLinePreview({ activePage, chatBarText, group, host, previewAreas, previewImageUrl, previewPage, previewPages, selectedAccount, size }) }

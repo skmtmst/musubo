@@ -5,9 +5,11 @@ import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { logger } from '@line-crm/shared/server';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
+import { editedRichMenuId, richMenuEditId } from '@line-crm/db/src/rich-menus/edit-mark.js';
 import { getRichMenuGroupById, getRichMenuGroupWithPages, getLineAccountById, getFollowingLineUserIdsByTag, recordRichMenuAssignmentsByLineUserIds, duplicateRichMenuGroupAtomic, createRichMenuTestApplyAtomic, getActiveRichMenuTestApply, getRichMenuTestApplyById, listRichMenuTestApplies, captureRichMenuTestApplyPrevious, recordRichMenuTestApplyShells, markRichMenuTestApplyApplied, markRichMenuTestApplyFailed, getStaffById, recordAuditEvent, maskAuditIp, auditDeviceFamily } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
+import { staffTestLineUserId } from '../services/operator-friend.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { resolveTrackedLinkBaseUrl } from '../lib/link-base-url.js';
 import { buildSegmentWhere, parseCondition } from '../services/segment-query.js';
@@ -69,14 +71,14 @@ export const post__api_rich_menu_groups_groupId_apply_to_tag_1 = async (c: Conte
         c.env.DB
           .prepare(
             `UPDATE rich_menu_groups SET is_default_for_all = 0, version = version + 1, confirmation_revision = confirmation_revision + 1, updated_at = ?
-              WHERE account_id = ? AND id != ? AND is_default_for_all <> 0`,
+              WHERE account_id = ? AND id NOT IN (?, ?) AND is_default_for_all <> 0`,
           )
-          .bind(now, group.account_id, groupId),
+          .bind(now, group.account_id, groupId, richMenuEditId(groupId)),
         c.env.DB
           .prepare(
-            `UPDATE rich_menu_groups SET is_default_for_all = 1, version = version + 1, confirmation_revision = confirmation_revision + 1, updated_at = ? WHERE id = ? AND is_default_for_all <> 1`,
+            `UPDATE rich_menu_groups SET is_default_for_all = 1, version = version + 1, confirmation_revision = confirmation_revision + 1, updated_at = ? WHERE id IN (?, ?) AND is_default_for_all <> 1`,
           )
-          .bind(now, groupId),
+          .bind(now, groupId, richMenuEditId(groupId)),
       ]);
       return c.json({
         success: true,
@@ -242,12 +244,12 @@ export const get__api_rich_menu_groups_groupId_audience_summary_3 = async (c: Co
           `SELECT targeting_condition
              FROM rich_menu_groups
             WHERE account_id = ?
-              AND id <> ?
+              AND id NOT IN (?, ?)
               AND status = 'published'
               AND targeting_enabled = 1
               AND targeting_priority < ?`,
         )
-        .bind(group.account_id, group.id, group.targeting_priority)
+        .bind(group.account_id, group.id, editedRichMenuId(group.id) ?? group.id, group.targeting_priority)
         .all<{ targeting_condition: string | null }>(),
     ]);
 
@@ -310,7 +312,7 @@ export const get__api_rich_menu_groups_groupId_test_apply_4 = async (c: Context<
   }
   const staff = c.get('staff');
   const member = await getStaffById(c.env.DB, staff.id);
-  const lineUserId = member?.line_user_id ?? null;
+  const lineUserId = await staffTestLineUserId(c.env.DB, group.account_id, member);
   const active = lineUserId
     ? await getActiveRichMenuTestApply(c.env.DB, group.id, staff.id)
     : null;
@@ -324,7 +326,7 @@ export const get__api_rich_menu_groups_groupId_test_apply_4 = async (c: Context<
       // 連携方法の案内。未連携のとき画面はこの案内を出して適用ボタンを止める。
       linkGuidance: lineUserId
         ? null
-        : 'テスト適用には、あなたのLINEアカウントとの連携が必要です。スタッフ設定からLINE連携を行ってください。',
+        : 'あなたのLINEが、まだ登録されていません。ユーザー管理で自分を登録すると、ここで試せます。',
       /*
        * 宛先の明示。試験適用でも「誰のどのLINEへ出るか」を画面が言えるよう、
        * 担当者名とマスクしたLINEユーザーIDを返す。未連携なら null。
@@ -364,7 +366,7 @@ export const post__api_rich_menu_groups_groupId_test_apply_5 = async (c: Context
 
     const staff = c.get('staff');
     const member = await getStaffById(c.env.DB, staff.id);
-    const lineUserId = member?.line_user_id ?? null;
+    const lineUserId = await staffTestLineUserId(c.env.DB, group.account_id, member);
     if (!lineUserId) {
       if (body.expectedDestinationToken !== undefined) {
         return c.json({ success: false, error: '対象が変わりました。読み直してください', current: { confirmationRevision: group.confirmation_revision, destinationToken: null } }, 409);
@@ -372,7 +374,7 @@ export const post__api_rich_menu_groups_groupId_test_apply_5 = async (c: Context
       return inputError(c, {
           success: false,
           code: 'line_not_linked',
-          error: 'あなたのLINEアカウントが連携されていません。スタッフ設定からLINE連携を行ってください。',
+          error: 'あなたのLINEが、まだ登録されていません。ユーザー管理で自分を登録してから、もう一度お試しください。',
         }, 400, []);
     }
 
@@ -384,7 +386,8 @@ export const post__api_rich_menu_groups_groupId_test_apply_5 = async (c: Context
     }
     const changed = async () => {
       const [currentGroup, currentMember] = await Promise.all([getRichMenuGroupById(c.env.DB, group.id), getStaffById(c.env.DB, staff.id)]);
-      const token = currentMember?.line_user_id ? await destinationToken(currentMember.line_user_id) : null;
+      const currentLine = await staffTestLineUserId(c.env.DB, group.account_id, currentMember);
+      const token = currentLine ? await destinationToken(currentLine) : null;
       return { conflict: (body.expectedConfirmationRevision !== undefined && currentGroup?.confirmation_revision !== body.expectedConfirmationRevision)
         || (body.expectedDestinationToken !== undefined && token !== body.expectedDestinationToken),
       current: { confirmationRevision: currentGroup?.confirmation_revision ?? null, destinationToken: token } };

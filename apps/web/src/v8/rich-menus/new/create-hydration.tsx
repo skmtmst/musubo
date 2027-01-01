@@ -75,14 +75,18 @@ export function hydrateMenuDraft({ host, setActivePageId, setAudience, setBaseli
     setAudience(g.targetingEnabled ? 'targeted' : g.isDefaultForAll ? 'all' : host ? (host.initial?.displayAudience === 'tag' ? 'tag' : 'targeted') : 'none')
     setTargetingCondition(parseStoredCondition(g.targetingCondition))
     setTargetingPriority(g.targetingPriority)
+    setBaselineSignature(savedSignature(g, host))
+  }
+
+/** 保存してある内容の署名。入力と比べて、未保存の変更があるかを決める。 */
+export function savedSignature(g: Group, host?: RichMenuCreateHost): string {
     /*
      * 基準署名は draftSignature と同じ投影で組み立てる（audience の写像・
      * 条件の prune が違うと、保存直後なのに未保存と出る）。
      */
     const hydratedAudience = g.targetingEnabled ? 'targeted' : g.isDefaultForAll ? 'all' : host ? (host.initial?.displayAudience === 'tag' ? 'tag' : 'targeted') : 'none'
     const hydratedCondition = parseStoredCondition(g.targetingCondition)
-    setBaselineSignature(
-      JSON.stringify({
+    return JSON.stringify({
         name: g.name,
         chatBarText: g.chatBarText,
         isDefaultForAll: hydratedAudience === 'all',
@@ -101,6 +105,5 @@ export function hydrateMenuDraft({ host, setActivePageId, setAudience, setBaseli
           orderIndex: i,
           areas: p.areas.map(projectAreaForDraft),
         })),
-      }),
-    )
+      })
   }

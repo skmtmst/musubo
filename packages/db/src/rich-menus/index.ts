@@ -77,3 +77,15 @@ export {
   getRichMenuDuplicateByKey,
   duplicateRichMenuGroupAtomic,
 } from './duplicates.js';
+export {
+  RICH_MENU_NOT_EDIT_SQL,
+  applyRichMenuEdit,
+  discardRichMenuEdit,
+  editedRichMenuId,
+  hasRichMenuEdit,
+  listEditedRichMenuIds,
+  openRichMenuEdit,
+  readRichMenuEditForPublish,
+  richMenuEditId,
+  syncRichMenuEditMeta,
+} from './edits.js';

@@ -1152,7 +1152,7 @@ export default function RichMenusListV8() {
                     {g.publishingAt ? (
                       <><StatusBadge tone="info" size="compact">予約中</StatusBadge><span className={styles.sub} title={g.publishingAt}>{shortDay(g.publishingAt)}</span></>
                     ) : (
-                      <StatusBadge tone={g.status === 'published' ? 'success' : 'neutral'} size="compact">{g.status === 'published' ? '公開中' : '下書き'}</StatusBadge>
+                      <><StatusBadge tone={g.status === 'published' ? 'success' : 'neutral'} size="compact">{g.status === 'published' ? '公開中' : '下書き'}</StatusBadge>{g.hasUnpublishedEdits ? <StatusBadge tone="warning" size="compact">未公開の変更あり</StatusBadge> : null}</>
                     )}
                   </Td>
                   <Td

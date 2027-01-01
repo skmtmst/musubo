@@ -7,6 +7,7 @@ import { serializeGroup } from './rich-menu-group-display.js';
 import { type ExternalLineArea } from './rich-menu-external-types.js';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
+import { listEditedRichMenuIds } from '@line-crm/db/src/rich-menus/edits.js';
 import { getRichMenuGroups, createRichMenuGroup, setRichMenuPageImage, acquirePublishLease, releasePublishLease, renewPublishLease, setPageRichMenuId, markRichMenuGroupPublished, getLineAccountById, getRichMenuTapStats, getRichMenuAudienceStats, listRichMenuGroupIdsByAreaLabel, normalizeRichMenuSearchText, jstNow, type RichMenuAreaInput } from '@line-crm/db';
 
 import { RICH_MENU_DIMENSIONS } from '@line-crm/shared';
@@ -456,7 +457,7 @@ export const get__api_rich_menu_groups_6 = async (c: Context<Env, "/api/rich-men
     const paging = wantsPaging
       ? parseOffsetPaging({ page: c.req.query('page'), limit: c.req.query('limit') })
       : undefined;
-    const groups = await getRichMenuGroups(c.env.DB, accountId);
+    const [groups, edited] = await Promise.all([getRichMenuGroups(c.env.DB, accountId), listEditedRichMenuIds(c.env.DB, accountId)]);
     const range = currentMonthRange(jstNow());
     const [audienceStats, tapStats] = groups.length > 0
       ? await Promise.all([
@@ -479,6 +480,7 @@ export const get__api_rich_menu_groups_6 = async (c: Context<Env, "/api/rich-men
     const sortKey = c.req.query('sort') ?? 'priority';
     const allItems = groups.map((g) => ({
       ...serializeGroup(g),
+      hasUnpublishedEdits: edited.has(g.id),
       thumbnailR2Key: null as string | null,
       monthlyStats: {
         from: range.from,

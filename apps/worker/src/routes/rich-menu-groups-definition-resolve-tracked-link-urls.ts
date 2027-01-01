@@ -1,17 +1,19 @@
 import { hqMediaPreviewNotDeliverable } from '../middleware/hq-media-message-boundary.js';
 import { hqMediaPreviewUrls } from '../services/hq-media-message-url.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
-import { tracedFetch as fetch } from '@line-crm/shared/server';
+import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 import { inputError } from '../lib/input-errors.js';
 import { assembleRichMenuGroupInput, richMenuLiveToSnapshot, RichMenuFormNotReadyError } from '../features/rich-menus/rich-menu-group-input/index.js';
 import { type Context } from 'hono';
-import { getRichMenuGroupWithPages, acquirePublishLease, releasePublishLease, renewPublishLease, isPublishLeaseHeld, setPageRichMenuId, markRichMenuGroupPublished, getLineAccountById, getTrackedLinkById, createRichMenuManualPublishRequestAtomic, getRichMenuManualPublishRequest, getRichMenuManualPublishShells, claimRichMenuManualPublishRequest, markRichMenuManualPublishFailed, markRichMenuManualPublishSucceeded, recordRichMenuManualPublishShells, restartRichMenuManualPublishRequest, ensureRichMenuVersion, markRichMenuVersionPublished, ensureRichMenuPublishRun, markRichMenuPublishRun, ensureRichMenuPublishRunPages, markRichMenuPublishRunPageStep, jstNow, type RichMenuGroupWithPages } from '@line-crm/db';
+import { editedRichMenuId } from '@line-crm/db/src/rich-menus/edit-mark.js';
+import { applyRichMenuEdit, readRichMenuEditForPublish } from '@line-crm/db/src/rich-menus/edits.js';
+import { listScheduleGroupIndividualLinks, recordRichMenuAssignmentsByLineUserIds, getRichMenuGroupWithPages, acquirePublishLease, releasePublishLease, renewPublishLease, isPublishLeaseHeld, setPageRichMenuId, markRichMenuGroupPublished, getLineAccountById, getTrackedLinkById, createRichMenuManualPublishRequestAtomic, getRichMenuManualPublishRequest, getRichMenuManualPublishShells, claimRichMenuManualPublishRequest, markRichMenuManualPublishFailed, markRichMenuManualPublishSucceeded, recordRichMenuManualPublishShells, restartRichMenuManualPublishRequest, ensureRichMenuVersion, markRichMenuVersionPublished, ensureRichMenuPublishRun, markRichMenuPublishRun, ensureRichMenuPublishRunPages, markRichMenuPublishRunPageStep, jstNow, type RichMenuGroupWithPages } from '@line-crm/db';
 import { fail } from '../lib/fail.js';
 import type { Env } from '../worker-env.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { parseCondition } from '../services/segment-query.js';
 import { validateConditionReferences } from '../services/segment-condition-owner.js';
-import { assertRichMenuPagesHaveImages, createRichMenuShells, switchRichMenuLive, deleteRichMenuShells, resolveSwitcherActions, validateRichMenuGroupForPublish, validateRichMenuPagesWithLine, PublishLeaseLostError, RichMenuValidationError, buildAliasId, type LineRichMenuClient, type R2Like, type GroupInput } from '../lib/rich-menu-publisher.js';
+import { assertRichMenuPagesHaveImages, createRichMenuShells, switchRichMenuLive, deleteRichMenuShells, linkRichMenuBulkChunked, resolveSwitcherActions, validateRichMenuGroupForPublish, validateRichMenuPagesWithLine, PublishLeaseLostError, RichMenuValidationError, buildAliasId, type LineRichMenuClient, type R2Like, type GroupInput } from '../lib/rich-menu-publisher.js';
 import { manualPublishFingerprint, serializeGroupWithPages, recoverManualPublishShellsFromLine, manualPublishShellName } from './rich-menu-groups-definition-serialize-group-with-pages.js';
 
 export // ----- Publish -----
@@ -269,17 +271,50 @@ function publishRunMessage(code: string | null): string | null {
   }
 }
 
+/** 前の形を1人ずつ割り当てられている友だちを、新しい形へ付け替える。付け替えられなければ false（前の形を残す）。 */
+async function relinkFriends(
+  db: D1Database, line: LineRichMenuClient, accountId: string, groupId: string,
+  shells: Array<{ order_index: number; new_richmenu_id: string }>, oldIds: string[],
+): Promise<boolean> {
+  if (oldIds.length === 0) return true;
+  const first = [...shells].sort((a, b) => a.order_index - b.order_index)[0];
+  try {
+    const friends = await listScheduleGroupIndividualLinks(db, accountId, groupId);
+    if (friends.length === 0) return true;
+    const userIds = friends.map((friend) => friend.lineUserId);
+    await linkRichMenuBulkChunked(line, first.new_richmenu_id, userIds);
+    await recordRichMenuAssignmentsByLineUserIds(db, { lineAccountId: accountId, groupId, lineRichMenuId: first.new_richmenu_id, lineUserIds: userIds, reasonKind: 'republish' });
+    return true;
+  } catch {
+    logger.error('rich_menu_groups.republish_relink_failed');
+    return false;
+  }
+}
+
 export /**
  * 手動公開の本体。`/publish` と失敗run再試行 `/publish-runs/:requestId/retry` の
  * 両方がここへ来る。request の存在確定・lease・journal・LINE切替はこの中で行う。
  */
 async function handleManualPublish(
   c: Context<Env>,
-  groupId: string,
+  requestedId: string,
   idempotencyKey: string,
   expected?:{version:number;generation:number;pages:Array<{orderIndex:number;imageR2Key:string|null;imageContentType:string|null}>},
 ) {
-  const group = await getRichMenuGroupWithPages(c.env.DB, groupId);
+  // 公開中のメニューを直した控えなら、元のメニューを、控えの内容で公開し直す。
+  const editedId = editedRichMenuId(requestedId);
+  const groupId = editedId ?? requestedId;
+  const readTarget = () => editedId ? readRichMenuEditForPublish(c.env.DB, requestedId) : getRichMenuGroupWithPages(c.env.DB, groupId);
+  const group = await readTarget();
+  if (!group && editedId) {
+    // 公開が済むと控えは消える。返事が届かずに押し直した時は、済んだ結果を返す。
+    const published = await getRichMenuGroupWithPages(c.env.DB, editedId);
+    const before = published && await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [published.account_id])
+      ? await getRichMenuManualPublishRequest(c.env.DB, published.account_id, idempotencyKey) : null;
+    if (before?.group_id === editedId && before.status === 'succeeded' && before.result_json) {
+      return c.json({ success: true, data: JSON.parse(before.result_json) }, 200, { 'Idempotency-Replayed': 'true' });
+    }
+  }
   if (!group || !await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [group.account_id])) {
     return fail(c, 404, 'NOT_FOUND');
   }
@@ -308,10 +343,10 @@ async function handleManualPublish(
   const matches=(current:RichMenuGroupWithPages,leased=false)=>{
     if(!expected)return true;
     const pages=new Map(expected.pages.map(page=>[page.orderIndex,JSON.stringify([page.imageR2Key,page.imageContentType])]));
-    return current.version===expected.version&&(current.publishing_generation??0)===expected.generation+Number(leased)&&current.pages.length===pages.size&&current.pages.every(page=>pages.get(page.order_index)===JSON.stringify([page.image_r2_key,page.image_content_type]));
+    return current.version===expected.version&&(current.publishing_generation??0)===expected.generation+Number(leased&&!editedId)&&current.pages.length===pages.size&&current.pages.every(page=>pages.get(page.order_index)===JSON.stringify([page.image_r2_key,page.image_content_type]));
   };
   const conflict=async(partial=false)=>{
-    const current=await getRichMenuGroupWithPages(c.env.DB,groupId);
+    const current=await readTarget();
     return c.json({success:false,code:partial?'RICH_MENU_PUBLISH_CHANGED_AFTER_START':'RICH_MENU_PUBLISH_CHANGED',error:partial?'公開内容が変わりました。公開処理の一部が進んだ可能性があります。最新の状態を確認してください':'公開内容が変わりました。最新の状態を確認してください',data:current?{version:current.version,publishingGeneration:current.publishing_generation??0,pages:current.pages.map(page=>({orderIndex:page.order_index,imageR2Key:page.image_r2_key,imageContentType:page.image_content_type}))}:null},409);
   };
   if(expected&&!matches(group))return conflict();
@@ -350,7 +385,7 @@ async function handleManualPublish(
   if (!account) return fail(c, 500, 'LINE_ACCOUNT_NOT_FOUND');
 
   const publishOwner = `manual-${request.id}`;
-  const publishGeneration = await acquirePublishLease(c.env.DB, groupId, publishOwner, new Date().toISOString(),undefined,undefined,expected);
+  const publishGeneration = await acquirePublishLease(c.env.DB, groupId, publishOwner, new Date().toISOString(),undefined,undefined,editedId ? undefined : expected);
   if (publishGeneration === null) return expected?conflict():c.json({ success: false, error: 'failed to acquire publish lock' }, 409);
   const publishFence = { owner: publishOwner, generation: publishGeneration };
   const executionToken = crypto.randomUUID();
@@ -381,7 +416,7 @@ async function handleManualPublish(
       return c.json({ success: false, error: '公開処理の担当が切り替わりました。最新の状態を確認してください。' }, 409);
     }
     // lease取得前後の下書き更新を必ず拒否する。古い版を作成・切替しない。
-    const latestGroup = await getRichMenuGroupWithPages(c.env.DB, groupId);
+    const latestGroup = await readTarget();
     if (!latestGroup || manualPublishFingerprint(latestGroup) !== fingerprint || !matches(latestGroup,true)) {
       await markRichMenuManualPublishFailed(c.env.DB, request.id, executionToken, 'manual publish target changed');
       await releasePublishLease(c.env.DB, groupId, publishFence);
@@ -442,10 +477,14 @@ async function handleManualPublish(
     assertRichMenuPagesHaveImages(groupInput);
     // 実機で見た確認は任意。無くても公開できる。
     // 自前検査のあと、公開する形のまま LINE の検査 API に通す。
+    let editApplied = false;
+    // 直した時に消したタブの、LINE に残っている前の形。切り替えた後に片付ける。
+    const removedPages = editedId
+      ? ((await getRichMenuGroupWithPages(c.env.DB, editedId))?.pages ?? []).filter((page) => !latestGroup.pages.some((kept) => kept.id === page.id)) : [];
     const heartbeat = async () => {
       const alive = await renewPublishLease(c.env.DB, groupId, publishFence, new Date().toISOString());
       if (!alive) throw new PublishLeaseLostError();
-      if(expected){const latest=await getRichMenuGroupWithPages(c.env.DB,groupId);if(!latest||!matches(latest,true)||manualPublishFingerprint(latest)!==fingerprint)throw new PublishLeaseLostError();}
+      if(expected&&!editApplied){const latest=await readTarget();if(!latest||!matches(latest,true)||manualPublishFingerprint(latest)!==fingerprint)throw new PublishLeaseLostError();}
     };
     await heartbeat();
     await validateRichMenuPagesWithLine(groupInput, line);
@@ -507,6 +546,12 @@ async function handleManualPublish(
     // switch完了後も、D1の確定に入る直前にleaseを延長・照合する。ここで別keyの
     // 実行に引き継がれていたら、古い実行結果を確定/返却してはいけない。
     await heartbeat();
+    if (editedId) {
+      if (!await applyRichMenuEdit(c.env.DB, {
+        edit: latestGroup, fence: publishFence, lineRichMenuIds: new Map(shells.map((shell) => [shell.page_id, shell.new_richmenu_id])),
+      })) throw new PublishLeaseLostError();
+      editApplied = true;
+    }
     for (const shell of shells) {
       if (!(await setPageRichMenuId(c.env.DB, shell.page_id, shell.new_richmenu_id, publishFence))) {
         throw new PublishLeaseLostError();
@@ -524,7 +569,12 @@ async function handleManualPublish(
     if (!(await markRichMenuGroupPublished(c.env.DB, groupId, publishFence))) throw new PublishLeaseLostError();
     // 最初の版で控えた旧IDだけを消す。再開時に現在page行の新IDを旧IDと誤認しない。
     publishPhase = 'cleanup';
-    await deleteRichMenuShells(line, shells.flatMap((shell) => shell.old_richmenu_id ? [shell.old_richmenu_id] : []));
+    const oldIds = [...shells.flatMap((shell) => shell.old_richmenu_id ? [shell.old_richmenu_id] : []), ...removedPages.flatMap((page) => page.line_richmenu_id ? [page.line_richmenu_id] : [])];
+    // 1人ずつ割り当てている人は、前の番号を指したままになる。新しい番号へ付け替えてから、前の形を消す。
+    if (await relinkFriends(c.env.DB, line, group.account_id, groupId, shells, oldIds)) {
+      await deleteRichMenuShells(line, oldIds);
+      for (const page of removedPages.filter((page) => page.order_index >= latestGroup.pages.length)) await line.deleteRichMenuAlias(buildAliasId(groupId, page.order_index)).catch(() => undefined);
+    }
     // 段4（前のメニューを片付ける）。旧メニューが無かったページは「しない」。
     if (publishRunId) {
       for (const shell of shells) {
@@ -538,7 +588,7 @@ async function handleManualPublish(
         );
       }
     }
-    const result = { pages: shells.map((shell) => ({ pageId: shell.page_id, newRichMenuId: shell.new_richmenu_id })) };
+    const result = { groupId, pages: shells.map((shell) => ({ pageId: shell.page_id, newRichMenuId: shell.new_richmenu_id })) };
     // 成功recordは、leaseを最後に延長した直後の同一fenceでのみ確定する。外部切替後に
     // 期限切れ・別keyへの引継ぎが起きた古い実行が、自分の古いpagesを成功応答へ固定しない。
     await heartbeat();

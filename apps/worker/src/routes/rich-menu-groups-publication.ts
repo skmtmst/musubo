@@ -25,7 +25,8 @@ export const post__api_rich_menu_groups_groupId_pages_pageId_image_1 = async (c:
     return c.json(
       {
         success: false,
-        error: '公開中のメニューは直接変更できません。LINEから取り下げて下書きに戻してから編集してください',
+        code: 'RICH_MENU_PUBLISHED',
+        error: 'このメニューは公開中です。画面を読み込み直してから、もう一度直してください',
       },
       409,
     );

@@ -175,7 +175,7 @@ type SaveMenuDraftContext = {
   createDraft: () => Promise<boolean>
   group: Group | null
   host: RichMenuCreateHost | undefined
-  persistDraft: () => Promise<void>
+  persistDraft: () => Promise<string | void>
   reloadGroup: (groupId: string) => Promise<void>
   saveErrors: Pick<ReturnType<typeof useSaveFormErrors>, 'capture'>
   saving: boolean
@@ -200,8 +200,8 @@ export async function saveMenuDraft({ createDraft, group, host, persistDraft, re
         if (!ok) return false
       } else {
         // 切替ボタンの行き先未設定は validateBasics（欄の誤り）で先に止めている（server 400 を日本語で先回り）。
-        await persistDraft()
-        if (!host) await reloadGroup(group.id)
+        const savedId = await persistDraft()
+        if (!host) await reloadGroup(savedId || group.id)
       }
       if (host) return true
       setNotice('下書きを保存しました。')
@@ -211,7 +211,7 @@ export async function saveMenuDraft({ createDraft, group, host, persistDraft, re
       const fieldFailure = saveErrors.capture(e)
       // ★V8 ：ほかの人が先に保存した（409）。入力は残したまま、
       // 帯を出して最新を取り直す。比べる文に使う。
-      if (isSaveConflict(e) && group) {
+      if (isSaveConflict(e, 'RICH_MENU_VERSION_CONFLICT') && group) {
         setConflict(true)
         setCompareOpen(false)
         try {
