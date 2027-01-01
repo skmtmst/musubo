@@ -49,7 +49,7 @@ export default function StoppedPublishedDialog({ route, onStarted, onClose }: {
       description="いまはこのURLを開いても友だち追加できません。受付を始めると、URLとQRコードが使えます。"
       confirmLabel="受付を始める" cancelLabel="一覧へ" busy={busy} error={error || undefined}
       onConfirm={() => void start()} onCancel={onClose}>
-      <Field label="発行したURL" htmlFor="inflow-stopped-url">
+      <Field label="発行したURL" htmlFor="inflow-stopped-url" optional={false}>
         <div className={styles.issuedUrl}>
           <TextField id="inflow-stopped-url" readOnly value={url} />
           <CopyTextButton variant="secondary" value={url} aria-label="発行したURLをコピー" />

@@ -4,6 +4,8 @@
  * ?name=・?ref= で入れて開ける・発行が 409 で返ると競合の帯・「違いを比べる」は違う項目だけの窓・
  * 「最新を取り込んで直す」で保存されている値を入力へ写す・発行の送る形。
  */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { fireEvent, screen, within } from '@testing-library/react'
@@ -216,6 +218,12 @@ describe('V8 友だち追加URLを作る', () => {
     const dialog = await publishStopped()
     expect((within(dialog).getByLabelText('発行したURL') as HTMLInputElement).value).toMatch(/\/r\/autumn-pop$/)
     expect(within(dialog).getByRole('button', { name: '発行したURLをコピー' })).toBeTruthy()
+    // 読むだけの欄に「任意」は付けない。URLと［コピー］は 8px 空けて横に並べる。
+    expect(within(dialog).queryByText('任意')).toBeNull()
+    const row = within(dialog).getByLabelText('発行したURL').closest<HTMLElement>('[class*="issuedUrl"]')
+    const css = readFileSync(resolve(__dirname, 'create.module.css'), 'utf8')
+    expect(row).toBeTruthy()
+    expect(css).toMatch(/\.issuedUrl \{[^}]*display: flex[^}]*gap: var\(--space-8\)/)
     fireEvent.click(within(dialog).getByRole('button', { name: '受付を始める' }))
     await flush()
     expect(updated).toEqual([{ isActive: true, expectedUpdatedAt: saved.updatedAt }])
