@@ -120,18 +120,18 @@ describe('新しい送り手',()=>{
   t.raw.prepare(`UPDATE workflow_steps SET status=status WHERE subject_id='r'`).run();
   expect(await runAutomation('reservation_created','restaurant.reservation.created')).toBe('success');
   const card=sent();expect(card.alt).toBe('ご予約が確定しました');
-  expect(card.text).toContain('1月3日（日）\n18時30分から2名さま');expect(card.text).toContain('冬のおまかせ');expect(card.text).toContain('むすぼ食堂');
+  expect(card.text).toContain('日時\n1月3日（日）18時30分から\n人数\n2名さま');expect(card.text).toContain('冬のおまかせ');expect(card.text).toContain('むすぼ食堂');
   expect(card.links).toEqual(['https://liff.line.me/111-own/?page=restaurant&token=own-token&view=mine']);
  });
  it('前日の確認は明日の予約と3つの返事を、当日は本日の時刻・人数と店の電話を送る',async()=>{
   at('2026-12-30T03:00:00Z');await startEngines();await start('reservation_24h');await start('reservation_2h');reserve();
   await syncRestaurantReminderTargets(t.db,event('restaurant.reservation.created'));
   at('2027-01-02T10:00:00Z');await runReminders();expect(push).toHaveBeenCalledTimes(1);
-  let card=sent();expect(card.alt).toBe('明日のご来店をお待ちしております');expect(card.text).toContain('1月3日（日）\n18時30分から2名さま');
+  let card=sent();expect(card.alt).toBe('明日のご来店をお待ちしております');expect(card.text).toContain('日時\n1月3日（日）18時30分から\n人数\n2名さま');
   expect(card.links).toEqual([expect.stringMatching(/^rc:.+:going$/),expect.stringMatching(/:change_requested$/),expect.stringMatching(/:cancel$/)]);
   at('2027-01-03T07:31:00Z');await runReminders();expect(push).toHaveBeenCalledTimes(2);
   card=sent();expect(card.alt).toBe('本日18時30分から2名さまで、ご来店をお待ちしております。');
-  expect(card.text).toContain('お気をつけてお越しください。');expect(card.text).toContain('03-1234-5678');expect(JSON.stringify(push.mock.calls)).toContain('tel:0312345678');
+  expect(card.text).toContain('お気をつけてお越しください。');expect(card.text).toContain('日時\n1月3日（日）18時30分から\n人数\n2名さま');expect(card.text).toContain('03-1234-5678');expect(JSON.stringify(push.mock.calls)).toContain('tel:0312345678');
   expect(JSON.stringify(push.mock.calls)).not.toMatch(/別の店|06-9999|other-token|222-other/);
  });
  it('キャンセル済みの予約に、前日の確認と当日の案内を送らない',async()=>{
@@ -158,7 +158,7 @@ describe('新しい送り手',()=>{
  it('キャンセル待ちは日時・人数・期限と2つの入口を送り、期限を過ぎたら送らない',async()=>{
   await startEngines();await start('waitlist_invited');invite();
   expect(await runAutomation('waitlist_invited','restaurant.waitlist.invited')).toBe('success');
-  const card=sent();expect(card.text).toContain('1月3日（日）\n18時30分から2名さま');expect(card.text).toContain('1月2日（土）17時30分まで');
+  const card=sent();expect(card.text).toContain('日時\n1月3日（日）18時30分から\n人数\n2名さま');expect(card.text).toContain('1月2日（土）17時30分まで');
   expect(card.links).toEqual(['https://liff.line.me/111-own/booking?seat_waitlist=w','https://liff.line.me/111-own/booking?seat_waitlist=w&action=decline']);
   push.mockClear();t.raw.exec("UPDATE rt_seat_waitlist SET notified_at=NULL WHERE id='w';DELETE FROM automation_run_steps;DELETE FROM automation_runs");at('2027-01-02T08:31:00Z');
   await runAutomation('waitlist_invited','restaurant.waitlist.invited');expect(push).not.toHaveBeenCalled();

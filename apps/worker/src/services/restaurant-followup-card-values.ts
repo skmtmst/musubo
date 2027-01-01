@@ -69,6 +69,8 @@ async function variables(db:D1Database,scope:RestaurantFollowupMessageScope,keys
   values.restaurant_visit_date=restaurantVisitDate(iso,visit.timezone);
   values.restaurant_visit_day=visitDay(iso,visit.timezone,scope.sentAt);
   values.restaurant_visit_time=`${time}から${guests}`;
+  values.restaurant_visit_datetime=`${values.restaurant_visit_date}${time}から`;
+  values.restaurant_visit_guests=guests;
   values.restaurant_visit_summary=`${values.restaurant_visit_day}${time}から${guests?`${guests}で`:''}`;
   values.restaurant_course=visit.course_name?.trim()??'';
  }

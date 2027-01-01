@@ -12,6 +12,8 @@ export const RESTAURANT_FOLLOWUP_VARIABLES = {
   restaurant_visit_day: { label: '来店の日（本日・明日）', hint: '送る日から見た来店の日。「本日」「明日」、それより先は「1月3日（日）」', sample: '明日' },
   restaurant_visit_date: { label: '来店の日付', hint: 'この予約の日付。「1月3日（日）」', sample: '1月3日（日）' },
   restaurant_visit_time: { label: '来店の時刻と人数', hint: 'この予約の時刻と人数。「18時30分から2名さま」', sample: '18時30分から2名さま' },
+  restaurant_visit_datetime: { label: '来店の日時', hint: 'この予約の日付と時刻。「1月3日（日）18時30分から」', sample: '1月3日（日）18時30分から' },
+  restaurant_visit_guests: { label: '来店の人数', hint: 'この予約の人数。「2名さま」', sample: '2名さま' },
   restaurant_visit_summary: { label: '本日何時から何名', hint: '来店の日・時刻・人数を続けた文。「本日18時30分から2名さまで」', sample: '本日18時30分から2名さまで' },
   restaurant_course: { label: 'コース（選んだ時だけ）', hint: '予約で選んだコース。席だけの予約では何も入りません', sample: 'おまかせコース' },
   restaurant_phone: { label: 'お店の電話番号', hint: 'Googleビジネスか共通情報に登録した、お店の電話番号', sample: '03-1234-5678' },
@@ -72,10 +74,10 @@ const row = (label: string, value: Node): Node => ({ type: 'box', layout: 'basel
   { type: 'text', text: label, size: 'sm', color: GRAY, flex: 2 },
   { type: 'text', size: 'sm', wrap: true, flex: 5, ...value },
 ] });
-const visitBlock = (): Node => ({ type: 'box', layout: 'vertical', spacing: 'xs', contents: [
-  { type: 'text', text: token('restaurant_visit_date'), weight: 'bold', size: 'xl', wrap: true },
-  { type: 'text', text: token('restaurant_visit_time'), weight: 'bold', size: 'xl', wrap: true },
-] });
+const visitRows = (): Node[] => [
+  row('日時', { text: token('restaurant_visit_datetime'), weight: 'bold' }),
+  row('人数', { text: token('restaurant_visit_guests'), weight: 'bold' }),
+];
 const courseRow = () => row('コース', { text: token('restaurant_course') });
 const storeRow = () => row('お店', { text: '{{var.store_name}}' });
 const phoneRow = () => row('お電話', { text: token('restaurant_phone'), color: GREEN,
@@ -86,10 +88,10 @@ const bookingButton = () => link('予約の内容を見る', token('restaurant_b
 
 function details(trigger: RestaurantFollowupTrigger): Node[] {
   switch (trigger) {
-    case 'reservation_created': return [visitBlock(), { type: 'separator' }, courseRow(), storeRow()];
-    case 'reservation_24h': return [visitBlock(), { type: 'separator' }, courseRow(), storeRow()];
-    case 'reservation_2h': return [{ type: 'separator' }, storeRow(), phoneRow()];
-    case 'waitlist_invited': return [visitBlock(), { type: 'separator' }, row('お返事期限', { text: token('restaurant_hold_until'), weight: 'bold' }), storeRow()];
+    case 'reservation_created': return [{ type: 'separator' }, ...visitRows(), courseRow(), storeRow()];
+    case 'reservation_24h': return [{ type: 'separator' }, ...visitRows(), courseRow(), storeRow()];
+    case 'reservation_2h': return [{ type: 'separator' }, ...visitRows(), storeRow(), phoneRow()];
+    case 'waitlist_invited': return [{ type: 'separator' }, ...visitRows(), row('お返事期限', { text: token('restaurant_hold_until'), weight: 'bold' }), storeRow()];
     default: return [{ type: 'separator' }, storeRow()];
   }
 }
@@ -109,7 +111,7 @@ function buttons(trigger: RestaurantFollowupTrigger, card: RestaurantFollowupCar
 export function buildRestaurantFollowupCard(trigger: RestaurantFollowupTrigger, card: RestaurantFollowupCard): string {
   const body: Node[] = [{ type: 'text', text: card.heading, weight: 'bold', size: trigger === 'reservation_2h' ? 'xl' : 'lg', wrap: true }];
   const message: Node = { type: 'text', text: card.message, size: 'md', wrap: true };
-  // 日時が主役のカードは日時の次に文章を、文章が主役のカードは見出しの次に文章を置く。
+  // 予約の中身が主役のカードは日時・人数などの行の次に文章を、文章が主役のカードは見出しの次に文章を置く。
   if (['reservation_created', 'reservation_24h', 'waitlist_invited'].includes(trigger)) body.push(...details(trigger), message);
   else body.push(message, ...details(trigger));
   return JSON.stringify({ type: 'bubble',
