@@ -4,7 +4,8 @@ import workerDocument from '../../worker/index.html?raw';
 import './styles.css';
 // 予約のCSSは各本物の入口が読み込む。管理画面のCSSはこの文書へ入れない。
 let started = false;
-let menu: { config: MenuPreviewConfig; render?: (config: MenuPreviewConfig) => void } | null = null;
+type OpenedMenu = { config: MenuPreviewConfig; render?: (config: MenuPreviewConfig) => void };
+let menu: OpenedMenu | null = null;
 /** 見本の中だけで使う通信と本人。本物の入口を呼ぶ前に整える。 */
 async function prepare(config: PreviewConfig) {
   // 配備用HTMLの基本CSSも原本から読む（写した値を別に持たない）。
@@ -48,7 +49,8 @@ async function showMenu(config: MenuPreviewConfig) {
   if (menu) { menu.config = config; menu.render?.(config); return; }
   if (started) return;
   started = true;
-  const opened: NonNullable<typeof menu> = menu = { config };
+  const opened: OpenedMenu = { config };
+  menu = opened;
   const { app, ctx } = await prepare({ type: PREVIEW_CONFIG, kind: 'restaurant', look: config.look, accountName: config.storeName });
   const { setLiffContext } = await import('../src/lib/liff-auth.js');
   setLiffContext(ctx);
