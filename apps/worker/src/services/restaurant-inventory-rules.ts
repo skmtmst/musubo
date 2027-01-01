@@ -237,11 +237,14 @@ export async function processRestaurantInventoryRuleQueue(env:Env['Bindings']) {
 /** 自動の媒体作業通知。顧客への1対1連絡は既存チャットから担当者が送る。 */
 async function dispatchClosureNotices(env:Env['Bindings'],storeId:string) {
  const db=dbFor(env,storeId);
- const storeTime=await db.prepare('SELECT timezone FROM rt_stores WHERE id=?').bind(storeId).first<{timezone:string}>();
- const today=tzDateStr(storeTime?.timezone??'Asia/Tokyo',new Date());
- const localTime=new Intl.DateTimeFormat('en-GB',{timeZone:storeTime?.timezone??'Asia/Tokyo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
- const tasks=(await db.prepare(`SELECT t.*,s.timezone,s.name,s.line_account_id FROM rt_closure_close_tasks t JOIN rt_stores s ON s.id=t.store_id WHERE t.store_id=? AND t.status IN ('close','reopen')`).bind(storeId)
- .all<{id:string;generation:number;channel:string;kind:string;start_date:string;end_date:string;all_day:number;start_time:string|null;end_time:string|null;status:string;timezone:string;name:string;line_account_id:string|null}>()).results;
+ const [storeTimes,taskRows]=await db.batch([
+  db.prepare('SELECT timezone FROM rt_stores WHERE id=?').bind(storeId),
+  db.prepare(`SELECT t.*,s.timezone,s.name,s.line_account_id FROM rt_closure_close_tasks t JOIN rt_stores s ON s.id=t.store_id WHERE t.store_id=? AND t.status IN ('close','reopen')`).bind(storeId),
+ ]);
+ const storeTimezone=(storeTimes.results[0] as {timezone:string}|undefined)?.timezone??'Asia/Tokyo';
+ const today=tzDateStr(storeTimezone,new Date());
+ const localTime=new Intl.DateTimeFormat('en-GB',{timeZone:storeTimezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
+ const tasks=taskRows.results as Array<{id:string;generation:number;channel:string;kind:string;start_date:string;end_date:string;all_day:number;start_time:string|null;end_time:string|null;status:string;timezone:string;name:string;line_account_id:string|null}>;
  for(const task of tasks){
   const members=await restaurantResponsibleMembers(db,storeId,task.start_date);
   for(const member of members)await db.prepare('INSERT OR IGNORE INTO rt_closure_close_outbox(id,task_id,generation,membership_id,retry_key) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),task.id,task.generation,member.id,crypto.randomUUID()).run();
