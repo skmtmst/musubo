@@ -237,6 +237,8 @@
 
 /* 重ねた印は見せるだけ。押せる物は中の部品が自分で受ける。 */
 .overlay { position: absolute; inset: 0; pointer-events: none; }
+/* 空の枠では、案内の文の後ろに面の線を通さない。 */
+.frame:has(> .overlay) > .prompt { position: relative; z-index: 1; width: auto; padding: var(--space-4) var(--space-8); background: var(--color-slot-bg); }
 
 .actions {
   position: absolute;
