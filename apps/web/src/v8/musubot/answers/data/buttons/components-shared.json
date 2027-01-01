@@ -191,7 +191,7 @@
 {"id":"b1dc3d664ba","revision":"3a54939b","label":"違う項目だけ","place":"同じ人かを比べる窓・友だちを比べる画面","what":"2人の情報のうち、違う項目だけを出します。","after":"オフにすると同じ項目も出ます。選んだ値や保存の内容は変わりません。","undo":"戻せる"}
 ]},
 {"screens":["/","/affiliates","/analytics","/booking/menus","/booking/menus/staff","/broadcasts","/broadcasts/new","/contents","/contents/vars","/conversions/edit","/conversions/new","/ec-commerce","/ec-commerce/identity-candidates","/emergency","/events/bookings","/hq","/hq/attention","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/mileage/earning-rules/new","/nen-members","/restaurant-test/dashboard","/restaurant-test/google","/restaurant-test/organization","/restaurant-test/reservations","/scenarios/detail","/scenarios/first-step","/settings/connections","/settings/customer-look","/settings/google-hours","/settings/sns","/staff","/staff/edit","/templates/detail","/templates/questions/new","/webinars/edit"],"buttons":[
-{"id":"bd963faa10e","revision":"7fa127d5","label":"開く／畳む","alias":"〇を〇","place":"ダッシュボードの「はじめにやること」「もっと使いこなす」、「今日の確認」","what":"その欄の中身を、開いたり畳んだりします。","after":"見え方が変わるだけです。"},
+{"id":"bd963faa10e","revision":"3024a922","label":"開く／畳む","alias":"〇を〇","place":"ダッシュボードの「はじめにやること」「もっと使いこなす」、「今日の確認」","what":"その欄の中身を、開いたり畳んだりします。","after":"見え方が変わるだけです。"},
 {"id":"b38a7996a17","revision":"a62d5faa","label":"〇（見出し）","place":"いろいろな画面の、開け閉めする欄","what":"隠れている中身を開きます。","after":"すぐ下に中身が出ます。もう一度押すと閉じます。"},
 {"id":"be924e1ad40","revision":"464f9385","label":"〇（見出し）","place":"カードの中の、開け閉めする項目","what":"その項目の中身を開きます。","after":"すぐ下に中身が出ます。もう一度押すと閉じます。"}
 ]},
@@ -492,7 +492,7 @@
 {"id":"ba437736153","revision":"4133a579","label":"＋ 予約追加（予約管理では「あき ＋」）","alias":"〇〇 〇に予約を入れる","place":"予約台帳の表の空いている所","what":"その時間と卓（担当）で、新しい予約を入れ始めます。","after":"日時が入った登録の画面が出ます。まだ予約は入りません。"},
 {"id":"bb6006160c3","revision":"410d3acc","label":"〇 〇 〇の詳細","place":"予約の台帳（時間×担当・時間×卓）の予約の札","what":"この予約の詳しい内容を開きます。","after":"押すだけでは変わりません。つかんで動かすとすぐ変わり、変更のLINEが届くことがあります。"},
 {"id":"b18da4a7bb1","revision":"410d3acc","label":"〇（お客さまの名前と人数）","alias":"〇 〇名 〇 〇","place":"予約台帳の表","what":"その予約の詳しい内容を開きます。","after":"予約の詳細が出ます。つかんで動かすと、日時や卓がすぐに変わります。"},
-{"id":"b494a15ed74","revision":"af48c88b","label":"印刷","place":"予約の台帳の上の「印刷」","what":"いま表示している予約の台帳を、紙に印刷する画面を出します。","after":"予約は変わりません。"}
+{"id":"b494a15ed74","revision":"18ea8697","label":"印刷","place":"予約の台帳の上の「印刷」","what":"いま表示している予約の台帳を、紙に印刷する画面を出します。","after":"予約は変わりません。"}
 ]},
 {"screens":["/","/accounts/new","/booking/bookings","/restaurant-test/dashboard","/restaurant-test/reservations"],"buttons":[
 {"id":"bf2e04552d5","revision":"aa245b9e","label":"この日の台帳を開く","place":"予約の「月」表示で日を押すと出る、その日の予約の窓","what":"この日の予約の台帳を開きます。","after":"「月」の表示から、その日の台帳に切り替わります。"}
@@ -519,31 +519,31 @@
 {"id":"ba60b5c92c7","revision":"6c20a798","label":"最新の座席図を読み込む","place":"座席・卓管理の座席の図（卓の情報がほかで変わった時）","what":"いちばん新しい座席の図を読み込みます。","after":"まだ保存していない配置は消えるため、先に確認が出ます。"},
 {"id":"b181ee5e7ab","revision":"4c35acc9","label":"もう一度読み込む","place":"飲食店の卓の設定（座席図のエラーの帯）","what":"座席図を最新の内容で読み込み直します。","after":"保存していない配置の変更があると、先に確かめる窓が出ます。"},
 {"id":"b7fbf48ba11","revision":"821f46d2","label":"〇（階・エリアの名前）","place":"座席・卓管理の座席の図の上","what":"押した階やエリアの図に切り替えます。","after":"保存していない配置がある時は確認が出ます。"},
-{"id":"bed8b6d7219","revision":"37bea709","label":"⇅並び替え","place":"飲食店の卓の設定（階・エリアのタブの右）","what":"階・エリアのタブの並びを変える「タブの並び替え」の窓を開きます。","after":"保存していない配置の変更があると、先に確かめる窓が出ます。"},
+{"id":"bed8b6d7219","revision":"789bb874","label":"⇅並び替え","place":"飲食店の卓の設定（階・エリアのタブの右）","what":"階・エリアのタブの並びを変える「タブの並び替え」の窓を開きます。","after":"保存していない配置の変更があると、先に確かめる窓が出ます。"},
 {"id":"bc818a243af","revision":"21a3f61d","label":"卓を作る","place":"座席・卓管理の座席の図","what":"新しい卓を作ります。","after":"「卓を作る」の窓が出ます。保存するまで作られません。"},
-{"id":"b46fd7ee26d","revision":"44016080","label":"階・エリアを追加","place":"座席・卓管理の座席の図","what":"階やテラスなどのエリアを足します。","after":"名前を入れる窓が出て、決めるとすぐ作られます。保存していない配置は、確認なしで消えます。","undo":"戻せる"},
+{"id":"b46fd7ee26d","revision":"a113baaf","label":"階・エリアを追加","place":"座席・卓管理の座席の図","what":"階やテラスなどのエリアを足します。","after":"名前を入れる窓が出て、決めるとすぐ作られます。保存していない配置は、確認なしで消えます。","undo":"戻せる"},
 {"id":"b22d59af8f4","revision":"2e913758","label":"この階・エリアを削除する","place":"座席・卓管理（座席図）","what":"いま開いている階やエリアを、座席図から消します。","after":"確認の窓が出ます。卓が残っている時や最後の階は消せません。"},
 {"id":"b93b88703ae","revision":"8e7d5777","label":"全体表示","place":"座席・卓管理の座席の図","what":"図の全体が見える大きさに戻します。","after":"見え方だけが変わります。"},
 {"id":"b70ecd72b5c","revision":"01c298e6","label":"（印）−の印","alias":"縮小","place":"座席・卓管理の座席の図","what":"図を小さく表示します。","after":"見え方だけが変わり、卓の大きさは変わりません。"},
 {"id":"bcae8f3e2b4","revision":"104f2070","label":"（印）＋の印","alias":"拡大","place":"座席・卓管理の座席の図","what":"図を大きく表示します。","after":"見え方だけが変わり、卓の大きさは変わりません。"},
 {"id":"bca48c0d61e","revision":"05ca890d","label":"保存","place":"座席・卓管理の座席の図","what":"動かした卓や入口の位置を保存します。","after":"すぐに保存され、確認は出ません。押すまで配置は残りません。","undo":"戻せる"},
-{"id":"b7313a78b19","revision":"40df3c0c","label":"削除する","place":"座席・卓管理（座席図）（削除の窓）","what":"いま開いている階やエリアを、座席図から消します。","after":"すぐに消えます。卓がない階だけ消せるので、予約は変わりません。","undo":"戻せない","warning":"消した階やエリアは、画面から戻せません。"},
-{"id":"bdc7348d737","revision":"40df3c0c","label":"〇卓を複製する","place":"座席・卓管理（座席図）（複製の窓）","what":"選んだ卓と同じ条件の卓を、決めた数だけ作ります。","after":"すぐに作られます。お客さまが予約できる席も増えます。","undo":"戻せる","reach":"お客さまの画面が変わる"},
+{"id":"b7313a78b19","revision":"15f1e2b7","label":"削除する","place":"座席・卓管理（座席図）（削除の窓）","what":"いま開いている階やエリアを、座席図から消します。","after":"すぐに消えます。卓がない階だけ消せるので、予約は変わりません。","undo":"戻せない","warning":"消した階やエリアは、画面から戻せません。"},
+{"id":"bdc7348d737","revision":"15f1e2b7","label":"〇卓を複製する","place":"座席・卓管理（座席図）（複製の窓）","what":"選んだ卓と同じ条件の卓を、決めた数だけ作ります。","after":"すぐに作られます。お客さまが予約できる席も増えます。","undo":"戻せる","reach":"お客さまの画面が変わる"},
 {"id":"ba8229fcc65","revision":"7455c1cb","label":"（印）−の印","alias":"複製する数を減らす","place":"座席・卓管理の座席の図の、卓を複製する窓","what":"複製する卓の数を1つ減らします。","after":"数が変わるだけです。「〇卓を複製する」で作られます。","undo":"戻せる"},
 {"id":"b9a06e6af37","revision":"97697dae","label":"（印）＋の印","alias":"複製する数を増やす","place":"座席・卓管理の座席の図の、卓を複製する窓","what":"複製する卓の数を1つ増やします。","after":"数が変わるだけです。「〇卓を複製する」で作られます。","undo":"戻せる"},
-{"id":"b737014f7ea","revision":"6d0dece9","label":"並び順を保存","place":"座席・卓管理の「タブの並び替え」の窓","what":"階・エリアの並び順を保存します。","after":"すぐに保存され、窓が閉じます。","undo":"戻せる"},
+{"id":"b737014f7ea","revision":"a932f36f","label":"並び順を保存","place":"座席・卓管理の「タブの並び替え」の窓","what":"階・エリアの並び順を保存します。","after":"すぐに保存され、窓が閉じます。","undo":"戻せる"},
 {"id":"b7669763c96","revision":"e4725ee0","label":"〇を上へ移動","place":"卓の設定の「タブの並び替え」の窓","what":"この階・エリアのタブを、1つ前へ動かします。","after":"「並び順を保存」を押すまで反映しません。","undo":"戻せる"},
 {"id":"bd30f6fb60b","revision":"6c150a4d","label":"〇を下へ移動","place":"卓の設定の「タブの並び替え」の窓","what":"この階・エリアのタブを、1つ後ろへ動かします。","after":"「並び順を保存」を押すまで反映しません。","undo":"戻せる"},
 {"id":"bce8c546c24","revision":"342e871c","label":"最新のタブを読み込む","place":"座席・卓管理の「タブの並び替え」の窓（保存できなかった時）","what":"いちばん新しい階・エリアの並びを読み込みます。","after":"窓が閉じて読み直します。並べ替えた順番は残りません。"}
 ]},
 {"screens":["/","/accounts/new","/booking/bookings","/restaurant-test/dashboard","/restaurant-test/reservations","/restaurant-test/tables"],"buttons":[
-{"id":"b1ba15c3df4","revision":"f697b540","label":"⋮⋮ 入口","alias":"入口を移動","place":"座席・卓管理の座席の図","what":"お店の入口の位置を動かします。","after":"つかんで動かします。「保存」を押すまで残りません。","undo":"戻せる"},
-{"id":"bd58b50e8b4","revision":"70f13ed9","label":"〇〜〇名（卓）","alias":"〇〜〇名","place":"座席の図（座席・卓管理、予約台帳の座席表）","what":"その卓を選びます。","after":"横に卓の内容や予約が出ます。座席・卓管理ではつかんで動かせます。"}
+{"id":"b1ba15c3df4","revision":"b411590a","label":"⋮⋮ 入口","alias":"入口を移動","place":"座席・卓管理の座席の図","what":"お店の入口の位置を動かします。","after":"つかんで動かします。「保存」を押すまで残りません。","undo":"戻せる"},
+{"id":"bd58b50e8b4","revision":"afacbaa9","label":"〇〜〇名（卓）","alias":"〇〜〇名","place":"座席の図（座席・卓管理、予約台帳の座席表）","what":"その卓を選びます。","after":"横に卓の内容や予約が出ます。座席・卓管理ではつかんで動かせます。"}
 ]},
 {"screens":["/","/accounts/new","/booking/bookings","/restaurant-test/dashboard","/restaurant-test/reservations"],"buttons":[
-{"id":"bdf90323c4f","revision":"4434f37a","label":"（印）−の印","alias":"縮小","place":"予約台帳・ダッシュボードの座席表","what":"座席表を小さく表示します。","after":"見え方だけが変わります。"},
-{"id":"b34cc042254","revision":"272e3f92","label":"（印）＋の印","alias":"拡大","place":"予約台帳・ダッシュボードの座席表","what":"座席表を大きく表示します。","after":"見え方だけが変わります。"},
-{"id":"b5b77a05a00","revision":"c6354564","label":"全体を表示","place":"予約の台帳の「座席表」の右上","what":"動かしたり大きくしたりした座席表を、全体が見える大きさに戻します。","after":"見え方が変わるだけで、卓や予約は変わりません。"}
+{"id":"bdf90323c4f","revision":"f939fa1f","label":"（印）−の印","alias":"縮小","place":"予約台帳・ダッシュボードの座席表","what":"座席表を小さく表示します。","after":"見え方だけが変わります。"},
+{"id":"b34cc042254","revision":"f12543bd","label":"（印）＋の印","alias":"拡大","place":"予約台帳・ダッシュボードの座席表","what":"座席表を大きく表示します。","after":"見え方だけが変わります。"},
+{"id":"b0a408b3c2f","revision":"84cedf6f","label":"全体表示","place":"予約台帳・ダッシュボードの座席表の下","what":"動かしたり大きくしたりした座席表を、最初に開いた時の見え方に戻します。","after":"見え方が変わるだけで、卓や予約は変わりません。"}
 ]},
 {"screens":["/restaurant-test/tables"],"buttons":[
 {"id":"b72abf729e3","revision":"1bef46d9","label":"テーブル／カウンター／禁煙／喫煙 など","place":"卓を作る・変更する窓","what":"席の種類や、禁煙・個室・土足・予約受付などの条件を選びます。","after":"選んだ印が付きます。窓で保存すると決まります。","undo":"戻せる"},
