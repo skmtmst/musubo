@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { getPostalReadiness, normalizePostalQuery, searchPostalCodes, type PostalCodeCandidate } from '@line-crm/db';
 
 import type { Env } from '../worker-env.js';
@@ -24,7 +24,7 @@ const SAMPLE: PostalCodeCandidate[] = [
  * 候補が複数ある番号は1つに潰さず全部返す。手入力の住所は保持する
  * （上書きは選んだときだけ）。
  */
-postalCode.get('/api/postal-code/search', async (c) => {
+const search = async (c: Context<Env>) => {
   const query = (c.req.query('code') ?? '').trim();
   const normalized = normalizePostalQuery(query);
   const readiness = await getPostalReadiness(c.env.DB);
@@ -61,6 +61,10 @@ postalCode.get('/api/postal-code/search', async (c) => {
       readiness,
     },
   });
-});
+};
+
+postalCode.get('/api/postal-code/search', search);
+/** お客さまの画面（フォーム・ショッピング）から。公開データだけを返すので、本人の確認はいらない。 */
+postalCode.get('/api/liff/postal-code/search', search);
 
 export { postalCode };

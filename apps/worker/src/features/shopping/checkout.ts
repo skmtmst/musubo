@@ -23,7 +23,10 @@ interface RawCart {
   lines: { nodes: Array<{ quantity: number; merchandise: { id: string } }> };
   deliveryGroups: { nodes: Array<{ selectedDeliveryOption: Option | null; deliveryOptions: Option[] }> };
 }
-const CART = 'id checkoutUrl cost{subtotalAmount{amount} totalAmount{amount}} discountAllocations{discountedAmount{amount}} lines(first:50){nodes{quantity merchandise{...on ProductVariant{id}}}} deliveryGroups(first:5,withCarrierRates:true){nodes{selectedDeliveryOption{title estimatedCost{amount}} deliveryOptions{title estimatedCost{amount}}}}';
+const CART = 'id checkoutUrl cost{subtotalAmount{amount} totalAmount{amount}} discountAllocations{discountedAmount{amount}} lines(first:50){nodes{quantity merchandise{...on ProductVariant{id}}}} deliveryGroups(first:5){nodes{selectedDeliveryOption{title estimatedCost{amount}} deliveryOptions{title estimatedCost{amount}}}}';
+/** 運送会社がその場で計算する送料。Shopify は、後から届く形（@defer）で頼んだ時だけ返す。 */
+const CARRIER = 'query($id:ID!)@inContext(country:JP,language:JA){cart(id:$id){id ...Rates @defer}} fragment Rates on Cart{deliveryGroups(first:5,withCarrierRates:true){nodes{selectedDeliveryOption{title estimatedCost{amount}} deliveryOptions{title estimatedCost{amount}}}}}';
+const priced = (cart: Pick<RawCart, 'deliveryGroups'>): boolean => cart.deliveryGroups.nodes.length > 0 && cart.deliveryGroups.nodes.every((group) => group.deliveryOptions.length > 0);
 /** 送料の計算が少し遅れて付くお店があるので、付くまで短く待つ。 */
 const WAITS = [0, 600, 1200];
 
@@ -52,12 +55,24 @@ export async function quoteOrder(env: Env['Bindings'], config: ShoppingConfig, r
   let cart = created.cartCreate.cart;
   const failed = created.cartCreate.userErrors;
   if (failed.some((error) => error.field?.some((name) => /address|phone|email|buyerIdentity|delivery/i.test(name)))) throw new ShoppingError('invalid_delivery', 400);
-  if (!cart || failed.length) throw new ShoppingError('cart_changed', 409);
+  if (failed.length) throw new ShoppingError('cart_changed', 409);
+  // 理由が無いのにカートが返らない時は、お客さまのカートではなく、Shopify とのやり取りの失敗。
+  if (!cart) throw new ShoppingError('shopify_failed');
   for (const wait of WAITS) {
-    if (cart.deliveryGroups.nodes.length && cart.deliveryGroups.nodes.every((group) => group.deliveryOptions.length)) break;
+    if (priced(cart)) break;
     if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
     const again: { cart: RawCart | null } = await storefrontFor<{ cart: RawCart | null }>(env, config, row, `query($id:ID!)@inContext(country:JP,language:JA){cart(id:$id){${CART}}}`, { id: cart.id });
     if (again.cart) cart = again.cart;
+  }
+  let carrier = 0;
+  if (!priced(cart)) {
+    const later: { cart: Partial<RawCart> | null } = await storefrontFor<{ cart: Partial<RawCart> | null }>(env, config, row, CARRIER, { id: cart.id });
+    const rates = later.cart?.deliveryGroups;
+    if (rates && priced({ deliveryGroups: rates })) {
+      // カートの合計には、後から届いた送料がまだ入っていない。
+      if (!cart.deliveryGroups.nodes.some((group) => group.selectedDeliveryOption)) carrier = rates.nodes.reduce((sum, group) => sum + money((group.selectedDeliveryOption ?? group.deliveryOptions[0]!).estimatedCost), 0);
+      cart = { ...cart, deliveryGroups: rates };
+    }
   }
   // 頼んだ数より少なく入った時は、在庫が足りない。
   if (wanted.some((item) => cart.lines.nodes.filter((line) => line.merchandise.id === item.v).reduce((sum, line) => sum + line.quantity, 0) < item.q)) throw new ShoppingError('cart_changed', 409);
@@ -69,7 +84,7 @@ export async function quoteOrder(env: Env['Bindings'], config: ShoppingConfig, r
   // カート全体の割引は小計に入っていない。引いた額より Shopify の合計が大きい分は、足された消費税。
   const discount = cart.discountAllocations.reduce((sum, item) => sum + money(item.discountedAmount), 0);
   const beforeTax = Math.max(0, subtotal + shipping - discount);
-  const total = Math.max(beforeTax, money(cart.cost.totalAmount));
+  const total = Math.max(beforeTax, money(cart.cost.totalAmount) + carrier);
   return {
     checkoutUrl: cart.checkoutUrl,
     quote: { lines, subtotal, shipping, shippingName: chosen[0]!.title, total, taxInTotal: !row.taxes_included && total > beforeTax },

@@ -13,6 +13,7 @@ const dbMocks = vi.hoisted(() => ({
 }));
 vi.mock('@line-crm/db', () => dbMocks);
 
+import { isPublicApiBoundary } from '../middleware/public-api-boundary.js';
 import { postalCode } from './postal-code.js';
 
 function app() {
@@ -42,6 +43,13 @@ describe('F11 郵便番号検索', () => {
     expect(body.data.normalized).toBe('1000001');
     expect(body.data.status).toBe('multiple');
     expect(body.data.candidates.length).toBe(2);
+  });
+
+  it('お客さまの画面からは、ログインなしで同じ候補を読める', async () => {
+    expect(isPublicApiBoundary('GET', '/api/liff/postal-code/search')).toBe(true);
+    expect(isPublicApiBoundary('GET', '/api/postal-code/search')).toBe(false);
+    const body = await (await app().request('/api/liff/postal-code/search?code=5300001', {}, bindings)).json() as { data: { status: string; candidates: unknown[] } };
+    expect(body.data).toMatchObject({ status: 'matched', candidates: [{ prefecture: '大阪府', city: '大阪市北区', town: '梅田' }] });
   });
 
   it('該当なし・無効入力・手入力保持を返す', async () => {
