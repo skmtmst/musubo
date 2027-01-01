@@ -141,7 +141,7 @@ describe('AjZhH 予約台帳 予約の詳細', () => {
     expect(text()).toContain('秋の鹿肉コース ¥8,800・Hot Pepper から')
     expect(text()).toContain('アレルギー：未回答')
     await waitFor(() => expect(text()).toContain('これまでの来店 3 回・前回 08/14'))
-    expect(fixture.customerHistory).toHaveBeenCalledWith('account-1', 'store-1', { reservationId: 'r1' })
+    expect(fixture.customerHistory).toHaveBeenCalledWith('account-1', 'store-1', { reservationId: 'r1', excludeReservationId: 'r1' })
     expect(within(dialog).getByRole('button', { name: '内容を変更する' })).not.toBeNull()
   })
 

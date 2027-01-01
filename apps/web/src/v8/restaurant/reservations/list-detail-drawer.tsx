@@ -170,7 +170,7 @@ export default function ReservationListDetailDrawer({
     }
     let current = true
     setHistory({ state: 'loading' })
-    restaurantTestApi.customerHistory(accountId, storeId, { reservationId: id })
+    restaurantTestApi.customerHistory(accountId, storeId, { reservationId: id, excludeReservationId: id })
       .then((res) => {
         if (!current) return
         const data = res?.data
