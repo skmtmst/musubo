@@ -898,3 +898,4 @@ body.sub .doc p, body.sub .doc li, body.sub .doc dd { font-size: 16px; }
 body.sub .ask-trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 body.sub #ask-check { min-height: 65px; }
 body.sub .doc .ask-note { margin: -8px 0 0; text-align: center; }
+@media (max-width: 350px) { body.sub .site-foot { grid-template-columns: 1fr; } }

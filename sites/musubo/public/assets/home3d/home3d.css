@@ -260,3 +260,4 @@ html.pin{overscroll-behavior-y:none}html.pin #track{height:100lvh}
 @media (max-width:1023px){.price{grid-template-columns:1fr;row-gap:32px}}
 @media (max-width:480px){.pr-one,.pr-sum,.pr-add{padding-left:20px;padding-right:20px}}
 .blk{scroll-margin-top:88px}
+@media (max-width: 350px) { .site-foot { grid-template-columns: 1fr; } }
