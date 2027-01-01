@@ -63,6 +63,7 @@ a.recentTitle:hover { text-decoration: underline; }
 
 /* ---- 履歴タブ ---- */
 .pane { display: flex; flex-direction: column; gap: var(--tpl-fdt-hist-gap); padding: var(--tpl-fdt-hist-pad); min-width: 0; }
+.milesReason { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tools { display: flex; align-items: center; gap: var(--tpl-fdt-group-gap); }
 .seg { display: inline-flex; gap: var(--tpl-fdt-seg-gap); padding: var(--tpl-fdt-seg-pad); border-radius: var(--tpl-fdt-seg-radius); background: var(--color-surface-pearl); }
 .segBtn { padding: var(--tpl-fdt-seg-btn-pad); border: 0; border-radius: var(--tpl-fdt-seg-btn-radius); background: transparent; font-size: var(--tpl-fdt-small-size); line-height: var(--tpl-fdt-small-lh); font-weight: 500; color: var(--color-ink-secondary); white-space: nowrap; cursor: pointer; }

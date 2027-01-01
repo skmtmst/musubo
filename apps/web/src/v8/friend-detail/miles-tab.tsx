@@ -2,17 +2,16 @@
 import { knownValue } from '@/lib/known-value'
 
 /*
- * マイルタブ。残高と履歴はマイル画面（この人のマイル詳細）で見る。
+ * マイルタブ。残高と履歴をここで読む（miles-statement）。増やす・減らすはマイル画面へ移る。
  * 会員ランクの履歴（日時・前→後・理由）は、ここに出す（mAbif）。ランクを動かしていない店では、段を出さない。
  */
 import { useEffect, useState } from 'react'
-import { Star } from 'lucide-react'
 import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import ListState from '@/components/shared/list-state'
 import { useAccount } from '@/contexts/account-context'
 import { memberRanksApi } from '@/lib/api/helpers/gap3'
 import SectionHeader from '@/components/shared/section-header'
-import EmptyTab from './empty-tab'
+import MilesStatement from './miles-statement'
 import styles from './delivery-consent.module.css'
 import detailStyles from './detail.module.css'
 
@@ -42,12 +41,7 @@ export default function MilesTab({ friendId, balanceSource }: { friendId: string
   const names = visible?.status === 'ready' ? visible.names : {}
   return (
     <div className={detailStyles.pane}>
-      <EmptyTab
-        icon={<Star size={16} />}
-        title="この友だちのマイルはマイル画面で見られます"
-        text="マイル残高と履歴は、マイル画面で確認できます。"
-        actions={[{ label: 'マイルを確認 ↗', href: `/mileage/friends/detail?id=${encodeURIComponent(friendId)}` }]}
-      />
+      <MilesStatement friendId={friendId} accountId={selectedAccountId} />
       {balanceSource !== null && selectedAccountId && visible?.status === 'error' ? <ListState kind="error" title="会員ランクの履歴を読み込めませんでした" onRetry={() => setRetry(value => value + 1)} /> : null}
       {history.length > 0 && balanceSource !== null ? (
         <section className={styles.body} aria-label={balanceSource === 'ec' ? 'musubo側の会員ランク履歴' : '会員ランクの履歴'}>

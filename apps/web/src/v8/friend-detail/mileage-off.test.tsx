@@ -23,6 +23,7 @@ vi.mock('@/contexts/account-context', () => ({
 }))
 vi.mock('@/lib/use-feature-visibility', () => ({ useFeatureVisibility: () => ({ status: 'ready', enabled: () => true }) }))
 vi.mock('@/lib/api/helpers/gap3', () => ({ memberRanksApi: { friend: vi.fn(async () => ({ success: true, data: { current: null, history: [] } })), program: vi.fn(async () => ({ success: true, data: { tiers: [] } })) } }))
+vi.mock('./miles-statement', () => ({ default: () => <div>見本のマイル明細</div> }))
 vi.mock('./use-friend-store', () => ({ useFriendStore: () => ({ state: { status: 'ready', lineAccountId: 'acc-1', displayName: '本店' }, reload: vi.fn() }) }))
 vi.mock('./use-friend-detail', () => ({
   useFriendDetail: () => ({
@@ -76,7 +77,7 @@ describe('マイルを使っていない店', () => {
     render(<FriendDetailV8 />)
     expect(screen.getByText('この機能は設定でオフになっています')).toBeTruthy()
     expect(document.querySelector('[data-feature-disabled="mileage"]')).toBeTruthy()
-    expect(screen.queryByText('この友だちのマイルはマイル画面で見られます')).toBeNull()
+    expect(screen.queryByText('見本のマイル明細')).toBeNull()
   })
 })
 
@@ -106,6 +107,6 @@ describe('マイルの取得に失敗した店（本当の失敗）', () => {
     fx.tab = 'miles'
     render(<FriendDetailV8 />)
     expect(screen.queryByText('この機能は設定でオフになっています')).toBeNull()
-    expect(screen.getByText('この友だちのマイルはマイル画面で見られます')).toBeTruthy()
+    expect(screen.getByText('見本のマイル明細')).toBeTruthy()
   })
 })
