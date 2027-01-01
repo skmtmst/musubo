@@ -172,8 +172,8 @@ export type InsertPiece =
   | { kind: 'text'; text: string }
   /** `resolved` は相手に合わせて入った値の札（文字は値そのもの）。 */
   | { kind: 'chip'; spec: InsertTokenSpec; resolved?: boolean }
-  /** 相手に合わせても値が入らなかった差し込み。 */
-  | { kind: 'missing'; spec: InsertTokenSpec }
+  /** 相手に合わせても値が入らなかった差し込み。`empty` は値が未登録で、空欄のまま届くもの（送信は止まらない）。 */
+  | { kind: 'missing'; spec: InsertTokenSpec; empty?: boolean }
 
 type ChipPiece = Extract<InsertPiece, { kind: 'chip' }>
 
@@ -239,6 +239,8 @@ export function referenceTokenNames(references: {
 function valuePieces(specs: InsertTokenSpec[], value: string, extra: readonly InsertTokenSpec[], names: InsertTokenNames, options: InsertTokenOptions): InsertPiece[] {
   if (!specs.length) return value ? markMissing(splitInsertTokens(value, extra, names, options)) : []
   if (value.includes('{{')) return markMissing(splitInsertTokens(value, extra, names, options))
+  // 値が空の差し込みは、文字の無い札にせず、どれが空欄になるかを名前で示す。
+  if (!value) return specs.map((spec) => ({ kind: 'missing', spec, empty: true }))
   return [{ kind: 'chip', resolved: true, spec: { ...specs[0], token: specs.map((spec) => spec.token).join(''), label: value, hint: specs.map((spec) => spec.hint).join('・') } }]
 }
 
@@ -315,8 +317,8 @@ export function insertDisplayText(value: string, options: Parameters<typeof inse
 }
 
 /** 「入りません」の言い方（送ったときの見え方・一覧の抜粋で同じ文にする）。 */
-export function missingInsertText(label: string): string {
-  return `（入りません：${label}）`
+export function missingInsertText(label: string, empty = false): string {
+  return empty ? `（${label}は未登録のため空欄）` : `（入りません：${label}）`
 }
 
 /**
@@ -326,7 +328,7 @@ export function missingInsertText(label: string): string {
 export function insertPiecesText(pieces: readonly InsertPiece[]): string {
   return pieces.map((piece) => {
     if (piece.kind === 'text') return piece.text
-    if (piece.kind === 'missing') return missingInsertText(piece.spec.label)
+    if (piece.kind === 'missing') return missingInsertText(piece.spec.label, piece.empty)
     return piece.resolved ? piece.spec.label : `［${piece.spec.label}］`
   }).join('')
 }

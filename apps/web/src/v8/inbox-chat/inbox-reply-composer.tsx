@@ -144,16 +144,6 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
           <FileText aria-hidden="true" size={16} />
           テンプレートを選択
         </InboxToolButton>
-        <InboxToolButton
-          variant="secondary"
-          size={'compact'}
-          data-active={showComposerOptions ? '' : undefined}
-          aria-expanded={showComposerOptions}
-          type="button"
-          onClick={() => setShowComposerOptions((v) => !v)}>
-          {(<Settings2 aria-hidden="true" size={16} />)}
-          送信の設定
-        </InboxToolButton>
         <InterpolationPicker
           triggerVariant="inbox-tool"
           catalog={interpolation.catalog}
@@ -164,6 +154,16 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
           title={busyToolTitle}
           canChangeNow={interpolation.canChangeNow}
         />
+        <InboxToolButton
+          variant="secondary"
+          size={'compact'}
+          data-active={showComposerOptions ? '' : undefined}
+          aria-expanded={showComposerOptions}
+          type="button"
+          onClick={() => setShowComposerOptions((v) => !v)}>
+          {(<Settings2 aria-hidden="true" size={16} />)}
+          送信の設定
+        </InboxToolButton>
 
         {/* ★V8 B-6：［添付］の道具はやめ、入力欄の左下のクリップから選ぶ（M0393「7. 添付」）。v7 は今までの［画像］。 */}
         {(null)}

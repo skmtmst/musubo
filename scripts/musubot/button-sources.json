@@ -665,7 +665,7 @@
     "v8/friend-detail/forms-tab.tsx",
     "v8/friend-detail/history-tab.tsx",
     "v8/friend-detail/info-tab.tsx",
-    "v8/friend-detail/miles-tab.tsx",
+    "v8/friend-detail/miles-statement.tsx",
     "v8/friend-detail/overview-tab.tsx",
     "v8/friend-detail/reminders-tab.tsx",
     "v8/friend-detail/rich-menu-tab.tsx",

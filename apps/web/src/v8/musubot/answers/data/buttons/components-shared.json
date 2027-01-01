@@ -307,7 +307,7 @@
 {"screens":["/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates"],"buttons":[
 {"id":"bd1e281e6b0","revision":"879f940b","label":"読み直す","place":"統括の作成画面（配る先のお店）","what":"配る先に選べるお店の一覧を読み直します。","after":"書きかけの内容は消えません。"}
 ]},
-{"screens":["/broadcasts","/broadcasts/new","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/media","/hq/rich-menus","/hq/templates","/restaurant-test/line-followup"],"buttons":[
+{"screens":["/broadcasts","/broadcasts/new","/coupons/edit","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/media","/hq/rich-menus","/hq/templates","/restaurant-test/line-followup","/templates/edit"],"buttons":[
 {"id":"bd33141bfe0","revision":"b20a2741","label":"キャンセル","place":"統括の画像を選ぶ窓","what":"画像を選ばずに、窓を閉じます。","after":"前の画像のままです。この窓で足した画像は、一覧に残ります。"},
 {"id":"b745976cce7","revision":"bb96cb89","label":"この画像を使う","place":"統括の登録メディアの画像を選ぶ窓","what":"選んだ画像を使うことに決めます。","after":"画像が入って窓が閉じます。画面の保存は別に要ります。","undo":"戻せる"},
 {"id":"b82518571b0","revision":"8b31d03a","label":"ファイルから追加","place":"統括の登録メディアの画像を選ぶ窓","what":"手元の画像を、統括の登録メディアに足します。","after":"ファイルを選ぶとすぐに登録されます。PNG・JPEGで10MBまでです。"},

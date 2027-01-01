@@ -59,3 +59,23 @@ it('回答や予約の値が足りない注意も、選んだ項目名と理由�
   expect(screen.getByText(/希望の商品/).textContent).toContain('この方の予約情報から値を取得できないため');
   expect(screen.queryByText(/不明な差し込み/)).toBeNull();
 });
+
+it('値が登録されていない差し込みは、中身の無い札ではなく空欄になると言葉で示す', () => {
+  render(<InboxResolvedText scope="chat-a" content="{{field.pet_name}}" preview={ready('')} tokenNames={{ ...names, fields: { pet_name: 'ペットの名前' } }} />)
+  const preview = document.querySelector('[data-send-preview]')!
+  expect(preview.textContent).toBe('（ペットの名前は未登録のため空欄）')
+  expect(preview.querySelector('[data-token]')).toBeNull()
+})
+
+it('［×］で隠せて、文を書き足しても隠れたまま。差し込みを足すか相手が変わればまた出る', () => {
+  const view = render(<InboxResolvedText scope="chat-a" content="{{name}}様" preview={ready('山田様')} tokenNames={names} />)
+  fireEvent.click(screen.getByRole('button', { name: '「送るとこうなります」を隠す' }))
+  expect(screen.queryByText('送るとこうなります：')).toBeNull()
+  view.rerender(<InboxResolvedText scope="chat-a" content="{{name}}様 こんにちは" preview={ready('山田様 こんにちは')} tokenNames={names} />)
+  expect(screen.queryByText('送るとこうなります：')).toBeNull()
+  view.rerender(<InboxResolvedText scope="chat-a" content="{{name}}様 {{account.name}}" preview={ready('山田様 見本の店')} tokenNames={names} />)
+  expect(screen.getByText('送るとこうなります：')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '「送るとこうなります」を隠す' }))
+  view.rerender(<InboxResolvedText scope="chat-b" content="{{name}}様 {{account.name}}" preview={ready('佐藤様 見本の店')} tokenNames={names} />)
+  expect(screen.getByText('送るとこうなります：')).toBeTruthy()
+})

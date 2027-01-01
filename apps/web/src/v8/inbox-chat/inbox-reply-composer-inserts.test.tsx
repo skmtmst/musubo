@@ -167,7 +167,7 @@ it('見え方を確かめられなかった時は「問題なし」にせず、�
   expect(raw()).toBe('{{var.guest_count}}名')
 })
 
-it('［差し込む］ボタンを上の道具の段の右に並べ、本文枠の中の行を消してカーソル位置へ挿入する', async () => {
+it('［差し込む］ボタンを上の道具の段に並べ、本文枠の中の行を消してカーソル位置へ挿入する', async () => {
   verifiedStaffRole('owner')
   vi.spyOn(api.chats, 'renderPreview').mockResolvedValue({ success: true, data: { content: '前山田さん後', unresolved: [] } } as never)
   vi.spyOn(api.interpolation, 'candidates').mockResolvedValue({
@@ -189,7 +189,7 @@ it('［差し込む］ボタンを上の道具の段の右に並べ、本文枠�
   const insBtn = screen.getByRole('button', { name: '差し込む' })
   expect(tplBtn.parentElement).toBe(optBtn.parentElement)
   expect(optBtn.parentElement).toBe(insBtn.parentElement)
-  expect(optBtn.compareDocumentPosition(insBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(insBtn.compareDocumentPosition(optBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
   // 本文の枠（InboxInputBox）の中に「差し込む … 項目を選ぶ」の行は置かず、文字数の表示は枠の中に残す
   const inputBox = document.querySelector('[data-input-field]')!
@@ -227,4 +227,12 @@ it('社内メモ・閲覧のみ・送信中では［差し込む］を［テン�
   view.rerender(<Harness sending chatDetail={{ id: 'chat-1', friendId: 'fr-1', lineAccountId: 'acc-1' } as Props['chatDetail']} />)
   expect((screen.getByRole('button', { name: 'テンプレートを選択' }) as HTMLButtonElement).disabled).toBe(true)
   expect((screen.getByRole('button', { name: '差し込む' }) as HTMLButtonElement).disabled).toBe(true)
+})
+
+it('書く前の道具は、テンプレートを選択・差し込む・送信の設定の順に並ぶ', () => {
+  render(<Harness />)
+  const tools = document.querySelector('[data-inbox-composer-tools]')!
+  const order = ['テンプレートを選択', '差し込む', '送信の設定'].map(label => tools.textContent!.indexOf(label))
+  expect(order.every(at => at >= 0)).toBe(true)
+  expect([...order].sort((a, b) => a - b)).toEqual(order)
 })
