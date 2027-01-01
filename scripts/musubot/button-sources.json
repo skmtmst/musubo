@@ -1041,6 +1041,7 @@
     "v8/rich-menus/list.tsx",
     "v8/rich-menus/new/create-audience-step.tsx",
     "v8/rich-menus/new/create-buttons-step.tsx",
+    "v8/rich-menus/new/create-editing-published.tsx",
     "v8/rich-menus/new/create-host-footer.tsx",
     "v8/rich-menus/new/create-image-slots.tsx",
     "v8/rich-menus/new/create-notices.tsx",
