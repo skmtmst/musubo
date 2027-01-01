@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import Button from '@/components/shared/button'
 import CopyTextButton, { copyText } from '@/components/shared/copy-text-button'
 import Notice from '@/components/shared/notice'
@@ -74,25 +74,21 @@ function ConfirmStep({ guide, verification, onStart }: { guide: MediaConnectGuid
   )
 }
 
-export default function MediaConnectDialog({ open, code, intake, verification, connected, lastReceived, adminUrl, issuing, onIssue, onRetry, onRefresh, onStart, onClose, connectedActions }: {
+export default function MediaConnectDialog({ open, code, intake, verification, connected, lastReceived, issuing, onIssue, onRetry, onRefresh, onStart, onClose }: {
   open: boolean
   code: MediaConnectCode
   intake: IntakeAddressState
   verification?: MediaVerification | null
   connected: boolean
   lastReceived?: string | null
-  /** お店が登録した管理画面の URL。無ければサイトの入口を開く。 */
-  adminUrl?: string | null
   issuing: boolean
   onIssue: () => void
   onRetry: () => void
   onRefresh: () => void
   onStart: (verificationId: string) => void
   onClose: () => void
-  /** つながった後に進む先。 */
-  connectedActions?: ReactNode
 }) {
-  const guide = { ...MEDIA_CONNECT_GUIDES[code], ...(adminUrl ? { adminUrl } : {}) }
+  const guide = MEDIA_CONNECT_GUIDES[code]
   const [opened, setOpened] = useState(false)
   useEffect(() => { if (!open) setOpened(false) }, [open])
   useEffect(() => {
@@ -122,7 +118,7 @@ export default function MediaConnectDialog({ open, code, intake, verification, c
   const wait = <p className={styles.text}>次の予約メールが届くと、この画面が「つながりました」に変わります。画面は閉じてもかまいません。</p>
 
   return (
-    <RsDialog open={open} title={connected ? guide.name : `${guide.name}をつなぐ`} width={600} top={80} onCancel={onClose} actions={<>{connected ? connectedActions : null}<Button onClick={onClose}>閉じる</Button></>}>
+    <RsDialog open={open} title={connected ? guide.name : `${guide.name}をつなぐ`} width={600} top={80} onCancel={onClose} actions={<Button onClick={onClose}>閉じる</Button>}>
       <div className={styles.body}>
         {connected ? (
           <>

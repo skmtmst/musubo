@@ -50,3 +50,15 @@ it('閲覧だけの人には接続解除を出さない',async()=>{
  await screen.findByRole('menuitem',{name:'取り込んだ記録を見る'})
  expect(screen.queryByRole('menuitem',{name:'接続解除'})).toBeNull()
 })
+
+it('食べログなどの「⋯」から、通知先の足し方を案内する窓を開く',async()=>{
+ calls.addresses.mockResolvedValue({data:[{id:'x',address:'store@example.test'}]})
+ calls.fetch.mockImplementation(async(url:string)=>url.includes('inbound-emails')?{data:[],total:0}:{data:[{...row(true),id:'tabelog',code:'tabelog',name:'食べログ',status:'not_receiving',daysWithoutReceipt:null}]})
+ render(<ChannelsBoard accountId="a" storeId="s" date="2026-12-19" canEdit />)
+ fireEvent.click(await screen.findByRole('button',{name:/食べログ/}))
+ fireEvent.click(await screen.findByRole('menuitem',{name:'つなぎ方を見る'}))
+ const dialog=screen.getByRole('dialog',{name:'食べログをつなぐ'})
+ expect(within(dialog).getByText('store@example.test')).toBeTruthy()
+ fireEvent.click(within(dialog).getAllByRole('button',{name:'閉じる'}).at(-1)!)
+ await waitFor(()=>expect(screen.queryByRole('dialog',{name:'食べログをつなぐ'})).toBeNull())
+})
