@@ -88,7 +88,7 @@ export function validateDraft(draft: ColumnDraft): FieldError[] {
     errors.push({ field: 'articleUrl', message: 'HTTPSの記事URLを入力してください。' })
   }
   if (draft.imageUrl.trim() && !isHttpsUrl(draft.imageUrl.trim())) {
-    errors.push({ field: 'imageUrl', message: '画像URLはHTTPSで入力してください。' })
+    errors.push({ field: 'imageUrl', message: 'この画像は使えません。画像を入れ直してください。' })
   }
   if (draft.category.trim().length > CATEGORY_MAX) {
     errors.push({ field: 'category', message: `分類を${CATEGORY_MAX}文字以内にしてください。` })
@@ -170,7 +170,7 @@ export function toCreateInput(draft: ColumnDraft): NenColumnCreateInput {
 const CODE_MESSAGE: Record<string, string> = {
   title_invalid: '題名を1〜120文字で入力してください。',
   article_url_invalid: 'HTTPSの記事URLを入力してください。',
-  image_url_invalid: '画像URLはHTTPSで入力してください。',
+  image_url_invalid: 'この画像は使えません。画像を入れ直してください。',
   category_too_long: '分類を指定の文字数以内にしてください。',
   excerpt_too_long: '概要を指定の文字数以内にしてください。',
   published_at_invalid: '公開日時をタイムゾーン付きで入力してください。',
