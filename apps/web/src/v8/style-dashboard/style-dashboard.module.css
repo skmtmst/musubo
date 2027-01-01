@@ -172,6 +172,9 @@
 /* 表示を変える・休みを入れる */
 .drawerBody { display: flex; flex-direction: column; gap: var(--polish-space-section); }
 .drawerBase, .drawerLocked { display: flex; align-items: center; gap: var(--polish-space-field); padding: var(--polish-space-card); border-radius: var(--radius-card); background: var(--polish-table-head-bg); }
+/* 型の名前と変えた数が入りきらない幅では、2つのボタンをまとめて次の段の右へ送る。 */
+.drawerBase { flex-wrap: wrap; }
+.drawerBaseActions { display: flex; flex: 0 0 auto; gap: var(--polish-space-row); margin-inline-start: auto; }
 .drawerPick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--polish-space-row); }
 .drawerLocked { background: transparent; border: 1px solid var(--color-hairline); }
 .drawerBaseText { display: flex; flex-direction: column; min-inline-size: 0; font-size: var(--text-body); }
