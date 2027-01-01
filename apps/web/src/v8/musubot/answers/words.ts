@@ -42,3 +42,14 @@ export function searchWords(text: string): string {
   const enough = topic.split(WORD_BREAK).join('').length > 1
   return (enough ? topic : plain) + screenWordsIn(plain)
 }
+
+/** 何の話かを表さない言葉。指す物が分からない言葉・つなぎ・ぼかし・困りごとの言い方だけを置く。 */
+const VAGUE_WORDS = /(ちょっといい|ちょっと|すこし|少し|なんだか|なんか|なんとなく|なんて|なんで|なぜ|どうして|どうすれば|どうしたら|どうする|どうやる|どうやって|どうしよう|どうなの|どう|こうやって|うまくいかない|うまくいかなく|うまくいきません|うまくできない|うまくできません|うまく行かない|うまく|できない|できません|だめ|おかしい|変(?!え|わ|更)|違う|違って|調子が?(悪い|よくない)|困って(い?ます|る)?|困った|困り|あれ|これ|それ|どれ|あの|この|その|ここ|そこ|あそこ|こっち|そっち|さっき|例の|やつ|もの|こと|えっと|ええと|えーと|あのう|すみません|すいません|お願い(します)?|ください|んだっけ|だっけ|ですか|でしょうか|です|ます|ました|ません|みたい|感じ|何|はい|うん|いいえ|いい)/g
+const ONLY_PARTICLES = /^(けど|から|って|が|を|は|の|に|で|と|も|て|た|だ|よ|ね|な|か|さ|わ|し|る|い|ん|っ|う|ー)*$/
+
+/** 「あれがちょっと」のように、何の話かを表す言葉が1つも無い文か。 */
+export function namesNothing(text: string): boolean {
+  const plain = plainWords(text)
+  const rest = plain.replace(VAGUE_WORDS, '')
+  return rest !== plain && ONLY_PARTICLES.test(rest)
+}
