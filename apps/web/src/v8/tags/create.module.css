@@ -135,7 +135,7 @@ a.way:hover {
   outline: 1px solid var(--color-hairline);
 }
 
-.wayLink { display: block; border-radius: var(--radius-control); }
+.wayLink { display: block; width: 100%; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: inherit; text-align: left; cursor: pointer; }
 .wayIconRow { display: flex; align-items: center; justify-content: space-between; color: var(--color-action); }
 
 .wayIcon {
