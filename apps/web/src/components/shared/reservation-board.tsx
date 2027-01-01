@@ -9,7 +9,7 @@ import { jstDate as japanDate } from '@/lib/jst-datetime'
 import { jstDate } from '@/lib/jst-datetime'
 import {Fragment,isValidElement,useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode,type DragEvent} from 'react'
 import {ChevronLeft,ChevronRight,Printer,TriangleAlert,Ellipsis} from 'lucide-react'
-import {createPortal} from 'react-dom'
+import {createPortal,flushSync} from 'react-dom'
 import {reservationOccupies} from '@line-crm/shared'
 import type {ReservationAxis,ReservationBoardEntry,ReservationBoardMove,ReservationBoardResource,RestaurantClosure,RestaurantFloor} from '@line-crm/shared'
 import IconButton from './icon-button'
@@ -45,7 +45,7 @@ const minutesFrom=(date:string,iso:string)=>Math.round((Date.parse(iso)-Date.par
 /** 日をまたいだ時刻は「翌0:00」。 */
 const hourLabel=(minute:number)=>minute<0?`前日${Math.floor(minute/60)+24}:00`:minute>=24*60?`翌${Math.floor(minute/60)-24}:00`:`${Math.floor(minute/60)}:00`
 /** これより狭いと、2時間の予約でも名前が読めない。狭くなる店・画面だけ、1時間の幅を保って盤の中を横に動かす。 */
-const HOUR_READABLE=42,HOUR_WIDE=88,HOUR_PHONE=60,RESOURCE_WIDTH=120,RESOURCE_WIDTH_PHONE=88,TRACK_END=24
+const HOUR_READABLE=42,HOUR_WIDE=88,HOUR_PHONE=60,RESOURCE_WIDTH=120,RESOURCE_WIDTH_PHONE=88,TRACK_END=24,BOARD_MIN_HEIGHT=280,BOARD_PAGE_GAP=24
 const state=(s:string)=>({confirmed:'予約あり',requested:'承認待ち',pending:'承認待ち',visited:'来店中',seated:'着席中',completed:'完了',late:'遅れ',expiring:'期限間近',cancelled:'取消',no_show:'無断取消'}[s]??s)
 const axisName={resource:'時間',floor:'座席表',list:'一覧',month:'月'}
 /** 印刷の日付。「2026年12月23日（水）」。 */
@@ -89,6 +89,13 @@ export function ReservationDining({entry,dense=false,presentation,title='飲食'
  </dl><p className="text-body">予約時点の注意情報（店舗で確認してください）</p></div>
 }
 export type ReservationBoardSlot={resourceId:string;startsAt:string;href?:string}
+/** 盤を載せて縦に動く入れ物。画面そのものが動く形（スマホ・店のiPad）では、上の帯の下から始まる本文。 */
+function scrollParent(node:Element|null):Element|null{
+ for(let at=node?.parentElement??null;at&&at!==document.body&&at!==document.documentElement;at=at.parentElement)if(/auto|scroll/.test(getComputedStyle(at).overflowY)&&at.clientHeight>0)return at
+ return node?.closest('main')??null
+}
+/** 画面の上の帯を除いて、いちどに見えている高さ。画面そのものが動く形では、帯の下から窓の下端までを数える。 */
+const visibleHeight=(page:Element|null)=>page?Math.min(page.clientHeight,window.innerHeight-page.getBoundingClientRect().top-window.scrollY):window.innerHeight
 /** 保存先による違いは表示型と変更契約に閉じ、すべての入口を同じ盤で描く。 */
 export default function ReservationBoard({entries,resources,axis:controlledAxis='resource',onAxis,canWrite=false,busy=false,onOpen,onMove,loadFreeTables,paper=false,actions,menus,toolbar,trailingToolbar,legend,notice,floor,floors,onFloorChange,selectedFloorTableId,onSelectFloorTable,fitFloorScreen=false,defaultFitFloor=false,floorStatusLegend=false,floorTableStates,loadPrintEntries,printContext,title='予約台帳',compact=false,dates,slots,onSlot,kind:requestedKind,columns='standard',diningContentColumns=false,monthNamePresentation,onMonthDay,timeDirection,keepFrame,renderBody,renderList,formatListDateTime,selectedId,breaks,closures,openingHours,singleRowToolbar=false,nextDayEntries,printAroundEntries,resourceNames,hideAxisSwitch=false,hideMonthAxis=false,hidePrint=false}: {
  hideAxisSwitch?:boolean;
@@ -132,12 +139,46 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  const [floorView,setFloorView]=useState(()=>defaultFitFloor?fitFullFloorView:initialFloorView)
  const [now,setNow]=useState(()=>new Date())
  useEffect(()=>{const timer=setInterval(()=>setNow(new Date()),60000);return()=>clearInterval(timer)},[])
- const [localAxis,setLocalAxis]=useState(controlledAxis),[error,setError]=useState(''),[printing,setPrinting]=useState(false),[printRows,setPrintRows]=useState<ReservationBoardEntry[]|null>(null),[localSelectedFloorTableId,setLocalSelectedFloorTableId]=useState('')
+ const [localAxis,setLocalAxis]=useState(controlledAxis),[error,setError]=useState(''),[printLoading,setPrintLoading]=useState(false),[printSheet,setPrintSheet]=useState<{kind:'rows';rows:ReservationBoardEntry[]}|{kind:'reload-required'}|null>(null),[localSelectedFloorTableId,setLocalSelectedFloorTableId]=useState('')
+ const printing=printLoading
+ const printRows=printSheet?.kind==='rows'?printSheet.rows:null
  const axisAnchor=useRef<HTMLButtonElement|null>(null),[axisMenu,setAxisMenu]=useState(false)
  const drag=useRef<ReservationBoardEntry|null>(null)
  const axis=onAxis?controlledAxis:localAxis
  useEffect(()=>{setLocalAxis(controlledAxis)},[controlledAxis])
- useEffect(()=>{const end=()=>setPrinting(false);window.addEventListener('afterprint',end);return ()=>window.removeEventListener('afterprint',end)},[])
+ const entriesRef=useRef(entries),hasPrintLoaderRef=useRef(Boolean(loadPrintEntries)),printRunRef=useRef(0),printFrameRef=useRef(0),printStageRef=useRef<'idle'|'preparing'|'invoked'|'seen-beforeprint'>('idle')
+ entriesRef.current=entries
+ hasPrintLoaderRef.current=Boolean(loadPrintEntries)
+ const clearPrintSheet=useCallback(()=>{
+  cancelAnimationFrame(printFrameRef.current)
+  printStageRef.current='idle'
+  setPrintSheet(null)
+ },[])
+ useEffect(()=>{
+  if(paper)return
+  const start=()=>flushSync(()=>{
+   const stage=printStageRef.current
+   if(stage==='preparing'||stage==='invoked'){printStageRef.current='seen-beforeprint';return}
+   printStageRef.current='seen-beforeprint'
+   setPrintSheet(hasPrintLoaderRef.current?{kind:'reload-required'}:{kind:'rows',rows:entriesRef.current})
+  })
+  const end=()=>flushSync(()=>{cancelAnimationFrame(printFrameRef.current);printStageRef.current='idle';setPrintSheet(null)})
+  // afterprint が来ないブラウザでも古い紙を残さないよう、次の操作・離脱で片づける。
+  const onInteract=()=>{if(printStageRef.current==='invoked'||printStageRef.current==='seen-beforeprint')clearPrintSheet()}
+  const onPageHide=()=>{if(printStageRef.current!=='idle')flushSync(clearPrintSheet)}
+  window.addEventListener('beforeprint',start);window.addEventListener('afterprint',end)
+  window.addEventListener('pointerdown',onInteract,true);window.addEventListener('keydown',onInteract,true)
+  window.addEventListener('pagehide',onPageHide)
+  return ()=>{
+   printRunRef.current+=1;cancelAnimationFrame(printFrameRef.current);printStageRef.current='idle'
+   window.removeEventListener('beforeprint',start);window.removeEventListener('afterprint',end)
+   window.removeEventListener('pointerdown',onInteract,true);window.removeEventListener('keydown',onInteract,true)
+   window.removeEventListener('pagehide',onPageHide)
+  }
+ },[paper,clearPrintSheet])
+ useEffect(()=>{
+  if(printStageRef.current==='invoked'||printStageRef.current==='seen-beforeprint')clearPrintSheet()
+ },[entries,axis,printContext,clearPrintSheet])
  const change=(value:ReservationAxis)=>{setLocalAxis(value);onAxis?.(value)}
  const kind=requestedKind??entries[0]?.kind??'seats'
  /* 前の日の夜から続いている予約は、日にちが変わっても盤に残す（1日だけを見る飲食の盤）。 */
@@ -147,9 +188,15 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  const to=Math.max(kind==='people'?18*60:23*60,...(nextDayEntries??[]).map(e=>24*60+Math.ceil((minutes(e.startsAt)+(Date.parse(e.endsAt)-Date.parse(e.startsAt))/60000)/60)*60),...entries.filter(e=>!carried(e)).map(e=>Math.ceil((minutes(e.startsAt)+(Date.parse(e.endsAt)-Date.parse(e.startsAt))/60000)/60)*60))
  const hours=useMemo(()=>Array.from({length:Math.max(1,(to-from)/60)},(_,i)=>from+i*60),[from,to])
  const scrollable=kind==='seats'&&!paper
- const scroller=useRef<HTMLDivElement|null>(null),[boardWidth,setBoardWidth]=useState(0),[scrollerNode,setScrollerNode]=useState<HTMLDivElement|null>(null)
+ const scroller=useRef<HTMLDivElement|null>(null),[boardWidth,setBoardWidth]=useState(0),[scrollerNode,setScrollerNode]=useState<HTMLDivElement|null>(null),[boardMax,setBoardMax]=useState(0),[tall,setTall]=useState(false)
  const measureRef=useCallback((node:HTMLDivElement|null)=>{scroller.current=node;setScrollerNode(node)},[])
- useLayoutEffect(()=>{const node=scrollerNode;if(!node||!scrollable)return;const measure=()=>setBoardWidth(node.clientWidth);measure();const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(measure);observer?.observe(node);return()=>observer?.disconnect()},[scrollable,scrollerNode])
+ useLayoutEffect(()=>{const node=scrollerNode;if(!node||!scrollable)return;const frameNode=node.closest('[data-reservation-board]'),page=scrollParent(frameNode)
+  /* 日付の段から表の下端までが、1画面に収まる高さにする。上の段の数が変わっても測り直す。 */
+  const measure=()=>{setBoardWidth(node.clientWidth);if(!frameNode)return;const max=Math.max(BOARD_MIN_HEIGHT,Math.floor(visibleHeight(page)-(node.getBoundingClientRect().top-frameNode.getBoundingClientRect().top)-BOARD_PAGE_GAP));setBoardMax(max);setTall(node.scrollHeight>max)}
+  measure();const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(measure)
+  observer?.observe(node);if(frameNode)observer?.observe(frameNode);if(page)observer?.observe(page);window.addEventListener('resize',measure)
+  return()=>{observer?.disconnect();window.removeEventListener('resize',measure)}
+ },[scrollable,scrollerNode])
  const resourceWidth=boardWidth>0&&boardWidth<480?RESOURCE_WIDTH_PHONE:RESOURCE_WIDTH
  const wide=scrollable&&boardWidth>0&&(boardWidth-RESOURCE_WIDTH-TRACK_END)/hours.length<HOUR_READABLE
  /* 段の共通部品は子を1つずつ数えて折り返す。まとめて渡された道具はほどいて渡す。 */
@@ -193,10 +240,34 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  const printBase=printRows??entries
  const printAround=axis==='resource'?(printAroundEntries??[...entries.filter(carried),...(nextDayEntries??[])]).filter(e=>!printBase.some(row=>row.id===e.id)):[]
  const printNext=printAround.filter(e=>!carried(e)),printBoard=[...printAround.filter(carried),...printBase],printList=[...printBoard,...printNext]
+ const launchPrint=(runId:number,rows:ReservationBoardEntry[])=>{
+  cancelAnimationFrame(printFrameRef.current)
+  printStageRef.current='preparing'
+  setPrintSheet({kind:'rows',rows})
+  printFrameRef.current=requestAnimationFrame(()=>{
+   printFrameRef.current=requestAnimationFrame(()=>{
+    if(printRunRef.current!==runId)return
+    printStageRef.current='invoked'
+    try{window.print()}
+    catch{if(printRunRef.current===runId)clearPrintSheet()}
+   })
+  })
+ }
  const print=async()=>{
-  setError('');setPrinting(true)
-  try{setPrintRows(loadPrintEntries?await loadPrintEntries():entries);requestAnimationFrame(()=>requestAnimationFrame(()=>{try{window.print()}finally{setPrinting(false)}}))}
-  catch{setError('印刷する予約を読み込めませんでした。もう一度試してください。');setPrinting(false)}
+  if(printLoading)return
+  const runId=++printRunRef.current
+  cancelAnimationFrame(printFrameRef.current)
+  setError('')
+  if(!loadPrintEntries){launchPrint(runId,entries);return}
+  printStageRef.current='idle';setPrintLoading(true);setPrintSheet(null)
+  try{
+   const loaded=await loadPrintEntries()
+   if(printRunRef.current!==runId)return
+   setPrintLoading(false);launchPrint(runId,loaded)
+  }catch{
+   if(printRunRef.current!==runId)return
+   setError('印刷する予約を読み込めませんでした。もう一度試してください。');setPrintLoading(false);clearPrintSheet()
+  }
  }
  const drop=async(resourceId:string,date:string,event:DragEvent<HTMLDivElement>)=>{
   event.preventDefault();const entry=drag.current;drag.current=null;if(!entry||!canWrite||busy||!onMove)return
@@ -274,19 +345,19 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
   if(kind==='people'&&timeDirection==='vertical')return <ReservationPeopleGrid key={date} breaks={breaks} date={date} entries={entries} resources={resources} slots={slots} canWrite={canWrite} busy={busy} onOpen={onOpen} onMove={onMove} onSlot={onSlot} onError={setError}/>
   const rows=[...entries.filter(e=>dayKey(e.startsAt)===date||carried(e)),...(nextDayEntries??[])]
   const at=(iso:string)=>minutesFrom(date,iso)
-  const nowAt=at(now.toISOString())
+  const nowAt=at(now.toISOString()),nowShown=nowAt>=from&&nowAt<to&&(date===japanDate(now)||nowAt>=24*60)
   const spoken=(iso:string)=>`${kind==='seats'&&at(iso)<0?'前日':''}${clock(iso)}`
   const clock=(iso:string)=>dayTime(date,iso)
   const dayHeading=renderedDays.length>1?<h3 className={styles.day}>{date}</h3>:null
   const board=<div className={styles.timeline} key={date} data-wide={wide||undefined} style={wide?{inlineSize:gridWidth}:undefined}>{kind==='seats'?null:dayHeading}
-  <div className={styles.timeHead} role="group" aria-label="時間の目盛り">{hours.map((m,i)=><span key={m}>{i%labelStep===0&&to-m>=labelStep*60?hourLabel(m):null}</span>)}{kind==='seats'?<span className={styles.timeEnd}>{hourLabel(to)}</span>:null}</div>
+  <div className={styles.timeHead} role="group" aria-label="時間の目盛り">{hours.map((m,i)=><span key={m}>{i%labelStep===0&&to-m>=labelStep*60?hourLabel(m):null}</span>)}{kind==='seats'?<span className={styles.timeEnd}>{hourLabel(to)}</span>:null}{scrollable&&nowShown?<div className={styles.nowHead}><BookingNowLine decorative labelPosition="above" time={hm(now.toISOString())} style={{left:`${(nowAt-from)/(to-from)*100}%`}}/></div>:null}</div>
   {resources.filter(r=>r.active||rows.some(e=>e.resourceIds.includes(r.id))).map(resource=><div className={styles.resource} key={resource.id}><strong title={[resourceNames?.[resource.id]||resource.label,kind==='seats'?`${resource.capacity}名`:null,resource.groupLabel].filter(Boolean).join("・")}>{resourceNames?.[resource.id]||resource.label}{kind==='seats'?<><span className="sr-only">・</span><small className={styles.resourceCapacity}>{`${resource.capacity}名`}</small></>:null}{resource.groupLabel?<small className={styles.resourceGroup}>{resource.groupLabel}</small>:null}</strong><div className={styles.track} data-resource-id={resource.id} style={{backgroundSize:`${100/hours.length}% 100%`}} onDragOver={e=>{if(canWrite&&onMove)e.preventDefault()}} onDrop={e=>void drop(resource.id,date,e)}>
   {canWrite&&!busy?(slots??(onSlot?hours.map(m=>({resourceId:resource.id,startsAt:new Date(Date.parse(date+'T00:00:00+09:00')+m*60000).toISOString(),href:undefined})):[])).filter(s=>s.resourceId===resource.id&&dayKey(s.startsAt)===date).map(s=><div className={styles.emptySlot} data-empty-slot="" key={s.startsAt} style={{left:`${(minutes(s.startsAt)-from)/(to-from)*100}%`,width:`${(slots?30:60)/(to-from)*100}%`}}>{s.href?<Button presentation="restaurant" href={s.href} aria-label={`${resource.label}${kind === 'seats' ? ` ${resource.capacity}名` : ''} ${hm(s.startsAt)}に予約を入れる`}>あき ＋</Button>:<BookingSlot placement="timeline" onClick={()=>onSlot?.(resource.id,s.startsAt)} aria-label={`${resource.label}${kind === 'seats' ? ` ${resource.capacity}名` : ''} ${hm(s.startsAt)}に予約を入れる`}>{slots ? '＋ 空き' : '＋ 予約追加'}</BookingSlot>}</div>):null}
   {rows.filter(e=>e.resourceIds.includes(resource.id)).map(e=>{const left=(at(e.startsAt)-from)/(to-from)*100,width=Math.max(2,(Date.parse(e.endsAt)-Date.parse(e.startsAt))/60000/(to-from)*100);const over=overBooked(e,rows,resource),actualState=reservationBookingState(e);const warning=resolveBoardEntryWarningText(e);const detail=[e.customerName,`${clock(e.startsAt)}〜${clock(e.endsAt)}`,e.courseName??'予約',`${e.guestCount}名`,reservationStatusLabel(e,actualState),e.source==='phone'?'電話':null,over?bookingStateLabels.attention:null,warning?`注意：${warning}`:null].filter(Boolean).join(' ');return <div key={e.id} className={styles.booking} data-compact={width<=4||undefined} style={{left:`${left}%`,width:`${Math.min(width,100-left)}%`}}>
   <BookingBlock placement="timeline" state={over?'attention':reservationBookingState(e)} source={e.source} title={detail} aria-description={[reservationStatusLabel(e,actualState),`${spoken(e.startsAt)}〜${clock(e.endsAt)} ${e.courseName??'予約'} ${e.guestCount}名`,over?bookingStateLabels.attention:null,warning?`注意：${warning}`:null].filter(Boolean).join('。')} draggable={canWrite&&!!onMove&&!busy} onDragStart={()=>{drag.current=e}} onDragEnd={()=>{drag.current=null}} onClick={()=>onOpen(e.id)} aria-label={kind==='people'?`${e.customerName} ${hm(e.startsAt)} ${e.courseName??'予約'}の詳細`:`${e.customerName} ${e.guestCount}名 ${spoken(e.startsAt)} ${(e.departedAt?'退店済み':state(e.status))}`}><BookingCardContent name={e.customerName} time={`${clock(e.startsAt)}〜${clock(e.endsAt)}`} compactStart={kind==='seats'?clock(e.startsAt):undefined} menu={e.courseName??'予約'} source={e.source} sourceNote={e.note} state={actualState} statusLabel={reservationStatusLabel(e,actualState)} attention={over}>{kind==='seats'?<BookingDetail data-booking-guests title={`${e.guestCount}名`}><span data-booking-count data-many={e.guestCount>=10||undefined}>{e.guestCount}</span>{e.guestCount>=10?<Ellipsis data-booking-count-overflow size={8} aria-hidden="true"/>:null}<span data-booking-count-unit>名</span></BookingDetail>:null}{warning?<BookingDetail data-booking-warning title={`⚠ ${warning}`} aria-hidden="true"><span data-booking-warning-text>{`⚠ ${warning}`}</span><TriangleAlert data-booking-warning-mark size={8} aria-hidden="true"/></BookingDetail>:null}</BookingCardContent></BookingBlock></div>})}
   {rows.filter(e=>e.resourceIds.includes(resource.id)&&!['completed','attention','no_show'].includes(reservationBookingState(e))).sort((a,b)=>compareInstant(a.startsAt, b.startsAt)).map((e,i,ordered)=>{const next=ordered[i+1];if(!next)return null;const gap=reservationGapMinutes(e,next);if(gap<15||ordered.some(other=>other.id!==e.id&&other.id!==next.id&&Date.parse(other.startsAt)<Date.parse(next.startsAt)&&Date.parse(other.endsAt)>Date.parse(e.endsAt)))return null;return <BookingGap key={`gap-${e.id}`} minutes={gap} style={{left:`${(at(e.endsAt)-from)/(to-from)*100}%`,width:`${gap/(to-from)*100}%`}}/>})}
-  </div></div>)}{nowAt>=from&&nowAt<to&&(date===japanDate(now)||nowAt>=24*60)?<div className={styles.nowTrack}><BookingNowLine labelPosition="above" time={hm(now.toISOString())} style={{left:`${(nowAt-from)/(to-from)*100}%`}}/></div>:null}{kind==='seats'?null:unassigned(rows)}</div>
-  const grid=scrollable?<div key={date} ref={measureRef} className={styles.scroller} onPointerDown={wide?touch:undefined} onWheel={wide?touch:undefined} onKeyDown={wide?touch:undefined} data-wide={wide||undefined} tabIndex={wide?0:undefined} role={wide?'group':undefined} aria-label={wide?'時間の表。横に動かせます':undefined} style={{'--tpl-board-resource-w':`${wide?resourceWidth:RESOURCE_WIDTH}px`} as CSSProperties}>{board}</div>:board
+  </div></div>)}{nowShown?<div className={styles.nowTrack}><BookingNowLine labelPosition="above" time={hm(now.toISOString())} style={{left:`${(nowAt-from)/(to-from)*100}%`}}/></div>:null}{kind==='seats'?null:unassigned(rows)}</div>
+  const grid=scrollable?<div key={date} ref={measureRef} className={styles.scroller} onPointerDown={wide?touch:undefined} onWheel={wide?touch:undefined} onKeyDown={wide?touch:undefined} data-wide={wide||undefined} data-board-scroll="" tabIndex={wide||tall?0:undefined} role={wide||tall?'group':undefined} aria-label={wide||tall?`時間と卓の表。${wide&&tall?'縦と横':wide?'横':'縦'}に動かせます`:undefined} style={{'--tpl-board-resource-w':`${wide?resourceWidth:RESOURCE_WIDTH}px`,maxBlockSize:boardMax||undefined} as CSSProperties}>{board}</div>:board
   // 未配席は、卓の数が多い店でも開いてすぐ気づけるよう先に置く。表とは別の囲みにし、位置を時刻と読み違えないようにする。
   return kind==='seats'?<div key={date}>{dayHeading}{unassigned(rows,date)}{grid}</div>:grid
  }
@@ -300,17 +371,17 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  /* 確定だけの日は、印を見分ける相手が無いので出さない。全部の見方は「？」で開ける。 */
  const legendNeeded=shownStates.some(state=>state!=='confirmed')
  const basePrintContext=printContext??[...new Set((printRows??entries).map(e=>e.scopeId))].join('・')
- const singleDayPaperSummary=printing&&axis==='resource'&&renderedDays.length===1?computePaperTimelinePlan({date:renderedDays[0],entries:printList,closures:(closures??[]).filter(c=>c.startDate<=renderedDays[0]&&renderedDays[0]<=c.endDate),breaks,openingHours,defaultFrom:kind==='people'?9*60:17*60,defaultTo:kind==='people'?18*60:23*60}).omittedSummary:null
+ const singleDayPaperSummary=printSheet?.kind==='rows'&&axis==='resource'&&renderedDays.length===1?computePaperTimelinePlan({date:renderedDays[0],entries:printList,closures:(closures??[]).filter(c=>c.startDate<=renderedDays[0]&&renderedDays[0]<=c.endDate),breaks,openingHours,defaultFrom:kind==='people'?9*60:17*60,defaultTo:kind==='people'?18*60:23*60}).omittedSummary:null
  const fullPrintContext=singleDayPaperSummary?(basePrintContext?`${basePrintContext} ／ ${singleDayPaperSummary}`:singleDayPaperSummary):basePrintContext
  const axisOptions=[{value:'resource' as const,label:kind==='people'?'時間×担当':'時間×卓'},...(floor?[{value:'floor' as const,label:'座席表'}]:[]),{value:'list' as const,label:'一覧'},...(hideMonthAxis?[]:[{value:'month' as const,label:'月'}])]
  const printAction=hidePrint?null:<Button size="compact" presentation="restaurant" busyLabel="印刷" doneLabel="印刷" widthReserve="idle" busy={printing} onClick={()=>void print()} title="印刷" aria-label="印刷"><Printer size={16}/><span className={styles.printLabel}>印刷</span></Button>
  const contents = <>
- {singleRowToolbar&&hideAxisSwitch ? <ListToolbarFrame singleRow={!phoneBoard}><ListToolbarRow data-control-row>{toolbarItems}{legendInToolbar?<BookingLegendHelp compact/>:null}<ListToolbarEnd><ListToolbarOptional label="ほかの操作" collapse="overflow">{trailingToolbar}{printAction}</ListToolbarOptional></ListToolbarEnd></ListToolbarRow></ListToolbarFrame> : singleRowToolbar ? <ListToolbarFrame singleRow><ListToolbarRow data-control-row>{toolbar}{!hideAxisSwitch?<SegmentedControl fit="content" size={kind==='seats'?'medium':'small'} equalWidth={kind!=='seats'} aria-label="予約の軸" value={axis} onChange={change} options={axisOptions}/>:null}{legendInToolbar?<BookingLegendHelp compact/>:null}<ListToolbarEnd><ListToolbarOptional label="ほかの操作" collapse="overflow">{trailingToolbar}{printAction}</ListToolbarOptional></ListToolbarEnd></ListToolbarRow></ListToolbarFrame> :  <div className={styles.toolbar} data-control-row>{toolbar}{columns==='today'?<>{!hidePrint?<IconButton aria-label="印刷" onClick={()=>void print()} disabled={printing}><Printer size={16}/></IconButton>:null}<button ref={axisAnchor} type="button" className={styles.axisButton} aria-label={`予約の軸：${axisName[axis]}`} aria-haspopup="menu" aria-expanded={axisMenu} onClick={()=>setAxisMenu(!axisMenu)}>{axisName[axis]}</button><ActionMenu open={axisMenu} anchorRef={axisAnchor} onClose={()=>setAxisMenu(false)} items={(['list','resource',...(floor?['floor']:[]),...(hideMonthAxis?[]:['month'])] as ReservationAxis[]).map(value=>({id:value,label:axisName[value],onSelect:()=>change(value)}))}/></>:!compact&&!hideAxisSwitch?<SegmentedControl fit="content" size={kind==='seats'?'medium':'small'} equalWidth={kind!=='seats'} aria-label="予約の軸" value={axis} onChange={change} options={axisOptions}/>:null}{kind==='seats'?<div className={styles.toolbarEnd}>{trailingToolbar}{columns!=='today'?printAction:null}</div>:<>{trailingToolbar}{columns!=='today'&&!hidePrint?<Button presentation="restaurant" busyLabel="印刷" doneLabel="印刷" widthReserve="idle" busy={printing} onClick={()=>void print()}><Printer size={16}/><span className={styles.printLabel}>印刷</span></Button>:null}</>}{kind==='seats'&&!legend&&!notice&&!compact&&axis!=='list'&&shownStates.length===0?<BookingVisibleLegend dense states={shownStates}/>:null}</div>}
+ {singleRowToolbar&&hideAxisSwitch ? <ListToolbarFrame singleRow={!phoneBoard}><ListToolbarRow data-control-row>{toolbarItems}{legendInToolbar?<BookingLegendHelp compact/>:null}<ListToolbarEnd><ListToolbarOptional label="ほかの操作" collapse="overflow">{trailingToolbar}{printAction}</ListToolbarOptional></ListToolbarEnd></ListToolbarRow></ListToolbarFrame> : singleRowToolbar ? <ListToolbarFrame singleRow><ListToolbarRow data-control-row>{toolbar}{!hideAxisSwitch?<SegmentedControl fit="content" size={kind==='seats'?'medium':'small'} equalWidth={kind!=='seats'} aria-label="予約の軸" value={axis} onChange={change} options={axisOptions}/>:null}{legendInToolbar?<BookingLegendHelp compact/>:null}<ListToolbarEnd><ListToolbarOptional label="ほかの操作" collapse="overflow">{trailingToolbar}{printAction}</ListToolbarOptional></ListToolbarEnd></ListToolbarRow></ListToolbarFrame> :  <div className={styles.toolbar} data-control-row>{toolbar}{columns==='today'?<>{!hidePrint?<IconButton title="印刷" aria-label="印刷" onClick={()=>void print()} disabled={printing}><Printer size={16}/></IconButton>:null}<button ref={axisAnchor} type="button" className={styles.axisButton} aria-label={`予約の軸：${axisName[axis]}`} aria-haspopup="menu" aria-expanded={axisMenu} onClick={()=>setAxisMenu(!axisMenu)}>{axisName[axis]}</button><ActionMenu open={axisMenu} anchorRef={axisAnchor} onClose={()=>setAxisMenu(false)} items={(['list','resource',...(floor?['floor']:[]),...(hideMonthAxis?[]:['month'])] as ReservationAxis[]).map(value=>({id:value,label:axisName[value],onSelect:()=>change(value)}))}/></>:!compact&&!hideAxisSwitch?<SegmentedControl fit="content" size={kind==='seats'?'medium':'small'} equalWidth={kind!=='seats'} aria-label="予約の軸" value={axis} onChange={change} options={axisOptions}/>:null}{kind==='seats'?<div className={styles.toolbarEnd}>{trailingToolbar}{columns!=='today'?printAction:null}</div>:<>{trailingToolbar}{columns!=='today'&&!hidePrint?<Button presentation="restaurant" busyLabel="印刷" doneLabel="印刷" widthReserve="idle" busy={printing} onClick={()=>void print()} title="印刷" aria-label="印刷"><Printer size={16}/><span className={styles.printLabel}>印刷</span></Button>:null}</>}{kind==='seats'&&!legend&&!notice&&!compact&&axis!=='list'&&shownStates.length===0?<BookingVisibleLegend dense states={shownStates}/>:null}</div>}
  {legend||(!compact&&axis!=='list'&&axis!=='floor'&&!(kind==='seats'&&shownStates.length===0)&&!(legendInToolbar&&!legendNeeded))||(!floorStatusLegend&&axis==='floor'&&!compact&&!(kind==='seats'&&shownStates.length===0)&&!(legendInToolbar&&!legendNeeded))?<div className={styles.stateLegend}>{legend?<span className={styles.sourceLegend}>{legend}</span>:null}{!compact&&axis!=='list'?<BookingVisibleLegend dense states={shownStates} inline={!!legend} help={!legendInToolbar}/>:null}{timeNav}</div>:timeNav?<div className={styles.stateLegend}>{timeNav}</div>:null}
  {error?<Notice tone="danger">{error}</Notice>:null}{notice&&kind==='seats'&&!legend&&!compact&&axis!=='list'&&shownStates.length===0&&!legendInToolbar?<div className={styles.noticeWithLegend}>{notice}<BookingVisibleLegend dense states={shownStates}/></div>:notice&&legendInToolbar&&!legendNeeded&&!timeNav?<div className={styles.noticeBelowToolbar}>{notice}</div>:notice}
  <div className={styles.screen}><CalendarPeriod period={axis==='month'?renderedDays[0].slice(0,7):axis==='resource'?renderedDays[0]:''} scope={axis} bleed={axis!=='list'}>{renderBody?renderBody(boardBody):boardBody}</CalendarPeriod></div>
- {printing?createPortal(<div data-reservation-print data-theme="v8" className={styles.print}><h2>{title}（{axisName[axis]}）</h2><p className="text-body">{fullPrintContext}</p><p className="text-body" data-print-period>{axis==='month'?`${Number(renderedDays[0].slice(0,4))}年${Number(renderedDays[0].slice(5,7))}月`:renderedDays.length>1?`${paperDate(renderedDays[0])}〜${paperDate(renderedDays.at(-1)!)}`:paperDate(renderedDays[0])}</p>{axis!=='list'?<ReservationBoard paper kind={kind} entries={printBoard} nextDayEntries={printNext} breaks={breaks} closures={closures} openingHours={openingHours} resources={resources} resourceNames={resourceNames} axis={axis} floor={floor} dates={renderedDays} onOpen={()=>{}} title={title}/>:null}{list(printList,true)}</div>,document.body):null}
+ {printSheet?createPortal(<div data-reservation-print data-theme="v8" className={styles.print}>{printSheet.kind==='reload-required'?<p className={styles.printReloadNotice} data-print-reload-notice>この紙には予約を出していません。画面の［印刷］を押すと、全部の予約と最新のアレルギーを読み直して印刷します。</p>:<><h2>{title}（{axisName[axis]}）</h2><p className="text-body">{fullPrintContext}</p><p className="text-body" data-print-period>{axis==='month'?`${Number(renderedDays[0].slice(0,4))}年${Number(renderedDays[0].slice(5,7))}月`:renderedDays.length>1?`${paperDate(renderedDays[0])}〜${paperDate(renderedDays.at(-1)!)}`:paperDate(renderedDays[0])}</p>{axis!=='list'?<ReservationBoard paper kind={kind} entries={printBoard} nextDayEntries={printNext} breaks={breaks} closures={closures} openingHours={openingHours} resources={resources} resourceNames={resourceNames} axis={axis} floor={floor} dates={renderedDays} onOpen={()=>{}} title={title}/>:null}{list(printList,true)}</>}</div>,document.body):null}
  </>
- const props={className:styles.board,'data-kind':kind,'data-columns':columns,'aria-label':title,'data-reservation-board':true,'data-list-skeleton':axis==='list'||compact?true:undefined,'data-print-active':printing?'true':undefined,'data-axis':axis}
+ const props={className:styles.board,'data-kind':kind,'data-columns':columns,'aria-label':title,'data-reservation-board':true,'data-list-skeleton':axis==='list'||compact?true:undefined,'data-print-active':printSheet?'true':undefined,'data-axis':axis}
  return renderBody&&!keepFrame||compact||kind==='people'&&timeDirection==='vertical'?<section {...props}>{contents}</section>:<Card frame="inset" overflow="hidden" {...props}>{contents}</Card>
 }

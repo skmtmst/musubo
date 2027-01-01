@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
-import Notice from './notice'
+import Notice, { type NoticeStatusWord } from './notice'
 
 export type NoteTone = 'info' | 'success' | 'warn' | 'danger'
+export type { NoticeStatusWord }
 
 /**
  * 案内帯。「この画面は何をするところか」を一行で言う。
@@ -24,6 +25,7 @@ export default function NoteBar({
   helpLabel,
   helpHref,
   icon,
+  statusWord,
   children,
 }: {
   tone?: NoteTone
@@ -41,6 +43,8 @@ export default function NoteBar({
   helpLabel?: string
   /** 長い説明がある場所。渡すと吹き出しに「くわしく」が出る。 */
   helpHref?: string
+  /** 頭の言葉（`'caution'` は失敗ではない強い注意＝「注意：」、`false` は省略）。 */
+  statusWord?: NoticeStatusWord
   children: ReactNode
 }) {
   return (
@@ -52,6 +56,7 @@ export default function NoteBar({
       helpLabel={helpLabel}
       helpHref={helpHref}
       icon={icon}
+      statusWord={statusWord}
     >
       {children}
     </Notice>

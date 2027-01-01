@@ -1,10 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { mkdtemp, readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { build } from "../build.mjs";
+import { validateInstalledState } from "../deploy-preview.mjs";
 import {
   deploymentPaths,
   expectedApexFiles,
   expectedRootNames,
+  flatPublicFiles,
   legacyApexFiles,
   legacyPublicFiles,
   legacyRootNames,
@@ -46,9 +52,10 @@ test("production deploy program is valid bash and scoped to the apex", () => {
   assert.match(script, /内部パスはログへ出していません/);
   assert.doesNotMatch(script, /rsync --delete|rm -|wrangler|\.env/);
   assert.ok(script.indexOf("tar -czf") < script.indexOf("started=1"));
-  assert.match(script, /started=1\ninstall -m 644 '[^']+\/payload\//);
+  assert.match(script, /started=1\nmkdir -p [^\n]*\/assets\/home3d'[^\n]*\ninstall -m 644 '[^']+\/payload\//);
   assert.equal(legacyPublicFiles.length, 11);
-  assert.equal(publicFiles.length, 18);
+  assert.equal(flatPublicFiles.length, 18);
+  assert.equal(publicFiles.length, 30);
   assert.ok(legacyPublicFiles.every((file) => publicFiles.includes(file)));
   assert.ok(!publicFiles.includes(".user.ini"));
   assert.ok(!publicFiles.includes("default_page.png"));
@@ -166,5 +173,44 @@ test("first redesign deploy from the legacy inventory restores exactly the old f
   assert.throws(
     () => remoteInstall("20261013083000-123456789abc", "fixtureuser", checksums, legacyPublicFiles),
     /ハッシュ/,
+  );
+});
+
+test("the deploy lists send exactly the files both builds produce", async () => {
+  for (const production of [false, true]) {
+    const output = join(await mkdtemp(join(tmpdir(), "musubo-inventory-")), "public");
+    await build({ production, output });
+    const entries = await readdir(output, { recursive: true, withFileTypes: true });
+    const built = entries
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath ?? entry.path, entry.name).slice(output.length + 1));
+    assert.deepEqual(built.sort(), [...publicFiles].sort());
+  }
+});
+
+test("the site served before the 3D top page is accepted and gains only the 3D files", () => {
+  const served = [...flatPublicFiles, ".user.ini", "default_page.png"];
+  const roots = [...new Set(served.map((file) => file.split("/")[0]))];
+  assert.equal(
+    validateRemoteState({ rootNames: [...roots, "stg.musubo.jp"].join("\n"), apexFiles: served.join("\n"), symlinks: "" }),
+    flatPublicFiles,
+  );
+  assert.equal(
+    validateInstalledState({ rootNames: roots.join("\n"), files: served.join("\n"), symlinks: "" }),
+    flatPublicFiles,
+  );
+  const sums = flatPublicFiles.map((file, index) => `${String(index).padStart(64, "0")}  ${file}`).join("\n");
+  const script = remoteInstall("20261229083000-123456789abc", "fixtureuser", sums, flatPublicFiles);
+  execFileSync("bash", ["-n"], { input: script });
+  assert.match(script, /failed-added\/assets\/home3d\/home3d\.js/);
+  assert.doesNotMatch(script, /failed-added\/404\.html/);
+  // A file left inside a nested folder is noticed, not silently kept.
+  assert.throws(
+    () => validateRemoteState({
+      rootNames: expectedRootNames.join("\n"),
+      apexFiles: [...expectedApexFiles, "assets/home3d/old.js"].join("\n"),
+      symlinks: "",
+    }),
+    /想定外/,
   );
 });

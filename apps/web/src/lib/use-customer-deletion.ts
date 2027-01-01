@@ -26,9 +26,11 @@ export function useCustomerDeletion(onDeleted: (target: CustomerDeletionTarget) 
       notifyToast(target.kind === 'friend_data' ? '友だちのデータを削除しました' : '回答と添付を削除しました')
       await onDeleted(target)
     } catch (caught) {
-      if (caught instanceof ApiError && caught.code === 'deletion_schema_approval_required') {
+      if (caught instanceof ApiError && ['deletion_schema_approval_required', 'deletion_monthly_contract_retained'].includes(caught.code ?? '')) {
         setBlocked(true)
-        setError('支払・監査の記録を残すため、データ構造の変更承認が必要です。オーナーか管理者に頼んでください。')
+        setError(caught.code === 'deletion_monthly_contract_retained'
+          ? '月謝の契約と支払いの記録を残すため、このお客さまは削除できません。月謝の契約を確認し、削除が必要な場合はサポートへお問い合わせください。'
+          : '支払・監査の記録を残すため、データ構造の変更承認が必要です。オーナーか管理者に頼んでください。')
       } else if (caught instanceof ApiError && caught.code === 'deletion_in_progress') {
         setError('削除中です。少し待ってから、もう一度お試しください。')
       } else setError(describeApiFailure(caught, '削除', { scope: 'store' }))

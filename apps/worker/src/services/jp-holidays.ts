@@ -84,7 +84,7 @@ export function upcomingHolidays(from: string, days: number): JpHoliday[] {
   const to = addDays(from, days);
   const y1 = Number.parseInt(from.slice(0, 4), 10);
   const y2 = Number.parseInt(to.slice(0, 4), 10);
-  const all = y1 === y2 ? holidaysOfYear(y1) : [...holidaysOfYear(y1), ...holidaysOfYear(y2)];
+  const all = Array.from({ length: y2 - y1 + 1 }, (_, index) => holidaysOfYear(y1 + index)).flat();
   return all.filter((h) => h.date >= from && h.date <= to);
 }
 

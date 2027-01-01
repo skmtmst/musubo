@@ -15,6 +15,7 @@ import {
   recordAuditEvent,
   recordLoginAudit,
   setPlatformSetting,
+  touchStoreDeviceSession,
   type StaffMember,
   type TwoFactorChallengePurpose,
 } from '@line-crm/db';
@@ -71,6 +72,15 @@ export function maskIpPrefix(ip: string | null): string | null {
   }
   const parts = ip.split(':');
   return parts.length >= 3 ? `${parts.slice(0, 3).join(':')}::*` : null;
+}
+
+/**
+ * 送る時の場所がログインした時と同じかを比べる形。IPv6 は回線ごとに3つ目が変わるので、先頭2つまでにする。
+ * 記録済みの `ip_prefix` にも、今の接続元を伏せた値にも使える。
+ */
+export function placeOf(ipPrefix: string | null): string | null {
+  if (!ipPrefix) return null;
+  return ipPrefix.includes('.') ? ipPrefix.replaceAll('*', '').replace(/\.+$/, '.') : `${ipPrefix.split(':').slice(0, 2).join(':')}:`;
 }
 
 /**
@@ -208,12 +218,7 @@ export async function issueSession(c: Context<Env>, staffId: string, sameSite: '
     unfamiliarAt,
   });
   if (storeDeviceExpiryMs !== null) {
-    await setPlatformSetting(
-      c.env.DB,
-      `auth.store_device.last_action:${sessionTokenHash}`,
-      String(nowMs),
-      staffId,
-    );
+    await touchStoreDeviceSession(c.env.DB, sessionTokenHash, staffId, nowMs);
   }
   if (mfaVerified) await setPlatformSetting(c.env.DB, `auth.mfa.session:${sessionTokenHash}`, staffId, staffId);
   if (unfamiliarAt) {
@@ -254,7 +259,7 @@ export function twoFactorLoginUrl(c: Context<Env>, challengeToken: string, next?
   const base = c.env.ADMIN_PUBLIC_URL?.replace(/\/+$/, '');
   if (!base) throw new Error('ADMIN_PUBLIC_URL is not configured');
   const url = new URL(`${base}/login/two-factor`);
-  if (next === 'ops') url.searchParams.set('next', 'ops');
+  if (next === 'ops' || next === 'agency') url.searchParams.set('next', next);
   url.hash = new URLSearchParams({ lh_2fa: challengeToken, lh_nonce: c.get('adminHandoffNonce') || '' }).toString();
   return url.toString();
 }
@@ -264,7 +269,7 @@ export function twoFactorSetupUrl(c: Context<Env>, challengeToken: string, next?
   const base = c.env.ADMIN_PUBLIC_URL?.replace(/\/+$/, '');
   if (!base) throw new Error('ADMIN_PUBLIC_URL is not configured');
   const url = new URL(`${base}/login/two-factor/setup`);
-  if (next === 'ops') url.searchParams.set('next', 'ops');
+  if (next === 'ops' || next === 'agency') url.searchParams.set('next', next);
   url.hash = new URLSearchParams({ lh_2fa: challengeToken, lh_nonce: c.get('adminHandoffNonce') || '' }).toString();
   return url.toString();
 }

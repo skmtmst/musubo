@@ -58,6 +58,7 @@ export async function build({
     {
       path: "/",
       title: "お店とお客さまを結ぶLINE運用ツール | musubo",
+      shareTitle: "musubo｜結ぶたび、また会える。",
       description:
         "musubo（ムスボ）は、LINE公式アカウントにつないで使う運用ツールです。一斉配信やステップ配信、友だち管理、1対1チャット、回答フォームと予約、リッチメニューやAIバナー生成、GoogleビジネスプロフィールとInstagramへの同時投稿、複数店舗の管理までをひとつの画面で。30日間の無料トライアルで、まずは使い心地をお確かめください。",
       body: home(settings, production),
@@ -77,7 +78,7 @@ export async function build({
       ],
       contact: [
         "お問い合わせ",
-        "LINE運用ツール「musubo」へのお問い合わせは、公式LINEで受け付けています。ご質問やご相談は、友だち追加してトークからメッセージを送るだけ。公式LINEは24時間受付、返信は平日10:00〜18:00（土日祝・年末年始を除く）です。運営会社の情報や、お問い合わせの際の注意点もこちらでご確認いただけます。",
+        "LINE運用ツール「musubo」へのお問い合わせは、フォームで受け付けています。料金や、できることのご質問、ご相談をお送りください。フォームは24時間受付、返信は平日10:00〜18:00（土日祝・年末年始を除く）です。運営会社の情報や、お問い合わせの際の注意点もこちらでご確認いただけます。",
       ],
     }).map(([kind, [title, description]]) => ({
       path: `/${kind}/`,
@@ -148,6 +149,11 @@ export async function build({
   await writeFile(
     join(output, ".htaccess"),
     `${hostGuard}Options -Indexes\nDirectoryIndex index.html\nErrorDocument 404 /404.html\n<IfModule mod_headers.c>\n Header always set X-Content-Type-Options "nosniff"\n Header always set Referrer-Policy "strict-origin-when-cross-origin"\n Header always set X-Frame-Options "DENY"\n Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"\n${production ? "" : ' Header always set X-Robots-Tag "noindex, nofollow"\n'} Header always set Cache-Control "no-cache"\n</IfModule>\n`,
+  );
+  // お問い合わせのページだけ、ロボット確認と送信先への通信を許す。ほかのページは外と通信しない。
+  await writeFile(
+    join(output, "contact", ".htaccess"),
+    `<IfModule mod_headers.c>\n Header always set Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self'; font-src 'self'; connect-src ${production ? settings.productionApiOrigin : settings.stagingApiOrigin}; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"\n</IfModule>\n`,
   );
   return { output, paths: pages.map((page) => page.path) };
 }

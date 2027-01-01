@@ -11,7 +11,9 @@ import { fail } from './restaurant-google.js';
 import { DELIVERY_SERVICE_LABELS, deliverySendEnabled, deliveryTargetFingerprint, isDeliveryService, judgeUrgency, nowSec, summarizeOrderItems, tokyoDateText, tokyoDayRange, uberOAuthClient } from '../services/restaurant-delivery.js';
 import type { DeliveryOrderStatus } from '../services/restaurant-delivery.js';
 import type { DeliveryService } from '../services/delivery-service-types.js';
-import { ORDER_STATUS_LABELS, isoOrNull, deliveryStore, serviceStates, resumeExpiredIntake, cookingCountFor, itemsForOrders } from './restaurant-delivery-common.js';
+import { pendingResultsFor } from '../services/restaurant-delivery-unconfirmed.js';
+import { ORDER_STATUS_LABELS, isoOrNull, deliveryStore, serviceStates, cookingCountFor, itemsForOrders } from './restaurant-delivery-common.js';
+import { syncOnListRead } from './restaurant-delivery-intake.js';
 
 export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void {
   // ---------- D-1 `kDQHr` 受注一覧 ----------
@@ -170,10 +172,8 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
           >(),
       ]);
 
-      // 停止の期限が過ぎていたら、一覧を読んだこの時点で受付中へ戻す（D-6の約束）。閲覧専用では外部送信・状態更新を起こさない。
-      const states = c.get('staff')?.readOnly
-        ? loadedStates
-        : await resumeExpiredIntake(c, store, loadedStates, now);
+      // 停止の期限が過ぎた・落ちた送信が残ったサービスは、一覧を読んだこの時点でそろえる（D-6の約束）。閲覧専用では外部送信・状態更新を起こさない。
+      const { states, sync } = await syncOnListRead(c, store, loadedStates, now);
 
       const todaySummary = summarizeDay(todayRows.results);
       const yesterdaySummary = summarizeDay(yesterdayRows.results);
@@ -234,11 +234,11 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
         .bind(...bindings)
         .all<DeliveryOrderRow>();
       const orders = orderRows.results ?? [];
-      const items = await itemsForOrders(
-        c,
-        store,
-        orders.map((row) => row.id),
-      );
+      const orderIds = orders.map((row) => row.id);
+      const [items, unconfirmed] = await Promise.all([
+        itemsForOrders(c, store, orderIds),
+        pendingResultsFor(db, store.id, orderIds, now),
+      ]);
 
       return c.json({
         success: true,
@@ -257,6 +257,16 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
           } : {}),
           intakeStatus: state.intake_status,
           stopUntil: isoOrNull(state.stop_until),
+          // 相手の受付の状態とそろっているか。confirmed・sending（確認中）・needs_check（相手の画面でも確かめてほしい）。
+          // checkMark は［確かめました］で送り返す印（見た時の試みの数）。見た後に試みが増えていたら確かめさせない。
+          // checkReason は要確認の理由、checkMessage はお店の人へ出す文（停止と再開のどちらが分からないかが分かる）。別の店の名前や有無は出さない。
+          // autoRetryAt は、期限の過ぎた停止への自動の再開が断られて、次に送るまで待っている時の次の時刻（待っていなければ null）。
+          // autoGiveUpAt は、次の送り直しが2時間の上限を過ぎるので自動の再開をやめる時刻（そうでなければ null）。
+          ...(sync.has(state.service)
+            ? { sync: sync.get(state.service)!.sync, syncDirection: sync.get(state.service)!.syncDirection, checkMark: sync.get(state.service)!.checkMark, checkReason: sync.get(state.service)!.checkReason,
+              checkMessage: sync.get(state.service)!.checkMessage, autoRetryAt: isoOrNull(sync.get(state.service)!.autoRetryAt),
+              autoGiveUpAt: isoOrNull(sync.get(state.service)!.autoGiveUpAt) }
+            : {}),
           todayCount: todaySummary.byService.get(state.service)?.count ?? 0,
           todayAmount: todaySummary.byService.get(state.service)?.amount ?? 0,
         }))),
@@ -306,6 +316,8 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
             urgencyReason: urgency.reason,
             receivedAt: isoOrNull(row.received_at),
             wantedAt: isoOrNull(row.wanted_at),
+            // 送信の結果が分からない（unknown）・ほかの端末が送っている（in_progress）注文の印。ふだんは null。
+            pendingResult: unconfirmed.get(row.id) ?? null,
           };
         }),
       });
@@ -323,9 +335,10 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
       const order = await orderFor(c, store, c.req.param('id'));
       if (!order) return fail(c, 404, 'この注文は見つかりません');
       const now = nowSec();
-      const [items, cookingCount] = await Promise.all([
+      const [items, cookingCount, unconfirmed] = await Promise.all([
         itemsForOrders(c, store, [order.id]),
         cookingCountFor(c, store),
+        pendingResultsFor(dbFor(c.env, store.id), store.id, [order.id], now),
       ]);
       // 急ぎ度は読み出しのたびに判定し直す。画面には結果と理由の文だけを出す。
       const urgency = judgeUrgency({
@@ -362,6 +375,7 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
           readyAt: isoOrNull(order.ready_at),
           handedOverAt: isoOrNull(order.handed_over_at),
           canceledAt: isoOrNull(order.canceled_at),
+          pendingResult: unconfirmed.get(order.id) ?? null,
         },
         items: (items.get(order.id) ?? []).map((item) => ({
           name: item.name,

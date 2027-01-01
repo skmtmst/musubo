@@ -67,7 +67,7 @@ describe('InventoryPage 休業日総席数の不正値防御とルールタブ�
     })
 
     render(<InventoryPage />)
-    const helpBtn = await screen.findByRole('button', { name: /予約枠・在庫の説明/ })
+    const helpBtn = await screen.findByRole('button', { name: /休業日・貸切の説明/ })
     expect(helpBtn).toBeTruthy()
     expect(document.body.textContent).not.toContain('NaN席')
     expect(document.body.textContent).not.toContain('総数 4席')

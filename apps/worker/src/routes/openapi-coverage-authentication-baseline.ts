@@ -18,6 +18,8 @@ export const AUTHENTICATION_BASELINE = [
   'POST /api/auth/password/forgot',
   'POST /api/auth/password/login',
   'POST /api/auth/ops-invite/accept',
+  'POST /api/auth/ops-notify-email/check',
+  'POST /api/auth/ops-notify-email/accept',
   'POST /api/auth/password/reset',
   'POST /api/auth/register/complete',
   'POST /api/auth/register/request',

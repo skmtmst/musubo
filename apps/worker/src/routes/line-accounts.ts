@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { starterCatalogRuntime } from './style-starter-runtime.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { readLineAccountListMetadata } from '../services/line-account-list-metadata.js';
@@ -13,9 +14,8 @@ import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { validateRegistrationOptions, applyRegistrationOptions, RegistrationOptionsError } from '../services/connect-registration.js';
 import { Hono, type Context } from 'hono';
 import { LineClient } from '@line-crm/line-sdk';
-import { getLineAccountListStats, getLineAccountTag, getLineAccountsByIds, getLineAccountScopeEntries, getLineAccountById, getLineAccountCredentialHealth, createLineAccount, listLineAccountTags, updateLineAccount, updateLineAccountFields, updateLineAccountOrder, deleteUncommittedLineAccount, getLineAccountArchiveBlockers, getMusuboTenantBilling, setDefaultLineAccount, archiveLineAccount, restoreLineAccount, deactivateLineAccount, activateLineAccount, listSkippedDeliveries, getLineAccountConnectionChecksByIdempotencyKey, saveLineAccountConnectionChecks, LineAccountRevisionConflictError, jstNow } from '@line-crm/db';
+import { getLineAccountListStats, getLineAccountTag, getLineAccountsByIds, getLineAccountScopeEntries, getLineAccountById, getLineAccountCredentialHealth, createLineAccount, listLineAccountTags, updateLineAccount, updateLineAccountFields, updateLineAccountOrder, deleteUncommittedLineAccount, getLineAccountArchiveBlockers, getMusuboTenantBilling, setDefaultLineAccount, archiveLineAccount, restoreLineAccount, deactivateLineAccount, activateLineAccount, listSkippedDeliveries, getLineAccountConnectionChecksByIdempotencyKey, saveLineAccountConnectionChecks, LineAccountRevisionConflictError, jstNow, CredentialEncryptionKeyError } from '@line-crm/db';
 import type { LineAccount as DbLineAccount } from '@line-crm/db';
-import { CredentialEncryptionKeyError } from '@line-crm/db';
 import { denyReadOnly, requireRole } from '../middleware/role-guard.js';
 import { sensitiveStepUpSatisfied, stepUpRequiredResponse } from '../lib/step-up.js';
 import { auditLog } from '../lib/audit-log.js';
@@ -130,7 +130,7 @@ lineAccounts.get('/api/line-accounts/summary', async (c) => {
     const row = await db.prepare(
       `SELECT COUNT(DISTINCT (${IDENTITY_KEY_SQL})) AS count
        FROM friends
-       WHERE friends.is_following = 1
+       WHERE friends.is_following = 1 AND ${liveCustomerCondition('friends')}
          AND friends.line_account_id IN (${placeholders})`,
     ).bind(...sqlIdSet(visibleActiveIds).binds).first<{ count: number }>();
     return c.json({ success: true, data: { uniqueFriendCount: row?.count ?? 0 } });
@@ -325,13 +325,13 @@ lineAccounts.post('/api/line-accounts/:id/restore', requireRole('owner'), inputJ
   if (!await hasTenantWideLineAccountScope(c)) return c.json({ success: false, error: '統括の権限が必要です' }, 403);
   try {
     // 止めたアカウントの再有効化は接続の変更（V）。停止・削除と同じ確認を求める。
-    if (!await sensitiveStepUpSatisfied(c, 'line_account.credentials')) {
-      return stepUpRequiredResponse(c, 'アカウントの再開には本人確認が必要です');
-    }
     const id = c.req.param('id')!;
     const account = await getAuthorizedLineAccount(c, id);
     if (!account) {
       return fail(c, 404, 'LINE_ACCOUNT_NOT_FOUND');
+    }
+    if (!await sensitiveStepUpSatisfied(c, 'line_account.credentials')) {
+      return stepUpRequiredResponse(c, 'アカウントの再開には本人確認が必要です');
     }
     const restored = await restoreLineAccount(c.env.DB, id);
     return c.json({ success: true, data: serializeLineAccount(restored!) });
@@ -349,9 +349,6 @@ lineAccounts.post('/api/line-accounts/:id/restore', requireRole('owner'), inputJ
  */
 lineAccounts.post('/api/line-accounts/:id/deactivate', requireRole('owner', 'admin'), inputJsonBoundary(), async (c) => {
   try {
-    if (!await sensitiveStepUpSatisfied(c, 'line_account.credentials')) {
-      return stepUpRequiredResponse(c, 'アカウントの停止には本人確認が必要です');
-    }
     const id = c.req.param('id')!;
     const account = await getAuthorizedLineAccount(c, id);
     if (!account) return fail(c, 404, 'LINE_ACCOUNT_NOT_FOUND');
@@ -373,6 +370,9 @@ lineAccounts.post('/api/line-accounts/:id/deactivate', requireRole('owner', 'adm
       return c.json({ success: true, data: serializeLineAccount(account) });
     }
 
+    if (!await sensitiveStepUpSatisfied(c, 'line_account.credentials')) {
+      return stepUpRequiredResponse(c, 'アカウントの停止には本人確認が必要です');
+    }
     const updated = await deactivateLineAccount(c.env.DB, id, {
       reason: 'manual',
       detail: reason,
@@ -393,9 +393,6 @@ lineAccounts.post('/api/line-accounts/:id/deactivate', requireRole('owner', 'adm
  */
 lineAccounts.post('/api/line-accounts/:id/activate', requireRole('owner', 'admin'), inputJsonBoundary(), async (c) => {
   try {
-    if (!await sensitiveStepUpSatisfied(c, 'line_account.credentials')) {
-      return stepUpRequiredResponse(c, 'アカウントの再開には本人確認が必要です');
-    }
     const id = c.req.param('id')!;
     const account = await getAuthorizedLineAccount(c, id);
     if (!account) return fail(c, 404, 'LINE_ACCOUNT_NOT_FOUND');
@@ -421,6 +418,9 @@ lineAccounts.post('/api/line-accounts/:id/activate', requireRole('owner', 'admin
       return inputError(c, { success: false, error: 'reason must be 500 characters or fewer' }, 422, ["reason"]);
     }
 
+    if (!await sensitiveStepUpSatisfied(c, 'line_account.credentials')) {
+      return stepUpRequiredResponse(c, 'アカウントの再開には本人確認が必要です');
+    }
     // 再開の前に接続を確かめる。bot_info が通らなければ再開しない。
     const urls = publicAccountUrls(c, account.liff_id, account.channel_id);
     const collected = await collectConnectionChecks(account, urls.webhook, urls.liffEndpoint, urls.webhookAccepted);

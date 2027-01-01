@@ -16,6 +16,7 @@ import { permissionLockReason } from '@/components/shared/permission-lock'
 import { ReservationDining } from '@/components/shared/reservation-board'
 import StatusBadge from '@/components/shared/status-badge'
 import { formatDate, formatNumber, formatYen } from '@/lib/format'
+import { jstDate } from '@/lib/jst-datetime'
 import {
   restaurantTestApi,
   type RestaurantMenuItem,
@@ -336,6 +337,25 @@ export default function ReservationListDetailDrawer({
                 <dt>LINE</dt>
                 <dd>{reservation.line_uid ? LINE_LINKED_LABEL : emptyValue('unknown')}</dd>
               </div>
+              {reservation.line_uid ? (
+                <div>
+                  <dt>回数券</dt>
+                  <dd>
+                    <Button
+                      variant="secondary"
+                      size="compact"
+                      href={`/restaurant-test/reservations/passes?${new URLSearchParams({
+                        storeId,
+                        reservationId: reservation.id,
+                        date: jstDate(new Date(reservation.starts_at)),
+                        ...(reservation.customer_name?.trim() ? { q: reservation.customer_name.trim() } : {}),
+                      }).toString()}`}
+                    >
+                      回数券を確認・使う
+                    </Button>
+                  </dd>
+                </div>
+              ) : null}
               <div>
                 <dt>これまでの来店</dt>
                 <dd>{formatHistoryValue(history)}</dd>

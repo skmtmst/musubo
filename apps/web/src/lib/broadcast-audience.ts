@@ -110,7 +110,7 @@ export function audienceError(mode: TargetMode, input: AudienceInput): string {
   if (mode === 'unselected') return AUDIENCE_MISSING_MESSAGE
   if (mode === 'tag' && !input.tagId) return '送る相手のタグを選んでください'
   if (mode === 'advanced' && !pruneCondition(input.condition)) {
-    return '詳細条件を1つ以上入力してください。全員に送るなら「友だち全員に配信する」を選んでください'
+    return '詳細条件を1つ以上入力してください。全員に送る時は「友だち全員」を選んでください'
   }
   return ''
 }

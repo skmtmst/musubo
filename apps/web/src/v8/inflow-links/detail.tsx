@@ -88,7 +88,7 @@ function InflowDetailContent() {
     route.isActive
       ? { id: 'stop', label: '受付を止める', onSelect: () => setEnding({ routeId: route.id, choice: 'stop' }) }
       : { id: 'resume', label: '受付を再開する', icon: <Play size={16} aria-hidden="true" />, disabled: reopening, onSelect: () => void reopen() },
-    { id: 'redirect', label: route.redirectUrl ? '送り先を変える' : '別リンクへ送る', icon: <ArrowRight size={16} aria-hidden="true" />,
+    { id: 'redirect', label: route.redirectUrl ? '送り先を変更する' : '別リンクへ送る', icon: <ArrowRight size={16} aria-hidden="true" />,
       disabled: givesCoupon(route), disabledReason: givesCoupon(route) ? 'クーポンを渡すURLは送れません' : undefined, onSelect: () => setEnding({ routeId: route.id, choice: 'redirect' }) },
     ...(canDelete ? [{ id: 'delete', label: '削除する', tone: 'danger' as const, onSelect: () => setEnding({ routeId: route.id, choice: 'delete' }) }] : []),
   ]

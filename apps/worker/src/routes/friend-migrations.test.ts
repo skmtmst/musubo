@@ -349,7 +349,7 @@ describe('切り戻しの可否と照合（FRIEND-34/35/36）', () => {
     ] });
     // ペア2件の書き戻しは1文で2件一致する。
     run.mockResolvedValue({ meta: { changes: 2 } });
-    vi.mocked(env.DB.batch).mockResolvedValue([{ meta: { changes: 2 } }, { meta: { changes: 1 } }, { meta: { changes: 1 } }] as never);
+    vi.mocked(env.DB.batch).mockResolvedValue([{ meta: { changes: 0 } }, { meta: { changes: 2 } }, { meta: { changes: 1 } }, { meta: { changes: 1 } }] as never);
     const response = await appFor().fetch(post('/api/friends/migrations/run-1/rollback', {}), env);
     expect(response.status).toBe(200);
     const body = await response.json() as { data: { status: string; rolledBack: number; rollbackable: boolean } };
@@ -364,7 +364,7 @@ describe('切り戻しの可否と照合（FRIEND-34/35/36）', () => {
     // 失敗行（item-2）へは何も書かない。
     expect(env.DB.batch).toHaveBeenCalledTimes(2);
     // 友だちの復元と配信停止・同意の復元は同一batch。
-    expect(vi.mocked(env.DB.batch).mock.calls[0][0]).toHaveLength(2);
+    expect(vi.mocked(env.DB.batch).mock.calls[0][0]).toHaveLength(3);
   });
 
   it('移行後に統合ユーザーが変わった行は1件も書き戻さず競合を返す', async () => {

@@ -1,5 +1,5 @@
 'use client'
-import dynamic from 'next/dynamic'
+import dynamic from '@/components/shared/deferred-component'
 import { useEffect } from 'react'
 import { rememberedAccountStyle, useAccountStyle } from '@/hooks/use-account-style'
 import StaleStyleNotice from '@/components/shared/stale-style-notice'
@@ -9,6 +9,7 @@ import ListState from '@/components/shared/list-state'
 import { useAccount } from '@/contexts/account-context'
 import type { IndustryStyle, UsageStyle } from './model'
 import { DashboardV8 as StandardDashboard } from '@/v8/dashboard/index'
+import { loadComponentAssets } from '@/lib/load-component-assets'
 
 /*
  * ホーム（/）の入口。アカウントの使い方のスタイルで出し分ける。
@@ -24,7 +25,7 @@ function HomeLoading({ error, onRetry }: { error?: unknown; onRetry?: () => void
 const loadStyleDashboard = () => import('./style-dashboard')
 const StyleDashboard = dynamic(loadStyleDashboard, { ssr: false, loading: () => <HomeLoading /> })
 
-const INDUSTRY: readonly UsageStyle[] = ['restaurant', 'salon', 'consult', 'lesson']
+const INDUSTRY: readonly UsageStyle[] = ['restaurant', 'salon', 'consult', 'lesson', 'hotel']
 
 export default function HomeDashboard() {
   const { selectedAccountId, loading: accountsLoading, error: accountsError, accounts, refreshAccounts } = useAccount()
@@ -33,7 +34,7 @@ export default function HomeDashboard() {
   useEffect(() => {
     if (!selectedAccountId) return
     const style = rememberedAccountStyle(selectedAccountId)
-    if (style && INDUSTRY.includes(style)) void loadStyleDashboard().catch(() => undefined)
+    if (style && INDUSTRY.includes(style)) void loadComponentAssets(loadStyleDashboard).catch(() => undefined)
   }, [selectedAccountId])
   if (!accountsLoading && !selectedAccountId && accountsError) return <PagePending variant="dashboard" stage="style" failed error={accountsError} errorTitle="アカウント一覧を読み込めませんでした" onRetry={() => void refreshAccounts()} />
   if (!accountsLoading && !selectedAccountId && accounts.length > 1) return <PageFrame kind="dashboard"><PageHeading title="ダッシュボード" /><PageContent layout="stats"><ListState kind="empty" title="上部でLINE公式アカウントを選んでください" /></PageContent></PageFrame>

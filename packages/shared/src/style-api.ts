@@ -5,6 +5,7 @@ export const ACCOUNT_STYLES = [
   'salon',
   'consult',
   'lesson',
+  'hotel',
 ] as const;
 export type AccountStyle = (typeof ACCOUNT_STYLES)[number];
 export const AVAILABLE_ACCOUNT_STYLES: readonly AccountStyle[] = ['standard', 'restaurant'];
@@ -318,6 +319,13 @@ export const STYLE_DEFAULT_METRIC_IDS: Record<
     'attendancePending',
     'classroomOccupancy',
     'paidAmount',
+    'newBookings',
+  ],
+  hotel: [
+    'bookings',
+    'attention',
+    'weekBookings',
+    'noShowRate',
     'newBookings',
   ],
 };

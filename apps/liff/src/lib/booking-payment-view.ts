@@ -5,9 +5,9 @@ import { logFailure } from './user-message.js';
 import { PAYMENT_STATUS, type PaymentTone } from '@line-crm/shared';
 
 /**
- * 予約の支払いの状態を、お客さまに見せる札にする（★V8・nWby5 / L5g75）。
- * 言葉と色は管理画面と同じ共通の定義（@line-crm/shared の payment-status・）：
- * 状態の札 4 つ（未払い・支払い済み・返金済み・期限切れ）＋払い方の札「お店で払う」。
+ * 予約の支払いの状態を、お客さまに見せる札にする。
+ * 言葉と色は管理画面と同じ共通の定義（@line-crm/shared の payment-status）：
+ * 状態の札（未払い・支払い済み・一部返金・返金済み・期限切れ）＋払い方の札「お店で払う」。
  * オンラインの支払いの記録が無く、メニューが「お店で払う」のときだけ「お店で払う」。
  * どちらでもない（支払いの無い店）は札を出さない。
  */
@@ -18,6 +18,8 @@ export interface PaymentView {
   label: string;
   tone: 'confirmed' | 'pending' | 'info' | 'neutral';
   amount: number | null;
+  /** 一部返金された累計額。0 または未返金のときは null。 */
+  refundedAmount?: number | null;
   /** 領収書のページ。返す口が無い間は null（押すと準備中の案内）。 */
   receiptUrl: string | null;
   /** 未払いの払う期限（これを過ぎると仮の予約は取り消される）。 */
@@ -34,18 +36,27 @@ const LABELS: Record<PaymentKind, { label: string; tone: PaymentView['tone'] }> 
   expired: { label: PAYMENT_STATUS.expired.label, tone: TONE[PAYMENT_STATUS.expired.tone] },
   onsite: { label: CUSTOMER_WORDS.payOnsite, tone: TONE.info },
 };
+const PARTIAL_REFUND_LABEL = {
+  label: PAYMENT_STATUS.partially_refunded.label,
+  tone: TONE[PAYMENT_STATUS.partially_refunded.tone],
+};
 
 export { yen };
 
-/** 札の文字（「お支払い済み ¥8,800」）。金額が分からないときは名前だけ。 */
+/** 札の文字（「支払い済み ¥8,800」「一部返金 ¥2,200（差引 ¥6,600）」）。金額が分からないときは名前だけ。 */
 export function paymentText(view: PaymentView, onsiteLabel = CUSTOMER_WORDS.payOnsite): string {
   const label = view.kind === 'onsite' ? onsiteLabel : view.label;
+  if (!view.actionRequired && view.refundedAmount != null && view.refundedAmount > 0) {
+    return view.amount != null && view.amount > view.refundedAmount
+      ? `${label} ${yen(view.refundedAmount)}（差引 ${yen(view.amount - view.refundedAmount)}）`
+      : `${label} ${yen(view.refundedAmount)}`;
+  }
   return view.amount != null && view.amount > 0 ? `${label} ${yen(view.amount)}` : label;
 }
 
 export function paymentView(payment: BookingPayment | null, menu: MenuItem | undefined): PaymentView | null {
   const kind: PaymentKind | null = payment
-    ? payment.status === 'paid'
+    ? payment.status === 'paid' || payment.status === 'partially_refunded'
       ? 'paid'
       : payment.status === 'refunded'
         ? 'refunded'
@@ -64,10 +75,19 @@ export function paymentView(payment: BookingPayment | null, menu: MenuItem | und
     : kind === 'onsite' && (menu?.price_mode ?? 'fixed') === 'fixed' && menu && menu.base_price > 0
       ? menu.base_price
       : null;
+  const rawRefunded = typeof payment?.refunded_amount === 'number' && Number.isFinite(payment.refunded_amount) && payment.refunded_amount > 0
+    ? payment.refunded_amount
+    : null;
+  const partialRefund = Boolean(
+    payment
+    && kind === 'paid'
+    && (payment.status === 'partially_refunded' || (rawRefunded !== null && (amount === null || rawRefunded < amount))),
+  );
   return {
     kind,
-    ...LABELS[kind],
+    ...(partialRefund ? PARTIAL_REFUND_LABEL : LABELS[kind]),
     amount,
+    refundedAmount: partialRefund ? rawRefunded : null,
     receiptUrl: typeof payment?.receipt_url === 'string' && payment.receipt_url ? payment.receipt_url : null,
     holdUntil: kind === 'unpaid' && typeof payment?.hold_until === 'string' ? payment.hold_until : null,
   };

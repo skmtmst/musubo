@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
-import dynamic from 'next/dynamic'
+import dynamic from '@/components/shared/deferred-component'
 import TagPickerField, { type TagPickerUsage } from './tag-picker-field'
 import {
   Bell, BookOpen, CalendarDays, ClipboardList, FileText, LayoutGrid, Tag as TagIcon, UserRound, Workflow, type LucideIcon,

@@ -8,7 +8,7 @@ EC自動LINEの結果不明確認（`GET /api/ec/auto-line/live/unknown`・`POST
 
 ## 数え方と限界
 
-WorkerのHono実登録にある管理認証の外の入口は **233経路**（メソッド＋パステンプレート、ALLを含む）。下の表に全件を載せた。10-16 19:23の続きで今回の取り直し2経路だけを追記（173＋2）。10-17のAPI列車の取り込みで、追加された7経路だけを追記（175＋7）。10-17の列車42で統合後の実登録と照合し、不足していた19経路を追記した（182＋19）。既存行の全入力組合せを再監査したという意味ではない。`route-guard-coverage.test.ts` が構文の一覧を実登録と照合し、`public-entrypoints.security.test.ts` がこの表との不足/余分を検出する。数は機能数や脆弱性数ではない。一般のstatic assetとSPA fallbackは末尾で別に数える。 10-19 P02で店の写真の公開取得1経路を追記（201＋1）。認証の許可範囲は変更しない。 10-19にチャネル別LINE Webhookを追加（202＋1）。10-21に本人確認済みのクリック遷移資格発行を追加（203＋1）。10-31にF1の公開フォーム画像1経路を追加（204＋1）。10-31に本人の月謝契約の閲覧1経路を追加（205＋1）。10-31にStripeのConnect試験の共通の受け口1経路を追加（206＋1）。同日の実登録との照合で、本線から掲載漏れだったパスキー確認2経路・イベント一覧1経路を追記（207＋3、認証範囲の変更なし）。11-28に料理メニューLIFFと写真の2経路を追記（211＋2）。12-26に来店スタンプのLIFFの発行カード一覧・処理の状態・処理の続きの3経路を追記（220＋3、LINE本人と所属の照合は既存のスタンプの経路と同じ）。12-26に外のAIのログイン接続7経路を追記（223＋7）。12-28に代理店の登録リンクの確認1経路と、代理店の招待2経路を追記（230＋3）。
+WorkerのHono実登録にある管理認証の外の入口は **250経路**（メソッド＋パステンプレート、ALLを含む）。下の表に全件を載せた。10-16 19:23の続きで今回の取り直し2経路だけを追記（173＋2）。10-17のAPI列車の取り込みで、追加された7経路だけを追記（175＋7）。10-17の列車42で統合後の実登録と照合し、不足していた19経路を追記した（182＋19）。既存行の全入力組合せを再監査したという意味ではない。`route-guard-coverage.test.ts` が構文の一覧を実登録と照合し、`public-entrypoints.security.test.ts` がこの表との不足/余分を検出する。数は機能数や脆弱性数ではない。一般のstatic assetとSPA fallbackは末尾で別に数える。 10-19 P02で店の写真の公開取得1経路を追記（201＋1）。認証の許可範囲は変更しない。 10-19にチャネル別LINE Webhookを追加（202＋1）。10-21に本人確認済みのクリック遷移資格発行を追加（203＋1）。10-31にF1の公開フォーム画像1経路を追加（204＋1）。10-31に本人の月謝契約の閲覧1経路を追加（205＋1）。10-31にStripeのConnect試験の共通の受け口1経路を追加（206＋1）。同日の実登録との照合で、本線から掲載漏れだったパスキー確認2経路・イベント一覧1経路を追記（207＋3、認証範囲の変更なし）。11-28に料理メニューLIFFと写真の2経路を追記（211＋2）。12-26に来店スタンプのLIFFの発行カード一覧・処理の状態・処理の続きの3経路を追記（220＋3、LINE本人と所属の照合は既存のスタンプの経路と同じ）。12-26に外のAIのログイン接続7経路を追記（223＋7）。12-28に代理店の登録リンクの確認1経路と、代理店の招待2経路を追記（230＋3）。12-29にショッピングのLIFF7経路と、Shopifyとのつなぎ・知らせの4経路を追記（233＋11）。12-29に公式サイトのお問い合わせの受け口1経路を追記（244＋1）。12-31に運営メールの宛先の確認2経路と、Shopifyの管理画面の中から使う3経路を追記（245＋5）。
 
 「全経路を列挙」と「すべての入力で安全を確認」は別。表の本人確認・期限はコードの方式で、実配備の設定や全資源ID×本人の組合せはS07/S15の未完を維持する。URLの実値・query・顧客情報は記録しない。
 
@@ -44,6 +44,8 @@ WorkerのHono実登録にある管理認証の外の入口は **233経路**（�
 | `POST /api/auth/logout` | 固定パス/ランダムな招待・確認票/OAuth state。メール・利用者IDは秘密ではない | IP 100/分（登録/パスワード）または3,000/分＋認証の共有D1制限（対象経路）。詳細はS42 | 確認票/本人確認の結果で分岐。メール・名前を返す口、認証成功後にセッションを返す口がある。下の補足を参照 | 確認票/セッションの保存済み期限を照合（方法ごとに異なる） | `apps/worker/src/routes/admin-auth.ts` |
 | `POST /api/auth/ops-invite/accept` | 固定パス/ランダムな招待・確認票/OAuth state。メール・利用者IDは秘密ではない | IP 100/分（登録/パスワード）または3,000/分＋認証の共有D1制限（対象経路）。詳細はS42 | 確認票/本人確認の結果で分岐。メール・名前を返す口、認証成功後にセッションを返す口がある。下の補足を参照 | 確認票/セッションの保存済み期限を照合（方法ごとに異なる） | `apps/worker/src/routes/ops-invite.ts` |
 | `GET /api/auth/ops-invite/check` | 固定パス/ランダムな招待・確認票/OAuth state。メール・利用者IDは秘密ではない | IP 100/分（登録/パスワード）または3,000/分＋認証の共有D1制限（対象経路）。詳細はS42 | 有効な招待票の保有者へ招待先のメール・名前とパスワード設定の要否。票なしでは404/410 | 確認票/セッションの保存済み期限を照合（方法ごとに異なる） | `apps/worker/src/routes/ops-invite.ts` |
+| `POST /api/auth/ops-notify-email/accept` | 確認メールに入れたランダムな一回用の票。票が無ければ何も変わらない | IP 3,000/分（単一実行環境） | 受け取ると答えた結果だけ。ログインの状態は作らない | 確認票は7日。使った後・宛先を外した後は無効 | `apps/worker/src/routes/ops-notify-emails.ts` |
+| `POST /api/auth/ops-notify-email/check` | 確認メールに入れたランダムな一回用の票 | IP 3,000/分（単一実行環境） | 票の保有者へ、対象の宛先だけ | 確認票は7日。使った後・宛先を外した後は無効 | `apps/worker/src/routes/ops-notify-emails.ts` |
 | `POST /api/auth/password/forgot` | 固定パス/ランダムな招待・確認票/OAuth state。メール・利用者IDは秘密ではない | IP 100/分（登録/パスワード）または3,000/分＋認証の共有D1制限（対象経路）。詳細はS42 | 確認票/本人確認の結果で分岐。メール・名前を返す口、認証成功後にセッションを返す口がある。下の補足を参照 | 確認票/セッションの保存済み期限を照合（方法ごとに異なる） | `apps/worker/src/routes/auth-email.ts` |
 | `POST /api/auth/password/login` | 固定パス/ランダムな招待・確認票/OAuth state。メール・利用者IDは秘密ではない | IP 100/分（登録/パスワード）または3,000/分＋認証の共有D1制限（対象経路）。詳細はS42 | 確認票/本人確認の結果で分岐。メール・名前を返す口、認証成功後にセッションを返す口がある。下の補足を参照 | 確認票/セッションの保存済み期限を照合（方法ごとに異なる） | `apps/worker/src/routes/auth-email.ts` |
 | `POST /api/auth/password/reset` | 固定パス/ランダムな招待・確認票/OAuth state。メール・利用者IDは秘密ではない | IP 100/分（登録/パスワード）または3,000/分＋認証の共有D1制限（対象経路）。詳細はS42 | 有効な一回用再設定票の保有者へ本人のメール。再設定は全既存セッションも失効。TOTPは保持 | 再設定票は1時間。有効期限/使用済みを検査 | `apps/worker/src/routes/auth-email.ts` |
@@ -183,6 +185,7 @@ WorkerのHono実登録にある管理認証の外の入口は **233経路**（�
 | `POST /api/liff/webinars/:slug/register` | 公開slug。個人操作はLINE本人＋対象店チャネル | IP 3,000/分（単一実行環境） | 本人の予約/会員/ペット/回答/支払等を返す経路を含む。IDだけで認可しない | 公開状態/申込/視聴期限。動画は署名付き別入口 | `apps/worker/src/routes/webinars.ts` |
 | `POST /api/meet-callback` | 入口IDは秘密ではない。サービス別の署名/専用鍵で確認 | IP 3,000/分（単一実行環境） | 署名/専用鍵を検査後に通知処理。GETの登録確認は専用確認値。顧客本文・鍵を応答/Slackへ出さない | サービス別の署名時刻/受信済み記録（全方式の期限の統一はしていない） | `apps/worker/src/routes/meet-callback.ts` |
 | `GET /api/public/brand` | 固定パス、IDは秘密にしない | IP 3,000/分（単一実行環境） | 公開の版/稼働/ブランド/静的手引き・スクリプト/転送 | 期限なし。公開メタデータ | `apps/worker/src/routes/brand.ts` |
+| `POST /api/public/inquiries` | 固定パス。IDなし。公式サイトのOriginとロボット確認（Turnstile）を照合 | IP 3,000/分に加え、同じネットワークは1時間、同じメールアドレスは1日の回数 | 受け付けたかどうかだけ。受付番号・迷惑の疑いの判定・受信した内容は返さない | 期限なし。設定（INQUIRY_SITE_ORIGIN・INQUIRY_EMAIL）が無い環境は503 | `apps/worker/src/routes/public-inquiries.ts` |
 | `GET /api/public/nen/adopted-photos` | 公開用写真ID。gallery-previewは専用署名 | IP 3,000/分（単一実行環境） | 同意/公開承認後の派生写真。審査原本は返さない | 採用状態/同意とプレビュー署名の期限 | `apps/worker/src/routes/nen-members.ts` |
 | `GET /api/public/nen/gallery-preview` | 公開用写真ID。gallery-previewは専用署名 | IP 3,000/分（単一実行環境） | 同意/公開承認後の派生写真。審査原本は返さない | 採用状態/同意とプレビュー署名の期限 | `apps/worker/src/routes/nen-members.ts` |
 | `POST /api/public/v1/friends/:friendId/tags` | integration_api_tokensのBearerを照合。利用者IDは認証ではない | IP 3,000/分（単一実行環境） | 許可したスコープ/店のタグ等。専用トークンが必要 | 鍵の失効/有効状態。公開利用者への無認証取得ではない | `apps/worker/src/routes/public-api.ts` |
@@ -281,6 +284,20 @@ WorkerのHono実登録にある管理認証の外の入口は **233経路**（�
 | `GET /oauth/ai/authorize` | 固定パス。戻り先は許したAIのアプリだけ、PKCE必須 | IP 100/分 | 何も許可しない。申し込みの形を見て管理画面の確かめの画面へ302で渡し、許可はログイン中のオーナーが本人確認のうえで出す。no-store・no-referrer | 申し込み自体は保存しない | `apps/worker/src/routes/ai-connect-oauth.ts` |
 | `POST /oauth/ai/register` | 固定パス。client_idは戻り先から決まり、秘密ではない | IP 100/分 | 保存しない。許したAIのアプリの戻り先だけを受け、個人情報は返さない | 期限なし。何も残さない | `apps/worker/src/routes/ai-connect-oauth.ts` |
 | `POST /oauth/ai/token` | 1回だけ使える合言葉または更新用の合言葉。DBにはハッシュだけを残す | IP 100/分 | client_id・戻り先・PKCEを照合し、合えばアクセス用と更新用の合言葉だけを返す。個人情報は返さない。no-store | 最初の合言葉は1分、アクセス用は1時間、更新用はつないだ時に選んだ30〜365日まで | `apps/worker/src/routes/ai-connect-oauth.ts` |
+| `GET /api/liff/shopping/cart` | 資源ID/公開slug/LIFF IDは秘密ではない。本人操作はLINEと所属、公開表示は店の状態を確認 | IP 3,000/分（単一実行環境） | 本人のカートと、本人が残したお届け先。LINE本人と店を照合 | LINE検証の有効性＋お店の公開の状態 | `routes/shopping-liff.ts` |
+| `POST /api/liff/shopping/cart` | 資源ID/公開slug/LIFF IDは秘密ではない。本人操作はLINEと所属、公開表示は店の状態を確認 | IP 3,000/分（単一実行環境） | 本人のカート。LINE本人と店を照合 | LINE検証の有効性＋お店の公開の状態 | `routes/shopping-liff.ts` |
+| `GET /api/liff/shopping/catalog` | 資源ID/公開slug/LIFF IDは秘密ではない。本人操作はLINEと所属、公開表示は店の状態を確認 | IP 3,000/分（単一実行環境） | 公開中の商品だけ。個人情報なし。LINE本人と店を照合 | LINE検証の有効性＋お店の公開の状態 | `routes/shopping-liff.ts` |
+| `POST /api/liff/shopping/checkout` | 資源ID/公開slug/LIFF IDは秘密ではない。本人操作はLINEと所属、公開表示は店の状態を確認 | IP 3,000/分（単一実行環境） | 本人のお届け先を使って支払いの画面を作る。カードの情報は扱わない。LINE本人と店を照合 | LINE検証の有効性＋お店の公開の状態 | `routes/shopping-liff.ts` |
+| `GET /api/liff/shopping/orders` | 資源ID/公開slug/LIFF IDは秘密ではない。本人操作はLINEと所属、公開表示は店の状態を確認 | IP 3,000/分（単一実行環境） | 本人の注文だけ。LINE本人と店を照合 | LINE検証の有効性＋お店の公開の状態 | `routes/shopping-liff.ts` |
+| `POST /api/liff/shopping/quote` | 資源ID/公開slug/LIFF IDは秘密ではない。本人操作はLINEと所属、公開表示は店の状態を確認 | IP 3,000/分（単一実行環境） | 本人のお届け先と合計。LINE本人と店を照合 | LINE検証の有効性＋お店の公開の状態 | `routes/shopping-liff.ts` |
+| `GET /api/liff/shopping/result` | 資源ID/公開slug/LIFF IDは秘密ではない。本人操作はLINEと所属、公開表示は店の状態を確認 | IP 3,000/分（単一実行環境） | 本人の支払いの結果。LINE本人と店を照合 | LINE検証の有効性＋お店の公開の状態 | `routes/shopping-liff.ts` |
+| `GET /api/shopping/embedded` | 固定パス。Shopifyの管理画面を開いている人の印（Shopifyの署名）を鍵・宛先・お店で照合 | IP 3,000/分（単一実行環境） | そのお店の連携の状態と、選んだ商品。友だち・お客さまの情報は返さない | 印は約1分。設定（SHOPIFY_*）が無い環境は断る | `apps/worker/src/routes/shopping.ts` |
+| `PUT /api/shopping/embedded` | 固定パス。Shopifyの管理画面を開いている人の印（Shopifyの署名）を鍵・宛先・お店で照合 | IP 3,000/分（単一実行環境） | そのお店の商品選びと公開の保存結果。友だち・お客さまの情報は返さない | 印は約1分。設定（SHOPIFY_*）が無い環境は断る | `apps/worker/src/routes/shopping.ts` |
+| `POST /api/shopping/embedded/approval` | 固定パス。Shopifyの管理画面を開いている人の印（Shopifyの署名）を鍵・宛先・お店で照合 | IP 3,000/分（単一実行環境） | そのお店の利用料の承認画面の行き先。友だち・お客さまの情報は返さない | 印は約1分。設定（SHOPIFY_*）が無い環境は断る | `apps/worker/src/routes/shopping.ts` |
+| `GET /api/shopping/callback` | お店の名前は秘密ではない。使い捨ての札（256ビット）・state・Shopifyの署名の3つを確認 | 共通の既定 | 個人情報なし。連携の画面へ戻すだけ | 札は30分・1回だけ | `routes/shopping.ts`・`features/shopping/connection.ts` |
+| `GET /api/shopping/open` | お店の名前は秘密ではない。Shopifyの署名と、ブラウザの札を確認 | 共通の既定 | 個人情報なし。許可の画面へ進めるだけ | 札は30分・1回だけ | `routes/shopping.ts`・`features/shopping/connection.ts` |
+| `GET /api/shopping/start` | 使い捨ての札（256ビット） | 共通の既定 | 個人情報なし。札をCookieに入れ、Shopifyへ進めるだけ | 札は30分・1回だけ | `routes/shopping.ts`・`features/shopping/connection.ts` |
+| `POST /api/shopping/webhooks` | お店の名前は秘密ではない。本文のHMAC署名を確認 | 本文256KBまで | 注文の知らせを受けるだけで、何も返さない | 署名ごと。期限なし（同じ知らせは1回だけ扱う） | `routes/shopping.ts`・`features/shopping/connection.ts` |
 
 ## 再確認
 

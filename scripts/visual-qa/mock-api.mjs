@@ -60,11 +60,11 @@ import { SNS_CONNECTION_PATHS, snsConnectionBody } from './sns-multi-mode.mjs'
 import { BILLING_INVOICES, BILLING_SUMMARY, BILLING_METRICS } from './billing-fixture.mjs'
 import { opsFirstRunMock } from './ops-first-run-mock.mjs'; import { photoSafetyPreviewMock } from './photo-safety-mock.mjs'
 import { gettingStartedGuideRead, gettingStartedGuideWrite } from './getting-started-guide-mock.mjs'
-import { seatWaitlistRead } from './mock-seat-waitlist.mjs'
+import { seatWaitlistRead } from './mock-seat-waitlist.mjs'; import { storeDevicePassesRead } from './mock-store-device-passes.mjs'
 import { nenRankSettingsRead } from './nen-rank-settings-mock.mjs'
 import { mockBookingAvailability } from './mock-booking-availability.mjs'
-import { inboxChannelsMock } from './inbox-channels-mock.mjs'
-import { friendAddRuleReadMock, friendAddRuleWriteMock } from './friend-add-rules-mock.mjs'; import { broadcastRetryScopeMock } from './broadcast-retry-mock.mjs'
+import { inboxChannelsMock } from './inbox-channels-mock.mjs'; import { settledPaymentsRead, settlementPreviewRead, unpaidSettlementsRead, respondPayoutPreparation } from './mock-settled-payments.mjs'
+import { friendAddRuleReadMock, friendAddRuleWriteMock } from './friend-add-rules-mock.mjs'; import { broadcastRetryScopeMock, hqBroadcastRetryPreviewMock, scopedTagsMock, WEBHOOK_BULK_RETRY_RESULT, WEBHOOK_INTERACTIONS_RETRY_SCOPE } from './broadcast-retry-mock.mjs'
 import {
   mileageWriteResponse,
   MILEAGE_REWARDS,
@@ -2168,7 +2168,7 @@ function visualQaWriteBody(method, pathname, query = new URLSearchParams()) {
   if (method === 'POST' && /^\/api\/hq\/broadcasts\/[^/]+\/preflight$/.test(pathname)) return HQ_PREFLIGHT.map((c) => ({ ...c, excluded: false }))
   if (method === 'PUT' && /^\/api\/hq\/broadcasts\/[^/]+\/exclusions$/.test(pathname)) return { ...HQ_RUN_DRAFT, id: pathname.split('/')[4], version: 3 }
   if (method === 'POST' && /^\/api\/hq\/broadcasts\/[^/]+\/(send|stop|cancel)$/.test(pathname)) return { ...HQ_RUN_SENT, id: pathname.split('/')[4] }
-  if (method === 'POST' && /^\/api\/hq\/broadcasts\/[^/]+\/targets\/[^/]+\/retry$/.test(pathname)) return HQ_RUN_SENT
+  if (method === 'POST' && /^\/api\/hq\/broadcasts\/[^/]+\/targets\/[^/]+\/retry$/.test(pathname)) return HQ_RUN_SENT; if (method === 'POST' && pathname === '/api/webhooks/interactions/retry-failed') return WEBHOOK_BULK_RETRY_RESULT
   /* 来店スタンプ（w4SBbv）：保存・押印・承認・取り消し・暗証番号は、本物と同じ形の返事だけ返す（中身は変えない）。 */
   if (pathname.startsWith('/api/visit-stamps/')) {
     if (/^\/api\/visit-stamps\/cards(\/[^/]+)?$/.test(pathname)) return { ...VISIT_STAMP_CARD, version: VISIT_STAMP_CARD.version + 1 }
@@ -2925,7 +2925,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
   if (method === 'GET' && pathname === '/api/hq/broadcasts/approvals/candidates') return { success: true, data: [{ id: 'stf-1', name: 'Demo Person', role: 'owner', canApprove: true }, { id: 'stf-2', name: '見本 110', role: 'admin', canApprove: true }] }
   if (method === 'GET' && /^\/api\/hq\/broadcasts\/[^/]+\/approval$/.test(pathname)) return { success: true, data: HQ_APPROVAL_NONE }
   if (method === 'GET' && /^\/api\/hq\/broadcasts\/[^/]+\/activity$/.test(pathname)) return { success: true, data: { rows: [{ id: 'act-2', accountId: '', actorId: 'stf-1', action: 'scheduled', createdAt: '2026-01-14T09:00:00.000Z' }, { id: 'act-1', accountId: '', actorId: 'stf-1', action: 'target_fixed', createdAt: '2026-01-14T08:40:00.000Z' }], nextCursor: null } }
-  if (method === 'GET' && /^\/api\/hq\/broadcasts\/[^/]+\/targets\/[^/]+\/recipients$/.test(pathname)) return { success: true, data: { rows: [{ friendId: 'f-1', displayName: '見本 143', state: 'sent', attemptNo: 1, sentAt: '2026-01-15T02:00:10.000Z', claimedAt: '2026-01-15T02:00:00.000Z', errorCode: null }, { friendId: 'f-2', displayName: '見本 115', state: 'sent', attemptNo: 1, sentAt: '2026-01-15T02:00:11.000Z', claimedAt: '2026-01-15T02:00:00.000Z', errorCode: null }], total: 2, nextCursor: null } }
+  if (method === 'GET' && /^\/api\/hq\/broadcasts\/[^/]+\/targets\/[^/]+\/recipients$/.test(pathname)) return { success: true, data: { rows: [{ friendId: 'f-1', displayName: '見本 143', state: 'sent', attemptNo: 1, sentAt: '2026-01-15T02:00:10.000Z', claimedAt: '2026-01-15T02:00:00.000Z', errorCode: null }, { friendId: 'f-2', displayName: '見本 115', state: 'sent', attemptNo: 1, sentAt: '2026-01-15T02:00:11.000Z', claimedAt: '2026-01-15T02:00:00.000Z', errorCode: null }], total: 2, nextCursor: null } }; { const hqRetry = hqBroadcastRetryPreviewMock(method, pathname, HQ_RUN_SENT, HQ_VISUAL_SENT); if (hqRetry) return hqRetry }
   if (method === 'GET' && /^\/api\/hq\/broadcasts\/[^/]+$/.test(pathname)) return { success: true, data: pathname.endsWith('/hq-visual-compose') ? HQ_VISUAL_COMPOSE_DRAFT : pathname.endsWith('/hq-visual-sent') ? HQ_VISUAL_SENT : pathname.endsWith('/hq-run-sent') ? HQ_RUN_SENT : HQ_RUN_DRAFT }
   /*
     友だちのマイル詳細（V8 R6kIG・手で増やす・減らす M8zhjL）は1人に絞って読む。
@@ -3023,7 +3023,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
   if (method === 'GET' && pathname === '/api/restaurant-test/store-context') {
     return { success: true, data: { selectedStore: { id: 'store-sby', name: '見本 渋谷店' } } }
   }
-  { const waitlist = seatWaitlistRead(method, pathname, query); if (waitlist) return waitlist }
+  { const read = seatWaitlistRead(method, pathname, query) || storeDevicePassesRead(method, pathname, query); if (read) return read }
   if (method === 'GET' && pathname === '/api/restaurant-test/reservations/day') {
     const storeId = query.get('storeId') || 'store-sby'
     const date = query.get('date') || ''
@@ -3307,10 +3307,8 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
       },
     }
   }
-  if (pathname === '/api/affiliate-settlements/preview') {
-    /* 締めの期間は頼まれた期間を返す（本物と同じ）。無いときは見本の期間。 */
-    return { success: true, data: { ...AFFILIATE_SETTLEMENT_PREVIEW, periodFrom: query.get('periodFrom') ?? AFFILIATE_SETTLEMENT_PREVIEW.periodFrom, periodTo: query.get('periodTo') ?? AFFILIATE_SETTLEMENT_PREVIEW.periodTo } }
-  }
+  const settlementPreview = unpaidSettlementsRead(pathname, query) ?? settlementPreviewRead(pathname, query, AFFILIATE_SETTLEMENT_PREVIEW)
+  if (settlementPreview) return settlementPreview
   /* ★V8-B nAesv：注文1件の状況（引き出し）。出来事2件・成果とマイルとスコア・発送後の案内2件。 */
   {
     const orderDetail = /^\/api\/ec-commerce\/orders\/([^/]+)$/.exec(pathname)
@@ -4972,7 +4970,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
       data: { ...REMINDER_RUNS, items, pagination: { ...REMINDER_RUNS.pagination, total: items.length } },
     }
   }
-  if (pathname === '/api/tags') return { success: true, data: TAGS }
+  if (pathname === '/api/tags') return scopedTagsMock(TAGS, query)
   const tagDependencies = /^\/api\/tags\/([^/]+)\/dependencies$/.exec(pathname)
   if (tagDependencies) {
     if (tagDependencies[1] === 'tag-ec-customer') {
@@ -5660,9 +5658,9 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
       },
     }
   }
+  const settledPayments = settledPaymentsRead(pathname); if (settledPayments) return settledPayments
   const affiliatePaymentPreview = /^\/api\/affiliate-payments\/([^/]+)\/preview$/.exec(pathname)
-  if (affiliatePaymentPreview) {
-    const affiliate = AFFILIATES.find((item) => item.id === affiliatePaymentPreview[1]) ?? AFFILIATES[1]
+  if (affiliatePaymentPreview) { const affiliate = AFFILIATES.find((item) => item.id === affiliatePaymentPreview[1]) ?? AFFILIATES[1]
     return {
       success: true,
       data: {
@@ -5680,7 +5678,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
           { offerName: '定期便のはじめて購入', conversions: 8, unitReward: 5000, subtotal: 40000 },
           { offerName: '無料体験の申込', conversions: 9, unitReward: 3000, subtotal: 27000 },
           { offerName: '友だち追加だけ', conversions: 50, unitReward: 100, subtotal: 5000 },
-        ],
+        ], targetVersion: 'a'.repeat(64),
       },
     }
   }
@@ -6207,7 +6205,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
         summary: {
           total: 2_146, outgoing: 1_734, incoming: 412, succeeded: 2_144, failed: 2,
           resultUnknown: 0, outgoingFailed: 2, retryable: 2, averageDurationMs: 400,
-        },
+        }, retryScope: WEBHOOK_INTERACTIONS_RETRY_SCOPE,
         items: [
           {
             id: 'wi-1', direction: 'outgoing', webhookName: '顧客台帳（CRM）',
@@ -6537,7 +6535,7 @@ const server = createServer((req, res) => {
   }
   if (writeInboxMockResponse(res, accountEmailInboxMock(method, url.pathname, url.searchParams))) return
   if (writeInboxMockResponse(res, interpolationCandidatesRead(method, url.pathname, url.searchParams, { friendFields: FRIEND_FIELDS, commonVars: COMMON_VARS }))) return
-  if (writeInboxMockResponse(res, instagramInboxMock(method, url.pathname, url.searchParams) ?? aiConnectMock(method, url.pathname, url.searchParams) ?? hqVisitStampsMock(method, url.pathname))) return
+  if (writeInboxMockResponse(res, instagramInboxMock(method, url.pathname, url.searchParams) ?? aiConnectMock(method, url.pathname, url.searchParams) ?? hqVisitStampsMock(method, url.pathname, url.searchParams))) return
 
   /* ③-2 第2弾（繰り返し・同伴・行き先を分ける）の見本。送られた回数・間隔から返す。保存はしない。 */
   if (/^\/api\/booking\/admin\/(series|bookings\/[^/]+\/group)/.test(url.pathname)) {
@@ -7466,12 +7464,12 @@ const server = createServer((req, res) => {
       return
     }
     if (method === 'POST' && url.pathname === '/api/affiliate-payout-batches') {
-      res.writeHead(201).end(JSON.stringify({ success: true, data: AFFILIATE_PAYOUT_BATCH }))
+      respondPayoutPreparation(req, res, AFFILIATE_PAYOUT_BATCH)
       return
     }
-    if (method === 'POST' && url.pathname === '/api/affiliate-statements') {
+    if (method === 'POST' && /^\/api\/affiliate-statements(\/[^/]+\/(?:resend-notice|extend))?$/.test(url.pathname)) {
       res.writeHead(201).end(JSON.stringify({
-        success: true, data: AFFILIATE_STATEMENT, notificationAttempted: true,
+        success: true, data: AFFILIATE_STATEMENT, notificationAttempted: true, notificationStatus: 'sent', notificationRetryable: false, notificationRecorded: true,
       }))
       return
     }

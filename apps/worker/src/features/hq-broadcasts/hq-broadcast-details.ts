@@ -1,9 +1,11 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../../services/coupon-delivery-error.js';
 import { mapHqInterpolationReferences } from '../interpolation/index.js';
 import { recipientBroadcastContext } from '../../services/recipient-broadcast-context.js';
 import type { HqMediaRuntime } from '../../services/hq-media.js';
 import { getLineAccountById } from '@line-crm/db';
 import { LineClient } from '@line-crm/line-sdk';
+import { withHonorific } from '@line-crm/shared';
 import { StampError } from '../../services/visit-stamps.js';
 import { addTestLabel, parseBroadcastMessageParts, buildMessages, renderMessageParts, combinedMessageContent, assertMessagePartsResolved } from '../broadcasts/broadcast-message-set/index.js';
 import { resolveSendCommonVars } from '../../services/interpolation-context.js';
@@ -44,18 +46,24 @@ async function readTestRecipients(db:D1Database,accountId:string) {
   const shape=Array.isArray(ids)&&ids.length>0&&ids.length<=5&&ids.every(id=>typeof id==='string')&&new Set(ids).size===ids.length;
   const list=Array.isArray(ids)?ids:[];
   const friends=shape?(await db.prepare(`SELECT id,line_platform_user_id AS line_user_id,display_name FROM friends WHERE line_account_id=? AND id IN (${list.map(()=>'?').join(',')})
-    AND is_following=1 AND COALESCE(is_hidden,0)=0 AND line_platform_user_id IS NOT NULL AND line_platform_user_id<>''`).bind(accountId,...list).all<TestFriend>()).results:[];
+    AND is_following=1 AND COALESCE(is_hidden,0)=0 AND line_platform_user_id IS NOT NULL AND line_platform_user_id<>'' AND ${liveCustomerCondition('friends')}`).bind(accountId,...list).all<TestFriend>()).results:[];
   const valid=shape&&friends.length===list.length;
   const ordered=[...friends].sort((a,b)=>a.id.localeCompare(b.id));
   const bytes=new TextEncoder().encode(JSON.stringify([accountId,ordered.map(f=>[f.id,f.line_user_id])]));
   const token=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
   return {valid,shape,friends,token,count:friends.length,recipients:ordered.map(f=>({id:f.id,displayName:f.display_name}))};
 }
+/** 宛先がLINEをブロックしている時は、名前で伝える。 */
+async function blockedTestRecipients(db:D1Database,accountId:string):Promise<string> {
+  const rows=await db.prepare(`SELECT display_name FROM friends WHERE line_account_id=?1 AND is_following=0 AND ${liveCustomerCondition('friends')}
+    AND id IN (SELECT value FROM json_each((SELECT value FROM account_settings WHERE line_account_id=?1 AND key='test_recipients')))`).bind(accountId).all<{display_name:string|null}>();
+  return rows.results.length?`${rows.results.map(row=>withHonorific(row.display_name||'名前未登録')).join('、')}には、LINEをブロックしているため届きません。店のテスト送信先から外してください`:'';
+}
 export async function hqTestRecipientPreview(db:D1Database,tenantId:string,accountId:string) {
   const account=await db.prepare('SELECT id FROM line_accounts WHERE id=? AND tenant_id=?').bind(accountId,tenantId).first();
   if(!account)throw new StampError('対象店が見つかりません',404);
   const current=await readTestRecipients(db,accountId);
-  if(!current.valid)throw new StampError('店のテスト宛先を確認してください',409);
+  if(!current.valid)throw new StampError(await blockedTestRecipients(db,accountId)||'店のテスト宛先を確認してください',409);
   return {count:current.count,recipients:current.recipients,token:current.token};
 }
 /** 店と同じテスト宛先・吹き出し・差し込みを使う。送信前に全宛先を店の中へ限定する。 */

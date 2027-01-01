@@ -40,12 +40,8 @@ describe('一斉配信のV8構造（視覚一致は撮影で確認）', () => {
   })
 
   it('配信枠不足の確認に、確かめていない「確認しました」や残り通数を置かない', () => {
-    const dialog = FORM.slice(
-      FORM.indexOf('open={preflightDialogOpen}'),
-      FORM.indexOf('<div data-design-node="FpgxH">'),
-    )
-    expect(dialog).not.toContain('対象人数を確認しました')
-    expect(dialog).not.toContain('quota.remaining')
+    expect(FORM).not.toContain('対象人数を確認しました')
+    expect(FORM.slice(FORM.indexOf('id="broadcast-step-confirm"'), FORM.indexOf('<BroadcastPreviewRail '))).not.toContain('quota.remaining')
   })
 
   it('確認窓の位置指定を同じnode名のページ本体へ漏らさない', () => {

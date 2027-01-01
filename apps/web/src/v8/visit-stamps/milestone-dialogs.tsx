@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import type { VisitStampIssuedCard, VisitStampReward } from '@line-crm/shared'
-import { withHonorific } from '@line-crm/shared'
+import { friendHonorific as withHonorific } from './display'
 import Dialog from '@/components/shared/dialog'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import EntitySelect from '@/components/shared/entity-select'
@@ -49,7 +49,7 @@ export function MilestoneRevokeDialog({ open, friendName, currentIssuedCardId, c
   useEffect(() => { if (open) { setPicked(''); fields.reset() } }, [open])
   fields.define('card', '失効させるカード', () => (picked ? null : '失効させるカードを選んでください。'), { required: true })
   return (
-    <Dialog open={open} contentLayout="form" tone="destructive" confirmation title="カードを失効させますか？" description={`${withHonorific(friendName)}のカードを1枚選んでください。${MILESTONE_REVOKE_CONFIRM}。元に戻せません。`}
+    <Dialog open={open} contentLayout="form" tone="destructive" confirmation title="カードを失効させますか？" description={`${(withHonorific(friendName) || 'お名前未登録')}のカードを1枚選んでください。${MILESTONE_REVOKE_CONFIRM}。元に戻せません。`}
       confirmLabel="失効させる" busy={busy} busyLabel="処理中…" error={error} onCancel={() => { if (!busy) onCancel() }}
       confirmMissingInput={{ prefix: '失効できません。', reason: requiredInputReason([{ label: '失効させるカード', value: picked, select: true }]), onPress: () => { fields.submit() } }}
       onConfirm={() => { if (fields.submit().length === 0) onRevoke(picked) }}>
@@ -121,7 +121,7 @@ export function LegacyCorrectionDialog({ open, friendName, count, transferable =
   fields.define('pin', '店員の暗証番号', () => (choice !== 'use' || /^\d{4}$/.test(pin) ? null : '暗証番号は4桁の数字で入れてください。'), { required: choice === 'use' })
   fields.define('reason', '理由', () => (reason.trim() ? null : '理由を入れてください。'), { required: true })
   return (
-    <Dialog open={open} contentLayout="form" title="旧ルールの返却分" description={`${withHonorific(friendName)}の旧カードで、使用の取り消しで返った${count}個の扱いを選びます。どちらも1回だけです。`}
+    <Dialog open={open} contentLayout="form" title="旧ルールの返却分" description={`${(withHonorific(friendName) || 'お名前未登録')}の旧カードで、使用の取り消しで返った${count}個の扱いを選びます。どちらも1回だけです。`}
       confirmLabel="決める" busy={busy} busyLabel="処理中…" onCancel={() => { if (!busy) onCancel() }}
       confirmMissingInput={nothing ? undefined : { prefix: '決められません。', reason: requiredInputReason([
         { label: '返った分の使い方', value: choice, select: true },

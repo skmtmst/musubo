@@ -70,6 +70,8 @@ vi.mock('next/navigation', async () => {
 })
 vi.mock('@/lib/visit-stamps-api', () => ({
   visitStampsApi: {
+    notificationSettings: vi.fn(async () => ({ success: true, data: { version: 0, enabled: false, enabledAt: null, consumesMessages: 1, preview: { normal: '通常の見本', reward: '特典の見本' } } })),
+    saveNotificationSettings: vi.fn(),
     storefrontQr: vi.fn(async () => ({ success: true, data: null })),
     cards: fx.cards,
     save: fx.save,

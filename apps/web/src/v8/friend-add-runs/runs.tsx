@@ -193,8 +193,13 @@ function FriendAddRunsInner() {
       })
       if (requestId !== requestSequence.current) return
       if (!response.success || !Array.isArray(response.data?.items)) {
+        const failure = describeFriendAddFailure(
+          { status: 500, message: !response.success ? (response.error ?? '') : '' },
+          '実行結果',
+          'load',
+        )
         setData(null)
-        setError((!response.success && response.error) || '実行結果を表示できませんでした。もう一度お試しください。')
+        setError(failure.message)
         return
       }
       setData(response.data)
@@ -268,6 +273,14 @@ function FriendAddRunsInner() {
   const summary = data?.summary ?? null
   const items = useMemo(() => data?.items ?? [], [data])
   const query = search.trim().toLowerCase()
+  const hasFilters = Boolean(query || kind !== 'all' || attribution !== 'all' || routing !== 'all' || ruleIdFilter)
+  const clearFilters = () => {
+    setSearch('')
+    const params = new URLSearchParams(searchParams.toString())
+    for (const key of ['q', 'kind', 'status', 'attribution', 'rule_id', 'pages']) params.delete(key)
+    samePageUrl.replace(`?${params.toString()}`)
+    resetCursor()
+  }
   /* 検索は今のページの中だけ（口に検索が無い）。 */
   const visibleItems = items.filter((item) => !query
     || [displayNameOf(item), routeNameOf(item)].some((text) => text.toLowerCase().includes(query)))
@@ -462,7 +475,7 @@ function FriendAddRunsInner() {
           attribution: attribution === 'all' ? undefined : attribution,
           ruleId: ruleIdFilter ?? undefined,
         })
-        if (!response.success) {
+        if (!response.success || !Array.isArray(response.data?.items)) {
           setMessage('書き出す記録を読み込めませんでした。通信を確認して、もう一度お試しください。')
           return
         }
@@ -637,7 +650,13 @@ function FriendAddRunsInner() {
             onRetry={() => load()}
           />
         ) : visibleItems.length === 0 ? (
-          <ListState kind="empty" title="条件に合う実行結果はありません" description="絞り込みを変えるか、次の友だち追加を待ってください。" />
+          <ListState
+            kind="empty"
+            emptyPreset={hasFilters ? 'filtered' : 'readonly'}
+            title={hasFilters ? '条件に合う実行結果はありません' : '実行結果はまだありません'}
+            description={hasFilters ? '絞り込みを変えるか、次の友だち追加を待ってください。' : '友だちが追加されて案内が動くと、ここに結果が残ります。'}
+            action={hasFilters ? <Button onClick={clearFilters}>条件を外す</Button> : undefined}
+          />
         ) : (
           <DataTable columnSizing="content" columnLayout={{ headHeight: 'var(--polish-table-head)', rowHeight: 'var(--polish-table-row)', gap: 'var(--polish-space-card)', padding: '0 var(--tpl-list-inset)', collapseScope: 'page' }}>
             <thead>

@@ -1,12 +1,10 @@
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
-import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import {
   addSupportReply,
-  countSupportTicketsByStage,
   countRepliesForRequests,
   createSupportReplyTemplate,
   createSupportTemplateFolder,
@@ -28,7 +26,6 @@ import {
   SUPPORT_STAGE_LABELS,
   SUPPORT_STAGES,
   supportTenantContext,
-  supportTicketKpis,
   updateSupportTicket,
   updateSupportReplyTemplate,
   type HqSupportKind,
@@ -72,14 +69,6 @@ function safeKeys(raw: string): string[] {
   } catch {
     return [];
   }
-}
-
-function jstMonthStarts(): { monthStart: string; prevMonthStart: string } {
-  const now = japanCalendar();
-  const y = now.getUTCFullYear();
-  const m = now.getUTCMonth();
-  const fmt = (yy: number, mm: number) => `${yy}-${String(mm + 1).padStart(2, '0')}-01T00:00:00.000+09:00`;
-  return { monthStart: fmt(y, m), prevMonthStart: m === 0 ? fmt(y - 1, 11) : fmt(y, m - 1) };
 }
 
 function serializeTicket(row: SupportTicketRow, base: string, replyCount: number) {
@@ -149,11 +138,7 @@ async function audit(c: Context<Env>, input: { action: 'ticket.view' | 'ticket.r
 // 一覧・数値カード
 // ---------------------------------------------------------------------------
 
-opsSupport.get('/api/ops/support/summary', async (c) => {
-  const db = dbFor(c.env);
-  const [byStage, kpis] = await Promise.all([countSupportTicketsByStage(db), supportTicketKpis(db, jstMonthStarts())]);
-  return c.json({ success: true, data: { byStage, kpis } });
-});
+// 件数と数値カード（/summary）は、相手ごとに数える routes/ops-inquiries.ts が答える。
 
 opsSupport.get('/api/ops/support/templates', async (c) => {
   return c.json({ success: true, data: await listSupportTemplateCatalog(dbFor(c.env)) });

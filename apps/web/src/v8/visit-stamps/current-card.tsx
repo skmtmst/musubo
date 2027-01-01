@@ -1,7 +1,9 @@
 'use client'
+
+import { friendHonorific as withHonorific } from './display'
 import { useEffect, useRef, useState } from 'react'
 import type { VisitStampCurrentTier } from '@line-crm/shared'
-import { VISIT_STAMP_TIER_LABELS, withHonorific } from '@line-crm/shared'
+import { VISIT_STAMP_TIER_LABELS } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { notifyToast } from '@/components/shared/toast'
@@ -59,7 +61,7 @@ export function CurrentCard({ cardId, accountId, friendId, friendName, canManage
       <span>{currentCardText(current)}</span>
       {canManage && current.hasWallet && current.balance > 0 ? <Button variant="text" textTone="danger" size="compact" onClick={() => { setError(''); setConfirming(true) }}>カードを失効させる</Button> : null}
       <ConfirmDialog open={confirming} destructive title="カードを失効させますか？"
-        description={`${withHonorific(friendName)}の${tier ? `${tier}の` : ''}カード（${current.balance} 個）を失効させます。押したスタンプと、まだ使っていない特典は消えます。元に戻せません。`}
+        description={`${(withHonorific(friendName) || 'お名前未登録')}の${tier ? `${tier}の` : ''}カード（${current.balance} 個）を失効させます。押したスタンプと、まだ使っていない特典は消えます。元に戻せません。`}
         confirmLabel="失効させる" busy={busy} busyLabel="処理中…" error={error || undefined}
         onCancel={() => { if (!busy) setConfirming(false) }} onConfirm={() => void revoke()} />
     </div>

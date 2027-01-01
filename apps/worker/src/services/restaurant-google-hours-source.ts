@@ -1,6 +1,6 @@
 import { inventoryReviewStatement } from './restaurant-inventory-review-queue.js';
 import { v1LocationName, type GoogleProfile } from './google-business-profile.js';
-import { PROFILE_FOR_CONNECTION_SQL, primaryGoogleConnection } from './google-connection-primary.js';
+import { PROFILE_FOR_CONNECTION_SQL, primaryGoogleConnection, type PrimaryConnection } from './google-connection-primary.js';
 import { validateRestaurantOpeningHours, type OpeningDay } from './restaurant-inventory.js';
 
 const weekdayNumber = { SUNDAY: 0, MONDAY: 1, TUESDAY: 2, WEDNESDAY: 3, THURSDAY: 4, FRIDAY: 5, SATURDAY: 6 } as const;
@@ -45,7 +45,12 @@ export async function connectedGoogleProfile(
     .prepare(`SELECT profile_json, location_name AS profile_location ${PROFILE_FOR_CONNECTION_SQL}`)
     .bind(storeId, connection.id)
     .first<GoogleProfileRow>();
-  if (!row || connection.location_name !== row.profile_location || !row.profile_json) return null;
+  return readConnectedGoogleProfile(connection, row);
+}
+
+/** 接続と写しの店舗・場所が一致する時だけ営業時間を採用する。 */
+export function readConnectedGoogleProfile(connection: PrimaryConnection, row: GoogleProfileRow | null): GoogleProfile | null {
+  if (connection.status !== 'connected' || !connection.location_name || !row || connection.location_name !== row.profile_location || !row.profile_json) return null;
   try {
     const profile = (JSON.parse(row.profile_json) as { profile?: GoogleProfile }).profile;
     return profile?.name === v1LocationName(connection.location_name) && googleOpeningWeek(profile) ? profile : null;

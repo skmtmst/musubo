@@ -190,9 +190,6 @@ export const get__api_webhooks_api_tokens_2 = async (c: Context<Env, "/api/webho
 export const post__api_webhooks_api_tokens_3 = async (c: Context<Env, "/api/webhooks/api-tokens">) => {
   try {
     // 連携APIトークンの発行は鍵・トークンの操作（V）。
-    if (!await sensitiveStepUpSatisfied(c, 'webhook.api_token')) {
-      return stepUpRequiredResponse(c, 'APIトークンの発行には本人確認が必要です');
-    }
     const body = await c.req.json<{ name?: unknown; scopes?: unknown; lineAccountId?: unknown }>()
       .catch(() => null);
     const name = typeof body?.name === 'string' ? body.name.trim() : '';
@@ -210,6 +207,9 @@ export const post__api_webhooks_api_tokens_3 = async (c: Context<Env, "/api/webh
     if (!lineAccountId) return inputError(c, { success: false, error: 'LINEアカウントを選択してください' }, 400, ["lineAccountId"]);
     if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [lineAccountId])) {
       return c.json({ success: false, error: 'このLINEアカウントを変更する権限がありません' }, 403);
+    }
+    if (!await sensitiveStepUpSatisfied(c, 'webhook.api_token')) {
+      return stepUpRequiredResponse(c, 'APIトークンの発行には本人確認が必要です');
     }
     const { row, token } = await createIntegrationApiToken(c.env.DB, {
       lineAccountId,

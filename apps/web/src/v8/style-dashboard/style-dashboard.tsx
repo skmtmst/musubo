@@ -1,5 +1,5 @@
 'use client'
-import dynamic from 'next/dynamic'
+import dynamic from '@/components/shared/deferred-component'
 import { CheckoutDialog } from '@/v8/restaurant-reservations/public/checkout'
 import { FirstStepsCard, FirstStepsFeedback, shouldKeepFirstStepsVisible, useFirstSteps, FirstRunDoneDialog, FirstRunPopup, useFirstRunPopup, MoreGuideCard } from '@/v8/dashboard/public/first-steps/index'
 import { canEditFeature } from '@/lib/staff-capability'
@@ -127,12 +127,12 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const absence = useEventAbsence({ accountId, scope: JSON.stringify([style, date, rosterId]), onSaved: reloadRoster })
   const setup = useStyleSetup(accountId || null, role)
   const setupRest = setupSummary(setup.data, !canManageRole(role))
-  const wizard = useSetupWizard(accountId || null, setup.data?.state, role, setup.reload)
+  const wizard = useSetupWizard(accountId || null, setup.data?.state, role, setup.reload, Boolean(setup.error))
   const { qrRequested } = wizard
   const start = useFirstSteps(accountId || null, role, { style, qrOpen: qrRequested, defaultFolded: true })
   /* 初回ポップアップ（枠 02 ＝ PC / 枠 02b ＝ スマホ下部固定）と、上の帯の「はじめの設定 N/9」の札。 */
   const firstRunPopup = useFirstRunPopup({
-    accountId: accountId || null, canManage: canManageRole(role), summary: start.summary, guidePhase: wizard.dialog || start.guide.loading ? 'loading' : start.guide.phase,
+    accountId: accountId || null, canManage: canManageRole(role), summary: start.summary, guidePhase: wizard.dialog || wizard.open || start.guide.loading ? 'loading' : start.guide.phase,
   })
   const emptyBookingState = today ? bookingEmptyState(style, today) : null
   const hasEmptyBookingAction = tab === 'main' && range === 'today' && today && !search && (emptyBookingState === 'no-bookings' || emptyBookingState === 'no-classes')
@@ -323,6 +323,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
       }
     } else if (view === 'board' && today.board) {
       main = <StaffBoard empty={search && !today.board.entries.some(e => e.name.includes(search) || e.menu.includes(search)) ? filteredEmpty : emptyBookings} board={today.board} search={search} onSearch={setSearch} canWrite={canWrite} onSlot={(staffId, time) => addNew({ staffId, time })}
+        showAvatar={style !== 'hotel'} legendLabels={style === 'hotel' ? { active: '利用中・進行中', completed: '終了・利用済み' } : undefined}
         entryItems={(e) => menuFor(today.rows.find((r) => r.id === e.id) ?? { id: e.id, time: e.start, name: e.name })} />
     } else {
       main = (
@@ -448,7 +449,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
         <CancelReservationDialog cancellationOnly targetSummary={<OperationTargetSummary accounts={[{ id: accountId }]} store={style === 'restaurant' ? (restaurantStoreReady && store.store && cancelStoreId === store.store.id ? { id: store.store.id, name: store.store.name } : { id: '' }) : undefined} />} open title={`${withHonorific(cancelRow.name, 'さま')}の予約を取り消しますか？`} subtitle={[cancelRow.time, cancelRow.people ? `${formatNumber(cancelRow.people)}名` : null, cancelRow.seat ?? cancelRow.staff, cancelRow.course].filter(Boolean).join('・')}
           facts={[{ label: 'お支払い', value: cancelRow.booking?.price ? `${formatYen(cancelRow.booking.price * (style === 'restaurant' ? cancelRow.booking.partySize : 1))}（支払いの記録は決済の口から）` : 'お支払いなし' }]}
           fullAmount={cancelRow.booking?.price ? cancelRow.booking.price * (style === 'restaurant' ? cancelRow.booking.partySize : 1) : null} testMode={testMode} busy={busy === 'cancel'}
-          messageFor={(i) => `${withHonorific(cancelRow.name, 'さま')}　${i.reason ? `${i.reason}で` : 'お店の都合で'} ${cancelRow.time} のご予約を取り消しました。申し訳ありません。${i.refund === 'full' ? 'お支払いは全額を返金します。' : ''}`}
+          messageFor={(i) => `${withHonorific(cancelRow.name, 'さま')}　${i.reason ? `${i.reason}で` : style === 'hotel' ? 'ホテルの都合で' : 'お店の都合で'} ${cancelRow.time} のご予約を取り消しました。申し訳ありません。${i.refund === 'full' ? 'お支払いは全額を返金します。' : ''}`}
           onClose={() => setCancelRow(null)} onConfirm={(i) => void confirmCancel(cancelRow, i)} />
       ) : null}
       {refundRow ? (

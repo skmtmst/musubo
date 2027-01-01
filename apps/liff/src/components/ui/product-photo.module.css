@@ -1,0 +1,13 @@
+.tile, .cart, .order { display: block; overflow: hidden; background: var(--color-liff-chip); }
+.tile { position: relative; aspect-ratio: 1; width: 100%; border-radius: calc(var(--liff-radius-lg) - 1px) calc(var(--liff-radius-lg) - 1px) 0 0; }
+.cart { width: 72px; height: 72px; border-radius: var(--liff-radius); }
+.order { width: 56px; height: 56px; border-radius: var(--liff-radius); }
+.tile img, .cart img, .order img, .slide img { width: 100%; height: 100%; object-fit: cover; }
+.dimmed img { opacity: .45; }
+.flag { position: absolute; left: var(--liff-space-2); top: var(--liff-space-2); }
+.none { display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; color: var(--color-liff-idle); }
+.photos { display: flex; margin-inline: auto; width: min(100%, 220px); overflow-x: auto; border-radius: var(--liff-radius-lg); scroll-snap-type: x mandatory; scrollbar-width: none; }
+.slide { flex: 0 0 100%; aspect-ratio: 1; scroll-snap-align: start; background: var(--color-liff-chip); }
+.dots { display: flex; justify-content: center; gap: 6px; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-liff-idle); }
+.dotOn { background: var(--color-liff-primary); }

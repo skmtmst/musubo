@@ -33,8 +33,8 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 
 function ProgressSteps({ payment = false }: { payment?: boolean }) {
   const steps = payment
-    ? [['過去の請求を支払う', 'Stripeの画面で確認します'], ['決済完了を確認', '結果を自動で反映します'], ['再開料金を確認', '新しい請求前に内容を確認']]
-    : [['料金を確認', '適用条件と請求日を確認します'], ['カードを確認', '更新が必要な場合だけStripeへ'], ['LINEを接続', '前回の接続情報を確認します']]
+    ? [['過去の請求を支払う', 'お支払いの画面で確認します'], ['決済完了を確認', '結果を自動で反映します'], ['再開料金を確認', '新しい請求前に内容を確認']]
+    : [['料金を確認', '適用条件と請求日を確認します'], ['カードを確認', '更新が必要な場合だけ進みます'], ['LINEを接続', '前回の接続情報を確認します']]
   return <div className={styles.progressSteps}>
     <Steps layout="guidance" label={payment ? '未払い後の再開手順' : 'LINEの利用再開手順'}
       steps={steps.map(([title, note], index) => ({ key: String(index), label: title, description: note, state: index === 0 ? 'current' : 'todo' }))} />
@@ -148,18 +148,18 @@ export function LineResumptionHandover({ phase, onPrimary, onBack }: {
     <section className={styles.handoverCard} aria-label="再開手続きの確認">
       <StatusBand warning={card} title={card ? 'カードの確認が必要です' : '再開の準備ができました'}
         description={card
-          ? 'カードの有効期限が切れているか、お支払い方法を確認できません。Stripeの画面で更新してください。'
+          ? 'カードの有効期限が切れているか、お支払い方法を確認できません。お支払いの画面で更新してください。'
           : '会社アカウントはそのまま使えます。前回接続していたLINEの設定を確認し、有効化します。'} />
       <div className={styles.progressBox}><strong>再開手続きの状態</strong>
         <p>✓　再開時の料金と請求日を確認済み</p>
         <p>{card ? '○　カードの更新待ち・LINE未接続' : '✓　カード確認済み・LINE接続待ち'}</p></div>
       <p className={styles.handoverNote}>{card
-        ? 'カード情報はStripeが管理します。更新だけでは新しいLINE基本料金の請求は始まりません。'
+        ? 'カード情報は決済サービスが管理します。更新だけでは新しいLINE基本料金の請求は始まりません。'
         : 'LINEの接続情報を確認し、決済が必要な場合は成功後に利用を再開します。'}</p>
     </section>
     {error && <Notice tone="danger" role="alert">{error}</Notice>}
     <StickyBar actions={<> <Button type="button" variant="secondary" onClick={onBack}>再開料金の確認に戻る</Button><Button type="button" variant="primary" busy={busy} busyLabel="処理中…" onClick={() => void perform()}>
-        {card ? 'Stripeでカードを更新' : '前回のLINEを確認して再開'}</Button> </>} />
+        {card ? 'カードを更新' : '前回のLINEを確認して再開'}</Button> </>} />
   </div>
 }
 
@@ -201,7 +201,7 @@ export function LineResumptionPaymentRecovery({ hostedInvoiceUrl, expired, onCar
     <section className={styles.handoverCard} aria-label="再開分のお支払い">
       <StatusBand warning title={expired ? 'お支払いの期限が切れました' : '再開分のお支払いが必要です'}
         description={expired ? 'この再開分の決済は期限切れです。サポートにお問い合わせください。'
-          : 'Stripeでお支払いを完了してください。カードの変更が必要な場合は更新できます。'} />
+          : 'お支払いを完了してください。カードの変更が必要な場合は更新できます。'} />
       <div className={styles.progressBox}><strong>再開手続きの状態</strong>
         <p>✓　再開時の料金と請求日を確認済み</p><p>○　決済確認待ち・LINE未接続</p></div>
       <p className={styles.handoverNote}>決済が成功するまでLINEは有効化されません。お支払い後、この画面で状態を再確認してください。</p>
@@ -209,7 +209,7 @@ export function LineResumptionPaymentRecovery({ hostedInvoiceUrl, expired, onCar
     {error && <Notice tone="danger" role="alert">{error}</Notice>}
     <StickyBar actions={<> <Button type="button" variant="secondary" disabled={busy} onClick={() => void perform(onRecheck)}>再開の状態を再確認する</Button>{expired ? <Button href="/hq/support" variant="primary">お問い合わせへ</Button> : <div className={styles.recoveryActions}>
         <Button type="button" variant="secondary" disabled={busy} onClick={() => void perform(onCardUpdate)}>カードを更新する</Button>
-        {hostedInvoiceUrl && <Button href={hostedInvoiceUrl} external variant="primary">Stripeで支払いを完了</Button>}
+        {hostedInvoiceUrl && <Button href={hostedInvoiceUrl} external variant="primary">お支払いを完了</Button>}
       </div>} </>} />
   </div>
 }

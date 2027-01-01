@@ -22,8 +22,8 @@ export function deploymentPaths(user) {
   };
 }
 // Same served-file lists as the production deployer (legacy = before the 2026-10 redesign).
-export { legacyPublicFiles, publicFiles } from "./deploy-production.mjs";
-import { legacyPublicFiles, publicFiles } from "./deploy-production.mjs";
+export { flatPublicFiles, legacyPublicFiles, publicFiles } from "./deploy-production.mjs";
+import { knownPublicFiles, legacyPublicFiles, publicDirectories, publicFiles } from "./deploy-production.mjs";
 const initialIndex =
   "3be3cd528345bb63771b934886d37c3c9011400095f0506ae3e596cea4ff6190";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -85,7 +85,7 @@ cd "$backup/payload"
 sha256sum -c SHA256SUMS
 umask 022
 started=1
-mkdir "$root/assets" "$root/terms" "$root/privacy" "$root/legal" "$root/contact"
+mkdir -p ${publicDirectories.map((dir) => quote(`${target}/${dir}`)).join(" ")}
 ${publicFiles.map((file) => `install -m 644 ${quote(file)} ${quote(`${target}/${file}`)}`).join("\n")}
 cd "$root"
 sha256sum -c "$backup/payload/SHA256SUMS"
@@ -123,8 +123,7 @@ export function validateInstalledState({ rootNames, files, symlinks }) {
   const roots = sortedLines(rootNames).join("\n");
   const found = sortedLines(files).join("\n");
   for (const [served, r, f] of [
-    [publicFiles, installedRootNames, installedFiles],
-    [legacyPublicFiles, legacyInstalledRootNames, legacyInstalledFiles],
+    ...knownPublicFiles.map((served) => [served, rootNamesFor(served), [...served, ...hostFiles]]),
   ]) {
     if (roots === [...r].sort().join("\n") && found === [...f].sort().join("\n")) return served;
   }
@@ -152,7 +151,7 @@ export function validateChecksums(value, files = publicFiles) {
 
 export function remoteUpdate(id, user, beforeChecksums, beforeFiles = publicFiles) {
   if (!/^\d{14}-[0-9a-f]{12}$/.test(id)) throw new Error("Invalid release ID");
-  if (beforeFiles !== publicFiles && beforeFiles !== legacyPublicFiles)
+  if (!knownPublicFiles.includes(beforeFiles))
     throw new Error("配信前のファイル一覧が不正です");
   const verifiedBefore = validateChecksums(beforeChecksums, beforeFiles);
   const { target, lock, backups } = deploymentPaths(user);
@@ -231,6 +230,7 @@ sha256sum -c SHA256SUMS
 test "$(find . -type f -printf '%P\\n' | LC_ALL=C sort | tr '\\n' '|')" = ${quote([...publicFiles, "SHA256SUMS"].sort().join("|") + "|")}
 umask 022
 started=1
+mkdir -p ${publicDirectories.map((dir) => quote(`${target}/${dir}`)).join(" ")}
 ${installLines}
 cd "$root"
 sha256sum -c "$backup/payload/SHA256SUMS"

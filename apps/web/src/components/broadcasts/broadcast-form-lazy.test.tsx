@@ -6,14 +6,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BroadcastFormProps } from './broadcast-form-props'
 
 vi.hoisted(() => { process.env.NEXT_PUBLIC_API_URL = 'http://worker.test' })
-// Mirror App Router dynamic: cached React.lazy plus its loading fallback.
-vi.mock('next/dynamic', async () => {
-  const { lazy, Suspense } = await import('react')
-  return { default: (loader: () => Promise<{ default: React.ComponentType<BroadcastFormProps> }>, options: { loading: React.ComponentType }) => {
-    const Loaded = lazy(loader)
-    return (props: BroadcastFormProps) => <Suspense fallback={<options.loading />}><Loaded {...props} /></Suspense>
-  } }
-})
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let host: HTMLDivElement
 let root: Root

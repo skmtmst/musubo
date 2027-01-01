@@ -35,6 +35,8 @@ import { isNotReadyError } from '@/lib/api/helpers/booking-payment-admin'
 import { formatListTimestamp } from '@/lib/format'
 import { jstDate } from '@/lib/jst-datetime'
 import styles from './entitlements.module.css'
+import { usePassGrant } from './use-pass-grant'
+import { bookingPassPlansApi } from '@/lib/api/helpers/gap3'
 import { withHonorific } from '@line-crm/shared'
 
 /*
@@ -45,6 +47,7 @@ import { withHonorific } from '@line-crm/shared'
 
 type Action = 'give' | 'adjust' | 'extend' | 'revoke'
 const NEW_TICKET = '__new__'
+const PLAN_PREFIX = 'plan:'
 const TABLE_LAYOUT = { headHeight: 'var(--polish-table-head)', rowHeight: 'var(--polish-table-row)', gap: 'var(--polish-space-card)', padding: '0 var(--polish-space-section)', bodyTextSize: 'var(--polish-text-body)', collapseScope: 'page' as const }
 
 function shortDay(iso: string) {
@@ -96,7 +99,7 @@ export default function EntitlementsCard({ accountId, friendId, friendName, canE
 
   return (
     <Card variant="form" gap="normal">
-      <CardHeader size="stacked" title="回数券・月謝" action={canEdit && visibleState === 'ready' ? <Button onClick={() => openDialog({ action: 'give', id: visibleItems[0]?.id ?? NEW_TICKET })}><Plus size={16} aria-hidden="true" />手で入れる</Button> : undefined} />
+      <CardHeader size="stacked" title="回数券・月謝" action={visibleState === 'ready' ? <Button lockedReason={canEdit ? null : '回数券を変える権限がありません'} onClick={() => openDialog({ action: 'give', id: NEW_TICKET })}><Plus size={16} aria-hidden="true" />手で入れる</Button> : undefined} />
       {visibleState === 'not-ready' ? <Notice tone="info" icon={<Info size={16} aria-hidden="true" />}>回数券・月謝は、データの準備が済むと店が手で入れられます。</Notice>
         : visibleState === 'loading' ? <ListState kind="loading" title="回数券・月謝を読み込んでいます" />
           : visibleState === 'error' ? <ListState kind="error" title="回数券・月謝を表示できませんでした" onRetry={() => void reload()} />
@@ -158,6 +161,7 @@ export function EntitlementDialog({ open, initial, accountId, friendId, friendNa
   const [error, setError] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState(false)
   const key = useRef(uuid())
+  const requestKey = useRef({ fingerprint: '', key: uuid() })
   const scope = useRef({ accountId, friendId, canEdit, open, epoch: 0 })
   if (scope.current.accountId !== accountId || scope.current.friendId !== friendId || scope.current.canEdit !== canEdit || scope.current.open !== open) scope.current = { accountId, friendId, canEdit, open, epoch: scope.current.epoch + 1 }
   const [openedEpoch, setOpenedEpoch] = useState(-1)
@@ -170,18 +174,33 @@ export function EntitlementDialog({ open, initial, accountId, friendId, friendNa
     if (!open || !initial) return
     setOpenedEpoch(scope.current.epoch)
     setAction(initial.action); chooseTarget(initial.id); setCount(''); setExpiry(''); setName(''); setReason('')
-    setError(null); setSubmitted(false); key.current = uuid()
+    setError(null); setSubmitted(false); key.current = uuid(); requestKey.current = { fingerprint: '', key: uuid() }
   }, [open, initial, chooseTarget])
 
+  const plans = usePassGrant(open, accountId, friendId)
+  const plan = action === 'give' ? plans.items.find(item => `${PLAN_PREFIX}${item.id}` === targetId) : undefined
+  const planned = action === 'give' && targetId.startsWith(PLAN_PREFIX)
+  const choicePending = useRef(false)
+  // 新しく渡す窓だけ、販売中の券を最初から選ぶ。持っている券に足す窓・人が選んだ後・読み込めずに手で入れ始めた後は変えない。
+  useEffect(() => { choicePending.current = open && initial?.id === NEW_TICKET }, [open, initial, accountId, friendId])
+  useEffect(() => {
+    if (!choicePending.current || plans.status === 'loading') return
+    choicePending.current = false
+    if (plans.status === 'ready' && plans.items[0]) chooseTarget(`${PLAN_PREFIX}${plans.items[0].id}`)
+  }, [plans.status, plans.items, chooseTarget, open, initial])
+  const pickTarget = (id: string) => { choicePending.current = false; chooseTarget(id) }
   const target = items.find((item) => item.id === targetId) ?? null
-  const isNew = action === 'give' && target === null
+  const isNew = action === 'give' && targetId === NEW_TICKET
+  // 選べる券がそろうまで手で入れる欄を出さない。入力の途中で渡す券が替わるのを防ぐ。
+  const waitingPlans = isNew && plans.status === 'loading'
   const before = target ? (target.kind === 'monthly' ? target.monthRemaining ?? 0 : target.remaining ?? 0) : 0
   const n = Number(count)
   const countValid = count.trim() !== '' && Number.isInteger(n) && (action === 'adjust' ? n >= 0 : n >= 1)
   const after = action === 'give' ? before + (countValid ? n : 0) : action === 'adjust' ? (countValid ? n : before) : action === 'revoke' ? 0 : before
   const needsCount = action === 'give' || action === 'adjust'
   const expiryValid = action !== 'extend' || (expiry !== '' && (!target || expiry > jstDate(new Date(target.expires_at))))
-  const valid = reason.trim() !== '' && (!needsCount || countValid) && expiryValid && (!isNew || (name.trim() !== '' && expiry !== '')) && (action === 'give' || target !== null)
+  const manualValid = reason.trim() !== '' && (!needsCount || countValid) && expiryValid && (!isNew || (name.trim() !== '' && expiry !== '')) && (isNew || target !== null)
+  const valid = planned ? !!plan && reason.trim() !== '' : manualValid && !waitingPlans
   const submitLabel = ACTIONS.find((item) => item.value === action)?.submit ?? '保存する'
 
   const expiryChoices = useMemo(() => [
@@ -190,12 +209,18 @@ export function EntitlementDialog({ open, initial, accountId, friendId, friendNa
 
   async function submit() {
     setSubmitted(true)
-    if (!valid || !canEdit || openedEpoch !== scope.current.epoch) return
+    if (busy || !valid || !canEdit || openedEpoch !== scope.current.epoch) return
     if (target && (selected.current?.id !== target.id || selected.current.version !== target.version)) { setError('回数券の内容が変わりました。閉じて読み直し、もう一度選んでください。'); return }
+    const fingerprint = JSON.stringify({ accountId, friendId, action, targetId, count, expiry, name, reason, planId: plan?.id })
+    if (requestKey.current.fingerprint !== fingerprint) requestKey.current = { fingerprint, key: uuid() }
+    key.current = requestKey.current.key
+    const submittedEpoch = scope.current.epoch
     setBusy(true); setError(null)
     try {
       const endOfDay = (day: string) => new Date(`${day}T23:59:59+09:00`).toISOString()
-      if (isNew) {
+      if (planned && plan) {
+        await bookingPassPlansApi.grant(accountId, plan.id, friendId, reason.trim(), key.current)
+      } else if (isNew) {
         await bookingEntitlementsApi.grant(accountId, { friendId, kind: 'ticket', name: name.trim(), remaining: n, validFrom: new Date().toISOString(), expiresAt: endOfDay(expiry), reason: reason.trim() }, key.current)
       } else if (target) {
         const base = { expectedVersion: target.version, reason: reason.trim() }
@@ -207,9 +232,11 @@ export function EntitlementDialog({ open, initial, accountId, friendId, friendNa
           await bookingEntitlementsApi.operate(accountId, target.id, { expectedVersion: target.version + 1, reason: reason.trim(), action: 'extend', expiresAt: endOfDay(expiry) }, uuid())
         }
       }
+      if (submittedEpoch !== scope.current.epoch) return
       notifySaved(action === 'revoke' ? '回数券を取り消しました' : '回数券を更新しました')
       onDone()
     } catch (cause) {
+      if (submittedEpoch !== scope.current.epoch) return
       saveErrors.capture(cause)
       setError(isConflictResponse(cause) ? CONFLICT_TEXT.reopen
         : cause instanceof ApiError && cause.status === 403 ? '回数券を変える権限がありません。'
@@ -231,20 +258,39 @@ export function EntitlementDialog({ open, initial, accountId, friendId, friendNa
               <RadioCard key={choice.value} name="entitlement-action" value={choice.value} title={choice.title} note={choice.note} icon={choice.icon}
                 checked={action === choice.value} disabled={choice.value !== 'give' && items.length === 0}
                 disabledReason={choice.value !== 'give' && items.length === 0 ? '持っている回数券がありません' : undefined}
-                onChange={(value) => { setAction(value as Action); if (value !== 'give' && targetId === NEW_TICKET && items[0]) chooseTarget(items[0].id) }} />
+                onChange={(value) => { setAction(value as Action); if (value !== 'give' && target === null && items[0]) pickTarget(items[0].id) }} />
             ))}
           </RadioCardGroup>
-          <div className={styles.fullSelect}><SaveErrorField names={['entitlementId', 'entitlement_id', 'targetId']}><EntitySelect aria-label="対象の回数券" noun="回数券" value={targetId} onChange={chooseTarget} size="full"
-            options={[...items.map((item) => ({ value: item.id, label: optionLabel(item) })), ...(action === 'give' ? [{ value: NEW_TICKET, label: '新しい回数券を付ける' }] : [])]} /></SaveErrorField></div>
+          {action === 'give' && !isNew && plans.status === 'loading' ? <ListState kind="loading" title="販売中の券を読み込んでいます" /> : null}
+          {action === 'give' && plans.status === 'error' ? <ListState kind="error" title="販売中の券を読み込めませんでした" onRetry={plans.retry} /> : null}
+          <Field label={action === 'give' ? '渡す券' : '対象の回数券'} required>
+            <SaveErrorField names={['entitlementId', 'entitlement_id', 'targetId', 'planId']}><EntitySelect aria-label="対象の回数券" noun="回数券" value={targetId} onChange={pickTarget} size="full"
+              options={[
+                ...(action === 'give' ? plans.items.map((item) => ({ value: `${PLAN_PREFIX}${item.id}`, label: `${item.name}（新しく渡す）` })) : []),
+                ...items.map((item) => ({ value: item.id, label: action === 'give' ? `${optionLabel(item)}に足す` : optionLabel(item) })),
+                ...(action === 'give' ? [{ value: NEW_TICKET, label: '名前と回数を手で入れる（紙の券の引き継ぎなど）' }] : []),
+              ]} /></SaveErrorField>
+          </Field>
+          {isNew && !waitingPlans ? <Notice tone="info">手で入れた券は、店頭のお会計（飲食店）では使えません。店頭で使う券は、先に「回数券・月謝を作る」で作ってください。</Notice> : null}
 
         </div>
       }>
-        <div className={styles.dialogBody}>        {isNew ? (
+        <div className={styles.dialogBody}>
+          {waitingPlans ? <ListState kind="loading" title="販売中の券を読み込んでいます" /> : <>
+          {planned && plan ? (
+            <DetailSection label="券の決まり">
+              <DetailField label="名前">{plan.name}</DetailField>
+              <DetailField label="回数">{plan.kind === 'monthly' ? (plan.monthlyLimit === null ? '回数の上限なし' : `月 ${plan.monthlyLimit} 回`) : `${plan.count ?? 0} 回`}</DetailField>
+              <DetailField label="期限">{`渡した日から ${plan.validDays} 日`}</DetailField>
+              <DetailField label="使える所">{plan.targetKind === 'store_checkout' ? '店頭のお会計' : plan.menuIds.length ? `予約メニュー ${plan.menuIds.length} 件` : 'すべての予約'}</DetailField>
+            </DetailSection>
+          ) : null}
+          {isNew ? (
           <Field label="回数券の名前" required error={submitted && !name.trim() ? '名前を入れてください' : undefined}>
             <SaveErrorField names={['name']}><TextField aria-label="回数券の名前" value={name} maxLength={100} placeholder="例：カット 10回券" onChange={(event) => setName(event.target.value)} /></SaveErrorField>
           </Field>
         ) : null}
-          {action !== 'revoke' ? (
+          {!planned && action !== 'revoke' ? (
             <div className={styles.twoCols}>
               {needsCount ? (
                 <Field label={action === 'adjust' ? '直したあとの残り' : isNew ? '回数' : '足す回数'} required error={submitted && !countValid ? '回数を入れてください' : undefined}>
@@ -261,12 +307,13 @@ export function EntitlementDialog({ open, initial, accountId, friendId, friendNa
           <Field label="理由" required error={submitted && !reason.trim() ? '理由を入れてください（履歴に残ります）' : undefined}>
             <SaveErrorField names={["reason"]}><TextField aria-label="理由" value={reason} maxLength={1000} placeholder="例：店頭で現金で買った（10/15 ¥22,000）" onChange={(event) => setReason(event.target.value)} /></SaveErrorField>
           </Field>
-          {target || isNew ? (
+          {planned || target || isNew ? (
             <div className={styles.preview}>
-              <span>残り<strong className={styles.previewNum}>{`${before} 回 → ${after} 回`}</strong></span>
+              {planned ? null : <span>残り<strong className={styles.previewNum}>{`${before} 回 → ${after} 回`}</strong></span>}
               <span className={styles.previewNote}>履歴に、あなたの名前と理由が残ります</span>
             </div>
           ) : null}
+          </>}
         </div>
       </DialogColumns>
       {error ? <Notice tone="danger" role="alert">{error}</Notice> : null}

@@ -121,7 +121,7 @@ export type {
 export {
   archiveUser, createUser, deleteUser, getUserByEmail, getUserByEmailForAccess, getUserById,
   getUserByIdForAccess, getUserByPhone, getUserByPhoneForAccess, getUserFriends, getUserRelationCounts, getUsers,
-  getUsersForAccess, linkFriendToUser, updateUser,
+  getUsersForAccess, linkFriendToUser, mileageIdentityTransferStatements, updateUser,
 } from './users';
 export type {
   CreateUserInput, RelinkActor, UpdateUserInput, User, UserAccessScope, UserRelationCounts,
@@ -299,7 +299,7 @@ export type {
 export {
   LINE_RETRY_KEY_VALIDITY_MS, cancelFriendReminder, cancelReminderRegistrant, cancelV6RemindersForSource, claimReminderDeliveryRun, completeReminderDeliveryRunStatement,
   completeReminderIfDone, createReminder, createReminderStep, createReminderWithDraftVersion, prepareReminderDraftCreation, prepareReminderDraftSave, deleteReminder, deleteReminderStep,
-  enrollFriendInReminder, enrollFriendsInReminderOnce, failReminderDeliveryRun, friendFieldReminderTargetStatements, getFriendFieldReminders, getFriendReminderSendGate,
+  enrollFriendInReminder, enrollFriendsInReminderOnce, failReminderDeliveryRun, friendFieldReminderTargetStatements, getFriendFieldReminders, bookingPolicyGateSql, getFriendReminderSendGate,
   getFriendReminderStatus, getFriendReminders, getFriendsWithFieldValuePage, getOneTimeFriendFieldReminderRegistrants, getPendingReminderDeliveries, getReminderById,
   getReminderDeliveryRunById, getReminderDeliveryRunSentPayload, getReminderDeliveryRunSummary, getReminderDeliveryStepSummaries, getReminderDraftVersion, getReminderPublishedVersion,
   getReminderRegistrantById, getReminderSteps, getReminderVersionById, getReminderVersionSteps, getReminders, getRemindersByIds,
@@ -501,12 +501,12 @@ export type {
   AdCostEntry, AdCostImportRun, AdCostImportStatus, AdCostSummaryRow, CancelAdCostResult,
 } from './ad-costs';
 export {
-  adminSessionFamiliarity, claimStaffTotpStep, claimTotpPendingSecret, countActiveStaffByRole, countStaffByRole, createAdminSession,
-  createStaffMember, createStaffMemberWithScopes, createTwoFactorChallenge, deleteAdminSession, deleteAdminSessionForStaff, deleteExpiredAdminSessions,
+  adminSessionFamiliarity, adminSessionHasUnconfirmedOrigin, claimStaffTotpStep, claimTotpPendingSecret, countActiveStaffByRole, countStaffByRole, createAdminSession,
+  touchStoreDeviceSession, createStaffMember, createStaffMemberWithScopes, createTwoFactorChallenge, deleteAdminSession, deleteAdminSessionForStaff, deleteExpiredAdminSessions,
   deleteExpiredTwoFactorChallenges, deleteOtherAdminSessions, deleteStaffMember, deleteStaffMemberWithScopes, deleteTwoFactorChallenge, getAdminSessionByTokenHash,
   getStaffAccountScopeIds, getStaffAccountScopeMap, getStaffByAdminSession, getStaffByApiKey, getStaffByEmailChangeTokenHash, getStaffById,
   getStaffByInviteTokenHash, getStaffByLineUserId, getStaffByLineUserIdIncludingInactive, getStaffMembers, getStaffNameMap, getStaffPermissionReceipt,
-  getTwoFactorChallenge, incrementTwoFactorChallengeAttempts, listAdminSessionsByStaff, markAdminSessionStepUp, regenerateStaffApiKey, replaceStaffAccountScopes,
+  getTwoFactorChallenge, incrementTwoFactorChallengeAttempts, listAdminSessionsByStaff, markAdminSessionStepUp, rememberStepUpPlace, stepUpPlaceRemembered, regenerateStaffApiKey, replaceStaffAccountScopes,
   revokeStaffAuthentication, saveStaffPermissionReceipt, updateStaffMember,
 } from './staff';
 export type {
@@ -612,7 +612,7 @@ export type {
 } from './affiliate-links';
 export {
   OFFER_ATTRIBUTION_WINDOW_DEFAULT, createAffiliateOffer, createOfferVersion, decideConversionApproval, enrollAffiliateInOffer, freezeConversionApproval,
-  getAffiliateOfferById, getApprovalNotificationState, getConversionApprovalNotifyInfo, getConversionOfferActionPlan, getCurrentOfferVersion, getOfferCapStatus,
+  APPROVAL_NOTICE_WAITING_CODE, approvalNoticeResource, conversionOfferActionsLeft, dropHeldApprovalNotice, dropHeldApprovalNotices, type ApprovalNoticeKeyOf, holdApprovalNotice, readApprovalNoticeRecord, getAffiliateOfferById, getApprovalNotificationState, getConversionApprovalNotifyInfo, getConversionOfferActionPlan, getCurrentOfferVersion, getOfferCapStatus,
   jstMonthRange, listAffiliateOffers, listOfferVersions, markApprovalNotified, releaseApprovalNotification, setConversionApproval,
   updateAffiliateOffer,
 } from './affiliate-offers';
@@ -627,6 +627,7 @@ export {
   getMileageConnectedAccountsForFriend, getMileageEarningOpportunitiesForFriend, getMileageHistoryForFriend, getMileageRuleById, getMileageRules, getMileageSelfInsights,
   getMileageSummaryForFriend, getPublishedVersionContent, listTagMileageGrants, parsePublishedSnapshot, postMileageAdjustment, postMileageEntry, processPendingMileageEvents,
   publishedRuleContentFromDraft, recordEngagementEvent, resolvePinnedRuleRow, syncAffiliateConversionMileage, updateMileageRule,
+  mileageDisplayAvailableBinds, mileageDisplayAvailableSql, walletRowScopeSql, identityMileageRowIdsSql, unownedMileageFriendsScopeSql,
 } from './mileage/index';
 export type {
   ApplyMileageRulesInput, EngagementEvent, EnqueueMileageEventInput, FollowingMileageReconcileResult, MileageAdjustmentErrorCode, MileageAdjustmentResult,
@@ -684,23 +685,31 @@ export type {
   AffiliatePaymentSummary,
 } from './affiliate-payments';
 export {
-  confirmAffiliateSettlement, ensureConversionRewardSnapshot, getAffiliateArchiveImpact, getOfferVersionAtTime, previewAffiliateSettlement, resolveApprovalRewardBasis,
-  restoreSettledRewardOnReapproval, reverseSettledRewardOnRejection, settlementSurvived, settlementWriteStatements, updateAffiliateLifecycle,
+  affiliatePendingConversionsSubquery, confirmAffiliateSettlement, ensureConversionRewardSnapshot, getAffiliateArchiveImpact, getOfferVersionAtTime, previewAffiliateSettlement, resolveApprovalRewardBasis,
+  settlementSurvived, syncRewardLedger, settlementWriteStatements, updateAffiliateLifecycle,
 } from './affiliate-settlements';
 export type {
-  AffiliateArchiveImpact, AffiliateLifecycle, AffiliateRewardCalculation, AffiliateRewardFormula, AffiliateRewardReversal, AffiliateSettlementBreakdown,
-  AffiliateSettlementPreview, ApprovalRewardBasis, ApprovalRewardVersionBasis, ConfirmAffiliateSettlementResult, SettlementWriteTarget,
+  AffiliateArchiveImpact, AffiliateLifecycle, AffiliateRewardCalculation, AffiliateRewardFormula, AffiliateSettlementBreakdown,
+  AffiliateSettlementPreview, ApprovalRewardBasis, ApprovalRewardVersionBasis, ConfirmAffiliateSettlementResult, RewardLedgerState, SettlementWriteTarget, UpdateAffiliateLifecycleResult,
 } from './affiliate-settlements';
 export {
-  EXCLUDED_ZERO_AMOUNT_PREVIEW_ROWS, accountPreviewVersion, closeAffiliateAccountSettlement, createAffiliatePayoutBatch, createAffiliateStatement, getAffiliateBankProfile,
-  getAffiliatePayoutBatchExport, getAffiliatePayoutDownload, getAffiliateStatementDownload, getAffiliateStatementReplay, getClosedAccountSettlement, listAffiliateStatementsForSelf,
-  markAffiliatePayoutExported, prepareAffiliateStatement, previewAffiliateAccountSettlement, saveAffiliateBankProfile, unappliedSettlementDebits,
+  EXCLUDED_ZERO_AMOUNT_PREVIEW_ROWS, LINE_STATEMENT_RETRY_KEY_TTL_MS, STATEMENT_LINK_MARGIN_MS, STATEMENT_NOTICE_PENDING_CODE, STATEMENT_NOTICE_SKIPPED_CODE, blockedStatementLink, claimOrGetAffiliateStatement, closeAffiliateAccountSettlement, createAffiliatePayoutBatch, createAffiliateStatement, getAffiliateBankProfile,
+  getAffiliatePayoutBatchExport, getAffiliatePayoutDownload, getAffiliateStatementDownload, getAffiliateStatementReplay, getClosedAccountSettlement, listUnpaidAccountSettlements, getIssuedAffiliateStatement, isStatementExpired, listAffiliateStatementsForSelf,
+  markAffiliatePayoutExported, prepareAffiliateStatement, previewAffiliateAccountSettlement, saveAffiliateBankProfile, statementFileState, statementLinkState,
 } from './affiliate-payouts';
 export type {
   AffiliateAccountSettlementPreview, AffiliateBankAccountType, AffiliateBankProfile, AffiliatePayoutBatch, AffiliateSettlementExcludedRow, AffiliateSettlementPreviewRow,
-  AffiliateSettlementResume, AffiliateStatement, AffiliateStatementSnapshot, CloseAffiliateAccountSettlementResult, CreateAffiliatePayoutBatchResult, EligibleRewardRow,
-  MarkAffiliatePayoutExportedResult, SaveAffiliateBankProfileResult,
+  AffiliateSettlementResume, AffiliateStatement, AffiliateStatementFileState, AffiliateStatementLinkState, AffiliateStatementNoticeState, AffiliateStatementNotificationStatus, AffiliateStatementSnapshot, ClaimAffiliateStatementResult, CloseAffiliateAccountSettlementResult, CreateAffiliatePayoutBatchResult, EligibleRewardRow,
+  MarkAffiliatePayoutExportedResult, SaveAffiliateBankProfileResult, StoredAffiliateStatementRecord,
 } from './affiliate-payouts';
+export { secondReturnAmount, settlementCarries } from './affiliate-settlement-carry';
+export { DELETED_AFFILIATE_CODE_PREFIX, deletedAffiliateCondition, isDeletedAffiliateCode } from './affiliate-transfer';
+export type { SettlementCarry } from './affiliate-settlement-carry';
+export { OUTBOUND_HOLD_CODES, notOutboundHoldSql } from './outbound-holds';
+export { countApprovalNotices, getApprovalNotice, getUnsyncedReward, rewardOutOfSync, listApprovalNotices, listUnsyncedRewards, type ApprovalNoticeItem, UNSYNCED_REWARD_LIST_LIMIT, type UnsyncedRewardItem } from './affiliate-unsynced-rewards';
+export { STATEMENT_EXTENSION_ACTION, STATEMENT_NOTICE_REPLACED_CODE, extendAffiliateStatement, getStatementExpiry, hasStatementNotice, listStatementExtensions } from './affiliate-statement-extension';
+export { AFFILIATE_SETTLEMENT_RECORD_LIMIT, getStatementNoticeState, listAffiliateSettlementRecords } from './affiliate-settlement-records';
+export type { AffiliateSettlementRecord } from './affiliate-settlement-records';
 export {
   accountFeatureOffExclusionSql, getAccountSetting, getAccountSettings, getLinkBaseUrl, getMileageManualAdjustmentPolicy, getTrackedLinkBaseUrl,
   getVersionedAccountSetting, hasSavedFeatureConfiguration, isSavedFeatureConfiguration, isAccountFeatureEnabled, saveVersionedAccountSetting, setAccountSetting, setLinkBaseUrl,
@@ -1127,8 +1136,15 @@ export {
 } from './ops-support';
 export type {
   SupportChannel, SupportMessage, SupportPriority, SupportReplyDraft, SupportStage, SupportTicketListInput,
-  SupportTicketRow,
+  SupportTicketRow, SupportCountSource,
 } from './ops-support';
+export {
+  addInquiryLeadMessage, beginInquiryReply, countRecentSpamInquiries, createInquiry, findInquiryForMail,
+  finishInquiryReply, getInquiry, getInquiryDraft, getInquiryMessage, hasInquiryMail, hasInquiryRequest,
+  INQUIRY_SEND_TIMEOUT_MS, inquirySenderHistory, listInquiries, listInquiryMessages, inquiryCounts, newInquiryId, opsWaitingCounts, retryInquiryReply,
+  saveInquiryDraft, setInquiryReceivedMail, setInquirySpam, updateInquiry,
+} from './ops-inquiries';
+export type { InquiryAttachment, InquiryMessage, InquiryRow, NewInquiry } from './ops-inquiries';
 export {
   DEFAULT_SUPPORT_TEMPLATE_FOLDERS, createSupportReplyTemplate, createSupportTemplateFolder, deleteSupportReplyTemplate, listSupportTemplateCatalog, updateSupportReplyTemplate,
 } from './ops-support-templates';
@@ -1160,19 +1176,22 @@ export type {
 } from './tenant-billing';
 export {
   getTenantRetention, listTenantsDueForPurge, markExpiredTrialRetentionAnchors, markTenantDataPurged, recordTenantDataPurgeAudit, requestTenantDataPurge,
-  retentionCutoff,
+  retentionCutoff, tenantDueForPurgeCondition, tenantDueForPurgeParams, tenantPurgeFinishedCondition, musuboContractLiveCondition,
 } from './tenant-data-retention';
 export type {
   TenantDataPurgeAuditInput, TenantRetention,
 } from './tenant-data-retention';
 export {
-  RETENTION_R2_KEY_COLUMNS, RETENTION_TABLES, purgeTablesChildFirst, retentionTableNames, tenantScopeCondition,
+  GLOBAL_CASCADE_DECISIONS, MULTI_ACCOUNT_SCOPES, NOT_R2_KEY_COLUMNS, PURGE_CYCLE_BREAKS, R2_KEY_REFERENCE_COLUMNS, RETENTION_FOREIGN_KEYS, RETENTION_R2_KEY_COLUMNS, RETENTION_TABLES, SHARED_PARENT_SCOPES, scopePassesSharedParent, scopePassesSharingRoot,
+  orderPurgeTables, ownerTraceKeepCondition, ownerTraceLinks, purgeKeepReferencedCondition, purgeLedgerTables,
+  PURGE_KEPT_ROWS, PURGE_KEY_LEDGER, purgeKeptLedgerTables,
+  purgeTableReferencesItself, purgeTablesChildFirst, retentionTableNames, sharedRowsKeptCondition, tenantScopeCondition, tenantScopeConditionFor,
 } from './data-retention-tables';
 export type {
-  RetentionCategory, RetentionScope, RetentionTable,
+  PurgeCycleBreak, PurgeKeptRowRule, R2KeyColumn, RetentionCategory, RetentionForeignKey, RetentionScope, RetentionTable,
 } from './data-retention-tables';
 export {
-  BILLING_INVOICES_LAST_SYNCED_KEY, billingRevenueTotals, countBillingInvoices, latestPaidBillingInvoices, listBillingSyncTenants, prepareBillingInvoice,
+  BILLING_INVOICES_LAST_SYNCED_KEY, BILLING_INVOICES_PERIODS_SYNCED_KEY, billingRevenueTotals, countBillingInvoices, latestPaidBillingInvoices, listBillingSyncTenants, prepareBillingInvoice,
   updateBillingInvoiceRefund, upsertBillingInvoice,
 } from './billing-invoices';
 export type {
@@ -1189,14 +1208,14 @@ export {
   markRegistrationApplicationContacted, markRegistrationApplicationInviteSent,
 } from './registration-applications.js';
 export {
-  acceptAgencyInvite, addAgencyRewardTerm, agencyOverviews, assignTenantAgency, cancelAgencyPayout, createAgency,
+  acceptAgencyInvite, agencyOverviews, assignTenantAgency, cancelAgencyPayout, chooseRewardPattern, createAgency, createRewardPattern, deleteRewardPattern,
   getAgency, getAgencyByEmail, getAgencyByInvite, getAgencyByLinkCode, getAgencyByStaffId, getTenantAgency,
-  listAgencies, listAgencyRewardTerms, recordAgencyPayout, renewAgencyLink, setAgencyInvite, setAgencyStatus,
-  syncAgencyRewards, updateAgencyInfo,
+  listAgencies, listRewardPatterns, recordAgencyActiveCounts, recordAgencyPayout, renewAgencyLink, setAgencyInvite, setAgencyStatus, setStandardRewardPattern,
+  syncAgencyRewards, updateAgencyInfo, updateRewardPattern,
   recordHeadquartersCharge,
 } from './agencies.js';
-export type { AgencyOverview, AgencyWithState, RewardBase, RewardMonth, RewardTerm } from './agencies.js';
-export { jstMonthOf, latestEffective } from './agency-reward-rules.js';
+export type { AgencyOverview, AgencyWithState, RewardBase, RewardMonth, RewardPattern, RewardTerm, RewardTier } from './agencies.js';
+export { jstMonthOf } from './agency-reward-rules.js';
 export type { RegistrationApplication, RegistrationApplicationStatus } from './registration-applications.js';
 export {
   activateMusuboPricingCondition, approveRegistrationWithMusuboCondition,
@@ -1364,3 +1383,26 @@ export { listFormAnswerDefinitions, formAnswerBlocks, resolveFormAnswerInterpola
 export type { FormAnswerFailureReason, FormAnswerDefinition } from './form-answer-interpolation.js';
 
 export {recordBroadcastPreparationFailure,getBroadcastPreparationFailureIds} from './broadcast-preparation-failures.js';
+
+export { billingInvoiceRetentionDeadline, prepareBillingInvoiceArchive, backfillBillingInvoiceArchives, expireBillingInvoiceArchives } from './billing-invoice-archives.js';
+export type { BillingInvoiceArchiveInput } from './billing-invoice-archives.js';
+
+export { PERSONAL_DATA_COLUMNS, personalEmptyValue, personalColumnIsEmpty, personalClearColumns, personalTenantScope, personalDirtyCondition, personalAssignments, personalStaffProtection, protectedPersonalStaffCondition } from './personal-data-columns.js';
+export type { PersonalColumn, PersonalEmpty } from './personal-data-columns.js';
+
+export { inspectTenantPersonalData, listEndedTenantRetentionPreview } from './personal-data-inspection.js';
+export { tenantPersonalReprocessCondition, reopenApprovedTenantPersonalPurge } from './tenant-data-retention.js';
+
+export { markEndedMusuboRetentionAnchors, tenantPurgePermissionCondition } from './tenant-data-retention.js';
+
+export {
+  claimStatementRecovery, confirmAffiliateStatementFile, releaseStatementRecovery, rollbackUnstoredAffiliateStatement,
+} from './affiliate-statement-storage.js';
+
+export { settleOpenShortfalls } from './mileage/index.js';
+
+export { deletedCustomerId, isDeletedCustomerId, liveCustomerCondition } from './deleted-customer.js';
+
+export { customerDeletionDigest } from './customer-deletion-digest.js';
+
+export { payoutPossiblyReceivedSql } from './affiliate-transfer.js';

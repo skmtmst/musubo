@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { getTenantBilling } from '@line-crm/db';
+import { logger } from '@line-crm/shared/server';
 import type { Env } from '../worker-env.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { inputJsonBoundary } from '../lib/input-errors.js';
@@ -16,6 +17,19 @@ import { StripeApiError, stripeApi } from '../services/stripe-api.js';
 import { getVisibleLineAccountEntry } from './line-account-access.js';
 
 export const hqMusuboLineAddition = new Hono<Env>();
+
+/** 見積もりを出せなかった理由の名前。決済サービスの文や会社の情報は入れない。 */
+function logQuoteFailure(error: unknown): void {
+  if (error instanceof StripeApiError) return void logger.warn('musubo.line_addition.quote_failed.payment_service', { status: error.status });
+  switch (error instanceof Error ? error.message : '') {
+    case 'The current Stripe contract could not be verified': return void logger.warn('musubo.line_addition.quote_failed.contract_mismatch');
+    case 'Current Stripe prices are unavailable': return void logger.warn('musubo.line_addition.quote_failed.price_missing');
+    case 'The current Stripe basic price must be reconciled before adding a LINE': return void logger.warn('musubo.line_addition.quote_failed.price_differs');
+    case 'Stripe billing period is unavailable': return void logger.warn('musubo.line_addition.quote_failed.period_missing');
+    case 'Accepted quote is unavailable': return void logger.warn('musubo.line_addition.quote_failed.agreement_missing');
+    default: return void logger.warn('musubo.line_addition.quote_failed.other');
+  }
+}
 
 function additionTarget(additionId: unknown, accountId: unknown): MusuboLineAdditionTarget | null {
   const valid = (value: unknown): value is string =>
@@ -121,6 +135,10 @@ hqMusuboLineAddition.get('/api/hq/billing/musubo/line-addition', requireRole('ow
       return c.json({ success: false, code: 'MUSUBO_LINE_ADDITION_UNAVAILABLE',
         error: '現在の契約状態ではLINEを追加できません。請求の画面で利用状況をご確認ください' }, 409);
     }
+    if (reason === 'The musubo contract is being restarted') {
+      return c.json({ success: false, code: 'MUSUBO_LINE_ADDITION_RESTARTING',
+        error: 'お支払いの後の準備をしています。数分たってから、もう一度お試しください' }, 409);
+    }
     if (reason === 'At least one LINE must be active') {
       return c.json({ success: false, code: 'MUSUBO_LINE_ADDITION_NO_ACTIVE_LINE',
         error: '追加料金の確認には利用中のLINEが必要です。アカウントの一覧で利用状況をご確認ください' }, 409);
@@ -129,6 +147,8 @@ hqMusuboLineAddition.get('/api/hq/billing/musubo/line-addition', requireRole('ow
       return c.json({ success: false, code: 'MUSUBO_LINE_ADDITION_CUSTOMER_UNAVAILABLE',
         error: '契約のお支払い情報を確認できません。サポートへお問い合わせください' }, 409);
     }
+    // 決まった文だけを返すので、後で原因を追えるよう、決まった短い名前だけを残す。
+    logQuoteFailure(error);
     return c.json({ success: false, error: '追加料金を確認できませんでした。時間をおいて再度お試しください' }, 409);
   }
 });

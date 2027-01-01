@@ -1,3 +1,8 @@
+import { passSalesDisclosurePaths } from './pass-sales-disclosure-paths.js';
+import { storePassPaths } from './store-pass-paths.js';
+import {stampNotificationPaths} from './stamp-notification-paths.js';
+import { dailyRetentionPaths } from '../daily-retention-openapi.js';
+import { personalDataInspectionPaths } from './personal-data-inspection-paths.js';
 import { restaurantPaymentPaths } from './restaurant-payment-paths.js';
 import { bookingStripeTestPaths } from './booking-stripe-test-paths.js';
 import { interpolationPaths } from './interpolation-paths.js';
@@ -91,6 +96,8 @@ import { webinarsPaths } from './webinars-paths.js';
 
 // 後の定義が先の定義を上書きする場合があるため、展開の優先順と挿入順を保つ。
 export const paths = {
+  ...passSalesDisclosurePaths,
+  ...storePassPaths,
   ...bookingStripeTestPaths,
   ...restaurantPaymentPaths,
   ...interpolationPaths,
@@ -121,6 +128,7 @@ export const paths = {
   ...mileageFolderPaths,
   ...broadcastUploadPaths,
   ...personalDataRetentionPaths,
+  ...dailyRetentionPaths,
   ...api5Paths,
   ...auditPaths,
   ...api18Paths,
@@ -130,6 +138,7 @@ export const paths = {
   ...restaurantRest4Paths,
   ...restaurantClosurePaths,
   ...stampPaths,
+  ...stampNotificationPaths,
   ...hqBroadcastPaths,
   ...hqAuthoringPaths,
   ...notificationTeamsPaths,
@@ -145,6 +154,7 @@ export const paths = {
   ...musuboOnboardingPaths,
   ...gettingStartedGuidePaths,
   ...opsSupportPaths,
+  ...personalDataInspectionPaths,
   ...hqTemplateUploadPaths,
   ...stylePaths,
   ...hqDistributionPaths,

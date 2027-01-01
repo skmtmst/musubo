@@ -8,7 +8,10 @@ const dbMocks = {
   applyMileageRulesForEvent: vi.fn(),
   getFriendById: async()=>({id:'friend-1',line_account_id:'a'}),
 };
-vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('@line-crm/db', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@line-crm/db')>();
+  return {...dbMocks,isDeletedCustomerId:actual.isDeletedCustomerId};
+});
 vi.mock('../services/mileage-write-guard.js',()=>({blockEcMileageWrite:async()=>null}));
 vi.mock('../services/account-access.js',()=>({canAccessAllLineAccounts:async()=>true}));
 
@@ -55,6 +58,12 @@ describe('IG Harness engagement receiver', () => {
       friendId: 'friend-1', eventType: 'instagram_comment_created', source: 'instagram',
       sourceEventId: 'comment-1', subjectKey: 'post-1', metadata: { mediaId: 'post-1' },
     });
+  });
+
+  it('excludes erased customers before applying any rules', async () => {
+    const response = await call({friendId:'deleted-customer:erased',eventType:'instagram_comment_created',sourceEventId:'erased-comment'});
+    expect(response.status).toBe(404);
+    expect(dbMocks.applyMileageRulesForEvent).not.toHaveBeenCalled();
   });
 
   it('rejects event names outside the fixed Instagram allowlist', async () => {

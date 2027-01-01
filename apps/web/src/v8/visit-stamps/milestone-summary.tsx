@@ -1,6 +1,6 @@
 'use client'
 import type { VisitStampIssuedCard, VisitStampOperationStatus, VisitStampWallet } from '@line-crm/shared'
-import { withHonorific } from '@line-crm/shared'
+import { friendHonorific as withHonorific } from './display'
 import Button from '@/components/shared/button'
 import Notice, { NoticeStack } from '@/components/shared/notice'
 import StatusBadge from '@/components/shared/status-badge'
@@ -34,7 +34,7 @@ export function MilestoneSummaryTable({ rows, canManage, onRevoke }: {
   if (mobile) {
     return <div className={styles.mobileCards} data-design="visit-stamp-milestone" role="region" aria-label="今のカード">
       {rows.map((row) => {
-        const name = withHonorific(row.friendName)
+        const name = (withHonorific(row.friendName) || 'お名前未登録')
         const progress = row.wallet.progress ?? 0
         const cardLine = issuedCardLine({ ordinal: row.wallet.ordinal, progress: row.wallet.progress, slotCount: row.wallet.slotCount }) ?? '今のカード'
         return <div key={row.friendId} className={styles.mobileCard} data-row-id={row.friendId}>
@@ -63,7 +63,7 @@ export function MilestoneSummaryTable({ rows, canManage, onRevoke }: {
       <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
     </TableHeadRow></thead>
     <tbody>{rows.map((row) => {
-      const name = withHonorific(row.friendName)
+      const name = (withHonorific(row.friendName) || 'お名前未登録')
       const progress = row.wallet.progress ?? 0
       return <Tr key={row.friendId} data-row-id={row.friendId}>
         <Td className={styles.colFriend}><TruncatedText className={styles.name} value={name} /></Td>
@@ -92,7 +92,7 @@ export function MilestoneNotices({ rows, pending, resumingId, onResume }: {
   resumingId: string | null
   onResume: (friendId: string, operationId: string) => void
 }) {
-  const name = (friendId: string) => withHonorific(rows.find((row) => row.friendId === friendId)?.friendName ?? '友だち')
+  const name = (friendId: string) => (withHonorific(rows.find((row) => row.friendId === friendId)?.friendName) || 'お名前未登録')
   const full = rows.filter((row) => row.wallet.issuedStatus === 'full')
   const running = pending.filter((item) => item.operation.status === 'pending')
   if (full.length === 0 && running.length === 0) return null

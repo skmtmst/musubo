@@ -1,5 +1,7 @@
 'use client'
 
+import { notifyStampGrant } from './grant-notification'
+
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { canEditFeature } from '@/lib/staff-capability'
 import { scrollMotion } from '@/components/shared/overlay-utils'
@@ -29,7 +31,6 @@ import { FieldError, Field } from '@/components/shared/form-controls';
 import IconButton from '@/components/shared/icon-button'
 import ListState, { ListEmptyMessage } from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
-import { ListToolbarRow, ListToolbarEnd } from '@/components/shared/list-toolbar'
 import Radio from '@/components/shared/radio'
 import { RowActions } from '@/components/shared/row-actions';
 import Select from '@/components/shared/select'
@@ -47,7 +48,7 @@ import { canViewFeature } from '@/lib/staff-capability'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
 import { visitStampMilestoneApi, visitStampsApi } from '@/lib/visit-stamps-api';
-import { MANUAL_REASONS, STACKING_ORDERS, type ManualReason, defaultSettings, friendLabel, friendNames, grantPlacementNote, historyRows, pendingLegacyOperations, manualReasonText, multiplierDetail, multiplierName,  rankDetail,  settingsIssue, settingsRangeIssues, type StampSettingField, shortDateTime, slotCount, sortedRewards, stackedCap } from './display';
+import { MANUAL_REASONS, STACKING_ORDERS, type ManualReason, defaultSettings, friendLabel, friendNames,  historyRows, pendingLegacyOperations, manualReasonText, multiplierDetail, multiplierName,  rankDetail,  settingsIssue, settingsRangeIssues, type StampSettingField, shortDateTime, slotCount, sortedRewards, stackedCap } from './display';
 import { BonusDialog, MultiplierDialog, PhotoDialog, RankDialog, ReasonDialog, RewardDialog } from './dialogs';
 import { storeStampCard } from './store-card'
 import { GroupCardWindow, ShopRewardFields, groupAsCard, rangeNote, shopRewards, storeRules, storeRulesIssue } from './store-group'
@@ -57,7 +58,7 @@ import { CardExpiryFields, CardLookFields, CardRewardFields, CustomerStampCard, 
 import { CurrentCard } from './current-card'
 import { HeldOperationNotice, MilestoneCurrentCard, pendingOperationId } from './milestone-current-card'
 import { holdStampOperation, keyFor, readHeldStampOperations, releaseStampOperation, subscribeHeldStampOperations, type HeldStampOperation, type StampOperationKey } from './held-operation-memory'
-import { withHonorific } from '@line-crm/shared'
+import { friendHonorific as withHonorific } from './display'
 import HistoryTable from './history-table'
 import { LegacyCorrectionDialog } from './milestone-dialogs'
 import type { HistoryRow } from './display'
@@ -70,7 +71,7 @@ import { withPermissionFailure } from '@/components/shared/api-error-message';
 import { emptyValue } from '@/components/shared/empty-value';
 import NumberInput from '@/components/shared/number-field'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
-import LinePreview from '@/components/shared/line-preview'
+import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
 import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 import PreviewLauncher from '@/components/templates/preview-launcher'
 import { PreviewAside } from '@/components/templates/preview-visibility'
@@ -79,6 +80,9 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { cardCreateKey, classifyReply, forgetCardCreateKey, readUnsettledWrite, settleCardCreateKey, replyUnsettledWrite, startUnsettledWrite, subscribeUnsettledWrites, type UnsettledKind, type UnsettledWrite } from './unsettled-writes'
 import { CardSaveNotice, UnsettledNotice, reloadPage, type CardSaveState } from './unsettled-notice'
 import Toggle from '@/components/shared/toggle'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
+import StoreDeviceVisitStamps from './store-device-visit-stamps'
+import { StampNotificationCard, useStampNotificationSettings } from './stamp-notification-card'
 
 /*
  * ★V8 来店スタンプ（G-8a〜a3）。マイル（オンライン・特定の動き）とは別のスタンプカード。
@@ -181,6 +185,12 @@ function VisitStampsScreen() {
   const stampLock = usePermissionLockReason(canStamp)
   /* 返却分を今のカードへ移すのはオーナーと管理者だけ（使うのは店員も可）。 */
   const transferLock = usePermissionLockReason(canManage, 'manager')
+  const stampNotify = useStampNotificationSettings({
+    accountId: selectedAccountId,
+    role,
+    canManage,
+    formatFailure: message,
+  })
   /*
    * 画面は店ごとに新しく作る（VisitStampsForStore の key）。この画面の店は selectedAccountId のまま変わらない。
    * 「この画面がまだ生きているか」の判定は alive の1つだけ。鍵・下書き・帯・一覧・知らせ・窓を動かす返事は、await の後で必ずここを通す。
@@ -489,7 +499,7 @@ function VisitStampsScreen() {
     try {
       await visitStampsApi.reviewPaper(row.id, action, reason)
       if (!alive()) return
-      notifyToast(action === 'approve' ? `${row.stamps} 個をカードに足しました。お客さまに LINE でお知らせします。` : '申請を却下しました。')
+      notifyToast(action === 'approve' ? `${row.stamps} 個をカードに足しました。${stampNotify.enabledForPreview ? 'お客さまに LINE でお知らせします。' : ''}` : '申請を却下しました。')
       setRejecting(null)
       await loadPaper()
       await loadLog()
@@ -565,7 +575,7 @@ function VisitStampsScreen() {
       const granted = await visitStampsApi.grant(payload.cardId, { accountId, friendId: payload.friendId, count: payload.count, reason: payload.reason, requestId: write.requestId, source: payload.source })
       replyUnsettledWrite(write, null)
       if (!alive()) return
-      notifyToast(`${polishFormatNumber(payload.count)} 個 押しました。${grantPlacementNote(granted?.data?.grantedTo)}`)
+      notifyStampGrant(payload.count, granted?.data?.grantedTo)
       setCount(1); setMemo('')
       await loadLog()
     } catch (caught) {
@@ -766,8 +776,23 @@ function VisitStampsScreen() {
   const cardForm: CardForm = { name, setName, settings, setSettings, set, ro, saving, imageBusy, allowDraftEdit, issue, clearIssue: () => setIssue(null), uploadImage,
     onEditReward: setRewardEdit, isMilestoneRule, tierAt, tierMode, nextTierId, nextCards }
   const customerCard = <CustomerStampCard name={name} settings={settings} tierMode={tierMode} />
+  const currentAccountName = accounts.find(a => a.id === selectedAccountId)?.name
+  const previewSenderName = currentAccountName ?? '公式アカウント'
+  const previewAvatar = previewSenderName.trim().slice(0, 1) || '店'
   const customerLook = (
-    <LinePreview title="お客さまの見え方" accountName={accounts.find(a => a.id === selectedAccountId)?.name}>{customerCard}</LinePreview>
+    <LinePreview title="お客さまの見え方" accountName={currentAccountName}>
+      {stampNotify.preview ? (
+        <div data-preview-full="" className={styles.dialogBody}>
+          {customerCard}
+          <LinePreviewMessage accountName={previewSenderName} avatar={previewAvatar} time="12:15">
+            {stampNotify.preview.normal}
+          </LinePreviewMessage>
+          <LinePreviewMessage accountName={previewSenderName} avatar={previewAvatar} time="19:40">
+            {stampNotify.preview.reward}
+          </LinePreviewMessage>
+        </div>
+      ) : customerCard}
+    </LinePreview>
   )
   const closePart = () => {
     if (saving) return
@@ -798,7 +823,7 @@ function VisitStampsScreen() {
         title="来店スタンプ"
         statusNote={canManage && tab === 'settings' ? <FormSaveStatus dirty={!card && hasUnsavedChanges} /> : undefined}
         actions={<>{!stopped&&stampable&&selectedAccountId&&card?.accountIds.includes(selectedAccountId)?<Button variant="primary" onClick={()=>setQrOpen(true)}><QrCode size={16} aria-hidden="true"/>QR を出す</Button>:null}</>}
-        help={`お店に来たお客さまへ押すスタンプカードです。マイル（オンラインでの動きにたまるもの）とは別に数えます。決まった数がたまると特典を使えます。特典はお客さまの LINE の画面を店員に見せ、店員が暗証番号を打つと使用済みになります。${canManage && tab === 'settings' ? '変えたい行を押してください。' : ''}`}
+        help={`お店に来たお客さまへ押すスタンプカードです。マイル（オンラインでの動きにたまるもの）とは別に数えます。決まった数がたまると特典を使えます。特典はお客さまの LINE の画面を店員に見せ、店員が暗証番号を打つと使用済みになります。「スタンプが増えたら LINE で知らせる」をオンにすると、押印のたびに 1 通お知らせを送れます（最初はオフ）。${canManage && tab === 'settings' ? '変えたい行を押してください。' : ''}`}
       />
       {stampTabs}
       {stopped ? <div className={tpl.notice}><Notice tone="warn" message="統括がこのカードを止めています。再開するまで、ためることも使うこともできません。" /></div> : null}
@@ -816,6 +841,7 @@ function VisitStampsScreen() {
                 setTierIndex(next)
               }} /> : null}
               <SettingRows label="来店スタンプの設定" rows={stampRows} onOpen={openPart} />
+              <StampNotificationCard state={stampNotify} canManage={canManage} lockedReason={transferLock} />
               {group ? <>
                 <GroupCardWindow open={part === 'group'} group={group} expiry={expiryText} onClose={closePart} onOpenHq={href => router.push(href)} />
                 <EditorSurface {...partWindow} open={part === 'shop-rewards'} title="この店だけの特典">
@@ -951,7 +977,7 @@ function VisitStampsScreen() {
           ) : null}
           {tab === 'paper' ? (
             <Card as="section" variant="form" className={styles.section} aria-label="紙のカードからの移行の申請">
-              <SectionTitle help="お客さまが LINE から送った紙のスタンプカードの写真です。写真の押印数を確かめて［承認］すると、その数をカードに足します。承認は1回だけで、同じ申請を2回は足しません。">紙のカードからの移行の申請</SectionTitle>
+              <SectionTitle help="お客さまが LINE から送った紙のスタンプカードの写真です。写真の押印数を確かめて［承認］すると、その数をカードに足します。「スタンプが増えたら LINE で知らせる」がオンの店では、承認した時にも LINE で知らせます。承認は1回だけで、同じ申請を2回は足しません。">紙のカードからの移行の申請</SectionTitle>
               {paperError && paper === null ? <ListState kind="error" error={paperError} onRetry={() => loadPaper()} />
                 : paper === null ? <ListState kind="loading" />
                   : paper.length === 0 ? <p className={styles.empty}>まだ申請はありません。お客さまが LINE の来店スタンプから［紙のカードを移す］を押すと、ここに出ます。</p>
@@ -1031,15 +1057,9 @@ function VisitStampsScreen() {
               <Card as="section" variant="form" className={styles.section} aria-label="スタンプ履歴">
                 <SectionTitle
                   help="この店のスタンプ履歴です（共通のカードでも、この店の分だけ）。来店・会計で自動で押したもの、店で足したもの、紙のカードから移したもの、特典で使ったものが新しい順に並びます。まちがいは「…」から取り消せます（取り消しも記録に残ります）。"
+                  extra={log ? <SaveErrorField names={["logPageSize","pageSize","log_page_size"]}><Select size="page-size" aria-label="記録の表示件数" value={String(logPageSize)} onChange={v => { setLogPageSize(Number(v)); setLogPage(1) }}
+                    options={[10, 20, 50].map(n => ({ value: String(n), label: `${n} 件ずつ` }))} /></SaveErrorField> : null}
                 >スタンプ履歴</SectionTitle>
-                {log ? (
-                  <ListToolbarRow>
-                    <ListToolbarEnd>
-                      <SaveErrorField names={["logPageSize","pageSize","log_page_size"]}><Select aria-label="記録の表示件数" value={String(logPageSize)} onChange={v => { setLogPageSize(Number(v)); setLogPage(1) }}
-                      options={[10, 20, 50].map(n => ({ value: String(n), label: `${n} 件ずつ` }))} /></SaveErrorField>
-                    </ListToolbarEnd>
-                  </ListToolbarRow>
-                ) : null}
                 {logError && log === null ? <ListState kind="error" error={logError} onRetry={() => loadLog()} />
                   : log === null ? <ListState kind="loading" />
                     : rows.length === 0 ? <ListEmptyMessage>この店の記録はまだありません。来店・会計で押したり、店で手入力したりすると、ここに出ます。</ListEmptyMessage>
@@ -1191,5 +1211,7 @@ function VisitStampsForStore() {
 }
 
 export default function VisitStampsV8() {
+  const isStoreDevice = useIsStoreDevice()
+  if (isStoreDevice) return <StoreDeviceVisitStamps />
   return <Suspense fallback={<PageFrame kind="visit-stamps"><PageHeading headingSize="regular" title="来店スタンプ" /><div className={tpl.tabs} data-template-region="tabs"><Tabs label="来店スタンプの表示" items={STAMP_TABS.filter(item => item.key !== 'paper').map(item => ({ label: item.label, current: item.key === 'settings', onClick: () => { const url = new URL(window.location.href); url.searchParams.set('tab', item.key); window.location.assign(url.toString()) } }))} /></div><StampsWaiting settings preview><ListState kind="loading" /></StampsWaiting></PageFrame>}><VisitStampsForStore /></Suspense>
 }

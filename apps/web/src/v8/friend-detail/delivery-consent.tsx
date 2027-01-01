@@ -178,7 +178,7 @@ export default function DeliveryConsentDrawer({ open, friendId, friendName, frie
     <SaveErrorScope errors={errors}><Drawer
       open={open}
       title="配信の受け取り"
-      description={`${withHonorific(friendName, 'さん', { space: true })}・目的ごとに、届けてよいかを記録します`}
+      description={`${(withHonorific(friendName, 'さん', { space: true }) || 'お名前未登録')}・目的ごとに、届けてよいかを記録します`}
       closeAppearance="box"
       heightMode="viewport"
       onClose={onClose}

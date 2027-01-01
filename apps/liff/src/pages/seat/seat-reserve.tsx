@@ -111,7 +111,7 @@ const stripOf = (start: string): string[] => (start ? dayChips(start, STRIP_DAYS
  * 飲食店の席の予約 (★V8 sAnyy)。入口は ?page=restaurant&token=...。
  * token は管理画面の「LINE 予約の URL」から店を決める。?view=mine で変更・取り消しから開く。
  * 流れ：① 人数と日時 → ② コース（公開コースがある店だけ）→ 仮押さえ → ③ 確認 (残り時間) → 確定 → 受け付けました。
- * 変更は ①② で選び直して確認で「この内容に変える」(仮押さえなし・版を指定)。担当を選ぶ段は無い。
+ * 変更は ①② で選び直して確認で「この内容に変更する」(仮押さえなし・版を指定)。担当を選ぶ段は無い。
  */
 type SeatReserveProps = { initialPrefetch?: RestaurantInitialPrefetch; accountName?: string };
 
@@ -908,14 +908,14 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
 
   if (loadState === 'loading') return (
     <LiffLookScope className="restaurant-fusion min-h-screen bg-canvas">
-      <LiffHeader title={store?.reservationForm?.definition.title??'ご予約'} storeName={accountName} />
+      <LiffHeader storeFirst title={store?.reservationForm?.definition.title??'ご予約'} storeName={accountName ?? store?.name} />
       <div className="mx-auto w-full max-w-md px-4 pt-3"><LoadingView /></div>
     </LiffLookScope>
   );
   if (loadState === 'missing')
     return (
       <LiffLookScope className="restaurant-fusion min-h-screen bg-canvas">
-        <LiffHeader title={store?.reservationForm?.definition.title??'ご予約'} storeName={accountName} />
+        <LiffHeader storeFirst title={store?.reservationForm?.definition.title??'ご予約'} storeName={accountName ?? store?.name} />
         <div className="mx-auto w-full max-w-md px-4 pt-3">
           <StatusView
             icon="calendar-x"
@@ -928,7 +928,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
   if (loadState === 'error' || !store)
     return (
       <LiffLookScope className="restaurant-fusion min-h-screen bg-canvas">
-        <LiffHeader title={store?.reservationForm?.definition.title??'ご予約'} storeName={accountName} />
+        <LiffHeader storeFirst title={store?.reservationForm?.definition.title??'ご予約'} storeName={accountName ?? store?.name} />
         <div className="mx-auto w-full max-w-md px-4 pt-3">
           <LoadErrorView note="ご予約はなくなっていません。" onRetry={() => void load()} />
         </div>
@@ -986,7 +986,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
   );
   return (
     <LiffLookScope className={`${stepped?'restaurant-fusion ':''}min-h-screen bg-canvas`}>
-      <LiffHeader title={store.reservationForm?.definition.title??'ご予約'} storeName={accountName} onBack={back?.run} backLabel={back?.label} />
+      <LiffHeader storeFirst title={store.reservationForm?.definition.title??'ご予約'} storeName={accountName ?? store?.name} onBack={back?.run} backLabel={back?.label} />
       {stepped && <Stepper steps={steps} current={stepIndex} />}
       <div className={`mx-auto w-full max-w-md ${view==='done'?'px-6 pt-0':'px-4 pt-3'}`}>
         <div key={view} className={`liff-step ${stepped?'space-y-3 pb-28':''}`}>
@@ -1251,11 +1251,11 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
             <Button
               variant="primary"
               busy={submittingKind === 'confirm' || submittingKind === 'reschedule'}
-              aria-label={target ? 'この内容に変える' : '予約を確定する'}
+              aria-label={target ? 'この内容に変更する' : '予約を確定する'}
               disabled={busy || expired || !viewReady(loadSeatConfirm)}
               onClick={() => void finish()}
             >
-              {target ? 'この内容に変える' : '予約する'}
+              {target ? 'この内容に変更する' : '予約する'}
             </Button>
           )}
           {!target && unconfirmedId && unconfirmedCheckLink}
@@ -1267,7 +1267,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName }: SeatReserv
             LINEに戻る
           </Button>
           <Button variant="secondary" busy={mineLoading} disabled={mineLoading} onClick={() => void openMine()}>
-            {mineLoading ? '読み込んでいます…' : '予約を変える・取り消す'}
+            {mineLoading ? '読み込んでいます…' : '予約を変更する・取り消す'}
           </Button>
         </BottomBar>
       )}

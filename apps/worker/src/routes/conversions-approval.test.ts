@@ -26,6 +26,9 @@ const dbMocks = {
   decideConversionApproval: vi.fn(),
   getApprovalNotificationState: vi.fn(),
   markApprovalNotified: vi.fn(),
+  // 知らせを待たせる記録はここでは見ない。紹介者は知らせを受け取らない扱いにする。
+  holdApprovalNotice: vi.fn().mockResolvedValue(false),
+  dropHeldApprovalNotice: vi.fn().mockResolvedValue(undefined),
   releaseApprovalNotification: vi.fn(),
   getConversionApprovalNotifyInfo: vi.fn(),
   //  の案件動作はここでは対象外 — 案件なしとして通す。
@@ -39,7 +42,10 @@ const dbMocks = {
   ConversionDefinitionError: class ConversionDefinitionError extends Error {},
   CONVERSION_DEFINITION_USAGE_KINDS: [],
 };
-vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('@line-crm/db', async (importOriginal) => {
+  const { isDeletedCustomerId } = await importOriginal<typeof import('@line-crm/db')>();
+  return { ...dbMocks, isDeletedCustomerId };
+});
 
 // LINE や DB の解決経路を呼ばず通知を観測するため、参加者向け通知だけを差し替える。
 const notifyAffiliateApproval = vi.fn().mockResolvedValue(undefined);
@@ -47,12 +53,16 @@ vi.mock('../services/affiliate-notifier.js', () => ({ notifyAffiliateApproval })
 
 const worker = (await import('../index.js')).default;
 
+/** 保存した判断と版の読み取り。直前に求めた判断が、そのまま保存されている形で答える。 */
+const savedDecision = () => ({ approval_status: dbMocks.decideConversionApproval.mock.lastCall?.[2] ?? null, approved_at: '2026-09-01T00:00:00.000+09:00', found: 1 });
+let decisionReadable = true;
 const API_KEY = 'test-owner-key';
 const env = {
   DB: {
     prepare: vi.fn((sql: string) => ({
       bind: vi.fn().mockReturnThis(),
-      first: vi.fn(async () => sql.includes('WHERE ce.id = ?') ? { line_account_id: null } : null),
+      first: vi.fn(async () => sql.includes('1 AS found') && decisionReadable ? savedDecision() : sql.includes('WHERE ce.id = ?') ? { line_account_id: null } : null),
+      run: vi.fn(async () => ({ meta: { changes: 1 } })),
       all: vi.fn(async () => ({ results: [
         { id: 'ev-1' },
         { id: 'ev-dup' },
@@ -85,6 +95,8 @@ beforeEach(() => {
   dbMocks.getLineAccounts.mockResolvedValue([
     { id: 'account-1', tenant_id: '00000000-0000-4000-8000-000000000001' },
   ]);
+  decisionReadable = true;
+  dbMocks.releaseApprovalNotification.mockResolvedValue(true);
   dbMocks.syncAffiliateConversionMileage.mockResolvedValue(undefined);
   // 承認世代の通知は未送信として扱い、初回承認の通知を通す。
   dbMocks.getApprovalNotificationState.mockResolvedValue({
@@ -196,11 +208,13 @@ describe('PATCH /api/conversions/events/:id/approval', () => {
       'ev-1',
       'approved',
       'pending',
+      { noticeKeyOf: expect.any(Function) },
     );
     expect(dbMocks.syncAffiliateConversionMileage).toHaveBeenCalledWith(
       expect.anything(),
       'ev-1',
       'approved',
+      '2026-09-01T00:00:00.000+09:00',
     );
   });
 
@@ -301,6 +315,7 @@ describe('PATCH /api/conversions/events/:id/approval', () => {
       expect.anything(),
       'ev-dup',
       'approved',
+      '2026-09-01T00:00:00.000+09:00',
     );
     // 同じ状態への再クリックでは通知しない。
     expect(notifyAffiliateApproval).not.toHaveBeenCalled();
@@ -330,6 +345,7 @@ describe('PATCH /api/conversions/events/:id/approval', () => {
       expect.anything(),
       'ev-dup',
       '2026-09-01T00:00:00.000+09:00',
+      expect.objectContaining({ key: expect.any(String), leaseToken: expect.any(String) }),
     );
   });
 
@@ -359,7 +375,7 @@ describe('PATCH /api/conversions/events/:id/approval', () => {
     );
   });
 
-  it('releases the claim on send failure so a retry resends without loss (R354)', async () => {
+  it('releases the claim when LINE refuses the send so a retry resends without loss (R354)', async () => {
     dbMocks.decideConversionApproval.mockResolvedValue({ outcome: 'updated', currentStatus: 'approved' });
     dbMocks.getConversionApprovalNotifyInfo.mockResolvedValue({
       affiliateId: 'aff-1',
@@ -367,19 +383,21 @@ describe('PATCH /api/conversions/events/:id/approval', () => {
       rewardAmount: 5000,
       notifyOnConversion: true,
     });
-    // 通知の失敗だけを1回注入し、承認の成功と通知権の解放を確認する。
-    notifyAffiliateApproval.mockRejectedValueOnce(new Error('push down'));
+    // 通知がはっきり断られる失敗だけを1回注入し、承認の保存と通知権の解放を確認する。
+    notifyAffiliateApproval.mockRejectedValueOnce(Object.assign(new Error('push down'), { status: 400 }));
 
     const failed = await req('PATCH', '/api/conversions/events/ev-1/approval', {
       status: 'approved',
       expectedStatus: 'pending',
     });
-    // 通知の失敗は承認を巻き添えにしない。
-    expect(failed.status).toBe(200);
+    // 承認は保存済みで、知らせだけが残ったと返す。全部済んだとは言わない。
+    expect(failed.status).toBe(422);
+    expect(await failed.json()).toMatchObject({ data: { id: 'ev-1', approvalStatus: 'approved' } });
     expect(dbMocks.releaseApprovalNotification).toHaveBeenCalledWith(
       expect.anything(),
       'ev-1',
       '2026-09-01T00:00:00.000+09:00',
+      expect.objectContaining({ code: 'LINE_REQUEST_REJECTED' }),
     );
 
     // 再試行では送り直す（欠落なし）。試行は失敗1＋成功1の2回。
@@ -392,9 +410,9 @@ describe('PATCH /api/conversions/events/:id/approval', () => {
     expect(notifyAffiliateApproval.mock.calls[1][5]).toBe(notifyAffiliateApproval.mock.calls[0][5]);
   });
 
-  it('returns 500 when the mileage projection fails so a retry can repair it', async () => {
+  it('returns 500 when the mileage projection fails and the saved decision is unreadable, so a retry can repair it', async () => {
     dbMocks.decideConversionApproval.mockResolvedValue({ outcome: 'updated', currentStatus: 'approved' });
-    dbMocks.syncAffiliateConversionMileage.mockRejectedValue(new Error('ledger unavailable'));
+    dbMocks.syncAffiliateConversionMileage.mockImplementation(async () => { decisionReadable = false; throw new Error('ledger unavailable'); });
     const res = await req('PATCH', '/api/conversions/events/ev-1/approval', {
       status: 'approved',
       expectedStatus: 'pending',

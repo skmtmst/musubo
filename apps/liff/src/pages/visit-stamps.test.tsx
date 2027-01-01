@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const fx = vi.hoisted(() => ({ cards: vi.fn(), card: vi.fn(), showReward: vi.fn(), useReward: vi.fn(), requestPaper: vi.fn(), paperRequests: vi.fn(), uploadPaperPhoto: vi.fn() }));
 vi.mock('../lib/api.js', () => ({
@@ -91,6 +91,28 @@ describe('来店スタンプ（お客さまの LIFF）', () => {
     expect(screen.getByText('田村')).toBeTruthy();
   });
 
+  it('続けて2回使っても、遅れて届いた1回目の残りで上書きしない', async () => {
+    fx.cards.mockResolvedValue({ success: true, data: [{ card, wallet: wallet(12) }] });
+    const replies: Array<(value: unknown) => void> = [];
+    fx.card.mockImplementation(() => new Promise((resolve) => { replies.push(resolve); }));
+    const use = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: '店員に見せる' }));
+      fireEvent.change(await screen.findByLabelText('店員の暗証番号（4桁）'), { target: { value: '1234' } });
+      fireEvent.click(screen.getByRole('button', { name: '使用済みにする' }));
+      expect(await screen.findByText('確認しています…')).toBeTruthy();
+    };
+    render(<VisitStamps />);
+    await use();
+    fx.cards.mockResolvedValue({ success: true, data: [{ card, wallet: wallet(7) }] });
+    fireEvent.click(screen.getByRole('button', { name: 'カードに戻る' }));
+    expect(await screen.findByText('7 / 10')).toBeTruthy();
+    await use();
+    replies[1]({ success: true, data: { card, wallet: wallet(2), entries: [] } });
+    expect(await screen.findByText(/残り 2個/)).toBeTruthy();
+    await act(async () => { replies[0]({ success: true, data: { card, wallet: wallet(7), entries: [] } }); });
+    expect(screen.getByText(/残り 2個/)).toBeTruthy();
+  });
+
   it('暗証番号が違うと、店の理由を出して番号を消す（使用済みにしない）', async () => {
     fx.useReward.mockRejectedValue(Object.assign(new Error('API 403'), { status: 403, body: { success: false, error: '暗証番号が違います' } }));
     render(<VisitStamps />);
@@ -114,6 +136,27 @@ describe('来店スタンプ（お客さまの LIFF）', () => {
     expect(await screen.findByText('然 来店スタンプカード')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '紙のカードを移す' })).toBeNull();
     expect(fx.paperRequests).not.toHaveBeenCalled();
+  });
+
+  it('紙のカードの移行で「LINE でお知らせします」と出すのは awardNotificationEnabled が true の時だけ（false・値なしでは出さない）', async () => {
+    // 1. 値が無い時
+    fx.cards.mockResolvedValueOnce({ success: true, data: [{ card, wallet: wallet(6) }] });
+    const missingView = render(<VisitStamps />);
+    expect(await screen.findByText('紙のカードの移行は、お店で店員にお見せください。')).toBeTruthy();
+    expect(screen.queryByText(/LINE でお知らせします/)).toBeNull();
+    missingView.unmount();
+
+    // 2. false の時
+    fx.cards.mockResolvedValueOnce({ success: true, awardNotificationEnabled: false, data: [{ card, wallet: wallet(6) }] });
+    const offView = render(<VisitStamps />);
+    expect(await screen.findByText('紙のカードの移行は、お店で店員にお見せください。')).toBeTruthy();
+    expect(screen.queryByText(/LINE でお知らせします/)).toBeNull();
+    offView.unmount();
+
+    // 3. true の時
+    fx.cards.mockResolvedValueOnce({ success: true, awardNotificationEnabled: true, data: [{ card, wallet: wallet(6) }] });
+    render(<VisitStamps />);
+    expect(await screen.findByText('紙のカードの移行は、お店で店員にお見せください。カードに足したら LINE でお知らせします。')).toBeTruthy();
   });
 });
 

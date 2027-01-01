@@ -71,7 +71,7 @@ export default function HistoryTable({ items, readonly, menuId, setMenuId, openP
                     {item.mode === 'manual' ? item.executedByStaffName ?? '担当者未取得' : item.entryType === 'spend' ? '本人' : '自動'}
                   </span>
                 </Td>
-                <ActionCell>
+                <ActionCell className={styles.colOpsHistory}>
                     {pending ? (
                       <Button onClick={() => openPending('confirm', item)}>確定する</Button>
                     ) : reversible ? (

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { HqTemplateFolder, Tag, TagGroup } from '@line-crm/shared'
 import type { TagDefinition } from '@/lib/hq-templates-api'
 import { TagEditForm } from '@/v8/tag-edit/public/edit/index'
@@ -25,7 +25,7 @@ function TagDraftObserver({ definition, onChange }: { definition: TagDefinition;
 }
 
 /** 店のV8編集フォームの入力・並べ替え・マイルと、統括の保存先をつなぐ。店のAPIは呼ばない。 */
-export default function HqTagEditorV8({ definition, folders = [], onCreateFolder, editing, saving, readOnly = false, conflict = false, error, notice, draftNotice, conflictNotice, onDraftChange, onReloadLatest, onCancel, onSave, onSaveDraft }: {
+export default function HqTagEditorV8({ definition, folders = [], onCreateFolder, editing, saving, savingMode, readOnly = false, conflict = false, error, notice, draftNotice, conflictNotice, onDraftChange, onReloadLatest, onCancel, onSave, onSaveDraft }: {
   definition: TagDefinition
   /** 統括のフォルダ（左の列と同じ）。所属フォルダはここから選ぶ。 */
   folders?: HqTemplateFolder[]
@@ -33,6 +33,7 @@ export default function HqTagEditorV8({ definition, folders = [], onCreateFolder
   onCreateFolder?: FolderSelectCreate
   editing: boolean
   saving: boolean
+  savingMode?: 'draft' | 'publish' | 'another' | null
   readOnly?: boolean
   conflict?: boolean
   conflictNotice?: ReactNode
@@ -68,9 +69,26 @@ export default function HqTagEditorV8({ definition, folders = [], onCreateFolder
     mileageMultiplierPriority: initialValues.multiplierPriority, reapplyPolicy: initialValues.reapplyPolicy,
     createdAt: now, updatedAt: now,
   } as Tag
+  const [localSavingMode, setLocalSavingMode] = useState<'draft' | 'publish' | 'another' | null>(null)
+  const effectiveSaving = saving || localSavingMode !== null
+  const effectiveMode = localSavingMode ?? savingMode ?? null
   const save = async (values: TagEditorValues, another = false) => {
-    if (saving || readOnly || !values.name.trim()) return
-    await onSave(withFolder(hqTagEditorToDefinition(definition, values)), another)
+    if (effectiveSaving || readOnly || !values.name.trim()) return
+    setLocalSavingMode(another ? 'another' : 'publish')
+    try {
+      await onSave(withFolder(hqTagEditorToDefinition(definition, values)), another)
+    } finally {
+      setLocalSavingMode(null)
+    }
+  }
+  const saveDraft = async (values: TagEditorValues) => {
+    if (!onSaveDraft || effectiveSaving || readOnly || !values.name.trim()) return
+    setLocalSavingMode('draft')
+    try {
+      await onSaveDraft(withFolder(hqTagEditorToDefinition(definition, values)))
+    } finally {
+      setLocalSavingMode(null)
+    }
   }
   const preview = (values: TagEditorValues) => {
     const folder = groups.find((group) => group.id === values.groupId)
@@ -92,11 +110,12 @@ export default function HqTagEditorV8({ definition, folders = [], onCreateFolder
   return <TagEditForm
     tag={tag} groups={groups} onCreateGroup={readOnly ? undefined : onCreateFolder} dependencies={null} accountId="" readOnly={readOnly}
     conflict={false} compareBusy={false} onCompare={() => undefined} onReloadLatest={() => undefined}
-    retroactiveReference={false} initialActions={initialValues.actions} saving={saving} error={conflict ? '' : error ?? ''}
+    retroactiveReference={false} initialActions={initialValues.actions} saving={effectiveSaving} error={conflict ? '' : error ?? ''}
     onCancel={onCancel} onDelete={() => undefined} onSave={(values) => save(values)}
     host={{ initialValues, title: editing ? 'タグのひな形を編集' : 'タグのひな形を作る',
       saveLabel: onSaveDraft ? '保存する' : editing ? '変更を保存する' : 'タグを作る',
-      onSaveDraft: onSaveDraft ? (values) => { void onSaveDraft(withFolder(hqTagEditorToDefinition(definition, values))) } : undefined,
+      savingMode: effectiveMode,
+      onSaveDraft: onSaveDraft ? (values) => { void saveDraft(values) } : undefined,
       notice: <>{draftNotice}{conflictNotice ?? (conflict && error ? <Notice tone="warn" message={error} action={onReloadLatest ? <Button disabled={saving} onClick={onReloadLatest}>最新の内容を読み込む</Button> : undefined} /> : undefined)}</>,
       description: notice ?? '保存したひな形は、一覧の［配る］で各 LINE アカウントへ配ります。',
       preview, onSaveAnother: (values) => { void save(values, true) }, allowedActionTypes: ['テキスト送信', 'マイル付与'] }}

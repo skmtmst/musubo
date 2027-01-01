@@ -9,6 +9,9 @@ name: Verify V8 screen splitting
     - apps/web/scripts/v8-guard/layout-defects.mjs
 permissions:
   contents: read
+concurrency:
+  group: v8-screen-split-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   screen-equivalence:
     name: Full legacy and split screen equivalence

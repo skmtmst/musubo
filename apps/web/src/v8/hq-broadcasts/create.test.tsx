@@ -14,7 +14,7 @@ const retryConfirmation = vi.hoisted(() => ({ current: undefined as undefined | 
 vi.mock('@/components/shared/confirm-dialog', async original => {
   const { default: ConfirmDialog } = await original<typeof import('@/components/shared/confirm-dialog')>()
   return { default: (props: React.ComponentProps<typeof ConfirmDialog>) => {
-    if (props.title === '失敗した店にやり直します') retryConfirmation.current = props.onConfirm
+    if (props.title === '失敗した店にやり直します' || props.title === 'この店にやり直します') retryConfirmation.current = props.onConfirm
     return <ConfirmDialog {...props} />
   } }
 })
@@ -841,7 +841,7 @@ it('店別の再送確認は選んだ店と環境を示す', async () => {
  expect(hq.retry).not.toHaveBeenCalled()
 })
 
-it.each([true, false])('送信前に止まった店は理由の有無が%sでも人数がまだ決まらないと示す', async hasReason => {
+it.each([true, false])('送信前に止まった店で人数を確認できない時は似た文を並べず理由の文だけにする（理由有無=%s）', async hasReason => {
  params.value = new URLSearchParams('id=run-retry-unknown')
  hq.retryPreview.mockRejectedValue(new Error('通信に失敗しました'))
  const target = { ...check('a3', '名古屋店', 10), status: 'failed', totalCount: 0, successCount: 0, version: 5, retryableCount: 5, stopped: false, broadcastId: 'b-a3', failureReasons: hasReason ? [{ code: 'before_send_failed', label: '送信前に止まりました', count: 0, retryable: true }] : [] }
@@ -849,8 +849,8 @@ it.each([true, false])('送信前に止まった店は理由の有無が%sでも
  render(<HqBroadcastDetail />)
  fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
  const dialog = await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
- expect(within(dialog).getByText('1店・人数は送る時に決まります')).toBeTruthy()
  expect(await within(dialog).findByText('送る相手の人数を確認できませんでした。')).toBeTruthy()
+ expect(dialog.textContent).not.toContain('人数は送る時に決まります')
  expect(dialog.textContent).not.toContain('にだけ送ります。')
  expect((dialog.textContent ?? '').match(/人数を確認できません/g)).toHaveLength(1)
  expect(within(dialog).getByRole('button',{name:'やり直す'}).hasAttribute('disabled')).toBe(true)
@@ -870,7 +870,7 @@ it('再送の確認APIが0人を返したときは「送ります」と言わず
  expect(within(dialog).getByRole('button', { name: 'やり直す' }).hasAttribute('disabled')).toBe(true)
 })
 
-it.each([['既知', 7, '2店・約17人に送ります'], ['未確定', 0, '2店・人数は送る時に決まります']] as const)('一括再送で人数が%sの店を含むときは全店の人数を示す', async (_label, secondCount, expected) => {
+it.each([['既知', 7, '2店・約17人に送ります'], ['未確定', 0, '送る相手の人数を確認できませんでした。']] as const)('一括再送で人数が%sの店を含むときは適切な案内を示す', async (_label, secondCount, expected) => {
  params.value = new URLSearchParams('id=run-retry-multiple')
  hq.retryPreview.mockImplementation(async (_id:string,accountId:string)=>{if(accountId==='a3'&&secondCount===0)throw new Error('確認できません');return {success:true,data:{count:accountId==='a3'?secondCount:10,token:'token-'+accountId}}})
  const target = (id: string, name: string, count: number) => ({ ...check(id, name, 10), status: count > 0 ? 'sent' : 'failed', totalCount: 10, successCount: 0, version: 5, retryableCount: count, stopped: false, broadcastId: 'b-' + id })
@@ -879,6 +879,10 @@ it.each([['既知', 7, '2店・約17人に送ります'], ['未確定', 0, '2店
  fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
  const dialog = await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
  expect(within(dialog).getByText(expected)).toBeTruthy()
+ if (secondCount === 0) {
+  expect(dialog.textContent).not.toContain('人数は送る時に決まります')
+  expect(within(dialog).getByRole('button', { name: 'やり直す' }).hasAttribute('disabled')).toBe(true)
+ }
 })
 
 it('停止していない配信中の店は再送の候補にしない', async () => {
@@ -891,7 +895,7 @@ it('停止していない配信中の店は再送の候補にしない', async (
  expect(screen.queryByRole('button', { name: '名古屋店のその他操作' })).toBeNull()
 })
 
-it('停止した配信の再送人数は確定前として表示する', async () => {
+it('停止した配信で人数を確認できない時は似た文を並べず理由の文だけにする', async () => {
  params.value = new URLSearchParams('id=run-retry-stopped')
  hq.retryPreview.mockRejectedValue(new Error('確認できません'))
  const target = { ...check('a3', '名古屋店', 10), status: 'sending', totalCount: 10, successCount: 0, version: 5, retryableCount: 5, stopped: true, broadcastId: 'b-a3' }
@@ -899,7 +903,9 @@ it('停止した配信の再送人数は確定前として表示する', async (
  render(<HqBroadcastDetail />)
  fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
  const dialog = await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
- expect(within(dialog).getByText('1店・人数は送る時に決まります')).toBeTruthy()
+ expect(within(dialog).getByText('送る相手の人数を確認できませんでした。')).toBeTruthy()
+ expect(dialog.textContent).not.toContain('人数は送る時に決まります')
+ expect(within(dialog).getByRole('button', { name: 'やり直す' }).hasAttribute('disabled')).toBe(true)
 })
 
 it('送信済みの一時失敗は再送人数を表示する', async () => {
@@ -911,6 +917,29 @@ it('送信済みの一時失敗は再送人数を表示する', async () => {
  fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
  const dialog = await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
  expect(within(dialog).getByText('1店・約5人に送ります')).toBeTruthy()
+})
+
+it('送信後の失敗店で再送人数の確認に失敗したときは未確定案内を出さず失敗の文だけにする', async () => {
+ params.value = new URLSearchParams('id=run-retry-preview-error')
+ hq.retryPreview.mockRejectedValue(new Error('500'))
+ const failedStore = { ...check('a3', '名古屋店', 460), status: 'failed', totalCount: 460, successCount: 0, version: 5, retryableCount: 460, stopped: false, broadcastId: 'b-a3', failureReasons: [{ code: 'line_busy', label: 'LINEが混雑しています', count: 460, retryable: true }] }
+ const partialStore = { ...check('a1', '銀座店', 10), status: 'sent', totalCount: 10, successCount: 5, version: 3, retryableCount: 5, stopped: false, broadcastId: 'b-a1' }
+ hq.get.mockResolvedValue({ data: { id: 'run-retry-preview-error', title: '結果の確認', status: 'scheduled', version: 4, scheduledAt: null, targets: [partialStore, failedStore] } })
+ render(<HqBroadcastDetail />)
+
+ fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
+ const bulkDialog = await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
+ expect(within(bulkDialog).getByText('送る相手の人数を確認できませんでした。')).toBeTruthy()
+ expect(bulkDialog.textContent).not.toContain('人数は送る時に決まります')
+ expect(within(bulkDialog).getByRole('button', { name: 'やり直す' }).hasAttribute('disabled')).toBe(true)
+ fireEvent.click(within(bulkDialog).getByRole('button', { name: 'キャンセル' }))
+
+ fireEvent.click(await screen.findByRole('button', { name: '銀座店のその他操作' }))
+ fireEvent.click(await screen.findByRole('menuitem', { name: 'この店にやり直す' }))
+ const singleDialog = await screen.findByRole('dialog', { name: 'この店にやり直します' })
+ expect(within(singleDialog).getByText('送る相手の人数を確認できませんでした。')).toBeTruthy()
+ expect(singleDialog.textContent).not.toContain('人数は送る時に決まります')
+ expect(within(singleDialog).getByRole('button', { name: 'やり直す' }).hasAttribute('disabled')).toBe(true)
 })
 
 it('一覧と人数が違う時は確認APIの人数と対象をそのまま送る', async () => {
@@ -925,16 +954,51 @@ it('一覧と人数が違う時は確認APIの人数と対象をそのまま送�
  await waitFor(()=>expect(hq.retry).toHaveBeenCalledExactlyOnceWith('run-preview-current','a3',5,{count:13,token:'confirmed-token'}))
 })
 
-it('1店でも確認できなければ他の店も送り始めない', async () => {
+it('1店でも確認できなければ他の店も送り始めず理由の文だけにする', async () => {
  params.value=new URLSearchParams('id=run-preview-partial');retryConfirmation.current=undefined;hq.retry.mockReset()
  const target=(id:string)=>({...check(id,id==='a1'?'銀座店':'名古屋店',10),status:'failed',totalCount:0,successCount:0,version:5,retryableCount:5,stopped:false,broadcastId:'b-'+id})
  hq.get.mockResolvedValue({data:{id:'run-preview-partial',title:'結果の確認',status:'completed',version:4,scheduledAt:null,targets:[target('a1'),target('a3')]}})
  hq.retryPreview.mockImplementation(async (_id:string,accountId:string)=>{if(accountId==='a3')throw new Error('通信断');return {success:true,data:{count:10,token:'token-a1'}}})
  render(<HqBroadcastDetail />);fireEvent.click(await screen.findByRole('button',{name:/失敗した店にやり直す/}))
  const dialog=await screen.findByRole('dialog',{name:'失敗した店にやり直します'})
- expect(within(dialog).getByText('2店・人数は送る時に決まります')).toBeTruthy()
+ expect(within(dialog).getByText('送る相手の人数を確認できませんでした。')).toBeTruthy()
+ expect(dialog.textContent).not.toContain('人数は送る時に決まります')
  expect(within(dialog).getByRole('button',{name:'やり直す'}).hasAttribute('disabled')).toBe(true)
  await act(async()=>{await retryConfirmation.current?.()});expect(hq.retry).not.toHaveBeenCalled()
+})
+
+it.each(['single', 'all'] as const)('統括の再送確定を素早く二度押ししても1回しか送らない（%s）', async (mode) => {
+ params.value = new URLSearchParams(`id=run-retry-double-click-${mode}`)
+ retryConfirmation.current = undefined
+ const target = { ...check('a1', '銀座店', 10), status: 'failed', totalCount: 10, successCount: 0, version: 5, retryableCount: 10, stopped: false, broadcastId: 'b-a1' }
+ hq.get.mockResolvedValue({ data: { id: `run-retry-double-click-${mode}`, title: '結果の確認', status: 'completed', version: 4, scheduledAt: null, targets: [target] } })
+ hq.retryPreview.mockResolvedValue({ success: true, data: { count: 10, token: 'token-a1' } })
+ let release: (value: unknown) => void = () => {}
+ hq.retry.mockReset().mockImplementation(() => new Promise(resolve => { release = resolve }))
+ render(<HqBroadcastDetail />)
+ if (mode === 'single') {
+  fireEvent.click(await screen.findByRole('button', { name: '銀座店のその他操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'この店にやり直す' }))
+  await screen.findByRole('dialog', { name: 'この店にやり直します' })
+ } else {
+  fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
+  await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
+ }
+ const confirm = retryConfirmation.current!
+ expect(confirm).toBeTypeOf('function')
+ let first!: unknown
+ let second!: unknown
+ await act(async () => {
+  first = confirm()
+  second = confirm()
+  await Promise.resolve()
+ })
+ expect(hq.retry).toHaveBeenCalledTimes(1)
+ await act(async () => {
+  release({ data: {} })
+  await Promise.all([first, second])
+ })
+ expect(hq.retry).toHaveBeenCalledTimes(1)
 })
 
 it('再送確認中に人数が変わったら同じ版でも送信しない', async () => {
@@ -1186,4 +1250,73 @@ it('失敗した店へまとめてやり直す途中で権限が無くなった�
  await act(async()=>{})
  expect(hq.retry).toHaveBeenCalledTimes(1)
  expect(hq.retry).not.toHaveBeenCalledWith('run-retry-role-lost','a3',5,expect.anything())
+})
+
+it('閲覧のみの担当者が統括配信の詳細を開いたとき、閲覧のみの帯を出し、再送・複製・下書き変更ボタンを隠さず灰色＋理由で拒否する', async () => {
+ const { rememberStaffIdentity, forgetStaffIdentity } = await import('@/lib/staff-identity-state')
+ const { expectPermissionLocked } = await import('@/test-utils/permission-locked-control')
+ const fetchSpy = vi.spyOn(globalThis, 'fetch')
+ role.value = 'viewer'
+ rememberStaffIdentity({ id: 'viewer-hq', name: '閲覧担当', role: 'viewer', readOnly: true } as never)
+ try {
+  params.value = new URLSearchParams('id=run-viewer-sent')
+  const failedStore = { ...check('a3', '名古屋店', 460), status: 'failed', totalCount: 460, successCount: 0, version: 5, retryableCount: 460, stopped: false, broadcastId: 'b-a3' }
+  const sentStore = { ...check('a1', '銀座店', 6120), status: 'sent', totalCount: 6120, successCount: 6120, version: 3, retryableCount: 0, stopped: false, broadcastId: 'b-a1' }
+  hq.get.mockResolvedValue({ data: { id: 'run-viewer-sent', title: '結果の確認', status: 'scheduled', version: 4, scheduledAt: '2026-01-15T02:00:00.000Z', targets: [sentStore, failedStore] } })
+  hq.retryPreview.mockClear()
+  hq.retry.mockClear()
+
+  const view = render(<HqBroadcastDetail />)
+  await screen.findByText('アカウントごとの送った結果')
+  expect(view.container.querySelector('[data-read-only-notice]')?.textContent).toContain('閲覧のみで見ています')
+  expect(screen.getByRole('button', { name: 'CSVで書き出す' }).getAttribute('aria-disabled')).toBeNull()
+
+  for (const label of ['複製して作る', '失敗した店にやり直す', '名古屋店のその他操作']) {
+   await expectPermissionLocked(screen.getByRole('button', { name: label }))
+  }
+  expect(screen.queryByRole('button', { name: '銀座店のその他操作' })).toBeNull()
+  expect(hq.retryPreview).not.toHaveBeenCalled()
+  expect(hq.retry).not.toHaveBeenCalled()
+  expect(screen.queryByRole('dialog')).toBeNull()
+
+  cleanup()
+  params.value = new URLSearchParams('id=run-viewer-draft')
+  hq.get.mockResolvedValue({ data: { id: 'run-viewer-draft', title: '下書き配信', status: 'prepared', version: 1, scheduledAt: null, targets: [check('a1', '銀座店', 100)], input: { messageContent: '本文' } } })
+  const draftView = render(<HqBroadcastDetail />)
+  await screen.findByText('送る前の確かめ')
+  expect(draftView.container.querySelector('[data-read-only-notice]')?.textContent).toContain('閲覧のみで見ています')
+  for (const label of ['取り消す', '下書きを直す', 'テストを送る', '1店に送る']) {
+   await expectPermissionLocked(screen.getByRole('button', { name: label }))
+  }
+ } finally {
+  forgetStaffIdentity()
+  fetchSpy.mockRestore()
+ }
+})
+
+it('統括の再送の窓で人数を確認できない時は見出し左を失敗の印にし、確認できた時は通常の確認印にする', async () => {
+ params.value = new URLSearchParams('id=run-retry-icon')
+ const failedStore = { ...check('a3', '名古屋店', 460), status: 'failed', totalCount: 460, successCount: 0, version: 5, retryableCount: 460, stopped: false, broadcastId: 'b-a3' }
+ const sentStore = { ...check('a1', '銀座店', 6120), status: 'sent', totalCount: 6120, successCount: 6120, version: 3, retryableCount: 0, stopped: false, broadcastId: 'b-a1' }
+ hq.get.mockResolvedValue({ data: { id: 'run-retry-icon', title: '結果の確認', status: 'scheduled', version: 4, scheduledAt: '2026-01-15T02:00:00.000Z', targets: [sentStore, failedStore] } })
+ hq.retryPreview.mockRejectedValueOnce(new Error('preview_failed'))
+
+ render(<HqBroadcastDetail />)
+ fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
+ const failedDialog = await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
+ const failedHeading = within(failedDialog).getByRole('heading', { name: '失敗した店にやり直します' })
+ expect(failedHeading.querySelector('[data-icon-tone="danger"] svg.lucide-triangle-alert')).not.toBeNull()
+ expect(failedHeading.querySelector('svg.lucide-circle-check')).toBeNull()
+ const disabledConfirm = within(failedDialog).getByRole('button', { name: 'やり直す' })
+ expect((disabledConfirm as HTMLButtonElement).disabled || disabledConfirm.getAttribute('aria-disabled') === 'true').toBe(true)
+
+ fireEvent.click(within(failedDialog).getByRole('button', { name: 'キャンセル' }))
+ hq.retryPreview.mockResolvedValueOnce({ success: true, data: { count: 12, token: 'token-a3' } })
+ fireEvent.click(await screen.findByRole('button', { name: /失敗した店にやり直す/ }))
+ const readyDialog = await screen.findByRole('dialog', { name: '失敗した店にやり直します' })
+ const readyHeading = within(readyDialog).getByRole('heading', { name: '失敗した店にやり直します' })
+ expect(readyHeading.querySelector('svg.lucide-circle-check')).not.toBeNull()
+ expect(readyHeading.querySelector('[data-icon-tone="danger"]')).toBeNull()
+ const enabledConfirm = within(readyDialog).getByRole('button', { name: 'やり直す' })
+ expect((enabledConfirm as HTMLButtonElement).disabled).toBe(false)
 })

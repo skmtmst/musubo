@@ -73,5 +73,10 @@
     "filename": "src/v8/inflow-links/use-route-detail.ts",
     "fingerprint": "387965fd9e828a2f",
     "reason": "来た友だちの読み込み失敗は状態を error にし、空の一覧ではなく失敗の知らせと再読み込みを出す。空の配列は表示に使わない。"
+  },
+  {
+    "filename": "src/v8/affiliates/payout-preparation.ts",
+    "fingerprint": "57ad0003cf4a956c",
+    "reason": "振込先が未登録の人の名前を読み直せない時は「対象の名前を読み直せませんでした」と出し、CSV は作らない。"
   }
 ]

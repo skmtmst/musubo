@@ -6,7 +6,7 @@ import { STATUS_LABEL, changeRule, courseTotalText, longDate, zonedParts } from 
 
 /**
  * ③ 受け付けました。予約内容と店名を表示する。
- * 下の帯 (LINEに戻る・予約を変える・取り消す) は呼ぶ側が置く。
+ * 下の帯 (LINEに戻る・予約を変更する・取り消す) は呼ぶ側が置く。
  */
 export default function SeatDone({
   booking,

@@ -40,7 +40,7 @@ function AffiliatesInner({ pendingWrites }: { pendingWrites: Set<string> }) {
   /* ：変える操作は出さない。CSV・検索・絞り込み・明細を見るは使える。 */
   const readonly = !canManageRole(role)
   const narrow = useNarrowViewport()
-  const { selectedAccountId } = useAccount()
+  const { selectedAccountId, selectedAccount } = useAccount()
 
   /*
    * タブ名の横に出す件数（アフィリエイター・案件・成果承認）。開いていないタブの件数も先に取得し、
@@ -77,8 +77,18 @@ function AffiliatesInner({ pendingWrites }: { pendingWrites: Set<string> }) {
   }, [selectedAccountId, setCount])
 
   const shell = useMemo(
-    () => ({ tab, readonly, rolePending: role === null, narrow, accountId: selectedAccountId, counts, setCount, focusAffiliateId }),
-    [tab, readonly, role, narrow, selectedAccountId, counts, setCount, focusAffiliateId],
+    () => ({
+      tab,
+      readonly,
+      rolePending: role === null,
+      narrow,
+      accountId: selectedAccountId,
+      accountName: selectedAccount?.name ?? null,
+      counts,
+      setCount,
+      focusAffiliateId,
+    }),
+    [tab, readonly, role, narrow, selectedAccountId, selectedAccount?.name, counts, setCount, focusAffiliateId],
   )
 
   if (!selectedAccountId) return <ListState kind="empty" title="LINE公式アカウントを選んでください" description="画面上部で選ぶと、このアカウントの成果を確認できます。" />

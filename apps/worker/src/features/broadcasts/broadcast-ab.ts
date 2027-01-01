@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import {DELIVERY_CONSENT_ALLOWED_SQL} from '@line-crm/db/src/friend-delivery-consents.js';
 import {buildSegmentWhere} from '../../services/segment-query.js';
 import {GapError} from '../../services/gap-common.js';
@@ -15,7 +16,7 @@ export async function abAudience(db:D1Database,id:string){
  if(b.target_type==='segment'&&!b.segment_conditions)throw new GapError('AB_SEGMENT_REQUIRED');
  const seg=b.target_type==='segment'?buildSegmentWhere(JSON.parse(b.segment_conditions!)):null;
  const condition=seg?`AND (${seg.sql})`:'AND EXISTS(SELECT 1 FROM friend_tags ft WHERE ft.friend_id=f.id AND ft.tag_id=?)';
- const rows=(await db.prepare(`SELECT f.id FROM friends f WHERE f.line_account_id=? AND f.is_following=1 AND COALESCE(f.is_hidden,0)=0 AND COALESCE(f.line_platform_user_id,'')!='' AND ${DELIVERY_CONSENT_ALLOWED_SQL} ${condition} ORDER BY f.id`).bind(b.line_account_id,...(seg?seg.bindings:[b.target_tag_id])).all<{id:string}>()).results;
+ const rows=(await db.prepare(`SELECT f.id FROM friends f WHERE f.line_account_id=? AND f.is_following=1 AND COALESCE(f.is_hidden,0)=0 AND COALESCE(f.line_platform_user_id,'')!='' AND ${liveCustomerCondition('f')} AND ${DELIVERY_CONSENT_ALLOWED_SQL} ${condition} ORDER BY f.id`).bind(b.line_account_id,...(seg?seg.bindings:[b.target_tag_id])).all<{id:string}>()).results;
  return {account:b.line_account_id,ids:rows.map(x=>x.id)};
 }
 export function splitAb(ids:string[],ratio:number,random=()=>crypto.getRandomValues(new Uint32Array(1))[0]/4294967296){
@@ -30,17 +31,19 @@ export function abWinner(a:{sent:number;clicks:number},b:{sent:number;clicks:num
  const winner=Math.abs(pa-pb)>=.01&&z>=1.959964?(pa>pb?'A':'B'):null;
  return {winner,confidence:z>=2.576?.99:z>=1.959964?.95:0,reason:winner?'winner':'undecided'};
 }
-export async function abStats(db:D1Database,id:string,until=new Date().toISOString()){
+export async function abStats(db:D1Database,id:string,until=new Date().toISOString(),mode:'mock'|'live'='mock'){
+ const table=mode==='live'?'broadcast_ab_live_recipients':'broadcast_ab_recipients';
  const rows=(await db.prepare(`SELECT r.variant_key key,SUM(r.state='sent') sent,SUM(r.state='failed') failed,
- COUNT(DISTINCT CASE WHEN lc.id IS NOT NULL THEN r.friend_id END) clicks
- FROM broadcast_ab_recipients r LEFT JOIN broadcast_tracked_links bl ON bl.broadcast_id=r.broadcast_id
+ COUNT(DISTINCT CASE WHEN r.state='sent' AND lc.id IS NOT NULL THEN r.friend_id END) clicks
+ FROM ${table} r LEFT JOIN broadcast_tracked_links bl ON bl.broadcast_id=r.broadcast_id
  LEFT JOIN link_clicks lc ON lc.tracked_link_id=bl.tracked_link_id AND lc.friend_id=r.friend_id AND julianday(lc.clicked_at)>=julianday(r.sent_at) AND julianday(lc.clicked_at)<=julianday(?)
  WHERE r.broadcast_id=? AND r.variant_key IN('A','B') GROUP BY r.variant_key`).bind(until,id).all<{key:'A'|'B';sent:number;failed:number;clicks:number}>()).results;
  // 同じ受信者が複数リンクを押せるため、配信数の分母はクリック数と別に数える。
- const denominators=(await db.prepare("SELECT variant_key key,SUM(state='sent') sent,SUM(state='failed') failed FROM broadcast_ab_recipients WHERE broadcast_id=? AND variant_key IN('A','B') GROUP BY variant_key").bind(id).all<{key:string;sent:number;failed:number}>()).results;
+ const denominators=(await db.prepare(`SELECT variant_key key,SUM(state='sent') sent,SUM(state='failed') failed FROM ${table} WHERE broadcast_id=? AND variant_key IN('A','B') GROUP BY variant_key`).bind(id).all<{key:string;sent:number;failed:number}>()).results;
  return ['A','B'].map(key=>{const click=rows.find(x=>x.key===key)?.clicks??0,d=denominators.find(x=>x.key===key);return {key,sent:d?.sent??0,failed:d?.failed??0,clicks:click,clickRate:d?.sent?click/d.sent:null,bookings:null,purchases:null,purchaseAmount:null};});
 }
 export async function startAbMock(db:D1Database,id:string,expectedVersion:number,count:number,key:string){
+ if(await db.prepare('SELECT 1 FROM broadcast_ab_live_tests WHERE broadcast_id=?').bind(id).first())throw new GapError('ab_already_started',409);
  const t=await db.prepare('SELECT * FROM broadcast_ab_tests WHERE broadcast_id=?').bind(id).first<AbSettings&{status:string;version:number;start_key:string|null;start_request_json:string|null;start_result_json:string|null}>();if(!t)throw new GapError('ab_not_found',404);
  const request=JSON.stringify({expectedVersion,count});
  if(t.start_key===key){if(t.start_request_json!==request||!t.start_result_json)throw new GapError('idempotency_conflict',409);return JSON.parse(t.start_result_json);}
@@ -72,5 +75,5 @@ export async function decideAbTests(db:D1Database,now=new Date()){
  }
 }
 export async function finishMockRemainder(db:D1Database,id:string,now=new Date()){
- const rs=await db.batch([db.prepare("UPDATE broadcast_ab_tests SET status='finished',remainder_sent_at=?,version=version+1 WHERE broadcast_id=? AND status='decided' AND julianday(remainder_scheduled_at)<=julianday(?) AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND stopped_at IS NULL)").bind(now.toISOString(),id,now.toISOString(),id),db.prepare("UPDATE broadcast_ab_recipients SET state='sent',sent_at=? WHERE broadcast_id=? AND variant_key='R' AND state='pending' AND changes()=1").bind(now.toISOString(),id)]);return !!rs[0].meta.changes;
+ const rs=await db.batch([db.prepare("UPDATE broadcast_ab_tests SET status='finished',remainder_sent_at=?,version=version+1 WHERE broadcast_id=? AND status='decided' AND NOT EXISTS(SELECT 1 FROM broadcast_ab_live_tests WHERE broadcast_id=broadcast_ab_tests.broadcast_id) AND julianday(remainder_scheduled_at)<=julianday(?) AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND stopped_at IS NULL)").bind(now.toISOString(),id,now.toISOString(),id),db.prepare("UPDATE broadcast_ab_recipients SET state='sent',sent_at=? WHERE broadcast_id=? AND variant_key='R' AND state='pending' AND changes()=1").bind(now.toISOString(),id)]);return !!rs[0].meta.changes;
 }

@@ -164,7 +164,7 @@ for (const width of [1152,1440,1920]) test(`policy confirmation and authenticato
 
 
 // The style step shows the six styles as one switch; it only views until 「このスタイルにする」 is pressed.
-const STYLE_CHOICE_ORDER = ['restaurant', 'salon', 'consult', 'lesson', 'standard', 'ec']
+const STYLE_CHOICE_ORDER = ['restaurant', 'salon', 'consult', 'lesson', 'hotel', 'standard', 'ec']
 const styleChoiceButtons = dialog => dialog.getByRole('group', { name: '見るスタイル' }).getByRole('button')
 
 async function expectStyleChoices(dialog) {
@@ -262,7 +262,7 @@ for (const style of STYLE_CHOICE_ORDER) test(`${style} removes retired setup rou
     await expect(page.getByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toHaveCount(0)
     await expect(page.getByRole('dialog', { name: '準備ができました' })).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'ダッシュボード', exact: true, level: 1 })).toBeVisible()
-    if (['restaurant', 'salon', 'consult', 'lesson'].includes(style)) await expect(page.locator(`[data-style-dashboard="${style}"]`)).toBeVisible()
+    if (['restaurant', 'salon', 'consult', 'lesson', 'hotel'].includes(style)) await expect(page.locator(`[data-style-dashboard="${style}"]`)).toBeVisible()
   }
 })
 
@@ -383,12 +383,12 @@ test('legacy Meet consult opens the related friend without treating its ID as a 
   await expect(page).toHaveURL(/\/friends\/detail\?id=friend-1$/)
 })
 
-test('pass summary separates simulation failures and cancellation from unavailable real billing', async ({ page }) => {
+test('pass summary keeps real billing unavailable without counting simulation results', async ({ page }) => {
   await useIndustryFixture(page, 'lesson')
   await page.goto('/booking/menus?tab=passes')
   const card = page.locator('[data-kpi-presentation="band"][data-kpi-density]').filter({ has: page.locator('[data-kpi-label][title="引き落としの失敗"]') })
-  await expect(card).toContainText('実課金は未接続')
-  await expect(card).toContainText('試験：失敗1・正常解約2')
+  await expect(card).toContainText('自動の引き落としは未開始です')
+  await expect(card).not.toContainText('試験')
   await expect(card.locator('[data-kpi-number]')).toHaveText('—')
   for (const width of [1152, 1440, 1920]) {
     await page.setViewportSize({ width, height: 1000 })

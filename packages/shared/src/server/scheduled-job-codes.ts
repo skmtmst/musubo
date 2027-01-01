@@ -1,5 +1,7 @@
 /** Fixed job identifiers shared by the scheduler and structured logger. */
 export const SCHEDULED_JOB_CODES = Object.freeze({
+  'HQ template image cleanup': 'hq_template_image_cleanup',
+  'visit stamp award notifications': 'visit_stamp_award_notifications',
   'restaurant events': 'restaurant_events',
   'customer segments and ranks': 'customer_segments_and_ranks',
   'store comparison snapshots': 'store_comparison_snapshots',
@@ -65,6 +67,7 @@ export const SCHEDULED_JOB_CODES = Object.freeze({
   'support email sync': 'support_email_sync',
   'store mail': 'store_mail',
   'restaurant hold expiry': 'restaurant_hold_expiry',
+  'restaurant delivery intake sync': 'restaurant_delivery_intake_sync',
   'google business resync': 'google_business_resync',
   'friend field reminders': 'friend_field_reminders',
   'action score inactivity': 'action_score_inactivity',

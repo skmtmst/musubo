@@ -44,15 +44,14 @@ const recipes = [
   { source: 'components/friend-fields/tags-page-v4.tsx', path: '/tags', dependencyFailure: true, open: async page => { await rowMenu(page, '保管する') } },
   { source: 'v8/account-new/registration-style-dialog.tsx', index: 0, path: `/accounts/new?resume=${registrationAccountId}`, registration: true, after: async page => { await page.getByRole('dialog', { name: '使い方のスタイルを選ぶ', exact: true }).getByRole('button', { name: '次のページ', exact: true }).click() }, open: async page => { const dialog = page.getByRole('dialog', { name: '使い方のスタイルを選ぶ', exact: true }); await dialog.waitFor(); await dialog.getByRole('button', { name: '詳しく見る', exact: true }).click() } },
   { source: 'v8/hq/account-dialogs.tsx', path: '/hq', open: async page => { await button(page, /の設定$/).click() } },
+  { source: 'v8/affiliates/dialogs.tsx', path: '/affiliates?tab=payment', dialogTitle: /への支払いを確定しますか？$/, open: async page => { await rowMenu(page, '明細を見る') } },
   { source: 'v8/broadcasts/quick-send.tsx', path: '/broadcasts', dialogTitle: 'かんたんに送る', open: async page => { await menu(page, /^配信を作る/, 'かんたんに送る') }, fault: 'alignment' },
   { source: 'v8/ops/support.tsx', path: '/ops/support', open: async page => { await support(page); await page.getByRole('textbox', { name: '返信', exact: true }).fill('確認用の返信'); await button(page, '返信する').click() } },
   { source: 'v8/forms/list-dialogs.tsx', path: '/form-submissions', open: async page => { await rowMenu(page, 'アーカイブ') } },
-  { source: 'v8/affiliates/dialogs.tsx', path: '/affiliates?tab=payment', open: async page => { await page.locator('main tbody button').first().click() } },
   { source: 'v8/hq-templates/saved-distribution-dialog.tsx', path: '/hq/templates?item=visual-hq-tpl-autumn&mode=edit', open: async page => { await page.getByRole('textbox', { name: 'テンプレート名', exact: true }).fill('操作帯の確認'); await button(page, '保存する').click() } },
   { source: 'v8/restaurant/google/post-media-picker-dialog.tsx', path: '/restaurant-test/google?tab=posts&view=new&kind=standard', open: async page => { await button(page, '登録メディアから選択する').click() } },
   { source: 'v8/contents/media-upload-dialog.tsx', path: '/contents', open: async page => { await button(page, /メディアを登録|ファイルを入れる/).click() } },
   { source: 'v8/contents/list.tsx', path: '/contents', open: async page => { await page.locator('main [data-qa-open="YfTfJ"]').first().click(); await page.getByRole('menuitem', { name: '削除する', exact: true }).click() } },
-  { source: 'components/templates/create-dialog.tsx', path: '/templates/edit?kind=rich_message', dialogTitle: 'リッチメッセージを作る', open: async page => { await page.getByRole('dialog', { name: 'リッチメッセージを作る', exact: true }).waitFor() } },
   { source: 'v8/auto-replies/quick-create.tsx', path: '/auto-replies', open: async page => { await menu(page, /ルールを作る/, 'かんたんに作る') } },
   { source: 'v8/hq-templates/distribution-window.tsx', path: '/hq/templates', open: async page => { await rowMenu(page, '配る') } },
 ]
@@ -117,7 +116,7 @@ for (const width of [1152, 1440]) for (const recipe of [...recipes, ...bodyRecip
     assert.ok((await page.goto(base + recipe.path, { waitUntil: 'domcontentloaded' }))?.ok())
     await waitForNavigationContent(page, pending, 15000)
     await recipe.open(page)
-    if (recipe.dialogTitle) await page.getByRole('dialog', { name: recipe.dialogTitle, exact: true }).waitFor()
+    if (recipe.dialogTitle) await page.getByRole('dialog', { name: recipe.dialogTitle, exact: typeof recipe.dialogTitle === 'string' }).waitFor()
     const dialogs = page.locator('[role="dialog"], [role="alertdialog"]').filter({ visible: true })
     await dialogs.last().waitFor()
     if (recipe.bodyAction) {

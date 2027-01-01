@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { canonicalAllergyOptions } from '@line-crm/shared';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { personalDataRetention } from './personal-data-retention.js';
@@ -13,6 +14,7 @@ import {
 import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
+import { TEST_STAFF_FRIENDS_KEY, testFriendsOffDuty, testFriendTakenByOther, testRecipientIds, testSelfFriend, testStaffFriends } from '../services/operator-friend.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { getVersionedAccountSetting, saveVersionedAccountSetting } from '@line-crm/db';
 import {accountCustomerLook, CUSTOMER_LOOK_KEY} from '../services/customer-look.js';
@@ -91,23 +93,41 @@ accountSettings.get('/api/account-settings/test-recipients', async (c) => {
   ).bind(accountId).first<{ value: string; confirmation_revision: number }>();
 
   const friendIds: string[] = row ? JSON.parse(row.value) : [];
+  // 操作している本人の LINE。分からない時は null にし、画面は本人と言い切らない。
+  const staffId = c.get('staff')?.id;
+  const self = staffId ? await testSelfFriend(c.env.DB, staffId, accountId) : null;
+
+  // だれがどの友だちかの組は、登録を変えられる人にだけ返す。
+  const role = c.get('staff')?.role;
+  const staffFriends = role === 'owner' || role === 'admin' ? await testStaffFriends(c.env.DB, accountId) : undefined;
+
+  // 止めた・削除した人と、この店の担当から外れた人の LINE が残っていたら、画面で気づいて外せるようにする。
+  const leftFriendIds = staffFriends ? await testFriendsOffDuty(c.env.DB, accountId, c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID, friendIds) : [];
 
   if (friendIds.length === 0) {
-    return c.json({ success: true, data: [], confirmationRevision: row?.confirmation_revision ?? 0 });
+    return c.json({ success: true, data: [], self, staffFriends, operatorId: staffId ?? null, confirmationRevision: row?.confirmation_revision ?? 0 });
   }
   const placeholders = sqlIdSet(friendIds).sql;
   const friends = await c.env.DB.prepare(
-    `SELECT id, display_name, picture_url FROM friends WHERE id IN (${placeholders})`
-  ).bind(...(friendIds.length ? sqlIdSet(friendIds).binds : [])).all<{ id: string; display_name: string; picture_url: string | null }>();
+    `SELECT id, display_name, picture_url, is_following FROM friends WHERE line_account_id = ? AND id IN (${placeholders}) AND ${liveCustomerCondition('friends')}`
+  ).bind(accountId, ...sqlIdSet(friendIds).binds).all<{ id: string; display_name: string; picture_url: string | null; is_following: number }>();
+  const inOrder = friends.results.sort((a, b) => friendIds.indexOf(a.id) - friendIds.indexOf(b.id));
 
   return c.json({
     success: true,
     confirmationRevision: row?.confirmation_revision ?? 0,
-    data: friends.results.map(f => ({
+    self,
+    staffFriends,
+    leftFriendIds,
+    operatorId: staffId ?? null,
+    // 保存した順のまま返す。読んで書き戻しても、先頭の人が入れ替わらないようにする。
+    data: inOrder.filter((f) => f.is_following).map(f => ({
       id: f.id,
       displayName: f.display_name,
       pictureUrl: f.picture_url,
     })),
+    // 登録したあとでブロックした人。黙って消さず、届かないことを画面で伝えて外せるようにする。
+    unreachable: inOrder.filter((f) => !f.is_following).map((f) => ({ id: f.id, displayName: f.display_name })),
   });
 });
 
@@ -127,7 +147,7 @@ accountSettings.get('/api/account-settings/test-recipient-login-users', async (c
   const result = await c.env.DB.prepare(
     `WITH scope(account_id, tenant_id, default_tenant_id) AS (VALUES (?, ?, ?)),
      candidates AS (
-       SELECT f.id, COALESCE(NULLIF(f.display_name, ''), sm.name) AS display_name,
+       SELECT f.id, sm.id AS staff_id, COALESCE(NULLIF(f.display_name, ''), sm.name) AS display_name,
               f.picture_url, sm.name AS staff_name, sm.created_at AS staff_created_at,
               CASE WHEN f.line_account_id = scope.account_id THEN 1 ELSE 0 END AS same_account,
               ROW_NUMBER() OVER (PARTITION BY sm.id ORDER BY f.line_account_id IS NULL, f.line_account_id, f.id) AS candidate_rank
@@ -151,12 +171,13 @@ accountSettings.get('/api/account-settings/test-recipient-login-users', async (c
                AND scoped.line_account_id = scope.account_id
           ))
      )
-     SELECT id, display_name, picture_url, staff_name, same_account
+     SELECT id, staff_id, display_name, picture_url, staff_name, same_account
        FROM candidates WHERE candidate_rank = 1 ORDER BY same_account DESC, staff_created_at ASC, id ASC`
   ).bind(accountId, tenantId, DEFAULT_TENANT_ID).all<{
     id: string;
     display_name: string | null;
     picture_url: string | null;
+    staff_id: string;
     staff_name: string;
     same_account: number;
   }>();
@@ -167,6 +188,7 @@ accountSettings.get('/api/account-settings/test-recipient-login-users', async (c
       id: row.id,
       displayName: row.display_name || row.staff_name,
       pictureUrl: row.picture_url,
+      staffId: row.staff_id,
       staffName: row.staff_name,
       sameAccount: row.same_account === 1,
     })),
@@ -175,7 +197,7 @@ accountSettings.get('/api/account-settings/test-recipient-login-users', async (c
 
 // PUT /api/account-settings/test-recipients
 accountSettings.put('/api/account-settings/test-recipients', requireRole('owner', 'admin'), inputJsonBoundary({"accountId":["string"],"friendIds":["array"]}), async (c) => {
-  const body = await c.req.json<{ accountId: string; friendIds: string[] }>();
+  const body = await c.req.json<{ accountId: string; friendIds: string[]; staffFriend?: { staffId: string; friendId: string }; expectedConfirmationRevision?: number }>();
   if (!body.accountId) return fail(c, 400, 'ACCOUNT_ID_REQUIRED', {}, ["accountId"]);
   if (!Array.isArray(body.friendIds)) {
     return inputError(c, { success: false, error: 'friendIds must be an array' }, 400, ["friendIds"]);
@@ -194,24 +216,54 @@ accountSettings.put('/api/account-settings/test-recipients', requireRole('owner'
   if (uniqueFriendIds.length > 0) {
     const placeholders = sqlIdSet(uniqueFriendIds).sql;
     const matchingFriends = await c.env.DB.prepare(
-      `SELECT id FROM friends WHERE line_account_id = ? AND id IN (${placeholders})`
-    ).bind(body.accountId, ...(uniqueFriendIds.length ? sqlIdSet(uniqueFriendIds).binds : [])).all<{ id: string }>();
+      `SELECT id, is_following FROM friends WHERE line_account_id = ? AND id IN (${placeholders}) AND ${liveCustomerCondition('friends')}`
+    ).bind(body.accountId, ...(uniqueFriendIds.length ? sqlIdSet(uniqueFriendIds).binds : [])).all<{ id: string; is_following: number }>();
     if (matchingFriends.results.length !== uniqueFriendIds.length) {
       return inputError(c, { success: false, error: 'One or more friendIds are invalid for this account' }, 400, ["accountId","friendIds"]);
+    }
+    // 前から入っている人は、外す操作のじゃまをしないようにそのまま通す。
+    const registered = new Set(await testRecipientIds(c.env.DB, body.accountId));
+    if (matchingFriends.results.some((friend) => !friend.is_following && !registered.has(friend.id))) {
+      return inputError(c, { success: false, error: 'この友だちはLINEをブロックしているため、テストが届きません。ほかの友だちを選んでください' }, 400, ["friendIds"]);
+    }
+  }
+
+  const expected = body.expectedConfirmationRevision ?? null;
+  if (expected !== null && !Number.isInteger(expected)) return inputError(c, { success: false, error: 'expectedConfirmationRevision must be an integer' }, 400, ["expectedConfirmationRevision"]);
+  const staffFriend = body.staffFriend;
+  if (staffFriend !== undefined) {
+    if (typeof staffFriend?.staffId !== 'string' || !uniqueFriendIds.includes(staffFriend.friendId)) {
+      return inputError(c, { success: false, error: 'だれの LINE かを確かめられませんでした。選び直してください' }, 400, ["staffFriend"]);
+    }
+    const owner = await c.env.DB.prepare(`SELECT 1 FROM staff_members WHERE id = ? AND is_active = 1 AND COALESCE(tenant_id, ?) = ?`)
+      .bind(staffFriend.staffId, DEFAULT_TENANT_ID, c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID).first();
+    if (!owner) return inputError(c, { success: false, error: 'ユーザーが見つかりません。一覧を読み直してください' }, 400, ["staffFriend"]);
+    if (await testFriendTakenByOther(c.env.DB, body.accountId, await testRecipientIds(c.env.DB, body.accountId), staffFriend, c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID)) {
+      return inputError(c, { success: false, error: 'このLINEは、ほかの人のものとして登録されています。本人のLINEを選んでください' }, 400, ["staffFriend"]);
     }
   }
 
   const id = crypto.randomUUID();
   const now = japanCalendar().toISOString().replace('Z', '+09:00');
 
-  await c.env.DB.prepare(
+  const saved = await c.env.DB.prepare(
     `INSERT INTO account_settings (id, line_account_id, key, value, created_at, updated_at)
      VALUES (?, ?, 'test_recipients', ?, ?, ?)
-     ON CONFLICT (line_account_id, key) DO UPDATE SET value = ?, updated_at = ?, confirmation_revision = confirmation_revision + 1`
-  ).bind(
-    id, body.accountId, JSON.stringify(body.friendIds), now, now,
-    JSON.stringify(body.friendIds), now,
-  ).run();
+     ON CONFLICT (line_account_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, confirmation_revision = confirmation_revision + 1
+      WHERE ? IS NULL OR confirmation_revision = ?`
+  ).bind(id, body.accountId, JSON.stringify(uniqueFriendIds), now, now, expected, expected).run();
+  if (expected !== null && saved.meta?.changes === 0) {
+    return c.json({ success: false, error: 'ほかの人がテスト送信先を変えました。読み直してから、もう一度お試しください', code: 'VERSION_CONFLICT' }, 409);
+  }
+
+  // だれの LINE かの組は、テスト送信先に入っている人の分だけを残す。
+  const pairs = uniqueFriendIds.length === 0 ? {} : Object.fromEntries(Object.entries(await testStaffFriends(c.env.DB, body.accountId)).filter(([, friendId]) => uniqueFriendIds.includes(friendId) && friendId !== staffFriend?.friendId));
+  if (staffFriend) pairs[staffFriend.staffId] = staffFriend.friendId;
+  await c.env.DB.prepare(
+    `INSERT INTO account_settings (id, line_account_id, key, value, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (line_account_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  ).bind(crypto.randomUUID(), body.accountId, TEST_STAFF_FRIENDS_KEY, JSON.stringify(pairs), now, now).run();
 
   return c.json({ success: true });
 });

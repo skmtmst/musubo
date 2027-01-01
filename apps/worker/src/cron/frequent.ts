@@ -61,6 +61,10 @@ export async function runFrequentHeavyJobs(
 
   const defaultLineClient = new LineClient(env.LINE_CHANNEL_ACCESS_TOKEN);
   const jobs: ScheduledJob[] = [
+    { name: 'billing invoice sync', run: async () => {
+      const { syncBillingInvoicePeriodsIfNeeded } = await import('../services/billing-invoices-sync.js');
+      await syncBillingInvoicePeriodsIfNeeded(env, new Date(event.scheduledTime));
+    } },
     ...(env.DEPLOY_ENV==='staging'&&env.BOOKING_STRIPE_TEST_ENABLED==='true'?[{name:'booking stripe test schedule',run:async()=>{
       const {scheduleStripeTestCharges}=await import('../features/booking/stripe-test/index.js');await scheduleStripeTestCharges(env.DB,new Date(event.scheduledTime));
       const {drainStripeTestReceipts}=await import('../features/booking/stripe-test/index.js');await drainStripeTestReceipts(env.DB);
@@ -101,6 +105,15 @@ export async function runFrequentHeavyJobs(
         if (result.processed + result.failed > 0) {
           logger.log("ec_event_retry");
         }
+      },
+    },
+    {
+      // Shopify の注文の知らせと利用料。受けた直後に送れなかった物だけを回収する。
+      name: 'shopping events',
+      run: async () => {
+        const { runShoppingEvents } = await import('../features/shopping/index.js');
+        const result = await runShoppingEvents(env, { now: event.scheduledTime });
+        if (result.done + result.failed > 0) logger.log('shopping_events');
       },
     },
     {

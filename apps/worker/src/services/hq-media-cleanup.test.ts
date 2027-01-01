@@ -21,10 +21,10 @@ async function runHqMediaCleanupJob(db:D1Database,images:R2Bucket,id:string,date
   }
   throw new Error('cleanup progress did not finish');
 }
-function seed(id='original',key=`private/hq-media/purge-a/${id}.png`){
+function seed(id='original',key=`private/hq-media/purge-a/${id}.png`,tenantId='purge-a'){
   t.raw.prepare("INSERT INTO media(id,kind,filename,mime_type,size_bytes,r2_key) VALUES(?,'image','fixture.png','image/png',1,?)").run(id,key);
-  t.raw.prepare("INSERT INTO hq_media(id,tenant_id,media_id,source) VALUES(?,'purge-a',?,'upload')").run(`hqm-${id}`,id);
-  t.raw.prepare("INSERT INTO hq_media_trash(hq_media_id,tenant_id,deleted_at,reason) VALUES(?,'purge-a','2030-01-01','manual')").run(`hqm-${id}`);
+  t.raw.prepare("INSERT INTO hq_media(id,tenant_id,media_id,source) VALUES(?,?,?,'upload')").run(`hqm-${id}`,tenantId,id);
+  t.raw.prepare("INSERT INTO hq_media_trash(hq_media_id,tenant_id,deleted_at,reason) VALUES(?,?,'2030-01-01','manual')").run(`hqm-${id}`,tenantId);
   objects.set(key,'fixture');return key;
 }
 async function enqueue(id='original',kind:'media'|'publication'|'version'='media',keys?:string[]){
@@ -187,4 +187,82 @@ it.each([['job',0],['job',1],['discovery',0],['discovery',1]] as const)('終了�
   expect(t.raw.prepare("SELECT attempts FROM hq_media_cleanup_jobs WHERE tenant_id='purge-b'").get()).toMatchObject({attempts:1});
   if(mode==='job') expect(t.raw.prepare("SELECT attempts FROM hq_media_cleanup_jobs WHERE tenant_id='purge-a'").get()).toMatchObject({attempts:0});
   else expect(t.raw.prepare("SELECT id FROM hq_media_cleanup_jobs WHERE tenant_id='purge-a'").get()).toBeUndefined();
+});
+
+it('消し終えた印が残ったまま契約に戻った統括では片付けを止めず、消し終えた統括では止める（全消去と同じ式）',async()=>{
+  // 運営の免除に切り替えて印だけ残った統括。全消去はもう走らないので、本部のメディアの片付けを進める。
+  t.raw.exec("UPDATE tenants SET plan_status='exempt',data_purged_at='2030-01-01T09:00:00.000+09:00' WHERE id='purge-a'");
+  const key=seed();
+  expect(await runHqMediaCleanupJob(t.db,bucket,await enqueue(),now)).toBe('done');
+  expect(objects.has(key)).toBe(false);
+  // 解約して消し終えた統括。残りは全消去の片付けに任せ、片付けの予定も作らない。
+  t.raw.exec("UPDATE tenants SET plan_status='canceled' WHERE id='purge-a'");
+  const kept=seed('second');
+  const id=await enqueue('second');
+  expect(t.raw.prepare('SELECT COUNT(*) AS n FROM hq_media_cleanup_jobs WHERE id=?').get(id)).toEqual({n:0});
+  expect(await runHqMediaCleanupJob(t.db,bucket,id,now)).toBe('held');
+  expect(objects.has(kept)).toBe(true);
+});
+
+it.each(['exempt','canceled','trialing'])('musubo終了の素材は許可なしで独立清掃しない: %s',async status=>{
+  const key=seed();const id=await enqueue();
+  t.raw.prepare("UPDATE tenants SET plan_status=? WHERE id='purge-a'").run(status);
+  t.raw.exec(`INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+    VALUES('purge-a','{}','month','ended','2029-01-01','2029-01-01');
+    UPDATE tenants SET retention_anchor_at='2030-02-01',purge_requested_at=NULL WHERE id='purge-a'`);
+  expect(await runHqMediaCleanupJob(t.db,bucket,id,now)).toBe('held');
+  expect(objects.has(key)).toBe(true);expect(bucket.delete).not.toHaveBeenCalled();
+  expect(t.raw.prepare("SELECT id FROM media WHERE id='original'").get()).toBeDefined();
+});
+
+it('明示許可があればmusubo終了後の素材も独立清掃できる',async()=>{
+  const key=seed();const id=await enqueue();
+  t.raw.exec(`INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+    VALUES('purge-a','{}','month','ended','2029-01-01','2029-01-01');
+    UPDATE tenants SET retention_anchor_at='2030-02-01' WHERE id='purge-a'`);
+  let result;
+  for(let i=0;i<100;i++){
+    result=await runCleanupStep(t.db,bucket,id,now,undefined,true);
+    if(result!=='continued')break;
+  }
+  expect(result).toBe('done');expect(objects.has(key)).toBe(false);
+});
+
+it('再開手続き中の素材は許可ありでも独立清掃しない',async()=>{
+  const key=seed();const id=await enqueue();
+  t.raw.exec(`INSERT INTO line_accounts(id,tenant_id,channel_id,name,channel_access_token,channel_secret) VALUES('pending-line','purge-a','pending','LINE','token','secret');
+    INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,resumption_requested_at,created_at,updated_at,resumption_consented_at,resumption_offer_json,resumption_line_account_id,resumption_friend_count,resumption_friend_measured_on)
+    VALUES('purge-a','{}','month','ended','2029-02-01','2029-01-01','2029-01-01','2029-02-01','{}','pending-line',0,'2029-02-01');
+    UPDATE tenants SET retention_anchor_at='2029-01-01',purge_requested_at='2029-01-01' WHERE id='purge-a'`);
+  expect(await runCleanupStep(t.db,bucket,id,now,undefined,true)).toBe('held');
+  expect(objects.has(key)).toBe(true);expect(bucket.delete).not.toHaveBeenCalled();
+});
+
+it.each(['active','past_due'])('旧プランが現役なら日常の素材清掃は続ける: %s',async status=>{
+  const key=seed();const id=await enqueue();
+  t.raw.prepare("UPDATE tenants SET plan_status=? WHERE id='purge-a'").run(status);
+  t.raw.exec(`INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,created_at,updated_at)
+    VALUES('purge-a','{}','month','ended','2029-01-01','2029-01-01')`);
+  expect(await runHqMediaCleanupJob(t.db,bucket,id,now)).toBe('done');
+  expect(objects.has(key)).toBe(false);
+});
+it.each(['due','discover'])('素材候補から再開手続き中の会社を除き次の会社を進める: %s',async path=>{
+  const pendingKey=seed();
+  if(path==='due')await enqueue();
+  const readyKey=seed('next','private/hq-media/purge-b/next.png','purge-b');
+  t.raw.exec(`INSERT INTO line_accounts(id,tenant_id,channel_id,name,channel_access_token,channel_secret) VALUES('pending-line','purge-a','pending','LINE','token','secret');
+    INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,billing_interval,status,resumption_requested_at,created_at,updated_at,resumption_consented_at,resumption_offer_json,resumption_line_account_id,resumption_friend_count,resumption_friend_measured_on)
+    VALUES('purge-a','{}','month','ended','2029-02-01','2029-01-01','2029-01-01','2029-02-01','{}','pending-line',0,'2029-02-01')`);
+  if(path==='due')await enqueueHqMediaCleanup(t.db,{tenantId:'purge-b',mediaId:'next',kind:'media',subjectId:'hqm-next',keys:[readyKey]});
+  const date=path==='due'?new Date(now.getTime()+300_000):now;
+  let finished=false;
+  for(let step=0;step<100;step++){
+    const result=await runHqMediaMaintenance({DB:t.db,IMAGES:bucket,TENANT_PERSONAL_DATA_PURGE_ENABLED:'true'},{now:date});
+    if(result.done){finished=true;break;}
+  }
+  expect(finished).toBe(true);
+  await runHqMediaMaintenance({DB:t.db,IMAGES:bucket,TENANT_PERSONAL_DATA_PURGE_ENABLED:'true'},{now:date});
+  expect(objects.has(pendingKey)).toBe(true);expect(objects.has(readyKey)).toBe(false);
+  expect(t.raw.prepare("SELECT attempts FROM hq_media_cleanup_jobs WHERE tenant_id='purge-a'").all())
+    .toEqual(path==='due'?[{attempts:0}]:[]);
 });

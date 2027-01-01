@@ -48,6 +48,8 @@ interface ConfirmDialogBaseProps {
   titleIcon?: ReactNode | false
   /** 題と説明の左に置く、淡い色の丸に置く線のアイコン。 */
   headerIcon?: ReactNode
+  /** 窓全体の役割や確認ボタンは変えず、題の左の印だけを注意・失敗の色にする。 */
+  headerIconTone?: 'warning' | 'danger'
   /** 実行ボタンの中、文字の左に置く絵。 */
   confirmIcon?: ReactNode
   /** この確認画面に対応するPencilの実Node。 */
@@ -124,6 +126,7 @@ export default function ConfirmDialog({
   children,
   titleIcon,
   headerIcon,
+  headerIconTone,
   confirmIcon,
   designNode,
   designHeaderPadding,
@@ -251,7 +254,7 @@ export default function ConfirmDialog({
    */
   const shownTitleIcon = titleIcon === false ? undefined : titleIcon ?? (primaryAction === 'cancel'
     ? undefined
-    : destructive
+    : destructive || headerIconTone === 'danger' || headerIconTone === 'warning'
       ? <TriangleAlert size={20} />
       : <CircleCheck size={20} />)
   const shownConfirmIcon = confirmIcon ?? (destructive ? <Trash2 size={16} /> : undefined)
@@ -282,6 +285,7 @@ export default function ConfirmDialog({
       primaryAction={primaryAction}
       titleIcon={titleIcon !== undefined ? shownTitleIcon : undefined}
       headerIcon={headerIcon ?? (titleIcon === undefined ? shownTitleIcon ?? false : false)}
+      headerIconTone={headerIconTone}
       confirmIcon={shownConfirmIcon}
       designNode={designNode}
       designHeaderPadding={designHeaderPadding}

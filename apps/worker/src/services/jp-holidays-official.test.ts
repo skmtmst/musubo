@@ -1,18 +1,18 @@
 /**
  * 祝日法の規則から計算した日付が、内閣府の公開表と一致することを確かめる。
- * 2024〜2026年は共有の CSV 写しの全日、2027年は令和9年の17日を使う。
+ * 2024〜2027年は共有の CSV 写しの全日、2027年は令和9年の17日を使う。
  * 出典: https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html （2026-09-28取得）
  */
 import { describe, expect, it } from 'vitest';
 import { isJapaneseHoliday } from '@line-crm/shared';
-import { holidaysOfYear } from './jp-holidays.js';
+import { holidaysOfYear, upcomingHolidays } from './jp-holidays.js';
 
 const datesOf = (year: number): Set<string> =>
   new Set(holidaysOfYear(year).map((h) => h.date));
 
 describe('R253 計算の祝日は内閣府の公開表と一致する', () => {
-  it('2024〜2026年は共有の祝日表（内閣府CSVの写し）と全日一致する', () => {
-    for (let year = 2024; year <= 2026; year++) {
+  it('2024〜2027年は共有の祝日表（内閣府CSVの写し）と全日一致する', () => {
+    for (let year = 2024; year <= 2027; year++) {
       const computed = datesOf(year);
       const day = new Date(Date.UTC(year, 0, 1));
       while (day.getUTCFullYear() === year) {
@@ -52,5 +52,15 @@ describe('R253 計算の祝日は内閣府の公開表と一致する', () => {
     // 9/20（祝）・9/23（祝）に挟まれるが、前後どちらかが平日のため休日にならない。
     expect(computed.has('2027-09-21')).toBe(false);
     expect(computed.has('2027-09-22')).toBe(false);
+  });
+});
+
+describe('祝日の期間指定', () => {
+  it.each([['2026-12-31', 366, '2028-01-01'], ['2028-01-01', 366, '2029-01-01'], ['2027-04-01', 30, '2027-05-01']] as const)('%sから%d日以内のすべての年を含む', (from, days, to) => {
+    const expected = [];
+    for (let year = Number(from.slice(0, 4)); year <= Number(to.slice(0, 4)); year++) {
+      expected.push(...holidaysOfYear(year).filter(h => h.date >= from && h.date <= to));
+    }
+    expect(upcomingHolidays(from, days)).toEqual(expected);
   });
 });

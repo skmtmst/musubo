@@ -64,7 +64,8 @@ export default function scanDetailSurfaces() {
             // overflow/clip-pathで切れたり別の要素に覆われたりしていないことを四隅と中央で測る。
             const inset = Math.min(5, box.width / 4, box.height / 4)
             const points = [[box.left + inset, box.top + inset], [box.right - inset, box.top + inset], [box.left + inset, box.bottom - inset], [box.right - inset, box.bottom - inset], [(box.left + box.right) / 2, (box.top + box.bottom) / 2]]
-            if (button.scrollWidth > button.clientWidth + 1 || button.scrollHeight > button.clientHeight + 1 || points.some(([x, y]) => !button.contains(document.elementFromPoint(x, y)))) fail('detail-footer-clipped', button.textContent)
+            const covering = points.map(([x, y]) => document.elementFromPoint(x, y)).filter(element => !button.contains(element))
+            if (button.scrollWidth > button.clientWidth + 1 || button.scrollHeight > button.clientHeight + 1 || covering.length) fail('detail-footer-clipped', { button: button.textContent, coveredBy: [...new Set(covering.map(element => element?.closest('[data-musubot]') ? '案内役' : element?.tagName ?? '画面の外'))] })
           }
         } else {
           for (let i = 1; i < bounds.length; i++) if (bounds[i].left < bounds[i - 1].right - 1) fail('detail-footer-overlap', buttons.map(button => button.textContent))

@@ -381,7 +381,7 @@ describe('条件木と分岐条件の参照所有者・空ID検査（保存・�
 
     const scheduleRes = await api('/api/broadcasts/bc-stale-limit', 'PUT', {
       expectedVersion: 1,
-      scheduledAt: '2027-01-10T10:00:00.000Z',
+      scheduledAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
       confirmedRecipientCount: 1,
     });
     expect(scheduleRes.status).toBe(422);

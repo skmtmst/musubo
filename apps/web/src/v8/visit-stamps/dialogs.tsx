@@ -22,7 +22,7 @@ import { EntityMultiPickerDialog } from '@/components/shared/entity-picker'
 import EntityRemoteField from '@/components/shared/entity-remote-field'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import EditorSurface from '@/components/shared/editor-surface'
-import { withHonorific } from '@line-crm/shared'
+import { friendHonorific as withHonorific } from './display'
 
 /*
  * 来店スタンプ（V8 w4SBbv）の小窓。絵に窓は無いので、共通の Dialog に欄を並べるだけにする。

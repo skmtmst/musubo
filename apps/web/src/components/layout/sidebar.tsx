@@ -15,6 +15,7 @@ import { ShellStaleStyleNotice } from '@/components/shared/stale-style-notice'
 import { defaultTitleForPath } from '@/components/shell/app-top-bar'
 import { usePageChrome } from '@/components/shell/page-chrome'
 import { useAccount } from '@/contexts/account-context'
+import { useLineDeliveryOn } from '@/lib/use-line-delivery-on'
 import { useAccountStyle } from '@/hooks/use-account-style'
 import { styleMenuItemVisible, styleMenuLabel } from './style-menu'
 import { allowFeatureNavigation, featureGateVisibility, usePreparingDialog } from './sidebar-feature-gate'
@@ -355,6 +356,7 @@ export default function Sidebar({
   // 区分の中の並びを当ててから、区分そのものの並びを当てる。
   const currentVisibility = visibilityAccountId === selectedAccountId ? featureVisibility : null
   const restaurantStyle = accountStyle.status === 'ready' && accountStyle.data?.style === 'restaurant'
+  const lineDeliveryOn = useLineDeliveryOn(selectedAccountId, restaurantStyle)
   const storeSections = restaurantStyle
     ? restaurantMenuSections(orderedMenuSections(null), itemOrder)
     : generalMenuSections(orderedMenuSections(itemOrder))
@@ -382,8 +384,8 @@ export default function Sidebar({
          */
 
         if (isHq) return true
-        // デリバリー受注はまだ使わない。左メニューにも機能設定にも出さない。
-        if (item.id === PREPARING_MENU_ITEM_ID) return false
+        // デリバリー受注は、Uber Direct をつないだ店にだけ出す。
+        if (item.id === PREPARING_MENU_ITEM_ID && !(restaurantStyle && lineDeliveryOn)) return false
         if (restaurantStyle && restaurantHiddenItemIds.includes(item.id)) return false
         const savedSettings = explicitSettings?.accountId === selectedAccountId ? explicitSettings.value : canManageRole(staffRole) ? false : null
         if (!styleMenuItemVisible(item, accountStyle.data?.style ?? null, savedSettings, accountStyle.data?.styleSelected === true)) return false
@@ -398,7 +400,7 @@ export default function Sidebar({
         const permissionKey = item.permissionKey ?? item.href
         if (staffReadRole === 'staff' && !canManageRole(staffReadRole) && (!item.required || item.staffPermissionApplies) && !staffPermissions.includes(permissionKey) && !staffViewPermissions.includes(permissionKey)) return false
         const gated = featureGateVisibility(item); if (gated !== undefined) return gated
-        const featureKey = SIDEBAR_FEATURE_BY_HREF[item.href]
+        const featureKey = SIDEBAR_FEATURE_BY_HREF[item.href] ?? item.featureKey
         if (!featureKey) return true
         if (!currentVisibility || currentVisibility[featureKey] !== true) return false
         if (section.id === 'specialized' && featureKey === 'ec_commerce' && currentVisibility.specialized_ec_commerce !== true) return false
@@ -886,7 +888,7 @@ export default function Sidebar({
                   }`}
                 >
                   <span className="shrink-0">{(() => {
-                    const V8Icon = V8_NAV_ICONS[item.id]
+                    const V8Icon = (restaurantStyle && item.id === 'booking-menus' ? V8_NAV_ICONS.events : undefined) ?? V8_NAV_ICONS[item.id]
                     return V8Icon ? <V8Icon className={styles.v8NavIcon} aria-hidden="true" /> : <NavIcon className={styles.v8NavIcon} d={item.iconV8 ? item.iconV8 : item.icon} />
                   })()}</span>
                   <span className={`${styles.itemLabel} min-w-0 flex-1 truncate`}>{visibleLabel}</span>

@@ -49,6 +49,7 @@ vi.mock('@/lib/api', async (orig) => {
         cancelReservation: fx.cancelReservation,
         delete: fx.del,
       },
+      accountSettings: { ...actual.api.accountSettings, getTestRecipients: async () => ({ success: true, confirmationRevision: 0, operatorId: 'staff-1', self: { id: 'me', displayName: '見本の自分', pictureUrl: null }, data: [] }) },
       tags: { ...actual.api.tags, list: async () => ({ success: true, data: [] }) },
       scenarios: { ...actual.api.scenarios, list: async () => ({ success: true, data: [] }) },
       staff: { ...actual.api.staff, me: async () => ({ success: true, data: { role: fx.role } }) },
@@ -116,7 +117,8 @@ describe('一斉配信の予約完了画面の振る舞い', () => {
     // テスト送信
     const testBtn = screen.getByRole('button', { name: /テストを送る/ })
     fireEvent.click(testBtn)
-    await waitFor(() => expect(fx.testSend).toHaveBeenCalledWith('bc-1'))
+    fireEvent.click(await screen.findByRole('button', { name: '自分に送る' }))
+    await waitFor(() => expect(fx.testSend).toHaveBeenCalledWith('bc-1', ['me']))
 
     // 複製
     const dupBtn = screen.getByRole('button', { name: /複製して別の配信を作る/ })
@@ -147,5 +149,6 @@ it('予約完了後のテストでも共通情報の不足理由を表示する'
   render(React.createElement(PageChromeProvider, null, React.createElement(ReservedPage)))
   await screen.findByRole('heading', {name:'秋のお知らせ'})
   fireEvent.click(screen.getByRole('button', {name:/テストを送る/}))
+  fireEvent.click(await screen.findByRole('button', { name: '自分に送る' }))
   expect(await screen.findByText(message)).toBeTruthy()
 })

@@ -36,7 +36,8 @@ beforeEach(() => {
   raw.exec(`
     CREATE TABLE tenants(id TEXT PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
       plan_key TEXT, plan_status TEXT NOT NULL DEFAULT 'exempt', trial_ends_at TEXT, plan_updated_at TEXT,
-      stripe_customer_id TEXT, stripe_subscription_id TEXT, signup_device_marker TEXT, created_at TEXT, updated_at TEXT);
+      stripe_customer_id TEXT, stripe_subscription_id TEXT, signup_device_marker TEXT, created_at TEXT, updated_at TEXT,
+      retention_anchor_at TEXT, purge_requested_at TEXT, data_purged_at TEXT);
     CREATE TABLE line_accounts(id TEXT PRIMARY KEY, name TEXT NOT NULL, tenant_id TEXT,
       is_active INTEGER NOT NULL DEFAULT 1, archived_at TEXT, created_at TEXT);
     CREATE TABLE friends(id TEXT PRIMARY KEY, line_account_id TEXT, is_following INTEGER NOT NULL);
@@ -111,6 +112,21 @@ describe('今ある統括を新料金へ移す', () => {
     expect(await getMusuboTenantBilling(db, 'tenant-other')).toBeNull();
     // 切り替えた後のLINEの追加は、新料金の「支払いの確認が要る」扱いになる。
     expect(await musuboLineConnectionAllowed(db, 'tenant-shed')).toBe('requires_payment');
+  });
+
+  it('顧客データを消し終えた統括を移すと、削除の予定と消し終えた印を空にして契約中に戻す', async () => {
+    raw.prepare(`UPDATE tenants SET plan_status='canceled',retention_anchor_at='2026-08-01T00:00:00+09:00',
+      purge_requested_at='2026-09-01T00:00:00+09:00',data_purged_at='2026-11-01T00:00:00+09:00' WHERE id IN ('tenant-shed','tenant-other')`).run();
+    addLine('line-1', 'tenant-shed', { friends: 1 });
+    const result = await switchExistingTenantToMusubo(db, {
+      tenantId: 'tenant-shed', snapshot, interval: 'month', now: NOW, expectedLineIds: ['line-1'],
+    });
+    expect(result.ok).toBe(true);
+    expect(raw.prepare(`SELECT plan_status,retention_anchor_at,purge_requested_at,data_purged_at FROM tenants WHERE id='tenant-shed'`).get())
+      .toEqual({ plan_status: 'exempt', retention_anchor_at: null, purge_requested_at: null, data_purged_at: null });
+    // ほかの統括の印は変えない。
+    expect(raw.prepare(`SELECT data_purged_at FROM tenants WHERE id='tenant-other'`).get())
+      .toEqual({ data_purged_at: '2026-11-01T00:00:00+09:00' });
   });
 
   it('統括の指定が無いLINE（最初の統括のもの）も、その統括の分として数える', async () => {

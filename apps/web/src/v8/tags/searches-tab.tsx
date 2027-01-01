@@ -101,9 +101,8 @@ export function usageSummary(usedIn: SavedSearch['usedIn']): string {
 
 /** 更新（「Kenta・8月20日」）。 */
 function updatedText(search: SavedSearch): string {
-  const who = search.updatedBy ?? search.createdBy ?? emptyValue('unknown')
   const day = formatDay(search.updatedAt ?? search.createdAt).replace(/（.）$/, '')
-  return `${who}・${day}`
+  return day
 }
 
 export default function SearchesTab({ accountId, canEdit, explanation = false }: { accountId: string | null; canEdit: boolean; explanation?: boolean }) {
@@ -406,7 +405,7 @@ export default function SearchesTab({ accountId, canEdit, explanation = false }:
   const sharedCount = items.filter((item) => item.isShared).length
   const kpiLoading = Boolean(accountId) && !loaded && !loadError && !forbidden
   const kpiError = Boolean(loadError)
-  const kpiUnavailableDetail = forbidden ? '権限がありません' : kpiError ? '読み込めませんでした' : kpiLoading ? '読み込んでいます' : null
+  const kpiUnavailableDetail = forbidden ? '権限がありません' : kpiError ? '読み込めませんでした' : null
   const kpiCards = [
     { title: '保存した条件', icon: Bookmark, value: forbidden || kpiError ? null : kpis.total, unit: '件', detail: kpiUnavailableDetail ?? (ready ? `自分 ${items.length - sharedCount}・共有 ${sharedCount}` : emptyValue('unknown')) },
     { title: '配信で使っている', icon: Send, value: forbidden || kpiError ? null : kpis.usedInBroadcasts, unit: '件', detail: kpiUnavailableDetail ?? '一斉配信・自動処理' },

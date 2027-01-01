@@ -33,6 +33,8 @@ vi.mock('next/navigation', async () => {
 })
 vi.mock('@/lib/visit-stamps-api', () => ({
   visitStampsApi: {
+    notificationSettings: vi.fn(async () => ({ success: true, data: { version: 0, enabled: false, enabledAt: null, consumesMessages: 1, preview: { normal: '通常の見本', reward: '特典の見本' } } })),
+    saveNotificationSettings: vi.fn(),
     storefrontQr: vi.fn(async () => ({ success: true, data: null })),
     cards: fx.cards, save: fx.save, create: fx.create, paperRequests: fx.paperRequests, reviewPaper: fx.reviewPaper,
     wallet: fx.wallet, grant: fx.grant, reverse: fx.reverse, setPin: fx.setPin, pins: fx.pins, current: fx.current, revoke: fx.revoke, entries: fx.entries, paperPhoto: fx.paperPhoto,
@@ -51,6 +53,10 @@ import { reloadPage } from './unsettled-notice'
 import { forgetHeldStampOperationsInMemory } from './held-operation-memory'
 import { forgetAllCardCreateKeys, forgetUnsettledWrites } from './unsettled-writes'
 import { notifyToast } from '@/components/shared/toast'
+
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
 
 const card = {
   id: 'card-1', name: '然 来店スタンプカード', accountIds: ['acc-1'], active: true, version: 3, expectedVersion: 3,

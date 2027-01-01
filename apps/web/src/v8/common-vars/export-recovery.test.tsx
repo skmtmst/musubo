@@ -44,7 +44,7 @@ describe('共通情報CSVの本人確認と失敗からのやり直し',()=>{
  it('ダウンロードは別の本人確認で行いAPIのURLを直接開かない',async()=>{
   calls.list.mockResolvedValue({success:true,data:[ready]});calls.download.mockRejectedValueOnce(new ApiError(401,'','STEP_UP_REQUIRED'));await render();
   expect(host.querySelector('a[href*="/exports/"]')).toBeNull();await click('CSVをダウンロード');expect(document.querySelector('[role=dialog] h2')?.textContent).toBe('共通情報のCSVをダウンロードする：パスワードで本人確認');await approve();
-  expect(calls.download).toHaveBeenNthCalledWith(1,ready.downloadUrl,'common-vars-job-new.csv',undefined);
+  expect(calls.download).toHaveBeenNthCalledWith(1,ready.downloadUrl,'common-vars-job-new.csv',{ownStepUp:true});
   expect(calls.download).toHaveBeenNthCalledWith(2,ready.downloadUrl,'common-vars-job-new.csv',{stepUpToken:'fixture-grant'});
   expect(calls.create).not.toHaveBeenCalled();expect(calls.regenerate).not.toHaveBeenCalled();
  });

@@ -50,7 +50,7 @@ const fakeDb = {
   prepare: vi.fn(() => ({
     bind: vi.fn().mockReturnThis(),
     all: vi.fn(async () => ({ results: [] })),
-    first: vi.fn(async () => ({ line_account_id: 'account-1' })),
+    first: vi.fn(async () => ({ line_account_id: 'account-1', approval_status: 'approved', approved_at: null, found: 1 })),
   })),
 } as unknown as D1Database;
 const env = { DB: fakeDb } as unknown as Env['Bindings'];

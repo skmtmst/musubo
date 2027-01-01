@@ -112,7 +112,7 @@ export const identityMethods = {
         `/api/friends/people/${encodeURIComponent(id)}/delivery-priorities`,
         { method: 'PATCH', body: JSON.stringify(body) },
       ),
-    unlink: (id: string, friendId: string, body: { expectedRevision: number; reason: string }) =>
+    unlink: (id: string, friendId: string, body: { expectedRevision: number; reason: string; acknowledgeMileageRetention?: boolean }) =>
       fetchApi<ApiResponse<MergedPersonDetail>>(
         `/api/friends/people/${encodeURIComponent(id)}/links/${encodeURIComponent(friendId)}`,
         { method: 'DELETE', body: JSON.stringify(body) },

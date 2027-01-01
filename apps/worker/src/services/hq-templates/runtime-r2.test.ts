@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createTestD1 } from '../../test-utils/d1-sqlite.js';
-import { inspectR2RuntimeStore, executeR2RuntimeStore, type R2RuntimeBinding } from './runtime-r2.js';
+import { inspectR2RuntimeStore, executeR2RuntimeStore, retryFailedOwnedImages, type R2RuntimeBinding } from './runtime-r2.js';
 import { preflightDistribution } from './distribution.js';
 import type { HqTemplateAdapterContext, HqTemplateAuthority } from './contract.js';
 import { hqLiffActionLocator, liffActionFromUrl, type HqMessageCard, type LiffAction } from '@line-crm/shared';
@@ -627,4 +627,34 @@ describe('統括から明示した情報欄の対応を配る', () => {
     expect(asset.payload_json).not.toContain('field_ref:source-field');
     expect((f.raw.prepare('SELECT payload_json FROM broadcast_asset_versions WHERE asset_id=?').get(asset.id) as { payload_json: string }).payload_json).toBe(asset.payload_json);
   });
+});
+
+
+test('画像の片付けが失敗しても次の処理で再試行し、使用中と他所有者は残す', async () => {
+  const f = await fixture();
+  const c = await f.preflight();
+  const put = f.bucket.put.getMockImplementation()!;
+  let writes = 0;
+  f.bucket.put.mockImplementation(async (...args) => {
+    if (++writes >= 2) throw new Error('write failed');
+    return put(...args);
+  });
+  f.bucket.delete.mockRejectedValueOnce(new Error('delete failed'));
+  expect(await f.execute(c)).toMatchObject({cleanupPending:true});
+  expect(f.raw.prepare("SELECT COUNT(*) n FROM hq_template_owned_r2_keys WHERE state='cleanup_pending'").get()).toEqual({n:1});
+  const row = f.raw.prepare("SELECT object_key,owner_token FROM hq_template_owned_r2_keys WHERE state='cleanup_pending'").get() as {object_key:string;owner_token:string};
+  f.raw.prepare("UPDATE media SET r2_key=? WHERE id='source-media'").run(row.object_key);
+  await retryFailedOwnedImages(f.binding.db, f.bucket as unknown as R2Bucket);
+  expect(f.objects.has(row.object_key)).toBe(true);
+  f.raw.prepare("UPDATE media SET r2_key='media/source/original' WHERE id='source-media'").run();
+  const object = f.objects.get(row.object_key)!;
+  object.customMetadata = {...object.customMetadata,ownerToken:'another-owner'};
+  await retryFailedOwnedImages(f.binding.db, f.bucket as unknown as R2Bucket);
+  expect(f.objects.has(row.object_key)).toBe(true);
+  object.customMetadata = {...object.customMetadata,ownerToken:row.owner_token};
+  await retryFailedOwnedImages(f.binding.db, f.bucket as unknown as R2Bucket);
+  expect(f.raw.prepare("SELECT COUNT(*) n FROM hq_template_owned_r2_keys WHERE state='cleanup_pending'").get()).toEqual({n:0});
+  const calls = f.bucket.delete.mock.calls.length;
+  await retryFailedOwnedImages(f.binding.db, f.bucket as unknown as R2Bucket);
+  expect(f.bucket.delete).toHaveBeenCalledTimes(calls);
 });

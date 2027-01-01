@@ -95,3 +95,39 @@ it('履歴の一覧では「カード決済は準備中です」を出さない�
   await screen.findByText('未払い ¥4,400');
   expect(screen.queryByText('カード決済は準備中です')).toBeNull();
 });
+
+it('一部返金の予約は返金額と差し引き額を出し、返金が0・未指定・全額返金の表示と領収書導線は変えない', async () => {
+  vi.mocked(api.me).mockResolvedValue({
+    upcoming: [
+      item({ id: 'partial', menu_name: 'カット＋カラー', status: 'confirmed' }),
+      item({ id: 'paid-zero', menu_name: 'トリートメント', status: 'confirmed' }),
+      item({ id: 'paid-none', menu_name: 'ヘッドスパ', status: 'confirmed' }),
+      item({ id: 'full-refund', menu_name: '前髪カット', status: 'cancelled' }),
+    ],
+    past: [],
+  });
+  vi.mocked(api.bookingPaymentStatus).mockImplementation(async (id: string) => {
+    if (id === 'partial') {
+      return { payment: { id: 'p-partial', status: 'paid', amount: 8800, refunded_amount: 2200, receipt_url: 'https://pay.stripe.com/receipt-partial' } };
+    }
+    if (id === 'paid-zero') {
+      return { payment: { id: 'p-zero', status: 'paid', amount: 5500, refunded_amount: 0 } };
+    }
+    if (id === 'paid-none') {
+      return { payment: { id: 'p-none', status: 'paid', amount: 3300 } };
+    }
+    return { payment: { id: 'p-full', status: 'refunded', amount: 4400, refunded_amount: 4400 } };
+  });
+
+  render2();
+  expect(await screen.findByText('一部返金 ¥2,200（差引 ¥6,600）')).toBeTruthy();
+  expect(screen.getByText('支払い済み ¥5,500')).toBeTruthy();
+  expect(screen.getByText('支払い済み ¥3,300')).toBeTruthy();
+  expect(screen.getByText('返金済み ¥4,400')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'お支払いへ進む' })).toBeNull();
+
+  const receipts = screen.getAllByRole('button', { name: '領収書を見る' });
+  expect(receipts).toHaveLength(4);
+  fireEvent.click(receipts[0]);
+  expect(openWindow).toHaveBeenCalledWith({ url: 'https://pay.stripe.com/receipt-partial', external: true });
+});

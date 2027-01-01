@@ -9,7 +9,7 @@ import { getMusuboLineRemoval, requestMusuboLineRemoval,
 
 afterEach(() => vi.restoreAllMocks());
 
-function fixture(interval: 'month' | 'year') {
+function fixture(interval: 'month' | 'year', extra: string[] = []) {
   const sqlite = createTestD1();
   const tenantId = DEFAULT_TENANT_ID;
   const nextMonth = jstDateOffset(28);
@@ -25,7 +25,7 @@ function fixture(interval: 'month' | 'year') {
     VALUES (?,?,?,'active',? ,?,'sub_core','sub_options',?,?,?,?)`)
     .run(tenantId, JSON.stringify(condition), interval, jstDateOffset(-30), jstDateOffset(-1),
       nextMonth, nextYear, jstDateOffset(-30), jstDateOffset(-30));
-  for (const id of ['line-one','line-two']) {
+  for (const id of ['line-one','line-two',...extra]) {
     sqlite.raw.prepare(`INSERT INTO line_accounts
       (id,channel_id,name,channel_access_token,channel_secret,tenant_id,is_active)
       VALUES (?,?,?,'token','secret',?,1)`).run(id, id, id, tenantId);
@@ -99,4 +99,18 @@ it('restores both prices when a scheduled removal is cancelled', async () => {
   expect(setup.prices).toEqual(new Map([['sub_core', 13800], ['sub_options', 5500]]));
   expect(setup.sqlite.raw.prepare('SELECT status FROM musubo_line_usage WHERE line_account_id=?')
     .get('line-two')).toEqual({ status: 'active' });
+});
+
+it.each([['month', 13800], ['year', 149040]] as const)('lowers a three-LINE %s contract to two', async (interval, core) => {
+  const setup = fixture(interval, ['line-three']);
+  setup.prices.set('sub_core', interval === 'year' ? 234360 : 21700);
+  const now = new Date().toISOString();
+  const view = await getMusuboLineRemoval(setup.env, setup.tenantId, 'line-two', now);
+  expect(view.priceEstimate).toMatchObject({ afterCoreYen: core, afterMonthlyOptionsYen: 5500 });
+  expect(await requestMusuboLineRemoval(setup.env, setup.tenantId, 'line-two', 'now', now)).toBe('ended');
+  expect(setup.prices).toEqual(new Map([['sub_core', core], ['sub_options', 5500]]));
+  expect((await getMusuboLineRemoval(setup.env, setup.tenantId, 'line-two', now)).phase).toBe('ended');
+  // 減らした後も、残りの2個から続けて1つ減らせる。
+  expect(await requestMusuboLineRemoval(setup.env, setup.tenantId, 'line-three', 'now', now)).toBe('ended');
+  await expect(requestMusuboLineRemoval(setup.env, setup.tenantId, 'line-one', 'now', now)).rejects.toThrow('another active LINE');
 });

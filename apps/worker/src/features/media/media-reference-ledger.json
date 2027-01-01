@@ -12,9 +12,11 @@
  "notes": {
   "account_style_preferences.cards_json": "ダッシュボードに並べるカードの種類の一覧。読み書きはカードの決まった鍵だけを通す",
   "account_styles.cards_json": "同上（今のスタイルのカードの種類の一覧）",
+  "agency_reward_pattern_terms.tiers_json": "紹介の数と割合の数字だけ。保存の時に整数以外は断る",
   "account_styles.settings_json": "日数などの数だけ。保存の時に 1〜365 の数以外は断る",
   "nen_knowledge_articles.body": "AI 相談が読む知識の本文。マイグレーションで入れる文章で、画面から画像を入れる口が無い",
-  "platform_settings.value": "二段階認証・API キーの状態・処理の位置などの内部の値。画像の設定は置かない"
+  "platform_settings.value": "二段階認証・API キーの状態・処理の位置などの内部の値。画像の設定は置かない",
+  "billing_invoice_archives.line_items_json": "請求控えの商品名・数量・単価・金額・期間だけを保存する。画像の描画・送信・メディアの復元には使わない（invoiceArchiveInputで保存項目を限定）"
  },
  "versions": {
   "auto_reply_versions": {
@@ -230,6 +232,11 @@
   "affiliate_statements": {
    "history": [
     "snapshot_json"
+   ]
+  },
+  "agency_reward_pattern_terms": {
+   "notMedia": [
+    "tiers_json"
    ]
   },
   "ai_answer_logs": {
@@ -520,6 +527,11 @@
   "booking_settings": {
    "notMedia": [
     "store_photo_order_json"
+   ]
+  },
+  "booking_store_pass_operations": {
+   "history": [
+    "request_json"
    ]
   },
   "booking_stripe_test_operations": {
@@ -1147,6 +1159,11 @@
     "official_profile_url"
    ]
   },
+  "line_delivery_menus": {
+   "notMedia": [
+    "options_json"
+   ]
+  },
   "line_message_unsends": {
    "notMedia": [
     "line_message_account_key",
@@ -1575,6 +1592,29 @@
     "source_url"
    ]
   },
+  "ops_inquiries": {
+   "history": [
+    "body"
+   ],
+   "notMedia": [
+    "body_hash",
+    "last_message_at",
+    "message_id"
+   ]
+  },
+  "ops_inquiry_drafts": {
+   "history": [
+    "body"
+   ]
+  },
+  "ops_inquiry_messages": {
+   "history": [
+    "body"
+   ],
+   "notMedia": [
+    "message_id"
+   ]
+  },
   "registration_applications": {
    "notMedia": [
     "pricing_snapshot_json"
@@ -1870,6 +1910,11 @@
     "sent_message_id"
    ]
   },
+  "shopping_customers": {
+   "notMedia": [
+    "cart_json"
+   ]
+  },
   "staff": {
    "notMedia": [
     "fixed_meeting_url"
@@ -2077,6 +2122,11 @@
    "hqPrivate": [
     "input_json",
     "result_json"
+   ]
+  },
+  "billing_invoice_archives": {
+   "notMedia": [
+    "line_items_json"
    ]
   }
  }

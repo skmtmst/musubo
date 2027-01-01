@@ -16,6 +16,7 @@ import type {
   OpsLineUnregistered,
   OpsFirstRunFunnel,
   OpsSupportDetail,
+  OpsNotifyEmail,
   OpsAnnouncement,
   OpsAnnouncementAudience,
   OpsAudiencePreview,
@@ -41,6 +42,8 @@ export const opsMethods = {
 /** 運営コンソール（★管理画面 37）。形は `apps/worker/src/routes/ops.ts`。 */
   ops: {
     me: () => fetchApi<ApiResponse<OpsMe>>('/api/ops/me'),
+    /** 左のメニューの札。どちらも「未対応」の件数。 */
+    menuCounts: () => fetchApi<ApiResponse<{ applications: number; support: number }>>('/api/ops/menu-counts'),
     applications: {
       list: () => fetchApi<ApiResponse<OpsApplication[]>>('/api/ops/applications'),
       get: (id: string) => fetchApi<ApiResponse<OpsApplication>>(`/api/ops/applications/${encodeURIComponent(id)}`),
@@ -99,7 +102,7 @@ export const opsMethods = {
         // 5xx の本文は共通 fetchApi が画面へ出さない。同期APIの 503 は
         // Stripe 未設定だけなので、利用者が直せる既知の案内へ言い換える。
         if (error instanceof ApiError && error.status === 503) {
-          throw new Error('Stripe の接続設定がまだありません')
+          throw new Error('決済サービスの接続設定がまだありません')
         }
         throw error
       }
@@ -128,6 +131,14 @@ export const opsMethods = {
       }),
       remove: (id: string) => fetchApi<ApiResponse<null>>(`/api/ops/announcements/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     },
+    /** 運営に届くメールの宛先。waiting は、本人がまだ［受け取る］を押していない物。 */
+    notifyEmails: {
+      list: () => fetchApi<ApiResponse<OpsNotifyEmail[]>>('/api/ops/notify-emails'),
+      add: (email: string, stepUpToken?: string) => fetchApi<ApiResponse<OpsNotifyEmail[]>>('/api/ops/notify-emails',
+        { method: 'POST', headers: stepUpToken ? { 'X-Step-Up-Token': stepUpToken } : undefined, body: JSON.stringify({ email }) }),
+      resend: (email: string) => fetchApi<ApiResponse<OpsNotifyEmail[]>>('/api/ops/notify-emails/resend', { method: 'POST', body: JSON.stringify({ email }) }),
+      remove: (email: string) => fetchApi<ApiResponse<OpsNotifyEmail[]>>('/api/ops/notify-emails/remove', { method: 'POST', body: JSON.stringify({ email }) }),
+    },
     noticeLineAccount: () => fetchApi<ApiResponse<OpsNoticeLineAccount>>('/api/ops/notice-line-account'),
     connectNoticeLineAccount: (input: { channelId: string; channelSecret: string; basicId: string }, stepUpToken?: string) =>
       fetchApi<ApiResponse<{ accountId: string; name: string; basicId: string }>>('/api/ops/notice-line-account/connect', {
@@ -139,7 +150,7 @@ export const opsMethods = {
       fetchApi<ApiResponse<{ currentId: string | null }>>('/api/ops/notice-line-account', { method: 'PUT', body: JSON.stringify({ lineAccountId }) }),
     /** お問い合わせ（チケット）★管理画面 37-6。 */
     support: {
-      summary: () => fetchApi<ApiResponse<OpsSupportSummary>>('/api/ops/support/summary'),
+      summary: (audience: 'tenant' | 'lead' | 'spam' = 'tenant') => fetchApi<ApiResponse<OpsSupportSummary>>(`/api/ops/support/summary${audience === 'tenant' ? '' : `?audience=${audience}`}`),
       templates: () => fetchApi<ApiResponse<OpsSupportTemplateCatalog>>('/api/ops/support/templates'),
       createTemplateFolder: (name: string) =>
         fetchApi<ApiResponse<OpsSupportTemplateFolder>>('/api/ops/support/template-folders', { method: 'POST', body: JSON.stringify({ name }) }),
@@ -149,8 +160,9 @@ export const opsMethods = {
         fetchApi<ApiResponse<OpsSupportReplyTemplate>>(`/api/ops/support/templates/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input) }),
       deleteTemplate: (id: string, expectedUpdatedAt: string) =>
         fetchApi<ApiResponse<null>>(`/api/ops/support/templates/${encodeURIComponent(id)}`, { method: 'DELETE', body: JSON.stringify({ expectedUpdatedAt }) }),
-      tickets: (params?: { stage?: OpsSupportStage | 'all'; priority?: OpsSupportPriority; q?: string; sort?: 'newest' | 'oldest' | 'priority'; limit?: number; offset?: number }) => {
+      tickets: (params?: { audience?: 'tenant' | 'lead' | 'spam'; stage?: OpsSupportStage | 'all'; priority?: OpsSupportPriority; q?: string; sort?: 'newest' | 'oldest' | 'priority'; limit?: number; offset?: number }) => {
         const query = new URLSearchParams()
+        if (params?.audience && params.audience !== 'tenant') query.set('audience', params.audience)
         if (params?.stage) query.set('stage', params.stage)
         if (params?.priority) query.set('priority', params.priority)
         if (params?.q) query.set('q', params.q)
@@ -163,8 +175,14 @@ export const opsMethods = {
       ticket: (id: string) => fetchApi<ApiResponse<OpsSupportDetail>>(`/api/ops/support/tickets/${encodeURIComponent(id)}`),
       update: (id: string, input: { stage?: OpsSupportStage; priority?: OpsSupportPriority }) =>
         fetchApi<ApiResponse<OpsSupportTicket>>(`/api/ops/support/tickets/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input) }),
-      reply: (id: string, input: { body: string; nextStage?: OpsSupportStage }) =>
+      /** 新規のお客さまの1件を、迷惑の疑いへ移す・お問い合わせに戻す。 */
+      markSpam: (id: string, spam: boolean) =>
+        fetchApi<ApiResponse<{ ticketLabel: string }>>(`/api/ops/support/tickets/${encodeURIComponent(id)}/spam`, { method: 'POST', body: JSON.stringify({ spam }) }),
+      reply: (id: string, input: { body: string; nextStage?: OpsSupportStage; requestId?: string }) =>
         fetchApi<ApiResponse<{ ticket: OpsSupportTicket; message: OpsSupportMessage; mailSent: boolean; mailSkippedReason: 'no_email' | 'send_failed' | null }>>(`/api/ops/support/tickets/${encodeURIComponent(id)}/reply`, { method: 'POST', body: JSON.stringify(input) }),
+      /** 相手に届かなかった返信を、同じ文でもう一度送る。 */
+      resend: (id: string, messageId: string) =>
+        fetchApi<ApiResponse<{ mailSent: boolean }>>(`/api/ops/support/tickets/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/resend`, { method: 'POST' }),
       saveDraft: (id: string, body: string) =>
         fetchApi<ApiResponse<OpsSupportDraft | null>>(`/api/ops/support/tickets/${encodeURIComponent(id)}/draft`, { method: 'PUT', body: JSON.stringify({ body }) }),
       deleteDraft: (id: string) =>

@@ -139,6 +139,8 @@ export default function InflowListV8({
   const [tags, setTags] = useState<Tag[]>([])
   const [summary, setSummary] = useState<RefSummaryData | null>(null)
   const [summaryAvailable, setSummaryAvailable] = useState(false)
+  const [summaryDisabled, setSummaryDisabled] = useState(false)
+  const analyticsDisabled = visibility.status === 'ready' && visibility.features?.analytics === false
   const [loading, setLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
   const [loadError, setLoadError] = useState<unknown>(null)
@@ -176,6 +178,7 @@ export default function InflowListV8({
       requestGeneration === loadRequestRef.current && accountAtRequest === latestAccountRef.current
     setLoading(true)
     setLoadFailed(false)
+    setSummaryDisabled(false)
     setLoadError(null)
     try {
       // ref-summary は lineAccountId でそのアカウントに実流入があった ref だけに絞れる。
@@ -185,8 +188,8 @@ export default function InflowListV8({
       const [r, genreRes, sum, tl] = await Promise.all([
         fetchApi<{ success: boolean; data: EntryRoute[] }>(`/api/entry-routes${routeQuery}`),
         api.entryRouteGenres.list(),
-        fetchApi<{ success: boolean; data: RefSummaryData }>(`/api/analytics/ref-summary${summaryQuery}`)
-          .catch(() => ({ success: false, data: null })),
+        (analyticsDisabled ? Promise.resolve({ success: false, data: null, disabled: true }) : fetchApi<{ success: boolean; data: RefSummaryData }>(`/api/analytics/ref-summary${summaryQuery}`)
+          .catch((cause: unknown) => ({ success: false, data: null, disabled: cause instanceof ApiError && cause.status === 403 && cause.code === 'FEATURE_DISABLED' }))),
         api.trackedLinks.list().catch(() => ({ success: false, data: null })),
       ])
       if (!isCurrent()) return
@@ -203,6 +206,7 @@ export default function InflowListV8({
       }
       if(!genreRes.success)throw new Error(genreRes.error)
       setGenres(genreRes.data)
+      setSummaryDisabled('disabled' in sum && sum.disabled === true)
       if ('success' in sum && sum.success && isRefSummaryData(sum.data)) {
         setSummary(sum.data)
         setSummaryAvailable(true)
@@ -230,7 +234,7 @@ export default function InflowListV8({
     } finally {
       if (isCurrent()) setLoading(false)
     }
-  }, [saveErrors])
+  }, [saveErrors, analyticsDisabled])
 
   useEffect(() => {
     // アカウントを変えた瞬間に前の一覧・集計・開いた操作を捨てる。
@@ -860,7 +864,7 @@ export default function InflowListV8({
             value={routeCountAvailable ? accountRouteCount : null}
             unit={routeCountAvailable ? '件' : ''}
             loading={loading}
-            detail={routeCountAvailable ? '停止中を含むすべての経路' : loading ? '読み込んでいます' : '読み込めませんでした'}
+            detail={routeCountAvailable ? '停止中を含むすべての経路' : loading ? null : '読み込めませんでした'}
           />
           <KpiCard
             presentation="band"
@@ -872,7 +876,7 @@ export default function InflowListV8({
             loading={loading}
             detail={summaryAvailable && summary
               ? `累計。経路が分かる人 ${formatNumber(summary.friendsWithRef)} 人`
-              : loading ? '読み込んでいます' : '読み込めませんでした'}
+              : loading ? null : summaryDisabled ? '分析の機能がオフです' : '読み込めませんでした'}
           />
           <KpiCard
             presentation="band"

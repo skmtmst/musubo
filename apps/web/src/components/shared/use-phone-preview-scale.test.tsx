@@ -174,3 +174,55 @@ it('並ぶカードの格子では画面下端に掛かる下の段も同じ幅�
   expect(zooms[3]).toBeCloseTo((900 - 680 - 12) / 410)
   expect(zooms[4]).toBeCloseTo(0.4) // 既定の見本は従来の最小倍率まで縮む。
 })
+
+it('窓の開閉の動きが終わると位置を測り直し、見本自身や色の移り変わりでは測り直さない', () => {
+  vi.useFakeTimers(); vi.stubGlobal('innerHeight', 720)
+  let top = 360, reads = 0
+  const original = window.getComputedStyle.bind(window)
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+    const css = original(element, pseudo)
+    if ((element as HTMLElement).dataset.linePreviewPart === 'device-frame') {
+      return new Proxy(css, { get: (target, key) => key === 'width' ? '330px' : key === 'height' ? '410px' : Reflect.get(target, key) })
+    }
+    return css
+  })
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return rect(top, this.dataset.linePreviewPart === 'device-frame' ? 330 : 326, 410)
+  })
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    if (this.hasAttribute('data-phone-preview-content')) { reads++; return 520 }
+    return 0
+  })
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.hasAttribute('data-phone-preview-content') ? 250 : 0
+  })
+  const { container } = render(<div role="dialog"><button type="button">変更する</button><LinePreview title={null}><p>届き方</p></LinePreview></div>)
+  const dialog = container.querySelector<HTMLElement>('[role="dialog"]')!
+  const button = container.querySelector<HTMLElement>('button')!
+  const scaleRoot = container.querySelector<HTMLElement>('[data-phone-preview-scale]')!
+  const phone = container.querySelector<HTMLElement>('[data-line-preview-part="device-frame"]')!
+  const zoom = () => Number(scaleRoot.style.zoom)
+  expect(zoom()).toBeCloseTo((720 - 360 - 12) / 410)
+  const initialReads = reads
+  top = 120
+  const dispatchTransition = (target: HTMLElement, propertyName: string) => {
+    const event = Object.assign(new Event('transitionend', { bubbles: true }), { propertyName })
+    target.dispatchEvent(event)
+  }
+  act(() => {
+    dispatchTransition(phone, 'scrollbar-color')
+    dispatchTransition(phone, 'height')
+    phone.dispatchEvent(new Event('animationend', { bubbles: true }))
+    dispatchTransition(button, 'scrollbar-color')
+    dispatchTransition(button, 'background-color')
+    vi.advanceTimersByTime(40)
+  })
+  expect(reads).toBe(initialReads)
+  expect(zoom()).toBeCloseTo((720 - 360 - 12) / 410)
+  act(() => {
+    dispatchTransition(dialog, 'transform')
+    vi.advanceTimersByTime(40)
+  })
+  expect(reads).toBeGreaterThan(initialReads)
+  expect(zoom()).toBeCloseTo(326 / 330)
+})

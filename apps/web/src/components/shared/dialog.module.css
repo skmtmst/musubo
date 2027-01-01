@@ -19,8 +19,13 @@
   align-items: flex-start;
   padding-top: clamp(var(--space-16), 260px, calc(50dvh - var(--space-16)));
 }
-.confirmationOverlay:not([data-design-top]) > .panel {
+.confirmationOverlay:not([data-design-top]):not([data-stepped]) > .panel {
   max-height: calc(100dvh - clamp(var(--space-16), 260px, calc(50dvh - var(--space-16))) - var(--space-16));
+}
+/* 手順つきの確認は前の手順と同じ真ん中に置き、手順を進めても戻っても窓の中心を動かさない。 */
+.confirmationOverlay[data-stepped]:not([data-design-top]) {
+  align-items: center;
+  padding-top: var(--space-16);
 }
 
 .panel {
@@ -551,11 +556,13 @@ html:root .title[data-has-heading-icon] > span:last-child { min-width: 0; }
 html:root .title .headerIcon { align-self: flex-start; margin-top: calc((1lh - var(--polish-window-icon-size)) / 2); }
 html:root .headerContent:has(.headerIcon) .description,
 html:root .headerContent:has(.headerIcon) .titleNote { margin-inline-start: calc(var(--polish-window-icon-size) + var(--space-12)); }
-html:root .panel[data-description-band='warning'] .headerIcon {
+html:root .panel[data-description-band='warning'] .headerIcon,
+html:root .headerIcon[data-icon-tone='warning'] {
   background: var(--color-warning-bg);
   color: var(--color-warning);
 }
-html:root .panel[role='alertdialog'] .headerIcon {
+html:root .panel[role='alertdialog'] .headerIcon,
+html:root .headerIcon[data-icon-tone='danger'] {
   background: var(--color-status-danger-soft);
   color: var(--color-status-danger);
 }
@@ -810,3 +817,10 @@ html:root[data-store-device='true'] .panel .close {
 .inlinePreview::backdrop { background: transparent; }
 .inlinePreview[data-inline], .inlinePreview[data-inline] > .overlay, .inlinePreview[data-inline] > .overlay > .panel, .inlinePreview[data-inline] [data-dialog-content] { display: contents; }
 .inlinePreview[data-inline] .headerRow, .inlinePreview[data-inline] [data-window-actions] { display: none; }
+
+/* 窓の本文は入力欄も全幅で並べ、失敗の知らせにも同じ左右の余白を持たせる。 */
+html:root .panel > .content { align-items: stretch; }
+/* 本文の末尾と知らせの間は一度だけ確保する。内側余白を持つ窓は、窓の余白と並びのすき間をそのまま使う。 */
+html:root .panel[data-has-error] > .content { padding-block-end: 0; }
+html:root .panel[data-has-error] > .content::after { content: none; }
+html:root .panel[data-has-error]:not([data-layout]):not([data-design-layout]) > [data-design-part='notice'] { margin: var(--space-16) var(--polish-space-section); }

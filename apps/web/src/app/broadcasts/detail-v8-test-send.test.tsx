@@ -28,6 +28,7 @@ vi.mock('next/navigation', async () => ({
 vi.mock('next/link', () => ({ default: ({ children, ...props }: React.ComponentProps<'a'>) => <a {...props}>{children}</a> }))
 
 const draft = {
+  lineAccountId: 'acc-1',
   id: 'b1',
   title: '未購入者フォロー',
   status: 'draft',
@@ -88,8 +89,9 @@ afterEach(() => {
 })
 
 describe('詳細の下書きのテスト送信（Q28Gb）', () => {
-  it('下書きには「テストを送る」が出て、押すと口を呼ぶ', async () => {
+  it('下書きには「テストを送る」が出て、窓で確かめてから自分にだけ送る', async () => {
     const testSend = vi.spyOn(api.broadcasts, 'testSend').mockResolvedValue({ success: true, sent: 1, failed: 0 })
+    vi.spyOn(api.accountSettings, 'getTestRecipients').mockResolvedValue({ success: true, confirmationRevision: 0, operatorId: 'staff-1', self: { id: 'me', displayName: '見本の自分', pictureUrl: null }, data: [{ id: 'me', displayName: '見本の自分', pictureUrl: null }, { id: 'other', displayName: '別の人', pictureUrl: null }] })
     act(() => {
       root.render(<BroadcastDetailV8 {...baseProps} />)
     })
@@ -98,7 +100,9 @@ describe('詳細の下書きのテスト送信（Q28Gb）', () => {
     await act(async () => {
       button?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
-    expect(testSend).toHaveBeenCalledWith('b1')
+    expect(testSend).not.toHaveBeenCalled()
+    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((el) => el.textContent?.trim() === '自分に送る')!.click() })
+    expect(testSend).toHaveBeenCalledWith('b1', ['me'])
   })
 
   it('送った後には「テストを送る」が出ない', () => {

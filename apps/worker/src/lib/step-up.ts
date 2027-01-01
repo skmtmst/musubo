@@ -1,7 +1,9 @@
 import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
-import { consumeStepUpGrant, getAdminSessionByTokenHash } from '@line-crm/db';
+import { adminSessionHasUnconfirmedOrigin, consumeStepUpGrant, getAdminSessionByTokenHash, stepUpPlaceRemembered, type AdminSessionSecurity } from '@line-crm/db';
 import { adminSessionTokenHashFromRequest, sha256Hex } from '../middleware/auth/credentials/auth.js';
+import { clientIp, maskIpPrefix, placeOf } from '../services/admin-session.js';
+import { isStoreDeviceStaff } from '../middleware/store-device-guard.js';
 
 /**
  * 大事な操作の直前再確認（V：-26 §16・-30 §14・-33 §16）。
@@ -16,6 +18,11 @@ import { adminSessionTokenHashFromRequest, sha256Hex } from '../middleware/auth/
  *    （従来の確認ダイアログ→本操作のやり直し経路）。
  * 3. いつもと違う端末・場所（unfamiliar_at が立つ）のセッションは10分の再利用を
  *    効かせず、操作ごとに新しい grant を求める。
+ *
+ * よく使う操作（EVERYDAY_PURPOSES）は、聞く回数を減らす。
+ * いつもの端末・場所のセッションには聞かず、いつもと違う端末・場所では1回だけ聞く。
+ * 操作する時の場所がログインした時と違い、そこで確かめたことが無ければ、10分以内でも1回聞く。
+ * 店の共用端末、代理ログイン、API キーは、これまでどおり上の3段で確かめる。
  */
 export const STEP_UP_WINDOW_MS = 10 * 60 * 1000;
 
@@ -46,7 +53,10 @@ export const STEP_UP_PURPOSES = [
   'webhook.secret',
   'ai.settings',
   'mcp.connection',
+  'ops_notify_email.add',
 ] as const;
+/** 配信の送信と承認、書き出しと添付の保存、AI の設定。権限・鍵・契約・緊急停止はここに足さない。 */
+const EVERYDAY_PURPOSES: ReadonlySet<string> = new Set(['broadcast.send', 'broadcast.approval', 'data.export', 'ai.settings']);
 export type StepUpPurpose = (typeof STEP_UP_PURPOSES)[number];
 
 export function isStepUpPurpose(value: unknown): value is StepUpPurpose {
@@ -98,11 +108,43 @@ async function checkSensitiveStepUp(
   }
   // いつもと違うセッションは窓を使わせず、操作ごとに1回限りの grant を求める。
   // 窓を効かせるのは本人のセッションに限る（他人のセッション行で通さない）。
+  if (session?.staff_id === staff.id && await trustedEverydayOperation(c, purpose, session)) {
+    // 付いてきた確認票は、ほかの口で使えないようにここで使い切る。
+    await consumeStepUpToken(c, purpose);
+    return true;
+  }
   if (session?.staff_id === staff.id && !session.unfamiliar_at && session.step_up_at
+    && (!EVERYDAY_PURPOSES.has(purpose) || await atConfirmedPlace(c, session))
     && Date.parse(session.step_up_at) > Date.now() - STEP_UP_WINDOW_MS) {
     return true;
   }
   return consumeStepUpToken(c, purpose);
+}
+
+/** いまの場所が、ログインした時の場所か、本人確認をしたことのある場所か。 */
+async function atConfirmedPlace(c: Context<Env>, session: AdminSessionSecurity): Promise<boolean> {
+  const here = placeOf(maskIpPrefix(clientIp(c)));
+  if (here === placeOf(session.ip_prefix)) return true;
+  if (!here) return false;
+  try {
+    return await stepUpPlaceRemembered(c.env.DB, session.staff_id, here);
+  } catch {
+    return false;
+  }
+}
+
+/** よく使う操作を、もう一度の確認なしで通してよいセッションか。読めない時は確認する側へ倒す。 */
+async function trustedEverydayOperation(c: Context<Env>, purpose: StepUpPurpose, session: AdminSessionSecurity): Promise<boolean> {
+  if (!EVERYDAY_PURPOSES.has(purpose)) return false;
+  if (c.get('impersonation') || isStoreDeviceStaff(c.get('staff'))) return false;
+  if (!await atConfirmedPlace(c, session)) return false;
+  if (session.step_up_at) return true;
+  if (session.unfamiliar_at) return false;
+  try {
+    return !await adminSessionHasUnconfirmedOrigin(c.env.DB, session);
+  } catch {
+    return false;
+  }
 }
 
 /** 再確認が要るときの統一応答。 */

@@ -1,4 +1,5 @@
 import { sqlIdSet } from './id-queries.js';
+import { liveCustomerCondition } from './deleted-customer.js';
 import { type CountRow, type DashboardOverview, type AccountStatsScope, type InboxStatusBreakdown, type InboxStatusCounts } from './dashboard-types.js';
 import { jstDate } from './dashboard-freshness.js';
 
@@ -23,7 +24,8 @@ export async function friendBreakdown(
   accountId: string | null,
   explicitScope?: { sql: string; binds: string[] },
 ): Promise<DashboardOverview['friends']> {
-  const where = explicitScope ? `WHERE ${explicitScope.sql}` : accountId ? 'WHERE line_account_id = ?' : '';
+  const live = liveCustomerCondition('friends');
+  const where = explicitScope ? `WHERE (${explicitScope.sql}) AND ${live}` : accountId ? `WHERE line_account_id = ? AND ${live}` : `WHERE ${live}`;
   const binds = explicitScope?.binds ?? (accountId ? [accountId] : []);
   const row = await db
     .prepare(

@@ -1,3 +1,4 @@
+import { runEventBookingExpirer } from '../services/event-booking-expirer.js';
 /**
  *  回帰テスト (5件目): イベント枠の日程変更は、枠更新より先に を移す。
  *
@@ -108,7 +109,8 @@ async function putSlot(app: Hono<Env>, env: { DB: D1Database }) {
 describe('イベント枠の日程変更の再送可能性', () => {
   it('イベント予約の承認・取消・編集では確認版がそれぞれ1進む', async () => {
     const { db, raw } = createTestD1(); seed(raw); const { app, env } = makeApp(db);
-    raw.prepare("UPDATE event_bookings SET status='requested' WHERE id='eb-1'").run();
+    raw.prepare("UPDATE event_bookings SET status='requested', requested_at=?, approval_expires_at=? WHERE id='eb-1'").run(new Date().toISOString(),new Date(Date.now()+86400000).toISOString());
+    raw.prepare('UPDATE event_slots SET starts_at=?,ends_at=?').run(new Date(Date.now()+7*86400000).toISOString(),new Date(Date.now()+7*86400000+3600000).toISOString());
     const url='/api/events/admin/events/ev-1/bookings/eb-1';
     const revision=()=>(raw.prepare("SELECT confirmation_revision FROM event_bookings WHERE id='eb-1'").get() as {confirmation_revision:number}).confirmation_revision;
     const before=revision();
@@ -329,5 +331,196 @@ describe('イベント枠の日程変更の再送可能性', () => {
       { target_date: NEW_STARTS_AT },
       { target_date: NEW_STARTS_AT },
     ]);
+  });
+});
+
+describe('イベントの承認期限',()=>{
+  it.each(['saved','setting','start'] as const)('%s: 設定時間を保ち期限の境界から承認を拒否する',async kind=>{
+    vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-09-02T00:00:00Z'));
+    const {db,raw}=createTestD1();seed(raw);const {app,env}=makeApp(db);
+    try {
+      raw.exec("UPDATE events SET approval_deadline_hours=72; UPDATE event_bookings SET status='requested',requested_at='2026-09-01T00:00:00Z',approval_expires_at=NULL");
+      if(kind==='saved') raw.exec("UPDATE event_bookings SET approval_expires_at='2026-09-04T00:00:00Z'");
+      if(kind==='start') raw.exec("UPDATE event_slots SET starts_at='2026-09-02T00:00:00Z',ends_at='2026-09-02T01:00:00Z'");
+      const url='/api/events/admin/events/ev-1/bookings/eb-1/decide?account_id=account-1';
+      const decide=(action:string)=>app.request(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})},env);
+      if(kind!=='start'){
+        expect((await decide('confirm')).status).toBe(200);
+        // 別の申込を同じ設定で作り、保存済み期限の瞬間を確かめる。
+        raw.exec("UPDATE event_bookings SET status='requested',decided_at=NULL");
+        vi.setSystemTime(new Date('2026-09-04T00:00:00Z'));
+      }
+      expect((await decide('confirm')).status).toBe(409);
+      expect((await decide('reject')).status).toBe(200);
+    } finally {raw.close();vi.useRealTimers();}
+  });
+  it('枠の開始が読めなくても、時間の期限までは承認でき、過ぎたら失効する',async()=>{
+    vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-09-02T00:00:00Z'));
+    const {db,raw}=createTestD1();seed(raw);
+    try {
+      raw.exec("UPDATE events SET approval_deadline_hours=72; UPDATE event_bookings SET status='requested',requested_at='2026-09-01T00:00:00Z',approval_expires_at=NULL; UPDATE event_slots SET starts_at='2026/09/20 10:00:00Z'");
+      expect((await runEventBookingExpirer(db,{now:new Date('2026-09-03T23:59:59Z')})).expired).toBe(0);
+      expect((await runEventBookingExpirer(db,{now:new Date('2026-09-04T00:00:00Z')})).expired).toBe(1);
+    } finally {raw.close();vi.useRealTimers();}
+  });
+  it.each(['','2027/10/20 10:00:00Z','2027-10-20T10:00:00'])('時差の無い・読めない開始「%s」の枠は作らず、変えもしない',async starts_at=>{
+    const {db,raw}=createTestD1();seed(raw);const {app,env}=makeApp(db);
+    try {
+      const before=raw.prepare('SELECT * FROM event_slots ORDER BY id').all();
+      const send=(method:string,path:string,body:unknown)=>app.request(`/api/events/admin/events/ev-1/slots${path}?account_id=account-1`,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},env);
+      const id=(before[0] as {id:string}).id;
+      expect((await send('POST','',{slots:[{starts_at,ends_at:'2027-10-20T12:00:00Z'}]})).status).toBe(422);
+      expect((await send('PUT',`/${id}`,{starts_at,ends_at:'2027-10-20T12:00:00Z'})).status).toBe(422);
+      expect(raw.prepare('SELECT * FROM event_slots ORDER BY id').all()).toEqual(before);
+    } finally {raw.close();}
+  });
+  it.each([
+    '2027-02-30T10:00:00Z',
+    '2027-02-29T10:00:00Z',
+    '2027-02-29T01:00:00+09:00',
+    '2027-04-31T10:00:00Z',
+    '2027-10-20T24:00:00Z',
+  ])('存在しない暦日や時刻「%s」は繰り上げずに拒み、うるう日は受け付ける',async starts_at=>{
+    const {db,raw}=createTestD1();seed(raw);const {app,env}=makeApp(db);
+    try {
+      const before=raw.prepare('SELECT * FROM event_slots ORDER BY id').all();
+      const send=(method:string,path:string,body:unknown)=>app.request(`/api/events/admin/events/ev-1${path}?account_id=account-1`,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},env);
+      const id=(before[0] as {id:string}).id;
+      expect((await send('POST','/slots',{slots:[{starts_at,ends_at:'2028-03-10T12:00:00Z'}]})).status).toBe(422);
+      expect((await send('PUT',`/slots/${id}`,{expected_version:1,starts_at,ends_at:'2028-03-10T12:00:00Z'})).status).toBe(422);
+      expect((await send('POST','/change-review/apply',{expected_version:1,change_reason:'日程調整',idempotency_key:`cal-${starts_at}`,slot_changes:[{slot_id:id,starts_at,ends_at:'2028-03-10T12:00:00Z'}]})).status).toBe(422);
+      expect(raw.prepare('SELECT * FROM event_slots ORDER BY id').all()).toEqual(before);
+
+      const leap=await send('POST','/slots',{slots:[{starts_at:'2028-02-29T10:00:00Z',ends_at:'2028-02-29T12:00:00Z'}]});
+      expect(leap.status).toBe(201);
+    } finally {raw.close();}
+  });
+  it('Z と時差表記が混ざっても実時刻で前後判定・並び順・最近接枠・承認期限をそろえる',async()=>{
+    vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2027-10-19T00:00:00Z'));
+    const {db,raw}=createTestD1({now:()=>new Date('2027-10-19T00:00:00Z')});seed(raw);const {app,env}=makeApp(db);
+    try {
+      raw.exec("DELETE FROM event_bookings; DELETE FROM event_slots; UPDATE events SET is_published=1,lifecycle_status='published',approval_deadline_hours=72");
+      const send=(method:string,path:string,body?:unknown)=>app.request(`/api/events/admin/events/ev-1${path}?account_id=account-1`,{method,headers:body?{'Content-Type':'application/json'}:undefined,body:body===undefined?undefined:JSON.stringify(body)},env);
+
+      // 逆転（10:00Z 開始 > 18:00+09:00 = 09:00Z 終了）および同時刻（01:00Z == 10:00+09:00）は拒む
+      expect((await send('POST','/slots',{slots:[{starts_at:'2027-10-20T10:00:00Z',ends_at:'2027-10-20T18:00:00+09:00'}]})).status).toBe(422);
+      expect((await send('POST','/slots',{slots:[{starts_at:'2027-10-20T01:00:00Z',ends_at:'2027-10-20T10:00:00+09:00'}]})).status).toBe(422);
+
+      // 正常な前後（18:00+09:00 = 09:00Z 開始 < 11:00Z 終了）と、それより遅い Z 枠（10:00Z 開始）を作成する
+      const laterRes=await send('POST','/slots',{slots:[{starts_at:'2027-10-20T10:00:00Z',ends_at:'2027-10-20T12:00:00Z',capacity:4}]});
+      expect(laterRes.status).toBe(201);
+      const laterId=((await laterRes.json()) as {items:Array<{id:string}>}).items[0]!.id;
+
+      const earlierRes=await send('POST','/slots',{slots:[{starts_at:'2027-10-20T18:00:00+09:00',ends_at:'2027-10-20T11:00:00Z',capacity:4}]});
+      expect(earlierRes.status).toBe(201);
+      const earlierId=((await earlierRes.json()) as {items:Array<{id:string}>}).items[0]!.id;
+
+      // 部分更新 PUT でも保存済み Z と送られた +09:00 を実時刻で比べる
+      expect((await send('PUT',`/slots/${laterId}`,{expected_version:1,ends_at:'2027-10-20T18:00:00+09:00'})).status).toBe(422);
+      expect((await send('PUT',`/slots/${laterId}`,{expected_version:1,ends_at:'2027-10-20T20:00:00+09:00'})).status).toBe(200);
+
+      // 枠一覧・開催回選択・管理一覧の最近接枠が実時刻順（09:00Z = 18:00+09:00 が先）になる
+      const listed=(await (await send('GET','/slots')).json()) as {items:Array<{id:string}>};
+      expect(listed.items.map(item=>item.id)).toEqual([earlierId,laterId]);
+      const selector=(await (await send('GET','/occurrence-selector')).json()) as {items:Array<{id:string}>};
+      expect(selector.items.map(item=>item.id)).toEqual([earlierId,laterId]);
+      const adminList=(await (await app.request('/api/events/admin/events?account_id=account-1',{},env)).json()) as {summary:{nearest_upcoming_starts_at:string|null}};
+      expect(adminList.summary.nearest_upcoming_starts_at).toBe('2027-10-20T18:00:00+09:00');
+
+      // 同じ実時刻の別表記（10:00Z === 19:00+09:00）では日時移動の通知対象にしない
+      raw.prepare("INSERT INTO event_bookings(id,line_account_id,event_id,slot_id,friend_id,status,requested_at,identity_key,party_size) VALUES('eb-z','account-1','ev-1',?,'friend-1','confirmed','2027-10-19T00:00:00Z','solo:friend-1',1)").run(laterId);
+      const previewSame=await (await send('POST','/change-review',{slot_changes:[{slot_id:laterId,starts_at:'2027-10-20T19:00:00+09:00'}]})).json() as {blocked:boolean;impacts:Array<{notices:string[]}>};
+      expect(previewSame.blocked).toBe(false);
+      expect(previewSame.impacts[0]?.notices).not.toContain('datetime_moved_with_bookings');
+
+      // +09:00 枠に対する承認期限も実時刻（18:00+09:00 = 09:00Z）を境に判定する
+      raw.prepare("INSERT INTO event_bookings(id,line_account_id,event_id,slot_id,friend_id,status,requested_at,identity_key,party_size) VALUES('eb-tz','account-1','ev-1',?,'friend-1','requested','2027-10-19T00:00:00Z','solo:tz',1)").run(earlierId);
+      vi.setSystemTime(new Date('2027-10-20T08:59:59Z'));
+      expect((await runEventBookingExpirer(db,{now:new Date('2027-10-20T08:59:59Z')})).expired).toBe(0);
+      vi.setSystemTime(new Date('2027-10-20T09:00:00Z'));
+      expect((await send('POST','/bookings/eb-tz/decide',{action:'confirm'})).status).toBe(409);
+      expect((await runEventBookingExpirer(db,{now:new Date('2027-10-20T09:00:00Z')})).expired).toBe(1);
+    } finally {raw.close();vi.useRealTimers();}
+  });
+
+  it('管理一覧の受付中絞り込み・次回枠・直近終了枠・開催順並べ替え・予約通知順も実時刻と元の文字列を保つ',async()=>{
+    vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2027-10-20T02:00:00Z'));
+    const {db,raw}=createTestD1({now:()=>new Date('2027-10-20T02:00:00Z')});seed(raw);const {app,env}=makeApp(db);
+    try {
+      raw.exec(`
+        DELETE FROM event_bookings;
+        DELETE FROM event_slots;
+        DELETE FROM events;
+        INSERT INTO events (id, line_account_id, name, target_type, is_published, lifecycle_status) VALUES
+          ('ev-past-jst', 'account-1', '終了済みJST', 'single', 1, 'published'),
+          ('ev-mixed', 'account-1', '混在枠イベント', 'single', 1, 'published'),
+          ('ev-utc', 'account-1', 'UTC枠イベント', 'single', 1, 'published');
+        INSERT INTO event_slots (id, event_id, starts_at, ends_at, capacity, is_active) VALUES
+          ('s-past-only', 'ev-past-jst', '2027-10-20T10:00:00+09:00', '2027-10-20T11:00:00+09:00', 5, 1),
+          ('s-past-jst', 'ev-mixed', '2027-10-19T23:00:00+09:00', '2027-10-20T00:00:00+09:00', 5, 1),
+          ('s-past-utc', 'ev-mixed', '2027-10-19T16:00:00Z', '2027-10-19T17:00:00Z', 5, 1),
+          ('s-future-jst', 'ev-mixed', '2027-10-20T15:00:00+09:00', '2027-10-20T16:00:00+09:00', 10, 1),
+          ('s-future-utc', 'ev-mixed', '2027-10-20T08:00:00Z', '2027-10-20T09:00:00Z', 10, 1),
+          ('s-mid-utc', 'ev-utc', '2027-10-20T07:00:00Z', '2027-10-20T08:00:00Z', 10, 1);
+      `);
+
+      const openList = await (await app.request('/api/events/admin/events?account_id=account-1&filter=open&sort=soon', {}, env)).json() as {
+        items: Array<{ id: string; next_slot_starts_at: string | null; latest_past_slot_starts_at: string | null }>;
+        summary: { upcoming_slots: number; nearest_upcoming_starts_at: string | null };
+      };
+      expect(openList.items.map(item => item.id)).toEqual(['ev-mixed', 'ev-utc']);
+      expect(openList.items[0]?.next_slot_starts_at).toBe('2027-10-20T15:00:00+09:00');
+      expect(openList.items[0]?.latest_past_slot_starts_at).toBe('2027-10-19T16:00:00Z');
+      expect(openList.summary.upcoming_slots).toBe(3);
+      expect(openList.summary.nearest_upcoming_starts_at).toBe('2027-10-20T15:00:00+09:00');
+
+      const allList = await (await app.request('/api/events/admin/events?account_id=account-1&filter=all&sort=soon', {}, env)).json() as {
+        items: Array<{ id: string; next_slot_starts_at: string | null; latest_past_slot_starts_at: string | null }>;
+      };
+      expect(allList.items.map(item => item.id)).toEqual(['ev-mixed', 'ev-utc', 'ev-past-jst']);
+      expect(allList.items[2]?.next_slot_starts_at).toBeNull();
+      expect(allList.items[2]?.latest_past_slot_starts_at).toBe('2027-10-20T10:00:00+09:00');
+
+      raw.exec(`
+        INSERT INTO event_bookings (id, line_account_id, event_id, slot_id, friend_id, status, requested_at)
+        VALUES ('eb-rem', 'account-1', 'ev-mixed', 's-future-jst', 'friend-1', 'confirmed', '2027-10-19T00:00:00Z');
+        INSERT INTO event_booking_reminders (id, booking_id, kind, scheduled_at, status, retry_count) VALUES
+          ('rem-utc', 'eb-rem', 'hours_before', '2027-10-20T05:30:00Z', 'pending', 0),
+          ('rem-jst', 'eb-rem', 'day_before', '2027-10-20T14:00:00+09:00', 'pending', 0);
+      `);
+      const bookingsList = await (await app.request('/api/events/admin/events/ev-mixed/bookings?account_id=account-1', {}, env)).json() as {
+        items: Array<{ reminders: Array<{ scheduled_at: string }> }>;
+      };
+      expect(bookingsList.items[0]?.reminders.map(r => r.scheduled_at)).toEqual([
+        '2027-10-20T14:00:00+09:00',
+        '2027-10-20T05:30:00Z',
+      ]);
+    } finally {raw.close();vi.useRealTimers();}
+  });
+
+  it('julianday が NULL になる +0900 保存枠でも管理一覧と集計から落とさず文字列比較へ戻す',async()=>{
+    vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2027-10-20T02:00:00Z'));
+    const {db,raw}=createTestD1({now:()=>new Date('2027-10-20T02:00:00Z')});seed(raw);const {app,env}=makeApp(db);
+    try {
+      raw.exec(`
+        DELETE FROM event_bookings;
+        DELETE FROM event_slots;
+        DELETE FROM events;
+        INSERT INTO events (id, line_account_id, name, target_type, is_published, lifecycle_status) VALUES
+          ('ev-colonless', 'account-1', 'コロンなし保存イベント', 'single', 1, 'published');
+        INSERT INTO event_slots (id, event_id, starts_at, ends_at, capacity, is_active) VALUES
+          ('s-cl-past', 'ev-colonless', '2027-10-19T10:00:00+0900', '2027-10-19T11:00:00+0900', 5, 1),
+          ('s-cl-future', 'ev-colonless', '2027-10-21T10:00:00+0900', '2027-10-21T11:00:00+0900', 8, 1);
+      `);
+      const openList = await (await app.request('/api/events/admin/events?account_id=account-1&filter=open&sort=soon', {}, env)).json() as {
+        items: Array<{ id: string; next_slot_starts_at: string | null; latest_past_slot_starts_at: string | null }>;
+        summary: { upcoming_slots: number; nearest_upcoming_starts_at: string | null };
+      };
+      expect(openList.items.map(item => item.id)).toEqual(['ev-colonless']);
+      expect(openList.items[0]?.next_slot_starts_at).toBe('2027-10-21T10:00:00+0900');
+      expect(openList.items[0]?.latest_past_slot_starts_at).toBe('2027-10-19T10:00:00+0900');
+      expect(openList.summary.upcoming_slots).toBe(1);
+      expect(openList.summary.nearest_upcoming_starts_at).toBe('2027-10-21T10:00:00+0900');
+    } finally {raw.close();vi.useRealTimers();}
   });
 });

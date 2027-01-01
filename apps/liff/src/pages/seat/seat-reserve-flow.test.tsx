@@ -153,7 +153,7 @@ describe('席の予約の流れ', () => {
     expect(seat.confirm).toHaveBeenCalledWith('r1', 3, { note: null, customerPhone: null,customerName:'見本 143',expectedFormVersion:0, allergies: [] });
     expect(screen.getByText('確定')).toBeTruthy();
     expect(screen.getByText('2名')).toBeTruthy();
-    expect(screen.getByText('然 - NEN - 本店')).toBeTruthy();
+    expect(screen.getByText('然 - NEN - 本店', { selector: 'dd' })).toBeTruthy();
     expect(screen.queryByText('お席')).toBeNull();
     expect(screen.queryByText('コース')).toBeNull();
   });
@@ -333,11 +333,11 @@ it('XL-02: 予約の変更を送っている間に戻ると古い成功で変更
   const pending = new Promise<{ success: true; data: RestaurantCustomerBooking }>((r) => { resolve = r; });
   vi.mocked(seat.reschedule).mockReturnValue(pending);
   open('/restaurant/reserve/tok?view=mine');
-  fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変える' }));
+  fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変更する' }));
   fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
   fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
   await screen.findByRole('heading', { name: 'この内容に変更します' });
-  fireEvent.click(screen.getByRole('button', { name: 'この内容に変える' }));
+  fireEvent.click(screen.getByRole('button', { name: 'この内容に変更する' }));
   await waitFor(() => expect(seat.reschedule).toHaveBeenCalledTimes(1));
   fireEvent.click(screen.getByRole('button', { name: /時刻を選び直す/ }));
   await screen.findByRole('radio', { name: '19:00 空きあり' });
@@ -454,7 +454,7 @@ it('変更予約もリンクの店名を折り畳み外に出し、仮押さえ�
   vi.mocked(seat.mine).mockResolvedValue({ success: true, data: [original] });
   vi.mocked(seat.reschedule).mockResolvedValue({ success: true, data: { ...original, version: 10 } });
   open('/restaurant/reserve/tok?view=mine');
-  fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変える' }));
+  fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変更する' }));
   fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
   fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
   const heading = await screen.findByRole('heading', { name: 'この内容に変更します' });
@@ -462,7 +462,7 @@ it('変更予約もリンクの店名を折り畳み外に出し、仮押さえ�
   expect(heading.closest('[data-liff-card]')?.textContent).toContain('然 - NEN - 東口店');
   expect(seat.hold).not.toHaveBeenCalled();
   expect(seat.confirm).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'この内容に変える' }));
+  fireEvent.click(screen.getByRole('button', { name: 'この内容に変更する' }));
   await screen.findByText('ご予約を変更しました');
   expect(seat.reschedule).toHaveBeenCalledWith('booking-east', { expectedVersion: 9, startsAt: '2026-10-08T10:00:00.000Z', guestCount: 2, courseId: null });
 });

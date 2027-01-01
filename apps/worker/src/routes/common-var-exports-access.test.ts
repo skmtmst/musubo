@@ -22,7 +22,7 @@ describe('共通情報CSVの機能と本人確認の境界', () => {
   beforeEach(async () => {
     store = createTestD1();
     store.raw.exec("INSERT INTO staff_members(id,name,role,api_key) VALUES ('actor','Fixture','owner','unused-export-key'); INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES ('account-a','fixture-a','A','unused','unused'),('account-b','fixture-b','B','unused','unused');");
-    store.raw.prepare('INSERT INTO admin_sessions(token_hash,staff_id,expires_at) VALUES (?, ?, ?)')
+    store.raw.prepare("INSERT INTO admin_sessions(token_hash,staff_id,expires_at,unfamiliar_at) VALUES (?, ?, ?, datetime('now'))")
       .run(await sha256Hex(session), 'actor', new Date(Date.now() + 60000).toISOString());
     feature.accountFeatureAvailability.mockReset();
     feature.accountFeatureAvailability.mockImplementation(async (_db, accountId, featureId) => ({
@@ -119,13 +119,14 @@ describe('共通情報CSVの機能と本人確認の境界', () => {
     const response = await request('/api/common-vars/exports',{method:'POST',headers:{'content-type':'application/json','X-Step-Up-Token':'restricted-grant'},body:JSON.stringify({accountId:'account-a'})});
     expect(response.status).toBe(403);expect(store.raw.prepare('SELECT count(*) AS n FROM common_var_export_jobs').get()).toEqual({n:0});
   });
-  it('いつものセッションは既存の本人確認の有効時間だけ通す',async()=>{
-    store.raw.prepare('UPDATE admin_sessions SET step_up_at=?').run(new Date().toISOString());
-    const response = await request('/api/common-vars/exports',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({accountId:'account-a'})});
-    expect(response.status).toBe(201);
+  it('いつものセッションには聞かず、いつもと違うセッションは1回確かめれば次から聞かない',async()=>{
+    const create = async () => (await request('/api/common-vars/exports',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({accountId:'account-a'})})).status;
+    expect(await create()).toBe(401);
     store.raw.prepare('UPDATE admin_sessions SET step_up_at=?').run(new Date(Date.now()-11*60000).toISOString());
-    expect((await request('/api/common-vars/exports',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({accountId:'account-a'})})).status).toBe(401);
-    expect(store.raw.prepare('SELECT count(*) AS n FROM common_var_export_jobs').get()).toEqual({n:1});
+    expect(await create()).toBe(201);
+    store.raw.exec('UPDATE admin_sessions SET step_up_at=NULL, unfamiliar_at=NULL');
+    expect(await create()).toBe(201);
+    expect(store.raw.prepare('SELECT count(*) AS n FROM common_var_export_jobs').get()).toEqual({n:2});
   });
   it.each(['missing','wrong-account','wrong-kind'])('保存したフォルダが%sなら再生成しない',async kind=>{
     const job = await createJob();

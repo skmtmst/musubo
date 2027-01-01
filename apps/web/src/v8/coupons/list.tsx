@@ -26,6 +26,8 @@ import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 import CouponHistoryDrawer from './history-drawer'
 import { COUPON_STATUS_WORDS, couponCount, couponPeriod, couponStatus, couponTypeLabel } from './words'
 import styles from './coupons.module.css'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
+import StoreDeviceCoupons from './store-device-coupons'
 
 /**
  * クーポンの一覧（Pen クーポン独立_v01 1A-1・1A-2）。テンプレートのタブから独立させた画面。
@@ -33,6 +35,12 @@ import styles from './coupons.module.css'
  * 足したもの：タイプ・使える期間・配った数・使われた数・停止中の状態、使用の履歴、公開を止める／再開する。
  */
 export default function CouponsListV8() {
+  const isStoreDevice = useIsStoreDevice()
+  if (isStoreDevice) return <StoreDeviceCoupons />
+  return <PcCouponsListV8 />
+}
+
+function PcCouponsListV8() {
   usePageTitle('クーポン')
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
   const { selectedAccountId, loading } = useAccount()
@@ -121,7 +129,7 @@ function CouponTable({ items, canMutate, lockedReason, onEdit, onDelete, reload,
   })
   return <>
     <DataTable aria-label="クーポン一覧">
-      {/* 左はしは共通の幅。ほかの列は前の重み（全体に対する割合）のまま、名前が残りを取る。 */}
+      {/* 左はしは共通の幅。ほかの列は前の重み（全体に対する割合）のまま、名前が残りを取る。操作は「…」が枠に収まる固定の幅。 */}
       <colgroup>
         <ListLeadCol />
         <col />
@@ -130,7 +138,7 @@ function CouponTable({ items, canMutate, lockedReason, onEdit, onDelete, reload,
         <col style={{ width: '11.11%' }} />
         <col style={{ width: '11.11%' }} />
         <col style={{ width: '14.81%' }} />
-        <col style={{ width: '3.7%' }} />
+        <col style={{ width: '56px' }} />
       </colgroup>
       <thead><TableHeadRow><ListLeadTh selection={bulk.pageSelection} /><Th>クーポン名</Th><Th>タイプ</Th><Th>使える期間</Th><Th>配った数</Th><Th>使われた数</Th><Th>状態</Th>
         <Th columnKind="menu" aria-label="操作" /></TableHeadRow></thead>

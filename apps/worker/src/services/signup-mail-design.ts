@@ -1,4 +1,4 @@
-import { safeMailUrl } from './musubo-mail-layout.js';
+import { MAIL_LOGO_ROW, safeMailUrl } from './musubo-mail-layout.js';
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({
@@ -23,7 +23,7 @@ export function signupMailHtml(url: string, resent: boolean): string {
 <body style="margin:0;padding:0;background:#f3f5f7;color:#202428;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Kaku Gothic ProN','Yu Gothic',Meiryo,sans-serif;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#f3f5f7;"><tr><td align="center" style="padding:32px 16px 48px;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="600" style="width:100%;max-width:600px;background:#fff;border:1px solid #dfe5e7;border-radius:16px;">
-<tr><td style="padding:28px 32px 24px;border-bottom:1px solid #e5eaec;"><span style="display:inline-block;color:#087c43;font-size:34px;font-weight:800;line-height:1;vertical-align:middle;">m</span><span style="display:inline-block;margin-left:12px;color:#173f35;font-size:28px;font-weight:800;line-height:1.2;vertical-align:middle;">musubo</span></td></tr>
+${MAIL_LOGO_ROW}
 <tr><td style="padding:36px 32px 32px;"><p style="margin:0 0 12px;color:#087c43;font-size:14px;font-weight:700;">${resent ? 'アカウント作成のご案内' : 'お申し込みの承認'}</p>
 <h1 style="margin:0 0 28px;color:#202428;font-size:26px;line-height:1.45;">${escapeHtml(title)}</h1>
 <p style="margin:0 0 16px;color:#435064;font-size:16px;line-height:1.8;">${escapeHtml(intro)}</p>
@@ -42,7 +42,7 @@ export function registrationReceiptMailHtml(): string {
     '<body style="margin:0;padding:0;background:#f3f5f7;color:#202428;font-family:-apple-system,BlinkMacSystemFont,Hiragino Kaku Gothic ProN,Yu Gothic,Meiryo,sans-serif;">',
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f5f7;"><tr><td align="center" style="padding:32px 16px 48px;">',
     '<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#fff;border:1px solid #dfe5e7;border-radius:16px;">',
-    '<tr><td style="padding:28px 32px 24px;border-bottom:1px solid #e5eaec;"><span style="display:inline-block;color:#087c43;font-size:34px;font-weight:800;line-height:1;vertical-align:middle;">m</span><span style="display:inline-block;margin-left:12px;color:#173f35;font-size:28px;font-weight:800;line-height:1.2;vertical-align:middle;">musubo</span></td></tr>',
+    MAIL_LOGO_ROW,
     '<tr><td style="padding:36px 32px 32px;"><p style="margin:0 0 12px;color:#087c43;font-size:14px;font-weight:700;">お申し込み受付</p>',
     '<h1 style="margin:0 0 28px;color:#202428;font-size:26px;line-height:1.45;">お申し込みを受け付けました</h1>',
     '<p style="margin:0 0 16px;color:#435064;font-size:16px;line-height:1.8;">musuboへのお申し込みありがとうございます。</p>',

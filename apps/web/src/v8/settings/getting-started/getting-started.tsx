@@ -37,7 +37,7 @@ import {
   stoppedReasons,
   stepsForStyle,
 } from './steps'
-import { stepActionLockKind, stepHrefLockKind, type StepAccessIdentity } from './step-access'
+import { guideReviewLockKind, stepActionLockKind, stepHrefLockKind, type StepAccessIdentity } from './step-access'
 import frame from '../sa-frame.module.css'
 import styles from './getting-started.module.css'
 
@@ -87,6 +87,9 @@ export default function GettingStartedV8() {
   const scenarioReason = role ? lockUnless(scenarioLockKind === null, scenarioLockKind ?? 'feature') : undefined
 
   const done = doneCount(steps)
+  const allCompleted = steps.length > 0 && done === steps.length
+  const reviewLockKind = guideReviewLockKind(role, identity)
+  const reviewReason = role ? lockUnless(reviewLockKind === null, reviewLockKind ?? 'manager') : undefined
   const firstPending = steps.find(step => step.state !== 'done' && canOpenStep(step, role, identity))
   const nextKey = role && role !== 'viewer' ? firstPending?.key : null
   const reasons = stoppedReasons(steps, firstPending)
@@ -134,6 +137,18 @@ export default function GettingStartedV8() {
             <div className={styles.progress} role="note">
               <strong className={styles.progressText}>{progressHeadline(steps)}</strong>
               <ProgressBar className={styles.bar} value={100 * done / Math.max(steps.length, 1)} label="はじめの設定の進み具合" />
+              {allCompleted && (reviewLockKind !== null || shared?.guide.canReview) ? (
+                <Button
+                  size="compact"
+                  disabled={!role}
+                  lockedReason={reviewReason}
+                  onClick={() => {
+                    if (role && !reviewReason) shared?.guide.startReview?.()
+                  }}
+                >
+                  ガイドをもう一度見る
+                </Button>
+              ) : null}
             </div>
 
             <Card padding="rows" overflow="hidden">

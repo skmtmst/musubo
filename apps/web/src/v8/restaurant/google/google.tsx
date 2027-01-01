@@ -59,7 +59,7 @@ export type GoogleTab = keyof typeof TAB_LABELS
 const HELP_BASE = 'Google の口コミ・投稿・営業時間を、店舗ごとに管理します。'
 const TAB_HELP: Record<GoogleTab, string> = {
   reviews: `${HELP_BASE}返信文は手で書くか、AIで下書きを作れます。Googleへ送ると「反映確認中」になり、反映されると「返信済み」になります。`,
-  posts: `${HELP_BASE}投稿は Google に出す最新情報・イベント・特典・お知らせです。行の「…」から、中身を見る・Google から削除・Instagram へもう一度送るができます。削除は元に戻せません（確認の窓が出ます）。Instagram が失敗した投稿は再送でき、Google への公開はそのまま残ります。時刻はすべて日本時間（Asia/Tokyo）です。`,
+  posts: `${HELP_BASE}投稿は Google に出す最新情報・イベント・特典・お知らせです。行の「…」から、中身を見る・Google から削除・Instagram へもう一度送るができます。削除は元に戻せません（確認の窓が出ます）。Instagram が失敗した投稿は再送でき、Google への公開はそのまま残ります。時刻はすべて日本時間です。`,
   performance: `${HELP_BASE}Google の検索・地図でどれだけ見られたかを出します。数字は Google ビジネス プロフィールの集計です（前日までの分。2〜3日遅れることがあります）。`,
   profile: HELP_BASE,
   hours: HELP_BASE,
@@ -206,7 +206,7 @@ function GoogleInner({ mediaUpload }: { mediaUpload?: MediaUploadHelpers }) {
     if (guidingHours && tab === 'hours' && !hoursConnected) return <>
       <Card className={styles.guideConnection} layout="vertical" gap="normal" padding="spacious">
         <CardHeader size="stacked" title="Googleビジネスプロフィールとつなぐ" />
-        <p className={styles.guideText}>Googleとつなぐと営業時間が取り込まれます。つながない店は、予約枠・在庫の「営業時間」で入れます。</p>
+        <p className={styles.guideText}>Googleとつなぐと営業時間が取り込まれます。つながない店は、予約枠・休業日の「営業時間」で入れます。</p>
         {connectFailure || searchParams.get('google')?.startsWith('error:') ? <Notice tone="danger">{connectFailure || 'Googleに接続できませんでした。もう一度お試しください。'}</Notice> : null}
         {canManage && data.permissions.canManageConnection && data.oauthConfigured
           ? <div className={styles.guideActions}><Button data-guide-anchor="hours.googleConnect" variant="primary" widthReserve="idle" onClick={() => manualHoursConfirm.confirmThenConnect(() => connect(accountId))} busy={connectBusy} busyLabel="Google に移動しています…" disabled={connectBusy}>Googleアカウントとつなぐ</Button><Button href={MANUAL_HOURS_HREF}>つながずに手で入力する</Button></div>

@@ -28,7 +28,7 @@ export function musuboInvoiceMail(input: MusuboInvoiceMailInput): { subject: str
       title: 'お支払いを確認できませんでした', intro: 'musuboをご利用いただきありがとうございます。',
       detail: `${invoice}の請求が完了していません。未払いの場合、${deadline}に利用を一時停止します。`,
       summaryTitle: '未払いの請求', rows, buttonLabel: 'お支払いを完了する', buttonUrl: input.billingUrl,
-      notes: ['カードの変更や必要な認証はStripeの画面で行います。', 'お支払いの完了を確認したら、メールと請求画面でお知らせします。'],
+      notes: ['カードの変更や本人の確認は、請求の画面から進めます。', 'お支払いの完了を確認したら、メールと請求画面でお知らせします。'],
     });
     case 'day_six': return musuboSimpleMail({
       subject: '【musubo】明日、利用が一時停止します', eyebrow: 'お支払い期限のご案内',
@@ -42,7 +42,8 @@ export function musuboInvoiceMail(input: MusuboInvoiceMailInput): { subject: str
       title: '利用を一時停止しました', intro: 'musuboをご利用いただきありがとうございます。',
       detail: '未払いのお支払いが確認できなかったため、有料機能を一時停止しました。LINEの接続設定とデータは保持しています。',
       summaryTitle: '未払いの請求', rows, buttonLabel: 'お支払いを完了する', buttonUrl: input.billingUrl,
-      notes: ['お支払いを確認したら、同じLINE接続で利用を再開できます。', '停止中に送れなかった予約配信は自動送信しません。'],
+      notes: ['お支払いを確認したら、同じLINE接続で利用を再開できます。', '停止中に送れなかった予約配信は自動送信しません。',
+        '止まっている間に請求日が過ぎた時は、戻った日から新しい期間の利用料を請求します。'],
     });
     case 'recovered': {
       return musuboSimpleMail({

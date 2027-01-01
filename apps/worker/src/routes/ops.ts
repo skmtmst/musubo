@@ -1,3 +1,5 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
+import { inspectTenantPersonalData, listEndedTenantRetentionPreview } from '@line-crm/db';
 import { containsText } from '@line-crm/db/src/text-search.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { jstMonthStart as japanMonthStart } from '@line-crm/shared';
@@ -37,6 +39,7 @@ import { requirePlatformAdmin, requirePlatformAdminWrite } from '../middleware/p
 import { toImpersonationContext } from '../middleware/impersonation.js';
 import { clientIp, randomToken } from '../services/admin-session.js';
 import { sha256Hex } from '../middleware/auth.js';
+import { dropMemberNotifyEmail } from '../features/ops-notify/index.js';
 import { OPS_INVITE_TTL_MS, sendOpsInviteMail } from '../services/ops-invite-mail.js';
 import { dbFor } from '../services/db-router.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
@@ -158,7 +161,7 @@ ops.get('/api/ops/tenants/:id', async (c) => {
   const accounts = await db
     .prepare(
       `SELECT la.id, la.name, la.is_active, la.archived_at, la.updated_at,
-              (SELECT COUNT(*) FROM friends f WHERE f.line_account_id = la.id) AS friend_count
+              (SELECT COUNT(*) FROM friends f WHERE f.line_account_id = la.id AND ${liveCustomerCondition('f')}) AS friend_count
        FROM line_accounts la WHERE la.tenant_id = ? ORDER BY la.created_at ASC`,
     )
     .bind(tenant.id)
@@ -585,11 +588,13 @@ ops.patch('/api/ops/members/:staffId', requirePlatformAdminWrite(), inputJsonBou
   const target = await getStaffById(db, targetId);
   if (!target) return c.json({ success: false, error: '対象の権限者が見つかりません' }, 404);
   await setPlatformAdminActive(db, targetId, body.isActive);
+  // 止めた人に、運営のメールが届き続けないようにする。
+  const mailStopped = !body.isActive && await dropMemberNotifyEmail(c.env, target.email, staff.id);
   await recordPlatformAudit(db, {
     staffId: staff.id,
     staffName: staff.name,
     action: body.isActive ? 'member.activate' : 'member.deactivate',
-    detail: { targetStaffId: targetId, targetName: target.name },
+    detail: { targetStaffId: targetId, targetName: target.name, ...(mailStopped ? { notifyEmailRemoved: true } : {}) },
     ip: clientIp(c),
     visibleToTenant: false,
   });
@@ -623,4 +628,26 @@ ops.get('/api/hq/operator-history', async (c) => {
       createdAt: row.created_at,
     })),
   });
+});
+
+// 運営だけの読み取り専用点検。宛名・連絡先・一致した値は応答に入れない。
+ops.get('/api/ops/tenants/:tenantId/personal-data-preview', requirePlatformAdminWrite(), async c => {
+  const offset=Number(c.req.query('offset')??0);
+  if(!Number.isSafeInteger(offset)||offset<0||offset>10000)return c.json({success:false,error:'ページ指定が正しくありません'},400);
+  const data=await inspectTenantPersonalData(c.env.DB,c.req.param('tenantId'),new Date().toISOString(),offset);
+  if(!data)return c.json({success:false,error:'契約先が見つかりません'},404);
+  await recordPlatformAudit(c.env.DB, {staffId:c.get('staff').id,staffName:'',tenantId:c.req.param('tenantId'),tenantName:'',action:'tenant.personal-data.preview',reason:'',detail:{offset},visibleToTenant:false});
+  return c.json({success:true,data:{...data,enabled:c.env.TENANT_PERSONAL_DATA_PURGE_ENABLED==='true'}});
+});
+
+ops.get('/api/ops/tenant-retention-preview', requirePlatformAdminWrite(), async c => {
+  const after=c.req.query('after')??'';
+  const tableOffset=Number(c.req.query('tableOffset')??0);
+  const currentTenantId=c.req.query('currentTenantId')??'';
+  if(after.length>128 || currentTenantId.length>128 || !Number.isSafeInteger(tableOffset) || tableOffset<0 || tableOffset>10000 || (tableOffset>0 && currentTenantId===''))
+    return c.json({success:false,error:'ページ指定が正しくありません'},400);
+  const data=await listEndedTenantRetentionPreview(c.env.DB,after,tableOffset,new Date().toISOString(),currentTenantId);
+  await recordPlatformAudit(c.env.DB,{staffId:c.get('staff').id,staffName:'',tenantId:data.companies[0]?.tenantId??null,tenantName:'',
+    action:'tenant.personal-data.preview',reason:'',detail:{scope:'ended_contracts',tableOffset},visibleToTenant:false});
+  return c.json({success:true,data:{...data,enabled:c.env.TENANT_PERSONAL_DATA_PURGE_ENABLED==='true'}});
 });

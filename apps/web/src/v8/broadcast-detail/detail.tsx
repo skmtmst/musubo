@@ -43,15 +43,17 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary, { type OperationAccountTarget } from '@/components/shared/operation-target-summary'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import Progress from '@/components/shared/progress'
-import Notice from '@/components/shared/notice'
+import Notice, { NoticeStack } from '@/components/shared/notice'
 import { Tabs } from '@/components/shared/tabs'
 import { TextField } from '@/components/shared/text-field'
+import TestSendWindow from '@/components/broadcasts/test-send-window'
+import { testSendResult } from '@/components/broadcasts/test-send-view'
 import { ApprovalRequestFields } from '@/components/broadcasts/broadcast-approval'
 import { PageFrame, PageHeading } from '@/components/templates/page-frame'
 import { Steps } from '@/components/templates'
 import { isAudienceUnselected, messageTypeLabel } from '@/lib/broadcast-summary'
 import { canDeleteBroadcastStatus } from '@/lib/broadcast-status'
-import { formatNumber } from '@/lib/format'
+import { formatNumber, formatTime } from '@/lib/format'
 import MessagePhonePreview from '@/components/shared/message-phone-preview'
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import {
@@ -142,6 +144,9 @@ export interface BroadcastDetailProps {
     state: BroadcastApprovalState | null
     busy: boolean
     message: string | null
+    reloadFailed?: boolean
+    reloading?: boolean
+    onReload?: () => void | Promise<unknown>
     requesterName: string | null
     approverName: string | null
     candidates: BroadcastApprovalCandidate[]
@@ -158,6 +163,8 @@ export interface BroadcastDetailProps {
     onApprove: () => void | Promise<unknown>
   }
 }
+
+const APPROVAL_RELOAD_LOCK_REASON = '承認の状態を読み直してから操作してください'
 
 export default function BroadcastDetail({
   broadcast,
@@ -185,7 +192,8 @@ export default function BroadcastDetail({
   const canExport = useFeatureAccess('broadcasts', 'export')
   const router = useRouter()
   const impersonating = useIsImpersonating()
-  const { status: displayStatus, label: baseStatusLabel } = displayStatusOf(broadcast)
+  const latestApprovalStatus = approval.state?.approval.status
+  const { status: displayStatus, label: baseStatusLabel } = displayStatusOf(broadcast, latestApprovalStatus)
   /* G1：A/B の配信は状態を分けて札に出す（試し中・選んでください・残りへ送信中・送信済み）。 */
   const hasDeliveryStarted = ['sending', 'sent'].includes(broadcast.status)
   const abResult = useAbResult(hasDeliveryStarted ? broadcast.id : null)
@@ -228,7 +236,7 @@ export default function BroadcastDetail({
   const resumeStep = CREATION_STEPS[Math.max(0, CREATION_STEPS.findIndex((step) => step.key === broadcast.draftStep))]
 
   const deleteBroadcast = async () => {
-    if (deleting) return
+    if (deleting || approval.reloadFailed) return
     setDeleting(true)
     setDeleteError('')
     try {
@@ -242,16 +250,21 @@ export default function BroadcastDetail({
     }
   }
 
-  const sendTest = async () => {
+  const [testOpen, setTestOpen] = useState(false)
+  const sendTest = async (recipientIds: string[]) => {
     if (!canTestSend) return
     if (testing) return
     const scope = broadcastScope.current
     setTesting(true)
     setTestFailure(null)
+    // 1人にも届かなかった時は、送り直せるように窓を開いたままにする。
+    let keepOpen = false
     try {
-      const res = await api.broadcasts.testSend(broadcast.id)
+      const res = await api.broadcasts.testSend(broadcast.id, recipientIds)
       if (!res.success) throw new Error(res.error)
-      notifyToast(`テスト送信が完了しました（成功 ${res.sent ?? 0} 件・失敗 ${res.failed ?? 0} 件）。`)
+      const view = testSendResult(res.sent ?? 0, res.failed ?? 0, formatTime(new Date()))
+      notifyToast(view.message, { tone: view.kind === 'success' ? 'success' : view.kind === 'error' ? 'error' : 'info' })
+      keepOpen = view.kind === 'error'
     } catch (error) {
       const message = commonVarTestFailureMessage(error)
       if (message) {
@@ -259,12 +272,13 @@ export default function BroadcastDetail({
       } else notifyToast('テスト送信できませんでした。テスト送信先の設定と配信内容を確認してください。', { tone: 'error' })
     } finally {
       setTesting(false)
+      if (!keepOpen) setTestOpen(false)
     }
   }
 
   /* 予約の取り消し。中身は下書きとして残る（予約したあとの画面と同じ決まり）。 */
   const cancelReservation = async () => {
-    if (cancelling || cancelConflict || cancelVersion === null) return
+    if (cancelling || cancelConflict || cancelVersion === null || approval.reloadFailed) return
     setCancelling(true)
     setCancelError('')
     try {
@@ -298,6 +312,7 @@ export default function BroadcastDetail({
     catch{if(ticket===broadcastScope.current.generation)setCorrectionError('訂正の下書きを作れませんでした。もう一度お試しください。')}
     finally{if(ticket===broadcastScope.current.generation)setCorrectionBusy(false)}
   }
+  const approvalLockReason = approval.reloadFailed ? APPROVAL_RELOAD_LOCK_REASON : undefined
   const menuItems: ActionMenuItem[] = [
     {
       id: 'duplicate',
@@ -312,7 +327,8 @@ export default function BroadcastDetail({
     menuItems.push({
       id: 'cancel-reservation',
       label: '予約を取り消す',
-      onSelect: () => { setCancelError(broadcast.version == null ? '予約の版を確認できません。読み直してから、もう一度選んでください' : ''); setCancelConflict(broadcast.version == null); cancelTicket.current = Symbol(); setCancelVersion(broadcast.version ?? null); setCancelGeneration(broadcastScope.current.generation); setCancelOpen(true) },
+      lockedReason: approvalLockReason,
+      onSelect: () => { if (approval.reloadFailed) return; setCancelError(broadcast.version == null ? '予約の版を確認できません。読み直してから、もう一度選んでください' : ''); setCancelConflict(broadcast.version == null); cancelTicket.current = Symbol(); setCancelVersion(broadcast.version ?? null); setCancelGeneration(broadcastScope.current.generation); setCancelOpen(true) },
     })
   }
   if (canDeleteBroadcastStatus(broadcast, approval.state?.approval.status)) menuItems.push({
@@ -321,7 +337,8 @@ export default function BroadcastDetail({
     tone: 'danger',
     icon: <Trash2 size={16} aria-hidden="true" />,
     dividerBefore: true,
-    onSelect: () => { setDeleteError(''); setDeleteGeneration(broadcastScope.current.generation); setDeleteOpen(true) },
+    lockedReason: approvalLockReason,
+    onSelect: () => { if (approval.reloadFailed) return; setDeleteError(''); setDeleteGeneration(broadcastScope.current.generation); setDeleteOpen(true) },
   })
 
   const total = broadcast.totalCount
@@ -333,10 +350,10 @@ export default function BroadcastDetail({
   return (
     <PageFrame kind="detail" boardId="cgiGB pNiUk F3X1Mo Q28Gb dK1aE wfHIE tPm3e">
       <PageHeading title={broadcast.title}
-        crumbs={<><p className={styles.meta}>{metaLine(broadcast, audienceLabel)}</p></>}
-        steps={<>{isDraft
+        crumbs={<><p className={styles.meta}>{metaLine(broadcast, audienceLabel, latestApprovalStatus)}</p></>}
+        steps={<>{isDraft && displayStatus === 'draft'
             ? <DraftStepRail broadcastId={broadcast.id} draftStep={broadcast.draftStep} canEdit={canEdit} />
-            : <DeliveryRail broadcast={broadcast} approvalInvolved={approvalInvolved(broadcast, approval.state)} abWaiting={abResult.result?.status === 'undecided' || abResult.result?.status === 'testing'} />}</>}
+            : <DeliveryRail broadcast={broadcast} latestApprovalStatus={latestApprovalStatus} approvalInvolved={approvalInvolved(broadcast, approval.state)} abWaiting={abResult.result?.status === 'undecided' || abResult.result?.status === 'testing'} />}</>}
         titleAccessory={<StatusBadge tone={badgeTone ?? 'neutral'}>{statusLabel}</StatusBadge>}
         actions={<>{broadcast.correctionCount ? <StatusBadge tone="info">訂正あり</StatusBadge> : null}{correctionError ? <Notice tone="danger" message={correctionError} /> : null}{canEdit ? (
             <>
@@ -352,7 +369,7 @@ export default function BroadcastDetail({
             CSVで書き出す
           </Button> : null}
           {canTestSend && !isSent && broadcast.status !== 'sending' ? (
-            <Button size="field" onClick={() => void sendTest()} disabled={testing} busy={testing} busyLabel="テスト送信中…">
+            <Button size="field" onClick={() => setTestOpen(true)}>
               <Send aria-hidden="true" />
               テストを送る
             </Button>
@@ -376,17 +393,45 @@ export default function BroadcastDetail({
       {testFailure?.key === broadcastScopeKey && testFailure.generation === broadcastScope.current.generation
         ? <Notice tone="danger" role="alert" onClose={() => setTestFailure(null)}>{testFailure.message}</Notice> : null}
 
-      {conflict ? (
-        <div className={styles.conflictWrap} data-design-node="Q28Gb">
-          <SaveConflictBand title={`ほかの人が配信「${broadcast.title}」を更新しました`}
-            description="この画面は古い内容です。読み直すと最新の設定と見本が出ます（この画面では書き換えません）。"
-            compareBusy={collision.compareBusy} onCompare={collision.compare} onReload={collision.reloadLatest} />
-          <SaveConflictCompareDialog open={collision.compareOpen} busy={collision.compareBusy} error={collision.compareError} onCancel={collision.closeCompare} onReload={collision.reloadLatest}
-            lines={collision.latest ? [
-              { text: `題：表示 ${broadcast.title} ／ 最新 ${collision.latest.title}` },
-              { text: `状態：表示 ${broadcast.status} ／ 最新 ${collision.latest.status}` },
-              { text: `予約時刻：表示 ${broadcast.scheduledAt ?? '未設定'} ／ 最新 ${collision.latest.scheduledAt ?? '未設定'}` },
-            ] : null} />
+      {approval.reloadFailed || conflict ? (
+        <div className={styles.conflictWrap} data-design-node={conflict ? 'Q28Gb' : undefined}>
+          <NoticeStack>
+            {approval.reloadFailed ? (
+              <Notice
+                tone="danger"
+                role="alert"
+                action={approval.onReload ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="compact"
+                    busy={approval.reloading}
+                    busyLabel="読み込んでいます…"
+                    widthReserve="idle"
+                    disabled={approval.busy || Boolean(approval.reloading)}
+                    onClick={() => void approval.onReload?.()}
+                  >
+                    読み直す
+                  </Button>
+                ) : undefined}
+              >
+                承認の状態を読み直せませんでした。読み直してから操作してください。
+              </Notice>
+            ) : null}
+            {conflict ? (
+              <>
+                <SaveConflictBand title={`ほかの人が配信「${broadcast.title}」を更新しました`}
+                  description="この画面は古い内容です。読み直すと最新の設定と見本が出ます（この画面では書き換えません）。"
+                  compareBusy={collision.compareBusy} onCompare={collision.compare} onReload={collision.reloadLatest} />
+                <SaveConflictCompareDialog open={collision.compareOpen} busy={collision.compareBusy} error={collision.compareError} onCancel={collision.closeCompare} onReload={collision.reloadLatest}
+                  lines={collision.latest ? [
+                    { text: `題：表示 ${broadcast.title} ／ 最新 ${collision.latest.title}` },
+                    { text: `状態：表示 ${broadcast.status} ／ 最新 ${collision.latest.status}` },
+                    { text: `予約時刻：表示 ${broadcast.scheduledAt ?? '未設定'} ／ 最新 ${collision.latest.scheduledAt ?? '未設定'}` },
+                  ] : null} />
+              </>
+            ) : null}
+          </NoticeStack>
         </div>
       ) : null}
 
@@ -468,6 +513,7 @@ export default function BroadcastDetail({
         </div>
 </DetailColumns></ListPageSection>
 
+      <TestSendWindow open={testOpen} accountId={broadcast.lineAccountId ?? null} messageCount={broadcast.messageBubbles?.length ?? 1} busy={testing} onCancel={() => setTestOpen(false)} onSend={sendTest} />
       <ConfirmDialog
         open={deleteOpen && deleteGeneration === broadcastScope.current.generation}
         title={`「${broadcast.title}」を削除しますか？`}
@@ -574,12 +620,12 @@ function audienceCountText(total: number | null): string {
 }
 
 /** 見出しの下の1行：種類・対象（人数）・送る/送った日時。 */
-function metaLine(broadcast: ApiBroadcast, audienceLabel: string): string {
+function metaLine(broadcast: ApiBroadcast, audienceLabel: string, latestApprovalStatus?: ApiBroadcast['approvalStatus']): string {
   const kind = messageTypeLabel(broadcast.messageType)
   // 括弧を重ねないよう、未確定は「・」で続ける。
   const audience = broadcast.status === 'sent' ? audienceLabel
     : broadcast.totalCount === null ? `${audienceLabel}・${UNCONFIRMED_AUDIENCE}` : `${audienceLabel}（${formatNumber(broadcast.totalCount)} 人）`
-  const { status: displayStatus } = displayStatusOf(broadcast)
+  const { status: displayStatus } = displayStatusOf(broadcast, latestApprovalStatus)
   const when = broadcast.status === 'sent'
     ? (broadcast.sentAt ? `${formatBroadcastDateTime(broadcast.sentAt)} に送信` : displayStatus === 'needs_confirmation' ? '確認が必要' : '送信済み')
     : broadcast.status === 'sending'
@@ -602,6 +648,7 @@ function approvalInvolved(broadcast: ApiBroadcast, state: BroadcastApprovalState
 }
 
 function approvalRowText(status: string | null, approval: BroadcastDetailProps['approval']): string {
+  if (approval.reloadFailed && !approval.state) return '確認できません'
   if (status === 'pending') return `${approval.approverName ?? 'スタッフ'}さんの承認待ち`
   if (status === 'approved') {
     const decided = approval.state?.approval.decidedAt
@@ -643,8 +690,8 @@ function DraftStepRail({ broadcastId, draftStep, canEdit }: { broadcastId: strin
  * 配信はその段を省く。分かれ道（失敗・停止・期限切れ）は札で添える。
  */
 /* abWaiting：A/B で残りの人への送信がまだ（選んでください・試し中）。段は「送信中」にとどめ、送信済みへ進めない。 */
-function DeliveryRail({ broadcast, approvalInvolved: withApproval, abWaiting = false }: { broadcast: ApiBroadcast; approvalInvolved: boolean; abWaiting?: boolean }) {
-  const { status: baseStatus } = displayStatusOf(broadcast)
+function DeliveryRail({ broadcast, latestApprovalStatus, approvalInvolved: withApproval, abWaiting = false }: { broadcast: ApiBroadcast; latestApprovalStatus?: ApiBroadcast['approvalStatus']; approvalInvolved: boolean; abWaiting?: boolean }) {
+  const { status: baseStatus } = displayStatusOf(broadcast, latestApprovalStatus)
   const displayStatus = abWaiting && baseStatus === 'sent' ? 'sending' : baseStatus
   const scheduled = broadcast.status === 'scheduled' || broadcast.scheduledAt != null
   const steps = DELIVERY_STEPS.filter((step) => {
@@ -709,7 +756,7 @@ function Overview({
 }) {
   const total = broadcast.totalCount
   const isSent = broadcast.status === 'sent'
-  const { status: displayStatus } = displayStatusOf(broadcast)
+  const { status: displayStatus } = displayStatusOf(broadcast, approval.state?.approval.status)
   const delivered = insight?.delivered ?? broadcast.successCount
   const opened = insight?.opens?.count ?? insight?.uniqueImpression ?? null
   const openRate = insight?.opens?.rate ?? insight?.openRate ?? null
@@ -721,7 +768,7 @@ function Overview({
     ? `${formatNumber(unknownCount)}件は届いたか確かめられませんでした。LINE の側で確かめてください。`
     : '届いたか確かめられなかった宛先があります。LINE の側で確かめてください。'
   const insightReady = insightState === 'ready'
-  const waiting = insightState === 'loading' ? '読み込んでいます' : insightState === 'error' ? '読み込めませんでした' : null
+  const waiting = insightState === 'loading' ? null : insightState === 'error' ? '読み込めませんでした' : null
   const unclicked = insight?.uniqueClick != null ? Math.max(0, delivered - insight.uniqueClick) : null
   const state = approval.state
 
@@ -773,7 +820,7 @@ function Overview({
           />
           {approval.message ? <p className={styles.error}>{approval.message}</p> : null}
           <div>
-            <Button busyLabel="処理中…" widthReserve="idle" onClick={approval.onRequest} disabled={approval.busy}>承認を依頼する</Button>
+            <Button busyLabel="処理中…" widthReserve="idle" lockedReason={approval.reloadFailed ? APPROVAL_RELOAD_LOCK_REASON : undefined} onClick={approval.onRequest} disabled={approval.busy || Boolean(approval.reloading)}>承認を依頼する</Button>
           </div>
         </section>
       ) : null}
@@ -797,8 +844,8 @@ function Overview({
         {isSent ? (
           <>
             <KpiCard title="届いた" value={delivered} unit="人" detail={`送信成功 ${rateText(total !== null && total > 0 ? delivered / total : null)}`} presentation="band" />
-            <KpiCard title="開いた" value={insightReady ? opened : null} unit="人" detail={waiting ?? `開封 ${rateText(openRate)}`} presentation="band" />
-            <KpiCard title="押した" value={insightReady ? insight?.uniqueClick ?? null : null} unit="人" detail={waiting ?? `クリック ${rateText(insight?.clickRate)}`} presentation="band" />
+            <KpiCard loading={insightState === 'loading'} title="開いた" value={insightReady ? opened : null} unit="人" detail={waiting ?? `開封 ${rateText(openRate)}`} presentation="band" />
+            <KpiCard loading={insightState === 'loading'} title="押した" value={insightReady ? insight?.uniqueClick ?? null : null} unit="人" detail={waiting ?? `クリック ${rateText(insight?.clickRate)}`} presentation="band" />
             {/* ブロックは単独では取れない。届かなかった数（送信失敗を含む）を出し、内訳は下の「エラー」に書く。 */}
             <KpiCard title="ブロック" value={failedCount} unit="人" detail={rateText(total !== null && total > 0 && failedCount !== null ? failedCount / total : null)} presentation="band" />
           </>
@@ -977,18 +1024,19 @@ function ApprovalBox({
             <Button
               busyLabel="処理中…"
               widthReserve="idle"
+              lockedReason={approval.reloadFailed ? APPROVAL_RELOAD_LOCK_REASON : undefined}
               onClick={() => {
                 setReasonAttempted(true)
                 if (reason.trim()) return approval.onReject(reason)
                 document.getElementById('approval-reject-reason')?.focus()
               }}
-              disabled={approval.busy}
+              disabled={approval.busy || Boolean(approval.reloading)}
               title={reason.trim() === '' ? '差し戻すときは理由が要ります' : undefined}
             >
               <Undo2 aria-hidden="true" />
               差し戻す
             </Button>
-            <Button variant="primary" busyLabel="処理中…" widthReserve="idle" onClick={approval.onApprove} disabled={approval.busy}>
+            <Button variant="primary" busyLabel="処理中…" widthReserve="idle" lockedReason={approval.reloadFailed ? APPROVAL_RELOAD_LOCK_REASON : undefined} onClick={approval.onApprove} disabled={approval.busy || Boolean(approval.reloading)}>
               <Check aria-hidden="true" />
               {scheduledLabel ? '承認して予約を確定する' : '承認して今すぐ送る'}
             </Button>
@@ -998,8 +1046,8 @@ function ApprovalBox({
         <>
           {approval.message ? <p className={styles.error}>{approval.message}</p> : null}
           <div className={styles.approvalButtons}>
-            <Button busyLabel="処理中…" widthReserve="idle" onClick={approval.onCancel} disabled={approval.busy}>依頼を取り消す</Button>
-            <Button busyLabel="処理中…" widthReserve="idle" onClick={approval.onRemind} disabled={approval.busy}>もう一度知らせる</Button>
+            <Button busyLabel="処理中…" widthReserve="idle" lockedReason={approval.reloadFailed ? APPROVAL_RELOAD_LOCK_REASON : undefined} onClick={approval.onCancel} disabled={approval.busy || Boolean(approval.reloading)}>依頼を取り消す</Button>
+            <Button busyLabel="処理中…" widthReserve="idle" lockedReason={approval.reloadFailed ? APPROVAL_RELOAD_LOCK_REASON : undefined} onClick={approval.onRemind} disabled={approval.busy || Boolean(approval.reloading)}>もう一度知らせる</Button>
           </div>
         </>
       ) : null}

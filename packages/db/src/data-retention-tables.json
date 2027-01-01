@@ -1,4 +1,6 @@
 {
+  "booking_store_pass_operations": {"category":"retain","scope":{"by":"lineAccount","column":"line_account_id"}},
+  "booking_sales_disclosures": {"category":"purge","scope":{"by":"lineAccount","column":"line_account_id"}},
   "restaurant_payment_policies": {
     "category": "purge",
     "scope": {
@@ -1473,8 +1475,10 @@
   "event_versions": {
     "category": "purge",
     "scope": {
-      "by": "lineAccount",
-      "column": "line_account_id"
+      "by": "parent",
+      "column": "event_id",
+      "parent": "events",
+      "parentColumn": "id"
     }
   },
   "event_waitlist": {
@@ -4029,8 +4033,8 @@
     "category": "purge",
     "scope": {
       "by": "parent",
-      "column": "form_id",
-      "parent": "forms",
+      "column": "webinar_id",
+      "parent": "webinars",
       "parentColumn": "id"
     }
   },
@@ -4038,8 +4042,8 @@
     "category": "purge",
     "scope": {
       "by": "parent",
-      "column": "registration_form_id",
-      "parent": "forms",
+      "column": "webinar_id",
+      "parent": "webinars",
       "parentColumn": "id"
     }
   },
@@ -4925,8 +4929,10 @@
   "event_payment_settings": {
     "category": "purge",
     "scope": {
-      "by": "lineAccount",
-      "column": "line_account_id"
+      "by": "parent",
+      "column": "event_id",
+      "parent": "events",
+      "parentColumn": "id"
     }
   },
   "booking_stripe_connect_states": {
@@ -5369,6 +5375,47 @@
       "column": "account_id"
     }
   },
+  "shopping_connect_tickets": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "account_id"
+    }
+  },
+  "shopping_connections": {
+    "category": "purge",
+    "scope": {
+      "by": "tenant",
+      "column": "organization_id"
+    }
+  },
+  "shopping_customers": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "connection_id",
+      "parent": "shopping_connections",
+      "parentColumn": "id"
+    }
+  },
+  "shopping_events": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "connection_id",
+      "parent": "shopping_connections",
+      "parentColumn": "id"
+    }
+  },
+  "shopping_orders": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "connection_id",
+      "parent": "shopping_connections",
+      "parentColumn": "id"
+    }
+  },
   "ai_connect_codes": {
     "category": "purge",
     "scope": {
@@ -5503,6 +5550,11 @@
   "registration_applications": {"category":"retain","scope":{"by":"tenant","column":"tenant_id"}},
   "agencies": {"category":"global"},
   "agency_reward_terms": {"category":"global"},
+  "agency_reward_patterns": {"category":"global"},
+  "agency_reward_pattern_terms": {"category":"global"},
+  "agency_reward_choices": {"category":"global"},
+  "agency_active_counts": {"category":"global"},
+  "musubo_past_options_subscriptions": {"category":"retain","scope":{"by":"tenant","column":"tenant_id"}},
   "musubo_headquarters_charges": {"category":"retain","scope":{"by":"tenant","column":"tenant_id"}},
   "agency_payouts": {"category":"global"},
   "tenant_agency_assignments": {"category":"retain","scope":{"by":"tenant","column":"tenant_id"}},
@@ -5612,16 +5664,20 @@
     }
   },
   "visit_stamp_series_members": {
-    "category": "retain"
+    "category": "retain",
+    "scope": {"by": "tenant", "column": "tenant_id"}
   },
   "visit_stamp_issued_cards": {
-    "category": "retain"
+    "category": "retain",
+    "scope": {"by": "parent", "column": "member_id", "parent": "visit_stamp_series_members", "parentColumn": "id"}
   },
   "visit_stamp_award_operations": {
-    "category": "retain"
+    "category": "retain",
+    "scope": {"by": "tenant", "column": "tenant_id"}
   },
   "visit_stamp_issue_allocations": {
-    "category": "retain"
+    "category": "retain",
+    "scope": {"by": "parent", "column": "operation_id", "parent": "visit_stamp_award_operations", "parentColumn": "id"}
   },
   "rt_inventory_window_tasks": {
     "category": "purge",
@@ -5639,6 +5695,50 @@
       "column": "task_id",
       "parent": "rt_inventory_window_tasks",
       "parentColumn": "id"
+    }
+  },
+  "ops_inquiries": {
+    "category": "global"
+  },
+  "ops_inquiry_messages": {
+    "category": "global"
+  },
+  "ops_inquiry_drafts": {
+    "category": "global"
+  },
+  "ops_inquiry_blocked_senders": {
+    "category": "global"
+  },
+  "rt_unattributed_email_reviews": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "inbound_email_id",
+      "parent": "rt_inbound_emails",
+      "parentColumn": "id"
+    }
+  }
+,
+  "billing_invoice_archives": {"category": "retain", "financialRetention": "年度末6月から6か月の翌日から10年。既存期限を短くせず、宛名・内訳だけを消す", "scope": {"by": "tenant", "column": "tenant_id"}},
+  "line_delivery_connections": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "account_id"
+    }
+  },
+  "line_delivery_settings": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "account_id"
+    }
+  },
+  "line_delivery_menus": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "account_id"
     }
   }
 }

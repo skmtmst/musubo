@@ -28,3 +28,16 @@ test('51件以上は次のページへ進め、同じ件を重ねずアカウン
  expect(next.items).toHaveLength(2);expect(new Set([...data.items,...next.items].map(item=>item.id)).size).toBe(52);
  f.raw.exec("UPDATE line_accounts SET archived_at=datetime('now') WHERE id='a'");expect((await get()).status).toBe(400);
 });
+test('Z と時差付き枠が混ざっても実時刻が最も早い枠の元の文字列を nextStartsAt に返す',async()=>{
+ f.raw.exec(`
+   INSERT INTO events(id,name,line_account_id,is_published,lifecycle_status) VALUES('mixed','混在','a',1,'published');
+   INSERT INTO event_slots(id,event_id,starts_at,ends_at,capacity,is_active) VALUES
+     ('slot-utc','mixed','2099-06-01T08:00:00Z','2099-06-01T09:00:00Z',5,1),
+     ('slot-jst','mixed','2099-06-01T15:00:00+09:00','2099-06-01T16:00:00+09:00',5,1);
+ `);
+ const res=await get();
+ expect(res.status).toBe(200);
+ const body=await res.json() as {data?:{items:Array<{id:string;nextStartsAt:string}>};items?:Array<{id:string;nextStartsAt:string}>};
+ const items=body.data?.items??body.items??[];
+ expect(items.find(item=>item.id==='mixed')?.nextStartsAt).toBe('2099-06-01T15:00:00+09:00');
+});

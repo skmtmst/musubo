@@ -1,4 +1,7 @@
 {
+  "shopping_customers": {"friendColumns":["friend_id"],"lineUserColumn":false,"references":[{"parent":"friends","columns":[{"column":"friend_id","parentColumn":"id"}]}]},
+  "shopping_orders": {"friendColumns":[],"lineUserColumn":false,"references":[{"parent":"shopping_customers","columns":[{"column":"customer_ref","parentColumn":"ref"}]}]},
+  "shopping_events": {"friendColumns":[],"lineUserColumn":false,"references":[{"parent":"shopping_orders","columns":[{"column":"connection_id","parentColumn":"connection_id"},{"column":"order_id","parentColumn":"order_id"}]}]},
   "broadcast_correction_recipients": {"friendColumns":["friend_id"],"lineUserColumn":false,"references":[{"parent":"friends","columns":[{"column":"friend_id","parentColumn":"id"}]}]},
   "inbox_response_samples": {"friendColumns":[],"lineUserColumn":false,"references":[{"parent":"chats","columns":[{"column":"chat_id","parentColumn":"id"}]}]},
   "inbox_assignment_job_items": {"friendColumns":[],"lineUserColumn":false,"references":[{"parent":"chats","columns":[{"column":"chat_id","parentColumn":"id"}]}]},

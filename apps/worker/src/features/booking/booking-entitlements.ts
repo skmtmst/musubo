@@ -40,6 +40,7 @@ export async function grantEntitlement(db:D1Database, account:string, actor:stri
   const planRequest=b?.planId?JSON.stringify({action:'grant',planId:b.planId,friendId:b.friendId,reason:b.reason,validFrom:b.validFrom??null}):null;
   if(planRequest){const existing=await replay(db,account,key,planRequest);if(existing)return {data:existing,replayed:true};b=await expandPlanGrant(db,account,b as unknown as Record<string,unknown>) as unknown as BookingEntitlementGrant;}
 
+  if(b.planId){const plan=await db.prepare('SELECT target_kind,line_sales_enabled FROM booking_pass_plans WHERE id=? AND line_account_id=?').bind(b.planId,account).first<{target_kind:string;line_sales_enabled:number}>();if(plan&&(plan.target_kind==='store_checkout'||plan.line_sales_enabled)&&Date.parse(b.validFrom)>Date.now())throw new EntitlementError('pass_lifetime_exceeded',400);}
   if(!b || !text(b.friendId,128)||!text(b.name,100)||!text(b.reason,1000)||!instant(b.validFrom)||!instant(b.expiresAt)||Date.parse(b.expiresAt)<=Date.parse(b.validFrom)
     ||!['ticket','monthly'].includes(b.kind)|| (b.kind==='ticket'? !integer(b.remaining,0)||b.monthlyLimit!==undefined : b.monthlyLimit!==null&&!integer(b.monthlyLimit,1)||b.remaining!==undefined)
     ||!(b.menuId==null||text(b.menuId,128))) invalid();
@@ -67,6 +68,7 @@ export async function operateEntitlement(db:D1Database,account:string,id:string,
   if(row.status!=='active'||row.version!==b.expectedVersion)throw new EntitlementError('version_conflict',409);
   if(b.action==='extend'&&Date.parse(b.expiresAt)<=Date.parse(row.expires_at))invalid();
   const monthly=b.action==='adjust'&&row.kind==='monthly' ? (await entitlementViews(db,account,row.friend_id!,b.periodAt??new Date().toISOString())).find(e=>e.id===id)! : null;
+  if(b.action==='extend'&&(row.limited_validity||row.issuing_store_id||await db.prepare('SELECT id FROM booking_pass_plans WHERE id=? AND line_account_id=? AND line_sales_enabled=1').bind(row.plan_id??null,account).first())&&Date.parse(b.expiresAt)>Date.parse(row.created_at)+180*86400000)throw new EntitlementError('pass_lifetime_exceeded',400);
   const field=b.action==='adjust'?(monthly?'monthly_limit':'remaining'):b.action==='extend'?'expires_at':'status';
   const valueToSave=b.action==='adjust'?(monthly?row.monthly_limit:b.remaining):b.action==='extend'?new Date(b.expiresAt).toISOString():'revoked';
   await db.batch([

@@ -92,10 +92,10 @@
   },
   {
     "filename": "src/v8/affiliates/affiliators.tsx",
-    "fingerprint": "bbcc93382a3a0477",
+    "fingerprint": "c12fe63212eb9490",
     "disposition": "error-visible",
     "count": 1,
-    "reason": "revfix-b-load-failures.tsv で確認済み。失敗表示を伴う既存の枝。"
+    "reason": "開いた時の読み込みの失敗は一覧の場所に再読み込みつきで出す。まとめて停止の後の裏での読み直しだけは失敗しても今の表示を残し、結果を確認できない人の知らせは消さない。"
   },
   {
     "filename": "src/v8/affiliates/create.tsx",
@@ -113,10 +113,10 @@
   },
   {
     "filename": "src/v8/affiliates/payment.tsx",
-    "fingerprint": "7fefa8007df335c9",
+    "fingerprint": "7aeb619b2d88e04f",
     "disposition": "error-visible",
     "count": 1,
-    "reason": "revfix-b-load-failures.tsv で確認済み。失敗表示を伴う既存の枝。"
+    "reason": "開いた時の読み込みの失敗は「支払いの集計を読み込めませんでした」と出す。操作の後の裏での読み直しだけは失敗しても今の表示を残し、操作の結果は帯と知らせで出す。"
   },
   {
     "filename": "src/v8/automations/list.tsx",
@@ -411,5 +411,19 @@
     "disposition": "local-parser",
     "count": 1,
     "reason": "この画面で控えた押印の操作（結果待ち）をブラウザの保存から読む部品。壊れた値は控え無しとして扱い、サーバーからの読み込みの失敗ではない（結果はサーバーの記録で読み直す）。"
+  },
+  {
+    "filename": "src/v8/booking-passes/create.tsx",
+    "fingerprint": "b0eb4dde5a7a0e35",
+    "disposition": "error-visible",
+    "count": 1,
+    "reason": "店舗の候補は、飲食店の機能が無い・オフ（404・403 FEATURE_DISABLED）の時だけ0件とし「飲食店の店舗があるアカウントで選べます。」と案内する。ほかの取得失敗は status=error で候補の欄に出す。"
+  },
+  {
+    "filename": "src/v8/booking-passes/store-device-passes.tsx",
+    "fingerprint": "53c0deaa309a5034",
+    "disposition": "error-visible",
+    "count": 1,
+    "reason": "お客さまの回数券が読めない時は status=error と理由を出し、券0件とは表示しない。前のお客さまの券は残さず、1回使うも押せない。"
   }
 ]

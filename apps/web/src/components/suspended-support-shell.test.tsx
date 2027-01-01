@@ -27,6 +27,12 @@ describe('停止中のお問い合わせシェル（管理画面 IwfA0）', () =
 
     expect(html).toContain('data-design-node="IwfA0"')
     expect(html).toContain('data-design-node="MdTiR"')
+    const host = document.createElement('div')
+    host.innerHTML = html
+    const notice = host.querySelector('[data-design-part="notice"]')
+    expect(notice?.textContent).toContain('注意：')
+    expect(notice?.textContent).not.toContain('失敗：')
+    expect(notice?.getAttribute('role')).toBe('note')
     expect(html).toContain('ご契約の利用が停止されています')
     expect(html).toContain('お問い合わせ')
     expect(html).toContain('利用停止中')

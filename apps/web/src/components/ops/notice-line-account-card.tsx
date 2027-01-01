@@ -80,7 +80,7 @@ export default function NoticeLineAccountCard() {
       <div className="flex flex-wrap items-center gap-2">
         <SaveErrorField names={["selected"]}><EntitySelect
           aria-label="契約者専用LINEに使うアカウント"
-          className="w-80"
+          className="w-full max-w-80"
           value={selected}
           onChange={(value) => setSelected(value)}
           options={[{ value: '', label: '（指定しない）' }, ...(data?.candidates ?? []).map((c) => ({ ...entityOptionMetadata(c), value: c.id, label: c.basicId ? `${c.name}（${c.basicId}）` : c.name }))]}
