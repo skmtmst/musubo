@@ -966,6 +966,7 @@
     "v8/restaurant/google/hours-controls.tsx",
     "v8/restaurant/google/hours-date-editor.tsx",
     "v8/restaurant/google/hours-edit-panel.tsx",
+    "v8/restaurant/google/hours-review-error.tsx",
     "v8/restaurant/google/hours-text-proposal.tsx",
     "v8/restaurant/google/hours.tsx",
     "v8/restaurant/google/manual-hours-connect-confirm.tsx",

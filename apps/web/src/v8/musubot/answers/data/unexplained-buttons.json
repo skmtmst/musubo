@@ -138,6 +138,7 @@
 {"label":"結果を記録する","screens":["/restaurant-test/delivery"]},
 {"label":"注文〇の詳細を見る","screens":["/restaurant-test/delivery"]},
 {"label":"注文〇の結果を確かめる","screens":["/restaurant-test/delivery"]},
+{"label":"読み直す","screens":["/restaurant-test/google","/settings/google-hours","/settings/sns"]},
 {"label":"デリバリーで決める","screens":["/restaurant-test/menu/edit"]},
 {"label":"空席にする","screens":["/","/restaurant-test/dashboard","/restaurant-test/reservations"]},
 {"label":"読み直す","screens":["/","/restaurant-test/dashboard","/restaurant-test/reservations"]},

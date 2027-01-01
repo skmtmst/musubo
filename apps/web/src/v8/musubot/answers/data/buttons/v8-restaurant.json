@@ -124,7 +124,6 @@
 ]},
 {"screens":["/restaurant-test/google","/settings/google-hours","/settings/sns"],"buttons":[
 {"id":"b316e2ce557","revision":"fabb13fa","label":"営業時間に戻る","place":"営業時間の「営業予定」（カレンダー）","what":"カレンダーを閉じて、営業時間の画面へ戻ります。","after":"変えた内容は下書きに残ります。Googleにはまだ出ません。"},
-{"id":"b0314d69a0d","revision":"3090aaa8","label":"もう一度確認する","place":"営業時間の「営業予定」の赤い知らせ","what":"変更内容の確認に失敗した時に、もう一度確かめます。","after":"うまくいくと確かめる画面に変わります。Google には出ません。"},
 {"id":"bd7ed5a980d","revision":"e13f0c0c","label":"この期間を編集","place":"Googleビジネスの「営業時間」のカレンダー","what":"続いている日をまとめて、休みや時間を直す窓を開きます。","after":"窓が開くだけです。直した内容は案として自動で保存されます。"},
 {"id":"b168e3f1452","revision":"e13f0c0c","label":"この日を編集","place":"Googleビジネスの「営業時間」のカレンダー","what":"選んだ1日の、休みや時間を直す窓を開きます。","after":"窓が開くだけです。直した内容は案として自動で保存されます。"},
 {"id":"b3c77521dc4","revision":"f12b6731","label":"この期間の変更を取り消す","place":"Googleビジネスの営業予定","what":"この期間だけの休みや時間をやめて、いつもの営業時間に戻す案にします。","after":"確認の窓は出ません。送信するまで、Googleの表示は変わりません。","undo":"戻せる"},
@@ -159,6 +158,10 @@
 {"id":"bdcc02833a3","revision":"4ad9db33","label":"削除する","place":"Googleビジネスの営業時間の削除の窓","what":"このサービスの営業時間を、案から消します。","after":"案から消えるだけです。確認して送信すると、Googleの表示も変わります。","undo":"戻せる"}
 ]},
 {"screens":["/restaurant-test/google","/settings/google-hours","/settings/sns"],"buttons":[
+{"id":"b8aaf455cb0","revision":"1b3a9703","label":"曜日の営業時間を入力する","place":"Googleの営業時間の赤い知らせ","what":"足りない曜日の営業時間を入れる画面に進みます。","after":"画面が変わるだけです。Google には出ません。"},
+{"id":"bb6e3452dd0","revision":"2e8c50ed","label":"もう一度確認する","place":"Googleの営業時間・営業予定の赤い知らせ","what":"変更内容の確認に失敗した時に、もう一度確かめます。","after":"うまくいくと確かめる画面に変わります。Google には出ません。"}
+]},
+{"screens":["/restaurant-test/google","/settings/google-hours","/settings/sns"],"buttons":[
 {"id":"b3a99f1ee60","revision":"28829bc9","label":"日付や時間を直す","place":"Googleビジネスの「営業時間」の「文章で入力」の窓","what":"文章から読み取った日付や時間を、自分で直す窓に切り替えます。","after":"直す窓に変わります。まだ Google には出ません。"}
 ]},
 {"screens":["/restaurant-test/google","/settings/google-hours","/settings/sns"],"buttons":[
@@ -166,7 +169,6 @@
 {"id":"bda7da70c8c","revision":"3821d7d6","label":"Googleから再読み込み","place":"Googleビジネスの「営業時間」（はじめの設定の案内中）","what":"Google で直したあとに、営業時間を取り込み直します。","after":"表示が新しくなります。Google 側は変わりません。"},
 {"id":"bb9582057d7","revision":"ff08df81","label":"営業時間に戻る","place":"営業時間の「営業予定」の右上","what":"カレンダーを閉じて、営業時間の画面へ戻ります。","after":"変えた内容は下書きに残ります。Googleにはまだ出ません。"},
 {"id":"b6b3381235b","revision":"0d2236f6","label":"変更履歴","place":"Googleビジネスの「営業時間」の右上","what":"営業時間をいつ・だれが変えたかの記録を開きます。","after":"横から一覧が出ます。見るだけです。"},
-{"id":"b1167391dad","revision":"c6ff61cc","label":"もう一度確認する","place":"Googleビジネスの「営業時間」の赤い知らせ","what":"変更内容の確認に失敗した時に、もう一度確かめます。","after":"うまくいくと確かめる画面に変わります。Google には出ません。"},
 {"id":"b2968082a5d","revision":"ad3ea05c","label":"今日の時間を変更","place":"Googleビジネスの「営業時間」のいちばん上","what":"今日だけ休みにしたり、今日だけ時間を変えたりする窓を開きます。","after":"窓が開くだけです。直した内容は案として自動で保存されます。"},
 {"id":"b1542d9f64e","revision":"20190b1f","label":"文章で入力","place":"Googleビジネスの「営業時間」の「毎週の営業時間」","what":"「年末は休み」のように、文章で営業時間の変更を頼む窓を開きます。","after":"窓が開くだけです。まだ何も変わりません。"},
 {"id":"b161860e59e","revision":"d9b9744d","label":"まとめて編集","place":"Googleビジネスの「営業時間」の「毎週の営業時間」","what":"いくつかの曜日の営業時間を、まとめて直す窓を開きます。","after":"窓が開くだけです。直した内容は案として自動で保存されます。"},
