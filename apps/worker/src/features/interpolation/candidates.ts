@@ -10,13 +10,15 @@ const SURFACE_CATEGORIES: Record<InterpolationSurface, readonly InterpolationCat
   broadcast: PERSONAL, quick_send: PERSONAL, template: PERSONAL,
   chat: PERSONAL, chat_schedule: PERSONAL, mobile_chat: PERSONAL,
   scenario_first_step: PERSONAL, scenario_step: PERSONAL, auto_reply: PERSONAL,
-  friend_add: PERSONAL, reminder: PERSONAL, restaurant_followup: PERSONAL,
+  // 追加した直後の人は回答も予約も持たない。入れると、あいさつそのものが届かなくなる。
+  friend_add: PERSONAL.filter(category=>category!=='form_answer'&&category!=='reservation'), reminder: PERSONAL, restaurant_followup: PERSONAL,
   ec_auto_line: [], form_reply: PERSONAL, scenario_question: PERSONAL,
   automation: PERSONAL, rich_menu: PERSONAL, friend_direct: PERSONAL,
   hq_broadcast: PERSONAL, hq_template: PERSONAL, hq_delivery: PERSONAL,
   nen_campaign: [], booking_notice: [], mileage_notification: [],
 };
 const UNSUPPORTED_REASON: Partial<Record<InterpolationSurface, string>> = {
+  friend_add: '友だちになったばかりの人には回答も予約もまだ無く、入れるとあいさつが届かないため選べません。',
   ec_auto_line: 'この自動LINEは保存した文面をそのまま送るため、差し込みを置き換えられません。差し込みが必要な文面は一斉配信から送ってください。',
   nen_campaign: 'この配信は記事の本文として送るため、差し込みを置き換えられません。一斉配信から送ってください。',
   booking_notice: '予約通知は決まった通知文を送ります。文面を指定する場合はリマインダを使ってください。',

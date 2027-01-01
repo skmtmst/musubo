@@ -124,3 +124,13 @@ it.each(INTERPOLATION_SURFACES)('%s の公開種類と日付計算は送信経�
   expect(response.candidates.some(c=>c.disabledReason?.code==='resolver_pending')).toBe(false);
   expect(response.capabilities).toEqual({dateOffset:!unsupported&&surface!=='reminder',daysUntil:!unsupported&&surface!=='reminder'});
 });
+
+it('友だち追加のあいさつでは、まだ誰も持っていない回答と予約だけを、理由を出して選ばせない',async()=>{
+  const layout=emptyLayout();layout.header=[{id:'block-a',name:'answer',label:'見本の質問',kind:'input',type:'text'}];
+  vi.mocked(listFormAnswerDefinitions).mockResolvedValue([{id:'form-a',name:'見本フォーム',layout:JSON.stringify(layout)}]);
+  const {candidates}=await interpolationCandidates(db,{...req,surface:'friend_add'},access);
+  const closed=candidates.filter(c=>c.category==='form_answer'||c.category==='reservation');
+  expect(new Set(closed.map(c=>c.category)).size).toBe(2);
+  expect(closed.every(c=>c.disabledReason?.code==='unsupported_surface'&&c.disabledReason.message.includes('あいさつが届かない'))).toBe(true);
+  for(const category of ['name','store','date','friend_field'] as const)expect(candidates.some(c=>c.category===category&&c.disabledReason===null)).toBe(true);
+});
