@@ -10,6 +10,9 @@
   min-width: 0;
 }
 
+/* 頭も段も持たない中身（ダッシュボードの予約タブ）では段のすき間が無いので、数の帯の下の短い1行まで12あける。 */
+.page > :has(> :global([data-kpi-strip])) + p { margin-top: var(--polish-space-field); }
+
 /* 板の頭：題（22/700）＋説明（13）＋右端に店舗を選ぶ欄 */
 .head {
   display: flex;
