@@ -34,6 +34,19 @@ type Options = {
   onStop: (table: RestaurantTable, changed: boolean) => void
 }
 
+/** 移す先で卓を置く場所。置けない時は、画面に出す理由を返す。 */
+function planMove(source: RestaurantFloor | undefined, target: RestaurantFloor | undefined, tableId: string, next: Draft, body: ReturnType<typeof tableChanges>) {
+  if (!target) return '移す先の階・エリアを選び直してください。'
+  if (target.tables.length >= 200) return '1つの階・エリアに置ける卓は200卓までです。'
+  const placed = source?.tables.find(item => item.id === tableId), size = 'width' in body || !placed ? tableSize(next) : { width: placed.width, height: placed.height }
+  const corners = floorBoxCorners({ x: 0, y: 0, ...size, rotation: 'rotation' in body ? 0 : placed?.rotation ?? 0 })
+  const xs = corners.map(point => point.x), ys = corners.map(point => point.y)
+  const width = Math.ceil(Math.max(...xs) - Math.min(...xs)), height = Math.ceil(Math.max(...ys) - Math.min(...ys))
+  const plan = planFloorTables(target, 1, width, height)
+  if (!plan) return '移す先の階・エリアに空いている場所がありません。'
+  return { plan, offset: { x: Math.round((width - size.width) / 2), y: Math.round((height - size.height) / 2) } }
+}
+
 /** 座席図で選んだ卓の変更。変えるまでは保存済みの値をそのまま見せる。 */
 export function useTableDetail({ table, rows, floors, accountId, canSave, busy, mutate, onStop }: Options) {
   const saveErrors = useSaveFormErrors()
@@ -83,24 +96,22 @@ export function useTableDetail({ table, rows, floors, accountId, canSave, busy, 
       if (stopping) onStop(table, false)
       return
     }
+    const move = moving ? planMove(source, target, table.id, next, body) : null
+    if (typeof move === 'string') {
+      setFailure({ text: move, stale: false })
+      return
+    }
     const work = async () => {
       // 座席図を保存した直後は、卓の一覧が持つ版の方が古い。
       let version = Math.max(source?.version ?? 1, table.floor_version ?? 1), targetVersion = target?.version ?? version
       const layout: Record<string, unknown> = {}
-      if (moving) {
-        if (!target) throw new Error('移す先の階・エリアを選び直してください。')
-        if (target.tables.length >= 200) throw new Error('1つの階・エリアに置ける卓は200卓までです。')
-        const placed = source?.tables.find(item => item.id === table.id), size = 'width' in body || !placed ? tableSize(next) : { width: placed.width, height: placed.height }
-        const corners = floorBoxCorners({ x: 0, y: 0, ...size, rotation: 'rotation' in body ? 0 : placed?.rotation ?? 0 })
-        const xs = corners.map(point => point.x), ys = corners.map(point => point.y)
-        const width = Math.ceil(Math.max(...xs) - Math.min(...xs)), height = Math.ceil(Math.max(...ys) - Math.min(...ys))
-        const plan = planFloorTables(target, 1, width, height)
-        if (!plan) throw new Error('移す先の階・エリアに空いている場所がありません。')
+      if (moving && target && move) {
+        const { plan, offset } = move
         if (plan.width !== target.width || plan.height !== target.height) {
           await reservationBoardApi.saveFloor(accountId, { ...target, width: plan.width, height: plan.height, expectedVersion: targetVersion })
           targetVersion += 1
         }
-        Object.assign(layout, { floorId: target.id, expectedTargetVersion: targetVersion, floorX: plan.tables[0].x + Math.round((width - size.width) / 2), floorY: plan.tables[0].y + Math.round((height - size.height) / 2) })
+        Object.assign(layout, { floorId: target.id, expectedTargetVersion: targetVersion, floorX: plan.tables[0].x + offset.x, floorY: plan.tables[0].y + offset.y })
       }
       if (joining || (moving && table.join_group)) {
         const [kind, id] = active.join.split(/:(.*)/s)
@@ -118,7 +129,7 @@ export function useTableDetail({ table, rows, floors, accountId, canSave, busy, 
     try {
       if (!await mutate(work, '卓を更新しました。', { rethrow: () => true })) return
     } catch (cause) {
-      if (!saveErrors.capture(cause)) setFailure({ text: japaneseDetailOf(cause) || (cause instanceof Error && /[ぁ-んァ-ヶ一-龠]/u.test(cause.message) ? cause.message : '') || '卓を保存できませんでした。', stale: cause instanceof ApiError && cause.status === 409 })
+      if (!saveErrors.capture(cause)) setFailure({ text: japaneseDetailOf(cause) || '卓を保存できませんでした。', stale: cause instanceof ApiError && cause.status === 409 })
       return
     }
     reset()

@@ -102,7 +102,7 @@ export default function RestaurantFloorViewer({ view: controlled, onViewChange, 
   const width = element.clientWidth || size.width, height = element.clientHeight || size.height
   element.scrollLeft = (next.width * next.scale - width) / 2
   element.scrollTop = (next.height * next.scale - height) / 2
-  // 倍率や枠の大きさがこの後で変わる時は、描き直した後に真ん中へ合わせる。
+  // 倍率や枠の大きさがこの後で変わる時は、次の描画の後に真ん中へ合わせる。
   const changing = next.scale !== live.current.geometry.scale || width !== size.width || height !== size.height
   pendingAnchor.current = changing ? { x: next.x + next.width / 2, y: next.y + next.height / 2 } : null
  }

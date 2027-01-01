@@ -140,6 +140,29 @@ describe('座席図の右の卓の詳細', () => {
     await waitFor(() => expect(api.updateTable).toHaveBeenCalledWith('account-1', 't3', { floorId: 'f2', expectedTargetVersion: 8, floorX: expect.any(Number), floorY: expect.any(Number), joinGroup: null, expectedVersion: 3 }))
   })
 
+  it('移す先が200卓なら、送らずに理由を出して入力を残す', async () => {
+    const full = { ...terrace, tables: Array.from({ length: 200 }, (_, index) => ({ ...floor.tables[0], id: `x${index}` })) }
+    floorApi.floors.mockResolvedValue({ success: true, data: [floor, full] })
+    await open()
+    fireEvent.change(label(), { target: { value: '窓側の席' } })
+    await pickEntity('階・エリア', 'テラス')
+    save()
+    expect(await panel().findByText('1つの階・エリアに置ける卓は200卓までです。')).toBeTruthy()
+    expect(label().value).toBe('窓側の席')
+    expect(api.updateTable).not.toHaveBeenCalled()
+    expect(floorApi.saveFloor).not.toHaveBeenCalled()
+  })
+
+  it('原因の分からない失敗は、内部の文を出さず決まった文を出して入力を残す', async () => {
+    api.updateTable.mockRejectedValue(new ApiError(500, 'API error: 500'))
+    await open()
+    fireEvent.change(label(), { target: { value: '窓側の席' } })
+    save()
+    expect(await panel().findByText('卓を保存できませんでした。')).toBeTruthy()
+    expect(panel().queryByText(/API error/)).toBeNull()
+    expect(label().value).toBe('窓側の席')
+  })
+
   it('受付を停止中にすると、卓を変える前に先の予約を確かめる窓を開く', async () => {
     await open()
     fireEvent.click(panel().getByRole('button', { name: '停止中' }))
@@ -178,7 +201,7 @@ describe('座席図の右の卓の詳細', () => {
   })
 })
 
-it('1卓だけ残った組は単独の卓として選べ、使っている組の名前は避ける', () => {
+it('卓が1つだけの組は単独の卓として選べ、新しい組には使っていない名前を付ける', () => {
   const list = [{ id: 'a', code: 'A1', store_id: 's', join_group: null }, { id: 'b', code: 'B1', store_id: 's', join_group: 'A' }] as RestaurantTable[]
   expect(joinChoices(list, 'a', 'floor-s').map(choice => choice.value)).toEqual(['', 'table:b'])
   expect(newJoinGroup(list)).toBe('B')

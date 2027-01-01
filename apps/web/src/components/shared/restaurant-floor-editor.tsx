@@ -51,7 +51,7 @@ export default function RestaurantFloorEditor({accountId,storeId,resources,canEd
    onFloorsChange?.(result.data)
    setDraft(floor);setRefreshConflict(merged?.conflict??false)
    setSelected(id=>id.startsWith('fixture:')||floor?.tables.some(t=>t.id===id)?id:'')
-   // 同じ階の同じ卓を読み直しただけなら、今見ている所と倍率を残す。
+   // 読み込んだ階と卓が表示中と同じなら、今見ている所と倍率を保つ。
    const sameTables=preserveChanges&&!!floor&&floor.id===current.draft?.id&&JSON.stringify(floor.tables.map(t=>t.id).sort())===JSON.stringify(current.draft.tables.map(t=>t.id).sort())
    if(!sameTables){setFocus(floor?wholeFloorFocus(floor):null);setZoom(100)}
    setRefreshPending(false)

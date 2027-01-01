@@ -31,7 +31,7 @@ export function tableDraftErrors(draft: Draft, floors: RestaurantFloor[]): Draft
   return errors
 }
 
-/** 人数を直した時、表示済みの人数の理由だけを今の値で見直す。 */
+/** 表示中の人数の理由のうち、今の値に当てはまらない物を外す。新しい理由は足さない。 */
 export function capacityErrorsAfter(errors: DraftErrors, draft: Draft): DraftErrors {
   const next = { ...errors }, min = Number(draft.minCapacity), max = Number(draft.maxCapacity)
   if (errors.minCapacity && Number.isInteger(min) && min >= 1) delete next.minCapacity
