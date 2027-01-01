@@ -21,6 +21,8 @@ export interface BookingEntitlementView extends BookingEntitlement {
 }
 export interface BookingEntitlementEvent {
   id: string; entitlement_id: string; action: 'grant'|'adjust'|'extend'|'revoke'|'consume';
-  reason: string; actor_type: 'staff'|'system'; actor_id: string; before_json: string|null;
+  reason: string; actor_type: 'staff'|'system'; actor_id: string;
+  /** 操作した担当者の今の名前。自動の記録・名簿から消えた担当者は null。 */
+  actor_name?: string|null; before_json: string|null;
   after_json: string; request_json: string; created_at: string;
 }
