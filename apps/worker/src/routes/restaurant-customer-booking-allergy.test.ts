@@ -733,6 +733,14 @@ describe('お客さまの答えと、お店が足した物の出どころ',()=>{
   expect((await send(row,'reschedule',{startsAt:'2027-10-01T04:00:00.000Z',guestCount:2})).status).toBe(200);
   expect(snapshot()).toMatchObject({allergy:'卵、乳',customerAnswer:['卵']});
  });
+ it('お店が答えを置き換えた後の日時だけの変更でも、最初の答えを消さない',async()=>{
+  const made=await held();
+  expect((await send(made,'confirm',{})).status).toBe(200);
+  const row=db.raw.prepare('SELECT allergy_note,allergies_json,line_uid,dining_snapshot_json,guest_count,course_id FROM rt_reservations').get() as Parameters<typeof refreshedDiningSnapshot>[1]&{line_uid:string;dining_snapshot_json:string};
+  db.raw.prepare('UPDATE rt_reservations SET dining_snapshot_json=?').run(refreshedDiningSnapshot(row.dining_snapshot_json,{...row,allergy_note:'乳'},{by:'store',row}));allergies(['乳']);
+  expect((await send(made,'reschedule',{startsAt:'2027-10-01T04:00:00.000Z',guestCount:2})).status).toBe(200);
+  expect(snapshot()).toMatchObject({allergy:'乳',customerAnswer:['卵']});
+ });
  it('前の版の予約は、お客さまが今の内容を全部答えた時だけ、お客さまの答えにする',async()=>{
   for(const [said,expected] of [[['卵','乳'],{customerAnswer:['卵','乳']}],[['卵'],{customerAnswerUnknown:true}]] as const){
    db.raw.exec('DELETE FROM rt_reservations');
