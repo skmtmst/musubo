@@ -398,7 +398,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
         ) : null}
       </div>
       <div className={styles.tabRow}>
-        <Tabs items={tabItems} label={`${cfg.title}のタブ`} size="compact" />
+        <Tabs items={tabItems} label={`${cfg.title}のタブ`} size="compact" line="none" />
         {tabRowActions}
       </div>
       <div className={styles.content}><CalendarPeriod period={view === 'calendar' && today ? range === 'month' ? date.slice(0, 7) : today.week?.days[0]?.date ?? date : ''} scope={`${accountId}/${style}/${view}/${range}`}>{body}</CalendarPeriod></div>
