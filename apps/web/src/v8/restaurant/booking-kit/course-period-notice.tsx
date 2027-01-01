@@ -3,16 +3,15 @@
 import { useEffect, useState } from 'react'
 import { restaurantCourseServesIn, restaurantServicePeriodOfPart, type RestaurantOpeningDay, type RestaurantServicePeriodBoundary } from '@line-crm/shared'
 import Notice from '@/components/shared/notice'
+import { storedStringList } from '@/lib/stored-json'
 import { restaurantTestApi, type RestaurantMenuItem } from '@/lib/restaurant-test-api'
 
 const PERIOD_LABELS: Record<string, string> = { lunch: 'ランチ', dinner: 'ディナー' }
 
-/** コースに決めた時間帯（ランチ・ディナー）。読めない値は「決まりなし」と同じに扱う。 */
-function servicePeriodsOf(course: Pick<RestaurantMenuItem, 'service_periods_json'> | null | undefined): string[] {
-  try {
-    const stored: unknown = JSON.parse(course?.service_periods_json || '[]')
-    return Array.isArray(stored) ? stored.filter((period): period is string => typeof period === 'string' && period in PERIOD_LABELS) : []
-  } catch { return [] }
+/** コースに決めた時間帯（ランチ・ディナー）。保存された値を読めない時は null（合う・合わないを言い切らない）。 */
+function servicePeriodsOf(course: Pick<RestaurantMenuItem, 'service_periods_json'> | null | undefined): string[] | null {
+  try { return storedStringList(course?.service_periods_json).filter((period) => period in PERIOD_LABELS) }
+  catch { return null }
 }
 
 const minuteOf = (time: string): number => {
@@ -34,7 +33,7 @@ export function courseOutsidePeriod(
 ): string | null {
   const servicePeriods = servicePeriodsOf(course)
   const weekday = new Date(`${date}T00:00:00Z`).getUTCDay(), at = minuteOf(time)
-  if (!servicePeriods.length || !hours || !boundary || !Number.isFinite(weekday) || !Number.isFinite(at)) return null
+  if (!servicePeriods?.length || !hours || !boundary || !Number.isFinite(weekday) || !Number.isFinite(at)) return null
   const periods = hours.find((day) => day.weekday === weekday)?.periods ?? []
   const part = periods.find((period) => {
     const start = minuteOf(period.opensAt), end = minuteOf(period.closesAt)
@@ -57,7 +56,7 @@ export default function CoursePeriodNotice({ accountId, storeId, course, date, t
   time: string
   hours?: readonly RestaurantOpeningDay[] | null
 }) {
-  const limited = servicePeriodsOf(course).length > 0
+  const limited = Boolean(servicePeriodsOf(course)?.length)
   const readsHours = hours === undefined
   const scope = JSON.stringify([accountId, storeId]), hoursScope = JSON.stringify([accountId, storeId, date])
   const [boundary, setBoundary] = useState<{ scope: string; value: RestaurantServicePeriodBoundary } | null>(null)

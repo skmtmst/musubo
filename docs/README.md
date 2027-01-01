@@ -2568,3 +2568,4 @@
 
 - [シナリオの送信後の動作と選択肢の修正履歴](release-log/unreleased/0000-kenta-scenario-after-actions-0122.md) — 反映履歴、確認 2027-01-01。
 - [検証で見つけた予約・住所・機能設定の修正履歴](release-log/unreleased/0000-kenta-stg-findings4-0125.md) — 反映履歴、確認 2027-01-01。
+- [検証で見つかった画面と予約の窓の直しの反映履歴](release-log/unreleased/0000-kenta-stg-findings-0121.md)

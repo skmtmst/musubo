@@ -208,7 +208,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
     }
   }
   saveRef.current = () => { void save() }
-  /** コースを替えたら、終了をそのコースの長さに合わせる。元のコースに戻した時は、元の予約の長さに戻す（予約の受け口と同じ決まり）。 */
+  /** コースを替えたら、終了をそのコースの長さに合わせる。元のコースを選び直した時は、元の予約の長さを使う（予約の受け口と同じ決まり）。 */
   const chooseCourse = (courseId: string) => {
     const original = courseId === (reservation.course_id || '') ? (Date.parse(reservation.ends_at) - Date.parse(reservation.starts_at)) / 60_000 : 0
     const minutes = original > 0 ? original : courses.find((course) => course.id === courseId)?.duration_minutes || STAY_MINUTES
