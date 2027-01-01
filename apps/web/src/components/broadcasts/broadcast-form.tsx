@@ -34,6 +34,7 @@ import { BroadcastBasicStep } from './broadcast-basic-step'
 import { buildBroadcastDraft,saveBroadcastDraft } from './broadcast-draft-actions'
 import { MessageButtonsSection,TITLE_MAX,VALIDATION_STEP_LABEL,bubblesError,emptyBubble,formatScheduleTime,typeLabel } from './broadcast-form-model'
 import { BroadcastMessageStep } from './broadcast-message-step'
+import { BroadcastPersonalLinkNotice } from './broadcast-personal-link-notice'
 import { runBroadcastPreflight } from './broadcast-preflight'
 import { broadcastPreflightSummary } from './broadcast-preflight-summary'
 import { BroadcastPreviewRail } from './broadcast-preview-rail'
@@ -1448,6 +1449,7 @@ export default function BroadcastForm({
       </details>
     </div>
     <BroadcastLengthNotice visible={shows('message')} notice={lengthNotice} />
+    <BroadcastPersonalLinkNotice visible={shows('message') && trackLinks} content={[bubbles, messageButtons]} />
       </StepContent>
       <BroadcastPreviewRail senderName={senderInfo?.name} senderIconUrl={senderInfo?.iconUrl} reviewKey={visualQaAugustCampaign ? 'visual-example' : JSON.stringify([senderId,bubbles, ab.hasB, ab.b, messageButtons, selectedAccountId, scheduledDate, scheduledTime, sendMode, effectiveSpreadMinutes])} {...{ ab, bubbles, currentStep, messageButtons, openTestDialog, previewCloseRef, previewOpen, previewToggleRef, saving, scheduledLabel, selectedAccount, sendWhenLabel, setPreviewOpen, testBlockReason, tokenNames }} />
     </CreateColumns>

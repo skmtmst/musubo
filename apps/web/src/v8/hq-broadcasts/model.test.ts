@@ -76,6 +76,7 @@ describe('一括配信の計算', () => {
     expect(resultStatusView(target(check('c', 10, 1, ['今月の送信枠が足りません'], true), 'excluded', 0, 0)).label).toBe('外した（枠が足りない）')
     expect(resultStatusView(target(check('d', 10, 9), 'cancelled', 0, 0)).label).toBe('取り消した')
     expect(excludedReason(check('e', 1, 1))).toBe('')
+    expect(excludedReason({ paused: false, blockedReasons: ['吹き出し1の「停止中のタグ」のリンク（名前）は、人によって変わる値が入ったまま押されたときの追加処理が付いているため、送れません。'] })).toBe('追加処理と人ごとの値が重なっている')
   })
 
   it('やり直せるのは一時的な失敗が残る店か失敗した店だけ。取消済み配信・除外済み店舗はやり直せない', () => {
