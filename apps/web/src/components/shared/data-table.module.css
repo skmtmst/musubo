@@ -532,6 +532,9 @@ html:root .table.table[data-table-presentation='version-history'] > :is(thead, t
 .row[data-highlighted] {
   background: var(--polish-selection-bg);
 }
+.row[data-row-tone='accent'] {
+  background: var(--color-accent-soft);
+}
 
 /* ：列の余白・行の高さは表の部品が持つ。 */
 :root .frame[data-table-presentation='event-list'] .table thead th:first-child,

@@ -246,10 +246,12 @@ export type TrProps = Omit<HTMLAttributes<HTMLTableRowElement>, 'children' | 'cl
    */
   leaving?: boolean
   highlighted?: boolean
+  /** いつもある特別な行（一覧の先頭の「共通」など）。薄い緑の地にする。 */
+  tone?: 'accent'
 }
 
 /** 標準一覧の高さ58pxの行。 */
-export function Tr({ children, className, selected, interactive, href, onOpen, detailKey, density, leaving, highlighted, onClick, onKeyDown, ...rowProps }: TrProps) {
+export function Tr({ children, className, selected, interactive, href, onOpen, detailKey, density, leaving, highlighted, tone, onClick, onKeyDown, ...rowProps }: TrProps) {
   const createdId = useContext(CreatedRowHighlight)
   const createdHighlight = Boolean(createdId && createdId === (rowProps as Record<string, unknown>)['data-row-id'])
   const navigationHref = useListNavigationHref()
@@ -264,7 +266,7 @@ export function Tr({ children, className, selected, interactive, href, onOpen, d
     else window.location.assign(navigationHref(href))
   }
   return <RowNavigation.Provider value={detailKey && rowId ? { key: detailKey, id: String(rowId) } : null}><tr data-shared-part="list-row" data-row-open={canOpen || undefined} className={classes} aria-selected={selected === undefined ? undefined : selected}
-    data-created-highlight={createdHighlight || undefined} data-leaving={leaving || undefined} data-highlighted={highlighted || undefined}
+    data-created-highlight={createdHighlight || undefined} data-leaving={leaving || undefined} data-highlighted={highlighted || undefined} data-row-tone={tone}
     {...rowProps} inert={leaving || rowProps.inert || undefined} tabIndex={rowProps.tabIndex ?? (canOpen ? 0 : undefined)}
     onClick={(event) => {
       if (event.defaultPrevented || isRowControl(event.target, event.currentTarget) || window.getSelection()?.toString()) return
