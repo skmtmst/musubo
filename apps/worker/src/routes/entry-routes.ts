@@ -69,7 +69,7 @@ async function couponSettingsError(db: D1Database, body: {
   return null;
 }
 
-/** 選び直した時だけ確かめる。あとから使えなくなった物が残っていても、ほかの項目の保存は止めない。 */
+/** 選び直した時だけ確かめる。いま使えない物を選んだままでも、ほかの項目の保存は止めない。 */
 async function introTemplateError(c: Context<Env>, id: string | null | undefined, accountId: string | null, current?: string | null): Promise<string | null> {
   if (!id || id === current) return null;
   const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));

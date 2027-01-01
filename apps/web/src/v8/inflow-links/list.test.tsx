@@ -121,6 +121,16 @@ const buttonByLabel = (label: string) =>
 const rowOf = (refCode: string) => host.querySelector(`[data-row-id="${ROUTES.find(row => row.refCode === refCode)?.id ?? refCode}"]`)
 
 describe('V8 友だち追加URLの一覧', () => {
+  it('「届くもの」に、最初のメッセージの名前と付けるタグを出す', async () => {
+    const original = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => new URL(String(input)).pathname === '/api/entry-routes'
+      ? json({ success: true, data: [route({ introTemplateId: 'tpl-1', introTemplateName: 'ようこそ' })] })
+      : original(input))
+    await act(async () => { root.render(<InflowListV8 />) })
+    await waitFor(() => expect(host.textContent).toContain('最初のメッセージ：ようこそ'))
+    await waitFor(() => expect(host.textContent).toContain('付けるタグ：Instagram'))
+  })
+
   it('集計に記録がない経路は追加なしの件数と一覧に含まれる', async () => {
     await render()
     const dialog = await openFavoriteFilters()

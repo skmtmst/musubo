@@ -22,6 +22,7 @@ describe('inflow link tag auto-assignment UI wiring', () => {
     expect(page).toContain('if (tagRes.success && Array.isArray(tagRes.data)) setTags(tagRes.data)');
     expect(rows).toContain('tagId: r.tagId');
     expect(page).toContain('const tag = tags.find((t) => t.id === r.tagId)');
+    // 「届くもの」に出す名前とタグは apps/web/src/v8/inflow-links/list.test.tsx が画面で見る。
     expect(page).toContain('tags={tags}');
   });
 
