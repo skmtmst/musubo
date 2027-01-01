@@ -232,6 +232,10 @@ it('人ごとに違うタップ先に追加処理が付いた配信は、下書�
  expect(f.raw.prepare('SELECT COUNT(*) n FROM broadcasts').get()).toEqual({n:0});
  const same=await prepareHqBroadcast(f.db,tenant,'owner',{...input,requestId:'run-2',accountIds:['shop1'],messageBubbles:area('https://example.test/r?n={{account.name}}') as never});
  expect((await preflightHqBroadcast(f.db,same))[0].blockedReasons).toEqual([]);
+ const sent=vi.fn(async(_url:string,_init?:RequestInit)=>new Response('{}'));vi.stubGlobal('fetch',sent);
+ expect(await testHqBroadcast(f.db,same as never,'owner','shop1')).toEqual({sent:1,failed:0});
+ const body=sent.mock.calls.map(call=>String(call[1]?.body)).find(text=>text.includes('"messages"'))!;
+ expect(body).toContain('https://example.test/r?n=shop1');expect(body).not.toContain('tapExtras');
 });
 it('店の電話番号と予約ページは決定した共通キーで調べ、空なら送信を止める',async()=>{
  const b={...input,accountIds:['shop1'],messageContent:'{店の電話番号} / {予約ページ}'};const r=await prepareHqBroadcast(f.db,tenant,'owner',b);

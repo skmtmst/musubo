@@ -168,6 +168,38 @@ it('人ごとのリンクでも追加処理が無ければ、今までどおり�
   expect(links()).toEqual([]);
 });
 
+it('計測を切った配信に追加処理がある時は、1通も送らずに止めて、計測が要ることを知らせる', async () => {
+  await send(text('画像'), 0, { message_bubbles_json: map([{ actionType: 'uri', label: '予約する', uri: 'https://example.test/r', tapExtras: extras }]) });
+  expect(line.sent).toEqual([]);
+  expect(state()).toMatchObject({ status: 'draft' });
+  expect(notices()[0].body).toContain('吹き出し1の「予約する」');
+  expect(notices()[0].body).toContain('計測をオン');
+});
+
+it('計測を切った配信の続きは、追加処理の設定をLINEへ渡さずに元のリンクで届ける', async () => {
+  seed(text('画像'), 0, { message_bubbles_json: map([{ actionType: 'uri', uri: 'https://example.test/r', tapExtras: extras }]), total_count: 2, success_count: 1 });
+  claim('f1', 'sent', '2026-01-01T00:00:00.000Z'); claim('f2', 'claimed', null);
+  await processQueuedBroadcasts(sql.db, new LineClient('t') as never, WORKER);
+  expect(line.sent).toHaveLength(1);
+  expect(line.sent[0].messages[0].actions[0].linkUri).toBe('https://example.test/r');
+  expect(JSON.stringify(line.sent)).not.toContain('tapExtras');
+});
+
+it('共通情報の値に差し込みの札が入っていても、追加処理を外さずに1本の計測リンクで届ける', async () => {
+  sql.raw.exec("UPDATE common_vars SET type='text',value='{{name}}' WHERE id='v1'");
+  const [{ messages }] = await sendMap({ actionType: 'uri', uri: `https://example.test/r?p=${P}`, tapExtras: extras }, { actionType: 'message', text: `札は${P}`, tapExtras: extras });
+  expect(line.sent).toHaveLength(1);
+  for (const action of messages[0].actions) expect(action.linkUri).toMatch(new RegExp(`^${T.source}$`));
+  expect(originals()).toEqual(['https://example.test/r?p=%7B%7Bname%7D%7D', `https://line.me/R/oaMessage/%40shopa/?${encodeURIComponent('札は{{name}}')}`]);
+});
+
+it('カードで送る文章の値に札が入っていても、札を読み直さず追加処理も付ける', async () => {
+  sql.raw.exec("UPDATE common_vars SET type='text',value='{{name}}' WHERE id='v1'");
+  const [{ messages }] = await send({ type: 'flex', content: JSON.stringify({ type: 'bubble', footer: { type: 'box', layout: 'vertical', contents: [{ type: 'button', action: { type: 'message', label: '送る', text: `札は${P}`, tapExtras: extras } }] } }) });
+  expect(line.sent).toHaveLength(1);
+  expect(uriOf(messages[0])).toMatchObject({ type: 'postback', data: expect.stringMatching(/^tx=/), displayText: '札は{{name}}' });
+});
+
 it('追加処理の無い画像のタップ先は、今までどおり元のリンクへ差し込んで届ける', async () => {
   const [{ messages }] = await sendMap({ actionType: 'uri', uri: `https://example.test/r?p=${P}` });
   expect(messages[0].actions[0].linkUri).toBe('https://example.test/r?p=true');

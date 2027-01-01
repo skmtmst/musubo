@@ -156,8 +156,8 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
     });
     // 名前やフォルダだけの変更と、予約の取りやめは通す。
     const preparesDelivery = body.saveAsDraft !== true && (Boolean(body.scheduledAt)
-      || [body.messageType, body.messageContent, body.messageBubbles, body.messageOptions].some((value) => value !== undefined));
-    const extrasProblem = preparesDelivery ? tapExtrasProblem(resultingParts) : null;
+      || [body.messageType, body.messageContent, body.messageBubbles, body.messageOptions, body.trackLinks].some((value) => value !== undefined));
+    const extrasProblem = preparesDelivery ? tapExtrasProblem(resultingParts, body.trackLinks ?? existing.track_links !== 0) : null;
     if (extrasProblem) return inputError(c, tapExtrasErrorBody(extrasProblem), 400, []);
   } catch (error) { return inputError(c, { success: false, error: error instanceof Error ? error.message : '本文を確認してください' }, 400, ["messageContent"]); }
 

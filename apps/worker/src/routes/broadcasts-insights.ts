@@ -371,7 +371,7 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
       error: messageError instanceof Error ? messageError.message : '配信内容を読み取れません',
     }, 400, ["messageContent"]);
   }
-  const extrasProblem = tapExtrasProblem(parts);
+  const extrasProblem = tapExtrasProblem(parts, broadcast.track_links !== 0);
   if (extrasProblem) return inputError(c, tapExtrasErrorBody(extrasProblem), 400, []);
   const liffId = (account as unknown as { liff_id?: string | null }).liff_id ?? null;
   /*

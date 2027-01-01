@@ -1,3 +1,4 @@
+import { withoutTapExtras } from '../services/tap-extra-links.js';
 import { COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../services/coupon-delivery-error.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { buildCursorListResponse, listQueryNumber } from '../lib/list-paging.js';
@@ -304,7 +305,8 @@ export const post__api_friends_id_messages_2 = async (c: Context<Env, "/api/frie
       // URL を計測リンクへ変換する。ただし trackLinks=false の場合は元の URL のまま送る。
       const sendWorkerUrl = c.env.WORKER_URL || new URL(c.req.url).origin;
       tracked = { messageType, content: resolvedContent };
-      if (body.trackLinks !== false) {
+      if (body.trackLinks === false) tracked.content = withoutTapExtras({ messageType, messageContent: resolvedContent }).messageContent;
+      else {
         const { autoTrackContent } = await import('../services/auto-track.js');
         tracked = await autoTrackContent(
           db, messageType, resolvedContent,

@@ -12,6 +12,9 @@ import { isFriendDeliverySuppressed } from '@line-crm/db/src/friend-delivery-con
 import { createBroadcastRetryKey } from '../features/broadcasts/broadcast-retry-key/index.js';
 import { reserveOutboundSend, hashOutboundPayload, completeOutboundSendStatement, failOutboundSend, isUnsentScenarioCouponFailure } from './outbound-idempotency.js';
 import { decorateTapExtras } from './tap-extra-links.js';
+import { friendSharedLinkResolver } from './shared-link-values.js';
+import type { AutoTrackResult } from './auto-track.js';
+import { notifyTapExtrasSkipped } from '../features/scenarios/scenario-tap-extras/index.js';
 import { extractFlexAltText } from '../utils/flex-alt-text.js';
 // メッセージの組み立ては一斉配信と共有する。ここからも取れるようにしておく（呼び出し側が多い）。
 import { buildMessage } from './line-message.js';
@@ -421,19 +424,21 @@ async function processSingleDelivery(
    * 数分ずれることがあり、深夜0時前後の配信で予定と実際の日付が割れる。
    * 相手が受け取った日と、本文に書かれた日は合っていないといけない。
    */
+  const deliveredAt = new Date();
   const expandedContent = question ? '' : expandVariables(
     resolved.messageContent,
     friendWithMeta,
     workerUrl,
     resolved.messageType,
-    { ...extra, deliveredAt: new Date() },
+    { ...extra, deliveredAt },
   );
   // 即時初回文と同じ計測リンク・署名付き本人情報の加工を使い、リンク所有者を実際の送信アカウントへ合わせる。
   const { decorateForFriendPush } = await import('./auto-track.js');
-  const tracked = question ? {messageType:resolved.messageType,content:resolved.messageContent} : await decorateForFriendPush(db, resolved.messageType, expandedContent, workerUrl, {
+  const tracked: AutoTrackResult = question ? {messageType:resolved.messageType,content:resolved.messageContent} : await decorateForFriendPush(db, resolved.messageType, expandedContent, workerUrl, {
     lineAccountId: deliveryAccountId ?? null,
     friendId: friend.id,
     sourceContent: resolved.messageContent,
+    resolveShared: friendSharedLinkResolver(extra, deliveredAt),
   });
   /*
    * 質問メッセージなら、本文の代わりに選択肢つきのメッセージを組み立てる。
@@ -531,6 +536,7 @@ async function processSingleDelivery(
       await pauseScenarioForCoupon(db, fs.id, { key: sendKey, leaseToken: reservation.leaseToken, neverSent });
       return false;
     }
+    if (tracked.extrasSkipped) await notifyTapExtrasSkipped(db, { scenarioId: fs.scenario_id, versionStepId: currentStep.id, stepNumber: source.steps.indexOf(currentStep) + 1, lineAccountId: deliveryAccountId ?? null });
     // 台帳のresponse_idは内部の受理記録ID。LINE要求IDを捏造しない。
     // 履歴と受理記録を同じbatchで残し、回復時は外へ送り直さず進行だけ続ける。
     await db.batch([

@@ -1,3 +1,5 @@
+import { tapExtrasErrorBody } from '../features/broadcasts/broadcast-tap-extras-guard/index.js';
+import { publishedTapExtrasProblem } from '../features/scenarios/scenario-tap-extras/index.js';
 import { scenarioDeliveryActionIssue } from '../services/scenario-delivery-action-validation.js';
 import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
 import { checkAutomatedEventBookingConfig } from '../services/event-questions.js';
@@ -126,6 +128,8 @@ export const post__api_scenarios_id_publish_1 = async (c: Context<Env, "/api/sce
           }
         }
       }
+      const extrasProblem = await publishedTapExtrasProblem(c.env.DB, scenarioId, scenario?.line_account_id ?? null);
+      if (extrasProblem) return inputError(c, tapExtrasErrorBody(extrasProblem), 422, []);
       const questionSteps = await c.env.DB.prepare('SELECT question_json FROM scenario_steps WHERE scenario_id=? AND question_json IS NOT NULL')
         .bind(scenarioId).all<{ question_json: string }>();
       for (const step of questionSteps.results) {

@@ -89,14 +89,14 @@ export async function preflightHqBroadcast(db:D1Database,run:RunRow,persist=true
       if(retry?.accountId===t.line_account_id && parseBroadcastCommonVarSnapshot(retry.broadcast.common_var_snapshot)?.fixedAt!=='reservation' && retry.broadcast.common_var_snapshot) {
         const child=retry.broadcast;
         const parts=parseBroadcastMessageParts({messageType:child.message_type,messageContent:child.message_content,messageBubblesJson:child.message_bubbles_json,messageOptionsJson:child.message_options_json,altText:child.alt_text});
-        const snapshot=parseBroadcastCommonVarSnapshot(child.common_var_snapshot),problem=tapExtrasProblem(parts);
+        const snapshot=parseBroadcastCommonVarSnapshot(child.common_var_snapshot),problem=tapExtrasProblem(parts,child.track_links!==0);
         if(problem&&!await broadcastReachedAnyone(db,child.id))reasons.push(problem);
         await validateQueuedHqDefinitionReferences(db,child.id,t.line_account_id,combinedMessageContent(parts));
         for(const p of parts){assertRecipientInterpolationPlacement(p.messageContent,p.messageType);await validateLocalDefinitionReferences(db,t.line_account_id,combinedMessageContent([p]),snapshot?.accounts[t.line_account_id]);}
       } else {
         const materials=await resolveHqBroadcastMaterials(db,run.tenant_id,t.line_account_id,input,runtime ? {...runtime,copy:false} : undefined);
         const mappedMaterials=await mapHqInterpolationReferences(db,run.tenant_id,t.line_account_id,materials,input.interpolationMappings);
-        const content=mappedHqContent(mappedMaterials,account?.name??t.account_name,account?.liff_id),parts=parseBroadcastMessageParts({...materials,...content}),problem=tapExtrasProblem(parts);
+        const content=mappedHqContent(mappedMaterials,account?.name??t.account_name,account?.liff_id),parts=parseBroadcastMessageParts({...materials,...content}),problem=tapExtrasProblem(parts,input.trackLinks!==false);
         if(problem&&!(retry?.accountId===t.line_account_id&&await broadcastReachedAnyone(db,retry.broadcast.id)))reasons.push(problem);
         for(const p of parts){assertRecipientInterpolationPlacement(p.messageContent,p.messageType);await resolveSendCommonVars(db,t.line_account_id,p.messageContent,{kind:'broadcast',id:run.id});}
       }

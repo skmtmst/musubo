@@ -1,3 +1,4 @@
+import { withoutTapExtras } from '../../services/tap-extra-links.js';
 import { assertNoHqMediaPreview } from '../../services/hq-media-message-url.js';
 import { RecipientInterpolationError } from '../../lib/recipient-interpolation-error.js';
 import { rememberInterpolationResolution, rememberedInterpolationFailures } from '../../services/interpolation-resolution.js';
@@ -288,7 +289,8 @@ export async function autoTrackMessageParts(
   /** 全員同じ値でリンクを埋める。無い時は差し込みの残るリンクを計測にせず残す。 */
   resolveShared?: SharedLinkResolver,
 ): Promise<BroadcastMessagePart[]> {
-  if (!workerUrl || !trackLinks) return parts;
+  // 計測しない時も、LINEの決まりに無い追加処理の設定は渡さない。
+  if (!workerUrl || !trackLinks) return parts.map(withoutTapExtras);
   return Promise.all(parts.map(async (part) => {
     const tracked = await autoTrackContent(db, part.messageType, part.messageContent, workerUrl, {
       lineAccountId,

@@ -20,6 +20,8 @@ import { restaurantTestEnabled } from '../../lib/environment-features.js';
 import { expandVariables, resolveMetadata, buildMessage } from '../../services/step-delivery.js';
 import { resolveSendInterpolationExtra } from '../../services/interpolation-context.js';
 import { decorateForFriendPush } from '../../services/auto-track.js';
+import { friendSharedLinkResolver } from '../../services/shared-link-values.js';
+import { notifyTapExtrasSkipped } from './scenario-tap-extras.js';
 import { pushViaHarnessProxy } from '../../services/line-proxy-send.js';
 import { dispatchLineProxyLocally } from '../../services/local-line-proxy.js';
 import { deterministicLogId } from '../../routes/line-proxy.js';
@@ -170,6 +172,8 @@ export async function processScenarioSourceJobs(env: Env['Bindings'], send: Sour
             const parts = parseBroadcastMessageParts({ messageType: step.message_type, messageContent: step.message_content, messageBubblesJson: step.message_bubbles_json });
             const metadata = await resolveMetadata(db, friend as never);
             const messages: Message[] = [];
+            const deliveredAt = new Date();
+            let extrasSkipped = false;
             for (const source of parts) {
                 const followup = await prepareRestaurantFollowupMessage(db, { trigger: state.trigger as RestaurantFollowupTrigger, storeId: state.store_id, accountId: j.line_account_id, sentAt: new Date(),
                     visit: state.trigger === 'anniversary_before' ? null : state, ...(j.source_kind === 'restaurant_waitlist' ? { waitlistId: j.source_id } : {}), defaultLiffUrl: env.LIFF_URL }, source.messageType, source.messageContent);
@@ -177,8 +181,10 @@ export async function processScenarioSourceJobs(env: Env['Bindings'], send: Sour
                 const vars = { ...bookingVars, ...followup.vars };
                 const scanned = part.messageContent.replace(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g, (m, key: string) => key in vars ? '' : m);
                 const extra = await resolveSendInterpolationExtra(db, friend.id, scanned, { kind: 'scenario', id: j.id });
-                const content = expandVariables(part.messageContent, { ...friend, metadata } as never, env.WORKER_PUBLIC_URL, part.messageType, { ...extra, vars: { ...extra.vars, ...vars }, deliveredAt: new Date() });
-                const tracked = await decorateForFriendPush(db, part.messageType, content, env.WORKER_PUBLIC_URL, { lineAccountId: j.line_account_id, friendId: j.friend_id, sourceContent: part.messageContent });
+                const content = expandVariables(part.messageContent, { ...friend, metadata } as never, env.WORKER_PUBLIC_URL, part.messageType, { ...extra, vars: { ...extra.vars, ...vars }, deliveredAt });
+                const tracked = await decorateForFriendPush(db, part.messageType, content, env.WORKER_PUBLIC_URL, { lineAccountId: j.line_account_id, friendId: j.friend_id, sourceContent: part.messageContent,
+                    resolveShared: friendSharedLinkResolver({ ...extra, reservationAliases: { ...extra.reservationAliases, ...vars } }, deliveredAt) });
+                extrasSkipped ||= tracked.extrasSkipped === true;
                 messages.push(buildMessage(tracked.messageType, tracked.content));
             }
             // 返事の依頼はこの予約版で固定し、再試行は同じID・押し口を使う。
@@ -196,6 +202,7 @@ export async function processScenarioSourceJobs(env: Env['Bindings'], send: Sour
                     throw new Error('source_changed');
                 if(send!==defaultSend&&!await claimConfirmation(db,j,latest))throw new Error('source_changed');
                 await send(env, j, messages);
+                if (extrasSkipped) await notifyTapExtrasSkipped(db, { scenarioId: v.scenario_id, versionStepId: step.id, stepNumber: parseScenarioVersionSteps(v).findIndex(s => s.id === step.id) + 1, lineAccountId: j.line_account_id });
                 if(state.trigger==='reservation_created')await completeRestaurantConfirmationFollowup(db,j.source_event_id,`scenario:${j.id}`);
             }
             if (j.source_kind === 'restaurant_waitlist')

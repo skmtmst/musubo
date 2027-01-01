@@ -175,7 +175,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
     }
     if(existing.correction_of_broadcast_id)approvedCorrectionCount=approvalGate.gate.recipientCount;
     const abResponse=await maybeStartAb(c,id,sendBody);if(abResponse)return abResponse;
-    const extrasProblem=tapExtrasProblem(deliveryParts(existing));
+    const extrasProblem=tapExtrasProblem(deliveryParts(existing),existing.track_links!==0);
     if(extrasProblem)return inputError(c,tapExtrasErrorBody(extrasProblem),400,[]);
     if(sendBody?.expectedVersion!==undefined && existing.line_account_id) {
       if(sendBody.scheduledAt!==undefined && (typeof sendBody.scheduledAt!=='string'||!Number.isFinite(Date.parse(sendBody.scheduledAt))||Date.parse(sendBody.scheduledAt)<=Date.now()))return c.json({success:false,error:'invalid_scheduled_at'},400);
@@ -724,7 +724,7 @@ export const post__api_broadcasts_id_send_segment_3 = async (c: Context<Env, "/a
     }, 400, ["messageContent"]);
   }
 
-  const extrasProblem = tapExtrasProblem(segmentParts);
+  const extrasProblem = tapExtrasProblem(segmentParts, existing.track_links !== 0);
   if (extrasProblem) return inputError(c, tapExtrasErrorBody(extrasProblem), 400, []);
 
   if (listInterpolations(combinedMessageContent(segmentParts)).includes('name')) {

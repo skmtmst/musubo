@@ -1,1 +1,1 @@
-export { TAP_EXTRAS_CONFLICT, tapExtrasProblem, tapExtrasErrorBody, broadcastReachedAnyone } from '../broadcast-tap-extras-guard.js';
+export { TAP_EXTRAS_CONFLICT, tapExtrasProblem, tapExtrasErrorBody, tapExtrasConflictReason, tapExtrasPlaces, messageTree, broadcastReachedAnyone } from '../broadcast-tap-extras-guard.js';

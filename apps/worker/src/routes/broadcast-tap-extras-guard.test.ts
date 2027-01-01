@@ -96,16 +96,41 @@ it('承認の依頼も断り、依頼中にしない', async () => {
 it('重なる場所が多くても、画面に出せる長さで数を伝える', () => {
   const label = 'とても長い名前のボタンを付けた時でも省略して出す場所';
   const contents = Array.from({ length: 12 }, () => ({ type: 'button', action: { type: 'postback', label, data: '{{name}}{{field.member}}{{answer:form:item}}', tapExtras: { tagIds: [], scoreChange: 1 } } }));
-  const reason = tapExtrasProblem([{ id: 'x', messageType: 'flex', messageContent: JSON.stringify({ contents }) }])!;
+  const reason = tapExtrasProblem([{ id: 'x', messageType: 'flex', messageContent: JSON.stringify({ contents }) }], true)!;
   expect(reason).toContain('ほか10か所');
   expect(reason.length).toBeLessThanOrEqual(240);
   const handled = contents.map(item => ({ action: { ...item.action, data: 'sq:{{name}}' } }));
-  expect(tapExtrasProblem([{ id: 'x', messageType: 'flex', messageContent: JSON.stringify(handled) }])).toBeNull();
+  expect(tapExtrasProblem([{ id: 'x', messageType: 'flex', messageContent: JSON.stringify(handled) }], true)).toBeNull();
 });
 
 it('長い文章が自動で分かれても、画面の吹き出しの番号で伝える', () => {
   const [, map] = bubbles(MIXED);
   const parts = parseBroadcastMessageParts({ messageType: 'text', messageContent: '', messageBubbles: [{ id: 't', type: 'text', content: { text: 'あ'.repeat(6000) } }, map] });
   expect(parts).toHaveLength(3);
-  expect(tapExtrasProblem(parts)).toContain('吹き出し2の「予約する」');
+  expect(tapExtrasProblem(parts, true)).toContain('吹き出し2の「予約する」');
+});
+
+it('クリックの計測を切ったまま追加処理を付けた時も、計測が要ることを伝えて断る', async () => {
+  const PLAIN = 'https://example.test/r';
+  const off = async (response: Response) => {
+    const body = await response.json() as { error: string; code: string };
+    expect(response.status, JSON.stringify(body)).toBe(400);
+    expect(body.code).toBe('TAP_EXTRAS_NEED_TRACKING');
+    expect(body.error).toContain('吹き出し2の「予約する」');
+    expect(body.error).toContain('計測をオン');
+    expect(body.error.length).toBeLessThanOrEqual(240);
+    expect(sent.count).toBe(0);
+  };
+  await off(await call('/api/broadcasts', { ...base, messageBubbles: bubbles(PLAIN), trackLinks: false, scheduledAt: FUTURE }));
+  expect((await call('/api/broadcasts', { ...base, messageBubbles: bubbles(PLAIN), trackLinks: false, saveAsDraft: true })).status).toBe(201);
+  expect((await call('/api/broadcasts', { ...base, messageBubbles: bubbles(PLAIN, null as never), trackLinks: false, scheduledAt: FUTURE })).status).toBe(201);
+  d.raw.exec('DELETE FROM broadcasts');
+  seed(PLAIN, { track_links: 0 });
+  await off(await call('/api/broadcasts/bc', { expectedVersion: 1, scheduledAt: FUTURE }, 'PUT'));
+  await off(await call('/api/broadcasts/bc/send', {}));
+  await off(await call('/api/broadcasts/bc/approval-request', { expectedVersion: 1 }));
+  d.raw.exec('UPDATE broadcasts SET track_links=1');
+  await off(await call('/api/broadcasts/bc', { expectedVersion: 1, trackLinks: false }, 'PUT'));
+  d.raw.exec('UPDATE broadcasts SET track_links=0');
+  expect((await call('/api/broadcasts/bc', { expectedVersion: 1, trackLinks: true, scheduledAt: FUTURE }, 'PUT')).status).toBe(200);
 });

@@ -266,7 +266,7 @@ export const post__api_broadcasts_2 = async (c: Context<Env, "/api/broadcasts">)
     }, 400, ["messageContent"]);
   }
 
-  const extrasProblem = saveAsDraft ? null : tapExtrasProblem(messageParts);
+  const extrasProblem = saveAsDraft ? null : tapExtrasProblem(messageParts, body.trackLinks !== false);
   if (extrasProblem) return inputError(c, tapExtrasErrorBody(extrasProblem), 400, []);
 
   if (targetType === 'tag' && !body.targetTagId && !saveAsDraft) {

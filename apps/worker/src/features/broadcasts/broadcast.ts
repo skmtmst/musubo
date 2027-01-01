@@ -121,7 +121,7 @@ export async function processBroadcastSend(
     messageType: broadcast.message_type, messageContent: broadcast.message_content,
     messageBubblesJson: broadcast.message_bubbles_json, messageOptionsJson: broadcast.message_options_json, altText: broadcast.alt_text,
   });
-  await assertTapExtrasKept(db, broadcast.id, storedParts);
+  await assertTapExtrasKept(db, broadcast, storedParts);
   if(broadcast.correction_of_broadcast_id){await prepareCorrectionRecipients(db,broadcast);return (await getBroadcastById(db,broadcast.id))!;}
   const unsupportedVariables = unsupportedMessageVariables(storedParts);
   if (unsupportedVariables.length > 0) {
@@ -943,7 +943,7 @@ async function processQueuedBroadcastBatches(
     messageOptionsJson: broadcast.message_options_json,
     altText: broadcast.alt_text,
   });
-  await assertTapExtrasKept(db, broadcast.id, storedParts);
+  await assertTapExtrasKept(db, broadcast, storedParts);
   const commonVarSnapshot = await prepareBroadcastCommonVarSnapshot(
     db,
     broadcast,
@@ -1022,7 +1022,8 @@ async function processQueuedBroadcastBatches(
   if (!broadcast.message_bubbles_json && batchOffset === 0 && !isDedupContinuation) {
     const tracked = finalParts[0];
     // リンクの中の差し込みを埋めた時は保存しない。下書きへ戻した後も、元の差し込みのまま直せる。
-    const keptInterpolations = tracked.messageContent.split('{{').length === broadcast.message_content.split('{{').length;
+    const keptInterpolations = tracked.messageContent.split('{{').length === broadcast.message_content.split('{{').length
+      && !(broadcast.message_content.includes('{{') && broadcast.message_content.includes('"tapExtras"'));
     if (keptInterpolations && (tracked.messageType !== broadcast.message_type || tracked.messageContent !== broadcast.message_content)) {
       await db.prepare('UPDATE broadcasts SET message_type = ?, message_content = ? WHERE id = ? AND lock_version=? AND batch_offset=-1 AND stopped_at IS NULL')
         .bind(tracked.messageType, tracked.messageContent, broadcast.id,lockVersion).run();

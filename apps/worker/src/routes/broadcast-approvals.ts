@@ -235,7 +235,7 @@ broadcastApprovals.post('/api/broadcasts/:id/approval-request', inputJsonBoundar
   } catch (messageError) {
     return inputError(c, { success: false, error: messageError instanceof Error ? messageError.message : '配信内容を読み取れません' }, 400, []);
   }
-  const extrasProblem = tapExtrasProblem(parts);
+  const extrasProblem = tapExtrasProblem(parts, broadcast.track_links !== 0);
   if (extrasProblem) return inputError(c, tapExtrasErrorBody(extrasProblem), 400, []);
   const gate = await evaluateApprovalGate(c.env.DB, broadcast);
   if (!gate.required) {
