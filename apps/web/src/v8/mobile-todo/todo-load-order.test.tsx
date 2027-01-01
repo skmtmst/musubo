@@ -29,6 +29,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/components/auth-guard', () => ({ default: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 vi.mock('@/contexts/account-context', () => ({
   AccountProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  useOptionalAccount: () => null,
   useAccount: () => ({
     accounts: [{ id: 'account-a', name: '店A', displayName: '店A', iconUrl: null, pictureUrl: null, basicId: null }],
     selectedAccountId: fixture.accountId,

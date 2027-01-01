@@ -1,9 +1,8 @@
 import type { Env } from '../../worker-env.js';
 import { money, readCartLines, type CartLine } from './catalog.js';
 import { ShoppingError, type ShoppingConfig } from './config.js';
-import { iso, type ShoppingConnectionRow } from './connection.js';
+import { iso, storefrontFor, type ShoppingConnectionRow } from './connection.js';
 import { cartOf, prefectureCode, type Delivery, type ShoppingCustomer } from './customers.js';
-import { shopifyStorefront } from './shopify-client.js';
 
 /** 注文に付く目印の名前。値は「お客さまの目印.支払いの回」。 */
 export const MARK = '_musubo';
@@ -38,7 +37,7 @@ export async function quoteOrder(env: Env['Bindings'], config: ShoppingConfig, r
   if (!lines.length) throw new ShoppingError('cart_empty', 409);
   if (lines.length !== wanted.length || lines.some((line) => !line.variant.available || (line.variant.left !== null && line.variant.left < line.quantity))) throw new ShoppingError('cart_changed', 409);
   const back = await returnAttribute(env.DB, row.account_id, attempt);
-  const created = await shopifyStorefront<{ cartCreate: { cart: RawCart | null; userErrors: Array<{ code: string | null; field: string[] | null }> } }>(row.shop_domain,
+  const created = await storefrontFor<{ cartCreate: { cart: RawCart | null; userErrors: Array<{ code: string | null; field: string[] | null }> } }>(env, config, row,
     `mutation($input:CartInput!)@inContext(country:JP,language:JA){cartCreate(input:$input){cart{${CART}} userErrors{code field}}}`, {
       input: {
         lines: wanted.map((item) => ({ merchandiseId: item.v, quantity: item.q })),
@@ -57,7 +56,7 @@ export async function quoteOrder(env: Env['Bindings'], config: ShoppingConfig, r
   for (const wait of WAITS) {
     if (cart.deliveryGroups.nodes.length && cart.deliveryGroups.nodes.every((group) => group.deliveryOptions.length)) break;
     if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
-    const again: { cart: RawCart | null } = await shopifyStorefront<{ cart: RawCart | null }>(row.shop_domain, `query($id:ID!)@inContext(country:JP,language:JA){cart(id:$id){${CART}}}`, { id: cart.id });
+    const again: { cart: RawCart | null } = await storefrontFor<{ cart: RawCart | null }>(env, config, row, `query($id:ID!)@inContext(country:JP,language:JA){cart(id:$id){${CART}}}`, { id: cart.id });
     if (again.cart) cart = again.cart;
   }
   // 頼んだ数より少なく入った時は、在庫が足りない。

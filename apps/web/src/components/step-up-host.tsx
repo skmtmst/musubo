@@ -16,5 +16,10 @@ export default function StepUpHost() {
   useEffect(() => registerStepUpHost((purpose, action) => latest.current(purpose, action)), [])
   // 画面やアカウントが変わったら窓を閉じる。前の画面の操作を、次の画面で動かさない。
   useEffect(() => cancel, [pathname, accountId, cancel])
+  // 同じ画面の中で対象だけが変わる「戻る」でも閉じる。
+  useEffect(() => {
+    window.addEventListener('popstate', cancel)
+    return () => window.removeEventListener('popstate', cancel)
+  }, [cancel])
   return prompt
 }
