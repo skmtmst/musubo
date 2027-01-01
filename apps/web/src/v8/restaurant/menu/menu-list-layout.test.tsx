@@ -52,7 +52,7 @@ describe('飲食店メニュー一覧の共通構成と変更予定価格の表�
     cleanup()
   })
 
-  it('アレルギー件数を共通の案内帯で示し、カード外枠のない共通表で名前を1行に保ちながら変更予定価格を落とさない', async () => {
+  it('件数だけの案内帯を出さず、カード外枠のない共通表で名前を1行に保ちながら変更予定価格を落とさない', async () => {
     const data = snapshotOf()
     data.menuItems = [
       {
@@ -91,9 +91,7 @@ describe('飲食店メニュー一覧の共通構成と変更予定価格の表�
     expect(createButton.getAttribute('data-guide-anchor')).toBe('menu.create')
     expect(createButton.closest('[data-shared-part="list-toolbar"]')).not.toBeNull()
 
-    const allergyText = screen.getByText('アレルギー登録 1件')
-    const allergyNotice = allergyText.closest('[data-design-part="notice"]')
-    expect(allergyNotice?.getAttribute('data-tone')).toBe('info')
+    expect(screen.queryByText(/アレルギー登録/)).toBeNull()
 
     expect(table.querySelectorAll('[data-list-name-description]')).toHaveLength(0)
 

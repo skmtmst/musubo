@@ -1823,7 +1823,7 @@
   --tpl-conv-head-pad-block: 12px; --tpl-conv-head-pad-side: 20px; --tpl-conv-head-gap: 8px;
   /* 飲食店テスト（在庫・予約台帳・座席・メニュー）の板（・BERxg・Y8SjT2・l9NlC0 ほか）。 */
   --tpl-rs-lh-11: 16px; --tpl-rs-lh-12: 17px; --tpl-rs-lh-13: 19px; --tpl-rs-lh-14: 20px; --tpl-rs-lh-22: 32px; --tpl-rs-lh-status: 18px;
-  --tpl-rs-head-gap: 12px; --tpl-rs-head-text-gap: 4px; --tpl-rs-store-w: 210px; --tpl-rs-body-top: 28px; --tpl-rs-body-gap: 16px;
+  --tpl-rs-head-gap: 12px; --tpl-rs-head-text-gap: 4px; --tpl-rs-store-w: 210px; --tpl-rs-body-top: var(--polish-space-card); --tpl-rs-body-gap: 16px;
   --tpl-rs-band-pad: 10px 16px; --tpl-rs-band-gap: 12px; --tpl-rs-badge-pad: 2px 10px; --tpl-rs-dot: 8px;
   --tpl-rs-band-bg: #faf6ec; --tpl-rs-band-line: #e7dcc2; --tpl-rs-gold: #c9a24b;
   --tpl-rs-stats-gap: 12px; --tpl-rs-stat-pad: 16px; --tpl-rs-stat-gap: 4px;
