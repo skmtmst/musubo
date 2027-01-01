@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { RESTAURANT_FOLLOWUP_LABELS, type RestaurantFollowupTrigger } from './restaurant-followup.js';
 import { requiredRestaurantFollowupParts } from './line-message-parts.js';
 import {
-  buildRestaurantFollowupCard, initialRestaurantFollowupCard, initialRestaurantFollowupParts, isFormerRestaurantFollowupInitial,
+  buildRestaurantConfirmationCard, buildRestaurantFollowupCard, initialRestaurantFollowupCard, initialRestaurantFollowupParts, isFormerRestaurantFollowupInitial,
   isRestaurantFollowupVariable, RESTAURANT_REVIEW_URL_TOKEN, readRestaurantFollowupCard, restaurantFollowupSampleText, restaurantReviewUrlError,
 } from './restaurant-followup-card.js';
 
@@ -47,6 +47,23 @@ describe('来店フォローのカード', () => {
     expect(restaurantReviewUrlError(value)).toMatch(/口コミのページのURL/);
   });
   it.each([REVIEW, 'https://g.page/r/abc/review', 'https://tabelog.com/tokyo/A1301/'])('使える口コミのURLを通す: %s', value => expect(restaurantReviewUrlError(value)).toBeNull());
+});
+
+describe('フォローを使わない店の予約直後のカード', () => {
+  const values = { storeName: '見本 渋谷店', datetime: '1月3日（日）18時30分から', guests: '2名さま', courseName: 'おまかせコース' as string | null, bookingUrl: 'https://liff.line.me/1/?view=mine' };
+  const labels = (courseName: string | null) => (buildRestaurantConfirmationCard({ ...values, courseName }).contents as { body: { contents: Array<{ layout?: string; contents: Array<{ text: string }> }> } })
+    .body.contents.filter(node => node.layout === 'baseline').map(node => node.contents.map(item => item.text));
+  it('フォローの「予約したとき」と同じ並びで、予約の値を入れる', () => {
+    expect(labels('おまかせコース')).toEqual([['日時', values.datetime], ['人数', '2名さま'], ['コース', 'おまかせコース'], ['お店', '見本 渋谷店']]);
+    const card = buildRestaurantConfirmationCard(values);
+    expect(card.altText).toBe('ご予約が確定しました 1月3日（日）18時30分から2名さま');
+    expect(JSON.stringify(card.contents)).not.toContain('{{'); expect(JSON.stringify(card.contents)).toContain(values.bookingUrl);
+  });
+  it.each([null, '', ' '])('コースが無い予約では、コースの行を出さない: %j', courseName => expect(labels(courseName).map(row => row[0])).toEqual(['日時', '人数', 'お店']));
+  it('店名に引用符や差し込みの形の文字があっても、そのまま出す', () => {
+    const storeName = '店"{{var.restaurant_course}}\\';
+    expect((JSON.stringify(buildRestaurantConfirmationCard({ ...values, storeName }).contents))).toContain(JSON.stringify(storeName).slice(1, -1));
+  });
 });
 
 describe('これまでの初期の文の見分け', () => {

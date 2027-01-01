@@ -141,6 +141,19 @@ export interface RestaurantFollowupPart { messageType: string; messageContent: s
 export function initialRestaurantFollowupParts(trigger: RestaurantFollowupTrigger, options: { reviewUrl?: string | null } = {}): RestaurantFollowupPart[] {
   return [{ messageType: 'flex', messageContent: buildRestaurantFollowupCard(trigger, initialRestaurantFollowupCard(trigger, options)) }];
 }
+/** 来店フォローを使わない店の、予約直後の確認カード。フォローの「予約したとき」と同じ形に、予約の値を入れて返す。 */
+export function buildRestaurantConfirmationCard(values: { storeName: string; datetime: string; guests: string; courseName: string | null; bookingUrl: string }): { altText: string; contents: Record<string, unknown> } {
+  const card = initialRestaurantFollowupCard('reservation_created');
+  const filled: Record<string, string> = {
+    [token('restaurant_visit_datetime')]: values.datetime, [token('restaurant_visit_guests')]: values.guests,
+    [token('restaurant_course')]: values.courseName?.trim() ?? '', '{{var.store_name}}': values.storeName, [token('restaurant_booking_url')]: values.bookingUrl,
+  };
+  // 差し込みだけの文字を値に置き換える。値の中に同じ形の文字があっても、もう一度は置き換えない。
+  const contents = JSON.parse(buildRestaurantFollowupCard('reservation_created', card), (_key, value: unknown) =>
+    typeof value === 'string' && Object.hasOwn(filled, value) ? filled[value] : value) as { body: { contents: Node[] } } & Record<string, unknown>;
+  contents.body.contents = contents.body.contents.filter(node => !(node.layout === 'baseline' && (node.contents as Node[]).some(item => item.text === '')));
+  return { altText: `${card.heading} ${values.datetime}${values.guests}`, contents };
+}
 /** カードを出せない場所で使う文字だけの見本。差し込みは見本の値にする。 */
 export function restaurantFollowupSampleText(trigger: RestaurantFollowupTrigger): string {
   const { heading, message } = COPY[trigger];

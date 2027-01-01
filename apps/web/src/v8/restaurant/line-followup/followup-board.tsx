@@ -33,9 +33,9 @@ import styles from './board.module.css'
 type Progress={key:string;name:string;state:'pending'|'done'|'failed';description?:string}
 /** カードの行の数（題・いつ送るか・札・見本・見本の案内・下の操作・注意の文）。同じ段のカードは行ごとにそろう。 */
 const CARD_ROWS=7
-/** 札の「？」の中身。送信中でない理由と、予約したときは作るまで決まった短い確認を送ること。 */
+/** 札の「？」の中身。送信中でない理由と、予約したときは作るまで決まった確認のカードを送ること。 */
 function badgeHelp(row:FollowupCardModel){
- const notes=[row.enabled&&!row.sending?row.reason:null,row.trigger==='reservation_created'&&!row.sending?'作るまでは、決まった短い確認を送ります':null].filter(Boolean)
+ const notes=[row.enabled&&!row.sending?row.reason:null,row.trigger==='reservation_created'&&!row.sending?'作るまでは、決まった確認のカードを送ります':null].filter(Boolean)
  return notes.length?notes.join('。'):undefined
 }
 export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false}:{accountId:string;storeId:string;storeName:string;role:string|null;repairForm?:boolean}){

@@ -576,7 +576,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       // リンクの補完・送信用SQLの組み立ては、空き・コース・席・入力の検査後だけ。
       const confirmation=action==='confirm'?await prepareRestaurantConfirmation(db,{
         accountId:self.accountId,storeId:store.id,storeName:store.name,timezone:store.timezone,
-        reservationId:row.id,version:next.customer_version,startsAt:starts,guestCount:count,to:self.uid,
+        reservationId:row.id,version:next.customer_version,startsAt:starts,guestCount:count,to:self.uid,courseName:row.course_name,
       },confirmationContext):null;
       const commit = capacity ? (statements: D1PreparedStatement[]) => capacity.commit(statements, rulesGuard ? [rulesGuard] : []) : db.batch.bind(db);
       const results = await commit([
