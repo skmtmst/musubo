@@ -16,9 +16,9 @@ export default function MailUnavailableNotice({ people }: {
   const count = groups.reduce((sum, group) => sum + group.names.length, 0)
   return (
     <Notice tone="warn" role="status">
-      <p>{`メールが届かない人が ${formatNumber(count)} 人います。管理画面のお知らせには出ます。`}</p>
+      <p className="text-caption">{`メールが届かない人が ${formatNumber(count)} 人います。管理画面のお知らせには出ます。`}</p>
       {groups.map(({ reason, names }) => (
-        <p key={reason} title={names.join('・')}>
+        <p key={reason} className="text-caption" title={names.join('・')}>
           {`${names.slice(0, SHOWN_NAMES).join('・')}${names.length > SHOWN_NAMES ? ` ほか ${formatNumber(names.length - SHOWN_NAMES)} 人` : ''}：${reason}`}
         </p>
       ))}

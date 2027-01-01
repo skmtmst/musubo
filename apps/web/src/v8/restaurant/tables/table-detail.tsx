@@ -135,7 +135,7 @@ export function useTableDetail({ table, rows, floors, accountId, canSave, busy, 
     reset()
     if (stopping) onStop(table, true)
   }
-  return { table, draft, join, dirty, errors, failure, form, guard, saveErrors, change, changeCapacity, changeJoin: (value: string) => update({ join: value }), save, reset }
+  return { saveErrors, table, draft, join, dirty, errors, failure, form, guard, change, changeCapacity, changeJoin: (value: string) => update({ join: value }), save, reset }
 }
 
 const SMOKING = { non_smoking: '禁煙', smoking: '喫煙', heated_tobacco: '加熱式たばこのみ' }
