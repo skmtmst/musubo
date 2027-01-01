@@ -1,4 +1,4 @@
-import { scenarioDeliveryActionIssue } from '../features/scenarios/scenario-delivery-action-validation.js';
+import { scenarioDeliveryActionIssue } from '../services/scenario-delivery-action-validation.js';
 import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
 import { checkAutomatedEventBookingConfig } from '../services/event-questions.js';
 import { parseQuestion } from '../features/scenarios/scenario-question/index.js';

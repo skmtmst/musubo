@@ -5,7 +5,7 @@ import { createTestD1, insertFriend, type SqliteD1 } from '../../test-utils/d1-s
 import { saveScenarioDraft } from './scenario-contract.js';
 import { pinnedActionsToRows, runScenarioActions } from './scenario-actions.js';
 import { handleQuestionAnswer } from './scenario-question-answer.js';
-import { scenarioDeliveryActionIssue } from './scenario-delivery-action-validation.js';
+import { scenarioDeliveryActionIssue } from '../../services/scenario-delivery-action-validation.js';
 
 let store: SqliteD1;
 const push = vi.hoisted(() => vi.fn(async () => ({})));

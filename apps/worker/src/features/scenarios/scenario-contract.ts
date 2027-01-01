@@ -1,4 +1,4 @@
-import { scenarioDeliveryActionIssue } from './scenario-delivery-action-validation.js';
+import { scenarioDeliveryActionIssue } from '../../services/scenario-delivery-action-validation.js';
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import {
