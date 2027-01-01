@@ -1071,17 +1071,17 @@ describe('サロンのカルテ：友だち詳細の「カルテ」タブ', () =
     })
 
     fireEvent.click(screen.getByRole('button', { name: '来店を追加' }))
-    const dialog = await screen.findByRole('dialog', { name: '入力中のカルテを破棄しますか？' })
-    expect(within(dialog).getByText('入力中のカルテを破棄しますか？')).toBeTruthy()
+    const dialog = await screen.findByRole('dialog', { name: '保存していない変更があります' })
+    expect(within(dialog).getByText('保存していない変更があります')).toBeTruthy()
 
     fireEvent.click(within(dialog).getByRole('button', { name: '編集を続ける' }))
     expect(screen.getByDisplayValue('書きかけのメニュー名')).toBeTruthy()
 
-    // 今度は「破棄して切り替える」を押すと別のカルテへ移る
+    // 今度は「保存せずに切り替える」を押すと別のカルテへ移る
     const list = screen.getByRole('list', { name: '来店カルテの履歴' })
     fireEvent.click(within(list).getByRole('button', { name: /11月のカラー/ }))
-    const dialog2 = await screen.findByRole('dialog', { name: '入力中のカルテを破棄しますか？' })
-    fireEvent.click(within(dialog2).getByRole('button', { name: '破棄して切り替える' }))
+    const dialog2 = await screen.findByRole('dialog', { name: '保存していない変更があります' })
+    fireEvent.click(within(dialog2).getByRole('button', { name: '保存せずに切り替える' }))
 
     expect(await screen.findByDisplayValue('11月のカラー')).toBeTruthy()
   })

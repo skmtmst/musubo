@@ -1063,13 +1063,11 @@ export default function SalonChartTab(props: SalonChartTabProps) {
       />
 
       {/* カルテ切り替え時の未保存破棄確認窓 */}
-      <ConfirmDialog
+      <UnsavedLeaveDialog
         open={pendingNav !== null}
-        title="入力中のカルテを破棄しますか？"
-        description="保存していない変更は失われます。"
-        primaryAction="cancel"
-        cancelLabel="編集を続ける"
-        confirmLabel="破棄して切り替える"
+        action="switch"
+        subject="カルテへの変更"
+        busy={(saving && !refreshingSaved) || archiving || uploadingPhotoCount > 0}
         onConfirm={() => {
           if (pendingNav) void executeNavigation(pendingNav)
         }}
@@ -1089,6 +1087,7 @@ export default function SalonChartTab(props: SalonChartTabProps) {
       <UnsavedLeaveDialog
         open={leaveTarget !== null}
         subject="カルテへの変更"
+        busy={(saving && !refreshingSaved) || archiving || uploadingPhotoCount > 0}
         onConfirm={confirmLeave}
         onCancel={cancelLeave}
       />

@@ -503,6 +503,7 @@ export function useSalonChartController({
 
   const executeNavigation = useCallback(
     async (nav: SalonChartPendingNavigation) => {
+      if ((savingRef.current && !refreshingSaved) || archivingRef.current || uploadingPhotoCount > 0) return
       selectionSeqRef.current += 1
       detailAbortRef.current?.abort()
       setDetailLoading(false)
@@ -586,7 +587,7 @@ export function useSalonChartController({
         }
       }
     },
-    [accountId, applyNewDraft, applySelectedRecord, clearUrlTarget, conflict, friendId, overview, refreshingSaved],
+    [accountId, applyNewDraft, applySelectedRecord, clearUrlTarget, conflict, friendId, overview, refreshingSaved, uploadingPhotoCount],
   )
 
   const requestNavigation = useCallback(
