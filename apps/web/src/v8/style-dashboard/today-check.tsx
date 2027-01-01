@@ -76,7 +76,7 @@ export function TodayCheck({ cards: given, accountId, style, canWrite, onAction,
       <div ref={headRef} className={narrow ? rail.head : styles.todayHeader}>
         <h3 id={titleId} className={styles.todayTitle}>今日の確認</h3>
         {folded && !narrow ? cards.map(card => {
-          if (card.unreadable) return <StatusBadge key={card.id} tone="warning" size="micro" dot={false}>注意 確認できません</StatusBadge>
+          if (card.unreadable) return <TodayCheckAlert key={card.id} card={card} />
           const badge = todayCheckBadgeText(card)
           return badge ? <StatusBadge key={card.id} tone="danger" size="micro" dot={false}>{badge}</StatusBadge> : null
         }) : null}
@@ -100,6 +100,14 @@ export function TodayCheck({ cards: given, accountId, style, canWrite, onAction,
       </div>
     </Card>
   )
+}
+
+/** 右の列ごと閉じている時に残す、気をつけることの札。件数か「確認できません」を出し、合わせると要約の全文が読める。 */
+export function TodayCheckAlert({ card }: { card?: StyleSideCard }) {
+  if (!card) return null
+  const text = card.unreadable ? '注意 確認できません' : todayCheckBadgeText(card)
+  if (!text) return null
+  return <span title={card.summary?.text}><StatusBadge tone={card.unreadable ? 'warning' : 'danger'} size="micro" dot={false}>{text}</StatusBadge></span>
 }
 
 /** 細い帯に出す「確認が要る件数」。札に出せる件数だけを足す。 */

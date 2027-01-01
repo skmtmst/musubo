@@ -115,3 +115,14 @@ it('予約を読めない時の「今日気をつけること」は「—」「�
   await waitFor(() => expect(careItem().textContent).toContain('確認できません'))
   expect(careItem().textContent).not.toMatch(/—|なし|ありません/)
 })
+
+it('右の列ごと閉じている狭い板でも、気をつけることの件数か「確認できません」をタブの段に残す', async () => {
+  readyStore(); storeState.dayReservations = dayOf([ALLERGIC])
+  const view = render(<StyleDashboard style="restaurant" />)
+  const toggle = await screen.findByRole('button', { name: '今日の確認を見る' })
+  await waitFor(() => expect(within(toggle.parentElement as HTMLElement).getByText('注意 1')).toBeTruthy())
+  expect((toggle.parentElement as HTMLElement).querySelector('[title*="見本 山田さま"]')).toBeTruthy()
+  storeState.dayReservations = null; storeState.dayReservationsFailed = true
+  view.rerender(<StyleDashboard style="restaurant" />)
+  expect(within(toggle.parentElement as HTMLElement).getByText('注意 確認できません')).toBeTruthy()
+})

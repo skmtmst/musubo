@@ -57,7 +57,7 @@ import { ANALYTICS_DAYS,COMPARE } from './dashboard-options'
 import { jstToday,shiftDate } from './date-range'
 import { LessonRoster } from './lesson-roster'
 import type { IndustryStyle,StyleAlertAction,StyleKpi,StyleRow } from './model'
-import { TodayCheck } from './today-check'
+import { TodayCheck, TodayCheckAlert } from './today-check'
 import { useNewBookingAck } from './use-new-booking-ack'
 import { usePermissionAccess } from '@/lib/use-feature-access'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
@@ -358,7 +358,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const tabRowActions = viewSwitch || asideToggle ? (
     <div className={styles.tabRowActions}>
       {viewSwitch}
-      {asideToggle ? <span className={styles.tabAsideToggle}><Button size="compact" aria-expanded={asideOpen} onClick={() => setAsideOpen(!asideOpen)}>{asideLabel}</Button></span> : null}
+      {asideToggle ? <span className={styles.tabAsideToggle}>{!asideOpen && style === 'restaurant' ? <TodayCheckAlert card={sideCards.find((card) => card.id === 'care')} /> : null}<Button size="compact" aria-expanded={asideOpen} onClick={() => setAsideOpen(!asideOpen)}>{asideLabel}</Button></span> : null}
     </div>
   ) : null
 
