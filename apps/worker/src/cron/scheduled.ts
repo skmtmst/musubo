@@ -74,6 +74,19 @@ export async function scheduled(
             },
           }]);
         }
+        // 検証には請求の列が無い。契約を作る処理と、決済側の金額をLINEの数に合わせる処理だけをここで動かす。お知らせは送らない。
+        if (!qaOutboundStopped(env) && env.STRIPE_SECRET_KEY) {
+          await runIsolatedScheduledJobs([{
+            name: 'musubo contracts',
+            run: async () => {
+              const { sweepMusuboContracts } = await import('../services/musubo-core-subscription.js');
+              await sweepMusuboContracts(env);
+              const { sweepMusuboRecurringPrices } = await import('../services/musubo-recurring-prices.js');
+              const result = await sweepMusuboRecurringPrices(env);
+              if (result.failed) throw new Error('musubo_recurring_prices_failed');
+            },
+          }]);
+        }
         if (env.VISIT_STAMP_MILESTONE_ENABLED === 'true') {
           await runIsolatedScheduledJobs([{
             name: 'visit stamps',
