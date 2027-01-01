@@ -77,6 +77,7 @@ describe('一括配信の計算', () => {
     expect(resultStatusView(target(check('d', 10, 9), 'cancelled', 0, 0)).label).toBe('取り消した')
     expect(excludedReason(check('e', 1, 1))).toBe('')
     expect(excludedReason({ paused: false, blockedReasons: ['吹き出し1の「停止中のタグ」のリンク（名前）は、人によって変わる値が入ったまま押されたときの追加処理が付いているため、送れません。'] })).toBe('追加処理と人ごとの値が重なっている')
+    expect(excludedReason({ paused: false, blockedReasons: ['吹き出し1の「予約する」は、クリックの計測がオフのまま押されたときの追加処理が付いているため、送れません。計測をオンにするか、追加処理を外してください。'] })).toBe('追加処理に計測が要る')
   })
 
   it('やり直せるのは一時的な失敗が残る店か失敗した店だけ。取消済み配信・除外済み店舗はやり直せない', () => {

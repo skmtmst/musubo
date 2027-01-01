@@ -138,7 +138,8 @@ export function excludedReason(t: Pick<HqBroadcastPreflight, 'blockedReasons' | 
   const reasons = t.blockedReasons
   if (reasons.length === 0) return ''
   // 理由の文にはボタンの名前が入るので、ほかの言葉より先に見分ける。
-  if (reasons.some((r) => r.includes('押されたときの追加処理が付いているため'))) return '追加処理と人ごとの値が重なっている'
+  const tapExtras = reasons.find((r) => r.includes('押されたときの追加処理が付いているため'))
+  if (tapExtras) return tapExtras.includes('クリックの計測がオフ') ? '追加処理に計測が要る' : '追加処理と人ごとの値が重なっている'
   if (t.paused || reasons.some((r) => r.includes('停止'))) return '配信を止めている'
   if (reasons.some((r) => r.includes('LINEに接続'))) return 'LINE の接続切れ'
   if (reasons.some((r) => r.includes('送信枠'))) return '枠が足りない'
