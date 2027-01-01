@@ -429,3 +429,10 @@ it('未追加の打ちかけ文字がある間は欄の下に補助文字で保�
   expect(screen.queryByText(/はまだ追加していません/)).toBeNull()
   expect(submitted).toHaveBeenCalledExactlyOnceWith([{ kind: 'option', value: 'えび' }, { kind: 'other', value: 'ごま' }])
 })
+
+it('100文字を超す候補の追加失敗を、入力欄が空になっても伝える', async () => {
+  render(<Form role="owner" />)
+  await createOther('あ'.repeat(101))
+  expect(screen.getByRole('alert').textContent).toContain('100文字以内')
+  expect(settings.saveAllergyOptions).not.toHaveBeenCalled()
+})
