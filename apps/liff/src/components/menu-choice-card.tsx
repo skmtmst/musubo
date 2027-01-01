@@ -22,6 +22,7 @@ export default function MenuChoiceCard({
   selected,
   disabled,
   onSelect,
+  onShowDetail,
 }: {
   appearance?: 'menu' | 'course';
   name: string;
@@ -34,6 +35,8 @@ export default function MenuChoiceCard({
   /** 送信中など、選び直させない間だけ押せない形にする。 */
   disabled?: boolean;
   onSelect: () => void;
+  /** 渡した時だけ「詳しく見る」を出す（appearance="course"）。選ぶボタンとは別に押せる。 */
+  onShowDetail?: () => void;
 }) {
   // 読めなかった写真だけ外す。新しい URL が来たら、その URL でもう一度出す。
   const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
@@ -41,7 +44,7 @@ export default function MenuChoiceCard({
   const hasMinutes = typeof durationMinutes === 'number';
   const hasPrice = typeof priceText === 'string';
   if (appearance === 'course') {
-    return (
+    const option = (
       <Button variant="course-option" selected={selected}
         type="button"
         disabled={disabled}
@@ -59,9 +62,20 @@ export default function MenuChoiceCard({
             {hasMinutes ? <span className={styles.metaPart}>{durationMinutes}分{hasPrice ? '・' : ''}</span> : null}
             {hasPrice ? <span className={styles.metaPart}>{priceText}</span> : null}
           </span> : null}
+          {onShowDetail ? <span aria-hidden="true" className={styles.detailSpace} /> : null}
         </span>
         <span data-choice-indicator="" aria-hidden="true" className={styles.radio} data-selected={selected || undefined} />
       </Button>
+    );
+    if (!onShowDetail) return option;
+    return (
+      <div className={styles.withDetail}>
+        {option}
+        <Button variant="text" className={`absolute ${styles.detailButton}`} aria-haspopup="dialog" aria-label={`${name}の詳細を見る`}
+          disabled={disabled} onClick={onShowDetail}>
+          詳しく見る<Icon name="chevron-right" className="h-4 w-4" />
+        </Button>
+      </div>
     );
   }
   return (

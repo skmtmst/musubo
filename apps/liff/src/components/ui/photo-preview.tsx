@@ -1,15 +1,15 @@
 import { useState, type HTMLAttributes, type MouseEventHandler, type ReactNode, type Ref } from 'react';
 import Button from './button/index.js';
+import Icon from './icon.js';
 import styles from './photo-preview.module.css';
 
-export function PhotoButton({ kind, src, version = 0, label, description = '', crop, caption, selected, onClick, ref }: {
-  kind: 'landscape' | 'cover' | 'thumbnail';
+export function PhotoButton({ kind, src, version = 0, label, description = '', crop, selected, onClick, ref }: {
+  kind: 'landscape' | 'thumbnail';
   src: string;
   version?: number;
   label: string;
   description?: string;
   crop?: { x: number; y: number };
-  caption?: string;
   selected?: boolean;
   onClick: MouseEventHandler<HTMLButtonElement>;
   ref?: Ref<HTMLButtonElement>;
@@ -23,8 +23,19 @@ export function PhotoButton({ kind, src, version = 0, label, description = '', c
       {!failed && <img key={version} src={src} alt={description} loading={eager ? undefined : 'lazy'} decoding={kind === 'landscape' ? undefined : 'async'}
         style={crop ? { objectPosition: `${crop.x}% ${crop.y}%` } : undefined}
         onError={kind === 'landscape' ? undefined : () => setFailedImage({ src, version })} />}
-      {caption && <span className={styles.caption}>{caption}</span>}
     </Button>
+  );
+}
+
+/** カードの横に置く表紙。押すのはカード側。読めない時は同じ大きさの枠に写真の印を出す。 */
+export function PhotoCover({ src, crop, caption }: { src: string; crop?: { x: number; y: number }; caption?: string }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className={styles.cover} aria-hidden="true">
+      {failed ? <Icon name="image" className="h-7 w-7 text-liff-sub" />
+        : <img src={src} alt="" loading="lazy" decoding="async" style={crop ? { objectPosition: `${crop.x}% ${crop.y}%` } : undefined} onError={() => setFailed(true)} />}
+      {caption && !failed && <span className={styles.caption}>{caption}</span>}
+    </span>
   );
 }
 

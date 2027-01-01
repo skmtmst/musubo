@@ -56,7 +56,8 @@ describe('料理メニュー LIFF', () => {
     fireEvent.click(screen.getByRole('tab', { name: '単品' }));
     expect(screen.getByRole('heading', { name: dish.name })).toBeTruthy();
     expect(screen.getByText('税込')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /写真を見る/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /詳細を見る/ })).toBeNull();
+    expect(screen.queryByText('詳しく見る')).toBeNull();
   });
 
   it('5枚を登録順に切り替え、失敗した1枚のURLだけを取り直し、閉じると元の操作に戻る', async () => {
@@ -65,8 +66,8 @@ describe('料理メニュー LIFF', () => {
       .mockResolvedValueOnce({ ...menu, items: [course] })
       .mockResolvedValueOnce({ ...menu, items: [{ ...course, photos: [...fresh].reverse() }] });
     open();
-    const opener = await screen.findByRole('button', { name: /写真を見る.*5枚/ });
-    expect(opener.querySelector('img')?.style.objectPosition).toBe('20% 80%');
+    const opener = await screen.findByRole('button', { name: /詳細を見る.*写真5枚/ });
+    expect(opener.closest('[data-liff-card]')?.querySelector('img')?.style.objectPosition).toBe('20% 80%');
     fireEvent.click(opener);
     const dialog = within(screen.getByRole('dialog', { name: course.name }));
     expect(dialog.getByText('1 / 5')).toBeTruthy();
@@ -98,7 +99,7 @@ describe('料理メニュー LIFF', () => {
       .mockResolvedValueOnce({ ...menu, items: [course] })
       .mockResolvedValueOnce({ ...menu, items: [{ ...course, photos: course.photos.filter((photo) => photo.id !== 'photo-2') }] });
     open();
-    fireEvent.click(await screen.findByRole('button', { name: /写真を見る.*5枚/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /詳細を見る.*写真5枚/ }));
     const dialog = within(screen.getByRole('dialog', { name: course.name }));
     fireEvent.click(dialog.getByRole('button', { name: '写真 2 を表示' }));
     fireEvent.error(dialog.getByRole('img', { name: /写真 2$/ }));
@@ -113,11 +114,68 @@ describe('料理メニュー LIFF', () => {
   it('1枚だけのメニューには切替を出さず、予約停止中でも写真を見られる', async () => {
     vi.mocked(restaurantBookingApi.menu).mockResolvedValue({ ...menu, bookingUrl: null, items: [{ ...course, photos: [course.photos[0]!] }] });
     open();
-    fireEvent.click(await screen.findByRole('button', { name: /写真を見る$/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /詳細を見る/ }));
     const dialog = within(screen.getByRole('dialog', { name: course.name }));
     expect(dialog.getByRole('img', { name: /写真 1$/ })).toBeTruthy();
     expect(dialog.queryByRole('group', { name: '写真を選ぶ' })).toBeNull();
     expect(screen.queryByRole('link', { name: '席を予約する' })).toBeNull();
+  });
+
+  it('説明だけの料理も詳細を開き、登録してある項目だけを全文で見せる', async () => {
+    const long = `${'前菜から甘味まで、'.repeat(40)}終わり`;
+    vi.mocked(restaurantBookingApi.menu).mockResolvedValue({ ...menu, items: [{ ...course, photos: [], description: long, allergens: ['卵', 'えび'] }] });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: `${course.name}の詳細を見る` }));
+    const dialog = within(screen.getByRole('dialog', { name: course.name }));
+    expect(dialog.getByText(long)).toBeTruthy();
+    expect(dialog.getByText('8,800円')).toBeTruthy();
+    expect(dialog.getByText('120分')).toBeTruthy();
+    expect(dialog.getByText('ディナー')).toBeTruthy();
+    expect(dialog.getByText('卵、えび')).toBeTruthy();
+    expect(dialog.queryByRole('img')).toBeNull();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
+  it.each([[undefined], [[]]])('アレルギーが未登録（%j）なら欄を出さず、「なし」と見せない', async (allergens) => {
+    vi.mocked(restaurantBookingApi.menu).mockResolvedValue({ ...menu, items: [{ ...course, photos: [], ...(allergens ? { allergens } : {}) }] });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: /詳細を見る/ }));
+    const dialog = screen.getByRole('dialog', { name: course.name });
+    expect(dialog.textContent).not.toContain('アレルギー');
+    expect(dialog.textContent).not.toContain('なし');
+  });
+
+  it('空白だけの説明では開けない', async () => {
+    vi.mocked(restaurantBookingApi.menu).mockResolvedValue({ ...menu, items: [{ ...course, photos: [], description: ' \n ' }] });
+    open();
+    await screen.findByRole('heading', { name: course.name });
+    expect(screen.queryByRole('button', { name: /詳細を見る/ })).toBeNull();
+  });
+
+  it('端末の戻ると Escape は詳細だけを閉じ、元のカードへ戻る', async () => {
+    vi.mocked(restaurantBookingApi.menu).mockResolvedValue({ ...menu, items: [course] });
+    open();
+    const opener = await screen.findByRole('button', { name: /詳細を見る/ });
+    fireEvent.click(opener);
+    window.history.replaceState(null, '', window.location.href);
+    fireEvent(window, new PopStateEvent('popstate', { state: null }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('heading', { name: course.name })).toBeTruthy();
+    fireEvent.click(opener);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('表紙を読めない時も押せて、同じ場所に写真の印を出す', async () => {
+    vi.mocked(restaurantBookingApi.menu).mockResolvedValue({ ...menu, items: [course] });
+    open();
+    const card = (await screen.findByRole('button', { name: /詳細を見る/ })).closest('[data-liff-card]')!;
+    fireEvent.error(card.querySelector('img')!);
+    expect(card.querySelector('img')).toBeNull();
+    expect(card.querySelector('svg')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /詳細を見る/ }));
+    expect(screen.getByRole('dialog', { name: course.name })).toBeTruthy();
   });
 
   it('通信失敗なら再試行でき、公開メニューがないときは準備中を表示する', async () => {

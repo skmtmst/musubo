@@ -12,8 +12,9 @@
 
 .cover {
   position: relative;
-  display: block;
-  min-height: var(--liff-touch-size);
+  display: grid;
+  place-items: center;
+  flex: 0 0 min(36%, var(--liff-photo-cover-max-width));
   aspect-ratio: 1;
   border-radius: var(--liff-radius);
   overflow: hidden;
