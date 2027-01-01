@@ -108,7 +108,19 @@ describe('ウェビナーの動画設定の保存保護', () => {
 })
 
 describe('現行V8の公開確認と専用API', () => {
-  it.each(['video_ready', 'schedule_ready', 'duration_ready'])('検査で%sが失敗している間は、押すと理由を赤字で出して公開しない（C05）', async key => {
+  it('実際の確認の見出し（できています）を、足りないことが分かる文にして出す', async () => {
+    fixture.validation.mockResolvedValue({ data: { version: 7, checks: [
+      { key: 'video_ready', label: '動画の準備ができています', status: 'failed', detail: null },
+      { key: 'form_active', label: '申込フォームが公開中です', status: 'failed', detail: null },
+    ], blockers: [], warnings: [] } })
+    renderReview()
+    await waitFor(() => expect((screen.getByRole('button', { name: 'この版を公開' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'この版を公開' }))
+    expect(await screen.findByText('このままでは公開できません：動画の準備ができていません。申込フォームが公開されていません。')).toBeTruthy()
+    expect(fixture.publish).not.toHaveBeenCalled()
+  })
+
+  it.each(['page_ready', 'schedule_ready', 'duration_ready'])('検査で%sが失敗している間は、押すと理由を赤字で出して公開しない（C05）', async key => {
     fixture.validation.mockResolvedValue({ data: { version: 7, checks: [{ key, label: key, status: 'failed', detail: null }], blockers: [key], warnings: [] } })
     renderReview()
     await waitFor(() => expect((screen.getByRole('button', { name: 'この版を公開' }) as HTMLButtonElement).disabled).toBe(false))

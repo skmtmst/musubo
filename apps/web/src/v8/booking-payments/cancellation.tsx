@@ -298,8 +298,10 @@ export function DepositSection({ state, connected, canEdit }: { state: Cancellat
 }
 
 /** 決済のつなぎ（FcGmv・i2iv4g の上の小さな区画）。 */
-export function ConnectionCard({ connected, testMode, checkedAt, accountIdTail, dashboardUrl, canEdit, busy, onConnect, onReconnect }: {
+export function ConnectionCard({ connected, ready, testMode, checkedAt, accountIdTail, dashboardUrl, canEdit, busy, onConnect, onReconnect }: {
   connected: boolean; testMode: boolean; checkedAt: string | null;
+  /** false の時は、まだ決済をつなげない（押しても進めないので、つなぐボタンを出さない）。 */
+  ready?: boolean;
   accountIdTail?: string | null; dashboardUrl?: string | null;
   canEdit: boolean; busy: boolean; onConnect: () => void; onReconnect?: () => void;
 }) {
@@ -313,9 +315,10 @@ export function ConnectionCard({ connected, testMode, checkedAt, accountIdTail, 
         <span className={styles.connectText}>
           <strong>Stripe</strong>
           {connected && accountIdTail ? <span className={styles.minor}>{`アカウント acct_••••${accountIdTail}`}</span> : null}
-          <span className={styles.minor}>{connected ? `${testMode ? '試験モードで' : ''}つながっています${checkedAt ? `・${checkedAt} につないだ` : ''}` : 'まだつないでいません。つなぐと、キャンセル料とデポジットを使えます'}</span>
+          <span className={styles.minor}>{connected ? `${testMode ? '試験モードで' : ''}つながっています${checkedAt ? `・${checkedAt} につないだ` : ''}` : ready === false ? 'お支払いの受け付けは準備中です。つなげるようになると、ここに［決済をつなぐ］が出ます' : 'まだつないでいません。つなぐと、キャンセル料とデポジットを使えます'}</span>
         </span>
         {connected ? <StatusBadge tone="success">つながっている</StatusBadge>
+          : ready === false ? <StatusBadge tone="neutral">準備中</StatusBadge>
           : canEdit ? <Button variant="primary" busy={busy} onClick={onConnect}><Plug size={16} aria-hidden="true" />決済をつなぐ</Button> : null}
       </div>
       {connected ? <div className={styles.links}>

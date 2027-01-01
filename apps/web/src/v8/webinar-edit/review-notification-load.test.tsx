@@ -22,3 +22,15 @@ it('通知設定の取得失敗を示し、読み直して件数を表示する'
   await within(row).findByText('2 つ（見逃し案内は止めている）')
   expect(screen.queryByText('通知設定を確認できません')).toBeNull()
 })
+it('通知がまだ未設定の時は失敗と言わず「未設定」と出し、通知の段へ行ける', async () => {
+  mocks.notifications.mockResolvedValue({ data: { settings: null } })
+  const goStep = vi.fn()
+  const editor = { version: 2, deliveryKind: 'on_demand', viewingCondition: { label: '' }, actionPolicy: { missingResultPolicy: 'escalate' } } as WebinarEditor
+  const ctx = { ...webinarEditContext({ id: 'webinar', title: '確認用', slug: 'test', status: 'draft', schedule: [], durationSeconds: 3600, accountId: 'target' } as Webinar, editor), goStep }
+  render(<ReviewPane ctx={ctx} chromeFor={primary => ({ ...webinarWizardChrome, footerActions: primary })} />)
+  const open = await screen.findByRole('button', { name: '通知の設定を開く' })
+  expect(open.parentElement!.textContent).toContain('未設定')
+  expect(screen.queryByText(/通知設定を確認できません/)).toBeNull()
+  fireEvent.click(open)
+  expect(goStep).toHaveBeenCalledWith('notifications')
+})

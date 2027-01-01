@@ -7,6 +7,7 @@ import {
   resolveRestaurantReservationAllergyNotice,
   snapshotAllergyOf,
   type AllergyNoticeSource,
+  type CustomerAllergyAnswer,
   type FriendAllergyReadStatus,
   type ReservationBoardEntry,
   type RestaurantReservationAllergy,
@@ -27,13 +28,14 @@ export interface ReservationAllergyRowLike {
   allergies?: readonly RestaurantReservationAllergy[] | null
   allergies_json?: string | null
   allergy_note?: string | null
+  line_uid?: string | null
   friend_allergy?: unknown
   friend_allergy_status?: FriendAllergyReadStatus | null
   course_id?: string | null
   course_name?: string | null
   course_allergens_json?: string | null
   dining_snapshot_json?: string | null
-  dining?: { allergy?: string | null; allergyValues?: readonly string[] | null; courseAllergens?: string[] } | null
+  dining?: { customerAnswer?: CustomerAllergyAnswer; customerAnswerUnknown?: boolean; allergy?: string | null; allergyValues?: readonly string[] | null; courseAllergens?: string[] } | null
 }
 
 function parseJsonArray(raw: unknown): string[] {
@@ -80,6 +82,8 @@ export function resolveBoardEntryAllergyNotice(entry: ReservationBoardEntry): Re
   return resolveRestaurantReservationAllergyNotice({
     allergies: entry.allergies ?? null,
     allergyNote: entry.currentAllergy ?? null,
+    customerAnswer: entry.dining?.customerAnswer,
+    customerAnswerUnknown: entry.dining?.customerAnswerUnknown,
     friendAllergy: entry.friendAllergy ?? null,
     friendAllergyStatus: entry.friendAllergyStatus ?? 'ready',
     snapshotAllergy: snapshotAllergyOf(entry.dining),
@@ -98,7 +102,7 @@ export function resolveRowAllergyNotice(
   courses: readonly ReservationCourseRef[] = [],
 ): RestaurantReservationAllergyNotice {
   const matchedCourse = row.course_id ? courses.find((c) => c.id === row.course_id) ?? null : null
-  const dining = diningSnapshot(row.dining_snapshot_json) ?? row.dining ?? null
+  const dining = diningSnapshot(row.dining_snapshot_json, row) ?? row.dining ?? null
   const courseAllergens = canonicalAllergyOptions([
     ...parseJsonArray(row.course_allergens_json),
     ...parseJsonArray(matchedCourse?.allergens_json),
@@ -108,6 +112,8 @@ export function resolveRowAllergyNotice(
   return resolveRestaurantReservationAllergyNotice({
     allergies: parseRowAllergies(row),
     allergyNote: row.allergy_note ?? null,
+    customerAnswer: dining?.customerAnswer,
+    customerAnswerUnknown: dining?.customerAnswerUnknown,
     friendAllergy: row.friend_allergy ?? null,
     friendAllergyStatus: row.friend_allergy_status ?? 'ready',
     snapshotAllergy: snapshotAllergyOf(dining),
@@ -260,6 +266,17 @@ export default function ReservationAllergyNotice({
 
   const withPrefix = variant === 'detail'
   const prefix = withPrefix ? 'アレルギー：' : ''
+  /* お店が後から変えた予約は、お客さまの答えとお店の変更を並べて残す。変えていない予約は出どころの印だけ。 */
+  const singleSource = !notice.storeEdited && notice.sources[0] ? <Chip tone="neutral">{notice.sources[0].longLabel}</Chip> : null
+  const editedSources = notice.storeEdited ? renderSources(notice.sources, false, true) : null
+  const withEditedSources = (headline: ReactNode) => editedSources ? (
+    <div className={styles.block} data-allergy-notice={variant} data-kind={notice.kind}>
+      <div className={styles.headlineRow}>{headline}</div>
+      {editedSources}
+    </div>
+  ) : (
+    <div className={styles.headlineRow} data-allergy-notice={variant} data-kind={notice.kind}>{headline}</div>
+  )
 
   if (notice.kind === 'danger') {
     return (
@@ -279,9 +296,10 @@ export default function ReservationAllergyNotice({
       <div className={styles.block} data-allergy-notice={variant} data-kind={notice.kind}>
         <div className={styles.headlineRow}>
           <span className={styles.normalText}>{`${prefix}なし`}</span>
-          {notice.sources[0] ? <Chip tone="neutral">{notice.sources[0].longLabel}</Chip> : null}
+          {singleSource}
           {overlapBadge}
         </div>
+        {editedSources}
         <span className={styles.cautionText}>{notice.friendCautionText}</span>
       </div>
     )
@@ -293,35 +311,34 @@ export default function ReservationAllergyNotice({
         <div className={styles.block} data-allergy-notice={variant} data-kind={notice.kind}>
           <div className={styles.headlineRow}>
             <span className={styles.normalText}>{`${prefix}なし`}</span>
-            {notice.sources[0] ? <Chip tone="neutral">{notice.sources[0].longLabel}</Chip> : null}
+            {singleSource}
           </div>
+          {editedSources}
           <span className={styles.cautionText}>{notice.unreadableText}</span>
         </div>
       )
     }
     return (
-      <div className={styles.headlineRow} data-allergy-notice={variant} data-kind={notice.kind}>
+      withEditedSources(<>
         {withPrefix ? <span className={styles.normalText}>アレルギー：</span> : null}
         <span className={styles.cautionText}>{notice.unreadableText}</span>
-      </div>
+      </>)
     )
   }
 
   if (notice.kind === 'none') {
     return (
-      <div className={styles.headlineRow} data-allergy-notice={variant} data-kind={notice.kind}>
+      withEditedSources(<>
         <span className={styles.normalText}>{`${prefix}なし`}</span>
-        {notice.sources[0] ? <Chip tone="neutral">{notice.sources[0].longLabel}</Chip> : null}
-      </div>
+        {singleSource}
+      </>)
     )
   }
 
-  return (
-    <div className={styles.headlineRow} data-allergy-notice={variant} data-kind={notice.kind}>
-      {withPrefix ? <span className={styles.normalText}>アレルギー：</span> : null}
-      <span className={styles.mutedText} data-empty-value="">
-        未回答
-      </span>
-    </div>
-  )
+  return withEditedSources(<>
+    {withPrefix ? <span className={styles.normalText}>アレルギー：</span> : null}
+    <span className={styles.mutedText} data-empty-value="">
+      未回答
+    </span>
+  </>)
 }

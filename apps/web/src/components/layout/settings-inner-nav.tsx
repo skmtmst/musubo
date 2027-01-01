@@ -41,7 +41,7 @@ const SETTINGS_ORDER = [
   '/settings', // 機能設定
   '/emergency', // 運用状態
   '/settings/billing', // 請求（中身は統括の請求と同じ）
-  '/settings/connections', // 連携（メール・SNS、予約サイト、ネットショップ、AI などをまとめた入口）
+  '/settings/connections', // 連携（メール・SNS、ネットショップ、AI などをまとめた入口）
 ] as const
 
 /** 絵の印（lucide）。 */
@@ -60,7 +60,7 @@ const SETTINGS_ICONS: Record<(typeof SETTINGS_ORDER)[number], LucideIcon> = {
 const SETTINGS_ONLY_ITEMS: MenuItem[] = [
   { id: 'settings-customer-look', href: '/settings/customer-look', label: 'お客さまのデザイン', icon: '', note: '予約・回答フォームなど、お客さまに見える画面のデザイン', required: true },
   { id: 'settings-billing', href: '/settings/billing', label: '請求', icon: '', note: '契約・カード・請求書・解約', required: true },
-  { id: 'settings-connections', href: '/settings/connections', label: '連携', icon: '', note: 'Google・Instagram・メール・予約サイト・AI などをつなぎます', required: true },
+  { id: 'settings-connections', href: '/settings/connections', label: '連携', icon: '', note: 'Google・Instagram・メール・AI などをつなぎます', required: true },
 ]
 
 /** この中のメニューを出す画面（左のメニューの「設定」が光る画面と同じ範囲）。 */

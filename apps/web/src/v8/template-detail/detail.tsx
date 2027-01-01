@@ -438,7 +438,7 @@ export default function TemplateDetailV8() {
         <CardHeader size="content" title="このテンプレートについて" />
         <dl className={styles.aboutList}>
           <div className={styles.aboutRow}><dt>種類</dt><dd>{messageTypeText(template.messageType)}</dd></div>
-          <div className={styles.aboutRow}><dt>フォルダ</dt><dd>{folderLabel}{template.folderId && folderStatus === 'error' ? <Button type="button" variant="secondary" onClick={() => setFolderAttempt(value => value + 1)}>フォルダを読み直す</Button> : null}</dd></div>
+          <div className={styles.aboutRow}><dt>フォルダ</dt><dd data-wrap={template.folderId && folderStatus === 'error' ? '' : undefined}>{folderLabel}{template.folderId && folderStatus === 'error' ? <>{' '}<Button type="button" variant="text" size="inline" onClick={() => setFolderAttempt(value => value + 1)}>フォルダを読み直す</Button></> : null}</dd></div>
           <div className={styles.aboutRow}><dt>今月送った数</dt><dd>{monthlySends === undefined ? '読み込み中…' : monthlySends === null ? '—' : `${polishFormatNumber(monthlySends)} 通`}</dd></div>
           <div className={styles.aboutRow}><dt>差し込み</dt><dd title={insertions.join('・')}>{insertions.length > 0 ? insertions.join('・') : 'なし'}</dd></div>
         </dl>

@@ -102,6 +102,11 @@
 {"id":"b7560126e87","revision":"86008c4a","label":"それでも発行する","place":"友だち追加URLを作る画面（何も届かない時の確かめの窓）","what":"届くものが無いまま、友だち追加URLを作ります。","after":"すぐ作られます。届くものは、あとから詳細で足せます。"},
 {"id":"bc02392fa0e","revision":"13dae331","label":"最新を取り込んで直す","place":"友だち追加URLを作るの「違いを比べる」窓","what":"もうあるURLの内容を、いまの入力欄に写します。","after":"いまの入力は置き換わります。文字を変えてから発行します。","undo":"戻せない"}
 ]},
+{"screens":["/inflow-links/new"],"buttons":[
+{"id":"b006cd455d0","revision":"7c0c3fba","label":"受付を始める","place":"友だち追加URLを公開オフで発行した後の窓","what":"発行したURLを、すぐ使えるようにします。","after":"受付が始まり、QRコードの窓へ進みます。","undo":"戻せる"},
+{"id":"bb021fe7eb3","revision":"7c0c3fba","label":"一覧へ","place":"友だち追加URLを公開オフで発行した後の窓","what":"公開オフのまま、友だち追加URLの一覧へ戻ります。","after":"受付は後からでも始められます。"},
+{"id":"bfac5ed7bfc","revision":"96777c73","label":"発行したURLをコピー","place":"友だち追加URLを公開オフで発行した後の窓","what":"発行したURLをコピーします。","after":"受付を始めるまでは、開いても友だち追加できません。"}
+]},
 {"screens":["/inflow-links","/inflow-links/detail","/inflow-links/new"],"buttons":[
 {"id":"b9a8cd72764","revision":"b7740536","label":"キャンセル","place":"友だち追加URLの「ポスターを作る」窓","what":"ポスターを保存せずに、窓を閉じます。","after":"確認なしで閉じ、変えた文やデザインは消えます。"},
 {"id":"ba32e7c142f","revision":"bbd1661b","label":"画像で保存","place":"友だち追加URLの「ポスターを作る」窓","what":"ポスターを画像のファイルにして、お使いの機器に保存します。","after":"ファイルが保存されるだけです。設定は変わりません。"},

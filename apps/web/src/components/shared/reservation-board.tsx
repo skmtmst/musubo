@@ -96,6 +96,15 @@ function scrollParent(node:Element|null):Element|null{
 }
 /** 画面の上の帯を除いて、いちどに見えている高さ。画面そのものが動く形では、帯の下から窓の下端までを数える。 */
 const visibleHeight=(page:Element|null)=>page?Math.min(page.clientHeight,window.innerHeight-page.getBoundingClientRect().top-window.scrollY):window.innerHeight
+/**
+ * 表の高さ。開いた時の位置のまま、表の下端まで画面に収める。
+ * 表の上が長くて読める高さが残らない画面だけ、日付の段まで送った時に1画面で収まる高さにする。
+ */
+function boardMaxHeight(node:Element,frame:Element,page:Element|null){
+ const top=node.getBoundingClientRect().top,visible=visibleHeight(page)-BOARD_PAGE_GAP
+ const opened=visible-(top-(page?page.getBoundingClientRect().top:0)+(page?page.scrollTop:window.scrollY))
+ return Math.floor(opened>=BOARD_MIN_HEIGHT?opened:Math.max(BOARD_MIN_HEIGHT,visible-(top-frame.getBoundingClientRect().top)))
+}
 /** 保存先による違いは表示型と変更契約に閉じ、すべての入口を同じ盤で描く。 */
 export default function ReservationBoard({entries,resources,axis:controlledAxis='resource',onAxis,canWrite=false,busy=false,onOpen,onMove,loadFreeTables,paper=false,actions,menus,toolbar,trailingToolbar,legend,notice,floor,floors,onFloorChange,selectedFloorTableId,onSelectFloorTable,fitFloorScreen=false,floorStatusLegend=false,floorTableStates,loadPrintEntries,printContext,title='予約台帳',compact=false,dates,slots,onSlot,kind:requestedKind,columns='standard',diningContentColumns=false,monthNamePresentation,onMonthDay,timeDirection,keepFrame,renderBody,renderList,formatListDateTime,selectedId,breaks,closures,openingHours,singleRowToolbar=false,nextDayEntries,printAroundEntries,resourceNames,hideAxisSwitch=false,hideMonthAxis=false,hidePrint=false}: {
  hideAxisSwitch?:boolean;
@@ -190,8 +199,8 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  const scroller=useRef<HTMLDivElement|null>(null),[boardWidth,setBoardWidth]=useState(0),[scrollerNode,setScrollerNode]=useState<HTMLDivElement|null>(null),[boardMax,setBoardMax]=useState(0),[tall,setTall]=useState(false)
  const measureRef=useCallback((node:HTMLDivElement|null)=>{scroller.current=node;setScrollerNode(node)},[])
  useLayoutEffect(()=>{const node=scrollerNode;if(!node||!scrollable)return;const frameNode=node.closest('[data-reservation-board]'),page=scrollParent(frameNode)
-  /* 日付の段から表の下端までが、1画面に収まる高さにする。上の段の数が変わっても測り直す。 */
-  const measure=()=>{setBoardWidth(node.clientWidth);if(!frameNode)return;const max=Math.max(BOARD_MIN_HEIGHT,Math.floor(visibleHeight(page)-(node.getBoundingClientRect().top-frameNode.getBoundingClientRect().top)-BOARD_PAGE_GAP));setBoardMax(max);setTall(node.scrollHeight>max)}
+  /* 上の段の数が変わっても測り直す。 */
+  const measure=()=>{setBoardWidth(node.clientWidth);if(!frameNode)return;const max=boardMaxHeight(node,frameNode,page);setBoardMax(max);setTall(node.scrollHeight>max)}
   measure();const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(measure)
   observer?.observe(node);if(frameNode)observer?.observe(frameNode);if(page)observer?.observe(page);window.addEventListener('resize',measure)
   return()=>{observer?.disconnect();window.removeEventListener('resize',measure)}

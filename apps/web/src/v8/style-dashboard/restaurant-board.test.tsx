@@ -903,7 +903,10 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
       render(<StyleDashboard style="restaurant" />)
       await screen.findByRole('button', { name: /山田 太郎 2名 18:00/ })
       expect(screen.getByText('1組・2名').parentElement?.textContent).toContain('今日')
-      expect((screen.getByRole('button', { name: '今日へ' }) as HTMLButtonElement).disabled).toBe(true)
+      const todayButton = screen.getByRole('button', { name: '今日へ' })
+      expect(todayButton.getAttribute('aria-disabled')).toBe('true')
+      fireEvent.focus(todayButton)
+      expect((await screen.findAllByText('今日を表示しています')).length).toBeGreaterThan(0)
       const before = styleCalls.summary.mock.calls.length
       fireEvent.click(screen.getByRole('button', { name: '次の日' }))
       expect(await screen.findByText('1組・3名')).toBeTruthy()

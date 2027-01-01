@@ -256,7 +256,7 @@ export function RestaurantTimeTableBoard({
               <IconButton aria-label="前の日" onClick={() => onDate(shiftDate(date, 'today', -1))}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
               <div className={styles.dateBox}><DateField value={date} onChange={(value) => { if (value) onDate(value) }} displayFormat="day" clearable={false} /></div>
               <IconButton aria-label="次の日" onClick={() => onDate(shiftDate(date, 'today', 1))}><ChevronRight size={16} aria-hidden="true" /></IconButton>
-              <Button presentation="restaurant" onClick={() => onDate(today)} disabled={date === today}>今日へ</Button>
+              <Button presentation="restaurant" onClick={() => onDate(today)} lockedReason={date === today ? '今日を表示しています' : undefined}>今日へ</Button>
               <EntitySelect compact width={132} aria-label="卓" valuePrefix="卓：" value={staffFilter} onChange={onStaff} options={staffOptions} />
               <span className={styles.boardCount}>{date === today ? '今日' : 'この日'} <strong>{pendingBody ? '—' : `${formatNumber(counted.length)}組・${formatNumber(counted.reduce((sum, row) => sum + row.guest_count, 0))}名`}</strong></span>
             </>

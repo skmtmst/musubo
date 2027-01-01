@@ -171,7 +171,6 @@
 "/settings/ai-connect":["v8-mcp-connect"],
 "/settings/billing":["v8-hq"],
 "/settings/booking-media":["v8-line-notifications","v8-restaurant"],
-"/settings/connections":["v8-restaurant"],
 "/settings/google-hours":["v8-restaurant"],
 "/settings/sns":["v8-restaurant"],
 "/staff":["components-staff","components-ui"],

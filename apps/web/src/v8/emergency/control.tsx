@@ -653,7 +653,7 @@ const EmergencyControlV8 = (
             type="button"
             variant="secondary"
             onClick={openStopConfirm}
-            lockedReason={lockedReason}
+            lockedReason={lockedReason ?? (stepUpMethod === 'none' ? '先にパスワードか二段階認証を設定してください' : undefined)}
             disabled={stopDisabled}
           >
             影響を確認する

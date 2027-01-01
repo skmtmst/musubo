@@ -30,6 +30,7 @@ import { ApiError, api, type BroadcastMessageAsset } from '@/lib/api'
 import { isPoolsFeatureAvailable } from '@/lib/pools-availability'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import QrDialog, { type QrRoute } from '../qr-dialog'
+import StoppedPublishedDialog from './stopped-published-dialog'
 import { useAccount } from '@/contexts/account-context'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
@@ -159,7 +160,7 @@ function InflowCreate() {
   const [autoRef, setAutoRef] = useState(randomRef)
   const [refCode, setRefCode] = useState(() => initialRef || suggestRef(initialName) || autoRef)
   /* 発行できたリンク。QR と URL の窓を出し、閉じたら一覧へ戻る。 */
-  const [published, setPublished] = useState<(QrRoute & { id: string }) | null>(null)
+  const [published, setPublished] = useState<(QrRoute & { id: string; updatedAt: string }) | null>(null)
   const [refTouched, setRefTouched] = useState(initialRef !== '')
   const [tagId, setTagId] = useState('')
   const [scenarioId, setScenarioId] = useState('')
@@ -305,7 +306,7 @@ function InflowCreate() {
     if (!existing) return 'absent'
     notifySaved('友だち追加URLを発行しました。')
     disarm()
-    setPublished({ id: existing.id, refCode: existing.refCode, name: existing.name, genre: existing.genre ?? null, isActive: existing.isActive, couponEnabled: existing.couponEnabled ?? sent.couponEnabled })
+    setPublished({ id: existing.id, refCode: existing.refCode, name: existing.name, genre: existing.genre ?? null, isActive: existing.isActive, updatedAt: existing.updatedAt, couponEnabled: existing.couponEnabled ?? sent.couponEnabled })
     return 'adopted'
   }
 
@@ -352,7 +353,7 @@ function InflowCreate() {
       notifySaved('友だち追加URLを発行しました。')
       // 発行した直後に QR コードと URL を見せる（コピー・QR の保存はこの窓から）。閉じたら一覧へ戻る。
       disarm()
-      setPublished({ id: res.data.id, refCode: res.data.refCode ?? ref, name: res.data.name ?? name.trim(), genre: res.data.genre ?? null, isActive: res.data.isActive ?? isActive, couponEnabled: res.data.couponEnabled ?? coupon.couponEnabled })
+      setPublished({ id: res.data.id, refCode: res.data.refCode ?? ref, name: res.data.name ?? name.trim(), genre: res.data.genre ?? null, isActive: res.data.isActive ?? isActive, updatedAt: res.data.updatedAt, couponEnabled: res.data.couponEnabled ?? coupon.couponEnabled })
     } catch (error) {
       if (!current()) return
       const fieldFailure = saveErrors.capture(error);
@@ -671,7 +672,9 @@ function InflowCreate() {
         </p>
       </Dialog>
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した友だち追加URL" onConfirm={confirmLeave} onCancel={cancelLeave} />
-      {published ? <QrDialog route={published} onClose={() => router.push(createPageReturnHref('/inflow-links', published.id))} /> : null}
+      {published?.isActive === false
+        ? <StoppedPublishedDialog route={published} onStarted={() => setPublished({ ...published, isActive: true })} onClose={() => router.push(createPageReturnHref('/inflow-links', published.id))} />
+        : published ? <QrDialog route={published} onClose={() => router.push(createPageReturnHref('/inflow-links', published.id))} /> : null}
     </CreatePage></SaveErrorScope>
   )
 }

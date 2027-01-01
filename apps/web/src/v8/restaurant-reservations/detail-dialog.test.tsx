@@ -91,6 +91,17 @@ describe('AjZhH 予約台帳 予約の詳細', () => {
     expect(within(dialog).getByText('お客さまの食事情報')).not.toBeNull()
   })
 
+  it.each([
+    ['卵・乳', 'アレルギー：卵・乳予約で答えた 卵お店で足した 乳'],
+    ['なし', 'アレルギー：なし予約で答えた 卵お店で直した なし'],
+    [null, 'アレルギー：未回答予約で答えた 卵お店で直した 未回答'],
+  ])('お店が卵の予約を「%s」に変えても、お客さまの最初の答えを残す', (allergy, expected) => {
+    const data = snapshotOf({ reservations: today, reservationTotal: 2 })
+    render(<ReservationDetailDialog reservation={{ ...today[0], allergy_note: allergy?.replace('・', '、') ?? null, allergies: allergy?.split('・').map(value => ({ kind: 'option' as const, value })) ?? [], dining_snapshot_json: JSON.stringify({ allergy: allergy?.replace('・', '、') ?? null, customerAnswer: ['卵'] }) }} accountId="account-1" tables={data.tables} courses={[]}
+      busy={false} canWrite onClose={() => {}} onCancel={() => {}} onRestore={() => {}} onEdit={() => {}} />)
+    expect(screen.getByRole('dialog').querySelector('[data-allergy-notice="detail"]')!.textContent).toBe(expected)
+  })
+
   it('埋込の操作は下のメニュー1つにまとめ、予約元を名前と別の段で読む', async () => {
     const attendance = vi.fn()
     const data = snapshotOf({ reservations: today, reservationTotal: 2 })

@@ -197,3 +197,12 @@ describe('回数券・月謝の表', () => {
     expect(nameHeader.getAttribute('data-cell-grow')).toBe('true')
   })
 })
+
+it('1人が2枚持っている券は「1 人」と数え、窓では枚数も出す', async () => {
+  api.holders.mockImplementation(async (_a: string, id: string) => ({ success: true, data: id === 'p1'
+    ? { people: 1, total: 2, items: [1, 2].map((n) => ({ id: `e${n}`, display_name: '見本 太郎', remaining: 3, expires_at: '2027-03-01T00:00:00Z' })) }
+    : { people: 0, total: 0, items: [] } }))
+  render(<PassesTabV8 accountId="a" canEdit />)
+  expect(await screen.findByText('1 人')).toBeTruthy()
+  expect(screen.queryByText('2 人')).toBeNull()
+})

@@ -53,3 +53,11 @@ describe('テンプレートの詳細の計算', () => {
     expect(shortStamp(null)).toBe('—')
   })
 })
+
+describe('カード型の差し込み', () => {
+  it('形の波かっこは拾わず、中の文字の差し込みだけを出す', () => {
+    const card = JSON.stringify({ type: 'bubble', body: { type: 'box', contents: [{ type: 'text', text: '{{name}}さん、{来店日}のご案内' }, { type: 'text', text: 'お待ちしています' }] } })
+    expect(insertionNames(card)).toEqual(['名前', '来店日'])
+    expect(insertionNames(JSON.stringify({ type: 'text', text: '差し込みなし' }))).toEqual([])
+  })
+})
