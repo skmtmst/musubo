@@ -1,3 +1,4 @@
+import {seedRestaurantStaffMailFixture} from '../test-utils/restaurant-staff-mail-fixture.js';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {createTestD1,type SqliteD1} from '../test-utils/d1-sqlite.js';
 import {dispatchRestaurantInventoryNotices,processRestaurantInventoryRuleQueue} from './restaurant-inventory-rules.js';
@@ -7,7 +8,7 @@ import {featureJobCanRun} from './feature-enforcement.js';
 import {readFollowupEngineSnapshot} from './restaurant-followup-engine-approval.js';
 import {isRestaurantFollowupSending} from './restaurant-followup-enabled.js';
 import type {Env} from '../worker-env.js';
-const mocks=vi.hoisted(()=>({send:vi.fn(async(_env:unknown,input:{accountId:string})=>input.accountId!=='bad')}));
+const mocks=vi.hoisted(()=>({staffSend:vi.fn(async(_env:unknown,input:{accountId:string;[key:string]:unknown})=>input.accountId!=='bad'),send:vi.fn(async(_env:unknown,input:{accountId:string;[key:string]:unknown})=>input.accountId!=='bad')}));
 vi.mock('../features/booking/booking-automatic-line.js',()=>({sendAutomaticBookingLine:mocks.send}));
 vi.mock('./restaurant-events.js',()=>({processRestaurantEvents:vi.fn(async()=>({processed:0}))}));
 vi.mock('../features/scenarios/scenario-source-jobs/index.js',()=>({processScenarioSourceJobs:vi.fn(async()=>({processed:0}))}));
@@ -16,7 +17,7 @@ vi.mock('./feature-enforcement.js',async importOriginal=>({...await importOrigin
 let t:SqliteD1;const start='2030-05-10T03:00:00.000Z',end='2030-05-10T04:00:00.000Z';
 const uid=(n:number)=>'U'+n.toString(16).padStart(32,'0');
 const env=()=>({DB:t.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings']);
-beforeEach(()=>{vi.mocked(featureJobCanRun).mockResolvedValue(true);mocks.send.mockImplementation(async(_env,input)=>input.accountId!=='bad');vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2030-05-01T00:00:00Z'));t=createTestD1({now:()=>new Date()});mocks.send.mockClear();vi.stubGlobal('fetch',vi.fn(async()=>{throw new Error('real_network_disabled')}));
+beforeEach(()=>{vi.mocked(featureJobCanRun).mockResolvedValue(true);mocks.send.mockImplementation(async(_env,input)=>input.accountId!=='bad');vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2030-05-01T00:00:00Z'));t=createTestD1({now:()=>new Date()});seedRestaurantStaffMailFixture(t);mocks.send.mockClear();mocks.staffSend.mockReset();mocks.staffSend.mockImplementation(async(_env,input)=>input.accountId!=='bad');vi.stubGlobal('fetch',vi.fn(async()=>{throw new Error('real_network_disabled')}));
  t.raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('a','a','試験','fixture','fixture');INSERT INTO rt_organizations(id,account_id,name) VALUES('org','a','試験');INSERT INTO rt_media(id,code,name,parser_key) VALUES('media','hotpepper','試験媒体','fixture')");store('s','a');t.raw.exec("UPDATE line_accounts SET liff_id='test-liff'");
 });
 afterEach(()=>{vi.restoreAllMocks();t.raw.close();vi.useRealTimers();vi.unstubAllGlobals()});
@@ -39,11 +40,11 @@ function pending(kind:keyof typeof boxes,id:string,membership:string){t.raw.prep
 async function sweep(kind:keyof typeof boxes){if(kind==='inventory')await dispatchRestaurantInventoryNotices(env());else await processRestaurantInventoryRuleQueue(env())}
 it.each(['inventory','direct','closure'] as const)('%s: 未連携の古い100行があっても次の通知を止めず、後から連携すれば1通だけ届く',async kind=>{
  task(kind);for(let i=0;i<100;i++){member('old-'+i,null);pending(kind,'old-'+i,'old-'+i)}member('ready',uid(999));pending(kind,'ready','ready');t.raw.exec('DELETE FROM rt_inventory_rule_queue');
- await sweep(kind);expect(mocks.send).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:uid(999)}));vi.setSystemTime(new Date('2030-05-01T00:02:00Z'));await sweep(kind);
- expect(mocks.send).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:uid(999),retryKey:'retry-ready'}));
+ await sweep(kind);await sweep(kind);expect(mocks.staffSend).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:uid(999)}));vi.setSystemTime(new Date('2030-05-01T00:02:00Z'));await sweep(kind);
+ expect(mocks.staffSend).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:uid(999),retryKey:'retry-ready'}));
  expect(t.raw.prepare(`SELECT COUNT(*) n FROM ${boxes[kind]} WHERE sent_at IS NULL AND membership_id LIKE 'old-%'`).get()).toEqual({n:100});
- t.raw.prepare("UPDATE rt_memberships SET line_uid=? WHERE id='old-0'").run(uid(1000));await sweep(kind);await sweep(kind);
- expect(mocks.send.mock.calls.filter(c=>(c[1] as unknown as {to:string}).to===uid(1000))).toHaveLength(1);
+ t.raw.prepare("UPDATE rt_memberships SET line_uid=? WHERE id='old-0'").run(uid(1000));vi.setSystemTime(new Date('2030-05-01T00:06:00Z'));await sweep(kind);await sweep(kind);
+ expect(mocks.staffSend.mock.calls.filter(c=>(c[1] as unknown as {to:string}).to===uid(1000))).toHaveLength(1);
 });
 it('キャンセル待ち: フォロー待ち100行があっても別の新しい案内が出る',async()=>{
  t.raw.exec("INSERT INTO automation_definitions(id,line_account_id,name,status) VALUES('auto','a','案内','active')");
@@ -94,7 +95,7 @@ it('通常のキャンセル待ち: 送れない店の100行を毎回拾い直�
 it.each(['inventory','direct','closure'] as const)('%s: 当日の担当でなくなった100行は再試行へ回し、未送信の行を消さない',async kind=>{
  task(kind);for(let i=0;i<100;i++){member('old-'+i,uid(i),'staff');pending(kind,'old-'+i,'old-'+i)}member('ready',uid(999));pending(kind,'ready','ready');t.raw.exec('DELETE FROM rt_inventory_rule_queue');
  await sweep(kind);vi.setSystemTime(new Date('2030-05-01T00:06:00Z'));await sweep(kind);
- expect(mocks.send.mock.calls.filter(c=>(c[1] as unknown as {to:string}).to===uid(999))).toHaveLength(1);
+ expect(mocks.staffSend.mock.calls.filter(c=>(c[1] as unknown as {to:string}).to===uid(999))).toHaveLength(1);
  expect(t.raw.prepare(`SELECT COUNT(*) n FROM ${boxes[kind]} WHERE sent_at IS NULL AND membership_id LIKE 'old-%'`).get()).toEqual({n:100});
  expect(t.raw.prepare(`SELECT lease_until FROM ${boxes[kind]} WHERE id='old-0'`).get()).toEqual({lease_until:expect.any(String)});
 });
@@ -109,19 +110,19 @@ it('実枠: 100店それぞれに未送信の残りがあっても、未回収�
  }
  }
  t.raw.exec('DELETE FROM rt_inventory_rule_queue');await dispatchRestaurantInventoryNotices(env());vi.setSystemTime(new Date('2030-05-01T00:06:00Z'));await dispatchRestaurantInventoryNotices(env());
- expect(mocks.send).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:uid(200)}));
+ expect(mocks.staffSend).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:uid(200)}));
  expect(t.raw.prepare("SELECT COUNT(*) n FROM account_settings WHERE key LIKE 'queue.notice.inventory.%'").get()).toEqual({n:101});
  expect(t.raw.prepare('SELECT COUNT(*) n FROM rt_inventory_rule_queue').get()).toEqual({n:0});
 });
-it('予約ごと: 未連携の100店を外側の候補からも外す',async()=>{
+it('予約ごと: 未連携100店のお知らせを残しても次の回収でメールを送る',async()=>{
  for(let i=0;i<=100;i++){
  const id=i===100?'zz-ready':'old-'+String(i).padStart(3,'0');t.raw.prepare("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES(?,?,'試験','fixture','fixture')").run(id,id);store(id,id);const m='member-'+id;member(m,i===100?uid(999):null,'store_manager',id);
  t.raw.prepare("INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status,table_id) VALUES(?,?,'manual','試験',1,?,?,'confirmed',?)").run('r-'+id,id,start,end,'table-'+id);
  t.raw.prepare("INSERT INTO rt_reservation_close_tasks(id,store_id,reservation_id,channel,starts_at,status) VALUES(?,?,?,'hotpepper',?,'close')").run('task-'+id,id,'r-'+id,start);
  t.raw.prepare("INSERT INTO rt_reservation_close_outbox(id,task_id,generation,membership_id,retry_key) VALUES(?,?,1,?,?)").run('box-'+id,'task-'+id,m,'retry-'+id);
  }
- t.raw.exec('DELETE FROM rt_inventory_rule_queue');await processRestaurantInventoryRuleQueue(env());
- expect(mocks.send).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:uid(999),retryKey:'retry-zz-ready'}));
+ t.raw.exec('DELETE FROM rt_inventory_rule_queue');await processRestaurantInventoryRuleQueue(env());await processRestaurantInventoryRuleQueue(env());
+ expect(mocks.staffSend).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:uid(999),retryKey:'retry-zz-ready'}));
 });
 it.each(['window','slot'] as const)('予約ごと: %s の満席作業が優先される100店は店候補から除く',async kind=>{
  for(let i=0;i<=100;i++){
@@ -139,8 +140,8 @@ it.each(['window','slot'] as const)('予約ごと: %s の満席作業が優先�
   }
  }
  t.raw.exec('DELETE FROM rt_inventory_rule_queue');await processRestaurantInventoryRuleQueue(env());
- expect(mocks.send).toHaveBeenCalledTimes(1);
- expect(mocks.send).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:uid(100),retryKey:'retry-zz-ready'}));
+ expect(mocks.staffSend).toHaveBeenCalledTimes(1);
+ expect(mocks.staffSend).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:uid(100),retryKey:'retry-zz-ready'}));
  expect(t.raw.prepare("SELECT COUNT(*) n FROM rt_reservation_close_outbox WHERE sent_at IS NULL").get()).toEqual({n:100});
 });
 it.each(['both','outbox'] as const)('新しい表が無い場合も実枠の担当者通知を回収する: %s',async missing=>{
@@ -149,8 +150,8 @@ it.each(['both','outbox'] as const)('新しい表が無い場合も実枠の担�
  t.raw.exec('DROP TABLE rt_inventory_window_outbox');
  if(missing==='both')t.raw.exec('DROP TABLE rt_inventory_window_tasks');
  await dispatchRestaurantInventoryNotices(env());await dispatchRestaurantInventoryNotices(env());
- expect(mocks.send).toHaveBeenCalledTimes(1);
- expect(mocks.send).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:uid(999),retryKey:'retry-ready'}));
+ expect(mocks.staffSend).toHaveBeenCalledTimes(1);
+ expect(mocks.staffSend).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:uid(999),retryKey:'retry-ready'}));
 });
 it('フォロー待ちの回収記録は、フォローの送信用の借りや招待内容を変えない',async()=>{
  const {noteManagedWaitlistInspection}=await import('../features/booking/booking-waitlist-queue.js');
@@ -167,11 +168,11 @@ it('所属が別の会社へ変わった宛先を上限の前で除き、誤送�
  t.raw.prepare("INSERT INTO rt_memberships(id,organization_id,staff_name,role,status,line_uid) VALUES(?,'other-org','担当','store_manager','active',?)").run('other-'+i,uid(i));pending('inventory','old-'+i,'other-'+i);
  }
  member('ready',uid(999));pending('inventory','ready','ready');await dispatchRestaurantInventoryNotices(env());
- expect(mocks.send).toHaveBeenCalledTimes(1);expect(mocks.send).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({accountId:'a',to:uid(999)}));
+ expect(mocks.staffSend).toHaveBeenCalledTimes(1);expect(mocks.staffSend).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({accountId:'a',to:uid(999)}));
 });
 it.each(['inventory','direct','closure'] as const)('%s: 並行回収と再回収でも同じ通知を2通にしない',async kind=>{
  task(kind);member('ready',uid(999));pending(kind,'ready','ready');t.raw.exec('DELETE FROM rt_inventory_rule_queue');
- await Promise.all([sweep(kind),sweep(kind)]);await sweep(kind);expect(mocks.send).toHaveBeenCalledTimes(1);
+ await Promise.all([sweep(kind),sweep(kind)]);await sweep(kind);expect(mocks.staffSend).toHaveBeenCalledTimes(1);
  expect(t.raw.prepare(`SELECT sent_at FROM ${boxes[kind]} WHERE id='ready'`).get()).toEqual({sent_at:expect.any(String)});
 });
 
@@ -214,8 +215,8 @@ it('通常待ち: cronで同じ枠の100件が送信失敗しても101件目を�
 });
 it.each(['inventory','direct','closure'] as const)('%s: 停止店では送らず、再開したら同じ記録で1通送る',async kind=>{
  task(kind);member('ready',uid(999));pending(kind,'ready','ready');t.raw.exec("UPDATE rt_stores SET status='paused' WHERE id='s';DELETE FROM rt_inventory_rule_queue");
- await sweep(kind);expect(mocks.send).not.toHaveBeenCalled();expect(t.raw.prepare(`SELECT sent_at FROM ${boxes[kind]}`).get()).toEqual({sent_at:null});
- t.raw.exec("UPDATE rt_stores SET status='active' WHERE id='s';DELETE FROM rt_inventory_rule_queue");await sweep(kind);await sweep(kind);expect(mocks.send).toHaveBeenCalledTimes(1);
+ await sweep(kind);expect(mocks.staffSend).not.toHaveBeenCalled();expect(t.raw.prepare(`SELECT sent_at FROM ${boxes[kind]}`).get()).toEqual({sent_at:null});
+ t.raw.exec("UPDATE rt_stores SET status='active' WHERE id='s';DELETE FROM rt_inventory_rule_queue");await sweep(kind);await sweep(kind);expect(mocks.staffSend).toHaveBeenCalledTimes(1);
 });
 it('通常待ち: 未連携の行は上限前に外し、連携後は同じ再送キーで送る',async()=>{
  t.raw.exec("INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES('menu','a','試験',60,0);INSERT INTO staff(id,line_account_id,name,display_name) VALUES('staff','a','試験','試験')");
@@ -237,7 +238,7 @@ it.each(['inventory','direct'] as const)('%s: 順番の保存が失敗しても�
  task(kind);member('ready',uid(999));pending(kind,'ready','ready');if(kind==='direct'){task('closure');pending('closure','ready','ready')}
  t.raw.exec('DELETE FROM rt_inventory_rule_queue');const prepare=t.db.prepare.bind(t.db);
  vi.spyOn(t.db,'prepare').mockImplementation(sql=>{if(sql.includes('FROM json_each(?) WHERE 1'))throw new Error('synthetic cursor storage error');return prepare(sql)});
- await Promise.all([sweep(kind),sweep(kind)]);await sweep(kind);expect(mocks.send).toHaveBeenCalledTimes(kind==='direct'?2:1);
+ await Promise.all([sweep(kind),sweep(kind)]);await sweep(kind);expect(mocks.staffSend).toHaveBeenCalledTimes(kind==='direct'?2:1);
 });
 it('順番に未来値や非数値が残っていても読み順から直し、保存で現在時刻へ戻す',async()=>{
  const {noteNoticeQueueScopes,noticeQueueOrderSql}=await import('./notice-queue-cursor.js');
@@ -272,3 +273,10 @@ it('通常待ち: 作成の新しさより、通知がまだ未試行である�
  }
  expect(t.raw.prepare(`SELECT id FROM booking_waitlist w ${waitlistQueueOrderSql('w.line_account_id',true)} LIMIT 1`).get()).toEqual({id:'new'});
 });
+
+vi.mock('./restaurant-staff-notice-mail.js',()=>({sendRestaurantStaffNotice:async(env:{DB:D1Database},input:{membershipId:string;noticeId:string;accountId:string;retryKey:string;text:string})=>{
+ const member=await env.DB.prepare('SELECT line_uid FROM rt_memberships WHERE id=?').bind(input.membershipId).first<{line_uid:string|null}>();
+ await env.DB.prepare("INSERT OR IGNORE INTO notifications(id,event_type,title,body,channel,status,line_account_id,category,created_at) VALUES(?,'fixture','試験',?,'dashboard','sent',?,'info',datetime('now'))").bind(input.noticeId,input.text,input.accountId).run();
+ if(!member?.line_uid)return false;
+ return mocks.staffSend(env as never,{accountId:input.accountId,to:member.line_uid,text:input.text,retryKey:input.retryKey,featureId:'restaurant_test'});
+}}));

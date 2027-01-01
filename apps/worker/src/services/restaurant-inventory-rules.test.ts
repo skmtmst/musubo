@@ -1,10 +1,11 @@
+import {seedRestaurantStaffMailFixture} from '../test-utils/restaurant-staff-mail-fixture.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { getRestaurantInventoryRules, saveRestaurantInventoryRules } from '@line-crm/db';
 import { reconcileRestaurantInventory, restaurantResponsibleMembers } from './restaurant-inventory-rules.js';
 import type { Env } from '../worker-env.js';
-import { sendAutomaticBookingLine } from '../features/booking/booking-automatic-line.js';
-vi.mock('../features/booking/booking-automatic-line.js',()=>({sendAutomaticBookingLine:vi.fn(async()=>false)}));
+const staffMail=vi.hoisted(()=>vi.fn(async(_env:unknown,_input:{accountId:string;to:string;retryKey:string;[key:string]:unknown})=>true));
+const sendAutomaticBookingLine=staffMail;
 let fixture:SqliteD1;
 const rules={storeId:'store',threshold:1,stopLine:true,stopSameDay:true,notify:true,expectedVersion:0};
 const at='2027-10-10T10:00:00.000Z';
@@ -12,7 +13,7 @@ function reserve(id='reservation',status='confirmed',count=2,table:string|null='
  fixture.raw.prepare(`INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,status)
  VALUES(?,'store','manual','試験用',?,?,'2027-10-10T11:00:00.000Z',?,?)`).run(id,count,at,table,status);
 }
-beforeEach(()=>{fixture=createTestD1();fixture.raw.exec(`
+beforeEach(()=>{fixture=createTestD1();seedRestaurantStaffMailFixture(fixture,'account');fixture.raw.exec(`
  INSERT INTO rt_organizations(id,account_id,name) VALUES('org','account','試験');
  INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store','org','試験店舗','test','account');
  INSERT INTO rt_tables(id,store_id,code,label,seat_type,max_capacity) VALUES('table','store','t','卓','table',4);
@@ -200,3 +201,11 @@ it.each(['["private"]','[]'])('実枠の貸切卓%sを残席から引き、満�
  await reconcileRestaurantInventory(env,'store');
  expect(fixture.raw.prepare('SELECT status FROM rt_channel_close_tasks').get()).toEqual({status:'reopen'});
 });
+
+vi.mock('./restaurant-staff-notice-mail.js',()=>({sendRestaurantStaffNotice:async(env:{DB:D1Database},input:{membershipId:string;noticeId:string;accountId:string;retryKey:string;text:string})=>{
+ const member=await env.DB.prepare('SELECT line_uid FROM rt_memberships WHERE id=?').bind(input.membershipId).first<{line_uid:string|null}>();
+ await env.DB.prepare("INSERT OR IGNORE INTO notifications(id,event_type,title,body,channel,status,line_account_id,category,created_at) VALUES(?,'fixture','試験',?,'dashboard','sent',?,'info',datetime('now'))").bind(input.noticeId,input.text,input.accountId).run();
+ if(!member?.line_uid)return false;
+ const sendAutomaticBookingLine=staffMail;
+ return staffMail(env as never,{accountId:input.accountId,to:member.line_uid,text:input.text,retryKey:input.retryKey,featureId:'restaurant_test'});
+}}));

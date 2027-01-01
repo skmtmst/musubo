@@ -1,3 +1,4 @@
+import {seedRestaurantStaffMailFixture} from '../test-utils/restaurant-staff-mail-fixture.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { listRestaurantCloseTasks, saveRestaurantInventoryRules } from '@line-crm/db';
@@ -5,12 +6,12 @@ import { saveInventoryAllocation } from './restaurant-inventory-allocation.js';
 import { readScopedInventoryDay } from '../routes/restaurant-test-inventory-allocation.js';
 import { reconcileRestaurantInventory } from './restaurant-inventory-rules.js';
 import type { Env } from '../worker-env.js';
-vi.mock('../features/booking/booking-automatic-line.js',()=>({sendAutomaticBookingLine:vi.fn(async()=>false)}));
+const staffMail=vi.hoisted(()=>vi.fn(async(_env:unknown,_input:{accountId:string;to:string;retryKey:string;[key:string]:unknown})=>false));
 let t:SqliteD1;
 const date='2030-05-10',start=date+'T03:00:00.000Z',end=date+'T04:00:00.000Z';
 beforeEach(async()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2030-05-01T00:00:00Z'));
- t=createTestD1({now:()=>new Date()});t.raw.exec(`INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('a','a','試験','t','s');
+ t=createTestD1({now:()=>new Date()});seedRestaurantStaffMailFixture(t);t.raw.exec(`INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('a','a','試験','t','s');
  INSERT INTO rt_organizations(id,account_id,name) VALUES('o','a','試験');
  INSERT INTO rt_stores(id,organization_id,name,code,line_account_id,timezone) VALUES('s','o','試験','S','a','Asia/Tokyo');
  INSERT INTO rt_tables(id,store_id,code,label,seat_type,max_capacity) VALUES('t1','s','1','卓1','table',2),('t2','s','2','卓2','table',2);
@@ -166,14 +167,14 @@ it('無予約の日も近い7日の営業中に全卓停止なら作業を作る
  t.raw.exec('UPDATE rt_tables SET is_active=0');await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');expect((await listRestaurantCloseTasks(t.db,'s')).some(r=>r.kind==='window'&&r.reason==='full')).toBe(true);
 });
 it.each(['media','inactive','account'])('送る直前にも有効な媒体・営業中の店・LINE接続を確かめる（%s）',async(mode)=>{
- const {dispatchInventoryWindowNotices}=await import('./restaurant-inventory-window-notices.js');const {restaurantResponsibleMembers}=await import('./restaurant-inventory-rules.js');const {sendAutomaticBookingLine}=await import('../features/booking/booking-automatic-line.js');
+ const {dispatchInventoryWindowNotices}=await import('./restaurant-inventory-window-notices.js');const {restaurantResponsibleMembers}=await import('./restaurant-inventory-rules.js');
  t.raw.exec("INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,status,line_uid) VALUES('guard','o','s','店長','store_manager','active','Ufixture')");
- reserve('guard1','manual','t1');reserve('guard2','manual','t2');await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');vi.mocked(sendAutomaticBookingLine).mockClear();
+ reserve('guard1','manual','t1');reserve('guard2','manual','t2');await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');vi.mocked(staffMail).mockClear();
  if(mode==='media')t.raw.exec('UPDATE rt_store_media_links SET close_on_booking=0');
  if(mode==='inactive')t.raw.exec("UPDATE rt_stores SET status='paused'");
  if(mode==='account')t.raw.exec('UPDATE rt_stores SET line_account_id=NULL');
  t.raw.exec('DELETE FROM rt_inventory_rule_queue;UPDATE rt_inventory_window_outbox SET lease_until=NULL');
- await dispatchInventoryWindowNotices({DB:t.db} as Env['Bindings'],t.db,restaurantResponsibleMembers,'s');expect(sendAutomaticBookingLine).not.toHaveBeenCalled();
+ await dispatchInventoryWindowNotices({DB:t.db} as Env['Bindings'],t.db,restaurantResponsibleMembers,'s');expect(staffMail).not.toHaveBeenCalled();
 });
 it('Googleの通常・特別営業時間だけの変更を同じ取引で拾い、同じ写しの定期取得は積まない',async()=>{
  const {googleHoursReviewStatement}=await import('./restaurant-inventory-review-queue.js');
@@ -227,10 +228,10 @@ it('次の予約や見回りがなくても、終了した時間帯を作業一�
 });
 
 it('送信候補の読取後に媒体を外しても、送信権を取る直前の照合で止める',async()=>{
- const {dispatchInventoryWindowNotices}=await import('./restaurant-inventory-window-notices.js');const {sendAutomaticBookingLine}=await import('../features/booking/booking-automatic-line.js');
+ const {dispatchInventoryWindowNotices}=await import('./restaurant-inventory-window-notices.js');
  t.raw.exec("INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,status,line_uid) VALUES('race','o','s','店長','store_manager','active','Ufixture')");reserve('race1','manual','t1');reserve('race2','manual','t2');await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');
- t.raw.exec('UPDATE rt_inventory_window_outbox SET lease_until=NULL');vi.mocked(sendAutomaticBookingLine).mockClear();
- await dispatchInventoryWindowNotices({DB:t.db} as Env['Bindings'],t.db,async()=>{t.raw.exec('UPDATE rt_store_media_links SET close_on_booking=0');return [{id:'race',line_uid:'Ufixture'}];},'s');expect(sendAutomaticBookingLine).not.toHaveBeenCalled();
+ t.raw.exec('UPDATE rt_inventory_window_outbox SET lease_until=NULL');vi.mocked(staffMail).mockClear();
+ await dispatchInventoryWindowNotices({DB:t.db} as Env['Bindings'],t.db,async()=>{t.raw.exec('UPDATE rt_store_media_links SET close_on_booking=0');return [{id:'race',line_uid:'Ufixture'}];},'s');expect(staffMail).not.toHaveBeenCalled();
 });
 it('実枠を除いて残った短い区間も、終了後にoutboxを復活させない',async()=>{
  t.raw.exec("INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,status) VALUES('split','o','s','店長','store_manager','active')");
@@ -240,13 +241,13 @@ it('実枠を除いて残った短い区間も、終了後にoutboxを復活さ�
 
 it.each([['close', 0], ['done', 0], ['reopen', 1], ['withdrawn', 1]] as const)('満席作業%sのとき予約ごとの送信は%d件で、送信台帳にも結果が残る', async (status, expected) => {
  const {processRestaurantInventoryRuleQueue}=await import('./restaurant-inventory-rules.js');
- const {sendAutomaticBookingLine}=await import('../features/booking/booking-automatic-line.js');
+
  reserve('direct-phone','phone','t1');
  t.raw.exec("INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,status,line_uid) VALUES('direct-manager','o','s','店長','store_manager','active','Ufixture')");
  t.raw.prepare("INSERT INTO rt_inventory_window_tasks(id,store_id,window_key,starts_at,ends_at,channel,status,reason,remaining_seats) VALUES('window:direct','s','direct',?,?,'hotpepper',?,'full',0)").run(start,end,status);
  t.raw.prepare("INSERT INTO rt_reservation_close_tasks(id,store_id,reservation_id,channel,starts_at,status) VALUES('direct-task','s','direct-phone','hotpepper',?,'close')").run(start);
  t.raw.exec("INSERT INTO rt_reservation_close_outbox(id,task_id,generation,membership_id,retry_key) VALUES('direct-outbox','direct-task',1,'direct-manager','direct-retry'); DELETE FROM rt_inventory_rule_queue");
- const send=vi.mocked(sendAutomaticBookingLine);send.mockClear();send.mockResolvedValueOnce(true);
+ const send=vi.mocked(staffMail);send.mockClear();send.mockResolvedValueOnce(true);
  try {
   await processRestaurantInventoryRuleQueue({DB:t.db} as Env['Bindings']);
   expect(send).toHaveBeenCalledTimes(expected);
@@ -263,10 +264,10 @@ it('検証の2分tickで満席の見直しから担当者通知まで進み、�
  const {QA_STAGING_DATABASE}=await import('./staging-qa-safety.js');
  const customer=await import('./restaurant-customer-booking.js');
  const banners=await import('./banner-jobs.js');
- const {sendAutomaticBookingLine}=await import('../features/booking/booking-automatic-line.js');
+
  const recovery=vi.spyOn(customer,'recoverRestaurantCustomerNotices').mockResolvedValue(undefined as never);
  const banner=vi.spyOn(banners,'processDueBannerGenerations').mockResolvedValue(undefined as never);
- const send=vi.mocked(sendAutomaticBookingLine);send.mockReset();send.mockResolvedValue(true);
+ const send=vi.mocked(staffMail);send.mockReset();send.mockResolvedValue(true);
  t.raw.exec("INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,status,line_uid) VALUES('tick-manager','o','s','店長','store_manager','active','Utick-fixture')");
  reserve('tick1','manual','t1');reserve('tick2','manual','t2');
  const env={DB:t.db,DEPLOY_ENV:'staging',WORKER_NAME:'nen-line-stg',WORKER_PUBLIC_URL:'https://stg-api.musubo.jp',D1_DATABASE_ID:QA_STAGING_DATABASE,RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings'];
@@ -279,3 +280,10 @@ it('検証の2分tickで満席の見直しから担当者通知まで進み、�
   expect(t.raw.prepare('SELECT COUNT(*) n FROM rt_inventory_rule_queue').get()).toEqual({n:0});
  } finally {recovery.mockRestore();banner.mockRestore();send.mockReset();send.mockResolvedValue(false);}
 },30000);
+
+vi.mock('./restaurant-staff-notice-mail.js',()=>({sendRestaurantStaffNotice:async(env:{DB:D1Database},input:{membershipId:string;noticeId:string;accountId:string;retryKey:string;text:string})=>{
+ const member=await env.DB.prepare('SELECT line_uid FROM rt_memberships WHERE id=?').bind(input.membershipId).first<{line_uid:string|null}>();
+ await env.DB.prepare("INSERT OR IGNORE INTO notifications(id,event_type,title,body,channel,status,line_account_id,category,created_at) VALUES(?,'fixture','試験',?,'dashboard','sent',?,'info',datetime('now'))").bind(input.noticeId,input.text,input.accountId).run();
+ if(!member?.line_uid)return false;
+ return staffMail(env as never,{accountId:input.accountId,to:member.line_uid,text:input.text,retryKey:input.retryKey,featureId:'restaurant_test'});
+}}));

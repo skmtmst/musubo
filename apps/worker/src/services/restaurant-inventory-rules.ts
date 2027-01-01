@@ -1,3 +1,4 @@
+import { restaurantMailLeaseToken } from './restaurant-notice-queue.js';
 import { noticeQueueJoinSql, noteNoticeQueueScopes, noticeQueueCursorSql } from './notice-queue-cursor.js';
 import { restaurantNoticeReadySql, restaurantNoticeOrderSql, restaurantDirectNoticeUncoveredSql, deferRestaurantNotices } from './restaurant-notice-queue.js';
 import { restaurantResponsibleMembers,restaurantResponsibleMembersByDates } from './restaurant-close-recipients.js';
@@ -10,7 +11,7 @@ import type { Env } from '../worker-env.js';
 import { dbFor } from './db-router.js';
 import { readCloseNotificationSettings } from './restaurant-close-settings.js';
 import { tzDateStr } from './availability.js';
-import { sendAutomaticBookingLine } from '../features/booking/booking-automatic-line/index.js';
+import { sendRestaurantStaffNotice } from './restaurant-staff-notice-mail.js';
 
 async function upsertTask(db:D1Database,input:{storeId:string;slotId:string;channel:string;reason:string;remaining:number;recipientIds:string[];sources?:Array<{reservationId:string;source:string;event:string}>;originGeneration?:number}) {
  const id=crypto.randomUUID();
@@ -59,18 +60,18 @@ async function reconcileDirectBookingTasks(db:D1Database,storeId:string,timezone
 
 }
 async function dispatchDirectBookingNotices(env:Env['Bindings'],storeId:string) {
- const db=dbFor(env,storeId),windowsAvailable=await hasRestaurantInventoryWindowTables(db),rows=(await db.prepare(`SELECT o.id,o.retry_key,t.channel,t.starts_at,t.status,o.membership_id,s.line_account_id,s.name,s.timezone,m.line_uid
+ const db=dbFor(env,storeId),windowsAvailable=await hasRestaurantInventoryWindowTables(db),rows=(await db.prepare(`SELECT o.id,o.retry_key,o.task_id,o.generation,o.lease_token AS previous_lease_token,t.channel,t.starts_at,t.status,o.membership_id,s.line_account_id,s.name,s.timezone,m.line_uid
    FROM (SELECT 1 FROM rt_reservation_close_outbox LIMIT 1) existing_outbox CROSS JOIN rt_reservations reservation
    CROSS JOIN rt_reservation_close_tasks t ON t.reservation_id=reservation.id AND t.store_id=reservation.store_id
    CROSS JOIN rt_reservation_close_outbox o ON o.task_id=t.id JOIN rt_stores s ON s.id=t.store_id
    JOIN rt_memberships m ON m.id=o.membership_id LEFT JOIN rt_inventory_rules r ON r.store_id=t.store_id
-   WHERE reservation.store_id=? AND ${restaurantNoticeReadySql('r')} AND ${restaurantDirectNoticeUncoveredSql(windowsAvailable)} ${restaurantNoticeOrderSql(true)} LIMIT 100`).bind(storeId)
-   .all<{id:string;retry_key:string;channel:string;starts_at:string;status:'close'|'reopen';membership_id:string;line_account_id:string|null;name:string;timezone:string;line_uid:string|null}>()).results;
+   WHERE reservation.store_id=? AND julianday(reservation.ends_at)>julianday('now') AND ${restaurantNoticeReadySql('r','direct')} AND ${restaurantDirectNoticeUncoveredSql(windowsAvailable)} ${restaurantNoticeOrderSql(true)} LIMIT 100`).bind(storeId)
+   .all<{id:string;retry_key:string;task_id:string;generation:number;previous_lease_token:string|null;channel:string;starts_at:string;status:'close'|'reopen';membership_id:string;line_account_id:string|null;name:string;timezone:string;line_uid:string|null}>()).results;
  const deferred:string[]=[];
- for(const r of rows){if(!r.line_account_id||!r.line_uid||!(await restaurantResponsibleMembers(db,storeId,tzDateStr(r.timezone,new Date(r.starts_at)))).some(m=>m.id===r.membership_id&&m.line_uid===r.line_uid)){deferred.push(r.id);continue;}const token=crypto.randomUUID();
+ for(const r of rows){if(!r.line_account_id||!(await restaurantResponsibleMembers(db,storeId,tzDateStr(r.timezone,new Date(r.starts_at)))).some(m=>m.id===r.membership_id)){deferred.push(r.id);continue;}const token=restaurantMailLeaseToken(r.previous_lease_token);
    const claim=await db.prepare(`UPDATE rt_reservation_close_outbox SET lease_until=datetime('now','+5 minutes'),lease_token=? WHERE id=? AND sent_at IS NULL AND (lease_until IS NULL OR datetime(lease_until)<=datetime('now'))`).bind(token,r.id).run();
    if(!claim.meta.changes)continue;
-   try{if(await sendAutomaticBookingLine(env,{accountId:r.line_account_id,to:r.line_uid,text:`${r.name} ${new Intl.DateTimeFormat('ja-JP',{timeZone:r.timezone,month:'numeric',day:'numeric',hour:'numeric',minute:'numeric'}).format(new Date(r.starts_at))} ${r.status==='reopen'?`${r.channel}の受付は、もう開けてよい状態です。`:`に予約が入りました。${r.channel}の受付を閉じてください。`}`,retryKey:r.retry_key,featureId:'restaurant_test'}))
+   try{if(await sendRestaurantStaffNotice(env,{accountId:r.line_account_id,storeId:storeId,membershipId:r.membership_id,noticeId:`restaurant-notice:direct:${r.task_id}:${r.generation}`,text:`${r.name} ${new Intl.DateTimeFormat('ja-JP',{timeZone:r.timezone,month:'numeric',day:'numeric',hour:'numeric',minute:'numeric'}).format(new Date(r.starts_at))} ${r.status==='reopen'?`${r.channel}の受付は、もう開けてよい状態です。`:`に予約が入りました。${r.channel}の受付を閉じてください。`}`,retryKey:r.retry_key,previousLeaseToken:r.previous_lease_token}))
      await db.prepare("UPDATE rt_reservation_close_outbox SET sent_at=datetime('now') WHERE id=? AND lease_token=?").bind(r.id,token).run();}catch{/* 同じキーで次の定期処理から再試行 */}
  }
  await deferRestaurantNotices(db,'direct',deferred);
@@ -189,26 +190,26 @@ export async function recordRestaurantTableConflict(env:Env['Bindings'],storeId:
 
 export async function dispatchRestaurantInventoryNotices(env:Env['Bindings'],storeId?:string) {
  const db=dbFor(env,storeId);
- const rows=await selectRestaurantInventoryWindowCompatible<{id:string;retry_key:string;membership_id:string;status:string;reason:string;channel:string;remaining_seats:number;store_id:string;starts_at:string;line_account_id:string;name:string;timezone:string;line_uid:string|null}>(db,windowsAvailable=>db.prepare(`SELECT o.id,o.retry_key,o.membership_id,t.status,t.reason,t.channel,t.remaining_seats,t.store_id,i.starts_at,
+ const rows=await selectRestaurantInventoryWindowCompatible<{id:string;retry_key:string;task_id:string;generation:number;previous_lease_token:string|null;membership_id:string;status:string;reason:string;channel:string;remaining_seats:number;store_id:string;starts_at:string;line_account_id:string;name:string;timezone:string;line_uid:string|null}>(db,windowsAvailable=>db.prepare(`SELECT o.id,o.retry_key,o.task_id,o.generation,o.lease_token AS previous_lease_token,o.membership_id,t.status,t.reason,t.channel,t.remaining_seats,t.store_id,i.starts_at,
  s.line_account_id,s.name,s.timezone,m.line_uid FROM rt_inventory_notification_outbox o JOIN rt_channel_close_tasks t ON t.id=o.task_id
  LEFT JOIN rt_inventory_rules ru ON ru.store_id=t.store_id JOIN rt_inventory_slots i ON i.id=t.slot_id
  JOIN rt_stores s ON s.id=t.store_id JOIN rt_memberships m ON m.id=o.membership_id
  ${storeId?'':noticeQueueJoinSql('inventory','s.line_account_id','t.store_id')}
- WHERE ${restaurantNoticeReadySql('ru')}
+ WHERE julianday(i.starts_at,'+'||i.slot_minutes||' minutes')>julianday('now') AND ${restaurantNoticeReadySql('ru')}
  ${windowsAvailable?`AND NOT EXISTS(SELECT 1 FROM rt_inventory_window_tasks w WHERE w.store_id=t.store_id AND w.channel=t.channel AND w.status<>'withdrawn' AND t.reason<>'table_conflict' AND julianday(w.starts_at)<julianday(i.starts_at,'+'||i.slot_minutes||' minutes') AND julianday(w.ends_at)>julianday(i.starts_at))`:''}
  AND (? IS NULL OR t.store_id=?) ${restaurantNoticeOrderSql(Boolean(storeId))} LIMIT 100`).bind(storeId??null,storeId??null));
  if(!storeId)await noteNoticeQueueScopes(db,'inventory',rows.results.map(r=>({accountId:r.line_account_id,scopeId:r.store_id})));
  const deferred:string[]=[];
  for(const row of rows.results) {
-  if(!row.line_uid||!row.line_account_id||!(await restaurantResponsibleMembers(db,row.store_id,tzDateStr(row.timezone,new Date(row.starts_at)))).some(m=>m.id===row.membership_id&&m.line_uid===row.line_uid)){deferred.push(row.id);continue;}
-  const lease=crypto.randomUUID();
+  if(!row.line_account_id||!(await restaurantResponsibleMembers(db,row.store_id,tzDateStr(row.timezone,new Date(row.starts_at)))).some(m=>m.id===row.membership_id)){deferred.push(row.id);continue;}
+  const lease=restaurantMailLeaseToken(row.previous_lease_token);
   const claim=await db.prepare(`UPDATE rt_inventory_notification_outbox SET lease_until=datetime('now','+5 minutes'),lease_token=?
  WHERE id=? AND sent_at IS NULL AND (lease_until IS NULL OR datetime(lease_until)<=datetime('now'))`).bind(lease,row.id).run();
   if(!claim.meta.changes)continue;
   try {
    const text=row.status==='reopen'?`${row.name} ${row.starts_at}の席が空きました。${row.channel}の受付は、もう開けてよい状態です。`:row.reason==='table_conflict'?`${row.name}の同じ卓に予約が重なりました。予約管理で卓の付け替えを確認してください。`:
     `${row.name} ${row.starts_at}は${row.reason==='full'?'満席':'残り'+Math.max(0,row.remaining_seats)+'席'}です。${row.channel}の受付を閉じてください。`;
-   const sent=await sendAutomaticBookingLine(env,{accountId:row.line_account_id,to:row.line_uid,text,retryKey:row.retry_key,featureId:'restaurant_test'});
+   const sent=await sendRestaurantStaffNotice(env,{accountId:row.line_account_id,storeId:row.store_id,membershipId:row.membership_id,noticeId:`restaurant-notice:inventory:${row.task_id}:${row.generation}`,text,retryKey:row.retry_key,previousLeaseToken:row.previous_lease_token});
    if(sent)await db.prepare("UPDATE rt_inventory_notification_outbox SET sent_at=datetime('now') WHERE id=? AND lease_token=?").bind(row.id,lease).run();
   }catch { /* 送信失敗は予約の保存結果を変えない。同じキーで再試行する。 */ }
  }
@@ -223,8 +224,9 @@ export async function processRestaurantInventoryRuleQueue(env:Env['Bindings']) {
  await dispatchRestaurantInventoryNotices(env);
  const windowsAvailable=await hasRestaurantInventoryWindowTables(db);
  const pending=(await db.prepare(`SELECT t.store_id,s.line_account_id account_id FROM rt_reservation_close_outbox o JOIN rt_reservation_close_tasks t ON t.id=o.task_id
+ JOIN rt_reservations reservation ON reservation.id=t.reservation_id AND reservation.store_id=t.store_id
  JOIN rt_stores s ON s.id=t.store_id JOIN rt_memberships m ON m.id=o.membership_id LEFT JOIN rt_inventory_rules r ON r.store_id=t.store_id
- ${noticeQueueJoinSql('direct','s.line_account_id','t.store_id')} WHERE ${restaurantNoticeReadySql('r')} AND ${restaurantDirectNoticeUncoveredSql(windowsAvailable)}
+ ${noticeQueueJoinSql('direct','s.line_account_id','t.store_id')} WHERE julianday(reservation.ends_at)>julianday('now') AND ${restaurantNoticeReadySql('r','direct')} AND ${restaurantDirectNoticeUncoveredSql(windowsAvailable)}
  GROUP BY t.store_id ORDER BY ${noticeQueueCursorSql()},MIN(o.lease_until),t.store_id LIMIT 100`).all<{store_id:string;account_id:string}>()).results;
  await noteNoticeQueueScopes(db,'direct',pending.map(r=>({accountId:r.account_id,scopeId:r.store_id})));
  for(const s of pending)await dispatchDirectBookingNotices(env,s.store_id);
@@ -235,23 +237,26 @@ export async function processRestaurantInventoryRuleQueue(env:Env['Bindings']) {
 /** 自動の媒体作業通知。顧客への1対1連絡は既存チャットから担当者が送る。 */
 async function dispatchClosureNotices(env:Env['Bindings'],storeId:string) {
  const db=dbFor(env,storeId);
+ const storeTime=await db.prepare('SELECT timezone FROM rt_stores WHERE id=?').bind(storeId).first<{timezone:string}>();
+ const today=tzDateStr(storeTime?.timezone??'Asia/Tokyo',new Date());
+ const localTime=new Intl.DateTimeFormat('en-GB',{timeZone:storeTime?.timezone??'Asia/Tokyo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
  const tasks=(await db.prepare(`SELECT t.*,s.timezone,s.name,s.line_account_id FROM rt_closure_close_tasks t JOIN rt_stores s ON s.id=t.store_id WHERE t.store_id=? AND t.status IN ('close','reopen')`).bind(storeId)
  .all<{id:string;generation:number;channel:string;kind:string;start_date:string;end_date:string;all_day:number;start_time:string|null;end_time:string|null;status:string;timezone:string;name:string;line_account_id:string|null}>()).results;
  for(const task of tasks){
   const members=await restaurantResponsibleMembers(db,storeId,task.start_date);
   for(const member of members)await db.prepare('INSERT OR IGNORE INTO rt_closure_close_outbox(id,task_id,generation,membership_id,retry_key) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),task.id,task.generation,member.id,crypto.randomUUID()).run();
  }
- const rows=(await db.prepare(`SELECT o.id,o.retry_key,t.channel,t.kind,t.start_date,t.end_date,t.all_day,t.start_time,t.end_time,t.status,o.membership_id,s.name,s.line_account_id,m.line_uid
+ const rows=(await db.prepare(`SELECT o.id,o.retry_key,o.task_id,o.generation,o.lease_token AS previous_lease_token,t.channel,t.kind,t.start_date,t.end_date,t.all_day,t.start_time,t.end_time,t.status,o.membership_id,s.name,s.line_account_id,m.line_uid
  FROM rt_closure_close_outbox o JOIN rt_closure_close_tasks t ON t.id=o.task_id JOIN rt_stores s ON s.id=t.store_id JOIN rt_memberships m ON m.id=o.membership_id
- LEFT JOIN rt_inventory_rules r ON r.store_id=t.store_id WHERE t.store_id=? AND ${restaurantNoticeReadySql('r')} ${restaurantNoticeOrderSql(true)} LIMIT 100`).bind(storeId)
- .all<{id:string;retry_key:string;channel:string;kind:string;start_date:string;end_date:string;all_day:number;start_time:string|null;end_time:string|null;status:string;membership_id:string;name:string;line_account_id:string|null;line_uid:string|null}>()).results;
+ LEFT JOIN rt_inventory_rules r ON r.store_id=t.store_id WHERE t.store_id=? AND (t.end_date>? OR (t.end_date=? AND (t.all_day=1 OR COALESCE(t.end_time,'23:59')>?))) AND ${restaurantNoticeReadySql('r','closure')} ${restaurantNoticeOrderSql(true)} LIMIT 100`).bind(storeId,today,today,localTime)
+ .all<{id:string;retry_key:string;task_id:string;generation:number;previous_lease_token:string|null;channel:string;kind:string;start_date:string;end_date:string;all_day:number;start_time:string|null;end_time:string|null;status:string;membership_id:string;name:string;line_account_id:string|null;line_uid:string|null}>()).results;
  const deferred:string[]=[];
- for(const r of rows){if(!r.line_account_id||!r.line_uid||!(await restaurantResponsibleMembers(db,storeId,r.start_date)).some(m=>m.id===r.membership_id&&m.line_uid===r.line_uid)){deferred.push(r.id);continue;}const token=crypto.randomUUID();
+ for(const r of rows){if(!r.line_account_id||!(await restaurantResponsibleMembers(db,storeId,r.start_date)).some(m=>m.id===r.membership_id)){deferred.push(r.id);continue;}const token=restaurantMailLeaseToken(r.previous_lease_token);
   const lease=await db.prepare(`UPDATE rt_closure_close_outbox SET lease_until=datetime('now','+5 minutes'),lease_token=? WHERE id=? AND sent_at IS NULL AND (lease_until IS NULL OR datetime(lease_until)<=datetime('now'))`).bind(token,r.id).run();
   if(!lease.meta.changes)continue;
   const kind=({temporary_closed:'臨時休業',private_event:'貸切',maintenance:'設備点検',other:'その他'} as Record<string,string>)[r.kind];
   const dates=r.start_date===r.end_date?r.start_date:r.start_date+'〜'+r.end_date,time=r.all_day?'終日':r.start_time+'〜'+r.end_time;
-  try {if(await sendAutomaticBookingLine(env,{accountId:r.line_account_id,to:r.line_uid,text:`${r.name} ${dates} ${time}（${kind}）: ${r.channel}の受付を${r.status==='reopen'?'もう開けてよい状態です。':'閉じてください。'}`,retryKey:r.retry_key,featureId:'restaurant_test'}))await db.prepare("UPDATE rt_closure_close_outbox SET sent_at=datetime('now') WHERE id=? AND lease_token=?").bind(r.id,token).run();}catch{/* 同じキーで次回再試行 */}
+  try {if(await sendRestaurantStaffNotice(env,{accountId:r.line_account_id,storeId:storeId,membershipId:r.membership_id,noticeId:`restaurant-notice:closure:${r.task_id}:${r.generation}`,text:`${r.name} ${dates} ${time}（${kind}）: ${r.channel}の受付を${r.status==='reopen'?'もう開けてよい状態です。':'閉じてください。'}`,retryKey:r.retry_key,previousLeaseToken:r.previous_lease_token}))await db.prepare("UPDATE rt_closure_close_outbox SET sent_at=datetime('now') WHERE id=? AND lease_token=?").bind(r.id,token).run();}catch{/* 同じキーで次回再試行 */}
  }
  await deferRestaurantNotices(db,'closure',deferred);
 }
