@@ -1,3 +1,4 @@
+import { RICH_MENU_NOT_EDIT_SQL } from '@line-crm/db/src/rich-menus/index.js';
 import { StampError } from '../visit-stamps.js';
 import { mapHqInterpolationReferences } from '../../features/interpolation/index.js';
 import { copyHqMediaStream } from '../hq-media-stream.js';
@@ -408,7 +409,7 @@ export async function inspectR2RuntimeStore(b:R2RuntimeBinding,targetAccountId:s
   const definition=parseRichMenuTemplateDefinition(input,b.authority.tenantId);
   const referencePlan=await planRichReferences(b,definition,targetAccountId);
   const adapter=createRichMenuHqTemplateAdapter({db:b.db,bucket:boundedRichBucket(b),authority:b.authority,input,resolveReference:richResolver(referencePlan,[])});
-  const rows=(await b.db.prepare(`SELECT id,name,status,updated_at FROM rich_menu_groups WHERE account_id=? ORDER BY id`).bind(targetAccountId).all<{id:string;name:string;status:string;updated_at:string}>()).results.filter(r=>r.name===definition.richMenu.name);
+  const rows=(await b.db.prepare(`SELECT id,name,status,updated_at FROM rich_menu_groups WHERE account_id=? AND ${RICH_MENU_NOT_EDIT_SQL('id')} ORDER BY id`).bind(targetAccountId).all<{id:string;name:string;status:string;updated_at:string}>()).results.filter(r=>r.name===definition.richMenu.name);
   if(rows.length>1)fail('AMBIGUOUS_TARGET');const target=rows[0];
   const references=referencePlan.matches;
   return {type:v.template_type,snapshotToken:await adapter.snapshot(targetAccountId),items:[
@@ -429,7 +430,7 @@ async function buildR2Plan(b:R2RuntimeBinding,context:HqTemplateAdapterContext,i
   else {
     const definition=parseRichMenuTemplateDefinition(input,b.authority.tenantId);
     if(context.mode==='alias') {
-      const names=(await b.db.prepare(`SELECT name FROM rich_menu_groups WHERE account_id=?`).bind(context.targetAccountId).all<{name:string}>()).results.map(r=>r.name);
+      const names=(await b.db.prepare(`SELECT name FROM rich_menu_groups WHERE account_id=? AND ${RICH_MENU_NOT_EDIT_SQL('id')}`).bind(context.targetAccountId).all<{name:string}>()).results.map(r=>r.name);
       let name='';for(let n=2;n<10000;n++){const candidate=`${definition.richMenu.name} (${n})`;if(!names.includes(candidate)){name=candidate;break;}}if(!name)fail('ALIAS_EXHAUSTED');
       context={...context,resolutions:context.resolutions.map(r=>({...r,aliasName:name}))};
     }
