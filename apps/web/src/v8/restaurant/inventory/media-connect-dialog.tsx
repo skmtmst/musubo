@@ -74,13 +74,15 @@ function ConfirmStep({ guide, verification, onStart }: { guide: MediaConnectGuid
   )
 }
 
-export default function MediaConnectDialog({ open, code, intake, verification, connected, lastReceived, issuing, onIssue, onRetry, onRefresh, onStart, onClose }: {
+export default function MediaConnectDialog({ open, code, intake, verification, connected, lastReceived, adminUrl, issuing, onIssue, onRetry, onRefresh, onStart, onClose }: {
   open: boolean
   code: MediaConnectCode
   intake: IntakeAddressState
   verification?: MediaVerification | null
   connected: boolean
   lastReceived?: string | null
+  /** お店が登録した管理画面の URL。無ければサイトの入口を開く。 */
+  adminUrl?: string | null
   issuing: boolean
   onIssue: () => void
   onRetry: () => void
@@ -88,7 +90,7 @@ export default function MediaConnectDialog({ open, code, intake, verification, c
   onStart: (verificationId: string) => void
   onClose: () => void
 }) {
-  const guide = MEDIA_CONNECT_GUIDES[code]
+  const guide = { ...MEDIA_CONNECT_GUIDES[code], ...(adminUrl ? { adminUrl } : {}) }
   const [opened, setOpened] = useState(false)
   useEffect(() => { if (!open) setOpened(false) }, [open])
   useEffect(() => {

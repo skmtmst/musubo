@@ -28,13 +28,14 @@ export interface ReservationAllergyRowLike {
   allergies?: readonly RestaurantReservationAllergy[] | null
   allergies_json?: string | null
   allergy_note?: string | null
+  line_uid?: string | null
   friend_allergy?: unknown
   friend_allergy_status?: FriendAllergyReadStatus | null
   course_id?: string | null
   course_name?: string | null
   course_allergens_json?: string | null
   dining_snapshot_json?: string | null
-  dining?: { customerAnswer?: CustomerAllergyAnswer; allergy?: string | null; allergyValues?: readonly string[] | null; courseAllergens?: string[] } | null
+  dining?: { customerAnswer?: CustomerAllergyAnswer; customerAnswerUnknown?: boolean; allergy?: string | null; allergyValues?: readonly string[] | null; courseAllergens?: string[] } | null
 }
 
 function parseJsonArray(raw: unknown): string[] {
@@ -82,6 +83,7 @@ export function resolveBoardEntryAllergyNotice(entry: ReservationBoardEntry): Re
     allergies: entry.allergies ?? null,
     allergyNote: entry.currentAllergy ?? null,
     customerAnswer: entry.dining?.customerAnswer,
+    customerAnswerUnknown: entry.dining?.customerAnswerUnknown,
     friendAllergy: entry.friendAllergy ?? null,
     friendAllergyStatus: entry.friendAllergyStatus ?? 'ready',
     snapshotAllergy: snapshotAllergyOf(entry.dining),
@@ -100,7 +102,7 @@ export function resolveRowAllergyNotice(
   courses: readonly ReservationCourseRef[] = [],
 ): RestaurantReservationAllergyNotice {
   const matchedCourse = row.course_id ? courses.find((c) => c.id === row.course_id) ?? null : null
-  const dining = diningSnapshot(row.dining_snapshot_json) ?? row.dining ?? null
+  const dining = diningSnapshot(row.dining_snapshot_json, row) ?? row.dining ?? null
   const courseAllergens = canonicalAllergyOptions([
     ...parseJsonArray(row.course_allergens_json),
     ...parseJsonArray(matchedCourse?.allergens_json),
@@ -111,6 +113,7 @@ export function resolveRowAllergyNotice(
     allergies: parseRowAllergies(row),
     allergyNote: row.allergy_note ?? null,
     customerAnswer: dining?.customerAnswer,
+    customerAnswerUnknown: dining?.customerAnswerUnknown,
     friendAllergy: row.friend_allergy ?? null,
     friendAllergyStatus: row.friend_allergy_status ?? 'ready',
     snapshotAllergy: snapshotAllergyOf(dining),

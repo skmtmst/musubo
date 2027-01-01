@@ -189,6 +189,8 @@ export interface RestaurantReservationAllergyNoticeInput {
   allergyNote?: string | null;
   /** お店が書き換える前の、お客さまの答え。undefined は書き換えの記録なし、null は「未回答だった」。 */
   customerAnswer?: CustomerAllergyAnswer;
+  /** お客さまの答えとお店の変更を分けられない。出どころの印を付けず、今の内容だけを出す。 */
+  customerAnswerUnknown?: boolean;
   friendAllergy?: unknown;
   friendAllergyStatus?: FriendAllergyReadStatus | null;
   snapshotAllergy?: unknown;
@@ -227,6 +229,43 @@ export function snapshotAllergyOf(
   return dining.allergyValues?.length ? dining.allergyValues : dining.allergy ?? null;
 }
 
+/** お客さまの答えの控え。何も無ければ「お店の変更の記録なし」で、今の内容がそのままお客さまの答え。 */
+export type ReservationAllergyOrigin = { customerAnswer?: CustomerAllergyAnswer; customerAnswerUnknown?: true };
+
+const sameAnswer = (left: unknown, right: unknown): boolean => {
+  const a = classifyAllergy(left), b = classifyAllergy(right);
+  return a.state === b.state && a.values.length === b.values.length && a.values.every((value) => b.values.some((other) => sameAllergen(value, other)));
+};
+
+/**
+ * 保存済みの控え（dining_snapshot_json の中身）から、お客さまの答えを決める。
+ * customerAnswer を残す前の控えは、確実に言える時だけ最初の値（original）から戻し、言えない時は unknown にする。
+ * - 最初の値は、予約の答えが無いと LINE の友だち情報で埋まる（友だち情報は配列の文字で入る）。
+ * - LINE の予約は、最初の値と今の値の差がお客さまの確定か、お店の変更かを見分けられない。
+ * - 控えと今の値が違う予約は、予約サイトからの取り込みなど、控えを通らない変更が入っている。
+ */
+export function reservationAllergyOrigin(
+  saved: Record<string, unknown> | null | undefined,
+  row: { allergy_note?: unknown; line_uid?: unknown },
+): ReservationAllergyOrigin {
+  if (!saved || Object.keys(saved).length === 0) return {};
+  if (saved.customerAnswerUnknown === true) return { customerAnswerUnknown: true };
+  const note = typeof row.allergy_note === 'string' ? row.allergy_note : null;
+  const untracked = !sameAnswer(saved.allergy, note);
+  if ('customerAnswer' in saved) return untracked ? { customerAnswerUnknown: true } : { customerAnswer: saved.customerAnswer as CustomerAllergyAnswer };
+  const first = (saved.original && typeof saved.original === 'object' ? saved.original : saved) as Record<string, unknown>;
+  if (!('allergy' in first)) return { customerAnswerUnknown: true };
+  // 誰の LINE か分からない時も、友だち情報で埋まった見込みがある側に倒す。
+  const linked = row.line_uid === undefined || (typeof row.line_uid === 'string' && row.line_uid.trim() !== '');
+  const fromFriend = linked && typeof first.allergy === 'string' && first.allergy.trim().startsWith('[');
+  if (fromFriend) return classifyAllergy(note).state === 'unset' && !untrackedClear(saved) ? {} : { customerAnswerUnknown: true };
+  if (sameAnswer(first.allergy, note)) return {};
+  return linked || untracked ? { customerAnswerUnknown: true } : { customerAnswer: first.allergy as string | null };
+}
+
+/** 友だち情報で埋まった予約に答えが入り、その後に消された（控えの今の値だけが空）。 */
+const untrackedClear = (saved: Record<string, unknown>): boolean => !!saved.original && classifyAllergy(saved.allergy).state === 'unset';
+
 /**
  * 予約の食事情報の出どころ。お店が後から変えた時だけ、お客さまの答えとお店の変更を分ける。
  * 足しただけなら足した品目を「お店で足した」、答えを外した・置き換えた時は今の内容を「お店で直した」で出す。
@@ -234,7 +273,9 @@ export function snapshotAllergyOf(
 function reservationAllergySources(
   current: { state: 'unset' | 'none' | 'present'; values: string[] },
   customerAnswer: CustomerAllergyAnswer | undefined,
+  unknown: boolean,
 ): { sources: AllergyNoticeSource[]; storeEdited: boolean } {
+  if (unknown) return { sources: [], storeEdited: false };
   const textOf = (answer: typeof current) =>
     answer.state === 'present' ? answer.values.join('・') : answer.state === 'none' ? 'なし' : '未回答';
   const answered = (answer: typeof current): AllergyNoticeSource => ({
@@ -281,6 +322,7 @@ export function resolveRestaurantReservationAllergyNotice(
     reservation,
     // 前に1つの文で入った答えは、品目ごとの今の答えと比べる時だけ区切りで分ける。
     typeof input.customerAnswer === 'string' && input.allergies?.length ? answerValues(input.customerAnswer) : input.customerAnswer,
+    input.customerAnswerUnknown === true,
   );
   const friendUnreadable = input.friendAllergyStatus === 'unreadable';
   const classifiedFriend = friendUnreadable ? { state: 'unset' as const, values: [] as string[] } : classifyAllergy(input.friendAllergy);

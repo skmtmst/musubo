@@ -30,6 +30,7 @@ vi.mock('@line-crm/db', async (o) => ({
   isAccountFeatureEnabled: vi.fn(async () => true),
 }));
 import * as allergyOptions from '../services/allergy-options.js';
+import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.js';
 import { restaurantCustomerBooking } from './restaurant-customer-booking.js';import { resetVerifiedTokensForTest } from './restaurant-customer-identity.js';
 
 let db: SqliteD1;
@@ -690,5 +691,56 @@ describe('お客さまのアレルギーの選択式（席の予約）',()=>{
   const ok=await request(url,{expectedVersion:h.version,allergies:[{kind:'other',value:'キウイ'}]});
   expect(ok.status).toBe(200);
   expect((await read(ok)).data.allergies).toEqual([{kind:'other',value:'キウイ'}]);
+ });
+});
+
+describe('お客さまの答えと、お店が足した物の出どころ',()=>{
+ const option=(...values:string[])=>values.map(value=>({kind:'option',value}));
+ const snapshot=()=>JSON.parse((db.raw.prepare('SELECT dining_snapshot_json s FROM rt_reservations').get() as {s:string}).s) as Record<string,unknown>;
+ const allergies=(labels:string[])=>db.raw.prepare("UPDATE rt_reservations SET allergy_note=?,allergies_json=?").run(labels.join('、'),JSON.stringify(option(...labels)));
+ /** お客さまが卵と答えた仮予約に、お店が乳を足す。 */
+ async function held(){
+  const made=(await read(await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,requestId:'request_123',allergies:option('卵')}))).data;
+  const row=db.raw.prepare('SELECT allergy_note,allergies_json,line_uid,dining_snapshot_json,guest_count,course_id FROM rt_reservations').get() as {allergy_note:string;allergies_json:string;line_uid:string;dining_snapshot_json:string;guest_count:number;course_id:string|null};
+  const next=refreshedDiningSnapshot(row.dining_snapshot_json,{...row,allergy_note:'卵、乳'},{by:'store',row});
+  allergies(['卵','乳']);db.raw.prepare('UPDATE rt_reservations SET dining_snapshot_json=?').run(next);
+  expect(snapshot()).toMatchObject({customerAnswer:['卵']});
+  return made;
+ }
+ const send=(made:RestaurantCustomerBooking,action:string,body:object)=>request(`/api/liff/restaurant/reservations/${made.id}/${action}`,{expectedVersion:(db.raw.prepare('SELECT customer_version v FROM rt_reservations').get() as {v:number}).v,...body});
+ it('お店が足した物と同じ答えをお客さまが送ったら、お客さまの答えにする',async()=>{
+  const made=await held();
+  expect((await send(made,'confirm',{allergies:option('卵','乳')})).status).toBe(200);
+  expect(snapshot()).toMatchObject({allergy:'卵、乳',customerAnswer:['卵','乳']});
+ });
+ it('足した分だけを送っても、前にお客さまが答えた物はお客さまの答えのまま。お店だけが足した物は含めない',async()=>{
+  const made=await held();
+  expect((await send(made,'confirm',{allergies:option('えび')})).status).toBe(200);
+  expect(snapshot()).toMatchObject({allergy:'卵、乳、えび',customerAnswer:['卵','えび']});
+ });
+ it('前の画面の文字で同じ内容を送った時も、お客さまの答えにする',async()=>{
+  const made=await held();
+  expect((await send(made,'confirm',{allergyNote:'乳'})).status).toBe(200);
+  expect(snapshot()).toMatchObject({allergy:'卵、乳',customerAnswer:['卵','乳']});
+ });
+ it('答えを送らない確定・日時だけの変更では、だれの答えかを変えない',async()=>{
+  for(const body of [{},{allergies:[]}]){
+   db.raw.exec('DELETE FROM rt_reservations');
+   expect((await send(await held(),'confirm',body)).status).toBe(200);
+   expect(snapshot()).toMatchObject({allergy:'卵、乳',customerAnswer:['卵']});
+  }
+  const row=db.raw.prepare('SELECT id,customer_version version FROM rt_reservations').get() as RestaurantCustomerBooking;
+  expect((await send(row,'reschedule',{startsAt:'2027-10-01T04:00:00.000Z',guestCount:2})).status).toBe(200);
+  expect(snapshot()).toMatchObject({allergy:'卵、乳',customerAnswer:['卵']});
+ });
+ it('前の版の予約は、お客さまが今の内容を全部答えた時だけ、お客さまの答えにする',async()=>{
+  for(const [said,expected] of [[['卵','乳'],{customerAnswer:['卵','乳']}],[['卵'],{customerAnswerUnknown:true}]] as const){
+   db.raw.exec('DELETE FROM rt_reservations');
+   const made=await held();
+   db.raw.prepare('UPDATE rt_reservations SET dining_snapshot_json=?').run(JSON.stringify({allergy:'卵、乳',original:{allergy:'卵'}}));
+   expect((await send(made,'confirm',{allergies:option(...said)})).status).toBe(200);
+   expect(snapshot()).toMatchObject(expected);
+   if('customerAnswerUnknown' in expected)expect(snapshot()).not.toHaveProperty('customerAnswer');
+  }
  });
 });

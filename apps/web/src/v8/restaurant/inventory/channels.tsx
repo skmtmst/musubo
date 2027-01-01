@@ -135,6 +135,17 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
   const [connecting, setConnecting] = useState<{ scope: string; code: string } | null>(null)
   const connectingCode = connecting?.scope === scope ? connecting.code : null
   const [addressScope, setAddressScope] = useState('')
+  /* つなぐ窓の［管理画面を開く］の行き先。店ごとに登録した URL を使い、読めない時はサイトの入口を開く。 */
+  const [adminUrls, setAdminUrls] = useState<{ scope: string; urls: Record<string, string | null> } | null>(null)
+  const needsAdminUrl = connectingCode !== null && isMediaConnectCode(connectingCode)
+  useEffect(() => {
+    if (!needsAdminUrl) return
+    let alive = true
+    void restaurantTestApi.mediaLinks(accountId, storeId)
+      .then((res) => { if (alive) setAdminUrls({ scope: JSON.stringify([accountId, storeId]), urls: Object.fromEntries(res.data.map((link) => [link.code, link.loginUrl])) }) })
+      .catch(() => undefined)
+    return () => { alive = false }
+  }, [accountId, storeId, needsAdminUrl])
 
   useEffect(() => {
     const seq = ++loadSeqRef.current
@@ -418,6 +429,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
           key={connectingSite.code}
           open
           code={connectingSite.code}
+          adminUrl={adminUrls?.scope === scope ? adminUrls.urls[connectingSite.code] : null}
           intake={intake}
           lastReceived={connectingSite.lastReceivedAt ? formatAt(connectingSite.lastReceivedAt, timezone) : null}
           verification={connectingSite.verification}
