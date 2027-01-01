@@ -108,6 +108,16 @@ describe('集計', () => {
     expect(body.data.tickets.newCount).toBe(1);
   });
 
+  it('契約前の方のお問い合わせも数え、迷惑の疑いは数えない', async () => {
+    const add = testDb.raw.prepare(`INSERT INTO ops_inquiries (id, ticket_no, channel, email, topic, subject, body_hash, stage, spam_reason, thread_token, last_message_at, created_at, updated_at)
+      VALUES (?, ?, 'form', 'a@example.test', 'other', 'x', 'h', ?, ?, ?, ?, ?, ?)`);
+    const now = iso(0);
+    for (const [id, no, stage, spam] of [['i1', 901, 'new', null], ['i2', 902, 'in_progress', null], ['i3', 903, 'new', 'link']] as const) add.run(id, no, stage, spam, id, now, now, now);
+    const body = await (await app(master).request('/api/ops/dashboard')).json() as Body;
+    expect(body.data.alerts.unansweredTickets).toBe(1);
+    expect(body.data.tickets).toMatchObject({ newCount: 1, inProgressCount: 1 });
+  });
+
   it('解約は Stripe の出来事から数え、解約率は期間はじめの契約数で割る', async () => {
     await recordBillingEvent(testDb.db, { id: 'evt-1', type: 'customer.subscription.deleted', tenantId: 'tenant-e' });
     const body = await (await app(master).request('/api/ops/dashboard')).json() as Body;

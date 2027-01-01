@@ -64,6 +64,10 @@ export interface DashboardAlerts {
   unansweredTickets: number;
 }
 
+/** 契約者と、契約前の方のお問い合わせ。迷惑の疑いは数えない。左のメニューの札と同じ数にする。 */
+const TICKETS = `(SELECT stage, created_at, first_replied_at, resolved_at, closed_at FROM hq_support_requests
+  UNION ALL SELECT stage, created_at, first_replied_at, resolved_at, closed_at FROM ops_inquiries WHERE spam_reason IS NULL)`;
+
 export async function dashboardAlerts(
   db: D1Database,
   input: { excludeTenantId: string; now: string; trialDeadline: string },
@@ -73,7 +77,7 @@ export async function dashboardAlerts(
                 (SELECT COUNT(*) FROM tenants t WHERE t.id <> ? AND t.status <> 'archived' AND t.plan_status = 'past_due') AS past_due,
                 (SELECT COUNT(*) FROM tenants t WHERE t.id <> ? AND t.status <> 'archived' AND t.plan_status = 'trialing'
                     AND t.trial_ends_at IS NOT NULL AND t.trial_ends_at >= ? AND t.trial_ends_at <= ?) AS trial_soon,
-                (SELECT COUNT(*) FROM hq_support_requests h WHERE h.stage = 'new') AS unanswered`)
+                (SELECT COUNT(*) FROM ${TICKETS} WHERE stage = 'new') AS unanswered`)
     .bind(input.excludeTenantId, input.excludeTenantId, input.now, input.trialDeadline)
     .first<{ past_due: number; trial_soon: number; unanswered: number }>();
   const deadlines = await db.prepare('SELECT token_expires_at FROM line_accounts WHERE archived_at IS NULL AND token_expires_at IS NOT NULL').all<{ token_expires_at: string }>();
@@ -101,7 +105,7 @@ export async function dashboardTickets(db: D1Database, input: { from: string; to
                 AVG(CASE WHEN first_replied_at IS NOT NULL AND created_at >= ? AND created_at < ?
                          THEN (julianday(first_replied_at) - julianday(created_at)) * 1440 END) AS first_reply,
                 SUM(CASE WHEN COALESCE(closed_at, resolved_at) >= ? AND COALESCE(closed_at, resolved_at) < ? THEN 1 ELSE 0 END) AS closed_n
-              FROM hq_support_requests`)
+              FROM ${TICKETS}`)
     .bind(input.from, input.to, input.from, input.to)
     .first<{ new_n: number | null; prog_n: number | null; first_reply: number | null; closed_n: number | null }>();
   return {
