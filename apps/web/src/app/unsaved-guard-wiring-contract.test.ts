@@ -454,6 +454,8 @@ const EXEMPTIONS: Record<string, string> = {
     'app/events/bookings/bookings-v8.tsx と同じ画面の★V8版（Mu8qW）。承認・キャンセル・待ち順は確認窓で確定して即時保存し、お知らせは「送る」で即時送信する。窓内の理由欄は閉じると戻る',
   'v8/friend-detail/dialogs.tsx':
     '★V8 友だち詳細の個別操作から開く2つの窓（対応状況を編集・シナリオに登録する）。入力は窓の中で、閉じると戻る',
+  'v8/friend-add/entry-rules-section.tsx':
+    '決まりを見せて、変える右の欄を開くだけ。入力は右の欄の v8/friend-add/editor.tsx（GUARDED）が持ち、別の画面へ移る時は requestUnsavedAction で確かめる',
   'v8/inflow-links/detail.tsx':
     '設定の下書きは detail-form.tsx（GUARDED）が持つ。止める・送る・削除は確認窓で確定する',
   'v8/inflow-links/detail-friends-table.tsx': '読むだけの表。行の「…」で移る前に requestUnsavedAction で detail-form.tsx の確認を通す', 'v8/inflow-links/poster-dialog.tsx': 'ポスターを作って端末へ保存するだけの窓。サーバーに保存する値は無い',

@@ -68,7 +68,7 @@ import styles from './list.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
 import { ENTRY_COMMON_NAME, ENTRY_COMMON_PATH, ENTRY_RULES_PATH, ENTRY_RUNS_PATH } from '@/lib/entry-rule-paths'
 import { ENTRY_KINDS, entryMessageText, entrySelections, ruleMessage, shownRules, useEntryRules } from '@/v8/friend-add/public/entry-rules/index'
-import { emptyValue } from '@/components/shared/empty-value';
+import { EmptyCell, emptyValue } from '@/components/shared/empty-value';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 
@@ -668,8 +668,8 @@ export default function InflowListV8({
         <span className={styles.cellSub} title="入口ごとの決まりが無い人に届きます">入口ごとの決まりが無い人に届きます</span>
       </Td>
       <Td align="right" className={styles.colFriends}><span className={styles.cellMain}>{summaryAvailable && summary ? `${formatNumber(summary.totalFriends)} 人` : emptyValue('unknown')}</span></Td>
-      <Td align="right" className={styles.colClicks}><span className={styles.cellMain}>{emptyValue('unknown')}</span></Td>
-      <Td collapseAt="narrow" className={styles.colLatest}><span className={styles.cellMain}>{emptyValue('unknown')}</span></Td>
+      <Td align="right" className={styles.colClicks}><EmptyCell /></Td>
+      <Td collapseAt="narrow" className={styles.colLatest}><EmptyCell /></Td>
       <Td className={styles.colStatus}><StatusBadge tone="success">いつも動く</StatusBadge></Td>
       <Td className={styles.colOps} data-list-action-cell>
         <div className={styles.opsBox}>
