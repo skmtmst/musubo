@@ -85,6 +85,10 @@ describe('回数券・月謝の表', () => {
     expect(follows(create, useLink) && follows(useLink, search)).toBe(true)
     const guide = screen.getByText(/回数券・月謝は、お客さまごとに入れます/).closest('[data-design-part="notice"]')!
     expect(guide.hasAttribute('data-compact')).toBe(false)
+    /* 道具の段の白い地との境目に接しないよう、案内は数の帯と同じ段で帯の前に置く。 */
+    const stats = guide.closest('[data-template-region="stats"]')!
+    expect(guide.parentElement).toBe(stats)
+    expect(follows(guide, stats.querySelector('[data-kpi-strip]')!)).toBe(true)
 
     fireEvent.click(screen.getByRole('button', { name: '日替わりランチ 11回券の操作' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: '複製' }))
