@@ -63,7 +63,7 @@ it('本人確認の窓を閉じたら、招待はせず、通信のせいでは�
   expect(screen.queryByText(/通信を確かめて/)).toBeNull()
   expect(posts()).toHaveLength(1)
 
-  // 招待の窓を閉じて開き直したら、前の失敗の文は出さない。
+  // もう一度開いた招待の窓には、失敗の文を残さない。
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'キャンセル' }))
   fireEvent.click(await screen.findByRole('button', { name: /招待する/ }))
   expect(screen.queryByText(/本人確認が済んでいないので/)).toBeNull()

@@ -6,7 +6,7 @@ import { markMailNotSent } from './mail-not-sent.js';
 export type MusuboSenderEnv = Partial<Pick<Env['Bindings'], 'EMAIL' | 'MUSUBO_NOTICE_EMAIL'>>;
 export interface MusuboMail { to: string; subject: string; body: string; html?: string; fromName?: string }
 
-/** 受け付ける前に断られた失敗。相手には届いていないので、別の道で送り直してよい。配信停止の一覧は送る口ごとで、受信箱の満杯でも載る。 */
+/** 受け付ける前に断られた失敗。相手には届いていないので、別の道で送る。配信停止の一覧は送る口ごとで、受信箱の満杯でも載る。 */
 const REFUSED = new Set([
   'E_SENDER_NOT_VERIFIED', 'E_SENDER_DOMAIN_NOT_AVAILABLE', 'E_SENDER_DOMAIN_NOT_CONFIGURED', 'E_EMAIL_SENDING_NOT_READY',
   'E_RECIPIENT_NOT_ALLOWED', 'E_RECIPIENT_PLAN_RESTRICTED', 'E_ACCOUNT_SUSPENDED', 'E_RATE_LIMIT_EXCEEDED', 'E_DAILY_LIMIT_EXCEEDED',
@@ -15,7 +15,7 @@ const REFUSED = new Set([
 
 /**
  * musubo のお知らせを、musubo.jp の差出人で送る。送れたら true。
- * false の時は、呼び出し側が今までの道（然-NEN- と共有のサーバー）で送る：設定が無い環境・然-NEN- の件名・受け付ける前に断られた時。
+ * false の時は、呼び出し側が然-NEN- と共有のサーバーで送る：設定が無い環境・然-NEN- の件名・受け付ける前に断られた時。
  * 届いたか分からない失敗は、そのまま投げる。別の道で送ると2通届くため。
  */
 export async function sendFromMusubo(env: MusuboSenderEnv, mail: MusuboMail): Promise<boolean> {
