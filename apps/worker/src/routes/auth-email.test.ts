@@ -322,6 +322,21 @@ describe('メール＋パスワードのログイン', () => {
     expect((await call('POST','/api/auth/password/login',{email:'changed@example.test',password:'Abcdefg1'})).status).toBe(200);
   });
 
+  it('再設定の照合後にメールが変わっても、最後の書き込みで止める', async () => {
+    await seedOwner();
+    await call('POST','/api/auth/password/forgot',{email:'owner@example.com',turnstileToken:'tok'});
+    const token=lastMailToken();
+    const original=testDb.db.prepare.bind(testDb.db);
+    const spy=vi.spyOn(testDb.db,'prepare').mockImplementation(sql=>{
+      if(sql.includes('UPDATE staff_members SET password_hash=?')) testDb.raw.exec("UPDATE staff_members SET email='changed@example.test'");
+      return original(sql);
+    });
+    try {
+      expect((await call('POST','/api/auth/password/reset',{token,password:'NewPassword99!'})).status).toBe(404);
+    } finally { spy.mockRestore() }
+    expect((await call('POST','/api/auth/password/login',{email:'changed@example.test',password:'Abcdefg1'})).status).toBe(200);
+  });
+
   it('正しい組み合わせでセッションが出る。大文字小文字は区別しない', async () => {
     await seedOwner();
     const res = await call('POST', '/api/auth/password/login', { email: 'OWNER@example.com', password: 'Abcdefg1' });

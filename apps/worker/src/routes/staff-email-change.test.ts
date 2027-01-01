@@ -233,8 +233,11 @@ describe('管理者のメール変更と知らせの確認', () => {
     expect(testDb.raw.prepare('SELECT count(*) n FROM notifications').get()).toEqual({n:2});
     const member=testDb.raw.prepare("SELECT * FROM staff_members WHERE id='member-1'").get();
     expect(recipientPreview(member as never,['email']).emailUnavailableReason).toBe('メールが未確認のため届きません');
+    const version=(testDb.raw.prepare("SELECT policy_version n FROM staff_members WHERE id='member-1'").get() as {n:number}).n;
     const token=(mail.sendStaffEmailChangeConfirmEmail.mock.calls[0][1] as {confirmUrl:string}).confirmUrl.split('#token=')[1];
     expect((await app().request('/api/staff/email-change/confirm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})},bindings())).status).toBe(200);
+    expect(testDb.raw.prepare("SELECT policy_version n FROM staff_members WHERE id='member-1'").get()).toEqual({n:version+1});
+    expect((await app().request('/api/staff/member-1',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'対象',expectedPolicyVersion:version})},bindings())).status).toBe(409);
     await notices('after');
     expect(noticeMail).toHaveBeenCalledTimes(2);
   });

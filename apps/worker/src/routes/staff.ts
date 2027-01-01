@@ -1162,9 +1162,10 @@ staff.post('/api/staff/email-change/confirm', inputJsonBoundary({"token":["strin
     const oldEmail = member.email;
     // Recheck the token in the write: a newer change/resend must invalidate even an in-flight old confirmation.
     const confirmed = await c.env.DB.prepare(`UPDATE staff_members SET email=?, email_verified_at=?,
-      email_change_new=NULL, email_change_token_hash=NULL, email_change_expires_at=NULL
+      email_change_new=NULL, email_change_token_hash=NULL, email_change_expires_at=NULL,
+      policy_version=policy_version+1, updated_at=?
       WHERE id=? AND email_change_token_hash=? AND email_change_new=? AND email_change_expires_at=?`)
-      .bind(nextEmail, new Date().toISOString(), member.id, member.email_change_token_hash,
+      .bind(nextEmail, new Date().toISOString(), new Date().toISOString(), member.id, member.email_change_token_hash,
         nextEmail, member.email_change_expires_at).run();
     if (confirmed.meta.changes !== 1) return c.json({success:false, error:'確認リンクが更新されています。新しいメールのリンクを開いてください。'},410);
     if (oldEmail && oldEmail.toLowerCase() !== nextEmail) {

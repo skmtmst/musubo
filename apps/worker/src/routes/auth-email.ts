@@ -570,11 +570,12 @@ authEmail.post('/api/auth/password/reset', inputJsonBoundary(), async (c) => {
     return c.json({ success: false, error: TOKEN_STATE_MESSAGE.used, code: 'used' }, 410);
   }
   const now = toJstString(new Date());
-  await updateStaffMember(c.env.DB, staff.id, {
-    password_hash: await hashPassword(password),
-    password_updated_at: now,
-    email_verified_at: staff.email_verified_at ?? now,
-  });
+  const changed = await c.env.DB.prepare(`UPDATE staff_members SET password_hash=?, password_updated_at=?,
+    email_verified_at=COALESCE(email_verified_at,?), policy_version=policy_version+1, updated_at=?
+    WHERE id=? AND lower(trim(email))=? AND is_active=1
+    AND (email_verified_at IS NOT NULL OR email_change_new IS NULL)`)
+    .bind(await hashPassword(password),now,now,now,staff.id,row!.email.trim().toLowerCase()).run();
+  if (changed.meta.changes !== 1) return c.json({success:false, error:TOKEN_STATE_MESSAGE.invalid, code:'invalid'},404);
   await revokeStaffAuthentication(c.env.DB, staff.id);
   return c.json({ success: true, data: { email: row!.email } });
 });
