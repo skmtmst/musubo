@@ -35,9 +35,9 @@ it('印の結果が欠けている応答も成功と見せず、読み直して�
   fireEvent.click(screen.getByRole('button', { name: '読み直す' }))
   expect(await screen.findByRole('button', { name: '取り消す' })).toBeTruthy()
 })
-it('空いた時間に別の予約が入っていて戻せない時は、理由と次にする事を出す', async () => {
+it.each(['slot_not_available', 'slot_conflict'])('空いた時間に別の予約が入っていて戻せない時（%s）は、理由と次にする事を出す', async (code) => {
   fixture.getToday.mockImplementation(async () => ({ bookings: [{ id: row.id, visit_mark: { kind: 'no_show', late_minutes: null } }] }))
-  vi.mocked((await import('@/lib/api')).bookingApi.deleteVisitMark).mockRejectedValueOnce(new ApiError(409, 'x', 'slot_not_available'))
+  vi.mocked((await import('@/lib/api')).bookingApi.deleteVisitMark).mockRejectedValueOnce(new ApiError(409, 'x', code))
   render(<View />)
   fireEvent.click(await screen.findByRole('button', { name: '取り消す' }))
   expect(await screen.findByText(/この時間に別の予約が入っているので、取り消せません/)).toBeTruthy()

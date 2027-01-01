@@ -47,6 +47,23 @@ describe('印の取り消しと、空いた時間に入った予約', () => {
     await visit('b', 'POST', 'no_show'); row('y', '06:00', '07:00'); expect((await visit('b', 'DELETE')).status).toBe(409);
     db.raw.exec("DELETE FROM bookings WHERE id IN('x','y')"); row('z', '06:00', '07:00', { menu: 'n' }); expect((await visit('b', 'DELETE')).status).toBe(409);
   });
+  it('キャンセル待ちの仮押さえは1件として数える', async () => {
+    // 仮押さえの期限はDBの今の時刻で決まるので、先の日付で作る。
+    const mark = () => db.raw.exec("UPDATE bookings SET status='no_show' WHERE id='b'; INSERT INTO booking_visit_marks(id,booking_id,line_account_id,kind,marked_at) VALUES('k','b','a','no_show','2099-10-05T05:10:00Z')");
+    const hold = (id: string) => db.raw.prepare(`INSERT INTO booking_waitlist(id,line_account_id,staff_id,menu_id,starts_at,block_ends_at,friend_id,identity_key,status,invited_at,hold_expires_at)
+      VALUES(?,'a','s','m','2099-10-05T05:00:00.000Z','2099-10-05T07:00:00.000Z','f',?,'invited','2099-10-05T05:00:00Z','2099-10-06T00:00:00Z')`).run(id, id);
+    db.raw.exec("UPDATE menus SET concurrent_capacity=2 WHERE id='m'; UPDATE bookings SET starts_at='2099-10-05T05:00:00.000Z',ends_at='2099-10-05T07:00:00.000Z',block_ends_at='2099-10-05T07:00:00.000Z' WHERE id='b'");
+    mark(); hold('w1'); expect((await visit('b', 'DELETE')).status).toBe(200);
+    mark(); hold('w2'); expect(await visit('b', 'DELETE')).toEqual({ status: 409, body: { error: 'slot_not_available' } }); expect(statusOf('b')).toBe('no_show');
+  });
+  it('備品は、ほかの予約と取り合う時だけ断る。使わない設定に変えただけなら戻せる', async () => {
+    db.raw.exec("INSERT INTO booking_resources(id,line_account_id,name,resource_type,capacity) VALUES('r','a','個室','room',1)");
+    const use = (id: string) => db.raw.prepare("INSERT OR IGNORE INTO booking_resource_consumptions(booking_id,line_account_id,resource_id,quantity,snapshot_source) VALUES(?,'a','r',1,'booking')").run(id);
+    use('b'); await visit('b', 'POST', 'no_show'); row('x', '06:00', '08:00', { staff: 't' }); use('x');
+    expect(await visit('b', 'DELETE')).toEqual({ status: 409, body: { error: 'slot_not_available' } });
+    db.raw.exec("UPDATE bookings SET status='cancelled' WHERE id='x'; UPDATE booking_resources SET is_active=0");
+    expect((await visit('b', 'DELETE')).status).toBe(200);
+  });
   it('終わった時間の予約は、まちがえた印を後から直せる', async () => {
     await visit('b', 'POST', 'no_show'); row('x', '06:00', '07:00'); vi.setSystemTime(new Date(`${day}T07:00:00Z`)); expect((await visit('b', 'DELETE')).status).toBe(200);
   });

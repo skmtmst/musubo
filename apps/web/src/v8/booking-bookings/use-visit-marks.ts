@@ -46,7 +46,7 @@ export function usePeopleVisitMarks(accountId: string | null, date: string, enab
       setSeq(value => value + 1)
       notifyToast(kind === 'visited' ? '来店しました' : kind === 'late' ? `${lateMinutes}分遅れにしました` : kind === 'no_show' ? '来なかったにしました' : '印を取り消しました')
     } catch (caught) {
-      if (caught instanceof ApiError && caught.code === 'slot_not_available') {
+      if (caught instanceof ApiError && (caught.code === 'slot_not_available' || caught.code === 'slot_conflict')) {
         if (mounted.current && current.current === key) notifyToast('この時間に別の予約が入っているので、取り消せません。先に、別の予約の時間か担当を変えてください。', { tone: 'error' })
         return
       }
