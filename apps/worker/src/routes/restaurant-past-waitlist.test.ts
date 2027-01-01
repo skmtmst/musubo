@@ -29,9 +29,9 @@ beforeEach(() => {
     INSERT INTO rt_stores(id,organization_id,line_account_id,name,code) VALUES('store','org','account','店','S');
     INSERT INTO rt_tables(id,store_id,code,label,seat_type,min_capacity,max_capacity) VALUES('table','store','T','卓','table',1,4);
     INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status,table_id)
-      VALUES('reservation','store','phone','客',2,'2027-01-01T01:00:00Z','2027-01-01T02:00:00Z','confirmed','table');
+      VALUES('reservation','store','phone','客',2,'2099-01-01T01:00:00Z','2099-01-01T02:00:00Z','confirmed','table');
     INSERT INTO rt_seat_waitlist(id,store_id,starts_at,ends_at,guest_count,customer_name,identity_key)
-      VALUES('waiting','store','2027-01-01T01:00:00Z','2027-01-01T02:00:00Z',2,'待ちの見本','waiting');`);
+      VALUES('waiting','store','2099-01-01T01:00:00Z','2099-01-01T02:00:00Z',2,'待ちの見本','waiting');`);
   calls.process.mockClear(); calls.promote.mockClear();
 });
 afterEach(() => { fixture.raw.close(); vi.unstubAllGlobals(); });
@@ -86,7 +86,7 @@ it('別スタイルへの変更後は、既存予約の変更でも待機者を�
 it('別スタイルでも既存予約1件を除く空き照会は許可し、新規用の照会は許可しない', async () => {
   expect((await select('restaurant',0)).status).toBe(200);
   expect((await select('standard',1)).status).toBe(200);
-  const path='/api/restaurant-test/availability?account_id=account&storeId=store&startsAt=2027-01-01T01:00:00Z&endsAt=2027-01-01T02:00:00Z&guestCount=2';
+  const path='/api/restaurant-test/availability?account_id=account&storeId=store&startsAt=2099-01-01T01:00:00Z&endsAt=2099-01-01T02:00:00Z&guestCount=2';
   const read=(suffix:string) => app().request(path+suffix,{}, {DB:fixture.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings']);
   expect((await read('')).status).toBe(404);
   expect((await read('&excludeReservationId=')).status).toBe(404);
