@@ -65,7 +65,7 @@ it.each(['2階','テラス'])('名前だけで「%s」を独立したタブと�
  expect(within(dialog).queryByRole('button',{name:'階'})).toBeNull()
  expect(within(dialog).queryByRole('button',{name:'エリア'})).toBeNull()
  expect(within(dialog).queryByRole('combobox')).toBeNull()
- fireEvent.change(within(dialog).getByRole('textbox',{name:'階・エリアの名前 必須'}),{target:{value:`  ${name}  `}})
+ fireEvent.change(within(dialog).getByRole('textbox',{name:'階・エリアの名前'}),{target:{value:`  ${name}  `}})
  fireEvent.click(within(dialog).getByRole('button',{name:'階・エリアを追加'}))
  await waitFor(()=>expect(api.createFloor).toHaveBeenCalledWith('a','s',name,'floor',null))
  expect(await screen.findByRole('tab',{name})).toBeTruthy()
@@ -81,7 +81,7 @@ it('空欄では送信せず、追加失敗は窓内に理由と入力を残し�
  fireEvent.click(submit)
  expect(api.createFloor).not.toHaveBeenCalled()
  expect(within(dialog).getByText('階・エリアの名前を入れてください。')).toBeTruthy()
- const input=within(dialog).getByRole('textbox',{name:'階・エリアの名前 必須'}) as HTMLInputElement
+ const input=within(dialog).getByRole('textbox',{name:'階・エリアの名前'}) as HTMLInputElement
  fireEvent.change(input,{target:{value:'テラス'}})
  fireEvent.click(submit)
  expect(await within(dialog).findByText('階・エリアを追加できませんでした。名前と権限を確認してください。')).toBeTruthy()
