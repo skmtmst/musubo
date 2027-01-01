@@ -12,6 +12,7 @@ import { ListToolbarSearchSlot } from '@/components/shared/list-toolbar'
 import Notice from '@/components/shared/notice'
 import ReservationBoard from '@/components/shared/reservation-board'
 import { SaveErrorScope } from '@/components/shared/save-form-errors'
+import { notifyToast } from '@/components/shared/toast'
 import { allBoardPages, reservationBoardApi } from '@/lib/api/helpers/reservation-board'
 import { formatDate, formatNumber } from '@/lib/format'
 import { jstDayStartIso } from '@/lib/jst-datetime'
@@ -142,7 +143,8 @@ export function RestaurantTimeTableBoard({
   /* 0時をまたぐ日だけ読む、翌日の明け方までの予約。押した時の詳細・来店の操作も当日と同じに扱う。 */
   const night = useOvernightRows({ accountId, storeId, date, rows: dayRows, refreshKey: dayState })
   const nightRows = denied ? NO_ROWS : night.rows
-  const findRow = (id: string) => dayRows.find((r) => r.id === id) ?? nightRows.find((r) => r.id === id)
+  /* 前回の予約にはアレルギーや連絡先を残していないので、詳しい内容は最新を読んだ予約だけで開く。 */
+  const findFreshRow = (id: string) => (denied || !hasFreshRows ? undefined : dayRows.find((r) => r.id === id)) ?? nightRows.find((r) => r.id === id)
 
   const liveRows = useMemo(
     () => dayRows.filter((item) => !INACTIVE_STATUSES.includes(item.status)),
@@ -218,7 +220,7 @@ export function RestaurantTimeTableBoard({
   }
   const writable = canWrite && storeReady
   const detail = useReservationDetail({
-    accountId, scope: baseScope, findRow, tables, courses, busy, canWrite: writable,
+    accountId, scope: baseScope, findRow: findFreshRow, tables, courses, busy, canWrite: writable,
     onChanged: reload, onCancelReservation, onEditReservation,
   })
 
@@ -306,7 +308,10 @@ export function RestaurantTimeTableBoard({
           }
           canWrite={writable}
           busy={isBusy}
-          onOpen={detail.open}
+          onOpen={(id) => {
+            detail.open(id)
+            if (!findFreshRow(id)) notifyToast('予約の最新を確認しています。読み終わると詳しい内容を開きます。')
+          }}
           onSlot={writable ? (tableId, startsAt) => onSlot(tableId, hm(startsAt)) : undefined}
           loadFreeTables={async(entry)=>{if(!accountId)throw new Error('アカウント未取得');const result=await restaurantTestApi.seatAvailability(accountId,{storeId:entry.scopeId,startsAt:entry.startsAt,endsAt:entry.endsAt,guestCount:entry.guestCount,excludeReservationId:entry.id});return result.data.tables}}
           onMove={

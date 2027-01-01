@@ -31,10 +31,10 @@ import { readDeviceSnapshot, writeDeviceSnapshot } from '@/lib/device-read-snaps
 import { denyPreviousView, isPreviousViewDenied, isViewDenied, usePreviousViewDenied } from '@/lib/previous-view-denied'
 import { readPreviousViewOwner, usePreviousViewOwner } from '@/lib/previous-view-owner'
 import { staffIdentityGeneration } from '@/lib/staff-identity-state'
+import { slimStoreTodaySnapshot, type StoreTodaySnapshot } from './store-today-snapshot'
 
 /** 前回の表示をこの端末に残す時間（ダッシュボードと同じ12時間）。 */
 const STORE_TODAY_SNAPSHOT_MAX_AGE = 12 * 60 * 60 * 1000
-type StoreTodaySnapshot = { snapshot: RestaurantSnapshot; storeId: string; today: RestaurantReservation[] | null; rotation: RestaurantRotation | null; media: StoreMedium[] | null; closeTasks: RestaurantChannelCloseTask[] | null; hours: RestaurantOpeningDay[] | null }
 /** 前回の表示の鍵。予約のお名前を含むので、本人と権限が同じ時だけ読めるように分ける。 */
 export function storeTodaySnapshotKey(accountId: string, owner: string, day: string): string {
   return `store-today:${accountId}|${owner}|${day}`
@@ -266,7 +266,7 @@ export function useStoreToday(accountId: string | null): StoreToday {
       setError(null); setUpdatedAt(new Date())
       const shownSnapshot = latest.current.snapshot
       const reader = readPreviousViewOwner()
-      if (shownSnapshot && reader && !isPreviousViewDenied(accountId) && session === staffIdentityGeneration()) writeDeviceSnapshot<StoreTodaySnapshot>(storeTodaySnapshotKey(accountId, reader, day), { snapshot: shownSnapshot, storeId, today: reservations.data.reservations, rotation, media, closeTasks: tasks.data, hours: latest.current.hours })
+      if (shownSnapshot && reader && !isPreviousViewDenied(accountId) && session === staffIdentityGeneration()) writeDeviceSnapshot<StoreTodaySnapshot>(storeTodaySnapshotKey(accountId, reader, day), slimStoreTodaySnapshot({ snapshot: shownSnapshot, storeId, today: reservations.data.reservations, rotation, media, closeTasks: tasks.data, hours: latest.current.hours }))
     } catch (caught) {
       if (generation !== scope.current.generation || request !== storeRequest.current) return
       // どれかを見る権限が無いと分かったら、まとめて読んだ物と控えの両方を消す。
@@ -287,12 +287,14 @@ export function useStoreToday(accountId: string | null): StoreToday {
 
   // 前回の表示（この端末に12時間）。同じ本人・同じ権限の物だけを、最新の店舗の確認と今日の予約が届くまでの間だけ出す。
   const owner = usePreviousViewOwner()
+  // 最新を読めた後に店の確認からやり直す時は、入場時の控えではなく、読めた時に残した控えを読み直す。
+  const unread = updatedAt === null
   const previousRead = useMemo(() => {
-    if (!accountId || !owner) return null
+    if (!accountId || !owner || !unread) return null
     const day = toYmd(new Date())
     const stored = readDeviceSnapshot<StoreTodaySnapshot>(storeTodaySnapshotKey(accountId, owner, day), STORE_TODAY_SNAPSHOT_MAX_AGE)
     return stored ? { ...stored, day } : null
-  }, [accountId, owner])
+  }, [accountId, owner, unread])
   const previousDenied = usePreviousViewDenied(accountId)
   const previous = previousRead?.value ?? null
 

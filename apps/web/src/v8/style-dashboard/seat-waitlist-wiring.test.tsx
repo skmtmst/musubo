@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /* 業種ダッシュボード本体のつなぎ：席のキャンセル待ちは、飲食・書ける人・店が決まった時だけその店を読む。 */
 import React from 'react'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { StaffMember, StyleSchedule, StyleSnapshot } from '@line-crm/shared'
 import { jstDate } from '@/lib/jst-datetime'
@@ -10,7 +10,7 @@ import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity
 const state = vi.hoisted(() => ({ account: 'a', role: 'admin' as string | null, get: vi.fn(), summary: vi.fn(), schedule: vi.fn(), warnings: vi.fn(), items: vi.fn(), listSeatWaitlist: vi.fn(), cancelSeatWaitlist: vi.fn() }))
 type Store = { id: string; name: string; line_account_id: string }
 type Snapshot = { stores: Store[] }
-const storeState = vi.hoisted(() => ({ store: null as Store | null, snapshot: null as Snapshot | null, tableDefinition: undefined as { accountId: string; snapshot: Snapshot } | undefined, loading: true, error: null as Error | null, dayReservations: null as unknown, confirmedStoreId: '', dayReservationsFailed: false }))
+const storeState = vi.hoisted(() => ({ store: null as Store | null, snapshot: null as Snapshot | null, tableDefinition: undefined as { accountId: string; snapshot: Snapshot } | undefined, loading: true, error: null as Error | null, dayReservations: null as unknown, confirmedStoreId: '', dayReservationsFailed: false, settled: undefined as boolean | undefined, reload: async () => {} }))
 vi.mock('@/v8/onboarding/public/use-first-run/index', () => ({ useFirstRun: () => ({ status: 'ready', steps: [], firstRun: null, starter: null, error: null, reload: vi.fn(), watchExpired: false, rewatch: vi.fn() }) }))
 vi.mock('@/v8/onboarding/public/style-setup-progress/index', () => ({ useStyleSetupProgress: (_id: string, style: string) => ({ progress: { style, steps: {}, notices: undefined }, reload: vi.fn() }) }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }))
@@ -49,7 +49,7 @@ function setStyle(style: 'restaurant' | 'salon') {
 beforeEach(() => {
   vi.clearAllMocks()
   for (const id of ['a', 'b']) localStorage.setItem(firstRunPopupDismissedKey(id), '1')
-  storeState.store = null; storeState.snapshot = null; storeState.tableDefinition = undefined; storeState.loading = true; storeState.error = null; storeState.dayReservations = null; storeState.dayReservationsFailed = false; storeState.confirmedStoreId = ''
+  storeState.store = null; storeState.snapshot = null; storeState.tableDefinition = undefined; storeState.loading = true; storeState.error = null; storeState.dayReservations = null; storeState.dayReservationsFailed = false; storeState.confirmedStoreId = ''; storeState.settled = undefined
   state.role = 'admin'
   state.account = 'a'
   setStyle('restaurant')
@@ -169,5 +169,86 @@ it('前回の数字は、選んでいる店が控えの店と同じと確かめ�
     expect(number()).toBe(shown)
     view.unmount()
   }
+  forgetStaffIdentity()
+})
+
+const TWO_STORES: Record<string, number> = { 'store-a': 111, 'store-b': 222, '': 333 }
+const shows = (value: number) => document.body.textContent?.includes(String(value)) ?? false
+const saved = () => Object.entries(localStorage).filter(([key]) => key.includes('dashboard:a|')).map(([, value]) => String(value))
+/** 同じアカウントに2つの店がある口。店を指定しないと両方の合計を返す。 */
+function twoStores() {
+  state.summary.mockImplementation((_account: string, query: { store_id?: string }) => Promise.resolve({ data: { ...snapshotOf('restaurant'), metrics: { bookings: metric(TWO_STORES[query.store_id ?? '']) } } }))
+}
+const me = (id: string) => rememberStaffIdentity({ id, role: 'admin', permissionKeys: [] } as unknown as StaffMember)
+
+it('同じアカウントに2つの店がある時、数字と予定は確かめた店を指定して読み、その店の控えに残す', async () => {
+  me('two-stores'); twoStores(); storeState.confirmedStoreId = 'store-b'
+  const view = render(<StyleDashboard style="restaurant" />)
+  await waitFor(() => expect(shows(222)).toBe(true))
+  for (const read of [state.summary, state.schedule]) expect(read.mock.calls.map(([, query]) => query.store_id)).toEqual(['store-b'])
+  expect(saved()).toHaveLength(1)
+  expect(JSON.parse(saved()[0]!).value).toMatchObject({ storeId: 'store-b', summary: { metrics: { bookings: { value: 222 } } } })
+  // 店を切り替えたら、読み終わるまで前の店の数字を出さない。
+  let answer!: (value: unknown) => void
+  state.summary.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+  storeState.confirmedStoreId = 'store-a'
+  view.rerender(<StyleDashboard style="restaurant" />)
+  expect(shows(222)).toBe(false)
+  await act(async () => answer({ data: { ...snapshotOf('restaurant'), metrics: { bookings: metric(111) } } }))
+  expect(shows(111)).toBe(true)
+  expect(state.summary.mock.lastCall![1].store_id).toBe('store-a')
+  forgetStaffIdentity()
+})
+
+it('店が後から決まる時は、決まるまで読まない。決まらずに読んだ数字は控えに残さず、決まったら店を指定して読み直す', async () => {
+  me('late-store'); twoStores(); storeState.settled = false
+  const view = render(<StyleDashboard style="restaurant" />)
+  await act(async () => {})
+  expect(state.summary).not.toHaveBeenCalled()
+  storeState.settled = true
+  view.rerender(<StyleDashboard style="restaurant" />)
+  await waitFor(() => expect(shows(333)).toBe(true))
+  expect(saved()).toEqual([])
+  storeState.confirmedStoreId = 'store-b'
+  view.rerender(<StyleDashboard style="restaurant" />)
+  await waitFor(() => expect(shows(222)).toBe(true))
+  expect(shows(333)).toBe(false)
+  expect(JSON.parse(saved()[0]!).value).toMatchObject({ storeId: 'store-b', summary: { metrics: { bookings: { value: 222 } } } })
+  forgetStaffIdentity()
+})
+
+it.each(['summary', 'schedule'] as const)('最新を読めた後に %s の読み直しが失敗したら、入場時の控えへ戻さず、直前の数字を時刻と失敗の表示つきで残す', async (name) => {
+  me(`keep-latest-${name}`); storeState.confirmedStoreId = 'store-b'
+  const answer = (value: number) => ({ data: { ...snapshotOf('restaurant'), metrics: { bookings: metric(value) } } })
+  state.summary.mockResolvedValue(answer(987))
+  const first = render(<StyleDashboard style="restaurant" />)
+  await waitFor(() => expect(shows(987)).toBe(true))
+  first.unmount()
+  state.summary.mockResolvedValue(answer(654))
+  const view = render(<StyleDashboard style="restaurant" />)
+  expect(shows(987)).toBe(true)
+  await waitFor(() => expect(shows(654)).toBe(true))
+  // 店の確かめ直しに失敗している間も、読む店と表示は変えない。
+  storeState.confirmedStoreId = ''; storeState.error = new Error('offline')
+  view.rerender(<StyleDashboard style="restaurant" />)
+  expect(shows(654)).toBe(true)
+  state[name].mockRejectedValue(new Error('offline'))
+  fireEvent.click(screen.getByRole('button', { name: '読み直す' }))
+  await waitFor(() => expect(document.querySelector('[data-dashboard-previous="failed"]')?.textContent ?? '').toMatch(/^前回 \d{1,2}:\d{2} の表示（読み直せませんでした）$/))
+  expect(shows(654)).toBe(true)
+  expect(shows(987)).toBe(false)
+  expect(state[name].mock.lastCall![1].store_id).toBe('store-b')
+  forgetStaffIdentity()
+})
+
+it('数字の控えに、アレルギーの品目や面談の URL などの使わない項目を残さない', async () => {
+  me('slim'); storeState.confirmedStoreId = 'store-a'
+  const booking = { id: 'b1', version: 1, updatedAt: null, kind: 'restaurant', friendId: null, personKey: 'phone:09000000000', name: '見本 山田', startsAt: '2026-10-30T10:00:00Z', endsAt: '2026-10-30T11:00:00Z', requestedAt: '2026-10-30T01:00:00Z', status: 'confirmed', staffId: null, menuId: null, storeId: 'store-a', slotId: null, partySize: 2, price: 0, visited: false, attendance: null, held: false, meetingMode: null, meetingUrl: 'https://example.invalid/meet', location: null, outcome: null, source: 'line', entryPoint: null, refCode: null, designation: null, cancelledAt: null, confirmedResponse: null, participationMode: null }
+  state.summary.mockResolvedValue({ data: { ...snapshotOf('restaurant'), items: [booking], newBookings: [booking], sidebar: { today: jstDate(), attention: [{ id: 'b1', name: '見本 山田', friendId: null, startsAt: booking.startsAt, allergy: 'えび', allergenOverlap: ['かに'], anniversary: false, noShowHistory: true }], waitlist: [], noNextBooking: [] } } })
+  state.schedule.mockResolvedValue({ data: { ...scheduleOf('restaurant'), entries: [{ id: 'restaurant:b1', kind: 'restaurant', columnIds: [], startsAt: booking.startsAt, endsAt: booking.endsAt, title: '席のみ', booking }] } })
+  render(<StyleDashboard style="restaurant" />)
+  await waitFor(() => expect(saved()).toHaveLength(1))
+  expect(saved()[0]).toContain('見本 山田')
+  for (const secret of ['えび', 'かに', '09000000000', 'example.invalid']) expect(saved()[0]).not.toContain(secret)
   forgetStaffIdentity()
 })

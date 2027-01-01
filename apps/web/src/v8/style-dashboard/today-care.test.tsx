@@ -89,7 +89,9 @@ describe('読めない・確認中', () => {
     expect(textOf(failed)).toBe('アレルギーの最新を確認できません・12:00 時点：アレルギー 2件（見本 山田さま・見本 佐藤さま）')
     expect(bodyOf(failed).textContent).toContain('表示は 12:00 の内容です。')
     const updating = sourceOf(null, { dayReservations: day(ROWS, { previous: true }) })
-    expect(textOf(updating)).toMatch(/^アレルギーの最新を確認しています・12:00 時点：/)
+    // 端末に残した前回の予約は、アレルギーを持たないので数えない。
+    expect(textOf(updating)).toBe('アレルギーの最新を確認しています')
+    expect(bodyOf(updating).textContent).toBe('アレルギーの最新を確認しています。')
     cleanup()
     for (const source of [sourceOf([ROWS[2]], { dayReservationsFailed: true }), sourceOf(null, { dayReservations: day([ROWS[2]], { previous: true }) })]) { never(textOf(source)); never(bodyOf(source).textContent ?? ''); cleanup() }
   })

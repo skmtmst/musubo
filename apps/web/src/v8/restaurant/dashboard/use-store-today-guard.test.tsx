@@ -217,6 +217,32 @@ describe('useStoreToday アカウント切替時の旧店舗データ破棄と�
       empty(offline.result.current)
     })
 
+    it('控えに、アレルギーの品目・電話番号・要望・店内メモ・担当者の連絡先を残さない', async () => {
+      fx.snapshot.mockResolvedValue({ data: {
+        stores: [{ id: 'store-a', line_account_id: 'acc-a', status: 'active', name: 'A店', reservation_token: 'token-x' }, { id: 'store-b', line_account_id: 'acc-b', status: 'active', name: 'B店' }],
+        tables: [{ id: 't1', store_id: 'store-a', code: 'T1' }], menuItems: [{ id: 'm1', store_id: 'store-a', name: 'コースA', allergens_json: '["かに"]' }],
+        memberships: [{ id: 'p1', store_id: 'store-a', email: 'person@example.invalid' }],
+      } })
+      fx.reservationsDay.mockResolvedValue({ data: { reservations: [{ id: 'res-a', store_id: 'store-a', customer_name: 'A顧客', allergy_note: 'えび', allergies: [{ kind: 'option', value: 'そば' }], allergyState: 'present', friend_allergy: '落花生', course_allergens_json: '["卵"]', allergenOverlap: ['小麦'], dining_snapshot_json: '{"allergy":"乳"}', customer_phone: '09000000000', note: '要望の文', staff_memo: '店内の文' }] } })
+      await openedBefore('slim-store')
+      const raw = Object.entries(localStorage).filter(([key]) => key.includes('store-today:')).map(([, value]) => String(value)).join('')
+      for (const kept of ['A顧客', 'T1', 'コースA']) expect(raw).toContain(kept)
+      for (const secret of ['えび', 'そば', 'present', '落花生', '卵', '小麦', '乳', 'かに', '09000000000', '要望の文', '店内の文', 'person@example.invalid', 'token-x', 'B店']) expect(raw).not.toContain(secret)
+    })
+
+    it('最新を読めた後に店の確認からやり直しても、入場時の古い控えへ戻さない', async () => {
+      await openedBefore('no-rollback')
+      fx.reservationsDay.mockResolvedValue({ data: { reservations: [{ id: 'res-new' }] } })
+      const view = renderHook(() => useStoreToday('acc-a'))
+      await waitFor(() => expect(view.result.current.today).toMatchObject([{ id: 'res-new' }]))
+      fx.snapshot.mockRejectedValueOnce(new Error('offline'))
+      await act(async () => { await view.result.current.reload() })
+      fx.snapshot.mockReturnValue(new Promise(() => {}))
+      await act(async () => { void view.result.current.reload() })
+      expect(view.result.current.showingPrevious).toBe(true)
+      expect(view.result.current.today).toMatchObject([{ id: 'res-new' }])
+    })
+
     it.each(['reservationsDay', 'channelCloseTasks', 'mediaLinks', 'snapshot', 'storeContext'] as const)('%s が 403 なら控えを隠して捨て、次に開いても出さない', async (name) => {
       await openedBefore(`denied-${name}`)
       fx[name].mockRejectedValue(new ApiError(403, '権限がありません'))

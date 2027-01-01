@@ -19,7 +19,7 @@ import { formatDate, formatNumber } from '@/lib/format'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
 import { useStaffRole } from '@/lib/staff-role'
 import { canEditRestaurantReservations } from '@/lib/restaurant-reservation-access'
-import type { RestaurantClosureKind,RestaurantFloor,StyleCard,StyleSchedule,StyleSnapshot } from '@line-crm/shared'
+import type { RestaurantClosureKind,RestaurantFloor,StyleCard,StyleSnapshot } from '@line-crm/shared'
 import { usePathname,useRouter,useSearchParams } from 'next/navigation'
 import { useCallback,useEffect,useMemo,useRef,useState,type SetStateAction } from 'react'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
@@ -28,6 +28,7 @@ import { useStoreToday } from '@/v8/restaurant/dashboard/public/use-store-today/
 import { useFutureVisitConfirm } from '@/v8/restaurant-reservations/public/future-visit-confirm/index'
 import { ANALYTICS_TAB_IDS,analyticsWindow,toAnalytics,toLayout,toToday } from './adapter'
 import { STYLE_CONFIG,rangeFromParam,tabFromParam,viewFromParam,type DashboardView } from './config'
+import { slimDashboardSnapshot,type DashboardSnapshot } from './dashboard-snapshot'
 import { jstToday } from './date-range'
 import { attendanceTargets, lessonRosterMembers, loadLessonBookings } from './lesson-roster-data'
 import type { IndustryStyle,StyleAlertAction,StyleAnalytics,StyleClosureInput,StyleLayout,StyleRoster,StyleRow,StyleToday } from './model'
@@ -38,10 +39,8 @@ import { restaurantAlert,restaurantToday } from './restaurant-today'
 const VIEW_STORAGE_PREFIX = 'lh_style_dashboard_view:'
 /** 前回の表示をこの端末に残す時間（Masato 12/20 決定A：12時間）。 */
 export const DASHBOARD_SNAPSHOT_MAX_AGE = 12 * 60 * 60 * 1000
-/** storeId は飲食だけ。控えを残した時に選んでいた店。 */
-type DashboardSnapshot = { summary: StyleSnapshot; schedule: StyleSchedule; storeId?: string }
-/** 読めた集計のうち、まだ控えに残していない物。 */
-type Unsaved = { scope: string; session: number; storeId: string; summary: StyleSnapshot; schedule: StyleSchedule }
+/** 読めた数字と予定。session は読んだ時の本人、at は読めた時刻、stale は後の読み直しに失敗した印。 */
+type DashboardRead = { scope: string; value: StyleToday; snapshot?: StyleSnapshot; session: number; at: number; stale: boolean }
 /** 端末に残す前回の表示の鍵。アカウントと本人（権限を含む）ごとに分け、切り替えたら他の分を捨てる。 */
 export function dashboardSnapshotKey(accountId: string, owner: string, scope: string): string {
   return `dashboard:${accountId}|${owner}|${scope}`
@@ -107,16 +106,30 @@ export function useStyleDashboard(style: IndustryStyle) {
   const [staff, setStaff] = useState('all')
   const [compare, setCompare] = useState(COMPARE[0].value)
   const [search, setSearch] = useState('')
-  const scope = JSON.stringify([accountId, style, range, date, staff, compare, view])
+  // 飲食だけは今の飲食の口（今日の予約・卓・知らせ）も読む。業種の口が無いときはここから組み立てる。
+  const store = useStoreToday(style === 'restaurant' ? selectedAccountId : null)
+  const confirmedStoreId = store.confirmedStoreId ?? ''
+  /*
+   * 飲食の数字と予定は、確かめた店を指定して読み、その店の物として出し、その店の控えに残す（取得・表示・保存を同じ店にする）。
+   * 店を確かめ直している間や確かめ直しに失敗した間も、読む店は変えない。店が分からないまま読んだ答えは控えに残さない。
+   */
+  const storeTarget = useRef({ accountId, id: '' })
+  if (storeTarget.current.accountId !== accountId) storeTarget.current = { accountId, id: '' }
+  if (confirmedStoreId && storeTarget.current.id !== confirmedStoreId) storeTarget.current = { accountId, id: confirmedStoreId }
+  const readStoreId = style === 'restaurant' ? storeTarget.current.id : ''
+  const readReady = style !== 'restaurant' || readStoreId !== '' || store.settled !== false
+  const storeQuery = useMemo(() => (readStoreId ? { store_id: readStoreId } : {}), [readStoreId])
+  const snapshotScope = JSON.stringify([accountId, style, range, date, staff, compare, view])
+  const scope = `${snapshotScope}|${readStoreId}`
   const currentScope = useRef(scope)
   currentScope.current = scope
   const loadSequence = useRef(0)
   const analyticsSequence = useRef(0)
-  const [dataState, setDataState] = useState<{ scope: string; value: StyleToday; snapshot?: StyleSnapshot } | null>(null)
+  const [dataState, setDataState] = useState<DashboardRead | null>(null)
   const data = dataState?.scope === scope ? dataState.value : null
   const setData = (value: SetStateAction<StyleToday | null>) => setDataState((previous) => {
     const next = typeof value === 'function' ? value(previous?.scope === scope ? previous.value : null) : value
-    return next ? { scope, value: next, snapshot: previous?.scope === scope ? previous.snapshot : undefined } : null
+    return next ? { ...(previous?.scope === scope ? previous : { scope, session: staffIdentityGeneration(), at: Date.now(), stale: false }), value: next } : null
   })
   const [failed, setFailed] = useState(false)
   // 前回の表示（この端末に12時間）。同じ本人・同じ権限の物だけを、最新を読み終えるまでの間だけ使い、読めたら必ず差し替える。
@@ -124,10 +137,11 @@ export function useStyleDashboard(style: IndustryStyle) {
   useEffect(() => {
     if (accountId && owner) forgetDeviceSnapshotsExcept(['dashboard', 'dashboard-intro', 'store-today', 'home', 'setup-chip'].map((name) => `${name}:${accountId}|${owner}|`))
   }, [accountId, owner])
-  const storedRead = useMemo(
-    () => (accountId && owner ? readDeviceSnapshot<DashboardSnapshot>(dashboardSnapshotKey(accountId, owner, scope), DASHBOARD_SNAPSHOT_MAX_AGE) : null),
-    [accountId, owner, scope],
-  )
+  const storedRead = useMemo(() => {
+    const stored = accountId && owner ? readDeviceSnapshot<DashboardSnapshot>(dashboardSnapshotKey(accountId, owner, snapshotScope), DASHBOARD_SNAPSHOT_MAX_AGE) : null
+    // 読む店が替わったら読み直し、入場時の控えを持ち続けない。
+    return stored && (stored.value.storeId ?? '') === readStoreId ? stored : null
+  }, [accountId, owner, snapshotScope, readStoreId])
   const analyticsScope = JSON.stringify([scope, tab, days, subTab])
   const currentAnalyticsScope = useRef(analyticsScope)
   currentAnalyticsScope.current = analyticsScope
@@ -155,28 +169,13 @@ export function useStyleDashboard(style: IndustryStyle) {
   const [floors, setFloors] = useState<RestaurantFloor[] | null>(null)
   const [loadedAt, setLoadedAt] = useState<Date | null>(null)
 
-  // 飲食だけは今の飲食の口（今日の予約・卓・知らせ）も読む。業種の口が無いときはここから組み立てる。
-  const store = useStoreToday(style === 'restaurant' ? selectedAccountId : null)
-  const confirmedStoreId = store.confirmedStoreId ?? ''
-  const confirmedStore = useRef(confirmedStoreId)
-  confirmedStore.current = confirmedStoreId
   /* 前回の数字も、飲食は選んでいる店が控えの店と同じと確かめた時だけ使う。見る権限が無いと返ったら、通信の失敗と違ってもう使わない。 */
   const previousDenied = usePreviousViewDenied(accountId)
-  const previousRead = storedRead && !previousDenied && (style !== 'restaurant' || (confirmedStoreId !== '' && storedRead.value.storeId === confirmedStoreId)) ? storedRead : null
+  const previousRead = storedRead && !previousDenied && (style !== 'restaurant' || (confirmedStoreId !== '' && readStoreId === confirmedStoreId)) ? storedRead : null
   const previousData = useMemo(() => {
     if (!previousRead) return null
     try { return toToday(style, previousRead.value.summary, previousRead.value.schedule, date, range) } catch { return null }
   }, [previousRead, style, date, range])
-  /* 控えは、読んだ時に選んでいた店が分かってから1回だけ残す。読んでいる間に店が変わった物は残さない。 */
-  const [unsaved, setUnsaved] = useState<Unsaved | null>(null)
-  useEffect(() => {
-    if (!unsaved || (style === 'restaurant' && !confirmedStoreId)) return
-    setUnsaved(null)
-    const reader = readPreviousViewOwner()
-    if (!accountId || unsaved.scope !== scope || !reader || isPreviousViewDenied(accountId) || unsaved.session !== staffIdentityGeneration()) return
-    if (style === 'restaurant' && unsaved.storeId && unsaved.storeId !== confirmedStoreId) return
-    writeDeviceSnapshot<DashboardSnapshot>(dashboardSnapshotKey(accountId, reader, scope), { summary: unsaved.summary, schedule: unsaved.schedule, ...(style === 'restaurant' ? { storeId: confirmedStoreId } : {}) })
-  }, [unsaved, style, confirmedStoreId, accountId, scope])
   const tables = useMemo(() => (store.snapshot?.tables ?? []).filter((t) => t.store_id === store.store?.id), [store.snapshot, store.store])
   const courses = useMemo(() => (store.snapshot?.menuItems ?? []).filter((m) => m.store_id === store.store?.id), [store.snapshot, store.store])
   const [boardRevision, setBoardRevision] = useState(0)
@@ -213,40 +212,45 @@ export function useStyleDashboard(style: IndustryStyle) {
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current
     const session = staffIdentityGeneration()
-    const storeId = confirmedStore.current
     setFailed(false)
-    if (!accountId) return
+    if (!accountId || !readReady) return
     try {
       // 数は summary、盤・一覧・日週月は schedule（API-CONTRACT-4 §10）。
-      const query = { style, range, date, staff_id: staffId }
+      const query = { style, range, date, staff_id: staffId, ...storeQuery }
       const [summary, schedule] = await Promise.all([
         styleApi.summary(accountId, { ...query, compare: compareParam }),
         styleApi.schedule(accountId, { ...query, display: view === 'calendar' ? 'calendar' : view === 'list' ? 'list' : 'board', calendar_view: range === 'month' ? 'month' : range === 'week' ? 'week' : 'day', ...(style === 'restaurant' && view === 'board' ? { axis: 'table' as const } : {}) }),
       ])
       if (sequence !== loadSequence.current || currentScope.current !== scope) return
-      setDataState({ scope, value: toToday(style, summary.data, schedule.data, date, range), snapshot: summary.data }); setFailed(false)
-      setLoadedAt(new Date())
-      setUnsaved({ scope, session, storeId, summary: summary.data, schedule: schedule.data })
+      const at = Date.now()
+      setDataState({ scope, value: toToday(style, summary.data, schedule.data, date, range), snapshot: summary.data, session, at, stale: false }); setFailed(false)
+      setLoadedAt(new Date(at))
+      const reader = readPreviousViewOwner()
+      if (!reader || isPreviousViewDenied(accountId) || session !== staffIdentityGeneration() || (style === 'restaurant' && !readStoreId)) return
+      writeDeviceSnapshot<DashboardSnapshot>(dashboardSnapshotKey(accountId, reader, snapshotScope), slimDashboardSnapshot({ summary: summary.data, schedule: schedule.data, storeId: readStoreId }), at)
     } catch (caught) {
       if (sequence !== loadSequence.current || currentScope.current !== scope) return
-      if (isViewDenied(caught)) denyPreviousView(accountId)
-      setDataState(null); setLoadedAt(null); setFailed(true)
+      const denied = isViewDenied(caught)
+      if (denied) denyPreviousView(accountId)
+      // 通信の失敗では、同じ本人が直前に読めた物を、読めた時刻と失敗の印つきで残す。見る権限が無い時は残さない。
+      setDataState((previous) => (!denied && previous?.scope === scope && previous.session === staffIdentityGeneration() ? { ...previous, stale: true } : null))
+      setLoadedAt(null); setFailed(true)
     }
-  }, [accountId, style, range, date, staffId, compareParam, view, scope])
+  }, [accountId, style, range, date, staffId, compareParam, view, scope, snapshotScope, readStoreId, readReady, storeQuery])
   useEffect(() => { void load(); return () => { loadSequence.current += 1 } }, [load])
 
   const loadAnalytics = useCallback(async () => {
     const sequence = ++analyticsSequence.current
     setAnalyticsFailed(false)
-    if (!accountId || tab !== 'analytics') return
+    if (!accountId || !readReady || tab !== 'analytics') return
     try {
-      const res = await styleApi.analytics(accountId, { style, ...analyticsWindow(date, Number(days) || 30), staff_id: staffId, compare: compareParam === 'last_week' ? 'previous' : compareParam })
+      const res = await styleApi.analytics(accountId, { style, ...analyticsWindow(date, Number(days) || 30), staff_id: staffId, ...storeQuery, compare: compareParam === 'last_week' ? 'previous' : compareParam })
       // 担当者・卓の名前に加えて、飲食店はコースの名前も引く（コースごとの予約に内部の ID を出さない）。
       const names = Object.fromEntries([...(data?.staff ?? []).map((x) => [x.id, x.name] as const), ...(store.snapshot?.menuItems ?? []).map((m) => [m.id, m.name] as const)])
       if (sequence !== analyticsSequence.current || currentAnalyticsScope.current !== analyticsScope) return
       setAnalyticsState({ scope: analyticsScope, value: toAnalytics(style, res.data, subTab, names) }); setAnalyticsFailed(false)
     } catch { if (sequence === analyticsSequence.current && currentAnalyticsScope.current === analyticsScope) { setAnalyticsState(null); setAnalyticsFailed(true) } }
-  }, [accountId, style, tab, days, subTab, staffId, compareParam, date, data?.staff, store.snapshot?.menuItems, analyticsScope])
+  }, [accountId, style, tab, days, subTab, staffId, compareParam, date, data?.staff, store.snapshot?.menuItems, analyticsScope, readReady, storeQuery])
   useEffect(() => { void loadAnalytics(); return () => { analyticsSequence.current += 1 } }, [loadAnalytics])
 
   const [cardDefaults, setCardDefaults] = useState<StyleCard[] | undefined>(undefined)
@@ -320,9 +324,10 @@ export function useStyleDashboard(style: IndustryStyle) {
   const restaurantBand = useMemo(() => (style === 'restaurant' ? restaurantAlert(store) : null), [style, store])
   const metricSelectionFallback = selectionState?.scope === layoutScope && typeof selectionState.metricsCustomized !== 'boolean'
   const selected = selectionState?.scope === layoutScope && selectionState.metricsCustomized === true ? selectionState.metricIds : undefined
-  /** 最新がまだ無く、前回の表示を出している間。行の操作は止める。 */
-  const showingPrevious = (!data && Boolean(previousData)) || Boolean(store.showingPrevious)
-  const previousAt = showingPrevious && previousRead && !data ? new Date(previousRead.savedAt) : null
+  /** 最新がまだ無く前回の表示を出している間と、読み直しに失敗して直前の表示を残している間。行の操作は止める。 */
+  const staleRead = dataState?.scope === scope && dataState.stale ? dataState : null
+  const showingPrevious = Boolean(staleRead) || (!data && Boolean(previousData)) || Boolean(store.showingPrevious)
+  const previousAt = staleRead ? new Date(staleRead.at) : showingPrevious && previousRead && !data ? new Date(previousRead.savedAt) : null
   /** 行の操作（来店・退店・席の変更など）は、最新を読み終えてから。 */
   const rowWrite = canWrite && !showingPrevious
   canWriteRef.current = rowWrite
@@ -597,7 +602,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   }
 
 
-  return { cfg, router, pathname, params, tab, view, selectView, range, subTab, days, selectedAccountId, accountId, role, roleWrite, canWrite, rowWrite, rowLock, showingPrevious, latestSidebar: dataState?.scope === scope ? dataState.snapshot?.sidebar : undefined, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, layoutFailed, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floors, loadedAt, setLoadedAt, store, tables, courses, boardRevision, bumpBoardRevision, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, futureVisitDialog: futureVisit.dialog, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
+  return { cfg, router, pathname, params, tab, view, selectView, range, subTab, days, selectedAccountId, accountId, role, roleWrite, canWrite, rowWrite, rowLock, showingPrevious, latestSidebar: dataState?.scope === scope && !dataState.stale ? dataState.snapshot?.sidebar : undefined, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, layoutFailed, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floors, loadedAt, setLoadedAt, store, tables, courses, boardRevision, bumpBoardRevision, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, futureVisitDialog: futureVisit.dialog, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
 }
 
 import { COMPARE } from './dashboard-options'

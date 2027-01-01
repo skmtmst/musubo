@@ -53,7 +53,8 @@ export function resolveTodayCare({ store, courses, sidebar, today, access }: {
   const kind = mine && !mine.previous && !store.dayReservationsFailed ? 'latest' : failed ? 'failed' : mine || store.loading || store.store ? 'updating' : 'failed'
   if (!mine) return { kind, ...EMPTY }
   const rows = mine.rows.filter((row) => row.store_id === mine.storeId)
-  const allergies = collectTodayAllergies(rows, courses)
+  // 端末に残した前回の予約はアレルギーを持たない。数えると「なし」や「未回答」に見えるので、最新を読むまで数えない。
+  const allergies = mine.previous ? null : collectTodayAllergies(rows, courses)
   const flagged = sidebar?.today === today && Array.isArray(sidebar.attention) ? sidebar.attention : []
   const people = (pick: (item: Attention) => boolean): Person[] => {
     const ids = new Set(flagged.filter(pick).map((item) => item.id))
