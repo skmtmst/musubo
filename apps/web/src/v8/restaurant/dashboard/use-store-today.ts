@@ -16,6 +16,7 @@ import { jstDayStartIso } from '@/lib/jst-datetime'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RestaurantChannelCloseTask, RestaurantOpeningDay } from '@line-crm/shared'
 import { fetchApi } from '@/lib/api'
+import { ApiError } from '@/lib/api/transport/errors'
 import { restaurantGoogleApi, type GoogleConnectionData, type GoogleReview } from '@/lib/restaurant-google-api'
 import {
   restaurantTestApi,
@@ -68,6 +69,21 @@ export type StoreToday = {
   error: unknown
   updatedAt: Date | null
   reload: () => Promise<void>
+  /** 今日の予約の読み取りだけの結果。媒体や知らせを読めない時も、予約が読めていれば入る。どの店の何日の物かを一緒に持つ。 */
+  dayReservations?: DayReservations | null
+  /** 最後の今日の予約の読み取りに失敗した。dayReservations が残っていても最新ではない。 */
+  dayReservationsFailed?: boolean
+}
+
+export type DayReservations = {
+  accountId: string
+  storeId: string
+  /** 読んだ予約の日（YYYY-MM-DD）。 */
+  day: string
+  rows: RestaurantReservation[]
+  readAt: Date
+  /** この端末に残した前回の内容。 */
+  previous: boolean
 }
 
 /** 受信の口だけの物（手入力・レストランボード・レス在庫）は媒体の一覧に出さない。 */
@@ -134,6 +150,9 @@ export function useStoreToday(accountId: string | null): StoreToday {
   const storeRequest = useRef(0)
   const { begin, accept, tableDefinition } = useTableDefinition(accountId, snapshot)
   const [today, setToday] = useState<RestaurantReservation[] | null>(null)
+  const [dayRead, setDayRead] = useState<DayReservations | null>(null)
+  const [dayReadFailed, setDayReadFailed] = useState(false)
+  const [dayReadDenied, setDayReadDenied] = useState(false)
   const [rotation,setRotation]=useState<RestaurantRotation|null>(null)
   const [media, setMedia] = useState<StoreMedium[] | null>(null)
   const [closeTasks, setCloseTasks] = useState<RestaurantChannelCloseTask[] | null>(null)
@@ -201,14 +220,30 @@ export function useStoreToday(accountId: string | null): StoreToday {
     const generation = scope.current.generation
     const request = ++storeRequest.current
     const day = toYmd(new Date())
+    const readDay = async () => {
+      const current = () => generation === scope.current.generation && request === storeRequest.current
+      try {
+        const res = await restaurantTestApi.reservationsDay(accountId, storeId, day)
+        if (!Array.isArray(res.data?.reservations)) throw new Error('invalid_store_response')
+        if (current()) { setDayRead({ accountId, storeId, day, rows: res.data.reservations, readAt: new Date(), previous: false }); setDayReadFailed(false); setDayReadDenied(false) }
+        return res
+      } catch (caught) {
+        if (current()) {
+          setDayReadFailed(true)
+          // 見る権限が無くなった人には、前に読めた内容も出さない。
+          if (caught instanceof ApiError && (caught.status === 401 || caught.status === 403)) { setDayRead(null); setDayReadDenied(true) }
+        }
+        throw caught
+      }
+    }
     try {
       const [rotation, reservations, media, tasks] = await Promise.all([
         Promise.resolve().then(()=>restaurantTestApi.rotation(accountId,storeId,day)).then(r=>r.data).catch(()=>null),
-        restaurantTestApi.reservationsDay(accountId, storeId, day),
+        readDay(),
         loadStoreMedia(accountId, storeId),
         restaurantTestApi.channelCloseTasks(accountId, storeId),
       ])
-      if (!Array.isArray(reservations.data?.reservations) || !Array.isArray(tasks.data)) throw new Error('invalid_store_response')
+      if (!Array.isArray(tasks.data)) throw new Error('invalid_store_response')
       if (generation !== scope.current.generation || request !== storeRequest.current) return
       setRotation(rotation); setToday(reservations.data.reservations); setMedia(media); setCloseTasks(tasks.data)
       setError(null); setUpdatedAt(new Date())
@@ -227,15 +262,21 @@ export function useStoreToday(accountId: string | null): StoreToday {
   }, [loadSnapshot])
 
   // 前回の表示（この端末に12時間）。最新の店舗の確認と今日の予約が届くまでの間だけ出す。
-  const previous = useMemo(
-    () => (accountId ? readDeviceSnapshot<StoreTodaySnapshot>(storeTodaySnapshotKey(accountId, toYmd(new Date())), STORE_TODAY_SNAPSHOT_MAX_AGE)?.value ?? null : null),
-    [accountId],
-  )
+  const previousRead = useMemo(() => {
+    if (!accountId) return null
+    const day = toYmd(new Date())
+    const stored = readDeviceSnapshot<StoreTodaySnapshot>(storeTodaySnapshotKey(accountId, day), STORE_TODAY_SNAPSHOT_MAX_AGE)
+    return stored ? { ...stored, day } : null
+  }, [accountId])
+  const previous = previousRead?.value ?? null
 
   useEffect(() => {
     let current = true
     let hoursSeq = 0
     setToday(null)
+    setDayRead(null)
+    setDayReadFailed(false)
+    setDayReadDenied(false)
     setRotation(null)
     setMedia(null)
     setCloseTasks(null)
@@ -284,7 +325,10 @@ export function useStoreToday(accountId: string | null): StoreToday {
   const reload = useCallback(async () => { const selected = await loadSnapshot(); if (selected && selected === storeId) await loadStore() }, [loadSnapshot, loadStore, storeId])
 
   const pick = <T,>(fresh: T | null, old: T | null | undefined): T | null => fresh ?? (showingPrevious ? old ?? null : null)
+  const dayReservations: DayReservations | null = dayRead && dayRead.accountId === accountId && dayRead.storeId === shownStoreId ? dayRead
+    : showingPrevious && !dayReadDenied && accountId && Array.isArray(previous!.today) ? { accountId, storeId: previous!.storeId, day: previousRead!.day, rows: previous!.today, readAt: new Date(previousRead!.savedAt), previous: true } : null
   return {
+    dayReservations, dayReservationsFailed: dayReadFailed,
     accountId: accountId ?? '', tableDefinition, snapshot: shownSnapshot, store,
     today: pick(today, previous?.today), rotation: pick(rotation, previous?.rotation), media: pick(media, previous?.media),
     closeTasks: pick(closeTasks, previous?.closeTasks), hours: pick(hours, previous?.hours),

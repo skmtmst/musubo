@@ -1,6 +1,6 @@
 'use client'
 import { useId, useRef, type ReactNode } from 'react'
-import { Check, CheckCheck, ChevronLeft, MessageCircle, RotateCcw, Send } from 'lucide-react'
+import { Check, CheckCheck, ChevronLeft, MessageCircle, RotateCcw, Send, TriangleAlert } from 'lucide-react'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
 import ErrorCountBadge from '@/components/shared/error-count-badge'
@@ -69,24 +69,27 @@ export function TodayCheck({ cards: given, accountId, style, canWrite, onAction,
   const headRef = useRef<HTMLDivElement>(null)
   const canNarrow = useSideRail(headRef) && style === 'restaurant'
   const narrow = canNarrow && folded
+  const unreadable = cards.find((card) => card.unreadable)
   const waiting = cards.reduce((sum, card) => sum + todayCheckBadgeCount(card), 0)
   return (
     <Card layout="vertical" className={narrow ? `${styles.sideCard} ${rail.rail}` : styles.sideCard} data-today-rail={narrow || undefined} contentPadding="var(--polish-space-card)" gap="var(--polish-space-card)" aria-labelledby={titleId} data-today-check>
       <div ref={headRef} className={narrow ? rail.head : styles.todayHeader}>
         <h3 id={titleId} className={styles.todayTitle}>今日の確認</h3>
         {folded && !narrow ? cards.map(card => {
+          if (card.unreadable) return <StatusBadge key={card.id} tone="warning" size="micro" dot={false}>注意 確認できません</StatusBadge>
           const badge = todayCheckBadgeText(card)
           return badge ? <StatusBadge key={card.id} tone="danger" size="micro" dot={false}>{badge}</StatusBadge> : null
         }) : null}
         {narrow ? <>
           <IconButton aria-label="今日の確認を開く" aria-expanded={false} aria-controls={contentId} onClick={toggle}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
           {waiting > 0 ? <span className={rail.count}><ErrorCountBadge count={waiting} name={`確認が要るもの ${waiting}件`} /></span> : null}
+          {unreadable ? <span className={styles.todayRailUnreadable} role="img" aria-label={`${unreadable.title}：確認できません`} title={`${unreadable.title}：確認できません`}><TriangleAlert size={16} aria-hidden="true" /></span> : null}
         </> : <DisclosureToggle open={!folded} controls={contentId} onToggle={toggle} subject="今日の確認" foldTo={canNarrow ? 'right' : 'up'} />}
       </div>
       <div id={contentId} hidden={folded}>
         {cards.map((card) => (
           <DisclosureItem key={card.id} id={`today-check-${card.id}`} title={card.title}
-            summary={card.summary?.text} tone={card.summary?.tone} empty={card.summary?.empty}
+            summary={card.summary?.text} summaryWrap={card.summaryWrap} tone={card.summary?.tone} empty={card.summary?.empty}
             help={card.help ? <HelpTip label={`${card.title}の説明`}>{card.help}</HelpTip> : undefined}
             badge={card.badge ? <StatusBadge tone={card.badge.tone}>{card.badge.label}</StatusBadge> : undefined}
             action={actionOf(card)} open={isOpen(card.id)} onOpenChange={(next) => setOpen(card.id, next)}>

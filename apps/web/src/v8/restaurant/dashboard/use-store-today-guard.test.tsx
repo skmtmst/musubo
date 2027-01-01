@@ -15,6 +15,9 @@ const fx = vi.hoisted(() => ({
   listReviews: vi.fn(),
 }))
 
+// 本物と同じく、描画のたびに別の関数にしない（別にすると読み直しが止まらない）。
+const table = vi.hoisted(() => ({ begin: () => 1, accept: () => undefined, tableDefinition: undefined }))
+
 vi.mock('@/lib/api', () => ({ fetchApi: fx.fetchApi }))
 vi.mock('@/lib/restaurant-test-api', () => ({
   restaurantTestApi: {
@@ -34,13 +37,10 @@ vi.mock('@/lib/restaurant-google-api', () => ({
   },
 }))
 vi.mock('../booking-kit/use-table-definition', () => ({
-  useTableDefinition: () => ({
-    begin: () => 1,
-    accept: vi.fn(),
-    tableDefinition: undefined,
-  }),
+  useTableDefinition: () => table,
 }))
 
+import { ApiError } from '@/lib/api/transport/errors'
 import { loadStoreMedia, useStoreToday } from './use-store-today'
 
 function deferred<T>() {
@@ -121,5 +121,28 @@ describe('useStoreToday アカウント切替時の旧店舗データ破棄と�
     fx.fetchApi.mockResolvedValueOnce({ success: true, data: [] })
     fx.mediaLinks.mockResolvedValueOnce({ success: true, data: 'broken' })
     await expect(loadStoreMedia('acc-a', 'store-a')).rejects.toThrow('invalid_media_links_response')
+  })
+
+  it('今日の予約は、媒体の読み取りが失敗しても、どの店の何日の物かを添えて渡す', async () => {
+    fx.mediaLinks.mockRejectedValue(new Error('media'))
+    const { result } = renderHook(() => useStoreToday('acc-a'))
+    await waitFor(() => expect(result.current.error).toBeTruthy())
+    expect(result.current.today).toBeNull()
+    expect(result.current.dayReservations).toMatchObject({ accountId: 'acc-a', storeId: 'store-a', previous: false, rows: [{ id: 'res-a' }] })
+    expect(result.current.dayReservations?.day).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(result.current.dayReservationsFailed).toBe(false)
+  })
+
+  it('読み直しの失敗では前の内容を最新でない印つきで残し、権限が無くなった時は消す', async () => {
+    const { result } = renderHook(() => useStoreToday('acc-a'))
+    await waitFor(() => expect(result.current.dayReservations?.rows).toHaveLength(1))
+    fx.reservationsDay.mockRejectedValue(new Error('network'))
+    await act(async () => { await result.current.reload() })
+    expect(result.current.dayReservationsFailed).toBe(true)
+    expect(result.current.dayReservations?.rows).toHaveLength(1)
+    fx.reservationsDay.mockRejectedValue(new ApiError(403, '権限がありません'))
+    await act(async () => { await result.current.reload() })
+    expect(result.current.dayReservationsFailed).toBe(true)
+    expect(result.current.dayReservations).toBeNull()
   })
 })

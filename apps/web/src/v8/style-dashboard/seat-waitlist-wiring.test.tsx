@@ -4,11 +4,12 @@ import React from 'react'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { StyleSchedule, StyleSnapshot } from '@line-crm/shared'
+import { jstDate } from '@/lib/jst-datetime'
 
 const state = vi.hoisted(() => ({ account: 'a', role: 'admin' as string | null, get: vi.fn(), summary: vi.fn(), schedule: vi.fn(), warnings: vi.fn(), items: vi.fn(), listSeatWaitlist: vi.fn(), cancelSeatWaitlist: vi.fn() }))
 type Store = { id: string; name: string; line_account_id: string }
 type Snapshot = { stores: Store[] }
-const storeState = vi.hoisted(() => ({ store: null as Store | null, snapshot: null as Snapshot | null, tableDefinition: undefined as { accountId: string; snapshot: Snapshot } | undefined, loading: true, error: null as Error | null }))
+const storeState = vi.hoisted(() => ({ store: null as Store | null, snapshot: null as Snapshot | null, tableDefinition: undefined as { accountId: string; snapshot: Snapshot } | undefined, loading: true, error: null as Error | null, dayReservations: null as unknown, dayReservationsFailed: false }))
 vi.mock('@/v8/onboarding/public/use-first-run/index', () => ({ useFirstRun: () => ({ status: 'ready', steps: [], firstRun: null, starter: null, error: null, reload: vi.fn(), watchExpired: false, rewatch: vi.fn() }) }))
 vi.mock('@/v8/onboarding/public/style-setup-progress/index', () => ({ useStyleSetupProgress: (_id: string, style: string) => ({ progress: { style, steps: {}, notices: undefined }, reload: vi.fn() }) }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }))
@@ -47,7 +48,7 @@ function setStyle(style: 'restaurant' | 'salon') {
 beforeEach(() => {
   vi.clearAllMocks()
   for (const id of ['a', 'b']) localStorage.setItem(firstRunPopupDismissedKey(id), '1')
-  storeState.store = null; storeState.snapshot = null; storeState.tableDefinition = undefined; storeState.loading = true; storeState.error = null
+  storeState.store = null; storeState.snapshot = null; storeState.tableDefinition = undefined; storeState.loading = true; storeState.error = null; storeState.dayReservations = null; storeState.dayReservationsFailed = false
   state.role = 'admin'
   state.account = 'a'
   setStyle('restaurant')
@@ -89,4 +90,28 @@ it('飲食以外の業種では読まない', async () => {
   await new Promise((resolve) => setTimeout(resolve, 50))
   expect(state.listSeatWaitlist).not.toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: '席のキャンセル待ち' })).toBeNull()
+})
+
+const careItem = () => screen.getByRole('button', { name: '今日気をつけること' }).closest('section') as HTMLElement
+const dayOf = (rows: unknown[]) => ({ accountId: 'a', storeId: 'store-a', day: jstDate(), rows, readAt: new Date(), previous: false })
+const ALLERGIC = { id: 'r1', store_id: 'store-a', source: 'line', customer_name: '見本 山田', guest_count: 2, starts_at: new Date().toISOString(), ends_at: new Date().toISOString(), status: 'confirmed', allergies: [{ kind: 'option', value: 'えび' }], allergy_note: 'えび', note: null, course_id: null, course_name: null }
+
+it('「今日気をつけること」は今の店の今日の予約のアレルギーを出し、集計の口が読めない時も残す', async () => {
+  readyStore(); storeState.dayReservations = dayOf([ALLERGIC])
+  const view = render(<StyleDashboard style="restaurant" />)
+  await waitFor(() => expect(careItem().textContent).toContain('アレルギー 1件（見本 山田さま）'))
+  view.unmount()
+  state.summary.mockRejectedValue(new Error('summary'))
+  ;(storeState as { today?: unknown }).today = []
+  render(<StyleDashboard style="restaurant" />)
+  await waitFor(() => expect(careItem().textContent).toContain('アレルギー 1件（見本 山田さま）'))
+  delete (storeState as { today?: unknown }).today
+})
+
+it('予約を読めない時の「今日気をつけること」は「—」「なし」にしない', async () => {
+  readyStore(); storeState.dayReservationsFailed = true
+  render(<StyleDashboard style="restaurant" />)
+  await screen.findByRole('button', { name: '今日気をつけること' })
+  await waitFor(() => expect(careItem().textContent).toContain('確認できません'))
+  expect(careItem().textContent).not.toMatch(/—|なし|ありません/)
 })

@@ -63,6 +63,7 @@ import { usePermissionAccess } from '@/lib/use-feature-access'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useSeatWaitlistToday } from '@/v8/restaurant/seat-waitlist/public/today/index'
 import { withSeatWaitlist } from './seat-waitlist-card'
+import { TodayCareBody, useTodayCare, withTodayCare } from './today-care'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { RestaurantTimeTableBoard } from './restaurant-board'
 import { restaurantRow } from './restaurant-today'
@@ -123,7 +124,7 @@ function Kpi({ kpi, onPreparing }: { kpi: StyleKpi; onPreparing: () => void }) {
 export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const [floorView,setFloorView]=useState(initialFloorView)
   const [floorId,setFloorId]=useState('')
-  const { cfg, router, tab, subTab, view, selectView, range, days, accountId, role, roleWrite, canWrite, rowWrite, rowLock, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, failed, analytics, analyticsFailed, layout, layoutFailed, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics, viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floors, loadedAt, store, tables, courses = [], boardRevision = 0, bumpBoardRevision, setParam, load, loadAnalytics, setCardDefaults, roster, rosterRow, today, preparing, openPayment, reload, subtitle, openRow, markVisit, futureVisitDialog, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, alertAction, attend, reloadRoster, KIND, saveClosure, addNew } = useStyleDashboard(style)
+  const { cfg, router, tab, subTab, view, selectView, range, days, accountId, role, roleWrite, canWrite, rowWrite, rowLock, previousAt, latestSidebar, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, failed, analytics, analyticsFailed, layout, layoutFailed, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics, viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floors, loadedAt, store, tables, courses = [], boardRevision = 0, bumpBoardRevision, setParam, load, loadAnalytics, setCardDefaults, roster, rosterRow, today, preparing, openPayment, reload, subtitle, openRow, markVisit, futureVisitDialog, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, alertAction, attend, reloadRoster, KIND, saveClosure, addNew } = useStyleDashboard(style)
   useEffect(()=>setFloorView(initialFloorView),[accountId])
 
   const setRange = (next: typeof range) => setParam({ range: next === 'today' ? null : next })
@@ -217,7 +218,9 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   /* 右の列は「今日の確認」1枚。項目ごとに開け閉めし、開き方は本人・アカウント・スタイルごとに覚える。書く操作は書ける人だけ（今までの右の列と同じ）。 */
   /* 席のキャンセル待ちは、書ける人（口と同じオーナー・管理者・スタッフ）だけ店のキャンセル待ちを読み、人数の札と待っている人の行を出す。 */
   const seatWaitlist = useSeatWaitlistToday({ accountId: accountId || '', storeId: store.store?.id ?? '', storeName: store.store?.name, enabled: style === 'restaurant' && roleWrite && restaurantStoreReady, onPreparing: preparing.open })
-  const sideCards = withSeatWaitlist(today?.side ?? [], seatWaitlist)
+  const care = useTodayCare({ store, courses, sidebar: latestSidebar, access: role === null ? null : canSeeCustomers })
+  const waitlistCards = withSeatWaitlist(today?.side ?? [], seatWaitlist)
+  const sideCards = style === 'restaurant' && today ? withTodayCare(waitlistCards, care) : waitlistCards
   /*
    * 新着予約の確認済み：送れるのは口と同じく予約を編集できる人だけ（ホームの編集権限は問わない）。閲覧の代理ログイン中は管理者でも送らない。
    * 表示は送れるかと分け、送れない人にも同じ操作を灰色で出して理由を吹き出しで伝える（理由の文は共通の表）。役割の確認中は理由なしの押せない形。
@@ -226,8 +229,8 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const ackLockedReason = usePermissionLockReason(canEditReservations)
   const newBookingAck = useNewBookingAck({ accountId: accountId || null, style, enabled: style === 'restaurant' && role !== null && canEditReservations && !ackLockedReason, refresh: load })
   const ackLock = style === 'restaurant' && !newBookingAck.active ? { reason: ackLockedReason } : undefined
-  const side = sideCards.length ? <TodayCheck cards={sideCards} accountId={accountId || null} style={style} canWrite={rowWrite} ack={newBookingAck} ackLock={ackLock} extra={{ pay: testMode ? <TestModeNote /> : null }} bodies={seatWaitlist.active ? { waitlist: seatWaitlist.body } : undefined}
-    onAction={(card) => (card.id === 'pay' ? openPayment() : ['care', 'rebook'].includes(card.id) ? preparing.open(card.title) : router.push('/broadcasts'))} /> : null
+  const side = sideCards.length ? <TodayCheck cards={sideCards} accountId={accountId || null} style={style} canWrite={rowWrite} ack={newBookingAck} ackLock={ackLock} extra={{ pay: testMode ? <TestModeNote /> : null }} bodies={{ ...(seatWaitlist.active ? { waitlist: seatWaitlist.body } : {}), ...(style === 'restaurant' ? { care: <TodayCareBody care={care} onRetry={() => void store.reload()} /> } : {}) }}
+    onAction={(card) => (card.id === 'pay' ? openPayment() : card.id === 'rebook' ? preparing.open(card.title) : router.push('/broadcasts'))} /> : null
 
   const shownRoster = style === 'lesson' && (rosterId === undefined ? view !== 'calendar' : rosterId !== null && roster?.rowId === rosterId) ? roster : null
   let body: ReactNode
