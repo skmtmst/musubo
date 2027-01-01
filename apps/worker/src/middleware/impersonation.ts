@@ -187,6 +187,8 @@ export const piiMaskMiddleware: MiddlewareHandler<Env> = async (c, next) => {
 // ---------------------------------------------------------------------------
 
 export const FORBIDDEN_WHILE_IMPERSONATING: Array<[string, RegExp]> = [
+  // 写真は設定により外部スキャナーへ送信されるため、代理ログイン中は受け付けない。
+  ['POST', /^\/api\/friends\/[^/]+\/salon-chart-photos$/],
   ['POST', /^\/api\/instagram\/(?:messages\/[^/]+\/reply|conversations\/[^/]+\/resolve)$/],
   ['POST', /^\/api\/chats\/[^/]+\/(?:send|send-combined|messages|schedule)$/],
   ['POST', /^\/api\/(?:hq\/)?broadcasts\/[^/]+\/(?:send|send-segment|test-send|correction|resume|retry-failed|ab-test\/choose|targets\/[^/]+\/retry)$/],

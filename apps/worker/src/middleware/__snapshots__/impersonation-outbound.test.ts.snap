@@ -172,6 +172,10 @@ exports[`登録された送信・公開経路と代理ログインの門 > 全�
   },
   {
     "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/friends/:friendId/salon-charts/:chartId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
     "route": "DELETE /api/friends/:id/data",
   },
   {
@@ -2089,6 +2093,14 @@ exports[`登録された送信・公開経路と代理ログインの門 > 全�
   {
     "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
     "route": "POST /api/friends/:friendId/rich-menu",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/friends/:friendId/salon-chart-photos",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friends/:friendId/salon-charts",
   },
   {
     "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
@@ -4484,6 +4496,10 @@ exports[`登録された送信・公開経路と代理ログインの門 > 全�
   },
   {
     "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/hotel-omakase-setting",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
     "route": "PUT /api/booking/admin/menus/:id",
   },
   {
@@ -4721,6 +4737,14 @@ exports[`登録された送信・公開経路と代理ログインの門 > 全�
   {
     "policy": "許可: 既存の認証・経路権限を維持",
     "route": "PUT /api/friend-add-rules/order",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/friends/:friendId/salon-chart-note",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/friends/:friendId/salon-charts/:chartId",
   },
   {
     "policy": "許可: 既存の認証・経路権限を維持",
