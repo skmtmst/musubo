@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api, type OpsMe } from '@/lib/api'
 import Button from '@/components/shared/button'
+import StepUpHost from '@/components/step-up-host'
 import { adminSessionHeaders, captureAdminSessionHandoff } from '@/lib/admin-session'
 import { logoutAndGoToLogin } from '@/lib/logout'
 import ImpersonationBar from './impersonation-bar'
@@ -117,6 +118,7 @@ export default function OpsShell({ children }: { children: ReactNode }) {
         pathname={pathname}
         banner={me?.impersonation ? <ImpersonationBar initial={me.impersonation} onChange={() => void load()} /> : null}
       >
+        <StepUpHost />
         {children}
       </OpsShellV8>
     )

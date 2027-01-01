@@ -64,10 +64,10 @@ max_batch_timeout = 5
 max_retries = 5
 retry_delay = 60
 
-# お問い合わせの返信を送る口。差出人にできるのは、この検証のアドレスだけ。
+# musubo のメールを送る口。差出人にできるのは、検証用の2つのアドレスだけ。
 [[send_email]]
 name = "EMAIL"
-allowed_sender_addresses = ["contact-stg@musubo.jp"]
+allowed_sender_addresses = ["contact-stg@musubo.jp", "notice-stg@musubo.jp"]
 
 [[workflows]]
 binding = "BANNER_GENERATION_WORKFLOW"
@@ -130,6 +130,8 @@ SUPPORT_INBOUND_EMAIL = "test-shed@stg.nen-petfood.com"
 # 契約前の方のお問い合わせ。検証のアドレスは本番（contact@musubo.jp）と分ける。
 # 受け取るには、Cloudflare のメールの受信の設定で、このアドレスの行き先を検証の Worker にする。
 INQUIRY_EMAIL = "contact-stg@musubo.jp"
+# musubo のお知らせ（招待・パスワード・請求など）の差出人。送るだけ。
+MUSUBO_NOTICE_EMAIL = "notice-stg@musubo.jp"
 INQUIRY_SITE_ORIGIN = "https://stg.musubo.jp"
 XSERVER_RELAY_URL = "https://stg.nen-petfood.com/_system/support-mail-relay.php"
 SEARCH_CONSOLE_SITE_URL = "sc-domain:nen-petfood.com"

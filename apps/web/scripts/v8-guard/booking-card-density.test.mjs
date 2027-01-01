@@ -3,6 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { PNG } from 'pngjs'
 import { connectGuardBrowser } from './browser-session.mjs'
 import { compileUiStyles } from './compile-ui-styles.mjs'
 import scanPolishRules from './polish-rules-browser.mjs'
@@ -182,5 +183,44 @@ for(const width of [1152,1440])test(`省略した注意文を電話札の重な�
       for (const selector of ['[data-booking-source]', '[data-booking-warning]', '[data-booking-warning-text]']) card.querySelector(selector).removeAttribute('style')
     })
     assert.deepEqual(await overlaps(),[],'元の省略表示へ戻すと解消する')
+  }finally{await page.close();await browser.close()}
+})
+
+for(const [width,inset] of [[1440,0],[1152,.5]])test(`盤を下へ送っても、時刻の行より上に卓の名前や格子を出さない ${width}`,async()=>{
+  const browser=await connectGuardBrowser(),page=await browser.newPage({deviceScaleFactor:2,reducedMotion:'reduce'})
+  try{
+    await mount(page,width,'middle')
+    const scroller=page.locator('[data-board-scroll]')
+    await scroller.evaluate((el,inset)=>{el.style.maxBlockSize='400px';el.style.marginBlockStart=`${inset}px`},inset)
+    for(const top of [84,90,96,102]){
+      assert.equal(await scroller.evaluate((el,top)=>{el.scrollTop=top;return el.scrollTop},top),top,'盤の中で縦に動く');await paint(page)
+      const edge=await scroller.evaluate(el=>{const box=el.getBoundingClientRect(),head=el.querySelector('[class*="timeHead"]').getBoundingClientRect();return {x:box.left+1,y:box.top,width:head.width-2,gap:head.top-box.top}})
+      assert.equal(edge.gap,0,'留めた時刻の行は、盤の上端から始まる')
+      const strip=PNG.sync.read(await page.screenshot({clip:{x:edge.x,y:Math.ceil(edge.y),width:edge.width,height:2}})),colors=new Set()
+      for(let i=0;i<strip.data.length;i+=4)colors.add(strip.data.subarray(i,i+3).join())
+      assert.deepEqual([...colors],['255,255,255'],`上端に卓の名前や格子が見える（送り ${top}）`)
+    }
+    await scroller.evaluate(el=>{el.scrollTop=0;const line=document.createElement('i');line.style.cssText='position:absolute;inset-block:0;inset-inline-start:180px;inline-size:2px;background:#f00';el.querySelector('[class*="timeline"]').style.minInlineSize='2400px';el.querySelector('[class*="timeline"]').append(line);el.scrollLeft=120});await paint(page)
+    const side=await scroller.evaluate(el=>{const b=el.getBoundingClientRect();return {x:b.left,y:b.top,width:100,height:400}}),column=PNG.sync.read(await page.screenshot({clip:side})),red=[]
+    for(let i=0;i<column.data.length;i+=4)if(column.data[i]>200&&column.data[i+1]<120&&column.data[i+2]<120)red.push(i)
+    assert.equal(red.length,0,'横へ送っても、卓の名前の列から後ろの線を出さない')
+    const corner=await scroller.evaluate(el=>{el.scrollTop=0;const head=el.querySelector('[class*="timeHead"]').getBoundingClientRect(),row=el.querySelector('[class*="resource"]').getBoundingClientRect();return row.top-head.bottom})
+    assert.equal(corner,0,'送る前は、時刻の行のすぐ下から1卓目が始まる')
+  }finally{await page.close();await browser.close()}
+})
+
+for(const width of [1440,390])test(`下へ動かしても、留めた時刻の行の上と中に卓の名前や線が見えない ${width}`,async()=>{
+  const browser=await connectGuardBrowser(),page=await browser.newPage({deviceScaleFactor:2,reducedMotion:'reduce'})
+  try{
+    await mount(page,width,'normal');const scroller=page.locator('[data-board-scroll]')
+    // 卓の名前と線だけを緑にして動かし、時刻の行までの範囲に緑が1点も無いことを、描いた絵で確かめる。
+    await page.addStyleTag({content:'main{margin-left:0!important}[data-board-scroll]{max-block-size:320px!important}[data-resource-id]{background:#0f0!important}[class*="_resource"]:has(>[data-resource-id]),[class*="_resource"]>strong{background:#0f0!important;color:#0f0!important;border-color:#0f0!important}'})
+    for(const top of [0,37,90.5,173]){
+      const moved=await scroller.evaluate((el,value)=>{el.scrollTop=value;return el.scrollTop},top);await paint(page)
+      if(top)assert.ok(moved>0,'表の中で縦に動く')
+      const area=await scroller.evaluate(el=>{const b=el.getBoundingClientRect(),h=el.querySelector('[class*="_timeHead"]').getBoundingClientRect();return {x:b.left,y:b.top,width:el.clientWidth,height:h.bottom-b.top-2}})
+      const seen=await page.evaluate(async source=>{const image=new Image();image.src=source;await image.decode();const c=document.createElement('canvas');c.width=image.width;c.height=image.height;const g=c.getContext('2d');g.drawImage(image,0,0);const d=g.getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i+1]>200&&d[i]<120&&d[i+2]<120)n++;return n},`data:image/png;base64,${(await page.screenshot({clip:area})).toString('base64')}`)
+      assert.equal(seen,0,`${top}px 動かした時に見えている点`)
+    }
   }finally{await page.close();await browser.close()}
 })

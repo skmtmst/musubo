@@ -18,7 +18,7 @@ const { notifySpamCount } = await import('../features/ops-inquiries/outgoing.js'
 
 const FIRST = 'first@example.com';
 let testDb: SqliteD1;
-const environment = (over: Record<string, unknown> = {}) => ({ DB: testDb.db, ADMIN_PUBLIC_URL: 'https://admin.musubo.jp', SUPPORT_NOTIFY_EMAIL: FIRST, ...over }) as unknown as Env['Bindings'];
+const environment = (over: Record<string, unknown> = {}) => ({ DB: testDb.db, ADMIN_PUBLIC_URL: 'https://admin.musubo.jp', SUPPORT_NOTIFY_EMAIL: FIRST, INQUIRY_EMAIL: 'desk@example.com', ...over }) as unknown as Env['Bindings'];
 const master: AuthenticatedStaff = { id: 'master-1', name: '坂本 真人', role: 'owner', readOnly: false, tenantId: null };
 
 async function call(path: string, body?: unknown, staff: AuthenticatedStaff | null = master) {
@@ -74,6 +74,11 @@ describe('運営に届くメールの宛先', () => {
     expect((await call(LIST)).body.data).toHaveLength(1);
     for (let i = 1; i < 10; i += 1) expect((await add(`p${i}@example.com`)).status).toBe(201);
     expect(await add('p10@example.com')).toMatchObject({ status: 409, body: { code: 'FULL' } });
+  });
+
+  it('お問い合わせの受付のアドレスは、知らせがまた新しいお問い合わせになるので断る', async () => {
+    expect(await add(' Desk@Example.com ')).toMatchObject({ status: 409, body: { code: 'INTAKE' } });
+    expect(mocks.mail).not.toHaveBeenCalled();
   });
 
   it('同時に追加しても、どちらも残る', async () => {
