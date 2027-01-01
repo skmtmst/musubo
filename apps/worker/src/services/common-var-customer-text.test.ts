@@ -64,6 +64,45 @@ it('年月日も、本文では言葉で、リンクでは保存した値で届�
     .toBe('休業日は2026年9月16日 https://example.com/?d=2026-09-16');
 });
 
+const P = '{{var.parking}}';
+it.each([
+  ['日本語のパス', `https://example.test/予約?p=${P}`, 'https://example.test/予約?p=true'],
+  ['日本語のクエリ', `https://example.test/?店=本店&p=${P}`, 'https://example.test/?店=本店&p=true'],
+  ['日本語の#の後', `https://example.test/a#席の案内-${P}`, 'https://example.test/a#席の案内-true'],
+  ['日本語のドメイン', `https://予約.example.test/${P}`, 'https://予約.example.test/true'],
+  ['リンクの中の差し込みが続く', `https://example.test/予約?p=${P}&d={{var.deadline}}&q=${P}`, 'https://example.test/予約?p=true&d=2026-09-16T10:00&q=true'],
+  ['リンクが差し込み', `{{var.jpage}}?p=${P}`, 'https://example.test/予約?p=true'],
+  ['情報欄のリンク', `{{field.site}}?p=${P}`, 'https://example.test/予約?p=true'],
+  ['https の無いリンク', `www.example.test/予約?p=${P}`, 'www.example.test/予約?p=true'],
+  ['括弧を含むパス', `https://example.test/席（個室）/${P}`, 'https://example.test/席（個室）/true'],
+  ['読点の後は迷うので保存した値', `https://example.test/肉、魚/${P}`, 'https://example.test/肉、魚/true'],
+  ['空白の後', `営業は https://example.test/予約 です。駐車場：${P}`, '営業は https://example.test/予約 です。駐車場：はい'],
+  ['全角の空白の後', `https://example.test/予約　駐車場：${P}`, 'https://example.test/予約　駐車場：はい'],
+  ['改行の後', `https://example.test/予約\n駐車場：${P}`, 'https://example.test/予約\n駐車場：はい'],
+  ['句点の後', `https://example.test/予約。駐車場：${P}`, 'https://example.test/予約。駐車場：はい'],
+  ['かぎ括弧の後', `「https://example.test/予約」駐車場：${P}`, '「https://example.test/予約」駐車場：はい'],
+  ['リンクを囲む括弧の後', `（https://example.test/予約）駐車場：${P}`, '（https://example.test/予約）駐車場：はい'],
+  ['電話番号の後', `tel:0312345678駐車場：${P}`, 'tel:0312345678駐車場：はい'],
+  ['リンクではない言葉', `hotel:${P}`, 'hotel:はい'],
+])('リンクの範囲：%s', async (_name, content, sent) => {
+  sqlite.raw.exec(`INSERT INTO common_vars (id, line_account_id, name, var_key, type, value, version) VALUES ('v5', 'acc-1', '予約ページ', 'jpage', 'url', 'https://example.test/予約', 1)`);
+  const vars = (await resolveSendCommonVars(sqlite.db, 'acc-1', content, source))!;
+  const fields = { site: 'https://example.test/予約' };
+  expect(expandVariables(content, friend, undefined, 'text', { vars, fields })).toBe(sent);
+  expect(renderBroadcastMessageContent('text', content, { vars, fields })).toBe(sent);
+  if (!content.includes('{{field.')) expect(await expandSendCommonVars(sqlite.db, content, source, { lineAccountId: 'acc-1' })).toBe(sent);
+  const card = JSON.stringify({ type: 'text', text: content }).replaceAll('/', '\\/');
+  expect(JSON.parse(expandVariables(card, friend, undefined, 'flex', { vars, fields })).text).toBe(sent);
+});
+
+it('画像のURLと、パソコン用のリンクも、日本語を含んでいても保存した値で届く', async () => {
+  const content = JSON.stringify({ hero: { type: 'image', url: `https://example.test/写真。${P}.png`, action: { type: 'uri', label: P, uri: `https://example.test/「予約」${P}`, altUri: { desktop: `https://example.test/予約 ${P}` } } } });
+  const vars = (await resolveSendCommonVars(sqlite.db, 'acc-1', content, source))!;
+  for (const sent of [expandVariables(content, friend, undefined, 'flex', { vars }), renderBroadcastMessageContent('flex', content, { vars })]) {
+    expect(JSON.parse(sent).hero).toEqual({ type: 'image', url: 'https://example.test/写真。true.png', action: { type: 'uri', label: 'はい', uri: 'https://example.test/「予約」true', altUri: { desktop: 'https://example.test/予約 true' } } });
+  }
+});
+
 it('予約などの同じ名前の値で上書きした時は、上書きした値だけを使う', async () => {
   const vars = { ...(await resolveSendCommonVars(sqlite.db, 'acc-1', TEXT, source)), parking: '予約の値' };
   expect(renderBroadcastMessageContent('text', 'https://example.com/?p={{var.parking}}', { vars })).toBe('https://example.com/?p=予約の値');
