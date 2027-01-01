@@ -720,6 +720,8 @@
 :global(:root) .frame > .heading + .listBody > .split:first-child > .main > .content:first-child > .listSection:first-child { padding-top: 0; }
 :global(:root) .toolbar + .content > .listSection:first-child { padding-top: 0; }
 :global(:root) .content > .listSection:last-child { padding-bottom: 0; }
+/* タブの直後で、道具の段が畳んだ説明だけ（見えない）の時は、先頭の段とタブの下線の間を12あける。 */
+:global(:root) .frame > :is(.tabs, :has([role='tablist'])):not(.heading) ~ .listBody > .split:first-child > .main > .toolbar[data-explanation-only]:has(> .explanation > [hidden]) + .content > .listSection:first-child { padding-top: var(--space-12); }
 /*
  * 縦のすき間を持たない段では、お知らせの下を12あける。表や入力欄の側の余白の決まりに負けないよう、お知らせの下で持つ。
  * 一覧の本文と返信欄は次の中身とも、ほかの段は続くお知らせとだけあける。上の余白を持つ段（listSection）が続くときは足さない。
