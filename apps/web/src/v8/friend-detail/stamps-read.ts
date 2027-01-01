@@ -132,11 +132,22 @@ async function readOwnProgram(chain: VisitStampCard[], accountId: string, friend
   }
 }
 
+/** この店でまだ共通カードに結び付いていない人は、口が 404 で返す。失敗や「0枚」と混ぜず null で区別する。 */
+async function readIssuedCards(cardId: string, accountId: string, friendId: string) {
+  try {
+    return await loadAllPreviousCards(async (cursor) => (await visitStampMilestoneApi.issues(cardId, accountId, friendId, cursor)).data)
+  } catch (error) {
+    if ((error as { status?: unknown } | null)?.status === 404) return null
+    throw error
+  }
+}
+
 async function readSharedProgram(chain: VisitStampCard[], accountId: string, friendId: string): Promise<StampCardView[]> {
   const [root] = chain as [VisitStampCard]
   const replaced = !root.shared
   try {
-    const issued = await loadAllPreviousCards(async (cursor) => (await visitStampMilestoneApi.issues(root.id, accountId, friendId, cursor)).data)
+    const issued = await readIssuedCards(root.id, accountId, friendId)
+    if (!issued) return root.active && !replaced ? [{ ...headOf(root), state: 'unopened' }] : []
     // 新しい順に届く。使えるカードのうち、いちばん新しい1枚が今のカード。
     const now = issued.find((card) => card.status === 'open' || card.status === 'full') ?? issued[0]
     if (!now) return root.active && !replaced ? [unused(root)] : []
@@ -145,7 +156,6 @@ async function readSharedProgram(chain: VisitStampCard[], accountId: string, fri
     // 共通カードに替える前のカードは、残った特典を使うためだけに残る。
     return replaced && !(view.state === 'ready' && view.usable.length) ? [] : [view]
   } catch (error) {
-    if ((error as { status?: unknown } | null)?.status === 404) return root.active && !replaced ? [{ ...headOf(root), state: 'unopened' }] : []
     return [{ ...headOf(root), state: 'error', error }]
   }
 }
