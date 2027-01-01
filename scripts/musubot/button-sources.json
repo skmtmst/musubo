@@ -1188,7 +1188,8 @@
     "v8/templates/list-dialogs.tsx",
     "v8/templates/list-table.tsx",
     "v8/templates/list.tsx",
-    "v8/templates/question-new.tsx"
+    "v8/templates/question-new.tsx",
+    "v8/templates/use-asset-bulk.ts"
   ],
   "v8-visit-stamps": [
     "v8/visit-stamps/card-parts.tsx",
