@@ -259,8 +259,6 @@ export default function InflowListV8({
     setDeleteTarget(null)
     setDeleteName('')
     setOpenMenuRefCode(null)
-    setAdConnected(null)
-    setAdUnavailable(false)
     setPage(1)
     void load()
     return () => {
@@ -269,6 +267,7 @@ export default function InflowListV8({
   }, [selectedAccountId, load])
 
   // 広告とつないだ数だけを軽く取る。失敗しても帯の4枚目が「—」になるだけ。
+  // 値を空に戻すのはここだけ。一覧の読み直しは広告を読み直さないので、向こうで消すと戻らない。
   useEffect(() => {
     let cancelled = false
     setAdConnected(null)
