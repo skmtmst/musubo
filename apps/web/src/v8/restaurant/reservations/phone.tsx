@@ -37,10 +37,11 @@ import { useAccount } from '@/contexts/account-context'
 import { restaurantTestApi, type RestaurantMenuItem, type RestaurantReservation, type RestaurantTable } from '@/lib/restaurant-test-api'
 import type { PhonePreset } from './today'
 import { INACTIVE_STATUSES, dayTitle, floorOrder, slotLabel, toYmd } from './format'
-import { openTimes } from '../front-desk/slots'
+import { STAY_MINUTES, openTimes } from '../front-desk/slots'
 import styles from './reservations.module.css'
 
 import { formatYen as polishFormatYen, formatNumber } from '@/lib/format'
+import { formatDurationMinutes } from '@/lib/format-duration'
 import { emptyValue } from '@/components/shared/empty-value'
 import { phoneReservationInputReason } from '../booking-kit/phone-required'
 import NumberInput from '@/components/shared/number-field'
@@ -58,8 +59,6 @@ import FriendMatchRow from '@/components/shared/friend-match-row'
  * 送る形・口は今の画面（app/restaurant-test/v8/reservation-phone.tsx）と同じ。
  */
 
-const STAY_MINUTES = 120
-
 type Person = { name: string; phone: string; lineUid: string }
 
 function toMinutes(time: string): number {
@@ -67,11 +66,11 @@ function toMinutes(time: string): number {
   return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0)
 }
 
-/** 希望の時間（2時間）とその卓の予約が重なるか。期限切れの押さえは数えない。 */
-function overlaps(day: string, time: string, tableId: string, rows: RestaurantReservation[]): boolean {
+/** 希望の時間（始まりから stayMinutes 分）とその卓の予約が重なるか。期限切れの押さえは数えない。 */
+function overlaps(day: string, time: string, tableId: string, rows: RestaurantReservation[], stayMinutes: number): boolean {
   const start = new Date(`${day}T${time.padStart(5, '0')}:00+09:00`).getTime()
   if (!Number.isFinite(start)) return false
-  const end = start + STAY_MINUTES * 60_000
+  const end = start + stayMinutes * 60_000
   return rows.some((r) => {
     if (r.departed_at || r.table_id !== tableId || INACTIVE_STATUSES.includes(r.status)) return false
     if (r.status === 'pending' && r.hold_expires_at && Date.parse(r.hold_expires_at) <= Date.now()) return false
@@ -158,6 +157,10 @@ export default function PhoneReservation({ allergyAccountId = null, accountStyle
   const formRef = useRef<HTMLFormElement>(null)
   const guests = Number(count)
   const capacityReason = tableCapacityReason(tableDefinition, selectedAccountId, storeId, tables, guests)
+  const courses = useMemo(() => menuItems.filter((m) => m.status === 'active' && m.kind === 'course'), [menuItems])
+  /* いる時間はコースの所要時間。席のみ・所要時間の無いコースは2時間（サーバーが終了を決める時と同じ決まり）。 */
+  const course = courses.find((c) => c.id === courseId) ?? null
+  const stayMinutes = course?.duration_minutes && course.duration_minutes > 0 ? course.duration_minutes : STAY_MINUTES
   const fields = useFormErrors()
   fields.define('person', 'お客さま', () => kind !== 'customer' || whoTab !== 'line' || person ? null : '名前・電話番号で探して、お客さまを選んでください。', { required: true })
   fields.define('name', 'お名前', () => kind !== 'customer' || whoTab !== 'phone' || manualName.trim() ? null : 'お名前を入れてください。', { required: true })
@@ -167,7 +170,7 @@ export default function PhoneReservation({ allergyAccountId = null, accountStyle
     return date < toYmd(new Date()) ? '過去の日付は選べません。' : null
   }, { required: true })
   fields.define('count', '人数', () => Number.isInteger(guests) && guests >= 1 && guests <= 100 ? null : '人数は1〜100で入れてください。', { required: true })
-  fields.define('time', '時間', () => time && openTimes(date, hours ?? []).includes(time) ? null : '空いている時間を選んでください。', { required: true })
+  fields.define('time', '時間', () => time && openTimes(date, hours ?? [], new Date(), stayMinutes).includes(time) ? null : '空いている時間を選んでください。', { required: true })
   fields.define('hold', '仮押さえの期限（分）', () => kind !== 'hold' || (Number.isInteger(Number(holdMinutes)) && Number(holdMinutes) >= 1 && Number(holdMinutes) <= 120) ? null : '期限は1〜120分で入れてください。', { required: true })
 
 
@@ -223,28 +226,26 @@ export default function PhoneReservation({ allergyAccountId = null, accountStyle
   }, [selectedAccountId, storeId, contactUid, contactPhone])
 
   const activeTables = useMemo(() => tables.filter((t) => t.is_active).sort(floorOrder), [tables])
-  const courses = useMemo(() => menuItems.filter((m) => m.status === 'active' && m.kind === 'course'), [menuItems])
 
-  /* 受けられる時間：その曜日の営業時間のうち、2時間いられる始まり。今日は過ぎた時刻を出さない。
+  /* 受けられる時間：その曜日の営業時間のうち、コースの時間（席のみは2時間）いられる始まり。今日は過ぎた時刻を出さない。
    * 営業時間が読めない・全部休みのときは出さない（予約枠・在庫の「全部休み」と同じ前提。飛び込みの窓と共通の決まり）。
    * 描画ごとの分の区切りも見るので、開いたまま時刻が過ぎたら次の描画で候補から外れる。保存時の検査はつど今の時刻で見る。 */
   const nowMinute = Math.floor(Date.now() / 60000)
-  const times = useMemo(() => openTimes(date, hours ?? [], new Date(nowMinute * 60000)), [date, hours, nowMinute])
+  const times = useMemo(() => openTimes(date, hours ?? [], new Date(nowMinute * 60000), stayMinutes), [date, hours, nowMinute, stayMinutes])
   const [hoursYear, hoursMonth, hoursDay] = date.split('-').map(Number)
   const hoursWeekday = hoursYear && hoursMonth && hoursDay ? new Date(Date.UTC(hoursYear, hoursMonth - 1, hoursDay)).getUTCDay() : -1
   const closedDay = Boolean(hours && hoursWeekday >= 0 && !hours.find((day) => day.weekday === hoursWeekday)?.periods.length)
-  const freeAt = (label: string) => activeTables.some((t) => t.min_capacity <= guests && t.max_capacity >= guests && !overlaps(date, label, t.id, dayRows))
+  const freeAt = (label: string) => activeTables.some((t) => t.min_capacity <= guests && t.max_capacity >= guests && !overlaps(date, label, t.id, dayRows, stayMinutes))
 
   const recommended = useMemo(
-    () => (time ? recommendTable(activeTables, guests, (t) => !overlaps(date, time, t.id, dayRows)) : recommendTable(activeTables, guests, () => true)),
-    [activeTables, guests, time, date, dayRows],
+    () => (time ? recommendTable(activeTables, guests, (t) => !overlaps(date, time, t.id, dayRows, stayMinutes)) : recommendTable(activeTables, guests, () => true)),
+    [activeTables, guests, time, date, dayRows, stayMinutes],
   )
-  const endsAt = time ? slotLabel(toMinutes(time) + STAY_MINUTES) : ''
+  const endsAt = time ? slotLabel(toMinutes(time) + stayMinutes) : ''
   const usedTableId = tableMode === 'auto' ? recommended?.id ?? '' : tableMode
   const name = person?.name || manualName.trim()
   const phone = person?.phone || manualPhone.trim()
   const lineUid = person?.lineUid || ''
-  const course = courses.find((c) => c.id === courseId) ?? null
   const lastVisit = history?.visits[0] ?? null
   const lastAllergy = history?.visits.find((v) => v.allergy_note)?.allergy_note ?? null
   const [yy, mm, dd] = date.split('-').map(Number)
@@ -286,7 +287,7 @@ export default function PhoneReservation({ allergyAccountId = null, accountStyle
     if (rejectInvalidInputs()) return
     if (!dayReady || !hours) { setError('営業時間と予約を確認できていません。'); return }
     const startsAt = new Date(`${date}T${time.padStart(5, '0')}:00+09:00`).toISOString()
-    const endsAtIso = new Date(new Date(startsAt).getTime() + STAY_MINUTES * 60_000).toISOString()
+    const endsAtIso = new Date(new Date(startsAt).getTime() + stayMinutes * 60_000).toISOString()
     saving.current = true
     try {
       await onSave({
@@ -304,12 +305,12 @@ export default function PhoneReservation({ allergyAccountId = null, accountStyle
   const preview = (
     <div className={styles.phoneSide}>
       <Card frame="raised" layout="vertical" padding="default" className={styles.phoneSideCard} aria-labelledby="rs-phone-tables">
-        <h3 id="rs-phone-tables" className={styles.sideTitle}>{time ? `${time}〜${endsAt} の卓（2時間）` : '時間を選ぶと卓が出ます'}</h3>
+        <h3 id="rs-phone-tables" className={styles.sideTitle}>{time ? `${time}〜${endsAt} の卓（${formatDurationMinutes(stayMinutes)}）` : '時間を選ぶと卓が出ます'}</h3>
         {time ? (
           <>
             <div className={styles.phoneTables}>
               {activeTables.map((t) => {
-                const taken = overlaps(date, time, t.id, dayRows)
+                const taken = overlaps(date, time, t.id, dayRows, stayMinutes)
                 const chosen = usedTableId === t.id
                 return (
                   <TableChoice
