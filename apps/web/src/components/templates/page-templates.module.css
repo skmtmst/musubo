@@ -934,3 +934,12 @@
   :global(:root) [data-page-template='create'] .heading:has(> .headingStatus) > .headingText > .titleRow { flex-basis: 100%; }
   :global(:root) [data-page-template='create'] .heading > .headingStatus { max-inline-size: 100%; margin-inline-start: 0; }
 }
+
+/*
+ * 右下の案内役（むすぼん）の分の、下の余白。いちばん下まで送れば、右下の文字や「…」が案内役の上に出る。
+ * 外枠（AppShell）が案内役の出る画面に印を付け、型がここで1か所だけ余白を持つ。受信箱は中の欄が別々に送るので除く。
+ */
+:global([data-corner-guide]) .frame:not([data-page-template='inbox'], [data-height-mode='content']),
+:global([data-corner-guide='reserved']) .frame[data-height-mode='content'] { padding-bottom: var(--corner-guide-room); }
+:global([data-corner-guide]) .frame:has([data-shared-part='sticky-bar']) { --corner-guide-room: 24px; }
+:global([data-corner-guide]) .frame .frame.frame { padding-bottom: 0; }

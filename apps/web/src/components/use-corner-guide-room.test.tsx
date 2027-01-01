@@ -1,0 +1,45 @@
+// @vitest-environment happy-dom
+import React, { useRef } from 'react'
+import { cleanup, render } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { CORNER_GUIDE_ROOM, useCornerGuideRoom } from './use-corner-guide-room'
+
+let height = 0
+beforeEach(() => {
+  window.innerHeight = 900
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ top: 60 } as DOMRect)
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    // 余白を付けた一覧は、その分だけ高くなる。
+    return height + (this.closest('[data-corner-guide="reserved"]') ? CORNER_GUIDE_ROOM : 0)
+  })
+})
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
+function Board({ active = true }: { active?: boolean }) {
+  const ref = useRef<HTMLElement>(null)
+  useCornerGuideRoom(ref, active)
+  return <main ref={ref}><div data-design-shell=""><div data-page-template="list" data-height-mode="content" /></div></main>
+}
+const mark = () => document.querySelector('main')!.getAttribute('data-corner-guide')
+
+it('案内役に届く長さの一覧だけ余白を持ち、付けた余白で判断が揺れない', () => {
+  height = 400
+  render(<Board />)
+  expect(mark()).toBe('clear')
+  cleanup()
+  height = 770
+  render(<Board />)
+  expect(mark()).toBe('reserved')
+  window.dispatchEvent(new Event('resize'))
+  expect(mark()).toBe('reserved')
+  height = 740
+  window.dispatchEvent(new Event('resize'))
+  expect(mark()).toBe('clear')
+})
+
+it('案内役の出ない画面では余白を頼まず、出なくなったら印を外す', () => {
+  height = 900
+  const view = render(<Board />)
+  expect(mark()).toBe('reserved')
+  view.rerender(<Board active={false} />)
+  expect(mark()).toBeNull()
+})
