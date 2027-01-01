@@ -3,6 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { PNG } from 'pngjs'
 import { connectGuardBrowser } from './browser-session.mjs'
 import { compileUiStyles } from './compile-ui-styles.mjs'
 import scanPolishRules from './polish-rules-browser.mjs'
@@ -182,5 +183,28 @@ for(const width of [1152,1440])test(`省略した注意文を電話札の重な�
       for (const selector of ['[data-booking-source]', '[data-booking-warning]', '[data-booking-warning-text]']) card.querySelector(selector).removeAttribute('style')
     })
     assert.deepEqual(await overlaps(),[],'元の省略表示へ戻すと解消する')
+  }finally{await page.close();await browser.close()}
+})
+
+for(const [width,inset] of [[1440,0],[1152,.5]])test(`盤を下へ送っても、時刻の行より上に卓の名前や格子を出さない ${width}`,async()=>{
+  const browser=await connectGuardBrowser(),page=await browser.newPage({deviceScaleFactor:2,reducedMotion:'reduce'})
+  try{
+    await mount(page,width,'middle')
+    const scroller=page.locator('[data-board-scroll]')
+    await scroller.evaluate((el,inset)=>{el.style.maxBlockSize='400px';el.style.marginBlockStart=`${inset}px`},inset)
+    for(const top of [84,90,96,102]){
+      assert.equal(await scroller.evaluate((el,top)=>{el.scrollTop=top;return el.scrollTop},top),top,'盤の中で縦に動く');await paint(page)
+      const edge=await scroller.evaluate(el=>{const box=el.getBoundingClientRect(),head=el.querySelector('[class*="timeHead"]').getBoundingClientRect();return {x:box.left+1,y:box.top,width:head.width-2,gap:head.top-box.top}})
+      assert.equal(edge.gap,0,'留めた時刻の行は、盤の上端から始まる')
+      const strip=PNG.sync.read(await page.screenshot({clip:{x:edge.x,y:Math.ceil(edge.y),width:edge.width,height:2}})),colors=new Set()
+      for(let i=0;i<strip.data.length;i+=4)colors.add(strip.data.subarray(i,i+3).join())
+      assert.deepEqual([...colors],['255,255,255'],`上端に卓の名前や格子が見える（送り ${top}）`)
+    }
+    await scroller.evaluate(el=>{el.scrollTop=0;const line=document.createElement('i');line.style.cssText='position:absolute;inset-block:0;inset-inline-start:180px;inline-size:2px;background:#f00';el.querySelector('[class*="timeline"]').style.minInlineSize='2400px';el.querySelector('[class*="timeline"]').append(line);el.scrollLeft=120});await paint(page)
+    const side=await scroller.evaluate(el=>{const b=el.getBoundingClientRect();return {x:b.left,y:b.top,width:100,height:400}}),column=PNG.sync.read(await page.screenshot({clip:side})),red=[]
+    for(let i=0;i<column.data.length;i+=4)if(column.data[i]>200&&column.data[i+1]<120&&column.data[i+2]<120)red.push(i)
+    assert.equal(red.length,0,'横へ送っても、卓の名前の列から後ろの線を出さない')
+    const corner=await scroller.evaluate(el=>{el.scrollTop=0;const head=el.querySelector('[class*="timeHead"]').getBoundingClientRect(),row=el.querySelector('[class*="resource"]').getBoundingClientRect();return row.top-head.bottom})
+    assert.equal(corner,0,'送る前は、時刻の行のすぐ下から1卓目が始まる')
   }finally{await page.close();await browser.close()}
 })

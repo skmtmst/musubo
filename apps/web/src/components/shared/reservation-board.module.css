@@ -151,14 +151,15 @@
 /* 盤は表の中で動かす。時刻の行は上に、卓の名前の列は左に留める。横に動くのは、夜通しの店やスマホ幅で1時間が狭くなる時だけ。 */
 .scroller { min-inline-size: 0; overflow: auto; scroll-padding: calc(var(--space-24) * 2 + var(--space-4)) 0 0 var(--tpl-board-resource-w); overscroll-behavior-x: contain; scrollbar-width: thin; }
 .scroller:focus-visible { outline: var(--polish-focus-width) solid var(--polish-focus); outline-offset: calc(var(--polish-focus-width) * -1); }
-.board[data-kind='seats'] .scroller .timeline { margin-block-start: 0; padding-block-start: var(--space-24); }
-.board[data-kind='seats'] .scroller .timeHead { position: sticky; inset-block-start: var(--space-24); z-index: 5; background: var(--color-canvas); }
-.scroller .timeHead::before { content: ''; position: sticky; inset-inline-start: 0; z-index: 4; flex: 0 0 var(--tpl-board-resource-w); margin-inline-start: calc(var(--tpl-board-resource-w) * -1); background: var(--color-canvas); box-shadow: 0 calc(var(--space-24) * -1) var(--color-canvas); }
-.scroller .timeHead::after { content: ''; position: absolute; z-index: -1; inset-inline: 0; inset-block-start: calc(var(--space-24) * -1); block-size: var(--space-24); background: var(--color-canvas); }
-.nowHead { position: absolute; z-index: 1; inset-block: 0; inset-inline: var(--tpl-board-resource-w) 0; pointer-events: none; }
+.scroller { --board-head-room: calc(var(--space-24) + 1px); }
+.board[data-kind='seats'] .scroller .timeline { margin-block-start: 0; }
+/* 現在時刻の札を置く余白も、時刻の行の中に持つ。余白と行を分けると、留めた時に境目から卓の名前が見える。 */
+.board[data-kind='seats'] .scroller .timeHead { position: sticky; inset-block-start: 0; z-index: 5; padding-block-start: var(--board-head-room); border-block-start: 0; background: var(--color-canvas); }
+.scroller .timeHead::before { content: ''; position: sticky; inset-inline-start: 0; z-index: 4; flex: 0 0 var(--tpl-board-resource-w); margin-inline-start: calc(var(--tpl-board-resource-w) * -1); margin-block-start: calc(var(--board-head-room) * -1); background: var(--color-canvas); }
+.nowHead { position: absolute; z-index: 1; inset-block: var(--board-head-room) 0; inset-inline: var(--tpl-board-resource-w) 0; pointer-events: none; }
 .scroller .nowTrack { inset-block-start: calc(var(--space-24) + var(--tpl-board-block-top)); }
 .scroller .nowTrack [data-booking-now] > span { visibility: hidden; }
-.scroller .resource > strong { position: sticky; inset-inline-start: 0; z-index: 4; background: var(--color-canvas); }
+.scroller .resource > strong { position: sticky; inset-inline-start: 0; z-index: 4; margin-block-end: -1px; border-block-end: 1px solid var(--color-hairline); background: var(--color-canvas); }
 .scroller[data-wide] .resource > strong { border-inline-end: 1px solid var(--color-hairline); white-space: normal; }
 .timeNav { display: flex; align-items: center; gap: var(--polish-space-row); margin-inline-start: auto; }
 @container (min-width: 600px) {
