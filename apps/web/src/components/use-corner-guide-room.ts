@@ -32,7 +32,12 @@ export function useCornerGuideRoom(main: RefObject<HTMLElement | null>, active: 
     let frame = 0
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
       cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(update)
+      frame = requestAnimationFrame(() => {
+        update()
+        /* 後から一覧が伸び縮みすると、案内役が測った後に押す物が下へ来る。案内役が見張る印（data-state）を変えて測り直してもらう。
+           resize を知らせると、開いているメニューや説明が閉じるので使わない。 */
+        board.dataset.state = `content-${content.offsetHeight}`
+      })
     })
     observer?.observe(content)
     window.addEventListener('resize', update)
@@ -41,6 +46,7 @@ export function useCornerGuideRoom(main: RefObject<HTMLElement | null>, active: 
       cancelAnimationFrame(frame)
       window.removeEventListener('resize', update)
       delete board.dataset.cornerGuide
+      delete board.dataset.state
     }
   }, [main, active])
 }

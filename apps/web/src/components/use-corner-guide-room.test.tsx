@@ -58,3 +58,25 @@ it('大きさの見張りの中では高さを変えず、次の描画で変え�
   expect(mark()).toBe('reserved')
   vi.unstubAllGlobals()
 })
+
+it('余白の要る・要らないが同じでも、内容の高さが変わったら案内役に測り直してもらう印を変える', async () => {
+  let observed = () => {}
+  vi.stubGlobal('ResizeObserver', class { constructor(run: () => void) { observed = run } observe() {} disconnect() {} })
+  vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((run) => { run(0); return 1 })
+  height = 400
+  const view = render(<Board />)
+  observed()
+  const changed = vi.fn()
+  // 案内役（v8/musubot/surroundings.ts）が見張っている印の1つ。
+  const watcher = new MutationObserver(changed)
+  watcher.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-state'] })
+  height = 448
+  observed()
+  await Promise.resolve()
+  expect(mark()).toBe('clear')
+  expect(changed).toHaveBeenCalledTimes(1)
+  watcher.disconnect()
+  view.rerender(<Board active={false} />)
+  expect(document.querySelector('main')!.hasAttribute('data-state')).toBe(false)
+  vi.unstubAllGlobals()
+})
