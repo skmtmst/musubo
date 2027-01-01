@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { emptyLayout } from '@line-crm/shared';
+import { INTERPOLATION_SURFACES, emptyLayout } from '@line-crm/shared';
 import { interpolationCandidates } from './candidates.js';
 import { getFriendFieldsForScope, listFormAnswerDefinitions } from '@line-crm/db';
 import { accountFeatureAvailability } from '../../services/feature-enforcement.js';
@@ -71,9 +71,9 @@ describe('候補と個人の実値を混同しない',()=>{
       const connected=await interpolationCandidates(db,{...req,surface},access);
       expect(connected.candidates.filter(c=>c.category==='reservation').every(c=>c.disabledReason===null)).toBe(true);
     }
-    for(const surface of ['friend_add','form_reply','scenario_question'] as const) {
+    for(const surface of ['ec_auto_line','nen_campaign','booking_notice','mileage_notification'] as const) {
       const res=await interpolationCandidates(db,{...req,surface},access);
-      expect(res.candidates.filter(c=>c.category==='reservation').every(c=>c.disabledReason?.code==='resolver_pending')).toBe(true);
+      expect(res.candidates.filter(c=>c.category==='reservation').every(c=>c.disabledReason?.code==='unsupported_surface')).toBe(true);
     }
   });
 
@@ -98,9 +98,9 @@ it('送信で解決する経路だけ回答と日付生成を開放する',async
     expect(response.candidates.find(c=>c.category==='form_answer')?.disabledReason).toBeNull();
     expect(response.capabilities).toEqual({dateOffset:true,daysUntil:true});
   }
-  for(const surface of ['friend_add','form_reply','scenario_question'] as const) {
+  for(const surface of ['ec_auto_line','nen_campaign','booking_notice','mileage_notification'] as const) {
     const response=await interpolationCandidates(db,{...req,surface},access);
-    expect(response.candidates.find(c=>c.category==='form_answer')?.disabledReason?.code).toBe('resolver_pending');
+    expect(response.candidates.find(c=>c.category==='form_answer')?.disabledReason?.code).toBe('unsupported_surface');
   }
 });
 
@@ -115,4 +115,12 @@ it('リマインダは友だち情報・共通情報・回答・予約を選べ�
   }
   expect(response.candidates.find(c=>c.token==='{{field.photo}}')).toMatchObject({disabledReason:{code:'attachment_only'}});
   expect(response.capabilities).toEqual({dateOffset:false,daysUntil:false});
+});
+
+it.each(INTERPOLATION_SURFACES)('%s の公開種類と日付計算は送信経路に一致する',async surface=>{
+  const response=await interpolationCandidates(db,{...req,surface},access);
+  const unsupported=['ec_auto_line','nen_campaign','booking_notice','mileage_notification'].includes(surface);
+  expect(response.candidates.filter(c=>c.disabledReason===null).length>0).toBe(!unsupported);
+  expect(response.candidates.some(c=>c.disabledReason?.code==='resolver_pending')).toBe(false);
+  expect(response.capabilities).toEqual({dateOffset:!unsupported&&surface!=='reminder',daysUntil:!unsupported&&surface!=='reminder'});
 });

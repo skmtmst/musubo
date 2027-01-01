@@ -326,6 +326,12 @@ export default function InterpolationPicker({ catalog, scopeKey, onInsert, count
             <div className={styles.statePane}>
               <p className={styles.emptyNote} role="status">お店と利用先を選んでください。</p>
             </div>
+          ) : !allEntries.some(entry => entry.reason === null) ? (
+            <div className={styles.statePane}>
+              <Notice tone="info">
+                {catalog.candidates.find(item => item.disabledReason?.code === 'unsupported_surface')?.disabledReason?.message ?? 'この送信では差し込める項目がありません。お店の設定や項目の状態を確認するか、個別トークから送ってください。'}
+              </Notice>
+            </div>
           ) : (
             <>
               <nav className={styles.sidebar} aria-label="差し込みの種類">
