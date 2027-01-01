@@ -1,3 +1,4 @@
+import { holdUnavailableBroadcastCondition } from './broadcast-condition-guard.js';
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { countScheduledRecipients } from './broadcast-recipient-count.js';
 import { sendingBroadcastSender, withBroadcastSender } from '../../services/broadcast-sender.js';
@@ -114,6 +115,7 @@ export async function processBroadcastSend(
     throw new Error(`Broadcast ${broadcastId} not found`);
   }
 
+  if (await holdUnavailableBroadcastCondition(db, broadcast)) return (await getBroadcastById(db,broadcastId))!;
   const sender = await sendingBroadcastSender(db,broadcast);
   const storedParts = parseBroadcastMessageParts({
     messageType: broadcast.message_type, messageContent: broadcast.message_content,
@@ -368,6 +370,7 @@ export async function processBroadcastSend(
         return (await getBroadcastById(db,broadcastId))!;
       }
       if (storedDeliveryLimit(broadcast)) throw new LimitedBroadcastError('上限付きの配信の宛先を確認できません。全員へは送りません。');
+      if (await holdUnavailableBroadcastCondition(db,broadcast)) return (await getBroadcastById(db,broadcastId))!;
       const { requestId } = await lineClient.broadcast(messages, retryKey);
       await updateBroadcastLineRequestId(db, broadcast.id, requestId, null);
       if (broadcastAccountId) {
@@ -476,6 +479,7 @@ export async function processBroadcastSend(
 
         const batchMessages = varyTextMessages(messages, batchIndex, totalBatches);
 
+        if (await holdUnavailableBroadcastCondition(db,broadcast)) return (await getBroadcastById(db,broadcastId))!;
         const marked = await markBroadcastRecipientsDispatched(db, {
           broadcastId,
           attemptNo,
@@ -680,6 +684,7 @@ export async function processScheduledBroadcasts(
   }
 
   for (const broadcast of scheduled) {
+    if (await holdUnavailableBroadcastCondition(db, broadcast)) continue;
     if(await processBroadcastSimulation(db,broadcast.id))continue;
     try {
       const ownerAccountId = (broadcast as unknown as Record<string, unknown>).line_account_id as string | null;
@@ -846,6 +851,7 @@ export async function processQueuedBroadcasts(
     (await listLineAccountsWithTenantStatus(db)).map((account) => [account.id, account.tenant_status]),
   );
   for (const broadcast of queued) {
+    if (await holdUnavailableBroadcastCondition(db, broadcast)) continue;
     if(await processBroadcastSimulation(db,broadcast.id))continue;
     // 機能オフ中は送信中の続きも止める。行は残るため再オンで再開する。
     const ownerAccountId = (broadcast as unknown as Record<string, unknown>).line_account_id as string | null;
@@ -1034,7 +1040,7 @@ async function processQueuedBroadcastBatches(
       messageParts: finalParts,
       common_var_snapshot: commonVarSnapshot ? JSON.stringify(commonVarSnapshot) : null,
     };
-    const result = await processMultiAccountDedupBroadcast(db, broadcastForDedup);
+    const result = await processMultiAccountDedupBroadcast(db, broadcastForDedup, undefined, {beforeSend:async()=>!await holdUnavailableBroadcastCondition(db,broadcast)});
     if (!result.complete) {
       // 時間バジェットに達して途中で yield した。status='sending' のまま batch_offset を
       // -1(ロック) → 0 に戻し、次の cron tick が getQueuedBroadcasts で拾って続きを送る。
@@ -1097,6 +1103,7 @@ async function processQueuedBroadcastBatches(
       return;
     }
     if (storedDeliveryLimit(broadcast)) throw new LimitedBroadcastError('上限付きの配信の宛先を確認できません。全員へは送りません。');
+      if (await holdUnavailableBroadcastCondition(db,broadcast)) return;
       const { requestId } = await lineClient.broadcast(messages, retryKey);
     await updateBroadcastLineRequestId(db, broadcast.id, requestId, null);
     await createBroadcastInsight(db, broadcast.id);
@@ -1245,6 +1252,7 @@ async function processQueuedBroadcastBatches(
           // 外へ出す**直前**に台帳へ「出す」と書く。書いてから送ると、
           // 送信と記録のあいだで Worker が消えても送達不明として残る。
           // 逆にすると「届いたのに台帳は空」になり、次の試行が再送する。
+          if (await holdUnavailableBroadcastCondition(db,broadcast)) return;
           const dispatched=await markBroadcastRecipientsDispatched(db, {
             broadcastId: broadcast.id,
             attemptNo,
@@ -1360,6 +1368,7 @@ async function processQueuedBroadcastBatches(
     let sendableIds = sendable.map((f) => f.id);
     // 外へ出す直前に台帳へ「出す」と書く。ここで書いた印が残ったまま決着が
     // 付かなければ、その相手は送達不明として再送の対象から外れる。
+    if (await holdUnavailableBroadcastCondition(db,broadcast)) return;
     const dispatched=await markBroadcastRecipientsDispatched(db, {
       broadcastId: broadcast.id,
       attemptNo,

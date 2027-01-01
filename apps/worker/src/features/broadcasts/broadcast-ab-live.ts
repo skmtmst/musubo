@@ -1,3 +1,4 @@
+import { assertBroadcastCondition } from './broadcast-condition-guard.js';
 import { CouponDeliveryBlockedError } from '../../services/coupon-delivery-error.js';
 import type {Message} from '@line-crm/line-sdk';
 import {GapError} from '../../services/gap-common.js';
@@ -18,6 +19,7 @@ export type AbLiveTransmit=(input:AbLiveTransmitInput)=>Promise<unknown>;
  */
 export async function startAbLive(db:D1Database,id:string,expectedVersion:number,count:number,key:string,opts:{transmit:AbLiveTransmit;liveDeliveryEnabled:boolean;now?:Date}){
  if(!opts.liveDeliveryEnabled)throw new GapError('live_delivery_disabled',409);
+ await assertBroadcastCondition(db,id);
  const now=opts.now??new Date(),at=now.toISOString();
  const t=await db.prepare('SELECT test_ratio_pct,metric,decide_after_minutes,undecided_policy,status FROM broadcast_ab_tests WHERE broadcast_id=?').bind(id).first<{test_ratio_pct:number;metric:'click';decide_after_minutes:number;undecided_policy:'stop'|'send_a';status:string}>();
  if(!t)throw new GapError('ab_not_found',404);
@@ -55,6 +57,7 @@ export async function startAbLive(db:D1Database,id:string,expectedVersion:number
   const messages=resolvedByVariant.get(variantKey)!;
   for(let i=0;i<sendable.length;i+=500){
    const chunk=sendable.slice(i,i+500),friendIds=chunk.map(x=>x.friendId);
+   await assertBroadcastCondition(db,id);
    try{
     await opts.transmit({broadcastId:id,variantKey,to:chunk.map(x=>x.lineUserId),messages,retryKey:`${key}:${variantKey}:${i/500}`});
    }catch(error){

@@ -1,3 +1,4 @@
+import { assertBroadcastCondition } from './broadcast-condition-guard.js';
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import {DELIVERY_CONSENT_ALLOWED_SQL} from '@line-crm/db/src/friend-delivery-consents.js';
 import {buildSegmentWhere} from '../../services/segment-query.js';
@@ -11,6 +12,7 @@ export function abSettings(b:Record<string,unknown>):AbSettings {
  return {test_ratio_pct:Number(b.testRatioPct),metric:'click',decide_after_minutes:Number(b.decideAfterMinutes),undecided_policy:b.undecidedPolicy as 'stop'|'send_a'};
 }
 export async function abAudience(db:D1Database,id:string){
+ await assertBroadcastCondition(db,id);
  const b=await db.prepare('SELECT * FROM broadcasts WHERE id=?').bind(id).first<{target_type:string;target_tag_id:string;line_account_id:string;segment_conditions:string|null;hq_run_id:string|null}>();
  if(!b||!['tag','segment'].includes(b.target_type)||b.hq_run_id)throw new GapError('AB_NOT_SUPPORTED_FOR_BROADCAST_ALL');
  if(b.target_type==='segment'&&!b.segment_conditions)throw new GapError('AB_SEGMENT_REQUIRED');
@@ -75,5 +77,6 @@ export async function decideAbTests(db:D1Database,now=new Date()){
  }
 }
 export async function finishMockRemainder(db:D1Database,id:string,now=new Date()){
+ await assertBroadcastCondition(db,id);
  const rs=await db.batch([db.prepare("UPDATE broadcast_ab_tests SET status='finished',remainder_sent_at=?,version=version+1 WHERE broadcast_id=? AND status='decided' AND NOT EXISTS(SELECT 1 FROM broadcast_ab_live_tests WHERE broadcast_id=broadcast_ab_tests.broadcast_id) AND julianday(remainder_scheduled_at)<=julianday(?) AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND stopped_at IS NULL)").bind(now.toISOString(),id,now.toISOString(),id),db.prepare("UPDATE broadcast_ab_recipients SET state='sent',sent_at=? WHERE broadcast_id=? AND variant_key='R' AND state='pending' AND changes()=1").bind(now.toISOString(),id)]);return !!rs[0].meta.changes;
 }

@@ -242,7 +242,7 @@ export async function processMultiAccountDedupBroadcast(
     common_var_snapshot?: string | null;
   },
   lineClientFactory: (token: string) => LineClient = (t) => new LineClient(t),
-  opts: { maxRunMs?: number; now?: () => number } = {},
+  opts: { maxRunMs?: number; now?: () => number; beforeSend?: () => Promise<boolean> } = {},
 ): Promise<ProcessMultiAccountDedupResult> {
   // 時間バジェット制御 (テストでは clock を注入して yield を決定的に再現できる)。
   // 変数名は clock — batch ループ内の `const now = jstNow` (timestamp 文字列) と
@@ -507,6 +507,7 @@ export async function processMultiAccountDedupBroadcast(
               );
               // 外へ出す直前に台帳へ書く。1人ずつ押さえるので、束の途中で
               // 落ちたときに**まだ試していない相手**を送達不明にしない。
+              if (opts.beforeSend && !await opts.beforeSend()) { stopRequested=true; break; }
               const marked = await markBroadcastRecipientsDispatched(db, {
                 guardAttempt: true,
                 guardLockVersion: broadcast.lock_version ?? undefined,
@@ -548,6 +549,7 @@ export async function processMultiAccountDedupBroadcast(
             ...batch.map((r) => r.identKey),
             JSON.stringify(batchMessages),
           );
+          if (opts.beforeSend && !await opts.beforeSend()) { stopRequested=true; break; }
           const marked = await markBroadcastRecipientsDispatched(db, {
             guardAttempt: true,
             guardLockVersion: broadcast.lock_version ?? undefined,
