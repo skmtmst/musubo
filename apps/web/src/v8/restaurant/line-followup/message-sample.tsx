@@ -2,7 +2,7 @@
 import { requiredRestaurantFollowupParts, type BroadcastBubble, type RestaurantFollowupTrigger } from '@line-crm/shared'
 import LinePreview, { LinePreviewFlex, LinePreviewMessage } from '@/components/shared/line-preview'
 import { BubblePreview } from '@/components/broadcasts/broadcast-preview-model'
-/** 店の名前は見本にせず、この店の名前で見せる。 */
+/** 店名だけは見本の値を使わず、この店の登録を見せる。 */
 function withStoreName(bubble:BroadcastBubble,storeName:string):BroadcastBubble{
  if(bubble.type!=='flex'||typeof bubble.content.flexJson!=='string')return bubble
  return {...bubble,content:{...bubble.content,flexJson:bubble.content.flexJson.replaceAll('{{var.store_name}}',JSON.stringify(storeName).slice(1,-1))}}

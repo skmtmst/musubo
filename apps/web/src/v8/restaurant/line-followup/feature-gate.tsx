@@ -11,7 +11,7 @@ import { clearFeatureSettingsCache,loadFeatureSettings } from '@/lib/feature-set
 import { FEATURE_SETTINGS_UPDATED_EVENT,type FeatureSettingsUpdate } from '@/lib/feature-settings-event'
 import { loadFeatureVisibility } from '@/lib/feature-visibility-cache'
 
-/** この画面から開く先・送る時に使う機能。名前は左のメニューと同じ。 */
+/** この画面から開く先・送る時に使う機能の名前。左のメニューと同じ言葉にする。 */
 export const FOLLOWUP_FEATURE_NAMES={automations:'オートメーション',reminders:'リマインダ',scenarios:'シナリオ配信',templates:'テンプレート',broadcasts:'一斉配信'} as const
 export type FollowupFeature=keyof typeof FOLLOWUP_FEATURE_NAMES
 export const followupPathFeature=(path:string):FollowupFeature|null=>{

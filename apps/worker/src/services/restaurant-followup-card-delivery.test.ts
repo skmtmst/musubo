@@ -134,7 +134,7 @@ describe('新しい送り手',()=>{
   expect(card.text).toContain('お気をつけてお越しください。');expect(card.text).toContain('03-1234-5678');expect(JSON.stringify(push.mock.calls)).toContain('tel:0312345678');
   expect(JSON.stringify(push.mock.calls)).not.toMatch(/別の店|06-9999|other-token|222-other/);
  });
- it('予約を取り消した後は、前日の確認も当日の案内も送らない',async()=>{
+ it('キャンセル済みの予約に、前日の確認と当日の案内を送らない',async()=>{
   at('2026-12-30T03:00:00Z');await startEngines();await start('reservation_24h');await start('reservation_2h');reserve();
   const created=event('restaurant.reservation.created');await syncRestaurantReminderTargets(t.db,created);
   t.raw.exec("UPDATE rt_reservations SET status='cancelled',customer_version=customer_version+1 WHERE id='r'");
@@ -167,11 +167,11 @@ describe('新しい送り手',()=>{
   at('2027-01-01T03:00:00Z');await startEngines({anniversary_before:[{messageType:'flex',messageContent:buildRestaurantFollowupCard('anniversary_before',{...initialRestaurantFollowupCard('anniversary_before'),couponId})}]});
   await start('anniversary_before');at('2027-01-01T15:10:00Z');await processFriendFieldReminders(t.db,new Date());
  }
- it('誕生日前は、選んだクーポンを開くボタンを送る',async()=>{
+ it('誕生日の案内で、選んだクーポンを開くボタンを送る',async()=>{
   coupon('birthday');await birthday('birthday');at('2027-01-02T01:10:00Z');await runReminders();
   const card=sent();expect(card.alt).toBe('もうすぐお誕生日ですね');expect(card.text).toContain('むすぼ食堂');expect(card.links).toEqual(['https://liff.line.me/111-own/?page=coupons&couponId=birthday']);
  });
- it('誕生日前は、クーポンを選ばなければ予約のボタンを送る',async()=>{
+ it('誕生日の案内で、クーポンを選ばなければ予約のボタンを送る',async()=>{
   await birthday('');at('2027-01-02T01:10:00Z');await runReminders();expect(sent().links).toEqual(['https://liff.line.me/111-own/?page=restaurant&token=own-token']);
  });
  it.each([['停止',"coupon_stopped_at='2027-01-02'"],['期限切れ',`payload_json='{"description":"x","startsAt":"2026-12-01","endsAt":"2027-01-01"}'`],['未公開','published_version=0'],['ほかの店',"line_account_id='b'"]])
