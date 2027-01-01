@@ -85,7 +85,8 @@
 /* 受信箱の外側が左右24を持つので、内側で同じ余白を重ねない。6文字の項目名（「次の自動配信」）に合わせて幅を広げる。 */
 :root .panel[data-label-width='wide'] {
   --customer-info-label-width: calc(6 * var(--text-caption));
-  padding: 0;
+  /* 右端の［編集］が、送る棒とくっつかない余白。 */
+  padding: 0 var(--space-12) 0 0;
 }
 
 .profileLink { flex: 1; min-width: 0; color: var(--color-ink); }

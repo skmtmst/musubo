@@ -175,7 +175,7 @@ describe('MJoJR メニュー管理のV8', () => {
     fireEvent.click(screen.getByRole('button', { name: '写真を外す' }))
     expect(screen.queryByText(warning)).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: '登録メディアから選択する' }))
+    fireEvent.click(screen.getByRole('button', { name: '画像を選ぶ' }))
     const gallery = within(screen.getByRole('dialog', { name: 'コースの写真を選ぶ' }))
     const photo = await gallery.findByRole('checkbox', { name: '料理.png' })
     expect(gallery.queryByRole('checkbox', { name: '別の店舗.png' })).toBeNull()

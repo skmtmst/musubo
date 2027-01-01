@@ -560,61 +560,49 @@ export default function TemplateRichEditor({ visual = false, initialFolder = nul
         </Card>
 
         <Card layout="vertical" contentPadding="var(--tpl-section-pad)" gap="var(--polish-space-card)">
-          <div className={styles.cardHead}>
-            <h2 className={styles.cardTitle}>画像</h2>
-            <p className={styles.cardNote}>1040 × 1040px（正方形）がおすすめ</p>
-          </div>
-          <div className={rich.imageRow}>
-            <div className={rich.imageBox} {...fields.bind('image')}>
-              <SaveErrorField names={["imageUrl","image_url"]}><MediaSlot
-                error={fields.error('image') ?? undefined}
-                size="compact"
-                aspectRatio="1 / 1"
-                controlsBelow
-                title="画像を追加"
-                previewAlt="リッチメッセージの画像"
-                value={imageSet ? imageUrl.trim() : null}
-                accept="image/png,image/jpeg"
-                maxBytes={(hqHost ? 8 : 10) * 1024 * 1024}
-                busy={hqHost ? uploading : undefined}
-                onBusyChange={hqHost ? undefined : setUploading}
-                disabled={busy && !uploading}
-                upload={hqHost ? undefined : selectedAccountId ? async (file, progress) => {
-                  const result = await uploadToMediaLibrary(file, selectedAccountId, 'image', progress)
-                  setPickedMedia(result.item)
-                  return result.url
-                } : undefined}
-                onFile={hqHost ? (file) => void uploadImage(file) : undefined}
-                onChange={(url) => { setImageUrl(url ?? ''); if (url === null) { setPickedMedia(null); setUploaded(null) } }}
-                onMediaPick={hqHost ? undefined : () => setPickerOpen(true)}
-              /></SaveErrorField>
-            </div>
-            <div className={rich.imageSide}>
-              <p className={styles.cardNote}>面の線は画像の上に重ねて表示されます。友だちには線は見えません。</p>
-              {pickedMedia ? <p className={styles.hint}>選択中：{pickedMedia.filename}</p> : null}
-              {hqHost ? (
-                /* 統括：PNG・JPEG（8MB まで）を送ると、配った先で使う5サイズを作る。URL の直書きは置かない（サイズを作れない）。 */
-                null
-              ) : (
-              <SaveErrorField names={["imageUrl","image_url"]}><TextField
-                value={imageUrl}
-                onChange={(event) => { setImageUrl(event.target.value); setPickedMedia(null) }}
-                placeholder="または画像のURL（https://…）"
-                aria-label="画像のURL"
-              /></SaveErrorField>
-              )}
-            </div>
-          </div>
-        </Card>
-
-        <Card layout="vertical" contentPadding="var(--tpl-section-pad)" gap="var(--polish-space-card)">
-          {/* 採用案 Wmch0（リッチメニューと同じ部品）：画像の上で面を押して選ぶ＋右に一覧＋下に選んだ面の動き。 */}
+          {/* 画像を入れる欄に面の線と記号を重ね、右に面の一覧と、選んだ面を押した時の動きを置く。 */}
           <TapAreaEditor
             framed={false}
-            title="押した面ごとの動き"
-            description="画像の上の面か右の一覧を押すと、下でその面の動きを決められます"
+            title="画像と、押した面ごとの動き"
+            description="画像は 1040 × 1040px（正方形）がおすすめです。面の線と記号は友だちには見えません"
+            media={(areaOverlay) => (
+              <div className={rich.imageBox} {...fields.bind('image')}>
+                <SaveErrorField names={["imageUrl","image_url"]}><MediaSlot
+                  error={fields.error('image') ?? undefined}
+                  size="compact"
+                  aspectRatio="1 / 1"
+                  controlsBelow
+                  previewActionsBelow
+                  overlay={areaOverlay}
+                  title="画像を追加"
+                  previewAlt="リッチメッセージの画像"
+                  value={imageSet ? imageUrl.trim() : null}
+                  accept="image/png,image/jpeg"
+                  maxBytes={(hqHost ? 8 : 10) * 1024 * 1024}
+                  busy={hqHost ? uploading : undefined}
+                  onBusyChange={hqHost ? undefined : setUploading}
+                  disabled={busy && !uploading}
+                  upload={hqHost ? undefined : selectedAccountId ? async (file, progress) => {
+                    const result = await uploadToMediaLibrary(file, selectedAccountId, 'image', progress)
+                    setPickedMedia(result.item)
+                    return result.url
+                  } : undefined}
+                  onFile={hqHost ? (file) => void uploadImage(file) : undefined}
+                  onChange={(url) => { setImageUrl(url ?? ''); if (url === null) { setPickedMedia(null); setUploaded(null) } }}
+                  onMediaPick={hqHost ? undefined : () => setPickerOpen(true)}
+                /></SaveErrorField>
+                {pickedMedia ? <p className={styles.hint}>選択中：{pickedMedia.filename}</p> : null}
+                {/* 統括は画像を送ると配った先で使う5サイズを作るため、URL の直書きは置かない。 */}
+                {hqHost ? null : <SaveErrorField names={["imageUrl","image_url"]}><TextField
+                  value={imageUrl}
+                  onChange={(event) => { setImageUrl(event.target.value); setPickedMedia(null) }}
+                  placeholder="または画像のURL（https://…）"
+                  aria-label="画像のURL"
+                /></SaveErrorField>}
+              </div>
+            )}
+            detailBeside
             imageUrl={imageSet ? imageUrl.trim() : null}
-            aspectRatio={1}
             items={shapeDef.areas.map((area) => ({
               id: area.label,
               name: areaPlace(area, shapeDef.areas),
@@ -632,15 +620,11 @@ export default function TemplateRichEditor({ visual = false, initialFolder = nul
               const draft = areas[area.label] ?? emptyAreaDraft()
               return (
                 <div className={rich.areaDetail}>
-                  <div className={rich.areaHead} aria-hidden="true">
-                    <span className={rich.areaColChip}>面</span>
-                    <span className={rich.areaColKind}>押したら</span>
-                    <span className={rich.areaColBody}>中身</span>
-                  </div>
-                  <div className={rich.areaRow} role="group" aria-label={`面 ${area.label}`}>
-                    <span className={rich.areaChip} data-unset={draft.kind === 'none' || undefined}>{`${area.label} ${areaPlace(area, shapeDef.areas)}`}</span>
-                    <div className={rich.areaTap} {...fields.bind(`area-${area.label}`)} aria-describedby={fields.invalid(`area-${area.label}`) ? 'te-rich-area-error' : undefined}>
+                  <p className={rich.areaHead}>{`面 ${area.label}（${areaPlace(area, shapeDef.areas)}）を押したら`}</p>
+                  <div role="group" aria-label={`面 ${area.label}`}>
+                    <div {...fields.bind(`area-${area.label}`)} aria-describedby={fields.invalid(`area-${area.label}`) ? 'te-rich-area-error' : undefined}>
                       <SaveErrorField names={["draft"]}><TapActionField
+                        layout="stack"
                         allowExtras={draft.kind !== "none"} accountId={tapAccountId} extrasError={fields.error(`area-${area.label}`)}
                         name={`面 ${area.label} `}
                         kindLabel={`面 ${area.label} を押したら`}

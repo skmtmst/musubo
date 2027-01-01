@@ -139,7 +139,7 @@ describe('テンプレート作成で登録メディアから選択する', () =
     expect(fixture.listCalls).toEqual([])
 
     // 無反応だった操作: 押すとメディア一覧を読み、選択窓が開く。
-    await act(async () => { buttonByText('登録メディアから選択する').click(); await settle() })
+    await act(async () => { buttonByText('画像を選ぶ').click(); await settle() })
     expect(fixture.listCalls).toEqual([{ accountId: 'account-a', params: { kind: 'image', query: undefined, folderId: undefined, sort: 'newest', limit: 20, offset: 0 } }])
     await waitForDialogText('キャンペーン画像.png')
 
@@ -170,9 +170,9 @@ describe('テンプレート作成で登録メディアから選択する', () =
     })
   })
 
-  it('クーポン: 「登録メディアから選択する」が同じ選択窓へ繋がり、正方形の切り取りへ進む', async () => {
+  it('クーポン: 「画像を選ぶ」が同じ選択窓へ繋がり、正方形の切り取りへ進む', async () => {
     await renderEditor('coupon')
-    await act(async () => { buttonByText('登録メディアから選択する').click(); await settle() })
+    await act(async () => { buttonByText('画像を選ぶ').click(); await settle() })
     expect(fixture.listCalls).toHaveLength(1)
     await waitForDialogText('キャンペーン画像.png')
     await act(async () => {
@@ -186,7 +186,7 @@ describe('テンプレート作成で登録メディアから選択する', () =
 
   it('アカウントを切り替えると、前のアカウントで選んだ候補は保存対象から外れる', async () => {
     await renderEditor('rich_message')
-    await act(async () => { buttonByText('登録メディアから選択する').click(); await settle() })
+    await act(async () => { buttonByText('画像を選ぶ').click(); await settle() })
     await waitForDialogText('キャンペーン画像.png')
     await act(async () => {
       ;dialog().querySelector<HTMLInputElement>('input[type="checkbox"][aria-label="キャンペーン画像.png"]')!.click()

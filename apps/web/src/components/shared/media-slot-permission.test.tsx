@@ -75,11 +75,11 @@ it('既存画像と差し替え・消去・登録メディアの口を残し、�
   for (const fn of [onChange, onRemove, onMediaPick]) expect(fn).not.toHaveBeenCalled()
 })
 
-it('枠の中の［登録メディアから選択する］と枠そのものも、権限が無い時は選ぶ窓を開かず理由を出す', () => {
+it('枠の中の［画像を選ぶ］と枠そのものも、権限が無い時は選ぶ窓を開かず理由を出す', () => {
   const onMediaPick = vi.fn()
   const { container } = render(<MediaSlot title={title} onFile={vi.fn()} onMediaPick={onMediaPick} lockedReason={reason} />)
   const open = vi.spyOn(input(container), 'click')
-  const button = screen.getByRole('button', { name: '登録メディアから選択する' }) as HTMLButtonElement
+  const button = screen.getByRole('button', { name: '画像を選ぶ' }) as HTMLButtonElement
   expect(button.getAttribute('aria-disabled')).toBe('true')
   fireEvent.focus(button)
   expect(screen.getAllByRole('tooltip').at(-1)?.textContent).toBe(reason)

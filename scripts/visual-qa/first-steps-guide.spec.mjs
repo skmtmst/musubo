@@ -892,8 +892,8 @@ test('コースの写真は登録メディアと端末から合計5枚を追加�
     return route.fulfill({ json: { success: true, data: { id: 'course-gallery-1' } } })
   })
   await page.goto(`${base}/restaurant-test/menu/edit`)
-  // 写真の欄はカルーセルと同じ画像の枠。枠の中の［登録メディアから選択する］で選ぶ窓を開く。
-  const add = page.getByRole('button', { name: '登録メディアから選択する', exact: true })
+  // 写真の欄はカルーセルと同じ画像の枠。枠の中の［画像を選ぶ］で選ぶ窓を開く。
+  const add = page.getByRole('button', { name: '画像を選ぶ', exact: true })
   await add.click()
   const picker = page.getByRole('dialog', { name: 'コースの写真を選ぶ', exact: true })
   const input = picker.locator('input[type="file"]')

@@ -181,7 +181,7 @@ describe('投稿を作る画面の Instagram の区画と画像の欄（★V8-B 
 
     render(<PostEditor accountId="acc-1" kind="standard" postId={null} go={go} />)
     await screen.findByRole('switch', { name: 'Instagram にも投稿する' })
-    const picks = screen.getAllByRole('button', { name: '登録メディアから選択する' })
+    const picks = screen.getAllByRole('button', { name: '画像を選ぶ' })
     expect(picks).toHaveLength(1)
     fireEvent.click(picks[0])
     await screen.findByRole('dialog', { name: 'Google用画像を登録メディアから選ぶ' })
