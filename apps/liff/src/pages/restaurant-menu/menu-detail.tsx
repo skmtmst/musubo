@@ -40,11 +40,11 @@ export default function MenuDetail({
       <div className={styles.detail}>
         <MenuPrice item={item} />
         {facts.length > 0 && (
-          <dl className={styles.facts}>
+          <dl className={`text-[13px] leading-5 ${styles.facts}`}>
             {facts.map((fact) => <div key={fact.label} className={styles.fact}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
           </dl>
         )}
-        {item.description?.trim() && <p className={styles.description}>{item.description.trim()}</p>}
+        {item.description?.trim() && <p className={`text-sm leading-[1.8] ${styles.description}`}>{item.description.trim()}</p>}
       </div>
     </ConfirmDialog>
   );
@@ -130,7 +130,7 @@ function MenuPhotos({ item, refreshPhoto }: { item: MenuViewItem; refreshPhoto: 
       </PhotoFrame>
       {count > 1 && (
         <>
-          <p className={styles.count} aria-live="polite">{index + 1} / {count}</p>
+          <p className={`text-xs leading-[18px] font-semibold ${styles.count}`} aria-live="polite">{index + 1} / {count}</p>
           <div className={styles.photoStrip} aria-label="写真を選ぶ" role="group">
             {item.photos.map((entry, photoIndex) => (
               <PhotoButton key={entry.id} ref={(node) => { thumbs.current[photoIndex] = node; }} kind="thumbnail"

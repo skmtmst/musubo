@@ -23,13 +23,13 @@ export default function MenuItemCard({ item, onOpen }: { item: MenuViewItem; onO
             <MenuPrice item={item} />
           </div>
           {hasMenuDetail(item) && (
-            <span aria-hidden="true" className={styles.more}>詳しく見る<Icon name="chevron-right" className="h-4 w-4" /></span>
+            <span aria-hidden="true" className={`text-[13px] leading-5 font-bold ${styles.more}`}>詳しく見る<Icon name="chevron-right" className="h-4 w-4" /></span>
           )}
         </div>
         {photo && <PhotoCover key={photo.url} src={photo.url} crop={photo} caption={count > 1 ? `写真 ${count}枚` : undefined} />}
       </div>
       {hasMenuDetail(item) && (
-        <Button variant="plain" className="absolute inset-0 rounded-(--liff-radius-lg)" aria-haspopup="dialog"
+        <Button variant="card-cover" aria-haspopup="dialog"
           aria-label={`${item.name}の詳細を見る${count ? `（写真${count}枚）` : ''}`}
           onClick={(event) => {
             event.currentTarget.focus({ preventScroll: true });

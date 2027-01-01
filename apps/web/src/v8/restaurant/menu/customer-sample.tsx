@@ -7,11 +7,11 @@ import { useCustomerLook } from '@/components/shared/use-customer-look'
 import { usePreviewPhotos } from './use-preview-photos'
 import styles from './edit.module.css'
 
-export type MenuPhoneValue = Omit<MenuPreviewItem, 'photos'>
+export type CustomerSampleValue = Omit<MenuPreviewItem, 'photos'>
 
 /** 編集中の内容が、お客さまのスマホでどう見えるか。右の欄と、畳んだ時の窓の両方で使う。 */
-export default function MenuPhone({ accountId, storeName, value, photos }: {
-  accountId: string | null; storeName: string; value: MenuPhoneValue; photos: readonly RestaurantCoursePhoto[]
+export default function CustomerSample({ accountId, storeName, value, photos }: {
+  accountId: string | null; storeName: string; value: CustomerSampleValue; photos: readonly RestaurantCoursePhoto[]
 }) {
   const [view, setView] = useState<MenuPreviewView>('list')
   const { look, error } = useCustomerLook(accountId)

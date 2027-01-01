@@ -39,7 +39,7 @@ import { uploadToMediaLibrary } from '@/components/shared/media-library-upload'
 import AllergyField from '@/components/shared/allergy-field'
 import { allergyValues, parseRestaurantCoursePhotos, readRestaurantCoursePhotos, type RestaurantCoursePhoto } from '@line-crm/shared'
 import CoursePhotos from './course-photos'
-import MenuPhone, { type MenuPhoneValue } from './menu-phone'
+import CustomerSample, { type CustomerSampleValue } from './customer-sample'
 import { COURSE_DURATION_BOOKING_REASON, courseDurationLabel } from './course-duration'
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
 import { TextField } from '@/components/shared/text-field'
@@ -407,7 +407,7 @@ function MenuEditBody() {
     }
   }
 
-  const phoneValue: MenuPhoneValue = {
+  const phoneValue: CustomerSampleValue = {
     kind: draft.kind, name: draft.name.trim() || (course ? 'コースの名前' : 'メニューの名前'),
     price: draft.price !== '' && Number.isFinite(Number(draft.price)) ? Number(draft.price) : null,
     description: draft.description.trim() || null,
@@ -416,7 +416,7 @@ function MenuEditBody() {
     allergens: draft.allergens,
   }
   const phonePhotos = course ? draft.photos : draft.imageMediaId ? [{ mediaId: draft.imageMediaId, x: 50, y: 50 }] : []
-  const phone = <MenuPhone key={contextKey} accountId={storeAccountId} storeName={storeIdentity?.name ?? ''} value={phoneValue} photos={phonePhotos} />
+  const phone = <CustomerSample key={contextKey} accountId={storeAccountId} storeName={storeIdentity?.name ?? ''} value={phoneValue} photos={phonePhotos} />
 
   if (!selectedAccountId) return <PageLoadFrame title={title}>{<ListState kind="empty" title="アカウントを選択してください。" />}</PageLoadFrame>
   if (state === 'loading') return <PageLoadFrame title={title}>{<ListState kind="loading" title="メニューを読み込んでいます" />}</PageLoadFrame>

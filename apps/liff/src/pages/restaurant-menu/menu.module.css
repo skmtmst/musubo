@@ -49,18 +49,15 @@
   gap: 2px;
   margin-top: 10px;
   color: var(--color-liff-primary);
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 20px;
 }
 
 .detail { display: grid; gap: var(--liff-space-4); padding: var(--liff-space-4) 0; color: var(--color-ink); }
-.facts { display: grid; gap: 8px; font-size: 13px; line-height: 20px; }
+.facts { display: grid; gap: 8px; }
 .fact { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: var(--liff-space-3); }
 .fact dt { color: var(--color-liff-sub); }
 .fact dd { overflow-wrap: anywhere; }
-.description { font-size: 14px; line-height: 1.8; white-space: pre-line; overflow-wrap: anywhere; }
-.count { margin-top: 8px; color: var(--color-liff-sub); font-size: 12px; font-weight: 600; line-height: 18px; text-align: center; }
+.description { white-space: pre-line; overflow-wrap: anywhere; }
+.count { margin-top: 8px; color: var(--color-liff-sub); text-align: center; }
 
 .photoStrip {
   display: flex;
