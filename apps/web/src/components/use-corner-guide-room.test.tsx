@@ -43,3 +43,18 @@ it('案内役の出ない画面では余白を頼まず、出なくなったら�
   view.rerender(<Board active={false} />)
   expect(mark()).toBeNull()
 })
+
+it('大きさの見張りの中では高さを変えず、次の描画で変える（ResizeObserver のエラーを出さない）', () => {
+  let observed = () => {}
+  vi.stubGlobal('ResizeObserver', class { constructor(run: () => void) { observed = run } observe() {} disconnect() {} })
+  const frames: FrameRequestCallback[] = []
+  vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((run) => frames.push(run))
+  height = 400
+  render(<Board />)
+  height = 900
+  observed()
+  expect(mark()).toBe('clear')
+  frames.at(-1)!(0)
+  expect(mark()).toBe('reserved')
+  vi.unstubAllGlobals()
+})

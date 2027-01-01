@@ -28,11 +28,17 @@ export function useCornerGuideRoom(main: RefObject<HTMLElement | null>, active: 
       if (board.dataset.cornerGuide !== next) board.dataset.cornerGuide = next
     }
     update()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    /* 余白を足すと見張っている高さが変わる。見張りの中で変えるとブラウザがエラーを出すので、次の描画で変える。 */
+    let frame = 0
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(update)
+    })
     observer?.observe(content)
     window.addEventListener('resize', update)
     return () => {
       observer?.disconnect()
+      cancelAnimationFrame(frame)
       window.removeEventListener('resize', update)
       delete board.dataset.cornerGuide
     }
