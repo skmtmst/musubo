@@ -176,17 +176,16 @@ booking.post('/api/liff/booking/seat-waitlist/:id/accept',inputJsonBoundary(), a
  const checked=validateInboundReservation({externalId:`waitlist:${id}`,customerName:entry.customer_name,lineUid:caller.lineUserId,guestCount:entry.guest_count,startsAt:entry.starts_at,endsAt:entry.ends_at,status:'confirmed'});
  if(!checked.ok)return liffBookingInputError(c, {error:checked.error}, 400, []);
  const table=await c.env.DB.prepare('SELECT id FROM rt_tables WHERE id=? AND store_id=? AND is_active=1').bind(entry.table_id,entry.store_id).first();
- const diagnostic=(stage:string)=>console.warn(JSON.stringify({event:'seat_waitlist_accept_conflict',stage}));
- const conflict=(stage:string)=>{ diagnostic(stage); return liffBookingJson(c,{error:'slot_conflict'},409); };
- const closureConflict=(stage:string)=>{ diagnostic(stage); return liffBookingJson(c,{error:'closure_conflict',reason:'臨時休業・貸切のため受付できません'},409); };
- if(!table)return conflict('table_unavailable');
+ const conflict=()=>liffBookingJson(c,{error:'slot_conflict'},409);
+ const closureConflict=()=>liffBookingJson(c,{error:'closure_conflict',reason:'臨時休業・貸切のため受付できません'},409);
+ if(!table){ logger.warn('seat_waitlist_accept_table_unavailable'); return conflict(); }
  const closed=await closuresForRange(c.env.DB,entry.store_id,entry.starts_at,entry.ends_at);
- if(closed.some(r=>closureAffectsTable(r,entry.table_id)))return closureConflict('closure_check');
+ if(closed.some(r=>closureAffectsTable(r,entry.table_id))){ logger.warn('seat_waitlist_accept_closure_check'); return closureConflict(); }
  const capacity = await restaurantSeatCapacity(c.env.DB, entry.store_id, entry.starts_at, entry.ends_at);
  const slot = { startsAt: entry.starts_at, endsAt: entry.ends_at, guestCount: entry.guest_count, tableId: entry.table_id };
  const availableState = { ...capacity.state, waiting: capacity.state.waiting.filter(offer => offer.id !== id) };
- if (!planRestaurantSeats(availableState, slot)) return conflict('seat_plan');
- if (!await waitlistLineCapacityAvailable(c.env.DB, entry.store_id, slot, capacity.state, id)) return conflict('line_capacity');
+ if (!planRestaurantSeats(availableState, slot)) { logger.warn('seat_waitlist_accept_seat_plan'); return conflict(); }
+ if (!await waitlistLineCapacityAvailable(c.env.DB, entry.store_id, slot, capacity.state, id)) { logger.warn('seat_waitlist_accept_line_capacity'); return conflict(); }
  const reservationId=crypto.randomUUID();
  try { await capacity.commit([
  // 自分の案内だけを同じ取引で予約へ引き渡す。卓の作成が待ちの予約化より先に動く移行順でも競合させない。
@@ -194,12 +193,13 @@ booking.post('/api/liff/booking/seat-waitlist/:id/accept',inputJsonBoundary(), a
  c.env.DB.prepare(`INSERT INTO rt_reservations(id,store_id,source,external_id,customer_name,line_uid,guest_count,starts_at,ends_at,table_id,status,waitlist_entry_id) VALUES(?,?,'line',?,?,?,?,?,?,?,'confirmed',?)`).bind(reservationId,entry.store_id,`waitlist:${id}`,entry.customer_name,caller.lineUserId,entry.guest_count,entry.starts_at,entry.ends_at,entry.table_id,id),
  ]);
  } catch (error) {
-  if (String(error).includes('closure_conflict')) return closureConflict('write_closure');
+  if (String(error).includes('closure_conflict')) { logger.warn('seat_waitlist_accept_write_closure'); return closureConflict(); }
   if (/RESTAURANT_CAPACITY_CHANGED|restaurant_table_conflict|customer_line_capacity/.test(String(error))) {
    const converted = await c.env.DB.prepare('SELECT id,status FROM rt_reservations WHERE store_id=? AND waitlist_entry_id=? AND line_uid=?')
     .bind(entry.store_id, id, caller.lineUserId).first<{id:string;status:string}>();
    if (converted) return liffBookingJson(c, {reservation_id:converted.id,status:converted.status});
-   return conflict(String(error).includes('RESTAURANT_CAPACITY_CHANGED')?'capacity_changed':String(error).includes('customer_line_capacity')?'write_line_capacity':'write_table_conflict');
+   logger.warn(String(error).includes('RESTAURANT_CAPACITY_CHANGED')?'seat_waitlist_accept_capacity_changed':String(error).includes('customer_line_capacity')?'seat_waitlist_accept_write_line_capacity':'seat_waitlist_accept_write_table_conflict');
+   return conflict();
   }
   throw error;
  }
