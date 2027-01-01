@@ -8,7 +8,7 @@ import { spawnSync, execFile } from 'node:child_process'
 import { createServer } from 'node:http'
 import { promisify } from 'node:util'
 import { connectGuardBrowser } from './browser-session.mjs'
-import { DEFAULT_ROUTE_TIMEOUT_MS, assess, assessAgainstBase, scopeFailed, DEFECT_ROUTES, measurePage, measureRoute } from './layout-defects.mjs'
+import { DEFAULT_ROUTE_TIMEOUT_MS, assess, assessAgainstBase, scopeFailed, DEFECT_ROUTES, measurePage, measureBaseRoute, measureRoute } from './layout-defects.mjs'
 const shell = body => '<style>*{box-sizing:border-box}body{margin:0;font:16px/20px sans-serif}main{width:1000px}</style><main>'+body+'</main>'
 
 const cases = {
@@ -336,6 +336,92 @@ test('読み込み待ちが時間切れになった時、待機段階・未完�
   } finally {
     await browser.close()
   }
+})
+
+const movedRoute = '/inflow-links/common/publish?id=rule-shop'
+const previousPath = '/friend-add-settings/publish'
+const screenHtml = '<!doctype html><html lang="ja"><body><main><h1>公開の確認</h1></main></body></html>'
+/** 画面のパスごとの応答を決め、開いた画面のURLを順に残す。数字だけなら空の本文をその状態で返す。 */
+async function withScreens(screens, runCase) {
+  const opened = []
+  await withDiagnosticServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1')
+    if (url.pathname === '/favicon.ico') { res.writeHead(204); res.end(); return }
+    opened.push(url.pathname + url.search)
+    const screen = screens[url.pathname] ?? 404
+    if (screen === 'hang') return
+    res.writeHead(typeof screen === 'number' ? screen : 200, { 'content-type': 'text/html; charset=utf-8' })
+    res.end(typeof screen === 'number' ? 'error' : screen)
+  }, baseUrl => runCase(baseUrl, opened))
+}
+
+test('統合先に今のURLが無い時だけ、問い合わせを引き継いで前のURLを測る', async () => {
+  const browser = await connectGuardBrowser()
+  const open = (baseUrl, route, options) => measureBaseRoute(browser, baseUrl, route, 1152, options)
+  try {
+    await withScreens({ [previousPath]: screenHtml }, async (baseUrl, opened) => {
+      assert.ok(Array.isArray(await open(baseUrl, movedRoute)))
+      assert.deepEqual(opened, [movedRoute, `${previousPath}?id=rule-shop`])
+    })
+    await withScreens({ '/inflow-links/common/publish': screenHtml, [previousPath]: screenHtml }, async (baseUrl, opened) => {
+      await open(baseUrl, movedRoute)
+      assert.deepEqual(opened, [movedRoute], '今のURLがあれば前のURLは開かない')
+    })
+    await withScreens({ '/inflow-links/common/publish': 500, [previousPath]: screenHtml }, async (baseUrl, opened) => {
+      await assert.rejects(open(baseUrl, movedRoute), error => error.diagnosis.httpStatus === 500)
+      assert.deepEqual(opened, [movedRoute], '500では前のURLへ逃げない')
+    })
+    await withScreens({ '/inflow-links/common/publish': 'hang', [previousPath]: screenHtml }, async (baseUrl, opened) => {
+      await assert.rejects(open(baseUrl, movedRoute, { timeoutMs: 800 }), error => error.diagnosis.errorKind === 'TimeoutError')
+      assert.deepEqual(opened, [movedRoute], '時間切れでは前のURLへ逃げない')
+    })
+    await withScreens({ [previousPath]: screenHtml }, async (baseUrl, opened) => {
+      await assert.rejects(open(baseUrl, '/inflow-links/common/unknown'), error => error.diagnosis.httpStatus === 404)
+      assert.deepEqual(opened, ['/inflow-links/common/unknown'], '表に無い画面は測定失敗')
+    })
+    await withScreens({}, async baseUrl => {
+      await assert.rejects(open(baseUrl, movedRoute), error => error.diagnosis.httpStatus === 404)
+    })
+    await withScreens({ [previousPath]: `${screenHtml}<script>history.replaceState(null, '', '/login')</script>` }, async baseUrl => {
+      await assert.rejects(open(baseUrl, movedRoute), error => error.diagnosis.errorKind === 'RouteMismatchError', '前の画面に着いたことも確かめる')
+    })
+  } finally { await browser.close() }
+})
+
+test('2つの見張りのCLI：前のURLとの比較は通り、確かめる側の404と統合先の500は赤のまま', { timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'v8-moved-routes-'))
+  const execFileAsync = promisify(execFile)
+  const run = async (script, args, env = {}) => {
+    try {
+      const done = await execFileAsync(process.execPath, [`apps/web/scripts/v8-guard/${script}`, ...args], { timeout: 60_000, env: { ...process.env, ...env } })
+      return { code: 0, output: done.stdout + done.stderr }
+    } catch (error) { return { code: error.code, output: `${error.stdout}${error.stderr}` } }
+  }
+  const layout = (head, base) => run('layout-defects.mjs', [head, join(dir, 'defects.json'), '--route', movedRoute, '--compare-url', base])
+  const audit = async (head, base) => {
+    const result = await run('presentation-audit.mjs', [head, join(dir, 'audit'), '--compare-url', base], { PRESENTATION_ROUTES: '/inflow-links/common/publish' })
+    return { ...result, rows: JSON.parse(readFileSync(join(dir, 'audit', 'presentation.json'), 'utf8')) }
+  }
+  try {
+    await withScreens({ '/inflow-links/common/publish': screenHtml }, head => withScreens({ [previousPath]: screenHtml }, async previous => {
+      const compared = await layout(head, previous)
+      assert.equal(compared.code, 0, compared.output)
+      const audited = await audit(head, previous)
+      assert.equal(audited.code, 0, audited.output)
+      assert.ok(audited.rows.every(row => row.baseError === null && Array.isArray(row.baselineFindings)), '前の画面を基準に比べている')
+      await withScreens({}, async missing => {
+        assert.equal((await layout(missing, previous)).code, 1, '確かめる側の404は赤')
+        assert.equal((await audit(missing, previous)).code, 1, '確かめる側の404は既存の失敗として見逃さない')
+      })
+      await withScreens({ '/inflow-links/common/publish': 500, [previousPath]: screenHtml }, async broken => {
+        assert.equal((await layout(head, broken)).code, 1, '統合先の500は赤')
+        assert.match((await audit(head, broken)).rows[0].baseError, /500/)
+      })
+      await withScreens({ [previousPath]: `${screenHtml}<script>history.replaceState(null, '', '/inflow-links')</script>` }, async elsewhere => {
+        assert.match((await audit(head, elsewhere)).rows[0].baseError, /friend-add-settings\/publish/)
+      })
+    }))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
 test('CLI の測定失敗で 1920 /hq/broadcasts/detail の診断を JSON と標準エラーへ出力し終了コード1を返す', async () => {

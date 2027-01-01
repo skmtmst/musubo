@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { openPage } from './browser-env.mjs'
 import { assess, assessAgainstBase } from './layout-defects.mjs'
+import { previousRouteWhenMissing } from './moved-routes.mjs'
 import { trackPendingApiRequests } from './navigation-content-ready.mjs'
 import { waitForPresentationReady } from './presentation-ready.mjs'
 import scanEdges from './edge-inset-browser.mjs'
@@ -85,8 +86,16 @@ async function inspect(url, route, width, capture) {
     }
     return { width, route, finalPath: new URL(page.url()).pathname, ...inventory, errors, findings }
   } catch (error) {
-    return { width, route, error: error.message, errors }
+    return { width, route, error: error.message, httpStatus: error.httpStatus ?? null, errors }
   } finally { await page?.close() }
+}
+/** 比べる相手を読む。置き場所が変わった画面は、今のURLがまだ無い（404）時だけ前のURLで読む。 */
+async function inspectBase(route, width) {
+  const base = await inspect(compareUrl, route, width, false)
+  const previous = previousRouteWhenMissing(route, base.httpStatus)
+  if (!previous) return base
+  const moved = await inspect(compareUrl, previous, width, false)
+  return moved.error || moved.finalPath === pathname(previous) ? moved : { ...moved, error: `${pathname(previous)} を開けませんでした` }
 }
 const problems = row => [
   ...row.findings,
@@ -95,7 +104,7 @@ const problems = row => [
 try {
   for (const width of [1024, 1152, 1440]) for (const route of selected) {
     const head = await inspect(baseUrl, route, width, true)
-    const base = compareUrl ? await inspect(compareUrl, forwardedRoutes[route] ?? route, width, false) : null
+    const base = compareUrl ? await inspectBase(forwardedRoutes[route] ?? route, width) : null
     const headError = head.error || head.errors.join('; ') || null
     const baseError = base ? base.error || base.errors.join('; ') || null : null
     if (headError && headError === baseError) {

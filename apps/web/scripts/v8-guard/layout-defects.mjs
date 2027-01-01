@@ -8,6 +8,7 @@ import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ROUTES, WIDTHS, openPage } from './browser-env.mjs'
+import { previousRouteWhenMissing } from './moved-routes.mjs'
 import { DEFAULT_ROUTE_TIMEOUT_MS, createDiagnosticStageError, createRouteLoadTracker, sanitizeDiagnosticUrl, waitForFontsReady } from './route-load-diagnosis.mjs'
 import scanLayoutDefects from './layout-defects-browser.mjs'
 import scanPendec2Rules from './pendec2-rules-browser.mjs'
@@ -100,6 +101,17 @@ export async function measureRoute(browser, baseUrl, route, width, { timeoutMs =
     await page?.close()
   }
 }
+/** 比べる相手を測る。置き場所が変わった画面は、今のURLがまだ無い（404）時だけ前のURLで測る。 */
+export async function measureBaseRoute(browser, compareUrl, route, width, options = {}) {
+  const measure = target => measureRoute(browser, compareUrl, target, width, { ...options, side: 'base' })
+  try {
+    return await measure(route)
+  } catch (error) {
+    const previous = previousRouteWhenMissing(route, error.diagnosis?.httpStatus)
+    if (!previous) throw error
+    return measure(previous)
+  }
+}
 async function run() {
   const args = process.argv.slice(2)
   const value = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : null
@@ -133,7 +145,7 @@ async function run() {
           findings = await measureRoute(browser, baseUrl, route, width, { side: 'head' })
         }
         // 比べる相手を読めなければ測定失敗。空の基準として通してはいけない。
-        const baseFindings = compareUrl ? await measureRoute(browser, compareUrl, route, width, { side: 'base' }) : null
+        const baseFindings = compareUrl ? await measureBaseRoute(browser, compareUrl, route, width) : null
         const result = baseFindings ? assessAgainstBase(findings,baseFindings,{ route, width }) : assess(findings)
         results[`${width} ${route}`] = result
         bad += result.failures.length + result.needsReview.length
