@@ -1,5 +1,6 @@
 import { COUPON_DELIVERY_MESSAGE, filterCouponDelivery } from '../services/coupon-delivery-guard.js';
 import { hqMediaPreviewUrls } from '../services/hq-media-message-url.js';
+import { stripTapExtras } from '@line-crm/shared';
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 import { getFriendsByLineUserIds, readProxyPushRecipient } from './line-proxy-recipients.js';
 import { hasSuppressedDeliveryRecipients } from '@line-crm/db/src/friend-delivery-consents.js';
@@ -610,7 +611,8 @@ function proxyHandler(prefix: string, upstreamBase: string, logSends: boolean) {
       if (Array.isArray(payload?.messages)) {
         const messages = await filterCouponDelivery(c.env.DB, { accountId: caller.lineAccountId, path, messages: payload.messages, deliveryId: retryKey });
         if (payload.messages.length && !messages.length) return c.json({ code: 'COUPON_NOT_DELIVERABLE', message: COUPON_DELIVERY_MESSAGE }, 422);
-        if (messages !== payload.messages) rawBody = JSON.stringify({ ...payload, messages });
+        // 画面の設定のためだけの項目は、LINEへ出す所で除く。
+        if (messages !== payload.messages || rawBody.includes('"tapExtras"')) rawBody = JSON.stringify({ ...payload, messages: stripTapExtras(messages) });
       }
     }
 

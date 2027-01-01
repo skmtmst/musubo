@@ -336,6 +336,14 @@ describe('account feature availability', () => {
 });
 
 describe('auth', () => {
+  test('画面の設定のためだけの項目はLINEへ渡さず、ほかの中身は変えない', async () => {
+    const action = { type: 'postback', label: '答える', data: 'sq:q1:0' };
+    const message = (more: object) => ({ type: 'flex', altText: '案内', contents: { type: 'bubble', footer: { type: 'box', layout: 'vertical', contents: [{ type: 'button', action: { ...action, ...more } }] } } });
+    const res = await setupApp().request(pushRequest('acc-token', { to: USER_A, messages: [message({ tapExtras: { tagIds: ['t'] } })], notificationDisabled: true }), undefined, env(fakeDb().db));
+    expect(res.status).toBe(200);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({ to: USER_A, messages: [message({})], notificationDisabled: true });
+  });
+
   test('no Authorization header → 401, upstream not called', async () => {
     const { db } = fakeDb();
     const res = await setupApp().request(pushRequest(null), {}, env(db));

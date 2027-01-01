@@ -1,6 +1,6 @@
 import { issueTrackedLinkIdentity } from './tracked-link-identity.js';
 import { convertBroadcastAsset, isBroadcastAssetKind } from '@line-crm/shared';
-import { decorateTapExtras, parseMessageTree, protectLinkTokens, withoutTapExtras } from './tap-extra-links.js';
+import { decorateTapExtras, parseMessageTree, protectLinkTokens } from './tap-extra-links.js';
 import { endsInsideLink, messagePropertyName } from './common-var-placement.js';
 import type { SharedLinkResolver } from './shared-link-values.js';
 import { getOrCreateAutoTrackedLink, getTrackedLinkByIdOrShortCode } from '@line-crm/db';
@@ -428,7 +428,7 @@ export async function decorateForFriendPush(
   workerUrl: string | undefined,
   opts: { lineAccountId: string | null; friendId: string; sourceContent?: string; resolveShared?: SharedLinkResolver; issuedAt?: Date },
 ): Promise<AutoTrackResult> {
-  if (!workerUrl) return { messageType, content: withoutTapExtras({ messageType, messageContent: content }).messageContent };
+  if (!workerUrl) return { messageType, content };
   const tracked = await autoTrackContent(db, messageType, content, workerUrl, {
     lineAccountId: opts.lineAccountId,
     sourceContent: opts.sourceContent ?? '',
