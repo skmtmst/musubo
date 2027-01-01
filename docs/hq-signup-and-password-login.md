@@ -38,7 +38,8 @@
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Web のビルド変数 | Turnstile のサイト用の鍵（公開してよい）。未設定は枠を出さず、送信ボタンが押せない |
 | `NEXT_PUBLIC_TERMS_URL` `NEXT_PUBLIC_PRIVACY_URL` `NEXT_PUBLIC_COMMERCE_LAW_URL` | Web のビルド変数（任意） | 同意欄とフッターのリンク先。ページができるまでは未設定（文字だけ出す） |
 | `ADMIN_PUBLIC_URL` | Worker var（既存） | メールに入れる URL の元 |
-| `CONTACT_EMAIL` ほか | Worker（既存） | メールの差出人と送信経路（`services/plain-mail.ts`） |
+| `MUSUBO_NOTICE_EMAIL` | Worker | musubo のお知らせの差出人（`services/musubo-sender.ts`） |
+| `CONTACT_EMAIL` ほか | Worker（既存） | 上が無い時と断られた時の、差出人と送信経路（`services/plain-mail.ts`） |
 
 Turnstile の鍵は Cloudflare ダッシュボード（Turnstile）でサイトを作ると 2 つ出る。値は Git にもチャットにも書かない。検証環境は `--config apps/worker/wrangler.staging.toml` を付けて `wrangler secret put TURNSTILE_SECRET_KEY`。Cloudflare が公開している常に通るテスト用の鍵は、検証環境で画面の確認に使える。
 

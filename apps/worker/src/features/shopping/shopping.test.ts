@@ -18,7 +18,7 @@ const delivery = { lastName: '見本', firstName: '花子', phone: '03-1234-5678
 
 let d: ReturnType<typeof gapFixture>;
 /** 見本の Shopify と LINE。何を頼まれたかを残す。 */
-let world: { fee: boolean; testFee: boolean; percent: number; legal: boolean; financial: string; available: boolean; shipping: boolean; total: number; discount?: number; lineStatus: number; refreshes: number; carts: Array<Record<string, any>>; pushes: Array<{ to: string; text: string; key: string | null }>; charges: Array<Record<string, any>>; uninstalled: number };
+let world: { fee: boolean; testFee: boolean; percent: number; legal: boolean; financial: string; available: boolean; shipping: boolean; total: number; discount?: number; lineStatus: number; refreshes: number; carts: Array<Record<string, any>>; pushes: Array<{ to: string; text: string; key: string | null }>; charges: Array<Record<string, any>>; uninstalled: number; locked: boolean; keys: string[]; noKey: boolean; testShop: boolean; asked: number };
 
 const product = () => ({ id: 'gid://shopify/Product/1', title: '見本の商品', description: '', images: { nodes: [{ url: 'https://cdn.shopify.com/a.jpg' }] },
   variants: { nodes: [{ id: VARIANT, title: 'Default Title', availableForSale: world.available, price: { amount: '800.0' }, compareAtPrice: null }] } });
@@ -33,6 +33,8 @@ function answer(query: string, variables: Record<string, any>): Record<string, u
   if (query.includes('webhookSubscriptionCreate')) return { webhookSubscriptionCreate: { userErrors: [] } };
   if (query.includes('appSubscriptionCreate')) return { appSubscriptionCreate: { confirmationUrl: 'https://admin.shopify.com/approve', userErrors: [] } };
   if (query.includes('appUsageRecordCreate')) { world.charges.push(variables); return { appUsageRecordCreate: { appUsageRecord: { id: 'u' }, userErrors: [] } }; }
+  if (query.includes('storefrontAccessTokens(')) { world.asked++; return { shop: { plan: { partnerDevelopment: world.testShop }, storefrontAccessTokens: { nodes: world.keys.map((accessToken) => ({ title: 'musubo', accessToken })) } } }; }
+  if (query.includes('storefrontAccessTokenCreate')) { if (!world.noKey) world.keys.push(`store-key-${world.keys.length}`); return { storefrontAccessTokenCreate: world.noKey ? null : { storefrontAccessToken: { accessToken: world.keys.at(-1) }, userErrors: [] } }; }
   if (query.includes('appUninstall')) { world.uninstalled++; return { appUninstall: { userErrors: [] } }; }
   if (query.includes('shopPolicies')) return { currentAppInstallation: installation(), shop: { shopPolicies: world.legal ? [{ type: 'LEGAL_NOTICE', url: `https://${SHOP}/policies/legal-notice`, body: '販売者' }] : [] }, collections: { nodes: [{ id: COLLECTION, title: 'LINE用', productsCount: { count: 1 } }] } };
   if (query.includes('currentAppInstallation')) return { currentAppInstallation: installation() };
@@ -52,7 +54,7 @@ beforeEach(() => {
   d = gapFixture();
   d.raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id,liff_id) VALUES('a2','ch3','2号店','t','s','t','liff-a2')");
   d.raw.exec("UPDATE line_accounts SET login_channel_id='login-a' WHERE id='a'; UPDATE line_accounts SET login_channel_id='login-b' WHERE id='b'");
-  world = { fee: true, testFee: true, percent: 2, legal: true, financial: 'PAID', available: true, shipping: true, total: 2470, lineStatus: 200, refreshes: 0, carts: [], pushes: [], charges: [], uninstalled: 0 };
+  world = { fee: true, testFee: true, percent: 2, legal: true, financial: 'PAID', available: true, shipping: true, total: 2470, lineStatus: 200, refreshes: 0, carts: [], pushes: [], charges: [], uninstalled: 0, locked: false, keys: [], noKey: false, testShop: true, asked: 0 };
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     const body = String(init?.body ?? '');
@@ -69,6 +71,8 @@ beforeEach(() => {
       if (world.lineStatus === 200) world.pushes.push({ to: sent.to, text: JSON.stringify(sent.messages), key: new Headers(init?.headers).get('X-Line-Retry-Key') });
       return new Response('{}', { status: world.lineStatus });
     }
+    if (world.locked && url.includes(`${SHOP}/api/`) && !world.keys.includes(new Headers(init?.headers).get('X-Shopify-Storefront-Access-Token') ?? '')) return new Headers(init?.headers).has('X-Shopify-Storefront-Access-Token')
+      ? new Response('{}', { status: 403 }) : Response.json({ errors: [{ message: 'Online Store channel is locked.' }] }, { status: 401 });
     if (url.includes('/graphql.json')) { const { query, variables } = JSON.parse(body) as { query: string; variables: Record<string, any> }; return Response.json({ data: answer(query, variables ?? {}) }); }
     throw new Error(`見本に無い通信: ${url}`);
   }));
@@ -320,6 +324,28 @@ describe('LINE の中のショッピング', () => {
     expect((await liff('catalog')).status).toBe(404);
     await publish();
     expect(await data(await liff('catalog'))).toMatchObject({ storeName: '見本の店', taxesIncluded: true, collections: [{ name: 'LINE用' }], products: [{ name: '見本の商品', variants: [{ label: '', price: 800, left: 2 }] }] });
+  });
+
+  it('閉じている試し用のお店は、アプリの鍵を1つだけ作って読み、鍵が消えたら作り直す', async () => {
+    world.locked = true;
+    await data(await publish());
+    const pages = await Promise.all([liff('catalog'), liff('catalog'), liff('catalog')]);
+    for (const page of pages) expect((await data(page)).products).toHaveLength(1);
+    expect(world.keys).toEqual(['store-key-0']);
+    world.keys = [];
+    await toCheckout();
+    expect(world.keys).toEqual(['store-key-0']);
+  });
+
+  it('本物のお店が自分で閉じた時と、許可が足りない時は、商品を出さず、読むたびに頼み直さない', async () => {
+    world.locked = true; world.testShop = false;
+    await data(await publish());
+    expect((await liff('catalog')).status).toBe(503);
+    expect((await liff('catalog')).status).toBe(503);
+    expect([world.keys, world.asked]).toEqual([[], 1]);
+    world.testShop = true; world.noKey = true;
+    await data(await publish());
+    expect((await liff('catalog')).status).toBe(503);
   });
 
   it('1つのコレクションだけを見せる店では、上の種類を出さない', async () => {

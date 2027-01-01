@@ -4,7 +4,7 @@ import {cleanup,render,screen,waitFor} from '@testing-library/react'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 const state=vi.hoisted(()=>({id:'a',loading:false,status:'ready',count:vi.fn()}))
 vi.mock('next/navigation',()=>({usePathname:()=>'/m/chats',useRouter:()=>({replace:vi.fn()})}))
-vi.mock('@/contexts/account-context',()=>({AccountProvider:({children}:{children:React.ReactNode})=>children,useAccount:()=>({selectedAccountId:state.id,loading:state.loading,accounts:[{id:'a',name:'A'},{id:'b',name:'B',emailInboxEnabled:true}],setSelectedAccountId:vi.fn()})}))
+vi.mock('@/contexts/account-context',()=>({AccountProvider:({children}:{children:React.ReactNode})=>children,useOptionalAccount:()=>({selectedAccountId:state.id}),useAccount:()=>({selectedAccountId:state.id,loading:state.loading,accounts:[{id:'a',name:'A'},{id:'b',name:'B',emailInboxEnabled:true}],setSelectedAccountId:vi.fn()})}))
 vi.mock('@/lib/staff-role',()=>({useStaffRole:()=> 'owner'}))
 vi.mock('@/lib/staff-capability',()=>({canViewFeature:()=>true}))
 vi.mock('@/hooks/use-account-style',()=>({useAccountStyle:()=>({status:state.status,stale:false,data:{style:'restaurant'}})}))
