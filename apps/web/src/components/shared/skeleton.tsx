@@ -62,10 +62,13 @@ const MIN_VISIBLE_MS = 400 // 出した骨組みは最低 0.4 秒残す
  * 「0.3秒以内に来たら出さない・出したら最低0.4秒」の判定。
  * `loading` が立ち上がってから `SHOW_DELAY_MS` 経って初めて true になり、
  * `loading` が下がっても `MIN_VISIBLE_MS` は true のまま残る。
+ * `waitedMs` は前の段から続く待ちの長さ。0.3 秒の数え直しをしない。
  */
-export function useDelayedSkeleton(loading: boolean): boolean {
-  const [visible, setVisible] = useState(false)
-  const shownAtRef = useRef<number | null>(null)
+export function useDelayedSkeleton(loading: boolean, waitedMs = 0): boolean {
+  const delayMs = () => Math.max(0, motionMs('--polish-loading-delay', SHOW_DELAY_MS) - waitedMs)
+  // 前の段から続く待ちで、もう骨組みが出ている時は、空白を挟まずに出したままにする。
+  const [visible, setVisible] = useState(() => loading && waitedMs > 0 && delayMs() === 0)
+  const shownAtRef = useRef<number | null>(visible ? Date.now() - MIN_VISIBLE_MS : null)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
     if (loading) {
@@ -73,7 +76,7 @@ export function useDelayedSkeleton(loading: boolean): boolean {
         timer = setTimeout(() => {
           shownAtRef.current = Date.now()
           setVisible(true)
-        }, motionMs('--polish-loading-delay', SHOW_DELAY_MS))
+        }, delayMs())
       }
     } else if (shownAtRef.current !== null) {
       const remaining = MIN_VISIBLE_MS - (Date.now() - shownAtRef.current)
@@ -102,14 +105,17 @@ export function DelayedSkeleton({
   loading,
   skeleton,
   children,
+  waitedMs,
 }: {
   loading: boolean
+  /** 前の段から続く待ちの長さ。 */
+  waitedMs?: number
   /** 待っているあいだに出す骨組み。 */
   skeleton: ReactNode
   /** 本物の内容（読み込みが済んでいなくても渡してよい。不可視で置かれる）。 */
   children?: ReactNode
 }) {
-  const visible = useDelayedSkeleton(loading)
+  const visible = useDelayedSkeleton(loading, waitedMs)
   if (visible) return <>{skeleton}</>
   if (!loading) return <>{children}</>
   // まだ骨組みを出さない間は本物を不可視で置き、場所だけ取る。
