@@ -181,7 +181,7 @@ describe('現役V8へ残す旧編集の動き', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '出す順番' })).toBeNull())
     fireEvent.click(getPageAction({ name: '下書きを保存' }))
     await waitFor(() => expect(net.update).toHaveBeenCalledWith('edit-g1', expect.objectContaining({ targetingPriority: 0, pages: [expect.objectContaining({ id: 'edit-p1' })] })))
-    expect(net.openEdit).toHaveBeenCalledExactlyOnceWith('g1')
+    expect(net.openEdit).toHaveBeenCalledExactlyOnceWith('g1', group.version)
   })
   it('公開中のメニューは、直している途中と伝え、変更をやめると公開中の内容に戻る', async () => {
     net.get.mockImplementation(async (id: string) => ({ success: true, data: id === 'edit-g1' ? { ...copy, name: '直しかけ' } : { ...group, editId: 'edit-g1' } }))

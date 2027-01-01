@@ -666,8 +666,9 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
       setError(missing.reason)
       return
     }
-    const ok = await saveDraft()
-    if (!ok) return
+    // 公開中のメニューを見ているだけなら、変更ありにしない。
+    const untouched = !host && group?.status === 'published' && !dirty
+    if (!untouched && !await saveDraft()) return
     const next = STEP_KEYS[idx + 1]
     setMaxStepIndex((m) => Math.max(m, idx + 1))
     setStep(next)

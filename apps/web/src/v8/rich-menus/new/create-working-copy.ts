@@ -10,7 +10,7 @@ import type { Group, Page } from './create-types'
  * 控えの面とタブの番号は、元の番号に決まった印が付いた物。入力中の内容は、その番号へ付け替えて残す。
  */
 export async function openWorkingCopy(group: Group, pages: Page[]): Promise<{ group: Group; pages: Page[]; signature: string; rename: (id: string) => string }> {
-  const res = await api.richMenuGroups.openEdit(group.id)
+  const res = await api.richMenuGroups.openEdit(group.id, group.version)
   if (!res.success || !isGroupResponse(res.data)) throw new Error('公開中のメニューを直す準備ができませんでした。もう一度お試しください。')
   const copy = res.data
   const mark = copy.id.slice(0, copy.id.length - group.id.length)

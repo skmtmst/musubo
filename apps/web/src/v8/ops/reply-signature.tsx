@@ -45,7 +45,7 @@ function SignatureDialog({ open, value, onClose, onSaved }: { open: boolean; val
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const field = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => { if (open) { setText(value.text || SIGNATURE_SAMPLE); setError('') } }, [open, value.text])
+  useEffect(() => { if (open) { setText(value.updatedAt === null ? SIGNATURE_SAMPLE : value.text); setError('') } }, [open, value.text, value.updatedAt])
   const insertName = () => {
     const from = field.current?.selectionStart ?? text.length, to = field.current?.selectionEnd ?? from
     setText(`${text.slice(0, from)}${SENDER_MARK}${text.slice(to)}`)

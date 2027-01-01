@@ -7,6 +7,8 @@ import { opsCall } from '@/components/ops/ops-ui'
 /** 署名の中で、送る人の名前に置き換わる印。 */
 export const SENDER_MARK = '{担当者名}'
 export const SIGNATURE_MAX = 1000
+/** 送る文の長さの上限（署名を含む）。 */
+export const REPLY_MAX = 4000
 export const SIGNATURE_SAMPLE = `――――――――――\nmusubo（ムスボ）\n担当：${SENDER_MARK}\nメール：contact@musubo.jp\nhttps://musubo.jp/\n――――――――――`
 
 export const fillSignature = (text: string, senderName: string): string => text.split(SENDER_MARK).join(senderName).trim()
@@ -20,7 +22,7 @@ export function useReplySignature(enabled: boolean) {
     setFailed(false)
     const res = await opsCall(api.ops.support.signature())
     if (res.success) setValue(res.data)
-    else setFailed(true)
+    else { setValue(null); setFailed(true) }
   }, [])
   useEffect(() => { if (enabled) void load() }, [enabled, load])
   return { value, failed, load, setValue, text: value ? fillSignature(value.text, value.senderName) : '' }

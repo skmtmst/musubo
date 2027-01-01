@@ -33,11 +33,11 @@ ${musuboMailSummary('受け付けた内容', rows)}
 }
 
 /** 運営コンソールからの返信。書いた文をそのまま送り、下に前の文を1つだけ添える。 */
-export function inquiryReplyMail(input: InquiryMailTarget & { subject: string; body: string; quoted: { at: string; body: string } | null }): { subject: string; html: string; text: string } {
+export function inquiryReplyMail(input: InquiryMailTarget & { subject: string; body: string; quoted: { at: string; body: string } | null; /** 本文の最後に署名がある時は、決まった名乗りを重ねない。 */ signed?: boolean }): { subject: string; html: string; text: string } {
   const quote = input.quoted ? `${mailJstDate(input.quoted.at, true)}　${input.name} 様` : '';
   return {
     subject: `Re: ${input.subject}（${input.label}）`,
     html: shell(`${paragraph(input.body)}${input.quoted ? `<div style="margin-top:28px;padding:2px 0 2px 16px;border-left:3px solid #dfe5e7;"><p style="margin:0 0 8px;color:#778698;font-size:13px;">${escapeMailHtml(quote)}</p><p style="margin:0;color:#59687b;font-size:14px;line-height:1.8;">${escapeMailHtml(input.quoted.body).replace(/\n/g, '<br>')}</p></div>` : ''}`),
-    text: [input.body, ...(input.quoted ? ['', quote, ...input.quoted.body.split('\n').map((line) => `> ${line}`)] : []), '', 'musubo（ムスボ）', REPLY_FOOTER].join('\n'),
+    text: [input.body, ...(input.quoted ? ['', quote, ...input.quoted.body.split('\n').map((line) => `> ${line}`)] : []), '', ...(input.signed ? [] : ['musubo（ムスボ）']), REPLY_FOOTER].join('\n'),
   };
 }

@@ -11,6 +11,9 @@ let calls: string[];
 let failSwitch: boolean;
 let failRelink: boolean;
 let made: number;
+let failAlias: string;
+let alias: Map<string, string>;
+let defaultMenu: string | null;
 
 type Menu = { id: string; version: number; publishingGeneration: number; editsGroupId: string | null; status: string; hasUnpublishedEdits?: boolean; editId?: string | null; name: string;
   pages: Array<{ id: string; name: string; orderIndex: number; imageR2Key: string | null; imageContentType: string | null; areas: Array<Record<string, unknown> & { id: string }> }> };
@@ -31,7 +34,8 @@ const publish = (menu: Menu, key = 'k1') => call<{ groupId: string }>('POST', `/
 
 beforeEach(() => {
   fixture = createTestD1({ foreignKeys: true });
-  calls = []; failSwitch = false; failRelink = false; made = 0;
+  calls = []; failSwitch = false; failRelink = false; made = 0; failAlias = ''; defaultMenu = 'line-1';
+  alias = new Map([['lhx-menu-0', 'line-1'], ['lhx-menu-1', 'line-2']]);
   fixture.raw.exec(`INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret) VALUES ('a','店舗','channel','x','x');
     INSERT INTO rich_menu_groups(id,account_id,name,chat_bar_text,size,status,is_default_for_all,version,default_page_id) VALUES ('menu','a','案内','メニュー','large','published',1,4,'p1');
     INSERT INTO rich_menu_pages(id,group_id,order_index,name,alias_id,line_richmenu_id,image_r2_key,image_content_type) VALUES
@@ -48,6 +52,13 @@ beforeEach(() => {
     if (path === 'richmenu/list') return Response.json({ richmenus: [] });
     if (path === 'richmenu' && init?.method === 'POST') { made += 1; return Response.json({ richMenuId: `new-${made}` }); }
     if (failSwitch && path.startsWith('richmenu/alias/')) return new Response('down', { status: 500 });
+    if (path.startsWith('richmenu/alias/') && init?.method === 'POST') {
+      const to = (JSON.parse(String(init.body)) as { richMenuId: string }).richMenuId;
+      if (failAlias && path.endsWith(failAlias) && to.startsWith('new-')) return new Response('down', { status: 500 });
+      alias.set(path.slice('richmenu/alias/'.length), to);
+    }
+    if (path.startsWith('user/all/richmenu/')) defaultMenu = path.slice('user/all/richmenu/'.length);
+    if (path === 'user/all/richmenu' && init?.method !== 'DELETE') return defaultMenu ? Response.json({ richMenuId: defaultMenu }) : new Response('', { status: 404 });
     if (failRelink && path === 'richmenu/bulk/link') return new Response('down', { status: 500 });
     return Response.json({});
   }));
@@ -138,5 +149,66 @@ describe('公開中のメニューを、取り下げずに直す', () => {
     const copy = await edit();
     await save(copy, { name: '先の保存' });
     expect((await save(copy, { name: '後の保存' })).code).toBe('RICH_MENU_VERSION_CONFLICT');
+  });
+
+  test('2つ目のタブで失敗したら、1つ目のタブも前の形へ戻し、作った形を残さない', async () => {
+    const saved = (await save(await edit(), { name: '新しい案内' })).data;
+    failAlias = 'lhx-menu-1';
+    expect((await publish(saved)).success).toBeFalsy();
+    expect([...alias]).toEqual([['lhx-menu-0', 'line-1'], ['lhx-menu-1', 'line-2']]);
+    expect(defaultMenu).toBe('line-1');
+    expect(calls).toEqual(expect.arrayContaining(['DELETE richmenu/new-1', 'DELETE richmenu/new-2']));
+    expect(calls).not.toContain('DELETE richmenu/line-1');
+    failAlias = '';
+    expect((await publish(saved)).status).toBe(200);
+    expect([...alias.values()]).toEqual(['new-3', 'new-4']);
+  });
+
+  test('いまの既定がほかのメニューなら、ボタンを直しただけで既定を奪わない', async () => {
+    defaultMenu = 'other';
+    expect((await publish((await save(await edit())).data)).status).toBe(200);
+    expect(defaultMenu).toBe('other');
+  });
+
+  test('既定として公開すると、ほかのメニューの既定の印を下ろす。期間公開の戻し先は残す', async () => {
+    fixture.raw.exec(`INSERT INTO rich_menu_groups(id,account_id,name,chat_bar_text,size,status,is_default_for_all) VALUES ('old','a','前の既定','x','large','published',1),('back','a','戻し先','x','large','published',1);
+      INSERT INTO rich_menu_schedules(id,group_id,account_id,mode,starts_at,ends_at,restore_group_id,status,restore_default_state,restore_default_line_id,definition_snapshot,idempotency_key,requested_by_staff_id,created_at,updated_at)
+        VALUES ('s','old','a','period','2026-12-31T00:00:00Z','2027-02-01T00:00:00Z','back','published','captured','line-1','{}','key','owner','2026','2026');`);
+    expect((await publish((await save(await edit())).data)).status).toBe(200);
+    expect(rows('SELECT id,is_default_for_all AS d FROM rich_menu_groups ORDER BY id')).toEqual([{ id: 'back', d: 1 }, { id: 'menu', d: 1 }, { id: 'old', d: 0 }]);
+    // 期間が終わった時に戻す LINE の番号も、新しい形へそろえる。
+    expect(rows('SELECT restore_default_line_id AS id FROM rich_menu_schedules')).toEqual([{ id: 'new-1' }]);
+  });
+
+  test('開いた後に、ほかの人が直し始めたか公開していたら、古い内容で始めさせない', async () => {
+    await save(await edit(), { name: 'Bさんの変更' });
+    expect((await call('POST', '/menu/edit', { expectedVersion: 4 })).code).toBe('RICH_MENU_VERSION_CONFLICT');
+    expect((await publish(await edit())).status).toBe(200);
+    expect((await call('POST', '/menu/edit', { expectedVersion: 4 })).code).toBe('RICH_MENU_VERSION_CONFLICT');
+    expect((await call('GET', '/menu')).data.editId).toBeNull();
+  });
+
+  test('2つ目のタブを割り当てた友だちは、新しい形の2つ目のタブへ付け替える', async () => {
+    fixture.raw.exec(`INSERT INTO friends(id,line_account_id,line_user_id) VALUES ('f1','a','u1'),('f2','a','u2');
+      INSERT INTO rich_menu_assignments(id,friend_id,line_account_id,group_id,line_richmenu_id,reason_kind,assigned_at,updated_at) VALUES
+        ('s1','f1','a','menu','line-1','targeting_rule','2026','2026'),('s2','f2','a','menu','line-2','targeting_rule','2026','2026');`);
+    expect((await publish((await save(await edit())).data)).status).toBe(200);
+    expect(rows('SELECT friend_id,line_richmenu_id FROM rich_menu_assignments ORDER BY friend_id')).toEqual([{ friend_id: 'f1', line_richmenu_id: 'new-1' }, { friend_id: 'f2', line_richmenu_id: 'new-2' }]);
+  });
+
+  test('控えには日時の予約を付けられず、予約の一覧は元のメニューの物を見せる', async () => {
+    fixture.raw.exec(`INSERT INTO rich_menu_schedules(id,group_id,account_id,mode,starts_at,status,definition_snapshot,idempotency_key,requested_by_staff_id,created_at,updated_at)
+        VALUES ('s','menu','a','scheduled','2027-02-01T00:00:00Z','scheduled','{}','key','owner','2026','2026');`);
+    await edit();
+    expect((await call('POST', '/edit-menu/schedule', { mode: 'scheduled', startsAt: '2027-03-01T00:00:00Z' }, 'k')).status).toBe(409);
+    expect((await call<Array<{ id: string }>>('GET', '/edit-menu/schedules')).data.map((row) => row.id)).toEqual(['s']);
+  });
+
+  test('公開している途中は、直した内容を消せず、保存もできない', async () => {
+    const copy = await edit();
+    fixture.raw.exec("UPDATE rich_menu_groups SET publishing_owner='x',publishing_expires_at='2999-01-01T00:00:00.000Z' WHERE id='menu'");
+    expect((await call('DELETE', '/menu/edit')).status).toBe(409);
+    expect((await save(copy, { name: '途中の保存' })).status).toBe(409);
+    expect((await edit()).name).toBe('案内');
   });
 });

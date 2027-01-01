@@ -42,7 +42,7 @@ import { SaveErrorField } from '@/components/shared/save-form-errors'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import Notice from '@/components/shared/notice'
 import ReplySignature from './reply-signature'
-import { useReplySignature, withSignature } from './use-reply-signature'
+import { REPLY_MAX, useReplySignature, withSignature } from './use-reply-signature'
 import SupportTemplatePicker from '@/components/shared/reply-template-picker'
 import { RowMenu } from '@/components/shared/row-actions'
 import StickyBar from '@/components/shared/sticky-bar'
@@ -536,6 +536,8 @@ export default function OpsSupportV8() {
   const closed = ticket?.stage === 'closed'
   /** 新規のお客さまへ送る文。確認の窓に見せた物を、そのまま送る。 */
   const outgoing = ticket?.lead && signed ? withSignature(reply, signature.text) : reply
+  // 署名も本文のうち。送る時に断られないよう、入力できる長さから引く。
+  const replyMax = REPLY_MAX - (outgoing === reply ? 0 : outgoing.length - reply.trimEnd().length)
   const signatureWaiting = Boolean(ticket?.lead) && !signature.value && !signature.failed
   const replyDirty = Boolean(ticket && !closed && access === 'writer' && reply !== savedReply)
   // 取得を始めた後に書き始める場合も、遅い一覧応答で返信の相手を変えない。
@@ -570,7 +572,7 @@ export default function OpsSupportV8() {
     const leading = point === reply.length && before && !before.endsWith('\n') && !body.startsWith('\n') ? '\n\n' : ''
     const trailing = point === 0 && after && !after.startsWith('\n') && !body.endsWith('\n') ? '\n\n' : ''
     const next = `${before}${leading}${body}${trailing}${after}`
-    if (next.length > 4000) return false
+    if (next.length > replyMax) return false
     setReply(next)
     const nextPoint = before.length + leading.length + body.length
     insertAt.current = nextPoint
@@ -763,7 +765,7 @@ export default function OpsSupportV8() {
                       placeholder={mobile ? '返信文を入力してください。' : '返信文を入力してください。引用した内容はここで編集できます。'}
                       aria-label="返信"
                       disabled={closed || access !== 'writer'}
-                      maxLength={4000}
+                      maxLength={replyMax}
                     /></SaveErrorField>
                     {ticket.lead && !closed ? <ReplySignature signature={signature} attached={signed} onAttachedChange={setSigned} disabled={busy || unknown || Boolean(lock)} lockedReason={lock} /> : null}
                   </div>

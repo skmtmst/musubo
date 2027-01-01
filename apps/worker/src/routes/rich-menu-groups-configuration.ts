@@ -8,6 +8,7 @@ import { getPinnedMediaObject } from '../services/media-upload-storage.js';
 import { logger } from '@line-crm/shared/server';
 import { withStyleSampleMetadata } from '../services/style-sample-metadata.js';
 import { inputError } from '../lib/input-errors.js';
+import { isPublishLeaseHeld } from '@line-crm/db/src/rich-menus/publish.js';
 import { fail } from '../lib/fail.js';
 import { editedRichMenuId, richMenuEditId } from '@line-crm/db/src/rich-menus/edit-mark.js';
 import { discardRichMenuEdit, hasRichMenuEdit, openRichMenuEdit, syncRichMenuEditMeta } from '@line-crm/db/src/rich-menus/edits.js';
@@ -210,6 +211,7 @@ export const post__api_rich_menu_groups_groupId_schedule_4 = async (c: Context<E
     if (!group || !await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [group.account_id])) {
       return fail(c, 404, 'NOT_FOUND');
     }
+    if (editedRichMenuId(group.id)) return c.json({ success: false, error: '公開中のメニューの変更は、すぐ公開だけです。日時を決めて出す時は、複製したメニューで予約してください' }, 409);
     if (hqMediaPreviewUrls(group).length) return hqMediaPreviewNotDeliverable(c);
     const idempotencyKey = c.req.header('Idempotency-Key')?.trim();
     if (!idempotencyKey) {
@@ -313,7 +315,8 @@ export const get__api_rich_menu_groups_groupId_schedules_5 = async (c: Context<E
   if (!group || !await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [group.account_id])) {
     return fail(c, 404, 'NOT_FOUND');
   }
-  const rows = await listRichMenuSchedulesByGroup(c.env.DB, group.id, 50);
+  // 直している途中の画面からは、元のメニューの予約を見せる。
+  const rows = await listRichMenuSchedulesByGroup(c.env.DB, editedRichMenuId(group.id) ?? group.id, 50);
   return c.json({
     success: true,
     data: rows.map((row) => ({
@@ -340,9 +343,9 @@ export const post__api_rich_menu_groups_groupId_schedules_scheduleId_cancel_6 = 
       return fail(c, 404, 'NOT_FOUND');
     }
     const scheduleId = c.req.param('scheduleId');
-    const cancelled = await cancelRichMenuSchedule(c.env.DB, scheduleId, group.id, group.account_id);
+    const cancelled = await cancelRichMenuSchedule(c.env.DB, scheduleId, editedRichMenuId(group.id) ?? group.id, group.account_id);
     if (cancelled) return c.json({ success: true, data: { id: scheduleId, status: 'cancelled' } });
-    const rows = await listRichMenuSchedulesByGroup(c.env.DB, group.id, 200);
+    const rows = await listRichMenuSchedulesByGroup(c.env.DB, editedRichMenuId(group.id) ?? group.id, 200);
     const current = rows.find((row) => row.id === scheduleId);
     if (!current) return fail(c, 404, 'NOT_FOUND');
     return c.json({ success: false, error: 'already started', status: current.status }, 409);
@@ -361,6 +364,11 @@ export const get__api_rich_menu_groups_groupId_7 = async (c: Context<Env, "/api/
 export const post__api_rich_menu_groups_groupId_edit = async (c: Context<Env, "/api/rich-menu-groups/:groupId/edit">) => {
   const group = await getRichMenuGroupWithPages(c.env.DB, c.req.param('groupId'));
   if (!group || !await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [group.account_id])) return fail(c, 404, 'NOT_FOUND');
+  const opened = await c.req.json<{ expectedVersion?: unknown }>().catch(() => null);
+  // 画面を開いた後に、ほかの人が直し始めたか公開し直していたら、古い内容で上書きさせない。
+  if (typeof opened?.expectedVersion === 'number' && (opened.expectedVersion !== (group.version ?? 1) || await hasRichMenuEdit(c.env.DB, group.id))) {
+    return c.json({ success: false, code: 'RICH_MENU_VERSION_CONFLICT', error: 'ほかの人がこのメニューを先に直しました。画面を読み込み直してから、もう一度直してください。' }, 409);
+  }
   if (group.status !== 'published' && !await hasRichMenuEdit(c.env.DB, group.id)) return c.json({ success: false, error: '下書きは、そのまま直せます。画面を読み込み直してください' }, 409);
   return c.json({ success: true, data: serializeGroupWithPages(await openRichMenuEdit(c.env.DB, group)) });
 };
@@ -369,6 +377,7 @@ export const post__api_rich_menu_groups_groupId_edit = async (c: Context<Env, "/
 export const delete__api_rich_menu_groups_groupId_edit = async (c: Context<Env, "/api/rich-menu-groups/:groupId/edit">) => {
   const group = await getRichMenuGroupById(c.env.DB, c.req.param('groupId'));
   if (!group || !await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [group.account_id])) return fail(c, 404, 'NOT_FOUND');
+  if (await isPublishLeaseHeld(c.env.DB, group.id, new Date().toISOString())) return c.json({ success: false, error: 'いま公開しています。終わってから、もう一度お試しください' }, 409);
   return c.json({ success: true, data: { discarded: await discardRichMenuEdit(c.env.DB, group.id) } });
 };
 
@@ -498,6 +507,11 @@ export const patch__api_rich_menu_groups_groupId_9 = async (c: Context<Env, "/ap
   }
   const parsed = parsePatchBody(body);
   if (!parsed.ok) return inputError(c, { success: false, error: parsed.error }, 400, ["name","size","chatBarText"]);
+
+  const editedId = editedRichMenuId(groupId);
+  if (editedId && await isPublishLeaseHeld(c.env.DB, editedId, new Date().toISOString())) {
+    return c.json({ success: false, error: 'いま公開しています。終わってから、もう一度保存してください' }, 409);
+  }
 
   // 保存に版を付ける (タグ編集の expectedVersion と同じ約束)。
   // 無し・不正は 400、古い版は 409。先に読んだ側の変更が黙って消えないようにする。

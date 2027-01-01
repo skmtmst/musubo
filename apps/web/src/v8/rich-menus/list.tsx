@@ -842,7 +842,7 @@ export default function RichMenusListV8() {
   /* ===== 行の「…」（編集・表示先・切替のつながり・複製・取り下げ／削除） ===== */
   const rowMenuItems = (g: RichMenuGroupListItem): ActionMenuItem[] => {
     const items: ActionMenuItem[] = [
-      { id: 'edit', label: '編集', onSelect: () => router.push(`/rich-menus/edit?id=${g.id}`) },
+      { id: 'edit', label: '編集', onSelect: () => router.push(`/rich-menus/edit?id=${g.id}&step=shape`) },
     ]
     if (g.status === 'published') {
       items.push({
@@ -1474,7 +1474,7 @@ export default function RichMenusListV8() {
         </ConfirmDialog>
         {blockedDialog}
         {deleteConfirm}
-        <DetailPanel open={detailId !== null && groups.some(group => group.id === detailId)} title={groups.find(group => group.id === detailId)?.name ?? 'リッチメニュー'} onClose={() => setDetailId(null)} actions={{primary: ((detailId) ? <Button variant="primary" href={`/rich-menus/edit?id=${encodeURIComponent(detailId)}`}>{canEdit ? '編集する' : '詳しく見る'}</Button> : null),
+        <DetailPanel open={detailId !== null && groups.some(group => group.id === detailId)} title={groups.find(group => group.id === detailId)?.name ?? 'リッチメニュー'} onClose={() => setDetailId(null)} actions={{primary: ((detailId) ? <Button variant="primary" href={`/rich-menus/edit?id=${encodeURIComponent(detailId)}${canEdit ? '&step=shape' : ''}`}>{canEdit ? '編集する' : '詳しく見る'}</Button> : null),
 menuItems: []}}>
 <DetailContent>
         <DetailField label="中身・設定">このリッチメニューの中身や設定は「{canEdit ? '編集する' : '詳しく見る'}」から確認できます。</DetailField>

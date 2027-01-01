@@ -215,7 +215,10 @@ export async function saveMenuDraft({ createDraft, group, host, persistDraft, re
         setConflict(true)
         setCompareOpen(false)
         try {
-          const latest = await api.richMenuGroups.get(group.id)
+          const found = await api.richMenuGroups.get(group.id)
+          // ほかの人が公開中のメニューを直している途中なら、その内容が最新。
+          const editId = found.success ? (found.data as Group).editId : null
+          const latest = editId ? await api.richMenuGroups.get(editId) : found
           if (latest.success) setConflictLatest(latest.data as Group)
         } catch (saveFailure) {
           saveErrors.capture(saveFailure)

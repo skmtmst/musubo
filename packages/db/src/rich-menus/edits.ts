@@ -16,7 +16,7 @@ const areaInput = (area: RichMenuAreaWithParsed, rename: (id: string) => string)
   templateId: area.template_id, formId: area.form_id, trackedLinkId: area.tracked_link_id,
 });
 
-/** 控えを開く。まだ無ければ、いまの公開の内容から作る。 */
+/** 控えを開く。まだ無ければ、いまの公開の内容から作る。同じ内容を同時に開いた時は、先に作った方を返す。 */
 export async function openRichMenuEdit(db: D1Database, source: RichMenuGroupWithPages): Promise<RichMenuGroupWithPages> {
   const id = richMenuEditId(source.id);
   const existing = await getRichMenuGroupWithPages(db, id);
@@ -111,7 +111,36 @@ export async function applyRichMenuEdit(db: D1Database, input: {
 
 /** 直している内容をやめて、公開中の内容に戻す。 */
 export async function discardRichMenuEdit(db: D1Database, groupId: string): Promise<boolean> {
-  return ((await db.prepare(`DELETE FROM rich_menu_groups WHERE id = ? AND publishing_owner IS NULL`).bind(richMenuEditId(groupId)).run()).meta?.changes ?? 0) > 0;
+  const editId = richMenuEditId(groupId);
+  // 自分の LINE で試している人の「元に戻す」が、控えと一緒に消えないようにする。
+  await db.prepare('UPDATE rich_menu_test_applies SET group_id = ? WHERE group_id = ?').bind(groupId, editId).run();
+  const deleted = await db.prepare('DELETE FROM rich_menu_groups WHERE id = ?').bind(editId).run();
+  return (deleted.meta?.changes ?? 0) > 0;
+}
+
+/** 1人ずつ割り当てた友だちと、いま割り当てている LINE の番号（タブごとに違う）。 */
+export async function listRichMenuIndividualLinks(db: D1Database, accountId: string, groupId: string): Promise<Array<{ lineUserId: string; lineRichMenuId: string }>> {
+  const rows = await db.prepare(`SELECT f.line_platform_user_id AS line_user_id, a.line_richmenu_id AS line_richmenu_id
+      FROM rich_menu_assignments a JOIN friends f ON f.id = a.friend_id AND f.line_account_id = a.line_account_id
+     WHERE a.line_account_id = ? AND a.group_id = ?`).bind(accountId, groupId).all<{ line_user_id: string | null; line_richmenu_id: string }>();
+  return (rows.results ?? []).flatMap((row) => row.line_user_id ? [{ lineUserId: row.line_user_id, lineRichMenuId: row.line_richmenu_id }] : []);
+}
+
+/** 公開し直して LINE の番号が変わった時に、前の番号を控えている所（期間公開の戻し先・自分の LINE で試す前の形）をそろえる。 */
+export async function replaceRichMenuLineIdReferences(db: D1Database, accountId: string, pairs: Array<{ from: string; to: string }>): Promise<void> {
+  if (pairs.length === 0) return;
+  await db.batch(pairs.flatMap(({ from, to }) => [
+    db.prepare('UPDATE rich_menu_schedules SET restore_default_line_id = ? WHERE account_id = ? AND restore_default_line_id = ?').bind(to, accountId, from),
+    db.prepare('UPDATE rich_menu_test_applies SET previous_richmenu_id = ? WHERE previous_richmenu_id = ?').bind(to, from),
+  ]));
+}
+
+/** 全員の既定になったメニュー以外の、既定の印を下ろす。期間公開が終わった時に戻すメニューの印は残す。 */
+export async function clearOtherDefaultRichMenus(db: D1Database, accountId: string, groupId: string): Promise<void> {
+  await db.prepare(`UPDATE rich_menu_groups SET is_default_for_all = 0, version = version + 1, updated_at = ?
+     WHERE account_id = ? AND id NOT IN (?, ?) AND is_default_for_all = 1 AND (status = 'published' OR id LIKE '${EDIT_MARK}%')
+       AND NOT EXISTS (SELECT 1 FROM rich_menu_schedules s WHERE s.restore_group_id = rich_menu_groups.id AND s.status IN ('scheduled', 'publishing', 'published', 'restoring'))`)
+    .bind(jstNow(), accountId, groupId, richMenuEditId(groupId)).run();
 }
 
 /** 一覧で変えた名前・フォルダ・出す相手・順番を、直している途中の控えにもそろえる。 */

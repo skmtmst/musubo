@@ -1,3 +1,4 @@
+import { RICH_MENU_NOT_EDIT_SQL } from '@line-crm/db/src/rich-menus/edit-mark.js';
 import { savedStyleMenuPreview } from '../services/style-menu-preview.js';
 import { starterCatalogRuntime } from './style-starter-runtime.js';
 import { styleEcSummary } from './style-ec-summary.js';
@@ -176,7 +177,7 @@ styles.get(base + '/resources', requireRole('owner', 'admin'), async (c) => {
   }
   const images = (
     await c.env.DB.prepare(
-      `SELECT p.id,p.name FROM rich_menu_pages p JOIN rich_menu_groups g ON g.id=p.group_id WHERE g.account_id=? AND p.image_r2_key IS NOT NULL LIMIT 500`,
+      `SELECT p.id,p.name FROM rich_menu_pages p JOIN rich_menu_groups g ON g.id=p.group_id WHERE g.account_id=? AND ${RICH_MENU_NOT_EDIT_SQL('g.id')} AND p.image_r2_key IS NOT NULL LIMIT 500`,
     )
       .bind(id)
       .all<{ id: string; name: string }>()

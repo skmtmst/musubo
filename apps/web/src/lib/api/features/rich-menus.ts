@@ -212,8 +212,8 @@ export const richMenusMethods = {
       fetchApi<ApiResponse<null>>(`/api/rich-menu-groups/${groupId}${expectedVersion === undefined ? '' : `?expectedVersion=${expectedVersion}`}`, { method: 'DELETE' }),
 
     /** 公開中のメニューを直し始める。控えを返す（LINE に出ている形は変わらない）。 */
-    openEdit: (groupId: string) =>
-      fetchApi<ApiResponse<unknown>>(`/api/rich-menu-groups/${encodeURIComponent(groupId)}/edit`, { method: 'POST', body: '{}' }),
+    openEdit: (groupId: string, expectedVersion?: number) =>
+      fetchApi<ApiResponse<unknown>>(`/api/rich-menu-groups/${encodeURIComponent(groupId)}/edit`, { method: 'POST', body: JSON.stringify({ expectedVersion }) }),
     /** 直している内容をやめて、公開中の内容に戻す。 */
     discardEdit: (groupId: string) =>
       fetchApi<ApiResponse<{ discarded: boolean }>>(`/api/rich-menu-groups/${encodeURIComponent(groupId)}/edit`, { method: 'DELETE' }),

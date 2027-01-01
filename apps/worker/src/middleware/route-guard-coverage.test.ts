@@ -609,6 +609,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'GET /api/ops/pricing-conditions',
     'GET /api/ops/security-alerts',
     'GET /api/ops/support/files/:id/:owner/:index',
+    'GET /api/ops/support/signature',
     'GET /api/ops/support/summary',
     'GET /api/ops/support/templates',
     'GET /api/ops/support/tickets',
@@ -908,6 +909,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'PUT /api/ops/applications/:applicationId/quotes/:id',
     'PUT /api/ops/notice-line-account',
     'PUT /api/ops/pricing-conditions/:id',
+    'PUT /api/ops/support/signature',
     'PUT /api/ops/support/tickets/:id/draft',
     // 新しい保存口も担当者には拒否する。許可を増やす表ではない。
     'PUT /api/ops/tenants/:id/agency',
