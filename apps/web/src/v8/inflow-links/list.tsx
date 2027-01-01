@@ -620,18 +620,15 @@ export default function InflowListV8({
     />
   )
   const notice = routeCountAvailable && unconfiguredCount > 0 ? (
-    <div className={styles.noticeRow}>
-      <Notice tone="info">
-        {`タグ・メッセージ・シナリオを決めていない友だち追加URLが ${formatNumber(unconfiguredCount)} 件あります。「動きが未設定」で絞って確かめられます。`}
-      </Notice>
-    </div>
+    <Notice tone="info">
+      {`タグ・メッセージ・シナリオを決めていない友だち追加URLが ${formatNumber(unconfiguredCount)} 件あります。「動きが未設定」で絞って確かめられます。`}
+    </Notice>
   ) : null
   const searchLabel = '友だち追加URLの名前・URLで探す'
   const onSearch = (value: string) => { setSearch(value); setPage(1) }
-  // 1152 の板：案内の帯 → 1段目「作る・フォルダ・探す」→ 2段目「札 … よく使う絞り込み・件数」。
+  // 1152 の板：1段目「作る・フォルダ・探す」→ 2段目「札 … よく使う絞り込み・件数」。
   const toolbar = (
     <ListToolbarFrame>
-      {notice}
       <ListToolbar
         search={{ placeholder: searchLabel, label: searchLabel, width: 240, value: search, onChange: onSearch }}
         trailing={<><ListToolbarOptional compact label="保存した絞り込み">{presetBox}</ListToolbarOptional>{perPageBox}</>}
@@ -899,6 +896,8 @@ export default function InflowListV8({
         {readonly ? (
           <div className={styles.viewerBand}><ReadOnlyNotice role="status"></ReadOnlyNotice></div>
         ) : null}
+        {/* 道具の段の白い地との境目に接しないよう、案内は数の帯と同じ段で帯の前に置く。 */}
+        {notice}
         <KpiBand>
           <KpiCard
             presentation="band"
