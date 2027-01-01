@@ -1,3 +1,5 @@
+import { hotelStoreSlotAvailable } from '../../features/booking/hotel-booking/index.js';
+import { HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL, readHotelOmakaseSetting } from '@line-crm/db';
 import { logger } from '@line-crm/shared/server';
 import type { Env } from '../../worker-env.js';
 import type { Hono } from 'hono';
@@ -266,6 +268,8 @@ booking.post('/api/booking/admin/bookings', requireRole('owner', 'admin', 'staff
     return c.json({ error: 'slot_not_available', data: alternatives }, 409);
   }
 
+  const hotelSetting = await readHotelOmakaseSetting(c.env.DB, accountId);
+  if (hotelSetting && !await hotelStoreSlotAvailable(c.env.DB, { googleCredentials: googleCredentials(c.env), accountId, menuId: body.menu_id, staffId: body.staff_id, start: startsAt.toISOString(), end: blockEndsAt.toISOString() }, hotelSetting)) return c.json({ error: 'slot_not_available' }, 409);
   const bookingId = crypto.randomUUID();
   const reserved = await reserveIdempotencyResponse(c.env.DB, {
     key: idemKey,
@@ -333,8 +337,8 @@ booking.post('/api/booking/admin/bookings', requireRole('owner', 'admin', 'staff
           SELECT 1 FROM bookings
            WHERE staff_id = ?
              AND status IN ('requested','confirmed')
-             AND starts_at < ?
-             AND block_ends_at > ?
+             AND julianday(starts_at) < julianday(?)
+             AND julianday(block_ends_at) > julianday(?)
              AND menu_id != ?
         )
         AND (
@@ -342,14 +346,14 @@ booking.post('/api/booking/admin/bookings', requireRole('owner', 'admin', 'staff
           SELECT COUNT(*) FROM bookings
            WHERE staff_id = ?
              AND status IN ('requested','confirmed')
-             AND starts_at < ?
-             AND block_ends_at > ?
+             AND julianday(starts_at) < julianday(?)
+             AND julianday(block_ends_at) > julianday(?)
              AND menu_id = ?
         ) < ?
         ${STORE_CAPACITY_GUARD_SQL}
         ${STORE_SETTINGS_VERSION_GUARD_SQL}
         ${BOOKING_RESOURCE_CAPACITY_GUARD_SQL}
-        ${BOOKING_PERSON_LIMIT_GUARD_SQL}`,
+        ${BOOKING_PERSON_LIMIT_GUARD_SQL} ${hotelSetting ? HOTEL_UNASSIGNED_CAPACITY_GUARD_SQL : ''}`,
     )
     .bind(
       bookingId,
@@ -391,6 +395,7 @@ booking.post('/api/booking/admin/bookings', requireRole('owner', 'admin', 'staff
         blockEndsAt: blockEndsAt.toISOString(),
       }),
       ...bookingPersonLimitBindings(accountId, friendId, bookingCustomerId),
+      ...(hotelSetting ? [JSON.stringify({ accountId, staffId: body.staff_id, menuId: body.menu_id, start: startsAt.toISOString(), end: blockEndsAt.toISOString(), omakaseStaffId: hotelSetting.omakaseStaffId })] : []),
     );
   let insertResult: { inserted: boolean; consumptionCount: number };
   try {

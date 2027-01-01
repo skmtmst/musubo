@@ -1,3 +1,5 @@
+import { readHotelOmakaseSetting } from '@line-crm/db';
+import { hotelAvailability } from '../../features/booking/hotel-booking/index.js';
 import { restaurantOpenForCustomers } from '../../services/tenant-features.js';
 import { restaurantRequestD1 } from '../../services/restaurant-request-d1.js';
 import {accountCustomerLook} from '../../services/customer-look.js';
@@ -34,9 +36,14 @@ booking.post('/api/liff/booking/waitlist', inputJsonBoundary(), async (c) => {
   if(start.getTime()<=Date.now()+60*60_000)return liffBookingJson(c, {error:'registration_closed'},409);
   const tz=await getAccountTimeZone(c.env.DB,caller.accountId),date=tzDateStr(tz,start);
   const check=await explainBookingSlot(c.env.DB,{lineAccountId:caller.accountId,menuId:String(body.menu_id??''),staffId:String(body.staff_id??''),date,time:tzHHMM(tz,start),now:new Date(),minLeadTimeMinutes:0,waitlistOffer:true,applyStoreRules:true,googleCredentials:googleCredentials(c.env)});
+  const hotelSetting = await readHotelOmakaseSetting(c.env.DB,caller.accountId);
+  const hotelSlots = hotelSetting ? await hotelAvailability(c.env.DB,{lineAccountId:caller.accountId,
+    menuId:String(body.menu_id??''),staffId:String(body.staff_id??''),from:date,to:date,now:new Date(),
+    minLeadTimeMinutes:0,waitlistOffer:true,applyStoreRules:true,includeFullSlots:true,googleCredentials:googleCredentials(c.env)},hotelSetting) : null;
   const full=check.per_staff.find(s=>s.staff_id===body.staff_id);
   const fullReasons=new Set(['other_booking','capacity_full','google_busy','store_full','resource_shortage']);
-  if(!full||full.bookable||!full.reasons.length||full.reasons.some(reason=>!fullReasons.has(reason)))return liffBookingJson(c, {error:'slot_not_full'},409);
+  const hotelSlot=hotelSlots?.by_staff.find(s=>s.staff_id===body.staff_id)?.slots.find(s=>Date.parse(s.startUtc)===start.getTime());
+  if(hotelSlots ? !hotelSlot || hotelSlot.remaining>0 : !full||full.bookable||!full.reasons.length||full.reasons.some(reason=>!fullReasons.has(reason)))return liffBookingJson(c, {error:'slot_not_full'},409);
   const result = await insertWaitlistEntry(c.env.DB, {
     lineAccountId: caller.accountId,
     staffId: typeof body.staff_id === 'string' ? body.staff_id : '',

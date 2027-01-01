@@ -125,6 +125,7 @@ export async function insertBookingWithResourceSnapshot(
     menuId: string;
     /** 支払い記録・確定回収の記録も予約と同じ取引で保存する。 */
     additionalStatements?: D1PreparedStatement[];
+    beforeStatements?: D1PreparedStatement[];
   },
 ): Promise<{ inserted: boolean; consumptionCount: number }> {
   const snapshot = db.prepare(
@@ -149,11 +150,13 @@ export async function insertBookingWithResourceSnapshot(
     input.bookingId,
     input.lineAccountId,
   );
-  const [bookingResult, snapshotResult] = await db.batch<D1Result<unknown>>([
+  const results = await db.batch<D1Result<unknown>>([
+    ...(input.beforeStatements ?? []),
     input.bookingInsert,
     snapshot,
     ...(input.additionalStatements ?? []),
   ]);
+  const [bookingResult, snapshotResult] = results.slice(input.beforeStatements?.length ?? 0);
   return {
     inserted: (bookingResult?.meta?.changes ?? 0) > 0,
     consumptionCount: Number(snapshotResult?.meta?.changes ?? 0),
