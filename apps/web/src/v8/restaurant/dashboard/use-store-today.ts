@@ -29,12 +29,15 @@ import { useTableDefinition } from '../booking-kit/use-table-definition'
 import type { RestaurantTableDefinition } from '../booking-kit/table-definition'
 import { toYmd } from '@/v8/restaurant/front-desk/public/slots/index'
 import { readDeviceSnapshot, writeDeviceSnapshot } from '@/lib/device-read-snapshot'
+import { readPreviousViewOwner, usePreviousViewOwner } from '@/lib/previous-view-owner'
+import { staffIdentityGeneration } from '@/lib/staff-identity-state'
 
 /** 前回の表示をこの端末に残す時間（ダッシュボードと同じ12時間）。 */
 const STORE_TODAY_SNAPSHOT_MAX_AGE = 12 * 60 * 60 * 1000
 type StoreTodaySnapshot = { snapshot: RestaurantSnapshot; storeId: string; today: RestaurantReservation[] | null; rotation: RestaurantRotation | null; media: StoreMedium[] | null; closeTasks: RestaurantChannelCloseTask[] | null; hours: RestaurantOpeningDay[] | null }
-export function storeTodaySnapshotKey(accountId: string, day: string): string {
-  return `store-today:${accountId}|${day}`
+/** 前回の表示の鍵。予約のお名前を含むので、本人と権限が同じ時だけ読めるように分ける。 */
+export function storeTodaySnapshotKey(accountId: string, owner: string, day: string): string {
+  return `store-today:${accountId}|${owner}|${day}`
 }
 
 /** 予約サイト・グルメ媒体の1行。リンク（店舗ページ・管理画面）は「予約サイト・グルメ媒体」の設定（media-links）で保存したもの。 */
@@ -219,6 +222,7 @@ export function useStoreToday(accountId: string | null): StoreToday {
     if (!accountId || !storeId) return
     const generation = scope.current.generation
     const request = ++storeRequest.current
+    const session = staffIdentityGeneration()
     const day = toYmd(new Date())
     const readDay = async () => {
       const current = () => generation === scope.current.generation && request === storeRequest.current
@@ -248,7 +252,8 @@ export function useStoreToday(accountId: string | null): StoreToday {
       setRotation(rotation); setToday(reservations.data.reservations); setMedia(media); setCloseTasks(tasks.data)
       setError(null); setUpdatedAt(new Date())
       const shownSnapshot = latest.current.snapshot
-      if (shownSnapshot) writeDeviceSnapshot<StoreTodaySnapshot>(storeTodaySnapshotKey(accountId, day), { snapshot: shownSnapshot, storeId, today: reservations.data.reservations, rotation, media, closeTasks: tasks.data, hours: latest.current.hours })
+      const reader = readPreviousViewOwner()
+      if (shownSnapshot && reader && session === staffIdentityGeneration()) writeDeviceSnapshot<StoreTodaySnapshot>(storeTodaySnapshotKey(accountId, reader, day), { snapshot: shownSnapshot, storeId, today: reservations.data.reservations, rotation, media, closeTasks: tasks.data, hours: latest.current.hours })
     } catch (caught) { if (generation === scope.current.generation && request === storeRequest.current) setError(caught) }
 
   }, [accountId, storeId])
@@ -261,13 +266,14 @@ export function useStoreToday(accountId: string | null): StoreToday {
     void loadSnapshot()
   }, [loadSnapshot])
 
-  // 前回の表示（この端末に12時間）。最新の店舗の確認と今日の予約が届くまでの間だけ出す。
+  // 前回の表示（この端末に12時間）。同じ本人・同じ権限の物だけを、最新の店舗の確認と今日の予約が届くまでの間だけ出す。
+  const owner = usePreviousViewOwner()
   const previousRead = useMemo(() => {
-    if (!accountId) return null
+    if (!accountId || !owner) return null
     const day = toYmd(new Date())
-    const stored = readDeviceSnapshot<StoreTodaySnapshot>(storeTodaySnapshotKey(accountId, day), STORE_TODAY_SNAPSHOT_MAX_AGE)
+    const stored = readDeviceSnapshot<StoreTodaySnapshot>(storeTodaySnapshotKey(accountId, owner, day), STORE_TODAY_SNAPSHOT_MAX_AGE)
     return stored ? { ...stored, day } : null
-  }, [accountId])
+  }, [accountId, owner])
   const previous = previousRead?.value ?? null
 
   useEffect(() => {

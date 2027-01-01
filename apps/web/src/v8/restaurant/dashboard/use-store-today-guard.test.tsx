@@ -40,7 +40,9 @@ vi.mock('../booking-kit/use-table-definition', () => ({
   useTableDefinition: () => table,
 }))
 
+import type { StaffMember } from '@line-crm/shared'
 import { ApiError } from '@/lib/api/transport/errors'
+import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import { loadStoreMedia, useStoreToday } from './use-store-today'
 
 function deferred<T>() {
@@ -144,5 +146,25 @@ describe('useStoreToday アカウント切替時の旧店舗データ破棄と�
     await act(async () => { await result.current.reload() })
     expect(result.current.dayReservationsFailed).toBe(true)
     expect(result.current.dayReservations).toBeNull()
+  })
+  it('前回のお名前は、同じ本人・同じ権限の時だけ「前回の物」の印つきで先に出す', async () => {
+    const person = (id: string, permissionKeys: string[]) => ({ id, role: 'staff', permissionKeys }) as unknown as StaffMember
+    rememberStaffIdentity(person('staff-1', ['a']))
+    const first = renderHook(() => useStoreToday('acc-a'))
+    await waitFor(() => expect(first.result.current.updatedAt).toBeTruthy())
+    first.unmount()
+    fx.snapshot.mockReturnValue(new Promise(() => {})); fx.storeContext.mockReturnValue(new Promise(() => {}))
+
+    const again = renderHook(() => useStoreToday('acc-a'))
+    expect(again.result.current.dayReservations).toMatchObject({ previous: true, rows: [{ id: 'res-a' }] })
+    again.unmount()
+    for (const next of [person('staff-2', ['a']), person('staff-1', [])]) {
+      rememberStaffIdentity(next)
+      const other = renderHook(() => useStoreToday('acc-a'))
+      expect(other.result.current.dayReservations).toBeNull()
+      expect(other.result.current.today).toBeNull()
+      other.unmount()
+    }
+    forgetStaffIdentity()
   })
 })

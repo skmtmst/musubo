@@ -52,6 +52,11 @@ export function writeDeviceSnapshot<T>(key: string, value: T, now = Date.now()):
   try { store.setItem(PREFIX + key, JSON.stringify({ savedAt: now, value } satisfies Stored<T>)) } catch { /* 保存できない端末では毎回読む */ }
 }
 
+/** 1つの控えを捨てる。 */
+export function forgetDeviceSnapshot(key: string): void {
+  try { storage()?.removeItem(PREFIX + key) } catch { /* 捨てられなくても次は期限で読まない */ }
+}
+
 /** keep のどれかで始まる控えだけ残し、ほかを捨てる（アカウントの切り替え）。 */
 export function forgetDeviceSnapshotsExcept(keep: string[]): void {
   const store = storage()

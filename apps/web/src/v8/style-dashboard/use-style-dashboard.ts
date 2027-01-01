@@ -1,6 +1,8 @@
 'use client'
 import { useBulkRunner } from '@/components/shared/bulk-runner'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
+import { readPreviousViewOwner, usePreviousViewOwner } from '@/lib/previous-view-owner'
+import { staffIdentityGeneration } from '@/lib/staff-identity-state'
 import { forgetDeviceSnapshotsExcept, readDeviceSnapshot, writeDeviceSnapshot } from '@/lib/device-read-snapshot'
 import { ApiError } from '@/lib/api/transport/errors'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
@@ -36,9 +38,9 @@ const VIEW_STORAGE_PREFIX = 'lh_style_dashboard_view:'
 /** 前回の表示をこの端末に残す時間（Masato 12/20 決定A：12時間）。 */
 export const DASHBOARD_SNAPSHOT_MAX_AGE = 12 * 60 * 60 * 1000
 type DashboardSnapshot = { summary: StyleSnapshot; schedule: StyleSchedule }
-/** 端末に残す前回の表示の鍵。アカウントごとに分け、切り替えたら他のアカウントの分を捨てる。 */
-export function dashboardSnapshotKey(accountId: string, scope: string): string {
-  return `dashboard:${accountId}|${scope}`
+/** 端末に残す前回の表示の鍵。アカウントと本人（権限を含む）ごとに分け、切り替えたら他の分を捨てる。 */
+export function dashboardSnapshotKey(accountId: string, owner: string, scope: string): string {
+  return `dashboard:${accountId}|${owner}|${scope}`
 }
 
 export function dashboardViewStorageKey(accountId: string, style: IndustryStyle): string {
@@ -113,13 +115,14 @@ export function useStyleDashboard(style: IndustryStyle) {
     return next ? { scope, value: next, snapshot: previous?.scope === scope ? previous.snapshot : undefined } : null
   })
   const [failed, setFailed] = useState(false)
-  // 前回の表示（この端末に12時間）。最新を読み終えるまでの間だけ使い、読めたら必ず差し替える。
+  // 前回の表示（この端末に12時間）。同じ本人・同じ権限の物だけを、最新を読み終えるまでの間だけ使い、読めたら必ず差し替える。
+  const owner = usePreviousViewOwner()
   useEffect(() => {
-    if (accountId) forgetDeviceSnapshotsExcept([`dashboard:${accountId}|`, `store-today:${accountId}|`])
-  }, [accountId])
+    if (accountId && owner) forgetDeviceSnapshotsExcept(['dashboard', 'store-today', 'home', 'setup-chip'].map((name) => `${name}:${accountId}|${owner}|`))
+  }, [accountId, owner])
   const previousRead = useMemo(
-    () => (accountId ? readDeviceSnapshot<DashboardSnapshot>(dashboardSnapshotKey(accountId, scope), DASHBOARD_SNAPSHOT_MAX_AGE) : null),
-    [accountId, scope],
+    () => (accountId && owner ? readDeviceSnapshot<DashboardSnapshot>(dashboardSnapshotKey(accountId, owner, scope), DASHBOARD_SNAPSHOT_MAX_AGE) : null),
+    [accountId, owner, scope],
   )
   const previousData = useMemo(() => {
     if (!previousRead) return null
@@ -189,6 +192,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   const compareParam = compare as 'previous' | 'last_year' | 'last_week'
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current
+    const session = staffIdentityGeneration()
     setFailed(false)
     if (!accountId) return
     try {
@@ -201,7 +205,8 @@ export function useStyleDashboard(style: IndustryStyle) {
       if (sequence !== loadSequence.current || currentScope.current !== scope) return
       setDataState({ scope, value: toToday(style, summary.data, schedule.data, date, range), snapshot: summary.data }); setFailed(false)
       setLoadedAt(new Date())
-      writeDeviceSnapshot<DashboardSnapshot>(dashboardSnapshotKey(accountId, scope), { summary: summary.data, schedule: schedule.data })
+      const reader = readPreviousViewOwner()
+      if (reader && session === staffIdentityGeneration()) writeDeviceSnapshot<DashboardSnapshot>(dashboardSnapshotKey(accountId, reader, scope), { summary: summary.data, schedule: schedule.data })
     } catch {
       if (sequence !== loadSequence.current || currentScope.current !== scope) return
       setDataState(null); setLoadedAt(null); setFailed(true)

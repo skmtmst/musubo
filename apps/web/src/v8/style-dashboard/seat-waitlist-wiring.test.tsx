@@ -3,8 +3,9 @@
 import React from 'react'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { StyleSchedule, StyleSnapshot } from '@line-crm/shared'
+import type { StaffMember, StyleSchedule, StyleSnapshot } from '@line-crm/shared'
 import { jstDate } from '@/lib/jst-datetime'
+import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 
 const state = vi.hoisted(() => ({ account: 'a', role: 'admin' as string | null, get: vi.fn(), summary: vi.fn(), schedule: vi.fn(), warnings: vi.fn(), items: vi.fn(), listSeatWaitlist: vi.fn(), cancelSeatWaitlist: vi.fn() }))
 type Store = { id: string; name: string; line_account_id: string }
@@ -125,4 +126,29 @@ it('右の列ごと閉じている狭い板でも、気をつけることの件�
   storeState.dayReservations = null; storeState.dayReservationsFailed = true
   view.rerender(<StyleDashboard style="restaurant" />)
   expect(within(toggle.parentElement as HTMLElement).getByText('注意 確認できません')).toBeTruthy()
+})
+
+it('前回の数字は、同じ本人・同じ権限の時だけ最新を待つ間に出す', async () => {
+  const person = (id: string, role: string) => ({ id, role, permissionKeys: [] }) as unknown as StaffMember
+  const number = () => document.body.textContent?.includes('987') ?? false
+  // 前の人の控えが残ったまま、次の人がそのまま開いた時を毎回作る。
+  const openAfterAdminA = async (next: StaffMember) => {
+    rememberStaffIdentity(person('staff-a', 'admin'))
+    state.summary.mockResolvedValue({ data: { ...snapshotOf('restaurant'), metrics: { bookings: metric(987) } } })
+    const first = render(<StyleDashboard style="restaurant" />)
+    await waitFor(() => expect(number()).toBe(true))
+    first.unmount()
+    state.summary.mockReturnValue(new Promise(() => {}))
+    rememberStaffIdentity(next)
+    const view = render(<StyleDashboard style="restaurant" />)
+    const shown = number()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const later = number()
+    view.unmount()
+    return [shown, later]
+  }
+  expect(await openAfterAdminA(person('staff-a', 'admin'))).toEqual([true, true])
+  expect(await openAfterAdminA(person('staff-b', 'admin'))).toEqual([false, false])
+  expect(await openAfterAdminA(person('staff-a', 'staff'))).toEqual([false, false])
+  forgetStaffIdentity()
 })
