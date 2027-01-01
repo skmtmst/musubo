@@ -33,8 +33,8 @@
 - 数の帯・新着予約：`styleApi.summary`（metrics・previous・newBookings）。率は 0〜1 を %、null は「—」と理由（数が少ない・未設定）、0 は実測の 0。前との比べは previous から（無断率・取消率は下がると緑）。飲食の数の帯の新着予約は `metrics.newBookings`（選んだ期間に入った件数。確認済みにしても減らない）を使い、未取得・欠測は「—」と理由のまま（行の数で埋めない）。newBookings（今日の未確認だけ）は右の列に使う。
 - サロンの数の帯は `styles.md`・SM21 に従い、予約（見込み額を補足）・対応待ち・次回予約率・呼び戻し待ち・無断キャンセル率を既存の5枠へ接続する。呼び戻しは人数、無断率はAPIの分子・分母・対象期間を使う。未取得・分母不足を0にしない。保存済みPencilの同じ5枠は旧項目の入金・新着を含むため、配置は変えず、この項目差は設計図の未同期として残す。
 - 盤・一覧・週／月：`styleApi.schedule`（columns・entries・days・closures・availability）。担当の候補は columns、空きは availability.slots、担当の休みは closures。飲食の盤は `axis=table`。
-- 分析：`styleApi.analytics`（日数→ from/to、timeZone、担当の絞り込み）。日別グラフは正規の `dailyComparison.current/previous` を同じ日順で比べ、0は実測値、未取得・権限なし等は欠測として描く。前の期間の日付は元の日付を保持する。
-- 支払いの小タブは予約の集計と分け、同じ選択期間を示す `payments.period` と一致した入金額・件数、返金額・件数、未入金・期限切れを表示する。APIは日時の半開区間と店舗・担当の条件を照合する。実測値がないものを0にせず、日別の支払いグラフや詳細のAPIがない部分は取得可能なデータとして表示しない。
+- 分析：`styleApi.analytics`（日数→ from/to、timeZone、担当の絞り込み）。日別グラフは正規の `dailyComparison.current/previous` を同じ日順で比べ、0は実測値、未取得・権限なし等は欠測として描く。縦の目盛りは等しい間隔の整数で、いちばん上の数をグラフの高さにする（お会計の売上も同じ）。「コースごとの予約」で名前の無いコースが複数ある時は「いまは無いコース」1行に足し合わせる。前の期間の日付は元の日付を保持する。
+- 支払いの小タブは予約の集計と分け、同じ選択期間を示す `payments.period` と一致した入金額・件数、返金額・件数、未入金・期限切れを表示する。APIは日時の半開区間と店舗・担当の条件を照合する。実測値がないものを0にせず、日別の支払いグラフと明細は読む口が無いので、欄ごと出さない。
 - ［表示を変える］：`styleApi.get` の cards と版 → `saveCards`・`resetCards`（配列の順が上から下。接続の異常・媒体の知らせは隠せない）。
 - ［休みを入れる］：飲食は既存の `restaurantTestApi.createClosure`（卓は tableIds）、ほかは `styleApi.closeHours` を担当 1 人ずつ（途中の失敗をまとめて成功にしない）。既存の予約は取り消さない。
 - 教室の名簿：既存の `eventsApi.listBookings`（回＝slot_id）、出席は `eventsApi.updateBooking(status=attended)`。

@@ -155,9 +155,11 @@
 /* 分析 */
 .chartCard { min-inline-size: 0; }
 .sectionTitle { display: flex; align-items: center; gap: var(--polish-space-row); margin: var(--tpl-sd-text-margin); color: var(--color-ink); font-size: var(--text-callout); font-weight: 700; white-space: nowrap; }
-.pairChart { display: grid; grid-template-columns: var(--tpl-sd-time-col) minmax(0, 1fr); grid-template-rows: var(--tpl-sd-chart-h) auto; }
-.pairTicks { display: flex; flex-direction: column; justify-content: space-between; color: var(--color-ink-faint); font-size: var(--text-nano); }
-.pairPlot { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--polish-space-row); border-block-end: 1px solid var(--tpl-sd-line); background-image: linear-gradient(var(--tpl-sd-line) 1px, transparent 1px); background-size: 100% 50%; }
+.pairChart { display: grid; grid-template-columns: minmax(var(--tpl-sd-time-col), max-content) minmax(0, 1fr); grid-template-rows: var(--tpl-sd-chart-h) auto; }
+.pairTicks { display: flex; flex-direction: column; justify-content: space-between; padding-inline-end: var(--polish-space-row); color: var(--color-ink-faint); font-size: var(--text-nano); white-space: nowrap; }
+/* 高さを持たせず、文字の真ん中を線の高さに置く。 */
+.pairTicks span { block-size: 0; line-height: 0; }
+.pairPlot { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--polish-space-row); border-block-end: 1px solid var(--tpl-sd-line); background-image: linear-gradient(var(--tpl-sd-line) 1px, transparent 1px); }
 .pairGroup { display: flex; flex: 1 1 0; align-items: flex-end; justify-content: center; gap: var(--space-2); block-size: 100%; }
 .pairGroup i { display: block; inline-size: 40%; border-radius: var(--radius-mini) var(--radius-mini) 0 0; background: var(--color-success); }
 .pairGroup i[data-k='prev'] { background: var(--color-ink-disabled); }
