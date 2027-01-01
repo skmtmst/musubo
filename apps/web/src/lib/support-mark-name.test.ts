@@ -9,7 +9,7 @@ describe('対応マークの「終わった」の言葉', () => {
     expect(withSupportMarkLabel({ id: 'account-copy', name: '解決済', color: '#10b981' }).name).toBe('対応済み')
     expect(withSupportMarkLabel({ id: 'mark_done', name: '解決済' }).name).toBe('対応済み')
   })
-  it('店が付けた名前は、同じ言葉でもそのまま出す', () => {
+  it('お店のマークの名は、同じ言葉でもそのまま出す', () => {
     expect(withSupportMarkLabel({ id: 'mine', name: '解決済', color: '#2563D4' }).name).toBe('解決済')
     expect(withSupportMarkLabel({ id: 'mark_done', name: '完了した', color: '#10B981' }).name).toBe('完了した')
   })
