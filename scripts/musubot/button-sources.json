@@ -988,6 +988,8 @@
     "v8/restaurant/inventory/media-verification-card.tsx",
     "v8/restaurant/inventory/rules.tsx",
     "v8/restaurant/inventory/stock.tsx",
+    "v8/restaurant/line-followup/card-fields.tsx",
+    "v8/restaurant/line-followup/feature-gate.tsx",
     "v8/restaurant/line-followup/followup-board.tsx",
     "v8/restaurant/line-followup/followup-editor.tsx",
     "v8/restaurant/line-followup/followup-template-picker.tsx",
