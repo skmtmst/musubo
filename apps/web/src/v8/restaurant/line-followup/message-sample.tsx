@@ -2,10 +2,15 @@
 import { requiredRestaurantFollowupParts, type BroadcastBubble, type RestaurantFollowupTrigger } from '@line-crm/shared'
 import LinePreview, { LinePreviewFlex, LinePreviewMessage } from '@/components/shared/line-preview'
 import { BubblePreview } from '@/components/broadcasts/broadcast-preview-model'
+/** 店の名前は見本にせず、この店の名前で見せる。 */
+function withStoreName(bubble:BroadcastBubble,storeName:string):BroadcastBubble{
+ if(bubble.type!=='flex'||typeof bubble.content.flexJson!=='string')return bubble
+ return {...bubble,content:{...bubble.content,flexJson:bubble.content.flexJson.replaceAll('{{var.store_name}}',JSON.stringify(storeName).slice(1,-1))}}
+}
 export function FollowupMessageSample({bubbles,storeName,trigger,compact=false,overview=false,deviceLabel}:{
  bubbles:BroadcastBubble[];storeName:string;trigger?:RestaurantFollowupTrigger;compact?:boolean;overview?:boolean;deviceLabel?:string
 }){
- const preview = bubbles.map(bubble=><BubblePreview key={bubble.id} bubble={bubble} accountName={storeName} composer/>)
+ const preview = bubbles.map(bubble=><BubblePreview key={bubble.id} bubble={withStoreName(bubble,storeName)} accountName={storeName} composer/>)
  if (trigger) for (const part of requiredRestaurantFollowupParts(trigger, JSON.stringify(bubbles))) {
   preview.push(part.messageType === 'flex'
    ? <LinePreviewFlex key={part.id} maxWidth={210} content={part.messageContent} />

@@ -9,7 +9,7 @@
  * 画面ごとに意味が違う差し込み（リマインダの {{date}}＝予約日時、統括の {店名} など）は
  * 画面から `extra` で渡す。`extra` が先に勝つ。
  */
-import { TEMPLATE_SAMPLE_VARIABLE_LABELS } from '@line-crm/shared'
+import { isRestaurantFollowupVariable, RESTAURANT_FOLLOWUP_VARIABLES, TEMPLATE_SAMPLE_VARIABLE_LABELS } from '@line-crm/shared'
 
 export type InsertTokenIcon = 'user' | 'calendar' | 'idcard' | 'braces' | 'phone' | 'clock' | 'video' | 'store' | 'link' | 'help'
 
@@ -151,6 +151,11 @@ export function resolveDefaultToken(token: string, names: InsertTokenNames = {})
   }
   const commonVar = /^var\.([a-z][a-z0-9_]*)$/.exec(inner)
   if (commonVar) {
+    // 来店フォローの値は予約と店から入る。共通情報の登録は要らない。
+    if (isRestaurantFollowupVariable(commonVar[1])) {
+      const own = RESTAURANT_FOLLOWUP_VARIABLES[commonVar[1]]
+      return { token, label: own.label, hint: own.hint, icon: commonVar[1].startsWith('restaurant_visit_') ? 'calendar' : 'store' }
+    }
     const name = lookup(names.vars, commonVar[1])
     const unavailable = names.unavailableVars?.get(commonVar[1])
     if (name) return { token, label: name, hint: unavailable ? `共通情報「${name}」は${unavailable}ため、今は値が入りません` : `共通情報「${name}」の値に置き換わります`, icon: 'braces' }

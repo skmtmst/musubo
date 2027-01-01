@@ -349,7 +349,7 @@ describe('編集窓とページの未保存変更', () => {
   it('新しいbusyで旧確定口を止め、解除後だけ同じ保留先へ進む', async () => {
     const row = boardRows(snapshot as unknown as FollowupBoardSnapshot)[0]!
     const discard = vi.fn()
-    const props = { row, accountId: 'a', storeName: '店', pageDirty: true, pageBusy: false, onDiscardPage: discard, onCancel: vi.fn(), onConfirm: vi.fn() }
+    const props = { row, sources: { reviewUrl: null, couponsOff: false }, gate: { isOff: () => false, isOn: () => true, ask: vi.fn(), dialog: () => null }, accountId: 'a', storeName: '店', pageDirty: true, pageBusy: false, onDiscardPage: discard, onCancel: vi.fn(), onConfirm: vi.fn() }
     const view = render(<FollowupEditor {...props} />)
     clickLink(); const oldConfirm = f.confirm!
     view.rerender(<FollowupEditor {...props} pageBusy />)

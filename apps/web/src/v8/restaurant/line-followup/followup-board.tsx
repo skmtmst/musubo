@@ -22,8 +22,9 @@ import { emitGuideSignal } from '@/v8/onboarding/public/guide-overlay/index'
 import { guideDraftKey, writeGuideDraft } from '@/lib/scoped-guide-draft'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
-import { boardRows,draftInput,FOLLOWUP_NAMES,followupTimingLabel,rowContentKey,rowVersionKey,type FollowupCardModel } from './board-model'
+import { boardRows,draftInput,rowIssue,FOLLOWUP_NAMES,followupTimingLabel,rowContentKey,rowVersionKey,type FollowupCardModel } from './board-model'
 import { FollowupEditor } from './followup-editor'
+import { FOLLOWUP_FEATURE_NAMES,FollowupFeatureLink,useFollowupFeatureGate } from './feature-gate'
 import { readFollowupGuideDraft, saveFollowupGuideDraft, type FollowupDraftContent } from './followup-guide-draft'
 import { ReservationFormEditor,ReservationFormSample } from './reservation-form-editor'
 import { FollowupMessageSample } from './message-sample'
@@ -41,7 +42,7 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
  const { guide } = useSharedGuide() ?? {}
  const guiding = guide?.phase === 'active' && guide.stepKey === 'followup'
  const [snapshot,setSnapshot]=useState<FollowupBoardSnapshot|null>(null),[rows,setRows]=useState<FollowupCardModel[]>([]),[form,setForm]=useState<RestaurantReservationForm|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[loadError,setLoadError]=useState<unknown>(null),[busy,setBusy]=useState(false)
- const [editor,setEditor]=useState<{row:FollowupCardModel;initialDraft?:FollowupDraftContent}|null>(null),[formEditor,setFormEditor]=useState(false),[test,setTest]=useState<RestaurantFollowupTrigger|null>(null),[progress,setProgress]=useState<Progress[]|null>(null),[notUsing,setNotUsing]=useState(false)
+ const [editor,setEditor]=useState<{row:FollowupCardModel;initialDraft?:FollowupDraftContent;initialField?:'reviewUrl'|'coupon'}|null>(null),[formEditor,setFormEditor]=useState(false),[test,setTest]=useState<RestaurantFollowupTrigger|null>(null),[progress,setProgress]=useState<Progress[]|null>(null),[notUsing,setNotUsing]=useState(false)
  const saveErrors=useSaveFormErrors(),fieldFailure=useRef<{error:unknown;row?:FollowupCardModel}|null>(null)
  const errorFields=['messageBubbles','timing','timing.offsetMinutes','timing.offsetDays','timing.sendAtTime','definition','title','definition.title','completionMessage','definition.completionMessage',...Array.from({length:5},(_,i)=>`messageBubbles.${i}.content.text`),...Array.from({length:RESTAURANT_RESERVATION_FIELD_IDS.length},(_,i)=>`definition.fields.${i}.label`)]
  useEffect(()=>{
@@ -82,6 +83,10 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
   resumedProcedure.current = null
  }
  const guard=useUnsavedGuard({dirty:editingFollowup?false:hasChanges,busy:editingFollowup?false:busy,onDiscard:discardPage})
+ const gate=useFollowupFeatureGate({accountId,canManage,lockedReason})
+ // オンでも、送る機能がオフの間は届かない。
+ const stopped=(row:FollowupCardModel)=>row.enabled&&!!row.feature&&gate.isOff(row.feature)
+ const stoppedFeatures=(['automations','reminders'] as const).filter(feature=>rows.some(row=>row.feature===feature&&stopped(row)))
  const guideRow = rows.find(row => row.trigger === 'reservation_created' && row.editable)
  const savedGuideRow = savedRows.find(row => row.trigger === 'reservation_created')
  const procedureIndex = guiding ? guide?.procedureIndex : undefined
@@ -109,9 +114,9 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
    guide.advanceProcedure(false, next)
   }
  }, [canManage, guide, guideRow, savedGuideRow, editor, formEditor, busy, progress, procedureIndex, draftKey, dirty, update])
- function openEditor(row:FollowupCardModel){
+ function openEditor(row:FollowupCardModel,initialField?:'reviewUrl'|'coupon'){
   guard.cancelLeave()
-  setEditor({ row })
+  setEditor({ row, initialField })
   if (guiding && row.trigger === 'reservation_created') {
    resumedProcedure.current = null
    saveFollowupGuideDraft(draftKey, row, 'editing')
@@ -169,7 +174,8 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
  return <SaveErrorScope errors={saveErrors}><div className={styles.stack}>
   <NoticeStack>
   {role==='viewer'&&<ReadOnlyNotice/>}
-  <Notice tone="info">主要な送り方をかんたんに作れます。<Button variant="text" size="inline" textTone="accent" href="/reminders">リマインダ</Button>や各カードの「詳しく設定する」から、細かい設定を開けます。</Notice>
+  <Notice tone="info">主要な送り方をかんたんに作れます。<FollowupFeatureLink href="/reminders" off={gate.isOff} onBlocked={gate.ask}>リマインダ</FollowupFeatureLink>や各カードの「詳しく設定する」から、細かい設定を開けます。</Notice>
+  {stoppedFeatures.map(feature=><Notice key={feature} tone="warn" action={<Button variant="secondary" disabled={!canManage||busy} lockedReason={lockedReason} onClick={()=>gate.ask({feature,href:null})}>{FOLLOWUP_FEATURE_NAMES[feature]}をオンにする</Button>}>{FOLLOWUP_FEATURE_NAMES[feature]}がオフのため、{rows.filter(row=>row.feature===feature&&stopped(row)).map(row=>`「${FOLLOWUP_NAMES[row.trigger]}」`).join('')}は送られません。</Notice>)}
   {needsCreate&&<Notice tone="info">以前の設定から送り方を作る必要があります（作成待ち {pendingCreateCount}件）。「保存して作る」を押したあと、各カードで試してから送り始めてください。保存だけでは送信を始めません。</Notice>}
   {error&&<Notice tone="danger" action={<Button variant="secondary" widthReserve="idle" disabled={busy||loading} busy={loading} busyLabel="読み込んでいます…" onClick={()=>guard.guarded(()=>load().catch(()=>{}))}>読み直す</Button>}>{error}</Notice>}
   {snapshot.formError&&<Notice tone="warn" action={<Button variant="secondary" disabled={!canManage||busy} lockedReason={lockedReason} onClick={openFormEditor}>予約フォームを直す</Button>}>{snapshot.formError}</Notice>}
@@ -189,21 +195,21 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
     <span className={styles.slot} aria-hidden="true"/>
     <span className={styles.slot} aria-hidden="true"/>
    </Card>
-   {rows.map(row=><Card as="article" key={row.trigger} padding="default" gap="tight" layout="vertical" aria-label={FOLLOWUP_NAMES[row.trigger]} lead={<>
+   {rows.map(row=>{const issue=rowIssue(row,snapshot.board.couponProblems);return <Card as="article" key={row.trigger} padding="default" gap="tight" layout="vertical" aria-label={FOLLOWUP_NAMES[row.trigger]} lead={<>
     <div className={styles.head}><h2>{FOLLOWUP_NAMES[row.trigger]}</h2><span className={styles.switch} data-guide-anchor={row === guideRow && !row.enabled ? 'followup.start' : undefined}><Toggle label={`${FOLLOWUP_NAMES[row.trigger]}を使う`} checked={row.enabled&&!row.needsCreate} disabled={!canManage||busy||(!row.enabled||row.needsCreate)&&!row.editable} disabledReason={row.needsCreate&&!row.editable?'中身を確認できないため、ここでは作成できません':undefined} lockedReason={lockedReason} onChange={enabled=>{if(!enabled)update({...row,enabled:false});else if(row.editable)openEditor({...row,enabled:true})}}/></span></div>
     <div className={styles.timing}><p title={followupTimingLabel(row.trigger,row.timing)}>{followupTimingLabel(row.trigger,row.timing)}</p><Button data-guide-anchor={row === guideRow && row.enabled ? 'followup.start' : undefined} data-guide-followup-existing={row === guideRow && row.enabled || undefined} variant="text" size="inline" textTone="accent" disabled={!canManage||busy||!row.editable} lockedReason={lockedReason} disabledReason={!row.editable?'詳細画面で変更できます':undefined} onClick={()=>openEditor(row)}>変更する</Button></div>
-    <StatusBadge help={badgeHelp(row)} tone={row.enabled&&row.sending?'success':'neutral'}>{rowContentKey(row)!==rowContentKey(savedRows.find(saved=>saved.trigger===row.trigger)!)?'未保存':row.needsCreate?'作成待ち・まだ送られません':!row.enabled?'止めています':row.sending?'送っています':!row.editable?'中身を確認してください':'準備済み・送信停止中'}</StatusBadge>
+    <StatusBadge help={stopped(row)&&row.sending?`${FOLLOWUP_FEATURE_NAMES[row.feature!]}がオフのため、オンにするまで送られません`:badgeHelp(row)} tone={stopped(row)&&row.sending?'warning':row.enabled&&row.sending?'success':'neutral'}>{rowContentKey(row)!==rowContentKey(savedRows.find(saved=>saved.trigger===row.trigger)!)?'未保存':row.needsCreate?'作成待ち・まだ送られません':!row.enabled?'止めています':row.sending?stopped(row)?'今は送られません':'送っています':!row.editable?'中身を確認してください':'準備済み・送信停止中'}</StatusBadge>
    </>}>
     <div className={styles.sample} data-muted={!row.enabled||row.needsCreate||undefined}>
      {row.bubbles.length ? <FollowupMessageSample deviceLabel={`${FOLLOWUP_NAMES[row.trigger]}の端末見本`} trigger={row.trigger} bubbles={row.bubbles} storeName={storeName} compact/> : <p className={styles.support}>詳細で中身を確認してから試してください。</p>}
     </div>
-    <p className={styles.support}>見本の中を上下にスクロールできます</p>
-    {row.detailPath?<div className={styles.row}><Button variant="text" size="inline" textTone="accent" href={row.detailPath}>詳しく設定する →</Button><Button variant="text" size="inline" textTone="accent" disabled={!canManage||busy||dirty||!row.enabled||!row.targetId} lockedReason={lockedReason} disabledReason={row.needsCreate?'先に「保存して作る」で送り方を作ってください':dirty?'先に変更を保存してください':!row.enabled||!row.targetId?'送り方をオンにして保存してください':undefined} onClick={()=>setTest(row.trigger)}>試す・送り始める</Button></div>:<span className={styles.slot} aria-hidden="true"/>}
-    {row.trigger==='review_request'?<p className={styles.support} role="status">{snapshot.reviewCount==null?'送信履歴は読めませんでした':`送信履歴 ${snapshot.reviewCount}件`}</p>:<span className={styles.slot} aria-hidden="true"/>}
-   </Card>)}
+    <p className={styles.support}>値は例です。見本の中を上下にスクロールできます</p>
+    {row.detailPath?<div className={styles.row}><FollowupFeatureLink href={row.detailPath} off={gate.isOff} onBlocked={gate.ask}>詳しく設定する →</FollowupFeatureLink><Button variant="text" size="inline" textTone="accent" disabled={!canManage||busy||dirty||!row.enabled||!row.targetId||issue?.field==='reviewUrl'} lockedReason={lockedReason} disabledReason={row.needsCreate?'先に「保存して作る」で送り方を作ってください':dirty?'先に変更を保存してください':!row.enabled||!row.targetId?'送り方をオンにして保存してください':undefined} aria-description={issue?.field==='reviewUrl'?issue.reason:undefined} title={issue?.field==='reviewUrl'?issue.reason:undefined} onClick={()=>setTest(row.trigger)}>試す・送り始める</Button></div>:<span className={styles.slot} aria-hidden="true"/>}
+    {issue?<div className={styles.row}><Button variant="text" size="inline" textTone="danger" disabled={!canManage||busy} lockedReason={lockedReason} title={issue.reason} onClick={()=>openEditor(row,issue.field)}>設定が必要：{issue.label}</Button></div>:row.trigger==='review_request'?<p className={styles.support} role="status">{snapshot.reviewCount==null?'送信履歴は読めませんでした':`送信履歴 ${snapshot.reviewCount}件`}</p>:<span className={styles.slot} aria-hidden="true"/>}
+   </Card>})}
   </ListPageCards></PhonePreviewSizingContext.Provider>
   <StickyBar status={`オン ${selectedOn}つ・変更 ${changed.length+(formChanged?1:0)}件${needsCreate?`・作成待ち ${pendingCreateCount}件`:""}`} actions={<><Button variant="secondary" disabled={!canManage||busy||dirty||alreadySelected} lockedReason={lockedReason} disabledReason={dirty?'先に変更を保存してください':alreadySelected?'オンの送り方を止めて保存してから選べます':undefined} onClick={()=>setNotUsing(true)}>今は使わない</Button><Button variant="secondary" disabled={!canManage||busy||!dirty} lockedReason={lockedReason} onClick={discardPage}>元に戻す</Button><Button data-guide-anchor="followup.save" variant="primary" disabled={!canManage||busy||!dirty} lockedReason={lockedReason} busy={busy} onClick={()=>void save().then(ok=>{if(ok&&alive.current)emitGuideSignal('followup.save',accountId)})}>保存して作る</Button></>}/>
-  {editor&&<FollowupEditor key={editor.row.trigger} row={editor.row} initialDraft={editor.initialDraft} accountId={accountId}
+  {editor&&<FollowupEditor key={editor.row.trigger} row={editor.row} initialDraft={editor.initialDraft} initialField={editor.initialField} sources={{reviewUrl:snapshot.board.reviewUrl??null,couponsOff:gate.isOff('broadcasts')}} gate={gate} accountId={accountId}
    storeName={storeName} pageDirty={hasChanges} pageBusy={busy} guideSlot={guideEditor}
    onDraftChange={guideEditor ? row=>saveFollowupGuideDraft(draftKey,row,'editing') : undefined}
    onDiscardPage={()=>{discardPage();saveErrors.reset();setEditor(null)}}
@@ -216,6 +222,7 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
      emitGuideSignal('followup.confirm',accountId)
     }
    }}/>}
+  {!editingFollowup&&gate.dialog(guard.guarded)}
   {formEditor&&<ReservationFormEditor definition={form} storeName={storeName} pageDirty={hasChanges} pageBusy={busy} onDiscardPage={()=>{discardPage();saveErrors.reset();setFormEditor(false)}} onCancel={()=>{saveErrors.reset();setFormEditor(false)}} onConfirm={next=>{if(permission.current){setForm(next);setFormRepairAccepted(true);setFormEditor(false)}}}/>}
   {testRow&&<TestStartDialog key={testRow.trigger} row={testRow} accountId={accountId} storeId={storeId} storeName={storeName} recipient={snapshot.board.testRecipient} canManage={canManage} lockedReason={lockedReason} onCancel={()=>{setTest(null);void load().catch(()=>{})}} onStarted={load}/>}
   {notUsing&&<Dialog open title="今は使わないと設定しますか" guideSlot={procedureIndex===1?'followup.start':'followup.save'} description="この店の『LINE来店フォローを確認する』を済みにします。送り方はすべてオフのままです。" confirmLabel="今は使わない" onCancel={()=>setNotUsing(false)} onConfirm={()=>decideNotUsing()} busy={busy}/>}
