@@ -205,4 +205,8 @@
 .boardCount { display: inline-flex; align-items: center; gap: var(--space-4); min-block-size: var(--control-h); color: var(--color-ink-secondary); font-size: var(--text-label); white-space: nowrap; }
 .boardCount strong { color: var(--color-ink); font-variant-numeric: var(--font-numeric); }
 .boardSearch { inline-size: clamp(var(--tpl-sd-board-search-min), calc(100cqi - var(--tpl-sd-board-tools-w)), var(--tpl-sd-search-w)); flex: none; }
+.customers { display: flex; flex-direction: column; gap: var(--polish-space-row); min-inline-size: 0; }
+.customerName { display: flex; flex-direction: column; align-items: flex-start; min-inline-size: 0; }
+.customerName > * { max-inline-size: 100%; }
+.customerPhone { white-space: nowrap; }
 .boardWrap { container-type: inline-size; min-inline-size: 0; }

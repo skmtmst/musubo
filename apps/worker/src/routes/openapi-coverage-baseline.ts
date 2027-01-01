@@ -19,6 +19,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/booking/admin/pass-sales-disclosure',
   'PUT /api/booking/admin/pass-sales-disclosure',
   'GET /api/restaurant-test/reservations/customer-passes',
+  'GET /api/restaurant-test/customers/upcoming',
   'POST /api/restaurant-test/reservations/customer-passes/{id}/use',
   'POST /api/restaurant-test/reservations/customer-passes/{id}/operations/{operationId}/reverse',
   'GET /api/visit-stamps/notification-settings',

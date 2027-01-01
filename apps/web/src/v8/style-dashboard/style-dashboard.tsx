@@ -2,7 +2,9 @@
 import dynamic from '@/components/shared/deferred-component'
 import { CheckoutDialog } from '@/v8/restaurant-reservations/public/checkout'
 import { FirstStepsCard, FirstStepsFeedback, shouldKeepFirstStepsVisible, useFirstSteps, FirstRunDoneDialog, FirstRunPopup, useFirstRunPopup, MoreGuideCard } from '@/v8/dashboard/public/first-steps/index'
-import { canEditFeature } from '@/lib/staff-capability'
+import { canEditFeature, canViewFeature } from '@/lib/staff-capability'
+import { RESTAURANT_RESERVATION_KEY } from '@/lib/restaurant-reservation-access'
+import { jstDate } from '@/lib/jst-datetime'
 import { canManageRole } from '@/lib/staff-role'
 import { ReservationFormRepairNotices, setupSummary } from '@/v8/onboarding/public/setup-card/index'
 import { useStyleSetup } from '@/v8/onboarding/public/use-style-setup/index'
@@ -41,7 +43,7 @@ import { notifyToast } from '@/components/shared/toast'
 import { DashboardPage, DashboardTop, DashboardSubtitle } from '@/components/templates/dashboard-page'
 import { styleApi } from '@/lib/api/helpers/styles'
 import { formatDate, formatNumber } from '@/lib/format'
-import { restaurantTestApi } from '@/lib/restaurant-test-api'
+import { restaurantTestApi, type RestaurantReservation } from '@/lib/restaurant-test-api'
 import { Armchair,BellRing,CalendarCheck,CalendarDays,CalendarX2,Check,CircleUserRound,ClipboardList,Clock3,Copy,CreditCard,ExternalLink,Link2,MessageCircle,Plus,RefreshCw,Repeat2,SlidersHorizontal,Sparkles,UserPlus,UserRoundX,Users,Video } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useEffect,useMemo,useRef,useState } from 'react'
@@ -84,7 +86,7 @@ import { withHonorific } from '@line-crm/shared'
  */
 
 const ReservationsPage = dynamic(() => import('@/v8/restaurant/reservations/index').then(module => module.ReservationsPage), { loading: () => <ListState kind="loading" /> })
-const FriendsListV8 = dynamic(() => import('@/v8/friends/list/public/embedded'), { loading: () => <ListState kind="loading" /> })
+const UpcomingCustomers = dynamic(() => import('./upcoming-customers').then(module => module.UpcomingCustomers), { loading: () => <ListState kind="loading" /> })
 
 const KPI_ICON: Record<string, ReactNode> = {
   today: <CalendarCheck size={16} aria-hidden="true" />, waiting: <BellRing size={16} aria-hidden="true" />, free: <Armchair size={16} aria-hidden="true" />,
@@ -126,6 +128,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
 
   const setRange = (next: typeof range) => setParam({ range: next === 'today' ? null : next })
   const restaurantListTab = style === 'restaurant' && (tab === 'bookings' || tab === 'people')
+  const canSeeCustomers = canViewFeature(RESTAURANT_RESERVATION_KEY, role)
   const absence = useEventAbsence({ accountId, scope: JSON.stringify([style, date, rosterId]), onSaved: reloadRoster })
   const setup = useStyleSetup(accountId || null, role)
   const setupRest = setupSummary(setup.data, !canManageRole(role))
@@ -201,7 +204,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   )
 
   const resultRows = useMemo(() => (style === 'consult' ? (today?.rows ?? []).filter((r) => r.action === 'result') : []), [style, today?.rows])
-  const tabItems = TAB_KEYS.map((key: DashboardTab) => ({
+  const tabItems = TAB_KEYS.filter((key) => key !== 'people' || style !== 'restaurant' || role === null || canSeeCustomers).map((key: DashboardTab) => ({
     label: cfg.tabs[key],
     ...(style === 'consult' && key === 'bookings' && resultRows.length ? { count: resultRows.length, countTone: 'warning' as const } : {}),
     current: key === tab,
@@ -228,11 +231,19 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
 
   const shownRoster = style === 'lesson' && (rosterId === undefined ? view !== 'calendar' : rosterId !== null && roster?.rowId === rosterId) ? roster : null
   let body: ReactNode
-  if (style === 'restaurant' && tab === 'people') {
-    body = <FriendsListV8 key={accountId} embedded />
-  } else if (style === 'restaurant' && tab === 'bookings') {
+  const cancelRestaurantReservation = (r: RestaurantReservation) => setCancelRow({
+    ...restaurantRow(r),
+    booking: { id: r.id, storeId: r.store_id, kind: 'restaurant', version: r.customer_version ?? 1, updatedAt: null, price: 0, partySize: r.guest_count, startsAt: r.starts_at },
+  })
+  const editRestaurantReservation = (date: string, id: string) => router.push(`/restaurant-test/reservations?date=${encodeURIComponent(date)}&id=${encodeURIComponent(id)}`)
+  if (restaurantListTab && tab === 'people' && !canSeeCustomers) {
+    body = role === null ? <ListState kind="loading" /> : <ListState kind="forbidden" title="予約を見る権限がありません" description="管理者に、予約の閲覧を許可してもらってください。" />
+  } else if (restaurantListTab) {
     body = store.store
-      ? <ReservationsPage key={`${accountId}/${store.store.id}`} embedded storeId={store.store.id} revision={boardRevision} />
+      ? tab === 'people'
+        ? <UpcomingCustomers key={`${accountId}/${store.store.id}`} accountId={store.accountId} storeId={store.store.id} tables={tables} courses={courses} role={role} canWrite={rowWrite && restaurantStoreReady} busy={Boolean(busy)} revision={boardRevision}
+            onCancelReservation={cancelRestaurantReservation} onEditReservation={(r) => editRestaurantReservation(jstDate(new Date(r.starts_at)), r.id)} onReloadDashboard={() => void reload()} />
+        : <ReservationsPage key={`${accountId}/${store.store.id}`} embedded storeId={store.store.id} revision={boardRevision} />
       : store.settled === false || store.loading ? <ListState kind="loading" />
       : store.error ? <ListState kind="error" title="店舗情報を読み込めませんでした" onRetry={() => void store.reload()} />
       : <ListState kind="empty" title="店舗がまだ登録されていません" description="店舗を登録すると、ここで予約を確認できます。" action={canManageRole(role) ? <Button href="/restaurant-test/stores/new">店舗を登録する</Button> : undefined} />
@@ -303,24 +314,8 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
             onSlot={(tableId, time) => {
               if (canWrite && restaurantStoreReady) addNew({ date: boardDate, time, tableId })
             }}
-            onCancelReservation={(r) =>
-              setCancelRow({
-                ...restaurantRow(r),
-                booking: {
-                  id: r.id,
-                  storeId: r.store_id,
-                  kind: 'restaurant',
-                  version: r.customer_version ?? 1,
-                  updatedAt: null,
-                  price: 0,
-                  partySize: r.guest_count,
-                  startsAt: r.starts_at,
-                },
-              })
-            }
-            onEditReservation={(id) =>
-              router.push(`/restaurant-test/reservations?date=${encodeURIComponent(boardDate)}&id=${encodeURIComponent(id)}`)
-            }
+            onCancelReservation={cancelRestaurantReservation}
+            onEditReservation={(id) => editRestaurantReservation(boardDate, id)}
             onReloadDashboard={() => void reload()}
           />
         )

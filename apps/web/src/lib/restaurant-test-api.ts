@@ -48,6 +48,18 @@ export type RestaurantReservation = {
   attendanceWarning?: ReservationBoardEntry['attendanceWarning'];
   sync_direction: 'inbound_only'
 }
+
+export type RestaurantUpcomingPeriod = 'today' | 'week' | 'month' | 'all';
+/** これからの予約があるお客さま1人。予約は近い順で、先頭が次の来店。 */
+export type RestaurantUpcomingCustomer = {
+  key: string;
+  /** これまでの来店の数。連絡先がなく確かめられない人は null。 */
+  visitCount: number | null;
+  /** LINEの友だちでない人、友だちを見る権限がない時は null。 */
+  friend: { id: string; pictureUrl: string | null } | null;
+  reservations: RestaurantReservation[];
+};
+export type RestaurantUpcomingCustomers = { items: RestaurantUpcomingCustomer[]; total: number; reservationTotal: number; truncated: boolean; limit: number; offset: number };
 export type RestaurantTable = {
   id: string; store_id: string; code: string; label: string; seat_type: string; min_capacity: number;
   max_capacity: number; floor_id?:string; floor_version?:number; confirmation_revision?:number; floor_x: number; floor_y: number; join_group: string | null; is_active: number;
@@ -285,6 +297,7 @@ export const restaurantTestApi = {
   reservationLink: (accountId:string,storeId:string)=>fetchApi<{success:true;data:{url:string;html:string;available:true}}>(withAccount('/api/restaurant-test/reservation-link',accountId),{method:'POST',body:JSON.stringify({storeId})}),
   /** 来店の回数。予約から開いた時は予約IDだけを送り、電話番号を URL に載せない。 */
   customerHistory: (accountId: string, storeId: string, contact: { reservationId?: string; phone?: string; lineUid?: string; excludeReservationId?: string }) => fetchApi<{ success: true; data: RestaurantCustomerHistory }>(withAccount(`/api/restaurant-test/customers/history?${new URLSearchParams({ storeId, ...(contact.excludeReservationId ? { excludeReservationId: contact.excludeReservationId } : {}), ...(contact.reservationId ? { reservationId: contact.reservationId } : contact.lineUid ? { lineUid: contact.lineUid } : { phone: contact.phone || '' }) })}`, accountId)),
+  upcomingCustomers: (accountId: string, query: { storeId: string; period: RestaurantUpcomingPeriod; search: string; limit: number; offset: number }) => fetchApi<{ success: true; data: RestaurantUpcomingCustomers }>(withAccount(`/api/restaurant-test/customers/upcoming?${new URLSearchParams({ storeId: query.storeId, period: query.period, limit: String(query.limit), offset: String(query.offset), ...(query.search ? { q: query.search } : {}) })}`, accountId)),
   listStores: (accountId: string) => fetchApi<{ success: true; data: { organization: RestaurantSnapshot['organization']; stores: RestaurantStore[]; pastRestaurantReadable?: boolean } }>(withAccount('/api/restaurant-test/stores', accountId)),
   storeContext: (accountId: string) => fetchApi<{ success: true; data: { selectedStore: { id: string; name: string } | null } }>(withAccount('/api/restaurant-test/store-context', accountId)),
   selectStore: (accountId: string, storeId: string) => fetchApi<{ success: true; data: { selectedStore: { id: string; name: string } } }>(withAccount(`/api/restaurant-test/stores/${storeId}/select`, accountId), { method: 'POST', body: '{}' }),

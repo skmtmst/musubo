@@ -10,7 +10,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 const noop = () => {}
-const scope = vi.hoisted(() => ({ tab: 'bookings', loading: false, settled: true, error: null as unknown, today: true, store: null as null | { id: string; name: string } }))
+const scope = vi.hoisted(() => ({ tab: 'bookings', role: 'owner' as string | null, loading: false, settled: true, error: null as unknown, today: true, store: null as null | { id: string; name: string } }))
 
 vi.mock('./use-style-dashboard', () => ({
   useStyleDashboard: () => ({
@@ -22,7 +22,7 @@ vi.mock('./use-style-dashboard', () => ({
     },
     router: { push: () => {} },
     tab: scope.tab, subTab: null, view: 'board', range: 'today', days: '30',
-    accountId: 'account-a', role: 'owner', canWrite: true,
+    accountId: 'account-a', role: scope.role, canWrite: true,
     date: '2026-10-30', setDate: noop, staff: 'all', setStaff: noop,
     compare: 'last_week', setCompare: noop, search: '', setSearch: noop,
     failed: false, analytics: null, analyticsFailed: false, layout: null,
@@ -44,10 +44,10 @@ vi.mock('./use-style-dashboard', () => ({
 }))
 
 vi.mock('@/v8/restaurant/reservations/index', () => ({ ReservationsPage: (props: { embedded?: boolean; storeId?: string }) => <div data-testid="bookings-list">{props.embedded ? `予約一覧：${props.storeId}` : '別画面'}</div> }))
-vi.mock('@/v8/friends/list/public/embedded', () => ({ default: (props: { embedded?: boolean }) => <div data-testid="people-list">{props.embedded ? 'お客さま一覧' : '別画面'}</div> }))
+vi.mock('./upcoming-customers', () => ({ UpcomingCustomers: (props: { storeId: string }) => <div data-testid="people-list">{`予約済みのお客さま：${props.storeId}`}</div> }))
 import StyleDashboard from './style-dashboard'
 
-beforeEach(() => { scope.loading = false; scope.settled = true; scope.error = null; scope.today = true; vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }))) })
+beforeEach(() => { scope.role = 'owner'; scope.loading = false; scope.settled = true; scope.error = null; scope.today = true; vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }))) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 
@@ -58,10 +58,11 @@ it('予約タブの中に選択した店舗の既存の一覧を出す', async (
   expect((await screen.findByTestId('bookings-list')).textContent).toBe('予約一覧：store-1')
   expect(screen.queryByText(/一覧は専用の画面にあります/)).toBeNull()
 })
-it('お客さまタブの中に既存のお客さま一覧を出す', async () => {
+it('お客さまタブの中に、選択した店舗の予約済みのお客さまを出す', async () => {
   scope.tab = 'people'
+  scope.store = { id: 'store-1', name: '本店' }
   render(<StyleDashboard style="restaurant" />)
-  expect((await screen.findByTestId('people-list')).textContent).toBe('お客さま一覧')
+  expect((await screen.findByTestId('people-list')).textContent).toBe('予約済みのお客さま：store-1')
   expect(screen.queryByText(/一覧は専用の画面にあります/)).toBeNull()
 })
 
@@ -85,9 +86,25 @@ it('店舗が未登録なら通信エラーと区別する', () => {
 })
 it('ダッシュボードの集計が無くてもお客さま一覧は表示する', async () => {
   scope.tab = 'people'
+  scope.store = { id: 'store-1', name: '本店' }
   scope.today = false
   render(<StyleDashboard style="restaurant" />)
   expect(await screen.findByTestId('people-list')).toBeTruthy()
+})
+
+it('予約を見られない担当者にはお客さまのタブも一覧も出さず、役割の確認中は決めつけない', async () => {
+  scope.tab = 'people'
+  scope.store = { id: 'store-1', name: '本店' }
+  scope.role = 'staff'
+  const view = render(<StyleDashboard style="restaurant" />)
+  expect(screen.getByText('予約を見る権限がありません')).toBeTruthy()
+  expect(screen.queryByTestId('people-list')).toBeNull()
+  expect(screen.queryByRole('tab', { name: 'お客さま', hidden: true })).toBeNull()
+  expect(screen.getByRole('tab', { name: '予約', hidden: true })).toBeTruthy()
+  scope.role = null
+  view.rerender(<StyleDashboard style="restaurant" />)
+  expect(screen.queryByText('予約を見る権限がありません')).toBeNull()
+  expect(screen.queryByTestId('people-list')).toBeNull()
 })
 
 it('未確定でloading=falseでも未登録を出さず、確定後だけ空状態かエラーへ移る', () => {
