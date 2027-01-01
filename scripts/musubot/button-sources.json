@@ -1021,6 +1021,7 @@
     "v8/restaurant/store-new/store-new.tsx",
     "v8/restaurant/store-new/terms-body.tsx",
     "v8/restaurant/tables/auto-assignment-dialog.tsx",
+    "v8/restaurant/tables/table-detail.tsx",
     "v8/restaurant/tables/table-row-actions.tsx",
     "v8/restaurant/tables/tables.tsx",
     "v8/restaurant/terms/terms.tsx"
@@ -1047,10 +1048,12 @@
     "v8/rich-menus/list.tsx",
     "v8/rich-menus/new/create-audience-step.tsx",
     "v8/rich-menus/new/create-buttons-step.tsx",
+    "v8/rich-menus/new/create-editing-published.tsx",
     "v8/rich-menus/new/create-host-footer.tsx",
     "v8/rich-menus/new/create-image-slots.tsx",
     "v8/rich-menus/new/create-notices.tsx",
     "v8/rich-menus/new/create-publish-step.tsx",
+    "v8/rich-menus/new/create-relayout.tsx",
     "v8/rich-menus/new/create-tab-count-confirm.tsx",
     "v8/rich-menus/new/create.tsx",
     "v8/rich-menus/new/image-crop.tsx"
@@ -1185,7 +1188,8 @@
     "v8/templates/list-dialogs.tsx",
     "v8/templates/list-table.tsx",
     "v8/templates/list.tsx",
-    "v8/templates/question-new.tsx"
+    "v8/templates/question-new.tsx",
+    "v8/templates/use-asset-bulk.ts"
   ],
   "v8-visit-stamps": [
     "v8/visit-stamps/card-parts.tsx",

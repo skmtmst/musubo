@@ -2,6 +2,7 @@
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { pickMedia } from '@/test-utils/media-picker-mock'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { forgetStaffIdentity } from '@/lib/staff-identity-state'
 import type { BroadcastMessageAsset } from '@/lib/api'
@@ -20,6 +21,7 @@ const state = vi.hoisted(() => ({
   couponStats: vi.fn(),
 }))
 
+vi.mock('@/components/shared/media-picker-dialog', async () => (await import('@/test-utils/media-picker-mock')).mediaPickerMock())
 vi.mock('next/link', () => ({
   default: ({ children, href, prefetch: _prefetch, ...rest }: { children: React.ReactNode; href: string; prefetch?: boolean }) =>
     React.createElement('a', { href, ...rest }, children),
@@ -247,7 +249,7 @@ describe('リッチメッセージのURL直開き保存時の戻り先タブ', (
 
     await waitFor(() => expect((screen.getByRole('button', { name: 'フォルダ' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '夏フェア告知' } })
-    fireEvent.change(screen.getByLabelText('画像のURL'), { target: { value: 'https://example.com/banner.png' } })
+    pickMedia('https://example.com/banner.png')
 
     fireEvent.click(screen.getByRole('button', { name: '下書きを保存' }))
     await waitFor(() => expect(state.push).toHaveBeenCalledWith('/templates?tab=rich_message&highlight=rich-saved-1'))
@@ -264,7 +266,7 @@ describe('リッチメッセージのURL直開き保存時の戻り先タブ', (
 
     await waitFor(() => expect((screen.getByRole('button', { name: 'フォルダ' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '夏フェア公開版' } })
-    fireEvent.change(screen.getByLabelText('画像のURL'), { target: { value: 'https://example.com/banner.png' } })
+    pickMedia('https://example.com/banner.png')
 
     fireEvent.click(screen.getByRole('button', { name: '保存して公開' }))
     await waitFor(() => expect(state.push).toHaveBeenCalledWith('/templates?tab=rich_message&highlight=rich-saved-1'))
@@ -284,7 +286,7 @@ describe('リッチメッセージのURL直開き保存時の戻り先タブ', (
 
     await waitFor(() => expect((screen.getByRole('button', { name: 'フォルダ' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '夏フェア告知' } })
-    fireEvent.change(screen.getByLabelText('画像のURL'), { target: { value: 'https://example.com/banner.png' } })
+    pickMedia('https://example.com/banner.png')
 
     fireEvent.click(within(document.body).getByRole('button', { name: '下書きを保存' }))
     await waitFor(() => expect(state.push).toHaveBeenCalledWith(returnTo))

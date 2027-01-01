@@ -764,3 +764,9 @@
   display: flex;
   gap: 8px;
 }
+
+/* スマホは見本の下に動きの一覧を置き、ボタンの名前を隠さない。 */
+@media (max-width: 639px) {
+  .reviewRow { flex-direction: column; }
+  .reviewFaces { width: 100%; flex: none; }
+}

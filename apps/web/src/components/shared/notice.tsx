@@ -8,9 +8,12 @@ import styles from './notice.module.css'
 import { humanizeErrorText } from './human-error-text'
 import { jstDate } from '@/lib/jst-datetime'
 
-/** 複数の帯の間隔をまとめて持ち、各帯の外側の余白を二重にしない。 */
-export function NoticeStack({children}:{children:ReactNode}){
-  return <div className={styles.stack} data-notice-stack>{children}</div>
+/**
+ * 複数の帯の間隔をまとめて持ち、各帯の外側の余白を二重にしない。
+ * 画面の縦の並びが前後の間隔を持つ所では `flush` を渡し、束の外側の余白を付けない（帯どうしの間だけ持つ）。
+ */
+export function NoticeStack({children,flush=false,...props}:Omit<HTMLAttributes<HTMLDivElement>,'className'|'style'>&{flush?:boolean}){
+  return <div {...props} className={styles.stack} data-notice-stack={flush?'flush':''}>{children}</div>
 }
 
 /** 本文の後に置く操作と補足の間隔を揃える。 */

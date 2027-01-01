@@ -50,9 +50,22 @@ it('音声を再生・停止でき、再生位置を更新する', async () => {
 it('登録メディアにもLINEで使える形式を求め、使えない動画で元の内容を置き換えない', async () => {
   const change = vi.fn()
   render(<Media bubble={{ id: 'v', type: 'video', content: { originalContentUrl: 'https://example.com/original.mp4' } }} accountId="a" onChange={change} />)
-  const { onSelect } = mocks.picker.mock.calls.at(-1)![0] as { onSelect: (item: unknown) => void }
+  const { onSelect } = mocks.picker.mock.calls.map(([props]) => props as { kind: string; onSelect: (item: unknown) => void }).filter(props => props.kind === 'video').at(-1)!
   act(() => onSelect({ id: 'bad', kind: 'video', mimeType: 'video/webm', sizeBytes: 1024, url: 'https://example.com/a.webm', filename: 'a.webm' }))
   expect(screen.getByRole('alert').textContent).toContain('使える形式'); expect(change).not.toHaveBeenCalled()
   act(() => onSelect({ id: 'good', kind: 'video', mimeType: 'video/mp4', sizeBytes: 1024, url: 'https://example.com/a.mp4', filename: 'a.mp4' }))
   expect(change).toHaveBeenCalledWith(expect.objectContaining({ originalContentUrl: 'https://example.com/a.mp4' }))
+})
+
+it('動画のプレビュー画像は登録メディアの JPEG・PNG・1MBまでだけを受け取り、URLを書く欄は出さない', async () => {
+  const change = vi.fn()
+  render(<Media bubble={{ id: 'v', type: 'video', content: { originalContentUrl: 'https://example.com/original.mp4', previewImageUrl: 'https://example.com/old.png' } }} accountId="a" onChange={change} />)
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(screen.getByAltText('動画のプレビュー画像').getAttribute('src')).toBe('https://example.com/old.png')
+  const { onSelect } = mocks.picker.mock.calls.map(([props]) => props as { kind: string; onSelect: (item: unknown) => void }).filter(props => props.kind === 'image').at(-1)!
+  const image = { id: 'p', kind: 'image', mimeType: 'image/png', sizeBytes: 1024, url: 'https://example.com/new.png', filename: 'new.png' }
+  act(() => onSelect({ ...image, sizeBytes: 1024 * 1024 + 1 }))
+  expect(screen.getByRole('alert').textContent).toContain('1MBまで'); expect(change).not.toHaveBeenCalled()
+  act(() => onSelect(image))
+  expect(change).toHaveBeenCalledWith({ originalContentUrl: 'https://example.com/original.mp4', previewImageUrl: 'https://example.com/new.png' })
 })

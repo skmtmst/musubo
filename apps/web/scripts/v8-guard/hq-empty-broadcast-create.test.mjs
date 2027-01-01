@@ -14,7 +14,7 @@ for(const width of [1152,1440]) test(`統括の配信0件でもフォルダの�
     await page.getByRole('link',{name:'最初の一括配信を作る'}).waitFor()
     const create=width>=1440
       ? page.locator('aside[aria-label="フォルダ"] a[href="/hq/broadcasts/new"]')
-      : page.locator('[data-narrow-heading-create] a[href="/hq/broadcasts/new"]')
+      : page.locator('[data-template-region="toolbar"] a[href="/hq/broadcasts/new"]')
     assert.equal(await create.isVisible(),true,'0件でも一覧上部の作成操作を保つ')
     await shot(page,'6a30d6ba',width)
   }finally{await page?.close();await browser.close()}

@@ -20,6 +20,8 @@ declare const liff: {
   isInClient(): boolean;
   closeWindow(): void;
   openWindow(params: { url: string; external?: boolean }): void;
+  isApiAvailable?(name: string): boolean;
+  scanCodeV2?(): Promise<{ value: string | null }>;
   logout(): void;
 };
 
@@ -357,7 +359,7 @@ function prepareRestaurantModule(): Promise<RestaurantModule> {
   return restaurantModule;
 }
 
-async function initSalonBooking(page: 'salon-book' | 'visit-stamps' | 'visit-stamp-qr' | 'coupons' | 'entry-coupon' | 'restaurant' | 'restaurant-menu' | 'form' = 'salon-book', configReady?: Promise<LiffConfigData | null>): Promise<void> {
+async function initSalonBooking(page: 'salon-book' | 'visit-stamps' | 'visit-stamp-qr' | 'coupons' | 'shopping' | 'entry-coupon' | 'restaurant' | 'restaurant-menu' | 'form' = 'salon-book', configReady?: Promise<LiffConfigData | null>): Promise<void> {
   // 既存 linkAndAddFlow と同じ初期化シーケンスを踏む:
   //   ① profile + idToken + friendFlag を並列取得
   //   ② /api/liff/link で UUID 確定 (ref/ig 含む) — booking エンドポイントが
@@ -456,6 +458,12 @@ async function initSalonBooking(page: 'salon-book' | 'visit-stamps' | 'visit-sta
     mountCoupons(container, { liffId: LIFF_ID, lineUserId: profile.userId, idToken });
     return;
   }
+  if (page === 'shopping') {
+    if (!await linked) { showError('ショッピングを開けませんでした。時間をおいて、もう一度開いてください。'); return; }
+    const { mountShopping } = await import('./shopping/main.js');
+    mountShopping(container, { liffId: LIFF_ID, lineUserId: profile.userId, idToken, sdk: liff });
+    return;
+  }
   if (page === 'visit-stamp-qr') {
     // 本人と友だちの確認は押印のAPIが行う。友だちでない人は紐付けが失敗しても案内を出す。
     await linked;
@@ -469,7 +477,7 @@ async function initSalonBooking(page: 'salon-book' | 'visit-stamps' | 'visit-sta
       return;
     }
     const { mountVisitStamps } = await import('./visit-stamps/main.js');
-    mountVisitStamps(container, { liffId: LIFF_ID, lineUserId: profile.userId, idToken });
+    mountVisitStamps(container, { liffId: LIFF_ID, lineUserId: profile.userId, idToken, sdk: liff });
     return;
   }
   const { mountSalonBooking } = await import('./salon-booking/main.js');
@@ -767,8 +775,8 @@ async function openPage(): Promise<void> {
       await initSalonBooking('visit-stamps');
     } else if (page === 'visit-stamp-qr') {
       await initSalonBooking('visit-stamp-qr');
-    } else if (page === 'coupons') {
-      await initSalonBooking('coupons');
+    } else if (page === 'coupons' || page === 'shopping') {
+      await initSalonBooking(page);
     } else if (page === 'event') {
       await initEventBooking('detail');
     } else if (page === 'event-me') {

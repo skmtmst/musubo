@@ -239,3 +239,8 @@ export async function restartRichMenuManualPublishRequest(
   ).bind(jstNow(), requestId).run();
   return (result.meta?.changes ?? 0) > 0;
 }
+
+/** 切り替えを前の形へ戻した後に、作った形の控えを消す。残すと、やり直しが、もう無い番号へ切り替えてしまう。 */
+export async function clearRichMenuManualPublishShells(db: D1Database, requestId: string): Promise<void> {
+  await db.prepare('DELETE FROM rich_menu_manual_publish_shells WHERE request_id = ?').bind(requestId).run();
+}

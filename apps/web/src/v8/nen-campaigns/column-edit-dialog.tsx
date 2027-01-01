@@ -6,6 +6,8 @@ import { ApiError } from '@/lib/api'
 import Dialog from '@/components/shared/dialog'
 import DateTimeField from '@/components/shared/date-time-field'
 import { Field, FieldError } from '@/components/shared/form-controls'
+import MediaSlot from '@/components/shared/media-slot'
+import { uploadImageFile } from '@/components/shared/media-library-upload'
 import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { TextField } from '@/components/shared/text-field'
@@ -211,19 +213,23 @@ export function ColumnEditDialog({ column, busy, onCancel, onSave }: {
             </SaveErrorField>
             <FieldError id={`${fieldId}-articleUrl-error`}>{errorFor('articleUrl')}</FieldError>
           </Field>
-          <Field label="画像 URL" htmlFor={`${fieldId}-imageUrl`}>
-            <SaveErrorField names={['imageUrl', 'image_url']}>
-              <TextField
-                id={`${fieldId}-imageUrl`}
-                value={values.imageUrl}
-                placeholder="https://example.com/images/..."
-                invalid={Boolean(errorFor('imageUrl'))}
-                aria-describedby={errorFor('imageUrl') ? `${fieldId}-imageUrl-error` : undefined}
-                onChange={(event) => set({ imageUrl: event.target.value })}
-              />
-            </SaveErrorField>
-            <FieldError id={`${fieldId}-imageUrl-error`}>{errorFor('imageUrl')}</FieldError>
-          </Field>
+          <div id={`${fieldId}-imageUrl`} tabIndex={-1}>
+            <Field label="画像">
+              <SaveErrorField names={['imageUrl', 'image_url']}>
+                <MediaSlot
+                  size="compact"
+                  title="画像を追加"
+                  previewAlt="コラムの画像"
+                  value={values.imageUrl || null}
+                  accept="image/jpeg,image/png"
+                  maxBytes={10 * 1024 * 1024}
+                  error={errorFor('imageUrl') || undefined}
+                  upload={uploadImageFile}
+                  onChange={(url) => set({ imageUrl: url ?? '' })}
+                />
+              </SaveErrorField>
+            </Field>
+          </div>
           <Field label="公開日時" htmlFor={`${fieldId}-publishedAt`}>
             <SaveErrorField names={['publishedAt', 'published_at']}>
               <DateTimeField

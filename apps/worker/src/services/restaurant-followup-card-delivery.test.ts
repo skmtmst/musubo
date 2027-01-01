@@ -1,3 +1,4 @@
+import { prepareRestaurantConfirmation, processRestaurantConfirmationDeliveries } from './restaurant-confirmation-delivery.js';
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 import { RESTAURANT_FOLLOWUP_LABELS,RESTAURANT_REVIEW_URL_REQUIRED,buildRestaurantFollowupCard,initialRestaurantFollowupCard,initialRestaurantFollowupParts,type RestaurantFollowupPart,type RestaurantFollowupTrigger } from '@line-crm/shared';
 import { publishScenarioVersion } from '@line-crm/db';
@@ -19,7 +20,7 @@ import { processRestaurantEvents } from './restaurant-events.js';
 import { syncRestaurantReminderTargets } from './restaurant-reminder-targets.js';
 import type { RestaurantEvent } from './restaurant-event-types.js';
 import type { Env } from '../worker-env.js';
-vi.mock('./feature-enforcement.js',()=>({featureJobCanRun:vi.fn(async()=>true)}));
+vi.mock('./feature-enforcement.js',async importOriginal=>({...await importOriginal<typeof import('./feature-enforcement.js')>(),featureJobCanRun:vi.fn(async()=>true)}));
 
 const TRIGGERS=Object.keys(RESTAURANT_FOLLOWUP_LABELS) as RestaurantFollowupTrigger[];
 const REVIEW='https://search.google.com/local/writereview?placeid=own';
@@ -64,12 +65,12 @@ function invite(hold='2027-01-02T08:30:00Z'){
 const event=(type:string)=>t.raw.prepare('SELECT * FROM rt_reservation_events WHERE event_type=? ORDER BY rowid DESC LIMIT 1').get(type) as unknown as RestaurantEvent;
 
 /** 初期の内容のまま7つを保存し、テスト送信をしてから送り始める。 */
-async function startEngines(parts:Partial<Record<RestaurantFollowupTrigger,RestaurantFollowupPart[]>>={}){
+async function startEngines(parts:Partial<Record<RestaurantFollowupTrigger,RestaurantFollowupPart[]>>={},delayMinutes=0){
  const rows=await readRestaurantFollowupRows(t.db,'store'),contents=await readLegacyFollowupEditorContents(t.db,'store',await readStoreReviewUrl(t.db,'store','a'));
  await saveRestaurantFollowupStoreDrafts(t.db,'store',rows.map(row=>{
   const content=contents.find(item=>item.trigger===row.trigger)!.content!;
   const waits=!['reservation_24h','reservation_2h','anniversary_before'].includes(row.trigger);
-  return {trigger:row.trigger,input:{expectedRowVersion:row.version,expectedTargetVersion:0,expectedContentRevision:null,enabled:true,timing:waits?{mode:'countdown' as const,offsetMinutes:0}:content.timing,
+  return {trigger:row.trigger,input:{expectedRowVersion:row.version,expectedTargetVersion:0,expectedContentRevision:null,enabled:true,timing:waits?{mode:'countdown' as const,offsetMinutes:delayMinutes}:content.timing,
    messageBubbles:(parts[row.trigger]??content.messageParts).map((part,i)=>({id:String(i),type:part.messageType,content:part.messageType==='flex'?{flexJson:part.messageContent}:{text:part.messageContent}}))}};
  }),'owner');
 }
@@ -250,4 +251,27 @@ describe('初期の内容と保存済みの内容',()=>{
   expect(await readStoreReviewUrl(t.db,'store','a')).toBe(REVIEW);expect(await readStoreReviewUrl(t.db,'store','b')).toBeNull();
   t.raw.exec("UPDATE rt_google_connections SET status='expired' WHERE id='g-own'");expect(await readStoreReviewUrl(t.db,'store','a')).toBeNull();
  });
+});
+
+it.each(['before','after','bundle','queued','waiting'] as const)('機能オフ%sで標準確定を1回だけ送り、オンに戻しても再送しない',async timing=>{
+ await startEngines({},timing==='waiting'?15:0);await start('reservation_created');reserve();
+ if(timing==='queued')await startAutomationRun(t.db,{lineAccountId:'a',automationId:(t.raw.prepare("SELECT automation_id id FROM rt_store_followup_targets WHERE trigger='reservation_created'").get() as {id:string}).id,friendId:'f',sourceEventId:event('restaurant.reservation.created').id,idempotencyKey:'reservation_created-run',inputEvent:{type:'restaurant.reservation.created'},conditionMatched:true,now:new Date().toISOString()});
+ if(timing==='waiting'){await runAutomation('reservation_created','restaurant.reservation.created');expect(t.raw.prepare('SELECT status FROM automation_runs').get()).toMatchObject({status:'waiting'});}
+ const off=()=>t.raw.exec("INSERT OR REPLACE INTO account_settings(line_account_id,key,value) VALUES('a','feature.automations','false')");
+ if(timing==='before')off();
+ if(timing==='bundle')t.raw.exec(`INSERT INTO account_settings(line_account_id,key,value) VALUES('a','feature.automations','true'),('a','feature.settings_bundle_v1','{"data":{"features":{"automations":false}}}')`);
+ const plan=await prepareRestaurantConfirmation(t.db,{accountId:'a',storeId:'store',storeName:'むすぼ食堂',timezone:'Asia/Tokyo',reservationId:'r',version:1,startsAt:'2027-01-03T09:30:00Z',guestCount:2,to:'UID'});
+ await t.db.batch([t.db.prepare("UPDATE rt_reservations SET guest_count=2 WHERE id='r'"),plan]);
+ if(['after','queued','waiting'].includes(timing))off();
+ const fetch=vi.fn(async()=>new Response('{}',{status:200,headers:{'x-line-request-id':'test-request'}}));vi.stubGlobal('fetch',fetch);
+ try{
+  const env={DB:t.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true',WORKER_URL:'https://worker.invalid'} as Env['Bindings'];
+  await Promise.all([processRestaurantConfirmationDeliveries(env),processRestaurantConfirmationDeliveries(env)]);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  t.raw.exec("UPDATE account_settings SET value='true' WHERE key='feature.automations'; DELETE FROM account_settings WHERE key='feature.settings_bundle_v1'");
+  if(timing==='waiting')at('2027-01-02T03:20:00Z');
+  await runAutomation('reservation_created','restaurant.reservation.created');
+  await processRestaurantConfirmationDeliveries(env);
+  expect(fetch).toHaveBeenCalledTimes(1);expect(push).not.toHaveBeenCalled();
+ }finally{vi.unstubAllGlobals();}
 });

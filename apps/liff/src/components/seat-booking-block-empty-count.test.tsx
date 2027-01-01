@@ -70,6 +70,9 @@ describe('GL-小-10 席予約ブロックで人数を空欄にしたときの挙
     const onChange = vi.fn();
     render(<SeatBookingBlock block={seatBlock} value="" onChange={onChange} />);
 
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(availability).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '2' } });
     expect(await screen.findByRole('radio', { name: '18:00' })).toBeTruthy();
     const initialCalls = availability.mock.calls.length;
 

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { formatDate, formatFriendCreatedAt } from './friend-info-model'
+import { formatDate, formatFriendCreatedAt, upcomingBookingHref } from './friend-info-model'
 
 /*
  * 受信箱の顧客欄の日時は、見る人の端末の時間帯ではなく日本時間で出す。
@@ -54,5 +54,21 @@ describe('友だちの追加日', () => {
   test('値が無い・読めないときは「-」', () => {
     expect(formatFriendCreatedAt(null)).toBe('-')
     expect(formatFriendCreatedAt('not-a-date')).toBe('-')
+  })
+})
+
+describe('次回予約の行き先', () => {
+  const next = (kind: 'booking' | 'event_booking' | 'meet_consultation' | 'restaurant_reservation') => ({
+    kind, id: 'next-1', title: '予定', startsAt: '2026-12-11T15:30:00.000Z', status: 'confirmed',
+  })
+
+  test('飲食店の席の予約は、日本時間でその日の予約台帳を開いて1件を出す', () => {
+    expect(upcomingBookingHref(next('restaurant_reservation'), 'friend-1')).toBe('/restaurant-test/reservations?date=2026-12-12&id=next-1')
+  })
+
+  test('ほかの予定の行き先は変えない', () => {
+    expect(upcomingBookingHref(next('booking'), 'friend-1')).toBe('/booking/bookings/detail?id=next-1')
+    expect(upcomingBookingHref(next('event_booking'), 'friend-1')).toBe('/events/bookings?id=next-1')
+    expect(upcomingBookingHref(next('meet_consultation'), 'friend-1')).toBe('/friends/detail?id=friend-1')
   })
 })

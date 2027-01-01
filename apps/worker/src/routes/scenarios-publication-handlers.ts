@@ -41,7 +41,9 @@ export const post__api_scenarios_id_publish_1 = async (c: Context<Env, "/api/sce
           if (Array.isArray(publishedActions) && publishedActions.some(saved => saved.action_id === action.id && saved.action_type === action.action_type && saved.config_json === action.config_json)) continue;
           const params = parseJson(action.config_json);
           if (!params || typeof params !== 'object' || Array.isArray(params)) continue;
-          const ref = await validateScenarioActionReferences(c.env.DB, scenarioAccountId, action.action_type, params);
+          // 保存の時に断らずに残した保管済みの参照は、公開でも引き継いだ物として通す。
+          const ref = await validateScenarioActionReferences(c.env.DB, scenarioAccountId, action.action_type, params,
+            async () => [{ actionType: action.action_type, config: params }]);
           if (!ref.ok) {
             if (ref.issue.reason === 'cross-tenant') continue;
             return inputError(c, { success: false, error: ref.issue.message }, 422, ['afterActions']);

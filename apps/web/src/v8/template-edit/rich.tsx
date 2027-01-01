@@ -191,7 +191,7 @@ const RICH_MESSAGE_LIST_HREF = '/templates?tab=rich_message'
 
 /**
  * `host` を渡すと、統括のテンプレートから同じ画面を使う（host.ts）。保存は呼ぶ側、主ボタンは［保存して配る］。
- * 画像は統括の置き場へ送って LINE の5サイズを作る（host.uploadRichImage）。登録メディア・画像の URL・動きを実行するは出さない。
+ * 画像は統括の置き場へ送って LINE の5サイズを作る（host.uploadRichImage）。登録メディア・動きを実行するは出さない。
  */
 export default function TemplateRichEditor({ visual = false, initialFolder = null, initialFolderName = null, host }: {
   visual?: boolean; initialFolder?: string | null; initialFolderName?: string | null; host?: TemplateEditHost
@@ -592,13 +592,6 @@ export default function TemplateRichEditor({ visual = false, initialFolder = nul
                   onMediaPick={hqHost ? undefined : () => setPickerOpen(true)}
                 /></SaveErrorField>
                 {pickedMedia ? <p className={styles.hint}>選択中：{pickedMedia.filename}</p> : null}
-                {/* 統括は画像を送ると配った先で使う5サイズを作るため、URL の直書きは置かない。 */}
-                {hqHost ? null : <SaveErrorField names={["imageUrl","image_url"]}><TextField
-                  value={imageUrl}
-                  onChange={(event) => { setImageUrl(event.target.value); setPickedMedia(null) }}
-                  placeholder="または画像のURL（https://…）"
-                  aria-label="画像のURL"
-                /></SaveErrorField>}
               </div>
             )}
             detailBeside

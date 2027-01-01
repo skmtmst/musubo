@@ -1280,7 +1280,7 @@ export default function FormsListV8() {
       className={styles.root}
       data-list-state={accountLoading || loading ? 'loading' : loadError ? 'error' : visibleForms.length === 0 ? 'empty' : 'ready'}
     >
-      <ListPage createPlacement="narrow-heading" heightMode="content"
+      <ListPage heightMode="content"
       skeleton
         boardId={narrow ? 'GrnO4' : 'I3L41O'}
         headingSize="regular"

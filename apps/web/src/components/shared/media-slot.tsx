@@ -524,7 +524,7 @@ export default function MediaSlot({
     body = readOnly ? (
       <span className={styles.center}>{kind === 'image' ? <ImagePlus aria-hidden="true" className={styles.icon} /> : <FileUp aria-hidden="true" className={styles.icon} />}<span className={styles.title}>{`${noun}はありません`}</span>{limit ? <span className={styles.desc}>（{limit}）</span> : null}</span>
     ) : (
-      <MediaSlotPrompt kind={kind} 
+      <MediaSlotPrompt kind={kind}
         chooseLabel={chooseLabel} limit={limit} limits={limits} canDrop={canFile} dropsToLibrary={_dropsToLibrary}
         disabled={disabled || permissionBlocked || (!mediaFirst && !canFile)} lockedReason={lockedReason}
         onPick={(event) => { stop(event); if (!canChange()) return; if (mediaFirst) onMediaPick?.(); else openPicker() }}

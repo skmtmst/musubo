@@ -73,6 +73,7 @@ it.each([
   const group = document.querySelector('[data-google-notices]')!
   await screen.findByText(/検証環境です。予約サイトへは送りません/)
   expect(group.querySelectorAll('[data-design-part="notice"]')).toHaveLength(2)
+  expect(group.getAttribute('data-notice-stack')).toBe('flush')
   expect(group.firstElementChild).toBe(notices()[0])
   expect(group.lastElementChild?.textContent).toContain('検証環境です。予約サイトへは送りません')
   expect(header.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

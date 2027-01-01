@@ -36,7 +36,7 @@ export function HoursCalendarPage({headingInFrame=false,data,workspace,holidays,
  const handleRemove=()=>{if(disabled||!isChanged(selected))return;onRemove(dates)}
  const handleReview=()=>{if(disabled||!changed)return;onReview()}
  return <div className={styles.content}>
-  {headingInFrame ? null : <PageHeading title="営業予定" titleSize="workspace" inset="none" separator="none" actions={<Button presentation="hours" size="field" icon={<ArrowLeft size={16}/>} onClick={onBack}>営業時間に戻る</Button>}/>}
+  {headingInFrame ? null : <PageHeading title="営業予定" titleSize="workspace" inset="none" actions={<Button presentation="hours" size="field" icon={<ArrowLeft size={16}/>} onClick={onBack}>営業時間に戻る</Button>}/>}
   {error ? <Notice tone="danger" action={<Button presentation="hours" size="field" busy={busy} busyLabel="確認中…" widthReserve="idle" onClick={handleReview} disabled={disabled}>もう一度確認する</Button>}>{error}</Notice> : null}
   <div className={styles.calendarColumns}>
    <Card contentPadding="var(--space-20)" layout="vertical" gap="normal"><HoursDateCalendar month={month} onMonth={onMonth} min={today} max={hoursDateAdd(today,366)} selected={[...new Set([...special.map(d=>d.date),selected])]} describe={date=>`${day(date).closed?'休業':isChanged(date)?hoursText(day(date).periods):'通常営業'}${isDraft(date)?'・未公開の案':''}`} onSelect={onSelect}/><div className={styles.splitRow}><span className={styles.muted}>緑：日付を指定した変更</span><span className={styles.muted}>日付を押すと確認・変更できます。</span></div></Card>

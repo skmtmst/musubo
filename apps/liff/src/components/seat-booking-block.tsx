@@ -13,7 +13,7 @@ export default function SeatBookingBlock({block,value,onChange,courseRefresh=0}:
  const firstLoad=useRef(true);
  useEffect(()=>{firstLoad.current=true},[storeId]);
  const [coursesFailed,setCoursesFailed]=useState(false);
- const [countInput,setCountInput]=useState(()=>String(picked?.guestCount??2));
+ const [countInput,setCountInput]=useState(()=>String(picked?.guestCount??''));
  const parsedCount=countInput.trim()==='' ? Number.NaN : Number(countInput);
  const validCount=Number.isInteger(parsedCount) && parsedCount>=1 && parsedCount<=100 ? parsedCount : null;
  const count=validCount??0;
@@ -43,13 +43,15 @@ export default function SeatBookingBlock({block,value,onChange,courseRefresh=0}:
  const serves=(s:RestaurantCustomerSlot)=>restaurantCourseServesIn(activeCourse,s.servicePeriod);
  const dayMessage=!slots.length ? noSlotMessage(dayReason,date===zonedToday(timeZone),count) : null;
  return <div className="space-y-3">
-  <FieldLabel htmlFor={`${block.id}-guests`} required>人数</FieldLabel>
-  <TextInput id={`${block.id}-guests`} type="number" min={1} max={100} value={countInput} onChange={e=>{setCountInput(e.target.value);clear();}} />
+  <FieldLabel htmlFor={`${block.id}-guests`} required>人数（何名さまですか？）</FieldLabel>
+  <TextInput id={`${block.id}-guests`} type="number" min={1} max={100} value={countInput} onChange={e=>{setCountInput(e.target.value);setSlots([]);clear();}} />
   {!block.booking?.courseId && (courses.length>0 || courseId!==null || courseRefresh>0) && <CourseChoice courses={courses} value={courseId} onChange={id=>{setCourseId(id);clear();}} />}
   {fixedCourse && <p className="truncate text-sm text-liff-sub" title={`${fixedCourse.name}・${fixedCourse.durationMinutes}分`}>{fixedCourse.name}・{fixedCourse.durationMinutes}分</p>}
+  {validCount!==null && <>
   <FieldLabel htmlFor={`${block.id}-date`} required>日にち</FieldLabel>
   <TextInput id={`${block.id}-date`} type="date" min={zonedToday(timeZone)} max={addDays(zonedToday(timeZone),Math.min(60,Math.max(1,block.booking?.daysAhead??14))-1)} value={date} onChange={e=>{setDate(e.target.value);clear();}} />
-  {validCount===null ? <p className="text-sm text-liff-sub">1〜100 の人数を入力してください。</p> : loading ? <p role="status">空きを読み込んでいます…</p> : failed || coursesFailed ? <><p role="alert">空きを読み込めませんでした。</p><Button variant="secondary" onClick={()=>setRetry(n=>n+1)}>もう一度読み込む</Button></> : <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="予約の時刻">
+  </>}
+  {validCount===null ? <p className="text-sm text-liff-sub">{countInput.trim() ? '1〜100 の人数を入力してください。' : '人数を選ぶと、空いている日が出ます'}</p> : loading ? <p role="status">空きを読み込んでいます…</p> : failed || coursesFailed ? <><p role="alert">空きを読み込めませんでした。</p><Button variant="secondary" onClick={()=>setRetry(n=>n+1)}>もう一度読み込む</Button></> : <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="予約の時刻">
    {slots.map(s=><Button key={s.startsAt} variant="chip" role="radio" aria-checked={picked?.startsAt===s.startsAt} selected={picked?.startsAt===s.startsAt} disabled={!s.available||!serves(s)} onClick={()=>onChange({kind:'seats',storeId,courseId,guestCount:count,startsAt:s.startsAt,menuId:'',staffId:''})}>{zonedParts(s.startsAt,timeZone).hm}{!s.available?` ${slotLabel(s)}`:!serves(s)?' コースの時間外':''}</Button>)}
    {dayMessage ? <p className="col-span-3">{dayMessage}</p> : !slots.some(s=>s.available&&serves(s)) && <p className="col-span-3">この日は空きがありません。ほかの日を選んでください。</p>}
   </div>}

@@ -62,14 +62,14 @@ function slot(date: string, hm: string, open = true): RestaurantCustomerSlot {
 }
 let answer: (date: string, guestCount: number) => Partial<RestaurantCustomerAvailability>;
 async function eveningSlot(){
-  await screen.findByRole('heading',{name:'人数と日時を選んでください'});
+  await screen.findByRole('heading',{name:'何名さまですか？'});
   const dinner=screen.queryByRole('tab',{name:/ディナー/});
   if(dinner)fireEvent.click(dinner);
   return screen.findByRole('radio',{name:'19:00 空きあり'});
 }
 function open() {
   render(
-    <MemoryRouter initialEntries={['/restaurant/reserve/tok']}>
+    <MemoryRouter initialEntries={['/restaurant/reserve/tok?guestCount=2']}>
       <Routes><Route path="/restaurant/reserve/:token" element={<SeatReserve />} /></Routes>
     </MemoryRouter>,
   );

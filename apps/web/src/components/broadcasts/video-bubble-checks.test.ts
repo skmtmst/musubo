@@ -10,9 +10,9 @@ describe('一斉配信の動画の吹き出し', () => {
   })
 
   it('プレビュー画像は必須で https だけ（LINE が動画と一緒に必ず受け取る）', () => {
-    expect(videoPreviewProblem('')).toContain('プレビュー画像のURLを入れてください')
-    expect(videoPreviewProblem(undefined)).toContain('プレビュー画像のURLを入れてください')
-    expect(videoPreviewProblem('http://e.test/p.jpg')).toContain('https://')
+    expect(videoPreviewProblem('')).toContain('プレビュー画像を入れてください')
+    expect(videoPreviewProblem(undefined)).toContain('プレビュー画像を入れてください')
+    expect(videoPreviewProblem('http://e.test/p.jpg')).toContain('入れ直してください')
     expect(videoPreviewProblem('https://e.test/p.jpg')).toBeNull()
   })
 })

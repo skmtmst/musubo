@@ -19,10 +19,13 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 describe.each([false, true])('案内の見出し（席=%s）', seat => {
   it.each([
     ['waiting', null, '空きの案内を待っています', 'まだ空きの案内を待っています。'],
-    ['converted', null, 'この案内は予約になりました', 'この案内は予約になりました。'],
+    ['converted', null, 'この案内は予約になりました', 'ご予約の確認・取り消しは、予約の一覧からできます。'],
+    ['converted', '2026-11-01T03:30:00Z', 'この案内は予約になりました', 'ご予約の確認・取り消しは、予約の一覧からできます。'],
     ['cancelled', null, 'この待ちは終了しました', 'この待ちは終わりました。仮押さえはありません。'],
     ['finished', null, 'この待ちは終了しました', 'この待ちは終わりました。仮押さえはありません。'],
-    ['invited', '2026-11-01T02:59:59Z', 'この待ちは終了しました', 'この待ちは終わりました。仮押さえはありません。'],
+    ['cancelled', '2026-11-01T02:30:00Z', 'この待ちは終了しました', 'この待ちは終わりました。仮押さえはありません。'],
+    ['finished', '2026-11-01T02:30:00Z', '仮押さえの期限が切れました', '仮押さえは11:30で終わりました。別の日時を選んで予約してください。'],
+    ['invited', '2026-11-01T02:59:59Z', '仮押さえの期限が切れました', '仮押さえは11:59で終わりました。別の日時を選んで予約してください。'],
     ['invited', null, 'この待ちは終了しました', 'この待ちは終わりました。仮押さえはありません。'],
   ] as const)('%s/%sは現在の状態を見出しにする', async (status, expires, title, body) => {
     setup(seat, status, expires); draw(seat); await screen.findByText(body);
@@ -37,7 +40,7 @@ describe.each([false, true])('案内の見出し（席=%s）', seat => {
   it('失敗と該当なしは空きの案内にせず、同じIDで再読込する', async () => {
     const get = setup(seat); get.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ waitlist: [] }); draw(seat);
     await screen.findByRole('alert'); expect(screen.getByRole('heading', { name: '案内を確認できません' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'もう一度' })); await screen.findByText('この案内が見つかりません。');
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度' })); await screen.findByText('この案内が見つかりません。お店から案内が届いたご本人のLINEで、もう一度開いてください。');
     expect(screen.getByRole('heading', { name: '案内を確認できません' })).toBeTruthy(); expect(get.mock.calls).toEqual([['w'], ['w']]);
   });
   it('有効招待と見送りは従来の見出しと操作を保つ', async () => {
@@ -48,8 +51,13 @@ describe.each([false, true])('案内の見出し（席=%s）', seat => {
   it('期限を過ぎると見出しも有効招待を示さなくなる', async () => {
     setup(seat); draw(seat); await screen.findByRole('timer'); expect(screen.getByRole('heading', { name: '空きが出ました' })).toBeTruthy();
     vi.setSystemTime(new Date('2026-11-01T03:30:00Z'));
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'この待ちは終了しました' })).toBeTruthy(), { timeout: 3000 });
+    await waitFor(() => expect(screen.getByRole('heading', { name: '仮押さえの期限が切れました' })).toBeTruthy(), { timeout: 3000 });
     expect(screen.queryByRole('button', { name: 'この枠で予約する' })).toBeNull();
+  });
+  it('期限が切れた後に見送りを開いた人には、手続きが要らない事を伝える', async () => {
+    setup(seat, 'finished', '2026-11-01T02:30:00Z'); draw(seat, true);
+    expect(await screen.findByText('仮押さえは11:30で終わりました。見送りの手続きは要りません。')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '今回は見送る' })).toBeNull();
   });
   it('通信断では結果不明を伝え、同じ画面から予約を再送させない', async () => {
     setup(seat); const accept = seat ? mocks.acceptSeatWaitlist : mocks.acceptWaitlist;

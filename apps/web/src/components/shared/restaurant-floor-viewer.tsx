@@ -43,15 +43,20 @@ export default function RestaurantFloorViewer({ view: controlled, onViewChange, 
  const frame = useRef<HTMLDivElement>(null)
  const [size, setSize] = useState({ width: 600, height: 400 })
  const geometry = floorViewGeometry(props.floor, size.width, size.height, view)
- const live = useRef({ geometry }); live.current = { geometry }
- const pendingAnchor = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
+ const live = useRef({ geometry, size }); live.current = { geometry, size }
+ const pendingAnchor = useRef<{ x: number; y: number; left?: number; top?: number } | null>(null)
  const drag = useRef<{ id: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null)
  const suppressClick = useRef(false)
  useLayoutEffect(() => {
   const element = frame.current
   if (!element) return
   const measure = () => {
-   if (element.clientWidth > 0 && element.clientHeight > 0) setSize(old => old.width===element.clientWidth&&old.height===element.clientHeight?old:{ width: element.clientWidth, height: element.clientHeight })
+   const width = element.clientWidth, height = element.clientHeight
+   const { geometry: current, size: old } = live.current
+   if (width <= 0 || height <= 0 || (old.width === width && old.height === height)) return
+   // 枠の大きさが変わっても、今見ている所を真ん中に残す。
+   pendingAnchor.current ??= { x: current.x + (element.scrollLeft + old.width / 2) / current.scale, y: current.y + (element.scrollTop + old.height / 2) / current.scale }
+   setSize({ width, height })
   }
   measure()
   const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
@@ -86,15 +91,25 @@ export default function RestaurantFloorViewer({ view: controlled, onViewChange, 
  useLayoutEffect(() => {
   const anchor = pendingAnchor.current, element = frame.current
   if (anchor && element) {
-   element.scrollLeft = (anchor.x - geometry.x) * geometry.scale - anchor.left
-   element.scrollTop = (anchor.y - geometry.y) * geometry.scale - anchor.top
+   element.scrollLeft = (anchor.x - geometry.x) * geometry.scale - (anchor.left ?? element.clientWidth / 2)
+   element.scrollTop = (anchor.y - geometry.y) * geometry.scale - (anchor.top ?? element.clientHeight / 2)
    pendingAnchor.current = null
   }
- }, [geometry.scale, geometry.x, geometry.y])
+ }, [geometry.scale, geometry.x, geometry.y, size])
+ const showMiddle = (next: typeof geometry) => {
+  const element = frame.current
+  if (!element) return
+  const width = element.clientWidth || size.width, height = element.clientHeight || size.height
+  element.scrollLeft = (next.width * next.scale - width) / 2
+  element.scrollTop = (next.height * next.scale - height) / 2
+  // 倍率や枠の大きさがこの後で変わる時は、描き直した後に真ん中へ合わせる。
+  const changing = next.scale !== live.current.geometry.scale || width !== size.width || height !== size.height
+  pendingAnchor.current = changing ? { x: next.x + next.width / 2, y: next.y + next.height / 2 } : null
+ }
  useLayoutEffect(() => {
-  // 階が変わったら画面外の古いスクロール位置を残さず、倍率は保つ。
-  frame.current?.scrollTo?.({ left: 0, top: 0 })
- }, [props.floor.id, props.floor.storeId])
+  // 階が変わったら前の階で見ていた位置を残さず、倍率は保って図の真ん中を見せる。
+  showMiddle(live.current.geometry)
+ }, [props.floor.id, props.floor.storeId]) // eslint-disable-line react-hooks/exhaustive-deps
  const previousStore=useRef(props.floor.storeId)
  useLayoutEffect(()=>{
   if(previousStore.current!==props.floor.storeId){previousStore.current=props.floor.storeId;pendingAnchor.current=null;update(initialFloorView)}
@@ -110,7 +125,7 @@ export default function RestaurantFloorViewer({ view: controlled, onViewChange, 
    </span> : lead} trailing={<>
     <IconButton aria-label="縮小" title="縮小" onClick={() => changeScale(geometry.scale / 1.2)} disabled={geometry.scale <= 0.1}><Minus size={16} aria-hidden="true"/></IconButton>
     <IconButton aria-label="拡大" title="拡大" onClick={() => changeScale(geometry.scale * 1.2)} disabled={geometry.scale >= 4}><Plus size={16} aria-hidden="true"/></IconButton>
-    <Button onClick={() => { pendingAnchor.current = null; update(initialFloorView); frame.current?.scrollTo?.({ left: 0, top: 0 }) }}>全体表示</Button>
+    <Button onClick={() => { showMiddle(floorViewGeometry(props.floor, size.width, size.height, initialFloorView)); update(initialFloorView) }}>全体表示</Button>
    </>}/>
   </div>
   <div ref={frame} className={styles.viewport} role="region" aria-label="座席表の表示範囲" tabIndex={0} data-floor-scale={geometry.scale} data-fit-screen={props.fitScreen||undefined}
