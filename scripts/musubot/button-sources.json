@@ -266,7 +266,6 @@
     "components/shared/friend-filter-band.tsx",
     "components/shared/friend-match-row.tsx",
     "components/shared/friend-picker-field.tsx",
-    "components/shared/go-card.tsx",
     "components/shared/heatmap-table.tsx",
     "components/shared/help-tip.tsx",
     "components/shared/hours-date-calendar.tsx",

@@ -287,9 +287,6 @@
 {"id":"b8093b4fcef","revision":"ff081d6f","label":"もう一度読み込む","place":"友だちを選ぶ窓","what":"友だちの検索を、同じ言葉でもう一度行います。","after":"選んでいた友だちは外れません。"},
 {"id":"bde42eedb7f","revision":"72676fbd","label":"続きを読み込む","place":"友だちを選ぶ窓","what":"検索に合う友だちの、次の分を読み込みます。","after":"選んでいた友だちは外れません。"}
 ]},
-{"screens":["/tags/new"],"buttons":[
-{"id":"b36a35be542","revision":"3895583b","label":"付け方のカード","place":"タグを作る画面の付け方","what":"タグの付け方を選びます。","after":"入力がある時は、タグを作ってから行き先の画面へ移ります。"}
-]},
 {"screens":["/analytics"],"buttons":[
 {"id":"b07bd7256bf","revision":"8b27a541","label":"〇（お客さまの分け方の名前）〇 人","place":"分析の「RFM の表」","what":"そのマスに入るお客さまを見せます。","after":"横に人の一覧が出ます。まだ何も送られません。"}
 ]},
@@ -624,7 +621,7 @@
 {"id":"ba32fc19f4b","revision":"ff4c788c","label":"〇で並べ替える","place":"統括の「店の比較」の表の見出し","what":"見出しの数字の順に、店を並べ替えます。","after":"もう一度押すと順番が逆になります。見え方だけ変わります。"},
 {"id":"bd132afc3b7","revision":"bd7f3227","label":"もう一度読み込む","place":"一覧の表（読み込めなかった時）","what":"読み込めなかった一覧を、もう一度読み込みます。","after":"読み直すだけで、登録した内容は変わりません。"}
 ]},
-{"screens":["/auto-replies","/chats","/friends","/friends/detail","/hq","/restaurant-test/close-tasks","/restaurant-test/menu/edit"],"buttons":[
+{"screens":"*","buttons":[
 {"id":"b4fd6693a80","revision":"b9513d10","label":"+〇（隠れている札の数）","alias":"〇（ほか〇件）","place":"友だち一覧・自動応答の一覧などのタグの列","what":"1行に入りきらなかったタグや条件を、すべて見せます。","after":"小さな窓が開き、全部の札が並びます。何も変わりません。"}
 ]},
 {"screens":"*","buttons":[
