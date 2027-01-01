@@ -56,7 +56,10 @@
 .formNote { margin: 0; color: var(--color-ink-faint); font-size: var(--tpl-rm-note-size); line-height: var(--tpl-rm-form-note-lh); }
 
 /* ---- 手順1（基本設定）の入力：合格した  と同じ値 ---- */
-.templateCard { gap: var(--tpl-label-tag-gap); height: var(--tpl-rm-tpl-card-h); min-width: 0; }
+.templateCard { gap: var(--tpl-rm-row-gap-lg); min-width: 0; }
+.tplHead { display: flex; flex-direction: column; gap: var(--tpl-compact-gap); min-width: 0; }
+.tplMessage { display: flex; flex: 1; flex-direction: column; gap: var(--tpl-compact-gap); min-width: 0; }
+.tplBubble { width: fit-content; max-width: 100%; margin: 0; padding: var(--tpl-rm-row-gap-sm) var(--tpl-rm-row-gap-lg); border-radius: var(--radius-control); background: var(--color-surface-pearl); color: var(--color-ink); font-size: var(--tpl-rm-body-size); line-height: var(--tpl-rm-loose-lh); overflow-wrap: anywhere; }
 .field { display: flex; flex-direction: column; gap: var(--tpl-label-tag-gap); min-width: 0; }
 .label { color: var(--color-ink); font-size: var(--tpl-rm-label-size); font-weight: 500; }
 .labelOptional {
@@ -69,12 +72,13 @@
 .fieldNote { margin: 0; color: var(--color-ink-faint); font-size: var(--tpl-rm-note-size); line-height: var(--tpl-text-sm-lh); }
 .testRow { display: flex; align-items: center; gap: var(--tpl-rm-row-gap); }
 .choiceGrid { display: grid; gap: var(--tpl-rm-row-gap); grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.tplGrid { display: grid; gap: var(--tpl-rm-row-gap); grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.tplName, .tplMeta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tplGrid { display: grid; gap: var(--tpl-rm-row-gap-lg); grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .tplName { margin: 0; color: var(--color-ink); font-size: var(--tpl-rm-body-size); font-weight: 600; }
 .tplMeta { margin: 0; color: var(--color-ink-secondary); font-size: var(--tpl-rm-note-size); line-height: var(--tpl-rm-loose-lh); }
 .tplNote { margin: 0; color: var(--color-ink-faint); font-size: var(--tpl-rm-note-size); line-height: var(--tpl-rm-loose-lh); }
-.tplFoot { display: flex; justify-content: center; margin-top: auto; }
+.tplFoot { display: flex; align-items: center; justify-content: space-between; gap: var(--tpl-rm-row-gap); margin-top: auto; }
+.tplFoot > p { min-width: 0; }
+.tplFoot > :last-child { flex: none; }
 .sideHint {
   margin: 0;
   padding: var(--tpl-side-note-pad);
