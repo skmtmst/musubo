@@ -11,8 +11,9 @@ import type { ListLeadHeadSelection, ListLeadSelection } from './list-lead'
 /**
  * まとめて操作の1つ。button はバーの押しボタンの文字。
  * lockedReason があると、権限の足りない人には押せない灰色のボタンと理由の吹き出しを出す（隠さない）。
+ * onlyWhenApplies を付けた操作は、選んだ中に効く行（applies）が1つも無い間はバーに出さない（行の種類で使える操作が違う一覧用）。
  */
-export type ListBulkAction<T> = BulkRunAction<T> & { key: string; button: string; lockedReason?: string | null }
+export type ListBulkAction<T> = BulkRunAction<T> & { key: string; button: string; lockedReason?: string | null; onlyWhenApplies?: boolean }
 
 /**
  * 一覧の左はしの四角で選び、白いバー（BulkBar）から操作を選ぶ→確かめる→結果の窓（BulkRunDialog）。
@@ -106,7 +107,7 @@ export function useListBulk<T>({ items, getId, getName, noun, accountId, resetKe
   const changedHere = (result: { succeededIds: string[]; failedIds: string[] }) => { if (accountRef.current === openedAccount) onChangedRef.current(result) }
   const openAction = (item: ListBulkAction<T>) => { if (!item.lockedReason && !busy) setOpenKey(item.key) }
   const bar = targets.length > 0 ? <BulkBar runner={runner} count={targets.length} onClear={() => setSelected(new Set())} hint={hint}>
-    {actions.map(item => item.destructive
+    {actions.filter(item => !item.onlyWhenApplies || targets.some(target => item.applies?.(target) ?? true)).map(item => item.destructive
       ? <Button key={item.key} type="button" variant="text" textTone="danger" lockedReason={item.lockedReason ?? undefined} disabled={busy} onClick={() => openAction(item)}>{item.button}</Button>
       : <Button key={item.key} type="button" variant="secondary" lockedReason={item.lockedReason ?? undefined} disabled={busy} onClick={() => openAction(item)}>{item.button}</Button>)}
   </BulkBar> : null
