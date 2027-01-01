@@ -1,3 +1,4 @@
+- [ページを移る時の一瞬の別画面の修正履歴](release-log/unreleased/0000-kenta-page-flash-0142.md)
 - [座席・卓の詳細と全体表示の修正履歴](release-log/unreleased/0000-codex-kenta-seats-detail-0137.md)
 - [スマホの予約で人数を先に選ぶ修正履歴](release-log/unreleased/0000-kenta-booking-party-first-0139.md)
 - [お客さまのメニューの詳細とスマホの見本の追加履歴](release-log/unreleased/0000-kenta-menu-detail-0140.md)
