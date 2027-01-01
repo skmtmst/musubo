@@ -2,11 +2,13 @@ import { Check, ChevronRight, Mail } from 'lucide-react'
 import Button from '@/components/shared/button'
 import Card, { CardHeader } from '@/components/shared/card'
 import type { ConnectionGenre, ConnectionService } from './catalog'
+import { PREPARING_WORD } from '@/components/shared/preparing-dialog'
 import { Skeleton } from '@/components/shared/skeleton'
+import StatusBadge from '@/components/shared/status-badge'
 import styles from './connections.module.css'
 
-/** on=つながっている、started=途中、paused=解除している、off=まだ、unknown=読めなかった、loading=読み込み中。 */
-export type ConnectionState = 'on' | 'started' | 'paused' | 'off' | 'unknown' | 'loading'
+/** on=つながっている、started=途中、paused=解除している、off=まだ、preparing=これから使えるようになる、unknown=読めなかった、loading=読み込み中。 */
+export type ConnectionState = 'on' | 'started' | 'paused' | 'off' | 'preparing' | 'unknown' | 'loading'
 
 const GENERIC = { mail: Mail } as const
 
@@ -39,6 +41,7 @@ function Row({ service, state, onOpen, onReload, lockedReason }: { service: Conn
   const connected = { size: 'inline', variant: 'text', textTone: 'accent', 'aria-label': `${name}：連携中` } as const
   const label = <><Check size={16} aria-hidden="true" />連携中<ChevronRight size={16} aria-hidden="true" /></>
   const action = state === 'loading' ? <Skeleton width={64} height={32} />
+    : state === 'preparing' ? <StatusBadge tone="neutral">{PREPARING_WORD}</StatusBadge>
     : state === 'unknown' ? <Button size="compact" aria-label={`${name}：${LABEL.unknown}`} onClick={onReload}>{LABEL.unknown}</Button>
       : state === 'on' ? site ? <Button {...connected} onClick={() => onOpen(site)}>{label}</Button> : <Button {...connected} href={href}>{label}</Button>
         : site ? <Button size="compact" aria-label={`${name}：${LABEL[state]}`} lockedReason={lockedReason} onClick={() => onOpen(site)}>{LABEL[state]}</Button>

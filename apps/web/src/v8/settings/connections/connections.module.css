@@ -50,6 +50,7 @@
 
 .name {
   color: var(--color-ink);
+  line-break: strict;
   font-weight: var(--font-weight-bold);
 }
 

@@ -76,7 +76,9 @@ function readers(accountId: string, canManage: boolean, style: AccountStyle | nu
       // 予約サイト側の仕組みが準備中の間は、押しても進めない行を出さない。
       const channel = (key: string): ServiceState => result.data.channels.some((row) => row.key === key && row.status === 'active') ? 'on' : 'hidden'
       const staff = result.data.staff.map((row) => row.status)
-      return { states: { 'hotpepper-beauty': channel('hot_pepper_beauty'), epark: channel('epark'),
+      const beauty = channel('hot_pepper_beauty')
+      // ホットペッパービューティーはサロンだけ。つなぐ仕組みができるまでは、押せない「準備中」で出す。
+      return { states: { 'hotpepper-beauty': style !== 'salon' ? 'hidden' : beauty === 'on' ? 'on' : 'preparing', epark: channel('epark'),
         'google-calendar': staff.includes('expired') ? 'paused' : staff.includes('connected') ? 'on' : 'off' } }
     } }] : []),
     ...(style === 'ec' ? [{ keys: ['shop'], read: async (): Promise<Update> => {

@@ -29,7 +29,7 @@ const DELIVERY: ConnectionGenre = { title: 'デリバリー', services: [
 ] }
 
 const SALON_SITES: ConnectionGenre = { title: '予約サイト・予定', services: [
-  { key: 'hotpepper-beauty', name: 'ホットペッパービューティー', note: '予約の重なりを防ぎます', icon: 'hotpepper-beauty', href: '/booking/menus?tab=channels' },
+  { key: 'hotpepper-beauty', name: 'ホットペッパービューティー', note: 'LINE の予約を自動で入れ、重なりを防ぎます', icon: 'hotpepper-beauty', href: '/booking/menus?tab=channels' },
   { key: 'epark', name: 'EPARK', note: '予約のお知らせメールを読みます', icon: 'epark', href: '/booking/menus?tab=channels' },
   { key: 'google-calendar', name: 'Google カレンダー', note: 'スタッフの予定と重ならないようにします', icon: 'google-calendar', href: '/booking/menus?tab=channels' },
 ] }
