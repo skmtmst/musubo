@@ -143,7 +143,7 @@ test('初めからのマークの色だけを変えても、見せている言�
   await waitFor(() => expect(net.update).toHaveBeenLastCalledWith('mark_done', 'acc', expect.objectContaining({ name: '解決済', color: '#2563D4' })))
   await waitFor(() => expect(input.value).toBe('対応済み'))
 })
-test('名前を書き直した時は入れた名前を保存し、次の保存でも元の名前へ戻さない', async () => {
+test('入れた名前を保存し、続けて保存しても同じ名前を送る', async () => {
   net.list.mockReset().mockResolvedValue({ success: true, data: [seeded] })
   const saved = Object.fromEntries(Object.entries(seeded).filter(([key]) => key !== 'storedName'))
   net.update.mockReset().mockResolvedValue({ success: true, data: { ...saved, name: '完了', version: 2 } })
