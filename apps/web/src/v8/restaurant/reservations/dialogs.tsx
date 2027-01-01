@@ -40,6 +40,8 @@ import ReservationAllergySelect, { reservationAllergies } from '@/components/sha
 import type { RestaurantReservationAllergy } from '@line-crm/shared'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { TableConflictChoices, tableConflictMessage, useTableConflict } from './table-conflict'
+import CoursePeriodNotice from '../booking-kit/course-period-notice'
+import { STAY_MINUTES } from '../front-desk/slots'
 import { pickMoveTarget, reservationLine } from '../tables/move'
 
 /*
@@ -58,6 +60,12 @@ function monthDayWeek(iso: string): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
   return `${jstCalendar(date).getUTCMonth() + 1}/${jstCalendar(date).getUTCDate()}（${'日月火水木金土'[jstCalendar(date).getUTCDay()]}）`
+}
+
+/** 開始に滞在の分を足した終了。開始が読めない時は null。 */
+function endAfter(startsAt: string, minutes: number): string | null {
+  const at = Date.parse(`${startsAt}Z`)
+  return Number.isFinite(at) ? new Date(at + minutes * 60_000).toISOString().slice(0, 16) : null
 }
 
 export type ReservationPatch = Record<string, unknown>
@@ -94,8 +102,11 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   const changedElsewhere = missing || (!!reservation && !!initialReservation.current && (reservation.customer_version ?? 1) !== initialReservation.current.version)
   const [allergies, setAllergies] = useState<RestaurantReservationAllergy[]>([])
   const [draft, setDraft] = useState({ customerName: '', customerPhone: '', guestCount: '2', startsAt: '', endsAt: '', tableId: '', courseId: '', memo: '' })
+  /** この窓で終了を人が選んだか。選んだ終了は、コースを変えても動かさない。 */
+  const endChosen = useRef(false)
   useEffect(() => {
     if (!reservation || (reservation.customer_version ?? 1) !== initialReservation.current?.version) return
+    endChosen.current = false
     setAllergies(reservationAllergies(reservation))
     setDraft({
       customerName: reservation.customer_name,
@@ -197,6 +208,12 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
     }
   }
   saveRef.current = () => { void save() }
+  /** コースを替えたら、終了をそのコースの長さに合わせる。元のコースに戻した時は、元の予約の長さに戻す（予約の受け口と同じ決まり）。 */
+  const chooseCourse = (courseId: string) => {
+    const original = courseId === (reservation.course_id || '') ? (Date.parse(reservation.ends_at) - Date.parse(reservation.starts_at)) / 60_000 : 0
+    const minutes = original > 0 ? original : courses.find((course) => course.id === courseId)?.duration_minutes || STAY_MINUTES
+    setDraft((current) => ({ ...current, courseId, endsAt: endChosen.current ? current.endsAt : endAfter(current.startsAt, minutes) ?? current.endsAt }))
+  }
   const tableOptions = [
     { value: '', label: '未配席' },
     ...tables.filter((table) => table.is_active || table.id === reservation.table_id).map((table) => ({ value: table.id, label: `${table.code}・${table.label}` })),
@@ -279,14 +296,15 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
               <SaveErrorField names={["startsAt","draft.startsAt","starts_at","draft.starts_at"]}><DateTimeField id="rs-edit-start" invalid={fields.invalid('start')} required readOnly={!canWrite} value={draft.startsAt} onChange={(next) => setDraft({ ...draft, startsAt: next })} /></SaveErrorField>
             </Field>
             <Field label="終了日時" htmlFor="rs-edit-end" error={fields.error('end')} requirement={fields.requirement('end')}>
-              <SaveErrorField names={["endsAt","draft.endsAt","ends_at","draft.ends_at"]}><DateTimeField id="rs-edit-end" invalid={fields.invalid('end')} required readOnly={!canWrite} value={draft.endsAt} onChange={(next) => setDraft({ ...draft, endsAt: next })} /></SaveErrorField>
+              <SaveErrorField names={["endsAt","draft.endsAt","ends_at","draft.ends_at"]}><DateTimeField id="rs-edit-end" invalid={fields.invalid('end')} required readOnly={!canWrite} value={draft.endsAt} onChange={(next) => { endChosen.current = true; setDraft({ ...draft, endsAt: next }) }} /></SaveErrorField>
             </Field>
           </>
           <Field labelSize="compact" label="コース">
             {canWrite ? (
-              <SaveErrorField names={["courseId","draft.courseId","course_id","draft.course_id"]}><EntitySelect aria-label="コース" size="full" value={draft.courseId} onChange={(value) => setDraft({ ...draft, courseId: value })} options={courseOptions} /></SaveErrorField>
+              <SaveErrorField names={["courseId","draft.courseId","course_id","draft.course_id"]}><EntitySelect aria-label="コース" size="full" value={draft.courseId} onChange={chooseCourse} options={courseOptions} /></SaveErrorField>
             ) : <ReadOnlyChoice label="コース" value={draft.courseId} options={courseOptions} />}
           </Field>
+          {canWrite && !storeDevice ? <CoursePeriodNotice accountId={accountId} storeId={reservation.store_id} course={courses.find((item) => item.id === draft.courseId)} date={draft.startsAt.slice(0, 10)} time={draft.startsAt.slice(11, 16)} /> : null}
           <ReservationAllergySelect accountId={allergyAccountId} role={staffRole} values={allergies} onChange={setAllergies} readOnly={!canWrite} disabled={busy || changedElsewhere} />
           <Field label="店内メモ" htmlFor="rs-edit-memo" optional>
             <SaveErrorField names={["staffMemo"]}><TextArea id="rs-edit-memo" size="short" maxLength={500} readOnly={!canWrite} value={draft.memo} onChange={(event) => setDraft({ ...draft, memo: event.target.value })} /></SaveErrorField>

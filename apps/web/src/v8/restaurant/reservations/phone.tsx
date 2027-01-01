@@ -3,6 +3,7 @@ import ReservationAllergySelect from '@/components/shared/reservation-allergy-se
 import type { RestaurantReservationAllergy } from '@line-crm/shared'
 import { tableCapacityReason, type RestaurantTableDefinition } from '../booking-kit/table-definition'
 import { missingInputsReason } from '@/lib/required-input-reason'
+import CoursePeriodNotice from '../booking-kit/course-period-notice'
 import { DialogNote } from '../booking-kit/parts'
 import { normalizePhone, phoneProblem } from '@line-crm/shared';
 
@@ -471,6 +472,7 @@ export default function PhoneReservation({ allergyAccountId = null, accountStyle
                 ]} /></SaveErrorField>
               </Field>
             </SettingsFormRow>
+            <CoursePeriodNotice accountId={selectedAccountId} storeId={storeId} course={course} date={date} time={time} hours={hours} />
             <p className={styles.phoneNote}>自動で選ぶと、人数が入る卓のうち余る席が一番少ない卓にします（座席・卓管理の自動配席ルール）</p>
           </Card>
           <Card frame="raised" padding="spacious" layout="vertical" className={styles.phoneCard} aria-labelledby="rs-phone-allergy">

@@ -6,11 +6,16 @@ import { ApiError } from '@/lib/api'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
 import { tables, reservation } from '../booking-kit/test-data'
 import type { ReservationEditSaveResult } from './edit-save-result'
-const callbacks = vi.hoisted(() => ({ submit: null as (() => unknown) | null }))
+const callbacks = vi.hoisted(() => ({ submit: null as (() => unknown) | null, end: null as ((next: string) => void) | null }))
 vi.mock('@/v8/restaurant/booking-kit/public/parts/index', async importOriginal => {
   const original = await importOriginal<typeof import('@/v8/restaurant/booking-kit/public/parts/index')>()
   const react = await import('react')
   return { ...original, RsDialog: (props: React.ComponentProps<typeof original.RsDialog>) => { callbacks.submit = props.onSubmit ?? null; return react.createElement(original.RsDialog, props) } }
+})
+vi.mock('@/components/shared/date-time-field', async importOriginal => {
+  const original = await importOriginal<typeof import('@/components/shared/date-time-field')>()
+  const react = await import('react')
+  return { ...original, default: (props: React.ComponentProps<typeof original.default>) => { if (props.id === 'rs-edit-end') callbacks.end = props.onChange; return react.createElement(original.default, props) } }
 })
 import { EditReservationDialog } from './dialogs'
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
@@ -195,3 +200,53 @@ it('同じ条件で再保存した後も古い照会で最新の結果を上書�
   expect(screen.getByText('この時間に空いている卓はありません')).toBeTruthy();
   expect(screen.queryByRole('button',{name:'T2・2人卓'})).toBeNull();
 });
+
+it('時間帯の違うコースでも注意を出すだけで、変更を保存できる', async () => {
+  const week = Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [{ opensAt: '11:00', closesAt: '15:00' }, { opensAt: '17:00', closesAt: '23:00' }] }))
+  vi.spyOn(restaurantTestApi, 'openingHours').mockResolvedValue({ data: { hours: week } } as never)
+  vi.spyOn(restaurantTestApi, 'servicePeriodBoundary').mockResolvedValue({ data: { storeId: row.store_id, dinnerFromMinute: null, defaultDinnerFromMinute: 900, revision: 0 } } as never)
+  const save = vi.fn(async () => ({ saved: true }))
+  const lunch = { id: 'course-l', store_id: row.store_id, kind: 'course', name: '昼のコース', price: 3000, status: 'active', allergens_json: '[]', service_periods_json: '["lunch"]' }
+  render(<EditReservationDialog {...props(save)} reservation={{ ...row, course_id: 'course-l' }} courses={[lunch] as never} />)
+  expect(await screen.findByText(/このコースはランチの時間帯のコースです/)).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('人数'), { target: { value: '7' } })
+  await act(async () => { await callbacks.submit!() })
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ guestCount: 7 }))
+})
+
+const timed = [
+  { id: 'course-60', store_id: row.store_id, kind: 'course', name: '60分のコース', price: 3000, status: 'active', duration_minutes: 60, allergens_json: '[]', service_periods_json: '[]' },
+  { id: 'course-90', store_id: row.store_id, kind: 'course', name: '90分のコース', price: 5000, status: 'active', duration_minutes: 90, allergens_json: '[]', service_periods_json: '[]' },
+]
+async function pickCourse(name: RegExp) {
+  fireEvent.click(screen.getByLabelText('コース'))
+  fireEvent.click(await screen.findByRole('radio', { name }))
+  fireEvent.click(screen.getByRole('button', { name: '選択する' }))
+}
+it('コースを替えると終了が所要時間に合い、席のみに戻すと元の長さに戻る', async () => {
+  const save = vi.fn(async () => ({ saved: true }))
+  render(<EditReservationDialog {...props(save)} courses={timed as never} />)
+  const saved = async () => { await act(async () => { await callbacks.submit!() }); return save.mock.lastCall as unknown as [Record<string, unknown>] }
+  await pickCourse(/60分のコース/)
+  expect((await saved())[0]).toMatchObject({ courseId: 'course-60', startsAt: row.starts_at, endsAt: '2026-11-02T10:00:00.000Z' })
+  await pickCourse(/90分のコース/)
+  expect((await saved())[0]).toMatchObject({ courseId: 'course-90', endsAt: '2026-11-02T10:30:00.000Z' })
+  await pickCourse(/席のみ/)
+  expect((await saved())[0]).toMatchObject({ courseId: null, endsAt: row.ends_at })
+})
+it('コースのある予約を席のみに替えると、席のみの長さ（120分）になる。日をまたぐ終了も正しく動く', async () => {
+  const save = vi.fn(async () => ({ saved: true }))
+  const late = { ...row, course_id: 'course-60', starts_at: '2026-11-02T14:00:00.000Z', ends_at: '2026-11-02T15:00:00.000Z' }
+  render(<EditReservationDialog {...props(save)} reservation={late} courses={timed as never} />)
+  await pickCourse(/席のみ/)
+  await act(async () => { await callbacks.submit!() })
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ courseId: null, endsAt: '2026-11-02T16:00:00.000Z' }))
+})
+it('人が選んだ終了は、コースを替えても動かさない', async () => {
+  const save = vi.fn(async () => ({ saved: true }))
+  render(<EditReservationDialog {...props(save)} courses={timed as never} />)
+  act(() => { callbacks.end!('2026-11-02T21:15') })
+  await pickCourse(/60分のコース/)
+  await act(async () => { await callbacks.submit!() })
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ courseId: 'course-60', endsAt: '2026-11-02T12:15:00.000Z' }))
+})
