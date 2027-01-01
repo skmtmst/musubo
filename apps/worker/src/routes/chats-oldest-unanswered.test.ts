@@ -3,6 +3,9 @@ import { Hono } from 'hono';
 import type { StaffRole } from '../middleware/auth/principal/auth.js';
 import type { Env } from '../worker-env.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import { storeEmailFilter, emailStatuses } from '../services/account-email-filter.js';
+import { inboxTime, storeEmailInboxList, oldestStoreEmailUnanswered } from '../services/inbox-channel-list.js';
+import { instagramInboxList, oldestInstagramUnanswered } from '../services/instagram-inbox-list.js';
 import { chats } from './chats.js';
 import { buildOldestLineUnansweredQuery } from './chats-operators-handlers.js';
 
@@ -407,4 +410,339 @@ describe('GET /api/chats/oldest-unanswered', () => {
       lastMessageAt: '2026-09-13 20:15:00',
     });
   });
+
+  test('混在時刻のメールで一覧の表示・並び・続きの印・期間絞り込み・最古未返信がすべて同じ活動時刻で一致する', async () => {
+    seedStoreEmail('mail-mixed', { ageMs: 2 * 3600_000 });
+    db.raw
+      .prepare(
+        `INSERT INTO account_email_messages(id,thread_id,dedup_key,direction,subject,body_text,created_at)
+         VALUES ('later-mixed','mail-mixed','later-mixed','incoming','latest','最新20時本文','2026-09-13 20:00:00')`,
+      )
+      .run();
+    // 10:30Z の単発メール（mail-mixed の最新 11:00Z より古い）
+    seedStoreEmail('mail-mid', { ageMs: 90 * 60_000, body: '中間10時30分本文' });
+
+    const rows = await storeEmailInboxList(
+      db.db,
+      { accounts: ['account-a'], staffId: 'owner-1', query: '', unreadOnly: false, status: 'unread' },
+      { limit: 20, beforeUnread: null, unreadFirst: false },
+    );
+    expect(rows.map((row) => row.threadId)).toEqual(['mail-mixed', 'mail-mid']);
+
+    const oldestFromSingle = await storeEmailInboxList(
+      db.db,
+      { accounts: ['account-a'], staffId: 'owner-1', query: '', unreadOnly: false, status: 'unread' },
+      { limit: 20, beforeUnread: null, unreadFirst: false },
+    );
+    expect(inboxTime(oldestFromSingle[0]?.lastMessageAt)).toBe(Date.parse('2026-09-13T11:00:00.000Z'));
+
+    // 1件目（mail-mixed: 11:00Z）の続きの印（JST空白区切り・ISO UTC・+09:00形式のいずれの印でも壊れない）
+    for (const legacyCursor of [
+      { beforeAt: String(rows[0]!.lastMessageAt), beforeId: String(rows[0]!.id) },
+      { beforeAt: '2026-09-13T11:00:00.000Z', beforeId: 'email:mail-mixed' },
+      { beforeAt: '2026-09-13 20:00:00', beforeId: 'email:mail-mixed' },
+      { beforeAt: '2026-09-13T20:00:00+09:00', beforeId: 'email:mail-mixed' },
+    ]) {
+      const page2 = await storeEmailInboxList(
+        db.db,
+        { accounts: ['account-a'], staffId: 'owner-1', query: '', unreadOnly: false, status: 'unread' },
+        { limit: 20, beforeUnread: null, unreadFirst: false, ...legacyCursor },
+      );
+      expect(page2.map((row) => row.threadId)).toEqual(['mail-mid']);
+    }
+
+    // 期間絞り込み（from / to）も同じ活動時刻（11:00Z）を見る
+    const inRange = storeEmailFilter({
+      statuses: emailStatuses('unread'),
+      matchUnassigned: true,
+      from: '2026-09-13T10:45:00.000Z',
+      to: '2026-09-13T11:15:00.000Z',
+    });
+    const matchedIds = db.raw
+      .prepare(`SELECT t.id ${inRange.sql}`)
+      .all('owner-1', 'account-a', ...inRange.binds) as Array<{ id: string }>;
+    expect(matchedIds.map((row) => row.id)).toEqual(['mail-mixed']);
+
+    // 単一スレッドでの一覧表示時刻と最古未返信時刻が完全一致する
+    db.raw.prepare("UPDATE account_email_threads SET status = 'resolved' WHERE id = 'mail-mid'").run();
+    const singleRows = await storeEmailInboxList(
+      db.db,
+      { accounts: ['account-a'], staffId: 'owner-1', query: '', unreadOnly: false, status: 'unread' },
+      { limit: 20, beforeUnread: null, unreadFirst: false },
+    );
+    const oldest = await fetchOldest({ channel: 'email', lineAccountId: 'account-a' });
+    expect(inboxTime(singleRows[0]!.lastMessageAt)).toBe(inboxTime(oldest.body.data?.lastMessageAt));
+    expect(singleRows[0]!.lastMessageContent).toBe(oldest.body.data?.lastMessageContent);
+  });
+
+  test('LINE・メール・Instagramの3経路すべてで混在時刻データの一覧と最古未返信および旧形式の続きの印が一致する', async () => {
+    // 1. LINE: T+Z (10:00Z) の後に 空白JST 20:20 (11:20Z) が到着し、既読位置が 10:30Z
+    seedLine('line-mixed', { ageMs: 2 * 3600_000, content: 'LINE旧10時Z' });
+    db.raw
+      .prepare(
+        `INSERT INTO messages_log(id, friend_id, line_account_id, direction, message_type, content, created_at)
+         VALUES ('msg-line-mixed-2', 'line-mixed', 'account-a', 'incoming', 'text', 'LINE新20時20分JST', '2026-09-13 20:20:00')`,
+      )
+      .run();
+    db.raw
+      .prepare(
+        `INSERT INTO inbox_staff_reads(staff_id, channel, conversation_id, last_read_at, updated_at)
+         VALUES ('owner-1', 'line', 'line-mixed', '2026-09-13T10:30:00.000Z', '2026-09-13T10:30:00.000Z')`,
+      )
+      .run();
+
+    // 2. メール: T+Z (10:00Z) の後に 空白JST 20:10 (11:10Z) が到着
+    seedStoreEmail('email-mixed', { ageMs: 2 * 3600_000, body: 'メール旧10時Z' });
+    db.raw
+      .prepare(
+        `INSERT INTO account_email_messages(id, thread_id, dedup_key, direction, subject, body_text, created_at)
+         VALUES ('em-mixed-2', 'email-mixed', 'dedup-mixed-2', 'incoming', '件名', 'メール新20時10分JST', '2026-09-13 20:10:00')`,
+      )
+      .run();
+
+    // 3. Instagram: T区切りJST 19:10 (10:10Z) の後に 空白JST 19:50 (10:50Z) が到着
+    seedInstagram('ig-mixed', { ageMs: 2 * 3600_000, content: 'IG旧10時Z' });
+    db.raw
+      .prepare(
+        `INSERT INTO instagram_messages
+         (id, line_account_id, instagram_id, sender_id, recipient_id, content, attachments_json, received_at, created_at)
+         VALUES ('igm-mixed-2', 'account-a', 'ig-biz-1', 'ig-mixed', 'ig-biz-1', 'IG新19時50分JST', '[]', '2026-09-13 19:50:00', '2026-09-13 19:50:00')`,
+      )
+      .run();
+
+    const fetchList = async (params: Record<string, string>) => {
+      const res = await app().request(`/api/chats?${new URLSearchParams(params)}`, {}, { DB: db.db });
+      expect(res.status).toBe(200);
+      return (await res.json()) as {
+        data: Array<{
+          id: string;
+          lastMessageAt: string | null;
+          lastMessageContent: string | null;
+          isUnread: boolean;
+        }>;
+        nextCursor?: Record<string, string> | null;
+      };
+    };
+
+    // 経路別に一覧（GET /api/chats）と最古未返信（GET /api/chats/oldest-unanswered）が同じ値になる
+    const lineDefaultList = await fetchList({ lineAccountId: 'account-a', quickFilter: 'reply' });
+    const lineChannelList = await fetchList({ lineAccountId: 'account-a', channel: 'line', quickFilter: 'reply' });
+    const lineOldest = await fetchOldest({ lineAccountId: 'account-a', channel: 'line' });
+    for (const listRow of [lineDefaultList.data[0]!, lineChannelList.data[0]!]) {
+      expect(listRow.id).toBe(lineOldest.body.data?.id);
+      expect(inboxTime(listRow.lastMessageAt)).toBe(inboxTime(lineOldest.body.data?.lastMessageAt));
+      expect(listRow.lastMessageContent).toBe('LINE新20時20分JST');
+      expect(listRow.lastMessageContent).toBe(lineOldest.body.data?.lastMessageContent);
+      expect(listRow.isUnread).toBe(true);
+      expect(listRow.isUnread).toBe(lineOldest.body.data?.isUnread);
+    }
+
+    const emailList = await fetchList({ lineAccountId: 'account-a', channel: 'email', quickFilter: 'reply' });
+    const emailOldest = await fetchOldest({ lineAccountId: 'account-a', channel: 'email' });
+    expect(emailList.data[0]!.id).toBe(emailOldest.body.data?.id);
+    expect(inboxTime(emailList.data[0]!.lastMessageAt)).toBe(inboxTime(emailOldest.body.data?.lastMessageAt));
+    expect(emailList.data[0]!.lastMessageContent).toBe('メール新20時10分JST');
+    expect(emailList.data[0]!.lastMessageContent).toBe(emailOldest.body.data?.lastMessageContent);
+
+    const igList = await fetchList({ lineAccountId: 'account-a', channel: 'instagram', quickFilter: 'reply' });
+    const igOldest = await fetchOldest({ lineAccountId: 'account-a', channel: 'instagram' });
+    expect(igList.data[0]!.id).toBe(igOldest.body.data?.id);
+    expect(inboxTime(igList.data[0]!.lastMessageAt)).toBe(inboxTime(igOldest.body.data?.lastMessageAt));
+    expect(igList.data[0]!.lastMessageContent).toBe('IG新19時50分JST');
+    expect(igList.data[0]!.lastMessageContent).toBe(igOldest.body.data?.lastMessageContent);
+
+    // 全体横断: 新しい順は LINE (11:20Z) -> メール (11:10Z) -> Instagram (10:50Z)、最古未返信は末尾の Instagram
+    const allList = await fetchList({ lineAccountId: 'account-a', channel: 'all', sort: 'latest', quickFilter: 'reply' });
+    const allOldest = await fetchOldest({ lineAccountId: 'account-a', channel: 'all' });
+    expect(allList.data.map((row) => row.id)).toEqual([
+      lineOldest.body.data?.id,
+      emailOldest.body.data?.id,
+      igOldest.body.data?.id,
+    ]);
+    expect(allList.data.at(-1)?.id).toBe(allOldest.body.data?.id);
+    expect(inboxTime(allList.data.at(-1)?.lastMessageAt)).toBe(inboxTime(allOldest.body.data?.lastMessageAt));
+
+    // 旧形式の続きの印（空白区切りJST・beforeUnread無し・Instagram直接カーソル）でも壊れず次ページを引ける
+    seedLine('line-older', { ageMs: 3 * 3600_000, content: 'LINE3時間前' });
+    const lineAfterLegacyCursor = await fetchList({
+      lineAccountId: 'account-a',
+      beforeAt: '2026-09-13 20:20:00',
+      beforeId: 'line-mixed',
+    });
+    expect(lineAfterLegacyCursor.data.map((row) => row.id)).toEqual(['line-older']);
+
+    seedInstagram('ig-older', { ageMs: 3 * 3600_000, content: 'IG3時間前' });
+    const igAfterJstCursor = await instagramInboxList(db.db, {
+      accounts: ['account-a'],
+      staffId: 'owner-1',
+      query: '',
+      unreadOnly: false,
+      beforeAt: '2026-09-13 19:50:00',
+      beforeId: String(igList.data[0]!.id),
+      beforeUnread: null,
+      unreadFirst: false,
+      limit: 10,
+    });
+    expect(igAfterJstCursor).toHaveLength(1);
+    expect(igAfterJstCursor[0]?.lastMessageContent).toBe('IG3時間前');
+  });
+
+  test('10,000会話でもメール・LINE・Instagramの一覧と最古未返信が実テーブル全件走査なしで高速に応答する', async () => {
+    const seed10k = db.raw.transaction(() => {
+      db.raw
+        .prepare(
+          `INSERT OR IGNORE INTO account_email_connections
+           (id, account_id, address, mailbox, status, created_at)
+           VALUES ('conn-account-a', 'account-a', 'forward-a@inbox.example.test', 'account-a@example.test', 'connected', '2026-09-01T00:00:00.000Z')`,
+        )
+        .run();
+      db.raw
+        .prepare(
+          `INSERT OR IGNORE INTO instagram_connections
+           (line_account_id, page_id, instagram_id, page_name, username, page_token_encrypted, user_token_encrypted, scopes, expires_at, refreshed_at, connected_by)
+           VALUES ('account-a', 'page-account-a', 'ig-biz-1', '見本店舗', 'sample_shop', 'enc-page', 'enc-user', 'instagram_business_basic,instagram_business_manage_messages', '2027-01-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z', 'owner-1')`,
+        )
+        .run();
+      const insMailT = db.raw.prepare(
+        `INSERT INTO account_email_threads (id, connection_id, customer_email, customer_name, subject, status, revision, last_message_at)
+         VALUES (?, 'conn-account-a', ?, ?, '件名', ?, 1, ?)`,
+      );
+      const insMailM = db.raw.prepare(
+        `INSERT INTO account_email_messages (id, thread_id, dedup_key, direction, subject, body_text, created_at)
+         VALUES (?, ?, ?, 'incoming', '件名', 'メール本文', ?)`,
+      );
+      const updMailStatus = db.raw.prepare('UPDATE account_email_threads SET status = ? WHERE id = ?');
+      const insFriend = db.raw.prepare(
+        'INSERT INTO friends(id, line_user_id, display_name, line_account_id) VALUES (?, ?, ?, ?)',
+      );
+      const insChat = db.raw.prepare(
+        `INSERT INTO chats(id, friend_id, operator_id, status, last_message_at, created_at, updated_at)
+         VALUES (?, ?, NULL, ?, ?, ?, ?)`,
+      );
+      const insMsg = db.raw.prepare(
+        `INSERT INTO messages_log(id, friend_id, line_account_id, direction, message_type, content, created_at)
+         VALUES (?, ?, 'account-a', 'incoming', 'text', 'LINE本文', ?)`,
+      );
+      const insIg = db.raw.prepare(
+        `INSERT INTO instagram_messages(id, line_account_id, instagram_id, sender_id, recipient_id, content, attachments_json, received_at, created_at)
+         VALUES (?, 'account-a', 'ig-biz-1', ?, 'ig-biz-1', 'IG本文', '[]', ?, ?)`,
+      );
+      for (let i = 0; i < 10_000; i += 1) {
+        const ts = new Date(NOW - (i + 1) * 1000).toISOString();
+        const st = i % 5 === 0 ? 'unread' : 'resolved';
+        insMailT.run(`mt-${i}`, `c${i}@customer.test`, `顧客${i}`, st, ts);
+        insMailM.run(`mm-${i}`, `mt-${i}`, `dk-${i}`, ts);
+        if (st !== 'unread') updMailStatus.run(st, `mt-${i}`);
+        insFriend.run(`fr-${i}`, `U-${i}`, `友だち${i}`, 'account-a');
+        insChat.run(`ch-${i}`, `fr-${i}`, st, ts, ts, ts);
+        insMsg.run(`ml-${i}`, `fr-${i}`, ts);
+        insIg.run(`igm-${i}`, `igu-${i}`, ts, ts);
+      }
+    });
+    seed10k();
+
+    const tMailList = performance.now();
+    const mailRows = await storeEmailInboxList(
+      db.db,
+      { accounts: ['account-a'], staffId: 'owner-1', query: '', unreadOnly: false },
+      { beforeUnread: null, unreadFirst: true, limit: 50 },
+    );
+    const mailListMs = performance.now() - tMailList;
+
+    const tMailOldest = performance.now();
+    const mailOldest = await oldestStoreEmailUnanswered(db.db, {
+      accounts: ['account-a'],
+      staffId: 'owner-1',
+      query: '',
+      unreadOnly: false,
+    });
+    const mailOldestMs = performance.now() - tMailOldest;
+
+    const tLineList = performance.now();
+    const lineRes = await app().request('/api/chats?lineAccountId=account-a&limit=50', {}, { DB: db.db });
+    const lineListMs = performance.now() - tLineList;
+
+    const tLineOldest = performance.now();
+    const lineBuilt = buildOldestLineUnansweredQuery({
+      staffId: 'owner-1',
+      lineAccountId: 'account-a',
+      allowedAccountIds: ['account-a'],
+      canSeeUnassigned: false,
+    })!;
+    const lineOldestRow = db.raw.prepare(lineBuilt.sql).get(...lineBuilt.bindings) as { id: string } | undefined;
+    const lineOldestMs = performance.now() - tLineOldest;
+
+    const tIgList = performance.now();
+    const igRows = await instagramInboxList(db.db, {
+      accounts: ['account-a'],
+      staffId: 'owner-1',
+      query: '',
+      unreadOnly: false,
+      beforeUnread: null,
+      unreadFirst: true,
+      limit: 50,
+    });
+    const igListMs = performance.now() - tIgList;
+
+    const tIgOldest = performance.now();
+    const igOldest = await oldestInstagramUnanswered(db.db, {
+      accounts: ['account-a'],
+      staffId: 'owner-1',
+      query: '',
+      unreadOnly: false,
+    });
+    const igOldestMs = performance.now() - tIgOldest;
+
+    expect(mailRows).toHaveLength(50);
+    expect(mailOldest?.threadId).toBe('mt-9995');
+    expect(lineRes.status).toBe(200);
+    expect(lineOldestRow?.id).toBe('fr-9995');
+    expect(igRows).toHaveLength(50);
+    expect(igOldest?.friendId).toBe('igu-9999');
+
+    // メール一覧・メール最古未返信ともにEXPLAIN QUERY PLANで実テーブル全件走査が0件であることを確かめる
+    const mailPlans: string[][] = [];
+    const origPrepare = db.db.prepare.bind(db.db);
+    db.db.prepare = ((sql: string) => ({
+      ...origPrepare(sql),
+      bind: (...args: unknown[]) => {
+        if (sql.includes('account_email_threads')) {
+          const eqp = db.raw
+            .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+            .all(...(args as never[])) as Array<{ detail: string }>;
+          mailPlans.push(eqp.map((row) => row.detail));
+        }
+        return origPrepare(sql).bind(...args);
+      },
+    })) as typeof db.db.prepare;
+    try {
+      await storeEmailInboxList(
+        db.db,
+        { accounts: ['account-a'], staffId: 'owner-1', query: '', unreadOnly: false },
+        { beforeUnread: null, unreadFirst: true, limit: 50 },
+      );
+      await oldestStoreEmailUnanswered(db.db, {
+        accounts: ['account-a'],
+        staffId: 'owner-1',
+        query: '',
+        unreadOnly: false,
+      });
+    } finally {
+      db.db.prepare = origPrepare;
+    }
+    expect(mailPlans.length).toBeGreaterThanOrEqual(2);
+    for (const details of mailPlans) {
+      const realTableScans = details.filter(
+        (d) => /^SCAN\b/.test(d) && !/^SCAN (base|ranked|json_each)\b/.test(d),
+      );
+      expect(realTableScans).toEqual([]);
+    }
+
+    expect(mailListMs).toBeLessThan(1500);
+    expect(mailOldestMs).toBeLessThan(1500);
+    expect(lineListMs).toBeLessThan(1500);
+    expect(lineOldestMs).toBeLessThan(1500);
+    expect(igListMs).toBeLessThan(1500);
+    expect(igOldestMs).toBeLessThan(1500);
+  }, 20_000);
 });

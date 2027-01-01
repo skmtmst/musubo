@@ -8,7 +8,7 @@ import { getVisibleLineAccountScope } from './account-access.js';
 import { pullInstagramDmsForAccount } from './instagram-dm-pull.js';
 import { instagramInboxList, instagramInboxCounts, oldestInstagramUnanswered } from './instagram-inbox-list.js';
 import { instagramConfig } from './instagram.js';
-import { storeEmailFilter, emailStatuses, lastIncomingAt, newest, newestAt, unread } from './account-email-filter.js';
+import { storeEmailFilter, emailStatuses, emailActivityAt, lastIncomingAt, newest, unread } from './account-email-filter.js';
 import { plainNumbers, pullOpenedStoreMail, REPLY_COLUMNS, replyState, type ReplyRow } from '../features/store-mail/index.js';
 
 /** オフセットの無い既存のDB時刻はJST。経路が違っても同じ時刻の値で比較する。 */
@@ -82,16 +82,30 @@ function emailFilter(filters: Filters, quickFilter?: string) {
 
 export async function storeEmailInboxList(db: Env['Bindings']['DB'], filters: Filters, paging: Paging): Promise<Item[]> {
   const filter = emailFilter(filters, paging.quickFilter);
-  const cursorAt = paging.beforeAt ? new Date(inboxTime(paging.beforeAt)).toISOString() : null;
+  const parsedBeforeAt = paging.beforeAt ? inboxTime(paging.beforeAt) : Number.NaN;
+  const cursorAt = Number.isFinite(parsedBeforeAt) ? new Date(parsedBeforeAt).toISOString() : null;
   const cursor = cursorAt && paging.beforeId
-    ? ` AND ${paging.unreadFirst && paging.beforeUnread !== null ? `(${unread} < ? OR (${unread} = ? AND (` : '('}${followTimeSql('t.last_message_at')} < julianday(?) OR (${followTimeSql('t.last_message_at')} = julianday(?) AND 'email:'||t.id < ?))${paging.unreadFirst && paging.beforeUnread !== null ? '))' : ''}` : '';
-  const cursorBinds = cursorAt && paging.beforeId ? [...(paging.unreadFirst && paging.beforeUnread !== null ? [paging.beforeUnread, paging.beforeUnread] : []), cursorAt,cursorAt,paging.beforeId] : [];
+    ? ` AND ${paging.unreadFirst && paging.beforeUnread !== null ? `(is_unread < ? OR (is_unread = ? AND (` : '('}activity_time < julianday(?) OR (activity_time = julianday(?) AND 'email:'||thread_id < ?))${paging.unreadFirst && paging.beforeUnread !== null ? '))' : ''}` : '';
+  const cursorBinds = cursorAt && paging.beforeId ? [...(paging.unreadFirst && paging.beforeUnread !== null ? [paging.beforeUnread, paging.beforeUnread] : []), cursorAt, cursorAt, paging.beforeId] : [];
   const pages = await Promise.all(filters.accounts.map(async account => {
-    const result = await db.prepare(`SELECT 'email:'||t.id AS id,t.id AS threadId,c.account_id AS lineAccountId,c.id AS connectionId,
-      COALESCE(NULLIF(t.customer_name,''),t.customer_email) AS friendName,t.status,t.revision,t.last_message_at AS lastMessageAt,
-      ${unread} AS isUnread,(SELECT substr(body_text,1,200) FROM account_email_messages WHERE id=${newest}) AS lastMessageContent,
+    const result = await db.prepare(`WITH base AS MATERIALIZED (
+      SELECT t.id AS thread_id,${emailActivityAt} AS activity_at,${unread} AS is_unread
+      ${filter.sql}
+    ), ranked AS MATERIALIZED (
+      SELECT thread_id,activity_at,is_unread,${followTimeSql('activity_at')} AS activity_time
+      FROM base
+      WHERE 1=1${cursor}
+      ORDER BY ${paging.unreadFirst ? 'is_unread DESC,' : ''}activity_time DESC,thread_id DESC LIMIT ?
+    )
+    SELECT 'email:'||t.id AS id,t.id AS threadId,c.account_id AS lineAccountId,c.id AS connectionId,
+      COALESCE(NULLIF(t.customer_name,''),t.customer_email) AS friendName,t.status,t.revision,
+      ranked.activity_at AS lastActivityAt,ranked.activity_at AS lastMessageAt,
+      ranked.is_unread AS isUnread,(SELECT substr(body_text,1,200) FROM account_email_messages WHERE id=${newest}) AS lastMessageContent,
       (SELECT direction FROM account_email_messages WHERE id=${newest}) AS lastMessageDirection,${REPLY_COLUMNS}
-      ${filter.sql}${cursor} ORDER BY ${paging.unreadFirst ? `${unread} DESC,` : ''}${followTimeSql('t.last_message_at')} DESC,t.id DESC LIMIT ?`)
+      FROM ranked
+      JOIN account_email_threads t ON t.id=ranked.thread_id
+      JOIN account_email_connections c ON c.id=t.connection_id
+      ORDER BY ${paging.unreadFirst ? 'ranked.is_unread DESC,' : ''}ranked.activity_time DESC,t.id DESC`)
       .bind(filters.staffId,account,...filter.binds,...cursorBinds,paging.limit).all<Record<string,unknown>>();
     return result.results.map(mapStoreEmailRow);
   }));
@@ -101,23 +115,26 @@ export async function storeEmailInboxList(db: Env['Bindings']['DB'], filters: Fi
 export async function oldestStoreEmailUnanswered(db: Env['Bindings']['DB'], filters: Filters): Promise<Item | null> {
   if (!filters.accounts.length) return null;
   const filter = emailFilter({ ...filters, status: 'unread' }, 'reply');
-  const activityAt = `COALESCE(${newestAt},t.last_message_at)`;
   const candidates = await Promise.all(filters.accounts.map(async account => {
-    const oldest = await db.prepare(`SELECT t.id AS thread_id
-      ${filter.sql} AND ${activityAt} IS NOT NULL AND ${followTimeSql(activityAt)} IS NOT NULL
-      ORDER BY ${followTimeSql(activityAt)} ASC,t.id ASC LIMIT 1`)
-      .bind(filters.staffId, account, ...filter.binds).first<{ thread_id: string }>();
+    const oldest = await db.prepare(`WITH base AS MATERIALIZED (
+      SELECT t.id AS thread_id,${emailActivityAt} AS activity_at
+      ${filter.sql}
+    )
+    SELECT thread_id,activity_at FROM base
+      WHERE activity_at IS NOT NULL AND ${followTimeSql('activity_at')} IS NOT NULL
+      ORDER BY ${followTimeSql('activity_at')} ASC,thread_id ASC LIMIT 1`)
+      .bind(filters.staffId, account, ...filter.binds).first<{ thread_id: string; activity_at: string }>();
     if (!oldest) return null;
     const row = await db.prepare(`SELECT 'email:'||t.id AS id,t.id AS threadId,c.account_id AS lineAccountId,c.id AS connectionId,
       COALESCE(NULLIF(t.customer_name,''),t.customer_email) AS friendName,t.status,t.revision,
-      ${activityAt} AS lastActivityAt,${activityAt} AS lastMessageAt,
+      ? AS lastActivityAt,? AS lastMessageAt,
       ${unread} AS isUnread,(SELECT substr(body_text,1,200) FROM account_email_messages WHERE id=${newest}) AS lastMessageContent,
       (SELECT direction FROM account_email_messages WHERE id=${newest}) AS lastMessageDirection,${REPLY_COLUMNS}
       FROM account_email_threads t
       JOIN account_email_connections c ON c.id=t.connection_id
       LEFT JOIN account_email_reads r ON r.thread_id=t.id AND r.staff_id=?
       WHERE t.id=? AND c.account_id=? AND c.status='connected'`)
-      .bind(filters.staffId, oldest.thread_id, account).first<Record<string, unknown>>();
+      .bind(oldest.activity_at, oldest.activity_at, filters.staffId, oldest.thread_id, account).first<Record<string, unknown>>();
     return row ? mapStoreEmailRow(row) : null;
   }));
   return pickOldestInboxItem(candidates);

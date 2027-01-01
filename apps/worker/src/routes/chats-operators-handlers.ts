@@ -128,7 +128,7 @@ export const get__api_chats_quick_counts_6 = async (c: Context<Env, "/api/chats/
             ON reads.channel = 'line' AND reads.conversation_id = f.id AND reads.staff_id = ?
           WHERE incoming.friend_id = f.id AND incoming.direction = 'incoming'
             AND (incoming.delivery_type IS NULL OR incoming.delivery_type != 'test')
-            AND (reads.last_read_at IS NULL OR incoming.created_at > reads.last_read_at)
+            AND (reads.last_read_at IS NULL OR ${followTimeSql('reads.last_read_at')} IS NULL OR ${followTimeSql('incoming.created_at')} > ${followTimeSql('reads.last_read_at')})
         )`);
         conditionBindings.push(staff.id);
       }

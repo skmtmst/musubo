@@ -114,11 +114,12 @@ export async function instagramInboxList(db: Database, options: Filters & {
   if (options.unreadOnly) predicates.push('unread=1');
   if (options.replyOnly) predicates.push('needs_reply=1');
   if (options.beforeAt && options.beforeId) {
+    const cursorTimeSql = `(SELECT ${followTimeSql('boundary.value')} FROM (SELECT ? AS value) boundary)`;
     if (options.unreadFirst && options.beforeUnread !== null) {
-      predicates.push(`(unread,${followTimeSql('received_at')},id) < (?,julianday(?),?)`);
+      predicates.push(`(unread,${followTimeSql('received_at')},id) < (?,${cursorTimeSql},?)`);
       bindings.push(options.beforeUnread);
     } else {
-      predicates.push(`(${followTimeSql('received_at')},id) < (julianday(?),?)`);
+      predicates.push(`(${followTimeSql('received_at')},id) < (${cursorTimeSql},?)`);
     }
     bindings.push(options.beforeAt, options.beforeId);
   }
