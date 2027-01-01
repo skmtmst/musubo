@@ -1,4 +1,4 @@
-> 文書：inflow-links のコード案内｜区分：今の説明｜最終確認：2026-10-20（日本時間）
+> 文書：inflow-links のコード案内｜区分：今の説明｜最終確認：2027-01-01（日本時間）
 
 # 流入と計測の一覧（V8）の動き：コードの入口
 
@@ -36,6 +36,7 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 - [detail-friends.test.tsx](detail-friends.test.tsx)
 - [detail-menu-state.test.tsx](detail-menu-state.test.tsx)
 - [genre-dialog.test.tsx](genre-dialog.test.tsx)
+- [list-ad-count.test.tsx](list-ad-count.test.tsx)
 - [list.test.tsx](list.test.tsx)
 - [new/create.test.tsx](new/create.test.tsx)
 - [poster-dialog.test.tsx](poster-dialog.test.tsx)

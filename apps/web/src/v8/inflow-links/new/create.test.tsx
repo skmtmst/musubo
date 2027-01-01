@@ -207,7 +207,7 @@ describe('V8 友だち追加URLを作る', () => {
     await flush()
     const dialog = screen.getByRole('dialog', { name: '違いを比べる' })
     const rows = Array.from(dialog.querySelectorAll('tbody th')).map((cell) => cell.textContent)
-    expect(rows).toEqual(['フォルダ', '友だちになったら'])
+    expect(rows).toEqual(['フォルダ', 'この入口から来た人に届くもの'])
     expect(dialog.textContent).toContain('タグ「VIP」')
     fireEvent.click(within(dialog).getByRole('button', { name: /最新を取り込んで直す/ }))
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)) })

@@ -206,8 +206,11 @@ describe('友だち追加URLの作成・競合(実React)', () => {
     await click(byExactText('button', '最新を読み込んで続ける'))
     await setValue(byId('ir-ref'), 'summer-ig-2')
     await click(byExactText('button', '発行して URL を受け取る'))
+    // 取り込んだ設定は共通も止めていて何も届かないので、確かめてから発行する。
+    expect(api.create).toHaveBeenCalledTimes(1)
+    await click(byExactText('button', 'それでも発行する'))
 
-    expect(api.create).toHaveBeenLastCalledWith(expect.objectContaining({ refCode: 'summer-ig-2', name: '夏のInstagram投稿', redirectUrl: null }))
+    expect(api.create).toHaveBeenLastCalledWith(expect.objectContaining({ refCode: 'summer-ig-2', name: '夏のInstagram投稿', redirectUrl: null, runAccountFriendAddScenarios: false }))
   })
 
   it('vWJEm: 文字を変えると競合が閉じて発行に戻る', async () => {

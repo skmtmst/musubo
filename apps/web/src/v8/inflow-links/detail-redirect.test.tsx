@@ -34,6 +34,7 @@ beforeEach(() => {
     const { pathname } = new URL(input instanceof Request ? input.url : String(input), 'http://worker.test')
     if (pathname === '/api/staff/me') return json({ id: 'me', role: fx.role === 'viewer' ? 'staff' : fx.role, readOnly: fx.role === 'viewer', roleBundle: fx.role === 'viewer' ? 'view_only' : undefined, permissionKeys: [], permissionViewKeys: ['/inflow-links'] })
     if (pathname === '/api/entry-routes') return json(fx.routes)
+    if (pathname === '/api/friend-add-rules') return json({ items: [], nextCursor: null, total: 0, options: { routes: [], scenarios: [], tags: [], folders: [] } })
     if (pathname.endsWith('/funnel')) return json({ click_count: 0, friend_add_count: 0, form_submission_count: 0, cv_count: 0 })
     const one = fx.routes.find(item => pathname === `/api/entry-routes/${item.id}`)
     if (one) return json(one)

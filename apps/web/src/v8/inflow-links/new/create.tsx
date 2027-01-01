@@ -4,6 +4,8 @@ import { missingInputsReason } from '@/lib/required-input-reason'
 import { contentExcerpt } from '@/lib/broadcast-summary'
 
 import RouteNameField from '../name-field'
+import Checkbox from '@/components/shared/checkbox'
+import { ENTRY_DELIVERY_TITLE, NOTHING_DELIVERED_MESSAGE, RUN_COMMON_LABEL, RUN_COMMON_NOTE, deliversNothing } from '../route-form'
 
 import { PreviewFirst } from '@/components/templates/preview-first'
 import FolderSelect from '@/components/shared/folder-select'
@@ -106,6 +108,7 @@ function sameRoute(route: EntryRoute, sent: CreateEntryRouteInput, accountId: st
     && same(route.introTemplateId, sent.introTemplateId)
     && same(route.poolId, sent.poolId)
     && same(route.redirectUrl, sent.redirectUrl)
+    && (route.runAccountFriendAddScenarios ?? true) === (sent.runAccountFriendAddScenarios ?? true)
     && route.isActive === (sent.isActive ?? true)
     && Boolean(route.couponEnabled) === Boolean(sent.couponEnabled)
     && (!sent.couponEnabled || (same(route.couponAssetId, sent.couponAssetId) && same(route.couponAudience, sent.couponAudience)))
@@ -163,6 +166,8 @@ function InflowCreate() {
   const [introTemplateId, setIntroTemplateId] = useState('')
   const [coupon, setCoupon] = useState<CouponSettingsValue>({ couponEnabled: false, couponAssetId: null, couponAudience: 'new_friends' })
   const [couponOptions, setCouponOptions] = useState<BroadcastMessageAsset[]>([])
+  const [runsCommon, setRunsCommon] = useState(true)
+  const [warning, setWarning] = useState(false)
   const [poolId, setPoolId] = useState('')
   const [isActive, setIsActive] = useState(true)
   const [tags, setTags] = useState<Tag[]>([])
@@ -245,7 +250,7 @@ function InflowCreate() {
 
   const dirty = Boolean(
     (name && name !== initialName) || genre || newGenre || (refTouched && refCode && refCode !== initialRef)
-    || coupon.couponEnabled || coupon.couponAssetId || tagId || scenarioId || introTemplateId || poolId || !isActive,
+    || coupon.couponEnabled || coupon.couponAssetId || tagId || scenarioId || introTemplateId || poolId || !isActive || !runsCommon,
   )
   const { leaveTarget, confirmLeave, cancelLeave, disarm } = useUnsavedGuard({ dirty, busy: saving })
 
@@ -275,8 +280,10 @@ function InflowCreate() {
   const publishingRef = useRef(false)
   const refOwners = useRef(new Map<string, 'unknown' | 'foreign'>())
   const everUnknown = useRef(new Set<string>())
-  const doSave = async (): Promise<void> => {
+  const doSave = async (confirmed = false): Promise<void> => {
     if (publishingRef.current || published) return
+    if (!confirmed && validateFields() && deliversNothing({ runAccountFriendAddScenarios: runsCommon, scenarioId, introTemplateId, couponEnabled: coupon.couponEnabled })) { setWarning(true); return }
+    setWarning(false)
     publishingRef.current = true
     try { await publishOnce() } finally { publishingRef.current = false; if (saveScope.current.active) setSaving(false) }
   }
@@ -327,6 +334,7 @@ function InflowCreate() {
       redirectUrl: null,
       isActive,
       lineAccountId: selectedAccountId,
+      ...(runsCommon ? {} : { runAccountFriendAddScenarios: false }),
       ...coupon,
     }
     if (refOwners.current.get(ref) === 'unknown') {
@@ -432,6 +440,7 @@ function InflowCreate() {
     setIntroTemplateId(conflict.introTemplateId && templates.some((template) => template.id === conflict.introTemplateId) ? conflict.introTemplateId : '')
     setPoolId(conflict.poolId && pools.some((pool) => pool.id === conflict.poolId) ? conflict.poolId : '')
     setIsActive(conflict.isActive)
+    setRunsCommon(conflict.runAccountFriendAddScenarios ?? true)
     setCoupon({ couponEnabled: conflict.couponEnabled ?? false, couponAssetId: conflict.couponAssetId ?? null, couponAudience: conflict.couponAudience ?? 'new_friends' })
     setShowCompare(false)
     setSaveError(null)
@@ -462,7 +471,7 @@ function InflowCreate() {
     { label: '名前', mine: name.trim() || '（未設定）', saved: conflict.name },
     { label: 'フォルダ', mine: genre === '__new' ? newGenre.trim() || '（未設定）' : genre || '（未設定）', saved: conflict.genre ?? '（未設定）' },
     {
-      label: '友だちになったら',
+      label: ENTRY_DELIVERY_TITLE,
       mine: afterAdd(tagName, introTemplate?.name ?? null, scenarioName),
       saved: afterAdd(
         conflict.tagId ? resolveCandidate(conflict.tagId, tagNames, '') : null,
@@ -470,6 +479,7 @@ function InflowCreate() {
         conflict.scenarioId ? resolveCandidate(conflict.scenarioId, scenarioNames, '') : null,
       ),
     },
+    { label: RUN_COMMON_LABEL, mine: runsCommon ? 'する' : 'しない', saved: conflict.runAccountFriendAddScenarios === false ? 'しない' : 'する' },
     { label: '行き先 URL', mine: '（未設定）', saved: conflict.redirectUrl ?? '（未設定）' },
     {
       label: '追加先',
@@ -595,28 +605,32 @@ function InflowCreate() {
         ) : null}
       </Card>
 
-      <Card variant="form" gap="normal" aria-label="クーポン QR">
-        <CouponSettings error={fieldErrors['route-coupon']} accountId={selectedAccountId} value={coupon} onChange={next => { setCoupon(next); setFieldErrors(previous => ({ ...previous, 'route-coupon': '' })) }} onOptionsLoaded={setCouponOptions} disabled={saving} />
-      </Card>
-
       <Card variant="form" gap="normal" aria-labelledby="ir-new-after">
-        <CardHeader size="stacked" titleId="ir-new-after" title={<>友だちになったときにすること</>} meta={<>何も決めないと「動きが未設定」になり、数えるだけになります</>} />
+        <CardHeader size="stacked" titleId="ir-new-after" title={ENTRY_DELIVERY_TITLE} meta="名前とフォルダだけでも発行できます。届くものは、あとから詳細で足せます" />
             <SaveErrorField names={["tagId","tag_id"]}><ActionList<{ kind: string;
               id: string }>
               value={[
           ...(tagId ? [{ kind: 'tag', id: tagId }] : []), ...(introTemplateId ? [{ kind: 'template', id: introTemplateId }] : []), ...(scenarioId ? [{ kind: 'scenario', id: scenarioId }] : []),
-        ]} idOf={action => action.kind} kindOf={action => action.kind === 'tag' ? 'タグを付ける' : action.kind === 'template' ? 'メッセージを送る' : 'シナリオ配信を始める'} titleOf={action => (action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios).find(item => item.id === action.id)?.name ?? (action.id ? missingTitle(kindStatus[action.kind as 'tag' | 'template' | 'scenario']) : '未設定')}
+        ]} idOf={action => action.kind} kindOf={action => action.kind === 'tag' ? '付けるタグ' : action.kind === 'template' ? '最初のメッセージ' : '始めるシナリオ'} titleOf={action => (action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios).find(item => item.id === action.id)?.name ?? (action.id ? missingTitle(kindStatus[action.kind as 'tag' | 'template' | 'scenario']) : '未設定')}
               onChange={next => { setTagId(next.find(action => action.kind === 'tag')?.id ?? ''); setIntroTemplateId(next.find(action => action.kind === 'template')?.id ?? ''); setScenarioId(next.find(action => action.kind === 'scenario')?.id ?? '') }}
           choices={([
-                { id: 'tag' as const, label: 'タグを付ける', items: tags, selected: tagId },
-            { id: 'template' as const, label: 'メッセージを送る', items: templates, selected: introTemplateId },
-            { id: 'scenario' as const, label: 'シナリオ配信を始める', items: scenarios, selected: scenarioId },
+                { id: 'tag' as const, label: '付けるタグ', items: tags, selected: tagId },
+            { id: 'template' as const, label: '最初のメッセージ', items: templates, selected: introTemplateId },
+            { id: 'scenario' as const, label: '始めるシナリオ', items: scenarios, selected: scenarioId },
           ]).filter(kind => !kind.selected).map(kind => ({ id: kind.id, label: kind.label, make: () =>({ kind: kind.id, id: '' }),
-          picker:{ title: `${kind.label}対象を選ぶ`, kind: kind.id, accountId: selectedAccountId, items: kind.items, apply:(action, ids) =>({ ...action, id: ids[0] }) }}))}
+          picker:{ title: `${kind.label}を選ぶ`, kind: kind.id, accountId: selectedAccountId, items: kind.items, apply:(action, ids) =>({ ...action, id: ids[0] }) }}))}
           reorderable={false}
           renderEditor={(action, update) => <EntityKindPickerField kind={action.kind as 'tag' | 'template' | 'scenario'} label="操作の対象" accountId={selectedAccountId} value={action.id} options={action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios} candidatesStatus={kindStatus[action.kind as 'tag' | 'template' | 'scenario']} onRetryCandidates={() => setCandidatesRetry(value => value + 1)} onChange={id => update({ ...action, id })}
             />}
             /></SaveErrorField>
+        <SaveErrorField names={['runAccountFriendAddScenarios', 'run_account_friend_add_scenarios']}><Checkbox checked={runsCommon} disabled={saving}
+          onCheckedChange={(checked) => { setRunsCommon(checked); setWarning(false) }} description={RUN_COMMON_NOTE}>{RUN_COMMON_LABEL}</Checkbox></SaveErrorField>
+        {warning ? <Notice tone="warn" message={NOTHING_DELIVERED_MESSAGE}
+          action={<Button onClick={() => doSave(true)} disabled={saving} busy={saving}>それでも発行する</Button>} /> : null}
+      </Card>
+
+      <Card variant="form" gap="normal" aria-label="クーポン QR">
+        <CouponSettings error={fieldErrors['route-coupon']} accountId={selectedAccountId} value={coupon} onChange={next => { setCoupon(next); setFieldErrors(previous => ({ ...previous, 'route-coupon': '' })) }} onOptionsLoaded={setCouponOptions} disabled={saving} />
       </Card>
 
       <Card variant="form" gap="normal" aria-labelledby="ir-new-url">
