@@ -2060,7 +2060,7 @@ describe('共通情報', () => {
     const body = (await res.json()) as { data: { items: Array<Record<string, unknown>> } };
     expect(body.data.items[0]).toMatchObject({
       kindLabel: '友だち追加URLの決まり',
-      href: '/friend-add-settings',
+      href: '/inflow-links/common/rules',
       currentPreview: 'この設定の中で使われています',
     });
     expect(JSON.stringify(body.data.items[0])).not.toContain('varKey');

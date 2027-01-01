@@ -4,11 +4,11 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 /*
- * 友だち追加URLの決まりの一覧と板  の数値突き合わせ（2026-10-03）。
+ * 友だち追加URLの決まりの一覧の、寸法の突き合わせ。
  * 見本の数字が変わったらここも直す。共通部品の中身は M10 の持ち物なので見ない。
  *
- * 2026-10-07：入口は src/v8/friend-add/list.tsx（古い list-v8.tsx はもう描かれない）。
- * 新しい一覧は寸法を共通の値（globals.css の --tpl-fa-*）から読むので、値の中身まで確かめる。
+ * 入口は src/v8/friend-add/list.tsx。
+ * 一覧は寸法を共通の値（globals.css の --tpl-fa-*）から読むので、値の中身まで確かめる。
  * 数の帯は共通部品（KpiBand・KpiCard）に移ったので、その寸法は共通部品の試験が見張る（ここでは見ない）。
  */
 const HERE = dirname(fileURLToPath(import.meta.url))
