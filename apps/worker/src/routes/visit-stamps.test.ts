@@ -383,5 +383,5 @@ it('お客さまの画面のQR読み取りは、LINE側の設定を1回だけオ
  expect(sent.at(-1)).toEqual({url:'https://api.line.me/liff/v1/apps/2000-abc',method:'PUT',body:'{"features":{"qrCode":true}}'});
  const count=sent.length;expect((await ask()).body.data).toEqual({enabled:true});expect(sent).toHaveLength(count);
  f.raw.exec("UPDATE line_accounts SET liff_id='2000-new' WHERE id='shop'");expect((await ask()).body.data).toEqual({enabled:true});expect(sent.at(-1)!.url).toContain('2000-new');
- readonly=true;expect((await ask()).status).toBe(403);
+ const before=sent.length;expect((await ask('missing')).status).toBe(403);readonly=true;expect((await ask()).status).toBe(403);expect(sent).toHaveLength(before);
 });

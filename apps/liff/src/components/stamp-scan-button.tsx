@@ -9,13 +9,11 @@ import Icon from './ui/icon.js';
 export function stampQrPath(value: string, accountId: string): string | null {
   let url: URL;
   try { url = new URL(value); } catch { return null; }
-  if (url.protocol !== 'https:' || url.hostname !== 'liff.line.me' || !/^\/[\w-]+\/visit-stamps\/qr\/?$/.test(url.pathname)) return null;
+  const page = /^\/([\w-]+)\/visit-stamps\/qr\/?$/.exec(url.pathname);
+  if (url.protocol !== 'https:' || url.hostname !== 'liff.line.me' || !page) return null;
   const token = url.searchParams.get('token') ?? '';
   if (!/^[\w-]+$/.test(token) || url.searchParams.get('accountId') !== accountId) return null;
-  const next = new URLSearchParams({ accountId, token });
-  const liffId = url.searchParams.get('liffId') ?? '';
-  if (/^[\w-]+$/.test(liffId)) next.set('liffId', liffId);
-  return `/visit-stamps/qr?${next}`;
+  return `/visit-stamps/qr?${new URLSearchParams({ accountId, token, liffId: page[1] })}`;
 }
 
 /** この画面で QR を読み取れるか。 */

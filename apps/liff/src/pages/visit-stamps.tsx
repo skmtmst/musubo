@@ -338,7 +338,7 @@ export default function VisitStamps() {
   return (
     <LiffLookScope appearance="stamp" className="min-h-screen bg-canvas" designNode={milestone ? undefined : 'jQRsr'}>
       <LiffHeader title="来店スタンプ" />
-      <div className="mx-auto flex w-full max-w-md flex-col gap-4 p-5 pb-44">
+      <div className={`mx-auto flex w-full max-w-md flex-col gap-4 p-5 ${canScanStamp(accountId) ? 'pb-72' : 'pb-44'}`}>
         {milestone ? (
           <MilestoneCard card={card} wallet={wallet} pick={pick} onPick={setPick} previous={<MilestonePreviousCards cards={previous ?? []} pick={pick} onPick={setPick} />} />
         ) : <>
