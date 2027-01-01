@@ -1,4 +1,5 @@
 import { fetchApi } from '../transport/request'
+import { withStepUpWindow } from '../transport/step-up-window'
 import type { ApiResponse, TenantCompanyContactInfo, SaveTenantCompanyContact } from '@line-crm/shared'
 import type {
   OpsMe,
@@ -37,6 +38,8 @@ import type {
   OperatorHistoryRow,
 } from '../types/ops'
 import { ApiError } from '../transport/errors'
+
+const stepUpHeader = (token?: string) => token ? { 'X-Step-Up-Token': token } : undefined
 
 export const opsMethods = {
 /** 運営コンソール（★管理画面 37）。形は `apps/worker/src/routes/ops.ts`。 */
@@ -86,12 +89,13 @@ export const opsMethods = {
       return fetchApi<ApiResponse<OpsAuditRow[]> & { total: number }>(`/api/ops/audit${qs ? `?${qs}` : ''}`)
     },
     members: () => fetchApi<ApiResponse<OpsMember[]> & { summary: OpsMemberSummary }>('/api/ops/members'),
-    addMember: (input: { staffId?: string; email?: string }) =>
-      fetchApi<ApiResponse<{ staffId: string; activationState: OpsMemberActivationState }>>('/api/ops/members', { method: 'POST', body: JSON.stringify(input) }),
-    resendInvite: (staffId: string) =>
-      fetchApi<ApiResponse<{ staffId: string; activationState: OpsMemberActivationState }>>(`/api/ops/members/${encodeURIComponent(staffId)}/resend-invite`, { method: 'POST', body: JSON.stringify({}) }),
-    setMemberActive: (staffId: string, isActive: boolean) =>
-      fetchApi<ApiResponse<{ staffId: string; isActive: boolean }>>(`/api/ops/members/${encodeURIComponent(staffId)}`, { method: 'PATCH', body: JSON.stringify({ isActive }) }),
+    /* 運営メンバーの権限に触る3つは、本人確認が要る。求められたら共通の窓を出し、済んだらそのまま続ける。 */
+    addMember: (input: { staffId?: string; email?: string }) => withStepUpWindow('staff.permissions.change', '運営メンバーを招待する', (token) =>
+      fetchApi<ApiResponse<{ staffId: string; activationState: OpsMemberActivationState }>>('/api/ops/members', { method: 'POST', headers: stepUpHeader(token), body: JSON.stringify(input) })),
+    resendInvite: (staffId: string) => withStepUpWindow('staff.permissions.change', '招待メールを送り直す', (token) =>
+      fetchApi<ApiResponse<{ staffId: string; activationState: OpsMemberActivationState }>>(`/api/ops/members/${encodeURIComponent(staffId)}/resend-invite`, { method: 'POST', headers: stepUpHeader(token), body: JSON.stringify({}) })),
+    setMemberActive: (staffId: string, isActive: boolean) => withStepUpWindow('staff.permissions.change', isActive ? '運営メンバーを再開する' : '運営メンバーを停止する', (token) =>
+      fetchApi<ApiResponse<{ staffId: string; isActive: boolean }>>(`/api/ops/members/${encodeURIComponent(staffId)}`, { method: 'PATCH', headers: stepUpHeader(token), body: JSON.stringify({ isActive }) })),
     /** ダッシュボード ★管理画面 37-2。 */
     dashboard: (period?: OpsDashboardPeriod) =>
       fetchApi<ApiResponse<OpsDashboard>>(`/api/ops/dashboard${period ? `?period=${period}` : ''}`),

@@ -1,6 +1,7 @@
 import {sendRecordedNotification,NotificationDeliveryIncomplete} from './recorded-notification-send.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { LineClient } from '@line-crm/line-sdk';
+import { sendFromMusubo } from './musubo-sender.js';
 
 import type { Env } from '../worker-env.js';
 
@@ -19,6 +20,7 @@ export async function sendOperationEmail(
   env: Env['Bindings'],
   input: { to: string; subject: string; body: string },
 ): Promise<void> {
+  if (await sendFromMusubo(env, input)) return;
   if (env.XSERVER_RELAY_URL && env.XSERVER_RELAY_SECRET) {
     const { sendViaXServerRelay } = await import('./support-relay.js');
     await sendViaXServerRelay(env.XSERVER_RELAY_URL, env.XSERVER_RELAY_SECRET, input);
