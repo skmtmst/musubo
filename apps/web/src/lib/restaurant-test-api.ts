@@ -19,6 +19,8 @@ export type RestaurantMembership = {
   staff_id?: string | null; loginName?: string | null; loginRole?: 'owner' | 'admin' | 'staff' | null;
   loginAccessLevel?: 'full' | 'read_only' | null; loginActive?: number | null; loginPolicyVersion?: number | null;
   loginAccountScope?: 'all' | 'accounts' | null; loginAccountIdsJson?: string | null
+  /** メールで届かない理由（運用者に見せる文）。届くときは null。 */
+  emailUnavailableReason?: string | null
 }
 export type RestaurantStoreGroup = {
   id: string; organization_id: string; name: string;

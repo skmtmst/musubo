@@ -63,7 +63,7 @@ import NewOperatorNotificationPage from './page'
 const STAFF = {
   success: true,
   data: {
-    items: [{ id: 'staff-a', name: '花子', channels: { line: true, dashboard: true } }],
+    items: [{ id: 'staff-a', name: '花子', emailUnavailableReason: null, channels: { line: false, email: true, dashboard: true } }],
   },
 } as const
 

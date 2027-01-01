@@ -818,6 +818,7 @@
     "v8/inflow-links/site-script.tsx"
   ],
   "v8-line-notifications": [
+    "v8/line-notifications/mail-unavailable-notice.tsx",
     "v8/line-notifications/operator-edit.tsx"
   ],
   "v8-log-record": [
