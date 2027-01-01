@@ -749,7 +749,6 @@
   "v8-hq-templates": [
     "v8/hq-templates/account-picker.tsx",
     "v8/hq-templates/attribute-distribution.tsx",
-    "v8/hq-templates/attribute-tabs.tsx",
     "v8/hq-templates/attributes.tsx",
     "v8/hq-templates/console.tsx",
     "v8/hq-templates/detail.tsx",
@@ -775,6 +774,7 @@
     "v8/inbox-chat/inbox-empty-guide.tsx",
     "v8/inbox-chat/inbox-list-view.tsx",
     "v8/inbox-chat/inbox-reply-composer.tsx",
+    "v8/inbox-chat/inbox-sort-menu.tsx",
     "v8/inbox-chat/instagram-conversation.tsx",
     "v8/inbox-chat/mobile-talk-screen.tsx",
     "v8/inbox-chat/routing-drawer.tsx",

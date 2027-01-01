@@ -28,12 +28,12 @@ import { formatListRecent, formatListRecentTitle } from '@/lib/format';
 import InboxRulesPopover from '@/v8/inbox-chat/rules-popover';
 import { InboxChannelTabs, type InboxChannelTabsState, type UnconfiguredInboxChannel } from './inbox-channel-tabs';
 import { InboxChannelSetupGuide } from './inbox-empty-guide';
-import { ArrowUpDown, Bookmark, ListFilter } from 'lucide-react';
+import { Bookmark, ListFilter } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
-import ActionMenu from '@/components/shared/action-menu';
-import { ChannelBadge, EmailInboxItem, INBOX_SORT_OPTIONS, InboxSavedView, InboxSort, StatusFilter, buildInboxUrl, formatWaitingDuration, sameYmd } from './inbox-model';
+import { InboxSortMenu } from './inbox-sort-menu';
+import { ChannelBadge, EmailInboxItem, InboxSavedView, InboxSort, StatusFilter, buildInboxUrl, formatWaitingDuration, sameYmd } from './inbox-model';
 import { inboxChatKey } from './inbox-channel-identity'
 import { chatListPreview } from './list-preview';
 import styles from './list-parts.module.css';
@@ -120,13 +120,9 @@ type Props = {
 export default function InboxList({ selectedInstagramKey, handleSelectInstagram, handleSelectAccountEmail, unreadOnly, selectedChatId, selectedThreadId, setFilterOpen, filterOpen, setSavedViewsOpen, setSavedViewError, savedViewsOpen, savedViews, applySavedView, operatorNames, setSavedViewMenuId, savedViewMenuId, selectedAccountId, loadSavedViews, setSavedViewSuccess, setSaveDialogOpen, savedViewError, setSlaReload, slaEnabled, overdueTotal, quickFilter, setQuickFilter, dropSavedViewParam, quickCountsNow, saveDialogOpen, statusFilter, assigneeFilter, operators, operatorsStatus, retryOperators, savingView, setSavedViewName, createSavedView, showTemplatePicker, setStatusFilter, setAssigneeFilter, setUnreadOnly, channel, router, nameQuery, setNameQuery, assigneeUnreadStatus, assigneeUnread, listScrollRef, emailError, loadEmails, chatListFailed, loadChats, emailItems, chats, handleSelectChat, handleSelectEmail, inboxListLoading, inboxListRefreshing, hasMoreChats, hasMoreEmails, inboxListFailed, hasInboxFilters, clearInboxFilters, loadingMore, loadMoreChats, loadingMoreEmails, sortOrder, setSortOrder, channelTabs, unconfiguredChannel, channelSetupInList, staffRole }: Props) {
   // 緑の点は目で見る印。読み上げには名前で絞り込み中を伝える。
   const savedSearchLabel = hasInboxFilters ? '保存した検索（絞り込み中）' : '保存した検索'
-  // 並びは題の横の印から選ぶ。選んだ並びは吹き出しとメニューの ✓ で分かるようにする。
-  const [sortMenuOpen, setSortMenuOpen] = useState(false)
   const filterButtonRef = useRef<HTMLButtonElement>(null)
-  const sortButtonRef = useRef<HTMLButtonElement>(null)
   const savedSearchRef = useRef<HTMLDivElement>(null)
   const clock = useRelativeClock()
-  const sortLabel = INBOX_SORT_OPTIONS.find((option) => option.value === sortOrder)?.label ?? INBOX_SORT_OPTIONS[0].label
   return (<InboxListPane selected={Boolean(selectedChatId || selectedThreadId)}>
     <InboxListHeader
       data-design="Filters"
@@ -260,24 +256,7 @@ export default function InboxList({ selectedInstagramKey, handleSelectInstagram,
           <InboxRulesPopover accountId={selectedAccountId ?? null} onRoutingSaved={() => setSlaReload((n) => n + 1)} />
         )}
         {!slaEnabled ? (
-          <>
-            <IconButton variant="plain" ref={sortButtonRef} aria-label="並び順" title={`並び順：${sortLabel}`} aria-haspopup="menu" aria-expanded={sortMenuOpen} onClick={() => setSortMenuOpen((open) => !open)}>
-              <ArrowUpDown aria-hidden size={16} />
-            </IconButton>
-            <ActionMenu
-              open={sortMenuOpen}
-              anchorRef={sortButtonRef}
-              ariaLabel="並び順"
-              onClose={() => setSortMenuOpen(false)}
-              items={INBOX_SORT_OPTIONS.map((option) => ({
-                id: option.value,
-                label: option.value === sortOrder ? `✓ ${option.label}` : option.label,
-                'aria-label': option.value === sortOrder ? `${option.label}（選択中）` : option.label,
-                icon: null,
-                onSelect: () => { setSortMenuOpen(false); setSortOrder(option.value) },
-              }))}
-            />
-          </>
+          <InboxSortMenu value={sortOrder} onChange={setSortOrder} />
         ) : null}
       </InboxListHeadline>
       <InboxChannelTabs state={channelTabs} />
@@ -490,9 +469,9 @@ export default function InboxList({ selectedInstagramKey, handleSelectInstagram,
               key: inboxChatKey(chat),
               // 描くのは見えている行だけ（窓分け）。中身はその時に作る。
               render: () => {
-                if (chat.channel === 'email') return <InboxChannelRow name={chat.friendName} preview={chat.lastMessageContent ?? ''} at={chat.lastMessageAt ?? ''} now={clock} unread={chat.isUnread} badge={<ChannelBadge channel="email" />} selected={selectedThreadId === chat.threadId} onClick={() => handleSelectAccountEmail?.(chat)} />
+                if (chat.channel === 'email') return <InboxChannelRow name={chat.friendName} preview={chat.lastMessageContent ?? ''} at={chat.lastMessageAt ?? ''} now={clock} unread={chat.isUnread} unreadCount={chat.unreadCount} badge={<ChannelBadge channel="email" />} selected={selectedThreadId === chat.threadId} onClick={() => handleSelectAccountEmail?.(chat)} />
                 if (chat.channel === 'instagram') return <InboxChannelRow
-                  name={chat.friendName} pictureUrl={chat.friendPictureUrl} preview={chat.lastMessageContent ?? ''} at={chat.lastMessageAt ?? ''} now={clock} unread={chat.isUnread}
+                  name={chat.friendName} pictureUrl={chat.friendPictureUrl} preview={chat.lastMessageContent ?? ''} at={chat.lastMessageAt ?? ''} now={clock} unread={chat.isUnread} unreadCount={chat.unreadCount}
                   badge={<ChannelBadge channel="instagram" />} selected={selectedInstagramKey === JSON.stringify([chat.lineAccountId, chat.instagramId, chat.friendId])}
                   onClick={() => handleSelectInstagram?.(chat)}
                 />

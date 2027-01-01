@@ -86,7 +86,7 @@
 "/hq/coupons":["app-hq","components-forms","components-friend-fields","components-rich-menus","components-scenarios","v8-coupons","v8-form-edit","v8-hq-templates","v8-restaurant","v8-rich-menu-edit","v8-tag-edit","v8-tags","v8-template-detail","v8-template-edit","v8-templates"],
 "/hq/form-submissions":["app-hq","components-forms","components-friend-fields","components-rich-menus","components-scenarios","v8-coupons","v8-form-edit","v8-hq-templates","v8-restaurant","v8-rich-menu-edit","v8-tag-edit","v8-tags","v8-template-detail","v8-template-edit","v8-templates"],
 "/hq/friend-attributes":["app-hq","components-forms","components-friend-fields","components-rich-menus","components-scenarios","v8-coupons","v8-form-edit","v8-hq-templates","v8-restaurant","v8-rich-menu-edit","v8-tag-edit","v8-tags","v8-template-detail","v8-template-edit","v8-templates"],
-"/hq/inbox":["components-support","v8-inbox-chat"],
+"/hq/inbox":["components-chats","components-support","v8-inbox-chat"],
 "/hq/media":["v8-contents","v8-hq-banners","v8-hq-media","v8-hq-templates"],
 "/hq/members":["v8-hq"],
 "/hq/onboarding/card":["v8-hq"],

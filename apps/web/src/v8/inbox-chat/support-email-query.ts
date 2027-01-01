@@ -7,6 +7,7 @@ type SupportEmailInboxQuery = {
   assignee?: string
   unreadOnly?: boolean
   quickFilter?: 'reply' | 'overdue'
+  sort?: 'latest'
 }
 
 /**
@@ -21,6 +22,7 @@ export function buildSupportEmailInboxQuery({
   assignee,
   unreadOnly,
   quickFilter,
+  sort,
 }: SupportEmailInboxQuery): string {
   return new URLSearchParams({
     channel: 'email',
@@ -31,5 +33,6 @@ export function buildSupportEmailInboxQuery({
     ...(assignee && assignee !== 'all' ? { assignee } : {}),
     ...(unreadOnly ? { unreadOnly: '1' } : {}),
     ...(quickFilter ? { quickFilter } : {}),
+    ...(sort ? { sort } : {}),
   }).toString()
 }

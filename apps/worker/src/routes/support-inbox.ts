@@ -131,6 +131,8 @@ type EmailThreadRow = {
   assigned_staff_name: string | null;
   total_count: number;
   unread_count: number;
+  is_unread_for_staff: number;
+  unread_count_for_staff: number;
 };
 
 supportInbox.get('/api/support/summary', async (c) => {
@@ -196,6 +198,9 @@ supportInbox.get('/api/support/inbox', requireRole('owner', 'admin', 'staff'), a
     if ((assignee || unreadOnly || quickFilter) && channel !== 'email') {
       return c.json({ success: false, error: 'email_channel_required' }, 400);
     }
+    const sort = c.req.query('sort');
+    if (sort && sort !== 'unread_first' && sort !== 'latest') return c.json({ success: false, error: 'invalid_sort' }, 400);
+    if (sort && channel !== 'email') return c.json({ success: false, error: 'email_channel_required' }, 400);
     const status = c.req.query('status') || 'open';
     const query = (c.req.query('q') || '').trim();
     const { limit, offset } = parseOffsetPaging({ limit: c.req.query('limit') || undefined, offset: c.req.query('offset') || undefined }, { defaultLimit: 100, limitPolicy: { format: 'integer-prefix', fallback: 'falsy', minimum: 1, maximum: 200 }, offsetPolicy: { format: 'integer-prefix', fallback: 'falsy', minimum: 0 } });
@@ -263,6 +268,9 @@ supportInbox.get('/api/support/inbox', requireRole('owner', 'admin', 'staff'), a
                   WHEN sr.last_read_at IS NULL OR t.last_incoming_at > sr.last_read_at
                   THEN 1 ELSE 0
                 END AS is_unread_for_staff,
+                (SELECT COUNT(*) FROM support_email_messages incoming
+                 WHERE incoming.thread_id = t.id AND incoming.direction = 'incoming'
+                   AND (sr.last_read_at IS NULL OR incoming.created_at > sr.last_read_at)) AS unread_count_for_staff,
                 (SELECT body_text FROM support_email_messages m
                  WHERE m.thread_id = t.id ORDER BY m.created_at DESC LIMIT 1) AS preview
          FROM support_email_threads t
@@ -272,13 +280,15 @@ supportInbox.get('/api/support/inbox', requireRole('owner', 'admin', 'staff'), a
           AND sr.staff_id = ?
          WHERE ${statusSql} ${searchSql}
          /* 一覧の並びは LINE と同じく「未読が先 → 最新の受信・送信が新しい順」。
-            未読は赤い点と同じ定義 (担当者の既読位置より新しい受信がある)。 */
-         ORDER BY is_unread_for_staff DESC, t.last_message_at DESC, t.id DESC
+            未読は赤い点と同じ定義 (担当者の既読位置より新しい受信がある)。
+            sort=latest のときだけ未読を先にせず、新しい順で並べる。 */
+         ORDER BY ${sort === 'latest' ? '' : 'is_unread_for_staff DESC, '}t.last_message_at DESC, t.id DESC
          LIMIT ? ${channel === 'email' ? 'OFFSET ?' : ''}`,
       ).bind(...bindings).all<EmailThreadRow>();
       emailTotal = emailRows.results[0]?.total_count ?? 0;
       emailUnread = emailRows.results[0]?.unread_count ?? 0;
       for (const row of emailRows.results) {
+        const isUnread = Boolean(row.is_unread_for_staff);
         items.push({
           id: `email:${row.id}`,
           threadId: row.id,
@@ -294,7 +304,9 @@ supportInbox.get('/api/support/inbox', requireRole('owner', 'admin', 'staff'), a
           lastMessageAt: row.last_message_at,
           lastIncomingAt: row.last_incoming_at,
           lastOutgoingAt: row.last_outgoing_at,
-          isUnread: Boolean((row as EmailThreadRow & { is_unread_for_staff: number }).is_unread_for_staff),
+          isUnread,
+          // 未読なのに数えられる受信が無い会話は、0件と言わず件数を返さない。
+          ...(!isUnread ? { unreadCount: 0 } : row.unread_count_for_staff > 0 ? { unreadCount: row.unread_count_for_staff } : {}),
         });
       }
     }
