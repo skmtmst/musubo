@@ -1,4 +1,4 @@
-import { holdUnavailableBroadcastCondition } from '../features/broadcasts/broadcast-condition-guard.js';
+import { holdUnavailableBroadcastCondition } from '../features/broadcasts/index.js';
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { prepareCorrectionRecipients } from '../services/broadcast-correction-delivery.js';
 import { mayUseBroadcastSender } from '../services/broadcast-sender.js';

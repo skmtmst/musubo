@@ -26,3 +26,5 @@ export {
   reservationPinErrorBody,
 } from './broadcast-reservation-pin.js';
 export type { ReservationDefinition } from './broadcast-reservation-pin.js';
+
+export { holdUnavailableBroadcastCondition } from './broadcast-condition-guard.js';

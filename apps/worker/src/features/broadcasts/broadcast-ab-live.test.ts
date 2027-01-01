@@ -169,3 +169,15 @@ test('実試験がある配信を見本の残り送信で完了にしない',asy
  expect(d.raw.prepare("SELECT status,remainder_sent_at FROM broadcast_ab_tests WHERE broadcast_id='br'").get()).toEqual({status:'decided',remainder_sent_at:null});
  expect(d.raw.prepare("SELECT COUNT(*) n FROM broadcast_ab_live_recipients WHERE variant_key='R' AND state='sent'").get()).toEqual({n:0});
 });
+
+test('配信の途中で条件のタグが消えたら残りを送らず同じ鍵でも再送しない',async()=>{
+ await configure();
+ const send=vi.fn(async(_input:AbLiveTransmitInput)=>{d.raw.prepare("DELETE FROM tags WHERE id='audience'").run();});
+ const opts={transmit:send,liveDeliveryEnabled:true};
+ await expect(startAbLive(d.db,'br',4,2400,'condition-gone',opts)).rejects.toThrow('条件');
+ expect(send).toHaveBeenCalledTimes(1);
+ expect(d.raw.prepare("SELECT COUNT(*) n FROM broadcast_ab_live_recipients WHERE state='sent'").get()).toEqual({n:240});
+ expect(d.raw.prepare("SELECT COUNT(*) n FROM broadcast_ab_live_recipients WHERE state='pending'").get()).toEqual({n:2160});
+ await expect(startAbLive(d.db,'br',4,2400,'condition-gone',opts)).rejects.toThrow('停止');
+ expect(send).toHaveBeenCalledTimes(1);expect(fetch).not.toHaveBeenCalled();
+});
