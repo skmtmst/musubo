@@ -419,17 +419,18 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const setupActions = useRef(first)
   setupActions.current = first
   const refresh = useMemo(() => refreshState ? { state: refreshState, retry: () => { setupActions.current.markStale(); setupActions.current.refresh() } } : null, [refreshState])
+  const currentStyle = style.data?.style ?? retained.current.style
   const { previous: previousCount, forget: forgetPreviousCount } = usePreviousSetupCount(targetAccountId, {
     /* 案内中は今の数だけを出す。前回の数で次の手順が進んだように見せない。 */
     waiting: !active && !summary && (first.status === 'loading' || first.status === 'idle') && style.status !== 'error' && refreshState === null,
     confirmed: canLoadSetup && first.summary && refreshState === null && !first.progress?.readFailed ? first.summary : null,
     dismissed: canLoadSetup ? first.dismissed ?? null : null,
+    style: currentStyle, error: first.error ?? style.error,
   })
   const resumeGuide = useCallback(() => {
     if (setupScopeKey) setResumedScope(setupScopeKey)
     setupActions.current.guide.resume()
   }, [setupScopeKey])
-  const currentStyle = style.data?.style ?? retained.current.style
   const scripted = currentStyle === 'restaurant'
   const allStepsDone = Boolean(summary?.total && summary.done === summary.total)
   const reviewSteps = useMemo(() => {

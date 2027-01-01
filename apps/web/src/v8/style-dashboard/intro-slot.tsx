@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Skeleton } from '@/components/shared/skeleton'
 import { readDeviceSnapshot, writeDeviceSnapshot } from '@/lib/device-read-snapshot'
+import { isPreviousViewDenied } from '@/lib/previous-view-denied'
 import { usePreviousViewOwner } from '@/lib/previous-view-owner'
 import styles from './style-dashboard.module.css'
 
@@ -41,14 +42,14 @@ export function useIntroSlot({ accountId, style, waiting, failed, shape }: {
   const stored = useMemo(() => (key ? heightOf(readDeviceSnapshot<unknown>(key, MAX_AGE)?.value) : null), [key])
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!key || waiting || failed) return
+    if (!key || waiting || failed || isPreviousViewDenied(accountId)) return
     const timer = setTimeout(() => {
       const boxes = [...(ref.current?.children ?? [])].map((child) => child.getBoundingClientRect())
       const height = boxes.length ? Math.max(...boxes.map((box) => box.bottom)) - Math.min(...boxes.map((box) => box.top)) : 0
       writeDeviceSnapshot<Slot>(key, { height: Math.round(height), width: window.innerWidth })
     }, SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [key, waiting, failed, shape])
+  }, [key, accountId, waiting, failed, shape])
   return { ref, reserved: waiting && settled !== scope ? stored : null }
 }
 

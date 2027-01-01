@@ -15,6 +15,7 @@ import { SaveErrorScope } from '@/components/shared/save-form-errors'
 import { allBoardPages, reservationBoardApi } from '@/lib/api/helpers/reservation-board'
 import { formatDate, formatNumber } from '@/lib/format'
 import { jstDayStartIso } from '@/lib/jst-datetime'
+import { isViewDenied } from '@/lib/previous-view-denied'
 import { compareRestaurantTables } from '@/lib/restaurant-table-order'
 import {
   restaurantTestApi,
@@ -29,6 +30,8 @@ import { overnightEntries, useOvernightRows } from '@/v8/restaurant-reservations
 import { shiftDate } from './date-range'
 import { useReservationDetail } from './use-reservation-detail'
 import styles from './style-dashboard.module.css'
+
+const NO_ROWS: RestaurantReservation[] = []
 
 /*
  * 飲食店ダッシュボードの「盤（時間×卓）」。
@@ -131,12 +134,14 @@ export function RestaurantTimeTableBoard({
 
   const hasFreshRows = dayState?.baseScope === baseScope
   const currentError = dayError?.baseScope === baseScope ? dayError.error : null
-  const hasCurrentRows = hasFreshRows || Boolean(previousRows)
-  const dayRows = useMemo(() => (hasFreshRows && dayState ? dayState.rows : previousRows ?? []), [hasFreshRows, dayState, previousRows])
+  /* 通信の失敗では前に読めた予約を残し、見る権限が無いと返ったら残さない。 */
+  const denied = isViewDenied(currentError)
+  const hasCurrentRows = !denied && (hasFreshRows || Boolean(previousRows))
+  const dayRows = useMemo(() => (denied ? [] : hasFreshRows && dayState ? dayState.rows : previousRows ?? []), [denied, hasFreshRows, dayState, previousRows])
 
   /* 0時をまたぐ日だけ読む、翌日の明け方までの予約。押した時の詳細・来店の操作も当日と同じに扱う。 */
   const night = useOvernightRows({ accountId, storeId, date, rows: dayRows, refreshKey: dayState })
-  const nightRows = night.rows
+  const nightRows = denied ? NO_ROWS : night.rows
   const findRow = (id: string) => dayRows.find((r) => r.id === id) ?? nightRows.find((r) => r.id === id)
 
   const liveRows = useMemo(

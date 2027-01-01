@@ -6,6 +6,7 @@ import TargetMissing from '@/components/shared/target-missing'
 import PagePending from '@/components/templates/page-pending'
 import { markLineAccountEntryReady, resolveLineAccountEntry } from '@/lib/line-account-entry'
 import { forgetHome, usePreviousHome } from '@/lib/previous-home'
+import { denyPreviousView } from '@/lib/previous-view-denied'
 import { useIsStoreDevice } from '@/lib/store-device-identity'
 
 export default function LineAccountEntryGate({ accountId, allowHandover = false, previousHome = false, children }: {
@@ -25,7 +26,8 @@ export default function LineAccountEntryGate({ accountId, allowHandover = false,
     let active = true
     void resolveLineAccountEntry(accountId).then((result) => {
       if (!active) return
-      if (result.destination !== 'dashboard') forgetHome(accountId)
+      if (result.destination === 'unavailable') denyPreviousView(accountId)
+      else if (result.destination !== 'dashboard') forgetHome(accountId)
       if ('href' in result) {
         if (allowHandover && result.destination === 'handover') setStatus('dashboard')
         else replace(result.href)

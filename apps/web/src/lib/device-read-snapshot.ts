@@ -57,6 +57,18 @@ export function forgetDeviceSnapshot(key: string): void {
   try { storage()?.removeItem(PREFIX + key) } catch { /* 捨てられなくても次は期限で読まない */ }
 }
 
+/** 1つのアカウントの控えを、種類・本人・条件を問わずすべて捨てる（見る権限が無いと分かった時）。 */
+export function forgetAccountDeviceSnapshots(accountId: string): void {
+  const store = storage()
+  if (!store) return
+  try {
+    for (const key of keysWithPrefix(store, PREFIX)) {
+      const name = key.slice(PREFIX.length)
+      if (name.slice(name.indexOf(':') + 1).startsWith(`${accountId}|`)) store.removeItem(key)
+    }
+  } catch { /* 捨てられなくても次は期限で読まない */ }
+}
+
 /** keep のどれかで始まる控えだけ残し、ほかを捨てる（アカウントの切り替え）。 */
 export function forgetDeviceSnapshotsExcept(keep: string[]): void {
   const store = storage()

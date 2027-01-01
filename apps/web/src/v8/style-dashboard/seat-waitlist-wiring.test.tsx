@@ -10,7 +10,7 @@ import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity
 const state = vi.hoisted(() => ({ account: 'a', role: 'admin' as string | null, get: vi.fn(), summary: vi.fn(), schedule: vi.fn(), warnings: vi.fn(), items: vi.fn(), listSeatWaitlist: vi.fn(), cancelSeatWaitlist: vi.fn() }))
 type Store = { id: string; name: string; line_account_id: string }
 type Snapshot = { stores: Store[] }
-const storeState = vi.hoisted(() => ({ store: null as Store | null, snapshot: null as Snapshot | null, tableDefinition: undefined as { accountId: string; snapshot: Snapshot } | undefined, loading: true, error: null as Error | null, dayReservations: null as unknown, dayReservationsFailed: false }))
+const storeState = vi.hoisted(() => ({ store: null as Store | null, snapshot: null as Snapshot | null, tableDefinition: undefined as { accountId: string; snapshot: Snapshot } | undefined, loading: true, error: null as Error | null, dayReservations: null as unknown, confirmedStoreId: '', dayReservationsFailed: false }))
 vi.mock('@/v8/onboarding/public/use-first-run/index', () => ({ useFirstRun: () => ({ status: 'ready', steps: [], firstRun: null, starter: null, error: null, reload: vi.fn(), watchExpired: false, rewatch: vi.fn() }) }))
 vi.mock('@/v8/onboarding/public/style-setup-progress/index', () => ({ useStyleSetupProgress: (_id: string, style: string) => ({ progress: { style, steps: {}, notices: undefined }, reload: vi.fn() }) }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }))
@@ -49,7 +49,7 @@ function setStyle(style: 'restaurant' | 'salon') {
 beforeEach(() => {
   vi.clearAllMocks()
   for (const id of ['a', 'b']) localStorage.setItem(firstRunPopupDismissedKey(id), '1')
-  storeState.store = null; storeState.snapshot = null; storeState.tableDefinition = undefined; storeState.loading = true; storeState.error = null; storeState.dayReservations = null; storeState.dayReservationsFailed = false
+  storeState.store = null; storeState.snapshot = null; storeState.tableDefinition = undefined; storeState.loading = true; storeState.error = null; storeState.dayReservations = null; storeState.dayReservationsFailed = false; storeState.confirmedStoreId = ''
   state.role = 'admin'
   state.account = 'a'
   setStyle('restaurant')
@@ -131,6 +131,7 @@ it('右の列ごと閉じている狭い板でも、気をつけることの件�
 it('前回の数字は、同じ本人・同じ権限の時だけ最新を待つ間に出す', async () => {
   const person = (id: string, role: string) => ({ id, role, permissionKeys: [] }) as unknown as StaffMember
   const number = () => document.body.textContent?.includes('987') ?? false
+  storeState.confirmedStoreId = 'store-a'
   // 前の人の控えが残ったまま、次の人がそのまま開いた時を毎回作る。
   const openAfterAdminA = async (next: StaffMember) => {
     rememberStaffIdentity(person('staff-a', 'admin'))
@@ -150,5 +151,23 @@ it('前回の数字は、同じ本人・同じ権限の時だけ最新を待つ�
   expect(await openAfterAdminA(person('staff-a', 'admin'))).toEqual([true, true])
   expect(await openAfterAdminA(person('staff-b', 'admin'))).toEqual([false, false])
   expect(await openAfterAdminA(person('staff-a', 'staff'))).toEqual([false, false])
+  forgetStaffIdentity()
+})
+
+it('前回の数字は、選んでいる店が控えの店と同じと確かめられた時だけ出す', async () => {
+  rememberStaffIdentity({ id: 'staff-store', role: 'admin', permissionKeys: [] } as unknown as StaffMember)
+  const number = () => document.body.textContent?.includes('987') ?? false
+  storeState.confirmedStoreId = 'store-a'
+  state.summary.mockResolvedValue({ data: { ...snapshotOf('restaurant'), metrics: { bookings: metric(987) } } })
+  const first = render(<StyleDashboard style="restaurant" />)
+  await waitFor(() => expect(number()).toBe(true))
+  first.unmount()
+  state.summary.mockReturnValue(new Promise(() => {}))
+  for (const [confirmed, shown] of [['', false], ['store-b', false], ['store-a', true]] as const) {
+    storeState.confirmedStoreId = confirmed
+    const view = render(<StyleDashboard style="restaurant" />)
+    expect(number()).toBe(shown)
+    view.unmount()
+  }
   forgetStaffIdentity()
 })

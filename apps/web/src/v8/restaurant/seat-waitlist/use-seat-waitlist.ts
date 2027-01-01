@@ -1,5 +1,6 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { isViewDenied } from '@/lib/previous-view-denied'
 import { restaurantTestApi, type SeatWaitlistEntry } from '@/lib/restaurant-test-api'
 import type { SeatWaitlistStatus } from './model'
 
@@ -54,7 +55,7 @@ export function useSeatWaitlist(accountId: string, storeId: string, statuses: re
       setLoaded({ scope: request, rows: pages.flatMap((page) => page ?? []), error: null, truncated: pages.some((page) => (page?.length ?? 0) >= SEAT_WAITLIST_SERVER_LIMIT) })
     } catch (caught) {
       if (mine !== sequence.current || scopeRef.current !== request) return
-      setLoaded((current) => (current.scope === request ? { ...current, error: caught } : { scope: request, rows: null, error: caught, truncated: false }))
+      setLoaded((current) => (current.scope === request && !isViewDenied(caught) ? { ...current, error: caught } : { scope: request, rows: null, error: caught, truncated: false }))
     } finally {
       if (mine === sequence.current) {
         inFlight.current = null

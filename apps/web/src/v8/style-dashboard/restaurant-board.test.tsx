@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import postcss from 'postcss'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StyleSchedule, StyleSnapshot } from '@line-crm/shared'
 import type { RestaurantReservation, RestaurantSnapshot } from '@/lib/restaurant-test-api'
@@ -176,6 +176,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
 })
 
 import StyleDashboard from './style-dashboard'
+import { ApiError } from '@/lib/api/transport/errors'
 import { jstToday } from './date-range'
 import { reservationBoardApi } from '@/lib/api/helpers/reservation-board'
 
@@ -507,6 +508,23 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
     } finally {
       setItemSpy.mockRestore()
     }
+  })
+
+  it('開いたまま予約の権限が無くなったら、盤に出していた予約も消す。通信の失敗では残す', async () => {
+    const shown = () => screen.queryAllByText(new RegExp(sampleReservation(todayDate).customer_name)).length > 0
+    render(<StyleDashboard style="restaurant" />)
+    await waitFor(() => expect(shown()).toBe(true))
+    const readAgain = async (error: Error) => {
+      const before = restaurantCalls.reservationsDay.mock.calls.length
+      restaurantCalls.reservationsDay.mockRejectedValue(error)
+      fireEvent.click(screen.getByRole('button', { name: '読み直す' }))
+      await waitFor(() => expect(restaurantCalls.reservationsDay.mock.calls.length).toBeGreaterThan(before))
+      await act(async () => {})
+    }
+    await readAgain(new Error('offline'))
+    expect(shown()).toBe(true)
+    await readAgain(new ApiError(403, '権限がありません'))
+    expect(shown()).toBe(false)
   })
 
   it('停止中の卓は盤に出さず、番号だけでなく「卓」と分かる言葉で知らせる', async () => {

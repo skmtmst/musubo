@@ -1,6 +1,7 @@
 'use client'
 import { useBulkRunner } from '@/components/shared/bulk-runner'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
+import { denyPreviousView, isPreviousViewDenied, isViewDenied, usePreviousViewDenied } from '@/lib/previous-view-denied'
 import { readPreviousViewOwner, usePreviousViewOwner } from '@/lib/previous-view-owner'
 import { staffIdentityGeneration } from '@/lib/staff-identity-state'
 import { forgetDeviceSnapshotsExcept, readDeviceSnapshot, writeDeviceSnapshot } from '@/lib/device-read-snapshot'
@@ -37,7 +38,10 @@ import { restaurantAlert,restaurantToday } from './restaurant-today'
 const VIEW_STORAGE_PREFIX = 'lh_style_dashboard_view:'
 /** 前回の表示をこの端末に残す時間（Masato 12/20 決定A：12時間）。 */
 export const DASHBOARD_SNAPSHOT_MAX_AGE = 12 * 60 * 60 * 1000
-type DashboardSnapshot = { summary: StyleSnapshot; schedule: StyleSchedule }
+/** storeId は飲食だけ。控えを残した時に選んでいた店。 */
+type DashboardSnapshot = { summary: StyleSnapshot; schedule: StyleSchedule; storeId?: string }
+/** 読めた集計のうち、まだ控えに残していない物。 */
+type Unsaved = { scope: string; session: number; storeId: string; summary: StyleSnapshot; schedule: StyleSchedule }
 /** 端末に残す前回の表示の鍵。アカウントと本人（権限を含む）ごとに分け、切り替えたら他の分を捨てる。 */
 export function dashboardSnapshotKey(accountId: string, owner: string, scope: string): string {
   return `dashboard:${accountId}|${owner}|${scope}`
@@ -120,14 +124,10 @@ export function useStyleDashboard(style: IndustryStyle) {
   useEffect(() => {
     if (accountId && owner) forgetDeviceSnapshotsExcept(['dashboard', 'dashboard-intro', 'store-today', 'home', 'setup-chip'].map((name) => `${name}:${accountId}|${owner}|`))
   }, [accountId, owner])
-  const previousRead = useMemo(
+  const storedRead = useMemo(
     () => (accountId && owner ? readDeviceSnapshot<DashboardSnapshot>(dashboardSnapshotKey(accountId, owner, scope), DASHBOARD_SNAPSHOT_MAX_AGE) : null),
     [accountId, owner, scope],
   )
-  const previousData = useMemo(() => {
-    if (!previousRead) return null
-    try { return toToday(style, previousRead.value.summary, previousRead.value.schedule, date, range) } catch { return null }
-  }, [previousRead, style, date, range])
   const analyticsScope = JSON.stringify([scope, tab, days, subTab])
   const currentAnalyticsScope = useRef(analyticsScope)
   currentAnalyticsScope.current = analyticsScope
@@ -157,6 +157,26 @@ export function useStyleDashboard(style: IndustryStyle) {
 
   // 飲食だけは今の飲食の口（今日の予約・卓・知らせ）も読む。業種の口が無いときはここから組み立てる。
   const store = useStoreToday(style === 'restaurant' ? selectedAccountId : null)
+  const confirmedStoreId = store.confirmedStoreId ?? ''
+  const confirmedStore = useRef(confirmedStoreId)
+  confirmedStore.current = confirmedStoreId
+  /* 前回の数字も、飲食は選んでいる店が控えの店と同じと確かめた時だけ使う。見る権限が無いと返ったら、通信の失敗と違ってもう使わない。 */
+  const previousDenied = usePreviousViewDenied(accountId)
+  const previousRead = storedRead && !previousDenied && (style !== 'restaurant' || (confirmedStoreId !== '' && storedRead.value.storeId === confirmedStoreId)) ? storedRead : null
+  const previousData = useMemo(() => {
+    if (!previousRead) return null
+    try { return toToday(style, previousRead.value.summary, previousRead.value.schedule, date, range) } catch { return null }
+  }, [previousRead, style, date, range])
+  /* 控えは、読んだ時に選んでいた店が分かってから1回だけ残す。読んでいる間に店が変わった物は残さない。 */
+  const [unsaved, setUnsaved] = useState<Unsaved | null>(null)
+  useEffect(() => {
+    if (!unsaved || (style === 'restaurant' && !confirmedStoreId)) return
+    setUnsaved(null)
+    const reader = readPreviousViewOwner()
+    if (!accountId || unsaved.scope !== scope || !reader || isPreviousViewDenied(accountId) || unsaved.session !== staffIdentityGeneration()) return
+    if (style === 'restaurant' && unsaved.storeId && unsaved.storeId !== confirmedStoreId) return
+    writeDeviceSnapshot<DashboardSnapshot>(dashboardSnapshotKey(accountId, reader, scope), { summary: unsaved.summary, schedule: unsaved.schedule, ...(style === 'restaurant' ? { storeId: confirmedStoreId } : {}) })
+  }, [unsaved, style, confirmedStoreId, accountId, scope])
   const tables = useMemo(() => (store.snapshot?.tables ?? []).filter((t) => t.store_id === store.store?.id), [store.snapshot, store.store])
   const courses = useMemo(() => (store.snapshot?.menuItems ?? []).filter((m) => m.store_id === store.store?.id), [store.snapshot, store.store])
   const [boardRevision, setBoardRevision] = useState(0)
@@ -193,6 +213,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current
     const session = staffIdentityGeneration()
+    const storeId = confirmedStore.current
     setFailed(false)
     if (!accountId) return
     try {
@@ -205,10 +226,10 @@ export function useStyleDashboard(style: IndustryStyle) {
       if (sequence !== loadSequence.current || currentScope.current !== scope) return
       setDataState({ scope, value: toToday(style, summary.data, schedule.data, date, range), snapshot: summary.data }); setFailed(false)
       setLoadedAt(new Date())
-      const reader = readPreviousViewOwner()
-      if (reader && session === staffIdentityGeneration()) writeDeviceSnapshot<DashboardSnapshot>(dashboardSnapshotKey(accountId, reader, scope), { summary: summary.data, schedule: schedule.data })
-    } catch {
+      setUnsaved({ scope, session, storeId, summary: summary.data, schedule: schedule.data })
+    } catch (caught) {
       if (sequence !== loadSequence.current || currentScope.current !== scope) return
+      if (isViewDenied(caught)) denyPreviousView(accountId)
       setDataState(null); setLoadedAt(null); setFailed(true)
     }
   }, [accountId, style, range, date, staffId, compareParam, view, scope])

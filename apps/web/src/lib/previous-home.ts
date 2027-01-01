@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import type { AccountStyle } from '@line-crm/shared'
 import { rememberedAccountStyle } from '@/hooks/use-account-style'
 import { forgetDeviceSnapshot, readDeviceSnapshot, writeDeviceSnapshot } from './device-read-snapshot'
+import { isPreviousViewDenied, usePreviousViewDenied } from './previous-view-denied'
 import { readPreviousViewOwner, usePreviousViewOwner } from './previous-view-owner'
 
 /*
@@ -16,16 +17,17 @@ const keyOf = (accountId: string, owner: string) => `home:${accountId}|${owner}|
 /** 確かめ終わる前に出してよい業種。分からない・別の人・権限が変わった・業種が変わった時は null。 */
 export function usePreviousHome(accountId: string | null): AccountStyle | null {
   const owner = usePreviousViewOwner()
+  const denied = usePreviousViewDenied(accountId)
   return useMemo(() => {
-    if (!accountId || !owner) return null
+    if (!accountId || !owner || denied) return null
     const style = readDeviceSnapshot<PreviousHome>(keyOf(accountId, owner), MAX_AGE)?.value?.style
     return style && style === rememberedAccountStyle(accountId) ? style : null
-  }, [accountId, owner])
+  }, [accountId, owner, denied])
 }
 
 export function rememberHome(accountId: string, style: AccountStyle): void {
   const owner = readPreviousViewOwner()
-  if (owner) writeDeviceSnapshot<PreviousHome>(keyOf(accountId, owner), { style })
+  if (owner && !isPreviousViewDenied(accountId)) writeDeviceSnapshot<PreviousHome>(keyOf(accountId, owner), { style })
 }
 
 export function forgetHome(accountId: string): void {

@@ -13,6 +13,7 @@ import { toToday } from './adapter'
 import { DayList, WeekCalendar } from './calendar'
 import { StaffBoard } from './staff-board'
 import StyleDashboard from './style-dashboard'
+import { ApiError } from '@/lib/api/transport/errors'
 import { setTestReducedMotion } from '@/test-utils/reduced-motion'
 
 const state = vi.hoisted(() => ({ search: 'view=calendar', role: 'admin' as string | null, directGuardProbe: false, unsafeAddNew: vi.fn(), buttons: [] as ButtonProps[], push: vi.fn(), replace: vi.fn(), summary: vi.fn(), schedule: vi.fn(), bookings: vi.fn<typeof eventsApi.listBookings>() }))
@@ -297,6 +298,26 @@ it('2回目に開いたときは、この端末の前回の表示をすぐ出し
   await waitFor(() => expect(document.querySelector('[data-dashboard-previous="failed"]')?.textContent ?? '').toMatch(/（読み直せませんでした）$/))
   expect(screen.queryByText('ダッシュボードを読み込めませんでした')).toBeNull()
   expect(screen.getByText('朝の予約')).toBeTruthy()
+})
+it.each(['summary', 'schedule'] as const)('%s が権限なしを返したら、前回の予約を隠して控えを捨て、読み直しの間も戻さない', async name => {
+  rememberStaffIdentity({ id: `denied-${name}`, role: 'owner', permissionKeys: [] } as unknown as StaffMember)
+  onTestFinished(forgetStaffIdentity)
+  const first = render(<StyleDashboard style="salon" />)
+  await screen.findByRole('region', { name: '1日のカレンダー' })
+  await waitFor(() => expect(screen.getByText(/^更新 /)).toBeTruthy())
+  first.unmount()
+  let fail: (reason: unknown) => void = () => {}
+  state[name].mockImplementation(() => new Promise((_resolve, reject) => { fail = reject }))
+  render(<StyleDashboard style="salon" />)
+  expect(screen.getByText('朝の予約')).toBeTruthy()
+  await act(async () => { fail(new ApiError(403, '権限がありません')) })
+  expect(screen.queryByText('朝の予約')).toBeNull()
+  expect(document.querySelector('[data-dashboard-previous]')).toBeNull()
+  expect(Object.keys(localStorage).filter(key => key.includes('dashboard:calendar-account'))).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: '読み直す' }))
+  expect(screen.queryByText('朝の予約')).toBeNull()
+  await act(async () => { fail(new Error('offline')) })
+  expect(screen.queryByText('朝の予約')).toBeNull()
 })
 it('盤と日カレンダーのempty口は省略時に案内を足さず、指定した内容だけ1回表示する', () => {
   const { snapshot, schedule } = fixture('salon')

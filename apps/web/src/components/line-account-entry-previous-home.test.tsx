@@ -19,6 +19,7 @@ vi.mock('@/v8/style-dashboard/style-dashboard', () => ({ default: ({ style }: { 
 
 import LineAccountEntryGate from './line-account-entry-gate'
 import HomeDashboard from '@/v8/style-dashboard/home'
+import { ApiError } from '@/lib/api/transport/errors'
 import { clearCommonCaches } from '@/lib/common-caches'
 import { isLineAccountEntryReady } from '@/lib/line-account-entry'
 import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
@@ -117,5 +118,23 @@ it('開いたまま業種を変えた後の読み直しでは、前の業種の�
   await waitFor(() => expect(isLineAccountEntryReady('acc-1')).toBe(true))
   net.style.mockImplementation(never)
   act(() => accountStyleUpdated('acc-1'))
+  expect(shown()).toBeNull()
+})
+
+it.each(['entry', 'style'] as const)('%s が権限なしを返したら、このアカウントの控えを全部捨て、次に開いても前の画面を出さない', async (name) => {
+  rememberStaffIdentity(staff({ id: `denied-${name}` }))
+  await openedBefore()
+  localStorage.setItem('lh:device-snapshot:dashboard:acc-1|x', '{}')
+  localStorage.setItem('lh:device-snapshot:dashboard:acc-2|x', '{}')
+  if (name === 'style') net.entry.mockResolvedValue({ success: true, data: { destination: 'dashboard', canResume: false } })
+  net[name].mockRejectedValue(new ApiError(403, '権限がありません'))
+  const view = open()
+  await waitFor(() => expect(localStorage.getItem('lh:device-snapshot:dashboard:acc-1|x')).toBeNull())
+  expect(localStorage.getItem('lh:device-snapshot:dashboard:acc-2|x')).toBe('{}')
+  view.unmount()
+  net.entry.mockImplementation(never)
+  net.style.mockImplementation(never)
+  open()
+  await act(async () => {})
   expect(shown()).toBeNull()
 })

@@ -153,18 +153,98 @@ describe('useStoreToday アカウント切替時の旧店舗データ破棄と�
     const first = renderHook(() => useStoreToday('acc-a'))
     await waitFor(() => expect(first.result.current.updatedAt).toBeTruthy())
     first.unmount()
-    fx.snapshot.mockReturnValue(new Promise(() => {})); fx.storeContext.mockReturnValue(new Promise(() => {}))
+    fx.snapshot.mockReturnValue(new Promise(() => {}))
 
     const again = renderHook(() => useStoreToday('acc-a'))
-    expect(again.result.current.dayReservations).toMatchObject({ previous: true, rows: [{ id: 'res-a' }] })
+    await waitFor(() => expect(again.result.current.dayReservations).toMatchObject({ previous: true, rows: [{ id: 'res-a' }] }))
     again.unmount()
     for (const next of [person('staff-2', ['a']), person('staff-1', [])]) {
       rememberStaffIdentity(next)
       const other = renderHook(() => useStoreToday('acc-a'))
+      await act(async () => {})
       expect(other.result.current.dayReservations).toBeNull()
       expect(other.result.current.today).toBeNull()
       other.unmount()
     }
     forgetStaffIdentity()
+  })
+
+  describe('前回の表示を出してよい境目', () => {
+    const who = (id: string) => rememberStaffIdentity({ id, role: 'owner', permissionKeys: [] } as unknown as StaffMember)
+    const empty = (today: ReturnType<typeof useStoreToday>) => {
+      expect(today.dayReservations).toBeNull()
+      expect(today.today).toBeNull()
+      expect(today.store).toBeNull()
+      expect(today.closeTasks).toBeNull()
+      expect(today.showingPrevious).toBe(false)
+    }
+    /** 一度読み終えて控えを残してから閉じる。 */
+    async function openedBefore(id: string) {
+      who(id)
+      const first = renderHook(() => useStoreToday('acc-a'))
+      await waitFor(() => expect(first.result.current.updatedAt).toBeTruthy())
+      first.unmount()
+    }
+    afterEach(() => { forgetStaffIdentity(); localStorage.clear() })
+
+    it('選んでいる店を確かめ終わるまで出さず、別の店に変わっていたら一度も出さない', async () => {
+      await openedBefore('store-check')
+      fx.snapshot.mockReturnValue(new Promise(() => {}))
+      for (const [selected, shown] of [['store-b', false], ['store-a', true]] as const) {
+        const context = deferred<unknown>()
+        fx.storeContext.mockReturnValue(context.promise)
+        const view = renderHook(() => useStoreToday('acc-a'))
+        await act(async () => {})
+        empty(view.result.current)
+        await act(async () => context.resolve({ data: { selectedStore: { id: selected } } }))
+        if (shown) expect(view.result.current.dayReservations).toMatchObject({ storeId: 'store-a', previous: true })
+        else empty(view.result.current)
+        view.unmount()
+      }
+    })
+
+    it('店を確かめられない時・選んでいる店が無い時は出さない', async () => {
+      await openedBefore('store-unknown')
+      fx.snapshot.mockReturnValue(new Promise(() => {}))
+      fx.storeContext.mockResolvedValue({ data: { selectedStore: null } })
+      const none = renderHook(() => useStoreToday('acc-a'))
+      await act(async () => {})
+      empty(none.result.current)
+      none.unmount()
+      fx.storeContext.mockRejectedValue(new Error('offline'))
+      const offline = renderHook(() => useStoreToday('acc-a'))
+      await act(async () => {})
+      empty(offline.result.current)
+    })
+
+    it.each(['reservationsDay', 'channelCloseTasks', 'mediaLinks', 'snapshot', 'storeContext'] as const)('%s が 403 なら控えを隠して捨て、次に開いても出さない', async (name) => {
+      await openedBefore(`denied-${name}`)
+      fx[name].mockRejectedValue(new ApiError(403, '権限がありません'))
+      const view = renderHook(() => useStoreToday('acc-a'))
+      await waitFor(() => expect(view.result.current.error).toBeTruthy())
+      expect(view.result.current.showingPrevious).toBe(false)
+      expect(view.result.current.today).toBeNull()
+      expect(view.result.current.closeTasks).toBeNull()
+      expect(view.result.current.dayReservations?.previous ?? false).toBe(false)
+      expect(Object.keys(localStorage).filter((key) => key.includes('store-today:'))).toEqual([])
+      view.unmount()
+      fx[name].mockReturnValue(new Promise(() => {}))
+      const again = renderHook(() => useStoreToday('acc-a'))
+      await act(async () => {})
+      expect(again.result.current.showingPrevious).toBe(false)
+    })
+
+    it('開いたまま予約の権限が無くなったら、読めていた予約も消す。通信の失敗では消さない', async () => {
+      who('open-denied')
+      const view = renderHook(() => useStoreToday('acc-a'))
+      await waitFor(() => expect(view.result.current.today).toHaveLength(1))
+      fx.reservationsDay.mockRejectedValue(new Error('offline'))
+      await act(async () => { await view.result.current.reload() })
+      expect(view.result.current.today).toHaveLength(1)
+      fx.reservationsDay.mockRejectedValue(new ApiError(403, '権限がありません'))
+      await act(async () => { await view.result.current.reload() })
+      expect(view.result.current.today).toBeNull()
+      expect(view.result.current.dayReservations).toBeNull()
+    })
   })
 })
