@@ -99,6 +99,13 @@ it('日時は日本語の日時で見せ、形の違う古い値はその文字�
   expect(show('来週')).toEqual(['来週'])
 })
 
+it('年月日も日本語の年月日で見せ、形の違う古い値はその文字のまま見せる', () => {
+  const show = (value: string) => { cleanup(); render(<CommonVarInsertPreview accountName="見本の店" name="次の休業日" type="date" typeLabel="年月日" value={value} />); return inserted() }
+  expect(show('2026-09-16')).toEqual(['2026年9月16日'])
+  expect(note()).not.toContain('この文字のまま')
+  expect(show('2026-02-30')).toEqual(['2026-02-30'])
+})
+
 it('空白だけの中身は、送る時と同じく空白のまま入ると伝える', () => {
   render(<NewCommonVar />)
   input('cv-name', '定休日'); input('cv-value', '  ')

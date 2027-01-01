@@ -42,7 +42,13 @@ it('代わりの値も同じ見せ方で返す', async () => {
 });
 
 it('壊れた古い値と、ほかの種別はその文字のまま返す', async () => {
-  insert('parking', 'boolean', 'yes'); insert('deadline', 'datetime', '来週'); insert('note', 'text', 'true'); insert('day', 'date', '2026-09-16');
+  insert('parking', 'boolean', 'yes'); insert('deadline', 'datetime', '来週'); insert('note', 'text', 'true'); insert('day', 'date', '2026-02-30');
   const { values } = await resolve('parking', 'deadline', 'note', 'day');
-  expect(values).toEqual({ parking: 'yes', deadline: '来週', note: 'true', day: '2026-09-16' });
+  expect(values).toEqual({ parking: 'yes', deadline: '来週', note: 'true', day: '2026-02-30' });
+});
+
+it('年月日は、本来の値も代わりの値も日本語の年月日で返す', async () => {
+  insert('holiday', 'date', '2026-09-16'); insert('opening', 'date', '2026-08-01', '2026-12-31');
+  const { values } = await resolve('holiday', 'opening');
+  expect(values).toMatchObject({ holiday: '2026年9月16日', opening: '2026年12月31日' });
 });

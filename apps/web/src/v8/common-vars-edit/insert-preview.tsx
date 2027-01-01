@@ -21,7 +21,6 @@ const EXAMPLES: Record<string, { name: string; value: string }> = {
 /** 見た目から想像しにくい種別だけ、届く形を添える。 */
 const DELIVERED_AS: Record<string, string> = {
   image: '文章の中では、画像ではなく、URLの文字が届きます。',
-  date: 'この文字のまま届きます。',
 }
 /** 長い文・URLは、文の途中に挟まず次の行に出す。 */
 const onOwnLine = (type: string, value: string) => ['long_text', 'url', 'image'].includes(type) || value.includes('\n')

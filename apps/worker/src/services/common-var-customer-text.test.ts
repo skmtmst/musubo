@@ -58,6 +58,12 @@ it('カードの文字は言葉で、リンク先・ボタンの値・日時の�
   checkFlex(renderBroadcastMessageContent('flex', FLEX, { vars }));
 });
 
+it('年月日も、本文では言葉で、リンクでは保存した値で届く', async () => {
+  sqlite.raw.exec(`INSERT INTO common_vars (id, line_account_id, name, var_key, type, value, version) VALUES ('v4', 'acc-1', '休業日', 'holiday', 'date', '2026-09-16', 1)`);
+  expect(await expandSendCommonVars(sqlite.db, '休業日は{{var.holiday}} https://example.com/?d={{var.holiday}}', source, { lineAccountId: 'acc-1' }))
+    .toBe('休業日は2026年9月16日 https://example.com/?d=2026-09-16');
+});
+
 it('予約などの同じ名前の値で上書きした時は、上書きした値だけを使う', async () => {
   const vars = { ...(await resolveSendCommonVars(sqlite.db, 'acc-1', TEXT, source)), parking: '予約の値' };
   expect(renderBroadcastMessageContent('text', 'https://example.com/?p={{var.parking}}', { vars })).toBe('https://example.com/?p=予約の値');
