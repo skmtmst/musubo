@@ -413,7 +413,7 @@ describe('やり直せる範囲とつながりを業務の言葉で示す', () =
 
       await openContents()
       const box = designDialog()!
-      expect(box.textContent).toContain('送り直せるのは統括と管理者です。')
+      expect(box.textContent).toContain('送り直せるのはオーナーと管理者です。')
       const single = buttonByText('届いたか確かめてから送り直す', box)
       expect(single).toBeTruthy()
       expect(single?.getAttribute('aria-disabled')).toBe('true')

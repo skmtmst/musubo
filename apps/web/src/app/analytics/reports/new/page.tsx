@@ -1164,7 +1164,7 @@ function AnalyticsReportFormPage() {
         {<PermissionGatedButton allowed={canManage} variant="primary" disabled={saving || !canManage || !hasRecipient || hasInvalidEmail} title={submitDisabledReason} onClick={() => { if (editing && updateConflict) { setCompareError(''); setCompareOpen(true) } else void submit(false) }} busy={saving} busyLabel={editing ? '保存しています' : '作っています'}><Check size={16} aria-hidden="true" />{editing ? (updateConflict ? '比べてから保存' : '変更を保存する') : 'つくって動かす'}</PermissionGatedButton>}
       </>}
       >
-      {!canManage && <Notice tone="info" message="運用担当は内容を確認できます。作成は統括または管理者が行います。" />}
+      {!canManage && <Notice tone="info" message="運用担当は内容を確認できます。作成はオーナーまたは管理者が行います。" />}
       {error && <Notice tone="danger" message={error} onClose={() => setError('')} />}
       {conflictId && (
         <Notice tone="warn" onClose={() => setConflictId(null)} action={<>
