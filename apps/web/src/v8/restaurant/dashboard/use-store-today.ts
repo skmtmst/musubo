@@ -158,6 +158,8 @@ export function useStoreToday(accountId: string | null): StoreToday {
   const { begin, accept, tableDefinition } = useTableDefinition(accountId, snapshot)
   const [today, setToday] = useState<RestaurantReservation[] | null>(null)
   const [dayRead, setDayRead] = useState<DayReservations | null>(null)
+  const dayReadRef = useRef(dayRead)
+  dayReadRef.current = dayRead
   const [dayReadFailed, setDayReadFailed] = useState(false)
   const [rotation,setRotation]=useState<RestaurantRotation|null>(null)
   const [media, setMedia] = useState<StoreMedium[] | null>(null)
@@ -223,7 +225,7 @@ export function useStoreToday(accountId: string | null): StoreToday {
       return selected
     } catch (caught) {
       if (generation === scope.current.generation && request === snapshotRequest.current) {
-        if (isViewDenied(caught)) { denyPreviousView(accountId); setSnapshot(null) }
+        if (isViewDenied(caught)) { denyPreviousView(accountId); setSnapshot(null); setDayRead(null) }
         setStoreSelection(null); setConfirmedSelection(null); setError(caught)
       }
     } finally {
@@ -302,8 +304,10 @@ export function useStoreToday(accountId: string | null): StoreToday {
     let current = true
     let hoursSeq = 0
     setToday(null)
-    setDayRead(null)
-    setDayReadFailed(false)
+    // 店の確かめ直しに失敗して同じ店へ戻る間は、読めていた今日の予約を「最新でない」印つきで残す。ほかの店・アカウントの物は残さない。
+    const kept = dayReadRef.current && dayReadRef.current.accountId === accountId && (!storeId || dayReadRef.current.storeId === storeId) ? dayReadRef.current : null
+    setDayRead(kept)
+    setDayReadFailed(kept !== null)
     setRotation(null)
     setMedia(null)
     setCloseTasks(null)
@@ -353,7 +357,7 @@ export function useStoreToday(accountId: string | null): StoreToday {
   const reload = useCallback(async () => { const selected = await loadSnapshot(); if (selected && selected === storeId) await loadStore() }, [loadSnapshot, loadStore, storeId])
 
   const pick = <T,>(fresh: T | null, old: T | null | undefined): T | null => fresh ?? (showingPrevious ? old ?? null : null)
-  const dayReservations: DayReservations | null = dayRead && dayRead.accountId === accountId && dayRead.storeId === shownStoreId ? dayRead
+  const dayReservations: DayReservations | null = dayRead && dayRead.accountId === accountId && (dayRead.storeId === shownStoreId || (!shownStoreId && Boolean(error))) ? dayRead
     : showingPrevious && accountId && Array.isArray(previous!.today) ? { accountId, storeId: previous!.storeId, day: previousRead!.day, rows: previous!.today, readAt: new Date(previousRead!.savedAt), previous: true } : null
   return {
     dayReservations, dayReservationsFailed: dayReadFailed, confirmedStoreId,

@@ -108,6 +108,8 @@ export interface StyleSideCard {
   summaryWrap?: boolean
   /** 読めなかった。カード全体を畳んでも「確認できません」を出す。 */
   unreadable?: boolean
+  /** 最新を確かめている途中。カード全体を畳んでも「確認中」を出す。 */
+  pending?: boolean
   /** 新着予約の本当の件数。表示する行の数（まだありませんの1行を含む）で数えない。 */
   count?: number
   /** 見出しの右の札（席のキャンセル待ちの人数など）。 */

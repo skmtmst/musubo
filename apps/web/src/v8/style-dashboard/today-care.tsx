@@ -47,10 +47,12 @@ export function resolveTodayCare({ store, courses, sidebar, today, access }: {
   if (access === null) return { kind: 'updating', ...EMPTY }
   if (!access) return { kind: 'denied', ...EMPTY }
   const day = store.dayReservations
-  const mine = day && store.store && day.accountId === store.accountId && day.storeId === store.store.id && day.day === today ? day : null
+  // 店の確かめ直しに失敗した間は、この画面で読めていた予約だけを「確認できません」と添えて残す。
+  const sameStore = store.store ? day?.storeId === store.store.id : Boolean(store.error) && day?.previous === false
+  const mine = day && sameStore && day.accountId === store.accountId && day.day === today ? day : null
   const failed = Boolean(store.dayReservationsFailed || store.error)
   // 予約だけは読めていれば、媒体や知らせの失敗では「確認できない」にしない。
-  const kind = mine && !mine.previous && !store.dayReservationsFailed ? 'latest' : failed ? 'failed' : mine || store.loading || store.store ? 'updating' : 'failed'
+  const kind = mine && store.store && !mine.previous && !store.dayReservationsFailed ? 'latest' : failed ? 'failed' : mine || store.loading || store.store ? 'updating' : 'failed'
   if (!mine) return { kind, ...EMPTY }
   const rows = mine.rows.filter((row) => row.store_id === mine.storeId)
   // 端末に残した前回の予約はアレルギーを持たない。数えると「なし」や「未回答」に見えるので、最新を読むまで数えない。
@@ -91,7 +93,7 @@ export function todayCareSummary(care: TodayCareState): NonNullable<StyleSideCar
 /** 「今日気をつけること」へ読めた内容を重ねる。項目が無い組み立て（集計の口が読めない時）にも必ず足す。 */
 export function withTodayCare(cards: StyleSideCard[], care: TodayCareState): StyleSideCard[] {
   const count = new Set([...(care.allergies?.items ?? []).map(({ item }) => item.id), ...care.noShows.map((p) => p.id), ...care.anniversaries.map((p) => p.id)]).size
-  const fill = (card: StyleSideCard): StyleSideCard => ({ ...card, rows: [], summary: todayCareSummary(care), summaryWrap: true, count: count || undefined, unreadable: care.kind === 'failed' || care.kind === 'denied' })
+  const fill = (card: StyleSideCard): StyleSideCard => ({ ...card, rows: [], summary: todayCareSummary(care), summaryWrap: true, count: count || undefined, unreadable: care.kind === 'failed' || care.kind === 'denied', pending: care.kind === 'updating' })
   return cards.some((card) => card.id === 'care') ? cards.map((card) => (card.id === 'care' ? fill(card) : card)) : [...cards, fill({ id: 'care', title: '今日気をつけること', rows: [] })]
 }
 

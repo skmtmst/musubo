@@ -230,6 +230,40 @@ describe('useStoreToday アカウント切替時の旧店舗データ破棄と�
       for (const secret of ['えび', 'そば', 'present', '落花生', '卵', '小麦', '乳', 'かに', '09000000000', '要望の文', '店内の文', 'person@example.invalid', 'token-x', 'B店']) expect(raw).not.toContain(secret)
     })
 
+    it('店の確かめ直しに失敗した間も読めていた今日の予約を最新でない印つきで残し、別の店・権限なしでは消す', async () => {
+      who('keep-day')
+      const view = renderHook(() => useStoreToday('acc-a'))
+      await waitFor(() => expect(view.result.current.dayReservations?.rows).toHaveLength(1))
+      const again = async () => { await act(async () => { await view.result.current.reload() }) }
+      const kept = { dayReservationsFailed: true, dayReservations: { storeId: 'store-a', previous: false, rows: [{ id: 'res-a' }] } }
+      fx.storeContext.mockRejectedValueOnce(new Error('offline'))
+      await again()
+      expect(view.result.current.store).toBeNull()
+      expect(view.result.current).toMatchObject(kept)
+      // 店を確かめ直せて、予約を読み終わるまでの間も消さない。
+      const day = deferred<unknown>()
+      fx.reservationsDay.mockReturnValue(day.promise)
+      await again()
+      expect(view.result.current.store?.id).toBe('store-a')
+      expect(view.result.current).toMatchObject(kept)
+      await act(async () => day.resolve({ data: { reservations: [{ id: 'res-new' }] } }))
+      expect(view.result.current).toMatchObject({ dayReservationsFailed: false, dayReservations: { rows: [{ id: 'res-new' }] } })
+      fx.reservationsDay.mockReturnValue(new Promise(() => {}))
+      fx.snapshot.mockResolvedValueOnce({ data: { stores: [{ id: 'store-b', line_account_id: 'acc-a', status: 'active', name: 'B店' }] } })
+      fx.storeContext.mockResolvedValueOnce({ data: { selectedStore: { id: 'store-b' } } })
+      await again()
+      expect(view.result.current.store?.id).toBe('store-b')
+      expect(view.result.current.dayReservations).toBeNull()
+      view.unmount()
+
+      fx.reservationsDay.mockResolvedValue({ data: { reservations: [{ id: 'res-a' }] } })
+      const denied = renderHook(() => useStoreToday('acc-a'))
+      await waitFor(() => expect(denied.result.current.dayReservations?.rows).toHaveLength(1))
+      fx.snapshot.mockRejectedValue(new ApiError(403, '権限がありません'))
+      await act(async () => { await denied.result.current.reload() })
+      expect(denied.result.current.dayReservations).toBeNull()
+    })
+
     it('最新を読めた後に店の確認からやり直しても、入場時の古い控えへ戻さない', async () => {
       await openedBefore('no-rollback')
       fx.reservationsDay.mockResolvedValue({ data: { reservations: [{ id: 'res-new' }] } })

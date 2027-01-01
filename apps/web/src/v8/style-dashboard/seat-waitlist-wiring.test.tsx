@@ -2,7 +2,7 @@
 /* 業種ダッシュボード本体のつなぎ：席のキャンセル待ちは、飲食・書ける人・店が決まった時だけその店を読む。 */
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StaffMember, StyleSchedule, StyleSnapshot } from '@line-crm/shared'
 import { jstDate } from '@/lib/jst-datetime'
 import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
@@ -251,4 +251,62 @@ it('数字の控えに、アレルギーの品目や面談の URL などの使�
   expect(saved()[0]).toContain('見本 山田')
   for (const secret of ['えび', 'かに', '09000000000', 'example.invalid']) expect(saved()[0]).not.toContain(secret)
   forgetStaffIdentity()
+})
+
+/* 1152＝右の列が盤の下へ回り、タブの段の押し口で開け閉めする幅。1440＝右の列が横に並び、細い帯へ畳む幅。 */
+describe.each([['1152', 1000], ['1440', 1288]] as const)('幅 %s の「今日気をつけること」', (name, width) => {
+  const wide = name === '1440'
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    const computed = window.getComputedStyle.bind(window)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => new Proxy(computed(element, pseudo), { get: (target, key) => key === 'containerName' ? (element.hasAttribute('data-page') ? 'v8-page' : '') : Reflect.get(target, key) }))
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
+    readyStore()
+    // 細い帯の件数は項目の合計なので、待っている人を空にして注意だけを数える。
+    state.listSeatWaitlist.mockResolvedValue({ success: true, data: { waitlist: [] } })
+  })
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+  const page = () => <div data-page><StyleDashboard style="restaurant" /></div>
+  const outside = () => screen.getByRole('button', { name: /今日の確認を見る|右の列を畳む/ }).parentElement as HTMLElement
+  const region = () => screen.getByRole('region', { name: '今日の確認' })
+  /** 閉じた時に外から見える物。1152はタブの段の札、1440は細い帯の札と印。 */
+  const closedText = () => wide
+    ? [...region().querySelectorAll('[aria-label]')].map((node) => node.getAttribute('aria-label')).join(' ')
+    : outside().textContent ?? ''
+  const close = () => { if (wide) fireEvent.click(within(region()).getByRole('button', { name: '今日の確認を畳む' })) }
+  const open = () => fireEvent.click(wide ? within(region()).getByRole('button', { name: '今日の確認を開く' }) : screen.getByRole('button', { name: '今日の確認を見る' }))
+
+  it('最新を待つ間は閉じていても「確認中」、失敗したら「確認できません」が見え、開くと同じ事が読める', async () => {
+    storeState.dayReservations = { ...dayOf([ALLERGIC]), previous: true }
+    const view = render(page())
+    await screen.findByRole('button', { name: '今日気をつけること' })
+    close()
+    expect(closedText()).toContain('確認中')
+    expect(closedText()).not.toMatch(/注意 \d/)
+    open()
+    expect(careItem().textContent).toContain('アレルギーの最新を確認しています')
+    if (wide) close(); else fireEvent.click(screen.getByRole('button', { name: '右の列を畳む' }))
+    storeState.dayReservationsFailed = true
+    view.rerender(page())
+    expect(closedText()).toContain('確認できません')
+    open()
+    expect(careItem().textContent).toContain('アレルギーの最新を確認できません')
+  })
+
+  it('見えていた注意は、読み直しの失敗でも消さず、件数と「確認できません」を一緒に出す', async () => {
+    storeState.dayReservations = dayOf([ALLERGIC])
+    const view = render(page())
+    await screen.findByRole('button', { name: '今日気をつけること' })
+    close()
+    expect(closedText()).toMatch(wide ? /確認が要るもの 1件/ : /注意 1/)
+    expect(closedText()).not.toMatch(/確認中|確認できません/)
+    for (const fail of [() => { storeState.dayReservationsFailed = true }, () => { storeState.store = null; storeState.error = new Error('offline') }]) {
+      fail()
+      view.rerender(page())
+      expect(closedText()).toMatch(wide ? /確認が要るもの 1件/ : /注意 1・確認できません/)
+      expect(closedText()).toContain('確認できません')
+    }
+    open()
+    expect(careItem().textContent).toContain('見本 山田さま')
+  })
 })
