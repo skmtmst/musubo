@@ -23,7 +23,7 @@ function response(request: InterpolationCandidatesRequest): InterpolationCandida
   ] }
 }
 beforeEach(() => { mocks.candidates.mockImplementation(async (request: InterpolationCandidatesRequest) => ({ success: true, data: response(request) })) })
-it('お店を選ぶ前は候補を取りに行かず、選ぶと店の候補を取って本文の保存用IDを保つ', async () => {
+it('お店が未選択なら候補を取りに行かず、選ぶと店の候補を取って本文の保存用IDを保つ', async () => {
   function Host() {
     const [ids, setIds] = useState<string[]>([]), [value, change] = useState('')
     return <HqInterpolationProvider targetAccountIds={ids} surface="hq_template"><HqInterpolationTargets accounts={[{ id: 'a', name: '見本A' }]} value={ids} onChange={setIds} /><HqMessageBody value={value} onChange={change} /><output data-testid="value">{value}</output></HqInterpolationProvider>
@@ -106,7 +106,7 @@ function StoreHost({ initial = '', ids: first = [] }: { initial?: string; ids?: 
   const [ids, setIds] = useState<string[]>(first), [value, change] = useState(initial)
   return <HqInterpolationProvider targetAccountIds={ids} surface="hq_template"><HqInterpolationTargets accounts={[{ id: 'a', name: '見本A' }]} value={ids} onChange={setIds} /><HqMessageBody value={value} onChange={change} /><output data-testid="value">{value}</output></HqInterpolationProvider>
 }
-it('お店を選ぶ前でも、どの店でも使える物を差し込める。店ごとの物は選ぶ窓へ案内する', async () => {
+it('お店が未選択でも、どの店でも使える物を差し込める。店ごとの物は選ぶ窓へ案内する', async () => {
   render(<StoreHost />)
   fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
   const picker = await screen.findByRole('dialog', { name: '差し込む項目を選ぶ' })

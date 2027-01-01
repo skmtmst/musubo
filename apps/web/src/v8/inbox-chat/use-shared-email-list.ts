@@ -1,5 +1,6 @@
 'use client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { DEFAULT_PAGE_SIZE } from '@/components/shared/page-size-options'
 import { fetchApi } from '@/lib/api'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { UNANSWERED_REFRESH_EVENT } from '@/lib/events'
@@ -9,7 +10,6 @@ import type { EmailInboxItem } from './inbox-model'
 import { buildSupportEmailInboxQuery } from './support-email-query'
 import type { SharedEmailFilters } from './use-shared-email-filters'
 
-const PAGE_SIZE = 20
 /** 口が1回に返す上限。読み直しでは、足したページもこの件数まで取り直す。 */
 const MAX_LIMIT = 200
 
@@ -36,7 +36,7 @@ export function useSharedEmailList(conditions: SharedEmailFilters) {
   const load = useCallback(async (mode: 'first' | 'reload' | 'more') => {
     const more = mode === 'more'
     const offset = more ? nextOffset.current : 0
-    const limit = mode === 'reload' ? Math.min(MAX_LIMIT, Math.max(PAGE_SIZE, shown.current)) : PAGE_SIZE
+    const limit = mode === 'reload' ? Math.min(MAX_LIMIT, Math.max(DEFAULT_PAGE_SIZE, shown.current)) : DEFAULT_PAGE_SIZE
     const request = ++sequence.current
     const startedAt = readClock.current
     setLoadingMore(more)

@@ -25,7 +25,7 @@ const asCommon = (candidate: InterpolationCandidate): InterpolationCandidate => 
   return token ? { ...candidate, token, disabledReason: candidate.disabledReason?.code === 'mapping_required' ? null : candidate.disabledReason } : candidate
 }
 
-/** お店を選ぶ前は、どの店でも同じに使える差し込みだけを出す。選んだ後は、その店の候補を足す。 */
+/** お店が未選択なら、どの店でも同じに使える差し込みだけを出す。選んだ後は、その店の候補を足す。 */
 export function HqInterpolationProvider({ children, targetAccountIds, surface, permissionKey = '', onChooseStore }: {
   /** お店を選ぶ欄が同じ画面に無い時、選ぶ所へ移る処理。 */
   onChooseStore?: () => void
