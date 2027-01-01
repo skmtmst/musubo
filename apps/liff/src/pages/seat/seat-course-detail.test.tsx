@@ -27,8 +27,9 @@ it('説明か写真のあるコースだけ詳細を開け、開いてもコー�
   const opener = screen.getByRole('button', { name: '詳しく見る', description: '説明のあるコース' });
   expect(opener.parentElement?.closest('button')).toBeNull();
   fireEvent.click(opener);
-  const dialog = within(await screen.findByRole('dialog', { name: '説明のあるコース' }));
-  expect(await dialog.findByText('全8品です', undefined, { timeout: 4000 })).toBeTruthy();
+  // 読み込み中の窓は本物の窓に入れ替わるので、中身が出てから窓をつかむ。
+  await screen.findByText('全8品です', undefined, { timeout: 4000 });
+  const dialog = within(screen.getByRole('dialog', { name: '説明のあるコース' }));
   expect(dialog.getByText('そば')).toBeTruthy();
   expect(onChange).not.toHaveBeenCalled();
   fireEvent.click(dialog.getByRole('button', { name: '閉じる' }));
@@ -42,7 +43,7 @@ it('開いた時に残りの写真を読み足す', async () => {
   }] });
   show();
   fireEvent.click(screen.getByRole('button', { name: '詳しく見る', description: '写真のあるコース' }));
-  const dialog = within(await screen.findByRole('dialog', { name: '写真のあるコース' }));
-  expect(await dialog.findByText('1 / 2', undefined, { timeout: 4000 })).toBeTruthy();
+  await screen.findByText('1 / 2', undefined, { timeout: 4000 });
+  expect(screen.getByRole('dialog', { name: '写真のあるコース' })).toBeTruthy();
   expect(restaurantBookingApi.menu).toHaveBeenCalledWith({ storeId: 'store' });
 });

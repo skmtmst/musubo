@@ -58,7 +58,7 @@ export default function MenuChoiceCard({
             : <span aria-hidden="true">写真なし</span>}
         </span>
         <span className="min-w-0 flex-1">
-          <span id={nameId} data-choice-name="" className={styles.name} title={name}>{name}</span>
+          <span id={onShowDetail ? nameId : undefined} data-choice-name="" className={styles.name} title={name}>{name}</span>
           {hasMinutes || hasPrice ? <span data-choice-meta="" className={styles.meta}>
             {hasMinutes ? <span className={styles.metaPart}>{durationMinutes}分{hasPrice ? '・' : ''}</span> : null}
             {hasPrice ? <span className={styles.metaPart}>{priceText}</span> : null}
