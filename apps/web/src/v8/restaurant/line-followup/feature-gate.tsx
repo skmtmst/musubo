@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import Button from '@/components/shared/button'
 import Dialog,{ DialogActions } from '@/components/shared/dialog'
 import Notice from '@/components/shared/notice'
+import { SaveErrorScope,useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { notifyToast } from '@/components/shared/toast'
 import { api } from '@/lib/api'
 import { describeSaveFailure } from '@/lib/api/transport/errors'
@@ -46,13 +47,13 @@ export function FollowupFeatureLink({href,off,onBlocked,children}:{href:string;o
 }
 
 export function FollowupFeatureDialog({accountId,request,canManage,lockedReason,onCancel,onOpen}:{accountId:string;request:FollowupFeatureRequest;canManage:boolean;lockedReason?:string;onCancel:()=>void;onOpen:(href:string)=>void}){
- const [busy,setBusy]=useState(false),[error,setError]=useState(''),lock=useRef(false),alive=useRef(true),permission=useRef(canManage)
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),lock=useRef(false),alive=useRef(true),permission=useRef(canManage),saveErrors=useSaveFormErrors()
  permission.current=canManage
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[])
  const name=FOLLOWUP_FEATURE_NAMES[request.feature]
  async function turnOn(){
   if(lock.current||!permission.current)return
-  lock.current=true;setBusy(true);setError('')
+  lock.current=true;setBusy(true);setError('');saveErrors.reset()
   try{
    // ほかの人の変更を消さないよう、直前の版を読み、この機能だけを変える。
    clearFeatureSettingsCache(accountId)
@@ -68,14 +69,14 @@ export function FollowupFeatureDialog({accountId,request,canManage,lockedReason,
    notifyToast(`${name}をオンにしました`)
    onCancel()
    if(request.href)onOpen(request.href)
-  }catch(e){if(alive.current)setError(describeSaveFailure(e))}
+  }catch(e){if(alive.current&&!saveErrors.capture(e))setError(describeSaveFailure(e))}
   finally{lock.current=false;if(alive.current)setBusy(false)}
  }
- return <Dialog open size="small" title={`${name}がオフになっています`} busy={busy} onCancel={onCancel}
+ return <SaveErrorScope errors={saveErrors}><Dialog open size="small" title={`${name}がオフになっています`} busy={busy} onCancel={onCancel}
   description={request.href?'オンにすると、ここで作った内容を詳しく直せます（左のメニューにも出ます）。':`来店フォローの一部は${name}を使って送ります。オンにするまで、その案内は送られません（左のメニューにも出ます）。`}
   footer={<DialogActions><Button variant="secondary" disabled={busy} onClick={onCancel}>やめる</Button><Button variant="primary" busy={busy} widthReserve="idle" disabled={!canManage} lockedReason={lockedReason} onClick={()=>void turnOn()}>{request.href?'オンにして開く':'オンにする'}</Button></DialogActions>}>
   {error&&<Notice tone="danger" role="alert">{error}</Notice>}
- </Dialog>
+ </Dialog></SaveErrorScope>
 }
 
 /** 窓の中と一覧で同じ開き方をする。未保存の確かめは呼び出し元の guarded を通す。 */

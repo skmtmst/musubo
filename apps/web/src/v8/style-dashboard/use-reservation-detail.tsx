@@ -156,5 +156,5 @@ export function useReservationDetail({ accountId, scope, findRow, tables, course
     />
     {futureVisit.dialog}
   </>
-  return { open, dialog, working, saveErrors }
+  return { saveErrors, open, dialog, working }
 }

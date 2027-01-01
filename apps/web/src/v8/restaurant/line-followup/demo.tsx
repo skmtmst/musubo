@@ -20,7 +20,7 @@ export function RestaurantFollowupDemo({ phase }: { phase: number }) {
     <p className={styles.note}>画面と操作の見本です。</p>
     <div className={styles.screen} aria-hidden="true" inert>
       <ListPageCards columns={4} narrowColumns={2} inset="parent">
-        <Card as="article" padding="compact" layout="vertical" gap="tight" lead={<><strong>予約の回答フォーム</strong><p>リッチメニューの「予約」で開く</p><Button variant="text" size="inline" textTone="accent">変更する</Button></>}>
+        <Card as="article" padding="compact" layout="vertical" gap="tight" lead={<><strong>予約の回答フォーム</strong><p className="text-caption">リッチメニューの「予約」で開く</p><Button variant="text" size="inline" textTone="accent">変更する</Button></>}>
           <div className={styles.sample}>予約日時・人数を入力</div>
         </Card>
         {FOLLOWUP_ORDER.map(trigger => <Card as="article" key={trigger} padding="compact" layout="vertical" gap="tight" lead={<>
@@ -28,7 +28,7 @@ export function RestaurantFollowupDemo({ phase }: { phase: number }) {
           <div className={styles.head}><span>{trigger === 'reservation_24h' ? '予約の1日前に送る' : '送る時期を設定'}</span><span className={phase === 1 && trigger === 'reservation_24h' ? styles.target : undefined}><Button variant="text" size="inline" textTone="accent">変更する</Button>{phase === 1 && trigger === 'reservation_24h' && <Hand className={styles.hand} size={22} />}</span></div>
           <StatusBadge tone="neutral">{trigger === 'reservation_24h' && phase === 3 ? '未保存' : saved && trigger === 'reservation_24h' ? '準備済み・送信停止中' : '止めています'}</StatusBadge>
         </>}>
-          <div className={styles.sample}><small>LINEでの見え方</small><p>{restaurantFollowupSampleText(trigger)}</p></div>
+          <div className={styles.sample}><small>LINEでの見え方</small><p className="text-caption">{restaurantFollowupSampleText(trigger)}</p></div>
         </Card>)}
       </ListPageCards>
       <div className={styles.actions}><span className={phase === 3 ? styles.target : undefined}><Button variant="primary">保存して作る</Button>{phase === 3 && <Hand className={styles.hand} size={22} />}</span></div>
