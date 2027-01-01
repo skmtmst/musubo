@@ -95,7 +95,7 @@ describe('機能設定とサイドメニューが同じ一覧を見る', () => {
     expect(SIDEBAR_FEATURE_BY_HREF['/nen-members']).toBe('photo_review')
     expect(SIDEBAR_FEATURE_BY_HREF['/ec-commerce']).toBe('ec_commerce')
     // 前は受け口が無く、オフにしてもメニューから消えなかったもの。
-    expect(SIDEBAR_FEATURE_BY_HREF['/friend-add-settings']).toBe('friend_add_routing')
+    expect(SIDEBAR_FEATURE_BY_HREF['/inflow-links/common']).toBe('friend_add_routing')
     expect(SIDEBAR_FEATURE_BY_HREF['/contents']).toBe('media')
     expect(SIDEBAR_FEATURE_BY_HREF['/analytics']).toBe('analytics')
     expect(SIDEBAR_FEATURE_BY_HREF['/automations']).toBe('automations')

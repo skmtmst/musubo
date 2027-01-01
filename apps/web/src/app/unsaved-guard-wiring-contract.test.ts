@@ -130,6 +130,7 @@ const GUARDED = [
   'v8/restaurant/delivery/line/menus.tsx',
   // 自動配席の編集窓。保存前の変更を、離れる前に確認する。
   'v8/restaurant/tables/auto-assignment-dialog.tsx',
+  'v8/restaurant/tables/table-detail.tsx',
   'v8/restaurant/google/profile-hours.tsx',
   'v8/rich-menus/new/create.tsx',
   'app/rich-menus/new/page.tsx',
@@ -219,6 +220,7 @@ const GUARDED = [
  * 子は `onDirtyChange` 等で報告するだけで、自分では確認対話を出さない。
  */
 const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
+  'v8/inbox-chat/inbox-reply-composer.tsx': 'v8/inbox-chat/screen.tsx',
   // メモの未保存状態を画面へ返し、画面の番兵が会話をまたぐ下書きも保護する。
   'v8/inbox-chat/use-inbox-actions.tsx': 'v8/inbox-chat/screen.tsx',
   'v8/events/edit.tsx': 'v8/events/edit-form.tsx',
@@ -351,6 +353,7 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
  */
 const EXEMPTIONS: Record<string, string> = {
   'v8/settings/push/settings.tsx': '入力は通知設定の窓の中だけ。Dialogへdirtyを渡し、共通のuseOverlayDiscardで閉じる前に破棄を確認する。settingsの動作試験で、編集を続けると入力が残ることを守る。',
+  'components/shared/bulk-run-dialog.tsx': '選んだ行へ1つの操作を実行する共通の窓。行き先の選択は実行するまでの一時条件で、Dialogのdirtyが閉じる前に破棄を確かめる。実行した後は結果だけを見せる。',
   'components/shared/interpolation-picker.tsx': '検索・種類・日数は候補を選ぶための一時条件。閉じると破棄し、差し込みを確定するまで親の本文を変えない。本文の未保存確認は呼び出し元が持つ。',
 
   'components/shared/form-save-status.tsx': '親が持つ保存状態を表示するだけの共通部品。入力・下書き・保存操作は持たず、CreatePageと各編集画面の既存の離脱確認が守る。',
@@ -361,6 +364,7 @@ const EXEMPTIONS: Record<string, string> = {
   'components/shared/managed-folder-panel.tsx': '共通フォルダ列は追加窓を開く操作を既存の未保存確認へ委ねる。名前・色の入力は子窓が持ち、各呼び出し元での画面離脱は別途確認する。',
   'components/shared/inline-edit.tsx': '共有入力部品であり独立した画面ではない。保存前の値を保持するオプションは呼び出し側へ状態を通知し、紹介者画面では同画面の番兵が守る。他の利用箇所は別途点検する。',
   'v8/events/list.tsx': 'イベント詳細の名前は use-inline-detail-guard.tsx が保護する。検索・絞り込みは表示条件で、その他の窓は別途確認する。',
+  'v8/restaurant/line-followup/feature-gate.tsx': '機能をオンにする確認の窓だけ。入力欄と下書きを持たず、別の画面へ移る時は呼び出し元の番兵（guarded）を必ず通す。',
   'v8/restaurant/line-followup/demo.tsx': 'phaseだけで描く静的な見本。編集状態・保存・API呼出はなく、全操作はaria-hiddenとinertの内側、文字入力はreadOnly。未保存は見本の札であり利用者の下書きではない。',
   'v8/restaurant/common-a/frame.tsx': '取得と店の選択だけを持つ共通の器。未保存の入力を持たず、店の切り替えはrequestUnsavedActionで子の実際の番兵へ委ねる。',
   'v8/mileage/adjust-dialog.tsx': '入力中は共通Dialogの自動dirty検出とuseOverlayDiscardが閉じる操作を止める。確認・完了の段だけdirty=false。adjust-dialog-field-errorsの実描画で入力→閉じるの破棄確認とAPI/close未実行を確かめる。',
@@ -445,7 +449,7 @@ const EXEMPTIONS: Record<string, string> = {
   'v8/reminders/detail.tsx':
     'app/reminders/detail/detail-v8.tsx と同じ画面の★V8版。登録者の基準日は行内の小さな編集で「基準日を保存」で確定する。元の画面と同じ扱い',
   'v8/settings/staff/staff.tsx':
-    'app/staff/page.tsx と同じ画面の★V8版。dirty は権限プレビューの「変更後の予定」の印で、編集は右の窓の中。窓のリンクは下書きを捨てて移る仕様として明示済み',
+    'app/staff/page.tsx と同じ画面の★V8版。dirty は権限プレビューの「変更後の予定」の印で、編集は右の窓の中。窓のリンクは下書きを保存せずに切り替える仕様として明示済み',
   'components/accounts/account-ordering.tsx':
     '★V8 LINEアカウント一覧（src/v8/settings/accounts）の「並び順と親子を変える」窓の中身。並び替えは窓の中だけで、窓を閉じると保存前の並びは捨てて一覧を読み直す（v7 の一覧からは開かない）',
   'v8/accounts-detail/dialogs.tsx':
@@ -454,6 +458,8 @@ const EXEMPTIONS: Record<string, string> = {
     'app/events/bookings/bookings-v8.tsx と同じ画面の★V8版（Mu8qW）。承認・キャンセル・待ち順は確認窓で確定して即時保存し、お知らせは「送る」で即時送信する。窓内の理由欄は閉じると戻る',
   'v8/friend-detail/dialogs.tsx':
     '★V8 友だち詳細の個別操作から開く2つの窓（対応状況を編集・シナリオに登録する）。入力は窓の中で、閉じると戻る',
+  'v8/friend-add/entry-rules-section.tsx':
+    '決まりを見せて、変える右の欄を開くだけ。入力は右の欄の v8/friend-add/editor.tsx（GUARDED）が持ち、別の画面へ移る時は requestUnsavedAction で確かめる',
   'v8/inflow-links/detail.tsx':
     '設定の下書きは detail-form.tsx（GUARDED）が持つ。止める・送る・削除は確認窓で確定する',
   'v8/inflow-links/detail-friends-table.tsx': '読むだけの表。行の「…」で移る前に requestUnsavedAction で detail-form.tsx の確認を通す', 'v8/inflow-links/poster-dialog.tsx': 'ポスターを作って端末へ保存するだけの窓。サーバーに保存する値は無い',
@@ -462,7 +468,7 @@ const EXEMPTIONS: Record<string, string> = {
   'v8/restaurant/menu/menu.tsx':
     'app/restaurant-test/v8/menu.tsx と同じ画面の★V8版（MJoJR）。メニューの追加・変更は窓（NkmwU）の中で、閉じると戻る',
   'v8/restaurant/tables/tables.tsx':
-    'app/restaurant-test/v8/tables.tsx と同じ画面の★V8版（BERxg）。卓の追加・変更は窓（gBrCz）の中で、閉じると戻る',
+    'app/restaurant-test/v8/tables.tsx と同じ画面の★V8版（BERxg）。卓の追加・変更は窓（gBrCz）の中で、閉じると戻る。座席図の右の詳細の下書きは table-detail.tsx の番兵が守る',
   'components/shared/restaurant-table-pen-editor.tsx':
     '卓の追加・変更フォーム本体。下書きは親の tables.tsx が持ち、親の窓を閉じると保存前の値を破棄する。',
   'v8/nen-pets/editor.tsx':

@@ -160,9 +160,9 @@ export interface MediaSlotProps {
   onMediaPick?: () => void
   /** 選ぶ元。未指定は登録メディアの口があればlibrary、なければdevice。 */
   selectionSource?: 'library' | 'device'
-  /** 登録メディアとは別のライブラリを使う場合だけ指定する。 */
+  /** 入った後に枠の下へ出す文字リンクの名前。登録メディアとは別のライブラリを使う場合だけ指定する。 */
   libraryLabel?: string
-  /** 端末から選ぶボタンの文言。 */
+  /** 空の枠のボタンの文言。画像・動画・音声は「〇〇を選ぶ」のまま変えない。CSV など種類の名前が違う時だけ渡す。 */
   chooseLabel?: string
   /** ドロップしたファイルの送り先（`upload`）が登録メディアのとき true。枠の中の説明に出す。 */
   dropsToLibrary?: boolean
@@ -192,6 +192,8 @@ export interface MediaSlotProps {
   /** 選択済み画像に操作を重ねない。 */
   previewActionsBelow?: boolean
   framePart?: 'image-frame'
+  /** 枠と画像の上に重ねる印（押す面の線と記号など）。取り込み中とドロップ中は出さない。 */
+  overlay?: ReactNode
   /** 貼り付け（Cmd+V）でも受ける。 */
   acceptPaste?: boolean
   /** 枠の下に足す補足（URL の入力欄など）。 */
@@ -240,6 +242,7 @@ export default function MediaSlot({
   size = 'regular',
   aspectRatio,
   controlsBelow = false,
+  overlay,
   previewActionsBelow = false,
   framePart,
   acceptPaste = false,
@@ -518,12 +521,12 @@ export default function MediaSlot({
       </>
     )
   } else {
-    body = readOnly || (!canFile && !mediaFirst) ? (
-      <span className={styles.center}>{kind === 'image' ? <ImagePlus aria-hidden="true" className={styles.icon} /> : <FileUp aria-hidden="true" className={styles.icon} />}<span className={styles.title}>{readOnly ? `${noun}はありません` : title}</span>{limit ? <span className={styles.desc}>（{limit}）</span> : null}</span>
+    body = readOnly ? (
+      <span className={styles.center}>{kind === 'image' ? <ImagePlus aria-hidden="true" className={styles.icon} /> : <FileUp aria-hidden="true" className={styles.icon} />}<span className={styles.title}>{`${noun}はありません`}</span>{limit ? <span className={styles.desc}>（{limit}）</span> : null}</span>
     ) : (
-      <MediaSlotPrompt kind={kind} source={mediaFirst ? 'library' : 'device'}
-        chooseLabel={chooseLabel} libraryLabel={libraryLabel} narrow={controlsBelow} limit={limit} limits={limits} canDrop={canFile} dropsToLibrary={_dropsToLibrary}
-        disabled={disabled || permissionBlocked || (!mediaFirst && !interactive)} lockedReason={lockedReason}
+      <MediaSlotPrompt kind={kind}
+        chooseLabel={chooseLabel} limit={limit} limits={limits} canDrop={canFile} dropsToLibrary={_dropsToLibrary}
+        disabled={disabled || permissionBlocked || (!mediaFirst && !canFile)} lockedReason={lockedReason}
         onPick={(event) => { stop(event); if (!canChange()) return; if (mediaFirst) onMediaPick?.(); else openPicker() }}
         error={controlsBelow ? undefined : drag === 'reject' ? (formats ? `${formats} の${noun}を選んでください` : `この${noun}は入れられません`) : error}
       />
@@ -573,7 +576,7 @@ export default function MediaSlot({
         data-readonly={readOnly || undefined}
         data-disabled={disabled || (hasPermissionGate && permissionBlocked) || undefined}
         className={styles.frame}
-        style={aspectRatio && (filled || readOnly) ? { aspectRatio } : undefined}
+        style={aspectRatio && (filled || readOnly || overlay) ? { aspectRatio } : undefined}
         tabIndex={acceptPaste && interactive ? -1 : undefined}
         onClick={() => {
           if (filled) return
@@ -588,6 +591,7 @@ export default function MediaSlot({
         onPaste={paste}
       >
         {body}
+        {overlay && !busy && drag === 'idle' ? <div className={styles.overlay}>{overlay}</div> : null}
         {picker}
       </div>
       {previewActionsBelow && filled && !busy && drag === 'idle' ? filledActions : null}
@@ -600,17 +604,17 @@ export default function MediaSlot({
 }
 
 
-/** 選ぶ元にかかわらず、印・操作・ドロップ案内・上限を同じ形で並べる。 */
-function MediaSlotPrompt({ kind = 'file', source = 'device', chooseLabel, libraryLabel, narrow, dropsToLibrary, onPick, disabled, lockedReason, limit, limits, canDrop = true, error }: {
-  kind?: MediaSlotKind; source?: 'library' | 'device'; chooseLabel?: string; libraryLabel?: string; narrow?: boolean; dropsToLibrary?: boolean
+/** 枠の大きさ・置く画面・選ぶ元にかかわらず、印・操作・ドロップ案内・上限を同じ言葉と大きさで並べる。 */
+function MediaSlotPrompt({ kind = 'file', chooseLabel, dropsToLibrary, onPick, disabled, lockedReason, limit, limits, canDrop = true, error }: {
+  kind?: MediaSlotKind; chooseLabel?: string; dropsToLibrary?: boolean
   onPick: (event: MouseEvent<HTMLButtonElement>) => void; disabled?: boolean; lockedReason?: string
   limit?: string; limits?: MediaSlotProps['limits']; canDrop?: boolean; error?: ReactNode
 }) {
-  return <span className={styles.center}>
+  return <span className={`${styles.center} ${styles.prompt}`}>
     {kind === 'image' ? <ImagePlus aria-hidden="true" className={styles.promptIcon} /> : <FileUp aria-hidden="true" className={styles.promptIcon} />}
     {error ? <span className={styles.reason} role="alert">{error}</span> : null}
-    <Button data-input-hit presentation={narrow ? 'media-slot' : undefined} type="button" lockedReason={lockedReason} disabled={disabled} onClick={onPick}>
-      {source === 'library' ? libraryLabel ?? '登録メディアから選択する' : chooseLabel ?? `${NOUN[kind]}を選ぶ`}
+    <Button data-input-hit presentation="media-slot" type="button" lockedReason={lockedReason} disabled={disabled} onClick={onPick}>
+      {chooseLabel ?? `${NOUN[kind]}を選ぶ`}
     </Button>
     {canDrop ? <span className={`${styles.desc} ${styles.dropHint}`} title={dropsToLibrary ? 'ドロップしたファイルは登録メディアに入れてから使います' : undefined}>ファイルをドロップしても<br />入れられます</span> : null}
     {limits?.length ? <span className={styles.limitList}>

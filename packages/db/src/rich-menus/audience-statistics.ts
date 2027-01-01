@@ -1,3 +1,4 @@
+import { RICH_MENU_NOT_EDIT_SQL } from './edit-mark.js';
 import { type RichMenuGroup, type RichMenuAudienceStat, type RichMenuTapStats, type RichMenuAreaTapCount } from './types.js';
 import { liveCustomerCondition } from '../deleted-customer.js';
 import { getRichMenuGroups } from './area-writes.js';
@@ -124,6 +125,7 @@ export async function getRichMenuTapStats(
            JOIN rich_menu_groups g ON g.id = p.group_id
            JOIN link_clicks      c ON c.tracked_link_id = a.tracked_link_id
           WHERE g.account_id = ?
+            AND ${RICH_MENU_NOT_EDIT_SQL('g.id')}
             AND a.tracked_link_id IS NOT NULL
             AND c.clicked_at >= ? AND c.clicked_at < ?
           GROUP BY a.id`,

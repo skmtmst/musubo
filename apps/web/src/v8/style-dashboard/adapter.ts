@@ -437,6 +437,23 @@ const cell = (m?: StyleMetric | number | null) => {
   return v.value === null ? { text: '—', note: !isRate(m) ? undefined : m.status === 'insufficient_sample' ? '出せない' : m.status === 'unconfigured' ? '未設定' : undefined } : { text: v.valueText ?? `${v.value}${v.unit === '%' ? '%' : ''}` }
 }
 
+/**
+ * いまは無いコースは名前を出せず見分けられないので、1行に足し合わせる。無断率は割る前の件数どうしを足して出し直す。
+ * 店の最低件数は画面に届かないので、件数不足で伏せた行が1つでもあれば、まとめた率も伏せる。
+ */
+function mergeUnnamedMenus(menus: Menu[], isUnnamed: (menuId: string) => boolean): Menu[] {
+  const unnamed = menus.filter((menu) => isUnnamed(menu.menuId))
+  if (unnamed.length < 2) return menus
+  const sum = (key: 'bookings' | 'visits' | 'cancellations') => unnamed.reduce((total, menu) => total + menu[key], 0)
+  const rates = unnamed.map((menu) => menu.noShowRate)
+  const numerator = rates.reduce((total, rate) => total + (rate?.numerator ?? NaN), 0), denominator = rates.reduce((total, rate) => total + (rate?.denominator ?? NaN), 0)
+  const hidden = rates.find((rate) => rate && rate.status !== 'available')
+  const noShowRate = hidden ? { ...hidden, value: null, numerator, denominator }
+    : rates[0] && denominator > 0 && Number.isFinite(numerator) ? { ...rates[0], numerator, denominator, value: numerator / denominator } : undefined
+  const merged: Menu = { ...unnamed[0], bookings: sum('bookings'), visits: sum('visits'), cancellations: sum('cancellations'), noShowRate }
+  return menus.flatMap((menu) => menu === unnamed[0] ? [merged] : unnamed.includes(menu) ? [] : [menu])
+}
+
 export function toAnalytics(style: IndustryStyle, s: StyleSnapshot & { analytics: StyleAnalyticsData }, tab: string, names: Record<string, string>): StyleAnalytics {
   const tabs = TABS[style].map(([id, label]) => ({ id, label }))
   if(style==='restaurant'&&tab==='checkout')return checkoutAnalytics(s.analytics.checkout,tabs)
@@ -461,8 +478,9 @@ export function toAnalytics(style: IndustryStyle, s: StyleSnapshot & { analytics
     const st = (a.staff as Staff[] | undefined) ?? []
     table = { title: styleTerm(style, 'V29'), help: `${styleTerm(style, 'V29')}ごとの数です。率は標本が少ないときは出しません（0% とは違います）。`, columns: [{ label: styleTerm(style, 'V29') }, { label: '予約', align: 'right' }, { label: '稼働率', align: 'right' }, { label: '指名率', align: 'right' }, { label: '次回予約率', align: 'right' }, { label: '再来率', align: 'right' }], rows: st.map((r) => ({ id: r.staffId, name: names[r.staffId] ?? r.staffId, sub: '', cells: [cell(r.bookings), cell(r.utilization), cell(r.designationRate), cell(r.nextBookingRate), cell(r.returnRate)] })) }
   } else {
-    const mn = (a.menus as Menu[] | undefined) ?? []
-    table = { title: 'コースごとの予約', help: 'コース（メニュー）ごとの数です。無断率は件数が少ないときは「—」です。', columns: [{ label: 'コース' }, { label: '予約', align: 'right' }, { label: '来店', align: 'right' }, { label: '取消', align: 'right' }, { label: '無断率', align: 'right' }], rows: mn.map((r) => ({ id: r.menuId, name: names[r.menuId] ?? (r.menuId === 'null' || !r.menuId ? '席のみ' : r.menuId === 'unknown' ? 'コースが分からない' : 'いまは無いコース'), sub: '', cells: [cell(r.bookings), cell(r.visits), cell(r.cancellations), { text: cell(r.noShowRate).text }] })) }
+    const knownMenu = (id: string) => names[id] ?? (id === 'null' || !id ? '席のみ' : id === 'unknown' ? 'コースが分からない' : null)
+    const mn = mergeUnnamedMenus((a.menus as Menu[] | undefined) ?? [], (id) => knownMenu(id) === null)
+    table = { title: 'コースごとの予約', help: 'コース（メニュー）ごとの数です。無断率は件数が少ないときは「—」です。', columns: [{ label: 'コース' }, { label: '予約', align: 'right' }, { label: '来店', align: 'right' }, { label: '取消', align: 'right' }, { label: '無断率', align: 'right' }], rows: mn.map((r) => ({ id: r.menuId, name: knownMenu(r.menuId) ?? 'いまは無いコース', sub: '', cells: [cell(r.bookings), cell(r.visits), cell(r.cancellations), { text: cell(r.noShowRate).text }] })) }
   }
   const side: StyleAnalytics['side'] = [
     paymentAnalyticsSide(s),

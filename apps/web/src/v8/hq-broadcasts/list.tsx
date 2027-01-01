@@ -655,7 +655,6 @@ export default function HqBroadcastList() {
 
   return (
     <SaveErrorScope errors={saveErrors}><ListPage
-      createPlacement="narrow-heading"
       skeleton
       boardId="U4Eep0"
       headingSize="regular"

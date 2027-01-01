@@ -3,9 +3,9 @@
 import { PreviewFirst } from '@/components/templates/preview-first'
 
 import { ActionsStep,PreviewStep } from './editor-actions-preview'
-import { BasicStep,RoutesStep,sharedPrefix } from './editor-basic-routes'
+import { BasicStep,FriendConditionFields,PeriodFields,RoutesStep,sharedPrefix } from './editor-basic-routes'
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
-import { MessageStep } from './editor-message'
+import { MessageStep,ResendCard,ScheduleCard } from './editor-message'
 import { EMPTY_DEFINITION,EMPTY_RULE,EditorRule,RouteUse,STEPS,Step,b244Requirements,editorSnapshot,toEditorRule } from './editor-model'
 
 
@@ -15,14 +15,16 @@ import { notifySaved,notifyToast } from '@/components/shared/toast'
 import { useSamePageUrl } from '@/lib/use-same-page-url'
 import { ArrowRight,Power } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
-import { Suspense,useCallback,useEffect,useMemo,useRef,useState } from 'react'
+import { Suspense,useCallback,useEffect,useMemo,useRef,useState,type ReactNode } from 'react'
 
 
 import { withPermissionFailure } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
+import Card,{ CardHeader } from '@/components/shared/card'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import DateTimeField from '@/components/shared/date-time-field'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
+import Drawer from '@/components/shared/drawer'
 import { emptyValue } from '@/components/shared/empty-value'
 import EntitySelect,{ entityOptionMetadata } from '@/components/shared/entity-select'
 import { folderByName,folderCreator } from '@/components/shared/folder-select'
@@ -47,22 +49,46 @@ import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { requestUnsavedAction } from '@/lib/unsaved-action'
 import styles from './editor.module.css'
+import { ENTRY_RULES_PATH,ENTRY_RULE_CRUMBS } from '@/lib/entry-rule-paths'
 import { describeFriendAddFailure } from './failure'
 import { MESSAGE_TYPE_LABEL } from './flow'
 import { ALL_ROUTES_LABEL, ALL_ROUTES_SHORT_LABEL } from './text'
 import { canEnableRule, overlapNotesFor } from './overlap'
 import { formatNumber } from '@/lib/format'
 
-export default function FriendAddEditorV8({ ruleId, inFlightTargets: externalTargets }: { ruleId?: string; inFlightTargets?: Set<string> }) {
+/** 詳細の画面の右の欄で、1つの項目だけを変える時の範囲。 */
+export type RulePart = 'who' | 'when' | 'condition' | 'greeting' | 'actions' | 'resend'
+const partStep = (part: RulePart): Step => part === 'actions' ? 'actions' : ['who', 'when', 'condition'].includes(part) ? 'routes' : 'message'
+const PART_TITLE: Record<RulePart, string> = {
+  who: 'だれに', when: '期間・曜日・時間', condition: '対象をしぼる', greeting: '最初に送るもの', actions: 'あわせて行うこと', resend: '同じ人に何度も送らない',
+}
+
+export type RulePanel = {
+  part: RulePart
+  onClose: () => void
+  /** 下書きの保存か有効化ができた時。呼び手は表示を読み直す。 */
+  onChanged: () => void
+  /** 同じ設定を使うほかの入口の知らせ。編集と、有効にする前の確かめの両方に出す。 */
+  notice?: ReactNode
+}
+
+type EditorProps = {
+  ruleId?: string
+  /** 新しく作る時に、はじめから選んでおく入口（'all' はすべての友だち追加）と相手。 */
+  preset?: { routeId?: string | null; kind?: FriendAddRuleKind }
+  panel?: RulePanel
+}
+
+export default function FriendAddEditorV8({ inFlightTargets: externalTargets, ...props }: EditorProps & { inFlightTargets?: Set<string> }) {
   const localTargetsRef = useRef(new Set<string>())
   return (
-    <Suspense fallback={<ListState kind="loading" />}>
-      <FriendAddEditor ruleId={ruleId} inFlightTargets={externalTargets ?? localTargetsRef.current} />
+    <Suspense fallback={props.panel ? null : <ListState kind="loading" />}>
+      <FriendAddEditor {...props} inFlightTargets={externalTargets ?? localTargetsRef.current} />
     </Suspense>
   )
 }
 
-function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFlightTargets: Set<string> }) {
+function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps & { inFlightTargets: Set<string> }) {
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const samePageUrl = useSamePageUrl()
@@ -74,10 +100,13 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
   const role = useStaffRole()
   const canEdit = canManageRole(role)
   const requestedStep = searchParams.get('step') as Step | null
-  const step: Step = STEPS.some((item) => item.key === requestedStep) ? requestedStep! : 'basic'
-  usePageTitle('初回案内を作る')
+  const [panelStep, setPanelStep] = useState<Step>(panel ? partStep(panel.part) : 'basic')
+  const step: Step = panel ? panelStep : STEPS.some((item) => item.key === requestedStep) ? requestedStep! : 'basic'
+  usePageTitle('初回案内を作る', !panel)
   /* 一覧へは上の帯のパンくずで戻る。 */
-  usePageCrumbs([{ label: '友だち追加時の配信', href: '/friend-add-settings' }])
+  usePageCrumbs(ENTRY_RULE_CRUMBS, !panel)
+  const presetRouteId = preset?.routeId ?? null
+  const presetKind = preset?.kind ?? 'first_time'
   const [rule, setRule] = useState<EditorRule>(EMPTY_RULE)
   const [definition, setDefinition] = useState<FriendAddRuleDefinition>(EMPTY_DEFINITION)
   const [options, setOptions] = useState<FriendAddRuleOptions>({ routes: [], scenarios: [], tags: [], folders: [] })
@@ -143,7 +172,7 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
     if (!ruleId) { setRule(EMPTY_RULE); setDefinition(EMPTY_DEFINITION); savedSnapshot.current = null }
     setError('')
     try {
-      let kind: FriendAddRuleKind = 'first_time'
+      let kind: FriendAddRuleKind = presetKind
       if (ruleId) {
         const response = await api.friendAddRules.get(request.accountId, ruleId)
         if (!isCurrentRequest()) return
@@ -170,17 +199,21 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
         setRouteUses(uses)
         if (!ruleId) {
           setOptions({ ...listResponse.data.options, folders: listResponse.data.options.folders ?? [] })
-          const conflictRes = await api.friendAddRules.conflicts(request.accountId, 'first_time')
+          const conflictRes = await api.friendAddRules.conflicts(request.accountId, kind)
           if (!isCurrentRequest()) return
           const fallbackIds = new Set(listResponse.data.items.filter((item) => item.isFallback).map((item) => item.id))
           const maxPriority = conflictRes.success
             ? conflictRes.data.rules.reduce((max, item) => (fallbackIds.has(item.id) ? max : Math.max(max, item.priority)), 0)
             : listResponse.data.items.filter((item) => !item.isFallback).length
-          setRule((current) => {
-            const initialRule = { ...EMPTY_RULE, priority: Math.max(1, maxPriority + 1) }
-            savedSnapshot.current = editorSnapshot(initialRule, EMPTY_DEFINITION)
-            return initialRule
-          })
+          const initialRule = { ...EMPTY_RULE, friendKind: kind, priority: Math.max(1, maxPriority + 1) }
+          const initialDefinition = presetRouteId === 'all'
+            ? { ...EMPTY_DEFINITION, allRoutes: true }
+            : listResponse.data.options.routes.some((route) => route.id === presetRouteId)
+              ? { ...EMPTY_DEFINITION, routeIds: [presetRouteId!] }
+              : EMPTY_DEFINITION
+          savedSnapshot.current = editorSnapshot(initialRule, initialDefinition)
+          setRule(initialRule)
+          setDefinition(initialDefinition)
         }
       } else if (!ruleId) {
         setError(listResponse.error)
@@ -197,14 +230,15 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
     } finally {
       if (isCurrentRequest()) setLoading(false)
     }
-  }, [ruleId, selectedAccountId, saveErrors])
+  }, [ruleId, selectedAccountId, saveErrors, presetKind, presetRouteId])
 
   useEffect(() => { void load() }, [load])
 
   const currentIndex = STEPS.findIndex((item) => item.key === step)
   const hrefFor = (next: Step, extra = '') => ruleId
-    ? `/friend-add-settings?view=edit&id=${encodeURIComponent(ruleId)}&step=${next}${extra}`
-    : `/friend-add-settings?view=new&step=${next}${extra}`
+    ? `/inflow-links/common/rules?view=edit&id=${encodeURIComponent(ruleId)}&step=${next}${extra}`
+    : `/inflow-links/common/rules?view=new&step=${next}${extra}`
+  const goToStep = (next: Step) => { if (panel) setPanelStep(next); else samePageUrl.replace(hrefFor(next)) }
   const isTargetLoaded = Boolean(selectedAccountId && loadedAccountId === selectedAccountId && loadedRuleId === (ruleId ?? null))
   const input = () => {
     if (!selectedAccountId || !isTargetLoaded) return null
@@ -260,8 +294,12 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
 
   const showFieldError = (problem: { step: Step; message: string }) => {
     setError('')
+    if (panel && (problem.step !== partStep(panel.part) || !['greeting', 'who'].includes(panel.part))) {
+      setError(`${problem.message}「${STEPS.find((item) => item.key === problem.step)?.label}」から直せます。`)
+      return
+    }
     setFieldError(problem)
-    if (step !== problem.step) samePageUrl.replace(hrefFor(problem.step))
+    if (step !== problem.step) goToStep(problem.step)
   }
 
   const save = async (nextStep?: Step): Promise<string | null> => {
@@ -280,7 +318,7 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
       return null
     }
     if (nextStep && STEPS.findIndex((item) => item.key === nextStep) >= currentIndex) {
-      const problem = validateStep(step)
+      const problem = validateStep(panel ? 'preview' : step)
       if (problem) { showFieldError(problem); return null }
     }
     const request = loadRequestRef.current
@@ -302,12 +340,14 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
       saveIdempotencyKey.current = crypto.randomUUID()
       const savedVersion = (response.data as { version?: number }).version
       if (typeof savedVersion === 'number') {
-        setRule((current) => ({ ...current, version: savedVersion }))
+        setRule((current) => ({ ...current, version: savedVersion, status: 'draft' }))
       }
       savedSnapshot.current = editorSnapshot(rule, definition)
       setConflict(false)
       notifySaved('下書きを保存しました。')
-      if (!ruleId || nextStep) samePageUrl.replace(`/friend-add-settings?view=edit&id=${encodeURIComponent(savedId)}&step=${nextStep ?? step}`)
+      panel?.onChanged()
+      if (panel) { if (nextStep) setPanelStep(nextStep) }
+      else if (!ruleId || nextStep) samePageUrl.replace(`/inflow-links/common/rules?view=edit&id=${encodeURIComponent(savedId)}&step=${nextStep ?? step}`)
       return savedId
     } catch (caught) {
       if (!isCurrent()) return null
@@ -410,11 +450,11 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
         showFieldError({ step: 'basic', message: '設定名を入力してください。' })
         return
       }
-      const problem = validateStep(step)
+      const problem = validateStep(panel ? 'preview' : step)
       if (problem) { showFieldError(problem); return }
     }
     if (!hasUnsavedChanges) {
-      samePageUrl.replace(hrefFor(nextStep))
+      goToStep(nextStep)
       return
     }
     return save(nextStep)
@@ -509,20 +549,24 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
     inFlightTargetsRef.current.add(targetLockKey)
     setEnabling(true)
     setError('')
+    const publishFailure = panel
+      ? '変更は下書きに保存できています。有効にするところだけできませんでした。この決まりはいま動いていません（直す前の内容も届きません）。もう一度「有効にする」を押してください。'
+      : '有効化できませんでした。状態を読み直してから、もう一度お試しください。'
     try {
       const res = await api.friendAddRules.publish(selectedAccountId, activeId, saveIdempotencyKey.current)
       if (loadRequestRef.current !== request) return
       if (!res.success) {
-        setError('有効化できませんでした。状態を読み直してから、もう一度お試しください。')
+        setError(publishFailure)
         return
       }
-      router.replace(`/friend-add-settings/publish?id=${encodeURIComponent(activeId)}&done=1`)
+      if (panel) { notifyToast('変更を有効にしました', { tone: 'success' }); panel.onChanged(); panel.onClose(); return }
+      router.replace(`/inflow-links/common/publish?id=${encodeURIComponent(activeId)}&done=1`)
     } catch (saveFailure) {
       if (loadRequestRef.current !== request) return
       const fieldFailure = saveErrors.capture(saveFailure)
       { if (!fieldFailure)
 
-      setError('有効化できませんでした。状態を読み直してから、もう一度お試しください。') }
+      setError(publishFailure) }
     } finally {
       inFlightTargetsRef.current.delete(targetLockKey)
       if (loadRequestRef.current === request) setEnabling(false)
@@ -538,6 +582,11 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
     .map((id) => options.routes.find((route) => route.id === id)?.name)
     .filter((name): name is string => Boolean(name)), [definition.routeIds, options.routes])
 
+  if (panel && (accountLoading || loading || !selectedAccountId || !isTargetLoaded)) {
+    return <Drawer open title={PART_TITLE[panel.part]} onClose={panel.onClose}>
+      {error && !loading ? <ListState density="compact" kind="error" title="設定を表示できませんでした" description={error} onRetry={() => load()} /> : <ListState density="compact" kind="loading" title="設定を読み込んでいます" />}
+    </Drawer>
+  }
   if (accountLoading || loading) return <SaveErrorScope errors={saveErrors}><ListState kind="loading" title="設定を読み込んでいます" /></SaveErrorScope>
   if (!selectedAccountId) return <SaveErrorScope errors={saveErrors}><ListState kind="empty" title="LINE公式アカウントを選んでください" description={accounts.length ? '上のバーで対象を選ぶと設定を表示します。' : '先にLINE公式アカウントを登録してください。'} /></SaveErrorScope>
   if (!isTargetLoaded) {
@@ -620,7 +669,7 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
       if (!response.success) throw new Error(response.error)
       if (loadRequestRef.current !== request) return
       notifyToast('複製した下書きを追加しました')
-      router.push(`/friend-add-settings?kind=${rule.friendKind}&highlight=${encodeURIComponent(response.data.id)}&status=draft`)
+      router.push(`/inflow-links/common/rules?kind=${rule.friendKind}&highlight=${encodeURIComponent(response.data.id)}&status=draft`)
     } catch (cause) { if (loadRequestRef.current === request && !saveErrors.capture(cause))
 
  setError('複製できませんでした。保存済みの内容を読み直してお試しください。') }
@@ -628,6 +677,115 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
       inFlightTargetsRef.current.delete(targetLockKey)
       if (loadRequestRef.current === request) setDuplicating(false)
     }
+  }
+
+  const previewStep = step === 'preview' ? (
+      <PreviewStep
+        rule={rule}
+        definition={definition}
+        routeNames={routeNames}
+        runTest={runTest}
+        onTestConditions={() => setTestConditionsOpen(true)}
+        testing={saving}
+        testOk={Boolean(testOk)}
+        overlapNotes={overlapNotes}
+        slackConnected={slackConnected}
+        canEdit={canEdit}
+        hrefFor={hrefFor}
+        accountId={selectedAccountId}
+        ruleId={ruleId}
+        scenarios={options.scenarios}
+      />
+    ) : null
+  const overlays = <>
+      <Dialog open={testConditionsOpen && canEdit} title="テストの条件" busy={saving} onCancel={() => setTestConditionsOpen(false)} footer={<DialogActions><Button type="button" variant="primary" busy={saving} busyLabel="判定中…" onClick={() => { setTestConditionsOpen(false); void runTest() }}>この条件でテストする</Button></DialogActions>}>
+        <Field label="試す友だち追加URL"><SaveErrorField names={["routeId"]}><EntitySelect noun="友だち追加URL" clearable aria-label="試す友だち追加URL" value={testInput.routeId ?? ''} onChange={(routeId) => changeTestInput({ routeId: routeId || null })} options={[{ value: '', label: 'どの経路でも' }, ...options.routes.map((route) => ({ ...entityOptionMetadata(route), value: route.id, label: route.name }))]} /></SaveErrorField></Field>
+        <Field label="想定日時"><SaveErrorField names={["expectedAt"]}><DateTimeField aria-label="想定日時" value={testInput.expectedAt ?? ''} onChange={(expectedAt) => changeTestInput({ expectedAt: expectedAt || null })} /></SaveErrorField></Field>
+        <SaveErrorField names={["friendId"]}><FriendPickerField accountId={selectedAccountId} label="試す友だち" value={testInput.friendId ?? ''} onChange={(friendId) => changeTestInput({ friendId: friendId || null })} /></SaveErrorField>
+        <Notice tone="info" message="指定しない条件は、いま・どの経路でも・友だち不問で判定します。実際の友だちへは送信しません。" />
+      </Dialog>
+
+      <ConfirmDialog
+        open={compare !== null}
+        title="最新の保存とあなたの直しの違い"
+        description={compare && compare.length === 0 ? '項目の違いはありません。最新を読み込んで続けてください。' : '左があなたの直し、右が先に保存された内容です。'}
+        confirmLabel="最新を読み込んで続ける"
+        busy={compareBusy} error={error || undefined} onSuccess={() => setCompare(null)} onConfirm={() => reloadAfterConflict()}
+        onCancel={() => setCompare(null)}
+      >
+        {compare && compare.length > 0 ? (
+          <dl className={styles.compareRows}>
+            {compare.map((row) => (
+              <div key={row.label} className={styles.compareRow}>
+                <dt>{row.label}</dt>
+                <dd title={row.mine}>{row.mine || '（空）'}</dd>
+                <dd title={row.theirs}>{row.theirs || '（空）'}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+      </ConfirmDialog>
+      <UnsavedLeaveDialog
+        open={leaveTarget !== null}
+        subject="追加時の動きへの変更"
+        busy={saving || enabling}
+        onConfirm={confirmLeave}
+        onCancel={cancelLeave}
+      />
+  </>
+
+  if (panel) {
+    const checking = step === 'preview'
+    const fields = { definition, setDefinition, canEdit }
+    return (
+      <SaveErrorScope errors={saveErrors}><Drawer
+        open
+        width="editor"
+        title={checking ? '確かめて有効にする' : PART_TITLE[panel.part]}
+        description={`決まり「${rule.name}」・${statusLabel}`}
+        dirty={canEdit && hasUnsavedChanges}
+        busy={saving || enabling}
+        onClose={panel.onClose}
+        footer={!canEdit ? <Button onClick={panel.onClose}>閉じる</Button> : checking ? <>
+          <Button disabled={saving || enabling} onClick={() => setPanelStep(partStep(panel.part))}>戻る</Button>
+          <Button variant="primary" disabled={!canEnable} busy={enabling} busyLabel="有効化中…"
+            title={!testOk ? 'テストで判定が通るまで、有効にはできません' : !overlapOk ? '確認の直しを終えてから有効にできます' : undefined}
+            onClick={() => enableRule()}><Power size={16} aria-hidden="true" />有効にする</Button>
+        </> : <>
+          <Button data-close-control="" disabled={saving || enabling} onClick={panel.onClose}>キャンセル</Button>
+          <Button disabled={saving || enabling || !hasUnsavedChanges} busyLabel="保存中…" onClick={() => save()}>下書きを保存</Button>
+          <Button variant="primary" disabled={saving || enabling} busyLabel="処理中…" onClick={() => moveToStep('preview')}>次へ：確かめる<ArrowRight size={16} aria-hidden="true" /></Button>
+        </>}
+      >
+        <div className={styles.panel}>
+          {conflict ? <SaveConflictBand reloadVariant="primary" title={`ほかの人が先に初回案内「${rule.name}」を保存しました`}
+            compareBusy={compareBusy} onCompare={() => openCompare()} onReload={() => void reloadAfterConflict()} /> : null}
+          {!canEdit ? <ReadOnlyNotice role="status"></ReadOnlyNotice> : null}
+          {error ? <Notice tone="danger" role="alert" message={error} onClose={() => setError('')} /> : null}
+          {notice ? <Notice tone="success" message={notice} onClose={() => setNotice('')} /> : null}
+          {panel.notice}
+          {!canEdit ? null : rule.status === 'published'
+            ? <Notice tone="warn" message="保存するか次へ進むと、この決まりは下書きになります。「有効にする」を押すまで、直す前の内容も届きません。" />
+            : <Notice tone="warn" message="この決まりは、いま動いていません。「有効にする」を押すと届き始めます。" />}
+          {step === partStep(panel.part) && panel.part === 'who' ? <>
+            <BasicStep rule={rule} setRule={setRule} definition={definition} setDefinition={setDefinition} options={options} canEdit={canEdit} isExisting />
+            {rule.isFallback ? null : <RoutesStep rule={rule} definition={definition} setDefinition={setDefinition} options={options} routeUses={routeUses} toggleRoute={toggleRoute} canEdit={canEdit}
+              showConditions={false} routeError={fieldError?.step === 'routes' ? fieldError.message : undefined} />}
+          </> : null}
+          {!checking && panel.part === 'when' ? <>
+            <Card variant="form" gap="normal" aria-label="有効期間"><CardHeader size="stacked" title="有効期間" meta="空のままなら、ずっと動きます。" /><PeriodFields {...fields} /></Card>
+            <ScheduleCard {...fields} />
+          </> : null}
+          {!checking && panel.part === 'condition' ? <Card variant="form" gap="normal" aria-label="対象をしぼる"><CardHeader size="stacked" title="対象をしぼる" meta="空のままなら、全員に送ります。" /><FriendConditionFields {...fields} tags={options.tags} /></Card> : null}
+          {!checking && panel.part === 'greeting' ? <MessageStep accountId={selectedAccountId} tokenNames={tokenNames} definition={definition} setDefinition={setDefinition} friendKind={rule.friendKind} scenarios={options.scenarios} canEdit={canEdit}
+            messageOnly scenarioError={fieldError?.step === 'message' ? fieldError.message : undefined} /> : null}
+          {!checking && panel.part === 'actions' ? <ActionsStep definition={definition} setDefinition={setDefinition} options={options} canEdit={canEdit} /> : null}
+          {!checking && panel.part === 'resend' ? <ResendCard {...fields} /> : null}
+          {checking ? <>{previewStep}{phone}</> : null}
+        </div>
+        {overlays}
+      </Drawer></SaveErrorScope>
+    )
   }
 
   const nextStep = STEPS[Math.min(currentIndex + 1, STEPS.length - 1)]
@@ -667,7 +825,7 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
       previewTitle={step === 'basic' ? '設定内容' : undefined}
       footerActions={canEdit ? (
         <>
-          <Button href="/friend-add-settings">キャンセル</Button>
+          <Button href={ENTRY_RULES_PATH}>キャンセル</Button>
           <Button key={`draft:${selectedAccountId}:${ruleId ?? 'new'}`} type="button" widthReserve="idle" disabled={saving || enabling} busyLabel="保存中…" onClick={() => save()}>下書きを保存</Button>
           {step === 'preview' ? (
             <Button
@@ -741,59 +899,9 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
       {step === 'actions' ? (
         <ActionsStep definition={definition} setDefinition={setDefinition} options={options} canEdit={canEdit} />
       ) : null}
-      {step === 'preview' ? (
-        <PreviewStep
-          rule={rule}
-          definition={definition}
-          routeNames={routeNames}
-          runTest={runTest}
-          onTestConditions={() => setTestConditionsOpen(true)}
-          testing={saving}
-          testOk={Boolean(testOk)}
-          overlapNotes={overlapNotes}
-          slackConnected={slackConnected}
-          canEdit={canEdit}
-          hrefFor={hrefFor}
-          accountId={selectedAccountId}
-          ruleId={ruleId}
-          scenarios={options.scenarios}
-        />
-      ) : null}
+      {previewStep}
 
-      <Dialog open={testConditionsOpen && canEdit} title="テストの条件" busy={saving} onCancel={() => setTestConditionsOpen(false)} footer={<DialogActions><Button type="button" variant="primary" busy={saving} busyLabel="判定中…" onClick={() => { setTestConditionsOpen(false); void runTest() }}>この条件でテストする</Button></DialogActions>}>
-        <Field label="試す友だち追加URL"><SaveErrorField names={["routeId"]}><EntitySelect noun="友だち追加URL" clearable aria-label="試す友だち追加URL" value={testInput.routeId ?? ''} onChange={(routeId) => changeTestInput({ routeId: routeId || null })} options={[{ value: '', label: 'どの経路でも' }, ...options.routes.map((route) => ({ ...entityOptionMetadata(route), value: route.id, label: route.name }))]} /></SaveErrorField></Field>
-        <Field label="想定日時"><SaveErrorField names={["expectedAt"]}><DateTimeField aria-label="想定日時" value={testInput.expectedAt ?? ''} onChange={(expectedAt) => changeTestInput({ expectedAt: expectedAt || null })} /></SaveErrorField></Field>
-        <SaveErrorField names={["friendId"]}><FriendPickerField accountId={selectedAccountId} label="試す友だち" value={testInput.friendId ?? ''} onChange={(friendId) => changeTestInput({ friendId: friendId || null })} /></SaveErrorField>
-        <Notice tone="info" message="指定しない条件は、いま・どの経路でも・友だち不問で判定します。実際の友だちへは送信しません。" />
-      </Dialog>
-
-      <ConfirmDialog
-        open={compare !== null}
-        title="最新の保存とあなたの直しの違い"
-        description={compare && compare.length === 0 ? '項目の違いはありません。最新を読み込んで続けてください。' : '左があなたの直し、右が先に保存された内容です。'}
-        confirmLabel="最新を読み込んで続ける"
-        busy={compareBusy} error={error || undefined} onSuccess={() => setCompare(null)} onConfirm={() => reloadAfterConflict()}
-        onCancel={() => setCompare(null)}
-      >
-        {compare && compare.length > 0 ? (
-          <dl className={styles.compareRows}>
-            {compare.map((row) => (
-              <div key={row.label} className={styles.compareRow}>
-                <dt>{row.label}</dt>
-                <dd title={row.mine}>{row.mine || '（空）'}</dd>
-                <dd title={row.theirs}>{row.theirs || '（空）'}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : null}
-      </ConfirmDialog>
-      <UnsavedLeaveDialog
-        open={leaveTarget !== null}
-        subject="追加時の動きへの変更"
-        busy={saving || enabling}
-        onConfirm={confirmLeave}
-        onCancel={cancelLeave}
-      />
+      {overlays}
     </CreatePage></SaveErrorScope>
   )
 }

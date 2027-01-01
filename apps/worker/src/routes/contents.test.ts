@@ -2048,7 +2048,7 @@ describe('共通情報', () => {
         kind: 'friend_add',
         source_id: 'friend-add-setting',
         source_parent_id: null,
-        source_name: '友だち追加時の設定',
+        source_name: '友だち追加URLの決まり',
         source_status: 'active',
         source_content: '{"actionType":"common_var","config":{"varKey":"shop_hours"}}',
         is_historical: 0,
@@ -2059,8 +2059,8 @@ describe('共通情報', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { data: { items: Array<Record<string, unknown>> } };
     expect(body.data.items[0]).toMatchObject({
-      kindLabel: '友だち追加時の配信',
-      href: '/friend-add-settings',
+      kindLabel: '友だち追加URLの決まり',
+      href: '/inflow-links/common/rules',
       currentPreview: 'この設定の中で使われています',
     });
     expect(JSON.stringify(body.data.items[0])).not.toContain('varKey');

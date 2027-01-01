@@ -890,7 +890,7 @@ export default function HqBroadcastCreate() {
 </>
 
   return (
-    <HqInterpolationProvider key={`${params.get('id') ?? ''}:${params.get('copy') ?? ''}`} surface="hq_broadcast" targetAccountIds={chosen.filter(account=>!excluded.includes(account.id)).map(account=>account.id)} permissionKey={String(canManage)}><SaveErrorScope errors={saveErrors}><SaveErrorScope errors={fields}><>
+    <HqInterpolationProvider key={`${params.get('id') ?? ''}:${params.get('copy') ?? ''}`} surface="hq_broadcast" onChooseStore={() => changeStep('audience')} targetAccountIds={chosen.filter(account=>!excluded.includes(account.id)).map(account=>account.id)} permissionKey={String(canManage)}><SaveErrorScope errors={saveErrors}><SaveErrorScope errors={fields}><>
       <CreatePage step={stepIndex} boardId="BBRDb" dirty={false} saveDirty={!leaving && draftState !== 'sent' && (run ? hasUnsavedHqBroadcastInput(input, run.input) : body.trim().length > 0 || title.trim().length > 0 || accountIds.length > 0)} saveGuide={canManage && draftState !== 'sent'}
         footerActions={(
           <>

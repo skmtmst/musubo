@@ -11,7 +11,7 @@ import TwoFactorLoginPage from '@/app/login/two-factor/page'
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 it('6桁の入力が必要な理由を示し、入力後は確認を始める', async () => {
   window.history.replaceState(null, '', trustedChallengeUrl('/login/two-factor?next=ops#lh_2fa=example&lh_method=password'))
-  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: true, data: { available: false } }))))
   render(<TwoFactorLoginPage />)
   await screen.findByText('認証アプリの6桁の数字を入力してください。')
   const button = screen.getByRole('button', { name: 'ログイン' }) as HTMLButtonElement

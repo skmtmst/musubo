@@ -51,6 +51,11 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
   }
 })
 
+vi.mock('@/components/shared/hq-media-picker-dialog', () => ({
+  default: ({ open, onSelect }: { open: boolean; onSelect: (item: { id: string; url: string }) => void }) => open
+    ? <button type="button" onClick={() => onSelect({ id: 'hq-media-1', url: 'https://cdn.example.test/hq.png' })}>統括の画像を使う</button> : null,
+}))
+
 import TemplateAssetEditor from './asset'
 
 const basicsCard = () => document.getElementById('coupon-basics')!.closest<HTMLElement>('[data-design-part="card"]')!
@@ -107,6 +112,17 @@ describe('クーポンの画像欄の段組みと操作維持', () => {
       fireEvent.change(fileInput, { target: { files: [file] } })
     })
     expect(await screen.findByText('画像を正方形に切り取る')).toBeTruthy()
+  })
+
+  it('統括のクーポンは、枠から統括の登録メディアを開き、選んだ画像を保存の中身に入れる', async () => {
+    const onSave = vi.fn()
+    const host: TemplateEditHost = { description: '統括の見本', folders: [], folder: '', onFolderChange: vi.fn(), busy: false, onSave, onCancel: vi.fn() }
+    render(<TemplateAssetEditor kind="coupon" host={host} />)
+    fireEvent.click(within(basicsCard()).getByRole('button', { name: '画像を選ぶ' }))
+    fireEvent.click(await screen.findByRole('button', { name: '統括の画像を使う' }))
+    expect(within(basicsCard()).getByRole('button', { name: '削除する' })).toBeTruthy()
+    expect(state.mediaList).not.toHaveBeenCalled()
+    expect(basicsCard().innerHTML).toContain('https://cdn.example.test/hq.png')
   })
 
   it('統括ひな形や抽選付きの既存クーポンも同じ形（左に通常MediaSlot、右にクーポン名・獲得条件と特典）', async () => {

@@ -363,6 +363,32 @@ export default function Dialog({
       {designLayout || descriptionBand === 'danger' ? null : descriptionNode}
     </>
   )
+  const cancelButton = (<Button
+    data-dialog-action={primaryAction === 'cancel' ? 'primary' : 'secondary'}
+    variant={primaryAction === 'cancel' ? 'primary' : undefined}
+    className={styles.designButton}
+    widthReserve={actionWidthReserve}
+    ref={cancelRef}
+    // 押し続けの Enter では閉じない。手順が変わって焦点が移った直後に、入力を失わないため。
+    onKeyDown={event => { if (event.repeat && event.key === 'Enter') event.preventDefault() }}
+    onClick={discard.requestClose}
+    disabled={busy}
+  >
+    {cancelLabel}
+  </Button>)
+  const confirmButton = (<Button
+    actionWording
+    data-guide-anchor={guideSlot}
+    data-guide-action-label={guideSlot ? confirmLabel : undefined}
+    data-dialog-action={confirmVariant === 'danger' || tone === 'destructive' ? 'danger' : primaryAction === 'cancel' ? 'secondary' : 'primary'}
+    variant={confirmVariant ?? (tone === 'destructive' ? 'danger' : primaryAction === 'cancel' ? 'secondary' : 'primary')}
+    className={styles.designButton}
+    widthReserve={actionWidthReserve}
+    onClick={runConfirm}
+    disabled={busy || confirmDisabled} aria-description={confirmDisabled && !confirmLockedReason ? confirmDisabledReason : undefined} lockedReason={confirmLockedReason} missingInput={confirmMissingInput} busy={busy} busyLabel={busyLabel}>
+    {!busy && !confirmRetry && confirmIcon && !isDeleteConfirmation(confirmLabel) ? <span className={styles.buttonIcon} aria-hidden="true">{confirmIcon}</span> : null}
+    {confirmRetry ? 'もう一度' : tone === 'destructive' && isDeleteConfirmation(confirmLabel) ? '削除する' : confirmLabel}
+  </Button>)
   const panel = (
     <div
       ref={(element) => { panelRef.current = element; formInput.ref.current = element }}
@@ -444,35 +470,10 @@ export default function Dialog({
          * に一本化する（UI-25）。
          */
         <MissingInputHostProvider host={confirmMissingHost}>
-          <div ref={footer == null ? actionWidths : undefined} className={styles.actions} data-dialog-actions data-dialog-action-pair>
+          <div ref={footer == null ? actionWidths : undefined} className={styles.actions} data-dialog-actions data-dialog-action-pair data-action-layout={primaryAction === 'cancel' ? 'inline' : undefined}>
             {footerLead ? <span className={styles.footerLead}>{footerLead}</span> : null}
             <span className={styles.buttonPair}>
-              <Button
-                data-dialog-action={primaryAction === 'cancel' ? 'primary' : 'secondary'}
-                variant={primaryAction === 'cancel' ? 'primary' : undefined}
-                className={styles.designButton}
-                widthReserve={actionWidthReserve}
-                ref={cancelRef}
-                // 押し続けの Enter では閉じない。手順が変わって焦点が移った直後に、入力を失わないため。
-                onKeyDown={event => { if (event.repeat && event.key === 'Enter') event.preventDefault() }}
-                onClick={discard.requestClose}
-                disabled={busy}
-              >
-                {cancelLabel}
-              </Button>
-              <Button
-                actionWording
-                data-guide-anchor={guideSlot}
-                data-guide-action-label={guideSlot ? confirmLabel : undefined}
-                data-dialog-action={confirmVariant === 'danger' || tone === 'destructive' ? 'danger' : primaryAction === 'cancel' ? 'secondary' : 'primary'}
-                variant={confirmVariant ?? (tone === 'destructive' ? 'danger' : primaryAction === 'cancel' ? 'secondary' : 'primary')}
-                className={styles.designButton}
-                widthReserve={actionWidthReserve}
-                onClick={runConfirm}
-                disabled={busy || confirmDisabled} aria-description={confirmDisabled && !confirmLockedReason ? confirmDisabledReason : undefined} lockedReason={confirmLockedReason} missingInput={confirmMissingInput} busy={busy} busyLabel={busyLabel}>
-                {!busy && !confirmRetry && confirmIcon && !isDeleteConfirmation(confirmLabel) ? <span className={styles.buttonIcon} aria-hidden="true">{confirmIcon}</span> : null}
-                {confirmRetry ? 'もう一度' : tone === 'destructive' && isDeleteConfirmation(confirmLabel) ? '削除する' : confirmLabel}
-              </Button>
+              {(primaryAction === 'cancel' || confirmFirst) ? <>{confirmButton}{cancelButton}</> : <>{cancelButton}{confirmButton}</>}
             </span>
             {confirmDisabled && !busy && !confirmLockedReason && confirmDisabledReason ? <p className={styles.confirmReason} role="status">{confirmDisabledReason}</p> : null}
             <MissingInputHostLine host={confirmMissingHost} className={styles.missingReason} />
@@ -483,7 +484,7 @@ export default function Dialog({
     </div>
   )
 
-  const discardDialog = discard.confirming ? <Dialog open={discard.confirming} title="入力を破棄しますか？" description="保存していない入力が消えます。" primaryAction="cancel" cancelLabel="編集を続ける" confirmLabel="破棄する" onCancel={discard.continueEditing} onConfirm={discard.discard} busy={busy} confirmation compact /> : null
+  const discardDialog = discard.confirming ? <Dialog open={discard.confirming} title="保存していない変更があります" headerIcon={false} description="このまま閉じると、入力した内容が消えます。" primaryAction="cancel" cancelLabel="編集を続ける" confirmLabel="保存せずに閉じる" onCancel={discard.continueEditing} onConfirm={discard.discard} busy={busy} confirmation compact /> : null
   if (!modal) return <OverlayDepthContext.Provider value={depth + 1}>{panel}{discardDialog}</OverlayDepthContext.Provider>
   const overlay = (
     <div className={`${styles.overlay} ${confirmation ? styles.confirmationOverlay : ''}`} role="presentation" data-closing={leaving || undefined} data-design-node={designNode} data-design-layout={designLayout} data-viewport-fit={fitViewport || undefined} data-design-top={designTop ? '' : undefined} data-stepped={confirmation && steps ? '' : undefined} style={{ zIndex: layer, ...(designTop ? ({ '--dialog-design-top': `${designTop}px` } as CSSProperties) : null) }} onMouseDown={(event) => {
@@ -512,7 +513,7 @@ export function DialogSteps({ steps }: { steps: Array<{ label: string; done?: bo
 }
 
 /** 自前の処理でも、下の操作の余白と配置は窓の共通部品が持つ。 */
-export function DialogActions({ children, leadingAction, align, layout, padding, note, summary }: { children: ReactNode; leadingAction?: ReactNode; align?: 'center'; layout?: 'inline'; padding?: 'none'; note?: ReactNode; summary?: ReactNode }) {
+export function DialogActions({ children, leadingAction, align, layout, padding, note, summary }: { children: ReactNode; leadingAction?: ReactNode; align?: 'center'; layout?: 'inline' | 'columns'; padding?: 'none'; note?: ReactNode; summary?: ReactNode }) {
   const centered = align === 'center' || leadingAction !== undefined
   const hasSummary = summary != null
   const ref = useDialogActionWidth()

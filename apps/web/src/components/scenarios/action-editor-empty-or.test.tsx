@@ -188,7 +188,7 @@ describe('S4-OR 動作の条件は空のかたまりを黙って保存しない'
       fireEvent.click(screen.getByRole('button', { name: '戻る' }))
     })
     const confirmation = await screen.findByRole('dialog', { name: '保存していない変更があります' })
-    fireEvent.click(within(confirmation).getByRole('button', { name: '保存せずに移る' }))
+    fireEvent.click(within(confirmation).getByRole('button', { name: '保存せずに閉じる' }))
 
     expect(net.updates).toHaveLength(0)
     // 開き直すと空のかたまりは残っていない（動作の保存値は null のまま）。

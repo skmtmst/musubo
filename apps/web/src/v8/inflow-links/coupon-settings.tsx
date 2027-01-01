@@ -2,7 +2,6 @@
 import { RadioCardGroup } from '@/components/shared/radio-card'
 
 import { useEffect, useState } from 'react'
-import { couponDate, couponPayloadError } from '@line-crm/shared'
 import { api, type BroadcastMessageAsset } from '@/lib/api'
 import { CardHeader } from '@/components/shared/card'
 import { Field } from '@/components/shared/form-controls'
@@ -13,7 +12,7 @@ import HelpTip from '@/components/shared/help-tip'
 import StatusBadge from '@/components/shared/status-badge'
 import styles from './new/create.module.css'
 import Button from '@/components/shared/button'
-import { DeliverableAssetSelect } from '@/components/broadcasts/deliverable-asset-select'
+import { DeliverableAssetSelect, deliverableCoupons } from '@/components/broadcasts/deliverable-asset-select'
 
 /** 候補の行の補足（説明と期限）。 */
 const couponMeta = (item: BroadcastMessageAsset) => {
@@ -38,12 +37,7 @@ export default function CouponSettings({ accountId, value, onChange, onOptionsLo
     void api.broadcastMessageAssets.list({ accountId, kind: 'coupon' }).then((response) => {
       if (!current) return
       if (!response.success) throw new Error('unavailable')
-      const now = Date.now()
-      const eligible = response.data.filter((item) => {
-        const payload = item.publishedPayload ?? item.payload
-        return item.lineAccountId === accountId && !item.couponStoppedAt && (item.publishedVersion ?? 0) > 0
-          && !couponPayloadError(payload) && now >= couponDate(payload.startsAt as string) && now < couponDate(payload.endsAt as string)
-      })
+      const eligible = deliverableCoupons(response.data, accountId)
       setItems(eligible)
       setAllItems(response.data)
       onOptionsLoaded?.(eligible)

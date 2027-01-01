@@ -3,7 +3,7 @@ import { describeFriendAddFailure } from './failure'
 
 describe('describeFriendAddFailure defensive guards', () => {
   it.each([0, -1, 99, 600, 999])('treats out-of-range status %s as a network failure rather than an HTTP status', (status) => {
-    const result = describeFriendAddFailure({ status, message: 'Failed to fetch' }, '友だち追加時の配信', 'load')
+    const result = describeFriendAddFailure({ status, message: 'Failed to fetch' }, '友だち追加URLの決まり', 'load')
     expect(result.status).toBeNull()
     expect(result.message).toContain('通信を確認して')
   })

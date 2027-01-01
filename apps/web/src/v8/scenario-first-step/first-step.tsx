@@ -682,7 +682,7 @@ export default function ScenarioFirstStepV8() {
 
       {/*
         ここで決めるのは「この1通目を誰に送るか」。シナリオがいつ始まるか（友だち追加時など）は
-        シナリオ編集と「友だち追加時の配信」で決める。2か所で同じことを聞かない。
+        シナリオ編集と「友だち追加URL」で決める。2か所で同じことを聞かない。
       */}
       <Card variant="form" gap="normal" aria-label="この1通目を誰に送るか">
         <CardHeader size="stacked" title={<>この1通目を誰に送るか</>} meta={<>開始のきっかけは、このあとの編集で決めます</>} />

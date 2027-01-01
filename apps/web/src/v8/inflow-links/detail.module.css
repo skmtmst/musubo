@@ -4,6 +4,8 @@
 .afterRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--tpl-ifd-pick-min), 1fr)); align-items: start; gap: var(--polish-space-field); }
 .afterRow > * { min-width: 0; }
 
+.deliveryLine { display: block; }
+
 /* お客さまに配る */
 .qr { display: flex; align-items: center; justify-content: center; align-self: center; width: 100%; max-width: var(--tpl-ifd-qr-w); aspect-ratio: 1; border-radius: var(--radius-control); box-shadow: var(--tpl-ifd-ring); }
 .qr img { width: 100%; height: 100%; border-radius: inherit; padding: 1px; }

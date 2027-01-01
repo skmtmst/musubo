@@ -75,7 +75,7 @@ const defer = <T,>() => {
   const promise = new Promise<T>((r) => { resolve = r })
   return { promise, resolve }
 }
-const saveButton = () => screen.getByRole('button', { name: /この方式で保存する/ }) as HTMLButtonElement
+const saveButton = () => screen.getByRole('button', { name: /次へ：1通目を設定する/ }) as HTMLButtonElement
 const draftButton = () => getPageAction({ name: /あとで決める/ }) as HTMLButtonElement
 const nameField = () => screen.getByRole('textbox', { name: 'シナリオ名' }) as HTMLInputElement
 

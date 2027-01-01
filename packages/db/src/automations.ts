@@ -1,6 +1,9 @@
 import { containsText } from './text-search.js';
 import { sqlIdSet } from './id-queries.js';
 import { boundedListLimit, jstNow } from './utils.js';
+
+/** 機能オフの間だったため送らなかった処理の理由。 */
+export const AUTOMATION_FEATURE_OFF_CODE = 'feature_disabled';
 // アクション自動化 (IF-THEN ルール) クエリヘルパー
 
 export interface AutomationRow {
@@ -61,6 +64,7 @@ export interface AutomationExecutionRunRow {
   skipped_actions: string | null;
   /** ブロック中のため送らなかった処理。 */
   blocked_actions?: string | null;
+  feature_off?: number | null;
   failed_action: string | null;
   failure_code: string | null;
   /** いま公開中の版。実行した版との違いを画面で区別する。 */
@@ -147,6 +151,7 @@ export async function getAutomationExecutionRuns(
               GROUP_CONCAT(CASE WHEN s.status = 'success' THEN s.action_type END, ' / ') AS successful_actions,
               GROUP_CONCAT(CASE WHEN s.status = 'skipped' THEN s.action_type END, ' / ') AS skipped_actions,
               GROUP_CONCAT(CASE WHEN s.status = 'skipped' AND s.error_code = 'friend_not_following' THEN s.action_type END, ' / ') AS blocked_actions,
+              MAX(CASE WHEN s.status = 'skipped' AND s.error_code = '${AUTOMATION_FEATURE_OFF_CODE}' THEN 1 ELSE 0 END) AS feature_off,
               MAX(CASE WHEN s.status = 'failed' THEN s.action_type END) AS failed_action,
               MAX(CASE WHEN s.status = 'failed' THEN s.error_code END) AS failure_code,
               MAX(CASE WHEN s.status = 'waiting' AND s.retry_at IS NOT NULL THEN 1 ELSE 0 END) AS has_retry_wait
@@ -218,6 +223,7 @@ export async function getAutomationExecutionRun(
             GROUP_CONCAT(CASE WHEN s.status = 'success' THEN s.action_type END, ' / ') AS successful_actions,
             GROUP_CONCAT(CASE WHEN s.status = 'skipped' THEN s.action_type END, ' / ') AS skipped_actions,
             GROUP_CONCAT(CASE WHEN s.status = 'skipped' AND s.error_code = 'friend_not_following' THEN s.action_type END, ' / ') AS blocked_actions,
+            MAX(CASE WHEN s.status = 'skipped' AND s.error_code = '${AUTOMATION_FEATURE_OFF_CODE}' THEN 1 ELSE 0 END) AS feature_off,
             MAX(CASE WHEN s.status = 'failed' THEN s.action_type END) AS failed_action,
             MAX(CASE WHEN s.status = 'failed' THEN s.error_code END) AS failure_code,
             MAX(CASE WHEN s.status = 'waiting' AND s.retry_at IS NOT NULL THEN 1 ELSE 0 END) AS has_retry_wait

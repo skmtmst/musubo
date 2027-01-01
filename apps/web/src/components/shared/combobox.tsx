@@ -6,6 +6,7 @@ import { ChevronDown, Plus, X } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import MenuPortal from './menu-portal'
+import { searchText } from './search-text'
 import styles from './combobox.module.css'
 import { isImeComposing } from './ime'
 import { joinDescribedBy, useFieldContext } from './field-context'
@@ -102,8 +103,8 @@ export default function Combobox({
   }
 
   const query = text.trim()
-  const loweredQuery = query.toLowerCase()
-  const matches = options.filter((option) => query === '' || option.label.toLowerCase().includes(loweredQuery))
+  const loweredQuery = searchText(query)
+  const matches = options.filter((option) => query === '' || searchText(option.label).includes(loweredQuery))
   const enabled = matches.filter((option) => !option.disabled)
   const active = enabled.length === 0 ? undefined : enabled[Math.min(activeIndex, enabled.length - 1)]
   const activeMatchIndex = active ? matches.findIndex((option) => option.value === active.value) : -1
@@ -323,7 +324,9 @@ export default function Combobox({
 export function OptionMatch({ label, query }: { label: string; query: string }) {
   const trimmed = query.trim()
   if (trimmed === '') return <>{label}</>
-  const found = label.toLowerCase().indexOf(trimmed.toLowerCase())
+  // そろえて字数が変わる名前は、太字の位置がずれるので元の字のまま探す。
+  const sameLength = searchText(label).length === label.length && searchText(trimmed).length === trimmed.length
+  const found = sameLength ? searchText(label).indexOf(searchText(trimmed)) : label.toLowerCase().indexOf(trimmed.toLowerCase())
   if (found < 0) return <>{label}</>
   return (
     <>

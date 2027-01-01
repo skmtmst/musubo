@@ -90,7 +90,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function open(entry = '/restaurant/reserve/tok') {
+function open(entry = '/restaurant/reserve/tok?guestCount=2') {
   render(
     <MemoryRouter initialEntries={[entry]}>
       <Routes>
@@ -139,7 +139,7 @@ describe('席の予約の待ち表示と体感速度', () => {
       .mockReturnValueOnce(reloadDeferred.promise);
     vi.mocked(seat.cancel).mockReturnValueOnce(cancelDeferred.promise);
 
-    open('/restaurant/reserve/tok?view=mine');
+    open('/restaurant/reserve/tok?view=mine&guestCount=2');
     const firstCard = await screen.findByRole('region', { name: '10月8日（木）19:00のご予約' });
     fireEvent.click(within(firstCard).getByRole('button', { name: '取り消す' }));
 
@@ -194,7 +194,7 @@ describe('席の予約の待ち表示と体感速度', () => {
       .mockResolvedValueOnce({ success: true, data: [{ ...first, status: 'cancelled' }] });
     vi.mocked(seat.cancel).mockResolvedValueOnce({ success: true, data: { ...first, status: 'cancelled' } });
 
-    open('/restaurant/reserve/tok?view=mine');
+    open('/restaurant/reserve/tok?view=mine&guestCount=2');
     const card = await screen.findByRole('region', { name: '10月8日（木）19:00のご予約' });
     fireEvent.click(within(card).getByRole('button', { name: '取り消す' }));
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '取り消す' }));
@@ -233,7 +233,7 @@ describe('席の予約の待ち表示と体感速度', () => {
       .mockResolvedValueOnce({ success: true, data: { ...added, status: 'cancelled' } })
       .mockResolvedValueOnce({ success: true, data: { ...fourth, status: 'cancelled' } });
 
-    open('/restaurant/reserve/tok?view=mine');
+    open('/restaurant/reserve/tok?view=mine&guestCount=2');
     const card1 = await screen.findByRole('region', { name: '10月8日（木）19:00のご予約' });
     fireEvent.click(within(card1).getByRole('button', { name: '取り消す' }));
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '取り消す' }));
@@ -348,7 +348,7 @@ describe('席の予約の待ち表示と体感速度', () => {
     vi.mocked(seat.mine).mockResolvedValueOnce({ success: true, data: [existing] });
     vi.mocked(seat.reschedule).mockReturnValueOnce(rescheduleDeferred.promise);
 
-    open('/restaurant/reserve/tok?view=mine');
+    open('/restaurant/reserve/tok?view=mine&guestCount=2');
     fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変更する' }));
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
@@ -471,7 +471,7 @@ describe('席の予約の待ち表示と体感速度', () => {
     vi.mocked(seat.reschedule).mockReturnValueOnce(rescheduleFail.promise);
     vi.mocked(seat.cancel).mockReturnValueOnce(cancelFail.promise);
 
-    open('/restaurant/reserve/tok?view=mine');
+    open('/restaurant/reserve/tok?view=mine&guestCount=2');
     const card = await screen.findByRole('region', { name: '10月8日（木）19:00のご予約' });
     fireEvent.click(within(card).getByRole('button', { name: '取り消す' }));
     const dialog = screen.getByRole('alertdialog');
@@ -511,7 +511,7 @@ describe('席の予約の待ち表示と体感速度', () => {
     vi.mocked(seat.courses).mockReturnValueOnce(coursesDeferred.promise);
     vi.mocked(seat.mine).mockReturnValueOnce(mineDeferred.promise);
 
-    open('/restaurant/reserve/tok?view=mine');
+    open('/restaurant/reserve/tok?view=mine&guestCount=2');
     await waitFor(() => expect(seat.availability).toHaveBeenCalled());
     expect(seat.mine).toHaveBeenCalledWith('st');
 

@@ -39,7 +39,7 @@ export function normalizedHarnessErrorPath(value: string | undefined): string {
   const parts = pathname.split('/').filter(Boolean);
   const api = parts[0] === 'api';
   const area = parts[api ? 1 : 0];
-  const areas = ['friends', 'friend-add-settings', 'booking', 'forms', 'events', 'webinars',
+  const areas = ['friends', 'friend-add-settings', 'inflow-links', 'booking', 'forms', 'events', 'webinars',
     'scenarios', 'broadcasts', 'settings', 'dashboard', 'integrations', 'calendar', 'inbox',
     'chats', 'tags', 'tag-groups', 'folders', 'mileage', 'action-scores', 'restaurant-test', 'staff', 'auth', 'hq', 'ops'];
   return areas.includes(area) ? `${api ? '/api' : ''}/${area}` : '/other';

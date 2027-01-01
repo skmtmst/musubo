@@ -822,7 +822,7 @@ const { refreshTestRun, askOnePersonTest, runOnePersonTest } = useAutomationTest
       /* 競合の帯は板の頭の下・左右の列の上に、板いっぱいで出す（型の頭と本文の間の段）。 */
       /* 見本の帯は頭の中、題のすぐ下（絵では頭の線より上）。 */
       subtitle={sourceBand ?? undefined}
-      explanation={<>このルールを文章にすると：{ruleSentence}友だち追加時の配信は最初のあいさつ、友だち追加URLは追加した入口の区別、シナリオ配信は決めた順番と日時で送る機能、自動応答は受け取った言葉への返信です。オートメーションはきっかけと条件を組み合わせます。同じきっかけを複数の機能に設定すると、それぞれ動くため二重送信に注意してください。</>}
+      explanation={<>このルールを文章にすると：{ruleSentence}友だち追加URLは最初のあいさつと追加した入口の区別、シナリオ配信は決めた順番と日時で送る機能、自動応答は受け取った言葉への返信です。オートメーションはきっかけと条件を組み合わせます。同じきっかけを複数の機能に設定すると、それぞれ動くため二重送信に注意してください。</>}
       notice={<>{conflictBand}{savedDraft?.followupManagement?<Notice tone="info" action={<Button href={savedDraft.followupManagement.path}>来店フォローを見る →</Button>}>来店フォロー（{savedDraft.followupManagement.storeName}）で管理しています。{savedDraft.followupManagement.reason??'承認された内容で送っています。'}変更後は来店フォローでテスト送信と承認をやり直してください。</Notice>:null}</>}
       noticeSpacing="band"
       previewLabel="設定内容を見る"

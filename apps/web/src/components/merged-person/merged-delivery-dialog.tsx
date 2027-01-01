@@ -52,7 +52,7 @@ export default function MergedDeliveryDialog({
   const depth = useContext(OverlayDepthContext)
   useLayoutEffect(() => { if (!open) return; onDirtyChange?.(dirty || busy); return () => onDirtyChange?.(false) }, [open, dirty, busy, onDirtyChange])
   const guard = useUnsavedGuard({ dirty: open && (dirty || busy), busy: open && busy, onDiscard: () => { onDirtyChange?.(false); onCancel() } })
-  const close = () => guard.guarded(() => { if (!dirty) onCancel() })
+  const close = () => guard.guarded(() => { if (!dirty) onCancel() }, 'close')
   useEffect(() => { if (!open) guard.cancelLeave() }, [open, guard.cancelLeave])
 
   // 別の人を開いたら、前の人の編集を持ち越さない。
@@ -161,6 +161,6 @@ export default function MergedDeliveryDialog({
         ) : null}
       </div>
     </Dialog>
-    <OverlayDepthContext.Provider value={depth + 1}><UnsavedLeaveDialog open={open && guard.leaveTarget !== null} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} busy={busy} /></OverlayDepthContext.Provider>
+    <OverlayDepthContext.Provider value={depth + 1}><UnsavedLeaveDialog action={guard.leaveTarget?.kind === 'action' ? guard.leaveTarget.intent : undefined} open={open && guard.leaveTarget !== null} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} busy={busy} /></OverlayDepthContext.Provider>
   </>)
 }

@@ -13,7 +13,8 @@ vi.mock('node:fs', async (original) => {
   const actual = await original<typeof import('node:fs')>();
   return { ...actual, statSync: vi.fn(actual.statSync) };
 });
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -48,11 +49,11 @@ const SEND_PATHS: Array<{ file: string; mustCall: string; label: string }> = [
   { file: 'services/carousel-tap.ts', mustCall: 'expandSendCommonVars', label: 'カルーセル制限時の返信' },
   { file: 'routes/liff.ts', mustCall: 'expandSendCommonVars', label: 'LIFFの案内テンプレート送信' },
   { file: 'routes/friends.ts', mustCall: 'expandSendCommonVars', label: '友だち詳細からの直接送信' },
-  { file: 'routes/friend-add-rules.ts', mustCall: 'expandSendCommonVars', label: '友だち追加時の配信のテスト送信' },
+  { file: 'routes/friend-add-rules.ts', mustCall: 'expandSendCommonVars', label: '友だち追加URLの決まりのテスト送信' },
   { file: 'routes/webhook.ts', mustCall: 'expandSendCommonVars', label: '友だち追加URL案内・追加クーポン' },
   { file: 'features/ec-commerce/ec-event-processing.ts', mustCall: 'expandSendCommonVars', label: 'ECイベント通知' },
   { file: 'routes/ec-commerce.ts', mustCall: 'expandSendCommonVars', label: 'EC通知のテスト送信' },
-  { file: 'services/operator-notification-dispatch.ts', mustCall: 'expandSendCommonVars', label: '運用者向けLINE通知' },
+  { file: 'services/operator-notification-dispatch.ts', mustCall: 'expandSendCommonVars', label: '運用者向けメール通知' },
   { file: 'features/broadcasts/broadcast-ab-live.ts', mustCall: 'resolveSendCommonVars', label: 'A/B本送信の試し' },
 ];
 
@@ -153,26 +154,32 @@ describe('全送信経路が共通情報の厳格resolverを通る(N-189)', () =
     }
   });
 
-  it('LINE送信を持つファイルは「厳格resolver経路」か「固定文経路」のどちらかに分類されている', () => {
+  it('LINE送信を持つファイルは「厳格resolver経路」か「固定文経路」のどちらかに分類されている', async () => {
     // LINE送信呼出しを持つファイルを全走査し、どちらの一覧にも無い
     // ファイルがあれば落とす。新しい送信経路を足したとき、ここで
     // 「厳格化するか・固定文と宣言するか」の判断を強制する。
     // ディレクトリ一覧が持つ属性を使い、ファイルごとの追加属性取得を発生させない。
     const attributes = vi.spyOn(fs, 'statSync');
     const sendFiles = new Set<string>();
+    const files: string[] = [];
     const walk = (dir: string) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const full = join(dir, entry.name);
         if (entry.isDirectory()) {
           if (entry.name !== 'node_modules') walk(full);
         } else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')) {
-          if (LINE_SEND_PATTERN.test(readFileSync(full, 'utf8'))) {
-            sendFiles.add(full.slice(SRC.length + 1));
-          }
+          files.push(full);
         }
       }
     };
     walk(SRC);
+    // 外付けの作業ツリーでも確認対象を減らさず、少数の読み取りを並行する。
+    // 開く数を16に絞り、ファイル記述子とメモリの上限を保つ。
+    for(let start=0;start<files.length;start+=16) {
+      await Promise.all(files.slice(start,start+16).map(async full=>{
+        if(LINE_SEND_PATTERN.test(await readFile(full,'utf8')))sendFiles.add(full.slice(SRC.length+1));
+      }));
+    }
     const attributeReads = attributes.mock.calls.length;
     attributes.mockRestore();
     expect(attributeReads).toBe(0);

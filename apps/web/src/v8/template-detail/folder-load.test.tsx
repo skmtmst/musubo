@@ -18,8 +18,11 @@ it('フォルダの取得失敗を知らせ、読み直して実際の名前を�
   render(<TemplateDetail />)
   await screen.findByText('流れの型')
   const row = (await screen.findByText('フォルダ')).parentElement!
-  expect(within(row).getByText('フォルダを確認できません')).toBeTruthy()
+  const value = within(row).getByText(/フォルダを確認できません/)
+  // 値の欄は1行で切る作り。読み直す操作がある時だけ折り返し、操作が切れて押せなくなるのを防ぐ。
+  expect(value.hasAttribute('data-wrap')).toBe(true)
   mocks.folders.mockResolvedValue({ success: true, data: [{ id: 'f-1', name: '本当のフォルダ' }] })
   fireEvent.click(screen.getByRole('button', { name: 'フォルダを読み直す' }))
   expect(await within(row).findByText('本当のフォルダ')).toBeTruthy()
+  expect(row.querySelector('dd')!.hasAttribute('data-wrap')).toBe(false)
 })

@@ -142,7 +142,7 @@ describe('投稿画像の端末アップロード', () => {
     await render()
     const text = container.textContent ?? ''
     expect(text).toContain('ファイルをドロップしても')
-    expect(text).toContain('登録メディアから選択する')
+    expect(text).toContain('画像を選ぶ')
     const input = container.querySelector<HTMLInputElement>('input[type="file"]')
     expect(input).not.toBeNull()
     expect(input?.accept).toContain('image/png')

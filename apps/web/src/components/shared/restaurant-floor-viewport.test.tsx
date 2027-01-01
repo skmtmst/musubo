@@ -40,7 +40,8 @@ it('拡大後のトラックパッド操作で座席図を横へ動かせる',as
  const map=await screen.findByRole('group',{name:'1階の座席表'})
  const frame=map.closest('[class*="mapFrame"]') as HTMLElement
  vi.spyOn(frame,'getBoundingClientRect').mockReturnValue({width:604,height:604,left:0,right:604,top:0,bottom:604,x:0,y:0,toJSON:()=>({})})
- fireEvent.click(screen.getByRole('button',{name:'拡大'}))
+ // 枠に収まる図は真ん中から動かさない。枠より大きく見せてから送る。
+ for(let i=0;i<15;i++)fireEvent.click(screen.getByRole('button',{name:'拡大'}))
  const before=Number(map.getAttribute('viewBox')?.split(' ')[0])
  fireEvent.wheel(frame,{deltaX:50,deltaY:0})
  expect(Number(map.getAttribute('viewBox')?.split(' ')[0])).toBeGreaterThan(before)
@@ -316,7 +317,7 @@ it('縮めた設備ラベル（トイレ・入口）の全文も図の下の見�
  }
  render(<RestaurantFloorMap floor={mixedLegendFloor} labels={[]} onSelect={props.onSelect}/>)
  expect(document.querySelector('g[aria-label="トイレ"] text')?.textContent).toBe('ト')
- expect(document.querySelector('g[aria-label="入口を移動"] text')?.textContent).toBe('入')
+ expect(document.querySelector('g[aria-label="入口"] text')?.textContent).toBe('入')
  expect(screen.getByText('設備：ト＝トイレ・入＝入口・窓・壁')).toBeTruthy()
 })
 

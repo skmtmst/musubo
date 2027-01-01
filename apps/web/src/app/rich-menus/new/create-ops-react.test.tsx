@@ -95,7 +95,7 @@ function stubFetch() {
     }
     if (path === '/api/rich-menu-groups/rmg-x') {
       if (method === 'PATCH' && patchStatus !== 200) {
-        return json({ success: false, error: 'version_conflict', data: { latest: { ...GROUP, version: 2, name: 'ほかの人が変えた名前' } } }, patchStatus)
+        return json({ success: false, code: 'RICH_MENU_VERSION_CONFLICT', error: 'version_conflict', data: { latest: { ...GROUP, version: 2, name: 'ほかの人が変えた名前' } } }, patchStatus)
       }
       return json({ success: true, data: current })
     }
@@ -169,13 +169,13 @@ describe('登録メディア', () => {
   it('今のアカウントで選ぶ窓を開き、閉じても入力を残し、選んだ画像を作成の口へ渡す', async () => {
     await open('')
     await act(async () => { fireEvent.change(screen.getByLabelText('メニュー名（友だちには見えません）'), { target: { value: '画像つき' } }) })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '登録メディアから選択する' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '画像を選ぶ' })) })
     expect(state.pickerAccount.at(-1)).toBe('acc-1')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '選ばずに閉じる' })) })
     expect(screen.queryByRole('dialog', { name: '登録メディア' })).toBeNull()
     expect((screen.getByLabelText('メニュー名（友だちには見えません）') as HTMLInputElement).value).toBe('画像つき')
 
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '登録メディアから選択する' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '画像を選ぶ' })) })
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '案内.png を選ぶ' })) })
     expect(screen.queryByRole('dialog', { name: '登録メディア' })).toBeNull()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '次へ：ボタンの動き' })) })
@@ -188,7 +188,7 @@ describe('登録メディア', () => {
 
   it('選んだ画像だけでも未保存の入力として、一覧へ離れる前に確かめる', async () => {
     await open('')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '登録メディアから選択する' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '画像を選ぶ' })) })
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '案内.png を選ぶ' })) })
     await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'キャンセル' })) })
     await settle()

@@ -12,7 +12,7 @@ import type { Env } from '../worker-env.js';
 // 1つの招待で2通にも0通にもしない。ここでは今の来店フォロー（行ごとの送り方＝オートメーション）で確かめる。
 const standardSend = vi.hoisted(() => vi.fn(async () => true));
 vi.mock('../features/booking/booking-automatic-line.js', () => ({ sendAutomaticBookingLine: standardSend }));
-vi.mock('./feature-enforcement.js', () => ({ featureJobCanRun: vi.fn(async () => true) }));
+vi.mock('./feature-enforcement.js', async importOriginal => ({ ...await importOriginal<typeof import('./feature-enforcement.js')>(), featureJobCanRun: vi.fn(async () => true) }));
 let t: SqliteD1;
 const env = () => ({ DB: t.db, DEPLOY_ENV: 'test', RESTAURANT_TEST_ENABLED: 'true', LIFF_URL: 'https://liff.example/app' }) as unknown as Env['Bindings'];
 const lineFetch = vi.fn(async (..._args: unknown[]) => new Response('{}', { status: 200 }));
@@ -199,4 +199,18 @@ it('2つ目の吹き出しだけ LINE に断られても、1つ目は届いて�
   t.raw.exec("UPDATE rt_store_followup_targets SET enabled=0");
   await dispatchWaitlistInvites(env(), 'a');
   expect(standardSend).not.toHaveBeenCalled();
+});
+
+it('標準の案内の応答が不明でも、再オンでフォローへ切り替えず同じキーで再送する',async()=>{
+ await followup(true);invite();
+ t.raw.exec("INSERT INTO account_settings(line_account_id,key,value) VALUES('a','feature.automations','false')");
+ standardSend.mockRejectedValueOnce(new Error('unknown'));
+ await dispatchWaitlistInvites(env(),'a');
+ expect(standardSend).toHaveBeenCalledTimes(1);expect(notified()).toBe(0);
+ t.raw.exec("UPDATE account_settings SET value='true' WHERE key='feature.automations'; UPDATE rt_seat_waitlist SET notification_claim_until='2000-01-01T00:00:00Z' WHERE id='w'");
+ const push=await runFollowup();expect(push).not.toHaveBeenCalled();
+ await dispatchWaitlistInvites(env(),'a');
+ expect(standardSend).toHaveBeenCalledTimes(2);expect(notified()).toBe(1);
+ const calls=standardSend.mock.calls as unknown as Array<[unknown,{retryKey:string}]>;
+ expect(calls[1]![1].retryKey).toBe(calls[0]![1].retryKey);
 });

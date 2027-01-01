@@ -536,7 +536,7 @@
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
   {
-    "route": "/friend-add-settings/runs/detail",
+    "route": "/inflow-links/common/runs/detail",
     "node": "J33xq",
     "tag": "P",
     "text": "見る実行詳細が指定されていません",
@@ -712,7 +712,7 @@
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
   {
-    "route": "/friend-add-settings/publish",
+    "route": "/inflow-links/common/publish",
     "node": "J33xq",
     "tag": "P",
     "text": "公開する下書きが指定されていません",
@@ -1632,7 +1632,7 @@
     "reason": "見出し・数・プレビューの意図した表示"
   },
   {
-    "route": "/friend-add-settings/publish?id=rule-shop",
+    "route": "/inflow-links/common/publish?id=rule-shop",
     "node": "U8Xm3X",
     "tag": "SPAN",
     "text": "LINEでの見え方",
@@ -1640,7 +1640,7 @@
     "reason": "見出し・数・プレビューの意図した表示"
   },
   {
-    "route": "/friend-add-settings/publish?id=rule-shop",
+    "route": "/inflow-links/common/publish?id=rule-shop",
     "node": "U8Xm3X",
     "tag": "SPAN",
     "text": "見本 アカウント",
@@ -1648,7 +1648,7 @@
     "reason": "見出し・数・プレビューの意図した表示"
   },
   {
-    "route": "/friend-add-settings?view=edit&id=rule-autumn&step=message",
+    "route": "/inflow-links/common/rules?view=edit&id=rule-autumn&step=message",
     "node": "al47K",
     "tag": "SPAN",
     "text": "LINEでの見え方",
@@ -1656,7 +1656,7 @@
     "reason": "見出し・数・プレビューの意図した表示"
   },
   {
-    "route": "/friend-add-settings?view=edit&id=rule-autumn&step=message",
+    "route": "/inflow-links/common/rules?view=edit&id=rule-autumn&step=message",
     "node": "al47K",
     "tag": "SPAN",
     "text": "見本 アカウント",

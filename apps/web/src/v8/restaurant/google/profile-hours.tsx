@@ -154,7 +154,7 @@ export function HoursEditor({ accountId, mode, initialDate, go }: { accountId: s
       <SectionHeader title="営業時間を変更" description={`対象店舗：${storeName} / 基準日：${formatYmdShort(today.date)} / ${timeZone === 'Asia/Tokyo' ? '日本時間' : timeZone}`} />
       <Tabs size="compact" label="営業時間の変更方式" items={([
         ['text', 'かんたん入力'], ['calendar', 'カレンダーで指定'], ['weekly', '毎週の営業時間'],
-      ] as const).map(([key, label]) => ({ label, current: mode === key, onClick: () => guarded(() => go({ tab: 'profile', view: 'hours', mode: key })) }))} />
+      ] as const).map(([key, label]) => ({ label, current: mode === key, onClick: () => guarded(() => go({ tab: 'profile', view: 'hours', mode: key }), 'switch') }))} />
       {data.closed ? <Notice tone="danger">Google側で「臨時休業」または「閉業」になっているため、営業時間は変更できません。</Notice> : null}
       {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
       {mode === 'text' ? <>
@@ -223,7 +223,7 @@ export function HoursEditor({ accountId, mode, initialDate, go }: { accountId: s
       </>}
       {mode !== 'text' ? <p className={styles.muted}>15分刻みで選べます。翌日にまたぐ時間（例：18:00 – 02:00）はそのまま入力できます。</p> : null}
       <StickyBar actions={<><Button lockedReason={lockedReason} onClick={clear} disabled={!canEdit || busy || !dirty}>入力をクリア</Button><Button lockedReason={lockedReason} variant="primary" onClick={() => void submit()} disabled={!canSubmit} busy={busy} busyLabel="確認中…">変更案を確認する</Button></>} />
-      <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した営業時間の変更" onConfirm={confirmLeave} onCancel={cancelLeave} />
+      <UnsavedLeaveDialog action={leaveTarget?.kind === 'action' ? leaveTarget.intent : undefined} open={leaveTarget !== null} subject="入力した営業時間の変更" onConfirm={confirmLeave} onCancel={cancelLeave} />
     </></SaveErrorScope>
   )
 }

@@ -30,7 +30,7 @@ it('読み込み失敗を空と混ぜず、再読み込みで戻る',async()=>{
 it('未保存の変更はスタイル切替前に確認し、戻ると残る',async()=>{
  render(<Page/>);await screen.findByRole('heading',{name:'飲食店の初期セット'})
  fireEvent.click(screen.getByRole('switch'));fireEvent.click(screen.getByRole('button',{name:'サロン'}))
- await screen.findByRole('dialog');expect(screen.getByRole('heading',{name:'入力を破棄しますか？'})).toBeTruthy()
+ await screen.findByRole('dialog');expect(screen.getByRole('heading',{name:'保存していない変更があります'})).toBeTruthy()
  fireEvent.click(screen.getAllByRole('button',{name:'キャンセル'}).at(-1)!)
  expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false')
 })

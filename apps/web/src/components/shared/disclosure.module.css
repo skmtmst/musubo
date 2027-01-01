@@ -20,7 +20,10 @@
 
 .root[data-appearance='section'] { border: 0; border-top: 1px solid var(--color-hairline); border-radius: 0; padding-top: var(--space-16); box-shadow: none; }
 .root[data-appearance='section'] .summary { min-height: 0; padding: 0; font-size: var(--polish-text-body); }
-.root[data-appearance='section'] .body { padding: 0; margin-top: var(--space-16); }
+/* 中身は開閉の動きのため端で切られる。端のボタンの枠と影が欠けないよう、切る位置を外へ広げる。 */
+.root[data-appearance='section'] { overflow: visible; }
+.root[data-appearance='section']::details-content { overflow-clip-margin: var(--space-4); }
+.root[data-appearance='section'] .body { padding: var(--space-16) 0 var(--space-4); }
 .root[data-appearance='inset'] { box-shadow: none; }
 .root[data-appearance='inset'] .body {
   display: flex;

@@ -15,7 +15,7 @@ vi.mock('next/navigation',()=>({useRouter:()=>({push:f.push,replace:vi.fn(),back
 vi.mock('@/v8/restaurant/common-a/public/frame/index',()=>({RestaurantFrame:({children}:{children:(ctx:unknown)=>React.ReactNode})=>children({store:{id:f.store,name:'試験店'}})}))
 vi.mock('@/lib/api/helpers/restaurant-followup-board',()=>({followupBoardApi:{read:f.read,saveForm:f.saveForm,initialize:f.initialize,saveRow:f.saveRow,test:f.test,start:f.start,notUsing:f.notUsing}}))
 vi.mock('./followup-template-picker',()=>({FollowupTemplatePicker:({onPick,onCancel}:{onPick:(bubbles:unknown[])=>void;onCancel:()=>void})=><section role="dialog" aria-label="テンプレートから選ぶ"><button onClick={()=>onPick([{id:'picked',type:'text',content:{text:'選んだテンプレートの本文'}}])}>このテンプレートを選ぶ</button><button onClick={onCancel}>選ぶのをやめる</button></section>}))
-vi.mock('@/lib/api',async original=>{const actual=await original<typeof import('@/lib/api')>();return {...actual,api:{...actual.api,interpolation:{candidates:async(request:InterpolationCandidatesRequest)=>interpolationFixture(request,[{token:'{{reservation.guest_count}}',label:'予約の人数',category:'reservation'}])}}}})
+vi.mock('@/lib/api',async original=>{const actual=await original<typeof import('@/lib/api')>();return {...actual,api:{...actual.api,featureSettings:{...actual.api.featureSettings,visibility:async()=>({success:true,data:{features:{},favoriteItemIds:[],restaurantHiddenItemIds:[]}})},interpolation:{candidates:async(request:InterpolationCandidatesRequest)=>interpolationFixture(request,[{token:'{{reservation.guest_count}}',label:'予約の人数',category:'reservation'}])}}}})
 import LineFollowupV8 from './line-followup'
 import { FOLLOWUP_ORDER,FOLLOWUP_NAMES } from './board-model'
 import boardStyles from './board.module.css'
@@ -254,10 +254,10 @@ it('作成待ちはスイッチをオフで示し、送られないことと作�
  const pending=within(card('reservation_created'))
  expect(pending.getByRole('switch').getAttribute('aria-checked')).toBe('false')
  expect(pending.getByText('作成待ち・まだ送られません')).toBeTruthy()
- // 作るまで決まった短い確認を送ることは、札の「？」の中で伝える（カードの高さをそろえるため行には出さない）。
- expect(pending.queryByText(/作るまでは、決まった短い確認を送ります/)).toBeNull()
+ // 作るまで決まった確認のカードを送ることは、札の「？」の中で伝える（カードの高さをそろえるため行には出さない）。
+ expect(pending.queryByText(/作るまでは、決まった確認のカードを送ります/)).toBeNull()
  fireEvent.click(pending.getByRole('button',{name:'作成待ち・まだ送られませんの説明'}))
- expect(within(pending.getByRole('note')).getByText(/作るまでは、決まった短い確認を送ります/)).toBeTruthy()
+ expect(within(pending.getByRole('note')).getByText(/作るまでは、決まった確認のカードを送ります/)).toBeTruthy()
  expect(screen.getByText(/オン 0つ・変更 0件・作成待ち 2件/)).toBeTruthy()
  fireEvent.click(pending.getByRole('switch'))
  await screen.findByRole('dialog',{name:'予約したときを変える'})
@@ -536,6 +536,6 @@ it('上下の段の8枚の端末見本を同じ倍率にそろえ、前日の確
    const talk=card('reservation_24h').querySelector('[data-phone-preview-content]')!
    expect(parseFloat(getComputedStyle(form).paddingBottom)).toBeGreaterThanOrEqual(24)
    expect(parseFloat(getComputedStyle(talk).paddingBottom)).toBeGreaterThanOrEqual(16)
-   expect(screen.getAllByText('見本の中を上下にスクロールできます')).toHaveLength(8)
+   expect(screen.getAllByText(/見本の中を上下にスクロールできます/)).toHaveLength(8)
   }finally{remove()}
  })

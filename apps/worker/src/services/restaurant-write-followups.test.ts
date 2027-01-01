@@ -7,6 +7,10 @@ import {processRestaurantEvents,deliverRestaurantEvent} from './restaurant-event
 import {restaurantWriteFollowups} from './restaurant-write-followups.js';
 import {sendAutomaticBookingLine} from '../features/booking/booking-automatic-line.js';
 vi.mock('../features/booking/booking-automatic-line.js',()=>({sendAutomaticBookingLine:vi.fn(async()=>false)}));
+const mail=vi.hoisted(()=>vi.fn(async(_env:unknown,_mail:{to:string;subject:string;body:string})=>undefined));
+vi.mock('./operation-notifications.js',async(original)=>({...(await original<typeof import('./operation-notifications.js')>()),sendOperationEmail:mail}));
+import {markMailNotSent} from './mail-not-sent.js';
+import {seedRestaurantStaffMailFixture} from '../test-utils/restaurant-staff-mail-fixture.js';
 import {processVisitStampQueue} from './visit-stamps.js';
 import {setRestaurantAttendance} from './restaurant-attendance.js';
 import type {RestaurantEvent} from './restaurant-event-types.js';
@@ -101,6 +105,8 @@ it('待ち人の先頭が入れないときは追い越さず、空いた卓の�
 });
 
 it('満席では時間帯の通知にまとめ、失敗した通知を同じキーで回収する',async()=>{
+ seedRestaurantStaffMailFixture(f);mail.mockClear();vi.mocked(sendAutomaticBookingLine).mockClear();
+ const refused=new Error('refused');markMailNotSent(refused);mail.mockRejectedValueOnce(refused);
  f.raw.exec(`INSERT INTO rt_media(id,code,name,parser_key) VALUES('medium','sample','見本媒体','test');
    INSERT INTO rt_store_media_links(store_id,media_id,close_on_booking) VALUES('store-ginza','medium',1);
    INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,line_uid) VALUES('manager','org-fixture','store-ginza','見本担当','store_manager','recipient');
@@ -111,12 +117,14 @@ it('満席では時間帯の通知にまとめ、失敗した通知を同じキ�
  // 満席の時間帯を通知するとき、予約ごとのoutboxは増送しない。
  expect(f.raw.prepare('SELECT sent_at FROM rt_reservation_close_outbox').get()).toEqual({sent_at:null});
  expect(outbox).toHaveLength(1);expect(outbox[0]).toMatchObject({sent_at:null});
- const key=vi.mocked(sendAutomaticBookingLine).mock.calls.at(-1)?.[1].retryKey;
- expect(key).toBeTruthy();
+ const ledger=()=>f.raw.prepare("SELECT idempotency_key,status FROM outbound_send_requests WHERE channel='email'").all() as Array<{idempotency_key:string;status:string}>;
+ const before=ledger();
+ expect(mail).toHaveBeenCalledTimes(1);expect(before).toEqual([{idempotency_key:expect.any(String),status:'failed'}]);
  f.raw.exec("UPDATE rt_inventory_notification_outbox SET lease_until=NULL;UPDATE rt_reservations SET note='同じ予約の再確認' WHERE id='booking'");
- vi.mocked(sendAutomaticBookingLine).mockResolvedValueOnce(true);
  await restaurantWriteFollowups(env(),'store-ginza');
- expect(vi.mocked(sendAutomaticBookingLine).mock.calls.at(-1)?.[1].retryKey).toBe(key);
+ expect(mail).toHaveBeenCalledTimes(2);expect(mail.mock.calls.every(([,v])=>v.to==='recipient@example.test')).toBe(true);
+ expect(ledger()).toEqual([{idempotency_key:before[0]!.idempotency_key,status:'succeeded'}]);
+ expect(sendAutomaticBookingLine).not.toHaveBeenCalled();
  expect(f.raw.prepare('SELECT id,retry_key FROM rt_inventory_notification_outbox').all()).toEqual(outbox.map(({id,retry_key})=>({id,retry_key})));
  expect(f.raw.prepare('SELECT sent_at FROM rt_inventory_notification_outbox').get()).not.toEqual({sent_at:null});
 });

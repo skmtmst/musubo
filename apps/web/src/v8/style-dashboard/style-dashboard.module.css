@@ -155,9 +155,11 @@
 /* 分析 */
 .chartCard { min-inline-size: 0; }
 .sectionTitle { display: flex; align-items: center; gap: var(--polish-space-row); margin: var(--tpl-sd-text-margin); color: var(--color-ink); font-size: var(--text-callout); font-weight: 700; white-space: nowrap; }
-.pairChart { display: grid; grid-template-columns: var(--tpl-sd-time-col) minmax(0, 1fr); grid-template-rows: var(--tpl-sd-chart-h) auto; }
-.pairTicks { display: flex; flex-direction: column; justify-content: space-between; color: var(--color-ink-faint); font-size: var(--text-nano); }
-.pairPlot { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--polish-space-row); border-block-end: 1px solid var(--tpl-sd-line); background-image: linear-gradient(var(--tpl-sd-line) 1px, transparent 1px); background-size: 100% 50%; }
+.pairChart { display: grid; grid-template-columns: minmax(var(--tpl-sd-time-col), max-content) minmax(0, 1fr); grid-template-rows: var(--tpl-sd-chart-h) auto; padding-block-start: var(--polish-space-row); }
+.pairTicks { display: flex; flex-direction: column; justify-content: space-between; padding-inline-end: var(--polish-space-row); color: var(--color-ink-faint); font-size: var(--text-nano); white-space: nowrap; }
+/* 高さを持たせず、文字の真ん中を線の高さに置く。 */
+.pairTicks span { block-size: 0; line-height: 0; }
+.pairPlot { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--polish-space-row); border-block-end: 1px solid var(--tpl-sd-line); background-image: linear-gradient(var(--tpl-sd-line) 1px, transparent 1px); }
 .pairGroup { display: flex; flex: 1 1 0; align-items: flex-end; justify-content: center; gap: var(--space-2); block-size: 100%; }
 .pairGroup i { display: block; inline-size: 40%; border-radius: var(--radius-mini) var(--radius-mini) 0 0; background: var(--color-success); }
 .pairGroup i[data-k='prev'] { background: var(--color-ink-disabled); }
@@ -170,6 +172,9 @@
 /* 表示を変える・休みを入れる */
 .drawerBody { display: flex; flex-direction: column; gap: var(--polish-space-section); }
 .drawerBase, .drawerLocked { display: flex; align-items: center; gap: var(--polish-space-field); padding: var(--polish-space-card); border-radius: var(--radius-card); background: var(--polish-table-head-bg); }
+/* 型の名前と変えた数が入りきらない幅では、2つのボタンをまとめて次の段の右へ送る。 */
+.drawerBase { flex-wrap: wrap; }
+.drawerBaseActions { display: flex; flex: 0 0 auto; gap: var(--polish-space-row); margin-inline-start: auto; }
 .drawerPick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--polish-space-row); }
 .drawerLocked { background: transparent; border: 1px solid var(--color-hairline); }
 .drawerBaseText { display: flex; flex-direction: column; min-inline-size: 0; font-size: var(--text-body); }
@@ -205,4 +210,8 @@
 .boardCount { display: inline-flex; align-items: center; gap: var(--space-4); min-block-size: var(--control-h); color: var(--color-ink-secondary); font-size: var(--text-label); white-space: nowrap; }
 .boardCount strong { color: var(--color-ink); font-variant-numeric: var(--font-numeric); }
 .boardSearch { inline-size: clamp(var(--tpl-sd-board-search-min), calc(100cqi - var(--tpl-sd-board-tools-w)), var(--tpl-sd-search-w)); flex: none; }
+.customers { display: flex; flex-direction: column; gap: var(--polish-space-row); min-inline-size: 0; }
+.customerName { display: flex; flex-direction: column; align-items: flex-start; min-inline-size: 0; }
+.customerName > * { max-inline-size: 100%; }
+.customerPhone { white-space: nowrap; }
 .boardWrap { container-type: inline-size; min-inline-size: 0; }

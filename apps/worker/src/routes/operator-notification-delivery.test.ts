@@ -103,7 +103,7 @@ describe('運用者へのお知らせの送信と実行記録', () => {
     );
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
-      data: { summary: { staff: 2, canReceive: 1, line: 1, email: 0, dashboard: 0, unavailable: 1 } },
+      data: { summary: { staff: 2, canReceive: 2, line: 0, email: 1, dashboard: 2, unavailable: 0 } },
     });
   });
 
@@ -177,15 +177,13 @@ describe('運用者へのお知らせの送信と実行記録', () => {
     await expect(grouped.json()).resolves.toMatchObject({
       data: { rules: [{ ruleId: 'rule-1', accepted: 0, duplicate: 2 }] },
     });
-    expect(pushMessageWithRequestId).toHaveBeenCalledOnce();
-    expect(pushMessageWithRequestId.mock.calls[0]?.[2]).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
-    );
+    expect(sendOperationEmail).toHaveBeenCalledOnce();
+    expect(pushMessageWithRequestId).not.toHaveBeenCalled();
     expect(testDb.raw.prepare(`
       SELECT channel, status FROM notification_deliveries ORDER BY channel
     `).all()).toEqual([
+      { channel: 'email', status: 'provider_accepted' },
       { channel: 'in_app', status: 'provider_accepted' },
-      { channel: 'line', status: 'provider_accepted' },
     ]);
     expect(testDb.raw.prepare(`SELECT COUNT(*) AS count FROM notifications`).get()).toEqual({ count: 1 });
     expect(testDb.raw.prepare(`SELECT status, grouped_count FROM notification_instances`).get()).toEqual({
@@ -327,12 +325,12 @@ describe('運用者へのお知らせの送信と実行記録', () => {
       json({ lineAccountId: 'account-1', eventType: 'booking_created', sourceEventId: 'booking-email' }),
     );
     await expect(response.json()).resolves.toMatchObject({
-      data: { rules: [{ ruleId: 'rule-1', accepted: 1, excluded: 0 }] },
+      data: { rules: [{ ruleId: 'rule-1', accepted: 2, excluded: 0 }] },
     });
     expect(sendOperationEmail).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       to: 'owner@example.test', subject: '【運用者へのお知らせ】新しい予約',
     }));
-    expect(testDb.raw.prepare(`SELECT channel, status FROM notification_deliveries`).get()).toEqual({
+    expect(testDb.raw.prepare(`SELECT channel, status FROM notification_deliveries WHERE channel='email'`).get()).toEqual({
       channel: 'email', status: 'provider_accepted',
     });
   });

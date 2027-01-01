@@ -407,7 +407,7 @@ export type {
   AccountHealthLogRow, AccountMigrationRow, LatestAccountRiskRow,
 } from './health';
 export {
-  createAutomationLog, deleteAutomation, getActiveAutomationsByEvent, getAutomationById, getAutomationExecutionRun, getAutomationExecutionRunSteps,
+  AUTOMATION_FEATURE_OFF_CODE, createAutomationLog, deleteAutomation, getActiveAutomationsByEvent, getAutomationById, getAutomationExecutionRun, getAutomationExecutionRunSteps,
   getAutomationExecutionRuns, getAutomationLogs, getAutomations, updateAutomation,
 } from './automations';
 export type {
@@ -543,6 +543,8 @@ export {
   createMessageTemplate, deleteMessageTemplate, getCarouselTapCounts, getCarouselTapTotals, getMessageTemplateById, hasCarouselTap,
   listMessageTemplates, recordCarouselTap, updateMessageTemplate,
 } from './message-templates';
+export { getFirstMessageSource } from './entry-first-message';
+export type { FirstMessageSource } from './entry-first-message';
 export type {
   CarouselTapCount, CreateMessageTemplateInput, MessageTemplate, UpdateMessageTemplateInput,
 } from './message-templates';
@@ -552,6 +554,8 @@ export {
   getRichMenuGroupById, getRichMenuGroupWithPages, getRichMenuGroups, getRichMenuTapStats, getRichMenuTargetingCandidates, isPublishLeaseHeld,
   listRichMenuGroupIdsByAreaLabel, markRichMenuGroupPublished, markRichMenuGroupUnpublished, normalizeRichMenuSearchText, pageBelongsToGroup, parseRichMenuTagIds,
   publishLeaseExpiresAt, recordRichMenuAreaTap, recordRichMenuAssignment, recordRichMenuAssignmentsByLineUserIds, releasePublishLease, renewPublishLease,
+  RICH_MENU_NOT_EDIT_SQL, applyRichMenuEdit, discardRichMenuEdit, editedRichMenuId, hasRichMenuEdit, listEditedRichMenuIds, openRichMenuEdit,
+  readRichMenuEditForPublish, richMenuEditId, syncRichMenuEditMeta,
   replaceRichMenuPages, saveRichMenuGroupDraft, setPageRichMenuId, setRichMenuPageImage, updateRichMenuGroupMeta,
 } from './rich-menus/index';
 export type {
@@ -1146,7 +1150,7 @@ export {
 } from './ops-inquiries';
 export type { InquiryAttachment, InquiryMessage, InquiryRow, NewInquiry } from './ops-inquiries';
 export {
-  DEFAULT_SUPPORT_TEMPLATE_FOLDERS, createSupportReplyTemplate, createSupportTemplateFolder, deleteSupportReplyTemplate, listSupportTemplateCatalog, updateSupportReplyTemplate,
+  DEFAULT_SUPPORT_TEMPLATE_FOLDERS, createSupportReplyTemplate, createSupportTemplateFolder, deleteSupportReplyTemplate, getReplySignature, listSupportTemplateCatalog, REPLY_SIGNATURE_MAX, saveReplySignature, updateSupportReplyTemplate,
 } from './ops-support-templates';
 export type { SupportReplyTemplate, SupportTemplateFolder, SupportTemplateMutation } from './ops-support-templates';
 export {

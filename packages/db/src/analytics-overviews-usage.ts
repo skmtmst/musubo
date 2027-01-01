@@ -1,3 +1,4 @@
+import { RICH_MENU_NOT_EDIT_SQL } from './rich-menus/index.js';
 import { getAttributeResourceUsage } from './analytics-resource-usage.js';
 import { FEATURE_IDS } from '@line-crm/shared';
 import { type AnalyticsOverviewContext } from './analytics-overviews-types.js';
@@ -54,7 +55,7 @@ export async function getAnalyticsUsageOverview(
       `SELECT COUNT(*) AS created,
               SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END) AS in_use,
               (SELECT MAX(tapped_at) FROM rich_menu_area_taps WHERE line_account_id = ?) AS last_used_at
-         FROM rich_menu_groups WHERE account_id = ?`,
+         FROM rich_menu_groups WHERE account_id = ? AND ${RICH_MENU_NOT_EDIT_SQL('id')}`,
     ).bind(context.lineAccountId, context.lineAccountId)
       .first<{ created: number; in_use: number; last_used_at: string | null }>(),
     getAttributeResourceUsage(db, context.lineAccountId),

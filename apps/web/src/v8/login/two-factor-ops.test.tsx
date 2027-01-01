@@ -62,6 +62,35 @@ describe('運営 ログイン 2段目（V8 の入口）', () => {
       expect(host.textContent).toContain('パスキーを使う')
     } finally { vi.unstubAllGlobals() }
   })
+  it.each(['', '?next=ops'])('パスキーの有無が分かるまで6桁の入力を見せず、分かったらパスキーだけを出す（%s）', async query => {
+    let answer!: (response: Response) => void
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { answer = resolve })))
+    try {
+      await open(`/login/two-factor${query}#lh_2fa=challenge-1&lh_method=password`, 'v8')
+      expect(host.querySelectorAll('input')).toHaveLength(0)
+      expect(host.textContent).toContain('確認の方法を調べています…')
+      expect(host.textContent).not.toContain('認証アプリ')
+      await act(async () => { answer(new Response(JSON.stringify({ success: true, data: { available: true } }))); await new Promise(resolve => setTimeout(resolve, 10)) })
+      expect(host.textContent).toContain('パスキーで認証する')
+      expect(host.querySelectorAll('input')).toHaveLength(0)
+    } finally { vi.unstubAllGlobals() }
+  })
+  it('パスキーの有無の返事が遅い時は6桁の入力を出し、後から届いても入力中の画面を替えない', async () => {
+    let answer!: (response: Response) => void
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { answer = resolve })))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      window.history.replaceState(null, '', trustedChallengeUrl('/login/two-factor#lh_2fa=challenge-1&lh_method=password'))
+      await act(async () => { root.render(<TwoFactorLoginPage />) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(4999) })
+      expect(host.querySelectorAll('input')).toHaveLength(0)
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+      expect(host.querySelectorAll('input').length).toBeGreaterThan(0)
+      await act(async () => { answer(new Response(JSON.stringify({ success: true, data: { available: true } }))); await vi.advanceTimersByTimeAsync(10) })
+      expect(host.querySelectorAll('input').length).toBeGreaterThan(0)
+      expect(host.textContent).toContain('パスキーを使う')
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals() }
+  })
   it('パスキー確認後も運営権限を確かめてからコンソールへ進む', async () => {
     process.env.NEXT_PUBLIC_API_URL = 'https://api.example.test'
     const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {})

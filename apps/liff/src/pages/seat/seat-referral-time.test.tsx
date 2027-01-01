@@ -17,7 +17,7 @@ const { restaurantBookingApi: seat } = await import('../../lib/api.js');
 const { default: SeatReserve } = await import('./seat-reserve.js');
 const startsAt = '2026-10-07T09:00:00.000Z';
 const candidate: RestaurantReferralCandidate = { storeId: 'other', storeName: '駅前店', distanceKm: 1.2, startsAt, endsAt: '2026-10-07T11:00:00.000Z', bookingUrl: 'https://liff.line.me/target?page=restaurant&token=dest' };
-function open() { render(<MemoryRouter initialEntries={['/restaurant/reserve/tok']}><Routes><Route path="/restaurant/reserve/:token" element={<SeatReserve />} /></Routes></MemoryRouter>); }
+function open() { render(<MemoryRouter initialEntries={['/restaurant/reserve/tok?guestCount=2']}><Routes><Route path="/restaurant/reserve/:token" element={<SeatReserve />} /></Routes></MemoryRouter>); }
 function section() { return screen.getByRole('region', { name: '系列店の案内' }); }
 beforeEach(() => {
   vi.clearAllMocks(); vi.mocked(seat.referrals).mockReset(); vi.mocked(seat.referral).mockReset(); vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-10-07T00:00:00Z'));

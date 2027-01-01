@@ -13,7 +13,7 @@ export type RestaurantAutomationSource = { restaurant: false; allowed: true } | 
  * 空きの案内は1つの招待で1通。決まった案内・フォローのどちらかが送った（notified_at）
  * か、決まった案内が送る途中（notification_claim_until）の招待には、フォローから重ねて送らない。binds は now 1つ。
  */
-export const unsentWaitlistSql=`w.notified_at IS NULL AND (w.notification_claim_until IS NULL OR julianday(w.notification_claim_until)<=julianday(?))`;
+export const unsentWaitlistSql=`w.notified_at IS NULL AND NOT EXISTS(SELECT 1 FROM workflow_steps standard_invite WHERE standard_invite.scope_id='line:'||(SELECT line_account_id FROM rt_stores WHERE id=w.store_id) AND standard_invite.process_kind='booking_waitlist_template' AND standard_invite.subject_id='rt_seat_waitlist:'||w.id AND standard_invite.step_key='messages') AND (w.notification_claim_until IS NULL OR julianday(w.notification_claim_until)<=julianday(?))`;
 /** 同じ実行の後の吹き出し（2つ目の予約の入口など）は、1つ目を送ってつかんだ実行なら通す。binds は now・runId・runId。 */
 export const sentByThisRunSql=`EXISTS(SELECT 1 FROM automation_run_steps s WHERE ? IS NOT NULL AND s.automation_run_id=? AND s.action_type='send_message' AND s.status='success')`;
 const waitlistSendableSql=`((${unsentWaitlistSql}) OR ${sentByThisRunSql})`;

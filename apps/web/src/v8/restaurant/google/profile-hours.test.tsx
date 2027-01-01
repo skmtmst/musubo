@@ -136,7 +136,7 @@ describe('Google営業時間の3方式を現在の共通部品で使う', () => 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(screen.getByRole('textbox', { name: '文章で入力' })).toHaveProperty('value', '今日を休みにして')
     fireEvent.click(screen.getByRole('tab', { name: '毎週の営業時間' }))
-    fireEvent.click(await screen.findByRole('button', { name: '保存せずに移る' }))
+    fireEvent.click(await screen.findByRole('button', { name: '保存せずに切り替える' }))
     expect(go).toHaveBeenCalledWith({ tab: 'profile', view: 'hours', mode: 'weekly' })
   })
   it('AI無し・休業・閲覧のみでは変更を止める', async () => {

@@ -1,8 +1,7 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { seatBoardEntry } from '@line-crm/shared'
-import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import Button from '@/components/shared/button'
 import DateField from '@/components/shared/date-field'
@@ -12,8 +11,7 @@ import ListState from '@/components/shared/list-state'
 import { ListToolbarSearchSlot } from '@/components/shared/list-toolbar'
 import Notice from '@/components/shared/notice'
 import ReservationBoard from '@/components/shared/reservation-board'
-import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
-import { notifyToast } from '@/components/shared/toast'
+import { SaveErrorScope } from '@/components/shared/save-form-errors'
 import { allBoardPages, reservationBoardApi } from '@/lib/api/helpers/reservation-board'
 import { formatDate, formatNumber } from '@/lib/format'
 import { jstDayStartIso } from '@/lib/jst-datetime'
@@ -26,17 +24,16 @@ import {
   type RestaurantTable,
 } from '@/lib/restaurant-test-api'
 import { canManageRole } from '@/lib/staff-role'
-import { ReservationDetailDialog } from '@/v8/restaurant-reservations/index'
-import { useFutureVisitConfirm } from '@/v8/restaurant-reservations/public/future-visit-confirm/index'
 import { INACTIVE_STATUSES, hm, stoppedTablesText } from '@/v8/restaurant/reservations/public/format/index'
 import { overnightEntries, useOvernightRows } from '@/v8/restaurant-reservations/public/overnight-entries/index'
 import { shiftDate } from './date-range'
+import { useReservationDetail } from './use-reservation-detail'
 import styles from './style-dashboard.module.css'
 
 /*
  * 飲食店ダッシュボードの「盤（時間×卓）」。
  * 予約台帳の「時間×卓」と同じ共通部品 ReservationBoard を使い、
- * 予約帯のクリックで予約の詳細（ReservationDetailDialog）、空きマスのクリックで共通「予約を入れる」窓を開く。
+ * 予約帯のクリックで予約の詳細（use-reservation-detail）、空きマスのクリックで共通「予約を入れる」窓を開く。
  */
 
 /** 盤の道具の右端に置く検索。日にちと卓を先頭に置くため、一覧の先頭の検索とは分ける。 */
@@ -104,15 +101,6 @@ export function RestaurantTimeTableBoard({
   const fetchScope = JSON.stringify([accountId, storeId, date, revision, retryCount])
   const [dayState, setDayState] = useState<{ baseScope: string; rows: RestaurantReservation[]; closures: RestaurantClosure[] } | null>(null)
   const [dayError, setDayError] = useState<{ baseScope: string; error: unknown } | null>(null)
-  const [detailTarget, setDetailTarget] = useState<{ baseScope: string; id: string } | null>(null)
-  const [working, setWorking] = useState(false)
-  const saveErrors = useSaveFormErrors()
-  const activeRef = useRef(true)
-
-  useEffect(() => {
-    activeRef.current = true
-    return () => { activeRef.current = false }
-  }, [])
 
   useEffect(() => {
     let current = true
@@ -219,97 +207,15 @@ export function RestaurantTimeTableBoard({
     [tables, allColumns],
   )
 
-  const detailId = detailTarget?.baseScope === baseScope ? detailTarget.id : ''
-  const detailedReservation = detailId ? findRow(detailId) ?? null : null
-  const operationScope = useMemo(() => ({ baseScope, detailId }), [baseScope, detailId])
-  /* 先の日付の予約を来店にする前の確かめ（予約台帳と同じ窓）。詳細を閉じる・日付を変えると「やめる」で閉じる。 */
-  const futureVisit = useFutureVisitConfirm(operationScope)
-  const attendanceLock = useRef(false)
-
-  const handleAttendance = async (
-    id: string,
-    action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show',
-    checkout?: { checkoutAmount?: number; requestId: string },
-  ) => {
-    const row = findRow(id)
-    if (!canWrite || busy || working || attendanceLock.current || !row) return undefined
-    attendanceLock.current = true
-    try {
-      // 確かめの窓の間は背後を「処理中」にしない。送信を始めてから出す。
-      if (action === 'visited' && row.attendanceWarning) {
-        const confirmed = await futureVisit.confirm({ customerName: row.customer_name, startsAt: row.starts_at, warning: row.attendanceWarning })
-        if (!confirmed || !activeRef.current) return undefined
-      }
-      return await sendAttendance(id, action, row, checkout)
-    } finally { attendanceLock.current = false }
+  const reload = () => {
+    setRetryCount((n) => n + 1)
+    onReloadDashboard()
   }
-
-  const sendAttendance = async (
-    id: string,
-    action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show',
-    row: (typeof dayRows)[number],
-    checkout?: { checkoutAmount?: number; requestId: string },
-  ) => {
-    setWorking(true)
-    const success =
-      action === 'visited'
-        ? '来店にしました。'
-        : action === 'depart'
-          ? '退店にしました。卓が空きました。'
-          : action === 'no_show'
-            ? '無断にしました。'
-            : '来店・退店の記録を訂正しました。'
-    try {
-      const result = await restaurantTestApi.attendance(accountId, id, {
-        action,
-        expectedVersion: row.customer_version ?? 1,
-        requestId: checkout?.requestId ?? crypto.randomUUID(),
-        ...(checkout ? { checkoutAmount: checkout.checkoutAmount } : {}),
-      })
-      if (!activeRef.current) return undefined
-      const stampText =
-        action === 'visited'
-          ? result.data.stamp.status === 'recorded'
-            ? `来店スタンプ ${result.data.stamp.count} 個を確認しました。`
-            : 'スタンプは会計待ち・停止中・未連携の場合には増えません。'
-          : null
-      setRetryCount((n) => n + 1)
-      onReloadDashboard()
-      return { stampNotice: [success, stampText].filter(Boolean).join(' ') }
-    } catch (error) {
-      if (!activeRef.current) return undefined
-      setRetryCount((n) => n + 1)
-      onReloadDashboard()
-      return { error }
-    } finally {
-      if (activeRef.current) setWorking(false)
-    }
-  }
-
-  const handleRestore = async (id: string) => {
-    const target = findRow(id)
-    if (!canWrite || busy || working || !target) return
-    saveErrors.reset()
-    setWorking(true)
-    try {
-      await restaurantTestApi.updateReservation(accountId, id, {
-        status: 'confirmed',
-        expectedVersion: target.customer_version ?? 1,
-      })
-      if (!activeRef.current) return
-      setDetailTarget(null)
-      notifyToast('予約を有効に戻しました。')
-      setRetryCount((n) => n + 1)
-      onReloadDashboard()
-    } catch (caught) {
-      if (!activeRef.current) return
-      if (!saveErrors.capture(caught)) {
-        notifyToast(japaneseDetailOf(caught) || '予約を有効に戻せませんでした。', { tone: 'error' })
-      }
-    } finally {
-      if (activeRef.current) setWorking(false)
-    }
-  }
+  const writable = canWrite && storeReady
+  const detail = useReservationDetail({
+    accountId, scope: baseScope, findRow, tables, courses, busy, canWrite: writable,
+    onChanged: reload, onCancelReservation, onEditReservation,
+  })
 
   const noMatch = Boolean(queryText) && entries.length === 0 && nextDayEntries.length === 0 && liveRows.length + nightEntries.length > 0
   /* 読み込み中と失敗でも日にちの操作は残し、盤の中身だけを替える。 */
@@ -319,11 +225,10 @@ export function RestaurantTimeTableBoard({
 
   const dayDate = new Date(`${date}T00:00:00+09:00`)
   const dayLabel = formatDate(dayDate, { style: 'day' })
-  const writable = canWrite && storeReady
-  const isBusy = busy || working
+  const isBusy = busy || detail.working
 
   return (
-    <SaveErrorScope errors={saveErrors}>
+    <SaveErrorScope errors={detail.saveErrors}>
       <div role="region" className={styles.boardWrap} aria-label={`${dayLabel}の時間×卓`}>
         <ReservationBoard
           singleRowToolbar
@@ -351,7 +256,7 @@ export function RestaurantTimeTableBoard({
               <IconButton aria-label="前の日" onClick={() => onDate(shiftDate(date, 'today', -1))}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
               <div className={styles.dateBox}><DateField value={date} onChange={(value) => { if (value) onDate(value) }} displayFormat="day" clearable={false} /></div>
               <IconButton aria-label="次の日" onClick={() => onDate(shiftDate(date, 'today', 1))}><ChevronRight size={16} aria-hidden="true" /></IconButton>
-              <Button presentation="restaurant" onClick={() => onDate(today)} disabled={date === today}>今日へ</Button>
+              <Button presentation="restaurant" onClick={() => onDate(today)} lockedReason={date === today ? '今日を表示しています' : undefined}>今日へ</Button>
               <EntitySelect compact width={132} aria-label="卓" valuePrefix="卓：" value={staffFilter} onChange={onStaff} options={staffOptions} />
               <span className={styles.boardCount}>{date === today ? '今日' : 'この日'} <strong>{pendingBody ? '—' : `${formatNumber(counted.length)}組・${formatNumber(counted.reduce((sum, row) => sum + row.guest_count, 0))}名`}</strong></span>
             </>
@@ -396,10 +301,7 @@ export function RestaurantTimeTableBoard({
           }
           canWrite={writable}
           busy={isBusy}
-          onOpen={(id) => {
-            saveErrors.reset()
-            setDetailTarget({ baseScope, id })
-          }}
+          onOpen={detail.open}
           onSlot={writable ? (tableId, startsAt) => onSlot(tableId, hm(startsAt)) : undefined}
           loadFreeTables={async(entry)=>{if(!accountId)throw new Error('アカウント未取得');const result=await restaurantTestApi.seatAvailability(accountId,{storeId:entry.scopeId,startsAt:entry.startsAt,endsAt:entry.endsAt,guestCount:entry.guestCount,excludeReservationId:entry.id});return result.data.tables}}
           onMove={
@@ -410,8 +312,7 @@ export function RestaurantTimeTableBoard({
                     await reservationBoardApi.move(accountId, id, move)
                   } finally {
                     // 断られたときも、先に変わった予約をすぐ出すために読み直す。
-                    setRetryCount((n) => n + 1)
-                    onReloadDashboard()
+                    reload()
                   }
                 }
               : undefined
@@ -429,36 +330,7 @@ export function RestaurantTimeTableBoard({
         />
       </div>
 
-      <ReservationDetailDialog
-        operationScope={operationScope}
-        reservation={detailedReservation}
-        accountId={accountId}
-        tables={tables}
-        courses={courses}
-        busy={isBusy}
-        canWrite={writable}
-        onClose={() => {
-          saveErrors.reset()
-          setDetailTarget(null)
-        }}
-        onReload={() => {
-          setRetryCount((n) => n + 1)
-          onReloadDashboard()
-        }}
-        onAttendance={handleAttendance}
-        onCancel={(id) => {
-          const target = findRow(id)
-          if (!target) return
-          setDetailTarget(null)
-          onCancelReservation(target)
-        }}
-        onRestore={(id) => { void handleRestore(id) }}
-        onEdit={(id) => {
-          setDetailTarget(null)
-          onEditReservation(id)
-        }}
-      />
-      {futureVisit.dialog}
+      {detail.dialog}
     </SaveErrorScope>
   )
 }

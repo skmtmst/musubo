@@ -68,8 +68,8 @@ const CHECK_DEFINITIONS: Array<Pick<HealthCheckItem, 'id' | 'title' | 'sub' | 't
   { id: 'friends', title: '友だちの急な減り', sub: 'この1日', threshold: '1日で5%以上・10人以上減ると「注意」', href: '/friends' },
   { id: 'webhook', title: 'Webhook が届いているか', sub: 'LINE からの受け取り', threshold: '受け取りの失敗が続くと「注意」', href: '/webhooks' },
   { id: 'delivery', title: '配信が送れているか', sub: '予約・自動の配信', threshold: '10分の遅れで「注意」・30分で「エラー」', href: '/broadcasts/reserved' },
-  { id: 'infra', title: '保存と送信のしくみ', sub: 'データ・ファイル・送る前の待ち', threshold: '10分より古いと「古い確認」・一度も確かめていなければ「未確認」', href: '/emergency?tab=health' },
-  { id: 'credential', title: 'トークンの期限', sub: 'LINE接続とは別に確認', threshold: `自動交換の失敗・残り${LINE_TOKEN_REFRESH_DAYS}日未満で「注意」・期限切れで「エラー」`, href: '/accounts' },
+  { id: 'infra', title: '保存と送信のしくみ', sub: 'データ・ファイル・送る前の待ち', threshold: '10分より古いと「古い確認」・記録なしは「未確認」', href: '/emergency?tab=health' },
+  { id: 'credential', title: 'トークンの期限', sub: 'LINE接続とは別に確認', threshold: `交換の失敗・残り${LINE_TOKEN_REFRESH_DAYS}日未満で「注意」・期限切れで「エラー」`, href: '/accounts' },
 ]
 
 const CHECK_COUNT = CHECK_DEFINITIONS.length
@@ -584,7 +584,7 @@ export function HealthPanelV8({
             </div>
           </section>
         ) : null}
-        <GridTable label="確かめていること" framed={false} design={{ columns: '230px var(--tpl-sb-hc-col-judge) 70px minmax(0, 1fr)', gap: 'var(--tpl-sb-ec-gap)', rowPadding: 'var(--tpl-sb-hc-row-pad)', headPadding: 'var(--tpl-sb-ec-head-pad)', fontSize: 'var(--tpl-sb-band-text)', headFontSize: 'var(--tpl-sb-row-sub)', headLineHeight: 'var(--tpl-sb-row-sub-lh)', headBackground: 'var(--color-surface-pearl)' }}>
+        <GridTable label="確かめていること" framed={false} design={{ columns: '230px var(--tpl-sb-hc-col-judge) var(--tpl-sb-hc-col-time) minmax(0, 1fr)', gap: 'var(--tpl-sb-ec-gap)', rowPadding: 'var(--tpl-sb-hc-row-pad)', headPadding: 'var(--tpl-sb-ec-head-pad)', fontSize: 'var(--tpl-sb-band-text)', headFontSize: 'var(--tpl-sb-row-sub)', headLineHeight: 'var(--tpl-sb-row-sub-lh)', headBackground: 'var(--color-surface-pearl)' }}>
           <div role="rowgroup">
             <GridHeadRow>
               <GridCell role="columnheader">確かめていること</GridCell>

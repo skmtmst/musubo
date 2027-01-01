@@ -20,10 +20,13 @@ import { formatNumber } from '@/lib/format'
 
 
 
-function addressText(a: GoogleProfileAddress | null | undefined): string {
+export function addressText(a: GoogleProfileAddress | null | undefined): string {
   if (!a) return '—'
   const [street, ...rest] = a.addressLines
-  const town = [a.administrativeArea, a.locality, street].filter(Boolean).join('')
+  const town = [a.administrativeArea, a.locality, street].filter(Boolean).reduce<string>((text, part) => {
+    const value = part!.trim()
+    return text + (/[\p{Script=Latin}\p{N},.]$/u.test(text) && /^[\p{Script=Latin}\p{N}]/u.test(value) ? ' ' : '') + value
+  }, '')
   return [a.postalCode ? `〒${a.postalCode}` : '', town, ...rest].filter(Boolean).join(' ') || emptyValue('unknown')
 }
 

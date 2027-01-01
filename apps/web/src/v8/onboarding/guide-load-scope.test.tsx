@@ -64,7 +64,7 @@ import { writeGuideEngineState } from './guide-engine'
 import { GuideHost, SETUP_SNAPSHOT_MAX_AGE_MS } from './guide-host'
 import { useSharedGuide } from './guide-shared'
 
-/** 6段のうち済みの数を決めて返す。accounts と featureSet は常に済み。 */
+/** 6段のうち済みの数を決めて返す。accounts と featureSet は常に済みで、どちらも画面の数には入らない。 */
 function stepsPayload(done: number, dismissed = false) {
   const keys = ['accounts', 'featureSet', 'attributes', 'friendAdd', 'scenario', 'firstMessage']
   return {
@@ -126,12 +126,12 @@ afterEach(() => {
 describe('札だけの画面では同じタブの前の読み込みを使う', () => {
   it('札だけの画面を開き直しても数は出し、進み具合と業種の設定を読み直さない', async () => {
     render(<Shell />)
-    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })
     expect(net.gettingStarted).toHaveBeenCalledTimes(1)
     expect(net.googleConnection).not.toHaveBeenCalled()
 
     reopen('/friends')
-    expect(await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })).toBeTruthy()
     expect(net.gettingStarted).toHaveBeenCalledTimes(1)
     expect(net.googleConnection).not.toHaveBeenCalled()
   })
@@ -139,7 +139,7 @@ describe('札だけの画面では同じタブの前の読み込みを使う', (
   it('ガイドの中身を出す画面では開くたびに読み直す', async () => {
     net.styleGet.mockResolvedValue({ success: true, data: { style: 'ec', styleSelected: true, version: 1 } })
     render(<Shell />)
-    await screen.findByRole('link', { name: 'はじめの設定 1/6。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/5。はじめの設定を開く' })
     accounts['acc-1'] = 3
 
     for (const [index, path] of ['/', '/getting-started', '/accounts'].entries()) {
@@ -151,44 +151,44 @@ describe('札だけの画面では同じタブの前の読み込みを使う', (
 
   it('前の読み込みから時間がたっていたら読み直す', async () => {
     render(<Shell />)
-    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })
     const now = Date.now()
     const spy = vi.spyOn(Date, 'now').mockReturnValue(now + SETUP_SNAPSHOT_MAX_AGE_MS + 1)
     try {
       accounts['acc-1'] = 3
       reopen('/friends')
-      await screen.findByRole('link', { name: 'はじめの設定 2/5。はじめの設定を開く' })
+      await screen.findByRole('link', { name: 'はじめの設定 1/4。はじめの設定を開く' })
       expect(net.gettingStarted).toHaveBeenCalledTimes(2)
     } finally { spy.mockRestore() }
   })
 
   it('保存した直後は控えを捨て、読み直しの結果の数を札に出し、もう一度開いても新しい数のまま', async () => {
     render(<Shell />)
-    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })
     accounts['acc-1'] = 3
     act(() => { window.dispatchEvent(new CustomEvent(API_MUTATION_SUCCEEDED, { detail: { accountId: 'acc-1' } })) })
     /* 保存の合図を受けたその場で控えを捨てる（読み直しの前に開き直しても古い数を使わない）。 */
     expect(Object.keys(window.sessionStorage).filter(key => key.includes('acc-1'))).toEqual([])
-    await screen.findByRole('link', { name: 'はじめの設定 2/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 1/4。はじめの設定を開く' })
 
     reopen('/friends')
-    expect(await screen.findByRole('link', { name: 'はじめの設定 2/5。はじめの設定を開く' })).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'はじめの設定 1/4。はじめの設定を開く' })).toBeTruthy()
     expect(net.gettingStarted).toHaveBeenCalledTimes(2)
   })
 
   it('保存の合図の直後にもう一度開いた時は、読み直しが終わる前でも古い数を使わない', async () => {
     render(<Shell />)
-    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })
     accounts['acc-1'] = 3
     act(() => { window.dispatchEvent(new CustomEvent(API_MUTATION_SUCCEEDED, { detail: { accountId: 'acc-1' } })) })
     reopen('/friends')
-    await screen.findByRole('link', { name: 'はじめの設定 2/5。はじめの設定を開く' })
-    expect(screen.queryByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })).toBeNull()
+    await screen.findByRole('link', { name: 'はじめの設定 1/4。はじめの設定を開く' })
+    expect(screen.queryByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })).toBeNull()
   })
 
   it('店を切り替えた直後に前の店の数を出さず、その店の数だけを出す', async () => {
     const view = render(<Shell />)
-    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })
     let resolveSecond!: (value: unknown) => void
     net.gettingStarted.mockImplementationOnce(() => new Promise(resolve => { resolveSecond = resolve }))
 
@@ -196,18 +196,18 @@ describe('札だけの画面では同じタブの前の読み込みを使う', (
     view.rerender(<Shell />)
     expect(screen.queryByRole('link', { name: /はじめの設定 1\/5/ })).toBeNull()
     await act(async () => { resolveSecond(stepsPayload(4)) })
-    await screen.findByRole('link', { name: 'はじめの設定 3/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 2/4。はじめの設定を開く' })
 
     /* 前の店へ戻した直後も、その店の控えの数だけを出す。 */
     switchTo('acc-1')
     view.rerender(<Shell />)
     expect(screen.queryByRole('link', { name: /はじめの設定 3\/5/ })).toBeNull()
-    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })
   })
 
   it('ログアウトなどで共通の控えを捨てたら、次に開いた時は読み直す', async () => {
     render(<Shell />)
-    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })
     clearCommonCaches()
     reopen('/friends')
     await waitFor(() => expect(net.gettingStarted).toHaveBeenCalledTimes(2))
@@ -219,25 +219,25 @@ describe('途中からの再開', () => {
     writeGuideEngineState('acc-1', { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 } })
     render(<Shell />)
-    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })
     reopen('/friends')
-    const chip = await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    const chip = await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })
     expect(chip.getAttribute('href')).toBe('/getting-started')
     expect(net.gettingStarted).toHaveBeenCalledTimes(1)
 
     reopen('/getting-started')
-    const resume = await screen.findByRole('button', { name: 'はじめの設定 1/5。ガイドを再開する' })
+    const resume = await screen.findByRole('button', { name: 'はじめの設定 0/4。ガイドを再開する' })
     fireEvent.click(resume)
     await waitFor(() => expect(net.guideSave).toHaveBeenCalledWith('acc-1', expect.objectContaining({ phase: 'active', stepKey: 'attributes' })))
     await waitFor(() => expect(net.gettingStarted).toHaveBeenCalledTimes(2))
     expect(nav.push).toHaveBeenCalledWith('/attributes')
   })
-  it('標準スタイルで対象外のhoursのまま一時停止していた場合に再開すると、5項目の未完了段へ移る', async () => {
+  it('標準スタイルで対象外のhoursのまま一時停止していた場合に再開すると、4項目の未完了段へ移る', async () => {
     nav.path = '/getting-started'
     writeGuideEngineState('acc-1', { phase: 'paused', stepKey: 'hours', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'paused', stepKey: 'hours', procedureIndex: 1 } })
     render(<Shell />)
-    const resume = await screen.findByRole('button', { name: 'はじめの設定 1/5。ガイドを再開する' })
+    const resume = await screen.findByRole('button', { name: 'はじめの設定 0/4。ガイドを再開する' })
     fireEvent.click(resume)
     await waitFor(() => expect(net.guideSave).toHaveBeenCalledWith('acc-1', expect.objectContaining({ phase: 'active', stepKey: 'attributes' })))
     expect(nav.push).toHaveBeenCalledWith('/attributes')
@@ -324,25 +324,25 @@ describe('読まない人・画面', () => {
     }
     nav.path = '/hq'
     const view = render(<GuideHost><SetupChip /><SummaryProbe /></GuideHost>)
-    expect(await screen.findByText('進み具合 1/5')).toBeTruthy()
+    expect(await screen.findByText('進み具合 0/4')).toBeTruthy()
     expect(screen.queryByText(/はじめの設定/)).toBeNull()
     expect(screen.queryByRole('link', { name: /はじめの設定/ })).toBeNull()
     nav.path = '/tags'
     view.rerender(<GuideHost><SetupChip /><SummaryProbe /></GuideHost>)
-    expect(await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })).toBeTruthy()
   })
 })
 
 describe('案内中かどうかは最初の描画から分かる', () => {
   it('案内中に札だけの画面を開いた時は、控えの古い数を一度も出さずに読み直す', async () => {
     render(<Shell />)
-    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })
     accounts['acc-1'] = 3
     writeGuideEngineState('acc-1', { phase: 'active', stepKey: 'friendAdd', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'active', stepKey: 'friendAdd', procedureIndex: 1 } })
     reopen('/friends')
-    expect(screen.queryByText('はじめの設定 1/5')).toBeNull()
-    expect(await screen.findByText('はじめの設定 2/5')).toBeTruthy()
+    expect(screen.queryByText('はじめの設定 0/4')).toBeNull()
+    expect(await screen.findByText('はじめの設定 1/4')).toBeTruthy()
     expect(net.gettingStarted).toHaveBeenCalledTimes(2)
   })
 })
@@ -353,7 +353,7 @@ describe('保存した後の札', () => {
 
   it('保存した直後は前の数を出さずに確認中にし、読み直しが終わったら新しい数を出す', async () => {
     render(<Shell />)
-    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })
     let resolveRefresh!: (value: unknown) => void
     net.gettingStarted.mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = resolve }))
 
@@ -367,14 +367,14 @@ describe('保存した後の札', () => {
 
     /* 読み直しが終わったら新しい数。 */
     await act(async () => { resolveRefresh(stepsPayload(3)) })
-    expect(await screen.findByRole('link', { name: 'はじめの設定 2/5。はじめの設定を開く' })).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'はじめの設定 1/4。はじめの設定を開く' })).toBeTruthy()
     expect(refreshing()).toBeNull()
     expect(failed()).toBeNull()
   })
 
   it('読み直しに失敗したら前の数ではなく失敗の形にし、押すともう一度読み込んで新しい数にする', async () => {
     render(<Shell />)
-    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })
     net.gettingStarted.mockRejectedValueOnce(new Error('通信エラー'))
 
     act(() => { window.dispatchEvent(new CustomEvent(API_MUTATION_SUCCEEDED, { detail: { accountId: 'acc-1' } })) })
@@ -385,7 +385,7 @@ describe('保存した後の札', () => {
     accounts['acc-1'] = 3
     fireEvent.click(failed()!)
     expect(refreshing()).toBeTruthy()
-    expect(await screen.findByRole('link', { name: 'はじめの設定 2/5。はじめの設定を開く' })).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'はじめの設定 1/4。はじめの設定を開く' })).toBeTruthy()
     expect(failed()).toBeNull()
   })
 })
@@ -398,7 +398,7 @@ describe('保存した後の札（業種の設定・一時停止・店の切り�
   it('保存の後の読み直しで業種の設定（Google）の取得だけが失敗したら、未確認を含む数ではなく失敗の札にする', async () => {
     net.styleGet.mockResolvedValue({ success: true, data: { style: 'ec', styleSelected: true, version: 1 } })
     render(<Shell />)
-    await screen.findByRole('link', { name: 'はじめの設定 1/6。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/5。はじめの設定を開く' })
     net.googleConnection.mockRejectedValueOnce(new Error('通信エラー'))
     save()
     const ecFailedRetry = () => screen.queryByRole('button', { name: 'はじめの設定の進み具合を読み込めませんでした。もう一度読み込む' })
@@ -406,7 +406,7 @@ describe('保存した後の札（業種の設定・一時停止・店の切り�
     expect(screen.queryByText(/はじめの設定 \d+\/\d+/)).toBeNull()
 
     fireEvent.click(ecFailedRetry()!)
-    expect(await screen.findByRole('link', { name: 'はじめの設定 1/6。はじめの設定を開く' })).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'はじめの設定 0/5。はじめの設定を開く' })).toBeTruthy()
     expect(ecFailedRetry()).toBeNull()
   })
 
@@ -414,7 +414,7 @@ describe('保存した後の札（業種の設定・一時停止・店の切り�
     net.styleGet.mockResolvedValue({ success: true, data: { style: 'ec', styleSelected: true, version: 1 } })
     net.googleConnection.mockRejectedValueOnce(new Error('通信エラー'))
     render(<Shell />)
-    expect(await screen.findByRole('link', { name: 'はじめの設定 1/6。はじめの設定を開く' })).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'はじめの設定 0/5。はじめの設定を開く' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'はじめの設定の進み具合を読み込めませんでした。もう一度読み込む' })).toBeNull()
   })
 
@@ -423,7 +423,7 @@ describe('保存した後の札（業種の設定・一時停止・店の切り�
     writeGuideEngineState('acc-1', { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 } })
     render(<Shell />)
-    await screen.findByRole('button', { name: 'はじめの設定 1/5。ガイドを再開する' })
+    await screen.findByRole('button', { name: 'はじめの設定 0/4。ガイドを再開する' })
     net.gettingStarted.mockImplementationOnce(() => new Promise(() => {}))
     save()
     const resume = screen.getByRole('button', { name: 'はじめの設定の進み具合を確認しています。ガイドを再開する' })
@@ -437,7 +437,7 @@ describe('保存した後の札（業種の設定・一時停止・店の切り�
     writeGuideEngineState('acc-1', { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 } })
     render(<Shell />)
-    await screen.findByRole('button', { name: 'はじめの設定 1/5。ガイドを再開する' })
+    await screen.findByRole('button', { name: 'はじめの設定 0/4。ガイドを再開する' })
     net.gettingStarted.mockRejectedValueOnce(new Error('通信エラー'))
     save()
     const resume = await screen.findByRole('button', { name: 'はじめの設定の進み具合を読み込めませんでした。読み直してガイドを再開する' })
@@ -450,7 +450,7 @@ describe('保存した後の札（業種の設定・一時停止・店の切り�
 
   it.each(['確認中', '失敗'] as const)('保存の後の%sの間に店を切り替えたら、前の店の確認中・失敗も数も出さず、その店の数を出す', async (phase) => {
     const view = render(<Shell />)
-    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })
     if (phase === '確認中') net.gettingStarted.mockImplementationOnce(() => new Promise(() => {}))
     else net.gettingStarted.mockRejectedValueOnce(new Error('通信エラー'))
     save()
@@ -461,8 +461,8 @@ describe('保存した後の札（業種の設定・一時停止・店の切り�
     view.rerender(<Shell />)
     expect(refreshing()).toBeNull()
     expect(failedRetry()).toBeNull()
-    expect(screen.queryByText('はじめの設定 1/5')).toBeNull()
-    expect(await screen.findByRole('link', { name: 'はじめの設定 3/5。はじめの設定を開く' })).toBeTruthy()
+    expect(screen.queryByText('はじめの設定 0/4')).toBeNull()
+    expect(await screen.findByRole('link', { name: 'はじめの設定 2/4。はじめの設定を開く' })).toBeTruthy()
     expect(refreshing()).toBeNull()
     expect(failedRetry()).toBeNull()
   })
@@ -474,7 +474,7 @@ describe('失敗の札から再開する時は、読み直しの成功を待つ'
     writeGuideEngineState('acc-1', { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 } })
     render(<Shell />)
-    await screen.findByRole('button', { name: 'はじめの設定 1/5。ガイドを再開する' })
+    await screen.findByRole('button', { name: 'はじめの設定 0/4。ガイドを再開する' })
     net.gettingStarted.mockRejectedValueOnce(new Error('通信エラー'))
     act(() => { window.dispatchEvent(new CustomEvent(API_MUTATION_SUCCEEDED, { detail: { accountId: 'acc-1' } })) })
     return screen.findByRole('button', { name: 'はじめの設定の進み具合を読み込めませんでした。読み直してガイドを再開する' })
@@ -534,12 +534,12 @@ describe('進み具合に関わる保存の時だけ札を変える', () => {
     '/api/line-accounts/acc-1', '/api/line-accounts/acc-1/connection-checks', '/api/dashboard/style/members/friend-1',
   ])('%s の保存のあとは前の数を出さずに確認中にし、読み直しが終わると新しい数を出す', async (path) => {
     render(<Shell />)
-    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })
     accounts['acc-1'] = 3
     saveAt(path)
     expect(refreshing()).toBeTruthy()
     expect(screen.queryByText(/はじめの設定 \d+\/\d+/)).toBeNull()
-    expect(await screen.findByRole('link', { name: 'はじめの設定 2/5。はじめの設定を開く' })).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'はじめの設定 1/4。はじめの設定を開く' })).toBeTruthy()
   })
 
   it.each([
@@ -548,21 +548,21 @@ describe('進み具合に関わる保存の時だけ札を変える', () => {
     '/api/line-accounts/acc-1/folder', '/api/line-accounts/order', '/api/line-accounts/hierarchy', '/api/line-accounts/acc-1/tags',
   ])('%s の保存（進み具合が見ていない）では札も控えも変えず、読み直さない', async (path) => {
     render(<Shell />)
-    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })
     const stored = Object.keys(window.sessionStorage).filter(key => key.includes('acc-1'))
     expect(stored.length).toBeGreaterThan(0)
     saveAt(path)
     expect(refreshing()).toBeNull()
-    expect(screen.getByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })).toBeTruthy()
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 700)) })
     expect(net.gettingStarted).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })).toBeTruthy()
     expect(Object.keys(window.sessionStorage).filter(key => key.includes('acc-1'))).toEqual(stored)
   })
 
   it('関わる保存のあとに読み直しが失敗したら、前の数ではなく「読み込めません」にする', async () => {
     render(<Shell />)
-    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })
     net.gettingStarted.mockRejectedValueOnce(new Error('通信エラー'))
     saveAt('/api/tags')
     expect(await screen.findByRole('button', { name: 'はじめの設定の進み具合を読み込めませんでした。もう一度読み込む' })).toBeTruthy()
@@ -574,7 +574,7 @@ describe('進み具合に関わる保存の時だけ札を変える', () => {
     writeGuideEngineState('acc-1', { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 } })
     render(<Shell />)
-    await screen.findByRole('button', { name: 'はじめの設定 1/5。ガイドを再開する' })
+    await screen.findByRole('button', { name: 'はじめの設定 0/4。ガイドを再開する' })
     net.gettingStarted.mockImplementationOnce(() => new Promise(() => {}))
     saveAt('/api/tags')
     fireEvent.click(screen.getByRole('button', { name: 'はじめの設定の進み具合を確認しています。ガイドを再開する' }))
@@ -586,8 +586,8 @@ describe('進み具合に関わる保存の時だけ札を変える', () => {
     writeGuideEngineState('acc-1', { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 } })
     render(<Shell />)
-    await screen.findByRole('button', { name: 'はじめの設定 1/5。ガイドを再開する' })
+    await screen.findByRole('button', { name: 'はじめの設定 0/4。ガイドを再開する' })
     saveAt('/api/chats/friend-1/messages')
-    expect(screen.getByRole('button', { name: 'はじめの設定 1/5。ガイドを再開する' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'はじめの設定 0/4。ガイドを再開する' })).toBeTruthy()
   })
 })

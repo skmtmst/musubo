@@ -1357,7 +1357,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
   const accountOf = (id: string) => ({ id, name: accountName(accounts, id), folder: accountFolders.membership?.get(id)?.folder })
   /* 絵 gmJsh：一覧（詳細から開いたときは詳細）の上に窓を重ねる。フォルダから配るときだけ今のページ。 */
   if (!folderBatch) return <>{distributeFrom === 'detail' && detail ? renderDetail(detail) : renderList()}<DistributionWindowFlow title={`アカウントへ配る：${detail?.template.name ?? ''}`} titleContent={type === 'tag' ? <>アカウントへ配る：<TagPill name={name} color={tagColor} /></> : undefined}
-    stage={stage as 'accounts' | 'duplicates' | 'result'} busy={Boolean(busy)} error={error || undefined} revision={detail?.template.revision} accounts={shownAccounts.map((account) => accountOf(account.id))} accountOf={accountOf}
+    stage={stage as 'accounts' | 'duplicates' | 'result'} busy={Boolean(busy)} error={error || undefined} revision={detail?.template.revision} accounts={shownAccounts.map((account) => accountOf(account.id))} accountsLoading={!ready && !loadError} accountOf={accountOf}
     selected={selected} onSelected={setSelected} search={search} onSearch={setSearch}
     folders={accountFolderRows.length > 1 ? <DistributionFolderPanel rows={accountFolderRows} activeId={accountFolder} onSelect={setAccountFolder} failed={Boolean(accountFolders.failed)} /> : undefined}
     collapsedFolders={collapsedFolderSelect}

@@ -14,8 +14,10 @@
 .body { --tap-area-row-h: 38px; --tap-area-list-h: calc(var(--tap-area-row-h) * 6); display: flex; align-items: flex-start; gap: 16px; min-width: 0; }
 .canvas { flex: none; width: 338px; max-width: 100%; min-width: 0; }
 .canvas[data-tap-area-canvas='image'] { width: auto; }
-.list { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0; list-style: none; }
-.empty { flex: 1 1 0; min-width: 0; }
+.canvas[data-tap-area-canvas='media'] { width: 264px; }
+.side { flex: 1 1 0; display: flex; flex-direction: column; gap: var(--space-16); min-width: 0; }
+.list { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.empty { min-width: 0; }
 
 /* 部品が描く画像（リッチメッセージ）。最大6行の面一覧の高さへそろえる。画像が無いときは面の線だけ。 */
 .image { position: relative; height: var(--tap-area-list-h); width: auto; max-width: 100%; overflow: hidden; border-radius: var(--radius-mini, 6px); background: var(--color-canvas-sunken); outline: 1px solid var(--color-hairline); outline-offset: -1px; }
@@ -29,6 +31,20 @@
 .area[data-selected] { border: 3px solid var(--color-accent-deep); background: color-mix(in srgb, var(--color-canvas) 33%, transparent); color: var(--color-accent-deep); }
 .area:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: -2px; }
 .areaLetter { font-size: 13px; font-weight: 600; line-height: 19px; text-shadow: 0 0 3px var(--color-canvas), 0 0 3px var(--color-canvas); pointer-events: none; }
+
+/* 画像を入れる欄に重ねる面。画像が無い間は記号だけを押せるようにし、残りは「画像を選ぶ」とドロップへ通す。 */
+.mediaAreas { position: absolute; inset: 0; pointer-events: none; }
+.mediaAreas .area { align-items: flex-start; justify-content: flex-start; padding: var(--space-8); border-style: dashed; border-color: var(--color-control-border); }
+.mediaAreas .area[data-end] { justify-content: flex-end; }
+.mediaAreas .area[data-bottom] { align-items: flex-end; }
+.mediaAreas .area[data-selected] { border: 2px solid var(--color-accent-deep); background: transparent; }
+.mediaAreas[data-image] .area { pointer-events: auto; border-color: var(--color-canvas); }
+.mediaAreas[data-image] .area[data-selected] { border: 3px solid var(--color-accent-deep); background: color-mix(in srgb, var(--color-canvas) 20%, transparent); }
+.mediaAreas .areaLetter {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--radius-mini, 6px);
+  background: var(--color-canvas); box-shadow: 0 0 0 1px var(--color-hairline); color: var(--color-ink-secondary); font-size: 12px; font-weight: 700; text-shadow: none; pointer-events: auto;
+}
+.mediaAreas .area[data-selected] .areaLetter { background: var(--color-accent-deep); box-shadow: none; color: var(--color-on-accent); }
 
 /* 面の一覧：記号は 22px・角丸 6・未選択は薄い地＋灰色の字。選んだ行は薄い緑・記号は濃い緑。 */
 .row {
@@ -53,6 +69,7 @@
   .body { flex-direction: column; }
   .canvas[data-tap-area-canvas='image'] { width: min(var(--tap-area-list-h), 100%); }
   .image { width: 100%; height: auto; }
-  .list { width: 100%; }
+  .side { flex: none; width: 100%; }
+  .canvas[data-tap-area-canvas='media'] { width: min(264px, 100%); }
 }
 }

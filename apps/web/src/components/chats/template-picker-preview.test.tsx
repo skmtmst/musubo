@@ -64,7 +64,7 @@ fixture.items = DEFAULT_ITEMS
 const card = (name: string) => screen.getAllByText(name, { selector: 'span' })[0].closest('button')!
 const pane = () => screen.getByRole('region', { name: 'テンプレートの中身' })
 async function openPane(name: string) {
-  fireEvent.click(await screen.findByRole('button', { name: `${name}の中身を見る` }))
+  fireEvent.click(await screen.findByRole('button', { name: `${name}をスマホプレビューで見る` }))
   return pane()
 }
 const warn = () => [...document.querySelectorAll('[data-design-part="notice"][data-tone="warn"]')]
@@ -222,7 +222,7 @@ describe('予約の差し込みとカードの札', () => {
     // 最初は先頭（予約の確認）が入れるもの。
     await waitFor(() => expect(warn()).toHaveLength(1))
     expect(warn()[0].textContent).toContain('「予約の日時」「人数」は')
-    fireEvent.click(await screen.findByRole('button', { name: '臨時休業の中身を見る' }))
+    fireEvent.click(await screen.findByRole('button', { name: '臨時休業をスマホプレビューで見る' }))
     const pane = screen.getByRole('region', { name: 'テンプレートの中身' })
     await waitFor(() => expect(pane.textContent).toContain('休業日：12月3日'))
     // 入れるものが臨時休業に変わったので、予約の確認の注意は残さない。

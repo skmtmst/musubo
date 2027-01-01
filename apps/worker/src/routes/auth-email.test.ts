@@ -306,6 +306,37 @@ describe('メール＋パスワードのログイン', () => {
       .run((overrides.is_active as number) ?? 1, hash, (overrides.tenant_id as string | null) ?? null);
   }
 
+  it('管理者の変更で未確認の間はログイン・再設定を使えず、旧宛先の再設定リンクも使えない', async () => {
+    await seedOwner();
+    testDb.raw.exec("UPDATE staff_members SET email_verified_at='verified'");
+    await call('POST','/api/auth/password/forgot',{email:'owner@example.com',turnstileToken:'tok'});
+    const oldToken=lastMailToken();
+    testDb.raw.exec("UPDATE staff_members SET email='changed@example.test',email_verified_at=NULL,email_change_new='changed@example.test'");
+    mail.sendPlainMail.mockClear();
+    expect((await call('POST','/api/auth/password/login',{email:'changed@example.test',password:'Abcdefg1'})).status).toBe(401);
+    expect((await call('POST','/api/auth/password/forgot',{email:'changed@example.test',turnstileToken:'tok'})).status).toBe(200);
+    expect(mail.sendPlainMail).not.toHaveBeenCalled();
+    expect((await call('POST','/api/auth/password/reset',{token:oldToken,password:'NewPassword99!'})).status).toBe(404);
+    testDb.raw.exec("UPDATE staff_members SET email_verified_at='verified',email_change_new=NULL");
+    expect((await call('POST','/api/auth/password/reset',{token:oldToken,password:'NewPassword99!'})).status).toBe(404);
+    expect((await call('POST','/api/auth/password/login',{email:'changed@example.test',password:'Abcdefg1'})).status).toBe(200);
+  });
+
+  it('再設定の照合後にメールが変わっても、最後の書き込みで止める', async () => {
+    await seedOwner();
+    await call('POST','/api/auth/password/forgot',{email:'owner@example.com',turnstileToken:'tok'});
+    const token=lastMailToken();
+    const original=testDb.db.prepare.bind(testDb.db);
+    const spy=vi.spyOn(testDb.db,'prepare').mockImplementation(sql=>{
+      if(sql.includes('UPDATE staff_members SET password_hash=?')) testDb.raw.exec("UPDATE staff_members SET email='changed@example.test'");
+      return original(sql);
+    });
+    try {
+      expect((await call('POST','/api/auth/password/reset',{token,password:'NewPassword99!'})).status).toBe(404);
+    } finally { spy.mockRestore() }
+    expect((await call('POST','/api/auth/password/login',{email:'changed@example.test',password:'Abcdefg1'})).status).toBe(200);
+  });
+
   it('正しい組み合わせでセッションが出る。大文字小文字は区別しない', async () => {
     await seedOwner();
     const res = await call('POST', '/api/auth/password/login', { email: 'OWNER@example.com', password: 'Abcdefg1' });

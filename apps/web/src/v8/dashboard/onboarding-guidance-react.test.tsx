@@ -124,8 +124,8 @@ it.each([
   net.progress.mockResolvedValue(basic(complete))
   render(<DashboardV8 />)
   const basicProgress = await screen.findByRole('progressbar', { name: 'はじめにやることの進み' })
-  /* 済みの「使う機能」は一覧から外れ、標準は営業時間を含めないので基本5段になる。 */
-  expect(basicProgress.getAttribute('aria-valuenow')).toBe('4')
+  /* 済みの「使う機能」は一覧から外れ、標準は営業時間を含めない。つながっている LINEアカウントの段も外れて基本4段になる。 */
+  expect(basicProgress.getAttribute('aria-valuenow')).toBe('3')
   expect(within(guide()).getByRole('button', { name: 'はじめにやることを開く', exact: true }).getAttribute('aria-expanded')).toBe('false')
   expect((document.getElementById('first-steps-list') as HTMLElement).hidden).toBe(true)
   await pendingSetup()
@@ -138,7 +138,7 @@ it('カードの進みは基本の段の1つだけにし、選んだ機能の設
   net.progress.mockResolvedValue(basic(false))
   render(<DashboardV8 />)
   await pendingSetup()
-  expect(within(guide()).getByText('4 / 5 済み')).toBeTruthy()
+  expect(within(guide()).getByText('3 / 4 済み')).toBeTruthy()
   expect(within(guide()).queryByText('営業時間を決める')).toBeNull()
   expect(within(guide()).getAllByRole('progressbar')).toHaveLength(1)
   expect(within(guide()).queryByRole('progressbar', { name: '使い方の設定の進み' })).toBeNull()
@@ -164,11 +164,11 @@ it('標準の初回ポップアップははじめの設定として表示し、�
   expect(popup.textContent).not.toContain('LINEで予約を受け付けられるようになります')
   expect(popup.textContent).not.toContain('営業時間を決める')
   expect(popup.textContent).toContain('LINEで配信やお問い合わせ対応を始められるようになります')
-  expect(popup.textContent).toContain('右上の「はじめの設定 4/5」からいつでも再開できます')
+  expect(popup.textContent).toContain('右上の「はじめの設定 3/4」からいつでも再開できます')
   expect((await within(popup).findByRole('link', { name: 'スタイルを変更する' })).getAttribute('href')).toBe('/?setup=0&setupReturn=dashboard')
 })
 
-it('ECの初回ポップアップはストア連携の案内と6項目を出す', async () => {
+it('ECの初回ポップアップはストア連携の案内と5項目を出す', async () => {
   window.localStorage.removeItem(firstRunPopupDismissedKey('A'))
   net.style.mockResolvedValue(ok({ ...style().data, style: 'ec' }))
   render(<DashboardV8 usageStyle="ec" />)
@@ -176,7 +176,7 @@ it('ECの初回ポップアップはストア連携の案内と6項目を出す'
   expect(popup.textContent).not.toContain('LINEで予約を受け付けられるようになります')
   expect(popup.textContent).toContain('ストアとつないで注文の案内やLINE配信を始められるようになります')
   expect(popup.textContent).toContain('営業時間を決める')
-  expect(popup.textContent).toContain('右上の「はじめの設定 1/6」からいつでも再開できます')
+  expect(popup.textContent).toContain('右上の「はじめの設定 0/5」からいつでも再開できます')
 })
 
 it('基本GETだけ失敗しても独立した再試行を残す', async () => {
@@ -242,7 +242,7 @@ it('基本の段の進みだけを示し、畳む・開くで一覧だけが切�
   render(<DashboardV8 />)
   await pendingSetup()
   expect(screen.getAllByRole('progressbar')).toHaveLength(1)
-  expect(within(guide()).getByText('4 / 5 済み')).toBeTruthy()
+  expect(within(guide()).getByText('3 / 4 済み')).toBeTruthy()
   fireEvent.click(within(guide()).getByRole('button', { name: 'はじめにやることを畳む', exact: true }))
   expect((document.getElementById('first-steps-list') as HTMLElement).hidden).toBe(true)
   fireEvent.click(within(guide()).getByRole('button', { name: 'はじめにやることを開く', exact: true }))
@@ -333,8 +333,8 @@ it('既知の業種を設定取得の失敗で標準へ戻さず、実物が未�
   net.style.mockRejectedValue(new Error('setup unavailable'))
   render(<DashboardV8 accountStyle="ec" />)
   const progress = await screen.findByRole('progressbar', { name: 'はじめにやることの進み' })
-  /* 済みの「使う機能」は一覧から外れるので、済みは①接続だけ。 */
-  expect(progress.getAttribute('aria-valuenow')).toBe('1')
+  /* 済みの「使う機能」は、つながっている LINEアカウントの段は一覧から外れるので、済みは無い。 */
+  expect(progress.getAttribute('aria-valuenow')).toBe('0')
   const card = guide()
   expect(within(card).getByText('ストアをつなぐ')).toBeTruthy()
   expect(within(card).getByText('ストアの商品を確認する')).toBeTruthy()

@@ -1,4 +1,4 @@
-import { RESTAURANT_FOLLOWUP_LABELS,type BroadcastBubble,type RestaurantFollowupTrigger,type RestaurantFollowupTiming,type RestaurantFollowupEngineDraftInput } from '@line-crm/shared'
+import { readRestaurantFollowupCard,RESTAURANT_FOLLOWUP_LABELS,restaurantReviewUrlError,type BroadcastBubble,type RestaurantFollowupCouponProblem,type RestaurantFollowupTrigger,type RestaurantFollowupTiming,type RestaurantFollowupEngineDraftInput } from '@line-crm/shared'
 import { messageTemplateToBubble } from '@/lib/broadcast-template'
 import type { FollowupBoardSnapshot } from '@/lib/api/helpers/restaurant-followup-board'
 export const FOLLOWUP_ORDER:RestaurantFollowupTrigger[]=['reservation_created','reservation_24h','reservation_2h','post_visit','review_request','waitlist_invited','anniversary_before']
@@ -9,6 +9,8 @@ export interface FollowupCardModel {
  sending:boolean;reason:string|null;detailPath:string|null;editable:boolean;
  /** 古い設定だけが残り、新しい送り方がまだ作られていない（オンでも保存して作るまで送れない）。 */
  needsCreate?:boolean;
+ /** 送る時に使う機能。以前のシナリオの送り手と、まだ作っていない行は null。 */
+ feature:'reminders'|'automations'|null;
 }
 export function boardRows(snapshot:FollowupBoardSnapshot):FollowupCardModel[]{
  if(!Array.isArray(snapshot.board?.engines)||!Array.isArray(snapshot.board.legacyContents))throw new Error('送り方の状態を読み込めませんでした。読み直してください')
@@ -23,8 +25,20 @@ export function boardRows(snapshot:FollowupBoardSnapshot):FollowupCardModel[]{
   const rawTiming:RestaurantFollowupTiming=content?.timing??{mode:'countdown',offsetMinutes:row.default_offset_minutes}
   // 古い設定は5分単位でない待ち時間を持つことがある（例：181分）。新しい送り方は5分単位なので近い値へそろえる。
   const timing:RestaurantFollowupTiming=!engine&&rawTiming.mode==='countdown'&&Number.isSafeInteger(rawTiming.offsetMinutes)&&rawTiming.offsetMinutes>0&&rawTiming.offsetMinutes%5!==0?{...rawTiming,offsetMinutes:Math.round(rawTiming.offsetMinutes/5)*5}:rawTiming
-  return {trigger,enabled,timing,needsCreate:!engine&&enabled,bubbles:bubbles.filter((bubble):bubble is BroadcastBubble=>!!bubble),rowVersion:row.version,targetVersion:engine?.targetVersion??0,contentRevision:engine?.contentRevision??null,targetId:engine?.targetId??null,sending:engine?engine.effectiveSendingStatus==='active':snapshot.page.template?.sending_status==='active'&&!!row.enabled,reason:engine?.reason??null,detailPath:engine?.detailPath??(snapshot.page.template?.scenario_id?`/scenarios/detail?id=${encodeURIComponent(snapshot.page.template.scenario_id)}`:null),editable}
+  return {trigger,enabled,timing,feature:engine?.engine==='reminder'?'reminders':engine?.engine==='automation'?'automations':null,needsCreate:!engine&&enabled,bubbles:bubbles.filter((bubble):bubble is BroadcastBubble=>!!bubble),rowVersion:row.version,targetVersion:engine?.targetVersion??0,contentRevision:engine?.contentRevision??null,targetId:engine?.targetId??null,sending:engine?engine.effectiveSendingStatus==='active':snapshot.page.template?.sending_status==='active'&&!!row.enabled,reason:engine?.reason??null,detailPath:engine?.detailPath??(snapshot.page.template?.scenario_id?`/scenarios/detail?id=${encodeURIComponent(snapshot.page.template.scenario_id)}`:null),editable}
  })
+}
+export interface FollowupIssue {field:'reviewUrl'|'coupon';label:string;reason:string}
+/** 送る前に店が決める物。保存前の内容でも、今の欄の値で確かめる。 */
+export function rowIssue(row:FollowupCardModel,couponProblems:readonly RestaurantFollowupCouponProblem[]=[]):FollowupIssue|null{
+ for(const bubble of row.bubbles){
+  const card=bubble.type==='flex'?readRestaurantFollowupCard(row.trigger,'flex',bubble.content.flexJson):null
+  const url=card&&row.trigger==='review_request'?restaurantReviewUrlError(card.reviewUrl):null
+  if(url)return {field:'reviewUrl',label:'口コミのページのURL',reason:url}
+  const coupon=card?.couponId?couponProblems.find(item=>item.trigger===row.trigger&&item.couponId===card.couponId):undefined
+  if(coupon)return {field:'coupon',label:'付けるクーポン',reason:`${coupon.reason}。今は「予約する」ボタンで送ります`}
+ }
+ return null
 }
 export function draftInput(row:FollowupCardModel):RestaurantFollowupEngineDraftInput{return {expectedRowVersion:row.rowVersion,expectedTargetVersion:row.targetVersion,expectedContentRevision:row.contentRevision,enabled:row.enabled,timing:row.timing,messageBubbles:row.bubbles}}
 export function rowContentKey(row:FollowupCardModel){return JSON.stringify([row.enabled,row.timing,row.bubbles.map(bubble=>[bubble.type,bubble.content])])}

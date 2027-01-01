@@ -75,7 +75,7 @@ export default function MergedProfileDialog({
   const depth = useContext(OverlayDepthContext)
   useLayoutEffect(() => { if (!open) return; onDirtyChange?.(dirty || busy); return () => onDirtyChange?.(false) }, [open, dirty, busy, onDirtyChange])
   const guard = useUnsavedGuard({ dirty: open && (dirty || busy), busy: open && busy, onDiscard: () => { onDirtyChange?.(false); onCancel() } })
-  const close = () => guard.guarded(() => { if (!dirty) onCancel() })
+  const close = () => guard.guarded(() => { if (!dirty) onCancel() }, 'close')
   useEffect(() => { if (!open) guard.cancelLeave() }, [open, guard.cancelLeave])
   return (<>
     <Dialog
@@ -155,6 +155,6 @@ export default function MergedProfileDialog({
         })}
       </div>
     </Dialog>
-    <OverlayDepthContext.Provider value={depth + 1}><UnsavedLeaveDialog open={open && guard.leaveTarget !== null} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} busy={busy} /></OverlayDepthContext.Provider>
+    <OverlayDepthContext.Provider value={depth + 1}><UnsavedLeaveDialog action={guard.leaveTarget?.kind === 'action' ? guard.leaveTarget.intent : undefined} open={open && guard.leaveTarget !== null} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} busy={busy} /></OverlayDepthContext.Provider>
   </>)
 }

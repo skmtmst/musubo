@@ -106,7 +106,7 @@ export function PreviewStep({ rule, definition, routeNames, runTest, onTestCondi
     { label: '友だち追加URL', value: routeTargetText(definition, routeNames), href: hrefFor('routes') },
     { label: '最初に送るもの', value: `${firstSend}${definition.timing === 'immediate' ? '・追加してすぐ' : ''}`, href: hrefFor('message') },
     { label: 'あわせて行うこと', value: actionSummary, href: hrefFor('actions') },
-    { label: '順番', value: `${rule.priority}番目（「経路が分からなかった人」の前）`, href: '/friend-add-settings' },
+    { label: '順番', value: `${rule.priority}番目（「経路が分からなかった人」の前）`, href: '/inflow-links/common/rules' },
   ]
   const checks = [
     { ok: overlapOk, title: '友だち追加URLの重なりがない', desc: overlapOk ? (definition.allRoutes === true ? 'ほかに動いている設定とは重なっていません' : `選んだ${definition.routeIds.length}つは、ほかの設定で使われていません`) : overlapNotes[0], href: hrefFor('routes') },

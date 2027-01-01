@@ -36,7 +36,7 @@ test('選んだ予約の種類を大きな窓と元の見本で共有し、閉�
  fireEvent.click(screen.getByRole('option',{name:'イベント'}).querySelector('button')!)
  expect(within(dialog).getByTitle('イベントの予約の見本')).toBeTruthy()
  fireEvent.click(within(dialog).getAllByRole('button',{name:'閉じる',exact:true})[0])
- expect(screen.queryByRole('dialog',{name:'入力を破棄しますか？'})).toBeNull()
+ expect(screen.queryByRole('dialog',{name:'保存していない変更があります'})).toBeNull()
  await waitFor(()=>expect(document.activeElement).toBe(opener))
  expect(screen.getByTitle('イベントの予約の見本')).toBeTruthy()
 })

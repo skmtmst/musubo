@@ -94,7 +94,7 @@ test('理由入力後に権限が無くなっても、独自のキャンセル�
   fireEvent.change(input, { target: { value: '予定の変更' } })
   rerender(<PartySection party={party} canOperate={false} accountId="account-1" currentBookingId="b1" />)
   fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
-  expect(await screen.findByRole('dialog', { name: '入力を破棄しますか？' })).toBeTruthy()
+  expect(await screen.findByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
   expect(input.value).toBe('予定の変更')
   expect(cancelGroup).not.toHaveBeenCalled()
 })
@@ -186,7 +186,7 @@ test('閉じた組の取消確認を保持しても取り消さない', () => {
   const key = Object.keys(button).find(item => item.startsWith('__reactProps$'))!
   const held = (button as unknown as Record<string, { onClick: () => void }>)[key].onClick
   fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
-  fireEvent.click(screen.getByRole('button', { name: '破棄する' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存せずに閉じる' }))
   held()
   expect(cancelGroup).not.toHaveBeenCalled()
 })

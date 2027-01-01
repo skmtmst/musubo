@@ -185,7 +185,7 @@ export default function HqAttentionV8() {
       toolbar={toolbar}
       tableInset
     >
-      {otherConnections.length > 0 ? <Notice tone="warn"><Disclosure appearance="section" size="compact" title={`別の接続点検に異常 ${otherConnections.length} アカウント`}>{otherConnections.map(item => <div key={item.accountId}>{item.name} <Button onClick={() => open(item.accountId, `/accounts/detail?id=${encodeURIComponent(item.accountId)}`)}>設定を開く</Button></div>)}</Disclosure></Notice> : null}
+      {otherConnections.length > 0 ? <Notice tone="warn"><Disclosure appearance="section" size="compact" title={`別の接続点検に異常 ${otherConnections.length} アカウント`}>{otherConnections.map(item => <div key={item.accountId} className={styles.otherConnection}><span>{item.name}</span><Button onClick={() => open(item.accountId, `/accounts/detail?id=${encodeURIComponent(item.accountId)}`)}>設定を開く</Button></div>)}</Disclosure></Notice> : null}
       {connectionError ? <Notice tone="warn">アカウントの接続状態を読み込めませんでした。接続の数は従来の点検件数です。読み直してください。</Notice> : null}
       {error ? <Notice tone="danger" action={<Button busy={loading} busyLabel="読み直しています…" widthReserve="idle" onClick={() => load()}>もう一度試す</Button>}>{error}</Notice> : null}
       <div className={styles.stack}>

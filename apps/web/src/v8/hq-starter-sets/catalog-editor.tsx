@@ -1,4 +1,6 @@
 'use client'
+
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { useCallback, useEffect, useState } from 'react'
 import { STARTER_CATALOG_KINDS, type AccountStyle, type StarterCatalogOption, type StarterCatalogSelection } from '@line-crm/shared'
 import Button from '@/components/shared/button'
@@ -139,12 +141,13 @@ export default function CatalogStarterSets() {
     <FormLeaveGuard dirty={dirty} busy={busy}/>
     <DistributionDialog share={share} lockedReason={lock}/>
     {viewSelection?<CatalogDetails selection={viewSelection} onClose={()=>setViewSelection(null)}/>:null}
-    <ConfirmDialog open={confirm!==null} title={confirm==='save' ? '初期セットを保存しますか？' : '入力を破棄しますか？'}
-      description={confirm==='save' ? selected.length===0 ? '何も入れない組として保存します。既存のお店の内容は変わりません。' : '従来の初期セットを、選んだカタログの組へ切り替えます。以前の組は履歴に残り、既存のお店の内容は変わりません。' : '保存していない選択があります。別のスタイルへ移ると、この変更は残りません。'}
-      primaryAction={confirm==='save'?'confirm':'cancel'}
-      confirmLabel={confirm==='save' ? '保存する' : '破棄して移る'} busy={busy} error={error || undefined}
-      onCancel={()=>setConfirm(null)} onConfirm={()=>{if(confirm==='save')return save();else if(confirm){setActive(confirm);populate(sets ?? [],confirm);setConfirm(null)}}}>
-      {confirm==='save' && !catalogMode && legacyDefinition?.length ? <ul>{legacyDefinition.map(item=><li key={item.key}>{item.name}</li>)}</ul> : null}
+    <ConfirmDialog open={confirm==='save'} title="初期セットを保存しますか？"
+      description={selected.length===0 ? '何も入れない組として保存します。既存のお店の内容は変わりません。' : '従来の初期セットを、選んだカタログの組へ切り替えます。以前の組は履歴に残り、既存のお店の内容は変わりません。'}
+      confirmLabel="保存する" busy={busy} error={error || undefined}
+      onCancel={()=>setConfirm(null)} onConfirm={save}>
+      {!catalogMode && legacyDefinition?.length ? <ul>{legacyDefinition.map(item=><li key={item.key}>{item.name}</li>)}</ul> : null}
     </ConfirmDialog>
+    <UnsavedLeaveDialog open={confirm!==null && confirm!=='save'} action="switch" subject="初期セットの選択" busy={busy} error={error || undefined}
+      onCancel={()=>setConfirm(null)} onConfirm={()=>{if(confirm && confirm!=='save'){setActive(confirm);populate(sets ?? [],confirm);setConfirm(null)}}} />
   </SettingsPage></SaveErrorScope>
 }

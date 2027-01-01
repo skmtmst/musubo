@@ -64,7 +64,6 @@
 }
 .openHead { display: flex; align-items: center; gap: var(--tpl-fe-open-head-gap); min-height: var(--tpl-fe-more-h); }
 .openType { font-size: var(--tpl-fe-note-size); font-weight: 700; line-height: var(--tpl-fe-note-lh); color: var(--color-accent-deep); white-space: nowrap; }
-.newBadge { padding: var(--tpl-fe-badge-pad); border-radius: var(--radius-pill); background: var(--color-accent-deep); color: var(--color-canvas); font-size: var(--tpl-fe-badge-size); font-weight: 700; line-height: var(--tpl-fe-badge-lh); }
 .spacer { flex: 1; }
 .required { display: inline-flex; align-items: center; gap: var(--tpl-fe-open-head-gap); }
 .requiredLabel { font-size: var(--tpl-fe-note-size); line-height: var(--tpl-fe-note-lh); color: var(--color-ink-secondary); }
@@ -112,7 +111,6 @@
   padding: var(--tpl-fe-add-card-pad); border: 0; border-radius: var(--radius-control); background: var(--color-canvas);
   box-shadow: var(--tpl-fe-ring); cursor: pointer; text-align: left; min-width: 0;
 }
-.addCard[data-fresh] { background: var(--color-accent-soft); box-shadow: var(--tpl-fe-ring-accent); }
 .addCardTop { display: flex; align-items: center; gap: var(--tpl-fe-icon-gap); color: var(--color-ink-secondary); }
 .addCardLabel { font-size: var(--tpl-fe-note-size); font-weight: 700; line-height: var(--tpl-fe-note-lh); color: var(--color-ink); white-space: nowrap; }
 .addCardHint { font-size: var(--tpl-fe-tiny-size); line-height: var(--tpl-fe-tiny-lh); color: var(--color-ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

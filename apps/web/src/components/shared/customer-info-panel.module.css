@@ -71,7 +71,8 @@
 
 /* 絵 ：節の中身が文字だけ（メモ・リッチメニュー名）のときも、行の値と同じ大きさ（14px）。 */
 .content { color: var(--color-ink); font-size: var(--customer-info-value-size, var(--text-callout)); line-height: var(--tpl-inbox-row-preview-lh); font-style: normal; }
-.viewport { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
+/* 送る棒は欄の外側の余白の中（右端から4）へ出し、同じ分だけ内側を空けて中身の位置は変えない。 */
+.viewport { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; margin-inline-end: calc(var(--space-4) - var(--polish-space-section)); padding-inline-end: calc(var(--polish-space-section) - var(--space-4)); }
 
 /* すべての段で項目名の列幅を共通にし、値の左端をそろえる。 */
 :root .rows { display: grid; grid-template-columns: var(--customer-info-label-width) minmax(0, 1fr); row-gap: var(--space-4); column-gap: var(--customer-info-column-gap); }

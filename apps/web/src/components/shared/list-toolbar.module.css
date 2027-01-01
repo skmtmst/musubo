@@ -502,6 +502,20 @@ html:root .leading > :is(button, a) { width: max-content; flex: none; }
   html:root .slots:not([data-toolbar-single-row]) .slotsEnd :has(> [data-list-page-size]) {
     width: auto; min-width: 0; max-width: 100%; flex: 0 0 auto;
   }
+  /* 1行指定・段を分けた道具でも、右端の束は1行を使い切り、束の中の道具の間で折り返す。 */
+  html:root .toolbar[data-toolbar-layout][data-toolbar-layout][data-toolbar-layout] .row2 .trailing {
+    flex: 0 0 100%; width: 100%; max-width: 100%; min-width: 0;
+    margin-left: 0; flex-wrap: wrap; justify-content: flex-end;
+  }
+  html:root .slots[data-toolbar-layout][data-toolbar-layout]:not([data-toolbar-single-row]) .slotTool:has(> [data-toolbar-end]) { flex: 0 0 100%; max-width: 100%; }
+  html:root .slots[data-toolbar-layout][data-toolbar-layout]:not([data-toolbar-single-row]) .slotTool:has(> [data-toolbar-end]) .slotsEnd { flex: 0 0 100%; }
+  /* 畳まない補助の道具も、板より広くせずに折り返す。 */
+  html:root .trailing > .optional:not([data-toolbar-overflow-group]) { width: auto; min-width: 0; }
+  html:root .trailing > .optional:not([data-toolbar-overflow-group]) > [data-toolbar-optional-content] { flex-wrap: wrap; justify-content: flex-end; }
+  /* 折り返した段どうしの間は、どの段でも同じ8。 */
+  html:root .slots:not([data-toolbar-single-row]):has([data-toolbar-leading]) { row-gap: var(--tpl-toolbar-gap); }
+  html:root .slots:not([data-toolbar-single-row]):has([data-toolbar-leading]) > .rowBreak { display: none; }
+  html:root .slots:not([data-toolbar-single-row]):has([data-toolbar-leading]) .slotTool:not([data-toolbar-role='search']) { margin-top: 0; }
 }
 
 html:root .trailing:has([data-period-range]) { min-width: 0; flex: 1 1 100%; width: 100%; flex-wrap: wrap; }

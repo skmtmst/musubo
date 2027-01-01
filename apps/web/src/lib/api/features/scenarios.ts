@@ -392,7 +392,7 @@ export const scenariosMethods = {
       update: (
         scenarioId: string,
         actionId: string,
-        data: { config?: unknown; condition?: unknown; repeatOnRefire?: boolean; sortOrder?: number },
+        data: { config?: unknown; condition?: unknown; repeatOnRefire?: boolean; sortOrder?: number; choiceIndex?: number | null },
       ) =>
         fetchApi<ApiResponse<ScenarioAction>>(`/api/scenarios/${scenarioId}/actions/${actionId}`, {
           method: 'PUT',

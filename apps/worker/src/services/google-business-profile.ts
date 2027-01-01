@@ -61,6 +61,8 @@ export interface GoogleProfile {
   /** Google が返した specialHours の原文。送信時、変更しない日はこの原文をそのまま送り返す（変換で意味が変わるのを防ぐ）。 */
   rawSpecialHours: GoogleSpecialHourPeriod[];
   mapsUri: string | null;
+  /** 口コミを書くページ。照合の指紋には含めない。古い写しには無い。 */
+  reviewUri?: string | null;
   /** 取得時の内容から作る指紋。送信前照合に使う。 */
   fingerprint: string;
 }
@@ -102,7 +104,7 @@ interface RawLocation {
   categories?: { primaryCategory?: { name?: string; moreHoursTypes?: Array<{ hoursTypeId: string; localizedDisplayName?: string; displayName?: string }> }; additionalCategories?: Array<{ name?: string }> };
   openInfo?: { status?: string };
   profile?: { description?: string };
-  metadata?: { mapsUri?: string };
+  metadata?: { mapsUri?: string; newReviewUri?: string };
 }
 
 function pad(n: number): string {
@@ -354,7 +356,7 @@ export async function normalizeProfile(raw: RawLocation, locationName: string): 
     categoryNames: [raw.categories?.primaryCategory?.name, ...(raw.categories?.additionalCategories ?? []).map(c => c.name)].filter((n): n is string => Boolean(n)),
     mapsUri: raw.metadata?.mapsUri ?? null,
   };
-  return { ...base, rawSpecialHours: raw.specialHours?.specialHourPeriods ?? [], fingerprint: await fingerprintOf(base) };
+  return { ...base, reviewUri: raw.metadata?.newReviewUri ?? null, rawSpecialHours: raw.specialHours?.specialHourPeriods ?? [], fingerprint: await fingerprintOf(base) };
 }
 
 // ---------- Google API ----------

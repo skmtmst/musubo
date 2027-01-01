@@ -64,6 +64,10 @@ it('候補を読み込めなかった後も［行うことを足す］は押せ�
   expect(add!.getAttribute('aria-disabled')).not.toBe('true')
   const retry = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'もう一度試す')
   expect(retry).toBeTruthy()
+  // 読み直すボタンは状態の段に置き、下の失敗のお知らせとは別の段にする。
+  const state = retry!.closest('[data-action-editor-state]')
+  expect(state).toBeTruthy()
+  expect(state!.nextElementSibling?.querySelector('[role="alert"]')).toBeTruthy()
   await act(async () => { fireEvent.click(retry!) })
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
   expect(ref.marks).toHaveBeenCalledTimes(2)

@@ -5,9 +5,6 @@
 {"screens":["/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates"],"buttons":[
 {"id":"bc7fbb1bf74","revision":"7b68d089","label":"一覧へ","place":"統括・タグ（友だち情報欄・対応マーク）・配る画面（閲覧のみの時）","what":"配る画面を閉じて、一覧に戻ります。","after":"一覧に戻るだけです。どこにも配りません。"}
 ]},
-{"screens":["/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets"],"buttons":[
-{"id":"b30b079dfcc","revision":"d6f29cb5","label":"アカウントを選んで開く","place":"統括・タグ・「保存した検索」のタブ","what":"保存した検索を作るために、入るアカウントを選びます。","after":"アカウントを選ぶ画面へ移ります。何も変わりません。"}
-]},
 {"screens":["/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates"],"buttons":[
 {"id":"b857f2c839c","revision":"1905f2e6","label":"ホーム","place":"統括・タグ（友だち情報欄・対応マーク）・上の帯のパンくず","what":"ホームに戻ります。","after":"ホームの画面へ移ります。何も変わりません。"},
 {"id":"b394e8fcf2e","revision":"2dafc91f","label":"最新の内容を読み込む","place":"統括・タグ（友だち情報欄・対応マーク）・編集中にエラーが出た時の帯","what":"保存されている最新の内容を、読み込み直します。","after":"すぐに置き換わり、入力中の内容は消えます。","undo":"戻せない","warning":"入力中の、まだ保存していない内容は消えて元に戻せません。"},

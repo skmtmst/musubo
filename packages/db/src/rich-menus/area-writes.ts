@@ -1,3 +1,4 @@
+import { RICH_MENU_NOT_EDIT_SQL } from './edit-mark.js';
 import { type RichMenuGroup } from './types.js';
 import { liveCustomerCondition } from '../deleted-customer.js';
 
@@ -21,7 +22,7 @@ export async function getRichMenuGroups(
   const result = await db
     .prepare(
       // 自分で決めた並び順が先。同じなら更新の新しい順（これまでの並び）。
-      `SELECT * FROM rich_menu_groups WHERE account_id = ?
+      `SELECT * FROM rich_menu_groups WHERE account_id = ? AND ${RICH_MENU_NOT_EDIT_SQL('id')}
         ORDER BY display_order ASC, updated_at DESC`,
     )
     .bind(accountId)

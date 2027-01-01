@@ -1,3 +1,4 @@
+import { reminderFollowupSample } from '../services/restaurant-followup-sample.js';
 import { CouponDeliveryBlockedError } from '../services/coupon-delivery-error.js';
 import { containsText } from '@line-crm/db/src/text-search.js';
 import { RecipientInterpolationError } from '../lib/recipient-interpolation-error.js';
@@ -472,7 +473,7 @@ export const post__api_reminders_id_message_preview_9 = async (c: Context<Env, "
   if(Number.isNaN(deliveredAt.getTime()))return inputError(c,{success:false,error:'日時を確認してください'},400,['deliveredAt']);
   let built: Awaited<ReturnType<typeof buildReminderStepMessage>>;
   try {
-    built=await buildReminderStepMessage(c.env.DB,step,friend,deliveredAt,'test_send',{previewOnly:true});
+    built=await buildReminderStepMessage(c.env.DB,step,friend,deliveredAt,'test_send',{previewOnly:true,...await reminderFollowupSample(c.env.DB,draft.reminder_id,friend)});
   } catch (error) {
     if (!(error instanceof RecipientInterpolationError)) throw error;
     c.header('Cache-Control','no-store');

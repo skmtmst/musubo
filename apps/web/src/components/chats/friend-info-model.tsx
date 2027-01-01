@@ -145,6 +145,8 @@ export function ExpandableText({ value, className = '', empty = '未登録' }: {
 export function upcomingBookingHref(booking: NonNullable<FriendUpcoming['nextBooking']>, friendId: string): string {
   if (booking.kind === 'booking') return `/booking/bookings/detail?id=${booking.id}`
   if (booking.kind === 'event_booking') return `/events/bookings?id=${booking.id}`
+  // 予約台帳は開いている日の予約から1件を探すので、日本時間の日付も渡す。
+  if (booking.kind === 'restaurant_reservation') return `/restaurant-test/reservations?date=${formatYmd(booking.startsAt)}&id=${encodeURIComponent(booking.id)}`
   return `/friends/detail?id=${friendId}`
 }
 

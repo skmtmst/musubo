@@ -548,7 +548,7 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
       <TemplateEditFrame
         inputReason={inputReason}
         missingInput={missingInput}
-        composerHost={host ? { ...host, busy, onCancel: () => guarded(host.onCancel) } : undefined}
+        composerHost={host ? { ...host, busy, onCancel: () => guarded(host.onCancel, 'close') } : undefined}
         onComposerInsert={(alsoSave) => void hostSave(alsoSave)}
         boardId="J60utH"
         title={id ? 'カルーセルを編集' : 'カルーセルを作る'}
@@ -565,7 +565,7 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
         )}
         footerActions={(
           <>
-            <Button type="button" onClick={() => (host ? guarded(host.onCancel) : requestUnsavedAction(() => router.push('/templates')))} disabled={busy}>キャンセル</Button>
+            <Button type="button" onClick={() => (host ? guarded(host.onCancel, 'close') : requestUnsavedAction(() => router.push('/templates')))} disabled={busy}>キャンセル</Button>
             <Button type="button" onClick={() => onSaveDraft()} disabled={busy || loadFailed} busy={draftBusy} busyLabel="保存中…">下書きを保存</Button>
             <Button type="button" variant="primary" onClick={() => onPublish()} disabled={busy || loadFailed} missingInput={missingInput} busy={primaryBusy} busyLabel={host ? '保存中…' : '公開中…'}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
           </>
@@ -677,9 +677,9 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
                   <FieldError id="cr-image-error">{fields.error(`card-${selectedIndex}-image`)}</FieldError>
                   </div>
                   <div className={own.textCol}>
-                    <div className={styles.field}><Field label={<>{`タイトル（${TITLE_MAX}文字まで）`}</>} htmlFor="cr-title"><div {...fields.bind(`card-${selectedIndex}-title`)}><MessageBody><SaveErrorField names={["title","panel.title"]}><InterpolationInput accountId={hqHost ? hq?.accountId ?? null : folderAccountId} surface={hq?.surface ?? "template"} interpolation={interpolation} rows={1} lockedReason={hqHost && !hq?.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} countCharacters={countInterpolationTemplateCharacters} insertionMaxLength={TITLE_MAX} singleLine id="cr-title" value={panel.title} aria-invalid={fields.invalid(`card-${selectedIndex}-title`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-title`) ? 'cr-title-error' : undefined} onValueChange={title => update(selectedIndex, { title })} /></SaveErrorField></MessageBody></div>
+                    <div className={styles.field}><Field label={<>{`タイトル（${TITLE_MAX}文字まで）`}</>} htmlFor="cr-title"><div {...fields.bind(`card-${selectedIndex}-title`)}><MessageBody><SaveErrorField names={["title","panel.title"]}><InterpolationInput accountId={hqHost ? hq?.accountId ?? null : folderAccountId} surface={hq?.surface ?? "template"} interpolation={interpolation} rows={1} countCharacters={countInterpolationTemplateCharacters} insertionMaxLength={TITLE_MAX} singleLine id="cr-title" value={panel.title} aria-invalid={fields.invalid(`card-${selectedIndex}-title`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-title`) ? 'cr-title-error' : undefined} onValueChange={title => update(selectedIndex, { title })} /></SaveErrorField></MessageBody></div>
 <FieldError id="cr-title-error">{fields.error(`card-${selectedIndex}-title`)}</FieldError></Field></div>
-                    <div className={styles.field}><Field label={<>{panel.title.trim() || panel.thumbnailImageUrl.trim() ? `本文（タイトルか画像があると${TEXT_MAX_WITH_IMAGE}文字まで）` : `本文（${TEXT_MAX_WITHOUT_IMAGE}文字まで）`}</>} htmlFor="cr-text"><div {...fields.bind(`card-${selectedIndex}-text`)}><MessageBody><SaveErrorField names={["text","panel.text"]}><InterpolationInput accountId={hqHost ? hq?.accountId ?? null : folderAccountId} surface={hq?.surface ?? "template"} interpolation={interpolation} rows={2} lockedReason={hqHost && !hq?.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} countCharacters={countInterpolationTemplateCharacters} insertionMaxLength={textMaxFor(panel)} id="cr-text" value={panel.text} aria-invalid={fields.invalid(`card-${selectedIndex}-text`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-text`) ? 'cr-text-error' : undefined} onValueChange={text => update(selectedIndex, { text })} /></SaveErrorField></MessageBody></div>
+                    <div className={styles.field}><Field label={<>{panel.title.trim() || panel.thumbnailImageUrl.trim() ? `本文（タイトルか画像があると${TEXT_MAX_WITH_IMAGE}文字まで）` : `本文（${TEXT_MAX_WITHOUT_IMAGE}文字まで）`}</>} htmlFor="cr-text"><div {...fields.bind(`card-${selectedIndex}-text`)}><MessageBody><SaveErrorField names={["text","panel.text"]}><InterpolationInput accountId={hqHost ? hq?.accountId ?? null : folderAccountId} surface={hq?.surface ?? "template"} interpolation={interpolation} rows={2} countCharacters={countInterpolationTemplateCharacters} insertionMaxLength={textMaxFor(panel)} id="cr-text" value={panel.text} aria-invalid={fields.invalid(`card-${selectedIndex}-text`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-text`) ? 'cr-text-error' : undefined} onValueChange={text => update(selectedIndex, { text })} /></SaveErrorField></MessageBody></div>
 <FieldError id="cr-text-error">{fields.error(`card-${selectedIndex}-text`)}</FieldError></Field></div>
                     {countInterpolationTemplateCharacters(panel.title) > TITLE_MAX || countInterpolationTemplateCharacters(panel.text) > textMaxFor(panel) ? (
                       <p className={own.over} role="alert">{`タイトル ${countInterpolationTemplateCharacters(panel.title)} / ${TITLE_MAX}・本文 ${countInterpolationTemplateCharacters(panel.text)} / ${textMaxFor(panel)} 文字。多すぎる分を減らしてください。`}</p>
@@ -742,7 +742,7 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
         onClose={() => setPickerOpen(false)}
         onSelect={(item: MediaItem) => { update(selectedIndex, { thumbnailImageUrl: item.url }); setPickerOpen(false) }}
       />
-      <UnsavedLeaveDialog open={leaveTarget !== null} subject="カルーセルの変更" onConfirm={confirmLeave} onCancel={cancelLeave} />
+      <UnsavedLeaveDialog action={leaveTarget?.kind === 'action' ? leaveTarget.intent : undefined} open={leaveTarget !== null} subject="カルーセルの変更" onConfirm={confirmLeave} onCancel={cancelLeave} />
     </></SaveErrorScope>
   )
 }

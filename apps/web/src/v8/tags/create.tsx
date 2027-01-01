@@ -1,10 +1,10 @@
 'use client'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import Link from '@/components/shared/list-navigation'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { ArrowRight, Check, ClipboardList, Link2, Plus, Workflow } from 'lucide-react'
+import GoCard from '@/components/shared/go-card'
+import { Check, ClipboardList, Link2, Plus, Workflow } from 'lucide-react'
 import type { TagGroup } from '@line-crm/shared'
 import { api, type TagDefinition } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
@@ -23,6 +23,7 @@ import ListState from '@/components/shared/list-state'
 import { notifyToast } from '@/components/shared/toast'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { requestUnsavedAction } from '@/lib/unsaved-action'
+import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { DuplicateNameNote, findDuplicateNames } from '@/components/friend-fields/attribute-kind-guide'
 import { definitionsForSave, linkedActionFromDefinition } from '@/components/friend-fields/tag-editor-v4'
@@ -44,6 +45,14 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
  */
 
 export { tagNameProblem } from './tag-name'
+
+/** 付け方の3つ。行き先では作ったタグを選べるよう、先にタグを作ってから移る。 */
+type Way = { key: 'forms' | 'automations' | 'linked'; title: string; note: string; Icon: typeof Link2; href: (tagId: string) => string; next: string }
+const WAYS: readonly Way[] = [
+  { key: 'forms', title: '回答フォーム', note: '答えに合わせて付ける', Icon: ClipboardList, href: () => '/form-submissions', next: '付けたいフォームを開き、答えの動きでこのタグを選びます。' },
+  { key: 'automations', title: 'オートメーション', note: '決まりで自動に付ける', Icon: Workflow, href: () => '/automations', next: 'ルールを作るか開いて、行うことでこのタグを選びます。' },
+  { key: 'linked', title: 'タグ連動', note: '付いたら次の動きをする', Icon: Link2, href: (tagId: string) => `/tags/edit?id=${encodeURIComponent(tagId)}`, next: 'このタグの編集で、付いたときの動きを足します。' },
+]
 
 export default function TagCreateV8() {
   return (
@@ -87,6 +96,7 @@ function TagCreate() {
   const [isStarred, setIsStarred] = useState(false)
   const folderDraftGuard = useRef<FolderDraftGuard | null>(null)
   const [folderCreating, setFolderCreating] = useState(false)
+  const [way, setWay] = useState<Way | null>(null)
   const dirty = Boolean(name.trim() || groupId || isStarred)
   const guard = useUnsavedGuard({ dirty, busy: saving })
 
@@ -148,7 +158,7 @@ function TagCreate() {
     return () => { cancelled = true }
   }, [copyId, selectedAccountId])
 
-  const save = async (andAnother: boolean) => {
+  const save = async (andAnother: boolean, nextWay?: Way) => {
     if (saving || !canManageRole(staffRole)) return
     const problem = tagNameProblem(name)
     if (problem) {
@@ -189,8 +199,11 @@ function TagCreate() {
       })
       if (!created.success) throw new Error(created.error)
       guard.disarm()
+      setWay(null)
       notifyToast(`「${trimmed}」を作りました`)
-      if (andAnother) {
+      if (nextWay) {
+        router.push(nextWay.href(created.data.tag.id))
+      } else if (andAnother) {
         const next = new URLSearchParams()
         if (copyId) next.set('copy', copyId)
         next.set('created', trimmed)
@@ -202,6 +215,8 @@ function TagCreate() {
         router.push(`/tags?highlight=${created.data.tag.id}`)
       }
     } catch (reason) {
+      // 失敗したら窓を閉じ、入力を残したまま元の画面で理由を読ませる。
+      setWay(null)
       const fieldFailure = saveErrors.capture(reason)
 
       { if (!fieldFailure)
@@ -212,10 +227,27 @@ function TagCreate() {
     }
   }
 
-  const requestSave = (andAnother: boolean) => {
-    const submit = () => { void save(andAnother) }
+  const requestSave = (andAnother: boolean, nextWay?: Way) => {
+    const submit = () => { void save(andAnother, nextWay) }
     if (folderDraftGuard.current) folderDraftGuard.current(submit)
     else submit()
+  }
+
+  /*
+   * 付け方を押した時：入力した名前が消えないよう、タグを作ってから移る。
+   * 何も入れていなければ失う物が無いので、そのまま一覧を見に行ける（タグ連動は作ったタグが要る）。
+   */
+  const openWay = (target: Way) => {
+    if (saving || folderCreating) return
+    if (!dirty && target.key !== 'linked') { router.push(target.href('')); return }
+    const problem = tagNameProblem(name)
+    if (problem) {
+      setNameError(problem)
+      nameRef.current?.focus()
+      nameRef.current?.scrollIntoView({ block: 'center' })
+      return
+    }
+    setWay(target)
   }
 
   if (loading) return <SaveErrorScope errors={saveErrors}><ListState kind="loading" title="複製元を読み込んでいます…" /></SaveErrorScope>
@@ -252,8 +284,8 @@ function TagCreate() {
         )}
         footerActions={<>
           <Button type="button" onClick={() => requestUnsavedAction(() => router.push('/tags'))} disabled={saving || folderCreating} disabledReason={folderCreating ? 'フォルダを作成中です。' : saving ? 'タグを作っています。終わるまでお待ちください。' : undefined}>キャンセル</Button>
-          <Button type="button" onClick={() => requestSave(true)} disabled={saving} busy={saving || folderCreating} busyLabel={folderCreating ? "フォルダ作成中" : "処理中…"}><Plus size={16} aria-hidden="true" />保存して続けて作る</Button>
-          <Button type="button" variant="primary" onClick={() => requestSave(false)} busy={saving || folderCreating} busyLabel={folderCreating ? "フォルダ作成中" : "作っています…"}><Check size={16} aria-hidden="true" />タグを作る</Button>
+          <Button type="button" missingInput={{ reason: tagNameProblem(name), onPress: () => { setNameError(tagNameProblem(name) ?? ''); nameRef.current?.focus(); nameRef.current?.scrollIntoView({ block: 'center' }) } }} onClick={() => requestSave(true)} disabled={saving} busy={saving || folderCreating} busyLabel={folderCreating ? "フォルダ作成中" : "処理中…"}><Plus size={16} aria-hidden="true" />保存して続けて作る</Button>
+          <Button type="button" variant="primary" missingInput={{ reason: tagNameProblem(name), onPress: () => { setNameError(tagNameProblem(name) ?? ''); nameRef.current?.focus(); nameRef.current?.scrollIntoView({ block: 'center' }) } }} onClick={() => requestSave(false)} busy={saving || folderCreating} busyLabel={folderCreating ? "フォルダ作成中" : "作っています…"}><Check size={16} aria-hidden="true" />タグを作る</Button>
         </>} dirty={false}
       >
         {createdName ? <Notice tone="success" message={`「${createdName}」を作成しました。続けて新しいタグを作れます。`} /> : null}
@@ -296,26 +328,15 @@ function TagCreate() {
         </Card>
 
         <Card variant="form" gap="normal" aria-labelledby="tag-new-ways">
-          <CardHeader size="stacked" title="付け方（どこで付けるか）" titleId="tag-new-ways" meta="作ったあとに、回答フォーム・オートメーション・タグ連動からこのタグを付けられます" />
+          <CardHeader size="stacked" title="付け方（どこで付けるか）" titleId="tag-new-ways" meta="押すと、このタグを作ってから設定の画面へ進みます。あとからでも決められます" />
           <div className={styles.waysRow}>
-            <Link href="/form-submissions" className={styles.wayLink} data-pressable-card><Card surface="muted" padding="compact" layout="vertical" gap="tight">
-              <span className={styles.wayIconRow}><ClipboardList className={styles.wayIcon} aria-hidden="true" /><ArrowRight data-link-indicator size={16} aria-hidden="true" /></span>
-              <span className={styles.wayTitle}>回答フォーム</span>
-              <span className={styles.wayNote}>答えに合わせて付ける</span>
-            </Card></Link>
-            <Link href="/automations" className={styles.wayLink} data-pressable-card><Card surface="muted" padding="compact" layout="vertical" gap="tight">
-              <span className={styles.wayIconRow}><Workflow className={styles.wayIcon} aria-hidden="true" /><ArrowRight data-link-indicator size={16} aria-hidden="true" /></span>
-              <span className={styles.wayTitle}>オートメーション</span>
-              <span className={styles.wayNote}>決まりで自動に付ける</span>
-            </Card></Link>
-            <Card surface="muted" padding="compact" layout="vertical" gap="tight">
-              <Link2 className={styles.wayIcon} aria-hidden="true" />
-              <span className={styles.wayTitle}>タグ連動</span>
-              <span className={styles.wayNote}>付いたら次の動きをする</span>
-            </Card>
+            {WAYS.map((item) => (
+              <GoCard key={item.key} title={item.title} note={item.note} Icon={item.Icon} onPress={() => openWay(item)} />
+            ))}
           </div>
         </Card>
       </CreatePage>
+      <ConfirmDialog open={way !== null} title={`「${name.trim()}」を作ってから、${way?.title ?? ''}へ進みますか？`} description={`入力した内容でタグを作ります。${way?.next ?? ''}`} confirmLabel="タグを作って進む" cancelLabel="入力を続ける" busy={saving} busyLabel="作っています…" onCancel={() => setWay(null)} onConfirm={() => { if (way) requestSave(false, way) }} />
       <UnsavedLeaveDialog open={guard.leaveTarget !== null} subject="入力したタグ" onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />
     </></SaveErrorScope>
   )

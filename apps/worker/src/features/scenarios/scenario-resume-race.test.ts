@@ -40,3 +40,36 @@ for (const changed of ['completed', 'unpublished'] as const) {
   });
 }
 }
+
+test('再開の確定直後に配信が移動先を取っても成功として元を止める', async () => {
+  const batch = f.db.batch.bind(f.db);
+  f.db.batch = async <T = unknown>(statements: D1PreparedStatement[]) => {
+    const result = await batch<T>(statements);
+    f.raw.exec("UPDATE friend_scenarios SET status='delivering',confirmation_revision=confirmation_revision+1 WHERE scenario_id='new'");
+    return result;
+  };
+  await expect(runScenarioOp(f.db, 'f', 'old', { op: 'start', scenarioId: 'new', restart: 'from_read', rememberPrevious: true }, null, 'answer')).resolves.toBeUndefined();
+  expect(f.raw.prepare("SELECT status FROM friend_scenarios WHERE scenario_id='old'").get()).toEqual({ status: 'paused' });
+});
+
+test('最初からの登録後に配信が移動先を取っても元を止める', async () => {
+  f.raw.exec("DELETE FROM friend_scenarios WHERE scenario_id='new'");
+  const batch = f.db.batch.bind(f.db);
+  let calls = 0;
+  f.db.batch = async <T = unknown>(statements: D1PreparedStatement[]) => {
+    if (++calls === 2) f.raw.exec("UPDATE friend_scenarios SET status='delivering',confirmation_revision=confirmation_revision+1 WHERE scenario_id='new'");
+    return batch<T>(statements);
+  };
+  await expect(runScenarioOp(f.db, 'f', 'old', { op: 'start', scenarioId: 'new', restart: 'from_start', rememberPrevious: true }, null, 'answer')).resolves.toBeUndefined();
+  expect(f.raw.prepare("SELECT status FROM friend_scenarios WHERE scenario_id='old'").get()).toEqual({ status: 'paused' });
+});
+
+test('別の処理が先に再開した場合は元を止めずに失敗する', async () => {
+  const batch = f.db.batch.bind(f.db);
+  f.db.batch = async <T = unknown>(statements: D1PreparedStatement[]) => {
+    f.raw.exec("UPDATE friend_scenarios SET status='active',confirmation_revision=confirmation_revision+1 WHERE scenario_id='new'");
+    return batch<T>(statements);
+  };
+  await expect(runScenarioOp(f.db, 'f', 'old', { op: 'start', scenarioId: 'new', restart: 'from_read', rememberPrevious: true }, null, 'answer')).rejects.toThrow();
+  expect(f.raw.prepare("SELECT status FROM friend_scenarios WHERE scenario_id='old'").get()).toEqual({ status: 'active' });
+});

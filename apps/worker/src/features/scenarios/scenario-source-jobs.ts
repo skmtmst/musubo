@@ -1,3 +1,5 @@
+import { prepareRestaurantFollowupMessage } from '../../services/restaurant-followup-card-values.js';
+import type { RestaurantFollowupTrigger } from '@line-crm/shared';
 import { CouponDeliveryBlockedError } from '../../services/coupon-delivery-error.js';
 import { claimRestaurantConfirmationFollowup, completeRestaurantConfirmationFollowup } from '../../services/restaurant-confirmation-scope.js';
 import { restaurantFollowupSendingGuard } from '../../services/restaurant-followup-enabled.js';
@@ -161,14 +163,18 @@ export async function processScenarioSourceJobs(env: Env['Bindings'], send: Sour
                 throw new Error('friend_unavailable');
             if (state.trigger === 'waitlist_invited' && !await restaurantLiffBase(db, j.line_account_id, env.LIFF_URL))
                 throw new Error('liff_unavailable');
-            const vars: Record<string, string> = state.trigger==='anniversary_before' ? {store_name:state.store_name,anniversary_date:formatStartsAtForStore(reservationInstant(state.starts_at),state.timezone)} : { reservation_end: formatStartsAtForStore(reservationInstant(state.ends_at), state.timezone), guest_count: String(state.guest_count), course_name: state.course_name ?? '席のみ', store_name: state.store_name, reservation_datetime: formatStartsAtForStore(reservationInstant(state.starts_at), state.timezone),
+            const bookingVars: Record<string, string> = state.trigger==='anniversary_before' ? {store_name:state.store_name,anniversary_date:formatStartsAtForStore(reservationInstant(state.starts_at),state.timezone)} : { reservation_end: formatStartsAtForStore(reservationInstant(state.ends_at), state.timezone), guest_count: String(state.guest_count), course_name: state.course_name ?? '席のみ', store_name: state.store_name, reservation_datetime: formatStartsAtForStore(reservationInstant(state.starts_at), state.timezone),
                 ...(j.source_kind==='restaurant_waitlist'?await restaurantWaitlistVariables(db,j.line_account_id,j.source_id,env.LIFF_URL):{}),
                 restaurant_going: `rc:${j.id}:going`, restaurant_change: `rc:${j.id}:change_requested`, restaurant_cancel: `rc:${j.id}:cancel` };
             // 公開版の吹き出しだけを順番どおりに展開する。下書きは読み直さない。
             const parts = parseBroadcastMessageParts({ messageType: step.message_type, messageContent: step.message_content, messageBubblesJson: step.message_bubbles_json });
             const metadata = await resolveMetadata(db, friend as never);
             const messages: Message[] = [];
-            for (const part of parts) {
+            for (const source of parts) {
+                const followup = await prepareRestaurantFollowupMessage(db, { trigger: state.trigger as RestaurantFollowupTrigger, storeId: state.store_id, accountId: j.line_account_id, sentAt: new Date(),
+                    visit: state.trigger === 'anniversary_before' ? null : state, ...(j.source_kind === 'restaurant_waitlist' ? { waitlistId: j.source_id } : {}), defaultLiffUrl: env.LIFF_URL }, source.messageType, source.messageContent);
+                const part = { ...source, messageContent: followup.content };
+                const vars = { ...bookingVars, ...followup.vars };
                 const scanned = part.messageContent.replace(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g, (m, key: string) => key in vars ? '' : m);
                 const extra = await resolveSendInterpolationExtra(db, friend.id, scanned, { kind: 'scenario', id: j.id });
                 const content = expandVariables(part.messageContent, { ...friend, metadata } as never, env.WORKER_PUBLIC_URL, part.messageType, { ...extra, vars: { ...extra.vars, ...vars }, deliveredAt: new Date() });

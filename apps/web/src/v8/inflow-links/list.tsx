@@ -63,10 +63,13 @@ import { ROUTE_CONFLICT_REASON, isRouteVersionConflict, useRouteConflict } from 
 import { CONFLICT_TEXT } from '@/components/shared/save-conflict'
 import StatusBadge from '@/components/shared/status-badge'
 import QrDialog, { referralUrl, type QrRoute } from './qr-dialog';
-import { becameLines, buildRows, isRefSummaryData, isUnconfigured, matchesFilter, routeStatus, shouldShowRow, sortRows, type RefSummaryData, type RouteFilter, type RouteRow, type RouteSort, type TrackedLinkRow } from './rows';
+import { firstMessageTemplates, type MessageTemplate } from './route-form';
+import { buildRows, deliveredLines, deliveredTo, isRefSummaryData, isUnconfigured, matchesFilter, routeStatus, shouldShowRow, sortRows, type RefSummaryData, type RouteFilter, type RouteRow, type RouteSort, type TrackedLinkRow } from './rows';
 import styles from './list.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
-import { emptyValue } from '@/components/shared/empty-value';
+import { ENTRY_COMMON_NAME, ENTRY_COMMON_PATH, ENTRY_RULES_PATH, ENTRY_RUNS_PATH } from '@/lib/entry-rule-paths'
+import { ENTRY_KINDS, entryMessageText, entrySelections, ruleMessage, shownRules, useEntryRules } from '@/v8/friend-add/public/entry-rules/index'
+import { EmptyCell, emptyValue } from '@/components/shared/empty-value';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 
@@ -79,13 +82,6 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
  * データの口と判断は今の一覧（app/inflow-links/page.tsx の InflowLinksPageInner）と同じ。
  * 動きの一覧は同じ場所の BEHAVIOR.md。
  */
-
-interface MessageTemplate {
-  id: string
-  name: string
-  messageType: string
-  messageContent: string
-}
 
 /** フォルダの「未分類」。空文字は「すべて」なので別の値にする。 */
 const UNCATEGORIZED = '__uncategorized__'
@@ -259,8 +255,6 @@ export default function InflowListV8({
     setDeleteTarget(null)
     setDeleteName('')
     setOpenMenuRefCode(null)
-    setAdConnected(null)
-    setAdUnavailable(false)
     setPage(1)
     void load()
     return () => {
@@ -269,6 +263,7 @@ export default function InflowListV8({
   }, [selectedAccountId, load])
 
   // 広告とつないだ数だけを軽く取る。失敗しても帯の4枚目が「—」になるだけ。
+  // 値を空に戻すのはここだけ。一覧の読み直しは広告を読み直さないので、向こうで消すと戻らない。
   useEffect(() => {
     let cancelled = false
     setAdConnected(null)
@@ -329,7 +324,7 @@ export default function InflowListV8({
           ? api.scenarios.list(candidateParams)
           : Promise.resolve({ success: false as const, data: [] as Scenario[] }),
         featureAllowed('templates')
-          ? api.messageTemplates.list()
+          ? api.templates.list(undefined, accountAtRequest ?? undefined)
           : Promise.resolve({ success: false as const, data: [] as MessageTemplate[] }),
         api.tags.list(candidateParams),
       ])
@@ -338,7 +333,7 @@ export default function InflowListV8({
       // 形の違う返事（古い Worker など）で行の描画ごと落ちないよう、配列のときだけ受け取る。
       if (p.success && Array.isArray(p.data)) setPools(p.data)
       if (s.success && Array.isArray(s.data)) setScenarios(s.data)
-      if (t.success && Array.isArray(t.data)) setTemplates(t.data)
+      if (t.success && Array.isArray(t.data)) setTemplates(firstMessageTemplates(t.data))
       if (tagRes.success && Array.isArray(tagRes.data)) setTags(tagRes.data)
       if (p.success && Array.isArray(p.data)) {
         // プール→所属アカウントは1回でまとめて取る。
@@ -412,6 +407,20 @@ export default function InflowListV8({
       return false
     } finally {
       toggleLocks.current.delete(entryRouteId)
+    }
+  }
+
+  const entryRules = useEntryRules(selectedAccountId)
+  const rulesReady = entryRules.state === 'ready'
+  /** 登録ずみの入口に効く決まり。読めていない時は null。 */
+  const rulesFor = (entryId: string | null) => {
+    if (!rulesReady) return null
+    const selections = entrySelections(entryRules.rules, entryId)
+    const shown = ENTRY_KINDS.flatMap((kind) => shownRules(selections[kind]))
+    return {
+      ownRuleNames: shown.filter((rule) => !rule.isFallback && rule.definition.allRoutes !== true).map((rule) => rule.name),
+      actions: [...new Set(shown.flatMap((rule) => rule.definition.actions.map((action) => action.label)).filter(Boolean))],
+      reaches: ENTRY_KINDS.filter((kind) => shownRules(selections[kind]).some((rule) => ruleMessage(rule) !== null)),
     }
   }
 
@@ -611,23 +620,58 @@ export default function InflowListV8({
     />
   )
   const notice = routeCountAvailable && unconfiguredCount > 0 ? (
-    <div className={styles.noticeRow}>
-      <Notice tone="info">
-        {`友だちになっても何も起きない経路が ${formatNumber(unconfiguredCount)} 件あります。「動きが未設定」で絞って、タグやメッセージを決めてください。`}
-      </Notice>
-    </div>
+    <Notice tone="info">
+      {`タグ・メッセージ・シナリオを決めていない友だち追加URLが ${formatNumber(unconfiguredCount)} 件あります。「動きが未設定」で絞って確かめられます。`}
+    </Notice>
   ) : null
   const searchLabel = '友だち追加URLの名前・URLで探す'
   const onSearch = (value: string) => { setSearch(value); setPage(1) }
-  // 1152 の板：案内の帯 → 1段目「作る・フォルダ・探す」→ 2段目「札 … よく使う絞り込み・件数」。
+  // 1152 の板：1段目「作る・フォルダ・探す」→ 2段目「札 … よく使う絞り込み・件数」。
   const toolbar = (
     <ListToolbarFrame>
-      {notice}
       <ListToolbar
         search={{ placeholder: searchLabel, label: searchLabel, width: 240, value: search, onChange: onSearch }}
         trailing={<><ListToolbarOptional compact label="保存した絞り込み">{presetBox}</ListToolbarOptional>{perPageBox}</>}
       />
     </ListToolbarFrame>
+  )
+
+  /*
+   * いちばん上の「共通」の行。消せず、フォルダにも入らず、件数・検索・絞り込み・まとめて操作にも入れない。
+   * 中身を見る権限が無い人・機能がオフの店では、詳細へ移れない形で理由だけを出す。
+   */
+  const commonOpen = entryRules.state !== 'forbidden' && entryRules.state !== 'disabled'
+  const commonText = rulesReady ? entryMessageText(entrySelections(entryRules.rules, null))
+    : entryRules.state === 'loading' ? '読み込んでいます' : entryRules.state === 'disabled' ? '決まりの機能がオフです' : entryRules.state === 'forbidden' ? '見る権限がありません' : '読み込めませんでした'
+  const commonReaches = rulesFor(null)?.reaches
+  const commonRow = (
+    <Tr tone="accent" data-table-layout="columns" data-entry-common="" href={commonOpen ? ENTRY_COMMON_PATH : undefined}>
+      <ListLeadCell />
+      <Td grow data-list-name-cell>
+        {commonOpen ? <RowNameLink href={ENTRY_COMMON_PATH}><TruncatedText value={ENTRY_COMMON_NAME} /></RowNameLink>
+          : <span className={styles.nameText}><TruncatedText value={ENTRY_COMMON_NAME} /></span>}
+      </Td>
+      <Td collapseAt="narrow" className={styles.colWho}>
+        <span className={styles.cellMain}>{!commonReaches || commonReaches.length === 0 ? emptyValue('unknown') : commonReaches.length === 2 ? '全員' : commonReaches[0] === 'first_time' ? 'はじめての人' : '戻ってきた人'}</span>
+      </Td>
+      <Td className={styles.colBecame}>
+        <span className={styles.cellMain} title={commonText}>{commonText}</span>
+        <span className={styles.cellSub} title="入口ごとの決まりが無い人に届きます">入口ごとの決まりが無い人に届きます</span>
+      </Td>
+      <Td align="right" className={styles.colFriends}><span className={styles.cellMain}>{summaryAvailable && summary ? `${formatNumber(summary.totalFriends)} 人` : emptyValue('unknown')}</span></Td>
+      <Td align="right" className={styles.colClicks}><EmptyCell /></Td>
+      <Td collapseAt="narrow" className={styles.colLatest}><EmptyCell /></Td>
+      <Td className={styles.colStatus}><StatusBadge tone="success">いつも動く</StatusBadge></Td>
+      <Td className={styles.colOps} data-list-action-cell>
+        <div className={styles.opsBox}>
+          {commonOpen ? <RowMenu appearance="plain" label={`「${ENTRY_COMMON_NAME}」の操作`} items={[
+            { id: 'open', label: '届くものを見る', onSelect: () => router.push(ENTRY_COMMON_PATH) },
+            { id: 'rules', label: 'すべての決まりと順番', onSelect: () => router.push(ENTRY_RULES_PATH) },
+            { id: 'runs', label: '実行の記録を見る', onSelect: () => router.push(ENTRY_RUNS_PATH) },
+          ]} /> : null}
+        </div>
+      </Td>
+    </Tr>
   )
 
   /* ===== 表 ===== */
@@ -645,9 +689,9 @@ export default function InflowListV8({
         onRetry={loadFailure === null || loadFailure.retryable ? () => void load() : undefined}
       />
     )
-  } else if (sortedRows.length === 0) {
-    // 絞り込み・検索で0件のときは、データ自体が未登録だと誤解させない文言にする。
-    listBody = (
+  } else {
+    const emptyBody = sortedRows.length > 0 ? null : (
+      // 絞り込み・検索で0件のときは、データ自体が未登録だと誤解させない文言にする。
       <EmptyList
         icon={<Link2 aria-hidden="true" />}
         title={selectedGenre && accountRows.length === 0 ? `「${selectedGenreLabel}」にはまだ友だち追加URLがありません` : 'まだ友だち追加URLがありません'}
@@ -658,14 +702,13 @@ export default function InflowListV8({
         onClearFilters={() => { setSearch(''); setFilter('all'); setSelectedGenre(''); setPage(1) }}
       />
     )
-  } else {
-    listBody = (
+    listBody = sortedRows.length === 0 && !selectedAccountId ? emptyBody : (
       <>
         <div className={styles.tableWrap}>
           <DataTable columnSizing="content" columnLayout={{ headHeight: 'var(--polish-table-head)', rowHeight: 'var(--polish-table-row)', gap: 'var(--tpl-il-col-gap)', padding: '0 var(--tpl-list-inset)', bodyTextSize: 'var(--polish-text-body)', numberInset: 'var(--tpl-il-num-pad-end)', collapseScope: 'page' }}>
             <thead>
               <TableHeadRow data-table-layout="columns">
-                <ListLeadTh selection={{
+                <ListLeadTh selection={sortedRows.length === 0 ? undefined : {
                   label: '表示中の登録済み経路をすべて選ぶ',
                   resetKey: selectionResetKey,
                   checked: allShownSelected,
@@ -674,9 +717,9 @@ export default function InflowListV8({
                   disabled: rolePending,
                   onCheckedChange: (checked) => { if (!readonly) setSelectedRouteIds((current) => { const next = new Set(current); for (const id of pageSelectableIds) { if (checked) next.add(id); else next.delete(id) } return next }) },
                 }} />
-                <Th grow>友だち追加URL名</Th>
-                <Th collapseAt="narrow" className={styles.colPool}>追加先</Th>
-                <Th className={styles.colBecame}>友だちになったら</Th>
+                <Th grow>入口の名前</Th>
+                <Th collapseAt="narrow" className={styles.colWho}>だれに</Th>
+                <Th className={styles.colBecame}>届くもの</Th>
                 <Th align="right" className={styles.colFriends}>友だち追加</Th>
                 <Th align="right" className={styles.colClicks}>クリック</Th>
                 <Th collapseAt="narrow" className={styles.colLatest}>最新追加</Th>
@@ -685,14 +728,15 @@ export default function InflowListV8({
               </TableHeadRow>
             </thead>
             <tbody>
+              {selectedAccountId ? commonRow : null}
               {currentRows.map((r, saveFieldIndex) => {
                 const pool = pools.find((p) => p.id === r.poolId)
                 const sc = scenarios.find((s) => s.id === r.scenarioId)
                 const tag = tags.find((t) => t.id === r.tagId)
                 const editTarget = r.source === 'entry_route' ? routes.find((e) => e.id === r.entryRouteId) ?? null : null
                 const status = routeStatus(r)
-                const introTemplate = r.introTemplateId ? templates.find((t) => t.id === r.introTemplateId) : undefined
-                const [becameFirst, becameSecond] = becameLines(r, sc, tag, introTemplate?.name ?? null)
+                const rowRules = r.entryRouteId ? rulesFor(r.entryRouteId) : null
+                const [deliveredFirst, deliveredSecond] = deliveredLines(r, { scenario: sc?.name, tag: tag?.name, template: r.introTemplateName ?? undefined }, rowRules)
                 const menuItems = rowMenuItems(r)
                 const menuLabel = `「${r.name}」の操作`
                 const nameNode = r.source === 'entry_route' && r.entryRouteId ? (
@@ -723,18 +767,13 @@ export default function InflowListV8({
                     <Td grow data-list-name-cell>
                       <FolderDotName folder={r.genre ? { name: r.genre } : null}>{nameNode}</FolderDotName>
                     </Td>
-                    <Td collapseAt="narrow" className={styles.colPool}>
-                      {pool ? (
-                        <span className={styles.cellMain} ><TruncatedText value={String(pool.name ?? '')} /></span>
-                      ) : r.source === 'tracked_link' ? (
-                        <span className={styles.cellMain} title="追加先の振り分けは全体設定に従います。">{emptyValue('unknown')}</span>
-                      ) : (
-                        <span className={styles.cellMain} title="追加先が設定されていません。">{emptyValue('unconfigured')}</span>
-                      )}
+                    <Td collapseAt="narrow" className={styles.colWho}>
+                      <span className={styles.cellMain}>{deliveredTo(r, rowRules) ?? emptyValue('unknown')}</span>
+                      {pool ? <span className={styles.cellSub} title={`追加先：${pool.name}`}>{`追加先：${pool.name}`}</span> : null}
                     </Td>
                     <Td className={styles.colBecame}>
-                      <span className={styles.cellMain} title={`メッセージ・シナリオ：${becameFirst}`}>{`メッセージ・シナリオ：${becameFirst}`}</span>
-                      <span className={styles.cellSub} title={`付けるタグ：${becameSecond}`}>{`付けるタグ：${becameSecond}`}</span>
+                      <span className={styles.cellMain} title={deliveredFirst}>{deliveredFirst}</span>
+                      <span className={styles.cellSub} title={deliveredSecond}>{deliveredSecond}</span>
                     </Td>
                     <Td align="right" className={styles.colFriends}>
                       {summaryAvailable ? (
@@ -799,6 +838,7 @@ export default function InflowListV8({
             </tbody>
           </DataTable>
         </div>
+        {emptyBody}
 
         <BulkBar runner={bulkRunner} filtered={Boolean(normalizedSearch || filter !== 'all' || selectedGenre)} count={selectedRoutes.length} onClear={() => setSelectedRouteIds(new Set())} total={selectableIds.length} onSelectAll={() => setSelectedRouteIds(new Set(selectableIds))} hint="まとめて操作できるのは登録済みの経路だけです">
           <Button onClick={() => setBulkAction('pause')}>まとめて止める</Button>
@@ -843,7 +883,7 @@ export default function InflowListV8({
       boardId="xbHxg"
       headingSize="regular"
       title="友だち追加URL"
-      explanation="お客さまがどのURLから友だち追加したかを区別し、追加後に付けるタグや始めるシナリオを決めます。最初のあいさつは「友だち追加時の配信」、数日後に送る内容は「シナリオ配信」で設定します。オートメーションにも同じきっかけを設定すると、それぞれ動く場合があります。二重送信にならないか確認してください。"
+      explanation="お客さまがどのURLから友だち追加したかを区別し、追加後に付けるタグや始めるシナリオを決めます。どこから追加した人にも届くあいさつは、いちばん上の「共通」で決めます。数日後に送る内容は「シナリオ配信」で設定します。オートメーションにも同じきっかけを設定すると、それぞれ動く場合があります。二重送信にならないか確認してください。"
 
       actions={<div className={styles.headActions}>
         <Button href="/inflow-links?tab=connections"><Megaphone size={16} aria-hidden="true" />広告とのつなぎ</Button>
@@ -856,6 +896,8 @@ export default function InflowListV8({
         {readonly ? (
           <div className={styles.viewerBand}><ReadOnlyNotice role="status"></ReadOnlyNotice></div>
         ) : null}
+        {/* 道具の段の白い地との境目に接しないよう、案内は数の帯と同じ段で帯の前に置く。 */}
+        {notice}
         <KpiBand>
           <KpiCard
             presentation="band"
@@ -885,7 +927,7 @@ export default function InflowListV8({
             value={routeCountAvailable ? unconfiguredCount : null}
             unit={routeCountAvailable ? '件' : ''}
             loading={loading}
-            detail="友だちになっても何も起きない"
+            detail="入口だけの設定がない"
             action={routeCountAvailable && unconfiguredCount > 0 ? {
               label: '未設定を見る',
               onClick: () => { setFilter('unconfigured'); setPage(1) },

@@ -91,7 +91,7 @@ describe('feature off job gates', () => {
     }
   });
 
-  it('off中は自動処理を取り込まずqueuedのまま残す', async () => {
+  it('off中は自動処理を取り込まず、後から送らないよう見送りで閉じる', async () => {
     const testDb = createTestD1();
     try {
       testDb.raw.exec(`
@@ -100,8 +100,8 @@ describe('feature off job gates', () => {
       `);
       await disableFeature(testDb, 'account-1', 'automations');
       const status = await processAutomationRun(testDb.db, 'run-1', {});
-      expect(status).toBe('busy');
-      expect(await featureState(testDb, 'automation_runs', 'run-1', 'status')).toBe('queued');
+      expect(status).toBe('skipped_condition');
+      expect(await featureState(testDb, 'automation_runs', 'run-1', 'status')).toBe('skipped_condition');
     } finally {
       testDb.raw.close();
     }

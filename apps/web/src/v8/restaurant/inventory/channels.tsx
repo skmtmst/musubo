@@ -16,7 +16,9 @@ import { Copy, RefreshCw } from 'lucide-react'
 import HelpTip from '@/components/shared/help-tip'
 import MediaVerificationCard from './media-verification-card'
 import { channelStatus, MEDIA_ORDER, type RestaurantChannel } from './channel-status'
-import MailForwardDialog from './mail-forward-dialog'
+import MailForwardDialog, { type IntakeAddressState } from './mail-forward-dialog'
+import MediaConnectDialog from './media-connect-dialog'
+import { isMediaConnectCode } from './media-connect-guides'
 import { useRouter } from 'next/navigation'
 import Notice from '@/components/shared/notice'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -130,10 +132,20 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
   /* 窓は開いた店のものだけを出す。店が切り替わったら閉じ、前の店のアドレスを見せない。 */
   const [storeCodeEditing, setStoreCodeEditing] = useState(false)
   const leave = useUnsavedGuard({ dirty: storeCodeEditing, busy })
-  const [forwardingScope, setForwardingScope] = useState<string | null>(null)
-  const forwarding = forwardingScope === scope
-  const setForwarding = (next: boolean) => setForwardingScope(next ? scope : null)
+  const [connecting, setConnecting] = useState<{ scope: string; code: string } | null>(null)
+  const connectingCode = connecting?.scope === scope ? connecting.code : null
   const [addressScope, setAddressScope] = useState('')
+  /* つなぐ窓の［管理画面を開く］の行き先。店ごとに登録した URL を使い、読めない時はサイトの入口を開く。 */
+  const [adminUrls, setAdminUrls] = useState<{ scope: string; urls: Record<string, string | null> } | null>(null)
+  const needsAdminUrl = connectingCode !== null && isMediaConnectCode(connectingCode)
+  useEffect(() => {
+    if (!needsAdminUrl) return
+    let alive = true
+    void restaurantTestApi.mediaLinks(accountId, storeId)
+      .then((res) => { if (alive) setAdminUrls({ scope: JSON.stringify([accountId, storeId]), urls: Object.fromEntries(res.data.map((link) => [link.code, link.loginUrl])) }) })
+      .catch(() => undefined)
+    return () => { alive = false }
+  }, [accountId, storeId, needsAdminUrl])
 
   useEffect(() => {
     const seq = ++loadSeqRef.current
@@ -182,7 +194,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
     }
   }, [accountId, storeId, canEdit, reload])
 
-  /* 一休をつなぐ窓を開いている間の読み直し。失敗しても画面は今のまま残す。 */
+  /* つなぐ窓を開いている間の読み直し。失敗しても画面は今のまま残す。 */
   const refreshChannels = useCallback(() => {
     const seq = loadSeqRef.current
     void fetchApi<{ success: true; data: RestaurantChannel[] }>(`/api/restaurant-test/channels?${accountQuery(accountId, storeId)}`)
@@ -298,9 +310,12 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
       .finally(() => setToggling(false))
   }
 
+  const intake: IntakeAddressState = address ? { status: 'ready', address } : addressesError ? { status: 'error' } : scopedAddresses ? { status: 'none' } : { status: 'loading' }
+  const connectingSite = shown.find((channel) => channel.code === connectingCode)
+
   const rowItems = (channel: RestaurantChannel) => [
     { id: 'records', label: '取り込んだ記録を見る', onSelect: () => router.push(`/restaurant-test/reservations?source=${encodeURIComponent(channel.code)}`) },
-    ...(canEdit && channel.code === 'ikyu' && channel.emailImportEnabled !== false ? [{ id: 'forward', label: 'つなぎ方を見る', onSelect: () => setForwarding(true) }] : []),
+    ...(canEdit && (channel.code === 'ikyu' || isMediaConnectCode(channel.code)) && channel.emailImportEnabled !== false ? [{ id: 'forward', label: 'つなぎ方を見る', onSelect: () => setConnecting({ scope, code: channel.code }) }] : []),
     ...(canEdit && channel.emailImportSupported === true
       ? [channel.emailImportEnabled === false
         ? { id: 'resume-import', group: 'manage' as const, label: 'もう一度つなぐ', onSelect: () => toggleImport(channel, true) }
@@ -394,8 +409,8 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
         </Card>
       ) : null}
       <MailForwardDialog
-        open={forwarding}
-        intake={address ? { status: 'ready', address } : addressesError ? { status: 'error' } : scopedAddresses ? { status: 'none' } : { status: 'loading' }}
+        open={connectingCode === 'ikyu'}
+        intake={intake}
         lastReceived={ikyu?.lastReceivedAt ? formatAt(ikyu.lastReceivedAt, timezone) : null}
         onRetry={retryLoad}
         onRefresh={refreshChannels}
@@ -407,8 +422,26 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
         storeCode={ikyu?.storeCode}
         onEditingChange={setStoreCodeEditing}
         onSaveStoreCode={(storeCode) => restaurantTestApi.saveMediaStoreCode(accountId, 'ikyu', { storeId, storeCode }).then(refreshChannels)}
-        onClose={() => setForwarding(false)}
+        onClose={() => setConnecting(null)}
       />
+      {connectingSite && isMediaConnectCode(connectingSite.code) ? (
+        <MediaConnectDialog
+          key={connectingSite.code}
+          open
+          code={connectingSite.code}
+          adminUrl={adminUrls?.scope === scope ? adminUrls.urls[connectingSite.code] : null}
+          intake={intake}
+          lastReceived={connectingSite.lastReceivedAt ? formatAt(connectingSite.lastReceivedAt, timezone) : null}
+          verification={connectingSite.verification}
+          connected={connectingSite.verification?.status === 'connected' || Boolean(connectingSite.lastReceivedAt)}
+          issuing={busy}
+          onIssue={issue}
+          onRetry={retryLoad}
+          onRefresh={refreshChannels}
+          onStart={startVerification}
+          onClose={() => setConnecting(null)}
+        />
+      ) : null}
       <RsDialog
         open={reissueOpen && reissueScope === scope}
         title="取り込みアドレスを発行し直しますか？"

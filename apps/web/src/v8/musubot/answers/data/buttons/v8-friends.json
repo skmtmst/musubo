@@ -9,7 +9,7 @@
 {"id":"bab634900e5","revision":"3342ffb0","label":"同じ人として結び付ける","place":"「重複候補を比べて決める」の下","what":"この2件を同じ人として扱う準備をします。","after":"3つの確認と理由を入れて決めます。オーナーと管理者だけが押せます。","warning":"「判定する」で決まると、一斉配信はこの2件あわせて1通になります。"}
 ]},
 {"screens":["/friends"],"buttons":[
-{"id":"b19bf09b442","revision":"5c56dae4","label":"表示中をCSVで書き出す","place":"友だちの「重複検出」の右上","what":"今のページに出ている重複の候補だけを、表のファイル（CSV）で保存します。","after":"すぐ保存されます。次のページの分は入りません。"},
+{"id":"b19bf09b442","revision":"7f2e535a","label":"表示中をCSVで書き出す","place":"友だちの「重複検出」の右上","what":"今のページに出ている重複の候補だけを、表のファイル（CSV）で保存します。","after":"すぐ保存されます。次のページの分は入りません。"},
 {"id":"b0a03f05f49","revision":"8f840ec0","label":"もう一度","place":"友だちの「重複検出」の上（読み込めなかった時）","what":"重複の数の集計と候補の一覧を、もう一度読み込みます。","after":"読み直すだけです。新しい重複を探す操作ではありません。"},
 {"id":"bb2886b579d","revision":"7d86ae60","label":"もう一度見直す","place":"友だちの「重複検出」の一覧の上","what":"同じ人が分かれていないかを、もう一度探します。","after":"探し直すだけで、結び付きません。オーナーと管理者だけが使えます。"},
 {"id":"b8f84a30df1","revision":"d7ec5778","label":"条件を外す","place":"友だちの「重複検出」（条件に合う候補がない時）","what":"検索の文字と状態の絞り込みを外して、候補をすべて見せます。","after":"見え方が変わるだけで、候補は変わりません。"},
@@ -21,7 +21,7 @@
 {"id":"bcc04a4403b","revision":"2e724fe1","label":"統合ユーザー","place":"重複検出・統合ユーザーの画面の「データ管理」のメニュー","what":"同じ人としてまとめた人の一覧を開きます。","after":"友だちの「統合ユーザー」へ移ります。何も変わりません。"},
 {"id":"bfb9c445731","revision":"a52b332d","label":"UID移行","place":"重複検出・統合ユーザーの画面の「データ管理」のメニュー","what":"別のLINEアカウントから友だちを引き継ぐ画面を開きます。","after":"「UID移行」へ移ります。開くだけでは引き継ぎません。"}
 ]},
-{"screens":["/","/friends","/restaurant-test/dashboard"],"buttons":[
+{"screens":["/friends"],"buttons":[
 {"id":"b824071c427","revision":"ad821a36","label":"表示中をCSVで書き出す","place":"友だち一覧の右上","what":"今のページに出ている友だちだけを、表のファイル（CSV）で保存します。","after":"すぐ保存されます。次のページの友だちは入りません。"},
 {"id":"b1f0094a416","revision":"ad9bbee1","label":"CSVから取り込む","place":"友だち一覧の右上","what":"友だちの情報を、表計算のファイルから取り込む画面を開きます。","after":"画面が移るだけです。オーナーと管理者だけに出るボタンです。"},
 {"id":"b883c2b1d52","revision":"b58e2189","label":"閉じる","place":"友だち一覧の「絞り込み」の小さな窓","what":"絞り込みの条件を選ぶ小さな窓を閉じます。","after":"選んだ絞り込みは、すぐ効いていて、そのまま残ります。"},
@@ -93,10 +93,10 @@
 {"id":"b3e0d442272","revision":"efd69dd6","label":"本移行へ進む","place":"友だちの「UID移行」の下","what":"決めた内容で、本当の引き継ぎに進みます。","after":"確認の窓が出ます。全員分を決めた後、別のオーナーだけが押せます。","warning":"テスト移行をした本人は押せません。ほかのオーナーに頼んでください。"},
 {"id":"b727f4e7615","revision":"bd69f360","label":"結び付ける","place":"友だちの「UID移行」の「要確認をまとめて結び付けます」の窓","what":"窓に出ている人数分を「結び付ける」に決めます。","after":"1人ずつ保存します。本移行までは、実際の情報は変わりません。","undo":"戻せる"}
 ]},
-{"screens":["/","/accounts","/duplicates","/friends","/friends/migrations","/restaurant-test/dashboard","/users"],"buttons":[
+{"screens":["/accounts","/duplicates","/friends","/friends/migrations","/users"],"buttons":[
 {"id":"bb0c3d84b13","revision":"2da3dd91","label":"（印）「？」の印（この画面の説明）","place":"友だちのCSVの書き出し・取り込みの題の横","what":"この画面が何をする所かの説明を見せます。","after":"説明の吹き出しが出ます。何も変わりません。"}
 ]},
-{"screens":["/","/accounts","/duplicates","/friends","/friends/migrations","/restaurant-test/dashboard","/users"],"buttons":[
+{"screens":["/accounts","/duplicates","/friends","/friends/migrations","/users"],"buttons":[
 {"id":"be9c9cd2ae6","revision":"0b4bc32a","label":"友だち一覧","place":"友だちの画面の上のタブ","what":"LINEでつながっている人の一覧を出します。","after":"友だち一覧へ移ります。何も変わりません。"},
 {"id":"bebb08f6709","revision":"61c91575","label":"重複検出","place":"友だちの画面の上のタブ","what":"同じ人が2人に分かれていないかを調べる画面を出します。","after":"「重複検出」へ移ります。何も変わりません。"},
 {"id":"b677e479e8d","revision":"2e724fe1","label":"統合ユーザー","place":"友だちの画面の上のタブ","what":"同じ人としてまとめた人の一覧を出します。","after":"「統合ユーザー」へ移ります。何も変わりません。"},

@@ -135,10 +135,10 @@ describe('#948 N-322: 取り込みを止めるは保存必須であることを�
     await act(async () => { link.click() })
 
     expect(await screen.findByText('保存していない変更があります')).toBeTruthy()
-    expect(screen.getByText(/このまま移ると、取り込みは止まりません/)).toBeTruthy()
+    expect(screen.getByText(/このまま移ると、取り込みの停止・再開の変更が消えます/)).toBeTruthy()
     expect(routerPush).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByRole('button', { name: '設定に戻る' }))
+    fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
     await waitFor(() => expect(screen.queryByText('保存していない変更があります')).toBeNull())
 
     await act(async () => { link.click() })

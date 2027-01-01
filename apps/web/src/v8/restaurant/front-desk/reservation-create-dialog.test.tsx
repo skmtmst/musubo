@@ -10,6 +10,7 @@ const fixture = vi.hoisted(() => ({
   customerSearch: vi.fn(),
   createReservation: vi.fn(),
   customerHistory: vi.fn(),
+  servicePeriodBoundary: vi.fn(),
 }))
 
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: fixture }))
@@ -64,6 +65,46 @@ describe('飲食店の共通「予約を入れる」ダイアログ', () => {
     expect(fixture.createReservation.mock.calls[0][1]).not.toHaveProperty('allergies')
   })
 
+  it('昼の予約にディナーだけのコースを選ぶと注意を出すが、そのまま予約を入れられる', async () => {
+    fixture.openingHours.mockResolvedValue({ data: { storeId: 'store-1', hours: allOpenHours.map((day) => ({ ...day, periods: [{ opensAt: '11:00', closesAt: '15:00' }, ...day.periods] })), version: 1, updatedBy: null, updatedAt: null } })
+    fixture.servicePeriodBoundary.mockResolvedValue({ data: { storeId: 'store-1', dinnerFromMinute: null, defaultDinnerFromMinute: 900, revision: 0 } })
+    const dinner = { id: 'course-d', store_id: 'store-1', kind: 'course', name: '夜のコース', price: 8000, tax_mode: 'included', allergens_json: '[]', service_periods_json: '["dinner"]', duration_minutes: 120, status: 'active' } as const
+    render(<ReservationCreateDialog open accountId="account-1" storeId="store-1" staffRole="owner" tables={tables} courses={[dinner]}
+      preset={{ date: '2026-10-11', time: '12:00', tableId: 't3' }} onClose={vi.fn()} />)
+    const dialog = await screen.findByRole('dialog', { name: '予約を入れる' })
+    expect(within(dialog).queryByText(/時間帯のコースです/)).toBeNull()
+    fireEvent.click(within(dialog).getByLabelText('コース'))
+    fireEvent.click(await screen.findByRole('radio', { name: /夜のコース/ }))
+    fireEvent.click(screen.getByRole('button', { name: '選択する' }))
+    expect(await within(dialog).findByText(/このコースはディナーの時間帯のコースです/)).toBeTruthy()
+    fireEvent.change(within(dialog).getByLabelText('お名前'), { target: { value: '見本 一郎' } })
+    const submit = within(dialog).getByRole('button', { name: '予約を入れる' })
+    await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(submit)
+    await waitFor(() => expect(fixture.createReservation).toHaveBeenCalledWith('account-1', expect.objectContaining({ courseId: 'course-d' })))
+  })
+
+  it('空いた卓が無い理由は、時間の欄の下に1回だけ出す。人数を減らすと消えて入れられる', async () => {
+    render(<ReservationCreateDialog open accountId="account-1" storeId="store-1" staffRole="owner" tables={tables}
+      preset={{ date: '2026-10-11', time: '18:00' }} onClose={vi.fn()} />)
+    const dialog = await screen.findByRole('dialog', { name: '予約を入れる' })
+    await waitFor(() => expect(fixture.reservationsDay).toHaveBeenCalled())
+    fireEvent.change(within(dialog).getByLabelText('お名前'), { target: { value: '見本 一郎' } })
+    const time = within(dialog).getByLabelText('時間'), guests = within(dialog).getByLabelText('人数')
+    fireEvent.change(guests, { target: { value: '99' } })
+    for (const leave of [false, true]) {
+      if (leave) { fireEvent.blur(guests); fireEvent.blur(time) }
+      await waitFor(() => expect(document.getElementById('rc-time-error')?.textContent).toContain('空いた卓がありません'))
+      expect(dialog.textContent!.split('空いた卓がありません').length - 1).toBe(1)
+      expect([...dialog.querySelectorAll('[aria-description]')].filter((el) => el.getAttribute('aria-description')!.includes('空いた卓'))).toEqual([])
+      expect(time.getAttribute('aria-describedby')).toContain('rc-time-error')
+      expect(within(dialog).getByRole('button', { name: '予約を入れる' }).hasAttribute('disabled')).toBe(true)
+    }
+    fireEvent.change(guests, { target: { value: '2' } })
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: '予約を入れる' }).hasAttribute('disabled')).toBe(false))
+    expect(dialog.textContent).not.toContain('空いた卓がありません')
+  })
+
   it('店内メモはお客さまのご要望と分けて送り、メモだけ書いた時も閉じる前に確かめる', async () => {
     const onClose = vi.fn()
     render(<ReservationCreateDialog open accountId="account-1" storeId="store-1" staffRole="owner" tables={tables}
@@ -72,7 +113,7 @@ describe('飲食店の共通「予約を入れる」ダイアログ', () => {
     fireEvent.change(within(dialog).getByLabelText('店内メモ'), { target: { value: ' 窓側を希望 ' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
     expect(onClose).not.toHaveBeenCalled()
-    fireEvent.click(await screen.findByRole('button', { name: /続ける|編集に戻る|戻る/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /続ける|編集を続ける|戻る/ }))
     fireEvent.change(within(dialog).getByLabelText('お名前'), { target: { value: '見本 一郎' } })
     const submit = within(dialog).getByRole('button', { name: '予約を入れる' })
     await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false))

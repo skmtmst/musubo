@@ -363,7 +363,8 @@ describe('定期レポートの宛先(R228)', () => {
     // どの行がなぜ止まったかが、その行に出る。
     expect(host.textContent).toContain('「not-an-address」はメールアドレスの形になっていません')
     // 混ざったままでは送らせない（以前は不正行だけ黙って外れていた）。
-    expect(button('つくって動かす').disabled).toBe(true)
+    await act(async () => { button('つくって動かす').click(); await Promise.resolve(); await Promise.resolve() })
+    expect(host.textContent).toContain('メールアドレスの形が正しくない宛先があります')
     expect(button('今すぐ1回だけ送る').disabled).toBe(true)
     expect(writeCalls('POST')).toHaveLength(0)
   })
@@ -389,7 +390,8 @@ describe('定期レポートの宛先(R228)', () => {
     await selectStaffRecipient()
     await act(async () => { button('メールだけの宛先を足す').click(); await Promise.resolve() })
     await typeInto('宛先のメールアドレス 1行目', 'broken')
-    expect(button('つくって動かす').disabled).toBe(true)
+    await act(async () => { button('つくって動かす').click(); await Promise.resolve(); await Promise.resolve() })
+    expect(writeCalls('POST')).toHaveLength(0)
 
     const remove = host.querySelector('button[aria-label="1行目の宛先を削除する"]') as HTMLButtonElement
     expect(remove).not.toBeNull()

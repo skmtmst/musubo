@@ -5,7 +5,7 @@ import { fireEvent } from '@testing-library/react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { OPERATOR_EVENT_OPTIONS } from '@/v8/line-notifications/operator-event-options'
-import { EVENT_OPTIONS, eventPlaceLabel } from './operator-words'
+import { EVENT_OPTIONS, operatorChannels, operatorMailPreview } from './operator-words'
 import OperatorEditV8 from './operator-edit'
 import { pickEntities } from '@/components/shared/entity-picker-test-helpers'
 // @vitest-environment happy-dom
@@ -35,11 +35,11 @@ vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => undefined
 
 const recipients = {
   items: [
-    { id: 'a', name: '見本 18', lineLinked: true, emailVerified: false, channels: { line: true, email: false, dashboard: true }, canReceive: true },
-    { id: 'b', name: '見本 139', lineLinked: false, emailVerified: false, channels: { line: false, email: false, dashboard: true }, canReceive: true },
-    { id: 'c', name: '見本 118', lineLinked: true, emailVerified: false, channels: { line: true, email: false, dashboard: true }, canReceive: true },
+    { id: 'a', name: '見本 18', lineLinked: true, emailVerified: true, emailUnavailableReason: null, channels: { line: false, email: true, dashboard: true }, canReceive: true },
+    { id: 'b', name: '見本 139', lineLinked: false, emailVerified: false, emailUnavailableReason: 'メールが無いため届きません', channels: { line: false, email: false, dashboard: true }, canReceive: true },
+    { id: 'c', name: '見本 118', lineLinked: true, emailVerified: true, emailUnavailableReason: null, channels: { line: false, email: true, dashboard: true }, canReceive: true },
   ],
-  summary: { staff: 3, canReceive: 3, line: 2, email: 0, dashboard: 3, unavailable: 0 },
+  summary: { staff: 3, canReceive: 3, line: 0, email: 2, dashboard: 3, unavailable: 0 },
 }
 const rule = {
   id: 'rule-9', name: '新しい予約が入りました', eventType: 'booking_created', version: 3,
@@ -100,11 +100,10 @@ describe('運用者へのお知らせを なおす（hiBO8）', () => {
     expect(rows.length).toBe(3)
     expect(document.body.textContent).toContain('見本 139')
     fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
-    expect(host?.textContent).toContain('選択 2 人／LINEで受け取れる 1 人／管理画面で受け取れる 2 人')
-    // 保存ずみの「メールでも送る」を戻す。
-    const mail = Array.from(host?.querySelectorAll('label') ?? []).find((label) => label.textContent?.includes('メールでも送る'))
-    expect(mail?.querySelector('input')?.checked).toBe(true)
-    expect(host?.textContent).toContain('予約管理で見る ›')
+    expect(host?.textContent).toContain('選択 2 人／メールで受け取れる 1 人／管理画面で受け取れる 2 人')
+    // 見本は届くメールの件名と本文。
+    expect(host?.textContent).toContain('件名：【運用者へのお知らせ】新しい予約が入りました')
+    expect(host?.textContent).not.toContain('LINE')
   })
 
   test('作るときは題が「運用者へのお知らせを作る」で、全員を選んでおく', async () => {
@@ -112,7 +111,7 @@ describe('運用者へのお知らせを なおす（hiBO8）', () => {
     await render()
     expect(host?.querySelector('[data-design-node="gjUz3"]')).not.toBeNull()
     expect(host?.querySelector('[data-template-region="heading"] h1')?.textContent).toBe('運用者へのお知らせを作る')
-    expect(host?.textContent).toContain('選択 3 人／LINEで受け取れる 2 人')
+    expect(host?.textContent).toContain('選択 3 人／メールで受け取れる 2 人')
     /* 受け取る人の下の案内は、公開の条件を利用者の言葉で出す（エラーの出方の説明を出さない）。 */
     expect(host?.textContent).toContain('公開するには、受け取る人を1人以上選んでください。')
     expect(host?.textContent).not.toContain('と出て、公開できません')
@@ -210,7 +209,7 @@ describe('公開は確かめの窓を出さずに1回で行う（C05）', () => 
 
 test('きっかけの写しは正本と同じ（ずれると公開しても届かない）', () => {
   expect(EVENT_OPTIONS).toEqual(OPERATOR_EVENT_OPTIONS)
-  for (const option of EVENT_OPTIONS) expect(eventPlaceLabel(option.value)).not.toBe('管理画面')
+  for (const option of EVENT_OPTIONS) expect(operatorMailPreview('見本', option.value).body).not.toContain('管理画面で内容を確認してください。')
 })
 
 test('名前が空の保存は止め、理由を欄に一度だけ出して欄へ移る', async () => {
@@ -228,7 +227,7 @@ test('名前が空の保存は止め、理由を欄に一度だけ出して欄�
   expect(input.getAttribute('aria-invalid')).toBe('true')
   expect(document.activeElement).toBe(input)
   expect([...host!.querySelectorAll('[role="alert"]')].filter(node => node.textContent === 'お知らせの名前を入力してください。')).toHaveLength(1)
-  expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false)
 })
 
 test('宛先をすべて解除した保存は止め、欄の理由と赤枠を出す', async () => {
@@ -241,7 +240,7 @@ test('宛先をすべて解除した保存は止め、欄の理由と赤枠を�
   expect(field.getAttribute('aria-invalid')).toBe('true')
   expect(document.activeElement).toBe(field)
   expect([...host!.querySelectorAll('[role="alert"]')].filter(node => node.textContent === '受け取るスタッフを1人以上選んでください。')).toHaveLength(1)
-  expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false)
 })
 
 test('送る時間を切り替えると、案内もその送信条件へ切り替わる', async () => {
@@ -289,4 +288,93 @@ test('受け取る人の一覧が不正なときは空と見せずに読み直�
   await act(async () => { screen.getByRole('button', { name: 'もう一度読み込む' }).click() })
   expect(host?.textContent).not.toContain('受け取る人を読み込めませんでした')
   expect(calls).toBe(2)
+})
+
+describe('お店の人へは管理画面とメールで届ける', () => {
+  const written = (method: string) => vi.mocked(fetch).mock.calls
+    .filter(([input, init]) => String(input).includes('/operator-rules') && !String(input).includes('recipients-preview') && init?.method === method)
+    .map(([, init]) => JSON.parse(String(init?.body)) as { channels: string[] })
+  const withRule = (channels: string[], conditions: Record<string, unknown> = {}) => {
+    const previous = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation((input, init) => String(input).includes('/operator-rules/rule-9') && (init?.method ?? 'GET') === 'GET'
+      ? Promise.resolve(json({ success: true, data: { ...rule, channels, conditions: { ...rule.conditions, ...conditions } } }))
+      : previous(input, init))
+  }
+  const save = async (label: string) => {
+    await act(async () => { [...host!.querySelectorAll('button')].find(button => button.textContent?.trim() === label)!.click() })
+    await act(async () => { await new Promise(r => setTimeout(r, 0)) })
+  }
+
+  test('新しいお知らせは管理画面とメールで保存し、受け取る人もその届け方で調べる', async () => {
+    search.value = ''
+    await render()
+    const preview = vi.mocked(fetch).mock.calls.find(([input]) => String(input).includes('recipients-preview'))!
+    expect(JSON.parse(String(preview[1]?.body)).channels).toEqual(['dashboard', 'email'])
+    await save('下書きを保存')
+    expect(written('POST').map(body => body.channels)).toEqual([['dashboard', 'email']])
+  })
+
+  test.each([
+    [['dashboard', 'line'], ['dashboard', 'email']],
+    [['line'], ['dashboard', 'email']],
+    [['dashboard', 'line', 'email'], ['dashboard', 'email']],
+    [['dashboard', 'line', 'push'], ['dashboard', 'email', 'push']],
+    [['dashboard'], ['dashboard']],
+  ])('保存ずみの届け方 %j は %j で保存する', async (saved, expected) => {
+    expect(operatorChannels(saved)).toEqual(expected)
+    withRule(saved)
+    await render()
+    await save('下書きを保存する')
+    expect(written('PATCH').map(body => body.channels)).toEqual([expected])
+  })
+
+  test('メールが届かない人は、名前と理由を出し、管理画面には出ることも伝える', async () => {
+    await render()
+    expect(host?.textContent).toContain('メールが届かない人が 1 人います。管理画面のお知らせには出ます。')
+    expect(host?.textContent).toContain('見本 139：メールが無いため届きません')
+    fireEvent.click(screen.getByRole('button', { name: '受け取るスタッフ' }))
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('メールが無いため届きません')
+  })
+
+  test('チームを選んでスタッフの箱が無いときも、メールが届かない人を出す', async () => {
+    const previous = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation((input, init) => String(input).includes('/api/notifications/teams')
+      ? Promise.resolve(json({ success: true, data: [{ id: 'team-1', name: '中目黒店', staffIds: ['a', 'b'], version: 1 }] }))
+      : previous(input, init))
+    search.value = ''
+    await render()
+    expect(screen.queryByRole('button', { name: '受け取るスタッフ' })).toBeNull()
+    expect(host?.textContent).toContain('見本 139：メールが無いため届きません')
+  })
+
+  test('全員にメールが届くときと、管理画面だけのお知らせには、届かない人の帯を出さない', async () => {
+    withRule(['dashboard', 'line'], { recipientIds: ['a', 'c'] })
+    await render()
+    expect(host?.textContent).not.toContain('メールが届かない人が')
+    act(() => root?.unmount())
+    root = createRoot(host!)
+    withRule(['dashboard'])
+    await render()
+    expect(host?.textContent).toContain('管理画面のお知らせに出します。メールは送りません。')
+    expect(host?.textContent).not.toContain('メールが届かない人が')
+    expect(host?.textContent).not.toContain('件名：')
+  })
+
+  test.each([
+    [{ accepted: 2, excluded: 0, failed: 0, pending: 0 }, '自分へのテスト送信を受け付けました。'],
+    [{ accepted: 1, excluded: 0, failed: 0, pending: 1 }, '管理画面には出しました。メールはまだ送れておらず、自動でもう一度送ります。'],
+    [{ accepted: 1, excluded: 0, failed: 0, pending: 0 }, '自分へのテスト送信を受け付けました。'],
+    [{ accepted: 1, excluded: 1, failed: 0, pending: 0 }, '管理画面には出しましたが、メールは届きません。'],
+    [{ accepted: 1, excluded: 0, failed: 1, pending: 0 }, '管理画面には出しましたが、メールは届きません。'],
+    [{ accepted: 0, excluded: 1, failed: 0, pending: 0 }, '受け取れる通知方法がありません。'],
+  ])('テスト送信の結果 %j を、届いた範囲のとおりに伝える', async (result, text) => {
+    const previous = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation((input, init) => String(input).endsWith('/test') || String(input).includes('/test?')
+      ? Promise.resolve(json({ success: true, data: { ...result, duplicate: 0 } }))
+      : previous(input, init))
+    await render()
+    await save('自分にテストを送る')
+    await act(async () => { await new Promise(r => setTimeout(r, 0)) })
+    expect(host?.textContent).toContain(text)
+  })
 })

@@ -1,5 +1,5 @@
 /*
- * ★V8 友だち追加時の配信を作る・直す（・・・・・・）。
+ * ★V8 友だち追加URLの決まりを作る・直す（・・・・・・）。
  * 枠・頭・手順の輪・右の列・下の帯は型（CreatePage）が持つ。ここは左の段（カード）の中身だけ。
  */
 
@@ -325,6 +325,11 @@
 }
 
 .viewerBand { margin: 0; }
+/* 右の欄で1つの項目だけを変える時の並び。 */
+.panel { display: flex; flex-direction: column; gap: var(--polish-space-card); min-width: 0; }
+/* 右の欄は幅が狭いので、文の後ろのボタンは下の段へ送る。文を1文字ずつ折らない。 */
+.panel .switchRow { flex-wrap: wrap; }
+.panel .switchText { flex: 0 1 auto; white-space: nowrap; }
 
 /* 右の列（1152・）：絵の列は型の中身より広い（左右に少し出す）。ボタンは列の上の余白に寄せる。 */
 .narrowSide {

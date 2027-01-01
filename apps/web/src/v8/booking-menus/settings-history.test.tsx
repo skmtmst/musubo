@@ -30,7 +30,7 @@ it('書きかけを捨てる確認後のタブ切替も履歴を置き換える'
   await act(async () => {})
   fireEvent.click(screen.getByRole('tab', { name: '受付枠' }))
   expect(router.replace).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: '捨てて移る' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存せずに切り替える' }))
   expect(router.replace).toHaveBeenCalledWith('/booking/menus?tab=hours')
   expect(router.push).not.toHaveBeenCalled()
 })

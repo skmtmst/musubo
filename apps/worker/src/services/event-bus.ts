@@ -55,6 +55,7 @@ import { LineClient } from '@line-crm/line-sdk';
 import type { Message } from '@line-crm/line-sdk';
 import { BLOCKED_FRIEND_NOT_SENT, isBlockedForSend, type NotSentResult } from './blocked-friend-send-stop.js';
 import { sendAdConversions } from './ad-conversion.js';
+import { automationAcceptsEvent } from '../features/automations/automation-feature-off/index.js';
 import { dispatchAutomationEventWithLogging } from '../features/automations/automation-trigger-handlers/index.js';
 import { applyActionScoreEvent } from './action-score-handlers.js';
 
@@ -116,6 +117,8 @@ export async function fireEvent(
   options?: { internalOnly?: boolean },
 ): Promise<void> {
   db = execution?.db ?? db;
+  // ほかの処理を待つ間に設定が変わっても、受けた時点の判定で自動化へ渡す。
+  const automationAccepted = lineAccountId && payload.sourceEventId ? await automationAcceptsEvent(db, lineAccountId) : undefined;
   let outgoingWebhookLineAccountId = lineAccountId;
   if (outgoingWebhookLineAccountId === undefined && payload.friendId) {
     const friend = await db
@@ -204,6 +207,7 @@ export async function fireEvent(
       eventData: enrichedPayload.eventData,
       ...(eventType === 'friend_add' && enrichedPayload.occurredAt ? { followedAt: enrichedPayload.occurredAt } : {}),
       lineAccessToken,
+      accepted: automationAccepted,
     }, { emitEvent: fireEvent }));
   }
 

@@ -14,7 +14,7 @@ describe('業種ダッシュボード（XBkC2）', () => {
     expect(STYLE_CONFIG.salon.title).toBe('ダッシュボード')
     expect(STYLE_CONFIG.consult.title).toBe('ダッシュボード')
     expect(STYLE_CONFIG.lesson.title).toBe('ダッシュボード')
-    expect(Object.values(STYLE_CONFIG.restaurant.tabs)).toEqual(['席', '予約', 'お客さま', '分析'])
+    expect(Object.values(STYLE_CONFIG.restaurant.tabs)).toEqual(['席', '予約', '予約済みのお客さま', '分析'])
     expect(Object.values(STYLE_CONFIG.salon.tabs)).toEqual(['台帳', '予約', 'お客さま', '分析'])
     expect(Object.values(STYLE_CONFIG.consult.tabs)).toEqual(['面談', '結果待ち', '相談者', '分析'])
     expect(Object.values(STYLE_CONFIG.lesson.tabs)).toEqual(['クラス', '会員', '体験', '分析'])

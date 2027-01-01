@@ -684,7 +684,7 @@ test('道具の段の下端と表の上端のすき間は決まりの間隔を�
     await page.close()
 
     if (process.env.V8_GUARD_BASE) {
-      for (const route of ['/auto-replies/runs', '/friend-add-settings/runs', '/restaurant-test/reservations?view=list']) {
+      for (const route of ['/auto-replies/runs', '/inflow-links/common/runs', '/restaurant-test/reservations?view=list']) {
         for (const width of [1024, 1152, 1440]) {
           let pending
           const livePage = await openPage(browser, {

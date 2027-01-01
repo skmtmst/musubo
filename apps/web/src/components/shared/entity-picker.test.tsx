@@ -193,8 +193,8 @@ describe('まとめて選ぶ窓', () => {
     fireEvent.click(within(dialog).getByRole('checkbox', { name: '来店アンケート' }))
     fireEvent.click(within(dialog).getByRole('button', { name: '選択する（2件）' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(screen.getByText('来店アンケート')).toBeTruthy()
-    expect(screen.getByText('分類なし')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: '来店アンケートを外す' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: '分類なしを外す' })).toBeTruthy()
   })
 })
 

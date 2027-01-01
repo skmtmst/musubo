@@ -64,11 +64,11 @@ describe('MJoJR メニュー管理', () => {
     expect(await screen.findByText('メニューの内容と価格を確認できます。')).toBeTruthy()
     expect(screen.queryByText(/「…」から変更・停止・再開・削除ができます/)).toBeNull()
   })
-  it('数5・一覧が出て、アーカイブだけ再開が出る（「…」の決まりは題の？へ）', async () => {
+  it('数4・一覧が出て、アーカイブだけ再開が出る（「…」の決まりは題の？へ）', async () => {
     render(<MenuPage />)
     await screen.findByText('メニュー一覧')
     const board = document.querySelector('[data-design-node="MJoJR"]')!
-    for (const label of ['全メニュー', 'コース', '単品', '開始待ち', 'アレルギー登録']) expect(board.textContent).toContain(label)
+    for (const label of ['全メニュー', 'コース', '単品', '開始待ち']) expect(board.textContent).toContain(label)
     expect(board.textContent).not.toContain('要承認')
     expect(board.textContent).not.toContain('「…」の中身')
     fireEvent.click(screen.getByRole('button', { name: 'メニュー一覧の説明' }))
@@ -445,17 +445,12 @@ describe('mauOC コースの編集ページ', () => {
     expect(screen.getByText('¥2,500')).toBeTruthy()
   })
 
-  it('R11: 帯は4枚まで、5つ目のアレルギー登録は帯の下の1行', async () => {
+  it('R11: 数の帯は4枚だけで、下に件数だけの帯を足さない', async () => {
     render(<MenuPage />)
     await screen.findByText('メニュー一覧')
     const strip = document.querySelector('[data-kpi-strip]')!
     expect(Array.from(strip.querySelectorAll('[data-kpi-label]')).map((n) => n.getAttribute('title'))).toEqual(['全メニュー', 'コース', '単品', '開始待ち'])
-    // 5つ目は帯の外の共通案内帯に項目名と値を残す。
-    const line = strip.nextElementSibling!
-    expect(line.getAttribute('data-design-part')).toBe('notice')
-    expect(line.getAttribute('data-tone')).toBe('info')
-    expect(line.textContent).toContain('アレルギー登録')
-    expect(line.textContent).toContain('2件')
+    expect(screen.queryByText(/アレルギー登録/)).toBeNull()
   })
 })
 
@@ -625,11 +620,12 @@ it('はじめの設定の手順待ちは必須が空でも保存を許可しな�
   expect(document.querySelector('[data-missing-input]')).toBeNull()
 })
 
-it.each([0,1])('アレルギー登録%d件を件数に応じて案内する',async count=>{
+it.each([0,1])('アレルギーの登録が%d件でも、何をすればよいか分からない件数の帯を出さない',async count=>{
  const data=snapshotOf()
  data.menuItems=data.menuItems.map((item,index)=>({...item,allergens_json:index<count?'["卵"]':'[]'}))
  fixture.snapshot.mockResolvedValue({data})
  render(<MenuPage/>)
- expect(await screen.findByText(count?'アレルギー登録 1件':'アレルギーを登録したメニューはまだありません')).toBeTruthy()
+ await screen.findByText('メニュー一覧')
+ expect(screen.queryByText(/アレルギー登録|アレルギーを登録した/)).toBeNull()
  expect(screen.queryByText(/注意品目あり/)).toBeNull()
 })

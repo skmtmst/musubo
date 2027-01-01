@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, HTMLAttributes, ReactNode } from 'react'
 import { TagColorDot } from './tag-pill'
 import { bookingStateLabels, type BookingState } from './booking-state'
@@ -43,10 +44,10 @@ export function BookingCategory({ name, color }: { name: string; color?: string 
 
 const sourceNames: Record<string, string> = { line: 'LINE', liff: 'LINE', restaurant_board: 'レストランボード', tabelog: '食べログ', hotpepper: 'ホットペッパー', ikyu: '一休', phone: '電話', manual: '電話', other: 'その他', walk_in: 'ウォークイン', counter: '店頭', operator: '手入力', import: '取り込み' }
 const sourceColors: Record<string, string> = { phone: 'var(--color-status-info)', manual: 'var(--color-status-info)', line: 'var(--color-accent-deep)', liff: 'var(--color-accent-deep)', restaurant_board: 'var(--color-accent-deep)', tabelog: 'var(--color-danger)', hotpepper: 'var(--color-danger)', ikyu: 'var(--color-danger)' }
-export function ReservationSource({ value, entryPoint, note, label }: { value: string; entryPoint?: string | null; note?: string | null; label?: string }) {
+export function ReservationSource({ value, entryPoint, note, label, size }: { size?: 'body'; value: string; entryPoint?: string | null; note?: string | null; label?: string }) {
   const isOtherEntry = entryPoint === 'other' || value === 'other'
   const name = label ?? (isOtherEntry ? 'その他' : value === 'manual' && note?.startsWith('ウォークイン') ? 'ウォークイン' : sourceNames[value] ?? value)
-  return <span data-source={value} data-entry-point={entryPoint || undefined}><BookingCategory name={name} color={isOtherEntry ? undefined : sourceColors[value]} /></span>
+  return <span className={size === 'body' ? styles.source : undefined} data-source={value} data-entry-point={entryPoint || undefined}><BookingCategory name={name} color={isOtherEntry ? undefined : sourceColors[value]} /></span>
 }
 
 export function BookingSourceLegend({ sources }: { sources: string[] }) {
@@ -62,7 +63,19 @@ export function BookingSummary({ time, children }: { time: string; children: Rea
 }
 
 export function BookingGap({ minutes, style }: { minutes: number; style?: CSSProperties }) {
-  return <span className={styles.gap} style={style} aria-label={`次の予約まで空き${minutes}分`}>{minutes}分</span>
+  const ref = useRef<HTMLSpanElement>(null)
+  const [fits, setFits] = useState(false)
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return
+    const measure = () => setFits((element.firstElementChild?.getBoundingClientRect().width ?? 0) + 8 <= element.clientWidth)
+    measure()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(element)
+    void document.fonts?.ready.then(measure)
+    return () => observer?.disconnect()
+  }, [minutes])
+  return <span ref={ref} className={styles.gap} style={style} aria-label={`次の予約まで空き${minutes}分`}><span style={{ visibility: fits ? 'visible' : 'hidden' }}>{minutes}分</span></span>
 }
 
 /** decorative は、同じ盤の別の段にも線の続きを描く時に使う（読み上げと目印は本体の1本だけ）。 */

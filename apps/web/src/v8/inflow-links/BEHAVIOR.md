@@ -1,4 +1,4 @@
-> 文書：友だち追加URLの一覧（V8）の動き｜区分：今の説明｜最終確認：2026-12-23（日本時間）
+> 文書：友だち追加URLの一覧（V8）の動き｜区分：今の説明｜最終確認：2027-01-01（日本時間）
 
 # 友だち追加URLの一覧（V8）の動き
 
@@ -12,8 +12,8 @@
 
 ## 呼ぶ口（今の一覧と同じ）
 - 行：`GET /api/entry-routes?account_id=`・`api.entryRouteGenres.list()`・`GET /api/analytics/ref-summary?lineAccountId=`・`api.trackedLinks.list()`
-- 補助（行を待たせない）：`api.pools.list`（multi_store_hierarchy が有効のときだけ）・`api.pools.listAccounts`・`api.scenarios.list`・`api.messageTemplates.list`・`api.tags.list`（切られている機能は呼ばない）
-- 数の帯の4枚目：`api.adPlatforms.list(accountId)`（有効なものの数と名前）
+- 補助（行を待たせない）：`api.pools.list`（multi_store_hierarchy が有効のときだけ）・`api.pools.listAccounts`・`api.scenarios.list`・`api.templates.list`（未登録の流入を登録する窓の候補。行に出す名前は経路の `introTemplateName`）・`api.tags.list`（切られている機能は呼ばない）
+- 数の帯の4枚目：`api.adPlatforms.list(accountId)`（有効なものの数と名前）。アカウントを替えた時だけ空に戻して読み直す。一覧の読み直しでは消さず、前のアカウントの遅い返事は捨てる
 - 役割：`本人情報の共通読取（useStaffRole / loadStaffIdentity）`（`useStaffRole`）。owner／admin 以外は閲覧のみ。ただし「流入」（`/inflow-links`）を任された staff は、経路の作る・編集・止める／再開ができる（口の `requireEntryRouteManagement` と同じ。監査 WEB034）。フォルダの追加・名前の変更・完全削除は owner／admin だけ
 - 受付の停止・再開（行の「…」）・まとめて操作：`api.entryRoutes.update(id, { isActive })`／`{ genre }`。どれも読んだ時の版（`expectedUpdatedAt`）を添える。ほかの人が先に変えていたら、止める確認は窓の中の帯、再開は知らせの［最新を読み込む］、まとめて操作は結果の行で伝え、上書きしない
 - 未登録 ref の登録：`register-route-dialog.tsx`（`api.entryRoutes.create`）。登録ずみの経路を変える「編集する」は詳細（`/inflow-links/detail?id=`）へ移る。編集の窓は無い
@@ -39,6 +39,10 @@
 - フォルダの名前の変更は、選んだフォルダの行の「…」から
 - QR の小窓は、題「〇〇 の QR コード」→ QR → URL とコピー → 注 → 「印刷用 PDF」「PNG を保存」（停止中も QR・コピー・ダウンロードを残し「停止中」と出す）
 
+## 共通の行と「届くもの」
+- いちばん上に「共通（どこから追加しても）」を1行出す。消せず、フォルダに入らず、まとめて選べない。検索・絞り込み・件数には数えない。開くと `/inflow-links/common`
+- 「届くもの」は、共通・決まりの後に入口のタグ・メッセージ・シナリオ・クーポンを並べる。決まりを読めない時は共通の中身を言い切らない。決まりの読み方は [友だち追加URLの決まり](../friend-add/BEHAVIOR.md)
+
 # 友だち追加URLの詳細（V8・detail.tsx・板 Q5le3）
 
 入口：`app/inflow-links/detail/page.tsx`（`src/v8/inflow-links/detail.tsx` に固定）。`/inflow-links/edit?id=` はここへ移すだけ。
@@ -52,12 +56,14 @@
 - 経路：`api.entryRoutes.get(id)`。補助：`list()`（別リンクの候補）・`api.entryRouteGenres.list()`（フォルダ）
 - 数：`api.entryRoutes.funnel(id)`。友だち：`GET /api/analytics/ref/:refCode`。注文の合計：`api.entryRoutes.orderSummary(refCode)`、明細は `ref-orders.tsx`
 - 選ぶ欄の候補は経路のアカウントの物だけ（`api.tags.list`・`api.scenarios.list`・`api.templates.list`）。`api.pools.list` は multi_store_hierarchy が有効のときだけ
+- 「最初のメッセージ」の候補は、公開ずみで質問でないテンプレートだけ。選んでいる物が候補に無い時は `introTemplateName` の名前で出し、選んだまま残す。保存先も同じ条件で断り、`introTemplateId` の欄に理由を出す
 - それぞれ別に読み、失敗した所だけ「—」と読み直しを出す。0 とは出さない。別の経路へ移ったあとに届いた答えは捨てる
 
 ## 設定（`detail-form.tsx`）
-- 基本（名前・フォルダ・URLの末尾・LINEアカウント・追加先グループ）／友だちになったら（タグ・メッセージ・シナリオ・お店のシナリオも動かすか）／クーポン。LINEアカウントは変えられない。追加先はグループがあるときだけ出す
+- 基本（名前・フォルダ・URLの末尾・LINEアカウント・追加先グループ）／この入口から来た人に届くもの（タグ・メッセージ・シナリオ・共通のあいさつとシナリオも届けるか・届く順の文・詳しい決まり）／クーポン。LINEアカウントは変えられない。追加先はグループがあるときだけ出す
 - 渡すクーポンの欄（作る・編集・登録の窓で共通）は、公開中で使える期間内のこの店のクーポンだけを候補にする。読み込み中・読み込めない（［クーポンをもう一度読み込む］）・候補が0件を分けて出す。選んでいたクーポンが選べなくなった時は空に見せず、その名前と「停止中です」「公開されていません」「使える期間が終わっています」「まだ使える期間の前です」を赤い欄で出し、選んでいた値は消さない
-- 保存は1回で全部（`api.entryRoutes.update`）。`urlSlug` は変えた時だけ送り、開いた版を `expectedUpdatedAt` で添える
+- 詳しい決まりは入口の設定と別に保存する。決まりを保存した後で入口の保存だけ失敗した時は、残った方を伝えて入力を残し、入口の保存だけをやり直せる
+- 入口の設定の保存は1回で全部（`api.entryRoutes.update`）。`urlSlug` は変えた時だけ送り、開いた版を `expectedUpdatedAt` で添える
 - 末尾は半角の英数字・`-`・`_`。書いている間に `slugAvailability` で確かめ、使用中なら欄に「この末尾はほかで使われています」。空いたと分かれば消す。確かめられなくても保存は止めず、最後は保存の `slug_taken` で判定する
 - 失敗したら入力を残し、理由を欄か保存の上に出す。ほかの人が先に保存していたら（`VERSION_CONFLICT`）比べる・読み込むの帯を出し、読み込むまで保存できない
 - 「…」で受付だけを変えた時は、書きかけを残したまま新しい版を使う。その応答に設定の違いが混ざっていたら古い版のままにして、保存で競合にする。書きかけが無ければ、違いも欄へそのまま出す

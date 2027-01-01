@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // @vitest-environment happy-dom
 /*
- * V8 友だち追加時の配信の実行結果（src/v8・）の動きの試験。BEHAVIOR.md の主な動きを守る。
+ * V8 友だち追加URLの決まりの実行結果（src/v8・）の動きの試験。BEHAVIOR.md の主な動きを守る。
  * 結果・行ったことの言葉／札で絞ると URL が変わる／失敗の帯で今のページの失敗を順にもう一度実行する／
  * 閲覧のみには変える操作を出さない／顧客名が隠された記録はトークへ進ませない。
  */
@@ -17,7 +17,7 @@ vi.hoisted(() => {
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }))
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: nav.push, replace: nav.replace, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
-  usePathname: () => '/friend-add-settings/runs',
+  usePathname: () => '/inflow-links/common/runs',
   useSearchParams: () => new URLSearchParams(''),
 }))
 

@@ -82,7 +82,8 @@ export async function dispatchWaitlistInvites(env: Env['Bindings'], accountId?: 
       if(table==='rt_seat_waitlist') {
         // 来店フォローが送信中ならフォローだけ。作成待ち・停止中などは下の決まった案内を送る。
         const managed=await db.prepare(`SELECT w.store_id,e.id event_id FROM rt_seat_waitlist w JOIN rt_reservation_events e ON json_extract(e.payload_json,'$.waitlistId')=w.id AND e.request_id=w.notification_retry_key JOIN rt_reservation_event_receipts r ON r.event_id=e.id AND r.consumer_key='followup' WHERE w.id=?`).bind(row.id).first<{store_id:string;event_id:string}>();
-        if(managed&&await isRestaurantFollowupSending(db,managed.store_id,'waitlist_invited')){
+        const standardChosen=await db.prepare("SELECT 1 FROM workflow_steps WHERE scope_id=? AND process_kind='booking_waitlist_template' AND subject_id=? AND step_key='messages'").bind(`line:${row.account_id}`,`rt_seat_waitlist:${row.id}`).first();
+        if(managed&&!standardChosen&&await isRestaurantFollowupSending(db,managed.store_id,'waitlist_invited')){
           const {processRestaurantEvents}=await import('../../services/restaurant-events.js');const {processScenarioSourceJobs}=await import('../scenarios/scenario-source-jobs/index.js');
           await processRestaurantEvents(env,managed.store_id);await processScenarioSourceJobs(env);
           // フォローにまだ送る仕事が残っている間だけ任せる。止まっている間に出来事の処理が済んでいた招待などは、

@@ -1,12 +1,13 @@
 'use client'
 
+import ConfirmDialog from '@/components/shared/confirm-dialog'
+
 import { useDetailPanelUrl } from '@/components/shared/detail-panel'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Button from '@/components/shared/button'
 import ListState from '@/components/shared/list-state'
 import { usePageTitle } from '@/components/shell/page-chrome'
-import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { useAccount } from '@/contexts/account-context'
@@ -547,16 +548,12 @@ export default function NenCampaignsPage() {
       <UnsavedLeaveDialog
         open={leaveTarget !== null}
         subject="入力した紹介文"
-        cancelLabel="書き続ける"
         onConfirm={confirmLeave}
         onCancel={cancelLeave}
       />
-      <ConfirmDialog
+      <UnsavedLeaveDialog
         open={pendingColumnSelect !== null}
-        title="入力した紹介文が保存されていません"
-        description="このまま別のコラムへ移ると、入力した紹介文は消えます。移りますか？"
-        confirmLabel="保存せずに移る"
-        cancelLabel="書き続ける"
+        action="switch" subject="入力した紹介文"
         onConfirm={() => {
           const target = pendingColumnSelect
           setPendingColumnSelect(null)

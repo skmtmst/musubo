@@ -479,7 +479,7 @@ function CredentialsDialogBody({ account, kind, inFlightSaves, onClose, onSaved 
   }
   const dirty = secret !== ''
   const guard = useUnsavedGuard({ dirty: dirty || busy, busy, onDiscard: close })
-  const requestClose = () => guard.guarded(() => { if (!dirty) close() })
+  const requestClose = () => guard.guarded(() => { if (!dirty) close() }, 'close')
 
   const save = async (stepUpToken?: string) => {
     const lockKey = `${account.id}:${kind}`
@@ -544,7 +544,7 @@ function CredentialsDialogBody({ account, kind, inFlightSaves, onClose, onSaved 
         <ErrorLine message={error} />
       </Frame>
       {stepUp && <StepUpPrompt request={stepUp} onDone={() => setStepUp(null)} onClose={() => setStepUp(null)} />}
-      <OverlayDepthContext.Provider value={depth + 1}><UnsavedLeaveDialog open={guard.leaveTarget !== null} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} busy={busy} /></OverlayDepthContext.Provider>
+      <OverlayDepthContext.Provider value={depth + 1}><UnsavedLeaveDialog action={guard.leaveTarget?.kind === 'action' ? guard.leaveTarget.intent : undefined} open={guard.leaveTarget !== null} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} busy={busy} /></OverlayDepthContext.Provider>
     </></SaveErrorScope>
   )
 }
@@ -601,7 +601,7 @@ function EditDialogBody({ account, canEditTimezone, inFlightSaves, onClose, onSa
 
 
   const close = () => {
-    guard.guarded(() => { if (!dirty) onClose() })
+    guard.guarded(() => { if (!dirty) onClose() }, 'close')
   }
 
   /* 保存で落ちた欄は、その欄の真下に理由を出して移る。 */
@@ -757,7 +757,7 @@ function EditDialogBody({ account, canEditTimezone, inFlightSaves, onClose, onSa
         <ErrorLine message={error} />
       </Frame>
       {stepUp && <StepUpPrompt request={stepUp} onDone={() => setStepUp(null)} onClose={() => setStepUp(null)} />}
-      <OverlayDepthContext.Provider value={depth + 1}><UnsavedLeaveDialog open={guard.leaveTarget !== null} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} busy={busy} /></OverlayDepthContext.Provider>
+      <OverlayDepthContext.Provider value={depth + 1}><UnsavedLeaveDialog action={guard.leaveTarget?.kind === 'action' ? guard.leaveTarget.intent : undefined} open={guard.leaveTarget !== null} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} busy={busy} /></OverlayDepthContext.Provider>
     </></SaveErrorScope>
   )
 }

@@ -1,12 +1,12 @@
 > 文書：friend-add-publish のコード案内｜区分：今の説明｜最終確認：2026-10-20（日本時間）
 
-# 友だち追加時の配信 作る⑤ 確認・完了（V8）の動き：コードの入口
+# 友だち追加URLの決まり 作る⑤ 確認・完了（V8）の動き：コードの入口
 
 現役の読み込み先を探す案内です。URL・保存・権限・失敗時の条件は下の動きの説明と要件を読み、ここへ複製しません。
 
 ## URLから本体へ
 
-- `/friend-add-settings/publish` → [app/friend-add-settings/publish/page.tsx](../../app/friend-add-settings/publish/page.tsx)
+- `/inflow-links/common/publish` → [app/inflow-links/common/publish/page.tsx](../../app/inflow-links/common/publish/page.tsx)
 
 本体：[publish.tsx](publish.tsx)
 

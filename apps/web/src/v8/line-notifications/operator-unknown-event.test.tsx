@@ -4,8 +4,6 @@ import React, { act } from 'react'
 import { fireEvent } from '@testing-library/react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { OPERATOR_EVENT_OPTIONS } from '@/v8/line-notifications/operator-event-options'
-import { EVENT_OPTIONS, eventPlaceLabel } from './operator-words'
 import OperatorEditV8 from './operator-edit'
 import { pickEntities } from '@/components/shared/entity-picker-test-helpers'
 // @vitest-environment happy-dom
@@ -35,11 +33,11 @@ vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => undefined
 
 const recipients = {
   items: [
-    { id: 'a', name: '見本 18', lineLinked: true, emailVerified: false, channels: { line: true, email: false, dashboard: true }, canReceive: true },
-    { id: 'b', name: '見本 139', lineLinked: false, emailVerified: false, channels: { line: false, email: false, dashboard: true }, canReceive: true },
-    { id: 'c', name: '見本 118', lineLinked: true, emailVerified: false, channels: { line: true, email: false, dashboard: true }, canReceive: true },
+    { id: 'a', name: '見本 18', lineLinked: true, emailVerified: true, emailUnavailableReason: null, channels: { line: false, email: true, dashboard: true }, canReceive: true },
+    { id: 'b', name: '見本 139', lineLinked: false, emailVerified: false, emailUnavailableReason: 'メールが無いため届きません', channels: { line: false, email: false, dashboard: true }, canReceive: true },
+    { id: 'c', name: '見本 118', lineLinked: true, emailVerified: true, emailUnavailableReason: null, channels: { line: false, email: true, dashboard: true }, canReceive: true },
   ],
-  summary: { staff: 3, canReceive: 3, line: 2, email: 0, dashboard: 3, unavailable: 0 },
+  summary: { staff: 3, canReceive: 3, line: 0, email: 2, dashboard: 3, unavailable: 0 },
 }
 const rule = {
   id: 'rule-9', name: '新しい予約が入りました', eventType: 'booking_created', version: 3,
@@ -90,10 +88,10 @@ async function render() {
 }
 
 describe('未対応の通知の種類', () => {
-  test.each(['toString', 'constructor', '__proto__'])('%s でも管理画面への案内を表示する', async (eventType) => {
+  test.each(['toString', 'constructor', '__proto__'])('%s でもメールの標準の文を見本に出す', async (eventType) => {
     rule.eventType = eventType
     await render()
-    expect(host?.textContent).toContain('管理画面で見る ›')
+    expect(host?.textContent).toContain('管理画面で内容を確認してください。')
     expect(host?.textContent).toContain('新しい予約が入りました')
   })
 })

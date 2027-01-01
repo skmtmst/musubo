@@ -70,11 +70,10 @@ export function AddGrid({ onAdd, hide, note }: { onAdd: (make: (count: number) =
           <p className={styles.addGroupTitle}>{group.title}</p>
           <div className={styles.addCards} data-writing={group.title === '書いてもらう' || undefined}>
             {group.cards.filter((card) => !hide?.has(card.key)).map((card) => (
-              <button key={card.key} type="button" className={styles.addCard} data-fresh={card.fresh || undefined} onClick={() => onAdd(card.make)}>
+              <button key={card.key} type="button" className={styles.addCard} onClick={() => onAdd(card.make)}>
                 <span className={styles.addCardTop}>
                   {ADD_CARD_ICONS[card.key] ?? <Plus size={16} aria-hidden="true" />}
                   <span className={styles.addCardLabel}>{card.label}</span>
-                  {card.fresh ? <span className={styles.newBadge}>新</span> : null}
                 </span>
                 <span className={styles.addCardHint} title={card.hint}>{card.hint}</span>
               </button>

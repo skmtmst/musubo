@@ -1,10 +1,11 @@
 import {noticeQueueJoinSql,noteNoticeQueueScopes,noticeQueueOrderSql} from './notice-queue-cursor.js';
 import { BookingLineDeliveryIncomplete, BookingLineNotSent, bookingLinePlan, deliverBookingLine } from '../features/booking/booking-line-delivery/index.js';
-import { LineApiError } from '@line-crm/line-sdk';
+import { LineApiError, type Message } from '@line-crm/line-sdk';
 import { parseRetryAfter } from '../lib/external-call/policy.js';
-import { reservationInstant } from '@line-crm/shared';
+import { buildRestaurantConfirmationCard, reservationInstant } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { sendAutomaticBookingLine } from '../features/booking/booking-automatic-line/index.js';
+import { restaurantVisitDate, restaurantVisitTime } from './restaurant-followup-card-values.js';
 import { restaurantFollowupSendingGuard } from './restaurant-followup-enabled.js';
 import { activeTenantLineAccountSql, isOperationCapabilityStopped, workflowJson } from '@line-crm/db';
 import { featureJobCanRun } from './feature-enforcement.js';
@@ -14,6 +15,8 @@ import type { Env } from '../worker-env.js';
 interface ConfirmationSnapshot {
   kind: 'restaurant_confirmation'; route: 'standard' | 'followup';
   storeId: string; reservationId: string; version: number; startsAt: string; guestCount: number; to: string; text: string;
+  /** 送るカード。カードにする前に作られた記録には無く、その時は文字のまま送る。 */
+  messages?: Message[];
 }
 const operationId = (reservationId: string, version: number) => `restaurant-confirmation:${reservationId}:${version}`;
 // 受領が完了しても、送れる仕事が一つも残らなければ「送信中」の札だけでは任せない。
@@ -70,7 +73,7 @@ export function formatRestaurantCancellationNotice(input: {
 /** 全検査を通ってから確定と同じ取引に積むSQLを組み立てる。 */
 export async function prepareRestaurantConfirmation(db: D1Database, input: {
   accountId: string; storeId: string; storeName: string; timezone: string;
-  reservationId: string; version: number; startsAt: string; guestCount: number; to: string;
+  reservationId: string; version: number; startsAt: string; guestCount: number; to: string; courseName?: string | null;
 }, context?: Awaited<ReturnType<typeof readRestaurantConfirmationContext>>): Promise<D1PreparedStatement> {
   const {account,sending}=context??await readRestaurantConfirmationContext(db,input);
   if (!account?.liff_id) throw new Error('restaurant_confirmation_liff_unavailable');
@@ -83,9 +86,13 @@ export async function prepareRestaurantConfirmation(db: D1Database, input: {
   if (!link) throw new Error('restaurant_confirmation_link_unavailable');
   const url = `https://liff.line.me/${encodeURIComponent(account.liff_id)}/?${new URLSearchParams({ page: 'restaurant', token: link.token, view: 'mine' })}`;
   const summary = formatRestaurantReservationSummary(input);
+  const startsAt = reservationInstant(input.startsAt);
+  const card = buildRestaurantConfirmationCard({ storeName: input.storeName, guests: `${input.guestCount}名さま`, courseName: input.courseName ?? null, bookingUrl: url,
+    datetime: `${restaurantVisitDate(startsAt, input.timezone)}${restaurantVisitTime(startsAt, input.timezone)}から` });
   const snapshot: ConfirmationSnapshot = { kind: 'restaurant_confirmation', route: 'standard',
     storeId: input.storeId, reservationId: input.reservationId, version: input.version, startsAt: input.startsAt, guestCount: input.guestCount, to: input.to,
-    text: `ご予約を承りました。\n${summary}\n変更・取り消しはこちら\n${url}` };
+    text: `ご予約を承りました。\n${summary}\n変更・取り消しはこちら\n${url}`,
+    messages: [{ type: 'flex', altText: card.altText, contents: card.contents }] };
   const plan = await bookingLinePlan({ accountId: input.accountId, operationId: operationId(input.reservationId, input.version), snapshot, maxAttempts: 4 });
   const now = Date.now();
   // changes()は直前の確定CAS。送信中かの選択もその同じ取引で固定し、後日の承認で2通にしない。
@@ -189,7 +196,7 @@ export async function processRestaurantConfirmationDeliveries(env: Env['Bindings
           && await featureJobCanRun(db, { accountId, featureId: 'restaurant_test', job: '予約確定の確認' }),
         send: async (_signal, snapshot, key) => {
           try {
-            if (!await sendAutomaticBookingLine(env, { accountId, to: snapshot.to, text: snapshot.text, retryKey: key, featureId: 'restaurant_test' }, () => isCurrent(snapshot))) throw new BookingLineNotSent();
+            if (!await sendAutomaticBookingLine(env, { accountId, to: snapshot.to, text: snapshot.text, messages: snapshot.messages, retryKey: key, featureId: 'restaurant_test' }, () => isCurrent(snapshot))) throw new BookingLineNotSent();
           } catch (error) {
             // HarnessのHTTP拒否をネットワーク不明と混同しない。本文は引き継がない。
             const rejected = error as {status?: unknown;retryAfter?: unknown} | null;

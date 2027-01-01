@@ -49,6 +49,7 @@ import { useBookingMediaStoreSelection } from './use-store-selection'
 import { channelStatus, MailForwardDialog, MEDIA_ORDER, type IntakeAddressState, type RestaurantChannel } from '@/v8/restaurant/inventory/public/channels/index'
 import { formatAt } from '@/v8/restaurant/inventory/public/format/index'
 import { Status } from '@/v8/restaurant/booking-kit/public/shell/index'
+import MailUnavailableNotice from '@/v8/line-notifications/public/mail-unavailable-notice/index'
 
 /*
  * ★V8 予約サイト・グルメ媒体（提案 E-4 `aSmph`。設定の中の1画面）。
@@ -156,6 +157,14 @@ export function recipientText(settings: Pick<NoticeSettings, 'recipientMode' | '
     return names.length > 0 ? `${names.join('・')}（${formatNumber(names.length)} 人）` : `選んだスタッフ（${formatNumber(settings.membershipIds.length)} 人）`
   }
   return '当日の責任者（いなければ店長）'
+}
+
+/** 知らせる相手になり得る人。当日の責任者は日によって変わるので、この店の全員から見る。 */
+function noticeMembers(settings: Pick<NoticeSettings, 'recipientMode' | 'membershipIds'> | null, members: RestaurantMembership[]): RestaurantMembership[] {
+  if (!settings) return []
+  if (settings.recipientMode === 'manager') return members.filter((m) => m.role === 'store_manager')
+  if (settings.recipientMode === 'selected') return members.filter((m) => settings.membershipIds.includes(m.id))
+  return members
 }
 
 function sameNotice(a: NoticeSettings, b: NoticeSettings): boolean {
@@ -619,7 +628,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   const storeLeaveDialog = (<UnsavedLeaveDialog
         open={pendingStoreId !== null}
         subject="予約サイト・グルメ媒体の変更"
-        description="店舗を切り替えると、保存していない変更が消えます。"
+        action="switch"
         busy={saving}
         onCancel={() => setPendingStoreId(null)}
         onConfirm={() => { if (pendingStoreId) setStoreId(pendingStoreId); setPendingStoreId(null) }}
@@ -892,13 +901,13 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
               </span>
             </div>
             <div className={styles.switchRow}>
-              {/* オフにすると LINE の知らせだけ止める（管理画面の「もう開けてよい」は残る）。閲覧のみは札。 */}
+              {/* オフにするとメールの知らせだけ止める（管理画面の「もう開けてよい」は残る）。閲覧のみは札。 */}
               {canManage && notice ? (
                 <SaveErrorField names={["notifyReopen","notice.notifyReopen","notify_reopen","notice.notify_reopen"]}><Toggle checked={notice.notifyReopen} label="キャンセルで席が空いたら、また開けてよいと知らせる" onChange={(next) => setNotice({ ...notice, notifyReopen: next })} /></SaveErrorField>
               ) : <StatusBadge tone={notice?.notifyReopen === false ? 'neutral' : 'success'}>{notice?.notifyReopen === false ? 'オフ' : 'オン'}</StatusBadge>}
               <span className={styles.switchText}>
                 <span className={styles.switchTitle}>キャンセルで席が空いたら、また開けてよいと知らせる</span>
-                {notice?.notifyReopen === false ? <span className={styles.switchSub}>LINE では知らせません。管理画面の一覧には出ます</span> : null}
+                {notice?.notifyReopen === false ? <span className={styles.switchSub}>メールでは知らせません。管理画面の一覧には出ます</span> : null}
               </span>
             </div>
             <div className={styles.targetRow}>
@@ -918,8 +927,9 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                   {recipientText(notice ?? { recipientMode: 'responsible', membershipIds: [] }, members)}
                 </span>
               )}
-              <span className={styles.cardText}>管理画面とスタッフの LINE に届きます</span>
+              <span className={styles.cardText}>管理画面とスタッフのメールに届きます</span>
             </div>
+            <MailUnavailableNotice people={noticeMembers(notice, members).map((m) => ({ name: m.staff_name, emailUnavailableReason: m.emailUnavailableReason }))} />
           </section>
         </div>
       </SettingsPage>
@@ -966,7 +976,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
       <Dialog
         open={picking !== null}
         title="知らせる相手"
-        description="キャンセルで席が空いたときの「もう開けてよい」を、誰の LINE に知らせるかを選びます。保存は画面の下の［保存する］で行います。"
+        description="キャンセルで席が空いたときの「もう開けてよい」を、誰にメールで知らせるかを選びます。管理画面の一覧には必ず出ます。保存は画面の下の［保存する］で行います。"
         confirmLabel="決める"
         onConfirm={() => {
           if (!picking || !notice) return
@@ -991,7 +1001,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                       key={m.id}
                       checked={picking.membershipIds.includes(m.id)}
                       onCheckedChange={(on) => setPicking({ ...picking, membershipIds: on ? [...picking.membershipIds, m.id] : picking.membershipIds.filter((id) => id !== m.id) })}
-                      description={m.line_uid ? undefined : 'LINE とつないでいません（管理画面で確かめます）'}
+                      description={m.emailUnavailableReason ? `${m.emailUnavailableReason}（管理画面には出ます）` : undefined}
                     >
                       {m.staff_name}
                     </Checkbox></SaveErrorField>

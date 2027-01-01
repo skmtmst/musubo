@@ -8,7 +8,7 @@ import { testRestaurantFollowupEngine } from './restaurant-followup-test-send.js
 import { startRestaurantFollowupEngine } from './restaurant-followup-engine-start.js';
 import { readRestaurantFollowupEngineStates } from './restaurant-followup-engine-state.js';
 import { stopOperationCapabilities,restoreOperationIncident } from '@line-crm/db';
-vi.mock('./feature-enforcement.js',()=>({featureJobCanRun:vi.fn(async()=>true)}));
+vi.mock('./feature-enforcement.js',async importOriginal=>({...await importOriginal<typeof import('./feature-enforcement.js')>(),featureJobCanRun:vi.fn(async()=>true)}));
 let t:SqliteD1;
 beforeEach(()=>{t=createTestD1({foreignKeys:true});t.raw.exec(`
  INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('a','c','店','token','secret');

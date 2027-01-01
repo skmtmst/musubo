@@ -1230,7 +1230,7 @@ function StoreDevicePassesInner() {
                                   </div>
                                   <div className={styles.passMetaRow}>
                                     <span className={`${styles.passRemaining} ${styles.passRemainingMuted}`}>
-                                      {`残り ${formatNumber(pass.remaining)} 回`}
+                                      {pass.unusableReason === 'revoked' ? `残り 0 回（失効前は ${formatNumber(pass.remaining)} 回）` : `残り ${formatNumber(pass.remaining)} 回`}
                                     </span>
                                     <span className={styles.tabular}>
                                       {`有効期限：${formatPassDay(pass.expires_at)} まで`}

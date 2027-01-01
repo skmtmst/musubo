@@ -101,12 +101,23 @@
   font-weight: 700;
 }
 
-/* 届き方の見本（LINE のトークの地に吹き出し）。 */
-.previewBack {
-  display: flex;
-  padding: var(--tpl-hb2-op-preview-pad);
-  border-radius: var(--tpl-hb2-op-control-radius);
-  background: var(--tpl-hb2-op-preview-bg);
+/* 届くメールの見本（件名と本文）。 */
+.mailSubject {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  font-weight: 700;
+  line-height: var(--tpl-hb2-op-note-lh);
+  overflow-wrap: anywhere;
+}
+
+.mailBody {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-hb2-op-note-lh);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 .wideButton {

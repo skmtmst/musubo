@@ -125,7 +125,7 @@ export default function DuplicatesListV8() {
       actionsPresentation="buttons"
       readOnly={isReadOnly}
       readOnlyNeed="manager"
-      actions={<Button type="button" variant="secondary" onClick={exportVisible} disabled={d.candidates.length === 0} disabledReason={d.candidates.length === 0 ? '書き出す候補がありません' : undefined}>
+      actions={<Button type="button" variant="secondary" onClick={exportVisible} lockedReason={d.candidates.length === 0 ? '書き出す候補がありません' : undefined}>
         <Download size={16} aria-hidden="true" />表示中をCSVで書き出す
       </Button>}
       tabs={<FriendsTabs current="duplicates" />}

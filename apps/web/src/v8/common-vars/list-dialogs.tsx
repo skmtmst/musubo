@@ -375,7 +375,7 @@ function CommonVarDialogs({ activeIndex, activeItem, activeStopped, applyStatus,
                   typedKey={typedKey} onReasonChange={setDeleteReason} onTypedKeyChange={setTypedKey} error={deleteError} />
 
                 <Disclosure title="確認した範囲" size="compact"><p className={styles.dialogHint}>
-                  {checkedAtText(deleteImpact.checkedAt)} 時点で、テンプレート・一斉配信・シナリオ・リマインダ・自動応答・回答フォーム・オートメーション・友だち追加時・共通アクションの9種類を確認しました。
+                  {checkedAtText(deleteImpact.checkedAt)} 時点で、テンプレート・一斉配信・シナリオ・リマインダ・自動応答・回答フォーム・オートメーション・友だち追加URL・共通アクションの9種類を確認しました。
                 </p></Disclosure>
               </>
             ) : null}

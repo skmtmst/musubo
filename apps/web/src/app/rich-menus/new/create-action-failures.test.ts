@@ -101,7 +101,7 @@ describe('分割したリッチメニューの失敗処理', () => {
     vi.mocked(api.richMenuGroups.get).mockResolvedValue({ success: true, data: latest })
     const state: Parameters<typeof saveMenuDraft>[0] = {
       createDraft: vi.fn(async () => true), group, host: undefined,
-      persistDraft: vi.fn(async () => { throw new ApiError(409, 'API error: 409') }),
+      persistDraft: vi.fn(async () => { throw new ApiError(409, 'API error: 409', 'RICH_MENU_VERSION_CONFLICT') }),
       reloadGroup: vi.fn(async () => {}), saveErrors: { capture: vi.fn(() => false) }, saving: false,
       setCompareOpen: vi.fn(), setConflict: vi.fn(), setConflictLatest: vi.fn(),
       setError: vi.fn(), setNotice: vi.fn(), setSaving: vi.fn(), validateBasics: () => true,

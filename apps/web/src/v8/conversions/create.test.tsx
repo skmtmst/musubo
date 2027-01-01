@@ -120,7 +120,8 @@ describe('V8 成果地点を作る', () => {
     expect(nameInput().getAttribute('aria-invalid')).toBe('true')
     expect(document.activeElement).toBe(nameInput())
     expect(scroll).toHaveBeenCalledWith({ block: 'center' })
-    const error = screen.getByRole('alert')
+    const error = screen.getAllByRole('alert').find(element => element.closest('[data-template-region="content"]'))!
+    expect(screen.getByText(/保存できません。/)).toBeTruthy()
     expect(error.textContent).toBe('成果地点の名前を入力してください')
     expect(nameInput().getAttribute('aria-describedby')?.split(/\s+/)).toContain(error.id)
     expect(error.closest('[data-template-region="content"]')).toBeTruthy()
@@ -142,7 +143,8 @@ describe('V8 成果地点を作る', () => {
     expect(days.getAttribute('aria-invalid')).toBe('true')
     expect(days.closest('details')?.open).toBe(true)
     expect(document.activeElement).toBe(days)
-    expect(screen.getByRole('alert').textContent).toBe('成果を紐づける日数は1〜365日で入力してください')
+    expect(screen.getByText('成果を紐づける日数は1〜365日で入力してください').getAttribute('role')).toBe('alert')
+    expect(screen.getByText(/保存できません。/)).toBeTruthy()
     expect(posted).toHaveLength(0)
   })
 
@@ -277,7 +279,8 @@ describe('V8 成果地点を作る：送る形と確かめ', () => {
     fireEvent.change(screen.getByLabelText('決まった金額'), { target: { value: '-1' } })
     fireEvent.click(screen.getByRole('button', { name: /保存して数えはじめる/ }))
     await flush()
-    expect(screen.getByRole('alert').textContent).toBe('固定で付ける金額は0以上の数値で入力してください')
+    expect(screen.getByText('固定で付ける金額は0以上の数値で入力してください').getAttribute('role')).toBe('alert')
+    expect(screen.getByText(/保存できません。/)).toBeTruthy()
     expect(posted).toHaveLength(0)
   })
 

@@ -37,7 +37,7 @@ export function emptyMessageOf(filters: EmptyFilters): EmptyMessage {
   /*
     **外すべき条件が無いときに「条件を外せ」と言わない。**
     ここでは次にやることを書く。友だちは管理画面からは増やせないので、
-    増やし方（友だち追加URL・友だち追加時の配信）を指す。
+    増やし方（友だち追加URL）を指す。
   */
   return {
     title: 'まだ友だちがいません',

@@ -416,10 +416,9 @@ export function ReviewDraft({ accountId, reviewId, data, go, onPublished }: { ac
               <span className={textLength > 4096 ? styles.countOver : styles.count}>{`${polishFormatNumber(textLength)} / 4,096`}</span>
             </div>
             <p className={styles.muted}>下書きは公開されません。</p>
-            <div className={styles.draftTools}>
-              <span className={styles.spacer} aria-hidden="true" />
-              <Button onClick={() => void save()} lockedReason={lockedReason} disabled={!canEdit || busy !== null || textLength === 0 || textLength > 4096} busy={busy === 'save'}>下書きを保存</Button>
-              <Button variant="primary" lockedReason={lockedReason || publishReason} onClick={() => { if (canOpenConfirm) { setActionError(''); setConfirming(true) } }} disabled={!canOpenConfirm}>返信する</Button>
+            <div className={styles.replyActions}>
+              <Button widthReserve="idle" onClick={() => void save()} lockedReason={lockedReason} disabled={!canEdit || busy !== null || textLength === 0 || textLength > 4096} busy={busy === 'save'}>下書きを保存</Button>
+              <Button widthReserve="idle" variant="primary" lockedReason={lockedReason || publishReason} onClick={() => { if (canOpenConfirm) { setActionError(''); setConfirming(true) } }} disabled={!canOpenConfirm}>返信する</Button>
             </div>
             {saved ? <p className={styles.saved} role="status">{saved}</p> : null}
           </Card>

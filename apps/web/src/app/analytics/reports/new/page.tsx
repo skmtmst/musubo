@@ -623,7 +623,7 @@ function AnalyticsReportFormPage() {
       conflictBusyRef.current = false
     }
   }, [selectedAccountId, editId])
-  // 入力の誤りは欄だけで知らせ、最初の誤りへ移る。通信・保存の失敗は上の帯。
+  // 入力の誤りは欄と保存の共通案内で知らせ、最初の誤りへ移る。通信・保存の失敗は上の帯。
   const [nameError, setNameError] = useState('')
   const [validation, setValidation] = useState<{ field: string; message: string } | null>(null)
   const reportRef = useRef<HTMLDivElement>(null)
@@ -670,6 +670,7 @@ function AnalyticsReportFormPage() {
     if (!name.trim()) {
       return { ok: false, field: 'report-name', error: 'レポートの名前を入力してください' }
     }
+    if (!hasRecipient) return { ok: false, field: 'report-recipients', error: '受け取る人を1人以上選んでください' }
     if (hasInvalidEmail) {
       return { ok: false, field: `report-email-${invalidEmails.findIndex(Boolean)}`, error: 'メールアドレスの形が正しくない宛先があります。該当の行を直すか削除してください。' }
     }
@@ -1161,7 +1162,7 @@ function AnalyticsReportFormPage() {
         <Button href="/analytics">キャンセル</Button>
         {/* 閲覧のみには隠さず灰色＋理由で出す。 */}
         {!editing && <PermissionGatedButton allowed={canManage} variant="secondary" disabled={saving || !canManage || !hasRecipient || hasInvalidEmail} title={submitDisabledReason} onClick={() => { const built = buildReportPayload(options); if (!built.ok) { showValidation(built); return }; if (!selectedAccountId) return; sendOnceScope.current = { accountId: selectedAccountId, generation: scope.current.generation }; setError(''); setSendOnceOpen(true) }}>今すぐ1回だけ送る</PermissionGatedButton>}
-        {<PermissionGatedButton allowed={canManage} variant="primary" disabled={saving || !canManage || !hasRecipient || hasInvalidEmail} title={submitDisabledReason} onClick={() => { if (editing && updateConflict) { setCompareError(''); setCompareOpen(true) } else void submit(false) }} busy={saving} busyLabel={editing ? '保存しています' : '作っています'}><Check size={16} aria-hidden="true" />{editing ? (updateConflict ? '比べてから保存' : '変更を保存する') : 'つくって動かす'}</PermissionGatedButton>}
+        {<PermissionGatedButton allowed={canManage} variant="primary" missingInput={editing && updateConflict ? undefined : { reason: (() => { const result = buildReportPayload(options); return result.ok ? null : result.error })(), onPress: () => { const result = buildReportPayload(options); if (!result.ok) showValidation(result) } }} disabled={saving || !canManage} title={submitDisabledReason} onClick={() => { if (editing && updateConflict) { setCompareError(''); setCompareOpen(true) } else void submit(false) }} busy={saving} busyLabel={editing ? '保存しています' : '作っています'}><Check size={16} aria-hidden="true" />{editing ? (updateConflict ? '比べてから保存' : '変更を保存する') : 'つくって動かす'}</PermissionGatedButton>}
       </>}
       >
       {!canManage && <Notice tone="info" message="運用担当は内容を確認できます。作成はオーナーまたは管理者が行います。" />}
@@ -1201,7 +1202,7 @@ function AnalyticsReportFormPage() {
           <Card variant="form" gap="normal">
             <CardHeader size="stacked" title={<>だれに送りますか <RequiredBadge /></>} />
             {editing && editing.recipients.some((item) => item.kind === 'staff' && item.staffId && !options.recipients.some((person) => person.id === item.staffId)) && <Notice tone="warn" message={`前に選んでいた${editing.recipients.filter((item) => item.kind === 'staff' && item.staffId && !options.recipients.some((person) => person.id === item.staffId)).map((item) => `「${item.label}」`).join('・')}は、いまは受け取れません（利用停止・閲覧範囲外の可能性があります）。このまま保存すると宛先から外れます。`} />}
-            <EntitySelect aria-label="レポートを受け取る人" noun="担当者" values={staffIds} onChange={setStaffIds} readOnly={!canManage} candidatesStatus="ready" options={options.recipients.map((person) => ({ value: person.id, label: person.name, description: `${ROLE_LABEL[person.role]}${person.lineLinked ? ' ／ LINE連携済み' : ''}` }))} />
+            <EntitySelect id="report-recipients" invalid={validation?.field === 'report-recipients'} aria-label="レポートを受け取る人" noun="担当者" values={staffIds} onChange={ids => { setStaffIds(ids); setValidation(null) }} readOnly={!canManage} candidatesStatus="ready" options={options.recipients.map((person) => ({ value: person.id, label: person.name, description: `${ROLE_LABEL[person.role]}${person.lineLinked ? ' ／ LINE連携済み' : ''}` }))} />
             <div className="report-v8-chips">
               {emails.map((email, index) => email.trim() && <span className="report-v8-chip" key={index}><span className="report-v8-chipText" title={email}>{email}（メール）</span>{canManage && <CloseButton className="report-v8-chipRemove" aria-label={`${email}を宛先から外す`} onClick={() => setEmails((current) => current.filter((_, value) => value !== index))} />}</span>)}
               {!hasRecipient && <span className="report-v8-chipEmpty">受け取る人を1人以上選んでください。選ぶまで作れません。</span>}
@@ -1214,7 +1215,7 @@ function AnalyticsReportFormPage() {
             <div className="report-v8-panel" hidden={!recipientsOpen && !hasInvalidEmail}>
               <ul className="report-v8-recipients divide-y divide-hairline" aria-label="レポートを受け取る人">
                 {emails.map((email, index) => <li className="report-v8-recipient" key={index}>
-                  <div className="report-v8-emailRow"><TextField id={`report-email-${index}`} type="email" value={email} onChange={(event) => setEmails((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} placeholder="report@example.com" aria-label={`宛先のメールアドレス ${index + 1}行目`} aria-invalid={invalidEmails[index] ? true : undefined} /><Button size="compact" aria-label={`${index + 1}行目の宛先を削除する`} onClick={() => setEmails((current) => current.filter((_, itemIndex) => itemIndex !== index))}>削除する</Button></div>
+                  <div className="report-v8-emailRow"><TextField id={`report-email-${index}`} type="email" value={email} onChange={(event) => { setValidation(null); setEmails((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item)) }} placeholder="report@example.com" aria-label={`宛先のメールアドレス ${index + 1}行目`} aria-invalid={invalidEmails[index] ? true : undefined} /><Button size="compact" aria-label={`${index + 1}行目の宛先を削除する`} onClick={() => setEmails((current) => current.filter((_, itemIndex) => itemIndex !== index))}>削除する</Button></div>
                   {invalidEmails[index] && <p className="report-v8-fieldError" role="alert">「{invalidEmails[index]}」はメールアドレスの形になっていません。この宛先だけ外れないよう、直すか削除してください。</p>}
                 </li>)}
               </ul>

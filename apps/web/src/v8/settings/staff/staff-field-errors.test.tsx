@@ -255,3 +255,35 @@ it('役割を実際に変えた保存は変更後のstaffを送る', async () =>
     expect(fixture.updateStaff.mock.calls[0][1].role).toBe('staff');
   } finally {state.members[0]=member({});}
 });
+
+it('未確認の人は同じ値のまま送り直せて、読み直し後にも成功の案内が残る', async () => {
+  const original = state.members[0]
+  state.members[0] = { ...original, emailVerificationPending: true } as StaffMember
+  fixture.updateStaff.mockReset().mockResolvedValue({ success: true, data: { ...state.members[0], emailChangePending: true, pendingEmail: original.email } })
+  try {
+    render(<StaffEditV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: '確認メールを送り直す' }))
+    expect(await screen.findByText('変更は保存しました。確認メールを送りました。届いたメールのリンクを開いて確認してください。')).toBeTruthy()
+    expect(fixture.updateStaff).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: '確認メールを送り直す' })).toBeTruthy()
+  } finally { state.members[0] = original }
+})
+
+it('502でも保存済み・未確認の案内と送り直し手段を読み直し後に残す', async () => {
+  const original = state.members[0]
+  const { ApiError } = await import('@/lib/api')
+  fixture.updateStaff.mockReset().mockImplementationOnce(async () => {
+    state.members[0] = { ...original, emailVerificationPending: true } as StaffMember
+    throw Object.assign(new ApiError(502, '送信できませんでした'), { status: 502 })
+  }).mockResolvedValue({ success: true, data: { ...original, emailChangePending: true, pendingEmail: original.email } })
+  try {
+    render(<StaffEditV8 />)
+    const name = await screen.findByRole('textbox', { name: /^名前/ })
+    fireEvent.change(name, { target: { value: '変更した名前' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    expect(await screen.findByText('変更は保存しました。確認メールは送れませんでした。送り直してください。')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '確認メールを送り直す' }))
+    expect(await screen.findByText('変更は保存しました。確認メールを送りました。届いたメールのリンクを開いて確認してください。')).toBeTruthy()
+    expect(fixture.updateStaff).toHaveBeenCalledTimes(2)
+  } finally { state.members[0] = original }
+})

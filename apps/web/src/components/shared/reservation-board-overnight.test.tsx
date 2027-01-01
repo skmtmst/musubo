@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReservationBoardEntry } from '@line-crm/shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ReservationBoard from './reservation-board'
@@ -93,6 +93,22 @@ describe('盤の横移動', () => {
     fireEvent.click(screen.getByRole('button', { name: '後の時間' }))
     expect(scroll).toHaveBeenCalledTimes(1)
   })
+  it('時間を移るボタンは、移動が終わるのを待たず、保存中の見た目にならない。続けて押せる', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(`${NEXT}T00:30:00+09:00`))
+    setWidth(700)
+    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollTo').mockImplementation((() => new Promise(() => {})) as unknown as () => void)
+    render(<ReservationBoard {...base} entries={[entry('朝の予約', at(DAY, '09:00'), at(DAY, '10:00')), evening]} nextDayEntries={[dawn]} />)
+    for (const name of ['今の時刻へ', '後の時間', '前の時間', '今の時刻へ']) {
+      scroll.mockClear()
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
+      expect(scroll).toHaveBeenCalled()
+      const button = screen.getByRole('button', { name })
+      expect(button.getAttribute('aria-busy')).toBeNull()
+      expect(button.hasAttribute('disabled')).toBe(false)
+      expect(button.textContent).not.toContain('保存しています')
+    }
+  })
   it('前の日の盤を開いたまま0時を過ぎても、［今の時刻へ］で今に戻れる', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(`${NEXT}T00:30:00+09:00`))
@@ -112,18 +128,19 @@ describe('盤の横移動', () => {
     expect(screen.queryByRole('group', { name: /時間と卓の表/ })).toBeNull()
   })
   it.each([
-    ['画面の上に帯が無い時', 0, '756px'],
-    ['店のiPadのように、画面そのものが動いて上に帯が残る時', 54, '702px'],
-  ])('表の高さは、日付の段から表の下端までが1画面に収まる高さ：%s', (_name, mainTop, expected) => {
+    ['画面の上に帯が無い時', 0, 420, '456px'],
+    ['画面そのものが動いて上に帯が残る時', 54, 420, '456px'],
+    ['表の上が長く、開いた位置では読める高さが残らない時は、日付の段まで送って1画面', 0, 700, '476px'],
+  ])('表の高さは、開いた位置のまま表の下端まで画面に収まる高さ：%s', (_name, mainTop, boardTop, expected) => {
     setWidth(900)
     vi.stubGlobal('innerHeight', 900)
     const tall = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1500)
     const page = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(3000)
     const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      return { top: this.tagName === 'MAIN' ? mainTop : this.hasAttribute('data-board-scroll') ? 420 : 300 } as DOMRect
+      return { top: this.tagName === 'MAIN' ? mainTop : this.hasAttribute('data-board-scroll') ? boardTop : 300 } as DOMRect
     })
     render(<main><ReservationBoard {...base} entries={[evening]} /></main>)
-    // 900−上の帯−120（日付の段など）−24（すき間）
+    // 900−表の上端−24（すき間）
     const board = screen.getByRole('group', { name: '時間と卓の表。縦に動かせます' })
     expect(board.style.maxBlockSize).toBe(expected)
     expect(board.getAttribute('tabindex')).toBe('0')

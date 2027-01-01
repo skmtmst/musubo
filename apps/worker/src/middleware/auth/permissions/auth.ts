@@ -313,6 +313,8 @@ const STAFF_EXPLICIT_ALLOW: Array<[method: string, path: string]> = [
   ['GET', '/api/restaurant-test/reservations/day'],
   ['GET', '/api/restaurant-test/customers/search'],
   ['GET', '/api/restaurant-test/customers/history'],
+  // 予約があるお客さまの一覧は、route で予約の閲覧権限を必須にする。
+  ['GET', '/api/restaurant-test/customers/upcoming'],
   // デリバリー受注（D-1〜D-6）：担当者は一覧・履歴・CSV・商品一覧を読める。更新は店舗管理者以上。
   ['GET', '/api/restaurant-test/delivery/orders'],
   ['GET', '/api/restaurant-test/delivery/history'],

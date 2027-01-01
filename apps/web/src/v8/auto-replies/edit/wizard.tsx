@@ -450,7 +450,7 @@ function AutoReplyWizardV8Inner() {
       setForm(formWithPending)
       setPendingKeyword('')
     }
-    return saveWizardDraft({ autoReplyId, buildInput, createKeyRef, form: formWithPending, router, savedSnapshotRef, savedVersionRef, saveErrors, setAutoReplyId, setConfirmState, setDryRun, setError, setInputIssue, setLifecycleStatus, setMatchedAccountId, setSaveConflict, setSaveNotice, setSaving, setValidation, setVersionNumber, setWeekdayNotice, showInputIssue, step, stepDataRequested, versionNumber })
+    return saveWizardDraft({ autoReplyId, buildInput, createKeyRef, form: formWithPending, router, savedSnapshotRef, savedVersionRef, saveErrors, setAutoReplyId, setConfirmState, setDryRun, setError, setForm, setInputIssue, setLifecycleStatus, setMatchedAccountId, setSaveConflict, setSaveNotice, setSaving, setValidation, setVersionNumber, setWeekdayNotice, showInputIssue, step, stepDataRequested, versionNumber })
   }, [buildInput, autoReplyId, versionNumber, form, formWithPending, pendingKeyword, step, router, showInputIssue, saveErrors])
 
   // 「最新を読み込んで続ける」。入力中の内容は最新の版で置き換わる。
@@ -849,7 +849,8 @@ function AutoReplyWizardV8Inner() {
 
   const previewAccountName = accounts?.find((account) => account.id === matchedAccountId)?.name ?? '公式アカウント'
   const thisRuleName = form.ruleName.trim() || effectiveKeywords[0]?.keyword.trim() || '名前なしのルール'
-  const myPositionLabel = myIndex >= 0 ? `${myIndex + 1}番目` : 'いちばん下'
+  /* 番号は、並びを読めた時だけ出す。作る前のルールは、保存した時にいちばん下へ入る。 */
+  const myPositionLabel = !autoReplyId ? 'いちばん下' : myIndex >= 0 && myCreatedAt ? `${myIndex + 1}番目` : emptyValue('unknown')
 
   const resetForAnother = useCallback(() => {
     setPublished(null)
@@ -990,10 +991,10 @@ function AutoReplyWizardV8Inner() {
   ) : null
 
   // 1152 の板では右の列にスマホを置かず、上の「LINEでの見え方を見る」から窓で開く。
-  const renderPreview = (withPhone: boolean) => renderWizardPreview({ acknowledged, autoReplyId, conflicts, dryRun, form, imageContent, isActive, matchedLast28Days, myIndex, myPositionLabel, orderedRules, previewAccountName, replyPreviewText, selectedTemplate, setAcknowledged: editAcknowledged, step, testMessage, tokenNames, triggerSamples, conflictsReadable }, withPhone)
+  const renderPreview = (withPhone: boolean) => renderWizardPreview({ acknowledged, autoReplyId, conflicts, dryRun, form, imageContent, isActive, matchedLast28Days, myPositionLabel, orderedRules, previewAccountName, replyPreviewText, selectedTemplate, setAcknowledged: editAcknowledged, step, testMessage, tokenNames, triggerSamples, conflictsReadable }, withPhone)
 
   return (
-    <SaveErrorScope errors={saveErrors}><CreatePage dirty={false} saveDirty={dirty} saveGuide={!inputsDisabled} step={STEP_ORDER.indexOf(step)} boardId={step === 'trigger' && narrow ? 'Z2LIUx' : STEP_DESIGN_NODES[step]} title={pageTitle} explanation={<>有効なときに、{form.respondToAll ? 'メッセージ' : '設定したキーワードに合うメッセージ'}を受け取ると、曜日・時間帯などの条件に従って動きます。返信の種類：{({ silent: '返信しない', 'inline-text': 'テキスト', template: 'テンプレート', 'inline-flex': 'カード', 'inline-image': '画像' })[form.mode]}。送る内容は返信の設定で確認してください。最初のあいさつは友だち追加時の配信で設定します。オートメーションにもメッセージ受信の処理を設定すると、それぞれ動くため二重送信に注意してください。</>} help={<>
+    <SaveErrorScope errors={saveErrors}><CreatePage dirty={false} saveDirty={dirty} saveGuide={!inputsDisabled} step={STEP_ORDER.indexOf(step)} boardId={step === 'trigger' && narrow ? 'Z2LIUx' : STEP_DESIGN_NODES[step]} title={pageTitle} explanation={<>有効なときに、{form.respondToAll ? 'メッセージ' : '設定したキーワードに合うメッセージ'}を受け取ると、曜日・時間帯などの条件に従って動きます。返信の種類：{({ silent: '返信しない', 'inline-text': 'テキスト', template: 'テンプレート', 'inline-flex': 'カード', 'inline-image': '画像' })[form.mode]}。送る内容は返信の設定で確認してください。最初のあいさつは友だち追加URLで設定します。オートメーションにもメッセージ受信の処理を設定すると、それぞれ動くため二重送信に注意してください。</>} help={<>
           {step === 'basic' ? (
             'いまは停止中として作ります。最後の「確認」で有効にします。'
           ) : statusBadge ? (
@@ -1004,7 +1005,7 @@ function AutoReplyWizardV8Inner() {
         </>} identity={<Link href="/auto-replies" className={styles.backLink}>
           <ArrowLeft size={16} aria-hidden="true" />
           自動応答へ
-        </Link>} steps={<Steps label="自動応答を作る進み方" steps={stepperSteps} currentKey={step} summaries={{ basic: form.ruleName, trigger: form.respondToAll ? 'すべてのメッセージ' : `${formatNumber(form.keywordRules.length)}件のキーワード`, response: form.mode === 'inline-text' ? form.responseContent : ({ silent: '返信しない', template: 'テンプレートから返信', 'inline-flex': 'カードで返信', 'inline-image': '画像で返信' })[form.mode], priority: `優先順位 ${form.priority}` }} />} previewLabel={step === 'basic' || step === 'trigger' ? '設定内容を見る' : undefined} previewTitle={step === 'basic' || step === 'trigger' ? '設定内容' : undefined} preview={renderPreview(true)} footerActions={
+        </Link>} steps={<Steps label="自動応答を作る進み方" steps={stepperSteps} currentKey={step} summaries={{ basic: form.ruleName, trigger: form.respondToAll ? 'すべてのメッセージ' : `${formatNumber(form.keywordRules.length)}件のキーワード`, response: form.mode === 'inline-text' ? form.responseContent : ({ silent: '返信しない', template: 'テンプレートから返信', 'inline-flex': 'カードで返信', 'inline-image': '画像で返信' })[form.mode], priority: myPositionLabel }} />} previewLabel={step === 'basic' || step === 'trigger' ? '設定内容を見る' : undefined} previewTitle={step === 'basic' || step === 'trigger' ? '設定内容' : undefined} preview={renderPreview(true)} footerActions={
           <>
             <Button
               type="button"

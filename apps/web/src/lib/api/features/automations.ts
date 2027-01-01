@@ -1,3 +1,4 @@
+import { withSupportMarkLabel } from '../../support-mark-name'
 import { fetchApi } from '../transport/request'
 import type { ApiResponse, AutomationTabCounts, Automation, AutomationLog } from '@line-crm/shared'
 import type {
@@ -162,7 +163,8 @@ export const automationsMethods = {
       const query = new URLSearchParams({ account_id: accountId });
       if (excludeId) query.set('exclude_id', excludeId);
       if (trigger) query.set('trigger', trigger);
-      return fetchApi<ApiResponse<CommonActionResources>>(`/api/common-actions/resources?${query}`);
+      return fetchApi<ApiResponse<CommonActionResources>>(`/api/common-actions/resources?${query}`)
+        .then(result => result?.success && Array.isArray(result.data?.supportMarks) ? { ...result, data: { ...result.data, supportMarks: result.data.supportMarks.map(withSupportMarkLabel) } } : result);
     },
     list: (params: {
       accountId: string;

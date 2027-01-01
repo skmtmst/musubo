@@ -103,7 +103,7 @@ describe('名前空欄の下書き保存', () => {
     await act(async () => {
       draft.click()
     })
-    const save = [...host.querySelectorAll('button')].find(el => el.textContent?.includes('この方式で保存する'))!
+    const save = [...host.querySelectorAll('button')].find(el => el.textContent?.includes('次へ：1通目を設定する'))!
     expect(save.disabled).toBe(false)
     expect(api.scenarios.create).not.toHaveBeenCalled()
     const input = nameInput()

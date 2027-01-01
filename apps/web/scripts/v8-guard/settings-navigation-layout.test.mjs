@@ -16,6 +16,7 @@ const compiled = await build({
 import {SettingsPage}from'./src/components/templates/settings-page';
 import {PageFrame,PageHeading}from'./src/components/templates/page-frame';
 import SettingsNavigation,{SettingsBody,SettingsColumns}from'./src/components/templates/settings-navigation';
+import {ListPage} from'./src/components/templates/list-page';
 import HoursWorkspaceFrame from'./src/components/templates/hours-workspace-frame';
 import EntitySelect from'./src/components/shared/entity-select';
 import mediaStyles from'./src/v8/settings/booking-media/screen.module.css';
@@ -23,7 +24,8 @@ import navStyles from'./src/components/layout/settings-inner-nav.module.css';
 const nav=<nav className={navStyles.inline} data-settings-nav="inline" aria-label="設定の中のメニュー">{Array.from({length:16},(_,i)=><a key={i} href="#" onClick={e=>e.preventDefault()}>設定項目{i}</a>)}</nav>;
 const body=<div data-body><input aria-label="検索"/><button>招待する</button><table><thead><tr><th>ユーザー</th></tr></thead><tbody><tr><td>見本ユーザー</td></tr></tbody></table></div>;
 const storePicker=()=><span className={mediaStyles.headActions}><EntitySelect aria-label="店舗" noun="店舗" valuePrefix="店舗：" hideSelectedMeta size="content" value="s" onChange={()=>{}} options={[{value:'s',label:globalThis.storeName}]}/></span>;
-function Fixture(){return globalThis.kind==='store'?<SettingsPage standalone title="予約サイト・グルメ媒体" navigation={nav} actions={storePicker()}>{body}</SettingsPage>:globalThis.kind==='staff'?<PageFrame kind="settings" standalone><PageHeading title="ユーザー"/><SettingsBody><SettingsNavigation>{nav}</SettingsNavigation><SettingsColumns aside={<div>二段階認証</div>}>{body}</SettingsColumns></SettingsBody></PageFrame>:globalThis.kind==='hours'?<HoursWorkspaceFrame navigation={nav} heading={<PageHeading title="営業時間" subtitle="見本 渋谷店・日本時間"/>}>{body}</HoursWorkspaceFrame>:<SettingsPage standalone title="EC連携" navigation={nav} contentLayout="wide">{body}</SettingsPage>}
+const rows=<div data-shared-part="list-table" data-body style={{height:1200}}/>;
+function Fixture(){return globalThis.kind==='store'?<SettingsPage standalone title="予約サイト・グルメ媒体" navigation={nav} actions={storePicker()}>{body}</SettingsPage>:globalThis.kind==='list'?<ListPage title="一覧" heightMode="content" folders={<div>フォルダ</div>}>{rows}</ListPage>:globalThis.kind==='staff'?<PageFrame kind="settings" standalone><PageHeading title="ユーザー"/><SettingsBody><SettingsNavigation>{nav}</SettingsNavigation><SettingsColumns aside={<div>二段階認証</div>}>{body}</SettingsColumns></SettingsBody></PageFrame>:globalThis.kind==='hours'?<HoursWorkspaceFrame navigation={nav} heading={<PageHeading title="営業時間" subtitle="見本 渋谷店・日本時間"/>}>{body}</HoursWorkspaceFrame>:<SettingsPage standalone title="EC連携" navigation={nav} notice={globalThis.kind==='notice'?<div>この画面の変える操作は、オーナーか管理者だけができます。</div>:undefined} contentLayout={globalThis.kind==='ec'?'wide':undefined} layout={globalThis.kind==='notice'?'wide-nav':undefined}>{body}</SettingsPage>}
 createRoot(document.getElementById('root')).render(<Fixture/>);` },
   bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic',
   tsconfig: `${webRoot}/tsconfig.json`, define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
@@ -80,4 +82,25 @@ test('見出しの店名は板の内側に収め、長すぎる時だけ省略�
   assert.ok(found.over<=1,`${width}px・${length}文字: 板の内側から${found.over}px出ている`);assert.equal(found.cut,cut,`${width}px・${length}文字の省略`);assert.ok(found.titles.some(title=>title.includes(name)));
  }
  await page.close();}finally{await browser.close()}
+});
+
+for(const kind of ['notice','ec','staff'])test(`${kind}: 畳んだ目次と下の本文の間は12`,async()=>{
+ const browser=await connectGuardBrowser();
+ try{const page=await browser.newPage({reducedMotion:'reduce'});await mount(page,kind,1152);
+ const gap=()=>page.evaluate(()=>{const button=[...document.querySelectorAll('button')].find(e=>e.textContent.includes('設定内の移動')).getBoundingClientRect();return Math.round(document.querySelector('[data-body]').getBoundingClientRect().top-button.bottom)});
+ assert.equal(await gap(),12);
+ }finally{await browser.close()}
+});
+for(const kind of ['list','ec'])test(`${kind}: 右下の案内役が出る画面は、型がいちばん下の余白を持つ`,async()=>{
+ const browser=await connectGuardBrowser();
+ try{const page=await browser.newPage();
+ await mount(page,kind,1440);
+ const measure=()=>page.evaluate(()=>{const bottom=e=>e.getBoundingClientRect().bottom;const body=document.querySelector('[data-body]'),frame=body.closest('[data-page-template]');body.style.height='1200px';const face=body.closest('[class$="_main"]')??frame;return{room:Math.round(bottom(frame)-bottom(body)),face:Math.round(bottom(frame)-bottom(face))}});
+ const bare=await measure();
+ await page.evaluate(()=>{const root=document.getElementById('root');root.dataset.cornerGuide='reserved';root.style.setProperty('--corner-guide-room','80px')});
+ const reserved=await measure();
+ assert.equal(reserved.room-bare.room,80,JSON.stringify({bare,reserved}));
+ if(kind==='list'){assert.equal(reserved.face,0,'白い面の下に地の色の帯が残る');
+ await page.evaluate(()=>{document.getElementById('root').dataset.cornerGuide='clear'});assert.deepEqual(await measure(),bare)}
+ }finally{await browser.close()}
 });

@@ -101,6 +101,15 @@ describe('ダッシュボードのQR・出荷予定・通知遷移・予約明�
     expect(notificationLinkLabel(notice({ scenarioId: 'sc/1' }))).toBe('シナリオを開く')
   })
 
+  it('最初のメッセージを送れなかった知らせは、選び直せる友だち追加URLの詳細へ行く', () => {
+    const notice = (metadata: Record<string, unknown> | null) => ({
+      id: 'n1', eventType: 'entry_first_message_unavailable', category: 'error', title: '', body: '', metadata, createdAt: '2026-12-01T00:00:00Z', isRead: false,
+    } as never)
+    expect(dashboardNotificationDestination(notice({ entryRouteId: 'r/1' }))).toBe('/inflow-links/detail?id=r%2F1')
+    expect(dashboardNotificationDestination(notice(null))).toBe('/inflow-links')
+    expect(notificationLinkLabel(notice({ entryRouteId: 'r/1' }))).toBe('友だち追加URLを開く')
+  })
+
   it('ダッシュボードは予約明細を今日以降100件で取得し、壊れた日付でも画面を落とさない', async () => {
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ success: false, error: 'none' }), { status: 404 }))
     render(React.createElement(DashboardPage))

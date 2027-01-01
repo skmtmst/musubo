@@ -22,7 +22,8 @@ import type { NotSentResult } from '../../services/blocked-friend-send-stop.js';
 import { automationPlannedAt, SET_PLANNED_AT } from './automation-send-timing.js';
 import { addMinutes, expireNextDayWait, scheduleAutomationWait } from './automation-wait.js';
 import { featureJobCanRun } from '../../services/feature-enforcement.js';
-import { isOperationCapabilityStopped, listLineAccountsWithTenantStatus } from '@line-crm/db';
+import { closeFeatureOffRunStatements, FEATURE_OFF_MESSAGE } from './automation-feature-off.js';
+import { AUTOMATION_FEATURE_OFF_CODE, isOperationCapabilityStopped, listLineAccountsWithTenantStatus } from '@line-crm/db';
 
 const DEFAULT_LEASE_MINUTES = 5;
 const RETRY_DELAYS_MINUTES = [1, 5, 30] as const;
@@ -38,6 +39,8 @@ export interface AutomationRunStartInput {
   friendId?: string | null;
   inputEvent?: Record<string, unknown>;
   conditionMatched: boolean;
+  /** オフの間に受けた出来事。送らず、見送りの記録だけを作る。 */
+  featureOff?: boolean;
   isTest?: boolean;
   now?: string;
 }
@@ -160,7 +163,8 @@ async function recordedBranchSelected(
   return true;
 }
 
-async function precreateSteps(db: D1Database, run: RunRow, actions: ActionDefinition[]): Promise<void> {
+/** `featureOffAt` を渡すと、動かす処理としてではなく、オフの間の見送りとして残す。 */
+async function precreateSteps(db: D1Database, run: RunRow, actions: ActionDefinition[], featureOffAt?: string): Promise<void> {
   for (const action of actions) {
     const stepId = crypto.randomUUID();
     const commonActionVersionId = action.commonActionVersionId ?? await resolveCommonActionVersion(db, {
@@ -171,8 +175,8 @@ async function precreateSteps(db: D1Database, run: RunRow, actions: ActionDefini
     await db.prepare(
       `INSERT OR IGNORE INTO automation_run_steps
          (id, automation_run_id, step_key, action_type, common_action_version_id,
-          attempt_number, idempotency_key, status, input_json)
-       VALUES (?, ?, ?, ?, ?, 1, ?, 'queued', ?)`,
+          attempt_number, idempotency_key, status, input_json, error_code, error_message, completed_at)
+       VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       stepId,
       run.id,
@@ -180,7 +184,11 @@ async function precreateSteps(db: D1Database, run: RunRow, actions: ActionDefini
       action.type,
       commonActionVersionId,
       stepId,
+      featureOffAt ? 'skipped' : 'queued',
       JSON.stringify(action.params),
+      featureOffAt ? AUTOMATION_FEATURE_OFF_CODE : null,
+      featureOffAt ? FEATURE_OFF_MESSAGE : null,
+      featureOffAt ?? null,
     ).run();
   }
 }
@@ -220,9 +228,9 @@ export async function startAutomationRun(
   }
 
   const runId = crypto.randomUUID();
-  const status: RunStatus = input.conditionMatched ? 'queued' : 'skipped_condition';
+  const status: RunStatus = input.conditionMatched && !input.featureOff ? 'queued' : 'skipped_condition';
   let executionPlan: ActionDefinition[] = [];
-  if (status === 'queued') {
+  if (status === 'queued' || input.featureOff) {
     try {
       executionPlan = await buildExecutionPlan(db, {
         lineAccountId: input.lineAccountId,
@@ -310,6 +318,11 @@ export async function startAutomationRun(
       await failConfiguration(db, runId, now, failure.code, failure.message);
       return { kind: 'created', runId, status: 'failed', automationVersionId: published.version_id };
     }
+  }
+
+  if (input.featureOff && executionPlan[0]?.type !== 'invalid_configuration') {
+    const run = await getRun(db, runId);
+    if (run) await precreateSteps(db, run, executionPlan, now);
   }
 
   return { kind: 'created', runId, status, automationVersionId: published.version_id };
@@ -445,7 +458,6 @@ export async function processAutomationRun(
 ): Promise<RunStatus | 'busy' | 'not_found'> {
   const now = nowIso(options.now);
   const leaseMinutes = options.leaseMinutes ?? DEFAULT_LEASE_MINUTES;
-  // 機能オフ中はclaimせずqueuedのまま残す。再オンで再開する。
   const ownerRow = await db
     .prepare(`SELECT line_account_id FROM automation_runs WHERE id = ?`)
     .bind(runId)
@@ -465,7 +477,9 @@ export async function processAutomationRun(
     return 'cancelled';
   }
   if (ownerRow?.line_account_id && !await featureJobCanRun(db, { accountId: ownerRow.line_account_id, featureId: 'automations', job: 'automation runs' })) {
-    return 'busy';
+    // オフの間の実行は後から送らない。動いている途中の実行には触れない。
+    const [, closed] = await db.batch(closeFeatureOffRunStatements(db, { accountId: ownerRow.line_account_id, runId, now }));
+    return closed?.meta?.changes === 1 ? 'skipped_condition' : 'busy';
   }
   // 緊急停止 : automation_actions が止まっている統括は claim せず
   // queued のまま残す。停止中の実行は外部へ何も出さない。

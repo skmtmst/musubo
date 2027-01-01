@@ -3,11 +3,15 @@ import Notice from './notice'
 import Button from './button'
 import { useHqInterpolation } from './hq-interpolation-context'
 import { interpolationBlockedReason, validInterpolationDate, validInterpolationOffset } from './interpolation-candidates'
+import { HQ_COMMON_INTERPOLATIONS } from '@line-crm/shared'
 import { canonicalHqInsertText } from './hq-insert-syntax'
+
+const COMMON = new Map(HQ_COMMON_INTERPOLATIONS.map(item => [item.token, item]))
 
 export function HqInterpolationIssues({ value }: { value: string }) {
   const scope = useHqInterpolation()
-  if (!scope) return null
+  /* お店を選ぶまでは、どの定義が使えるかを決められない。 */
+  if (!scope?.accountId) return null
   const text = canonicalHqInsertText(value)
   const tokens = [...text.matchAll(/\{\{[^{}\n]+\}\}/g)].map(([token]) => token)
   const { state, candidates, capabilities, reload } = scope.interpolation.catalog
@@ -16,8 +20,11 @@ export function HqInterpolationIssues({ value }: { value: string }) {
   if (state === 'loading') return <p className="text-body" role="status">差し込みの対応を確認しています…</p>
   const reasons = new Set<string>()
   for (const token of tokens) {
-    const candidate = candidates.find(item => canonicalHqInsertText(item.token) === token)
+    const candidate = candidates.find(item => item.token === token) ?? scope.storeCandidates.find(item => canonicalHqInsertText(item.token) === token)
     if (candidate) { const reason = interpolationBlockedReason(candidate); if (reason) reasons.add(`${candidate.label}：${reason}`); continue }
+    const common = COMMON.get(token)
+    if (common && !token.startsWith('{{var.')) continue
+    if (common) { reasons.add(`${common.label}：このお店の共通情報で、使える値を確かめられませんでした。お店の共通情報を確かめてください。`); continue }
     if (capabilities.dateOffset && token === '{{date}}') continue
     const offset = /^\{\{date\+(\d+)\}\}$/.exec(token)?.[1]
     if (capabilities.dateOffset && offset !== undefined && validInterpolationOffset(offset)) continue

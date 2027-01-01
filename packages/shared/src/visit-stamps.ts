@@ -60,6 +60,8 @@ export interface VisitStampIssuedCard {
  cardId:string;editionId:string;issuedCardId:string;ordinal:number;progress:number;slotCount:number;balance:number;
  expiresAt:string|null;issuedAt:string;status:'open'|'full'|'closed'|'expired'|'revoked';revision:number;rewardGroups:VisitStampRewardGroup[];
 }
+/** 共通カードに替えた店の、前の店のカードに残った使える特典。issued は特典が残っている1枚だけ。 */
+export interface VisitStampLeftoverCard {name:string;tier:VisitStampTier|null;issued:VisitStampIssuedCard}
 export interface VisitStampIssuedCardPage {items:VisitStampIssuedCard[];nextCursor:string|null}
 export interface VisitStampOperationStatus {id:string;status:'pending'|'completed'|'cancelled';total:number;applied:number;blockedReason?:'next_card_stopped';unavailable?:Array<{code:'source_card_expired'|'source_card_revoked';quantity:number}>}
 

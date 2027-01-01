@@ -815,6 +815,8 @@ function VisitStampsScreen() {
   const saveBlocked = cardSave === 'unknown' || cardSave === 'unread'
   const cardSaveNotice = cardSave ? <CardSaveNotice state={cardSave} canAct={canManage} onReload={reloadPage} />
     : saveRefusal ? <Notice tone="warn" statusWord={false} heading="保存できませんでした" message={saveRefusal} /> : null
+  /* 窓の［保存する］が、すぐ反映か下書きかを窓の中で伝える。 */
+  const partNotice = <>{cardSaveNotice}{canManage ? <p className="text-caption text-ink-secondary" data-stamp-save-timing>{card ? '保存すると、お客さまのカードにすぐ反映されます。' : '保存しても、まだお客さまには出ません。最後に［このカードを始める］を押すと出ます。'}</p> : null}</>
   const partWindow = { surface: 'dialog' as const, footerAlign: 'center' as const, busy: saving, busyLabel: '処理中…', dirty: partDirty, onCancel: closePart, cancelLabel: canManage ? undefined : '閉じる', onConfirm: canManage ? () => void savePart() : undefined, confirmLabel: '保存する', confirmDisabled: imageBusy || saveBlocked, confirmDisabledReason: saveBlocked ? '画面を読み直してください' : imageBusy ? '画像を登録しています' : undefined }
   return (
     <SaveErrorScope errors={saveErrors}><PageFrame kind="visit-stamps" boardId={STAMP_TABS.find(t => t.key === tab)?.board} hasFooter={canManage && tab === 'settings' && !card}>
@@ -846,32 +848,32 @@ function VisitStampsScreen() {
                 <GroupCardWindow open={part === 'group'} group={group} expiry={expiryText} onClose={closePart} onOpenHq={href => router.push(href)} />
                 <EditorSurface {...partWindow} open={part === 'shop-rewards'} title="この店だけの特典">
                   <div className={styles.dialogBody}>
-                    {part === 'shop-rewards' ? cardSaveNotice : null}
+                    {part === 'shop-rewards' ? partNotice : null}
                     <ShopRewardFields group={group} settings={settings} locked={ro} saving={saving} error={fieldMessage('rewards')} onEdit={reward => { if (allowDraftEdit()) setRewardEdit(reward) }} onRemove={reward => set({ rewards: settings.rewards.filter(r => r.id !== reward.id) })} />
                   </div>
                 </EditorSurface>
               </> : null}
               <EditorSurface {...partWindow} open={part === 'look'} title="カードの見た目">
                 <div className={styles.dialogBody}>
-                {part === 'look' ? cardSaveNotice : null}
+                {part === 'look' ? partNotice : null}
                 <CardLookFields form={cardForm} />
                 </div>
               </EditorSurface>
               <EditorSurface {...partWindow} open={part === 'rewards'} title="特典">
                 <div className={styles.dialogBody}>
-                {part === 'rewards' ? cardSaveNotice : null}
+                {part === 'rewards' ? partNotice : null}
                 <CardRewardFields form={cardForm} />
                 </div>
               </EditorSurface>
               <EditorSurface {...partWindow} open={part === 'expiry'} title="有効期限">
                 <div className={styles.dialogBody}>
-                {part === 'expiry' ? cardSaveNotice : null}
+                {part === 'expiry' ? partNotice : null}
                 <CardExpiryFields form={cardForm} />
                 </div>
               </EditorSurface>
               <EditorSurface {...partWindow} open={part === 'earn'} title="たまり方">
                 <div className={styles.dialogBody}>
-                {part === 'earn' ? cardSaveNotice : null}
+                {part === 'earn' ? partNotice : null}
                 <div className={styles.radio} role="radiogroup" aria-label="たまり方">
                   <SaveErrorField names={["stamp-mode","mode","settings.mode"]}><Radio name="stamp-mode" checked={settings.mode === 'visit'} disabled={draftLocked || group?.policy.allowVisitMode === false} onChange={() => set({ mode: 'visit' })}>来店 1回で 1個</Radio></SaveErrorField>
                   <SaveErrorField names={["stamp-mode","mode","settings.mode"]}><Radio name="stamp-mode" checked={settings.mode === 'amount'} disabled={draftLocked} onChange={() => set({ mode: 'amount' })}>会計の金額で</Radio></SaveErrorField>
@@ -903,7 +905,7 @@ function VisitStampsScreen() {
               </EditorSurface>
               <EditorSurface {...partWindow} open={part === 'bonus'} title="ボーナス・倍率">
                 <div className={styles.dialogBody}>
-                {part === 'bonus' ? cardSaveNotice : null}
+                {part === 'bonus' ? partNotice : null}
 <span className={styles.label}>くわしい数え方 <HelpTip label="くわしい数え方の説明">倍率は 曜日・時間・期間 で決め、いくつも当たるときはかけ合わせます。会員ランクは当たる中でいちばん高い倍率だけを使います。1回の上限は倍率の前、重ねたときの上限は倍率と初回ボーナスを重ねたあとにかかります。止めた倍率は使いません。</HelpTip></span>
 
                 {settings.multipliers.map((m, i) => (

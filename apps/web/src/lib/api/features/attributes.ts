@@ -26,6 +26,10 @@ import type {
   SupportMarkArchiveImpact,
 } from '../types/attributes'
 import type { FetchApiOptions } from '../types/transport'
+import { withSupportMarkLabel } from '../../support-mark-name'
+
+const labelMarkResult = (result: ApiResponse<SupportMark>): ApiResponse<SupportMark> =>
+  result?.success && result.data ? { ...result, data: withSupportMarkLabel(result.data) } : result
 
 const swapFolderOrderRequest = (id: string, withId: string, accountId?: string | null, expectedRevision?: number, withExpectedRevision?: number) =>
       fetchApi<ApiResponse<{ swapped: [string, string] }>>(`/api/folders/${encodeURIComponent(id)}/swap-order`, {
@@ -345,7 +349,7 @@ export const attributesMethods = {
       fetchApi<ApiResponse<SupportMarkListItem[]>>(
         `/api/support-marks?lineAccountId=${encodeURIComponent(accountId)}${options?.includeArchived ? '&includeArchived=1' : ''}`,
         options,
-      ),
+      ).then(result => result?.success && Array.isArray(result.data) ? { ...result, data: result.data.map(withSupportMarkLabel) } : result),
     restore: (id: string, accountId: string, expectedVersion: number) =>
       fetchApi<ApiResponse<{ restored: true; version: number }>>(`/api/support-marks/${encodeURIComponent(id)}/restore?lineAccountId=${encodeURIComponent(accountId)}`, {
         method: 'POST', body: JSON.stringify({ expectedVersion }),
@@ -369,7 +373,7 @@ export const attributesMethods = {
         ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
         body: JSON.stringify(data),
         },
-      ),
+      ).then(labelMarkResult),
     /**
      * R513: 読んだときの版（expectedVersion）を送り、ほかの担当者が
      * 先に変えていたら409で止める。版が無い呼び出しは従来どおり上書きする。
@@ -387,7 +391,7 @@ export const attributesMethods = {
         method: 'PATCH',
         body: JSON.stringify(data),
         },
-      ),
+      ).then(labelMarkResult),
     /**
      * 動かせる行だけの新しい順を1回で保存する（#1014 ATTR-02/03/04）。
      * 共有マークへ行ごとのPATCHを送ると複製が起きるため、必ずこちらを使う。
@@ -468,7 +472,7 @@ export const attributesMethods = {
     archiveImpact: (markId: string, accountId: string) =>
       fetchApi<ApiResponse<SupportMarkArchiveImpact>>(
         `/api/support-marks/${markId}/archive-impact?lineAccountId=${encodeURIComponent(accountId)}`,
-      ),
+      ).then(result => result?.success && result.data?.mark ? { ...result, data: { ...result.data, mark: withSupportMarkLabel(result.data.mark), replacementOptions: result.data.replacementOptions?.map(withSupportMarkLabel) } } : result),
     archive: (
       markId: string,
       accountId: string,

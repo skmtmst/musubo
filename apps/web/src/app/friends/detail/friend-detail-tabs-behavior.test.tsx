@@ -230,7 +230,7 @@ describe('タブの切り替え（Q5F2QE）', () => {
   it('通常のタブは内容のあるものに絞り、回数券・月謝を内容に合う名前で出す', async () => {
     await open('id=friend-1')
     const labels = [...host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent?.trim())
-    expect(labels).toEqual(['概要', '履歴', '情報欄', '回答フォーム', '回数券・月謝', 'マイル'])
+    expect(labels).toEqual(['概要', '履歴', '情報欄', '回答フォーム', '回数券・月謝', 'マイル', '来店スタンプ'])
     expect(hrefOf('回数券・月謝')).toBe('/friends/detail?id=friend-1&tab=orders')
   })
 

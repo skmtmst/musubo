@@ -2,7 +2,9 @@
 import dynamic from '@/components/shared/deferred-component'
 import { CheckoutDialog } from '@/v8/restaurant-reservations/public/checkout'
 import { FirstStepsCard, FirstStepsFeedback, shouldKeepFirstStepsVisible, useFirstSteps, FirstRunDoneDialog, FirstRunPopup, useFirstRunPopup, MoreGuideCard } from '@/v8/dashboard/public/first-steps/index'
-import { canEditFeature } from '@/lib/staff-capability'
+import { canEditFeature, canViewFeature } from '@/lib/staff-capability'
+import { RESTAURANT_RESERVATION_KEY } from '@/lib/restaurant-reservation-access'
+import { jstDate } from '@/lib/jst-datetime'
 import { canManageRole } from '@/lib/staff-role'
 import { ReservationFormRepairNotices, setupSummary } from '@/v8/onboarding/public/setup-card/index'
 import { useStyleSetup } from '@/v8/onboarding/public/use-style-setup/index'
@@ -41,7 +43,7 @@ import { notifyToast } from '@/components/shared/toast'
 import { DashboardPage, DashboardTop, DashboardSubtitle } from '@/components/templates/dashboard-page'
 import { styleApi } from '@/lib/api/helpers/styles'
 import { formatDate, formatNumber } from '@/lib/format'
-import { restaurantTestApi } from '@/lib/restaurant-test-api'
+import { restaurantTestApi, type RestaurantReservation } from '@/lib/restaurant-test-api'
 import { Armchair,BellRing,CalendarCheck,CalendarDays,CalendarX2,Check,CircleUserRound,ClipboardList,Clock3,Copy,CreditCard,ExternalLink,Link2,MessageCircle,Plus,RefreshCw,Repeat2,SlidersHorizontal,Sparkles,UserPlus,UserRoundX,Users,Video } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useEffect,useMemo,useRef,useState } from 'react'
@@ -49,7 +51,7 @@ import { ReservationCreateDialog } from '@/v8/restaurant/front-desk/public/reser
 import { WalkInDialog } from '@/v8/restaurant/front-desk/public/walk-in-dialog/index'
 import { bookingEmptyState, EmptyBookings } from './empty-bookings'
 import { StyleAnalyticsView } from './analytics'
-import { DayList,MonthCalendar,WeekCalendar } from './calendar'
+import { CalendarScale,DayList,MonthCalendar,WeekCalendar } from './calendar'
 import { RANGES,TAB_KEYS,TAB_PARAM,type DashboardTab,type DashboardView } from './config'
 import { ANALYTICS_DAYS,COMPARE } from './dashboard-options'
 import { jstToday,shiftDate } from './date-range'
@@ -85,7 +87,7 @@ import { withHonorific } from '@line-crm/shared'
  */
 
 const ReservationsPage = dynamic(() => import('@/v8/restaurant/reservations/index').then(module => module.ReservationsPage), { loading: () => <ListState kind="loading" /> })
-const FriendsListV8 = dynamic(() => import('@/v8/friends/list/public/embedded'), { loading: () => <ListState kind="loading" /> })
+const UpcomingCustomers = dynamic(() => import('./upcoming-customers').then(module => module.UpcomingCustomers), { loading: () => <ListState kind="loading" /> })
 
 const KPI_ICON: Record<string, ReactNode> = {
   today: <CalendarCheck size={16} aria-hidden="true" />, waiting: <BellRing size={16} aria-hidden="true" />, free: <Armchair size={16} aria-hidden="true" />,
@@ -121,10 +123,13 @@ function Kpi({ kpi, onPreparing }: { kpi: StyleKpi; onPreparing: () => void }) {
 
 export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const [floorView,setFloorView]=useState(initialFloorView)
-  const { cfg, router, tab, subTab, view, selectView, range, days, accountId, role, roleWrite, canWrite, rowWrite, rowLock, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, failed, analytics, analyticsFailed, layout, layoutFailed, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics, viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, loadedAt, store, tables, courses = [], boardRevision = 0, bumpBoardRevision, setParam, load, loadAnalytics, setCardDefaults, roster, rosterRow, today, preparing, openPayment, reload, subtitle, openRow, markVisit, futureVisitDialog, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, alertAction, attend, reloadRoster, KIND, saveClosure, addNew } = useStyleDashboard(style)
+  const [floorId,setFloorId]=useState('')
+  const { cfg, router, tab, subTab, view, selectView, range, days, accountId, role, roleWrite, canWrite, rowWrite, rowLock, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, failed, analytics, analyticsFailed, layout, layoutFailed, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics, viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floors, loadedAt, store, tables, courses = [], boardRevision = 0, bumpBoardRevision, setParam, load, loadAnalytics, setCardDefaults, roster, rosterRow, today, preparing, openPayment, reload, subtitle, openRow, markVisit, futureVisitDialog, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, alertAction, attend, reloadRoster, KIND, saveClosure, addNew } = useStyleDashboard(style)
   useEffect(()=>setFloorView(initialFloorView),[accountId])
 
+  const setRange = (next: typeof range) => setParam({ range: next === 'today' ? null : next })
   const restaurantListTab = style === 'restaurant' && (tab === 'bookings' || tab === 'people')
+  const canSeeCustomers = canViewFeature(RESTAURANT_RESERVATION_KEY, role)
   const absence = useEventAbsence({ accountId, scope: JSON.stringify([style, date, rosterId]), onSaved: reloadRoster })
   const setup = useStyleSetup(accountId || null, role)
   const setupRest = setupSummary(setup.data, !canManageRole(role))
@@ -185,7 +190,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
     <ListToolbarFrame singleRow data-control-row>
       {analyticsTab
         ? <SegmentedControl aria-label="期間" value={days} onChange={(v) => setParam({ days: v })} options={ANALYTICS_DAYS} />
-        : <SegmentedControl aria-label="期間" value={range} onChange={(v) => setParam({ range: v === 'today' ? null : v })} options={RANGES} />}
+        : <SegmentedControl aria-label="期間" value={range} onChange={setRange} options={RANGES} />}
       {boardFilters ? null : <><div className={styles.dateBox} data-short={analyticsTab || undefined}><DateField value={date} onChange={setDate} displayFormat={analyticsTab ? 'short' : 'day'} clearable={false} /></div>
       <EntitySelect compact width={152} aria-label={cfg.staffNoun} valuePrefix={`${cfg.staffNoun}：`} value={staff} onChange={setStaff} options={staffOptions} /></>}
       <ListToolbarEnd>
@@ -200,7 +205,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   )
 
   const resultRows = useMemo(() => (style === 'consult' ? (today?.rows ?? []).filter((r) => r.action === 'result') : []), [style, today?.rows])
-  const tabItems = TAB_KEYS.map((key: DashboardTab) => ({
+  const tabItems = TAB_KEYS.filter((key) => key !== 'people' || style !== 'restaurant' || role === null || canSeeCustomers).map((key: DashboardTab) => ({
     label: cfg.tabs[key],
     ...(style === 'consult' && key === 'bookings' && resultRows.length ? { count: resultRows.length, countTone: 'warning' as const } : {}),
     current: key === tab,
@@ -227,11 +232,19 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
 
   const shownRoster = style === 'lesson' && (rosterId === undefined ? view !== 'calendar' : rosterId !== null && roster?.rowId === rosterId) ? roster : null
   let body: ReactNode
-  if (style === 'restaurant' && tab === 'people') {
-    body = <FriendsListV8 key={accountId} embedded />
-  } else if (style === 'restaurant' && tab === 'bookings') {
+  const cancelRestaurantReservation = (r: RestaurantReservation) => setCancelRow({
+    ...restaurantRow(r),
+    booking: { id: r.id, storeId: r.store_id, kind: 'restaurant', version: r.customer_version ?? 1, updatedAt: null, price: 0, partySize: r.guest_count, startsAt: r.starts_at },
+  })
+  const editRestaurantReservation = (date: string, id: string) => router.push(`/restaurant-test/reservations?date=${encodeURIComponent(date)}&id=${encodeURIComponent(id)}`)
+  if (restaurantListTab && tab === 'people' && !canSeeCustomers) {
+    body = role === null ? <ListState kind="loading" /> : <ListState kind="forbidden" title="予約を見る権限がありません" description="管理者に、予約の閲覧を許可してもらってください。" />
+  } else if (restaurantListTab) {
     body = store.store
-      ? <ReservationsPage key={`${accountId}/${store.store.id}`} embedded storeId={store.store.id} revision={boardRevision} />
+      ? tab === 'people'
+        ? <UpcomingCustomers key={`${accountId}/${store.store.id}`} accountId={store.accountId} storeId={store.store.id} tables={tables} courses={courses} role={role} canWrite={rowWrite && restaurantStoreReady} busy={Boolean(busy)} revision={boardRevision}
+            onCancelReservation={cancelRestaurantReservation} onEditReservation={(r) => editRestaurantReservation(jstDate(new Date(r.starts_at)), r.id)} onReloadDashboard={() => void reload()} />
+        : <ReservationsPage key={`${accountId}/${store.store.id}`} embedded storeId={store.store.id} revision={boardRevision} />
       : store.settled === false || store.loading ? <ListState kind="loading" />
       : store.error ? <ListState kind="error" title="店舗情報を読み込めませんでした" onRetry={() => void store.reload()} />
       : <RegisterRestaurantStore key={accountId} accountId={accountId} role={role} onCreated={store.reload} />
@@ -258,15 +271,17 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
     let main: ReactNode
     let aside: ReactNode = side
     if (view === 'calendar') {
+      const calendarScale = <CalendarScale range={range} onRange={setRange} />
       if (range === 'month' && today.month) {
-        main = <MonthCalendar month={today.month} onMove={(s) => setDate(s === 0 ? jstToday() : shiftDate(date, 'month', s))} onDay={(d) => setDate(d)} />
+        main = <MonthCalendar scale={calendarScale} month={today.month} onMove={(s) => setDate(s === 0 ? jstToday() : shiftDate(date, 'month', s))} onDay={(d) => setDate(d)} />
         aside = <DayList month={today.month} href={cfg.links.bookings} canWrite={canWrite} />
       } else if (today.week) {
-        main = <WeekCalendar empty={emptyBookings} week={today.week} period={range === 'today' ? 'day' : 'week'} canWrite={canWrite} onMove={(s) => setDate(s === 0 ? jstToday() : shiftDate(date, range === 'today' ? 'today' : 'week', s))} onSlot={(day, time) => addNew({ date: day, time })} onOpen={(id) => { const row = today.rows.find((item) => item.id === id); if (row) openRow(row) }} />
+        main = <WeekCalendar scale={calendarScale} empty={emptyBookings} week={today.week} period={range === 'today' ? 'day' : 'week'} canWrite={canWrite} onMove={(s) => setDate(s === 0 ? jstToday() : shiftDate(date, range === 'today' ? 'today' : 'week', s))} onSlot={(day, time) => addNew({ date: day, time })} onOpen={(id) => { const row = today.rows.find((item) => item.id === id); if (row) openRow(row) }} />
         aside = null
       } else main = emptyBookings ?? <ListState kind="empty" title="カレンダーに出す予約はまだありません" />
     } else if (view === 'floor') {
-      main = floor ? <RestaurantFloorViewer view={floorView} onViewChange={setFloorView} floor={floor} labels={tables.map((t) => ({ id: t.id, label: t.code, active: Boolean(t.is_active), capacity: t.max_capacity }))} onSelect={() => router.push('/restaurant-test/tables')} />
+      const floor = floors?.find((f) => f.id === floorId) ?? floors?.[0]
+      main = floor ? <RestaurantFloorViewer lead={floors && floors.length > 1 ? <SegmentedControl fit="content" size="medium" aria-label="階・エリア" value={floor.id} onChange={setFloorId} options={floors.map((f) => ({ value: f.id, label: f.name }))} /> : undefined} view={floorView} onViewChange={setFloorView} floor={floor} labels={tables.map((t) => ({ id: t.id, label: t.code, active: Boolean(t.is_active), capacity: t.max_capacity }))} onSelect={() => router.push('/restaurant-test/tables')} />
         : <ListState kind="empty" title="座席の図がまだありません" action={canWrite ? <Button href="/restaurant-test/tables">座席の図を作る</Button> : undefined} />
     } else if (style === 'restaurant' && view === 'board') {
       if (store.loading) {
@@ -300,24 +315,8 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
             onSlot={(tableId, time) => {
               if (canWrite && restaurantStoreReady) addNew({ date: boardDate, time, tableId })
             }}
-            onCancelReservation={(r) =>
-              setCancelRow({
-                ...restaurantRow(r),
-                booking: {
-                  id: r.id,
-                  storeId: r.store_id,
-                  kind: 'restaurant',
-                  version: r.customer_version ?? 1,
-                  updatedAt: null,
-                  price: 0,
-                  partySize: r.guest_count,
-                  startsAt: r.starts_at,
-                },
-              })
-            }
-            onEditReservation={(id) =>
-              router.push(`/restaurant-test/reservations?date=${encodeURIComponent(boardDate)}&id=${encodeURIComponent(id)}`)
-            }
+            onCancelReservation={cancelRestaurantReservation}
+            onEditReservation={(id) => editRestaurantReservation(boardDate, id)}
             onReloadDashboard={() => void reload()}
           />
         )
@@ -400,7 +399,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
         ) : null}
       </div>
       <div className={styles.tabRow}>
-        <Tabs items={tabItems} label={`${cfg.title}のタブ`} size="compact" />
+        <Tabs items={tabItems} label={`${cfg.title}のタブ`} size="compact" line="none" />
         {tabRowActions}
       </div>
       <div className={styles.content}><CalendarPeriod period={view === 'calendar' && today ? range === 'month' ? date.slice(0, 7) : today.week?.days[0]?.date ?? date : ''} scope={`${accountId}/${style}/${view}/${range}`}>{body}</CalendarPeriod></div>

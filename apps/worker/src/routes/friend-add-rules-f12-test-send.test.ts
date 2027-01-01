@@ -20,7 +20,7 @@ vi.mock('@line-crm/line-sdk', async () => {
 const { friendAddRules } = await import('./friend-add-rules.js');
 
 /*
- * F12: 友だち追加時の配信のテスト送信は、保存済みの本文・版で固定し、
+ * F12: 友だち追加URLの決まりのテスト送信は、保存済みの本文・版で固定し、
  * 操作した本人だけへ送る。実顧客へは送らない（mockで止める）。
  * 手動の扱いとして source='manual' で記録する。
  */

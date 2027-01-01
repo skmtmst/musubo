@@ -15,10 +15,6 @@ export const HQ_OPEN_TARGETS = {
 export type HqOpenTargetKey = keyof typeof HQ_OPEN_TARGETS
 export type HqOpenTarget = (typeof HQ_OPEN_TARGETS)[HqOpenTargetKey] & { key: HqOpenTargetKey }
 
-export function hqOpenHref(target: HqOpenTargetKey): string {
-  return `/hq/open?target=${target}`
-}
-
 /** 許可済みの値だけを行き先へ解決し、任意URLは決して受け付けない。 */
 export function resolveHqOpenTarget(value: string | null): HqOpenTarget | null {
   if (!value || !Object.prototype.hasOwnProperty.call(HQ_OPEN_TARGETS, value)) return null
