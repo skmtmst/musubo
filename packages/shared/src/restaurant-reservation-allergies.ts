@@ -106,6 +106,23 @@ type AllergyAnswerInput = readonly { value: string }[] | string | null | undefin
 const answerValues = (values: AllergyAnswerInput) =>
   // 文字だけの古い記録（「えび、卵」）は、見せる時の区切りで分けて比べる。
   (typeof values === 'string' ? values.split(/[、,，]/) : (values ?? []).map(item => item.value)).filter(value => !!normalizeAllergen(value));
+const includesAllergen = (items: readonly string[], value: string) => items.some(item => sameAllergen(item, value));
+/** その答えが items に入っているか。1つの文で書いた答えは、区切った品目が全部入っていれば入っていると見る。 */
+export function allergyAnswerCovered(value: string, items: readonly string[]): boolean {
+  const pool = [...items, ...items.flatMap(item => answerValues(item))], parts = answerValues(value);
+  return includesAllergen(pool, value) || (parts.length > 0 && parts.every(part => includesAllergen(pool, part)));
+}
+/**
+ * お客さまの答えを、品目ごとの今の内容と比べられる形にする。1つの文（「卵、乳」）は、区切った全部が今の品目にある時だけ分ける。
+ * 1つでも対応しない自由文（「卵は加熱なら可、乳」）は、意味を推測せず原文のまま残す。
+ */
+export function customerAllergyAnswerItems(answer: CustomerAllergyAnswer, current: readonly string[]): string[] {
+  return (typeof answer === 'string' ? [answer] : answer ?? []).flatMap(value => {
+    const parts = answerValues(value), whole = includesAllergen(current, value);
+    if (parts.length < 2 || !parts.every(part => includesAllergen(current, part))) return [value];
+    return whole ? [...parts, value] : parts;
+  });
+}
 /** 保存済みの答えの見え方。お店の「なし」に品目が足された記録は、見せ方と同じく品目だけ（単独の「なし」はそのまま）。 */
 const savedAnswerValues = (values: AllergyAnswerInput) => {
   const all = answerValues(values);
@@ -320,8 +337,8 @@ export function resolveRestaurantReservationAllergyNotice(
   const reservation = classifyAllergy(input.allergies?.length ? input.allergies : input.allergyNote);
   const { sources: reservationSources, storeEdited } = reservationAllergySources(
     reservation,
-    // 前に1つの文で入った答えは、品目ごとの今の答えと比べる時だけ区切りで分ける。
-    typeof input.customerAnswer === 'string' && input.allergies?.length ? answerValues(input.customerAnswer) : input.customerAnswer,
+    // 前に1つの文で入った答えは、品目ごとの今の答えと全部対応する時だけ区切りで分ける。
+    input.customerAnswer && input.allergies?.length ? customerAllergyAnswerItems(input.customerAnswer, input.allergies.map(item => item.value)) : input.customerAnswer,
     input.customerAnswerUnknown === true,
   );
   const friendUnreadable = input.friendAllergyStatus === 'unreadable';

@@ -1,5 +1,5 @@
 import { allergyProjection } from './restaurant-reservation-allergies.js';
-import { classifyAllergy, reservationAllergyOrigin, sameAllergen, type CustomerAllergyAnswer, type ReservationAllergyOrigin } from '@line-crm/shared';
+import { allergyAnswerCovered, classifyAllergy, customerAllergyAnswerItems, reservationAllergyOrigin, type CustomerAllergyAnswer, type ReservationAllergyOrigin } from '@line-crm/shared';
 
 /** 変える前の予約。控えを通らない変更が入っていないかも、この今の値で確かめる。 */
 type AllergyRow = { allergies_json?: unknown; allergy_note: string | null; line_uid?: string | null };
@@ -13,19 +13,19 @@ function allergyAnswerOf(row: AllergyRow): CustomerAllergyAnswer {
 /** アレルギーを決めた人。値が変わったかではなく、だれが答えたかで渡す。said はお客さまが今回送った答え。 */
 export type AllergyAnswerChange = { by: 'store'; row: AllergyRow } | { by: 'customer'; row: AllergyRow; next: AllergyRow; said: CustomerAllergyAnswer };
 
-const answerItems = (answer: CustomerAllergyAnswer): readonly string[] => typeof answer === 'string' ? [answer] : answer ?? [];
-const includesItem = (items: readonly string[], value: string) => items.some(item => sameAllergen(item, value));
-
 /** お客さまの答えの控え。お店の変更では動かさず、お客さまが答えた時だけ更新する。 */
 function originAfter(saved: Record<string, unknown>, change: AllergyAnswerChange): ReservationAllergyOrigin {
  const origin = reservationAllergyOrigin(saved, change.row);
  const before = 'customerAnswer' in origin ? origin.customerAnswer ?? null : allergyAnswerOf(change.row);
  if (change.by === 'store') return origin.customerAnswerUnknown ? origin : { customerAnswer: before };
  // 答えは今ある物に足されるので、前にお客さまが答えて今も残っている品目も、お客さまの答えのまま。
- const said = answerItems(change.said), current = answerItems(allergyAnswerOf(change.next));
- if (origin.customerAnswerUnknown) return current.every(value => includesItem(said, value)) ? { customerAnswer: change.said } : origin;
- const kept = answerItems(before).filter(value => classifyAllergy(value).state === 'present' && includesItem(current, value) && !includesItem(said, value));
- return { customerAnswer: kept.length ? [...kept, ...said] : change.said };
+ const next = allergyAnswerOf(change.next), current = typeof next === 'string' ? [next] : next ?? [];
+ const said = customerAllergyAnswerItems(change.said, current);
+ if (origin.customerAnswerUnknown) return current.every(value => allergyAnswerCovered(value, said)) ? { customerAnswer: change.said } : origin;
+ // 1つの文で残る答えは、今の品目と対応しなくても、消えたとは言えないので原文のまま残す。
+ const isText = (value: string) => typeof before === 'string' || /[、,，]/.test(value);
+ const kept = customerAllergyAnswerItems(before, current).filter(value => classifyAllergy(value).state === 'present' && !allergyAnswerCovered(value, said) && (allergyAnswerCovered(value, current) || isText(value)));
+ return { customerAnswer: kept.length || said.length > 1 ? [...kept, ...said] : change.said };
 }
 
 /** 登録時の情報はoriginalに一度だけ残し、編集後の情報と時点を分ける。 */

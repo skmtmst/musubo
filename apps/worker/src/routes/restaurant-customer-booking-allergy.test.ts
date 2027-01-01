@@ -1,7 +1,7 @@
 import * as database from '@line-crm/db';
 
 import { logger } from '@line-crm/shared/server';
-import { type RestaurantCustomerBooking, defaultRestaurantReservationForm } from '@line-crm/shared';
+import { type RestaurantCustomerBooking, defaultRestaurantReservationForm, resolveRestaurantReservationAllergyNotice } from '@line-crm/shared';
 import { saveRestaurantReservationForm } from '../services/restaurant-reservation-form.js';
 import * as reservationForms from '../services/restaurant-reservation-form.js';
 
@@ -750,5 +750,42 @@ describe('お客さまの答えと、お店が足した物の出どころ',()=>{
    expect(snapshot()).toMatchObject(expected);
    if('customerAnswerUnknown' in expected)expect(snapshot()).not.toHaveProperty('customerAnswer');
   }
+ });
+ /** 選ぶ形になる前の予約（文字だけ）を、お店が品目ごとの形で直した後の仮予約。 */
+ async function heldFromText(answer:string,now:string[]){
+  const made=await held();
+  const row={allergy_note:answer,allergies_json:null,line_uid:'U1',guest_count:2,course_id:null};
+  const next=refreshedDiningSnapshot(JSON.stringify({allergy:answer}),{...row,allergy_note:now.join('、')},{by:'store',row});
+  allergies(now);db.raw.prepare('UPDATE rt_reservations SET dining_snapshot_json=?').run(next);
+  expect(snapshot()).toMatchObject({customerAnswer:answer});
+  return made;
+ }
+ /** 台帳と同じ判定で、保存後の出どころを読む。 */
+ const sources=()=>{
+  const row=db.raw.prepare('SELECT allergy_note,allergies_json FROM rt_reservations').get() as {allergy_note:string;allergies_json:string};
+  return resolveRestaurantReservationAllergyNotice({allergies:JSON.parse(row.allergies_json),allergyNote:row.allergy_note,customerAnswer:snapshot().customerAnswer as string[]}).sources.map(item=>[item.longLabel,item.text]);
+ };
+ it('前に1つの文で答えた複数の品目は、追加で答えても、お客さまの答えのまま残る',async()=>{
+  const made=await heldFromText('卵、乳',['卵','乳','えび']);
+  expect((await send(made,'confirm',{allergies:option('かに')})).status).toBe(200);
+  expect(snapshot()).toMatchObject({allergy:'卵、乳、えび、かに',customerAnswer:['卵','乳','かに']});
+  expect(sources()).toEqual([['予約で答えた','卵・乳・かに'],['お店で足した','えび']]);
+ });
+ it('今の品目と対応しない自由文は、分けずに原文のまま残す',async()=>{
+  const text='卵は加熱なら可、乳';
+  for(const now of [['卵','乳','えび'],[text,'えび']]){
+   db.raw.exec('DELETE FROM rt_reservations');
+   const made=await heldFromText(text,now);
+   expect((await send(made,'confirm',{allergies:option('かに')})).status).toBe(200);
+   expect(snapshot()).toMatchObject({customerAnswer:[text,'かに']});
+   expect(sources()[0]).toEqual(['予約で答えた',`${text}・かに`]);
+  }
+  expect(sources()[1]).toEqual(['お店で足した','えび']);
+ });
+ it('前の画面の文字で複数の品目を送った時も、品目ごとにお客さまの答えにする',async()=>{
+  const made=await held();
+  expect((await send(made,'confirm',{allergyNote:'卵、乳'})).status).toBe(200);
+  expect(snapshot().customerAnswer).toEqual(expect.arrayContaining(['卵','乳']));
+  expect(sources().map(([label])=>label)).toEqual(['予約で答えた']);
  });
 });
