@@ -416,7 +416,7 @@ authEmail.post('/api/auth/password/login', inputJsonBoundary(), async (c) => {
 
   const staff = await getStaffWithPasswordByEmail(c.env.DB, email);
   const ok = staff ? await verifyPassword(password, staff.password_hash) : await verifyPassword(password, null);
-  if (!staff || !ok || !staff.is_active) {
+  if (!staff || !ok || !staff.is_active || (!staff.email_verified_at && staff.email_change_new)) {
     await bumpAuthThrottle(c.env.DB, throttleKey, LOGIN_FAIL_WINDOW_MS);
     await bumpAuthThrottle(c.env.DB, accountThrottleKey, LOGIN_FAIL_WINDOW_MS);
     await recordLoginAudit(c.env.DB, {
@@ -509,7 +509,7 @@ authEmail.post('/api/auth/password/forgot', inputJsonBoundary(), async (c) => {
     const withPassword = await getStaffWithPasswordByEmail(c.env.DB, email);
     const candidates = withPassword ? [withPassword] : await getActiveStaffByEmail(c.env.DB, email);
     const target = candidates.length === 1 && candidates[0].is_active ? candidates[0] : null;
-    if (target) {
+    if (target && !(!target.email_verified_at && target.email_change_new)) {
       const token = randomToken();
       await createAuthEmailToken(c.env.DB, {
         purpose: 'password_reset',
@@ -558,7 +558,7 @@ authEmail.post('/api/auth/password/reset', inputJsonBoundary(), async (c) => {
   if (passwordError) return inputError(c, { success: false, error: passwordError, errors: { password: passwordError } }, 400, ["password"]);
 
   const staff = row!.staff_id ? await getStaffById(c.env.DB, row!.staff_id) : null;
-  if (!staff || !staff.is_active) return c.json({ success: false, error: TOKEN_STATE_MESSAGE.invalid, code: 'invalid' }, 404);
+  if (!staff || !staff.is_active || (!staff.email_verified_at && staff.email_change_new) || staff.email?.trim().toLowerCase() !== row!.email.trim().toLowerCase()) return c.json({ success: false, error: TOKEN_STATE_MESSAGE.invalid, code: 'invalid' }, 404);
 
   // 同じメールでパスワードを持つ別の人がいると一意制約に当たる。先に確かめて分かる言葉で断る。
   const holder = await getStaffWithPasswordByEmail(c.env.DB, row!.email);

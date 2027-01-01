@@ -202,6 +202,7 @@ async function serializeStaff(
     // ブラウザが再試行の受領票を認証範囲で分けられるよう、資格情報ではない識別子を返す。
     tenantId: row.tenant_id ?? DEFAULT_TENANT_ID,
     name: row.name,
+    emailVerificationPending: Boolean(row.email && !row.email_verified_at),
     email: emailVisibility === 'full' ? row.email : emailVisibility === 'masked' ? maskEmail(row.email) : null,
     role: displayRole(row),
     roleBundle: staffBundle(row),
@@ -843,10 +844,16 @@ export async function updateStaffPolicy(c: Context<Env>, id: string, body: Staff
   const selfEmailChange = id === current.id
     && body.email !== undefined
     && body.email !== null
-    && body.email !== (target.email?.toLowerCase() ?? null)
+    && (body.email !== (target.email?.trim().toLowerCase() ?? null) || !target.email_verified_at)
     ? { next: body.email, token: randomToken() }
     : null;
   if (selfEmailChange) body.email = undefined;
+  const adminEmailChanged = id !== current.id && body.email !== undefined
+    && body.email !== (target.email?.trim().toLowerCase() ?? null);
+  const adminEmailConfirmation = id !== current.id && body.email != null
+    && (adminEmailChanged || !target.email_verified_at)
+    ? { next: body.email, token: randomToken() } : null;
+
 
   // bundle指定のときも「管理者が0人になる」判定が効くよう実効roleへ写す。
   const effectiveRole = bundle !== undefined
@@ -1011,6 +1018,13 @@ export async function updateStaffPolicy(c: Context<Env>, id: string, body: Staff
   const accessBefore = authenticationPolicyChanged ? staffAccessSnapshot(await serializeStaff(c.env.DB, target)) : null;
   const updated = await updateStaffMember(c.env.DB, id, {
     name: body.name, email: body.email,
+    ...(adminEmailChanged ? { email_verified_at: null, invite_token_hash: null, invite_expires_at: null,
+      email_change_new: null, email_change_token_hash: null, email_change_expires_at: null } : {}),
+    ...(adminEmailConfirmation ? {
+      email_change_new: adminEmailConfirmation.next,
+      email_change_token_hash: await sha256Hex(adminEmailConfirmation.token),
+      email_change_expires_at: new Date(Date.now() + EMAIL_CHANGE_TTL_MS).toISOString(),
+    } : {}),
     role: roleWrite,
     access_level: levelWrite,
     role_bundle: bundleWrite,
@@ -1059,7 +1073,7 @@ export async function updateStaffPolicy(c: Context<Env>, id: string, body: Staff
   if (updated && accountScope.accountScope !== undefined) {
     await replaceStaffAccountScopes(c.env.DB, id, accountScope.scopedLineAccountIds);
   }
-  if (updated && authenticationPolicyChanged) {
+  if (updated && (authenticationPolicyChanged || adminEmailChanged)) {
     await revokeStaffAuthentication(c.env.DB, id);
   }
   if (updated && accessBefore !== null) {
@@ -1075,6 +1089,16 @@ export async function updateStaffPolicy(c: Context<Env>, id: string, body: Staff
       result: JSON.stringify(payload),
     });
   };
+  if (updated && adminEmailConfirmation) {
+    try {
+      await sendStaffEmailChangeConfirmEmail(c.env, { name: updated.name,
+        email: adminEmailConfirmation.next, confirmUrl: emailChangeConfirmationUrl(c, adminEmailConfirmation.token) });
+    } catch {
+      return c.json({ success: false, error: '変更は保存しましたが、確認メールを送れませんでした。未確認のため知らせは届きません。同じメールのまま「確認メールを送り直す」を押してください。' }, 502);
+    }
+    return c.json({ success: true, data: { ...await serializeStaff(c.env.DB, updated, staffEmailVisibility(c, updated.id)),
+      emailChangePending: true, pendingEmail: adminEmailConfirmation.next } });
+  }
   if (updated && selfEmailChange) {
     await updateStaffMember(c.env.DB, id, {
       email_change_new: selfEmailChange.next,
@@ -1136,12 +1160,13 @@ staff.post('/api/staff/email-change/confirm', inputJsonBoundary({"token":["strin
       return c.json({ success: false, error: 'このメールアドレスは登録済みです' }, 409);
     }
     const oldEmail = member.email;
-    await updateStaffMember(c.env.DB, member.id, {
-      email: nextEmail,
-      email_verified_at: new Date().toISOString(),
-      // 使い切り: 確定したら確認済みの申し込みは消し、同じリンクを二度使えなくする。
-      email_change_new: null, email_change_token_hash: null, email_change_expires_at: null,
-    });
+    // Recheck the token in the write: a newer change/resend must invalidate even an in-flight old confirmation.
+    const confirmed = await c.env.DB.prepare(`UPDATE staff_members SET email=?, email_verified_at=?,
+      email_change_new=NULL, email_change_token_hash=NULL, email_change_expires_at=NULL
+      WHERE id=? AND email_change_token_hash=? AND email_change_new=? AND email_change_expires_at=?`)
+      .bind(nextEmail, new Date().toISOString(), member.id, member.email_change_token_hash,
+        nextEmail, member.email_change_expires_at).run();
+    if (confirmed.meta.changes !== 1) return c.json({success:false, error:'確認リンクが更新されています。新しいメールのリンクを開いてください。'},410);
     if (oldEmail && oldEmail.toLowerCase() !== nextEmail) {
       try {
         await sendStaffEmailChangeCompletedEmail(c.env, {

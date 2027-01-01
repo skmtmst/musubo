@@ -94,8 +94,8 @@ export function operatorChannels(saved: readonly string[]): string[] {
 /** 自分へのテスト送信の結果。管理画面には必ず出るので、メールだけ届かなかったときに成功とだけ言わない。 */
 export function testSendResult(result: { accepted: number; excluded: number; failed: number; pending: number }): { complete: boolean; text: string } {
   if (result.pending > 0) return { complete: false, text: '管理画面には出しました。メールはまだ送れておらず、自動でもう一度送ります。' }
-  if (result.accepted === 0) return { complete: false, text: '受け取れる通知方法がありません。受信設定を確認してください。' }
-  if (result.excluded + result.failed > 0) return { complete: false, text: '管理画面には出しましたが、メールは届きません。ログインユーザーでメールの登録・確認と受信設定を見てください。' }
+  if (result.accepted === 0) return { complete: false, text: '受け取れる通知方法がありません。管理者に知らせる相手の設定を確認してください。' }
+  if (result.excluded + result.failed > 0) return { complete: false, text: '管理画面には出しましたが、メールは届きません。ログインユーザーでメールの登録・確認を行ってください。受信停止の場合は管理者へお問い合わせください。' }
   return { complete: true, text: '自分へのテスト送信を受け付けました。' }
 }
 

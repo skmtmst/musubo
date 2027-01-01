@@ -505,6 +505,17 @@ describe('LINE notification APIs', () => {
     expect(forbidden.status).toBe(403);
   });
 
+  it('スタッフのメールにはLINEの再試行ボタンを出さず、お客さまLINEには残す',async()=>{
+    seedDefinition(testDb);
+    seedDelivery(testDb,'staff-mail','retry_wait',{retryable:1});
+    seedDelivery(testDb,'customer-line','retry_wait',{retryable:1});
+    testDb.raw.exec("UPDATE notification_deliveries SET channel='email',audience_type='operator' WHERE id='staff-mail'");
+    const result=await app(testDb.db).request('/api/line-notifications/deliveries?lineAccountId=account-1&view=failures');
+    const body=await result.json() as {data:{items:Array<{id:string;retryAvailable:boolean}>}};
+    expect(body.data.items.find(x=>x.id==='staff-mail')?.retryAvailable).toBe(false);
+    expect(body.data.items.find(x=>x.id==='customer-line')?.retryAvailable).toBe(true);
+  });
+
   it('対応済み履歴を既存監査台帳へ保存し、再送対象と未対応件数から外す', async () => {
     seedDefinition(testDb);
     seedDelivery(testDb, 'delivery-resolved', 'retry_wait', { retryable: 1 });
