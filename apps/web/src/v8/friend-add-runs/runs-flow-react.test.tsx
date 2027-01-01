@@ -152,6 +152,8 @@ async function render() {
 const runCalls = () => calls.filter((call) => call.path === '/api/friend-add-runs')
 const ruleCalls = () => calls.filter((call) => call.path === '/api/friend-add-rules/rule-shop' && call.method === 'GET')
 const buttonByText = (text: string) => Array.from(document.querySelectorAll('button')).find((button) => button.textContent?.includes(text))
+/** 見出しの「…」を開き、中の操作を出す。 */
+const openHeadingMenu = () => act(async () => { host.querySelector<HTMLButtonElement>('[data-page-heading-actions] button[aria-haspopup="menu"]')!.click() })
 const linkByText = (text: string) => Array.from(host.querySelectorAll<HTMLAnchorElement>('a')).find((link) => link.textContent?.includes(text))
 const cardRow = (label: string) => Array.from(host.querySelectorAll('div, li, tr'))
   .filter((node) => node.children.length > 0 && node.textContent?.startsWith(label))
@@ -161,7 +163,19 @@ describe('実行結果の読み込みと行き先', () => {
   it('題を付け、設定の一覧へ戻る口を置く', async () => {
     await render()
     expect(pageTitle).toHaveBeenCalledWith('実行結果：友だち追加URL')
-    expect(host.querySelector('a[href="/inflow-links/common/rules"]')).not.toBeNull()
+    await openHeadingMenu()
+    expect(document.querySelector('[role="menu"] a[href="/inflow-links/common/rules"]')?.textContent).toContain('設定の一覧へ')
+  })
+
+  it('見出しに直接出す操作は止める口だけで、残りは「…」から全部使える', async () => {
+    await render()
+    const heading = host.querySelector('[data-page-heading-actions]')!
+    const direct = [...heading.querySelectorAll('button:not([aria-haspopup="menu"]), a')]
+    expect(direct.map((node) => node.textContent)).toEqual(['一時停止する'])
+    expect(direct[0].getAttribute('data-variant')).toBe('text')
+    await openHeadingMenu()
+    const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((node) => node.textContent)
+    expect(items).toEqual(['設定の一覧へ', 'CSVで書き出す'])
   })
 
   it('URL の絞り込みとページをそのまま口へ渡し、詳細へのリンクにも引き継ぐ', async () => {
@@ -391,6 +405,7 @@ describe('CSV の書き出し', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     try {
       await render()
+      await openHeadingMenu()
       await act(async () => { buttonByText('CSVで書き出す')?.click() })
       await settle()
       const exports = runCalls().filter((call) => call.params.get('limit') === '100')

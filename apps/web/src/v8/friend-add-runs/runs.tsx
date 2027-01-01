@@ -562,7 +562,7 @@ function FriendAddRunsInner() {
   return (
     <DetailPage
       {...head}
-      actions={<div className={styles.headActions}>
+      actions={<>
         <Button lockedReason={manageReason} onClick={() => { if (!canManage || !selectedAccountId || !activeRuleId || !ruleState?.name || ruleState.generation !== scope.current.generation) return; setStopError(''); setStopTarget({ accountId: selectedAccountId, ruleId: activeRuleId, ruleName: ruleState.name, generation: scope.current.generation }) }} disabled={!manageReason && (!canManage || !activeRuleId || !ruleState?.name || ruleState.generation !== scope.current.generation || stopBusy || ruleState.status === 'paused')}
             title={!activeRuleId ? '実行結果がまだありません' : !ruleState?.name || ruleState.generation !== scope.current.generation ? '停止するルール名を確認できません。読み直してください。' : undefined}>
             <Pause size={16} aria-hidden="true" />一時停止する
@@ -570,10 +570,10 @@ function FriendAddRunsInner() {
         <Button href="/inflow-links/common/rules">
           <Pencil size={16} aria-hidden="true" />設定の一覧へ
         </Button>
-        <Button onClick={() => void exportCsv()} disabled={!items.length || csvBusy} busy={csvBusy} busyLabel="書き出しています">
+        <Button onClick={() => exportCsv()} disabled={!items.length || csvBusy} busy={csvBusy} busyLabel="書き出しています">
           <Download size={16} aria-hidden="true" />CSVで書き出す
         </Button>
-      </div>}
+      </>}
     >
       {!canManage ? <div className={styles.viewerBand}><ReadOnlyNotice role="status">{NO_MANAGE_NOTE}</ReadOnlyNotice></div> : null}
       {ruleIdFilter ? (

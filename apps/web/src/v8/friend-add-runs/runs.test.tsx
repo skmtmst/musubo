@@ -275,7 +275,10 @@ describe('実行結果の画面（REIxB）', () => {
     }
     expect(retried).toEqual([])
     expect(document.querySelector('[role="dialog"]')).toBeNull()
-    expect(buttonByText('CSVで書き出す')).toBeTruthy()
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-page-heading-actions] button[aria-haspopup="menu"]')!.click() })
+    const csv = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')).find((button) => button.textContent?.includes('CSVで書き出す'))!
+    expect(csv.disabled).toBe(false)
+    expect(csv.getAttribute('aria-disabled')).not.toBe('true')
   })
 
   it('確認窓を開いた後に閲覧のみへ変わった場合は実行ボタンを理由付きでロックし、送信せずキャンセルで閉じられる', async () => {
