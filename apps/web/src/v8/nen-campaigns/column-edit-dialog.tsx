@@ -154,7 +154,7 @@ export function ColumnEditDialog({ column, busy, onCancel, onSave }: {
         onConfirm={() => void handleSave()}
         onCancel={() => {
           if (busy) return
-          guard.guarded(onCancel)
+          guard.guarded(onCancel, 'close')
         }}
       >
         <div className="space-y-4">
@@ -240,7 +240,7 @@ export function ColumnEditDialog({ column, busy, onCancel, onSave }: {
       </Dialog>
       <OverlayDepthContext.Provider value={depth + 1}>
         <UnsavedLeaveDialog
-          open={guard.leaveTarget !== null}
+          action={guard.leaveTarget?.kind === 'action' ? guard.leaveTarget.intent : undefined} open={guard.leaveTarget !== null}
           subject="コラムの入力内容"
           busy={busy}
           onConfirm={discardAndLeave}

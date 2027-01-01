@@ -548,7 +548,7 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
       <TemplateEditFrame
         inputReason={inputReason}
         missingInput={missingInput}
-        composerHost={host ? { ...host, busy, onCancel: () => guarded(host.onCancel) } : undefined}
+        composerHost={host ? { ...host, busy, onCancel: () => guarded(host.onCancel, 'close') } : undefined}
         onComposerInsert={(alsoSave) => void hostSave(alsoSave)}
         boardId="J60utH"
         title={id ? 'カルーセルを編集' : 'カルーセルを作る'}
@@ -565,7 +565,7 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
         )}
         footerActions={(
           <>
-            <Button type="button" onClick={() => (host ? guarded(host.onCancel) : requestUnsavedAction(() => router.push('/templates')))} disabled={busy}>キャンセル</Button>
+            <Button type="button" onClick={() => (host ? guarded(host.onCancel, 'close') : requestUnsavedAction(() => router.push('/templates')))} disabled={busy}>キャンセル</Button>
             <Button type="button" onClick={() => onSaveDraft()} disabled={busy || loadFailed} busy={draftBusy} busyLabel="保存中…">下書きを保存</Button>
             <Button type="button" variant="primary" onClick={() => onPublish()} disabled={busy || loadFailed} missingInput={missingInput} busy={primaryBusy} busyLabel={host ? '保存中…' : '公開中…'}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
           </>
@@ -742,7 +742,7 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
         onClose={() => setPickerOpen(false)}
         onSelect={(item: MediaItem) => { update(selectedIndex, { thumbnailImageUrl: item.url }); setPickerOpen(false) }}
       />
-      <UnsavedLeaveDialog open={leaveTarget !== null} subject="カルーセルの変更" onConfirm={confirmLeave} onCancel={cancelLeave} />
+      <UnsavedLeaveDialog action={leaveTarget?.kind === 'action' ? leaveTarget.intent : undefined} open={leaveTarget !== null} subject="カルーセルの変更" onConfirm={confirmLeave} onCancel={cancelLeave} />
     </></SaveErrorScope>
   )
 }

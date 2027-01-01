@@ -619,7 +619,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   const storeLeaveDialog = (<UnsavedLeaveDialog
         open={pendingStoreId !== null}
         subject="予約サイト・グルメ媒体の変更"
-        description="店舗を切り替えると、保存していない変更が消えます。"
+        action="switch"
         busy={saving}
         onCancel={() => setPendingStoreId(null)}
         onConfirm={() => { if (pendingStoreId) setStoreId(pendingStoreId); setPendingStoreId(null) }}

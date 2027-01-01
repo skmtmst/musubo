@@ -31,6 +31,7 @@ export default function ConfirmDialog({
   busyLabel = '処理中…',
   cancelLabel = '閉じる',
   destructive = false,
+  primaryAction = 'confirm',
   busy = false,
   confirmDisabled = false,
   error,
@@ -54,6 +55,7 @@ export default function ConfirmDialog({
   busyLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
+  primaryAction?: 'confirm' | 'cancel';
   busy?: boolean;
   confirmDisabled?: boolean;
   error?: string;
@@ -191,11 +193,12 @@ export default function ConfirmDialog({
           </p>
         )}
         {footer ??
-        <div className={footerSpacing}><ActionGroup>
-          <Button variant="secondary" ref={cancelRef} onClick={onCancel} disabled={busy}>
+        <div className={footerSpacing}><ActionGroup equalWidth={primaryAction === 'cancel'}>
+          {primaryAction === 'cancel' && onConfirm ? <Button data-dialog-action="secondary" className={styles.discard} variant="secondary" busy={busy} onClick={onConfirm} disabled={busy || confirmDisabled}>{busy ? busyLabel : confirmLabel}</Button> : null}
+          <Button data-dialog-action={primaryAction === 'cancel' ? 'primary' : 'secondary'} variant={primaryAction === 'cancel' ? 'primary' : 'secondary'} ref={cancelRef} onClick={onCancel} disabled={busy}>
             {cancelLabel}
           </Button>
-          {onConfirm ? (
+          {primaryAction !== 'cancel' && onConfirm ? (
             <Button variant={destructive ? 'danger' : 'primary'} busy={busy} onClick={onConfirm} disabled={busy || confirmDisabled}>
               {busy ? busyLabel : confirmLabel}
             </Button>

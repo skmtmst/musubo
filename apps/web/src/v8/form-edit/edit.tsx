@@ -1219,7 +1219,7 @@ function FormEditInner({
 
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="フォームへの変更" busy={saving || createdDraft.busy}
         description={createdDraft.owned ? '自動で作られた下書きがあります。残すか、削除して移るか選んでください。' : undefined}
-        saveLabel={createdDraft.owned ? '下書きを残して移る' : '下書きに保存して移る'} discardLabel={createdDraft.owned ? '下書きを削除して移る' : undefined}
+        saveLabel={createdDraft.owned ? '下書きを残して移る' : '保存して移る'} discardLabel={createdDraft.owned ? '下書きを削除して移る' : undefined}
         discardDisabled={createdDraft.owned && !canManageRole(role)} discardLockedReason={createdDraft.owned ? draftDeleteLock : undefined}
         error={createdDraft.error} saveDisabled={!canEdit || loading || Boolean(host?.busy)} onSave={() => save(false, { leaving: true })} onSavedLeave={finishLeave}
         onConfirm={createdDraft.owned ? () => void createdDraft.discard(finishLeave) : confirmLeave} onCancel={cancelDraftLeave} />

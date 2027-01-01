@@ -1,5 +1,7 @@
 'use client'
 
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
+
 import BookingSetupGuide from './setup-guide'
 import { bookingSetupReadiness } from './setup-readiness'
 import { PreviewFirst } from '@/components/templates/preview-first'
@@ -12,7 +14,6 @@ import PreviewLauncher from '@/components/templates/preview-launcher'
 import { notifyToast } from '@/components/shared/toast'
 import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
-import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { Tabs } from '@/components/shared/tabs'
 import { V8TabEditContext, AccountIcon, StateCard } from './tabs/shared'
 import styles from './settings.module.css'
@@ -219,13 +220,9 @@ export default function BookingSettingsView({ accountId, tab, restaurantPassesOn
       </CreatePage>
 
       {/* タブをまたぐときの破棄確認（タブ内のデータは外れると消える）。 */}
-      <ConfirmDialog
+      <UnsavedLeaveDialog
         open={switchTarget !== null}
-        title={`${tabEdit?.subject ?? '変更'}を捨てて移りますか？`}
-        description="保存していない変更は消えます。"
-        confirmLabel="捨てて移る"
-        cancelLabel="編集に戻る"
-        primaryAction="cancel"
+        action="switch" subject={tabEdit?.subject ?? '変更'}
         onCancel={() => setSwitchTarget(null)}
         onConfirm={confirmSwitch}
       />

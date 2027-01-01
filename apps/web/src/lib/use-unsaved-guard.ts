@@ -10,7 +10,7 @@ import { canonicalLocalUrl, forgetLeave, leaveThroughHistory, releaseHistoryInte
 export type UnsavedLeaveTarget =
   | { kind: 'link'; href: string }
   | { kind: 'history-back'; to?: HistoryPlace }
-  | { kind: 'action'; run: () => void }
+  | { kind: 'action'; run: () => void; intent?: 'close' | 'switch' }
 
 /**
  * 未保存の変更がある間、画面を離れる操作を止める。
@@ -235,13 +235,13 @@ export function useUnsavedGuard(options: {
    * 画面内で閉じる操作）にも同じ確認を挟む入口。dirty でなければ操作を
    * そのまま実行し、dirty なら操作を保留して確認対話を出す。
    */
-  const guarded = useCallback((action: () => void) => {
+  const guarded = useCallback((action: () => void, intent?: 'close' | 'switch') => {
     if (busy) return
     if (disarmedRef.current || !dirtyRef.current) {
       action()
       return
     }
-    if (!busy) { historyCohortRef.current = null; clearUnsavedCohort(); setLeaveTarget({ kind: 'action', run: action }) }
+    if (!busy) { historyCohortRef.current = null; clearUnsavedCohort(); setLeaveTarget({ kind: 'action', run: action, ...(intent ? { intent } : {}) }) }
   }, [busy])
 
   /*

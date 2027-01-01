@@ -370,7 +370,7 @@ export default function ActionEditor({
     subject: '動作の条件',
     onDiscard: () => { setConditionFor(null); setConditionDraft(null) },
   })
-  const closeWhenSaved = () => { if (!pendingRef.current && !errorRef.current) conditionGuard.guarded(onClose) }
+  const closeWhenSaved = () => { if (!pendingRef.current && !errorRef.current) conditionGuard.guarded(onClose, 'close') }
   /*
    * R244: 内容編集の開閉は画面側で持つ。保存のたびに作り直して閉じない。
    * R242: キャンセルは開く前の値に戻すための、開いたときの写し。
@@ -818,7 +818,7 @@ export default function ActionEditor({
                 {actions.indexOf(editing) + 1}. [{knownValue(KIND_LABEL, editing.actionType, '処理')}] の条件設定
               </p>
               <div className="flex shrink-0 items-center gap-2">
-                <Button variant="secondary" className="text-ink-secondary h-9 px-4 whitespace-normal" type="button" onClick={() => conditionGuard.guarded(() => setConditionFor(null))}>
+                <Button variant="secondary" className="text-ink-secondary h-9 px-4 whitespace-normal" type="button" onClick={() => conditionGuard.guarded(() => setConditionFor(null), 'close')}>
                   戻る
                 </Button>
                 <Button variant="primary" onClick={saveCondition} disabled={conditionSaving} busy={conditionSaving}>条件を保存する
@@ -923,7 +923,7 @@ export default function ActionEditor({
         {/* R242: キャンセルは開く前の値に戻して閉じる。反映は今の内容のまま閉じる。 */}
         {!editing && <div className="border-hairline flex justify-end gap-2 border-t px-6 py-4"><Button onClick={cancel} disabled={cancelling} busy={cancelling} busyLabel="戻しています…">キャンセル</Button><Button variant="primary" disabled={pendingCount > 0 || Boolean(error) || loading || !draftReady} onClick={closeWhenSaved}>このアクションを反映</Button></div>}
       </div>
-      <UnsavedLeaveDialog subject="動作の条件への変更" open={conditionGuard.leaveTarget !== null} busy={conditionSaving} onConfirm={conditionGuard.confirmLeave} onCancel={conditionGuard.cancelLeave} />
+      <UnsavedLeaveDialog subject="動作の条件への変更" action={conditionGuard.leaveTarget?.kind === 'action' ? conditionGuard.leaveTarget.intent : undefined} open={conditionGuard.leaveTarget !== null} busy={conditionSaving} onConfirm={conditionGuard.confirmLeave} onCancel={conditionGuard.cancelLeave} />
     </InlineSettings>
   )
 }

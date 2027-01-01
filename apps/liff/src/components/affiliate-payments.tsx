@@ -6,6 +6,7 @@ import Button from './ui/button/index.js';
 import { formatDateLong } from '../lib/datetime.js';
 import Card from './ui/card.js';
 import ConfirmDialog from './ui/confirm-dialog.js';
+import UnsavedLeaveDialog from './ui/unsaved-leave-dialog.js';
 import { FormSelectControl, FormTextControl } from './forms/controls.js';
 
 const empty: BankInput = { bankCode: '', bankName: '', branchCode: '', branchName: '', accountType: 'ordinary', accountNumber: '', accountHolderName: '' };
@@ -104,6 +105,6 @@ export default function AffiliatePayments({ editable }: { editable: boolean }) {
       </div>
     </ConfirmDialog>
     <ConfirmDialog open={confirming} title="振込先を保存しますか？" description={`${draft.bankName} ${draft.branchName} ${draft.accountType === 'ordinary' ? '普通' : '当座'} 末尾${draft.accountNumber.slice(-4)} ${draft.accountHolderName}`} cancelLabel="戻る" confirmLabel="保存する" busy={busy} onCancel={() => setConfirming(false)} onConfirm={() => void save()} />
-    <ConfirmDialog open={discarding} title="入力を破棄しますか？" description="入力した振込先は保存されません。" cancelLabel="入力に戻る" confirmLabel="破棄する" destructive onCancel={() => setDiscarding(false)} onConfirm={() => { setDiscarding(false); setEditing(false); setDraft(empty); }} />
+    <UnsavedLeaveDialog open={discarding} subject="入力した振込先" action="close" onCancel={() => setDiscarding(false)} onConfirm={() => { setDiscarding(false); setEditing(false); setDraft(empty); }} />
   </section>;
 }

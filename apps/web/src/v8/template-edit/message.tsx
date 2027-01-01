@@ -844,7 +844,6 @@ export default function TemplateMessageEditor({ id, visual, example = null, init
 
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="テンプレートの変更"
         busy={saving || discarding}
-        title={discardUnknown ? '下書きの確認' : autoCreated ? '下書きをどうしますか？' : undefined}
         description={discardUnknown ? discardError : autoCreated ? '自動で作られた下書きがあります。残すか、削除して移るか選んでください。' : undefined}
         saveLabel={discardUnknown ? '一覧で確認する' : autoCreated ? '下書きを残して移る' : undefined}
         discardLabel={autoCreated ? '下書きを削除して移る' : undefined}
