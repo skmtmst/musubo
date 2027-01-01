@@ -520,10 +520,11 @@
 .chUnread { width: var(--tpl-rs-inv-ch-unread); }
 .chOps { width: auto; }
 /* 狭いPC幅では既存の表コンテナ（v8-list-table）で経路列を伸縮にし、右端の操作ボタンまで収める。 */
-@container v8-list-table (max-width: 820px) {
+@container v8-list-table (max-width: 840px) {
   .chName { width: auto; }
-  .chMethod { width: var(--tpl-rs-menu-col-allergy); }
-  .chLast { width: var(--tpl-rs-rsv-lc-status); }
+  .chMethod { width: var(--tpl-rs-inv-ch-unread); }
+  .chStatus { width: var(--tpl-rs-rsv-lc-time); }
+  .chLast { width: var(--tpl-rs-rsv-lc-source); }
   .chOps { width: var(--tpl-rs-inv-ch-today); }
 }
 
