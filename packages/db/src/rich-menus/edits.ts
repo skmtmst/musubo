@@ -138,7 +138,7 @@ export async function replaceRichMenuLineIdReferences(db: D1Database, accountId:
 /** 全員の既定になったメニュー以外の、既定の印を下ろす。期間公開が終わった時に戻すメニューの印は残す。 */
 export async function clearOtherDefaultRichMenus(db: D1Database, accountId: string, groupId: string): Promise<void> {
   await db.prepare(`UPDATE rich_menu_groups SET is_default_for_all = 0, version = version + 1, updated_at = ?
-     WHERE account_id = ? AND id NOT IN (?, ?) AND is_default_for_all = 1 AND (status = 'published' OR id LIKE '${EDIT_MARK}%')
+     WHERE account_id = ? AND id NOT IN (?, ?) AND is_default_for_all = 1 AND (status = 'published' OR id LIKE 'edit-%')
        AND NOT EXISTS (SELECT 1 FROM rich_menu_schedules s WHERE s.restore_group_id = rich_menu_groups.id AND s.status IN ('scheduled', 'publishing', 'published', 'restoring'))`)
     .bind(jstNow(), accountId, groupId, richMenuEditId(groupId)).run();
 }
@@ -153,6 +153,6 @@ export async function syncRichMenuEditMeta(db: D1Database, groupId: string): Pro
 export const hasRichMenuEdit = async (db: D1Database, groupId: string): Promise<boolean> => (await getRichMenuGroupById(db, richMenuEditId(groupId))) !== null;
 /** いま控えがあるメニューの番号（アカウント単位）。 */
 export async function listEditedRichMenuIds(db: D1Database, accountId: string): Promise<Set<string>> {
-  const rows = await db.prepare(`SELECT id FROM rich_menu_groups WHERE account_id = ? AND id LIKE '${EDIT_MARK}%'`).bind(accountId).all<{ id: string }>();
+  const rows = await db.prepare(`SELECT id FROM rich_menu_groups WHERE account_id = ? AND id LIKE 'edit-%'`).bind(accountId).all<{ id: string }>();
   return new Set((rows.results ?? []).map((row) => original(row.id)));
 }

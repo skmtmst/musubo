@@ -7,7 +7,7 @@
  */
 export const EDIT_MARK = 'edit-';
 /** 一覧・候補・配布など、控えを1つのメニューとして見せてはいけない問い合わせの条件。 */
-export const RICH_MENU_NOT_EDIT_SQL = (column: string) => `${column} NOT LIKE '${EDIT_MARK}%'`;
+export const RICH_MENU_NOT_EDIT_SQL = (column: string) => `${column} NOT LIKE 'edit-%'`;
 export const richMenuEditId = (groupId: string) => `${EDIT_MARK}${groupId}`;
 /** 控えの番号なら、元のメニューの番号。控えでなければ null。 */
 export const editedRichMenuId = (id: string) => id.startsWith(EDIT_MARK) ? id.slice(EDIT_MARK.length) : null;

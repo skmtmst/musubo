@@ -564,7 +564,7 @@ describe('12画面それぞれの409保存競合で共通帯・比較・最新�
       .mockResolvedValueOnce({ success: true, data: structuredClone(groupBase) })
       .mockResolvedValue({ success: true, data: { ...structuredClone(groupBase), name: '相手が変えたメニュー', version: 2 } })
     mocks.richMenuList.mockResolvedValue({ success: true, data: [] })
-    mocks.richMenuUpdate.mockRejectedValueOnce(new ApiError(409, 'conflict', 'VERSION_CONFLICT'))
+    mocks.richMenuUpdate.mockRejectedValueOnce(new ApiError(409, 'conflict', 'RICH_MENU_VERSION_CONFLICT'))
 
     nav.pathname = '/rich-menus/new'
     render(React.createElement(RichMenuCreateV8, { editGroupId: 'rm-1' }))
