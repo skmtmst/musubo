@@ -35,7 +35,7 @@ const dateTime = (value: string) => new Intl.DateTimeFormat('ja-JP', {
  */
 type AdditionBlockReason = LineAdditionBlock | 'contract' | 'quote_change' | 'no_line' | 'customer' | 'not_configured' | 'restarting'
 const blockCopy: Record<AdditionBlockReason, { title: string; body: string; href: string; label: string }> = {
-  restarting: { title: 'お支払いの後の準備中は、LINEを追加できません', body: '数分たってから、この画面を開き直してください。準備が終わらない場合はサポートへご連絡ください。', href: '/hq/support', label: 'サポートに質問する' },
+  restarting: { title: 'お支払いの後の手続きが終わるまで、LINEを追加できません', body: '数分たってから、この画面を開き直してください。準備が終わらない場合はサポートへご連絡ください。', href: '/hq/support', label: 'サポートに質問する' },
   termination: { title: '利用終了の予約中は、LINEを追加できません', body: '追加するには、先に終了の予約を取り消してください。',
     href: '/hq/billing', label: '請求の画面を開く' },
   individual_quote: { title: '11個目からは、個別にお見積もりします', body: 'サポートへご連絡ください。',
