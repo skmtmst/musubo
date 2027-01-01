@@ -53,7 +53,7 @@ export async function decorateTapExtras(db: D1Database, tree: unknown, workerUrl
     const originalData = typeof node.data === 'string' ? node.data : '';
     if (node.type === 'postback' && (/^coupon_use:/.test(originalData) || /^sq:/.test(originalData))) return rest;
     if (node.type !== 'uri' && node.type !== 'postback' && node.type !== 'message') throw new Error('tap_extra_action_unsupported');
-    // 差し込みの残る行き先や文章を、そのまま行き先の記録へ入れない。埋まらない時は追加処理より、正しく届くことを優先する。
+    // 差し込みの残る行き先や文章を、そのまま行き先の記録へ入れない。埋まらない時は届き始めた配信の続きだけがここへ来るので、追加処理より正しく届くことを優先する。
     const field = node.type === 'message' ? 'text' : node.type === 'postback' ? 'data' : node.uri !== undefined ? 'uri' : 'linkUri';
     const template = node[field];
     if (interpolation && typeof template === 'string' && template.includes('{{')) {

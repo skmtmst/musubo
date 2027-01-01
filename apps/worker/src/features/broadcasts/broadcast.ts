@@ -1,4 +1,5 @@
 import { sharedLinkResolver } from '../../services/shared-link-values.js';
+import { assertTapExtrasKept, BroadcastTapExtrasError, holdTapExtrasBroadcast } from './broadcast-tap-extras-guard.js';
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { countScheduledRecipients } from './broadcast-recipient-count.js';
 import { sendingBroadcastSender, withBroadcastSender } from '../../services/broadcast-sender.js';
@@ -120,6 +121,7 @@ export async function processBroadcastSend(
     messageType: broadcast.message_type, messageContent: broadcast.message_content,
     messageBubblesJson: broadcast.message_bubbles_json, messageOptionsJson: broadcast.message_options_json, altText: broadcast.alt_text,
   });
+  await assertTapExtrasKept(db, broadcast.id, storedParts);
   if(broadcast.correction_of_broadcast_id){await prepareCorrectionRecipients(db,broadcast);return (await getBroadcastById(db,broadcast.id))!;}
   const unsupportedVariables = unsupportedMessageVariables(storedParts);
   if (unsupportedVariables.length > 0) {
@@ -813,6 +815,10 @@ export async function processScheduledBroadcasts(
         await holdLimitedBroadcast(db, broadcast, err.message);
         continue;
       }
+      if (err instanceof BroadcastTapExtrasError) {
+        await holdTapExtrasBroadcast(db, broadcast, err.message);
+        continue;
+      }
       if (err instanceof BroadcastAudienceError) {
         logger.warn("services_broadcast_warn");
         try {
@@ -913,7 +919,8 @@ export async function processQueuedBroadcasts(
       if (err instanceof CouponDeliveryBlockedError) {
         await db.prepare(`UPDATE broadcasts SET status='draft',scheduled_at=NULL,batch_offset=0,batch_lock_at=NULL
           WHERE id=? AND status='sending' AND stopped_at IS NULL AND lock_version=?`).bind(broadcast.id,broadcast.lock_version ?? 1).run();
-      } else logger.error("services_broadcast_failed");
+      } else if (err instanceof BroadcastTapExtrasError) await holdTapExtrasBroadcast(db, broadcast, err.message);
+      else logger.error("services_broadcast_failed");
     }
   }
 }
@@ -936,6 +943,7 @@ async function processQueuedBroadcastBatches(
     messageOptionsJson: broadcast.message_options_json,
     altText: broadcast.alt_text,
   });
+  await assertTapExtrasKept(db, broadcast.id, storedParts);
   const commonVarSnapshot = await prepareBroadcastCommonVarSnapshot(
     db,
     broadcast,

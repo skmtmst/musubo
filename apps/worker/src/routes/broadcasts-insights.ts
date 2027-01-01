@@ -1,3 +1,4 @@
+import { tapExtrasErrorBody, tapExtrasProblem } from '../features/broadcasts/broadcast-tap-extras-guard/index.js';
 import { sharedLinkResolver } from '../services/shared-link-values.js';
 import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../services/coupon-delivery-error.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
@@ -370,6 +371,8 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
       error: messageError instanceof Error ? messageError.message : '配信内容を読み取れません',
     }, 400, ["messageContent"]);
   }
+  const extrasProblem = tapExtrasProblem(parts);
+  if (extrasProblem) return inputError(c, tapExtrasErrorBody(extrasProblem), 400, []);
   const liffId = (account as unknown as { liff_id?: string | null }).liff_id ?? null;
   /*
    * 差し込みの値は、本番の配信と同じものを使う。

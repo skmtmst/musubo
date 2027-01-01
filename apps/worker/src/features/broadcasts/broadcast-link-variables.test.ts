@@ -108,11 +108,63 @@ it('画像のタップ先と、タップで送る文章も差し込んだ値で�
   expect(originals()).toEqual(['https://example.test/r?p=true', `https://line.me/R/oaMessage/%40shopa/?${encodeURIComponent('駐車場ははい')}`]);
 });
 
-it('画像のタップ先が人ごとに違う時は、計測せずその人の値で届ける', async () => {
-  await sendMap({ actionType: 'uri', uri: 'https://example.test/r?n={{name}}', tapExtras: extras }, { actionType: 'message', text: '{{name}}です', tapExtras: extras });
-  expect(line.sent.map(x => x.messages[0].actions[0].linkUri)).toEqual(['https://example.test/r?n=Hanako', 'https://example.test/r?n=Taro']);
-  expect(line.sent.map(x => x.messages[0].actions[1])).toEqual([expect.objectContaining({ type: 'message', text: 'Hanakoです' }), expect.objectContaining({ type: 'message', text: 'Taroです' })]);
+const perPerson = [{ actionType: 'uri', label: '予約する', uri: 'https://example.test/r?n={{name}}', tapExtras: extras }, { actionType: 'message', label: '伝える', text: '{{name}}です', tapExtras: extras }];
+const state = () => sql.raw.prepare('SELECT status, scheduled_at, stopped_at, batch_offset FROM broadcasts').get();
+const notices = () => sql.raw.prepare(`SELECT title, body, channel, category, line_account_id FROM notifications ORDER BY line_account_id`).all() as Array<Record<string, string>>;
+const reasons = () => sql.raw.prepare(`SELECT reason FROM broadcast_lifecycle_events WHERE action='stopped'`).pluck().all() as string[];
+const claim = (friend: string, state: string, dispatched: string | null) => sql.raw.prepare(`INSERT INTO broadcast_send_claims(broadcast_id,friend_id,line_account_id,attempt_no,state,dispatched_at) VALUES('bc',?,'a',1,?,?)`).run(friend, state, dispatched);
+
+it('人ごとに違うタップ先に追加処理が付いた配信は、1通も送らず下書きへ戻し、どのボタンかを知らせる', async () => {
+  await sendMap(...perPerson);
+  expect(line.sent).toEqual([]);
+  expect(links()).toEqual([]);
+  expect(state()).toEqual({ status: 'draft', scheduled_at: null, stopped_at: null, batch_offset: 0 });
+  expect(notices()).toEqual([expect.objectContaining({ title: '「案内」を送れませんでした', channel: 'dashboard', category: 'error', line_account_id: 'a' })]);
+  expect(notices()[0].body).toContain('吹き出し1の「予約する」のリンク');
+  expect(notices()[0].body).toContain('吹き出し1の「伝える」の送る文章');
+  expect(notices()[0].body).toContain('名前');
+  expect(reasons()).toEqual([notices()[0].body]);
+});
+
+it.each([['ふつう', {}], ['計測を切った', { track_links: 0 }]])('時刻になった予約も、送る前に止めて毎回やり直さない：%s', async (_name, extra) => {
+  seed(text('画像'), 1, { message_bubbles_json: map(perPerson), status: 'scheduled', scheduled_at: '2026-01-01T00:00:00.000Z', segment_conditions: null, ...extra });
+  for (let i = 0; i < 2; i++) await processScheduledBroadcasts(sql.db, new LineClient('t') as never, WORKER);
+  await processQueuedBroadcasts(sql.db, new LineClient('t') as never, WORKER);
+  expect(line.sent).toEqual([]);
+  expect(state()).toMatchObject({ status: 'draft', scheduled_at: null });
+  expect(notices()).toHaveLength(1);
+});
+
+it('複数の店への配信も、どの店にも送る前に止めて、それぞれの店へ知らせる', async () => {
+  await send(text('画像'), 1, { message_bubbles_json: map(perPerson), target_type: 'multi-account-dedup', account_ids: '["a","b"]', dedup_priority: '["a","b"]', line_account_id: null, segment_conditions: null });
+  expect(line.sent).toEqual([]);
+  expect(state()).toMatchObject({ status: 'draft' });
+  expect(notices().map(row => row.line_account_id)).toEqual(['a', 'b']);
+});
+
+it('宛先を固定した後でまだ誰にも届いていない配信は、宛先を保ったまま要確認で止める', async () => {
+  seed(text('画像'), 1, { message_bubbles_json: map(perPerson), total_count: 2 });
+  claim('f1', 'claimed', null); claim('f2', 'failed', '2026-01-01T00:00:00.000Z');
+  await processQueuedBroadcasts(sql.db, new LineClient('t') as never, WORKER);
+  expect(line.sent).toEqual([]);
+  expect(state()).toMatchObject({ status: 'sending', stopped_at: expect.any(String) });
+  expect(sql.raw.prepare('SELECT COUNT(*) FROM broadcast_send_claims').pluck().get()).toBe(2);
+  expect(reasons()).toHaveLength(1);
+});
+
+it('もう一部の人に届いている配信の続きは、残りの人へ重複も欠けもなく届ける', async () => {
+  seed(text('画像'), 1, { message_bubbles_json: map(perPerson), total_count: 2, success_count: 1 });
+  claim('f1', 'sent', '2026-01-01T00:00:00.000Z'); claim('f2', 'claimed', null);
+  await processQueuedBroadcasts(sql.db, new LineClient('t') as never, WORKER);
+  expect(line.sent.map(x => x.to)).toEqual(['U2']);
+  expect(line.sent[0].messages[0].actions).toEqual([expect.objectContaining({ linkUri: 'https://example.test/r?n=Taro' }), expect.objectContaining({ type: 'message', text: 'Taroです' })]);
   expect(JSON.stringify(line.sent)).not.toContain('tapExtras');
+  expect(notices()).toEqual([]);
+});
+
+it('人ごとのリンクでも追加処理が無ければ、今までどおりその人の値で届ける', async () => {
+  await sendMap(...perPerson.map(({ tapExtras: _extras, ...area }) => area));
+  expect(line.sent.map(x => x.messages[0].actions[0].linkUri)).toEqual(['https://example.test/r?n=Hanako', 'https://example.test/r?n=Taro']);
   expect(links()).toEqual([]);
 });
 
