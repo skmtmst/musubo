@@ -20,6 +20,8 @@ declare const liff: {
   isInClient(): boolean;
   closeWindow(): void;
   openWindow(params: { url: string; external?: boolean }): void;
+  isApiAvailable?(name: string): boolean;
+  scanCodeV2?(): Promise<{ value: string | null }>;
   logout(): void;
 };
 
@@ -469,7 +471,7 @@ async function initSalonBooking(page: 'salon-book' | 'visit-stamps' | 'visit-sta
       return;
     }
     const { mountVisitStamps } = await import('./visit-stamps/main.js');
-    mountVisitStamps(container, { liffId: LIFF_ID, lineUserId: profile.userId, idToken });
+    mountVisitStamps(container, { liffId: LIFF_ID, lineUserId: profile.userId, idToken, sdk: liff });
     return;
   }
   const { mountSalonBooking } = await import('./salon-booking/main.js');

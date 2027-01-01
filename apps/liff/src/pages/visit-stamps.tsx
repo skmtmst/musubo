@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VISIT_STAMP_TIER_LABELS, visitStampDarkInk } from '@line-crm/shared';
 import stampStyles from './visit-stamps.module.css';
 import StampConditions from '../components/stamp-conditions.js';
+import StampScanButton from '../components/stamp-scan-button.js';
 import type { VisitStampCard, VisitStampIssuedCard, VisitStampRedemption, VisitStampReward, VisitStampRewardRule, VisitStampWallet } from '@line-crm/shared';
 import { api, visitStampMilestoneApi, visitStampsApi } from '../lib/api.js';
 import { SUBMIT_FAILED_MESSAGE, logFailure } from '../lib/user-message.js';
@@ -339,7 +340,7 @@ export default function VisitStamps() {
       <LiffHeader title="来店スタンプ" />
       <div className="mx-auto flex w-full max-w-md flex-col gap-4 p-5 pb-44">
         {milestone ? (
-          <MilestoneCard card={card} wallet={wallet} pick={pick} onPick={setPick} previous={<MilestonePreviousCards cards={previous ?? []} pick={pick} onPick={setPick} />} />
+          <MilestoneCard action={<StampScanButton accountId={accountId} />} card={card} wallet={wallet} pick={pick} onPick={setPick} previous={<MilestonePreviousCards cards={previous ?? []} pick={pick} onPick={setPick} />} />
         ) : <>
         <MilestoneLegacyNotice card={card} wallet={wallet} latestRule={latestRuleOf(entry.latestRule)} />
         <section className={stampStyles.card} aria-label={card.name} style={card.settings.backgroundColor ? { backgroundColor: card.settings.backgroundColor, color: visitStampDarkInk(card.settings.backgroundColor) ? 'var(--color-ink)' : 'var(--color-canvas)' } : undefined}>
@@ -359,6 +360,7 @@ export default function VisitStamps() {
           </p>
           </div>
         </section>
+        <StampScanButton accountId={accountId} />
 
         {info.best ? (
           <section className="flex flex-col gap-2.5 rounded-2xl bg-liff-ok-bg p-4 outline-[1.5px] outline-liff-primary" aria-label="使える特典">
