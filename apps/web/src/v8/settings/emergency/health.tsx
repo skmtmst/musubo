@@ -584,7 +584,7 @@ export function HealthPanelV8({
             </div>
           </section>
         ) : null}
-        <GridTable label="確かめていること" framed={false} design={{ columns: '230px var(--tpl-sb-hc-col-judge) 70px minmax(0, 1fr)', gap: 'var(--tpl-sb-ec-gap)', rowPadding: 'var(--tpl-sb-hc-row-pad)', headPadding: 'var(--tpl-sb-ec-head-pad)', fontSize: 'var(--tpl-sb-band-text)', headFontSize: 'var(--tpl-sb-row-sub)', headLineHeight: 'var(--tpl-sb-row-sub-lh)', headBackground: 'var(--color-surface-pearl)' }}>
+        <GridTable label="確かめていること" framed={false} design={{ columns: '230px var(--tpl-sb-hc-col-judge) var(--tpl-sb-hc-col-time) minmax(0, 1fr)', gap: 'var(--tpl-sb-ec-gap)', rowPadding: 'var(--tpl-sb-hc-row-pad)', headPadding: 'var(--tpl-sb-ec-head-pad)', fontSize: 'var(--tpl-sb-band-text)', headFontSize: 'var(--tpl-sb-row-sub)', headLineHeight: 'var(--tpl-sb-row-sub-lh)', headBackground: 'var(--color-surface-pearl)' }}>
           <div role="rowgroup">
             <GridHeadRow>
               <GridCell role="columnheader">確かめていること</GridCell>
