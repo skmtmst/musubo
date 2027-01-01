@@ -26,6 +26,7 @@ import type {
   SupportMarkArchiveImpact,
 } from '../types/attributes'
 import type { FetchApiOptions } from '../types/transport'
+import { withSupportMarkLabel } from '../../support-mark-name'
 
 const swapFolderOrderRequest = (id: string, withId: string, accountId?: string | null, expectedRevision?: number, withExpectedRevision?: number) =>
       fetchApi<ApiResponse<{ swapped: [string, string] }>>(`/api/folders/${encodeURIComponent(id)}/swap-order`, {
@@ -345,7 +346,7 @@ export const attributesMethods = {
       fetchApi<ApiResponse<SupportMarkListItem[]>>(
         `/api/support-marks?lineAccountId=${encodeURIComponent(accountId)}${options?.includeArchived ? '&includeArchived=1' : ''}`,
         options,
-      ),
+      ).then(result => result?.success && Array.isArray(result.data) ? { ...result, data: result.data.map(withSupportMarkLabel) } : result),
     restore: (id: string, accountId: string, expectedVersion: number) =>
       fetchApi<ApiResponse<{ restored: true; version: number }>>(`/api/support-marks/${encodeURIComponent(id)}/restore?lineAccountId=${encodeURIComponent(accountId)}`, {
         method: 'POST', body: JSON.stringify({ expectedVersion }),
@@ -468,7 +469,7 @@ export const attributesMethods = {
     archiveImpact: (markId: string, accountId: string) =>
       fetchApi<ApiResponse<SupportMarkArchiveImpact>>(
         `/api/support-marks/${markId}/archive-impact?lineAccountId=${encodeURIComponent(accountId)}`,
-      ),
+      ).then(result => result?.success && result.data?.mark ? { ...result, data: { ...result.data, mark: withSupportMarkLabel(result.data.mark), replacementOptions: result.data.replacementOptions?.map(withSupportMarkLabel) } } : result),
     archive: (
       markId: string,
       accountId: string,

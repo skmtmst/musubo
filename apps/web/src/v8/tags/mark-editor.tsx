@@ -4,6 +4,7 @@ import { knownValue } from '@/lib/known-value'
 import Card, { CardHeader } from '@/components/shared/card'
 import IconButton from '@/components/shared/icon-button'
 import { markNameRequirement } from '@/v8/tags/mark-requirement'
+import { withSupportMarkLabel } from '@/lib/support-mark-name'
 import { createPageReturnHref } from '@/components/shared/create-page';
 import { SaveConflictBand, SaveConflictCompareDialog, useSaveConflict } from '@/components/shared/save-conflict';
 import { notifySaved } from '@/components/shared/toast';
@@ -358,7 +359,7 @@ function MarkEditorBody({ markId }: { markId?: string }) {
         const latest = (reason as { data?: { latest?: { name?: string; color?: string; displayOrder?: number; version?: number } } }).data?.latest
         if (latest && typeof latest.name === 'string') {
           const next = {
-            name: latest.name,
+            name: withSupportMarkLabel({ id: markId ?? '', name: latest.name, color: latest.color }).name,
             color: typeof latest.color === 'string' ? latest.color : color,
             displayOrder: typeof latest.displayOrder === 'number' ? latest.displayOrder : displayOrder,
             version: typeof latest.version === 'number' ? latest.version : (selected?.version ?? 1),
