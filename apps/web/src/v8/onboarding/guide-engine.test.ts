@@ -59,6 +59,12 @@ describe('つながった LINEアカウントの段が並びから外れた時',
     act(() => waiting.result.current.restart?.())
     expect(waiting.result.current.stepKey).toBe('accounts')
   })
+
+  it('最初から始めると、事前確認より前にまだの段があっても事前確認から始まる', async () => {
+    const view = await start('paused', null, { ...connected, steps: [...connected.steps].reverse() })
+    act(() => view.result.current.restart?.())
+    expect(view.result.current.stepKey).toBe('precheck')
+  })
 })
 
 describe('ガイドの行き先', () => {
