@@ -25,7 +25,7 @@ type MenuResponse = {
     storeId: string;
     storeName: string;
     bookingUrl: string | null;
-    items: Array<{ id: string; price: number; photos: Array<{ id: string; url: string; x: number; y: number }> }>;
+    items: Array<{ id: string; price: number; allergens: string[]; photos: Array<{ id: string; url: string; x: number; y: number }> }>;
   };
 };
 
@@ -115,6 +115,22 @@ describe('お客さま用の料理メニュー', () => {
     expect((await readMenu()).items[0]?.price).toBe(10000);
   });
 
+  it('登録したアレルギーだけを返し、未登録は空のままにする。問い合わせは品数で増えない', async () => {
+    sql.raw.exec("UPDATE rt_menu_items SET allergens_json='[\"卵\",\"えび\"]' WHERE id='course'");
+    sql.raw.exec("UPDATE rt_menu_items SET allergens_json='[\"他店の記録\"]' WHERE id IN ('draft','archived','foreign-item')");
+    const prepare = vi.spyOn(sql.db, 'prepare');
+    const data = await readMenu();
+    const count = prepare.mock.calls.length;
+    expect(data.items.map(item => [item.id, item.allergens])).toEqual([['course', ['卵', 'えび']], ['single', []]]);
+    expect(JSON.stringify(data)).not.toContain('他店の記録');
+    sql.raw.exec(`INSERT INTO rt_menu_items(id,store_id,name,kind,price,status,allergens_json) VALUES
+      ('more-1','main','追加1','a_la_carte',1,'active','["乳"]'),('more-2','main','追加2','a_la_carte',1,'active','壊れた値')`);
+    prepare.mockClear();
+    const more = await readMenu();
+    expect(more.items.find(item => item.id === 'more-2')?.allergens).toEqual([]);
+    expect(prepare.mock.calls.length).toBe(count);
+  });
+
   it('同じアカウントの店舗指定は予約リンクがなくても開き、別アカウントは返さない', async () => {
     sql.raw.exec("DELETE FROM rt_reservation_links WHERE store_id='main'");
     expect(await readMenu('storeId=main')).toMatchObject({ storeId: 'main', storeName: '渋谷店', bookingUrl: null });
@@ -176,8 +192,15 @@ describe('席予約で選ぶコースの公開写真', () => {
   async function courses() {
     const response = await request('/api/liff/restaurant/courses?storeId=main&liffId=liff-one', true);
     expect(response.status).toBe(200);
-    return (await response.json() as { data: Array<{ id: string; photoUrl: string | null }> }).data;
+    return (await response.json() as { data: Array<{ id: string; photoUrl: string | null; description?: string | null; allergens: string[] }> }).data;
   }
+
+  it('公開中の同じ店のコースだけに、説明と登録済みのアレルギーを付ける', async () => {
+    sql.raw.exec("UPDATE rt_menu_items SET description='見せない説明' WHERE id IN ('draft','archived','foreign-item')");
+    const data = await courses();
+    expect(data).toMatchObject([{ id: 'course', description: '旬の前菜', allergens: [] }]);
+    expect(JSON.stringify(data)).not.toContain('見せない説明');
+  });
 
   it('同じ店舗のコースに署名付き表紙を返し、画像取得でも公開状態を再確認する', async () => {
     const data = await courses();
