@@ -8,7 +8,7 @@ import { requireDeliveryAccess } from '../middleware/role-guard.js';
 
 import { get__api_rich_menu_groups_external_richMenuId_image_1, post__api_rich_menu_groups_import_2, get__api_rich_menu_groups_external_3, delete__api_rich_menu_groups_external_richMenuId_4, get__api_rich_menu_groups_tap_stats_5, get__api_rich_menu_groups_6 } from './rich-menu-groups-external.js';
 
-import { get__api_rich_menu_groups_groupId_delete_impact_1, post__api_rich_menu_groups_groupId_preview_targets_2, get__api_rich_menu_groups_groupId_usages_3, post__api_rich_menu_groups_groupId_schedule_4, get__api_rich_menu_groups_groupId_schedules_5, post__api_rich_menu_groups_groupId_schedules_scheduleId_cancel_6, get__api_rich_menu_groups_groupId_7, post__api_rich_menu_groups_8, patch__api_rich_menu_groups_groupId_9, post__api_rich_menu_groups_reorder_priorities_10, delete__api_rich_menu_groups_groupId_11 } from './rich-menu-groups-configuration.js';
+import { post__api_rich_menu_groups_groupId_edit, delete__api_rich_menu_groups_groupId_edit, get__api_rich_menu_groups_groupId_delete_impact_1, post__api_rich_menu_groups_groupId_preview_targets_2, get__api_rich_menu_groups_groupId_usages_3, post__api_rich_menu_groups_groupId_schedule_4, get__api_rich_menu_groups_groupId_schedules_5, post__api_rich_menu_groups_groupId_schedules_scheduleId_cancel_6, get__api_rich_menu_groups_groupId_7, post__api_rich_menu_groups_8, patch__api_rich_menu_groups_groupId_9, post__api_rich_menu_groups_reorder_priorities_10, delete__api_rich_menu_groups_groupId_11 } from './rich-menu-groups-configuration.js';
 
 import { post__api_rich_menu_groups_groupId_pages_pageId_image_1, get__api_rich_menu_images_key__2, post__api_rich_menu_groups_groupId_publish_3, get__api_rich_menu_groups_groupId_prepublish_check_4, post__api_rich_menu_groups_groupId_validate_5, post__api_rich_menu_groups_groupId_device_confirm_6, get__api_rich_menu_groups_groupId_publish_progress_7, get__api_rich_menu_groups_groupId_publish_runs_8, post__api_rich_menu_groups_groupId_publish_runs_requestId_retry_9, post__api_rich_menu_groups_groupId_reconcile_10, post__api_rich_menu_groups_groupId_unpublish_11 } from './rich-menu-groups-publication.js';
 
@@ -83,6 +83,9 @@ richMenuGroups.post(
 );
 
 richMenuGroups.get('/api/rich-menu-groups/:groupId', get__api_rich_menu_groups_groupId_7);
+
+richMenuGroups.post('/api/rich-menu-groups/:groupId/edit', requireDeliveryAccess('richMenus'), inputJsonBoundary(), post__api_rich_menu_groups_groupId_edit);
+richMenuGroups.delete('/api/rich-menu-groups/:groupId/edit', requireDeliveryAccess('richMenus'), delete__api_rich_menu_groups_groupId_edit);
 
 richMenuGroups.post('/api/rich-menu-groups', requireDeliveryAccess('richMenus'), inputJsonBoundary(), post__api_rich_menu_groups_8);
 

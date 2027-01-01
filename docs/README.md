@@ -2555,6 +2555,7 @@
 
 - [支払い済み利用期間の確認の修正履歴](release-log/unreleased/746-kenta-billing-period.md) — 反映履歴、確認 2026-12-31。
 - [お問い合わせの件数の反映履歴](release-log/unreleased/755-claude-inquiry-count.md) — 反映履歴、確認 2027-01-01。
+- [リッチメニューの編集・返信の署名の反映履歴](release-log/unreleased/756-claude-richmenu-edit-and-signature.md) — 反映履歴、確認 2027-01-01。
 - [お知らせの差出人と運営の招待の反映履歴](release-log/unreleased/753-claude-notice-sender-and-invite.md) — 反映履歴、確認 2027-01-01。
 - [統括の共有メール・タグ・差し込みの変更履歴](release-log/unreleased/0000-kenta-hq-three-0119.md) — 反映履歴、確認 2027-01-01。
 - [LINE来店フォローのカードの追加履歴](release-log/unreleased/0000-kenta-followup-cards-0119.md) — 反映履歴、確認 2027-01-01。
