@@ -133,6 +133,36 @@ describe('使う機能がオフの時',()=>{
   const button=await screen.findByRole('button',{name:/オンにして開く/});expect(button.getAttribute('aria-disabled')).toBe('true')
   fireEvent.click(button);await act(async()=>{});expect(f.get).not.toHaveBeenCalled();expect(f.save).not.toHaveBeenCalled()
  })
+ it('オン後の読込中に編集しても入力を保ち、編集を終えてから1回読み直す',async()=>{
+  f.features.automations=false
+  const stopped=snapshot(),active=snapshot({}, {}, ['reservation_created'])
+  await open(stopped)
+  let resolve!:(value:ReturnType<typeof snapshot>)=>void
+  f.read.mockImplementationOnce(()=>new Promise(done=>{resolve=done})).mockImplementation(async()=>structuredClone(active))
+  fireEvent.click(screen.getByRole('button',{name:'オートメーションをオンにする'}))
+  fireEvent.click(await screen.findByRole('button',{name:'オンにする'}))
+  await waitFor(()=>expect(f.read).toHaveBeenCalledTimes(2))
+  await edit('post_visit');await type('見出し','編集中の内容')
+  await act(async()=>{resolve(structuredClone(active))})
+  expect(screen.getByRole('textbox',{name:'見出し'}).textContent).toBe('編集中の内容')
+  expect(f.read).toHaveBeenCalledTimes(2)
+  fireEvent.click(screen.getByRole('button',{name:'キャンセル'}))
+  fireEvent.click(await screen.findByRole('button',{name:'保存せずに閉じる'}))
+  await within(card('reservation_created')).findByText('送っています')
+  expect(f.read).toHaveBeenCalledTimes(3)
+ })
+ it('停止を返すサーバーでも代替の案内を示し、オンにしたら盤面を読み直す',async()=>{
+  f.features.automations=false
+  const stopped=snapshot(),active=snapshot({}, {}, ['reservation_created'])
+  await open(stopped)
+  f.read.mockImplementation(async()=>structuredClone(f.features.automations?active:stopped))
+  await within(card('reservation_created')).findByText('今は送られません')
+  expect(screen.getByText(/オートメーションがオフのため/).textContent).toContain('代わりに決まった案内')
+  fireEvent.click(screen.getByRole('button',{name:'オートメーションをオンにする'}))
+  fireEvent.click(await screen.findByRole('button',{name:'オンにする'}))
+  await within(card('reservation_created')).findByText('送っています')
+  expect(f.read.mock.calls.length).toBeGreaterThan(1)
+ })
  it('送る機能がオフなら「送っています」と出さず、届かない送り方の名前を知らせる',async()=>{
   f.features.reminders=false;await open(snapshot({}, {}, ['reservation_24h','post_visit']))
   await within(card('reservation_24h')).findByText('今は送られません');expect(within(card('post_visit')).getByText('送っています')).toBeTruthy()

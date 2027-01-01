@@ -11,7 +11,7 @@ import type { Env } from '../worker-env.js';
 import type { ScenarioSourceJob } from '../features/scenarios/scenario-source-jobs.js';
 const legacySend=vi.hoisted(()=>vi.fn(async()=>true));
 vi.mock('../features/booking/booking-automatic-line.js',()=>({sendAutomaticBookingLine:legacySend}));
-vi.mock('./feature-enforcement.js',()=>({featureJobCanRun:vi.fn(async()=>true)}));
+vi.mock('./feature-enforcement.js',async importOriginal=>({...await importOriginal<typeof import('./feature-enforcement.js')>(),featureJobCanRun:vi.fn(async()=>true)}));
 let t: SqliteD1;
 beforeEach(()=>{
  legacySend.mockClear();

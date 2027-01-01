@@ -12,7 +12,7 @@ vi.mock('../features/booking/booking-automatic-line.js',()=>({sendAutomaticBooki
 vi.mock('./restaurant-events.js',()=>({processRestaurantEvents:vi.fn(async()=>({processed:0}))}));
 vi.mock('../features/scenarios/scenario-source-jobs/index.js',()=>({processScenarioSourceJobs:vi.fn(async()=>({processed:0}))}));
 vi.mock('../features/booking/booking-notice-template.js',()=>({bookingNoticeMessages:vi.fn(async()=>null)}));
-vi.mock('./feature-enforcement.js',()=>({featureJobCanRun:vi.fn(async()=>true)}));
+vi.mock('./feature-enforcement.js',async importOriginal=>({...await importOriginal<typeof import('./feature-enforcement.js')>(),featureJobCanRun:vi.fn(async()=>true)}));
 let t:SqliteD1;const start='2030-05-10T03:00:00.000Z',end='2030-05-10T04:00:00.000Z';
 const uid=(n:number)=>'U'+n.toString(16).padStart(32,'0');
 const env=()=>({DB:t.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings']);

@@ -2575,3 +2575,4 @@
 - [検証で見つかった画面と予約の窓の直しの反映履歴](release-log/unreleased/0000-kenta-stg-findings-0121.md)
 
 - [代理ログイン中の送信・外部書き込み制限の修正履歴](release-log/unreleased/0000-kenta-impersonation-send-0129.md) — 反映履歴、確認 2027-01-01。
+- [予約の確認通知とコースの時間帯の修正履歴](release-log/unreleased/0000-kenta-booking-confirm-0130.md) — 反映履歴、確認 2027-01-01。
