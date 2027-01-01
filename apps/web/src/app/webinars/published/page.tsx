@@ -12,6 +12,7 @@ import { webinarApi, ApiError } from '@/lib/api'
 import { usePageTitle } from '@/components/shell/page-chrome'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
+import { useInAppNavigate } from '@/components/shared/list-navigation'
 import ListState from '@/components/shared/list-state'
 import TargetMissing from '@/components/shared/target-missing'
 import NoteBar from '@/components/shared/note-bar'
@@ -37,6 +38,7 @@ function publicationWindow(webinar: PublishedWebinar): string {
 }
 
 function PublishedWebinarContent() {
+  const navigate = useInAppNavigate()
   usePageTitle('ウェビナー・公開完了')
   const id = useSearchParams().get('id')
   const { accounts, loading: accountsLoading } = useAccount()
@@ -163,7 +165,7 @@ function PublishedWebinarContent() {
         setNotice(`通知テスト: 成功 ${formatNumber(response.data.sent)}件・失敗 ${formatNumber(response.data.failed)}件`)
       } else {
         const response = await webinarApi.duplicate(id, editor.version)
-        window.location.assign(`/webinars/edit?id=${encodeURIComponent(response.data.id)}`)
+        navigate(`/webinars/edit?id=${encodeURIComponent(response.data.id)}`)
       }
     } catch (cause) {
       setNotice(webinarErrorText(cause, '操作を完了できませんでした。'))

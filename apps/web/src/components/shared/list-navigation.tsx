@@ -3,7 +3,9 @@
 import NextLink from 'next/link'
 import { canonicalNavigationHref } from '@/lib/canonical-route'
 import { useRouter } from 'next/navigation'
-import { createContext, useContext, useMemo, type ComponentProps } from 'react'
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
+import { createContext, useCallback, useContext, useMemo, type ComponentProps } from 'react'
+import { requestUnsavedAction } from '@/lib/unsaved-action'
 import { currentListLocation, flushListUrlState, notifyListLocation, useListLocation, useOnAccountSwitch } from './list-url-state'
 
 /** 戻り先にしてよい一覧。最長のパスから照合し、別機能へ条件を渡さない。固定の転送だけの入口は追加しない。 */
@@ -136,4 +138,17 @@ export function useListNavigationRouter(): ReturnType<typeof useRouter> {
     }
     return { ...router, push: (href, ...options) => router.push(destination(href), ...options), replace: (href, ...options) => router.replace(destination(href), ...options) }
   }, [account, router])
+}
+
+/**
+ * 行や「…」を押した時の移動。外枠を残したまま画面だけを替える。
+ * ページ全体を読み直すと、左メニューごと消えた画面が一度出る。書きかけがある時は先に確かめる。
+ * 画面の外（ルーターの無い所・別のサイト）へは、ブラウザの移動に任せる。
+ */
+export function useInAppNavigate(): (href: string) => void {
+  const router = useContext(AppRouterContext)
+  return useCallback((href: string) => {
+    if (!router || !href.startsWith('/') || href.startsWith('//')) { window.location.assign(href); return }
+    requestUnsavedAction(() => { flushListUrlState(); router.push(href) })
+  }, [router])
 }
