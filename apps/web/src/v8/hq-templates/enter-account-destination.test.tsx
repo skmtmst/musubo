@@ -28,6 +28,8 @@ import { PageChromeProvider } from '@/components/shell/page-chrome'
 vi.mock('@/components/auto-replies/inline-action-list', () => ({ useActionOptions: () => ({ tags: [], scenarios: [], templates: [], forms: [], reminders: [], richMenus: [] }) }))
 
 import HqTemplatesV8 from './console'
+import { freshDefinition } from '@/lib/hq-template-authoring'
+import { storeListHref } from './console-labels'
 import type { TemplateType } from '@/lib/hq-templates-api'
 
 const message = {
@@ -95,4 +97,13 @@ it.each(['future_kind', 'constructor'])('知らない種類（%s）の詳細か�
     fireEvent.click(await screen.findByRole('button', { name: '詳細を見る' }))
   })
   expect(push).toHaveBeenCalledExactlyOnceWith('/templates')
+})
+
+
+it.each([
+  ['rich_menu', '/rich-menus'],
+  ['form', '/form-submissions'],
+  ['scenario', '/scenarios'],
+] as const)('%s の配った先の行き先は対応する一覧', (type, href) => {
+  expect(storeListHref(type, freshDefinition(type))).toBe(href)
 })
