@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { EntryRoute } from '@line-crm/shared'
-import { becameLines, buildRows, isUnconfigured, matchesFilter, routeStatus } from './rows'
+import { buildRows, deliveredLines, deliveredTo, isUnconfigured, matchesFilter, routeStatus } from './rows'
 
 const route = (overrides: Partial<EntryRoute>): EntryRoute => ({
   id: 'er-1', refCode: 'r1', genre: null, name: '経路', tagId: null, scenarioId: null,
@@ -13,16 +13,24 @@ const route = (overrides: Partial<EntryRoute>): EntryRoute => ({
 } as EntryRoute)
 
 describe('流入経路の「動き」（WEB033）', () => {
-  it('テンプレートだけの経路は未設定ではなく、「テンプレートを送る」と出す', () => {
+  it('テンプレートだけの経路は未設定ではなく、最初のメッセージの名前を出す', () => {
     const [row] = buildRows([route({ introTemplateId: 'tpl-1' })], [], null)
     expect(isUnconfigured(row)).toBe(false)
-    expect(becameLines(row, undefined, undefined, 'ようこそ')).toEqual(['テンプレート「ようこそ」を送る', '未設定'])
+    expect(deliveredLines(row, { template: 'ようこそ' }, null)).toEqual(['最初のメッセージ：ようこそ・共通', '付けるタグ：未設定'])
+    expect(deliveredTo(row, null)).toBe('全員')
+  })
+
+  it('停止中の経路は、共通が動く設定でも届く物を並べない', () => {
+    const [row] = buildRows([route({ isActive: false, introTemplateId: 'm1' })], [], null)
+    expect(deliveredLines(row, { template: 'ようこそ' }, { ownRuleNames: [], actions: ['タグを付ける'], reaches: ['first_time'] }))
+      .toEqual(['停止中（何も届きません）', '付けるタグ：未設定'])
+    expect(deliveredTo(row, null)).toBeNull()
   })
 
   it('何も無い経路は今までどおり未設定（対照）', () => {
     const [row] = buildRows([route({})], [], null)
     expect(isUnconfigured(row)).toBe(true)
-    expect(becameLines(row, undefined, undefined)).toEqual(['未設定', '未設定'])
+    expect(deliveredLines(row, {}, null)).toEqual(['共通と同じ', '付けるタグ：未設定'])
   })
 })
 

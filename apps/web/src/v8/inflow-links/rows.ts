@@ -3,7 +3,7 @@
  * 今の一覧（app/inflow-links/page.tsx の InflowLinksPageInner）と同じ判断を写した。
  * src/v8 からは @/app を import できないため、元を変えるときはここも揃える。
  */
-import type { EntryRoute, Scenario, Tag } from '@line-crm/shared'
+import type { EntryRoute } from '@line-crm/shared'
 import { formatDate as polishFormatDate } from '@/lib/format'
 import { routeSlug } from './route-form'
 
@@ -73,6 +73,8 @@ export type RouteRow = {
   scenarioId: string | null
   /** 友だちになった直後に送るテンプレート（entry_route のみ）。WEB033。 */
   introTemplateId: string | null
+  /** 読み取った人にクーポンを渡すか（entry_route のみ）。 */
+  couponEnabled: boolean
   /** entry_route のみ意味を持つ（並走／上書き）。他は null。 */
   runAccountFriendAddScenarios: boolean | null
   /** 登録の有効・無効。tracked_link は true、未登録 ref は null。 */
@@ -107,6 +109,7 @@ export function buildRows(
       tagId: r.tagId,
       scenarioId: r.scenarioId,
       introTemplateId: r.introTemplateId ?? null,
+      couponEnabled: r.couponEnabled ?? false,
       runAccountFriendAddScenarios: r.runAccountFriendAddScenarios,
       isActive: r.isActive,
       stats: statsByRef.get(r.refCode),
@@ -128,6 +131,7 @@ export function buildRows(
       tagId: null,
       scenarioId: tl.scenarioId,
       introTemplateId: null,
+      couponEnabled: false,
       runAccountFriendAddScenarios: null,
       isActive: true,
       stats: statsByRef.get(tl.id),
@@ -146,6 +150,7 @@ export function buildRows(
       tagId: null,
       scenarioId: null,
       introTemplateId: null,
+      couponEnabled: false,
       runAccountFriendAddScenarios: null,
       isActive: null,
       stats: s,
@@ -171,7 +176,7 @@ export function shouldShowRow(
 }
 
 /**
- * 友だちになっても何も起きない（タグもシナリオもすぐ送るテンプレートも無い登録済み）経路か。
+ * この入口だけの動き（タグ・シナリオ・すぐ送るテンプレート）を決めていない登録済みの経路か。共通のあいさつは、これとは別に届く。
  * WEB033：すぐ送るテンプレートだけを設定した経路を「未設定」と数えない。
  */
 export function isUnconfigured(row: RouteRow): boolean {
@@ -202,14 +207,38 @@ export function sortRows(rows: RouteRow[], sort: RouteSort): RouteRow[] {
   })
 }
 
-/** 「友だちになったら」の2行。絵の「シナリオ／タグ・同時配信なし」の並び。 */
-export function becameLines(row: RouteRow, sc: Scenario | undefined, tag: Tag | undefined, introTemplateName?: string | null): [string, string] {
-  const sends = [
-    row.introTemplateId ? introTemplateName ? `テンプレート「${introTemplateName}」を送る` : 'テンプレートを送る' : null,
-    sc ? `シナリオ「${sc.name}」` : row.scenarioId ? 'シナリオ（名前を確認できません）' : null,
-  ].filter(Boolean)
-  return [(sends.join('・') || '未設定') + (row.runAccountFriendAddScenarios === false ? '（共通シナリオは開始しない）' : ''), tag ? `タグ「${tag.name}」` : row.tagId ? 'タグ（名前を確認できません）' : '未設定']
+export type DeliveryNames = { scenario?: string; template?: string; tag?: string }
+/** 入口の行に足す、決まりの側の中身。読めない時は null（「共通と同じ」だけを言い、中身は断定しない）。 */
+export type DeliveryRules = { ownRuleNames: string[]; actions: string[]; reaches: Array<'first_time' | 'returning'> } | null
 
+/** この入口だけで送る物があるか。 */
+const sendsOwn = (row: RouteRow): boolean => Boolean(row.introTemplateId || row.scenarioId || row.couponEnabled)
+
+/** 「届くもの」の2行。1行目は届く物、2行目は付けるタグとあわせて行うこと。 */
+export function deliveredLines(row: RouteRow, names: DeliveryNames, rules: DeliveryRules): [string, string] {
+  const own = [
+    row.introTemplateId ? `最初のメッセージ：${names.template ?? '名前を確認できません'}` : null,
+    row.scenarioId ? `シナリオ「${names.scenario ?? '名前を確認できません'}」` : null,
+    row.couponEnabled ? 'クーポン' : null,
+  ].filter((part): part is string => part !== null)
+  // 停止中は、共通もこの入口の物も送られない（webhook・LIFF・OAuth とも）。
+  if (row.isActive === false) return ['停止中（何も届きません）', `付けるタグ：${row.tagId ? names.tag ?? '名前を確認できません' : '未設定'}`]
+  // クリック計測だけの行・未登録の行は、共通を止める設定を持たない。
+  const runsCommon = row.runAccountFriendAddScenarios !== false
+  const common = !runsCommon ? null : rules && rules.ownRuleNames.length > 0 ? `決まり${rules.ownRuleNames.map((name) => `「${name}」`).join('')}` : own.length > 0 ? '共通' : '共通と同じ'
+  const parts = common ? [...own, common] : own
+  const main = parts.length > 0 ? parts.join('・') : '何も届きません'
+  const tag = `付けるタグ：${row.tagId ? names.tag ?? '名前を確認できません' : '未設定'}`
+  return [main, runsCommon && rules && rules.actions.length > 0 ? `${tag}・あわせて：${rules.actions.join('・')}` : tag]
+}
+
+/** 「だれに」。届く物がある相手だけを言う。決まりを読めず分からない時は null。 */
+export function deliveredTo(row: RouteRow, rules: DeliveryRules): string | null {
+  if (row.isActive === false || row.source === 'orphan') return null
+  if (sendsOwn(row)) return '全員'
+  if (row.runAccountFriendAddScenarios === false || !rules) return null
+  if (rules.reaches.length === 2) return '全員'
+  return rules.reaches.length === 0 ? null : rules.reaches[0] === 'first_time' ? 'はじめての人' : '戻ってきた人'
 }
 
 /** 流入元の状態札。受付中と計測済みは区別する。 */
