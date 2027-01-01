@@ -102,6 +102,14 @@ describe('これからの予約があるお客さま', () => {
     expect((await call('', 'foreign-store')).status).toBe(400);
   });
 
+  it.each([['電話の予約が先', '02', '03'], ['LINEの予約が先', '03', '02']])('%sでも、同じ人の来店回数と友だちが出る', async (_label, phoneDay, lineDay) => {
+    for (const day of ['01', '02', '03']) book(`old-${day}`, '花子', `2026-09-${day}T09:00:00Z`, { line_uid: 'Uf', status: 'visited' });
+    book('by-phone', '花子', `2026-11-${phoneDay}T01:00:00Z`, { customer_phone: '09033334444' });
+    book('by-line', '花子', `2026-11-${lineDay}T01:00:00Z`, { customer_phone: '09033334444', line_uid: 'Uf' });
+    const { items } = await read();
+    expect(items).toHaveLength(1); expect(items[0]).toMatchObject({ visitCount: 3, friend: { id: 'f' } }); expect(items[0]!.reservations).toHaveLength(2);
+  });
+
   it('期間・名前・電話で絞り、続きを読める', async () => {
     book('d0', '山田 太郎', '2026-11-01T14:59:00Z', { customer_phone: '09011112222' });
     book('d6', '佐藤', '2026-11-07T14:59:00Z');
@@ -128,6 +136,9 @@ describe('これからの予約があるお客さま', () => {
       WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
       SELECT 'm' || i,'store','phone','多' || i,2,'2026-11-04T01:00:00Z','2026-11-04T03:00:00Z','confirmed' FROM n`).run(UPCOMING_RESERVATION_CAP - 49);
     expect(await read('&limit=1')).toMatchObject({ total: UPCOMING_RESERVATION_CAP, truncated: true });
+    // 並べる上限より先の予約も、名前と電話で見つかる。
+    book('far', '探す 対象', '2026-11-05T01:00:00Z', { customer_phone: '08055556666' });
+    for (const query of ['探す対象', '5555-66']) expect(await read(`&q=${encodeURIComponent(query)}`)).toMatchObject({ total: 1, truncated: false, items: [{ key: 'far' }] });
   });
 
   it('予約を見る権限がなければ断り、見るだけの人には電話とメモを伏せて番号から探させない', async () => {

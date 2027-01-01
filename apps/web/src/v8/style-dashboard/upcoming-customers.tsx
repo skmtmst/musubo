@@ -136,7 +136,7 @@ export function UpcomingCustomers({ accountId, storeId, tables, courses, role, c
         </ListToolbarEnd>
       </ListToolbarFrame>
       {data && error !== null ? <Notice tone="danger" action={<Button size="compact" onClick={retry}>もう一度読み込む</Button>}>最新の予約を読み込めませんでした。</Notice> : null}
-      {data?.truncated ? <Notice tone="info">予約が多いため、近い順に5,000件までの予約から出しています。先の予約は期間や名前で絞るか、予約台帳で確かめてください。</Notice> : null}
+      {data?.truncated ? <Notice tone="info">{search ? '予約が多いため、近い順に50,000件までの予約から探しました。見つからない時は、予約台帳で日付を選んで確かめてください。' : '予約が多いため、近い順に5,000件までの予約から出しています。先の予約は名前で探すか、予約台帳で確かめてください。'}</Notice> : null}
       {!data ? (
         error !== null
           ? <ListState kind="error" title="予約済みのお客さまを読み込めませんでした" error={error} onRetry={retry} />

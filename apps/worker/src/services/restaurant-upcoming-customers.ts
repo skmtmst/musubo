@@ -3,6 +3,8 @@ import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 
 /** 一度に見る予約の上限。超えた分は近い順に残し、続きがあることを応答で伝える。 */
 export const UPCOMING_RESERVATION_CAP = 5000;
+/** 名前や電話で探す時に目を通す予約の上限。並べる時の上限で切ると、先の予約の人が「いない」ことになる。 */
+export const UPCOMING_SEARCH_CAP = 50_000;
 /** 期間ごとの日数（今日を含む）。「すべて」も1年先までに止める。 */
 export const UPCOMING_PERIOD_DAYS = { today: 1, week: 7, month: 31, all: 366 } as const;
 export type UpcomingPeriod = keyof typeof UPCOMING_PERIOD_DAYS;
@@ -34,7 +36,8 @@ export function groupUpcomingPeople(rows: readonly Row[]): UpcomingPerson[] {
     const identity = matched.length === 1 ? `line:${matched[0]}` : phone ? `phone:${phone}` : `reservation:${row.id}`;
     const person = people.get(identity);
     if (person) person.reservationIds.push(row.id);
-    else people.set(identity, { key: row.id, lineUid, phone, reservationIds: [row.id] });
+    // 近い方が電話だけの予約でも、LINE のお客さまが1人に決まればその人として持つ。来店回数と友だちはここから引く。
+    else people.set(identity, { key: row.id, lineUid: matched.length === 1 ? matched[0]! : '', phone, reservationIds: [row.id] });
   }
   return [...people.values()];
 }
@@ -51,13 +54,14 @@ export async function readUpcomingPeople(db: D1Database, input: {
   storeId: string; from: string; to: string; search: string; searchPhone: boolean; limit: number; offset: number;
 }): Promise<{ people: UpcomingPerson[]; total: number; reservationTotal: number; truncated: boolean }> {
   // 開始日時は書き方が混ざるので、索引には前日からの日付だけを使い、境目は時刻として比べる。
+  const cap = input.search ? UPCOMING_SEARCH_CAP : UPCOMING_RESERVATION_CAP;
   const found = await db.prepare(`SELECT id, customer_name, customer_phone, line_uid FROM rt_reservations
     WHERE store_id = ? AND starts_at >= date(?, '-1 day') AND julianday(starts_at) >= julianday(?) AND julianday(starts_at) < julianday(?)
       AND status NOT IN ('cancelled', 'no_show') AND hold_expires_at IS NULL AND departed_at IS NULL
     ORDER BY julianday(starts_at), id LIMIT ?`)
-    .bind(input.storeId, input.from, input.from, input.to, UPCOMING_RESERVATION_CAP + 1).all<Row>();
-  const truncated = found.results.length > UPCOMING_RESERVATION_CAP;
-  const rows = truncated ? found.results.slice(0, UPCOMING_RESERVATION_CAP) : found.results;
+    .bind(input.storeId, input.from, input.from, input.to, cap + 1).all<Row>();
+  const truncated = found.results.length > cap;
+  const rows = truncated ? found.results.slice(0, cap) : found.results;
   let people = groupUpcomingPeople(rows);
   if (input.search) {
     const hit = new Set(rows.filter(row => matches(row, input.search, input.searchPhone)).map(row => row.id));
