@@ -92,7 +92,7 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
       const counts = await Promise.allSettled(items.map((plan) => bookingPassPlansApi.holders(accountId, plan.id, 0, 10)))
       if (current.current !== accountId || requestSequence.current !== requestId) return
       const next: Record<string, number> = {}
-      counts.forEach((item, index) => { if (item.status === 'fulfilled' && item.value.success) next[items[index].id] = item.value.data.total })
+      counts.forEach((item, index) => { if (item.status === 'fulfilled' && item.value.success) next[items[index].id] = item.value.data.people ?? item.value.data.total })
       setHoldersCount(next)
     } catch (reason) {
       if (current.current !== accountId || requestSequence.current !== requestId) return
@@ -317,6 +317,7 @@ function HoldersDialog({ accountId, plan, onClose }: { accountId: string; plan: 
   const [status, setStatus] = useState<Status>('loading')
   const [items, setItems] = useState<Holder[]>([])
   const [total, setTotal] = useState(0)
+  const [people, setPeople] = useState<number | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -326,6 +327,7 @@ function HoldersDialog({ accountId, plan, onClose }: { accountId: string; plan: 
         if (!response.success) throw new Error('holders_failed')
         setItems(response.data.items as Holder[])
         setTotal(response.data.total)
+        setPeople(response.data.people ?? null)
         setStatus('ready')
       })
       .catch(() => { if (alive) setStatus('error') })
@@ -340,13 +342,14 @@ function HoldersDialog({ accountId, plan, onClose }: { accountId: string; plan: 
         {status === 'ready' && items.length === 0 ? <p className={styles.note}>まだ持っている人はいません。</p> : null}
         {status === 'ready' && items.length > 0 ? (
           <div>
+            {people !== null && people !== total ? <p className={styles.sub}>{`${formatNumber(people)} 人が ${formatNumber(total)} 枚を持っています`}</p> : null}
             {items.map((item) => (
               <div key={item.id} className={styles.holderRow}>
                 <span className={styles.name}>{item.display_name || '（名前なし）'}</span>
                 <span className={styles.sub}>{`${plan.kind === 'ticket' ? `残り ${item.remaining ?? '—'} 回` : '月謝'}・${md(item.expires_at)} まで`}</span>
               </div>
             ))}
-            {total > items.length ? <p className={styles.sub}>{`ほか ${formatNumber(total - items.length)} 人`}</p> : null}
+            {total > items.length ? <p className={styles.sub}>{`ほか ${formatNumber(total - items.length)} 枚`}</p> : null}
           </div>
         ) : null}
       </div>
