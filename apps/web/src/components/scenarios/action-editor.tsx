@@ -742,10 +742,14 @@ export default function ActionEditor({
           <CloseButton onClick={closeWhenSaved} />
         </div>
 
-        {pendingCount > 0 && <p role="status" className="text-body">保存しています…</p>}
-        {error && <Button onClick={() => { const retry = retryRef.current; setError(''); if (retry) void enqueue(retry, true); else { scenarioReferenceData.forgetLookups(selectedAccountId); setReload(value => value + 1) } }}>もう一度試す</Button>}
+        {pendingCount > 0 || error ? (
+          <div className="flex flex-wrap items-center gap-3 px-6 pt-3" data-action-editor-state>
+            {pendingCount > 0 && <p role="status" className="text-body">保存しています…</p>}
+            {error && <Button onClick={() => { const retry = retryRef.current; setError(''); if (retry) void enqueue(retry, true); else { scenarioReferenceData.forgetLookups(selectedAccountId); setReload(value => value + 1) } }}>もう一度試す</Button>}
+          </div>
+        ) : null}
         {editing ? (
-          <div className="flex-1 px-6 pb-5 pt-0">
+          <div className="flex-1 px-6 pb-5 pt-3">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <p className="text-ink text-sm font-bold">
                 {actions.indexOf(editing) + 1}. [{knownValue(KIND_LABEL, editing.actionType, '処理')}] の条件設定
@@ -773,7 +777,7 @@ export default function ActionEditor({
             <ConditionBuilder value={conditionDraft} onChange={setConditionDraft} />
           </div>
         ) : (
-          <div className="flex-1 px-6 pb-5 pt-0">
+          <div className="flex-1 px-6 pb-5 pt-3">
             {error && (
               <Notice tone="danger" className="mb-4">
                 {error}

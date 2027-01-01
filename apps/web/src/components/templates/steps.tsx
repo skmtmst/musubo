@@ -215,7 +215,7 @@ export function StepContent({ step, children, as: Element = 'div', disabled, ele
 export function StepSection({ order, title, summary, open, onChange, children, readOnly = false }: {
   order: number; title: string; summary: string; open: boolean; onChange: () => void; children: import('react').ReactNode; readOnly?: boolean
 }) {
-  return <Card padding="default" layout="vertical" gap="var(--polish-space-field)" selected={open} aria-label={`${order} ${title}`}>
+  return <Card padding="default" layout="vertical" gap="var(--polish-space-field)" aria-label={`${order} ${title}`}>
     <div className={styles.sectionHead}>
       <span className={styles.sectionNumber}>{order}</span>
       <span className={styles.sectionTitle}>{title}</span>

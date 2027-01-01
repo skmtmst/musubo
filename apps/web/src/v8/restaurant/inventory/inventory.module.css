@@ -575,6 +575,8 @@
 .googleHoursLink { display: flex; justify-content: flex-start; }
 .googleHoursList { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; color: var(--color-ink); font-size: var(--text-body); line-height: 1.6; }
 .tableGroup { display:flex; flex-direction:column; gap:var(--space-8); }
+.tableGroup + .tableGroup,
+.tableGroup + .freeInfo { margin-top:var(--space-12); }
 .tableGroup h3 { margin:0; font-size:var(--text-caption); color:var(--color-ink-secondary); }
 
 /* 予約サイトの確認：名前・状態・操作と手順・時刻を1行に並べる。 */
