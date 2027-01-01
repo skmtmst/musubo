@@ -104,7 +104,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function openMinePage(entry = '/restaurant/reserve/tok?view=mine') {
+function openMinePage(entry = '/restaurant/reserve/tok?view=mine&guestCount=2') {
   render(
     <MemoryRouter initialEntries={[entry]}>
       <Routes>

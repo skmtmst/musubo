@@ -62,12 +62,16 @@ function findReservation(db: D1Database, scope: Scope, lineUserId: string, start
 }
 
 /**
- * 予約の完了メッセージを送れたか。送る道は3つあるので、どれか1つで送れていれば済み。
- * ①古い固定文の送信待ち ②「LINE来店フォロー」のシナリオ ③「LINE来店フォロー」のオートメーション（予約したとき）。
+ * 予約の完了メッセージを送れたか。送る道は4つあるので、どれか1つで送れていれば済み。
+ * ①古い固定文の送信待ち ②「LINE来店フォロー」のシナリオ ③「LINE来店フォロー」のオートメーション（予約したとき） ④標準の確定カード。
  */
 async function noticeSent(db: D1Database, reservationId: string): Promise<boolean> {
   const row = await db.prepare(`SELECT 1 AS ok WHERE
       EXISTS(SELECT 1 FROM rt_customer_notice_outbox WHERE reservation_id = ?1 AND sent_at IS NOT NULL)
+      OR EXISTS(SELECT 1 FROM workflow_steps w JOIN rt_reservations r ON r.id=?1 JOIN rt_stores s ON s.id=r.store_id
+        WHERE w.scope_id='line:'||s.line_account_id AND w.process_kind='booking_line_delivery' AND w.step_key='send'
+          AND w.status='succeeded' AND json_extract(w.input_json,'$.snapshot.kind')='restaurant_confirmation'
+          AND json_extract(w.input_json,'$.snapshot.route')='standard' AND json_extract(w.input_json,'$.snapshot.reservationId')=r.id)
       OR EXISTS(SELECT 1 FROM scenario_source_jobs j JOIN rt_reservation_events e ON e.id = j.source_event_id
         WHERE j.source_id = ?1 AND e.reservation_id = ?1 AND e.event_type = 'restaurant.reservation.created' AND j.status = 'sent')
       OR EXISTS(SELECT 1 FROM automation_runs ar

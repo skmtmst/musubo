@@ -6,7 +6,7 @@ const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayout
 
 type Selection = Array<{ id: string; items: string[] }>
 /** 本人・担当店舗・権限が一致する前回の項目だけを、設定を読み直す間に出す。 */
-/** undecided：スタイルが決まっていない。前回が無ければ、違うメニューを先に出さないよう空で返す。 */
+/** undecided：出す項目が決まっていない。前回が無ければ、違うメニューを先に出さないよう空で返す。 */
 export function useRememberedSidebar(current: MenuSection[], available: MenuSection[], accountId: string | null, loading: boolean, ready: boolean, undecided = false) {
   const staff = readStaffIdentity()
   const key = staff?.id && accountId ? `musubo:sidebar:${JSON.stringify([staff.id, staff.tenantId, accountId, staff.accountScope, staff.scopedLineAccountIds, staff.policyVersion, staff.role, staff.permissionKeys, staff.permissionViewKeys, staff.readOnly, staff.roleBundle])}` : null

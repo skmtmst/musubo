@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup,fireEvent, render, screen } from '@testing-library/react';
 import type { FormInputBlock, RestaurantCustomerAvailability, RestaurantCustomerSlot } from '@line-crm/shared';
 import SeatBookingBlock from './seat-booking-block.js';
 
@@ -31,6 +31,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 describe('回答フォームの席予約', () => {
   it('ランチだけのコースが決まっているブロックでは、夜の時刻を選べない', async () => {
     render(<SeatBookingBlock block={block('lunch')} value="" onChange={() => {}} />);
+ fireEvent.change(screen.getByRole('spinbutton'), {target:{value:'2'}});
     const night = await screen.findByRole('radio', { name: /19:00/ });
     expect(night.hasAttribute('disabled')).toBe(true);
     expect(night.textContent).toContain('コースの時間外');
@@ -39,6 +40,7 @@ describe('回答フォームの席予約', () => {
   it('座れない人数は「空きがありません」ではなく、お店へのお電話を案内する', async () => {
     answer = () => ({ slots: [], unavailableReason: 'party_too_large' });
     render(<SeatBookingBlock block={block()} value="" onChange={() => {}} />);
+ fireEvent.change(screen.getByRole('spinbutton'), {target:{value:'2'}});
     expect(await screen.findByText(/名さまのご予約は、この画面ではお受けしていません/)).toBeTruthy();
     expect(document.body.textContent).not.toContain('この日は空きがありません');
   });

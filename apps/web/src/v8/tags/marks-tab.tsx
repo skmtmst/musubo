@@ -16,6 +16,7 @@ import { bulkFailureReason } from '@/components/shared/bulk-run-dialog'
 
 import Link, { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { api, ApiError, type ListStats, type SupportMarkArchiveImpact, type SupportMarkListItem } from '@/lib/api';
+import { supportMarkNameToSave } from '@/lib/support-mark-name'
 import { createResponseGate } from '@/lib/latest-request';
 import { ListPageBody } from '@/components/templates';
 import { type ActionMenuItem } from '@/components/shared/action-menu';
@@ -712,7 +713,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
                       if (!accountId) throw new Error('no account')
                       // 読んだときの版を送る。先に変えていたら409で止める（編集画面と同じ）。
                       const res = await api.supportMarks.update(activeMark.id, accountId, {
-                        name: next,
+                        name: supportMarkNameToSave(activeMark, next),
                         ...(typeof activeMark.version === 'number' ? { expectedVersion: activeMark.version } : {}),
                       })
                       if (!res.success) throw new Error(res.error)

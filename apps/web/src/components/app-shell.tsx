@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
 import { createClientLogger } from '@line-crm/shared'
 import Sidebar from './layout/sidebar'
@@ -42,7 +42,8 @@ import { PagePendingLayout } from './templates/page-pending'
 import { routePendingForPath } from '@/lib/route-pending'
 import MusuboLogo from './shared/musubo-logo'
 import { GuideHost } from '@/v8/onboarding/public/guide-overlay/index'
-import { MusubotHost } from '@/v8/musubot'
+import { MusubotHost, showsMusubot } from '@/v8/musubot'
+import { useCornerGuideRoom } from './use-corner-guide-room'
 import { useAuthSessionRefreshing } from './auth-refresh-context'
 import PagePending from './templates/page-pending'
 
@@ -362,10 +363,12 @@ export function Workspace({ children }: { children: React.ReactNode }) {
   // LINEアカウントを登録（/accounts/new）は統括の画面。設定の中のメニューは付けない（絵 〜）。
   const settingsArea = isSettingsAreaPath(pathname ?? '') && pathname !== '/accounts/new'
   const withSettingsNav = !fullWidth && !settingsNavInline && settingsArea
+  const mainRef = useRef<HTMLElement>(null)
+  useCornerGuideRoom(mainRef, !onboarding && showsMusubot(pathname ?? '/'))
   return (
     <div className={styles.side}>
       <AppTopBar />
-      <main aria-label="管理画面の内容" id="main-content" tabIndex={-1} className={`${styles.main} ${onboarding ? styles.onboardingMain : ''}`}>
+      <main ref={mainRef} aria-label="管理画面の内容" id="main-content" tabIndex={-1} className={`${styles.main} ${onboarding ? styles.onboardingMain : ''}`}>
         {/* V-2: いつもと違う端末・場所からのログイン。そのログイン中だけ、白いカードで出す。 */}
         <UnfamiliarLoginNotice className={styles.securityNotice} />
         <StepUpHost />

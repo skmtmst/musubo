@@ -1319,3 +1319,38 @@ test('閲覧のみでも自分の会話の既読位置は保存でき、業務�
   expect((await request('send')).status).toBe(403)
   expect((await request('read', 'no-permissions-key')).status).toBe(403)
 })
+
+
+describe('代理操作の送信境界（実認証middleware）', () => {
+  test.each(['/api/broadcasts/b1/send-segment', '/api/hq/broadcasts/b1/test-send', '/api/broadcasts/b1/ab-test/choose', '/api/restaurant-test/google/posts/p1/remove', '/api/scenarios/s1/enroll/f1', '/api/support/email/threads/t1/reply'])('%s は代理操作だけ拒否する', async path => {
+    const db = await import('@line-crm/db');
+    vi.mocked(db.getActiveImpersonation).mockResolvedValueOnce({ id:'impersonation-1', platform_admin_staff_id:'ops-staff-1', tenant_id:'target', mode:'write', pii_revealed:0, started_at:'2027-01-01T00:00:00Z' } as never);
+    vi.mocked(db.getStaffByAdminSession).mockResolvedValueOnce({id:'ops-staff-1',name:'Fixture',role:'owner',is_active:1} as never);
+    const target = new Hono<Env>(); target.use('*', authMiddleware); target.post(path, c => c.json({success:true}));
+    const response = await target.request(path, {headers:{Authorization:'Bearer lh_session:ops-session-fixture'}, method:'POST'}, crossSiteEnv());
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({success:false,error:expect.stringContaining('送信')});
+    expect((await target.request(path, {headers:{Authorization:'Bearer env-key'},method:'POST'},crossSiteEnv())).status).toBe(200);
+    vi.mocked(db.getStaffByAdminSession).mockResolvedValueOnce({id:'normal-owner',name:'Fixture',role:'owner',is_active:1} as never);
+    expect((await target.request(path, {headers:{Authorization:'Bearer lh_session:normal-session'},method:'POST'},crossSiteEnv())).status).toBe(200);
+  });
+});
+
+
+test.each([
+  ['/api/mileage/adjustments',{notifyFriend:true},403],
+  ['/api/mileage/adjustments',{notifyFriend:false},200],
+  ['/api/rich-menu-groups/group/reconcile',{dryRun:true},200],
+  ['/api/rich-menu-groups/group/reconcile',{dryRun:false},403],
+  ['/api/line-notifications/deliveries/delivery/retry',{action:'resolve'},200],
+  ['/api/line-notifications/deliveries/delivery/retry',{action:'reopen'},200],
+  ['/api/line-notifications/deliveries/delivery/retry',{action:'retry'},403],
+] as const)('代理操作の本文分岐 %s %j', async (path,body,status) => {
+  const db = await import('@line-crm/db');
+  vi.mocked(db.getActiveImpersonation).mockResolvedValueOnce({id:'impersonation-1',tenant_id:'target',mode:'write',pii_revealed:0,started_at:'2027-01-01'} as never);
+  vi.mocked(db.getStaffByAdminSession).mockResolvedValueOnce({id:'ops-staff-1',name:'Fixture',role:'owner',is_active:1} as never);
+  const target=new Hono<Env>();target.use('*',authMiddleware);target.post(path,async c=>c.json({success:true,body:await c.req.json()}));
+  const response=await target.request(path,{method:'POST',headers:{Authorization:'Bearer lh_session:ops-session-fixture','Content-Type':'application/json'},body:JSON.stringify(body)},crossSiteEnv());
+  expect(response.status).toBe(status);
+  if(status===200) expect(await response.json()).toMatchObject({body});
+});

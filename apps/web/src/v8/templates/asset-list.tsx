@@ -31,13 +31,17 @@ import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
 import { RowMenu } from '@/components/shared/row-actions'
 import StatusBadge from '@/components/shared/status-badge'
+import ListDateTime from '@/components/shared/list-date-time'
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
 import { DataTable, NameCell, RowNameLink, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import { Field } from '@/components/shared/form-controls'
 import { TextField } from '@/components/shared/text-field'
 import TruncatedText from '@/components/shared/truncated-text'
 import { ListPage } from '@/components/templates'
 import { api, type BroadcastAssetKind, type BroadcastMessageAsset } from '@/lib/api'
-import { formatNumber, formatDateTime } from '@/lib/format'
+import { formatNumber } from '@/lib/format'
+import listStyles from './list.module.css'
+import { nativeOf, useAssetBulk, type CarouselListItem } from './use-asset-bulk'
 import { withCreateFolder } from './folder-handoff'
 import { KIND_CARDS, excerptOf, type Template } from './list-model'
 import { useListNavigationRouter } from '@/components/shared/list-navigation'
@@ -60,7 +64,6 @@ type NativeCarousels = {
   onDelete: (item: Template) => void
   overlays: ReactNode
 }
-type CarouselListItem = BroadcastMessageAsset & { nativeTemplate?: Template }
 type Props = {
   nativeCarousels?: NativeCarousels
   kind: BroadcastAssetKind
@@ -94,18 +97,17 @@ function CarouselAssetLayout({ state, ...props }: Props & { state: BroadcastAsse
     createdAt: item.createdAt, updatedAt: item.updatedAt, nativeTemplate: item,
   })) ?? []
   const merged = [...state.items, ...nativeItems].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id))
-  const findNative = (item: BroadcastMessageAsset) => (item as CarouselListItem).nativeTemplate
   const reload = async () => { await Promise.all([state.reload(), native?.reload()]) }
   return <AssetListLayout {...props} {...state} items={merged}
     loadState={native?.error ? 'error' : native?.loading ? 'loading' : state.loadState}
     loadErrorCause={native?.error ?? state.loadErrorCause} reload={reload}
-    onEdit={item => { const target = findNative(item); if (target) router.push(`/templates/carousel?id=${encodeURIComponent(target.id)}`); else state.onEdit(item) }}
-    onDelete={item => { const target = findNative(item); if (target) native?.onDelete(target); else state.onDelete(item) }}
+    onEdit={item => { const target = nativeOf(item); if (target) router.push(`/templates/carousel?id=${encodeURIComponent(target.id)}`); else state.onEdit(item) }}
+    onDelete={item => { const target = nativeOf(item); if (target) native?.onDelete(target); else state.onDelete(item) }}
     deleteDialog={<>{state.deleteDialog}{native?.overlays}</>} />
 }
 
 function AssetListLayout({ nativeCarousels, kind, accountId, tabs, page: pageConfig, canMutate, lockedReason, query, setQuery, items, loadState,
-  loadErrorCause, reload, onEdit, onDelete, editor, deleteDialog }: Props & BroadcastAssetListLayout) {
+  loadErrorCause, reload, onEdit, onDelete, onChanged, editor, deleteDialog }: Props & BroadcastAssetListLayout) {
   const staffRole = useStaffRole()
   const saveErrors = useSaveFormErrors()
   const [folders, setFolders] = useState<AssetFolder[]>([])
@@ -227,7 +229,12 @@ function AssetListLayout({ nativeCarousels, kind, accountId, tabs, page: pageCon
       ]} />
   </>
   const tableProps: AssetTableProps = { items: filtered.slice((page - 1) * pageSize, page * pageSize), label: meta.title, canMutate, lockedReason, onEdit, onDelete, reload, scopeKey: [kind, query, folderId, status, pageSize, page].join('|') }
-  return <SaveErrorScope errors={saveErrors}><ListPage title={pageConfig?.title ?? 'テンプレート'} heightMode="content" headingSize={pageConfig ? undefined : 'regular'} createPlacement={pageConfig ? undefined : 'narrow-heading'} skeleton tableInset folderWidth={FOLDER_RAIL_WIDTH}
+  const bulk = useAssetBulk({
+    enabled: !pageConfig, ready, rows: tableProps.items, noun: meta.title, accountId, resetKey: tableProps.scopeKey,
+    canEdit: canMutate, pending: staffRole === null, folders: nativeCarousels?.folders ?? [],
+    onChanged: () => { void reload(); onChanged() },
+  })
+  return <SaveErrorScope errors={saveErrors}><ListPage title={pageConfig?.title ?? 'テンプレート'} heightMode="content" headingSize={pageConfig ? undefined : 'regular'} skeleton tableInset folderWidth={FOLDER_RAIL_WIDTH}
     help={pageConfig?.help ?? '配信などで使う、メッセージのひな形です。'} tabs={tabs}
     stats={!pageConfig ? <KpiBand>
       <KpiCard presentation="band" title="テンプレート" icon={<FileText size={16} aria-hidden="true" />} value={ready ? items.length : null} unit={ready ? '件' : ''} detail="このタブのテンプレート" loading={loadState === 'loading'} />
@@ -250,7 +257,7 @@ function AssetListLayout({ nativeCarousels, kind, accountId, tabs, page: pageCon
     pagination={ready ? <Pagination page={page} pageCount={Math.ceil(filtered.length / pageSize)} correctOutOfRange
       range={{ total: filtered.length, first: (page - 1) * pageSize + 1, last: Math.min(page * pageSize, filtered.length) }}
       onPageChange={setPage} /> : undefined}
-    overlays={<>{deleteDialog}<Dialog open={folderOpen} title="フォルダを追加する"
+    overlays={<>{deleteDialog}{bulk.dialog}<Dialog open={folderOpen} title="フォルダを追加する"
       onCancel={() => { if (!folderBusy) closeFolder() }} onConfirm={() => void addFolder()}
       confirmLabel="追加する" confirmDisabled={!folderName.trim() || !canMutate}
       busy={folderBusy} error={createError}>
@@ -267,7 +274,7 @@ function AssetListLayout({ nativeCarousels, kind, accountId, tabs, page: pageCon
         description={pageConfig?.emptyDescription ?? '配信などで使う内容を登録できます。'} filtered={items.length > 0 || Boolean(query) || status !== 'all'}
         onClearFilters={clear} canCreate={canMutate} lockedReason={lockedReason ?? null}
         create={{ label: `最初の${meta.title}を作る`, href: createHref }} />
-        : pageConfig ? pageConfig.renderTable(tableProps) : <AssetTable {...tableProps} />}
+        : pageConfig ? pageConfig.renderTable(tableProps) : <><AssetTable {...tableProps} bulk={bulk} />{bulk.bar}</>}
   </ListPage></SaveErrorScope>
 }
 
@@ -277,13 +284,15 @@ function assetDescription(item: BroadcastMessageAsset): string {
     : typeof item.payload.altText === 'string' ? item.payload.altText : '—'
 }
 
-function AssetTable({ items, label, canMutate, lockedReason, onEdit, onDelete }: AssetTableProps) {
-  return <DataTable aria-label={`${label}一覧`} columnWeights={[4, 4, 2, 3, 1]}>
-    <thead><TableHeadRow><Th>{label}</Th><Th>内容</Th><Th>公開</Th><Th>更新</Th>
+function AssetTable({ items, label, canMutate, lockedReason, onEdit, onDelete, bulk }: AssetTableProps & { bulk: ReturnType<typeof useAssetBulk> }) {
+  return <DataTable aria-label={`${label}一覧`}>
+    <colgroup><ListLeadCol /><col /><col /><col className={listStyles.colPublish} /><col className={listStyles.colUpdated} /><col className={listStyles.colMenu} /></colgroup>
+    <thead><TableHeadRow><ListLeadTh selection={bulk.pageSelection} /><Th>{label}</Th><Th>内容</Th><Th>公開</Th><Th>更新</Th>
       <Th columnKind="menu" aria-label="操作" /></TableHeadRow></thead>
     <tbody>{items.map(item => {
-      const native = (item as CarouselListItem).nativeTemplate
-      return <Tr key={item.id}>
+      const native = nativeOf(item)
+      return <Tr key={item.id} selected={bulk.isSelected(item.id) || undefined}>
+      <ListLeadCell selection={bulk.rowSelection(item)} />
       {native ? <NameCell name={<RowNameLink href={`/templates/${canMutate ? 'carousel' : 'detail'}?id=${encodeURIComponent(native.id)}`}
         title={native.name} onClick={event => event.stopPropagation()}><TruncatedText value={native.name} /></RowNameLink>}
         description={assetDescription(item)} /> : <Td><TruncatedText value={item.name} /></Td>}
@@ -291,9 +300,9 @@ function AssetTable({ items, label, canMutate, lockedReason, onEdit, onDelete }:
       <Td>{item.status ? <StatusBadge tone={item.status === 'published' || item.status === 'published_with_draft' ? 'success' : 'neutral'}>
         {item.status === 'published_with_draft' ? '未公開の変更' : item.status === 'published' ? (item.hasDraft ? '未公開の変更' : '公開中') : item.status === 'draft' ? '下書き' : '状態を確認できません'}
       </StatusBadge> : '—'}</Td>
-      <Td><TruncatedText value={formatDateTime(item.updatedAt)} /></Td>
+      <Td><ListDateTime value={item.updatedAt} /></Td>
       <Td columnKind="menu">{canMutate ? <RowMenu label={`${item.name}の操作`} items={[
-        { id: 'use', label: '一斉配信で使う', href: (item as CarouselListItem).nativeTemplate ? `/broadcasts/new?templateId=${encodeURIComponent((item as CarouselListItem).nativeTemplate!.id)}` : `/broadcasts/new?contentTemplateId=${encodeURIComponent(item.id)}`,
+        { id: 'use', label: '一斉配信で使う', href: native ? `/broadcasts/new?templateId=${encodeURIComponent(native.id)}` : `/broadcasts/new?contentTemplateId=${encodeURIComponent(item.id)}`,
           disabled: !canMutate, lockedReason },
         { id: 'edit', label: '編集', disabled: !canMutate, lockedReason,
           onSelect: () => { if (canMutate) onEdit(item) } },

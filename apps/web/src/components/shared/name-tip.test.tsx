@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import NameTipHost, { isIconOnlyAction } from './name-tip'
 import IconButton from './icon-button'
+import { InboxToolButton } from './inbox-composer'
 
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { cleanup(); vi.useRealTimers() })
@@ -83,4 +84,21 @@ it('権限切替時は名前の title を戻さず権限理由と重複させな
   expect(button.hasAttribute('title')).toBe(false)
   fireEvent.pointerEnter(button, { pointerType: 'mouse' })
   expect(screen.getByRole('tooltip').textContent).toBe('閲覧のみのため変更できません')
+})
+
+it('道具の段が絵だけに畳まれている間は道具の名前を出し、文字が見えている間は出さない', () => {
+  const tools = (compact: boolean) => <><NameTipHost /><div data-tools-compact={compact ? '' : undefined}><InboxToolButton type="button"><svg aria-hidden="true" />送信の設定</InboxToolButton></div></>
+  const view = render(tools(true))
+  const button = screen.getByRole('button', { name: '送信の設定' })
+  fireEvent.pointerOver(button, { pointerType: 'mouse' })
+  act(() => { vi.advanceTimersByTime(400) })
+  expect(screen.getByRole('tooltip').textContent).toBe('送信の設定')
+  fireEvent.pointerOut(button, { relatedTarget: document.body })
+  expect(screen.queryByRole('tooltip')).toBeNull()
+  view.rerender(tools(false))
+  // 文字が見えている間は、ブラウザ標準の吹き出しも重ねない。
+  expect(button.hasAttribute('title')).toBe(false)
+  fireEvent.pointerOver(button, { pointerType: 'mouse' })
+  act(() => { vi.advanceTimersByTime(400) })
+  expect(screen.queryByRole('tooltip')).toBeNull()
 })

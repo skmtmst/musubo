@@ -243,6 +243,7 @@ export async function updateAdminBooking(c: Context<Env>, override?: AdminBookin
     newPolicy.day_before = false;
     newPolicy.hours_before = false;
   }
+  if (c.get('impersonation') && (Boolean(row.friend_id) && body.send_change_notification !== false)) return c.json({ success: false, error: '代理ログイン中はお客さまへの通知を伴う予約変更はできません' }, 403);
   const newPolicyJson = JSON.stringify(newPolicy);
 
   const policyChanged = newPolicyJson !== (row.notification_policy_snapshot ?? '{}')

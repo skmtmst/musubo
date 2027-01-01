@@ -86,12 +86,16 @@ async function open(entry: 'apps' | 'worker', query: string) {
     const { initLiff } = await import('./lib/liff-auth.js'); await initLiff();
     const { default: App } = await import('./app.js'); render(<BrowserRouter><App /></BrowserRouter>);
   }
+  if (query.includes('page=form') && !peopleForm) {
+    const counts = await screen.findAllByRole('spinbutton');
+    for (const count of counts) fireEvent.change(count, { target: { value: '2' } });
+  }
 }
 for (const entry of ['apps', 'worker'] as const) {
   it(`${entry}の実入口は 人数・日時 → コース → 確認 の段で進み、担当を選ぶ段を出さない`, async () => {
     failHold = false;
-    await open(entry, 'page=restaurant&token=tok');
-    expect(await screen.findByRole('heading', { name: '人数と日時を選んでください' })).toBeTruthy();
+    await open(entry, 'page=restaurant&token=tok&guestCount=2');
+    expect(await screen.findByRole('heading', { name: '何名さまですか？' })).toBeTruthy();
     const labels = () => [...document.querySelectorAll('[aria-label="予約の手順"] li')].map(li => li.textContent!.replace(/\s+/g, ' ').trim());
     expect(labels()).toEqual(['1 人数・日時', '2 コース', '3 確認']);
     fireEvent.click(await screen.findByRole('radio', { name: /18:00 (空きあり|残りわずか)/ }));
@@ -110,7 +114,7 @@ for (const entry of ['apps', 'worker'] as const) {
     expect(document.querySelector('[data-liff-theme="night"]')).toBeTruthy();
   });
   it(`${entry}の実入口からコース・仮押さえ失敗・同じ操作の再送・確定まで届く`, async () => {
-    await open(entry, 'page=restaurant&token=tok');
+    await open(entry, 'page=restaurant&token=tok&guestCount=2');
     fireEvent.click(await screen.findByRole('radio', { name: /18:00 (空きあり|残りわずか)/ }));
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
     fireEvent.click(await screen.findByRole('button', { name: /夕食コース/ }));

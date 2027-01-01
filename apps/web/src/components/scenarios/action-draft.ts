@@ -29,4 +29,3 @@ export function toDraftActions(actions: ScenarioAction[]): ScenarioDraftActionV6
     return []
   })
 }
-

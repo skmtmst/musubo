@@ -36,6 +36,8 @@ it.each(['salon','consult'] as const)('本物の %s はメニュー→担当→�
 });
 it('本物の飲食店は人数・日時→コース→確認へ進み、見本内で確定できる',async()=>{
  setup('restaurant');render(<BrowserRouter><SeatReserve/></BrowserRouter>);
+ await screen.findByText('人数を選ぶと、空いている日が出ます');
+ fireEvent.click(screen.getByRole('button',{name:'人数を増やす'}));
  fireEvent.click(await screen.findByRole('radio',{name:'18:00 空きあり'}));
  fireEvent.click(screen.getByRole('button',{name:'この時刻で進む'}));
  await screen.findByRole('heading',{name:'コースを選んでください'});

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import RestaurantFloorViewer, { floorViewGeometry, initialFloorView } from './restaurant-floor-viewer'
 import RestaurantFloorMap from './restaurant-floor-map'
 import styles from './restaurant-floor-map.module.css'
-import { initialFloorViewport } from './restaurant-floor-editor'
+import { DEFAULT_FLOOR_FRAME, floorFocusView, wholeFloorFocus } from './restaurant-floor-viewport'
 import { floorLiveFace, floorTableFace, floorTextScale } from './restaurant-floor-details'
 import type { RestaurantFloor } from '@line-crm/shared'
 const floor: RestaurantFloor = { id: 'f', storeId: 's', name: '1階', width: 1600, height: 1200, version: 1, outline: [], fixtures: [], tables: [
@@ -26,7 +26,7 @@ it('開いた時は、広い部屋の隅に集まった卓だけを枠いっぱ�
 })
 it('卓が1つだけでも座席・卓管理の最初の表示より大きく広げない', () => {
  const one = { ...floor, tables: [floor.tables[0]] }
- expect(floorViewGeometry(one, 2000, 2000, initialFloorView).scale).toBeCloseTo(604 / initialFloorViewport(one).size)
+ expect(floorViewGeometry(one, 2000, 2000, initialFloorView).scale).toBeCloseTo(604 / floorFocusView(wholeFloorFocus(one), 100, DEFAULT_FLOOR_FRAME).width)
 })
 it('枠より図が小さい時は、卓と入口の集まりを枠の真ん中に置く', () => {
  const one = { ...floor, fixtures: [{ id: 'door', kind: 'entrance' as const, x: 80, y: 200, width: 100, height: 40 }], tables: [floor.tables[0]] }

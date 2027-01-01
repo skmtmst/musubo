@@ -2,7 +2,7 @@
 import { getApiErrorCode } from '@/lib/api'
 import { requestUnsavedAction } from '@/lib/unsaved-action'
 
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { eventsApi, type EventBookingSummary, type EventLifecycleStatus } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
@@ -20,6 +20,7 @@ import { KpiValueMotionProvider } from '@/components/shared/kpi-value-motion'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import StatusBadge from '@/components/shared/status-badge'
+import type { ActionMenuItem } from '@/components/shared/action-menu'
 import { RowMenu } from '@/components/shared/row-actions'
 import TargetMissing from '@/components/shared/target-missing'
 import EventForm from '@/v8/events/edit-form'
@@ -139,11 +140,17 @@ export function LifecycleSection({
   eventId,
   onChanged,
   onInvalidEndTimeChange,
+  moreItems = [],
+  children,
 }: {
   accountId: string
   eventId: string
   onChanged: () => void
   onInvalidEndTimeChange?: (hasInvalid: boolean) => void
+  /** 見出しの「…」へ一緒に入れる操作。公開状態を読めない間も出す。 */
+  moreItems?: ActionMenuItem[]
+  /** 公開状態の操作と「…」の間に置く操作。 */
+  children?: ReactNode
 }) {
   const saveErrors = useSaveFormErrors()
   const [lifecycle, setLifecycle] = useState<EventLifecycleStatus | null>(null)
@@ -235,14 +242,19 @@ export function LifecycleSection({
       : { label: LABELS[lifecycle], tone: 'neutral' as const }
   const actions = lifecycle && !waitingForSlots ? NEXT_LIFECYCLE[lifecycle] : []
   const choose = (option: (typeof NEXT_LIFECYCLE)['draft'][number]) => requestUnsavedAction(() => { setReason(''); setError(''); setPending(option) })
+  const menuItems: ActionMenuItem[] = [
+    ...moreItems,
+    ...actions.slice(1).map(option => ({ id: option.to, label: option.label, tone: isIrreversibleLifecycle(option.to) ? 'danger' as const : undefined, disabled: busy, onSelect: () => choose(option) })),
+  ]
   const pendingDestructive = isIrreversibleLifecycle(pending?.to)
   return <SaveErrorScope errors={saveErrors}><span className={styles.lifecycle}>
     {waitingForSlots ? slotsFailed ? <Notice tone="warn" action={<Button onClick={() => setSlotsSeq(value => value + 1)}>予約枠を読み直す</Button>}>予約枠を読み込めないため、公開状態を確認できません。</Notice> : <span role="status">予約枠を確認しています…</span> : null}
     {lifecycleDisplay ? <StatusBadge tone={lifecycleDisplay.tone}>{lifecycleDisplay.label}</StatusBadge> : null}
     {actions[0] ? <Button variant={isIrreversibleLifecycle(actions[0].to) ? 'danger-outline' : 'secondary'} disabled={busy} onClick={() => choose(actions[0])}>{actions[0].label}</Button> : null}
-    {actions.length > 1 ? <RowMenu label="公開状態の操作" items={actions.slice(1).map(option => ({ id: option.to, label: option.label, tone: isIrreversibleLifecycle(option.to) ? 'danger' as const : undefined, disabled: busy, onSelect: () => choose(option) }))} /> : null}
     {!onInvalidEndTimeChange && hasInvalidEndTime ? <Notice tone="warn" role="status">{INVALID_END_TIME_NOTICE}</Notice> : null}
     {lifecycle === null ? loadFailed ? <><Notice tone="danger" message="公開の状態を読み込めませんでした。" /><Button onClick={() => setLoadSeq((value) => value + 1)}>読み直す</Button></> : <span role="status">状態を読み込んでいます…</span> : null}
+    {children}
+    {menuItems.length > 0 ? <RowMenu label="イベントのその他の操作" items={menuItems} /> : null}
     <ConfirmDialog open={pending !== null} title={pending?.to === 'ended' ? 'このイベントを終了しますか？' : `このイベントを${pending?.label ?? '変える'}？`}
       description={pending?.to === 'cancelled' ? '中止にすると申込の受付は止まり、申込の履歴は残ります。元に戻すことはできません。' : pending?.to === 'paused' ? '一時停止中はお客様の画面から申込ができなくなります。申込の履歴は残ります。' : pending?.to === 'ended' ? 'イベントを終了すると、お客さまの画面から消え、今後のお申し込みを受け付けなくなります。申込の履歴は残りますが、元に戻すことはできません。' : '状態を変えます。'}
       destructive={pendingDestructive} confirmIcon={pendingDestructive ? false : undefined} confirmLabel={pending?.label ?? '変更する'} busy={busy} error={error}
@@ -278,7 +290,11 @@ function EditEntry() {
       <PaymentSideCard title="キャンセルと返金">開始前のキャンセルの期限までの取り消しは自動で返金します。過ぎた取り消しは返金しません（予約設定 › 予約のルール）。</PaymentSideCard>
     </div>}
     layout="record-detail" separators="none" summaryLabel="お支払いの説明" summaryPreview={{ label: "お支払いの説明を見る", title: "お支払いの説明" }}
-    actions={<><LifecycleSection key={scope} accountId={selectedAccountId} eventId={id} onChanged={() => setStatusSeq((value) => value + 1)} onInvalidEndTimeChange={setHasInvalidSlotEndTime} /><Button href={`/events/change-review?id=${encodeURIComponent(id)}`}>変更の影響を確認</Button><Button href={`/events/preview?id=${encodeURIComponent(id)}`}>お客様表示を確認</Button><Button href={`/events/bookings?id=${encodeURIComponent(id)}`}>申込の一覧を見る</Button></>}
+    actions={<LifecycleSection key={scope} accountId={selectedAccountId} eventId={id} onChanged={() => setStatusSeq((value) => value + 1)} onInvalidEndTimeChange={setHasInvalidSlotEndTime}
+      moreItems={[
+        { id: 'preview', label: 'お客様表示を確認', external: false, href: `/events/preview?id=${encodeURIComponent(id)}` },
+        { id: 'bookings', label: '申込の一覧を見る', external: false, href: `/events/bookings?id=${encodeURIComponent(id)}` },
+      ]}><Button variant="text" href={`/events/change-review?id=${encodeURIComponent(id)}`}>変更の影響を確認</Button></LifecycleSection>}
     stats={<BookingStatus key={scope} accountId={selectedAccountId} eventId={id} refreshKey={statusSeq} />}>
     {hasInvalidSlotEndTime ? <Notice tone="warn" role="status">{INVALID_END_TIME_NOTICE}</Notice> : null}
     <EventForm key={`form:${scope}:${statusSeq}`} accountId={selectedAccountId} eventId={id} beforeSave={<FormSection id="ev-edit-notes" title="気をつけること">

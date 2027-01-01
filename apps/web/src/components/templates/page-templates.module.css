@@ -79,7 +79,7 @@
 :global(:root) .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tpl-toolbar-gap); padding: var(--tpl-toolbar-pad-block) var(--tpl-toolbar-pad-side); }
 :global(:root) .toolbar:is([data-toolbar-spacing='section'], [data-toolbar-spacing='stats']) { padding-block: var(--polish-space-card); }
 /* 比較・分析だけは見出しと操作の間に余白を残す。 */
-:global(:root) .frame:not([data-template-layout='store-comparison']) > .heading + .listBody > .split:first-child > .main > .toolbar:first-child:not([data-collapsed-only]):not(:has(> [data-kpi-strip])) { padding-top: 0; }
+:global(:root) .frame:not([data-template-layout='store-comparison']) > .heading + .listBody > .split:first-child > .main > .toolbar:first-child:not([data-collapsed-only]):not(:has(> [data-kpi-strip], > [data-template-region='notice'])) { padding-top: 0; }
 /* フォルダの列がある一覧は、道具の段の上端を左の［〇〇を作る］とそろえる。0 だと白い面の縁に検索欄が重なる。 */
 :global(:root) .frame:not([data-template-layout='store-comparison']) > .heading + .listBody > .split:first-child > .folders + .main > .toolbar:first-child:not([data-collapsed-only]):not(:has(> [data-kpi-strip])) { padding-top: var(--tpl-folder-pad-block); }
 :global(:root) .toolbar[data-notice-spacing='section'] { row-gap: var(--polish-space-card); }
@@ -170,8 +170,7 @@
 :global(:root) .createContent[data-content-spacing='notice-after-preview'] > :first-child > :global([data-design-part='notice']):first-child { margin-top: var(--space-8); }
 :global(:root) .preview[data-content-spacing='flush-top'] { padding: var(--tpl-create-flush-pad); }
 :global(:root) .preview[data-preview-surface='plain'] { background: transparent; }
-:global(:root) [data-page-template='create'] .heading { padding: var(--tpl-create-head-pad-top) var(--tpl-create-head-pad-side) var(--tpl-create-head-pad-bottom); gap: var(--tpl-create-head-gap); box-shadow: var(--shadow-row-line); flex-wrap: wrap; }
-:global(:root) [data-page-template='create'] .heading[data-heading-separator='none'] { box-shadow: none; }
+:global(:root) [data-page-template='create'] .heading { padding: var(--tpl-create-head-pad-top) var(--tpl-create-head-pad-side) var(--tpl-create-head-pad-bottom); gap: var(--tpl-create-head-gap); flex-wrap: wrap; }
 :global(:root) [data-page-template='detail'] .heading { padding: var(--tpl-detail-head-pad-top) var(--tpl-detail-head-pad-side) var(--tpl-detail-head-pad-bottom); gap: var(--tpl-detail-head-gap); flex-wrap: wrap; }
 /*
  * 来た道の案内（crumbs）は題と説明の下の行で、操作のボタンと同じ行の左。
@@ -472,9 +471,9 @@
 .detailColumns[data-detail-columns='restaurant-tables'] { gap: var(--tpl-rs-body-gap); margin-right: 0; }
 .detailColumns[data-detail-columns='restaurant-inventory'] { grid-template-columns: minmax(0, 1fr) var(--tpl-rs-inv-side-w); margin-right: 0; }
 .detailColumns[data-detail-columns='restaurant-ledger'] { grid-template-columns: minmax(0, 1fr) var(--tpl-board-detail-w); gap: var(--polish-space-card); margin-right: 0; }
-.detailColumns[data-detail-columns='restaurant-tables'] { grid-template-columns: minmax(0, 640px) minmax(0, 1fr); }
-/* 枠を持つ詳細カードの高さは内容で決め、図面の高さへ引き伸ばさない。 */
-.detailColumns[data-detail-columns='restaurant-tables'] .detailColumnAside { min-height: 600px; border: 1px solid var(--color-border-soft); border-radius: 10px; overflow: hidden; background: var(--color-canvas); }
+.detailColumns[data-detail-columns='restaurant-tables'] { grid-template-columns: minmax(0, 1fr) var(--tpl-floor-aside-w); align-items: stretch; }
+/* 卓の詳細は座席図の列と同じ高さにし、長い内容は欄の中で送る。 */
+.detailColumns[data-detail-columns='restaurant-tables'] .detailColumnAside { height: 0; min-height: 100%; border: 1px solid var(--color-border-soft); border-radius: 10px; overflow: hidden; background: var(--color-canvas); }
 .detailColumns[data-detail-columns^='restaurant-'] .detailColumnMain { gap: var(--tpl-rs-body-gap); }
 .detailColumns[data-detail-columns^='restaurant-'] .detailColumnAside { padding-left: 0; border-left: 0; }
 .detailColumns[data-presentation='notification'] { grid-template-columns: minmax(0, 1fr) var(--tpl-hb2-op-side-w); gap: var(--tpl-hb2-op-gap); margin-right: 0; }
@@ -495,9 +494,16 @@
   .detailColumns[data-detail-columns='customer-look'] .detailColumnToggle { padding-top: var(--polish-space-field); }
   .detailColumnAside, .detailColumns[data-presentation='notification'] .detailColumnAside { display: none; min-height: 0; padding-left: 0; border-left: 0; }
   .detailColumnAside[data-expanded] { display: block; }
+  .detailColumns[data-detail-columns='restaurant-tables'] .detailColumnAside { height: auto; min-height: 0; }
   /* 同じ見本を拡大中は、祖先を畳んで開いた窓まで隠さない。 */
   .detailColumns[data-detail-columns='customer-look'] .detailColumnAside:has(dialog[open]) { display: block; }
   .detailColumns[data-presentation='notification'] .detailColumnAside[data-expanded] { display: flex; }
+}
+/* 畳む幅でも座席図と詳細が並ぶ間は、開いた卓の詳細を図の右に置く。 */
+@container v8-page (min-width: 760px) and (max-width: 1099px) {
+  .detailColumns[data-detail-columns='restaurant-tables']:has(> .detailColumnAside[data-expanded]) { grid-template-columns: minmax(0, 1fr) var(--tpl-board-detail-w); }
+  .detailColumns[data-detail-columns='restaurant-tables'] > .detailColumnToggle { grid-column: 1 / -1; }
+  .detailColumns[data-detail-columns='restaurant-tables'] > .detailColumnAside[data-expanded] { height: 0; min-height: 100%; }
 }
 
 :global(:root) [data-page-template='create'] .heading[data-steps-spacing='compact'] > .steps { margin-top: 0; }
@@ -784,10 +790,6 @@
   .heading .actions { min-width: 0; max-width: 100%; }
   .heading [data-page-heading-actions] { flex-wrap: wrap; }
 }
-:global(:root) .narrowHeadingCreate { display: none; }
-@container v8-page (max-width: 1099px) {
-  :global(:root) .narrowHeadingCreate { display: inline-flex; align-items: center; order: 1; }
-}
 
 /* The create flow owns spacing between its notice, preview launcher and columns. */
 :global(:root) .createFlow {
@@ -878,7 +880,10 @@
 :global(:root) .frame[data-page-template='create'] [data-template-region='preview']:not([data-preview-surface='plain']) { background: transparent; }
 
 @container v8-page (max-width: 1099px) {
-  :global(:root) .frame[data-page-template='settings'] .settings:has(> .settingsNav [data-settings-nav='inline']) { gap: 0; }
+  /* 畳んだ目次と本文の間は、上に帯が出ている時も出ていない時も12。本文は自分の上の余白を足さない。見た目の設定は、見本を開く段が12を持つ。 */
+  :global(:root) .frame[data-template-layout='customer-look'] .settings:has(> .settingsNav [data-settings-nav='inline']) { gap: 0; }
+  :global(:root) .frame[data-page-template='settings']:not([data-template-layout='customer-look']) .settings:has(> .settingsNav [data-settings-nav='inline']) { gap: var(--polish-space-field); }
+  :global(:root) .frame[data-page-template='settings']:not([data-template-layout='customer-look']) .settings:has(> .settingsNav [data-settings-nav='inline']) > .settingsContent { padding-top: 0; }
 }
 
 /* 知らせを挟む時も、前後の間隔は一覧の型が1か所で持つ。 */
@@ -930,3 +935,16 @@
   :global(:root) [data-page-template='create'] .heading:has(> .headingStatus) > .headingText > .titleRow { flex-basis: 100%; }
   :global(:root) [data-page-template='create'] .heading > .headingStatus { max-inline-size: 100%; margin-inline-start: 0; }
 }
+
+/*
+ * 右下の案内役（むすぼん）の分の、下の余白。いちばん下まで送れば、右下の文字や「…」が案内役の上に出る。
+ * 外枠（AppShell）が案内役の出る画面に印を付け、型がここで1か所だけ余白を持つ。受信箱は中の欄が別々に送るので除く。
+ */
+:global([data-corner-guide]) .frame:not([data-page-template='inbox'], [data-height-mode='content'])::after,
+:global([data-corner-guide='reserved']) .frame[data-height-mode='content']::after { content: ''; display: block; flex: none; block-size: var(--corner-guide-room); }
+:global([data-corner-guide]) .frame:has([data-shared-part='sticky-bar']) { --corner-guide-room: 24px; }
+:global([data-corner-guide]) .frame .frame.frame::after { content: none; }
+/* 一覧は、白い面とフォルダの列の側で余白を持つ。板の下に地の色の帯を作らない。 */
+:global(:root [data-corner-guide]) .frame[data-page-template='list']:has(> .listBody > .split > .main:not([data-content-surface='board']) :is([data-shared-part='list-table'], [data-list-state], [data-empty-list]))::after { content: none; }
+:global(:root [data-corner-guide]) .frame[data-page-template='list']:has(> .listBody > .split > .main:not([data-content-surface='board']) :is([data-shared-part='list-table'], [data-list-state], [data-empty-list])):not([data-height-mode='content']) > .listBody > .split > .main,
+:global(:root [data-corner-guide='reserved']) .frame[data-page-template='list']:has(> .listBody > .split > .main:not([data-content-surface='board']) :is([data-shared-part='list-table'], [data-list-state], [data-empty-list]))[data-height-mode='content'] > .listBody > .split > .main { padding-bottom: var(--corner-guide-room); }

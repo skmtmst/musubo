@@ -71,7 +71,8 @@
 
 /* 絵 ：節の中身が文字だけ（メモ・リッチメニュー名）のときも、行の値と同じ大きさ（14px）。 */
 .content { color: var(--color-ink); font-size: var(--customer-info-value-size, var(--text-callout)); line-height: var(--tpl-inbox-row-preview-lh); font-style: normal; }
-.viewport { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
+/* 送る棒は欄の外側の余白の中（右端から4）へ出し、同じ分だけ内側を空けて中身の位置は変えない。 */
+.viewport { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; margin-inline-end: calc(var(--space-4) - var(--polish-space-section)); padding-inline-end: calc(var(--polish-space-section) - var(--space-4)); }
 
 /* すべての段で項目名の列幅を共通にし、値の左端をそろえる。 */
 :root .rows { display: grid; grid-template-columns: var(--customer-info-label-width) minmax(0, 1fr); row-gap: var(--space-4); column-gap: var(--customer-info-column-gap); }
@@ -85,8 +86,7 @@
 /* 受信箱の外側が左右24を持つので、内側で同じ余白を重ねない。6文字の項目名（「次の自動配信」）に合わせて幅を広げる。 */
 :root .panel[data-label-width='wide'] {
   --customer-info-label-width: calc(6 * var(--text-caption));
-  /* 右端の［編集］が、送る棒とくっつかない余白。 */
-  padding: 0 var(--space-12) 0 0;
+  padding: 0;
 }
 
 .profileLink { flex: 1; min-width: 0; color: var(--color-ink); }

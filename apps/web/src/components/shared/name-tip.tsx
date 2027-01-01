@@ -3,14 +3,21 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import TooltipBubble from './tooltip-bubble'
 
+/** 狭い段で文字を隠している間だけ、印だけのボタンとして扱う道具（InboxToolButton）。 */
+const COLLAPSED = '[data-tools-compact] button[data-name-tip]'
 /** 名前の吹き出しを出す相手。文字を持たず aria-label だけで名前を伝える押せるもの。 */
-const TARGET = 'button[aria-label], a[href][aria-label], [role="button"][aria-label]'
+const TARGET = `button[aria-label], a[href][aria-label], [role="button"][aria-label], ${COLLAPSED}`
 const HOVER_DELAY_MS = 400
+
+function tipName(el: Element): string | undefined {
+  return (el.matches(COLLAPSED) ? el.getAttribute('data-name-tip') : el.getAttribute('aria-label'))?.trim() || undefined
+}
 
 /** 見える文字を持たない（印だけの）押せるものか。 */
 export function isIconOnlyAction(el: Element): el is HTMLElement {
   if (!(el instanceof HTMLElement) || el.closest('[data-no-name-tip]')) return false
-  if (!el.getAttribute('aria-label')?.trim()) return false
+  if (!tipName(el)) return false
+  if (el.matches(COLLAPSED)) return true
   return !(el.textContent ?? '').trim()
 }
 
@@ -42,7 +49,7 @@ export default function NameTipHost() {
   }, [id])
 
   const show = useCallback((el: HTMLElement) => {
-    const text = el.getAttribute('aria-label')?.trim()
+    const text = tipName(el)
     if (!text || !el.isConnected || !isIconOnlyAction(el)) return
     const rect = el.getBoundingClientRect()
     const css = getComputedStyle(document.documentElement)
@@ -66,12 +73,12 @@ export default function NameTipHost() {
       if (current.current === el) return
       hide()
       current.current = el
-      const name = el.getAttribute('aria-label')?.trim()
+      const name = tipName(el)
       observer.current = new MutationObserver(() => {
-        if (current.current === el && (!isIconOnlyAction(el) || el.getAttribute('aria-label')?.trim() !== name || el.matches(':disabled, [aria-disabled="true"]'))) hide()
+        if (current.current === el && (!isIconOnlyAction(el) || tipName(el) !== name || el.matches(':disabled, [aria-disabled="true"]'))) hide()
       })
       for (let parent: HTMLElement | null = el; parent; parent = parent.parentElement) {
-        observer.current.observe(parent, { attributes: true, attributeFilter: ['data-no-name-tip', 'aria-label', 'aria-disabled', 'disabled'] })
+        observer.current.observe(parent, { attributes: true, attributeFilter: ['data-no-name-tip', 'aria-label', 'data-name-tip', 'data-tools-compact', 'aria-disabled', 'disabled'] })
       }
       timer.current = setTimeout(() => show(el), delay)
     }

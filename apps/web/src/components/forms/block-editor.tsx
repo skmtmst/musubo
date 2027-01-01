@@ -2,6 +2,7 @@
 
 import { knownValue } from '@/lib/known-value'
 
+import { useState } from 'react'
 import CloseButton from '@/components/shared/close-button'
 import type {
   FormBlock,
@@ -18,6 +19,9 @@ import Select from '@/components/shared/select'
 import DateField from '@/components/shared/date-field'
 import { describeInputUpdates } from './form-update-summary'
 import { cellInput, fieldInput, missingRefName, refCandidatesStatus, type FormRefs } from './form-refs'
+import MediaSlot from '@/components/shared/media-slot'
+import HqMediaPickerDialog from '@/components/shared/hq-media-picker-dialog'
+import { uploadImageFile } from '@/components/shared/media-library-upload'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
@@ -115,6 +119,7 @@ export default function BlockEditor({
   onSelect: () => void
   onChange: (patch: Partial<FormBlock>) => void
 }) {
+  const [pickingImage, setPickingImage] = useState(false)
   const patchInput = (patch: Partial<FormInputBlock>) => onChange(patch as Partial<FormBlock>)
 
   /**
@@ -206,18 +211,21 @@ export default function BlockEditor({
 
           {block.kind === 'image' && (
             <div className="flex flex-wrap items-end gap-3">
-              <label className="min-w-[18rem] flex-1">
-                <span className="text-ink-secondary mb-1 block text-xs font-medium">
-                  画像のURL
-                </span>
-                <SaveErrorField names={["mediaUrl","block.mediaUrl","media_url","block.media_url"]}><SharedTextField
-                  type="url"
-                  value={block.mediaUrl}
-                  onChange={(e) => onChange({ mediaUrl: e.target.value } as Partial<FormBlock>)}
-                  placeholder="https://..."
-                  className={fieldInput}
+              <div className="min-w-[18rem] flex-1">
+                <SaveErrorField names={["mediaUrl","block.mediaUrl","media_url","block.media_url"]}><MediaSlot
+                  size="compact"
+                  title="画像を追加"
+                  previewAlt={block.alt || 'フォームの画像'}
+                  value={block.mediaUrl || null}
+                  accept="image/jpeg,image/png"
+                  maxBytes={10 * 1024 * 1024}
+                  upload={uploadImageFile}
+                  onChange={(url) => onChange({ mediaUrl: url ?? '' } as Partial<FormBlock>)}
+                  onMediaPick={() => setPickingImage(true)}
                 /></SaveErrorField>
-              </label>
+                <HqMediaPickerDialog open={pickingImage} onClose={() => setPickingImage(false)}
+                  onSelect={(item) => { onChange({ mediaUrl: item.url } as Partial<FormBlock>); setPickingImage(false) }} />
+              </div>
               <label>
                 <span className="text-ink-secondary mb-1 block text-xs font-medium">幅</span>
                 <SaveErrorField names={["size","block.size"]}><Select

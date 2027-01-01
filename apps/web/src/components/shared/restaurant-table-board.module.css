@@ -167,12 +167,9 @@
 :global([data-design-node='BERxg']):has(.detailList) :global([data-kpi-strip]) > * > :last-child { line-height: 15px; }
 :global(:root) :global([data-design-node='BERxg']):has(.detailList) :global([data-kpi-strip][data-restaurant-fusion]) > * { padding: 10.5px 20px !important; gap: 3px !important; }
 :global([data-design-node='BERxg']):has(.detailList) :global([data-detail-columns='restaurant-tables']) { margin-top: 7px; }
-:global([data-design-node='BERxg']):has(.detailList) :global([data-detail-columns='restaurant-tables']) > :nth-child(2),
-:global([data-design-node='BERxg']):has(.detailList) :global([data-detail-columns='restaurant-tables']) > aside { height: 820px; min-height: 820px; }
-:global([data-design-node='BERxg']):has(.detailList) :global([data-detail-columns='restaurant-tables']) > :nth-child(2) > :first-child { min-height: 820px; }
-:global([data-design-node='BERxg']):has(.detailList) :global([data-detail-columns='restaurant-tables']) > aside > :global([data-detail-preview]) > header { padding: 17px 18px 12px; border-bottom: 0; }
-:global([data-design-node='BERxg']):has(.detailList) :global([data-detail-columns='restaurant-tables']) > aside > :global([data-detail-preview]) > :nth-child(2) { padding: 4px 17px 18px 18px; }
-.detailList { display: flex; flex-direction: column; gap: 16px; }
+/* 卓一覧は座席図と詳細の下に、幅いっぱいで置く。 */
+.listBoard { margin-top: var(--tpl-rs-body-gap); border: 1px solid var(--color-border-soft); border-radius: 10px; overflow: hidden; background: var(--color-canvas); }
+.detailList { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
 .detailRow { flex: 0 0 70px; height: 70px; margin: 0; padding: 0 12px; border: 1px solid #dce2e6; border-radius: 8px; background: #fff; box-shadow: none; }
 .detailRowSelected { border: 2px solid #4b9ceb; background: #f3f8fd; }
 .detailMain { gap: 7px; }

@@ -38,8 +38,6 @@ export interface PageHeadingProps {
   subtitleSize?: 'body'
   /** 一覧・詳細の頭と本文の間を詰める口。指定しない画面には効かない。 */
   bottomSpacing?: 'compact'
-  /** 下のタブが区切り線を持つときだけ、見出しの線を外す。 */
-  separator?: 'none'
   /** ：画面全体の説明。題の横から開閉し、人ごと・画面ごとに覚える。 */
   help?: ReactNode
   /** 説明を開いた時、後続の本文を覆わない余白を取る。 */
@@ -84,7 +82,7 @@ export function PageTitle({ children, as: Tag = 'h1', className }: {
 }
 
 /** 板の頭の寸法は型が持つ。操作・意味の説明は画面から渡す。 */
-export function PageHeading({ title, subtitle, titleAs: HeadingTag = 'h1', titleId, titleTabIndex, help, helpReserveSpace, explanation, explanationKey, leading, titleAccessory, explanationToggle, actions, statusNote, actionsPresentation, crumbs, steps, tabs, readOnlyBand, readOnlyNeed, noticeRow, headingSize, padTop, textGap, titleSize, subtitleSize, bottomSpacing, separator, inset, stepsSpacing }: PageHeadingProps) {
+export function PageHeading({ title, subtitle, titleAs: HeadingTag = 'h1', titleId, titleTabIndex, help, helpReserveSpace, explanation, explanationKey, leading, titleAccessory, explanationToggle, actions, statusNote, actionsPresentation, crumbs, steps, tabs, readOnlyBand, readOnlyNeed, noticeRow, headingSize, padTop, textGap, titleSize, subtitleSize, bottomSpacing, inset, stepsSpacing }: PageHeadingProps) {
   /* 戻る（identity）は描かない。戻るのは上の帯のパンくずと下の帯の［キャンセル］だけ（オーナー 2026-10-08）。 */
   /*
    * 絵の値を渡された分だけ、この頭の中だけに効く変数で下へ流す。`.heading`・`.title` は
@@ -99,7 +97,7 @@ export function PageHeading({ title, subtitle, titleAs: HeadingTag = 'h1', title
         ...(titleSize === 'sub' ? { '--tpl-title-size': '18px', '--tpl-title-lh': '27px' } : titleSize === 'workspace' ? { '--tpl-title-size': '24px', '--tpl-title-lh': '37px', '--tpl-title-weight': '600' } : null),
       } as CSSProperties)
   const notice = readOnlyBand ? <div className={styles.headingNotice} data-template-region="notice"><ReadOnlyNotice scope={readOnlyBand === 'hq' ? 'hq' : 'store'} need={readOnlyNeed} /></div> : null
-  return <header className={styles.heading} style={headStyle} data-template-region="heading" data-heading-inset={inset} data-heading-size={headingSize} data-subtitle-size={subtitleSize} data-bottom-spacing={bottomSpacing} data-heading-separator={separator} data-has-steps={!!steps || undefined} data-steps-spacing={stepsSpacing} data-has-crumbs={!!crumbs || undefined}>
+  return <header className={styles.heading} style={headStyle} data-template-region="heading" data-heading-inset={inset} data-heading-size={headingSize} data-subtitle-size={subtitleSize} data-bottom-spacing={bottomSpacing} data-has-steps={!!steps || undefined} data-steps-spacing={stepsSpacing} data-has-crumbs={!!crumbs || undefined}>
     {leading}
     <div className={styles.headingText}>
       <ScreenExplanation titleClassName={styles.titleRow} screenKey={explanationKey} title={<><HeadingTag id={titleId} tabIndex={titleTabIndex} className={styles.title} title={typeof title === 'string' ? title : undefined}>{title}</HeadingTag>{titleAccessory}<PageHelp label={typeof title === 'string' ? `${title}の説明` : '画面の説明'} help={help} reserveSpace={helpReserveSpace} toggle={explanationToggle} explanation={explanation} /></>} />
@@ -116,7 +114,7 @@ export function PageHeading({ title, subtitle, titleAs: HeadingTag = 'h1', title
 }
 
 export function PageFrame({ kind, children, boardId, layout, heightMode, standalone = false, hasFooter = false, skeleton = false, elementRef, createPlacement }: {
-  kind: string; children: ReactNode; boardId?: string; layout?: string; heightMode?: 'viewport' | 'content'; standalone?: boolean; hasFooter?: boolean; skeleton?: boolean; elementRef?: Ref<HTMLDivElement>; createPlacement?: 'heading' | 'narrow-heading'
+  kind: string; children: ReactNode; boardId?: string; layout?: string; heightMode?: 'viewport' | 'content'; standalone?: boolean; hasFooter?: boolean; skeleton?: boolean; elementRef?: Ref<HTMLDivElement>; createPlacement?: 'heading'
 }) {
   const resolvedHeight = heightMode ?? (kind === 'list' && !standalone ? 'content' : undefined)
   return <div ref={elementRef} className={styles.frame} data-frame-height={resolvedHeight} data-height-mode={resolvedHeight} data-list-skeleton={skeleton || kind === 'list' ? 'templates' : undefined} data-page-template={kind} data-list-create-placement={createPlacement} data-template-layout={layout} data-design-node={boardId} data-standalone={standalone || undefined} data-has-footer={hasFooter || undefined}>{children}</div>

@@ -1,7 +1,7 @@
 import { logger } from '@line-crm/shared/server';
 import type { RestaurantFollowupManagement } from '@line-crm/shared';
 import { hasDatabaseTable } from './schema-presence.js';
-import { readFollowupEngineGate } from './restaurant-followup-engine-approval.js';
+import { readRestaurantFollowupDeliveryGate } from './restaurant-followup-delivery-gate.js';
 
 /** 非管理の一覧は索引付きの一括検索だけ。承認の照合は管理対象にだけ行う。 */
 export async function readRestaurantFollowupResourceManagement(db:D1Database,engine:'reminder'|'automation',resources:ReadonlyArray<{id:string;lineAccountId:string|null}>){
@@ -16,10 +16,10 @@ export async function readRestaurantFollowupResourceManagement(db:D1Database,eng
   }>()).results;
  await Promise.all(rows.map(async row=>{
   if(!supplied.has(JSON.stringify([row.id,row.line_account_id])))return;
-  let active=false;
-  try{const gate=await readFollowupEngineGate(db,{engine,targetId:row.id,lineAccountId:row.line_account_id,versionId:row.current_published_version_id??''});active=gate.managed&&gate.allowed;}
+  let active=false,gateReason:string|null=null;
+  try{const gate=await readRestaurantFollowupDeliveryGate(db,{engine,targetId:row.id,lineAccountId:row.line_account_id,versionId:row.current_published_version_id??''});active=gate.managed&&gate.allowed;if(gate.managed&&!gate.allowed)gateReason=('reason' in gate&&typeof gate.reason==='string'?gate.reason:null)??null;}
   catch{logger.warn('restaurant_followup_management_unavailable');}
-  const reason=active?null:row.engine!==engine?'送り方を切り替えたため、来店フォローで止めています':row.enabled!==1?'来店フォローで止めています':row.sending_status==='active'?'内容や公開版が変わったため、止まっています。テスト送信と承認をやり直してください':'まだ送っていません。テスト送信と承認のあと送り始めます';
+  const reason=active?null:gateReason??(row.engine!==engine?'送り方を切り替えたため、来店フォローで止めています':row.enabled!==1?'来店フォローで止めています':row.sending_status==='active'?'内容や公開版が変わったため、止まっています。テスト送信と承認をやり直してください':'まだ送っていません。テスト送信と承認のあと送り始めます');
   result.set(row.id,{storeId:row.store_id,storeName:row.store_name,effectiveSendingStatus:active?'active':'stopped',reason,path:`/restaurant-test/line-followup?store_id=${encodeURIComponent(row.store_id)}`});
  }));
  return result;

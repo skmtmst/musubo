@@ -139,13 +139,6 @@
   display: none;
 }
 
-/* 一覧の列の幅：PC 幅では 340〜372 の間で、3つの列の幅の 32%（1440 で絵の 372）。 */
-@media (min-width: 1024px) {
-  :global(:root) .listCol {
-    width: clamp(var(--tpl-inbox-list-w-min), var(--tpl-inbox-list-w-ratio), var(--tpl-inbox-list-w));
-  }
-}
-
 /* 状態の切り替えの件数（絵 XqSvX「状態」の「数」：11/600・薄い字・文字との間4）。 */
 .statusCount {
   margin-left: var(--tpl-inbox-status-count-gap);

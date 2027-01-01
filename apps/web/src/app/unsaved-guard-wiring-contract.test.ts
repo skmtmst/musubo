@@ -127,6 +127,7 @@ const GUARDED = [
   'v8/restaurant/delivery/line/menus.tsx',
   // 自動配席の編集窓。保存前の変更を、離れる前に確認する。
   'v8/restaurant/tables/auto-assignment-dialog.tsx',
+  'v8/restaurant/tables/table-detail.tsx',
   'v8/restaurant/google/profile-hours.tsx',
   'v8/rich-menus/new/create.tsx',
   'app/rich-menus/new/page.tsx',
@@ -350,6 +351,7 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
  */
 const EXEMPTIONS: Record<string, string> = {
   'v8/settings/push/settings.tsx': '入力は通知設定の窓の中だけ。Dialogへdirtyを渡し、共通のuseOverlayDiscardで閉じる前に破棄を確認する。settingsの動作試験で、編集を続けると入力が残ることを守る。',
+  'components/shared/bulk-run-dialog.tsx': '選んだ行へ1つの操作を実行する共通の窓。行き先の選択は実行するまでの一時条件で、Dialogのdirtyが閉じる前に破棄を確かめる。実行した後は結果だけを見せる。',
   'components/shared/interpolation-picker.tsx': '検索・種類・日数は候補を選ぶための一時条件。閉じると破棄し、差し込みを確定するまで親の本文を変えない。本文の未保存確認は呼び出し元が持つ。',
 
   'components/shared/form-save-status.tsx': '親が持つ保存状態を表示するだけの共通部品。入力・下書き・保存操作は持たず、CreatePageと各編集画面の既存の離脱確認が守る。',
@@ -464,7 +466,7 @@ const EXEMPTIONS: Record<string, string> = {
   'v8/restaurant/menu/menu.tsx':
     'app/restaurant-test/v8/menu.tsx と同じ画面の★V8版（MJoJR）。メニューの追加・変更は窓（NkmwU）の中で、閉じると戻る',
   'v8/restaurant/tables/tables.tsx':
-    'app/restaurant-test/v8/tables.tsx と同じ画面の★V8版（BERxg）。卓の追加・変更は窓（gBrCz）の中で、閉じると戻る',
+    'app/restaurant-test/v8/tables.tsx と同じ画面の★V8版（BERxg）。卓の追加・変更は窓（gBrCz）の中で、閉じると戻る。座席図の右の詳細の下書きは table-detail.tsx の番兵が守る',
   'components/shared/restaurant-table-pen-editor.tsx':
     '卓の追加・変更フォーム本体。下書きは親の tables.tsx が持ち、親の窓を閉じると保存前の値を破棄する。',
   'v8/nen-pets/editor.tsx':

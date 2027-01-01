@@ -41,15 +41,15 @@ afterEach(() => { cleanup(); nav.params = new URLSearchParams('id=m1'); vi.resto
 
 /*
  * ★V8-B メニュー管理（板 ）の契約。
- * 数5・決まりの帯・一覧の表（行末は「…」・アーカイブだけ再開）が出て、
+ * 数4・決まりの帯・一覧の表（行末は「…」・アーカイブだけ再開）が出て、
  * 操作が今の口へ届くことを固定する。
  */
 describe('MJoJR メニュー管理のV8', () => {
-  it('数5と決まりの帯・一覧が出る', async () => {
+  it('数4と決まりの帯・一覧が出る', async () => {
     render(<MenuV8 />)
     await screen.findByText('メニュー一覧')
     const board = document.querySelector('[data-design-node="MJoJR"]')!
-    for (const label of ['全メニュー', 'コース', '単品', '開始待ち', 'アレルギー登録']) {
+    for (const label of ['全メニュー', 'コース', '単品', '開始待ち']) {
       expect(board.textContent).toContain(label)
     }
     expect(board.textContent).not.toContain('要承認')
