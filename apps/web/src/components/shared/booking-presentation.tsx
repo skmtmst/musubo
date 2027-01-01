@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, HTMLAttributes, ReactNode } from 'react'
 import { TagColorDot } from './tag-pill'
 import { bookingStateLabels, type BookingState } from './booking-state'
@@ -62,7 +63,19 @@ export function BookingSummary({ time, children }: { time: string; children: Rea
 }
 
 export function BookingGap({ minutes, style }: { minutes: number; style?: CSSProperties }) {
-  return <span className={styles.gap} style={style} aria-label={`次の予約まで空き${minutes}分`}>{minutes}分</span>
+  const ref = useRef<HTMLSpanElement>(null)
+  const [fits, setFits] = useState(false)
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return
+    const measure = () => setFits((element.firstElementChild?.getBoundingClientRect().width ?? 0) + 8 <= element.clientWidth)
+    measure()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(element)
+    void document.fonts?.ready.then(measure)
+    return () => observer?.disconnect()
+  }, [minutes])
+  return <span ref={ref} className={styles.gap} style={style} aria-label={`次の予約まで空き${minutes}分`}><span style={{ visibility: fits ? 'visible' : 'hidden' }}>{minutes}分</span></span>
 }
 
 /** decorative は、同じ盤の別の段にも線の続きを描く時に使う（読み上げと目印は本体の1本だけ）。 */

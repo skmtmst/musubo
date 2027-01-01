@@ -49,7 +49,7 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
 })
 
 const css = [await compileUiStyles(fileURLToPath(new URL('../../src/app/globals.css', import.meta.url))), ...sheets].join('\n')
-for (const width of [1152,1440]) test(`アレルギーの保存と追加で位置とすき間を保つ ${width}`, async () => {
+for (const width of [1152,1440]) test(`保存が一押しで完了し、狭い空き時間を隠す ${width}`, async () => {
  const browser = await connectGuardBrowser(); const page=await browser.newPage();
  try {
  await page.setViewportSize({width,height:1000});
@@ -72,5 +72,12 @@ for (const width of [1152,1440]) test(`アレルギーの保存と追加で位�
  await page.waitForTimeout(100);
  const added=await spacing(); assert.equal(added.paragraphs,0,'追加した後は説明の空白を残さない');
  assert.ok(Math.abs((added.next-added.fieldBottom)-(initial.next-initial.fieldBottom))<1,'打つ前と追加後で次の欄までのすき間が同じ');
+ await page.getByRole('dialog').evaluate(e=>e.remove());
+ const gap=page.locator('#gap-area');
+ const visible=()=>gap.evaluate(e=>{const label=e.querySelector('span');const range=document.createRange();range.selectNodeContents(label);const r=range.getBoundingClientRect();return {text:r.width,box:label.getBoundingClientRect().width,visible:getComputedStyle(label.querySelector('span')||label).visibility}});
+ if (process.env.FIX4_SHOTS) await page.screenshot({path:process.env.FIX4_SHOTS+`/gap-${width}.png`});
+ const narrow=await visible(); assert.equal(narrow.visible,'hidden','余白を含めて入らない空き時間は出さない');
+ await gap.evaluate(e=>e.style.width='100px');await page.waitForTimeout(100);
+ assert.notEqual((await visible()).visible,'hidden');
  } finally {await page.close();await browser.close()}
 })
