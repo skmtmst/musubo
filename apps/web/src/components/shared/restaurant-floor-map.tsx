@@ -4,15 +4,10 @@ import {Cigarette,CigaretteOff,Footprints} from 'lucide-react'
 import {floorBoxCorners,floorBoxInside,floorBoxesOverlap,restaurantChairPositions,type RestaurantFloor,type ReservationBoardResource} from '@line-crm/shared'
 import styles from './restaurant-floor-map.module.css'
 import RestaurantFloorFace from './restaurant-floor-face'
-import {floorTextScale} from './restaurant-floor-details'
+import {floorTextScale,type FloorTableLiveState} from './restaurant-floor-details'
 type Box={x:number;y:number;width:number;height:number}
 export type FixtureLabelPlacement={x:number;y:number;text:string;box:Box}
-export type FloorTableLiveState={
- status:'active'|'reserved'|'attention'|'hold'
- timeLabel?:string
- customerLabel?:string
- warningTone?:'danger'|'caution'
-}
+export type {FloorTableLiveState} from './restaurant-floor-details'
 const CAPTION_FONT_SIZE=12
 const LABEL_LINE_HEIGHT=18
 const LABEL_PAD_X=4

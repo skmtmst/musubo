@@ -1,6 +1,12 @@
 import type { RestaurantFloor } from '@line-crm/shared'
 
 type Table = RestaurantFloor['tables'][number]
+export type FloorTableLiveState = {
+ status: 'active' | 'reserved' | 'attention' | 'hold'
+ timeLabel?: string
+ customerLabel?: string
+ warningTone?: 'danger' | 'caution'
+}
 export type FloorFaceRow = { kind: 'name' | 'capacity' | 'stopped' | 'time' | 'customer'; text: string }
 export type FloorFace = { rows: FloorFaceRow[]; marks: 'below' | 'side' | null; stoppedIcon: boolean; rowHeight: number; width: number }
 

@@ -1,7 +1,6 @@
 import { Ban, Cigarette, CigaretteOff, Footprints, TriangleAlert } from 'lucide-react'
 import type { RestaurantFloor } from '@line-crm/shared'
-import type { FloorTableLiveState } from './restaurant-floor-map'
-import { floorLiveFace, floorMarkCount, floorMarksWidth, floorTableFace, floorTextScale } from './restaurant-floor-details'
+import { type FloorTableLiveState, floorLiveFace, floorMarkCount, floorMarksWidth, floorTableFace, floorTextScale } from './restaurant-floor-details'
 import styles from './restaurant-floor-map.module.css'
 
 type Table = RestaurantFloor['tables'][number]
