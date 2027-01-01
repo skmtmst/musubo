@@ -45,7 +45,7 @@ const panel = () => screen.getByRole('dialog')
 const press = (name: string | RegExp, root: HTMLElement = document.body) => act(async () => { fireEvent.click(within(root).getByRole('button', { name })) })
 const openResend = async (name: string) => {
   await press('同じ人に何度も送らないを変更する')
-  await press(`はじめての人の「${name}」を変える`)
+  await press(`はじめての人の「${name}」を変更する`)
   await within(await screen.findByRole('dialog')).findByRole('button', { name: /次へ：確かめる/ })
 }
 

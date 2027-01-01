@@ -163,7 +163,7 @@ export function EntryRulesSection({ entryId, rules, runsCommon = true, divided =
                   <p className={styles.note}>いま：{read(choosing === 'who' ? 'greeting' : choosing)(rule)}</p>
                   <p className={styles.note}>{sharedRuleNotice(rule, entryId, options.routes) ?? 'この入口だけで使う決まりです。'}</p>
                 </div>
-                <Button aria-label={`${ENTRY_KIND_LABEL[rule.friendKind]}の「${rule.name}」を変える`} onClick={() => { setChoosing(null); setEditing({ rule, part: choosing }) }}>変える</Button>
+                <Button aria-label={`${ENTRY_KIND_LABEL[rule.friendKind]}の「${rule.name}」を変更する`} onClick={() => { setChoosing(null); setEditing({ rule, part: choosing }) }}>変更する</Button>
               </div>
             ))}
             <p className={styles.note}>{entryId === null ? '入口を選ばず、どこから追加した人にも効く決まりを新しく作ることもできます。' : 'ほかの入口を変えずに、この入口だけを変えるには、新しい決まりを作ります。'}</p>
