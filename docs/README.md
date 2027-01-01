@@ -1,4 +1,5 @@
 - [検証で見つけたスタンプ・予約・表示・タグの修正履歴](release-log/unreleased/0000-kenta-stg-findings6-0127.md)
+- [飲食店の空き案内と次回予約の修正履歴](release-log/unreleased/0000-kenta-waitlist-accept-0131.md)
 - [検証環境で見つかった画面の不具合の修正履歴](release-log/unreleased/0000-kenta-stg-findings3-0124.md)
 - [パンくず・来店スタンプの知らせ・初期設定の窓・読み直し中のボタン理由の修正履歴](release-log/unreleased/729-kenta-shared-small-1230.md)
 - [イベント保存と2027年の祝日追加の修正履歴](release-log/unreleased/731-kenta-trigger-depth.md)
