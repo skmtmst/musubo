@@ -92,9 +92,9 @@ it('標準の止まっている理由は、段の番号を決め打ちせず、�
   const steps = stepsForStyle(buildSteps(input), 'standard')
   const friendAdd = steps.find(step => step.key === 'friendAdd')!
   const scenario = steps.find(step => step.key === 'scenario')!
-  expect(steps).toHaveLength(6)
-  expect(friendAdd.ordinal).toBe('4')
-  expect(scenario.ordinal).toBe('5')
+  expect(steps).toHaveLength(5)
+  expect(friendAdd.ordinal).toBe('3')
+  expect(scenario.ordinal).toBe('4')
   expect(scenario.state).toBe('stalled')
   const [line] = stoppedReasons(steps)
   expect(line).toBe(`手順${scenario.ordinal}で止まっています。シナリオはありますが、${friendAdd.title.replace(/を作る$/, '')}のルールから始まるものがまだありません。`)
