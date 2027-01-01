@@ -21,6 +21,8 @@
   background: var(--color-liff-chip);
 }
 
+/* 写真の元の大きさに関係なく、枠いっぱいに合わせる。 */
+.cover img { position: absolute; inset: 0; }
 .cover img, .thumbnail img { width: 100%; height: 100%; object-fit: cover; }
 
 .caption {
