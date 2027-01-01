@@ -395,6 +395,10 @@ exports[`登録された送信・公開経路と代理ログインの門 > 全�
     "route": "DELETE /api/rich-menu-groups/:groupId",
   },
   {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/rich-menu-groups/:groupId/edit",
+  },
+  {
     "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
     "route": "DELETE /api/rich-menu-groups/external/:richMenuId",
   },
@@ -3900,6 +3904,10 @@ exports[`登録された送信・公開経路と代理ログインの門 > 全�
   },
   {
     "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/rich-menu-groups/:groupId/edit",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
     "route": "POST /api/rich-menu-groups/:groupId/pages/:pageId/image",
   },
   {
@@ -4245,6 +4253,10 @@ exports[`登録された送信・公開経路と代理ログインの門 > 全�
   {
     "policy": "許可: 既存の認証・経路権限を維持",
     "route": "POST /api/visit-stamps/paper-requests/:id/review",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/visit-stamps/qr-reader",
   },
   {
     "policy": "許可: 既存の認証・経路権限を維持",
@@ -4941,6 +4953,10 @@ exports[`登録された送信・公開経路と代理ログインの門 > 全�
   {
     "policy": "許可: 既存の認証・経路権限を維持",
     "route": "PUT /api/ops/pricing-conditions/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ops/support/signature",
   },
   {
     "policy": "許可: 既存の認証・経路権限を維持",

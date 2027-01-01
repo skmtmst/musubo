@@ -248,6 +248,7 @@ export const FORBIDDEN_WHILE_IMPERSONATING: Array<[string, RegExp]> = [
   ['POST', /^\/api\/staff$/],
   ['POST', /^\/api\/events\/admin\/events\/[^/]+\/change-review\/apply$/],
   ['POST', /^\/api\/integrations\/google-sheets\/sync$/],
+  ['POST', /^\/api\/visit-stamps\/qr-reader$/],
   ['POST', /^\/v2\/bot\/message\//],
   ['DELETE', /^\/api\/staff(?:\/|$)/],
   ['DELETE', /^\/api\/line-accounts(?:\/|$)/],
