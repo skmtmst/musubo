@@ -880,7 +880,9 @@
 :global(:root) .frame[data-page-template='create'] [data-template-region='preview']:not([data-preview-surface='plain']) { background: transparent; }
 
 @container v8-page (max-width: 1099px) {
-  :global(:root) .frame[data-page-template='settings'] .settings:has(> .settingsNav [data-settings-nav='inline']) { gap: 0; }
+  /* 畳んだ目次と本文の間は、上に帯が出ている時も出ていない時も12。本文は自分の上の余白を足さない。 */
+  :global(:root) .frame[data-page-template='settings'] .settings:has(> .settingsNav [data-settings-nav='inline']) { gap: var(--polish-space-field); }
+  :global(:root) .frame[data-page-template='settings'] .settings:has(> .settingsNav [data-settings-nav='inline']) > .settingsContent { padding-top: 0; }
 }
 
 /* 知らせを挟む時も、前後の間隔は一覧の型が1か所で持つ。 */

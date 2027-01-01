@@ -20,7 +20,7 @@ import HoursWorkspaceFrame from'./src/components/templates/hours-workspace-frame
 import navStyles from'./src/components/layout/settings-inner-nav.module.css';
 const nav=<nav className={navStyles.inline} data-settings-nav="inline" aria-label="設定の中のメニュー">{Array.from({length:16},(_,i)=><a key={i} href="#" onClick={e=>e.preventDefault()}>設定項目{i}</a>)}</nav>;
 const body=<div data-body><input aria-label="検索"/><button>招待する</button><table><thead><tr><th>ユーザー</th></tr></thead><tbody><tr><td>見本ユーザー</td></tr></tbody></table></div>;
-function Fixture(){return globalThis.kind==='staff'?<PageFrame kind="settings" standalone><PageHeading title="ユーザー"/><SettingsBody><SettingsNavigation>{nav}</SettingsNavigation><SettingsColumns aside={<div>二段階認証</div>}>{body}</SettingsColumns></SettingsBody></PageFrame>:globalThis.kind==='hours'?<HoursWorkspaceFrame navigation={nav} heading={<PageHeading title="営業時間" subtitle="見本 渋谷店・日本時間"/>}>{body}</HoursWorkspaceFrame>:<SettingsPage standalone title="EC連携" navigation={nav} contentLayout="wide">{body}</SettingsPage>}
+function Fixture(){return globalThis.kind==='staff'?<PageFrame kind="settings" standalone><PageHeading title="ユーザー"/><SettingsBody><SettingsNavigation>{nav}</SettingsNavigation><SettingsColumns aside={<div>二段階認証</div>}>{body}</SettingsColumns></SettingsBody></PageFrame>:globalThis.kind==='hours'?<HoursWorkspaceFrame navigation={nav} heading={<PageHeading title="営業時間" subtitle="見本 渋谷店・日本時間"/>}>{body}</HoursWorkspaceFrame>:<SettingsPage standalone title="EC連携" navigation={nav} notice={globalThis.kind==='notice'?<div>この画面の変える操作は、オーナーか管理者だけができます。</div>:undefined} contentLayout={globalThis.kind==='ec'?'wide':undefined} layout={globalThis.kind==='notice'?'wide-nav':undefined}>{body}</SettingsPage>}
 createRoot(document.getElementById('root')).render(<Fixture/>);` },
   bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic',
   tsconfig: `${webRoot}/tsconfig.json`, define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
@@ -66,4 +66,12 @@ for(const kind of ['staff','ec','hours'])test(`${kind}: 設定目次の開閉で
  await button.click();await page.setViewportSize({width:1440,height:900});await page.waitForFunction(()=>!document.querySelector('[data-settings-collapsed]'));assert.equal(await page.locator('[data-template-region="navigation"] > div').last().evaluate(e=>e.style.maxHeight),'');assert.equal(await page.getByRole('link',{name:'設定項目15',exact:true}).isVisible(),true);
  }
  await page.close();}finally{await browser.close()}
+});
+
+for(const kind of ['notice','ec','staff'])test(`${kind}: 畳んだ目次と下の本文の間は12`,async()=>{
+ const browser=await connectGuardBrowser();
+ try{const page=await browser.newPage({reducedMotion:'reduce'});await mount(page,kind,1152);
+ const gap=()=>page.evaluate(()=>{const button=[...document.querySelectorAll('button')].find(e=>e.textContent.includes('設定内の移動')).getBoundingClientRect();return Math.round(document.querySelector('[data-body]').getBoundingClientRect().top-button.bottom)});
+ assert.equal(await gap(),12);
+ }finally{await browser.close()}
 });
