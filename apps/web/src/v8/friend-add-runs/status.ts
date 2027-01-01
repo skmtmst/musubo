@@ -1,7 +1,7 @@
 import { jstCalendar as japanCalendar } from '@/lib/jst-datetime'
 /*
- * 友だち追加時の配信の実行結果で使う、状態の言葉・CSV の1マス・時刻の書き方。
- * 写し元：`app/friend-add-settings/runs/run-status.ts`・`csv.ts`（src/v8 からは import できないので写した）。
+ * 友だち追加URLの決まりの実行結果で使う、状態の言葉・CSV の1マス・時刻の書き方。
+ * 写し元：`app/inflow-links/common/runs/run-status.ts`・`csv.ts`（src/v8 からは import できないので写した）。
  * 一覧と詳細で同じ判定を使う（送達不明を「配信なし」と読ませない）。
  */
 import type { FriendAddEventRoutingStatus } from '@line-crm/shared'

@@ -26,7 +26,7 @@ vi.mock('next/link', () => ({
 }))
 vi.mock('next/navigation', () => ({
   useRouter: () => fx.router,
-  usePathname: () => '/friend-add-settings/runs',
+  usePathname: () => '/inflow-links/common/runs',
   useSearchParams: () => fx.params,
 }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => fx.account }))
@@ -81,7 +81,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('友だち追加時配信・実行結果の判定と画面描画', () => {
+describe('友だち追加URLの決まり・実行結果の判定と画面描画', () => {
   it('5つの処理状態を利用者の言葉で表示する', () => {
     const states: FriendAddEventRoutingStatus[] = ['pending', 'completed', 'failed', 'suppressed', 'partial_failed']
     const labels = states.map((status) => routingLabel(status, null).label)

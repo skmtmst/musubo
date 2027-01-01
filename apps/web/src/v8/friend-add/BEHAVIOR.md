@@ -1,15 +1,24 @@
-> 文書：友だち追加時の配信（V8）の動き｜区分：今の説明｜最終確認：2026-10-19（日本時間）
+> 文書：友だち追加URLの決まり（V8）の動き｜区分：今の説明｜最終確認：2027-01-01（日本時間）
 
-# 友だち追加時の配信（V8）の動き
+# 友だち追加URLの決まり（V8）の動き
 
-入口：`app/friend-add-settings/page.tsx`（V8専用で `src/v8/friend-add/list.tsx`・`editor.tsx`）。
+入口：`app/inflow-links/common/rules/page.tsx`（V8専用で `src/v8/friend-add/list.tsx`・`editor.tsx`）。
 絵：一覧 `MRhef`・閲覧のみ `LEwkJ`・1152 `P20kYU`・受け皿の「…」`C0lfUP`・受け皿は止められない `cFo2p`・状態 `kFz4b`（見本帳）／
 作る① `wDzkc`・② `h8uNW`（1152 `xHpkS`）・③ `al47K`・④ `i1nThZ`・⑤ `U8Xm3X`・編集の競合 `h5rm8t`。
 
 ## 受け付ける URL と指定（今と同じ）
-- `/friend-add-settings`：一覧。`?kind=first_time|returning`（タブ）、`?delete=<id>`（その設定の削除の確かめを開く）
-- `/friend-add-settings?view=new&step=<basic|routes|message|actions|preview>`：作る
-- `/friend-add-settings?view=edit&id=<id>&step=…`：直す（下書きを保存すると作るから直すの URL へ置き換える）
+- `/inflow-links/common/rules`：一覧。`?kind=first_time|returning`（タブ）、`?delete=<id>`（その設定の削除の確かめを開く）
+- `/inflow-links/common/rules?view=new&step=<basic|routes|message|actions|preview>`：作る
+- `/inflow-links/common/rules?view=edit&id=<id>&step=…`：直す（下書きを保存すると作るから直すの URL へ置き換える）
+
+## 共通（`/inflow-links/common`・`common.tsx`）と、入口の詳細の決まり（`entry-rules-section.tsx`）
+- 左メニューは「友だち追加URL」1つ。決まりだけを見られる人には、同じ名前で `/inflow-links/common` を出す。権限は `/friend-add-settings`、機能の入切は `friend_add_routing` のまま
+- 前のURL `/friend-add-settings`（`/publish`・`/runs`・`/runs/detail`）は、条件を付けたまま同じ中身の今のURLへ移す（`lib/entry-rule-paths.ts`）
+- 動く決まりの選び方は `entry-rules.ts`。送る側と同じ表 `test-utils/entry-rule-cases.json` で確かめる：有効な決まりだけ・順番が小さい順・期間の外は無いものとする・合う決まりが無い時だけ受け皿・決まりが1つも無い時は友だち追加がきっかけのシナリオ
+- 動く決まりを上から並べ、ほかの入口や共通と共有する物は「変えると全部に効きます」と知らせる。まとめたり分けたりはしない。どの決まりを変えるかは必ず選ばせる
+- 下書き・停止中で動いていない決まりは「いまは動いていない決まり」に出す。有効な決まりを下書きに保存すると、有効にするまで直す前の内容も届かないため
+- 右の欄（`editor.tsx` の `panel`）は1項目だけを出す：［下書きを保存］→［次へ：確かめる］→［有効にする］。有効にする所だけ失敗した時は、保存できた物と残った物を伝え、そこだけやり直せる
+- 読めない・権限が無い・機能がオフは分けて出し、「決まりが無い」とは見せない
 
 ## 呼ぶ口（今と同じ）
 - 一覧：`api.friendAddRules.list(accountId, kind, { cursor, limit, q, folder, status })`（`folder` は `__uncategorized` で未分類）
@@ -18,7 +27,7 @@
 - 作る・直す：`get`・`list`（友だち追加URLを使っているほかの設定を出すため、直すときも読む）・`conflicts`・`createDraft`・`saveDraft`（冪等の鍵）・`validate`・`test`・`publish`
 - 未保存の変更があるときの離脱は `useUnsavedGuard` で確かめる
 
-## 今の V8 画面（app/friend-add-settings/list-v8.tsx・editor-v8.tsx）と違うところ
+## 今の V8 画面（app/inflow-links/common/rules/list-v8.tsx・editor-v8.tsx）と違うところ
 - 閲覧のみの人には、作る・フォルダを追加・編集・テスト・止める・削除・並べ替えのつまみ・保存・次へを出さない（押せない形でも置かない。オーナー 2026-10-06）。閲覧のみの帯と「実行結果を見る」は出す
 - 編集の画面（`editor.tsx`）の閲覧のみ：文字の欄は読み取りだけで中身を見せる。だれに送るか・フォルダ・送るものの種類・送るタイミング・曜日・戻ってきた人の扱い・始めるシナリオなど選ぶ部品は置かず、選んでいる値を読み取りだけの欄に文字で見せる。友だち追加URLは選んでいるものの名前だけを並べる。差し込む・時間帯を足す/削除・条件を足す・二重送信のつまみは置かない
 - 一覧の「最初に送るもの」の2行目は、シナリオ・タグを1行にまとめる（行の高さ 62 を保つ）

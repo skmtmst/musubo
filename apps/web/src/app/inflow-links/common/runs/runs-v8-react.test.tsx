@@ -10,13 +10,13 @@ vi.hoisted(() => {
 import FriendAddRunsPage from './page'
 
 /*
- * ★V8 友だち追加時の配信の実行結果（板 ）の契約。
+ * ★V8 友だち追加URLの決まりの実行結果（板 ）の契約。
  * `<html data-theme="v8">` の下でだけ新しい実行結果に切り替わり、
  * 数の帯・失敗の帯・表・下の2枚が出ることを実DOMで固定する。
  */
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push() {}, replace() {}, prefetch() {} }),
-  usePathname: () => '/friend-add-settings/runs',
+  usePathname: () => '/inflow-links/common/runs',
   useSearchParams: () => new URLSearchParams(),
 }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({
@@ -134,12 +134,12 @@ test('v8 の実行結果は板 REIxB・数の帯・失敗の帯・表・下の2�
   await eventually(() => {
     expect(host.querySelector('[data-design-node="REIxB"]')).toBeTruthy()
   })
-  expect(host.textContent).toContain('実行結果：友だち追加時の配信')
+  expect(host.textContent).toContain('実行結果：友だち追加URL')
   expect(host.textContent).toContain('失敗した処理が')
   expect(host.textContent).toContain('見本 141')
   expect(host.textContent).toContain('経路ごとの内訳')
   expect(host.textContent).toContain('二重送信を防ぐ・知らせ')
-  const help = host.querySelector('button[aria-label="実行結果：友だち追加時の配信の説明"]')
+  const help = host.querySelector('button[aria-label="実行結果：友だち追加URLの説明"]')
   expect(help).toBeTruthy()
   await act(async () => (help as HTMLButtonElement).click())
   await eventually(() => expect(document.body.textContent).toContain('だれが・どの経路から来て・何を送ったか、失敗した処理を見ます。'))

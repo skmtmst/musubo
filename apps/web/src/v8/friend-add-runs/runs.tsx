@@ -58,13 +58,13 @@ import { usePermissionLockReason } from '@/components/shared/use-permission-lock
 import Notice from '@/components/shared/notice'
 
 /*
- * ★V8 友だち追加時の配信の実行結果（Pencil ）。
+ * ★V8 友だち追加URLの決まりの実行結果（Pencil ）。
  *
  * 型は詳細（DetailPage）：頭（戻る・題・説明・右に3つの操作）→ 数の帯（4つ）→
  * 失敗の帯 → 実行の記録（道具の段・表・ページ送り）→ 経路ごとの内訳と二重送信を防ぐ・知らせ。
  * 並びと寸法は合格した自動応答の実行結果（`src/v8/auto-replies/runs.tsx`・）と同じ。
  * 取得・操作の動き（読み直し・絞り込み・カーソルのページ送り・一時停止・CSV）は
- * `app/friend-add-settings/runs/runs-v8.tsx` から写した（import はしない）。動きの一覧は BEHAVIOR.md。
+ * `app/inflow-links/common/runs/runs-v8.tsx` から写した（import はしない）。動きの一覧は BEHAVIOR.md。
  */
 
 type KindFilter = 'all' | FriendAddEventKind
@@ -131,7 +131,7 @@ export default function FriendAddRunsV8() {
 }
 
 function FriendAddRunsInner() {
-  usePageTitle('実行結果：友だち追加時の配信')
+  usePageTitle('実行結果：友だち追加URL')
   const { selectedAccountId, accounts, loading: accountLoading } = useAccount()
   const role = useStaffRole()
   const canManage = useFeatureAccess('friendAdd')
@@ -456,7 +456,7 @@ function FriendAddRunsInner() {
     if (ruleIdFilter) params.set('rule_id', ruleIdFilter)
     const trail = cursorStack.slice(1).join(',')
     if (trail) params.set('pages', trail)
-    return `/friend-add-settings/runs/detail?${params.toString()}`
+    return `/inflow-links/common/runs/detail?${params.toString()}`
   }
 
   const exportCsv = async () => {
@@ -543,7 +543,7 @@ function FriendAddRunsInner() {
 
   const head = {
     boardId: 'REIxB',
-    title: '実行結果：友だち追加時の配信',
+    title: '実行結果：友だち追加URL',
     help: 'だれが・どの経路から来て・何を送ったか、失敗した処理を見ます。',
   }
 
@@ -567,7 +567,7 @@ function FriendAddRunsInner() {
             title={!activeRuleId ? '実行結果がまだありません' : !ruleState?.name || ruleState.generation !== scope.current.generation ? '停止するルール名を確認できません。読み直してください。' : undefined}>
             <Pause size={16} aria-hidden="true" />一時停止する
           </Button>
-        <Button href="/friend-add-settings">
+        <Button href="/inflow-links/common/rules">
           <Pencil size={16} aria-hidden="true" />設定の一覧へ
         </Button>
         <Button onClick={() => void exportCsv()} disabled={!items.length || csvBusy} busy={csvBusy} busyLabel="書き出しています">
@@ -579,7 +579,7 @@ function FriendAddRunsInner() {
       {ruleIdFilter ? (
         <p className={styles.hint}>
           この設定の実行結果だけを表示しています。
-          <Link href="/friend-add-settings/runs" className={styles.textLink}>すべての記録へ戻る</Link>
+          <Link href="/inflow-links/common/runs" className={styles.textLink}>すべての記録へ戻る</Link>
         </p>
       ) : null}
 
@@ -758,7 +758,7 @@ function FriendAddRunsInner() {
 
       <ConfirmDialog
         open={stopTarget !== null && stopTarget.generation === scope.current.generation}
-        title="友だち追加時の配信を止めますか？"
+        title="この決まりを止めますか？"
         description="停止後は、新しく友だち追加された人へこの案内が送られません。設定は残るため、あとで再開できます。"
         confirmLabel="止める"
         busy={stopBusy}

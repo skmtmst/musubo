@@ -60,7 +60,7 @@ async function render() {
   })
 }
 
-describe('N-106 友だち追加時配信のstaff read model', () => {
+describe('N-106 友だち追加URLの決まりのstaff read model', () => {
   it('マスクされた顧客は名前を表示しても詳細画面へのID導線を作らない', async () => {
     await render()
     expect(host.textContent).toContain('顧客名は非表示')
@@ -71,6 +71,6 @@ describe('N-106 友だち追加時配信のstaff read model', () => {
     state.redacted = false
     await render()
     expect(host.textContent).toContain('見本 141')
-    expect(host.querySelector('a[href="/friend-add-settings/runs/detail?id=run-1"]')).not.toBeNull()
+    expect(host.querySelector('a[href="/inflow-links/common/runs/detail?id=run-1"]')).not.toBeNull()
   })
 })

@@ -18,7 +18,7 @@ vi.mock('next/link', () => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => fx.router,
   useSearchParams: () => fx.params,
-  usePathname: () => '/friend-add-settings',
+  usePathname: () => '/inflow-links/common/rules',
 }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => fx.account }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
@@ -61,7 +61,7 @@ beforeEach(() => {
 
 afterEach(cleanup)
 
-describe('友だち追加時の配信のテスト条件と競合帯', () => {
+describe('友だち追加URLの決まりのテスト条件と競合帯', () => {
   it('編集画面はテスト条件と想定日時を備え、実際の友だちへ送らないと説明する', async () => {
     render(React.createElement(FriendAddEditorV8, {}))
     const openBtn = await screen.findByRole('button', { name: '試す条件を指定' })

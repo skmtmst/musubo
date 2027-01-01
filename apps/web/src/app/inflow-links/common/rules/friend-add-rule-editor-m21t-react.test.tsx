@@ -1,7 +1,7 @@
 import { querySupplementaryPageAction } from '@/test-utils/page-action'
 // @vitest-environment happy-dom
 /*
- * R259〜R263（監査・2026-09-27）: 友だち追加時の配信の編集画面。
+ * R259〜R263（監査・2026-09-27）: 友だち追加URLの決まりの編集画面。
  *  - R259: 保存済みの「判定する人」は読取専用。新規では両方選べる。
  *  - R261: 再追加「何も配信しない」は本文・時刻・シナリオを適用外として出す。
  *  - R262: 確認段のテストは経路・想定日時・友だちを指定して実行側と同じ判定へ渡す。
@@ -26,7 +26,7 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/friend-add-settings/new', useRouter: () => navigation,
+  usePathname: () => '/inflow-links/common/rules/new', useRouter: () => navigation,
   useSearchParams: () => new URLSearchParams(state.search),
 }))
 vi.mock('@/contexts/account-context', () => ({

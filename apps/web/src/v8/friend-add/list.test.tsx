@@ -2,7 +2,7 @@
 import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
- * V8 友だち追加時の配信の一覧（src/v8）の動きの試験。BEHAVIOR.md の主な動きを守る。
+ * V8 友だち追加URLの決まりの一覧（src/v8）の動きの試験。BEHAVIOR.md の主な動きを守る。
  * 管理者には作る・行の操作が出る・閲覧のみには変える操作を置かない（帯は出す）・
  * 受け皿の「…」は止める（案内の窓）だけで削除を出さない・送るものの2行目は1行にまとめる。
  */
@@ -19,7 +19,7 @@ const accountState = vi.hoisted(() => ({ id: 'account-a' }))
 const navigation = vi.hoisted(() => ({ query: '' }))
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
-  usePathname: () => '/friend-add-settings',
+  usePathname: () => '/inflow-links/common/rules',
   useSearchParams: () => new URLSearchParams(navigation.query),
 }))
 
@@ -74,7 +74,7 @@ let host: HTMLDivElement
 beforeEach(() => {
   accountState.id = 'account-a'
   navigation.query = ''
-  window.history.replaceState(null, '', '/friend-add-settings')
+  window.history.replaceState(null, '', '/inflow-links/common/rules')
   window.dispatchEvent(new PopStateEvent('popstate'))
   roleState.role = verifiedStaffRole('owner')
   document.documentElement.dataset.theme = 'v8'
@@ -101,7 +101,7 @@ beforeEach(() => {
 
 it('編集から複製した下書きは、元の位置が別ページでも先頭に読み込み強調する', async () => {
   navigation.query = 'status=draft&highlight=copy'
-  window.history.replaceState(null, '', `/friend-add-settings?${navigation.query}`)
+  window.history.replaceState(null, '', `/inflow-links/common/rules?${navigation.query}`)
   const fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input))
     if (url.pathname === '/api/friend-add-rules') return json({ success: true, data: {
@@ -141,7 +141,7 @@ const openMenu = async (name: string) => {
   return Array.from(document.querySelectorAll('[role="menuitem"]')).filter(el => !el.closest('[aria-hidden="true"], [inert]')).map((el) => el.textContent?.trim() ?? '')
 }
 
-describe('友だち追加時の配信の一覧（V8）', () => {
+describe('友だち追加URLの決まりの一覧（V8）', () => {
   it('一覧が遅いときは、読み上げの文を残したまま0.3秒後に行の形の骨組みを出す', async () => {
     let complete!: (value: Response) => void
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
@@ -151,7 +151,7 @@ describe('友だち追加時の配信の一覧（V8）', () => {
     })
     await act(async () => { root.render(<FriendAddListV8 />) })
     const status = () => Array.from(host.querySelectorAll('[role="status"][aria-busy="true"]'))
-      .find((el) => el.querySelector('.sr-only')?.textContent === '友だち追加時の配信を読み込んでいます')
+      .find((el) => el.querySelector('.sr-only')?.textContent === '友だち追加URLの決まりを読み込んでいます')
     expect(status()).toBeTruthy()
     expect(status()?.querySelector('[data-skeleton-reserve] [data-skeleton]')).not.toBeNull()
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 330)) })
@@ -301,7 +301,7 @@ describe('友だち追加時の配信の一覧（V8）', () => {
     expect(create.length).toBeGreaterThan(0)
     expect(create.every(button => button.getAttribute('aria-disabled') === 'true')).toBe(true)
     act(() => create[0].click())
-    expect(host.querySelector('a[href="/friend-add-settings?view=new"]')).toBeNull()
+    expect(host.querySelector('a[href="/inflow-links/common/rules?view=new"]')).toBeNull()
     expect(buttons().some((text) => text.includes('フォルダを追加'))).toBe(false)
     expect(host.querySelector('[data-reorder-handle]')).toBeNull()
     expect(host.querySelector('[data-row-id="rule-shop"] [data-reorder-disabled]')).not.toBeNull()

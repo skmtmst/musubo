@@ -85,7 +85,7 @@ beforeEach(() => {
 
 afterEach(cleanup)
 
-describe('友だち追加時配信の公開画面の実動作', () => {
+describe('友だち追加URLの決まりの公開画面の実動作', () => {
   it('公開不可のときはサーバ理由を出して公開ボタンを無効化し、過去実績999を未来の対象人数として出さない', async () => {
     const { container } = render(React.createElement(FriendAddPublishV8))
     await screen.findByText('本文が1文字以上必要です')

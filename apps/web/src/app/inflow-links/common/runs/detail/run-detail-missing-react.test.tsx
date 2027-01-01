@@ -32,7 +32,7 @@ it('記録が指定されていないときは取りに行かず、絞り込み�
   render(<FriendAddRunDetailPage />)
   await screen.findByText('見る実行詳細が指定されていません')
   const back = screen.getByRole('link', { name: /実行履歴の一覧へ戻る/ })
-  expect(back.getAttribute('href')).toBe(`/friend-add-settings/runs?${LIST_QUERY}`)
+  expect(back.getAttribute('href')).toBe(`/inflow-links/common/runs?${LIST_QUERY}`)
   expect(screen.queryByRole('button', { name: /もう一度読み込む/ })).toBeNull()
   expect(state.runDetail).not.toHaveBeenCalled()
 })
@@ -49,7 +49,7 @@ it('見つからない記録は、読み直しではなく一覧へ戻る道を�
   state.runDetail.mockRejectedValue({ status: 404, message: 'not found' })
   render(<FriendAddRunDetailPage />)
   await screen.findByText('この実行詳細は見つかりません')
-  expect(screen.getByRole('link', { name: /実行履歴の一覧へ戻る/ }).getAttribute('href')).toBe(`/friend-add-settings/runs?${LIST_QUERY}`)
+  expect(screen.getByRole('link', { name: /実行履歴の一覧へ戻る/ }).getAttribute('href')).toBe(`/inflow-links/common/runs?${LIST_QUERY}`)
   expect(screen.queryByRole('button', { name: /もう一度読み込む/ })).toBeNull()
 })
 

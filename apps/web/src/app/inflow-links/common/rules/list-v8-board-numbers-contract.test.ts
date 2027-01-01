@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 /*
- * 友だち追加時の配信の一覧と板  の数値突き合わせ（2026-10-03）。
+ * 友だち追加URLの決まりの一覧と板  の数値突き合わせ（2026-10-03）。
  * 見本の数字が変わったらここも直す。共通部品の中身は M10 の持ち物なので見ない。
  *
  * 2026-10-07：入口は src/v8/friend-add/list.tsx（古い list-v8.tsx はもう描かれない）。
@@ -12,12 +12,12 @@ import { describe, expect, it } from 'vitest'
  * 数の帯は共通部品（KpiBand・KpiCard）に移ったので、その寸法は共通部品の試験が見張る（ここでは見ない）。
  */
 const HERE = dirname(fileURLToPath(import.meta.url))
-const css = readFileSync(join(HERE, '../../v8/friend-add/list.module.css'), 'utf8')
-const tsx = readFileSync(join(HERE, '../../v8/friend-add/list.tsx'), 'utf8')
-const GLOBALS = readFileSync(join(HERE, '../globals.css'), 'utf8')
+const css = readFileSync(join(HERE, '../../../../v8/friend-add/list.module.css'), 'utf8')
+const tsx = readFileSync(join(HERE, '../../../../v8/friend-add/list.tsx'), 'utf8')
+const GLOBALS = readFileSync(join(HERE, '../../../globals.css'), 'utf8')
 const token = (name: string) => GLOBALS.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1]?.trim()
 
-describe('友だち追加時の配信の一覧は板 MRhef の数字どおり', () => {
+describe('友だち追加URLの決まりの一覧は板 MRhef の数字どおり', () => {
   it('表の見出し・行の余白は 12/24', () => {
     expect(css).toMatch(/\.table \.headRow\[data-table-layout='columns'\] \{[^}]*padding: var\(--tpl-fa-head-pad\)/s)
     expect(token('--tpl-fa-head-pad')).toBe('12px 24px')

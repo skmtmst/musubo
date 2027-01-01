@@ -1,13 +1,13 @@
 > 文書：friend-add-runs のコード案内｜区分：今の説明｜最終確認：2026-10-20（日本時間）
 
-# 友だち追加時の配信の実行結果（V8）の動き：コードの入口
+# 友だち追加URLの決まりの実行結果（V8）の動き：コードの入口
 
 現役の読み込み先を探す案内です。URL・保存・権限・失敗時の条件は下の動きの説明と要件を読み、ここへ複製しません。
 
 ## URLから本体へ
 
-- `/friend-add-settings/runs/detail` → [app/friend-add-settings/runs/detail/page.tsx](../../app/friend-add-settings/runs/detail/page.tsx)
-- `/friend-add-settings/runs` → [app/friend-add-settings/runs/page.tsx](../../app/friend-add-settings/runs/page.tsx)
+- `/inflow-links/common/runs/detail` → [app/inflow-links/common/runs/detail/page.tsx](../../app/inflow-links/common/runs/detail/page.tsx)
+- `/inflow-links/common/runs` → [app/inflow-links/common/runs/page.tsx](../../app/inflow-links/common/runs/page.tsx)
 
 本体：[detail.tsx](detail.tsx)、[runs.tsx](runs.tsx)
 

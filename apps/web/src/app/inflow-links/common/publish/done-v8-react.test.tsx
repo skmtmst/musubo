@@ -12,7 +12,7 @@ import FriendAddDoneV8 from '@/v8/friend-add-publish/done'
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 
 /*
- * ★V8 友だち追加時の配信の有効化の完了（板 ）の契約。
+ * ★V8 友だち追加URLの決まりの有効化の完了（板 ）の契約。
  * 公開したときの数（設定名・順番・知らせ）をそのまま出し、
  * 3つの行き先（一覧・友だち追加URL・実行結果）を持つ。
  */
@@ -45,7 +45,7 @@ test('完了は板 e0FD1J・設定名・順番・3つの行き先が出る', asy
   expect(host.textContent).toContain('4番目')
   expect(host.textContent).toContain('Slack（接続済み）')
   const links = [...host.querySelectorAll('a')].map((item) => item.getAttribute('href'))
-  expect(links).toContain('/friend-add-settings')
+  expect(links).toContain('/inflow-links/common/rules')
   expect(links).toContain('/inflow-links')
-  expect(links).toContain('/friend-add-settings/runs')
+  expect(links).toContain('/inflow-links/common/runs')
 })

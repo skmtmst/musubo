@@ -27,7 +27,7 @@ const BASE_DEFINITION: FriendAddRuleDefinition = {
   timeWindows: [{ start: '08:00', end: '21:00' }],
 }
 
-describe('IDEA-09 友だち追加時配信の流れ説明', () => {
+describe('IDEA-09 友だち追加URLの決まりの流れ説明', () => {
   it('経路→初回案内→付く属性→次の配信の順で、実設定の値を出す', () => {
     const steps = friendAddFlowSteps({
       friendKind: 'first_time',

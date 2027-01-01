@@ -14,7 +14,7 @@ const fx = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  usePathname: () => '/friend-add-settings',
+  usePathname: () => '/inflow-links/common/rules',
   useSearchParams: () => new URLSearchParams(fx.search),
 }))
 vi.mock('@/v8/friend-add/list', () => ({ default: () => <div data-testid="friend-add-list">一覧</div> }))
@@ -47,7 +47,7 @@ vi.mock('@/lib/api', async (original) => {
   }
 })
 
-import FriendAddSettingsPage from '@/app/friend-add-settings/page'
+import FriendAddSettingsPage from '@/app/inflow-links/common/rules/page'
 import FriendAddEditorV8 from './editor'
 import { EMPTY_DEFINITION } from './editor-model'
 
@@ -91,7 +91,7 @@ afterEach(() => {
   cleanup()
 })
 
-describe('友だち追加時配信エディタの対象切替時の旧データ書き込み防止と対象別ロック保持', () => {
+describe('友だち追加URLの決まりエディタの対象切替時の旧データ書き込み防止と対象別ロック保持', () => {
   it('ルールAの下書き保存中にルールBへ切り替えると読み込み中表示でAの内容を隠し、Aへ戻しても通信完了まで二重保存しない', async () => {
     const holdSaveA = deferred<{ success: boolean; data: { id: string; version: number } }>()
     const holdLoadB = deferred<ReturnType<typeof makeRulePayload>>()

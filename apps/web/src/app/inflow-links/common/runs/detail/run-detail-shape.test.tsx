@@ -2,7 +2,7 @@
 vi.mock('@/lib/staff-role', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/staff-role')>()), useStaffRole: () => 'owner' }))
 /*
  * 全ルート監査 A1（2026-09-25）:
- * `/friend-add-settings/runs/detail?id=friend-add-run-1` が `filter` で
+ * `/inflow-links/common/runs/detail?id=friend-add-run-1` が `filter` で
  * 「画面を表示できませんでした」になっていた。原因は実行詳細の口が
  * 既定の器（`{items,…}`）で返っていたこと。`actionRuns` が無くても
  * 落とさず「実行した処理はありません」と出す。

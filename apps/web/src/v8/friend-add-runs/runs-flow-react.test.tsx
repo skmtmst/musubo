@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /*
- * V8 友だち追加時の配信の実行結果の、読み込み・絞り込み・停止・書き出しの動きの試験。
+ * V8 友だち追加URLの決まりの実行結果の、読み込み・絞り込み・停止・書き出しの動きの試験。
  * - URL の絞り込み（種類・結果・経路・設定・ページ）をそのまま実行結果の口へ渡し、詳細へも引き継ぐ
  * - 札を押すと URL を書き換え、1回だけ読み直す
  * - アカウントを替えたあとに遅れて返った前の応答を出さない
@@ -26,7 +26,7 @@ const url = vi.hoisted(() => {
     set(next: string) {
       search = next.replace(/^\?/, '')
       params = new URLSearchParams(search)
-      window.history.replaceState(null, '', `/friend-add-settings/runs${search ? `?${search}` : ''}`)
+      window.history.replaceState(null, '', `/inflow-links/common/runs${search ? `?${search}` : ''}`)
       listeners.forEach((listener) => listener())
     },
     subscribe(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener) },
@@ -36,7 +36,7 @@ const pageTitle = vi.hoisted(() => vi.fn())
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
-  usePathname: () => '/friend-add-settings/runs',
+  usePathname: () => '/inflow-links/common/runs',
   useSearchParams: () => useSyncExternalStore(url.subscribe, url.get),
 }))
 
@@ -160,8 +160,8 @@ const cardRow = (label: string) => Array.from(host.querySelectorAll('div, li, tr
 describe('実行結果の読み込みと行き先', () => {
   it('題を付け、設定の一覧へ戻る口を置く', async () => {
     await render()
-    expect(pageTitle).toHaveBeenCalledWith('実行結果：友だち追加時の配信')
-    expect(host.querySelector('a[href="/friend-add-settings"]')).not.toBeNull()
+    expect(pageTitle).toHaveBeenCalledWith('実行結果：友だち追加URL')
+    expect(host.querySelector('a[href="/inflow-links/common/rules"]')).not.toBeNull()
   })
 
   it('URL の絞り込みとページをそのまま口へ渡し、詳細へのリンクにも引き継ぐ', async () => {
@@ -175,7 +175,7 @@ describe('実行結果の読み込みと行き先', () => {
     expect(params.get('rule_id')).toBe('rule-shop')
     expect(params.get('cursor')).toBe('c1')
     const detail = new URL(linkByText('見本 141')!.getAttribute('href')!, 'http://localhost')
-    expect(detail.pathname).toBe('/friend-add-settings/runs/detail')
+    expect(detail.pathname).toBe('/inflow-links/common/runs/detail')
     expect(Object.fromEntries(detail.searchParams)).toEqual({
       id: 'run-ok', kind: 'returning', attribution: 'captured', status: 'failed', rule_id: 'rule-shop', pages: 'c1',
     })

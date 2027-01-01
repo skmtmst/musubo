@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const api = vi.hoisted(() => ({ list: vi.fn(), conflicts: vi.fn(), createDraft: vi.fn(async () => ({ success: true, data: { id: 'new-rule', version: 1 } })) }))
 
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/friend-add-settings/new', useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  usePathname: () => '/inflow-links/common/rules/new', useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   useSearchParams: () => new URLSearchParams('step=basic'),
 }))
 vi.mock('@/contexts/account-context', () => ({

@@ -4,7 +4,7 @@ import { ActivityTime } from '@/components/shared/activity-item'
 import { useFeatureAccess } from '@/lib/use-feature-access'
 
 /*
- * 友だち追加時の配信の実行詳細画面。
+ * 友だち追加URLの決まりの実行詳細画面。
  *
  * 型の頭（パンくず・題・説明）→ 線 → 左（失敗の帯・行ったこと）と右の欄（この追加について・トーク・設定）。
  * 白い板が 1100px を切ったら右の欄を左の下へ畳む。
@@ -23,6 +23,7 @@ import ListState from '@/components/shared/list-state'
 import TargetMissing from '@/components/shared/target-missing'
 import { useAccount } from '@/contexts/account-context'
 import { api, type FriendAddRunDetail } from '@/lib/api'
+import { ENTRY_RULES_LIST_CRUMBS } from '@/lib/entry-rule-paths'
 import { useStaffRole } from '@/lib/staff-role'
 import { describeFriendAddFailure } from '@/v8/friend-add/public/failure/index'
 import { MESSAGE_TYPE_LABEL } from '@/v8/friend-add/public/flow/index'
@@ -122,7 +123,7 @@ export default function FriendAddRunDetailV8() {
 }
 
 function FriendAddRunDetailInner() {
-  usePageTitle('友だち追加時配信・実行詳細')
+  usePageTitle('実行の詳細：友だち追加URL')
   const searchParams = useSearchParams()
   const runId = searchParams.get('id') ?? ''
   /* 一覧から受け取った絞り込み・ページ位置を戻り先 URL へ引き継ぐ。 */
@@ -133,10 +134,10 @@ function FriendAddRunDetailInner() {
       if (value) params.set(key, value)
     }
     const query = params.toString()
-    return `/friend-add-settings/runs${query ? `?${query}` : ''}`
+    return `/inflow-links/common/runs${query ? `?${query}` : ''}`
   }, [searchParams])
   /* 一覧へは上の帯のパンくずで戻る。 */
-  usePageCrumbs([{ label: '友だち追加時の配信', href: '/friend-add-settings' }, { label: '実行結果', href: listHref }])
+  usePageCrumbs([...ENTRY_RULES_LIST_CRUMBS, { label: '実行結果', href: listHref }])
   const { selectedAccountId, loading: accountLoading } = useAccount()
   const role = useStaffRole()
   const canManage = useFeatureAccess('friendAdd')
@@ -281,7 +282,7 @@ function FriendAddRunDetailInner() {
   const messageSent = detail.status !== 'suppressed' && !deliveryUnknown && !(detail.status === 'failed' && failedActions.length === 0)
   const runFailed = detail.status === 'failed' || detail.status === 'partial_failed'
   const talkHref = !detail.friend.redacted ? `/chats?friend=${encodeURIComponent(detail.friend.id)}` : null
-  const settingsHref = detail.rule ? `/friend-add-settings?view=edit&id=${encodeURIComponent(detail.rule.id)}` : null
+  const settingsHref = detail.rule ? `/inflow-links/common/rules?view=edit&id=${encodeURIComponent(detail.rule.id)}` : null
 
   const bandTitle = deliveryUnknown ? '送達不明・要確認（自動では送り直しません）' : failedActions.length > 0
     ? `${firstFailed + (messageSent ? 2 : 1)}つ目の処理を完了できませんでした`

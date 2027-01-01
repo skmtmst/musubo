@@ -1,16 +1,16 @@
-> 文書：友だち追加時の配信の実行結果（V8）の動き｜区分：今の説明｜最終確認：2026-10-20（日本時間）
+> 文書：友だち追加URLの決まりの実行結果（V8）の動き｜区分：今の説明｜最終確認：2026-10-20（日本時間）
 
-# 友だち追加時の配信の実行結果（V8）の動き
+# 友だち追加URLの決まりの実行結果（V8）の動き
 
-入口：`app/friend-add-settings/runs/page.tsx`（V8専用で `src/v8/friend-add-runs/runs.tsx`）。
+入口：`app/inflow-links/common/runs/page.tsx`（V8専用で `src/v8/friend-add-runs/runs.tsx`）。
 絵：実行結果 `REIxB`。写し元（動き）：[現役の入口・本体](README.md)・`run-status.ts`・`csv.ts`（import はしない）。
 
 ## 受け付ける URL と指定（今と同じ）
-- `/friend-add-settings/runs`：すべての記録
+- `/inflow-links/common/runs`：すべての記録
 - `?rule_id=<設定のID>`：その設定の記録だけ（「すべての記録へ戻る」を出す）
 - `?kind=first_time|returning`・`?attribution=captured|unavailable`・`?status=pending|completed|failed|suppressed|partial_failed`：絞り込み
 - `?pages=<カーソル>,<カーソル>…`：今のページまでのカーソルの束（詳細から戻ったとき同じページに戻る）
-- 詳細へは `/friend-add-settings/runs/detail?id=<実行のID>` に、上の絞り込みと `pages` をそのまま付けて渡す
+- 詳細へは `/inflow-links/common/runs/detail?id=<実行のID>` に、上の絞り込みと `pages` をそのまま付けて渡す
 
 ## 呼ぶ口（今と同じ）
 - 一覧：`api.friendAddRules.runs(accountId, { limit, cursor, status, kind, attribution, ruleId })`。古い返事は捨てる（後から出した読み込みだけを使う）
@@ -50,11 +50,11 @@
 
 # 実行の詳細（V8）の動き
 
-入口：`app/friend-add-settings/runs/detail/page.tsx`（V8専用で `src/v8/friend-add-runs/detail.tsx`）。
+入口：`app/inflow-links/common/runs/detail/page.tsx`（V8専用で `src/v8/friend-add-runs/detail.tsx`）。
 絵：実行の詳細（失敗あり）`N43uVX`。写し元（動き）：[現役の入口・本体](README.md)（import はしない）。
 
 ## 受け付ける URL と指定（今と同じ）
-- `/friend-add-settings/runs/detail?id=<実行のID>`
+- `/inflow-links/common/runs/detail?id=<実行のID>`
 - `kind`・`status`・`attribution`・`rule_id`・`pages` は「実行結果へ」の戻り先にそのまま付ける（R268）
 
 ## 呼ぶ口（今と同じ）

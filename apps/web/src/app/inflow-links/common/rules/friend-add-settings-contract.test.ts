@@ -30,7 +30,7 @@ vi.mock('next/link', () => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => fx.router,
   useSearchParams: () => fx.params,
-  usePathname: () => '/friend-add-settings',
+  usePathname: () => '/inflow-links/common/rules',
 }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => fx.account }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
@@ -130,12 +130,12 @@ beforeEach(() => {
 
 afterEach(cleanup)
 
-describe('友だち追加時配信の一覧と新規作成の画面配線', () => {
+describe('友だち追加URLの決まりの一覧と新規作成の画面配線', () => {
   it('一覧はAPIから取得し、新規作成（?view=new）と編集リンクを描画する', async () => {
     const { container } = render(React.createElement(FriendAddSettingsPage))
     await screen.findByText('店頭QRの初回案内')
     expect(fx.list).toHaveBeenCalled()
-    expect(container.querySelector('a[href="/friend-add-settings?view=new"]')).not.toBeNull()
+    expect(container.querySelector('a[href="/inflow-links/common/rules?view=new"]')).not.toBeNull()
     expect(container.querySelector('a[href*="rule-shop"]')).not.toBeNull()
     expect(container.textContent).not.toContain('準備中')
   })

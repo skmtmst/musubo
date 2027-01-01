@@ -14,13 +14,13 @@ vi.hoisted(() => {
 import FriendAddSettingsPage from './page'
 
 /*
- * ★V8 友だち追加時の配信の一覧（Pencil ）の契約。
+ * ★V8 友だち追加URLの決まりの一覧（Pencil ）の契約。
  * `<html data-theme="v8">` の下でだけ新しい一覧に切り替わり、
  * 見本が決めた帯・受け皿の守り（消せない・動かせない・止められない確かめ）
  */
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push() {}, replace() {}, prefetch() {} }),
-  usePathname: () => '/friend-add-settings',
+  usePathname: () => '/inflow-links/common/rules',
   useSearchParams: () => new URLSearchParams(),
 }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({
@@ -279,7 +279,7 @@ test('v8 の閲覧のみは作る操作を理由付きで拒否する', async ()
   const create = ([...host.querySelectorAll('button, a')]
     .find((item) => item.textContent?.includes('初回案内を作る')) ?? querySupplementaryPageAction('初回案内を作る'))
   await expectPermissionLocked(create)
-  expect(host.querySelector('a[href="/friend-add-settings?view=new"]')).toBeNull()
+  expect(host.querySelector('a[href="/inflow-links/common/rules?view=new"]')).toBeNull()
 })
 
 test('v8 の閲覧のみは見出しの下に閲覧のみの帯が出る（板 LEwkJ）', async () => {
@@ -299,7 +299,7 @@ test('狭い一覧の作る・フォルダを型へ一回渡し、検索・状�
   await act(async () => root.render(<FriendAddSettingsPage />))
   await eventually(() => expect(host.querySelector('tbody tr')).toBeTruthy())
   const tools=host.querySelector('[data-template-region="toolbar"]')!
-  expect(tools.querySelectorAll('a[href="/friend-add-settings?view=new"]')).toHaveLength(1)
+  expect(tools.querySelectorAll('a[href="/inflow-links/common/rules?view=new"]')).toHaveLength(1)
   expect(tools.querySelectorAll('button[aria-label="フォルダ"]')).toHaveLength(1)
   expect(tools.querySelector('button[aria-label="フォルダで絞り込む"]')).toBeNull()
   expect(tools.querySelector('[data-toolbar-search] input[type="search"]')).toBeTruthy()

@@ -1,7 +1,7 @@
 'use client'
 
 /*
- * ★V8 友だち追加時の配信 作る 完了（有効にした）（Pencil ）。
+ * ★V8 友だち追加URLの決まり 作る 完了（有効にした）（Pencil ）。
  * 有効にしたあとに出る面。読み直しはしない——有効にしたときの設定名・順番・知らせのつながりをそのまま出す。
  * 頭（題・手順の輪・説明）は型の PageHeading、真ん中に完了のカードを1枚。
  */
@@ -47,9 +47,9 @@ export default function FriendAddDoneV8({ ruleId, ruleName, routeNames, priority
             </div>
           </dl>
           <div className={styles.doneActions}>
-            <Button href="/friend-add-settings"><List size={16} aria-hidden="true" />一覧へ戻る</Button>
+            <Button href="/inflow-links/common/rules"><List size={16} aria-hidden="true" />一覧へ戻る</Button>
             <Button href="/inflow-links"><Link2 size={16} aria-hidden="true" />友だち追加URLを見る</Button>
-            <Button href="/friend-add-settings/runs" variant="primary"><Activity size={16} aria-hidden="true" />実行結果を見る</Button>
+            <Button href="/inflow-links/common/runs" variant="primary"><Activity size={16} aria-hidden="true" />実行結果を見る</Button>
           </div>
         </section>
       </div>
