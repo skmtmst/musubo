@@ -16,7 +16,7 @@ export default function MenuItemCard({ item, onOpen }: { item: MenuViewItem; onO
     <Card className="relative">
       <div className={styles.item}>
         <div className={styles.body}>
-          <h2 className={`break-words font-bold leading-6 text-ink ${course ? 'text-lg' : 'text-[15px]'}`}>{item.name}</h2>
+          <h2 className={`break-words [word-break:auto-phrase] font-bold leading-6 text-ink ${course ? 'text-lg' : 'text-[15px]'}`}>{item.name}</h2>
           {item.description?.trim() && <p className={`text-[13px] leading-5 text-liff-sub ${styles.summary}`}>{item.description}</p>}
           <div className={styles.meta}>
             {facts && <p className="text-[13px] leading-5 text-liff-sub">{facts}</p>}
