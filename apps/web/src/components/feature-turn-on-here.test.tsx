@@ -44,7 +44,7 @@ describe('オートメーションがオフの店で画面を開いた時', () =
     await open()
     expect(screen.queryByText('オートメーションの一覧')).toBeNull()
     fireEvent.click(turnOnButton())
-    expect(screen.getByRole('dialog', { name: 'オートメーションがオフになっています' }).textContent).toContain('また動き始めます')
+    expect(screen.getByRole('dialog', { name: 'オートメーションがオフになっています' }).textContent).toContain('また動き始めます。オフの間の分は送られません。')
     expect(f.save).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'オンにする' }))
     await screen.findByText('オートメーションの一覧')

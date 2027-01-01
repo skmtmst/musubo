@@ -22,6 +22,7 @@ import type { NotSentResult } from '../../services/blocked-friend-send-stop.js';
 import { automationPlannedAt, SET_PLANNED_AT } from './automation-send-timing.js';
 import { addMinutes, expireNextDayWait, scheduleAutomationWait } from './automation-wait.js';
 import { featureJobCanRun } from '../../services/feature-enforcement.js';
+import { closeFeatureOffRunStatements } from './automation-feature-off.js';
 import { isOperationCapabilityStopped, listLineAccountsWithTenantStatus } from '@line-crm/db';
 
 const DEFAULT_LEASE_MINUTES = 5;
@@ -445,7 +446,6 @@ export async function processAutomationRun(
 ): Promise<RunStatus | 'busy' | 'not_found'> {
   const now = nowIso(options.now);
   const leaseMinutes = options.leaseMinutes ?? DEFAULT_LEASE_MINUTES;
-  // 機能オフ中はclaimせずqueuedのまま残す。再オンで再開する。
   const ownerRow = await db
     .prepare(`SELECT line_account_id FROM automation_runs WHERE id = ?`)
     .bind(runId)
@@ -465,7 +465,9 @@ export async function processAutomationRun(
     return 'cancelled';
   }
   if (ownerRow?.line_account_id && !await featureJobCanRun(db, { accountId: ownerRow.line_account_id, featureId: 'automations', job: 'automation runs' })) {
-    return 'busy';
+    // オフの間の実行は後から送らない。動いている途中の実行には触れない。
+    await db.batch(closeFeatureOffRunStatements(db, { accountId: ownerRow.line_account_id, runId, now }));
+    return (await getRun(db, runId))?.status === 'skipped_condition' ? 'skipped_condition' : 'busy';
   }
   // 緊急停止 : automation_actions が止まっている統括は claim せず
   // queued のまま残す。停止中の実行は外部へ何も出さない。

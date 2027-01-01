@@ -9,6 +9,7 @@ import type { Env } from '../worker-env.js';
 
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { accountFeatureAvailabilityMap } from '../services/feature-enforcement.js';
+import { closeFeatureOffRunStatements } from '../features/automations/automation-feature-off.js';
 import { restaurantAccessMode } from '../services/tenant-features.js';
 import { getAccountId, loadFeatureVisibility, loadFeatureSettings, PARENT_CHILD_MODE_KEY, SPECIALIZED_CATALOG_KEY, settingIsEnabled, specializedCatalog, isToggleable, effectiveFeatures, offTransitions, buildImpacts, impactFingerprint, OFF_CONFIRM_KEY, OFF_CONFIRM_TTL_MS, OffConfirmation, deleteOffConfirmation, toPublicImpacts, ToggleableFeature, NEN_SPECIALIZED_FEATURES, cleanSidebarOrderStrict, cleanItemOrderStrict, readOffConfirmation, FEATURE_SETTINGS_BUNDLE_KEY } from './feature-settings-definition.js';
 import type { Context } from 'hono';
@@ -548,6 +549,12 @@ export const put__api_settings_features_4 = async (c: Context<Env, "/api/setting
         },
         { sql: versionGuard, params: guardParams },
       ));
+      if (incomingFeatures.automations === true && !current.features.automations) {
+        // オフの間にたまった実行は、オンにする前に同じ batch で閉じる。閉じられなければオンにもならない。
+        statements.push(...closeFeatureOffRunStatements(c.env.DB, {
+          accountId, now: new Date().toISOString(), guard: { sql: versionGuard, params: guardParams },
+        }));
+      }
       // 一括設定の更新は最後に置く。先に置くと後続の判定式が
       // 「新しい版」を見てしまい、同じ前提で揃わなくなる。
       const casIndex = statements.length;

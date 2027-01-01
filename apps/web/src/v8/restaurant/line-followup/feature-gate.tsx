@@ -43,7 +43,7 @@ export function FollowupFeatureLink({href,off,onBlocked,children}:{href:string;o
 export function FollowupFeatureDialog({accountId,request,canManage,lockedReason,onCancel,onOpen}:{accountId:string;request:FollowupFeatureRequest;canManage:boolean;lockedReason?:string;onCancel:()=>void;onOpen:(href:string)=>void}){
  const name=FOLLOWUP_FEATURE_NAMES[request.feature]
  return <FeatureTurnOnDialog accountId={accountId} feature={request.feature} name={name} canManage={canManage} lockedReason={lockedReason} onCancel={onCancel}
-  description={request.href?'オンにすると、ここで作った内容を詳しく直せます（左のメニューにも出ます）。':`来店フォローの一部は${name}を使って送ります。オンにするまで、この送り方では送られません。${request.feature==='automations'?'予約確定と空きの案内は、代わりに決まった案内を送ります。':''}（左のメニューにも出ます）。`}
+  description={`${request.href?'オンにすると、ここで作った内容を詳しく直せます（左のメニューにも出ます）。':`来店フォローの一部は${name}を使って送ります。オンにするまで、この送り方では送られません。${request.feature==='automations'?'予約確定と空きの案内は、代わりに決まった案内を送ります。':''}（左のメニューにも出ます）。`}${request.feature==='automations'?'オフの間の分は送られません。':''}`}
   confirmLabel={request.href?'オンにして開く':'オンにする'} reason={`LINE来店フォローの画面から${name}をオンにしました`}
   onTurnedOn={()=>{onCancel();if(request.href)onOpen(request.href)}}/>
 }

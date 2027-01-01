@@ -27,7 +27,7 @@ const TURN_ON_HERE: Partial<Record<string, { feature: FeatureKey; name: string; 
   automations: {
     feature: 'automations',
     name: 'オートメーション',
-    description: 'オンにすると、この画面が使えるようになり、左のメニューにも出ます。「動かす」にしてあるオートメーションは、また動き始めます。',
+    description: 'オンにすると、この画面が使えるようになり、左のメニューにも出ます。「動かす」にしてあるオートメーションは、また動き始めます。オフの間の分は送られません。',
   },
 }
 

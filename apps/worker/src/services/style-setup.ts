@@ -14,6 +14,7 @@ import { restaurantWorkspaceStatements } from './style-setup-restaurant.js';
 import { insertStyleStarterItems } from './style-starter-insert.js';
 import { logger } from '@line-crm/shared/server';
 import { HqTemplateError } from './hq-templates/tag.js';
+import { closeFeatureOffRunStatements } from '../features/automations/automation-feature-off.js';
 import { applyCatalogStarter, type StarterCatalogRuntime } from './style-starter-catalog-apply.js';
 export {profile,profileAnswers,type StyleProfile} from './style-profile.js';
 import {profile,profileAnswers,hasPendingStyleSelection} from './style-profile.js';
@@ -161,6 +162,8 @@ export async function saveProfile(
       ),
   );
   if (selected && style === 'restaurant') {
+    // 前の形の設定でオフの店は、この初期値でオンに変わる。オフの間の実行は先に閉じて送らない。
+    statements.push(...closeFeatureOffRunStatements(db, { accountId: account, now }));
     // 既存の手動設定は守る。初めて飲食店を選んだ時だけ、サイドバーと同じ初期値を一括保存する。
     statements.push(db.prepare(`INSERT OR IGNORE INTO account_settings
       (id, line_account_id, key, value, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)

@@ -374,6 +374,16 @@ describe('style setup', () => {
     const row = raw.prepare("SELECT value FROM account_settings WHERE line_account_id='a' AND key='feature.settings_bundle_v1'").get() as { value: string };
     expect(JSON.parse(row.value).data.features.automations).toBe(false);
   });
+  test('前の形の設定でオフだった店が飲食店を選んでオンに変わる時、オフの間の実行は送らず閉じる', async () => {
+    raw.exec(`INSERT INTO account_settings(id,line_account_id,key,value) VALUES('legacy','a','feature.automations','false');
+      INSERT INTO automation_definitions(id,line_account_id,name,status) VALUES('d','a','案内','active');
+      INSERT INTO automation_versions(id,automation_id,version_number,status,trigger_type,trigger_config,condition_config,action_config) VALUES('v','d',1,'published','calendar_booked','{}','{}','[]');
+      INSERT INTO automation_runs(id,line_account_id,automation_id,automation_version_id,source_event_id,idempotency_key,status) VALUES('old','a','d','v','e','e','queued')`);
+    expect((await write('', { expectedVersion: 1, style: 'restaurant' })).status).toBe(200);
+    const row = raw.prepare("SELECT value FROM account_settings WHERE line_account_id='a' AND key='feature.settings_bundle_v1'").get() as { value: string };
+    expect(JSON.parse(row.value).data.features.automations).toBe(true);
+    expect(raw.prepare("SELECT status FROM automation_runs WHERE id='old'").get()).toEqual({ status: 'skipped_condition' });
+  });
   test.each(['later', 'manual'])(
     'style %s persists without creating samples or enabling booking',
     async (mode) => {
