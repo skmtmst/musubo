@@ -40,6 +40,9 @@ export function useStyleSetupProgress(accountId: string | null, style: AccountSt
   const pendingReload = useRef(false)
   const cached = useRef<{ scope: string; progress: StyleSetupProgress } | null>(null)
   const needsRefresh = useRef(false)
+  /* 開いた時の読み込みの途中か。途中でタブへ戻った時は、その答えを捨てずに出してから、もう一度読む。 */
+  const firstRead = useRef(false)
+  const readAgain = useRef(false)
   const wasDisabled = useRef(!activeScope)
   const fromStored = useRef(false)
   /* 控えを使うかは開いた時に決める。途中で変わった時の読み直しは下の効果が受け持つ。 */
@@ -63,6 +66,7 @@ export function useStyleSetupProgress(accountId: string | null, style: AccountSt
     forgetTabSnapshot(storedKey(scope))
     if (!enabled || !accountId || !style || pendingReload.current) return
     const currentScope = scope
+    firstRead.current = false
     const at = ++generation.current
     void loadStyleSetupProgress(accountId, style, storeId).then(progress => {
       if (generation.current !== at) return
@@ -88,9 +92,24 @@ export function useStyleSetupProgress(accountId: string | null, style: AccountSt
       setSnapshot(prev => (prev?.scope === currentScope ? prev : { scope: currentScope, progress: unknownStyleSetupProgress(style, '設定を読み込めていません。もう一度読み直してください') }))
     })
   }, [accountId, enabled, storeId, style, scope, remember])
+  const refreshRef = useRef(refresh)
+  refreshRef.current = refresh
+  /** 保存を伴わない読み直し（タブへ戻った）。開いた時の読み込みの途中なら、その答えの後に回す。 */
+  const refreshLater = useCallback(() => {
+    if (firstRead.current && !needsRefresh.current) { readAgain.current = true; return }
+    refresh()
+  }, [refresh])
+  const finishFirstRead = useCallback(() => {
+    firstRead.current = false
+    if (!readAgain.current) return
+    readAgain.current = false
+    refreshRef.current()
+  }, [])
   useEffect(() => {
     let active = true
     const at = ++generation.current
+    firstRead.current = false
+    readAgain.current = false
     if (!activeScope || !accountId || !style) {
       wasDisabled.current = true
       if (enabled && (!accountId || !style)) cached.current = null
@@ -113,6 +132,7 @@ export function useStyleSetupProgress(accountId: string | null, style: AccountSt
     setRevalidation(null)
     setSnapshot(null)
     cached.current = null
+    firstRead.current = true
     void loadStyleSetupProgress(accountId, style, storeId).then(progress => {
       if (active && generation.current === at) {
         needsRefresh.current = false
@@ -120,35 +140,36 @@ export function useStyleSetupProgress(accountId: string | null, style: AccountSt
         cached.current = { scope: activeScope, progress }
         setRevalidation(null)
         setSnapshot(cached.current)
+        finishFirstRead()
       }
     }).catch(() => {
       if (active && generation.current === at) {
         setRevalidation(null)
         setSnapshot({ scope: activeScope, progress: unknownStyleSetupProgress(style, '設定を読み込めていません。もう一度読み直してください') })
+        finishFirstRead()
       }
     })
     return () => { active = false; generation.current += 1 }
-  }, [accountId, style, enabled, activeScope, tick, storeId, cacheScope, remember])
+  }, [accountId, style, enabled, activeScope, tick, storeId, cacheScope, remember, finishFirstRead])
   useEffect(() => {
     if (activeScope && storedMaxAgeMs <= 0 && fromStored.current && snapshot?.scope === activeScope) refresh()
   }, [activeScope, storedMaxAgeMs, snapshot, refresh])
   useEffect(() => {
-    const onStyleOrVisible = (event: Event) => {
-      if (event.type === 'visibilitychange' ? document.visibilityState === 'visible' : (event as CustomEvent<{ accountId: string }>).detail?.accountId === accountId) refresh()
-    }
+    const onStyleSaved = (event: Event) => { if ((event as CustomEvent<{ accountId: string }>).detail?.accountId === accountId) refresh() }
+    const onVisible = () => { if (document.visibilityState === 'visible') refreshLater() }
     const onFeatureSaved = (event: Event) => {
       const detail = (event as CustomEvent<FeatureSettingsUpdate>).detail
       if (detail?.source !== 'account-style' && (!detail?.accountId || detail.accountId === accountId)) refresh()
     }
-    window.addEventListener(ACCOUNT_STYLE_UPDATED, onStyleOrVisible)
+    window.addEventListener(ACCOUNT_STYLE_UPDATED, onStyleSaved)
     window.addEventListener(FEATURE_SETTINGS_UPDATED_EVENT, onFeatureSaved)
-    document.addEventListener('visibilitychange', onStyleOrVisible)
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
-      window.removeEventListener(ACCOUNT_STYLE_UPDATED, onStyleOrVisible)
+      window.removeEventListener(ACCOUNT_STYLE_UPDATED, onStyleSaved)
       window.removeEventListener(FEATURE_SETTINGS_UPDATED_EVENT, onFeatureSaved)
-      document.removeEventListener('visibilitychange', onStyleOrVisible)
+      document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [accountId, refresh])
+  }, [accountId, refresh, refreshLater])
   const showSnapshot = activeScope && !(wasDisabled.current && (needsRefresh.current || pendingReload.current)) && snapshot?.scope === activeScope
   const currentRevalidation = activeScope && revalidation?.scope === activeScope ? revalidation : null
   return {

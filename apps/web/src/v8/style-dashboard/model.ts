@@ -104,6 +104,12 @@ export interface StyleSideCard {
   more?: { label: string; href: string } | null
   /** 「今日の確認」で閉じている時に見出しの下へ出す要約。tone は注意が要る中身があるときだけ。empty は中身が無い（なし・—）時で灰色に出す。 */
   summary?: { text: string; tone?: 'danger' | 'warning'; empty?: boolean }
+  /** 要約を省略せず折り返して全部見せる（閉じていても名前を見落とせない項目）。 */
+  summaryWrap?: boolean
+  /** 読めなかった。カード全体を畳んでも「確認できません」を出す。 */
+  unreadable?: boolean
+  /** 最新を確かめている途中。カード全体を畳んでも「確認中」を出す。 */
+  pending?: boolean
   /** 新着予約の本当の件数。表示する行の数（まだありませんの1行を含む）で数えない。 */
   count?: number
   /** 見出しの右の札（席のキャンセル待ちの人数など）。 */

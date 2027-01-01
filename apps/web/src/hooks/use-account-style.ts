@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ACCOUNT_STYLES } from '@line-crm/shared'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { FEATURE_SETTINGS_UPDATED_EVENT, type FeatureSettingsUpdate } from '@/lib/feature-settings-event'
+import { denyPreviousView, isViewDenied } from '@/lib/previous-view-denied'
 import type { styleApi } from '@/lib/api/helpers/styles'
 
 export const ACCOUNT_STYLE_UPDATED = 'musubo:account-style-updated'
@@ -59,7 +60,10 @@ export function useAccountStyle(accountId: string | null | undefined) {
     void load(accountId).then(data => {
       remember(accountId, data)
       if (active) setSnapshot({ accountId, data, error: null })
-    }, error => { if (active) setSnapshot({ accountId, data: null, error }) })
+    }, error => {
+      if (isViewDenied(error)) denyPreviousView(accountId)
+      if (active) setSnapshot({ accountId, data: null, error })
+    })
     return () => { active = false }
   }, [accountId, tick])
   useEffect(() => {
