@@ -5,10 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 /* 飲食店の「はじめの設定」の数は店ごとの集計。選んでいる店が控えの店と同じと確かめた時だけ前回の数を出す。 */
 const net = vi.hoisted(() => ({ storeContext: vi.fn() }))
-vi.mock('@/lib/restaurant-test-api', async (original) => {
-  const actual = await original<typeof import('@/lib/restaurant-test-api')>()
-  return { ...actual, restaurantTestApi: { ...actual.restaurantTestApi, storeContext: net.storeContext } }
-})
+vi.mock('@/lib/restaurant-selected-store', () => ({ readSelectedRestaurantStore: net.storeContext }))
 
 import { ApiError } from '@/lib/api/transport/errors'
 import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
@@ -36,8 +33,9 @@ it('店を確かめ終わるまで出さず、同じ店と分かったら出す'
   await openedBefore()
   let answer!: (value: unknown) => void
   net.storeContext.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+  net.storeContext.mockClear()
   const view = open(waiting)
-  await act(async () => {})
+  await waitFor(() => expect(net.storeContext).toHaveBeenCalled())
   expect(view.result.current.previous).toBeNull()
   await act(async () => { answer(selected('store-a')) })
   expect(view.result.current.previous).toEqual({ done: 3, total: 9 })
@@ -46,7 +44,9 @@ it('店を確かめ終わるまで出さず、同じ店と分かったら出す'
 it.each([['別の店', async () => selected('store-b')], ['店が未選択', async () => selected(null)], ['店を読めない', async () => { throw new Error('offline') }]] as const)('%s時は出さない', async (_name, answer) => {
   await openedBefore()
   net.storeContext.mockImplementation(answer)
+  net.storeContext.mockClear()
   const view = open(waiting)
+  await waitFor(() => expect(net.storeContext).toHaveBeenCalled())
   await act(async () => {})
   expect(view.result.current.previous).toBeNull()
 })

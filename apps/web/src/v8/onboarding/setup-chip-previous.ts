@@ -5,7 +5,7 @@ import { forgetDeviceSnapshot, readDeviceSnapshot, writeDeviceSnapshot } from '@
 import { FEATURE_SETTINGS_UPDATED_EVENT, type FeatureSettingsUpdate } from '@/lib/feature-settings-event'
 import { isViewDenied, usePreviousViewDenied } from '@/lib/previous-view-denied'
 import { readPreviousViewOwner } from '@/lib/previous-view-owner'
-import { restaurantTestApi } from '@/lib/restaurant-test-api'
+import { readSelectedRestaurantStore } from '@/lib/restaurant-selected-store'
 
 /*
  * 札「はじめの設定 N/M」の前回の数（この端末に12時間）。
@@ -18,10 +18,10 @@ export type PreviousSetupCount = { done: number; total: number }
 /** storeId は飲食だけ。店の無い業種は null。 */
 type StoredCount = PreviousSetupCount & { storeId: string | null }
 
-/** サーバーで選んでいる店。店が無い・読めない時は null。 */
+/** サーバーで選んでいる店。店が無い・読めない時は null。札はどの画面にも出るので、飲食の大きな口は読み込まない。 */
 async function readSelectedStore(accountId: string): Promise<string | null> {
   try {
-    const response = await restaurantTestApi.storeContext(accountId)
+    const response = await readSelectedRestaurantStore(accountId)
     return response.success ? response.data.selectedStore?.id ?? null : null
   } catch { return null }
 }
