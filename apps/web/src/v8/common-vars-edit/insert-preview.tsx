@@ -1,5 +1,6 @@
 'use client'
 
+import { commonVarCustomerText } from '@line-crm/shared'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
 import { LinePreviewInsertBlank, LinePreviewInserted } from '@/components/shared/line-preview-inserted'
 import MusuboMark from '@/components/shared/musubo-mark'
@@ -17,12 +18,10 @@ const EXAMPLES: Record<string, { name: string; value: string }> = {
   datetime: { name: '受付の締切', value: '2026-09-16T10:00' },
   boolean: { name: '駐車場の有無', value: 'true' },
 }
-/** 送る側は入れた文字をそのまま差し込む。見た目から想像しにくい種別だけ、届く形を添える。 */
+/** 見た目から想像しにくい種別だけ、届く形を添える。 */
 const DELIVERED_AS: Record<string, string> = {
   image: '文章の中では、画像ではなく、URLの文字が届きます。',
   date: 'この文字のまま届きます。',
-  datetime: 'この文字のまま届きます。',
-  boolean: 'この文字のまま届きます。',
 }
 /** 長い文・URLは、文の途中に挟まず次の行に出す。 */
 const onOwnLine = (type: string, value: string) => ['long_text', 'url', 'image'].includes(type) || value.includes('\n')
@@ -32,10 +31,13 @@ export default function CommonVarInsertPreview({ accountName, caption, name, typ
   accountName: string; caption?: string; name: string; type: string; typeLabel: string; value: string
 }) {
   const shownName = name.trim()
-  const filled = value.trim() !== ''
+  const filled = value !== ''
+  const blankOnly = filled && value.trim() === ''
+  const shown = commonVarCustomerText(type, value)
   const example = EXAMPLES[type] ?? EXAMPLES.text
+  const exampleText = commonVarCustomerText(type, example.value)
   const title = shownName || <LinePreviewInsertBlank>共通情報名</LinePreviewInsertBlank>
-  const body = filled ? <LinePreviewInserted>{value}</LinePreviewInserted> : <LinePreviewInsertBlank>中身</LinePreviewInsertBlank>
+  const body = filled ? <LinePreviewInserted>{shown}</LinePreviewInserted> : <LinePreviewInsertBlank>中身</LinePreviewInsertBlank>
   return <div className={styles.preview}>
     <LinePreview caption={caption} accountName={accountName} note="差し込んだときの見え方です。名前と中身を入れると、ここが変わります。">
       <LinePreviewMessage accountName={accountName} avatar={<MusuboMark />} time="10:00">
@@ -46,10 +48,13 @@ export default function CommonVarInsertPreview({ accountName, caption, name, typ
     </LinePreview>
     <p className={styles.note} data-common-var-preview-note>
       {filled
-        ? `緑の所が、共通情報${shownName ? `「${shownName}」` : ''}（${typeLabel}）に置き換わった所です。ほかの文は例です。${DELIVERED_AS[type] ?? ''}`
+        ? `緑の所が、共通情報${shownName ? `「${shownName}」` : ''}（${typeLabel}）に置き換わった所です。ほかの文は例です。${blankOnly ? '中身が空白だけなので、文字は何も見えません。' : DELIVERED_AS[type] ?? ''}`
         : shownName
-          ? `中身を入れると、点線の所に出ます（例：${example.value}）。${COMMON_VAR_VALUE_REQUIRED.has(type) ? '' : '空のまま使うと、ここには何も出ません。'}`
-          : `例：共通情報名に「${example.name}」、中身に「${example.value}」と入れると、点線の所がその文字に変わります。`}
+          ? `中身を入れると、点線の所に出ます（例：${exampleText}）。${COMMON_VAR_VALUE_REQUIRED.has(type) ? '' : '空のまま使うと、ここには何も出ません。'}`
+          : `例：共通情報名に「${example.name}」、中身に「${exampleText}」と入れると、点線の所がその文字に変わります。`}
+    </p>
+    <p className={styles.note} data-common-var-preview-scope>
+      入れた中身を文章に入れた例です。Googleから取り込んだ営業時間、使える期間や代わりの値、下書き・停止中、予約済みの配信は反映していないので、実際に届く文と違うことがあります。
     </p>
   </div>
 }

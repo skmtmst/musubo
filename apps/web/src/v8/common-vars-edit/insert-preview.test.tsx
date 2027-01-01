@@ -24,6 +24,7 @@ vi.mock('@/lib/api', async original => {
 })
 import NewCommonVar from './new'
 import EditCommonVar from './edit'
+import CommonVarInsertPreview from './insert-preview'
 
 const bubble = () => document.querySelector('[data-line-preview-part="message"] [class*="bubbleText"]')!
 const inserted = () => [...document.querySelectorAll('[data-line-preview-part="inserted"]')].map(node => node.textContent)
@@ -86,8 +87,27 @@ it('編集でも直している途中の名前と中身を出し、送る時と�
     version: 1, usages: [], history: [], usageCount: 0, usagePage: { total: 0, shown: 0 },
   } })
   render(<EditCommonVar />)
-  await waitFor(() => expect(inserted()).toEqual(['true']))
-  expect(note()).toContain('この文字のまま届きます')
+  await waitFor(() => expect(inserted()).toEqual(['はい']))
+  expect(note()).not.toContain('この文字のまま')
   input('cv-name', '専用駐車場')
-  expect(bubble().textContent).toContain('専用駐車場は true です。')
+  expect(bubble().textContent).toContain('専用駐車場は はい です。')
+})
+
+it('日時は日本語の日時で見せ、形の違う古い値はその文字のまま見せる', () => {
+  const show = (value: string) => { cleanup(); render(<CommonVarInsertPreview accountName="見本の店" name="締切" type="datetime" typeLabel="日時" value={value} />); return inserted() }
+  expect(show('2026-09-16T10:00')).toEqual(['2026年9月16日 10:00'])
+  expect(show('来週')).toEqual(['来週'])
+})
+
+it('空白だけの中身は、送る時と同じく空白のまま入ると伝える', () => {
+  render(<NewCommonVar />)
+  input('cv-name', '定休日'); input('cv-value', '  ')
+  expect(blanks()).toEqual([])
+  expect(inserted()).toEqual(['  '])
+  expect(note()).toContain('空白だけ')
+})
+
+it('見本は入れた値の例で、実際に届く値とは違う場合があると伝える', () => {
+  render(<NewCommonVar />)
+  expect(document.querySelector('[data-common-var-preview-scope]')!.textContent).toMatch(/Google.*使える期間.*予約済み/)
 })
