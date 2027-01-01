@@ -65,7 +65,7 @@ import type { HqTemplateFolder,TemplateKind } from '@line-crm/shared'
 import { Archive, Bookmark, Check, CircleDashed, Copy, FileText, Inbox, Link, Pencil, Plus, Send, Sparkles, Trash2, Users } from 'lucide-react';
 import { useContext,useMemo,useRef,useState,type ReactNode } from 'react'
 import storeStyles from '../templates/list.module.css'
-import { AttributeTabs,OtherTabPanel,assignmentMethods,cleanupTagCount,cleanupTagIds,matchesTagFilters,unusedTagCount,useAttributeTab,type TagUsageFilter } from './attribute-tabs'
+import { AttributeTabs,assignmentMethods,cleanupTagCount,cleanupTagIds,matchesTagFilters,unusedTagCount,useAttributeTab,type TagUsageFilter } from './attribute-tabs'
 import attributeStyles from './attribute-tabs.module.css'
 import { distributedAccountsLine,hqMessageTypeLabel,templateSubLine } from './list-row'
 import { sentLabel,stateOf,sumOrNull } from './store-list-stats'
@@ -570,9 +570,6 @@ export default function HqStoreList(props: HqStoreListProps) {
     <Pagination page={current} pageCount={pageCount} onPageChange={setPage} range={{ total: filtered.length, first: (current - 1) * pageSize + 1, last: Math.min(current * pageSize, filtered.length) }} />
   )
 
-  if (type === 'tag' && attribute.tab !== 'tags') {
-    return <SaveErrorScope errors={saveErrors}><OtherTabPanel tab={attribute.tab} title={words.title} description={words.description} onSelect={(key) => { attribute.select(key); setPage(1) }} /></SaveErrorScope>
-  }
 
   return (
     <SaveErrorScope errors={saveErrors}><ListPage
