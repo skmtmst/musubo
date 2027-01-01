@@ -131,12 +131,15 @@ export async function processBroadcastSend(
   if (storedSegment) await assertAnalyticsAudiencesUsable(db, storedSegment, broadcast.line_account_id ?? null);
   if (storedDeliveryLimit(broadcast)) {
     const fixed=await db.prepare('SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=? LIMIT 1').bind(broadcast.id).first();
-    if(fixed)return broadcast;
+    if(fixed){
+      await db.prepare("UPDATE broadcasts SET batch_offset=0,segment_conditions=COALESCE(segment_conditions,?) WHERE id=? AND status='sending' AND stopped_at IS NULL AND lock_version=? AND batch_offset=-1 AND batch_lock_at IS NULL").bind(broadcastTargetConditions(broadcast)??JSON.stringify({operator:'AND',rules:[{type:'is_following',value:true}]}),broadcast.id,broadcast.lock_version??1).run();
+      return (await getBroadcastById(db,broadcastId))!;
+    }
     const plan = await limitedDeliveryPlan(db, broadcast);
     if (listInterpolations(combinedMessageContent(storedParts)).includes('name')) await assertLimitedAudienceNames(db, plan!.query);
     await prepareBroadcastCommonVarSnapshot(db, broadcast, combinedMessageContent(storedParts));
     await freezeLimitedAudience(db, broadcast, Math.min(plan!.recipientCount, delivery?.recipientLimitCount ?? plan!.recipientCount));
-    if(await holdUnavailableBroadcastCondition(db,broadcast,{ignoreFixed:true}))return (await getBroadcastById(db,broadcastId))!;
+    if(await holdUnavailableBroadcastCondition(db,broadcast,{ignoreFixed:true,expectedOffset:0}))return (await getBroadcastById(db,broadcastId))!;
     return (await getBroadcastById(db, broadcastId))!;
   }
   const commonVarSnapshot = await prepareBroadcastCommonVarSnapshot(db, broadcast, combinedMessageContent(storedParts));
@@ -744,7 +747,7 @@ export async function processScheduledBroadcasts(
       }
       // 重複実行を防ぐため、scheduled から sending への変更で実行権を取る。
       const lockResult = await db
-        .prepare(`UPDATE broadcasts SET status = 'sending' WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`)
+        .prepare(`UPDATE broadcasts SET status = 'sending', batch_offset = -1, batch_lock_at = NULL WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`)
         .bind(broadcast.id, ...broadcastDefinitionGuardArgs(broadcast))
         .run();
       if (!lockResult.meta.changes || lockResult.meta.changes === 0) continue;
@@ -1043,7 +1046,7 @@ async function processQueuedBroadcastBatches(
       messageParts: finalParts,
       common_var_snapshot: commonVarSnapshot ? JSON.stringify(commonVarSnapshot) : null,
     };
-    const result = await processMultiAccountDedupBroadcast(db, broadcastForDedup, undefined, {beforeSend:async()=>!await holdUnavailableBroadcastCondition(db,broadcast)});
+    const result = await processMultiAccountDedupBroadcast(db, broadcastForDedup, undefined, {beforeSend:async()=>!await holdUnavailableBroadcastCondition(db,broadcast,{expectedOffset:-1})});
     if (!result.complete) {
       // 時間バジェットに達して途中で yield した。status='sending' のまま batch_offset を
       // -1(ロック) → 0 に戻し、次の cron tick が getQueuedBroadcasts で拾って続きを送る。
@@ -1113,7 +1116,7 @@ async function processQueuedBroadcastBatches(
     return;
   }
   // 前の実行が外部呼出しの途中で失われた行は、送達不明として残す。
-  if (!hasAudience && await holdUnavailableBroadcastCondition(db,broadcast,{ignoreFixed:true})) return;
+  if (!hasAudience && await holdUnavailableBroadcastCondition(db,broadcast,{ignoreFixed:true,expectedOffset:-1})) return;
   await db.prepare(`UPDATE broadcast_send_claims SET state='unknown',error_code='interrupted_dispatch'
     WHERE broadcast_id=? AND state='claimed' AND dispatched_at IS NOT NULL
       AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND lock_version=? AND batch_offset=-1 AND stopped_at IS NULL)`).bind(broadcast.id,broadcast.id,lockVersion).run();

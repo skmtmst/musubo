@@ -554,13 +554,13 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
   // 一意に確定する (rollback 時の status 復元に使用)。
   let claimedStatus: 'draft' | 'scheduled' | null = null;
   const draftClaim = await c.env.DB.prepare(
-    `UPDATE broadcasts SET status = 'sending', message_options_json = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'draft' ${BROADCAST_DEFINITION_GUARD_SQL}`
+    `UPDATE broadcasts SET status = 'sending', batch_offset = -1, batch_lock_at = NULL, message_options_json = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'draft' ${BROADCAST_DEFINITION_GUARD_SQL}`
   ).bind(confirmedOptions ?? existing.message_options_json ?? null, id, ...broadcastDefinitionGuardArgs(existing)).run();
   if (draftClaim.meta.changes) {
     claimedStatus = 'draft';
   } else {
     const schedClaim = await c.env.DB.prepare(
-      `UPDATE broadcasts SET status = 'sending', message_options_json = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`
+      `UPDATE broadcasts SET status = 'sending', batch_offset = -1, batch_lock_at = NULL, message_options_json = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`
     ).bind(confirmedOptions ?? existing.message_options_json ?? null, id, ...broadcastDefinitionGuardArgs(existing)).run();
     if (schedClaim.meta.changes) {
       claimedStatus = 'scheduled';

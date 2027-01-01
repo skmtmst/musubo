@@ -38,7 +38,8 @@ export async function broadcastConditionIssue(db:D1Database,b:Broadcast):Promise
  return null;
 }
 /** 固定済みの宛先は条件から選び直さず、送達台帳を正本にして続ける。 */
-export async function holdUnavailableBroadcastCondition(db:D1Database,b:Broadcast,options?:{ignoreFixed?:boolean}):Promise<boolean>{
+export async function holdUnavailableBroadcastCondition(db:D1Database,b:Broadcast,options?:{ignoreFixed?:boolean;expectedOffset?:number}):Promise<boolean>{
+ const expectedOffset=options?.expectedOffset??Number((b as Broadcast & {batch_offset?:number}).batch_offset??0);
  let label:string|null;
  try{
   if(b.target_type!=='multi-account-dedup'&&!options?.ignoreFixed){
@@ -51,13 +52,16 @@ export async function holdUnavailableBroadcastCondition(db:D1Database,b:Broadcas
  }catch(error){
   if(error instanceof UnreadableCondition)label='絞り込み条件';
   else{
-   if(options?.ignoreFixed)await db.prepare(`DELETE FROM broadcast_send_claims WHERE broadcast_id=? AND dispatched_at IS NULL AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=? AND (c.dispatched_at IS NOT NULL OR c.state IN ('sent','unknown'))) AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND lock_version=?)` ).bind(b.id,b.id,b.id,b.lock_version??1).run();
+   if(options?.ignoreFixed)await db.prepare(`DELETE FROM broadcast_send_claims WHERE broadcast_id=? AND dispatched_at IS NULL AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=? AND (c.dispatched_at IS NOT NULL OR c.state IN ('sent','unknown'))) AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND lock_version=? AND status=? AND batch_offset=?)` ).bind(b.id,b.id,b.id,b.lock_version??1,b.status,expectedOffset).run();
    // 読み取りの一時障害は送達済みを消さず、必ずロックを外して次回へ回す。
    const marker=broadcastTargetConditions(b)??JSON.stringify({operator:'AND',rules:b.target_tag_id?[{type:'tag_exists',value:b.target_tag_id}]:[{type:'is_following',value:true}]});
-   const release=db.prepare(`UPDATE broadcasts SET batch_lock_at=NULL,batch_offset=CASE WHEN batch_offset<0 THEN 0 ELSE batch_offset END,segment_conditions=CASE WHEN target_type IN ('tag','all') THEN ? WHEN segment_conditions IS NULL AND EXISTS(SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=broadcasts.id) THEN ? ELSE segment_conditions END,
-    status=CASE WHEN status='sending' AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=broadcasts.id)
-      THEN CASE WHEN scheduled_at IS NOT NULL THEN 'scheduled' WHEN segment_conditions IS NOT NULL OR account_ids IS NOT NULL THEN 'sending' ELSE 'draft' END ELSE status END
-    WHERE id=? AND lock_version=? AND stopped_at IS NULL`).bind(marker,marker,b.id,b.lock_version??1);
+   const nextStatus=`CASE WHEN status='sending' AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=broadcasts.id)
+    THEN CASE WHEN scheduled_at IS NOT NULL THEN 'scheduled' WHEN segment_conditions IS NOT NULL OR account_ids IS NOT NULL THEN 'sending' ELSE 'draft' END ELSE status END`;
+   // キューの印は送信中に残す時だけ。予約/下書きに残すとinlineとqueueが別々に送れる。
+   const release=db.prepare(`UPDATE broadcasts SET batch_lock_at=NULL,batch_offset=CASE WHEN batch_offset<0 THEN 0 ELSE batch_offset END,
+    segment_conditions=CASE WHEN target_type IN ('tag','all') THEN CASE WHEN (${nextStatus})='sending' THEN ? ELSE NULL END
+      WHEN segment_conditions IS NULL AND EXISTS(SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=broadcasts.id) THEN ? ELSE segment_conditions END,
+    status=${nextStatus} WHERE id=? AND lock_version=? AND stopped_at IS NULL AND status=? AND batch_offset=?`).bind(marker,marker,b.id,b.lock_version??1,b.status,expectedOffset);
    if(b.status==='sending'&&!b.scheduled_at&&!b.segment_conditions&&!b.account_ids){
     // 下書きへの復帰と案内を同じトランザクションにし、通知だけが欠ける道を作らない。
     await db.batch([release,db.prepare(`INSERT INTO notifications(id,event_type,title,body,channel,category,line_account_id,metadata,created_at)
@@ -71,8 +75,8 @@ export async function holdUnavailableBroadcastCondition(db:D1Database,b:Broadcas
  const reason=label==='絞り込み条件'?'絞り込み条件を読み取れないので送っていません。条件を選び直してください':`条件に使っている${label}が見つからないので送っていません。条件を選び直してください`;
  const dispatched=`EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=broadcasts.id AND (c.dispatched_at IS NOT NULL OR c.state IN ('sent','unknown'))) OR EXISTS(SELECT 1 FROM broadcast_ab_live_recipients a WHERE a.broadcast_id=broadcasts.id AND a.state IN ('sent','unknown'))`;
  const [result]=await db.batch([
-  db.prepare(`UPDATE broadcasts SET stopped_at=CASE WHEN ${dispatched} THEN ? ELSE NULL END,scheduled_at=NULL,batch_lock_at=NULL,batch_offset=CASE WHEN batch_offset<0 THEN 0 ELSE batch_offset END,status=CASE WHEN ${dispatched} THEN status ELSE 'draft' END WHERE id=? AND lock_version=?`).bind(jstNow(),b.id,b.lock_version??1),
-  db.prepare(`DELETE FROM broadcast_send_claims WHERE broadcast_id=? AND dispatched_at IS NULL AND state='claimed' AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=? AND (c.dispatched_at IS NOT NULL OR c.state IN ('sent','unknown'))) AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND status='draft' AND lock_version=?)`).bind(b.id,b.id,b.id,b.lock_version??1),
+  db.prepare(`UPDATE broadcasts SET stopped_at=CASE WHEN ${dispatched} THEN ? ELSE NULL END,scheduled_at=NULL,batch_lock_at=NULL,batch_offset=CASE WHEN batch_offset<0 THEN 0 ELSE batch_offset END,segment_conditions=CASE WHEN target_type IN ('tag','all') AND NOT (${dispatched}) THEN NULL ELSE segment_conditions END,status=CASE WHEN ${dispatched} THEN status ELSE 'draft' END WHERE id=? AND lock_version=? AND status=? AND batch_offset=?`).bind(jstNow(),b.id,b.lock_version??1,b.status,expectedOffset),
+  db.prepare(`DELETE FROM broadcast_send_claims WHERE broadcast_id=? AND dispatched_at IS NULL AND state='claimed' AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=? AND (c.dispatched_at IS NOT NULL OR c.state IN ('sent','unknown'))) AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND status='draft' AND lock_version=?) AND changes()=1`).bind(b.id,b.id,b.id,b.lock_version??1),
  ]);
  if(result.meta.changes)await createNotification(db,{eventType:'broadcast.condition_missing',title:`「${b.title}」の配信を停止しました`,body:reason,channel:'dashboard',category:'error',lineAccountId:b.line_account_id,metadata:JSON.stringify({broadcastId:b.id,url:`/broadcasts/detail?id=${encodeURIComponent(b.id)}`})});
  return true;
