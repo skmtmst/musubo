@@ -2,7 +2,8 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react'
 import type {RestaurantFloor} from '@line-crm/shared'
-import RestaurantFloorEditor,{initialFloorViewport} from './restaurant-floor-editor'
+import RestaurantFloorEditor from './restaurant-floor-editor'
+import {DEFAULT_FLOOR_FRAME,floorFocusView,wholeFloorFocus} from './restaurant-floor-viewport'
 const api=vi.hoisted(()=>({floors:vi.fn(),saveFloor:vi.fn(),createFloor:vi.fn(),deleteFloor:vi.fn(),reorderFloors:vi.fn()}))
 const tableApi=vi.hoisted(()=>({createTable:vi.fn(),deleteTable:vi.fn()}))
 vi.mock('next/navigation',()=>({useRouter:()=>({push:vi.fn()})}))
@@ -160,11 +161,12 @@ it('カウンター1名の椅子は設定した側だけに表示する',async()
 })
 
 it('卓を読める正方形の範囲へ寄せ、外形の太い枠を描かない',async()=>{
- const view=initialFloorViewport(floor as RestaurantFloor)
- expect(view.size).toBe(480)
- const wide=initialFloorViewport({...floor,width:1500,height:900,tables:[floor.tables[0],{...floor.tables[0],id:'far',x:1200,y:700}]} as RestaurantFloor)
+ const whole=(target:unknown)=>floorFocusView(wholeFloorFocus(target as RestaurantFloor),100,DEFAULT_FLOOR_FRAME)
+ const view=whole(floor)
+ expect(view.width).toBe(480);expect(view.height).toBe(480)
+ const wide=whole({...floor,width:1500,height:900,tables:[floor.tables[0],{...floor.tables[0],id:'far',x:1200,y:700}]})
  expect(wide.x).toBeLessThanOrEqual(16)
- expect(wide.x+wide.size).toBeGreaterThanOrEqual(1200+floor.tables[0].width)
+ expect(wide.x+wide.width).toBeGreaterThanOrEqual(1200+floor.tables[0].width)
  render(<RestaurantFloorEditor {...props} canEdit={false}/>)
  const map=await screen.findByRole('group',{name:'1階の座席表'})
  const [, ,width,height]=(map.getAttribute('viewBox')??'').split(' ').map(Number)
