@@ -466,8 +466,8 @@ export async function processAutomationRun(
   }
   if (ownerRow?.line_account_id && !await featureJobCanRun(db, { accountId: ownerRow.line_account_id, featureId: 'automations', job: 'automation runs' })) {
     // オフの間の実行は後から送らない。動いている途中の実行には触れない。
-    await db.batch(closeFeatureOffRunStatements(db, { accountId: ownerRow.line_account_id, runId, now }));
-    return (await getRun(db, runId))?.status === 'skipped_condition' ? 'skipped_condition' : 'busy';
+    const [, closed] = await db.batch(closeFeatureOffRunStatements(db, { accountId: ownerRow.line_account_id, runId, now }));
+    return closed?.meta?.changes === 1 ? 'skipped_condition' : 'busy';
   }
   // 緊急停止 : automation_actions が止まっている統括は claim せず
   // queued のまま残す。停止中の実行は外部へ何も出さない。
