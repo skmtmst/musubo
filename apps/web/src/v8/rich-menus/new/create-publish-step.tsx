@@ -184,7 +184,7 @@ export function renderHqPublishStep({ areaActionSummary, goToStep, group, host, 
 
         <Card variant="form" gap="normal">
           <SectionHeader title="配ったときの扱い" help="配った先に同じ名前のリッチメニューがあるときの扱いです。公開中のメニューは上書きしません。" helpLabel="配ったときの扱いの説明" />
-          <RadioCardGroup legend="配ったときの扱い" className="grid grid-cols-2 gap-3">
+          <RadioCardGroup legend="配ったときの扱い" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <RadioCard
               name="hq-duplicate"
               value="overwrite"
@@ -366,7 +366,7 @@ export function renderPublishStep({ editingPublished = false, accountId, aggrega
         {/* いつ公開するか */}
         <Card variant="form" gap="normal">
           <SectionHeader title="いつ公開するか" actions={!host && group ? <RichMenuSchedules key={`${accountId}:${group.id}`} groupId={group.id} canOperate={canOperate && !aggregateOnly} restoreMenus={restoreMenus} /> : undefined} />
-          <SaveErrorField names={["timing","mode","publishPlan.mode","endEnabled","timingIsScheduled","publishPlan"]}><RadioCardGroup legend="いつ公開するか" className="grid grid-cols-2 gap-3">
+          <SaveErrorField names={["timing","mode","publishPlan.mode","endEnabled","timingIsScheduled","publishPlan"]}><RadioCardGroup legend="いつ公開するか" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <RadioCard
               name="timing"
               value="now"

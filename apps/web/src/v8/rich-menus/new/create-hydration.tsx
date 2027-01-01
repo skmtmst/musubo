@@ -8,7 +8,6 @@ type SegmentCondition
 } from '@/lib/segment-condition'
 import type { Dispatch,SetStateAction } from 'react'
 import { parseStoredCondition,projectAreaForDraft } from './create-draft'
-import { V8_LAYOUT_KEYS } from './create-options'
 import { type Group,type Page } from './create-types'
 
 type HydrateMenuDraftContext = {
@@ -57,7 +56,7 @@ export function hydrateMenuDraft({ host, setActivePageId, setAudience, setBaseli
       const area = g.pages[0].areas[i]
       return area.boundsX === Math.round(bounds.x) && area.boundsY === Math.round(bounds.y) && area.boundsWidth === Math.round(bounds.w) && area.boundsHeight === Math.round(bounds.h)
     }))
-    setTemplateKey(matchedLayout?.key ?? V8_LAYOUT_KEYS[g.size][0])
+    setTemplateKey(matchedLayout?.key ?? '')
     setPages(g.pages)
     // 保存→読み直しで、いま見ているページを飛ばさない。消えたページだけ既定へ戻す。
     setActivePageId((prev) =>

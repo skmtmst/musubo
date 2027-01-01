@@ -68,6 +68,7 @@ import TargetMissing from '@/components/shared/target-missing'
 import VersionCompare from '@/components/shared/version-compare'
 import { usePageTitle } from '@/components/shell/page-chrome'
 import { CreatePage } from '@/components/templates'
+import { RelayoutConfirm, lostButtonNames, relayoutAreas } from './create-relayout'
 import { TabCountConfirm } from './create-tab-count-confirm'
 import { Steps } from '@/components/templates/steps'
 import { useAccount } from '@/contexts/account-context'
@@ -132,7 +133,7 @@ function stepFromParam(key: string | null): StepKey | null {
 export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { editGroupId?: string; host?: RichMenuCreateHost; initialStep?: string } = {}) {
   const router = useListNavigationRouter()
   const saveErrors = useSaveFormErrors()
-  usePageTitle(host ? 'リッチメニュー' : 'リッチメニューを作る')
+  usePageTitle(host ? 'リッチメニュー' : editGroupId ? 'リッチメニューを編集' : 'リッチメニューを作る')
   /*
    * 統括のひな形（host）：手順の間は画面の中に持ち、最後に一度だけ保存する（店はこれまでどおり手順ごとに下書きを保存）。
    * 統括の画面で持てない欄（登録メディア・計測リンク・トークを開いたとき・出す相手の条件・公開の確かめ）は出さない。
@@ -199,6 +200,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   const [checksLoading, setChecksLoading] = useState(false)
   const [checksError, setChecksError] = useState(false)
   const [validating, setValidating] = useState(false)
+  const [pendingLayout, setPendingLayout] = useState<(typeof TEMPLATES)[number] | null>(null)
   const [discardOpen, setDiscardOpen] = useState(false)
   const [discardBusy, setDiscardBusy] = useState(false)
   const [discardError, setDiscardError] = useState('')
@@ -757,6 +759,23 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   /** ①の切替タブの数（0＝なし・1＝2つ・2＝3つ）を変える。消えるタブに設定があれば確かめの窓を出す。 */
   function requestTabCount(next: number) { return requestMenuTabCount({ applyTabCount, group, pageHasSettings, pages, pendingImages, removePageBlockers, setPendingTabCount, tabCount }, next) }
   function applyTabCount(next: number) { return applyMenuTabCount({ activePageId, group, host, pages, removePageBlockers, setActivePageId, setPages, setPendingImages, setPendingTabCount, setSelectedAreaId, setTabCount, setTabNames, templateKey }, next) }
+  /** 面の分け方。作った後は、いまのボタンの動きを引き継いで区切りだけを変える。 */
+  function applyLayout(layout: (typeof TEMPLATES)[number]) {
+    setPendingLayout(null)
+    const page = pages[0]
+    if (!page) return
+    const areas = relayoutAreas(page.areas, layout)
+    setTemplateKey(layout.key)
+    updatePage(page.id, { areas })
+    setSelectedAreaId(areas[0]?.id ?? null)
+  }
+  function changeLayout(key: string) {
+    if (!group) { setTemplateKey(key); return }
+    const layout = TEMPLATES.find((item) => item.key === key)
+    if (!layout || layout.size !== group.size || pages.length !== 1) return
+    if (lostButtonNames(pages[0].areas, layout).length > 0) { setPendingLayout(layout); return }
+    applyLayout(layout)
+  }
   /* ---------- 画像 ---------- */
 
   async function uploadPageImage(pageId: string, file: File) {
@@ -1137,7 +1156,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
 
   /* ---------- 派生値 ---------- */
 
-  const locked = group !== null // 形（大きさ・面・タブ数）は create 後は変えられない
+  const locked = group !== null // 大きさは作った後に変えられない
   const template = TEMPLATES.find((t) => t.key === templateKey) ?? TEMPLATES[0]
   const shownLayouts = (Object.prototype.hasOwnProperty.call(V8_LAYOUT_KEYS, size) ? V8_LAYOUT_KEYS[size] : [])
     .map((key) => TEMPLATES.find((t) => t.key === key))
@@ -1354,7 +1373,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     <CreatePage step={stepIndex} dirty={false} saveDirty={dirty} readOnly={!host && !canOperate} boardId={
         host ? (step === 'shape' ? 'gobhu' : step === 'buttons' ? 'egdGx' : step === 'audience' ? 'K0gu1' : 'gQabc')
           : step === 'shape' ? 'JeINq' : step === 'buttons' ? 'Z0uO6' : step === 'audience' ? 'OxEMM' : 'F4gELj'
-      } headingSize="large" title={<>リッチメニューを作る</>} help={<>{headNote}{conditionHelp ? <p>{conditionHelp}</p> : null}</>} notice={conflict ? (
+      } headingSize="large" title={<>{editGroupId ? 'リッチメニューを編集' : 'リッチメニューを作る'}</>} help={<>{headNote}{conditionHelp ? <p>{conditionHelp}</p> : null}</>} notice={conflict ? (
           /* 板 ：帯は頭の説明の下に横いっぱい（右の列の上まで）。見た目は共通部品（save-conflict）。比べる窓はこの画面の要約の比べ（VersionCompare）。 */
           <div className={styles.conflictSlot}>
             <SaveConflictBand reloadVariant="primary"
@@ -1366,7 +1385,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
               onReload={acceptLatestAndContinue}
             />
           </div>
-        ) : null} noticeSpacing="band" identity={undefined} steps={<Steps label="リッチメニューを作る手順" steps={stepperSteps} currentKey={step} readOnly={!host && !canOperate} summaries={{ shape: `${name}・${tabCount}タブ`, buttons: `${pages.reduce((total, page) => total + page.areas.length, 0)}個のボタン`, audience: describeMenuAudience(audience, Boolean(host)) }} />}  preview={(inDialog) => renderRail(inDialog)} previewCompactWhenNarrow footerActions={
+        ) : null} noticeSpacing="band" identity={undefined} steps={<Steps label="リッチメニューを作る手順" steps={stepperSteps} currentKey={step} readOnly={!host && !canOperate} summaries={{ shape: `${name}・${tabCount > 0 ? `切替タブ ${tabCount}つ` : '切替タブなし'}`, buttons: `${pages.reduce((total, page) => total + page.areas.length, 0)}個のボタン`, audience: describeMenuAudience(audience, Boolean(host)) }} />}  preview={(inDialog) => renderRail(inDialog)} previewCompactWhenNarrow footerActions={
           !host && !canOperate ? <Button href="/rich-menus">一覧へ戻る</Button> : host ? (
             <HqRichMenuFooterActions host={{ ...host, busy: host.busy || hostSavingMode !== null, savingMode: hostSavingMode ?? host.savingMode, onCancel: () => guarded(host.onCancel) }} publishStep={step === 'publish'} busy={busy} cropPending={Boolean(imageCrop.open)} saving={saving && hostSavingMode === null} sizeKnown={publishSizeKnown}
               nextText={step === 'publish' ? '' : nextLabel(step)} onSave={(distribute) => void hostSave(distribute)} onNext={() => void goNext()} />
@@ -1457,6 +1476,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
         onSelect={handlePickedMedia}
       />}
 
+      <RelayoutConfirm layout={pendingLayout} areas={pages[0]?.areas ?? []} onApply={applyLayout} onCancel={() => setPendingLayout(null)} />
       <TabCountConfirm next={pendingTabCount} group={group} pages={pages} tabCount={tabCount} tabNameAt={tabNameAt} removePageBlockers={removePageBlockers} onApply={applyTabCount} onCancel={() => setPendingTabCount(null)} />
 
       <Dialog open={imageGuideOpen} title="画像の作り方" cancelLabel="閉じる" onCancel={() => setImageGuideOpen(false)}>
@@ -1517,7 +1537,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   )
 
   /* ======== 手順①：形と画像 ======== */
-  function renderShape() { return renderShapeStep({ accountId, busy, canOperate, chatBarText, defaultTabName, fields, folderId, folders, group, host, locked, name, pages, renderSingleImage, renderTabCrop: () => renderTabCropPanel({ busy, crop: imageCrop, cropError: cropPendingError, guidesFor: cropGuidesFor, size: group?.size ?? size, tabLabel: (index) => `タブ${index + 1}「${group ? pages[index]?.name ?? '' : tabNameAt(index)}」` }), renderTabImageSlot, requestTabCount, setChatBarText, setFolderId, setFolders, setName, setSize, setTabNames, setTemplateKey, shownLayouts, size, tabCount, tabNames, templateKey, updatePage }) }
+  function renderShape() { return renderShapeStep({ accountId, busy, canOperate, chatBarText, defaultTabName, fields, folderId, folders, group, host, locked, name, pages, renderSingleImage, renderTabCrop: () => renderTabCropPanel({ busy, crop: imageCrop, cropError: cropPendingError, guidesFor: cropGuidesFor, size: group?.size ?? size, tabLabel: (index) => `タブ${index + 1}「${group ? pages[index]?.name ?? '' : tabNameAt(index)}」` }), renderTabImageSlot, requestTabCount, setChatBarText, setFolderId, setFolders, setName, setSize, setTabNames, setTemplateKey: changeLayout, shownLayouts, size, tabCount, tabNames, templateKey, updatePage }) }
 
   /** ①の画像の枠（タブの順）に入っている画像。未作成の間は選んだもの、作成後はページの画像。 */
   function slotImage(index: number): { src: string; name: string; dims: { w: number; h: number } | null; kb: number | null; removable: boolean } | null { return getSlotImage({ accountId, group, host, imageVersion, pages, pendingImages }, index) }
