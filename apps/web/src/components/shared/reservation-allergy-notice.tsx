@@ -116,14 +116,14 @@ export function resolveRowAllergyNotice(
   })
 }
 
-function renderSources(sources: readonly AllergyNoticeSource[], shortLabels: boolean, stacked: boolean) {
+function renderSources(sources: readonly AllergyNoticeSource[], shortLabels: boolean, stacked: boolean, singleLine = false) {
   if (sources.length === 0) return null
   return (
-    <div className={stacked ? styles.sourcesStack : styles.sourcesRow}>
+    <div className={stacked ? styles.sourcesStack : styles.sourcesRow} data-single-line={singleLine || undefined}>
       {sources.map((src) => (
         <span key={src.source} className={styles.sourceItem}>
           <Chip tone="neutral">{shortLabels ? src.shortLabel : src.longLabel}</Chip>
-          {` ${src.text}`}
+          {singleLine ? <>{' '}<TruncatedText value={src.text} /></> : ` ${src.text}`}
         </span>
       ))}
     </div>
@@ -155,11 +155,12 @@ export function ReservationAllergyTodayList({
 export default function ReservationAllergyNotice({
   notice,
   variant,
-  truncateHeadline = false,
+  singleLine = false,
 }: {
   notice: RestaurantReservationAllergyNotice
   variant: 'today' | 'list' | 'detail' | 'detail-value'
-  truncateHeadline?: boolean
+  /** 表の列の中では、長い自由入力で行を高くしない。1行で省き、全文は吹き出しと予約の詳細で見せる。 */
+  singleLine?: boolean
 }) {
   const joinedItems = notice.combinedValues.join('・')
   const overlapBadge = notice.hasCourseOverlap ? (
@@ -211,13 +212,13 @@ export default function ReservationAllergyNotice({
     if (notice.kind === 'danger') {
       return (
         <div className={styles.block} data-allergy-notice="list" data-kind={notice.kind}>
-          <div className={styles.headlineRow}>
+          <div className={styles.headlineRow} data-single-line={singleLine || undefined}>
             <span className={styles.dangerText}>
-              {truncateHeadline ? <TruncatedText value={joinedItems} /> : joinedItems}
+              {singleLine ? <TruncatedText value={joinedItems} /> : joinedItems}
             </span>
             {overlapBadge}
           </div>
-          {renderSources(notice.sources, true, false)}
+          {renderSources(notice.sources, true, false, singleLine)}
           {notice.unreadableText ? <span className={styles.cautionText}>{notice.unreadableText}</span> : null}
         </div>
       )
@@ -229,7 +230,9 @@ export default function ReservationAllergyNotice({
             <span className={styles.normalText}>なし</span>
             {overlapBadge}
           </div>
-          <span className={styles.cautionText}>{notice.friendCautionText}</span>
+          <span className={styles.cautionText} data-single-line={singleLine || undefined}>
+            {singleLine ? <TruncatedText value={notice.friendCautionText ?? ''} /> : notice.friendCautionText}
+          </span>
         </div>
       )
     }
