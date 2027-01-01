@@ -502,7 +502,6 @@ function SeatReserveForStore({ token, initialPrefetch, accountName, offerClosed 
   // 仮押さえの送信中は選び直させない（表示は B・確定は A の食い違いを作らない）。
   function pickGuests(n: number) {
     if (!store || busy || n === guestCount || !Number.isInteger(n) || n < 1 || n > 100) return;
-    dateTouched.current = false;
     setGuestCount(n);
     setWaitlistOpen(false);
     setReferrals([]);setReferralLoaded(false);

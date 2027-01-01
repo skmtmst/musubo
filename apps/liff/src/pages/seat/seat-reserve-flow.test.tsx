@@ -492,3 +492,25 @@ it('満席を隠した応答では満席を出さず、貸切を満席と呼ば�
  vi.mocked(seat.availability).mockImplementation(async(_s,date,guestCount)=>({success:true,data:{storeId:'st',date,guestCount,slots:slots(date).map(s=>s.available?s:{...s,unavailableReason:'private_event' as const}),cancelDeadlineMinutesBefore:120,cutoffMinutesBefore:60}}));
  open();await screen.findByRole('radio',{name:'19:00 空きあり'});expect(screen.queryByRole('radio',{name:/19:30/})).toBeNull();expect(screen.queryByText(/は満席です/)).toBeNull();expect(screen.queryByRole('button',{name:/空いたら知らせ/})).toBeNull();
 });
+
+it.each(['手動で選んだ日', 'リンクで指定した日'] as const)('%sは人数変更で満席になっても勝手に別の日へ移さない', async kind => {
+  const wanted = '2026-10-08';
+  vi.mocked(seat.availability).mockImplementation(async (_store, date, guestCount) => ({
+    success: true,
+    data: {storeId:'st',date,guestCount,slots:slots(date).map(slot => date === wanted && guestCount !== 2 ? {...slot,available:false,remainingTables:0} : slot),cancelDeadlineMinutesBefore:120,cutoffMinutesBefore:60},
+  }));
+  if (kind === 'リンクで指定した日') {
+    open(`/restaurant/reserve/tok?date=${wanted}`);
+    await screen.findByText('人数を選ぶと、空いている日が出ます');
+  } else {
+    open();
+    const days = await screen.findByRole('radiogroup', {name:'日にち'});
+    fireEvent.click(within(days).getByRole('radio', {name:/10月8日/}));
+    await screen.findByRole('radio', {name:'19:00 空きあり'});
+  }
+  fireEvent.click(screen.getByRole('button', {name:'人数を増やす'}));
+  await screen.findByText(/10月8日.*は満席です/);
+  const days = screen.getByRole('radiogroup', {name:'日にち'});
+  expect(within(days).getByRole('radio', {name:/10月8日/}).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('button',{name:'この時刻で進む'}).hasAttribute('disabled')).toBe(true);
+});
