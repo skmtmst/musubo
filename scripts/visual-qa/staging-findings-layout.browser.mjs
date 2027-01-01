@@ -51,6 +51,20 @@ try {
    if (['/events', '/automations'].includes(path)) {
     assert.ok(measurement.tools.length >= 4)
     assert.ok(Math.max(...measurement.tools) - Math.min(...measurement.tools) <= 4, JSON.stringify(results.at(-1)))
+    for (const filtered of [false, true]) {
+     if (filtered) {
+      await page.getByRole('button', { name: /^よく使う絞り込み/ }).click()
+      await page.getByRole('menuitem', { name: path === '/events' ? '満席のイベントだけ' : /^動いている/ }).click()
+     }
+     for (const label of path === '/events' ? ['開催日順', '名前順'] : ['更新順', '回数順', '名前順']) {
+      await page.getByLabel('並び順', { exact: true }).click()
+      await page.getByRole('button', { name: label, exact: true }).click()
+      await page.waitForTimeout(200)
+      const tops = await page.locator('[data-list-toolbar] button,[data-list-toolbar] input,[data-list-toolbar] select').evaluateAll(nodes => nodes.filter(e => e.getBoundingClientRect().width > 0).map(e => e.getBoundingClientRect().top))
+      results.push({ width, path, filtered, sort: label, tops })
+      assert.ok(Math.max(...tops) - Math.min(...tops) <= 4, JSON.stringify(results.at(-1)))
+     }
+    }
    }
    if (path === '/emergency') {
     assert.ok(measurement.cells.some(c => c.text.includes('日前')))
