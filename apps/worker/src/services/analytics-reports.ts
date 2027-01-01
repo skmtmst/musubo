@@ -31,11 +31,13 @@ import {
 } from '@line-crm/db';
 
 
+import { MUSUBO_FROM_NAME } from './mail-from-name.js';
+import { sendFromMusubo, type MusuboSenderEnv } from './musubo-sender.js';
 import { sendXServerMail } from './xserver-mail.js';
 import { featureJobCanRun } from './feature-enforcement.js';
 import { zonedWallTime } from './zoned-time.js';
 
-type AnalyticsReportEnv = {
+type AnalyticsReportEnv = MusuboSenderEnv & {
   DB: D1Database;
   ADMIN_ORIGIN?: string;
   CONTACT_EMAIL?: string;
@@ -639,9 +641,12 @@ async function deliver(
     const emails = new Set(schedule.recipients.flatMap((recipient) => recipient.kind === 'email' && recipient.email
       ? [recipient.email] : recipient.staffId && staff.get(recipient.staffId)?.email ? [staff.get(recipient.staffId)!.email!] : []));
     for (const email of emails) {
-      await log.attempt('email', email, () => sendXServerMail(env, {
-        to: email, from: env.CONTACT_EMAIL || env.XSERVER_MAIL_USER || '', subject: schedule.name, body: text,
-      }));
+      await log.attempt('email', email, async () => {
+        if (await sendFromMusubo(env, { to: email, subject: schedule.name, body: text, fromName: MUSUBO_FROM_NAME })) return;
+        await sendXServerMail(env, {
+          to: email, from: env.CONTACT_EMAIL || env.XSERVER_MAIL_USER || '', subject: schedule.name, body: text, fromName: MUSUBO_FROM_NAME,
+        });
+      });
     }
   }
   if (schedule.channels.includes('line')) {
