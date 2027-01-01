@@ -25,7 +25,7 @@ import { formatListDateTime, formatListDay } from '@/lib/format'
 import { useStaffRole } from '@/lib/staff-role'
 import { visitStampsApi } from '@/lib/visit-stamps-api'
 import { historyRows } from '@/v8/visit-stamps/public/friend-stamps/index'
-import { readFriendStamps, type FriendStamps, type StampCardView } from './stamps-read'
+import { readFriendStamps, type FriendStamps, type StampCardView, type UsableReward } from './stamps-read'
 import styles from './detail.module.css'
 
 const [ROWS] = PAGE_SIZES as [number]
@@ -53,18 +53,31 @@ function CardSection({ card, onRetry }: { card: StampCardView; onRetry: () => vo
       <SectionHeader inset="content" title={card.name} note={<span className={styles.stampBadges}>
         {card.tier ? <StatusBadge size="compact" tone="info">{card.tier}</StatusBadge> : null}
         {badge ? <StatusBadge size="compact" tone={badge[0]}>{badge[1]}</StatusBadge> : null}
+        {card.state === 'leftover' ? <StatusBadge size="compact" tone="neutral">前のカード</StatusBadge> : null}
         {card.stopped ? <StatusBadge size="compact" tone="neutral">停止中</StatusBadge> : null}
       </span>} />
       {card.state === 'error' ? <ListState kind="error" density="compact" title="このカードの数を読み込めませんでした" error={card.error} onRetry={onRetry} />
         : card.state === 'unopened' ? <ListState kind="empty" title="この店では、まだこのカードを使っていません" description="前の店のカードやほかの店でためた数は、お客さまがカードを開いた時か、次に押した時に入ります。" />
-          : <CardNumbers card={card} />}
+          : card.state === 'leftover' ? <LeftoverNumbers card={card} /> : <CardNumbers card={card} />}
     </section>
+  )
+}
+
+const usableDetail = (rewards: readonly UsableReward[]) => { const text = rewards.map((reward) => reward.text).join('、'); return <span title={text}>{text}</span> }
+
+/** 前の店のカードは押せないので、たまった数と次の特典は出さない。 */
+function LeftoverNumbers({ card }: { card: Extract<StampCardView, { state: 'leftover' }> }) {
+  return (
+    <KpiBand>
+      <KpiCard presentation="band" icon={<Gift size={16} aria-hidden="true" />} title="使える特典" value={card.usable.length} unit="件" detail={usableDetail(card.usable)} />
+      <KpiCard presentation="band" icon={<CalendarClock size={16} aria-hidden="true" />} title="期限" value={null} {...(card.expiresAt ? { valueText: formatListDay(card.expiresAt) } : { primaryText: '期限なし' })} unit=""
+        detail={card.expiryDiffers ? 'いちばん早い特典の期限です' : card.expiresAt ? 'この日を過ぎると使えません' : '期限は決まっていません'} />
+    </KpiBand>
   )
 }
 
 function CardNumbers({ card }: { card: Extract<StampCardView, { state: 'ready' }> }) {
   const live = card.status === 'active' || card.status === 'full'
-  const usable = card.usable.map((reward) => reward.text).join('、')
   return (
     <KpiBand>
       <KpiCard presentation="band" icon={<Stamp size={16} aria-hidden="true" />} title="たまった数" value={card.count} valueText={card.slots ? `${card.count} / ${card.slots}` : undefined} valueTextWithUnit unit="個"
@@ -72,7 +85,7 @@ function CardNumbers({ card }: { card: Extract<StampCardView, { state: 'ready' }
       <KpiCard presentation="band" icon={<Flag size={16} aria-hidden="true" />} title="次の特典まで" value={card.next?.remain ?? null} unit="個" detailLayout="single"
         detail={card.next?.text ?? (card.status === 'full' ? '次から新しいカードです' : live ? '次の特典はありません' : 'このカードは使えません')} />
       <KpiCard presentation="band" icon={<Gift size={16} aria-hidden="true" />} title="使える特典" value={card.settling ? null : card.usable.length} unit="件"
-        detail={card.settling ? '押した数を反映しています' : usable ? <span title={usable}>{usable}</span> : '使える特典はありません'} />
+        detail={card.settling ? '押した数を反映しています' : card.usable.length ? usableDetail(card.usable) : '使える特典はありません'} />
       <KpiCard presentation="band" icon={<CalendarClock size={16} aria-hidden="true" />} title="期限" value={null} {...(card.expiresAt ? { valueText: formatListDay(card.expiresAt) } : { primaryText: '期限なし' })} unit=""
         detail={card.status === 'expired' ? '期限が切れています' : card.expiresAt ? 'この日を過ぎると使えません' : '期限は決まっていません'} />
     </KpiBand>
@@ -130,7 +143,7 @@ export default function StampsTab({ friendId, accountId }: { friendId: string; a
   return (
     <div className={styles.pane}>
       <SectionHeader inset="content" title="今のカード" actions={<Button href={`/visit-stamps?friend=${encodeURIComponent(friendId)}`}>来店スタンプで開く</Button>}
-        help={stamps.status === 'ready' && stamps.data.shared ? '共通カードは、ほかの店でためた数も合わせて出します。共通カードに替える前の店のカードに残った特典は、ここに出ないことがあります。' : undefined} helpLabel="今のカードの説明" />
+        help={stamps.status === 'ready' && stamps.data.shared ? '共通カードは、ほかの店でためた数も合わせて出します。共通カードに替える前の店のカードは、使える特典が残っている間だけ出します。' : undefined} helpLabel="今のカードの説明" />
       {stamps.status === 'loading' ? <DelayedSkeleton loading skeleton={<ListSkeleton rows={2} columns={4} />} />
         : stamps.status === 'error' ? <ListState kind="error" title="スタンプカードを読み込めませんでした" error={stamps.error} onRetry={retryCards} />
           : never ? <ListState kind="empty" title="まだスタンプはありません" description="来店してスタンプを押すと、ここにたまった数と使える特典が出ます。" />

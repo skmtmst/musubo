@@ -5,7 +5,7 @@ import {withLegacyRefunds} from '../services/visit-stamp-legacy-refunds.js';
 import {requireStampPublication,STAMP_NEXT_TIER_NOT_READY,requireStampClient,stampClientCompatible,STAMP_MILESTONE_CONTRACT} from '../services/visit-stamp-api-contract.js';
 import {latestStampCard,rawStampCard,readStampCardState,stampProgramCards} from '../services/visit-stamp-definition-read.js';
 import {groupCardWithin,refuseGroupCardEdit,refuseGroupStores,replacedByGroupCard,stampCardViewAt} from '../services/visit-stamp-group-read.js';
-import {hasLeftoverRewards} from '../services/visit-stamp-group-leftover.js';
+import {hasLeftoverRewards,leftoverStampCards} from '../services/visit-stamp-group-leftover.js';
 import {stampPlacesAt} from '../services/visit-stamp-group-places.js';
 import {prepareGroupStamp} from '../services/visit-stamp-group-transfer.js';
 import {requireHqMediaAuthority} from '../services/hq-media-authority.js';
@@ -358,6 +358,10 @@ visitStamps.get('/api/visit-stamps/cards/:id/issues',async c=>{
  const a=await account(c,c.req.query('accountId')),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));
  const friend=stampId(c.req.query('friendId'));await stampFriend(db,c.req.param('id'),friend,a);
  return c.json({success:true,data:await stampIssueHistory(db,c.req.param('id'),friend,a,c.req.query('cursor'))});
+});
+visitStamps.get('/api/visit-stamps/leftover-rewards',async c=>{
+ const a=await account(c,c.req.query('accountId'));
+ return c.json({success:true,data:await leftoverStampCards(dbFor(c.env),tenant(c),stampId(c.req.query('friendId')),a)});
 });
 visitStamps.get('/api/liff/visit-stamps/cards/:id/operations/:operationId',async c=>{
  const x=await customer(c);return c.json({success:true,data:await stampOwnedOperation(x.db,c.req.param('id'),x.friendId,x.a,c.req.param('operationId'))});

@@ -4,10 +4,11 @@
  * - 店だけのカード：current（今の種類）→ wallet（残り・特典・期限）。どちらも読むだけ。
  * - 共通カードを使う店：current と wallet は、開いた時に店のカードの数を移して書き込む。
  *   そのため、発行したカードを並べるだけの issues から組み立てる。
+ *   前の店のカードは一覧に出ないので、残った特典だけを返す leftovers から足す。
  * 数はサーバーの値をそのまま使い、読めないものを0個にしない。
  */
 import { VISIT_STAMP_TIER_LABELS } from '@line-crm/shared'
-import type { VisitStampCard, VisitStampCurrentTier, VisitStampIssuedCard, VisitStampReward, VisitStampRewardGroup, VisitStampWallet } from '@line-crm/shared'
+import type { VisitStampCard, VisitStampCurrentTier, VisitStampIssuedCard, VisitStampLeftoverCard, VisitStampReward, VisitStampRewardGroup, VisitStampWallet } from '@line-crm/shared'
 import { visitStampMilestoneApi, visitStampsApi } from '@/lib/visit-stamps-api'
 import { loadAllPreviousCards } from '@/v8/visit-stamps/public/friend-stamps/index'
 
@@ -17,6 +18,8 @@ export type StampCardView = Head & (
   | { state: 'error'; error: unknown }
   /** 共通カードを、この店でまだ開いていない。ほかの店や前のカードの数があり得るので、0個とは言わない。 */
   | { state: 'unopened' }
+  /** 共通カードに替える前の店のカード。押せず、残った特典だけを使える。 */
+  | { state: 'leftover'; usable: UsableReward[]; expiresAt: string | null; expiryDiffers: boolean }
   | {
     state: 'ready'; count: number; slots: number | null; ordinal: number | null; expiresAt: string | null
     status: 'active' | 'full' | 'expired' | 'revoked'
@@ -144,19 +147,37 @@ async function readIssuedCards(cardId: string, accountId: string, friendId: stri
 
 async function readSharedProgram(chain: VisitStampCard[], accountId: string, friendId: string): Promise<StampCardView[]> {
   const [root] = chain as [VisitStampCard]
-  const replaced = !root.shared
   try {
     const issued = await readIssuedCards(root.id, accountId, friendId)
-    if (!issued) return root.active && !replaced ? [{ ...headOf(root), state: 'unopened' }] : []
+    if (!issued) return root.active ? [{ ...headOf(root), state: 'unopened' }] : []
     // 新しい順に届く。使えるカードのうち、いちばん新しい1枚が今のカード。
     const now = issued.find((card) => card.status === 'open' || card.status === 'full') ?? issued[0]
-    if (!now) return root.active && !replaced ? [unused(root)] : []
+    if (!now) return root.active ? [unused(root)] : []
     const definition = chain.find((card) => card.id === now.cardId) ?? root
-    const view = milestoneView({ ...headOf(definition), key: root.id, stopped: !root.active }, { ...now, id: now.issuedCardId }, issued.filter((card) => card !== now), 0)
-    // 共通カードに替える前のカードは、残った特典を使うためだけに残る。
-    return replaced && !(view.state === 'ready' && view.usable.length) ? [] : [view]
+    return [milestoneView({ ...headOf(definition), key: root.id, stopped: !root.active }, { ...now, id: now.issuedCardId }, issued.filter((card) => card !== now), 0)]
   } catch (error) {
     return [{ ...headOf(root), state: 'error', error }]
+  }
+}
+
+/** 前の店のカードごとに1つへまとめる。期限が違う時は、いちばん早い日を出す。 */
+function leftoverViews(items: readonly VisitStampLeftoverCard[]): StampCardView[] {
+  return [...new Set(items.map((item) => item.issued.cardId))].map((cardId) => {
+    const same = items.filter((item) => item.issued.cardId === cardId), [first] = same as [VisitStampLeftoverCard]
+    const expiries = [...new Set(same.map((item) => item.issued.expiresAt))]
+    return {
+      key: `leftover:${cardId}`, name: first.name, tier: first.tier ? VISIT_STAMP_TIER_LABELS[first.tier] : null, stopped: false, state: 'leftover',
+      usable: same.flatMap(({ issued }) => usableIn(issued.rewardGroups, issued.issuedCardId, same.length > 1 ? `${issued.ordinal}枚目：` : '')),
+      expiresAt: expiries.filter((at) => at !== null).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null, expiryDiffers: expiries.length > 1,
+    }
+  })
+}
+
+async function readLeftovers(accountId: string, friendId: string): Promise<StampCardView[]> {
+  try {
+    return leftoverViews((await visitStampMilestoneApi.leftovers(accountId, friendId)).data)
+  } catch (error) {
+    return [{ key: 'leftover', name: '前の店のカード', tier: null, stopped: false, state: 'error', error }]
   }
 }
 
@@ -166,6 +187,8 @@ export async function readFriendStamps(accountId: string, friendId: string): Pro
   if (!Array.isArray(list.data)) throw new Error('カードを読み取れませんでした')
   const cards = list.data.filter((card) => card.accountIds.includes(accountId))
   const shared = Boolean(group.data) || cards.some((card) => card.shared)
-  const views = await Promise.all(programs(cards).map((chain) => (shared ? readSharedProgram(chain, accountId, friendId) : readOwnProgram(chain, accountId, friendId, cards))))
+  const views = await Promise.all(shared
+    ? [...programs(cards.filter((card) => card.shared)).map((chain) => readSharedProgram(chain, accountId, friendId)), readLeftovers(accountId, friendId)]
+    : programs(cards).map((chain) => readOwnProgram(chain, accountId, friendId, cards)))
   return { shared, cards: views.flat() }
 }

@@ -49,6 +49,8 @@ export const visitStampsApi={
 
 /** 案Aの口。前のカードは20枚ずつ、配分は100件ずつ。続きは nextCursor が null になるまで。 */
 export const visitStampMilestoneApi={
+ /** 共通カードに替えた店で、前の店のカードに残った使える特典。読むだけで数は移さない。 */
+ leftovers:(accountId:string,friendId:string)=>milestoneGet<import('@line-crm/shared').VisitStampLeftoverCard[]>(`/leftover-rewards?${new URLSearchParams({accountId,friendId})}`),
  issues:(id:string,accountId:string,friendId:string,cursor?:string|null)=>milestoneGet<import('@line-crm/shared').VisitStampIssuedCardPage>(`${card(id)}/issues?${new URLSearchParams({accountId,friendId,...(cursor?{cursor}:{})})}`),
  wallet:(id:string,accountId:string,friendId:string)=>milestoneGet<{wallet:VisitStampWallet;entries:VisitStampEntry[]}>(`${card(id)}/wallet?${new URLSearchParams({accountId,friendId})}`),
  operation:(id:string,accountId:string,friendId:string,operationId:string)=>milestoneGet<import('@line-crm/shared').VisitStampOperationStatus>(`${card(id)}/operations/${encodeURIComponent(operationId)}?${new URLSearchParams({accountId,friendId})}`),

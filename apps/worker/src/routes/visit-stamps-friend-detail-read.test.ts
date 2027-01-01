@@ -4,7 +4,7 @@ import type { VisitStampCardInput, VisitStampSettings } from '@line-crm/shared';
 import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
 import { saveGroupCard } from '../services/visit-stamp-group.js';
 import { prepareGroupStamp } from '../services/visit-stamp-group-transfer.js';
-import { grantStamps, saveStampCard, stampWallet } from '../services/visit-stamps.js';
+import { grantStamps, offerStampReward, saveStampCard, setStampPin, stampWallet, useStampReward } from '../services/visit-stamps.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import type { Env } from '../worker-env.js';
 import { groupVisitStamps } from './hq-visit-stamps.js';
@@ -18,9 +18,9 @@ const settings: VisitStampSettings = { mode: 'visit', amountUnit: 1000, maxPerVi
   multipliers: [], rankMultipliers: [], stampInterval: { mode: 'none' }, rewards: [{ id: 'five', name: '5個の特典', stamps: 5 }, { id: 'goal', name: 'ゴール', stamps: 10 }] };
 let f: SqliteD1, n = 0;
 
-async function get(path: string) {
+async function get(path: string, tenantId = 'a') {
   const app = new Hono<Env>();
-  app.use('*', async (c, next) => { c.set('staff', { id: 'hq', name: 'x', role: 'admin', tenantId: 'a', readOnly: false } as AuthenticatedStaff); return next(); });
+  app.use('*', async (c, next) => { c.set('staff', { id: 'hq', name: 'x', role: 'admin', tenantId, readOnly: false } as AuthenticatedStaff); return next(); });
   app.route('/', visitStamps); app.route('/', groupVisitStamps);
   const response = await app.request(`https://localhost/api/visit-stamps${path}`, { headers: { 'X-Visit-Stamp-Contract': 'milestone-v1' } }, { DB: f.db, VISIT_STAMP_MILESTONE_ENABLED: 'true' } as unknown as Env['Bindings']);
   return { status: response.status, body: await response.json() as { data: any } };
@@ -37,8 +37,8 @@ async function unchanged<T>(read: () => Promise<T>): Promise<T> {
 }
 const storeCard = async (over: Partial<VisitStampCardInput> = {}) =>
   (await saveStampCard(f.db, 'a', { name: '本館のカード', active: true, accountIds: ['main'], expectedVersion: 0, settings, rewardRule: 'milestone', ...over } as VisitStampCardInput)).id;
-const group = (accounts: string[]) => saveGroupCard(f.db, 'a', { name: 'グループ', settings, active: true, expectedVersion: 0,
-  policy: { minAmountUnit: 500, maxAmountUnit: 2000, allowVisitMode: true, allowStoreRewards: true, maxStampsPerVisit: 10 }, stores: accounts.map(accountId => ({ accountId, transferMode: 'move' as const })) });
+const group = (accounts: string[], transferMode: 'move' | 'zero' = 'move') => saveGroupCard(f.db, 'a', { name: 'グループ', settings, active: true, expectedVersion: 0,
+  policy: { minAmountUnit: 500, maxAmountUnit: 2000, allowVisitMode: true, allowStoreRewards: true, maxStampsPerVisit: 10 }, stores: accounts.map(accountId => ({ accountId, transferMode })) });
 const push = (cardId: string, friendId: string, accountId: string, count: number) =>
   grantStamps(f.db, { cardId, friendId, accountId, count, reason: '店員の押印', actorId: 'hq', requestId: `r${++n}`, kind: 'manual' });
 const who = (friendId: string, accountId = 'main') => `accountId=${accountId}&friendId=${friendId}`;
@@ -114,6 +114,97 @@ describe('共通カードを使う店', () => {
       expect(now.rewardGroups).toEqual(wallet.rewardGroups);
       // 履歴は、この店で押した分だけ。
       expect((await get(`/entries?${who('m1')}&page=1&pageSize=10`)).body.data).toMatchObject({ total: 1, items: [{ delta: 8 }] });
+    });
+  });
+});
+
+describe('前の店のカードに残った特典', () => {
+  const leftovers = async (friendId: string, accountId = 'main', tenantId = 'a') => get(`/leftover-rewards?${who(friendId, accountId)}`, tenantId);
+  const usable = (body: { data: any }) => body.data.flatMap((item: any) => item.issued.rewardGroups.filter((g: any) => g.status === 'available' || g.status === 'selected').map((g: any) => `${item.name}:${item.issued.ordinal}:${g.rewards[0].name}`));
+  async function use(cardId: string, rewardId: string, issuedCardId: string) {
+    const offer = await offerStampReward(f.db, cardId, 'm1', 'main', rewardId, `left-${rewardId}`, issuedCardId);
+    await useStampReward(f.db, offer.id, 'm1', 'main', 'hq', '1234');
+  }
+  beforeEach(() => setStampPin(f.db, 'main', 'hq', '1234'));
+
+  it('12個から移した人の2特典を返し、使うたびに減って、使い終わると空になる。読んでも何も書かない', async () => {
+    const old = await storeCard();
+    await push(old, 'm1', 'main', 12);
+    const { id } = await group(['main', 'cafe']);
+    await prepareGroupStamp(f.db, 'main', 'm1');
+    const { body } = await unchanged(() => leftovers('m1'));
+    expect(usable(body)).toEqual(['本館のカード:1:5個の特典', '本館のカード:1:ゴール']);
+    expect(body.data).toMatchObject([{ tier: null, issued: { cardId: old, expiresAt: null } }]);
+    // 前の店のカードは、今までどおり一覧には出さない。
+    expect((await get('/cards?accountId=main')).body.data.map((card: { id: string }) => card.id)).toEqual([id]);
+    await use(old, 'five', body.data[0].issued.issuedCardId);
+    expect(usable((await leftovers('m1')).body)).toEqual(['本館のカード:1:ゴール']);
+    await use(old, 'goal', body.data[0].issued.issuedCardId);
+    expect((await unchanged(() => leftovers('m1'))).body.data).toEqual([]);
+  });
+
+  it('まだ移していない人には、移しても前のカードに残る特典だけを返し、移した後と同じになる', async () => {
+    const old = await storeCard();
+    await push(old, 'm1', 'main', 17);
+    await group(['main', 'cafe']);
+    const before = (await unchanged(() => leftovers('m1'))).body;
+    expect(usable(before)).toEqual(['本館のカード:1:5個の特典', '本館のカード:1:ゴール']);
+    await prepareGroupStamp(f.db, 'main', 'm1');
+    expect(usable((await leftovers('m1')).body)).toEqual(usable(before));
+  });
+
+  it('0個から始める店では、前のカードの今の1枚の特典も残る', async () => {
+    const old = await storeCard();
+    await push(old, 'm1', 'main', 7);
+    await group(['main', 'cafe'], 'zero');
+    await prepareGroupStamp(f.db, 'main', 'm1');
+    expect(usable((await unchanged(() => leftovers('m1'))).body)).toEqual(['本館のカード:1:5個の特典']);
+  });
+
+  it('20枚を超えて残っていても全部を返し、期限が切れた分は返さない', async () => {
+    const old = await storeCard();
+    for (let card = 0; card < 23; card++) await push(old, 'm1', 'main', 10);
+    await push(old, 'm1', 'main', 1);
+    await group(['main', 'cafe']);
+    await prepareGroupStamp(f.db, 'main', 'm1');
+    expect((await unchanged(() => leftovers('m1'))).body.data).toHaveLength(23);
+    f.raw.exec(`UPDATE visit_stamp_issued_cards SET expires_at='2020-01-01T00:00:00.000Z' WHERE ordinal<=20 AND card_id='${old}'`);
+    expect((await leftovers('m1')).body.data).toHaveLength(3);
+  });
+
+  it('種類のあるカードは、前の種類に残った分も1回だけ、その種類の名前で返す', async () => {
+    const silver = await storeCard({ name: 'シルバー', settings: { ...settings, tier: 'silver' } });
+    const normal = await storeCard({ name: 'ノーマル', settings: { ...settings, tier: 'normal', completion: 'next_card', nextCardId: silver, upgradeAfterGoals: 1 } });
+    await push(normal, 'm1', 'main', 12);
+    await group(['main', 'cafe']);
+    await prepareGroupStamp(f.db, 'main', 'm1');
+    const { body } = await unchanged(() => leftovers('m1'));
+    expect(usable(body)).toEqual(['ノーマル:1:5個の特典', 'ノーマル:1:ゴール']);
+    expect(body.data[0].tier).toBe('normal');
+  });
+
+  it('止めたカードの特典は使えないので返さない。共通カードを使わない店も空', async () => {
+    const old = await storeCard();
+    await push(old, 'm1', 'main', 12);
+    expect((await unchanged(() => leftovers('m1'))).body.data).toEqual([]);
+    await group(['main', 'cafe']);
+    await prepareGroupStamp(f.db, 'main', 'm1');
+    f.raw.prepare('UPDATE visit_stamp_cards SET active=0 WHERE id=?').run(old);
+    expect((await leftovers('m1')).body.data).toEqual([]);
+  });
+
+  it('同じ店のほかの人には出さず、別の店・別の会社からは断る', async () => {
+    f.raw.exec(`INSERT INTO tenants(id,name) VALUES('b','B');
+      INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES('other','c9','別会社','','','b');
+      INSERT INTO friends(id,line_user_id,line_account_id) VALUES('o1','musubo-scope:o1:U1','other');`);
+    await push(await storeCard(), 'm1', 'main', 12);
+    await group(['main', 'cafe']);
+    await prepareGroupStamp(f.db, 'main', 'm1');
+    await unchanged(async () => {
+      expect((await leftovers('m2')).body.data).toEqual([]);
+      expect((await leftovers('c1', 'cafe')).body.data).toEqual([]);
+      for (const [friend, account, tenant] of [['m1', 'cafe', 'a'], ['o1', 'main', 'a'], ['m1', 'other', 'a'], ['m1', 'main', 'b'], ['m1', 'other', 'b']] as const)
+        expect((await leftovers(friend, account, tenant)).status, `${friend} ${account} ${tenant}`).toBe(403);
     });
   });
 });

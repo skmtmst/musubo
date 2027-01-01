@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VisitStampIssuedCard, VisitStampRewardGroup } from '@line-crm/shared'
 import { ApiError } from '@/lib/api/transport/errors'
 
-const api = vi.hoisted(() => ({ cards: vi.fn(), groupCard: vi.fn(), current: vi.fn(), wallet: vi.fn(), entries: vi.fn(), issues: vi.fn() }))
+const api = vi.hoisted(() => ({ cards: vi.fn(), groupCard: vi.fn(), current: vi.fn(), wallet: vi.fn(), entries: vi.fn(), issues: vi.fn(), leftovers: vi.fn() }))
 vi.mock('@/lib/visit-stamps-api', () => ({ visitStampsApi: api, visitStampMilestoneApi: api }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ accounts: [{ id: 'a', name: '本館' }, { id: 'b', name: 'カフェ' }] }) }))
 vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'staff' }))
@@ -104,7 +104,7 @@ describe('店だけのカード', () => {
 })
 
 describe('共通カードを使う店', () => {
-  beforeEach(() => { api.cards.mockResolvedValue(ok([card('g', { shared: true })])); api.groupCard.mockResolvedValue(ok({ id: 'g' })) })
+  beforeEach(() => { api.cards.mockResolvedValue(ok([card('g', { shared: true })])); api.groupCard.mockResolvedValue(ok({ id: 'g' })); api.leftovers.mockResolvedValue(ok([])) })
 
   it('開くと書き込む口を呼ばず、発行したカードから今の1枚を出す', async () => {
     api.issues.mockResolvedValue(ok({ items: [issue('i2', { ordinal: 2 }), issue('i1', { status: 'closed', rewardGroups: groups('used', 'available') })], nextCursor: null }))
@@ -124,12 +124,37 @@ describe('共通カードを使う店', () => {
     expect(text()).not.toMatch(/0 \/ 10|まだスタンプはありません/)
   })
 
-  it('一覧に共通カードの印が無くても、共通カードの店なら書き込む口を呼ばない', async () => {
-    api.cards.mockResolvedValue(ok([card('old')]))
-    api.issues.mockResolvedValue(ok({ items: [issue('i1', { cardId: 'old', status: 'revoked', rewardGroups: groups('expired', 'expired') }), issue('i0', { cardId: 'old', status: 'closed', rewardGroups: groups('used', 'available') })], nextCursor: null }))
+  it('前の店のカードに残った特典を、カードごとに1つへまとめ、いちばん早い期限を出す', async () => {
+    api.issues.mockResolvedValue(ok({ items: [issue('i1')], nextCursor: null }))
+    api.leftovers.mockResolvedValue(ok([
+      { name: '前の会員カード', tier: 'silver', issued: issue('o2', { cardId: 'old', ordinal: 2, status: 'closed', expiresAt: '2099-05-31T03:00:00.000Z', rewardGroups: groups('available', 'used') }) },
+      { name: '前の会員カード', tier: 'silver', issued: issue('o1', { cardId: 'old', ordinal: 1, status: 'closed', expiresAt: '2099-03-31T03:00:00.000Z', rewardGroups: groups('used', 'available') }) },
+    ]))
     render(<StampsTab friendId="one" accountId="a" />)
-    const section = within(await screen.findByRole('region', { name: 'oldカード' }))
-    expect(section.getByText('前のカード（1枚目）：ケーキ')).toBeTruthy()
+    const section = within(await screen.findByRole('region', { name: '前の会員カード' }))
+    expect(section.getByText('前のカード')).toBeTruthy()
+    expect(section.getByText('シルバー')).toBeTruthy()
+    expect(section.getByText('2枚目：ドリンク、1枚目：ケーキ')).toBeTruthy()
+    expect(section.getByText('2099/03/31')).toBeTruthy()
+    expect(section.getByText('いちばん早い特典の期限です')).toBeTruthy()
+    expect(section.queryByText('たまった数')).toBeNull()
+    expect(api.leftovers).toHaveBeenCalledWith('a', 'one')
+  })
+
+  it('前の店のカードだけ読めない時は、残りなしと出さず、共通カードの数は出す', async () => {
+    api.issues.mockResolvedValue(ok({ items: [issue('i1')], nextCursor: null }))
+    api.leftovers.mockRejectedValue(new ApiError(500))
+    render(<StampsTab friendId="one" accountId="a" />)
+    expect(await screen.findByText('3 / 10')).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: '前の店のカード' })).getByText('このカードの数を読み込めませんでした')).toBeTruthy()
+  })
+
+  it('共通カードの印が無いカードが一覧に混ざっても、書き込む口を呼ばない', async () => {
+    api.cards.mockResolvedValue(ok([card('old'), card('g', { shared: true })]))
+    api.issues.mockResolvedValue(ok({ items: [issue('i1')], nextCursor: null }))
+    render(<StampsTab friendId="one" accountId="a" />)
+    await screen.findByRole('region', { name: 'gカード' })
+    expect(api.issues.mock.calls.map(([id]) => id)).toEqual(['g'])
     expect(api.current).not.toHaveBeenCalled()
     expect(api.wallet).not.toHaveBeenCalled()
   })
