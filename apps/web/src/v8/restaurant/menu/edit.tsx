@@ -490,7 +490,7 @@ function MenuEditBody() {
             }} /> : null}
           <Card variant="form" gap="normal">
             <SettingsFormRow layout="columns" columns={3}>
-              <Field label="種類">
+              <Field label="種類" required>
                 <SaveErrorField names={['kind', 'draft.kind']}><Select aria-label="種類" size="full" value={draft.kind} onChange={(value) => setDraft({ ...draft, kind: value === 'a_la_carte' ? 'a_la_carte' : 'course' })} options={[{ value: 'course', label: 'コース' }, { value: 'a_la_carte', label: '単品' }]} /></SaveErrorField>
               </Field>
               {!course && deliveryOn ? <Field label="分類" note="デリバリーの画面で、料理を分けて出します"><SaveErrorField names={['category', 'draft.category']}><Select aria-label="分類" size="full" value={draft.category} onChange={(value) => setDraft({ ...draft, category: value })} options={[{ value: '', label: '選んでいません' }, ...MENU_CATEGORIES.map((value) => ({ value, label: value }))]} /></SaveErrorField></Field> : null}
