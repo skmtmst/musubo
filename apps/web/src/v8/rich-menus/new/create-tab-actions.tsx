@@ -80,7 +80,7 @@ export function applyMenuTabCount({ activePageId, group, host, pages, removePage
     }
     setTabCount(next)
     // 足すタブは①の面の分け方で始める（面と動きはタブごとに持つ）。保存すると作られる。
-    const layout = TEMPLATES.find((t) => t.key === templateKey) ?? TEMPLATES[0]
+    const layout = TEMPLATES.find((t) => t.key === templateKey) ?? TEMPLATES.find((t) => t.size === group.size) ?? TEMPLATES[0]
     const added: Page[] = Array.from({ length: count - pages.length }, (_, offset) => {
       const index = pages.length + offset
       return {

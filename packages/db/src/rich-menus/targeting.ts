@@ -1,3 +1,4 @@
+import { RICH_MENU_NOT_EDIT_SQL } from './edit-mark.js';
 import { containsText } from '../text-search.js';
 import { type RichMenuTargetingCandidate } from './types.js';
 
@@ -55,7 +56,7 @@ export async function countRichMenuTargetingRules(
     .prepare(
       `SELECT COUNT(*) AS n
          FROM rich_menu_groups
-        WHERE account_id = ? AND targeting_enabled = 1 AND targeting_condition IS NOT NULL`,
+        WHERE account_id = ? AND ${RICH_MENU_NOT_EDIT_SQL('id')} AND targeting_enabled = 1 AND targeting_condition IS NOT NULL`,
     )
     .bind(accountId)
     .first<{ n: number }>();

@@ -661,6 +661,7 @@ export type {
   OpsSupportDraft,
   OpsSupportTemplateFolder,
   OpsSupportReplyTemplate,
+  OpsReplySignature,
   OpsSupportTemplateCatalog,
   OpsSupportSummary,
   OpsDashboardPeriod,

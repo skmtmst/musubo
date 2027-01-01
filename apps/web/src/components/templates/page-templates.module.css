@@ -925,3 +925,8 @@
 
 /* 操作のまとまりも、頭の内側で折り返せる幅を持つ。 */
 :global(:root) [data-page-template='restaurant'] .heading > .actions { min-width: 0; max-width: 100%; flex-shrink: 1; }
+/* スマホの作る画面は、右の補足のために題を省略しない。補足は題の下の行へ置く。 */
+@container v8-page (max-width: 639px) {
+  :global(:root) [data-page-template='create'] .heading:has(> .headingStatus) > .headingText > .titleRow { flex-basis: 100%; }
+  :global(:root) [data-page-template='create'] .heading > .headingStatus { max-inline-size: 100%; margin-inline-start: 0; }
+}
