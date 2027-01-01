@@ -1075,6 +1075,7 @@
   font-weight: 700;
 }
 .gridCell {
+  --polish-disabled-opacity: 1;
   flex: 1 1 0;
   min-width: 0;
   height: var(--tpl-an-grid-cell-h);
@@ -1090,7 +1091,7 @@
 :global(:root) .gridCell {
   min-height: 0;
 }
-.gridCell[data-strong] { color: var(--color-canvas); }
+.gridCell[data-strong] { color: var(--color-on-accent); }
 .gridCell[data-empty] { color: var(--color-ink-faint); cursor: default; }
 .gridCell[data-active] { box-shadow: var(--tpl-an-cell-active); }
 .legend[data-size='grid'] { align-items: center; color: var(--color-ink-secondary); font-size: var(--text-micro); }
