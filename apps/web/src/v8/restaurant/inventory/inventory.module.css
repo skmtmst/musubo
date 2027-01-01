@@ -44,10 +44,19 @@
   width: var(--tpl-rs-inv-side-w);
 }
 
-.sectionHeadRow {
+/* 見出し・説明の下に、日付（左）とその日への操作（右）の段を表のすぐ上へ置く。 */
+.stockHead {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
   gap: var(--tpl-rs-panel-head-gap);
+}
+
+.stockDateRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
 }
 
 .sectionTitle {
@@ -151,7 +160,7 @@
 .colSeats { width: var(--tpl-rs-inv-col-seats); }
 .colFree { width: var(--tpl-rs-inv-col-free); }
 /* 右の欄を畳んだ幅でも、日付の欄は見出しの行の右端に寄せる。 */
-.datePicker { width: var(--tpl-rs-rsv-store-w); flex: none; margin-inline-start: auto; }
+.datePicker { width: var(--tpl-rs-rsv-store-w); flex: none; }
 
 .allocationCardHead,
 .allocationSummaryActions {
@@ -245,7 +254,6 @@
   .allocationSummary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .allocationSummaryActions { justify-content: flex-end; }
   .allocationSummaryActions p { display: none; }
-  .sectionHeadRow { flex-wrap: wrap; }
   .colUse,
   .colSeats,
   .colTables { display: none; }
