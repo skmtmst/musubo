@@ -1,57 +1,49 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Minus, Plus } from 'lucide-react'
-import { floorBoxCorners, type RestaurantFloor } from '@line-crm/shared'
-import RestaurantFloorMap from './restaurant-floor-map'
+import type { RestaurantFloor } from '@line-crm/shared'
+import RestaurantFloorMap, { floorContentBounds, viewerFixtureLabels } from './restaurant-floor-map'
 import IconButton from './icon-button'
 import Button from './button'
 import ListToolbar from './list-toolbar'
 import styles from './restaurant-floor-viewer.module.css'
-import { readableFloorDetails } from './restaurant-floor-details'
-import { placeFixtureLabels } from './restaurant-floor-map'
 
-export type FloorView = { scale: number | null; fit: boolean; full: boolean }
-export const initialFloorView: FloorView = { scale: null, fit: false, full: false }
-export const fitFullFloorView: FloorView = { scale: null, fit: true, full: true }
-const MIN_READABLE_SCALE = 1 // 地図の文字12px、印15pxを初期表示で縮めない。
+/** null は「全体表示」。卓と設備がちょうど収まる倍率で見せる。 */
+export type FloorView = { scale: number | null }
+export const initialFloorView: FloorView = { scale: null }
+/** 座席・卓管理の最初の表示（604pxの枠に480以上の範囲）より大きくは広げない。 */
+const MAX_INITIAL_SCALE = 604 / 480
+/** 椅子・連結の線・選んだ印の分の余白。 */
+const MARGIN = 40
 
-/** 保存座標を変えず、配置の余白と画面の表示倍率だけを計算する。 */
+/** 保存座標を変えず、画面に出す範囲と倍率だけを計算する。図が枠より小さい時は中央に置く。 */
 export function floorViewGeometry(floor: RestaurantFloor, width: number, height: number, view: FloorView) {
- const points = [...floor.tables.filter(t => t.visibleOnMap !== false), ...floor.fixtures].flatMap(floorBoxCorners)
- for(const placement of readableFloorDetails(floor).values()) {
-  if(placement.kind==='external')points.push({x:placement.x,y:placement.y},{x:placement.x+placement.width,y:placement.y+placement.height})
- }
- const left=points.length?Math.min(...points.map(p=>p.x))-24:0
- const top=points.length?Math.min(...points.map(p=>p.y))-24:0
- const x=view.full?Math.min(0,left):left
- const y=view.full?Math.min(0,top):top
- const right = points.length ? Math.max(...points.map(p => p.x)) + 24 : floor.width
- const bottom = points.length ? Math.max(...points.map(p => p.y)) + 24 : floor.height
- const w = Math.max(1, (view.full ? Math.max(floor.width, right) : right) - x)
- const h = Math.max(1, (view.full ? Math.max(floor.height, bottom) : bottom) - y)
+ const bounds = floorContentBounds(floor)
+ const contentWidth = bounds.right - bounds.left + MARGIN * 2, contentHeight = bounds.bottom - bounds.top + MARGIN * 2
  const frameWidth = Math.max(1, width), frameHeight = Math.max(1, height)
- const scale = view.scale ?? (view.fit ? Math.min(frameWidth / w, frameHeight / h) : Math.max(MIN_READABLE_SCALE, frameWidth / w))
- return { scale, x, y, width: w, height: h }
+ const scale = view.scale ?? Math.min(frameWidth / contentWidth, frameHeight / contentHeight, MAX_INITIAL_SCALE)
+ const shownWidth = Math.max(contentWidth, frameWidth / scale), shownHeight = Math.max(contentHeight, frameHeight / scale)
+ return { scale, x: (bounds.left + bounds.right - shownWidth) / 2, y: (bounds.top + bounds.bottom - shownHeight) / 2, width: shownWidth, height: shownHeight }
 }
 
-type Props = Omit<ComponentProps<typeof RestaurantFloorMap>, 'viewport' | 'style' | 'penTableStyle' | 'onPan'> & {
+type Props = Omit<ComponentProps<typeof RestaurantFloorMap>, 'viewport' | 'viewScale' | 'style' | 'penTableStyle' | 'onPan'> & {
  view?: FloorView
  onViewChange?: (view: FloorView) => void
- defaultFitFull?: boolean
  statusLegend?: boolean
+ /** 道具の行の左に置く物（階の切り替えなど）。 */
+ lead?: ReactNode
 }
 
 /** 閲覧用の共通座席表。図面編集のドラッグ・保存とは別に表示だけを動かす。 */
-export default function RestaurantFloorViewer({ view: controlled, onViewChange, defaultFitFull = false, statusLegend = false, ...props }: Props) {
- const defaultView = defaultFitFull ? fitFullFloorView : initialFloorView
- const [local, setLocal] = useState(defaultView)
+export default function RestaurantFloorViewer({ view: controlled, onViewChange, statusLegend = false, lead, ...props }: Props) {
+ const [local, setLocal] = useState(initialFloorView)
  const view = controlled ?? local
  const update = (next: FloorView) => { setLocal(next); onViewChange?.(next) }
  const frame = useRef<HTMLDivElement>(null)
  const [size, setSize] = useState({ width: 600, height: 400 })
  const geometry = floorViewGeometry(props.floor, size.width, size.height, view)
- const live = useRef({ geometry, view }); live.current = { geometry, view }
+ const live = useRef({ geometry }); live.current = { geometry }
  const pendingAnchor = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
  const drag = useRef<{ id: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null)
  const suppressClick = useRef(false)
@@ -68,14 +60,14 @@ export default function RestaurantFloorViewer({ view: controlled, onViewChange, 
  }, [])
  const changeScale = (scale: number, left?: number, top?: number) => {
   const element = frame.current
-  const { geometry: current, view: currentView } = live.current
+  const { geometry: current } = live.current
   const next = Math.min(Math.max(4, current.scale), Math.max(0.1, scale))
   if(next===current.scale)return
   if (element) {
    const anchorLeft = left ?? element.clientWidth / 2, anchorTop = top ?? element.clientHeight / 2
-   pendingAnchor.current = { x: (element.scrollLeft + anchorLeft) / current.scale, y: (element.scrollTop + anchorTop) / current.scale, left: anchorLeft, top: anchorTop }
+   pendingAnchor.current = { x: current.x + (element.scrollLeft + anchorLeft) / current.scale, y: current.y + (element.scrollTop + anchorTop) / current.scale, left: anchorLeft, top: anchorTop }
   }
-  update({ scale: next, fit: false, full: currentView.full })
+  update({ scale: next })
  }
  // Ctrl+wheel はトラックパッドのピンチも含む。ブラウザ全体のズームを抑える。
  const wheelAction = useRef(changeScale); wheelAction.current = changeScale
@@ -94,20 +86,20 @@ export default function RestaurantFloorViewer({ view: controlled, onViewChange, 
  useLayoutEffect(() => {
   const anchor = pendingAnchor.current, element = frame.current
   if (anchor && element) {
-   element.scrollLeft = anchor.x * geometry.scale - anchor.left
-   element.scrollTop = anchor.y * geometry.scale - anchor.top
+   element.scrollLeft = (anchor.x - geometry.x) * geometry.scale - anchor.left
+   element.scrollTop = (anchor.y - geometry.y) * geometry.scale - anchor.top
    pendingAnchor.current = null
   }
- }, [geometry.scale])
+ }, [geometry.scale, geometry.x, geometry.y])
  useLayoutEffect(() => {
   // 階が変わったら画面外の古いスクロール位置を残さず、倍率は保つ。
   frame.current?.scrollTo?.({ left: 0, top: 0 })
  }, [props.floor.id, props.floor.storeId])
  const previousStore=useRef(props.floor.storeId)
  useLayoutEffect(()=>{
-  if(previousStore.current!==props.floor.storeId){previousStore.current=props.floor.storeId;pendingAnchor.current=null;update(defaultView)}
+  if(previousStore.current!==props.floor.storeId){previousStore.current=props.floor.storeId;pendingAnchor.current=null;update(initialFloorView)}
  },[props.floor.storeId]) // eslint-disable-line react-hooks/exhaustive-deps
- const {legendItems}=placeFixtureLabels(props.floor,props.floor.fixtures,f=>({wall:'壁',entrance:'入口',kitchen:'厨房',toilet:'トイレ',window:'窓'}[f.kind]))
+ const { legendItems } = viewerFixtureLabels(props.floor, geometry.scale)
  return <div className={styles.viewer}>
   <div className={styles.tools} data-floor-tools="" onClick={e => e.stopPropagation()}>
    <ListToolbar singleRow filters={statusLegend ? <span className={styles.statusLegend} role="list" aria-label="卓の状態の見方">
@@ -115,10 +107,10 @@ export default function RestaurantFloorViewer({ view: controlled, onViewChange, 
     <span className={styles.statusLegendItem} role="listitem"><i className={styles.statusSwatch} data-swatch="reserved" aria-hidden="true"/>予約あり</span>
     <span className={styles.statusLegendItem} role="listitem"><i className={styles.statusSwatch} data-swatch="attention" aria-hidden="true"/>要対応</span>
     <span className={styles.statusLegendItem} role="listitem"><i className={styles.statusSwatch} data-swatch="empty" aria-hidden="true"/>空席</span>
-   </span> : undefined} trailing={<>
+   </span> : lead} trailing={<>
     <IconButton aria-label="縮小" title="縮小" onClick={() => changeScale(geometry.scale / 1.2)} disabled={geometry.scale <= 0.1}><Minus size={16} aria-hidden="true"/></IconButton>
     <IconButton aria-label="拡大" title="拡大" onClick={() => changeScale(geometry.scale * 1.2)} disabled={geometry.scale >= 4}><Plus size={16} aria-hidden="true"/></IconButton>
-    <Button onClick={() => { pendingAnchor.current = null; update({ scale: null, fit: true, full: true }); frame.current?.scrollTo?.({ left: 0, top: 0 }) }}>全体を表示</Button>
+    <Button onClick={() => { pendingAnchor.current = null; update(initialFloorView); frame.current?.scrollTo?.({ left: 0, top: 0 }) }}>全体表示</Button>
    </>}/>
   </div>
   <div ref={frame} className={styles.viewport} role="region" aria-label="座席表の表示範囲" tabIndex={0} data-floor-scale={geometry.scale} data-fit-screen={props.fitScreen||undefined}
@@ -142,7 +134,7 @@ export default function RestaurantFloorViewer({ view: controlled, onViewChange, 
    onClick={e=>{if(e.target===e.currentTarget)props.onClearSelection?.()}}
    onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null; suppressClick.current = false }}
    onClickCapture={e => { if (suppressClick.current) { e.preventDefault(); e.stopPropagation(); suppressClick.current = false } }}>
-   <RestaurantFloorMap {...props} hideFixtureLegend readableDetails viewport={`${geometry.x} ${geometry.y} ${geometry.width} ${geometry.height}`} style={{ width: geometry.width * geometry.scale, height: geometry.height * geometry.scale }} />
+   <RestaurantFloorMap {...props} hideFixtureLegend viewScale={geometry.scale} viewport={`${geometry.x} ${geometry.y} ${geometry.width} ${geometry.height}`} style={{ width: geometry.width * geometry.scale, height: geometry.height * geometry.scale }} />
   </div>
   {legendItems.length?<p className={styles.legend}>設備：{[...new Set(legendItems)].join('・')}</p>:null}
  </div>

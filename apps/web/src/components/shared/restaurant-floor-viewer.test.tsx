@@ -2,8 +2,10 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import RestaurantFloorViewer, { floorViewGeometry, initialFloorView } from './restaurant-floor-viewer'
-import { readableFloorDetails } from './restaurant-floor-details'
-import {floorBoxesOverlap} from '@line-crm/shared'
+import RestaurantFloorMap from './restaurant-floor-map'
+import styles from './restaurant-floor-map.module.css'
+import { initialFloorViewport } from './restaurant-floor-editor'
+import { floorLiveFace, floorTableFace, floorTextScale } from './restaurant-floor-details'
 import type { RestaurantFloor } from '@line-crm/shared'
 const floor: RestaurantFloor = { id: 'f', storeId: 's', name: '1階', width: 1600, height: 1200, version: 1, outline: [], fixtures: [], tables: [
  { id: 'a', x: 80, y: 80, width: 100, height: 80, rotation: 0, shape: 'rectangle', smokingPolicy: 'smoking', shoesAllowed: false },
@@ -11,17 +13,49 @@ const floor: RestaurantFloor = { id: 'f', storeId: 's', name: '1階', width: 160
 ] }
 const labels = [{ id: 'a', label: 'T1', capacity: 2, active: true }, { id: 'b', label: 'T2', capacity: 4, active: true }]
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
-it('初期倍率は幅に合わせても12pxの文字・15pxの印を縮小しない', () => {
- expect(floorViewGeometry(floor, 600, 400, initialFloorView).scale).toBeGreaterThanOrEqual(1)
- const compact = { ...floor, width: 4000, tables: [floor.tables[0]] }
- const geometry = floorViewGeometry(compact, 600, 400, initialFloorView)
- expect(geometry.width).toBeLessThan(4000)
- expect(geometry.width * geometry.scale).toBeGreaterThanOrEqual(600)
+it('開いた時は、広い部屋の隅に集まった卓だけを枠いっぱいに収め、部屋の空きで小さくしない', () => {
+ const corner = { ...floor, width: 4000, height: 3000, tables: [floor.tables[0], { ...floor.tables[1], x: 400, y: 300 }] }
+ const g = floorViewGeometry(corner, 850, 540, initialFloorView)
+ for (const t of corner.tables) {
+  expect(t.x).toBeGreaterThan(g.x); expect(t.x + t.width).toBeLessThan(g.x + g.width)
+  expect(t.y).toBeGreaterThan(g.y); expect(t.y + t.height).toBeLessThan(g.y + g.height)
+ }
+ expect(g.scale).toBeGreaterThan(1)
+ expect(g.width * g.scale).toBeCloseTo(850)
+ expect(g.height * g.scale).toBeCloseTo(540)
 })
-it('全体表示は縦長も枠の縦横に収める', () => {
- const geometry = floorViewGeometry({...floor,width:500,height:1800}, 600, 400, { scale: null, fit: true, full: true })
- expect(geometry.width * geometry.scale).toBeLessThanOrEqual(600)
- expect(geometry.height * geometry.scale).toBeLessThanOrEqual(400)
+it('卓が1つだけでも座席・卓管理の最初の表示より大きく広げない', () => {
+ const one = { ...floor, tables: [floor.tables[0]] }
+ expect(floorViewGeometry(one, 2000, 2000, initialFloorView).scale).toBeCloseTo(604 / initialFloorViewport(one).size)
+})
+it('壁際の卓に部屋の外周の線を重ねず、卓の位置・向き・形・椅子は座席・卓管理と同じに描く', () => {
+ const wall = { ...floor, tables: [{ ...floor.tables[0], x: 0, y: 0, maxCapacity: 4 }, { ...floor.tables[1], x: 300, y: 120, rotation: 45, maxCapacity: 2 }] }
+ const shapes = () => [...document.querySelectorAll('svg[role="group"] > g[role="button"]')].filter(g => g.querySelector('title')?.textContent?.includes('人卓')).map(g => [g.getAttribute('transform'), ...[...g.querySelectorAll('rect.' + styles.chair + ', :scope > rect')].map(r => ['x', 'y', 'width', 'height', 'rx', 'transform'].map(a => r.getAttribute(a)).join())])
+ const view = render(<RestaurantFloorViewer floor={wall} labels={labels} onSelect={vi.fn()}/>)
+ const seen = shapes()
+ expect(seen).toHaveLength(2)
+ expect(document.querySelector('.' + styles.outline)).toBeNull()
+ view.unmount()
+ render(<RestaurantFloorMap penTableStyle viewport="0 0 600 600" floor={wall} labels={labels} onSelect={vi.fn()}/>)
+ expect(seen).toEqual(shapes())
+})
+it('縮めた図でも卓の文字は画面で12px、等倍より大きい図では一緒に大きくなる', () => {
+ for (const scale of [0.25, 0.6, 1]) expect(floorTextScale(scale) * scale * 12).toBeCloseTo(12)
+ expect(floorTextScale(2) * 2 * 12).toBe(24)
+})
+it('停止中は省略せず、狭い卓では人数と別の行、もっと狭い卓では印にする', () => {
+ const at = (width: number, height: number, shape: 'rectangle' | 'circle' = 'rectangle') => floorTableFace({ ...floor.tables[0], width, height, shape }, 1, 'T1', '4人卓', true)
+ expect(at(140, 80).rows.map(r => r.text)).toEqual(['T1', '4人卓・停止中'])
+ expect(at(60, 60).rows.map(r => r.text)).toEqual(['T1', '4人卓', '停止中'])
+ expect(at(60, 40).rows.map(r => r.text)).toEqual(['T1', '停止中'])
+ expect(at(40, 40, 'circle')).toMatchObject({ rows: [{ text: 'T1' }], stoppedIcon: true })
+})
+it('予約のある卓は名前を必ず残し、時刻、お客さまの順に入るところまで出す', () => {
+ const at = (width: number, height: number, scale = 1) => floorLiveFace({ ...floor.tables[0], width, height }, scale, 'T1', '18:00', '見本').rows.map(r => r.kind)
+ expect(at(80, 80)).toEqual(['name', 'time', 'customer'])
+ expect(at(60, 40)).toEqual(['name', 'time'])
+ expect(at(40, 40)).toEqual(['name'])
+ expect(at(80, 80, 0.5)).toEqual(['name'])
 })
 it('拡大・縮小・全体表示は表示だけを変え、拡大後も押した卓を返す', () => {
  const select = vi.fn()
@@ -35,8 +69,9 @@ it('拡大・縮小・全体表示は表示だけを変え、拡大後も押し�
  expect(select).toHaveBeenLastCalledWith('b')
  fireEvent.click(screen.getByRole('button', { name: '縮小' }))
  expect(scale()).toBeCloseTo(initial)
- fireEvent.click(screen.getByRole('button', { name: '全体を表示' }))
- expect(scale()).toBeLessThan(initial)
+ fireEvent.click(screen.getByRole('button', { name: '拡大' }))
+ fireEvent.click(screen.getByRole('button', { name: '全体表示' }))
+ expect(scale()).toBe(initial)
  expect(floor.tables[1].x).toBe(1200)
 })
 it('新しいfloorオブジェクトで再描画されても選んだ倍率を保つ', () => {
@@ -76,7 +111,7 @@ it('卓からドラッグした後のclickを抑え、次の通常クリック�
  expect(select).toHaveBeenCalledWith('b')
 })
 it('閲覧用で喫煙・土足の印を描き、未設定を禁煙と決めつけない', () => {
- const f={...floor,tables:[...floor.tables,{...floor.tables[0],id:'unknown',smokingPolicy:undefined,shoesAllowed:undefined}]}
+ const f={...floor,tables:[floor.tables[0],{...floor.tables[0],id:'unknown',x:240,smokingPolicy:undefined,shoesAllowed:undefined}]}
  render(<RestaurantFloorViewer floor={f} labels={labels} onSelect={vi.fn()}/>)
  const smoking=screen.getByRole('button',{name:'T1・2人卓'})
  expect(smoking.querySelector('.lucide-cigarette')).not.toBeNull()
@@ -84,19 +119,17 @@ it('閲覧用で喫煙・土足の印を描き、未設定を禁煙と決めつ�
  expect(screen.getByRole('button',{name:'unknown'}).querySelector('.lucide-cigarette-off')).toBeNull()
 })
 
-it('小卓の注記を隣卓に重ねず、円卓と回転卓も外側に正対して置く',()=>{
- const compact={...floor,tables:[
-  {...floor.tables[0],id:'a',x:80,y:80,width:36,height:36,shape:'circle' as const},
-  {...floor.tables[0],id:'b',x:126,y:80,width:36,height:36,shape:'circle' as const},
-  {...floor.tables[0],id:'c',x:250,y:250,width:60,height:60,shape:'circle' as const,rotation:90},
-  {...floor.tables[0],id:'d',x:400,y:400,width:120,height:32},
- ]}
- const placements=readableFloorDetails(compact)
- const external=[...placements.values()].filter(p=>p.kind==='external')
- for(const p of external)for(const t of compact.tables)expect(floorBoxesOverlap({...p,rotation:0},t)).toBe(false)
- for(let i=0;i<external.length;i++)for(let j=i+1;j<external.length;j++)expect(floorBoxesOverlap({...external[i],rotation:0},{...external[j],rotation:0})).toBe(false)
- expect(placements.get('c')?.kind).toBe('external')
- expect(placements.get('d')?.kind).toBe('inline')
+it('円卓と回した卓の文字の箱は、卓の形からはみ出さない',()=>{
+ for(const table of [
+  {...floor.tables[0],width:60,height:60,shape:'circle' as const},{...floor.tables[0],width:96,height:96,shape:'circle' as const},
+  {...floor.tables[0],width:120,height:60,rotation:30},{...floor.tables[0],width:80,height:80,rotation:45},{...floor.tables[0],width:120,height:60,rotation:90},
+ ]){
+  const face=floorTableFace(table,1,'T1','4人卓',false),w=face.width/2,h=face.rows.length*face.rowHeight/2
+  if(table.shape==='circle'){expect(Math.hypot(w,h)).toBeLessThanOrEqual(table.width/2);continue}
+  const a=table.rotation*Math.PI/180
+  expect(Math.abs(Math.cos(a))*w+Math.abs(Math.sin(a))*h).toBeLessThanOrEqual(table.width/2)
+  expect(Math.abs(Math.sin(a))*w+Math.abs(Math.cos(a))*h).toBeLessThanOrEqual(table.height/2)
+ }
 })
 it('スクロールバーと枠外リリースをドラッグとして扱わず、余白で選択を解除する',()=>{
  const clear=vi.fn(),select=vi.fn()

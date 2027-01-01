@@ -8,6 +8,7 @@ import { useIsStoreDevice } from '@/lib/store-device-identity'
 import { computeStoreDeviceFreeTables } from './store-device-detail-drawer'
 import { overnightEntries } from '@/v8/restaurant-reservations/public/overnight-entries/index'
 import { compareRestaurantTables } from '@/lib/restaurant-table-order'
+import { coversInstant, ledgerFloorStates, occupiesDay } from './floor-states'
 import { useLedgerFloor } from './use-ledger-floor'
 import LedgerEmpty from './ledger-empty'
 import ListState from '@/components/shared/list-state'
@@ -44,7 +45,7 @@ import { usePermissionLockReason } from '@/components/shared/use-permission-lock
 
 import { restaurantTestApi, type RestaurantClosure, type RestaurantMenuItem, type RestaurantReservation, type RestaurantTable } from '@/lib/restaurant-test-api'
 import KpiBand from '@/components/shared/kpi-band'
-import { INACTIVE_STATUSES, SOURCE_LABEL, dayShort, dayTitle, hm, isHold, mdWeek, minutesOf, addDays, reservationSourceKey, sameDay, shortCourse, slotLabel, sourceName, dayRange, stoppedTablesText, toYmd } from './format'
+import { INACTIVE_STATUSES, SOURCE_LABEL, dayShort, dayTitle, hm, isHold, mdWeek, addDays, reservationSourceKey, sameDay, shortCourse, slotLabel, sourceName, dayRange, stoppedTablesText, toYmd } from './format'
 import styles from './reservations.module.css'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Notice, { NoticeStack } from '@/components/shared/notice'
@@ -120,15 +121,6 @@ function isCardHiddenBelowScreen(el: HTMLElement): boolean {
       ? Math.min(viewportBottom, scrollerBottom)
       : viewportBottom || scrollerBottom
   return visibleBottom > 0 && rect.bottom > visibleBottom
-}
-
-function shortFloorCustomerLabel(item: RestaurantReservation, wide: boolean): string {
-  const raw = item.customer_name?.trim() ?? ''
-  if (isHold(item)) return '仮押さえ'
-  if (!raw) return `${item.guest_count}名`
-  if (wide) return `${raw} ${item.guest_count}名`
-  const parts = raw.split(/[\s　]+/).filter(Boolean)
-  return parts[0] ?? raw
 }
 
 const NO_NIGHT: RestaurantReservation[] = []
@@ -267,7 +259,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
   const selectedTableBookings = useMemo(() => {
     if (!selectedTable) return []
     return shown
-      .filter(item => sameDay(new Date(item.starts_at), day) && seatBoardEntry(item as unknown as Record<string, unknown>).resourceIds.includes(selectedTable.id))
+      .filter(item => occupiesDay(item, day) && seatBoardEntry(item as unknown as Record<string, unknown>).resourceIds.includes(selectedTable.id))
       .sort((a, b) => compareInstant(a.starts_at, b.starts_at))
   }, [shown, day, selectedTable])
   const hidden = tables.filter((table) => !table.is_active && !columns.includes(table))
@@ -305,17 +297,16 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
   /* 選んだ日の、これからの混む時間に空いている卓。 */
   const peak = useMemo(() => {
     const dayStart = Date.parse(dayRange(day).from)
-    const sameDayRows = shown.filter((item) => sameDay(new Date(item.starts_at), day))
     let best = -1
     let bestSeats = 0
     for (const slot of Array.from({length:48},(_,i)=>i*30)) {
       if (dayStart + slot * 60_000 <= now) continue
-      const seats = sameDayRows.filter((item) => minutesOf(item.starts_at) <= slot && minutesOf(item.ends_at) > slot).reduce((sum, item) => sum + item.guest_count, 0)
+      const seats = shown.filter((item) => coversInstant(item, dayStart + slot * 60_000)).reduce((sum, item) => sum + item.guest_count, 0)
       if (seats > bestSeats) { best = slot; bestSeats = seats }
     }
     return best
   }, [shown, day, now])
-  const freeAtPeak = peak < 0 ? [] : columns.filter((table) => table.is_active && !shown.some((item) => sameDay(new Date(item.starts_at), day) && !item.departed_at && seatBoardEntry(item as unknown as Record<string,unknown>).resourceIds.includes(table.id) && minutesOf(item.starts_at) <= peak && minutesOf(item.ends_at) > peak))
+  const freeAtPeak = peak < 0 ? [] : columns.filter((table) => table.is_active && !shown.some((item) => !item.departed_at && seatBoardEntry(item as unknown as Record<string,unknown>).resourceIds.includes(table.id) && coversInstant(item, Date.parse(dayRange(day).from) + peak * 60_000)))
 
   const guests = countedBookings.reduce((sum, item) => sum + item.guest_count, 0)
   const lineCount = countedBookings.filter((item) => item.source === 'line').length
@@ -328,63 +319,8 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
   const canSideRail = useSideRail(sideRef)
   const sideRail = (storeDevice || canSideRail) && sideFolded
   const floorTableStates = useMemo<Record<string, FloorTableLiveState> | undefined>(() => {
-    if (!storeDevice) return undefined
-    const states: Record<string, FloorTableLiveState> = {}
-    const sameDayShown = shown
-      .filter((item) => sameDay(new Date(item.starts_at), day) && !item.departed_at && item.status !== 'completed')
-      .sort((a, b) => compareInstant(a.starts_at, b.starts_at))
-    for (const table of columns) {
-      const tableItems = sameDayShown.filter((item) =>
-        seatBoardEntry(item as unknown as Record<string, unknown>).resourceIds.includes(table.id),
-      )
-      if (tableItems.length === 0) continue
-      const wide = (table.width ?? 80) >= 110
-      const activeItem = tableItems.find(
-        (item) => item.status === 'visited' || item.status === 'seated' || Boolean(item.arrived_at),
-      )
-      const pendingItem = tableItems.find((item) => item.status === 'pending' && !isHold(item))
-      const confirmedItem = tableItems.find((item) => !isHold(item) && item.status !== 'pending')
-      const holdItem = tableItems.find((item) => isHold(item))
-      const chosen = activeItem ?? pendingItem ?? confirmedItem ?? holdItem
-      if (!chosen) continue
-      const allergy = resolveRowAllergyNotice(chosen, courses)
-      const warningTone: FloorTableLiveState['warningTone'] =
-        allergy.kind === 'danger'
-          ? 'danger'
-          : allergy.kind === 'friend_caution' || allergy.kind === 'unreadable'
-            ? 'caution'
-            : undefined
-      if (activeItem) {
-        states[table.id] = {
-          status: 'active',
-          timeLabel: wide ? `来店中 ${hm(activeItem.starts_at)}` : '来店中',
-          customerLabel: shortFloorCustomerLabel(activeItem, wide),
-          warningTone,
-        }
-      } else if (pendingItem) {
-        states[table.id] = {
-          status: 'attention',
-          timeLabel: hm(pendingItem.starts_at),
-          customerLabel: shortFloorCustomerLabel(pendingItem, wide),
-          warningTone: 'danger',
-        }
-      } else if (confirmedItem) {
-        states[table.id] = {
-          status: 'reserved',
-          timeLabel: hm(confirmedItem.starts_at),
-          customerLabel: shortFloorCustomerLabel(confirmedItem, wide),
-          warningTone,
-        }
-      } else if (holdItem) {
-        states[table.id] = {
-          status: 'hold',
-          timeLabel: hm(holdItem.starts_at),
-          customerLabel: '仮押さえ',
-        }
-      }
-    }
-    return states
-  }, [storeDevice, shown, day, columns, courses])
+    return storeDevice ? ledgerFloorStates(shown, columns, courses, day, now) : undefined
+  }, [storeDevice, shown, day, columns, courses, now])
   const { isOpen: sideOpen, setOpen: setSideOpen } = useTodayCheckOpen(selectedAccountId, 'restaurant', [], `reservations:${storeId}`, ['next', 'care', 'breakdown', 'links'])
   const nextSummary = next ? `${withHonorific(next.customer_name)}・${next.guest_count}名・${hm(next.starts_at)}` : 'この日の残りの予約はありません。'
   const careCount = pending.length + allergyNotices.length
@@ -443,7 +379,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
             onChange={onSource}
             options={[{ value: 'all', label: '予約元：すべて' }, ...Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label: `予約元：${label}` }))]}
           /></SaveErrorField>
-            </span></>} notice={onNightRetry && axis === 'resource' ? <NoticeStack>{boardNotice}<Notice tone="danger" action={<Button size="compact" onClick={onNightRetry}>もう一度読み込む</Button>}>最新の予約を読み込めませんでした。</Notice></NoticeStack> : boardNotice} floor={visibleFloor} floors={visibleFloors} onFloorChange={setSelectedFloorId} selectedFloorTableId={selectedTableId} onSelectFloorTable={handleSelectFloorTable} fitFloorScreen={axis === 'floor' && columns.length > 0 && dayHasNoReservations} defaultFitFloor floorStatusLegend={storeDevice} floorTableStates={floorTableStates} hideMonthAxis={storeDevice} hidePrint={storeDevice} dates={[toYmd(day)]}
+            </span></>} notice={onNightRetry && axis === 'resource' ? <NoticeStack>{boardNotice}<Notice tone="danger" action={<Button size="compact" onClick={onNightRetry}>もう一度読み込む</Button>}>最新の予約を読み込めませんでした。</Notice></NoticeStack> : boardNotice} floor={visibleFloor} floors={visibleFloors} onFloorChange={setSelectedFloorId} selectedFloorTableId={selectedTableId} onSelectFloorTable={handleSelectFloorTable} fitFloorScreen={axis === 'floor' && columns.length > 0 && dayHasNoReservations} floorStatusLegend={storeDevice} floorTableStates={floorTableStates} hideMonthAxis={storeDevice} hidePrint={storeDevice} dates={[toYmd(day)]}
           nextDayEntries={nextDayEntries} openingHours={openingHours} closures={closures} onSlot={newLock || closed || writeLockedReason ? undefined : (tableId,startsAt)=>onAdd({date:day,time:hm(startsAt),tableId})} entries={entries}
           resourceNames={Object.fromEntries(columns.map(t=>[t.id,t.label?.trim() && t.label.trim() !== t.code ? `${t.code} ${t.label.trim()}` : t.code]))}
           resources={columns.map(t=>({id:t.id,label:t.code,groupLabel:t.join_group ? `結合 ${t.join_group}` : undefined,capacity:t.max_capacity,active:!!t.is_active}))}

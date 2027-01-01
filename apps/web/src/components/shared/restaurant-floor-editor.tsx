@@ -1,7 +1,7 @@
 'use client'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {ArrowDown,ArrowUp,Cigarette,CigaretteOff,Footprints,GripVertical,Minus,Plus,Save,Scan} from 'lucide-react'
-import {floorBoxCorners,type RestaurantFloor,type ReservationBoardResource} from '@line-crm/shared'
+import {type RestaurantFloor,type ReservationBoardResource} from '@line-crm/shared'
 import {reservationBoardApi} from '@/lib/api/helpers/reservation-board'
 import {restaurantTestApi} from '@/lib/restaurant-test-api'
 import {useUnsavedGuard} from '@/lib/use-unsaved-guard'
@@ -9,7 +9,7 @@ import {UnsavedLeaveDialog} from '@/lib/unsaved-leave-dialog'
 import Notice from './notice'
 import Dialog from './dialog'
 import Button from './button'
-import RestaurantFloorMap, {DEFAULT_FLOOR_ENTRANCE} from './restaurant-floor-map'
+import RestaurantFloorMap, {floorContentBounds} from './restaurant-floor-map'
 import {SaveErrorField,SaveErrorScope,useSaveFormErrors} from './save-form-errors'
 import EntitySelect from './entity-select'
 import styles from './restaurant-floor-editor.module.css'
@@ -36,11 +36,7 @@ function panFloorViewport(base:Viewport,zoom:number,floor:RestaurantFloor,dx:num
 }
 /** 卓と設備を最初の表示に含める。保存座標は変更しない。 */
 export function initialFloorViewport(floor:RestaurantFloor):Viewport {
- const fixtures=floor.fixtures.some(f=>f.kind==='entrance')?floor.fixtures:[...floor.fixtures,DEFAULT_FLOOR_ENTRANCE]
- const points=[...floor.tables.filter(t=>t.visibleOnMap!==false),...fixtures].flatMap(floorBoxCorners)
- if(!points.length)return clampViewport({x:0,y:0,size:Math.min(600,Math.max(floor.width,floor.height))},floor)
- const xs=points.map(p=>p.x),ys=points.map(p=>p.y)
- const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys)
+ const {left,right,top,bottom}=floorContentBounds(floor)
  // 椅子・卓名と下の縮尺操作の分も含める。保存範囲で切り詰めない。
  const spread=Math.max(right-left+100,bottom-top+150)
  const size=Math.max(480,spread)

@@ -316,7 +316,7 @@ it('縮めた設備ラベル（トイレ・入口）の全文も図の下の見�
  }
  render(<RestaurantFloorMap floor={mixedLegendFloor} labels={[]} onSelect={props.onSelect}/>)
  expect(document.querySelector('g[aria-label="トイレ"] text')?.textContent).toBe('ト')
- expect(document.querySelector('g[aria-label="入口を移動"] text')?.textContent).toBe('入')
+ expect(document.querySelector('g[aria-label="入口"] text')?.textContent).toBe('入')
  expect(screen.getByText('設備：ト＝トイレ・入＝入口・窓・壁')).toBeTruthy()
 })
 
