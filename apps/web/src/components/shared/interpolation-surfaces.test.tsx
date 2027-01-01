@@ -69,6 +69,15 @@ it('カードの一行欄は改行の貼り付けを空白にし、変換中のE
   expect(fireEvent.keyDown(field, { key: 'Enter', isComposing: true })).toBe(true)
 })
 
+it('1行の欄では差し込む口を欄の横に置き、複数行の欄だけ下に段を出す', async () => {
+  const view = render(<InterpolationInput singleLine accountId="shop-a" surface="template" aria-label="題" value="" onValueChange={() => {}} />)
+  const single = screen.getByRole('textbox', { name: '題' })
+  expect(view.container.querySelector('[data-button-row]')).toBeNull()
+  expect(single.parentElement?.contains(screen.getByRole('button', { name: '差し込む' }))).toBe(true)
+  view.rerender(<InterpolationInput accountId="shop-a" surface="template" aria-label="題" value="" onValueChange={() => {}} />)
+  expect(view.container.querySelector('[data-button-row]')?.contains(screen.getByRole('button', { name: '差し込む' }))).toBe(true)
+})
+
 it('短いカード欄でも長い参照記法を札1つとして挿入し、貼り付けの上限でも札を切らない', async () => {
   function Host() { const [value, change] = useState('前'); return <><InterpolationInput accountId="shop-a" surface="template" aria-label="カードの本文" countCharacters={countInterpolationTemplateCharacters} maxLength={2} value={value} onValueChange={change} /><output data-testid="saved">{value}</output></> }
   render(<Host />)

@@ -23,13 +23,13 @@ function response(request: InterpolationCandidatesRequest): InterpolationCandida
   ] }
 }
 beforeEach(() => { mocks.candidates.mockImplementation(async (request: InterpolationCandidatesRequest) => ({ success: true, data: response(request) })) })
-it('配布先を選んでから候補を取り、本文の保存用IDを保つ', async () => {
+it('お店を選ぶ前は候補を取りに行かず、選ぶと店の候補を取って本文の保存用IDを保つ', async () => {
   function Host() {
     const [ids, setIds] = useState<string[]>([]), [value, change] = useState('')
     return <HqInterpolationProvider targetAccountIds={ids} surface="hq_template"><HqInterpolationTargets accounts={[{ id: 'a', name: '見本A' }]} value={ids} onChange={setIds} /><HqMessageBody value={value} onChange={change} /><output data-testid="value">{value}</output></HqInterpolationProvider>
   }
   render(<Host />)
-  expect(screen.getByRole('button', { name: '差し込む' }).getAttribute('aria-disabled')).toBe('true')
+  expect(screen.getByRole('button', { name: '差し込む' }).getAttribute('aria-disabled')).not.toBe('true')
   expect(mocks.candidates).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: '差し込みを使う配布先' }))
   const dialog = await screen.findByRole('dialog', { name: '配る先のお店を選ぶ' })
@@ -100,4 +100,69 @@ it('編集可能のまま本人確認が更新されても、開いていた候�
  verifiedStaffRole('owner')
  await waitFor(()=>expect(mocks.candidates).toHaveBeenCalledTimes(2))
  expect(screen.queryByRole('button',{name:'希望の商品を差し込む'})).toBeNull()
+})
+
+function StoreHost({ initial = '', ids: first = [] }: { initial?: string; ids?: string[] }) {
+  const [ids, setIds] = useState<string[]>(first), [value, change] = useState(initial)
+  return <HqInterpolationProvider targetAccountIds={ids} surface="hq_template"><HqInterpolationTargets accounts={[{ id: 'a', name: '見本A' }]} value={ids} onChange={setIds} /><HqMessageBody value={value} onChange={change} /><output data-testid="value">{value}</output></HqInterpolationProvider>
+}
+it('お店を選ぶ前でも、どの店でも使える物を差し込める。店ごとの物は選ぶ窓へ案内する', async () => {
+  render(<StoreHost />)
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
+  const picker = await screen.findByRole('dialog', { name: '差し込む項目を選ぶ' })
+  for (const label of ['LINEの表示名', 'メール', '店名', '店の電話番号', '予約ページ', '配信日：月日']) expect(within(picker).getByRole('button', { name: `${label}を差し込む` })).toBeTruthy()
+  expect(within(picker).queryByText('希望の商品')).toBeNull()
+  expect(within(picker).getByRole('region', { name: 'お店を選ぶと出ます' })).toBeTruthy()
+  fireEvent.click(within(picker).getByRole('button', { name: '店の電話番号を差し込む' }))
+  expect(screen.getByTestId('value').textContent).toBe('{{var.store_phone}}')
+  expect(mocks.candidates).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
+  fireEvent.click(within(await screen.findByRole('dialog', { name: '差し込む項目を選ぶ' })).getByRole('button', { name: 'お店を選ぶ' }))
+  expect(await screen.findByRole('dialog', { name: '配る先のお店を選ぶ' })).toBeTruthy()
+  expect(screen.queryByRole('dialog', { name: '差し込む項目を選ぶ' })).toBeNull()
+})
+const ref = (request: InterpolationCandidatesRequest, token: string, label: string, disabledReason: InterpolationCandidatesResponse['candidates'][number]['disabledReason'] = null): InterpolationCandidatesResponse['candidates'][number] => ({
+  id: token, token, label, category: token.startsWith('{{var') ? 'common_var' : 'friend_field', type: 'text', source: { kind: 'common_var', accountId: request.accountId, definitionId: 'd' }, disabledReason, example: null, perRecipient: false,
+})
+const answerWith = (...extra: Array<(request: InterpolationCandidatesRequest) => InterpolationCandidatesResponse['candidates'][number]>) => mocks.candidates.mockImplementation(async (request: InterpolationCandidatesRequest) => {
+  const base = response(request)
+  return { success: true, data: { ...base, candidates: [...base.candidates, ...extra.map(make => make(request))] } }
+})
+const COMMON_BODY = '{{name}} {{field.fixed_name}} {{account.name}} {{date:md}} {{var.store_phone}}'
+it('先に入れた共通の差し込みは、お店を選んだ後も使えないとは言わない', async () => {
+  const mapping = { code: 'mapping_required' as const, message: '対応がありません' }
+  answerWith(request => ref(request, '{{field_ref:fixed-name:1:fixed_name}}', '名前', mapping), request => ref(request, '{{var_ref:phone:1:store_phone}}', '店の電話番号', mapping))
+  render(<StoreHost initial={COMMON_BODY} ids={['a']} />)
+  await waitFor(() => expect(mocks.candidates).toHaveBeenCalledTimes(1))
+  await waitFor(() => expect(screen.queryByText('差し込みの対応を確認しています…')).toBeNull())
+  expect(screen.queryByText(/登録されていない|確かめられません|対応がありません/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
+  fireEvent.click(await screen.findByRole('button', { name: '店の電話番号を差し込む' }))
+  expect(screen.getByTestId('value').textContent).toBe(`${COMMON_BODY}{{var.store_phone}}`)
+})
+it('本当に使えない物は今まで通り知らせる', async () => {
+  answerWith(request => ref(request, '{{var_ref:phone:1:store_phone}}', '店の電話番号', { code: 'unavailable', message: '今はこの共通情報を使えません' }), request => ref(request, '{{var_ref:hours:1:business_hours}}', '営業時間', { code: 'mapping_required', message: '対応がありません' }))
+  render(<StoreHost initial="{{var.store_phone}} {{var.reservation_url}} {{var_ref:hours:1:business_hours}} {{unknown}}" ids={['a']} />)
+  expect(await screen.findByText('店の電話番号：今はこの共通情報を使えません')).toBeTruthy()
+  expect(screen.getByText(/^予約ページ：このお店の共通情報で、使える値を確かめられませんでした/)).toBeTruthy()
+  expect(screen.getByText('営業時間：対応がありません')).toBeTruthy()
+  expect(screen.getByText(/登録されていない差し込み/)).toBeTruthy()
+})
+it('前に保存した「お店の定義を指す差し込み」も、使える間は警告しない', async () => {
+  answerWith(request => ref(request, '{{field_ref:fixed-name:1:fixed_name}}', '名前'))
+  render(<StoreHost initial="{{field_ref:fixed-name:1:fixed_name}} {{field_ref:fixed-name:9:fixed_name}}" ids={['a']} />)
+  /* 版が違う1つだけを知らせる。 */
+  expect(await screen.findByText(/登録されていない差し込み/)).toBeTruthy()
+  cleanup()
+  render(<StoreHost initial="{{field_ref:fixed-name:1:fixed_name}}" ids={['a']} />)
+  await waitFor(() => expect(mocks.candidates).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(screen.queryByText('差し込みの対応を確認しています…')).toBeNull())
+  expect(screen.queryByText(/登録されていない差し込み/)).toBeNull()
+})
+it('同じ画面にお店を選ぶ欄が無い時は、渡された所へ案内する', async () => {
+  const choose = vi.fn()
+  render(<HqInterpolationProvider targetAccountIds={[]} surface="hq_broadcast" onChooseStore={choose}><HqMessageBody value="" onChange={() => {}} /></HqInterpolationProvider>)
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'お店を選ぶ' }))
+  await waitFor(() => expect(choose).toHaveBeenCalledTimes(1))
 })

@@ -38,6 +38,6 @@ it('ボタンの文字と押したときの動きを必須として案内する'
   render(<Harness />)
   const label = screen.getByLabelText('カード1のボタン1の文字')
   expect(label.getAttribute('aria-required')).toBe('true')
-  expect(label.closest('[data-field]')?.textContent ?? label.parentElement?.parentElement?.textContent).toContain('必須')
+  expect(label.closest('[data-message-body]')?.parentElement?.textContent).toContain('必須')
   expect(screen.getAllByText('必須').length).toBeGreaterThanOrEqual(2)
 })

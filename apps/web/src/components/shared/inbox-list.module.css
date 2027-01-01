@@ -27,6 +27,7 @@ html:root .olderMessages { padding: var(--space-4) var(--polish-space-field); ba
 
 @layer components {
 .channelContent { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: var(--space-8); align-items: flex-start; }
+.channelContent > [data-inbox-name] { max-width: 100%; }
 .channelPreview { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-faint); font-size: var(--text-caption); }
 .channelAside { display: flex; flex-shrink: 0; flex-direction: column; align-items: flex-end; gap: var(--space-8); color: var(--color-ink-faint); font-size: var(--text-caption); }
 .channelAvatar { position: relative; display: inline-flex; flex: none; }

@@ -5,6 +5,7 @@ import type { InterpolationCandidatesRequest, InterpolationSurface, Interpolatio
 import { api } from '@/lib/api'
 import InsertTextField, { type InsertTextFieldHandle, type InsertTextFieldProps } from './insert-text-field'
 import InterpolationPicker from './interpolation-picker'
+import { SingleLineInsertBody } from './message-insert-row'
 import { interpolationScopeKey, interpolationTokenSpecs } from './interpolation-candidates'
 import { useInterpolationCandidates, type InterpolationCandidateLoader } from './use-interpolation-candidates'
 import { isImeComposing } from './ime'
@@ -71,7 +72,7 @@ export default function InterpolationInput({ accountId, surface, media, targetAc
       target.current?.setSelectionRange(start + token.length, start + token.length)
     })
   }
-  return <>
+  const content = <>
     <InsertTextField {...props} normalizePastedText={singleLine ? value => value.replace(/[\r\n]+/g, ' ') : props.normalizePastedText} aria-required={props['aria-required'] ?? (props.required || undefined)} aria-multiline={!singleLine} onValueChange={value => props.onValueChange(singleLine ? value.replace(/[\r\n]+/g, ' ') : value)} onKeyDown={event => {
       if (singleLine && event.key === 'Enter' && !isImeComposing(event)) { event.preventDefault(); return }
       props.onKeyDown?.(event)
@@ -80,7 +81,8 @@ export default function InterpolationInput({ accountId, surface, media, targetAc
       if (typeof externalRef === 'function') externalRef(field)
       else if (externalRef) externalRef.current = field
     }} />
-    {controls !== undefined ? controls : <InterpolationPicker catalog={interpolation.catalog} scopeKey={interpolation.scopeKey} count={count} onInsert={insert}
+    {controls !== undefined ? controls : <InterpolationPicker catalog={interpolation.catalog} scopeKey={interpolation.scopeKey} count={count} onInsert={insert} triggerVariant={singleLine ? 'inline' : 'footer'}
       disabled={props.disabled || props.readOnly} lockedReason={lockedReason ?? (props.readOnly ? lockReason(false) : undefined)} canChangeNow={canChangeNow} />}
   </>
+  return singleLine && controls === undefined ? <SingleLineInsertBody>{content}</SingleLineInsertBody> : content
 }

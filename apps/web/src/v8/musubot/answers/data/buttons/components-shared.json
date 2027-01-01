@@ -363,7 +363,7 @@
 {"id":"b4de53d1ec6","revision":"b9b11cd6","label":"設定を閉じる","place":"設定を入れる所（フォームの詳しい設定など）","what":"開いている詳しい設定をたたみます。","after":"入れた内容は残ります。画面を保存すると決まります。"}
 ]},
 {"screens":["/auto-replies/edit","/broadcasts","/broadcasts/new","/chats","/ec-commerce","/ec-commerce/identity-candidates","/friend-add-settings","/hq/broadcasts","/hq/broadcasts/detail","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/hq/templates/starter-sets","/m/chats","/nen-campaigns/edit","/reminders/edit","/restaurant-test/line-followup","/scenarios/detail","/scenarios/first-step","/templates/carousel","/templates/edit","/templates/questions/new"],"buttons":[
-{"id":"b96a9b1b153","revision":"79aba922","label":"差し込む","place":"メッセージの本文の下・受信箱の返信の上","what":"名前や予約の日時など、人やお店ごとに変わる言葉を本文に入れます。","after":"「差し込む項目を選ぶ」の窓が出ます。"},
+{"id":"b96a9b1b153","revision":"37039b7e","label":"差し込む","place":"メッセージの本文の下・1行の欄の右の中・受信箱の返信の上","what":"名前や予約の日時など、人やお店ごとに変わる言葉を本文に入れます。","after":"「差し込む項目を選ぶ」の窓が出ます。"},
 {"id":"bc43bd5463c","revision":"7adf0d64","label":"閉じる","place":"差し込む項目を選ぶ窓","what":"差し込みを入れずに、窓を閉じます。","after":"書いた文はそのままです。"},
 {"id":"b5482c3045d","revision":"a37c6d86","label":"読み直す","place":"差し込む項目を選ぶ窓","what":"名前などの、差し込める項目の一覧を読み直します。","after":"書いた文は変わりません。"},
 {"id":"b0d7c214c22","revision":"54a4d753","label":"すべて（使える数。使えない時は「使えません」）","alias":"すべて使えません","place":"「差し込む項目を選ぶ」窓の左","what":"すべての種類の項目を出します。","after":"見える項目が変わるだけです。","undo":"戻せる"},
@@ -372,7 +372,8 @@
 {"id":"b69c57f602e","revision":"7aeece5b","label":"何日後の日付／目標日までの日数","alias":"〇を設定する","place":"「差し込む項目を選ぶ」窓","what":"日付や日数を決める欄を開きます。","after":"すぐ下に欄が出ます。もう一度押すとたたみます。"},
 {"id":"bbbbf984929","revision":"8ccb04ab","label":"日付を差し込む","place":"「差し込む項目を選ぶ」窓の「何日後の日付」","what":"配信日から数えた日付を本文に入れます。","after":"札が入って窓が閉じます。0から999までの日数で決めます。","undo":"戻せる"},
 {"id":"b54165913f2","revision":"55af2993","label":"日数を差し込む","place":"「差し込む項目を選ぶ」窓の「目標日までの日数」","what":"決めた日までの残り日数を本文に入れます。","after":"札が入って窓が閉じます。目標日を選ぶまで押せません。","undo":"戻せる"},
-{"id":"bff68515c1f","revision":"0b40fa00","label":"見る ›／たたむ","alias":"たたむ見る›","place":"「差し込む項目を選ぶ」窓の下","what":"ここでは使えない項目と、その理由を見せます。","after":"下に一覧が出ます。もう一度押すとたたみます。"}
+{"id":"bff68515c1f","revision":"0b40fa00","label":"見る ›／たたむ","alias":"たたむ見る›","place":"「差し込む項目を選ぶ」窓の下","what":"ここでは使えない項目と、その理由を見せます。","after":"下に一覧が出ます。もう一度押すとたたみます。"},
+{"id":"b9b0e8fe496","revision":"5b17fa67","label":"お店を選ぶ","place":"統括の「差し込む項目を選ぶ」窓の下","what":"配る先のお店を選ぶ所を開きます。選ぶと、そのお店の友だち情報と共通情報も差し込めます。","after":"差し込みの窓が閉じて、お店を選ぶ窓か、送る相手を選ぶ段へ移ります。書いた文はそのままです。"}
 ]},
 {"screens":"*","buttons":[
 {"id":"bd2bc6f6a6d","revision":"d8acf8f5","label":"接続に問題：〇を開く（〇は状態の札の文字）","alias":"〇：〇を開く","place":"統括コンソール（「接続に問題」の数字）","what":"接続に問題があるアカウントを確かめる画面を開きます。","after":"開くだけで、接続の設定は変わりません。"},

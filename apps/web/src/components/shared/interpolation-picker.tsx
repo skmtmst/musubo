@@ -29,8 +29,8 @@ export interface InterpolationPickerProps {
   title?: string
   lockedReason?: string
   canChangeNow?: () => boolean
-  /** 入口の置き方（既定 'footer'＝枠の下の行、'inbox-tool'＝受信箱の上の段、'toolbar'＝上のボタン列）。 */
-  triggerVariant?: 'footer' | 'inbox-tool' | 'toolbar'
+  /** 入口の置き方（既定 'footer'＝枠の下の低い行、'inline'＝1行の欄の右の中、'inbox-tool'＝受信箱の上の段、'toolbar'＝上のボタン列）。 */
+  triggerVariant?: 'footer' | 'inline' | 'inbox-tool' | 'toolbar'
 }
 
 type DateCalcKind = 'offset' | 'until'
@@ -232,11 +232,11 @@ export default function InterpolationPicker({ catalog, scopeKey, onInsert, count
         差し込む
       </Button>
     ) : (
-      <MessageInsertRow count={count} hideLabel>
+      <MessageInsertRow count={count} hideLabel inline={triggerVariant === 'inline'}>
         <Button
           type="button"
-          variant="secondary"
-          size="inbox-tool"
+          variant="text"
+          size="insert"
           disabled={triggerDisabled}
           title={title}
           lockedReason={lockedReason}
@@ -244,7 +244,7 @@ export default function InterpolationPicker({ catalog, scopeKey, onInsert, count
           aria-expanded={Boolean(open)}
           onClick={openPicker}
         >
-          <Braces aria-hidden="true" size={16} />
+          <Braces aria-hidden="true" size={14} />
           差し込む
         </Button>
       </MessageInsertRow>
@@ -360,6 +360,7 @@ export default function InterpolationPicker({ catalog, scopeKey, onInsert, count
                 })}
               </nav>
 
+              <div className={styles.paneColumn}>
               <div className={styles.pane} data-interpolation-scroll-pane="">
                 {usableGroups.map(group => (
                   <section key={group.category} className={styles.group} aria-label={group.label}>
@@ -555,6 +556,21 @@ export default function InterpolationPicker({ catalog, scopeKey, onInsert, count
                       </div>
                     ) : null}
                   </div>
+                ) : null}
+              </div>
+                {catalog.beforeStore ? (
+                  <section className={styles.beforeStore} aria-label="お店を選ぶと出ます">
+                    <div className={styles.beforeStoreText}>
+                      <h3 className={styles.beforeStoreHeading}>お店を選ぶと出ます</h3>
+                      <p className={styles.beforeStoreNote}>お店で作った友だち情報と、共通情報</p>
+                    </div>
+                    {catalog.beforeStore.onChooseStore ? <Button variant="secondary" size="compact" onClick={() => {
+                      const choose = catalog.beforeStore?.onChooseStore
+                      setSession(null)
+                      /* この窓が閉じて元の場所へ焦点を戻した後に、選ぶ窓を開く。 */
+                      requestAnimationFrame(() => choose?.())
+                    }}>お店を選ぶ</Button> : null}
+                  </section>
                 ) : null}
               </div>
             </>

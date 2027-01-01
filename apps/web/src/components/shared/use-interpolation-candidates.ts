@@ -11,6 +11,8 @@ export interface InterpolationCatalog {
   state: 'idle' | 'loading' | 'ready' | 'failed'
   capabilities: InterpolationCandidatesResponse['capabilities']
   reload: () => void
+  /** お店を選ぶ前の統括だけ。お店を選ぶと増える物の案内と、選ぶ所を開く処理。 */
+  beforeStore?: { onChooseStore?: () => void }
 }
 
 /** 検索は手元で行う。読み直し・店変更・権限変更で前の応答を無効にする。 */

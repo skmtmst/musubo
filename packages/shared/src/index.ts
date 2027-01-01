@@ -89,6 +89,7 @@ export * from './research-form.js';
 export * from './hq-delivery-templates.js';
 export * from './tap-extras.js';
 export * from "./fixed-friend-fields";
+export { HQ_COMMON_INTERPOLATIONS, hqCommonInterpolationToken } from './hq-common-interpolations.js';
 export * from './affiliate-bank.js';
 export * from './affiliate-statement-expiry.js';
 export * from './form-availability.js';
