@@ -1,0 +1,6 @@
+.scan { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: auto; min-height: 48px; padding-inline: 24px; border: 1px solid; border-radius: 999px; font-size: 15px; line-height: 23px; font-weight: 700; white-space: nowrap; box-shadow: var(--liff-card-shadow); }
+/* 浮かせた操作のまわりは、下の中身をそのまま押せるようにする。 */
+.float { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; max-width: var(--liff-content-max, 448px); margin-inline: auto; padding-inline: 20px; pointer-events: none; }
+.float > * { pointer-events: auto; }
+.above { position: absolute; inset-inline: 0; bottom: 100%; padding-bottom: 12px; }
+.bare { position: fixed; inset-inline: 0; bottom: 0; padding-bottom: max(16px, env(safe-area-inset-bottom)); }

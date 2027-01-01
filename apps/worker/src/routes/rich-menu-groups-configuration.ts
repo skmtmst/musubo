@@ -8,10 +8,8 @@ import { getPinnedMediaObject } from '../services/media-upload-storage.js';
 import { logger } from '@line-crm/shared/server';
 import { withStyleSampleMetadata } from '../services/style-sample-metadata.js';
 import { inputError } from '../lib/input-errors.js';
-import { isPublishLeaseHeld } from '@line-crm/db/src/rich-menus/publish.js';
+import { isPublishLeaseHeld, editedRichMenuId, richMenuEditId, discardRichMenuEdit, hasRichMenuEdit, openRichMenuEdit, syncRichMenuEditMeta } from '@line-crm/db/src/rich-menus/index.js';
 import { fail } from '../lib/fail.js';
-import { editedRichMenuId, richMenuEditId } from '@line-crm/db/src/rich-menus/edit-mark.js';
-import { discardRichMenuEdit, hasRichMenuEdit, openRichMenuEdit, syncRichMenuEditMeta } from '@line-crm/db/src/rich-menus/edits.js';
 import { getRichMenuGroups, getRichMenuGroupById, getRichMenuGroupWithPages, getRichMenuDeleteImpact, createRichMenuGroup, saveRichMenuGroupDraft, deleteRichMenuGroup, setRichMenuPageImage, listRichMenuSchedulesByGroup, cancelRichMenuSchedule, getMediaById, jstNow } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 

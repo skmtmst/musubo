@@ -1,4 +1,4 @@
-import { editedRichMenuId } from '@line-crm/db/src/rich-menus/edit-mark.js';
+import { editedRichMenuId } from '@line-crm/db/src/rich-menus/index.js';
 import { type RichMenuGroup } from '@line-crm/db';
 
 // ----- Serialization (snake_case row → camelCase response) -----

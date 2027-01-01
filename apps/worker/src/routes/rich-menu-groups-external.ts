@@ -7,7 +7,7 @@ import { serializeGroup } from './rich-menu-group-display.js';
 import { type ExternalLineArea } from './rich-menu-external-types.js';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
-import { listEditedRichMenuIds } from '@line-crm/db/src/rich-menus/edits.js';
+import { listEditedRichMenuIds } from '@line-crm/db/src/rich-menus/index.js';
 import { getRichMenuGroups, createRichMenuGroup, setRichMenuPageImage, acquirePublishLease, releasePublishLease, renewPublishLease, setPageRichMenuId, markRichMenuGroupPublished, getLineAccountById, getRichMenuTapStats, getRichMenuAudienceStats, listRichMenuGroupIdsByAreaLabel, normalizeRichMenuSearchText, jstNow, type RichMenuAreaInput } from '@line-crm/db';
 
 import { RICH_MENU_DIMENSIONS } from '@line-crm/shared';

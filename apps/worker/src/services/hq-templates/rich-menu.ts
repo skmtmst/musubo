@@ -1,4 +1,4 @@
-import { RICH_MENU_NOT_EDIT_SQL } from '@line-crm/db/src/rich-menus/edit-mark.js';
+import { RICH_MENU_NOT_EDIT_SQL } from '@line-crm/db/src/rich-menus/index.js';
 import type { RichMenuAdapterOptions, RichMenuReferenceResolver } from './rich-menu-contract.js';
 export type { RichMenuReferenceResolver, RichMenuAdapterOptions } from './rich-menu-contract.js';
 import { resolvePortableMenuActions } from './rich-menu-portable-actions.js';

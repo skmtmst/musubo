@@ -80,12 +80,15 @@ export {
 export {
   RICH_MENU_NOT_EDIT_SQL,
   applyRichMenuEdit,
+  clearOtherDefaultRichMenus,
   discardRichMenuEdit,
   editedRichMenuId,
   hasRichMenuEdit,
   listEditedRichMenuIds,
+  listRichMenuIndividualLinks,
   openRichMenuEdit,
   readRichMenuEditForPublish,
+  replaceRichMenuLineIdReferences,
   richMenuEditId,
   syncRichMenuEditMeta,
 } from './edits.js';

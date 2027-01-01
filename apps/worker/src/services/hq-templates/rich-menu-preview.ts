@@ -1,4 +1,4 @@
-import { RICH_MENU_NOT_EDIT_SQL } from '@line-crm/db/src/rich-menus/edit-mark.js';
+import { RICH_MENU_NOT_EDIT_SQL } from '@line-crm/db/src/rich-menus/index.js';
 import { normalizeScopedTagName } from '@line-crm/db';
 import { requireTargetAccounts, HqTemplateError } from './distribution.js';
 import { parseRichMenuTemplateDefinition, richMenuReferences } from './rich-menu.js';

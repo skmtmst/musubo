@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VISIT_STAMP_TIER_LABELS, visitStampDarkInk } from '@line-crm/shared';
 import stampStyles from './visit-stamps.module.css';
 import StampConditions from '../components/stamp-conditions.js';
-import StampScanButton, { canScanStamp } from '../components/stamp-scan-button.js';
+import { StampBottomBar, canScanStamp } from '../components/stamp-scan-button.js';
 import type { VisitStampCard, VisitStampIssuedCard, VisitStampRedemption, VisitStampReward, VisitStampRewardRule, VisitStampWallet } from '@line-crm/shared';
 import { api, visitStampMilestoneApi, visitStampsApi } from '../lib/api.js';
 import { SUBMIT_FAILED_MESSAGE, logFailure } from '../lib/user-message.js';
@@ -396,12 +396,12 @@ export default function VisitStamps() {
         <p className="text-xs leading-[18px] text-ink-secondary">{paperMigrationNoticeText(awardNotificationEnabled)}</p>
         {error ? <p role="alert" className="text-[13px] leading-5 text-danger">{error}</p> : null}
       </div>
-      <BottomBar appearance="stamp" floating={canScanStamp(accountId) ? <StampScanButton accountId={accountId} color={card.settings.backgroundColor} /> : undefined}>
+      <StampBottomBar accountId={accountId} color={card.settings.backgroundColor}>
         {milestone && canScanStamp(accountId) && showBarState(pick, wallet.rewardGroups ?? [], previous) === 'none' ? null : milestone ? <MilestoneShowAction pick={pick} wallet={wallet} previous={previous} busy={busy} onShow={() => void show()} />
           : info.best ? (
           <Button variant="stamp-primary" disabled={busy} onClick={() => void show()}><Icon name="gift" className="h-4 w-4" />店員に見せる</Button>
         ) : null}
-      </BottomBar>
+      </StampBottomBar>
     </LiffLookScope>
   );
 }

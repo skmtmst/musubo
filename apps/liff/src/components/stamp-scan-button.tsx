@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { visitStampDarkInk } from '@line-crm/shared';
 import liff from '../lib/liff-runtime.js';
 import { logFailure } from '../lib/user-message.js';
 import Button from './ui/button/index.js';
-import Icon from './ui/icon.js';
+import BottomBar from './ui/bottom-bar.js';
+import styles from './stamp-scan-button.module.css';
 
 /** 読んだ文字が、このお店の来店スタンプの QR なら、押印の画面の住所を返す。ほかの QR は開かない。 */
 export function stampQrPath(value: string, accountId: string): string | null {
@@ -48,7 +49,17 @@ export default function StampScanButton({ accountId, color, open = (path: string
   return (
     <>
       {error ? <p role="alert" className="rounded-(--liff-radius) border border-liff-line-strong bg-canvas px-4 py-3 text-[13px] leading-5 text-danger shadow-(--liff-card-shadow)">{error}</p> : null}
-      <Button variant="stamp-scan" style={cardTint(color)} disabled={busy} onClick={() => void scan()}><Icon name="scan-line" className="h-5 w-5" />QRコードをスキャン</Button>
+      <Button variant="plain" className={styles.scan} style={cardTint(color)} disabled={busy} onClick={() => void scan()}>
+        <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10" /></svg>
+        QRコードをスキャン
+      </Button>
     </>
   );
+}
+
+/** カードの画面の下。読み取れる時は［QRコードをスキャン］を下の操作の上に浮かせ、下の操作が無い時は帯を出さずボタンだけを固定する。 */
+export function StampBottomBar({ accountId, color, children }: { accountId: string; color?: string; children?: ReactNode }) {
+  const scan = canScanStamp(accountId) ? <StampScanButton accountId={accountId} color={color} /> : null;
+  if (scan && !children) return <div data-liff-bottom-bar className={`${styles.float} ${styles.bare}`}>{scan}</div>;
+  return <BottomBar appearance="stamp">{scan ? <div className={`${styles.float} ${styles.above}`}>{scan}</div> : null}{children}</BottomBar>;
 }

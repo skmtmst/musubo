@@ -1,4 +1,4 @@
-import { RICH_MENU_NOT_EDIT_SQL } from '@line-crm/db/src/rich-menus/edit-mark.js';
+import { RICH_MENU_NOT_EDIT_SQL } from '@line-crm/db/src/rich-menus/index.js';
 import { StampError } from '../visit-stamps.js';
 import { mapHqInterpolationReferences } from '../../features/interpolation/index.js';
 import { copyHqMediaStream } from '../hq-media-stream.js';

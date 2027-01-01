@@ -1,4 +1,4 @@
-import { RICH_MENU_NOT_EDIT_SQL } from '@line-crm/db/src/rich-menus/edit-mark.js';
+import { RICH_MENU_NOT_EDIT_SQL } from '@line-crm/db/src/rich-menus/index.js';
 import { savedStyleMenuPreview } from '../services/style-menu-preview.js';
 import { starterCatalogRuntime } from './style-starter-runtime.js';
 import { styleEcSummary } from './style-ec-summary.js';

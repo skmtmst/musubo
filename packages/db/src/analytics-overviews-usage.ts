@@ -1,4 +1,4 @@
-import { RICH_MENU_NOT_EDIT_SQL } from './rich-menus/edit-mark.js';
+import { RICH_MENU_NOT_EDIT_SQL } from './rich-menus/index.js';
 import { getAttributeResourceUsage } from './analytics-resource-usage.js';
 import { FEATURE_IDS } from '@line-crm/shared';
 import { type AnalyticsOverviewContext } from './analytics-overviews-types.js';
