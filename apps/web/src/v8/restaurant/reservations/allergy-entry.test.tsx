@@ -123,7 +123,7 @@ it.each(['create','edit','walk_in'] as const)('%sで選んで閉じると破棄�
   else if(entry==='walk_in')render(<WalkInDialog open accountId="account-1" allergyAccountId="store-account" storeId="store-1" staffRole="owner" tables={tables} onClose={close} onSaved={()=>{}} />)
   else render(<EditReservationDialog accountId="account-1" allergyAccountId="store-account" staffRole="owner" reservation={reservation('r1')} tables={tables} courses={[]} busy={false} canWrite onClose={close} onSave={vi.fn()} onCancelReservation={()=>{}} onRestore={()=>{}} />)
   await selectEgg();fireEvent.click(screen.getByRole('button',{name:'キャンセル',exact:true}))
-  await screen.findByRole('dialog',{name:'入力を破棄しますか？'})
+  await screen.findByRole('dialog',{name:'保存していない変更があります'})
   expect(close).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'編集を続ける'}))
   expect(await screen.findByRole('button',{name:'「卵」を外す'})).toBeTruthy();expect(close).not.toHaveBeenCalled()
 })

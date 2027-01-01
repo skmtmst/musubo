@@ -50,3 +50,18 @@ describe('作った物の選択に旧テーマの除外を設けない', () => {
     expect(inspectPickers(`${imports}export const Screen = () => (<EntitySelect label="タグ" />)`)).toEqual([])
   })
 })
+
+describe('未保存の確認を共通窓へそろえる', () => {
+  it.each([
+    '<ConfirmDialog title="保存していない変更があります" confirmLabel="保存せずに移る" />',
+    '<Dialog title="入力を破棄しますか？" confirmLabel="破棄する" />',
+    "import Check from '@/components/shared/confirm-dialog'; const Screen = () => <Check confirmLabel=\"保存せずに閉じる\" />",
+    '<ConfirmDialog title={dirty ? "入力中のカルテを破棄しますか？" : "確認"} />',
+  ])('個別の確認が増えたら落とす: %s', source => {
+    expect(inspectSource('src/v8/example/screen.tsx', source)).toContain('src/v8/example/screen.tsx: unsaved confirmation must use UnsavedLeaveDialog')
+    expect(inspectSource('src/v8/example/screen.tsx', '<UnsavedLeaveDialog action="switch" subject="カルテ" />')).toEqual([])
+  })
+  it('別の意味の確認は変えない', () => {
+    expect(inspectSource('src/v8/example/screen.tsx', '<ConfirmDialog title="最新のメモを置き換えますか？" />')).toEqual([])
+  })
+})

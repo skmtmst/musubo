@@ -65,7 +65,7 @@ it('保存失敗はオンと表示せず、読み直しを案内する', async (
   expect(within(screen.getByRole('dialog')).getByRole('button', { name: '読み直す' })).toBeTruthy()
   expect(screen.getByRole('switch', { name: 'バナー生成' }).getAttribute('aria-checked')).toBe('false')
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'キャンセル' }))
-  fireEvent.click(screen.getByRole('button', { name: '破棄する' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存せずに閉じる' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(screen.getByText('AI の機能を保存できませんでした。設定を読み直してからお試しください。')).toBeTruthy()
   expect(screen.getByRole('button', { name: '読み直す' })).toBeTruthy()

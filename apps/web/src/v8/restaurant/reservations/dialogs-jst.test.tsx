@@ -44,7 +44,7 @@ it('アレルギーだけ変更して閉じると破棄を確認する', async()
  fireEvent.focus(field)
  fireEvent.click(screen.getByRole('option',{name:'卵'}))
  fireEvent.click(screen.getByRole('button',{name:'キャンセル'}))
- expect(await screen.findByText('入力を破棄しますか？')).toBeTruthy()
+ expect(await screen.findByText('保存していない変更があります')).toBeTruthy()
  expect(onClose).not.toHaveBeenCalled()
 })
 

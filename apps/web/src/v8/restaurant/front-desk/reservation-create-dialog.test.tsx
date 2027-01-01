@@ -72,7 +72,7 @@ describe('飲食店の共通「予約を入れる」ダイアログ', () => {
     fireEvent.change(within(dialog).getByLabelText('店内メモ'), { target: { value: ' 窓側を希望 ' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
     expect(onClose).not.toHaveBeenCalled()
-    fireEvent.click(await screen.findByRole('button', { name: /続ける|編集に戻る|戻る/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /続ける|編集を続ける|戻る/ }))
     fireEvent.change(within(dialog).getByLabelText('お名前'), { target: { value: '見本 一郎' } })
     const submit = within(dialog).getByRole('button', { name: '予約を入れる' })
     await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false))

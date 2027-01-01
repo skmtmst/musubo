@@ -67,7 +67,7 @@ it('保存名を入力して内窓を閉じても、外側から離れる前に�
   fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
   expect(close).not.toHaveBeenCalled()
   expect(await screen.findByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: '保存せずに移る' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存せずに閉じる' }))
   expect(close).toHaveBeenCalledOnce()
 })
 it('入力した検索条件を閉じる前に確認し、編集を続けられる', async () => {

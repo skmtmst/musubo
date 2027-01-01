@@ -3,6 +3,7 @@ import { basename, join, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import ts from 'typescript'
 import postcss from 'postcss'
+import { inspectUnsavedSource } from './v8-guard/unsaved-confirmations.mjs'
 
 const WEB = fileURLToPath(new URL('../', import.meta.url))
 const isTest = name => /(?:^|\/)(?:test-utils|__tests__)(?:\/|$)|\.(?:test|spec|test-support)\.[^.]+$/.test(name)
@@ -14,7 +15,7 @@ const filesIn = dir => readdirSync(dir, { withFileTypes: true }).flatMap(entry =
 /** 現役のコードだけを調べる。試験の負の例とAPIの機能番号は対象外。 */
 export function inspectSource(name, source) {
   if (isTest(name)) return []
-  const findings = new Set()
+  const findings = new Set(inspectUnsavedSource(name, source))
   const fail = reason => findings.add(`${name}: ${reason}`)
   if (/(?:-|\.)v[67]\.(?:tsx?|css|mjs)$/.test(basename(name))) fail('legacy appearance file')
   if (name.endsWith('.css')) {
@@ -54,7 +55,9 @@ export function verify(web = WEB) {
   for (const name of ['next.config.ts', 'next.config.mjs', 'tailwind.config.ts']) {
     if (existsSync(join(web, name))) candidates.push(join(web, name))
   }
-  return candidates.flatMap(file => inspectSource(relative(web, file).replaceAll('\\', '/'), readFileSync(file, 'utf8')))
+  const liff = join(web, '../liff/src')
+  const liffFindings = existsSync(liff) ? filesIn(liff).filter(file => /\.tsx$/.test(file)).flatMap(file => inspectUnsavedSource('liff/src/' + relative(liff, file).replaceAll('\\', '/'), readFileSync(file, 'utf8'))) : []
+  return [...liffFindings, ...candidates.flatMap(file => inspectSource(relative(web, file).replaceAll('\\', '/'), readFileSync(file, 'utf8')))]
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

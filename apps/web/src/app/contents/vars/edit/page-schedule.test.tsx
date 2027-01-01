@@ -239,8 +239,8 @@ describe('共通情報: 更新スケジュールの操作で入力中の内容�
     await setValue(byId('sc-value'), '入力中の予定')
     await click(byExactText('button', 'キャンセル'))
     // V8の共通窓は入力の破棄を確認する。保存済みの予定の削除とは別。
-    expect(document.body.textContent).toContain('入力を破棄しますか？')
-    await click(byExactText('button', '破棄する'))
+    expect(document.body.textContent).toContain('保存していない変更があります')
+    await click(byExactText('button', '保存せずに閉じる'))
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)) })
     expect(document.querySelector('#sc-value')).toBeNull()
     expect(document.body.textContent).not.toContain('「更新の予定」を削除しますか')

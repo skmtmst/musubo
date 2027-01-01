@@ -27,7 +27,7 @@ test('欄全体で窓を開き、フォルダ・検索で絞って複数選択�
   fireEvent.click(dialog.getByRole('checkbox', { name: '来店', exact: true }))
   expect(change).not.toHaveBeenCalled()
   fireEvent.click(dialog.getByRole('button', { name: 'キャンセル' }))
-  fireEvent.click(within(screen.getByRole('dialog', { name: '入力を破棄しますか？' })).getByRole('button', { name: '破棄する' }))
+  fireEvent.click(within(screen.getByRole('dialog', { name: '保存していない変更があります' })).getByRole('button', { name: '保存せずに閉じる' }))
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'タグを選ぶ' })).toBeNull())
   expect(change).not.toHaveBeenCalled()
   const reopened = await open()

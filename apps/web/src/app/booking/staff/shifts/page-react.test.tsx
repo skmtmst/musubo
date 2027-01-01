@@ -395,9 +395,9 @@ describe('店舗営業時間の編集', () => {
     fireEvent.click(screen.getByRole('switch', { name: '月曜日を開ける' }))
     await screen.findByLabelText('月曜日の開始時刻（1区間目）')
     fireEvent.click(screen.getByRole('tab', { name: '予約のルール' }))
-    await screen.findByText('受付時間への変更を捨てて移りますか？')
-    fireEvent.click(screen.getByRole('button', { name: '編集に戻る' }))
-    await waitFor(() => expect(screen.queryByText('受付時間への変更を捨てて移りますか？')).toBeNull())
+    await screen.findByText('保存していない変更があります')
+    fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
+    await waitFor(() => expect(screen.queryByText('保存していない変更があります')).toBeNull())
     expect(screen.getByRole('switch', { name: '月曜日を開ける' }).getAttribute('aria-checked')).toBe('true')
   })
 
@@ -511,12 +511,12 @@ describe('予約設備の編集', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'キャンセル' }))
 
     // 送らずに破棄か継続を選ばせる。
-    await screen.findByText('保存していない入力が消えます。')
+    await screen.findByText('このまま閉じると、入力した内容が消えます。')
     expect(fixture.updateResource).not.toHaveBeenCalled()
 
     // 編集に戻れば何も送らず、下書きは残る。
     fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
-    await waitFor(() => expect(screen.queryByText('保存していない入力が消えます。')).toBeNull())
+    await waitFor(() => expect(screen.queryByText('このまま閉じると、入力した内容が消えます。')).toBeNull())
     expect(fixture.updateResource).not.toHaveBeenCalled()
     expect(name.value).toBe('書きかけ')
     expect((screen.getByLabelText('受付上限') as HTMLInputElement).value).toBe('9')
@@ -528,9 +528,9 @@ describe('予約設備の編集', () => {
     await editResource()
     fireEvent.change(await screen.findByLabelText('設備名'), { target: { value: '書きかけ' } })
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'キャンセル' }))
-    await screen.findByText('保存していない入力が消えます。')
+    await screen.findByText('このまま閉じると、入力した内容が消えます。')
 
-    fireEvent.click(screen.getByRole('button', { name: '破棄する' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存せずに閉じる' }))
     await resourceAction('受付を停止')
     await waitFor(() => expect(fixture.updateResource).toHaveBeenCalledTimes(1))
     // 状態だけ送る。編集中の値は送らない。
@@ -546,9 +546,9 @@ describe('予約設備の編集', () => {
     await editResource()
     fireEvent.change(await screen.findByLabelText('設備名'), { target: { value: '' } })
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'キャンセル' }))
-    await screen.findByText('保存していない入力が消えます。')
+    await screen.findByText('このまま閉じると、入力した内容が消えます。')
 
-    fireEvent.click(screen.getByRole('button', { name: '破棄する' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存せずに閉じる' }))
     await resourceAction('受付を停止')
     await waitFor(() => expect(fixture.updateResource).toHaveBeenCalledTimes(1))
     expect(fixture.updateResource).toHaveBeenLastCalledWith('account-a', 'resource-a', {
@@ -565,7 +565,7 @@ describe('予約設備の編集', () => {
     expect(fixture.updateResource).toHaveBeenLastCalledWith('account-a', 'resource-a', {
       expectedVersion: 1, isActive: false,
     })
-    expect(screen.queryByText('保存していない入力が消えます。')).toBeNull()
+    expect(screen.queryByText('このまま閉じると、入力した内容が消えます。')).toBeNull()
   })
 
   test('R313: 削除は確認窓を挟み、やめるでは残る', async () => {
@@ -746,9 +746,9 @@ describe('登録済みの休業日の修正・削除 (#953 E-09)', () => {
     fireEvent.click(screen.getByRole('button', { name: /12\/30/ }))
     await screen.findByLabelText('休業の理由')
     fireEvent.click(screen.getByRole('tab', { name: '予約のルール' }))
-    await screen.findByText('休業日への変更を捨てて移りますか？')
-    expect(screen.getByRole('button', { name: '捨てて移る' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '編集に戻る' })).toBeTruthy()
+    await screen.findByText('保存していない変更があります')
+    expect(screen.getByRole('button', { name: '保存せずに切り替える' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '編集を続ける' })).toBeTruthy()
   })
 })
 

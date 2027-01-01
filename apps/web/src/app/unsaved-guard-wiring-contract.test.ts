@@ -217,6 +217,7 @@ const GUARDED = [
  * 子は `onDirtyChange` 等で報告するだけで、自分では確認対話を出さない。
  */
 const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
+  'v8/inbox-chat/inbox-reply-composer.tsx': 'v8/inbox-chat/screen.tsx',
   // メモの未保存状態を画面へ返し、画面の番兵が会話をまたぐ下書きも保護する。
   'v8/inbox-chat/use-inbox-actions.tsx': 'v8/inbox-chat/screen.tsx',
   'v8/events/edit.tsx': 'v8/events/edit-form.tsx',
@@ -443,7 +444,7 @@ const EXEMPTIONS: Record<string, string> = {
   'v8/reminders/detail.tsx':
     'app/reminders/detail/detail-v8.tsx と同じ画面の★V8版。登録者の基準日は行内の小さな編集で「基準日を保存」で確定する。元の画面と同じ扱い',
   'v8/settings/staff/staff.tsx':
-    'app/staff/page.tsx と同じ画面の★V8版。dirty は権限プレビューの「変更後の予定」の印で、編集は右の窓の中。窓のリンクは下書きを捨てて移る仕様として明示済み',
+    'app/staff/page.tsx と同じ画面の★V8版。dirty は権限プレビューの「変更後の予定」の印で、編集は右の窓の中。窓のリンクは下書きを保存せずに切り替える仕様として明示済み',
   'components/accounts/account-ordering.tsx':
     '★V8 LINEアカウント一覧（src/v8/settings/accounts）の「並び順と親子を変える」窓の中身。並び替えは窓の中だけで、窓を閉じると保存前の並びは捨てて一覧を読み直す（v7 の一覧からは開かない）',
   'v8/accounts-detail/dialogs.tsx':

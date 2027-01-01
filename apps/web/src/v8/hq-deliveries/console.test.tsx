@@ -149,7 +149,7 @@ it('編集中の取消しは確認し、戻るを選ぶと本文を残す', asyn
   const input = await screen.findByLabelText('最初に送る内容')
   fireEvent.change(input, { target: { value: '保存前の本文' } })
   fireEvent.click(screen.getByRole('button', { name: 'キャンセル', exact: true }))
-  await screen.findByRole('dialog', { name: '入力を破棄しますか？' })
+  await screen.findByRole('dialog', { name: '保存していない変更があります' })
   fireEvent.click(screen.getByRole('button', { name: '編集を続ける', exact: true }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect((input as HTMLTextAreaElement).value).toBe('保存前の本文')
