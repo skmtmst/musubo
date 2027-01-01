@@ -1136,6 +1136,7 @@
     "v8/style-dashboard/settings-panels.tsx",
     "v8/style-dashboard/staff-board.tsx",
     "v8/style-dashboard/style-dashboard.tsx",
+    "v8/style-dashboard/today-care.tsx",
     "v8/style-dashboard/today-check.tsx",
     "v8/style-dashboard/today-list.tsx",
     "v8/style-dashboard/upcoming-customers.tsx",
