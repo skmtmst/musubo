@@ -378,7 +378,7 @@ function serializeDeliveryItem(
     clickedAt: row.clicked_at,
     version: row.definition_version == null ? null : Number(row.definition_version),
     executionMode: row.execution_mode,
-    retryAvailable: row.resolution_action !== 'resolved' && Number(row.retryable) === 1
+    retryAvailable: row.channel === 'line' && row.audience_type === 'customer' && row.resolution_action !== 'resolved' && Number(row.retryable) === 1
       && (row.status === 'retry_wait' || row.status === 'failed'),
     recordVersion: Number(row.version),
     providerStatus: row.provider_status,

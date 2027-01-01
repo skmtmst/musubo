@@ -6711,7 +6711,7 @@ export const LINE_NOTIFICATION_DELIVERIES = {
     deliveryRun('ec-run-2', '注文ありがとうございます', 'friend-2', '山本 大輔', '#A-10424', 'pending', '2026-10-01T21:20:00+09:00'),
     deliveryRun('ec-run-3', '定期便のお届け日', 'friend-3', '見本 27', '#S-2201', 'excluded', '2026-10-01T20:02:00+09:00', { reason: '通知を受け取らない設定' }),
     deliveryRun('ec-run-4', '発送のお知らせ', 'friend-4', '見本 16', '#A-10422', 'failed', '2026-10-01T21:14:00+09:00', { reason: 'ブロックされています（対応不要）' }),
-    deliveryRun('ec-run-5', '新しい予約が入りました', null, '見本 157', null, 'failed', '2026-10-01T18:02:00+09:00', { recipientType: 'operator', source: '予約管理', reason: 'LINE未ログイン', retryAvailable: false }),
+    deliveryRun('ec-run-5', '新しい予約が入りました', null, '見本 157', null, 'failed', '2026-10-01T18:02:00+09:00', { recipientType: 'operator', channel: 'email', source: '予約管理', reason: 'メールが無いため届きません', retryAvailable: false }),
     deliveryRun('ec-run-6', '入金の確認', 'friend-6', '佐藤 由美', '#A-10398', 'failed', '2026-09-30T12:40:00+09:00', {
       attemptCount: 3, reason: '一時的なエラー', nextRetryAt: '2026-10-02T06:00:00+09:00', retryAvailable: true,
       attemptHistory: [1, 2, 3].map(number => ({ number, outcome: 'failed', attemptedAt: '2026-09-30T12:40:00+09:00', providerRequestId: null, errorCode: null, error: '一時的なエラー' })),
@@ -6723,20 +6723,22 @@ export const LINE_NOTIFICATION_DELIVERIES = {
 
 export const OPERATOR_NOTIFICATION_RECIPIENTS = {
   items: [
-    { id: 'staff-owner', name: '見本 16', lineLinked: true, emailVerified: true, channels: { line: true, email: false, dashboard: true }, canReceive: true },
-    { id: 'staff-support', name: '見本 111', lineLinked: true, emailVerified: false, channels: { line: true, email: false, dashboard: true }, canReceive: true },
-    { id: 'staff-store', name: '見本 101', lineLinked: false, emailVerified: true, channels: { line: false, email: false, dashboard: true }, canReceive: true },
+    { id: 'staff-owner', name: '見本 16', lineLinked: true, emailVerified: true, emailUnavailableReason: null, channels: { line: false, email: true, dashboard: true }, canReceive: true, canReceiveEmail: true },
+    { id: 'staff-support', name: '見本 111', lineLinked: true, emailVerified: false, emailUnavailableReason: 'メールが無いため届きません', channels: { line: false, email: false, dashboard: true }, canReceive: true, canReceiveEmail: false },
+    { id: 'staff-store', name: '見本 101', lineLinked: false, emailVerified: true, emailUnavailableReason: null, channels: { line: false, email: true, dashboard: true }, canReceive: true, canReceiveEmail: true },
     // 絵 hiBO8 の4人目（選んでいない人）。なおす画面で「選ばない人も並ぶ」を見せる。
-    { id: 'staff-part', name: '見本 118', lineLinked: true, emailVerified: false, channels: { line: true, email: false, dashboard: true }, canReceive: true },
+    { id: 'staff-part', name: '見本 118', lineLinked: true, emailVerified: false, emailUnavailableReason: 'メールが未確認のため届きません', channels: { line: false, email: false, dashboard: true }, canReceive: true, canReceiveEmail: false },
   ],
-  summary: { staff: 4, canReceive: 4, line: 3, email: 0, dashboard: 4, unavailable: 0 },
+  summary: { staff: 4, canReceive: 4, line: 0, email: 2, dashboard: 4, unavailable: 0 },
 }
 
 const operatorRule = (id, name, eventType, recipientLabel, occurredToday, status = 'published', recipientIds = ['staff-owner', 'staff-support']) => ({
   id, name, eventType,
   conditions: { importance: 'important', recipientIds, recipientLabel, scheduleLabel: 'いつでも', dedupeMinutes: 10 },
-  channels: ['dashboard', 'line'], isActive: status === 'published', status,
-  recipientCount: recipientIds.length, lineRecipientCount: recipientIds.filter((value) => value !== 'staff-store').length,
+  channels: ['dashboard', 'email'], isActive: status === 'published', status,
+  recipientCount: recipientIds.length, lineRecipientCount: 0,
+  emailRecipientCount: recipientIds.filter((value) => ['staff-owner', 'staff-store'].includes(value)).length,
+  emailUnavailableCount: recipientIds.filter((value) => !['staff-owner', 'staff-store'].includes(value)).length,
   occurredToday, acceptedToday: occurredToday * 2, excludedToday: 0,
   lastOccurredAt: occurredToday ? '2026-09-07T11:20:00+09:00' : null,
   createdAt: '2026-09-01T09:00:00+09:00', updatedAt: '2026-09-07T10:00:00+09:00',

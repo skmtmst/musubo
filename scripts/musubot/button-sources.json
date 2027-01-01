@@ -88,6 +88,7 @@
   "components": [
     "components/app-shell.tsx",
     "components/feature-disabled-gate.tsx",
+    "components/feature-turn-on-dialog.tsx",
     "components/flex-preview.tsx",
     "components/session-lost-notice.tsx",
     "components/store-selection-gate.tsx",
@@ -817,6 +818,7 @@
     "v8/inflow-links/site-script.tsx"
   ],
   "v8-line-notifications": [
+    "v8/line-notifications/mail-unavailable-notice.tsx",
     "v8/line-notifications/operator-edit.tsx"
   ],
   "v8-log-record": [

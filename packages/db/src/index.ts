@@ -407,7 +407,7 @@ export type {
   AccountHealthLogRow, AccountMigrationRow, LatestAccountRiskRow,
 } from './health';
 export {
-  createAutomationLog, deleteAutomation, getActiveAutomationsByEvent, getAutomationById, getAutomationExecutionRun, getAutomationExecutionRunSteps,
+  AUTOMATION_FEATURE_OFF_CODE, createAutomationLog, deleteAutomation, getActiveAutomationsByEvent, getAutomationById, getAutomationExecutionRun, getAutomationExecutionRunSteps,
   getAutomationExecutionRuns, getAutomationLogs, getAutomations, updateAutomation,
 } from './automations';
 export type {

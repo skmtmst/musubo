@@ -26,6 +26,8 @@ export interface RestaurantCustomerConfirmInput extends RestaurantCustomerDetail
 
 export interface RestaurantCustomerCourse {
   id: string; name: string; durationMinutes: number; price: number; allergens: string[]; photoUrl?: string | null;
+  /** お客さまに見せる説明。古い返事には無い。 */
+  description?: string | null;
   /** 出す時間帯。空ならいつでも出す。 */
   servicePeriods?: RestaurantServicePeriod[];
 }

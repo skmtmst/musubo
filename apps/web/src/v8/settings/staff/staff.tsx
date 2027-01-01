@@ -632,7 +632,7 @@ function PermissionScopeView({ user, memberId, canSave, copyCandidates, roleCoun
   </div></SaveErrorScope>
 }
 
-function EditModal({ member, administrator, currentUserId, activeAdministratorCount, selectedAccountId, onClose, onSaved, surface }: { selectedAccountId: string | null; surface?: 'page' | 'dialog'; member: StaffMember; administrator: boolean; currentUserId: string | null; activeAdministratorCount: number; onClose: () => void; onSaved: () => Promise<void> }) {
+function EditModal({ member, administrator, currentUserId, activeAdministratorCount, selectedAccountId, onClose, onSaved, surface, emailFeedback, onEmailFeedback }: { selectedAccountId: string | null; emailFeedback?: { text: string; tone: 'success' | 'warning' } | null; onEmailFeedback: (value: { text: string; tone: 'success' | 'warning' }) => void; surface?: 'page' | 'dialog'; member: StaffMember & { emailVerificationPending?: boolean }; administrator: boolean; currentUserId: string | null; activeAdministratorCount: number; onClose: () => void; onSaved: () => Promise<void> }) {
   const saveErrors = useSaveFormErrors()
 
   const [name, setName] = useState(member.name), [email, setEmail] = useState(member.email ?? '')
@@ -673,7 +673,7 @@ function EditModal({ member, administrator, currentUserId, activeAdministratorCo
   /* 権限・利用状態・LINE連携の変更は 428 で止まる。止まったら本人確認の窓を立てて、grant を付けて同じ操作をやり直す。 */
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null)
   /* 本人のメール変更は確認メールを経て確定する。保存直後に旧アドレスのまま閉じると「変わった」ように見えるので、確認待ちを画面に残す。 */
-  const [emailNotice, setEmailNotice] = useState('')
+  const emailNotice = emailFeedback?.text ?? ''
   /*
    * 同じ描画中の二度押しは掛け金で止める（state は次の描画まで古いまま
    * なので disabled だけでは2回目を止められない）。要求キーは保存の一連で
@@ -693,8 +693,9 @@ function EditModal({ member, administrator, currentUserId, activeAdministratorCo
   const dirty = (administrator && (name.trim() !== member.name || role !== (member.role === 'owner' ? 'admin' : member.role) || JSON.stringify(normalizeStaffPermissionKeys(permissions)) !== JSON.stringify(normalizeStaffPermissionKeys(member.permissionKeys))))
     || email.trim() !== (member.email ?? '') || JSON.stringify(notifications) !== JSON.stringify(initialNotifications)
   const toggleNotification = (key: string, channel: keyof Channel) => setNotifications((current) => ({ ...current, [key]: { ...current[key], [channel]: !current[key][channel] } }))
-  const save = async (stepUpToken?: string) => { if (!dirty) return; if (!validateFields()) return; if (savingRef.current) return; savingRef.current = true; saveKeyRef.current ??= crypto.randomUUID(); setSaving(true); setError(''); try { const res = await api.staff.update(member.id, { name: administrator ? name.trim() : undefined, email: email.trim(), role: administrator && role !== (member.role === 'owner' ? 'admin' : member.role) ? role : undefined, permissionKeys: administrator && role === 'staff' ? normalizeStaffPermissionKeys(permissions) : undefined, notificationPreferences: { ...member.notificationPreferences, ...notifications }, idempotencyKey: saveKeyRef.current, expectedPolicyVersion: member.policyVersion }, stepUpToken); if (!res.success) throw new Error(res.error); await onSaved(); if (res.data.emailChangePending && res.data.pendingEmail) { saveKeyRef.current = null; setEmailNotice(`${res.data.pendingEmail} へ確認メールを送りました。届いたメールのリンクを開くと変更が完了します。`); return } saveKeyRef.current = null; notifyToast('ログインユーザーの変更を保存しました。'); onClose() } catch (caught) {
+  const save = async (stepUpToken?: string) => { if (!dirty && !member.emailVerificationPending && !emailNotice) return; if (!validateFields()) return; if (savingRef.current) return; savingRef.current = true; saveKeyRef.current ??= crypto.randomUUID(); setSaving(true); setError(''); try { const res = await api.staff.update(member.id, { name: administrator ? name.trim() : undefined, email: email.trim(), role: administrator && role !== (member.role === 'owner' ? 'admin' : member.role) ? role : undefined, permissionKeys: administrator && role === 'staff' ? normalizeStaffPermissionKeys(permissions) : undefined, notificationPreferences: { ...member.notificationPreferences, ...notifications }, idempotencyKey: saveKeyRef.current, expectedPolicyVersion: member.policyVersion }, stepUpToken); if (!res.success) throw new Error(res.error); if (res.data.emailChangePending && res.data.pendingEmail) { saveKeyRef.current = null; onEmailFeedback({ tone: 'success', text: '変更は保存しました。確認メールを送りました。届いたメールのリンクを開いて確認してください。' }); await onSaved(); return } await onSaved(); saveKeyRef.current = null; notifyToast('ログインユーザーの変更を保存しました。'); onClose() } catch (caught) {
     const fieldFailure = saveErrors.capture(caught);
+ if (caught instanceof ApiError && caught.status === 502) { saveKeyRef.current = null; onEmailFeedback({ tone: 'warning', text: '変更は保存しました。確認メールは送れませんでした。送り直してください。' }); await onSaved(); return }
  if (!stepUpToken && isStepUpRequired(caught)) { setStepUp({ purpose: 'staff.permissions.change', action: '権限を変更する', retry: save }); return } if (caught instanceof ApiError && caught.status === 409) { saveKeyRef.current = null; await onSaved(); { if (!fieldFailure) setError('ほかの管理者が先に権限を変更しました。一覧を読み直したので、開き直して最新の内容を確認してください。'); } return } { if (!fieldFailure) setError(messageOf(caught)) } } finally { savingRef.current = false; setSaving(false) } }
   /**
    * LINE連携を外す。
@@ -726,7 +727,7 @@ function EditModal({ member, administrator, currentUserId, activeAdministratorCo
 
  setError(messageOf(caught)) } } finally { setStatusSaving(false) } }
   return <SaveErrorScope errors={saveErrors}><EditorSurface surface={surface} open title="ログインユーザーを編集する" onCancel={onClose} footer={dirty || saving ? <><Button variant="secondary" disabled={saving} onClick={() => { setName(member.name); setEmail(member.email ?? ''); setRole(member.role === 'owner' ? 'admin' : member.role); setPermissions(member.permissionKeys); setNotifications(initialNotifications); setFieldErrors({}); setError('') }}>キャンセル</Button><Button variant="primary" widthReserve="idle" onClick={() => save()} busy={saving} disabled={saving}>保存する</Button></> : false}><div data-design-node="EOTS4"><div className="flex items-start justify-between"><div><p className="mt-1 text-xs text-ink-secondary">役割・表示機能・担当範囲を確認し、このユーザーに必要な範囲だけを設定します。</p></div></div>
-    <div className="mt-5 rounded-control bg-canvas-sunken p-3"><p className="text-body font-semibold text-ink">{member.name}</p><p className="text-xs text-ink-secondary">{ROLE_LABEL[member.role]}</p></div>{error && <Notice tone="danger" className="mt-3">{error}</Notice>}{emailNotice && <Notice tone="success" role="status" className="mt-3">{emailNotice}</Notice>}
+    <div className="mt-5 rounded-control bg-canvas-sunken p-3"><p className="text-body font-semibold text-ink">{member.name}</p><p className="text-xs text-ink-secondary">{ROLE_LABEL[member.role]}</p></div>{member.emailVerificationPending && <Notice tone="warning">メールは未確認です。確認後にメールのお知らせが届きます。<Button variant="secondary" onClick={() => save()} busy={saving}>確認メールを送り直す</Button></Notice>}{error && <Notice tone="danger" className="mt-3">{error}</Notice>}{emailNotice && <Notice tone={emailFeedback?.tone ?? "success"} role="status" className="mt-3">{emailNotice}</Notice>}
     {policy.showAccountActions && <section className={`mt-5 rounded-card border p-4 ${member.isActive ? 'border-accent bg-accent-soft' : 'border-warning bg-warning-bg'}`} aria-label="ユーザーの利用状態"><div className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-sm font-semibold text-ink">ログイン状態：{member.isActive ? '有効' : '無効'}</p><p className="mt-1 text-xs leading-5 text-ink-secondary">{member.isActive ? '無効にすると、このユーザーはログインできなくなります。' : '有効にすると、このユーザーは再びログインできます。'}</p><div className="mt-2"><LoginHistoryNote count={loginCount} loading={loginHistoryLoading} failed={loginHistoryFailed} /></div></div><Button variant={member.isActive ? 'danger-outline' : 'secondary'} type="button" onClick={() => toggleActive()} disabled={statusSaving || Boolean(policy.statusBlockedReason)} busy={Boolean(statusSaving)} busyLabel="変更中…">{member.isActive ? 'このユーザーを無効にする' : 'このユーザーを有効にする'}</Button></div>{policy.statusBlockedReason && <p className="mt-3 rounded-control bg-canvas p-3 text-xs font-semibold text-warning">{policy.statusBlockedReason}</p>}</section>}
     <div className="mt-5 grid gap-4 sm:grid-cols-2">{administrator && <Field label="名前" required htmlFor="staff-edit-name" error={fieldErrors.name}><SaveErrorField names={["name"]}><TextField ref={nameRef} id="staff-edit-name" value={name} onChange={(e) => { setName(e.target.value); setFieldErrors((current) => ({ ...current, name: undefined })) }} /></SaveErrorField></Field>}<Field label="メールアドレス" required htmlFor="staff-edit-email" error={fieldErrors.email}><SaveErrorField names={["email"]}><TextField ref={emailRef} id="staff-edit-email" type="email" value={email} onChange={(e) => { setEmail(e.target.value); setFieldErrors((current) => ({ ...current, email: undefined })) }} /></SaveErrorField></Field></div>
     {administrator && <div className="mt-5"><p className="text-sm font-semibold text-ink">役割</p><div className="mt-2 grid grid-cols-3 gap-2">{(['admin', 'staff', 'viewer'] as const).map((value) => <Button variant="secondary" className={(`cursor-pointer rounded-control border px-3 py-3 text-sm ${role === value ? 'border-accent bg-accent-soft font-medium text-accent-deep' : 'border-hairline text-ink-secondary'}`) + ' h-auto whitespace-normal'} key={value} onClick={() => setRole(value)}>{ROLE_LABEL[value]}</Button>)}</div></div>}
@@ -833,6 +834,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
   const [query, setQuery] = useListUrlValue('q', '')
   const [statusFilter, setStatusFilter] = useListUrlValue<'active' | 'suspended' | 'all'>('statusFilter', 'active')
   const [loading, setLoading] = useState(true)
+  const [emailFeedback, setEmailFeedback] = useState<{ memberId: string; text: string; tone: 'success' | 'warning' } | null>(null)
   const [error, setError] = useState('')
   // ★管理画面 `x63W5x`：集計が取れていない間、KPI に 0 を出さない。「—」と出す。
   const [summaryReady, setSummaryReady] = useState(false)
@@ -888,6 +890,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
         throw new Error('必要な情報を読み込めませんでした')
       }
       setMembers(staffResult.data)
+      setEditing((current) => current ? staffResult.data.find((item) => item.id === current.id) ?? null : null)
       setMembersAccountId(scope)
       setAccountNames(Object.fromEntries(accountsResult.data.map((account) => [account.id, account.name])))
       setAccessUsers(usersResult.data.items)
@@ -1179,7 +1182,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
     const member = members.find((member) => member.id === editId)
     if (loading) return <PageLoadFrame title="ユーザーを編集">{<ListState kind="loading" />}</PageLoadFrame>
     if (!member || !canEdit(member)) return <PageLoadFrame title="ユーザーを編集">{<ListState kind="error" title="このユーザーを編集できません" description="権限とユーザーを確認してください。" />}</PageLoadFrame>
-    return <EditModal surface="page" selectedAccountId={selectedAccountId} member={member} administrator={Boolean(administrator)} currentUserId={me?.id ?? null} activeAdministratorCount={activeAdministratorCount} onClose={() => router.push('/staff')} onSaved={load} />
+    return <EditModal emailFeedback={emailFeedback?.memberId === member.id ? emailFeedback : null} onEmailFeedback={(value) => setEmailFeedback({ ...value, memberId: member.id })} surface="page" selectedAccountId={selectedAccountId} member={member} administrator={Boolean(administrator)} currentUserId={me?.id ?? null} activeAdministratorCount={activeAdministratorCount} onClose={() => router.push('/staff')} onSaved={load} />
   }
   /* フォルダの列が無い一覧なので、作るボタンは見出しの右。閲覧のみでも隠さず、灰色＋理由の吹き出し。 */
   const inviteAction = tab === 'audit' || !selectedAccountId ? undefined : administrator
@@ -1249,7 +1252,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
           )}
         </SettingsColumns>
       </SettingsBody>
-      {editing && <EditModal selectedAccountId={selectedAccountId} member={editing} administrator={Boolean(administrator)} currentUserId={me?.id ?? null} activeAdministratorCount={activeAdministratorCount} onClose={() => setEditing(null)} onSaved={load} />}
+      {editing && <EditModal emailFeedback={emailFeedback?.memberId === editing.id ? emailFeedback : null} onEmailFeedback={(value) => setEmailFeedback({ ...value, memberId: editing.id })} selectedAccountId={selectedAccountId} member={editing} administrator={Boolean(administrator)} currentUserId={me?.id ?? null} activeAdministratorCount={activeAdministratorCount} onClose={() => setEditing(null)} onSaved={load} />}
       {testRecipient.dialog}
       {settingTwoFactor && <TwoFactorModal member={settingTwoFactor} onClose={() => setSettingTwoFactor(null)} />}
       <Dialog

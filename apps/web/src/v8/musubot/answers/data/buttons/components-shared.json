@@ -27,7 +27,7 @@
 {"screens":["/hq/attention"],"buttons":[
 {"id":"b85c414e10b","revision":"0b402792","label":"〇 件","place":"統括の「対応が要るもの」の表","what":"そのお店の、対応が要る物の一覧を開きます。","after":"お店を切り替えて、その数の中身が出る画面へ移ります。"}
 ]},
-{"screens":["/","/analytics","/form-submissions/responses","/hq/store-comparison","/nen/health","/restaurant-test/google","/search-console","/settings/sns","/webinars/edit"],"buttons":[
+{"screens":["/","/accounts/new","/analytics","/form-submissions/responses","/hq/store-comparison","/nen/health","/restaurant-test/dashboard","/restaurant-test/google","/search-console","/settings/sns","/webinars/edit"],"buttons":[
 {"id":"be5b3cfe42f","revision":"845baaec","label":"〇月〇日の棒（増えた〇人・減った〇人）","alias":"人・","place":"分析の友だち「日ごとの増減」","what":"その日の増えた人数と減った人数を、グラフの下に出します。","after":"もう一度押すと選ぶのをやめます。数は変わりません。"},
 {"id":"b7256da0876","revision":"845baaec","label":"〇月〇日の棒（登録〇人・ブロック〇人）","alias":"人","place":"ダッシュボードの友だちの増減のグラフ","what":"その日の登録とブロックの人数を、吹き出しで見せます。","after":"吹き出しが出るだけで、画面は移りません。"}
 ]},

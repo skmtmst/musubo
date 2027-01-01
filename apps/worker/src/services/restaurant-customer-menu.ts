@@ -30,6 +30,7 @@ type MenuRow = MenuPhotoFields & {
   description: string | null;
   duration_minutes: number | null;
   service_periods_json: string;
+  allergens_json: string;
 };
 
 type PhotoIdentity = {
@@ -97,7 +98,7 @@ export async function restaurantMenuItems(
   db: D1Database, accountId: string, storeId: string, origin: string, secret?: string,
 ) {
   const { results } = await db.prepare(`SELECT i.id, i.kind, i.name, i.price, i.description, i.duration_minutes,
-      i.service_periods_json, i.image_media_id, i.photo_gallery_json FROM rt_menu_items i
+      i.service_periods_json, i.allergens_json, i.image_media_id, i.photo_gallery_json FROM rt_menu_items i
     JOIN rt_stores s ON s.id=i.store_id JOIN line_accounts a ON a.id=s.line_account_id
     WHERE s.id=? AND a.id=? AND s.status='active' AND i.status='active'
       AND a.is_active=1 AND a.archived_at IS NULL AND ${activeTenantLineAccountSql('a.id')}
@@ -117,6 +118,8 @@ export async function restaurantMenuItems(
     description: row.description,
     durationMinutes: row.kind === 'course' ? row.duration_minutes : null,
     servicePeriods: parseStringList(row.service_periods_json),
+    // 空は「未登録」。アレルギーが無いという意味ではない。
+    allergens: parseStringList(row.allergens_json),
     photos: secret ? await Promise.all(photos.filter(photo => allowed.has(photo.mediaId)).map(async photo => ({
       id: photo.mediaId,
       url: await photoUrl(origin, secret, { accountId, storeId, itemId: row.id, mediaId: photo.mediaId }, expires),

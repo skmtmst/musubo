@@ -657,6 +657,7 @@ export default function FeatureSettingsScreen() {
             <div key={group.feature}>{featureLabelByKey.get(group.feature) ?? group.feature} {impactSummary(group)}</div>
           ))}</dd>
         </div></DetailFields></DetailSection></DetailContent>
+        {impactGroups.some((group) => group.feature === 'automations') && <DialogContentRow>オートメーションの待っている分とオフの間の分は、オンに戻しても送られません。</DialogContentRow>}
       </ConfirmDialog>
     </SbSettingsScreen>
   )

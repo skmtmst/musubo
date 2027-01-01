@@ -19,14 +19,14 @@ const fromApi = (featureSet: 'done' | 'todo') => buildStepsFromApi([
 ])
 
 describe('飲食の初期設定（承認済み Pen v09）', () => {
-  it('初期セットが済みなら使う機能を外して9項目にする（②は事前確認）', () => {
+  it('初期セットが済みなら使う機能を外し、つながっている LINEアカウントの段も外して8項目にする（①は事前確認）', () => {
     const result = stepsForStyle(fromApi('done'), 'restaurant', { style: 'restaurant', steps: {} })
-    expect(result.map(step => step.key)).toEqual(['accounts', 'precheck', 'attributes', 'hours', 'friendAdd', 'scenario', 'followup', 'richMenu', 'firstMessage'])
+    expect(result.map(step => step.key)).toEqual(['precheck', 'attributes', 'hours', 'friendAdd', 'scenario', 'followup', 'richMenu', 'firstMessage'])
     expect(result.map(step => step.title)).toEqual([
-      'LINEアカウントをつなぐ', '事前確認', '卓と席を登録する', '営業時間を設定する',
+      '事前確認', '卓と席を登録する', '営業時間を設定する',
       'コースとメニューを登録する', '予約枠と在庫を設定する', 'LINE来店フォローを確認する', 'リッチメニューを選ぶ', '予約の流れを試す',
     ])
-    expect(result.map(step => step.ordinal)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9'])
+    expect(result.map(step => step.ordinal)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8'])
   })
 
   it('営業時間の行き先：ふだんは Googleビジネス、手で入れる店は予約枠・在庫の「営業時間」（A04）', () => {
@@ -38,10 +38,10 @@ describe('飲食の初期設定（承認済み Pen v09）', () => {
     expect(manual?.state).toBe('todo')
   })
 
-  it('初期セットがまだなら一覧に残して10項目にする', () => {
+  it('初期セットがまだなら一覧に残して9項目にする', () => {
     const result = stepsForStyle(fromApi('todo'), 'restaurant', { style: 'restaurant', steps: {} })
-    expect(result.map(step => step.key)).toEqual(['accounts', 'featureSet', 'precheck', 'attributes', 'hours', 'friendAdd', 'scenario', 'followup', 'richMenu', 'firstMessage'])
-    expect(result.map(step => step.ordinal)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'])
+    expect(result.map(step => step.key)).toEqual(['featureSet', 'precheck', 'attributes', 'hours', 'friendAdd', 'scenario', 'followup', 'richMenu', 'firstMessage'])
+    expect(result.map(step => step.ordinal)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9'])
   })
 
   it('リッチメニューを選ぶは最後の手順の直前に置く（メニューや予約枠を決めた後に選ぶ）', () => {
@@ -86,7 +86,7 @@ describe('事前確認の行（A01）', () => {
   it('はじめにやることの行は「答える →」で事前確認の窓を開く', async () => {
     const { summarizeFirstSteps } = await import('@/v8/dashboard/first-steps-model')
     const row = summarizeFirstSteps(fromApi('done'), 'restaurant', { style: 'restaurant', steps: { precheck: { complete: false } } }).steps.find(step => step.key === 'precheck')!
-    expect(row).toMatchObject({ ordinal: '2', label: '事前確認', href: '/?guide=precheck', link: '答える →', done: false })
+    expect(row).toMatchObject({ ordinal: '1', label: '事前確認', href: '/?guide=precheck', link: '答える →', done: false })
   })
 
   it('飲食店以外のスタイルには事前確認を出さない', () => {

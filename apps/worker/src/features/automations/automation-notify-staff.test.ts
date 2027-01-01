@@ -132,7 +132,8 @@ describe('F-14 担当へ知らせる / F-15 下書きのまま1人で試す', ()
     // 文面はルール側ではなく、この処理のひと言で上書きされる。
     const row = testDb.raw.prepare(`SELECT body FROM notifications`).get() as { body: string };
     expect(row.body).toBe('問い合わせが来ました');
-    expect(pushMessageWithRequestId).toHaveBeenCalledTimes(1);
+    expect(pushMessageWithRequestId).not.toHaveBeenCalled();
+    expect(testDb.raw.prepare("SELECT status FROM notification_deliveries WHERE channel='email'").get()).toEqual({status:'retry_wait'});
     expect(testDb.raw.prepare(`SELECT COUNT(*) AS n FROM notifications`).get()).toEqual({ n: 1 });
   });
 
@@ -149,7 +150,7 @@ describe('F-14 担当へ知らせる / F-15 下書きのまま1人で試す', ()
     expect(pushMessageWithRequestId).not.toHaveBeenCalled();
   });
 
-  it('メール経路だけのルールは、送達先が無いと送らずに止める', async () => {
+  it('メール環境が無い入口は管理画面に出し、メールを回収へ残す', async () => {
     const ruleId = await publishRule(testDb, { channels: ['email'] });
     const versionId = addDraftDefinition(testDb.raw, 'draft-mail', notifyAction(ruleId));
     const result = await runAutomationTest(testDb.db, {
@@ -158,7 +159,7 @@ describe('F-14 担当へ知らせる / F-15 下書きのまま1人で試す', ()
       friendId: 'friend-1',
       lineAccountId: 'account-1',
     });
-    expect(result.status).toBe('failed');
+    expect(result.status).toBe('success');
     expect(sendOperationEmail).not.toHaveBeenCalled();
   });
 
@@ -196,10 +197,12 @@ it('event notifications wait for the environment-backed runner, then deliver ema
   testDb.raw.prepare("UPDATE automation_versions SET status='published',published_at=? WHERE id=?").run('2026-12-11T00:00:00Z',versionId);
   testDb.raw.prepare("UPDATE automation_definitions SET status='active',current_published_version_id=? WHERE id='event-mail'").run(versionId);
   const [item] = await dispatchAutomationEvent(testDb.db,{lineAccountId:'account-1',eventType:'message_received',sourceEventId:'event-1',friendId:'friend-1',eventData:{text:'hello'}},{now:'2026-12-11T01:00:00Z'});
-  expect(item.status).toBe('waiting');
+  expect(item.status).toBe('success');
   expect(sendOperationEmail).not.toHaveBeenCalled();
   const executors = createAutomationActionExecutors({operatorMailEnv:{DB:testDb.db} as never});
   expect(await processAutomationRun(testDb.db,item.runId!,{executors,now:'2026-12-11T01:06:00Z'})).toBe('success');
+  const {sweepOperatorNotifications}=await import('../../services/operator-notification-dispatch.js');
+  await sweepOperatorNotifications(testDb.db,{DB:testDb.db} as never,{now:new Date(Date.now()+3600000)});
   expect(sendOperationEmail).toHaveBeenCalledTimes(1);
   expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM notifications').get()).toEqual({n:1});
 });

@@ -518,6 +518,8 @@ export type RestaurantMenuItem = {
   durationMinutes: number | null;
   servicePeriods: string[];
   photos: RestaurantMenuPhoto[];
+  /** 登録したアレルギー。空や項目なしは「未登録」で、「なし」ではない。 */
+  allergens?: string[];
 };
 export type RestaurantMenuData = {
   storeId: string;

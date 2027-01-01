@@ -12,7 +12,8 @@ import { accountOpeningHours, openingDay } from './account-opening-hours.js';
 // 送り残し(pending/retry_wait)は sweepOperatorNotifications が回収する。
 // event-bus.ts は他PRと重なるため触らず、この専用実行系だけを使う。
 
-import { LineClient } from '@line-crm/line-sdk';
+import { sendRecordedNotification, NotificationDeliveryBlocked, NotificationDeliveryIncomplete } from './recorded-notification-send.js';
+import { isMailNotSent } from './mail-not-sent.js';
 import {
   getActiveNotificationRulesByEvent,
   operatorRuleRecipientIds,
@@ -111,11 +112,17 @@ export function ruleConditions(rule: { conditions: string }): OperatorRuleCondit
   return jsonRecord(rule.conditions) as OperatorRuleConditions;
 }
 
+export function effectiveOperatorChannels(channels: string[]): string[] {
+  const result = [...new Set(channels.map(channel => channel === 'line' ? 'email' : channel))];
+  if (result.includes('email') && !result.includes('dashboard')) result.push('dashboard');
+  return result.includes('dashboard') ? ['dashboard',...result.filter(channel=>channel!=='dashboard')] : result;
+}
+
 export function ruleChannels(rule: { channels: string }): string[] {
   try {
     const parsed = JSON.parse(rule.channels) as unknown;
     return Array.isArray(parsed)
-      ? parsed.filter((value): value is string => typeof value === 'string' && OPERATOR_NOTIFICATION_CHANNELS.has(value))
+      ? effectiveOperatorChannels(parsed.filter((value): value is string => typeof value === 'string' && OPERATOR_NOTIFICATION_CHANNELS.has(value)))
       : [];
   } catch {
     return [];
@@ -150,7 +157,7 @@ export async function operatorRecipients(
     SELECT sm.id, sm.name, sm.email, sm.email_verified_at, sm.line_user_id,
            sm.notification_preferences
       FROM staff_members sm
-      JOIN line_accounts la ON la.id = ?
+      JOIN line_accounts la ON la.id = ? AND la.is_active = 1
      WHERE sm.is_active = 1
        AND COALESCE(sm.tenant_id, 'default') = COALESCE(la.tenant_id, 'default')
        AND (COALESCE(sm.account_scope, 'all') = 'all' OR sm.assigned_line_account_id = ?
@@ -166,24 +173,22 @@ export function recipientPreview(recipient: OperatorRecipient, channels: string[
   const operator = preferences.operator && typeof preferences.operator === 'object'
     ? preferences.operator as Record<string, unknown>
     : {};
-  const line = channels.includes('line') && Boolean(recipient.line_user_id) && operator.line !== false;
-  const email = channels.includes('email') && Boolean(recipient.email && recipient.email_verified_at) && operator.email !== false;
+  channels = effectiveOperatorChannels(channels);
+  const line = false;
+  const email = channels.includes('email') && Boolean(recipient.email?.trim() && recipient.email_verified_at) && operator.email !== false;
   const dashboard = channels.includes('dashboard');
   return {
     id: recipient.id,
     name: recipient.name,
     lineLinked: Boolean(recipient.line_user_id),
-    emailVerified: Boolean(recipient.email && recipient.email_verified_at),
+    emailVerified: Boolean(recipient.email?.trim() && recipient.email_verified_at),
+    emailUnavailableReason: !channels.includes('email') ? null : !recipient.email?.trim() ? 'メールが無いため届きません'
+      : !recipient.email_verified_at ? 'メールが未確認のため届きません'
+      : operator.email === false ? 'メールの受信を止めているため届きません' : null,
     channels: { line, email, dashboard },
+    canReceiveEmail: email,
     canReceive: line || email || dashboard,
   };
-}
-
-async function accountToken(db: D1Database, lineAccountId: string): Promise<string | null> {
-  const row = await db.prepare(
-    `SELECT channel_access_token FROM line_accounts WHERE id = ? AND is_active = 1`,
-  ).bind(lineAccountId).first<{ channel_access_token: string | null }>();
-  return row?.channel_access_token?.trim() || null;
 }
 
 function operatorMessage(
@@ -193,6 +198,21 @@ function operatorMessage(
   const conditions = ruleConditions(rule);
   return override?.trim() || conditions.message?.trim()
     || `【運用者へのお知らせ】${rule.name}\n管理画面で内容を確認してください。`;
+}
+
+type LegacyLineRow={id:string;status:string;attempts:number;error_code:string|null;updated_at:string};
+async function legacyLineSafeToSwitch(db:D1Database,row:LegacyLineRow):Promise<boolean> {
+  if(row.status==='provider_accepted' || row.updated_at?.startsWith('lease:') || row.updated_at?.startsWith('legacy-line-lease:'))return false;
+  const safe=['line_rate_limited','line_rejected','line_authentication_failed','line_account_not_connected','staff_line_not_connected','common_var_unresolved'];
+  const terminal=['excluded','failed'].includes(row.status);
+  if(!terminal && !['pending','retry_wait'].includes(row.status))return false;
+  if(row.error_code!=='schedule_wait' && !safe.includes(row.error_code??'') && row.status!=='excluded')return false;
+  const total=await db.prepare('SELECT COUNT(*) n FROM notification_delivery_attempts WHERE delivery_id=?').bind(row.id).first<{n:number}>();
+  if(Number(total?.n)!==row.attempts)return false;
+  const uncertain=await db.prepare(`SELECT id FROM notification_delivery_attempts WHERE delivery_id=?
+    AND (outcome='provider_accepted' OR COALESCE(error_code,'') NOT IN (${safe.map(()=>'?').join(',')})) LIMIT 1`)
+    .bind(row.id,...safe).first();
+  return !uncertain;
 }
 
 async function claimOperatorDelivery(
@@ -207,6 +227,12 @@ async function claimOperatorDelivery(
     executionMode: OperatorExecutionMode;
   },
 ): Promise<{ id: string; retryKey: string } | null> {
+  if (input.channel === 'email') {
+    const legacy = await db.prepare(`SELECT id,status,attempts,error_code,updated_at FROM notification_deliveries
+      WHERE instance_id=? AND line_account_id=? AND recipient_id=? AND channel='line'`)
+      .bind(input.instanceId,input.lineAccountId,input.recipientId).first<LegacyLineRow>();
+    if (legacy && legacy.error_code!=='legacy_line_switched_to_email' && !await legacyLineSafeToSwitch(db,legacy)) return null;
+  }
   const id = crypto.randomUUID();
   const seed = `${input.ruleId}:${input.instanceId}:${input.recipientId}:${input.channel}`;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(seed)));
@@ -332,7 +358,7 @@ async function finishOperatorDelivery(
        AND status IN ('pending', 'retry_wait') AND attempts = ?
   `).bind(
     status, recordedAttempts, retryable, nextRetryAt,
-    providerRequestId, status === 'retry_wait' && errorCode === 'provider_response_unknown' ? 'unknown' : status,
+    providerRequestId, ['provider_response_unknown','email_delivery_unknown','legacy_line_delivery_unknown'].includes(errorCode??'') ? 'unknown' : status,
     errorCode, errorMessage,
     status, now, status, now, now, input.id, input.lineAccountId, current.attempts,
   ).run();
@@ -353,94 +379,6 @@ async function finishOperatorDelivery(
   return outcome;
 }
 
-async function sendLineDelivery(
-  db: D1Database,
-  input: {
-    deliveryId: string;
-    lineAccountId: string;
-    retryKey: string;
-    token: string | null;
-    lineUserId: string | null;
-    canUseLine: boolean;
-    text: string;
-  },
-): Promise<'accepted' | 'excluded' | 'failed' | 'pending'> {
-  if (!input.canUseLine || !input.lineUserId || !input.token) {
-    return finishOperatorDelivery(db, {
-      id: input.deliveryId,
-      lineAccountId: input.lineAccountId,
-      retryKey: input.retryKey,
-      finish: {
-        kind: 'excluded',
-        errorCode: !input.token ? 'line_account_not_connected' : 'staff_line_not_connected',
-        errorMessage: !input.token ? 'LINEアカウントの接続を確認してください' : 'スタッフがLINEログインを完了していません',
-      },
-    });
-  }
-  // 運用者が書く通知文にも {{var.*}} を置ける。消えた共通情報は生の
-  // 差し込み名のままスタッフへ届けず、この配送を失敗として残す。
-  let text = input.text;
-  try {
-    const { expandSendCommonVars } = await import('./interpolation-context.js');
-    text = await expandSendCommonVars(
-      db, input.text,
-      { kind: 'notification', id: input.deliveryId },
-      { lineAccountId: input.lineAccountId },
-    );
-  } catch (error) {
-    const { CommonVarResolutionFailedError } = await import('./interpolation-context.js');
-    if (!(error instanceof CommonVarResolutionFailedError)) throw error;
-    return finishOperatorDelivery(db, {
-      id: input.deliveryId,
-      lineAccountId: input.lineAccountId,
-      retryKey: input.retryKey,
-      finish: {
-        kind: 'failed',
-        errorCode: 'common_var_unresolved',
-        errorMessage: `共通情報を解決できません: ${error.failures.map((f) => `{{var.${f.varKey}}}`).join(', ')}`,
-      },
-    });
-  }
-  try {
-    const result = await new LineClient(input.token).pushMessageWithRequestId(
-      input.lineUserId, [{ type: 'text', text }], input.retryKey,
-    );
-    const requestId = (result as { requestId?: unknown } | null | undefined)?.requestId;
-    if (typeof requestId === 'string' && requestId.length > 0) {
-      return finishOperatorDelivery(db, {
-        id: input.deliveryId,
-        lineAccountId: input.lineAccountId,
-        retryKey: input.retryKey,
-        finish: { kind: 'accepted', providerRequestId: requestId },
-      });
-    }
-    // 応答消失: 送達不明として追跡し、再送で回収する(LINE側はretryKeyで重複防止)。
-    return finishOperatorDelivery(db, {
-      id: input.deliveryId,
-      lineAccountId: input.lineAccountId,
-      retryKey: input.retryKey,
-      finish: {
-        kind: 'retry',
-        errorCode: 'provider_response_unknown',
-        errorMessage: 'LINEの応答を確認できませんでした。送達不明として再送します',
-      },
-    });
-  } catch (error) {
-    const safe = classifyExternalDeliveryError(error, 'OPERATOR_LINE_ACCOUNT_NOT_FOUND');
-    return finishOperatorDelivery(db, {
-      id: input.deliveryId,
-      lineAccountId: input.lineAccountId,
-      retryKey: input.retryKey,
-      finish: {
-        kind: safe.retryable ? 'retry' : 'failed',
-        errorCode: safe.code,
-        errorMessage: safe.message,
-        ...(safe.retryable ? { providerError: error } : {}),
-      },
-    });
-  }
-}
-
 async function sendEmailDelivery(
   db: D1Database,
   env: { CONTACT_EMAIL?: string; XSERVER_RELAY_URL?: string; XSERVER_RELAY_SECRET?: string; XSERVER_MAIL_USER?: string },
@@ -450,6 +388,7 @@ async function sendEmailDelivery(
     retryKey: string;
     to: string | null;
     canUseEmail: boolean;
+    unavailableReason?: string | null;
     subject: string;
     text: string;
   },
@@ -462,16 +401,32 @@ async function sendEmailDelivery(
       finish: {
         kind: 'excluded',
         errorCode: 'staff_email_not_available',
-        errorMessage: '確認済みのメールアドレスがありません',
+        errorMessage: input.unavailableReason ?? '確認済みのメールアドレスがありません',
       },
     });
   }
+  let text: string;
   try {
-    await sendOperationEmail(env as Parameters<typeof sendOperationEmail>[0], {
-      to: input.to,
-      subject: input.subject,
-      body: input.text,
-    });
+    const { expandSendCommonVars } = await import('./interpolation-context.js');
+    text = await expandSendCommonVars(db,input.text,{kind:'notification',id:input.deliveryId},{lineAccountId:input.lineAccountId});
+  } catch(error) {
+    const { CommonVarResolutionFailedError } = await import('./interpolation-context.js');
+    const invalid=error instanceof CommonVarResolutionFailedError;
+    return finishOperatorDelivery(db,{id:input.deliveryId,lineAccountId:input.lineAccountId,retryKey:input.retryKey,
+      finish:{kind:invalid?'failed':'retry',errorCode:invalid?'common_var_unresolved':'email_preparation_failed',
+        errorMessage:invalid?'共通情報を解決できません。管理画面で設定を確認してください':'メールの準備に失敗しました。送信せず再試行します',providerError:error}});
+  }
+  let providerError:unknown;
+  try {
+    await sendRecordedNotification(db, {sourceId:`operator:${input.deliveryId}`,channel:'email',
+      recipient: input.deliveryId, lineAccountId:input.lineAccountId, payload:input.text,send:async()=>{
+        try { await sendOperationEmail(env as Parameters<typeof sendOperationEmail>[0], {
+          to:input.to!,subject:input.subject,body:text,
+        }); } catch(error) {
+          if(isMailNotSent(error)){providerError=error;throw new NotificationDeliveryBlocked('メールが送信を受け付けませんでした');}
+          throw error;
+        }
+      }});
     return finishOperatorDelivery(db, {
       id: input.deliveryId,
       lineAccountId: input.lineAccountId,
@@ -479,15 +434,18 @@ async function sendEmailDelivery(
       finish: { kind: 'accepted' },
     });
   } catch (error) {
+    const { CommonVarResolutionFailedError } = await import('./interpolation-context.js');
+    if(error instanceof CommonVarResolutionFailedError) return finishOperatorDelivery(db,{id:input.deliveryId,lineAccountId:input.lineAccountId,retryKey:input.retryKey,finish:{kind:'failed',errorCode:'common_var_unresolved',errorMessage:'共通情報を解決できません。管理画面で設定を確認してください'}});
+    const retryable = error instanceof NotificationDeliveryIncomplete && error.deliveryStatus==='failed';
     return finishOperatorDelivery(db, {
       id: input.deliveryId,
       lineAccountId: input.lineAccountId,
       retryKey: input.retryKey,
       finish: {
-        kind: 'retry',
-        errorCode: 'email_provider_error',
-        errorMessage: 'メールが送信を受け付けませんでした',
-        providerError: error,
+        kind: retryable ? 'retry' : 'failed',
+        errorCode: retryable ? 'email_provider_error' : 'email_delivery_unknown',
+        errorMessage: retryable ? 'メールが送信を受け付けませんでした' : 'メールの送信結果を確認できません。二重送信を避けるため自動再送を止めました',
+        providerError: providerError ?? error,
       },
     });
   }
@@ -603,9 +561,10 @@ export async function dispatchOperatorRule(
     executionMode: OperatorExecutionMode;
     /** 指定時はルールの受信者条件の代わりに使う(本人テスト送信用) */
     recipientIds?: string[];
+    deferEmail?: boolean;
   },
 ): Promise<OperatorDispatchPerRule> {
-  const channels = ruleChannels(rule);if(channels.includes('push')&&!channels.includes('dashboard'))channels.push('dashboard');
+  const channels = ruleChannels(rule);if(channels.includes('push')&&!channels.includes('dashboard'))channels.unshift('dashboard');
   const conditions = ruleConditions(rule);
   const version = ruleVersion(rule);
   const text = operatorMessage(rule, input.message);
@@ -634,7 +593,6 @@ export async function dispatchOperatorRule(
     const allowed = await Promise.all(recipients.map(recipient => canAssignChatTo(db, recipient.id, input.lineAccountId)));
     recipients = recipients.filter((_, index) => allowed[index]);
   }
-  const token = channels.includes('line') ? await accountToken(db, input.lineAccountId) : null;
   let accepted = 0;
   let excluded = 0;
   let failed = 0;
@@ -669,11 +627,11 @@ export async function dispatchOperatorRule(
         duplicate += 1;
         continue;
       }
-      if (deferUntil) {
-        await db.prepare("UPDATE notification_deliveries SET status='retry_wait',retryable=1,error_code='schedule_wait',error_message_safe='通知条件を満たすまで待っています',next_retry_at=? WHERE id=?").bind(deferUntil,claimed.id).run();
+      if (deferUntil || channel==='email' && input.deferEmail) {
+        await db.prepare("UPDATE notification_deliveries SET status='retry_wait',retryable=1,error_code='schedule_wait',error_message_safe='通知条件を満たすまで待っています',next_retry_at=? WHERE id=?").bind(deferUntil ?? new Date(Date.now()+60_000).toISOString(),claimed.id).run();
         pending++; continue;
       }
-      if (input.executionMode !== 'test' && conditions.onlyAvailable && !await operatorIsOnShift(db,input.lineAccountId,recipient.id)) {
+      if (channel !== 'in_app' && input.executionMode !== 'test' && conditions.onlyAvailable && !await operatorIsOnShift(db,input.lineAccountId,recipient.id)) {
         await finishOperatorDelivery(db,{id:claimed.id,lineAccountId:input.lineAccountId,retryKey:claimed.retryKey,finish:{kind:'excluded',errorCode:'staff_off_shift',errorMessage:'勤務時間外です'}});
         excluded++; continue;
       }
@@ -704,22 +662,13 @@ export async function dispatchOperatorRule(
         accepted += 1;
         continue;
       }
-      const outcome = channel === 'line'
-        ? await sendLineDelivery(db, {
-          deliveryId: claimed.id,
-          lineAccountId: input.lineAccountId,
-          retryKey: claimed.retryKey,
-          token,
-          lineUserId: recipient.line_user_id,
-          canUseLine: preview.channels.line,
-          text,
-        })
-        : await sendEmailDelivery(db, env, {
+      const outcome = await sendEmailDelivery(db, env, {
           deliveryId: claimed.id,
           lineAccountId: input.lineAccountId,
           retryKey: claimed.retryKey,
           to: recipient.email,
           canUseEmail: preview.channels.email,
+          unavailableReason: preview.emailUnavailableReason,
           subject: `【運用者へのお知らせ】${rule.name}`,
           text,
         });
@@ -745,6 +694,7 @@ type SweepRow = {
   attempts: number;
   updated_at: string;
   execution_mode: OperatorExecutionMode;
+  error_code: string | null;
 };
 
 export type OperatorSweepResult = {
@@ -774,7 +724,7 @@ export async function sweepOperatorNotifications(
   const values: unknown[] = input.lineAccountId ? [input.lineAccountId] : [];
   const rows = await db.prepare(`
     SELECT d.id, d.line_account_id, d.instance_id, d.recipient_id, d.channel,
-           d.idempotency_key, d.status, d.attempts, d.updated_at, d.execution_mode
+           d.idempotency_key, d.status, d.attempts, d.updated_at, d.execution_mode, d.error_code
       FROM notification_deliveries d
      WHERE d.audience_type = 'operator'
        AND (
@@ -789,7 +739,7 @@ export async function sweepOperatorNotifications(
   const result: OperatorSweepResult = { swept: 0, accepted: 0, excluded: 0, failed: 0, pending: 0 };
   for (const row of rows.results ?? []) {
     // 楽観ロック: 誰も触っていない行だけ引き取る(2接続の競合防止)。
-    const leaseToken = `lease:${crypto.randomUUID()}`;
+    const leaseToken = `${row.updated_at?.startsWith('lease:') || row.updated_at?.startsWith('legacy-line-lease:') ? 'legacy-line-lease:' : 'mail-lease:'}${crypto.randomUUID()}`;
     const leaseUntil = new Date(now.getTime() + STUCK_PENDING_LEASE_MINUTES * 60_000).toISOString();
     const claimed = await db.prepare(`
       UPDATE notification_deliveries
@@ -834,7 +784,7 @@ export async function sweepOperatorNotifications(
       account_scope: string | null; assigned_line_account_id: string | null;
     }>();
     const account = await db.prepare(`
-      SELECT tenant_id FROM line_accounts WHERE id = ?
+      SELECT tenant_id FROM line_accounts WHERE id = ? AND is_active = 1
     `).bind(row.line_account_id).first<{ tenant_id: string | null }>();
     const sameTenant = Boolean(recipient && account
       && (recipient.tenant_id ?? 'default') === (account.tenant_id ?? 'default'));
@@ -866,13 +816,30 @@ export async function sweepOperatorNotifications(
         typeof value === 'string' && OPERATOR_NOTIFICATION_CHANNELS.has(value)
       ))
       : [];
+    const legacyPeer = row.channel==='email' ? await db.prepare(`SELECT id,status,attempts,error_code,updated_at FROM notification_deliveries
+      WHERE instance_id=? AND line_account_id=? AND recipient_id=? AND channel='line' LIMIT 1`)
+      .bind(row.instance_id,row.line_account_id,row.recipient_id).first<LegacyLineRow>() : null;
+    const uncertainLegacy = row.channel==='line' && !await legacyLineSafeToSwitch(db,row)
+      || Boolean(legacyPeer && legacyPeer.error_code!=='legacy_line_switched_to_email' && !await legacyLineSafeToSwitch(db,legacyPeer));
+    const ensureDashboard=async()=>{
+      await db.prepare(`INSERT OR IGNORE INTO notifications(id,rule_id,event_type,title,body,channel,status,line_account_id,category,created_at)
+        VALUES(?,?,?,?,?,'dashboard','sent',?,?,?)`).bind(row.instance_id,instance.definition_id,instance.source_event_type,ruleName,text,row.line_account_id,(metadata.conditions as OperatorRuleConditions|undefined)?.importance==='urgent'?'error':'info',nowIso).run();
+    }
+    if(uncertainLegacy) {
+      await ensureDashboard();
+      await finishOperatorDelivery(db,{id:row.id,lineAccountId:row.line_account_id,retryKey:row.idempotency_key,
+        finish:{kind:legacyPeer?.status==='provider_accepted'?'excluded':'failed',errorCode:legacyPeer?.status==='provider_accepted'?'legacy_line_already_accepted':'legacy_line_delivery_unknown',errorMessage:legacyPeer?.status==='provider_accepted'?'以前のLINEで受け付けたため、メールを重ねて送りません。管理画面で確認できます':'以前のLINEの送信結果を確認してください。管理画面に知らせを残し、二重送信を避けるためメールへの自動再送を止めました'}});
+      await refreshOperatorInstanceStatus(db,{lineAccountId:row.line_account_id,instanceId:row.instance_id});
+      if(legacyPeer?.status==='provider_accepted')result.excluded++;else result.failed++;continue;
+    }
     const conditions = metadata.conditions as OperatorRuleConditions ?? {};
     const deferUntil = await operatorRuleDeferredUntil(db,row.line_account_id,conditions,row.instance_id,now);
     if (deferUntil) {
       await db.prepare("UPDATE notification_deliveries SET status='retry_wait',retryable=1,error_code='schedule_wait',error_message_safe='通知条件を満たすまで待っています',next_retry_at=? WHERE id=? AND updated_at=?").bind(deferUntil,row.id,leaseToken).run();
       result.pending++; continue;
     }
-    if (conditions.onlyAvailable && !await operatorIsOnShift(db,row.line_account_id,row.recipient_id,now)) {
+    if(row.channel==='line' || row.channel==='email')await ensureDashboard();
+    if (row.channel !== 'in_app' && conditions.onlyAvailable && !await operatorIsOnShift(db,row.line_account_id,row.recipient_id,now)) {
       await finishOperatorDelivery(db,{id:row.id,lineAccountId:row.line_account_id,retryKey:row.idempotency_key,finish:{kind:'excluded',errorCode:'staff_off_shift',errorMessage:'勤務時間外です'}});
       result.excluded++; continue;
     }
@@ -882,7 +849,6 @@ export async function sweepOperatorNotifications(
       && !Array.isArray(metadata.conditions)
       ? metadata.conditions as OperatorRuleConditions
       : {};
-    const token = row.channel === 'line' ? await accountToken(db, row.line_account_id) : null;
     if (row.channel === 'in_app') {
       // 発火時と同じく instance id を主キーにする。回収経路で別idを付けると
       // 同じ事象が2行に割れる。
@@ -899,23 +865,25 @@ export async function sweepOperatorNotifications(
         nowIso,
       ).run();
     }
-    const outcome = row.channel === 'line'
-      ? await sendLineDelivery(db, {
-        deliveryId: row.id,
-        lineAccountId: row.line_account_id,
-        retryKey: row.idempotency_key,
-        token,
-        lineUserId: recipient.line_user_id,
-        canUseLine: preview.channels.line,
-        text,
-      })
-      : row.channel === 'email'
+    if (row.channel === 'line') {
+      // Claim the canonical email row before retiring the legacy row; interruption cannot lose it.
+      await claimOperatorDelivery(db, { lineAccountId: row.line_account_id, instanceId: row.instance_id,
+        ruleId: instance.definition_id, ruleVersion: Number(metadata.ruleVersion ?? 1), recipientId: row.recipient_id,
+        channel: 'email', executionMode: row.execution_mode });
+      await finishOperatorDelivery(db, { id: row.id, lineAccountId: row.line_account_id,
+        retryKey: row.idempotency_key, finish: { kind: 'excluded', errorCode: 'legacy_line_switched_to_email',
+          errorMessage: 'メールの送信記録へ引き継ぎました。管理画面でも確認できます' } });
+      await refreshOperatorInstanceStatus(db,{lineAccountId:row.line_account_id,instanceId:row.instance_id});
+      result.excluded++; continue;
+    }
+    const outcome = row.channel === 'email'
         ? await sendEmailDelivery(db, env, {
           deliveryId: row.id,
           lineAccountId: row.line_account_id,
           retryKey: row.idempotency_key,
           to: recipient.email,
           canUseEmail: preview.channels.email,
+          unavailableReason: preview.emailUnavailableReason,
           subject: `【運用者へのお知らせ】${ruleName}`,
           text,
         })

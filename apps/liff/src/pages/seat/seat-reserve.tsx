@@ -1109,7 +1109,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName, offerClosed 
             </>
           )}
           {view === 'course' && (
-            <SeatCourse courses={courses.filter((c) => restaurantCourseServesIn(c, slot ? slot.servicePeriod : coursePeriod))} value={courseId} seatOnlyMinutes={seatOnlyMinutes} disabled={busy} error={error ?? pendingNotice} onChange={pickCourse}>
+            <SeatCourse storeId={store.id} courses={courses.filter((c) => restaurantCourseServesIn(c, slot ? slot.servicePeriod : coursePeriod))} value={courseId} seatOnlyMinutes={seatOnlyMinutes} disabled={busy} error={error ?? pendingNotice} onChange={pickCourse}>
               {menuEntry}
             </SeatCourse>
           )}

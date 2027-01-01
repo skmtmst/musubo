@@ -762,12 +762,8 @@ async function notifyStaffExecutor(
   if (!rule || rule.is_active !== 1) {
     throw invalid('notification_rule_not_found', '担当者通知が見つからないか、別のLINE公式アカウントにあります');
   }
-  const { dispatchOperatorRule, ruleChannels } = await import('../../services/operator-notification-dispatch.js');
+  const { dispatchOperatorRule } = await import('../../services/operator-notification-dispatch.js');
   const mailEnv = dependencies.operatorMailEnv;
-  if (ruleChannels(rule).includes('email') && !mailEnv) {
-    if (dependencies.deferOperatorMail) throw new AutomationActionDeferred('operator_mail_pending');
-    throw invalid('email_unavailable', 'メールの送信先が使えないため、担当者通知を送れませんでした');
-  }
   // メール経路が無ければ env は読まれない（送達側が env を使うのはメールだけ）。
   const result = await dispatchOperatorRule(
     context.db,
@@ -776,6 +772,7 @@ async function notifyStaffExecutor(
     {
       lineAccountId: context.lineAccountId,
       sourceEventId: context.sourceEventId,
+      deferEmail: !mailEnv,
       message,
       executionMode: context.isTest ? 'test' : 'automatic',
     },

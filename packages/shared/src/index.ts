@@ -16,6 +16,7 @@ export * from "./shipping-schedule";
 export * from "./form-layout";
 export * from "./customer-look";
 export * from "./customer-booking-preview";
+export * from "./customer-menu-preview";
 export * from "./setup-precheck";
 export * from "./flex-content";
 export * from "./tenant";

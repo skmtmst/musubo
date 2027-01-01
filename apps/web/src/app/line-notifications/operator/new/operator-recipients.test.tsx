@@ -50,7 +50,7 @@ describe('operator/new の受け取る人', () => {
     render(<Page />)
     await flush()
     expect(await screen.findByText('受け取る人がいません')).toBeTruthy()
-    expect(screen.getByText('スタッフを登録し、LINE連携が済んだ人が宛先になります。')).toBeTruthy()
+    expect(screen.getByText('登録したスタッフが宛先になります。メールを登録して確認まで済ませると、メールでも届きます。')).toBeTruthy()
     const guide = screen.getByRole('link', { name: 'ログインユーザー' })
     expect(guide.getAttribute('href')).toBe('/staff')
   })
@@ -63,7 +63,7 @@ describe('operator/new の受け取る人', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '下書きを保存' }))
     })
-    expect(await screen.findByText('受け取る人がいません。先にログインユーザーでスタッフ登録とLINE連携を済ませてください。')).toBeTruthy()
+    expect(await screen.findByText('受け取る人がいません。先にログインユーザーでスタッフを登録してください。')).toBeTruthy()
   })
 
   it('候補の器（items/summary）で名前が出る', async () => {
@@ -71,7 +71,7 @@ describe('operator/new の受け取る人', () => {
       success: true,
       data: {
         items: [
-          { id: 'staff-owner', name: '見本 16', lineLinked: true, emailVerified: true, channels: { line: true, email: false, dashboard: true }, canReceive: true },
+          { id: 'staff-owner', name: '見本 16', lineLinked: true, emailVerified: true, emailUnavailableReason: null, channels: { line: false, email: true, dashboard: true }, canReceive: true },
         ],
         summary: { staff: 1, canReceive: 1, line: 1, email: 0, dashboard: 1, unavailable: 0 },
       },

@@ -1,9 +1,11 @@
 - [座席・卓の詳細と全体表示の修正履歴](release-log/unreleased/0000-codex-kenta-seats-detail-0137.md)
 - [スマホの予約で人数を先に選ぶ修正履歴](release-log/unreleased/0000-kenta-booking-party-first-0139.md)
+- [お客さまのメニューの詳細とスマホの見本の追加履歴](release-log/unreleased/0000-kenta-menu-detail-0140.md)
 - [受信箱の一覧の幅と右の欄の直し](release-log/unreleased/0000-kenta-inbox-panel-0135.md)
 - [検証で見つけたスタンプ・予約・表示・タグの修正履歴](release-log/unreleased/0000-kenta-stg-findings6-0127.md)
 - [飲食店の空き案内と次回予約の修正履歴](release-log/unreleased/0000-kenta-waitlist-accept-0131.md)
 - [予約枠・メニュー管理・回数券の画面の並びの修正履歴](release-log/unreleased/0000-kenta-screen-tidy-0138.md)
+- [飲食店のオートメーション・はじめにやること・分析の見え方の修正履歴](release-log/unreleased/0000-kenta-stg-findings7-0128.md)
 - [検証環境で見つかった画面の不具合の修正履歴](release-log/unreleased/0000-kenta-stg-findings3-0124.md)
 - [パンくず・来店スタンプの知らせ・初期設定の窓・読み直し中のボタン理由の修正履歴](release-log/unreleased/729-kenta-shared-small-1230.md)
 - [イベント保存と2027年の祝日追加の修正履歴](release-log/unreleased/731-kenta-trigger-depth.md)
@@ -2579,6 +2581,7 @@
 - [検証で見つけた予約・住所・機能設定の修正履歴](release-log/unreleased/0000-kenta-stg-findings4-0125.md) — 反映履歴、確認 2027-01-01。
 - [検証で見つかった画面と予約の窓の直しの反映履歴](release-log/unreleased/0000-kenta-stg-findings-0121.md)
 
+- [スタッフへのお知らせを管理画面とメールに変えた履歴](release-log/unreleased/0000-kenta-staff-notice-mail-0132.md) — 反映履歴、確認 2027-01-01。
 - [代理ログイン中の送信・外部書き込み制限の修正履歴](release-log/unreleased/0000-kenta-impersonation-send-0129.md) — 反映履歴、確認 2027-01-01。
 - [予約の確認通知とコースの時間帯の修正履歴](release-log/unreleased/0000-kenta-booking-confirm-0130.md) — 反映履歴、確認 2027-01-01。
 - [検証で見つけた画面の不具合の修正履歴（2本目）](release-log/unreleased/0000-kenta-stg-findings2-0123.md) — 反映履歴、確認 2027-01-01。

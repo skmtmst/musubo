@@ -18,6 +18,12 @@ const mail = vi.hoisted(() => ({
 }));
 vi.mock('../services/staff-invite.js', () => mail);
 
+const noticeMail = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('../services/operation-notifications.js', () => ({sendOperationEmail: noticeMail}));
+vi.mock('../services/feature-enforcement.js', () => ({featureJobCanRun: async () => true}));
+import {dispatchOperatorEvent, recipientPreview} from '../services/operator-notification-dispatch.js';
+import {sendRestaurantStaffNotice} from '../services/restaurant-staff-notice-mail.js';
+
 const { staff } = await import('./staff.js');
 
 const NOW = '2026-09-08T01:00:00.000Z';
@@ -63,8 +69,8 @@ beforeEach(async () => {
   Object.values(mail).forEach((fn) => { fn.mockReset(); fn.mockResolvedValue(undefined); });
   testDb.raw.prepare(
     `INSERT INTO staff_members
-       (id, name, email, role, api_key, is_active, invite_status)
-     VALUES ('self-1', '本人', 'old@example.test', 'admin', 'self-key', 1, 'active')`,
+       (id, name, email, role, api_key, is_active, invite_status, email_verified_at)
+     VALUES ('self-1', '本人', 'old@example.test', 'admin', 'self-key', 1, 'active', 'verified')`,
   ).run();
 });
 
@@ -157,7 +163,7 @@ describe('本人のメール変更 (N-433)', () => {
     expect(changeRow('self-1').email_change_token_hash).toBeNull();
   });
 
-  it('管理者が他人のメールを変えるときは従来どおり即時に切り替わる', async () => {
+  it('管理者が他人のメールを変えるときは未確認へ切り替えて確認リンクを送る', async () => {
     testDb.raw.prepare(
       `INSERT INTO staff_members
          (id, name, email, role, api_key, is_active, invite_status)
@@ -170,8 +176,9 @@ describe('本人のメール変更 (N-433)', () => {
     expect(response.status).toBe(200);
     const body = await response.json() as { data: { email: string; emailChangePending?: boolean } };
     expect(body.data.email).toBe('member-new@example.test');
-    expect(body.data.emailChangePending).toBeUndefined();
-    expect(mail.sendStaffEmailChangeConfirmEmail).not.toHaveBeenCalled();
+    expect(body.data.emailChangePending).toBe(true);
+    expect(mail.sendStaffEmailChangeConfirmEmail).toHaveBeenCalledOnce();
+    expect(testDb.raw.prepare("SELECT email_verified_at FROM staff_members WHERE id='member-1'").get()).toEqual({email_verified_at:null});
   });
 
   it('同じメールの保存は確認を起こさない', async () => {
@@ -198,5 +205,59 @@ describe('本人のメール変更 (N-433)', () => {
     const body = await response.json() as { data: { emailChangePending?: boolean } };
     expect(body.data.emailChangePending).toBe(true);
     expect(mail.sendStaffEmailChangeConfirmEmail).toHaveBeenCalledOnce();
+  });
+});
+
+describe('管理者のメール変更と知らせの確認', () => {
+  async function edit(email: string | null) {
+    return app().request('/api/staff/member-1', {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({email})},bindings());
+  }
+  function seed() {
+    noticeMail.mockClear();
+    testDb.raw.exec(`INSERT INTO staff_members(id,name,email,email_verified_at,role,api_key) VALUES('member-1','対象','member@example.test','verified','staff','member-key');
+    INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('a','a','試験','fixture','fixture');
+    INSERT INTO notification_rules(id,line_account_id,name,event_type,conditions,channels,is_active) VALUES('rule','a','試験','booking_created','{"recipientIds":["member-1"]}','["line"]',1);
+    INSERT INTO rt_organizations(id,account_id,name) VALUES('org','a','試験');
+    INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store','org','試験','store','a');
+    INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,status,staff_id) VALUES('membership','org','store','対象','store_manager','active','member-1');`);
+  }
+  async function notices(suffix: string) {
+    await dispatchOperatorEvent(testDb.db, {} as never, {lineAccountId:'a',eventType:'booking_created',sourceEventId:suffix,executionMode:'automatic'});
+    await sendRestaurantStaffNotice(bindings(),{accountId:'a',storeId:'store',membershipId:'membership',text:'試験',retryKey:suffix,noticeId:'restaurant-'+suffix});
+  }
+  it('変更直後は両方とも画面だけ、確認後は両方メールで届く', async () => {
+    seed();
+    expect((await edit('new@example.test')).status).toBe(200);
+    await notices('before');
+    expect(noticeMail).not.toHaveBeenCalled();
+    expect(testDb.raw.prepare('SELECT count(*) n FROM notifications').get()).toEqual({n:2});
+    const member=testDb.raw.prepare("SELECT * FROM staff_members WHERE id='member-1'").get();
+    expect(recipientPreview(member as never,['email']).emailUnavailableReason).toBe('メールが未確認のため届きません');
+    const version=(testDb.raw.prepare("SELECT policy_version n FROM staff_members WHERE id='member-1'").get() as {n:number}).n;
+    const token=(mail.sendStaffEmailChangeConfirmEmail.mock.calls[0][1] as {confirmUrl:string}).confirmUrl.split('#token=')[1];
+    expect((await app().request('/api/staff/email-change/confirm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})},bindings())).status).toBe(200);
+    expect(testDb.raw.prepare("SELECT policy_version n FROM staff_members WHERE id='member-1'").get()).toEqual({n:version+1});
+    expect((await app().request('/api/staff/member-1',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'対象',expectedPolicyVersion:version})},bindings())).status).toBe(409);
+    await notices('after');
+    expect(noticeMail).toHaveBeenCalledTimes(2);
+  });
+  it('同じ値は確認済みを保ち、空からの登録は未確認になり、失敗しても再送できる', async () => {
+    seed();
+    expect((await edit(' MEMBER@EXAMPLE.TEST ')).status).toBe(200);
+    expect(mail.sendStaffEmailChangeConfirmEmail).not.toHaveBeenCalled();
+    expect(testDb.raw.prepare("SELECT email_verified_at FROM staff_members WHERE id='member-1'").get()).toEqual({email_verified_at:'verified'});
+    await edit(null);
+    mail.sendStaffEmailChangeConfirmEmail.mockRejectedValueOnce(new Error('delivery unavailable'));
+    expect((await edit('new@example.test')).status).toBe(502);
+    expect(testDb.raw.prepare("SELECT email_verified_at FROM staff_members WHERE id='member-1'").get()).toEqual({email_verified_at:null});
+    expect((await edit('new@example.test')).status).toBe(200);
+  });
+  it('前の未使用リンクを無効にし、別会社の人は更新しない',async()=>{
+    seed(); await edit('first@example.test');
+    const token=(mail.sendStaffEmailChangeConfirmEmail.mock.calls[0][1] as {confirmUrl:string}).confirmUrl.split('#token=')[1];
+    await edit('second@example.test');
+    expect((await app().request('/api/staff/email-change/confirm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})},bindings())).status).toBe(410);
+    testDb.raw.exec("UPDATE staff_members SET tenant_id='another' WHERE id='member-1'");
+    expect((await edit('blocked@example.test')).status).toBe(404);
   });
 });

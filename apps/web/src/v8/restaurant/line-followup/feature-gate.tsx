@@ -1,14 +1,8 @@
 'use client'
-import { useEffect,useRef,useState } from 'react'
+import { useEffect,useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { FeatureTurnOnDialog } from '@/components/feature-turn-on-dialog'
 import Button from '@/components/shared/button'
-import Dialog,{ DialogActions } from '@/components/shared/dialog'
-import Notice from '@/components/shared/notice'
-import { SaveErrorScope,useSaveFormErrors } from '@/components/shared/save-form-errors'
-import { notifyToast } from '@/components/shared/toast'
-import { api } from '@/lib/api'
-import { describeSaveFailure } from '@/lib/api/transport/errors'
-import { clearFeatureSettingsCache,loadFeatureSettings } from '@/lib/feature-settings-cache'
 import { FEATURE_SETTINGS_UPDATED_EVENT,type FeatureSettingsUpdate } from '@/lib/feature-settings-event'
 import { loadFeatureVisibility } from '@/lib/feature-visibility-cache'
 
@@ -47,36 +41,11 @@ export function FollowupFeatureLink({href,off,onBlocked,children}:{href:string;o
 }
 
 export function FollowupFeatureDialog({accountId,request,canManage,lockedReason,onCancel,onOpen}:{accountId:string;request:FollowupFeatureRequest;canManage:boolean;lockedReason?:string;onCancel:()=>void;onOpen:(href:string)=>void}){
- const [busy,setBusy]=useState(false),[error,setError]=useState(''),lock=useRef(false),alive=useRef(true),permission=useRef(canManage),saveErrors=useSaveFormErrors()
- permission.current=canManage
- useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[])
  const name=FOLLOWUP_FEATURE_NAMES[request.feature]
- async function turnOn(){
-  if(lock.current||!permission.current)return
-  lock.current=true;setBusy(true);setError('');saveErrors.reset()
-  try{
-   // ほかの人の変更を消さないよう、直前の版を読み、この機能だけを変える。
-   clearFeatureSettingsCache(accountId)
-   const current=await loadFeatureSettings(accountId)
-   if(!current.success)throw new Error(current.error||'機能の設定を読み込めませんでした')
-   if(!alive.current||!permission.current)return
-   if(current.data.features[request.feature]!==true){
-    const saved=await api.featureSettings.save(accountId,{features:{[request.feature]:true},expectedVersion:current.data.version,reason:`LINE来店フォローの画面から${name}をオンにしました`})
-    if(!saved.success)throw new Error(saved.error||'機能の設定を保存できませんでした')
-   }
-   window.dispatchEvent(new CustomEvent<FeatureSettingsUpdate>(FEATURE_SETTINGS_UPDATED_EVENT,{detail:{accountId}}))
-   if(!alive.current)return
-   notifyToast(`${name}をオンにしました`)
-   onCancel()
-   if(request.href)onOpen(request.href)
-  }catch(e){if(alive.current&&!saveErrors.capture(e))setError(describeSaveFailure(e))}
-  finally{lock.current=false;if(alive.current)setBusy(false)}
- }
- return <SaveErrorScope errors={saveErrors}><Dialog open size="small" title={`${name}がオフになっています`} busy={busy} onCancel={onCancel}
-  description={request.href?'オンにすると、ここで作った内容を詳しく直せます（左のメニューにも出ます）。':`来店フォローの一部は${name}を使って送ります。オンにするまで、この送り方では送られません。${request.feature==='automations'?'予約確定と空きの案内は、代わりに決まった案内を送ります。':''}（左のメニューにも出ます）。`}
-  footer={<DialogActions><Button variant="secondary" disabled={busy} onClick={onCancel}>やめる</Button><Button variant="primary" busy={busy} widthReserve="idle" disabled={!canManage} lockedReason={lockedReason} onClick={()=>void turnOn()}>{request.href?'オンにして開く':'オンにする'}</Button></DialogActions>}>
-  {error&&<Notice tone="danger" role="alert">{error}</Notice>}
- </Dialog></SaveErrorScope>
+ return <FeatureTurnOnDialog accountId={accountId} feature={request.feature} name={name} canManage={canManage} lockedReason={lockedReason} onCancel={onCancel}
+  description={`${request.href?'オンにすると、ここで作った内容を詳しく直せます（左のメニューにも出ます）。':`来店フォローの一部は${name}を使って送ります。オンにするまで、この送り方では送られません。${request.feature==='automations'?'予約確定と空きの案内は、代わりに決まった案内を送ります。':''}（左のメニューにも出ます）。`}${request.feature==='automations'?'オフの間の分は送られません。':''}`}
+  confirmLabel={request.href?'オンにして開く':'オンにする'} reason={`LINE来店フォローの画面から${name}をオンにしました`}
+  onTurnedOn={()=>{onCancel();if(request.href)onOpen(request.href)}}/>
 }
 
 /** 窓の中と一覧で同じ開き方をする。未保存の確かめは呼び出し元の guarded を通す。 */

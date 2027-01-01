@@ -66,11 +66,11 @@ describe('MJoJR メニュー管理のV8', () => {
     expect(screen.getAllByRole('button', { name: '再開' })).toHaveLength(1)
   })
 
-  it('編集ページの右の説明は、決済のつなぎ方を利用者向けの言葉で伝える', async () => {
+  it('お支払いの「？」は、決済のつなぎ方を利用者向けの言葉で伝える', async () => {
     render(<MenuEditV8 />)
     await screen.findByDisplayValue('秋の鹿肉コース')
-    const card = screen.getByRole('heading', { name: 'お支払いをつないでいないとき' }).closest('section')
-    expect(card?.textContent).toContain('「お支払いをつなぐ」')
+    fireEvent.click(screen.getByRole('button', { name: 'お支払いの説明' }))
+    expect(document.body.textContent).toContain('「お支払いをつなぐ」')
     expect(document.body.textContent).not.toContain('押せない形にしない')
   })
 

@@ -24,6 +24,7 @@ import {
   operatorRecipients,
   recipientPreview,
   ruleChannels,
+  effectiveOperatorChannels,
   ruleConditions,
   sweepOperatorNotifications,
 } from '../services/operator-notification-dispatch.js';
@@ -46,7 +47,7 @@ function serializeRule(item: Awaited<ReturnType<typeof getNotificationRuleById>>
     name: item.name,
     eventType: item.event_type,
     conditions: JSON.parse(item.conditions),
-    channels: JSON.parse(item.channels),
+    channels: ruleChannels(item),
     isActive: Boolean(item.is_active),
     version: Number((item as { version?: unknown }).version ?? 1),
     createdAt: item.created_at,
@@ -59,7 +60,7 @@ function normalizeChannels(channels: unknown): string[] | null {
   if (!channels.every((channel) => typeof channel === 'string' && OPERATOR_NOTIFICATION_CHANNELS.has(channel))) {
     return null;
   }
-  return [...new Set(channels)];
+  return effectiveOperatorChannels(channels);
 }
 
 // ========== 通知ルールCRUD ==========
@@ -120,7 +121,9 @@ const listOperatorRules = async (c: Context<Env>) => {
         ...serializeRule(rule),
         status: rule.is_active ? 'published' : 'draft',
         recipientCount: preview.filter((item) => item.canReceive).length,
-        lineRecipientCount: preview.filter((item) => item.channels.line).length,
+        lineRecipientCount: 0,
+        emailRecipientCount: preview.filter((item) => item.channels.email).length,
+        emailUnavailableCount: preview.filter((item) => item.emailUnavailableReason).length,
         occurredToday: Number(stats?.occurred_today ?? 0),
         acceptedToday: Number(stats?.accepted_today ?? 0),
         excludedToday: Number(stats?.excluded_today ?? 0),
