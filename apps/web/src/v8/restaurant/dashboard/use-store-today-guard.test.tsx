@@ -254,6 +254,7 @@ describe('useStoreToday アカウント切替時の旧店舗データ破棄と�
       await again()
       expect(view.result.current.store?.id).toBe('store-b')
       expect(view.result.current.dayReservations).toBeNull()
+      expect(view.result.current.dayReservationsFailed).toBe(false)
       view.unmount()
 
       fx.reservationsDay.mockResolvedValue({ data: { reservations: [{ id: 'res-a' }] } })

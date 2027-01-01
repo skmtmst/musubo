@@ -95,6 +95,12 @@ describe('読めない・確認中', () => {
     cleanup()
     for (const source of [sourceOf([ROWS[2]], { dayReservationsFailed: true }), sourceOf(null, { dayReservations: day([ROWS[2]], { previous: true }) })]) { never(textOf(source)); never(bodyOf(source).textContent ?? ''); cleanup() }
   })
+  it('店を確かめられない間は、読めていた注意を「確認できません」と添えて残す。端末に残した前回の物は使わない', () => {
+    const lost = { store: null, error: new Error('offline'), dayReservationsFailed: false }
+    expect(textOf(sourceOf(ROWS, lost))).toBe('アレルギーの最新を確認できません・12:00 時点：アレルギー 2件（見本 山田さま・見本 佐藤さま）')
+    expect(textOf(sourceOf(null, { ...lost, dayReservations: day(ROWS, { previous: true }) }))).toBe('アレルギーの最新を確認できません')
+    expect(textOf(sourceOf(ROWS, { ...lost, error: null }))).toBe('アレルギーの最新を確認できません')
+  })
   it('ほかの店・ほかのアカウント・昨日の予約は使わない', () => {
     for (const over of [{ storeId: 'store-2' }, { accountId: 'account-2' }, { day: '2026-10-01' }]) {
       const text = textOf(sourceOf(null, { dayReservations: day(ROWS, over) }))
