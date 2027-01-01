@@ -14,7 +14,7 @@ import { restaurantWorkspaceStatements } from './style-setup-restaurant.js';
 import { insertStyleStarterItems } from './style-starter-insert.js';
 import { logger } from '@line-crm/shared/server';
 import { HqTemplateError } from './hq-templates/tag.js';
-import { closeFeatureOffRunStatements } from '../features/automations/automation-feature-off.js';
+import { closeFeatureOffRunStatements } from '../features/automations/automation-feature-off/index.js';
 import { applyCatalogStarter, type StarterCatalogRuntime } from './style-starter-catalog-apply.js';
 export {profile,profileAnswers,type StyleProfile} from './style-profile.js';
 import {profile,profileAnswers,hasPendingStyleSelection} from './style-profile.js';

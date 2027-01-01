@@ -15,6 +15,18 @@ test('card spill is detected only when its content is visible, and restoration i
     assert.deepEqual(await page.evaluate(scan),[])
   } finally { await browser.close() }
 })
+test('a scrollable board inside a card is measured by its visible frame, and real spills still fail', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage()
+    const card = (frame, overflow) => `<main><section data-design-part="card" style="width:400px;height:200px;border:1px solid"><div style="${frame};${overflow}"><div style="width:380px;height:600px">盤</div></div></section></main>`
+    const spills = async html => { await page.setContent(html); return (await page.evaluate(scan)).some(f=>f.kind==='cardspill') }
+    assert.equal(await spills(card('height:180px','overflow:auto')), false)
+    assert.equal(await spills(card('height:320px','overflow:auto')), true)
+    assert.equal(await spills(card('height:180px','overflow:visible')), true)
+    assert.equal(await spills(card('height:180px','overflow:hidden')), true)
+  } finally { await browser.close() }
+})
 test('segmented choice has one selected option and every action has a name', async () => {
   const browser = await connectGuardBrowser()
   try {

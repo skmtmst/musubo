@@ -9,7 +9,7 @@ import type { Env } from '../worker-env.js';
 
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { accountFeatureAvailabilityMap } from '../services/feature-enforcement.js';
-import { closeFeatureOffRunStatements } from '../features/automations/automation-feature-off.js';
+import { closeFeatureOffRunStatements } from '../features/automations/automation-feature-off/index.js';
 import { restaurantAccessMode } from '../services/tenant-features.js';
 import { getAccountId, loadFeatureVisibility, loadFeatureSettings, PARENT_CHILD_MODE_KEY, SPECIALIZED_CATALOG_KEY, settingIsEnabled, specializedCatalog, isToggleable, effectiveFeatures, offTransitions, buildImpacts, impactFingerprint, OFF_CONFIRM_KEY, OFF_CONFIRM_TTL_MS, OffConfirmation, deleteOffConfirmation, toPublicImpacts, ToggleableFeature, NEN_SPECIALIZED_FEATURES, cleanSidebarOrderStrict, cleanItemOrderStrict, readOffConfirmation, FEATURE_SETTINGS_BUNDLE_KEY } from './feature-settings-definition.js';
 import type { Context } from 'hono';

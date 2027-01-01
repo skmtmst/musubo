@@ -55,7 +55,7 @@ import { LineClient } from '@line-crm/line-sdk';
 import type { Message } from '@line-crm/line-sdk';
 import { BLOCKED_FRIEND_NOT_SENT, isBlockedForSend, type NotSentResult } from './blocked-friend-send-stop.js';
 import { sendAdConversions } from './ad-conversion.js';
-import { automationAcceptsEvent } from '../features/automations/automation-feature-off.js';
+import { automationAcceptsEvent } from '../features/automations/automation-feature-off/index.js';
 import { dispatchAutomationEventWithLogging } from '../features/automations/automation-trigger-handlers/index.js';
 import { applyActionScoreEvent } from './action-score-handlers.js';
 

@@ -5,11 +5,11 @@
  * 発行したURLと、次にすること（受付を始める・一覧へ）だけを出す。
  */
 import { useRef, useState } from 'react'
-import { api, ApiError } from '@/lib/api'
+import { api } from '@/lib/api'
 import CopyTextButton from '@/components/shared/copy-text-button'
 import Dialog from '@/components/shared/dialog'
 import { Field } from '@/components/shared/form-controls'
-import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeApiFailure, isSaveConflict } from '@/components/shared/api-error-message'
 import { notifySaved } from '@/components/shared/toast'
 import { TextField } from '@/components/shared/text-field'
 import { referralUrl } from '../qr-dialog'
@@ -36,7 +36,7 @@ export default function StoppedPublishedDialog({ route, onStarted, onClose }: {
       notifySaved('受付を始めました。')
       onStarted()
     } catch (cause) {
-      setError(cause instanceof ApiError && cause.status === 409
+      setError(isSaveConflict(cause)
         ? 'ほかの人が先にこのURLを変えています。一覧で今の状態を確かめてください。'
         : describeApiFailure(cause, '受付の開始'))
     } finally {

@@ -35,7 +35,18 @@ export default function scanPendec2Rules() {
       return true
     })
     let excess=0
-    for (const el of children) { const b=el.getBoundingClientRect(); excess=Math.max(excess,b.right-r.right,r.left-b.left,b.bottom-r.bottom,r.top-b.top) }
+    // カードの中で自分で送れる枠（予約台帳の盤など）の中身は、枠の外には描かれない。見えている範囲で測る。
+    // 送れない枠（hidden）で切れた中身は、読めない崩れなのでそのまま数える。
+    const shownBox = el => {
+      const r=el.getBoundingClientRect(), b={left:r.left,right:r.right,top:r.top,bottom:r.bottom}
+      for(let p=el.parentElement;p && p!==card;p=p.parentElement){
+        const s=css(p), q=p.getBoundingClientRect(), scrolls=v=>v==='auto'||v==='scroll'
+        if(scrolls(s.overflowY)){b.top=Math.min(Math.max(b.top,q.top),q.bottom);b.bottom=Math.max(Math.min(b.bottom,q.bottom),q.top)}
+        if(scrolls(s.overflowX)){b.left=Math.min(Math.max(b.left,q.left),q.right);b.right=Math.max(Math.min(b.right,q.right),q.left)}
+      }
+      return b
+    }
+    for (const el of children) { const b=shownBox(el); excess=Math.max(excess,b.right-r.right,r.left-b.left,b.bottom-r.bottom,r.top-b.top) }
     if(excess>2 || card.scrollHeight>card.clientHeight+2 && c.overflowY!=='auto') add('cardspill',card,{excess:Math.ceil(Math.max(excess,card.scrollHeight-card.clientHeight))})
   }
   for(const seg of all('[data-segmented-control],[class*="segmented_root"]')) {
