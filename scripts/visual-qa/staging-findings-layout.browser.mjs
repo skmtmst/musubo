@@ -36,6 +36,8 @@ try {
    style = path.startsWith('/settings/sns') ? 'standard' : 'restaurant'
    await page.goto(base + path, { waitUntil: 'networkidle', timeout: 90000 })
    await page.waitForTimeout(500)
+   const later = page.getByRole('button', { name: 'あとで', exact: true })
+   if (await later.count() && await later.isVisible()) await later.click()
    const measurement = await page.evaluate(() => {
     const visible = e => e.getBoundingClientRect().width > 0
     const tools = [...document.querySelectorAll('[data-list-toolbar] button,[data-list-toolbar] input,[data-list-toolbar] select')].filter(visible).map(e => e.getBoundingClientRect().top)
