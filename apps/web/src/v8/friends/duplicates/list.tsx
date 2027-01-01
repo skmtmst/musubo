@@ -230,7 +230,7 @@ export default function DuplicatesListV8() {
                       </span>
                     </Td>
                     <Td className={styles.td}><span className={styles.cellText} title={evidence}>{evidence}</span></Td>
-                    <Td className={styles.td}>
+                    <Td className={styles.td} aria-label={accounts}>
                       <span className={styles.cellText} title={accounts}>
                         {accountNames.length ? accountNames.map((name, index) => (
                           <Fragment key={index}>
