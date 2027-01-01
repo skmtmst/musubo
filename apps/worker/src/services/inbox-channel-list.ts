@@ -89,7 +89,7 @@ export async function storeEmailInboxList(db: Env['Bindings']['DB'], filters: Fi
   const cursorBinds = cursorAt && paging.beforeId ? [...(paging.unreadFirst && paging.beforeUnread !== null ? [paging.beforeUnread, paging.beforeUnread] : []), cursorAt, cursorAt, paging.beforeId] : [];
   const pages = await Promise.all(filters.accounts.map(async account => {
     const result = await db.prepare(`WITH base AS MATERIALIZED (
-      SELECT t.id AS thread_id,${emailActivityAt} AS activity_at,${unread} AS is_unread
+      SELECT t.id AS thread_id,${emailActivityAt()} AS activity_at,${unread()} AS is_unread
       ${filter.sql}
     ), ranked AS MATERIALIZED (
       SELECT thread_id,activity_at,is_unread,${followTimeSql('activity_at')} AS activity_time
@@ -100,8 +100,8 @@ export async function storeEmailInboxList(db: Env['Bindings']['DB'], filters: Fi
     SELECT 'email:'||t.id AS id,t.id AS threadId,c.account_id AS lineAccountId,c.id AS connectionId,
       COALESCE(NULLIF(t.customer_name,''),t.customer_email) AS friendName,t.status,t.revision,
       ranked.activity_at AS lastActivityAt,ranked.activity_at AS lastMessageAt,
-      ranked.is_unread AS isUnread,(SELECT substr(body_text,1,200) FROM account_email_messages WHERE id=${newest}) AS lastMessageContent,
-      (SELECT direction FROM account_email_messages WHERE id=${newest}) AS lastMessageDirection,${REPLY_COLUMNS}
+      ranked.is_unread AS isUnread,(SELECT substr(body_text,1,200) FROM account_email_messages WHERE id=${newest()}) AS lastMessageContent,
+      (SELECT direction FROM account_email_messages WHERE id=${newest()}) AS lastMessageDirection,${REPLY_COLUMNS}
       FROM ranked
       JOIN account_email_threads t ON t.id=ranked.thread_id
       JOIN account_email_connections c ON c.id=t.connection_id
@@ -117,7 +117,7 @@ export async function oldestStoreEmailUnanswered(db: Env['Bindings']['DB'], filt
   const filter = emailFilter({ ...filters, status: 'unread' }, 'reply');
   const candidates = await Promise.all(filters.accounts.map(async account => {
     const oldest = await db.prepare(`WITH base AS MATERIALIZED (
-      SELECT t.id AS thread_id,${emailActivityAt} AS activity_at
+      SELECT t.id AS thread_id,${emailActivityAt()} AS activity_at
       ${filter.sql}
     )
     SELECT thread_id,activity_at FROM base
@@ -128,8 +128,8 @@ export async function oldestStoreEmailUnanswered(db: Env['Bindings']['DB'], filt
     const row = await db.prepare(`SELECT 'email:'||t.id AS id,t.id AS threadId,c.account_id AS lineAccountId,c.id AS connectionId,
       COALESCE(NULLIF(t.customer_name,''),t.customer_email) AS friendName,t.status,t.revision,
       ? AS lastActivityAt,? AS lastMessageAt,
-      ${unread} AS isUnread,(SELECT substr(body_text,1,200) FROM account_email_messages WHERE id=${newest}) AS lastMessageContent,
-      (SELECT direction FROM account_email_messages WHERE id=${newest}) AS lastMessageDirection,${REPLY_COLUMNS}
+      ${unread()} AS isUnread,(SELECT substr(body_text,1,200) FROM account_email_messages WHERE id=${newest()}) AS lastMessageContent,
+      (SELECT direction FROM account_email_messages WHERE id=${newest()}) AS lastMessageDirection,${REPLY_COLUMNS}
       FROM account_email_threads t
       JOIN account_email_connections c ON c.id=t.connection_id
       LEFT JOIN account_email_reads r ON r.thread_id=t.id AND r.staff_id=?
@@ -145,7 +145,7 @@ export async function storeEmailInboxCounts(db: Env['Bindings']['DB'], filters: 
     const filter = emailFilter(filters);
     const row = await db.prepare(`SELECT COUNT(*) AS total,
       SUM(t.status='unread') AS replies,
-      SUM(t.status='unread' AND ${followTimeSql(lastIncomingAt)}<=julianday(?)) AS overdue
+      SUM(t.status='unread' AND ${followTimeSql(lastIncomingAt())}<=julianday(?)) AS overdue
       ${filter.sql}`).bind(new Date(Date.now()-3600000).toISOString(),filters.staffId,account,...filter.binds)
       .first<{total:number;replies:number|null;overdue:number|null}>();
     return {all:row?.total ?? 0,reply:row?.replies ?? 0,overdue:row?.overdue ?? 0};
