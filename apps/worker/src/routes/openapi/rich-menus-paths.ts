@@ -12,6 +12,20 @@ export const richMenusPaths = {
       responses: { '200': { description: '印を解除。data.versionに更新後の版を返す' }, '400': { description: '版の指定が不正' }, '403': { description: '編集権限がない' }, '404': { description: '対象がない、または参照権限がない' }, '409': { description: '状態が変わった、または未登録を確認できない' }, '503': { description: 'LINE状態の取得に失敗。印は変更しない' } },
     },
   },
+  '/api/rich-menu-groups/{groupId}/edit': {
+    post: {
+      tags: ['Rich Menus'],
+      summary: '公開中のメニューを直すための下書きを開く（無ければ今の公開の内容から作る）。公開し直すまでLINEの表示は変わらない',
+      parameters: [{ name: 'groupId', in: 'path', required: true, schema: { type: 'string' } }],
+      responses: { '200': { description: '直している途中の下書き。data.editsGroupIdに元のメニューの番号' }, '403': { description: '編集権限がない' }, '404': { description: '対象がない、または参照権限がない' }, '409': { description: '公開中ではない、または公開の処理中' } },
+    },
+    delete: {
+      tags: ['Rich Menus'],
+      summary: 'まだ公開していない変更を消し、公開中の内容に戻す',
+      parameters: [{ name: 'groupId', in: 'path', required: true, schema: { type: 'string' } }],
+      responses: { '200': { description: '消した。LINEの表示は変わらない' }, '403': { description: '編集権限がない' }, '404': { description: '対象がない、または参照権限がない' }, '409': { description: '公開の処理中' } },
+    },
+  },
   // ── Rich Menus (publish schedules) ────────────────────────────────────
   '/api/rich-menu-groups/{groupId}/schedule': {
     post: {

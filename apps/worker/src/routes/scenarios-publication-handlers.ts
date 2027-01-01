@@ -1,3 +1,4 @@
+import { scenarioDeliveryActionIssue } from '../services/scenario-delivery-action-validation.js';
 import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
 import { checkAutomatedEventBookingConfig } from '../services/event-questions.js';
 import { parseQuestion } from '../features/scenarios/scenario-question/index.js';
@@ -30,6 +31,26 @@ export const post__api_scenarios_id_publish_1 = async (c: Context<Env, "/api/sce
       const scenario = await getScenarioById(c.env.DB, scenarioId);
       if (scenario) {
         const scenarioAccountId = scenario.line_account_id ?? null;
+        const previous = await c.env.DB.prepare(`SELECT v.actions_snapshot FROM scenario_versions v
+          JOIN scenarios s ON s.current_published_version_id = v.id WHERE s.id = ?`)
+          .bind(scenarioId).first<{ actions_snapshot: string }>();
+        const publishedActions = previous ? parseJson(previous.actions_snapshot) as Array<{ action_id: string; action_type: string; config_json: string }> : [];
+        const actionRows = await c.env.DB.prepare('SELECT id, action_type, config_json FROM scenario_actions WHERE scenario_id = ?')
+          .bind(scenarioId).all<{ id: string; action_type: string; config_json: string }>();
+        for (const action of actionRows.results) {
+          if (Array.isArray(publishedActions) && publishedActions.some(saved => saved.action_id === action.id && saved.action_type === action.action_type && saved.config_json === action.config_json)) continue;
+          const params = parseJson(action.config_json);
+          if (!params || typeof params !== 'object' || Array.isArray(params)) continue;
+          // 保存の時に断らずに残した保管済みの参照は、公開でも引き継いだ物として通す。
+          const ref = await validateScenarioActionReferences(c.env.DB, scenarioAccountId, action.action_type, params,
+            async () => [{ actionType: action.action_type, config: params }]);
+          if (!ref.ok) {
+            if (ref.issue.reason === 'cross-tenant') continue;
+            return inputError(c, { success: false, error: ref.issue.message }, 422, ['afterActions']);
+          }
+          const issue = await scenarioDeliveryActionIssue(c.env.DB, scenarioAccountId, action.action_type, params as Record<string, unknown>);
+          if (issue) return inputError(c, { success: false, error: issue }, 422, ['afterActions']);
+        }
         if (scenario.audience_condition_json) {
           const audience = parseCondition(scenario.audience_condition_json);
           if (!audience) {
@@ -244,6 +265,8 @@ export const post__api_scenarios_id_actions_3 = async (c: Context<Env, "/api/sce
       c.env.DB, scenarioRow.line_account_id, actionType, body.config,
     );
     if (!refCheck.ok) return inputError(c, { success: false, error: refCheck.issue.message }, 400, ["actionType","config"]);
+    const deliveryIssue = await scenarioDeliveryActionIssue(c.env.DB, scenarioRow.line_account_id, actionType, body.config as Record<string, unknown>);
+    if (deliveryIssue) return inputError(c, { success: false, error: deliveryIssue }, 422, ['config']);
     if (actionType === 'event_booking') {
       const eventAnswers = await checkAutomatedEventBookingConfig(c.env.DB, body.config, 'config');
       if (!eventAnswers.ok) {
@@ -309,15 +332,22 @@ export const put__api_scenarios_id_actions_actionId_4 = async (c: Context<Env, "
     const body = await c.req.json<ActionBody>();
 
     const existing = await c.env.DB.prepare(
-      `SELECT action_type, config_json, condition_json FROM scenario_actions WHERE id = ? AND scenario_id = ?`,
+      `SELECT hook, action_type, config_json, condition_json FROM scenario_actions WHERE id = ? AND scenario_id = ?`,
     )
       .bind(actionId, scenarioId)
-      .first<{ action_type: string; config_json: string; condition_json: string | null }>();
+      .first<{ hook: string; action_type: string; config_json: string; condition_json: string | null }>();
     if (!existing) return c.json({ success: false, error: 'アクションが見つかりません。' }, 404);
 
     const fields: string[] = [];
     const values: unknown[] = [];
 
+    if (body.choiceIndex !== undefined && body.choiceIndex !== null) {
+      if (existing.hook !== 'choice_selected' || !Number.isInteger(body.choiceIndex) || body.choiceIndex === null || body.choiceIndex < 0) {
+        return inputError(c, { success: false, error: '選択肢の番号を確認してください。' }, 400, ['choiceIndex']);
+      }
+      fields.push('choice_index = ?');
+      values.push(body.choiceIndex);
+    }
     if (body.config !== undefined) {
       const check = validateActionConfig(existing.action_type, body.config);
       if (!check.ok) return inputError(c, { success: false, error: check.error }, 400, ["config"]);
@@ -329,12 +359,15 @@ export const put__api_scenarios_id_actions_actionId_4 = async (c: Context<Env, "
         .bind(scenarioId)
         .first<{ line_account_id: string | null }>();
       if (!scenarioRow) return c.json({ success: false, error: 'シナリオが見つかりません。' }, 404);
-      const refCheck = await validateScenarioActionReferences(
+      const configUnchanged = JSON.stringify(parseJson(existing.config_json)) === JSON.stringify(body.config);
+      const refCheck = configUnchanged ? { ok: true as const } : await validateScenarioActionReferences(
         c.env.DB, scenarioRow.line_account_id, existing.action_type, body.config,
         async () => [{ actionType: existing.action_type, config: parseJson(existing.config_json) }],
       );
       if (!refCheck.ok) return inputError(c, { success: false, error: refCheck.issue.message }, 400, ["config"]);
-      if (existing.action_type === 'event_booking') {
+      const deliveryIssue = configUnchanged ? null : await scenarioDeliveryActionIssue(c.env.DB, scenarioRow.line_account_id, existing.action_type, body.config as Record<string, unknown>);
+      if (deliveryIssue) return inputError(c, { success: false, error: deliveryIssue }, 422, ['config']);
+      if (!configUnchanged && existing.action_type === 'event_booking') {
         const eventAnswers = await checkAutomatedEventBookingConfig(c.env.DB, body.config, 'config');
         if (!eventAnswers.ok) {
           return inputError(c, {

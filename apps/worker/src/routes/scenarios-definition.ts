@@ -433,7 +433,7 @@ function validateActionConfig(
       if (c.eventId !== undefined && typeof c.eventId !== 'string') return { ok: false, error: 'イベント予約の指定が不正です。' };
       return { ok: true };
     default:
-      return { ok: false, error: `知らないアクション種別です: ${actionType}` };
+      return { ok: false, error: '動作の種類を選び直してください。' };
   }
 }
 

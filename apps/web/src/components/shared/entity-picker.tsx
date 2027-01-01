@@ -25,6 +25,7 @@ import shell from './source-picker-dialog.module.css'
 import styles from './entity-picker.module.css'
 import Dialog from './dialog'
 import TagPill from './tag-pill'
+import TagOverflow from './tag-overflow'
 import { TextField } from './text-field'
 import useNarrow from './use-picker-narrow'
 import { formatNumber } from '@/lib/format'
@@ -504,7 +505,9 @@ export function EntityPickerField(props: SingleField | MultiField) {
         return <TagPill key={value} name={name} color={folder ? folderDisplayColor(folder) : null} lockedReason={lockedReason}
           onRemove={onRemove} />
       }) : undefined
-  const selection = props.canChangeNow && changeDisabled && pills ? <fieldset disabled className="contents">{pills}</fieldset> : pills
+  const fixedPills = props.canChangeNow && changeDisabled ? pills?.map((pill, index) => <fieldset key={index} disabled className="contents">{pill}</fieldset>) : pills
+  // 欄は1行の高さのまま、入る分だけを読める幅で見せ、残りは「+N」から全部を開ける。変えられない時も全部の名前を開ける。
+  const selection = fixedPills && fixedPills.length > 1 ? <TagOverflow label={`選択中の${noun}`}>{fixedPills}</TagOverflow> : fixedPills
   return <>
     <EntityPickerSummary label={label} noun={noun} icon={icon} name={picked.name ? (props.valuePrefix ? `${filterHead(props.valuePrefix)}${picked.name}` : picked.name) : picked.name} pill={pickedPill} color={pickedColor} meta={props.hideSelectedMeta && !picked.missing ? undefined : picked.meta} placeholder={placeholder} disabled={changeDisabled} disabledReason={disabledReason} lockedReason={lockedReason} readOnly={readOnly}
       ariaLabel={props.ariaLabel} valuePrefix={props.valuePrefix} prefixedValue={prefixedValue} compact={props.compact} actionHidden={props.actionHidden}

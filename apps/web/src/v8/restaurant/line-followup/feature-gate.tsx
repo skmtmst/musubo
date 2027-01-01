@@ -73,7 +73,7 @@ export function FollowupFeatureDialog({accountId,request,canManage,lockedReason,
   finally{lock.current=false;if(alive.current)setBusy(false)}
  }
  return <SaveErrorScope errors={saveErrors}><Dialog open size="small" title={`${name}がオフになっています`} busy={busy} onCancel={onCancel}
-  description={request.href?'オンにすると、ここで作った内容を詳しく直せます（左のメニューにも出ます）。':`来店フォローの一部は${name}を使って送ります。オンにするまで、その案内は送られません（左のメニューにも出ます）。`}
+  description={request.href?'オンにすると、ここで作った内容を詳しく直せます（左のメニューにも出ます）。':`来店フォローの一部は${name}を使って送ります。オンにするまで、この送り方では送られません。${request.feature==='automations'?'予約確定と空きの案内は、代わりに決まった案内を送ります。':''}（左のメニューにも出ます）。`}
   footer={<DialogActions><Button variant="secondary" disabled={busy} onClick={onCancel}>やめる</Button><Button variant="primary" busy={busy} widthReserve="idle" disabled={!canManage} lockedReason={lockedReason} onClick={()=>void turnOn()}>{request.href?'オンにして開く':'オンにする'}</Button></DialogActions>}>
   {error&&<Notice tone="danger" role="alert">{error}</Notice>}
  </Dialog></SaveErrorScope>

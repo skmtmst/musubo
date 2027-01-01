@@ -7,7 +7,7 @@ import { INTERPOLATION_SURFACES, RECIPIENT_RESERVATION_KEYS } from '../../packag
 import { isPerRecipientInterpolation } from '../../packages/shared/dist/interpolation.js'
 
 // 本物の口で本人ごとの値まで解決できる送り先。ほかは「接続準備中」で選べない。
-const RECIPIENT_RESOLVED_SURFACES = ['chat', 'chat_schedule', 'mobile_chat', 'broadcast', 'template', 'scenario_first_step', 'scenario_step', 'auto_reply', 'reminder']
+const RECIPIENT_RESOLVED_SURFACES = ['chat', 'chat_schedule', 'mobile_chat', 'broadcast', 'template', 'scenario_first_step', 'scenario_step', 'auto_reply', 'reminder', 'restaurant_followup']
 const RESERVATION_LABELS = { reservation_datetime: '予約の日時', course_name: '予約のメニュー（コース）', menu_name: '予約のメニュー', staff_name: '予約の担当者', guest_count: '予約の人数', meet_url: 'オンライン相談のURL' }
 const DATE_FORMATS = [
   ['md_w', '月日と曜日', '1月1日(金)'], ['ymd_w', '年月日と曜日', '2027年1月1日(金)'],

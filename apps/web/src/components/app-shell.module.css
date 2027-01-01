@@ -34,6 +34,7 @@
 .main {
   min-width: 0;
   flex: 1;
+  --corner-guide-room: 80px;
   overflow: auto;
   scroll-padding-block-end: var(--guide-scroll-clearance, 0px);
   background: var(--color-board-tint);
@@ -327,6 +328,20 @@
 
 /* 固定絵が内容の下で終わる板。送りは main 内に保つ。 */
 :root .main:has([data-height-mode='content']) { flex: 0 1 auto; }
+
+/*
+ * 一覧は件数が少なくても、板と白い面を画面の下まで伸ばす。
+ * 高さは決め打ちせず、残りの高さを板 → 本文 → 型の順に渡す（お知らせが上に出た時も、余分な送りを作らない）。
+ */
+:root .main:has(> .content > [data-page-template='list'][data-height-mode='content']:not([data-standalone])),
+:root .main:has(> .content > * > [data-page-template='list'][data-height-mode='content']:not([data-standalone])) { display: flex; flex: 1 1 auto; flex-direction: column; }
+:root .main:has(> .content > [data-page-template='list'][data-height-mode='content']:not([data-standalone])) > *,
+:root .main:has(> .content > * > [data-page-template='list'][data-height-mode='content']:not([data-standalone])) > * { flex-shrink: 0; }
+:root .main > .content:has(> [data-page-template='list'][data-height-mode='content']:not([data-standalone])),
+:root .main > .content:has(> * > [data-page-template='list'][data-height-mode='content']:not([data-standalone])),
+:root .main > .content > :has(> [data-page-template='list'][data-height-mode='content']:not([data-standalone])) { display: flex; flex: 1 0 auto; flex-direction: column; }
+:root .main > .content > [data-page-template='list'][data-height-mode='content']:not([data-standalone]),
+:root .main > .content > * > [data-page-template='list'][data-height-mode='content']:not([data-standalone]) { flex: 1 0 auto; }
 
 /*
  * 板の右の送るバー。普段は見せず、板に乗せて送る時だけ濃くする。

@@ -20,7 +20,7 @@ describe('流入経路の「動き」（WEB033）', () => {
     expect(deliveredTo(row, null)).toBe('全員')
   })
 
-  it('付けるタグの名前を2行目に出し、読めない名前は未設定と分ける', () => {
+  it('付けるタグの名前を2行目に出し、未設定と、名前を確かめられない時を区別する', () => {
     const [row] = buildRows([route({ tagId: 'tag-1' })], [], null)
     expect(deliveredLines(row, { tag: '来店あり' }, null)[1]).toBe('付けるタグ：来店あり')
     expect(deliveredLines(row, {}, null)[1]).toBe('付けるタグ：名前を確認できません')

@@ -26,3 +26,14 @@ it('盤の横に並ぶ幅で畳むと、名前・開くボタン・確認が要�
  fireEvent.click(open)
  expect(within(screen.getByRole('region',{name:'今日の確認'})).getByRole('button',{name:'気をつけること'})).toBeTruthy()
 })
+
+it('スクロールが未完了でも移動ボタンに保存中を出さない',()=>{
+ const scroll=vi.fn(()=>new Promise<void>(()=>{}))
+ Object.defineProperty(HTMLElement.prototype,'scrollIntoView',{configurable:true,value:scroll})
+ render(<TodayView {...props}/>)
+ const button=screen.getByRole('button',{name:'今日の確認を見る'})
+ fireEvent.click(button)
+ expect(scroll).toHaveBeenCalledOnce()
+ expect(button.textContent).toBe('今日の確認を見る')
+ expect(button.getAttribute('aria-busy')).not.toBe('true')
+})

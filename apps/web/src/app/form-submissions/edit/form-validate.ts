@@ -9,7 +9,7 @@ export { validateFormLayoutForSave as validateLayoutForSave } from '@/components
  */
 const HTTPS_URL_PATTERN = /^https:\/\//i
 
-export const OG_IMAGE_URL_ERROR = 'カードの画像URLは https:// で始まるURLを入れてください'
+export const OG_IMAGE_URL_ERROR = 'カードの画像は使えません。画像を入れ直してください'
 
 /**
  * 空なら問題なし（カード画像を使わない）。

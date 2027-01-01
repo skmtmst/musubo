@@ -1,3 +1,4 @@
+import { readRestaurantFollowupDeliveryGate } from './restaurant-followup-delivery-gate.js';
 import { readRestaurantFollowupResourceManagement } from './restaurant-followup-resource-management.js';
 import { afterEach, beforeEach, expect, it,vi } from 'vitest';
 import { createReminderWithDraftVersion, publishReminderDraftVersion, recordReminderDraftTest } from '@line-crm/db';
@@ -113,4 +114,26 @@ it('普通の一覧は件数にかかわらず索引付きの検索1本で管理
  const prepare=vi.spyOn(t.db,'prepare');
  expect((await readRestaurantFollowupResourceManagement(t.db,'reminder',Array.from({length:100},(_,i)=>({id:`ordinary-${i}`,lineAccountId:'a'})))).size).toBe(0);
  expect(prepare).toHaveBeenCalledTimes(1);expect(prepare.mock.calls[0][0]).toContain('ft.reminder_id IN');
+});
+
+
+it.each(['automation','reminder'] as const)('機能オフでは送信中と数えず、準備済みSQLも停止する: %s',async engine=>{
+ const input=await configured(engine),feature=engine==='automation'?'automations':'reminders';
+ const gate=await readRestaurantFollowupDeliveryGate(t.db,input);
+ expect(gate.allowed).toBe(true);
+ t.raw.prepare("INSERT INTO account_settings(line_account_id,key,value) VALUES('a',?,?)").run('feature.'+feature,'false');
+ expect(await readRestaurantFollowupDeliveryGate(t.db,input)).toMatchObject({managed:true,allowed:false,reason:expect.stringContaining('オン')});
+ expect((await readFollowupEngineGate(t.db,input)).allowed).toBe(true);
+ if(gate.managed&&gate.allowed)expect(await t.db.prepare(`SELECT 1 WHERE ${gate.guard.sql}`).bind(...gate.guard.binds).first()).toBeNull();
+ t.raw.prepare("UPDATE account_settings SET value='true' WHERE key=?").run('feature.'+feature);
+ expect((await readRestaurantFollowupDeliveryGate(t.db,input)).allowed).toBe(true);
+});
+
+it.each(['automation','reminder'] as const)('緊急停止は送信の判断だけを止め、承認は保つ: %s',async engine=>{
+ const input=await configured(engine),capability=engine==='automation'?'automation_actions':'reminder_dispatch';
+ const gate=await readRestaurantFollowupDeliveryGate(t.db,input);
+ t.raw.prepare("INSERT INTO operation_control_sets(scope_key,line_account_id,states_json,version,updated_at) VALUES('a','a',?,1,'x')").run(JSON.stringify({[capability]:'stopped'}));
+ expect(await readRestaurantFollowupDeliveryGate(t.db,input)).toMatchObject({allowed:false});
+ expect((await readFollowupEngineGate(t.db,input)).allowed).toBe(true);
+ if(gate.managed&&gate.allowed)expect(await t.db.prepare(`SELECT 1 WHERE ${gate.guard.sql}`).bind(...gate.guard.binds).first()).toBeNull();
 });

@@ -21,10 +21,12 @@ beforeEach(() => {
  `);
 });
 afterEach(()=>{sql.raw.close();vi.unstubAllGlobals();});
-it('共通LIFFの起動から実Workerの設定を読み、サロンではなく席予約を描く', async () => {
+/** 本物の main.ts を、渡した URL で開く。設定は実 Worker と実 SQLite から読む。 */
+async function open(path: string): Promise<URL> {
+ mounts.restaurant.mockClear();mounts.salon.mockClear();
  sql.raw.exec("INSERT INTO users(id,display_name) VALUES('user','QA-1209-本人');INSERT INTO friends(id,line_user_id,line_account_id,user_id) VALUES('friend','Ufixture','account','user');UPDATE line_accounts SET login_channel_id='login' WHERE id='account'");
  const worker = new Hono<Env>(); worker.route('/', liffRoutes);
- let location = new URL('https://fixture.test/o?liffId=liff&page=salon-book');
+ let location = new URL(path, 'https://fixture.test');
  const container = { innerHTML: '' };
  vi.stubGlobal('window', { get location() { return location; }, history: { state: {}, replaceState(_state: unknown, _title: string, path: string) { location = new URL(path, location); } } });
  vi.stubGlobal('document', { getElementById: () => container });
@@ -38,6 +40,22 @@ it('共通LIFFの起動から実Workerの設定を読み、サロンではなく
  await import('./main.js');
  await vi.waitFor(() => expect(mounts.restaurant).toHaveBeenCalled());
  expect(mounts.salon).not.toHaveBeenCalled();
+ return location;
+}
+it('共通LIFFの起動から実Workerの設定を読み、サロンではなく席予約を描く', async () => {
+ const location = await open('/o?liffId=liff&page=salon-book');
  expect(location.searchParams.get('page')).toBe('restaurant');
  expect(location.searchParams.get('token')).toBe('own-entry');
+ expect(location.searchParams.has('view')).toBe(false);
+});
+it.each([
+ ['この時間で予約する', '/booking?seat_waitlist=wait-1&liffId=liff', null],
+ ['今回は見送る', '/booking?seat_waitlist=wait-1&action=decline&liffId=liff', 'decline'],
+ ['LINEが包んだ「この時間で予約する」', `/?liffId=liff&liff.state=${encodeURIComponent('/booking?seat_waitlist=wait-1')}`, null],
+ ['LINEが包んだ「今回は見送る」', `/?liffId=liff&liff.state=${encodeURIComponent('/booking?seat_waitlist=wait-1&action=decline')}`, 'decline'],
+])('配布済みの%sのリンクは、案内の番号を持ったまま席予約の一覧を開く', async (_name, path, action) => {
+ const location = await open(path);
+ expect(location.pathname).toBe('/o');
+ expect(Object.fromEntries(['page', 'token', 'liffId', 'view', 'seat_waitlist', 'action'].map(key => [key, location.searchParams.get(key)])))
+  .toEqual({ page: 'restaurant', token: 'own-entry', liffId: 'liff', view: 'mine', seat_waitlist: 'wait-1', action });
 });

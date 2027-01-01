@@ -101,6 +101,8 @@ describe('回数券・月謝を作る', () => {
     expect(await screen.findByText('名前を入れてください。')).toBeTruthy()
     expect(screen.getByText('0 以上の整数（円）を入れてください。')).toBeTruthy()
     expect(api.create).not.toHaveBeenCalled()
+    expect(screen.getByText(/保存できません。/)).toBeTruthy()
+    expect(screen.getByLabelText('名前').getAttribute('aria-invalid')).toBe('true')
   })
 
   it('入力すると該当欄のエラーを消しほかの欄を保つ', async () => {

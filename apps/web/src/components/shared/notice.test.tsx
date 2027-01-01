@@ -25,6 +25,16 @@ describe('帯（Notice）の4種類', () => {
     expect(retry).toHaveBeenCalledTimes(1)
   })
 
+  it('束の外側の余白を付けない指定でも、渡した印と帯の順をそのまま保つ',()=>{
+    const {container}=render(<NoticeStack flush data-google-notices><Notice tone="info">閲覧のみ</Notice><Notice tone="info">検証環境</Notice></NoticeStack>)
+    const stack=container.querySelector('[data-google-notices]')!
+    expect(stack.getAttribute('data-notice-stack')).toBe('flush')
+    expect([...stack.children].map(child=>child.textContent)).toEqual(['閲覧のみ','検証環境'])
+    cleanup()
+    const plain=render(<NoticeStack><Notice tone="info">案内</Notice></NoticeStack>)
+    expect(plain.container.querySelector('[data-notice-stack]')?.getAttribute('data-notice-stack')).toBe('')
+  })
+
   const word = (container: HTMLElement) => container.querySelector('[data-notice-status-word]')?.textContent ?? null
   it.each([
     ['warn', '要確認：'],

@@ -116,6 +116,59 @@ describe('シナリオアクションの参照検証（N-053・実route＋実SQL
     seed(testDb);
   });
 
+  it('初公開と変更した動作は利用可能か確かめ、公開済みの同じ設定は再公開を妨げない', async () => {
+    testDb.raw.exec(`INSERT INTO scenario_steps (id,scenario_id,step_order,message_type,message_content) VALUES ('st','scn-a',0,'text','案内')`);
+    const created = await postAction(db, 'scn-a', { hook: 'scenario_completed', actionType: 'reminder', config: { reminderId: 'rem-a' } });
+    const { data } = await created.json() as { data: { id: string } };
+    const publish = (key: string) => app(db).request('/api/scenarios/scn-a/publish', { method: 'POST', headers: { 'Idempotency-Key': key } });
+    testDb.raw.exec("UPDATE reminders SET lifecycle_status='stopped' WHERE id='rem-a'");
+    expect((await publish('first-stopped-0001')).status).toBe(422);
+    expect(testDb.raw.prepare('SELECT COUNT(*) n FROM scenario_versions').get()).toEqual({ n: 0 });
+    testDb.raw.exec("UPDATE reminders SET lifecycle_status='published' WHERE id='rem-a'");
+    expect((await publish('first-published-0001')).status).toBe(200);
+    testDb.raw.exec("UPDATE reminders SET lifecycle_status='stopped' WHERE id='rem-a'");
+    expect((await publish('unchanged-stopped-0001')).status).toBe(200);
+    const before = testDb.raw.prepare('SELECT COUNT(*) n FROM scenario_versions').get();
+    testDb.raw.exec(`INSERT INTO reminders (id,name,line_account_id,lifecycle_status) VALUES ('rem-new','新しい案内','acc-a','stopped');
+      UPDATE scenario_actions SET config_json='{"reminderId":"rem-new"}'`);
+    expect((await publish('changed-stopped-0001')).status).toBe(422);
+    expect(testDb.raw.prepare('SELECT COUNT(*) n FROM scenario_versions').get()).toEqual(before);
+  });
+
+  it('選択肢の番号だけを変えても動作のIDと設定を保つ', async () => {
+    testDb.raw.exec(`INSERT INTO scenario_steps (id,scenario_id,step_order,message_type,message_content) VALUES ('st','scn-a',0,'text','案内')`);
+    const created = await postAction(db, 'scn-a', { hook: 'choice_selected', stepId: 'st', choiceIndex: 0, actionType: 'reminder', config: { reminderId: 'rem-a' } });
+    const { data } = await created.json() as { data: { id: string } };
+    testDb.raw.exec("UPDATE reminders SET lifecycle_status='stopped' WHERE id='rem-a'");
+    const response = await app(db).request(`/api/scenarios/scn-a/actions/${data.id}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ choiceIndex: 2 }),
+    });
+    expect(response.status).toBe(200);
+    expect(testDb.raw.prepare('SELECT id,choice_index,config_json FROM scenario_actions').get()).toEqual({ id: data.id, choice_index: 2, config_json: JSON.stringify({ reminderId: 'rem-a' }) });
+  });
+
+  it('未公開の開始と使えないテンプレートを行保存で拒み、解除は保存する', async () => {
+    testDb.raw.exec("UPDATE reminders SET lifecycle_status='stopped' WHERE id='rem-a'; UPDATE templates SET published_version=0 WHERE id='tpl-a'");
+    for (const [actionType, config] of [
+      ['reminder', { reminderId: 'rem-a' }], ['send_template', { templateId: 'tpl-a' }],
+    ] as const) {
+      expect((await postAction(db, 'scn-a', { hook: 'scenario_completed', actionType, config })).status).toBe(422);
+    }
+    expect(actionCount(testDb)).toBe(0);
+    expect((await postAction(db, 'scn-a', { hook: 'scenario_completed', actionType: 'reminder', config: { reminderId: 'rem-a', op: 'stop' } })).status).toBe(200);
+  });
+
+  it('新しい設定だけを検査し、変更のない既存設定は並び順と一緒に保存できる', async () => {
+    const created = await postAction(db, 'scn-a', { hook: 'scenario_completed', actionType: 'reminder', config: { reminderId: 'rem-a' } });
+    const result = await created.json() as { data: { id: string } };
+    testDb.raw.exec("UPDATE reminders SET lifecycle_status='stopped' WHERE id='rem-a'");
+    const response = await app(db).request(`/api/scenarios/scn-a/actions/${result.data.id}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ config: { reminderId: 'rem-a' }, sortOrder: 3 }),
+    });
+    expect(response.status).toBe(200);
+  });
+
   it('幽霊タグは400で1行も残さない（#779 の再現）', async () => {
     const response = await postAction(db, 'scn-a', tagBody({ op: 'add', tagIds: ['tag-ghost'] }));
     expect(response.status).toBe(400);

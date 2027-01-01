@@ -53,7 +53,7 @@ describe('予約済みのお客さま', () => {
     expect(within(table).getByText('8名')).toBeTruthy()
     fireEvent.click(within(table).getByText('7名').closest('tr')!)
     const dialog = await screen.findByRole('dialog', { name: /^甲.*7名/ })
-    await waitFor(() => expect(api.customerHistory).toHaveBeenLastCalledWith('a', 'store-1', { reservationId: '甲-2' }))
+    await waitFor(() => expect(api.customerHistory).toHaveBeenLastCalledWith('a', 'store-1', { reservationId: '甲-2', excludeReservationId: '甲-2' }))
     fireEvent.click(within(dialog).getByRole('button', { name: /閉じる/ }))
     fireEvent.click(within(table).getByRole('button', { name: '甲の予約3件を閉じる' }))
     expect(within(table).queryByText('7名')).toBeNull()

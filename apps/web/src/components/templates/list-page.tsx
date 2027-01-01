@@ -84,8 +84,8 @@ export interface ListPageProps extends PageHeadingProps, ListPageBodyProps {
   boardId?: string
   layout?: 'event-list' | 'store-comparison' | 'friends'
   standalone?: boolean
-  /** 明示された画面では、フォルダ機能を保ったまま主操作を題の右へ置く（narrow-heading は狭い板でフォルダ列を畳む時だけ）。 */
-  createPlacement?: 'heading' | 'narrow-heading'
+  /** 明示された画面では、フォルダ機能を保ったまま主操作を題の右へ置く。省くと、フォルダのある一覧は「作る」を左の列の上（狭い板では道具の段の先頭）、無い一覧は題の右に出す。 */
+  createPlacement?: 'heading'
   tabs?: ReactNode
 }
 
@@ -153,13 +153,10 @@ function CollapsedFolderNav({ rows, activeId, onSelect, createAction, label = '�
 }
 export function ListPage({ readOnly, readOnlyNeed, readOnlyBand, boardId, layout, heightMode, standalone, createPlacement, tabs, title, help, explanation, explanationKey, titleAccessory, explanationToggle, identity, actions, actionsPresentation, crumbs, subtitle, steps, headingSize, bottomSpacing, ...body }: ListPageProps) {
   const navs = listFolderNavs(body.folderNav)
-  const narrowHeadingCreate = createPlacement === 'narrow-heading' && hasListFolders(body)
-  const headingCreates = createPlacement === 'heading' || narrowHeadingCreate || !hasListFolders(body) ? navs.filter(nav => nav.createAction) : []
+  const headingCreates = createPlacement === 'heading' || !hasListFolders(body) ? navs.filter(nav => nav.createAction) : []
   const resolvedBody = headingCreates.length ? { ...body, collapsedFolders: undefined, folderNav: navs.map(nav => ({ ...nav, createAction: undefined })) } : body
   const headingActions = headingCreates.length
-    ? narrowHeadingCreate
-      ? <>{actions}{headingCreates.map((nav, index) => <span key={index} className={styles.narrowHeadingCreate} data-narrow-heading-create>{nav.createAction}</span>)}</>
-      : <>{headingCreates.map((nav,index) => <Fragment key={index}>{nav.createAction}</Fragment>)}{actions}</>
+    ? <>{headingCreates.map((nav,index) => <Fragment key={index}>{nav.createAction}</Fragment>)}{actions}</>
     : actions
   const page = <PageFrame kind="list" createPlacement={createPlacement} boardId={boardId} layout={layout} heightMode={heightMode} standalone={standalone} skeleton={body.skeleton}>
     <PageHeading readOnlyBand={readOnly || readOnlyBand} readOnlyNeed={readOnlyNeed} noticeRow="full" {...{ title, help, titleAccessory, explanationToggle: explanationToggle !== undefined ? explanationToggle : explanation ? <PageExplanationToggle /> : undefined, identity, actions: headingActions, actionsPresentation, crumbs, subtitle, steps, headingSize, bottomSpacing }} />

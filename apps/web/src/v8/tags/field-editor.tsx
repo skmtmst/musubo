@@ -242,24 +242,30 @@ export default function FieldEditor({
     setDefaultOptions([])
   }
 
-  const submit = () => {
-    if (saving || folderCreating) return
-    if (mode === 'create' && !siblingsReady) return
-    if (nameRequirement.check(name)) return failField('name', nameRequirement.check(name)!)
-    if (NEEDS_OPTIONS.has(effectiveType) && optionList.length === 0) return failField('options', '選択肢を1つ以上入力してください')
-    if (ecIsMaster && ecPathRequirement.check(ecFieldPath)) return failField('ec', ecPathRequirement.check(ecFieldPath)!)
+  const inputIssue = () => {
+    const issue = (key: string, message: string) => ({ key, message })
+    if (nameRequirement.check(name)) return issue('name', nameRequirement.check(name)!)
+    if (NEEDS_OPTIONS.has(effectiveType) && optionList.length === 0) return issue('options', '選択肢を1つ以上入力してください')
+    if (ecIsMaster && ecPathRequirement.check(ecFieldPath)) return issue('ec', ecPathRequirement.check(ecFieldPath)!)
     /* 選択肢から外れた既定値は送る前に止める。 */
     if (effectiveType === 'multi_select') {
       const missing = defaultOptions.filter((item) => !optionList.includes(item))
-      if (missing.length > 0) return failField('default', `既定値の「${missing[0]}」は選択肢にありません。選択肢か既定値を直してください`)
+      if (missing.length > 0) return issue('default', `既定値の「${missing[0]}」は選択肢にありません。選択肢か既定値を直してください`)
     }
     /* 時刻の既定値は 24 時間の HH:MM（例 09:30）。サーバーと同じ形で送る前に止める。 */
     if (effectiveType === 'time' && defaultValue.trim() && !/^([01]\d|2[0-3]):[0-5]\d$/.test(defaultValue.trim())) {
-      return failField('default', '時刻の既定値は「09:30」のように 24 時間の時:分で入力してください')
+      return issue('default', '時刻の既定値は「09:30」のように 24 時間の時:分で入力してください')
     }
     if (effectiveType === 'select' && defaultValue && !optionList.includes(defaultValue)) {
-      return failField('default', `既定値の「${defaultValue}」は選択肢にありません。選択肢か既定値を直してください`)
+      return issue('default', `既定値の「${defaultValue}」は選択肢にありません。選択肢か既定値を直してください`)
     }
+    return null
+  }
+  const submit = () => {
+    if (saving || folderCreating) return
+    if (mode === 'create' && !siblingsReady) return
+    const invalid = inputIssue()
+    if (invalid) return failField(invalid.key, invalid.message)
     setValidationTarget(''); setValidationError('')
     const save = () => onSubmit(draftValues, idempotencyKeyRef.current)
     if (folderDraftGuard.current) folderDraftGuard.current(save)
@@ -375,6 +381,7 @@ export default function FieldEditor({
             variant="primary"
             disabled={saving || folderCreating || locked || (mode === 'create' && !siblingsReady)}
             disabledReason={folderCreating ? 'フォルダを作成中です。完了するまでお待ちください。' : mode === 'create' && !siblingsReady ? siblingsBlockedReason : undefined}
+            missingInput={{ reason: inputIssue()?.message ?? null, onPress: submit }}
             onClick={submit}
             busy={saving}
             busyLabel={mode === 'create' ? '作成中…' : '保存中…'}

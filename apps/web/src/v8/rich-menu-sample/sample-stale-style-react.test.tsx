@@ -51,7 +51,7 @@ describe('見本のリッチメニューの stale の 1 行（ID125）', () => {
     await waitFor(() => expect(view.getByRole('link', { name: '見本を編集する' })).toBeTruthy())
     expect(staleNotices()).toHaveLength(1)
     expect(staleNotices()[0]!.textContent).toContain(`${STALE_STYLE_TEXT}。前に読めた表示で出しています。`)
-    expect(view.getByRole('link', { name: '見本を編集する' }).getAttribute('href')).toBe('/rich-menus/edit?id=menu-1')
+    expect(view.getByRole('link', { name: '見本を編集する' }).getAttribute('href')).toBe('/rich-menus/edit?id=menu-1&step=shape')
     expect(net.starterSet).toHaveBeenCalledWith('account-a', 'lesson')
     const retry = within(staleNotices()[0] as HTMLElement).getByRole('button', { name: '読み直す' })
     fireEvent.click(retry)

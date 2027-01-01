@@ -1,7 +1,9 @@
 'use client'
 import { FRIEND_PASSES_TAB_LABEL } from '@/lib/friend-detail-labels'
 
-import ListToolbar from '@/components/shared/list-toolbar'
+import ListToolbar, { ListToolbarLeading } from '@/components/shared/list-toolbar'
+import { ListPage, type ListPageProps } from '@/components/templates/list-page'
+import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Gift } from 'lucide-react'
@@ -13,7 +15,7 @@ import EmptyList from '@/components/shared/empty-list'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
-import Notice from '@/components/shared/notice'
+import Notice, { NoticeStack } from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
 import PageSizeSelect from '@/components/shared/page-size-select'
 import { RowMenu } from '@/components/shared/row-actions'
@@ -52,7 +54,12 @@ const KIND_OPTIONS = [
 ]
 const md = (value?: string | null) => (value ? `${value.slice(0, 4)}/${Number(value.slice(5, 7))}/${Number(value.slice(8, 10))}` : '—')
 
-export default function PassesTabV8({ accountId, canEdit }: { accountId: string; canEdit: boolean }) {
+export default function PassesTabV8({ accountId, canEdit, heading = { title: '回数券・月謝' } }: {
+  accountId: string
+  canEdit: boolean
+  /** 題・説明・タブ・閲覧の帯。予約設定のタブの中と、飲食店の単独の画面で頭だけが違う。 */
+  heading?: Pick<ListPageProps, 'title' | 'help' | 'tabs' | 'readOnly' | 'boardId'>
+}) {
   const router = useRouter()
   const [status, setStatus] = useState<Status>('loading')
   const [error, setError] = useState<unknown>(null)
@@ -193,10 +200,16 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
     </KpiBand>
   )
 
+  const hasStoreCheckoutPlan = plans.some((plan) => plan.targetKind === 'store_checkout')
+
+  /* フォルダの無い一覧なので、作る・使うの2つを探す欄の左へいつも並べる。 */
   const toolbar = (
-    <ListToolbar search={{ placeholder: '名前で探す', label: '名前で探す', value: query, onChange: (value) => { setPage(1); setQuery(value) } }}
+    <ListToolbarLeading persistent leading={<>
+      <PermissionGatedButton allowed={canEdit} variant="primary" href="/booking/passes/new">回数券・月謝を作る</PermissionGatedButton>
+      {hasStoreCheckoutPlan ? <Button href="/restaurant-test/reservations/passes">店頭で回数券を使う</Button> : null}
+    </>}><ListToolbar search={{ placeholder: '名前で探す', label: '名前で探す', value: query, onChange: (value) => { setPage(1); setQuery(value) } }}
       filters={<Select aria-label="種類で絞り込む" value={kind} options={KIND_OPTIONS} onChange={(value) => { setPage(1); setKind(value as Kind) }} />}
-      trailing={<PageSizeSelect value={pageSize} onChange={(next) => { setPage(1); setPageSize(next as 10 | 20 | 50) }} />} />
+      trailing={<PageSizeSelect value={pageSize} onChange={(next) => { setPage(1); setPageSize(next as 10 | 20 | 50) }} />} /></ListToolbarLeading>
   )
 
   const body = status === 'loading' && plans.length === 0 ? (
@@ -274,28 +287,15 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
     </DataTable>
   )
 
-  const hasStoreCheckoutPlan = plans.some((plan) => plan.targetKind === 'store_checkout')
-
   return (
-    <SaveErrorScope errors={errors}><section className={styles.panel} aria-label="回数券・月謝">
-      <div className={styles.noticeRow}>
-        <div className={styles.noticeGrow}>
-          <Notice tone="info" compact message={`回数券・月謝は、お客さまごとに入れます（店頭で売った物・紙の回数券の引き継ぎは、友だちの詳細の「${FRIEND_PASSES_TAB_LABEL}」タブから）。`} />
-        </div>
-        {hasStoreCheckoutPlan ? (
-          <Button variant="secondary" href="/restaurant-test/reservations/passes">店頭で回数券を使う</Button>
-        ) : null}
-      </div>
-      {stats}
-      {notice ? <Notice tone="danger" message={notice} /> : null}
-      {toolbar}
-      {body}
-      {status === 'ready' && total > 0 ? (
-        <div className={styles.pager}>
-          <span className={styles.pagerCount}>{`${formatNumber(total)} 件中 ${first}〜${last} 件`}</span>
-          <Pagination page={page} pageCount={pageCount} onPageChange={setPage} />
-        </div>
-      ) : null}
+    <SaveErrorScope errors={errors}><ListPage skeleton {...heading} stats={stats}
+      notice={<NoticeStack flush>
+        <Notice tone="info" message={`回数券・月謝は、お客さまごとに入れます（店頭で売った物・紙の回数券の引き継ぎは、友だちの詳細の「${FRIEND_PASSES_TAB_LABEL}」タブから）。`} />
+        {notice ? <Notice tone="danger" message={notice} /> : null}
+      </NoticeStack>}
+      toolbar={toolbar}
+      pagination={status === 'ready' && total > 0 ? <Pagination page={page} pageCount={pageCount} onPageChange={setPage} range={{ total, first, last }} /> : null}
+      overlays={<>
       <ConfirmDialog
         open={pending !== null}
         title={pending ? (pending.action === 'start' ? `「${pending.plan.name}」の販売を始めますか？` : `「${pending.plan.name}」の販売をやめますか？`) : ''}
@@ -309,7 +309,9 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
       />
       {noticeOf ? <NoticeDialog accountId={accountId} plan={noticeOf} onClose={() => setNoticeOf(null)} /> : null}
       {holdersOf ? <HoldersDialog accountId={accountId} plan={holdersOf} onClose={() => setHoldersOf(null)} /> : null}
-    </section></SaveErrorScope>
+      </>}>
+      {body}
+    </ListPage></SaveErrorScope>
   )
 }
 

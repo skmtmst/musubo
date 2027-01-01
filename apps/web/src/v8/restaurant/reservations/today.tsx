@@ -363,7 +363,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
         <IconButton aria-label="次の日" onClick={() => onDay(addDays(day, 1))}><ChevronRight size={16} aria-hidden="true" /></IconButton>
         <Button presentation="restaurant" onClick={() => onDay(new Date())} disabled={isToday} title={isToday ? '今日の予約を表示しています' : undefined}>今日</Button>
 
-      </>} trailingToolbar={<>{!storeDevice ? <span className={styles.sideJumpRow}><Button presentation="restaurant" onClick={() => sideRef.current?.scrollIntoView({ behavior: scrollMotion(), block: 'start' })}>今日の確認を見る</Button></span> : null}<span className={styles.sourcePicker}>
+      </>} trailingToolbar={<>{!storeDevice ? <span className={styles.sideJumpRow}><Button presentation="restaurant" onClick={() => { sideRef.current?.scrollIntoView({ behavior: scrollMotion(), block: 'start' }) }}>今日の確認を見る</Button></span> : null}<span className={styles.sourcePicker}>
           <SaveErrorField names={["source"]}><Select
             aria-label="予約元"
             size="full"
@@ -516,7 +516,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
                 {next ? <><div className={styles.nextBox}>
                   <p className={styles.nextName}>{`${withHonorific(next.customer_name)}・${next.guest_count}名`}</p>
                   <p className={styles.nextMeta}>{`${nextOtherDay ? `${mdWeek(new Date(next.starts_at))} ` : ''}${hm(next.starts_at)}〜${hm(next.ends_at)}・${next.table_id ? tableById.get(next.table_id)?.code ?? next.table_label : '未配席'}・${shortCourse(next.course_name)}`}</p>
-                </div><div className={styles.nextActions} data-next-actions=""><ReservationSource value={next.source} entryPoint={next.entry_point} note={next.note}/><Button presentation="restaurant" onClick={() => onDetail(next.id)}>詳細を見る</Button></div></> : <p className={styles.sideText}>{nextSummary}</p>}
+                </div><div className={styles.nextActions} data-next-actions=""><ReservationSource size="body" value={next.source} entryPoint={next.entry_point} note={next.note}/><Button presentation="restaurant" onClick={() => onDetail(next.id)}>詳細を見る</Button></div></> : <p className={styles.sideText}>{nextSummary}</p>}
               </DisclosureItem>
               <DisclosureItem title={isToday ? '今日 気をつけること' : '気をつけること'} summary={careSummary} empty={!careCount} tone={careCount ? 'warning' : undefined} open={sideOpen('care')} onOpenChange={value => setSideOpen('care', value)}>
                 <p className={styles.sideText}>{pending.length > 0 ? `・承認待ちが ${formatNumber(pending.length)} 件（${pending.map((item) => `${withHonorific(item.customer_name.split(/\s+/)[0])}・${sourceName(item.source, item.entry_point)}`).join('、')}）` : '・承認待ちはありません'}</p>

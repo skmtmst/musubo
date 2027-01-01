@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import React, { act } from 'react'
 import { fireEvent, screen, within } from '@testing-library/react'
+import { pickMedia } from '@/test-utils/media-picker-mock'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -20,6 +21,7 @@ const fixture = vi.hoisted(() => ({
 
 const emptyList = () => Promise.resolve({ success: true, data: [] })
 
+vi.mock('@/components/shared/media-picker-dialog', async () => (await import('@/test-utils/media-picker-mock')).mediaPickerMock())
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({ selectedAccountId: fixture.accountId, accounts: [{ id: 'account-a', name: 'A' }, { id: 'account-b', name: 'B' }], loading: false }),
 }))
@@ -268,8 +270,8 @@ describe('NEXT-18: リッチメッセージの面数と保存値が一致する'
     })
     await act(async () => {
       fireEvent.change(screen.getByLabelText('面 A のURL'), { target: { value: 'https://example.com/campaign' } })
-      fireEvent.change(screen.getByLabelText('画像のURL'), { target: { value: 'https://cdn.example.test/rich.png' } })
     })
+    pickMedia('https://cdn.example.test/rich.png')
     await nameAndSave()
     expect(fixture.createCalls).toHaveLength(1)
     expect(fixture.createCalls[0]).toMatchObject({ lineAccountId: 'account-a', kind: 'rich_message' })
@@ -293,7 +295,7 @@ describe('NEXT-18: リッチメッセージの面数と保存値が一致する'
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '変更する' })); await settle() })
     expect(within(areaList()).getAllByRole('button')).toHaveLength(2)
     expect(screen.queryByLabelText('面 C のURL')).toBeNull()
-    await act(async () => { fireEvent.change(screen.getByLabelText('画像のURL'), { target: { value: 'https://cdn.example.test/rich.png' } }) })
+    pickMedia('https://cdn.example.test/rich.png')
     await nameAndSave()
     const tapAreas = fixture.createCalls[0].payload.tapAreas as Array<Record<string, unknown>>
     expect(tapAreas.map(area => area.label)).toEqual(['A', 'B'])

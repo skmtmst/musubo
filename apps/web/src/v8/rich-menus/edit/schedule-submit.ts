@@ -35,7 +35,7 @@ export function scheduleSignature(groupId: string, input: RichMenuScheduleInput)
 export function useScheduleSubmit(params: {
   groupId: string
   /** 予約の前に下書きを保存する。予約は保存済みの内容を写し取るため。 */
-  persistDraft: () => Promise<void>
+  persistDraft: () => Promise<string | void>
   onSaving: (saving: boolean) => void
   onSaved: (message: string) => void
   onFailed: (message: string) => void

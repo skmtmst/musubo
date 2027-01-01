@@ -79,6 +79,16 @@ describe('候補と個人の実値を混同しない',()=>{
 
 });
 
+it('来店フォローでは、名前・店・日付・予約・情報欄・共通情報を選べる',async()=>{
+  const {candidates}=await interpolationCandidates(db,{...req,surface:'restaurant_followup'},access);
+  for(const category of ['name','store','date','reservation'] as const) {
+    const shown=candidates.filter(c=>c.category===category);
+    expect(shown.length,category).toBeGreaterThan(0);
+    expect(shown.every(c=>c.disabledReason===null),category).toBe(true);
+  }
+  expect(candidates.some(c=>/接続を準備|接続準備中/.test(c.disabledReason?.message??''))).toBe(false);
+});
+
 it('来店フォローの予約の日時と人数は、LINEの来店フォローで予約機能がある店だけに出す',async()=>{
   const visit=async(patch:object)=>(await interpolationCandidates(db,{...req,...patch},access)).candidates.filter(c=>c.token.startsWith('{{var.restaurant_visit_'));
   const shown=await visit({surface:'restaurant_followup'});

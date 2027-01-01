@@ -1,4 +1,6 @@
 .page { display: grid; gap: var(--mp-px-28); min-width: 0; max-width: var(--mp-billing-width); }
+/* お知らせと次のカードの間は12（段の間28との差だけ戻す）。ほかの段の間は変えない。 */
+.page > :global([data-design-part='notice']) + * { margin-top: calc(var(--polish-space-field) - var(--mp-px-28)); }
 .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--mp-px-16); }
 .title { margin: 0; color: var(--mp-color-1c2522); font-size: var(--mp-px-20); line-height: 1.4; }
 .block { display: grid; gap: var(--mp-px-12); min-width: 0; }

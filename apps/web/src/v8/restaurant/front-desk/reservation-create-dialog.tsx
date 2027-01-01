@@ -23,6 +23,7 @@ import { getApiErrorCode } from '@/lib/api'
 import { compareRestaurantTables } from '@/lib/restaurant-table-order'
 import { restaurantTestApi, type RestaurantMenuItem, type RestaurantReservation, type RestaurantTable } from '@/lib/restaurant-test-api'
 import { useFormErrors } from '@/lib/use-form-errors'
+import CoursePeriodNotice from '../booking-kit/course-period-notice'
 import { DialogNote } from '../booking-kit/parts'
 import { phoneReservationFailure } from '../booking-kit/phone-error'
 import { phoneReservationInputReason } from '../booking-kit/phone-required'
@@ -551,7 +552,11 @@ export default function ReservationCreateDialog({
     void save()
   }
 
-  const timeReason = time && hours && !validTime ? '営業時間内の時間を選んでください。' : undefined
+  /* 時間の困りごとは時間の欄の下だけに出す。保存ボタンの下や読み上げの説明で、同じ理由をくり返さない。 */
+  const noFreeTable = validTime && dayReady && parsedGuests !== null && tableId === 'auto' && candidates.length === 0
+  const timeMessage = fields.error('time')
+    ?? (time && hours && !validTime ? '営業時間内の時間を選んでください。'
+      : noFreeTable ? 'この時間に人数が入る空いた卓がありません。時間か人数を変えてください。' : undefined)
   const guestsInvalid = Boolean(guestsInput.trim()) && parsedGuests === null
   const guestsReason = guestsInvalid && !fields.error('guests')
     ? `人数は1〜${MAX_GUESTS}名の整数で入れてください。`
@@ -561,9 +566,7 @@ export default function ReservationCreateDialog({
     ? undefined
     : tableId !== 'auto' && dayReady && time && parsedGuests && !explicitTableValid
       ? '選んだ卓はこの時間・人数では使えません。'
-      : parsedGuests !== null && !chosenTable
-        ? 'この時間に人数が入る空いた卓がありません。'
-        : undefined
+      : undefined
 
   const disabledReason = hoursFailure === scopeKey || (hoursReady && hours === null)
     ? '営業時間を確認してください。'
@@ -571,7 +574,7 @@ export default function ReservationCreateDialog({
       ? 'コースを選び直してください。'
     : closedDay
       ? 'この曜日は休みです。'
-      : (!dayReady || !hours ? '営業時間と予約を確認しています。' : timeReason || guestsReason || tableReason)
+      : (!dayReady || !hours ? '営業時間と予約を確認しています。' : timeMessage ? undefined : guestsReason || tableReason)
 
   /* 営業時間の失敗・休み・選んだ日の読み込み中・営業時間外の時間・人数の形式範囲外・コース・卓は今までどおり押せない形。日付・時間・人数などが空なら不足として押せる。 */
   const confirmDisabled = canWrite && (
@@ -631,6 +634,7 @@ export default function ReservationCreateDialog({
             </SaveErrorField>
             <FieldError id="rc-course-error">{fields.error('course')}</FieldError>
           </Field>
+          <CoursePeriodNotice accountId={accountId} storeId={storeId} course={course} date={date} time={time} hours={hours} />
 
           <div className={styles.dateTimeRow}>
             <div className={styles.field}>
@@ -672,8 +676,8 @@ export default function ReservationCreateDialog({
                       size="field"
                       minuteStep={30}
                       value={time}
-                      invalid={fields.invalid('time')}
-                      aria-describedby={describedBy('time')}
+                      invalid={Boolean(timeMessage) || fields.invalid('time')}
+                      aria-describedby={timeMessage ? 'rc-time-error' : describedBy('time')}
                       onChange={(next) => {
                         setServerConflict(null)
                         setTimeTouched(true)
@@ -682,7 +686,7 @@ export default function ReservationCreateDialog({
                     />
                   </SaveErrorField>
                 </span>
-                <FieldError id="rc-time-error">{fields.error('time')}</FieldError>
+                <FieldError id="rc-time-error">{timeMessage}</FieldError>
               </Field>
             </div>
 

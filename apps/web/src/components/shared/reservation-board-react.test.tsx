@@ -44,7 +44,8 @@ describe('共通盤の操作',()=>{
   render(<ReservationBoard axis="list" columns="dining" diningContentColumns entries={[{...entry,currentAllergy:allergy}]} resources={resources} onOpen={open}/>)
   fireEvent.click(screen.getByRole('button',{name:entry.customerName}))
   expect(open).toHaveBeenCalledWith(entry.id)
-  const note=screen.getByTitle(normalized)
+  // 見出しと出どころの2か所で、どちらも省いた全文を持つ。
+  const note=screen.getAllByTitle(normalized)[0]
   await waitFor(()=>expect(note.getAttribute('aria-label')).toBe(normalized))
   fireEvent.focus(note)
   expect((await screen.findByRole('tooltip')).textContent).toBe(normalized)

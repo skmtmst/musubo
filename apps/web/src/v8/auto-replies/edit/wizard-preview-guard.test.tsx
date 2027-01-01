@@ -20,7 +20,6 @@ function baseContext(overrides: Partial<Parameters<typeof renderWizardPreview>[0
     imageContent: null,
     isActive: false,
     matchedLast28Days: 12,
-    myIndex: 0,
     myPositionLabel: '上から1番目',
     orderedRules: [],
     previewAccountName: 'テスト店',

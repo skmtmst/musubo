@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReservationBoardEntry } from '@line-crm/shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ReservationBoard from './reservation-board'
@@ -92,6 +92,22 @@ describe('盤の横移動', () => {
     scroll.mockClear()
     fireEvent.click(screen.getByRole('button', { name: '後の時間' }))
     expect(scroll).toHaveBeenCalledTimes(1)
+  })
+  it('時間を移るボタンは、移動が終わるのを待たず、保存中の見た目にならない。続けて押せる', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(`${NEXT}T00:30:00+09:00`))
+    setWidth(700)
+    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollTo').mockImplementation((() => new Promise(() => {})) as unknown as () => void)
+    render(<ReservationBoard {...base} entries={[entry('朝の予約', at(DAY, '09:00'), at(DAY, '10:00')), evening]} nextDayEntries={[dawn]} />)
+    for (const name of ['今の時刻へ', '後の時間', '前の時間', '今の時刻へ']) {
+      scroll.mockClear()
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
+      expect(scroll).toHaveBeenCalled()
+      const button = screen.getByRole('button', { name })
+      expect(button.getAttribute('aria-busy')).toBeNull()
+      expect(button.hasAttribute('disabled')).toBe(false)
+      expect(button.textContent).not.toContain('保存しています')
+    }
   })
   it('前の日の盤を開いたまま0時を過ぎても、［今の時刻へ］で今に戻れる', () => {
     vi.useFakeTimers({ toFake: ['Date'] })

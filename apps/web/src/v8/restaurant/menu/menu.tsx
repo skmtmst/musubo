@@ -16,7 +16,7 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import SectionHeader from '@/components/shared/section-header'
 import { DataTable, TableHeadRow, Td, Th, Tr, ActionCell, NameCell, RowNameButton, StatusCell } from '@/components/shared/table'
 import { useAccount } from '@/contexts/account-context'
-import { formatCount, formatNumber, formatYen } from '@/lib/format'
+import { formatCount, formatYen } from '@/lib/format'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { canEditFeature } from '@/lib/staff-capability'
 import { ApiError, fetchApi } from '@/lib/api'
@@ -32,7 +32,7 @@ import { emptyValue } from '@/components/shared/empty-value'
 /*
  * ★V8 メニュー管理（板 ・停止の確認 ・追加と変更 ）。
  *
- * 数5（全メニュー・コース・単品・開始待ち・アレルギー登録）→ メニュー一覧の枠
+ * 数4（全メニュー・コース・単品・開始待ち）→ メニュー一覧の枠
  * （頭に追加ボタン・「…」の決まりの帯・表）。行末は「…」、アーカイブだけ「再開」。
  * 追加・変更は同じ窓、停止は確認の窓。データの口・送る形は今の画面
  * （app/restaurant-test/v8/menu.tsx）と同じ。動きは BEHAVIOR.md。
@@ -166,8 +166,6 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
         <KpiCard title="単品" value={rows.filter((item) => item.kind !== 'course').length} unit="件" detail="アラカルト" detailLayout="single" presentation="band" />
         <KpiCard title="開始待ち" value={scheduledPrices.length} unit="件" detail="確定済みの新価格" detailLayout="single" presentation="band" />
       </StatRow>
-      {/* R11: 帯は4枚まで。5つ目は帯の下に共通の案内帯で示す。 */}
-      <Notice tone="info">{rows.some((item) => safeArray(item.allergens_json).length > 0) ? `アレルギー登録 ${formatNumber(rows.filter((item) => safeArray(item.allergens_json).length > 0).length)}件` : 'アレルギーを登録したメニューはまだありません'}</Notice>
       {missingDuration.length ? (
         <Notice
           tone="warn"

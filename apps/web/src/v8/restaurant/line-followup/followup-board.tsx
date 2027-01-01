@@ -1,4 +1,5 @@
 'use client'
+import { FEATURE_SETTINGS_UPDATED_EVENT,type FeatureSettingsUpdate } from '@/lib/feature-settings-event'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useCallback,useEffect,useMemo,useRef,useState } from 'react'
 import { RESTAURANT_RESERVATION_FIELD_IDS, type RestaurantFollowupTrigger,type RestaurantReservationForm } from '@line-crm/shared'
@@ -35,7 +36,7 @@ type Progress={key:string;name:string;state:'pending'|'done'|'failed';descriptio
 const CARD_ROWS=7
 /** 札の「？」の中身。送信中でない理由と、予約したときは作るまで決まった確認のカードを送ること。 */
 function badgeHelp(row:FollowupCardModel){
- const notes=[row.enabled&&!row.sending?row.reason:null,row.trigger==='reservation_created'&&!row.sending?'作るまでは、決まった確認のカードを送ります':null].filter(Boolean)
+ const notes=[row.enabled&&!row.sending?row.reason:null,row.trigger==='reservation_created'&&!row.sending?(row.needsCreate?'作るまでは、決まった確認のカードを送ります':'この送り方で送信できない間は、決まった確認のカードを送ります'):null].filter(Boolean)
  return notes.length?notes.join('。'):undefined
 }
 export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false}:{accountId:string;storeId:string;storeName:string;role:string|null;repairForm?:boolean}){
@@ -65,8 +66,8 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
  const lockedReason=usePermissionLockReason(canManage,'manager')
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[])
  const install=useCallback((next:FollowupBoardSnapshot)=>{const nextRows=boardRows(next),nextForm=structuredClone(next.form.definition);setFormRepairAccepted(false);setSnapshot(next);setRows(nextRows);setForm(nextForm);if(repairForm&&next.formError)setFormEditor(true)},[repairForm])
- const loadLock=useRef(false)
- const load=useCallback(async()=>{if(loadLock.current)return;loadLock.current=true;setLoading(true);setError('');setLoadError(null);try{const next=await followupBoardApi.read(accountId,storeId);if(alive.current)install(next)}catch(e){if(alive.current){setLoadError(e);setError(describeSaveFailure(e))}throw e}finally{loadLock.current=false;if(alive.current)setLoading(false)}},[accountId,storeId,install])
+ const loadLock=useRef(false),editsInProgress=useRef(false),refreshAfterFeatureChange=useRef(false)
+ const load=useCallback(async(preserveEdits=false)=>{if(loadLock.current)return;loadLock.current=true;setLoading(true);setError('');setLoadError(null);try{const next=await followupBoardApi.read(accountId,storeId);if(alive.current){if(preserveEdits&&editsInProgress.current)refreshAfterFeatureChange.current=true;else{install(next);if(preserveEdits)refreshAfterFeatureChange.current=false}}}catch(e){if(alive.current){setLoadError(e);setError(describeSaveFailure(e))}throw e}finally{loadLock.current=false;if(alive.current)setLoading(false)}},[accountId,storeId,install])
  useEffect(()=>{loadLock.current=false;void load().catch(()=>{})},[load])
  const savedRows=useMemo(()=>snapshot?boardRows(snapshot):[],[snapshot])
  const changed=rows.filter(row=>rowContentKey(row)!==rowContentKey(savedRows.find(saved=>saved.trigger===row.trigger)!))
@@ -77,6 +78,7 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
  const hasChanges=changed.length>0||formChanged
  const dirty=hasChanges||needsCreate
  const editingFollowup=editor!==null||formEditor
+ editsInProgress.current=hasChanges||editingFollowup
  function discardPage() {
   if (snapshot) install(snapshot)
   writeGuideDraft(draftKey, null)
@@ -84,6 +86,12 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
  }
  const guard=useUnsavedGuard({dirty:editingFollowup?false:hasChanges,busy:editingFollowup?false:busy,onDiscard:discardPage})
  const gate=useFollowupFeatureGate({accountId,canManage,lockedReason})
+ useEffect(()=>{
+  const updated=(event:Event)=>{if((event as CustomEvent<FeatureSettingsUpdate>).detail?.accountId!==accountId)return;if(hasChanges||editingFollowup||loadLock.current)refreshAfterFeatureChange.current=true;else void load(true).catch(()=>{})}
+  window.addEventListener(FEATURE_SETTINGS_UPDATED_EVENT,updated)
+  return()=>window.removeEventListener(FEATURE_SETTINGS_UPDATED_EVENT,updated)
+ },[accountId,hasChanges,editingFollowup,load])
+ useEffect(()=>{if(!loading&&!hasChanges&&!editingFollowup&&refreshAfterFeatureChange.current){refreshAfterFeatureChange.current=false;void load(true).catch(()=>{})}},[loading,hasChanges,editingFollowup,load])
  // オンでも、送る機能がオフの間は届かない。
  const stopped=(row:FollowupCardModel)=>row.enabled&&!!row.feature&&gate.isOff(row.feature)
  const stoppedFeatures=(['automations','reminders'] as const).filter(feature=>rows.some(row=>row.feature===feature&&stopped(row)))
@@ -175,7 +183,7 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
   <NoticeStack>
   {role==='viewer'&&<ReadOnlyNotice/>}
   <Notice tone="info">主要な送り方をかんたんに作れます。<FollowupFeatureLink href="/reminders" off={gate.isOff} onBlocked={gate.ask}>リマインダ</FollowupFeatureLink>や各カードの「詳しく設定する」から、細かい設定を開けます。</Notice>
-  {stoppedFeatures.map(feature=><Notice key={feature} tone="warn" action={<Button variant="secondary" disabled={!canManage||busy} lockedReason={lockedReason} onClick={()=>gate.ask({feature,href:null})}>{FOLLOWUP_FEATURE_NAMES[feature]}をオンにする</Button>}>{FOLLOWUP_FEATURE_NAMES[feature]}がオフのため、{rows.filter(row=>row.feature===feature&&stopped(row)).map(row=>`「${FOLLOWUP_NAMES[row.trigger]}」`).join('')}は送られません。</Notice>)}
+  {stoppedFeatures.map(feature=><Notice key={feature} tone="warn" action={<Button variant="secondary" disabled={!canManage||busy} lockedReason={lockedReason} onClick={()=>gate.ask({feature,href:null})}>{FOLLOWUP_FEATURE_NAMES[feature]}をオンにする</Button>}>{FOLLOWUP_FEATURE_NAMES[feature]}がオフのため、{rows.filter(row=>row.feature===feature&&stopped(row)).map(row=>`「${FOLLOWUP_NAMES[row.trigger]}」`).join('')}は、この送り方では送られません。{rows.some(row=>row.feature===feature&&stopped(row)&&['reservation_created','waitlist_invited'].includes(row.trigger))&&'予約したとき・空きの案内は、代わりに決まった案内を送ります。'}</Notice>)}
   {needsCreate&&<Notice tone="info">以前の設定から送り方を作る必要があります（作成待ち {pendingCreateCount}件）。「保存して作る」を押したあと、各カードで試してから送り始めてください。保存だけでは送信を始めません。</Notice>}
   {error&&<Notice tone="danger" action={<Button variant="secondary" widthReserve="idle" disabled={busy||loading} busy={loading} busyLabel="読み込んでいます…" onClick={()=>guard.guarded(()=>load().catch(()=>{}))}>読み直す</Button>}>{error}</Notice>}
   {snapshot.formError&&<Notice tone="warn" action={<Button variant="secondary" disabled={!canManage||busy} lockedReason={lockedReason} onClick={openFormEditor}>予約フォームを直す</Button>}>{snapshot.formError}</Notice>}
@@ -198,7 +206,7 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
    {rows.map(row=>{const issue=rowIssue(row,snapshot.board.couponProblems);return <Card as="article" key={row.trigger} padding="default" gap="tight" layout="vertical" aria-label={FOLLOWUP_NAMES[row.trigger]} lead={<>
     <div className={styles.head}><h2>{FOLLOWUP_NAMES[row.trigger]}</h2><span className={styles.switch} data-guide-anchor={row === guideRow && !row.enabled ? 'followup.start' : undefined}><Toggle label={`${FOLLOWUP_NAMES[row.trigger]}を使う`} checked={row.enabled&&!row.needsCreate} disabled={!canManage||busy||(!row.enabled||row.needsCreate)&&!row.editable} disabledReason={row.needsCreate&&!row.editable?'中身を確認できないため、ここでは作成できません':undefined} lockedReason={lockedReason} onChange={enabled=>{if(!enabled)update({...row,enabled:false});else if(row.editable)openEditor({...row,enabled:true})}}/></span></div>
     <div className={styles.timing}><p title={followupTimingLabel(row.trigger,row.timing)}>{followupTimingLabel(row.trigger,row.timing)}</p><Button data-guide-anchor={row === guideRow && row.enabled ? 'followup.start' : undefined} data-guide-followup-existing={row === guideRow && row.enabled || undefined} variant="text" size="inline" textTone="accent" disabled={!canManage||busy||!row.editable} lockedReason={lockedReason} disabledReason={!row.editable?'詳細画面で変更できます':undefined} onClick={()=>openEditor(row)}>変更する</Button></div>
-    <StatusBadge help={stopped(row)&&row.sending?`${FOLLOWUP_FEATURE_NAMES[row.feature!]}がオフのため、オンにするまで送られません`:badgeHelp(row)} tone={stopped(row)&&row.sending?'warning':row.enabled&&row.sending?'success':'neutral'}>{rowContentKey(row)!==rowContentKey(savedRows.find(saved=>saved.trigger===row.trigger)!)?'未保存':row.needsCreate?'作成待ち・まだ送られません':!row.enabled?'止めています':row.sending?stopped(row)?'今は送られません':'送っています':!row.editable?'中身を確認してください':'準備済み・送信停止中'}</StatusBadge>
+    <StatusBadge help={stopped(row)?`${FOLLOWUP_FEATURE_NAMES[row.feature!]}がオフのため、この送り方では送られません${['reservation_created','waitlist_invited'].includes(row.trigger)?'。代わりに決まった案内を送ります':''}`:badgeHelp(row)} tone={stopped(row)?'warning':row.enabled&&row.sending?'success':'neutral'}>{rowContentKey(row)!==rowContentKey(savedRows.find(saved=>saved.trigger===row.trigger)!)?'未保存':row.needsCreate?'作成待ち・まだ送られません':!row.enabled?'止めています':stopped(row)?'今は送られません':row.sending?'送っています':!row.editable?'中身を確認してください':'準備済み・送信停止中'}</StatusBadge>
    </>}>
     <div className={styles.sample} data-muted={!row.enabled||row.needsCreate||undefined}>
      {row.bubbles.length ? <FollowupMessageSample deviceLabel={`${FOLLOWUP_NAMES[row.trigger]}の端末見本`} trigger={row.trigger} bubbles={row.bubbles} storeName={storeName} compact/> : <p className={styles.support}>詳細で中身を確認してから試してください。</p>}

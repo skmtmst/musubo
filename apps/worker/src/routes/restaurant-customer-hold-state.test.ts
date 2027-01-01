@@ -149,3 +149,20 @@ describe('id で1件だけ読む', () => {
     expect((await mine(`&id=${h.id}`)).data).toEqual([expect.objectContaining({ id: h.id, holdState: 'held' })]);
   });
 });
+
+it('初期空き検索の人数省略は2名でも、人数なしの予約は作らず、確定には選んだ3名を使う', async () => {
+  db.raw.exec("INSERT INTO rt_reservation_links(store_id,token) VALUES('store','entry')");
+  const initial = await request('/api/liff/restaurant/link/entry?initial=1&date=2027-10-01');
+  expect(initial.status).toBe(200);
+  const data = await initial.json() as { data: { initial: { availability: Array<{guestCount:number}|null> } } };
+  expect(data.data.initial.availability.some(day => day?.guestCount === 2)).toBe(true);
+  const missing = await request('/api/liff/restaurant/holds', {storeId:'store',startsAt:start,requestId:'missing_party'});
+  expect(missing.status).toBe(400);
+  expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toMatchObject({n:0});
+  const held = await request('/api/liff/restaurant/holds', {storeId:'store',startsAt:start,guestCount:3,requestId:'explicit_party'});
+  expect(held.status).toBe(201);
+  const booking = (await held.json() as {data:RestaurantCustomerBooking}).data;
+  const confirmed = await request(`/api/liff/restaurant/reservations/${booking.id}/confirm`, {expectedVersion:booking.version,customerName:'本人'});
+  expect(confirmed.status).toBe(200);
+  expect((await confirmed.json() as {data:RestaurantCustomerBooking}).data).toMatchObject({guestCount:3,status:'confirmed'});
+});

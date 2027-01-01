@@ -244,9 +244,9 @@ export default function ColumnNew() {
 
       <Card variant="form" gap="normal" aria-labelledby="nen-col-kind">
         <CardHeader size="stacked" titleId="nen-col-kind" title={<>届く形</>} />
-        {/* 届く形は画像の URL で決まる（写真つき＝画像あり、文字だけ＝画像なし）。文字だけを選ぶと画像の URL を外し、写真つきを選ぶと画像の URL の欄へ移る。 */}
+        {/* 届く形は画像の有無で決まる（写真つき＝画像あり、文字だけ＝画像なし）。文字だけを選ぶと画像を外し、写真つきを選ぶと画像を入れる枠へ移る。 */}
         <div className={styles.pickRow} role="radiogroup" aria-label="届く形">
-          <RadioCard name="column-kind" value="card" checked={hasImage} onChange={() => { if (!hasImage) document.getElementById('nen-col-imageUrl')?.focus() }} icon={<ImageIcon size={16} aria-hidden="true" />} title="上の写真＋コラムを読む" note={hasImage ? '写真の下に題名とボタン' : '画像の URL を入れると選べます'} />
+          <RadioCard name="column-kind" value="card" checked={hasImage} onChange={() => { if (!hasImage) document.getElementById('nen-col-imageUrl')?.focus() }} icon={<ImageIcon size={16} aria-hidden="true" />} title="上の写真＋コラムを読む" note={hasImage ? '写真の下に題名とボタン' : '画像を入れると選べます'} />
           <RadioCard name="column-kind" value="text" checked={!hasImage} onChange={() => set({ imageUrl: '' })} icon={<Type size={16} aria-hidden="true" />} title="文字だけ" note="題名と概要とリンク" />
         </div>
       </Card>

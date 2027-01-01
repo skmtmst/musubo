@@ -16,7 +16,10 @@ import {
   getSupportTicket,
   HQ_SUPPORT_KINDS,
   listSupportMessages,
+  getReplySignature,
   listSupportTemplateCatalog,
+  REPLY_SIGNATURE_MAX,
+  saveReplySignature,
   listSupportTickets,
   recordPlatformAudit,
   saveSupportReplyDraft,
@@ -142,6 +145,19 @@ async function audit(c: Context<Env>, input: { action: 'ticket.view' | 'ticket.r
 
 opsSupport.get('/api/ops/support/templates', async (c) => {
   return c.json({ success: true, data: await listSupportTemplateCatalog(dbFor(c.env)) });
+});
+
+opsSupport.get('/api/ops/support/signature', async (c) => {
+  return c.json({ success: true, data: { ...await getReplySignature(dbFor(c.env)), senderName: c.get('staff').name } });
+});
+
+opsSupport.put('/api/ops/support/signature', requirePlatformAdminWrite(), inputJsonBoundary(), async (c) => {
+  const body = await c.req.json<{ text?: unknown; expectedUpdatedAt?: unknown }>().catch(() => null);
+  if (typeof body?.text !== 'string' || body.text.trim().length > REPLY_SIGNATURE_MAX) return inputError(c, { success: false, error: `署名は${REPLY_SIGNATURE_MAX}文字以内で入力してください` }, 400, ['text']);
+  const expected = typeof body.expectedUpdatedAt === 'string' ? body.expectedUpdatedAt : null;
+  const saved = await saveReplySignature(dbFor(c.env), { text: body.text.trim(), expectedUpdatedAt: expected }, c.get('staff').id);
+  if (!saved) return c.json({ success: false, error: 'ほかの担当者が先に署名を変えました。画面を読み直してください' }, 409);
+  return c.json({ success: true, data: { ...saved, senderName: c.get('staff').name } });
 });
 
 opsSupport.post('/api/ops/support/template-folders', requirePlatformAdminWrite(), inputJsonBoundary(), async (c) => {

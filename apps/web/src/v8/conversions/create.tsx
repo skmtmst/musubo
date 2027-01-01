@@ -543,11 +543,11 @@ function ConversionCreate() {
   const footerActions = canEdit ? (
     <>
       <Button href="/conversions?tab=points">キャンセル</Button>
-      <Button disabled={saving} onClick={() => void runSave(true)} busy={saving} busyLabel="保存しています">保存して続けて作る</Button>
+      <Button disabled={saving} missingInput={{ reason: validate()?.message ?? null, onPress: () => { void runSave(false) } }} onClick={() => void runSave(true)} busy={saving} busyLabel="保存しています">保存して続けて作る</Button>
       {conflict ? (
         <Button variant="primary" href={compareHref}><Check size={16} aria-hidden="true" />比べてから保存</Button>
       ) : (
-        <Button variant="primary" disabled={saving} onClick={() => void runSave(false)} busy={saving} busyLabel="保存しています">
+        <Button variant="primary" disabled={saving} missingInput={{ reason: validate()?.message ?? null, onPress: () => { void runSave(false) } }} onClick={() => void runSave(false)} busy={saving} busyLabel="保存しています">
           <Check size={16} aria-hidden="true" />{saveAsDraft ? '下書きを保存する' : '保存して数えはじめる'}
         </Button>
       )}

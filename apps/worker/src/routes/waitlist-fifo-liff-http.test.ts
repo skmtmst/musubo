@@ -13,7 +13,7 @@ import booking from './booking.js';
 let test: SqliteD1, slot: string, app: Hono<Env>, env: Env['Bindings'], user: string;
 beforeEach(() => { test = waitlistFixture(); slot = futureSlot(); user = 'test-user-0'; app = new Hono<Env>(); app.use('*', async (c, next) => { c.set('staff', { id: 'test-owner', name: '試験管理者', role: 'owner', readOnly: false, permissionKeys: [], viewPermissionKeys: [] }); await next(); }); app.route('/', booking); env = { DB: test.db, DEPLOY_ENV: 'test', RESTAURANT_TEST_ENABLED: 'true', LIFF_URL: 'https://liff.example.test' } as Env['Bindings']; vi.stubGlobal('fetch', async (url: unknown) => { if (String(url).includes('oauth2/v2.1/verify')) return new Response(JSON.stringify({ sub: user }), { status: 200 }); throw new Error('試験では外部送信しない'); }); });
 afterEach(() => { vi.unstubAllGlobals(); test.raw.close(); });
-function request(path: string, method = 'GET', body?: unknown, key = 'test-idempotency') { return app.request(path + (path.includes('?') ? '&' : '?') + 'liffId=test-liff', { method, headers: { Authorization: 'Bearer test-id-token', 'Content-Type': 'application/json', 'Idempotency-Key': key }, ...(body ? { body: JSON.stringify(body) } : {}) }, env, { waitUntil: () => { }, passThroughOnException: () => { }, props: {} } as ExecutionContext); }
+function request(path: string, method = 'GET', body?: unknown, key = 'test-idempotency', token = 'test-id-token') { return app.request(path + (path.includes('?') ? '&' : '?') + 'liffId=test-liff', { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'Idempotency-Key': key }, ...(body ? { body: JSON.stringify(body) } : {}) }, env, { waitUntil: () => { }, passThroughOnException: () => { }, props: {} } as ExecutionContext); }
 function waitPerson() { test.raw.prepare(`INSERT INTO booking_waitlist(id,line_account_id,staff_id,menu_id,starts_at,friend_id,identity_key) VALUES('human','a','s','m',?,'f0','friend:f0')`).run(slot); }
 function waitSeat() { test.raw.prepare(`INSERT INTO rt_seat_waitlist(id,store_id,starts_at,guest_count,customer_name,line_uid,identity_key) VALUES('seat','store',?,2,'試験の組','test-user-0','line:test-user-0')`).run(slot); }
 describe('F-6 本人確認付きの案内確定', () => {
@@ -49,6 +49,58 @@ describe('F-6 本人確認付きの案内確定', () => {
   it('別の人は人の案内を使えない', async () => { waitPerson(); await promoteBookingWaitlist(test.db, { lineAccountId: 'a', staffId: 's', startsAt: slot }); user = 'test-user-1'; const result = await request('/api/liff/booking/requests', 'POST', { menu_id: 'm', staff_id: 's', starts_at: slot, waitlist_id: 'human' }); expect(result.status).toBe(409); expect(test.raw.prepare('SELECT COUNT(*) n FROM bookings').get()).toMatchObject({ n: 0 }); });
   it('期限切れの人の案内を拒否する', async () => { waitPerson(); await promoteBookingWaitlist(test.db, { lineAccountId: 'a', staffId: 's', startsAt: slot }); test.raw.prepare("UPDATE booking_waitlist SET hold_expires_at=? WHERE id='human'").run(new Date(Date.now() - 1000).toISOString()); expect((await request('/api/liff/booking/requests', 'POST', { menu_id: 'm', staff_id: 's', starts_at: slot, waitlist_id: 'human' })).status).toBe(409); });
   it('空き枠・開始1時間前は人の待ちに登録できない', async () => { const result = await request('/api/liff/booking/waitlist', 'POST', { menu_id: 'm', staff_id: 's', starts_at: slot }); expect(result.status).toBe(409); const near = await request('/api/liff/booking/waitlist', 'POST', { menu_id: 'm', staff_id: 's', starts_at: new Date(Date.now() + 59 * 60000).toISOString() }); expect(near.status).toBe(409); });
+  it.each([false,true])('移行順のトリガーでも自身の案内を予約に替える（結合卓=%s）',async joined=>{
+    // 実運用では626の卓紐付けが596の待ちの予約化より後に作られ、先に動く。
+    const trigger=test.raw.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='rt_reservations_linked_insert'").get() as {sql:string};
+    test.raw.exec('DROP TRIGGER rt_reservations_linked_insert');test.raw.exec(trigger.sql);
+    if(joined)test.raw.exec("UPDATE rt_tables SET max_capacity=2,join_group='joined' WHERE id IN ('t','large')");
+    waitSeat();if(joined)test.raw.exec("UPDATE rt_seat_waitlist SET guest_count=4 WHERE id='seat'");
+    expect(await promoteSeatWaitlist(test.db,{storeId:'store',startsAt:slot,tableId:'t'})).toMatchObject({promoted:true});
+    const links=test.raw.prepare("SELECT table_id FROM rt_seat_waitlist_table_links WHERE waitlist_id='seat' ORDER BY table_id").all();
+    expect(links).toHaveLength(joined?2:1);
+    const result=await request('/api/liff/booking/seat-waitlist/seat/accept','POST',{});
+    expect(result.status,await result.clone().text()).toBe(201);
+    const body=await result.json() as {reservation_id:string};
+    expect(test.raw.prepare('SELECT table_id FROM rt_reservation_table_links WHERE reservation_id=? ORDER BY table_id').all(body.reservation_id)).toEqual(links);
+    expect(test.raw.prepare("SELECT status FROM rt_seat_waitlist WHERE id='seat'").get()).toEqual({status:'converted'});
+  });
+  it('予約の書き込みが断られたら自分の案内の卓も元に戻す',async()=>{
+    waitSeat();await promoteSeatWaitlist(test.db,{storeId:'store',startsAt:slot,tableId:'t'});
+    const before=test.raw.prepare("SELECT table_id FROM rt_seat_waitlist_table_links WHERE waitlist_id='seat'").all();
+    test.raw.exec("CREATE TRIGGER reject_accept BEFORE INSERT ON rt_reservations BEGIN SELECT RAISE(ABORT,'restaurant_table_conflict'); END");
+    expect((await request('/api/liff/booking/seat-waitlist/seat/accept','POST',{})).status).toBe(409);
+    expect(test.raw.prepare("SELECT table_id FROM rt_seat_waitlist_table_links WHERE waitlist_id='seat'").all()).toEqual(before);
+    expect(test.raw.prepare("SELECT status FROM rt_seat_waitlist WHERE id='seat'").get()).toEqual({status:'invited'});
+    expect(test.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n:0});
+  });
+  it.each([false,true])('別の人の通常予約と同時でも同じ卓へ二重予約しない（通常予約を先に呼ぶ=%s）',async regularFirst=>{
+    waitSeat();await promoteSeatWaitlist(test.db,{storeId:'store',startsAt:slot,tableId:'t'});
+    const offer=test.raw.prepare("SELECT starts_at,ends_at,table_id FROM rt_seat_waitlist WHERE id='seat'").get() as {starts_at:string;ends_at:string;table_id:string};
+    // 普通の予約の書込口と同じ実SQLを競わせる。案内中の卓は他人へ渡せない。
+    const regular=()=>test.db.prepare(`INSERT INTO rt_reservations(id,store_id,source,customer_name,line_uid,guest_count,starts_at,ends_at,table_id,status)
+      VALUES('regular-other','store','line','別の組','test-user-1',2,?,?,?,'confirmed')`).bind(offer.starts_at,offer.ends_at,offer.table_id).run().then(()=>'',error=>String(error));
+    const accept=()=>request('/api/liff/booking/seat-waitlist/seat/accept','POST',{});
+    const operations=regularFirst?[regular(),accept()]:[accept(),regular()];
+    const results=await Promise.all(operations);
+    expect(String(results[regularFirst?0:1])).toContain('restaurant_table_conflict');
+    expect((results[regularFirst?1:0] as Response).status).toBe(201);
+    expect(await regular()).toContain('restaurant_table_conflict');
+    expect(test.raw.prepare('SELECT line_uid FROM rt_reservations').all()).toEqual([{line_uid:'test-user-0'}]);
+  });
+  it('本人と他人が同時に案内を受け取っても本人の予約だけ作る',async()=>{
+    waitSeat();await promoteSeatWaitlist(test.db,{storeId:'store',startsAt:slot,tableId:'t'});
+    vi.stubGlobal('fetch',async (_url:unknown,init?:RequestInit)=>new Response(JSON.stringify({sub:String(init?.body).includes('other-token')?'test-user-1':'test-user-0'})));
+    const results=await Promise.all([request('/api/liff/booking/seat-waitlist/seat/accept','POST',{},'self'),request('/api/liff/booking/seat-waitlist/seat/accept','POST',{},'other','other-token')]);
+    expect(results.map(r=>r.status)).toEqual([201,404]);
+    expect(test.raw.prepare('SELECT line_uid FROM rt_reservations').all()).toEqual([{line_uid:'test-user-0'}]);
+  });
+  it('27分残る案内を同時に二度受け取っても予約は一つ',async()=>{
+    waitSeat(); await promoteSeatWaitlist(test.db,{storeId:'store',startsAt:slot,tableId:'t'});
+    test.raw.prepare("UPDATE rt_seat_waitlist SET hold_expires_at=? WHERE id='seat'").run(new Date(Date.now()+27*60000).toISOString());
+    const results=await Promise.all([request('/api/liff/booking/seat-waitlist/seat/accept','POST',{},'race-a'),request('/api/liff/booking/seat-waitlist/seat/accept','POST',{},'race-b')]);
+    expect(results.map(r=>r.status).sort()).toEqual([200,201]);
+    expect(test.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n:1});
+  });
   it('席の案内を本人が確定し、再送では同じ予約を返す', async () => { waitSeat(); await promoteSeatWaitlist(test.db, { storeId: 'store', startsAt: slot, tableId: 't' }); const result = await request('/api/liff/booking/seat-waitlist/seat/accept', 'POST', {}); expect(result.status, await result.clone().text()).toBe(201); const again = await request('/api/liff/booking/seat-waitlist/seat/accept', 'POST', {}); expect(again.status).toBe(200); expect(test.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toMatchObject({ n: 1 }); expect(test.raw.prepare("SELECT status FROM rt_seat_waitlist WHERE id='seat'").get()).toMatchObject({ status: 'converted' }); });
   it('卓の自動割り当てがオフの店でも、席の案内を確定でき、押さえた卓で予約が入る', async () => { const store = test.raw.prepare("SELECT line_account_id FROM rt_stores WHERE id='store'").get() as { line_account_id: string }; test.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('auto-off',?,'restaurant.table_auto_assignment:store',?)").run(store.line_account_id, JSON.stringify({ version: 1, data: { enabled: false } })); waitSeat(); expect(await promoteSeatWaitlist(test.db, { storeId: 'store', startsAt: slot, tableId: 't' })).toMatchObject({ promoted: true }); const result = await request('/api/liff/booking/seat-waitlist/seat/accept', 'POST', {}); expect(result.status, await result.clone().text()).toBe(201); expect(test.raw.prepare("SELECT table_id,status FROM rt_reservations WHERE waitlist_entry_id='seat'").get()).toEqual({ table_id: 't', status: 'confirmed' }); });
   it('2席の卓を2つつないだ案内で4人の予約を確定する', async () => {

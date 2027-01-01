@@ -175,6 +175,8 @@ export type FriendFieldMigrationRun = {
 }
 
 export type SupportMarkListItem = SupportMark & {
+  /** データの名前。画面に出す name と違う時だけ入る。 */
+  storedName?: string
   friendCount: number
   automationRules: SupportMarkAutomationRule[]
 }

@@ -46,6 +46,7 @@ export default function Booking() {
   const [staff, setStaff] = useState<StaffItem | null>(null);
   /* 同伴・追加メニュー（B5）。メニューが許したときだけ使う。1 人で追加なしなら今までどおり。 */
   const [party, setParty] = useState<PartyState>(initialParty);
+  const [partyChosen, setPartyChosen] = useState(false);
   const [changingMenu, setChangingMenu] = useState(false);
   const confirmBack = useRef<(() => void) | null>(null);
   const [slot, setSlot] = useState<SlotPick | null>(null);
@@ -118,6 +119,7 @@ export default function Booking() {
       setStaff(null);
       setSlot(null);
       setParty(initialParty());
+      setPartyChosen(false);
     }
     setChangingMenu(false);
     setMenu(m);
@@ -174,7 +176,7 @@ export default function Booking() {
           </div>
         ) : <>
         {step === 'menu' && partyMode && (
-          <PartyMenuStep menu={menu!} party={party} onParty={changeParty} onChangeMenu={() => setChangingMenu(true)} />
+          <PartyMenuStep menu={menu!} party={party} chosen={partyChosen} onChoose={() => setPartyChosen(true)} onParty={changeParty} onChangeMenu={() => setChangingMenu(true)} />
         )}
         {step === 'menu' && !partyMode && (
           <div data-design-node="IruGD" className="flex flex-col gap-3.5">
@@ -276,7 +278,7 @@ export default function Booking() {
       {!addonsBlocked && step === 'menu' && partyMode && menu && (
         <BottomBar>
           <PartySummary party={party} first={menu} />
-          <Button variant="primary" onClick={() => setStep('staff')}>
+          <Button variant="primary" disabled={(menu.max_party_size ?? 1) > 1 && !partyChosen} onClick={() => setStep('staff')}>
             {`${words.staffChoice}を選ぶ`}
           </Button>
           {historyEntry}

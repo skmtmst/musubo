@@ -40,7 +40,8 @@ it('拡大後のトラックパッド操作で座席図を横へ動かせる',as
  const map=await screen.findByRole('group',{name:'1階の座席表'})
  const frame=map.closest('[class*="mapFrame"]') as HTMLElement
  vi.spyOn(frame,'getBoundingClientRect').mockReturnValue({width:604,height:604,left:0,right:604,top:0,bottom:604,x:0,y:0,toJSON:()=>({})})
- fireEvent.click(screen.getByRole('button',{name:'拡大'}))
+ // 枠に収まる図は真ん中から動かさない。枠より大きく見せてから送る。
+ for(let i=0;i<15;i++)fireEvent.click(screen.getByRole('button',{name:'拡大'}))
  const before=Number(map.getAttribute('viewBox')?.split(' ')[0])
  fireEvent.wheel(frame,{deltaX:50,deltaY:0})
  expect(Number(map.getAttribute('viewBox')?.split(' ')[0])).toBeGreaterThan(before)

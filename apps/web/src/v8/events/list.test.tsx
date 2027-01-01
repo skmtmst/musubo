@@ -175,7 +175,7 @@ describe('V8 イベント予約の一覧', () => {
     await chooseFavoriteFilter('満席のイベントだけ')
     await waitFor(() => expect(fetchApi.mock.calls.some(([path]) => new URL(String(path), 'http://worker.test').searchParams.get('filter') === 'full')).toBe(true))
     fireEvent.click(screen.getByLabelText('並び順'))
-    fireEvent.click(screen.getByRole('button', { name: 'イベント名順' }))
+    fireEvent.click(screen.getByRole('button', { name: '名前順' }))
     await waitFor(() => expect(fetchApi.mock.calls.some(([path]) => {
       const params = new URL(String(path), 'http://worker.test').searchParams
       return params.get('filter') === 'full' && params.get('sort') === 'name'

@@ -66,6 +66,7 @@ vi.mock('@/v8/onboarding/public/guide-overlay/index', () => ({
 }))
 vi.mock('@/v8/musubot', () => ({
   MusubotHost: () => null,
+  showsMusubot: () => true,
 }))
 vi.mock('./line-account-entry-gate', () => ({
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
