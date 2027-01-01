@@ -50,7 +50,7 @@ it('見出しの四角で全部選び、まとめて削除すると1件ずつ消
   await waitFor(() => expect(screen.queryByText('素材1')).toBeNull())
 })
 
-it('失敗した物だけを選んだまま残し、読み直した後でもやり直せる', async () => {
+it('失敗した物だけを選んだまま残し、読み直してからでもやり直せる', async () => {
   fx.remove.mockRejectedValueOnce(new Error('通信できませんでした'))
   await mount()
   pick('素材1')

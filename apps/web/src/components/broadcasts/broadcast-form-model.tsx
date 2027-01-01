@@ -119,8 +119,8 @@ export function emptyBubble(type: BroadcastBubbleType = 'text'): BroadcastBubble
  */
 export function videoPreviewProblem(value: unknown): string | null {
   const url = typeof value === 'string' ? value.trim() : ''
-  if (!url) return '動画のプレビュー画像を選んでください（JPEG・PNG、1MBまで）'
-  if (!url.toLowerCase().startsWith('https://')) return '動画のプレビュー画像を選び直してください（今の画像は LINE で使えません）'
+  if (!url) return '動画のプレビュー画像を入れてください（JPEG・PNG、最大1MB）'
+  if (!url.toLowerCase().startsWith('https://')) return '動画のプレビュー画像を入れ直してください（今の画像は LINE で使えません）'
   return null
 }
 

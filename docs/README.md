@@ -2579,3 +2579,4 @@
 
 - [代理ログイン中の送信・外部書き込み制限の修正履歴](release-log/unreleased/0000-kenta-impersonation-send-0129.md) — 反映履歴、確認 2027-01-01。
 - [予約の確認通知とコースの時間帯の修正履歴](release-log/unreleased/0000-kenta-booking-confirm-0130.md) — 反映履歴、確認 2027-01-01。
+- [検証で見つけた画面の不具合の修正履歴（2本目）](release-log/unreleased/0000-kenta-stg-findings2-0123.md) — 反映履歴、確認 2027-01-01。
