@@ -141,7 +141,7 @@ describe('型の見出し（379板の絵）', () => {
     expect(css).toMatch(/\.settings \{[^}]*gap:\s*var\(--tpl-settings-gap\)/s)
   })
 
-  it('受信箱は列312・会話・要点260・会話の頭と書く欄は変数', () => {
+  it('受信箱は列336・会話・要点260・会話の頭と書く欄は変数', () => {
     expect(css).toMatch(/\.inboxList \{[^}]*width:\s*var\(--tpl-inbox-list-width\)/s)
     expect(css).toMatch(/\.inboxSummary \{[^}]*width:\s*var\(--tpl-inbox-summary-width\)/s)
     expect(css).toMatch(/\.inboxSummary \{[^}]*padding:\s*var\(--tpl-inbox-summary-pad\)/s)

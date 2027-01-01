@@ -78,9 +78,9 @@ function wrapToolChildren(children: ReactNode): ReactNode {
 
 export function InboxToolButton(props: ButtonProps) {
   const labelText = extractPlainLabel(props.children)
-  const fallbackTitle = !props.lockedReason && labelText ? labelText : undefined
+  const name = !props.lockedReason && labelText ? labelText : undefined
   return (
-    <Button {...props} data-name-tip={fallbackTitle} title={props.title ?? fallbackTitle} variant="secondary" size="inbox-tool" className={styles.tool}>
+    <Button {...props} data-name-tip={name} variant="secondary" size="inbox-tool" className={styles.tool}>
       {wrapToolChildren(props.children)}
     </Button>
   )
