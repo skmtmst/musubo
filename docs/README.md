@@ -8,6 +8,7 @@
 - [予約枠・メニュー管理・回数券の画面の並びの修正履歴](release-log/unreleased/758-kenta-screen-tidy-0138.md)
 - [飲食店のオートメーション・はじめにやること・分析の見え方の修正履歴](release-log/unreleased/758-kenta-stg-findings7-0128.md)
 - [検証環境で見つかった画面の不具合の修正履歴](release-log/unreleased/758-kenta-stg-findings3-0124.md)
+- [ページを移る時の一瞬の別画面の修正履歴](release-log/unreleased/0000-kenta-page-flash-0142.md)
 - [パンくず・来店スタンプの知らせ・初期設定の窓・読み直し中のボタン理由の修正履歴](release-log/unreleased/729-kenta-shared-small-1230.md)
 - [イベント保存と2027年の祝日追加の修正履歴](release-log/unreleased/731-kenta-trigger-depth.md)
 - [スタンプが増えた時のLINE通知を画面から切り替える追加履歴](release-log/unreleased/722-kenta-stamp-notify-ui-1228.md)
@@ -2577,19 +2578,7 @@
 - [保存前に離れる確認の統一履歴](release-log/unreleased/758-kenta-leave-dialog-0119.md) — 反映履歴、確認 2027-01-01。
 - [友だち追加時の画面を友だち追加URLにまとめた変更履歴](release-log/unreleased/758-kenta-entry-merge-0119.md) — 反映履歴、確認 2027-01-01。
 - [友だち追加URLの最初のメッセージの保存と送信の修正履歴](release-log/unreleased/758-kenta-entry-first-message-0119.md) — 反映履歴、確認 2027-01-01。
-- [統括の共有メール・タグ・差し込みの変更履歴](release-log/unreleased/0000-kenta-hq-three-0119.md) — 反映履歴、確認 2027-01-01。
-- [LINE来店フォローのカードの追加履歴](release-log/unreleased/0000-kenta-followup-cards-0119.md) — 反映履歴、確認 2027-01-01。
-- [パスキーの本人確認の切り替わりの修正履歴](release-log/unreleased/0000-kenta-passkey-flash-0119.md) — 反映履歴、確認 2027-01-01。
-- [友だちの詳細の来店スタンプの追加履歴](release-log/unreleased/0000-kenta-friend-stamps-0119.md) — 反映履歴、確認 2027-01-01。
-- [リッチメッセージと画像の枠の修正履歴](release-log/unreleased/0000-kenta-rich-one-card-0119.md) — 反映履歴、確認 2027-01-01。
-- [スタイルを選ぶ窓の見本の動画](release-log/unreleased/0000-kenta-style-demo-video-0119.md) — 反映履歴、確認 2027-01-01。
-- [ホテルのスタイルの見本の動画](release-log/unreleased/0000-kenta-hotel-video-0134.md) — 反映履歴、確認 2027-01-01。
-- [飲食店のダッシュボードと座席表の変更履歴](release-log/unreleased/0000-kenta-rest-dashboard-0119.md) — 反映履歴、確認 2027-01-01。
 - [飲食店のダッシュボードの「今日気をつけること」と前回の数字の修正履歴](release-log/unreleased/0000-kenta-dashboard-care-0126.md) — 反映履歴、確認 2027-01-01。
-- [送信方法ごとの差し込みの修正履歴](release-log/unreleased/0000-kenta-insert-surfaces-0119.md) — 反映履歴、確認 2027-01-01。
-- [保存前に離れる確認の統一履歴](release-log/unreleased/0000-kenta-leave-dialog-0119.md) — 反映履歴、確認 2027-01-01。
-- [友だち追加時の画面を友だち追加URLにまとめた変更履歴](release-log/unreleased/0000-kenta-entry-merge-0119.md) — 反映履歴、確認 2027-01-01。
-- [友だち追加URLの最初のメッセージの保存と送信の修正履歴](release-log/unreleased/0000-kenta-entry-first-message-0119.md) — 反映履歴、確認 2027-01-01。
 
 - [シナリオの送信後の動作と選択肢の修正履歴](release-log/unreleased/758-kenta-scenario-after-actions-0122.md) — 反映履歴、確認 2027-01-01。
 - [検証で見つけた予約・住所・機能設定の修正履歴](release-log/unreleased/758-kenta-stg-findings4-0125.md) — 反映履歴、確認 2027-01-01。

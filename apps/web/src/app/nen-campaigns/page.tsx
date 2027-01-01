@@ -4,7 +4,7 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 
 import { useDetailPanelUrl } from '@/components/shared/detail-panel'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Button from '@/components/shared/button'
 import ListState from '@/components/shared/list-state'
 import { usePageTitle } from '@/components/shell/page-chrome'
@@ -195,20 +195,16 @@ export default function NenCampaignsPage() {
     } catch { fail('情報を読み込めませんでした。通信を確認してください。') }
   }, [selectedAccountId])
 
-  const loadTabRef = useRef(loadTab)
-  loadTabRef.current = loadTab
+  // 描く前に URL の指定タブへ合わせる。後から合わせると、最初のタブが1コマ出る。
+  // 下の読み込みは次の描画より先に走ることがあるので、読むタブ（tabRef）もここで合わせる。
+  useLayoutEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get('tab')
+    if (isTab(requested)) { tabRef.current = requested; setTab(requested) }
+  }, [])
   useEffect(() => {
     loadedTabs.current.clear()
     void loadTab(tabRef.current)
   }, [loadTab])
-  useEffect(() => {
-    const requested = new URLSearchParams(window.location.search).get('tab')
-    if (isTab(requested) && requested !== 'auto') {
-      setTab(requested)
-      void loadTabRef.current(requested)
-    }
-    // 初回だけURLの指定タブを開く。loadTabはref経由で最新のものを使う。
-  }, [])
   /*
     テスト送信先の候補。実口（getTestRecipient）は「設定 › ユーザー管理」で登録され、
     かつ友だち追加中の人にしか送らない。登録されていない友だちを候補に並べると、押しても届かず

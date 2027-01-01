@@ -11,6 +11,7 @@ export const ACCOUNT_STYLE_UPDATED = 'musubo:account-style-updated'
 export function accountStyleUpdated(accountId: string) {
   invalidateApiReads('/api/dashboard/style', accountId)
   invalidateApiReads('/api/settings/features', accountId)
+  confirmed = null
   window.dispatchEvent(new CustomEvent(ACCOUNT_STYLE_UPDATED, { detail: { accountId } }))
   window.dispatchEvent(new CustomEvent<FeatureSettingsUpdate>(FEATURE_SETTINGS_UPDATED_EVENT, { detail: { accountId, source: 'account-style' } }))
 }
@@ -44,24 +45,39 @@ function remember(accountId: string, data: Data) {
 /** 読み直せず、前に読めたスタイルで出している時の 1 行。 */
 export const STALE_STYLE_TEXT = '要確認：表示の設定を読み直せていません'
 
+/*
+ * いま画面のどこか（左メニューなど）が使っている、確認済みの業種。画面を移るたびに「未確認」へ戻さないために使う。
+ * 使う画面が1つも無くなるか、業種が変わった知らせが来たら捨てる。裏では毎回読み直す。
+ */
+let confirmed: { accountId: string; data: Data } | null = null
+let consumers = 0
+const confirmedFor = (accountId: string | null | undefined) =>
+  accountId && confirmed?.accountId === accountId ? { accountId, data: confirmed.data, error: null } : null
+
 /**
  * サーバーで所属を確かめた業種。切替の最初の描画から前の店を返さない。
  * 読み直せない時は、同じアカウントで前に読めたスタイルで出し `stale` を立てる（画面は STALE_STYLE_TEXT を 1 行出す）。
  * 初めてで分からない時は `error` のまま（業種の画面は開かず、予約を作る入口は止める）。
  */
 export function useAccountStyle(accountId: string | null | undefined) {
-  const [snapshot, setSnapshot] = useState<{ accountId: string; data: Data | null; error: unknown } | null>(null)
+  const [snapshot, setSnapshot] = useState<{ accountId: string; data: Data | null; error: unknown } | null>(() => confirmedFor(accountId))
   const [tick, setTick] = useState(0)
   const reload = useCallback(() => { if (accountId) accountStyleUpdated(accountId) }, [accountId])
   useEffect(() => {
-    setSnapshot(null)
+    consumers += 1
+    return () => { consumers -= 1; if (consumers === 0) confirmed = null }
+  }, [])
+  useEffect(() => {
+    setSnapshot(confirmedFor(accountId))
     if (!accountId) return
     let active = true
     void load(accountId).then(data => {
       remember(accountId, data)
+      if (active) confirmed = { accountId, data }
       if (active) setSnapshot({ accountId, data, error: null })
     }, error => {
       if (isViewDenied(error)) denyPreviousView(accountId)
+      if (confirmed?.accountId === accountId) confirmed = null
       if (active) setSnapshot({ accountId, data: null, error })
     })
     return () => { active = false }

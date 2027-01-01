@@ -4,6 +4,7 @@ import { MoreHorizontal } from 'lucide-react'
 import { useRef, useState, type ButtonHTMLAttributes, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import ActionMenu, { orderActionMenuItems, type ActionMenuItem } from './action-menu'
 import Button from './button'
+import { useInAppNavigate } from './list-navigation'
 import IconButton from './icon-button'
 import ReorderHandle, { type ReorderDirection } from './reorder-handle'
 export { default as ReorderHandle, useReorder } from './reorder-handle'
@@ -333,18 +334,19 @@ export function RowActions({
   menuButtonProps,
   className,
 }: RowActionsProps) {
+  const navigate = useInAppNavigate()
   const editItem: ActionMenuItem[] = edit ? [{
     id: 'edit', label: edit.label ?? '編集する', disabled: edit.disabled, lockedReason: edit.lockedReason,
     disabledReason: edit.disabled ? 'ほかの操作を反映しています' : undefined,
     onSelect: () => {
-      if (edit.href !== undefined) window.location.assign(edit.href)
+      if (edit.href !== undefined) navigate(edit.href)
       else edit.onClick?.()
     },
   }] : []
   const detailItems: ActionMenuItem[] = primary && detail ? [{
     id: 'detail', label: detail.label ?? '詳細', disabled: detail.disabled, lockedReason: detail.lockedReason,
     disabledReason: detail.disabled ? 'ほかの操作を反映しています' : undefined,
-    onSelect: () => { if (detail.href !== undefined) window.location.assign(detail.href); else detail.onClick?.() },
+    onSelect: () => { if (detail.href !== undefined) navigate(detail.href); else detail.onClick?.() },
   }] : []
   const normalItems = [...detailItems, ...editItem, ...menuItems.filter((item) => (!edit || item.id !== 'edit') && (!detailItems.length || item.id !== 'detail'))]
   const items: ActionMenuItem[] = destructiveItem

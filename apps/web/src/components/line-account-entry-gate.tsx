@@ -1,10 +1,10 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import TargetMissing from '@/components/shared/target-missing'
 import PagePending from '@/components/templates/page-pending'
-import { markLineAccountEntryReady, resolveLineAccountEntry } from '@/lib/line-account-entry'
+import { isLineAccountEntryConfirmed, markLineAccountEntryReady, resolveLineAccountEntry } from '@/lib/line-account-entry'
 import { forgetHome, usePreviousHome } from '@/lib/previous-home'
 import { denyPreviousView } from '@/lib/previous-view-denied'
 import { useIsStoreDevice } from '@/lib/store-device-identity'
@@ -19,10 +19,11 @@ export default function LineAccountEntryGate({ accountId, allowHandover = false,
   const { replace } = useRouter()
   const storeDevice = useIsStoreDevice()
   const showPrevious = usePreviousHome(previousHome && !allowHandover ? accountId : null) !== null
-  const [status, setStatus] = useState<'pending' | 'dashboard' | 'unavailable' | 'error'>('pending')
+  const [status, setStatus] = useState<'pending' | 'dashboard' | 'unavailable' | 'error'>(() => !allowHandover && isLineAccountEntryConfirmed(accountId) ? 'dashboard' : 'pending')
+  const confirmed = useRef(status === 'dashboard')
   const [retry, setRetry] = useState(0)
   useEffect(() => {
-    if (!accountId || storeDevice) return
+    if (!accountId || storeDevice || confirmed.current) return
     let active = true
     void resolveLineAccountEntry(accountId).then((result) => {
       if (!active) return

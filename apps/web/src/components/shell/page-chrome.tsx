@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { DocumentTitleBoundary, useDocumentTitle, useDocumentTitleScope } from './document-title'
 
@@ -115,7 +115,7 @@ export function useFullWidthPage(enabled = true) {
   const setFullWidth = store?.setFullWidth
   const set = useCallback((v: boolean) => setFullWidth?.(v), [setFullWidth])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     set(enabled)
     return () => set(false)
   }, [enabled, set])
@@ -139,7 +139,8 @@ export function usePageCrumbs(crumbs: PageCrumb[] | null, enabled = true) {
   // 設定し直さないよう、中身で比べる（setCrumbs のたびの再描画を防ぐ）。
   const serialized = JSON.stringify(crumbs)
 
-  useEffect(() => {
+  // 描く前に渡す。後から渡すと、前の画面の段や既定の段が1コマ出る。
+  useLayoutEffect(() => {
     // 統括などに埋め込まれた編集部品では、パンくずの登録も解除も親に任せる。
     if (!setCrumbs || !enabled) return
     setCrumbs(crumbs)
@@ -156,7 +157,8 @@ export function usePageCrumbs(crumbs: PageCrumb[] | null, enabled = true) {
 export function useSettingsNavInline(enabled = true) {
   const store = useContext(PageChromeContext)
   const setInline = store?.setSettingsNavInline
-  useEffect(() => {
+  // 描く前に知らせる。後から知らせると、外のメニューが1コマ出てから中へ移る。
+  useLayoutEffect(() => {
     // 外に置くメニュー（enabled=false）は印に触らない。外のメニューが出る・消えるたびに
     // 印を false に戻すと、板の中のメニューと外のメニューが2つ並ぶ（2026-10-07 設定の作業で見つかった）。
     if (!setInline || !enabled) return
