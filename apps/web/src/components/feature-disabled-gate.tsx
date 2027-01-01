@@ -3,19 +3,55 @@
 import React from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
+import { FeatureTurnOnDialog } from './feature-turn-on-dialog'
 import { menuItemForPath } from './view-permission-gate'
 import { isSettingsAreaPath } from './layout/settings-inner-nav'
 import Button from '@/components/shared/button'
 import ListState from '@/components/shared/list-state'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useOptionalAccount } from '@/contexts/account-context'
+import type { FeatureKey } from '@/lib/feature-key'
+import { FEATURE_SETTINGS_UPDATED_EVENT, type FeatureSettingsUpdate } from '@/lib/feature-settings-event'
+import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { beginFeatureDisabledContext, type FeatureDisabledContext } from '@/lib/feature-disabled-context'
 import {
   FEATURE_DISABLED_EVENT,
   type FeatureDisabledEventDetail,
 } from '@/lib/api'
 
+/**
+ * オフの画面から、その場でオンにできる機能。
+ * 同意・契約・準備の確認が要る機能は入れない（機能設定で確かめてからオンにする）。
+ */
+const TURN_ON_HERE: Partial<Record<string, { feature: FeatureKey; name: string; description: string }>> = {
+  automations: {
+    feature: 'automations',
+    name: 'オートメーション',
+    description: 'オンにすると、この画面が使えるようになり、左のメニューにも出ます。「動かす」にしてあるオートメーションは、また動き始めます。',
+  },
+}
+
+function TurnOnHereAction({ feature, name, description }: { feature: FeatureKey; name: string; description: string }) {
+  const accountId = useOptionalAccount()?.selectedAccountId ?? null
+  const canManage = canManageRole(useStaffRole())
+  const lockedReason = usePermissionLockReason(canManage, 'manager')
+  const [open, setOpen] = useState(false)
+  useEffect(() => { setOpen(false) }, [accountId])
+  return (
+    <>
+      <Button variant="primary" disabled={!canManage || !accountId} lockedReason={lockedReason} onClick={() => setOpen(true)}>{name}をオンにする</Button>
+      {open && accountId ? (
+        <FeatureTurnOnDialog accountId={accountId} feature={feature} name={name} description={description} confirmLabel="オンにする"
+          reason={`${name}の画面からオンにしました`} canManage={canManage} lockedReason={lockedReason}
+          onCancel={() => setOpen(false)} onTurnedOn={() => setOpen(false)} />
+      ) : null}
+    </>
+  )
+}
+
 /** Pencil の共通エラー状態と同じ枠で、復旧先まで案内する。 */
 export function FeatureDisabledScreen({ featureId }: { featureId?: string }) {
+  const here = featureId ? TURN_ON_HERE[featureId] : undefined
   return (
     <section
       className="rounded-card border border-hairline bg-canvas p-6 shadow-card-surface"
@@ -24,8 +60,8 @@ export function FeatureDisabledScreen({ featureId }: { featureId?: string }) {
       <ListState
         kind="forbidden"
         title="この機能は設定でオフになっています"
-        description="機能設定で有効にすると使えます。"
-        action={<Button href="/settings" variant="secondary">機能設定を開く</Button>}
+        description={here ? 'オンにすると、ここですぐに使えます。' : '機能設定で有効にすると使えます。'}
+        action={here ? <TurnOnHereAction {...here} /> : <Button href="/settings" variant="secondary">機能設定を開く</Button>}
       />
     </section>
   )
@@ -79,6 +115,18 @@ export default function FeatureDisabledGate({ children }: { children: React.Reac
     }
     window.addEventListener(FEATURE_DISABLED_EVENT, onDisabled)
     return () => window.removeEventListener(FEATURE_DISABLED_EVENT, onDisabled)
+  }, [pathname, selectedAccountId])
+
+  /* この店の機能の設定が保存されたら案内を外し、中身を描き直す。まだオフなら、中身の読み込みがまた案内を出す。 */
+  useEffect(() => {
+    const onUpdated = (event: Event) => {
+      const accountId = (event as CustomEvent<FeatureSettingsUpdate>).detail?.accountId
+      if (accountId && accountId !== selectedAccountId) return
+      context.current = beginFeatureDisabledContext(pathname)
+      setDisabledFeatureId(undefined)
+    }
+    window.addEventListener(FEATURE_SETTINGS_UPDATED_EVENT, onUpdated)
+    return () => window.removeEventListener(FEATURE_SETTINGS_UPDATED_EVENT, onUpdated)
   }, [pathname, selectedAccountId])
 
   if (disabledFeatureId) return <FeatureDisabledScreen featureId={disabledFeatureId} />

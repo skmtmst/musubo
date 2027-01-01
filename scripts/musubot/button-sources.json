@@ -88,6 +88,7 @@
   "components": [
     "components/app-shell.tsx",
     "components/feature-disabled-gate.tsx",
+    "components/feature-turn-on-dialog.tsx",
     "components/flex-preview.tsx",
     "components/session-lost-notice.tsx",
     "components/store-selection-gate.tsx",

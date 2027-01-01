@@ -364,8 +364,15 @@ describe('style setup', () => {
     expect(saved.data.features.visit_stamps).toBe(true);
     expect(saved.data.features.events).toBe(false);
     expect(saved.data.features.webinars).toBe(false);
-    expect(saved.data.features.automations).toBe(false);
+    expect(saved.data.features.automations).toBe(true);
     expect(saved.data.features.external_integrations).toBe(false);
+  });
+  test('前からある店がオフで保存したオートメーションは、飲食店を選び直しても書き換えない', async () => {
+    raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('kept','a','feature.settings_bundle_v1',?)")
+      .run(JSON.stringify({ version: 1, data: { features: { automations: false }, sidebarOrder: null, sidebarItemOrder: null } }));
+    expect((await write('', { expectedVersion: 1, style: 'restaurant' })).status).toBe(200);
+    const row = raw.prepare("SELECT value FROM account_settings WHERE line_account_id='a' AND key='feature.settings_bundle_v1'").get() as { value: string };
+    expect(JSON.parse(row.value).data.features.automations).toBe(false);
   });
   test.each(['later', 'manual'])(
     'style %s persists without creating samples or enabling booking',
