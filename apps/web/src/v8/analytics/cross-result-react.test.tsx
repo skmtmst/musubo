@@ -60,7 +60,7 @@ it('集計完了後も結果のIDを残し、保存と対象者づくりに同�
   expect(await screen.findByText('マスを押すと、その人たちを抽出できます')).toBeTruthy()
   const cell = screen.getByRole('button', { name: '広告 × 購入 12 人' })
   expect(cell.getAttribute('data-part')).toBe('heatmap-cell')
-  expect(cell.getAttribute('data-strong')).toBe('true')
+  expect(cell.getAttribute('data-level')).toBe('4')
   fireEvent.click(cell)
   expect(cell.getAttribute('aria-pressed')).toBe('true')
   fireEvent.click(await screen.findByRole('button', { name: 'この分析を保存' }))
