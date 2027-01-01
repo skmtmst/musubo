@@ -371,7 +371,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, openingHours,
         <IconButton aria-label="次の日" onClick={() => onDay(addDays(day, 1))}><ChevronRight size={16} aria-hidden="true" /></IconButton>
         <Button presentation="restaurant" onClick={() => onDay(new Date())} disabled={isToday} title={isToday ? '今日の予約を表示しています' : undefined}>今日</Button>
 
-      </>} trailingToolbar={<>{!storeDevice ? <span className={styles.sideJumpRow}><Button presentation="restaurant" onClick={() => sideRef.current?.scrollIntoView({ behavior: scrollMotion(), block: 'start' })}>今日の確認を見る</Button></span> : null}<span className={styles.sourcePicker}>
+      </>} trailingToolbar={<>{!storeDevice ? <span className={styles.sideJumpRow}><Button presentation="restaurant" onClick={() => { sideRef.current?.scrollIntoView({ behavior: scrollMotion(), block: 'start' }) }}>今日の確認を見る</Button></span> : null}<span className={styles.sourcePicker}>
           <SaveErrorField names={["source"]}><Select
             aria-label="予約元"
             size="full"
