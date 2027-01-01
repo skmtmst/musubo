@@ -289,8 +289,8 @@
 {"id":"ba8cb823fe6","revision":"4f287265","label":"この内容で返信する","place":"Googleビジネスの口コミの返信の確認","what":"口コミへの返信を、Googleに公開します。","after":"押すとすぐGoogleへ送ります。Googleの処理のあと、誰でも読めます。","undo":"戻せない","reach":"お客さまに届く","warning":"押すとGoogleで誰でも読める返信になります。文章と、個人の情報が無いかを確かめてください。"},
 {"id":"bc8ec5d63b2","revision":"26978a22","label":"Googleで原文を確認","place":"Googleビジネスの「口コミ」の返信を書く画面","what":"お店の口コミを Google で見て、元の文章を確かめます。","after":"別の画面で Google が開きます。何も変わりません。"},
 {"id":"bdc6898791e","revision":"b8f308d1","label":"AIで下書きを作る","place":"Googleビジネスの「口コミ」の返信を書く画面","what":"口コミを読んで、返信の文章をAIが作ります。","after":"入力欄に入り、下書きとして保存されます。公開はされません。","undo":"戻せない","warning":"いま入力欄にある文章は、確認なしにAIの文章に置き換わります。残したい時は先に写してください。"},
-{"id":"b6095fcdf6e","revision":"b758347c","label":"下書きを保存","place":"Googleビジネスの「口コミ」の返信を書く画面","what":"書いた返信を、公開せずに取っておきます。","after":"すぐ保存されます。Google には出ません。","undo":"戻せる"},
-{"id":"bd6a15e4667","revision":"5dce7e7d","label":"返信する","place":"Googleビジネスの口コミ","what":"書いた返信を公開する前の、確認に進みます。","after":"「この返信をGoogleに公開しますか？」と出ます。まだ公開されません。","undo":"戻せない","reach":"お客さまに届く","warning":"次の確認で公開すると、Googleで誰でも読める返信になります。"}
+{"id":"b6095fcdf6e","revision":"2126fc56","label":"下書きを保存","place":"Googleビジネスの「口コミ」の返信を書く画面","what":"書いた返信を、公開せずに取っておきます。","after":"すぐ保存されます。Google には出ません。","undo":"戻せる"},
+{"id":"bd6a15e4667","revision":"5986d9ae","label":"返信する","place":"Googleビジネスの口コミ","what":"書いた返信を公開する前の、確認に進みます。","after":"「この返信をGoogleに公開しますか？」と出ます。まだ公開されません。","undo":"戻せない","reach":"お客さまに届く","warning":"次の確認で公開すると、Googleで誰でも読める返信になります。"}
 ]},
 {"screens":["/restaurant-test/google","/settings/sns"],"buttons":[
 {"id":"bed7c8ecc60","revision":"ec916120","label":"接続する","place":"メール・SNS連携などの、Google とつなぐ所","what":"お店を管理している Google アカウントと、つなぐ手続きを始めます。","after":"Google の許可の画面へ移ります。先に確認が出る時もあります。","undo":"戻せる","warning":"手で入れた営業時間があるお店は、つなぐと Google の営業時間に置き換わります。"},
