@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { CalendarDays, ClipboardCheck, Menu, MessageCircle } from 'lucide-react'
 import AuthGuard from '@/components/auth-guard'
 import SessionLostNotice from '@/components/session-lost-notice'
+import StepUpHost from '@/components/step-up-host'
 import ImpersonationNotice from '@/components/ops/impersonation-notice'
 import UnfamiliarLoginNotice from '@/components/unfamiliar-login-notice'
 import AccountSwitchMenu from '@/components/shared/account-switch-menu'
@@ -169,6 +170,7 @@ function MobileShellState({ children }: { children: ReactNode }) {
   }
   return (
     <MobileShellContext.Provider value={parts}>
+      <StepUpHost />
       {children}
       {/* 会話の画面は下が返信欄なので出さない。 */}
       <MusubotHost surface="phone" away={!parts.ready || current?.id === 'talk'} />

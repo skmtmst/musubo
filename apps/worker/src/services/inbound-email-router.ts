@@ -4,6 +4,7 @@ import { restaurantTestEnabled } from '../lib/environment-features.js';
 import { isRestaurantIntakeRecipient, receiveRestaurantIntakeEmail } from './restaurant-email-intake.js';
 import { accountEmailPrefix } from '../features/store-mail/index.js';
 import { receiveAccountEmail } from './account-email-inbound.js';
+import { isMusuboNoticeRecipient } from './musubo-sender.js';
 import { receiveSupportEmail } from './support-email.js';
 import { isInquiryRecipient, receiveInquiryMail } from '../features/ops-inquiries/index.js';
 
@@ -34,6 +35,12 @@ export async function routeInboundEmail(
       logger.error("restaurant_email.receive_failed");
       message.setReject('予約メール受信処理に失敗しました');
     }
+    return;
+  }
+
+  // 送るだけのアドレスへの返事を、然-NEN- の受信箱に入れない。
+  if (isMusuboNoticeRecipient(message.to)) {
+    message.setReject('This address is send-only. Please use https://musubo.jp/contact/');
     return;
   }
 

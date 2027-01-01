@@ -1,7 +1,6 @@
 import type { Env } from '../../worker-env.js';
 import type { ShoppingConfig } from './config.js';
-import { adminFor, type ShoppingConnectionRow } from './connection.js';
-import { shopifyStorefront } from './shopify-client.js';
+import { adminFor, storefrontFor, type ShoppingConnectionRow } from './connection.js';
 
 export interface ShopVariant { id: string; label: string; price: number; compareAt: number | null; available: boolean; left: number | null }
 export interface ShopProduct { id: string; name: string; description: string; images: string[]; variants: ShopVariant[]; collection: string }
@@ -14,9 +13,9 @@ export const money = (value: Money): number => Math.round(Number(value.amount));
 export const PRODUCT = 'id title description(truncateAt:2000) images(first:8){nodes{url(transform:{maxWidth:900})}} variants(first:50){nodes{id title availableForSale price{amount} compareAtPrice{amount}}}';
 /** お店の外から読む口は、1回に頼める量が決まっている。商品は4つずつに分けて読む。 */
 const AT_ONCE = 4;
-async function readByIds<T>(shop: string, ids: readonly string[], fields: string): Promise<Array<T | null>> {
+async function readByIds<T>(env: Env['Bindings'], config: ShoppingConfig, row: ShoppingConnectionRow, ids: readonly string[], fields: string): Promise<Array<T | null>> {
   const groups = Array.from({ length: Math.ceil(ids.length / AT_ONCE) }, (_, index) => ids.slice(index * AT_ONCE, (index + 1) * AT_ONCE));
-  const parts = await Promise.all(groups.map((part) => shopifyStorefront<{ nodes: Array<T | null> }>(shop, `query($ids:[ID!]!){nodes(ids:$ids){${fields}}}`, { ids: part })));
+  const parts = await Promise.all(groups.map((part) => storefrontFor<{ nodes: Array<T | null> }>(env, config, row, `query($ids:[ID!]!){nodes(ids:$ids){${fields}}}`, { ids: part })));
   return parts.flatMap((part) => part.nodes);
 }
 /** 種類が1つの商品は、Shopify が決まった名前（Default Title）を付ける。お客さまには出さない。 */
@@ -64,10 +63,10 @@ export async function readCatalog(env: Env['Bindings'], config: ShoppingConfig, 
   interface List { nodes: Array<{ id: string }>; pageInfo: { hasNextPage: boolean; endCursor: string | null } }
   const tabs = row.collection_id || input.after ? '' : ' collections(first:20,sortKey:TITLE){nodes{id title products(first:1){nodes{id}}}}';
   const data = collection
-    ? await shopifyStorefront<{ collection: { products: List } | null; collections?: Tabs }>(row.shop_domain, `query($id:ID!,$after:String){collection(id:$id){${list}}${tabs}}`, { id: collection, after: input.after })
-    : await shopifyStorefront<{ products: List; collections?: Tabs }>(row.shop_domain, `query($after:String){${list}${tabs}}`, { after: input.after });
+    ? await storefrontFor<{ collection: { products: List } | null; collections?: Tabs }>(env, config, row, `query($id:ID!,$after:String){collection(id:$id){${list}}${tabs}}`, { id: collection, after: input.after })
+    : await storefrontFor<{ products: List; collections?: Tabs }>(env, config, row, `query($after:String){${list}${tabs}}`, { after: input.after });
   const products = 'products' in data ? data.products : data.collection?.products;
-  const nodes = (await readByIds<RawProduct>(row.shop_domain, (products?.nodes ?? []).map((item) => item.id), `...on Product{${PRODUCT}}`)).filter((item): item is RawProduct => Boolean(item?.id));
+  const nodes = (await readByIds<RawProduct>(env, config, row, (products?.nodes ?? []).map((item) => item.id), `...on Product{${PRODUCT}}`)).filter((item): item is RawProduct => Boolean(item?.id));
   const left = await lowStock(env, config, row, nodes.flatMap((item) => item.variants.nodes.map((variant) => variant.id)));
   const page: CatalogPage = {
     collections: (data.collections?.nodes ?? []).filter((item) => item.products.nodes.length).map((item) => ({ id: item.id, name: item.title })),
@@ -88,7 +87,7 @@ export async function readCartLines(env: Env['Bindings'], config: ShoppingConfig
   if (!items.length) return [];
   const ids = items.map((item) => item.v);
   const [found, left] = await Promise.all([
-    readByIds<{ id: string; product: RawProduct }>(row.shop_domain, ids, `...on ProductVariant{id product{${PRODUCT}}}`),
+    readByIds<{ id: string; product: RawProduct }>(env, config, row, ids, `...on ProductVariant{id product{${PRODUCT}}}`),
     lowStock(env, config, row, ids),
   ]);
   return items.flatMap((item) => {

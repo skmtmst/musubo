@@ -2,8 +2,9 @@ import type { Env } from '../../worker-env.js';
 
 export const SHOPIFY_API_VERSION = '2026-10';
 export const SHOPIFY_CALLBACK = '/api/shopping/callback';
-/** 商品・注文・発送・お店の表示を読むための許可。書き込みは求めない。 */
-export const SHOPIFY_SCOPES = ['read_products', 'read_orders', 'read_fulfillments', 'read_legal_policies'] as const;
+/** 商品・注文・発送・お店の表示を読むための許可。お店の中身への書き込みは求めない。unauthenticated_ は、公開前で閉じているお店の商品とカートを扱うため。 */
+export const SHOPIFY_SCOPES = ['read_products', 'read_orders', 'read_fulfillments', 'read_legal_policies',
+  'unauthenticated_read_product_listings', 'unauthenticated_read_checkouts', 'unauthenticated_write_checkouts'] as const;
 
 export class ShoppingError extends Error {
   constructor(public code: string, public status: 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503 = 503) { super(code); }
