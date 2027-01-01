@@ -18,9 +18,9 @@ const settings: VisitStampSettings = { mode: 'visit', amountUnit: 1000, maxPerVi
   multipliers: [], rankMultipliers: [], stampInterval: { mode: 'none' }, rewards: [{ id: 'five', name: '5個の特典', stamps: 5 }, { id: 'goal', name: 'ゴール', stamps: 10 }] };
 let f: SqliteD1, n = 0;
 
-async function get(path: string, tenantId = 'a') {
+async function get(path: string, tenantId = 'a', access: Partial<AuthenticatedStaff> = {}) {
   const app = new Hono<Env>();
-  app.use('*', async (c, next) => { c.set('staff', { id: 'hq', name: 'x', role: 'admin', tenantId, readOnly: false } as AuthenticatedStaff); return next(); });
+  app.use('*', async (c, next) => { c.set('staff', { id: 'hq', name: 'x', role: 'admin', tenantId, readOnly: false, ...access } as AuthenticatedStaff); return next(); });
   app.route('/', visitStamps); app.route('/', groupVisitStamps);
   const response = await app.request(`https://localhost/api/visit-stamps${path}`, { headers: { 'X-Visit-Stamp-Contract': 'milestone-v1' } }, { DB: f.db, VISIT_STAMP_MILESTONE_ENABLED: 'true' } as unknown as Env['Bindings']);
   return { status: response.status, body: await response.json() as { data: any } };
@@ -100,6 +100,41 @@ describe('共通カードを使う店', () => {
     const before = everything();
     await get(`/cards/${id}/wallet?${who('m1')}`);
     expect(everything()).not.toBe(before);
+  });
+
+  it.each([
+    { readOnly: true },
+    { role: 'staff' as const, permissionKeys: [], viewPermissionKeys: ['/visit-stamps'] },
+    { role: 'staff' as const, hqRole: 'viewer' as const },
+    { role: 'staff' as const, permissionKeys: ['store.device'], viewPermissionKeys: ['/restaurant-test/reservations'] },
+    { role: 'staff' as const, readOnly: true, permissionKeys: ['store.device', '/restaurant-test/reservations'] },
+  ])('書けない役割はwallet/currentで共通カードへ移さない: %j', async access => {
+    const old = await storeCard();
+    await push(old, 'm1', 'main', 4);
+    const { id } = await group(['main', 'cafe']);
+    await unchanged(async () => {
+      for (const endpoint of ['wallet', 'current']) {
+        const result = await get(`/cards/${id}/${endpoint}?${who('m1')}`, 'a', access);
+        expect(result.status).toBe(200);
+        expect(endpoint === 'wallet' ? result.body.data.wallet.balance : result.body.data.balance).toBe(0);
+      }
+    });
+    // 書ける人が開いた後は、閲覧のみの人にも移した数が出る。
+    expect((await get(`/cards/${id}/wallet?${who('m1')}`)).body.data.wallet.balance).toBe(4);
+    await unchanged(async () => {
+      expect((await get(`/cards/${id}/wallet?${who('m1')}`, 'a', access)).body.data.wallet.balance).toBe(4);
+    });
+  });
+
+  it.each(['wallet', 'current'])('書けるiPadは%sでも移す', async endpoint => {
+    const old = await storeCard();
+    await push(old, 'm1', 'main', 4);
+    const { id } = await group(['main', 'cafe']);
+    const result = await get(`/cards/${id}/${endpoint}?${who('m1')}`, 'a', {
+      role: 'staff', assignedLineAccountId: 'main', permissionKeys: ['store.device', '/restaurant-test/reservations'],
+    });
+    expect(result.status).toBe(200);
+    expect(endpoint === 'wallet' ? result.body.data.wallet.balance : result.body.data.balance).toBe(4);
   });
 
   it('移した後は、issues のいちばん新しい使えるカードが wallet の今のカードと同じになる', async () => {

@@ -1,3 +1,4 @@
+import { hasStaffAccess } from '@line-crm/shared';
 import {stampNotifySettings,saveStampNotifySettings} from '../services/visit-stamp-notify-settings.js';
 import {useLegacyStampCorrection} from '../services/visit-stamp-legacy-use.js';
 import {transferLegacyStampCorrection} from '../services/visit-stamp-legacy-extra.js';
@@ -40,6 +41,7 @@ visitStamps.onError((e, c) => {
   if (!(e instanceof StampError)) throw new UnexpectedRouteError(c, { success: false, error: 'スタンプの処理を確認できません' });
   return inputError(c, { success: false, ...((e.status === 400 || e.status === 422) ? { fields: e.fields } : {}), error: e.message, ...(e.code?{code:e.code}:{}), ...(e.operationId?{operationId:e.operationId}:{}) }, e.status);
 });
+const canMoveStamps=(c:Context<Env>)=>hasStaffAccess(c.get('staff'),'/visit-stamps')||(isStoreDeviceContext(c)&&hasStaffAccess(c.get('staff'),'/restaurant-test/reservations'));
 const tenant=(c:Context<Env>)=>{const t=c.get('staff')?.tenantId;if(!t)throw new StampError('ログインが必要です',401);return t;};
 export async function account(c:Context<Env>,id:unknown) {
   const a=stampId(id);const db=dbFor(c.env),row=await db.prepare('SELECT tenant_id FROM line_accounts WHERE id=?').bind(a).first<{tenant_id:string}>();
@@ -135,7 +137,7 @@ visitStamps.put('/api/visit-stamps/cards/:id',requireRole('owner','admin'),input
 });
 visitStamps.get('/api/visit-stamps/cards/:id/wallet',async c=>{
   const a=await account(c,c.req.query('accountId')),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));const friend=stampId(c.req.query('friendId'));
-  await prepareGroupStamp(db,a,friend);
+  if(canMoveStamps(c))await prepareGroupStamp(db,a,friend);
   await requireStampClient(db,c.req.param('id'),friend,a,c.req.header('X-Visit-Stamp-Contract'));
   const wallet=await inspectStampWallet(db,c.req.param('id'),friend,a);
   const allEntries=await stampEntries(db,c.req.param('id'),friend,a,wallet.friendId);
@@ -181,7 +183,7 @@ visitStamps.get('/api/visit-stamps/pins',requireRole('owner','admin'),async c=>{
 });
 visitStamps.get('/api/visit-stamps/cards/:id/current',async c=>{
   const a=await account(c,c.req.query('accountId')),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));const friend=stampId(c.req.query('friendId'));
-  await stampFriend(db,c.req.param('id'),friend,a);await prepareGroupStamp(db,a,friend);return c.json({success:true,data:await currentStampTier(db,c.req.param('id'),friend)});
+  await stampFriend(db,c.req.param('id'),friend,a);if(canMoveStamps(c))await prepareGroupStamp(db,a,friend);return c.json({success:true,data:await currentStampTier(db,c.req.param('id'),friend)});
 });
 visitStamps.post('/api/visit-stamps/cards/:id/wallets/:friendId/revoke',requireRole('owner','admin'),inputJsonBoundary(), async c=>{
   const b=await body(c),a=await account(c,b.accountId),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));
