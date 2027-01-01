@@ -195,10 +195,11 @@ export default function NenCampaignsPage() {
     } catch { fail('情報を読み込めませんでした。通信を確認してください。') }
   }, [selectedAccountId])
 
-  // 描く前に URL の指定タブへ合わせる。後から合わせると、最初のタブが1コマ出る。読み込みは下の effect が合わせた後のタブで始める。
+  // 描く前に URL の指定タブへ合わせる。後から合わせると、最初のタブが1コマ出る。
+  // 下の読み込みは次の描画より先に走ることがあるので、読むタブ（tabRef）もここで合わせる。
   useLayoutEffect(() => {
     const requested = new URLSearchParams(window.location.search).get('tab')
-    if (isTab(requested)) setTab(requested)
+    if (isTab(requested)) { tabRef.current = requested; setTab(requested) }
   }, [])
   useEffect(() => {
     loadedTabs.current.clear()
