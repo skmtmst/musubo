@@ -11,6 +11,7 @@ import Checkbox from '@/components/shared/checkbox'
 import Notice from '@/components/shared/notice'
 import ListToolbar, { ListToolbarLeading } from '@/components/shared/list-toolbar'
 import EmptyList from '@/components/shared/empty-list'
+import ListState from '@/components/shared/list-state'
 import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
 import { DistributionProgress } from '@/components/shared/distribution-table'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
@@ -24,9 +25,11 @@ function AccountName({ account }: { account: WindowAccount }) {
 }
 
 /* ① 選ぶ：左にアカウントのフォルダ、右に「選んだ n アカウント」・探す・表（アカウント／配布状況）。 */
-export function ChooseStep({ folders, collapsedFolders, accounts, selected, busy, search, onSearch, onToggle, onToggleAll, status, rowAction, rowDetail }: {
+export function ChooseStep({ folders, collapsedFolders, accounts, loading = false, selected, busy, search, onSearch, onToggle, onToggleAll, status, rowAction, rowDetail }: {
   folders?: ReactNode; collapsedFolders?: ReactNode
   accounts: WindowAccount[]; selected: string[]; busy: boolean
+  /** アカウントをまだ読んでいる間。0件と決めつけない。 */
+  loading?: boolean
   search: string; onSearch: (value: string) => void
   onToggle: (id: string, checked: boolean) => void; onToggleAll: (checked: boolean) => void
   status: (id: string) => { label: string; tone: StatusBadgeTone } | null
@@ -61,7 +64,7 @@ export function ChooseStep({ folders, collapsedFolders, accounts, selected, busy
             detail ? <Tr key={`${account.id}-detail`}><Td /><Td colSpan={2}>{detail}</Td></Tr> : null,
           ]
         })}</tbody>
-      </DataTable> : <EmptyList icon={<Users size={20} aria-hidden="true" />} title="選択できるアカウントがありません" description="アカウントを登録すると、ここから配れます" filtered={Boolean(search)} onClearFilters={search ? () => onSearch('') : undefined} />}
+      </DataTable> : loading ? <ListState kind="loading" title="アカウントを読み込んでいます" /> : <EmptyList icon={<Users size={20} aria-hidden="true" />} title="選択できるアカウントがありません" description="アカウントを登録すると、ここから配れます" filtered={Boolean(search)} onClearFilters={search ? () => onSearch('') : undefined} />}
     </div>
   </div>
 }

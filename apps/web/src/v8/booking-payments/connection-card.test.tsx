@@ -40,3 +40,9 @@ it('未接続では管理画面を出さず、決済をつなぐ操作を保つ'
   fireEvent.click(screen.getByRole('button', { name: '決済をつなぐ' }))
   expect(connect).toHaveBeenCalledTimes(1)
 })
+
+it('つなぐ準備がまだの時は、押しても進めない「決済をつなぐ」を出さず準備中と伝える', () => {
+  render(<ConnectionCard {...connection} connected={false} ready={false} onConnect={vi.fn()} />)
+  expect(screen.queryByRole('button', { name: '決済をつなぐ' })).toBeNull()
+  expect(screen.getByText(/お支払いの受け付けは準備中です/)).toBeTruthy()
+})

@@ -14,16 +14,6 @@ export interface ConnectionService {
 }
 export interface ConnectionGenre { title: string; services: ConnectionService[] }
 
-const RESERVATION_NOTE = '予約を台帳に取り込みます'
-
-const RESTAURANT_SITES: ConnectionGenre = { title: '予約サイト', services: [
-  { key: 'tabelog', name: '食べログ', note: RESERVATION_NOTE, icon: 'tabelog', site: 'tabelog' },
-  { key: 'hotpepper', name: 'ホットペッパーグルメ', note: RESERVATION_NOTE, icon: 'hotpepper', site: 'hotpepper' },
-  { key: 'gurunavi', name: '楽天ぐるなび', note: RESERVATION_NOTE, icon: 'gurunavi', site: 'gurunavi' },
-  { key: 'retty', name: 'Retty', note: RESERVATION_NOTE, icon: 'retty', site: 'retty' },
-  { key: 'ikyu', name: '一休.com レストラン', note: RESERVATION_NOTE, icon: 'ikyu', site: 'ikyu' },
-] }
-
 const DELIVERY: ConnectionGenre = { title: 'デリバリー', services: [
   { key: 'uber-direct', name: 'Uber Direct', note: 'LINE で受けた注文を、配達パートナーがお届けします', icon: 'uber-direct', site: 'uber-direct' },
 ] }
@@ -66,7 +56,7 @@ const EC_SHOPS = {
 } satisfies Record<string, ConnectionService>
 
 export function connectionGenres({ restaurant, ecShop, hidden }: { restaurant: boolean; ecShop: keyof typeof EC_SHOPS | null; hidden: (key: string) => boolean }): ConnectionGenre[] {
-  const genres = [...(restaurant ? [RESTAURANT_SITES, DELIVERY] : [SALON_SITES]), ...COMMON]
+  const genres = [...(restaurant ? [DELIVERY] : [SALON_SITES]), ...COMMON]
   return genres
     .map((genre) => ({ ...genre, services: [...genre.services, ...(ecShop && genre.title === 'ネットショップ' ? [EC_SHOPS[ecShop]] : [])].filter((service) => !hidden(service.key)) }))
     .filter((genre) => genre.services.length > 0)

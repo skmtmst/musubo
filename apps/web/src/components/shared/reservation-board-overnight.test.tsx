@@ -128,18 +128,19 @@ describe('盤の横移動', () => {
     expect(screen.queryByRole('group', { name: /時間と卓の表/ })).toBeNull()
   })
   it.each([
-    ['画面の上に帯が無い時', 0, '756px'],
-    ['店のiPadのように、画面そのものが動いて上に帯が残る時', 54, '702px'],
-  ])('表の高さは、日付の段から表の下端までが1画面に収まる高さ：%s', (_name, mainTop, expected) => {
+    ['画面の上に帯が無い時', 0, 420, '456px'],
+    ['画面そのものが動いて上に帯が残る時', 54, 420, '456px'],
+    ['表の上が長く、開いた位置では読める高さが残らない時は、日付の段まで送って1画面', 0, 700, '476px'],
+  ])('表の高さは、開いた位置のまま表の下端まで画面に収まる高さ：%s', (_name, mainTop, boardTop, expected) => {
     setWidth(900)
     vi.stubGlobal('innerHeight', 900)
     const tall = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1500)
     const page = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(3000)
     const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      return { top: this.tagName === 'MAIN' ? mainTop : this.hasAttribute('data-board-scroll') ? 420 : 300 } as DOMRect
+      return { top: this.tagName === 'MAIN' ? mainTop : this.hasAttribute('data-board-scroll') ? boardTop : 300 } as DOMRect
     })
     render(<main><ReservationBoard {...base} entries={[evening]} /></main>)
-    // 900−上の帯−120（日付の段など）−24（すき間）
+    // 900−表の上端−24（すき間）
     const board = screen.getByRole('group', { name: '時間と卓の表。縦に動かせます' })
     expect(board.style.maxBlockSize).toBe(expected)
     expect(board.getAttribute('tabindex')).toBe('0')

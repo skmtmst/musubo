@@ -1,7 +1,9 @@
 import { canonicalAllergyOptions } from './allergy-state.js';
 import {
+ reservationAllergyOrigin,
  resolveRestaurantReservationAllergyNotice,
  snapshotAllergyOf,
+ type CustomerAllergyAnswer,
  type FriendAllergyReadStatus,
  type RestaurantReservationAllergy,
  type RestaurantReservationAllergyNoticeKind,
@@ -10,7 +12,7 @@ import { allergyValues } from './fixed-friend-fields.js';
 import { maskPhone } from './phone.js';
 /** 共通盤。保存先・状態・版は種類ごとの既存契約を保つ。 */
 export type ReservationAxis = 'resource' | 'floor' | 'list' | 'month';
-export type DiningSnapshot = { allergy: string | null; allergyValues?:string[]; anniversary: string | null; seatPreference: string | null; courseId: string | null; courseAllergens?: string[]; capturedAt: string; currentCapturedAt?:string; guestCount?:number; original?:DiningSnapshot };
+export type DiningSnapshot = { allergy: string | null; allergyValues?:string[]; anniversary: string | null; seatPreference: string | null; courseId: string | null; courseAllergens?: string[]; capturedAt: string; currentCapturedAt?:string; guestCount?:number; /** お店が書き換える前の、お客さまのアレルギーの答え。書き換えていない予約には無い。 */customerAnswer?:CustomerAllergyAnswer; /** 以前の控えで、お客さまの答えとお店の変更を分けられない。 */customerAnswerUnknown?:boolean; original?:DiningSnapshot };
 export interface ReservationBoardEntry {
  id: string; kind: 'people' | 'seats'; version: number; scopeId: string;
  startsAt: string; endsAt: string; status: string; customerName: string;
@@ -40,9 +42,10 @@ export function reservationInstant(value:unknown):string {
  const raw=String(value);
  return /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(raw)&&!/Z$|[+-]\d{2}:?\d{2}$/i.test(raw)?raw.replace(' ','T')+'Z':raw;
 }
-export function diningSnapshot(value:unknown):DiningSnapshot|null {
+/** 予約の控えを読む。row を渡すと、お客さまの答えの出どころも今の値と照らして決める。 */
+export function diningSnapshot(value:unknown,row?:{allergy_note?:unknown;line_uid?:unknown}):DiningSnapshot|null {
  if(typeof value!=='string')return null;
- try {const snapshot = JSON.parse(value) as DiningSnapshot; return { ...snapshot, allergy: allergyValues(snapshot.allergy).join('・') || null, allergyValues:allergyValues(snapshot.allergy) };}catch{return null;}
+ try {const {customerAnswer,customerAnswerUnknown,...snapshot} = JSON.parse(value) as DiningSnapshot; const origin=row?reservationAllergyOrigin({...snapshot,...(customerAnswer===undefined?{}:{customerAnswer}),...(customerAnswerUnknown?{customerAnswerUnknown}:{})},row):{...(customerAnswer===undefined?{}:{customerAnswer}),...(customerAnswerUnknown?{customerAnswerUnknown}:{})}; return { ...snapshot, ...origin, allergy: allergyValues(snapshot.allergy).join('・') || null, allergyValues:allergyValues(snapshot.allergy) };}catch{return null;}
 }
 function parseStructuredAllergies(raw: unknown): RestaurantReservationAllergy[] | null {
  if (Array.isArray(raw) && raw.every(item => item && typeof item === 'object' && (item.kind === 'option' || item.kind === 'other') && typeof item.value === 'string')) {
@@ -64,7 +67,7 @@ export function seatBoardEntry(r:Record<string,unknown>):ReservationBoardEntry {
  let links:string[]=[];try{links=JSON.parse(String(r.table_ids_json??'[]'));}catch{/* old rows */}
  const allergies = parseStructuredAllergies(r.allergies) ?? parseStructuredAllergies(r.allergies_json);
  const dining =
-  diningSnapshot(r.dining_snapshot_json)
+  diningSnapshot(r.dining_snapshot_json,{allergy_note:r.allergy_note??r.currentAllergy??null,line_uid:r.line_uid})
   ?? (r.dining && typeof r.dining === 'object' ? (r.dining as DiningSnapshot) : null);
  const courseAllergens = canonicalAllergyOptions([
   ...parseCourseAllergens(r.course_allergens_json ?? r.courseAllergens),
@@ -79,6 +82,8 @@ export function seatBoardEntry(r:Record<string,unknown>):ReservationBoardEntry {
  const notice = resolveRestaurantReservationAllergyNotice({
   allergies,
   allergyNote,
+  customerAnswer: dining?.customerAnswer,
+  customerAnswerUnknown: dining?.customerAnswerUnknown,
   friendAllergy,
   friendAllergyStatus,
   snapshotAllergy: snapshotAllergyOf(dining),

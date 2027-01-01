@@ -15,13 +15,15 @@ import { lineSenderApi } from '@/lib/api/helpers/gap1'
 import styles from './sender-select.module.css'
 import Notice from './notice'
 
-export default function SenderSelect({ accountId, value, onChange, disabled, preservedSender, onResolved, unavailableNote, layout = 'composer' }: {
+export default function SenderSelect({ accountId, value, onChange, disabled, preservedSender, onResolved, unavailableNote, layout = 'composer', heading }: {
   accountId: string | null
   /** 選んだ送り手の ID。空は「店の名前（送り手なし）」。 */
   value: string
   onChange: (senderId: string) => void
   unavailableNote?:string
   layout?: 'composer' | 'field'
+  /** 欄の上の見出し。選び口を出さない時は、見出しだけを残さない。 */
+  heading?: string
   preservedSender?: {id:string;name:string;iconUrl?:string} | null
   onResolved?: (sender:{name:string;iconUrl?:string}|null)=>void
   disabled?: boolean
@@ -48,7 +50,7 @@ export default function SenderSelect({ accountId, value, onChange, disabled, pre
   if (!failed && senders.length === 0 && !preservedSender) return null
   const name = value ? (preservedSender?.id===value?preservedSender.name:senders.find(sender => sender.id === value)?.name) ?? '送り手を選び直してください' : '店の名前'
   return (
-    <div className={styles.root} data-layout={layout}>{senders.length > 0 || preservedSender ? <EntitySelect
+    <div className={styles.root} data-layout={layout}>{heading ? <h4 className="text-sm font-bold text-ink">{heading}</h4> : null}{senders.length > 0 || preservedSender ? <EntitySelect
       size="full"
       aria-label="送り手を選ぶ"
       value={value}

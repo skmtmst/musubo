@@ -257,6 +257,8 @@ export type MultiField = FieldBase & {
   multiple: true
   value: string[]
   onChange: (ids: string[]) => void
+  /** 選んだ物の札を、欄のすぐ外に出している時だけ true。欄の中に同じ札を二重に出さない。 */
+  selectionShownOutside?: boolean
   unit?: string
   allowEmpty?: boolean
   rowExtra?: (item: EntityPickerItem) => ReactNode

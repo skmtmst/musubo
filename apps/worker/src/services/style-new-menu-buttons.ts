@@ -10,6 +10,12 @@ function isAdminUri(button: StyleMenuButton): boolean {
   } catch { return false; }
 }
 
+/** 送る文を決めていない「お問い合わせ」。押した人のトークに出るので、次に何をするかまで入れる。 */
+function guideContact(buttons: StyleMenuButton[]): StyleMenuButton[] {
+  return buttons.map(button => button.feature === 'contact' && button.actionType === 'message' && button.actionData === button.label
+    ? { ...button, actionData: `${button.label}（このトークに、聞きたいことを続けて送ってください）` } : button);
+}
+
 /** 新規作成とその見本だけ。保存済みの操作の再取得・更新には使わない。 */
 export async function newStyleMenuButtons(
   db: D1Database, account: string, style: AccountStyle, item: StarterItem,
@@ -18,13 +24,15 @@ export async function newStyleMenuButtons(
   // 旧定義のクーポンは未指定・キーワードでも、面を落とさず顧客用の一覧へ解決する。
   const buttons = item.initialMenu
     ? await styleMenuButtons(db, account, style, item, answers, plannedForms)
-    : (await Promise.all((item.buttons ?? []).map(button => {
+    : (await Promise.all((item.buttons ?? []).map(async button => {
       const answer = answers[button.feature];
       if (['coupon', 'coupons'].includes(button.feature) && button.actionType !== 'uri') {
         if (answer && (answer.mode !== 'configured' || answer.value === false)) return [];
         return [{ ...button, actionType: 'uri', actionData: '', intent: 'url' }];
       }
-      return styleMenuButtons(db, account, style, { ...item, buttons: [button] }, answers, plannedForms);
+      const resolved = await styleMenuButtons(db, account, style, { ...item, buttons: [button] }, answers, plannedForms);
+      // お店が文を決めている時は、その文のまま。
+      return button.actionData?.trim() ? resolved : guideContact(resolved);
     }))).flat();
   if (!buttons.some(button => ['coupon', 'coupons'].includes(button.feature) || isAdminUri(button))) return buttons;
   const line = await db.prepare('SELECT liff_id FROM line_accounts WHERE id=? AND is_active=1 AND archived_at IS NULL')

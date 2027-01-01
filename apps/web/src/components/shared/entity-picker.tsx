@@ -15,6 +15,7 @@ import { useFieldContext, joinDescribedBy } from './field-context'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import Button from './button'
 import CloseButton from './close-button'
+import { searchText } from './search-text'
 import Checkbox from './checkbox'
 import FolderPanel, { type FolderPanelRow } from './folder-panel'
 import SearchField from './search-field'
@@ -61,8 +62,8 @@ function itemHasFolderInfo(item: EntityPickerItem) {
   return item.folderId !== undefined || item.folderIds !== undefined
 }
 function matches(item: EntityPickerItem, query: string) {
-  const q = query.trim().toLocaleLowerCase()
-  return !q || item.name.toLocaleLowerCase().includes(q) || Boolean(item.keywords?.toLocaleLowerCase().includes(q)) || Boolean(item.content?.toLocaleLowerCase().includes(q))
+  const q = searchText(query.trim())
+  return !q || [item.name, item.keywords, item.content].some((text) => text && searchText(text).includes(q))
 }
 
 /** 指定なしは従来のまま。指定時は保持した処理と最新の描画の双方で許可を確かめる。 */
@@ -490,7 +491,8 @@ export function EntityPickerField(props: SingleField | MultiField) {
   currentLock.current = lockedReason
   useEffect(() => { if (lockedReason && !readOnly && !props.canChangeNow) setOpen(false) }, [lockedReason, readOnly, props.canChangeNow])
   const close = () => { setOpen(false); props.onClose?.() }
-  const pills = props.multiple && props.value.length ? props.value.map((value) => {
+  const selectionHidden = props.multiple && props.selectionShownOutside
+  const pills = props.multiple && !selectionHidden && props.value.length ? props.value.map((value) => {
         const item = items.find((candidate) => candidate.id === value)
         const folder = item ? folderOf(item, folders) : null
         const missingName = props.candidatesStatus === 'loading' ? '読み込み中…'
@@ -509,7 +511,7 @@ export function EntityPickerField(props: SingleField | MultiField) {
   // 欄は1行の高さのまま、入る分だけを読める幅で見せ、残りは「+N」から全部を開ける。変えられない時も全部の名前を開ける。
   const selection = fixedPills && fixedPills.length > 1 ? <TagOverflow label={`選択中の${noun}`}>{fixedPills}</TagOverflow> : fixedPills
   return <>
-    <EntityPickerSummary label={label} noun={noun} icon={icon} name={picked.name ? (props.valuePrefix ? `${filterHead(props.valuePrefix)}${picked.name}` : picked.name) : picked.name} pill={pickedPill} color={pickedColor} meta={props.hideSelectedMeta && !picked.missing ? undefined : picked.meta} placeholder={placeholder} disabled={changeDisabled} disabledReason={disabledReason} lockedReason={lockedReason} readOnly={readOnly}
+    <EntityPickerSummary label={label} noun={noun} icon={icon} name={selectionHidden ? undefined : picked.name ? (props.valuePrefix ? `${filterHead(props.valuePrefix)}${picked.name}` : picked.name) : picked.name} pill={pickedPill} color={pickedColor} meta={props.hideSelectedMeta && !picked.missing ? undefined : picked.meta} placeholder={placeholder} disabled={changeDisabled} disabledReason={disabledReason} lockedReason={lockedReason} readOnly={readOnly}
       ariaLabel={props.ariaLabel} valuePrefix={props.valuePrefix} prefixedValue={prefixedValue} compact={props.compact} actionHidden={props.actionHidden}
       selection={selection}
       invalid={invalid || picked.missing} id={id} buttonRef={buttonRef} describedBy={joinDescribedBy(describedBy, props['aria-describedby'])} onOpen={() => { if (!readOnly && (currentLock.current || !canChangeNow())) return; onOpen?.(); setOpen(true) }}
