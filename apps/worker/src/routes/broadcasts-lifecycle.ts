@@ -74,6 +74,9 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
   const existingRaw = existing as unknown as Record<string, unknown>;
   if (c.get('impersonation') && forbidsBroadcastReservation(body, existing.status)) return c.json({ success: false, error: impersonationDeniedMessage(c.req.method, c.req.path) }, 403);
   const resultingTargetType = body.targetType ?? existing.target_type;
+  // 選び方に使わない条件は、旧画面が項目を省略していても同じ保存で空にする。
+  if (resultingTargetType === 'tag' || resultingTargetType === 'all') body.segmentConditions = null;
+  if (resultingTargetType === 'segment' || resultingTargetType === 'all') body.targetTagId = null;
   const requestedAccountIds = resultingTargetType === 'multi-account-dedup'
     ? (body.accountIds ?? parseJsonArray(existingRaw.account_ids) ?? [null])
     : [body.lineAccountId !== undefined

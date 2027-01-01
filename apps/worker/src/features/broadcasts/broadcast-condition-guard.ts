@@ -48,10 +48,16 @@ export async function holdUnavailableBroadcastCondition(db:D1Database,b:Broadcas
    if(options?.ignoreFixed)await db.prepare(`DELETE FROM broadcast_send_claims WHERE broadcast_id=? AND dispatched_at IS NULL AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=? AND (c.dispatched_at IS NOT NULL OR c.state IN ('sent','unknown'))) AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND lock_version=?)` ).bind(b.id,b.id,b.id,b.lock_version??1).run();
    // 読み取りの一時障害は送達済みを消さず、必ずロックを外して次回へ回す。
    const marker=JSON.stringify({operator:'AND',rules:b.target_tag_id?[{type:'tag_exists',value:b.target_tag_id}]:[{type:'is_following',value:true}]});
-   await db.prepare(`UPDATE broadcasts SET batch_lock_at=NULL,batch_offset=CASE WHEN batch_offset<0 THEN 0 ELSE batch_offset END,segment_conditions=CASE WHEN segment_conditions IS NULL AND EXISTS(SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=broadcasts.id) THEN ? ELSE segment_conditions END,
+   const release=db.prepare(`UPDATE broadcasts SET batch_lock_at=NULL,batch_offset=CASE WHEN batch_offset<0 THEN 0 ELSE batch_offset END,segment_conditions=CASE WHEN segment_conditions IS NULL AND EXISTS(SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=broadcasts.id) THEN ? ELSE segment_conditions END,
     status=CASE WHEN status='sending' AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=broadcasts.id)
-      THEN CASE WHEN scheduled_at IS NOT NULL THEN 'scheduled' ELSE 'draft' END ELSE status END
-    WHERE id=? AND lock_version=? AND stopped_at IS NULL`).bind(marker,b.id,b.lock_version??1).run();
+      THEN CASE WHEN scheduled_at IS NOT NULL THEN 'scheduled' WHEN segment_conditions IS NOT NULL OR account_ids IS NOT NULL THEN 'sending' ELSE 'draft' END ELSE status END
+    WHERE id=? AND lock_version=? AND stopped_at IS NULL`).bind(marker,b.id,b.lock_version??1);
+   if(b.status==='sending'&&!b.scheduled_at&&!b.segment_conditions&&!b.account_ids){
+    // 下書きへの復帰と案内を同じトランザクションにし、通知だけが欠ける道を作らない。
+    await db.batch([release,db.prepare(`INSERT INTO notifications(id,event_type,title,body,channel,category,line_account_id,metadata,created_at)
+     SELECT ?,'broadcast.condition_missing',?,?,'dashboard','error',?,?,? FROM broadcasts WHERE id=? AND status='draft' AND lock_version=? AND changes()=1`)
+     .bind(crypto.randomUUID(),`「${b.title}」の配信を停止しました`,'条件の読み取りで一時的なエラーが起きたため、送っていません。配信を開き、送る相手を確認してもう一度送信してください。',b.line_account_id,JSON.stringify({broadcastId:b.id,url:`/broadcasts/detail?id=${encodeURIComponent(b.id)}`}),jstNow(),b.id,b.lock_version??1)]);
+   }else await release.run();
    return true;
   }
  }

@@ -733,9 +733,9 @@ export default function BroadcastForm({
    */
   const targetPayload = useCallback(() => {
     if(correctionDraft)return {targetType:'segment' as const,targetTagId:null,segmentConditions:correctionDraft.segmentConditions??{operator:'AND' as const,rules:[{type:'is_following' as const,value:true}]}}
-    if (!audience) return { targetType: 'tag' as const, targetTagId: '', segmentConditions: undefined }
+    if (!audience) return { targetType: 'tag' as const, targetTagId: '', segmentConditions: null }
     if (targetMode === 'tag' && tagId && !excludeTagId) {
-      return { targetType: 'tag' as const, targetTagId: tagId, segmentConditions: undefined }
+      return { targetType: 'tag' as const, targetTagId: tagId, segmentConditions: null }
     }
     return {
       targetType: 'segment' as const,

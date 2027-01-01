@@ -180,3 +180,57 @@ it('予約の開始直後の読取失敗は予約へ戻し次回に一度だけ�
  await processScheduledBroadcasts(db,{} as never);expect(line.pushed).toEqual([]);expect((await getBroadcastById(s.db,'b'))!.status).toBe('scheduled');
  await processScheduledBroadcasts(db,{} as never);await processQueuedBroadcasts(db,{} as never);await tick(s);expect(line.pushed).toEqual(['U1']);s.raw.close();
 });
+
+
+it.each(['immediate','scheduled'])('保存HTTPで細かい条件からタグへ直すと%sで一度だけ届く',async mode=>{
+ const {gapApp,gapCall,gapOwner}=await import('../../test-utils/gap1.js');const {broadcasts}=await import('../../routes/broadcasts.js');const {DEFAULT_TENANT_ID}=await import('@line-crm/shared');
+ const s=seed();line.pushed.length=0;scheduled(s,{type:'tag_not_exists',value:'gone'});await tick(s);
+ const app=gapApp(s,[broadcasts],{...gapOwner,tenantId:DEFAULT_TENANT_ID});
+ const before=(await getBroadcastById(s.db,'b'))!;
+ const saved=await gapCall(app,'/api/broadcasts/b','PUT',{targetType:'tag',targetTagId:'tag',expectedVersion:before.lock_version??1,saveAsDraft:true});
+ expect(saved.status).toBe(200);expect((await getBroadcastById(s.db,'b'))!.segment_conditions).toBeNull();
+ if(mode==='immediate'){
+  const sent=await app.request('/api/broadcasts/b/send',{method:'POST',headers:{'Content-Type':'application/json','x-confirm-irreversible':'broadcast-send'},body:'{}'});expect([200,202]).toContain(sent.status);
+ }else{
+  const saved=(await getBroadcastById(s.db,'b'))!;
+  const reserved=await gapCall(app,'/api/broadcasts/b','PUT',{expectedVersion:saved.lock_version??1,scheduledAt:'2099-01-01T00:00:00Z',confirmedRecipientCount:1});expect(reserved.status).toBe(200);
+  // 予約を保存する口を通した後、試験時計として期日だけを進める。
+  s.raw.exec("UPDATE broadcasts SET scheduled_at='2026-01-01' WHERE id='b'");
+ }
+ await tick(s);await tick(s);expect(line.pushed).toEqual(['U1']);s.raw.close();
+});
+it.each(['before-freeze','after-freeze'])('即時送信HTTPの受付後の%s読取失敗から定期処理が一度だけ送る',async phase=>{
+ const {gapApp,gapOwner}=await import('../../test-utils/gap1.js');const {broadcasts}=await import('../../routes/broadcasts.js');const {DEFAULT_TENANT_ID}=await import('@line-crm/shared');
+ const s=seed();line.pushed.length=0;scheduled(s,{type:'tag_exists',value:'tag'});s.raw.exec("UPDATE broadcasts SET status='draft',scheduled_at=NULL WHERE id='b'");
+ const app=gapApp(s,[broadcasts],{...gapOwner,tenantId:DEFAULT_TENANT_ID});
+ const response=await app.request('/api/broadcasts/b/send',{method:'POST',headers:{'Content-Type':'application/json','x-confirm-irreversible':'broadcast-send'},body:'{}'});expect(response.status).toBe(202);
+ let failed=false;
+ const db={...s.db,prepare(sql:string){const frozen=(s.raw.prepare("SELECT COUNT(*) n FROM broadcast_send_claims WHERE broadcast_id='b'").get() as {n:number}).n>0;if(!failed&&(phase==='before-freeze'?sql.includes('UNION ALL SELECT 1 FROM broadcast_ab_live_recipients'):frozen&&sql.includes('FROM saved_search_references'))){failed=true;throw new Error('one temporary read failure');}return s.db.prepare(sql);}} as D1Database;
+ await processQueuedBroadcasts(db,{} as never);expect(failed).toBe(true);expect(line.pushed).toEqual([]);
+ const waiting=(await getBroadcastById(s.db,'b'))!;expect(waiting.status).toBe('sending');expect(waiting.batch_lock_at).toBeNull();expect(waiting.stopped_at).toBeNull();
+ await tick(s);await tick(s);expect(line.pushed).toEqual(['U1']);s.raw.close();
+});
+it('自動継続できない即時送信の読取失敗は下書きに戻して理由を通知する',async()=>{
+ const {gapApp,gapOwner}=await import('../../test-utils/gap1.js');const {broadcasts}=await import('../../routes/broadcasts.js');const {DEFAULT_TENANT_ID}=await import('@line-crm/shared');
+ const s=seed();line.pushed.length=0;scheduled(s,{type:'is_following',value:true});s.raw.exec("UPDATE broadcasts SET status='draft',scheduled_at=NULL,target_type='tag',target_tag_id='tag',segment_conditions=NULL WHERE id='b'");
+ let checks=0,failed=false;const db={...s.db,prepare(sql:string){if(sql.includes('UNION ALL SELECT 1 FROM broadcast_ab_live_recipients')&&++checks===2){failed=true;throw new Error('one temporary read failure');}return s.db.prepare(sql);}} as D1Database;
+ const app=gapApp({...s,db},[broadcasts],{...gapOwner,tenantId:DEFAULT_TENANT_ID});
+ await app.request('/api/broadcasts/b/send',{method:'POST',headers:{'Content-Type':'application/json','x-confirm-irreversible':'broadcast-send'},body:'{}'});
+ expect(failed).toBe(true);expect(line.pushed).toEqual([]);expect((await getBroadcastById(s.db,'b'))!.status).toBe('draft');
+ expect(s.raw.prepare("SELECT body FROM notifications WHERE event_type='broadcast.condition_missing'").all()).toEqual(expect.arrayContaining([expect.objectContaining({body:expect.stringContaining('読み取り')})]));s.raw.close();
+});
+
+
+it('有効な細かい条件の部分更新・下書き・複製を保ち、全員へ変えた時だけ条件を空にする',async()=>{
+ const {gapApp,gapCall,gapOwner}=await import('../../test-utils/gap1.js');const {broadcasts}=await import('../../routes/broadcasts.js');const {DEFAULT_TENANT_ID}=await import('@line-crm/shared');
+ const s=seed();scheduled(s,{type:'tag_exists',value:'tag'});s.raw.exec("UPDATE broadcasts SET status='draft',scheduled_at=NULL,target_tag_id='tag' WHERE id='b'");
+ const app=gapApp(s,[broadcasts],{...gapOwner,tenantId:DEFAULT_TENANT_ID});
+ const original=(await getBroadcastById(s.db,'b'))!.segment_conditions;
+ const saved=await gapCall(app,'/api/broadcasts/b','PUT',{title:'題だけ変更',expectedVersion:1,saveAsDraft:true});expect(saved.status).toBe(200);
+ const b=(await getBroadcastById(s.db,'b'))!;expect(b.segment_conditions).toBe(original);expect(b.target_tag_id).toBeNull();
+ const copied=await gapCall(app,'/api/broadcasts','POST',{title:'複製',messageType:'text',messageContent:b.message_content,targetType:'segment',segmentConditions:JSON.parse(original!),lineAccountId:'a',saveAsDraft:true});expect([200,201]).toContain(copied.status);
+ const id=(await copied.json() as {data:{id:string}}).data.id;expect((await getBroadcastById(s.db,id))!.segment_conditions).toBe(original);
+ const changed=await gapCall(app,'/api/broadcasts/b','PUT',{targetType:'all',targetTagId:'tag',expectedVersion:b.lock_version??1,saveAsDraft:true});expect(changed.status).toBe(200);
+ const all=(await getBroadcastById(s.db,'b'))!;expect(all.segment_conditions).toBeNull();expect(all.target_tag_id).toBeNull();
+ const payload=s.raw.prepare("SELECT draft_payload_json FROM broadcasts WHERE id='b'").get() as {draft_payload_json:string};expect(JSON.parse(payload.draft_payload_json)).toMatchObject({targetType:'all',segmentConditions:null,targetTagId:null});s.raw.close();
+});
