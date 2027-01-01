@@ -387,7 +387,7 @@ async function startFromReservationPin(
       .map((entry) => ({ accountId, entry })));
   for (const { accountId, entry } of usedEntries) {
     const current = await db.prepare(
-      `SELECT id, line_account_id, var_key, value, fallback_value,
+      `SELECT id, line_account_id, var_key, type, value, fallback_value,
               valid_from, valid_until, expiry_behavior, version, status, archived_at
          FROM common_vars WHERE id = ?`,
     ).bind(entry.id).first<CommonVarRowForEvaluation & { line_account_id: string; archived_at: string | null }>();

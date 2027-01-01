@@ -24,18 +24,16 @@ import { CreatePage } from '@/components/templates';
 import Button from '@/components/shared/button'
 import DateField from '@/components/shared/date-field'
 import DateTimeField from '@/components/shared/date-time-field'
-import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
-import MusuboMark from '@/components/shared/musubo-mark'
 import { AffixedTextField, TextArea, TextField } from '@/components/shared/text-field'
 import Notice from '@/components/shared/notice'
 import Select from '@/components/shared/select'
 import FolderSelect, { folderById, folderCreator } from '@/components/shared/folder-select';
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
+import CommonVarInsertPreview from './insert-preview'
 import styles from './new.module.css'
 import { focusFieldById } from '@/lib/use-form-errors';
 import { Field } from '@/components/shared/form-controls';
 import { withPermissionFailure, describeApiFailure } from '@/components/shared/api-error-message';
-import { emptyValue } from '@/components/shared/empty-value';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
@@ -415,7 +413,6 @@ export default function NewCommonVarV8() {
     { label: '中身', value: !COMMON_VAR_VALUE_REQUIRED.has(type) || Boolean(value) }, { label: '代替値', value: expiryBehavior !== 'fallback' || Boolean(fallbackValue) },
   ]), onPress: () => { validateFields() } }
   const saveDisabled = saving || !canWrite
-  const previewName = name.trim() || '共通情報'
 
   const previewAccountName = !accountLoading && !accountError && selectedAccountId && selectedAccount?.id === selectedAccountId
     ? selectedAccount.displayName?.trim() || selectedAccount.name.trim() || 'アカウント名未取得'
@@ -423,11 +420,7 @@ export default function NewCommonVarV8() {
 
   const preview = (
     <>
-      <PreviewFirst preview={<><LinePreview caption="差し込んだ例" accountName={previewAccountName} note="差し込んだときの見え方です。名前と中身を入れると、ここが変わります。">
-        <LinePreviewMessage accountName={previewAccountName} avatar={<MusuboMark />} time="10:00">
-          {`いつもありがとうございます。\n${previewName}は ${value || emptyValue('unconfigured')} です。`}
-        </LinePreviewMessage>
-      </LinePreview></>}><Notice tone="warn" heading="秘密の値は入れないでください">
+      <PreviewFirst preview={<><CommonVarInsertPreview caption="差し込んだ例" accountName={previewAccountName} name={name} type={type} typeLabel={spec.label} value={value} /></>}><Notice tone="warn" heading="秘密の値は入れないでください">
         パスワード・APIキー・トークンなどは保存できません（入れると止めます）。配信文に誤って差し込まれるおそれがあります。外部連携の設定に登録してください。
       </Notice>
       </PreviewFirst>

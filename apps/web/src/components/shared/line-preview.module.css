@@ -282,6 +282,9 @@
 /* 行末の1〜3字だけが次の行へ落ちないよう、日本語は文節で折り、最後の数行の折り返しを整える（「は。」）。URL は .urlLine で1行。 */
 :root .bubbleBody, :root .bubbleBody .bubbleText, :root .outgoingBubble { text-wrap: pretty; word-break: auto-phrase; }
 :root .urlLine { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+/* 差し込みが置き換わった所は地の色だけを足す。字の大きさ・折り返しは本文のまま。まだ入れていない所は点線。 */
+:root .inserted { border-radius: var(--radius-mini); background: var(--color-accent-soft); color: inherit; box-shadow: 0 0 0 1px var(--color-accent-border); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+:root .insertBlank { padding: 0 var(--space-4); border: 1px dashed var(--color-ink-faint); border-radius: var(--radius-mini); color: var(--color-ink-secondary); white-space: nowrap; }
 
 /* 専用の受け口を使う画面だけ。トークの下で画像の高さを保つ。 */
 .richMenu { flex-shrink: 0; }
