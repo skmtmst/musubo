@@ -944,3 +944,7 @@
 :global([data-corner-guide='reserved']) .frame[data-height-mode='content']::after { content: ''; display: block; flex: none; block-size: var(--corner-guide-room); }
 :global([data-corner-guide]) .frame:has([data-shared-part='sticky-bar']) { --corner-guide-room: 24px; }
 :global([data-corner-guide]) .frame .frame.frame::after { content: none; }
+/* 一覧は、白い面とフォルダの列の側で余白を持つ。板の下に地の色の帯を作らない。 */
+:global(:root [data-corner-guide]) .frame[data-page-template='list']:has(> .listBody > .split > .main:not([data-content-surface='board']) :is([data-shared-part='list-table'], [data-list-state], [data-empty-list]))::after { content: none; }
+:global(:root [data-corner-guide]) .frame[data-page-template='list']:has(> .listBody > .split > .main:not([data-content-surface='board']) :is([data-shared-part='list-table'], [data-list-state], [data-empty-list])):not([data-height-mode='content']) > .listBody > .split > .main,
+:global(:root [data-corner-guide='reserved']) .frame[data-page-template='list']:has(> .listBody > .split > .main:not([data-content-surface='board']) :is([data-shared-part='list-table'], [data-list-state], [data-empty-list]))[data-height-mode='content'] > .listBody > .split > .main { padding-bottom: var(--corner-guide-room); }
