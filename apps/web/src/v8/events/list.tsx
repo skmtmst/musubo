@@ -427,7 +427,7 @@ export default function EventsListV8() {
         })] }}
         trailing={(
           <>
-            <SaveErrorField names={["sort"]}><Select aria-label="並び順" size="content" value={sort} options={[{ value: 'soon', label: '開催日順' }, { value: 'name', label: 'イベント名順' }]} onChange={(value) => setSort(value === 'name' ? 'name' : 'soon')} /></SaveErrorField>
+            <SaveErrorField names={["sort"]}><Select aria-label="並び順" size="content" value={sort} options={[{ value: 'soon', label: '開催日順' }, { value: 'name', label: '名前順' }]} onChange={(value) => setSort(value === 'name' ? 'name' : 'soon')} /></SaveErrorField>
             <div className={styles.perPageBox}>
               <SaveErrorField names={["perPage","per_page"]}><Select
                 aria-label="表示件数"
