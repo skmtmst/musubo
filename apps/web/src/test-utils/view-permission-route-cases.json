@@ -178,7 +178,7 @@
   {"route":"/restaurant-test/reservations","boundary":null,"expected":{"staff-none":false,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},
   {"route":"/restaurant-test/reservations/passes","boundary":null,"expected":{"staff-none":false,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},
   {"route":"/restaurant-test/reservations/waitlist","boundary":null,"expected":{"staff-none":false,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},
-  {"route":"/restaurant-test/stores/new","boundary":null,"expected":{"staff-none":false,"staff-view":false,"staff-edit":true,"viewer-staff":false,"viewer-owner":false,"owner":true,"admin":true}},
+  {"route":"/restaurant-test/stores/new","boundary":null,"expected":{"staff-none":true,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},
   {"route":"/restaurant-test/stores","boundary":null,"expected":{"staff-none":true,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},
   {"route":"/restaurant-test/tables","boundary":null,"expected":{"staff-none":false,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},
   {"route":"/restaurant-test/terms","boundary":null,"expected":{"staff-none":true,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},

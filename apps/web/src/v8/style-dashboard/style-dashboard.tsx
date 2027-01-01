@@ -68,6 +68,7 @@ import { ClosureDialog,ViewDrawer } from './settings-panels'
 import { StaffBoard } from './staff-board'
 import styles from './style-dashboard.module.css'
 import { TodayList } from './today-list'
+import { RegisterRestaurantStore } from './register-restaurant-store'
 import { useStyleDashboard } from './use-style-dashboard'
 import { withHonorific } from '@line-crm/shared'
 
@@ -233,7 +234,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
       ? <ReservationsPage key={`${accountId}/${store.store.id}`} embedded storeId={store.store.id} revision={boardRevision} />
       : store.settled === false || store.loading ? <ListState kind="loading" />
       : store.error ? <ListState kind="error" title="店舗情報を読み込めませんでした" onRetry={() => void store.reload()} />
-      : <ListState kind="empty" title="店舗がまだ登録されていません" description="店舗を登録すると、ここで予約を確認できます。" action={canManageRole(role) ? <Button href="/restaurant-test/stores/new">店舗を登録する</Button> : undefined} />
+      : <RegisterRestaurantStore key={accountId} accountId={accountId} role={role} onCreated={store.reload} />
   } else if (!today) {
     body = failed ? <ListState kind="error" title="ダッシュボードを読み込めませんでした" onRetry={() => void reload()} /> : <ListState kind="loading" loadingShape="cards" />
   } else if (tab === 'analytics') {

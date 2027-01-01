@@ -5,6 +5,10 @@ import { defaultTitleForPath, documentTitleForPath } from './page-title'
 import { manualScreenKeyForPath } from './manual-screen-key'
 
 describe('正規の画面への入口', () => {
+  it('店舗追加の旧指定を捨て通常のアカウント登録へ移す', () => {
+    expect(legacyRouteDestination('/restaurant-test/stores/new', '?account_id=old&step=5')).toBe('/accounts/new')
+    expect(canonicalNavigationHref('/restaurant-test/stores/new?store=old')).toBe('/accounts/new')
+  })
   it.each(['affiliates', 'offers', 'approvals', 'payment', 'points', 'report'])('成果の指定 %s と条件を運ぶ', tab => {
     const url = new URL(canonicalNavigationHref(`/conversions?tab=${tab}&q=春&pointId=cp-1#rows`), 'https://example.test')
     expect(url.pathname).toBe('/affiliates')

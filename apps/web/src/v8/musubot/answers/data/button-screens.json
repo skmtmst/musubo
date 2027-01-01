@@ -151,7 +151,6 @@
 "/restaurant-test/reservations":["v8-restaurant","v8-restaurant-reservations"],
 "/restaurant-test/reservations/passes":["v8-booking-passes"],
 "/restaurant-test/reservations/waitlist":["v8-restaurant"],
-"/restaurant-test/stores/new":["v8-restaurant"],
 "/restaurant-test/tables":["v8-restaurant"],
 "/restaurant-test/terms":["v8-restaurant"],
 "/rich-menus":["components-rich-menus","components-scenarios","v8-rich-menus"],

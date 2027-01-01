@@ -4,7 +4,7 @@
  * ★V8 飲食店向け 利用規約（Pencil ）。
  * 左に本文（今と同じ TERMS_DOCUMENT）、右に目次（幅260）。
  * 目次は条の数が多いので、絵の5行ぶんの高さで中だけ流す。
- * 店舗追加へ戻る導線は上の帯のパンくず（「店舗を追加」）に統一している。
+ * アカウント登録へ戻る導線は上の帯のパンくず（「アカウントを追加」）に統一している。
  */
 import { TERMS_DOCUMENT } from '@/content/terms/musubo-terms'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
@@ -19,7 +19,7 @@ function slashDate(value: string): string {
 
 export default function TermsV8() {
   usePageTitle('利用規約')
-  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: 'アカウント', href: '/hq' }, { label: '店舗を追加', href: '/restaurant-test/stores/new' }])
+  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: 'アカウント', href: '/hq' }, { label: 'アカウントを追加', href: '/accounts/new' }])
   return (
     <PageFrame kind="list" boardId="VdKOK">
       <PageHeading
