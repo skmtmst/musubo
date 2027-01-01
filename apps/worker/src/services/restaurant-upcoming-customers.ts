@@ -51,12 +51,11 @@ export async function readUpcomingPeople(db: D1Database, input: {
   storeId: string; from: string; to: string; search: string; searchPhone: boolean; limit: number; offset: number;
 }): Promise<{ people: UpcomingPerson[]; total: number; reservationTotal: number; truncated: boolean }> {
   // 開始日時は書き方が混ざるので、索引には前日からの日付だけを使い、境目は時刻として比べる。
-  const coarse = new Date(Date.parse(input.from) - 86_400_000).toISOString().slice(0, 10);
   const found = await db.prepare(`SELECT id, customer_name, customer_phone, line_uid FROM rt_reservations
-    WHERE store_id = ? AND starts_at >= ? AND julianday(starts_at) >= julianday(?) AND julianday(starts_at) < julianday(?)
+    WHERE store_id = ? AND starts_at >= date(?, '-1 day') AND julianday(starts_at) >= julianday(?) AND julianday(starts_at) < julianday(?)
       AND status NOT IN ('cancelled', 'no_show') AND hold_expires_at IS NULL AND departed_at IS NULL
     ORDER BY julianday(starts_at), id LIMIT ?`)
-    .bind(input.storeId, coarse, input.from, input.to, UPCOMING_RESERVATION_CAP + 1).all<Row>();
+    .bind(input.storeId, input.from, input.from, input.to, UPCOMING_RESERVATION_CAP + 1).all<Row>();
   const truncated = found.results.length > UPCOMING_RESERVATION_CAP;
   const rows = truncated ? found.results.slice(0, UPCOMING_RESERVATION_CAP) : found.results;
   let people = groupUpcomingPeople(rows);
