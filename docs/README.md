@@ -2557,3 +2557,4 @@
 - [LINE来店フォローのカードの追加履歴](release-log/unreleased/0000-kenta-followup-cards-0119.md) — 反映履歴、確認 2027-01-01。
 - [パスキーの本人確認の切り替わりの修正履歴](release-log/unreleased/0000-kenta-passkey-flash-0119.md) — 反映履歴、確認 2027-01-01。
 - [リッチメッセージと画像の枠の修正履歴](release-log/unreleased/0000-kenta-rich-one-card-0119.md) — 反映履歴、確認 2027-01-01。
+- [飲食店のダッシュボードと座席表の変更履歴](release-log/unreleased/0000-kenta-rest-dashboard-0119.md) — 反映履歴、確認 2027-01-01。

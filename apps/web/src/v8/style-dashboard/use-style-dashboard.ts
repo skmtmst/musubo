@@ -80,7 +80,9 @@ export function useStyleDashboard(style: IndustryStyle) {
     setPressedView((prev) => (prev && prev.fromParam !== rawViewParam ? null : prev))
   }, [rawViewParam])
   const sessionView = selectedViews.get(sessionViewKey) ?? null
-  const rememberedView =
+  // 飲食店は開くたびに初期の「盤（時間×卓）」から始める。ほかの業種は端末に覚えた表示で開く。
+  const remembersView = style !== 'restaurant'
+  const rememberedView = !remembersView ? null :
     (sessionView && STYLE_CONFIG[style].views.some((v) => v.value === sessionView) ? sessionView : null) ??
     readRememberedDashboardView(viewKey, style)
   const view: DashboardView =
@@ -166,14 +168,14 @@ export function useStyleDashboard(style: IndustryStyle) {
   }, [params, pathname, router])
 
   const selectView = useCallback((next: DashboardView) => {
-    setSelectedViews((prev) => {
+    if (remembersView) setSelectedViews((prev) => {
       if (prev.get(sessionViewKey) === next) return prev
       const copy = new Map(prev)
       copy.set(sessionViewKey, next)
       return copy
     })
     setPressedView({ key: sessionViewKey, fromParam: rawViewParam, view: next })
-    if (viewKey && typeof window !== 'undefined') {
+    if (remembersView && viewKey && typeof window !== 'undefined') {
       try {
         window.localStorage.setItem(viewKey, next)
       } catch {
@@ -181,7 +183,7 @@ export function useStyleDashboard(style: IndustryStyle) {
       }
     }
     setParam({ view: next === cfg.defaultView ? null : next })
-  }, [sessionViewKey, viewKey, rawViewParam, setParam, cfg.defaultView])
+  }, [remembersView, sessionViewKey, viewKey, rawViewParam, setParam, cfg.defaultView])
 
   const staffId = staff === 'all' ? undefined : staff
   const compareParam = compare as 'previous' | 'last_year' | 'last_week'

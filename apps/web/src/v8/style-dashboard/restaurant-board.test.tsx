@@ -339,25 +339,49 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
     expect(localStorage.getItem(key)).toBeNull()
   })
 
-  it('一覧を選ぶと URL に ?view=list を付けて端末に覚え、初期の盤に戻すと URL から表示の指定を外す', async () => {
+  it('一覧を選ぶと URL に ?view=list を付け、初期の盤に戻すと外す。どちらも端末には覚えない', async () => {
     const key = dashboardViewStorageKey(state.account, 'restaurant')
     render(<StyleDashboard style="restaurant" />)
     const viewSwitch = await screen.findByRole('group', { name: '表示' })
 
     fireEvent.click(within(viewSwitch).getByRole('button', { name: '一覧' }))
     expect(state.replace).toHaveBeenLastCalledWith('/restaurant-test/dashboard?view=list', { scroll: false })
-    expect(localStorage.getItem(key)).toBe('list')
-    await waitFor(() => {
-      expect(document.querySelector('[data-reservation-board]')).toBeNull()
-    })
+    await waitFor(() => expect(document.querySelector('[data-reservation-board]')).toBeNull())
     expect(within(viewSwitch).getByRole('button', { name: '一覧' }).getAttribute('aria-pressed')).toBe('true')
 
     fireEvent.click(within(viewSwitch).getByRole('button', { name: '盤（時間×卓）' }))
     expect(state.replace).toHaveBeenLastCalledWith('/restaurant-test/dashboard', { scroll: false })
-    expect(localStorage.getItem(key)).toBe('board')
-    await waitFor(() => {
-      expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
+    await waitFor(() => expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull())
+    expect(localStorage.getItem(key)).toBeNull()
+  })
+
+  it.each(['floor', 'list', 'calendar'])('端末に前の表示「%s」が残っていても、URL に指定が無ければ盤で開く', async (stored) => {
+    localStorage.setItem(dashboardViewStorageKey(state.account, 'restaurant'), stored)
+    render(<StyleDashboard style="restaurant" />)
+    const viewSwitch = await screen.findByRole('group', { name: '表示' })
+    expect(within(viewSwitch).getByRole('button', { name: '盤（時間×卓）' }).getAttribute('aria-pressed')).toBe('true')
+    await waitFor(() => expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull())
+  })
+
+  it('座席表を見たあと URL の指定が外れたら、選んだ表示を引きずらず盤へ戻る', async () => {
+    let rerenderHarness: (() => void) | null = null
+    state.replace.mockImplementation((href: string) => {
+      const queryIndex = href.indexOf('?')
+      state.search = queryIndex >= 0 ? href.slice(queryIndex + 1) : ''
+      rerenderHarness?.()
     })
+    function NavigationHarness() {
+      const [, setRevision] = React.useState(0)
+      rerenderHarness = () => setRevision((n) => n + 1)
+      return <StyleDashboard style="restaurant" />
+    }
+    render(<NavigationHarness />)
+    const pressed = (name: string) => within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name }).getAttribute('aria-pressed')
+    fireEvent.click(within(await screen.findByRole('group', { name: '表示' })).getByRole('button', { name: '座席表' }))
+    await waitFor(() => expect(pressed('座席表')).toBe('true'))
+    expect(state.search).toBe('view=floor')
+    React.act(() => { state.search = ''; rerenderHarness?.() })
+    await waitFor(() => expect(pressed('盤（時間×卓）')).toBe('true'))
   })
 
   it('URL の ?view=list は端末に覚えた盤より優先し、ほかの表示の指定（?view=board）も覚えた一覧より優先する', async () => {
@@ -380,106 +404,20 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
     })
   })
 
-  it('自分で「一覧」を選んだ端末では一覧のまま開き、「盤（時間×卓）」に切り替えると予約台帳の共通盤を描き、選んだ表示を端末に覚えて復元する', async () => {
-    // 初期の盤より、端末に覚えた表示（自分で選んだ一覧）を優先する。
-    localStorage.setItem(dashboardViewStorageKey(state.account, 'restaurant'), 'list')
-    const first = render(<StyleDashboard style="restaurant" />)
-
-    const viewSwitch = await screen.findByRole('group', { name: '表示' })
-    expect(within(viewSwitch).getByRole('button', { name: '一覧' }).getAttribute('aria-pressed')).toBe('true')
-    expect(document.querySelector('[data-reservation-board]')).toBeNull()
-
-    fireEvent.click(within(viewSwitch).getByRole('button', { name: '盤（時間×卓）' }))
-
-    await waitFor(() => {
-      expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
-    })
-    // 盤の道具は読み込み中から出るので、読み始めるのを待って確かめる。
-    await waitFor(() => expect(restaurantCalls.reservationsDay).toHaveBeenCalledWith(state.account, store.id, todayDate))
-    expect(screen.queryByRole('group', { name: '予約の軸' })).toBeNull()
-    expect(await screen.findByRole('button', { name: /山田 太郎 2名 18:00/ })).toBeTruthy()
-    expect(localStorage.getItem(dashboardViewStorageKey(state.account, 'restaurant'))).toBe('board')
-
+  it('ほかの業種は、選んだ表示を端末に覚えて次もその表示で開く', async () => {
+    const key = dashboardViewStorageKey(state.account, 'salon')
+    const first = render(<StyleDashboard style="salon" />)
+    fireEvent.click(within(await screen.findByRole('group', { name: '表示' })).getByRole('button', { name: '一覧' }))
+    expect(localStorage.getItem(key)).toBe('list')
     first.unmount()
-
-    const second = render(<StyleDashboard style="restaurant" />)
-    await waitFor(() => {
-      expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
-    })
-
-    const secondSwitch = screen.getByRole('group', { name: '表示' })
-    fireEvent.click(within(secondSwitch).getByRole('button', { name: '一覧' }))
-
-    await waitFor(() => {
-      expect(document.querySelector('[data-reservation-board]')).toBeNull()
-    })
-    expect(localStorage.getItem(dashboardViewStorageKey(state.account, 'restaurant'))).toBe('list')
-    second.unmount()
+    render(<StyleDashboard style="salon" />)
+    expect(within(await screen.findByRole('group', { name: '表示' })).getByRole('button', { name: '一覧' }).getAttribute('aria-pressed')).toBe('true')
   })
 
-  it.each([
-    { stored: 'list' as const, initialSearch: 'view=list' },
-    { stored: 'floor' as const, initialSearch: 'view=list' },
-    { stored: 'list' as const, initialSearch: 'view=floor' },
-    { stored: 'floor' as const, initialSearch: 'view=floor' },
-    { stored: 'list' as const, initialSearch: '' },
-    { stored: 'floor' as const, initialSearch: '' },
-  ])(
-    '端末の記憶が $stored・初期 URL が「$initialSearch」のとき、「盤（時間×卓）」を選んで URL から view が消えて再描画されても古い記憶へ巻き戻らない',
-    async ({ stored, initialSearch }) => {
-      const key = dashboardViewStorageKey(state.account, 'restaurant')
-      localStorage.setItem(key, stored)
-      state.search = initialSearch
-
-      let syncSearch: (() => void) | null = null
-      state.replace.mockImplementation((href: string) => {
-        const queryIndex = href.indexOf('?')
-        state.search = queryIndex >= 0 ? href.slice(queryIndex + 1) : ''
-        syncSearch?.()
-      })
-
-      function NavigationHarness() {
-        const [, setRevision] = React.useState(0)
-        syncSearch = () => setRevision((n) => n + 1)
-        return <StyleDashboard style="restaurant" />
-      }
-
-      render(<NavigationHarness />)
-      const viewSwitch = await screen.findByRole('group', { name: '表示' })
-      const initialView = initialSearch === 'view=floor' || (!initialSearch && stored === 'floor') ? '座席表' : '一覧'
-      expect(within(viewSwitch).getByRole('button', { name: initialView }).getAttribute('aria-pressed')).toBe('true')
-
-      fireEvent.click(within(viewSwitch).getByRole('button', { name: '盤（時間×卓）' }))
-
-      expect(state.replace).toHaveBeenLastCalledWith('/restaurant-test/dashboard', { scroll: false })
-      expect(state.search).toBe('')
-      expect(localStorage.getItem(key)).toBe('board')
-      await waitFor(() => {
-        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×卓）' }).getAttribute('aria-pressed')).toBe('true')
-        expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
-      })
-
-      if (!initialSearch) {
-        // URL 指定なしから盤にしたあと、URL 経由で別表示を開いて再度 view 指定なしへ戻っても古い記憶へ巻き戻らない
-        state.search = 'view=floor'
-        syncSearch?.()
-        await waitFor(() => {
-          expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '座席表' }).getAttribute('aria-pressed')).toBe('true')
-        })
-        state.search = ''
-        syncSearch?.()
-        await waitFor(() => {
-          expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×卓）' }).getAttribute('aria-pressed')).toBe('true')
-          expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
-        })
-      }
-    },
-  )
-
-  it('端末への保存が失敗しても画面内の表示選択は巻き戻らず、アカウントを切り替えたときは別アカウントの記憶と分離される', async () => {
-    const acc1Key = dashboardViewStorageKey('acc-1', 'restaurant')
-    const acc2Key = dashboardViewStorageKey('acc-2', 'restaurant')
-    localStorage.setItem(acc1Key, 'floor')
+  it('ほかの業種では、端末への保存が失敗しても画面内の表示選択は巻き戻らず、アカウントを切り替えたときは別アカウントの記憶と分離される', async () => {
+    const acc1Key = dashboardViewStorageKey('acc-1', 'salon')
+    const acc2Key = dashboardViewStorageKey('acc-2', 'salon')
+    localStorage.setItem(acc1Key, 'calendar')
     localStorage.setItem(acc2Key, 'list')
     state.account = 'acc-1'
     state.search = 'view=list'
@@ -498,7 +436,7 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
     function NavigationHarness() {
       const [, setRevision] = React.useState(0)
       rerenderHarness = () => setRevision((n) => n + 1)
-      return <StyleDashboard style="restaurant" />
+      return <StyleDashboard style="salon" />
     }
 
     try {
@@ -506,13 +444,12 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
       const viewSwitch = await screen.findByRole('group', { name: '表示' })
       expect(within(viewSwitch).getByRole('button', { name: '一覧' }).getAttribute('aria-pressed')).toBe('true')
 
-      fireEvent.click(within(viewSwitch).getByRole('button', { name: '盤（時間×卓）' }))
+      fireEvent.click(within(viewSwitch).getByRole('button', { name: '盤（時間×担当）' }))
 
       expect(state.search).toBe('')
-      expect(localStorage.getItem(acc1Key)).toBe('floor')
+      expect(localStorage.getItem(acc1Key)).toBe('calendar')
       await waitFor(() => {
-        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×卓）' }).getAttribute('aria-pressed')).toBe('true')
-        expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
+        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×担当）' }).getAttribute('aria-pressed')).toBe('true')
       })
 
       // 別アカウント（acc-2）へ切り替えると、acc-1 の画面内選択を引き継がず acc-2 の記憶（一覧）を出す
@@ -520,7 +457,6 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
       rerenderHarness?.()
       await waitFor(() => {
         expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '一覧' }).getAttribute('aria-pressed')).toBe('true')
-        expect(document.querySelector('[data-reservation-board]')).toBeNull()
       })
 
       // URL に view が無い初期状態から保存失敗中に切り替えたあと、別の URL 条件が変わっても巻き戻らない
@@ -529,11 +465,11 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
       await waitFor(() => {
         expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '一覧' }).getAttribute('aria-pressed')).toBe('true')
       })
-      fireEvent.click(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×卓）' }))
+      fireEvent.click(within(await screen.findByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×担当）' }))
       state.search = 'range=week'
       rerenderHarness?.()
       await waitFor(() => {
-        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×卓）' }).getAttribute('aria-pressed')).toBe('true')
+        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×担当）' }).getAttribute('aria-pressed')).toBe('true')
       })
 
       // 元のアカウント（acc-1）へ戻すと、この画面内で選んだ盤を維持する
@@ -541,21 +477,19 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
       state.account = 'acc-1'
       rerenderHarness?.()
       await waitFor(() => {
-        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×卓）' }).getAttribute('aria-pressed')).toBe('true')
-        expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
+        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×担当）' }).getAttribute('aria-pressed')).toBe('true')
       })
 
-      // acc-1 で座席表を選んだあと、記憶が空の acc-3 へ切り替えても acc-1 の選択が漏れない
-      fireEvent.click(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '座席表' }))
+      // acc-1 でカレンダーを選んだあと、記憶が空の acc-3 へ切り替えても acc-1 の選択が漏れない
+      fireEvent.click(within(await screen.findByRole('group', { name: '表示' })).getByRole('button', { name: 'カレンダー' }))
       await waitFor(() => {
-        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '座席表' }).getAttribute('aria-pressed')).toBe('true')
+        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: 'カレンダー' }).getAttribute('aria-pressed')).toBe('true')
       })
       state.search = ''
       state.account = 'acc-3'
       rerenderHarness?.()
       await waitFor(() => {
-        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×卓）' }).getAttribute('aria-pressed')).toBe('true')
-        expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
+        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×担当）' }).getAttribute('aria-pressed')).toBe('true')
       })
     } finally {
       setItemSpy.mockRestore()
