@@ -115,9 +115,11 @@ it('候補とアカウントは2人の名前を別々に区切り、全文も確
     left: { label: '見本 花子', lineAccountName: '見本 渋谷店' }, right: { label: '見本 はなこ', lineAccountName: '見本 新宿店' }, evidenceSummary: [], detectedAt: '2026-10-26T00:00:00Z', reviewedAt: null,
   }] as unknown as typeof actions.candidates
   render(<DuplicatesList />)
-  const pair = screen.getByRole('link', { name: /見本 花子.*見本 はなこ/ })
+  const pair = screen.getByRole('link', { name: '見本 花子 ↔ 見本 はなこ' })
   expect(within(pair).getByText('見本 花子', { exact: true })).not.toBe(within(pair).getByText('見本 はなこ', { exact: true }))
   expect(pair.getAttribute('title')).toBe('見本 花子 ↔ 見本 はなこ')
+  const accountCell = screen.getByRole('cell', { name: '見本 渋谷店 ／ 見本 新宿店' })
+  expect(accountCell.getAttribute('aria-label')).toBe('見本 渋谷店 ／ 見本 新宿店')
   const accounts = screen.getByTitle('見本 渋谷店 ／ 見本 新宿店')
   expect(within(accounts).getByText('見本 渋谷店', { exact: true })).not.toBe(within(accounts).getByText('見本 新宿店', { exact: true }))
 })
