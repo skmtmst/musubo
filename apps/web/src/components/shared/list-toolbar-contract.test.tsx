@@ -268,12 +268,11 @@ it('ほかの操作のメニューは、並び順・件数の右に置いて操�
   expect(run).toHaveBeenCalledOnce()
 })
 
-it('ListPage の narrow-heading は狭幅用の見出し操作を持ち、道具にフォルダを残す', () => {
+it('フォルダのある一覧は、狭い板で「作る」をフォルダの選ぶ欄と同じ段に置き、見出しには出さない', () => {
   const create = vi.fn()
   const { container } = render(
     <ListPage
       title="テンプレート"
-      createPlacement="narrow-heading"
       folders={<nav>左のフォルダ</nav>}
       folderNav={{
         rows: [{ id: 'all', label: 'すべて' }, { id: 'faq', label: 'お問い合わせ' }],
@@ -288,10 +287,9 @@ it('ListPage の narrow-heading は狭幅用の見出し操作を持ち、道具
   )
   expect(container.querySelector('[data-list-toolbar][data-toolbar-single-row]')).not.toBeNull()
   const heading = container.querySelector('[data-template-region="heading"]')!
-  expect(heading.textContent).toContain('メッセージを作る')
-  expect(heading.querySelector('[data-narrow-heading-create]')).not.toBeNull()
+  expect(heading.textContent).not.toContain('メッセージを作る')
   const toolbar = container.querySelector('[data-template-region="toolbar"]')!
-  expect(toolbar.textContent).not.toContain('メッセージを作る')
+  expect(toolbar.textContent).toContain('メッセージを作る')
   expect(toolbar.textContent).toContain('フォルダ：すべて')
   fireEvent.click(screen.getByRole('button', { name: 'メッセージを作る' }))
   expect(create).toHaveBeenCalledOnce()

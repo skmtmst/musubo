@@ -1345,7 +1345,7 @@ export default function ScenariosListV8() {
   }
 
   return (
-    <SaveErrorScope errors={saveErrors}><ListPage createPlacement="narrow-heading"
+    <SaveErrorScope errors={saveErrors}><ListPage
       heightMode="content"
       toolbarSpacing={narrow ? undefined : 'section'}
       noticeSpacing="section"
