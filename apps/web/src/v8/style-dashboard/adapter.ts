@@ -437,14 +437,19 @@ const cell = (m?: StyleMetric | number | null) => {
   return v.value === null ? { text: '—', note: !isRate(m) ? undefined : m.status === 'insufficient_sample' ? '出せない' : m.status === 'unconfigured' ? '未設定' : undefined } : { text: v.valueText ?? `${v.value}${v.unit === '%' ? '%' : ''}` }
 }
 
-/** いまは無いコースは名前を出せず見分けられないので、1行に足し合わせる。無断率は割る前の件数どうしを足して出し直す。 */
+/**
+ * いまは無いコースは名前を出せず見分けられないので、1行に足し合わせる。無断率は割る前の件数どうしを足して出し直す。
+ * 店の最低件数は画面に届かないので、件数不足で伏せた行が1つでもあれば、まとめた率も伏せる。
+ */
 function mergeUnnamedMenus(menus: Menu[], isUnnamed: (menuId: string) => boolean): Menu[] {
   const unnamed = menus.filter((menu) => isUnnamed(menu.menuId))
   if (unnamed.length < 2) return menus
   const sum = (key: 'bookings' | 'visits' | 'cancellations') => unnamed.reduce((total, menu) => total + menu[key], 0)
   const rates = unnamed.map((menu) => menu.noShowRate)
   const numerator = rates.reduce((total, rate) => total + (rate?.numerator ?? NaN), 0), denominator = rates.reduce((total, rate) => total + (rate?.denominator ?? NaN), 0)
-  const noShowRate = rates[0] && denominator > 0 && Number.isFinite(numerator) ? { ...rates[0], numerator, denominator, value: numerator / denominator, status: 'available' as const } : undefined
+  const hidden = rates.find((rate) => rate && rate.status !== 'available')
+  const noShowRate = hidden ? { ...hidden, value: null, numerator, denominator }
+    : rates[0] && denominator > 0 && Number.isFinite(numerator) ? { ...rates[0], numerator, denominator, value: numerator / denominator } : undefined
   const merged: Menu = { ...unnamed[0], bookings: sum('bookings'), visits: sum('visits'), cancellations: sum('cancellations'), noShowRate }
   return menus.flatMap((menu) => menu === unnamed[0] ? [merged] : unnamed.includes(menu) ? [] : [menu])
 }

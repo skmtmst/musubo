@@ -149,6 +149,15 @@ describe('コースごとの予約の名前（12/21 健太の点検 7 番）', (
     s.analytics.menus = menus.map((menu) => menu.menuId === 'gone-2' ? { ...menu, noShowRate: undefined } : menu)
     expect(toAnalytics('restaurant', s, 'reservations', { course: '夕食コース' }).table!.rows[0].cells.map((c) => c.text)).toEqual(['10', '7', '3', '—'])
   })
+  it('件数不足で伏せた行が1つでもあれば、まとめた行の無断率も伏せ、件数は足す', () => {
+    const s = snapshot()
+    const row = (menuId: string, bookings: number, hidden: boolean) => ({ menuId, bookings, visits: bookings, cancellations: 0, noShowRate: { value: hidden ? null : 1 / bookings, numerator: 1, denominator: bookings, status: hidden ? 'insufficient_sample' as const : 'available' as const, unit: '割合', formula: '無断 / 予約' } })
+    const cells = (...menus: ReturnType<typeof row>[]) => { s.analytics.menus = menus; return toAnalytics('restaurant', s, 'reservations', {}).table!.rows.map((r) => r.cells.map((c) => c.text)) }
+    expect(cells(row('gone-1', 2, true), row('gone-2', 2, true))).toEqual([['4', '4', '0', '—']])
+    expect(cells(row('gone-1', 8, false), row('gone-2', 2, true))).toEqual([['10', '10', '0', '—']])
+    expect(cells(row('gone-1', 2, true), row('gone-2', 8, false))).toEqual([['10', '10', '0', '—']])
+    expect(cells(row('gone-1', 12, false), row('gone-2', 8, false))).toEqual([['20', '20', '0', '10%']])
+  })
   it('飲食店の分析は中身のある切り口だけを出す（12/21 健太の点検 1 番）', () => {
     expect(toAnalytics('restaurant', snapshot(), 'reservations', {}).tabs.map((tab) => tab.id)).toEqual(['reservations', 'payments', 'checkout'])
   })
