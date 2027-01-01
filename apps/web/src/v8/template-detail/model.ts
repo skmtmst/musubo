@@ -94,13 +94,27 @@ function enrollmentStatusText(status: string): string {
   return '状態を確認できません'
 }
 
+/** 差し込みを探す文字。カード型（JSON）は中の文字だけを見る。波かっこは形の記号なので、差し込みと間違えない。 */
+function visibleTexts(content: string): string[] {
+  if (!/^\s*[[{]/.test(content)) return [content]
+  let parsed: unknown
+  try { parsed = JSON.parse(content) } catch { return [content] }
+  const texts: string[] = []
+  const walk = (value: unknown) => {
+    if (typeof value === 'string') texts.push(value)
+    else if (value && typeof value === 'object') Object.values(value).forEach(walk)
+  }
+  walk(parsed)
+  return texts
+}
+
 /**
  * 本文の差し込みを拾う（同じ物は1つ）。保存の形 {{name}} は札と同じ名前（「名前」）にし、
  * 古い {名前} の書き方はそのまま名前として拾う。
  */
 export function insertionNames(content: string): string[] {
   const found = new Set<string>()
-  for (const match of content.matchAll(/\{\{[^{}\n]*\}\}|\{([^{}]+)\}/g)) {
+  for (const match of visibleTexts(content).join('\n').matchAll(/\{\{[^{}\n]*\}\}|\{([^{}]+)\}/g)) {
     const name = match[0].startsWith('{{') ? resolveDefaultToken(match[0])?.label : match[1]?.trim()
     if (name) found.add(name)
   }

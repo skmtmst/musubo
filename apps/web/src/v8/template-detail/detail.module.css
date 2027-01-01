@@ -52,6 +52,8 @@
 .aboutRow { display: flex; align-items: center; gap: var(--tpl-eds-about-row-gap); padding: var(--tpl-eds-about-row-pad); box-shadow: var(--shadow-row-line); }
 .aboutRow > dt { flex: 1 1 auto; color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-eds-note-lh); white-space: nowrap; }
 .aboutRow > dd { min-width: 0; margin: 0; overflow: hidden; color: var(--color-ink); font-size: var(--text-caption); font-weight: 600; line-height: var(--tpl-eds-note-lh); text-overflow: ellipsis; white-space: nowrap; }
+/* 読み直す操作がある時は、切らずに次の行へ送って必ず押せるようにする。 */
+.aboutRow > dd[data-wrap] { overflow: visible; text-align: right; white-space: normal; }
 .flexError { padding: var(--tpl-eds-body-pad); border-radius: var(--radius-control); background: var(--color-surface-pearl); }
 .flexErrorTitle { margin: 0; color: var(--color-danger); font-size: var(--text-caption); font-weight: 600; }
 .flexErrorNote { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); }
