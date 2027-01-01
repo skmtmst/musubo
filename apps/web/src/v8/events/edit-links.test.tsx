@@ -31,7 +31,7 @@ it('イベント編集の関連画面リンクは記号を含むイベントID�
   const reviewLink = await screen.findByRole('link', { name: '変更の影響を確認' })
   expect(reviewLink.getAttribute('href')).toBe(`/events/change-review?id=${encoded}`)
 
-  fireEvent.click(screen.getByRole('button', { name: 'その他の操作' }))
+  fireEvent.click(screen.getByRole('button', { name: 'イベントのその他の操作' }))
   const previewItem = await screen.findByRole('menuitem', { name: 'お客様表示を確認' })
   expect(previewItem.getAttribute('href') ?? '').toContain(`id=${encoded}`)
   const bookingsItem = screen.getByRole('menuitem', { name: '申込の一覧を見る' })
