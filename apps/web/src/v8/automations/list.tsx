@@ -527,7 +527,7 @@ export default function AutomationListV8() {
   const wideToolbar = (
     <>
 
-      <ListToolbar
+      <ListToolbar singleRow
         search={{ placeholder: 'ルール名・きっかけで探す', label: 'ルールを検索', width: 240, value: search, onChange: setSearch }}
         favoriteFilters={{ groups: [filterChips, savedBox] }}
         trailing={<><SaveErrorField names={["sort"]}><ListToolbarSort aria-label="並び順" width={170} value={sort} onChange={(value) => {

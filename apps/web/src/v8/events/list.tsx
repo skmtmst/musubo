@@ -411,7 +411,7 @@ export default function EventsListV8() {
   const toolbar = (
     <>
 
-      <ListToolbar
+      <ListToolbar singleRow
         search={{
           placeholder: 'イベント名で探す',
           label: 'イベント名で探す',
