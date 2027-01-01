@@ -187,6 +187,7 @@
 {"label":"〇を外す","screens":["/staff","/staff/edit"]},
 {"label":"ご利用にする","screens":["/","/accounts/new","/restaurant-test/dashboard"]},
 {"label":"お部屋・施設を移す","screens":["/","/accounts/new","/restaurant-test/dashboard"]},
+{"label":"友だち追加URL「〇」の最初のメッセージ","screens":["/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/templates/edit"]},
 {"label":"もう一度読み込む","screens":["/visit-stamps"]},
 {"label":"QR を出す","screens":["/visit-stamps"]},
 {"label":"1個へらす","screens":["/visit-stamps"]},
