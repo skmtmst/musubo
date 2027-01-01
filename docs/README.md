@@ -2556,6 +2556,7 @@
 - [統括の共有メール・タグ・差し込みの変更履歴](release-log/unreleased/0000-kenta-hq-three-0119.md) — 反映履歴、確認 2027-01-01。
 - [LINE来店フォローのカードの追加履歴](release-log/unreleased/0000-kenta-followup-cards-0119.md) — 反映履歴、確認 2027-01-01。
 - [パスキーの本人確認の切り替わりの修正履歴](release-log/unreleased/0000-kenta-passkey-flash-0119.md) — 反映履歴、確認 2027-01-01。
+- [友だちの詳細の来店スタンプの追加履歴](release-log/unreleased/0000-kenta-friend-stamps-0119.md) — 反映履歴、確認 2027-01-01。
 - [リッチメッセージと画像の枠の修正履歴](release-log/unreleased/0000-kenta-rich-one-card-0119.md) — 反映履歴、確認 2027-01-01。
 - [飲食店のダッシュボードと座席表の変更履歴](release-log/unreleased/0000-kenta-rest-dashboard-0119.md) — 反映履歴、確認 2027-01-01。
 - [送信方法ごとの差し込みの修正履歴](release-log/unreleased/0000-kenta-insert-surfaces-0119.md) — 反映履歴、確認 2027-01-01。

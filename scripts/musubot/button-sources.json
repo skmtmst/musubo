@@ -671,6 +671,7 @@
     "v8/friend-detail/reminders-tab.tsx",
     "v8/friend-detail/rich-menu-tab.tsx",
     "v8/friend-detail/scenario-tab.tsx",
+    "v8/friend-detail/stamps-tab.tsx",
     "v8/friend-detail/timeline.ts"
   ],
   "v8-friends": [
