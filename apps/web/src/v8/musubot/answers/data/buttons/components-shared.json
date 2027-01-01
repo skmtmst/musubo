@@ -180,11 +180,12 @@
 {"id":"be544540793","revision":"723be169","label":"〇（テンプレートの種類の名前）","place":"テンプレートを作る窓","what":"押した種類のテンプレートを作る画面を開きます。","after":"作成画面へ移ります。まだ何も作られません。"}
 ]},
 {"screens":["/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/templates/detail"],"buttons":[
-{"id":"b853660b590","revision":"b11fc2fa","label":"開いて差し替える","place":"テンプレートを使っている所の一覧（消せない時の窓）","what":"このテンプレートを使っている画面を開きます。","after":"別のタブで開きます。そこで別の物に差し替えて保存してください。"}
+{"id":"b853660b590","revision":"b11fc2fa","label":"開いて差し替える","place":"テンプレートを使っている所の一覧（消せない時の窓）","what":"このテンプレートを使っている画面を開きます。","after":"別のタブで開きます。そこで別の物に差し替えて保存してください。"},
+{"id":"bdc7fb3ec37","revision":"da3bf543","label":"キャンセル・編集を続ける","place":"共通の確認や編集の窓","what":"今の操作をやめて、編集していた画面へ戻ります。","after":"保存していない入力がある窓では、閉じる前に確認します。"}
 ]},
 {"screens":"*","buttons":[
 {"id":"b671783cbe2","revision":"5fac46f2","label":"閉じる","place":"いろいろな窓の右上","what":"開いている窓を閉じて、元の画面に戻ります。","after":"入れた内容がある時は、消してよいか先に確かめる窓が多いです。"},
-{"id":"b8edf7849a2","revision":"49ebe74d","label":"破棄する","place":"各画面の窓（入力を破棄しますか？）","what":"保存していない入力を捨てて、閉じます。","after":"すぐに閉じ、入力は消えます。続けたい時は「編集を続ける」を押します。","undo":"戻せない","warning":"保存していない入力は消えて、元に戻せません。"},
+{"id":"b037a716108","revision":"08d7dd8d","label":"保存せずに閉じる","place":"保存していない変更を確かめる窓の左の灰色の操作","what":"保存していない入力を消して、窓や右の欄を閉じます。","after":"保存済みの内容は変わりません。","undo":"戻せない","warning":"入力を残したいときは、右の緑の「編集を続ける」を押します。"},
 {"id":"be39e65fe17","revision":"49ebe74d","label":"編集を続ける","place":"入力を破棄してよいか確かめる窓","what":"入力を捨てずに、元の窓に戻ります。","after":"入れた内容はそのまま残り、続きを書けます。"}
 ]},
 {"screens":["/ec-commerce/identity-candidates","/friends","/friends/identity-candidates","/users"],"buttons":[
@@ -202,7 +203,7 @@
 ]},
 {"screens":["/","/accounts/new","/affiliates","/analytics","/auto-replies","/booking/bookings","/booking/menus","/booking/menus/new","/booking/menus/staff","/broadcasts","/broadcasts/new","/chats","/coupons","/coupons/edit","/ec-commerce","/ec-commerce/identity-candidates","/friends/detail","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/store-comparison","/hq/templates","/nen-campaigns","/nen-campaigns/columns/new","/nen-campaigns/edit","/nen-members","/nen/health","/restaurant-test/dashboard","/restaurant-test/google","/restaurant-test/reservations","/settings/google-hours","/settings/sns","/templates/carousel","/templates/edit","/templates/questions/new"],"buttons":[
 {"id":"b2ad8e8db34","revision":"4da10d6c","label":"閉じる","place":"画面の右から出る欄の右上","what":"右から出ている欄を閉じて、元の画面に戻ります。","after":"入れた内容がある時は、消してよいか先に確かめる欄が多いです。"},
-{"id":"b102ebe1ce4","revision":"f7a87831","label":"破棄する","place":"右から出る詳細の欄（入力を破棄しますか？）","what":"保存していない入力を捨てて、閉じます。","after":"すぐに閉じ、入力は消えます。続けたい時は「編集を続ける」を押します。","undo":"戻せない","warning":"保存していない入力は消えて、元に戻せません。"},
+{"id":"b1c729662d6","revision":"b3662050","label":"保存せずに閉じる","place":"保存していない変更を確かめる窓の左の灰色の操作","what":"保存していない入力を消して、窓や右の欄を閉じます。","after":"保存済みの内容は変わりません。","undo":"戻せない","warning":"入力を残したいときは、右の緑の「編集を続ける」を押します。"},
 {"id":"bdb5131b812","revision":"f7a87831","label":"編集を続ける","place":"入力を破棄してよいか確かめる窓","what":"入力を捨てずに、元の欄に戻ります。","after":"入れた内容はそのまま残り、続きを書けます。"}
 ]},
 {"screens":["/hq/members","/staff/new"],"buttons":[
@@ -518,7 +519,7 @@
 {"screens":["/restaurant-test/tables"],"buttons":[
 {"id":"ba60b5c92c7","revision":"6c20a798","label":"最新の座席図を読み込む","place":"座席・卓管理の座席の図（卓の情報がほかで変わった時）","what":"いちばん新しい座席の図を読み込みます。","after":"まだ保存していない配置は消えるため、先に確認が出ます。"},
 {"id":"b181ee5e7ab","revision":"4c35acc9","label":"もう一度読み込む","place":"飲食店の卓の設定（座席図のエラーの帯）","what":"座席図を最新の内容で読み込み直します。","after":"保存していない配置の変更があると、先に確かめる窓が出ます。"},
-{"id":"b7fbf48ba11","revision":"821f46d2","label":"〇（階・エリアの名前）","place":"座席・卓管理の座席の図の上","what":"押した階やエリアの図に切り替えます。","after":"保存していない配置がある時は確認が出ます。"},
+{"id":"b78ee8c4e52","revision":"d4d32ee6","label":"（階・エリアの名前）","place":"座席図の上の階・エリアの一覧","what":"選んだ階やエリアの座席図へ切り替えます。","after":"変更が未保存なら確認し、編集を続けると切り替えません。"},
 {"id":"bed8b6d7219","revision":"789bb874","label":"⇅並び替え","place":"飲食店の卓の設定（階・エリアのタブの右）","what":"階・エリアのタブの並びを変える「タブの並び替え」の窓を開きます。","after":"保存していない配置の変更があると、先に確かめる窓が出ます。"},
 {"id":"bc818a243af","revision":"21a3f61d","label":"卓を作る","place":"座席・卓管理の座席の図","what":"新しい卓を作ります。","after":"「卓を作る」の窓が出ます。保存するまで作られません。"},
 {"id":"b46fd7ee26d","revision":"a113baaf","label":"階・エリアを追加","place":"座席・卓管理の座席の図","what":"階やテラスなどのエリアを足します。","after":"名前を入れる窓が出て、決めるとすぐ作られます。保存していない配置は、確認なしで消えます。","undo":"戻せる"},
