@@ -179,6 +179,8 @@ export type OpsSupportMessage = {
 export type OpsSupportDraft = { body: string; updatedAt: string }
 export type OpsSupportTemplateFolder = { id: string; name: string }
 export type OpsSupportReplyTemplate = { id: string; folderId: string; title: string; body: string; createdAt: string; updatedAt: string }
+/** 新規のお客さまへの返信に付ける署名。senderName は、いま見ている人の名前。 */
+export type OpsReplySignature = { text: string; updatedAt: string | null; senderName: string }
 export type OpsSupportTemplateCatalog = { folders: OpsSupportTemplateFolder[]; templates: OpsSupportReplyTemplate[] }
 
 export type OpsSupportSummary = {

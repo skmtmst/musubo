@@ -1146,7 +1146,7 @@ export {
 } from './ops-inquiries';
 export type { InquiryAttachment, InquiryMessage, InquiryRow, NewInquiry } from './ops-inquiries';
 export {
-  DEFAULT_SUPPORT_TEMPLATE_FOLDERS, createSupportReplyTemplate, createSupportTemplateFolder, deleteSupportReplyTemplate, listSupportTemplateCatalog, updateSupportReplyTemplate,
+  DEFAULT_SUPPORT_TEMPLATE_FOLDERS, createSupportReplyTemplate, createSupportTemplateFolder, deleteSupportReplyTemplate, getReplySignature, listSupportTemplateCatalog, REPLY_SIGNATURE_MAX, saveReplySignature, updateSupportReplyTemplate,
 } from './ops-support-templates';
 export type { SupportReplyTemplate, SupportTemplateFolder, SupportTemplateMutation } from './ops-support-templates';
 export {

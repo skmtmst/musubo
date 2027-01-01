@@ -29,6 +29,7 @@ import type {
   OpsSupportTicket,
   OpsSupportMessage,
   OpsSupportDraft,
+  OpsReplySignature,
   OpsSupportTemplateCatalog,
   OpsSupportTemplateFolder,
   OpsSupportReplyTemplate,
@@ -157,6 +158,9 @@ export const opsMethods = {
     support: {
       summary: (audience: 'tenant' | 'lead' | 'spam' = 'tenant') => fetchApi<ApiResponse<OpsSupportSummary>>(`/api/ops/support/summary${audience === 'tenant' ? '' : `?audience=${audience}`}`),
       templates: () => fetchApi<ApiResponse<OpsSupportTemplateCatalog>>('/api/ops/support/templates'),
+      signature: () => fetchApi<ApiResponse<OpsReplySignature>>('/api/ops/support/signature'),
+      saveSignature: (input: { text: string; expectedUpdatedAt: string | null }) =>
+        fetchApi<ApiResponse<OpsReplySignature>>('/api/ops/support/signature', { method: 'PUT', body: JSON.stringify(input) }),
       createTemplateFolder: (name: string) =>
         fetchApi<ApiResponse<OpsSupportTemplateFolder>>('/api/ops/support/template-folders', { method: 'POST', body: JSON.stringify({ name }) }),
       createTemplate: (input: { folderId: string; title: string; body: string }) =>

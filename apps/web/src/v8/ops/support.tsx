@@ -41,6 +41,8 @@ import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import Notice from '@/components/shared/notice'
+import ReplySignature from './reply-signature'
+import { useReplySignature, withSignature } from './use-reply-signature'
 import SupportTemplatePicker from '@/components/shared/reply-template-picker'
 import { RowMenu } from '@/components/shared/row-actions'
 import StickyBar from '@/components/shared/sticky-bar'
@@ -137,6 +139,8 @@ export default function OpsSupportV8() {
   const [draftSaving, setDraftSaving] = useState(false)
   const [templateOpen, setTemplateOpen] = useState(false)
   const [stageOpen, setStageOpen] = useState(false)
+  const signature = useReplySignature(lead)
+  const [signed, setSigned] = useState(true)
   const replyRef = useRef<HTMLTextAreaElement>(null)
   const insertAt = useRef(0)
   const replyCaretKnown = useRef(false)
@@ -284,6 +288,7 @@ export default function OpsSupportV8() {
     if (options?.keepReply) return
     // 契約前の方への返信は、送ると相手の返事待ちになるのがふつう。
     // 返信したら「未対応」のまま残さない。左のメニューの札が消えなくなる。
+    setSigned(true)
     setReplyStage(res.data.ticket.stage === 'new' || (res.data.ticket.lead && res.data.ticket.stage === 'in_progress') ? 'waiting' : res.data.ticket.stage)
     replyCaretKnown.current = false
     const nextDraft = res.data.draft?.body ?? ''
@@ -473,7 +478,7 @@ export default function OpsSupportV8() {
     setError('')
     try {
       // WEB217：送信時に選んだ状態へ進める。既定は開いたときの状態。
-      const res = await opsCall(api.ops.support.reply(targetId, { body: reply, nextStage: replyStage, requestId: replyRequest(targetId, reply) }))
+      const res = await opsCall(api.ops.support.reply(targetId, { body: outgoing, nextStage: replyStage, requestId: replyRequest(targetId, outgoing) }))
       if (generation !== ticketGeneration.current || currentSelectedIdRef.current !== targetId) return
       if (!res.success) { setError(res.error || '返信できませんでした。時間をおいて、もう一度お試しください。'); return }
       lastRequest.current = { key: '', id: '' }
@@ -529,6 +534,9 @@ export default function OpsSupportV8() {
   }
   const ticket = activeDetail?.ticket ?? null
   const closed = ticket?.stage === 'closed'
+  /** 新規のお客さまへ送る文。確認の窓に見せた物を、そのまま送る。 */
+  const outgoing = ticket?.lead && signed ? withSignature(reply, signature.text) : reply
+  const signatureWaiting = Boolean(ticket?.lead) && !signature.value && !signature.failed
   const replyDirty = Boolean(ticket && !closed && access === 'writer' && reply !== savedReply)
   // 取得を始めた後に書き始める場合も、遅い一覧応答で返信の相手を変えない。
   selectionProtectedRef.current = ticket && (replyDirty || busy || draftSaving) ? ticket.id : null
@@ -757,11 +765,12 @@ export default function OpsSupportV8() {
                       disabled={closed || access !== 'writer'}
                       maxLength={4000}
                     /></SaveErrorField>
+                    {ticket.lead && !closed ? <ReplySignature signature={signature} attached={signed} onAttachedChange={setSigned} disabled={busy || unknown || Boolean(lock)} lockedReason={lock} /> : null}
                   </div>
                   <StickyBar presentation="support-reply" actions={<>
                     <Button variant="text" textTone="quiet" lockedReason={lock} onClick={() => saveDraft()} disabled={busy || unknown || draftSaving || closed} busy={draftSaving}>下書き保存</Button>
                     <SaveErrorField names={["replyStage","nextStage","reply_stage"]}><Select aria-label="送信後の状態" label="送信後" size="content" lockedReason={lock} value={replyStage} onChange={value => setReplyStage(value as OpsSupportStage)} disabled={busy || unknown || closed} options={STAGE_CHIPS.filter(item => item.key !== 'all').map(item => ({ value: item.key, label: item.label }))} /></SaveErrorField>
-                    <span className={styles.sendSurface}><Button variant={busy || unknown || closed || !reply.trim() ? 'secondary' : 'primary'} fullWidth lockedReason={lock} onClick={() => { setError(''); setConfirmReply(true) }} disabled={busy || unknown || closed || !reply.trim()}><Send aria-hidden="true" />返信する</Button></span>
+                    <span className={styles.sendSurface}><Button variant={busy || unknown || closed || signatureWaiting || !reply.trim() ? 'secondary' : 'primary'} fullWidth lockedReason={lock} onClick={() => { setError(''); setConfirmReply(true) }} disabled={busy || unknown || closed || signatureWaiting || !reply.trim()}><Send aria-hidden="true" />返信する</Button></span>
                   </>} />
                 </>
               )}
@@ -849,7 +858,7 @@ export default function OpsSupportV8() {
               <div className={styles.fact}><dt>状態</dt><dd>{`${stageLabel(ticket.stage, ticket.stageLabel)} → ${STAGE_CHIPS.find(item => item.key === replyStage)?.label ?? replyStage}（送ったあと）`}</dd></div>
               <div className={styles.fact}><dt>優先度</dt><dd>{ticket.priorityLabel}</dd></div>
             </dl>
-            <p className={styles.confirmBody}>{reply}</p>
+            <p className={styles.confirmBody}>{outgoing}</p>
           </div>
         </Dialog>
       ) : null}
