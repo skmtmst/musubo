@@ -11,5 +11,9 @@ export const customerLookPaths = {
     get: { tags:['Account Settings'],summary:'はじめにやることの事前確認の答え',parameters:[{name:'accountId',in:'query',required:true,schema:{type:'string'}}],responses:{'200':{description:'答えと版（まだ答えていない店は answers が null）'},'403':{description:'担当外'}} },
     put: { tags:['Account Settings'],summary:'はじめにやることの事前確認の答えを保存（オーナー・管理者）',requestBody:{required:true,content:{'application/json':{schema:{type:'object',required:['accountId','expectedVersion','answers'],properties:{accountId:{type:'string'},expectedVersion:{type:'integer',minimum:0},answers:{type:'object',required:['coupons','visitStamps','bookingSites','googleBusiness'],properties:{coupons:{type:'boolean'},visitStamps:{type:'boolean'},bookingSites:{type:'boolean'},googleBusiness:{type:'boolean'}}}}}}}},responses:{'200':{description:'保存した版と答え'},'403':{description:'担当外'},'409':{description:'ほかの人が先に保存'},'422':{description:'4つそろっていない'}} },
   },
+  '/api/account-settings/hotel-stay-times': {
+    get: { tags:['Account Settings'],summary:'ホテルのチェックイン・チェックアウトの時刻',parameters:[{name:'accountId',in:'query',required:true,schema:{type:'string'}}],responses:{'200':{description:'店の時間帯の時刻。チェックアウトは翌日'},'404':{description:'使い方がホテルでない・担当外'}} },
+    put: { tags:['Account Settings'],summary:'ホテルの時刻を保存（オーナー・管理者）',requestBody:{required:true,content:{'application/json':{schema:{type:'object',required:['accountId','checkIn','checkOut'],properties:{accountId:{type:'string'},checkIn:{type:'string'},checkOut:{type:'string'}}}}}},responses:{'200':{description:'保存した時刻'},'404':{description:'使い方がホテルでない・担当外'},'422':{description:'時刻の誤り'}} },
+  },
   '/api/liff/customer-look': {get:{tags:['LIFF'],summary:'保存済みのお客さまのデザイン（予約機能に依存しない）',security:[],parameters:[{name:'liffId',in:'query',required:true,schema:{type:'string'}}],responses:{'200':{description:'保存した版・型・公開用の色と書体'},'400':{description:'LIFF IDなし'},'404':{description:'不明なLIFF ID'}}}},
 };
