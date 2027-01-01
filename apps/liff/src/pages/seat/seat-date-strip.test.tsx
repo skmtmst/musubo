@@ -65,7 +65,7 @@ function slots(date: string, available: boolean): RestaurantCustomerSlot[] {
 }
 function open() {
   render(
-    <MemoryRouter initialEntries={['/restaurant/reserve/tok']}>
+    <MemoryRouter initialEntries={['/restaurant/reserve/tok?guestCount=2']}>
       <Routes>
         <Route path="/restaurant/reserve/:token" element={<SeatReserve />} />
       </Routes>

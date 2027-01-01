@@ -114,7 +114,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function open(entry = '/restaurant/reserve/tok?view=mine') {
+function open(entry = '/restaurant/reserve/tok?view=mine&guestCount=2') {
   return render(
     <MemoryRouter initialEntries={[entry]}>
       <Routes>
@@ -365,7 +365,7 @@ describe('?view=mine から開いた時の照合と一覧の再取得', () => {
 
 describe('同じ端末で2つの画面を開いた時の控えの共有', () => {
   it('開いていた別画面に storage 通知が届くと控えに気づき、2件目の仮押さえを作らず照合する', async () => {
-    open('/restaurant/reserve/tok');
+    open('/restaurant/reserve/tok?guestCount=2');
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
     // 初回の控え読み取り（空）が終わるのを待つ。
     await act(async () => {
@@ -394,7 +394,7 @@ describe('同じ端末で2つの画面を開いた時の控えの共有', () => 
   });
 
   it('storage 通知が届かない環境でも、門を通る時に端末の控えを再確認して2件目の仮押さえを止める', async () => {
-    open('/restaurant/reserve/tok');
+    open('/restaurant/reserve/tok?guestCount=2');
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));

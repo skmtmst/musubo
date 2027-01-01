@@ -464,7 +464,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName, offerClosed 
         setCancelMinutes(s.initial.cancelDeadlineMinutesBefore);
         setDays({});
       }
-      await Promise.all([coursesPromise,...(mineOnly?[]:[loadDays(s,list,defaultGuests,s.initial?.dates.join()===list.join()?s.initial.availability:undefined)]),...(showMine?[s.initial?.bookings?Promise.resolve(applyMineRows(s.initial.bookings)):loadMine(s),loadWaitlists(s)]:[])]);
+      await Promise.all([coursesPromise,...((mineOnly || !defaultGuests)?[]:[loadDays(s,list,defaultGuests,s.initial?.dates.join()===list.join()?s.initial.availability:undefined)]),...(showMine?[s.initial?.bookings?Promise.resolve(applyMineRows(s.initial.bookings)):loadMine(s),loadWaitlists(s)]:[])]);
       if(attempt===loadAttempt.current){
         if(showMine)markInitialMineLoaded();
         setLoadState('ready');
@@ -501,7 +501,8 @@ function SeatReserveForStore({ token, initialPrefetch, accountName, offerClosed 
 
   // 仮押さえの送信中は選び直させない（表示は B・確定は A の食い違いを作らない）。
   function pickGuests(n: number) {
-    if (!store || busy || n === guestCount) return;
+    if (!store || busy || n === guestCount || !Number.isInteger(n) || n < 1 || n > 100) return;
+    dateTouched.current = false;
     setGuestCount(n);
     setWaitlistOpen(false);
     setReferrals([]);setReferralLoaded(false);
@@ -656,7 +657,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName, offerClosed 
 
   /** 日時の段の「次へ」。公開コースがある店はコースの段へ、無い店はそのまま仮押さえする。 */
   function goNext() {
-    if (!slotOpen || busyRef.current) return;
+    if (!guestCount || !slotOpen || busyRef.current) return;
     if (!hasCourses) {
       void proceed();
       return;
@@ -701,7 +702,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName, offerClosed 
   }
 
   async function proceed() {
-    if (!store || !slot || !slotOpen || busyRef.current) return;
+    if (!guestCount || !store || !slot || !slotOpen || busyRef.current) return;
     // 前の確定の結果が分からないままなら、確かめられるまで新しい仮押さえを作らない。
     const op = ops.begin();
     const gate = target ? true : holdGate('done', op);
@@ -939,7 +940,7 @@ function SeatReserveForStore({ token, initialPrefetch, accountName, offerClosed 
       setResult(null);
       setStartsAt(null);
       setError(null);
-      if(store && Object.keys(days).length===0)void loadDays(store,stripOf(stripStart),guestCount);
+      if(store && guestCount && Object.keys(days).length===0)void loadDays(store,stripOf(stripStart),guestCount);
       setView('pick');
     });
   }
