@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VisitStampEntry } from '@line-crm/shared'
-import { defaultSettings, friendLabel, grantPlacementNote, historyRows, legacyRefundOf, manualReasonText, multiplierDetail, multiplierName, previewSlots, rewardNote, settingsProblem, shortDateTime, slotCount, withSlotCount, stackedCap } from './display'
+import { defaultSettings, friendHonorific, friendLabel, grantPlacementNote, historyRows, legacyRefundOf, manualReasonText, multiplierDetail, multiplierName, previewSlots, rewardNote, settingsProblem, shortDateTime, slotCount, withSlotCount, stackedCap } from './display'
+
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
 
 const settings = { ...defaultSettings(), rewards: [{ id: 'a', name: 'ドリンク 1杯', stamps: 5 }, { id: 'b', name: 'デザート 1品', stamps: 10 }] }
 const entry = (id: string, kind: string, delta: number, actorId: string | null, reason: string, createdAt: string, originalId: string | null = null): VisitStampEntry =>
@@ -190,14 +194,14 @@ it('同じ名前の別カードへ進んだ時は、前のカードと今のカ�
   expect(threeCardsSameName).toBe('1種目1枚目に1個、2種目1枚目に10個、3種目1枚目に2個。')
 })
 
-it('1枚ずつ書くと2行に収まらない時は、今のカードとほかのカードの合計で伝える', () => {
+it('複数カードの知らせは長くても各カードの個数を省略しない', () => {
   const card = (cardId: string, ordinal: number, count: number, current: boolean, cardName = '来店カード') => ({ cardId, ordinal, count, current, cardName })
   expect(grantPlacementNote([card('a', 1, 1, false), card('b', 1, 10, false), card('c', 1, 10, false), card('d', 1, 2, true)]))
-    .toBe('今のカード1枚目に2個、ほかのカード3枚に21個。')
+    .toBe('1種目1枚目に1個、2種目1枚目に10個、3種目1枚目に10個、4種目1枚目に2個。')
   expect(grantPlacementNote([card('a', 1, 10, false, '来店ありがとう'), card('b', 1, 10, false, 'シルバー会員'), card('c', 1, 10, true, 'ゴールド会員')]))
-    .toBe('今のカード1枚目に10個、ほかのカード2枚に20個。')
+    .toBe('来店あり…1枚目に10個、シルバー…1枚目に10個、ゴールド…1枚目に10個。')
   expect(grantPlacementNote([card('a', 1, 1, false), card('a', 2, 10, false), card('a', 3, 10, false), card('a', 4, 10, false), card('a', 5, 10, false)]))
-    .toBe('カード5枚に分けて付きました。')
+    .toBe('1枚目に1個、2枚目に10個、3枚目に10個、4枚目に10個、5枚目に10個。')
 })
 
 it('省いた名前が同じになるカードは、前と今で見分ける', () => {
@@ -205,4 +209,11 @@ it('省いた名前が同じになるカードは、前と今で見分ける', (
     { cardId: 'a', ordinal: 1, count: 1, current: false, cardName: '来店ありがとう会員・通常' },
     { cardId: 'b', ordinal: 1, count: 2, current: true, cardName: '来店ありがとう会員・特別' },
   ])).toBe('前のカード1枚目に1個、今のカード1枚目に2個。')
+})
+
+it('未登録の氏名は敬称を付けずに表示する', () => {
+  expect(friendLabel({ displayName: null })).toBe('お名前未登録')
+  expect(friendHonorific(friendLabel({ displayName: null }))).toBe('お名前未登録')
+  expect(friendHonorific(null)).toBe('お名前未登録')
+  expect(friendHonorific('花子')).toBe('花子さん')
 })

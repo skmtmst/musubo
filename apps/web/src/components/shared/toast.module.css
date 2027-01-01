@@ -243,3 +243,5 @@ html:root[data-store-device='true'] .close > svg {
   width: 18px;
   height: 18px;
 }
+
+html:root .message[data-full-message] { display: block; -webkit-line-clamp: unset; overflow: visible; }

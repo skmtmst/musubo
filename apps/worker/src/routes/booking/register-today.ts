@@ -10,6 +10,7 @@ import { canTransition, nextStatus } from '../../features/booking/booking-state/
 import { type BookingStatus } from '../../features/booking/booking-types/index.js';
 import { bookingAuditInsert, recordBookingAudit } from '@line-crm/db';
 import { resolveAccountIdAdmin } from './identity.js';
+import { reopenSlotGuard } from './reopen-guard.js';
 import { jstDateString, getTodaySeatReservations, VISIT_KINDS, VisitKind } from './today-data.js';
 
 export function registerToday(booking: Hono<Env>): void {
@@ -261,9 +262,9 @@ booking.delete('/api/booking/admin/bookings/:id/visit', requireRole('owner', 'ad
     .first<{ id: string; kind: string }>();
   if (!mark) return c.json({ error: 'not_found' }, 404);
   const row = await c.env.DB
-    .prepare(`SELECT status FROM bookings WHERE id = ? AND line_account_id = ?`)
+    .prepare(`SELECT status, staff_id, menu_id, starts_at, block_ends_at FROM bookings WHERE id = ? AND line_account_id = ?`)
     .bind(id, accountId)
-    .first<{ status: BookingStatus }>();
+    .first<{ status: BookingStatus; staff_id: string; menu_id: string; starts_at: string; block_ends_at: string }>();
   if (!row) return c.json({ error: 'not_found' }, 404);
   let next = row.status;
   if (mark.kind === 'visited' && row.status === 'completed') next = 'confirmed';
@@ -271,11 +272,13 @@ booking.delete('/api/booking/admin/bookings/:id/visit', requireRole('owner', 'ad
   else if ((mark.kind==='visited'||mark.kind==='no_show')&&row.status==='confirmed') next='confirmed'; // 復元途中の失敗後の再試行
   else if (mark.kind !== 'late') return c.json({ error: 'status_changed' }, 409);
   if (next !== row.status) {
+    // 印を付けて空いた時間に、ほかの予約が入っていることがある。
+    const guard = await reopenSlotGuard(c.env.DB, accountId, { id, ...row });
     const [updated] = await c.env.DB.batch([
       c.env.DB.prepare(`UPDATE bookings SET confirmation_revision = confirmation_revision + 1, status = ?, lock_version = lock_version + 1,
                     updated_at = strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')
-        WHERE id = ? AND status = ?`)
-        .bind(next, id, row.status),
+        WHERE id = ? AND status = ? ${guard.sql}`)
+        .bind(next, id, row.status, ...guard.bindings),
       // 来店印で止めた予定だけ元に戻す。取消・送信済み・過去時刻の通知は再開しない。
       c.env.DB.prepare(`UPDATE booking_reminders
         SET status=json_extract(last_error,'$.previousStatus'), last_error=json_extract(last_error,'$.previousError')
@@ -285,7 +288,8 @@ booking.delete('/api/booking/admin/bookings/:id/visit', requireRole('owner', 'ad
         .bind(id,new Date().toISOString(),id,accountId),
     ]);
     if ((updated.meta?.changes ?? 0) === 0) {
-      return c.json({ error: 'concurrent_update' }, 409);
+      const now = await c.env.DB.prepare('SELECT status FROM bookings WHERE id = ? AND line_account_id = ?').bind(id, accountId).first<{ status: string }>();
+      return c.json({ error: now?.status === row.status ? 'slot_not_available' : 'concurrent_update' }, 409);
     }
   }
   if(next==='confirmed')await restoreBookingTriggeredReminders(c.env.DB,id,accountId);

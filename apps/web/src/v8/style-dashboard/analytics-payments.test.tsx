@@ -37,7 +37,7 @@ describe('支払いの分析', () => {
     expect(screen.queryByText('夕食コース')).toBeNull()
     expect(screen.getByText(/日別の支払いグラフは/)).toBeTruthy()
     expect(screen.getByText(/期間内の支払い明細は/)).toBeTruthy()
-    expect(screen.getByText(/Asia\/Tokyo/).textContent).toBe('9月16日（水）〜10月15日（木）（Asia/Tokyo）。')
+    expect(screen.getByText(/日本時間/).textContent).toBe('9月16日（水）〜10月15日（木）（日本時間）。')
     fireEvent.click(screen.getByRole('button', { name: '予約', exact: true }))
     expect(screen.getByRole('img', { name: '日ごとの予約（来店日で数える）のグラフ' })).toBeTruthy()
     expect(screen.getByText('夕食コース')).toBeTruthy()

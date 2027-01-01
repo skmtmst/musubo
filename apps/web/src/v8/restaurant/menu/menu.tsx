@@ -167,7 +167,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
         <KpiCard title="開始待ち" value={scheduledPrices.length} unit="件" detail="確定済みの新価格" detailLayout="single" presentation="band" />
       </StatRow>
       {/* R11: 帯は4枚まで。5つ目は帯の下に共通の案内帯で示す。 */}
-      <Notice tone="info">{`アレルギー登録 ${formatNumber(rows.filter((item) => safeArray(item.allergens_json).length > 0).length)} 件 注意品目あり`}</Notice>
+      <Notice tone="info">{rows.some((item) => safeArray(item.allergens_json).length > 0) ? `アレルギー登録 ${formatNumber(rows.filter((item) => safeArray(item.allergens_json).length > 0).length)}件` : 'アレルギーを登録したメニューはまだありません'}</Notice>
       {missingDuration.length ? (
         <Notice
           tone="warn"

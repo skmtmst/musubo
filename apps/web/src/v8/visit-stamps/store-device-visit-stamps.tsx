@@ -1,9 +1,12 @@
 'use client'
 
+import { friendHonorific as withHonorific } from './display'
+
+import { notifyStampGrant } from './grant-notification'
+
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   canStoreDeviceCancelCheckoutOperation,
-  withHonorific,
   type VisitStampCard,
   type VisitStampCurrentTier,
   type VisitStampIssuedCard,
@@ -41,7 +44,7 @@ import { visitStampMilestoneApi, visitStampsApi } from '@/lib/visit-stamps-api'
 import { currentCardText } from './current-card'
 import {
   MANUAL_REASONS,
-  grantPlacementNote,
+
   manualReasonText,
   slotCount,
   sortedRewards,
@@ -345,7 +348,7 @@ export default function StoreDeviceVisitStamps() {
         replyUnsettledWrite(write, null)
         if (!mountedRef.current) return
         markSyncedNow()
-        notifyToast(`${polishFormatNumber(payload.count)} 個 押しました。${grantPlacementNote(granted?.data?.grantedTo)}`)
+        notifyStampGrant(payload.count, granted?.data?.grantedTo)
         setCount(1)
         setMemo('')
         setWalletReload((n) => n + 1)
@@ -574,7 +577,7 @@ export default function StoreDeviceVisitStamps() {
               {grantWrite ? (
                 <UnsettledNotice
                   write={grantWrite}
-                  what={`押印（${withHonorific(grantWrite.payload.friendName)}・${polishFormatNumber(grantWrite.payload.count)} 個）`}
+                  what={`押印（${(withHonorific(grantWrite.payload.friendName) || 'お名前未登録')}・${polishFormatNumber(grantWrite.payload.count)} 個）`}
                   canAct={canAct}
                   busy={granting}
                   onRetry={handleRetryUnsettledGrant}
@@ -603,7 +606,7 @@ export default function StoreDeviceVisitStamps() {
                       <div className={styles.selectedTitleWrap}>
                         <User size={18} aria-hidden="true" className={styles.selectedUserIcon} />
                         <div>
-                          <h2 className={styles.selectedName}>{withHonorific(customerPrimaryName)}</h2>
+                          <h2 className={styles.selectedName}>{(withHonorific(customerPrimaryName) || 'お名前未登録')}</h2>
                           {selectedCustomer.customerName
                           && selectedCustomer.displayName
                           && selectedCustomer.customerName !== selectedCustomer.displayName ? (

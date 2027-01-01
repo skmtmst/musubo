@@ -1,5 +1,6 @@
 /* 運営のメンバー管理 V8。値は --tpl-op-*。 */
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) var(--tpl-htn-aside-w); min-height: 100%; }
+.tabs { padding-inline: var(--space-24); }
 .main { display: flex; flex-direction: column; gap: var(--polish-space-card); min-width: 0; padding: var(--polish-space-section) var(--polish-space-card); }
 .main > :global([data-list-toolbar]) { flex: 0 0 auto; }
 .securityAside { min-width: 0; padding: var(--polish-space-section) var(--polish-space-card); border-left: 1px solid var(--color-divider); }

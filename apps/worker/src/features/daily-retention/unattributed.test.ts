@@ -158,6 +158,21 @@ test('配送先は受信時メタデータだけから中略し、Toヘッダ・
 });
 
 
+test.each([undefined,'false','true'] as const)('店が分からない原文は承認%sの時、承認済みなら消し、未承認なら店の分だけ消す',async approved=>{
+  fixture.raw.exec(`INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('account','channel','見本','','');
+    INSERT INTO rt_organizations(id,account_id,name) VALUES('org','account','見本の会社'); INSERT INTO rt_stores(id,organization_id,name,code) VALUES('store','org','見本の店','main')`);
+  email('unknown','2020-01-01','unknown-key');email('owned','2020-01-02','owned-key','received');
+  fixture.raw.exec("UPDATE rt_inbound_emails SET store_id='store' WHERE id='owned'");
+  const deletion=vi.fn(async(_keys:unknown)=>{});
+  const result=await deleteExpiredRestaurantRawEmails({DB:fixture.db,RAW_MAIL:{delete:deletion},
+    DAILY_UNATTRIBUTED_RETENTION_APPROVED:approved} as unknown as Env['Bindings'],{now});
+  const keys=approved==='true'?['unknown-key','owned-key']:['owned-key'];
+  expect(result).toMatchObject({checked:keys.length,deleted:keys.length,failed:0});
+  expect(deletion.mock.calls).toEqual([[keys]]);
+  expect(fixture.raw.prepare("SELECT status,r2_key FROM rt_inbound_emails WHERE id='unknown'").get())
+    .toEqual(approved==='true'?{status:'raw_deleted',r2_key:''}:{status:'quarantined',r2_key:'unknown-key'});
+});
+
 test.each(['legacy','anonymized'] as const)('原文削除済み30件を%s処理後も数と期限順から除き、ページを一意に分ける',async cleanup=>{
   for(let i=0;i<30;i++)email('gone-'+String(i).padStart(2,'0'),'2020-01-01','key-'+i);
   const deletion=vi.fn(async(_keys:unknown)=>{});

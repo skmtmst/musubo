@@ -103,6 +103,30 @@ describe('回数券・月謝を作る', () => {
     expect(api.create).not.toHaveBeenCalled()
   })
 
+  it('入力すると該当欄のエラーを消しほかの欄を保つ', async () => {
+    render(<PassCreateV8 />)
+    await screen.findByLabelText('名前')
+    await act(async () => { fireEvent.click(getPageAction({ name: '下書き保存' })) })
+    expect(await screen.findByText('名前を入れてください。')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('名前'), { target: { value: '回数券' } })
+    expect(screen.queryByText('名前を入れてください。')).toBeNull()
+    expect(screen.getByText('0 以上の整数（円）を入れてください。')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('値段'), { target: { value: '100' } })
+    expect(screen.queryByText('0 以上の整数（円）を入れてください。')).toBeNull()
+    expect(api.create).not.toHaveBeenCalled()
+  })
+
+  it('月謝に替えると、回数の赤い文は消え、名前の赤い文は残る', async () => {
+    render(<PassCreateV8 />)
+    await screen.findByLabelText('名前')
+    fireEvent.change(screen.getByLabelText('回数'), { target: { value: '0' } })
+    await act(async () => { fireEvent.click(getPageAction({ name: '下書き保存' })) })
+    expect(await screen.findByText('1 以上の回数を入れてください。')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '月謝' }))
+    expect(screen.queryByText('1 以上の回数を入れてください。')).toBeNull()
+    expect(screen.getByText('名前を入れてください。')).toBeTruthy()
+  })
+
   it('下書き保存は種類・名前・値段・回数・期限・使える予約を下書きとして保存して一覧へ戻る', async () => {
     render(<PassCreateV8 />)
     await screen.findByLabelText('名前')

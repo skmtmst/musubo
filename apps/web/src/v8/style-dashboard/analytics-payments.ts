@@ -37,7 +37,7 @@ export function paymentAnalytics(snapshot: StyleSnapshot, tabs: StyleAnalytics['
   return {
     tabs, tab: 'payments', cards, chart: null, table: null, availability,
     side: [
-      { id: 'period', title: '集計期間', rows: [], note: `${day(snapshot.from)}〜${day(Date.parse(snapshot.to) - 1)}（${snapshot.timeZone}）。` },
+      { id: 'period', title: '集計期間', rows: [], note: `${day(snapshot.from)}〜${day(Date.parse(snapshot.to) - 1)}（${snapshot.timeZone === 'Asia/Tokyo' ? '日本時間' : snapshot.timeZone}）。` },
       { id: 'how', title: '数え方', rows: [], note: '入金は入金した日、返金は返金した日で数えます。予約日・来店日や見込み売上とは別の数です。' },
     ],
   }

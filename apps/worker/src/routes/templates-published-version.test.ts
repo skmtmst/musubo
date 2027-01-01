@@ -471,3 +471,14 @@ describe('一覧は公開版だけを主に返し、詳細は下書きも返す'
     });
   });
 });
+
+describe('送信数の取得状態', () => {
+  it.each([true, false])('取得成功=%sで送信実績のない行を返す', async (success) => {
+    mocks.getTemplatesWithUsageCount.mockResolvedValue({ items: [liveRow()], total: 1 });
+    if (!success) mocks.getTemplateSendCounts.mockRejectedValue(new Error('unavailable'));
+    const res = await app().request('/api/templates', {}, bindings);
+    expect(res.status).toBe(200);
+    const body = await res.json() as { data: Array<{monthlySendCount: number | null; totalSendCount: number | null}> };
+    expect(body.data[0]).toMatchObject({monthlySendCount: success ? 0 : null, totalSendCount: success ? 0 : null});
+  });
+});

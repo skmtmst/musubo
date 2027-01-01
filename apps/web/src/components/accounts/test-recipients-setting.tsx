@@ -175,7 +175,7 @@ export default function TestRecipientsSetting({ accountId }: TestRecipientsSetti
         </div>
       )}
 
-      {unreachable.length > 0 && <Notice tone="warn">LINEをブロックしているため、テストが届かない人がいます。<span className="mt-2 flex flex-wrap gap-2">{unreachable.map((person) => <Button key={person.id} size="compact" disabled={saving} onClick={() => void removeRecipient(person.id)}>{`${withHonorific(person.displayName)}を外す`}</Button>)}</span></Notice>}
+      {unreachable.length > 0 && <Notice tone="warn">LINEをブロックしているため、テストが届かない人がいます。<span className="mt-2 flex flex-wrap gap-2">{unreachable.map((person) => <Button key={person.id} size="compact" disabled={saving} onClick={() => void removeRecipient(person.id)}>{`${(withHonorific(person.displayName) || 'お名前未登録')}を外す`}</Button>)}</span></Notice>}
 
       {/* LINE連携済みのログインユーザーは、友だち検索に埋もれないよう常に候補へ出す。 */}
       {availableLoginUsers.length > 0 && (

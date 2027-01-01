@@ -1,6 +1,6 @@
 @layer properties, theme, base, components, utilities;
 @layer components {
-.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--color-accent); animation: waiting-dot calc(2 * var(--motion-spin)) ease-in-out infinite; }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--color-accent); animation: waiting-dot calc(2 * var(--motion-spin)) var(--motion-ease-in-out) infinite; }
 @keyframes waiting-dot { 50% { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
 }

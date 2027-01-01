@@ -274,8 +274,10 @@ templates.get('/api/templates', async (c) => {
       logger.error("templates.list_failed");
     }
     let sends = new Map<string, { thisMonth: number; total: number }>();
+    let sendsAvailable = false;
     try {
       sends = await getTemplateSendCounts(c.env.DB, items.map((item) => item.id));
+      sendsAvailable = true;
     } catch (err) {
     if(err instanceof GapError)return c.json({success:false,error:err.code},err.status);
       // 集計だけ取れないときも、テンプレートそのものは操作できるようにする。
@@ -309,8 +311,8 @@ templates.get('/api/templates', async (c) => {
       usageCount: t.usage_count,
       /** 選択肢が押された回数の合計。押される仕掛けが無いものは 0。 */
       tapCount: taps.get(t.id) ?? 0,
-      monthlySendCount: sends.get(t.id)?.thisMonth ?? null,
-      totalSendCount: sends.get(t.id)?.total ?? null,
+      monthlySendCount: sendsAvailable ? sends.get(t.id)?.thisMonth ?? 0 : null,
+      totalSendCount: sendsAvailable ? sends.get(t.id)?.total ?? 0 : null,
       ...versionInfoOf(t),
       createdAt: t.created_at,
       updatedAt: t.updated_at,

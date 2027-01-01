@@ -9,11 +9,14 @@ const entries:readonly (readonly [string,string,string,string])[]=[
  ["POST", "/api/ai-connect/approve", "AIとの接続の許可", "ownerのみ。mcp.connectionの本人再確認。申し込みの値とexpiryDays。1分だけ使える合言葉を付けた戻り先を返す。"],
  ["POST", "/api/ai-connect/connections/{id}/stop", "AIとの接続を止める", "owner/admin/統括運用担当。expectedVersion必須。代理は理由必須。"],
  ["GET", "/api/shopping/connection", "Shopifyとのつながり", "owner/admin/統括運用担当。account_id必須。お店の名前・利用料の承認・特定商取引法の表示・公開・見せる商品。鍵は返さない。"],
- ["POST", "/api/shopping/connection/install", "Shopifyをつなぎ始める", "owner/adminのみ。30分だけ使える入口のURLを返す。代理は不可。"],
+ ["POST", "/api/shopping/connection/install", "Shopifyをつなぎ始める", "owner/adminのみ。30分だけ使える入口のURLを返す。body:{link}（任意。Shopifyの中の画面が出す30分の証明）を渡すと、そのお店の許可の画面へ進む。期限切れは410。代理は不可。"],
  ["PUT", "/api/shopping/connection", "ショッピングの公開と見せる商品", "owner/adminのみ。body:{published,collectionId}。利用料の承認と特定商取引法の表示がそろうまで公開は409。"],
  ["DELETE", "/api/shopping/connection", "Shopifyの連携を解除", "owner/adminのみ。鍵・カート・保存した住所を消し、Shopifyからもアプリを外す。"],
  ["GET", "/api/shopping/start", "Shopifyのインストールの画面へ", "公開。つなぎ始めの札を確かめ、同じブラウザに持たせてからShopifyへ送る。"],
- ["GET", "/api/shopping/open", "Shopifyから開く入口", "公開。Shopifyの署名と札を確かめ、許可の画面へ送る。"],
+ ["GET", "/api/shopping/open", "Shopifyから開く入口", "公開。Shopifyの署名を確かめる。Shopifyの管理画面の中にmusuboの画面を返す。"],
+ ["GET", "/api/shopping/embedded", "Shopifyの中の画面が読むつながり", "公開。App Bridgeの印（Authorization）を確かめ、そのお店のLINEアカウント名・利用料の承認・公開と、つなぐ時の証明の付いたURLを返す。"],
+ ["PUT", "/api/shopping/embedded", "Shopifyの中の画面で商品と公開を決める", "公開。App Bridgeの印を確かめる。body:{published,collectionId}。利用料の承認と特定商取引法の表示がそろうまで公開は409。"],
+ ["POST", "/api/shopping/embedded/approval", "Shopifyの中の画面から利用料の承認へ", "公開。App Bridgeの印を確かめ、承認の画面のURLを返す。承認済みはnull。"],
  ["GET", "/api/shopping/callback", "Shopifyで許可された後", "公開。Shopifyの署名・札・印を確かめ、利用料の承認か管理画面へ送る。"],
  ["POST", "/api/shopping/webhooks", "Shopifyからの合図", "公開。Shopifyの署名で確かめる。注文の中身は残さない。"],
  ["GET", "/api/liff/shopping/catalog", "ショッピングの商品", "LINEの本人確認。liffId必須。query:collection,after。Shopifyから読んだ商品を返す。"],
@@ -113,7 +116,7 @@ const entries:readonly (readonly [string,string,string,string])[]=[
 export const gap3Paths:Record<string,Record<string,unknown>>={};
 for(const [method,path,summary,description]of entries){
  const parameters:Array<Record<string,unknown>>=[...path.matchAll(/\{([^}]+)\}/g)].map(m=>({name:m[1],in:'path',required:true,schema:{type:'string'}}));
- const liff=path.startsWith('/api/liff/'),signed=path==='/api/ec/events'||path==='/api/booking/pass-payments/webhook'||/^\/api\/shopping\/(?:start|open|callback|webhooks)$/.test(path);
+ const liff=path.startsWith('/api/liff/'),signed=path==='/api/ec/events'||path==='/api/booking/pass-payments/webhook'||/^\/api\/shopping\/(?:start|open|embedded(?:\/approval)?|callback|webhooks)$/.test(path);
  if(liff)parameters.push({name:'liffId',in:'query',required:true,schema:{type:'string'}});
  else if(!signed&&!path.startsWith('/api/hq/')&&!path.startsWith('/api/me/')&&!path.startsWith('/api/line-accounts/')&&!path.startsWith('/api/ai-inputs/')&&path!=='/api/ai-connect/request')parameters.push({name:'account_id',in:'query',required:true,schema:{type:'string'}});
  (gap3Paths[path]??={})[method.toLowerCase()]={tags:['Gap3'],summary,description,parameters,responses,...(liff?{security:[{liffIdToken:[]}]}:signed?{security:[]}:{}),...(['POST','PUT'].includes(method)?{requestBody:{description:'入力・必須ヘッダはdescriptionを参照',content:{'application/json':{schema:{type:'object'}}}}}:{})};

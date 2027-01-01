@@ -53,6 +53,10 @@ import { forgetHeldStampOperationsInMemory, holdStampOperation, readHeldStampOpe
 import { forgetAllCardCreateKeys, forgetUnsettledWrites } from './unsettled-writes'
 import { notifyToast } from '@/components/shared/toast'
 
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
+
 const card = {
   id: 'card-1', name: '然 来店スタンプカード', accountIds: ['acc-1'], active: true, version: 3, expectedVersion: 3,
   settings: {
@@ -426,7 +430,7 @@ describe('来店スタンプ（管理画面）', () => {
     await waitFor(() => expect(fx.grant).toHaveBeenCalledWith('card-1', expect.objectContaining({ friendId: 'f1', count: 2, reason: '紙のカードから移す：レシートあり', source: 'paper' })))
   })
 
-  it('店の手入力が取り消しで空いた前のカードや昇格先のカードにまたがる時は、両方の個数が2行に収まる短い文で知らせる', async () => {
+  it('店の手入力が取り消しで空いた前のカードや昇格先のカードにまたがる時は、両方の個数を全文で知らせる', async () => {
     fx.grant.mockResolvedValueOnce({ success: true, data: { grantedTo: [{ ordinal: 1, count: 1, current: false }, { ordinal: 2, count: 1, current: true }] } })
     window.history.replaceState(null, '', '/visit-stamps?friend=f1')
     const view = render(<VisitStampsV8 />)
@@ -434,7 +438,7 @@ describe('来店スタンプ（管理画面）', () => {
     fireEvent.change(screen.getByPlaceholderText('例：紙のカードを確かめて回収済み'), { target: { value: '押し直し' } })
     fireEvent.click(screen.getByRole('button', { name: '1個ふやす' }))
     fireEvent.click(screen.getByRole('button', { name: '押印を足す' }))
-    await waitFor(() => expect(notifyToast).toHaveBeenCalledWith('2 個 押しました。1枚目に1個、今の2枚目に1個。'))
+    await waitFor(() => expect(notifyToast).toHaveBeenCalledWith('2 個 押しました。1枚目に1個、今の2枚目に1個。', { fullMessage: true }))
 
     fx.grant.mockResolvedValueOnce({
       success: true,
@@ -449,7 +453,7 @@ describe('来店スタンプ（管理画面）', () => {
     fireEvent.click(screen.getByRole('button', { name: '1個ふやす' }))
     fireEvent.click(screen.getByRole('button', { name: '1個ふやす' }))
     fireEvent.click(screen.getByRole('button', { name: '押印を足す' }))
-    await waitFor(() => expect(notifyToast).toHaveBeenLastCalledWith('3 個 押しました。ノーマル1枚目に1個、シルバー1枚目に2個。'))
+    await waitFor(() => expect(notifyToast).toHaveBeenLastCalledWith('3 個 押しました。ノーマル1枚目に1個、シルバー1枚目に2個。', { fullMessage: true }))
 
     fx.grant.mockResolvedValueOnce({
       success: true,
@@ -464,7 +468,7 @@ describe('来店スタンプ（管理画面）', () => {
     fireEvent.click(screen.getByRole('button', { name: '1個ふやす' }))
     fireEvent.click(screen.getByRole('button', { name: '1個ふやす' }))
     fireEvent.click(screen.getByRole('button', { name: '押印を足す' }))
-    await waitFor(() => expect(notifyToast).toHaveBeenLastCalledWith('3 個 押しました。前のカード1枚目に1個、今のカード1枚目に2個。'))
+    await waitFor(() => expect(notifyToast).toHaveBeenLastCalledWith('3 個 押しました。前のカード1枚目に1個、今のカード1枚目に2個。', { fullMessage: true }))
     view.unmount()
   })
 

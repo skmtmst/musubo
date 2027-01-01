@@ -101,9 +101,8 @@ export function usageSummary(usedIn: SavedSearch['usedIn']): string {
 
 /** 更新（「Kenta・8月20日」）。 */
 function updatedText(search: SavedSearch): string {
-  const who = search.updatedBy ?? search.createdBy ?? emptyValue('unknown')
   const day = formatDay(search.updatedAt ?? search.createdAt).replace(/（.）$/, '')
-  return `${who}・${day}`
+  return day
 }
 
 export default function SearchesTab({ accountId, canEdit, explanation = false }: { accountId: string | null; canEdit: boolean; explanation?: boolean }) {

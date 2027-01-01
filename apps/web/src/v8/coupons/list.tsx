@@ -129,7 +129,7 @@ function CouponTable({ items, canMutate, lockedReason, onEdit, onDelete, reload,
   })
   return <>
     <DataTable aria-label="クーポン一覧">
-      {/* 左はしは共通の幅。ほかの列は前の重み（全体に対する割合）のまま、名前が残りを取る。 */}
+      {/* 左はしは共通の幅。ほかの列は前の重み（全体に対する割合）のまま、名前が残りを取る。操作は「…」が枠に収まる固定の幅。 */}
       <colgroup>
         <ListLeadCol />
         <col />
@@ -138,7 +138,7 @@ function CouponTable({ items, canMutate, lockedReason, onEdit, onDelete, reload,
         <col style={{ width: '11.11%' }} />
         <col style={{ width: '11.11%' }} />
         <col style={{ width: '14.81%' }} />
-        <col style={{ width: '3.7%' }} />
+        <col style={{ width: '56px' }} />
       </colgroup>
       <thead><TableHeadRow><ListLeadTh selection={bulk.pageSelection} /><Th>クーポン名</Th><Th>タイプ</Th><Th>使える期間</Th><Th>配った数</Th><Th>使われた数</Th><Th>状態</Th>
         <Th columnKind="menu" aria-label="操作" /></TableHeadRow></thead>

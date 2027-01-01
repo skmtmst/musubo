@@ -561,12 +561,15 @@ export async function deleteExpiredRestaurantRawEmails(
     return { checked, deleted, failed, retentionDays };
   }
 
+  // 店が分からない予約メールは、運営が件数を確かめて承認するまで原文を残す。
+  const keepUnattributed = env.DAILY_UNATTRIBUTED_RETENTION_APPROVED === 'true' ? '' : 'AND e.store_id IS NOT NULL';
   while (checked < maxPerRun) {
     const limit = Math.min(RETENTION_BATCH_SIZE, maxPerRun - checked);
     // 30日期限の管理台帳がある原文は、専用の削除処理と監査が完了するまで他の経路で消さない。
     const { results } = await db.prepare(`SELECT e.id, e.r2_key
       FROM rt_inbound_emails e LEFT JOIN rt_stores st ON st.id = e.store_id
       WHERE e.r2_key <> '' AND datetime(e.received_at) < datetime(?)
+        ${keepUnattributed}
         AND NOT ${accountFeatureOffExclusionSql('st.line_account_id', 'restaurant_test')}
         AND NOT EXISTS (
           SELECT 1 FROM rt_held_reservation_emails h

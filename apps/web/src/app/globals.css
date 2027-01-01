@@ -1538,7 +1538,7 @@
   --tpl-folder-dot-size: 8px; --tpl-folder-dot-gap: 8px; --tpl-folder-dot-indent: 16px;
   /* タグ・テンプレート・共通情報・共通アクション・リッチメニューの残り（作業役 tg2）。 */
   --tpl-tg2-mark-col-grip: 52px; --tpl-tg2-mark-col-name: 156px; --tpl-tg2-mark-col-count: 116px; --tpl-tg2-mark-col-default: 106px; --tpl-tg2-mark-col-place: 236px; --tpl-tg2-mark-row-h: var(--polish-table-row);
-  --tpl-tg2-search-col-status: 106px; --tpl-tg2-search-col-count: 76px; --tpl-tg2-search-col-share: 76px; --tpl-tg2-search-col-usage: 166px; --tpl-tg2-search-col-updated: 126px; --tpl-tg2-search-col-open: 146px; --tpl-tg2-search-row-h: var(--polish-table-row); --tpl-tg2-foot-pad: 12px 24px;
+  --tpl-tg2-search-col-status: 106px; --tpl-tg2-search-col-count: 76px; --tpl-tg2-search-col-share: 76px; --tpl-tg2-search-col-usage: 196px; --tpl-tg2-search-col-updated: 96px; --tpl-tg2-search-col-open: 146px; --tpl-tg2-search-row-h: var(--polish-table-row); --tpl-tg2-foot-pad: 12px 24px;
   --tpl-tg2-field-col-type: 106px; --tpl-tg2-field-col-place: 186px; --tpl-tg2-field-row-h: var(--polish-table-row); --tpl-tg2-key-size: 12px; --tpl-tg2-key-lh: 13px; --tpl-tg2-band-after: 6px;
   --tpl-tg2-card-head-gap: 2px; --tpl-tg2-input-lh: 21px; --tpl-tg2-select-w: 320px; --tpl-tg2-ways-gap: var(--polish-space-field); --tpl-tg2-way-pad: 14px; --tpl-tg2-aside-gap: 14px; --tpl-tg2-aside-title-lh: 23px; --tpl-tg2-aside-text-lh: 19px;
   --tpl-tg2-side-gap: 12px; --tpl-tg2-side-pad: var(--polish-space-card); --tpl-tg2-side-title-size: var(--polish-text-section); --tpl-tg2-chip-h: 36px; --tpl-tg2-chip-pad: 0 10px; --tpl-tg2-chip-icon: 16px; --tpl-tg2-chip-lh: 18px;

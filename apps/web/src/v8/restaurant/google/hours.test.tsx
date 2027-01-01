@@ -250,3 +250,9 @@ it('文章で毎週→特定の日・特定の日→毎週と作り直しても1
  await waitFor(()=>expect(stored.draft.weekly?.SUNDAY).toEqual([]),AUTOSAVED)
  expect(stored.draft.days.map(d=>d.date)).toEqual(['2026-11-14'])
 })
+
+it.each([true,false])('毎週の休業=%sと特定日の休業を区別する',async regularClosed=>{
+ mocks.profile.mockResolvedValue({...profile,profile:{...profile.profile,regularHours:{...weekly,WEDNESDAY:regularClosed?[]:[{open:'11:00',close:'22:00'}]},specialHours:[{date:profile.today.date,closed:true,periods:[]}]}})
+ await open()
+ expect(screen.getByText(regularClosed?'水曜日の定休日':'特定の日の休業')).toBeTruthy()
+})

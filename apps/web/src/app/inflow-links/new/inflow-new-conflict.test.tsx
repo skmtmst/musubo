@@ -37,7 +37,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
 })
 
 vi.mock('@/lib/pools-availability', () => ({
-  isPoolsFeatureAvailable: () => Promise.resolve(false),
+  isPoolsFeatureAvailable: () => Promise.resolve(fixture.pools),
 }))
 
 vi.mock('@/lib/qr-image', () => ({
@@ -54,7 +54,7 @@ vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigat
   useRouter: () => ({ push: routerPush, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
 }))
 
-const fixture = vi.hoisted(() => ({ accountId: 'account-1' as string | null }))
+const fixture = vi.hoisted(() => ({ accountId: 'account-1' as string | null, pools: false }))
 
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({
@@ -131,6 +131,7 @@ async function click(element: HTMLElement) {
 beforeEach(() => {
   vi.clearAllMocks()
   fixture.accountId = 'account-1'
+  fixture.pools = false
   api.create.mockRejectedValue(new ApiError(409, 'この ref_code は既に使われています'))
   api.routesList.mockResolvedValue({ success: true, data: [EXISTING] })
   api.tagsList.mockResolvedValue({ success: true, data: [] })
@@ -164,6 +165,14 @@ describe('友だち追加URLの作成・競合(実React)', () => {
     byExactText('button', '比べてから保存')
   })
 
+  it('アカウントグループがある会社には、追加先のグループを選ぶ欄を出す', async () => {
+    fixture.pools = true
+    api.poolsList.mockResolvedValue({ success: true, data: [{ id: 'pool-1', name: '渋谷エリア' }] })
+    await render()
+    expect(byId('ir-pool')).toBeTruthy()
+    expect(host.textContent).toContain('追加先のアカウントグループ')
+  })
+
   it('vWJEm: 違いを比べると今の入力と保存値が並ぶ', async () => {
     await render()
     await setValue(byId('ir-name'), '別の名前')
@@ -187,6 +196,18 @@ describe('友だち追加URLの作成・競合(実React)', () => {
     expect(byId('ir-name').value).toBe('夏のInstagram投稿')
     // 文字は競合のままなので、帯は残って文字の変更を促す。
     expect(host.textContent).toContain('「summer-ig」は')
+  })
+
+  it('最新を取り込んでも、保存されている転送先は送らない', async () => {
+    await render()
+    await setValue(byId('ir-name'), '別の名前')
+    await setValue(byId('ir-ref'), 'summer-ig')
+    await click(byExactText('button', '発行して URL を受け取る'))
+    await click(byExactText('button', '最新を読み込んで続ける'))
+    await setValue(byId('ir-ref'), 'summer-ig-2')
+    await click(byExactText('button', '発行して URL を受け取る'))
+
+    expect(api.create).toHaveBeenLastCalledWith(expect.objectContaining({ refCode: 'summer-ig-2', name: '夏のInstagram投稿', redirectUrl: null }))
   })
 
   it('vWJEm: 文字を変えると競合が閉じて発行に戻る', async () => {

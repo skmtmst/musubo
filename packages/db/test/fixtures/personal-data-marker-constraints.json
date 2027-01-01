@@ -10788,6 +10788,13 @@
   },
   {
     "table": "ops_inquiries",
+    "column": "follows_id",
+    "reasons": [
+      "FK"
+    ]
+  },
+  {
+    "table": "ops_inquiries",
     "column": "id",
     "reasons": [
       "FK"

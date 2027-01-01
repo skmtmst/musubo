@@ -65,8 +65,9 @@ export function BookingGap({ minutes, style }: { minutes: number; style?: CSSPro
   return <span className={styles.gap} style={style} aria-label={`次の予約まで空き${minutes}分`}>{minutes}分</span>
 }
 
-export function BookingNowLine({ time, direction = 'vertical', labelPosition = 'inline', style }: { time: string; direction?: 'vertical' | 'horizontal'; labelPosition?: 'inline' | 'above'; style?: CSSProperties }) {
-  return <div className={styles.now} data-booking-now data-direction={direction} data-label-position={labelPosition} style={style} aria-label={`今 ${time}`}><span>{time}</span></div>
+/** decorative は、同じ盤の別の段にも線の続きを描く時に使う（読み上げと目印は本体の1本だけ）。 */
+export function BookingNowLine({ time, direction = 'vertical', labelPosition = 'inline', style, decorative = false }: { time: string; direction?: 'vertical' | 'horizontal'; labelPosition?: 'inline' | 'above'; style?: CSSProperties; decorative?: boolean }) {
+  return <div className={styles.now} data-booking-now={decorative ? undefined : true} data-direction={direction} data-label-position={labelPosition} style={style} aria-label={decorative ? undefined : `今 ${time}`} aria-hidden={decorative || undefined}><span>{time}</span></div>
 }
 
 const compactBookingLabels: Partial<Record<BookingState, string>> = { active: '進行中', completed: '終了', cancelled: '取消', pending: '要対応', attention: '重なり' }
