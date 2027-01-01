@@ -1,184 +1,45 @@
-> 文書：LINE Harness｜区分：今の説明｜最終確認：2026-10-22（日本時間）
+> 文書：musubo｜区分：今の説明｜最終確認：2027-01-01（日本時間）
 
-🌐 **日本語** | [English](README.en.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Español](README.es.md)
+# musubo
 
-# LINE Harness
+musubo は、LINE 公式アカウントのお客さま対応・配信・予約をまとめて管理する CRM です。
+管理画面は Next.js、お客さま向け画面は LIFF、API と自動処理は Cloudflare Workers・D1 で動きます。
 
-> ### **[LINE で無料体験する](https://shudesu.github.io/line-harness-oss/)** 👈
+## 主な機能
 
-LINE 公式アカウントの完全オープンソース CRM。**L社 / U社 の無料代替**。
-Cloudflare 無料枠で動く。サーバー代 **0 円**。Claude Code から全操作可能。
+- お客さまの情報・タグ・対応履歴の管理、1対1の返信
+- 一斉配信・ステップ配信・自動返信・リッチメニュー
+- 回答フォーム・予約の受付と管理
+- 複数アカウントの管理と配信結果の分析
 
-### ▶️ [動画で見る (YouTube・約20分)](https://youtu.be/DiRuGaeq1sM)
+使える機能は権限・接続・設定によって異なります。外部サービスの利用料や運用費用は、それぞれの契約と利用量によります。
 
-[![クリックで YouTube を再生 — LINE Harness 導入の全手順](https://img.youtube.com/vi/DiRuGaeq1sM/maxresdefault.jpg)](https://youtu.be/DiRuGaeq1sM)
+## 開発を始める
 
-**版と更新履歴**: [反映履歴](docs/release-log/README.md)で管理し、正式な版はリリース時に確定します。未公開の変更は次回反映予定として分けます。
+Node.js の対応版は [package.json](package.json) の `engines`、pnpm の版は `packageManager` を参照してください。
 
-無断利用を禁じる独自ライセンス ・ TypeScript / Cloudflare Workers + D1
-
----
-
-## なぜ LINE Harness？
-
-| | L社 | U社 | **LINE Harness** |
-|---|---|---|---|
-| 月額 | 2万円〜 | 1万円〜 | **0円** |
-| ステップ配信 | ✅ | ✅ | ✅ |
-| セグメント配信 | ✅ | ✅ | ✅ |
-| リッチメニュー切替 | ✅ | ✅ | ✅ |
-| フォーム (LIFF) | ✅ | ✅ | ✅ |
-| スコアリング | ✅ | ❌ | ✅ |
-| IF-THEN 自動化 | 一部 | 一部 | ✅ |
-| API 公開 | ❌ | ❌ | **一部（83/860件をOpenAPIで公開・順次拡充中）** |
-| Claude Code (AI) 対応 | ❌ | ❌ | **MCP server 同梱** |
-| BAN 検知 & 自動アカウント切替 | ❌ | ❌ | **✅** |
-| マルチアカウント | 別契約 | 別契約 | **標準搭載** |
-| 友だち重複検出 | ❌ | ❌ | **✅** (picture_url トークン照合) |
-| ソースコード | 非公開 | 非公開 | **閲覧のみ（無断利用は不可）** |
-
----
-
-## クイックスタート
-
-### 1 コマンドで完全セットアップ
-
-```bash
-npx create-line-harness
+```sh
+pnpm install --frozen-lockfile
+pnpm -r --filter './packages/*' build
 ```
 
-CLI が以下を全部やる:
-- Cloudflare アカウント認証 (wrangler login)
-- D1 データベース作成 + スキーマ・マイグレーション適用
-- Worker / 管理画面のデプロイ
-- LINE 公式アカウントの credentials 登録
-- LIFF アプリの自動作成
-- 管理画面初回ログイン用 Owner ユーザー作成
+接続設定と起動手順は [開発ガイド](docs/development.md)、作業時の決まりは [AGENTS.md](AGENTS.md) を参照してください。
+配備と DB 更新には、それぞれ所定の確認が必要です。
 
-所要時間: 約 5 分。完了すれば管理画面 (`https://<your-name>-admin.pages.dev`) で即運用開始。
+## コードと文書の入口
 
-### 必要なもの
+- 管理画面の入口：`apps/web/src/app/`
+- 管理画面の本体：`apps/web/src/v8/`
+- 共通の型と部品：`apps/web/src/components/templates/`・`apps/web/src/components/shared/`
+- API・自動処理：`apps/worker/`
+- DB：`packages/db/`
+- [コード構成](docs/code-structure.md)
+- [文書の目次](docs/README.md)
 
-- Cloudflare アカウント（無料枠で OK）
-- LINE 公式アカウント + Messaging API channel
-- Node.js 22+ / pnpm
+## 版と更新履歴
 
----
-
-## 主要機能
-
-### 配信
-- **ステップ配信** — `delay_minutes` で分単位制御、条件分岐、ステルス送信
-- **ブロードキャスト** — 全員 / タグ / セグメント、即時 or 予約、500 人超は自動キュー化
-- **リマインダー** — 指定日時からのカウントダウン配信（セミナー 3 日前 / 1 日前 / 当日）
-- **テンプレート** — `{{name}}` `{{uid}}` `{{auth_url:CHANNEL_ID}}` で個別パーソナライズ
-- **トラッキングリンク** — クリック計測 → 自動タグ付け → シナリオ起動
-
-### CRM
-- **友だち管理** — Webhook 自動登録、プロフィール取得、カスタムメタデータ
-- **タグ** — 配信条件・シナリオトリガー
-- **スコアリング** — 行動ベースのリードスコア自動計算
-- **オペレーターチャット** — 管理画面から直接 1:1 返信
-- **Conversation Inbox** — 未返信の会話を放置時間順で一覧（自動配信は除外判定）
-- **重複検出** — `picture_url` 中間トークンで複数アカウント間の同一ユーザーを自動タグ付け
-
-### マーケティング
-- **リッチメニュー** — ユーザー別 / タグ別の自動切替
-- **フォーム (LIFF)** — LINE 内完結フォーム、回答 → メタデータ自動保存
-- **カレンダー予約** — Google Calendar 連携の予約システム (LIFF)
-
-Google Calendar・Meet の同期と、Google マップ/検索の「Google で予約」は別機能です。「Google で予約」は今回の対象外で、準備中の表示を含め入口を出しません（[B-353 の契約](docs/v8-requirements/cleanup-stage2-contract.md#order)）。
-- **スタッフ管理** — Owner / Admin / Staff の 3 ロール、API key 個別発行
-
-### アフィリエイト計測（ASP）
-- **アフィリリンク発行** — アフィリエイター自身が LIFF からワンタップで発行、短縮ドメイン対応
-- **案件管理** — 案件ごとの固定額報酬を設定、複数案件を並列運用
-- **時系列トラッキング** — クリック → 友だち追加 → CV を時系列で記録、last-touch 帰属で成果紐づけ
-- **成果承認フロー** — 帰属 CV を承認/却下して報酬を確定、重複アカウント検知フラグで水増しを可視化
-- **LINE push 通知** — 成果確定時にアフィリエイターへ自動プッシュ通知
-- 詳細: [docs/v6-requirements/v6-16-affiliate-requirements-draft.md](docs/v6-requirements/v6-16-affiliate-requirements-draft.md)
-
-### 自動化
-- **IF-THEN ルール** — 7 種のトリガー × 6 種のアクション
-- **自動返信** — キーワード完全一致 / 部分一致
-- **Webhook IN/OUT** — Stripe / Slack 等の外部サービス連携
-- **通知ルール** — 条件付きアラート配信
-- **配信タイミング** — `delay_minutes` と `scheduled_at` で完全制御（v0.13.2 で時間ゲート全廃、運用側ハンドル）
-
-### マルチアカウント
-- **複数 LINE 公式アカウント** を 1 つのダッシュボードで管理
-- **アカウント別シナリオ・タグ・配信** スコープ
-- **BAN 検知** → 自動で次のアカウントへ友だち移行（pool 機能）
-- **トラフィックプール** — 複数アカウントへ自動振り分け
-
-### AI 統合
-- **MCP Server 同梱** (`@line-harness/mcp-server`) — Claude Code から自然言語で全操作
-  - `list_conversations` / `get_conversation` — 未返信会話の AI 監視
-  - `create_scenario` / `update_step` — シナリオを AI に作らせる — 停止状態で作成。内容を確認してから `manage_scenarios` の `update` で有効にする（公開権限が必要）
-  - `broadcast` / `send_message` — メッセージ送信（要ユーザー確認）
-- **公式 SDK** (`@line-harness/sdk`) — TypeScript の型付き SDK、ESM + CJS、ゼロ依存
-
-### iOS アプリ対応
-- **`GET /api/capabilities`** — iOS 公式アプリ (the-harness-ios) との互換判定エンドポイント
-- Owner / Admin / Staff いずれのロールでも利用可能
-
----
-
-## アーキテクチャ
-
-```
-[ LINE Platform ] ⇄ [ Cloudflare Worker (Hono) ] ⇄ [ D1 SQLite ]
-                              ⇅
-                    [ Cloudflare Pages (Next.js 15) ]
-                              ⇅
-                    [ MCP Server / SDK / Claude Code ]
-```
-
-- **Worker** (`apps/worker`): API + LIFF + Webhook 受信、cron で配信処理
-- **Web** (`apps/web`): Next.js 15 ダッシュボード（19 セクション）
-- **Packages**:
-  - `@line-harness/sdk` — TypeScript SDK
-  - `@line-harness/mcp-server` — Claude Code 用 MCP server
-  - `create-line-harness` — セットアップ CLI
-  - `@line-harness/plugin-template` — プラグイン拡張用テンプレート
-  - `@line-harness/db` — D1 マイグレーション + ヘルパー
-  - `@line-harness/line-sdk` — LINE API 薄ラッパー
-  - `@line-harness/shared` — 型定義共有
-
----
-
-## ドキュメント
-
-- [セットアップガイド (動画)](https://youtu.be/DiRuGaeq1sM)
-- [LINE で無料体験する](https://shudesu.github.io/line-harness-oss/)
-- [npm: @line-harness/sdk](https://www.npmjs.com/package/@line-harness/sdk)
-- [npm: @line-harness/mcp-server](https://www.npmjs.com/package/@line-harness/mcp-server)
-- [npm: create-line-harness](https://www.npmjs.com/package/create-line-harness)
-
----
+正式な版と変更内容は [反映履歴](docs/release-log/README.md)で管理します。未公開の変更は次回反映予定として分けます。
 
 ## ライセンス
 
-無断での利用・複製・改変・配布・販売を禁じます。元にした LINE Harness の部分だけは MIT License です。くわしくは [LICENSE](LICENSE)。
-
----
-
-## コントリビュート
-
-Issue / PR 歓迎。OSS リポへの PR は `Shudesu/line-harness-oss` (このリポ) に投げてください。
-
----
-
-## 開発者 / Author
-
-**野田修一（Shudesu）** — Harness シリーズ（LINE Harness / IG Harness / X Harness）開発者、AIエージェント株式会社 代表
-
-- GitHub: [@Shudesu](https://github.com/Shudesu)
-- X: [@ai_shunoda](https://x.com/ai_shunoda)
-- YouTube: [野田 修一 | The Harnessで0円](https://www.youtube.com/@ai_nodashuichi)
-- 公式ドキュメント: [Harness Wiki](https://harness-wiki.pages.dev)
-- 商用ツールとの比較・料金データ: [The Harness Lab](https://the-harness.com)
-
----
-
-> **LINE Harness** by [@Shudesu](https://github.com/Shudesu) — AI ネイティブ時代の OSS LINE CRM
+無断での利用・複製・改変・配布・販売を禁じます。元にした LINE Harness の部分だけは MIT License です。詳しくは [LICENSE](LICENSE) を参照してください。
