@@ -114,47 +114,129 @@ export function registerDeliveryHistory(restaurantDelivery: Hono<Env>): void {
       }
       const { where, binds } = historyQuery(store, filter);
       const db = dbFor(c.env, store.id);
-      const [totals, serviceTotals] = await Promise.all([
-        // 件数と売上はキャンセル・拒否を除く（D-4の集計帯と足もとの件数は同じ数え方）。
-        db
-          .prepare(
-            `SELECT SUM(CASE WHEN status IN ('canceled','rejected') THEN 0 ELSE 1 END) AS count,
-                  COALESCE(SUM(CASE WHEN status NOT IN ('canceled','rejected')
-                                    THEN total_amount ELSE 0 END), 0) AS amount,
-                  SUM(CASE WHEN status IN ('canceled','rejected') THEN 1 ELSE 0 END) AS canceled
-             FROM rt_delivery_orders WHERE ${where}`,
-          )
-          .bind(...binds)
-          .first<{ count: number; amount: number; canceled: number }>(),
-        // D-4の集計帯のサービス別。こちらも売上に数える注文だけ。
-        db
-          .prepare(
-            `SELECT service, COUNT(*) AS count, COALESCE(SUM(total_amount), 0) AS amount
-             FROM rt_delivery_orders
-            WHERE ${where} AND status NOT IN ('canceled','rejected')
-            GROUP BY service`,
-          )
-          .bind(...binds)
-          .all<{ service: DeliveryService; count: number; amount: number }>(),
-      ]);
-      const total = (totals?.count ?? 0) + (totals?.canceled ?? 0);
-      const effectiveOffset =
-        total > 0 && offset >= total
-          ? Math.floor((total - 1) / historyPageLimit) * historyPageLimit
-          : total === 0
-            ? 0
-            : offset;
-      const rows = await db
-        .prepare(
-          `SELECT * FROM rt_delivery_orders WHERE ${where}
-          ORDER BY received_at ${sortDirection}, id ${sortDirection} LIMIT ? OFFSET ?`,
-        )
-        .bind(...binds, historyPageLimit, effectiveOffset)
-        .all<DeliveryOrderRow>();
-      const serviceTotalMap = new Map(
-        (serviceTotals.results ?? []).map((row) => [row.service, row]),
-      );
-      const orders = rows.results ?? [];
+      type HistoryMetaPageRow = Partial<DeliveryOrderRow> & {
+        __total: number;
+        __active_count: number;
+        __active_amount: number;
+        __canceled_count: number;
+        __effective_offset: number;
+      };
+      // 集計帯・サービス別件数・総数・ページ番号の丸め・現在ページの履歴行を1つのbatchで同時点から読み取る。
+      const readHistorySnapshot = async (targetOffset: number) => {
+        const [serviceTotalsRows, pageAndTotalsRows] = await db.batch([
+          db
+            .prepare(
+              `SELECT service, COUNT(*) AS count, COALESCE(SUM(total_amount), 0) AS amount
+               FROM rt_delivery_orders
+              WHERE ${where} AND status NOT IN ('canceled','rejected')
+              GROUP BY service`,
+            )
+            .bind(...binds),
+          db
+            .prepare(
+              `WITH filtered AS MATERIALIZED (
+                SELECT * FROM rt_delivery_orders WHERE ${where}
+              ),
+              meta AS (
+                SELECT
+                  COUNT(*) AS total,
+                  COALESCE(SUM(CASE WHEN status IN ('canceled','rejected') THEN 0 ELSE 1 END), 0) AS active_count,
+                  COALESCE(SUM(CASE WHEN status NOT IN ('canceled','rejected') THEN total_amount ELSE 0 END), 0) AS active_amount,
+                  COALESCE(SUM(CASE WHEN status IN ('canceled','rejected') THEN 1 ELSE 0 END), 0) AS canceled_count,
+                  CASE
+                    WHEN COUNT(*) > 0 AND CAST(? AS INTEGER) >= COUNT(*) THEN ((COUNT(*) - 1) / CAST(? AS INTEGER)) * CAST(? AS INTEGER)
+                    WHEN COUNT(*) = 0 THEN 0
+                    ELSE CAST(? AS INTEGER)
+                  END AS effective_offset
+                FROM filtered
+              )
+              SELECT
+                m.total AS __total,
+                m.active_count AS __active_count,
+                m.active_amount AS __active_amount,
+                m.canceled_count AS __canceled_count,
+                m.effective_offset AS __effective_offset,
+                p.*
+              FROM meta m
+              LEFT JOIN (
+                SELECT * FROM filtered
+                ORDER BY received_at ${sortDirection}, id ${sortDirection}
+                LIMIT ? OFFSET ? - (CAST(? AS INTEGER) - (SELECT effective_offset FROM meta))
+              ) p ON 1 = 1`,
+            )
+            .bind(
+              ...binds,
+              targetOffset,
+              historyPageLimit,
+              historyPageLimit,
+              targetOffset,
+              historyPageLimit,
+              targetOffset,
+              targetOffset,
+            ),
+        ]);
+
+        const serviceRows = (serviceTotalsRows.results ?? []) as Array<{
+          service: DeliveryService;
+          count: number;
+          amount: number;
+        }>;
+        const metaRows = (pageAndTotalsRows.results ?? []) as HistoryMetaPageRow[];
+        const firstMeta = metaRows[0];
+        const nextTotal = Number(firstMeta?.__total ?? 0);
+        const nextActiveCount = Number(firstMeta?.__active_count ?? 0);
+        const nextActiveAmount = Number(firstMeta?.__active_amount ?? 0);
+        const nextCanceledCount = Number(firstMeta?.__canceled_count ?? 0);
+        const nextEffectiveOffset = Number(firstMeta?.__effective_offset ?? 0);
+        const nextOrders: DeliveryOrderRow[] = [];
+        for (const row of metaRows) {
+          const {
+            __total: _total,
+            __active_count: _activeCount,
+            __active_amount: _activeAmount,
+            __canceled_count: _canceledCount,
+            __effective_offset: _offset,
+            ...orderRow
+          } = row;
+          if (typeof orderRow.id === 'string' && orderRow.id.length > 0) {
+            nextOrders.push(orderRow as DeliveryOrderRow);
+          }
+        }
+        const serviceCountSum = serviceRows.reduce((sum, item) => sum + item.count, 0);
+        return {
+          serviceRows,
+          serviceCountSum,
+          total: nextTotal,
+          activeCount: nextActiveCount,
+          activeAmount: nextActiveAmount,
+          canceledCount: nextCanceledCount,
+          effectiveOffset: nextEffectiveOffset,
+          orders: nextOrders,
+        };
+      };
+
+      let snapshot = await readHistorySnapshot(offset);
+      if (
+        (snapshot.total > 0 && snapshot.orders.length === 0) ||
+        snapshot.serviceCountSum !== snapshot.activeCount
+      ) {
+        snapshot = await readHistorySnapshot(
+          snapshot.total > 0
+            ? Math.floor((snapshot.total - 1) / historyPageLimit) * historyPageLimit
+            : 0,
+        );
+      }
+
+      const {
+        serviceRows,
+        total,
+        activeCount,
+        activeAmount,
+        canceledCount,
+        effectiveOffset,
+        orders,
+      } = snapshot;
+      const serviceTotalMap = new Map(serviceRows.map((row) => [row.service, row]));
       const hasMore = effectiveOffset + orders.length < total;
       const items = await itemsForOrders(
         c,
@@ -166,9 +248,9 @@ export function registerDeliveryHistory(restaurantDelivery: Hono<Env>): void {
         range: { from: filter.fromText, to: filter.toText },
         filter: { service: filter.service, status: filter.status },
         totals: {
-          count: totals?.count ?? 0,
-          amount: totals?.amount ?? 0,
-          canceledCount: totals?.canceled ?? 0,
+          count: activeCount,
+          amount: activeAmount,
+          canceledCount,
           byService: DELIVERY_SERVICES.filter(
             (service) => !filter.service || service === filter.service,
           ).map((service) => ({

@@ -157,84 +157,9 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
       // 前日と比べるために、同じ数え方で前日ぶんも取る（D-1のKPIの札）。
       const yesterday = tokyoDayRange(tokyoDateText(now - 24 * 60 * 60), now);
 
-      const [
-        loadedStates,
-        cookingCount,
-        openCountRows,
-        todayRows,
-        yesterdayRows,
-        todayPrep,
-        yesterdayPrep,
-        openRows,
-      ] = await Promise.all([
-        serviceStates(c, store),
-        cookingCountFor(c, store),
-        // まだ手が離れていない注文の数。日付では切らない。
-        db
-          .prepare(
-            `SELECT status, COUNT(*) AS count FROM rt_delivery_orders
-            WHERE store_id = ? AND status IN ('new','cooking','ready')
-            GROUP BY status`,
-          )
-          .bind(store.id)
-          .all<{ status: DeliveryOrderStatus; count: number }>(),
-        db.prepare(DAY_SUMMARY_SQL).bind(store.id, today.from, today.to).all<DaySummaryRow>(),
-        db
-          .prepare(DAY_SUMMARY_SQL)
-          .bind(store.id, yesterday.from, yesterday.to)
-          .all<DaySummaryRow>(),
-        db
-          .prepare(PREP_SECONDS_SQL)
-          .bind(store.id, today.from, today.to)
-          .first<{ seconds: number | null }>(),
-        db
-          .prepare(PREP_SECONDS_SQL)
-          .bind(store.id, yesterday.from, yesterday.to)
-          .first<{ seconds: number | null }>(),
-        // 急ぎ対応の件数を数えるための軽い読み取り。判定はWorker側だけで行う。
-        db
-          .prepare(
-            `SELECT id, status, received_at, wanted_at, item_count FROM rt_delivery_orders
-            WHERE store_id = ? AND status IN ('new','cooking')`,
-          )
-          .bind(store.id)
-          .all<
-            Pick<DeliveryOrderRow, 'id' | 'status' | 'received_at' | 'wanted_at' | 'item_count'>
-          >(),
-      ]);
-
+      const loadedStates = await serviceStates(c, store);
       // 停止の期限が過ぎた・落ちた送信が残ったサービスは、一覧を読んだこの時点でそろえる（D-6の約束）。閲覧専用では外部送信・状態更新を起こさない。
       const { states, sync } = await syncOnListRead(c, store, loadedStates, now);
-
-      const todaySummary = summarizeDay(todayRows.results);
-      const yesterdaySummary = summarizeDay(yesterdayRows.results);
-
-      const tabCounts = { all: 0, new: 0, cooking: 0, handed_over: 0 };
-      for (const row of openCountRows.results ?? []) {
-        if (row.status === 'new') tabCounts.new = row.count;
-        if (row.status === 'cooking' || row.status === 'ready') {
-          tabCounts.cooking += row.count;
-        }
-      }
-      tabCounts.handed_over = todaySummary.handedOverCount;
-      // 「すべて」は本日の注文と、まだ手が離れていない注文の合計。
-      tabCounts.all =
-        tabCounts.new + tabCounts.cooking + tabCounts.handed_over + todaySummary.canceledCount;
-
-      const urgentCount = (openRows.results ?? []).filter(
-        (row) =>
-          judgeUrgency({
-            status: row.status,
-            receivedAt: row.received_at,
-            wantedAt: row.wanted_at,
-            itemCount: row.item_count,
-            cookingCount,
-            now,
-          }).urgency === 'urgent',
-      ).length;
-
-      const todayPrepMinutes = averageMinutes(todayPrep?.seconds);
-      const yesterdayPrepMinutes = averageMinutes(yesterdayPrep?.seconds);
 
       const bindings: unknown[] = [store.id];
       let tabClause: string;
@@ -264,50 +189,190 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
           ))`;
         bindings.push(rawQuery, rawQuery);
       }
-      const [countRow, selectableRow] = await Promise.all([
-        db
-          .prepare(
-            `SELECT COUNT(*) AS total FROM rt_delivery_orders
-             WHERE store_id = ? AND (${tabClause})${serviceClause}${searchClause}`,
-          )
-          .bind(...bindings)
-          .first<{ total: number }>(),
-        db
-          .prepare(
-            `SELECT COUNT(*) AS count FROM rt_delivery_orders
-             WHERE store_id = ? AND (${tabClause})${serviceClause}${searchClause}
-               AND status = 'new' AND service <> 'ubereats'
-               AND NOT EXISTS (
-                 SELECT 1 FROM rt_delivery_dispatches d
-                  WHERE d.store_id = rt_delivery_orders.store_id
-                    AND d.target_kind = 'order'
-                    AND d.target_id = rt_delivery_orders.id
-                    AND d.status = 'pending'
-               )`,
-          )
-          .bind(...bindings)
-          .first<{ count: number }>(),
-      ]);
-      const total = countRow?.total ?? 0;
-      const selectableCount = selectableRow?.count ?? 0;
-      // 注文の減少で見ていたページが空になった場合は最終ページへ寄せ、未受付注文があるのに表が空になる状態を防ぐ。
-      const effectiveOffset =
-        total > 0 && offset >= total
-          ? Math.floor((total - 1) / ordersPageLimit) * ordersPageLimit
-          : total === 0
-            ? 0
-            : offset;
-      // 承認済みデザインの既定の並びは新しい注文が上。急ぎは「急ぎ度」の列で見せる。
-      const orderRows = await db
-        .prepare(
-          `SELECT * FROM rt_delivery_orders
-          WHERE store_id = ? AND (${tabClause})${serviceClause}${searchClause}
-          ORDER BY received_at ${sortDirection}, id ${sortDirection}
-          LIMIT ? OFFSET ?`,
-        )
-        .bind(...bindings, ordersPageLimit, effectiveOffset)
-        .all<DeliveryOrderRow>();
-      const orders = orderRows.results ?? [];
+
+      type OrdersMetaPageRow = Partial<DeliveryOrderRow> & {
+        __total: number;
+        __selectable_count: number;
+        __effective_offset: number;
+      };
+
+      // タブ件数・KPI・総数・ページ番号の丸め・現在ページの注文行を1つのbatchで同時点から読み取る。
+      const readOrdersSnapshot = async (targetOffset: number) => {
+        const [
+          openCountRows,
+          todayRows,
+          yesterdayRows,
+          todayPrepRows,
+          yesterdayPrepRows,
+          openRows,
+          pageAndMetaRows,
+        ] = await db.batch([
+          db
+            .prepare(
+              `SELECT status, COUNT(*) AS count FROM rt_delivery_orders
+              WHERE store_id = ? AND status IN ('new','cooking','ready')
+              GROUP BY status`,
+            )
+            .bind(store.id),
+          db.prepare(DAY_SUMMARY_SQL).bind(store.id, today.from, today.to),
+          db.prepare(DAY_SUMMARY_SQL).bind(store.id, yesterday.from, yesterday.to),
+          db.prepare(PREP_SECONDS_SQL).bind(store.id, today.from, today.to),
+          db.prepare(PREP_SECONDS_SQL).bind(store.id, yesterday.from, yesterday.to),
+          db
+            .prepare(
+              `SELECT id, status, received_at, wanted_at, item_count FROM rt_delivery_orders
+              WHERE store_id = ? AND status IN ('new','cooking')`,
+            )
+            .bind(store.id),
+          db
+            .prepare(
+              `WITH filtered AS MATERIALIZED (
+                SELECT * FROM rt_delivery_orders
+                WHERE store_id = ? AND (${tabClause})${serviceClause}${searchClause}
+              ),
+              meta AS (
+                SELECT
+                  COUNT(*) AS total,
+                  COALESCE(SUM(CASE
+                    WHEN status = 'new' AND service <> 'ubereats'
+                      AND NOT EXISTS (
+                        SELECT 1 FROM rt_delivery_dispatches d
+                         WHERE d.store_id = filtered.store_id
+                           AND d.target_kind = 'order'
+                           AND d.target_id = filtered.id
+                           AND d.status = 'pending'
+                      )
+                    THEN 1 ELSE 0
+                  END), 0) AS selectable_count,
+                  CASE
+                    WHEN COUNT(*) > 0 AND CAST(? AS INTEGER) >= COUNT(*) THEN ((COUNT(*) - 1) / CAST(? AS INTEGER)) * CAST(? AS INTEGER)
+                    WHEN COUNT(*) = 0 THEN 0
+                    ELSE CAST(? AS INTEGER)
+                  END AS effective_offset
+                FROM filtered
+              )
+              SELECT
+                m.total AS __total,
+                m.selectable_count AS __selectable_count,
+                m.effective_offset AS __effective_offset,
+                p.*
+              FROM meta m
+              LEFT JOIN (
+                SELECT * FROM filtered
+                ORDER BY received_at ${sortDirection}, id ${sortDirection}
+                LIMIT ? OFFSET ? - (CAST(? AS INTEGER) - (SELECT effective_offset FROM meta))
+              ) p ON 1 = 1`,
+            )
+            .bind(
+              ...bindings,
+              targetOffset,
+              ordersPageLimit,
+              ordersPageLimit,
+              targetOffset,
+              ordersPageLimit,
+              targetOffset,
+              targetOffset,
+            ),
+        ]);
+
+        const nextTodaySummary = summarizeDay((todayRows.results ?? []) as DaySummaryRow[]);
+        const nextYesterdaySummary = summarizeDay((yesterdayRows.results ?? []) as DaySummaryRow[]);
+        const nextTabCounts = { all: 0, new: 0, cooking: 0, handed_over: 0 };
+        for (const row of (openCountRows.results ?? []) as Array<{
+          status: DeliveryOrderStatus;
+          count: number;
+        }>) {
+          if (row.status === 'new') nextTabCounts.new = row.count;
+          if (row.status === 'cooking' || row.status === 'ready') {
+            nextTabCounts.cooking += row.count;
+          }
+        }
+        nextTabCounts.handed_over = nextTodaySummary.handedOverCount;
+        // 「すべて」は本日の注文と、まだ手が離れていない注文の合計。
+        nextTabCounts.all =
+          nextTabCounts.new +
+          nextTabCounts.cooking +
+          nextTabCounts.handed_over +
+          nextTodaySummary.canceledCount;
+
+        const openOrderRows = (openRows.results ?? []) as Array<
+          Pick<DeliveryOrderRow, 'id' | 'status' | 'received_at' | 'wanted_at' | 'item_count'>
+        >;
+        const nextCookingCount = openOrderRows.length;
+        const nextUrgentCount = openOrderRows.filter(
+          (row) =>
+            judgeUrgency({
+              status: row.status,
+              receivedAt: row.received_at,
+              wantedAt: row.wanted_at,
+              itemCount: row.item_count,
+              cookingCount: nextCookingCount,
+              now,
+            }).urgency === 'urgent',
+        ).length;
+
+        const todayPrepRow = (todayPrepRows.results ?? [])[0] as { seconds: number | null } | undefined;
+        const yesterdayPrepRow = (yesterdayPrepRows.results ?? [])[0] as
+          | { seconds: number | null }
+          | undefined;
+        const metaRows = (pageAndMetaRows.results ?? []) as OrdersMetaPageRow[];
+        const firstMeta = metaRows[0];
+        const nextTotal = Number(firstMeta?.__total ?? 0);
+        const nextSelectableCount = Number(firstMeta?.__selectable_count ?? 0);
+        const nextEffectiveOffset = Number(firstMeta?.__effective_offset ?? 0);
+        const nextOrders: DeliveryOrderRow[] = [];
+        for (const row of metaRows) {
+          const {
+            __total: _total,
+            __selectable_count: _selectable,
+            __effective_offset: _offset,
+            ...orderRow
+          } = row;
+          if (typeof orderRow.id === 'string' && orderRow.id.length > 0) {
+            nextOrders.push(orderRow as DeliveryOrderRow);
+          }
+        }
+
+        return {
+          todaySummary: nextTodaySummary,
+          yesterdaySummary: nextYesterdaySummary,
+          tabCounts: nextTabCounts,
+          cookingCount: nextCookingCount,
+          urgentCount: nextUrgentCount,
+          todayPrepMinutes: averageMinutes(todayPrepRow?.seconds),
+          yesterdayPrepMinutes: averageMinutes(yesterdayPrepRow?.seconds),
+          total: nextTotal,
+          selectableCount: nextSelectableCount,
+          effectiveOffset: nextEffectiveOffset,
+          orders: nextOrders,
+        };
+      };
+
+      let snapshot = await readOrdersSnapshot(offset);
+      if (
+        (snapshot.total > 0 && snapshot.orders.length === 0) ||
+        (!serviceFilter && !rawQuery && snapshot.tabCounts[tab] !== snapshot.total)
+      ) {
+        snapshot = await readOrdersSnapshot(
+          snapshot.total > 0
+            ? Math.floor((snapshot.total - 1) / ordersPageLimit) * ordersPageLimit
+            : 0,
+        );
+      }
+
+      const {
+        todaySummary,
+        yesterdaySummary,
+        tabCounts,
+        cookingCount,
+        urgentCount,
+        todayPrepMinutes,
+        yesterdayPrepMinutes,
+        total,
+        selectableCount,
+        effectiveOffset,
+        orders,
+      } = snapshot;
       const hasMore = effectiveOffset + orders.length < total;
       const orderIds = orders.map((row) => row.id);
       const [items, unconfirmed] = await Promise.all([

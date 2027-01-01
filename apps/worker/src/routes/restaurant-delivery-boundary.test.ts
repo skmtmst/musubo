@@ -332,4 +332,93 @@ describe('registered delivery access boundary', () => {
     expect(oldestSearchBody.total).toBe(2);
     expect(oldestSearchBody.orders.map((item) => item.id)).toEqual(['p-21', 'p-20']);
   });
+
+  it('読み取り途中で他端末が受付や状態変更を行っても件数・タブ数・一覧ページが食い違わず空ページにならない', async () => {
+    const t = Math.floor(now.getTime() / 1000);
+    for (let index = 0; index < 21; index += 1) {
+      seedOrder(`race-${index}`, 'new', t - index);
+    }
+    const app = new Hono<Env>();
+    app.use('*', async (c, next) => {
+      c.set('staff', { id: 'env-owner', name: '運営', role: 'owner', readOnly: false, tenantId: tenant });
+      return next();
+    });
+    app.route('/', restaurantDelivery);
+
+    const original = database.db.prepare.bind(database.db);
+    let changed = false;
+    database.db.prepare = ((sql: string) => {
+      if (sql.includes('SELECT * FROM rt_delivery_orders') && sql.includes('LIMIT ? OFFSET ?') && !changed) {
+        changed = true;
+        database.raw.prepare("UPDATE rt_delivery_orders SET status='cooking' WHERE id='race-0'").run();
+      }
+      return original(sql);
+    }) as typeof database.db.prepare;
+    try {
+      const response = await app.request(
+        '/api/restaurant-test/delivery/orders?account_id=delivery-account&tab=new&limit=20&offset=20',
+        {},
+        env,
+      );
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        total: number;
+        selectableCount: number;
+        offset: number;
+        page: number;
+        hasMore: boolean;
+        tabCounts: { new: number; cooking: number };
+        orders: Array<{ id: string }>;
+      };
+      expect(changed).toBe(true);
+      expect(body.orders.length).toBeGreaterThan(0);
+      expect(body.orders).toHaveLength(20);
+      expect(body.total).toBe(20);
+      expect(body.selectableCount).toBe(20);
+      expect(body.tabCounts.new).toBe(20);
+      expect(body.tabCounts.cooking).toBe(1);
+      expect(body.offset).toBe(0);
+      expect(body.page).toBe(1);
+      expect(body.hasMore).toBe(false);
+    } finally {
+      database.db.prepare = original;
+    }
+
+    let historyChanged = false;
+    database.db.prepare = ((sql: string) => {
+      if (sql.includes('SELECT * FROM rt_delivery_orders') && sql.includes('LIMIT ? OFFSET ?') && !historyChanged) {
+        historyChanged = true;
+        database.raw.prepare("UPDATE rt_delivery_orders SET received_at = 0 WHERE id='race-1'").run();
+      }
+      return original(sql);
+    }) as typeof database.db.prepare;
+    try {
+      const todayText = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(now);
+      const historyRes = await app.request(
+        `/api/restaurant-test/delivery/history?account_id=delivery-account&from=${todayText}&to=${todayText}&limit=20&offset=20`,
+        {},
+        env,
+      );
+      expect(historyRes.status).toBe(200);
+      const historyBody = (await historyRes.json()) as {
+        total: number;
+        offset: number;
+        page: number;
+        hasMore: boolean;
+        totals: { count: number; byService: Array<{ count: number }> };
+        orders: Array<{ id: string }>;
+      };
+      expect(historyChanged).toBe(true);
+      expect(historyBody.orders.length).toBeGreaterThan(0);
+      expect(historyBody.orders).toHaveLength(20);
+      expect(historyBody.total).toBe(20);
+      expect(historyBody.totals.count).toBe(20);
+      expect(historyBody.totals.byService.reduce((sum, item) => sum + item.count, 0)).toBe(20);
+      expect(historyBody.offset).toBe(0);
+      expect(historyBody.page).toBe(1);
+      expect(historyBody.hasMore).toBe(false);
+    } finally {
+      database.db.prepare = original;
+    }
+  });
 });
