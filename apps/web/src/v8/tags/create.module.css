@@ -135,27 +135,6 @@ a.way:hover {
   outline: 1px solid var(--color-hairline);
 }
 
-.wayLink { display: block; width: 100%; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: inherit; text-align: left; cursor: pointer; }
-.wayIconRow { display: flex; align-items: center; justify-content: space-between; color: var(--color-action); }
-
-.wayIcon {
-  width: var(--tpl-tag-ro-icon);
-  height: var(--tpl-tag-ro-icon);
-  color: var(--color-ink-secondary);
-}
-
-.wayTitle {
-  font-size: var(--text-label);
-  font-weight: 600;
-  line-height: var(--tpl-cn-name-lh);
-}
-
-.wayNote {
-  color: var(--color-ink-secondary);
-  font-size: var(--tpl-tg2-safety-body-size);
-  line-height: var(--tpl-cn-sub-lh);
-}
-
 /* 右の列（このあと）。型の右の列の地を白にし、上に寄せる。 */
 .aside {
   display: flex;

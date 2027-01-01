@@ -3,7 +3,8 @@ import { describeApiFailure } from '@/components/shared/api-error-message'
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { ArrowRight, Check, ClipboardList, Link2, Plus, Workflow } from 'lucide-react'
+import GoCard from '@/components/shared/go-card'
+import { Check, ClipboardList, Link2, Plus, Workflow } from 'lucide-react'
 import type { TagGroup } from '@line-crm/shared'
 import { api, type TagDefinition } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
@@ -49,7 +50,7 @@ export { tagNameProblem } from './tag-name'
 type Way = { key: 'forms' | 'automations' | 'linked'; title: string; note: string; Icon: typeof Link2; href: (tagId: string) => string; next: string }
 const WAYS: readonly Way[] = [
   { key: 'forms', title: '回答フォーム', note: '答えに合わせて付ける', Icon: ClipboardList, href: () => '/form-submissions', next: '付けたいフォームを開き、答えの動きでこのタグを選びます。' },
-  { key: 'automations', title: 'オートメーション', note: '決まりで自動に付ける', Icon: Workflow, href: () => '/automations', next: 'ルールを作るか開いて、動きの「タグを付ける」でこのタグを選びます。' },
+  { key: 'automations', title: 'オートメーション', note: '決まりで自動に付ける', Icon: Workflow, href: () => '/automations', next: 'ルールを作るか開いて、行うことでこのタグを選びます。' },
   { key: 'linked', title: 'タグ連動', note: '付いたら次の動きをする', Icon: Link2, href: (tagId: string) => `/tags/edit?id=${encodeURIComponent(tagId)}`, next: 'このタグの編集で、付いたときの動きを足します。' },
 ]
 
@@ -330,11 +331,7 @@ function TagCreate() {
           <CardHeader size="stacked" title="付け方（どこで付けるか）" titleId="tag-new-ways" meta="押すと、このタグを作ってから設定の画面へ進みます。あとからでも決められます" />
           <div className={styles.waysRow}>
             {WAYS.map((item) => (
-              <button key={item.key} type="button" className={styles.wayLink} data-pressable-card onClick={() => openWay(item)}><Card surface="muted" padding="compact" layout="vertical" gap="tight">
-                <span className={styles.wayIconRow}><item.Icon className={styles.wayIcon} aria-hidden="true" /><ArrowRight data-link-indicator size={16} aria-hidden="true" /></span>
-                <span className={styles.wayTitle}>{item.title}</span>
-                <span className={styles.wayNote}>{item.note}</span>
-              </Card></button>
+              <GoCard key={item.key} title={item.title} note={item.note} Icon={item.Icon} onPress={() => openWay(item)} />
             ))}
           </div>
         </Card>

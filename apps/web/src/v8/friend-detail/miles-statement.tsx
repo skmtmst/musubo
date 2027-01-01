@@ -11,17 +11,18 @@ import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
 import Pagination, { paginationSummary } from '@/components/shared/pagination'
+import { PAGE_SIZES } from '@/components/shared/page-size-options'
 import SectionHeader from '@/components/shared/section-header'
 import { DelayedSkeleton, ListSkeleton } from '@/components/shared/skeleton'
 import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import { api, type MileageHistoryItem, type MileageSummary } from '@/lib/api'
 import { formatListDateTime, formatNumber } from '@/lib/format'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
-import { formatMileageChange, mileageEntryTypeLabel, mileageStatusLabel } from '@/v8/mileage/display'
+import { formatMileageChange, mileageEntryTypeLabel, mileageStatusLabel } from '@/lib/mileage-words'
 import styles from './detail.module.css'
 
 const HISTORY_LIMIT = 100
-const PAGE_SIZE = 10
+const [ROWS] = PAGE_SIZES
 const RESTRICTED = '権限の外側にあるアカウントの記録'
 
 type Loaded = { key: string; status: 'ready'; summary: MileageSummary; history: MileageHistoryItem[] } | { key: string; status: 'loading' } | { key: string; status: 'error' }
@@ -49,7 +50,7 @@ export default function MilesStatement({ friendId, accountId }: { friendId: stri
   const { summary, history } = state
   const fromEc = summary.balanceSource === 'ec'
   const page = pageState.key === key ? pageState.page : 1
-  const rows = history.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const rows = history.slice((page - 1) * ROWS, page * ROWS)
   const detailHref = `/mileage/friends/detail?id=${encodeURIComponent(friendId)}`
   return (
     <>
@@ -83,10 +84,10 @@ export default function MilesStatement({ friendId, accountId }: { friendId: stri
                 })}
               </tbody>
             </DataTable>
-            <Pagination page={page} pageCount={Math.ceil(history.length / PAGE_SIZE)} onPageChange={(next) => setPageState({ key, page: next })} summary={<>
+            <Pagination page={page} pageCount={Math.ceil(history.length / ROWS)} onPageChange={(next) => setPageState({ key, page: next })} summary={<>
               {/* 口は新しい順に上限まで返す。上限に届いた時は、全部ではないと分かるようにする。 */}
               {history.length >= HISTORY_LIMIT ? `新しい${formatNumber(HISTORY_LIMIT)}件のうち ` : null}
-              {paginationSummary(history.length, (page - 1) * PAGE_SIZE + 1, Math.min(page * PAGE_SIZE, history.length))}
+              {paginationSummary(history.length, (page - 1) * ROWS + 1, Math.min(page * ROWS, history.length))}
             </>} />
           </>
         )}

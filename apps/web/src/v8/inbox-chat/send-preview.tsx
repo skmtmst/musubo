@@ -29,7 +29,7 @@ export function InboxUnresolvedNotice({ preview, tokenNames, extraTokens=[] }: {
 export function InboxResolvedText({ preview, content, tokenNames, scope, extraTokens = [] }: { extraTokens?: readonly InsertTokenSpec[]; preview: InboxPreview; content: string; tokenNames: InsertTokenNames; scope: string | null }) {
   /*
    * 全文の窓は開いた時の相手・本文・結果に結び付ける。どれかが変わったら開いていた印を捨てる
-   * （新しい結果で古い窓を出さず、前の相手・本文へ戻っても勝手に開き直さない）。
+   * （ほかの相手や本文の結果の上に、窓を残したり勝手に開いたりしない）。
    */
   const allTokens = [...CHAT_INSERT_TOKENS, ...extraTokens]
   const tokensKey = JSON.stringify([scope, splitInsertTokens(content, allTokens, tokenNames, { markUnknown: true }).flatMap((piece) => piece.kind === 'chip' ? [piece.spec.token] : [])])
