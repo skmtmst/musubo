@@ -270,7 +270,7 @@ it('未読が他端末で減って続きが空で返ったら、1ページ目を
   } }))
   render(<NotificationsV8 />)
   await screen.findByText('通知0')
-  fireEvent.click(screen.getByRole('button', { name: /さらに読み込む/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /さらに読み込む/ }))
   await waitFor(() => expect(fx.list).toHaveBeenCalledTimes(3))
   expect(fx.list.mock.calls[2]![1]).toMatchObject({ offset: 0 })
   await waitFor(() => expect(screen.getByRole('tab', { name: '未読 50' })).toBeTruthy())
