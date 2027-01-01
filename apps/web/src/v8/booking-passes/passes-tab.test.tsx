@@ -79,6 +79,12 @@ describe('回数券・月謝の表', () => {
     await waitFor(() => expect(screen.getByText('店頭のお会計（ビストロ 見本 本店）・LINE販売印（購入は未公開）')).toBeTruthy())
     const useLink = screen.getByRole('link', { name: '店頭で回数券を使う' })
     expect(useLink.getAttribute('href')).toBe('/restaurant-test/reservations/passes')
+    const create = screen.getByRole('link', { name: '回数券・月謝を作る' })
+    const search = useLink.closest('[data-template-region="toolbar"]')!.querySelector('input')!
+    const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(follows(create, useLink) && follows(useLink, search)).toBe(true)
+    const guide = screen.getByText(/回数券・月謝は、お客さまごとに入れます/).closest('[data-design-part="notice"]')!
+    expect(guide.hasAttribute('data-compact')).toBe(false)
 
     fireEvent.click(screen.getByRole('button', { name: '日替わりランチ 11回券の操作' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: '複製' }))
@@ -101,16 +107,16 @@ describe('回数券・月謝の表', () => {
     fireEvent.click(within(await screen.findByRole('option', { name: '月謝' })).getByRole('button'))
     await screen.findByText('monthly 0')
     expect(api.list).toHaveBeenLastCalledWith('a', '', 0, 20, 'monthly')
-    expect(screen.getByText('21 件中 1〜20 件')).toBeTruthy()
+    expect(screen.getByText('21件中 1〜20件')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '次のページ' }))
     await screen.findByText('monthly 20')
     expect(api.list).toHaveBeenLastCalledWith('a', '', 20, 20, 'monthly')
-    expect(screen.getByText('21 件中 21〜21 件')).toBeTruthy()
+    expect(screen.getByText('21件中 21〜21件')).toBeTruthy()
     fireEvent.click(screen.getByLabelText('種類で絞り込む'))
     fireEvent.click(within(await screen.findByRole('option', { name: 'すべて' })).getByRole('button'))
     await screen.findByText('all 0')
     expect(api.list).toHaveBeenLastCalledWith('a', '', 0, 20, undefined)
-    expect(screen.getByText('41 件中 1〜20 件')).toBeTruthy()
+    expect(screen.getByText('41件中 1〜20件')).toBeTruthy()
   })
 
   it('種類変更後に遅れて届く応答は選択結果を上書きしない', async () => {
@@ -126,7 +132,7 @@ describe('回数券・月謝の表', () => {
     await screen.findByText('ヨガ 月 4 回')
     await act(async () => { resolveOld({ success: true, data: { items: [PLANS[0]], total: 99, summary } }); await old })
     expect(screen.queryByText('ヨガ 10 回券')).toBeNull()
-    expect(screen.getByText('1 件中 1〜1 件')).toBeTruthy()
+    expect(screen.getByText('1件中 1〜1件')).toBeTruthy()
   })
 
   it('試験が0件でも未接続の実課金を0件にせず、理由を説明から読める', async () => {
