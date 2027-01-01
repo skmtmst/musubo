@@ -20,6 +20,14 @@ describe('流入経路の「動き」（WEB033）', () => {
     expect(deliveredTo(row, null)).toBe('全員')
   })
 
+  it('付けるタグの名前を2行目に出し、読めない名前は未設定と分ける', () => {
+    const [row] = buildRows([route({ tagId: 'tag-1' })], [], null)
+    expect(deliveredLines(row, { tag: '来店あり' }, null)[1]).toBe('付けるタグ：来店あり')
+    expect(deliveredLines(row, {}, null)[1]).toBe('付けるタグ：名前を確認できません')
+    const [stopped] = buildRows([route({ tagId: 'tag-1', isActive: false })], [], null)
+    expect(deliveredLines(stopped, { tag: '来店あり' }, null)).toEqual(['停止中（何も届きません）', '付けるタグ：来店あり'])
+  })
+
   it('停止中の経路は、共通が動く設定でも届く物を並べない', () => {
     const [row] = buildRows([route({ isActive: false, introTemplateId: 'm1' })], [], null)
     expect(deliveredLines(row, { template: 'ようこそ' }, { ownRuleNames: [], actions: ['タグを付ける'], reaches: ['first_time'] }))

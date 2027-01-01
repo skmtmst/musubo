@@ -22,9 +22,6 @@ describe('inflow link tag auto-assignment UI wiring', () => {
     expect(page).toContain('if (tagRes.success && Array.isArray(tagRes.data)) setTags(tagRes.data)');
     expect(rows).toContain('tagId: r.tagId');
     expect(page).toContain('const tag = tags.find((t) => t.id === r.tagId)');
-    // 付けるタグは「届くもの」の2行目に出す。
-    expect(page).toContain('deliveredLines(r, { scenario: sc?.name, tag: tag?.name, template: introTemplate?.name }, rowRules)');
-    expect(rows).toContain('付けるタグ：${row.tagId ? names.tag');
     expect(page).toContain('tags={tags}');
   });
 
