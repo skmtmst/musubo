@@ -49,7 +49,7 @@ import { ReservationCreateDialog } from '@/v8/restaurant/front-desk/public/reser
 import { WalkInDialog } from '@/v8/restaurant/front-desk/public/walk-in-dialog/index'
 import { bookingEmptyState, EmptyBookings } from './empty-bookings'
 import { StyleAnalyticsView } from './analytics'
-import { DayList,MonthCalendar,WeekCalendar } from './calendar'
+import { CalendarScale,DayList,MonthCalendar,WeekCalendar } from './calendar'
 import { RANGES,TAB_KEYS,TAB_PARAM,type DashboardTab,type DashboardView } from './config'
 import { ANALYTICS_DAYS,COMPARE } from './dashboard-options'
 import { jstToday,shiftDate } from './date-range'
@@ -124,6 +124,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const { cfg, router, tab, subTab, view, selectView, range, days, accountId, role, roleWrite, canWrite, rowWrite, rowLock, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, failed, analytics, analyticsFailed, layout, layoutFailed, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics, viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floors, loadedAt, store, tables, courses = [], boardRevision = 0, bumpBoardRevision, setParam, load, loadAnalytics, setCardDefaults, roster, rosterRow, today, preparing, openPayment, reload, subtitle, openRow, markVisit, futureVisitDialog, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, alertAction, attend, reloadRoster, KIND, saveClosure, addNew } = useStyleDashboard(style)
   useEffect(()=>setFloorView(initialFloorView),[accountId])
 
+  const setRange = (next: typeof range) => setParam({ range: next === 'today' ? null : next })
   const restaurantListTab = style === 'restaurant' && (tab === 'bookings' || tab === 'people')
   const absence = useEventAbsence({ accountId, scope: JSON.stringify([style, date, rosterId]), onSaved: reloadRoster })
   const setup = useStyleSetup(accountId || null, role)
@@ -185,7 +186,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
     <ListToolbarFrame singleRow data-control-row>
       {analyticsTab
         ? <SegmentedControl aria-label="期間" value={days} onChange={(v) => setParam({ days: v })} options={ANALYTICS_DAYS} />
-        : <SegmentedControl aria-label="期間" value={range} onChange={(v) => setParam({ range: v === 'today' ? null : v })} options={RANGES} />}
+        : <SegmentedControl aria-label="期間" value={range} onChange={setRange} options={RANGES} />}
       {boardFilters ? null : <><div className={styles.dateBox} data-short={analyticsTab || undefined}><DateField value={date} onChange={setDate} displayFormat={analyticsTab ? 'short' : 'day'} clearable={false} /></div>
       <EntitySelect compact width={152} aria-label={cfg.staffNoun} valuePrefix={`${cfg.staffNoun}：`} value={staff} onChange={setStaff} options={staffOptions} /></>}
       <ListToolbarEnd>
@@ -258,11 +259,12 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
     let main: ReactNode
     let aside: ReactNode = side
     if (view === 'calendar') {
+      const calendarScale = <CalendarScale range={range} onRange={setRange} />
       if (range === 'month' && today.month) {
-        main = <MonthCalendar month={today.month} onMove={(s) => setDate(s === 0 ? jstToday() : shiftDate(date, 'month', s))} onDay={(d) => setDate(d)} />
+        main = <MonthCalendar scale={calendarScale} month={today.month} onMove={(s) => setDate(s === 0 ? jstToday() : shiftDate(date, 'month', s))} onDay={(d) => setDate(d)} />
         aside = <DayList month={today.month} href={cfg.links.bookings} canWrite={canWrite} />
       } else if (today.week) {
-        main = <WeekCalendar empty={emptyBookings} week={today.week} period={range === 'today' ? 'day' : 'week'} canWrite={canWrite} onMove={(s) => setDate(s === 0 ? jstToday() : shiftDate(date, range === 'today' ? 'today' : 'week', s))} onSlot={(day, time) => addNew({ date: day, time })} onOpen={(id) => { const row = today.rows.find((item) => item.id === id); if (row) openRow(row) }} />
+        main = <WeekCalendar scale={calendarScale} empty={emptyBookings} week={today.week} period={range === 'today' ? 'day' : 'week'} canWrite={canWrite} onMove={(s) => setDate(s === 0 ? jstToday() : shiftDate(date, range === 'today' ? 'today' : 'week', s))} onSlot={(day, time) => addNew({ date: day, time })} onOpen={(id) => { const row = today.rows.find((item) => item.id === id); if (row) openRow(row) }} />
         aside = null
       } else main = emptyBookings ?? <ListState kind="empty" title="カレンダーに出す予約はまだありません" />
     } else if (view === 'floor') {
