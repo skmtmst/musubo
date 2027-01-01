@@ -4,10 +4,10 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 import { compileUiStyles } from './compile-ui-styles.mjs'
-import { crossCellColors } from '../../src/v8/analytics/cross-cell-colors.ts'
+import { heatmapLevel } from '../../src/components/shared/heatmap-level.ts'
 
 const globalsPath = fileURLToPath(new URL('../../src/app/globals.css', import.meta.url))
-const screen = readFileSync(new URL('../../src/v8/analytics/analytics.module.css', import.meta.url), 'utf8').replace(/:global\(([^)]+)\)/g, '$1')
+const screen = readFileSync(new URL('../../src/components/shared/heatmap-table.module.css', import.meta.url), 'utf8').replace(/:global\(([^)]+)\)/g, '$1')
 
 test('クロス分析の全濃度は通常・選択・ホバー・キーボード焦点で4.5:1以上', async () => {
   const browser = await chromium.launch()
@@ -16,22 +16,24 @@ test('クロス分析の全濃度は通常・選択・ホバー・キーボー�
   try {
     const page = await browser.newPage({ viewport: { width: 1152, height: 900 } })
     await page.setContent(`<html data-theme="v8"><style>${globals}\n${screen}</style><style>button { transition-duration: 0s !important; animation: none !important; }</style><main style="background:var(--color-canvas)"></main>`)
-    const fixtures = Array.from({ length: 101 }, (_, value) => ({ value, ...crossCellColors(value, 100) }))
+    const fixtures = Array.from({ length: 101 }, (_, value) => ({ value, level: heatmapLevel(value, 100) }))
     await page.evaluate(fixtures => {
       const main = document.querySelector('main')
       for (const cell of fixtures) {
         const button = document.createElement('button')
-        button.className = 'gridCell'
+        button.className = 'cell'
+        button.dataset.size = 'compact'
+        button.dataset.level = String(cell.level)
         button.dataset.part = 'heatmap-cell'
         button.dataset.value = String(cell.value)
-        if (cell.strong) button.dataset.strong = ''
-        if (cell.value === 0) { button.dataset.empty = ''; button.disabled = true }
-        if (cell.backgroundColor) button.style.backgroundColor = cell.backgroundColor
+        if (cell.value === 0) button.disabled = true
         button.setAttribute('aria-pressed', 'false')
         button.textContent = String(cell.value)
         main.appendChild(button)
       }
     }, fixtures)
+    const box = await page.locator('[data-value="50"]').evaluate(el => ({ height: el.getBoundingClientRect().height, expected: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tpl-an-grid-cell-h')) }))
+    assert.equal(box.height, box.expected, '低いマスの高さが全体の決まりに負けていない')
     const measure = async (value, state) => {
       const result = await page.locator(`[data-value="${value}"]`).evaluate(el => {
         const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')
@@ -56,7 +58,7 @@ test('クロス分析の全濃度は通常・選択・ホバー・キーボー�
       records.push({ value, state, ...result })
     }
     for (const selected of [false, true]) {
-      await page.locator('button').evaluateAll((buttons, selected) => buttons.forEach(el => { el.setAttribute('aria-pressed', String(selected)); if (selected) el.dataset.active = ''; else delete el.dataset.active }), selected)
+      await page.locator('button').evaluateAll((buttons, selected) => buttons.forEach(el => el.setAttribute('aria-pressed', String(selected))), selected)
       for (const value of fixtures.map(cell => cell.value)) {
         const cell = page.locator(`[data-value="${value}"]`)
         await page.mouse.move(1151, 899)

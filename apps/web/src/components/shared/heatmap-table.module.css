@@ -24,6 +24,19 @@
 .cell[data-level='3'] { background: color-mix(in srgb, var(--color-accent-deep) 55%, var(--color-canvas)); }
 .cell[data-level='4'] { background: var(--color-accent-deep); color: var(--color-on-accent); }
 .cell[aria-pressed='true'] { outline: var(--polish-focus-width) solid var(--color-ink); outline-offset: calc(var(--polish-focus-offset) * -1); }
+.cell[data-size='compact'] {
+  --polish-disabled-opacity: 1;
+  display: block;
+  flex: 1 1 0;
+  block-size: var(--tpl-an-grid-cell-h);
+  min-block-size: 0;
+  padding: 0;
+  border-radius: var(--radius-mini);
+  font-size: var(--text-caption);
+  font-weight: 700;
+  text-align: center;
+}
+.cell[data-size='compact']:disabled { color: var(--color-ink-faint); cursor: default; }
 .cellName { overflow: hidden; font-size: var(--text-micro); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .cellCount { font-size: var(--text-body); font-weight: 700; }
 

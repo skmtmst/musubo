@@ -22,7 +22,7 @@ import { api, ApiError, type AnalyticsCrossAxis, type AnalyticsCrossResult } fro
 import { formatNumber, formatTime } from '@/lib/format'
 import { downloadCsv, periodCaption, useRegisterExport } from './parts'
 import styles from './analytics.module.css'
-import { crossCellColors } from './cross-cell-colors'
+import { CompactHeatmapCell } from '@/components/shared/heatmap-table'
 import PeriodPicker, { useReportPeriod } from '@/components/shared/period-picker'
 import { Field } from '@/components/shared/form-controls'
 import { csvFileName } from '@/lib/csv-file-name'
@@ -515,12 +515,8 @@ export default function CrossV8({
                 const cell = lookup.get(`${row.key}\u0000${col.key}`)
                 const n = cell?.value ?? 0
                 // 濃さはその表の最大を基準にする（表ごとに桁が違うため）。
-                const colors = crossCellColors(n, summary?.max ?? 0)
-                const active = picked?.rowKey === row.key && picked?.columnKey === col.key
-                return <button key={col.key} type="button" className={styles.gridCell} data-part="heatmap-cell" data-active={active || undefined} data-strong={colors.strong || undefined} data-empty={n === 0 || undefined} disabled={n === 0} aria-pressed={active}
-                  aria-label={`${row.label} × ${col.label} ${formatNumber(n)} ${unit}`}
-                  onClick={() => setPickedKey({ rowKey: row.key, columnKey: col.key })}
-                  style={n > 0 ? { backgroundColor: colors.backgroundColor } : undefined}>{formatNumber(n)}</button>
+                return <CompactHeatmapCell key={col.key} label={`${row.label} × ${col.label} ${formatNumber(n)} ${unit}`} value={n} max={summary?.max ?? 0}
+                  selected={picked?.rowKey === row.key && picked?.columnKey === col.key} onSelect={() => setPickedKey({ rowKey: row.key, columnKey: col.key })} />
               })}
               <span className={styles.gridTotal}>{formatNumber(rowTotals.get(row.key) ?? 0)}</span>
             </div>)}
