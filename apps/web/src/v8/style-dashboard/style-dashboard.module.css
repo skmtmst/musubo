@@ -12,6 +12,9 @@
 .inset { display: flex; flex-direction: column; gap: var(--polish-space-field); padding-inline: var(--polish-space-section); }
 /* 頭の下の縦積みが間隔の唯一の持ち主。共有Noticeの上下余白を消し、帯→帯を12にそろえる。 */
 :global(:root) .inset > :global([data-design-part='notice']) { margin-block: 0; }
+/* 案内の入れ物は並びに影響しない。測る時だけ使う。 */
+.introSlot { display: contents; }
+.introBone { display: block; }
 .alert { min-inline-size: 0; }
 .alertActions { display: flex; gap: var(--polish-space-row); flex-wrap: nowrap; }
 

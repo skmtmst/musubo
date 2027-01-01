@@ -55,6 +55,7 @@ import { CalendarScale,DayList,MonthCalendar,WeekCalendar } from './calendar'
 import { RANGES,TAB_KEYS,TAB_PARAM,type DashboardTab,type DashboardView } from './config'
 import { ANALYTICS_DAYS,COMPARE } from './dashboard-options'
 import { jstToday,shiftDate } from './date-range'
+import { IntroSlot, useIntroSlot } from './intro-slot'
 import { LessonRoster } from './lesson-roster'
 import type { IndustryStyle,StyleAlertAction,StyleKpi,StyleRow } from './model'
 import { TodayCheck, TodayCheckAlert } from './today-check'
@@ -140,6 +141,8 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const firstRunPopup = useFirstRunPopup({
     accountId: accountId || null, canManage: canManageRole(role), summary: start.summary, guidePhase: wizard.dialog || wizard.open || start.guide.loading ? 'loading' : start.guide.phase,
   })
+  const introWaiting = start.status === 'loading' || setup.status === 'loading'
+  const introSlot = useIntroSlot({ accountId, style, waiting: introWaiting, failed: Boolean(start.error || setup.error), shape: JSON.stringify([start.folded, start.summary?.done, start.summary?.total]) })
   const emptyBookingState = today ? bookingEmptyState(style, today) : null
   const hasEmptyBookingAction = tab === 'main' && range === 'today' && today && !search && (emptyBookingState === 'no-bookings' || emptyBookingState === 'no-classes')
   const roleLock = role === null ? undefined : lockUnless(roleWrite)
@@ -366,7 +369,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
 
   return (
     <KpiValueMotionProvider scope={accountId ? JSON.stringify([accountId, style, date, range, days, staff, compare, tab, subTab, view]) : null}>
-    <DashboardPage boardId={`style-${style}`} initialContent={{ scope: JSON.stringify([accountId, style]), pending: start.status === 'loading' || setup.status === 'loading' || (!today && !failed) }} title={cfg.title} help={cfg.help} actions={headActions}>
+    <DashboardPage boardId={`style-${style}`} initialContent={{ scope: JSON.stringify([accountId, style]), pending: (introWaiting && introSlot.reserved === null) || (!today && !failed) }} title={cfg.title} help={cfg.help} actions={headActions}>
       <div className={styles.inset}>
         <DashboardTop intro={<>
         {absence.notice}
@@ -374,6 +377,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
         {!roleWrite && role !== null ? <ReadOnlyNotice /> : null}
         {style === 'restaurant' && store.error && tab !== 'bookings' ? <Notice tone="warn" action={<>{canWrite ? <Button href="/settings/booking-media">店舗の選択を確認する</Button> : null}<Button onClick={() => void store.reload()}>店舗情報を読み直す</Button></>}>{canWrite ? '店舗情報を確認できませんでした。店舗の選択を確認するか、読み直してください。' : '店舗情報を確認できませんでした。読み直しても解決しない場合は管理者にお問い合わせください。'}</Notice> : null}
         {/* 未設定のボタンの警告の帯は出さない（承認済み Pen「はじめにやること08d_v04」でこの帯を削除）。 */}
+        <IntroSlot slot={introSlot}>
         <ReservationFormRepairNotices notices={start.progress?.notices} role={role}/>
         {role !== null && (start.summary || start.error || setupRest || setup.error || !canManageRole(role)) ? <FirstStepsCard styleEntry={<StyleChangeInline state={setup.data?.state} error={setup.error} onRetry={setup.reload} />} onRetry={start.reload} summary={start.summary} keepVisible={shouldKeepFirstStepsVisible(start, setup)} folded={start.folded} onToggle={start.toggle} readOnly={role === 'viewer'} role={role} guide={start.guide} firstMessageInline={style === 'restaurant'}
           onRecheck={start.watchExpired ? start.rewatch : undefined}
@@ -381,6 +385,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
             {setup.error && canManageRole(role) ? <ListState kind="error" density="compact" title="使い方の設定を確認できませんでした" error={setup.error} onRetry={setup.reload} /> : null}</>} /> : null}
         {/* はじめにやることが全部済んだ飲食店だけ「もっと使いこなす」（A08）。 */}
         {style === 'restaurant' && accountId && canManageRole(role) && start.summary && start.summary.done >= start.summary.total && !shouldKeepFirstStepsVisible(start, setup) ? <MoreGuideCard accountId={accountId} steps={start.progress?.moreGuide} /> : null}
+        </IntroSlot>
         {metricSelectionFallback ? <Notice tone="info" action={<Button onClick={reloadPresentation}>表示設定を読み直す</Button>}>保存した表示設定を確認できないため、業種の初期表示にしています。</Notice> : null}
         </>} controls={restaurantListTab ? undefined : <div className={styles.head}>{subtitle ? <DashboardSubtitle>{subtitle}</DashboardSubtitle> : null}{filters}</div>}>
         {salonPeriodAnalytics || restaurantListTab || (today && today.kpis.length === 0) ? null : <KpiBand layout="link-row" maxColumns={5} data-style-dashboard={style}>

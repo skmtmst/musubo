@@ -147,7 +147,7 @@ describe('useStoreToday アカウント切替時の旧店舗データ破棄と�
     expect(result.current.dayReservationsFailed).toBe(true)
     expect(result.current.dayReservations).toBeNull()
   })
-  it('前回のお名前は、同じ本人・同じ権限の時だけ「前回の物」の印つきで先に出す', async () => {
+  it('控えのお名前を、同じ本人・同じ権限の時だけ「前回の物」の印つきで先に出す', async () => {
     const person = (id: string, permissionKeys: string[]) => ({ id, role: 'staff', permissionKeys }) as unknown as StaffMember
     rememberStaffIdentity(person('staff-1', ['a']))
     const first = renderHook(() => useStoreToday('acc-a'))

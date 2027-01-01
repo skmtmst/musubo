@@ -118,7 +118,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   // 前回の表示（この端末に12時間）。同じ本人・同じ権限の物だけを、最新を読み終えるまでの間だけ使い、読めたら必ず差し替える。
   const owner = usePreviousViewOwner()
   useEffect(() => {
-    if (accountId && owner) forgetDeviceSnapshotsExcept(['dashboard', 'store-today', 'home', 'setup-chip'].map((name) => `${name}:${accountId}|${owner}|`))
+    if (accountId && owner) forgetDeviceSnapshotsExcept(['dashboard', 'dashboard-intro', 'store-today', 'home', 'setup-chip'].map((name) => `${name}:${accountId}|${owner}|`))
   }, [accountId, owner])
   const previousRead = useMemo(
     () => (accountId && owner ? readDeviceSnapshot<DashboardSnapshot>(dashboardSnapshotKey(accountId, owner, scope), DASHBOARD_SNAPSHOT_MAX_AGE) : null),
