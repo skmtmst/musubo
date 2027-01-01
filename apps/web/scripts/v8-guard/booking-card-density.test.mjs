@@ -208,3 +208,19 @@ for(const [width,inset] of [[1440,0],[1152,.5]])test(`盤を下へ送っても�
     assert.equal(corner,0,'送る前は、時刻の行のすぐ下から1卓目が始まる')
   }finally{await page.close();await browser.close()}
 })
+
+for(const width of [1440,390])test(`下へ動かしても、留めた時刻の行の上と中に卓の名前や線が見えない ${width}`,async()=>{
+  const browser=await connectGuardBrowser(),page=await browser.newPage({deviceScaleFactor:2,reducedMotion:'reduce'})
+  try{
+    await mount(page,width,'normal');const scroller=page.locator('[data-board-scroll]')
+    // 卓の名前と線だけを緑にして動かし、時刻の行までの範囲に緑が1点も無いことを、描いた絵で確かめる。
+    await page.addStyleTag({content:'main{margin-left:0!important}[data-board-scroll]{max-block-size:320px!important}[data-resource-id]{background:#0f0!important}[class*="_resource"]:has(>[data-resource-id]),[class*="_resource"]>strong{background:#0f0!important;color:#0f0!important;border-color:#0f0!important}'})
+    for(const top of [0,37,90.5,173]){
+      const moved=await scroller.evaluate((el,value)=>{el.scrollTop=value;return el.scrollTop},top);await paint(page)
+      if(top)assert.ok(moved>0,'表の中で縦に動く')
+      const area=await scroller.evaluate(el=>{const b=el.getBoundingClientRect(),h=el.querySelector('[class*="_timeHead"]').getBoundingClientRect();return {x:b.left,y:b.top,width:el.clientWidth,height:h.bottom-b.top-2}})
+      const seen=await page.evaluate(async source=>{const image=new Image();image.src=source;await image.decode();const c=document.createElement('canvas');c.width=image.width;c.height=image.height;const g=c.getContext('2d');g.drawImage(image,0,0);const d=g.getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i+1]>200&&d[i]<120&&d[i+2]<120)n++;return n},`data:image/png;base64,${(await page.screenshot({clip:area})).toString('base64')}`)
+      assert.equal(seen,0,`${top}px 動かした時に見えている点`)
+    }
+  }finally{await page.close();await browser.close()}
+})

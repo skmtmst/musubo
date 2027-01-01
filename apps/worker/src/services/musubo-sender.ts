@@ -36,8 +36,7 @@ export async function sendFromMusubo(env: MusuboSenderEnv, mail: MusuboMail): Pr
   } catch (error) {
     const code = (error as { code?: unknown } | null)?.code;
     if (typeof code === 'string' && REFUSED.has(code)) {
-      // 決まった表の番号だけが入る。
-      logger.warn(`musubo_mail.refused.${code}`);
+      logger.warn('musubo_mail.refused_use_shared_server');
       return false;
     }
     // 送る口の文には宛先が入るかもしれない。番号だけにして、記録や画面へ残さない。

@@ -71,10 +71,11 @@ export const opsMethods = {
       fetchApi<ApiResponse<{ featurePacks: string[] }>>(`/api/ops/tenants/${encodeURIComponent(id)}/feature-packs`, { method: 'PATCH', body: JSON.stringify({ featurePacks }) }),
     impersonation: {
       current: () => fetchApi<ApiResponse<OpsImpersonation | null>>('/api/ops/impersonation/current'),
-      start: (tenantId: string) => fetchApi<ApiResponse<OpsImpersonation>>('/api/ops/impersonation/start', { method: 'POST', body: JSON.stringify({ tenantId }) }),
-      write: (reason: string, expectedSessionId?: string) => fetchApi<ApiResponse<OpsImpersonation>>('/api/ops/impersonation/write', { method: 'POST', body: JSON.stringify({ reason, expectedSessionId }) }),
+      /* 代理ログインに関わる3つも、本人確認が要る。 */
+      start: (tenantId: string) => withStepUpWindow('ops.impersonation', '代理ログインを始める', (token) => fetchApi<ApiResponse<OpsImpersonation>>('/api/ops/impersonation/start', { method: 'POST', headers: stepUpHeader(token), body: JSON.stringify({ tenantId }) })),
+      write: (reason: string, expectedSessionId?: string) => withStepUpWindow('ops.impersonation', '書き込みに切り替える', (token) => fetchApi<ApiResponse<OpsImpersonation>>('/api/ops/impersonation/write', { method: 'POST', headers: stepUpHeader(token), body: JSON.stringify({ reason, expectedSessionId }) })),
       read: () => fetchApi<ApiResponse<OpsImpersonation>>('/api/ops/impersonation/read', { method: 'POST', body: '{}' }),
-      revealPii: (reason: string, expectedSessionId?: string) => fetchApi<ApiResponse<OpsImpersonation>>('/api/ops/impersonation/pii-reveal', { method: 'POST', body: JSON.stringify({ reason, expectedSessionId }) }),
+      revealPii: (reason: string, expectedSessionId?: string) => withStepUpWindow('ops.impersonation', '個人情報を表示する', (token) => fetchApi<ApiResponse<OpsImpersonation>>('/api/ops/impersonation/pii-reveal', { method: 'POST', headers: stepUpHeader(token), body: JSON.stringify({ reason, expectedSessionId }) })),
       end: () => fetchApi<ApiResponse<null>>('/api/ops/impersonation/end', { method: 'POST', body: '{}' }),
     },
     audit: (params?: { tenantId?: string; action?: string; from?: string; to?: string; limit?: number; offset?: number }) => {
