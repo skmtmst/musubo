@@ -5,6 +5,8 @@ export interface MusuboFinalLineEndState {
   phase: 'choose' | 'scheduled' | 'ending' | 'ended'
   lineAccountId: string | null
   lineName: string
+  /** 終了するLINEの名前。2個以上つないでいる時は、全部まとめて終える。 */
+  lineNames?: string[]
   billingState: 'awaiting_first_line' | 'trialing' | 'active' | 'past_due' | 'ended'
   interval: 'month' | 'year'
   firstChargeDate: string | null

@@ -1,4 +1,5 @@
 import { musuboIndividualQuotePrice, type MusuboIndividualQuote } from '@line-crm/shared';
+import { MAIL_LOGO_ROW } from './musubo-mail-layout.js';
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -19,7 +20,7 @@ function shell(content: string): string {
 <body style="margin:0;padding:0;background:#f3f5f7;color:#202428;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Kaku Gothic ProN','Yu Gothic',Meiryo,sans-serif;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f5f7;"><tr><td align="center" style="padding:32px 16px 48px;">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#fff;border:1px solid #dfe5e7;border-radius:16px;">
-<tr><td style="padding:28px 32px 24px;border-bottom:1px solid #e5eaec;"><span style="display:inline-block;color:#087c43;font-size:34px;font-weight:800;line-height:1;vertical-align:middle;">m</span><span style="display:inline-block;margin-left:12px;color:#173f35;font-size:28px;font-weight:800;line-height:1.2;vertical-align:middle;">musubo</span></td></tr>
+${MAIL_LOGO_ROW}
 <tr><td style="padding:36px 32px 32px;">${content}</td></tr>
 <tr><td style="padding:20px 32px;border-top:1px solid #e5eaec;color:#778698;font-size:12px;">musubo（ムスボ） ・ このメールは送信専用です。</td></tr>
 </table></td></tr></table></body></html>`;

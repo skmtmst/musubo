@@ -1,14 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, chmodSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, chmodSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 // scripts/codex/doctor.sh の直接契約テスト。
 // curl と gh をスタブに差し替え、通信と秘密の有無だけを切り替えて判定を見る。
 // 秘密の値はテストでも扱わない。漏えい検査用のカナリアは出力に現れてはならない。
 
-const script = resolve(process.cwd(), 'scripts/codex/doctor.sh');
+const DOCTOR_SOURCE = readFileSync(resolve(process.cwd(), 'scripts/codex/doctor.sh'), 'utf8');
 
 const LOCAL_CREDENTIAL_VARS = [
   'CLOUDFLARE_API_TOKEN',
@@ -40,6 +40,7 @@ exit 0
 `;
 
 const GH_STUB = `#!/bin/sh
+printf '%s\\n' "$1" >> "$STUB_GH_CALL_FILE"
 if [ "$1" = "auth" ]; then
   [ "\${STUB_GH_AUTH:-ok}" = "ok" ] && exit 0 || exit 1
 fi
@@ -53,10 +54,17 @@ fi
 exit 1
 `;
 
-function setupStubs(): string {
+function createStubDir(): string {
   const dir = mkdtempSync(join(tmpdir(), 'doctor-stub-'));
   const curlPath = join(dir, 'curl');
   const ghPath = join(dir, 'gh');
+  const nodePath = join(dir, 'node');
+  const pnpmPath = join(dir, 'pnpm');
+  writeFileSync(join(dir, 'doctor.sh'), DOCTOR_SOURCE, 'utf8');
+  writeFileSync(nodePath, '#!/bin/sh\n[ "$*" = "--version" ] || exit 1\nprintf "v22.23.4-doctor-stub\\n"\n', 'utf8');
+  chmodSync(nodePath, 0o755);
+  writeFileSync(pnpmPath, '#!/bin/sh\n[ "$*" = "--version" ] || exit 1\nprintf "9.15.4-doctor-stub\\n"\n', 'utf8');
+  chmodSync(pnpmPath, 0o755);
   writeFileSync(curlPath, CURL_STUB, 'utf8');
   writeFileSync(ghPath, GH_STUB, 'utf8');
   chmodSync(curlPath, 0o755);
@@ -64,15 +72,36 @@ function setupStubs(): string {
   return dir;
 }
 
+let sharedStubDir = '';
+let script = '';
+let callSeq = 0;
+
+beforeAll(() => {
+  sharedStubDir = createStubDir();
+  script = join(sharedStubDir, 'doctor.sh');
+  // 初回実行時の OS による実行ファイル検査を beforeAll で済ませ、各ケースの実行時間を安定させる。
+  spawnSync('bash', [script], {
+    cwd: sharedStubDir,
+    encoding: 'utf8',
+    env: { PATH: `${sharedStubDir}:/usr/bin:/bin`, STUB_GH_SECRETS: ALL_STAGING_NAMES, STUB_GH_CALL_FILE: join(sharedStubDir, 'warmup') },
+  });
+});
+
+afterAll(() => {
+  if (sharedStubDir) rmSync(sharedStubDir, { recursive: true, force: true });
+});
+
 function runDoctor(extraEnv: Record<string, string> = {}): {
   status: number | null;
   stdout: string;
+  ghCalls: string;
 } {
-  const stubDir = setupStubs();
+  const ghCallFile = join(sharedStubDir, `gh-calls-${++callSeq}`);
   const env: Record<string, string | undefined> = {
     ...process.env,
-    PATH: `${stubDir}:${process.env.PATH ?? ''}`,
+    PATH: `${sharedStubDir}:/usr/bin:/bin:/usr/sbin:/sbin`,
     ...extraEnv,
+    STUB_GH_CALL_FILE: ghCallFile,
   };
   for (const name of LOCAL_CREDENTIAL_VARS) {
     if (!(name in extraEnv)) {
@@ -82,8 +111,10 @@ function runDoctor(extraEnv: Record<string, string> = {}): {
   if (!('DOCTOR_LOCAL' in extraEnv)) {
     delete env.DOCTOR_LOCAL;
   }
-  const result = spawnSync('bash', [script], { encoding: 'utf8', env });
-  return { status: result.status, stdout: result.stdout ?? '' };
+  const result = spawnSync('bash', [script], { cwd: sharedStubDir, encoding: 'utf8', env });
+  expect(result.stdout).toContain('Node.js: v22.23.4-doctor-stub');
+  expect(result.stdout).toContain('pnpm: 9.15.4-doctor-stub');
+  return { status: result.status, stdout: result.stdout ?? '', ghCalls: existsSync(ghCallFile) ? readFileSync(ghCallFile, 'utf8') : '' };
 }
 
 function lastLine(stdout: string): string {
@@ -92,7 +123,7 @@ function lastLine(stdout: string): string {
 
 describe('doctor Cloudflare 判定（#661）', () => {
   it('404 到達・ローカルなし・staging 完備なら最終行が合格になる', () => {
-    const { status, stdout } = runDoctor({
+    const { status, stdout, ghCalls } = runDoctor({
       STUB_CF_CODE: '404',
       STUB_GH_SECRETS: ALL_STAGING_NAMES,
     });
@@ -103,6 +134,7 @@ describe('doctor Cloudflare 判定（#661）', () => {
     expect(stdout).toContain('Worker 用 token: staging に設定あり');
     expect(stdout).toContain('Pages 用 token: staging に設定あり');
     expect(stdout).toContain('Account ID: staging に設定あり');
+    expect(ghCalls).toBe('auth\nsecret\n');
   });
 
   it('HTTP 000 だけが到達失敗で要確認になる', () => {
@@ -117,7 +149,7 @@ describe('doctor Cloudflare 判定（#661）', () => {
   });
 
   it('Worker 用の秘密名が不足すると要確認になり、足りている役割は通る', () => {
-    const { status, stdout } = runDoctor({
+    const { status, stdout, ghCalls } = runDoctor({
       STUB_CF_CODE: '404',
       STUB_GH_SECRETS: 'CLOUDFLARE_PAGES_API_TOKEN CLOUDFLARE_ACCOUNT_ID',
     });
@@ -127,6 +159,7 @@ describe('doctor Cloudflare 判定（#661）', () => {
     expect(stdout).toContain('Worker 用 token: staging に不足');
     expect(stdout).toContain('Pages 用 token: staging に設定あり');
     expect(stdout).toContain('Account ID: staging に設定あり');
+    expect(ghCalls).toBe('auth\nsecret\n');
   });
 
   it('CF_API_TOKEN だけでも Worker と Pages の代わりになる', () => {
@@ -165,8 +198,8 @@ describe('doctor Cloudflare 判定（#661）', () => {
     expect(stdout).not.toContain(canary);
   });
 
-  it('DOCTOR_LOCAL=1 でも musubo の staging 照合は走り、そろえば合格になる', () => {
-    const { status, stdout } = runDoctor({
+  it('DOCTOR_LOCAL=1 は staging の秘密を照会せず、検査しないことを表示する', () => {
+    const { status, stdout, ghCalls } = runDoctor({
       DOCTOR_LOCAL: '1',
       STUB_GH_SECRETS: ALL_STAGING_NAMES,
     });
@@ -174,31 +207,34 @@ describe('doctor Cloudflare 判定（#661）', () => {
     expect(status).toBe(0);
     expect(lastLine(stdout)).toBe('合格');
     expect(stdout).toContain('判定なし');
+    expect(stdout).toContain('Worker 用 token: 手元では調べない');
+    expect(stdout).toContain('Pages 用 token: 手元では調べない');
+    expect(ghCalls).toBe('');
   });
   it.each([
     ['Worker 用 token', 'CLOUDFLARE_PAGES_API_TOKEN CLOUDFLARE_ACCOUNT_ID'],
     ['Pages 用 token', 'CLOUDFLARE_WORKERS_API_TOKEN CLOUDFLARE_ACCOUNT_ID'],
     ['Account ID', 'CLOUDFLARE_WORKERS_API_TOKEN CLOUDFLARE_PAGES_API_TOKEN'],
-  ])('%s の不足は手元では情報、クラウドでは要確認になる', (role, names) => {
+  ])('%s の不足は手元では調べず、クラウドでは要確認になる', (role, names) => {
     for (const local of ['1', '']) {
       const { status, stdout } = runDoctor({
         DOCTOR_LOCAL: local,
         STUB_GH_SECRETS: names,
       });
-      expect(stdout).toContain(role + ': staging に不足');
+      expect(stdout).toContain(local === '1' ? '手元では調べない' : role + ': staging に不足');
       expect(status).toBe(local === '1' ? 0 : 1);
       expect(lastLine(stdout)).toMatch(local === '1' ? /^合格$/ : /^要確認/);
-      if (local === '1') expect(stdout).toContain('情報（手元の作業には不要）');
+      if (local === '1') expect(stdout).not.toContain('staging に不足');
     }
   });
 
   it.each([
     ['未認証', { STUB_GH_AUTH: 'fail' }],
     ['一覧取得失敗', { STUB_GH_LIST_OK: 'fail' }],
-  ])('staging の%sも手元では情報、クラウドでは要確認になる', (_, env) => {
+  ])('staging の%sも手元では調べず、クラウドでは要確認になる', (_, env) => {
     for (const local of ['1', '']) {
       const { status, stdout } = runDoctor({ ...env, DOCTOR_LOCAL: local });
-      expect(stdout).toContain('GitHub staging の秘密名を確認できない');
+      expect(stdout).toContain(local === '1' ? '手元では調べない' : 'GitHub staging の秘密名を確認できない');
       expect(status).toBe(local === '1' ? 0 : 1);
       expect(lastLine(stdout)).toMatch(local === '1' ? /^合格$/ : /^要確認/);
     }
@@ -212,7 +248,7 @@ describe('doctor Cloudflare 判定（#661）', () => {
     });
     expect(status).toBe(0);
     expect(lastLine(stdout)).toBe('合格');
-    expect(stdout).toContain('skmtmst/musubo の staging');
+    expect(stdout).toContain('手元では調べない');
     expect(stdout).toContain('Cloudflare API: 判定なし');
   });
 

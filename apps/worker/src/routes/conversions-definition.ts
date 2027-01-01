@@ -2,16 +2,15 @@ import { DEFAULT_TENANT_ID, hasStaffAccess, jstDate as japanDate } from '@line-c
 import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
-import { createBroadcastRetryKey } from '../features/broadcasts/broadcast-retry-key/index.js';
 import { type Context, type MiddlewareHandler } from 'hono';
-import { getConversionPointById, getApprovalNotificationState, markApprovalNotified, releaseApprovalNotification, getConversionApprovalNotifyInfo, getConversionOfferActionPlan, enrollFriendInScenario, createNotificationOnce, listUnfinishedFriendTagSideEffectRuns, canAutoRetryFriendTagSideEffect, ConversionDefinitionError, isExclusionSavable } from '@line-crm/db';
+import { getConversionPointById, getConversionOfferActionPlan, enrollFriendInScenario, createNotificationOnce, listUnfinishedFriendTagSideEffectRuns, canAutoRetryFriendTagSideEffect, ConversionDefinitionError, isExclusionSavable } from '@line-crm/db';
 import type { ConversionOfferActionPlan, ConversionPoint, ConversionMeasureMethod, ConversionDefinitionRange, ConversionDefinitionSort, ConversionDefinitionStatus, ConversionDefinitionFilter, ConversionDeduplicationMode, ConversionValueMode, ConversionReversalPolicy } from '@line-crm/db';
-import { notifyAffiliateApproval } from '../services/affiliate-notifier.js';
 import { attachTagAndFireSideEffects } from '../features/friends/friend-tag-attach/index.js';
 import type { Env } from '../worker-env.js';
 import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
 import { fail } from '../lib/fail.js';
+import { IDENTITY_KEY_SQL } from '../lib/identity-key.js';
 
 /** 受信鍵で認証した地点の範囲から友だちを検索し、複数一致も検出する。 */
 export async function findConversionIngestFriends(
@@ -474,12 +473,15 @@ export /**
  * - 古い不正参照（他アカウント・削除・無効）は黙って実行しない。実行計画の
  *   時点で所属と有効性を掛け直し、外れた参照は実行せず失敗として残す。
  *
+ * - タグとシナリオは、始める直前に stillDecided で今の判断を確かめ、変わっていれば始めない。
+ *
  * 例外は投げない。個別の動作の失敗は戻り値へ集める。実行計画の読み込み
  * 自体の失敗だけは呼び出し側の catch へ任せる（マイル連携と同じ扱い）。
  */
 async function runApprovedConversionOfferActions(
   db: D1Database,
   eventId: string,
+  stillDecided: () => Promise<boolean>,
 ): Promise<OfferActionFailure[]> {
   const plan = await getConversionOfferActionPlan(db, eventId);
   const failures: OfferActionFailure[] = [];
@@ -490,6 +492,7 @@ async function runApprovedConversionOfferActions(
       .prepare(`SELECT 1 AS present FROM friend_tags WHERE friend_id = ? AND tag_id = ?`)
       .bind(plan.friendId, plan.tagId)
       .first<{ present: number }>();
+    if (!await stillDecided()) return failures;
     if (!attached && !plan.tagExecutable) {
       // まだ付いていないのに実行できない参照 = 実行してはいけない古い不正参照。
       failures.push({
@@ -538,6 +541,7 @@ async function runApprovedConversionOfferActions(
       .bind(plan.friendId, plan.scenarioId)
       .first<{ present: number }>();
     if (!ongoing) {
+      if (!await stillDecided()) return failures;
       if (!plan.scenarioExecutable) {
         failures.push({
           action: 'scenario',
@@ -592,16 +596,22 @@ async function runApprovedConversionOfferActions(
   return failures;
 }
 
-export /** 未完の動作を運用者向けの短い文言にする。応答と一括結果で共用。 */
-function offerActionFailureMessage(failures: OfferActionFailure[]): string {
+export /**
+ * 未完の動作を運用者向けの短い文言にする。応答と一括結果で共用。
+ * noticeHeld は、LINE の知らせも動作が済むまで送らずに待っている。やり直して動作が済めば知らせも届くと伝える。
+ */
+function offerActionFailureMessage(failures: OfferActionFailure[], noticeHeld = false): string {
   const labels = failures.map((f) => (f.action === 'tag' ? 'タグ付与' : 'シナリオ開始'));
   const hasPermanent = failures.some((f) => !f.retryable);
-  return (
-    `成果は承認されましたが、案件の動作（${[...new Set(labels)].join('・')}）を完了できませんでした。` +
-    (hasPermanent
-      ? '再送しても直らない項目があります。案件の設定と通知センターの詳細を確認してください。'
-      : 'もう一度送ると完了していない分だけやり直します。')
-  );
+  const head = `成果は承認されましたが、案件の動作（${[...new Set(labels)].join('・')}）を完了できませんでした。`;
+  if (noticeHeld) {
+    return head + (hasPermanent
+      ? '再送しても直らない項目があります（詳しくは通知センター）。LINEの知らせもまだ送っていません。案件の設定を直してから［残りの処理をやり直す］を押すと、知らせも届きます。'
+      : 'LINEの知らせもまだ送っていません。［残りの処理をやり直す］を押すと、完了していない分をやり直してから、知らせも届きます。');
+  }
+  return head + (hasPermanent
+    ? '再送しても直らない項目があります。案件の設定と通知センターの詳細を確認してください。'
+    : 'もう一度送ると完了していない分だけやり直します。');
 }
 
 export /**
@@ -616,7 +626,134 @@ export interface BulkApprovalItemResult {
   succeeded: string[];
   conflicted: Array<{ id: string; currentStatus: ApprovalRevision }>;
   denied: string[];
-  failed: Array<{ id: string; error: string }>;
+  reviewRequired: Array<{ id: string; reasons: string[] }>;
+  /** decision: saved は判断は保存済みで後の処理だけが残った。unknown は保存できたか分からない。無ければ保存していない。 */
+  failed: Array<{ id: string; error: string; decision?: 'saved' | 'unknown'; /** notice は、残りが知らせだけ。approvedAt はその承認の版で、知らせだけを送り直す時に渡す。 */ left?: 'notice'; approvedAt?: string }>;
+  /** succeeded のうち、LINE の知らせが届いたか分からない物。無ければ付けない。 */
+  noticeUnknown?: string[];
+}
+
+/**
+ * 一括承認で「人が個別に確認すべき成果」を一覧（getConversionApprovalQueue）および
+ * 画面（approvalReviewReasons）と同じ基準で判定する。
+ * 単体承認口（PATCH /events/:id/approval）では呼ばず、個別の判断導線は維持する。
+ */
+export async function bulkApprovalReviewCheck(
+  db: D1Database,
+  eventId: string,
+): Promise<{ approvalStatus: 'pending' | 'approved' | 'rejected'; reasons: string[] } | null> {
+  const row = await db
+    .prepare(
+      `WITH target AS (
+         SELECT ce.id AS event_id,
+                ce.friend_id AS friend_id,
+                ce.affiliate_id AS affiliate_id,
+                ce.conversion_point_id AS point_id,
+                COALESCE(ce.approval_status, 'pending') AS approval_status,
+                friends.line_account_id AS friend_account_id,
+                (${IDENTITY_KEY_SQL}) AS identity_key,
+                CASE WHEN json_valid(ce.metadata)
+                     THEN CAST(json_extract(ce.metadata, '$.orderNumber') AS TEXT)
+                     ELSE NULL END AS order_number
+           FROM conversion_events ce
+           JOIN friends ON friends.id = ce.friend_id
+          WHERE ce.id = ? AND ce.affiliate_id IS NOT NULL
+       )
+       SELECT
+         target.approval_status AS approval_status,
+         CASE WHEN target.identity_key IS NOT NULL AND EXISTS (
+           SELECT 1
+             FROM conversion_events ce2
+             JOIN friends ON friends.id = ce2.friend_id
+            WHERE ce2.affiliate_id = target.affiliate_id
+              AND ce2.friend_id != target.friend_id
+              AND (${IDENTITY_KEY_SQL}) = target.identity_key
+         ) THEN 1 ELSE 0 END AS duplicate_flag,
+         CASE WHEN target.order_number IS NOT NULL AND EXISTS (
+           SELECT 1
+             FROM conversion_events ce2
+             JOIN friends f2 ON f2.id = ce2.friend_id
+            WHERE ce2.id != target.event_id
+              AND ce2.affiliate_id IS NOT NULL
+              AND ce2.conversion_point_id = target.point_id
+              AND f2.line_account_id IS target.friend_account_id
+              AND json_valid(ce2.metadata)
+              AND CAST(json_extract(ce2.metadata, '$.orderNumber') AS TEXT) = target.order_number
+         ) THEN 1 ELSE 0 END AS same_order_flag,
+         CASE WHEN target.order_number IS NOT NULL THEN (
+           SELECT eo.normalized_status
+             FROM ec_orders eo
+            WHERE eo.line_account_id = target.friend_account_id
+              AND eo.order_number = target.order_number
+            ORDER BY eo.updated_at DESC, eo.id DESC LIMIT 1
+         ) ELSE NULL END AS order_status
+       FROM target`,
+    )
+    .bind(eventId)
+    .first<{
+      approval_status?: string | null;
+      duplicate_flag?: number;
+      same_order_flag?: number;
+      order_status?: string | null;
+    }>();
+  if (!row) return null;
+  const approvalStatus: 'pending' | 'approved' | 'rejected' =
+    row.approval_status === 'approved' || row.approval_status === 'rejected'
+      ? row.approval_status
+      : 'pending';
+  const reasons: string[] = [];
+  if (row.duplicate_flag === 1) reasons.push('同じ友だちの重複');
+  if (row.same_order_flag === 1) reasons.push('同じ注文の重複');
+  if (row.order_status === 'refunded') reasons.push('注文は返金済み');
+  else if (row.order_status === 'cancelled') reasons.push('注文は取り消し済み');
+  return { approvalStatus, reasons };
+}
+
+/**
+ * 本文に lineAccountId が指定された一括要求では、実行前に対象の成果がすべて
+ * そのアカウントに属することを確かめる。未指定（旧画面からの要求）は従来どおり通す。
+ */
+export async function verifyBulkApprovalAccountScope(
+  c: Context<Env>,
+  rawLineAccountId: unknown,
+  rawItems: readonly unknown[],
+): Promise<Response | null> {
+  if (rawLineAccountId === undefined) return null;
+  if (typeof rawLineAccountId !== 'string' || !rawLineAccountId.trim()) {
+    return inputError(c, { success: false, error: 'lineAccountId must be a non-empty string' }, 400, ['lineAccountId']);
+  }
+  const expectedAccountId = rawLineAccountId.trim();
+  if (!(await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [expectedAccountId]))) {
+    return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
+  }
+  const eventIds = Array.from(
+    new Set(
+      rawItems
+        .map((item) => (typeof (item as { id?: unknown } | null)?.id === 'string' ? (item as { id: string }).id.trim() : ''))
+        .filter(Boolean),
+    ),
+  );
+  if (eventIds.length === 0) return null;
+  const idSet = sqlIdSet(eventIds);
+  const rows = await c.env.DB.prepare(
+    `SELECT ce.id AS event_id, cp.line_account_id AS line_account_id
+       FROM conversion_events ce
+       JOIN conversion_points cp ON cp.id = ce.conversion_point_id
+      WHERE ce.id IN (${idSet.sql})`,
+  )
+    .bind(...idSet.binds)
+    .all<{ event_id: string; line_account_id: string | null }>();
+  if (rows.results.some((row) => row.line_account_id !== expectedAccountId)) {
+    return c.json(
+      {
+        success: false,
+        code: 'LINE_ACCOUNT_MISMATCH',
+        error: '指定されたLINEアカウントと対象データの所属が一致しません',
+      },
+      403,
+    );
+  }
+  return null;
 }
 
 export async function isEventVisibleToStaff(db: D1Database, staff: AuthenticatedStaff | undefined, eventId: string): Promise<boolean> {
@@ -637,44 +774,4 @@ async function bulkItemAccountId(db: D1Database, eventId: string): Promise<strin
       WHERE ce.id = ?`,
   ).bind(eventId).first<{ line_account_id: string | null }>();
   return row?.line_account_id ?? null;
-}
-
-export /**
- * m22u : 承認通知を「欠けた分だけ1回」送る。
- *
- * 承認状態（updated/already_set）と通知の送信状態を分け、同じ承認世代の
- * 通知は1回だけ送る。再試行の修復（already_set で版・マイルを補った場合）
- * でも、未送信ならここで送る。
- *
- * 順番は「送信権の確保→送信→失敗時だけ解放」。読み直しの send だけでは
- * 同じ判断の並行要求を止められない（両方が send=true を見て2件送る）ため、
- * markApprovalNotified の CAS 結果が送ってよいかの正本。負けた側は送らない。
- * 送信の途中で落ちたら記録を戻し、再試行で送り直せるようにする（欠落防止）。
- * 通知の失敗は承認を巻き添えにしない（best-effort）。
- */
-async function notifyApprovalOnce(
-  db: D1Database,
-  env: Env['Bindings'],
-  eventId: string,
-): Promise<void> {
-  try {
-    const state = await getApprovalNotificationState(db, eventId);
-    if (!state.send || !state.approvedAt) return;
-    const info = await getConversionApprovalNotifyInfo(db, eventId);
-    // 紹介者が成果の通知を切っているときは送信処理に進まない。
-    if (!info || !info.notifyOnConversion) return;
-    const claimed = await markApprovalNotified(db, eventId, state.approvedAt);
-    if (!claimed) return;
-    try {
-      await notifyAffiliateApproval(db, env, info.affiliateId, info.offerName, info.rewardAmount,
-        await createBroadcastRetryKey('affiliate-approval', eventId, state.approvedAt));
-    } catch (err) {
-      // 送信の途中で落ちたら同じ世代の記録だけ戻す。世代が変わって
-      // いたら戻さない（新しい世代の未送信を消さない）。
-      await releaseApprovalNotification(db, eventId, state.approvedAt);
-      throw err;
-    }
-  } catch (err) {
-    logger.error("conversions.notify_approval_once_failed");
-  }
 }

@@ -1,7 +1,11 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { withHonorific } from '@line-crm/shared'
 import { api } from '@/lib/api'
+import { japaneseDetailOf } from '@/components/shared/api-error-message'
+import Button from '@/components/shared/button'
+import Notice from '@/components/shared/notice'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import CloseButton from '@/components/shared/close-button'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
@@ -13,6 +17,7 @@ interface Friend {
 }
 
 interface LoginUserCandidate extends Friend {
+  staffId?: string
   staffName: string
   sameAccount: boolean
 }
@@ -24,6 +29,9 @@ interface TestRecipientsSettingProps {
 export default function TestRecipientsSetting({ accountId }: TestRecipientsSettingProps) {
   const saveErrors = useSaveFormErrors()
   const [recipients, setRecipients] = useState<Friend[]>([])
+  /** ブロックしていて届かない人。書き戻す時に黙って消さない。 */
+  const [unreachable, setUnreachable] = useState<{ id: string; displayName: string }[]>([])
+  const revisionRef = useRef(0)
   const [loginUsers, setLoginUsers] = useState<LoginUserCandidate[]>([])
   const [loading, setLoading] = useState(true)
   // 読み込み失敗と未設定を分ける。失敗を黙って空配列にすると「未設定」の嘘を出す。
@@ -53,6 +61,8 @@ export default function TestRecipientsSetting({ accountId }: TestRecipientsSetti
      */
     if (recipientResult.status === 'fulfilled' && recipientResult.value.success && Array.isArray(recipientResult.value.data)) {
       setRecipients(recipientResult.value.data)
+      setUnreachable(recipientResult.value.unreachable ?? [])
+      revisionRef.current = recipientResult.value.confirmationRevision
     } else {
       failed = true
     }
@@ -104,42 +114,30 @@ export default function TestRecipientsSetting({ accountId }: TestRecipientsSetti
     return () => { cancelled = true; clearTimeout(timer) }
   }, [search, accountId, recipients, saveErrors])
 
-  const addRecipient = async (friend: Friend) => {
-    const updated = [...recipients, friend]
-    setRecipients(updated)
-    setSearch('')
-    setSearchResults([])
+  const save = async (kept: Friend[], blocked: { id: string; displayName: string }[], staffFriend?: { staffId: string; friendId: string }) => {
+    if (saving) return
+    setRecipients(kept)
+    setUnreachable(blocked)
     setSaving(true)
     setSaveError('')
     try {
-      const res = await api.accountSettings.updateTestRecipients(accountId, updated.map(r => r.id))
+      const res = await api.accountSettings.updateTestRecipients(accountId, [...kept, ...blocked].map((person) => person.id), staffFriend, revisionRef.current)
       if (!res.success) throw new Error('save failed')
+      revisionRef.current += 1
     } catch (saveFailure) {
       const fieldFailure = saveErrors.capture(saveFailure)
       // 保存だけ失敗したのに一覧へ出続けると「入っている」と誤認させる。
       // 失敗を表示し、サーバの真値へ戻す。
-      { if (!fieldFailure)
-      setSaveError('テスト送信先を保存できませんでした。時間をおいて、もう一度お試しください。') }
+      if (!fieldFailure) setSaveError(japaneseDetailOf(saveFailure) || 'テスト送信先を保存できませんでした。時間をおいて、もう一度お試しください。')
       void load()
     } finally { setSaving(false) }
   }
-
-  const removeRecipient = async (friendId: string) => {
-    const updated = recipients.filter(r => r.id !== friendId)
-    setRecipients(updated)
-    setSaving(true)
-    setSaveError('')
-    try {
-      const res = await api.accountSettings.updateTestRecipients(accountId, updated.map(r => r.id))
-      if (!res.success) throw new Error('save failed')
-    } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setSaveError('テスト送信先を保存できませんでした。時間をおいて、もう一度お試しください。') }
-      void load()
-    } finally { setSaving(false) }
+  const addRecipient = (friend: Friend, staffId?: string) => {
+    setSearch('')
+    setSearchResults([])
+    return save([...recipients, friend], unreachable, staffId ? { staffId, friendId: friend.id } : undefined)
   }
+  const removeRecipient = (friendId: string) => save(recipients.filter((person) => person.id !== friendId), unreachable.filter((person) => person.id !== friendId))
 
   if (loading) return <SaveErrorScope errors={saveErrors}><p className="text-xs text-ink-faint">読み込み中…</p></SaveErrorScope>
   if (loadError) {
@@ -177,6 +175,8 @@ export default function TestRecipientsSetting({ accountId }: TestRecipientsSetti
         </div>
       )}
 
+      {unreachable.length > 0 && <Notice tone="warn">LINEをブロックしているため、テストが届かない人がいます。<span className="mt-2 flex flex-wrap gap-2">{unreachable.map((person) => <Button key={person.id} size="compact" disabled={saving} onClick={() => void removeRecipient(person.id)}>{`${(withHonorific(person.displayName) || 'お名前未登録')}を外す`}</Button>)}</span></Notice>}
+
       {/* LINE連携済みのログインユーザーは、友だち検索に埋もれないよう常に候補へ出す。 */}
       {availableLoginUsers.length > 0 && (
         <div className="mb-2 rounded-control border border-accent-border bg-accent-soft/60 p-2">
@@ -186,7 +186,7 @@ export default function TestRecipientsSetting({ accountId }: TestRecipientsSetti
               <button
                 key={candidate.id}
                 type="button"
-                onClick={() => addRecipient(candidate)}
+                onClick={() => addRecipient(candidate, candidate.staffId)}
                 className="inline-flex items-center gap-1.5 rounded-pill border border-accent-border bg-canvas px-2 py-1 text-xs font-medium text-success hover:border-accent hover:bg-accent-soft"
                 title={`${candidate.staffName}をテスト送信先に追加`}
               >

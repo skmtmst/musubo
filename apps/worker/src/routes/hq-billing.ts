@@ -1,3 +1,6 @@
+import { prepareBillingInvoiceArchive } from '@line-crm/db';
+import { notifyDispute, readDispute, reportLostContract } from '../services/musubo-ops-notice.js';
+import { prepareInvoiceArchiveForEvent } from '../services/billing-invoice-archive.js';
 import { logger } from '@line-crm/shared/server';
 import { mapStripeSubscriptionStatus } from './hq-subscription-status.js';
 export { mapStripeSubscriptionStatus } from './hq-subscription-status.js';
@@ -36,9 +39,13 @@ import {
 } from '../services/billing-plans.js';
 import { billingInvoiceInput } from '../services/billing-invoices-sync.js';
 import { getBillingPaymentFailure, getRecentBillingPaymentRecovery } from '../services/billing-payment-failure.js';
-import { musuboBillingOverview } from '../services/musubo-billing-overview.js';
+import { musuboBillingOverview, type MusuboBillingOverview } from '../services/musubo-billing-overview.js';
+import { hasDatabaseTable } from '../services/schema-presence.js';
 import { ensureMusuboCoreContract, ensureMusuboOptionsContract } from '../services/musubo-core-subscription.js';
 import { acceptedMusuboLineResumption } from '../services/musubo-line-resumption-review.js';
+import { musuboInvoiceTitle } from '../services/musubo-invoice-title.js';
+import { deliverMusuboPaidNotice } from '../services/musubo-paid-notification.js';
+import { payMusuboUnpaidInvoices } from '../services/musubo-pay-now.js';
 import { processMusuboBillingEvent } from '../services/musubo-billing-webhook.js';
 import { deliverBillingRecoveryNotice, deliverCurrentBillingFailureNotice } from '../services/billing-invoice-notifications.js';
 import { StripeApiError, stripeApi, stripeExpandableId, stripeInvoiceSubscriptionId, type StripeCheckoutSession, type StripeInvoice, type StripeSubscription } from '../services/stripe-api.js';
@@ -163,6 +170,12 @@ function subscriptionPatch(c: Context<Env>, tenant: TenantBilling, subscription:
 
 // ================================================================ summary
 
+/** 請求を扱えない人には、LINEの数と解約の状態だけを返す。 */
+function withoutAmounts(overview: MusuboBillingOverview): MusuboBillingOverview {
+  return { ...overview, estimatedPrice: null, contractedCore: null, nextCharge: null, annualRenewal: null,
+    restartCharge: null, unpaidYen: 0, unpaidCount: 0 };
+}
+
 hqBilling.get('/api/hq/billing/metrics',requireRole('owner','admin'),async c=>{
   const actor=c.get('staff'),member=actor?await getStaffById(c.env.DB,actor.id):null;
   if(!actor?.tenantId||!member||member.is_active!==1||member.tenant_id!==actor.tenantId||member.account_scope==='accounts'||(!['owner','admin'].includes(member.role)&&!actor.hqRole))return c.json({success:false,error:'統括の閲覧権限が必要です'},403);
@@ -181,14 +194,22 @@ hqBilling.get('/api/hq/billing/summary', async (c) => {
       return c.json({ success: false, error: '請求の状態を確認できません。運営にお問い合わせください' }, 503);
     }
     if (musuboBilling) {
-      const newPricing = await musuboBillingOverview(c.env.DB, tenantId, musuboBilling);
+      const overview = await musuboBillingOverview(c.env.DB, tenantId, musuboBilling);
+      const administers = ['owner', 'admin'].includes(c.get('staff')?.role ?? '');
+      const newPricing = administers ? overview : withoutAmounts(overview);
       const entitlements = await resolveTenantEntitlements(c.env.DB, billing,
         { exemptMonthlyImages: exemptMonthlyImages(c) });
-      const paymentFailure = musuboBilling.status === 'past_due'
+      // 解約した後も、残っている未払いはここから支払える。
+      const paymentFailure = musuboBilling.status === 'past_due' || (musuboBilling.status === 'ended' && overview.unpaidYen > 0)
         ? await getBillingPaymentFailure(c.env.DB, {
           id: tenantId, plan_status: 'past_due',
           stripe_subscription_id: musuboBilling.core_subscription_id,
+          optionsSubscriptionId: musuboBilling.options_subscription_id,
         }) : null;
+      // カードは「請求」の画面を開いた時だけ、決済サービスから読む。読めない時は項目ごと返さない。
+      const card = c.req.query('view') !== 'billing' || !stripeReady(c) || !administers ? undefined
+        : !billing.stripe_customer_id ? null
+          : await stripeApi.retrieveDefaultCard(c.env, billing.stripe_customer_id).catch(() => undefined);
       const state = musuboBilling.status === 'awaiting_first_line' ? 'exempt' : entitlements.state;
       return c.json({ success: true, data: {
         state, planKey: null, planInterval: musuboBilling.billing_interval,
@@ -198,10 +219,13 @@ hqBilling.get('/api/hq/billing/summary', async (c) => {
         trialMonthlyImages: TRIAL_MONTHLY_IMAGES,
         currentPeriodEndsAt: null, currentPeriodEndsLabel: null,
         canSend: entitlements.canSend, canGenerate: entitlements.canGenerate,
-        blockedReason: entitlements.blockedReason, paymentFailure,
+        blockedReason: entitlements.blockedReason,
+        // 支払いの画面へのリンクと請求の番号は、ここでは返さない。
+        paymentFailure: paymentFailure && { state: paymentFailure.state, failedAt: paymentFailure.failedAt,
+          graceDeadlineAt: paymentFailure.graceDeadlineAt },
         dataRetentionDays: DATA_RETENTION_DAYS, stripeReady: stripeReady(c),
         portalAvailable: stripeReady(c) && Boolean(billing.stripe_customer_id),
-        plans: [], newPricing,
+        plans: [], newPricing: { ...newPricing, ...(card === undefined ? {} : { card }) },
       } });
     }
     const paymentFailure = await getBillingPaymentFailure(c.env.DB, billing).catch(() => null);
@@ -299,6 +323,7 @@ hqBilling.get('/api/hq/billing/payment-failure', requireRole('owner', 'admin'), 
     plan_status: musubo.status === 'ended' ? 'canceled' as const
       : musubo.status === 'awaiting_first_line' ? 'exempt' as const : musubo.status,
     stripe_subscription_id: musubo.core_subscription_id,
+    optionsSubscriptionId: musubo.options_subscription_id,
     current_period_ends_at: musubo.billing_interval === 'year'
       ? musubo.next_annual_renewal_at : musubo.next_monthly_charge_at,
   } : billing;
@@ -523,15 +548,19 @@ hqBilling.post('/api/hq/billing/checkout', requireRole('owner', 'admin'), inputJ
 
 // ================================================================ portal
 
-hqBilling.post('/api/hq/billing/portal', requireRole('owner', 'admin'), inputJsonBoundary(), async (c) => {
+hqBilling.post('/api/hq/billing/portal', requireRole('owner', 'admin'), inputJsonBoundary({ place: ['string'] }), async (c) => {
   try {
+    const body = await c.req.json<{ place?: unknown } | null>().catch(() => null);
     const billing = await getTenantBilling(c.env.DB, tenantOf(c));
     if (!billing?.stripe_customer_id || !stripeReady(c)) {
       return c.json({ success: false, error: 'まだ契約がないため、支払い方法の管理画面はありません' }, 409);
     }
     const origin = adminOrigin(c);
     if (!origin) return c.json({ success: false, error: '管理画面のURLが設定されていません' }, 503);
-    const session = await stripeApi.createPortalSession(c.env, { customerId: billing.stripe_customer_id, returnUrl: `${origin}/hq/billing` });
+    // 新しい料金の契約では、カードの変更だけを開く。契約の一部だけを外で解約できると、musubo の記録とずれる。
+    const cardOnly = Boolean(await getMusuboTenantBilling(c.env.DB, tenantOf(c)));
+    const session = await stripeApi.createPortalSession(c.env, { customerId: billing.stripe_customer_id,
+      returnUrl: `${origin}${body?.place === 'store' ? '/settings/billing' : '/hq/billing'}`, ...(cardOnly ? { cardOnly } : {}) });
     return c.json({ success: true, data: { url: session.url } });
   } catch (err) {
     if (err instanceof StripeApiError) {
@@ -541,26 +570,58 @@ hqBilling.post('/api/hq/billing/portal', requireRole('owner', 'admin'), inputJso
   }
 });
 
+// ================================================================ pay-now
+
+/** 未払いを、登録中のカードで今すぐ支払う。金額は画面の合計と同じかを確かめるだけに使い、確定済みの請求だけを支払う。カードは受け取らない。 */
+hqBilling.post('/api/hq/billing/pay-now', requireRole('owner', 'admin'), inputJsonBoundary({ totalYen: ['number'] }), async (c) => {
+  c.header('Cache-Control', 'no-store');
+  const body = await c.req.json<{ totalYen?: unknown } | null>().catch(() => null);
+  const totalYen = body?.totalYen;
+  if (typeof totalYen !== 'number' || !Number.isSafeInteger(totalYen) || totalYen < 1) {
+    return inputError(c, { success: false, error: '画面を読み込み直してから、お支払いください' }, 400, ['totalYen']);
+  }
+  if (!stripeReady(c)) return c.json({ success: false, error: '決済の接続設定がまだありません。運営にお問い合わせください' }, 503);
+  try {
+    const result = await payMusuboUnpaidInvoices(c.env, tenantOf(c), totalYen);
+    return result.state === 'nothing'
+      ? c.json({ success: false, error: 'お支払いが必要な請求は見つかりませんでした。画面を読み込み直してください' }, 409)
+      : c.json({ success: true, data: result });
+  } catch (error) {
+    if (error instanceof StripeApiError) {
+      return c.json({ success: false, error: 'お支払いを進められませんでした。時間をおいてもう一度お試しください' }, 502);
+    }
+    throw error;
+  }
+});
+
 // ================================================================ invoices
 
 hqBilling.get('/api/hq/billing/invoices', requireRole('owner', 'admin'), async (c) => {
   try {
     const billing = await getTenantBilling(c.env.DB, tenantOf(c));
-    if (!billing?.stripe_customer_id || !stripeReady(c)) return c.json({ success: true, data: [] });
-    const invoices = await stripeApi.listInvoices(c.env, billing.stripe_customer_id, { limit: 12 });
+    if (!billing?.stripe_customer_id || !stripeReady(c)) return c.json({ success: true, data: [], hasMore: false });
+    const after = c.req.query('after');
+    if (after !== undefined && !/^in_[A-Za-z0-9]+$/.test(after)) return c.json({ success: false, error: '続きの位置が正しくありません' }, 400);
+    const invoices = await stripeApi.listInvoices(c.env, billing.stripe_customer_id, { limit: 12, ...(after ? { startingAfter: after } : {}) });
+    const musubo = await getMusuboTenantBilling(c.env.DB, tenantOf(c));
+    // 0円の請求と、まだ確定していない請求は並べない。続きの位置は、除いた物も含めた最後の番号で返す。
+    const listed = musubo ? invoices.data.filter((inv) => inv.amount_due > 0 && inv.status !== 'draft' && inv.status !== 'void') : invoices.data;
     return c.json({
       success: true,
-      data: invoices.data.map((inv) => ({
+      data: listed.map((inv) => ({
         id: inv.id,
         number: inv.number,
         status: inv.status,
         amountYen: inv.status === 'paid' ? inv.amount_paid : inv.amount_due,
         currency: inv.currency,
         createdAt: new Date(inv.created * 1000).toISOString(),
-        description: inv.lines?.data?.[0]?.description ?? null,
-        hostedUrl: inv.hosted_invoice_url,
+        description: musubo ? musuboInvoiceTitle(inv, musubo) : inv.lines?.data?.[0]?.description ?? null,
+        hostedUrl: musubo ? null : inv.hosted_invoice_url,
         pdfUrl: inv.invoice_pdf,
+        refundedYen: inv.charge && typeof inv.charge === 'object' ? Math.max(0, inv.charge.amount_refunded) : 0,
       })),
+      hasMore: invoices.has_more,
+      nextAfter: invoices.has_more ? invoices.data.at(-1)?.id ?? null : null,
     });
   } catch (err) {
     if (err instanceof StripeApiError) {
@@ -583,7 +644,7 @@ const billingWebhookTypes = new Set([
   'checkout.session.completed',
   'customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted',
   'invoice.paid', 'invoice.payment_failed', 'invoice.voided', 'invoice.marked_uncollectible',
-  'charge.refunded',
+  'charge.refunded', 'charge.dispute.created', 'charge.dispute.closed',
 ]);
 
 function isMusuboContractSnapshot(object: Record<string, unknown>): boolean {
@@ -636,7 +697,7 @@ async function findTenantForEvent(c: Context<Env>, object: Record<string, unknow
 async function queueBillingInvoiceNotice(c: Context<Env>, tenantId: string, invoiceId: string,
   eventType: 'invoice.paid' | 'invoice.payment_failed'): Promise<void> {
   const notice = (eventType === 'invoice.paid'
-    ? deliverBillingRecoveryNotice(c.env, invoiceId)
+    ? deliverMusuboPaidNotice(c.env, invoiceId).then((sent) => sent || deliverBillingRecoveryNotice(c.env, invoiceId))
     : deliverCurrentBillingFailureNotice(c.env, tenantId))
     .catch(() => logger.error('billing_invoice_notification_failed'));
   try { c.executionCtx.waitUntil(notice); }
@@ -691,6 +752,15 @@ hqBilling.post('/api/hq/billing/webhook', async (c) => {
     if (!receipt) throw new Error('Billing webhook receipt was not saved');
     if (receipt.summary !== 'pending') return c.json({ success: true, data: { received: true, duplicate: true } });
 
+    if (event.type.startsWith('charge.dispute.')) {
+      stage = 'dispute';
+      const dispute = readDispute(object);
+      const disputed = dispute ? await notifyDispute(c.env, dispute, event.type === 'charge.dispute.closed') : null;
+      await c.env.DB.prepare("UPDATE billing_events SET summary=?,tenant_id=COALESCE(?,tenant_id) WHERE id=? AND summary='pending'")
+        .bind(disputed ? 'completed' : 'ignored', disputed, event.id).run();
+      return c.json({ success: true, data: { received: true } });
+    }
+
     const isRefund = event.type === 'charge.refunded';
     if (tenant && event.type.startsWith('invoice.')) {
       stage = 'invoice';
@@ -722,12 +792,15 @@ hqBilling.post('/api/hq/billing/webhook', async (c) => {
         const result = await processMusuboBillingEvent({
           db: c.env.DB, event, tenantId: tenant.id,
           customerId: tenant.stripe_customer_id, billing: musuboBilling,
+          products: { core: c.env.STRIPE_PRODUCT_MUSUBO_CORE, options: c.env.STRIPE_PRODUCT_MUSUBO_OPTIONS },
         });
         if (result === 'retry') return retry('event_unresolved');
         if (result === 'duplicate') return c.json({ success: true, data: { received: true, duplicate: true } });
+        if (event.type === 'customer.subscription.deleted') await reportLostContract(c.env, tenant.id, stripeExpandableId(object.id));
         const invoiceId = stripeExpandableId(object.id);
-        if (invoiceId && musuboBilling.core_subscription_id
-          && stripeInvoiceSubscriptionId(object) === musuboBilling.core_subscription_id
+        const contractId = stripeInvoiceSubscriptionId(object);
+        const paidAddition = event.type === 'invoice.paid' && (object.metadata as { purpose?: unknown } | null | undefined)?.purpose === 'musubo_addition';
+        if (invoiceId && (paidAddition || (contractId && [musuboBilling.core_subscription_id, musuboBilling.options_subscription_id].includes(contractId)))
           && (event.type === 'invoice.paid' || event.type === 'invoice.payment_failed')) {
           await queueBillingInvoiceNotice(c, tenant.id, invoiceId, event.type);
         }
@@ -739,7 +812,7 @@ hqBilling.post('/api/hq/billing/webhook', async (c) => {
     const refundedInvoiceId = isRefund && tenant ? await resolveRefundedInvoiceId(c, object) : null;
     const statements: D1PreparedStatement[] = [];
     let refundStatementIndex: number | undefined;
-    let hasTenantWrite=false;
+    let tenantWrite: D1PreparedStatement | undefined;
     const pending = {sql:"EXISTS (SELECT 1 FROM billing_events WHERE id=? AND summary='pending')",values:[event.id] as unknown[]};
     const subscriptionId = event.type.startsWith('customer.subscription.') ? stripeExpandableId(object.id)
       : event.type.startsWith('invoice.') ? stripeInvoiceSubscriptionId(object)
@@ -747,6 +820,8 @@ hqBilling.post('/api/hq/billing/webhook', async (c) => {
     // 請求失敗の猶予は「請求書作成日」ではなく、この請求書の最初の失敗通知から数える。
     const subjectId = event.type.startsWith('invoice.') ? stripeExpandableId(object.id) : null;
     const created = typeof event.created === 'number' && Number.isSafeInteger(event.created) && event.created > 0 ? event.created : 0;
+    // 旧プランの書き込みは musubo の契約がある統括に効かせない。契約の表を入れる途中の環境では表の有無を見て確かめを省く。
+    const musuboContracts = tenant ? await hasDatabaseTable(c.env.DB, 'musubo_tenant_billing') : true;
     const writeTenant = (patch: Parameters<typeof updateTenantBilling>[2], subscription = false) => {
       const sql = [pending.sql]; const values = [...pending.values];
       if (subscription) {
@@ -799,11 +874,13 @@ hqBilling.post('/api/hq/billing/webhook', async (c) => {
           values.push(subjectId);
         }
       }
-      const statement=prepareTenantBillingUpdate(c.env.DB,tenant!.id,patch,{sql:sql.join(' AND '),values});
-      if(statement){statements.push(statement);hasTenantWrite=true;}
+      const statement=prepareTenantBillingUpdate(c.env.DB,tenant!.id,patch,{sql:sql.join(' AND '),values},{musuboContracts});
+      if(statement) tenantWrite=statement;
     };
     const finish = async () => {
-      statements.push(c.env.DB.prepare(`UPDATE billing_events SET summary=json_object('state','completed','created',?,'subscriptionId',?,'subjectId',?,'applied',${hasTenantWrite?'changes()':'0'}) WHERE id=? AND summary='pending'`)
+      // changes() は直前の文だけを見る。控えの更新件数を契約更新の成否として記録しない。
+      if (tenantWrite) statements.push(tenantWrite);
+      statements.push(c.env.DB.prepare(`UPDATE billing_events SET summary=json_object('state','completed','created',?,'subscriptionId',?,'subjectId',?,'applied',${tenantWrite?'changes()':'0'}) WHERE id=? AND summary='pending'`)
         .bind(created,subscriptionId,subjectId,event.id));
       const results = await c.env.DB.batch(statements);
       const completed = Boolean(results.at(-1)?.meta.changes);
@@ -919,6 +996,22 @@ hqBilling.post('/api/hq/billing/webhook', async (c) => {
       }
       default:
         break;
+    }
+    if (subjectId && ['invoice.paid','invoice.payment_failed','invoice.voided','invoice.marked_uncollectible'].includes(event.type)) {
+      statements.push(prepareInvoiceArchiveForEvent(c.env.DB, object, tenant.id, event.created, pending));
+    }
+    if (isRefund && refundedInvoiceId) {
+      const stored=await c.env.DB.prepare('SELECT created_at,paid_at,currency,amount_due,amount_paid FROM billing_invoices WHERE id=? AND tenant_id=?')
+        .bind(refundedInvoiceId,tenant.id).first<{created_at:string;paid_at:string|null;currency:string;amount_due:number;amount_paid:number}>();
+      statements.push(prepareBillingInvoiceArchive(c.env.DB,{
+        // 返金から作る仮の控えは、日時不明の正式な請求（0）より前に置く。
+        sourceEventCreated:-1,
+        invoiceId:refundedInvoiceId,tenantId:tenant.id,invoicedAt:stored?.created_at??null,paidAt:stored?.paid_at,
+        currency:stored?.currency??'jpy',amountDue:stored?.amount_due??0,amountPaid:stored?.amount_paid??0,
+        amountRefunded:Math.max(0,Math.floor(typeof object.amount_refunded==='number'?object.amount_refunded:0)),
+      },{sql:`${pending.sql} AND NOT EXISTS (SELECT 1 FROM billing_invoice_archives WHERE invoice_id=?)`,values:[...pending.values,refundedInvoiceId]}));
+      statements.push(c.env.DB.prepare(`UPDATE billing_invoice_archives SET amount_refunded=MAX(amount_refunded,?) WHERE invoice_id=? AND tenant_id=? AND ${pending.sql}`)
+        .bind(Math.max(0,Math.floor(typeof object.amount_refunded==='number'?object.amount_refunded:0)),refundedInvoiceId,tenant.id,...pending.values));
     }
     stage = 'commit';
     if (!await finish()) return c.json({ success: true, data: { received: true, duplicate: true } });

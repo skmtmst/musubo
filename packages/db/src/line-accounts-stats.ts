@@ -1,4 +1,5 @@
 import { lineTokenExpiry, DEFAULT_TENANT_ID } from '@line-crm/shared';
+import { liveCustomerCondition } from './deleted-customer.js';
 import { type LineAccountConnectionIssue, type LineAccountListStats } from './line-accounts-types.js';
 
 
@@ -55,7 +56,7 @@ export async function getLineAccountListStats(
            FROM friends f
            INNER JOIN requested_accounts requested
              ON requested.line_account_id = f.line_account_id
-          WHERE f.is_following = 1
+          WHERE f.is_following = 1 AND ${liveCustomerCondition('f')}
           GROUP BY f.line_account_id
          UNION ALL
          SELECT f.line_account_id,

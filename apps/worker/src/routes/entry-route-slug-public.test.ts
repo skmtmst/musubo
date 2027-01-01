@@ -46,6 +46,26 @@ describe('公開URLの末尾と元refの互換性', () => {
     expect(new Set(bodies).size).toBe(1);
   });
 
+  it('グループを決めていないURLは、所属アカウントの友だち追加へ案内する', async () => {
+    fixture.raw.exec(`INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,liff_id) VALUES('b','ch-b','別の店','token','secret','1000000000-Other');
+      INSERT INTO traffic_pools(id,slug,name,active_account_id,created_at,updated_at) VALUES('main','main','Main','b','now','now');
+      INSERT INTO pool_accounts(id,pool_id,line_account_id,is_active,created_at) VALUES('mb','main','b',1,'now');`);
+    const own = await (await get('/r/current')).text();
+    expect(own).toContain('1000000000-Pool');
+    expect(own).not.toContain('1000000000-Other');
+    expect(own).not.toContain('1000000000-Default');
+    // 所属アカウントが main に入っている会社は、main の中で振り分ける
+    fixture.raw.exec("INSERT INTO pool_accounts(id,pool_id,line_account_id,is_active,created_at) VALUES('ma','main','a',0,'now')");
+    expect(await (await get('/r/current')).text()).toContain('1000000000-Other');
+  });
+
+  it('所属アカウントの友だち追加を用意できない時は、別の店へ送らない', async () => {
+    fixture.raw.exec("UPDATE line_accounts SET liff_id=NULL WHERE id='a'");
+    const response = await get('/r/current');
+    expect(response.status).toBe(503);
+    expect(await response.text()).not.toContain('1000000000-');
+  });
+
   it('プールの公開URLからも同じ元refと受け皿へ着く', async () => {
     for (const ref of refs) {
       const pool = await get(`/pool/pool-slug?ref=${ref}&form=f`);

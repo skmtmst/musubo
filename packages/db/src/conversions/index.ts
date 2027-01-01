@@ -1,3 +1,5 @@
+import { customerDeletionDigest } from '../customer-deletion-digest.js';
+import { deletedCustomerId, isDeletedCustomerId } from '../deleted-customer.js';
 import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from '../id-queries.js';
 import { queueMappedAdConversion } from '../ad-event-mappings.js';
@@ -566,6 +568,7 @@ export async function trackConversion(
    */
   out?: { deduplicated?: boolean },
 ): Promise<ConversionEvent> {
+  if(isDeletedCustomerId(input.friendId))throw new Error('conversion_friend_not_found');
   const id = crypto.randomUUID();
   const nowMs = runtime?.now ?? Date.now();
   const now = toJstString(new Date(nowMs));
@@ -617,6 +620,15 @@ export async function trackConversion(
     }
   }
 
+  if(input.idempotencyKey){
+   const tenant=friend.tenant_id ?? point.tenant_id ?? DEFAULT_TENANT_ID;
+   const retained=await db.prepare(`SELECT 1 FROM conversion_events WHERE friend_id=? AND +conversion_point_id=? LIMIT 1`).bind(deletedCustomerId(friend.line_account_id ?? ''),input.conversionPointId).first();
+   if(retained){
+    const key=await customerDeletionDigest('conversion-key',tenant,input.idempotencyKey);
+    const event=await findEventByIdempotencyKey(db,input.conversionPointId,key);
+    if(event && isDeletedCustomerId(event.friend_id)){if(out)out.deduplicated=true;return event;}
+   }
+  }
   if (input.idempotencyKey) {
     const existing = await findEventByIdempotencyKey(db, input.conversionPointId, input.idempotencyKey);
     if (existing) {

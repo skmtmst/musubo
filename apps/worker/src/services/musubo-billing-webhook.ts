@@ -1,7 +1,9 @@
+import { prepareInvoiceArchiveForEvent } from './billing-invoice-archive.js';
 import { prepareBillingInvoice, type MusuboTenantBillingRecord } from '@line-crm/db';
 import { jstDate, musuboChargeDateEpoch } from '@line-crm/shared';
 import { billingInvoiceInput } from './billing-invoices-sync.js';
-import { stripeExpandableId, stripeInvoiceSubscriptionId, type StripeInvoice } from './stripe-api.js';
+import { invoiceOptionsYen, sharesOneContract } from './musubo-contract-items.js';
+import { stripeExpandableId, stripeInvoiceServicePeriod, stripeInvoiceSubscriptionId, type StripeInvoice } from './stripe-api.js';
 
 interface MusuboBillingEvent {
   id: string;
@@ -17,6 +19,8 @@ export async function processMusuboBillingEvent(input: {
   tenantId: string;
   customerId: string;
   billing: MusuboTenantBillingRecord;
+  /** 1件にまとめた請求から、追加の料金の額を読むための商品。 */
+  products?: { core?: string; options?: string };
 }): Promise<'completed' | 'duplicate' | 'retry'> {
   const { db, event, tenantId, customerId, billing } = input;
   const object = event.data.object;
@@ -41,6 +45,7 @@ export async function processMusuboBillingEvent(input: {
         : event.type === 'invoice.voided' ? 'void' : 'uncollectible';
       statements.push(prepareBillingInvoice(db, billingInvoiceInput({ ...invoice, status,
         customer: customerId, subscription: null, parent: null }, { tenantId }), pending));
+      statements.push(prepareInvoiceArchiveForEvent(db, invoice, tenantId, event.created, pending));
       if (event.type === 'invoice.paid' && invoice.amount_paid >= addition.amount_due_yen) {
         const paidAt = new Date((invoice.status_transitions?.paid_at ?? event.created ?? Date.now() / 1000) * 1000).toISOString();
         statements.push(db.prepare(`UPDATE musubo_pending_additions
@@ -87,14 +92,22 @@ export async function processMusuboBillingEvent(input: {
     const invoiceStatus = event.type === 'invoice.paid' ? 'paid'
       : event.type === 'invoice.payment_failed' ? 'open'
       : event.type === 'invoice.voided' ? 'void' : 'uncollectible';
-    statements.push(prepareBillingInvoice(db, billingInvoiceInput({
-      ...invoice, customer: customerId, subscription: subscriptionId, status: invoiceStatus,
-    }, { tenantId }), pending));
+    statements.push(prepareBillingInvoice(db, {
+      ...billingInvoiceInput({
+        ...invoice, customer: customerId, subscription: subscriptionId, status: invoiceStatus,
+      }, { tenantId }),
+      // The event's API version may omit the price on its lines; the contract already knows it.
+      interval: kind === 'core' ? billing.billing_interval : 'month',
+      optionsYen: invoiceOptionsYen(invoice, input.products ?? {}, sharesOneContract(billing)),
+    }, pending));
+    statements.push(prepareInvoiceArchiveForEvent(db, invoice, tenantId, event.created, pending));
     // A paid renewal is the source of truth for the next billing date. Ignore
     // prorations and stale deliveries so they cannot move the date backwards.
-    if (event.type === 'invoice.paid' && invoice.billing_reason === 'subscription_cycle'
-      && Number.isSafeInteger(invoice.period_end) && (invoice.period_end ?? 0) > 0) {
-      const nextDate = jstDate(new Date(invoice.period_end! * 1000));
+    const servicePeriod = stripeInvoiceServicePeriod(invoice);
+    // 月払いの次の請求日は、LINEの料金の請求だけで進める（追加の料金の請求では動かさない）。
+    if (event.type === 'invoice.paid' && invoice.billing_reason === 'subscription_cycle' && servicePeriod
+      && (kind === 'core' || billing.billing_interval === 'year')) {
+      const nextDate = jstDate(new Date(servicePeriod.end * 1000));
       const column = kind === 'options' || billing.billing_interval === 'month'
         ? 'next_monthly_charge_at' : 'next_annual_renewal_at';
       statements.push(db.prepare(`UPDATE musubo_tenant_billing
@@ -104,33 +117,51 @@ export async function processMusuboBillingEvent(input: {
           AND EXISTS (SELECT 1 FROM billing_events WHERE id=? AND summary='pending')`)
         .bind(nextDate, new Date().toISOString(), tenantId, subscriptionId, nextDate, event.id));
     }
-    if (kind === 'core' && (event.type === 'invoice.payment_failed'
-      || event.type === 'invoice.marked_uncollectible')
+    // 追加の料金だけ支払えなかった時も、LINEの料金と同じ扱い（知らせ3回・7日で停止）。
+    const contracts = [billing.core_subscription_id, billing.options_subscription_id];
+    if ((event.type === 'invoice.payment_failed' || event.type === 'invoice.marked_uncollectible')
       && (invoice.amount_due ?? 0) > (invoice.amount_paid ?? 0)) {
       statements.push(db.prepare(`UPDATE musubo_tenant_billing SET status='past_due',updated_at=?
-        WHERE tenant_id=? AND core_subscription_id=? AND status IN ('trialing','active','past_due')
+        WHERE tenant_id=? AND ${kind === 'core' ? 'core_subscription_id' : 'options_subscription_id'}=?
+          AND status IN ('trialing','active','past_due')
           AND EXISTS (SELECT 1 FROM billing_invoices
             WHERE id=? AND tenant_id=? AND subscription_id=?
               AND status IN ('open','uncollectible') AND amount_due>amount_paid)
           AND EXISTS (SELECT 1 FROM billing_events WHERE id=? AND summary='pending')`)
         .bind(new Date().toISOString(), tenantId, subscriptionId,
           subjectId, tenantId, subscriptionId, event.id));
-    } else if (kind === 'core' && event.type === 'invoice.paid'
-      && (invoice.amount_due ?? 0) > 0 && (invoice.amount_paid ?? 0) >= (invoice.amount_due ?? 0)
+    } else if (event.type === 'invoice.paid'
+      // A 100% discount makes the first cycle a paid zero-yen invoice. It still ends the free period.
+      && ((invoice.amount_due ?? 0) > 0 || invoice.billing_reason === 'subscription_cycle')
+      && (invoice.amount_paid ?? 0) >= (invoice.amount_due ?? 0)
       && billing.first_charge_date && created >= musuboChargeDateEpoch(billing.first_charge_date)) {
       statements.push(db.prepare(`UPDATE musubo_tenant_billing SET status='active',updated_at=?
-        WHERE tenant_id=? AND core_subscription_id=? AND status IN ('trialing','active','past_due')
+        WHERE tenant_id=? AND core_subscription_id=?
+          AND status IN (${kind === 'core' ? "'trialing','active','past_due'" : "'past_due'"})
           AND EXISTS (SELECT 1 FROM billing_invoices
             WHERE id=? AND tenant_id=? AND subscription_id=? AND status='paid')
           AND NOT EXISTS (SELECT 1 FROM billing_invoices
-            WHERE tenant_id=? AND subscription_id=? AND status IN ('open','uncollectible')
+            WHERE tenant_id=? AND subscription_id IN (?,?) AND status IN ('open','uncollectible')
               AND amount_due>amount_paid)
           AND NOT EXISTS (SELECT 1 FROM billing_events
             WHERE tenant_id=? AND type='customer.subscription.deleted'
               AND CASE WHEN json_valid(summary) THEN json_extract(summary,'$.subscriptionId') END=?)
           AND EXISTS (SELECT 1 FROM billing_events WHERE id=? AND summary='pending')`)
-        .bind(new Date().toISOString(), tenantId, subscriptionId, subjectId, tenantId, subscriptionId,
-          tenantId, subscriptionId, tenantId, subscriptionId, event.id));
+        .bind(new Date().toISOString(), tenantId, billing.core_subscription_id, subjectId, tenantId, subscriptionId,
+          tenantId, ...contracts, tenantId, billing.core_subscription_id, event.id));
+    } else if (event.type === 'invoice.voided') {
+      // 未払いの請求が無効になったら、ほかに未払いが無く契約が残っている時だけ、使える状態にする。
+      statements.push(db.prepare(`UPDATE musubo_tenant_billing SET status='active',updated_at=?
+        WHERE tenant_id=? AND core_subscription_id=? AND status='past_due'
+          AND NOT EXISTS (SELECT 1 FROM billing_invoices
+            WHERE tenant_id=? AND subscription_id IN (?,?) AND status IN ('open','uncollectible')
+              AND amount_due>amount_paid)
+          AND NOT EXISTS (SELECT 1 FROM billing_events
+            WHERE tenant_id=? AND type='customer.subscription.deleted'
+              AND CASE WHEN json_valid(summary) THEN json_extract(summary,'$.subscriptionId') END=?)
+          AND EXISTS (SELECT 1 FROM billing_events WHERE id=? AND summary='pending')`)
+        .bind(new Date().toISOString(), tenantId, billing.core_subscription_id, tenantId, ...contracts,
+          tenantId, billing.core_subscription_id, event.id));
     }
   } else if (kind === 'core' && event.type === 'customer.subscription.deleted') {
     // Stripe can cancel an unpaid contract independently of a requested account closure.

@@ -13,6 +13,7 @@ export type ToastTone = 'success' | 'error' | 'info'
 export type ToastItem = {
   id: number
   message: string
+  fullMessage?: boolean
   tone: ToastTone
   /** 取り消せる操作の「元に戻す」。1件に1つまで。 */
   actionLabel?: string
@@ -29,6 +30,7 @@ export type ToastLifecycle = {
 }
 
 export type NotifyToastOptions = {
+  fullMessage?: boolean
   tone?: ToastTone
   /** 4秒で消える。「元に戻す」付きは5秒。0以下で消さない（長押しの確認待ちなど）。 */
   duration?: number
@@ -179,6 +181,7 @@ export function notifyToast(message: string, options?: NotifyToastOptions): () =
       // 失敗の知らせは機械の文（API error: 500 など）を人の文へ置き換えてから出す。
       message: (options?.tone ?? 'success') === 'error' ? humanizeErrorText(message) : message,
       tone: options?.tone ?? 'success',
+      fullMessage: options?.fullMessage,
       actionLabel: options?.actionLabel,
       onAction: options?.onAction,
     },
@@ -303,7 +306,7 @@ export function Toast({
         aria-hidden="true"
         size={16}
       />
-      <span className={styles.message}>{item.message}</span>
+      <span className={styles.message} data-full-message={item.fullMessage || undefined}>{item.message}</span>
       {item.actionLabel && item.onAction ? (
         <button
           type="button"

@@ -158,7 +158,7 @@ export default function HqAttentionV8() {
             unit="件"
             icon={null}
             loading={items === null && !error}
-            detail={items === null ? (error ? '読み込めませんでした' : '読み込んでいます') : withCount.length === 1 && item.key === 'connections' ? withCount[0].name : `${withCount.length} アカウント`}
+            detail={items === null ? (error ? '読み込めませんでした' : null) : withCount.length === 1 && item.key === 'connections' ? withCount[0].name : `${withCount.length} アカウント`}
           />
         )
       })}

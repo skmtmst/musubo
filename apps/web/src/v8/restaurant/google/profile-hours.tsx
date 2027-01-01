@@ -151,7 +151,7 @@ export function HoursEditor({ accountId, mode, initialDate, go }: { accountId: s
 
   return (
     <SaveErrorScope errors={saveErrors}><>
-      <SectionHeader title="営業時間を変更" description={`対象店舗：${storeName} / 基準日：${formatYmdShort(today.date)} / ${timeZone}`} />
+      <SectionHeader title="営業時間を変更" description={`対象店舗：${storeName} / 基準日：${formatYmdShort(today.date)} / ${timeZone === 'Asia/Tokyo' ? '日本時間' : timeZone}`} />
       <Tabs size="compact" label="営業時間の変更方式" items={([
         ['text', 'かんたん入力'], ['calendar', 'カレンダーで指定'], ['weekly', '毎週の営業時間'],
       ] as const).map(([key, label]) => ({ label, current: mode === key, onClick: () => guarded(() => go({ tab: 'profile', view: 'hours', mode: key })) }))} />

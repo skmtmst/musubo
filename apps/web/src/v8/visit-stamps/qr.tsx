@@ -19,7 +19,8 @@ import {qrToDataURL} from '@/lib/qr-image'
 import {visitStampsApi} from '@/lib/visit-stamps-api'
 import styles from './qr.module.css'
 import { formatNumber } from '@/lib/format'
-import { withHonorific } from '@line-crm/shared'
+import { useIsStoreDevice } from '@/lib/store-device-identity'
+import { friendHonorific as withHonorific } from './display'
 
 const requestId=()=>crypto.randomUUID()
 const reason = (error: unknown) => describeApiFailure(error, 'QRの確認')
@@ -94,7 +95,8 @@ export function StorefrontQr({card,accountId,shop,canManage}: {card:VisitStampCa
 }
 
 export function StaffQr({card,accountId,shop,onClose}: {card:VisitStampCard;accountId:string;shop:string;onClose:()=>void}) {
-  const [mode,setMode]=useState<'count'|'amount'>(card.settings.mode==='amount'?'amount':'count')
+  const storeDevice=useIsStoreDevice()
+  const [mode,setMode]=useState<'count'|'amount'>(!storeDevice&&card.settings.mode==='amount'?'amount':'count')
   const [count,setCount]=useState(1),[amount,setAmount]=useState(''),[view,setView]=useState<'input'|'qr'|'result'>('input')
   const [state,setState]=useState<{qr:VisitStampQr;receivedAt:number}|null>(null),[result,setResult]=useState<VisitStampQrStatus['result']>(null)
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[fieldError,setFieldError]=useState(''),[seconds,setSeconds]=useState(30)
@@ -146,13 +148,13 @@ export function StaffQr({card,accountId,shop,onClose}: {card:VisitStampCard;acco
   const close=()=>{live.current=false;revoke(latest.current);onClose()}
   const more=async()=>{if(issuingRef.current||busy)return;issuingRef.current=true;setBusy(true);setError('');try{await issue(true);if(live.current)setResult(null)}catch(e){if(live.current)setError(reason(e))}finally{issuingRef.current=false;if(live.current)setBusy(false)}}
   if(view==='input')return <Dialog open designNode={mode==='amount'?'pYdrv':'l3wpv'} designWidth={560} title="QR を出す" description="友だちは選びません。QR を読んだ人に押します" confirmLabel="QR を出す" confirmIcon={<QrCode size={16} aria-hidden="true"/>} busy={busy} error={error||undefined} onCancel={close} onConfirm={()=>open()}>
-    <div className={styles.dialogBody}><div className={styles.field}><span>押し方</span><div><SegmentedControl aria-label="押し方" value={mode} onChange={v=>{setMode(v);pending.current=null;setFieldError('')}} disabled={busy} options={[{value:'count',label:'個数で'},{value:'amount',label:'会計の金額で'}]}/></div></div>
+    <div className={styles.dialogBody}>{!storeDevice?<div className={styles.field}><span>押し方</span><div><SegmentedControl aria-label="押し方" value={mode} onChange={v=>{setMode(v);pending.current=null;setFieldError('')}} disabled={busy} options={[{value:'count',label:'個数で'},{value:'amount',label:'会計の金額で'}]}/></div></div>:null}
       {mode==='count'?<div className={styles.field}><span>押す個数</span><div className={styles.actions}><IconButton aria-label="1個へらす" disabled={count<=1} onClick={()=>{setCount(n=>n-1);pending.current=null}}><Minus size={16}/></IconButton><strong className={styles.count}>{`${formatNumber(count)} 個`}</strong><IconButton aria-label="1個ふやす" disabled={count>=card.settings.maxPerVisit} onClick={()=>{setCount(n=>n+1);pending.current=null}}><Plus size={16}/></IconButton><span className={styles.sub}>{`1 から ${card.settings.maxPerVisit} 個まで`}</span></div></div>
         :<FormField label="会計の金額" optional={false} error={fieldError}><div className={styles.actions}><TextField ref={input} aria-label="会計の金額" inputMode="numeric" value={amount} onChange={e=>{setAmount(e.target.value);pending.current=null;setFieldError('')}}/><span>円</span><ArrowRight size={16} aria-hidden="true"/><strong className={styles.count}>{`${preview} 個`}</strong></div><span className={styles.sub}>{`${card.settings.amountUnit.toLocaleString('ja-JP')} 円ごとに 1 個・1回の上限 ${card.settings.maxPerVisit} 個（たまり方）`}</span></FormField>}
     </div>
   </Dialog>
   return <QrDialog open onClose={close} accountName={`${shop}・${card.name}`} baseLink={qr?.url??''} routes={[]} direct={{title:'来店スタンプのQR',description:'LINEのカメラで読み取ってください。1回読まれると使えなくなります。',downloads:false,
     qrContent:view==='result'?<Check size={64} aria-label="押印済み"/>:seconds===0?<span className="text-body">次のQRに替えています…</span>:undefined,
-    content:<>{view==='result'&&result?<><h2 className={styles.resultTitle}>{`${withHonorific(result.friendName)}・${formatNumber(result.wallet.balance)} 個`}</h2><p className="text-body">押印を確認しました。</p></>:<><strong className={styles.largeCount}>{`${qr?.count??count} 個`}</strong><div className={styles.timer}><progress max={30} value={seconds} aria-label="QRの残り時間"/><div className={styles.timerLabels}><span>30秒ごとに変わります</span><span>{`あと ${seconds} 秒`}</span></div></div><p className={styles.sub}>予約がある人は本人の来店済み予約を選びます。台帳と二重には押しません。</p></>}{error||image.error?<Notice tone="danger" message={error||image.error}/>:null}</>,
+    content:<>{view==='result'&&result?<><h2 className={styles.resultTitle}>{`${(withHonorific(result.friendName) || 'お名前未登録')}・${formatNumber(result.wallet.balance)} 個`}</h2><p className="text-body">押印を確認しました。</p></>:<><strong className={styles.largeCount}>{`${qr?.count??count} 個`}</strong><div className={styles.timer}><progress max={30} value={seconds} aria-label="QRの残り時間"/><div className={styles.timerLabels}><span>30秒ごとに変わります</span><span>{`あと ${seconds} 秒`}</span></div></div><p className={styles.sub}>予約がある人は本人の来店済み予約を選びます。台帳と二重には押しません。</p></>}{error||image.error?<Notice tone="danger" message={error||image.error}/>:null}</>,
     footer:view==='result'?<><Button variant="secondary" onClick={close}>閉じる</Button><Button variant="primary" busy={busy} onClick={()=>void more()}>続けて出す</Button></>:undefined}}/>;
 }

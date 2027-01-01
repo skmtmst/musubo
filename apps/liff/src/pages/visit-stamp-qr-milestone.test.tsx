@@ -90,6 +90,8 @@ it('処理中：失敗の表示にせず、同じ読み取り依頼でもう一�
   expect(await screen.findByRole('heading', { name: MILESTONE_QR_PENDING_TITLE })).toBeTruthy();
   expect(screen.queryByText('読み込めませんでした')).toBeNull();
   expect(screen.queryByText(MILESTONE_PENDING_LONG)).toBeNull();
+  // 画面のタイマーが動き始めてから時間を進める。
+  await act(async () => {});
   await act(async () => { vi.advanceTimersByTime(61_000); });
   expect(screen.getByText(MILESTONE_PENDING_LONG)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'もう一度確かめる' }));

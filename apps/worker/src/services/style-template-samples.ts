@@ -150,6 +150,18 @@ const industry: Record<IndustryStyle, Sample[]> = {
       '{{name}}さん、体験にご参加いただきありがとうございました。\n入会のご案内はこちらです。\n{{var.membership_url}}\nご質問は、このトークでお気軽にお知らせください。\n{{account.name}}',
     ],
   ],
+  hotel: [
+    [
+      'plan-confirmation',
+      'プランの予約確認',
+      '{{name}}さん、プランのご予約ありがとうございます。\n日時：{{var.reservation_datetime}}\nプラン：{{var.menu_name}}\nご予約の確認・変更はこちらです。\n{{var.reservation_url}}\n{{account.name}}',
+    ],
+    [
+      'arrival-guide',
+      'ご来館のご案内',
+      '{{name}}さん、ご予約の日が近づいてまいりました。\n日時：{{var.reservation_datetime}}\nご到着の際はフロントまでお声がけください。\n{{var.reservation_url}}\n{{account.name}}',
+    ],
+  ],
 };
 const ecSamples: Sample[] = [
   ['purchase-thanks', '購入へのお礼', 'ご購入ありがとうございます。ご注文の内容はこちらからご確認いただけます。\n{{var.order_url}}\n{{account.name}}'],
@@ -165,10 +177,11 @@ export function templateSamples(style: AccountStyle): StyleTemplateSample[] {
     ...catalog.map((s) => ({ sample: s, category: 'common' as const })),
     ...specific.map((s) => ({ sample: s, category: style as IndustryStyle })),
   ].map(({ sample: [key, originalName, originalText], category }) => {
-    const name = style === 'consult' ? originalName.replaceAll('来店', '面談') : style === 'lesson' ? originalName.replaceAll('来店', '参加') : originalName;
+    const name = style === 'consult' ? originalName.replaceAll('来店', '面談') : style === 'lesson' ? originalName.replaceAll('来店', '参加') : style === 'hotel' ? originalName.replaceAll('来店', 'ご利用').replaceAll('新メニュー・新商品', '新プランのご案内') : originalName;
     let text = originalText;
     if (style === 'consult') text = text.replaceAll('ご来店', '面談へのご参加').replaceAll('ご予約', '面談のご予約').replaceAll('お気をつけてお越しください。', '会い方・場所は予約の内容をご確認ください。').replaceAll('またご都合のよいときにお越しください。', 'またご都合のよい日時にお申し込みください。');
     if (style === 'lesson') text = text.replaceAll('ご予約', 'クラスのお申し込み').replaceAll('お気をつけてお越しください。', '参加方法は申込内容をご確認ください。');
+    if (style === 'hotel') text = text.replaceAll('ご来店', 'ご利用').replaceAll('新しいメニュー・商品', '新しいプラン');
     return ({
     key,
     name,

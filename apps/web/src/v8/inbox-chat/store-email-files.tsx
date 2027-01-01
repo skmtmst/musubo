@@ -6,6 +6,7 @@ import Dialog from '@/components/shared/dialog'
 import FileChip, { FileChips, FileStage } from '@/components/shared/file-chip'
 import Notice from '@/components/shared/notice'
 import { ApiError, api } from '@/lib/api'
+import { knownValue } from '@/lib/known-value'
 import { formatSize } from './attachments'
 
 const REASON: Record<string, string> = {
@@ -15,7 +16,7 @@ const REASON: Record<string, string> = {
 }
 const failureOf = (error: unknown) => {
   const code = error instanceof ApiError ? error.code ?? '' : ''
-  return { code, text: REASON[code] ?? 'お店のメールから取り寄せられませんでした。時間をおいて、もう一度お試しください。' }
+  return { code, text: knownValue(REASON, code, 'お店のメールから取り寄せられませんでした。時間をおいて、もう一度お試しください。') }
 }
 type Failure = ReturnType<typeof failureOf>
 const HINT = { view: '見る', save: '保存', shop_mail: 'お店のメールで見てください' } as const

@@ -93,6 +93,8 @@ export type RestaurantInventoryAllocationWrite = {
 }
 export type RestaurantMenuItem = {
   id: string; store_id: string; kind: 'course' | 'a_la_carte'; name: string; price: number;
+  /** 単品の分類。お客さまのデリバリーの画面の絞り込みに使う。 */
+  category?: string | null;
   description?: string | null; image_media_id?: string | null; photo_gallery_json?: string | null; confirmation_revision: number;
   tax_mode: string; allergens_json: string; service_periods_json: string; duration_minutes: number | null; status: string; pendingPrice?: number | null; pendingEffectiveAt?: string | null; priceChangeStatus?: string | null
 }
@@ -140,6 +142,55 @@ const withOptionalAccount = (path: string, accountId: string | null) =>
 /** 店のランチ／ディナーの境目。dinnerFromMinute が null なら保存なし（既定を使い、通し営業は分けない）。 */
 export type RestaurantServicePeriodBoundaryState = { storeId: string; dinnerFromMinute: number | null; defaultDinnerFromMinute: number; revision: number }
 
+export type StoreCustomerPassUse = {
+  id: string
+  entitlement_id: string
+  created_at: string
+  operator_staff_id: string
+  remaining_before: number
+  remaining_after: number
+}
+
+export type StoreCustomerPassUnusableReason =
+  | 'revoked'
+  | 'billing_stopped'
+  | 'not_started'
+  | 'expired'
+  | 'used_up'
+
+export type StoreCustomerPass = {
+  id: string
+  name: string
+  remaining: number
+  valid_from: string
+  expires_at: string
+  status: 'active' | 'revoked'
+  billing_status: string
+  version: number
+  unusableReason: StoreCustomerPassUnusableReason | null
+  uses: StoreCustomerPassUse[]
+}
+
+export type StorePassOperationRow = {
+  id: string
+  line_account_id: string
+  store_id: string
+  friend_id: string | null
+  entitlement_id: string
+  action: 'consume' | 'reverse'
+  original_id: string | null
+  actor_id: string
+  operator_staff_id: string
+  remaining_before: number
+  remaining_after: number
+  created_at: string
+}
+
+export type StorePassOperationResult = {
+  operation: StorePassOperationRow
+  replayed: boolean
+}
+
 export const restaurantTestApi = {
   storeGroups: (accountId: string) => fetchApi<{ success: true; data: RestaurantStoreGroup[] }>(withAccount('/api/restaurant-test/store-groups', accountId)),
   updateStoreGroupMember: (accountId: string, groupId: string, storeId: string, body: { referralEnabled: boolean; maxDistance: number; expectedVersion?: number }) => fetchApi<{ success: true; data: { updated: true } }>(withAccount(`/api/restaurant-test/store-groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(storeId)}`, accountId), { method: 'PATCH', body: JSON.stringify(body) }),
@@ -171,6 +222,57 @@ export const restaurantTestApi = {
   holdReservation: (accountId: string, body: RestaurantHoldInput) => fetchApi<{ success: true; data: RestaurantHoldResult }>(withAccount('/api/restaurant-test/reservations/holds', accountId), { method: 'POST', body: JSON.stringify(body) }),
   reservationsDay: (accountId: string, storeId: string, date: string) => fetchApi<{ success: true; data: { date: string; reservations: RestaurantReservation[]; closures: RestaurantClosure[] } }>(withAccount(`/api/restaurant-test/reservations/day?storeId=${encodeURIComponent(storeId)}&date=${encodeURIComponent(date)}`, accountId)),
   verifyStoreDeviceOperator: (accountId: string, storeId: string, operatorStaffId: string) => fetchApi<{ success: true; data: { operator: { id: string; name: string; storeId: string } } }>(withAccount(`/api/restaurant-test/reservations/operator-verify?${new URLSearchParams({ storeId, operatorStaffId })}`, accountId), { cache: 'no-store' }),
+  checkoutCustomers: (accountId: string, params: { storeId: string; date?: string; q?: string }) => {
+    const query = new URLSearchParams({ storeId: params.storeId })
+    if (params.date) query.set('date', params.date)
+    if (params.q) query.set('q', params.q)
+    return fetchApi<{
+      success: true
+      data: Array<{
+        friendId: string
+        displayName: string
+        customerName: string | null
+        maskedPhone: string | null
+        reservationId: string | null
+        tableLabel: string | null
+        startsAt: string | null
+        status: string | null
+      }>
+    }>(withAccount(`/api/restaurant-test/reservations/checkout-customers?${query.toString()}`, accountId), { cache: 'no-store' })
+  },
+  customerCoupons: (accountId: string, storeId: string, friendId: string) =>
+    fetchApi<{
+      success: true
+      data: {
+        usable: Array<import('@line-crm/shared').CustomerCoupon>
+        past: Array<import('@line-crm/shared').CustomerCoupon>
+      }
+    }>(withAccount(`/api/restaurant-test/reservations/customer-coupons?${new URLSearchParams({ storeId, friendId })}`, accountId), { cache: 'no-store' }),
+  useCustomerCoupon: (accountId: string, couponId: string, body: { storeId: string; friendId: string; requestId: string }) =>
+    fetchApi<{
+      success: true
+      data: {
+        message: string
+        replayed: boolean
+        usedAt: string | null
+        coupon: import('@line-crm/shared').CustomerCoupon | null
+      }
+    }>(withAccount(`/api/restaurant-test/reservations/customer-coupons/${encodeURIComponent(couponId)}/use`, accountId), { method: 'POST', body: JSON.stringify(body) }),
+  customerPasses: (accountId: string, storeId: string, friendId: string) =>
+    fetchApi<{ success: true; data: StoreCustomerPass[] }>(
+      withAccount(`/api/restaurant-test/reservations/customer-passes?${new URLSearchParams({ storeId, friendId })}`, accountId),
+      { cache: 'no-store' },
+    ),
+  useCustomerPass: (accountId: string, entitlementId: string, body: { storeId: string; friendId: string }, idempotencyKey: string) =>
+    fetchApi<{ success: true; data: StorePassOperationResult }>(
+      withAccount(`/api/restaurant-test/reservations/customer-passes/${encodeURIComponent(entitlementId)}/use`, accountId),
+      { method: 'POST', body: JSON.stringify(body), headers: { 'Idempotency-Key': idempotencyKey } },
+    ),
+  reverseCustomerPass: (accountId: string, entitlementId: string, operationId: string, body: { storeId: string; friendId: string }, idempotencyKey: string) =>
+    fetchApi<{ success: true; data: StorePassOperationResult }>(
+      withAccount(`/api/restaurant-test/reservations/customer-passes/${encodeURIComponent(entitlementId)}/operations/${encodeURIComponent(operationId)}/reverse`, accountId),
+      { method: 'POST', body: JSON.stringify(body), headers: { 'Idempotency-Key': idempotencyKey } },
+    ),
   revealReservationPhone: (accountId: string, reservationId: string) => fetchApi<{ success: true; data: { customerPhone: string; expiresInSeconds: number } }>(withAccount(`/api/restaurant-test/reservations/${encodeURIComponent(reservationId)}/reveal-phone`, accountId), { method: 'POST', body: '{}' }),
   customerSearch: (accountId: string, storeId: string, q: string) => fetchApi<{ success: true; data: RestaurantCustomer[] }>(withAccount(`/api/restaurant-test/customers/search?storeId=${encodeURIComponent(storeId)}&q=${encodeURIComponent(q)}`, accountId)),
   walkIn: (accountId: string, input: { storeId: string; guestCount: number; tableId: string; customerName?: string; customerPhone?: string; lineUid?: string; allergies?: RestaurantReservationAllergy[] }) => fetchApi<{ success: true; data: { id: string; tableId: string; status: 'visited'; source: 'walk_in'; startsAt: string; endsAt: string } }>(withAccount('/api/restaurant-test/reservations/walk-in', accountId), { method: 'POST', body: JSON.stringify(input) }),

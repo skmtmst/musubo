@@ -301,3 +301,10 @@ describe('消えるときの動き（動きの点検 13 番）', () => {
     expect(toastByText('タグを保存しました')).toBeNull()
   })
 })
+
+it('カードごとの付与数を全文表示で知らせ、通常の知らせは省略表示を保つ', () => {
+  render(<ToastHost />)
+  act(() => { notifyToast('前のカードに1個、今のカードに2個。', { fullMessage: true }); notifyToast('保存しました') })
+  expect(screen.getByText('前のカードに1個、今のカードに2個。').hasAttribute('data-full-message')).toBe(true)
+  expect(screen.getByText('保存しました').hasAttribute('data-full-message')).toBe(false)
+})

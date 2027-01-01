@@ -48,6 +48,19 @@ it('does not invent a charge before the first LINE is connected', async () => {
   expect(overview.estimatedPrice).toBeNull();
 });
 
+it('keeps the billing overview readable after personal selection data is cleared', async () => {
+  fixture.raw.prepare(`INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id)
+    VALUES('line-cleared','channel-cleared','LINE','token','secret',?)`).run(tenantId);
+  fixture.raw.prepare(`INSERT INTO musubo_line_usage(line_account_id,tenant_id,status,activated_at,updated_at)
+    VALUES('line-cleared',?,'active','2026-01-01','2026-01-01')`).run(tenantId);
+  fixture.raw.prepare("UPDATE musubo_tenant_billing SET pricing_selection_json='{}',pricing_snapshot_json='{}' WHERE tenant_id=?").run(tenantId);
+  const billing = await getMusuboTenantBilling(fixture.db, tenantId);
+  const overview = await musuboBillingOverview(fixture.db, tenantId, billing!);
+  expect(overview.activeLines).toEqual([{ id: 'line-cleared', name: 'LINE' }]);
+  expect(overview.estimatedPrice).toBeNull();
+  expect(overview).toMatchObject({ nextCharge: null, annualRenewal: null, restartCharge: null });
+});
+
 it('shows the accepted eleven-LINE base capacity even before all LINE accounts connect', async () => {
   fixture.raw.prepare(`INSERT INTO registration_applications
     (id,company_name,contact_name,email,phone,referral_source,status,tenant_id,created_at,updated_at)
@@ -72,4 +85,21 @@ it('shows the accepted eleven-LINE base capacity even before all LINE accounts c
   const overview = await musuboBillingOverview(fixture.db, tenantId, billing!);
   expect(overview.contractedCore).toEqual({ lineCapacity: 11, amountYen: 78_500, interval: 'month' });
   expect(overview.estimatedPrice).toBeNull();
+});
+
+it('請求した日が期間の終わりに入っている古い記録があっても、普段の会社の請求の画面は開き、保存した次の請求日を出す', async () => {
+  fixture.raw.prepare(`INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id)
+    VALUES('line-paid','channel-paid','LINE','token','secret',?)`).run(tenantId);
+  fixture.raw.prepare(`INSERT INTO musubo_line_usage(line_account_id,tenant_id,status,activated_at,updated_at)
+    VALUES('line-paid',?,'active','2026-11-09','2026-11-09')`).run(tenantId);
+  fixture.raw.prepare(`UPDATE musubo_tenant_billing SET status='active',core_subscription_id='sub_core',options_subscription_id='sub_options',
+    next_monthly_charge_at='2099-02-09T00:00:00+09:00' WHERE tenant_id=?`).run(tenantId);
+  for (const id of ['core', 'options']) {
+    fixture.raw.prepare(`INSERT INTO billing_invoices(id,tenant_id,subscription_id,status,amount_due,amount_paid,period_start,period_end,created_at,synced_at)
+      VALUES (?,?,?,'paid',5900,5900,'2098-12-09T00:00:00+09:00','2099-01-09T00:00:00+09:00','2099-01-09T00:00:00+09:00','2099-01-09')`)
+      .run(id, tenantId, `sub_${id}`);
+  }
+  const overview = await musuboBillingOverview(fixture.db, tenantId, (await getMusuboTenantBilling(fixture.db, tenantId))!, '2099-01-10');
+  expect(overview.nextCharge).toMatchObject({ date: '2099-02-09' });
+  expect(overview.restartCharge).toBeNull();
 });

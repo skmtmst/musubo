@@ -33,6 +33,9 @@ export const WIDTHS = [1024, 1152, 1440, 1920]
  * ROUTES に /m を入れない・MOBILE_ROUTES に PC の住所を入れない（layout-overflow.test.mjs が守る）。
  */
 export const MOBILE_ROUTES = {
+  'mobile-home': '/m',
+  'mobile-today': '/m/today',
+  'mobile-more': '/m/more',
   'mobile-talk': '/m/chats',
   'mobile-thread': '/m/chats?friend=friend-1',
   'mobile-todo': '/m/todo',
@@ -50,7 +53,7 @@ const SESSION = {
   lh_selected_account: 'visual-qa-account',
 }
 
-export async function openPage(browser, { baseUrl, route, width, height = 900, mobile = false, stable = false, settleMs = 2500, onPageError, requireSuccess = false, apiFetch, onPageCreated }) {
+export async function openPage(browser, { baseUrl, route, width, height = 900, mobile = false, stable = false, settleMs = 2500, gotoTimeout, onPageError, onOpenError, requireSuccess = false, apiFetch, onPageCreated }) {
   const page = await browser.newPage({
     viewport: { width, height },
     // 電話の画面は指で触る端末として開く（押せる所 44px・入力欄 16px の決まりが効く形）。
@@ -73,8 +76,17 @@ export async function openPage(browser, { baseUrl, route, width, height = 900, m
     if (onPageError) page.on('pageerror', onPageError)
     if (stable) await page.clock.setFixedTime(new Date('2026-10-01T05:00:00Z'))
     await page.addInitScript(seedAdminStorage, { ...SESSION, lh_auth_selection_cleared: '1' })
-    const response = await page.goto(new URL(route, baseUrl).toString())
-    if (requireSuccess && (!response || !response.ok())) throw new Error(`指定画面のHTTP応答が正常ではありません: ${response?.status() ?? 'なし'}`)
+    const response = await page.goto(
+      new URL(route, baseUrl).toString(),
+      gotoTimeout != null ? { timeout: gotoTimeout } : undefined,
+    )
+    if (requireSuccess && (!response || !response.ok())) {
+      const status = response?.status() ?? null
+      const httpError = new Error(`指定画面のHTTP応答が正常ではありません: ${status ?? 'なし'}`)
+      httpError.diagnosticKind = 'HttpStatusError'
+      if (Number.isInteger(status)) httpError.httpStatus = status
+      throw httpError
+    }
     if (stable) {
       await page.addStyleTag({
         /*
@@ -91,12 +103,23 @@ export async function openPage(browser, { baseUrl, route, width, height = 900, m
     // Webフォントの読み込み待ち。来る前と来た後で文字の濃さが変わり、
     // 画素比べがぶれる（管理画面 友だち詳細の右上の「マイ」など時々違う）。
     try {
-      await page.evaluate(() => document.fonts.ready.then(() => true))
+      let fontTimer
+      try {
+        await Promise.race([
+          page.evaluate(() => document.fonts.ready.then(() => true)),
+          ...(gotoTimeout != null
+            ? [new Promise((_, reject) => { fontTimer = setTimeout(() => reject(new Error('fonts timeout')), gotoTimeout) })]
+            : []),
+        ])
+      } finally {
+        clearTimeout(fontTimer)
+      }
     } catch {
       /* フォントなし環境では待たない */
     }
     return page
   } catch (error) {
+    try { await onOpenError?.(page, error) } catch {}
     await page.close()
     throw error
   }

@@ -33,6 +33,7 @@ import type { Dispatch,JSX,SetStateAction,TransitionStartFunction } from 'react'
 import TemplateDeleteDialog from './delete-dialog'
 import { exampleHref,type TemplateExample } from './examples'
 import TemplateExamplePicker from './example-picker'
+import { withCreateFolder, type CreateFolderSelection } from './folder-handoff'
 import { BLOCKED_ROWS_SHOWN,KIND_CARDS,PendingDelete,Template,latestContentOf,publishStateOf } from './list-model'
 import styles from './list.module.css'
 import { DELETE_UNUSED_DESCRIPTION,blockedDeleteDescription,type UsageDetail } from './words'
@@ -45,6 +46,7 @@ type RenderTemplateDialogsContext = {
   moveGuard: ReturnType<typeof useUnsavedGuard>
   detailGuard: ReturnType<typeof useInlineDetailGuard>
   accountStyle?: StyleOrUnknown
+  selectedCreateFolder?: CreateFolderSelection | null
   folderDeleteAccounts: OperationAccountTarget[]
   cancelFolderDelete: () => void
   deleteAccounts: OperationAccountTarget[]
@@ -125,7 +127,7 @@ type RenderTemplateDialogsContext = {
   tokenNames: InsertTokenNames
 }
 
-export function renderTemplateDialogs({ moveGuard, accountStyle, folderDeleteAccounts, cancelFolderDelete, deleteAccounts, bulkDeleteAccounts, activeAccountName, activeFolderName, activeIndex, activeTemplate, blockedDelete, blockedLoadError, blockedLoading, blockedRows, blockedTotal, blockedUsage, bulkDeleteError, bulkDeleting, canMutateTemplates, confirmDelete, deleteError, deleting, deletingFolder, detailHref, editHref, editingFolder, examples, examplesError, folderBusy, folderDialogOpen, folderError, folders, handleDelete, isTemplateSection, loadFolders, moveDraft, moveError, moveIds, moving, navItems, navigatingDetail, navigatingEdit, navigatingUsage, openMove, panelDetail, panelMove, panelUsageRows, pendingBulkDelete, pendingDelete, pickerOpen, removeFolder, renameTemplate, router, runBulkDelete, runDuplicate, runMove, savedMenu, selectedAccountId, setActiveId, setBlockedDelete, setBlockedUsage, setBulkDeleteError, setDeleteError, setDuplicateError, setEditingFolder, setExamplesRetry, setFolderDialogOpen, setFolderError, setMoveDraft, setMoveError, setMoveIds, setPanelMove, setPendingBulkDelete, setPendingDelete, setPickerOpen, startNavigatingDetail, startNavigatingEdit, startNavigatingUsage, templates, tokenNames, detailGuard }: RenderTemplateDialogsContext) {
+export function renderTemplateDialogs({ moveGuard, accountStyle, selectedCreateFolder, folderDeleteAccounts, cancelFolderDelete, deleteAccounts, bulkDeleteAccounts, activeAccountName, activeFolderName, activeIndex, activeTemplate, blockedDelete, blockedLoadError, blockedLoading, blockedRows, blockedTotal, blockedUsage, bulkDeleteError, bulkDeleting, canMutateTemplates, confirmDelete, deleteError, deleting, deletingFolder, detailHref, editHref, editingFolder, examples, examplesError, folderBusy, folderDialogOpen, folderError, folders, handleDelete, isTemplateSection, loadFolders, moveDraft, moveError, moveIds, moving, navItems, navigatingDetail, navigatingEdit, navigatingUsage, openMove, panelDetail, panelMove, panelUsageRows, pendingBulkDelete, pendingDelete, pickerOpen, removeFolder, renameTemplate, router, runBulkDelete, runDuplicate, runMove, savedMenu, selectedAccountId, setActiveId, setBlockedDelete, setBlockedUsage, setBulkDeleteError, setDeleteError, setDuplicateError, setEditingFolder, setExamplesRetry, setFolderDialogOpen, setFolderError, setMoveDraft, setMoveError, setMoveIds, setPanelMove, setPendingBulkDelete, setPendingDelete, setPickerOpen, startNavigatingDetail, startNavigatingEdit, startNavigatingUsage, templates, tokenNames, detailGuard }: RenderTemplateDialogsContext) {
   return ((
     <>
       {savedMenu}
@@ -143,7 +145,7 @@ export function renderTemplateDialogs({ moveGuard, accountStyle, folderDeleteAcc
         <div className={styles.picker}>
           <DialogChoiceCards choices={KIND_CARDS.filter(card => card.key !== 'coupon').map(card => ({
             key: card.key, title: card.title, icon: <card.icon size={16} />,
-            description: card.desc, notes: [card.useFor, card.cannot], href: card.href,
+            description: card.desc, notes: [card.useFor, card.cannot], href: withCreateFolder(card.href, selectedCreateFolder),
           }))} columns={4} onChoose={href => { setPickerOpen(false); router.push(href) }} />
           <TemplateExamplePicker
             key={selectedAccountId}
@@ -151,7 +153,7 @@ export function renderTemplateDialogs({ moveGuard, accountStyle, folderDeleteAcc
             error={examplesError}
             allowed={canMutateTemplates && Boolean(selectedAccountId)}
             onRetry={() => setExamplesRetry(value => value + 1)}
-            onChoose={example => { setPickerOpen(false); router.push(exampleHref(example)) }}
+            onChoose={example => { setPickerOpen(false); router.push(withCreateFolder(exampleHref(example), selectedCreateFolder)) }}
           />
           <div className={styles.pickerFooter}>
             <Button type="button" variant="secondary" onClick={() => setPickerOpen(false)}>

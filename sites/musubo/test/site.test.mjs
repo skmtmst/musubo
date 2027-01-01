@@ -8,7 +8,6 @@ import config from "../site.config.mjs";
 import {
   escapeHtml,
   isHttpsOrigin,
-  isSupportLine,
   publicationIssues,
 } from "../src/shared.mjs";
 
@@ -45,8 +44,7 @@ test("生成した全ページの内部リンク・画像・ページ内リン�
     for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
       if (link.startsWith("https://")) {
         assert.ok(
-          link.startsWith(config.stagingAppOrigin) ||
-            link === config.operator.supportLineUrl,
+          link.startsWith(config.stagingAppOrigin),
           `Unexpected network destination: ${link}`,
         );
         continue;
@@ -131,8 +129,8 @@ test("会社情報は設定から出し、決まっていない料金を作ら�
     "supportHours",
   ])
     assert.ok(commerce.includes(escapeHtml(config.operator[field])), field);
-  assert.ok(commerce.includes(escapeHtml(config.operator.supportLineUrl)));
-  assert.doesNotMatch(commerce, /電話番号を取得中|公式LINE窓口は準備中/);
+  assert.match(commerce, /<a href="\/contact\/">お問い合わせフォーム<\/a>/);
+  assert.doesNotMatch(commerce, /電話番号を取得中|公式LINE窓口/);
   assert.doesNotMatch(commerce, /mailto:|href="tel:|9,800|29,800|59,800/);
   assert.match(await page("/terms/"), /正式な契約条件ではありません/);
   assert.match(await page("/privacy/"), /AI画像生成では/);
@@ -143,7 +141,6 @@ test("公開前に商取引・法律上の必須条件をすべて確かめる",
   const cases = {
     本番登録: { productionAppOrigin: "" },
     電話番号: { operator: { ...config.operator, phone: "" } },
-    公式LINE: { operator: { ...config.operator, supportLineUrl: "" } },
     受付時間: { operator: { ...config.operator, supportHours: "" } },
     税込料金: { commercial: { ...config.commercial, prices: "" } },
     支払時期: { commercial: { ...config.commercial, paymentTiming: "" } },
@@ -163,7 +160,7 @@ test("公開前に商取引・法律上の必須条件をすべて確かめる",
   }
 });
 
-test("危険なURL・認証情報付きURL・公式LINEに似せた住所を拒む", () => {
+test("危険なURL・認証情報付きURLを拒む", () => {
   for (const url of [
     "",
     "http://example.com",
@@ -173,16 +170,6 @@ test("危険なURL・認証情報付きURL・公式LINEに似せた住所を拒�
   ])
     assert.equal(isHttpsOrigin(url), false);
   assert.equal(isHttpsOrigin("https://example.com"), true);
-  for (const url of [
-    "",
-    "https://lin.ee.evil.test/a",
-    "https://line.me@evil.test/a",
-    "https://user@lin.ee/a",
-    "http://lin.ee/a",
-    "https://line.me/",
-  ])
-    assert.equal(isSupportLine(url), false);
-  assert.equal(isSupportLine("https://lin.ee/test-fixture"), true);
 });
 
 test("設定に含まれるHTMLを実行せず文字として出す", async () => {
@@ -201,7 +188,6 @@ test("承認済みの設定で本番用URLを出し、草案を残さない", as
   settings.productionAppOrigin = "https://app.example.com";
   Object.assign(settings.operator, {
     phone: "テスト値",
-    supportLineUrl: "https://lin.ee/test-fixture",
     supportHours: "テスト受付時間",
   });
   Object.assign(settings.commercial, {
@@ -259,20 +245,27 @@ test("情報収集・追跡・外部スクリプトを静的サイトへ持ち�
     const html = await page(route);
     assert.doesNotMatch(
       html,
-      /<form\b|<iframe\b|<script[^>]+src="https?:|<link[^>]+href="https?:[^>]+stylesheet/,
+      route === "/contact/" ? /<iframe\b|<script[^>]+src="https?:|<link[^>]+href="https?:[^>]+stylesheet/ : /<form\b|<iframe\b|<script[^>]+src="https?:|<link[^>]+href="https?:[^>]+stylesheet/,
     );
   }
   const htaccess = await readFile(join(preview.output, ".htaccess"), "utf8");
   assert.match(htaccess, /Options -Indexes/);
   assert.match(htaccess, /connect-src 'none'/);
+  assert.doesNotMatch(htaccess, /cloudflare|stg-api/);
+  // 外と通信できるのは、お問い合わせのページだけ。送り先は、その環境の API の1つだけ。
+  const contact = await readFile(join(preview.output, "contact", ".htaccess"), "utf8");
+  assert.match(contact, /connect-src https:\/\/stg-api\.musubo\.jp;/);
+  assert.match(contact, /script-src 'self' https:\/\/challenges\.cloudflare\.com;/);
+  assert.match(contact, /frame-ancestors 'none'/);
+  assert.ok((await page("/contact/")).includes(`data-api="${config.stagingApiOrigin}"`));
   assert.match(htaccess, /frame-ancestors 'none'/);
 });
 
 test("トップは3Dなしでも読め、よくある質問・お知らせ・動きを減らす指定を保つ", async () => {
   const html = await page("/");
   // 文はHTMLに入っている。3Dやスクリプトが動かない端末でも、見出しと説明が読める。
-  assert.match(html, /<h1>ころがるたび、<br>つながっていく。<\/h1>/);
-  assert.match(html, /LINEで、お店とお客さまを結ぶ。/);
+  assert.match(html, /<h1>結ぶたび、<br>また会える。<\/h1>/);
+  assert.match(html, /「おかえりなさい」に。/);
   assert.match(html, /届ける。知る。話す。<br>また、つながる。/);
   // FAQ is native <details>, so it works without JavaScript.
   const { faqData, newsData } = await import("../src/content.mjs");
@@ -349,7 +342,7 @@ test("厳しい配信制限で消えるインライン指定と外部フォン�
     assert.doesNotMatch(html, /\sstyle="/, `${route}: style attribute is blocked by style-src 'self'`);
     assert.doesNotMatch(html, /fonts\.googleapis|fonts\.gstatic/);
     // スクリプトは自分のサイトの2本だけ：下層ページの site.js と、トップの3D（home3d.js）。
-    assert.doesNotMatch(html, /<script(?![^>]*(?:src="\/assets\/site\.js"|src="\/assets\/home3d\/home3d\.js"|type="application\/(?:ld\+)?json"))[^>]*>/);
+    assert.doesNotMatch(html, /<script(?![^>]*(?:src="\/assets\/site\.js"|src="\/assets\/home3d\/home3d\.js"|src="\/assets\/contact\.js"|type="application\/(?:ld\+)?json"))[^>]*>/);
     for (const [, name] of html.matchAll(/class="[^"]*\b(s-[0-9a-f]{10})\b/g))
       assert.ok(css.includes(`.${name}{`), `${route}: missing generated rule ${name}`);
   }
@@ -363,8 +356,15 @@ test("厳しい配信制限で消えるインライン指定と外部フォン�
   }
 });
 
-test("GoogleとInstagramへの投稿は内容を確かめて実行すると案内する", async () => {
+test("トップのリンクを送った時の題は、大見出しの言葉にする", async () => {
   const html = await page("/");
+  for (const name of ['property="og:title"', 'name="twitter:title"'])
+    assert.ok(html.includes(`<meta ${name} content="musubo｜結ぶたび、また会える。">`));
+  assert.match(html, /<title>お店とお客さまを結ぶLINE運用ツール \| musubo<\/title>/);
+});
+
+test("GoogleとInstagramへの投稿は内容を確かめて実行すると、プライバシーポリシーで案内する", async () => {
+  const html = await page("/privacy/");
   assert.match(html, /GoogleとInstagramへ同時に投稿/);
   assert.match(html, /あなたが内容を確かめて実行したときだけ/);
   assert.match(html, /自動で送ることはありません/);

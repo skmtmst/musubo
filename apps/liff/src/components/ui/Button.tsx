@@ -75,7 +75,7 @@ export default function Button({
     /** 飲食のコースのカード。選んだ枠は内側に描き、選んでも外形を変えない。一覧の行の高さいっぱいに広げる。 */
     'course-option': `liff-hit flex h-full w-full items-center gap-3 rounded-(--liff-radius-lg) p-2.5 text-left text-ink ${selected ? 'bg-liff-soft outline-2 -outline-offset-2 outline-liff-primary' : 'bg-canvas outline-1 -outline-offset-1 outline-liff-line-strong'}`,
     /** オン・オフの切り替え（B4 続けて予約）。つまみは子の span。 */
-    /** 文の中・札の右の小さな緑の操作（「変える」「もう一度」）。 */
+    /** 文の中・札の右の小さな緑の操作（「変更する」「もう一度」）。 */
     /** 中身を自分で組む行（丸の選択肢など）。見た目は付けず、押せる範囲と手応えだけ。 */
     plain: 'liff-hit flex w-full text-left',
     primary: `${action} min-h-12 bg-liff-primary text-[15px] text-(--liff-on-primary) focus-visible:outline-liff-primary active:opacity-90`,

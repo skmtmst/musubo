@@ -8,6 +8,7 @@ export { assetInitial } from './asset-initial'
 import CouponSettings, { CouponGuide } from './coupon-settings'
 import { couponDraftPayload, couponDraftProblems, couponDraftSaveProblems, initialCouponDraft } from './coupon-draft'
 import StoredAssetEditor, { createCouponLiveGeneration, useCouponWriteLock, type CouponLiveGeneration } from './stored-asset-editor'
+import { resolveInheritedFolder } from '@/v8/templates/public/folder-handoff/index'
 import { AssetPublishError, useCouponPersistence } from './use-coupon-persistence'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import CouponPreview from '@/components/shared/coupon-preview'
@@ -27,7 +28,7 @@ import { useFeatureAccess } from '@/lib/use-feature-access'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { GripVertical, Plus, Trash2, Upload, X } from 'lucide-react'
-import { hasTapExtras, tapExtrasError, type TapExtras, type Folder, type MediaItem, type FormBlock, type FormLayout } from '@line-crm/shared'
+import { hasTapExtras, tapExtrasError, type TapExtras, type MediaItem, type FormBlock, type FormLayout } from '@line-crm/shared'
 import { tapExtraSaveError } from '@/lib/tap-actions'
 import { api } from '@/lib/api'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -45,7 +46,7 @@ import DateTimeField from '@/components/shared/date-time-field'
 import LinePreview from '@/components/shared/line-preview'
 import SegmentedControl from '@/components/shared/segmented'
 import Select from '@/components/shared/select'
-import FolderSelect, { folderByName, folderCreator, hostFolderCreate, FolderCreateError } from '@/components/shared/folder-select'
+import FolderSelect, { folderCreator, hostFolderCreate, FolderCreateError } from '@/components/shared/folder-select'
 import { TextField } from '@/components/shared/text-field'
 import InlineActionRowsV8 from '@/components/auto-replies/inline-action-rows-v8'
 import { useActionOptions } from '@/components/auto-replies/inline-action-list'
@@ -116,6 +117,8 @@ export function couponPeriodLine(startsAt: string, endsAt: string, once: boolean
 type EditorProps = {
   kind: AssetKind
   visual?: boolean
+  initialFolder?: string | null
+  initialFolderName?: string | null
   host?: TemplateEditHost
   existing?: BroadcastMessageAsset
   pendingWrites?: Set<string>
@@ -174,10 +177,10 @@ export default function TemplateAssetEditor({ id, ...props }: EditorProps & { id
       </StoredAssetEditor>
     )
   }
-  return <TemplateAssetForm key={standalone ? `coupon:${props.existing?.id ?? 'new'}:${accountSwitchRev.current.rev}` : undefined} {...props} pendingWrites={pendingWrites} liveGeneration={liveGeneration} routeId={currentTargetId} />
+  return <TemplateAssetForm key={standalone ? `coupon:${props.existing?.id ?? 'new'}:${accountSwitchRev.current.rev}` : undefined} {...props} initialFolder={accountSwitchRev.current.rev === 0 ? props.initialFolder : null} initialFolderName={accountSwitchRev.current.rev === 0 ? props.initialFolderName : null} pendingWrites={pendingWrites} liveGeneration={liveGeneration} routeId={currentTargetId} />
 }
 
-function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites, liveGeneration, routeId }: EditorProps) {
+function TemplateAssetForm({ kind, visual = false, initialFolder = null, initialFolderName = null, host, existing, pendingWrites, liveGeneration, routeId }: EditorProps) {
   const localPending = useRef(new Set<string>())
   const pending = pendingWrites ?? localPending.current
   const localGeneration = useRef<CouponLiveGeneration>(createCouponLiveGeneration())
@@ -247,12 +250,20 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
   const init = initialPayload ? { name: host?.initialContent?.name ?? existing?.name ?? '', ...assetInitial(initialPayload) } : null
   const [couponDraft, setCouponDraft] = useState(() => ({ ...initialCouponDraft(initialPayload, visual), ...draftState?.couponDraft }))
   const [name, setName] = useState(host?.initialContent?.name ?? (init ? (standalone && init.couponTitle) || init.name : visual ? (kind === 'coupon' ? '夏の20%オフ' : '定期便のご満足度') : ''))
-  const [folder, setFolder] = useState(kind === 'coupon' ? existing?.folderId ?? '' : visual ? meta.folder : '')
+  const [folder, setFolder] = useState(existing?.folderId ?? '')
   const [folderTouched, setFolderTouched] = useState(false)
+  const folderTouchedRef = useRef(false)
+  const initialFolderAccountRef = useRef<string | null>(selectedAccountId)
+  const inheritedFolderAppliedRef = useRef(false)
+  if (initialFolderAccountRef.current === null && selectedAccountId !== null && !inheritedFolderAppliedRef.current) {
+    initialFolderAccountRef.current = selectedAccountId
+  } else if (initialFolderAccountRef.current !== null && selectedAccountId !== initialFolderAccountRef.current) {
+    inheritedFolderAppliedRef.current = true
+  }
   const [assetFolders, setAssetFolders] = useState<BroadcastAssetFolder[]>([])
+  const [folderReadyKey, setFolderReadyKey] = useState<string | null>(null)
   const [folderProblem, setFolderProblem] = useState(false)
   const [folderAttempt, setFolderAttempt] = useState(0)
-  const [folders, setFolders] = useState<Folder[]>([])
   const [description, setDescription] = useState(draftState?.description ?? (init ? init.description : visual ? (kind === 'coupon' ? '会計時にこの画面をご提示ください。他の割引との併用はできません。' : 'いつもありがとうございます。3問だけ聞かせてください。') : ''))
   // クーポン
   const [couponTitle, setCouponTitleOnly] = useState(draftState?.couponTitle ?? (init ? init.couponTitle || (standalone ? init.name : '') : visual && kind === 'coupon' ? '夏の20%オフ' : ''))
@@ -290,6 +301,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
 
   const [saving, setSaving] = useState(false)
   const [publishing, setPublishing] = useState(false)
+  const [hostSavingMode, setHostSavingMode] = useState<'draft' | 'publish' | null>(null)
   const [folderReloading, setFolderReloading] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
@@ -301,19 +313,25 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
   const draftPending = standalone && Boolean(draftLock && pending.has(draftLock))
   const publishPending = standalone && Boolean(publishLock && pending.has(publishLock))
   const folderReloadPending = standalone && Boolean(folderReloadLock && pending.has(folderReloadLock))
-  const draftWaiting = (saving && !publishing) || (draftPending && !publishPending)
+  const activeHostMode = host ? (hostSavingMode ?? host.savingMode ?? null) : null
+  const draftWaiting = host ? activeHostMode === 'draft' : ((saving && !publishing) || (draftPending && !publishPending))
   const publishWaiting = publishing || publishPending
+  const primaryWaiting = host ? (activeHostMode === 'publish' || (Boolean(host.busy) && activeHostMode === null && host.savingMode !== 'draft')) : publishWaiting
   const folderReloadWaiting = folderReloading || folderReloadPending
+  const currentFolderKey = selectedAccountId && !host ? `${selectedAccountId}:${kind}` : null
+  const foldersReady = Boolean(host) || (currentFolderKey !== null && folderReadyKey === currentFolderKey)
+  const foldersLoading = !host && Boolean(selectedAccountId) && ((!foldersReady && !folderProblem) || folderReloadWaiting)
 
   useEffect(() => {
     if (host || existing) return
     setPickedMedia(null)
     setImageUrl('')
+    setFolder('')
     // 統括では上のバーのアカウントに結びつかない（編集で読み込んだ画像を消さない）。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedAccountId])
 
-  const requestCouponFolders = (selectedAccountId: string) => api.broadcastMessageAssets.folders.list(selectedAccountId)
+  const requestAssetFolders = (selectedAccountId: string) => api.broadcastMessageAssets.folders.list(selectedAccountId)
   const deferredFolderReloadRef = useRef(false)
   useEffect(() => {
     if (!folderReloadPending && deferredFolderReloadRef.current) {
@@ -334,8 +352,8 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
     folderTargetRef.current = { selectedAccountId, kind, host: Boolean(host) }
     if (targetChanged || kind !== 'coupon') {
       deferredFolderReloadRef.current = false
-      setFolders([])
       setAssetFolders([])
+      setFolderReadyKey(null)
       setFolderProblem(false)
     }
     if (!selectedAccountId || host) {
@@ -349,25 +367,31 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
     deferredFolderReloadRef.current = false
     let current = true
     const startedEpoch = scopeRef.current.epoch
-    if (kind === 'coupon') {
-      void requestCouponFolders(selectedAccountId).then(response => {
-        if (!current || !mounted.current || scopeRef.current.epoch !== startedEpoch) return
-        if (response.success) {
-          setAssetFolders(response.data)
-          setFolderProblem(false)
-        } else {
-          setFolderProblem(true)
+    const startedAccount = selectedAccountId
+    const applyLoadedFolders = (loaded: BroadcastAssetFolder[]) => {
+      setAssetFolders(loaded)
+      setFolderReadyKey(`${startedAccount}:${kind}`)
+      setFolderProblem(false)
+      if (!host && !existing && !inheritedFolderAppliedRef.current && startedAccount === initialFolderAccountRef.current) {
+        inheritedFolderAppliedRef.current = true
+        const matched = resolveInheritedFolder(loaded, initialFolder, initialFolderName)
+        if (matched && !folderTouchedRef.current) {
+          setFolder(matched.id)
+          setClean((prev) => JSON.stringify({ ...(JSON.parse(prev) as Record<string, unknown>), currentFolder: matched.id }))
         }
-      }).catch(() => {
-        if (current && mounted.current && scopeRef.current.epoch === startedEpoch) setFolderProblem(true)
-      })
-    } else {
-      void api.folders.list('template', selectedAccountId).then(response => {
-        if (!current) return
-        if (response.success) setFolders(response.data)
-        else setFolderProblem(true)
-      }).catch(() => { if (current) setFolderProblem(true) })
+      }
     }
+    // 一覧と同じ素材の置き場を読む（クーポンもリサーチも保存値はフォルダの ID）。
+    void requestAssetFolders(startedAccount).then(response => {
+      if (!current || !mounted.current || scopeRef.current.epoch !== startedEpoch) return
+      if (response.success && Array.isArray(response.data)) {
+        applyLoadedFolders(response.data)
+      } else {
+        setFolderProblem(true)
+      }
+    }).catch(() => {
+      if (current && mounted.current && scopeRef.current.epoch === startedEpoch) setFolderProblem(true)
+    })
     return () => { current = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedAccountId, canMutate, host, kind, folderAttempt])
@@ -384,11 +408,20 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
     const isCurrent = () => mounted.current && scopeRef.current.epoch === startedEpoch
     setFolderReloading(true)
     try {
-      const response = await requestCouponFolders(account)
+      const response = await requestAssetFolders(account)
       if (!isCurrent()) return
-      if (response.success) {
+      if (response.success && Array.isArray(response.data)) {
         setAssetFolders(response.data)
+        setFolderReadyKey(`${account}:${kind}`)
         setFolderProblem(false)
+        if (!host && !existing && !inheritedFolderAppliedRef.current && account === initialFolderAccountRef.current) {
+          inheritedFolderAppliedRef.current = true
+          const matched = resolveInheritedFolder(response.data, initialFolder, initialFolderName)
+          if (matched && !folderTouchedRef.current) {
+            setFolder(matched.id)
+            setClean((prev) => JSON.stringify({ ...(JSON.parse(prev) as Record<string, unknown>), currentFolder: matched.id }))
+          }
+        }
       } else {
         setFolderProblem(true)
       }
@@ -403,13 +436,15 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
     }
   }
 
+  /* 統括のフォルダは呼ぶ側が持つ。変えただけでも未保存として確かめる。 */
+  const currentFolder = host ? host.folder : folder
   const snapshot = useMemo(() => JSON.stringify({
-    tapExtras, name, folder, folderTouched, countTouched, description, couponTitle, imageUrl, pickedMedia, couponOnce, couponOpen, couponVisibility, lottery, lotteryRate, winnerLimit,
+    tapExtras, name, currentFolder, folderTouched, countTouched, description, couponTitle, imageUrl, pickedMedia, couponOnce, couponOpen, couponVisibility, lottery, lotteryRate, winnerLimit,
     couponDraft, couponStartsAt, couponEndsAt, couponUseActions, researchStartsAt, researchEndsAt, targetTagId, questions, answerActions,
-  }), [tapExtras, name, folder, folderTouched, countTouched, description, couponTitle, imageUrl, pickedMedia, couponOnce, couponOpen, couponVisibility, lottery, lotteryRate, winnerLimit, couponDraft, couponStartsAt, couponEndsAt, couponUseActions, researchStartsAt, researchEndsAt, targetTagId, questions, answerActions])
+  }), [tapExtras, name, currentFolder, folderTouched, countTouched, description, couponTitle, imageUrl, pickedMedia, couponOnce, couponOpen, couponVisibility, lottery, lotteryRate, winnerLimit, couponDraft, couponStartsAt, couponEndsAt, couponUseActions, researchStartsAt, researchEndsAt, targetTagId, questions, answerActions])
   const [clean, setClean] = useState(() => snapshot)
   const dirty = snapshot !== clean && (!saved || standalone)
-  const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty, busy: saving || publishing || draftPending || publishPending })
+  const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty, busy: saving || publishing || draftPending || publishPending || Boolean(host?.busy) })
 
   const [pickedChoice, setPickedChoice] = useState<Record<string, number>>({})
   const activeChoice = (question: ResearchQuestion) => {
@@ -571,13 +606,11 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
     if (shouldPublish) setPublishing(true)
     setError('')
     try {
-      const legacyFolder = kind === 'coupon'
-        ? folderTouched || !initialPayload
-          ? assetFolders.find(item => item.id === folder)?.name ?? ''
-          : typeof initialPayload.folder === 'string' ? initialPayload.folder : ''
-        : folder
+      const legacyFolder = folderTouched || !initialPayload
+        ? assetFolders.find(item => item.id === folder)?.name ?? ''
+        : typeof initialPayload.folder === 'string' ? initialPayload.folder : ''
       const runPersist = (publishAsset: boolean) =>
-        persistAsset(name.trim(), { ...built.payload, folder: legacyFolder }, kind === 'coupon' ? folder || null : null, snapshot, publishAsset)
+        persistAsset(name.trim(), { ...built.payload, folder: legacyFolder }, folder || null, snapshot, publishAsset)
       let id: string
       if (standalone && shouldPublish) {
         await runPersist(false)
@@ -637,11 +670,14 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
     const built = buildPayload()
     if ('error' in built) { setError(built.error); return }
     setError('')
+    setHostSavingMode(distribute ? 'publish' : 'draft')
     try {
       const result = await host.onSave({ kind, name: name.trim(), payload: built.payload }, distribute)
       if (result !== false) setClean(snapshot)
     } catch (caught) {
       if (!saveErrors.capture(caught, fields)) setError(japaneseDetailOf(caught) || '保存できませんでした。もう一度お試しください。')
+    } finally {
+      if (mounted.current) setHostSavingMode(null)
     }
   }
   const onSaveDraft = async () => {
@@ -812,6 +848,14 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
   }
 
   const couponFolderEpoch = scopeRef.current.epoch
+  const displayedFolders = host
+    ? host.folders
+    : [
+        ...assetFolders.map((item) => ({ value: item.id, label: item.name })),
+        ...(folderProblem && !foldersLoading && existing?.folderId && !assetFolders.some((item) => item.id === existing.folderId)
+          ? [{ value: existing.folderId, label: (typeof existing.payload?.folder === 'string' && existing.payload.folder.trim()) || '設定済みのフォルダ' }]
+          : []),
+      ]
   const nameCard = (
     <Card variant="form" gap="normal">
       <CardHeader size="stacked" title="名前とフォルダ" />
@@ -823,16 +867,15 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
         <div className={styles.field}><Field label="フォルダ" htmlFor={`te-${kind}-folder`}><SaveErrorField names={["folder","folderId","host.folder"]}><FolderSelect size="full"
             id={`te-${kind}-folder`}
             aria-label="フォルダ"
+            loading={foldersLoading}
             value={host ? host.folder : folder}
-            onChange={host ? host.onFolderChange : value => { setFolder(value); setFolderTouched(true) }}
-            folders={host ? host.folders : kind === 'coupon' ? assetFolders.map(item => ({ value: item.id, label: item.name })) : folders.map(folderByName)}
-            colors={kind !== 'coupon'}
+            onChange={host ? host.onFolderChange : value => { folderTouchedRef.current = true; setFolder(value); setFolderTouched(true) }}
+            folders={displayedFolders}
+            colors={Boolean(host) && kind !== 'coupon'}
             onCreate={host
               ? hostFolderCreate(host)
               : canMutate && selectedAccountId
-                ? kind === 'coupon'
-                  ? folderCreator(name => api.broadcastMessageAssets.folders.create(selectedAccountId, name), item => { if (!item) throw new FolderCreateError('作成したフォルダを確認できませんでした。読み直してください'); return { value: item.id, label: item.name } }, created => { if (created && mounted.current && scopeRef.current.epoch === couponFolderEpoch) setAssetFolders(current => [...current, created]) })
-                  : folderCreator((name, color) => api.folders.create({ kind: 'template', name, color, accountId: selectedAccountId }), folderByName, (created) => setFolders((current) => [...current, created]))
+                ? folderCreator(name => api.broadcastMessageAssets.folders.create(selectedAccountId, name), item => { if (!item) throw new FolderCreateError('作成したフォルダを確認できませんでした。読み直してください'); return { value: item.id, label: item.name } }, created => { if (created && mounted.current && scopeRef.current.epoch === couponFolderEpoch) setAssetFolders(current => [...current, created]) })
                 : undefined}
           /></SaveErrorField></Field></div>
       </SettingsFormRow>
@@ -882,12 +925,12 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
         footerInfo={host ? undefined : <TemplatePublishNote />}
         footerActions={(
           <>
-            {host ? <Button type="button" onClick={() => guarded(host.onCancel)}>キャンセル</Button> : <Button href={home}>キャンセル</Button>}
+            {host ? <Button type="button" disabled={busy} onClick={() => guarded(host.onCancel)}>キャンセル</Button> : <Button href={home}>キャンセル</Button>}
             <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || Boolean(blocked) || !canMutate && !permissionReason} lockedReason={permissionReason} title={blocked ?? undefined} busy={draftWaiting} busyLabel="保存中…">
               下書きを保存
             </Button>
             <Button type="button" variant="primary" onClick={() => { if (publishedCoupon) openConfirmPublish(); else void onPublish() }} disabled={busy || Boolean(blocked) || !canMutate && !permissionReason} lockedReason={permissionReason}
-              missingInput={{ reason: missingReason, onPress: () => { setError(''); publishCheck.current = true; fields.submit() } }} title={blocked ?? undefined} busy={publishWaiting || Boolean(host?.busy)} busyLabel="保存中…">
+              missingInput={{ reason: missingReason, onPress: () => { setError(''); publishCheck.current = true; fields.submit() } }} title={blocked ?? undefined} busy={primaryWaiting} busyLabel="保存中…">
               {host ? null : <Upload size={16} aria-hidden="true" />}
               {host ? host.primaryLabel ?? '保存する' : publishedCoupon ? '変更を保存する' : '保存して公開'}
             </Button>

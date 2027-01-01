@@ -240,6 +240,7 @@ export const conversionsPaths = {
               type: 'object',
               required: ['items'],
               properties: {
+                lineAccountId: { type: 'string' },
                 items: {
                   type: 'array',
                   minItems: 1,
@@ -260,7 +261,7 @@ export const conversionsPaths = {
         },
       },
       responses: {
-        '200': { description: '成功ID・競合ID・権限拒否ID・失敗IDに分けて返す' },
+        '200': { description: '成功ID・競合ID・権限拒否ID・要確認ID・失敗IDに分けて返す' },
         '400': { description: 'itemsが0件・101件以上' },
         '403': { description: '承認の権限が無い' },
       },

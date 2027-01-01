@@ -25,7 +25,10 @@ const dbMocks = {
   getLineAccountById: vi.fn().mockResolvedValue(null),
   isLineAccountTenantActive: vi.fn().mockResolvedValue(true),
 };
-vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('@line-crm/db', async (importOriginal) => {
+  const { isDeletedCustomerId } = await importOriginal<typeof import('@line-crm/db')>();
+  return { ...dbMocks, isDeletedCustomerId };
+});
 
 // 既存友だちの再訪で参加者へ通知しないことを確かめるため、通知だけを差し替える。
 const notifyAffiliateFriendAdd = vi.fn().mockResolvedValue(undefined);

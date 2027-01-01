@@ -1,3 +1,4 @@
+import {deletedCustomerWriteBoundary} from '../middleware/deleted-customer-write.js';
 /*
  *  投稿経路のメタデータ除去と寸法検査をルートで直接固定する。
  * EXIF 等は審査用派生（nen-photo-review/*）から外れ、原本はそのまま残る
@@ -70,6 +71,7 @@ function harness() {
     };
     await next();
   });
+  app.use('*',deletedCustomerWriteBoundary);
   app.route('/', nenMembers);
   return { app, statements, puts };
 }
@@ -228,4 +230,10 @@ describe('POST /api/liff/nen/photos のメタデータ除去と寸法検査(#931
     expect(res.status).toBe(400);
     expect(puts).toHaveLength(0);
   });
+});
+
+it.each([0,1])('LIFF写真の上限ちょうどと1byte超過 %s',async extra=>{
+ const {app}=harness();const bytes=Buffer.alloc(8*1024*1024+extra);bytes.set(jpeg(640,480));
+ const response=await post(app,{petId:'pet-1',data:bytes.toString('base64'),mimeType:'image/jpeg'});
+ expect(response.status).toBe(extra?400:201);if(extra)expect(await response.text()).not.toContain('本文が大きすぎます');
 });

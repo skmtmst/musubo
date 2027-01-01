@@ -1,8 +1,8 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE } from './coupon-delivery-error.js';
 import { failOutboundSend } from './outbound-idempotency.js';
 import {
   getFriendById,
-  getFriendByLineUserIdForAccount,
   getLineAccountById,
   getReminderVersionSteps,
   getTemplateById,
@@ -13,6 +13,7 @@ import {
 
 import { resolveReminderSendAt } from '@line-crm/shared';
 import { LineClient } from '@line-crm/line-sdk';
+import { operatorFriendInAccount } from './operator-friend.js';
 import {
   MEET_URL_PATTERN,
   RESERVATION_DATETIME_PATTERN,
@@ -69,7 +70,7 @@ export async function countReminderAudience(
   settings: ReminderDraftSettings,
 ): Promise<{ matched: number; excluded: number }> {
   const total = await db.prepare(
-    `SELECT COUNT(*) AS count FROM friends WHERE line_account_id = ?`,
+    `SELECT COUNT(*) AS count FROM friends WHERE line_account_id = ? AND ${liveCustomerCondition('friends')}`,
   ).bind(settings.lineAccountId).first<{ count: number }>();
   const totalCount = Number(total?.count ?? 0);
   // 条件があるときは条件が勝つ。無いときだけ従来のタグ・全員へ倒す。
@@ -84,11 +85,11 @@ export async function countReminderAudience(
         `SELECT COUNT(DISTINCT f.id) AS count
            FROM friends f
            JOIN friend_tags ft ON ft.friend_id = f.id AND ft.tag_id = ?
-          WHERE f.line_account_id = ? AND f.is_following = 1`,
+          WHERE f.line_account_id = ? AND f.is_following = 1 AND ${liveCustomerCondition('f')}`,
       ).bind(settings.targetTagId, settings.lineAccountId).first<{ count: number }>()
     : await db.prepare(
         `SELECT COUNT(*) AS count FROM friends
-          WHERE line_account_id = ? AND is_following = 1`,
+          WHERE line_account_id = ? AND is_following = 1 AND ${liveCustomerCondition('friends')}`,
       ).bind(settings.lineAccountId).first<{ count: number }>();
   const matchedCount = Number(matched?.count ?? 0);
   return { matched: matchedCount, excluded: Math.max(0, totalCount - matchedCount) };
@@ -111,7 +112,7 @@ export async function countReminderAudienceByCondition(
   const where = buildSegmentWhere(condition as never);
   const row = await db.prepare(
     `SELECT COUNT(*) AS count FROM friends f
-      WHERE f.line_account_id = ? AND f.is_following = 1 AND (${where.sql})`,
+      WHERE f.line_account_id = ? AND f.is_following = 1 AND ${liveCustomerCondition('f')} AND (${where.sql})`,
   ).bind(lineAccountId, ...where.bindings).first<{ count: number }>();
   return { matched: Number(row?.count ?? 0) };
 }
@@ -133,7 +134,7 @@ export async function sampleReminderAudience(
     const where = buildSegmentWhere(settings.targetCondition as never);
     const rows = await db.prepare(
       `SELECT f.id AS id, f.display_name AS displayName FROM friends f
-        WHERE f.line_account_id = ? AND f.is_following = 1 AND (${where.sql})
+        WHERE f.line_account_id = ? AND f.is_following = 1 AND ${liveCustomerCondition('f')} AND (${where.sql})
         ORDER BY f.created_at ASC, f.id ASC LIMIT ?`,
     ).bind(settings.lineAccountId, ...where.bindings, capped)
       .all<{ id: string; displayName: string | null }>();
@@ -147,7 +148,7 @@ export async function sampleReminderAudience(
       `SELECT DISTINCT f.id AS id, f.display_name AS displayName
          FROM friends f
          JOIN friend_tags ft ON ft.friend_id = f.id AND ft.tag_id = ?
-        WHERE f.line_account_id = ? AND f.is_following = 1
+        WHERE f.line_account_id = ? AND f.is_following = 1 AND ${liveCustomerCondition('f')}
         ORDER BY f.id ASC LIMIT ?`,
     ).bind(settings.targetTagId, settings.lineAccountId, capped)
       .all<{ id: string; displayName: string | null }>();
@@ -158,7 +159,7 @@ export async function sampleReminderAudience(
   }
   const rows = await db.prepare(
     `SELECT f.id AS id, f.display_name AS displayName FROM friends f
-      WHERE f.line_account_id = ? AND f.is_following = 1
+      WHERE f.line_account_id = ? AND f.is_following = 1 AND ${liveCustomerCondition('f')}
       ORDER BY f.created_at ASC, f.id ASC LIMIT ?`,
   ).bind(settings.lineAccountId, capped)
     .all<{ id: string; displayName: string | null }>();
@@ -256,7 +257,7 @@ export async function countBookingEmptyAudience(
     return { uses: false, empty: 0, emptyTokens: [] };
   }
   let audienceFrom = 'FROM friends f';
-  let audienceWhere = 'f.line_account_id = ? AND f.is_following = 1';
+  let audienceWhere = `f.line_account_id = ? AND f.is_following = 1 AND ${liveCustomerCondition('f')}`;
   let audienceBindings: unknown[] = [settings.lineAccountId];
   if (!isEmptySegmentCondition(settings.targetCondition as never)) {
     buildPublicSegmentQuery(settings.targetCondition as never);
@@ -425,15 +426,13 @@ async function resolveSelfRecipient(
   lineAccountId: string,
 ): Promise<ReminderTestRecipientStatus | null> {
   try {
-    const staff = await db.prepare(
-      `SELECT line_user_id FROM staff_members WHERE id = ? AND is_active = 1`,
-    ).bind(staffId).first<{ line_user_id: string | null }>();
-    if (!staff?.line_user_id) return null;
-    const friend = await getFriendByLineUserIdForAccount(db, staff.line_user_id, lineAccountId);
-    if (!friend || friend.line_account_id !== lineAccountId || !friend.is_following) {
-      return null;
-    }
-    return { state: 'ready', recipient: recipientOf(friend), recipientKind: 'self' };
+    const friend = await operatorFriendInAccount(db, staffId, lineAccountId);
+    if (!friend) return null;
+    return {
+      state: 'ready',
+      recipient: recipientOf({ id: friend.id, display_name: friend.displayName, picture_url: friend.pictureUrl }),
+      recipientKind: 'self',
+    };
   } catch {
     // 本人対応の確認自体に失敗した場合は本人宛てを無効化する。
     return null;

@@ -129,7 +129,7 @@ function draft(over: Record<string, unknown> = {}) {
   }
 }
 function save() {
-  const button = [...host.querySelectorAll('button')].find(el => el.textContent?.includes('下書きを保存する'))!
+  const button = [...host.querySelectorAll('button')].find(el => el.textContent?.includes('下書きを保存'))!
   button.click()
 }
 async function paint() {
@@ -170,7 +170,7 @@ it.each(['body', 'buttons'])('reveals and focuses an unvisited invalid %s from a
   if (invalid === 'body') {
     expect(host.querySelector('[aria-label="1通目の吹き出し"]')?.contains(document.activeElement)).toBe(true)
   } else {
-    const settings = [...host.querySelectorAll('details')].find(el => el.textContent?.includes('ほかの設定'))!
+    const settings = [...host.querySelectorAll('details')].find(el => el.contains(host.querySelector('[data-message-composer]')) === false && el.contains(document.activeElement))!
     expect(settings.open).toBe(true)
     expect(settings.contains(document.activeElement)).toBe(true)
   }

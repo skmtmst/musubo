@@ -2,6 +2,8 @@ import type { BillingWriteCondition } from './tenant-billing.js';
 import { jstNow } from './utils.js';
 
 export const BILLING_INVOICES_LAST_SYNCED_KEY = 'billing_invoices_last_synced_at';
+/** 過去12か月の請求を、明細の利用期間で保存し終えた時刻。これより前の記録は期間の終わりが正しいとは限らない。 */
+export const BILLING_INVOICES_PERIODS_SYNCED_KEY = 'billing_invoices_periods_synced_at';
 
 export type BillingInvoiceInterval = 'month' | 'year';
 
@@ -23,6 +25,7 @@ export interface BillingInvoice {
   raw_updated_at: string | null;
   synced_at: string;
   created_at: string;
+  options_yen: number | null;
 }
 
 export interface BillingInvoiceInput {
@@ -43,6 +46,8 @@ export interface BillingInvoiceInput {
   rawUpdatedAt?: string | null;
   syncedAt?: string;
   createdAt?: string;
+  /** 1件にまとめた請求のうち、毎月の追加の料金の額。まとめていない請求は入れない。 */
+  optionsYen?: number | null;
 }
 
 /** Webhook と同期の両方から同じ請求書を安全に更新する。 */
@@ -61,8 +66,8 @@ export function prepareBillingInvoice(db: D1Database, input: BillingInvoiceInput
        id, tenant_id, stripe_customer_id, subscription_id, status,
        amount_paid, amount_due, amount_refunded, currency, interval,
        period_start, period_end, paid_at, hosted_invoice_url, raw_updated_at,
-       synced_at, created_at
-     ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${condition?.sql ?? '1'}
+       synced_at, created_at, options_yen
+     ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${condition?.sql ?? '1'}
      ON CONFLICT(id) DO UPDATE SET
        stripe_customer_id = COALESCE(excluded.stripe_customer_id, billing_invoices.stripe_customer_id),
        subscription_id = COALESCE(excluded.subscription_id, billing_invoices.subscription_id),
@@ -77,6 +82,7 @@ export function prepareBillingInvoice(db: D1Database, input: BillingInvoiceInput
        paid_at = COALESCE(excluded.paid_at, billing_invoices.paid_at),
        hosted_invoice_url = COALESCE(excluded.hosted_invoice_url, billing_invoices.hosted_invoice_url),
        raw_updated_at = COALESCE(excluded.raw_updated_at, billing_invoices.raw_updated_at),
+       options_yen = COALESCE(excluded.options_yen, billing_invoices.options_yen),
        synced_at = excluded.synced_at
      WHERE billing_invoices.tenant_id = excluded.tenant_id
        AND (billing_invoices.status IS NULL
@@ -102,6 +108,7 @@ export function prepareBillingInvoice(db: D1Database, input: BillingInvoiceInput
     input.rawUpdatedAt ?? null,
     now,
     createdAt,
+    input.optionsYen ?? null,
     ...(condition?.values ?? []),
     refunded === undefined ? 0 : 1,
   );

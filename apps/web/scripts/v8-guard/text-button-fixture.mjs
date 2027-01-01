@@ -9,10 +9,10 @@ const { build } = createRequire(fromVitest.resolve('vite'))('esbuild')
 const webRoot = fileURLToPath(new URL('../..', import.meta.url))
 
 /** 実Buttonと、データ名を開く実呼出元を同じテーマで描く。 */
-export async function compileTextButtonFixture() {
+export async function compileTextButtonFixture(entry) {
   const sheets = []
   const compiled = await build({
-    stdin: { resolveDir: webRoot, loader: 'tsx', contents: `
+    stdin: { resolveDir: webRoot, loader: 'tsx', contents: entry ?? `
 import React from 'react';import {createRoot} from 'react-dom/client';
 import Button from './src/components/shared/button';
 import TextLink from './src/components/shared/text-link';

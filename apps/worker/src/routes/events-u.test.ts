@@ -340,6 +340,52 @@ describe('U 変更確認の口', () => {
     });
     expect(stale.status).toBe(409);
   });
+
+  test.each([
+    ['空文字', { starts_at: '', ends_at: '2027-10-20T12:00:00Z' }],
+    ['スラッシュ区切り', { starts_at: '2027/10/20 10:00:00Z', ends_at: '2027-10-20T12:00:00Z' }],
+    ['時差なし開始', { starts_at: '2027-10-20T10:00:00', ends_at: '2027-10-20T12:00:00Z' }],
+    ['時差なし終了', { ends_at: '2099-10-20T12:00:00' }],
+    ['null 指定', { starts_at: null }],
+  ])('時差の無い・読めない日時（%s）の変更適用は 422 で拒み、定員だけの変更は通す', async (label, patch) => {
+    seedAccount();
+    seedEvent('e1', 'la1', true);
+    seedSlot('s1', 'e1', 7, 4);
+    const app = setupApp();
+    const beforeSlot = sqlite.prepare(`SELECT * FROM event_slots WHERE id = 's1'`).get();
+
+    const previewRes = await postJson(app, '/api/events/admin/events/e1/change-review?account_id=la1', {
+      slot_changes: [{ slot_id: 's1', ...patch }],
+    });
+    expect(previewRes.status).toBe(200);
+    await expect(previewRes.json()).resolves.toMatchObject({
+      blocked: true,
+      impacts: [{ slot_id: 's1', errors: ['invalid_datetime'] }],
+    });
+
+    const applyRes = await postJson(app, '/api/events/admin/events/e1/change-review/apply?account_id=la1', {
+      expected_version: 1,
+      change_reason: '日時変更の確認',
+      idempotency_key: `cr-invalid-${label}`,
+      slot_changes: [{ slot_id: 's1', ...patch }],
+    });
+    expect(applyRes.status).toBe(422);
+    await expect(applyRes.json()).resolves.toMatchObject({ code: 'invalid_datetime' });
+    expect(sqlite.prepare(`SELECT * FROM event_slots WHERE id = 's1'`).get()).toEqual(beforeSlot);
+    expect(sqlite.prepare(`SELECT version FROM events WHERE id = 'e1'`).get()).toEqual({ version: 1 });
+    expect(sqlite.prepare(`SELECT COUNT(*) AS c FROM event_change_logs`).get()).toEqual({ c: 0 });
+
+    // 保存済みの日時が時差なしの旧形式でも、日時を送らない定員変更は妨げない
+    sqlite.exec(`UPDATE event_slots SET starts_at = '2099-10-20T10:00:00', ends_at = '2099-10-20T12:00:00' WHERE id = 's1'`);
+    const capacityRes = await postJson(app, '/api/events/admin/events/e1/change-review/apply?account_id=la1', {
+      expected_version: 1,
+      change_reason: '定員のみ調整',
+      idempotency_key: `cr-cap-${label}`,
+      slot_changes: [{ slot_id: 's1', capacity: 3 }],
+    });
+    expect(capacityRes.status).toBe(200);
+    expect(sqlite.prepare(`SELECT capacity FROM event_slots WHERE id = 's1'`).get()).toEqual({ capacity: 3 });
+  });
 });
 
 describe('U 待ちの手動操作の口', () => {

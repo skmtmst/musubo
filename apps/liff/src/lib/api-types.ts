@@ -121,10 +121,11 @@ export interface WaitlistMineResponse {
 /** お客さまが見る支払いの状態。 */
 export interface BookingPayment {
   id: string;
-  status: 'unpaid' | 'pending' | 'paid' | 'failed' | 'refunded' | 'expired';
+  status: 'unpaid' | 'pending' | 'paid' | 'partially_refunded' | 'failed' | 'refunded' | 'expired';
   amount?: number | null;
   currency?: string | null;
   hold_until?: string | null;
+  refunded_amount?: number | null;
   /** 領収書のページ（Stripe）。返す口ができるまで無い（組1 に依頼中）。 */
   receipt_url?: string | null;
 }

@@ -57,6 +57,7 @@ const processors = vi.hoisted(() => Object.fromEntries([
   "runExpirer",
   "runEventBookingExpirer",
   "syncBillingInvoicesDaily",
+  "syncBillingInvoicePeriodsIfNeeded",
   "deleteExpiredRestaurantRawEmails",
   "expireHeldReservationEmails",
   "processGoogleBusinessDailyMetrics",
@@ -125,6 +126,7 @@ vi.mock('./services/ban-monitor.js',async original=>({
 vi.mock('./services/billing-invoices-sync.js',async original=>({
   ...await original<Record<string,unknown>>(),
   syncBillingInvoicesDaily:processors.syncBillingInvoicesDaily,
+  syncBillingInvoicePeriodsIfNeeded:processors.syncBillingInvoicePeriodsIfNeeded,
 }));
 vi.mock('./services/event-booking-expirer.js',async original=>({
   ...await original<Record<string,unknown>>(),
@@ -229,6 +231,7 @@ const processorCases = [
   ["booking expirer", "runExpirer", "sixHourlyHeavy"],
   ["event booking expirer", "runEventBookingExpirer", "sixHourlyHeavy"],
   ["billing invoice sync", "syncBillingInvoicesDaily", "sixHourlyHeavy"],
+  ["billing invoice sync", "syncBillingInvoicePeriodsIfNeeded", "frequentHeavy"],
   ["restaurant raw mail retention", "deleteExpiredRestaurantRawEmails", "sixHourlyHeavy"],
   ["restaurant held email retention", "expireHeldReservationEmails", "frequentHeavy"],
   ["google business metrics", "processGoogleBusinessDailyMetrics", "sixHourlyHeavy"],
@@ -287,7 +290,7 @@ test('設定済みのCron式は実際のレーンを呼び、通知は重いレ�
   expect(new Set(crons)).toEqual(new Set(Object.values(SCHEDULED_CRONS)));
   const expected = {
     frequentHeavy: ['friend bulk runs','analytics cross','mileage projection','ad conversion outbox retry','analytics url exposure projection','analytics projection','account health','broadcast insights','NEN rich menu jobs','support email sync','friend field reminders','google business resync','google scheduled posts'],
-    sixHourlyHeavy: ['expired trusted logins','NEN tag refresh','analytics retention purge','friend snapshot','media usage scan','following mileage','booking expirer','event booking expirer','billing invoice sync','restaurant raw mail retention','google business metrics','tenant data retention purge','delivery orphan cleanup','registration application retention'],
+    sixHourlyHeavy: ['HQ template image cleanup','expired trusted logins','NEN tag refresh','analytics retention purge','friend snapshot','media usage scan','following mileage','booking expirer','event booking expirer','billing invoice sync','restaurant raw mail retention','google business metrics','tenant data retention purge','delivery orphan cleanup','registration application retention'],
   };
   const classified=new Set(FEATURE_JOB_MANIFEST.map(job=>job.name));
   for (const lane of ['frequentHeavy','sixHourlyHeavy'] as const) {

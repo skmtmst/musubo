@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
 import { restaurantChoiceRequired, restaurantTestEnabled } from '../lib/environment-features.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
+import { isLineAccountTenantActive } from '@line-crm/db';
 import { dbFor } from './db-router.js';
 
 /**
@@ -86,6 +87,21 @@ export async function restaurantDeliveryAllowed(c: Context<Env>, accountId: stri
   return mode === 'legacy' || (mode === 'account' && restaurantChoiceRequired(c.env));
 }
 
+/**
+ * 定期処理（担当者のいない場面）から、そのアカウントで配達の受付を扱ってよいか。画面の入口（restaurantDeliveryAllowed）と同じ決まり。
+ * アカウントの統括は line_accounts から読む。止めた・保管したアカウント、止めた統括には送らない。
+ */
+export async function restaurantDeliveryAllowedForAccount(env: Env['Bindings'], accountId: string): Promise<boolean> {
+  if (!restaurantTestEnabled(env)) return false;
+  const db = dbFor(env);
+  const account = await db.prepare('SELECT tenant_id FROM line_accounts WHERE id = ? AND is_active = 1 AND archived_at IS NULL')
+    .bind(accountId).first<{ tenant_id: string | null }>();
+  if (!account || !await isLineAccountTenantActive(db, accountId)) return false;
+  const choiceRequired = restaurantChoiceRequired(env);
+  const mode = await readRestaurantAccessMode(db, account.tenant_id ?? DEFAULT_TENANT_ID, accountId, choiceRequired);
+  return mode === 'legacy' || (mode === 'account' && choiceRequired);
+}
+
 /** お客さまの画面で、新しい予約とキャンセル待ちを受けてよい店か。登録済みの予約の確認・取消には使わない。 */
 export async function restaurantOpenForCustomers(env: Env['Bindings'], accountId: string): Promise<boolean> {
   if (!restaurantTestEnabled(env)) return false;
@@ -114,7 +130,8 @@ export async function hasPastRestaurantAccess(c: Context<Env>, accountId: string
       AND a.is_active=1 AND a.archived_at IS NULL
       AND NOT COALESCE(p.style='restaurant' AND p.selection_mode='configured' AND p.selected_at IS NOT NULL, 0)
       AND (
-        EXISTS (SELECT 1 FROM rt_reservations r WHERE r.store_id=s.id)
+        EXISTS (SELECT 1 FROM booking_entitlements e WHERE e.issuing_store_id=s.id AND e.line_account_id=a.id)
+        OR EXISTS (SELECT 1 FROM rt_reservations r WHERE r.store_id=s.id)
         OR EXISTS (
           SELECT 1 FROM account_style_preferences pref
           WHERE pref.line_account_id=a.id AND pref.style='restaurant'
@@ -143,6 +160,7 @@ export async function hasPastRestaurantAccess(c: Context<Env>, accountId: string
 /** 過去の予約を確かめ、既存の予約を変更・取消・復活する口だけ。 */
 export function isPastRestaurantReservationRoute(path: string, method: string, excludeReservationId?: string): boolean {
   const base = '/api/restaurant-test';
+  if(method==='POST'&&/^\/api\/restaurant-test\/reservations\/customer-passes\/[^/]+\/(?:use|operations\/[^/]+\/reverse)$/.test(path))return true;
   if (method === 'GET' && path === base + '/availability') return Boolean(excludeReservationId?.trim());
   if (method === 'GET' && [base + '/stores', base + '/snapshot', base + '/reservations/day'].includes(path)) return true;
   if (method === 'GET' && /^\/api\/restaurant-test\/reservations\/[^/]+(?:\/confirmations)?$/.test(path)) return true;

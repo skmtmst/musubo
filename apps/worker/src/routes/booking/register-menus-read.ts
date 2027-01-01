@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { logger } from '@line-crm/shared/server';
 import type { Env } from '../../worker-env.js';
 import type { Hono } from 'hono';
@@ -14,7 +15,7 @@ export function registerMenusRead(booking: Hono<Env>): void {
 booking.get('/api/booking/admin/menus/preview-as',async(c)=>{
  const account=await resolveAccountIdAdmin(c),friend=c.req.query('friend_id');
  if(!account||!friend)return c.json({error:'missing_params'},400);
- if(!await c.env.DB.prepare('SELECT id FROM friends WHERE id=? AND line_account_id=?').bind(friend,account).first())return c.json({error:'not_found'},404);
+ if(!await c.env.DB.prepare(`SELECT id FROM friends WHERE id=? AND line_account_id=? AND ${liveCustomerCondition('friends')}`).bind(friend,account).first())return c.json({error:'not_found'},404);
  const menus=(await c.env.DB.prepare('SELECT * FROM menus WHERE line_account_id=? AND deleted_at IS NULL ORDER BY sort_order,id').bind(account).all<{id:string}>()).results;
  const results=[];for(const menu of menus)results.push({...menu,...await menuAudience(c.env.DB,account,menu.id,friend)});
  return c.json({success:true,data:results});

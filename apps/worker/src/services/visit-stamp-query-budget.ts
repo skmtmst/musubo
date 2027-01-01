@@ -1,3 +1,4 @@
+import {stampReadSource} from './visit-stamp-read-scope.js';
 /**
  * 来店スタンプの自動処理が1回の起動で使う D1 の問い合わせ回数を数え、決めた回数で区切る。
  * Cloudflare の上限は1回の起動あたりの問い合わせ回数で、db.batch() は1回と数える
@@ -44,6 +45,6 @@ export function withStampQueryBudget(source: D1Database, limit: number): { db: D
 
 /** 区切りの無い入口（店の操作・お客さまの画面）は上限なしとして扱う。 */
 export function stampQueryBudgetLeft(db: D1Database): number {
-  const budget = budgets.get(db);
+  const budget = budgets.get(stampReadSource(db));
   return budget ? budget.limit - budget.used : Number.POSITIVE_INFINITY;
 }

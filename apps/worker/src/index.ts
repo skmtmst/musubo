@@ -1,3 +1,4 @@
+import { deletedCustomerWriteBoundary } from './middleware/deleted-customer-write.js';
 import { withCouponDeliveryGuard } from './services/coupon-delivery-guard.js';
 import { hqMediaMessageBoundary } from './middleware/hq-media-message-boundary.js';
 import interpolation from './routes/interpolation.js';
@@ -23,6 +24,8 @@ import { deliveryPurposePreview } from './routes/delivery-purpose-preview.js';
 import { mcpRpc } from './routes/mcp-rpc.js';
 import { aiConnectOauth } from './routes/ai-connect-oauth.js';
 import { aiConnectManage } from './routes/ai-connect.js';
+import { shopping } from './routes/shopping.js';
+import { shoppingLiff } from './routes/shopping-liff.js';
 import { customerSegments } from './routes/customer-segments.js';
 import { memberRanks } from './routes/member-ranks.js';
 import { storeComparison } from './routes/store-comparison.js';
@@ -115,6 +118,7 @@ import { liffCouponRoutes } from './routes/liff-coupons.js';
 import { couponRoutes } from './routes/coupons.js';
 import { affiliateSelfRoutes } from './routes/affiliate-self.js';
 import { affiliatePayouts } from './routes/affiliate-payouts.js';
+import { affiliateUnsyncedRewards } from './routes/affiliate-unsynced-rewards.js';
 import { webhooks } from './routes/webhooks.js';
 import { publicApi } from './routes/public-api.js';
 import { calendar } from './routes/calendar.js';
@@ -209,6 +213,7 @@ import { restaurantGooglePerformance } from './routes/restaurant-google-performa
 import { restaurantDelivery } from './routes/restaurant-delivery.js';
 import { tenants } from './routes/tenants.js';
 import { ops } from './routes/ops.js';
+import { dailyRetention } from './routes/daily-retention.js';
 import { opsApplications } from './routes/ops-applications.js';
 import { opsPricingConditions } from './routes/ops-pricing-conditions.js';
 import { opsMusuboExistingTenant } from './routes/ops-musubo-existing-tenant.js';
@@ -229,10 +234,13 @@ import { authEmail } from './routes/auth-email.js';
 import { agency } from './routes/agency.js';
 import { opsAgencies } from './routes/ops-agencies.js';
 import { opsInvite } from './routes/ops-invite.js';
+import { opsInquiries } from './routes/ops-inquiries.js';
+import { inquiryCorsOrigin, publicInquiries } from './routes/public-inquiries.js';
 import { opsSupport } from './routes/ops-support.js';
 import { opsDashboard } from './routes/ops-dashboard.js';
 import { opsBilling } from './routes/ops-billing.js';
 import { opsAnnouncements } from './routes/ops-announcements.js';
+import { opsNotifyEmails } from './routes/ops-notify-emails.js';
 import { hqNotices } from './routes/hq-notices.js';
 import { codexSlackEvents } from './routes/codex-slack-events.js';
 import { aiLoopSlackReports } from './routes/ai-loop-slack-reports.js';
@@ -306,7 +314,7 @@ app.get('/robots.txt', robotsTxtHandler);
 
 // 段とD1の待ちを、認証前の拒否・公開応答も含めて数値だけで返す。
 app.use('*', timingMiddleware('cors', cors({
-  origin: (origin, c) => resolveCorsOrigin(c.env, origin, c.req.url),
+  origin: (origin, c) => inquiryCorsOrigin(c.env, origin, c.req.path) ?? resolveCorsOrigin(c.env, origin, c.req.url),
   credentials: true,
   allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowHeaders: [...ADMIN_REQUEST_HEADERS],
@@ -324,6 +332,7 @@ app.use('/api/events/liff/*', timingMiddleware('tenant', tenantPublicBoundaryMid
 
 // /webhook と /docs はスタッフ認証の対象外とする。
 app.use('*', authMiddleware);
+app.use('/api/*', deletedCustomerWriteBoundary);
 app.use('/api/*', hqMediaMessageBoundary);
 app.use('*', timingMiddleware('rate', authenticatedRateLimitMiddleware));
 app.use('/api/*', timingMiddleware('audit', outputAuditMiddleware));
@@ -372,6 +381,7 @@ app.route('/', hqTemplates);
 app.route('/', hqFormTests);
 app.route('/', hqBroadcasts);
 app.route('/', ops);
+app.route('/', dailyRetention);
 app.route('/', opsApplications);
 app.route('/', opsAgencies);
 app.route('/', opsPricingConditions);
@@ -423,6 +433,7 @@ app.route('/', couponRoutes);
 app.route('/', liffNotificationPreferences);
 app.route('/', affiliateSelfRoutes);
 app.route('/', affiliatePayouts);
+app.route('/', affiliateUnsyncedRewards);
 
 
 app.route('/', webhooks);
@@ -451,6 +462,8 @@ app.route('/', mcpConnections);
 app.route('/', mcpRpc);
 app.route('/', aiConnectOauth);
 app.route('/', aiConnectManage);
+app.route('/', shopping);
+app.route('/', shoppingLiff);
 app.route('/', operatorPush);
 app.route('/', chats);
 app.route('/', chatMessages);
@@ -566,10 +579,14 @@ app.route('/', hqBilling);
 app.route('/', authEmail);
 app.route('/', opsInvite);
 app.route('/', agency);
+app.route('/', publicInquiries);
+// 契約者のお問い合わせと同じ口を使うので、先に見る。
+app.route('/', opsInquiries);
 app.route('/', opsSupport);
 app.route('/', opsDashboard);
 app.route('/', opsBilling);
 app.route('/', opsAnnouncements);
+app.route('/', opsNotifyEmails);
 app.route('/', hqNotices);
 app.route('/', codexSlackEvents);
 app.route('/', aiLoopSlackReports);
@@ -620,6 +637,10 @@ app.get('/api/qr', qrHandler);
 const ENTRY_ROUTE_STOPPED_HTML =
   '<!doctype html><html lang="ja"><meta charset="utf-8"><title>このページは利用できません</title><body><main><h1>このページは利用できません</h1><p>公開が終わっているか、アドレスが正しくありません。運用者へ、新しいリンクをご確認ください。</p></main></body></html>';
 
+/** 案内先のLINEアカウントが決められない時。別の店へは送らない。 */
+const LINK_UNAVAILABLE_HTML =
+  '<!doctype html><html lang="ja"><meta charset="utf-8"><title>このリンクは現在利用できません</title><p>お店へお問い合わせください。</p></html>';
+
 // 短縮 URL は端末共通の LIFF リンクへ案内する。PC では QR を出し、起動できない場合だけ /help で外部ブラウザへの手順を案内する。form は友だち追加後の案内へ引き継ぐ。
 app.get('/r/:ref', async (c) => {
   const ref = await resolveEntryRouteRef(c.env.DB, c.req.param('ref'));
@@ -644,7 +665,7 @@ app.get('/r/:ref', async (c) => {
   const couponRoute = route?.coupon_enabled === 1 && Boolean(route.coupon_asset_id);
   if (couponRoute) {
     const account = route?.line_account_id ? await getLineAccountById(c.env.DB, route.line_account_id) : null;
-    if (!account?.liff_id || !/^\d+-[A-Za-z0-9]+$/.test(account.liff_id)) return c.html('<!doctype html><html lang="ja"><meta charset="utf-8"><title>このリンクは現在利用できません</title><p>お店へお問い合わせください。</p></html>', 503);
+    if (!account?.liff_id || !/^\d+-[A-Za-z0-9]+$/.test(account.liff_id)) return c.html(LINK_UNAVAILABLE_HTML, 503);
     liffUrl = `https://liff.line.me/${account.liff_id}`;
   }
   // 転送先が設定された経路はそちらへ送る（ 重大4）。保存はするのに
@@ -686,6 +707,17 @@ app.get('/r/:ref', async (c) => {
   if (!pool && !affiliateResolved && !couponRoute) {
     const poolSlug = c.req.query('pool') || 'main';
     pool = await getTrafficPoolBySlug(c.env.DB, poolSlug);
+    // グループを決めていない経路は、所属アカウントへ案内する。main は全体で1つなので、所属アカウントが入っている時だけ振り分けに使う。
+    if (route?.line_account_id && !c.req.query('pool')) {
+      const own = route.line_account_id;
+      const shared = pool && (pool.active_account_id === own || (await getPoolAccounts(c.env.DB, pool.id)).some((item) => item.line_account_id === own));
+      if (!shared) {
+        pool = null;
+        const account = await getLineAccountById(c.env.DB, own);
+        if (!account?.liff_id || !/^\d+-[A-Za-z0-9]+$/.test(account.liff_id)) return c.html(LINK_UNAVAILABLE_HTML, 503);
+        liffUrl = `https://liff.line.me/${account.liff_id}`;
+      }
+    }
   }
 
   if (pool) {

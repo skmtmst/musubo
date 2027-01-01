@@ -145,7 +145,7 @@ describe('R497 個別設定の表示と保存', () => {
   test('飲食店の5行は個別に選べ、保存後に開き直しても5つの鍵が残る', async () => {
     await openScopeView()
     const rows = [
-      ['予約枠・在庫', '変更できる', '/restaurant-test/inventory'],
+      ['予約枠・休業日', '変更できる', '/restaurant-test/inventory'],
       ['Googleビジネス', '変更できる', '/restaurant-test/google'],
       ['飲食店のメニュー', '変更できる', '/restaurant-test/menu'],
       ['座席・卓', '変更できる', '/restaurant-test/tables'],

@@ -1,8 +1,9 @@
 import { fetchApi } from './api';
+import { withStepUpWindow } from './api/transport/step-up-window';
 import type { HqBroadcastInput,HqBroadcastDraftInput,HqBroadcastRun,HqBroadcastPreflight } from '@line-crm/shared';
 type Response<T>={success:true;data:T};
 const path=(s:string)=>`/api/hq/broadcasts${s}`;
-const send=<T>(s:string,body:unknown,confirmed=false,method='POST')=>fetchApi<Response<T>>(path(s),{method,body:JSON.stringify(body),...(confirmed?{headers:{'X-Confirm-Irreversible':'broadcast-send'}}:{})});
+const send=<T>(s:string,body:unknown,confirmed=false,method='POST')=>withStepUpWindow('broadcast.send','一括配信を送る',(token)=>fetchApi<Response<T>>(path(s),{method,body:JSON.stringify(body),...(confirmed||token?{headers:{...(confirmed?{'X-Confirm-Irreversible':'broadcast-send'}:{}),...(token?{'X-Step-Up-Token':token}:{})}}:{})}));
 export const hqBroadcastsApi={
  list:()=>fetchApi<Response<HqBroadcastRun[]>>(path('')),
  create:(body:HqBroadcastInput)=>send<HqBroadcastRun>('',body),

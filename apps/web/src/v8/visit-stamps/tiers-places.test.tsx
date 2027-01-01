@@ -32,6 +32,8 @@ vi.mock('next/navigation', async () => {
 })
 vi.mock('@/lib/visit-stamps-api', () => ({
   visitStampsApi: {
+    notificationSettings: vi.fn(async () => ({ success: true, data: { version: 0, enabled: false, enabledAt: null, consumesMessages: 1, preview: { normal: '通常の見本', reward: '特典の見本' } } })),
+    saveNotificationSettings: vi.fn(),
     storefrontQr:vi.fn(async()=>({success:true,data:null})),
     cards: fx.cards, save: fx.save, create: fx.create, nextTier: fx.nextTier, paperRequests: fx.paperRequests, reviewPaper: fx.reviewPaper,
     wallet: fx.wallet, grant: fx.grant, reverse: fx.reverse, setPin: fx.setPin, pins: fx.pins, current: fx.current, revoke: fx.revoke, entries: fx.entries, paperPhoto: fx.paperPhoto,
@@ -123,7 +125,7 @@ describe('来店スタンプの設定（種類・暗証番号）', () => {
     expect(screen.queryByRole('button', { name: 'カードの設定の操作' })).toBeNull()
     await waitFor(() => expect(within(pins).getByText('設定済み')).toBeTruthy())
     expect(within(pins).getByText('未設定')).toBeTruthy()
-    expect(within(pins).getByRole('button', { name: '変える' })).toBeTruthy()
+    expect(within(pins).getByRole('button', { name: '変更する' })).toBeTruthy()
   })
 
   it('店の設定に押せる店のチェックは出さず、ほかの店でも使うカードは保存しても店の範囲を変えない', async () => {

@@ -9,7 +9,7 @@ import { maskPiiDeep } from '../../middleware/impersonation.js';
 import type { Env } from '../../worker-env.js';
 import { publicMailHost } from './hosts.js';
 import { quoteImap } from './imap.js';
-import { mailText, parseStoreMail } from './mail-text.js';
+import { htmlText, mailText, parseStoreMail } from './mail-text.js';
 import { pullStoreMail } from './index.js';
 
 const net = vi.hoisted(() => ({ connect: null as unknown }));
@@ -145,12 +145,38 @@ describe('読む', () => {
     expect(threads().map((row) => row.customer_email)).toEqual(['next@example.net']);
     expect(data.raw.prepare("SELECT COUNT(*) AS n FROM notifications WHERE event_type='account_email_unreadable'").get()).toEqual({ n: 1 });
   });
-  it.each([['<', ''], ['<a ', 'text/plain'], ['<style ', ''], ['<!--', ''], ['&lt;', 'text/plain'], ['\n ', 'text/plain'], ['<p>a</p>', '']])('わざと重くした HTML（%s の連続）でも、すぐ終わる', async (piece, plain) => {
-    const html = piece.repeat(Math.ceil(400_000 / piece.length));
-    const raw = ['From: a@example.net', 'Content-Type: multipart/mixed; boundary=X', '', ...(plain ? ['--X', `Content-Type: ${plain}`, '', 'はじめ'] : []), '--X', 'Content-Type: text/html; charset=UTF-8', '', html, '--X--', ''].join('\r\n');
-    const started = performance.now();
-    mailText(await parseStoreMail(new TextEncoder().encode(raw).buffer as ArrayBuffer));
-    expect(performance.now() - started).toBeLessThan(1500);
+  it.each([['<', ''], ['<a ', 'text/plain'], ['<style ', ''], ['<!--', ''], ['&lt;', 'text/plain'], ['\n ', 'text/plain'], ['<p>a</p>', '']])('HTML（%s の連続）は入力に比例する手数で読み取る', async (piece, plain) => {
+    for (const size of [4_000, 16_000, 64_000, 400_000]) {
+      const html = piece.repeat(Math.ceil(size / piece.length));
+      const raw = ['From: a@example.net', 'Content-Type: multipart/mixed; boundary=X', '', ...(plain ? ['--X', `Content-Type: ${plain}`, '', 'はじめ'] : []), '--X', 'Content-Type: text/html; charset=UTF-8', '', html, '--X--', ''].join('\r\n');
+      let work = 0;
+      const charge = (amount: number) => {
+        work += amount;
+        if (work > raw.length * 150) throw new Error('入力に対して走査量が多すぎます');
+      };
+      const indexOf = String.prototype.indexOf;
+      const slice = String.prototype.slice;
+      const indexSpy = vi.spyOn(String.prototype, 'indexOf').mockImplementation(function (this: string, needle: string, position = 0) {
+        const found = indexOf.call(this, needle, position);
+        charge(Math.max(0, (found < 0 ? this.length : found + needle.length) - position));
+        return found;
+      });
+      const sliceSpy = vi.spyOn(String.prototype, 'slice').mockImplementation(function (this: string, start?: number, end?: number) {
+        const result = slice.call(this, start, end);
+        charge(result.length);
+        return result;
+      });
+      let text: string;
+      try {
+        text = mailText(await parseStoreMail(new TextEncoder().encode(raw).buffer as ArrayBuffer));
+        expect(htmlText(html)).toBeTypeOf('string');
+      } finally {
+        indexSpy.mockRestore();
+        sliceSpy.mockRestore();
+      }
+      expect(text.length).toBeLessThanOrEqual(200_000);
+      if (plain) expect(text).toMatch(/^はじめ/);
+    }
   });
   it('HTML から文字だけを取り出し、書かれた記号はそのまま残す', async () => {
     const html = '<html><head><style>p{color:red}</style></head><body><!-- 内緒 --><p>1 < 2 &amp; &lt;b&gt;</p><p>次<br>行</p><SCRIPT>alert(1)</SCRIPT></body></html>';

@@ -133,6 +133,7 @@ function FormEditInner({
   const [bookingMenusAttempt, setBookingMenusAttempt] = useState(0)
   const [loading, setLoading] = useState(!host)
   const [saving, setSaving] = useState(false)
+  const [hostSaveMode, setHostSaveMode] = useState<'draft' | 'publish' | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [formLoaded, setFormLoaded] = useState(Boolean(host))
@@ -672,9 +673,9 @@ function FormEditInner({
       return false
     })
     if (dup) return { message: '回答キーが重なっています。複製した入力欄を確認してください' }
+    if (parseFormReferences(layout.references ?? []) === null) return { message: '「画像と店舗情報のひも付け」に読み取れない項目があります。「中身」タブで外して選び直してください', tab: 'content' }
     const layoutError = validateFormLayoutForSave(layout)
     if (layoutError) return { message: layoutError }
-    if (parseFormReferences(layout.references ?? []) === null) return { message: '公開用の参照の形が正しくありません。中身のタブで対応付けを直してください', tab: 'content' }
     const routingProblem = routingError(routingOf(layout), allBlocks)
     if (routingProblem) return { message: routingProblem.message }
     const ogImageError = ogImageUrlError(ogImageUrl)
@@ -749,6 +750,7 @@ function FormEditInner({
       hostSaving.current = lockToken
       inFlightHostSavesRef.current.add(hostLockKey)
       setSaving(true)
+      setHostSaveMode(publishAfter ? 'publish' : 'draft')
       setError('')
       try {
         const saved = await host.onSave({ name: name.trim(), description: description.trim(), layout, onSubmitTagId }, publishAfter)
@@ -761,7 +763,10 @@ function FormEditInner({
       } finally {
         inFlightHostSavesRef.current.delete(hostLockKey)
         if (hostSaving.current === lockToken) hostSaving.current = null
-        if (isCurrent() && generation === resourceScopeRef.current && hostSaving.current === null) setSaving(false)
+        if (isCurrent() && generation === resourceScopeRef.current && hostSaving.current === null) {
+          setSaving(false)
+          setHostSaveMode(null)
+        }
       }
     }
     if (!selectedAccountId) return false
@@ -1075,10 +1080,10 @@ function FormEditInner({
       <Button onClick={() => requestUnsavedAction(host.onCancel)} disabled={hostBusy}>キャンセル</Button>
       {host.readOnly ? null : (
         <>
-          <Button widthReserve="idle" onClick={() => save(false)} disabled={hostBusy} missingInput={saveMissingInput} busyLabel="保存中…" title="ひな形を保存（配った先は変わりません）">
+          <Button widthReserve="idle" onClick={() => save(false)} disabled={hostBusy} busy={hostBusy && hostSaveMode === 'draft'} missingInput={saveMissingInput} busyLabel="保存中…" title="ひな形を保存（配った先は変わりません）">
             下書きを保存
           </Button>
-          <Button variant="primary" widthReserve="idle" onClick={() => save(true)} disabled={hostBusy} missingInput={saveMissingInput} title="保存したあとに、配るアカウントを選べます" busyLabel="処理中…">
+          <Button variant="primary" widthReserve="idle" onClick={() => save(true)} disabled={hostBusy} busy={hostBusy && hostSaveMode !== 'draft'} missingInput={saveMissingInput} title="保存したあとに、配るアカウントを選べます" busyLabel="処理中…">
             保存して配る
           </Button>
         </>

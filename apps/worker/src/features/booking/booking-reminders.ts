@@ -71,6 +71,13 @@ export async function processDueReminders(
   params: ProcessRemindersParams,
 ): Promise<{ sent: number; failed: number }> {
   // 過去の完了・取消で残った予定も整理する。送信済みの記録は保持する。
+  // 承認前に過ぎた未送信の予定だけを止め、試行済みの通は既存の回復へ任せる。
+  await db.prepare(`UPDATE booking_reminders SET status='cancelled',last_error='scheduled_before_approval'
+    WHERE status='pending' AND retry_count=0 AND sent_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM workflow_steps ws WHERE ws.subject_id=booking_reminders.id
+        AND ws.process_kind='booking_reminder' AND ws.step_key='send' AND ws.attempt_count>0)
+      AND EXISTS (SELECT 1 FROM bookings b WHERE b.id=booking_reminders.booking_id
+        AND b.status='confirmed' AND julianday(booking_reminders.scheduled_at)<julianday(b.decided_at))`).run();
   await db.prepare(`UPDATE booking_reminders SET status='cancelled'
     WHERE status IN ('pending','failed') AND EXISTS (
       SELECT 1 FROM bookings b WHERE b.id=booking_reminders.booking_id

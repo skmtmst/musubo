@@ -20,20 +20,20 @@ export function BookingLegendItem({ state, children }: { state: BookingState; ch
 const allBookingStates = Object.keys(bookingStateLabels) as BookingState[]
 
 /** 状態の見本。`states` を渡すと、その状態だけを決まった並びで出す。 */
-export function BookingLegend({ dense = false, states, label = '予約の状態' }: { dense?: boolean; states?: readonly BookingState[]; label?: string }) {
+export function BookingLegend({ dense = false, states, labels, label = '予約の状態' }: { dense?: boolean; states?: readonly BookingState[]; labels?: Partial<Record<BookingState, string>>; label?: string }) {
   const shown = states ? allBookingStates.filter(state => states.includes(state)) : allBookingStates
-  return <div className={dense ? `${styles.legend} ${styles.legendDense}` : styles.legend} role="list" aria-label={label}>{shown.map(state => <span key={state} role="listitem"><BookingLegendItem state={state} /></span>)}</div>
+  return <div className={dense ? `${styles.legend} ${styles.legendDense}` : styles.legend} role="list" aria-label={label}>{shown.map(state => <span key={state} role="listitem"><BookingLegendItem state={state}>{labels?.[state]}</BookingLegendItem></span>)}</div>
 }
 
 /** 表に現れる状態の見本と、全状態を開く共通の入口。 */
 /** ［印の見方］の吹き出し。compact は文字を出さず「？」だけにして、操作の行に収める。 */
-export function BookingLegendHelp({ compact = false }: { compact?: boolean }) {
-  if (compact) return <span className={`${styles.legendHelp} ${styles.legendHelpControl}`}><HelpTip label="予約の印の見方"><BookingLegend dense label="予約の印の見方" /></HelpTip></span>
-  return <span className={styles.legendHelp}><HelpTip label="予約の印の見方" trigger={<span className={styles.legendItem}><CircleHelp size={14} aria-hidden="true" />印の見方</span>}><BookingLegend dense label="予約の印の見方" /></HelpTip></span>
+export function BookingLegendHelp({ compact = false, labels }: { compact?: boolean; labels?: Partial<Record<BookingState, string>> }) {
+  if (compact) return <span className={`${styles.legendHelp} ${styles.legendHelpControl}`}><HelpTip label="予約の印の見方"><BookingLegend dense labels={labels} label="予約の印の見方" /></HelpTip></span>
+  return <span className={styles.legendHelp}><HelpTip label="予約の印の見方" trigger={<span className={styles.legendItem}><CircleHelp size={14} aria-hidden="true" />印の見方</span>}><BookingLegend dense labels={labels} label="予約の印の見方" /></HelpTip></span>
 }
 
-export function BookingVisibleLegend({ states, inline = false, dense = true, help = true }: { states: readonly BookingState[]; inline?: boolean; dense?: boolean; help?: boolean }) {
-  return <div className={inline ? styles.visibleLegendInline : styles.visibleLegend}><BookingLegend dense={dense} states={states} />{help ? <BookingLegendHelp /> : null}</div>
+export function BookingVisibleLegend({ states, labels, inline = false, dense = true, help = true }: { states: readonly BookingState[]; labels?: Partial<Record<BookingState, string>>; inline?: boolean; dense?: boolean; help?: boolean }) {
+  return <div className={inline ? styles.visibleLegendInline : styles.visibleLegend}><BookingLegend dense={dense} states={states} labels={labels} />{help ? <BookingLegendHelp labels={labels} /> : null}</div>
 }
 
 /** 種類名を文字で伝え、分類色を装飾の丸だけに使う。 */
@@ -65,8 +65,9 @@ export function BookingGap({ minutes, style }: { minutes: number; style?: CSSPro
   return <span className={styles.gap} style={style} aria-label={`次の予約まで空き${minutes}分`}>{minutes}分</span>
 }
 
-export function BookingNowLine({ time, direction = 'vertical', labelPosition = 'inline', style }: { time: string; direction?: 'vertical' | 'horizontal'; labelPosition?: 'inline' | 'above'; style?: CSSProperties }) {
-  return <div className={styles.now} data-booking-now data-direction={direction} data-label-position={labelPosition} style={style} aria-label={`今 ${time}`}><span>{time}</span></div>
+/** decorative は、同じ盤の別の段にも線の続きを描く時に使う（読み上げと目印は本体の1本だけ）。 */
+export function BookingNowLine({ time, direction = 'vertical', labelPosition = 'inline', style, decorative = false }: { time: string; direction?: 'vertical' | 'horizontal'; labelPosition?: 'inline' | 'above'; style?: CSSProperties; decorative?: boolean }) {
+  return <div className={styles.now} data-booking-now={decorative ? undefined : true} data-direction={direction} data-label-position={labelPosition} style={style} aria-label={decorative ? undefined : `今 ${time}`} aria-hidden={decorative || undefined}><span>{time}</span></div>
 }
 
 const compactBookingLabels: Partial<Record<BookingState, string>> = { active: '進行中', completed: '終了', cancelled: '取消', pending: '要対応', attention: '重なり' }
@@ -79,8 +80,8 @@ export function BookingCardContent({ name, time, menu, state = 'confirmed', sour
 }
 
 /** 担当の名前から受付の決まりを確認する。違う決まりの人だけ札を添える。 */
-export function BookingStaffHeading({ name, capacity, different = false, details }: { name: string; capacity?: number; different?: boolean; details?: ReactNode }) {
-  return <span className={styles.staffHeading}><Avatar name={name} size={24} tone="soft" /><HelpTip hover label={`${name}の受付の決まり`} trigger={<strong>{name}</strong>}>{details ?? (capacity ? `同時に受付${capacity}人${capacity === 1 ? 'ずつ' : 'まで'}` : '受付数は未取得です')}</HelpTip>{different ? <StatusBadge tone="neutral" dot={false} size="micro">個別設定</StatusBadge> : null}</span>
+export function BookingStaffHeading({ name, capacity, different = false, details, showAvatar = true }: { name: string; capacity?: number; different?: boolean; details?: ReactNode; showAvatar?: boolean }) {
+  return <span className={styles.staffHeading}>{showAvatar ? <Avatar name={name} size={24} tone="soft" /> : null}<HelpTip hover label={`${name}の受付の決まり`} trigger={<strong>{name}</strong>}>{details ?? (capacity ? `同時に受付${capacity}人${capacity === 1 ? 'ずつ' : 'まで'}` : '受付数は未取得です')}</HelpTip>{different ? <StatusBadge tone="neutral" dot={false} size="micro">個別設定</StatusBadge> : null}</span>
 }
 
 /** 操作できる予約と区別する、共通の休憩表示。 */

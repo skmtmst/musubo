@@ -1,19 +1,23 @@
+import { isDeletedCustomerId } from '../deleted-customer.js';
 import { dbTableExists } from '../utils.js';
 import { type AffiliateConversionMileageContext, type MileageLedgerEntry } from './types.js';
 import { DEFAULT_MILEAGE_PROGRAM_ID } from './program.js';
 import { recordEngagementEvent, enqueueMileageEvent, postMileageEntry } from './events.js';
 import { resolveMileageSource } from './source.js';
+import { conversionGrantManuallyRevoked } from './conversion-decision.js';
 
 
 /**
  * Project one ASP approval decision into the generic mileage foundation.
  * Repeated calls are safe. Rejection appends compensating entries instead of
  * deleting or editing the original grants, preserving a complete audit trail.
+ * decidedAt は確かめた判断の版。承認では、書く瞬間に却下か別の版になっていれば、何も書かずに例外にする。
  */
 export async function syncAffiliateConversionMileage(
   db: D1Database,
   eventId: string,
   status: 'approved' | 'rejected',
+  decidedAt?: string | null,
 ): Promise<void> {
   // 付けた時点の版があれば、その版の決まりを優先する。
   // 版の表が無い古いスキーマでは、従来どおり今の案件の値を使う。
@@ -58,17 +62,19 @@ export async function syncAffiliateConversionMileage(
     .first<AffiliateConversionMileageContext>();
 
   if (!context) throw new Error(`Attributed conversion event not found: ${eventId}`);
-  if (context.approval_status !== status) {
+  if (context.approval_status !== status || (decidedAt !== undefined && context.approved_at !== decidedAt)) {
     throw new Error(`Conversion approval status changed while syncing mileage: ${eventId}`);
   }
 
   // 紹介成果の承認自体は維持し、ECが管理する店の台帳・付与キューは触らない。
   if (context.beneficiary_line_account_id && await resolveMileageSource(db, context.beneficiary_line_account_id) === 'ec') return;
 
+  const onlyWhile = status === 'approved' ? { eventId, decidedAt: context.approved_at } : null;
   const programId = context.mileage_program_id ?? DEFAULT_MILEAGE_PROGRAM_ID;
   const decisionVersion = context.approved_at ?? `legacy-${status}`;
   const occurredAt = context.approved_at ?? context.created_at;
   const event = await recordEngagementEvent(db, {
+    onlyWhile,
     programId,
     idempotencyKey: `affiliate-conversion:${eventId}:${status}:${decisionVersion}`,
     eventType: status === 'approved' ? 'affiliate_conversion_approved' : 'affiliate_conversion_rejected',
@@ -77,7 +83,7 @@ export async function syncAffiliateConversionMileage(
     actorUserId: context.beneficiary_user_id,
     actorFriendId: context.beneficiary_friend_id,
     subjectUserId: context.subject_user_id,
-    subjectFriendId: context.subject_friend_id,
+    subjectFriendId: isDeletedCustomerId(context.subject_friend_id) ? null : context.subject_friend_id,
     metadata: { offerId: context.offer_id, offerName: context.offer_name },
     occurredAt,
   });
@@ -90,6 +96,7 @@ export async function syncAffiliateConversionMileage(
   // キューへ入れない。
   if (status === 'approved' && context.beneficiary_friend_id) {
     await enqueueMileageEvent(db, {
+      onlyWhile,
       eventType: 'affiliate_conversion_approved',
       source: 'affiliate_conversion',
       sourceEventId: `${eventId}:${decisionVersion}`,
@@ -110,7 +117,10 @@ export async function syncAffiliateConversionMileage(
     // 凍結値を使う。0 の凍結も有効（0 のまま完了し、後日の再送で増えない）。
     const rewardMiles = context.frozen_miles ?? context.reward_miles ?? 0;
     if (rewardMiles <= 0) return;
+    // 前の承認の時にスタッフが手で取消をした案件のマイルは、却下→再承認でも付け直さない（オーナーの決まり）。
+    if (await conversionGrantManuallyRevoked(db, programId, eventId)) return;
     await postMileageEntry(db, {
+      onlyWhile,
       programId,
       beneficiaryUserId: context.beneficiary_user_id,
       beneficiaryFriendId: context.beneficiary_friend_id,
@@ -161,17 +171,9 @@ export async function syncAffiliateConversionMileage(
       reversesEntryId: grant.id,
       metadata: { originalEntryId: grant.id },
       occurredAt,
+      // 逆向きの行と同じ batch で付与の山を閉じ、交換や手の調整で使われていた分はほかの山から引き直す。
+      // 交換の内訳は山から選ぶため、台帳の取消だけでは取消済みの山が使われてしまう。
+      voidReversedGrantLot: true,
     });
-    // 取り消した付与の未使用分を交換対象から外す。交換の内訳は
-    // ロットから選ぶため、台帳の取消だけでは取消済みロットが使われてしまう。
-    // 使い切った分は交換側の予約が残り、未使用分だけを無効化する。
-    // 再送では取消済みのため grants に載らず、ここも再実行されない。
-    if (await dbTableExists(db, 'mileage_grant_lots')) {
-      await db.prepare(
-        `UPDATE mileage_grant_lots
-            SET remaining_amount = 0, status = 'void'
-          WHERE ledger_entry_id = ? AND status = 'available'`,
-      ).bind(grant.id).run();
-    }
   }
 }

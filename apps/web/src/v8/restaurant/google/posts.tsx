@@ -417,7 +417,7 @@ export function PostsBoard({ accountId, go, store, googleLocation, connection, o
               page={safePage}
               pageCount={pageCount}
               onPageChange={setPage}
-              summary={validTotal !== null ? `投稿 ${formatNumber(validTotal)} 件・時刻はすべて日本時間（Asia/Tokyo）` : '投稿 件数を確認できません'}
+              summary={validTotal !== null ? `投稿 ${formatNumber(validTotal)} 件・時刻はすべて日本時間` : '投稿 件数を確認できません'}
             />
           </>
         )

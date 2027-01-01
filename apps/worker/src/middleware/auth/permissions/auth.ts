@@ -5,6 +5,8 @@ import { DELIVERY_API_PERMISSIONS } from '@line-crm/shared';
 const STAFF_API_PERMISSIONS: Array<[string, string]> = [
   ['/api/auth/two-factor/policy', 'auth.mfa.policy'],
   ...DELIVERY_API_PERMISSIONS,
+  // 運営画面の入口。実際の利用可否は route の platform_admins と書込権限で確認する。
+  ['/api/ops/retention', '/ops'],
   ['/api/inbox', '/chats'], ['/api/chats', '/chats'], ['/api/conversations', '/chats'],
   ['/api/account-email', '/chats'], ['/api/support', '/chats'], ['/api/operators', '/chats'],
   ['/api/friends', '/friends'], ['/api/tags', '/tags'], ['/api/friend-fields', '/tags'],
@@ -313,6 +315,9 @@ const STAFF_EXPLICIT_ALLOW: Array<[method: string, path: string]> = [
   ['GET', '/api/restaurant-test/delivery/history'],
   ['GET', '/api/restaurant-test/delivery/history.csv'],
   ['GET', '/api/restaurant-test/delivery/menu-items'],
+  // LINE の中のデリバリー：つながっているか・設定は見るだけ。鍵は返さない。変更は店舗管理者以上。
+  ['GET', '/api/restaurant-test/delivery/line/connection'],
+  ['GET', '/api/restaurant-test/delivery/line/settings'],
   // 運営からのお知らせ（★37-7）は本人宛て。担当者でも読んで既読にできる。
   ['GET', '/api/hq/notices'],
   ['GET', '/api/hq/notices/line-registration'],

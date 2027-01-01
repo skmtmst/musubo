@@ -82,7 +82,7 @@ export interface AffiliateToolbarProps {
   singleRow?: boolean
   narrow: boolean
   notices: ReactNode
-  search: { placeholder: string; value: string; onChange: (value: string) => void }
+  search: { placeholder: string; value: string; onChange: (value: string) => void; updateMode?: 'debounced' | 'immediate' }
   /** 札（状態で絞り込む）。 */
   chips?: ReactNode
   /** 右：よく使う絞り込み・件数など。 */
@@ -98,7 +98,7 @@ export function AffiliateToolbar({ notices, search, chips, trailing, singleRow }
       {notices}
       <ListToolbar
         singleRow={singleRow}
-        search={{ placeholder: search.placeholder, value: search.value, width: 240, onChange: search.onChange }}
+        search={{ placeholder: search.placeholder, value: search.value, width: 240, onChange: search.onChange, updateMode: search.updateMode }}
         filters={chips}
         trailing={trailing}
       />

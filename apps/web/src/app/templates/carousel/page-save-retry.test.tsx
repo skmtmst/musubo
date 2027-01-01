@@ -185,7 +185,7 @@ function typeName(value: string) {
 
 /** 選択肢の「ボタンの文字」の欄。 */
 const choiceLabelInput = () =>
-  container.querySelector('[role="textbox"][placeholder="ボタンの文字"]') as HTMLInputElement | null
+  container.querySelector('[role="textbox"][placeholder="例：予約する"]') as HTMLInputElement | null
 
 function click(element: HTMLElement) {
   element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
@@ -490,7 +490,7 @@ describe('カルーセルを作る：枚数・ボタン・見え方・フォル�
     await act(async () => { click(add()) })
     expect(add().disabled).toBe(true)
     expect(add().title).toBe('ボタンは3つまでです。')
-    expect(container.querySelectorAll('[role="textbox"][placeholder="ボタンの文字"]')).toHaveLength(3)
+    expect(container.querySelectorAll('[role="textbox"][placeholder="例：予約する"]')).toHaveLength(3)
   })
 
   it('画像の大きさの目安を出し、入れたタイトルを右のLINEの見え方に映す', async () => {

@@ -142,7 +142,7 @@ export default function InboxConversation({ operators, selectedChatId, selectedT
                 hasMore={messagesHasMore}
                 loadingOlder={loadingOlderMessages}
                 onLoadOlder={() => { void loadOlderMessages() }}
-                label={`${withHonorific(chatDetail.friendName)}とのメッセージ`}
+                label={`${(withHonorific(chatDetail.friendName) || 'お名前未登録')}とのメッセージ`}
                 total={chatDetail.total === undefined ? undefined : chatDetail.total + (pendingMessages?.length ?? 0)}
                 scrollToId={chatSearchTarget?.id ?? null}
                 scrollSeq={chatSearchTarget?.seq ?? 0}

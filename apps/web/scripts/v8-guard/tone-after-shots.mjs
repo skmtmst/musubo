@@ -6,7 +6,7 @@ import { openPage } from './browser-env.mjs'
 const [baseUrl, outDir, apiUrl] = process.argv.slice(2)
 if (!baseUrl || !outDir || !apiUrl) throw new Error('使い方: tone-after-shots.mjs <baseUrl> <outDir> <偽APIのURL>')
 // ダッシュボードは使い方のスタイルで中身が変わるので、6 つ全部を撮る。
-const dashboardStyles = ['standard', 'restaurant', 'salon', 'consult', 'lesson', 'ec']
+const dashboardStyles = ['standard', 'restaurant', 'salon', 'consult', 'lesson', 'hotel', 'ec']
 const routes = {
   ...Object.fromEntries(dashboardStyles.map(style => [style === 'standard' ? 'dashboard' : `dashboard-${style}`, '/'])),
   broadcasts: '/broadcasts',

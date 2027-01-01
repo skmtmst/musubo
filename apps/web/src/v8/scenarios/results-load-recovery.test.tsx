@@ -152,6 +152,7 @@ describe('シナリオ配信結果の失敗表示と再試行', () => {
     const inProgressCard = cards.find((el) => (el.textContent ?? '').includes('途中'))!
     expect(inProgressCard).toBeTruthy()
     expect(inProgressCard.getAttribute('aria-busy')).toBe('true')
-    expect(inProgressCard.textContent).toContain('読み込んでいます')
+    expect(inProgressCard.textContent).not.toContain('読み込んでいます')
+    expect(inProgressCard.querySelector('[data-kpi-skeleton]')).not.toBeNull()
   })
 })

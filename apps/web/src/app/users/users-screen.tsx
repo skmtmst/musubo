@@ -134,7 +134,7 @@ export default function UsersV8() {
             unit="人"
             detail={(
               <span title={summary.stats ? `紐付く友だち：${formatNumber(summary.stats.totalFollowing)}件（各アカウントの友だち登録）` : undefined}>
-                {summary.status === 'loading' ? '読み込んでいます' : summary.status === 'error' ? (u.error ? '' : '読み込めませんでした') : '重複を1人にまとめた数'}
+                {summary.status === 'loading' ? null : summary.status === 'error' ? (u.error ? '' : '読み込めませんでした') : '重複を1人にまとめた数'}
               </span>
             )}
             onRetry={summary.status === 'error' && !u.error ? () => void summary.load() : undefined}
@@ -290,8 +290,8 @@ export default function UsersV8() {
                 <ListState
                   kind="empty"
                   emptyPreset={hasFilters ? 'filtered' : 'readonly'}
-                  title="条件に合う人はいません"
-                  description="検索や絞り込みを外すと、すべて出ます。"
+                  title={hasFilters ? '条件に合う統合ユーザーはありません' : '統合ユーザーはまだありません'}
+                  description={hasFilters ? '検索や絞り込みを外すと、すべて出ます。' : 'LINEで友だちになった人や結び付けた人がここに並びます。'}
                   action={hasFilters ? (
                     <Button
                       type="button"

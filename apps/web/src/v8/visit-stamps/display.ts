@@ -3,6 +3,7 @@ import { jstCalendar as japanCalendar } from '@/lib/jst-datetime'
  * 来店スタンプ（V8 w4SBbv）の見せ方の決まり。画面から切り離した純粋な関数だけを置く（試験は display.test.ts）。
  * 設定の形は @line-crm/shared の VisitStampSettings（サーバと同じ）。ここで形を変えない。
  */
+import { withHonorific } from '@line-crm/shared'
 import type { VisitStampEntry, VisitStampMultiplier, VisitStampReward, VisitStampSettings } from '@line-crm/shared'
 import { formatDate as polishFormatDate } from '@/lib/format'
 
@@ -231,7 +232,7 @@ export function manualReasonText(reason: ManualReason, memo: string): string {
 /** 友だちの見せ方。氏名（友だち情報の name）があれば「氏名（LINE：表示名）」、無ければ表示名だけ。 */
 export function friendNames(friend: { displayName?: string | null; metadata?: Record<string, unknown> | null }): { name: string; line: string | null } {
   const meta = friend.metadata?.name ?? friend.metadata?.氏名
-  const display = friend.displayName?.trim() || '名前なし'
+  const display = friend.displayName?.trim() || 'お名前未登録'
   return typeof meta === 'string' && meta.trim() ? { name: meta.trim(), line: display } : { name: display, line: null }
 }
 
@@ -266,11 +267,80 @@ export function settingsProblem(name: string, s: VisitStampSettings): string | n
   return settingsIssue(name, s)?.message ?? null
 }
 
+/** 知らせの中のカード名。文字数の上限を超える分は省き、何個付いたかを必ず読めるようにする。 */
+const noteCardName = (name: string, maxChars = 8) => {
+  const chars = Array.from(name)
+  return chars.length > maxChars ? `${chars.slice(0, maxChars).join('')}…` : name
+}
+type GrantPlacement = { ordinal: number; count: number; current: boolean; cardName?: string; cardId?: string }
+
 /**
  * 店の手入力の知らせに足す、押した数が付いたカードの短い文。取消で空いた前のカードへ先に入った時など、
  * 今のカード以外に付いた分がある時だけ返す。今のカードだけなら空文字。
+ * 複数カードに付いた個数は省略せず、全文表示の知らせで読む。
  */
-export function grantPlacementNote(grantedTo: ReadonlyArray<{ ordinal: number; count: number; current: boolean }> | undefined): string {
+export function grantPlacementNote(grantedTo: ReadonlyArray<GrantPlacement> | undefined): string {
   if (!grantedTo?.some(p => !p.current)) return ''
-  return grantedTo.map(p => p.current ? `今のカード（${p.ordinal}枚目）に${p.count}個` : `${p.ordinal}枚目のカードに${p.count}個`).join('、') + '付きました。'
+  return placementDetail(grantedTo)
+}
+
+function placementDetail(grantedTo: ReadonlyArray<GrantPlacement>): string {
+  const seriesOf: number[] = []
+  const seriesNames: string[] = []
+  const seriesHasCurrent: boolean[] = []
+  for (let i = 0; i < grantedTo.length; i++) {
+    const p = grantedTo[i]
+    const name = p.cardName?.trim() ?? ''
+    if (i === 0) {
+      seriesOf.push(0)
+      seriesNames.push(name)
+      seriesHasCurrent.push(p.current)
+      continue
+    }
+    const prev = grantedTo[i - 1]
+    const prevName = prev.cardName?.trim() ?? ''
+    const changedSeries = prev.cardId && p.cardId
+      ? prev.cardId !== p.cardId
+      : prevName !== name || p.ordinal <= prev.ordinal
+    if (changedSeries) {
+      seriesOf.push(seriesNames.length)
+      seriesNames.push(name)
+      seriesHasCurrent.push(p.current)
+    } else {
+      const currentSeries = seriesNames.length - 1
+      seriesOf.push(currentSeries)
+      if (p.current) seriesHasCurrent[currentSeries] = true
+    }
+  }
+  const seriesCount = seriesNames.length
+  if (seriesCount <= 1) {
+    return grantedTo.map(p => {
+      const label = p.current && grantedTo.length > 1 ? `今の${p.ordinal}枚目` : `${p.ordinal}枚目`
+      return `${label}に${p.count}個`
+    }).join('、') + '。'
+  }
+  const maxNameChars = grantedTo.length >= 3 ? 4 : 8
+  // 見分けられるかは、省いた後の名前で決める
+  const labels = seriesNames.map(name => noteCardName(name, maxNameChars))
+  const labelCounts = new Map<string, number>()
+  for (const label of labels) if (label) labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1)
+  const distinct = (label: string) => labelCounts.get(label) === 1
+  const allDistinctNamed = labels.every(distinct)
+  return grantedTo.map((p, i) => {
+    const s = seriesOf[i]
+    let cardPrefix: string
+    if (allDistinctNamed) {
+      cardPrefix = labels[s]
+    } else if (seriesCount === 2) {
+      cardPrefix = s === 0 ? '前のカード' : (seriesHasCurrent[1] ? '今のカード' : '次のカード')
+    } else {
+      cardPrefix = distinct(labels[s]) ? labels[s] : `${s + 1}種目`
+    }
+    return `${cardPrefix}${p.ordinal}枚目に${p.count}個`
+  }).join('、') + '。'
+}
+
+/** 未登録の名前には敬称を付けず、氏名があれば敬称を付ける。 */
+export function friendHonorific(name: string | null | undefined): string {
+  return name === 'お名前未登録' ? name : withHonorific(name) || 'お名前未登録'
 }

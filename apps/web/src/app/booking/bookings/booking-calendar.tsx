@@ -626,7 +626,7 @@ export default function BookingCalendar({ mode, items, onOpen, staffNames, canCr
 
   // ★管理画面：一覧が取れていない間、カレンダー内の件数に 0 を出さない。
   const listMissing = dataState !== 'ready'
-  const listMissingDetail = dataState === 'error' ? '読み込めませんでした' : '読み込んでいます'
+  const listMissingDetail = dataState === 'error' ? '読み込めませんでした' : null
 
   /*
    * R316: 集計・注意の見出しは、選んでいる日・週そのものを名指しする。
@@ -646,31 +646,31 @@ export default function BookingCalendar({ mode, items, onOpen, staffNames, canCr
   return (
     <div data-design-node={mode === 'day' ? 'TV2DI' : 'SbuUI'}>
       <BookingPageStats><KpiBand layout="booking">
-        <KpiCard
+        <KpiCard loading={dataState === 'loading'}
           value={listMissing ? null : activeItems.length} unit="件" unitSpacing="tight"
           icon={<CalendarDays size={16} />} presentation="band"
           title={mode === 'day' && isToday ? '今日の予約' : `${periodWithToday}の予約`}
           help={periodWithToday}
           detail={listMissing ? listMissingDetail : `LINEから ${lineCount}・電話 ${phoneCount}`}
         />
-        <KpiCard
+        <KpiCard loading={dataState === 'loading' || availability.status === 'loading'}
           value={listMissing || availability.status !== 'ready' ? null : capacity.freeSlots}
           unit="枠" unitSpacing="tight" icon={<CalendarPlus size={16} />} presentation="band"
           title={mode === 'day' ? 'まだ空いている枠' : 'うまっている割合'}
           valueText={mode === 'week' ? (listMissing ? '—' : weekRateValue) : undefined}
           help={mode === 'day' ? availabilityNote : weekRateDetail} helpDisplay={mode === 'day' ? 'question' : 'label'}
-          detail={listMissing ? listMissingDetail : availability.status === 'ready' ? (mode === 'day' ? (isToday ? '今日の残り' : '選んだ日の残り') : weekRateDetail) : availabilityNote}
+          detail={listMissing ? listMissingDetail : availability.status === 'ready' ? (mode === 'day' ? (isToday ? '今日の残り' : '選んだ日の残り') : weekRateDetail) : (availability.status === 'loading' ? null : availabilityNote)}
         />
-        <KpiCard
+        <KpiCard loading={dataState === 'loading' || availability.status === 'loading'}
           value={listMissing ? null : mode === 'day' ? requested : availability.status === 'ready' ? capacity.freeSlots : null}
           unit={mode === 'day' ? '件' : '枠'} unitSpacing="tight" icon={<CircleAlert size={16} />} presentation="band"
           title={mode === 'day' ? '未承認・要対応' : 'あいている枠'}
-          detail={listMissing ? listMissingDetail : mode === 'day' ? `確認待ち ${requested}件` : availabilityNote}
+          detail={listMissing ? listMissingDetail : mode === 'day' ? `確認待ち ${requested}件` : (availability.status === 'loading' ? null : availabilityNote)}
         />
-        <KpiCard
+        <KpiCard loading={dataState === 'loading'}
           value={listMissing ? null : cancelled} unit="件" unitSpacing="tight"
           icon={<CalendarX size={16} />} presentation="band" title="キャンセル"
-          detail={listMissing ? listMissingDetail : mode === 'day' ? (isToday ? '今日' : '選んだ日') : 'この1週間'}
+          detail={dataState === 'error' ? listMissingDetail : mode === 'day' ? (isToday ? '今日' : '選んだ日') : 'この1週間'}
         />
       </KpiBand></BookingPageStats>
 

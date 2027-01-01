@@ -12,7 +12,8 @@ vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {} }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: fx.push, replace: vi.fn(), back: vi.fn() }), usePathname: () => '/visit-stamps', useSearchParams: () => new URLSearchParams() }))
 vi.mock('@/lib/visit-stamps-api', () => {
   const empty = async () => ({ success: true, data: [] })
-  return { visitStampsApi: { cards: fx.cards, groupCard: fx.groupCard, saveStoreRules: fx.saveStoreRules, save: fx.save, storefrontQr: async () => ({ success: true, data: null }), pins: empty, paperRequests: empty, entries: async () => ({ success: true, data: { items: [], total: 0, page: 1, pageSize: 20 } }) }, visitStampMilestoneApi: {} }
+  const notify = async () => ({ success: true, data: { version: 0, enabled: false, enabledAt: null, consumesMessages: 1, preview: { normal: '通常の見本', reward: '特典の見本' } } })
+  return { visitStampsApi: { notificationSettings: notify, saveNotificationSettings: vi.fn(), cards: fx.cards, groupCard: fx.groupCard, saveStoreRules: fx.saveStoreRules, save: fx.save, storefrontQr: async () => ({ success: true, data: null }), pins: empty, paperRequests: empty, entries: async () => ({ success: true, data: { items: [], total: 0, page: 1, pageSize: 20 } }) }, visitStampMilestoneApi: {} }
 })
 
 const rules = { mode: 'amount' as const, amountUnit: 1000, maxPerVisit: 5, maxStackedStamps: 5, stackingOrder: 'bonus_then_multipliers' as const, stampInterval: { mode: 'none' as const }, firstVisitBonus: 0, receiptBonus: 0, multipliers: [], rankMultipliers: [], rewards: [{ id: 'own', stamps: 3, name: '平日ランチのコーヒー 1杯' }] }

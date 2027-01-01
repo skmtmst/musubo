@@ -163,9 +163,10 @@ describe('統合ユーザー一覧の共通型と権限表示', () => {
       data: { memberAccountId: 'acc-1', rows: [], total: 0, page: 1, pageSize: 50, computedAt: '' },
     })
     fireEvent.click(screen.getByRole('checkbox', { name: '複数アカウントのみ' }))
-    await screen.findByText('条件に合う人はいません')
+    await screen.findByText('条件に合う統合ユーザーはありません')
     fireEvent.click(screen.getByRole('button', { name: '条件を外す' }))
     await waitFor(() => expect((screen.getByRole('checkbox', { name: '複数アカウントのみ' }) as HTMLInputElement).checked).toBe(false))
+    await screen.findByText('統合ユーザーはまだありません')
   })
 
   it('閲覧のみ権限では統合ユーザー一覧の両経路で閲覧帯を出し、作成・CSV操作を灰色と理由つきで拒否する', async () => {

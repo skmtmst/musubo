@@ -1,6 +1,6 @@
 import { inputError } from '../lib/input-errors.js';
 import { type Context, type MiddlewareHandler } from 'hono';
-import { getFriendById, MileageV6Error, getMileageRedemption, updateMileageRewardDraft, MileageRewardError } from '@line-crm/db';
+import { getFriendById, MileageV6Error, MileageAdjustmentError, getMileageRedemption, updateMileageRewardDraft, MileageRewardError } from '@line-crm/db';
 import type { ActionScoreFilter, ActionScoreSort, MileageEntryStatus, MileageEntryType, MileageRewardDraftInput } from '@line-crm/db';
 import { fail } from '../lib/fail.js';
 
@@ -17,6 +17,15 @@ export function mileageRewardError(c: Parameters<typeof auditLog>[0], error: unk
 }
 
 export function mileageV6Error(c: Parameters<typeof auditLog>[0], error: unknown) {
+  if (error instanceof MileageAdjustmentError) {
+    const messages = {
+      insufficient_balance: '利用可能な残高を超えて減らすことはできません',
+      friend_not_found: '友だちが見つかりません。一覧から開き直してください',
+      idempotency_conflict: '同じIdempotency-Keyが別の内容で使われています',
+    };
+    const status = error.code === 'insufficient_balance' ? 400 : error.code === 'friend_not_found' ? 404 : 409;
+    return inputError(c, { success: false, error: messages[error.code], code: error.code }, status, []);
+  }
   if (error instanceof MileageV6Error) {
     return inputError(c, {
       success: false,

@@ -1,3 +1,4 @@
+import {deletedCustomerWriteBoundary} from '../middleware/deleted-customer-write.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
@@ -28,6 +29,7 @@ function app(staff: AuthenticatedStaff) {
     c.set('staff', staff);
     return next();
   });
+  instance.use('*',deletedCustomerWriteBoundary);
   instance.route('/', hqSupport);
   return instance;
 }
@@ -248,10 +250,10 @@ describe('お問い合わせの続き（★36-3-A）', () => {
     const res = await call('POST', `/api/hq/support/requests/${id}/messages`, { body: '直りました。ありがとうございます。', attachments: [{ mimeType: 'image/png', data: toB64(PNG) }] });
     expect(res.status).toBe(201);
     const body = await res.json<{ data: { authorKind: string; stage: string; status: string; attachments: Array<{ url: string }> } }>();
-    expect(body.data).toMatchObject({ authorKind: 'tenant', stage: 'in_progress', status: 'open' });
+    expect(body.data).toMatchObject({ authorKind: 'tenant', stage: 'new', status: 'open' });
     expect(body.data.attachments[0].url).toContain('https://api.example.com/images/support/');
     const row = testDb.raw.prepare('SELECT stage, status, closed_at, resolved_at FROM hq_support_requests WHERE id = ?').get(id) as Record<string, unknown>;
-    expect(row).toEqual({ stage: 'in_progress', status: 'open', closed_at: null, resolved_at: null });
+    expect(row).toEqual({ stage: 'new', status: 'open', closed_at: null, resolved_at: null });
     expect(mail.send).toHaveBeenCalledTimes(2);
     const [toOps, toStaff] = mail.send.mock.calls.map((c) => c[1] as { to: string; subject: string; body: string });
     expect(toOps.to).toBe('ops@example.com');
@@ -269,4 +271,10 @@ describe('お問い合わせの続き（★36-3-A）', () => {
     const n = testDb.raw.prepare('SELECT COUNT(*) AS n FROM hq_support_messages').get() as { n: number };
     expect(n.n).toBe(0);
   });
+});
+
+it.each([0,1])('問い合わせ3枚の上限ちょうどと1byte超過 %s',async extra=>{
+ const bytes=Buffer.alloc(5*1024*1024+extra);bytes.set(PNG);
+ const response=await call('POST','/api/hq/support/requests',{...REQUEST,attachments:Array.from({length:3},()=>({mimeType:'image/png',data:bytes.toString('base64')}))});
+ expect(response.status).toBe(extra?413:201);if(extra)expect(await response.text()).not.toContain('本文が大きすぎます');
 });

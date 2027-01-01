@@ -108,6 +108,15 @@ export function questionsForStyle(style: AccountStyle): string[] {
       'classCapacity',
       'hours',
     ],
+    hotel: [
+      'approval',
+      'payment',
+      'cancelDeadline',
+      'reminders',
+      'coupons',
+      'stamps',
+      'hours',
+    ],
     ec: ['coupons', 'content'],
     standard: ['content'],
   };
@@ -152,6 +161,7 @@ export function defaultCards(style: AccountStyle): StyleCard[] {
       'analytics',
     ],
     lesson: ['classes', 'members', 'trials', 'analytics'],
+    hotel: ['ledger', 'reservations', 'customers', 'analytics'],
   };
   return [
     { id: 'connection-alert', visible: true },
@@ -209,7 +219,7 @@ export function dashboardPresentation(
       : {
           [style === 'restaurant'
             ? 'today-seats'
-            : style === 'salon'
+            : style === 'salon' || style === 'hotel'
               ? 'ledger'
               : style === 'consult'
                 ? 'consultations'

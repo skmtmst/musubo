@@ -6,6 +6,7 @@ import { verifyLineMessagingIdentity } from './line-messaging-identity.js';
 import { acceptedMusuboLineResumption,
   type MusuboLineResumptionOffer } from './musubo-line-resumption-review.js';
 import { ensureMusuboResumptionSubscription } from './musubo-resumption-subscription.js';
+import { isCombinedContract, sharesOneContract } from './musubo-contract-items.js';
 import { stripeApi, type StripeSubscription } from './stripe-api.js';
 
 interface EndedLine {
@@ -17,7 +18,7 @@ interface EndedLine {
 async function endedLine(env: WorkerBindings, tenantId: string): Promise<EndedLine> {
   const row = await env.DB.prepare(`SELECT line_account_id,google_business_count,instagram_count
     FROM musubo_line_usage WHERE tenant_id=? AND status='ended'
-    ORDER BY ended_at DESC LIMIT 1`).bind(tenantId).first<EndedLine>();
+    ORDER BY ended_at DESC,activated_at,line_account_id LIMIT 1`).bind(tenantId).first<EndedLine>();
   if (!row) throw new Error('The previous LINE is unavailable');
   return row;
 }
@@ -81,7 +82,7 @@ export async function requestMusuboLineResumption(env: WorkerBindings, tenantId:
   if ((result.meta?.changes ?? 0) !== 1) throw new Error('Resumption intent changed');
 }
 
-/** Reconcile both new-generation contracts; LINE access starts only after both are payable. */
+/** Reconcile the new-generation contract(s); LINE access starts only after everything is payable. */
 export async function reconcileMusuboLineResumption(env: WorkerBindings, tenantId: string,
   now = new Date()): Promise<boolean> {
   const billing = await getMusuboTenantBilling(env.DB, tenantId);
@@ -122,12 +123,15 @@ export async function reconcileMusuboLineResumption(env: WorkerBindings, tenantI
   const optionsChargeAt = review.options.optionsChargeAt ?? undefined;
   const coreDeferred = futureEpoch(coreChargeAt, now);
   const optionsDeferred = futureEpoch(optionsChargeAt, now);
+  // 月払いで請求日も同じなら、1つの契約にして1件で請求する。日が違う時だけ分ける。
+  const combined = billing.billing_interval === 'month' && coreDeferred === optionsDeferred;
   const core = await ensureMusuboResumptionSubscription(env, {
     customerId: legacy.stripe_customer_id, tenantId, productId: env.STRIPE_PRODUCT_MUSUBO_CORE,
     purpose: 'core', interval: billing.billing_interval, unitAmountYen: coreYen, generation,
     chargeAtEpoch: coreDeferred,
+    ...(combined ? { options: { productId: env.STRIPE_PRODUCT_MUSUBO_OPTIONS, unitAmountYen: optionsYen } } : {}),
   });
-  const options = await ensureMusuboResumptionSubscription(env, {
+  const options = isCombinedContract(core) ? core : await ensureMusuboResumptionSubscription(env, {
     customerId: legacy.stripe_customer_id, tenantId, productId: env.STRIPE_PRODUCT_MUSUBO_OPTIONS,
     purpose: 'options', interval: 'month', unitAmountYen: optionsYen, generation,
     chargeAtEpoch: optionsDeferred,
@@ -136,6 +140,12 @@ export async function reconcileMusuboLineResumption(env: WorkerBindings, tenantI
   const nextMonthly = optionsDeferred ? jstDate(new Date(optionsDeferred * 1000)) : periodEnd(options);
   const nextAnnual = billing.billing_interval === 'year'
     ? coreDeferred ? jstDate(new Date(coreDeferred * 1000)) : periodEnd(core) : null;
+  // 前の追加料金の請求を、後から見分けられるようにしてから、契約を入れ替える。
+  await env.DB.prepare(`INSERT OR IGNORE INTO musubo_past_options_subscriptions (subscription_id,tenant_id,created_at)
+    SELECT options_subscription_id,tenant_id,? FROM musubo_tenant_billing
+    WHERE tenant_id=? AND options_subscription_id IS NOT NULL AND options_subscription_id<>?
+      AND options_subscription_id IS NOT core_subscription_id`)
+    .bind(activatedAt, tenantId, options.id).run();
   // 前の終了の申込みも消す。残すと、定期処理が新しい契約を取り消してしまう。
   const updates = await env.DB.batch([
     env.DB.prepare(`UPDATE musubo_tenant_billing SET status=?,core_subscription_id=?,
@@ -158,6 +168,10 @@ export async function reconcileMusuboLineResumption(env: WorkerBindings, tenantI
       inactive_reason=NULL,inactive_reason_detail=NULL,inactivated_at=NULL,updated_at=?
       WHERE id=? AND tenant_id=? AND is_active=0 AND archived_at IS NULL AND changes()=1`)
       .bind(activatedAt, line.line_account_id, tenantId),
+    env.DB.prepare(`UPDATE tenants SET retention_anchor_at=NULL,purge_requested_at=NULL,data_purged_at=NULL,updated_at=?
+      WHERE id=? AND changes()=1 AND EXISTS (SELECT 1 FROM musubo_tenant_billing
+        WHERE tenant_id=? AND status IN ('active','trialing') AND resumed_at=?)`)
+      .bind(activatedAt, tenantId, tenantId, activatedAt),
   ]);
   if (updates.some((result) => (result.meta?.changes ?? 0) !== 1)) {
     throw new Error('LINE resumption was not committed');
@@ -202,9 +216,11 @@ export async function getMusuboLineResumptionComplete(env: WorkerBindings, tenan
     }
     return invoice.amount_paid;
   };
-  const chargedNowYen = await verifiedCharge(billing.core_subscription_id,
-    offer.kind === 'paid_expired' ? offer.dueOnConnectionYen : 0)
-    + await verifiedCharge(billing.options_subscription_id, offer.options.optionsDueNowYen);
+  const coreDueYen = offer.kind === 'paid_expired' ? offer.dueOnConnectionYen : 0;
+  const chargedNowYen = sharesOneContract(billing)
+    ? await verifiedCharge(billing.core_subscription_id, coreDueYen + offer.options.optionsDueNowYen)
+    : await verifiedCharge(billing.core_subscription_id, coreDueYen)
+      + await verifiedCharge(billing.options_subscription_id, offer.options.optionsDueNowYen);
   const optionsMonthlyYen = offer.options.optionsMonthlyYen;
   if (offer.kind === 'trial_remaining') return {
     kind: offer.kind, restartedAt, freeUntil: offer.freeUntil,

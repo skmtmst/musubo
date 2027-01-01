@@ -14,9 +14,15 @@ export function isPublicLiffOperation(method: string, path: string): boolean {
 
 export function isPublicApiBoundary(method: string, path: string): boolean {
   const normalizedMethod = method.toUpperCase();
-  if(normalizedMethod==='POST' && (path==='/api/ec/events'||path==='/api/booking/pass-payments/webhook'||path==='/api/booking/stripe-test/webhook'||path==='/mcp'||path==='/oauth/ai/register'||path==='/oauth/ai/token'))return true;
+  if(normalizedMethod==='POST' && (path==='/api/ec/events'||path==='/api/booking/pass-payments/webhook'||path==='/api/booking/stripe-test/webhook'||path==='/mcp'||path==='/oauth/ai/register'||path==='/oauth/ai/token'||path==='/api/shopping/webhooks'))return true;
+  // Shopify がお店の人のブラウザで開く入口。札と Shopify の署名を route 内で確かめる。
+  if (path === '/api/shopping/embedded' && (normalizedMethod === 'GET' || normalizedMethod === 'PUT')) return true;
+  if (path === '/api/shopping/embedded/approval' && normalizedMethod === 'POST') return true;
+  if (normalizedMethod === 'GET' && (path === '/api/shopping/start' || path === '/api/shopping/open' || path === '/api/shopping/callback')) return true;
   // 外の AI がログインでつなぐ入口。許可は管理画面で人が出す。
   if (normalizedMethod === 'GET' && (path === '/oauth/ai/authorize' || /^\/\.well-known\/oauth-(?:protected-resource|authorization-server)(?:\/mcp)?$/.test(path))) return true;
+  // 公式サイトのお問い合わせ。route 内でロボット確認と回数制限をかける。
+  if (normalizedMethod === 'POST' && path === '/api/public/inquiries') return true;
   // フォーム定義の GET は LIFF が認証なしで読む。PUT/DELETE は管理 API。
   if (isPublicFormDefinition(normalizedMethod, path)) return true;
   if (normalizedMethod === 'GET' && /^\/api\/forms\/[^/]+\/images\/[^/]+$/.test(path)) return true;
@@ -61,7 +67,7 @@ export function isPublicApiBoundary(method: string, path: string): boolean {
     path === '/api/auth/two-factor/setup' ||
     path === '/api/auth/two-factor/setup/confirm' ||
     // 会員登録・メールログイン・パスワード再設定。Turnstile と回数制限で守る。
-    /^\/api\/auth\/(register|password|ops-invite|agency-invite)\//.test(path) ||
+    /^\/api\/auth\/(register|password|ops-invite|ops-notify-email|agency-invite)\//.test(path) ||
     /^\/api\/staff\/invitations\/[^/]+\/verify$/.test(path) ||
     // メール変更の確定。トークン自体が資格情報で、ログイン状態に依らない。
     path === '/api/staff/email-change/confirm' ||

@@ -2,6 +2,7 @@ import { resolveRankMileageMultiplier, resolveMileageMultiplier } from './multip
 import { matchesCondition, parseCondition } from '../segment-conditions.js';
 import { jstNow } from '../utils.js';
 import { type ReferralMileageBeneficiary, type MileageLedgerEntry, type ApplyMileageRulesInput, type EngagementEvent, type MileageRuleRow, type MileageRuleConditions } from './types.js';
+import { conversionRuleGrantManuallyRevoked, ownApprovalOf } from './conversion-decision.js';
 import { listPinnedMileageRules } from './rules.js';
 import { postMileageEntry, recordEngagementEvent, enqueueMileageEvent } from './events.js';
 import { resolveReferralMileageBeneficiary, mileageGrantExpiresAt, getMileageAvailableBalance, reserveMileageGrantNotification, renderMileageGrantNotification, reverseMileageGrantsForCancellation } from './grants-beneficiaries.js';
@@ -27,6 +28,9 @@ export async function applyMileageRulesImmediately(
     ...(input.metadata ?? {}),
     ...(input.subjectKey ? { subjectKey: input.subjectKey } : {}),
   };
+  // 付与の期限は決めごとの設定だけから決める。きっかけの付属情報の expiresAt は台帳へ写さない
+  // （台帳の expiresAt はそのまま山の期限になり、読めない値だと画面の残高と交換で数が合わなくなる）。
+  const ledgerMetadata = Object.fromEntries(Object.entries(metadata).filter(([key]) => key !== 'expiresAt'));
   const event = await recordEngagementEvent(db, {
     idempotencyKey: `${input.source}:${input.eventType}:${input.sourceEventId}`,
     eventType: input.eventType,
@@ -37,6 +41,8 @@ export async function applyMileageRulesImmediately(
     metadata,
     occurredAt,
   });
+  // musubo の承認から生まれた出来事なら、積んだ時の承認のままの時だけ付ける。
+  const onlyWhile = await ownApprovalOf(db, event.id);
 
   // snapshot がある行は固定版を、無い行(NULL 互換)は従来どおり live を読む。
   // 全店共通(line_account_id IS NULL)は版を持たないので、どちらの場合も live を読む。
@@ -199,6 +205,11 @@ export async function applyMileageRulesImmediately(
         .first<{ action_count: number }>();
       if ((capRow?.action_count ?? 0) >= conditions.dailyCapActions) continue;
     }
+    // musubo の承認の分は、前の承認の時に同じ決めごと・同じ人の分をスタッフが手で取り消していたら付け直さない。
+    if (onlyWhile && await conversionRuleGrantManuallyRevoked(db, {
+      programId: rule.program_id, ruleId: rule.id, conversionEventId: onlyWhile.eventId,
+      beneficiaryUserId, beneficiaryFriendId,
+    })) continue;
 
     const idempotencyKey = conditions.uniquePerReferredFriendPerSubject && input.subjectKey
       ? `rule:${rule.id}:referrer:${beneficiaryIdentityKey}:referred:${identityKey}:subject:${input.subjectKey}`
@@ -212,6 +223,7 @@ export async function applyMileageRulesImmediately(
     // m22o: 公開版の有効期限を台帳へ残す。使い道の山へ写る既存の仕組みが拾う。
     const expiresAt = mileageGrantExpiresAt(occurredAt, rule.expires_after_days ?? null);
     const entry = await postMileageEntry(db, {
+      onlyWhile,
       programId: rule.program_id,
       beneficiaryUserId,
       beneficiaryFriendId,
@@ -227,7 +239,7 @@ export async function applyMileageRulesImmediately(
       sourceEventId: input.sourceEventId,
       idempotencyKey,
       metadata: {
-        ...metadata,
+        ...ledgerMetadata,
         ruleId: rule.id,
         eventType: input.eventType,
         baseAmount: rule.amount,

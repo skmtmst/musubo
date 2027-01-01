@@ -6,6 +6,7 @@ import { type MileageRewardRedemption, type RedemptionRow, type RewardRow, type 
 import { MileageRewardError, rewardSelect, mapReward } from './rewards-validation.js';
 import { mapRedemption, collectBeneficiaryKeysForLimit, getMileageRedemption } from './rewards-redemptions.js';
 import { completeRefundWrites } from './rewards-refunds.js';
+import { mileageDisplayAvailableBinds, mileageDisplayAvailableSql } from './wallet.js';
 
 
 export async function reserveMileageRewardRedemption(
@@ -117,44 +118,76 @@ export async function reserveMileageRewardRedemption(
     }
   }
 
-  const lots = await db.prepare(
-    `SELECT ledger_entry_id, remaining_amount FROM mileage_grant_lots
-      WHERE program_id = ? AND beneficiary_key = ? AND status = 'available'
-        AND remaining_amount > 0 AND (expires_at IS NULL OR julianday(expires_at) > julianday(?))
-      ORDER BY CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END, julianday(expires_at), julianday(available_at), ledger_entry_id`,
-  ).bind(reward.programId, beneficiaryKey, now).all<LotRow>();
-  let remaining = version.requiredMiles;
-  const allocations: Array<{ lotId: string; amount: number }> = [];
-  for (const lot of lots.results) {
-    if (remaining <= 0) break;
-    const amount = Math.min(remaining, lot.remaining_amount);
-    allocations.push({ lotId: lot.ledger_entry_id, amount });
-    remaining -= amount;
+  /*
+   * 画面に出す残高（台帳の使える合計 − 期限切れの山の残り）が足りない交換は、山が足りていても通さない。
+   * 山と台帳のどちらかが多くずれていても、交換で画面の残高が負にならないようにする（確定文でも同じ式で守る）。
+   */
+  const displayBinds = mileageDisplayAvailableBinds(friend.id, reward.programId, now);
+  const displayNow = async () => Number((await db.prepare(
+    `SELECT ${mileageDisplayAvailableSql()} AS available`,
+  ).bind(...displayBinds).first<{ available: number }>())?.available ?? 0);
+  if (await displayNow() < version.requiredMiles) {
+    throw new MileageRewardError('insufficient_miles', '交換に必要なマイルが足りません', 409);
   }
-  if (remaining > 0) {
-    // 残高はあるのに内訳が足りない主因は期限切れ。期限切れの
-    // ロットが不足分を説明できるときは「足りません」として案内し、
-    // 内訳エラー（確認できませんでした）にはしない。
-    const expiredHeld = await db.prepare(
-      `SELECT COALESCE(SUM(remaining_amount), 0) AS expired_remaining
-         FROM mileage_grant_lots
+
+  /** 内訳の山を選ぶ。期限内で使える山から期限の近い順に取る。 */
+  const pickAllocations = async (): Promise<Array<{ lotId: string; amount: number }>> => {
+    const lots = await db.prepare(
+      `SELECT ledger_entry_id, remaining_amount FROM mileage_grant_lots
         WHERE program_id = ? AND beneficiary_key = ? AND status = 'available'
-          AND remaining_amount > 0 AND expires_at IS NOT NULL AND julianday(expires_at) <= julianday(?)`,
-    ).bind(reward.programId, beneficiaryKey, now).first<{ expired_remaining: number }>();
-    if (Number(expiredHeld?.expired_remaining ?? 0) > 0) {
-      throw new MileageRewardError(
-        'insufficient_miles',
-        '期限切れのマイルは使えないため、交換に必要なマイルが足りません',
-        409,
-      );
+          AND remaining_amount > 0 AND (expires_at IS NULL OR julianday(expires_at) > julianday(?))
+        ORDER BY CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END, julianday(expires_at), julianday(available_at), ledger_entry_id`,
+    ).bind(reward.programId, beneficiaryKey, now).all<LotRow>();
+    let remaining = version.requiredMiles;
+    const picked: Array<{ lotId: string; amount: number }> = [];
+    for (const lot of lots.results) {
+      if (remaining <= 0) break;
+      const amount = Math.min(remaining, lot.remaining_amount);
+      picked.push({ lotId: lot.ledger_entry_id, amount });
+      remaining -= amount;
     }
-    throw new MileageRewardError('mileage_lots_unavailable', '交換できるマイルの内訳を確認できませんでした', 409);
-  }
+    if (remaining > 0) {
+      // 残高はあるのに内訳が足りない主因は期限切れ。期限切れの
+      // ロットが不足分を説明できるときは「足りません」として案内し、
+      // 内訳エラー（確認できませんでした）にはしない。
+      const expiredHeld = await db.prepare(
+        `SELECT COALESCE(SUM(remaining_amount), 0) AS expired_remaining
+           FROM mileage_grant_lots
+          WHERE program_id = ? AND beneficiary_key = ? AND status = 'available'
+            AND remaining_amount > 0 AND expires_at IS NOT NULL AND julianday(expires_at) <= julianday(?)`,
+      ).bind(reward.programId, beneficiaryKey, now).first<{ expired_remaining: number }>();
+      if (Number(expiredHeld?.expired_remaining ?? 0) > 0) {
+        throw new MileageRewardError(
+          'insufficient_miles',
+          '期限切れのマイルは使えないため、交換に必要なマイルが足りません',
+          409,
+        );
+      }
+      throw new MileageRewardError('mileage_lots_unavailable', '交換できるマイルの内訳を確認できませんでした', 409);
+    }
+    return picked;
+  };
+  /** 選んだ山が、いまもこの人の期限内で使える山で、選んだ量が残っていること。確定文の条件にも同じ物を入れる。 */
+  const allocationsUsableSql = `NOT EXISTS (
+      SELECT 1 FROM json_each(?) AS pick
+        LEFT JOIN mileage_grant_lots AS picked_lot ON picked_lot.ledger_entry_id = json_extract(pick.value, '$.lotId')
+       WHERE picked_lot.ledger_entry_id IS NULL
+          OR picked_lot.program_id IS NOT ? OR picked_lot.beneficiary_key IS NOT ?
+          OR picked_lot.status IS NOT 'available'
+          OR picked_lot.remaining_amount < json_extract(pick.value, '$.amount')
+          OR (picked_lot.expires_at IS NOT NULL AND julianday(picked_lot.expires_at) <= julianday(?)))`;
+  const allocationsUsableBinds = (picked: Array<{ lotId: string; amount: number }>) => [
+    JSON.stringify(picked), reward.programId, beneficiaryKey, now,
+  ];
+  const allocationsUsable = async (picked: Array<{ lotId: string; amount: number }>) => await db.prepare(
+    `SELECT 1 AS found WHERE ${allocationsUsableSql}`,
+  ).bind(...allocationsUsableBinds(picked)).first() !== null;
 
   // 特定コードの取得競合を在庫全体の枯渇と混ぜない。
   // 選んだコードを横取りされたら、別の利用可能コードを取り直す。
   // 確定文の上限判定も事前確認と同じ本人キー集合で数える。
   for (let attempt = 0; attempt < 5; attempt++) {
+    const allocations = await pickAllocations();
     if (reward.rewardKind === 'coupon') {
       const tried = [...triedCodeIds];
       code = await db.prepare(
@@ -197,7 +230,9 @@ export async function reserveMileageRewardRedemption(
                WHERE person_limit.reward_id = ?
                  AND person_limit.beneficiary_key IN (${limitPlaceholders})
                  AND person_limit.status != 'refunded'
-            ) < ?)`,
+            ) < ?)
+            AND ${mileageDisplayAvailableSql()} >= ?
+            AND ${allocationsUsableSql}`,
       ).bind(
         redemptionId, reward.lineAccountId, reward.programId, beneficiaryKey,
         friend.user_id, friend.id, reward.id, version.id,
@@ -209,6 +244,8 @@ export async function reserveMileageRewardRedemption(
         code?.id ?? null, code?.id ?? null,
         version.stockLimit, version.id, version.stockLimit,
         version.perFriendLimit, reward.id, ...sqlIdSet(limitKeys).binds, version.perFriendLimit,
+        ...displayBinds, version.requiredMiles,
+        ...allocationsUsableBinds(allocations),
       ),
       db.prepare(
         `INSERT INTO mileage_ledger
@@ -298,9 +335,11 @@ export async function reserveMileageRewardRedemption(
     const currentWallet = await db.prepare(
       `SELECT available FROM mileage_wallets WHERE program_id = ? AND beneficiary_key = ?`,
     ).bind(reward.programId, beneficiaryKey).first<{ available: number }>();
-    if (!currentWallet || currentWallet.available < version.requiredMiles) {
+    if (!currentWallet || currentWallet.available < version.requiredMiles || await displayNow() < version.requiredMiles) {
       throw new MileageRewardError('insufficient_miles', '交換に必要なマイルが足りません', 409);
     }
+    // 選んだ山が読んだ後に動いていたら、選び直す（内訳だけ書いて山が減らない形にしない）。
+    if (!(await allocationsUsable(allocations))) continue;
     throw new MileageRewardError('wallet_changed', 'マイル残高が変わりました。読み直してください', 409);
   }
   // ここへ来るのは、コード以外の理由で確定できなかったとき。
@@ -334,7 +373,7 @@ export async function reserveMileageRewardRedemption(
   const currentWallet = await db.prepare(
     `SELECT available FROM mileage_wallets WHERE program_id = ? AND beneficiary_key = ?`,
   ).bind(reward.programId, beneficiaryKey).first<{ available: number }>();
-  if (!currentWallet || currentWallet.available < version.requiredMiles) {
+  if (!currentWallet || currentWallet.available < version.requiredMiles || await displayNow() < version.requiredMiles) {
     throw new MileageRewardError('insufficient_miles', '交換に必要なマイルが足りません', 409);
   }
   throw new MileageRewardError('wallet_changed', 'マイル残高が変わりました。読み直してください', 409);

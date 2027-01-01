@@ -1,5 +1,15 @@
 // 実行時の副作用を混ぜず定義だけを置き、ハンドラは各機能の経路に保つ。
 export const chatsPaths = {
+  '/api/chats': { get: {
+    tags: ['Chats'], summary: '見られる範囲の会話一覧',
+    description: 'sort=oldestはunansweredOnly=1との組合せ専用。LINEの未返信を古い順に返す。channelを省略するかlineを指定する。nextCursorのbeforeAt・beforeIdを同じ条件で次回へ渡す。全体件数は集計しない。',
+    parameters: [
+      {name:'sort',in:'query',schema:{type:'string',enum:['unread_first','latest','oldest']}},
+      {name:'unansweredOnly',in:'query',schema:{type:'string'}},
+      ...['beforeAt','beforeId','accountId'].map(name=>({name,in:'query',schema:{type:'string'}})),
+    ],
+    responses: {'200':{description:'会話と続きのカーソル。本文の伏せ方と店舗の範囲は既存の一覧と同じ。'}},
+  } },
   /*
    * 画像と本文を1回の送信単位にする。2回に分けると画像だけが
    * 先に届く部分送信になる。片方だけの送信もこの口で受け付ける。

@@ -1,23 +1,17 @@
 <!doctype html>
-<!-- Source of /assets/og.png (1200x630). Render: node sites/musubo/design/render-images.mjs (needs Playwright). -->
+<!-- Source of /assets/og.png (1200x630). Render: node sites/musubo/design/render-images.mjs (needs Playwright).
+     LINE などは真ん中の正方形（630x630）だけを切り出すので、読ませる物は .safe の中に置く。 -->
 <html lang="ja"><head><meta charset="utf-8"><style>
+@font-face{font-family:"Shippori Mincho B1";font-weight:700;src:url(../public/assets/fonts/Bold.woff2) format("woff2")}
+@font-face{font-family:"Shippori Mincho B1";font-weight:800;src:url(../public/assets/fonts/ExtraBold.woff2) format("woff2")}
 *{margin:0;box-sizing:border-box}
-body{width:1200px;height:630px;overflow:hidden;font-family:"Noto Sans CJK JP","Hiragino Sans",sans-serif;color:#143E34;
-background:linear-gradient(150deg,#fff 0%,#E9F2EC 52%,#F9EDE0 100%);position:relative}
+body{width:1200px;height:630px;overflow:hidden;background:#F7F8F5;color:#111614;font-family:"Shippori Mincho B1",serif;position:relative}
 svg.deco{position:absolute;inset:0}
-.wrap{position:absolute;left:84px;top:78px;right:84px}
-.brand{display:flex;align-items:center;gap:16px;font:600 40px/1 Inter,"Noto Sans CJK JP",sans-serif}
-.brand img{width:60px;height:60px}
-.eyebrow{margin-top:70px;font-size:28px;font-weight:500;letter-spacing:.08em;color:#A0531A}
-h1{margin-top:22px;font-size:76px;line-height:1.35;font-weight:900;letter-spacing:.02em}
-h1 em{font-style:normal;color:#1E8A5A}
-.url{position:absolute;left:84px;bottom:60px;font:500 26px Inter,sans-serif;letter-spacing:.06em;color:#0F6B44}
+.safe{position:absolute;left:285px;top:0;width:630px;height:630px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.safe img{width:340px;height:351px;margin:-46px 0 0}
+h1{margin-top:0;font-size:80px;line-height:1.22;font-weight:800;letter-spacing:.02em;white-space:nowrap;padding-left:.5em}
+.name{margin-top:16px;font-size:32px;font-weight:700;line-height:1;letter-spacing:.08em;color:#12905C}
 </style></head><body>
-<svg class="deco" viewBox="0 0 1200 630" fill="none"><path d="M1290 520 C1080 540 1010 300 820 320 S650 610 470 640" stroke="#F3D3B8" stroke-width="96" stroke-linecap="round" opacity=".9"/><path d="M1260 -40 C1150 120 980 140 1000 300 S1180 420 1150 560" stroke="#1E8A5A" stroke-width="70" stroke-linecap="round" opacity=".55"/></svg>
-<div class="wrap">
-<div class="brand"><img src="icon.svg" alt="">musubo</div>
-<div class="eyebrow">お店とお客さまを結ぶ、LINE運用ツール</div>
-<h1>そのつながりを、<br>もっと、<em>育てよう。</em></h1>
-</div>
-<div class="url">musubo.jp</div>
+<svg class="deco" viewBox="0 0 1200 630" fill="none"><path d="M-60 430 C70 330 130 520 200 400 S90 210 210 120 S250 -20 230 -60" stroke="#16A36A" stroke-width="20" stroke-linecap="round"/><path d="M1260 210 C1150 300 1100 120 1030 240 S1130 430 1020 510 S980 650 1000 700" stroke="#111614" stroke-width="20" stroke-linecap="round"/></svg>
+<div class="safe"><img src="musubon.svg" alt=""><h1>結ぶたび、<br>また会える。</h1><div class="name">musubo</div></div>
 </body></html>

@@ -7,7 +7,7 @@ import {
   STORE_DEVICE_PERMISSION_KEY,
   computeStoreDeviceSessionExpiryMs,
 } from '@line-crm/shared'
-import { Calendar, Check, ChevronDown, Lock, LogOut, Menu, Plus, TriangleAlert, User, X } from 'lucide-react'
+import { Calendar, Check, ChevronDown, Lock, LogOut, Menu, Plus, Stamp, Ticket, TriangleAlert, User, X } from 'lucide-react'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import EntitySelect from '@/components/shared/entity-select'
@@ -22,6 +22,10 @@ import { logoutAndGoToLogin } from '@/lib/logout'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
 import {
   cancelPendingStoreDeviceServerTouch,
+  captureStoreDeviceSessionTarget,
+  finishStoreDeviceServerLogout,
+  confirmStoreDeviceLogoutAfterReconnect,
+  returnToStoreDeviceLoginIfDenied,
   notifyStoreDeviceServerTouchIfDue,
   revokeStoreDeviceServerSession,
 } from '@/lib/store-device-session-revoke'
@@ -91,8 +95,9 @@ export default function StoreDeviceShell({
   const [bfcacheBlocked, setBfcacheBlocked] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
+  const [reloginNeedsConfirmation, setReloginNeedsConfirmation] = useState(false)
   const [reloginWaitingOnline, setReloginWaitingOnline] = useState(false)
-  const awaitingReloginRef = useRef(false)
+  const awaitingReloginRef = useRef(typeof window !== 'undefined' && window.localStorage.getItem('lh_store_device_relogin_requested') === '1')
   const [sessionExpired, setSessionExpired] = useState(false)
   const sessionCutoffTriggeredRef = useRef(false)
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -117,7 +122,9 @@ export default function StoreDeviceShell({
   const effectiveLockReason: 'manual' | 'idle' =
     lockReason ?? (expiredOnOpen ? 'idle' : 'manual')
 
-  const lockScreen = useCallback((reason: 'manual' | 'idle') => {
+  useEffect(() => { if (!locked) void captureStoreDeviceSessionTarget() }, [locked])
+
+  const lockScreen = useCallback((reason: 'manual' | 'idle', revoke = true) => {
     cancelPendingStoreDeviceServerTouch()
     pendingActionRef.current = null
     setMenuOpen(false)
@@ -127,7 +134,7 @@ export default function StoreDeviceShell({
     clearStoreDeviceOperator()
     setStoreDevicePendingLogout(true)
     setStoreDeviceLockReason(reason)
-    void revokeStoreDeviceServerSession()
+    if (revoke) void revokeStoreDeviceServerSession(true)
   }, [])
 
   useLayoutEffect(() => {
@@ -145,7 +152,7 @@ export default function StoreDeviceShell({
     } else if (currentLock === null) {
       ensureStoreDeviceLastActiveAt()
     } else if (getStoreDevicePendingLogout()) {
-      void revokeStoreDeviceServerSession()
+      void revokeStoreDeviceServerSession(true)
     }
     return () => {
       delete document.documentElement.dataset.storeDevice
@@ -160,13 +167,13 @@ export default function StoreDeviceShell({
       if (!hasStoredStoreDeviceMarker()) {
         setBfcacheBlocked(true)
         if (persisted) {
-          void revokeStoreDeviceServerSession()
+          void revokeStoreDeviceServerSession(true)
         }
         return
       }
       if (getStoreDeviceLockReason() !== null) {
         if (getStoreDevicePendingLogout()) {
-          void revokeStoreDeviceServerSession()
+          void revokeStoreDeviceServerSession(true)
         }
         return
       }
@@ -197,13 +204,15 @@ export default function StoreDeviceShell({
   useEffect(() => {
     if (!locked || !pendingLogout) return
     const flushPendingLogout = async () => {
-      const revoked = await revokeStoreDeviceServerSession()
+      const result = awaitingReloginRef.current ? await confirmStoreDeviceLogoutAfterReconnect() : null
+      if (result === 'active') { setSessionExpired(false); setReloginNeedsConfirmation(true); return }
+      const revoked = result === null ? await revokeStoreDeviceServerSession(true) : result === 'done'
       if (revoked) {
         setReloginWaitingOnline(false)
         if (awaitingReloginRef.current) {
           awaitingReloginRef.current = false
           setLoggingOut(true)
-          await logoutAndGoToLogin('/login')
+          await logoutAndGoToLogin('/login', true)
         }
       }
     }
@@ -211,7 +220,8 @@ export default function StoreDeviceShell({
       void flushPendingLogout()
     }
     window.addEventListener('online', onOnline)
-    return () => window.removeEventListener('online', onOnline)
+    const retry = window.setInterval(onOnline, 45_000)
+    return () => { window.removeEventListener('online', onOnline); window.clearInterval(retry) }
   }, [locked, pendingLogout])
 
   useEffect(() => {
@@ -233,8 +243,7 @@ export default function StoreDeviceShell({
       setPickerReason(null)
       dismissAllToasts()
       setSessionExpired(true)
-      setLoggingOut(true)
-      void logoutAndGoToLogin('/login')
+      void handleLogout()
     }
 
     checkCutoff()
@@ -401,29 +410,43 @@ export default function StoreDeviceShell({
   }, [pickerOpen, verifyingId])
 
   const displayStoreName = chrome.storeName || selectedAccount?.name || '店舗端末'
+  const onPassesPage =
+    pathname === '/restaurant-test/reservations/passes'
+    || pathname.startsWith('/restaurant-test/reservations/passes/')
   const onReservationsPage =
-    pathname === '/restaurant-test/reservations' || pathname.startsWith('/restaurant-test/reservations/')
+    !onPassesPage
+    && (pathname === '/restaurant-test/reservations' || pathname.startsWith('/restaurant-test/reservations/'))
+  const onVisitStampsPage = pathname === '/visit-stamps' || pathname.startsWith('/visit-stamps/')
+  const onCouponsPage = pathname === '/coupons' || pathname.startsWith('/coupons/')
+  const mainLabel = onVisitStampsPage
+    ? '来店スタンプの内容'
+    : onCouponsPage
+      ? 'クーポンの内容'
+      : onPassesPage
+        ? '回数券の内容'
+        : '予約台帳の内容'
 
   const handleLogout = async () => {
     if (loggingOut) return
+    awaitingReloginRef.current = true
+    window.localStorage.setItem('lh_store_device_relogin_requested', '1')
+    lockScreen('manual', false)
+    const revoked = await finishStoreDeviceServerLogout(true)
+    if (!revoked) { if (returnToStoreDeviceLoginIfDenied()) return; setReloginWaitingOnline(true); return }
+    awaitingReloginRef.current = false
     setLoggingOut(true)
-    await logoutAndGoToLogin('/login')
+    await logoutAndGoToLogin('/login', true)
   }
 
   const handleUnlockRelogin = async () => {
     if (loggingOut) return
-    if (getStoreDevicePendingLogout()) {
-      awaitingReloginRef.current = true
-      const revoked = await revokeStoreDeviceServerSession()
-      if (!revoked) {
-        setReloginWaitingOnline(true)
-        return
-      }
-      setReloginWaitingOnline(false)
-      awaitingReloginRef.current = false
-    }
+    awaitingReloginRef.current = true
+    window.localStorage.setItem('lh_store_device_relogin_requested', '1')
+    if (!await finishStoreDeviceServerLogout(true)) { if (returnToStoreDeviceLoginIfDenied()) return; setReloginWaitingOnline(true); return }
+    awaitingReloginRef.current = false
+    setReloginWaitingOnline(false)
     setLoggingOut(true)
-    await logoutAndGoToLogin('/login')
+    await logoutAndGoToLogin('/login', true)
   }
 
   const handleSelectCandidate = async (candidate: OperatorCandidate) => {
@@ -516,11 +539,11 @@ export default function StoreDeviceShell({
             <p className={styles.lockDescription}>
               お客さまの予約内容と個人情報を守るため、予約台帳の表示と自動更新を止めています。入力途中の未保存データは破棄されました。続けるには再ログインしてください。
             </p>
-            {reloginWaitingOnline ? (
+            {reloginWaitingOnline || pendingLogout ? (
               <Notice
                 tone="warn"
                 role="alert"
-                message="通信が切れているため、サーバーのログイン消去を待っています。通信が戻り次第、先にログインを消去してからログイン画面へ移動します。"
+                message={reloginNeedsConfirmation ? "ログインが残っています。「再ログインして解除」を押してください。" : "ログアウトの完了を待っています。通信が戻るとログアウトを終えます。"}
               />
             ) : null}
             <div className={styles.lockActions}>
@@ -658,7 +681,7 @@ export default function StoreDeviceShell({
         </Notice>
       ) : null}
 
-      <main id="main-content" tabIndex={-1} aria-label="予約台帳の内容" className={styles.main}>
+      <main id="main-content" tabIndex={-1} aria-label={mainLabel} className={styles.main}>
         {children}
       </main>
 
@@ -702,6 +725,48 @@ export default function StoreDeviceShell({
               >
                 <Calendar size={20} aria-hidden="true" />
                 <span>予約台帳</span>
+              </button>
+              <button
+                type="button"
+                className={styles.menuItem}
+                aria-current={onVisitStampsPage ? 'page' : undefined}
+                onClick={() => {
+                  setMenuOpen(false)
+                  if (!onVisitStampsPage) {
+                    router.push('/visit-stamps')
+                  }
+                }}
+              >
+                <Stamp size={20} aria-hidden="true" />
+                <span>来店スタンプ</span>
+              </button>
+              <button
+                type="button"
+                className={styles.menuItem}
+                aria-current={onCouponsPage ? 'page' : undefined}
+                onClick={() => {
+                  setMenuOpen(false)
+                  if (!onCouponsPage) {
+                    router.push('/coupons')
+                  }
+                }}
+              >
+                <Ticket size={20} aria-hidden="true" />
+                <span>クーポン</span>
+              </button>
+              <button
+                type="button"
+                className={styles.menuItem}
+                aria-current={onPassesPage ? 'page' : undefined}
+                onClick={() => {
+                  setMenuOpen(false)
+                  if (!onPassesPage) {
+                    router.push('/restaurant-test/reservations/passes')
+                  }
+                }}
+              >
+                <Ticket size={20} aria-hidden="true" />
+                <span>回数券</span>
               </button>
             </div>
             <div className={styles.menuFoot}>

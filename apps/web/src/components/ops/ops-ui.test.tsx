@@ -1,7 +1,11 @@
 import { ApiError } from '@/lib/api'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactElement } from 'react'
 import { formatDate, formatDateTime, planStatusChip, tenantUseStatusChip, opsErrorMessage } from './ops-ui'
+
+// 今年の日付は年を省いて出す。期待値と同じ2026年に時計を置く。
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T03:00:00Z') }) })
+afterEach(() => { vi.useRealTimers() })
 
 /**
  * 監査 R153（利用状態と請求状態を別の札で出す）と R160（運営画面の日時は

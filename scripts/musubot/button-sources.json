@@ -118,7 +118,9 @@
     "components/broadcasts/broadcast-form.tsx",
     "components/broadcasts/broadcast-preview-rail.tsx",
     "components/broadcasts/broadcast-schedule-step.tsx",
-    "components/broadcasts/segment-preset-controls.tsx"
+    "components/broadcasts/segment-preset-controls.tsx",
+    "components/broadcasts/test-people.tsx",
+    "components/broadcasts/test-send-window.tsx"
   ],
   "components-chats": [
     "components/chats/friend-info-model.tsx",
@@ -175,6 +177,7 @@
     "components/layout/settings-inner-nav.tsx",
     "components/layout/sidebar-version.tsx",
     "components/layout/sidebar.tsx",
+    "components/layout/store-device-shell.tsx",
     "components/layout/suspended-sidebar.tsx"
   ],
   "components-merged-person": [
@@ -193,7 +196,8 @@
   ],
   "components-rich-menus": [
     "components/rich-menus/apply-to-tag-modal.tsx",
-    "components/rich-menus/restaurant-menu-action.tsx"
+    "components/rich-menus/restaurant-menu-action.tsx",
+    "components/rich-menus/shopping-action.tsx"
   ],
   "components-scenarios": [
     "components/scenarios/action-editor.tsx",
@@ -413,7 +417,8 @@
     "v8/affiliates/parts.tsx",
     "v8/affiliates/payment-dialogs.tsx",
     "v8/affiliates/payment.tsx",
-    "v8/affiliates/report.tsx"
+    "v8/affiliates/report.tsx",
+    "v8/affiliates/unpaid-settlements.tsx"
   ],
   "v8-ai-reply": [
     "v8/ai-reply/ai-mode-band.tsx",
@@ -512,7 +517,9 @@
   ],
   "v8-booking-passes": [
     "v8/booking-passes/create.tsx",
-    "v8/booking-passes/passes-tab.tsx"
+    "v8/booking-passes/disclosure-dialog.tsx",
+    "v8/booking-passes/passes-tab.tsx",
+    "v8/booking-passes/store-device-passes.tsx"
   ],
   "v8-booking-payments": [
     "v8/booking-payments/assignment.tsx",
@@ -698,7 +705,8 @@
     "v8/hq/settings-nav.tsx",
     "v8/hq/settings.tsx",
     "v8/hq/support-detail.tsx",
-    "v8/hq/support.tsx"
+    "v8/hq/support.tsx",
+    "v8/hq/unpaid-card.tsx"
   ],
   "v8-hq-attention": [
     "v8/hq-attention/attention.tsx"
@@ -997,6 +1005,7 @@
     "v8/restaurant/reservations/list.tsx",
     "v8/restaurant/reservations/phone.tsx",
     "v8/restaurant/reservations/reservations.tsx",
+    "v8/restaurant/reservations/store-device-detail-drawer.tsx",
     "v8/restaurant/reservations/table-conflict.tsx",
     "v8/restaurant/reservations/today.tsx",
     "v8/restaurant/seat-waitlist/cancel-dialog.tsx",
@@ -1065,8 +1074,10 @@
     "v8/settings/connections/mail-forward-steps.tsx",
     "v8/settings/connections/mail-login-steps.tsx",
     "v8/settings/connections/screen.tsx",
+    "v8/settings/connections/shopify-connect.tsx",
     "v8/settings/connections/store-choice.tsx",
     "v8/settings/connections/stripe-connect.tsx",
+    "v8/settings/connections/uber-direct-connect.tsx",
     "v8/settings/customer-look/screen.tsx",
     "v8/settings/delivery/delivery.tsx",
     "v8/settings/ec-commerce/connector.tsx",
@@ -1102,6 +1113,7 @@
     "v8/settings/staff/self-mfa.tsx",
     "v8/settings/staff/self-passkeys.tsx",
     "v8/settings/staff/staff.tsx",
+    "v8/settings/staff/test-recipient.tsx",
     "v8/settings/staff/trusted-logins.tsx"
   ],
   "v8-style-dashboard": [
@@ -1179,6 +1191,7 @@
     "v8/visit-stamps/milestone-dialogs.tsx",
     "v8/visit-stamps/milestone-summary.tsx",
     "v8/visit-stamps/qr.tsx",
+    "v8/visit-stamps/stamp-notification-card.tsx",
     "v8/visit-stamps/stamp-places.tsx",
     "v8/visit-stamps/store-group.tsx",
     "v8/visit-stamps/unsettled-notice.tsx",

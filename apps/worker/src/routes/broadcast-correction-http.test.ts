@@ -62,7 +62,7 @@ test.each(['resume','retry-failed'])('B は A の本人用送り手の %s を操
 });
 test('テスト送信も送り手を記録し、訂正の宛先には混ぜない',async()=>{
  const id=await correction();d.raw.exec(`INSERT INTO line_senders(id,account_id,name,visibility,created_by,updated_at,idempotency_key,request_json) VALUES('s','acc','予約係','all','o','2026-12-21','s','{}');INSERT INTO account_settings(line_account_id,key,value) VALUES('acc','test_recipients','["new"]');`);d.raw.prepare('UPDATE broadcasts SET sender_id=?,sender_snapshot_json=? WHERE id=?').run('s','{"name":"予約係"}',id);
- const res=await app().request(`/api/broadcasts/${id}/test-send`,req('POST'));expect(res.status).toBe(200);expect(await res.json()).toMatchObject({sent:1,failed:0});expect(d.raw.prepare("SELECT sender_id,sender_snapshot_json,line_account_id FROM messages_log WHERE delivery_type='test'").get()).toEqual({sender_id:'s',sender_snapshot_json:'{"name":"予約係"}',line_account_id:'acc'});
+ const res=await app().request(`/api/broadcasts/${id}/test-send`,req('POST',{recipientIds:['new']}));expect(res.status).toBe(200);expect(await res.json()).toMatchObject({sent:1,failed:0});expect(d.raw.prepare("SELECT sender_id,sender_snapshot_json,line_account_id FROM messages_log WHERE delivery_type='test'").get()).toEqual({sender_id:'s',sender_snapshot_json:'{"name":"予約係"}',line_account_id:'acc'});
  expect(d.raw.prepare('SELECT friend_id FROM broadcast_correction_recipients WHERE broadcast_id=?').all(id)).toEqual([{friend_id:'sent'}]);
 });
 test('固定宛先2人をまとめて展開し、全フォロワーへは拡大しない',async()=>{

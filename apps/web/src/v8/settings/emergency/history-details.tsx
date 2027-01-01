@@ -90,7 +90,7 @@ export default function HistoryDetails({ panel, onClose }: { panel: HistoryDetai
   const recentUpdates = updates.slice(0, RECENT_UPDATES_LIMIT)
   const hiddenCount = totalCount - recentUpdates.length
   const ready = state === 'ready'
-  const kpiStatusDetail = state === 'error' ? '読み込めませんでした' : state === 'loading' ? '読み込んでいます' : null
+  const kpiStatusDetail = state === 'error' ? '読み込めませんでした' : null
   const downloadCsv = () => {
     if (!ready) return
     saveCsvFile(operationHistoryCsv(entries), 'operation-history.csv')

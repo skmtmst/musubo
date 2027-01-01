@@ -28,6 +28,13 @@ export async function runSixHourlyHeavyJobs(
 ): Promise<void> {
   const jobs: ScheduledJob[] = [
     {
+      name: 'HQ template image cleanup',
+      run: async () => {
+        const { retryFailedOwnedImages } = await import('../services/hq-templates/runtime-r2.js');
+        await retryFailedOwnedImages(env.DB, env.IMAGES);
+      },
+    },
+    {
       name: 'expired trusted logins',
       run: () => purgeExpiredTrustedLogins(env.DB, new Date(event.scheduledTime)),
     },
@@ -214,6 +221,13 @@ export async function runSixHourlyHeavyJobs(
       },
     },
     {
+      name: 'ops inquiry spam report',
+      run: async () => {
+        const { reportSpamInquiries } = await import('../features/ops-inquiries/index.js');
+        await reportSpamInquiries(env, new Date(event.scheduledTime));
+      },
+    },
+    {
       // Googleビジネス: Googleから受け取った内容の保存期限（暦日30日）を守る掃除。
       // 機能スイッチでゲートしない。機能をoffにした店舗の古いコピーが残り続けるほうが
       // ポリシー違反になるため、スイッチと関係なく毎回走らせる。
@@ -232,6 +246,10 @@ export async function runSixHourlyHeavyJobs(
     },
   ];
 
+  jobs.push({ name: 'daily personal data retention', run: async () => {
+    const { runDailyRetention } = await import('../features/daily-retention/index.js');
+    await runDailyRetention(env, { now: new Date(event.scheduledTime) });
+  } });
   if (restaurantTestEnabled(env)) {
     jobs.push({
       name: 'restaurant raw mail retention',

@@ -147,6 +147,15 @@ describe('マイル残高の処理中スピナーと連動防止・二度押し�
     await waitFor(() => expect(reloadButton.getAttribute('aria-busy')).toBeNull())
   })
 
+  it('承認の業務上の断りを画面へ表示し、申請を残す', async () => {
+    state.approve.mockResolvedValue({success:false,error:'利用可能な残高を超えて減らすことはできません'});
+    state.approvals.mockResolvedValue({success:true,data:[{id:'r1',friend_id:'f1',friend_display_name:'顧客A',direction:'decrease',amount:500,reason:'補正',requested_by_staff_name:'担当1',created_at:'2026-09-20T10:00:00+09:00'}]});
+    render(<BalancesTab />);
+    fireEvent.click((await screen.findAllByRole('button',{name:'承認する'}))[0]);
+    expect(await screen.findByText('利用可能な残高を超えて減らすことはできません')).toBeTruthy();
+    expect(screen.getAllByRole('button',{name:'承認する'}).length).toBeGreaterThan(0);
+  })
+
   it('承認の通信中に店を切り替えて元の店へ戻しても通信完了まで同じ申請へ二重承認を送らない', async () => {
     const hold = deferred<{ success: boolean }>()
     state.approve.mockReturnValue(hold.promise)

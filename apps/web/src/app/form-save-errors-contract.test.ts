@@ -56,4 +56,12 @@ describe('全V8画面の保存失敗を欄へ返す見張り', () => {
     expect(auditFormSaveErrors(action)).toEqual([])
     expect(auditFormSaveErrors(action.replace('<Button onClick={reconnect}>', '<input /><Button onClick={reconnect}>'))).toHaveLength(1)
   })
+  it('入力欄のない振込データの作成は通知で扱い、入力欄があれば保存欄エラーを要求する', () => {
+    const action = `function Unpaid() {
+      async function prepare() { try { await api.affiliates.createPayoutBatch(input, key) } catch(e) { setError('確かめられません') } }
+      return <Button onClick={prepare}>CSVを作る</Button>
+    }`
+    expect(auditFormSaveErrors(action)).toEqual([])
+    expect(auditFormSaveErrors(action.replace('<Button onClick={prepare}>', '<input /><Button onClick={prepare}>'))).toHaveLength(1)
+  })
 })

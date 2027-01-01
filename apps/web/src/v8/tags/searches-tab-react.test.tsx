@@ -275,3 +275,11 @@ describe('失敗時の日本語と一覧の保持', () => {
     expect(net.list).toHaveBeenCalledTimes(2)
   })
 })
+
+it('更新者の内部番号を一覧と詳細に出さない', async () => {
+  render(<SearchesTab accountId="acc" canEdit />)
+  await screen.findByText('VIPかつ未契約')
+  expect(document.body.textContent).not.toContain('staff-1')
+  fireEvent.click(screen.getByText('VIPかつ未契約'))
+  expect(document.body.textContent).not.toContain('staff-1')
+})

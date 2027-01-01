@@ -141,7 +141,6 @@
         "/restaurant-test/line-followup",
         "/nen-campaigns/columns/new",
         "/scenarios/new?id=scenario-0",
-        "/sources",
         "/auto-replies/publish",
         "/booking/sales",
         "/coupons/edit",
@@ -164,7 +163,8 @@
         "/updates",
         "/webhooks/ai-log",
         "/settings/ai-connect",
-        "/hq/visit-stamps"
+        "/hq/visit-stamps",
+        "/restaurant-test/reservations/passes"
       ],
       [
         "/booking/bookings?range=all",
@@ -238,7 +238,9 @@
         "/users",
         "/webhooks/edit",
         "/ai-input",
-        "/hq/visit-stamps/edit"
+        "/hq/visit-stamps/edit",
+        "/settings/billing",
+        "/ops/notify-confirm"
       ],
       [
         "/auto-replies/edit",
@@ -319,7 +321,7 @@
     "seconds": [
       809.577796459198,
       776.9577894210815,
-      775.7671084403992,
+      780.2366845607758,
       786.489251613617
     ],
     "routeSeconds": {
@@ -516,7 +518,6 @@
       "/visit-stamps?tab=history": 8.939886808395386,
       "/hq/templates?kind=rich_video": 8.393043041229248,
       "/friends/detail?tab=info": 8.305907964706421,
-      "/sources": 1.5649690628051758,
       "/hq/templates?type=auto_reply": 8.099449157714844,
       "/accounts/new/handover": 6.4509828090667725,
       "/affiliate-offers": 8.025126218795776,
@@ -606,7 +607,8 @@
       "/agency": 6,
       "/agency/referrals": 6,
       "/agency/login": 5,
-      "/agency/invite#invite=visual-qa-invite": 5
+      "/agency/invite#invite=visual-qa-invite": 5,
+      "/ops/notify-confirm": 4.469576120376587
     }
   },
   "comparison": {

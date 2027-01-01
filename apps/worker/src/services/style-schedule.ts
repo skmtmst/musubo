@@ -51,13 +51,13 @@ export async function styleSchedule(
       )
       .bind(account, staffId ?? null, staffId ?? null)
       .all<{ id: string; name: string }>(),
-    styleRows(db, account, style, access.kinds),
+    styleRows(db, account, style, access.kinds, { from, to }),
     style === 'restaurant'
       ? db
           .prepare(
-            'SELECT l.reservation_id,l.table_id FROM rt_reservation_table_links l JOIN rt_reservations r ON r.id=l.reservation_id JOIN rt_stores s ON s.id=r.store_id JOIN rt_tables t ON t.id=l.table_id AND t.store_id=r.store_id WHERE s.line_account_id=? ORDER BY l.reservation_id,l.table_id',
+            'SELECT l.reservation_id,l.table_id FROM rt_reservation_table_links l JOIN rt_reservations r ON r.id=l.reservation_id JOIN rt_stores s ON s.id=r.store_id JOIN rt_tables t ON t.id=l.table_id AND t.store_id=r.store_id WHERE s.line_account_id=? AND r.starts_at<? AND r.ends_at>=? ORDER BY l.reservation_id,l.table_id',
           )
-          .bind(account)
+          .bind(account, civilDate(instant(to) + 2 * 86_400_000, 'UTC'), civilDate(instant(from) - 86_400_000, 'UTC'))
           .all<{ reservation_id: string; table_id: string }>()
       : null,
     style === 'restaurant'
@@ -183,7 +183,7 @@ export async function styleSchedule(
         });
     }
   }
-  if (style === 'salon' || style === 'consult' || style === 'lesson') {
+  if (style === 'salon' || style === 'consult' || style === 'lesson' || style === 'hotel') {
     const exceptions = (
       await db
         .prepare(
@@ -216,7 +216,7 @@ export async function styleSchedule(
       })),
     );
   }
-  if (style === 'salon' || style === 'consult') {
+  if (style === 'salon' || style === 'consult' || style === 'hotel') {
     const hoursSource = await accountOpeningHours(db, account);
     const googleWeek = openingWeek(hoursSource);
     const configured = await db

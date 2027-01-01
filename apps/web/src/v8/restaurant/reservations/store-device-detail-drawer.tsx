@@ -20,6 +20,7 @@ import { resolveRowAllergyNotice } from '@/components/shared/reservation-allergy
 import StatusBadge from '@/components/shared/status-badge'
 import TouchChoiceButton from '@/components/shared/touch-choice-button'
 import { formatDate, formatNumber } from '@/lib/format'
+import { jstDate } from '@/lib/jst-datetime'
 import {
   compareRestaurantTables,
   restaurantTestApi,
@@ -880,7 +881,7 @@ export default function StoreDeviceDetailDrawer({
                       setPickingTable((prev) => !prev)
                     }}
                   >
-                    {pickingTable ? '閉じる' : '卓を変える'}
+                    {pickingTable ? '閉じる' : '卓を変更する'}
                   </Button>
                 ) : null}
               </dd>
@@ -941,6 +942,29 @@ export default function StoreDeviceDetailDrawer({
               <dt>これまでの来店</dt>
               <dd>
                 <span>{formatHistoryValue(history)}</span>
+              </dd>
+            </div>
+            <div className={styles.detailRow}>
+              <dt>回数券</dt>
+              <dd>
+                {reservation.line_uid ? (
+                  <>
+                    <span aria-hidden="true" />
+                    <Button
+                      variant="secondary"
+                      href={`/restaurant-test/reservations/passes?${new URLSearchParams({
+                        storeId,
+                        reservationId: reservation.id,
+                        date: jstDate(new Date(reservation.starts_at)),
+                        ...(reservation.customer_name?.trim() ? { q: reservation.customer_name.trim() } : {}),
+                      }).toString()}`}
+                    >
+                      回数券を確認・使う
+                    </Button>
+                  </>
+                ) : (
+                  <span>LINE未連携のため対象外</span>
+                )}
               </dd>
             </div>
             <div className={styles.detailRow}>

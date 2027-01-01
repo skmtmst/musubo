@@ -130,9 +130,17 @@ export async function getSupportTicket(db: D1Database, id: string): Promise<Supp
   return db.prepare(`${TICKET_SELECT} WHERE r.id = ?`).bind(id).first<SupportTicketRow>();
 }
 
-export async function countSupportTicketsByStage(db: D1Database): Promise<Record<SupportStage | 'all', number>> {
+/** 数える相手。契約者のお問い合わせか、契約前の方のお問い合わせ（迷惑の疑いは別に数える）。 */
+export type SupportCountSource = 'tenant' | 'lead' | 'spam';
+const COUNT_TABLE: Record<SupportCountSource, string> = {
+  tenant: 'hq_support_requests',
+  lead: '(SELECT * FROM ops_inquiries WHERE spam_reason IS NULL)',
+  spam: '(SELECT * FROM ops_inquiries WHERE spam_reason IS NOT NULL)',
+};
+
+export async function countSupportTicketsByStage(db: D1Database, source: SupportCountSource = 'tenant'): Promise<Record<SupportStage | 'all', number>> {
   const { results } = await db
-    .prepare(`SELECT stage, COUNT(*) AS n FROM hq_support_requests GROUP BY stage`)
+    .prepare(`SELECT stage, COUNT(*) AS n FROM ${COUNT_TABLE[source]} GROUP BY stage`)
     .all<{ stage: SupportStage; n: number }>();
   const out: Record<SupportStage | 'all', number> = { all: 0, new: 0, in_progress: 0, waiting: 0, resolved: 0, closed: 0 };
   for (const row of results ?? []) { out[row.stage] = row.n; out.all += row.n; }
@@ -143,6 +151,7 @@ export async function countSupportTicketsByStage(db: D1Database): Promise<Record
 export async function supportTicketKpis(
   db: D1Database,
   input: { monthStart: string; prevMonthStart: string },
+  source: SupportCountSource = 'tenant',
 ): Promise<{
   untouched: number;
   untouchedFromLine: number;
@@ -155,7 +164,7 @@ export async function supportTicketKpis(
 }> {
   const untouched = await db
     .prepare(`SELECT COUNT(*) AS n, SUM(CASE WHEN channel = 'line' THEN 1 ELSE 0 END) AS line_n
-                FROM hq_support_requests WHERE stage = 'new'`)
+                FROM ${COUNT_TABLE[source]} WHERE stage = 'new'`)
     .first<{ n: number; line_n: number | null }>();
   const period = async (from: string, to: string | null) => {
     const upper = to ? 'AND created_at < ?' : '';
@@ -168,7 +177,7 @@ export async function supportTicketKpis(
                            THEN (julianday(resolved_at) - julianday(created_at)) * 1440 END) AS resolution,
                   COUNT(*) AS n,
                   SUM(CASE WHEN stage IN ('resolved', 'closed') THEN 1 ELSE 0 END) AS done
-                FROM hq_support_requests WHERE created_at >= ? ${upper}`)
+                FROM ${COUNT_TABLE[source]} WHERE created_at >= ? ${upper}`)
       .bind(...binds)
       .first<{ first_reply: number | null; resolution: number | null; n: number; done: number | null }>();
     return {
@@ -247,7 +256,7 @@ export async function addSupportReply(
   return (await db.prepare('SELECT * FROM hq_support_messages WHERE id = ?').bind(id).first<SupportMessage>())!;
 }
 
-/** 統括側からの続き（★36-3-A）。待ち・解決済み・クローズは対応中へ戻す。 */
+/** 統括側からの続き（★36-3-A）。どの状態からでも未対応へ戻し、左のメニューの件数に出す。 */
 export async function addSupportTenantMessage(
   db: D1Database,
   input: { requestId: string; staffId: string | null; staffName: string; body: string; attachmentKeys: string[] },
@@ -261,7 +270,7 @@ export async function addSupportTenantMessage(
       .bind(id, input.requestId, input.staffId, input.staffName, input.body, JSON.stringify(input.attachmentKeys), now),
     db.prepare(`UPDATE hq_support_requests
                    SET last_message_at = ?,
-                       stage = CASE WHEN stage IN ('waiting', 'resolved', 'closed') THEN 'in_progress' ELSE stage END,
+                       stage = 'new',
                        status = 'open', resolved_at = NULL, closed_at = NULL, updated_at = ?
                  WHERE id = ?`)
       .bind(now, now, input.requestId),

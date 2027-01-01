@@ -2,7 +2,7 @@ import { serializeFriend } from './friend-display.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
 import { type Context, type MiddlewareHandler } from 'hono';
-import { getFriendById, jstNow, validateSearchConditions } from '@line-crm/db';
+import { isDeletedCustomerId, getFriendById, jstNow, validateSearchConditions } from '@line-crm/db';
 import type { Friend as DbFriend, Tag as DbTag, SavedSearch, SavedSearchAccess, FriendFormSubmission } from '@line-crm/db';
 import { fail } from '../lib/fail.js';
 
@@ -25,6 +25,7 @@ export async function adminAccountScope(c: Context<Env>, alias = '') {
 }
 
 export const requireVisibleFriend: MiddlewareHandler<Env> = async (c, next) => {
+  if(isDeletedCustomerId(c.req.param('id') ?? '')) return fail(c,404,'FRIEND_NOT_FOUND');
   const friend = await getFriendById(c.env.DB, c.req.param('id') ?? '');
   const accountId = friend
     ? ((friend as unknown as Record<string, unknown>).line_account_id as string | null) ?? null

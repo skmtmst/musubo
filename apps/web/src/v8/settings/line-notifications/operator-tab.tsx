@@ -37,6 +37,7 @@ import { csvFileName } from '@/lib/csv-file-name'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import { formatNumber } from '@/lib/format'
+import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 
 /*
  * ★V8 LINE通知 運用者へのお知らせ（板 ）。
@@ -84,6 +85,8 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
 }) {
   // 上の帯の最後はタブ名ではなく画面名「LINE通知」。題は左メニューの名前に任せる。
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
+  // スマホの幅では名前の欄が隠れるので、［自分にテスト］は「…」の中へ入れる。
+  const narrow = useNarrowViewport(480)
   const manageLockReason = usePermissionLockReason(canManage, 'manager')
   const canChange = canManage && !manageLockReason
   const [rules, setRules] = useState<OperatorNotificationRule[]>([])
@@ -229,11 +232,9 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
     ? '権限がありません'
     : state === 'error'
       ? '読み込めませんでした'
-      : kpiLoading
-        ? '読み込んでいます'
-        : !lineAccountId
-          ? '—'
-          : null
+      : !lineAccountId
+        ? '—'
+        : null
 
   return <>
     <KpiBand presentation="band" data-design="KPIs">
@@ -262,7 +263,7 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
         : state === 'forbidden' ? <ListState kind="forbidden" onRetry={() => load({ userInitiated: true })} />
         : rules.length === 0 ? <ListState kind="empty" title="運用者へのお知らせがまだありません" action={<Button {...(canChange ? { href: "/line-notifications/operator/new" } : { disabled: true })} variant="primary" lockedReason={manageLockReason}>運用者へのお知らせを作る</Button>} />
         : visible.length === 0 ? <ListState kind="empty" emptyPreset="filtered" title="条件に合うお知らせはありません" description="検索語を変えてください。" action={<Button variant="secondary" onClick={() => setQuery('')}>検索を消す</Button>} />
-        : <DataTable label="運用者へのお知らせ" grid={{ columns: 'minmax(0, 1fr) minmax(0, 1.3fr) minmax(96px, .6fr) 64px 40px 100px var(--tpl-ml-col-ops-wide)', compactColumns: 'minmax(0, 1fr) minmax(0, 1.3fr) minmax(96px, .6fr) 40px 100px var(--tpl-ml-col-ops-wide)', padding: 'var(--tpl-rest3-run-row-pad)', headPadding: 'var(--tpl-rest3-op-head-pad)' }}>
+        : <DataTable label="運用者へのお知らせ" grid={{ columns: `${narrow ? 'minmax(244px, 1fr)' : 'minmax(0, 1fr)'} minmax(0, 1.3fr) minmax(96px, .6fr) 64px 40px 100px ${narrow ? '48px' : 'var(--tpl-ml-col-ops-wide)'}`, compactColumns: `${narrow ? 'minmax(244px, 1fr)' : 'minmax(0, 1fr)'} minmax(0, 1.3fr) minmax(96px, .6fr) 40px 100px ${narrow ? '48px' : 'var(--tpl-ml-col-ops-wide)'}`, padding: 'var(--tpl-rest3-run-row-pad)', headPadding: 'var(--tpl-rest3-op-head-pad)' }}>
           <thead>
             <TableHeadRow>
               <Th>お知らせ</Th>
@@ -293,14 +294,14 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
                 <Td><StatusBadge tone={published ? 'success' : 'neutral'}>{published ? '出している' : '停止中'}</StatusBadge></Td>
                 <Td className={styles.opActions}>
                   <>
-                    <Button variant="secondary" busy={busy?.kind === 'test' && busy.id === rule.id} busyLabel="送信中…" widthReserve="idle" onClick={() => testSend(rule)} disabled={busy !== null || !canChange} lockedReason={manageLockReason}>自分にテスト</Button>
+                    {narrow ? null : <Button variant="secondary" busy={busy?.kind === 'test' && busy.id === rule.id} busyLabel="送信中…" widthReserve="idle" onClick={() => testSend(rule)} disabled={busy !== null || !canChange} lockedReason={manageLockReason}>自分にテスト</Button>}
                     <RowMenu
                       label={`${rule.name}の操作`}
                       open={openMenuId === rule.id}
                       onOpenChange={(next) => setOpenMenuId(next ? rule.id : null)}
-                      items={rule.status === 'draft'
+                      items={[...(narrow ? [{ id: 'test', label: '自分にテスト', icon: <Send size={16} aria-hidden="true" />, lockedReason: manageLockReason, disabled: !canChange || busy !== null, onSelect: () => { setOpenMenuId(null); void testSend(rule) } }] : []), ...(rule.status === 'draft'
                         ? [{ id: 'publish', label: '公開', lockedReason: manageLockReason, disabled: !canChange || busy !== null || rule.recipientCount === 0, disabledReason: rule.recipientCount === 0 ? '受け取る人を決めてください' : undefined, onSelect: () => { setOpenMenuId(null); void run(rule, 'publish', () => api.lineNotifications.operatorRules.publish(rule.id, lineAccountId), `「${rule.name}」を公開しました。`, '公開できませんでした。') } }]
-                        : [{ id: 'stop', label: '止める', lockedReason: manageLockReason, disabled: !canChange || busy !== null, onSelect: () => { setOpenMenuId(null); void run(rule, 'stop', () => api.lineNotifications.operatorRules.stop(rule.id, lineAccountId), `「${rule.name}」を止めました。`, '停止できませんでした。') } }]}
+                        : [{ id: 'stop', label: '止める', lockedReason: manageLockReason, disabled: !canChange || busy !== null, onSelect: () => { setOpenMenuId(null); void run(rule, 'stop', () => api.lineNotifications.operatorRules.stop(rule.id, lineAccountId), `「${rule.name}」を止めました。`, '停止できませんでした。') } }])]}
                     />
                   </>
                 </Td>

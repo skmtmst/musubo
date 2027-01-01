@@ -8,7 +8,7 @@ import {
   storeEmailFilter,
   emailStatuses,
 } from '../services/account-email-filter.js';
-import { DAILY_LIMIT_TEXT, fetchStoreFile, type FileFailure, REPLY_COLUMNS, replyState, sendStoreReply, visibleMessage, type ReplyRow } from '../features/store-mail/index.js';
+import { DAILY_LIMIT_TEXT, fetchStoreFile, plainNumbers, type FileFailure, REPLY_COLUMNS, replyState, sendStoreReply, visibleMessage, type ReplyRow } from '../features/store-mail/index.js';
 import { denyReadOnly } from '../middleware/role-guard.js';
 import { bumpAuthThrottle } from '@line-crm/db';
 import type { AccountEmailAttachment } from '@line-crm/shared';
@@ -27,17 +27,21 @@ export const denyImpersonation: MiddlewareHandler<Env> = async (c, next) =>
   c.get('impersonation') ? c.json({ success: false, error: '代理ログイン中は、お店のメールの設定と返信はできません' }, 403) : next();
 accountEmailInbox.get('/inbox', async (c) => {
   const q = c.req.query();
+  const oldestFirst = q.sort === 'oldest';
+  if (oldestFirst && Boolean(q.afterAt) !== Boolean(q.afterId)) return fail(c,400,'ページの指定を確認してください');
   const latestFirst = q.sort === 'latest';
-  const order = latestFirst ? 't.last_message_at DESC,t.id DESC' : 'isUnread DESC,t.last_message_at DESC,t.id DESC';
+  const order = oldestFirst ? 't.last_message_at ASC,t.id ASC' : latestFirst ? 't.last_message_at DESC,t.id DESC' : 'isUnread DESC,t.last_message_at DESC,t.id DESC';
   const { limit, offset } = parseOffsetPaging(q, { defaultLimit: 100, maxLimit: 200 });
   const filter = storeEmailFilter({
     statuses: emailStatuses(q.status),
-    needsReply: q.quickFilter === 'reply',
+    needsReply: oldestFirst || q.quickFilter === 'reply',
     matchUnassigned: !q.assignee || ['all', 'unassigned'].includes(q.assignee),
     query: q.q,
     unreadOnly: ['1', 'true'].includes(q.unreadOnly),
     overdue: q.quickFilter === 'overdue',
   });
+  const cursorSql = oldestFirst && q.afterAt && q.afterId ? ' AND (t.last_message_at,t.id) > (?,?)' : '';
+  const cursorBinds = cursorSql ? [q.afterAt,q.afterId] : [];
   const binds = [c.get('staff').id, c.req.param('accountId')!, ...filter.binds];
   const [rows, counts] = await c.env.DB.batch<Record<string, string | number | null>>([
     c.env.DB.prepare(
@@ -46,8 +50,8 @@ accountEmailInbox.get('/inbox', async (c) => {
       t.subject,t.status,t.revision,NULL AS assignedStaffId,NULL AS assignedStaffName,
       t.last_message_at AS lastMessageAt,${lastIncomingAt} AS lastIncomingAt,NULL AS lastOutgoingAt,${REPLY_COLUMNS},
       ${unread} AS isUnread, (SELECT substr(body_text,1,300) FROM account_email_messages WHERE id=${newest}) AS preview
-      ${filter.sql} ORDER BY ${order} LIMIT ? OFFSET ?`,
-    ).bind(...binds, limit, offset),
+      ${filter.sql}${cursorSql} ORDER BY ${order} LIMIT ? OFFSET ?`,
+    ).bind(...binds, ...cursorBinds, oldestFirst ? limit+1 : limit, oldestFirst ? 0 : offset),
     c.env.DB.prepare(
       `SELECT COUNT(*) AS total,COUNT(CASE WHEN ${unread} THEN 1 END) AS unread,
       MIN(${lastIncomingAt}) AS oldest ${filter.sql}`,
@@ -58,8 +62,9 @@ accountEmailInbox.get('/inbox', async (c) => {
     success: true,
     data: buildCursorListResponse({
       offset,
-      nextOffset: offset + limit < Number(count.total) ? offset + limit : null,
-      items: rows.results.map(({ mailbox, account_name, customer_email, sender_email, login, failed_at, ...row }) => ({ ...row, isUnread: !!row.isUnread,
+      nextOffset: !oldestFirst && offset + limit < Number(count.total) ? offset + limit : null,
+      ...(oldestFirst?{nextCursor:rows.results.length>limit?{afterAt:String(rows.results[limit-1].lastMessageAt),afterId:String(rows.results[limit-1].threadId)}:null}:{}),
+      items: rows.results.slice(0,limit).map(({ mailbox, account_name, customer_email, sender_email, login, failed_at, ...row }) => ({ ...row, preview: typeof row.preview === 'string' ? plainNumbers(row.preview) : row.preview, isUnread: !!row.isUnread,
         canReply: replyState({ mailbox, account_name, customer_email, sender_email, login, failed_at } as ReplyRow).canReply })),
       summary: {
         total: count.total,
@@ -71,7 +76,7 @@ accountEmailInbox.get('/inbox', async (c) => {
           : null,
       },
       paging: { limit },
-      sort: [...(latestFirst ? [] : [{ field: 'isUnread', direction: 'desc' as const }]), { field: 'lastMessageAt', direction: 'desc' as const }, { field: 'threadId', direction: 'desc' as const }],
+      sort: [...(latestFirst || oldestFirst ? [] : [{ field: 'isUnread', direction: 'desc' as const }]), { field: 'lastMessageAt', direction: oldestFirst ? 'asc' as const : 'desc' as const }, { field: 'threadId', direction: oldestFirst ? 'asc' as const : 'desc' as const }],
     }),
   });
 });
@@ -129,6 +134,8 @@ accountEmailInbox.get('/threads/:id', async (c) => {
   if (!q.after) page.reverse();
   const messages = page.map((m) => ({
     ...m,
+    // 直す前に受け取ったメールにも、番号の文字（&#44; など）が残っている。
+    body_text: m.direction === 'incoming' && typeof m.body_text === 'string' ? plainNumbers(m.body_text) : m.body_text,
     attachments: files.results.filter((f) => f.message_id === m.id).map((f): AccountEmailAttachment => ({
       id: String(f.id), filename: String(f.filename), contentType: String(f.contentType), size: Number(f.size), kept: !!f.kept,
       // 転送の店は、取り寄せる先が無い。

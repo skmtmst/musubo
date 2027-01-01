@@ -10,6 +10,9 @@
   color: var(--color-ink); background: var(--color-board-tint);
 }
 :global(:root) .frame[data-standalone] { width: 100%; margin: 0; min-height: 100%; }
+/* 過去の飲食店予約の案内帯が先に出る板は、負の上余白で帯へ重ならず、帯の下余白（12）で題と離す。 */
+:global(:root) :global([data-past-restaurant-notice]) + .frame:not([data-standalone]) { margin-top: 0; }
+:global(:root) :global([data-past-restaurant-notice]) + .frame:not([data-standalone]) > .heading { padding-top: 0; }
 /* 比較・分析は見出しから下端まで同じ地にする。 */
 :global(:root) .frame[data-template-layout='store-comparison'] { background: var(--color-canvas); }
 :global(:root) .frame:is([data-template-layout='event-list'], [data-template-layout='event-roster'], [data-template-layout='distribution']) {
@@ -61,6 +64,8 @@
 /* 境目は帯が持つ。包みは同じ線を重ねない。 */
 :global(:root) .stats { border: 0; flex-shrink: 0; }
 :global(:root) .notice { padding: 0 var(--polish-space-section) var(--polish-space-card); }
+/* タブの下線の直後に知らせが来る時は、線と接しないよう上も空ける。 */
+:global(:root) .frame > :is(.tabs, :has([role='tablist'])):not(.heading) + .notice { padding-top: var(--space-12); }
 :global(:root) .section { padding: var(--tpl-section-pad); min-width: 0; display: flex; flex-direction: column; gap: var(--tpl-section-gap); border-bottom: 1px solid var(--color-hairline); }
 :global(:root) .split { display: flex; flex: 1; min-width: 0; }
 :global(:root) .main { min-width: 0; flex: 1; }
@@ -91,8 +96,11 @@
 :global(:root) :is(.frame, .dashboardContent) > [data-kpi-strip] { margin-inline: var(--tpl-list-inset); margin-bottom: 0; }
 :global(:root) .frame > :is(:global([data-design-part='notice']), :global([role='status']):has(> :global([data-design-part='notice']))) { margin-inline: var(--tpl-list-inset); }
 :global(:root) .listBody:not([data-table-inset]) .content > [data-kpi-strip] { margin-inline: var(--tpl-list-inset); }
-:global(:root) .listBody:not([data-table-inset]):not([data-dialog-layout]) > .content > :is(:global([data-list-state='error']):not([class*='compactError']), :global([data-target-missing]):not([data-density='compact']), :global([data-design-part='notice'])),
-:global(:root) .listBody:not([data-table-inset]):not([data-dialog-layout]) > .split > .main > .content > :is(:global([data-list-state='error']):not([class*='compactError']), :global([data-target-missing]):not([data-density='compact']), :global([data-design-part='notice'])) { margin-inline: var(--tpl-list-inset); }
+:global(:root) .listBody:not([data-dialog-layout]) > :is(:global([data-design-part='notice']), :global([data-read-only-notice])),
+:global(:root) .listBody:not([data-table-inset]):not([data-dialog-layout]) > .content > :is(:global([data-list-state='error']):not([class*='compactError']), :global([data-list-state='forbidden']), :global([data-target-missing]):not([data-density='compact']), :global([data-design-part='notice'])),
+:global(:root) .listBody:not([data-table-inset]):not([data-dialog-layout]) > .split > .main > .content > :is(:global([data-list-state='error']):not([class*='compactError']), :global([data-list-state='forbidden']), :global([data-target-missing]):not([data-density='compact']), :global([data-design-part='notice'])) { margin-inline: var(--tpl-list-inset); }
+:global(:root) .loadBody { padding-inline: var(--tpl-list-inset); min-width: 0; }
+:global(:root) .loadBody:has(> [data-template-region='loading'] [data-detail-skeleton]) { padding-inline: 0; }
 :global(:root) .content { min-width: 0; }
 :global(:root) .listCards { display: grid; grid-template-columns: repeat(var(--tpl-list-card-columns), minmax(0, 1fr)); gap: var(--polish-space-card); padding-inline: var(--tpl-list-inset); align-items: start; }
 :global(:root) .listCards[data-card-inset='parent'] { padding-inline: 0; }
@@ -585,7 +593,10 @@
 :global(:root) .listBody .content[data-content-inset] { padding-inline: 0; }
 :global(:root) .listBody .toolbar { margin-inline: var(--tpl-list-inset); padding-inline: 0; }
 /* 画面が道具の段を本文の直下に置いたとき（中身と一緒に読み込む一覧）も、型の道具の段と同じ余白にする。本文は表のために左右 0。 */
-:global(:root) .listBody .content > :global([data-shared-part='list-toolbar']) { box-sizing: border-box; padding: var(--tpl-toolbar-pad-block) var(--tpl-list-inset); }
+:global(:root) .listBody[data-dialog-layout] .content > :global([data-shared-part='list-toolbar']) { box-sizing: border-box; padding: var(--tpl-toolbar-pad-block) var(--tpl-list-inset); }
+:global(:root) .listBody[data-table-inset]:not([data-dialog-layout]) .content > :global([data-shared-part='list-toolbar']) { box-sizing: border-box; width: auto; margin-inline: 0; padding: var(--tpl-toolbar-pad-block) 0; }
+:global(:root) .listBody:not([data-table-inset]):not([data-dialog-layout]) .content > :global([data-shared-part='list-toolbar']) { box-sizing: border-box; width: auto; margin-inline: var(--tpl-list-inset); padding: var(--tpl-toolbar-pad-block) 0; }
+:global(:root) .listBody:not([data-table-inset]):not([data-dialog-layout]) .content > :global(div:not([data-template-region])):not(.listSection):not(.listCards) > :global([data-shared-part='list-toolbar']:only-child) { box-sizing: border-box; width: auto; margin-inline: var(--tpl-list-inset); padding-inline: 0; }
 /* 数の帯の直後で型の道具領域が説明の受け口だけのときも、本文先頭の道具段の上余白を共通の間隔にそろえる。 */
 :global(:root) .stats:has([data-kpi-strip]) + .split > .main > .toolbar[data-explanation-only]:has(> .explanation > [hidden]) + .content > :global([data-shared-part='list-toolbar']):first-child,
 :global(:root) .stats:has([data-kpi-strip]) + .split > .main > .toolbar[data-explanation-only]:has(> .explanation > [hidden]) + .content > :first-child > :global([data-shared-part='list-toolbar']:not([data-toolbar-layout='slots-row'])):first-child,
@@ -600,9 +611,17 @@
 :global(:root) .listBody .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-16); }
 :global(:root) [data-list-skeleton] .pagination > :only-child { flex: 1; min-width: 0; }
 
-/* 旧画面が表の外に足していた枠も、共通の型で平らにする。同じ包みに置かれた知らせや失敗の1枚は左右の内側余白を保つ。 */
-:global(:root) [data-list-skeleton] .content :global(div:not([data-template-region]):has(> [data-shared-part='list-table'])) { margin: 0; padding-inline: 0; border: 0; border-radius: var(--radius-flat); box-shadow: none; }
-:global(:root) [data-list-skeleton] .listBody:not([data-table-inset]):not([data-dialog-layout]) .content :global(div:not([data-template-region]):has(> [data-shared-part='list-table'])) > :is(:global([data-design-part='notice']), :global([data-list-state='error']):not([class*='compactError']), :global([data-target-missing]):not([data-density='compact'])) { margin-inline: var(--tpl-list-inset); }
+/* 旧画面が表の外に足していた枠も、共通の型で平らにする。同じ包みに置かれた道具の段・知らせ・失敗の1枚は左右の内側余白を保つ。 */
+:global(:root) [data-list-skeleton] .content :global(div:not([data-template-region]):has(> [data-shared-part='list-table'])),
+:global(:root) [data-list-skeleton] .content :global(div:not([data-template-region])):not(.listSection):not(.listCards):has(> :global([data-list-state])):has(> :global([data-shared-part='list-toolbar'])),
+:global(:root) [data-list-skeleton] .content :global(div:not([data-template-region])):not(.listSection):not(.listCards):has(> :global([data-list-state])):has(> :global(div:not([data-template-region]) > [data-shared-part='list-toolbar']:only-child)) { margin: 0; padding-inline: 0; border: 0; border-radius: var(--radius-flat); box-shadow: none; }
+:global(:root) [data-list-skeleton] .listBody:not([data-table-inset]):not([data-dialog-layout]) .content :global(div:not([data-template-region]):has(> [data-shared-part='list-table'])) > :is(:global([data-design-part='notice']), :global([data-list-state='error']):not([class*='compactError']), :global([data-list-state='forbidden']), :global([data-target-missing]):not([data-density='compact'])),
+:global(:root) [data-list-skeleton] .listBody:not([data-table-inset]):not([data-dialog-layout]) .content :global(div:not([data-template-region])):not(.listSection):not(.listCards):has(> :global([data-list-state])):has(> :global([data-shared-part='list-toolbar'])) > :is(:global([data-design-part='notice']), :global([data-list-state='error']):not([class*='compactError']), :global([data-list-state='forbidden']), :global([data-target-missing]):not([data-density='compact'])),
+:global(:root) [data-list-skeleton] .listBody:not([data-table-inset]):not([data-dialog-layout]) .content :global(div:not([data-template-region])):not(.listSection):not(.listCards):has(> :global([data-list-state])):has(> :global(div:not([data-template-region]) > [data-shared-part='list-toolbar']:only-child)) > :is(:global([data-design-part='notice']), :global([data-list-state='error']):not([class*='compactError']), :global([data-list-state='forbidden']), :global([data-target-missing]):not([data-density='compact'])) { margin-inline: var(--tpl-list-inset); }
+:global(:root) [data-list-skeleton] .listBody:not([data-table-inset]):not([data-dialog-layout]) .content :global(div:not([data-template-region]):has(> [data-shared-part='list-table'])) > :global([data-shared-part='list-toolbar']),
+:global(:root) [data-list-skeleton] .listBody:not([data-table-inset]):not([data-dialog-layout]) .content :global(div:not([data-template-region]):has(> [data-shared-part='list-table']) > div:not([data-template-region]) > [data-shared-part='list-toolbar']:only-child),
+:global(:root) [data-list-skeleton] .listBody:not([data-table-inset]):not([data-dialog-layout]) .content :global(div:not([data-template-region])):not(.listSection):not(.listCards):has(> :global([data-list-state])):has(> :global([data-shared-part='list-toolbar'])) > :global([data-shared-part='list-toolbar']),
+:global(:root) [data-list-skeleton] .listBody:not([data-table-inset]):not([data-dialog-layout]) .content :global(div:not([data-template-region])):not(.listSection):not(.listCards):has(> :global([data-list-state])):has(> :global(div:not([data-template-region]) > [data-shared-part='list-toolbar']:only-child)) > :global(div:not([data-template-region]) > [data-shared-part='list-toolbar']:only-child) { box-sizing: border-box; width: auto; margin-inline: var(--tpl-list-inset); padding-inline: 0; }
 
 /* ：白い板の下は24。操作の帯は専用の下端を持つ。 */
 :global(:root) .frame:not([data-page-template="inbox"]):not(:has([data-shared-part="sticky-bar"])) { padding-bottom: var(--polish-space-section); }
@@ -759,6 +778,10 @@
 }
 
 .heading [data-page-heading-actions] { display: inline-flex; align-items: center; gap: var(--polish-space-row); }
+@media (max-width: 480px) {
+  .heading .actions { min-width: 0; max-width: 100%; }
+  .heading [data-page-heading-actions] { flex-wrap: wrap; }
+}
 :global(:root) .narrowHeadingCreate { display: none; }
 @container v8-page (max-width: 1099px) {
   :global(:root) .narrowHeadingCreate { display: inline-flex; align-items: center; order: 1; }
@@ -897,3 +920,6 @@
 :global(:root) .frame > :is(.tabs, :has([role='tablist'])):not(.heading) ~ .split > .createContent > .listBody:first-child > .split > .main > .toolbar.toolbar:has(> [data-template-region='notice']:first-child) { padding-top: var(--polish-space-field); }
 /* 作る型の流れの中のタブの直後で、本文の先頭がお知らせの時（予約設定の受付枠・担当スタッフのシフト）も、タブ→お知らせは12。 */
 :global(:root) .createFlow > .tabs ~ .split:has(> .createContent > :first-child > [data-design-part='notice']:first-child) { margin-top: calc(var(--polish-space-field) - var(--tpl-create-content-gap)); }
+
+/* 操作のまとまりも、頭の内側で折り返せる幅を持つ。 */
+:global(:root) [data-page-template='restaurant'] .heading > .actions { min-width: 0; max-width: 100%; flex-shrink: 1; }

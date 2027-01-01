@@ -7,7 +7,8 @@ import { Hono } from 'hono';
 
 // index.ts はモジュール読み込み時に @line-crm/db の関数を掴む。QR は DB を
 // 使わないので、読み込みが通るだけの空実装を置く。
-vi.mock('@line-crm/db', () => ({
+vi.mock('@line-crm/db', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@line-crm/db')>(),
   getLineAccounts: vi.fn().mockResolvedValue([]),
   getTrafficPoolBySlug: vi.fn(),
   getTrafficPoolById: vi.fn(),

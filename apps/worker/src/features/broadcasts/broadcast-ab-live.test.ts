@@ -2,7 +2,7 @@ import {beforeEach,afterEach,test,expect,vi} from 'vitest';
 import {broadcastAb} from '../../routes/broadcast-ab.js';
 import {broadcasts} from '../../routes/broadcasts.js';
 import {setBroadcastApprovalThreshold} from './broadcast-approval.js';
-import {startAbMock} from './broadcast-ab.js';
+import {startAbMock,finishMockRemainder} from './broadcast-ab.js';
 import {createAbLiveTransmit,startAbLive} from './broadcast-ab-live.js';
 import type {AbLiveTransmitInput} from './broadcast-ab-live.js';
 import {gapFixture,gapApp,gapCall,gapOwner} from '../../test-utils/gap1.js';
@@ -128,4 +128,44 @@ test('A/B配信は未解決の共通情報を送らず、値があれば置き�
   expect(send).toHaveBeenCalledTimes(2);
   expect(send.mock.calls.find(([call])=>call.variantKey==='A')?.[0].messages).toEqual([{type:'text',text:'営業時間: 10時'}]);
  }finally{vi.useRealTimers();}
+});
+
+test('実試験の結果は模擬完了と混ぜず、送達確定した人の期限内クリックだけを数える',async()=>{
+ await configure();
+ const at=new Date('2026-12-29T00:00:00Z');
+ await startAbLive(d.db,'br',4,2400,'live-result',{transmit:transmit(),liveDeliveryEnabled:true,now:at});
+ const recipient=d.raw.prepare("SELECT friend_id FROM broadcast_ab_live_recipients WHERE variant_key='A' LIMIT 1").get() as {friend_id:string};
+ d.raw.prepare("UPDATE broadcast_ab_live_recipients SET state='unknown' WHERE variant_key='B'").run();
+ d.raw.exec("UPDATE broadcast_ab_tests SET status='finished',winner='B',remainder_sent_at='2026-12-29T00:00:00Z' WHERE broadcast_id='br'");
+ d.raw.exec("INSERT INTO tracked_links(id,name,original_url,line_account_id) VALUES('ab-link','リンク','https://example.com','a'); INSERT INTO broadcast_tracked_links(broadcast_id,tracked_link_id,label,created_at) VALUES('br','ab-link','リンク','2026-12-29')");
+ const click=d.raw.prepare("INSERT INTO link_clicks(id,tracked_link_id,friend_id,clicked_at) VALUES(?,'ab-link',?,?)");
+ click.run('early',recipient.friend_id,'2026-12-28T23:59:59Z');
+ click.run('valid',recipient.friend_id,'2026-12-29T00:10:00Z');
+ click.run('repeat',recipient.friend_id,'2026-12-29T00:20:00Z');
+ const late=d.raw.prepare("SELECT friend_id FROM broadcast_ab_live_recipients WHERE variant_key='A' AND friend_id!=? LIMIT 1").get(recipient.friend_id) as {friend_id:string};
+ click.run('late',late.friend_id,'2026-12-29T01:00:01Z');
+ const unknown=d.raw.prepare("SELECT friend_id FROM broadcast_ab_live_recipients WHERE variant_key='B' LIMIT 1").get() as {friend_id:string};
+ d.raw.prepare("UPDATE broadcast_ab_live_recipients SET sent_at=? WHERE friend_id=?").run(at.toISOString(),unknown.friend_id);
+ click.run('unknown',unknown.friend_id,'2026-12-29T00:10:00Z');
+ const app=gapApp(d,[broadcastAb]);
+ const response=await gapCall(app,'/api/broadcasts/br/ab-result');
+ expect(response.status).toBe(200);
+ const body=await response.json() as {data:Record<string,unknown>};
+ expect(body.data).toMatchObject({status:'testing',testMode:false,winner:null,remainder_sent_at:null,remainder:{count:1920,sent:0},variants:[{key:'A',sent:240,failed:0,clicks:1},{key:'B',sent:0,failed:0,clicks:0,clickRate:null}]});
+ expect(recipient.friend_id).toBeTruthy();expect(fetch).not.toHaveBeenCalled();
+});
+
+test('実試験の後には見本を開始できない',async()=>{
+ await configure();await startAbLive(d.db,'br',4,2400,'live-first',{transmit:transmit(),liveDeliveryEnabled:true});
+ await expect(startAbMock(d.db,'br',5,2400,'mock-after')).rejects.toThrow('ab_already_started');
+ expect(d.raw.prepare('SELECT COUNT(*) n FROM broadcast_ab_recipients').get()).toEqual({n:0});
+});
+
+
+test('実試験がある配信を見本の残り送信で完了にしない',async()=>{
+ await configure();await startAbLive(d.db,'br',4,2400,'live-first',{transmit:transmit(),liveDeliveryEnabled:true});
+ d.raw.exec("UPDATE broadcast_ab_tests SET status='decided',winner='A',remainder_scheduled_at='2026-01-01' WHERE broadcast_id='br'");
+ expect(await finishMockRemainder(d.db,'br')).toBe(false);
+ expect(d.raw.prepare("SELECT status,remainder_sent_at FROM broadcast_ab_tests WHERE broadcast_id='br'").get()).toEqual({status:'decided',remainder_sent_at:null});
+ expect(d.raw.prepare("SELECT COUNT(*) n FROM broadcast_ab_live_recipients WHERE variant_key='R' AND state='sent'").get()).toEqual({n:0});
 });

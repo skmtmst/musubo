@@ -4,6 +4,8 @@ import type { CodexMentionQueueMessage } from './services/codex-cloud-types.js';
 export type BannerGenerationRequest = { generationId: string; tenantId: string };
 
 export type WorkerBindings = {
+    /** 運営が件数を点検して許可するまで退会後の消去を止める。 */
+    TENANT_PERSONAL_DATA_PURGE_ENABLED?: string;
     /** 案Aの画面とAPIの通し確認後だけ、新規の版保存を許可する。未設定は停止。 */
     VISIT_STAMP_MILESTONE_ENABLED?:string;
     OPERATOR_PUSH_VAPID_PUBLIC_KEY?:string;
@@ -28,6 +30,12 @@ export type WorkerBindings = {
      * 未設定の環境（手元・試験）では変換を飛ばして元の画像を保存する。
      */
     CF_IMAGES?: ImagesBinding;
+    /** 初回の件数確認と承認後だけ true。未設定は集計のみ。 */
+    DAILY_SUPPORT_RETENTION_APPROVED?: string;
+    DAILY_LOGIN_RETENTION_APPROVED?: string;
+    DAILY_UNATTRIBUTED_RETENTION_APPROVED?: string;
+    /** 契約前の方のお問い合わせを期限で消す許可。件数を見てから Masato が入れる。 */
+    DAILY_INQUIRY_RETENTION_APPROVED?: string;
     HQ_MEDIA_PURGE_ENABLED?: string;
     HQ_MEDIA_PURGE_D1_PLAN?: 'free'|'paid';
     BANNER_GENERATION_WORKFLOW?: Workflow<BannerGenerationRequest>;
@@ -35,6 +43,10 @@ export type WorkerBindings = {
     OPS_SUPPORT_AI_MODEL?: string;
     EMAIL?: SendEmail;
     CONTACT_EMAIL?: string;
+    /** 契約前の方のお問い合わせを受け、返信を送るアドレス。未設定ならフォームもメールも受け付けない。 */
+    INQUIRY_EMAIL?: string;
+    /** お問い合わせのフォームを置いた公式サイト（https://…）。この場所からの送信だけを受ける。 */
+    INQUIRY_SITE_ORIGIN?: string;
     /** Dedicated receive-only store forwarding domain; provisioned separately. */
     ACCOUNT_EMAIL_DOMAIN?: string;
     SUPPORT_INBOUND_EMAIL?: string;
@@ -130,6 +142,15 @@ export type WorkerBindings = {
     SUPPORT_NOTIFY_EMAIL?: string;
     /** 統括の課金（Stripe サブスクリプション）。値は secret／var で持ち、ここには書かない。 */
     STRIPE_SECRET_KEY?: string;
+    /** LINE の中のデリバリー。'true' にするまで、連携の一覧にも左のメニューにも出さない。 */
+    LINE_DELIVERY_ENABLED?: string;
+    // Shopify のショッピング。そろうまで、画面に Shopify の行を出さない。
+    SHOPIFY_CLIENT_ID?: string;
+    SHOPIFY_CLIENT_SECRET?: string;
+    SHOPIFY_INSTALL_URL?: string;
+    SHOPIFY_FEE_PERCENT?: string;
+    SHOPIFY_FEE_CAP_JPY?: string;
+    SHOPIFY_FEE_TEST?: string;
     STRIPE_BILLING_WEBHOOK_SECRET?: string;
     STRIPE_PRICE_LIGHT?: string;
     STRIPE_PRICE_STANDARD?: string;

@@ -201,7 +201,7 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
     expect(await screen.findByRole('heading', { name: '人数と日時を選んでください' })).toBeTruthy();
     expect(stepLabels()).toEqual(['1 人数・日時', '2 コース', '3 確認']);
     expect(currentStep()).toBe('1 人数・日時');
-    expect(headerTitle()).toBe('ご予約');
+    expect(headerTitle()).toBe('見本 本店');
     // 日時の段にコースの選択は置かない（別の段へ移した）。
     expect(screen.queryByRole('button', { name: /コース：/ })).toBeNull();
 
@@ -210,7 +210,7 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
     // URL はルーターが後から反映する（段の表示より遅れて届く）ので、届くまで待って確かめる。
     await waitFor(() => expect(urlStep()).toBe('course'));
     expect(currentStep()).toBe('2 コース');
-    expect(headerTitle()).toBe('ご予約');
+    expect(headerTitle()).toBe('見本 本店');
     const seatOnly = screen.getByRole('button', { name: /席のみ/ });
     expect(seatOnly.getAttribute('aria-pressed')).toBe('true');
     expect(seatOnly.querySelector('img')).toBeNull();
@@ -234,7 +234,7 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
     expect(screen.getByRole('heading', { name: '内容を確かめてください' })).toBeTruthy();
     await waitFor(() => expect(urlStep()).toBe('confirm'));
     expect(currentStep()).toBe('3 確認');
-    expect(headerTitle()).toBe('ご予約');
+    expect(headerTitle()).toBe('見本 本店');
     expect(stepLabels()).not.toContain('担当');
   });
 
@@ -567,7 +567,7 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
     await screen.findByText('ご予約の内容');
     expect(seat.hold).toHaveBeenCalledWith(expect.objectContaining({ courseId: null }));
     expect(currentStep()).toBe('2 確認');
-    expect(headerTitle()).toBe('ご予約');
+    expect(headerTitle()).toBe('見本 本店');
   });
 
   describe('日時・人数を変えている間の端末の戻る・進む', () => {
@@ -576,19 +576,19 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
       vi.mocked(seat.mine).mockResolvedValue({ success: true, data: [original()] });
       vi.mocked(seat.reschedule).mockResolvedValue({ success: true, data: { ...original(), version: 10 } });
       open('/restaurant/reserve/tok?view=mine');
-      fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変える' }));
+      fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変更する' }));
       await toCourseStep();
       fireEvent.click(await nextEnabled());
       await screen.findByRole('heading', { name: 'この内容に変更します' });
     }
 
-    it('確認から時刻を選び直し、人数を替えて端末の戻るで確認へ戻っても、空の確認や「この内容に変える」を出さない', async () => {
+    it('確認から時刻を選び直し、人数を替えて端末の戻るで確認へ戻っても、空の確認や「この内容に変更する」を出さない', async () => {
       await toChangeConfirm();
       fireEvent.click(screen.getByRole('button', { name: /時刻を選び直す/ }));
       await screen.findByRole('heading', { name: '人数と日時を選んでください' });
       fireEvent.click(screen.getByRole('button', { name: '人数を増やす' }));
       await act(async () => { go(-1); });
-      await waitFor(() => expect(screen.queryByRole('button', { name: 'この内容に変える' })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'この内容に変更する' })).toBeNull());
       expect(screen.queryByRole('heading', { name: 'この内容に変更します' })).toBeNull();
       expect(screen.getByRole('heading', { name: '人数と日時を選んでください' })).toBeTruthy();
       expect(seat.reschedule).not.toHaveBeenCalled();
@@ -601,7 +601,7 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
       fireEvent.click(screen.getByRole('button', { name: /ゆったりコース/ }));
       await screen.findByText(/このコースでは.*19:00が空いていません/);
       await act(async () => { go(1); });
-      await waitFor(() => expect(screen.queryByRole('button', { name: 'この内容に変える' })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'この内容に変更する' })).toBeNull());
       expect(screen.getByRole('heading', { name: 'コースを選んでください' })).toBeTruthy();
       expect(screen.getByRole('button', { name: '日時を選び直す' })).toBeTruthy();
       expect(seat.reschedule).not.toHaveBeenCalled();
@@ -644,7 +644,7 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
       const original = held({ id: 'booking-1', startsAt: '2026-10-07T10:00:00.000Z', endsAt: '2026-10-07T12:00:00.000Z', status: 'confirmed', version: 9, holdExpiresAt: null, courseId: null });
       vi.mocked(seat.mine).mockResolvedValue({ success: true, data: [original] });
       const lag = openWithUrlLag('/restaurant/reserve/tok?view=mine');
-      fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変える' }));
+      fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変更する' }));
       await toCourseStep();
       fireEvent.click(await nextEnabled());
       await screen.findByRole('heading', { name: 'この内容に変更します' });
@@ -652,7 +652,7 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
       await screen.findByRole('heading', { name: 'コースを選んでください' });
       fireEvent.click(screen.getByRole('button', { name: /ゆったりコース/ }));
       await screen.findByText(/このコースでは.*19:00が空いていません/);
-      const changeButton = watchText('この内容に変える');
+      const changeButton = watchText('この内容に変更する');
       const changeHeading = watchText('この内容に変更します');
       lag.hold();
       await act(async () => { go(1); });
@@ -676,19 +676,19 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
     });
   });
 
-  it('日時・人数を変えるときもコースの段を通り、仮押さえなしで同じ予約と版・選択中のコースを送る', async () => {
+  it('日時・人数を変更するときもコースの段を通り、仮押さえなしで同じ予約と版・選択中のコースを送る', async () => {
     const original = held({ id: 'booking-1', startsAt: '2026-10-08T10:00:00.000Z', endsAt: '2026-10-08T12:00:00.000Z', status: 'confirmed', version: 9, holdExpiresAt: null, courseId: 'season', courseName: '季節のコース' });
     vi.mocked(seat.mine).mockResolvedValue({ success: true, data: [original] });
     vi.mocked(seat.reschedule).mockResolvedValue({ success: true, data: { ...original, version: 10, courseId: null } });
     open('/restaurant/reserve/tok?view=mine');
-    fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変える' }));
+    fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変更する' }));
     await toCourseStep();
     expect(screen.getByRole('button', { name: /季節のコース/ }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: /席のみ/ }));
     fireEvent.click(await nextEnabled());
     await screen.findByRole('heading', { name: 'この内容に変更します' });
     expect(seat.hold).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'この内容に変える' }));
+    fireEvent.click(screen.getByRole('button', { name: 'この内容に変更する' }));
     await screen.findByText('ご予約を変更しました');
     expect(seat.reschedule).toHaveBeenCalledWith('booking-1', { expectedVersion: 9, startsAt: '2026-10-08T10:00:00.000Z', guestCount: 2, courseId: null });
   });

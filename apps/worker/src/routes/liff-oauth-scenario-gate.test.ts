@@ -57,7 +57,10 @@ const dbMocks = {
   getPoolAccounts: vi.fn().mockResolvedValue([]),
   jstNow: () => '2026-07-19 00:00:00',
 };
-vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('@line-crm/db', async (original) => {
+  const { followTimeSql } = await original<typeof import('@line-crm/db')>();
+  return { ...dbMocks, followTimeSql };
+});
 
 const worker = (await import('../index.js')).default;
 

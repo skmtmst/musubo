@@ -185,11 +185,11 @@ describe('送り先の選び方', () => {
     expect(await within(dialog).findByText(/送り先がこのURLへ戻ってきます/)).toBeTruthy()
   })
 
-  it('もう送っている経路のメニューは「送り先を変える」になる', async () => {
+  it('もう送っている経路のメニューは「送り先を変更する」になる', async () => {
     fx.routes = [route('front', '店頭', { redirectUrl: referralUrl('insta') }), route('insta', 'Instagram')]
     render(<Detail />)
     await band()
-    expect(await openRedirect('送り先を変える')).toBeTruthy()
+    expect(await openRedirect('送り先を変更する')).toBeTruthy()
   })
 
   it('クーポンを渡す経路では、効かない「別リンクへ送る」を選ばせない', async () => {

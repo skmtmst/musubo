@@ -11,6 +11,7 @@ export const STYLE_CHOICES: ReadonlyArray<{ value: AccountStyle; icon: IconKey; 
   { value: 'salon', icon: 'scissors', label: styleTerm('salon', 'V01'), note: '担当者の指名・空き枠、回数券、次回予約' },
   { value: 'consult', icon: 'messages', label: styleTerm('consult', 'V01'), note: '担当を自動で割り当て、オンライン／対面、資料' },
   { value: 'lesson', icon: 'graduation', label: styleTerm('lesson', 'V01'), note: 'クラスの定員、回数券・月謝、振替' },
+  { value: 'hotel', icon: 'building', label: styleTerm('hotel', 'V01'), note: 'プランと日時の予約、フロントの承認、前日の案内' },
   { value: 'ec', icon: 'bag', label: styleTerm('ec', 'V01'), note: '商品のお知らせ、カゴ落ち、再入荷' },
   { value: 'standard', icon: 'grid', label: styleTerm('standard', 'V01'), note: '配信と受信箱だけで始める（あとで足せます）' },
 ]
@@ -35,6 +36,7 @@ const BY_STYLE: Record<AccountStyle, string[]> = {
   salon: ['approval', 'payment', 'cancelDeadline', 'reminders', 'tickets', 'stamps', 'coupons', 'nomination', 'hours'],
   consult: ['approval', 'payment', 'cancelDeadline', 'reminders', 'outcome', 'assignment', 'hours'],
   lesson: ['approval', 'payment', 'cancelDeadline', 'reminders', 'tickets', 'coupons', 'classCapacity', 'hours'],
+  hotel: ['approval', 'payment', 'cancelDeadline', 'reminders', 'coupons', 'stamps', 'hours'],
   ec: ['coupons', 'content'],
   standard: ['content'],
 }
@@ -180,8 +182,8 @@ export function featureHref(feature: string, fallback?: string, style?: AccountS
 export type SampleTile = { label: string; icon: string; feature: string }
 export type SampleMenu = { account: string; greeting: string; tone: { bg: string; ink: string }; tiles: SampleTile[] }
 
-export const SAMPLE_STYLES: AccountStyle[] = ['restaurant', 'salon', 'consult', 'lesson', 'standard', 'ec']
-const SAMPLE_NAMES:Record<AccountStyle,string>={restaurant:'お店のLINE',salon:'サロンのLINE',consult:'ご相談窓口',lesson:'教室のLINE',standard:'ご案内',ec:'オンラインストア'}
+export const SAMPLE_STYLES: AccountStyle[] = ['restaurant', 'salon', 'consult', 'lesson', 'hotel', 'standard', 'ec']
+const SAMPLE_NAMES:Record<AccountStyle,string>={restaurant:'お店のLINE',salon:'サロンのLINE',consult:'ご相談窓口',lesson:'教室のLINE',hotel:'ホテルのLINE',standard:'ご案内',ec:'オンラインストア'}
 export const SAMPLE_MENUS = Object.fromEntries(SAMPLE_STYLES.map(style=>[style,{
  account:SAMPLE_NAMES[style],greeting:'友だち追加ありがとうございます。下のメニューからお進みください。',
  tone:{bg:`var(--sample-${style==='standard'?'consult':style==='ec'?'salon':style}-bg)`,ink:`var(--sample-${style==='standard'?'consult':style==='ec'?'salon':style}-ink)`},
@@ -265,6 +267,11 @@ const SETUP_WORDS: Record<AccountStyle, { bookingMenu: string; initialMenu: stri
     bookingMenu: '予約メニュー',
     initialMenu: 'クラス・スケジュールと教室案内を確かめてから、LINEに出します',
     images: '教室の写真とロゴを入れる',
+  },
+  hotel: {
+    bookingMenu: 'プラン',
+    initialMenu: 'ご利用案内・アクセスの内容と予約設定を確かめてから、LINEに出します',
+    images: 'ホテルの写真とロゴを入れる',
   },
   ec: {
     bookingMenu: 'メニュー',

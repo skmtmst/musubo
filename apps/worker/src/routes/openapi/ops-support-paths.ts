@@ -1,5 +1,23 @@
 // 実行時の副作用を混ぜず定義だけを置き、ハンドラは各機能の経路に保つ。
+const audience = { name: 'audience', in: 'query', required: false, description: '契約者（既定）・契約前の方・迷惑の疑い', schema: { type: 'string', enum: ['tenant', 'lead', 'spam'] } };
+const inquiryId = { name: 'id', in: 'path', required: true, schema: { type: 'string' } };
+
 export const opsSupportPaths = {
+  '/api/public/inquiries': {
+    post: { tags: ['Public'], security: [], summary: '公式サイトのお問い合わせフォームを受け付ける', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['requestId', 'company', 'name', 'email', 'topic', 'agree', 'turnstileToken'], properties: { requestId: { type: 'string', format: 'uuid' }, company: { type: 'string', maxLength: 100 }, name: { type: 'string', maxLength: 60 }, email: { type: 'string', maxLength: 254 }, topic: { type: 'string' }, body: { type: 'string', maxLength: 2000 }, source: { type: 'string' }, agree: { type: 'string' }, seconds: { type: 'number' }, turnstileToken: { type: 'string' } } } } } }, responses: { '201': { description: 'Accepted' }, '400': { description: 'Invalid input' }, '403': { description: 'Unknown origin or robot check failed' }, '413': { description: 'Too large' }, '429': { description: 'Too many requests; retry is hour or day' }, '503': { description: 'Not configured or robot check unavailable' } } },
+  },
+  '/api/ops/menu-counts': {
+    get: { tags: ['Ops Console'], summary: '左のメニューの札に出す件数（承認待ちの申込と、未対応のお問い合わせ）', responses: { '200': { description: 'Counts' }, '403': { description: 'Not a platform admin' } } },
+  },
+  '/api/ops/support/files/{id}/{owner}/{index}': {
+    get: { tags: ['Ops Console'], summary: '契約前の方のメールに付いていた添付を開く', parameters: [inquiryId, { name: 'owner', in: 'path', required: true, schema: { type: 'string' } }, { name: 'index', in: 'path', required: true, schema: { type: 'integer' } }], responses: { '200': { description: 'File' }, '404': { description: 'Not found' } } },
+  },
+  '/api/ops/support/tickets/{id}/spam': {
+    post: { tags: ['Ops Console'], summary: '迷惑の疑いへ移す・お問い合わせに戻す', parameters: [inquiryId], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['spam'], properties: { spam: { type: 'boolean' } } } } } }, responses: { '200': { description: 'Moved' }, '400': { description: 'Validation error' }, '404': { description: 'Not found' } } },
+  },
+  '/api/ops/support/tickets/{id}/messages/{messageId}/resend': {
+    post: { tags: ['Ops Console'], summary: '相手に届かなかった返信を、もう一度送る', parameters: [inquiryId, { name: 'messageId', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Delivery result' }, '404': { description: 'Not found' }, '409': { description: 'Already sent or sending' } } },
+  },
   // ── HQ Support ─────────────────────────────────────────────────────────
   '/api/hq/support/context': {
     get: {
@@ -112,6 +130,16 @@ export const opsSupportPaths = {
   '/api/ops/notice-line-account/connect': {
     post: { tags: ['Ops Console'], summary: '運営通知用LINEアカウントを接続', responses: { '200': { description: 'Connected' }, '403': { description: 'Platform admin required' } } },
   },
+  '/api/ops/notify-emails': {
+    get: { tags: ['Ops Console'], summary: '運営に届くメールの宛先', responses: { '200': { description: 'Recipients with on / waiting' } } },
+    post: { tags: ['Ops Console'], summary: '宛先を追加して、確認のメールを送る（本人確認が要る）', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['email'], properties: { email: { type: 'string' } } } } } }, responses: { '201': { description: 'Waiting for the recipient to accept' }, '400': { description: 'Invalid address' }, '401': { description: 'Step-up required' }, '409': { description: 'Duplicate or full' }, '502': { description: 'The confirmation mail could not be sent; nothing was saved' } } },
+  },
+  '/api/ops/notify-emails/resend': {
+    post: { tags: ['Ops Console'], summary: '確認のメールをもう一度送る（前のメールは使えなくなる）', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['email'], properties: { email: { type: 'string' } } } } } }, responses: { '200': { description: 'Recipients' }, '404': { description: 'Not waiting' }, '429': { description: 'Sent within the last minute' }, '502': { description: 'Mail failed' } } },
+  },
+  '/api/ops/notify-emails/remove': {
+    post: { tags: ['Ops Console'], summary: '宛先を外す', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['email'], properties: { email: { type: 'string' } } } } } }, responses: { '200': { description: 'Recipients' }, '404': { description: 'Not found' }, '409': { description: 'The last active recipient cannot be removed' } } },
+  },
   '/api/ops/announcements': {
     get: { tags: ['Ops Console'], summary: 'お知らせの一覧（下書き・予約・配信済み）', responses: { '200': { description: 'Announcements' } } },
     post: { tags: ['Ops Console'], summary: 'お知らせを作る（下書き／予約／今すぐ送る）', parameters: [{ name: 'Idempotency-Key', in: 'header', required: false, schema: { type: 'string' }, description: '二重押し止めの再実行キー（UUID）。同じキー・同じ内容の再送は保存済みを返し、別内容は409。' }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['subject', 'body', 'channels'], properties: { subject: { type: 'string' }, body: { type: 'string' }, audienceKind: { type: 'string', enum: ['all', 'plan', 'tenants'] }, audiencePlans: { type: 'array', items: { type: 'string' } }, audienceTenantIds: { type: 'array', items: { type: 'string' } }, channels: { type: 'array', items: { type: 'string', enum: ['line', 'screen', 'email'] } }, publishAt: { type: 'string' }, mode: { type: 'string', enum: ['draft', 'schedule', 'send'] } } } } } }, responses: { '200': { description: 'Idempotent replay of the saved announcement' }, '201': { description: 'Created' }, '400': { description: 'Validation error' }, '409': { description: 'Notice LINE account missing or idempotency-key reuse with different content' } } },
@@ -142,7 +170,7 @@ export const opsSupportPaths = {
   },
   // ── Ops Console: お問い合わせ（★37-6） ────────────────────────────
   '/api/ops/support/summary': {
-    get: { tags: ['Ops Console'], summary: 'お問い合わせの状態別件数と数値カード（未対応・初回返信・解決率・解決時間）', responses: { '200': { description: 'Counts by stage and KPIs' } } },
+    get: { tags: ['Ops Console'], summary: 'お問い合わせの状態別件数と数値カード（未対応・初回返信・解決率・解決時間）', parameters: [audience], responses: { '200': { description: 'Counts by stage and KPIs' } } },
   },
   '/api/ops/support/templates': {
     get: { tags: ['Ops Console'], summary: '返信テンプレートとフォルダの一覧', responses: { '200': { description: 'Default and custom folders with saved reply templates' } } },
@@ -157,6 +185,7 @@ export const opsSupportPaths = {
   },
   '/api/ops/support/tickets': {
     get: { tags: ['Ops Console'], summary: 'チケット一覧（状態・優先度・検索・並び替え）', parameters: [
+      audience,
       { name: 'stage', in: 'query', required: false, schema: { type: 'string', enum: ['all', 'new', 'in_progress', 'waiting', 'resolved', 'closed'] } },
       { name: 'priority', in: 'query', required: false, schema: { type: 'string', enum: ['low', 'medium', 'high'] } },
       { name: 'q', in: 'query', required: false, schema: { type: 'string' } },

@@ -62,6 +62,11 @@ export const friendsPaths = {
     },
   },
   '/api/friends/{id}/data': {
+    get: {
+      tags:['Friends'],summary:'削除前に紹介者の未払いを確認',
+      parameters:[{name:'id',in:'path',required:true,schema:{type:'string'}}],
+      responses:{'200':{description:'data.amountは未払い額、data.pendingCountは金額未確定の承認待ち件数'},'403':{description:'オーナー・管理者のみ'},'404':{description:'対象なし・別の店'},'500':{description:'確認できず。0円と扱わない'}},
+    },
     delete: {
       tags: ['Friends'], summary: 'お客さまの依頼で友だちの顧客データと書類を削除（B-215）',
       description: '書込可能なオーナー・管理者だけ。友だちのアカウントの所属を照合し、R2・DB・完了監査を再試行可能に削除する。成功済みの再実行はreplayed=true。同時実行は409。',
@@ -73,7 +78,7 @@ export const friendsPaths = {
         '200': { description: '削除完了または成功済みの再実行。data.deleted=true、data.replayedはboolean' },
         '403': { description: 'スタッフ・閲覧のみ・未認証は実行不可' },
         '404': { description: '対象が無いか、アカウントが範囲外' },
-        '409': { description: 'deletion_in_progress または deletion_schema_approval_required（保存対象の保護にmigration承認が必要）' },
+        '409': { description: 'deletion_in_progress、deletion_monthly_contract_retained（月謝契約の記録保持）、または deletion_schema_approval_required（保存対象の保護にmigration承認が必要）' },
         '428': { description: '確認ヘッダーが無いか不一致' },
         '503': { description: 'deletion_retry_required。同じ対象で再試行する' },
       },

@@ -1,3 +1,4 @@
+import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { storedDeliveryLimit } from '../features/broadcasts/broadcast-delivery-limit/index.js';
 import { scopeSegmentQuery, scopedFriendIds } from '../services/segment-query-scope.js';
 import { buildOffsetListResponse, buildCursorListResponse, listQueryNumber } from '../lib/list-paging.js';
@@ -426,7 +427,7 @@ export const get__api_broadcasts_id_preview_count_12 = async (c: Context<Env, "/
     const tagSql = tagAccountId
       ? `SELECT COUNT(*) AS cnt FROM friends f
            INNER JOIN friend_tags ft ON ft.friend_id = f.id
-           WHERE ft.tag_id = ? AND f.is_following = 1 AND f.line_account_id = ?`
+           WHERE ft.tag_id = ? AND f.is_following = 1 AND f.line_account_id = ? AND ${liveCustomerCondition('f')}`
       : `SELECT COUNT(*) AS cnt FROM friends f
            INNER JOIN friend_tags ft ON ft.friend_id = f.id
            WHERE ft.tag_id = ? AND f.is_following = 1 AND f.id IN (${ids!.sql})`;
@@ -463,7 +464,7 @@ export const get__api_broadcasts_id_preview_count_12 = async (c: Context<Env, "/
     const accountId = (raw.line_account_id as string | null) || null;
     const ids = accountId ? null : scopedFriendIds(await getVisibleLineAccountScope(c.env.DB, c.get('staff')));
     const sql = accountId
-      ? `SELECT COUNT(*) AS cnt FROM friends WHERE is_following = 1 AND line_account_id = ?`
+      ? `SELECT COUNT(*) AS cnt FROM friends WHERE is_following = 1 AND line_account_id = ? AND ${liveCustomerCondition('friends')}`
       : `SELECT COUNT(*) AS cnt FROM friends WHERE is_following = 1 AND id IN (${ids!.sql})`;
     const binds: unknown[] = accountId ? [accountId] : ids!.bindings;
     const row = await c.env.DB.prepare(sql).bind(...binds).first<{ cnt: number }>();

@@ -1,4 +1,5 @@
-import { escapeHtml as e, button, isSupportLine } from "./shared.mjs";
+import { readFileSync } from "node:fs";
+import { escapeHtml as e, button } from "./shared.mjs";
 
 const pending = (value, label) =>
   value
@@ -7,7 +8,41 @@ const pending = (value, label) =>
 const section = (title, text) =>
   `<section class="legal-section"><h2>${title}</h2><p>${text}</p></section>`;
 
+const field = (id, label, control, required) =>
+  `<div class="ask-field" data-field="${id}"><label for="ask-${id}">${label}<span class="${required ? "must" : "any"}">${required ? "必須" : "任意"}</span></label>${control}<p class="ask-error" id="ask-${id}-error" hidden></p></div>`;
+const input = (id, type, autocomplete, placeholder, max) =>
+  `<input id="ask-${id}" name="${id}" type="${type}" autocomplete="${autocomplete}" placeholder="${placeholder}" maxlength="${max}" aria-describedby="ask-${id}-error">`;
+// 選択肢の言葉は Worker の確認と同じファイルから読む。別々に書くと、片方だけ直した時に送れなくなる。
+const { topics: TOPICS, sources: SOURCES } = JSON.parse(readFileSync(new URL("../../../packages/shared/src/inquiry-form.json", import.meta.url), "utf8"));
+// 左の絵：むすぼん3人の吹き出し（| で行を分ける）
+const VOICES = [["trouble", "料金は、|どのくらい？"], ["think", "うちの業種でも、|使える？"], ["hello", "画面を見ながら|聞きたい！"]];
+
+/** お問い合わせのフォーム。送る先は運営コンソールの「お問い合わせ › 新規のお客さま」。 */
+function contactForm(operator, app, api) {
+  return `<div class="ask"><div class="ask-side"><div class="ask-hello"><h2><span>はじめる前の「？」を、</span><span>そのまま、どうぞ。</span></h2>
+<ul class="ask-trio">${VOICES.map(([face, text]) => `<li><p>${text.split("|").map((x) => `<span>${x}</span>`).join("")}</p><img src="/assets/musubon-${face}.svg" alt="" width="296" height="306"></li>`).join("")}</ul>
+<svg class="ask-cord" viewBox="0 0 600 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 14C90 14 120 30 200 26S330 8 400 14S520 30 600 18"/></svg></div>
+<div class="ask-facts"><p><strong>2営業日以内に、メールでお返事します。</strong><br>フォームは24時間受け付けています。返信は平日10:00〜18:00（土日祝・年末年始を除く）です。</p><div class="ask-member"><strong>ご契約中の方</strong><p>管理画面の「お問い合わせ」からお送りください。お店の設定を見ながらお答えできます。</p><a href="${app}/login">管理画面を開く</a></div></div></div>
+<form class="ask-form" id="ask-form" data-api="${e(api)}" novalidate>
+${field("company", "会社名・店名", input("company", "text", "organization", "例：見本カフェ", 100), true)}
+${field("name", "お名前", input("name", "text", "name", "例：山田 花子", 60), true)}
+${field("email", "メールアドレス", input("email", "email", "email", "例：hanako@example.com", 254), true)}
+<fieldset class="ask-field" data-field="topic"><legend>お問い合わせの内容<span class="must">必須</span></legend><div class="ask-options">${TOPICS.map((x) => `<label><input type="radio" name="topic" value="${x}">${x}</label>`).join("")}</div><p class="ask-error" id="ask-topic-error" hidden></p></fieldset>
+${field("body", "くわしい内容", '<textarea id="ask-body" name="body" rows="6" maxlength="2000" placeholder="例：2店舗で使った時の料金を知りたいです。" aria-describedby="ask-body-error"></textarea><p class="ask-hint">パスワードやカード番号は書かないでください。</p>', false)}
+${field("source", "musubo を知ったきっかけ", `<select id="ask-source" name="source"><option value="">選んでください</option>${SOURCES.map((x) => `<option>${x}</option>`).join("")}</select>`, false)}
+<div class="ask-field" data-field="agree"><label class="ask-agree"><input type="checkbox" name="agree" id="ask-agree"><span><a href="/privacy/" target="_blank" rel="noopener">プライバシーポリシー</a>に同意する</span></label><p class="ask-error" id="ask-agree-error" hidden></p></div>
+<div class="ask-trap" aria-hidden="true"><label for="ask-website">この欄は空のままにしてください</label><input id="ask-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
+<div class="ask-field ask-robot" role="group" aria-label="ロボットでないことの確認">
+<div id="ask-check" data-sitekey="${e(operator.turnstileSiteKey ?? "")}"></div>
+<p class="ask-error" id="ask-check-error" role="alert" hidden></p></div>
+<p class="ask-failed" id="ask-failed" role="alert" hidden>送れませんでした。入力した内容は残っています。通信を確かめて、もう一度押してください。</p>
+<button type="submit" class="btn-dark ask-submit" aria-describedby="ask-wait" disabled>この内容で送る</button>
+<p class="ask-hint ask-note" id="ask-wait">上の確認が終わると、送れるようになります。</p></form>
+<div class="ask-done" id="ask-done" tabindex="-1" hidden><h2>受け付けました</h2><p>ありがとうございます。2営業日以内に、<b id="ask-done-mail"></b> へお返事します。</p><p>受け付けのメールが届かない時は、迷惑メールのフォルダを確かめてください。</p><a href="/">トップに戻る</a></div></div>`;
+}
+
 export function legalBody(kind, config, production) {
+  const app = production ? config.productionAppOrigin : config.stagingAppOrigin;
   const { operator: operator, legal, commercial } = config;
   const titles = {
     terms: "利用規約",
@@ -16,11 +51,9 @@ export function legalBody(kind, config, production) {
     contact: "お問い合わせ",
   };
   const title = titles[kind];
-  const support = isSupportLine(operator.supportLineUrl)
-    ? `<a href="${e(operator.supportLineUrl)}" rel="external">公式LINEでお問い合わせ</a>`
-    : "公式LINE窓口は準備中です。受付開始後、このページにリンクを掲載します。";
+  const support = `<a href="/contact/">お問い合わせフォーム</a>`;
   const notice = !production
-    ? `<aside class="legal-notice"><strong>${kind === "contact" ? "窓口の公開準備中です" : "確認用の草案です。正式な契約条件ではありません。"}</strong>会社情報は運営者から提供された内容です。問い合わせ用LINE・電話番号、料金・解約・返金条件、個人情報の取扱いの確認と承認が揃うまで、正式な申込みの受付は開始しません。</aside>`
+    ? `<aside class="legal-notice"><strong>${kind === "contact" ? "窓口の公開準備中です" : "確認用の草案です。正式な契約条件ではありません。"}</strong>会社情報は運営者から提供された内容です。お問い合わせの窓口、料金・解約・返金条件、個人情報の取扱いの確認と承認が揃うまで、正式な申込みの受付は開始しません。</aside>`
     : "";
   const company = `${e(operator.name)}<br>${e(operator.address)}<br>${e(operator.representative)}`;
   let content = "";
@@ -77,7 +110,7 @@ export function legalBody(kind, config, production) {
       ) +
       section(
         "13. 運営者とお問い合わせ",
-        `${company}<br>${support}<br>電話：${pending(operator.phone, "取得中")}`,
+        `${company}<br>${support}`,
       );
   } else if (kind === "privacy") {
     content =
@@ -85,7 +118,7 @@ export function legalBody(kind, config, production) {
       section("1. 個人情報取扱事業者", company) +
       section(
         "2. 取り扱う情報",
-        "利用者の会社・店舗情報、氏名、メールアドレス、アカウント情報、契約・請求情報、お問い合わせ内容、アクセスログ等を取り扱います。また、利用者の業務に伴い、LINEのユーザー識別情報、プロフィール、メッセージ、タグ・属性、フォームの回答、予約情報、アップロード画像等を利用者から預かって処理する場合があります。Googleビジネスプロフィールを接続した場合にGoogleから取得する情報とその取扱いは第6項に、Instagramを接続した場合にInstagramから取得する情報とその取扱いは第7項に、それぞれ定めます。",
+        "利用者の会社・店舗情報、氏名、メールアドレス、アカウント情報、契約・請求情報、お問い合わせ内容、アクセスログ等を取り扱います。お問い合わせのフォームでは、会社名・店名、お名前、メールアドレス、お問い合わせの内容と、musuboを知ったきっかけを取り扱います。また、利用者の業務に伴い、LINEのユーザー識別情報、プロフィール、メッセージ、タグ・属性、フォームの回答、予約情報、アップロード画像等を利用者から預かって処理する場合があります。Googleビジネスプロフィールを接続した場合にGoogleから取得する情報とその取扱いは第6項に、Instagramを接続した場合にInstagramから取得する情報とその取扱いは第7項に、それぞれ定めます。",
       ) +
       section(
         "3. 利用目的",
@@ -97,11 +130,11 @@ export function legalBody(kind, config, production) {
       ) +
       section(
         "5. 委託と外部サービス",
-        "運用基盤としてXserverおよびCloudflare、メッセージ連携としてLINE、店舗情報・口コミ連携としてGoogle（Googleビジネスプロフィール）、写真・文章の同時投稿としてMeta（Instagram）、課金機能としてStripe、AIによる文章・画像生成としてOpenAI等の外部サービスを利用する構成です。利用する機能に応じて、提供に必要な情報が各サービスで処理されます。AI画像生成では、入力した生成条件および選択した参照画像を画像生成サービスへ送信します。不要な個人情報や秘密情報は入力しないでください。当社は、必要な範囲で委託先を選定・監督します。",
+        "運用基盤としてXserverおよびCloudflare（お問い合わせのメールの送受信と、フォームがロボットから送られていないかの確認を含みます）、メッセージ連携としてLINE、店舗情報・口コミ連携としてGoogle（Googleビジネスプロフィール）、写真・文章の同時投稿としてMeta（Instagram）、課金機能としてStripe、AIによる文章・画像生成としてOpenAI等の外部サービスを利用する構成です。利用する機能に応じて、提供に必要な情報が各サービスで処理されます。AI画像生成では、入力した生成条件および選択した参照画像を画像生成サービスへ送信します。不要な個人情報や秘密情報は入力しないでください。当社は、必要な範囲で委託先を選定・監督します。",
       ) +
       section(
         "6. Googleビジネスプロフィール連携で取り扱うGoogleユーザーデータ",
-        "利用者が管理画面からGoogleアカウントを接続した場合、Googleの許可画面で同意された範囲に限り、Google Business Profile APIを通じて次の情報を取得します。（1）接続したGoogleアカウントのメールアドレスおよび識別情報、（2）利用者が管理権限を持つ店舗のGoogleビジネスプロフィール情報（店舗名、所在地、電話番号、営業時間、臨時営業時間、ウェブサイトのURL、紹介文、掲載されている写真、およびGoogle側で行われた変更の案内）、（3）その店舗に投稿された口コミの本文、評価、投稿日時、投稿者の表示名および既存の返信、（4）その店舗のGoogleビジネスプロフィール投稿、（5）その店舗の実績指標（プロフィールの表示回数、ルート検索数、電話ボタンのクリック数、ウェブサイトへのクリック数等の日次集計値）、（6）接続を維持するためのアクセストークンおよびリフレッシュトークン。これらは、管理画面での店舗情報・口コミ・写真・投稿・実績の表示、返信および変更内容の下書き作成、利用者が内容を確認して実行した操作に基づくGoogleビジネスプロフィールの更新（口コミへの返信の投稿、営業時間・臨時営業時間・店舗名・所在地・電話番号・ウェブサイトのURL・紹介文の変更、写真の追加・削除、投稿の作成・削除）、ならびに接続状態の維持にのみ使用し、それ以外の目的には利用しません。Googleへの投稿および更新は、利用者が管理画面で内容を確認して実行したときにのみ送信し、当社が自動で送信することはありません。投稿については、利用者が内容と公開する日時を確認して予約した場合に限り、その日時に当該投稿を1回送信します（予約は日時の前であれば取り消せます）。自動の口コミ返信、定期投稿、店舗情報の自動変更、およびGoogle側で行われた変更を自動で元に戻す機能は提供しません。裏側で定期的に動く処理は、管理画面の表示を最新にするための読み取り（再取得）と、利用者が予約した投稿の送信のみです。将来自動送信を伴う機能を追加する場合は、初期状態を無効とし、対象店舗、送信内容、実行条件、頻度および停止方法を示した上で、利用者が別途有効化したときにのみ動作させます。Googleビジネスプロフィールに関わる操作は、利用者が管理画面にログインした状態でのみ実行でき、長期間有効なAPIキーを用いた外部プログラムからの利用はできません。店舗の新規作成・削除、および利用者が管理権限を持たないアカウントへのアクセスは行いません。利用者が「AIで下書きを作る」等のAI機能を実行した場合に限り、対象の口コミ本文、店舗情報および利用者が入力した内容をAI文章生成サービスへ送信します。当社は、Googleから取得した情報を販売せず、広告配信、ユーザープロファイリング、与信判断、および汎用的なAI・機械学習モデルの開発や学習には一切利用しません。本サービスの提供に必要な委託先での処理と、法令に基づく場合を除き、第三者に提供しません。当社担当者による内容の閲覧は、利用者からの明示的な依頼に基づくサポート、セキュリティ上の調査、法令上の要請、または集計・匿名化された形で行う場合に限ります。トークンは暗号化して保存します。Googleから取得した口コミ、店舗情報、投稿および実績指標は、管理画面に表示するための一時的な控えとして保存し、定期処理が取得から28日後に削除します。したがって、Google Business Profile APIのポリシーが定める30暦日の上限を超えて保持することはなく、他の情報と集約したり再配布したりすることもありません。利用者が内容を確認してGoogleへ送信した操作の記録（いつ誰がどの店舗に何を送信したか）は、利用者自身が履歴を確認できるように保存しますが、その記録に含まれるGoogle由来の本文も同じく28日後に削除します。利用者が管理画面で接続を解除した場合、またはGoogleアカウント側でアクセス権を取り消した場合は、Googleに対するアクセス権の取り消しを送信してトークンを無効化し、トークンおよびその店舗についてGoogleから取得した内容（口コミ、店舗情報、投稿、実績指標、接続したGoogleアカウントのメールアドレス）を直ちに削除します。Googleから取得した情報の取扱いは、Google API Services User Data Policy（Limited Use requirementsを含む）に従います。",
+        "GoogleとInstagramへ同時に投稿できます。外部へ送るのは、あなたが内容を確かめて実行したときだけ。確かめていない内容を自動で送ることはありません。<br>利用者が管理画面からGoogleアカウントを接続した場合、Googleの許可画面で同意された範囲に限り、Google Business Profile APIを通じて次の情報を取得します。（1）接続したGoogleアカウントのメールアドレスおよび識別情報、（2）利用者が管理権限を持つ店舗のGoogleビジネスプロフィール情報（店舗名、所在地、電話番号、営業時間、臨時営業時間、ウェブサイトのURL、紹介文、掲載されている写真、およびGoogle側で行われた変更の案内）、（3）その店舗に投稿された口コミの本文、評価、投稿日時、投稿者の表示名および既存の返信、（4）その店舗のGoogleビジネスプロフィール投稿、（5）その店舗の実績指標（プロフィールの表示回数、ルート検索数、電話ボタンのクリック数、ウェブサイトへのクリック数等の日次集計値）、（6）接続を維持するためのアクセストークンおよびリフレッシュトークン。これらは、管理画面での店舗情報・口コミ・写真・投稿・実績の表示、返信および変更内容の下書き作成、利用者が内容を確認して実行した操作に基づくGoogleビジネスプロフィールの更新（口コミへの返信の投稿、営業時間・臨時営業時間・店舗名・所在地・電話番号・ウェブサイトのURL・紹介文の変更、写真の追加・削除、投稿の作成・削除）、ならびに接続状態の維持にのみ使用し、それ以外の目的には利用しません。Googleへの投稿および更新は、利用者が管理画面で内容を確認して実行したときにのみ送信し、当社が自動で送信することはありません。投稿については、利用者が内容と公開する日時を確認して予約した場合に限り、その日時に当該投稿を1回送信します（予約は日時の前であれば取り消せます）。自動の口コミ返信、定期投稿、店舗情報の自動変更、およびGoogle側で行われた変更を自動で元に戻す機能は提供しません。裏側で定期的に動く処理は、管理画面の表示を最新にするための読み取り（再取得）と、利用者が予約した投稿の送信のみです。将来自動送信を伴う機能を追加する場合は、初期状態を無効とし、対象店舗、送信内容、実行条件、頻度および停止方法を示した上で、利用者が別途有効化したときにのみ動作させます。Googleビジネスプロフィールに関わる操作は、利用者が管理画面にログインした状態でのみ実行でき、長期間有効なAPIキーを用いた外部プログラムからの利用はできません。店舗の新規作成・削除、および利用者が管理権限を持たないアカウントへのアクセスは行いません。利用者が「AIで下書きを作る」等のAI機能を実行した場合に限り、対象の口コミ本文、店舗情報および利用者が入力した内容をAI文章生成サービスへ送信します。当社は、Googleから取得した情報を販売せず、広告配信、ユーザープロファイリング、与信判断、および汎用的なAI・機械学習モデルの開発や学習には一切利用しません。本サービスの提供に必要な委託先での処理と、法令に基づく場合を除き、第三者に提供しません。当社担当者による内容の閲覧は、利用者からの明示的な依頼に基づくサポート、セキュリティ上の調査、法令上の要請、または集計・匿名化された形で行う場合に限ります。トークンは暗号化して保存します。Googleから取得した口コミ、店舗情報、投稿および実績指標は、管理画面に表示するための一時的な控えとして保存し、定期処理が取得から28日後に削除します。したがって、Google Business Profile APIのポリシーが定める30暦日の上限を超えて保持することはなく、他の情報と集約したり再配布したりすることもありません。利用者が内容を確認してGoogleへ送信した操作の記録（いつ誰がどの店舗に何を送信したか）は、利用者自身が履歴を確認できるように保存しますが、その記録に含まれるGoogle由来の本文も同じく28日後に削除します。利用者が管理画面で接続を解除した場合、またはGoogleアカウント側でアクセス権を取り消した場合は、Googleに対するアクセス権の取り消しを送信してトークンを無効化し、トークンおよびその店舗についてGoogleから取得した内容（口コミ、店舗情報、投稿、実績指標、接続したGoogleアカウントのメールアドレス）を直ちに削除します。Googleから取得した情報の取扱いは、Google API Services User Data Policy（Limited Use requirementsを含む）に従います。",
       ) +
       section(
         "7. Instagram連携で取り扱うInstagramユーザーデータ",
@@ -117,11 +150,11 @@ export function legalBody(kind, config, production) {
       ) +
       section(
         "10. Cookieとアクセス情報",
-        "サービスサイト自体には広告配信・アクセス解析タグを設置しておらず、独自のCookieやブラウザーへの情報保存も行いません。サーバー等では安全な運用のため、IPアドレスやアクセス日時等のログが記録される場合があります。リンク先の管理システムでは、ログインの維持や不正登録の防止等のためCookie等を使用します。",
+        "サービスサイト自体には広告配信・アクセス解析タグを設置しておらず、独自のCookieやブラウザーへの情報保存も行いません。サーバー等では安全な運用のため、IPアドレスやアクセス日時等のログが記録される場合があります。リンク先の管理システムでは、ログインの維持や不正登録の防止等のためCookie等を使用します。お問い合わせのページでは、ロボットからの送信を防ぐためにCloudflareの確認の仕組み（Turnstile）を使い、IPアドレスやブラウザーの情報がCloudflareで処理されます。",
       ) +
       section(
         "11. 保存期間と削除",
-        `情報は利用目的、契約上の必要性および法令に基づく保存義務に応じて管理します。契約終了後の保存期間、削除時期、バックアップの取扱い：${pending(legal.retention, "確認中")}。`,
+        `情報は利用目的、契約上の必要性および法令に基づく保存義務に応じて管理します。契約終了後の保存期間、削除時期、バックアップの取扱い：${pending(legal.retention, "確認中")}<br>契約前のお問い合わせの内容は、最後のやり取りから2年で削除します。迷惑な送信の疑いがある物は30日で削除します。`,
       ) +
       section(
         "12. 開示・訂正・利用停止等の請求",
@@ -129,7 +162,7 @@ export function legalBody(kind, config, production) {
       ) +
       section(
         "13. お問い合わせ・苦情相談",
-        `${support}<br>電話：${pending(operator.phone, "取得中")}<br>受付時間：${pending(operator.supportHours, "準備中")}<br>個人情報の取扱いに関するご相談である旨をお知らせください。`,
+        `${support}<br>受付時間：${pending(operator.supportHours, "準備中")}<br>個人情報の取扱いに関するご相談である旨をお知らせください。`,
       ) +
       section(
         "14. 本方針の変更",
@@ -141,6 +174,7 @@ export function legalBody(kind, config, production) {
       ["役務提供事業者", e(operator.name)],
       ["運営責任者", e(operator.representative)],
       ["所在地", e(operator.address)],
+      ["電気通信事業者の届出番号", `${e(operator.telecomFilingNumber)}（届出年月日：2026年11月9日）`],
       ["電話番号", pending(operator.phone, "電話番号を取得中")],
       ["お問い合わせ", support],
       ["受付時間", pending(operator.supportHours, "窓口の受付時間を準備中")],
@@ -197,7 +231,7 @@ export function legalBody(kind, config, production) {
         .join("") +
       "</dl>";
   } else {
-    content = `<p class="legal-lead">サービスに関するご質問は、musuboの公式LINEで受け付ける予定です。</p><div class="contact-panel"><div><h2>musubo お問い合わせ窓口</h2><p>${isSupportLine(operator.supportLineUrl) ? "下のリンクから公式LINEへお進みください。" : "現在、専用の公式LINEを準備しています。受付開始後にこちらからご案内します。"}</p>${isSupportLine(operator.supportLineUrl) ? button(operator.supportLineUrl, "公式LINEで問い合わせる") : '<span class="contact-status">窓口の準備中</span>'}</div><div><p>${company}<br>電話：${pending(operator.phone, "取得中")}<br>受付時間：${pending(operator.supportHours, "準備中")}</p></div></div><p class="legal-lead">パスワード、APIキー、カード番号、お客さまの個人情報等を、お問い合わせに記載しないでください。</p>`;
+    content = contactForm(operator, app, production ? config.productionApiOrigin : config.stagingApiOrigin);
   }
   const heading =
     kind === "legal"

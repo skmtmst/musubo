@@ -455,7 +455,7 @@ describe('mauOC コースの編集ページ', () => {
     expect(line.getAttribute('data-design-part')).toBe('notice')
     expect(line.getAttribute('data-tone')).toBe('info')
     expect(line.textContent).toContain('アレルギー登録')
-    expect(line.textContent).toContain('2 件')
+    expect(line.textContent).toContain('2件')
   })
 })
 
@@ -623,4 +623,13 @@ it('はじめの設定の手順待ちは必須が空でも保存を許可しな�
   fireEvent.click(save)
   expect(fixture.createMenu).not.toHaveBeenCalled()
   expect(document.querySelector('[data-missing-input]')).toBeNull()
+})
+
+it.each([0,1])('アレルギー登録%d件を件数に応じて案内する',async count=>{
+ const data=snapshotOf()
+ data.menuItems=data.menuItems.map((item,index)=>({...item,allergens_json:index<count?'["卵"]':'[]'}))
+ fixture.snapshot.mockResolvedValue({data})
+ render(<MenuPage/>)
+ expect(await screen.findByText(count?'アレルギー登録 1件':'アレルギーを登録したメニューはまだありません')).toBeTruthy()
+ expect(screen.queryByText(/注意品目あり/)).toBeNull()
 })

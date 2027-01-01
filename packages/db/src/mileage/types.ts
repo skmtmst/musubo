@@ -48,7 +48,17 @@ export interface MileageLedgerEntry {
   created_at: string;
 }
 
+/**
+ * 成果の承認が、確かめた時の版のままの時だけ書くための条件。版は判断した時刻。
+ * 先に読んで確かめるだけでは、書くまでの間の却下を見逃すので、書き込む文の条件に入れる。
+ */
+export interface ConversionDecisionGuard {
+  eventId: string;
+  decidedAt: string | null;
+}
+
 export interface RecordEngagementEventInput {
+  onlyWhile?: ConversionDecisionGuard | null;
   programId?: string;
   idempotencyKey: string;
   eventType: string;
@@ -65,6 +75,7 @@ export interface RecordEngagementEventInput {
 }
 
 export interface EnqueueMileageEventInput {
+  onlyWhile?: ConversionDecisionGuard | null;
   eventType: string;
   source: string;
   sourceEventId: string;
@@ -75,6 +86,7 @@ export interface EnqueueMileageEventInput {
 }
 
 export interface PostMileageEntryInput {
+  onlyWhile?: ConversionDecisionGuard | null;
   programId?: string;
   beneficiaryUserId?: string | null;
   beneficiaryFriendId?: string | null;

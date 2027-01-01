@@ -65,7 +65,7 @@ describe('統合ユーザーの失敗と0件（WEB322）', () => {
     expect(document.body.textContent).not.toContain('余分な行数')
     expect(document.body.textContent).not.toContain('余分率')
   })
-  it('読込中・失敗・空を分け、失敗後に再取得できる', async () => {
+  it('読込中・失敗・未絞り込みの空を分け、失敗後に再取得できる', async () => {
     let reject!: (reason: Error) => void
     fixture.list.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail }))
       .mockResolvedValue({ success: true, data: { rows: [], total: 0 } })
@@ -73,14 +73,26 @@ describe('統合ユーザーの失敗と0件（WEB322）', () => {
     await waitFor(() => expect(fixture.list).toHaveBeenCalled())
     const table = screen.getByRole('table')
     expect(table.querySelector('[data-list-state="loading"][aria-busy="true"]')).not.toBeNull()
-    expect(screen.queryByText('条件に合う人はいません')).toBeNull()
+    expect(screen.queryByText('統合ユーザーはまだありません')).toBeNull()
+    expect(screen.queryByText('条件に合う統合ユーザーはありません')).toBeNull()
     expect(screen.queryByText('統合ユーザーを読み込めませんでした')).toBeNull()
     await act(async () => { reject(new Error('offline')) })
     expect(await screen.findByText('統合ユーザーを読み込めませんでした')).toBeTruthy()
-    expect(screen.queryByText('条件に合う人はいません')).toBeNull()
+    expect(screen.queryByText('統合ユーザーはまだありません')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
-    expect(await screen.findByText('条件に合う人はいません')).toBeTruthy()
+    expect(await screen.findByText('統合ユーザーはまだありません')).toBeTruthy()
+    expect(screen.queryByText('条件に合う統合ユーザーはありません')).toBeNull()
     expect(screen.queryByText('統合ユーザーを読み込めませんでした')).toBeNull()
+  })
+  it('絞り込みや検索がある0件は「条件に合う統合ユーザーはありません」を出し、条件を外すと未絞り込みの空案内へ戻る', async () => {
+    fixture.list.mockResolvedValue({ success: true, data: { rows: [], total: 0 } })
+    render(<UsersV8 />)
+    expect(await screen.findByText('統合ユーザーはまだありません')).toBeTruthy()
+    fireEvent.click(screen.getByRole('checkbox', { name: '複数アカウントのみ' }))
+    expect(await screen.findByText('条件に合う統合ユーザーはありません')).toBeTruthy()
+    expect(screen.queryByText('統合ユーザーはまだありません')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '条件を外す' }))
+    expect(await screen.findByText('統合ユーザーはまだありません')).toBeTruthy()
   })
   it('一覧が読めなかったとき、数の帯と件数に 0人を出さない', async () => {
     fixture.list.mockRejectedValue(new Error('down'))
@@ -88,6 +100,15 @@ describe('統合ユーザーの失敗と0件（WEB322）', () => {
     await waitFor(() => expect(screen.getByText('—人')).toBeTruthy())
     const kpis = document.body.textContent ?? ''
     expect(kpis).not.toContain('0人')
+  })
+
+  it('一覧の200応答の形が欠けていても画面ごと落ちず読み込み失敗を出す', async () => {
+    fixture.list.mockResolvedValue({ success: true, data: [] as never })
+    render(<UsersV8 />)
+    expect(await screen.findByText('統合ユーザーを読み込めませんでした')).toBeTruthy()
+    expect(screen.queryByText('統合ユーザーはまだありません')).toBeNull()
+    expect(screen.queryByText('条件に合う統合ユーザーはありません')).toBeNull()
+    expect(screen.getByText('—人')).toBeTruthy()
   })
 
   it('集計の失敗を表示し、画面の再試行で実値0と紐付く友だちを取得する', async () => {
@@ -170,5 +191,19 @@ describe('統合ユーザーのCSV（WEB323）', () => {
     expect(created).toHaveBeenCalledTimes(1)
     const blob = (created.mock.calls[0] as unknown as [Blob])[0]
     expect(await blob.text()).toContain('人1')
+  })
+
+  it('CSV書き出しの200応答の形が欠けていても落ちず書き出し失敗を案内する', async () => {
+    const created = vi.fn(() => 'blob:x')
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: created, revokeObjectURL: () => undefined }))
+    fixture.list
+      .mockResolvedValueOnce({ success: true, data: { rows: [person('1')], total: 1 } })
+      .mockResolvedValueOnce({ success: true, data: { rows: [person('1')] } as never })
+    const { result } = renderHook(() => useMergedUsers())
+    await waitFor(() => expect(result.current.total).toBe(1))
+    await act(async () => { await result.current.exportCsv() })
+    expect(fixture.list).toHaveBeenCalledTimes(2)
+    expect(created).not.toHaveBeenCalled()
+    expect(result.current.exportError).toBe('CSVを書き出せませんでした。時間をおいてやり直してください。')
   })
 })

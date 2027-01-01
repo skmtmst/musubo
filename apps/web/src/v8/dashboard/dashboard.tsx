@@ -26,7 +26,7 @@ import { useSetupWizard } from '@/v8/onboarding/public/setup-wizard/index'
 import { StyleChangeInline } from '@/v8/onboarding/public/style-entry/index'
 import type { AccountStyle, DashboardCardId } from '@line-crm/shared'
 import { Calendar,Image as ImageIcon,Inbox,Package,Plus,SlidersHorizontal } from 'lucide-react'
-import dynamic from 'next/dynamic'
+import dynamic from '@/components/shared/deferred-component'
 import { Fragment,useState,type ReactNode } from 'react'
 import { canEditDashboardLayout,greeting,headline } from './dashboard-heading'
 import styles from './dashboard.module.css'
@@ -84,7 +84,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
   /* 修正案 D-3：はじめにやること（今の「はじめの設定」の帯の場所に置き換える）。QR の窓の間は最初の1通を待って読み直す。 */
   /* 〜：はじめの質問の答え・警告の帯・はじめにやること（スタイルの口が読めたときだけ）。 */
   const setup = useStyleSetup(d.selectedAccountId, role)
-  const wizard = useSetupWizard(d.selectedAccountId, setup.data?.state, role, setup.reload)
+  const wizard = useSetupWizard(d.selectedAccountId, setup.data?.state, role, setup.reload, Boolean(setup.error))
   const { qrRequested } = wizard
   const start = useFirstSteps(d.selectedAccountId, role, { qrOpen: qrRequested, style: setup.data?.state.style ?? accountStyle })
   const starterResult = useStarterRetryResult(d.selectedAccountId)
@@ -118,7 +118,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
           badgeTone={total === 0 ? 'neutral' : 'danger'}
           detail={d.pendingDetailState === 'ready'
             ? `LINE ${d.lineUnread === null ? '未取得' : d.lineUnread}・メール ${d.mailUnread === null ? '未取得' : d.mailUnread}`
-            : d.pendingDetailState === 'error' ? STATE_TEXT.error : STATE_TEXT.loading}
+            : d.pendingDetailState === 'error' ? STATE_TEXT.error : null}
           action={{ label: '受信箱へ', href: '/chats?status=unread' }}
         />,
         detail: <>
@@ -147,7 +147,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
           help={NOT_COMPARED_HELP}
           loading={state === 'loading'}
           delta={state === 'ready' ? <Tag>ポイント付与あり</Tag> : forbidden ? <Tag tone="danger">権限なし</Tag> : null}
-          detail={forbidden ? permissionDeniedMessage('store') : state === 'error' ? STATE_TEXT.error : value === null ? STATE_TEXT.loading : `確認待ち ${value}件`}
+          detail={forbidden ? permissionDeniedMessage('store') : state === 'error' ? STATE_TEXT.error : value === null ? null : `確認待ち ${value}件`}
           action={{ label: action, href }}
         />,
         detail: <span>{forbidden
@@ -161,7 +161,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
       const value = d.todayActiveBookings ?? (d.displayedBookings === null ? null : d.todayBookings.length)
       const next = d.upcomingBookings[0]
       const nextText = d.bookingsFailed ? STATE_TEXT.error
-        : d.bookings === null ? STATE_TEXT.loading
+        : d.bookings === null ? null
           : next ? `次の予定 ${jstDay(next.starts_at) === d.today ? formatTime(next.starts_at) : `${jstDay(next.starts_at).slice(5).replace('-', '/').replace(/^0/, '')} ${formatTime(next.starts_at)}`}` : '次の予定はありません'
       return {
         node: <KpiCard
@@ -197,7 +197,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
           unit="件"
           help={NOT_COMPARED_HELP}
           loading={state === 'loading'}
-          detail={state === 'error' ? STATE_TEXT.error : state === 'ready' ? ((s?.soon ?? 0) > 0 ? `今日 ${s?.today ?? 0} 件・明日 ${(s?.soon ?? 0) - (s?.today ?? 0)} 件` : '未処理はありません') : STATE_TEXT.loading}
+          detail={state === 'error' ? STATE_TEXT.error : state === 'ready' ? ((s?.soon ?? 0) > 0 ? `今日 ${s?.today ?? 0} 件・明日 ${(s?.soon ?? 0) - (s?.today ?? 0)} 件` : '未処理はありません') : null}
           action={{ label: 'ECへ', href: '/ec-commerce' }}
         />,
         detail: <span>{state !== 'ready' || !s
@@ -377,7 +377,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
   const showOnboarding = role !== null && Boolean(onboardingSummary || setupRest || start.error || setup.error || !canManage) && (keepOnboarding || !isFirstStepsComplete(onboardingSummary))
   /* 初回ポップアップ（枠 02 / 02b）と、上の帯の「はじめの設定 N/9」の札。 */
   const firstRunPopup = useFirstRunPopup({
-    accountId: d.selectedAccountId, canManage, summary: onboardingSummary, guidePhase: wizard.dialog || start.guide.loading ? 'loading' : start.guide.phase,
+    accountId: d.selectedAccountId, canManage, summary: onboardingSummary, guidePhase: wizard.dialog || wizard.open || start.guide.loading ? 'loading' : start.guide.phase,
   })
   const notice = start.error || setup.error || start.progress?.notices?.length || showOnboarding || starterRetry || viewer || d.error || d.periodNotice || looseFailures.length ? (
     <div className={styles.notices}>

@@ -53,7 +53,7 @@ export function useFirstRunPopup(options: {
   accountId: string | null
   canManage: boolean
   summary: FirstStepsSummary | null
-  /** ガイド案内中・一時停止中は重ねない。 */
+  /** ガイドの状態確認中・案内中・一時停止中や他の設定窓が開いている間は重ねない。 */
   guidePhase: string
 }): FirstRunPopupControl {
   const { accountId, canManage, summary, guidePhase } = options
@@ -68,7 +68,7 @@ export function useFirstRunPopup(options: {
   const reopen = useCallback(() => { setReopened(true) }, [])
   useSetupChipReopen(accountId, reopen)
 
-  const open = eligible && guidePhase !== 'active' && guidePhase !== 'paused' && (reopened || !dismissed)
+  const open = eligible && guidePhase !== 'loading' && guidePhase !== 'active' && guidePhase !== 'paused' && (reopened || !dismissed)
 
   const close = useCallback(() => {
     setReopened(false)
@@ -114,6 +114,7 @@ function firstRunCopy(style: AccountStyle | null | undefined) {
       }
     case 'restaurant':
     case 'salon':
+    case 'hotel':
     case null:
     case undefined:
       return {

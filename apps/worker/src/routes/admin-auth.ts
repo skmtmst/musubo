@@ -23,9 +23,9 @@ import {
   expiredCookie,
   sha256Hex,
 } from '../middleware/auth.js';
-import { clientIp, issueSession, maskIpPrefix, randomToken, recordSuccessfulLoginAudit, twoFactorLoginUrl, twoFactorSetupUrl } from '../services/admin-session.js';
+import { clientIp, issueSession, maskIpPrefix, placeOf, randomToken, recordSuccessfulLoginAudit, twoFactorLoginUrl, twoFactorSetupUrl } from '../services/admin-session.js';
 import { resolveAdminAuthConfig, resolveCorsOrigin } from '../middleware/admin-auth-config.js';
-import { recordAuditEvent, recordLoginAudit } from '@line-crm/db';
+import { getAgencyByStaffId, recordAuditEvent, recordLoginAudit } from '@line-crm/db';
 import {
   activatePlatformAdminIfAwaitingTotp,
   bumpAuthThrottle,
@@ -41,6 +41,7 @@ import {
   deleteTwoFactorChallenge,
   listAdminSessionsByStaff,
   markAdminSessionStepUp,
+  rememberStepUpPlace,
   getAdminSessionByTokenHash,
   getStaffById,
   getStaffByApiKey,
@@ -211,7 +212,7 @@ function adminLoginChannel(env: Env['Bindings']): { id: string; secret: string }
 function adminLoginUrl(c: Context<Env>, error?: string, next?: string | null): string {
   const base = c.env.ADMIN_PUBLIC_URL?.replace(/\/+$/, '');
   if (!base) throw new Error('ADMIN_PUBLIC_URL is not configured');
-  const path = next === 'ops' ? '/ops/login' : '/login';
+  const path = next === 'ops' ? '/ops/login' : next === 'agency' ? '/agency/login' : '/login';
   return `${base}${path}${error ? `?error=${encodeURIComponent(error)}` : ''}`;
 }
 
@@ -246,7 +247,7 @@ adminAuth.get('/api/auth/line', async (c) => {
   const invite = c.req.query('invite');
   if (invite) c.header('Set-Cookie', oauthCookie(OAUTH_INVITE_COOKIE, invite), { append: true });
   const next = c.req.query('next');
-  if (next === 'ops') c.header('Set-Cookie', oauthCookie(OAUTH_NEXT_COOKIE, next), { append: true });
+  if (next === 'ops' || next === 'agency') c.header('Set-Cookie', oauthCookie(OAUTH_NEXT_COOKIE, next), { append: true });
   if (c.req.query('remember') === '1') c.header('Set-Cookie', oauthCookie(OAUTH_REMEMBER_COOKIE, '1'), { append: true });
 
   const authorize = new URL('https://access.line.me/oauth2/v2.1/authorize');
@@ -370,9 +371,15 @@ adminAuth.get('/api/auth/line/callback', async (c) => {
       }
     }
 
+    if(next==='agency'){
+      const agency=await getAgencyByStaffId(c.env.DB,staff.id);
+      if(!agency)return lineLoginFailure(c,'not_agency',next);
+      if(!agency.invite_accepted_at)return lineLoginFailure(c,'agency_invite_pending',next);
+    }
+
     const config = resolveAdminAuthConfig(c.env, { requestOrigin: new URL(c.req.url).origin });
     if (config.misconfigured) return lineLoginFailure(c, 'configuration_error', next);
-    const challenge = await loginMfaChallenge(c, staff, remember);
+    const challenge = await loginMfaChallenge(c, staff, remember, next === 'agency' || staff.role_bundle === 'agency');
     await mfaAudit(c, staff.id, 'auth.login.primary', 'success');
     if (challenge) {
       return c.redirect(challenge.twoFactorSetup
@@ -387,7 +394,7 @@ adminAuth.get('/api/auth/line/callback', async (c) => {
       return lineLoginFailure(c, 'line_login_failed', next);
     }
     const adminUrl = new URL(c.env.ADMIN_PUBLIC_URL!.replace(/\/+$/, ''));
-    if (next === 'ops') adminUrl.pathname = `${adminUrl.pathname.replace(/\/+$/, '')}/ops`;
+    if (next === 'ops' || next === 'agency') adminUrl.pathname = `${adminUrl.pathname.replace(/\/+$/, '')}/${next}`;
     if (config.crossSite) {
       adminUrl.hash = new URLSearchParams({
         lh_session: session.sessionToken,
@@ -715,7 +722,11 @@ adminAuth.post('/api/auth/step-up', inputJsonBoundary({"code":["string"],"passwo
    * 何度も聞かれない。APIキー経路（セッション行が無い）は何もしない。
    */
   if (sessionTokenHash) {
-    await markAdminSessionStepUp(c.env.DB, sessionTokenHash, new Date().toISOString());
+    const confirmedAt = new Date().toISOString();
+    await markAdminSessionStepUp(c.env.DB, sessionTokenHash, confirmedAt);
+    // よく使う操作は、この場所ではもう聞かない。
+    const place = placeOf(maskIpPrefix(clientIp(c)));
+    if (place) await rememberStepUpPlace(c.env.DB, staff.id, place, confirmedAt);
   }
   if (totpStep === undefined) await clearStepUpAttempts(c.env.DB, staff.id);
   return c.json({ success: true, data: { token, purpose, expiresAt } }, 201);
@@ -768,7 +779,11 @@ adminAuth.post('/api/auth/login', inputJsonBoundary(), async (c) => {
     if (!row) return c.json({ success: false, error: 'Unauthorized' }, 401);
     const challenge = await loginMfaChallenge(c, row, remember);
     if (challenge) return c.json({ success: true, data: challenge });
-    csrfToken = (await issueSession(c, staff.id, config.sameSite, remember)).csrfToken;
+    const session = await issueSession(c, staff.id, config.sameSite, remember);
+    // 鍵だけで入ったセッションは、本人のパスワードも6桁も確かめていない。大事な操作の前に必ず聞く。
+    await c.env.DB.prepare('UPDATE admin_sessions SET unfamiliar_at = COALESCE(unfamiliar_at, ?) WHERE token_hash = ?')
+      .bind(new Date().toISOString(), await sha256Hex(session.sessionToken)).run();
+    csrfToken = session.csrfToken;
   }
   await recordLoginAudit(c.env.DB, {
     adminUserId: staff.id,
@@ -783,6 +798,9 @@ adminAuth.post('/api/auth/login', inputJsonBoundary(), async (c) => {
 adminAuth.post('/api/auth/logout', inputJsonBoundary(), async (c) => {
   const bearer = bearerToken(c);
   const cookie = adminSessionTokenFromCookie(c);
+  const sessionTarget = c.req.query('sessionTarget');
+  if (sessionTarget !== undefined && !/^[a-f0-9]{64}$/.test(sessionTarget)) return c.json({ success: false, error: 'Invalid sessionTarget' }, 400);
+  if (sessionTarget && sessionTarget !== await adminSessionTokenHashFromRequest(c)) return c.json({ success: true, data: null });
   if (!bearer && cookie) {
     const expected = csrfTokenFromCookie(c);
     const origin = c.req.header('Origin');
@@ -810,6 +828,7 @@ adminAuth.post('/api/auth/logout', inputJsonBoundary(), async (c) => {
   // Bearer 要求に偶然付いた Cookie で別の人まで失効させないよう、認証時に選んだ資格情報だけを使う。
   const tokenHash = await adminSessionTokenHashFromRequest(c);
   if (tokenHash) await deleteAdminSession(c.env.DB, tokenHash);
+  if (sessionTarget) return c.json({ success: true, data: null });
   const { sameSite } = resolveAdminAuthConfig(c.env, { requestOrigin: new URL(c.req.url).origin });
   c.header('Set-Cookie', expiredCookie(ADMIN_AUTH_COOKIE, sameSite), { append: true });
   c.header('Set-Cookie', expiredCookie(CSRF_COOKIE, sameSite), { append: true });
@@ -867,6 +886,7 @@ adminAuth.get('/api/auth/session', async (c) => {
       platformAdmin,
       platformAdminState,
       impersonation,
+      sessionTarget: sessionTokenHash,
       unfamiliarAt: currentSession?.unfamiliar_at ?? null,
       stepUpMethod,
       onboarding,

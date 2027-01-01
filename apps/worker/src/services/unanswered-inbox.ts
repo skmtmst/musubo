@@ -28,6 +28,7 @@ export interface UnansweredInboxResult {
   total: number;
   page: number;
   pageSize: number;
+  nextCursor?: { beforeAt: string; beforeId: string } | null;
   rows: UnansweredRow[];
 }
 
@@ -38,6 +39,8 @@ export interface UnansweredCount {
 }
 
 export interface UnansweredInboxOptions {
+  oldestFirst?: boolean;
+  after?: { at: string; id: string };
   q?: string;
   account?: string;
   minWaitMinutes?: number;
@@ -167,10 +170,14 @@ export async function computeUnansweredInbox(
   const hasSearch = Boolean(opts.q?.trim());
   const filters = queryFilters(opts, hasSearch);
 
+  if (opts.oldestFirst && opts.after) {
+    filters.sql += ' AND (c.last_customer_message_at,c.friend_id) > (?,?)';
+    filters.bindings.push(opts.after.at, opts.after.id);
+  }
   const countSql = `
     SELECT COUNT(*) AS total
       FROM chats AS c INDEXED BY idx_chats_unanswered_page
-      INNER JOIN friends f ON f.id = c.friend_id
+      CROSS JOIN friends f ON f.id = c.friend_id
       LEFT JOIN line_accounts la ON la.id = f.line_account_id
       ${hasSearch ? PREVIEW_JOIN_SQL : ''}
      WHERE ${filters.sql}`;
@@ -198,19 +205,20 @@ export async function computeUnansweredInbox(
       LEFT JOIN line_accounts la ON la.id = f.line_account_id
       ${PREVIEW_JOIN_SQL}
      WHERE ${filters.sql}
-     ORDER BY c.last_customer_message_at DESC, c.friend_id DESC
+     ORDER BY c.last_customer_message_at ${opts.oldestFirst ? 'ASC' : 'DESC'}, c.friend_id ${opts.oldestFirst ? 'ASC' : 'DESC'}
      LIMIT ? OFFSET ?`;
 
   const [countResult, rowsResult] = await Promise.all([
-    db.prepare(countSql).bind(...filters.bindings).first<CountRow>(),
-    db.prepare(rowsSql).bind(...filters.bindings, pageSize, offset).all<RawUnansweredRow>(),
+    opts.oldestFirst ? Promise.resolve(null) : db.prepare(countSql).bind(...filters.bindings).first<CountRow>(),
+    db.prepare(rowsSql).bind(...filters.bindings, pageSize + (opts.oldestFirst ? 1 : 0), opts.oldestFirst ? 0 : offset).all<RawUnansweredRow>(),
   ]);
 
   return {
     total: Number(countResult?.total ?? 0),
     page,
     pageSize,
-    rows: (rowsResult.results ?? []).map((row) => ({
+    ...(opts.oldestFirst ? { nextCursor: rowsResult.results.length > pageSize ? { beforeAt: rowsResult.results[pageSize-1].last_incoming, beforeId: rowsResult.results[pageSize-1].friend_id } : null } : {}),
+    rows: (rowsResult.results ?? []).slice(0, pageSize).map((row) => ({
       friendId: row.friend_id,
       displayName: row.display_name,
       pictureUrl: row.picture_url,

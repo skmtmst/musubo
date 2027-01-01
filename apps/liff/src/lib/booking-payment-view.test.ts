@@ -10,10 +10,12 @@ const menu = (over: Partial<MenuItem> = {}): MenuItem => ({
 });
 
 describe('予約の支払いの札（nWby5）', () => {
-  it('5 つの状態を人の言葉にする', () => {
+  it('6 つの状態を人の言葉にする（一部返金は返金額と差し引き額を出し、返金 0・未指定は支払い済みのまま）', () => {
     expect(paymentText(paymentView({ id: 'p', status: 'paid', amount: 8800 }, undefined)!)).toBe('支払い済み ¥8,800');
+    expect(paymentText(paymentView({ id: 'p', status: 'paid', amount: 8800, refunded_amount: 0 }, undefined)!)).toBe('支払い済み ¥8,800');
+    expect(paymentText(paymentView({ id: 'p', status: 'paid', amount: 8800, refunded_amount: 2200 }, undefined)!)).toBe('一部返金 ¥2,200（差引 ¥6,600）');
     expect(paymentText(paymentView({ id: 'p', status: 'unpaid', amount: 1200 }, undefined)!)).toBe('未払い ¥1,200');
-    expect(paymentText(paymentView({ id: 'p', status: 'refunded', amount: 4400 }, undefined)!)).toBe('返金済み ¥4,400');
+    expect(paymentText(paymentView({ id: 'p', status: 'refunded', amount: 4400, refunded_amount: 4400 }, undefined)!)).toBe('返金済み ¥4,400');
     // 期限切れは払っていないので金額を出さない。
     expect(paymentText(paymentView({ id: 'p', status: 'expired', amount: 4400 }, undefined)!)).toBe('期限切れ');
     expect(paymentText(paymentView(null, menu({ payment_mode: 'onsite' }))!)).toBe('当日払う ¥3,300');

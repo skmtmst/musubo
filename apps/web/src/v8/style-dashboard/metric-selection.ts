@@ -14,7 +14,7 @@ const LABELS: Record<(typeof STYLE_METRIC_IDS)[number], string> = {
 
 /** 指標の画面の名前。スタイル体験の見本も同じ名前を使う。 */
 export function styleMetricLabel(id: string, style: IndustryStyle) {
-  return id === 'visits' ? style === 'consult' ? '実施数' : style === 'lesson' ? '出席数' : '来店数' : Object.hasOwn(LABELS, id) ? LABELS[id as keyof typeof LABELS] : '表示できない項目'
+  return id === 'visits' ? style === 'consult' ? '実施数' : style === 'lesson' ? '出席数' : style === 'hotel' ? 'ご利用数' : '来店数' : Object.hasOwn(LABELS, id) ? LABELS[id as keyof typeof LABELS] : '表示できない項目'
 }
 
 export function metricOptions(defaults: StyleKpi[], style: IndustryStyle) {

@@ -114,7 +114,7 @@ describe('テスト送信先の設定欄 (N-070)', () => {
     expect(screen.queryByTitle('見本 167をテスト送信先に追加')).toBeNull()
     fireEvent.click(screen.getByTitle('候補 花子をテスト送信先に追加'))
     await flush()
-    expect(apiMocks.updateTestRecipients).toHaveBeenCalledWith('acc-a', ['f1', 'f2'])
+    expect(apiMocks.updateTestRecipients).toHaveBeenCalledWith('acc-a', ['f1', 'f2'], undefined, undefined)
     expect(screen.queryByTitle('候補 花子をテスト送信先に追加')).toBeNull()
   })
 

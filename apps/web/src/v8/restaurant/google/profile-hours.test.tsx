@@ -156,3 +156,10 @@ describe('Google営業時間の3方式を現在の共通部品で使う', () => 
 })
 
 seedIdentity(() => { verifiedStaffRole('owner') })
+
+it.each(['Asia/Tokyo','Europe/London'])('時間帯%sは利用者向けに表示する',async timeZone=>{
+ mocks.profile.mockResolvedValue({...data,timeZone})
+ await open()
+ expect(screen.getByText(new RegExp(timeZone==='Asia/Tokyo'?'日本時間':'Europe/London'))).toBeTruthy()
+ expect(screen.queryByText(/Asia\/Tokyo/)).toBeNull()
+})
