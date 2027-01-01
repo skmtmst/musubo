@@ -33,8 +33,9 @@ const dateTime = (value: string) => new Intl.DateTimeFormat('ja-JP', {
  * 読み込めない理由ごとの見出し・説明・次の行動。押しても直らない理由に再試行を出さない。
  * termination・individual_quote は請求の概要で確かめた理由、ほかは Worker の code。
  */
-type AdditionBlockReason = LineAdditionBlock | 'contract' | 'quote_change' | 'no_line' | 'customer' | 'not_configured'
+type AdditionBlockReason = LineAdditionBlock | 'contract' | 'quote_change' | 'no_line' | 'customer' | 'not_configured' | 'restarting'
 const blockCopy: Record<AdditionBlockReason, { title: string; body: string; href: string; label: string }> = {
+  restarting: { title: 'お支払いの後の準備中は、LINEを追加できません', body: '数分たってから、この画面を開き直してください。準備が終わらない場合はサポートへご連絡ください。', href: '/hq/support', label: 'サポートに質問する' },
   termination: { title: '利用終了の予約中は、LINEを追加できません', body: '追加するには、先に終了の予約を取り消してください。',
     href: '/hq/billing', label: '請求の画面を開く' },
   individual_quote: { title: '11個目からは、個別にお見積もりします', body: 'サポートへご連絡ください。',
@@ -56,6 +57,7 @@ const blockCopy: Record<AdditionBlockReason, { title: string; body: string; href
 }
 // 応答の code で引くので Map にする（'constructor' など継承の名前を理由と取り違えない）。
 const blockByCode = new Map<string, AdditionBlockReason>([
+  ['MUSUBO_LINE_ADDITION_RESTARTING', 'restarting'],
   ['MUSUBO_LINE_ADDITION_QUOTE_REQUIRED', 'quote_change'],
   ['MUSUBO_LINE_ADDITION_NO_ACTIVE_LINE', 'no_line'],
   ['MUSUBO_LINE_ADDITION_CUSTOMER_UNAVAILABLE', 'customer'],

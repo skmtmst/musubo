@@ -59,6 +59,7 @@ const conflict = (code?: string, status = 409) => new ApiError(status, 'private-
 
 describe('LINE追加の料金が読めないときの理由', () => {
   it.each([
+    ['MUSUBO_LINE_ADDITION_RESTARTING', 409, 'お支払いの後の準備中は、LINEを追加できません', 'サポートに質問する', '/hq/support'],
     ['MUSUBO_LINE_ADDITION_UNAVAILABLE', 409, '今の契約では、LINEを追加できません', '請求の画面を開く', '/hq/billing'],
     ['MUSUBO_LINE_ADDITION_NO_ACTIVE_LINE', 409, '使っているLINEがないため、追加できません', 'アカウントの一覧を開く', '/accounts'],
     ['MUSUBO_LINE_ADDITION_CUSTOMER_UNAVAILABLE', 409, 'お支払いの登録を確認できないため、追加できません', 'サポートに質問する', '/hq/support'],
