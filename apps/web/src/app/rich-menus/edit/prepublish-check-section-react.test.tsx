@@ -104,7 +104,7 @@ async function openPublishStep(menu: unknown = group) {
   await flush()
   await screen.findByRole('heading', { name: 'いつ公開するか' })
 }
-const ng = (key: 'self' | 'line', message: string) => ({ success: true, data: { checks: key === 'self' ? [{ key, ok: false, message }] : [{ key: 'self', ok: true, message: '' }, { key, ok: false, message }] } })
+const ng = (key: 'self' | 'line', message: string, formId?: string) => ({ success: true, data: { checks: key === 'self' ? [{ key, ok: false, message, formId }] : [{ key: 'self', ok: true, message: '' }, { key, ok: false, message }] } })
 const step = () => container.querySelector('nav[aria-label="リッチメニューを作る手順"] [aria-current="step"]')?.textContent ?? ''
 
 describe('公開する時の確かめ', () => {
@@ -144,11 +144,13 @@ describe('公開する時の確かめ', () => {
   })
 
   it('LINEに送れない所があれば、LINEの理由を出して止める', async () => {
-    net.validateResult = ng('line', 'LINEが画像を受け取れませんでした。')
+    net.validateResult = ng('line', 'ページ「1枚目」にLINEへ送れない所があります。')
     await openPublishStep()
     await click('公開する'); await flush()
-    expect((await screen.findByRole('alert')).textContent).toContain('LINEが画像を受け取れませんでした。')
+    expect((await screen.findByRole('alert')).textContent).toContain('ページ「1枚目」にLINEへ送れない所があります。')
     expect(screen.queryByRole('dialog', { name: '公開の確認' })).toBeNull()
+    await click('ボタンの動きを見直す'); await flush()
+    expect(step()).toContain('ボタンの動き')
   })
 
   it('LINE側の障害や接続の切れは、内容を直すようには案内しない', async () => {
@@ -158,14 +160,16 @@ describe('公開する時の確かめ', () => {
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('LINEに確かめられませんでした。')
     expect(alert.textContent).not.toContain('401')
+    expect(screen.getByRole('link', { name: 'LINEアカウントを開く' }).getAttribute('href')).toBe('/accounts')
     expect(screen.queryByRole('dialog', { name: '公開の確認' })).toBeNull()
   })
 
   it('ボタンの先のページが未公開なら、どのページかをそのまま出す', async () => {
-    net.validateResult = ng('self', 'ボタンの先のページ「アクセス」がまだ公開されていません。')
+    net.validateResult = ng('self', 'ボタンの先のページ「アクセス」がまだ公開されていません。', 'f-access')
     await openPublishStep({ ...group, pages: [{ ...group.pages[0], areas: [{ ...group.pages[0].areas[0], actionData: { text: '予約' }, actionValue: '予約' }] }] })
     await click('公開する'); await flush()
     expect((await screen.findByRole('alert')).textContent).toContain('「アクセス」がまだ公開されていません。')
+    expect(screen.getByRole('link', { name: 'フォームを開く' }).getAttribute('href')).toBe('/form-submissions/edit?id=f-access')
   })
 
   it('もう一度押すと前の理由を消し、確かめている間は二重に送らない', async () => {

@@ -1045,6 +1045,7 @@
     "v8/rich-menus/new/create-host-footer.tsx",
     "v8/rich-menus/new/create-image-slots.tsx",
     "v8/rich-menus/new/create-notices.tsx",
+    "v8/rich-menus/new/create-publish-check.ts",
     "v8/rich-menus/new/create-publish-step.tsx",
     "v8/rich-menus/new/create-relayout.tsx",
     "v8/rich-menus/new/create-tab-count-confirm.tsx",

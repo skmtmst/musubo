@@ -574,7 +574,7 @@ describe('ボタンの先のページが未公開なら、どのページかを�
 
     const check = await setupApp(db, r2).request('/api/rich-menu-groups/g1/validate', { method: 'POST' });
     expect(check.status).toBe(200);
-    expect(await check.json()).toMatchObject({ data: { checks: [{ key: 'self', ok: false, message: expect.stringContaining('「アクセス」がまだ公開されていません') }] } });
+    expect(await check.json()).toMatchObject({ data: { checks: [{ key: 'self', ok: false, formId: 'f-access', message: expect.stringContaining('「アクセス」がまだ公開されていません') }] } });
 
     const res = await publish('ko-form-not-ready-1');
     expect(res.status).toBe(409);

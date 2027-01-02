@@ -7,16 +7,30 @@ import { firstUnconfiguredArea } from './create-model'
 import type { StepKey } from './create-options'
 import type { Group, Page } from './create-types'
 
-/** 公開・予約を止めた理由と、直す場所。場所が分からない時は理由だけを出す。 */
-export type PublishStop = { message: string; fix?: { label: string; step: StepKey; pageId: string; areaId: string | null } }
+/** 公開・予約を止めた理由と、直す場所へ移るボタン。場所が分からない時は理由だけを出す。 */
+export type PublishStop = { message: string; fix?: { label: string } & ({ step: StepKey; pageId: string; areaId: string | null } | { href: string }) }
 
-/** musuboの確かめで止まった理由に、直す場所を添える。 */
-export function publishStopOf(message: string, pages: Page[]): PublishStop {
-  const noImage = pages.find((page) => !page.imageR2Key)
-  if (noImage) return { message: pages.length > 1 ? `「${noImage.name}」の画像がありません。` : '画像がありません。', fix: { label: '画像を選ぶ', step: 'shape', pageId: noImage.id, areaId: null } }
-  const unset = firstUnconfiguredArea(pages)
-  if (unset) return { message: unset.reason, fix: { label: 'ボタンの動きを設定する', step: 'buttons', pageId: unset.pageId, areaId: unset.areaId } }
-  return { message }
+type FailedCheck = { key: 'self' | 'line'; message: string; formId?: string }
+
+/** 確かめで止まった理由に、直す場所を添える。 */
+export function publishStopOf(check: FailedCheck, pages: Page[]): PublishStop {
+  // 内容の不備だけ、サーバーが日本語の直し文にする。ほかはLINE側の障害や接続の切れで、内容は正しいかもしれない。
+  const readable = /[ぁ-ん]/u.test(check.message)
+  if (check.key === 'line' && !readable) {
+    return { message: 'LINEに確かめられませんでした。しばらくおいてから、もう一度押してください。続く時は、LINEアカウントの接続を確かめてください。', fix: { label: 'LINEアカウントを開く', href: '/accounts' } }
+  }
+  if (check.formId) return { message: check.message, fix: { label: 'フォームを開く', href: `/form-submissions/edit?id=${encodeURIComponent(check.formId)}` } }
+  if (check.key === 'self') {
+    const noImage = pages.find((page) => !page.imageR2Key)
+    if (noImage) return { message: pages.length > 1 ? `「${noImage.name}」の画像がありません。` : '画像がありません。', fix: { label: '画像を選ぶ', step: 'shape', pageId: noImage.id, areaId: null } }
+    const unset = firstUnconfiguredArea(pages)
+    if (unset) return { message: unset.reason, fix: { label: 'ボタンの動きを設定する', step: 'buttons', pageId: unset.pageId, areaId: unset.areaId } }
+  }
+  // 残りは面の位置・ボタンの名前・内容の不備。理由に名前があるタブと面、無ければ最初の面を開く。
+  const page = pages.find((item) => check.message.includes(`「${item.name}」`)) ?? pages[0]
+  const number = Number(/の?面(\d+)/u.exec(check.message)?.[1])
+  const area = page?.areas.find((item) => item.label && check.message.includes(`の「${item.label}」`)) ?? page?.areas[number - 1] ?? page?.areas[0]
+  return { message: readable ? check.message : '直す所があります。面の位置やボタンの内容を見直してください。', fix: page ? { label: 'ボタンの動きを見直す', step: 'buttons', pageId: page.id, areaId: area?.id ?? null } : undefined }
 }
 
 /** ［公開する］［予約する］を押した時の確かめ。書きかけを保存し、musuboとLINEの両方で確かめてから次へ進む。 */
@@ -49,9 +63,7 @@ export function usePublishCheck({ group, pages, dirty, checking, setChecking, sa
       const res = await api.richMenuGroups.validatePublish(group.id)
       if (!res.success) throw new Error(res.error)
       const ng = res.data.checks.find((check) => !check.ok)
-      if (ng?.key === 'self') { stopWith(publishStopOf(ng.message || '直す所があります。', latest.current.pages)); return }
-      // 内容の不備だけ、サーバーが日本語の直し文にする。ほかはLINE側の障害や接続の切れで、内容は正しいかもしれない。
-      if (ng) { stopWith({ message: /[ぁ-ん]/u.test(ng.message) ? ng.message : 'LINEに確かめられませんでした。しばらくおいてから、もう一度押してください。続く時は、LINEアカウントの接続を確かめてください。' }); return }
+      if (ng) { stopWith(publishStopOf(ng, latest.current.pages)); return }
       // 2つとも通った時だけ進む。片方しか返らない時は、確かめられていない。
       if (!res.data.checks.some((check) => check.key === 'line')) throw new Error('line check missing')
       if (latest.current.groupId === group.id) latest.current.proceed()

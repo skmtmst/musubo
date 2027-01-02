@@ -290,7 +290,8 @@ export const richMenusMethods = {
     /** O-1: 公開する形のままLINEの検査APIに通す。下書きもLINEも変えない。 */
     validatePublish: (groupId: string) =>
       fetchApi<ApiResponse<{
-        checks: Array<{ key: 'self' | 'line'; ok: boolean; message: string }>;
+        /** formId は、ボタンの先の回答フォームが未公開・見本のままの時だけ返る。 */
+        checks: Array<{ key: 'self' | 'line'; ok: boolean; message: string; formId?: string }>;
       }>>(`/api/rich-menu-groups/${groupId}/validate`, { method: 'POST' }),
 
     /** O-1: 実機で見た記録。今の下書きにひもづく。 */

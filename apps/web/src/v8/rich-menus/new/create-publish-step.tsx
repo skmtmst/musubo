@@ -363,10 +363,10 @@ export function renderPublishStep({ editingPublished = false, accountId, aggrega
     ) : null
     return (
       <>
-        {stop ? <div ref={showStop}><Notice tone="danger" role="alert" action={stop.fix ? <Button type="button" size="compact" onClick={() => {
-          const fix = stop.fix!
-          setActivePageId(fix.pageId); setSelectedAreaId(fix.areaId); goToStep(fix.step)
-        }}>{stop.fix.label}</Button> : undefined}>{`まだ${timingIsScheduled ? '予約' : '公開'}できません。${stop.message}`}</Notice></div> : null}
+        {stop ? <div ref={showStop}><Notice tone="danger" role="alert" actionLayout="stack-on-narrow" action={!stop.fix ? undefined : 'href' in stop.fix ? <Button size="compact" href={stop.fix.href}>{stop.fix.label}</Button> : <Button type="button" size="compact" onClick={() => {
+          if (!stop.fix || 'href' in stop.fix) return
+          setActivePageId(stop.fix.pageId); setSelectedAreaId(stop.fix.areaId); goToStep(stop.fix.step)
+        }}>{stop.fix.label}</Button>}>{`まだ${timingIsScheduled ? '予約' : '公開'}できません。${stop.message}`}</Notice></div> : null}
         {!reviewSizeKnown ? <Notice tone="danger">メニューのサイズを確認できないため公開できません。</Notice> : null}
         {review}
         {/* いつ公開するか */}

@@ -4,6 +4,7 @@ import { inputError, readBoundedBytes, validatedInputBody } from '../lib/input-e
 import { fail } from '../lib/fail.js';
 import { getRichMenuGroupById, getRichMenuGroupWithPages, setRichMenuPageImage, pageBelongsToGroup, acquirePublishLease, releasePublishLease, renewPublishLease, markRichMenuGroupUnpublished, getLineAccountById, clearRichMenuAssignmentsForGroup, getRichMenuManualPublishRequestById, getRichMenuManualPublishShells, listRichMenuManualPublishRequests, getLatestRichMenuVersion, recordRichMenuDeviceConfirmation, findRichMenuDeviceConfirmation, ensureRichMenuPublishRun, markRichMenuPublishRun, getLatestRichMenuPublishRun, listRichMenuPublishRunPages, recordAuditEvent, maskAuditIp, auditDeviceFamily, jstNow } from '@line-crm/db';
 import { RICH_MENU_MAX_PAGES } from '@line-crm/shared';
+import { RichMenuFormNotReadyError } from '../features/rich-menus/rich-menu-group-input/index.js';
 import type { Env } from '../worker-env.js';
 
 import { canAccessAllLineAccounts } from '../services/account-access.js';
@@ -160,7 +161,7 @@ export const post__api_rich_menu_groups_groupId_validate_5 = async (c: Context<E
     }
     const account = await getLineAccountById(c.env.DB, group.account_id);
     if (!account) return fail(c, 500, 'LINE_ACCOUNT_NOT_FOUND');
-    const checks: Array<{ key: 'self' | 'line'; ok: boolean; message: string }> = [];
+    const checks: Array<{ key: 'self' | 'line'; ok: boolean; message: string; formId?: string }> = [];
     let groupInput: Awaited<ReturnType<typeof buildPublishGroupInput>>;
     try {
       // ボタンの先の回答フォームが未公開の時も、ここで理由が返る。
@@ -172,7 +173,7 @@ export const post__api_rich_menu_groups_groupId_validate_5 = async (c: Context<E
       assertRichMenuPagesHaveImages(groupInput);
       checks.push({ key: 'self', ok: true, message: 'musuboで確かめました。' });
     } catch (e) {
-      checks.push({ key: 'self', ok: false, message: e instanceof Error ? e.message : String(e) });
+      checks.push({ key: 'self', ok: false, message: e instanceof Error ? e.message : String(e), ...(e instanceof RichMenuFormNotReadyError ? { formId: e.formId } : {}) });
       return c.json({ success: true, data: { checks } });
     }
     const line = createLineClient(account.channel_access_token);
